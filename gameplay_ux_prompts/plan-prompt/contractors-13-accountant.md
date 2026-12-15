@@ -41,6 +41,7 @@ The lender wants a clean package and the tax desk is full of choices you half un
 | Attach to lender package | Lender desk | Projection | Package row becomes complete |
 | File taxes | Tax desk | Confirm | Filing recorded before the deadline |
 | Cancel engagement | Engagement card | Confirmation | Fee outcome and standing stated |
+| Compare elections | Tax desk | Asset picker by name and basis, never an id; basis prefilled from the asset; years: integer 1-39 defaulted per asset class | §179 / bonus / MACRS cards show immediate deduction, future depreciation and a dollar effect labelled "estimate"; the accountant's hint is labelled "advice", not a default |
 
 ## Screens and panels
 
@@ -59,6 +60,8 @@ The lender wants a clean package and the tax desk is full of choices you half un
 - **Election application:** the tax desk shows the new choice and the updated projection.
 - **Too late:** the projection is marked stale and the lender package shows what is missing.
 - Duplicate requests are deduped by request key and show "Already requested - reply on Day X".
+- **In-dialog receipt:** the engagement receipt states the $200 fee, the reply day, the documents received and what will arrive; applying an election ends with its own receipt (choice, tax now vs later, projection redrawn). Both stay until dismissed; a duplicate request shows "Already requested - reply on Day X" instead of a second receipt.
+- The engagement shows the deal before Confirm as one block (fee, reply day, lender deadline, whether it arrives in time), and the election cards show tax now vs later before Apply.
 
 ## Progression and unlocks
 
@@ -91,6 +94,8 @@ The lender wants a clean package and the tax desk is full of choices you half un
 - Money in dollars; percentages labelled "tax rate" or "premium".
 - The engagement tracker is a real list for screen readers, not a spinner.
 - Forms keep the required documents first and collapse optional notes.
+- At 360 px the three election cards stack in one column with no horizontal overflow, and the projection table scrolls inside its own labelled region rather than the page.
+- Axe is clean for serious/critical; the deadline warning is visible text as well as the ribbon, and card names match their visible titles ("Deduct now (§179)").
 
 ## Player mental model and learnability
 
@@ -106,6 +111,8 @@ The lender wants a clean package and the tax desk is full of choices you half un
 - **Double-billing a duplicate request** - prevention: the composer warns when an engagement is pending and dedupes by request key; recovery: "Already requested - reply on Day X" with no second charge.
 - **Choosing an election without understanding the trade-off** - prevention: each card shows immediate deduction, future depreciation and a dollar tax effect in plain titles; recovery: the projection updates after applying and can be revised.
 - **Treating a stale projection as lender-ready** - prevention: the package row shows pending / ready / attached / stale; recovery: a stale projection is flagged in the package with what is missing.
+- **An estimated tax effect read as a filed number** - prevention: every dollar effect on a card carries the "estimate" label and the projection carries its accuracy note; recovery: the applied election's receipt shows what actually posted.
+- **A disabled Apply with no reason** - prevention: a blocked election says why (documents missing, engagement pending) on the card itself; recovery: the engagement card links to the fix.
 
 ## Emotional experience and pacing
 
@@ -137,6 +144,11 @@ The lender wants a clean package and the tax desk is full of choices you half un
 - [ ] The projection is inspectable as a document and as a table.
 - [ ] Failed or cancelled engagements leave cash and NAV intact.
 - [ ] No hidden machine, worker, field or herd dependency is implied.
+- [ ] The engagement and election receipts stay in-dialog until dismissed, and a duplicate request is deduped with no second charge.
+- [ ] The reply day and the lender deadline sit side by side before Confirm, and a late reply is warned, not discovered.
+- [ ] Election inputs are bounded, unit-labelled and defaulted from the asset; every dollar effect is labelled an estimate and the hint is labelled advice.
+- [ ] The projection is readable as a document and as a data table at 360 px with no page overflow, targets meet 44 px, and every card is keyboard reachable.
+- [ ] Axe is clean for serious/critical, card names match visible titles, and a test names the five-day lag and the no-double-bill rule.
 
 ## Core dependencies (out of scope)
 

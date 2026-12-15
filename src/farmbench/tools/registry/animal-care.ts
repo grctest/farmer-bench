@@ -153,10 +153,8 @@ function seasonalMonth(day: number): number {
 }
 
 /**
- * Binds one chore to qualified crew and prices its hours. Purpose: dairy
- * chores must consume capacity and pay wages instead of mutating herd state
- * for free. Owner hours are unpriced but still occupy a crew slot; a hired
- * hand is charged at their recorded wage. Owner: animal-care tools. Sync:
+ * Binds one chore to qualified crew and prices its hours: dairy chores must
+ * consume capacity and pay wages instead of mutating herd state for free.
  * `capacityResourcesForState` is the capacity authority; no caller wage or
  * capacity argument is accepted.
  */
@@ -640,11 +638,11 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           woolLb = clip.woolLb;
           next = clip.state;
         }
-        // Disposal clock: dead stock leaves inside 24-72 h. Timely removal
-        // is routine; stale deaths with no disposal record are fined.
-        // Compost-vs-renderer runs the existing compliance path: the
-        // renderer collects for a fee; on-farm composting is cheaper but
-        // needs a recorded hot pile (bedding task within 30 days).
+        // Disposal clock: dead stock leaves inside 24-72 h; stale deaths with
+        // no disposal record are fined. Compost-vs-renderer runs the existing
+        // compliance path: the renderer collects for a fee; on-farm composting
+        // is cheaper but needs a recorded hot pile (bedding task within 30
+        // days).
         let disposal:
           | {
               readonly code: string;
@@ -1353,11 +1351,10 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
                 },
               }),
         });
-        // A graded beef carcass uses the published beef ladder from persisted
-        // pen weight, ration, health and disease; broiler meat uses the shared
-        // state-derived meat grade (with the feed-conversion leg); pork uses
-        // the swine ladder and lamb the sheep ladder; other cull products keep
-        // the generic A/B/C cull ladder. Caller grade labels are never read.
+        // Graded cull products use published ladders per species from
+        // persisted pen weight, ration, health and disease (beef, shared
+        // broiler meat grade, swine, sheep); others keep the generic A/B/C
+        // cull ladder. Caller grade labels are never read.
         const feedConversionRatio = feedConversionAtWeight(
           herd.speciesId,
           avgWeightKg,

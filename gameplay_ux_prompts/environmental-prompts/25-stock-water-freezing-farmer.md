@@ -41,6 +41,9 @@ The trough is a sheet of ice and the herd is bellowing. You want to feel like th
 | Draw on reserves | Water card > Reserves | Source, volume | Reserve falls, cover days update |
 | Answer a thirst alert | Freeze card > Alert | Herd, choice | Heat, move or accept; the choice is journaled |
 
+- The heater dialog takes a trough picker whose rows read paddock, herd and current drinkable share, a heater-type select, and a power draw shown in kWh per night with its running cost; a trough id stays in the technical detail, never in the label.
+- Reserve draw is a volume in L bounded by the reserve on hand and defaulting to the cover gap, with the cover-days equivalent shown beside the field; move and rest use paddock and herd pickers, and a paddock below the safe share appears disabled with its reason written out.
+
 ## Screens and panels
 
 - **Water card:** forecast low in °C, hours below freezing, drinkable share with a frozen-share bar, and reserve cover in days.
@@ -57,6 +60,8 @@ The trough is a sheet of ice and the herd is bellowing. You want to feel like th
 - **After commitment**: journal lines naming the night, the trough, the herd and the settled thirst or mortality outcome; cash and power deltas.
 - **Warnings**: a freeze in the next two days, a trough below half drinkable, a herd on a paddock whose water is locked, and reserves below two days.
 - **Never hide**: the frozen share, the heater cost, or the fact that a herd went thirsty and why no action was in place.
+- **Receipt:** a heater install ends on a receipt with the trough, the coverage added, the kWh per night and the drinkable share before → after; a rest or move receipt names the paddock's water share and the herd it protects, and stays until dismissed.
+- **The deal before commitment:** the install confirmation repeats coverage, the nightly power cost and the expected drinkable share as one block before the button; the reserve draw shows reserve before → after and the cover days it buys.
 
 ## Progression and unlocks
 
@@ -83,6 +88,8 @@ The trough is a sheet of ice and the herd is bellowing. You want to feel like th
 - °C, L, kWh and days with tabular figures; estimates are labeled.
 - Reduced motion: the frozen-share bar snaps to its value; ice crackle and wind are decorative and can be off.
 - Plain words: "drinkable share", "reserve cover" and "thirst tier" are explained once on first use.
+- At 360 px the water card, trough list and heater dialog stack in one column with no horizontal overflow; Heat, Service and Rest keep 44 px targets.
+- Axe clean on the Animals desk with the heater dialog open; each trough row's accessible name matches its visible text (paddock, status, drinkable share) rather than a trough id.
 
 ## Player mental model and learnability
 
@@ -98,6 +105,8 @@ The trough is a sheet of ice and the herd is bellowing. You want to feel like th
 - **The freeze warning arrives after the loss** - prevention: alerts are raised on the forecast and only count as met while an action exists; recovery: the card keeps the enabling action and the journal records the timeline.
 - **Heater coverage is overestimated** - prevention: coverage is per trough and shown on the trough row; recovery: the service action and the coverage map reveal gaps.
 - **The drinkable share is trusted as exact** - prevention: label it as the engine's figure for the current trough state, with its update time; recovery: the trough detail shows the inputs it is based on.
+- **A trough action is disabled with no visible reason** - prevention: a greyed Heat or Service states its cause on the row ("no power connection", "already heated"); recovery: the row links to the power or service action.
+- **A reserve draw entered in litres is read as days** - prevention: the amount field is in L and shows the cover-days equivalent beside it; recovery: the draw preview restates both before it commits.
 
 ## Emotional experience and pacing
 
@@ -128,6 +137,11 @@ The trough is a sheet of ice and the herd is bellowing. You want to feel like th
 - [ ] A paddock below the safe water share cannot be allocated without a stated reason.
 - [ ] Thirst tiers and any freeze-driven death are named and attributed in the journal.
 - [ ] Freeze warnings are raised on the forecast while an enabling action still exists.
+- [ ] Trough, paddock and herd are pickers; no trough id is a label and no volume is entered without a unit and a maximum.
+- [ ] The heater dialog shows coverage, kWh per night and the drinkable share before → after before it installs, and the receipt repeats them.
+- [ ] A disabled trough action states its reason and links to the enabling action.
+- [ ] The water card and trough list at 360 px have no horizontal overflow, and Heat, Service and Rest are 44 px targets.
+- [ ] Axe reports no serious or critical violations with the heater dialog open.
 
 ## Core dependencies (out of scope)
 

@@ -4,109 +4,113 @@
 
 ## Verdict
 
-**Partially supported** - roll, cancel and force-majeure claim are all real engine tools with published fees and evidence gates, but the dashboard exposes them as separate generic forms: there is no options drawer, no fee preview, no buyback price before committing and no evidence checklist.
+**Partially supported** - roll, cancel and force-majeure relief are real engine actions with priced outcomes, published fee bands and a state-read evidence gate, and the contract book already renders each contract with its window, remaining quantity and fee bands; but only Roll is in the Guided Farm catalog, there is no three-option comparison or fee preview, and the roll and cancel forms expose a fee field instead of showing the published band read-only.
 
 ## What the prompt asks for
 
-- Roll, cancel at a spot buyback and force majeure presented as three priced escape hatches.
-- Every fee shown before commitment and posted honestly on the receipt afterward.
-- A force-majeure gate that is evidence-based: a claim without proof is refused with a checklist.
+- The three escape hatches clear and priced: roll, cancel at a spot buyback, and force majeure.
+- Every fee shown before the player commits and posted honestly afterward.
+- An evidence-based force-majeure gate: a claim without proof is refused with a checklist.
 - Teaching when each option is better: roll for timing, cancel for exit, force majeure for the unforeseeable.
-- The contract state kept visible through every change.
-- An options drawer with three columns (Roll, Cancel, Claim), each with cost, outcome and a "best when" sentence.
-- A fee preview: exact fee, cash after and the contract's new state.
-- A force-majeure dialog: event selector, evidence checklist (weather record, field photo, loss report) and gate status.
-- A receipt: action, fee, cash before/after and contract state.
-- Warnings when cancelling costs more than rolling, when evidence is missing, and when a roll pushes delivery past harvest.
-- An AI cockpit view of the model's action choice, fee paid and evidence presented.
+- The contract state visible through every change.
+- Guided Farm: the Contracts portfolio, a contract card with Roll, Cancel and Claim relief, a Fee preview dialog and a claim evidence dialog.
+- Manual: the roll form, the cancellation form with buyback price, and the force-majeure claim form.
+- AI cockpit: the model's action choice, the fee it paid and the claim evidence it presented.
+- An options drawer with three columns, each with cost, outcome and a "best when" sentence.
+- A receipt stage for every action - action, fee or buyback, cash before and after, new contract state - with "Back to contracts".
+- Warnings: "Cancelling costs more than rolling today", "Without evidence the relief claim will be refused", "This roll pushes delivery past your harvest window".
+- Accessibility: three options as text columns with a summary, tabular fees, evidence status as words, reduced motion for the contract tear, a complete keyboard path, 360 px stacking, and axe-clean surfaces.
 
 ## Current UX support
 
+Legend: **yes** = the mode shows or can do it today; **partial** = reachable but generic, incomplete or buried; **no** = absent. Modes: Guided Farm (`/game`, desks and wizards), Manual (`/play`, tool index and forms), AI cockpit (`/ai`, model transcript and decision trace).
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Three options side by side | no | no | no | No options drawer; each tool is its own entry |
-| Roll action | partial | partial | no | `contract-options` quick action (`action-catalog.ts:776-781`) opens `roll_forward_contract` (`advanced-systems.ts:1310-1315`) as a schema form |
-| Cancel action with buyback | no | partial | no | `cancel_forward_contract` exists (`advanced-systems.ts:1656-1664`) but is only a specialist entry with a generic form (`action-catalog.ts:1250-1264`) |
-| Claim relief action | no | partial | no | `claim_force_majeure` (`advanced-systems.ts:1827-1832`) and `file_force_majeure` (`compliance.ts:863-869`) are specialist entries only |
-| Claim status and evidence | no | partial | no | `get_force_majeure` returns `granted`, `status`, `detail`, `filed`, `zeroTicks`, `windowTicks`, `inspectorSignoff`, `weatherRecord` (`compliance.ts:804-861`); no panel renders it |
-| Fee band visible | partial | partial | no | `contracts.feeBands` rows (`market-depth.tsx:562-569`) from `contractFeeBandMenu` (`marketing-contracts.ts:57-90`) |
-| Exact fee preview before commit | no | no | no | `get_contract_terms` computes prospective roll/cancel fees per contract (`quotes.ts:722-776`) but is a raw tool result |
-| Contract state after the action | no | partial | no | Settlement desk selected-contract facts (`settlement-desk.tsx:486-517`) refresh only after the fact |
-| Receipt with fee and cash before/after | no | partial | no | Inbox text and `details` (`protocol.ts:1179-1189`); roll result reports the captured spread as unrealized (`advanced-systems.ts:1315`) |
-| Warning: cancel costs more than roll | no | no | no | No comparison is computed in the UI |
-| AI action choice and evidence | no | no | partial | `AIScreen.tsx` logs and the decision trace show the tool call and error code (`decision-trace-panel.tsx:107-158`) |
-
-Legend: yes = the surface exists and is named; partial = the capability exists only through a generic tool form, a flat fact or inbox text; no = nothing in the dashboard.
+| Roll, cancel and claim visible with cost or evidence before use | partial | partial | partial | The contract card offers only "Contract terms" (`contract-book.tsx:138-146`); the catalog has one entry, "Roll a contract", wired to `roll_forward_contract` (`action-catalog.ts:1174-1180`); cancel and claim exist only in the Manual tool index (`tool-index-dialog.tsx:97-121`). |
+| Each action previews cash and contract state | partial | partial | partial | The action dialog dry-runs every tool and shows flat detail rows (`action-dialog.tsx:457-511`, `preview-details.ts:17-63`); no preview presents cash-after or the new state as a labelled pair, and the fee is an input the player edits even though the engine has a published band. |
+| Fee charged matches the preview and appears on the receipt | partial | partial | partial | Roll exposes `feeCentsPerUnit` (`advanced-systems.ts:1430`) and cancel exposes `cancelFeeCents` (`:1769`); the engine clamps both to the published band and ignores an out-of-band override (`marketing-contracts.ts:1540-1565`, `:1600-1630`), so preview and charge agree, but the receipt is a generic money-line list (`action-dialog.tsx:924-934`). |
+| Claim without evidence refused and lists what is needed | partial | partial | partial | The engine returns `CLAIM_DENIED` with the gate detail (`advanced-systems.ts:1940-1955`, `marketing-contracts.ts:1644-1680`) and copy exists (`language.ts:103-104`); the banner is generic and there is no checklist. |
+| Claim with valid evidence grants relief and state reflects it | partial | partial | partial | The contract becomes relieved with a relief notice (`advanced-systems.ts:1957-1980`); the card updates only after refresh and no receipt states the change. |
+| Cancellation uses an engine buyback the player cannot type | partial | partial | partial | The buyback is engine-priced from spot (`advanced-systems.ts:1756-1777`) and the fee is clamped to the published band (`marketing-contracts.ts:1600-1630`), but the fee field still invites a typed value. |
+| Compare all three costs side by side | no | no | no | No options drawer exists; the book's fee-band footer is a list, not a comparison (`contract-book.tsx:237-244`). |
+| Journal/inbox links the contract | partial | partial | partial | Inbox entries carry `entityRefs` and `raw` (`manager.ts:197-228`); the contract card has no receipt link. |
+| No raw tool name, event code or JSON | partial | partial | no | Contract ids head each card in mono (`contract-book.tsx:134`); the outcome banner prints raw keys and the code (`outcome-banner.tsx:592-614`), and the tool index lists raw tool names (`tool-index-dialog.tsx:106-108`). |
+| Roll dates bounded to the contract's windows; fees unit-labelled; missing fee blocks Confirm | partial | partial | no | The day is a plain 1-365 number (`advanced-systems.ts:1487-1498`); the fee is optional and the engine fills the published band (`marketing-contracts.ts:1540-1565`), so there is no missing-fee state to block Confirm; the band is published only in the footer (`contract-book.tsx:237-244`). |
+| Fee preview shows cash after and new state; each action ends on a receipt | partial | partial | no | Dry-run details are flat rows (`action-dialog.tsx:474-505`); the receipt stage exists with "Do another" (`:974-978`), not "Back to contracts". |
+| Test names fee honesty; claim without evidence leaves the contract unchanged | partial | partial | no | Engine tests cover the fee-underpay guard and a denied claim (`tests/unit/engine/p0-contracts-integrity.test.ts:116-140`, `:408-414`) plus relieved/cancelled states (`tests/unit/w4-marketing.test.ts:55-125`); the prompt's e2e cases are `test.fixme` stubs (`ux_playwright/specs/sales-prompts/36-roll-cancel-force-majeure-farmer.e2e.ts:17-24`). |
+| Axe, 360 px, focus return | no | no | no | No axe or 360 px coverage exists for the contract card, options or claim dialog. |
 
 ## Gaps
 
-- No options drawer exists. The three actions are separate tool entries with no shared comparison, so the player never sees the costs together.
-- The exact roll fee and cancel buyback are engine-computed (`get_contract_terms`, `quotes.ts:744-753`; `contractCancelOutcome`, `advanced-systems.ts:1696-1710`) but no preview dialog shows fee, cash after and the new contract state before commit.
-- The fee band is an unlabeled list of `kind - $/bu` rows with no "this is your fee" tie to the chosen action.
-- Force majeure is split across three tools (`get_force_majeure`, `file_force_majeure`, `claim_force_majeure`) with no single dialog, no event selector and no checklist. Evidence is validated from state, not from typed booleans (`advanced-systems.ts:1841-1868`).
-- The roll's price outcome is opaque: the contract is re-priced at the delivery-day quote and the captured spread is reported as unrealized (`advanced-systems.ts:1315`), but the form does not show either number.
-- The cancel buyback price is engine-set and the player cannot type it, which is correct, but the UI does not say so.
-- No warning compares cancel versus roll, and no calendar blocks a roll past the final window.
-- No receipt panel; the outcome lands in the inbox.
-- The AI cockpit does not summarize the action choice, fee or evidence.
+- The Guided Farm contract card exposes no action but "Contract terms"; the three escapes are not together anywhere (`contract-book.tsx:138-146`, `action-catalog.ts:1174-1180`).
+- Roll and cancel expose a fee field (`advanced-systems.ts:1430`, `:1769`) although the engine publishes a fee-band menu (`marketing-contracts.ts:50-92`) and `get_contract_terms` already returns prospective roll/cancel fees (`quotes.ts:725-770`); an out-of-band value is ignored (`marketing-contracts.ts:1540-1565`), but the field suggests the player sets the price.
+- The force-majeure form can offer `filed`, `inspectorSignoff` and `weatherRecord` booleans that the engine explicitly ignores (`advanced-systems.ts:1927-1929`); the gate reads filed state plus a recorded inspection or weather record only.
+- No evidence checklist: `get_force_majeure` returns the gate inputs and status (`compliance.ts:804-858`) but is not in the catalog, and the refusal copy is generic.
+- Roll has no window picker; the contract has one delivery day, so "remaining windows" cannot be shown without engine support.
+- No options comparison, no "best when" guidance, and no warning such as "Cancelling costs more than rolling today".
+- No contract receipt: the outcome receipt lists up to four money lines and the code (`action-dialog.tsx:905-934`), not cash before/after or the new contract state.
+- Force-majeure relief is not free: the reconciliation books the shortfall cancellation fee band even when relieved (`marketing-contracts.ts:111-133`), and nothing in the UI says so.
+- The claim gate can be read as a random draw: a seeded `reviewDraw` exists in the appeal path (`market-channels.ts:318-331`), but the claim path is deterministic; the UI explains neither.
 
 ## Proposed UX
 
-- **Options drawer (contract card > Options).** Three columns on one fee basis: `Roll - move the delivery window`, `Cancel - exit at the buyback`, `Claim relief - force majeure`. Each shows cost or evidence requirement, the resulting state and a `Best when` sentence (`Roll when you still have grain and the market moved; cancel when you want out; claim when the loss was not yours`).
-- **Fee preview dialog.** `Roll fee $320 - cash $18,200 -> $17,880 - delivery day 210 -> 230 - contract price $5.02 -> $5.09 (unrealized)`. A footer repeats `The price and fee are set by the engine`.
-- **Force-majeure dialog.** Event selector, evidence checklist with met/unmet chips (`Weather record`, `Field photo`, `Loss report`), the gate status line and `File record` then `Claim relief` as separate steps.
-- **Contract card.** Buyer, crop, quantity, delivery window, pricing type and status, with `Roll`, `Cancel` and `Claim` buttons and a `best option today` badge derived from the three costs.
-- **Receipt.** `Rolled day 210 -> 230. Fee $320. Cash $18,200 -> $17,880. Captured spread +$0.07/bu unrealized.` or the cancel equivalent with buyback legs.
-- **Warnings.** `Cancelling costs $410 more than rolling today`, `Without evidence the relief claim will be refused`, `This roll pushes delivery past your harvest window`.
-- **Primary flow:** contract card -> Options -> compare three columns -> preview -> confirm -> receipt -> updated card.
+- **Contract card** in a Contracts portfolio: buyer, crop, quantity remaining, window, pricing type, status, fee-band chips, and three verbs - Roll, Cancel, Claim relief - plus a "Compare options" disclosure. A marker line shows the relief state ("Force majeure filed · evidence missing").
+- **Options drawer**: three columns aligned on one fee basis - Roll (new window, carry fee, "best when the market or your harvest timing shifts"), Cancel (buyback at today's spot, net cost, "best when you want out"), Claim (evidence required, relief waives the buyback but not the shortfall band, "best when a disaster is documented"). Each column keeps its cost and a one-line outcome; the drawer summarizes ("Rolling is $X cheaper than cancelling today").
+- **Fee preview dialog**: the exact fee read from the band (read-only), cash before → after, and the contract's new state, beside Confirm.
+- **Claim relief dialog**: evidence checklist (filed force-majeure record, inspector sign-off, qualifying weather record), each with Provided/Missing, and a gate status sentence from the engine; no editable booleans.
+- **Receipt stage** for every action: action, fee or buyback, cash before → after, new contract state, and "Back to contracts".
+- Primary flow: open a contract → compare → preview → confirm → read the receipt.
 
 ## Data and server needs
 
-- Add a contract-options projection per contract: roll fee, new window, repriced contract price, captured spread, cancel buyback price and net, claim status (`filed`, `zeroTicks`, `windowTicks`, `inspectorSignoff`, `weatherRecord`, `granted`), and `enablingTool` for each.
-- Surface the published fee band beside the exact fee (`marketing-contracts.ts:57-90`).
-- Expose the claim evidence requirements as structured checklist items with met/unmet state, from the same `forceMajeureClaimStatus` source the engine uses (`quotes.ts:754-763`, `compliance.ts:817-845`).
-- Return structured receipts into `InboxEntryView.details` with `feeCents`, `cashBeforeCents`, `cashAfterCents`, `contractStateBefore/After`.
-- Add a roll calendar limit from the contract's final window.
-- Redaction: keep fee calibration internals hidden; publish the applied fee and buyback.
+- The contract's current window and allowed roll dates from the engine; today it is one delivery day (`advanced-systems.ts:1487-1533`).
+- Prospective roll and cancel fees from `get_contract_terms` (`quotes.ts:725-770`) projected into the contract card, so the form can be read-only.
+- The claim gate inputs and status from `get_force_majeure` (`compliance.ts:804-858`) in the desk view.
+- Cash-before/after and the new contract state in the action result, which the tool already returns as structured data (`advanced-systems.ts:1509-1543`, `:1890-1896`, `:1983-1989`).
+- The published fee band per action (`marketing-contracts.ts:50-92`) in the options drawer.
+- The force-majeure reconciliation amount on the claim receipt (`marketing-contracts.ts:111-133`).
 
 ## Accessibility
 
-- Three options are text columns with a summary sentence, not colour-coded cards alone.
-- Fees and cash changes are tabular with a currency unit; before/after values carry a sign.
-- Evidence status uses words (`met`, `missing`), not icons alone.
-- Keyboard path: Contracts > card > Options > action > preview > confirm; the drawer traps focus and returns it to the card.
-- Reduced motion disables the contract-tear and date-slide animations; the state change is text.
-- Mode labels stay visible: `Guided Farm` on the drawer, `Manual` + `Human` on the forms, `AI` on the cockpit trace.
+- The three options read as text columns with one summary sentence; at 360 px they stack as three labelled sections keeping cost and "best when".
+- Fees and cash changes use tabular figures with currency; evidence uses words.
+- Reduced motion replaces the contract-tear animation with a status change.
+- The drawer's columns are reachable in order; the roll date picker is arrow-key navigable; Escape closes the claim dialog with a discard guard when evidence is attached.
+- Preview and Confirm stay 44 px in a sticky footer at 360 px.
+- Axe-clean contract card, options drawer and claim dialog.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student holds an active contract and knows delivery has a window.
-- **Likely misconception:** escaping a contract is free or always possible. A roll costs a fee and moves the price, a cancel costs a buyback, and force majeure needs evidence.
-- **First success:** open the options drawer, compare all three costs, roll one contract and see the new window and fee on the receipt.
-- **Teaching order:** roll as "move the date" -> fee preview -> cancel and buyback -> the claim evidence gate -> comparing all three.
-- **Safe practice:** only rolling exists at first, explained simply; the options drawer previews each action without committing, and a sandbox contract can be rolled freely.
+- **Likely misconception:** escaping a contract is free or always possible. Roll costs a fee, cancel costs a buyback, and force majeure needs evidence.
+- **First success:** open the options drawer, compare all three costs, roll one contract, and see the new window on the card with the fee on the receipt.
+- **Teaching order:** roll as "move the date", the fee preview, cancel and buyback, the claim evidence gate, comparing all three.
+- **Safe practice:** only rolling exists at first, explained simply; the options drawer previews each action without committing.
 
 ## Usability risks
 
-- **Choosing an action without comparing** - prevention: the drawer shows three columns with cost and a `best when` sentence; recovery: the receipt states what the choice cost versus the alternative.
-- **Claiming relief without matching evidence** - prevention: the dialog lists event-specific evidence and a gate status; recovery: a refusal names what is expected and links to the filing step.
-- **Cancelling when rolling is cheaper** - prevention: the `Cancelling costs more than rolling today` warning; recovery: `Keep contract` sits beside the buyback.
-- **Rolling past the final window** - prevention: the calendar blocks dates past the contract's end; recovery: `Cancel or deliver` options are shown.
-- **Trust risk: a fee appearing only after the fact** - prevention: the exact fee is in the preview and matches the receipt; recovery: the receipt itemizes every leg and the band explains the range.
+- **Choosing an action without comparing** - prevention: three columns with cost and "best when"; recovery: the receipt states what the choice cost versus the alternative.
+- **Claiming relief without matching evidence** - prevention: the dialog lists event-specific evidence with statuses and a gate sentence; recovery: the refusal shows exactly what is expected.
+- **Cancelling when rolling is cheaper** - prevention: "Cancelling costs more than rolling today"; recovery: "keep contract" is offered beside the buyback.
+- **Rolling past the final window** - prevention: the date picker blocks dates past the contract's end with the reason; recovery: "Cancel or deliver" options appear.
+- **A missing fee read as zero** - prevention: an unpublished fee says "fee not published" and blocks Confirm, never a $0 line; recovery: the fee-band view explains the range.
+- **A disabled action with an invisible reason** - prevention: a Roll or Claim disabled by the window or event says why on the column; recovery: the drawer points to what is still available.
+- **Estimate dressed as settled** - prevention: relief likelihood and any projected fee are marked "(estimate)"; only the receipt's posted fee and cash-after are settled.
 
 ## Emotional experience and pacing
 
 - **Before:** pressure when a window tightens or the market shifts.
 - **During:** deliberate comparison of three priced escapes.
 - **After:** relief when the choice was cheap; an honest lesson when it was expensive.
-- **Peak and ending:** the fee preview is the peak; the receipt with cash before and after is the ending. Remove regret by hidden fee: every fee is previewed and every leg is posted.
+- **Peak and ending:** the fee preview is the peak; the receipt with cash before and after is the ending. Remove regret by hidden fee: every fee is previewed and posted.
 
 ## Juice and feedback moments
 
-- **Options drawer** (level 1): the three columns align on the same fee basis as the contract is chosen; reduced motion: a text table; sound: none.
-- **Roll confirm** (level 2): the delivery date slides to its new window on the contract card; reduced motion: date text change; sound: none.
-- **Force-majeure claim** (level 2; level 3 on the first granted claim): evidence items check, then the gate grants or refuses relief; reduced motion: text verdict; sound: none.
-- **Cancel** (level 2): the contract card tears with the buyback price shown; reduced motion: status change; sound: a paper tear, opt-in.
+- **Options drawer** (level 1): three columns align on the same fee basis; reduced motion: a text table; sound: none.
+- **Roll confirm** (level 2): the delivery date slides to its new window on the card; reduced motion: the date text changes; sound: none.
+- **Force-majeure claim** (level 3): evidence items check, then the gate grants or refuses relief; reduced motion: a text verdict; sound: none.
+- **Cancel** (level 2): the contract tears in two with the buyback price shown; reduced motion: a status change; sound: an opt-in paper tear.
 
 ## Open questions
 
@@ -116,9 +120,6 @@ Legend: yes = the surface exists and is named; partial = the capability exists o
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] Roll, cancel and claim are each visible with a cost or evidence requirement before use.
 - [ ] Each action shows a preview of cash and contract state.
 - [ ] The fee charged matches the preview and appears on the receipt.
@@ -126,26 +127,16 @@ Legend: yes = the surface exists and is named; partial = the capability exists o
 - [ ] A claim with valid evidence grants relief and the contract state reflects it.
 - [ ] Cancellation uses an engine buyback price the player cannot type.
 - [ ] The player can compare the cost of all three options side by side.
+- [ ] The result appears in the journal and inbox and links to the contract.
+- [ ] No raw tool name, event code or JSON appears on the contract card; event and evidence read as words.
+- [ ] Roll dates are bounded to the contract's windows, fees are unit-labelled, and an unpublished fee is shown as missing and blocks Confirm.
+- [ ] The fee preview shows cash after and the new contract state before commitment, and each action ends on an in-dialog receipt.
+- [ ] A test names the fee honesty: the fee charged equals the fee previewed, and a claim without matching evidence leaves the contract unchanged.
+- [ ] The dialog is axe-clean, has no horizontal overflow at 360 px, and returns focus to the contract card on Escape.
 
 ## Core dependencies (out of scope)
 
 - Fee bands, buyback pricing, evidence requirements and relief rules are calibrated finance and compliance values.
 - Which events qualify as force majeure is engine policy.
 - Spot prices for the buyback come from the market system.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: in-progress.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
-- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - No options drawer exists. The three actions are separate tool entries with no shared comparison, so the player never sees the costs together.
-  - The exact roll fee and cancel buyback are engine-computed (`get_contract_terms`, `quotes.ts:744-753`; `contractCancelOutcome`, `advanced-systems.ts:1696-1710`) but no preview dialog shows fee, cash after and the new contract state before commit.
-  - The fee band is an unlabeled list of `kind - $/bu` rows with no "this is your fee" tie to the chosen action.
-  - Force majeure is split across three tools (`get_force_majeure`, `file_force_majeure`, `claim_force_majeure`) with no single dialog, no event selector and no checklist. Evidence is validated from state, not from typed booleans (`advanced-systems.ts:1841-1868`).
-  - The roll's price outcome is opaque: the contract is re-priced at the delivery-day quote and the captured spread is reported as unrealized (`advanced-systems.ts:1315`), but the form does not show either number.
-  - The cancel buyback price is engine-set and the player cannot type it, which is correct, but the UI does not say so.
-  - No warning compares cancel versus roll, and no calendar blocks a roll past the final window.
-  - No receipt panel; the outcome lands in the inbox.
-  - The AI cockpit does not summarize the action choice, fee or evidence.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.
+- Multiple roll windows per contract would need engine work; today a contract has one delivery day.

@@ -4,160 +4,146 @@
 
 ## Verdict
 
-Partially supported - the engine retarget is done: `predatory_mite.targetPestIds` is `['gray_leaf_spot']` (`src/farmbench/engine/beneficials.ts:49-56`), the source row now reads "gray leaf spot releases on corn" (`src/farmbench/catalog/source-register.ts:1506`), and `tests/unit/biofixes-beneficials.test.ts:174-186` asserts the new target and that corn rootworm gets no suppression. What remains is entirely the UI disease surface: no disease-pressure card under the pest list, no mite-vs-fungicide comparison (the generic Spray/Release/Wait strip is the closest thing), no release countdown card, and no release history table with observed outcomes.
+Partially supported - predatory mites are catalogued at 2,000¢/acre, 28 days and 0.25 efficacy targeting gray leaf spot, and the crop-protection comparison can line them up against the generic spray for a gray leaf spot profile; but the release is offered from the same pest list as insects with only a small kind badge, no disease-pressure card exists, there is no fungicide-specific comparison with residue notes, no steady-versus-improved outcome copy or severity history, and a missing severity reading does not block the release.
 
 ## What the prompt asks for
 
-- Present the mite as gray leaf spot control (a disease, not an insect), 2,000¢/acre, 28 days, provisional 0.25 efficacy (the lowest band).
-- Teach pest control versus disease-pressure management without calling the mite a fungicide.
-- Make the low efficacy honest: show the band, the suppression floor and a recommendation to scout more often.
-- Keep the 28-day window, the six-release cap, the duplicate rule and expiry visible.
-- Compare with a fungicide on cost, duration, residue and expected effect.
-- Link the release to disease-severity readings and to harvest quality.
-- Guided Farm: a "Leaf spots in Field 4" card under disease pressure (not in the pest list), a planner, a countdown card and an expiry reminder.
-- Manual: Shop field supplies, a field Health tab with severity and release history, More Tools entries for scouting and release.
-- AI cockpit: the model's disease scouting, chosen beneficial, cost and follow-up severity reading.
+- Mites presented accurately: gray leaf spot (a disease, not an insect), 2,000¢/acre, 28 days active, provisional 0.25 efficacy (the lowest band).
+- The difference between pest control and disease pressure management taught without pretending the mite is a fungicide.
+- The lower efficacy made honest: the band, the suppression floor and a recommendation to scout more often, so the player is not disappointed by a silent outcome.
+- The 28-day window, cap, duplicate rule and expiry kept visible.
+- Comparison with a fungicide on cost, duration, residue and expected effect.
+- The release linked to disease severity readings and harvest quality.
+- A "Leaf spots in Field 4" card under disease pressure (not the pest list), a planner that explains the living-control option, a countdown card and an expiry reminder.
+- Manual: Shop → Field supplies → Beneficials, field Health tab with disease severity and release history, More Tools entries for scouting and release forms.
+- A staged dialog: field picker from the disease card showing gray leaf spot severity, read-only acres, optional lot only when a beneficial lot exists, the total ("2,000¢/acre x 25 ac = 50,000¢"), the 28-day expiry, the cap meter and a line that the band is lower than the fungicide beside it.
+- A disease pressure card with severity, spread trend and affected area, visually and verbally separate from the insect pest card, and a treatment comparison labelled "Living control (disease)" versus fungicide with cost, duration, band, residue notes and a "best when" line.
+- An active card with species, target disease, days remaining, band and scout action; a history table with expired rows and observed severity change.
+- Before commitment: total, the lower band with provenance, the window and the fungicide comparison. After: ledger line, active badge, journal entry and a scouting reminder scheduled before expiry because the effect is subtle.
+- Honest outcome copy: "Severity held steady" and "Severity improved" are distinct; a flat result is never rounded up to a win.
+- Cap, duplicate and cash rejections specific and non-destructive; expired releases stay visible with the observed outcome.
+- A receipt (species, field, target disease, total, expiry, release id, or "nothing charged") and the deal line "25 ac x 2,000¢ = 50,000¢ - gray leaf spot - expires day 212" beside the fungicide line.
+- Unlock with the first gray leaf spot finding; first use guided and explicitly framed as lower efficacy; later learning when it is worth it (early, low severity, resistant varieties, organic goals); the certification goal links to the organic and pollinator-friendly journeys.
+- Failure paths: no gray leaf spot ("No disease pressure found; scout again if leaves changed"), wrong field, cap, duplicate, no cash, expired - each naming the field and next step.
+- Accessibility: disease and pest panels distinguished by headings and text, "provisional 0.25" with a source line and floor explanation, real headers and tabular units, severity bars with text values, chart alternatives, reduced motion, Escape with a discard guard, 360 px stacking, 44 px targets, axe clean.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Mite metadata: gray leaf spot target, 2,000¢/ac, 28 d, 0.25 band | partial | partial | partial | Planner row prints `25% efficacy · 2,000¢/ac · 28 d` (`pest-desk.tsx:730-744`); tool result carries cost, acres and suppression (`field-work.ts:1774-1792`); catalogue is projected (`observe.ts:329-340`) |
-| Band labelled provisional, with provenance and floor | no | no | no | Band renders as a bare percent (`pest-desk.tsx:734-737`); register row is never read by the UI (`source-register.ts:1497-1508`); floor `MIN_SUPPRESSION = 0.4` is engine-only (`beneficials.ts:66,380-382`) |
-| Gray leaf spot visible per field | partial | no | partial | Profile chip among insects (`pest-desk.tsx:591-629`, readout chips `pest-desk.tsx:1482-1493`); scout JSON has `disease` (`field-work.ts:958-987`) |
-| Disease card separate from the insect pest list | no | no | no | Profiles are one flat list; the record-driven "Pest groups" disease bucket (`pest-desk.tsx:1069-1109`) is empty without disease records |
-| Disease severity, spread trend, affected area | partial | partial | no | Threshold meter from one merged pressure (`pest-desk.tsx:1521`, meter `pest-desk.tsx:1643-1705`; `pest-plan.ts:144-189`); no trend or area anywhere |
-| "Living control (disease)" label | no | no | no | Only "Beneficial insect"/predator copy exists (`glossary.ts:230-237`; `action-catalog.ts:773-783`) |
-| Mite vs fungicide comparison: cost, duration, residue, best-when | partial | no | no | Compare tab shows Release predatory mites vs Spray vs Wait with ¢/ac, efficacy, persistence note (`pest-desk.tsx:1368-1651`, compare `pest-desk.tsx:1559-1585`; `pest-plan.ts:1201-1265`); no fungicide name, residue or band |
-| Release dialog: acres, total, cap meter, expiry, band caveat | partial | partial | no | Action form prefills the field (`pest-desk.tsx:82-97`); cost total only after the call (`field-work.ts:1774-1782`); cap badges (`pest-desk.tsx:642-647`, `742-748`) |
-| Active release card: species, target, days left, band, scout action | partial | partial | no | Record card shows id, terminal `expires day`, 7-day warning (`pest-desk.tsx:651-712`); `daysRemaining`/`suppression` exist (`beneficials.ts:261-278`; `observe-alerts.ts:3455`) but are not rendered (`field-desk.tsx:284,409-410` is greenhouse-only) |
-| History table with expired rows and observed severity change | no | no | no | Only a live record list; expired releases are dropped on the next release (`beneficials.ts:204`); no before/after severity is stored |
-| Cap, duplicate, cash errors specific and non-destructive | partial | partial | partial | `DUPLICATE_RELEASE` and a generic `RECORD_CAP_EXCEEDED` are mapped (`language.ts:46,51`); `INCOMPATIBLE_BENEFICIAL`/`NO_ACTIVE_CROP` fall back to raw words (`language.ts:116-118`); error data is `{fieldId, beneficialId}` only (`field-work.ts:1795`) |
-| Scouting reminder before expiry | partial | no | no | Only a static "Expiring within 7 days" paragraph (`pest-desk.tsx:701-712`); no scheduled reminder |
-| Harvest-quality link / journal tie | partial | partial | no | Release appears in the journal call log (`GameScreen.tsx:482-503`); attribution matches pest/disease kinds but not `beneficial` (`harvest-attribution.ts:8-9,173-216`; `crop-desk.tsx:639-646`) |
-| Guided first use framed as lower-efficacy | partial | no | no | Tutorial step says "while a pest is present" (`tutorial.ts:104-108`); no band caveat |
-| Shop supply entry for the mite | - | partial | - | Generic product row by category (`shop-dialog.tsx:53-79,225-231`); 2,000¢ "each" unit (`bee_supply.json:111-123`) |
+| Mite offered with target disease, 2,000¢/acre, 28 d, 0.25 | partial | partial | no | planner `pest-desk.tsx:735-780`; profile `beneficials.ts:56-64`; target profile `pests.ts:368-381` |
+| Disease card separate from the insect pest card | no | no | no | one `Pest & scouting records` list `pest-desk.tsx:347-395`; one protection drawer for all profiles `pest-desk.tsx:1380-1610` |
+| "Living control (disease)" label | no | no | no | release card reads `Release Predatory mites` `pest-plan.ts:1419-1433`; no disease wording |
+| Lower band with provenance and floor explained | no | no | no | bare `25% efficacy` `pest-desk.tsx:741-745`; floor `beneficials.ts:66` |
+| Fungicide comparison with residue | partial | no | no | generic `Spray` card `pest-desk.tsx:1518-1560`; no residue line; spray option `pest-plan.ts:1384-1408` |
+| Severity reading and spread trend | partial | partial | no | pressure from `field.pestPressure` `pest-plan.ts:1269-1272`; no spread trend or history |
+| Missing severity blocks the release | no | no | no | field picker lists all fields `entity-options.ts:176`; refusal only at the tool `beneficials.ts:145-151` |
+| "Held steady" versus "improved" outcome | no | no | no | no severity history or outcome strings anywhere in `pest-desk.tsx` |
+| Active card with target disease and days left | no | partial | no | release state `field-state.ts:288-294`; engine view unprojected `beneficials.ts:250-276` |
+| History table with expired rows | no | partial | no | no history table in `pest-desk.tsx` |
+| Scouting reminder before expiry | partial | partial | no | generic expiry alert ≤3 days `observe-alerts.ts:1132-1149` |
+| Cap / duplicate / cash explained | partial | partial | no | tool refusals `field-work.ts:1745-1757`, `beneficials.ts:156-171`; generic copy `language.ts:377-392` |
+| Harvest link | partial | partial | no | `harvest-attribution.ts:178-260`; no release link |
+| AI release paired with the disease reading | no | no | partial | tool trace only `decision-trace-panel.tsx:70-90` |
 
-Legend: yes = a dedicated working surface; partial = a generic, read-only or JSON surface covers part of it; no = nothing in the dashboard presents it. Line numbers were read on 2026-12-13 while `pest-desk.tsx`, `pest-plan.ts`, `language.ts` and `tutorial.ts` were being edited by another process; section and function names are the durable anchor.
+Legend: yes = a dedicated working surface; partial = a generic or read-only surface covers part of it; no = nothing in the dashboard presents it.
 
 ## Gaps
 
-- The release record cannot name its target: `BeneficialRelease` persists only `beneficialId` and dates (`beneficials.ts:182-188`), so `targetList` falls back to links (`pest-plan.ts:433-451`) and the card reads `Targets: predatory_mite` (`pest-desk.tsx:674-685`).
-- `coveredTargets` is built from those same target strings (`pest-plan.ts:727-747`), so the `· released` chip can never light up for `gray_leaf_spot` (`pest-desk.tsx:747-762`).
-- No countdown: `daysRemaining` is computed (`beneficials.ts:271`) and shipped in the field observation (`observe-alerts.ts:3455`; `observe.ts:1186-1194`) but the dashboard reads `beneficialReleases` only in the greenhouse card (`field-desk.tsx:284,330-332,409-410`).
-- No release history with outcomes: the "Beneficial releases" card is a live record list (`pest-desk.tsx:651-690`); expired rows vanish when the next release rewrites the field array (`beneficials.ts:204`), and no observed severity is attached to a release.
-- Cap is shown farm-wide while the engine cap is per field: the badge counts every release card (`pest-desk.tsx:635-647`) against `MAX_BENEFICIAL_RELEASES_PER_FIELD` (`beneficials.ts:63,152-158`).
-- The comparison never says "fungicide": the spray card is labelled `Spray` (`pest-plan.ts:1210-1231`), has no residue/PHI summary beyond the Review tab's generic plant-back text (`pest-desk.tsx:1589-1642`), and no "best when" line.
-- The default comparison is hardcoded to wasp vs lacewing (`pest-plan.ts:763-769`), so mites never get the side-by-side note even when they are the disease option.
-- Triage's Beneficial column stays empty for a gray leaf spot problem because it matches release targets, which are organism ids, against pest ids (`pest-triage-wizard.tsx:161-174`).
-- The low band is not explained anywhere: 25% is shown without the source line, the floor, or the arithmetic that 75% of the pressure effect remains at this band (`beneficials.ts:380-382`; floor 0.4 does not bind at 0.25).
-- No warning that a broad-spectrum insecticide spray silently removes active releases (`crop-operations.ts:1099-1119`); a player can lose a 28-day release without any message.
-- The mite's 2,000¢/acre release price and the 2,000¢ "each" shop lot (`bee_supply.json:111-123`) use different units with no explanation.
-- No `Severity held steady` versus `Severity improved` copy exists; a flat outcome is indistinguishable from a win.
+- Disease and insects share one surface: gray leaf spot sits in the same `Pest & scouting records` list (`pest-desk.tsx:347-395`, `PEST_KIND` at `53-54`) and the same `Crop protection` drawer (`pest-desk.tsx:1380-1610`) as aphids and rootworm; the only distinction is a small `{selected.kind}` badge (`pest-desk.tsx:1489-1495`), so a player can reasonably expect mites to eat insects.
+- The release card never says the target is a disease: `protectionCompare` labels it `Release ${name}` (`pest-plan.ts:1419-1433`) and the mite section has no "living control (disease)" wording.
+- The lower band is not framed: the planner prints `25% efficacy` like the others (`pest-desk.tsx:741-745`), with no "lowest band" or floor explanation (`beneficials.ts:66`).
+- No fungicide comparison: the spray card is generic (`pest-desk.tsx:1518-1560`) with no residue note, no duration in weeks and no "best when" line; the prompt's mite-versus-fungicide trade-off is not represented.
+- No severity history or honest outcome strings: the desk has no table of prior readings, so "Severity held steady" versus "Severity improved" cannot be produced; the flat result risk is unaddressed.
+- A missing severity reading does not block anything: the field picker lists all fields (`entity-options.ts:176`) and the refusal happens at the tool with a generic code (`language.ts:377-392`).
+- The release state cannot carry target disease, days remaining or suppression (`field-state.ts:288-294`); the engine view that does (`beneficials.ts:250-276`) is not projected.
+- No Health tab: the field desk groups disease under `Pest & weeds` hints (`field-desk.tsx:100-101`), not a separate health surface as the prompt assumes.
+- No history table and no re-release row for expired mites.
+- No scouting reminder tied to the subtle 28-day effect beyond the generic ≤3-day alert (`observe-alerts.ts:1132-1149`).
+- The lot picker offers every inventory lot (`entity-options.ts:352-375`) and missing acreage reads as 0 (`entity-choices.ts:58`).
+- The organic/pollinator-friendly cross-link exists only as desk tabs (`office-dialog.tsx:199-207`), not as a contextual link from the mite planner.
 
 ## Proposed UX
 
-- **Disease pressure card (Guided Farm, above the pest records, visually distinct from the insect list):** `Gray leaf spot - moderate - spreading on Field 4`, a severity bar with the word, affected area when reported, and a `What can I do?` button. Header copy: `Disease pressure - not an insect`.
-- **Treatment comparison (from the card):** two columns, `Predatory mites - living control (disease)` and `Fungicide (chlorothalonil-type)`, each with `¢/acre`, `days`, `band (provisional 0.25 for mites, 0.65 for the fungicide)`, `residue/PHI`, and a `Best when` line: "early, low severity, organic goal" versus "high severity, fast spread".
-- **Mite card copy:** `Targets: gray leaf spot (a disease, not an insect)`, `2,000¢/ac`, `28 days`, `provisional band 0.25 - the lowest band; some disease pressure can remain at full effect`, source line `beneficial-predatory-mite-release-band`.
-- **Release dialog:** field picker with severity per field, acres, `2,000¢/ac x 24 ac = 48,000¢`, cap meter `2 of 6 active on this field`, `Active until day 206 (28 days)`, and `Scout before day 200 to judge the effect`.
-- **Active release card:** `Predatory mites - gray leaf spot - 12 of 28 days - band 0.25 - active`, with `Scout to check` and the expiry date; keep the existing 7-day warning but tie it to the release id.
-- **Follow-up result:** `Severity improved (0.31 -> 0.18)` or `Severity held steady (0.31 -> 0.30)` as distinct labels, never rounded up to a win.
-- **History table:** real headers `Released | Field | Target | Cost | Expired | Observed severity | Status`, expired rows retained, and a `Release again` action per row.
-- **Empty state:** "No mites active. They target disease, last 28 days, and work best with regular scouting."
-- **Tutorial/glossary copy:** change "while a pest is present" to "while disease pressure is present" and the glossary entry from "Beneficial insect ... pest guild" to "a living control for a named pest or disease".
-- **Error copy:** `INCOMPATIBLE_BENEFICIAL` -> "Predatory mites only work on crops where gray leaf spot is published (corn today).", `NO_ACTIVE_CROP` -> "Plant a crop first.", and the cash error with the shortfall amount.
+- **Disease pressure card** above the pest list, headed `🍂 Gray leaf spot · disease · Field 4`, with a severity bar and text value, a spread-trend word (`rising / flat / falling`) only when two readings exist, affected acres, and one `What can I do?` action. A sibling `Insects` card keeps aphids and rootworm separate, with a one-line explainer: "Diseases are managed with fungicides or living controls; insects with beneficials or sprays."
+- **Treatment comparison** labelled in words: `Living control (disease) - Predatory mites` versus `Fungicide` versus `Wait and re-scout`, with cost, duration, band, residue note (`residue: none claimed - read the label`) and a "best when" line.
+- **Release dialog**: `Field 4 · corn · 25 ac`, `2,000¢/acre x 25 ac = 50,000¢`, `Target: gray leaf spot (disease)`, `Expires day 212 (28 days)`, `0.25 efficacy · provisional estimate · lower than the fungicide's 0.65 · some pressure may remain`, `1 of 6 releases used`, and a fungicide line with its cost and band beside it.
+- **Scouting reminder** scheduled at day 208: `Mites expire in 4 days - scout the leaves to see whether severity held`.
+- **Outcome copy**: after the next reading, `Severity held steady (0.32 → 0.32)` in a neutral tone or `Severity improved (0.32 → 0.24)` with a single check; never an up-arrow on a flat number.
+- **Active card and history**: `Predatory mites · Field 4 · gray leaf spot · 12 of 28 days left · band (provisional) · Scout`, then a history row with released, expired, paid and the observed severity.
+- **Empty state**: "No living controls active on this field. Mites target gray leaf spot - a disease - for 28 days."
+- Primary flow: disease alert → disease card → comparison → field with severity → total, expiry and lower-band note → confirm → receipt → active card → reminder → scout → steady/improved label.
 
 ## Data and server needs
 
-- Persist scouting guilds separately instead of one maximum: `field-work.ts:919-928` stores `Math.max(weeds, insects, disease)` with `focus: 'pest'|'weed'` although the result publishes all three (`field-work.ts:958-987`; `info-records.ts:53-67`).
-- Stop collapsing pressure into a single profile: `pestPressure` is built from one accumulated max fed to all three guilds (`observe-alerts.ts:3526-3560`; `pests.ts:249-275`), so gray leaf spot may not be the profile shown after a disease scout.
-- Render the existing `beneficialReleases` projection (`observe.ts:1186-1194`; `observe-alerts.ts:3452-3455`) in the pest desk with `daysRemaining` and `suppression` (`beneficials.ts:250-279`).
-- Add target ids, cost, acres and observed severity before/after to the release record or to a dedicated `beneficials` desk view (`protocol.ts:1009,1051-1066`), not just to the ledger memo (`beneficials.ts:189-201`).
-- Add disease severity and trend to `FieldPestView`/`PestDeskView` (`protocol.ts:1122-1128,1288-1306`; `observation.ts:924-969`).
-- Return the refusal reason from `release_beneficials` (`targetPestIds`, crop, field) instead of `{fieldId, beneficialId}` (`field-work.ts:1795`), and map `INCOMPATIBLE_BENEFICIAL`/`NO_ACTIVE_CROP` in `language.ts:3-110`.
-- Surface `provenanceId` (`field-work.ts:1782`) and the floor (`beneficials.ts:66`) so the band can be labelled provisional with a source.
-- Attach the release id to the harvest-attribution factors so the journal can link release to outcome (`harvest-attribution.ts:8-9,173-216`).
+- Project the per-field active release view (`beneficials.ts:250-276`) with `fieldId`, `targetPestIds`, `daysRemaining` and `suppression` through `protocol.ts`.
+- Publish the disease reading with its day and severity per field so a trend and a steady/improved label can be derived honestly (`pest-plan.ts:1269-1272` reads only a single pressure).
+- Expose the fungicide product as a named treatment with cost, duration, band and residue fields, not only the generic spray cost (`pest-plan.ts:1384-1408`).
+- Publish the provisional band and provenance id (`beneficials.ts:227-237`) on the catalogue profile.
+- Carry cost, acres and expiry on the release record (`field-work.ts:1770-1795`).
+- Block a release when the field has no severity reading, with a field-level reason from the server, instead of a generic code.
+- Filter `lotId` to beneficial lots or hide it (`entity-options.ts:352-375`).
+- AI cockpit: per-call results and a severity series, so the model's release sits beside the later reading.
 
 ## Accessibility
 
-- Disease and pest panels are separated by headings and words, not colour; the current target chips already pair colour with ` · released` text (`pest-desk.tsx:747-762`).
-- The band reads `provisional 0.25` with a source line and one sentence on what the floor means, not a bare `25%`.
-- The severity bar keeps the existing `role="progressbar"` with `aria-valuetext` (`pest-desk.tsx:1674-1688`) and adds the before/after values as text.
-- Tables use real `<th scope="col">` headers and tabular numbers with units (`¢/ac`, `days`, `¢`).
-- Severity-over-time charts need a data-table alternative; none exists yet.
-- Reduced motion is handled globally (`global.css:216`); the confirm badge and severity update must degrade to instant text changes.
+- Disease and pest panels are distinguished by headings and text, not colour alone (and not only by the small kind badge).
+- The efficacy band is shown as "provisional 0.25" with a source line and a short floor explanation.
+- Tables have real headers and tabular numbers with units; severity bars carry text values; any chart has a data-table alternative.
+- Reduced motion removes pulses and bar animations; the steady/improved label is text.
+- Escape closes the planner and release dialogs with a discard guard; focus returns to the disease card.
+- At 360 px the disease card, comparison table and dialog stack with no horizontal overflow; the Release button and field picker keep 44 px targets; axe clean with the dialog open.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows leaf spots signal a disease and that fungicides are one response.
-- **Likely misconception:** beneficials are insects that eat pests - reinforced today by the glossary (`glossary.ts:230-237`), the tutorial hint (`tutorial.ts:104-108`) and the mite's name in a mixed pest list (`pest-desk.tsx:591-629`).
-- **First success:** see a gray leaf spot severity reading, compare mites with a fungicide, release on that field, and watch the follow-up reading say steady or improved.
-- **Teaching order:** disease versus pest, the lower provisional band, the 2,000¢ per-acre total, the 28-day window, then extra scouting.
-- **Safe practice:** the first release is guided and explicitly framed as lower-efficacy, with the organic certification journey linked.
+- **Likely misconception:** beneficials are insects that eat pests. The mites target gray leaf spot, a disease, so the disease card must be visually and verbally separate from the insect card.
+- **First success:** see a gray leaf spot severity reading, compare mites with a fungicide, release on a field and watch severity stabilise.
+- **Teaching order:** disease versus pest, the lower provisional band, the 2,000¢/acre total, the 28-day window and extra scouting.
+- **Safe practice:** the first use is guided and explicitly framed as a lower-efficacy option, with the organic journey linked.
 
 ## Usability risks
 
-- **Expecting mites to eat aphids** - prevention: offer the release from the disease card and label it `Living control (disease)`; recovery: the comparison names the target.
-- **Rounding a flat result up to a win** - prevention: `Severity held steady` and `Severity improved` are distinct; recovery: the history row keeps both numbers.
-- **Disappointment at low efficacy** - prevention: band and floor with provenance; recovery: a scouting reminder before expiry.
-- **Trusting the cap badge** - prevention: show the per-field count; recovery: list each field's releases with expiry dates.
+- **Expecting mites to eat aphids** - prevention: the release is offered from the disease card, not the pest list, and the label says "Living control (disease)"; recovery: the comparison names the target disease.
+- **Rounding a flat result up to a win** - prevention: "Severity held steady" and "Severity improved" are distinct strings and the bar carries the text value; recovery: the history row keeps the observed severity.
+- **Disappointment at low efficacy** - prevention: the 0.25 band is shown with provenance and the floor explained; recovery: a scouting reminder is scheduled before expiry.
+- **A missing severity reading read as healthy** - prevention: an unpublished severity says "not available" and the release is blocked; recovery: "Scout field health" refreshes the reading.
+- **The fungicide read as the only real option** - prevention: the comparison shows residue and duration honestly; recovery: the "best when" line names early, low-severity cases.
 
 ## Emotional experience and pacing
 
-- **Before:** concern - spots are spreading and the leaf sample looks worse.
-- **During:** careful, patient management with modest expectations; the release is a commitment, not a kill.
-- **After:** honest calm - stabilized is a result, not a failure.
-- **Peak and ending:** the follow-up severity reading is the peak; the harvest-quality line is the ending. Remove hype - never sell the mite as a fungicide.
+- **Before:** concern - spots are spreading.
+- **During:** careful, patient management with modest expectations.
+- **After:** honest calm - stabilised is a result, not a failure.
+- **Peak and ending:** the follow-up severity reading is the peak; the harvest-quality link is the ending. Remove hype - the mite must never be sold as a fungicide.
 
 ## Juice and feedback moments
 
 - **Release confirm** (level 2): the active badge appears with the 28-day expiry date; reduced motion: instant badge; sound: none.
-- **Severity follow-up** (level 2): the severity bar updates with an explicit steady/improved label; reduced motion: instant bar; sound: none.
-- **Mite vs fungicide comparison** (level 1): cost, duration, band and residue line up side by side; reduced motion: same table; sound: none.
+- **Severity follow-up** (level 2): the severity bar updates with an explicit steady/improved label and the before → after numbers; reduced motion: instant bar; sound: none.
+- **Comparison with fungicide** (level 1): cost, duration, band and residue line up side by side; reduced motion: the same table; sound: none.
 
 ## Open questions
 
-- Will students accept a lower-efficacy living control, or always pick the fungicide when both are offered on the same card?
-- Does the disease-versus-pest distinction land from the card copy alone, without a tutorial sentence?
-- Is 28 days right for a disease that moves slowly, and should the follow-up reading be forced at day 14 instead of left to the player?
+- Will students accept a lower-efficacy living control, or always pick the fungicide?
+- Does the disease-versus-pest distinction land without a tutorial sentence?
+- Is a 28-day window right for a disease that moves slowly?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] A student can tell that predatory mites target gray leaf spot, a disease, and not insects.
-- [ ] The band is shown as provisional and lower than the chemical alternative, with provenance.
-- [ ] Total cost and the 28-day expiry are visible before confirmation.
-- [ ] Active releases and expired history are both inspectable, with days remaining.
+- [ ] The efficacy band is shown as provisional and lower than the chemical alternative, with provenance.
+- [ ] The total cost and 28-day expiry are visible before confirmation.
+- [ ] Active releases and expired history are both inspectable.
 - [ ] Cap, duplicate and cash errors are specific and non-destructive.
-- [ ] The follow-up result distinguishes stable from improved.
+- [ ] The follow-up severity result distinguishes stable from improved.
 - [ ] The release is linked to the harvest outcome in the journal.
+- [ ] The dialog identifies gray leaf spot as a disease and never presents the mite as an insect predator.
+- [ ] A flat severity result is reported as "held steady", never as an improvement.
+- [ ] A missing severity reading blocks the release with a visible reason and a scout action.
+- [ ] At 360 px the disease card and dialogs do not overflow horizontally, and axe is clean with the dialog open.
 
 ## Core dependencies (out of scope)
 
-- Disease-pressure modelling, suppression settlement and harvest settlement are core-owned (`agronomy.ts:1687-1692`; `beneficials.ts:335-357`); the UI presents the provisional band and the observed severity.
-- Per-guild scouting persistence (`field-work.ts:919-928`) and the single-profile `pestPressure` projection (`observe-alerts.ts:3526-3560`) are server work, not a frontend patch.
-- Cash-only purchasing is a catalogue limitation; the lot unit mismatch (`bee_supply.json:111-123`) needs a catalogue decision, and a lot picker appears only when real beneficial lots exist.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · open (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-05-livestock-and-wildlife.md`):
-  - pond/wildlife/beneficial cards
-  - shop species cards
-- **Still open** (this report's own Gaps):
-  - The release record cannot name its target: `BeneficialRelease` persists only `beneficialId` and dates (`beneficials.ts:182-188`), so `targetList` falls back to links (`pest-plan.ts:433-451`) and the card reads `Targets: predatory_mite` (`pest-desk.tsx:674-685`). - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
-  - `coveredTargets` is built from those same target strings (`pest-plan.ts:727-747`), so the `· released` chip can never light up for `gray_leaf_spot` (`pest-desk.tsx:747-762`). - still open
-  - No countdown: `daysRemaining` is computed (`beneficials.ts:271`) and shipped in the field observation (`observe-alerts.ts:3455`; `observe.ts:1186-1194`) but the dashboard reads `beneficialReleases` only in the greenhouse card (`field-desk.tsx:284,330-332,409-410`). - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
-  - No release history with outcomes: the "Beneficial releases" card is a live record list (`pest-desk.tsx:651-690`); expired rows vanish when the next release rewrites the field array (`beneficials.ts:204`), and no observed severity is attached to a release. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
-  - Cap is shown farm-wide while the engine cap is per field: the badge counts every release card (`pest-desk.tsx:635-647`) against `MAX_BENEFICIAL_RELEASES_PER_FIELD` (`beneficials.ts:63,152-158`). - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
-  - The comparison never says "fungicide": the spray card is labelled `Spray` (`pest-plan.ts:1210-1231`), has no residue/PHI summary beyond the Review tab's generic plant-back text (`pest-desk.tsx:1589-1642`), and no "best when" line. - still open
-  - The default comparison is hardcoded to wasp vs lacewing (`pest-plan.ts:763-769`), so mites never get the side-by-side note even when they are the disease option. - still open
-  - Triage's Beneficial column stays empty for a gray leaf spot problem because it matches release targets, which are organism ids, against pest ids (`pest-triage-wizard.tsx:161-174`). - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
-  - The low band is not explained anywhere: 25% is shown without the source line, the floor, or the arithmetic that 75% of the pressure effect remains at this band (`beneficials.ts:380-382`; floor 0.4 does not bind at 0.25). - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
-  - No warning that a broad-spectrum insecticide spray silently removes active releases (`crop-operations.ts:1099-1119`); a player can lose a 28-day release without any message. - still open
-  - The mite's 2,000¢/acre release price and the 2,000¢ "each" shop lot (`bee_supply.json:111-123`) use different units with no explanation. - _likely addressed - verify_ (wave: "shop species cards")
-  - No `Severity held steady` versus `Severity improved` copy exists; a flat outcome is indistinguishable from a win. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- Disease-pressure modelling, suppression and harvest settlement are core-owned; the UI presents the provisional band and observed severity.
+- Cash-only purchasing is a catalog limitation; a lot picker appears only when real beneficial lots exist.

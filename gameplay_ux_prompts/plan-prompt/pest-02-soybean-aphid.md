@@ -43,6 +43,8 @@ You part a soybean canopy and find it crawling with aphids - and a few lady beet
 | Set alert | Aphid drawer -> Bell | Threshold or stage | Inbox alert when crossed |
 | Inspect lot | Holdings -> Lot | Lot | Yield/grade and attributed loss |
 | Sell | Market -> Sell | Lot, quantity | Buyer sees settled quality |
+| Set acres | Spray form -> Acres | Whole-number stepper, 1 to field acres, default the whole field | $22 x acres and the beneficial-harm share preview live |
+- **Picker over id:** beneficial species are chosen from the tray cards (name, what it eats, release cost), never a species id; the spray mode list marks the mode used last season.
 
 ## Screens and panels
 
@@ -61,6 +63,8 @@ You part a soybean canopy and find it crawling with aphids - and a few lady beet
 - **Forecast honesty:** the degree-day curve is tagged advisory and never rendered as dollars.
 - **Weather:** rain or heat can reduce a spray's effect; the failure is shown, not hidden.
 - **Harvest and sale:** grade/yield delta and the resulting price at every outlet; no buyer should quietly ignore it.
+- **Receipt:** the spray or release ends in-dialog: aphid pressure before -> after, beneficial count before -> after, $22 x acres charged once, resistance delta - and the suggestion card's verdict ("Beneficials held") is repeated, with "Do another" and "Done".
+- **Deal before commitment:** Review repeats the sentence the player decided on - "Spray 30 acres: $660, beneficials -18%, resistance +1" - so no number appears for the first time on the receipt.
 
 ## Progression and unlocks
 
@@ -95,6 +99,8 @@ You part a soybean canopy and find it crawling with aphids - and a few lady beet
 - Numbers in $, acres, bu, days; beneficial counts as integers.
 - The beneficial icons have text labels and screen-reader descriptions.
 - Reduced motion turns the pressure animation into a static delta.
+- At 360 px the aphid drawer, beneficial lineup and treatment compare stack in one column with no horizontal overflow, and the pressure bar keeps its text value.
+- 44 px targets on the beneficial cards and spray controls; axe is clean (no serious/critical) with the drawer open; the "Release" control's accessible name includes the species and matches its visible text.
 
 ## Player mental model and learnability
 
@@ -110,6 +116,8 @@ You part a soybean canopy and find it crawling with aphids - and a few lady beet
 - **Spraying when beneficial suppression is high** - prevention: the suggestion card asks "Beneficials are holding - wait?"; recovery: the optional automation guard can refuse the spray.
 - **Treating the degree-day band as money** - prevention: the band is tagged advisory and never drawn as dollars; recovery: the harvest attribution is the only money readout.
 - **Repeated same-mode sprays without noticing resistance** - prevention: the resistance meter reads "Same-mode sprays: 2 - resistance rising"; recovery: rotation is flagged in the spray form.
+- **A disabled release with an invisible reason** (species unavailable, no cash) - prevention: the tray card reads "unavailable - arrives day 6" or the shortfall in words; recovery: the card links to the spray or wait option instead of only greying out.
+- **A beneficial count shown as 0 when it was never measured** - prevention: an unscouted field reads "not counted - scout to measure"; recovery: Scout refreshes the counts and the suggestion card re-evaluates.
 
 ## Emotional experience and pacing
 
@@ -141,6 +149,11 @@ You part a soybean canopy and find it crawling with aphids - and a few lady beet
 - [ ] Loss reaches lot grade/yield and every sale outlet.
 - [ ] Each rejection is specific and recoverable.
 - [ ] The AI cockpit explains the beneficial-versus-spray choice.
+- [ ] No species id, tool name or JSON appears on the aphid drawer, beneficial tray or receipt; every species is named and described in words.
+- [ ] Acres is a bounded whole number defaulting to the field, and the beneficial harm is a share with its base stated ("-18% of your lady beetles").
+- [ ] The Review step repeats cost, beneficial harm and resistance before commitment, and the receipt settles the same lines.
+- [ ] An unscouted beneficial count reads "not counted", never 0; an unavailable species is disabled with its reason in text.
+- [ ] At 360 px no horizontal overflow, axe clean with the drawer open; a test names the beneficial-harm warning and the receipt stage.
 
 ## Core dependencies (out of scope)
 

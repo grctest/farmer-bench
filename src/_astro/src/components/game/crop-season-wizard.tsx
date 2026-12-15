@@ -1,6 +1,6 @@
 import { useReducer, useState } from 'react';
 import type { TurnContext } from '@/api/types.ts';
-import { ActionWizard, PreviewPanel } from '@/components/common/game-flows';
+import { PreviewPanel } from '@/components/common/game-flows';
 import { Button } from '@/components/ui/button';
 import { fieldHistoryRow } from '@/game/crop-plan';
 import { fieldChoices } from '@/game/entity-choices';
@@ -9,6 +9,7 @@ import { plantBackGate } from '@/game/pest-plan';
 import { cropPlan } from '@/game/season-plan';
 import type { GameActionView } from '@/game/types';
 import { initialWizard, wizardReducer } from '@/game/wizard';
+import { ChoreWizard } from '@/components/common/chore-wizard';
 
 export function CropSeasonWizard({
   context,
@@ -61,7 +62,8 @@ export function CropSeasonWizard({
   };
 
   return (
-    <ActionWizard
+    <ChoreWizard
+      roundsLeft={context.session.roundsLeft}
       title="Crop season"
       steps={[
         { id: 'field', label: 'Field' },
@@ -167,6 +169,6 @@ export function CropSeasonWizard({
           )}
         </div>
       )}
-    </ActionWizard>
+    </ChoreWizard>
   );
 }

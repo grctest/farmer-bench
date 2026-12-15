@@ -46,22 +46,24 @@ Server code imports the benchmark through `src/farmbench/index.ts` and keeps `pr
 
 ## Documentation comments
 
-No comment is ever deleted to "clean up" — coverage stays at ~100%. When a
-comment merely restates its symbol's name, enrich it in place instead:
+The doc-comment gate (`scripts/check-docs-coverage.ts`) requires every exported
+declaration to keep a doc comment, but a comment is a signpost, not a
+document: keep it to one line saying what the symbol is for. Design rationale
+belongs in `lat.md/`, not in the source file.
 
-- **Purpose:** what the symbol is for (who reads it, what decision it carries).
-- **Owner:** which module/domain owns the definition and its invariants.
-- **Sync:** what must stay consistent (filenames, ordering, units, authority,
-  valid ranges) when the symbol or its neighbours change.
-
-Example (enrich, do not delete):
+- One line per export: what it is for, in plain words. A short second line is
+  fine when a caller could otherwise misuse it (units, bounds, authority).
+- Anything longer -- invariants, calibration notes, ownership, what must stay
+  in sync, plan history -- goes into the `lat.md/` section that owns the
+  concept, linked from the comment with `// @lat: [[section-id]]`.
+- Do not restate the implementation: step-by-step narratives, "was split
+  from", "Phase N", "wave", "no behavior change" and other changelog or
+  archaeology language are deleted, not preserved. The current state is
+  described once, in the present tense, in `lat.md/`.
 
 ```ts
-/**
- * Canonical crop key.
- * Purpose: joins catalog JSON, CROP_IDS order, and tool args.
- * Sync: must match filenames in catalog/data/crops/ and CROP_IDS order.
- */
+// @lat: [[catalog#Crops]]
+/** Canonical crop key joining catalog JSON, CROP_IDS order and tool args. */
 ```
 
 ## Knowledge graph (`lat.md/`)

@@ -41,6 +41,8 @@ The night close is a closing ceremony with a strict order. You review the critic
 | Inspect the ledger | Night receipt | Line | Input, settlement and score reason |
 | Inspect a blocked step | Checklist | Step | What is missing and the next valid action |
 
+- Reviewing a delegation is a two-way choice with a note field: Approve or Reject are both visible with equal weight, the note is optional but saved, and the reviewed item keeps its badge change in place.
+
 ## Screens and panels
 
 - **Checklist:** four rows with a state icon and text: "Delegation review - 2 critical items", "Worker performance - waiting", "Finance close - waiting", "Payroll - waiting".
@@ -57,6 +59,8 @@ The night close is a closing ceremony with a strict order. You review the critic
 - **After commitment:** the ledger posts with settled values and the score delta is explained line by line.
 - **Fail-closed:** "Nothing was settled. 2 critical delegations are unreviewed." - the night stays open, it does not half-close.
 - **Never hide:** an unreviewed item, an estimate that became a settlement, or a score change without a reason.
+- **In-dialog receipt:** closing the night ends on the ledger itself - posted lines with the reviewed input, the amount and the score reason - and a blocked close ends on the fail-closed banner with the count and a jump to the first item, never a silent half-close.
+- **Deal visible before commitment:** the payroll preview is labelled an estimate, lists the inputs it depends on and marks which are still unreviewed, so the player sees exactly what would block or change before pressing Close.
 
 ## Progression and unlocks
 
@@ -85,6 +89,8 @@ Delegation is the crew doing work under someone else's authority, and the inbox 
 - The checklist is a list with headings, not a canvas.
 - Reduced motion: rows check off instantly; the ledger appears without rolling numbers.
 - Sound is opt-in: a soft check on review and a quiet ledger stamp on close.
+- Keyboard: the checklist is a list of steps, Enter opens the active step, the inbox is a list with per-item Review buttons, and Escape leaves an item and returns focus to it; the close button is reachable without the inbox.
+- At 360 px the checklist rows, payroll lines and ledger lines wrap their labels above their amounts with no horizontal overflow, and Review buttons meet the 44 px target.
 
 ## Player mental model and learnability
 
@@ -100,6 +106,8 @@ Delegation is the crew doing work under someone else's authority, and the inbox 
 - **The pass order is reorderable in the UI** - prevention: the checklist is read-only and states the fixed order; recovery: a reorder attempt explains why.
 - **Payroll consumes unreviewed output** - prevention: the preview marks its inputs and the ledger names the review; recovery: a line can be traced back to its delegation.
 - **Trust risk - an estimate is read as settled** - prevention: distinct styling and wording until the ledger posts; recovery: the ledger shows the final value with the reason.
+- **A blocked close looks like a disabled button** - prevention: the banner names the count and the first item, and the button reads "Close night - 2 reviews needed"; recovery: the jump action opens the item.
+- **A missing payroll line reads as zero pay** - prevention: an uncomputable line shows "not available", never $0, and the ledger does not post until it is known; recovery: the line links to its input.
 
 ## Emotional experience and pacing
 
@@ -130,6 +138,10 @@ Delegation is the crew doing work under someone else's authority, and the inbox 
 - [ ] Payroll consumes reviewed delegation outputs and settles once per night.
 - [ ] Reordering the pass order cannot change the result, and the UI does not offer a reorder.
 - [ ] Estimates are labeled until the ledger posts, and every score change has a reason.
+- [ ] No raw step name, pass id or JSON appears on a player surface; the steps read "Delegation review, Worker performance, Finance close, Payroll" and the order note says they are fixed.
+- [ ] Money lines carry a currency unit and tabular figures, and the payroll preview is labelled an estimate with its inputs.
+- [ ] The blocked close is a fail-closed receipt (nothing settled, N reviews needed, jump to first) rather than a disabled button with no reason.
+- [ ] A test names the fail-closed behaviour: with an unreviewed critical delegation, no payroll line posts and the night stays open.
 
 ## Core dependencies (out of scope)
 

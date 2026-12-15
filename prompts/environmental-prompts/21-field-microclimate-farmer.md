@@ -54,5 +54,5 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 - New or renamed symbols: `src/farmbench/engine/water-operations.ts#frostHarvestGateForField`, `src/farmbench/engine/soil.ts#coverFractionForField`, `src/farmbench/engine/weather.ts#dailyWeather`.
 - Relevant changed files: `src/farmbench/engine/weather.ts`, `src/farmbench/engine/spatial/weather-field.ts`, `src/farmbench/engine/crop-completion-harvest.ts`, `src/farmbench/tools/registry-work-order-harvest.ts`.
 - Resolved since the matching audit: M4 is resolved: two live harvest callers return `FROST_RISK` with an enabling tool; microclimate read/set tools remain registered.
-- Remaining high-priority caveat: [Medium] cell weather still ignores the field profile and general observation hides implicit profiles.
+- Remaining high-priority caveat: [Medium] several live operational paths still resolve field weather without the profile and the default cell-weather path ignores it; the profile-aware cell helper is advisory-only.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/field-microclimate-farmer/findings-and-fixes.md`.

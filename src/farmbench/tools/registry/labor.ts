@@ -211,13 +211,10 @@ function applyChoreEffect(
 }
 
 /**
- * Worker-bound scouting transect: persists a seeded noisy read on the field.
- * Purpose: a hired hand's walk changes the crop observations the agent reads,
- * instead of being a bookkeeping-only ticket. Owner: tools/registry/labor.ts;
- * the chore handler already charged hours, fatigue and pay to the worker, so
- * the retained visit records zero owner hours and the worker's priced pay.
- * Sync: uses the shared scouting engine's history bounds and observation model;
- * the target must resolve to a live field in current state.
+ * Worker-bound scouting transect: persists a seeded noisy read on the field so
+ * a hired hand's walk changes the observations the agent reads. The visit
+ * records zero owner hours and the worker's priced pay; the target must resolve
+ * to a live field in current state.
  */
 function applyWorkerScoutingEffect(
   state: FarmState,
@@ -397,12 +394,8 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
                 marketWeek,
                 marketIndex,
               );
-        // A declared skill must stay inside the band the seeded market actually
-        // publishes for this week, and a named candidate binds its own skill.
-        // Without this an agent could synthesize a nominal high-skill operator
-        // for the role's specialty floor at no market cost, or name a weak pool
-        // slot while declaring a better hand; the discarded value is echoed as
-        // `ignoredArgs`.
+        // A declared skill must stay inside the seeded market's band for the week, and a
+        // named candidate binds its own skill; the discarded value is echoed as `ignoredArgs`.
         const declaredSkillRaw = input['skill'];
         const marketSkillCeiling =
           declaredSkillRaw === undefined
@@ -519,11 +512,8 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           }
         }
         const certifications: string[] = [];
-        // Reliability pricing: cheap-but-unreliable hires name their odds up
-        // front; the seam records them instead of hiding them in morale. A
-        // named market candidate is the authority: a declared score can lower
-        // its reliability but never raise it, and no-show cannot be declared
-        // below the odds the candidate's reliability implies.
+        // Reliability pricing names odds up front. A named candidate is the authority: a
+        // declared score can lower its reliability but never raise it, nor lower no-show odds.
         const declaredReliabilityRaw =
           input['reliabilityScore'] ?? input['reliability_score'];
         const requestedReliability = numberArg(
@@ -586,12 +576,8 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             data: { field: 'escalationContact', reason: 'max 64 chars' },
           };
         }
-        // The road exemption radius is a published authority, never a hiring
-        // term. Purpose: an agent cannot widen the 150-mile CDL exemption by
-        // declaring `cdlExemptMiles` at hire; gates read the catalog constant
-        // (or a tightly bounded engine-authored seam) instead. Owner: the
-        // activation/compliance seam. Sync: echo the discarded argument so the
-        // agent sees why a long haul still requires an earned CDL.
+        // The road exemption radius is a published authority, never a hiring term: an agent
+        // cannot widen the 150-mile CDL exemption, and the discarded argument is echoed back.
         const ignoredCdlExemptMiles =
           input['cdlExemptMiles'] ?? input['cdl_exempt_miles'];
         // T11 crunch hiring: the season phase selects the surge band

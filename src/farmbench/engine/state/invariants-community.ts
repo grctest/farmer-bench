@@ -1,7 +1,10 @@
 /** Neighbour, reputation-graph and duty-of-care invariant checks. */
 import { CARE_TASKS, MAX_CARE_TASK_RECORDS } from '../care.ts';
 import { PHASES } from '../clock.ts';
-import { SUBSCRIPTION_CATALOG } from '../info-subscriptions.ts';
+import {
+  SUBSCRIPTION_CATALOG,
+  subscriptionDefinition,
+} from '../info-subscriptions.ts';
 import type { FarmState } from './types.ts';
 import {
   FOOD_BANK_DAILY_INTAKE_CAP_UNITS,
@@ -277,11 +280,6 @@ export function assertCareLedgers(state: FarmState): void {
 
 /**
  * Validates retained information subscriptions.
- *
- * Purpose: a paid subscription decides observation fidelity and advice fee
- * waivers, so an unknown id, a forged cost or a bad expiry would silently
- * change the price of information. Owner: community/information state
- * invariants. Sync: ids and benefit bands come from `SUBSCRIPTION_CATALOG`.
  */
 export function assertSubscriptions(state: FarmState): void {
   const records = state.extendedSystems?.infoNetwork?.subscriptionRecords ?? [];
@@ -310,6 +308,18 @@ export function assertSubscriptions(state: FarmState): void {
       !Array.isArray(record.coveredSourceIds)
     ) {
       throw new TypeError(`subscription ${record.subscriptionId} is invalid`);
+    }
+    const offer = subscriptionDefinition(record.subscriptionId);
+    if (
+      record.kind !== offer.kind ||
+      record.costCents !== offer.costCents ||
+      record.noiseMultiplier !== offer.noiseMultiplier ||
+      record.lagReductionDays !== offer.lagReductionDays ||
+      record.coveredSourceIds.join(',') !== offer.coveredSourceIds.join(',')
+    ) {
+      throw new TypeError(
+        `subscription ${record.subscriptionId} does not match the catalog`,
+      );
     }
     ids.add(record.subscriptionId);
   }

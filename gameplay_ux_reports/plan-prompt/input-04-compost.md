@@ -4,7 +4,7 @@
 
 ## Verdict
 
-**Partially supported** - compost is a modelled 365-day amendment with a real per-acre price, three slow effects, six-slot stacking and expiry alerts, and the dashboard lists active amendment records, but the profile, duration bar, stacking cap and cap-aware application are not surfaced and the amendment id is hidden behind Expert JSON.
+**Partially supported** - the Crop desk's `Amendments` drawer already shows active records with a duration bar, slot and uptake-cap use, and a per-field product comparison with price per acre, duration and a best-for phrase, and `Apply soil amendment` works with a dry-run preview; but the application is whole-field only, there is no slots-after or cash-versus-inventory preview, no expiry notice or `expiring` chip, no amendment-specific receipt, and "compost" is split across two unrelated surfaces: a paid amendment SKU and the manure windrow pile.
 
 ## What the prompt asks for
 
@@ -13,104 +13,116 @@
 - Show the slow-release nature: benefits accrue over the season rather than on the application day.
 - Keep stacking honest: the field shows how many amendments are active and how much headroom remains.
 - Connect the amendment to the harvest and to the field's long-term quality.
-- Guided Farm: an `Amendments` section in the field drawer, a `Compost` card in Shop > Inputs, a `Build organic matter` suggestion before cover crops or planting, and an active-amendment chip on the field card.
-- Manual: More tools -> Nutrients -> `Apply soil amendment`, an amendment picker with profile and duration, and a field amendment list.
+- Guided Farm: an `Amendments` section in the field drawer, a `Compost` card in Shop > Inputs, a `Build organic matter` suggestion before cover crops or planting and an active-amendment chip on the field card.
+- Manual: `More tools` -> `Nutrients` -> `Apply soil amendment`, an amendment picker with profile and duration, and a field amendment list.
 - AI cockpit: a soil-amendment timeline with product, cost, effect and remaining days.
-- Core loop: notice a tired field -> compare amendments -> preview acres, cost, effect and slots -> apply -> see the active chip and the effect readings through the season.
-- Actions: buy compost, apply, compare amendments, view active amendments, plan next season.
-- Screens: amendment card with source line, three effect rows, `Lasts 365 days` and `$42/acre`; active list with a duration bar and `Day 20 of 365`; stacking meter; comparison drawer; history; empty state.
-- Feedback: cost per acre and total, effect summary, duration, slots after, cap status before commitment; inventory and cash down once; duration bar shrinks; expiry Inbox note with `Renew` or `Let it lapse`; harvest comparison against the field's own history.
-- Progression: unlock with the first soil test, three tutorials, then a multi-field plan, a cover-crop-plus-compost rotation and a soil-builder badge.
-- Failure: no slots, no inventory, not enough cash, frozen field - each specific and non-destructive.
+- A bounded acres stepper defaulted to the whole field with a `$42/acre` readout, and a field picker showing active amendments and slots left.
+- An amendment card with name, source line, three effect rows, `Lasts 365 days`, `$42/acre` and `Apply`.
+- An active list with a duration bar, `Day 20 of 365`, effect summary and an `Expires before next planting` chip; a stacking meter (`3 of 6 slots - uptake factor 1.06 of 1.20`); a comparison drawer; history; an empty state.
+- Before/after feedback, an Inbox note 14 days before expiry with `Renew` / `Let it lapse`, and a harvest comparison with the field's own history.
+- An in-dialog receipt and the full preview (acres, cost, effect rows, duration, slots after, cap status) before commitment, with effect sizes labelled estimates.
+- Tutorials, later layers (multi-field plan, rotation, `Soil builder` badge), specific failures, crew/automation and the AI's amendment choice with the slots it expected.
+- Accessibility: text effect rows, per-acre and total prices with units, a real comparison table, static duration bars, colour-blind-safe chips, 360 px stacking, clean axe and the duration bar announced as `Day N of 365`.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Apply compost | partial | partial | no | `Apply soil amendment` -> `apply_soil_amendment` (`action-catalog.ts:180-188`, `registry/soil-amendments.ts:46-82`); the action shows only the field target and the amendment id is behind Expert JSON (`action-dialog.tsx:200-210`) |
-| Buy compost / see its price | partial | partial | no | `compost` catalog SKU at $42/acre (`soil_amendment.json:18-27`); the shop shows name and category only, no price or stock (`shop-dialog.tsx:53-73`) |
-| Effect profile (uptake, water, N) | no | partial | no | profile constants (`soil-amendments.ts:28-40`); only `get_amendment_status` returns the factors (`registry/soil-amendments.ts:83-110`), as tool text |
-| Duration and remaining days | no | partial | no | records carry `appliedDay`, `untilDay` and `durationDays` (`soil-amendments.ts:301-315`); the Crop inputs list shows `until day N` only (`crop-desk.tsx:414-438`); no bar or `Day 20 of 365` |
-| Stacking meter and uptake cap | no | no | no | six slots and a 1.2 uptake cap exist (`soil-amendments.ts:71-75`); `amendmentSlots` can only render text when a cap is reported (`input-plan.ts:347-404`) and no projection reports one |
-| Active chip on the field card | no | no | no | no field-card chip; `amendmentCount` exists in the field observation (`observe-views.ts:2838-2840`) but is not rendered |
-| Expiry notice with actions | partial | partial | no | `amendmentAlerts` produce Inbox alerts 30 days out (`soil-amendments.ts:379-438`, `observe-views.ts:4428`) and `suggestions.ts:291-305` can surface `Handle apply_soil_amendment`; there is no `Renew` or `Let it lapse` action |
-| Window and over-application guards | no | partial | no | `OUT_OF_WINDOW` at flowering/grain-fill/mature (`soil-amendments.ts:102-110`, `:235-237`), `RECORD_CAP_EXCEEDED` at 6 (`:246-249`), and a 900¢/acre stacking penalty (`:215-219`, `:275-283`); none is explained in the UI |
-| Harvest comparison with field history | no | no | no | season recap has no amendment or soil line (`season-recap.ts:295-303`); field history exists only in the Crop desk rotation hint |
-| AI amendment timeline | no | no | no | the AI cockpit is a log stream (`AIScreen.tsx:160-213`); `apply_soil_amendment` is grouped only in the RunDetail trace (`decision-trace.ts:65`, `RunDetail.tsx:553`) |
+| Buy compost | yes | yes | no | Shop Inputs tab includes `soil_amendment` products (`shop-dialog.tsx:81-100`); `order-input` shows price, stock, cost and cash after (`action-summary.ts:75-195`) |
+| Apply compost | yes | yes | partial | `Apply soil amendment` with `amendmentId` (field target) (`action-catalog.ts:344-352`); engine `apply_soil_amendment` charges or consumes inventory (`soil-amendments.ts:220-330`, `41-80`); `apply_soil_amendment` is grouped under crops in the trace (`decision-trace.ts:72`) |
+| Profile: what it gives, duration, cost | yes | yes | no | Comparison table with uptake, water, N, lasts, $/ac and best-for (`crop-desk.tsx:596-691`); profiles from the engine (`observe-alerts.ts:3711-3719`; `input-plan.ts:742-930`) |
+| Active effect on the field | yes | yes | no | Records with effect line, progress and remaining days (`crop-desk.tsx:534-590`); a crop row chip counts active amendments (`crop-plan.ts:353-359`) |
+| Slow release visible | partial | partial | no | Duration bar `Day X of Y · Z left` (`crop-desk.tsx:551-562`); no season accrual view and no effect-per-day line |
+| Stacking meter with cap | yes | yes | no | `X of Y slots · uptake F of C` plus water and N badges (`crop-desk.tsx:511-533`); caps from the engine (`soil-amendments.ts:71-74`; `observe-alerts.ts:3700-3708`) |
+| Acres bounded and defaulted | no | no | no | The engine prices the whole field (`field.acres * catalogPrice`, `soil-amendments.ts:276-278`) and has no acres argument; the form has no acres stepper (`soil-amendments.ts:33-39`) |
+| Slots after applying in the preview | no | no | no | The drawer shows current slots only (`crop-desk.tsx:513-523`); the action dialog has no amendment-specific deal block (`action-summary.ts:470-487`) |
+| Cash vs inventory before commit | no | no | no | The engine consumes `acre` inventory if present, else charges cash, plus a stacking penalty (`soil-amendments.ts:276-299`); the dialog shows no cash or inventory line |
+| Over-application penalty preview | no | no | no | Penalty is only narrated after the fact (`crop-desk.tsx:563-569`; `observe-alerts.ts:3692-3697`) |
+| Expiry notice with actions | no | no | no | No `expiring` chip and no Inbox note; the drawer says "no lapse action is offered" (`crop-desk.tsx:582-585`) |
+| Renew prefill | partial | partial | no | `Renew` opens the amend action with field and amendment id (`crop-desk.tsx:571-581`, `501-504`); the exact inventory lot is not selectable though the engine accepts one (`soil-amendments.ts:229`, `279-289`) |
+| Harvest comparison with own history | partial | partial | no | Season recap amendment row joins the field's average yield over recent seasons and labels the share of change `not published` (`season-recap.ts:465-511`); no side-by-side harvest card |
+| Out-of-window refusal | partial | partial | no | Engine refuses `OUT_OF_WINDOW` in flowering/grain-fill/mature (`soil-amendments.ts:102-111`, `235-237`); the copy exists (`language.ts:216`); the dialog does not warn before Review |
+| Empty state | partial | partial | no | Drawer says `Not published - no field reports an amendment profile` (`crop-desk.tsx:491-499`); no `No amendments on this field yet` with a compare button |
+| In-dialog receipt | partial | partial | no | Generic receipt (`action-dialog.tsx:883-981`); no acres, cost, slots after or expiry date |
+| AI choice with slots and reason | no | no | partial | Trace groups calls by domain (`decision-trace.ts:173-248`); timeline is log text (`AIScreen.tsx:235-289`) |
 
 Legend: yes = the mode has a working surface today; partial = reachable but missing the decision-critical piece; no = absent.
 
 ## Gaps
 
-- The Guided application form asks for nothing but the field: `amendmentId` is not a required key, so it lands in Expert JSON (`action-catalog.ts:180-188`, `action-dialog.tsx:189-210`). The player cannot pick compost from the form.
-- The amendment selector has no profile. `AMENDMENT_PROFILES` carries name, cost, uptake, water uplift, N credit and persistence (`soil-amendments.ts:28-40`), but nothing projects them; the record list shows only an id and `until day N` (`crop-desk.tsx:414-438`).
-- The stacking meter is dead. The 6-slot cap and 1.2 uptake cap exist (`soil-amendments.ts:71-75`), but `amendmentSlots` needs a cap field that no record reports, so the card says `Amendment slot capacity not reported` even with active amendments (`input-plan.ts:347-404`).
-- No duration bar or season span: `appliedDay` and `untilDay` are present, yet the UI has no `Day 20 of 365` bar and no year-boundary marker.
-- No active chip on the field card and no effect readings: `amendmentCount` is in the observation (`observe-views.ts:2838-2840`) but the field card shows only crop/stage/acres (`selected-entity.tsx:13-42`).
-- Expiry is an alert, not a decision: the Inbox can show `Field 2 compost expires in N days` (`soil-amendments.ts:379-438`) but offers no `Renew` or `Let it lapse`, and the suggestion only reopens the same blind form (`suggestions.ts:291-305`).
-- The guards are invisible: an out-of-window application, the 6-record cap and the 900¢/acre stacking penalty (`soil-amendments.ts:102-110`, `:215-219`, `:235-283`) all arrive as bare codes with no prevention copy, and `language.ts` has no plain copy for them (`language.ts:3-30`).
-- Price, stock and unit are missing from the shop (`shop-dialog.tsx:53-73`), and `Order` opens a form with no quantity input while a zero quantity is rejected (`input-market.ts:616-622`).
-- No comparison drawer exists: compost, biochar, mycorrhizal inoculant and seed treatment differ by price and duration (`soil-amendments.ts:28-70`) but there is no side-by-side intent picker.
-- No harvest comparison against the field's own history (`season-recap.ts:295-303`).
-- The compost windrow status in the Manure desk (`manure-desk.tsx:279-283`, `manure-plan.ts:126-140`) is never linked to the compost amendment, so two compost concepts coexist without explanation.
+- **Whole-field only.** `applySoilAmendment` scales cost and inventory by `field.acres` (`soil-amendments.ts:276-284`) and the tool exposes no `acres`; the prompt's acres stepper cannot be honest until the engine accepts a partial field.
+- **Two composts.** The amendments drawer's `Finished compost` is a paid SKU (`soil-amendments.ts:28-37`), while the Manure desk's `Compost` tab manages windrows and its `Apply compost` opens `manage_manure` with `action: apply` (`manure-desk.tsx:469-620`, `589-606`); nothing explains how a windrow relates to the SKU or which one credits the field nutrient card.
+- **No preview of the decision.** The dialog does not show slots after, uptake factor after, the cap, cash versus inventory, or the penalty (`action-summary.ts:470-487`; `action-dialog.tsx:457-539`).
+- **The cap is only discovered by refusal.** `RECORD_CAP_EXCEEDED` is explained generically (`language.ts:56`) but the drawer's `6 of 6` state offers no active list and next-expiry date before the attempt.
+- **Expiry is a silent disappearance.** Records show active/expired (`crop-desk.tsx:544-546`) and remaining days, but no date chip appears 14 days out and no Inbox note offers `Renew` / `Let it lapse` (`journal-panel.tsx:368-478` has an inbox but no amendment notice).
+- **The comparison table repeats per field.** The full 7-column product table renders inside every field block (`crop-desk.tsx:596-691`), so six fields produce six identical tables - a hierarchy problem, not a data problem.
+- **Effect rows are unlabelled fractions.** `+8% water`, `18 kg/ha N`, `+4% uptake` (`crop-desk.tsx:461-476`) have no one-line gloss and no `estimate` label, although `bestFor` is generated from maxima only (`input-plan.ts:756-793`).
+- **The product picker is not inventory-aware for amendments.** Options come from every `soil_amendment` product (`entity-options.ts:299-322`), while the engine consumes `acre`-unit lots or cash; a player cannot see which path will be taken.
+- **No suggestion.** `suggestions.ts` has no `Build organic matter` rule (`suggestions.ts:100-451`).
+- **AI cockpit cannot show the choice.** Trace rows carry the tool name only (`decision-trace.ts:72`, `192-217`).
 
 ## Proposed UX
 
-- **Field drawer > Amendments section:** a compact list of active amendments, each row `Compost · Day 20 of 365` with a thin duration bar, `+4% uptake · +8% water holding · 18 kg/ha N`, `Expires Day 385` and a `Renew` link near expiry. Below it, the stacking meter `3 of 6 slots · uptake 1.06 of 1.20`.
-- **Amendment picker (one layer down):** a small comparison table - `Compost $42/ac · 365 d`, `Biochar $98/ac · 730 d`, `Mycorrhizal $26/ac · 120 d`, `Seed treatment $15/ac · 60 d` - with the three effect rows and a one-line `best for` per row, so choice is by intent.
-- **Apply sheet:** field, amendment select (defaulted from the picker), acres with `80 ac = $3,360`, effect summary, `Lasts 365 days`, `Slots after: 4 of 6`, `Uptake after: 1.06 of 1.20`, and a cap warning when the same amendment is already active twice (`Stacking compost again adds a 900¢/acre penalty`).
-- **Out-of-window state:** when the stand is flowering, grain-filling or mature, the sheet explains `Compost is best before planting or after harvest - this crop is too far along`, with a `Choose another field` link, instead of a post-submit code.
-- **Active chip on the field card:** `Amended · 3 active` opening the amendments section, plus a `Soil improving` note rather than a one-day boost.
-- **Expiry notice:** an Inbox card `Compost on Field 2 expires in 14 days` with `Renew`, `Let it lapse` and `Why?` (`slow N release ends; water holding returns to baseline`).
-- **Harvest comparison:** in the lot report, `Composted field: yield 182 bu/ac vs its 5-season average 170`, labelled as the field's own history, never a scripted ideal.
-- **Empty state:** `No amendments on this field yet` with `Compare amendments`.
-- **Manual:** keep the full form; add the profile table and active list above it so the amendment id has meaning.
-- **AI cockpit:** an `Amendments` row per field in the run summary with product, cost, effect and remaining days, grouped from transcript entries.
+- **`Amendments` card per field (Crop desk):** compact active rows (`Finished compost · Day 20 of 365 · uptake +4% · water +8% · N 18 kg/ha`) with an `expiring day 385` chip when within 14 days; a stacking line `3 of 6 slots - uptake 1.06 of 1.20 (more amendments stop helping past the cap)`; and one `Compare amendments` button.
+- **One comparison drawer (not per field):** a real table with product, uptake, water, N credit, lasts, $/acre, slots used (1 each) and a plain `Best for` phrase; a selected product expands to its three effect rows with one-line glosses and an `estimate from the catalog profile` label.
+- **Apply flow:** field picker showing active amendments and slots left -> product -> confirm block with `acres (whole field 40 ac)`, `$42/ac -> $1,680`, `slots 3 -> 4 of 6`, `uptake 1.06 -> 1.10 of 1.20`, `cash $12,400 -> $10,720` or `uses 40 acre-units from inventory`, `expires day 385`, and an out-of-window warning when the crop is flowering, filling or mature.
+- **Receipt:** field, amendment, acres, cost, slots after, expiry date, and `Amend another field` / `Done`.
+- **Expiry notice:** an Inbox entry `Compost on Field 2 expires in 14 days` with `Renew` (prefilled) and `Let it lapse` (records the lapse).
+- **Empty states:** `No amendments on this field yet` with `Compare amendments`; `No compost in the shed` with `Buy`.
+- **Manure desk bridge:** a line in the Compost tab that says finished windrow compost is applied through `manage_manure` and credits the field nutrient card, while the amendment drawer's `Finished compost` is a purchased SKU - so a student knows which is which.
+- **AI cockpit:** an `Amendments` group listing each apply call, field, product, slots used and cost, with the expected uptake factor and a `why` column when a reason exists.
 
 ## Data and server needs
 
-- Project the amendment profiles (id, name, cost/acre, uptake, water, N credit, duration) and the caps (`MAX_AMENDMENTS_PER_FIELD`, `MAX_AMENDMENT_UPTAKE_FACTOR`) into `TurnContext` (`soil-amendments.ts:28-75`).
-- Include `appliedDay`, `untilDay`, `durationDays`, `untilYearIndex` and the over-application penalty in the amendment record projection (`soil-amendments.ts:301-315`).
-- Expose `uptakeFactor`, `waterFactor` and `nitrogenCreditKgHa` per field through `get_amendment_status`; they are already computed (`registry/soil-amendments.ts:83-110`, `soil-amendments.ts:478-519`).
-- Add an `amendment` preview slice to the dry run: cost, slots after, uptake after, window status and penalty; `field_work` accepts `dry_run` (`input-schema-fallbacks.ts:333-345`).
-- Include amendment price, unit and stock in the product projection (`observation.ts:1168-1177`, `soil_amendment.json:18-27`).
-- Carry an amendment effect summary into the harvest report and season recap (`season-recap.ts:295-303`).
-- Add catalog actions `buy-compost` and `apply-compost` with `amendmentId` and acres as visible inputs (`action-catalog.ts:180-188`).
+- Add `acres` to `apply_soil_amendment` (engine change) if partial-field application is wanted (`soil-amendments.ts:33-39`, `276-284`).
+- Publish per-record `expiresYearIndex` / `expiresDay` and `daysUntilExpiry` (derivable from `appliedDay + durationDays`, `soil-amendments.ts:301-317`) plus a per-field `nextExpiry` for the cap refusal.
+- Publish `slotsUsedAfter`, `uptakeFactorAfter`, `penaltyCents` and `cashRequiredCents` in the amendment preview (`soil-amendments.ts:263-299`).
+- Expose `lotId` for amendment inventory so a player can pick which `acre` lot is consumed (`soil-amendments.ts:229`, `279-289`).
+- Generate an Inbox notice at 14 days before expiry with action refs for renew and lapse.
+- Project the amendment catalog once at the desk level, not per field (`observe-alerts.ts:3711-3719`; `input-plan.ts:800-930`).
+- Add an amendment summary to the deal block keyed by `action.id === 'amend'` and to the receipt details (`action-summary.ts:470-487`; `action-dialog.tsx:902-934`).
+- Label the catalog effect sizes as estimates, or publish a `basis` field beside each profile (`soil-amendments.ts:27` says "provisional efficacy bands").
 
 ## Accessibility
 
-- Effect rows are text summaries, not icons alone: `+4% nutrient uptake`, `+8% water holding`, `18 kg/ha slow nitrogen`.
-- Duration is shown in days and as a bar; prices show per acre and total with units.
-- The comparison drawer is a real table with headers, a caption and keyboard navigation.
-- The apply sheet is keyboard-complete, the amendment select is a labelled listbox, and focus returns to the field card.
-- Reduced motion keeps the duration bars static per tick; colour-blind-safe chips for `active`, `expiring` and `expired` carry words as well as colour.
+- Effect rows are text summaries, not icons alone; duration is days plus a bar announced as `Day N of 365` (`crop-desk.tsx:552-557`).
+- Prices show per acre and total with `$` and `ac` units.
+- The comparison drawer is a real table with headers and keyboard navigation (`crop-desk.tsx:596-690`).
+- Reduced motion keeps duration bars static per tick.
+- Chips for `active`, `expiring` and `expired` use text as well as colour.
+- At 360 px the amendment card, stacking meter and comparison table stack in one column with no horizontal overflow, and the acres stepper (when it exists) keeps 44 px targets.
+- Axe clean with the amendment dialog open; each effect row's text is its accessible name.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows soil can be amended and that organic matter helps water holding and slow-release nutrients.
-- **Likely misconception:** compost is a one-day fertilizer hit. The card must show the three effect rows, the 365-day duration and the benefit accruing over the season.
-- **First success:** apply compost to one field and find the active chip with its duration bar on the field card the same day.
-- **Teaching order:** compare amendments -> apply compost -> find the active effect -> read the expiry notice -> renew or lapse.
-- **Safe practice:** the comparison drawer lets several amendments be read before anything is spent.
+- **Prerequisites:** the student knows soil can be amended and that organic matter helps water holding and slow-release nutrients (`glossary.ts:594-598`).
+- **Likely misconception:** compost is a one-day fertilizer hit. The card must show the three effect rows, the 365-day duration and benefit accruing over the season.
+- **First success:** apply compost to one field and find the active chip with its duration bar the same day.
+- **Teaching order:** compare amendments, apply compost, find the active effect, read the expiry notice, renew or lapse.
+- **Safe practice:** comparing several amendments in the drawer before spending anything.
 
 ## Usability risks
 
 - **Ignoring the stacking cap** - prevention: the stacking meter shows slots used and the uptake factor against 1.20 before applying; recovery: the refusal shows the active list and the next expiry date.
 - **Forgetting an amendment expires** - prevention: an Inbox note 14 days before expiry with `Renew` and `Let it lapse`; recovery: the active list keeps the expiry date visible.
-- **Trust risk: expecting an instant yield jump** - prevention: the effect rows describe slow nitrogen and water holding, not a one-day boost; recovery: the season report compares the field with its own history.
+- **Expecting an instant yield jump** - prevention: the effect rows describe slow nitrogen and water holding, not a one-day boost; recovery: the season report compares the field with its own history.
+- **The stacking uplift read as linear** - prevention: `1.06 of 1.20` with the cap marked and a sentence that more amendments stop helping past the cap; recovery: the refusal names which amendment to let lapse first.
+- **An expiring amendment silently vanishing** - prevention: an `expiring` chip with the date stays visible 14 days out; recovery: the Inbox note offers `Renew` or `Let it lapse` and history keeps the lapse.
+- **Cash charged when the player expected inventory to be used** - prevention: the confirm block names the source (`from inventory 40 acre-units` or `cash $1,680`); recovery: the receipt repeats which moved.
+- **Confusing the windrow compost with the SKU** - prevention: one sentence on each surface names its path; recovery: the receipt names the tool that credited the field.
 
 ## Emotional experience and pacing
 
 - **Before:** a tired field and a wish to build rather than dose.
 - **During:** considered comparison of price, duration and effect.
 - **After:** quiet satisfaction as the duration bar and effect readings persist through the season.
-- **Peak and ending:** the harvest comparison with the field's own history is the ending; renewal day is a small peak. Remove the feeling that compost is a receipt that disappears.
+- **Peak and ending:** the harvest comparison with the field's own history is the ending; renewal day is a small peak.
 
 ## Juice and feedback moments
 
-- **Compost applied** (level 2): the active chip appears and the duration bar begins at `Day 1 of 365`; reduced motion: instant chip; sound: none.
-- **Stacking meter update** (level 1, decision surface): the slot count and uptake factor change with the cap marked; reduced motion: same; sound: none.
-- **Expiry notice** (level 1): an Inbox card with the two actions; reduced motion: same; sound: none.
+- **Compost applied** (level 2): the active chip appears and the duration bar begins at `Day 0 of 365`; reduced motion: instant chip; sound: none.
+- **Stacking meter update** (level 1): the slots and uptake numbers change with the cap marked; reduced motion: same; sound: none.
+- **Expiry notice** (level 1): an Inbox note with the two actions; reduced motion: same; sound: none.
 
 ## Open questions
 
@@ -129,29 +141,15 @@ Legend: yes = the mode has a working surface today; partial = reachable but miss
 - [ ] Expiry produces an actionable notice, not a silent disappearance.
 - [ ] The harvest report compares the treated field with its own history.
 - [ ] Rejections are specific and non-destructive.
+- [ ] No raw tool name, JSON or amendment id appears on the compost surface; amendments are compared and chosen by name and profile.
+- [ ] Acres and cost are bounded, unit-labelled (`ac`, `$`) and defaulted to the whole field, and effect sizes are labelled estimates.
+- [ ] The preview shows acres, cost, effect rows, duration, slots after and the cap status together, and applying ends in a receipt.
+- [ ] An expiring amendment shows an `expiring` chip with its date before it lapses; a test names that behaviour.
+- [ ] At 360 px the dialog has no horizontal overflow and axe is clean with it open.
 
 ## Core dependencies (out of scope)
 
-- The amendment profiles, effect sizes, duration, stacking caps and nutrient-credit maths are engine-owned (`soil-amendments.ts:28-75`, `:478-519`).
-- Whether compost is a catalog SKU or an engine profile is a catalog decision; the UI must not promise a purchasable item that does not exist (`soil_amendment.json:18-27`).
-- The 365-day duration and its persistence across the year boundary are engine state (`soil-amendments.ts:179-204`).
-- The amendment slot cap is enforced in the engine but is not projected today; exposing it is a server change (`observe-views.ts` amendment slice).
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-07-inputs-water-and-sensors.md`):
-  - amendment profile drawer/picker
-- **Still open** (this report's own Gaps):
-  - The Guided application form asks for nothing but the field: `amendmentId` is not a required key, so it lands in Expert JSON (`action-catalog.ts:180-188`, `action-dialog.tsx:189-210`). The player cannot pick compost from the form. - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
-  - The amendment selector has no profile. `AMENDMENT_PROFILES` carries name, cost, uptake, water uplift, N credit and persistence (`soil-amendments.ts:28-40`), but nothing projects them; the record list shows only an id and `until day N` (`crop-desk.tsx:414-438`). - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
-  - The stacking meter is dead. The 6-slot cap and 1.2 uptake cap exist (`soil-amendments.ts:71-75`), but `amendmentSlots` needs a cap field that no record reports, so the card says `Amendment slot capacity not reported` even with active amendments (`input-plan.ts:347-404`). - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
-  - No duration bar or season span: `appliedDay` and `untilDay` are present, yet the UI has no `Day 20 of 365` bar and no year-boundary marker. - still open
-  - No active chip on the field card and no effect readings: `amendmentCount` is in the observation (`observe-views.ts:2838-2840`) but the field card shows only crop/stage/acres (`selected-entity.tsx:13-42`). - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
-  - Expiry is an alert, not a decision: the Inbox can show `Field 2 compost expires in N days` (`soil-amendments.ts:379-438`) but offers no `Renew` or `Let it lapse`, and the suggestion only reopens the same blind form (`suggestions.ts:291-305`). - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
-  - The guards are invisible: an out-of-window application, the 6-record cap and the 900¢/acre stacking penalty (`soil-amendments.ts:102-110`, `:215-219`, `:235-283`) all arrive as bare codes with no prevention copy, and `language.ts` has no plain copy for them (`language.ts:3-30`). - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
-  - Price, stock and unit are missing from the shop (`shop-dialog.tsx:53-73`), and `Order` opens a form with no quantity input while a zero quantity is rejected (`input-market.ts:616-622`). - still open
-  - No comparison drawer exists: compost, biochar, mycorrhizal inoculant and seed treatment differ by price and duration (`soil-amendments.ts:28-70`) but there is no side-by-side intent picker. - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
-  - No harvest comparison against the field's own history (`season-recap.ts:295-303`). - still open
-  - The compost windrow status in the Manure desk (`manure-desk.tsx:279-283`, `manure-plan.ts:126-140`) is never linked to the compost amendment, so two compost concepts coexist without explanation. - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- The amendment profiles, effect sizes, duration, stacking caps and nutrient-credit maths are engine-owned (`soil-amendments.ts:28-74`; `crop-nutrients.ts:44-56`).
+- Whether compost is a catalog SKU or an engine profile is a catalog decision; the UI must not promise a purchasable item that does not exist (`soil-amendments.ts:81-100`).
+- The 365-day duration and its persistence across the year boundary are engine state (`soil-amendments.ts:301-317`).
+- Partial-field amendment application and an inventory-lot choice need engine/tool changes (`soil-amendments.ts:33-39`, `229`).

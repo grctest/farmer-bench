@@ -1,23 +1,23 @@
-# Annual cut flowers - gameplay UX analysis
+# Cut flowers - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/consequences/crops/16-cut-flowers.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the engine already publishes the four-cut counter, the bunch lot grade with vase life, the cooler gates and the florist demand cap, and the Finance desk shows a flower-enterprise summary, but the dashboard never turns any of that into a flower card, cut-window card, cooler board or sale gate, so the season's rhythm is invisible in all three modes.
+Partially supported - the field stand card already reports cuts taken, GDD to the next cut and the cut tool, and the florist bench carries grade mix, vase life, cooler readings, demand headroom, the sale gate and the grade ladder, but the four cut windows, bloom readiness, hive and pollination on the flower card, a per-shelf cooler board, a lot-level hold and settle flow, and a grade estimate before the cut are missing.
 
 ## What the prompt asks for
 
-- Baseline: field and zone ids, stand stage and GDD, the cut counter, pollination, soil water and nitrogen, cooler occupancy, florist demand cap, lots with grade and vase life, opening NAV.
-- Name the trigger: late planting, skipped irrigation or nitrogen, an unmet hive, a cut before or after the window, a warm or dry hold, an overloaded cooler, or a buyer bypass.
-- First effect: stand stage, cut counter, pollination, soil, inventory, grade, vase life or demand state.
-- Compounding: per-cut GDD lag, water and nitrogen stress, vase-life loss, turgor and damage, the grade cascade toward cull, missed demand - in integer bunches.
-- Spread: the bee and hive, neighbouring fields sharing rotation pressure, cooler capacity, the cutting crew, florist headroom and other lots in the same hold.
-- Find it again after the year boundary: cut counter, rotation history, failed stand, cull grade, demand settlements and cooler state.
-- Act on the first warning: frost, water or N stress, failed pollination, a closing cut window, a full cooler, a warm hold, falling vase life.
-- Recover at a real cost: irrigate, fertilise, add a hive, reseed, re-cool, build or repair the cooler, or accept cull disposal.
-- Face the buyer through `settledLotPriceCents` to `settleFloristDemand`, with the demand cap and cull exclusion; no caller label lifts a cull bunch.
-- Reconcile seed, water, labour, cooler energy, lot removal, cash, receivables and NAV exactly once.
+- A flower header: crop, stage, GDD, cuts this year out of four, pollination chip, water and nitrogen, frost risk, next window.
+- A cut window card: open and close days, bloom readiness, crew hours, grade estimate, and the cost of cutting late.
+- A cooler board: capacity against the season's four cuts, temperature and humidity, each bunch lot with grade and vase life, a warm-hold warning per shelf.
+- A demand panel: florist cap in bunches, headroom used, this season's settlements, cull exclusion.
+- A sale gate: grade, headroom, price estimate, refusal reason, and the dispose action.
+- Actions with bounded controls: plant date clamped to days 91-140 (catalog day window), irrigation and nitrogen against the 130 lb N/ac reference, hive booking, in-window cut, hold at 3.5 °C / 92.5% RH, settle within the cap, dispose once.
+- Warnings before loss: window closing, bloom not ready, low pollination, water or N stress, cooler full, hold too warm, vase life low, demand nearly used.
+- Honesty: the grade is the persisted engine grade, a cull is refused at every outlet, re-cooling never restores lost vase life.
+- A settlement receipt in the dialog (bunches in cap, excluded culls, grade, cash) with "Do another".
+- An empty state that explains the plant-cool-sell chain.
 
 ## Current UX support
 
@@ -25,93 +25,96 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Flower header: stage, GDD, cuts/4, pollination chip, water/N, frost, next window | no | no | no | `flowerCutting` is published `observe-views.ts:2798-2815`, `observability.ts:725-741`; no frontend reads it |
-| Cut window card: Jun-Sep 1-20, bloom readiness, crew hours, grade estimate, late cost | no | no | no | Windows in `cut_flowers.json`; the gate is `flower-contract.ts:120-140`; harvest is a generic form `action-catalog.ts:134-143` |
-| Pollination / hive card | no | no | no | Published only at flowering `observability.ts:767-830`; `manage_bees` tool `apiary.ts:46-52`; no Guided entry |
-| Irrigation and N panel with the 130 lb/ac reference | partial | partial | no | Nutrient gauges `crop-desk.tsx:339-385`; the reference is catalog data, not shown |
-| Cooler board: occupancy, temperature, humidity, vase life per lot, warm-hold warning | no | partial | no | `hold_flowers` `storage.ts:1745-1815`; cooler spec `infrastructure-assets.ts:370-390`; vase life only in tool output `observability.ts:344-370` |
-| Cutting crew dialog | no | partial | no | Generic `harvest_field` inputs `action-catalog.ts:134-143`; `flowerCutting.enablingTool` is `harvest_field` |
-| Florist sale gate: demand headroom, grade, cull exclusion, refusal reason | partial | partial | no | `florist` action `action-catalog.ts:886-892`; headroom only in Finance `finance-desk.tsx:726-779`; settlement `diversification.ts:597-640` |
-| Cull disposal path | no | partial | no | Flower disposal lives in processing/channel tools `value-added-processing.ts:34`, `community.ts:216`; the Guided `dispose` is waste collection `action-catalog.ts:574-580` |
-| Vase-life countdown and grade cascade | no | no | no | `remainingVaseLifeDays`, `turgorPct`, `damagePct` `observability.ts:353-357` are never rendered |
-| Warnings: window closing, bloom not ready, hive missing, cooler full, warm hold, demand used | partial | partial | no | Generic alert list `journal-panel.tsx:346-362`; cooler codes `COOLER_FULL`, `COOLING_REQUIRED` `infrastructure-assets.ts:386-389` |
-| Four-cut counter surviving the year | no | no | no | Persisted on the stand `flowerCutting`; no year-boundary view reads it |
-| Empty state naming planting, cooler and florist | no | no | no | No flower empty state; generic catalog grid `crop-desk.tsx:842-862` |
+| Flower header with cuts taken and GDD to next cut | partial | no | no | `FieldStandCard` `field-stand-card.tsx:225-249,573-590`; projection `observe-views.ts:3419-3434` |
+| Four cut windows and bloom readiness | no | no | no | Windows exist in the catalog and gate `flowerCutWindowAllows` `flower-contract.ts:113-140`, but `cutting` is not projected (`observation.ts:4880-4910`); bloom stage is explicitly "Not published" `field-stand-card.tsx:585-588` |
+| Pollination and hive on the flower card | partial | partial | no | Apiary pollination tab `apiary-desk.tsx:659-730`, rows `apiary-plan.ts:527-557`; `manage_bees` `action-catalog.ts:1094-1098` - keyed to hives, never to the flower field |
+| Cooler board with capacity and shelf state | partial | no | no | `FloristBench` cooler panel `florist-bench.tsx:307-372` aggregates holding °C/RH; per-lot vase life `235-252`; no capacity against four cuts, no per-shelf warning |
+| Demand panel with cap and headroom | yes | no | no | `florist-bench.tsx:183-201`; `FlowerEnterpriseView` `protocol.ts:3090-3111` |
+| Sale gate per lot | yes | partial | no | `flowerSaleGate` `flower-plan.ts:27-115` inside a `<details>` `florist-bench.tsx:292-301`; `SaleGateBanner` |
+| Hold flowers at 3.5 °C / 92.5% RH | no | partial | no | A `storageAction` option `action-fields.ts:190` inside `manage_storage` `action-catalog.ts:834`; no lot drawer |
+| Settle florist demand | partial | yes | no | Guided `florist` `action-catalog.ts:1322-1327` with only `cropId` and `quantity` `action-fields.ts:907-910` |
+| Cut with window, crew and grade estimate | partial | yes | no | Generic `harvest_field` `action-catalog.ts:260-268`; crew specialty `action-fields.ts:171`; no window or grade beside the confirm |
+| Cull refusal and disposal | partial | partial | no | Buyer rule `florist-bench.tsx:457-461`; gate warns on cull `flower-plan.ts:76-95`; no Dispose entry on the bench |
+| Warnings with the enabling tool | partial | partial | no | Codes in `language.ts:81-96`; cooler alerts `observe-alerts.ts:2671-2700` |
+| Settlement receipt in the dialog | partial | partial | no | Money lines only `action-dialog.tsx:902-933`; path label "Florist channel" `settlement-preview.ts:406` |
 
 ## Gaps
 
-- The four-cut season is the prompt's spine and the UI never shows it: `cutsThisYear`, `expectedCutsPerYear` and `gddToNextCut` are published on the field (`observe-views.ts:2798-2815`) and read by nothing in `src/_astro`.
-- Cut windows are engine-gated (`flowerCutWindowAllows`, `flower-contract.ts:120-140`) but the Guided harvest form is generic (`action-dialog.tsx:151-210`), so a cut outside Jun 1-20 / Jul 1-20 / Aug 1-20 / Sep 1-20 is only discovered as a rejection code explained by `explainCode` (`language.ts:3-38`).
-- Pollination is a real yield lever - 0.5 hives/ac and a `light` sensitivity for cut flowers (`bees.ts:614-620,656`) - but the pollination block exists only at the flowering stage (`observability.ts:767-830`) and no card shows hive need, effective hives or the shortfall; `manage_bees` is not in the Guided catalog.
-- The flower cooler is a first-class engine asset - 2,400 bunches, 3.5 °C / 92.5 % RH, 900 ¢/day energy plus 200 ¢/day handling (`infrastructure-assets.ts:370-390`) - but the Storage desk shows only generic structure capacity and a cut-flowers class hint (`storage-desk.tsx:143-150,152-249`); no warm-hold shelf, no vase-life bar, no running energy cost.
-- Vase life, turgor and damage are published per lot (`observability.ts:344-370`) and never rendered; the flower guidance in `lot-quality.ts:798-829` can only warn from temperature and storability, not from the persisted vase-life snapshot.
-- Demand headroom is confined to the Finance desk summary (`finance-desk.tsx:726-779`); the sale dialog opened from the `florist` action shows no remaining bunches, no cull exclusion and no expected grade, so the cap is met as a `CAPACITY_EXCEEDED` surprise.
-- The grade ladder `florist_a/b/c/cull` (`flower-contract.ts:29-38`) is engine truth but the UI shows a bare grade string in a lot passport (`storage-desk.tsx:82-140`), with no explanation of the haircut or the cull exclusion.
-- A cull bunch has no visible exit: the Guided `dispose` action is `collect_waste` (`action-catalog.ts:574-580`), not the flower disposal that the sale path names.
-- `hold_flowers` is not in the Guided catalog (`action-catalog.ts:42-949`), so no Guided verb can cool a lot; it is reachable only through the tool index, and the Storage desk quick actions never list it.
-- There is no empty state, and no glossary entry for vase life, cull or demand cap, so first-use terms fall back to the generic code text.
+- No cut-window card. The catalog's four windows (`cut_flowers.json` `cutting.windows`) and expected cuts are enforced at harvest (`flower-contract.ts:130-140`) but never published; `WorkWindowStrip` (`work-window-strip.tsx`) exists and is used only by `perennial-desk.tsx:482`.
+- Bloom readiness cannot be shown because the engine does not project the bloom stage; the card says so honestly (`field-stand-card.tsx:585-588`), but the player still has no "cut now" readiness signal beyond GDD to the next cut.
+- Pollination is not connected to the flower field. The apiary list is colony-keyed (`apiary-plan.ts:527-557`), so a player cannot see which hive covers which bloom, and the hive cost and expected grade gap never sit beside the cut.
+- The cooler is an aggregate, not a board: one min-max temperature line and a flat lot list (`florist-bench.tsx:119-128,228-305`), with no capacity against the season's cuts and no shelf-level warm-hold state.
+- `hold_flowers` is hidden inside a generic storage-action select (`action-fields.ts:190`); a player with a warm lot has no lot-level Hold button and no target cooler picker.
+- The guided settle form asks for a crop and a bunch count (`action-fields.ts:907-910`) while the engine settles saleable lots oldest-first (`flower-enterprise.ts:510-560`): the player cannot see which lot will be taken, its grade, or the cash before confirming. Demand headroom is on the bench, not in the dialog.
+- The cut dialog (`harvest_field`) shows no window state, no cooler space, no demand headroom and no grade estimate; the four-cut counter lives on a different card.
+- There is no season settlement summary that ties the four cuts, grades, culls and demand together; `byCrop` rows (`florist-bench.tsx:187-201`) show `cutCount` but no per-cut history.
+- The bench has no Dispose entry for a cull lot, so the prompt's "dispose once, with a cost" is only findable through the general tool index.
 
 ## Proposed UX
 
-- **Entry:** Crops desk -> Flower field card -> Flower sheet. The desk row shows `cut flowers · cut 2 of 4 · next window in 6d` plus a cooler chip when held bunches exist.
-- **Flower header:** crop, stage, GDD, `Cut 2 / 4`, pollination chip (factor, hives needed vs placed), soil water, N sufficiency against the 130 lb/ac reference, frost risk and the next window. Icon plus text everywhere.
-- **Cut window card:** a four-band ribbon (Jun, Jul, Aug, Sep 1-20) with a today marker, bloom readiness, crew hours and a grade estimate labelled `Estimate`; a cut outside the band is disabled with the reason, not rejected after submit.
-- **Hive card:** pollination strength, hives required `0.5/ac`, hives effective, the grade gap without them, and a `Book hive` verb; none at bloom is stated as the cause of the lower grade.
-- **Cooler board:** one card per cooler: `held 620 / 2,400 bunches`, temperature and humidity against the 3.5 °C / 92.5 % band, an energy line `$9/day`, and one row per lot with grade, vase-life bar and a warm-hold chip. Each row carries `Sell`, `Hold` and `Dispose`.
-- **Demand panel:** florist cap in bunches, settled and remaining headroom, the cull exclusion stated, and this season's settlements as a short list.
-- **Sale gate:** lot, grade, remaining headroom, expected cents per bunch, a refusal reason with the release action, and `Dispose` for a cull lot. Demand is checked before the confirm button, not after.
-- **Primary flow:** flower card -> cut in window -> the bunch lot appears with grade and vase life -> hold in the cooler -> the demand panel shows headroom -> settle -> the ticket posts cash and the four-cut tally updates.
-- **Empty state:** "No flowers yet. Plant in the spring window; a cooler and a florist outlet make the bunches worth cutting."
+- **Entry:** Crops desk -> Flower card (one per flower stand) -> Cut sheet / Cooler / Florist. The card header carries `2 of 4 cuts`, a pollination chip (`hive overlap 12 d` or `no hive`), water and N, and the next window in words and days.
+- **Cut window card:** "Window open day 152-171 · closes in 3 days"; bloom readiness as far as published (stage plus GDD), crew hours needed against available, a grade estimate marked "(estimate)", and "cutting after the window: refused" rather than a silent failure.
+- **Cooler board:** one row per lot with grade chip, vase-life bar, hold °C/RH and a warm-hold flag; a header line "38 of 60 bunches · 2 cuts to come" so capacity is read against the season, not just today.
+- **Demand panel:** cap, settled, headroom, cull share, and this season's settlements with day and bunches; the cull exclusion is one sentence with the route to `sell_direct` or disposal.
+- **Sale gate:** promote it from `<details>` to a visible three-line banner on the selected lot - grade, headroom, price or "price not published" - with Sell and Dispose buttons.
+- **Hold sheet:** lot picker by grade and vase life, cooler picker with occupancy and temperature, and the expected vase-life cost of the hold.
+- **Settle dialog:** crop picker, the lots that will be taken (oldest first, grade and bunches), headroom left, and an estimated cash; after settlement the ticket stays with bunches in cap, excluded culls, grade and cash.
+- **Empty state:** "No flowers yet. Plant in the spring window; a cooler and a florist outlet make the bunches worth cutting." with Plant and Build cooler entries.
+- **Primary flow:** flower card -> cut in window -> lots appear on the cooler board -> hold or sell -> settlement ticket -> the demand panel steps down.
 
 ## Data and server needs
 
-- Read the already-published `flowerCutting` block (`observe-views.ts:2798-2815`) into the flower card, and add the cut windows and stems-per-bunch from the catalog (`flower-contract.ts:52-85`).
-- Surface the pollination block (`observability.ts:767-830`) whenever a flower stand exists, not only at the flowering stage; keep `factor`, `hivesRequired`, `hivesEffective` and `enablingTool` engine-owned.
-- Project `flowerLots` from `get_storage_status` (`observability.ts:344-370`) into the storage desk context: grade, vase-life remaining and initial, turgor, damage, holding temperature and humidity.
-- Expose the cooler's capacity, held bunches, setpoints and daily energy from `flowerCoolingGate` / `flowerCoolerCapacityGate` (`infrastructure-assets.ts:439-540`) plus the structure record.
-- Surface `FlowerEnterpriseView` (`protocol.ts:1106-1126`) beside the sale, not only in Finance, so headroom and settlements are visible where the decision happens.
-- Keep grade, settlement and the cull exclusion engine-owned (`diversification.ts:597-640`); the UI reconciles the ticket and never recomputes a price.
+- Publish the catalog `cutting` plan (expected cuts, windows) on `context.crops` (`observation.ts:4880-4910` publishes `harvestWindow` only) so the frontend can draw the four windows without a constant.
+- Project the bloom/readiness stage if the engine can expose it; otherwise keep the honest "not published" and lean on GDS-to-next-cut.
+- Join pollination to the field: a hive-overlap row per crop/field, reusing `bloomOverlapDays` (`apiary-plan.ts:527-557`), so the flower card can name its hive.
+- Extend `FloristBench`'s cooler view with capacity and per-shelf grouping from the storage slice (`StorageLotView` `protocol.ts:1469-1495` already carries `holdingTempC`, `vaseLifeDaysRemaining`, `cutNumber`).
+- Prefill the settle dialog with the saleable lots and headroom from `FlowerEnterpriseView` (`protocol.ts:3090-3111`), and render the settlement data returned by the tool in the receipt.
+- Keep the cut windows, grading, demand cap and cull rules engine truth; the UI only names them.
 
 ## Accessibility
 
-- Keyboard path: Crops desk -> flower row -> cut -> cooler -> sale, with focus returning to the same lot after each dialog.
-- Grades, bunch counts, temperature and vase life are text plus icon with units (`bunch`, `°C`, `%`, `¢/bunch`) in `tabular-nums`; the vase-life bar has a text value.
-- Warm-hold, cull and demand-cap states are never colour alone; the cap does not flash.
-- Reduced motion: the vase-life bar jumps to its final width and the cut tally updates without a roll; sound is opt-in with a visual twin.
-- Plain copy for turgor, cull and demand cap, with first-use glossary entries.
+- Keyboard path: field list -> flower card -> Cut -> Cooler -> Florist -> settle; focus returns to the flower card after each dialog.
+- Grades, bunch counts, temperature and vase life render as text plus icon with units and `tabular-nums`.
+- Warm-hold, cull and cap-reached states are icon plus words, never colour alone.
+- Reduced motion: the vase-life bar jumps to its value; no flash when the demand cap is reached.
+- Plain copy for turgor, cull and demand cap, with first-use tooltips (`glossary.ts:859-882`).
+- At 360 px the cooler board stacks one column per shelf with no horizontal overflow; grade chips, the vase-life bar and Sell/Dispose stay 44 px targets, and axe is clean with the sale gate open.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** flowers are cut in windows, cooled quickly and sold into a limited market, and pollination affects bloom quality.
-- **Likely misconception:** "more cuts always means more money." The card must show that an out-of-window cut or a poorly pollinated stand lowers the grade and may not fit demand.
-- **First success:** one in-window cut, cooled immediately, sold at florist A within demand.
+- **Prerequisites:** flowers are cut in windows, cooled quickly and sold into a limited market; pollination affects bloom set.
+- **Likely misconception:** "more cuts always means more money." The card shows that an out-of-window cut or a thin bloom lowers the grade and may not fit the demand.
+- **First success:** one in-window cut, cooled immediately, sold at florist A within the cap.
 - **Teaching order:** planting window -> bloom and cut window -> pollination and water -> cooling -> vase life -> grade -> demand cap -> cull disposal.
-- **Safe practice:** the practice field with a small cooler; a cut can be held again, and the sale is previewed before it settles.
+- **Safe practice:** practice field with a small cooler; a cut can be held again and a sale is previewed before settling.
 
 ## Usability risks
 
-- **A warm hold looks like storage** - prevention: the cooler board always shows temperature, humidity and the vase-life countdown; recovery: re-cool now or sell at the true grade.
-- **Demand is assumed infinite** - prevention: the remaining bunches appear on the sale gate before confirm; recovery: hold the lot or use another outlet.
-- **A cull bunch is expected to sell** - prevention: the grade chip reads `cull` and the gate excludes it from demand; recovery: one paid disposal clears the lot.
-- **Trust risk: the grade is trusted from the caller's label** - prevention: the lot card shows the persisted grade from the engine snapshot; recovery: the settlement ticket repeats it.
+- **A warm hold looks like storage** - prevention: the cooler board shows temperature, humidity and vase life continuously; recovery: re-cool immediately or sell at the true grade.
+- **Demand is assumed infinite** - prevention: the demand panel and the settle dialog show remaining bunches; recovery: hold or use another outlet.
+- **A cull bunch is expected to sell at the florist** - prevention: the grade chip reads `cull` and the gate excludes it; recovery: dispose once and watch the lot leave inventory.
+- **The grade is trusted from a label** - prevention: the lot card shows the persisted engine grade and the ticket repeats it; recovery: the settlement ticket is the authority.
+- **A cut is disabled with an invisible reason** - prevention: the Cut button keeps its place with the reason under it ("window closed - opens day 152" or "cooler full"); recovery: the message names the enabling action.
+- **Trust risk: vase life missing and read as fine** - prevention: an unmeasured state reads "not yet measured", never a full green bar; recovery: the lot card shows the last measurement day.
 
 ## Emotional experience and pacing
 
-- **Before:** anticipation as the first buds colour and the first window opens.
-- **During:** brisk, timed work through each cut and the cool room; the four-band ribbon is the heartbeat.
-- **After:** pride at a high-grade bunch; a sharp but fair lesson at a cull.
+- **Before:** anticipation as the first buds colour.
+- **During:** brisk, timed work through each cut and the cool room.
+- **After:** pride at a high-grade bunch; a sharp lesson at a cull.
 - **Peak and ending:** the first florist settlement is the peak; the last window closing is the ending. Remove the feeling that the flowers spoiled without warning.
 
 ## Juice and feedback moments
 
-- **First bloom** (level 2): the flower card opens into colour and the first cut window lights; reduced motion: static bloom card; sound: none.
-- **Bunches enter the cooler** (level 2): the bunch count settles, the vase-life bar starts and the cooler occupancy steps; reduced motion: static bar; sound: a soft cooler hum, opt-in.
-- **Florist settlement** (level 3): the four-cut tally, the grade and the cash land on one ticket that ends on the settled values; reduced motion: final ticket; sound: a light chime, opt-in.
+- **First bloom** (level 2): the stand card opens into colour and the cut window lights; reduced motion: static bloom card; sound: none.
+- **Cut bunches enter the cooler** (level 2): the bunch count settles and the vase-life bar starts; reduced motion: static bar; sound: a soft cooler hum, opt-in.
+- **Florist settlement** (level 3): the four-cut tally, the grade and the cash land on one ticket; reduced motion: final ticket; sound: a light chime, opt-in.
+- **Cull disposal** (level 1): the lot clears and the disposal cost posts; reduced motion: static line; sound: none.
 
 ## Open questions
 
 - Should vase life be a number, a band, or a colour with words?
-- How much demand cap should a new player have before the florist becomes a real constraint?
+- How much demand cap should a new player have before the florist is a real constraint?
 - Is the four-cut season too long for a first experience, or exactly the right rhythm?
 
 ## Acceptance criteria
@@ -119,32 +122,20 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] All four cut windows are gated; a cut outside the window is disabled with a reason or priced.
+- [ ] All four cut windows are gated, and a cut outside the window is refused with the next window named.
 - [ ] Pollination, water and nitrogen stress reach the grade, not just the display.
-- [ ] The cooler temperature, capacity and vase life are visible before a sale.
+- [ ] Cooler temperature, capacity and vase life are visible before a sale.
 - [ ] A cull bunch lot is refused at every outlet and disposes once.
-- [ ] The four-cut counter, cull grades and florist demand settlements survive the year boundary.
+- [ ] The four-cut counter, cull grades and demand settlements survive the year boundary.
+- [ ] No raw tool name, JSON or id appears on a player surface; `hold_flowers` and `settle_florist_demand` live only in a title.
+- [ ] The plant date is bounded to the catalog window and defaulted inside it; water, nitrogen, temperature and vase life are unit-labelled, and the price is marked an estimate until settled.
+- [ ] The settle dialog shows the lots to be taken, their grades, demand headroom and an estimated cash before confirm.
+- [ ] The settlement ends in an in-dialog receipt with the excluded culls and the cash line.
+- [ ] A disabled Cut or Sell names its reason in text; a test names the reason and the next action.
+- [ ] At 360 px the cooler board has no horizontal overflow and axe is clean of serious or critical violations with the sale gate open.
 
 ## Core dependencies (out of scope)
 
 - The 650 °C·d per-cut cycle, bloom, flower-quality and vase-life models are engine calibration; the UI displays them.
 - Cooler capacity and the demand cap are engine truth.
 - Florist A/B/C/cull grades, the demand cap and settlement are engine and catalog truth; the UI never recomputes them.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
-- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
-- **Still open:**
-  - The four-cut season is the prompt's spine and the UI never shows it: `cutsThisYear`, `expectedCutsPerYear` and `gddToNextCut` are published on the field (`observe-views.ts:2798-2815`) and read by nothing in `src/_astro`.
-  - Cut windows are engine-gated (`flowerCutWindowAllows`, `flower-contract.ts:120-140`) but the Guided harvest form is generic (`action-dialog.tsx:151-210`), so a cut outside Jun 1-20 / Jul 1-20 / Aug 1-20 / Sep 1-20 is only discovered as a rejection code explained by `explainCode` (`language.ts:3-38`).
-  - Pollination is a real yield lever - 0.5 hives/ac and a `light` sensitivity for cut flowers (`bees.ts:614-620,656`) - but the pollination block exists only at the flowering stage (`observability.ts:767-830`) and no card shows hive need, effective hives or the shortfall; `manage_bees` is not in the Guided catalog.
-  - The flower cooler is a first-class engine asset - 2,400 bunches, 3.5 °C / 92.5 % RH, 900 ¢/day energy plus 200 ¢/day handling (`infrastructure-assets.ts:370-390`) - but the Storage desk shows only generic structure capacity and a cut-flowers class hint (`storage-desk.tsx:143-150,152-249`); no warm-hold shelf, no vase-life bar, no running energy cost.
-  - Vase life, turgor and damage are published per lot (`observability.ts:344-370`) and never rendered; the flower guidance in `lot-quality.ts:798-829` can only warn from temperature and storability, not from the persisted vase-life snapshot.
-  - Demand headroom is confined to the Finance desk summary (`finance-desk.tsx:726-779`); the sale dialog opened from the `florist` action shows no remaining bunches, no cull exclusion and no expected grade, so the cap is met as a `CAPACITY_EXCEEDED` surprise.
-  - The grade ladder `florist_a/b/c/cull` (`flower-contract.ts:29-38`) is engine truth but the UI shows a bare grade string in a lot passport (`storage-desk.tsx:82-140`), with no explanation of the haircut or the cull exclusion.
-  - A cull bunch has no visible exit: the Guided `dispose` action is `collect_waste` (`action-catalog.ts:574-580`), not the flower disposal that the sale path names.
-  - `hold_flowers` is not in the Guided catalog (`action-catalog.ts:42-949`), so no Guided verb can cool a lot; it is reachable only through the tool index, and the Storage desk quick actions never list it.
-  - There is no empty state, and no glossary entry for vase life, cull or demand cap, so first-use terms fall back to the generic code text.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

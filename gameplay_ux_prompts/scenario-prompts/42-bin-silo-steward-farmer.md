@@ -43,6 +43,9 @@ You are the guardian of the grain after the field is done. The combine is quiet,
 | Repair asset | Infrastructure > Repair | Bin | Posts the repair quote once and restores function |
 | Sell a lot | Bin > Sell / Delivery wizard | Lot, outlet, quantity | Itemized ticket: base, grade, moisture, dockage, fees, net |
 
+- Bin, lot, outlet and infrastructure asset are pickers with context (bin with fill and moisture, lot with quantity, outlet with its moisture limit), never typed ids; a lot above an outlet's limit is grouped under "Not accepted" with the limit written out.
+- Fan hours is a bounded stepper (1 to the engine maximum, default from the current moisture gap) with an hour unit and the estimated cost under it; sale quantity is bounded by the lot; the bait toggle states what it costs before it is flipped.
+
 ## Screens and panels
 
 - **Bin strip:** a row of bin tiles - name, fill bar, lot moisture, days held, risk badge (ok, watch, heating, failed), and a mini grade tag; clicking opens the passport.
@@ -60,6 +63,8 @@ You are the guardian of the grain after the field is done. The combine is quiet,
 - **Warnings:** a wet lot's clock crossing a band, heating risk rising, a failed bin, mixing lots with different moisture, capacity nearly full.
 - **Estimate versus settled:** aeration targets are estimates; the night shrink and grade results are settled and shown after the tick.
 - **Never hidden:** the reason a lot lost grade, or why a sale was refused (moisture above the outlet limit, inspection defect).
+- **In-dialog receipt:** aeration, prep, repair or sale ends on a receipt stage inside the dialog - the settled moisture after the night, the value line, the energy or repair cost posted, or the itemized delivery ticket - with "Do another bin" rather than closing into a toast.
+- **Deal visible before commitment:** the aerate panel shows fan hours, energy cost, expected moisture drop and expected value change, marked estimate until the night settles; the delivery wizard shows each outlet's net, every line marked estimate or settled, before the delivery is confirmed.
 
 ## Progression and unlocks
 
@@ -90,6 +95,8 @@ You are the guardian of the grain after the field is done. The combine is quiet,
 - The bin strip can switch to a table with the same fields for screen readers.
 - Reduced motion stops the fill-bar animation; the settled numbers appear at once.
 - 8th-grade copy; "aerate", "equilibrium moisture", "dockage" and "mycotoxin" are explained on first use.
+- Keyboard path is complete: map -> Storage desk -> bin tile -> passport -> action -> dialog -> confirm, with the bin strip navigable by arrows, focus trapped in dialogs and returned to the bin tile on close.
+- At 360 px the bin strip goes one tile per row, the passport and aerate panel stack, and no horizontal overflow appears; bin tiles and dialog buttons are 44px targets; axe is clean (no serious/critical) on the passport and aerate dialog; each risk badge's accessible name matches its visible word, and the moisture dial has a text value.
 
 ## Player mental model and learnability
 
@@ -105,6 +112,9 @@ You are the guardian of the grain after the field is done. The combine is quiet,
 - **A wet lot's clock is ignored until grade falls** - prevention: the days-held counter and band names are on the tile, not hidden in the passport; recovery: the safety card names the lot and the enabling action.
 - **A failed bin is repaired twice** - prevention: the repair action is idempotent and the quote is shown against the asset state; recovery: the journal links the single repair receipt.
 - **The bin value is trusted while the sale ticket disagrees** - prevention: the passport value is labelled "holding value" and the ticket is the settlement; recovery: the delivery wizard reconciles the two lines.
+- **A wet-holding clock that is not published reads as safe** - prevention: an unavailable clock says "not published" and the risk badge stays at watch, never ok; recovery: the safety card names the lot and the aerate action.
+- **A failed bin's repair is disabled with no reason** - prevention: the repair button states why it cannot run ("needs $X; you have $Y") instead of greying silently; recovery: the quote stays visible and the journal links the single receipt.
+- **Aeration cost is read as final before the night** - prevention: the energy cost is marked estimate and the settled line appears after the tick; recovery: the passport history shows estimate versus settled side by side.
 
 ## Emotional experience and pacing
 
@@ -136,6 +146,10 @@ You are the guardian of the grain after the field is done. The combine is quiet,
 - [ ] Prep requires an empty bin and shows its cost and effect before posting.
 - [ ] A failed bin shows the spoilage consequence and one repair quote.
 - [ ] The delivery ticket itemizes grade, moisture, dockage and fees with estimate/settled markers.
+- [ ] No raw tool name, engine id or JSON appears on the bin strip, passport or ticket; bins, lots and outlets are named as the player knows them.
+- [ ] Fan hours, sale quantity and bait are bounded, unit-labelled and defaulted; an over-capacity or over-limit value explains itself at the field.
+- [ ] Moisture, days held, risk state and outlet limits sit beside the choice, and holding value is visually distinct from the settled ticket.
+- [ ] An action ends in an in-dialog receipt, and a test names it: aerating a lot moves the estimate, and the night posts a separate settled moisture and value line.
 
 ## Core dependencies (out of scope)
 

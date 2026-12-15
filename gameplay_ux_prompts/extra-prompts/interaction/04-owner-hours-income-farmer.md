@@ -39,6 +39,7 @@ You are a farmer with a day job's worth of hours and a farm that also wants them
 | Accept a custom job | Custom-job board > Accept | Job id | Settlement with evidence check and hour bound |
 | View caps | Side income header | Phase, season | Cap, used, remaining |
 | Review history | Side income > History | Date range | Settled entries with hours and cash |
+| Trim chores | Owner's day card > Chores | Chores (multi-select, each with its hours) | Hours returned to the owner budget |
 
 ## Screens and panels
 
@@ -56,6 +57,8 @@ You are a farmer with a day job's worth of hours and a farm that also wants them
 - **Cap applied:** "Paid $180 of $300 - phase cap reached. The $120 remainder is not carried."
 - **Never hide:** whether a payment came from wages or custom work, whether the cap clipped it, or whether the work evidence was checked.
 - **Estimates vs settled:** quoted pay is an estimate until the receipt; the receipt is the settled number.
+- **Deal before commitment:** the preview shows gross, cap, net, hours left before and after, and the chores that will be uncovered before Accept is enabled.
+- **Receipt:** the settlement receipt stays: hours booked, gross, cap, net, ledger line and the chores-hours impact, until dismissed.
 
 ## Progression and unlocks
 
@@ -87,6 +90,8 @@ You are a farmer with a day job's worth of hours and a farm that also wants them
 - Keyboard: the offer list is a table with an accept action; the preview is announced before the confirm button.
 - Reduced motion: the dial snaps to its new value; no spinning needle.
 - Plain copy: "ancillary income" is not shown; the player reads "side income".
+- 360 px: the hours dial keeps its text equivalent above it, offers become cards, and Preview and Accept are 44 px targets.
+- Names match visible content: the accept button reads "Accept 6 h shift - $240", and a disabled state says "No owner hours left" instead of going blank.
 
 ## Player mental model and learnability
 
@@ -102,6 +107,8 @@ You are a farmer with a day job's worth of hours and a farm that also wants them
 - **A capped payment reads as a failed one** - prevention: the receipt says "paid $X, capped $Y" and never uses an error tone; recovery: the history entry keeps both parts.
 - **Custom work pays without proof** - prevention: the evidence checklist is shown before accept; recovery: a link to the completed job.
 - **Trust risk: the hours dial disagrees with the tool's reported hours** - prevention: the card and the form read the same engine status; recovery: a tooltip showing the last update time and the breakdown by activity.
+- **Accept is disabled with an invisible reason** - prevention: the reason ("needs a completed harvest order") sits under the button with a link; recovery: the job stays listed.
+- **A missing hours value reads as zero** - prevention: "unavailable" rather than 0 when the status is not published; recovery: the tooltip's last update time.
 
 ## Emotional experience and pacing
 
@@ -131,6 +138,11 @@ You are a farmer with a day job's worth of hours and a farm that also wants them
 - [ ] Accepted hours and rate settle exactly once, and the receipt shows hours, gross, cap and net.
 - [ ] A capped payment is reported as paid-with-cap, never as a rejection.
 - [ ] A custom-work payment without completed, machine-bound evidence is refused and says what is missing.
+- [ ] The preview shows hours left before and after, gross, cap and net before the shift is accepted.
+- [ ] The settlement receipt splits paid and capped amounts and cites the ledger line.
+- [ ] The hours dial's text equivalent and the tool's reported hours agree, or the difference is explained.
+- [ ] The custom-job acceptance shows the evidence checklist before the accept control.
+- [ ] A test would fail if a request beyond the remaining owner hours posted income.
 
 ## Core dependencies (out of scope)
 

@@ -39,6 +39,9 @@ The first hard frost is coming and the pivot is still full of water. You want th
 | Read the cold snap | Weather strip | - | Freeze forecast with uncertainty and the exposed system |
 | Repair a burst | Repair card | Pivot | Repair cost charged; system recovery state |
 | Review the irrigation panel | Season recap | - | Close-out timing, burst events, repair spend |
+| Book a service | Close-out card > Book | Pivot picker (name, acres, status), service date within the window | A work order with the quoted cost and the status change it does and does not make |
+
+- Service controls: the pivot is a picker (name, acres, current status), never an id; the service date is bounded to the open window with the deadline as its maximum and today as the default; the cost is a read-only money field with the currency shown.
 
 ## Screens and panels
 
@@ -55,6 +58,8 @@ The first hard frost is coming and the pivot is still full of water. You want th
 - **After commitment:** a journal line such as "Serviced North pivot: status still not winterised. Deadline in 6 days. Repair after burst: 4,800." and the card updating.
 - **Warnings:** deadline within 7 days, a freeze forecast while the system is not winterised, and a burst with a repair pending - each with the day and the cost.
 - **Never hide:** what the service did not change, the repair cost, or the fact that the freeze forecast is uncertain.
+- **In-dialog receipt:** the service receipt keeps the pivot, the cost, the status before -> after (including "still not winterised" when true), the deadline after the booking and a "Back to the desk" action; it stays until dismissed.
+- **Deal visible before commitment:** the confirm step shows the cost, the exact status change, what it does not change and the days to the freeze in one block.
 
 ## Progression and unlocks
 
@@ -81,6 +86,8 @@ The first hard frost is coming and the pivot is still full of water. You want th
 - Money uses the farm's currency with tabular figures; temperatures use C; days are plain integers.
 - Reduced motion: the countdown ticks without animation; the burst card has no shake.
 - Plain copy: "winterisation" is explained as "draining and protecting the system before freezing weather", and "burst pipe" as "water freezing and splitting the pipe".
+- At 360 px the Winterisation tab stacks the countdown, the system card and the service card with no horizontal overflow; the confirm and cancel buttons meet 44 px.
+- Axe reports no serious or critical violations on the tab and with the service dialog open; the tab's name matches its visible label and the countdown is announced as text, not only as a bar.
 
 ## Player mental model and learnability
 
@@ -96,6 +103,8 @@ The first hard frost is coming and the pivot is still full of water. You want th
 - **The deadline is missed silently** - prevention: the countdown is on the desk and warns at 7 and 2 days; recovery: the burst and repair make the consequence explicit.
 - **The repair cost is a surprise** - prevention: the repair card itemizes it and the recap compares it with a timely close-out; recovery: the journal keeps the ticket.
 - **Trust risk:** the burst risk and the forecast are estimates - prevention: both carry uncertainty labels; unavailable risk is stated.
+- **The service button commits with the deadline as the only hint** - prevention: the confirm step repeats the deadline and the exposure if it passes; recovery: the work order can be rescheduled from the queue.
+- **A missing status chip reads as "fine"** - prevention: an unpublished status shows "Status unavailable - the engine has not published it", never a green chip; recovery: the last change day and the journal.
 
 ## Emotional experience and pacing
 
@@ -127,6 +136,11 @@ The first hard frost is coming and the pivot is still full of water. You want th
 - [ ] A burst pipe is charged with an itemized repair and the recovery state is visible.
 - [ ] The recap compares close-out timing with repair spend.
 - [ ] Any status or risk the engine does not publish shows an honest unavailable state.
+- [ ] No raw pivot id, tool name or JSON appears; the pivot is a named picker and the date is bounded to the open window with today as its default.
+- [ ] The confirm step shows the cost, the exact status change and what it does not change before the player commits.
+- [ ] The service receipt stays in the dialog with the status before -> after and the deadline after the booking.
+- [ ] The countdown, temperatures and money carry units and read as text, and an unpublished status shows unavailable with a reason.
+- [ ] At 360 px the tab has no horizontal overflow and a test names the deadline warnings at 7 and 2 days.
 
 ## Core dependencies (out of scope)
 

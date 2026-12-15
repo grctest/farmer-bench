@@ -38,6 +38,9 @@ When a storm wrecks the grain bin or the barn roof peels back, your insurance sh
 | Complete documents | Claim card > Documents | Adjuster report, photos | Moves the claim to ready for settlement |
 | View payout preview | Claim card | - | Shows the bounded indemnity estimate |
 | Appeal a denial | Claim result > "Appeal" | Evidence | Requests a review within the evidence window, when appeals are available |
+| Pick a structure | Policy dialog > Structure | Picker of owned structures with replacement value; already-insured ones are disabled with the reason | Shows the current policy, if any |
+| Set sum insured | Policy dialog > Sum insured | Currency field, $1,000 to replacement value, step $100, default 80% of replacement | Coinsurance meter and premium update live |
+| Set damage date | File claim > Damage date | Date picker, default the damage event day and no later than today | Starts the 30-day countdown and refuses a date before the event |
 
 ## Screens and panels
 
@@ -54,6 +57,8 @@ When a storm wrecks the grain bin or the barn roof peels back, your insurance sh
 - **After commitment:** journal line ("Non-crop claim paid: bin roof, $8,400.00 - coinsurance 62.5%"), the claim status and the structure repair options.
 - **Warnings:** "Notice window closes in 3 days", "Your coverage is 50% of replacement - the payout will be reduced", "A claim for this event already exists".
 - **Never hide:** the coinsurance reduction, the event cap, or the deadline.
+- **In-dialog receipt:** the claim wizard keeps its result - filed day, the payout with the coinsurance reduction itemized, and the structure repair options - with "View claim" and "Done".
+- **The deal before commitment:** at the payout preview the dialog shows event loss, sum insured, coinsurance share and the indemnity, with cash before -> after; the indemnity is labelled "(estimate)" until the adjuster settles it.
 
 ## Progression and unlocks
 
@@ -81,6 +86,8 @@ When a storm wrecks the grain bin or the barn roof peels back, your insurance sh
 - Dates are written out and deadlines are also announced in words.
 - Forms keep labels above inputs and errors next to fields.
 - Reduced motion disables the adjuster animation.
+- At 360 px the coinsurance meter drops below its bar as two labelled rows (numbers and sentence) and the wizard steps stack; no horizontal overflow, and the stepper, document checkboxes and date field keep 44 px targets.
+- Axe is clean of serious/critical findings on the policy tab and claim wizard, and the meter's accessible text matches the visible sentence ("At your coverage you would recover about 62% of a loss").
 
 ## Player mental model and learnability
 
@@ -96,6 +103,8 @@ When a storm wrecks the grain bin or the barn roof peels back, your insurance sh
 - **Under-insuring without realizing** - prevention: the coinsurance meter shows "you insured" versus "80% of replacement" with the expected payout share; recovery: the policy tab offers a coverage change before the next event.
 - **Refiling the same event** - prevention: the claim card marks an existing claim for the event; recovery: the refusal shows the existing claim and pays nothing.
 - **Expecting a player-entered loss number to set the payout** - prevention: the payout preview is bounded by the priced event; recovery: the settlement explains each reduction.
+- **A coinsurance reduction that only appears after the claim** - prevention: the meter shows the payout share for a sample loss before any storm, and the payout preview itemizes the reduction; recovery: the settlement explains each cut and links to the coverage change.
+- **The 30-day window expiring while documents are gathered** - prevention: the countdown sits on the claim card and in the inbox from the damage event, with days remaining; recovery: a closed window explains itself and points to next year's policy options instead of a dead end.
 
 ## Emotional experience and pacing
 
@@ -126,6 +135,11 @@ When a storm wrecks the grain bin or the barn roof peels back, your insurance sh
 - [ ] A duplicate claim is refused and the existing claim is shown.
 - [ ] The indemnity appears in the journal/inbox exactly once.
 - [ ] A late or denied claim is explained with the next available action.
+- [ ] No raw tool name, JSON or policy id appears on the cabinet or claim wizard; structures are named and the claim is described by event.
+- [ ] Every number is bounded and unit-labelled: sum insured is capped at replacement value, and the indemnity carries $ and an "(estimate)" tag until settlement.
+- [ ] Current state sits beside the choice: the existing policy, the coverage share and the notice days left are visible while filing.
+- [ ] The claim wizard ends in an in-dialog receipt that itemizes the payout and the coinsurance reduction.
+- [ ] A 360 px render of the policy tab and claim wizard has no horizontal overflow and passes axe with no serious/critical findings.
 
 ## Core dependencies (out of scope)
 

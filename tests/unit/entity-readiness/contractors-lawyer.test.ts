@@ -190,7 +190,7 @@ describe('lawyer consultancy fixes', () => {
     expect(published?.['contractReview']).toBe(request.contractReview);
   });
 
-  test('LAW-03 positive: cancelling a pending lawyer consult is non-refundable', async () => {
+  test('LAW-03 positive: cancelling a pending lawyer consult refunds before arrival', async () => {
     const state = await base();
     const booked = book(state);
     if (booked.code !== 'OK') throw new Error('booking failed');
@@ -198,12 +198,12 @@ describe('lawyer consultancy fixes', () => {
     const postings = booked.state.ledger.postings.length;
     const cancelled = invoke(booked.state, { action: 'cancel', id });
     expect(cancelled.code).toBe('OK');
-    expect(Number(dataOf(cancelled)['refundCents'])).toBe(0);
-    expect(consultationsFor(cancelled.state)).toHaveLength(0);
-    expect(cancelled.state.ledger.postings).toHaveLength(postings);
-    expect(cancelled.state.finance.cashCents).toBe(
-      booked.state.finance.cashCents,
+    expect(Number(dataOf(cancelled)['refundCents'])).toBe(
+      SPECIALISTS.lawyer.costCents,
     );
+    expect(consultationsFor(cancelled.state)).toHaveLength(0);
+    expect(cancelled.state.ledger.postings).toHaveLength(postings + 1);
+    expect(cancelled.state.finance.cashCents).toBe(state.finance.cashCents);
   });
 
   test('LAW-03 negative: resolved or unknown ids reject without state change', async () => {

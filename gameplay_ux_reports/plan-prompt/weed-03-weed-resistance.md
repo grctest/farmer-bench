@@ -4,93 +4,104 @@
 
 ## Verdict
 
-**Partially supported** - a resistance history card with bands, mode meters, per-target tables and a same-mode spray gate exist, but there is no per-mode level bar with a locked band, no lock banner, no advisory projection, no season chart, and the spray dialog never warns before the refusal.
+Partially supported - a persisted same-mode resistance factor is shown on the field card, in a resistance card and in the protection comparison, and the engine refuses a spray at the resistance limit, but the spray dialog shows none of the three warnings, the dose is not bounded by the product label, no mode is chosen as a control, and the lock banner and advisory projection are absent.
 
 ## What the prompt asks for
 
-- Make resistance a visible consequence of repeated same-mode spraying, under-dosing and bad tank mixes.
-- Show the ladder as a real choice with trade-offs: weeder, hoe, herbicide - cost, hours, fit.
-- Warn before a spray that will push resistance, and explain the rotation that avoids it.
-- Lock out a mode at the resistance limit, with a path back through other tools.
-- Persist resistance across seasons so the long-term cost of shortcuts is visible.
-- Provide a Resistance chip, a Resistance card (one row per mode with a level bar, band, trend and last use), spray-dialog warning chips with fixes, a season history and an advisory projection.
-- Never hide the resistance cost of a quick herbicide pass versus mechanical control.
+- Resistance as a visible consequence of repeated same-mode spraying, under-dosing and bad tank mixes.
+- The ladder as a real choice with cost, hours and fit: weeder, hoe, herbicide.
+- A warning before a spray that will push resistance, with the rotation that avoids it.
+- A mode locked at its limit, with a path back through other tools.
+- Resistance persisted across seasons so the long-term cost is visible.
+- A resistance card with one row per mode, a ladder table, three warning chips, history, an advisory projection and a lock banner.
+- A deal line on the confirm button that includes the resistance rise.
+- Accessibility: keyboard path, bands as words/icons/numbers, chart table toggle, units, reduced motion.
+- An AI cockpit view of each spray, the mode, the resistance before/after and any warning the model ignored.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Resistance chip on the field card | no | no | no | Resistance appears only inside the Pest desk and alert text (`pest-desk.tsx:717-729`; `observe-alerts.ts:2312-2327`) |
-| Resistance card: per-mode level bar, band, trend, last used | partial | partial | no | History entries are target-based with a `low/watch/high` band (`pest-plan.ts:269-413`), rendered as a four-segment mode meter and a mode/uses/last-day table (`pest-desk.tsx:826-930`); no trend arrow and no `locked` band |
-| Ladder table with resistance effect per tool | partial | partial | no | `scout_field` returns a cost-ordered `weedLadder` with cost, hours and chemical flag (`farmbench/tools/registry/field-work.ts:995-1008`), but no component renders it and no row carries a resistance effect |
-| Same-mode streak warning before spraying | partial | partial | no | Triage preview shows `Resistance risk N modes` and a rotation note (`pest-triage-wizard.tsx:157-159, 203-207, 260-266`); the spray form itself has no warning (`action-catalog.ts:106-114`; `action-dialog.tsx:84-198`) |
-| Under-dose warning and `Set the label dose` | no | no | no | `subLabelRateOutcome` exists (`application-constraints.ts:1094-1119`) but nothing in `src/_astro` references it |
-| Tank-mix conflict warning and `Remove one product` | no | partial | no | The changeover/residue gate is engine-side (`sprayer-hygiene.ts:255-290`); tank mix is only reachable through the expert JSON editor (`action-dialog.tsx:200-210`) |
-| Preview of resistance before/after | no | no | no | The preview is the generic engine result (`action-dialog.tsx:249-382`); no resistance delta line |
-| Lock banner with an alternative | partial | partial | no | `spray_field` refuses at resistance 0.9 with `RESISTANCE_LIMIT` and enabling tools (`field-work-resistance.ts:24, 259-271`); the refusal is a generic outcome banner (`outcome-banner.tsx:197-238`), and the band type has no `locked` state (`pest-plan.ts:269`) |
-| Season history (stacked bar + table) | partial | partial | no | Only a per-target table of mode uses and last day (`pest-desk.tsx:885-921`); no season grouping or stacked bar |
-| Projection panel labelled advisory | no | no | no | `projectResistanceTrajectory` exists (`pests.ts:1187-1223`) but is exposed by no tool or observation; nothing renders it |
-| Cross-season persistence visible | partial | partial | no | The engine derives resistance from prior-year sprays (`agronomy.ts:614-730`) and the card shows `lastDay` (`pest-desk.tsx:910-916`), but there is no season-by-season view |
-| Rejected spray changes nothing and is journaled | yes | yes | no | The gate runs before the work order is booked (`field-work.ts:421-436`); the general journal records the refusal (`journal-panel.tsx:281-343`) |
+| Resistance chip on the field card | partial | partial | no | `Resistance` chip `x% same-mode` from `sprayResistance`, shown only when the factor is above zero (`crop-plan.ts:243-266`). A missing reading renders as no chip, which reads as zero |
+| Resistance card: one row per mode with band, trend and last used | partial | partial | no | Persisted-field table with field, same-mode % and last spray (`pest-desk.tsx:1868-1940`), plus a per-target history table with uses and last day (`1749-1820`). There is no per-mode band row, no trend arrow and no projection |
+| Ladder table with cost, hours and resistance effect | partial | partial | no | Weeder and row-hoe buttons (`field-pass-planner.tsx:150-168`); the protection drawer compares spray, release and wait with a resistance sentence (`pest-plan.ts:1378-1442`; rendered `pest-desk.tsx:1565-1595`). No labour-hours estimate for a pass is projected, and the ladder is not one table |
+| Spray warnings: same-mode streak, under-dose, tank-mix conflict | no | no | no | The engine computes all three (`agronomy.ts:506-528`; `application-constraints.ts:1791-1812`) but the dashboard renders none of them; only the tool description says "Under-rate trains resistance" (`field-work.ts:374-389`) |
+| Dose bounded by the label with a unit and a default | partial | partial | no | `rate_l_ac` is a number with `min: 0` and unit `L/ac`, no maximum and no label default (`action-fields.ts:553-555`); the engine refuses over-rate with `LABEL_RATE_EXCEEDED` (`field-work.ts:437-446`) |
+| Mode chosen as a control | no | no | no | Mode is derived from the product at booking (`field-work-resistance.ts:44-62`); there is no mode select, so the resistance of a mode cannot be read before choosing
+| Tank-mix multi-select with compatibility | partial | partial | no | `tankMixIds` is a documented optional input (`field-work.ts:374-389`); `firstTankMixConflict` exists engine-side (`application-constraints.ts:1352`) but the form does not mark incompatible pairs |
+| Lock banner with alternatives | no | no | no | The engine refuses at 0.9 with `RESISTANCE_LIMIT` (`field-work-resistance.ts:26-30`, `260-271`); the card openly says the gate is not published (`pest-desk.tsx:1936-1939`) and no banner or alternative list exists |
+| Resistance persisted across seasons | partial | partial | no | The factor is computed across prior-year sprays (`agronomy.ts:623-660`) and shown as a current number (`pest-desk.tsx:1868-1940`); no season-over-season trend is drawn |
+| Advisory projection panel | no | no | no | `projectResistanceTrajectory` repeats the spray update per season (`pests.ts:1282-1320`) but nothing projects or renders it |
+| History with a stacked bar and table | partial | partial | no | Per-target table and mode meter (`pest-desk.tsx:1749-1820`); no season stacked bar |
+| Deal line includes the resistance rise | no | no | no | The generic deal summary has no spray branch (`action-summary.ts:461-483`); the protection card prints a resistance sentence, not a before -> after |
+| AI view of mode, resistance before/after, ignored warning | no | no | partial | Spray calls group under the pest domain with counts and errors only (`decision-trace.ts:173-248`) |
 
-Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
+Legend: yes = the flow exists and is legible end to end; partial = a generic or incomplete affordance exists; no = nothing in the dashboard.
 
 ## Gaps
 
-- **The card shows a proxy, not the engine's resistance.** `resistanceHistory` bands come from distinct-mode counts and repeats (`pest-plan.ts:383-388`), while the spray gate uses `fieldMoaResistance` (`field-work-resistance.ts:31-34`; `agronomy.ts:620-730`). The panel can read `low` while the gate is near its limit.
-- **The persisted per-field resistance is projected but unused.** `sprayResistance` carries `sameModeResistance` and the last spray (`observe.ts:886-901`), and nothing in `src/_astro` reads it.
-- **No lock is visible before it fires.** There is no `locked` band, no banner and no disabled spray action; the player learns the limit only from the refusal (`field-work-resistance.ts:259-271`).
-- **Warnings live in the wrong place.** The triage wizard warns, but the player usually books from the spray action or the pest desk quick actions (`pest-desk.tsx:731-754`), where no warning appears.
-- **Under-dosing is invisible.** The rate field has no label maximum or warning; the penalty exists only in the engine (`application-constraints.ts:1094-1119`; `resistanceFactorAfterSpray` at `:1805-1826`).
-- **Tank mix is expert-only.** Optional spray inputs are collapsed (`action-dialog.tsx:189-198`) and `tankMixIds` is not in the catalog action's extras (`action-catalog.ts:106-114`), so the conflict chip has no place to appear.
-- **No projection.** The multi-season trajectory is engine-only (`pests.ts:1187-1223`), with no advisory panel.
-- **No glossary anchor.** `resistance`, `mode of action` and `under-dose` are absent from `glossary.ts`.
+- The three pre-spray warnings do not exist in the UI, although the engine has the exact inputs: `underDosed`, `tankMixConflict` and the same-mode streak (`agronomy.ts:506-528`). The player only learns after settlement.
+- The resistance limit is a refusal, not a lock state: no banner, no "choose another mode", and no list of what is still legal (`field-work-resistance.ts:260-271`).
+- There is no mode picker. The product determines the mode (`field-work-resistance.ts:44-62`), so "mode B is at 46%" cannot be planned against.
+- The dose has no label maximum and no default, so under-dosing is easy and invisible until the penalty lands (`action-fields.ts:553-555`; `application-constraints.ts:1093-1130`).
+- Tank-mix compatibility is not surfaced; a conflicting mix can be selected and only the engine's resistance increment notices (`application-constraints.ts:1352`, `1791-1812`).
+- Resistance is a single current number per field. The season history, trend and `Advisory projection` panel are absent, even though the projection function exists (`pests.ts:1282-1320`).
+- The field-card chip disappears at zero (`crop-plan.ts:245-266`), so an unmeasured mode looks identical to a low one; the prompt asks for `not measured` and a non-zero drawing.
+- The ladder is not one table: mechanical options are buttons in the Crop desk (`field-pass-planner.tsx:150-168`) while spray is a separate drawer (`pest-desk.tsx:1565-1595`), so cost and hours cannot be compared side by side.
+- No cost or hours appear on either ladder row; the work-order form binds machine and operator only (`action-catalog.ts:199-221`).
+- The persisted factor is shown but the spray gate is not (`pest-desk.tsx:1936-1939`), so a player at 0.89 has no warning that the next same-mode pass will be refused.
+- The AI trace cannot show the mode, the before/after or an ignored warning; it counts decisions and errors by domain (`decision-trace.ts:173-248`).
 
 ## Proposed UX
 
-- **`Resistance` chip** on the field card and in each Pest group row: a small shield glyph, the band word and the worst mode (`watch · grass`), opening the Resistance card.
-- **Resistance card** (Pest desk -> Weeds sub-tab):
-  - One row per mode: mode name, a segmented level bar with the band word (`low`, `watch`, `high`, `locked`), a trend arrow (flat/up) and `last used day N`.
-  - A header line `Worst: grass at 0.72 - one more same-mode pass may lock it`.
-  - A `Projection` disclosure headed `Advisory projection`, with a three-season mini-chart, a table toggle and the assumption sentence (`same mode each season, label dose, no tank-mix conflict`).
-  - A season history: stacked bars by mode per season plus the table.
-- **Spray dialog warning stack:** three chips above the rate field - `Same mode 3 times in a row` (`Fix: rotate to broadleaf`), `Under-dose` (`Fix: set the label dose 2.5 L/ac`), `Tank-mix conflict` (`Fix: remove <product>`) - each one sentence and one button. The rate input shows `of 2.5 L/ac label max`, and the preview adds `Resistance: grass 0.72 -> 0.82` with a `high` tone.
-- **Lock banner:** `This mode is at its resistance limit - it will not be registered for this field this season.` with `Choose another mode` and `Use mechanical control`.
-- **Ladder:** the scout's `weedLadder` rows in a table with a resistance-effect column (`none`, `low`, `mode-dependent`) and a Weeder/Hoe/Spray button.
-- **Primary flow:** scout -> read the resistance rows -> choose mechanical to hold the line -> next season the card shows a flat trend -> one repeated spray pushes a row to `locked` -> the banner offers the alternatives.
+- **Resistance card (Pest desk):** one row per mode - name, level bar, band (`low` / `watch` / `high` / `locked`), trend arrow and last used day. A `not measured` row is drawn as an empty bar with the words, never at zero.
+- **Ladder table:** weeder, hoe, spray in one table with cost/acre, hours, resistance effect (`none` / `low` / `mode-dependent`) and stage legality. Each row keeps its numbers when disabled and states the reason beneath.
+- **Spray dialog:**
+  - Product picker (labelled), then a mode select showing each registered mode with its current resistance.
+  - Dose number input bounded by the product label with the unit beside it and the label dose as default.
+  - Tank-mix multi-select with incompatible pairs marked and explained.
+  - Three stacked warning chips with one-sentence reasons and `Fix` links: `Same mode 3 times in a row` -> `Choose another mode`, `Under-dose` -> `Set the label dose`, `Tank-mix conflict` -> `Remove one product`.
+  - A deal line on the confirm button: `Spray Field 2 - mode B - 2,800¢ - resistance B 34% -> 46%`.
+- **Lock banner:** `This mode is at its resistance limit - it will not be registered for this field this season.` with `Choose another mode` and the mechanical tools still legal.
+- **Projection panel:** `Advisory projection`, a small per-mode line chart with a table toggle and the assumptions in one sentence.
+- **Receipt:** product, mode, dose, cost and resistance before -> after per mode, with `Do another pass` or `Done`.
+- **Primary flow:** field chip -> resistance card -> ladder row -> spray dialog -> warnings with fixes -> confirm with the deal line -> receipt.
 
 ## Data and server needs
 
-- Render the existing `sprayResistance` field observation instead of recomputing from records (`observe.ts:886-901`).
-- Publish the engine's per-mode resistance factors, not only a max, so the card can show each mode bar (`agronomy.ts:620-730`).
-- Project `projectResistanceTrajectory` as an advisory slice with its assumptions (`pests.ts:1187-1223`).
-- Add the under-dose outcome, label max rate and tank-mix conflict to the spray dry-run response (`application-constraints.ts:1094-1119, 1805-1826`; `sprayer-hygiene.ts:255-290`).
-- Expose the weed ladder as typed desk data (`field-work.ts:995-1008`).
-- Group completed sprays by season for the history chart (work orders already carry the tick and year).
-- Add a `locked` band or use the engine factor's thresholds in `pest-plan.ts:269-288`.
+- Publish the pre-spray resistance decision per mode (current factor, streak, projected after) from `fieldMoaResistance` and `resistanceFactorAfterSpray` (`agronomy.ts:623-660`; `application-constraints.ts:1791-1812`) in the action preview.
+- Publish the label maximum and default dose per product (`CROP_PROTECTION_LABELS`, already rendered in the label panel, `pest-desk.tsx:1948-2066`) into the spray input bounds.
+- Publish tank-mix compatibility from `firstTankMixConflict` (`application-constraints.ts:1352`) as per-pair data for the multi-select.
+- Project the resistance trajectory (`pests.ts:1282-1320`) into the field observation or `DeskViews` (`protocol.ts:2385`) with a labelled advisory basis.
+- Publish the gate value (0.9) and the blocked state so the lock banner is engine truth, not a UI threshold (`field-work-resistance.ts:26-30`).
+- Publish hours per pass from work-order planning (`registry-work-orders.ts:970-1005`).
+- Return mode, dose, cost and resistance delta in completion details so the receipt is settled (`action-dialog.tsx:883-981`).
 
 ## Accessibility
 
-- Bands use words, icons and numbers, never colour alone; the mode bar is also a table row with the factor to two decimals.
-- The projection chart has a data-table toggle and a text summary; reduced motion shows it statically.
-- Units: `$/acre`, `h/acre`, `L/ac`, `%`; the resistance factor is an index with two decimals.
-- Warning chips are a list with each `Fix` button adjacent; the lock banner is `role="alert"` once, not repeatedly.
-- Keyboard path: field card -> Resistance card -> mode row -> ladder tool -> spray dialog -> warning fix -> confirm.
+- Keyboard path: ladder rows -> mode list -> dose input -> tank-mix chips (removable with Backspace) -> confirm; the generic wizard has no Escape handler or focus return (`game-flows.tsx:252-330`).
+- Bands use words, icons and numbers, never colour alone.
+- Charts have a data-table toggle.
+- Cost and hours carry units and tabular figures.
+- Reduced motion: bars update instantly.
+- At 360 px the card rows and dialog stack into one column with no horizontal overflow; warning chips and confirm keep 44 px targets.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows a herbicide has a mode of action and that the same spray repeated can stop working.
-- **Likely misconception:** the cheap fast spray is always the best control. Resistance rises from repeated modes, under-dosing and bad tank mixes, and a locked mode cannot be registered on that field.
-- **First success:** spray once, see the resistance row move, then choose mechanical control for the next pass and watch the trend arrow stay flat.
+- **Prerequisites:** the student knows a herbicide has a mode of action and that repeated use can stop working.
+- **Likely misconception:** the cheap fast spray is always best. Resistance rises from repeated modes, under-dosing and bad mixes, and a locked mode cannot be registered.
+- **First success:** spray once, watch the mode row move, then choose mechanical control and watch the trend stay flat.
 - **Teaching order:** the ladder, the mode list, the three warnings with fixes, the lock banner, then the season history.
 - **Safe practice:** the first spray is guided and the card explains each warning before a mode can lock.
 
 ## Usability risks
 
-- **Repeating one mode until it locks** - prevention: the dialog warns on the third consecutive same-mode use with a rotation suggestion; recovery: `Choose another mode` or `Use mechanical control`.
-- **Under-dosing to save money** - prevention: the warning chip explains faster resistance and offers `Set the label dose`; recovery: the dose field resets to the label value.
+- **Repeating one mode until it locks** - prevention: the third same-mode warning with a rotation suggestion; recovery: `Choose another mode` or `Use mechanical control`.
+- **Under-dosing to save money** - prevention: the warning explains faster resistance and offers `Set the label dose`; recovery: the dose resets to the label value.
 - **Ignoring a tank-mix conflict** - prevention: the conflict chip names the pair; recovery: `Remove one product` keeps the rest of the plan.
-- **Trusting the card's band over the engine** - prevention: the card reads the engine factor and labels the proxy history separately; recovery: the lock banner shows the engine's own refusal number.
+- **Reading the projection as certainty** - prevention: the `Advisory projection` heading; recovery: the history table shows what happened.
+- **A mode locked with no exit** - prevention: the banner says the limit was reached and lists other modes and mechanical tools; recovery: `Choose another mode` stays one press away.
+- **A missing reading read as low** - prevention: `not measured` rows and an empty bar; recovery: the first spray of that mode records a reading.
 
 ## Emotional experience and pacing
 
@@ -101,15 +112,15 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 
 ## Juice and feedback moments
 
-- **Spray applied** (level 2): the resistance row for the mode rises and the trend arrow flips, skippable; reduced motion: the bar jumps to its value; sound: spray hiss, opt-in.
+- **Spray applied** (level 2): the mode row rises and the trend arrow flips; reduced motion: the bar jumps; sound: spray hiss, opt-in.
 - **Warning chip appears** (level 1): the chip slides in with a one-line reason and a Fix link; reduced motion: same; sound: none.
-- **Mode locks** (level 2): the lock banner states the limit and offers the alternatives; reduced motion: static banner; sound: none.
+- **Mode locks** (level 2): the banner states the limit and offers alternatives; reduced motion: static banner; sound: none.
 
 ## Open questions
 
 - Is "mode of action" a term a first-year student knows after the first tutorial?
 - Does the lock feel like a fair consequence or a dead end when mechanical tools are not upgraded?
-- Should the resistance meter be per field or shared across the farm's weed population?
+- Should resistance be per field or shared across the farm's weed population?
 
 ## Acceptance criteria
 
@@ -117,30 +128,19 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - [ ] Each ladder tool shows cost, hours and resistance effect before use.
 - [ ] A same-mode streak is warned about before the spray.
 - [ ] Under-dosing and tank-mix conflicts are warned about with a fix.
-- [ ] A mode at the limit is locked out with an alternative shown.
+- [ ] A mode at the limit is locked out with alternatives shown.
 - [ ] Resistance persists visibly into the next season.
-- [ ] The projection is labelled as advisory.
+- [ ] The projection is labelled advisory.
 - [ ] The result appears in the journal/inbox and a rejected spray changes nothing.
+- [ ] No raw mode code is the only player label; products and modes are named picks.
+- [ ] The dose is bounded by the label, unit-labelled and defaulted; a test names that an under-dose keeps its warning until fixed.
+- [ ] The spray ends on a receipt with resistance before -> after per mode; the rise is in the deal line.
+- [ ] A locked mode states the limit and keeps alternatives one press away; a test names the banner.
+- [ ] At 360 px the spray dialog has no horizontal overflow, 44 px targets and axe is clean.
 
 ## Core dependencies (out of scope)
 
-- Resistance increments, trip thresholds and conflict penalties are engine calibration (`application-constraints.ts:1805-1850`).
-- Mode families and product labels are catalog data (`sprayer-hygiene.ts:17-27`).
-- Tool economics and stage legality are engine rules (`application-constraints.ts:897-966, 1683-1737`).
-- The cross-season projection is engine advice (`pests.ts:1187-1223`).
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
-  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: field risk chips, crop-protection drawer, handling profile, planting preview, perennial hub fixes, weed screen, rotation timeline.
-- **Still open** (this report's own Gaps):
-  - **The card shows a proxy, not the engine's resistance.** `resistanceHistory` bands come from distinct-mode counts and repeats (`pest-plan.ts:383-388`), while the spray gate uses `fieldMoaResistance` (`field-work-resistance.ts:31-34`; `agronomy.ts:620-730`). The panel can read `low` while the gate is near its limit. - still open
-  - **The persisted per-field resistance is projected but unused.** `sprayResistance` carries `sameModeResistance` and the last spray (`observe.ts:886-901`), and nothing in `src/_astro` reads it. - still open
-  - **No lock is visible before it fires.** There is no `locked` band, no banner and no disabled spray action; the player learns the limit only from the refusal (`field-work-resistance.ts:259-271`). - still open
-  - **Warnings live in the wrong place.** The triage wizard warns, but the player usually books from the spray action or the pest desk quick actions (`pest-desk.tsx:731-754`), where no warning appears. - still open
-  - **Under-dosing is invisible.** The rate field has no label maximum or warning; the penalty exists only in the engine (`application-constraints.ts:1094-1119`; `resistanceFactorAfterSpray` at `:1805-1826`). - still open
-  - **Tank mix is expert-only.** Optional spray inputs are collapsed (`action-dialog.tsx:189-198`) and `tankMixIds` is not in the catalog action's extras (`action-catalog.ts:106-114`), so the conflict chip has no place to appear. - still open
-  - **No projection.** The multi-season trajectory is engine-only (`pests.ts:1187-1223`), with no advisory panel. - still open
-  - **No glossary anchor.** `resistance`, `mode of action` and `under-dose` are absent from `glossary.ts`. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- Resistance increments, trip thresholds and conflict penalties are engine calibration (`application-constraints.ts:1782-1828`).
+- Mode families and product labels are catalog data (`pest-desk.tsx:1948-2066`).
+- Tool economics and stage legality are engine rules (`application-constraints.ts:895-960`).
+- The cross-season projection is engine advice (`pests.ts:1282-1320`).

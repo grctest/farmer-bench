@@ -12,6 +12,7 @@ import type {
   LensEvidenceView,
   LogLine,
   PreviewResult,
+  ProviderModelsView,
   ReplayPage,
   ReplayStateView,
   RunDetail,
@@ -137,8 +138,13 @@ export const api = {
   getHealth: () => request<HealthView>('/health'),
   getConfig: () => request<ConfigView>('/config'),
   getCatalog: () => request<CatalogView>('/catalog'),
-  getLensEvidence: () =>
-    request<LensEvidenceView>('/reference/lenses'),
+  listProviderModels: (provider: string, refresh = false) =>
+    request<ProviderModelsView>(
+      `/models?provider=${encodeURIComponent(provider)}${
+        refresh ? '&refresh=1' : ''
+      }`,
+    ),
+  getLensEvidence: () => request<LensEvidenceView>('/reference/lenses'),
 
   listRuns: (
     filter: {
@@ -187,13 +193,9 @@ export const api = {
   getReport: (runRef: string) =>
     request<RunReportView>(`/runs/${encodeURIComponent(runRef)}/report`),
   getRelease: (runRef: string) =>
-    request<ValidityReleaseView>(
-      `/runs/${encodeURIComponent(runRef)}/release`,
-    ),
+    request<ValidityReleaseView>(`/runs/${encodeURIComponent(runRef)}/release`),
   getRunIntegrity: (runRef: string) =>
-    request<RunIntegrityView>(
-      `/runs/${encodeURIComponent(runRef)}/integrity`,
-    ),
+    request<RunIntegrityView>(`/runs/${encodeURIComponent(runRef)}/integrity`),
   getTranscript: (
     runRef: string,
     query: { offset?: number; limit?: number } = {},

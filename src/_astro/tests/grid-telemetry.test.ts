@@ -168,9 +168,11 @@ describe('grid telemetry', () => {
     expect(html).toContain('quality fair 0.66');
     expect(html).toContain('settled from the live day close');
     expect(html).toContain('4 chunk(s) closed');
-    expect(html).toContain('Channel means: Not published');
+    expect(html).toContain('Channel means: no close receipt yet');
     expect(html).toContain('water 25%');
-    expect(html).toContain('Zero-GDD fallback: Not published');
+    expect(html).toContain(
+      'Zero-GDD fallback: not reported until a Night close',
+    );
     expect(html).toContain('Zone strips');
     expect(html).toContain('no cells');
     expect(html).toContain('Zones 6 rows + headland 2 rows = 8 rows of 10');
@@ -182,6 +184,111 @@ describe('grid telemetry', () => {
     expect(html).toContain('w 25%');
     expect(html).toContain('Live checksum deadbeef');
     expect(html).toContain('memory estimate counts 29 arrays');
+  });
+
+  test('renders the burn card thresholds, half-versus-whole receipt and honest unavailable state', () => {
+    const burnContext = {
+      spatial: {
+        worldScope: 'world-7',
+        burnThresholds: [
+          {
+            name: 'N burn trigger',
+            value: 'soilN/totalN > 1.4',
+            scope: 'per cell',
+          },
+        ],
+        fields: [
+          {
+            fieldId: 'F-001',
+            nutrientQByZone: { 'Z-1': 0.72 },
+            burn: {
+              cells: 4,
+              burnedCells: 2,
+              floorCells: 1,
+              worstFactor: 0.3,
+              byZone: [
+                {
+                  zoneId: 'Z-1',
+                  cells: 4,
+                  burnedCells: 2,
+                  floorCells: 1,
+                  worstFactor: 0.3,
+                },
+              ],
+            },
+            applications: [
+              {
+                orderId: 'WO-1',
+                zoneId: 'Z-1',
+                productId: 'spray-28',
+                kind: 'spray',
+                rateUnit: 'L/ac',
+                requestedRate: 2,
+                appliedRate: 1,
+                workedFraction: 0.5,
+                wholeFieldRate: 1,
+                parity: 'match',
+                day: 10,
+                yearIndex: 0,
+              },
+              {
+                orderId: 'WO-2',
+                zoneId: 'Z-2',
+                productId: 'urea',
+                kind: 'fertilizer',
+                rateUnit: 'lb/ac',
+                appliedRate: 2,
+                wholeFieldRate: 1,
+                parity: 'differs',
+                day: 11,
+                yearIndex: 0,
+              },
+            ],
+          },
+        ],
+      },
+    } as unknown as TurnContext;
+    const html = renderToStaticMarkup(
+      createElement(GridTelemetryBoard, {
+        context: burnContext,
+        actions: [],
+        onOpenAction: () => undefined,
+      }),
+    );
+    expect(html).toContain('Burn');
+    expect(html).toContain('Thresholds · 1 engine rule(s), checked per cell');
+    expect(html).toContain('N burn trigger');
+    expect(html).toContain('2 of 4 zone cells burned (50%)');
+    expect(html).toContain('1 at the floor · worst factor 0.30');
+    expect(html).toContain('72%');
+    expect(html).toContain('Application receipt · half versus whole');
+    expect(html).toContain('asked 2 L/ac');
+    expect(html).toContain('worked 50%');
+    expect(html).toContain('whole field at the same product 1 L/ac');
+    expect(html).toContain('>match<');
+    expect(html).toContain('>differs<');
+    expect(html).toContain('day 10');
+
+    const unavailable = renderToStaticMarkup(
+      createElement(GridTelemetryBoard, {
+        context: {
+          spatial: {
+            worldScope: 'world-7',
+            burnThresholds: [
+              {
+                name: 'N burn trigger',
+                value: 'soilN/totalN > 1.4',
+                scope: 'per cell',
+              },
+            ],
+            fields: [{ fieldId: 'F-001' }],
+          },
+        } as unknown as TurnContext,
+        actions: [],
+        onOpenAction: () => undefined,
+      }),
+    );
+    expect(unavailable).toContain('Burn layer: unavailable');
   });
 
   test('groups declared layers and names each unit', () => {

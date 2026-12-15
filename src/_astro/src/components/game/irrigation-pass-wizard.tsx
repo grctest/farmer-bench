@@ -1,6 +1,6 @@
 import { useReducer, useState } from 'react';
 import type { TurnContext } from '@/api/types.ts';
-import { ActionWizard, PreviewPanel } from '@/components/common/game-flows';
+import { PreviewPanel } from '@/components/common/game-flows';
 import { MetricGauge } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -21,6 +21,7 @@ import {
 } from '@/game/water-plan';
 import { initialWizard, wizardReducer } from '@/game/wizard';
 import { money } from '@/lib/format';
+import { ChoreWizard } from '@/components/common/chore-wizard';
 
 const LABEL =
   'text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
@@ -514,7 +515,8 @@ export function IrrigationPassWizard({
   );
 
   return (
-    <ActionWizard
+    <ChoreWizard
+      roundsLeft={context.session.roundsLeft}
       title="Irrigation pass"
       steps={[
         { id: 'field', label: 'Field' },
@@ -888,6 +890,6 @@ export function IrrigationPassWizard({
           ) : null}
         </div>
       )}
-    </ActionWizard>
+    </ChoreWizard>
   );
 }

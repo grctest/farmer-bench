@@ -1,7 +1,9 @@
 /** Reads, validates, and writes versioned metadata manifests for persisted runs. */
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { calendarDateFromRunDay } from '../core/calendar.ts';
 import { canonicalHash } from '../core/canonical.ts';
+import { PHASE_WINDOWS } from '../engine/clock.ts';
 import { assertStateInvariants } from '../engine/state/invariants.ts';
 import type {
   DifficultyTier,
@@ -18,6 +20,7 @@ export interface RunManifest {
   readonly runId: string;
   readonly stateHash: string;
   readonly catalogHash: string;
+  /** ISO timestamp derived from the run clock; legacy manifests hold a wall-clock value. */
   readonly createdAt: string;
   /** Explicit run-mode provenance; legacy manifests may omit these fields. */
   readonly rulesetId?: string;
@@ -48,8 +51,24 @@ function isRunManifest(value: unknown): value is RunManifest {
   );
 }
 
+/** Calendar year the run clock's year index zero maps to (see observation dates). */
+const MANIFEST_REFERENCE_YEAR = 2026;
+
 // @lat: [[persistence#Persistence#Manifests and archives]]
-/** Writes a manifest with the current state hash. */
+/**
+ * Clock-derived ISO timestamp for a manifest: `YYYY-MM-DDTHH:00:00.000Z`. The
+ * date comes from the persisted run clock through the same fixed calendar and
+ * reference year as the observation surface, the hour from the opening phase
+ * window, so identical states write identical bytes.
+ */
+export function manifestTimestampFromClock(state: FarmState): string {
+  const { clock } = state;
+  const date = calendarDateFromRunDay(clock.day);
+  const hour = PHASE_WINDOWS[clock.phase].startHour;
+  return `${MANIFEST_REFERENCE_YEAR + clock.yearIndex}-${String(date.month).padStart(2, '0')}-${String(date.day).padStart(2, '0')}T${String(hour).padStart(2, '0')}:00:00.000Z`;
+}
+
+/** Writes a manifest with the current state hash and clock-derived timestamp. */
 export async function writeRunManifest(
   runDirectory: string,
   runId: string,
@@ -61,7 +80,7 @@ export async function writeRunManifest(
     runId,
     stateHash: canonicalHash(state),
     catalogHash,
-    createdAt: new Date().toISOString(),
+    createdAt: manifestTimestampFromClock(state),
     rulesetId: 'realism_v1',
     difficulty: provenance.difficulty,
     observabilityLevel: provenance.observabilityLevel,

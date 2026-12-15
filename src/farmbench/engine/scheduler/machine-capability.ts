@@ -126,11 +126,8 @@ export function machineCapabilityVerdict(
       data: { operation: order.operation, machineId: machine.machineId },
     };
   }
-  // Second-truck double-booking is binding refusal, not single binding: an
-  // explicit bind of a truck that already holds another live truck order
-  // (haul, machine transport or grain-tank unload) fails closed here so two
-  // orders can never share one trailer. The operation set is the same one the
-  // truck-slot counter uses, so the refusal and the slot cannot disagree.
+  // Second-truck double-booking is binding refusal, not single binding: a truck
+  // already holding a live truck order fails closed, so two orders never share one trailer.
   if (isTruckOperation(order.operation)) {
     const refusal = truckDoubleBookingRefusal(
       state.workOrders,
@@ -519,11 +516,8 @@ export function machineCapabilityVerdict(
       ...(safety === undefined ? {} : { injuryRiskPct: safety.injuryRiskPct }),
     };
   }
-  // Crop scope belongs to the bound implement, never to a caller label. Mow,
-  // rake, cover termination and a headerless harvest all refuse a crop the
-  // implement's catalog scope does not cover, instead of silently no-oping or
-  // stranding a QUEUED order. An explicitly configured header stays on the
-  // header-compatibility path below so its priced mismatch is preserved.
+  // Crop scope belongs to the bound implement, never a caller label: mow, rake,
+  // cover termination and headerless harvest refuse an uncovered crop instead of stranding it.
   const cropScopedOperation =
     order.operation === 'mow_forage' ||
     order.operation === 'rake_forage' ||
@@ -803,11 +797,8 @@ export function machineCapabilityVerdict(
     }
   }
 
-  // A scoped planter (e.g. the [potato] four-row unit) fails closed when the
-  // ordered crop is outside its catalog crop_scope. An empty scope is the
-  // legacy unrestricted grain planter, so only a published scope constrains
-  // the order. This lives in the one verdict shared by activation and
-  // scheduler dispatch so neither path can be bypassed by a field label.
+  // A scoped planter fails closed when the ordered crop is outside its catalog
+  // crop_scope (empty is unrestricted), in the one verdict activation and dispatch share.
   if (order.operation === 'plant' && order.effectData?.kind === 'plant_crop') {
     const plannedCropId = order.effectData.cropId;
     const scopedPlanter =
@@ -866,12 +857,8 @@ export function machineCapabilityVerdict(
         },
       };
     }
-    // Ornamental cuts are a flower-cutter job: a grain combine header cannot
-    // cover them, including under an acknowledged mismatch override. Purpose:
-    // keep the `flower_cutter` crop scope authoritative at activation and
-    // dispatch. Owner: scheduler/machine-capability; Sync: mirrors
-    // `flowerHarvestHeaderAllowed` in application-constraints and the catalog
-    // `flower_cutter.crop_scope`.
+    // Ornamental cuts are a flower-cutter job: a grain combine header cannot cover them,
+    // even under an acknowledged mismatch override, so `flower_cutter` scope stays authoritative.
     if (isFlowerCropId(cropId)) {
       if (
         headerRecord !== undefined &&
@@ -981,11 +968,8 @@ export function machineCapabilityVerdict(
     const catalogScopedImplement = machines.some((entry) =>
       harvestImplementCoversCrop(entry, cropId),
     );
-    // Root crops need the bound scoped lifter (or an explicitly bound header).
-    // A catalog-wide implement owned elsewhere is not enough: buying and
-    // binding the lifter is the capital decision the root-crop persona
-    // advertises. Other crops keep the legacy catalog-wide fallback for
-    // direct engine callers.
+    // Root crops need the bound scoped lifter (or an explicitly bound header); a
+    // catalog-wide implement owned elsewhere is not enough. Other crops keep the legacy fallback.
     if (
       headerId === undefined &&
       (machine.headerId ?? machine.configure?.headerId) === undefined &&
@@ -1006,11 +990,8 @@ export function machineCapabilityVerdict(
       };
     }
   }
-  // The fleet-wide `fleetCaps` check above is only a catalog diagnostic: a
-  // capable machine owned elsewhere cannot make an incapable bound unit legal.
-  // The bound machine (or its explicitly attached implement) must carry the
-  // operation itself for every capability-gated job — spray/harvest and the
-  // truck operations (haul, unload_grain, transport_machine) alike.
+  // The fleet-wide `fleetCaps` check above is only a catalog diagnostic: a capable
+  // machine owned elsewhere cannot legalize an incapable bound unit, which must carry it itself.
   if (
     (order.operation === 'spray' ||
       order.operation === 'harvest' ||

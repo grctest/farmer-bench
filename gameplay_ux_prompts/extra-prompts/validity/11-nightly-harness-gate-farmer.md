@@ -47,6 +47,9 @@ You are the night watch. While everyone sleeps, the seeded harness replays examp
 | Restore the probe | Probe banner > Restore | - | The real report returns |
 | File a finding | Nightly > File finding | Group, artifact or wiring | A finding attached to the run |
 
+- **Master seed:** a whole-number field with a reroll action, defaulted to the last used seed and labelled with the last run time; the sample counts are steppers with their minimums shown beside them.
+- **Probe picker:** the regression probe preselects the failure group under inspection and offers "lower samples" or "tamper driver" as two labelled choices, never a raw driver id field.
+
 ## Screens and panels
 
 - **Nightly card:** master seed, example count, driver samples, blocked state, seed-set hash and last run time.
@@ -63,6 +66,8 @@ You are the night watch. While everyone sleeps, the seeded harness replays examp
 - **After commitment:** a denial names the nightly gate and its failure groups; a release shows the nightly entry in the result list.
 - **Honest unavailable:** a run that did not execute shows "not run" for each group - never "0 failures".
 - **Never hide:** `blocked` with a green badge, an artifact with no consumer, or a release that only checks for a script name.
+- **Deal before commitment:** the release result list, including the nightly entry it will consult, is visible before Release is pressed; the player never learns after the fact whether the nightly gate was part of the decision.
+- **Receipt:** after a nightly run or a release attempt the card keeps the seed-set hash, the failure-group counts and the `blocked` state that decided the outcome, until dismissed.
 
 ## Progression and unlocks
 
@@ -90,6 +95,8 @@ The nightly gate is automation by nature. Its job view shows the master seed, th
 - Counts use tabular figures; seed-set and artifact hashes are copyable.
 - Reduced motion: no pulsing on a blocked state; the state change is textual and immediate.
 - "Nightly harness", "driver sample", "metamorphic" and "seed-set hash" are explained in a tooltip on first use.
+- At 360 px the failure groups and the release result list stack with no horizontal scroll; group headers and the probe Restore button are 44 px.
+- Axe clean (no serious/critical) with the probe dialog open; a blocked state is announced as the word "blocked", and each group's accessible name matches its visible label.
 
 ## Player mental model and learnability
 
@@ -105,6 +112,8 @@ The nightly gate is automation by nature. Its job view shows the master seed, th
 - **The artifact is dead code** - prevention: the artifact panel lists its consumers or says "none"; recovery: file a finding.
 - **A metadata check is mistaken for execution** - prevention: the wiring panel distinguishes "runs" from "checks a script exists"; recovery: file a finding.
 - **A small run passes because minimums are not required** - prevention: show the sample counts beside the minimum; recovery: file a finding.
+- **A seed that was never run shows the previous report as if it were fresh** - prevention: the card labels the report with the seed it ran under and the field with the pending value; recovery: rerun before reading.
+- **A probe that fails to flip `blocked` is dismissed as flaky** - prevention: the probe card keeps the expected and observed states side by side; recovery: file a finding from the card.
 
 ## Emotional experience and pacing
 
@@ -136,6 +145,11 @@ The nightly gate is automation by nature. Its job view shows the master seed, th
 - [ ] A regression probe flips `blocked` and produces a nonzero exit.
 - [ ] The nightly artifact has a consumer, or its absence is shown as a finding.
 - [ ] The release workflow runs the nightly gate and lists it as a blocking entry.
+- [ ] No raw driver id, hash or script name appears without a plain name on the nightly card.
+- [ ] The master seed and sample counts are whole-number, bounded, defaulted and labelled with their minimums.
+- [ ] The nightly entry is visible in the release result list before the attempt and in its receipt.
+- [ ] At 360 px there is no horizontal overflow, targets are 44 px, and axe is clean with the probe open.
+- [ ] A test lowers the samples and asserts `blocked` flips and the run exits nonzero.
 
 ## Core dependencies (out of scope)
 

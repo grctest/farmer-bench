@@ -43,6 +43,7 @@ You are a crop farmer, and only a crop farmer. No animals, no bees, no orchard -
 | Harvest | Crop desk > Harvest | Field, machine, operator | Books the combine, shows moisture and loss before the pass |
 | Dry / store | Storage desk > Store | Lot, structure | Moves grain with capacity, moisture and risk readouts |
 | Haul and sell | Grain sale wizard | Lot, outlet, quantity | Itemized ticket: base, discounts, fees, net |
+| Plant (detail) | Season wizard > Plant | Field picker showing last crop and rotation verdict; crop and variety pickers; seed rate in seeds/ac bounded to the variety's label range with the catalog rate as default; planting window shown as days before/after the optimum | Plants with the soil-temp gate; an out-of-band rate is explained inline and never reaches Review |
 
 ## Screens and panels
 
@@ -60,6 +61,8 @@ You are a crop farmer, and only a crop farmer. No animals, no bees, no orchard -
 - **After commitment:** field change, journal line, cash and inventory delta, and the updated plan queue.
 - **Warnings:** frost before flowering, too wet to carry a machine, heat at flowering, pest above threshold, storage heating, moisture above the dry target.
 - **Never hide:** a discount, a fee, an estimate versus a settled value, or the reason a sale or pass is refused.
+- **The deal is visible before commitment:** the wizard's Review step shows field, crop, acres, seed cost, machinery hours, window position and expected stand; the sale wizard shows base price, each discount and fee, net per outlet and cash after - the same lines the ticket will print.
+- **In-dialog receipt:** a planted field or a settled sale ends with a receipt inside the dialog - seal, acres or bushels, cost or net lines, the lesson, and "Do another" - rather than a journal line the player has to find.
 
 ## Progression and unlocks
 
@@ -90,6 +93,8 @@ You are a crop farmer, and only a crop farmer. No animals, no bees, no orchard -
 - Charts (GDD, moisture, price) have text summaries and table toggles.
 - Reduced motion removes map transitions and count-ups; the numbers are final.
 - 8th-grade copy; agronomy terms explained on first use.
+- 360 px width is the reference phone: the wizard is one field per step, the bin strip scrolls horizontally inside itself, and the sale ticket wraps its columns instead of forcing page overflow.
+- All touch targets are at least 44 px, axe reports no serious or critical violations with the wizard open, and every control's accessible name matches its visible label ("Seed rate", not "rate_seed").
 
 ## Player mental model and learnability
 
@@ -105,6 +110,8 @@ You are a crop farmer, and only a crop farmer. No animals, no bees, no orchard -
 - **Rain is read as soil water** - prevention: separate rainfall from the moisture profile on the field card; recovery: the 7-day forecast band.
 - **A price is read as net** - prevention: the board shows the base quote with a "before discounts and fees" label; recovery: open the ticket preview.
 - **A pass is booked on a field that cannot be worked** - prevention: trafficability is shown before the wizard opens; recovery: the refusal names the weather window.
+- **The seed-rate field accepts a rate the variety cannot use** - prevention: bounded input with the label range and a default from the catalog; recovery: an inline message names the allowed band and the cost difference.
+- **A bin with no moisture reading reads as dry** - prevention: "not measured" on the bin card, never 0%; recovery: sample the lot before storing or selling it.
 
 ## Emotional experience and pacing
 
@@ -137,6 +144,11 @@ You are a crop farmer, and only a crop farmer. No animals, no bees, no orchard -
 - [ ] A badly stored lot visibly loses value and the bin card explains why.
 - [ ] The sale ticket itemizes every adjustment with estimate versus settled markers.
 - [ ] A flowering spray near hives shows the hazard before confirmation.
+- [ ] No raw tool name, JSON or id appears on the crop desk; field, lot and outlet choices are pickers labelled with crop, stage and buyer.
+- [ ] Every number (seed rate, fertilizer rate, mm irrigated, moisture, bushels, $/bu) is bounded, unit-labelled and defaulted where safe; a missing reading says "not measured" rather than zero.
+- [ ] The sale wizard shows the net and each adjustment before confirm, and every pass or sale ends in an in-dialog receipt.
+- [ ] With the sale wizard open: axe is clean for serious/critical violations, the keyboard path reaches every field, and 360 px has no horizontal overflow.
+- [ ] A test names the story: a spray inside the PHI is refused with the interval, and a sale with a moisture discount itemizes that discount.
 
 ## Core dependencies (out of scope)
 

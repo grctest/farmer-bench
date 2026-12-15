@@ -32,13 +32,10 @@ export const WOOL_CENTS_PER_LB = 113;
 export const KG_PER_LB = 0.45359237;
 
 /**
- * Wool clip grade from the fleece state the flock already carries. Delegates
- * to `fleeceConditionGrade` so the clip pays `min(health, fleece)`: a
- * moisture-tainted or unshorn (stale) fleece caps the grade at B/C even when
- * health alone reads A. Moisture taint is passed as false here because wet
- * exposure already degrades the persisted health input; passing true as well
- * would double-count the same weather. Sale paths read the stamped lot grade
- * (see `shearWool` below), so no sale-side re-grade is needed.
+ * Wool clip grade from the flock's fleece state, delegated to
+ * `fleeceConditionGrade`: the clip pays `min(health, fleece)`, so a
+ * moisture-tainted or stale fleece caps the grade at B/C even when health
+ * alone reads A. Sale paths read the stamped lot grade, never re-grading.
  */
 export function woolGradeForHerd(
   herd: FarmState['livestock'][number],
@@ -1051,10 +1048,9 @@ export function advanceAquacultureNight(
       addNotice('POND_MORTALITY', `${pond.id} lost stock overnight`);
     }
     // Mass-mortality threshold: stamp the worst Night on the pond seam for
-    // the sale guard and the agent readout. No condemned lot is persisted:
-    // the canonical spec prices inventory at net realizable value and dead
-    // fish have no bid, so a zero-value lot would only brick sell_fish behind
-    // the defensive DEAD_FISH_NOT_SALEABLE guard, which stays refusal-only.
+    // the sale guard and readout. No condemned lot is persisted: dead fish
+    // have no bid, so a zero-value lot would only brick sell_fish behind the
+    // refusal-only DEAD_FISH_NOT_SALEABLE guard.
     const openedWith = (pond.fingerlings ?? 0) + deaths;
     if (
       openedWith > 0 &&
@@ -1529,11 +1525,9 @@ export function careForFishPond(
 
 /**
  * Fish-grade consumption gate: the shared food-safety gate is authoritative,
- * and the historical lot grade stamped at harvest is enforced here. Later
- * changes to the source pond cannot retroactively alter a harvested lot.
- * Refusal codes are stable, so a repeated call publishes the same code and
- * never mutates state.
- * Owner: animal-enterprises; Sync: never edits the food-safety authority.
+ * and the lot grade stamped at harvest is enforced here. Later pond changes
+ * cannot retroactively alter a harvested lot; refusal codes are stable, so a
+ * repeated call publishes the same code and never mutates state.
  */
 export function fishLotConsumptionBlock(
   lot: InventoryLotState,

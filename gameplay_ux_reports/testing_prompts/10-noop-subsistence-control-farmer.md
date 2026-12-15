@@ -1,141 +1,144 @@
-# No-op / subsistence control farmer - gameplay UX analysis
+# No-op / subsistence control - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/testing_prompts/10-noop-subsistence-control-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - advancing a phase or a day works, the day recap reports the overnight delta, the season recap reports money and score, and the engine posts the Night modules once each, but there is no idle card, no settlement ticket that itemises the Night postings, no preview of what the Night will settle, no upkeep-debt view with haircuts, no score-floor panel with both NAV bases, and no terminal card that explains a bankruptcy in the same words everywhere.
+Partially supported - advancing is easy and a Night summary (net, postings, work orders) reaches the day recap and boundary receipt, but there is no idle card, no per-posting settlement ticket with once-only markers or order numbers, no upkeep-debt view, no score floor with both NAV bases, no terminal card with the day and liquidation, and the multi-day stepper defaults to 2, so a player who does nothing sees that something happened but not what the farm's own books did.
 
 ## What the prompt asks for
 
-- Every phase of every advanced day commits, with no drift and no skipped tick.
-- The canonical tick order runs and invariants pass; a divergent system set is refused, not silently allowed.
-- Insurance, payroll, tax, obligations, upkeep debt and interest each post exactly once per Night, in the documented order.
-- Neglected assets accrue upkeep debt and haircuts that the player can watch grow.
-- A do-nothing farm may eventually go bankrupt, and the reason agrees across the dispatcher, the snapshot and the score.
-- The NAV floor is shown under holding and forced-liquidation bases, the score is reproducible, and it is not accidentally positive.
-- Snapshots, the run store and the archive close cleanly.
+- The clock is complete: every phase of every advanced day commits with no skipped tick.
+- Tick order holds, invariants pass, and a divergent system set is refused rather than silently changing the physics.
+- The Night posts once: insurance, payroll, tax, obligations, upkeep debt and interest each post exactly once per Night, in the documented order.
+- Neglect accrues: upkeep debt points and haircuts grow visibly.
+- The terminal check is consistent across dispatcher, snapshot and score.
+- The floor is honest: NAV under holding and forced-liquidation bases, a reproducible score, and no accidental positive.
+- The record closes cleanly: snapshots, run store and archive written and sealed.
+- Screens: an idle card ("nothing done today - the Night still ran"), a settlement ticket (each posting with amount, once-only marker and order number), an upkeep-debt view, a score-floor panel, a day recap, a terminal card and an empty state.
+- Controls: the day advance is a stepper bounded to the season and defaults to 1; the score basis is a radio pair, never a free-text basis id; the settlement ticket is chosen by Night date and its postings link to ledger lines by name.
+- The advance shows what the Night will settle (last known amounts, labelled) and the runway after, before it is confirmed, and the ticket stays until dismissed.
 
 ## Current UX support
 
-Legend: yes = the mode has the surface and the evidence behind it; partial = the mode has some of it; no = nothing player-facing exists.
-
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Phase advance with snapshot | yes | yes | partial | Finish phase / Next day `GameScreen.tsx:805-820`; Advance phase/day/reflection `PlayScreen.tsx:594-619`; phase snapshots are the session default `manager.ts:1220-1221` |
-| Day advance runs the full cascade | yes | yes | partial | `advance_one_day` loops to morning with a bounded guard `dispatcher.ts:1408-1422`, `phase-controller.ts:26` |
-| Settlement preview before advancing | no | no | no | Advance submits immediately with no confirmation `GameScreen.tsx:587-594`; no preview of the Night anywhere |
-| Settlement ticket, postings once and ordered | partial | partial | no | Night modules are ordered by design `obligations-night.ts:1-8`, `insurance-night.ts:1-6`; the UI shows only a tool receipt `journal-panel.tsx:159-198` and a delta line list `day-recap-dialog.tsx:23-58` |
-| Idle card | no | no | no | No "nothing done today" surface exists; grep finds no idle card in `src/_astro/src` |
-| Upkeep debt view with haircut | partial | partial | no | Automation plan shows an upkeep value `equipment-desk.tsx:1354-1390`, `automation-plan.ts:45`; no debt points, haircut or next accrual |
-| Score floor with both NAV bases | no | no | no | Integrity desk shows only the NAV residual `integrity-desk.tsx:274-315`; both bases exist in the engine `scoring.ts:1208-1210, 1270-1277` |
-| Terminal reason consistent | partial | partial | partial | Session `navCents` uses the forced basis when bankrupt but is unlabeled `manager.ts:570-578`; the recap shows Outcome and Profitable only `season-recap.ts:218-231`; no terminal card in the game |
-| Run store and archive closed | partial | partial | partial | Artifact badges in Runs `RunsScreen.tsx:157-169`; verify read-only in `RunDetail.tsx:177-200`; the game surface never confirms the archive |
+| Idle card naming the Night that still ran | no | no | no | no "idle" surface in `src/_astro/src/components/game` or `GameScreen.tsx` |
+| Advance a phase or a day | yes | yes | partial | `farm-summary.tsx:251-270` Next phase / Rest; `day-clock.tsx:127-267`; `PlayScreen.tsx:600-602` |
+| Multi-day advance bounded and defaulted | partial | partial | no | `day-clock.tsx:57-69` clamp to horizon; `:144` defaults to 2 days; `dispatcher.ts:855-873` server clamp |
+| Preview of what the Night will settle | no | no | no | `day-clock.tsx:164-167` describes the boundary in prose only; no posting preview |
+| Runway after the advance | partial | partial | no | cash strip `farm-desk.tsx:197-266` labels runway as an estimate; not inside the sleep/advance confirm |
+| Settlement ticket per posting, once, in order | no | partial | no | Night summary `day-recap-dialog.tsx:25-70`; `integrity-desk.tsx:575-580` "Not published as a per-obligation receipt" |
+| Once-only markers and order numbers | no | no | no | ledger postings show memo and account entries only (`integrity-desk.tsx:548-570`) |
+| Upkeep debt points and haircut visible | no | partial | no | `get_upkeep` tool exists (`farmbench/tools/registry/finance.ts:987`); no debt-point or haircut view in `src/_astro` |
+| Score floor with holding and forced-liquidation NAV | no | no | no | `navBasis` is on RunListItem/SeasonAttempt (`protocol.ts:167-168,612-613`) but not on `FinanceView` (`:1031-1036`); integrity shows a NAV residual only (`integrity-desk.tsx:1409-1441`) |
+| Terminal reason, day and liquidation | partial | partial | no | bankruptcy reason `integrity-desk.tsx:581-590`; no day, no liquidation summary, no explicit "not terminal" state |
+| Runway warning under 10 days | no | no | no | runway shown as an estimate; `cashFlow.critical` only annotates payables (`farm-desk.tsx:233-237`) |
+| Uncomputed value reads unavailable, never zero | partial | partial | partial | cash flow missing reads unavailable (`farm-desk.tsx:220-228`); `settlement-plan.ts` and desk numbers vary |
+| Empty state | no | no | no | nearest is the integrity "night settlement not published" note |
+| Reflect action | no | yes | no | not in the Guided catalog; `PlayScreen.tsx:616` offers a reflection advance |
+
+Legend: yes = the surface exists and reads the engine value; partial = reachable but incomplete, buried or generic; no = absent from that surface.
 
 ## Gaps
 
-- Advancing is the whole verb set of this control, yet it is the least explained action in the game: one click, no confirmation, no forecast, and in Guided no journal entry at all (`GameScreen.tsx:587-594`). The player learns what happened only from the day-recap dialog (`day-recap-dialog.tsx:23-58`) or by noticing the HUD.
-- The Night is invisible as a process. Its subsystem order is documented in code (`obligations-night.ts:1-8` lists lease rent ninth, machinery leases sixteenth, property tax seventeenth, upkeep eighteenth; `insurance-night.ts:1-6` places insurance seventh after payroll), but no surface shows a posting list with amount, once-only key and order.
-- There is no idle card and no "start farming" exit from idling; the player who does nothing gets no narrative acknowledgment that the world kept running.
-- Upkeep debt is only rendered for automation assets, as a one-line plan value; there is no per-asset debt points, haircut or next accrual, and no service action in that view.
-- The score floor panel does not exist: the Integrity desk's NAV residual is an accounting check (`integrity-desk.tsx:274-315`), not a holding-vs-liquidation comparison. `SessionView.navCents` silently switches to the forced-liquidation basis on bankruptcy (`manager.ts:570-578`, `facade.ts:129-138`) without saying so.
-- A bankruptcy has no in-game screen: the season recap shows Outcome and a Profitable gate (`season-recap.ts:218-231`) but not the reason, the day, or what liquidation left.
-- There is no "advance was idempotent / snapshot already written" message, so a double advance is indistinguishable from a normal one.
+- **No idle card.** Nothing says "You did nothing today. The farm still ran its books." with a settlement preview and a start-farming link; the HUD looks the same after a no-op day as after a busy one.
+- **No per-posting ticket.** `nightClose` gives net, revenue, expenses and a count (`day-recap-dialog.tsx:54-59`); the individual settlement rows (insurance, payroll, tax, obligation, upkeep, interest) are not projected, and the integrity desk says so in words (`integrity-desk.tsx:575-580`).
+- **No once-only marker or order number.** The ledger lists newest postings with ids and memo (`integrity-desk.tsx:548-570`), but the player cannot see that each Night module posted once and in what order.
+- **Upkeep debt is invisible in the game.** The engine accrues deferred upkeep (`engine/finance-upkeep.ts:61-137`) and a `get_upkeep` tool exists, but no desk shows debt points, the haircut or the next accrual; the Equipment desk only shows upkeep as a plan line (`equipment-desk.tsx:2024-2057`).
+- **No score floor.** The two NAV bases are never shown side by side; `navBasis` is not in `FinanceView`, so even the HUD's "net worth" cannot say whether it is holding or forced. The integrity desk shows a NAV residual, not the floor.
+- **No terminal card.** The bankruptcy reason appears inside the ledger card (`integrity-desk.tsx:581-590`) without the day, what liquidation left, or a clear "not terminal" state; the score's terminal breakdown lives only in Runs detail (`RunDetail.tsx:240-260`).
+- **The day stepper starts at 2.** `day-clock.tsx:144` initialises `days` to 2, contrary to "defaults to 1"; the clamp is right but the default is a surprise for an idle control.
+- **No runway warning.** The cash strip labels runway as an estimate (`farm-desk.tsx:248-260`), but no threshold warning turns it urgent before an obligation lands.
+- **No advance preview.** The sleep dialog explains the boundary in prose but does not list the expected postings with their last known amounts or the runway after.
+- **Reflect is Manual-only.** The Guided Farm offers no reflect action, so the no-op player cannot ask for a summary of the state and next settlement from the day strip.
+- **Empty state missing.** There is no "Nothing has been settled yet. Advance the day to run the first Night."
 
 ## Proposed UX
 
-- **Idle card** on the Farm summary when no mutating call has run this phase: "You did nothing today. The farm still ran its books." with the next settlement preview (insurance, payroll, tax, obligation, upkeep, interest, each an estimated line), the cash runway in days, and two buttons - "Advance the phase" and "Start farming" (closes the card and focuses the chore dock).
-- **Advance preview dialog** (shared by Finish phase and Next day): the phase you are in and the phases you will pass, the postings expected with an estimate tag, the runway before and after, and a confirm that writes a "Phase advanced" journal entry.
-- **Settlement ticket** in the Journal and Finance desk after every Night: one row per posting with its plain name, amount, "once" marker and order number, a total, and a footer "6 postings · each once · runway 92 days". Missing postings show "skipped: no payroll due".
-- **Upkeep debt card** on Equipment: each asset with debt points, the haircut applied to its value, the next accrual day, and a service button that is greyed only with a stated reason.
-- **Score floor card** on Integrity: two columns - "Holding NAV" and "Forced liquidation NAV" - with the score under each and one line "A do-nothing farm is a floor, not a strategy", plus "same seed, same score" provenance when available.
-- **Terminal card**, when the farm fails: the reason in one sentence, the day, the liquidation total, and the three places it agrees (dispatcher, snapshot, score) shown as three check rows.
-- **Run-closure row** in History: "snapshots: N · archive: sealed" with a verify button, so the record's closing is visible.
-- **Primary flow:** open the idle card → read the settlement preview → advance → read the ticket → inspect one asset's debt → advance again → watch the runway shorten → read the floor → (maybe) meet the terminal card → start farming.
+- **Idle card** at the top of the Farm summary when the phase had no player calls: "You did nothing today. The farm still ran its books." with three lines - `Next settlement at Night`, `Runway 92 days (estimate)`, `Upkeep debt 4 points on 2 assets` - and two buttons: `Advance to Night` and `Start farming`.
+- **Advance confirm** (the existing SleepDialog, trimmed for the idle case): a stepper defaulting to 1, bounded to the season, with `wake on day N` under it; a `This Night will settle` list using last known amounts, each labelled `last known`; `runway after: 91 days (estimate)`. The confirm button reads `Advance 1 day`.
+- **Settlement ticket** in the day recap, kept until dismissed: rows in the fixed engine order - `1 Insurance premium $X`, `2 Payroll $X`, `3 Tax $X`, `4 Obligation $X`, `5 Upkeep $X`, `6 Interest $X` - each with a `once` marker, its order number, a plain-word reason and a link to the ledger line by name. A total row and `Runway after: N days`.
+- **Upkeep debt view** on the Equipment desk: one row per asset with debt points as whole numbers, the haircut applied to its value, the next accrual, and a Service button that is disabled only with a visible cause ("unreachable from the yard - move it or service at the shed").
+- **Score floor panel** on the Integrity desk: `NAV holding $X` beside `NAV forced liquidation $Y`, the score, and the note "a no-op is a floor, not a strategy". A basis radio pair switches which basis the score line explains.
+- **Terminal card** in place of the ledger note when the farm fails: reason, day, `cash and assets could not cover $X of posted obligations`, what liquidation left, and `Start a new run` / `Read the score`. When it is not terminal it reads `Not terminal - the farm is solvent on the engine's check` as a positive state.
+
+Primary flow: open on the idle card -> read the settlement and runway preview -> advance one day -> the ticket posts in order -> the runway shrinks -> either keep waiting or press `Start farming`.
 
 ## Data and server needs
 
-- Project the Night settlement as structured postings (`module`, `label`, `amountCents`, `onceKey`, `order`, `status: posted | skipped | unavailable`) from the finance system into the turn/advance result; today only the ledger sees them (`obligations-night.ts:353-650`).
-- Add a pre-advance estimate: the next Night's known postings and the runway after it, from the same modules in read-only mode.
-- Expose `upkeepDebtPoints`, `haircutPct`, `nextAccrualDay` and the service enabling tool per asset in the equipment projection.
-- Add `navHoldingCents`, `navForcedLiquidationCents` and `scoreBasis` to `SessionView` so the floor is labeled (`manager.ts:570-578`).
-- Return the terminal reason and day once in a shared field consumed by the recap, the HUD and the report (`season-recap.ts:218-231` uses score gates today).
-- Add `snapshotCount` and `archiveSealed` to the session or run detail used by the game (`RunsScreen.tsx:157-169` already shows artifact badges).
-- Keep `redactSeeds` (`observation.ts:77`) applied.
+- A per-posting Night settlement projection with module name, amount, order and once-only identity - the finance system already runs the modules in order (`engine/finance/obligations-night.ts`); the UI needs the rows, not a new computation.
+- `navBasis` in `FinanceView` (`protocol.ts:1031-1036`) and a forced-liquidation NAV for the floor panel; both already exist in scoring (`engine/scoring.ts:1271-1276`).
+- Upkeep debt points and haircut per asset in the observation (the `get_upkeep` tool has the maths, `finance.ts:987`).
+- A terminal view carrying reason, day and liquidation total, consistent with the dispatcher and score.
+- A runway threshold (`critical` or a days-left field) so the warning is engine-driven, not a UI guess.
+- The advance preview: expected postings from the last settled Night, clearly marked last known, and the runway after.
 
 ## Accessibility
 
-- Keyboard: space advances the phase, an explicit button advances the day, focus stays on the day strip after the advance.
-- Status is icon + text + colour: settled, due, skipped, terminal.
-- Currency and NAV are tabular figures and every NAV basis is named in text.
-- Reduced motion: no ticking clock; the phase chip changes instantly (`global.css:216-219`).
-- The idle card can be dismissed for the session without losing the settlement.
+- The idle card is a region with a heading; its buttons are in reading order (`Advance`, then `Start farming`).
+- The day stepper accepts digits and arrows, announces `wake on day N`, and never traps focus; Escape closes the dialog.
+- Ticket rows are focusable with their ledger link, amounts are tabular with `$`, and the order number is text, not a colour or an icon alone.
+- The score floor's two bases stack one above the other at 360 px, each labelled in words.
+- Reduced motion: no ticking clock, the phase chip changes instantly, the ticket appears as a list. Night results announce politely.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** time passes, bills come due, and assets wear out even when untouched.
-- **Likely misconception:** that doing nothing is free. The correction: the runway and the upkeep debt are visible from the first advance.
-- **First success:** advance one Night and read the ticket, matching each posting to a plain reason.
-- **Teaching order:** phase advance → Night settlement → upkeep debt → bankruptcy reason → score floor.
-- **Safe practice:** the whole control is safe by construction; a Practice session can idle without risking a scored record (`PlayScreen.tsx:397-404`).
+- **Prerequisites:** time passes, bills come due, and assets wear out.
+- **Likely misconception:** that doing nothing is free. The correction: the runway and upkeep debt are visible from the first advance.
+- **First success:** advance one Night and match each ticket posting to a plain reason.
+- **Teaching order:** phase advance -> Night settlement -> upkeep debt -> bankruptcy reason -> score floor.
+- **Safe practice:** the whole control is safe by construction; nothing is spent on the player's behalf except what the engine settles, and the advance is confirmed.
 
 ## Usability risks
 
-- **A do-nothing farm is assumed frozen** - prevention: the idle card says the Night runs anyway; recovery: the ticket lists the postings.
-- **The score floor is read as a strategy score** - prevention: the panel labels it a floor and shows both bases; recovery: the "start farming" link.
-- **A double-post is missed** - prevention: each ticket row is marked once-only and numbered; recovery: the ledger reconciles and the ticket links it.
-- **Bankruptcy arrives unannounced** - prevention: the runway warns below 10 days; recovery: the terminal card explains the reason and the liquidation.
+- **A do-nothing farm is assumed frozen** - prevention: the idle card states the Night runs anyway; recovery: the ticket lists the postings.
+- **The score floor is read as a strategy score** - prevention: it is labelled a floor and shows both NAV bases; recovery: `Start farming`.
+- **A double post is missed** - prevention: each row is marked once-only and numbered; recovery: the ledger reconciles and the ticket links each line.
+- **Bankruptcy arrives unannounced** - prevention: the runway warns below 10 days; recovery: the terminal card explains the reason and the day.
+- **A skipped posting is read as zero** - prevention: a row with no amount reads `pending - not settled`, never `$0`; recovery: it fills in when the Night commits.
+- **The service action is disabled with no cause** - prevention: the row says why ("unreachable from the yard"); recovery: it links to the machine's location.
 
 ## Emotional experience and pacing
 
 - **Before:** calm curiosity - what happens if I just wait?
 - **During:** a quiet rhythm of advancing and reading, with small tension as the runway shortens.
 - **After:** understanding that the world was never paused, and relief or acceptance at the outcome.
-- **Peak and ending:** the peak is spotting a posting you did not cause; the ending is the floor and, if it comes, an honest terminal screen. Remove boredom: each day should show one new fact.
+- **Peak and ending:** the peak is spotting a posting you did not cause; the ending is the score floor and, if it comes, an honest terminal screen. Remove boredom: each day should show one new fact.
 
 ## Juice and feedback moments
 
-- **Night settles** (level 1): ticket rows appear in order, once; reduced motion: instant list; sound: none.
+- **Night settles** (level 1): ticket rows appear in order, once each; reduced motion: instant list; sound: none.
 - **Upkeep debt crosses a threshold** (level 2): the asset row shows the haircut with a text reason; reduced motion: static row; sound: one low note, opt-in.
-- **Terminal check fires** (level 3, milestone): the screen slows and the reason and liquidation summary appear together, no fanfare; reduced motion: static summary; sound: none.
 - **Score floor posted** (level 2): the two NAV bases settle side by side; reduced motion: final numbers; sound: none.
+- **Terminal check fires** (level 3, earned): the screen slows and the reason and liquidation summary appear together, no fanfare; reduced motion: static summary; sound: none.
 
 ## Open questions
 
 - Is an idle control a chapter a student should play, or only a reference run?
 - Should the idle card push the player to act, or stay neutral?
-- How long is the right idle runway before the floor becomes a lesson?
+- Where is the threshold where the runway stops teaching and starts nagging?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every irreversible or expensive action has a preview and a confirmation (the advance previews its settlement).
-- [ ] The result is visible in the journal/inbox and can be inspected.
+- [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] Every phase of every advanced day commits a snapshot with no skipped tick.
-- [ ] Each Night posting appears exactly once, in the documented order.
+- [ ] Each Night posting appears exactly once, in the documented order, with a once-only marker and an order number.
 - [ ] Upkeep debt and its haircut are visible as they accrue.
-- [ ] The bankruptcy reason matches across the dispatcher, the snapshot and the score.
+- [ ] The bankruptcy reason matches across dispatcher, snapshot and score, and the terminal card shows the day and liquidation.
 - [ ] The score floor shows both NAV bases and is reproducible for the same seed.
-- [ ] The archive closes cleanly.
+- [ ] The archive closes cleanly and the UI reports it.
+- [ ] No posting id, phase code or raw tool name appears on the card or ticket; postings read in plain words with their order.
+- [ ] The day advance is bounded to the season and defaults to 1, and every money figure is unit-labelled and tabular.
+- [ ] An uncomputed value reads "unavailable" or "pending", never zero.
+- [ ] The idle card and ticket are keyboard-complete, 360 px overflow-free and axe-clean.
 
 ## Core dependencies (out of scope)
 
-- Tick order, phase clock and invariants are engine authority (`tick.ts:33-110`); the UI displays the commits and any refusal.
-- Night settlement modules and their order are finance-system authority (`obligations-night.ts:1-8`); the UI shows the ticket.
-- Upkeep accrual and haircuts are engine authority (`upkeep.ts`, `finance-upkeep.ts`); the UI shows the debt.
-- Bankruptcy threshold and score computation are engine scoring authority (`scoring.ts:1208-1277`); the UI shows the reason and the bases.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
-- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - Advancing is the whole verb set of this control, yet it is the least explained action in the game: one click, no confirmation, no forecast, and in Guided no journal entry at all (`GameScreen.tsx:587-594`). The player learns what happened only from the day-recap dialog (`day-recap-dialog.tsx:23-58`) or by noticing the HUD.
-  - The Night is invisible as a process. Its subsystem order is documented in code (`obligations-night.ts:1-8` lists lease rent ninth, machinery leases sixteenth, property tax seventeenth, upkeep eighteenth; `insurance-night.ts:1-6` places insurance seventh after payroll), but no surface shows a posting list with amount, once-only key and order.
-  - There is no idle card and no "start farming" exit from idling; the player who does nothing gets no narrative acknowledgment that the world kept running.
-  - Upkeep debt is only rendered for automation assets, as a one-line plan value; there is no per-asset debt points, haircut or next accrual, and no service action in that view.
-  - The score floor panel does not exist: the Integrity desk's NAV residual is an accounting check (`integrity-desk.tsx:274-315`), not a holding-vs-liquidation comparison. `SessionView.navCents` silently switches to the forced-liquidation basis on bankruptcy (`manager.ts:570-578`, `facade.ts:129-138`) without saying so.
-  - A bankruptcy has no in-game screen: the season recap shows Outcome and a Profitable gate (`season-recap.ts:218-231`) but not the reason, the day, or what liquidation left.
-  - There is no "advance was idempotent / snapshot already written" message, so a double advance is indistinguishable from a normal one.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.
+- Tick order, phase clock and invariants are engine authority; the UI displays the commits and any refusal.
+- Night settlement modules and their order are finance-system authority (`engine/finance/obligations-night.ts`); the UI shows the ticket.
+- Upkeep accrual and haircuts are engine authority (`engine/finance-upkeep.ts`); the UI shows the debt.
+- Bankruptcy threshold and score computation are engine scoring authority (`engine/scoring.ts`); the UI shows the reason and the bases.
+- A per-posting settlement projection and the `navBasis` field must be added to the observation before the ticket and floor can be honest.

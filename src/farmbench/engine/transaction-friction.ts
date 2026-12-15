@@ -1,12 +1,7 @@
 /**
- * Prices the frictions that keep buy/sell round trips loss-making.
- *
- * Three arbitrage attempts are modelled here: buying inputs or grain and
- * reselling them immediately, flipping a used machine for more than it cost,
- * and signing a forward contract at a high price without delivering. Every
- * helper in this module returns a non-positive net result for a pure round
- * trip, which is what makes the exploits unprofitable rather than merely
- * discouraged.
+ * Prices the frictions that keep buy/sell round trips loss-making: input/grain
+ * resale, used-machine flipping and undelivered forward contracts all return a
+ * non-positive net result for a pure round trip.
  */
 
 /** Basis points expressed as a fraction (100 bps = 1%). */
@@ -360,18 +355,9 @@ export function deliveryLagDays(
 }
 
 /**
- * Lien-lock mechanism status: MEMO ONLY, recorded with rationale (wont-wire
- * for a hard lock today).
- *
- * A real lock would need three writers that do not exist yet: (1) a pledge
- * writer recording collateral against a loan, (2) a release verifier proving
- * the loan is settled, and (3) Night enforcement sweeping unreleased
- * collateral. What exists today is the memo path: sell tools refuse
- * pledged-but-unreleased collateral via lienSaleGuard (SALE_REQUIRES_LIEN_RELEASE),
- * and default settlements note that later sales are liened to the buyer in
- * the ledger memo. Building a hard lock on the applications-marker seam
- * without the pledge writer would lock grain nobody pledged — a false
- * encumbrance — so the lock stays a memo until the pledge writer lands.
+ * Lien-lock mechanism status: MEMO ONLY. Sell tools refuse pledged-but-unreleased
+ * collateral via `lienSaleGuard` and default settlements note the lien in the ledger
+ * memo; a hard lock waits for the pledge writer.
  */
 export const LIEN_LOCK_MODE = 'memo_only' as const;
 

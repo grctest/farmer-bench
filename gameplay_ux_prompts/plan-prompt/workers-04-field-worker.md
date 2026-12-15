@@ -41,6 +41,9 @@ You stop doing every job yourself. You hire a reliable field hand, send them to 
 | Set hours or overtime | Worker card → Schedule | hours, overtime on/off | Fatigue updates with a warning above eight hours |
 | Rest or reassign | Worker card, or a blocked task | none, or a new hand | Queued work resumes and fatigue recovers overnight |
 
+- **Work order dialog controls:** the hand picker groups available/tired/off-today/injured with the reason on each disabled row and shows skill, fatigue and onboarding; `hours` is a bounded stepper (1 to the shift cap, default from the estimate) with `h`, and instructions are an optional note with a clarity hint, not a required field.
+- **Defaults and bounds:** the field and task arrive preselected from the card you opened; the sample-area field is a picker of the field's zones, and no picker asks for an id as text.
+
 ## Screens and panels
 
 - **Crew panel → Field hands:** cards with name, skill, hourly wage, today's hours, a fatigue meter with its numeric value, onboarding progress ("Day 6 of 14") and a status chip (available, working, tired, injured, off today).
@@ -57,6 +60,8 @@ You stop doing every job yourself. You hire a reliable field hand, send them to 
 - **Warnings:** "This job needs skill 0.5 or better." "Vague instructions add about half again as much time." "More than eight hours adds fatigue."
 - **After commitment:** a journal line ("Ana scouted Hill Quarter, 7.5 h, $142. Found aphid pressure."), a toast when a soil test lands ("Soil test ready: River Bottom 80"), and an inbox entry with the reading.
 - Never hide a soil test's expected return day behind the confirm button, and never show a result as instant.
+- **Deal visible before commitment:** the confirm block keeps hours with their breakdown, wage cost, fatigue before → after and the field outcome together; the onboarding multiplier is a labelled line, not folded into the total.
+- **In-dialog receipt:** after `Confirm`, the dialog shows the plan-queue entry - hand, breakdown, cost, expected outcome - with `Assign another` and `Done`; the journal line duplicates it.
 
 ## Progression and unlocks
 
@@ -89,6 +94,8 @@ You stop doing every job yourself. You hire a reliable field hand, send them to 
 - Reduced motion stops meter animation, and changes are announced in a polite live region.
 - Plan-queue rows have large targets, and tables reflow into cards on narrow screens.
 - "Onboarding" is explained inline as "new hands take longer for their first 14 days".
+- At 360 px the work order dialog stays one column with no horizontal overflow, and the hours stepper and confirm keep 44 px targets.
+- Axe serious/critical clean on the dialog; each hand option's accessible name is its visible label ("Ana, skill 0.6, tired") rather than an index.
 
 ## Player mental model and learnability
 
@@ -104,6 +111,8 @@ You stop doing every job yourself. You hire a reliable field hand, send them to 
 - **Expecting a soil test instantly** - prevention: the pending chip shows "Results in 1-3 days, expected day 12"; recovery: the Soil lab tab tracks status.
 - **Assigning a tired hand** - prevention: the fatigue value and the "recover 12 points overnight" note; recovery: `Assign someone else`.
 - **Losing queued work on a no-show** - prevention: the blocked task stays on the board; recovery: `Reassign` from the card.
+- **A pending soil test read as zero nutrients** - prevention: the nutrient panel says `Not sampled` or `Results pending (day 2 of 3)`, never a 0 reading; recovery: the pending chip opens the Soil lab tab.
+- **An unavailable hand looking selectable** - prevention: disabled hands keep their reason (`Off today`, `Fatigue 88`) in the list; recovery: the picker points at the next best hand.
 
 ## Emotional experience and pacing
 
@@ -132,6 +141,11 @@ You stop doing every job yourself. You hire a reliable field hand, send them to 
 - [ ] Going over eight hours shows the fatigue consequence before commitment and recovers overnight.
 - [ ] A blocked assignment names the reason and offers the next valid action.
 - [ ] Injured or absent hands never silently drop queued work; it stays visible and reassignable.
+- [ ] The work order dialog's hand picker is a picker with disabled reasons, and hours are bounded by the shift cap with a unit and a default.
+- [ ] The confirm block shows the hours breakdown (including onboarding), cost, fatigue before → after and the outcome before commitment, and ends in a receipt.
+- [ ] A pending soil test reads `Results pending (day N of M)`, never 0 nutrients, and stays visible until it lands.
+- [ ] The dialog is axe clean, keyboard-complete (Enter, Escape, focus return), and overflow-free at 360 px.
+- [ ] A test names the behaviour: vague instructions add the multiplier, a tired hand is blocked with reassignment, and a no-show keeps the task on the board.
 
 ## Core dependencies (out of scope)
 

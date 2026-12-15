@@ -41,6 +41,10 @@ You are the farmer standing at the tool shed door at dawn. You want the rack to 
 | Pin a tool | Tool drawer | Tool | Keeps it in the dock for quick use |
 | Report a dead tool | Tool error card | Tool, day | Files the inconsistency for review |
 
+- **Control specificity:** the phase filter is a segmented control with the current phase preselected; pinning is a star toggle on a row with an unpin action in the dock; the report form is pre-filled from the error card with an optional note.
+- **Bounds, units, defaults:** tool cost and time are display-only with their units (rounds, cash), the drawer defaults to the current phase, and the report's day comes from the error rather than from the player.
+- **Picker over id:** tools read as plain verbs grouped by domain, and the reported tool comes from the error card, so no tool id or registry key is typed or shown.
+
 ## Screens and panels
 
 - **Action dock:** a row of the most relevant available tools, each with its domain icon and a one-word verb.
@@ -56,6 +60,8 @@ You are the farmer standing at the tool shed door at dawn. You want the rack to 
 - **After commitment:** the result appears with the tool name, the day and a link to the affected entity.
 - **Warnings:** "This tool is listed but returned a phase-lock error" - a defect surfaced, not swallowed.
 - **Never hide:** a locked tool, the reason for the lock, or a tool that is callable but missing from the dock.
+- **In-dialog receipt:** a tool run keeps its result card - tool name, day, affected entity link, cost - and a dead-tool report returns a receipt id in the journal while the error card stays visible.
+- **The deal is visible before commitment:** a tool row states its cost or time and its lock state on its face, and a locked card states the phase or condition and the day it opens before the player taps.
 
 ## Progression and unlocks
 
@@ -86,6 +92,8 @@ You are the farmer standing at the tool shed door at dawn. You want the rack to 
 - Reduced motion: the dock updates without sliding; rows swap in place.
 - Tool names are plain verbs first, with the technical name available in a tooltip.
 - The phase banner uses the same phase words everywhere in the game.
+- Keyboard path: dock toolbar (roving focus) -> tool -> result; drawer -> locked card -> phase banner; Escape closes the drawer back to the dock.
+- At 360 px the dock wraps and the drawer rows stack with no horizontal overflow; dock chips and drawer rows are 44 px targets; axe reports no serious or critical violations with the drawer open, and accessible names match the visible tool words.
 
 ## Player mental model and learnability
 
@@ -101,6 +109,8 @@ You are the farmer standing at the tool shed door at dawn. You want the rack to 
 - **A usable tool is missing from discovery** - prevention: the drawer includes every declared tool with its state; recovery: search and the report path.
 - **The lock reason is vague** - prevention: every lock names a phase or a condition and a day when known; recovery: the card links to the phase banner.
 - **Trust risk: the dock silently changes between days** - prevention: the phase banner explains the change and pinned tools persist; recovery: a "what changed" line on the dock.
+- **A locked tool's card is disabled with no visible reason** - prevention: the reason is written on the card (phase or condition plus the day), not only in a tooltip; recovery: the phase banner and a reminder chip.
+- **A tool missing from the dock is read as nonexistent** - prevention: the drawer lists every declared tool with Ready / Locked / Coming later; recovery: search and the report path record the gap.
 
 ## Emotional experience and pacing
 
@@ -130,6 +140,11 @@ You are the farmer standing at the tool shed door at dawn. You want the rack to 
 - [ ] Every locked tool names its phase or condition.
 - [ ] A usable information tool cannot be missing from the dock and drawer.
 - [ ] The dock updates when the phase turns, with no stale lock.
+- [ ] No tool id, registry key or raw JSON appears in the dock or drawer; tools read as plain verbs with a domain group.
+- [ ] Pinned tools persist across phases and appear in the dock with their current lock state.
+- [ ] Cost or time, when a tool has one, is unit-labelled on the row before use.
+- [ ] A listed-but-locked tool produces an error card with a report path and a working alternative, never a silent dead button.
+- [ ] At 360 px the dock and drawer have no horizontal overflow, targets are 44 px, and axe is clean with the drawer open.
 
 ## Core dependencies (out of scope)
 

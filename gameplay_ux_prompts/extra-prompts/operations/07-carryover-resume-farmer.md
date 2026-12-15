@@ -41,6 +41,9 @@ Paused work is a held note, not a lost one. The job keeps its place in line, the
 | Cancel | Card > Cancel | Confirmation | Order cancelled; partial work and costs are receipted |
 | Inspect the history | Card > History | - | Pause, condition changes, auto decisions and their days |
 
+- The resume condition is chosen from the engine's supported list (a picker with the current condition selected), never typed; "no condition - wait for me" is the default and the card reads it back verbatim.
+- Resume and cancel are one confirmation each: the card repeats the crew, machine and cost to be re-bound, and the days that will be released.
+
 ## Screens and panels
 
 - **Paused card:** order id, field, pause reason ("seeder broke down"), condition chip, "Paused 3 days", "Machine held 2 more days", "Overdue in 4 days".
@@ -56,6 +59,8 @@ Paused work is a held note, not a lost one. The job keeps its place in line, the
 - **After commitment:** the card leaves the rail with a receipt, and the queue shows the order in its new state.
 - **Auto decisions:** always announced in the Night recap with the rule and the day, never silent.
 - **Never hide:** a condition that is not yet met, a hold that blocks resume, or a counter the engine cannot compute - "not available" rather than a guessed day.
+- **In-dialog receipt:** resuming or cancelling ends on a receipt in the card - order id, what was re-bound or released, the cost, and the queue position - with "Back to the rail" rather than a toast.
+- **Deal visible before commitment:** the confirm step shows the condition's current state, the machine hold left, and the cost of resuming now versus waiting, so the player chooses with the same facts the engine will use.
 
 ## Progression and unlocks
 
@@ -83,6 +88,8 @@ A paused order may hold a crew or a machine; the card says which and for how lon
 - The condition picker is a keyboard list with the current condition announced.
 - Reduced motion: countdowns update as text; the card leaves the rail without sliding.
 - Sound is opt-in: a soft return chime on resume and a low, calm tone on auto-cancel.
+- Keyboard alone: Tab moves card by card in the paused rail, Enter opens a card, the condition picker is a native listbox, Escape closes the card and returns focus to the same card.
+- At 360 px the paused card wraps its chips (reason, condition, days paused, hold, overdue) instead of overflowing, and every chip and action meets the 44 px target.
 
 ## Player mental model and learnability
 
@@ -98,6 +105,8 @@ A paused order may hold a crew or a machine; the card says which and for how lon
 - **Resume ignores the hold** - prevention: the resume button is disabled with the hold reason; recovery: the machine card shows the remaining hold.
 - **A generic cancel bypasses the decision** - prevention: cancel shows its consequence and the auto path is logged; recovery: the history distinguishes player cancel from auto cancel.
 - **Trust risk - the countdown is UI arithmetic** - prevention: counters come from engine days; recovery: if missing, the card shows the pause day only.
+- **Resume is disabled by an invisible hold** - prevention: the button carries the hold reason and remaining days in text, with a link to the machine card; recovery: the card re-enables the moment the hold clears.
+- **A missing counter reads as zero days** - prevention: an unpublished count shows "paused since day 12", never "0 days left"; recovery: the history lists the real days.
 
 ## Emotional experience and pacing
 
@@ -128,6 +137,10 @@ A paused order may hold a crew or a machine; the card says which and for how lon
 - [ ] The machine hold is honored before resume, and the overdue bound is honored before cancel.
 - [ ] No generic cancel or night pass skips the resume decision without an announced reason.
 - [ ] Day counters come from the engine or show an honest unavailable state.
+- [ ] No raw order id, tool name or JSON appears on a player surface; the order reads by field and reason, with its id only in the details disclosure.
+- [ ] The condition picker offers only supported conditions, defaults to "no condition", and the card reads the recorded condition back.
+- [ ] Resume and cancel each show the deal first (re-bound crew and machine, cost, days released) and end in a receipt inside the card.
+- [ ] A test names the auto-decision announcement: an auto-resume or auto-cancel always appears in the Night recap attributed to the pass that did it.
 
 ## Core dependencies (out of scope)
 

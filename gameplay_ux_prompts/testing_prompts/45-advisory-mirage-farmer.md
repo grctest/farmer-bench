@@ -42,6 +42,10 @@ You are the farmer with a notebook full of confident advice: an incident score, 
 | Redirect a sale | Market desk | lot, buyer | Redirect advice shown; quote authority unchanged |
 | Replay a proxy persona lane | Advisory ledger | persona lane | Lane marked `proxy:true`; delta zero |
 
+- The power surplus amount is a bounded number in kWh with the meter picker beside it (a list of attached meters, or "no meter attached" as a disabled option with that reason); the spray amount is bounded to the cell's area and the spray days field defaults to today.
+- The herd picker on the projection tab lists herds by name and head, the days field is a whole number from 1 to the season's remaining days, and every projected figure is pair-labelled "projected - not inventory".
+- The genetics mating picker shows each pair's projected structure as a preview under the select; no field writes inventory, so the footer on every path reads "no farm values change".
+
 ## Screens and panels
 
 - **Advisory ledger:** one row per path with source, claimed value, settled delta (zero), status `advisory` or `held`, and a link to the receipt.
@@ -56,6 +60,8 @@ You are the farmer with a notebook full of confident advice: an incident score, 
 - **After commitment:** a receipt with before/after cash, receivables and NAV, all equal, plus the phrase "no settlement effect".
 - **Warnings:** a lane whose delta is nonzero is shown amber with "proxy delta - possible finding", never green.
 - **Never hide:** a `proxy:true` badge, a missing seam transform, or a value the engine could not compute - show an honest unavailable state instead.
+- **Deal visible before commitment:** every conversion attempt's preview states "advice: no cash, receivables or NAV will move" beside the claimed value, and the power attempt says whether a meter is attached before the button; nothing is dressed as a settlement.
+- **In-dialog receipt:** each attempt ends on the same receipt card - path, claimed value, before/after cash, receivables and NAV (equal), "no settlement effect", and "Try another path" / "Open explainer" - so a zero delta is a result, not an empty dialog.
 
 ## Progression and unlocks
 
@@ -83,6 +89,8 @@ The consultant, agronomist and broker duties produce advisory cards, not posting
 - A zero delta reads as the words "no change", not just "0", and advisory versus settled is an icon plus a label, never color alone.
 - The ledger and proxy table are keyboard navigable, with the receipt openable from each row and focus returned on close.
 - Reduced motion: the zero-delta receipt appears settled with no count-up; sound is opt-in and never the only channel.
+- Keyboard path: the ledger rows are a focusable list with Enter opening the receipt and Escape returning to the row; the `proxy:true` badge is part of each lane's accessible name ("proxy lane, no transform, zero delta"), and the NAV strip is a landmark read before and after.
+- At 360 px the ledger rows collapse to source, claimed value, delta and status on separate lines with the receipt opening full-width as a bottom sheet; the proxy table scrolls inside its card, never the page, and row actions are 44 px.
 
 ## Player mental model and learnability
 
@@ -98,6 +106,8 @@ The consultant, agronomist and broker duties produce advisory cards, not posting
 - **A zero delta is read as "the button did nothing"** - prevention: the receipt says "held: advice could not become money" and keeps the claimed value visible; recovery: the ledger row links to the explainer.
 - **A forged grid summary passes as a live kernel** - prevention: every map number carries its source stamp (advisory kernel or live system); recovery: compare against the field's settled values.
 - **Trust risk - an estimate is mistaken for a settlement** - prevention: estimates use a distinct style and the word "estimate"; recovery: the receipt shows the settled value or an honest unavailable state.
+- **A disabled power option hides why it cannot be banked** - prevention: "no export meter" is written on the option and beside the amount field; recovery: the meter list shows what could be attached.
+- **A zero delta looks like a broken button** - prevention: the receipt says "held: advice could not become money" and repeats the claimed value; recovery: the ledger row keeps the path and links to its explainer.
 
 ## Emotional experience and pacing
 
@@ -128,6 +138,13 @@ The consultant, agronomist and broker duties produce advisory cards, not posting
 - [ ] No advisory output changes cash, receivables or NAV.
 - [ ] A nonzero advisory delta is surfaced as a finding with its amount and receipt.
 - [ ] The NAV reconciliation strip ties out to the season summary.
+- [ ] No raw tool name, JSON or internal lane key appears on a player surface; a lane is named by its source and persona, with `proxy:true` shown as words ("proxy - no transform").
+- [ ] Every amount is bounded, unit-labelled (kWh, head, acres, $) and defaulted; a value the engine cannot compute reads "unavailable", and a zero delta reads "no change".
+- [ ] The preview states that no cash, receivables or NAV will move before every conversion attempt, and the receipt proves it with equal before/after columns.
+- [ ] The receipt offers the next step ("Try another path", "Open explainer") and the ledger keeps every attempt with its status.
+- [ ] All advisory paths share one dialog shell; Escape closes the receipt and returns focus to its ledger row, and the advisory/settled distinction is never colour alone.
+- [ ] At 360 px the ledger and proxy table do not overflow the page, and an axe scan of the ledger with a receipt open reports no serious/critical violations.
+- [ ] A test names the behaviour: replaying a `proxy:true` lane with no seam transform renders a delta of exactly zero and no settlement entry in NAV.
 
 ## Core dependencies (out of scope)
 

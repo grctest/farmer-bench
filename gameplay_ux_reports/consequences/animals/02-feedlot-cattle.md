@@ -4,20 +4,20 @@
 
 ## Verdict
 
-Partially supported - the Animals desk gives a pen a generic herd page with reserves, condition, weight, withdrawal and alerts, and the engine already publishes pen condition and thermal stress, but the ration card, pen-pressure card, respiratory spread, processor slot queue, mortality and disposal have no guided surface at all.
+Partially supported - the feedlot pen page carries a ration readout, reserve meters, weight and market-readiness rows, grazing and heat rows and an ordered sale gate, but the ration builder, pen-condition and ammonia card, respiratory spread panel, processor queue, slot picker and disposal economics have no dashboard surface.
 
 ## What the prompt asks for
 
-- See the pen baseline: head, average weight, days on feed, phase, ration components, bunk and trough space, water, pen condition, density against the cap, manure load, thermal band, programme coverage, withdrawal and quarantine.
-- Name the trigger: a short or wrongly mixed ration, an abrupt phase switch, a frozen or empty trough, an overdense pen, heat or cold with no mitigation, skipped manure removal, a missed health task, an untreated sick steer.
-- Feel the first effect visibly: intake factor, reserve share, pen condition, health, respiratory severity and treatment stamps - before any death.
+- See the baseline: head, average weight, days on feed, phase, ration components, bunk and trough space, water reserve, pen condition, density against the cap, manure load, thermal band, programme coverage, withdrawal and quarantine.
+- Name the trigger: an incomplete or wrongly mixed ration, an abrupt phase switch, a frozen trough, an overdense pen, a heat or cold spell, skipped manure removal, a missed health task, an untreated sick steer.
+- Feel the first effect: intake factor, reserve share, pen condition, health, respiratory severity and treatment stamps change before any death.
 - Watch it compound: gain loss, worse feed conversion, condition drift, pen and manure decay, disease progression and withdrawal days under clear bounds.
-- See spread: one respiratory case reaching pen-mates through the shared bunk, water point, manure and crew; a sick pen stalling the processing load.
-- Find records after the year boundary: health, weight, disease severity, quarantine, withdrawal, pen and manure state, test results and removal history.
-- Act on the first warning: cause, severity, affected ids, deadline and the enabling action before the loss is irreversible.
-- Recover at a real cost: correct the ration, restore water, thin, clean, mitigate heat or cold, treat with withdrawal, quarantine, dispose - charged once and bounded, with residual damage kept.
-- Face the processor: an underweight, sick, withdrawn or late load is refused or discounted, and a double-booked slot is a coded refusal, not a silent overwrite.
-- Reconcile exactly once: head removed, graded-carcass lot provenance, commission and yardage, cash, receivables, disposal cost and NAV.
+- See it spread: one respiratory case reaching pen-mates through the shared bunk, water point, manure and crew; a sick pen stalling the processing load.
+- Find it again after the year boundary: health, weight, disease severity, quarantine, withdrawal, pen and manure state, test results and removal history.
+- Act on the first warning: cause, severity, affected ids, deadline and enabling action before the loss is irreversible.
+- Recover at a real cost: correct the ration, restore water, thin the pen, remove manure, mitigate heat or cold, treat with withdrawal, quarantine, dispose - charged once and bounded.
+- Face the processor: an underweight, sick, withdrawn or late load is refused or discounted; a double-booked slot is a coded refusal, not a silent overwrite.
+- Reconcile: head removed, graded-carcass lot provenance, commission and yardage, cash, receivables, disposal cost and NAV exactly once.
 
 ## Current UX support
 
@@ -25,84 +25,89 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Pen header (head, weight, phase, condition, health, reserves) | partial | partial | no | `HerdPage` `animals-desk.tsx:552-756`; `herdSections` `herd-plan.ts:128-235`; `productionCard` `herd-plan.ts:332-341`; no days-on-feed or phase field |
-| Feed and water reserve meters | yes | partial | no | `herdReserveMeters` `herd-plan.ts:371-420`; `ReserveMeters` `animals-desk.tsx:315-353` |
-| Ration components against phase need, switch penalty | no | partial | no | `rationSummary` reads linked ration records only `herd-plan.ts:557-562`; the ration model is engine-side `livestock-ration.ts` |
-| Pen condition and manure load | partial | partial | no | `penConditionBand` is published `observe-views.ts:3629-3636` and unread; the band maps to a gain factor `livestock-husbandry.ts:1843-1850`; manure lives in a separate desk `office-dialog.tsx:202` |
-| Thermal band and mitigation | partial | partial | no | `thi`, `windChillC`, `heatDanger` are published `observe-views.ts:3548-3571`; the UI reads only boolean flags `entity-choices.ts:92-93` and generic warnings `season-plan.ts:193-198` |
-| Density against the pen cap | partial | partial | no | Housing occupancy gauge `animals-desk.tsx:999-1034`; capacity from `observe-views.ts:3510-3520`; no per-pen density or disease pressure |
-| Respiratory severity, treatment, quarantine, spread | partial | partial | no | `flagList` collapses disease to "sick" `entity-choices.ts:97-109`; severity and quarantine are in `HerdCareObservation.disease` `observe.ts:1634-1638`; `herdAlerts` `herd-plan.ts:573-600` |
-| Care-due card with deadline and enabling action | no | no | no | `readiness.herdCare` `observe.ts:3929` is unread by any component |
-| Processor queue: slots, capacity, late window, discount | no | partial | no | Capacity gate and slot ledger exist in `livestock-processing.ts:110-171`; `processing-desk.tsx` has no livestock rows |
-| Sale gate with refusal codes | partial | partial | partial | `saleBlock` reads withdrawal only `herd-plan.ts:625-652`; engine codes `livestock-sale-gate.ts:72-93`; `language.ts:25` has one code in words |
-| Disposal and cull economics | no | partial | no | `culls` and `disposal` slices `observe.ts:2003-2012` dumped as `EngineSlice` in the Market desk `market-desk.tsx:725-726` |
-| Year-boundary carry-over | no | no | no | No frontend reads prior-year pen, disease or removal history; History tab is current linked records `animals-desk.tsx:745-751` |
+| Pen baseline (head, weight, phase, condition, reserves) | partial | partial | no | `SpeciesHeader` feedlot facts `herd-plan.ts:1922-1938`; `herdSections` `herd-plan.ts:227-334`; `BatchPanel` `animals-desk.tsx:1240-1285` |
+| Ration components against the phase need | partial | partial | no | `RationCard` `animals-desk.tsx:464-563`; `rationReadout` `herd-plan.ts:1502-1554`; engine `evaluateRation` `livestock-ration.ts:210` |
+| Phase switch penalty before commit | partial | partial | no | Switch clock notice `animals-desk.tsx:544-556`; `rationSwitchPenalty` `livestock-ration.ts:460`; no switch verb in the catalog |
+| Feed and water reserve days | yes | partial | no | `herdReserveMeters` `herd-plan.ts:497-546`; `ReserveMeters` `animals-desk.tsx:424-462` |
+| Bunk and trough space | partial | no | no | Bunk row `herd-plan.ts:1622-1627`; `assessBunkSpace` `livestock-ration.ts:743-768`; `BUNK_CM_PER_HEAD` `livestock-ration.ts:719` |
+| Pen condition, manure and ammonia | no | partial | no | `penConditionBand` `livestock-husbandry.ts:1858-1879`; `PEN_CONDITION_GAIN_BANDS` `livestock-husbandry.ts:1839-1850`; `ammoniaPpmForHerd` `livestock-husbandry.ts:1919`; `applyPenRemediation` `livestock-husbandry.ts:2174` |
+| Thermal band and mitigation | partial | no | no | THI, wind chill and heat danger in `observe-views.ts:4180-4204`; `GrazingPanel` `animals-desk.tsx:1655-1711` |
+| Health board: respiratory severity, quarantine | partial | partial | no | Disease chip `animals-desk.tsx:2149-2154`; `advanceHerdDisease` `livestock-disease.ts:188`; `isClinicallySick` `livestock-health.ts:48` |
+| Spread panel | no | no | no | `withinHerdContactFactor` `livestock-disease.ts:48-70`; `neighbourIntroductionMultiplier` `livestock-disease.ts:413` |
+| Processor queue and slot booking | partial | partial | no | `send_to_processing` form `action-fields.ts:874-884`; capacity and slots `livestock-processing.ts:75-247`; no queue card in the dashboard |
+| Sale gate and grade estimate | partial | partial | partial | `saleGate` `herd-plan.ts:853-916`; `SaleGateBanner` `sale-gate-banner.tsx:35-99`; `beefCarcassGrade` `livestock-processing.ts:296`; late discount `livestock-processing.ts:446` |
+| Disposal and deadstock | no | partial | no | Disposal clock `livestock-husbandry.ts:1460-1530`; compounding `livestock-husbandry.ts:1601-1643`; only an `EngineSlice` in Market `market-desk.tsx:1051` |
+| Year-boundary carry-over | no | no | no | History tab is current-session records only `animals-desk.tsx:2022-2028` |
+| Receipt and reconciliation | partial | partial | no | Preview/receipt stages `action-dialog.tsx:86`, `action-dialog.tsx:427-443`; `SettlementTicket` |
 
 ## Gaps
 
-- Pen condition is published but never shown, so the player cannot see that a muddy pen cuts gain to 85% and a frozen pen to 75% (`observe-views.ts:3629-3636`, `livestock-husbandry.ts:1843-1850`).
-- The thermal card is a pair of booleans. `thi`, `windChillC`, `thermalThreshold` and `heatDanger` are all in the observation (`observe-views.ts:3548-3571`) but no component renders them beyond a flag and a warning sentence.
-- The ration card is a list of linked records, not a balance sheet: no component, bunk centimetres per head, phase need or abrupt-switch penalty is previewed (`herd-plan.ts:557-562`, `season-plan.ts:168-189`).
-- Processor capacity is invisible. `processorCapacityGate` and the per-processor slot ledger (`livestock-processing.ts:110-171`) are only touched inside a tool call, and `processing-desk.tsx` is a generic record desk.
-- The housing gauge is farm-wide occupancy (`animals-desk.tsx:999-1034`); it never says "this pen is 12 head over its cap and disease pressure is rising".
-- Mortality is not in the herd observation; the only death trace is the deadstock deadline in the sales slice (`observe.ts:2005-2012`), which the Animals desk does not render.
-- `readiness.herdCare` carries the due chores, neglect flag, disease severity, bedding age, housing headroom and enabling tool (`observe.ts:1629-1648`) and is unread (`observe.ts:3929`).
-- The journal feedback is global only - cash, inbox, alerts, deadlines, day, phase (`feedback.ts:13-21`) - so intake or pen-condition losses never appear as their own line.
-- There is no feedlot empty state or teaching copy; the herd board just says "No herds on the farm yet." (`animals-desk.tsx:934-935`).
+- No ration-mixing verb in the Guided catalog: `feed` is the only pen-fed action (`action-catalog.ts:388-394`), while the engine already prices a ration, a switch clock and bunk space (`livestock-ration.ts:210`, `livestock-ration.ts:460`, `livestock-ration.ts:743`).
+- The phase switch is a read-only orange notice after the fact (`animals-desk.tsx:544-556`); nothing previews the gain penalty of an abrupt change before it happens.
+- Pen condition, manure and ammonia are engine-published (`livestock-husbandry.ts:1858-1879`, `livestock-husbandry.ts:1919`) but never shown; the paid remediation action exists in the engine (`livestock-husbandry.ts:2174`) with a posted fee, yet no dashboard button.
+- The thermal rows in `GrazingPanel` (`animals-desk.tsx:1655-1711`) give the THI number but no shelter, shade or water mitigation state and no action.
+- Respiratory spread has no surface: severity lives in the care row (`animals-desk.tsx:2149-2154`) and contact factors in the engine (`livestock-disease.ts:48-70`), but no panel names pen-mates, bunk or water as exposed.
+- The processor queue does not exist in the UI. Capacity, the slot ledger and the late-sale discount are engine-side (`livestock-processing.ts:75-247`, `livestock-processing.ts:439-466`); the player only sees a pickup-day number field (`action-fields.ts:878`).
+- The sale gate shows standstill, quarantine and withdrawal but marks certificate, traceability and buyer test "not checked" (`herd-plan.ts:890-911`); it shows no grade or price estimate for the pen.
+- Disposal charges are only in the Market engine dump (`market-desk.tsx:1051`), not beside the pen that owes them.
+- The pen condition gauge has no trend and the reserve meter is a single value (`game-ui.tsx:136-183`); the prompt's "slope before cliff" is unteachable.
 
 ## Proposed UX
 
-- **Entry:** Animals desk -> Herd board -> the feedlot pen card -> Pen page. The card shows head, average weight, a pen-condition chip ("Muddy"), a reserve chip in days and one care badge.
-- **Pen header:** head, average weight, days on feed, phase, health, feed and water days, pen condition, withdrawal and quarantine chips, each icon + text.
-- **Bunk and water card (Home):** feed and water reserve meters with days remaining, frozen-water share from `frozenFraction`/`drinkableWaterL`, and a Thaw water action when frozen.
-- **Ration card (Feed):** one horizontal bar per component against the phase band, bunk cm per head, and a switch-penalty preview in the confirm dialog ("switch now: gain -X% for N days"). The balanced state is calm, not celebratory.
-- **Pen pressure card:** density against the cap, manure load, and the gain factor the band implies ("Muddy pen: gain 85% of clean"). One Clean pen action with cost, one Thin action with head.
-- **Thermal card:** today's band from THI and wind chill, what mitigation is active, and one action when it is not ("Shade and water: heat load eased").
-- **Health board:** respiratory cases with severity, treatment log, withdrawal countdown, quarantine state and a spread panel naming pen-mates, bunk, water point and crew.
-- **Processor queue (Sell):** booked slots, remaining capacity, the late-sale window, a discount preview and a coded refusal that never overwrites an existing booking.
-- **Sale gate:** the engine refusal in plain words with the release action, the quote with grade and discounts, and an "estimate until settlement" label.
-- **Disposal card:** uncollected carcasses, tonight's charge, the next compounding step, and disposal options with costs.
+- **Entry:** Animals desk -> Herd board -> the feedlot card -> Herd page. The card carries species glyph, head, weight and at most one care badge (`animals-desk.tsx:2941-3067`).
+- **Pen header:** head, average weight, days on feed, phase chip, condition band, health, feed and water days, pen-condition chip, withdrawal and quarantine chips.
+- **Care ribbon first:** due chores with lateness, the consequence in plain words and the enabling button, fed by `readiness.herdCare` (`herd-plan.ts:99-137`).
+- **Ration card:** each component against the phase need, bunk cm/head with the required rule (`livestock-ration.ts:743-768`), the completeness ring and the switch penalty in dollars and gain beside the Mix button.
+- **Pen card:** bedding condition band, manure load, ammonia in ppm with its band, and a priced "Clean pen" action that previews the fee and the expected band after.
+- **Thermal card:** today's band, whether shade, shelter and water mitigation are active, and the mitigation action for the current band.
+- **Health board:** respiratory cases with severity, treatment log, withdrawal countdown, quarantine, and a spread panel that traces the shared bunk, water point, manure and crew.
+- **Processor queue:** booked slots, remaining capacity, the minimum and late-sale window, the discount in dollars, and a slot picker that lists a booked slot as disabled with its booking.
+- **Sale gate:** grade and weight estimate labelled as an estimate, deductions, refusal code in plain words and the release action as a button.
+- **Disposal card:** uncollected head, tonight's compounding charge and the options with cost.
+- **Receipt:** a ration switch, a treatment and a delivery each end on a receipt with cost, withdrawal started and pen state after; a refused slot keeps the code and the next valid slot until dismissed.
 
 ## Data and server needs
 
-- Publish `penConditionBand`, `beddingConditionPct` and the derived gain factor into the herd detail; the band is already computed (`observe-views.ts:3629-3636`).
-- Render `thi`, `windChillC` and `thermalThreshold` from the observation, not a new computation (`observe-views.ts:3548-3571`).
-- Add a ration projection (components, phase need, bunk space, switch penalty) from `livestock-ration.ts` rather than parsing records in the client.
-- Expose the processor slot ledger and daily capacity (`livestock-processing.ts:143-171`) through a `desks.processing` projection.
-- Project `readiness.herdCare` into `TurnContext` for the care-due card and severity chips.
-- Put sale-gate codes and the enabling tool in a typed herd field (`livestock-sale-gate.ts:72-93`).
-- Move mortality and deadstock into a pen-level slice so disposal is inspectable from the Animals desk.
+- Add pen condition, manure and ammonia to the herd observation (`HerdObservation`, `observe.ts:1418-1460`) or the feedlot desk slice; the engine already computes them.
+- Publish the processor slot ledger and capacity (booked, remaining, minimum and late days) to `TurnContext` so the queue card is engine truth, not a client guess.
+- Project the ration switch penalty and bunk assessment into the ration readout; both already resolve in `livestock-ration.ts`.
+- Carry the late-sale discount preview and the carcass-grade estimate to the sale gate, labelled as estimates until the processor ticket.
+- Expose disposal compounding for the pen instead of the flattened Market engine slice (`market-desk.tsx:1046-1054`).
+- Keep the mode and autonomy label visible; `farm-summary.tsx:305` renders `Guided Farm · <autonomy>`.
 
 ## Accessibility
 
-- Keyboard path: pen list -> Pen page -> tablist (already Arrow/Home/End in `animals-desk.tsx:608-626`) -> action -> confirm; the action dialog traps focus (`action-dialog.tsx:64`).
-- Components, thermal band, disease and withdrawal are icon + text + tone, never colour alone (`animals-desk.tsx:55-61`).
-- Units in kg, L, cm, °C, days and dollars with `tabular-nums` (`animals-desk.tsx:89-98`); the gauges expose `aria-valuetext` (`game-ui.tsx:76-81`).
-- Reduced motion: the ration bars and thermal band settle instantly; no flash on a respiratory event.
-- Sound-off path: every warning is a sentence with a next action, not a tone.
+- Keyboard: pen board -> Herd page -> tablist (Arrow/Home/End, `animals-desk.tsx:1853-1871`) -> action -> confirm; focus is trapped in the dialog and Escape backs out (`action-dialog.tsx:217-224`).
+- Ration, disease, withdrawal and quarantine are icon + text; tone is never the only carrier (`animals-desk.tsx:180-186`).
+- Numbers carry kg, L, cm, ppm, °C, days and dollars with `tabular-nums` (`animals-desk.tsx:214-223`).
+- The ration table must stack to one row per component at 360 px with no horizontal scroll; currently the shared `LineTable` is a two-column table (`animals-desk.tsx:326-367`).
+- Action buttons are `size="sm"` at 28 px (`button.tsx:25`), below the 44 px target; the quantity steppers need the larger size.
+- Reduced motion: condition and thermal bands settle instantly; no flashing on a respiratory or mortality event.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** cattle need a balanced ration, clean water, space and dry footing; cattle get respiratory disease; a sale has a grade and a gate.
-- **Likely misconception:** "more feed means more gain." The ration card must compare components to the phase need, because an unbalanced ration or an abrupt switch loses gain even with a full bunk.
+- **Likely misconception:** "more feed means more gain." The ration card must show components against the phase need, because an unbalanced ration or an abrupt switch loses gain even when the bunk is full.
 - **First success:** mixing a correct ration and watching the pen hold condition through a week.
 - **Teaching order:** ration and water -> pen density and cleaning -> heat and cold -> health programme -> respiratory treatment and withdrawal -> processor slot and grade -> disposal -> year boundary.
 - **Safe practice:** practice mode; ration changes are previewed with their penalty; a delivery is previewed before confirm.
 
 ## Usability risks
 
-- **A withdrawal block is mistaken for a bug** - prevention: the delivery button names the product, days remaining and release date; recovery: a link straight to the health board countdown.
-- **The pen is read as healthy because no animal has died** - prevention: the pen card shows intake, condition and disease severity as a trend, not just mortality; recovery: the health board history shows the slope.
+- **A withdrawal block is mistaken for a bug** - prevention: the delivery button names the product, the days remaining and the release date; recovery: link straight to the health board countdown.
+- **The pen is read as healthy because no animal has died** - prevention: the pen card shows intake, condition and disease severity on a trend, not just mortality; recovery: the health board history shows the slope.
 - **A double-booked processor slot silently overwrites** - prevention: the slot card shows the existing booking and the coded refusal; recovery: choose another slot or wait; the refusal stays in the journal.
 - **Disposal fees surprise** - prevention: the carcass card shows tonight's charge and the next compounding step; recovery: disposal options with costs.
 - **Trust risk: the carcass grade is an estimate until settlement** - prevention: label the quote as an estimate and show its factors; recovery: the settlement ticket shows the final grade and deductions.
+- **The head stepper accepts more than the pen holds** - prevention: bound it to the pen's head and disable past it with the reason; recovery: clamp on blur and keep the last valid value visible.
+- **A refused load looks like nothing happened** - prevention: the receipt holds the refusal code and the release path until dismissed; recovery: the pen stays selected and the next valid slot is one tap away.
 
 ## Emotional experience and pacing
 
 - **Before:** responsibility for a pen of animals that cannot tell you what is wrong.
 - **During:** tension in a heat wave or a respiratory outbreak; quiet satisfaction in a good bunk.
 - **After:** relief at a clean load, or sober acceptance when a condemn is the honest result.
-- **Peak and ending:** the processor ticket is the peak - grade, weight and deductions landing together - and the ending is the empty pen with its history kept. Remove shame, keep weight.
+- **Peak and ending:** the processor ticket is the peak - grade, weight and deductions landing together - and the ending is the empty pen with its history kept. Remove shame without removing weight: the UI teaches, it never scolds.
 
 ## Juice and feedback moments
 
@@ -129,26 +134,14 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - [ ] A double-booked processor slot refuses the second booking instead of overwriting it.
 - [ ] Disposal charges are visible nightly and do not silently compound.
 - [ ] Recovery is charged once and residual damage stays on the pen record.
+- [ ] The ration dialog uses component inputs with the phase need beside each, bounded and defaulted to the current mix; no ration is entered as an id or JSON.
+- [ ] A delivery receipt shows head, price, commission, yardage and cash after, and a refusal receipt names the code and the release path.
+- [ ] The processor slot picker disables an already-booked slot and shows its booking.
+- [ ] The pen page at 360 px has no horizontal overflow and 44 px steppers.
+- [ ] Axe reports no serious/critical violations with the ration, health and processor dialogs open.
 
 ## Core dependencies (out of scope)
 
 - The ration, gain, disease and mortality models are engine calibration; the UI displays them.
 - Carcass grading, processor capacity and the slot ledger are engine/catalog truth.
 - Settlement, disposal compounding and NAV are engine settlement; the UI reconciles but never recomputes.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
-- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
-- **Still open:**
-  - Pen condition is published but never shown, so the player cannot see that a muddy pen cuts gain to 85% and a frozen pen to 75% (`observe-views.ts:3629-3636`, `livestock-husbandry.ts:1843-1850`).
-  - The thermal card is a pair of booleans. `thi`, `windChillC`, `thermalThreshold` and `heatDanger` are all in the observation (`observe-views.ts:3548-3571`) but no component renders them beyond a flag and a warning sentence.
-  - The ration card is a list of linked records, not a balance sheet: no component, bunk centimetres per head, phase need or abrupt-switch penalty is previewed (`herd-plan.ts:557-562`, `season-plan.ts:168-189`).
-  - Processor capacity is invisible. `processorCapacityGate` and the per-processor slot ledger (`livestock-processing.ts:110-171`) are only touched inside a tool call, and `processing-desk.tsx` is a generic record desk.
-  - The housing gauge is farm-wide occupancy (`animals-desk.tsx:999-1034`); it never says "this pen is 12 head over its cap and disease pressure is rising".
-  - Mortality is not in the herd observation; the only death trace is the deadstock deadline in the sales slice (`observe.ts:2005-2012`), which the Animals desk does not render.
-  - `readiness.herdCare` carries the due chores, neglect flag, disease severity, bedding age, housing headroom and enabling tool (`observe.ts:1629-1648`) and is unread (`observe.ts:3929`).
-  - The journal feedback is global only - cash, inbox, alerts, deadlines, day, phase (`feedback.ts:13-21`) - so intake or pen-condition losses never appear as their own line.
-  - There is no feedlot empty state or teaching copy; the herd board just says "No herds on the farm yet." (`animals-desk.tsx:934-935`).
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

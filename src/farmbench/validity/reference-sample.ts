@@ -6,6 +6,7 @@ import {
 } from '../runner/scenario-library.ts';
 import { runScriptedFarmYears } from '../runner/scripted.ts';
 
+// @lat: [[validity-evidence#Baselines]]
 export const REFERENCE_SAMPLE_DOMAIN =
   'farmbench-partial-reference-attestation-v1';
 
@@ -18,9 +19,11 @@ export interface ReferenceSampleInput {
 
 export interface ReferenceSeedSample {
   readonly seed: string;
+  readonly outcome: string;
   readonly profitable: boolean;
   readonly profitCents: number;
   readonly navCents: number;
+  readonly harvestedCropLots: number;
   readonly finalHash: string;
 }
 
@@ -33,6 +36,12 @@ export interface ReferenceLensSample {
   readonly controlHash: string;
 }
 
+/** The resolved V5 verdict this attestation reached, never an implicit null. */
+export interface ReferenceSampleGate {
+  readonly verdict: 'pass' | 'fail' | 'not-evaluated';
+  readonly reason: string;
+}
+
 export interface PartialReferenceAttestation {
   readonly schemaVersion: 1;
   readonly kind: 'partial_reference_attestation';
@@ -40,7 +49,7 @@ export interface PartialReferenceAttestation {
   readonly coverage: 'partial';
   readonly complete: false;
   readonly ranked: false;
-  readonly gate: null;
+  readonly gate: ReferenceSampleGate;
   readonly generatedAt: string;
   readonly generatedAtCallerSupplied: boolean;
   readonly seedSamples: readonly ReferenceSeedSample[];
@@ -101,6 +110,76 @@ export function partialReferenceFingerprint(payload: {
   });
 }
 
+/** Artifact fields compared field by field, with the key each records under. */
+const COMPARED_FIELDS: readonly (readonly [
+  keyof ReferenceSeedSample,
+  string,
+])[] = [
+  ['finalHash', 'finalHash'],
+  ['outcome', 'outcome'],
+  ['navCents', 'terminalNavCents'],
+  ['profitCents', 'profitCents'],
+  ['harvestedCropLots', 'harvestedCropLots'],
+];
+
+function recordedAttempt(
+  committedArtifact: unknown,
+  seed: string,
+): Record<string, unknown> | undefined {
+  if (typeof committedArtifact !== 'object' || committedArtifact === null) {
+    return undefined;
+  }
+  const attempts = (committedArtifact as { attempts?: unknown }).attempts;
+  if (!Array.isArray(attempts)) return undefined;
+  return attempts.find(
+    (entry): entry is Record<string, unknown> =>
+      typeof entry === 'object' &&
+      entry !== null &&
+      (entry as { seed?: unknown }).seed === seed,
+  );
+}
+
+/** Resolves the attestation's gate verdict by comparing every recorded artifact field with its recomputed sample. */
+export function resolveReferenceSampleGate(
+  committedArtifact: unknown,
+  seedSamples: readonly ReferenceSeedSample[],
+): ReferenceSampleGate {
+  if (seedSamples.length === 0) {
+    return {
+      verdict: 'not-evaluated',
+      reason: 'no reference seed samples were collected',
+    };
+  }
+  const drifts: string[] = [];
+  for (const sample of seedSamples) {
+    const recorded = recordedAttempt(committedArtifact, sample.seed);
+    if (recorded === undefined) {
+      return {
+        verdict: 'not-evaluated',
+        reason: `committed artifact records no attempt for seed ${sample.seed}`,
+      };
+    }
+    for (const [field, recordedKey] of COMPARED_FIELDS) {
+      if (recorded[recordedKey] !== sample[field]) {
+        drifts.push(`${field} (seed ${sample.seed})`);
+      }
+    }
+    if (recorded['profitable'] !== sample.profitable) {
+      drifts.push(`profitable (seed ${sample.seed})`);
+    }
+  }
+  if (drifts.length > 0) {
+    return {
+      verdict: 'fail',
+      reason: `recorded and recomputed values drift: ${drifts.join(', ')}`,
+    };
+  }
+  return {
+    verdict: 'pass',
+    reason: `${seedSamples.length} sampled attempts match the committed artifact on finalHash, outcome, NAV, profit, harvested lots and profitability; no profitability floor is applied`,
+  };
+}
+
 export async function collectPartialReferenceEvidence(
   input: ReferenceSampleInput,
 ): Promise<PartialReferenceAttestation> {
@@ -114,13 +193,25 @@ export async function collectPartialReferenceEvidence(
           (spec) => spec.id,
         );
   const seedSamples: ReferenceSeedSample[] = [];
+  const artifactAllFields =
+    typeof input.committedArtifact === 'object' &&
+    input.committedArtifact !== null &&
+    (input.committedArtifact as { allFields?: unknown }).allFields === true;
   for (const sampleSeed of seeds) {
-    const result = await runScriptedFarmYears(sampleSeed, 1);
+    const result = await runScriptedFarmYears(
+      sampleSeed,
+      1,
+      'dispatcher',
+      undefined,
+      { allFields: artifactAllFields },
+    );
     seedSamples.push({
       seed: result.seed,
+      outcome: result.score.outcome,
       profitable: result.score.profitable,
       profitCents: result.score.profitCents,
       navCents: result.navCents,
+      harvestedCropLots: result.harvestedCropLots,
       finalHash: result.finalHash,
     });
   }
@@ -148,7 +239,7 @@ export async function collectPartialReferenceEvidence(
     coverage: 'partial',
     complete: false,
     ranked: false,
-    gate: null,
+    gate: resolveReferenceSampleGate(input.committedArtifact, seedSamples),
     generatedAt,
     generatedAtCallerSupplied: input.generatedAt !== undefined,
     seedSamples,

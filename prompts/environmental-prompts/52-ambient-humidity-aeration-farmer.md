@@ -54,5 +54,5 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 - New or renamed symbols: `src/farmbench/engine/drying.ts#MAX_DRYING_AIR_TEMP_C`, `src/farmbench/engine/weather.ts#dailyWeather`.
 - Relevant changed files: `src/farmbench/engine/drying.ts`, `src/farmbench/engine/storage-logistics.ts`, `src/farmbench/engine/weather.ts`, `src/farmbench/engine/observe-alerts.ts`.
 - Resolved since the matching audit: the evening moisture hint is resolved; weather-derived equilibrium, fan cost and grade mutation remain live.
-- Remaining high-priority caveat: [Medium] `aerateGrainLot` still accepts caller-supplied air and drying is free without a persisted dryer.
+- Remaining high-priority caveat: [Medium] heat-damage dockage stays unreachable because nothing writes `dryer.airTemperatureC`, and `aerateGrainLot` still accepts caller-supplied air at the engine boundary.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/ambient-humidity-aeration-farmer/findings-and-fixes.md`.

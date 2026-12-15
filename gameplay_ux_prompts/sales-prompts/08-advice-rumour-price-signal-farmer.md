@@ -43,6 +43,10 @@ The student feels like a farmer working the coffee shop and the radio: an analys
 | Ignore a signal | Signal card → Ignore | none | Marked ignored, kept in history |
 | Read signal history | Records → Information → Signals | crop, date | Outcome versus what the signal said |
 
+- **Request advice:** topic and subject come from pickers limited to what the source covers; the cost is shown on the confirm, and the request button is disabled with the reason ("no cash for this source") when it cannot be paid.
+- **Signal picker in the sell dialog:** a list filtered to fresh, crop-matching signals, each row showing the expected effect as a range and the ±1% cap; attaching one updates the preview's net and the "without the signal" net side by side.
+- **Ignore:** a two-state choice with a one-line consequence ("kept in history, never applied to a sale"), reversible from the history.
+
 ## Screens and panels
 
 - **Source card.** Name, portrait or icon, topics, accuracy meter with a number, bias note ("usually a little high"), lag ("arrives 2 days late"), cost and a request button.
@@ -60,6 +64,8 @@ The student feels like a farmer working the coffee shop and the radio: an analys
 - After the sale: the ticket memo names the signal, and the history marks it used.
 - A stale signal is rejected with a plain reason and a "request fresh advice" action.
 - Rumours never claim certainty: the reliability band is always shown.
+- In-dialog receipt after the sale: the signal memo, the bounded adjustment as a line, the net with and without it, and the signal marked used, with `Do another` returning to the lot.
+- Deal before commitment: the sell dialog shows the signal's value, its observed and delivered dates, the applied adjustment and both nets together - a signal can be detached before confirmation and the preview returns to the unsignalled net.
 
 ## Progression and unlocks
 
@@ -89,6 +95,8 @@ The student feels like a farmer working the coffee shop and the radio: an analys
 - The Grapevine feed is a readable list, not a carousel.
 - Signal values always show the unit and the source date.
 - Reduced motion disables card flips and ticker movement.
+- Keyboard path: Information desk → source card → request → Inbox signal → sell dialog signal picker → receipt, with Escape closing the picker and focus returning to the quantity field; a delivered signal can be ignored without a mouse.
+- At 360 px the source cards, Grapevine feed and sell dialog signal list stack with no horizontal overflow, request buttons keep 44 px targets, and axe is clean for serious/critical; freshness is read as "aging, 2 days left", not only its colour.
 
 ## Player mental model and learnability
 
@@ -103,6 +111,8 @@ The student feels like a farmer working the coffee shop and the radio: an analys
 - **Acting on a stale signal** - prevention: the freshness countdown and a plain "expired" state; recovery: request fresh advice or fall back to the sale without it.
 - **Attaching a wrong-crop signal** - prevention: the signal picker filters to fresh, matching signals; recovery: the mismatch message lists the matching ones.
 - **Over-trusting a source's accuracy meter** - prevention: accuracy, bias and lag are shown together, not as one score; recovery: the history compares what the signal said with what the market did.
+- **A pending request read as usable advice** - prevention: the pending card says "provisional, do not act yet" and the signal picker only lists delivered signals; recovery: the delivered card appears in the Inbox with its freshness countdown.
+- **A source with no track record shown as 0% accurate** - prevention: a new source reads "no record yet" with its reliability band, not a zero meter; recovery: after the first scored signal the history fills in.
 
 ## Emotional experience and pacing
 
@@ -134,6 +144,11 @@ The student feels like a farmer working the coffee shop and the radio: an analys
 - [ ] The applied signal adjustment is shown before the sale and echoed on the ticket.
 - [ ] Rumours always show a reliability band and their origin.
 - [ ] The same seed produces the same signals and the same applied adjustments.
+- [ ] No raw tool name, JSON or signal id appears on a source card or the sell dialog; the signal reads by topic, value and source.
+- [ ] The sell dialog shows the signal's dates, the bounded adjustment and the net with and without it before commitment, and the signal can be detached before confirming.
+- [ ] A pending observation never appears in the signal picker, and a source without a record reads "no record yet" rather than 0%.
+- [ ] A sale with a signal ends in an in-dialog receipt that echoes the signal and marks it used.
+- [ ] At 360 px the Information desk and sell dialog have no horizontal overflow and axe is clean for serious/critical.
 
 ## Core dependencies (out of scope)
 

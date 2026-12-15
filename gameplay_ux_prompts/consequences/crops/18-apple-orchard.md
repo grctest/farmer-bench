@@ -45,6 +45,10 @@ You plant an apple orchard and then you wait - four years of pruning, thinning a
 | Dispose | Fruit lot > Dispose | Method | Clears a refused lot at the disposal cost |
 | Remove block | Block card > Remove | Confirmation | Releases the structure at its resale basis |
 
+- **Control specificity:** Establish offers the training systems as named options with their effect lines, never a free-text string; Prune and Thin take a bounded day inside their window (the wrap is one control, not two fields) and Thin shows the target 65% with the resulting load previewed.
+- **Picker over id:** Harvest picks the crew from available hands with hours left; Sell picks the buyer by name from the outlet list; `PERENNIAL-<fieldId>` and `FRUIT-<fieldId>-<year>` stay in a title or the lot drawer, not on the card.
+- **Bounds, units and defaults:** Acres bounded and defaulted from the field; per-acre costs and owner hours shown with units; crop load in % against 65%; chill hours against 900; structure resale labelled as NAV in dollars.
+
 ## Screens and panels
 
 - **Block pennant:** "Juvenile - harvest in N years" or "Bearing", crop load against 65%, chill hours against 900, structure condition and resale.
@@ -60,6 +64,8 @@ You plant an apple orchard and then you wait - four years of pruning, thinning a
 - **After commitment:** the block stamp, the yield record, the structure value and the journal line with its cause.
 - **Warnings:** prune overdue, thin window closing, load above 65%, bloom frost, `NOT_BEARING`, lien active, lot will be refused.
 - **Never hide:** the juvenile wait, the ×0.85 penalty, the biennial swing, a refused lot, or the fact that the fruit lot has no cold-chain storage.
+- **Receipt in the dialog:** prune, thin and harvest keep their stamp and the resulting factor on screen - "pruned day 12 - harvest factor 1.0" - with the journal line and a way to do another, instead of a toast that scrolls away.
+- **The deal before commitment:** owner hours left, per-acre cost, the expected load or harvest factor and the biennial swing sit beside the confirm button; a horizon note precedes the establish cost, not after it.
 
 ## Progression and unlocks
 
@@ -90,6 +96,8 @@ You plant an apple orchard and then you wait - four years of pruning, thinning a
 - Crop load is a percent with the 65% target in text; pounds, dollars and hours are tabular.
 - Overdue and juvenile states carry an icon plus words, never colour alone.
 - Reduced motion for the biennial strip; no flashing on a frost warning.
+- Keyboard: the wrap ribbon is operable with Tab plus arrow keys across the year (350 -> 70 crosses once, no dead focus stop), Escape closes each care dialog and focus returns to the block card.
+- At 360 px the ribbon collapses to a readable "open day 350 - closes day 70" line plus today marker with no horizontal overflow; stamp, load meter and Remove stay 44 px targets, and axe reports no serious or critical violations in the establish dialog.
 
 ## Player mental model and learnability
 
@@ -105,6 +113,9 @@ You plant an apple orchard and then you wait - four years of pruning, thinning a
 - **A load above 65% is read as more fruit** - prevention: the load meter shows the overload term's direction; recovery: thinning brings it down with the grade effect shown.
 - **The biennial swing is read as bad luck** - prevention: the strip names last year's crop as the input; recovery: thin and care show next year's factor.
 - **Structure resale is read as cash** - prevention: it is labeled NAV, not cash; recovery: the removal ticket shows the resale basis.
+- **A care action is disabled with an invisible reason** - prevention: Prune and Thin keep their place when out of hours or out of window, with "needs 2 owner hours - 1 left" or "opens day 350" written under them; recovery: the message names the next open day or the capacity cap.
+- **A missing yield record reads as a zero harvest** - prevention: an empty history slot says "no harvest yet - juvenile" instead of a 0 lb row; recovery: the pennant names the first bearing year.
+- **The harvest estimate is dressed as settled** - prevention: the pre-harvest grade and pounds are marked "(estimate)" until the lot is created; recovery: the lot drawer shows the settled grade and pounds.
 
 ## Emotional experience and pacing
 
@@ -137,6 +148,11 @@ You plant an apple orchard and then you wait - four years of pruning, thinning a
 - [ ] The biennial swing is explained rather than appearing as random loss.
 - [ ] A refused or liened fruit lot cannot be sold, and disposal posts once.
 - [ ] Care stamps, yield history, structure condition and resale survive the year boundary.
+- [ ] No raw tool name, JSON or id appears on a player surface; `establish_perennial_block` and the lot ids stay in a title or drawer.
+- [ ] Establish shows training systems as named options with their effects, acres bounded and defaulted, and the horizon note before the cost is confirmed.
+- [ ] Prune and Thin days are bounded to their windows with the wrap handled in one control; the expected load or factor change is visible before confirm.
+- [ ] Prune, thin and harvest end in an in-dialog receipt with the posted stamp and factor; a disabled action states its reason in text.
+- [ ] At 360 px the window ribbon is readable with no horizontal overflow, and axe is clean of serious or critical violations with the establish dialog open.
 
 ## Core dependencies (out of scope)
 

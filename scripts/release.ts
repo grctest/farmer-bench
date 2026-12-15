@@ -499,6 +499,9 @@ async function writeReleaseJson(
             verifiersSatisfied: collection['verifiersSatisfied'] ?? false,
             missing: collection['missing'] ?? [],
             report: collection['report'] ?? {},
+            ...(collection['coverageContract'] === undefined
+              ? {}
+              : { coverageContract: collection['coverageContract'] }),
           },
           ...(collection['baselineGate'] === undefined
             ? {}

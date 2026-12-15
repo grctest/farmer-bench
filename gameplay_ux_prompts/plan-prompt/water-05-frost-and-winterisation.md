@@ -40,6 +40,9 @@ Two races against the cold: save the tender crop tonight, and put the water syst
 | Repair burst pipe | Burst banner | Line, crew | Charges repair, restores flow |
 | View tender crops | Frost card | - | Crops and stages at risk tonight |
 
+- **Control specificity:** the protection dialog is a bounded list of field checkboxes (one per field at risk, each with its cost), capped at tonight's arms capacity; the capacity meter shows `selected of available`, and `Winterise all` is a single explicit confirm button that displays the posted cost before it is pressed.
+- **Picker over id:** lines in the winterisation panel are chosen by their human names (`yard hydrant`, `pivot 1`, `field line 3`), never by a line id.
+
 ## Screens and panels
 
 - **Frost watch card:** tonight's low, hours below freezing, a list of fields with crop, stage and hardiness (`tender`, `hardy`), the risk band and the protection checkbox.
@@ -57,6 +60,8 @@ Two races against the cold: save the tender crop tonight, and put the water syst
 - **Winterisation:** a confirmation receipt with date and cost, and the deadline badge turning from `due` to `done`.
 - **Warnings:** frost in tonight's forecast, tender crop in a risky stage, winterisation due in 14/7/2 days, burst active, repair window closing, no capacity left tonight.
 - **Never hide:** that protection is limited per night, or that a missed winterisation raises burst risk.
+- **In-dialog receipt:** the protection dialog ends on a receipt - fields protected, cost each and total, capacity left - and the winterisation panel ends on its own receipt with the date and cost posted; both stay until dismissed.
+- **Deal visible before commitment:** the confirm button states the deal (`Protect 2 fields - 36,000¢ - 0 of 2 arms left`), and the winterisation confirm states the lay-up cost against the burst repair quote it avoids.
 
 ## Progression and unlocks
 
@@ -86,6 +91,8 @@ Two races against the cold: save the tender crop tonight, and put the water syst
 - All costs carry units and tabular figures.
 - Reduced motion: no frost animation; the morning report appears as a list.
 - Plain-language explanation of "tender crop", "stand failure" and "winterise" in tooltips.
+- Full keyboard path: Tab covers the frost card, each field checkbox, the capacity meter's text and Confirm; Escape closes the dialog and returns focus to the Frost watch card.
+- At 360 px the protection dialog and winterisation panel stack into one column with no horizontal overflow; checkboxes and the `Repair now` button keep 44 px targets; axe is clean with the frost dialog and burst banner open.
 
 ## Player mental model and learnability
 
@@ -101,6 +108,8 @@ Two races against the cold: save the tender crop tonight, and put the water syst
 - **Treating the frost risk band as a guarantee** - prevention: bands are labelled with expected loss, not certainty; recovery: the morning report compares protected and hit fields against what was promised.
 - **Missing the winterisation deadline** - prevention: countdown warnings at 14, 7 and 2 days on the Water card; recovery: winterise late with the raised burst risk shown, not hidden.
 - **Ignoring a burst banner** - prevention: the banner names the line, the blocked field and the days left; recovery: repair from the banner and see flow restored.
+- **A field checkbox disabled with no visible reason** - prevention: a field outside tonight's capacity or without arms keeps its checkbox labelled and shows why (`no arms left tonight`, `no crew on the night shift`); recovery: the capacity meter and the `Protect a higher-value field instead` hint.
+- **The expected loss reduction dressed as a promise** - prevention: the dialog labels the figure "expected" and the morning report compares it with what actually happened, field by field; recovery: the report names any field where the promise was not met.
 
 ## Emotional experience and pacing
 
@@ -133,6 +142,11 @@ Two races against the cold: save the tender crop tonight, and put the water syst
 - [ ] Every hazard result appears in the journal and can be inspected.
 - [ ] A skipped action is recorded with the accepted risk.
 - [ ] A rejected action changes nothing.
+- [ ] No raw tool name, JSON or line id appears on a player surface; winterisation lines are human-named and ids live only in hover titles.
+- [ ] The protection dialog is bounded by tonight's capacity and ends on a receipt with the cost each and the capacity left.
+- [ ] The expected loss reduction is labelled as expected and the morning report reconciles it field by field; a test names that a hit field is never reported as protected.
+- [ ] A disabled field checkbox states its reason in text; a test names the capacity-full case.
+- [ ] At 360 px the dialogs have no horizontal overflow, 44 px targets and axe is clean with the frost dialog and burst banner open.
 
 ## Core dependencies (out of scope)
 

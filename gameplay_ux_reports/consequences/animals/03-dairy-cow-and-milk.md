@@ -4,20 +4,20 @@
 
 ## Verdict
 
-Partially supported - dairy is the best-served animal enterprise, with a dedicated Milk room, a labelled tank gauge, cooler and withdrawal badges and per-herd dairy actions, but SCC and mastitis are silently dropped, and milking cadence, the permanent miss penalty, milk hold, grade and the milk sale gate have no surface.
+Partially supported - the Dairy desk already gives each herd a tank gauge with engine marks, a dump-share readout, a milk sale gate, parlour session counts and a withdrawal line, but the permanent cost of a missed milking, SCC bands and grade discounts, the dry-off card, a deliberate dump, and commingled-tank spread are missing.
 
 ## What the prompt asks for
 
 - See the baseline: head, lactation day, daily milk kg, SCC and grade, tank temperature and cooler capacity, component tests, dry-off and rebreeding clocks, care stamps, milk hold and withdrawal.
 - Name the trigger: a skipped milking session, a skipped udder check or SCC test, a failed cooler, milk held too long, a dirty tank, an overrun dry-off, or a diseased cow commingled into the tank.
-- Feel the first effect: milking factor, yield, SCC and grade, tank temperature, hold stamp and treatment record change visibly.
-- Watch it compound: a missed session permanently removes yield, mastitis lifts SCC, the component discount deepens, the tank heat-leaks, the spoilage share grows toward a dump, and dry-off overrun costs condition.
-- See spread: one high-SCC or HPAI cow contaminates the common tank; a failed cooler spoils every commingled lot; the cull and calf outlets carry the same health truth.
-- Find records after the year boundary: SCC, mastitis and treatment records, withdrawal, milk hold, tank and dump stamps, lactation and dry-off state, dumped-lot history and cull records.
-- Act on the first warning: cause, severity, affected ids, deadline and the enabling action before the tank dumps.
-- Recover at a real cost: restore cadence, treat with withdrawal, run the diagnostic, service the cooler, clean the tank, dump the load, enforce dry-off, cull and replace - charged once and bounded.
+- Feel the first effect: the milking factor, yield, SCC and grade, tank temperature, hold stamp and treatment record change visibly.
+- Watch it compound: each missed session permanently removes yield, mastitis lifts SCC, the component discount deepens, the tank heat-leaks, the spoilage share grows toward a full dump, dry-off overrun costs condition.
+- See it spread: one high-SCC or HPAI cow contaminates the common tank and the rest of the herd; a failed cooler spoils every commingled lot; the cull and calf outlets carry the same health truth.
+- Find it again after the year boundary: SCC, mastitis and treatment records, withdrawal, milk hold, tank and dump stamps, lactation and dry-off state, dumped-lot history and cull records.
+- Act on the first warning: a tank card that names the cause, severity, affected ids, deadline and the enabling action before the tank dumps.
+- Recover at a real cost: restore the cadence, treat the udder with withdrawal, run the diagnostic, service the cooler, clean the tank, dump the load, enforce dry-off, cull and replace - charged once and bounded.
 - Face the buyer: warm, high-SCC, positive-screen or held milk is refused or discounted, and a diseased cow's milk never pays premium at any outlet.
-- Reconcile exactly once: milk lot quantity, dumped share, cash, receivables, veterinary liability, replacement purchase and NAV.
+- Reconcile: milk lot quantity, dumped share, cash, receivables, veterinary liability, replacement purchase and NAV exactly once.
 
 ## Current UX support
 
@@ -25,73 +25,76 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Herd and tank header (head, lactation, milk units, withdrawal) | yes | partial | no | `dairy-desk.tsx:108-203` Milk room; header badges `dairy-desk.tsx:241-275` |
-| Tank temperature with a safe band | yes | partial | no | `MetricGauge` `dairy-desk.tsx:143-161`; display bands `dairy-plan.ts:12-41` |
-| Cooler state and service action | yes | partial | no | Cooler badge `dairy-desk.tsx:120-130`; `dairy-service-cooler` `action-catalog.ts:324-332`; bind and emergency cool `action-catalog.ts:301-322` |
-| Milking cadence and the permanent miss penalty | no | no | no | No milking card; `milkingsPerDay` is matched by `DAIRY_KEY` `dairy-plan.ts:102-103` but not carried into `DairyHerdRow` `dairy-plan.ts:74-88` |
-| SCC, grade, components and discount factors | no | partial | no | `scc` and `mastitisCases` are matched by `DAIRY_KEY` `dairy-plan.ts:103` and dropped from `DairyHerdRow` `dairy-plan.ts:74-88`; SCC appears only in a tool description `foundation.ts:141` |
-| Mastitis cases, treatment and withdrawal | partial | partial | no | Withdrawal badge and sentence `dairy-desk.tsx:131-140`, `dairy-desk.tsx:197-203`; `dairy-treat-mastitis` `action-catalog.ts:334-342`; no case list |
-| Milk hold | no | no | no | No hold field is read in the dairy desk; only `withdrawal` `dairy-plan.ts:43-67` |
-| Dry-off and rebreeding clocks | partial | partial | no | Lactation day and calving due `dairy-desk.tsx:164-195`; no dry-off verb in `action-catalog.ts` |
-| Dump share, threshold and dump action | partial | partial | no | `dumpShareText` `dairy-desk.tsx:53-58`; `summary.dumpingHerdIds` `dairy-plan.ts:211-237`; no threshold, cause or guided dump |
-| Milk sale gate | no | partial | no | `sell` is a generic product action `action-catalog.ts:446-451`; no grade, discount or refusal view |
-| Year-boundary carry-over | no | no | no | Nothing in the dairy desk reads prior-year tank, dump or lactation history |
-| Reconcile a milk lot once | partial | partial | no | Shared settlement ticket `action-dialog.tsx:3`; `milkSummary` totals units but no price `dairy-plan.ts:205-237` |
+| Herd header: lactation day, milk units, SCC, tank, withdrawal | partial | partial | no | `HerdMilkRoom` `dairy-desk.tsx:88-302`; `SpeciesHeader` dairy facts `herd-plan.ts:1853-1877`; `MilkingPanel` `animals-desk.tsx:1032-1154` |
+| Milking card: sessions due, last session, permanent penalty | partial | partial | no | Parlour row `animals-desk.tsx:1101-1124`; `missedMilkingFactor` `dairy-operations.ts:171-177`; crew view `observe.ts:2709-2721`, `observe-views.ts:5361-5398` |
+| Bulk tank: temperature, cooler capacity, spoilage share, dump threshold, holds | partial | partial | no | `TankThermometer` `animals-desk.tsx:978-1030`; marks `dairy-plan.ts:49-83`; `bulkTankObservation` `dairy-operations.ts:515-530`; `tankDumpShare` `dairy-operations.ts:642`; `milkHold` `observe.ts:1620-1628` |
+| Component card: fat, protein, SCC band, grade, discounts | partial | partial | no | Fat and protein rows `dairy-desk.tsx:225-246`; `milkGrade` `dairy-operations.ts:757-785`; `milkAndBlock` `dairy-operations.ts:786-847`; grade not shown in the desk |
+| Health board: mastitis, treatment log, withdrawal, HPAI hold | partial | partial | no | Mastitis count `animals-desk.tsx:1118-1121`; `mastitisSccUplift` `dairy-operations.ts:994-1007`; treatment clock `herd-plan.ts:407-455`; hold row `dairy-desk.tsx:247-254` |
+| Dry-off and rebreeding card | partial | partial | no | Calving due row `dairy-desk.tsx:195-204`; `dairy-dry-off` verb exists `action-catalog.ts:1001-1009`; no dry-off clock or card |
+| Milk sale gate | yes | partial | partial | `milkSaleGate` `dairy-plan.ts:398-460`; `SaleGateBanner` `sale-gate-banner.tsx:35-99`; `milkOutletBlock` `dairy-operations.ts:911-993` |
+| Commingled-tank spread | partial | no | no | Tank is farm-wide with no per-herd attribution note `animals-desk.tsx:1136-1139`; `headWeightedTankTempC` `dairy-operations.ts:495-514` |
+| Deliberate dump with its loss | no | partial | no | `tankDumpNotice` `dairy-operations.ts:689-721`; `milkSpoilageShare` `dairy-operations.ts:722-743`; no dump verb in `action-catalog.ts:540-590` |
+| Year-boundary carry-over | no | no | no | Current-session records only `animals-desk.tsx:2022-2028` |
+| Receipt and reconciliation | partial | partial | no | Milk ticket referenced in the prompt; preview/receipt stages `action-dialog.tsx:86`, `action-dialog.tsx:427-443` |
 
 ## Gaps
 
-- `DAIRY_KEY` deliberately matches `scc`, `mastitisCases` and `milkingsPerDay` (`dairy-plan.ts:102-103`), but `DairyHerdRow` has no such fields, so the desk filters dairy herds by data it then discards (`dairy-plan.ts:74-88`). The most important milk-quality numbers never reach the player.
-- The tank is farm-level, not herd-level: `bulkTankObservation(dairyHerds)` aggregates every dairy herd (`observe-views.ts:3484-3487`), and each `HerdMilkRoom` repeats the same tank temperature. A student cannot tell which cow contaminated the shared tank.
-- `dumpShareText` shows a percentage but no dump threshold, no cause, no countdown and no Dump button (`dairy-desk.tsx:53-58`); the dump action exists only as an engine/tool path.
-- The tank gauge is a current reading with no trend. `MetricGauge` has no history, so heat-leak (the compounding mechanic) is invisible until it is critical (`game-ui.tsx:45-84`).
-- No milking card exists, so the 15%-per-miss permanent loss - the prompt's central misconception - is neither shown nor taught.
-- The dairy page shows lactation day and calving due but has no dry-off or rebreeding action (`dairy-desk.tsx:164-195`, `action-catalog.ts:301-352`); a cow past 305 days has no guided remedy.
-- Milk price, grade and component discounts are absent by design of the observation (`dairy-plan.ts:205-210` comments that no milk price is invented), but nothing tells the player that either; the sale is a generic form.
-- Withdrawal is the only hold: `withdrawalActive` (`dairy-plan.ts:52-67`) never sees a reportable-screen milk hold, which the prompt treats as a first-class state.
-- Nothing in the desk reads prior-year lactation, dump stamps or cull records, and no card reconciles a milk lot against cash.
+- No milking verb and no permanent-loss readout in the desk. The parlour row says `done/due · missed` (`animals-desk.tsx:1101-1107`), but `missedMilkingFactor` (`dairy-operations.ts:171-177`) and the "a double session cannot repay it" rule never reach the player.
+- SCC is a bare number in a definition list (`dairy-desk.tsx:209-214`) with no band, no mastitis threshold and no link to the mastitis count beside it; `mastitisSccUplift` (`dairy-operations.ts:994-1007`) is computed but not displayed.
+- Milk grade and the discount factors are missing: `milkGrade` (`dairy-operations.ts:757-785`) and `milkAndBlock` (`dairy-operations.ts:786-847`) exist, yet the desk explicitly says the grade and component price are settled at the outlet and not published (`dairy-desk.tsx:1148-1151`).
+- The cooler capacity the observation carries (`coolerCapacityCPerTick`, `observe.ts:1444`) is never shown, so "the cooler is too small for this heat" cannot be diagnosed before the tank warms.
+- There is no way to dump a load deliberately: the catalog has bind, emergency cool, service and treat (`action-catalog.ts:540-590`) but no dump, even though `tankDumpNotice` (`dairy-operations.ts:689-721`) and the disposal outlet (`dairy-operations.ts:848-860`) exist.
+- Dry-off is a catalog verb (`action-catalog.ts:1001-1009`) with a milk-forgone/feed-saved preview promised in its description, but the Dairy desk has no dry-off clock, no days-in-milk row and no rebreeding window.
+- One high-SCC cow's effect on the commingled tank is invisible; the desk only notes that per-herd attribution is unavailable (`animals-desk.tsx:1136-1139`).
+- The tank gauge is a single reading with no trend (`animals-desk.tsx:978-1030`), so a warming curve is visible only as a number that changed since the last turn.
+- Dumped-lot history and year-boundary records are absent; the History tab only lists current linked records (`animals-desk.tsx:2022-2028`).
 
 ## Proposed UX
 
-- **Entry:** Animals desk -> Dairy tab -> Milk room. It already exists; keep it as the home and add depth rather than a second page.
-- **Tank card:** temperature with the teaching band, a 24-hour trend line, cooler capacity, spoilage share, the dump threshold, active holds, and one primary action ("Service cooler", "Emergency cool", "Dump load") chosen by engine state. The display-only disclaimer stays next to the number.
-- **Milking card:** sessions due today, the last session, and a permanent-loss row ("2 missed sessions: -30% yield, not recoverable"). A double session is explicitly labelled as not repaying it.
-- **Component card:** fat and protein, SCC band, grade, and each discount factor with its cause, all labelled estimate or settled. The collection-time reading is visually separate from the settlement.
-- **Health board:** mastitis cases with severity, the treatment log, withdrawal countdown, HPAI hold, and a commingled-tank note naming contributing herds.
-- **Dry-off and rebreeding card:** days in milk, dry date, next breeding window, and a Dry off action with its condition cost.
-- **Milk sale gate:** price with discount lines, refusal code in plain words, release path, and a "estimate until buyer settles" label. A refused load keeps the lot selected.
-- **Primary flow:** Milk room -> notice the tank band and the milking row -> open the tank card -> service or dump with a cost preview -> confirm -> watch the temperature settle and the journal line post -> return to the herd with the hold still visible.
+- **Entry:** Dairy desk -> the milk-room summary -> one herd card -> tank. The summary chips (dumping, cooler down, withdrawal) already exist (`dairy-desk.tsx:313-347`); each chip should jump to its herd.
+- **Tank hero:** one big head-weighted temperature, the safe band in words, the dump threshold, the cooler state and capacity, and the active hold - with the gauge's marks kept as ticks (`animals-desk.tsx:998-1027`).
+- **Milking card:** sessions due today, the last session, and the permanent yield loss already taken, in percent and units, with a "Milk now" button.
+- **Component card:** fat and protein with their test date, SCC as a banded scale with the mastitis threshold, the grade estimate, and each discount factor with its cause.
+- **Health board:** mastitis cases, the treatment log, the withdrawal countdown, and a treatment preview that states withdrawal days and litres to be discarded.
+- **Dry-off card:** days in milk, the dry date, the next breeding window, and a dry-off preview comparing milk forgone with feed saved.
+- **Dump flow:** a confirm dialog showing litres x price lost now against the refused-load discount later, ending on a receipt that keeps the dumped lot's history.
+- **Sale gate:** keep the ordered gate (`dairy-plan.ts:398-460`); turn the remedy strings into buttons and keep a refused load's temperature and release action on screen.
+- **Receipt:** the milk ticket shows litres, grade, discount and cash; the dump receipt shows litres and dollars lost.
 
 ## Data and server needs
 
-- Carry `scc`, `mastitisCases` and `milkingsPerDay` (or session state) into `DairyHerdRow` from the herd observation or a dairy detail projection (`dairy-plan.ts:74-88`).
-- Publish the tank's contributing herd ids and a `tankId` so the shared tank is attributable (`observe-views.ts:3484-3487`).
-- Add dump threshold, dump cause and hold state to the dairy projection; the engine already owns them.
-- Project milk grade, component tests and the discount factors with estimate/settled labels from the dairy operations model (`dairy-operations.ts`).
-- Expose the dry-off and rebreeding clocks as persisted fields, not only lactation day (`dairy-desk.tsx:175-180`).
-- Surface the milk sale gate's refusal code and release tool in the milk lot view.
+- Publish per-session milk yield and the cumulative missed-session loss from `missedMilkingFactor` and `dailyMilkKg` (`dairy-operations.ts:156-177`) to the parlour projection.
+- Add SCC band, mastitis threshold, grade estimate and discount factors from `milkGrade`/`milkAndBlock` (`dairy-operations.ts:757-847`) to the dairy desk view.
+- Include cooler capacity and spoilage share from the herd observation and `milkSpoilageShare` (`dairy-operations.ts:722-743`) beside the tank temperature.
+- Add a dump-load route with the loss preview, reusing `tankDumpNotice` (`dairy-operations.ts:689-721`).
+- Publish the dry-off clock and rebreeding window on the herd row, not only as a tool input.
+- Keep the autonomy label on the desk; `farm-summary.tsx:305` already renders `Guided Farm · <autonomy>`.
 
 ## Accessibility
 
-- Keyboard: Dairy tab -> Milk room -> tank card -> action -> confirm; the shared action dialog traps focus (`action-dialog.tsx:64`).
-- The gauge exposes `aria-valuetext`; the band label is always text as well as tone (`game-ui.tsx:76-81`, `dairy-plan.ts:29-41`).
-- Units in °C, kg, L, days and dollars, tabular figures (`dairy-desk.tsx:157-160`).
-- Reduced motion: the tank needle and trend settle instantly; a dump is a static notice, never a flashing alarm.
-- Colour-blind path: cool/warm/critical keep their words; no meaning relies on the progress accent alone.
+- The tank gauge already exposes its marks in the accessible name (`animals-desk.tsx:1005-1021`); keep the numeric value and band words as text, never colour only.
+- Numbers carry kg, L, °C, days and dollars with `tabular-nums` (`dairy-desk.tsx:178-255`).
+- The bulk-tank temperature is read-only; no control may let the player type it (`action-catalog.ts:552-570`).
+- Action buttons are `size="sm"` at 28 px (`button.tsx:25`), below the 44 px target for milk, dump and cooler service.
+- At 360 px the tank card and the sale gate must stack without horizontal scroll; the current two-column definition list (`dairy-desk.tsx:178`) needs a one-column fallback.
+- Reduced motion: the tank gauge settles instantly; no flashing on a mastitis or dump event; sound is opt-in for the cooling hum.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** cows must be milked on schedule, a tank must stay cold, and treated milk has a withdrawal.
-- **Likely misconception:** "a missed milking can be made up later." The milking card shows the loss already taken, and a double session does not restore it.
+- **Likely misconception:** "a missed milking can be made up later." The milking card must show the loss already taken, because a double session does not restore it.
 - **First success:** one full day of on-time milking with the tank holding in the safe band.
 - **Teaching order:** milking cadence -> tank temperature -> SCC and mastitis -> treatment and withdrawal -> milk hold -> dry-off -> cull and replace.
 - **Safe practice:** practice mode; a treatment is previewed with its withdrawal; a dump is previewed with its loss.
 
 ## Usability risks
 
-- **Warm milk is sold before it dumps** - prevention: the tank card shows the trend and the dump threshold, and the sell action is blocked at the gate; recovery: dump, service the cooler, retry.
-- **A withdrawal block reads as a bug** - prevention: the sell button names the product and days remaining; recovery: a link straight to the health board countdown.
+- **Warm milk is sold before it dumps** - prevention: the tank card shows the temperature trend and the dump threshold, and the sell action is blocked at the gate; recovery: dump, service the cooler, then retry.
+- **A withdrawal block reads as a bug** - prevention: the sell button names the product and the days remaining; recovery: link to the health board countdown.
 - **A missed milking is assumed recoverable** - prevention: the milking card shows the permanent loss; recovery: restore the cadence, but the loss stays on the record.
-- **Trust risk: SCC and grade are estimates until the buyer settles** - prevention: label the collection-time reading separately from settlement; recovery: the milk ticket shows the final grade and discount.
+- **Trust risk: SCC and grade are estimates until the buyer settles** - prevention: label the collection-time reading separately from the settlement; recovery: the milk ticket shows the final grade and discount.
+- **A dump is one tap away from an accidental loss** - prevention: the dump dialog shows the litres and their value and needs an explicit confirm; recovery: the receipt records the dumped lot and the history keeps it.
+- **A not-yet-milked day reads as zero yield** - prevention: the card distinguishes "not milked yet" from a settled 0 kg; recovery: the milk action clears it and the yield posts on the receipt.
 
 ## Emotional experience and pacing
 
@@ -103,7 +106,7 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 ## Juice and feedback moments
 
 - **Clean milking** (level 1): the milk level rises and the tank temperature holds; reduced motion: static fill; sound: none.
-- **Tank cooling** (level 2): the needle settles into the safe band; reduced motion: final number; sound: soft hum, opt-in.
+- **Tank cooling** (level 2): the temperature needle settles into the safe band; reduced motion: final number; sound: soft hum, opt-in.
 - **Load settles** (level 3): grade, litres and discount land on one ticket; reduced motion: final ticket; sound: quiet chime, opt-in.
 - **Dump** (level 2): the tank empties with a sober notice, never a celebration; reduced motion: static notice; sound: one low note.
 
@@ -125,26 +128,14 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - [ ] A held or warm load is refused or discounted at every milk outlet.
 - [ ] Dry-off and rebreeding read persisted clocks and cannot be skipped for free.
 - [ ] A replacement cow inherits no phantom premium from the culled cow.
+- [ ] The treatment dialog shows the product, the withdrawal days and the milk to be discarded before confirm.
+- [ ] The milk ticket receipt shows litres, grade, discount and cash, and a refusal keeps the temperature and the release action on screen.
+- [ ] Tank temperature is a read-only engine value with its unit and band; no control lets the player type it.
+- [ ] The dairy page at 360 px has no horizontal overflow and 44 px action targets.
+- [ ] Axe reports no serious/critical violations with the treatment and dump dialogs open.
 
 ## Core dependencies (out of scope)
 
 - Milk yield, SCC uplift, spoilage and tank temperature are engine calibration; the UI displays them.
 - Milk grade, settlement multipliers and hold rules are engine/catalog truth.
 - Settlement, dump share and NAV are engine settlement; the UI reconciles but never recomputes.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
-- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
-- **Still open:**
-  - `DAIRY_KEY` deliberately matches `scc`, `mastitisCases` and `milkingsPerDay` (`dairy-plan.ts:102-103`), but `DairyHerdRow` has no such fields, so the desk filters dairy herds by data it then discards (`dairy-plan.ts:74-88`). The most important milk-quality numbers never reach the player.
-  - The tank is farm-level, not herd-level: `bulkTankObservation(dairyHerds)` aggregates every dairy herd (`observe-views.ts:3484-3487`), and each `HerdMilkRoom` repeats the same tank temperature. A student cannot tell which cow contaminated the shared tank.
-  - `dumpShareText` shows a percentage but no dump threshold, no cause, no countdown and no Dump button (`dairy-desk.tsx:53-58`); the dump action exists only as an engine/tool path.
-  - The tank gauge is a current reading with no trend. `MetricGauge` has no history, so heat-leak (the compounding mechanic) is invisible until it is critical (`game-ui.tsx:45-84`).
-  - No milking card exists, so the 15%-per-miss permanent loss - the prompt's central misconception - is neither shown nor taught.
-  - The dairy page shows lactation day and calving due but has no dry-off or rebreeding action (`dairy-desk.tsx:164-195`, `action-catalog.ts:301-352`); a cow past 305 days has no guided remedy.
-  - Milk price, grade and component discounts are absent by design of the observation (`dairy-plan.ts:205-210` comments that no milk price is invented), but nothing tells the player that either; the sale is a generic form.
-  - Withdrawal is the only hold: `withdrawalActive` (`dairy-plan.ts:52-67`) never sees a reportable-screen milk hold, which the prompt treats as a first-class state.
-  - Nothing in the desk reads prior-year lactation, dump stamps or cull records, and no card reconciles a milk lot against cash.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

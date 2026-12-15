@@ -4,96 +4,101 @@
 
 ## Verdict
 
-**Partially supported** - loader, attachment records, structure condition readouts and the infrastructure repair tools all exist, but no screen joins them into a construct job with an attachment requirement, a structure-repair preview or a spoilage consequence, so the handyman loop has no shape.
+**Partially supported** - the loader bay makes attachments a real mounted state and the Storage desk surfaces structure condition with a repair action, but there is no construct job in Guided Farm, no job preview naming the required attachment, and no structure resale or spoilage multiplier, so the "repair the bin before the grain spoils" loop is only half visible.
 
 ## What the prompt asks for
 
 - Acquire and run a loader for `construct` work that restores structures.
-- Make attachment configuration real: bucket, blade and forks are states, not labels.
+- Make attachment configuration real: bucket, blade or forks are states, not labels.
 - Show the value: structure condition and resale restored, spoilage avoided.
 - Distinguish repairing the loader from repairing a structure.
 - Keep wear, fuel, service and resale visible on a modest machine.
-- Guided Farm: a Structures card with condition bars and a Repair suggestion, plus a Loader card in Holdings.
-- Manual: construct work orders, attachment configuration, structure repair dialog, refuel, repair, auction.
+- Guided Farm: a Structures card with condition bars and a "Repair" suggestion when a bin or shed drops, plus a Loader card in Holdings.
+- Manual: construct work orders, attachment configuration, structure repair dialog, refuel, repair and auction.
 - AI cockpit: attachment changes, construct jobs, structure condition before/after and the spoilage consequence.
-- Core loop: notice an amber structure and spoilage risk, choose attachment and construct order, confirm hours/fuel/wear/expected condition, see condition rise and spoilage fall, then continue or park and service.
-- Failure handling: wrong attachment blocked with a one-click switch, missing materials with a purchase link, grounded site with a wait forecast, loader breakdown with a contractor fallback, storm damage over the cap explained, and a rejected job rolling back.
-- Accessibility: condition bars with numbers, spoilage risk as text+icon, keyboard path, explicit attachment names, static bars under reduced motion.
+- Deal before commitment: the construct-job preview shows hours, fuel, wear, materials and expected condition gain, with resale before and after; the repair dialog shows its materials-plus-labour quote against current condition.
+- Receipt in the dialog: a finished repair ends on a stage pairing condition gained with the spoilage multiplier change and loader hours booked, with `Repair another structure`.
+- Failure recovery: wrong attachment blocked with a one-click switch, missing materials with a purchase link, grounded site with a wait forecast, loader breakdown with repair/lay-up/contractor, storm damage over the cap explained, rejected job rolls back without restoring condition for free.
+- Accessibility: condition bars with numbers, spoilage risk as text + icon, keyboard path from structure list to preview to confirm, explicit attachment names, reduced-motion static bars, 360 px stacking.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Loader available and listed | partial | partial | partial | Generic machinery list and dossier (`equipment-desk.tsx:641-692,758-1264`); catalog entry (`equipment.json:412-440`) |
-| Shop card: $30,000 / $15,750 / $675, available now | no | no | no | Generic Equipment shop button (`shop-dialog.tsx:124-133`) |
-| Loader card: 70 L tank, 5 L/h, attachment chip | no | partial | no | Raw fields in dossier (`equipment-desk.tsx:728-752`); `attachmentId` in `MachineView` (`protocol.ts:1034`) |
-| Structure list with condition, resale, spoilage | no | partial | no | Structure cards with condition and risk badges in Storage (`storage-desk.tsx:319-361`); no spoilage multiplier or Repair button |
-| Attachment configuration as a state | no | partial | no | `configure_machine` attaches an implement/header (`machinery-configure.ts:37-45`); attachment records appear in the fleet and parts table (`equipment-desk.tsx:668-684,1076-1143`) |
-| Wrong attachment blocked with "Switch to forks" | no | no | no | Engine validates capability; no UI refusal with the switch inside it |
-| Construct job preview: hours, fuel, wear, materials, condition gain | no | no | no | `start_work_order` is a generic form; no preview component |
-| Repair structure dialog with damage breakdown and storm cap | no | no | no | `repair_infrastructure_asset` exists (`infrastructure.ts:274-343`); no dialog reads it |
-| Spoilage consequence in plain words | partial | partial | no | Forage-lot heating/combustion badges (`equipment-desk.tsx:1488-1524`); wet-holding/holding windows (`storage-desk.tsx:376-447`); engine step is 0.25 per failed bin, capped at 2x (`infrastructure-assets.ts:1184-1227`) |
-| Repair loader vs repair structure clearly distinct | partial | partial | no | `repair_machine` (`action-catalog.ts:520-525`) vs `repair_infrastructure_asset` (`infrastructure.ts:274-343`); no shared screen with distinct verbs |
-| Grounded site reason and wait forecast | partial | no | no | Field trafficability warnings only when a field is linked (`equipment-desk.tsx:866-899`; `machine-dossier.ts:1171-1183`) |
-| Loader breakdown with structures waiting | partial | partial | no | Down badge per machine (`equipment-desk.tsx:233-274`); no waiting-structure context |
-| Auction net and NAV preview | no | partial | no | Dependents only (`equipment-desk.tsx:1281-1322`; `machine-dossier.ts:639-696`) |
+| Buy/lease the loader (0-day lead) | partial | partial | no | Dealer row with tier, price, used, lease and "available now" (`shop-dialog.tsx:246-311`); no construct capability or attachment bundle on the card |
+| Attachment configuration as state | partial | yes | no | Loader bay with Bucket/Blade/Forks slots, Mounted badge, per-attachment condition and a Mount action (`equipment-desk.tsx:2051-2195`); `configure_machine` binds the attachment and charges switch time (`machinery-configure.ts:37-42,595-640`) |
+| Switch cost quoted before confirming | partial | partial | no | The bay says the configure action quotes switch hours and travel (`equipment-desk.tsx:2106-2111`); the 0.5 h figure is not on the card |
+| Structures card with condition bars and Repair suggestion | partial | partial | no | Storage desk structure list with capacity gauge, condition %, prep freshness, storm damage and risk flags (`storage-desk.tsx:653-737`); repair action only when a tool is available (`:623-625,447-451`) |
+| Structure resale and spoilage multiplier shown | no | no | no | `StorageStructureView` publishes condition, capacity, storm damage, flood protection, prep freshness and enabling tool - no resale or spoilage multiplier (`protocol.ts:1455-1472`) |
+| Construct job preview: attachment, hours, fuel, wear, materials, condition gain | no | partial | no | No construct entry in the guided catalog; `construct` is a work-order operation (`registry-work-orders.ts:404-461`) reachable only through the Manual `start_work_order` specialist form; the action dialog previews generically (`action-dialog.tsx:457-511`) |
+| Repair loader vs repair structure are clearly different | partial | partial | no | Loader repair lives in Equipment (`equipment-desk.tsx:1758-1791`), structure repair in Storage (`storage-desk.tsx:447-451`); no cross-link and both read as "Repair" |
+| Blocked job explains why and offers a next step | partial | partial | no | Engine blocks wrong attachment, materials and site conditions; the generic error path shows server field errors (`action-dialog.tsx:520-537`) but no "Switch to forks" or purchase link in context |
+| Auction preview with net cash and NAV | partial | partial | no | Resale/book value in the loader dossier (`equipment-desk.tsx:1428-1490`); auction check lists dependants only (`:1998-2039`) |
+| State persists across save and year boundary | yes | yes | yes | Machines and structures are persisted session state (`observation.ts:3639-3786`) |
 
-Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
+Legend: yes = the mode exposes the task end to end; partial = an action or readout exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- There is no Structures card with a Repair suggestion. Structure condition and risk badges live inside Storage (`storage-desk.tsx:319-361`), while the repair capability is a separate tool (`infrastructure.ts:274-343`) that no screen presents as a suggestion.
-- Attachment state is data, not interaction: `attachmentId` is projected (`protocol.ts:1034`), attachment records are listed (`equipment-desk.tsx:1076-1143`), and `configure_machine` can switch them (`machinery-configure.ts:37-45`), but there is no attachment chip with a 0.5 h switch cost and no "Switch to forks" refusal.
-- No construct job preview: hours, fuel, wear, materials and expected condition gain are not shown before a work order is started; `start_work_order` is a generic form.
-- No structure repair dialog: the damage breakdown, storm-damage cap, materials, labour, loader hours and resulting condition/resale have no surface, even though `repair_infrastructure_asset` returns a condition and cost (`infrastructure.ts:274-343`).
-- Spoilage is shown as scattered risk badges (`storage-desk.tsx:349-357`; `equipment-desk.tsx:1508-1516`) and never as the plain sentence "each failed structure adds 0.25 spoilage, up to 2x" that the engine implements (`infrastructure-assets.ts:1192-1227`).
-- Loader repair and structure repair read as the same kind of action because both appear as generic tool buttons; the prompt's "Repair loader" vs "Repair structure" distinction is not in the copy or icons.
-- Grounded-site handling exists only for fields (`machine-dossier.ts:1171-1183`), not for structure sites.
-- A loader breakdown has no waiting-structure view: no list of jobs blocked, no contractor fallback line, no repair/parts status beyond the generic dossier.
+- No construct job in Guided Farm: `action-catalog.ts` has no construct entry, so `start_work_order operation=construct` is a Manual-only specialist form (`registry-work-orders.ts:404-461`).
+- No job preview naming the required attachment; the loader bay's slots are the hardcoded words Bucket/Blade/Forks (`equipment-desk.tsx:2071-2075`), not job-fit names like "Forks - for structure repair".
+- Attachment identity leaks as raw ids: the mounted id (`equipment-desk.tsx:2103`) and the attachment id in mono (`:2147`) are shown instead of a friendly name.
+- Structure resale is not published (`protocol.ts:1455-1472`), so "resale restored" cannot be shown before or after.
+- No spoilage multiplier: the structure only carries boolean risk flags (`protocol.ts:1463-1467`), while the lot carries `storageLossPct`, wet hours and mycotoxin risk (`:1474-1513`); the "each failed structure adds 0.25 spoilage" claim has no surface.
+- A raw enabling tool name is printed on the structure detail (`storage-desk.tsx:445`) - a direct violation of the no-raw-tool-name rule.
+- The repair receipt is generic (`action-dialog.tsx:883-982`); it never pairs condition gained with spoilage change and loader hours.
+- No cross-link between the two repair dialogs, so the loader/structure confusion is only prevented by desk location.
+- The loader's rated load and suitable construct tasks (`ratedLoadT`, `suitableConstructTasks` in `equipment.json`; engine use in `machine-capability.ts:443-474`) are never shown.
+- Auction remains blind to hammer, commission, transport and net (`equipment-desk.tsx:1998-2039`).
 
 ## Proposed UX
 
-- **Structures card** (Equipment desk and a Field/Storage cross-link): one row per bin, shed and silo with a condition bar and number, resale value, spoilage multiplier, stored-grain exposure and a `Repair` button. A summary reads "2 structures under 60% - each failed structure adds 0.25 spoilage (now 1.25x, cap 2x)" with an amber grain icon.
-- **Loader card** in Holdings: condition ring, hours, 70 L tank with fuel gauge, 5 L/h, service countdown, attachment chip (`Forks`), bound construct jobs and resale value.
-- **Attachment control** on the loader card: bucket/blade/forks segmented buttons with the job each suits, a `0.5 h switch` time note and the current binding state.
-- **Construct job preview**: required attachment (with the one-click `Switch to forks (0.5 h)` inside a mismatch refusal), materials with quantity and purchase link, hours, fuel, wear, and expected condition gain. A grounded site shows the reason and the next workable forecast.
-- **Structure repair dialog**: a damage breakdown (storm damage over the cap is a separate explained row), materials, labour, loader hours, resulting condition and resale. The verb is `Repair structure`; a link to `Repair loader` (and back) keeps the two dialogs distinct.
-- **Post-job result strip**: condition before -> after, resale before -> after, spoilage before -> after, hours/fuel/wear booked.
-- **Loader breakdown state**: a banner that names the blocked structures and offers `Repair loader`, `Book contractor` or `Wait`.
-- **Primary flow:** amber structure -> Structures card -> Repair -> job preview (attachment/materials) -> confirm -> result strip -> next structure or park and service.
+- **Structures card** in Holdings: bin, shed and silo rows with a condition bar and number, resale value, spoilage multiplier, and a `Repair` suggestion when condition drops. A failing bin leads with its grain risk in plain words.
+- **Construct job wizard**: pick the structure -> pick the job (repair, grade, clean) -> attachment fit row with a one-click `Switch to forks` and the 0.5 h cost shown -> preview (hours, fuel, wear, materials, expected condition gain, resale before/after, spoilage before/after) -> confirm -> receipt.
+- **Attachment picker** named by job fit ("Forks - for structure repair", "Bucket - for material moving", "Blade - for grading") with the current attachment chip beside it, and the construct preview's required-attachment row updating to match.
+- **Structure repair dialog**: damage breakdown with the storm cap, materials, labour, loader hours, resulting condition, resale and spoilage multiplier - the quote against the structure's current condition.
+- **Loader card**: condition, hours, 70 L tank, fuel, service countdown, mounted attachment chip, rated load and supported tasks.
+- **Two clearly different verbs and cards**: `Repair loader` in Equipment and `Repair structure` in Storage, each naming its cost and linking to the other.
+- **Repair receipt**: condition gained, spoilage multiplier change, loader hours booked, materials spent, with `Repair another structure`.
+- **Auction card**: hammer, commission, transport, lien and net before listing.
+- Primary flow: amber bin -> Structures card -> Repair -> attachment fit -> preview -> confirm -> receipt -> next structure or service the loader.
 
 ## Data and server needs
 
-- Extend `EquipmentDeskView` (`protocol.ts:994-997`) with a `structures` slice: id, kind, condition, resale, failed, spoilage contribution and stored-grain exposure, sourced from infrastructure assets and projected like `get_structure_status`/`get_bin_safety_status` (`infrastructure.ts:448-520`).
-- Extend `MachineView` (`protocol.ts:1018-1053`) with attachment options, current attachment, switch hours and the construct capabilities each attachment supports.
-- Add a typed `ConstructJobView`: required attachment, materials on hand versus needed, hours, fuel, wear, expected condition gain and site grounding forecast, fed by the `start_work_order` dry run.
-- Add a `StructureRepairView`: damage breakdown, storm cap amount, materials, labour, loader hours, condition/resale after, from `repair_infrastructure_asset` (`infrastructure.ts:274-343`).
-- Project the spoilage factor or its inputs (`failedStorageSpoilageFactor`, `infrastructure-assets.ts:1192-1227`) so the UI never re-derives 0.25 per bin in the client.
-- Add named preview details for `configure_machine`, `start_work_order`, `repair_infrastructure_asset` and `refuel`; keep seed redaction in `observation.ts`.
-- No new route: the session context and existing operations tools carry the data (`sessions.ts:40-178`).
+- Project structure resale value and spoilage multiplier into `StorageStructureView` (`protocol.ts:1455-1472`), so before/after numbers are engine values, not UI guesses.
+- Project a typed construct preview: required attachment, hours, fuel, wear, materials, expected condition gain, resale and spoilage before/after.
+- Publish attachment job-fit labels and switch hours/travel on the loader card, and require the attachment capability in the preview (`machinery-configure.ts:139-243`).
+- Return blocked reasons as structured data (wrong attachment with the suggested one, missing materials with quantity, grounded site with a wait forecast) so the dialog can offer the next step.
+- Replace the raw enabling tool on the structure detail with a player verb and a button (`storage-desk.tsx:445`).
+- Project the loader's rated load and suitable construct tasks from the catalog.
+- Project the dealer auction quote (hammer, commission, transport, lien, net) into the listing preview.
+- No new route: structures, machines and infrastructure already flow through the session context; keep seed redaction in `observation.ts`.
 
 ## Accessibility
 
-- Condition bars always carry the number ("Condition 42%"), and spoilage risk pairs icon and text.
-- Attachment names are explicit words in the control, not icon-only; the selected state is `aria-pressed`.
-- Keyboard path: Structures card -> structure row -> repair preview -> materials -> confirm; the loader card and attachment switch are reachable in the same tab order.
-- Reduced motion keeps bars static and updates numbers only.
-- Units are explicit (h, L, L/h, %, $); tabular numbers and AA contrast.
+- The structure list is a table with row actions; Enter opens the job preview, Tab reaches attachment, materials and Confirm, and Escape returns from either repair dialog to the structure list with focus on the row.
+- Condition bars expose their numeric percentage as text, and spoilage risk is text + icon, never colour alone.
+- At 360 px the structure cards stack with no horizontal overflow; 44 px targets on Repair and the attachment picker.
+- Attachment names are explicit words, not ids; reduced motion keeps bars static (`global.css:216`).
+- Axe-clean for serious/critical violations in both repair dialogs.
+- Keyboard users can switch attachments from inside a blocked preview without losing the staged job.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows structures (bin, shed, silo) have condition and that poor condition risks stored grain.
-- **Likely misconception:** repairing the loader fixes the building. The two dialogs must look clearly different: the loader spends machine hours and fuel; the structure spends materials and restores condition and resale.
+- **Prerequisites:** the student knows structures (bin, shed, silo) have condition and that poor condition risks the grain stored in them.
+- **Likely misconception:** repairing the loader fixes the building. The loader is the tool; the structure repair spends materials and restores the structure's condition and resale, so the two dialogs must look clearly different.
 - **First success:** switch to forks, repair one amber bin, and watch its condition bar and spoilage multiplier improve.
-- **Teaching order:** structure condition and spoilage risk -> attachment for the job -> construct preview -> structure repair vs loader repair -> maintenance planning.
-- **Safe practice:** a rejected job rolls back without restoring condition for free, and switching to the right attachment is one click.
+- **Teaching order:** structure condition and spoilage risk, attachment for the job, construct job preview, structure repair versus loader repair, then maintenance planning.
+- **Safe practice:** a rejected job rolls back without restoring condition for free, and the swap to the right attachment is one click.
 
 ## Usability risks
 
 - **Confusing loader repair with structure repair** - prevention: separate cards, icons and verbs ("Repair loader" vs "Repair structure"), each naming its cost; recovery: each dialog links to the other.
-- **Running a construct job with the wrong attachment** - prevention: the mismatch is blocked with "Switch to forks"; recovery: the one-click switch sits inside the refusal.
-- **Ignoring the spoilage multiplier on a failing bin** - prevention: the structure list shows condition, resale and spoilage together in plain words; recovery: the bin row prioritizes Repair.
+- **Running a construct job with the wrong attachment** - prevention: the mismatch is blocked with "Switch to forks"; recovery: the one-click switch is inside the refusal.
+- **Ignoring the spoilage multiplier on a failing bin** - prevention: the structure card shows condition, resale and spoilage together in plain words; recovery: the bin card prioritises repair.
 - **Expecting storm-damage repair to restore everything** - prevention: the damage breakdown shows the storm cap; recovery: the dialog explains what can and cannot be restored.
+- **A missing condition or resale value reading as zero** - prevention: unpublished figures say "not published" and a bar with no data is hatched, not empty; recovery: the structure record says where the value comes from.
+- **A repair button greyed out with no visible cause** - prevention: a blocked Repair names the cause in the row ("missing 12 boards - buy materials", "site frozen"); recovery: the dialog links to the purchase or the wait forecast.
 
 ## Emotional experience and pacing
 
@@ -104,10 +109,10 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 
 ## Juice and feedback moments
 
-- **Structure repaired** (level 2): the condition bar rises and the spoilage multiplier ticks down; reduced motion: final values; sound: wrench clank, opt-in.
+- **Structure repaired** (level 2): the condition bar rises and the spoilage multiplier ticks down to its settled value; reduced motion: final values; sound: wrench clank, opt-in.
 - **Attachment switch** (level 1): the attachment chip swaps with the 0.5 h cost shown; reduced motion: chip updates; sound: none.
-- **Spoilage warning** (level 1): an amber grain icon on the structure card; reduced motion: static icon; sound: none.
-- **Auction preview** (level 1): hammer, commission, transport and net settle in order; reduced motion: same; sound: none.
+- **Spoilage warning** (level 1): an amber grain icon on the structure card using `fb-pulse-dot`; reduced motion: static icon; sound: none.
+- **Auction preview** (level 1): hammer, commission, transport and net settle in order; reduced motion: same order, no motion; sound: none.
 
 ## Open questions
 
@@ -117,33 +122,23 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 
 ## Acceptance criteria
 
-- [ ] A student can repair a structure with the loader without reading JSON.
+- [ ] A student can complete the core task without reading JSON or a tool name.
+- [ ] Every expensive or irreversible action has a preview and a confirmation.
+- [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] Attachment state is required and visible.
 - [ ] Structure condition, resale and spoilage consequences update visibly after repair.
 - [ ] Repairing the loader and repairing a structure are clearly different actions.
 - [ ] Grounded or under-resourced jobs are blocked with a next step.
 - [ ] Auction preview shows net cash and NAV.
-- [ ] Loader and structure state persist across save and year boundary.
+- [ ] No raw tool name, JSON or machine id appears; attachments are named by job fit and the structure is a labelled card.
+- [ ] The job preview shows hours, fuel, materials and expected condition gain before confirming, with estimates labelled.
+- [ ] A missing condition or resale value is stated as not published, never drawn as zero.
+- [ ] A blocked Repair shows its reason in the row, and the repair ends in a receipt pairing condition gained with spoilage change.
+- [ ] At 360 px the structure cards have no horizontal overflow and axe is clean in both repair dialogs.
 
 ## Core dependencies (out of scope)
 
-- Structure condition, storm-damage cap, spoilage contributions and resale are server-side (`infrastructure-assets.ts:1184-1227`).
-- Construct work-order binding and attachment effects are engine mechanics (`machinery-configure.ts:37-45`).
+- Structure condition, storm-damage cap, spoilage contributions and resale are server-side.
+- Construct work-order binding and attachment effects are engine mechanics (`registry-work-orders.ts:404-461`; `machine-capability.ts:443-474`).
 - Auction settlement and lien rules are core.
-- The loader's zero-day lead and used condition are catalog facts (`equipment.json:412-440`).
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
-  - loader bay
-- **Still open** (this report's own Gaps):
-  - There is no Structures card with a Repair suggestion. Structure condition and risk badges live inside Storage (`storage-desk.tsx:319-361`), while the repair capability is a separate tool (`infrastructure.ts:274-343`) that no screen presents as a suggestion. - still open
-  - Attachment state is data, not interaction: `attachmentId` is projected (`protocol.ts:1034`), attachment records are listed (`equipment-desk.tsx:1076-1143`), and `configure_machine` can switch them (`machinery-configure.ts:37-45`), but there is no attachment chip with a 0.5 h switch cost and no "Switch to forks" refusal. - still open
-  - No construct job preview: hours, fuel, wear, materials and expected condition gain are not shown before a work order is started; `start_work_order` is a generic form. - still open
-  - No structure repair dialog: the damage breakdown, storm-damage cap, materials, labour, loader hours and resulting condition/resale have no surface, even though `repair_infrastructure_asset` returns a condition and cost (`infrastructure.ts:274-343`). - _likely addressed - verify_ (wave: "loader bay")
-  - Spoilage is shown as scattered risk badges (`storage-desk.tsx:349-357`; `equipment-desk.tsx:1508-1516`) and never as the plain sentence "each failed structure adds 0.25 spoilage, up to 2x" that the engine implements (`infrastructure-assets.ts:1192-1227`). - still open
-  - Loader repair and structure repair read as the same kind of action because both appear as generic tool buttons; the prompt's "Repair loader" vs "Repair structure" distinction is not in the copy or icons. - _likely addressed - verify_ (wave: "loader bay")
-  - Grounded-site handling exists only for fields (`machine-dossier.ts:1171-1183`), not for structure sites. - still open
-  - A loader breakdown has no waiting-structure view: no list of jobs blocked, no contractor fallback line, no repair/parts status beyond the generic dossier. - _likely addressed - verify_ (wave: "loader bay")
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- The loader's zero-day lead and used condition are catalog facts (`equipment.json`).

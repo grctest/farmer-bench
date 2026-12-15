@@ -159,6 +159,32 @@ describe('NEW-01 parlor session release', () => {
     expect(result.state).toBe(state);
   });
 
+  test('positive: the owner milks when hired hands exist but no milker is ready', () => {
+    const base = withParlor();
+    const state = {
+      ...base,
+      labour: {
+        ...base.labour,
+        workers: [
+          ...(base.labour?.workers ?? []),
+          {
+            id: 'W-HAND',
+            role: 'field',
+            skill: 0.8,
+            hourlyWageCents: 1800,
+            shiftHours: 8,
+            fatigue: 0,
+            payAccruedCents: 0,
+            employed: true,
+          },
+        ],
+        wagesPayableCents: base.labour?.wagesPayableCents ?? 0,
+      },
+    };
+    const result = collect(state, { animalIds: ['A-1'] });
+    expect(result.code).toBe('OK');
+  });
+
   test('negative: a persisted full session is never exceeded', () => {
     const base = starter();
     const state = withParlor({

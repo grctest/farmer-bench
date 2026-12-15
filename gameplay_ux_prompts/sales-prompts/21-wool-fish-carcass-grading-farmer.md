@@ -37,6 +37,7 @@ Turn animals into a shelf of graded goods - a fleece with a staple score, a pond
 | Send carcass to processor | Processor card > Deliver | Lot, processor | Accepted, docked or rejected with yield |
 | Compare products | Animal products shelf | Sort by value | Products ranked by realized net |
 | Inspect grade | Lot card > grade badge | - | Grade, yield and what moved them |
+- **Control specificity:** Deliver picks the lot and the processor from lists, each processor row stating its acceptance rules inline; quantity is bounded to the lot, and the delivery slot is a date select defaulting to the next open one - no typed processor id or lot id.
 
 ## Screens and panels
 
@@ -52,6 +53,8 @@ Turn animals into a shelf of graded goods - a fleece with a staple score, a pond
 - **After commitment:** receipt, processor ticket, journal line and updated shelf value.
 - **Warnings:** "This processor rejects live-weight lots", "Yield below 55% - a better-fed carcass would pay more", "This product is not accepted by any current buyer".
 - **Hidden until earned:** grades the player has not produced yet stay as locked hints ("Breed or feed for a finer fleece to reach grade A").
+- **The deal before commitment:** the delivery dialog shows gross weight, expected grade, dressing yield, dockage and net per processor, with acceptance rules on each option, so a rejection is not learned after the truck leaves.
+- **The ticket is the receipt:** the processor result stays in the dialog as the accepted/docked/rejected ticket with its line items and "Deliver another lot"; a rejected lot stays on that stage with its reason attached.
 
 ## Progression and unlocks
 
@@ -79,6 +82,8 @@ Turn animals into a shelf of graded goods - a fleece with a staple score, a pond
 - Units are explicit on every number (lb, kg, head, bu) and never switch silently.
 - Tables offer a plain-language summary above a sortable grid.
 - Reduced motion disables the shearing and filleting animations.
+- At 360 px the processor ticket table stacks into labelled lines with no horizontal overflow, and delivery controls are 44 px.
+- With the delivery dialog open axe reports no serious/critical violations; the accepted/rejected stamp's accessible name is its outcome text, and units (lb, kg, head, bu) are part of every number's name.
 
 ## Player mental model and learnability
 
@@ -93,6 +98,8 @@ Turn animals into a shelf of graded goods - a fleece with a staple score, a pond
 - **Sending a lot a processor rejects** - prevention: the processor card lists acceptance rules before delivery; recovery: the ticket keeps the lot and offers another processor or improvement.
 - **Reading the yield gauge as a price** - prevention: yield is a percent labelled dressing yield, separate from the per-unit price; recovery: the ticket shows gross weight, grade, yield, dockage and net.
 - **Trusting a grade badge with no detail** - prevention: the badge expands to grade, yield and what moved them; recovery: the inspection card links to the animals or pond.
+- **A processor shown as available when it cannot take the lot** - prevention: the option is disabled with the blocking rule in text ("rejects live-weight lots"); recovery: another processor or the holding pen is offered from the same row.
+- **An estimated yield dressed as final** - prevention: a projected dressing yield is marked "(estimate)" with its basis; recovery: the ticket shows the actual yield and any dockage against it.
 
 ## Emotional experience and pacing
 
@@ -123,6 +130,11 @@ Turn animals into a shelf of graded goods - a fleece with a staple score, a pond
 - [ ] Unit of measure is shown consistently through the whole flow.
 - [ ] The player can compare the same product across buyers before committing.
 - [ ] The result appears in the journal and inbox and links back to the lot.
+- [ ] Every product, grade and unit on the shelf exists in the catalog and can be sold somewhere; no placeholder product or grade path is shown.
+- [ ] The delivery dialog states each processor's acceptance rule and the deal (weight, grade, yield, dockage, net) before Confirm, and ends in the ticket receipt.
+- [ ] Yield is labelled as a percent with its basis and marked as an estimate when projected; a lot with no grade reads "not graded".
+- [ ] At 360 px the processor ticket has no horizontal overflow, targets are 44 px, and axe is clean with the delivery dialog open.
+- [ ] A test names that the receipt net equals the processor ticket total.
 
 ## Core dependencies (out of scope)
 

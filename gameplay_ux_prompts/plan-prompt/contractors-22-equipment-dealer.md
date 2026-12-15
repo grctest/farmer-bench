@@ -44,6 +44,10 @@ The student walks into a machinery dealership where the salesperson is friendly,
 | Cancel or relist | Order tracker → Manage | Order, reason | Cancellation terms, auction or relist fee and refund preview |
 | Sell at auction | Auction tab | Machine, reserve | Expected range, fees and net proceeds |
 
+- **Quote builder controls:** machine is a picker of showroom cards; options and kit are checkboxes with a dollar delta each; the down payment is a bounded whole-dollar number (0 to the machine price, step 500) and the term a select of the offered terms; every line shows its unit and the total updates live.
+- **Pickers over ids:** machines, orders and fault codes are chosen by name and tier ("Row-crop combine, Tier 2, used - 1,420 hours"), with the machine id only in a hover title.
+- **Money formatting:** price, fees, payments and interest are dollars with grouped digits; the rate is labelled "% APR" and the reserve is a dollar number with the expected range shown beside it.
+
 ## Screens and panels
 
 - **Dealer showroom.** New and used machine cards with price, tier, lead time, condition, hours and a short "good for" line.
@@ -64,6 +68,8 @@ The student walks into a machinery dealership where the salesperson is friendly,
 - A late delivery is visible as a missed work window with the cost of hiring a contractor as an alternative.
 - Auction/relist fees are shown before the player lists or cancels, never as a surprise deduction.
 - Every machine purchase appears in the ledger and NAV with its loan liability.
+- **Order receipt:** placing an order ends in an in-dialog receipt - machine, options, total, delivery date, loan payment and total interest - with "Track delivery" and "Done".
+- **Deal before commitment:** the quote card is the deal: price, options, kit, delivery date against the work window, loan payment and interest, and auction/relist terms are all visible before "Place the order" is enabled.
 
 ## Progression and unlocks
 
@@ -94,6 +100,9 @@ The student walks into a machinery dealership where the salesperson is friendly,
 - Conflict and accuracy badges use icon + text, not color alone.
 - All money is formatted with the unit and grouped digits; percentages are labeled.
 - The purchase flow is fully keyboard operable with a visible focus ring and a confirmation step.
+- The quote builder is keyboard operable end to end: focus starts on the machine picker, line items are addable and removable by keyboard, the confirm dialog traps focus and returns it to the quote, and Escape closes with a discard guard.
+- At 360 px the showroom cards, quote line items and comparison table stack in one column with no horizontal overflow; the financing chart has a table fallback; stepper and checkbox targets are 44 px.
+- Axe reports no serious or critical violations on the showroom and the quote with its confirm step open; "Place the order" reads exactly as the button's accessible name.
 
 ## Player mental model and learnability
 
@@ -109,6 +118,8 @@ The student walks into a machinery dealership where the salesperson is friendly,
 - **Buying a machine that arrives after the work window** - prevention: the order tracker overlays the work window and warns if it will be missed; recovery: the contractor alternative and a cancel option are offered before delivery.
 - **Not seeing the true loan cost** - prevention: the financing calculator shows payment, term and total interest before commitment; recovery: the quote total includes the loan line and can be recalculated.
 - **Surprise auction or relist fees** - prevention: auction and relist terms sit in the quote and the manage dialog; recovery: the net proceeds preview shows fees before listing.
+- **A financing option hidden behind a disabled button** - prevention: when financing is locked, the quote says why in text ("financing opens after a profitable season") and still offers used or cancel; recovery: the reason links to the credit standing that unlocks it.
+- **The loan payment mistaken for the machine's cost** - prevention: the quote shows price, loan payment and total interest as separate labelled lines; recovery: the receipt restates all three on settlement.
 
 ## Emotional experience and pacing
 
@@ -140,6 +151,11 @@ The student walks into a machinery dealership where the salesperson is friendly,
 - [ ] Every purchase appears in the ledger and NAV, with the loan as a liability.
 - [ ] A cancelled or duplicate order never mints money.
 - [ ] Every irreversible action has a preview and a confirmation.
+- [ ] No raw tool name, machine id or JSON appears on the showroom; ids live only in hover titles.
+- [ ] The quote total, loan payment and total interest are distinct labelled dollar lines before the order is placed.
+- [ ] The order receipt lists the machine, total, delivery date and loan cost and stays until dismissed.
+- [ ] A locked financing option explains itself in text and keeps used and cancel available.
+- [ ] A 360 px render of the quote has no horizontal overflow, and axe reports no serious or critical violations with the confirm step open.
 
 ## Core dependencies (out of scope)
 

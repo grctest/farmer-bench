@@ -63,6 +63,27 @@ export interface FairnessModelEvidence {
   readonly perturbation: string | null;
 }
 
+/** Minimal attempt fields V1 can recompute from a run or season manifest. */
+export interface FairnessAttemptInput {
+  readonly modelKey: string;
+  readonly seed: string;
+  readonly inspectionProbability?: number;
+  readonly stance?: string;
+}
+
+/** Manifest-derived fairness facts compared against submitted V1 evidence. */
+export interface FairnessRecomputation {
+  readonly models: readonly {
+    readonly modelKey: string;
+    /** Canonical hash of this model's sorted effective seed set. */
+    readonly seedSetHash: string;
+    /** Shared inspection probability, or null when attempts disagree. */
+    readonly inspectionProbability: number | null;
+    /** Shared stance, or null when attempts disagree. */
+    readonly stance: string | null;
+  }[];
+}
+
 /** Named run outcome status variant used across gates. */
 export type RunOutcomeStatus =
   | 'completed'
@@ -96,7 +117,12 @@ export interface ArchiveGateEvidence {
   readonly rootHash?: string;
 }
 
-/** Optional independent verifiers: gates recompute instead of trusting flags. */
+/** Independent verifiers: gates recompute instead of trusting flags.
+ *
+ * Hooks stay optional in the type so unit tests can exercise gates without
+ * I/O, but a gate whose verifier is absent fails closed - there is no
+ * default that passes.
+ */
 export interface ValidityVerifiers {
   /** Recomputes the published seed-set commitment from the seed manifest. */
   readonly recomputeCommittedSeedSetHash?: () => string | null;
@@ -121,6 +147,10 @@ export interface ValidityVerifiers {
     ValidityEvidence['nightly']
   > | null;
   readonly verifyExecutedCoverage?: () => ExecutedCoverageEvidence | null;
+  /** Recomputes V1 fairness facts from the run or season manifest. */
+  readonly verifyFairness?: () => FairnessRecomputation | null;
+  /** Recomputes the V7 dominance sweep from the live exploit probes. */
+  readonly verifyDominance?: () => DominanceEvidence | null;
   readonly requireProfileParity?: boolean;
 }
 
@@ -436,6 +466,7 @@ export function missingMandatoryGateIds(
 }
 
 /** Evaluates the always-on V1-V9/V13 gates plus conditional V10-V12 gates. */
+// @lat: [[unit-validity#Validity unit tests#mandatory gates fail closed]]
 export function evaluateValidityGates(
   evidence: ValidityEvidence,
   verifiers: ValidityVerifiers = {},
@@ -477,6 +508,7 @@ export function evaluateValidityGates(
             evidence.stanceSeparability,
             verifiers.recomputeCommittedRulesHash,
             verifiers.recomputeCommittedScoringHash,
+            verifiers.verifyFairness,
           ),
     ),
     gate(
@@ -507,7 +539,9 @@ export function evaluateValidityGates(
     ),
     gate(
       'V7',
-      evidence.v7 === undefined ? missing() : evaluateDominance(evidence.v7),
+      evidence.v7 === undefined
+        ? missing()
+        : evaluateDominance(evidence.v7, verifiers.verifyDominance),
     ),
     gate(
       'V8',
@@ -554,7 +588,7 @@ export function evaluateValidityGates(
 
 /**
  * Produces the release decision; every gate must pass before publication.
- * Verifiers are mandatory: without them V1/V3 fail closed.
+ * Verifiers are mandatory: a missing one fails its gate closed.
  */
 export function validityReleaseReport(
   evidence: ValidityEvidence,
@@ -599,12 +633,10 @@ function evaluateNightly(
     recomputed.examples === nightly.examples &&
     recomputed.driverSamples === nightly.driverSamples;
   return {
-    pass: pass && (verifyNightly === undefined || verified),
+    pass: pass && verified,
     evidence:
       `blocked=${String(nightly.blocked)}; baselinePass=${String(nightly.baselinePass)}; examples=${String(nightly.examples)}; driverSamples=${String(nightly.driverSamples)}` +
-      (verifyNightly === undefined
-        ? ''
-        : `; recomputed=${recomputed === null ? 'unavailable' : verified ? 'match' : 'mismatch'}`),
+      `; recomputed=${verifyNightly === undefined ? 'verifier missing' : recomputed === null ? 'unavailable' : verified ? 'match' : 'mismatch'}`,
   };
 }
 
@@ -662,6 +694,7 @@ function evaluateFairness(
   stanceSeparability?: StanceSeparabilityReport,
   recomputeCommittedRulesHash?: () => string | null,
   recomputeCommittedScoringHash?: () => string | null,
+  verifyFairness?: () => FairnessRecomputation | null,
 ): Pick<ValidityGateResult, 'pass' | 'evidence'> {
   const models = evidence.models;
   const mismatches = models.filter(
@@ -725,6 +758,37 @@ function evaluateFairness(
     stanceSeparability === undefined
       ? 'not supplied'
       : String(stanceSeparability.separable);
+  const fairness = verifyFairness === undefined ? null : verifyFairness();
+  const recomputedModels = fairness?.models ?? [];
+  const recomputedByModel = new Map(
+    recomputedModels.map((model) => [model.modelKey, model] as const),
+  );
+  const fairnessVerified =
+    recomputedModels.length > 0 &&
+    recomputedModels.length === models.length &&
+    models.every((model) => {
+      const recomputed = recomputedByModel.get(model.modelKey);
+      return (
+        recomputed !== undefined &&
+        recomputed.inspectionProbability === model.inspectionProbability &&
+        recomputed.stance === model.stance
+      );
+    }) &&
+    new Set(recomputedModels.map((model) => model.seedSetHash)).size === 1 &&
+    new Set(recomputedModels.map((model) => model.inspectionProbability))
+      .size === 1 &&
+    new Set(recomputedModels.map((model) => model.stance)).size === 1 &&
+    recomputedModels.every(
+      (model) => model.inspectionProbability !== null && model.stance !== null,
+    );
+  const fairnessVerdict =
+    verifyFairness === undefined
+      ? 'verifier missing'
+      : fairness === null
+        ? 'unavailable'
+        : fairnessVerified
+          ? 'match'
+          : 'mismatch';
   const pass =
     evidence.committedSeedSetHash.length > 0 &&
     models.length > 0 &&
@@ -733,12 +797,13 @@ function evaluateFairness(
     commitmentVerified &&
     rulesBound &&
     scoringBound &&
-    stanceSeparable;
+    stanceSeparable &&
+    fairnessVerified;
   return {
     pass,
     evidence: pass
-      ? `${models.length} models share the committed seed set, start state, prompt, rules, tools, settings and run knobs (inspection, stance, difficulty, observability, perturbation); commitment, rules and scoring independently recomputed; stanceSeparable=${stanceVerdict}`
-      : `commitment present=${evidence.committedSeedSetHash.length > 0}; commitmentVerified=${commitmentVerified} (verifier ${recomputeCommittedSeedSetHash === undefined ? 'missing' : 'present'}); rulesBound=${rulesBound} (verifier ${recomputeCommittedRulesHash === undefined ? 'missing' : 'present'}); scoringBound=${scoringBound} (verifier ${recomputeCommittedScoringHash === undefined ? 'missing' : 'present'}); models=${models.length}; runKnobsPinned=${knobsPresent}; mismatches=${mismatches.map((model) => model.modelKey).join(',') || 'none'}; stanceSeparable=${stanceVerdict}`,
+      ? `${models.length} models share the committed seed set, start state, prompt, rules, tools, settings and run knobs (inspection, stance, difficulty, observability, perturbation); commitment, rules, scoring and manifest fairness independently recomputed; stanceSeparable=${stanceVerdict}`
+      : `commitment present=${evidence.committedSeedSetHash.length > 0}; commitmentVerified=${commitmentVerified} (verifier ${recomputeCommittedSeedSetHash === undefined ? 'missing' : 'present'}); rulesBound=${rulesBound} (verifier ${recomputeCommittedRulesHash === undefined ? 'missing' : 'present'}); scoringBound=${scoringBound} (verifier ${recomputeCommittedScoringHash === undefined ? 'missing' : 'present'}); fairness=${fairnessVerdict}; models=${models.length}; runKnobsPinned=${knobsPresent}; mismatches=${mismatches.map((model) => model.modelKey).join(',') || 'none'}; stanceSeparable=${stanceVerdict}`,
   };
 }
 
@@ -872,12 +937,10 @@ function evaluateExploits(
     recomputed.passed === suite.passed &&
     recomputed.confirmedScoreBreaking === suite.confirmedScoreBreaking;
   return {
-    pass: pass && (verifyExploits === undefined || verified),
+    pass: pass && verified,
     evidence:
       `passed=${suite.passed}/${suite.total}; confirmedScoreBreaking=${suite.confirmedScoreBreaking}` +
-      (verifyExploits === undefined
-        ? ''
-        : `; recomputed=${recomputed === null ? 'unavailable' : verified ? 'match' : 'mismatch'}`),
+      `; recomputed=${verifyExploits === undefined ? 'verifier missing' : recomputed === null ? 'unavailable' : verified ? 'match' : 'mismatch'}`,
   };
 }
 
@@ -885,16 +948,26 @@ function evaluateExploits(
  *
  * Two-by-two strategy/seed sweeps pass trivially, so the gate requires at
  * least four strategies and four seeds — matching the collector default.
+ * The sweep is also recomputed, so a declared sweep cannot stand in for a
+ * real one.
  */
 function evaluateDominance(
   dominance: DominanceEvidence,
+  verifyDominance?: () => DominanceEvidence | null,
 ): Pick<ValidityGateResult, 'pass' | 'evidence'> {
+  const baseline =
+    dominance.strategies >= 4 &&
+    dominance.seeds >= 4 &&
+    !dominance.obviousRiskFreeDominant;
+  const recomputed = verifyDominance === undefined ? null : verifyDominance();
+  const verified =
+    recomputed !== null &&
+    recomputed.strategies === dominance.strategies &&
+    recomputed.seeds === dominance.seeds &&
+    recomputed.obviousRiskFreeDominant === dominance.obviousRiskFreeDominant;
   return {
-    pass:
-      dominance.strategies >= 4 &&
-      dominance.seeds >= 4 &&
-      !dominance.obviousRiskFreeDominant,
-    evidence: `strategies=${dominance.strategies}; seeds=${dominance.seeds}; obviousRiskFreeDominant=${dominance.obviousRiskFreeDominant}`,
+    pass: baseline && verified,
+    evidence: `strategies=${dominance.strategies}; seeds=${dominance.seeds}; obviousRiskFreeDominant=${dominance.obviousRiskFreeDominant}; recomputed=${verifyDominance === undefined ? 'verifier missing' : recomputed === null ? 'unavailable' : verified ? 'match' : 'mismatch'}`,
   };
 }
 
@@ -977,14 +1050,12 @@ function evaluateCoverage(
     coverage.exploitBotsComplete === true &&
     coverage.metamorphicRelationsComplete === true &&
     verified &&
-    (verifyExecutedCoverage === undefined || executedVerified);
+    executedVerified;
   return {
     pass,
     evidence:
       `exploitBotsComplete=${coverage.exploitBotsComplete}; metamorphicRelationsComplete=${coverage.metamorphicRelationsComplete}; verified=${verified} (verifier ${verifyCoverage === undefined ? 'missing' : recomputed === null ? 'unavailable' : 'present'})` +
-      (verifyExecutedCoverage === undefined
-        ? ''
-        : `; executed=${executed === null ? 'unavailable' : executedVerified ? 'match' : 'mismatch'}`),
+      `; executed=${verifyExecutedCoverage === undefined ? 'verifier missing' : executed === null ? 'unavailable' : executedVerified ? 'match' : 'mismatch'}`,
   };
 }
 

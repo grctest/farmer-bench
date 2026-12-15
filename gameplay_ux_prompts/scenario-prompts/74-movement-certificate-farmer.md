@@ -40,6 +40,8 @@ You are the recordkeeper who keeps the farm legal. Every animal that arrives, le
 | Report a disease | Standstill banner | Herd, disease | Starts a standstill and blocks sales |
 | Read chain audit | Audit panel | Herd | Audit evidence recorded for movements |
 | Preview a sale | Sale ticket | Herd, outlet | Gates shown before cash posts |
+| Set the movement head | Movement card | Herd, head | A bounded whole-number stepper (1 to the herd head, default all) with the unit "head" and the herd's remaining head shown |
+| Pick the destination | Movement card | Premises | A premises picker by name and ID, filtered to valid destinations, with a warning when the move starts a standstill |
 
 ## Screens and panels
 
@@ -57,6 +59,8 @@ You are the recordkeeper who keeps the farm legal. Every animal that arrives, le
 - **After commitment:** the log row, the certificate, the herd history line and the audit note.
 - **Warnings:** standstill active, certificate expiring, arrival not yet recorded, disease order in force.
 - **Never hide:** a standstill, the certificate a sale depends on, or the fact that an audit did not sample records (MV-02). A retention cap that could drop an old certificate must be stated where it applies.
+- **In-dialog receipt:** a movement keeps its receipt in the dialog - seal, herd, head, from and to premises, the certificate reference and the standstill it starts - until the player dismisses it.
+- **Deal before commitment:** the review repeats the movement record, destination, certificate and the standstill consequence on one screen with any sale block it creates, and Back keeps the herd and destination.
 
 ## Progression and unlocks
 
@@ -86,6 +90,8 @@ You are the recordkeeper who keeps the farm legal. Every animal that arrives, le
 - The movement history can be exported as a table for reading with a screen reader.
 - Reduced motion removes banner transitions; sound is opt-in.
 - 8th-grade copy; premises, standstill, certificate and chain audit explained on first use.
+- At 360 px the movement log becomes stacked rows with no horizontal overflow, and the movement form's pickers and steppers keep 44 px targets.
+- Axe reports no serious or critical violations with the movement card and certificate card open; paging controls are named to match their visible labels ("Next page", "Previous page").
 
 ## Player mental model and learnability
 
@@ -101,6 +107,8 @@ You are the recordkeeper who keeps the farm legal. Every animal that arrives, le
 - **The certificate is assumed to travel with the animal** - prevention: the certificate card names the herd and movement; recovery: reissue from the card.
 - **"Unreported" is mistaken for a legal shortcut** - prevention: the checkbox is worded as a violation with a warning; recovery: the journal records the consequence.
 - **Trust risk: the audit looks like it verified movements when it did not** - prevention: the audit panel says what was sampled or not; recovery: a link to the movement evidence it would need.
+- **A missing certificate reads as "none needed"** - prevention: when no certificate is published for a movement, the row says "not published", never "none"; recovery: the certificate card explains the requirement and the reissue path.
+- **The "unreported" checkbox is mistaken for a shortcut** - prevention: it is worded as a violation with the consequence beside it; recovery: the journal records the consequence and the fix is to file the record.
 
 ## Emotional experience and pacing
 
@@ -134,6 +142,11 @@ You are the recordkeeper who keeps the farm legal. Every animal that arrives, le
 - [ ] The chain-audit panel states whether any movement was actually sampled.
 - [ ] A retention cap is disclosed where it could drop a needed certificate.
 - [ ] The season summary separates technical support from economic viability.
+- [ ] No raw tool name, JSON or premises id is the only label on the movement card; premises are chosen from a named picker.
+- [ ] Head is a bounded whole number with its unit and default, and the remaining herd head is shown beside it.
+- [ ] A missing certificate reads "not published", never "none", and the unreported option is worded as a violation.
+- [ ] The review shows the movement record, destination, certificate and standstill before commitment, and ends in an in-dialog receipt.
+- [ ] At 360 px the log and card have no horizontal overflow and 44 px targets, axe is serious/critical clean, and Escape closes with focus returned to the log row.
 
 ## Core dependencies (out of scope)
 

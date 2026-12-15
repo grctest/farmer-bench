@@ -47,6 +47,9 @@ You are the release clerk with a nine-item manifest. A bundle is complete only w
 | Restore the bundle | Probe banner > Restore | - | The real bundle returns |
 | File a finding | Evidence > File finding | Section or wiring | A finding attached to the run |
 
+- **Checklist controls:** the nine rows filter by state (missing / failing / supplied) and the removal probe picks one gate id from the checklist with its plain name - never a free-text id.
+- **Bundle input:** Assemble reads a bundle through a file picker with the path shown read-only, and the partial input is labelled with which sections it carries before assembly.
+
 ## Screens and panels
 
 - **Nine-section checklist:** gate id, plain name, present, passing, source (collected / supplied / absent) and state.
@@ -64,6 +67,8 @@ You are the release clerk with a nine-item manifest. A bundle is complete only w
 - **Present is not passing:** the summary always reports both counts, and a bundle with nine present but one failing is incomplete.
 - **Honest unavailable:** a section that cannot be collected shows "not collected" and counts as missing - never pass.
 - **Never hide:** a supplied section masking a missing one, a skipped check counted as pass, or a completeness check release never calls.
+- **Deal before commitment:** the "present / passing / missing" summary and the exact gate ids are visible before Assemble and before Release, not only in the denial.
+- **Receipt:** after an assembly or release attempt the bundle card keeps the nine rows, the missing ids and the release verdict, until dismissed - a partial bundle is never replaced by a bare percentage.
 
 ## Progression and unlocks
 
@@ -91,6 +96,8 @@ Evidence collection runs as a job. Its view shows which sections were generated,
 - Gate ids are copyable and always paired with a plain name; counts use tabular figures.
 - Reduced motion: no fill animation on the completeness meter; the settled counts appear directly.
 - "Evidence bundle", "section", "collected", "supplied" and "complete" are explained in a tooltip on first use.
+- At 360 px the nine-section checklist becomes a single column with no horizontal scroll; probe and restore controls are 44 px.
+- Axe clean (no serious/critical) with the probe dialog open; each row's accessible name contains gate id, plain name and state, and "supplied" is a word, not only a badge colour.
 
 ## Player mental model and learnability
 
@@ -106,6 +113,8 @@ Evidence collection runs as a job. Its view shows which sections were generated,
 - **Present but failing is read as complete** - prevention: separate present and passing columns; recovery: open the failing gate.
 - **Completeness is computed but never consulted** - prevention: the wiring panel names the consumer; recovery: file a finding.
 - **A skipped deterministic check counts as pass** - prevention: a distinct "skipped" state with its reason; recovery: file a finding.
+- **The completeness percentage rounds up to 100 with one section failing** - prevention: counts read "7 of 9 present; 6 passing", never a percent alone; recovery: open the failing row.
+- **A supplied section is silently preferred over a collected one** - prevention: the source label shows both and the assembly panel says which won; recovery: remove the base file and recollect.
 
 ## Emotional experience and pacing
 
@@ -139,6 +148,11 @@ Evidence collection runs as a job. Its view shows which sections were generated,
 - [ ] The release path consults completeness, or its absence is shown as a finding.
 - [ ] A supplied section is labelled and cannot mask a missing one.
 - [ ] A skipped check is shown as skipped, not as pass.
+- [ ] No raw gate id appears without its plain name; no bundle path or JSON is shown on the surface.
+- [ ] The summary reports present and passing separately, and a skipped check is never counted as pass.
+- [ ] The removal probe targets exactly one id chosen from the checklist, is reversible, and the denial names the missing ids.
+- [ ] At 360 px there is no horizontal overflow, targets are 44 px, and axe is clean with the probe open.
+- [ ] A test assembles from a partial input and asserts absent sections stay absent.
 
 ## Core dependencies (out of scope)
 

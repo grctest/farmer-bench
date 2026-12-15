@@ -41,6 +41,8 @@ Keep a yard of hives that quietly pays you twice - honey you harvest and pollina
 | Harvest honey | Apiary > Harvest tab | Hives | Produces graded honey lots by moisture/purity/taint |
 | Accept pollination contract | Contracts card | Field, hives | Ties effective hives to a crop and a fee |
 
+- **Control notes:** hive count is a bounded whole number (1-30, default 1); the mite treatment is a picker naming each product with its withdrawal length beside it; the move control is a day/night two-option showing the stress difference; hive, field and contract inputs are pickers, never ids.
+
 ## Screens and panels
 
 - **Apiary header:** colonies (of 30), average health, mite load, queenless count, stores, winter risk, bloom status.
@@ -58,6 +60,8 @@ Keep a yard of hives that quietly pays you twice - honey you harvest and pollina
 - **After commitment:** hive update cards, harvest lines, pollination fee lines, colony loss notices, journal and ledger.
 - **Warnings:** mite load rising before the peak, treatment due, withdrawal active, queenless colony, stores below target, frost incoming, flower strip mowed within regrowth, spray on own bloom, 31st colony.
 - **Pollination effect shown:** the crop card gets a "pollination +X%" chip linked back to the apiary.
+- **The deal before the button:** the harvest dialog shows kg and grade band as an estimate, the multiplier and any withdrawal block; the establish dialog shows cash before -> after and the colony record it will write.
+- **Receipt in the dialog:** the harvest ends on a lot-card receipt (kg, moisture, purity, grade, multiplier) with "Sell lot" and "Harvest another", not a toast.
 
 ## Progression and unlocks
 
@@ -87,6 +91,8 @@ Keep a yard of hives that quietly pays you twice - honey you harvest and pollina
 - kg, %, prices and countdowns use tabular figures with units.
 - The mite chart has a text summary and a data table.
 - Reduced motion disables bee-flight animation.
+- At 360 px the hive grid collapses to one card per row and the mite chart falls back to its text summary with no horizontal overflow; hive actions are 44 px targets.
+- Axe is clean for serious/critical issues on the apiary screen and the harvest dialog; the mite gauge's name includes the load and the band, not just a colour.
 
 ## Player mental model and learnability
 
@@ -102,6 +108,8 @@ Keep a yard of hives that quietly pays you twice - honey you harvest and pollina
 - **Selling honey under withdrawal** - prevention: the harvest lot carries a withdrawal chip and the sale is blocked; recovery: "View withdrawal" shows the end date.
 - **Mowing a flower strip inside regrowth** - prevention: a warning before the mow action; recovery: the forage review explains the nectar loss and the colony starvation.
 - **Moving hives in daylight** - prevention: the move dialog shows both stress levels; recovery: the health cost is stated in the colony card after the move.
+- **Stores shown as 0 when a hive was never inspected** - prevention: "not inspected" is shown instead of 0; recovery: an inspect action fills it, labelled as today's reading.
+- **A dead colony that silently vanishes from the grid** - prevention: the card stays with a cause and a replace action until dismissed; recovery: "Replace" reuses the last hive setup.
 
 ## Emotional experience and pacing
 
@@ -136,6 +144,11 @@ Keep a yard of hives that quietly pays you twice - honey you harvest and pollina
 - [ ] Honey grade and multiplier are shown at sale, with the moisture/purity reason.
 - [ ] Pollination contracts show the crop yield effect and the breach risk of spraying.
 - [ ] Mowing a flower strip inside the regrowth window is warned about before it happens.
+- [ ] Every number (hive count, kg, %, days) is bounded, unit-labelled and defaulted; honey grade and multiplier are an estimate until the lot is graded.
+- [ ] The establish, treat and harvest dialogs show current state (colonies, mite load, stores) and the deal (cash before -> after, withdrawal) before commitment.
+- [ ] Harvest and pollination fee results end on an in-dialog receipt and post to the journal/inbox.
+- [ ] The shop redirect for bees is a plain sentence with a link to the apiary, and no raw tool name appears.
+- [ ] A test would fail if the mite treatment due date or the honey-sale withdrawal block disappeared.
 
 ## Core dependencies (out of scope)
 

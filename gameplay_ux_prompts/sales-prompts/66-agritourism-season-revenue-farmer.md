@@ -38,6 +38,9 @@ Open the farm gates: host a pumpkin patch, hayrides, a farm dinner or a school v
 | Staff the event | Day-of checklist | Crew, hours | Reserves crew and warns about owner-hour conflicts |
 | Set up the site | Day-of checklist | Tasks (hayride, signage, parking) | Marks the event ready to open |
 | Review results | Event history | - | Shows gross, labour, standing change and margin |
+| Pick an offering | Offerings calendar > offering tile | Only in-season offerings enabled; closed ones greyed with the next window | Prefills capacity, price per guest and season |
+| Set headcount | Host dialog > Headcount | Stepper, 1 to the offering capacity, default the expected crowd; above 20 without a policy it is flagged before Review | Recomputes gross, standing bonus, labour and net |
+| Choose coverage | Insurance cabinet > Coverage | Select of published coverage levels, default the smallest that covers 20 guests | Shows the premium and the crowd size it enables |
 
 ## Screens and panels
 
@@ -54,6 +57,8 @@ Open the farm gates: host a pumpkin patch, hayrides, a farm dinner or a school v
 - **After commitment:** journal lines that keep revenue and labour separate ("Agritourism gross $480.00", "Event labour $132.00"), a standing change, and the updated calendar.
 - **Warnings:** "This offering is out of season", "More than 20 guests requires a non-crop policy", "This event conflicts with your harvest work order".
 - **Never hide:** that standing changes the gross, that labour is deducted separately, or why an event was refused.
+- **In-dialog receipt:** hosting ends on a result card in the dialog - guests, gross, standing bonus, labour, net - with a link to the day-of checklist and "Host another"/"Done", not a toast.
+- **The deal before commitment:** Review shows gross (with the standing multiplier broken out), labour, net and cash before -> after; the gross is labelled "(estimate)" until the gates close, and a refusal (season, capacity, policy) is stated with its fix before the Host button enables.
 
 ## Progression and unlocks
 
@@ -81,6 +86,8 @@ Open the farm gates: host a pumpkin patch, hayrides, a farm dinner or a school v
 - The headcount stepper has plus/minus buttons and a direct text field.
 - Estimates are labelled "estimate" and given in a consistent currency format.
 - Reduced motion disables the event-day animation; the checklist remains fully usable.
+- At 360 px the offerings calendar becomes a list and the host dialog a bottom sheet with a sticky confirm; no horizontal overflow, and the headcount stepper, checkboxes and policy button keep 44 px targets.
+- Axe is clean of serious/critical findings on the Agritourism card and host dialog, and the stepper's name matches its visible label ("Headcount, 24 guests").
 
 ## Player mental model and learnability
 
@@ -96,6 +103,8 @@ Open the farm gates: host a pumpkin patch, hayrides, a farm dinner or a school v
 - **Setting a big headcount without a policy** - prevention: the policy banner turns amber at 20 guests in the stepper; recovery: "Get covered" links to the non-crop policy.
 - **Overbooking crew against farm chores** - prevention: the staffing step shows owner-hour conflicts with harvest work; recovery: "Reduce headcount" or "Hire crew".
 - **Reading gross as profit** - prevention: the host dialog and journal keep gross and labour separate; recovery: event history shows the margin per row.
+- **Setting a headcount over 20 without a policy and only learning at Review** - prevention: the stepper flags "20 max without a policy" as it is crossed, with "Get covered" beside it; recovery: the refusal keeps the chosen headcount and offers "Reduce to 20" or "Get covered", not a reset.
+- **The standing bonus mistaken for a fixed rate** - prevention: the host dialog shows standing and the multiplier as separate figures with "changes with standing"; recovery: the event history row sets the standing change next to the gross so the next estimate is explainable.
 
 ## Emotional experience and pacing
 
@@ -126,6 +135,11 @@ Open the farm gates: host a pumpkin patch, hayrides, a farm dinner or a school v
 - [ ] Standing's effect on gross is explained in one sentence.
 - [ ] The event result appears in the journal/inbox and event history.
 - [ ] A refused event leaves cash and standing unchanged.
+- [ ] No raw tool name, JSON or offering id appears on the card or host dialog; offerings are named by their season and price per guest.
+- [ ] Every number is bounded and unit-labelled: headcount is whole and capped by capacity, and gross, labour and net carry $ with an "(estimate)" tag before the event.
+- [ ] Current state sits beside the choice: policy status, season window and expected crowd are visible while the headcount changes.
+- [ ] The host dialog ends in an in-dialog receipt with gross, labour and net as separate lines.
+- [ ] A 360 px render of the card and host dialog has no horizontal overflow and passes axe with no serious/critical findings.
 
 ## Core dependencies (out of scope)
 

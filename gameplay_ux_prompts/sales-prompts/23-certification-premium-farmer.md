@@ -38,6 +38,7 @@ Earn the little green seal on your grain - apply, pass the inspector's visit, an
 | Read audit result | Inbox > audit report | - | Pass, conditional or fail with findings |
 | Sell certified | Market > certified channel > Sell | Lot, buyer | Quote includes the certification premium |
 | Reapply after failure | Certification card > Reapply | Programme | Starts a new transition after the revocation is shown |
+- **Control specificity:** Apply picks the programme from a list with the fee and transition length on each option; Schedule bounds the audit date to the allowed window with the readiness score beside it; the confirm stays disabled until the fee is acknowledged, with that reason written out.
 
 ## Screens and panels
 
@@ -54,6 +55,8 @@ Earn the little green seal on your grain - apply, pass the inspector's visit, an
 - **After commitment:** status change, journal entry, inbox report, and premium chips added or removed on every relevant sale.
 - **Warnings:** "Transition ends in 12 days", "Audit in 3 days - 2 requirements unmet", "A failed audit revokes your certificate immediately", "This channel requires certification".
 - **Honesty rule:** a premium is never shown on a sale preview when the certificate is not active.
+- **The deal before commitment:** the audit dialog shows the fee, the window, the readiness score and the revocation warning as part of the deal - not a modal surprise after the player has confirmed.
+- **The report is the receipt:** the audit ends in an in-dialog report (pass/conditional/fail, findings with fix links, the premium retained or lost, Reapply when failed) rather than a seal that only lands on the card.
 
 ## Progression and unlocks
 
@@ -81,6 +84,8 @@ Earn the little green seal on your grain - apply, pass the inspector's visit, an
 - The dossier checklist is a real list, not a color-coded grid.
 - Premium amounts show as money and as a percentage with the base price beside them.
 - Reduced motion disables the seal-stamp animation.
+- At 360 px the certification card and dossier have no horizontal overflow, and apply/schedule controls are 44 px.
+- With the audit dialog open axe reports no serious/critical violations; the status pill's name matches its visible text ("Transitional"), and the timeline is read as an ordered list of steps.
 
 ## Player mental model and learnability
 
@@ -96,6 +101,8 @@ Earn the little green seal on your grain - apply, pass the inspector's visit, an
 - **Booking an audit with unmet requirements** - prevention: the readiness score and unmet chips in the dossier; recovery: a "fix this" link per requirement and a reschedule option.
 - **Assuming the premium survives a failed audit** - prevention: the audit dialog warns "failure may revoke" before confirm; recovery: a revocation banner, the affected-buyer list and a reapply path.
 - **Trusting the premium estimate as guaranteed** - prevention: the estimate is labeled and separated from the multiplier applied at settlement; recovery: the sale preview shows the active multiplier or "no premium - certificate revoked".
+- **A disabled Schedule audit with no visible reason** - prevention: when the dossier is incomplete, the button states which requirements are unmet and the readiness score; recovery: each unmet chip has a fix link and the audit can be rescheduled.
+- **A missing date read as no deadline** - prevention: an unscheduled audit or unset renewal shows "not scheduled", never today's date; recovery: the card's next action offers to book it.
 
 ## Emotional experience and pacing
 
@@ -127,6 +134,11 @@ Earn the little green seal on your grain - apply, pass the inspector's visit, an
 - [ ] The audit dialog warns that failure may revoke before the player confirms.
 - [ ] Every finding in the audit report points to a fixable requirement.
 - [ ] The result appears in the journal and inbox and links back to the certification card.
+- [ ] The premium multiplier on a sale quote is the one active at settlement; a revoked certificate shows "no premium" with the finding that caused it.
+- [ ] The audit dialog shows the fee, window, readiness score and revocation warning before Confirm, and ends in a report receipt with fixable findings.
+- [ ] Every date and money field is bounded, formatted and labelled; a missing date reads "not scheduled", never today.
+- [ ] At 360 px the certification card and dossier have no horizontal overflow, targets are 44 px, and axe is clean with the audit dialog open.
+- [ ] A test names that a failed audit removes the premium from the next sale preview.
 
 ## Core dependencies (out of scope)
 

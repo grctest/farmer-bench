@@ -43,6 +43,8 @@ You want a farm journal that tells you the truth at the right moment. Not a wall
 | Open deadline wall | Journal tab | None | All named deadlines in date order |
 | Read folded alerts | Digest footer | Day | The full list that was truncated in the slice |
 | Review ignored path | Resolved alert | None | Shows the consequence that settled after the warning |
+| Open enabling action | Alert detail | Tool picker when several tools qualify, each with its availability | Runs the same action as the desk; an unavailable tool is grouped with its reason |
+| Set observability | Settings | Level picker (full / noisy / delayed / missing) | Describes what changes at each level; the critical floor stays on every level |
 
 ## Screens and panels
 
@@ -64,6 +66,8 @@ You want a farm journal that tells you the truth at the right moment. Not a wall
 - **Refusal copy:** "This is a rule, not a crash: the buyer will not take the lot until the hold expires."
 - **Duplicate attempts:** "This notice already exists for this event today; no second fine was posted."
 - **Unavailable numbers:** an alert without a published severity says "severity not reported" rather than inventing one.
+- **The deal before you commit:** the alert detail states what the action will and will not fix, what it costs and what happens if the deadline passes - all before the action button.
+- **Receipt in the dialog:** when the action runs, the alert shows the outcome, the day, the state that changed and whether it resolved or remains, with the journal entry; it does not vanish into the inbox.
 
 ## Progression and unlocks
 
@@ -95,6 +99,8 @@ You want a farm journal that tells you the truth at the right moment. Not a wall
 - Deadlines read as both a date and a day count; numbers are tabular.
 - Reduced motion: alert arrival is a static row, not a shake or a pulse.
 - Plain 8th-grade titles with the technical code one layer down in the detail.
+- At 360 px an inbox row wraps title, entity chip and countdown without horizontal scroll, and the deadline wall is one column.
+- Alert rows and their action buttons are at least 44 px, and axe reports no serious or critical violations on the inbox and the alert detail.
 
 ## Player mental model and learnability
 
@@ -110,6 +116,8 @@ You want a farm journal that tells you the truth at the right moment. Not a wall
 - **A critical alert is truncated** - prevention: a critical floor that survives the slice; recovery: the truncation footer links to the full list.
 - **A dead tool hint** - prevention: the hint resolves against the installed registry and is suppressed or flagged when it does not; recovery: the desk action.
 - **Trust risk: a warning arrives with no possible action** - prevention: an alert without a reachable action is marked as a gap, not dressed as advice; recovery: the detail says what is missing.
+- **A resolved alert is dismissed before its consequence is read** - prevention: resolved rows keep their outcome line until reviewed; recovery: the ignored-path view shows what settled.
+- **The action button is present but blocked by a prerequisite** - prevention: it states the prerequisite ("needs the vet booked") instead of failing later; recovery: the prerequisite links to its own action.
 
 ## Emotional experience and pacing
 
@@ -143,6 +151,11 @@ You want a farm journal that tells you the truth at the right moment. Not a wall
 - [ ] A domain refusal reads as a rule with a retry path, not a crash.
 - [ ] An ignored warning still settles the same consequence on the record.
 - [ ] Deadlines and warnings survive the year boundary until resolved.
+- [ ] No raw alert code, tool name or entity id appears on the inbox row; the technical code lives one layer down in the detail.
+- [ ] The enabling action is a picker when several tools qualify, and an unavailable tool shows its reason instead of disappearing.
+- [ ] The alert detail states cost and consequence of inaction before the action, and the journal records the outcome after.
+- [ ] Dismissing an alert does not clear it; it resolves only when the underlying state changes.
+- [ ] The inbox and deadline wall fit 360 px without horizontal overflow; axe reports no serious or critical violations.
 
 ## Core dependencies (out of scope)
 

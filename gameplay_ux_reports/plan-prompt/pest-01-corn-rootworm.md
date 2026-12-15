@@ -4,169 +4,141 @@
 
 ## Verdict
 
-**Partially supported** - scouting, spraying and a pest desk exist, but the rootworm decision itself (pressure against the economic threshold, $26/acre against a possible 25% loss, resistance and beneficial trade-offs, harvest attribution) is never assembled into one player-facing moment.
+Partially supported - the rootworm profile, its $26/acre cost, 75% efficacy and pressure-vs-threshold read-out are projected and rendered in the Pest desk's Crop protection drawer, but the economic-threshold decision, the 550-degree-day band, the resistance delta before a spray and the harvest-loss attribution the prompt is built around are not visible to the player.
 
 ## What the prompt asks for
 
-- Notice rootworm from a scout report, a trap count or an Inbox alert on a corn field.
-- Inspect current pressure, growth stage, the economic threshold, the stage window and the weather outlook.
-- Compare spraying at $26/acre (75% efficacy), releasing beneficials, tank-mixing or waiting, including resistance consequences.
-- Confirm a work order with the exact total cost, application window, PHI/REI and a resistance warning.
-- See pressure fall, or a weather-washed spray fail honestly, with resistance and the journal recording both.
-- Treat the 550 degree-day figure strictly as an advisory forecast, never as settled loss or money.
-- Read the grade/bushel delta attributed to rootworm at harvest and the resulting price at every sale outlet.
-- Review the season economics: cost paid versus loss avoided, then plan next season.
-- Provide a field health card, a pest detail drawer, a treatment compare, a resistance meter, a harvest attribution card and an empty state.
-- Provide threshold/stage alerts and automation, a pest encyclopedia and field history.
-- Keep every rejection specific and recoverable, and keep treatment cost posted once.
-- Let the AI cockpit explain why a treatment was or was not worth it.
+- A corn field card that shows rootworm pressure, a threshold marker and a status word before the pest quietly eats the crop.
+- A pest detail drawer with a pressure gauge, a stage-window strip ("vulnerable now / closing in N days / too late"), weather risk and a 550-degree-day forecast explicitly tagged **Advisory forecast**.
+- A treatment compare of Spray ($26/acre, 75% efficacy), Beneficial release (suppression, cost, resistance-safe) and Wait (no cost, up to 25% loss), each showing what it does to pressure and resistance.
+- A resistance meter with plain bands ("Fresh", "Watch", "Reduced", "Resistant") and a sentence about repeated same-mode sprays.
+- A harvest attribution card: "Rootworm cost you X bu on this lot", estimated, beside the settled grade.
+- Exact cost posted once ($26 x acres), PHI/REI and window before confirmation, and a recovery path when a spray is weather-washed.
+- The same quality loss following the lot to every sale outlet.
+- Guided Farm entry points (chore, Inbox alert, suggestion, journal), Manual tools, and an AI-cockpit treatment trace.
+- No product id, tool name or raw degree-day total on any player surface.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Rootworm problem chip on the field card | no | no | no | Field tiles show id, crop and acres only (`farm-board.tsx:176-238`); the selected-entity card prints one crop/stage/acres line (`selected-entity.tsx:13-42`) |
-| Scout a corn field | yes | yes | no | `Scout a field` chore (`action-catalog.ts:116-124`); `scout_field` reads components, resistance and epidemiology (`field-work.ts:698-1040`); the AI cockpit cannot act in a session (`AIScreen.tsx`) |
-| Rootworm profile: threshold, $26/acre, 75%, 25% max loss | partial | no | no | Profile chips carry only a name and a `title` tooltip (`pest-desk.tsx:531-571`); `PestDeskView` sends actionThreshold and maxYieldLossPct but not cost or efficacy (`protocol.ts:986-998`, `observation.ts:840-873`) |
-| Spray with cost/window/PHI/resistance preview | partial | yes | no | `Spray a field` chore (`action-catalog.ts:106-115`); generic form and dry-run (`action-dialog.tsx:84-227`, `249-382`); gates in `sprayThresholdBlock` (`field-work-resistance.ts:118-273`); PHI/REI in `application-constraints.ts:612-646` |
-| Beneficial release as a player action | no | yes | no | `release_beneficials` is registered (`field-work.ts:1723-1779`) but absent from the guided action catalog; the pest desk only lists past releases (`pest-desk.tsx:573-623`) |
-| Tank-mix +0.05 resistance warning | no | no | no | `tankMixIds` is a raw optional spray input; the increment lives in `resistanceFactorAfterSpray` (`application-constraints.ts:1805-1826`) with no UI message |
-| Pressure gauge with threshold notch | partial | no | no | `ThresholdMeter` (`pest-desk.tsx:759-811`) fed by `thresholdStatus` (`pest-plan.ts:145-190`); the threshold sits inside a nested `treatment` object that record projection drops (`records.ts:149-165`) |
-| Stage-window strip (emergence/vegetative) | partial | no | no | `StageWindowStrip` prints raw window facts as chips (`pest-desk.tsx:958-987`); no vulnerable-now/closing/too-late state |
-| 550 degree-day advisory forecast | partial | no | no | Advisory card exists (`pest-desk.tsx:377-394`) but only when a GDD field is on the record; the harvest explain band for rootworm is unconsumed (`observe-views.ts:2692-2720`) |
-| Treatment compare (spray/beneficial/wait) | partial | no | no | `PestTriageWizard` lists three labelled groups of reported values (`pest-triage-wizard.tsx:278-337`) |
-| Resistance meter and mode history | partial | no | partial | `ResistanceHistory` (`pest-desk.tsx:717-729`, `859-930`) from flat records (`pest-plan.ts:337-413`); the cockpit only groups a `pest` domain (`decision-trace.ts:14-17`, `54-55`) |
-| Harvest attribution and sale | partial | no | no | `Harvest attribution` section (`pest-desk.tsx:396-524`) and `FieldPerformanceCard` (`crop-desk.tsx:562-712`) via `attributeLosses` (`harvest-attribution.ts:236-311`); deliberately "not a final loss number" |
-| Threshold or stage alert subscription | no | no | no | Alerts are read-only text (`journal-panel.tsx:346-360`); the only pest suggestion is Scout (`suggestions.ts:155-173`) |
-| Journal replay of pest events | partial | partial | no | Journal is local browser storage (`language.ts:106-153`); the Inbox keeps raw tool data (`inbox-card.tsx:20-140`) |
-| AI decision trace with cost, efficacy and loss | no | no | partial | `DecisionTracePanel` shows tool names and error codes only (`decision-trace-panel.tsx:163-238`, `decision-trace.ts:96-140`) |
+| Rootworm pressure on a field card | partial | partial | no | `crop-plan.ts:201` field-risk chip; one profile only from `observe-alerts.ts:3997` |
+| Threshold comparison | partial | partial | no | `pest-desk.tsx:1649` ThresholdMeter; uses action threshold, not the economic threshold (`pest-desk.tsx:1528`) |
+| Spray cost $26 x acres | partial | partial | no | `pest-plan.ts:1378-1408` protectionCompare; `pest-desk.tsx:1313` OptionCard |
+| Efficacy 75% and max loss 25% | yes | partial | no | `pest-desk.tsx:1348` efficacy badge; `pest-desk.tsx:1579` efficacyHonesty |
+| 550-degree-day advisory | partial | partial | no | `pest-desk.tsx:1548-1555` share text; `pest-desk.tsx:444-461` advisory box |
+| Resistance before a spray | partial | partial | no | `pest-desk.tsx:1595-1628` Review; `pest-desk.tsx:1749` history |
+| Beneficial release as an option | partial | partial | no | `pest-desk.tsx:718-787` planner; `pest-plan.ts:1409-1430` release card |
+| Harvest loss attribution | partial | partial | partial | `pest-desk.tsx:463-591`; `harvest-attribution.ts:241-291` |
+| Loss follows the lot to sale | partial | yes | partial | `lot-quality.ts:149`; `settlement-preview.ts:387` |
+| Inbox alert for the field | yes | yes | partial | `pests.ts:783` alert message; `journal-panel.tsx:487` AlertsTab |
+| Journal record of the pest event | yes | yes | yes | `journal-panel.tsx:368` InboxTab |
+| Spray receipt with pressure before -> after | no | no | partial | `action-dialog.tsx:883-990` ReceiptStage |
+| AI treatment-decision trace | no | no | no | `decision-trace.ts:14-17` groups `scout_field`/`spray_field` under "pest" only |
+| Empty state for a rootworm watch | no | no | n/a | none |
 
-Legend: **yes** = the surface exposes the requirement with real state; **partial** = reachable but generic, incomplete or buried; **no** = absent.
+Legend: yes = the surface exists and shows the value; partial = something is shown but it is incomplete, mislabelled or not the value the decision needs; no = nothing player-facing exists. Guided Farm = `/game` desks and cards; Manual = `/play` tool browser and forms; AI cockpit = `/ai` run log plus the RunDetail decision trace (`RunDetail.tsx:580`).
 
 ## Gaps
 
-- No rootworm chip, pressure bar or threshold marker on the farm map or the selected-entity card, so a student cannot see a rootworm problem without scouting and reading the Inbox.
-- The engine already publishes `pestPressure` (profile name, pressure, action threshold, degree-day share, provisional label) on every field observation (`observe.ts:869-885`), but nothing in `src/_astro` consumes it; the only pest hint on the field desk caps at two entries per group (`field-desk.tsx:216-227`), so `profileId`/`profileName` can crowd out the pressure itself.
-- `scout_field` returns `epidemiology` with accumulated degree days, the 550 threshold, leaf wetness, the economic threshold, treatment cost, preventable and net-benefit cents, a forecast with confidence, and `advice` (`field-work-advisory.ts:116-288`, `field-work.ts:1012-1022`); the UI flattens it into `details` at depth 4 with a 40-key cap (`preview-details.ts:17-63`) and the outcome banner shows only the code and message (`outcome-banner.tsx:242-258`).
-- Two different "thresholds" can face the student: the profile's flat `actionThreshold` (0.2 for rootworm) in the pest desk tooltip, and the dynamic `economicThreshold` the scout decision computes from crop value, max loss, efficacy and cost (`pests.ts:963-1019`). Nothing explains the difference.
-- No treatment compare that puts $26 × acres, 75% efficacy, PHI/REI, resistance delta and beneficial harm beside the resistance-safe release and the free wait option.
-- Beneficial release is not offered in Guided Farm at all, and the release card cannot name a species, a target or a cost because the release state stores only ids and day windows; the species catalog (lacewing 30%, parasitic wasp 40%, predatory mite 25% against rootworm, `beneficials.ts:36-56`) is never projected.
-- No resistance meter that reflects the persisted `sprayResistance` observation (same-mode factor and last spray, `observe.ts:900-918`); `resistanceHistory` reads flat record fields, and the mode lives inside nested `effectData`, which record projection drops (`records.ts:149-165`).
-- No stage-window state for rootworm's emergence/vegetative window (`pests.ts:361`); the strip is a row of raw chips.
-- The 550-degree-day band is never drawn as progress toward maturity, and the advisory rootworm band in the harvest explain block has no frontend consumer, so the advisory/harvest distinction is invisible.
-- Harvest attribution lists lots and factor names but no counterfactual bushel estimate and no settled grade side by side; the copy explicitly disclaims being a loss number (`pest-desk.tsx:398-401`).
-- No threshold or stage alert creation, no automation entry, and no rootworm-specific empty state ("No corn fields scouted yet").
-- No AI-side pest feed or economics; the decision trace groups tool names into a `pest` domain but shows no arguments, pressure or cost (`decision-trace.ts:166-241`).
+- **Only one pest per field is projected.** `PestDeskView.fieldPests` sends static profile rows (`observation.ts:3582`), and the live `pestPressure` block publishes a single first-match profile (`observe-alerts.ts:3997-4025`). If gray leaf spot matches first, rootworm vanishes from the field card even at high pressure.
+- **Pressure is unitless and inconsistent.** The field card prints `0.34 / 0.2 · above threshold` (`crop-plan.ts:222`), the stand card prints `0.3 vs threshold 0.2` (`field-stand-card.tsx:386`), and only the drawer converts to `34%` (`pest-desk.tsx:83`).
+- **The economic threshold is not on screen.** The Decide view shows the *action* threshold and admits "The scout's economic threshold ... is only in the scout result" (`pest-desk.tsx:1528-1533`), while the engine already computes it in `pestTreatmentDecision` (`pests.ts:1053-1110`) for alerts.
+- **Degree days are a share, not a band.** No accrued-vs-550 projection and no maturity date; the advisory box appears only when a pest record happens to carry a GDD field (`pest-desk.tsx:287`, `:444`).
+- **Resistance has no preview.** The persisted same-mode factor appears in Review and History, but the spray form has no delta, no tank-mix warning, and the bands are hard-coded at `0.2/0.5/0.75` in `pest-desk.tsx:1306-1311` rather than engine values.
+- **The beneficial row cannot release.** Planner rows are read-only (`pest-desk.tsx:735-780`); the compare's Release button opens the generic form with only `field_id` prefilled (`pest-desk.tsx:1364-1375`), so the species named on the card need not be the species released.
+- **Attribution is not a loss card.** The lots table omits grade even though it is parsed (`harvest-attribution.ts:144`), and factor chips are raw keys like `pressure 0.42` with no estimate/settled split (`pest-desk.tsx:570-588`).
+- **Alert copy leaks tool names.** The engine message says "scout_field then spray_field" (`pests.ts:783`) and AlertRow renders an "Open spray_field" button (`game-ui.tsx:101-113`).
+- **The spray form is generic.** Only rate, water volume and nozzle are curated (`action-fields.ts:553-560`); PHI, REI, stage window and resistance are not beside the product picker.
 
 ## Proposed UX
 
-- Add a **Rootworm watch** strip to the selected field card (`selected-entity.tsx`): one problem chip with a bug glyph, status word (Low / Watch / Treat / Outbreak), a mini pressure bar with the threshold notch, and a one-line "what this means" sentence. A clean field reads "No rootworm problems - scout to check".
-- One **Crop protection drawer** (shared shell for all pests, rootworm content here) opens from the chip. Header: field, corn variety, stage, acres, and a ModeBadge with the autonomy label. Three collapsible zones, defaulting to the first: **Decide**, **Compare**, **Review**.
-- **Decide:** a 0-100 pressure gauge with the threshold notch and status word; a stage strip reading "vulnerable now" / "closing in N days" / "too late" from the susceptible stages; a weather line (leaf-wetness hours, degree days today, forecast confidence); and a dashed **Advisory forecast** panel showing accumulated degree days against 550 with a text summary and "not a loss estimate".
-- **Compare:** three cards side by side, each showing a projected pressure bar and a resistance segment preview. **Spray** - "$26/ac × 40 ac = $1,040", 75% efficacy, PHI/REI, "also reduces beneficials". **Beneficial release** - a short species list (lacewing, parasitic wasp, predatory mite) with efficacy, $/acre and persistence days, tagged "no resistance cost". **Wait** - no cost, "up to 25% loss at full pressure", re-scout reminder. A "Why" expander shows preventable-loss cents, the treatment cost and net benefit as an estimate band, never a promise.
-- **Review:** the resistance meter (Fresh / Watch / Reduced / Resistant with the mode sequence), active beneficial releases with days remaining, and a harvest-attribution card that separates "Estimated loss vs untreated: X bu" from "Settled grade / yield: Y".
-- The **Treat** button in the compare opens the existing `ActionDialog` prefilled with field and product, with a rootworm header; the confirm preview repeats cost, window, PHI and resistance before "Do it".
-- Add a **beneficials tray** to the drawer and a `Release beneficials` guided action (catalog entry) so the resistance-safe choice is as reachable as spraying.
-- Add an **alert bell** in the drawer for "threshold crossed" and "stage window closing", producing an Inbox letter with Scout and Treat buttons.
-- Post one journal sentence after each treatment: "Sprayed 40 ac for rootworm - $1,040, pressure 62 -> 18, resistance +1 mode".
-- Primary flow: map tile -> field card chip -> drawer -> compare -> Treat or Release -> confirm -> journal -> harvest attribution -> sale.
+- **Field card chip.** One "Rootworm" chip per corn field: an insect glyph, `34% of threshold` in words, a status word (Low / Watch / Treat / Outbreak), and the scouted age ("scouted 3 days ago"). Clicking it opens the pest drawer at that profile.
+- **Pest drawer header.** Crop + stage + profile name, then a single 0-100 pressure bar with a threshold notch and the sentence "Pressure 42 of 100 - treat threshold 20, economic threshold 31".
+- **Decision card (the peak).** Three stacked rows rather than three equal columns on narrow screens: Spray `$26/acre x 40 ac = $1,040`, `75% efficacy`, `up to 25% loss untreated`; Release `Green lacewings` or `Parasitic wasps` with `30-40% suppression`, `$22-26/ac`, `no resistance cost`; Wait `$0`, `up to % loss at this pressure (estimate)`.
+- **Degree-day strip.** A small horizontal band: accrued degree days as a filled bar, the 550 marker as a labelled tick, the caption "Advisory forecast - not a loss estimate", and a text summary for screen readers.
+- **Stage strip.** `emergence -> vegetative -> [tassel]` with "vulnerable now" or "closing in 4 days" or "too late - scouting is still free".
+- **Resistance row.** Four segments labelled Fresh / Watch / Reduced / Resistant, the last mode and day, and the sentence "3 sprays of the same mode - this pass adds to it".
+- **Primary flow:** field chip -> drawer -> Compare -> choose Spray -> form with product, acres (bounded 1..field acres, default all), machine and operator -> Review restating `Spray 40 acres - $1,040 - window open 6 days - resistance +` -> receipt with pressure before -> after, cash line, resistance delta and "Do another field / Done".
+- **Plan-queue chore and suggestion.** "Scout corn - F-2" and "Treat now or lose an estimated $X?" with the estimate labelled and the action opening the drawer, not a blank form.
+- **Empty state.** "No corn scouted yet - scout a field to start a rootworm watch."
 
 ## Data and server needs
 
-- `TurnContext` projection `PestProblemView` per field, assembled from the existing `pestPressure` observation plus persisted state: profile id/name/kind, pressure, economic threshold, stage and stage window, degree days and share, leaf-wetness hours, resistance factor and band, last spray mode/day, active beneficial releases with species and days, and the treatment economics (cost/acre, efficacy, max loss, preventable cents, net benefit).
-- `PestProfileView` from `PEST_PROFILES` for the drawer and encyclopedia: hosts, stage window, degree-day threshold, wetness threshold, action threshold, cost/acre, efficacy, max loss.
-- `BeneficialOptionView` from `BENEFICIAL_PROFILES`: id, name, target pest ids, efficacy, cost/acre, persistence days, compatibility for the standing crop.
-- `HarvestAttributionView` per lot: estimated loss in bu and cents against a labelled counterfactual, the settled grade/quantity, and the outlet prices.
-- Protocol: add the views to `TurnContext.desks.pest` (`protocol.ts:986-998`) and a `SprayPreviewView` section so a preview can return nested economics rather than primitives only (`preview-details.ts`).
-- Routes: `GET /api/sessions/:id/pests`, `GET /api/sessions/:id/fields/:fieldId/pests`, `GET /api/sessions/:id/lots/:lotId/attribution`; previews stay on `POST /api/sessions/:id/preview`.
-- Do not rebuild this from `records`: the walk skips `ledger`, `events`, `evidence` and caps fields at 14 (`records.ts:17-30`, `125`), and nested `treatment`/`effectData` never survive.
+- Project live pressure, stage, degree-day share and threshold **per profile** in `PestDeskView.fieldPests` (`protocol.ts:2858`, `observation.ts:3582`), not only the first-match `pestPressure`.
+- Publish the economic threshold, preventable loss per acre and net benefit that `pestTreatmentDecision` already computes (`pests.ts:1053-1110`), with the crop value used.
+- Publish the loss band's untreated/treated split (`pestLossBand`, `pests.ts:1222-1280`) explicitly as an estimate.
+- Publish degree days accrued, the profile's 550 threshold and a projected maturity day (from `pestDegreeDaysForDay`, `pests.ts:839`).
+- Publish a resistance preview: current same-mode factor, the mode about to be used, and the projected factor (`projectResistanceTrajectory`, `pests.ts:1282`).
+- Publish beneficial harm per product or a statement that it is not modelled, and prefill `beneficialId` from the compare row.
+- Include grade and settlement path on harvest-lot rows so attribution can sit beside the settled grade.
+- Map tool names to player verbs before alert copy (`tool-labels.ts`) or redact `enablingTool` in player mode.
 
 ## Accessibility
 
-- Keyboard path: map tile (already Enter/Space, `farm-board.tsx:196-205`) -> problem chip -> drawer -> compare cards -> Treat -> confirm, with focus trapped in the drawer and returned to the chip on close.
-- The gauge is a progressbar with `aria-valuetext` such as "Pressure 42 of 100, economic threshold 55, below threshold"; the resistance meter exposes every segment as text like the existing `ModeMeter` (`pest-desk.tsx:826-857`).
-- Status is icon + word + colour, never colour alone; the stage strip is an ordered list, not a coloured bar.
-- The degree-day panel has a text table summary and honours reduced motion; no chart motion is required to read it.
-- Units are labelled everywhere ($/acre, total $, bu, %, days); bushels and dollars use tabular figures and never raw cents.
+- Keyboard path: field chip -> drawer -> Compare -> Spray -> form -> Review -> receipt. The action dialog already traps focus and returns it on close; the drawer tabs need the same.
+- The pressure bar keeps `role="progressbar"` with `aria-valuetext` ("Pressure 42 of 100, threshold 55") as at `pest-desk.tsx:1679-1687`.
+- Resistance segments are `aria-hidden` with an sr-only meter (`pest-desk.tsx:1727-1744`); keep that pattern for the degree-day band.
+- Never colour-only: status word + icon + bar pattern; the threshold notch has a text twin.
+- Units at every appearance: `$26/acre`, `$1,040`, `75%`, `550 degree-days`, `days` - no bare `0.34`.
+- Reduced motion: pressure delta and count-ups become static final values; the receipt stays readable with motion off.
+- Touch targets: the small chip and tab buttons are `size="sm"`; the compare and confirm controls need 44 px at 360 px.
+- 360 px: compare stacks to one column, the degree-day strip keeps its text value, no horizontal overflow.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student can read a corn field card (crop, stage, acres), knows a pest can cost yield, and has seen a cost line settle in the ledger.
-- **Likely misconception:** "bugs mean spray now" and "the degree-day number is this year's loss". The compare puts $26/acre × acres, 75% efficacy and up to 25% loss beside the free wait and the resistance-safe release, and the degree-day panel is stamped Advisory, so "treat because it pays" replaces "treat because bugs".
-- **First success:** scout one corn field, see pressure against the economic threshold, and make one call - release or spray - with cost, stage window and PHI shown before confirm.
-- **Teaching order:** Scout and the pressure bar, the economic threshold, spray cost/window/PHI, beneficial release, resistance, and only at harvest the attribution.
-- **Safe practice:** practice sessions; a refused spray leaves the field and cash untouched; a weather-washed spray is reported with a re-spray option instead of silently losing the money.
+- **Prerequisites:** the student can read a corn field card (stage, pressure) and knows a pest can cost yield.
+- **Likely misconception:** any bug means spray now. The compare must show $26/acre, 75% efficacy and the threshold beside Wait, so "treat because it pays" replaces "treat because bugs".
+- **First success:** scout a corn field, read pressure against the threshold, and make one decision with cost and window shown.
+- **Teaching order:** pressure bar and Scout -> economic threshold -> spray cost and stage window -> beneficial release -> resistance.
+- **Safe practice:** every rejection keeps the form and names the next valid action; a weather-washed spray is reported with a re-spray option rather than silently lost.
 
 ## Usability risks
 
-- **Reading the advisory degree-day band as a dollar loss** - prevention: hatched styling, the words "Advisory forecast - not a loss estimate", and no currency anywhere in the panel; recovery: only the harvest attribution shows bushels and dollars, split into estimate and settled values.
-- **Spraying outside the stage window** - prevention: the stage strip reads vulnerable-now / closing / too late and the drawer warns before confirm; recovery: "Set a stage alert" keeps the plan alive and the field unchanged.
-- **Trust risk: two thresholds and an estimate read as settled** - prevention: label the dynamic economic threshold as "today's break-even" and the profile value as "published action threshold", and keep "Estimated loss" visibly apart from "Settled grade"; recovery: a tooltip shows the formula inputs (crop value, efficacy, cost) and the sale panel shows the enforced price.
-- **Harming beneficials or breeding resistance without noticing** - prevention: the pre-commit list shows the resistance delta, the tank-mix increment and "this spray ends active beneficial releases" (`beneficials.ts:128-131`); recovery: the review zone shows the mode history and release remains available as the resistance-safe option.
-- **Losing the scout result after the dialog closes** - prevention: the drawer keeps the latest scout read with its day stamp; recovery: the Inbox entry retains the raw data expander.
+- **Spraying outside the stage window** - prevention: the stage strip says "too late" and the Treat control carries the reason; recovery: "Set a stage alert" keeps the plan alive.
+- **Reading the advisory degree-day figure as loss** - prevention: the band is tagged Advisory and never rendered as money; recovery: only the settled harvest attribution shows bushels and dollars.
+- **Ignoring resistance** - prevention: the resistance delta and last-mode sentence appear before Review; recovery: the mode history shows the sequence and a rotation option.
+- **A Treat button disabled for cash with no words** - prevention: the shortfall in text ("Needs $1,040 - you have $600"); recovery: Sell a lot or Treat fewer acres beside it.
+- **Releasing the wrong species** - prevention: the Release button names the species and prefills it; recovery: the form's species picker keeps the named card visible.
+- **A drawer that traps focus** - prevention: Escape closes with a discard guard and focus returns to the chip; recovery: the field card keeps the last scouted state.
 
 ## Emotional experience and pacing
 
-- **Before:** alertness - a trap count or Inbox letter and a field that needs a look; the chip is up on the card.
-- **During:** a real scouting call - read pressure, threshold, stage and weather, then weigh $1,040 for 40 acres against a possible quarter of the crop. The compare stays calm at juice level 1 while the student thinks.
-- **After:** justified confidence when the spray paid, or an honest lesson when it did not; never shame.
-- **Peak and ending:** the compare decision is the peak; the harvest attribution card beside the settled grade is the ending. Remove the "sad trombone" feeling after an outbreak: neutral-warm copy and a next-season note.
+- **Before:** alertness - a field needs a look and the pressure chip is up.
+- **During:** a real scouting call - read pressure, threshold, stage and weather, then weigh $26/acre against a possible loss.
+- **After:** justified confidence when the spray paid, or an honest lesson when it did not.
+- **Peak and ending:** the decision card is the peak; the harvest attribution beside the settled grade is the ending.
 
 ## Juice and feedback moments
 
-- **Pressure bar response after treatment** (level 1): the bar eases from 62 to 18 with the delta printed as text; reduced motion: static delta; sound: none.
-- **Spray work order** (level 2): the ledger line posts once, the journal sentence rises, and a spray-window badge settles; reduced motion: instant ledger line and badge; sound: sprayer hiss, opt-in.
-- **Beneficial release** (level 2): the suppression meter rises and the pressure dips; reduced motion: static delta; sound: soft chime, opt-in.
-- **Resistance tick** (level 1): one segment advances with the sentence "Two same-mode sprays tripled your resistance factor"; reduced motion: same; sound: none.
-- **Harvest attribution** (level 3, milestone): the estimated bushel loss counts up beside the settled grade, ending exactly on the engine value; reduced motion: final numbers with a highlight; sound: none.
+- **Pressure bar response** (level 1): the bar drops after treatment with the delta stated; reduced motion: static delta; sound: none.
+- **Spray work order** (level 2): the ledger line posts once and the journal sentence appears; reduced motion: instant ledger line; sound: sprayer, opt-in.
+- **Resistance tick** (level 1): the segment advances with a plain sentence; reduced motion: same; sound: none.
+- **Harvest attribution** (level 3): the estimated bushel loss counts up beside the settled grade; reduced motion: final numbers with a highlight; sound: none.
 
 ## Open questions
 
-- Does a student understand an economic threshold from one season, or does it need a worked example with the $1,040 cost and the avoided-loss range side by side?
-- Is the degree-day advisory useful in a single run, or only as flavour?
-- How much resistance growth should one bad decision cause before the penalty is felt at harvest?
-- Do students average the estimated loss and the settled grade when both appear on one card?
+- Does a student understand an economic threshold from one season, or does it need a worked example with the crop value shown?
+- Is the 550-degree-day advisory useful in a single run, or only flavour?
+- How much resistance should one bad spray cause before the player feels it at harvest?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] A student can scout a corn field, read rootworm pressure against the threshold and choose a treatment without opening the raw payload.
-- [ ] The preview shows $26/acre × acres, the application window, PHI and resistance risk before confirmation.
-- [ ] The degree-day forecast is visibly advisory and never shown as money lost.
-- [ ] A beneficial release visibly suppresses the same pressure and does not raise resistance.
-- [ ] Repeated same-mode sprays raise a visible resistance penalty.
-- [ ] An untreated outbreak lowers grade or bushels, and the lot's sale price reflects it at every outlet.
+- [ ] A student can scout a corn field, read rootworm pressure and threshold, and decide without reading JSON or a tool name.
+- [ ] The treatment preview shows $26/acre x acres, the stage window, PHI and resistance risk before confirmation.
+- [ ] The degree-day figure is visibly advisory and never shown as money lost.
+- [ ] Beneficial release suppresses the same pressure and shows no resistance cost.
+- [ ] An untreated outbreak lowers harvested grade or bushels, and the lot's sale price reflects it at every outlet.
+- [ ] Repeated same-mode sprays raise a visible resistance penalty before the next spray.
 - [ ] Every rejection is specific, non-destructive and suggests the next valid action.
-- [ ] The season journal and Inbox record every rootworm event and can be replayed.
-- [ ] The AI cockpit can explain why a treatment was or was not worth it.
+- [ ] Acres is a bounded whole number defaulting to the field, and the cost reads "$26 x acres" with units at every step.
+- [ ] The Review control restates cost, window and resistance, and the receipt settles the same lines with pressure before -> after.
+- [ ] No `scout_field`, `spray_field`, resistance factor or raw degree-day total appears on the drawer, compare or receipt; the advisory tag is words, not only colour.
+- [ ] At 360 px there is no horizontal overflow and axe is clean with the drawer open; a test names the blocked-stage message and the receipt stage.
 
 ## Core dependencies (out of scope)
 
-- Rootworm pressure math, degree-day accumulation and the 550-degree-day band (advisory-only today).
-- The economic-threshold formula and how it feeds vertebrate pressure floors.
-- Resistance constants and beneficial/wildlife suppression values.
+- Exact rootworm pressure math, degree-day accumulation and the 550-degree-day band (the band is advisory today).
+- The economic-threshold formula and where it feeds vertebrate pressure floors.
+- Resistance factor constants and beneficial/wildlife suppression values.
 - Whether the loss reaches lot grade and every sale outlet; the frontend must show the settled number, not assume it.
-- Whether the advisory rootworm degree-day band in the field explain block should ever be promoted to settlement input (currently advisory only, `observe-views.ts:2692-2720`).
-- Season scoring and the price simulation behind the final sale.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
-  - crop-protection drawer
-- **Still open** (this report's own Gaps):
-  - No rootworm chip, pressure bar or threshold marker on the farm map or the selected-entity card, so a student cannot see a rootworm problem without scouting and reading the Inbox. - still open
-  - The engine already publishes `pestPressure` (profile name, pressure, action threshold, degree-day share, provisional label) on every field observation (`observe.ts:869-885`), but nothing in `src/_astro` consumes it; the only pest hint on the field desk caps at two entries per group (`field-desk.tsx:216-227`), so `profileId`/`profileName` can crowd out the pressure itself. - still open
-  - `scout_field` returns `epidemiology` with accumulated degree days, the 550 threshold, leaf wetness, the economic threshold, treatment cost, preventable and net-benefit cents, a forecast with confidence, and `advice` (`field-work-advisory.ts:116-288`, `field-work.ts:1012-1022`); the UI flattens it into `details` at depth 4 with a 40-key cap (`preview-details.ts:17-63`) and the outcome banner shows only the code and message (`outcome-banner.tsx:242-258`). - still open
-  - Two different "thresholds" can face the student: the profile's flat `actionThreshold` (0.2 for rootworm) in the pest desk tooltip, and the dynamic `economicThreshold` the scout decision computes from crop value, max loss, efficacy and cost (`pests.ts:963-1019`). Nothing explains the difference. - still open
-  - No treatment compare that puts $26 × acres, 75% efficacy, PHI/REI, resistance delta and beneficial harm beside the resistance-safe release and the free wait option. - still open
-  - Beneficial release is not offered in Guided Farm at all, and the release card cannot name a species, a target or a cost because the release state stores only ids and day windows; the species catalog (lacewing 30%, parasitic wasp 40%, predatory mite 25% against rootworm, `beneficials.ts:36-56`) is never projected. - still open
-  - No resistance meter that reflects the persisted `sprayResistance` observation (same-mode factor and last spray, `observe.ts:900-918`); `resistanceHistory` reads flat record fields, and the mode lives inside nested `effectData`, which record projection drops (`records.ts:149-165`). - still open
-  - No stage-window state for rootworm's emergence/vegetative window (`pests.ts:361`); the strip is a row of raw chips. - still open
-  - The 550-degree-day band is never drawn as progress toward maturity, and the advisory rootworm band in the harvest explain block has no frontend consumer, so the advisory/harvest distinction is invisible. - still open
-  - Harvest attribution lists lots and factor names but no counterfactual bushel estimate and no settled grade side by side; the copy explicitly disclaims being a loss number (`pest-desk.tsx:398-401`). - still open
-  - No threshold or stage alert creation, no automation entry, and no rootworm-specific empty state ("No corn fields scouted yet"). - still open
-  - No AI-side pest feed or economics; the decision trace groups tool names into a `pest` domain but shows no arguments, pressure or cost (`decision-trace.ts:166-241`). - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

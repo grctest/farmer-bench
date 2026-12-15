@@ -49,6 +49,10 @@ You keep a ewe flock on pasture and shear once a year. You want to feel the floc
 | Assign guardian | Predation card | Dog, herd | Links a fit, walked dog to the flock |
 | Dispose | Predation card | Method | Removes the carcass and its charge |
 
+- The mineral picker lists sheep-mineral first and shows cattle mineral-mix as copper-risky with its per-head dose; the copper risk dry run takes feed and head, bounded to the flock, and shows the dose against the cap before anything commits.
+- The paddock picker lists your paddocks with residual height and rest days; shear takes no fields beyond the flock; the guardian picker lists dogs by name, fitness and walk freshness; the wool lot and buyer pickers show grade, kg and multipliers, so no wool lot id is typed.
+- Hoof and parasite checks are one-tap chores with the flock preselected; a treatment product shows its withdrawal days on the option.
+
 ## Screens and panels
 
 - **Flock header:** head, condition, health, parasite score, lameness grade, wool shear year.
@@ -66,6 +70,9 @@ You keep a ewe flock on pasture and shear once a year. You want to feel the floc
 - **After commitment:** the parasite score, fleece grade, health and the journal line.
 - **Warnings:** pasture overgrazed, rest due, hoof check overdue, parasite load rising, copper near the cap, unshorn year, predator pressure.
 - **Never hide:** a downgraded clip, a copper sale block, a refused carcass, or the fact that recovery is partial.
+- **Receipt:** a mineral application shows the copper stamps added and the cap remaining; a shear shows the clip id, grade and kg on a receipt; a wool sale receipt shows grade, kg and settled price; a refused carcass receipt keeps the withdrawal and the release path.
+- **The deal before commitment:** the copper risk assessment is presented as a dry run before any mineral commit, and a sale shows the carcass grade, multipliers and cash after before confirm.
+- **Estimates stay estimates:** wool and cull quotes are estimates until settlement, and a missing fleece weight is "not measured", not zero.
 
 ## Progression and unlocks
 
@@ -96,6 +103,8 @@ You keep a ewe flock on pasture and shear once a year. You want to feel the floc
 - Numbers in head, kilograms, centimetres, days and dollars, tabular and with units.
 - Reduced motion for the fleece and condition gauges; no flashing on a predator event.
 - Plain copy for parasite load, copper toxicity, withdrawal and fleece grade, with a tooltip on first use.
+- At 360 px the mineral and wool cards stack with no horizontal scroll; copper stamps read as text ("3 of 5"), not a colour band; shear and mineral buttons are 44 px.
+- Axe clean on the sheep page with the mineral-risk and wool dialogs open; the "Shear" button's accessible name matches its visible label.
 
 ## Player mental model and learnability
 
@@ -111,6 +120,8 @@ You keep a ewe flock on pasture and shear once a year. You want to feel the floc
 - **A dirty clip is relabeled premium** - prevention: the wool card shows the fleece grade and the buyer multiplier; recovery: shear clean and accept the downgrade.
 - **An unshorn year is forgotten** - prevention: the flock header shows the shear year and a due badge; recovery: shear late and accept the lower grade.
 - **Trust risk: wool and cull quotes are estimates until settlement** - prevention: label the estimate and the factors; recovery: the ticket shows the final grade.
+- **The copper dry run is skipped and the wrong mineral commits** - prevention: the mineral confirm repeats the dose stamps and the withdrawal consequence until acknowledged; recovery: switch back, run the assessment, wait out the withdrawal.
+- **A dirty clip is mistaken for a premium clip** - prevention: the wool card shows the grade estimate with its factors before the shear; recovery: the wool ticket shows the final grade and multiplier.
 
 ## Emotional experience and pacing
 
@@ -144,6 +155,11 @@ You keep a ewe flock on pasture and shear once a year. You want to feel the floc
 - [ ] A dirty or late clip grades down at every wool outlet and cannot be relabeled.
 - [ ] Predation losses reduce the saleable lamb count and the guardian assignment is visible.
 - [ ] Records survive the year boundary.
+- [ ] The mineral control separates sheep-mineral from cattle mineral-mix, and the copper risk dry run shows the dose against the cap before commit.
+- [ ] Paddock, dog, wool lot and buyer fields are pickers with context; no id is typed.
+- [ ] The shear receipt carries the clip id, grade and kg, and the wool sale receipt the settled price.
+- [ ] The sheep page at 360 px has no horizontal overflow and 44 px action targets.
+- [ ] Axe reports no serious/critical violations with the mineral and wool dialogs open.
 
 ## Core dependencies (out of scope)
 

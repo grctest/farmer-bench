@@ -39,6 +39,9 @@ You just planted, and the crows know it. You want to catch the first black shape
 | View damage | Field detail | Field | Estimated stand or quality loss |
 | View season | Crow card | Species | Active window and peak marker |
 
+- **Install dialog controls:** the field is preselected from the card you opened and `control` is a picker - each type with its cost, efficacy and days left - never a typed id; pressure is a bounded 0-1 value shown with a band word next to the ¢ threshold.
+- **Defaults and bounds:** the picker preselects the cheapest control that clears break-even (or the cheapest with `Below break-even` on its face when none does); the 4-control cap reads `2 of 4` in the dialog, not only after a refusal.
+
 ## Screens and panels
 
 - **Crow card:** silhouette, pressure meter, threshold marker, season wheel with both the active band and the peak marker; a note is shown when they do not overlap ("The profile's peak day falls outside its active window - this is shown as-is").
@@ -56,6 +59,8 @@ You just planted, and the crows know it. You want to catch the first black shape
 - **Season mismatch:** if the peak and active window disagree, the wheel shows both and the summary explains it plainly.
 - **Warnings:** seedlings at risk, pressure rising, stale observation, cap reached, control habituated.
 - **Never hide:** the stand loss or the cap.
+- **Deal visible before commitment:** the install confirm block reads control, cost, cash before → after, efficacy, duration and the break-even verdict in one place, labelled `estimate` until the charge posts.
+- **In-dialog receipt:** after `Install`, the dialog stays on the outcome - control added, ¢ charged, cash after, days left - with `Do another` and `Done`; the journal line is a second copy, not the only record.
 
 ## Progression and unlocks
 
@@ -86,6 +91,8 @@ You just planted, and the crows know it. You want to catch the first black shape
 - The wheel has a text summary and the mismatch note is included there.
 - Units on amounts; tabular figures.
 - Reduced motion: static wheel.
+- At 360 px the wheel, threshold card and control list stack in one column with no horizontal overflow; `Scout again` and each `Remove` keep 44 px targets.
+- Axe serious/critical clean on the card and the install dialog; the wheel's accessible name is its visible text summary, and the mismatch note is never hover-only.
 
 ## Player mental model and learnability
 
@@ -101,6 +108,8 @@ You just planted, and the crows know it. You want to catch the first black shape
 - **Ignoring a peak/window mismatch** - prevention: the card shows both markers with the note that the peak falls outside the active window; recovery: the text summary repeats it.
 - **Using a stale observation** - prevention: the 30-day age chip disables install; recovery: `Scout again`.
 - **Misreading stand loss as a price loss** - prevention: the damage card shows stand share and ¢; recovery: the harvest journal ties the stand to the final yield.
+- **A pressure meter reading 0 when nothing was scouted** - prevention: the meter says `Not scouted` with the last scouting day, never zero; recovery: `Scout again` in the same line.
+- **`Install` disabled with the reason only in a tooltip** - prevention: cap reached, cash short and stale scouting each print their reason and next action beside the button; recovery: `Remove one`, `Scout again` or the cash gap in ¢.
 
 ## Emotional experience and pacing
 
@@ -131,6 +140,11 @@ You just planted, and the crows know it. You want to catch the first black shape
 - [ ] Below-threshold purchases are discouraged.
 - [ ] The cap and stale observations are enforced with reasons.
 - [ ] The result appears in the journal/inbox and a refusal changes nothing.
+- [ ] The pressure meter reads `Not scouted` (never 0) before the first observation, and every ¢ figure carries its unit and the 40% cap.
+- [ ] The install dialog shows cost, cash before → after, efficacy, duration and break-even before confirm, and ends in a receipt with `Do another`.
+- [ ] `Install` is never disabled without its reason and next action on the face (cap, cash gap, stale scouting).
+- [ ] The card and install dialog are axe serious/critical clean, keyboard-complete with Escape and focus return, and have no horizontal overflow at 360 px.
+- [ ] A test names the behaviour: a stale observation blocks install, a peak/window mismatch is shown, and a refusal changes no cash and no control count.
 
 ## Core dependencies (out of scope)
 

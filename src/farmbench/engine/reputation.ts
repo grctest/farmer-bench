@@ -1,10 +1,7 @@
 /**
- * Per-counterparty reputation graph.
- *
- * Reputation is a bounded integer score (0..100) kept separately from the
- * financial `standingRating`. It records what second parties remember about the
- * farm's conduct: sales, defaults, rule cuts, welfare and community treatment.
- * Nothing here is valued into NAV; it only changes prices, terms and access.
+ * Per-counterparty reputation graph: a bounded 0..100 score separate from the
+ * financial `standingRating`. Nothing here is valued into NAV; it only changes
+ * prices, terms and access.
  */
 import type { SimClock } from './clock.ts';
 import type {
@@ -46,12 +43,8 @@ export type ReputationCounterparty =
   (typeof COUNTERPARTY)[keyof typeof COUNTERPARTY];
 
 /**
- * Per-day regulator violation marks.
- * Purpose: compliance files one missed obligation through two writers, so the
- * second writer must not apply a second published hit to the same score.
- * Owner: engine/reputation.ts. Sync: keyed by violation kind and absolute run
- * day; only negative regulator adjustments whose reason names that kind are
- * suppressed.
+ * Per-day regulator violation marks, keyed by kind and absolute run day, so the
+ * second writer of one missed obligation cannot apply a second hit.
  */
 interface ViolationHitMark {
   readonly day: number;
@@ -117,12 +110,9 @@ export function reputationTermsMultiplier(score: number): number {
 }
 
 /**
- * Service-fee multiplier a purchased professional service earns from standing.
- * Purpose: mirrors the published sale-side price multiplier so better standing
- * lowers what the farm pays, while the sale side raises what the farm receives.
- * Owner: reputation domain; the score is always read from persisted state and
- * callers can never supply a score, band or multiplier.
- * Sync: neutral score 50 yields exactly 1 so catalog fees are unchanged.
+ * Service-fee multiplier a purchased service earns from standing: better standing
+ * lowers what the farm pays (the sale side raises what it receives). Neutral 50
+ * yields exactly 1, and callers can never supply a score.
  */
 export function reputationServiceFeeMultiplier(score: number): number {
   return Math.round((2 - reputationPriceMultiplier(score)) * 1000) / 1000;
@@ -163,12 +153,8 @@ export function getReputationScore(
 }
 
 /**
- * Resolves the single reputation key that governs a lease's landlord standing.
- * Purpose: unifies the abstract `landlord` key with the legacy `lease:<id>` key
- * so renewal, renegotiation and NAV all read the same score.
- * Owner: reputation domain; a lease with a catalog lessor id uses that id.
- * Sync: must match `LeaseAgreement.landlordId` and the lessor ids in
- * catalog/data/community/landlords.json.
+ * Single reputation key for a lease's landlord standing, unifying the abstract
+ * `landlord` key with the legacy `lease:<id>` key. Must match `LeaseAgreement.landlordId`.
  */
 export function landlordReputationKey(
   state: FarmState,
@@ -312,12 +298,9 @@ export function recordViolationReputation(
 }
 
 /**
- * Single authority for processor standing. Purpose: every welfare, clawback
- * and processor-facing consequence writes the same keyed record, so callers
- * cannot bypass the score by inlining a raw adjustment. Owner: reputation
- * domain. Sync: uses COUNTERPARTY.processor and the bounded adjustReputation;
- * a supplied processor id is seeded from the base record and mirrored into the
- * base key so per-id and shared readers agree.
+ * Single authority for processor standing: every processor-facing consequence
+ * writes the same keyed record through the bounded `adjustReputation`, so callers
+ * cannot bypass the score.
  */
 export function recordProcessorStanding(
   state: FarmState,

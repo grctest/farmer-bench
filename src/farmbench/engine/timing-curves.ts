@@ -271,21 +271,6 @@ export function greenSnapFactor(windKmh: number, vegetative: boolean): number {
   return Math.max(0.6, 1 - (windKmh - 90) / 300);
 }
 
-/** Flowering heat-blast factor for sustained high temperatures at anthesis. */
-export function floweringHeatFactor(maxTempC: number, hotDays: number): number {
-  if (!Number.isFinite(maxTempC) || !Number.isFinite(hotDays) || hotDays < 0) {
-    throw new RangeError(
-      'flowering heat inputs must be finite and non-negative',
-    );
-  }
-  return floweringHeatYieldFactor(
-    'corn',
-    FLOWERING_HEAT_RULES.corn.stage,
-    maxTempC,
-    hotDays,
-  );
-}
-
 /** Crop groups with calibrated planting/heat rules (Plan 29 §A.1/A.3). */
 export type CalibratedPlantingCropId =
   | 'corn'
@@ -313,23 +298,10 @@ export interface CalibratedPlantingWindow {
 }
 
 /**
- * Canonical planting calendar (Plan 29 §A.1/A.3, Jan-based DOY). Corn optimum
- * Apr 20-May 5 with -0.5%/day May 11-20 and -1.5%/day after May 20; corn_early
- * optimum Apr 15-May 5 (catalog DOY 105-125, from
- * catalog/data/crops/corn_early.json) with -0.5%/day May 6-20 and -1.5%/day
- * after May 20, so a late hybrid plant is priced on its own earlier window;
- * soybean
- * optimum May 20-Jun 5 (catalog DOY 140-156) with -0.4%/day Jun 6-16 and
- * -1.2%/day after Jun 16, so a guide-following Jun plant is not penalized;
- * spring small grains optimum Apr 1-Apr 25 with -1.0%/day after May 1, and
- * sorghum optimum May 25-Jun 20 with the published -0.6%/day late slope.
- * Winter wheat uses the catalog Sep 1-20 optimum (Jan days 244-263) with a
- * provisional late vernalization/winter-survival haircut; the catalog's
- * day-290 final-planting void is applied separately by planting settlement.
- * This table is the authoritative settlement curve: guides and deadlines
- * must quote these tiers, not the legacy PLANTING_SLOPES values.
- * Source: Story County / Central Iowa calibrated build, editions 2024/2025 &
- * 2025/2026; applicable range central Iowa; tolerance band per tier ±0.1%/day.
+ * Canonical planting calendar (Jan-based DOY) and the authoritative settlement
+ * curve: guides and deadlines quote these tiers, not the legacy slopes. Calibrated
+ * for central Iowa, tolerance ±0.1%/day per tier; the catalog's final-planting
+ * void is applied separately by planting settlement.
  */
 export const CALIBRATED_PLANTING_WINDOWS: Readonly<
   Record<CalibratedPlantingCropId, CalibratedPlantingWindow>
@@ -343,11 +315,8 @@ export const CALIBRATED_PLANTING_WINDOWS: Readonly<
       { startDay: 141, endDay: null, lossPerDay: 0.015 },
     ],
   },
-  // Catalog optimal window Apr 15-May 5 (DOY 105-125) from
-  // catalog/data/crops/corn_early.json; the 10 C gate matches the hybrid's
-  // PLANTING_SLOPES entry, and the late slopes reuse the calibrated corn
-  // magnitudes starting May 6 so a late hybrid plant is priced on its own
-  // earlier window instead of the full-season corn curve.
+  // Catalog window Apr 15-May 5 (DOY 105-125) from corn_early.json; the 10 C
+  // gate matches PLANTING_SLOPES and late slopes reuse the corn magnitudes.
   corn_early: {
     optimalStartDay: 105,
     optimalEndDay: 125,
@@ -387,11 +356,9 @@ export const CALIBRATED_PLANTING_WINDOWS: Readonly<
       { startDay: 276, endDay: null, lossPerDay: 0.01 },
     ],
   },
-  // Catalog optimal window Apr 5-25 (DOY 95-115) from
-  // catalog/data/crops/potato.json; the 7.2 C gate is the same catalog GDD
-  // base used by PLANTING_SLOPES.potato, and the 0.008/day late slope carries
-  // the legacy curve. The separate day-140 void factor is still applied by
-  // planting settlement. Provisional (estimate/low) per catalog provenance.
+  // Catalog window Apr 5-25 (DOY 95-115) from potato.json; the 7.2 C gate is
+  // the PLANTING_SLOPES GDD base, 0.008/day carries the legacy late slope, and
+  // planting settlement applies the separate day-140 void. Provisional.
   potato: {
     optimalStartDay: 95,
     optimalEndDay: 115,
@@ -401,11 +368,10 @@ export const CALIBRATED_PLANTING_WINDOWS: Readonly<
       { startDay: 141, endDay: null, lossPerDay: 0.008 },
     ],
   },
-  // Catalog optimal window Apr 1-20 (DOY 91-110) from
-  // catalog/data/crops/sugar_beet.json; the 4 C gate is the advertised cool
-  // seedbed threshold and the 0.008/day late slope carries the legacy curve.
-  // The separate day-130 final-planting void is still applied by settlement.
-  // Provisional (estimate/low) per catalog provenance.
+  // Catalog window Apr 1-20 (DOY 91-110) from sugar_beet.json; the 4 C gate is
+  // the advertised cool-seedbed threshold and 0.008/day the legacy late slope.
+  // Settlement still applies the separate day-130 final-planting void.
+  // Provisional.
   sugar_beet: {
     optimalStartDay: 91,
     optimalEndDay: 110,
@@ -508,16 +474,9 @@ export function crustingEmergenceLossFraction(
 }
 
 /**
- * Population-based replant triggers (Plan 29 §A.3): corn below 18,000 vs a
- * 32,000 target before May 25 (DOY 145); soybean below 65,000 vs a 135,000
- * target before Jun 10 (DOY 161); oats below 1,054,000 vs a 1,240,000 target
- * before May 10 (DOY 130), derived from the 2.5 bu/ac small-grain seeding rate;
- * barley below 1,040,000 vs a 1,224,000 target before its day-125 final-planting
- * deadline, from 90 lb/ac x 13,600 seeds/lb and the 0.85 stand fraction; canola
- * below 270,000 vs a 393,250 target before Apr 25 from its 5.5 lb/ac tiny seed
- * and 0.65 final stand. Purpose: published thin-stand deadlines shared by
- * crop zones, agronomy and the replant-status tool. Owner: timing curves.
- * Sync: target counts must match the catalog seed population conversion.
+ * Population-based replant triggers: per-crop thin-stand population and deadline
+ * shared by crop zones, agronomy and the replant-status tool. Target counts must
+ * match the catalog seed population conversion.
  */
 export const REPLANT_TRIGGERS = {
   corn: {
@@ -614,12 +573,10 @@ export function replantTriggered(
 }
 
 /**
- * Stage-specific flowering heat rules (Plan 29 §A.3). Corn above 32 C at
- * VT-R1 loses 5-10%/day (midpoint used); soybean above 32 C for more than 3
- * consecutive days at R1-R2 loses 3%/day; small grains above 32 C at anthesis
- * lose 4%/day. Sorghum tolerates up to 38 C at flowering and loses only
- * 2-4%/day above it, so a 36 C spell is neutral. Source editions 2024/2025 &
- * 2025/2026; central Iowa; tolerance ±1 percentage point per day.
+ * Stage-specific flowering heat rules per crop (central Iowa, ±1 pp/day).
+ * Two bands: `thresholdC`/`minimumHotDays` grade loss, while
+ * `killThresholdC`/`killMinimumHotDays` decide stand death; the shared
+ * hot-day counter means a kill always follows a graded hot day.
  */
 export const FLOWERING_HEAT_RULES = {
   corn: {
@@ -627,6 +584,8 @@ export const FLOWERING_HEAT_RULES = {
     minimumLossPctPerDay: 5,
     maximumLossPctPerDay: 10,
     minimumHotDays: 1,
+    killThresholdC: 38,
+    killMinimumHotDays: 1,
     stage: 'VT_R1',
   },
   soybean: {
@@ -634,6 +593,8 @@ export const FLOWERING_HEAT_RULES = {
     minimumLossPctPerDay: 3,
     maximumLossPctPerDay: 3,
     minimumHotDays: 4,
+    killThresholdC: 38,
+    killMinimumHotDays: 4,
     stage: 'R1_R2',
   },
   small_grain: {
@@ -641,6 +602,8 @@ export const FLOWERING_HEAT_RULES = {
     minimumLossPctPerDay: 4,
     maximumLossPctPerDay: 4,
     minimumHotDays: 1,
+    killThresholdC: 36,
+    killMinimumHotDays: 1,
     stage: 'anthesis',
   },
   sorghum: {
@@ -648,6 +611,8 @@ export const FLOWERING_HEAT_RULES = {
     minimumLossPctPerDay: 2,
     maximumLossPctPerDay: 4,
     minimumHotDays: 1,
+    killThresholdC: 42,
+    killMinimumHotDays: 1,
     stage: 'flowering',
   },
   // Provisional oilseed band (estimate/low): sunflower pollen is more
@@ -658,6 +623,8 @@ export const FLOWERING_HEAT_RULES = {
     minimumLossPctPerDay: 2,
     maximumLossPctPerDay: 4,
     minimumHotDays: 1,
+    killThresholdC: 40,
+    killMinimumHotDays: 1,
     stage: 'flowering',
   },
   // Provisional cucurbit bloom band (estimate/low): pumpkin fruit set drops
@@ -668,6 +635,8 @@ export const FLOWERING_HEAT_RULES = {
     minimumLossPctPerDay: 3,
     maximumLossPctPerDay: 3,
     minimumHotDays: 2,
+    killThresholdC: 38,
+    killMinimumHotDays: 2,
     stage: 'flowering',
   },
   // Provisional cool-season oilseed band (estimate/low): canola pod set drops
@@ -677,6 +646,8 @@ export const FLOWERING_HEAT_RULES = {
     minimumLossPctPerDay: 3,
     maximumLossPctPerDay: 5,
     minimumHotDays: 1,
+    killThresholdC: 38,
+    killMinimumHotDays: 1,
     stage: 'flowering',
   },
   cut_flowers: {
@@ -684,6 +655,8 @@ export const FLOWERING_HEAT_RULES = {
     minimumLossPctPerDay: 2,
     maximumLossPctPerDay: 4,
     minimumHotDays: 1,
+    killThresholdC: 38,
+    killMinimumHotDays: 1,
     stage: 'flowering',
   },
   sunflower_flowers: {
@@ -691,6 +664,8 @@ export const FLOWERING_HEAT_RULES = {
     minimumLossPctPerDay: 2,
     maximumLossPctPerDay: 4,
     minimumHotDays: 1,
+    killThresholdC: 38,
+    killMinimumHotDays: 1,
     stage: 'flowering',
   },
 } as const;
@@ -731,6 +706,30 @@ export function shatterLossFactor(
   if (daysDelayed === 0) return 1;
   const dryness = Math.max(0, 20 - moisturePct) / 20;
   return Math.max(0, 1 - daysDelayed * (0.004 + dryness * 0.01));
+}
+
+/**
+ * Moisture basis for standing-crop shatter accrual, percent. At 20% the
+ * generic curve charges only its base rate; dryness stays priced by
+ * {@link shatterLossFactor} at harvest, so the two never double-count the base.
+ */
+export const STANDING_SHATTER_MOISTURE_PCT = 20;
+
+/**
+ * Standing shatter accrued by a mature stand `daysStanding` after maturity,
+ * percent. Same curve as harvest, applied to the standing crop so the loss
+ * exists before the agent books a cut (and survives a never-harvested stand).
+ */
+export function standingShatterPct(daysStanding: number): number {
+  if (!Number.isFinite(daysStanding) || daysStanding < 0) {
+    throw new RangeError('standing days must be finite and non-negative');
+  }
+  return (
+    Math.round(
+      (1 - shatterLossFactor(STANDING_SHATTER_MOISTURE_PCT, daysStanding)) *
+        10000,
+    ) / 100
+  );
 }
 
 /** Lodging loss factor shared with the harvest path.
@@ -971,12 +970,9 @@ const NON_RMA_FINAL_PLANTING_DAYS: Readonly<Record<string, number>> = {
 };
 
 /**
- * Canonical per-crop final planting dates as Jan-based day-of-year. Deadlines
- * for RMA-insured crops are derived from {@link RMA_CROP_PROFILES}; the
- * insurance engine and the planting settlement therefore read the same day.
- * Callers pass March-based run days and must convert with
- * janDayOfYearFromRunDay() first. Planting after the deadline is committable
- * free will but voids coverage (extra fitness penalty unless overridden).
+ * Canonical per-crop final planting dates as Jan-based day-of-year, shared with the
+ * insurance engine. Callers pass March-based run days and convert first; planting
+ * after the deadline is allowed but voids coverage.
  */
 export const FINAL_PLANTING_DAYS: Readonly<Record<string, number>> =
   Object.freeze({

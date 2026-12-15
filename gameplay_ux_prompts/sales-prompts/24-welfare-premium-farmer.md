@@ -37,6 +37,7 @@ Be the farmer whose animals live well: clean barns, good feed, calm handling - a
 | Sell animal product | Holdings > lot > Sell; processor card | Lot, buyer | Price includes the welfare band |
 | Deliver to processor | Processor card > Deliver | Lot, processor | Acceptance depends on score and standard |
 | View standards | Welfare card > Standards | - | The 65 premium, 50 penalty and minimum rules in plain language |
+- **Control specificity:** each care row opens a confirm with its cost (money or chore hours), expected gain as a range and its cooldown, and is disabled with the remaining cooldown in text when unavailable; the sale dialog picks the lot (with its band) and buyer (with acceptance odds), and quantity is bounded to the lot.
 
 ## Screens and panels
 
@@ -53,6 +54,8 @@ Be the farmer whose animals live well: clean barns, good feed, calm handling - a
 - **After commitment:** updated score, receipt line "welfare premium +X" or "welfare penalty -X", journal entry and inbox note.
 - **Warnings:** "Score 52 - penalty band starts below 50", "This lot is below the minimum standard and will be rejected", "Processor acceptance drops below the standard".
 - **Teaching moment:** hovering the score explains what the band means in dollars on a typical load.
+- **The deal before commitment:** the sale dialog draws the 65/50 bands on the preview and shows base price, the welfare multiplier or penalty, processor acceptance odds and net; a care confirm shows cost and expected gain before it is taken.
+- **The receipt is in the dialog:** care and sale each end with score before → after and the factors that moved it, the premium or penalty line, and "Care again" or "Sell another lot" - no action vanishes into a toast.
 
 ## Progression and unlocks
 
@@ -80,6 +83,8 @@ Be the farmer whose animals live well: clean barns, good feed, calm handling - a
 - The meter has a numeric label and a plain-language band name.
 - Money premiums are shown with the base price so the multiplier is understandable.
 - Reduced motion disables the animal mood animations; mood is also stated in text.
+- At 360 px the welfare meter and sale preview stack with no horizontal overflow, and care rows and steppers are 44 px.
+- With the sale dialog open axe reports no serious/critical violations; the score is announced with its band name ("72, premium band"), and the threshold markers are text, not colour alone.
 
 ## Player mental model and learnability
 
@@ -95,6 +100,8 @@ Be the farmer whose animals live well: clean barns, good feed, calm handling - a
 - **Delivering an animal below the minimum standard** - prevention: a herd-meter chip and the processor card stamp; recovery: "Improve care" or "Hold until the score recovers".
 - **Assuming a care action's effect is guaranteed** - prevention: expected gain shown as a range with the cooldown; recovery: score history shows what the last action actually did.
 - **Trusting the premium as a flat bonus** - prevention: multiplier and base price shown together on preview and receipt; recovery: the band explanation states the dollars on a typical load.
+- **A care action disabled by cooldown with no reason** - prevention: the row states the cooldown and its remaining time in text; recovery: another action or a wait is offered, and the meter shows the expected gain.
+- **A herd with no score read as zero** - prevention: a new herd shows "not scored" with the bands drawn, never 0 in the penalty band; recovery: the first inspection action sits on the herd card.
 
 ## Emotional experience and pacing
 
@@ -126,6 +133,11 @@ Be the farmer whose animals live well: clean barns, good feed, calm handling - a
 - [ ] Processor acceptance or rejection is shown before the load is sent.
 - [ ] The score's top positive and negative factors are always inspectable.
 - [ ] The result appears in the journal and inbox and links to the herd and the receipt.
+- [ ] The welfare score is always shown with its band name and the 50/65 thresholds; a herd with no score reads "not scored", never 0.
+- [ ] Care actions show cost and expected gain as a labelled range before Confirm, and end in a receipt with the actual change and its factors.
+- [ ] A sale preview shows the premium or penalty line and processor acceptance before Confirm, and the receipt repeats the same line.
+- [ ] At 360 px the welfare meter and sale preview have no horizontal overflow, care rows are 44 px, and axe is clean with the sale dialog open.
+- [ ] A test names that an animal below the minimum standard cannot be delivered and the block shows the reason.
 
 ## Core dependencies (out of scope)
 

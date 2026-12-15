@@ -1,4 +1,5 @@
 /** Proves that persisted farm state holds catalog identity without embedding catalog objects. */
+import { canonicalHash } from '../../core/canonical.ts';
 
 // @lat: [[state-seams#State seams#Catalog references]]
 /** Returns every object reachable from a value, excluding primitives. */
@@ -35,11 +36,13 @@ export function collectObjectReferences(value: unknown): Set<object> {
 interface CatalogGraph {
   readonly objects: ReadonlySet<object>;
   readonly fingerprints: ReadonlySet<string>;
+  readonly contentHashes: ReadonlySet<string>;
 }
 
 const EMPTY_CATALOG_GRAPH: CatalogGraph = {
   objects: new Set<object>(),
   fingerprints: new Set<string>(),
+  contentHashes: new Set<string>(),
 };
 const CATALOG_GRAPHS = new WeakMap<object, CatalogGraph>();
 /**
@@ -67,11 +70,42 @@ function rowFingerprint(value: object): string | undefined {
   return `${sorted.join(',')}::${scalars.join(',')}`;
 }
 
+/**
+ * Canonical content hash of a scalar-only catalog row, or undefined when the
+ * value is not a plain object, has no keys, or nests further objects. Catches
+ * structural clones the shape fingerprint misses (fewer than three keys or a
+ * non-string id); nested catalog objects are covered through their own leaves.
+ */
+function rowContentHash(value: object): string | undefined {
+  if (Array.isArray(value) || value instanceof Map || value instanceof Set) {
+    return undefined;
+  }
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) return undefined;
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record);
+  if (keys.length === 0) return undefined;
+  for (const key of keys) {
+    const item = record[key];
+    if (item !== null && typeof item === 'object') return undefined;
+  }
+  try {
+    return canonicalHash(value);
+  } catch {
+    return undefined;
+  }
+}
+
 function isCatalogObject(value: object, graph: CatalogGraph): boolean {
   if (DETACHED_OBJECTS.has(value)) return false;
   if (graph.objects.has(value)) return true;
   const fingerprint = rowFingerprint(value);
-  return fingerprint !== undefined && graph.fingerprints.has(fingerprint);
+  if (fingerprint !== undefined && graph.fingerprints.has(fingerprint)) {
+    return true;
+  }
+  if (graph.contentHashes.size === 0) return false;
+  const contentHash = rowContentHash(value);
+  return contentHash !== undefined && graph.contentHashes.has(contentHash);
 }
 
 /** Returns the cached object graph of a catalog bundle. */
@@ -83,11 +117,14 @@ function catalogGraph(catalog: unknown): CatalogGraph {
   if (cached !== undefined) return cached;
   const objects = collectObjectReferences(catalog);
   const fingerprints = new Set<string>();
+  const contentHashes = new Set<string>();
   for (const object of objects) {
     const fingerprint = rowFingerprint(object);
     if (fingerprint !== undefined) fingerprints.add(fingerprint);
+    const contentHash = rowContentHash(object);
+    if (contentHash !== undefined) contentHashes.add(contentHash);
   }
-  const graph: CatalogGraph = { objects, fingerprints };
+  const graph: CatalogGraph = { objects, fingerprints, contentHashes };
   CATALOG_GRAPHS.set(catalog, graph);
   return graph;
 }

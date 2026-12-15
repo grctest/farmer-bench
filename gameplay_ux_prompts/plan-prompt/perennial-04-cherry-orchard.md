@@ -42,6 +42,9 @@ You plant the long shot. Cherries need a thousand chill hours and five full year
 | Harvest | Block card > Harvest | Block | "Not bearing yet" until year five |
 | Remove | Block card > Remove | - | Structure removed; salvage credited |
 
+- **Control specificity:** acres are a bounded whole number (minimum 1, maximum the field's free acres, default the free acres); crop load is a bounded percent (step 1, default the 105-165 midpoint); the training system is a labelled option set with cost and yield effect beside each.
+- **Picker over id:** field and block are picked from the farm's lists with context ("East Block - 20 ac empty - well-drained"), and the removal preview repeats both the NAV basis and the resale figure in words.
+
 ## Screens and panels
 
 - **Profile card:** "Cherry orchard - 1000 chill hours - bears in year 5 - $20,000/acre - 10,000 lb/acre at 90¢/lb - dormant window 355-65 - thin to 105-165%".
@@ -58,6 +61,8 @@ You plant the long shot. Cherries need a thousand chill hours and five full year
 - **After:** ledger and history entries.
 - **Warnings:** window closed, already done, load out of band, chill behind, cash low.
 - **Salvage clarity:** "Book value $X; removal pays $Y" with a short explanation, never a vague promise.
+- **In-dialog receipt:** establishing keeps a receipt - acres, training, cash posted, NAV added, resale estimate and year 1 of 5 - with "View block" and "Done"; removal's receipt states the book value removed and the salvage credited.
+- **Deal visible before commitment:** the establish dialog shows total cost, cash after, NAV added, resale estimate and years to bearing; the remove dialog shows both NAV basis and what removal pays before the player confirms.
 
 ## Progression and unlocks
 
@@ -87,6 +92,8 @@ You plant the long shot. Cherries need a thousand chill hours and five full year
 - The crop-load dial has a numeric field.
 - NAV and resale are a labelled two-column table.
 - Reduced motion stops the blossom animation.
+- Keyboard path: block-card actions are Tab-reachable in order, the crop-load dial accepts arrow keys through its numeric field, Escape closes the establish dialog with a discard guard, and focus returns to the card.
+- At 360 px the five-year timeline and the NAV/resale table stack in one column without horizontal overflow, action targets are at least 44 px, and the timeline's accessible name reads the same "Year 2 of 5: not bearing" sentence it shows.
 
 ## Player mental model and learnability
 
@@ -102,6 +109,9 @@ You plant the long shot. Cherries need a thousand chill hours and five full year
 - **Confusing NAV with what removal pays** - prevention: the block card shows them side by side and the salvage line says "Book value $X; removal pays $Y"; recovery: the remove preview repeats both.
 - **Missing the winter window** - prevention: alerts name the window and days remaining; recovery: "Schedule" queues the prune.
 - **Reading 1,000 chill hours as certain** - prevention: the meter is weather-filled with a number and a sentence; recovery: a behind year is explained on the card.
+- **A disabled Prune with an invisible reason** - prevention: outside the 355-65 window the button carries the dates; recovery: "Schedule" queues the prune.
+- **A five-year tracker read as broken when the year does not advance**: prevention: the tracker states the season boundary at which it advances; recovery: the timeline caption says this run is one step.
+- **A resale estimate read as guaranteed**: prevention: the resale figure is labelled an estimate beside the NAV basis; recovery: the removal receipt posts the actual salvage.
 
 ## Emotional experience and pacing
 
@@ -131,6 +141,10 @@ You plant the long shot. Cherries need a thousand chill hours and five full year
 - [ ] The biennial effect is explained when it applies.
 - [ ] Removal shows salvage and clears NAV once.
 - [ ] Alerts and history are actionable and durable.
+- [ ] No raw tool name, block id or field id appears on the block card or dialogs; entities are pickers with labels.
+- [ ] Acres and crop load are bounded, unit-labelled and defaulted, and NAV and resale are shown as separate labelled figures.
+- [ ] The establish dialog shows cost, cash after, NAV, resale estimate and years to bearing before commitment, and establishing ends in an in-dialog receipt.
+- [ ] The five-year timeline and NAV/resale table stack at 360 px without horizontal overflow, and the timeline's accessible name matches its visible text.
 
 ## Core dependencies (out of scope)
 

@@ -219,12 +219,10 @@ export function applyCustomWorkStandingHit(
 }
 
 /**
- * Funds marker key for one settled custom-work completion per work-evidence id.
- * Purpose: a retried or replayed completion posts standing exactly once; the
- * marker is persisted before the reputation posting so a second call with the
- * same evidence id is a no-op. Owner: finance engine. Sync: callers key the
- * posting on the completed work-order evidence id (order + machine), never a
- * caller-supplied label.
+ * Funds marker key for one settled custom-work completion per work-evidence
+ * id: a retried or replayed completion posts standing exactly once, since the
+ * marker is persisted before the reputation posting. Callers key it on the
+ * completed work-order evidence id (order + machine), never a caller label.
  */
 export function customWorkCompletionKey(evidenceId: string): string {
   if (evidenceId.length === 0) {
@@ -953,12 +951,10 @@ export function repayTermLoan(
 }
 
 /**
- * Settles due approved-credit disbursements: each due credit_disbursement
- * issues a per-product term loan at its approved rate (per-product Night
- * accrual prices it from there via accrueTermLoanInterest). An optional
- * collateral id recorded at approval pledges the borrowing base alongside
- * the loan. Unknown products fall back to a one-year term so the seam can
- * never stick.
+ * Settles due approved-credit disbursements: each due `credit_disbursement`
+ * issues a per-product term loan at its approved rate. An optional collateral
+ * id recorded at approval pledges the borrowing base; unknown products fall
+ * back to a one-year term so the seam can never stick.
  */
 export function settleDueCreditDisbursements(
   state: FarmState,

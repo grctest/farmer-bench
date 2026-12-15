@@ -42,6 +42,10 @@ You are the calm person at the gate. Nothing enters your farm without a paper tr
 | Depopulate under order | Health desk > Outbreak > Depopulate | Herd, head, reason | Remaining head removed, indemnity posted, disposal obligation left behind |
 | Sell or process | Health desk > Sell | Herd, head, buyer | A sale that every gate must clear first; the ticket names any refusal |
 
+- **Movement certificate:** herd and destination are pickers; the certificate identity and expiry are read-only derived values shown before issue, and the outlets that will accept it are listed.
+- **Report a suspicion:** the symptom is a picker of plain-language signs, and the herd is preselected from the header rather than typed.
+- **Depopulate:** head is bounded by the herd count and defaults to all; the typed confirmation must match the herd name, and the indemnity estimate is labelled with its basis.
+
 ## Screens and panels
 
 - **Herd header (always visible):** head count, quarantine chip with days, standstill chip with end date, withdrawal chip, certificate state, disease status word, and the one enabling verb.
@@ -59,6 +63,8 @@ You are the calm person at the gate. Nothing enters your farm without a paper tr
 - **After commitment:** notices in the inbox, the standstill wall and herd chips update, cash or government payment posts once, and the journal line names the action in plain language.
 - **Warnings:** arrival standstill active, quarantine still on, withdrawal active, missing certificate, a reportable suspicion, and a mortality rise.
 - **Never hide:** that vaccination reduces risk rather than proving immunity, that a certificate is specific to its movement, the reason for every sale refusal, or the difference between an estimated indemnity and the posted amount.
+- **In-dialog receipt:** each certificate, report, sale and depopulation ends on a receipt - the notice, the standstill length, the cash or indemnity posted and the disposal obligation - with the next action.
+- **Deal visible before commitment:** the depopulation dialog shows head, indemnity estimate with basis, the book-value difference and the disposal obligation before the typed confirm; the movement drawer shows accept or refuse per outlet before issue.
 
 ## Progression and unlocks
 
@@ -89,6 +95,8 @@ You are the calm person at the gate. Nothing enters your farm without a paper tr
 - The standstill wall is a table with a text summary; every chart has a data-table toggle.
 - Reduced motion removes chip transitions; the settled state remains. Sound is opt-in.
 - 8th-grade copy; "quarantine", "standstill", "notifiable" and "indemnity" are explained on first use.
+- At 360 px the herd header, standstill wall and movement drawer stack without horizontal overflow; the typed-confirm field and buttons keep 44 px targets, and axe reports no serious/critical violations with the depopulation dialog open.
+- Quarantine, standstill and withdrawal chips include their days and dates in the accessible name, not only a colour.
 
 ## Player mental model and learnability
 
@@ -104,6 +112,8 @@ You are the calm person at the gate. Nothing enters your farm without a paper tr
 - **A sale is attempted during a standstill** - prevention: the sell button shows the freeze and the end date before the dialog; recovery: the refusal links to the standstill wall.
 - **A certificate is trusted for the wrong movement** - prevention: the drawer shows the certificate identity, destination and expiry; recovery: reissue for the correct movement.
 - **An indemnity estimate is read as the final payment** - prevention: label it an estimate with its basis and show the posted amount after; recovery: the ledger line reconciles the difference.
+- **The Sell button is disabled with no visible reason** - prevention: it carries the standstill reason and end date before it is pressed; recovery: the refusal links to the standstill wall.
+- **The depopulation dialog traps the player** - prevention: Escape closes it with a discard guard and focus returns to the herd card; recovery: the typed text is kept only on an explicit save.
 
 ## Emotional experience and pacing
 
@@ -137,6 +147,11 @@ You are the calm person at the gate. Nothing enters your farm without a paper tr
 - [ ] Depopulation shows authorization, head count, indemnity basis and disposal obligation before a typed confirm.
 - [ ] Quarantine and withdrawal are visible on the herd header with days remaining.
 - [ ] Any value the engine does not publish - a hidden infection level, a future standstill date - shows an honest unavailable state.
+- [ ] Herds, destinations and symptoms are pickers; no raw id or tool name appears on the Health desk.
+- [ ] Head is bounded by the herd and defaults to all, and the typed confirmation matches the herd name.
+- [ ] The depopulation preview shows head, indemnity estimate with basis and disposal obligation before confirm, and the receipt posts the final amount.
+- [ ] A certificate shows its identity, destination, expiry and accepting outlets before issue.
+- [ ] At 360 px there is no horizontal overflow, Escape closes every dialog and returns focus, axe is clean for serious/critical, and a test names the standstill refusal.
 
 ## Core dependencies (out of scope)
 

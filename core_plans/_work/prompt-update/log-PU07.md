@@ -1,0 +1,14 @@
+# Prompt update log - PU07
+
+- prompts/environmental-prompts/15-frost-chain-farmer.md | changed | dropped the stale "harvest call sites omit the field buffer" caveat (both pass frostBufferC); C-05 now fully resolved (single FROST_CROP_HARDINESS_C table); remaining: guard night skew, unconditional survival penalty, caller-less frostHarvestGateForField, unpruned arms
+- prompts/environmental-prompts/16-wind-drift-downwind-exposure-farmer.md | verified | sprayDriftDecision, DRIFT_RISK_TOLERANCE, MPH_PER_MS, windMphFromMs and the label/settlement caveat all match current src
+- prompts/environmental-prompts/17-humidity-leaf-wetness-disease-farmer.md | changed | pestForecastAlerts moved from engine/pests.ts to engine/observe-alerts.ts; other cited symbols current
+- prompts/environmental-prompts/18-smoke-lightning-work-window-farmer.md | changed | replaced the stale High caveat (createWorkOrder mapping / restartDelayHours consumer) with the current Medium residuals: uniform smoke draw, trafficability-blind public spray read, proxy lens
+- prompts/environmental-prompts/19-multi-year-climate-regime-farmer.md | verified | weatherYearFor, assertClimateRegimeShapeMatchesCatalog and the no-planning-tool/no-caller/whiplash caveat are still current
+- prompts/environmental-prompts/20-compound-disaster-campaign-farmer.md | changed | wind->hail->flood->replant campaign does ship; corrected the resolved M5/M6 claim; remaining caveats are past-day arming, unpriced raw severity, first-event compound factor, no default campaign
+- prompts/environmental-prompts/21-field-microclimate-farmer.md | changed | observation now publishes implicit profiles, so the caveat is the unprofiled live paths and advisory-only profile-aware cell helper
+- prompts/environmental-prompts/22-livestock-heat-load-farmer.md | changed | replaced the stale get_herd_status regime caveat with the current High: unmanaged layer flocks pay the heat-intake penalty twice, heat-fertility authorities disagree
+- prompts/environmental-prompts/23-livestock-cold-winter-ration-farmer.md | verified | all cited grazing/livestock-depth/reserves symbols exist; confined-housing heated-water and regime-blind herd water caveats still current
+- prompts/environmental-prompts/24-cold-wet-newborn-farmer.md | verified | assessment symbols, changed files and the High bedding/creep caveat still match the tree
+- prompts/environmental-prompts/25-stock-water-freezing-farmer.md | verified | all cited symbols exist; effectiveWaterHeated live; rotation tMinC fallback and missing proactive frozen-water alert still current
+- prompts/environmental-prompts/26-heat-milk-cold-chain-farmer.md | changed | headWeightedTankTempC now has live callers (bulkTankObservation) and the dump share is graded, so the caveat is the night-emergency fabricated loss plus no action ending a cooler failure

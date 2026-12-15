@@ -46,6 +46,9 @@ You grow sugar beets for the cooperative, where the price is decided by two numb
 | Divert to feed | Clamp > Dispose | Outlet | Clears the lot and keeps the liability honest |
 | Plow | Field card > Plow | - | Ends the field and satisfies the rotation obligation |
 
+- **Control specifics:** clamp protection is one confirmed paid action per lot with its price and projected loss shown together; defoliation timing is a date picker inside the window with the tare effect previewed; lifter and lot are pickers, and the delivery outlet is fixed by contract with the fallback shown.
+- **Bounds, units and defaults:** the lift date defaults inside the frost-safe window; sort labour is bounded per lot; every value shows its unit (t, %, days, °C, $) with a stable decimal precision.
+
 ## Screens and panels
 
 - **Field header:** stage, GDD out of 1,550, planted day, final planting day 130, defoliation state, lifter binding, frost risk, clamp lots.
@@ -60,6 +63,8 @@ You grow sugar beets for the cooperative, where the price is decided by two numb
 - **After commitment:** the journal line, the changed clamp state, and the cash or receivable posting.
 - **Warnings:** frost in the forecast, clamp day 28, clamp above its safe band, tare climbing, sugar falling, the coop will sample the lot.
 - **Never hide:** the tare dock, the sample refusal, the value-factor cap, or the fact that a protected clamp still loses some sugar.
+- **Deal before commitment:** the protection dialog shows the price against the projected sugar loss at the current clamp temperature and days, the round cost and cash before → after; the delivery preview shows sugar, tare and the value-factor band before Confirm.
+- **In-dialog receipt:** the lift, protect and delivery dialogs keep a receipt - tonnes, tare, sugar, the protection posting, the coop ticket - with "Do another".
 
 ## Progression and unlocks
 
@@ -90,6 +95,7 @@ You grow sugar beets for the cooperative, where the price is decided by two numb
 - Frost and rot are icon plus text, never colour alone.
 - Reduced motion for the clamp temperature trace; no flashing on a freeze warning.
 - Plain copy for tare, sample and value factor, with a first-use tooltip.
+- **Mobile and a11y gates:** the clamp board and delivery gate fit 360 px without horizontal overflow; day controls and the protect button are 44 px targets; axe reports no serious or critical violations at the delivery gate; sugar and tare use stable decimals with units in the accessible name ("Sugar, 17.2 percent").
 
 ## Player mental model and learnability
 
@@ -105,6 +111,8 @@ You grow sugar beets for the cooperative, where the price is decided by two numb
 - **Clamp protection looks optional or decorative** - prevention: show projected sugar loss versus the protection price at the current temperature; recovery: pay and watch the loss slow.
 - **A value factor above 1 reads as a guarantee** - prevention: the quote is labeled an estimate and capped at settlement; recovery: the ticket shows the settled value.
 - **A coop refusal reads as a bug** - prevention: the refusal names the sugar and tare thresholds and the fallback; recovery: feed diversion or fallback sale.
+- **The value factor above 1 is read as a promise** - prevention: the quote is labelled an estimate and capped at settlement; recovery: the ticket shows the settled value.
+- **A clamp lot with no temperature reading reads as safe** - prevention: the board shows "temperature unavailable", never a blank or 0 °C; recovery: the next sensor read fills it and the history notes the gap.
 
 ## Emotional experience and pacing
 
@@ -137,6 +145,11 @@ You grow sugar beets for the cooperative, where the price is decided by two numb
 - [ ] Every outlet consumes the same sugar and tare truth; no relabel lifts a sample lot.
 - [ ] Feed diversion posts once and leaves no saleable lot.
 - [ ] Clamp state, rotation pressure and the plow obligation survive the year boundary.
+- [ ] Protection is one confirmed paid action per lot with its receipt and no repeat charge.
+- [ ] The delivery quote is labelled an estimate, shows the value-factor band and never promises above the settled cap.
+- [ ] A clamp lot without a temperature reading shows "unavailable", never 0 °C.
+- [ ] The protect dialog shows the price against projected sugar loss before Confirm.
+- [ ] The clamp board and delivery gate are 360 px overflow-free and axe serious/critical clean.
 
 ## Core dependencies (out of scope)
 

@@ -1,12 +1,5 @@
 /**
  * Automation asset catalogue (leaf module).
- *
- * Purpose: the single source of truth for advertised capital, scale and rated
- * power figures, shared by the purchase system and the power seam without
- * either side importing the other's runtime behaviour. Owner: automation asset
- * profiles. Sync: kinds, `AUTOMATION_ASSET_PROFILES` and `AUTOMATION_POWER_KW`
- * must stay keyed by the same ids; change `powerKw` here, never mirror a number
- * into the power seam or a tool label.
  */
 
 /** Published automation asset kinds. */
@@ -170,6 +163,21 @@ export const AUTOMATION_ASSET_PROFILES: Readonly<
     ruleKind: 'security',
   },
 };
+
+/**
+ * Price of restoring an asset from `conditionPct` to full condition.
+ */
+export function automationRepairCostCents(
+  profile: AutomationAssetProfile,
+  conditionPct: number,
+): number {
+  const condition = Number.isFinite(conditionPct)
+    ? Math.max(0, Math.min(100, conditionPct))
+    : 100;
+  return Math.round(
+    (profile.annualMaintenanceCents * (100 - condition)) / 100,
+  );
+}
 
 /**
  * Rated kW draw by automation asset kind, derived from the same profile rows

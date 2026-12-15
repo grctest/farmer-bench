@@ -1,90 +1,98 @@
-# Batch-rollback - gameplay UX analysis
+# Batch rollback - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/extra-prompts/operations/09-batch-rollback-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Plan tray composes, reorders and previews steps, and the dispatcher really restores the session snapshot when a step fails, but there is no per-step preflight strip, no batch failure receipt listing restored and kept items, and no before/after compare panel.
+Needs core work - the Plan tray can compose, preview and send several calls, but the runner applies them independently with no restore on failure, and the tray has no preflight, failure receipt or before/after comparison.
 
 ## What the prompt asks for
 
-- A Batch tray composer: numbered steps with a plain description, target and expected delta; drag or keyboard reorder.
-- A preflight strip per step - green "ready", amber "check this", red "will fail" - with a reason on hover or focus, and a send button that respects a red step.
-- A send confirmation summary: "5 steps - 2 change the grid, 1 changes a work order, 2 are reads."
-- All-or-nothing semantics from the player's point of view: a batch succeeds together or fails together.
-- A deterministic stop: the first failing step stops the batch and no later step runs.
-- A failure receipt naming the failing step, its reason, the steps that were undone and any items kept because the snapshot does not cover them.
-- A "Compare with before" panel within the same session and seed, showing the mutable fields the snapshot captures with changed rows highlighted.
-- No promise of a rollback beyond what the snapshot covers; kept items are marked "kept", not hidden.
-- A retry path that opens the failing step, and a two-step first success.
+- One unit of work: a batch succeeds together or fails together from the player's point of view.
+- Preflight first: obvious problems are named before the batch is sent.
+- Deterministic stop: the first failing step stops the batch and no later step runs.
+- Honest restore: the receipt lists exactly what the snapshot restored and anything it kept.
+- No false promise: the UI never claims a rollback beyond what the snapshot covers.
+- Inspectable: the player can compare the session before and after within the same run.
+- A Batch tray with numbered steps, a preflight summary, a "Send batch" button, a failure receipt and a "Compare with before" panel.
+- Per-step expected effects, a reorder that is bounded and announced, and a send confirmation with counts.
+- In-tray receipts for success and failure, with "Retry" and "Done".
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Batch composer with numbered steps | yes | yes | partial | `PlanTray` lists entries with call counts, up/down and remove (`plan-tray.tsx:35-121`); Manual has a staged batch in the tool panel (`PlayScreen.tsx` turn card) |
-| Per-step preflight with readiness | no | partial | partial | "Preview plan" runs `previewCalls` (`GameScreen.tsx:579-585`), capped at 12 calls (`manager.ts:697-705`); `PreviewTicket` groups money/effect/risk/timing rows (`preview-ticket.tsx:106-190`) but there is no ready/check/will-fail strip |
-| Send confirmation summary | no | no | no | "Run plan" submits immediately (`GameScreen.tsx:552-568`); the card shows only chore/call/round counts (`plan-tray.tsx:39-43`) |
-| Deterministic stop | partial | partial | partial | The dispatcher stops at the first failing call and restores the snapshot (`dispatcher.ts:1742-1776`); the UI shows per-call lines, not a batch outcome |
-| Failure receipt with undone steps | no | no | no | Journal lines are per call (`GameScreen.tsx:468-510`); `OutcomeBanner` shows headline, sentence and code (`outcome-banner.tsx:196-255`) |
-| Kept items listed | no | no | no | The snapshot covers run state, grid store, locks and transcript (`session-snapshot.ts:13-32,67-160`); kept items are never enumerated to the player |
-| Compare with before | no | no | no | No before/after state view exists; the journal stores the calls JSON only (`language.ts:66-160`) |
-| Honest rollback scope | partial | partial | partial | `rolledBack`/`failedIndex` may survive as primitive details (`manager.ts:901-928,272-290`), but no copy explains the scope |
-| Empty state | yes | yes | yes | "Add chores to run several in one round." (`plan-tray.tsx:46-49`) |
+| Batch composer | yes | yes | partial | `plan-tray.tsx:35-127`; entries added in `action-dialog.tsx:789-814` |
+| Numbered steps with expected effect | partial | partial | no | An `ol` with label, call count and detail, `plan-tray.tsx:51-96`; no step number or expected delta |
+| Reorder / remove | yes | yes | no | Up, down and remove buttons, `plan-tray.tsx:66-93` |
+| Preflight | no | no | no | No preflight surface; `PlanTray` sends directly, `plan-tray.tsx:98-113` |
+| Send confirmation with counts | no | no | no | "Run plan" acts immediately, `GameScreen.tsx:647-675` |
+| All-or-nothing execution | no | no | no | Calls apply independently, `dispatcher.ts:1811-1813` |
+| Deterministic stop | no | no | no | Every call is invoked in order regardless of an earlier rejection, `dispatcher.ts:1814-1824` |
+| Failure receipt with restored/kept | no | no | no | No receipt stage; results go to the journal, `GameScreen.tsx:529-570` |
+| Compare with before | no | partial | no | Only a seam list in the integrity desk, `history-desk.tsx:383-437` |
+| Rollback honesty | partial | partial | no | The protocol has `rolledBack`/`failedIndex` (`protocol.ts:4261-4263`) but the runner never sets them |
+| Batch preview | yes | yes | no | "Preview plan" calls `api.previewCalls`, `GameScreen.tsx:676-690`; per-call previews, not a transactional one |
 
-Legend: yes = a player-facing surface exists; partial = only raw data or a specialist tool; no = nothing in the UI.
+Legend: yes = the surface exists and reads engine values; partial = the surface exists but omits a required fact or control; no = nothing player-facing exists.
 
 ## Gaps
 
-- The tray is a list, not a composer with structure: entries are labeled by action name and call count (`plan-tray.tsx:51-91`), with no expected delta per step and no grouping by what each step touches.
-- Preflight exists but is not a preflight: it invokes every call in dry-run and prints a ticket, and the button stays enabled whatever the result. `DRY_RUN_UNSUPPORTED` (`manager.ts:712-724`) is one line among many, not a per-step block.
-- There is no batch-level receipt. `TurnResultView.results` is a flat list of `ToolEnvelopeSummary` (`protocol.ts:1221-1238`), and the dispatcher's rollback correction - earlier results rewritten to `ok: false` with `reason: 'ROLLED_BACK'`, `rolledBack: true`, `failedIndex` (`dispatcher.ts:1780-1805`) - is not surfaced as "steps 1-2 were undone".
-- The snapshot's coverage is invisible. A student cannot tell that grid rasters, locks, rounds and transcript are restored (`session-snapshot.ts:67-112`) while kept items may survive.
-- No compare panel: after a failed batch the player has no way to verify that the farm matches the pre-batch state, and no run id is shown to anchor the comparison.
-- Retry has no entry point from the failure: the failing step is a journal line, not a button.
+- **The batch is not atomic.** `invokeBatch` takes a snapshot (`dispatcher.ts:1796`) but then invokes every call in order and keeps the results: "one rejection never discards the others' effects" (`dispatcher.ts:1811-1813`).
+- **The restore path exists but is not wired.** `restoreSessionMutable` is defined (`session-snapshot.ts:102-160`), re-exported (`dispatcher.ts:108-113`) and exercised only by a contract test (`tests/unit/zz-todo-v3-contracts.test.ts:255`); the production batch path never calls it.
+- **No preflight.** The tray has no per-step validation, no blocking reason and no summary of what the batch will touch (`plan-tray.tsx:35-127`).
+- **No confirmation.** "Run plan" dispatches at once; the player sees the call count only in the tray header (`plan-tray.tsx:39-43`).
+- **No failure receipt.** The journal receives one line per result (`GameScreen.tsx:529-570`), not a stopped step, a restore summary or kept items.
+- **No compare panel.** The integrity desk lists the seams a rollback would have to restore and says "none is published today" (`history-desk.tsx:383-397`); there is no before/after view.
+- **Rollback fields are dead on the wire.** The runner declares `rolledBack` and `failedIndex` (`dispatcher.ts:370-371`) and the manager reads them from a payload (`sessions/manager.ts:1030-1055`), but nothing produces them, so the witness strip can never show a rollback.
+- **The step row hides the deal.** It shows a label and call count, not the entity or expected effect, so two similar chores are indistinguishable before sending.
 
 ## Proposed UX
 
-- **Batch tray (Guided Farm, reuse the Plan card - no new panel):** numbered rows "1. Till F-12 - changes field 1", "2. Plant corn on F-12 - changes field 1, spends 12 bags", "3. Sell 500 bu - changes cash". Each row has a kind icon, the entity and the expected delta; reorder with the existing up/down buttons plus announced positions.
-- **Preflight strip:** after "Check batch", each row gets a chip - "ready", "check this: price will move", "will fail: no crew hour" - and the reason is shown inline on focus. Red rows keep "Send anyway" available but warned, matching the dispatcher's real behavior.
-- **Send confirmation:** "5 steps - 2 change the grid, 1 changes a work order, 2 are reads. This uses 1 round." above the send button.
-- **Failure receipt (replaces the flat list after a batch):** "Stopped at step 3: no free crew hour. Steps 1-2 were undone. Kept: nothing outside the snapshot - check the compare panel." When kept items are reported: "Kept: work-order settings (not covered by undo) - review before retrying."
-- **Compare panel (inside the receipt):** two columns of captured fields - cash, NAV, grid checksum, rounds left, locked calls - before and after, changed rows highlighted, with the run id and turn id in the header.
-- **Retry:** "Fix step 3" reopens the step dialog with its inputs preserved; "Remove step 3" drops it and re-runs preflight.
-- Primary flow: add steps -> check batch -> read the strip -> send with the summary -> read success or the failure receipt -> compare -> fix and retry.
-- **Success receipt:** one card for the whole batch: "5 steps done - cash $12,400 -> $11,980, 1 round used", each step checked off.
+- **Batch tray.** Header "3 chores · 5 calls". Each numbered row: "2 · Harvest field 3 · 42 ac · combine 1, crew 2 · expected 380 bu, 1,200 c". Drag handle plus Move up/down with announced positions ("step 2 of 5 moved to 1").
+- **Preflight strip.** After every edit, a per-step chip: "ready", "check this" or "will fail", with the reason on hover, focus and tap. Blocking steps disable Send and the button names the step.
+- **Send confirmation.** "5 steps - 2 change the grid, 1 changes a work order, 2 are reads. Step 4 will fail: no free crew hour." Buttons "Send 5 steps" and "Back".
+- **During:** the step list collapses to one progress line, "Step 3 of 5 - spraying field 3", with a cancel that is only offered if the engine supports it.
+- **Success receipt.** Every step checked, the totals settled (cash, acres, affected records) and the actions "Done" and "Plan another".
+- **Failure receipt.** "Stopped at step 3: no free crew hour. Steps 1-2 were undone." Then two labelled lists, "Restored" and "Kept - not restored", each row with its field and a link. If the engine reports kept items: "Some work-order settings may not be covered by undo - review them before retrying." Actions "Fix step 3", "Retry" and "Done".
+- **Compare panel.** Inline below the receipt, two columns "Before" and "After", changed rows highlighted, the run id and seed shown, and a note that the comparison is within the same session.
+- **Empty state.** "No batch yet. Add steps to do several chores at once."
 
 ## Data and server needs
 
-- Extend the turn result with a batch receipt: `failedIndex`, `stoppedStepName`, `restoredSections`, `keptItems[]` (label, id, link), `stateHashBefore/After`, `navBefore/After`, `roundsCharged`, `runId`, `turnId`. The dispatcher already has the failed index, the snapshot and the restored hash/nav (`dispatcher.ts:1742-1805`).
-- Enumerate the snapshot's covered seams from `SessionMutableSnapshot` (`session-snapshot.ts:13-32`) so the UI can say what was restored without guessing.
-- Add a preflight envelope per step: `readiness: 'ready' | 'check' | 'blocked'`, `reason`, `expectedChanges[]` from each tool's dry-run data (`previewChanges` already exists, `manager.ts:723-730`).
-- Raise the preview cap or allow chunked previews so a 12-step batch can all be checked; today it is capped at 12 calls (`manager.ts:704-706`).
-- Keep the engine authoritative: the UI must display the dispatcher's restore result and never simulate a rollback.
+- The session snapshot already captures run, rounds, failure counts, locked calls, idempotency, transcript lengths, grid store, tool-name cache and a run checkpoint (`session-snapshot.ts:11-35`); the runner must call `restoreSessionMutable` on a failed batch and report what it restored.
+- Fill the existing `rolledBack` and `failedIndex` envelope fields (`dispatcher.ts:370-371`, `protocol.ts:4261-4263`) per result, so the journal witness and the receipt agree.
+- Add a bounded batch receipt: stopped index, failing call name and code, restored seam names, kept seam names, and the before/after values the compare panel is allowed to show.
+- Publish the snapshot's coverage (which seams it captures and which it does not) so the receipt never promises more than the snapshot holds.
+- Add a preflight endpoint, or make `previewCalls` return per-call state changes and blocking issues in one batch pass (`sessions/manager.ts:793`).
+- Keep raw tool names, args and ids in the details disclosure; the receipt shows plain descriptions and entity labels.
 
 ## Accessibility
 
-- Step status is text plus icon ("ready", "check", "will fail"), never color alone.
-- The receipt is a structured list with headings, copyable as plain text.
-- Reordering is keyboard-operable with announced positions ("step 2 of 5").
-- The compare panel is a real table with captions and headers, tabular figures and signed deltas.
+- Step status is text plus icon ("ready", "check", "will fail"), never colour alone.
+- The receipt is a structured list with headings, copyable as plain text, and restored versus kept rows are distinguished by label and icon, not hue.
+- Reordering is keyboard-operable with announced positions; drag is never the only path.
+- The compare panel is reached with Tab, rows are a table with headers, Escape leaves it and returns focus to the receipt.
 - Reduced motion: the receipt appears without unfolding and compare rows highlight in place.
 - Sound is opt-in: a soft stack sound on send and a calm low tone on failure.
+- At 360 px the step rows and the two-column compare become one column (field, then before -> after) with no horizontal overflow; Send and Retry are 44 px targets.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows one action can fail and that a batch is several actions.
-- **Likely misconception:** "A failed batch leaves the successful steps done." The failure receipt and the compare panel show the rollback.
-- **First success:** sending a two-step batch and seeing one receipt for both.
+- **Likely misconception:** "A failed batch leaves the successful steps done." The failure receipt and compare panel show the rollback instead.
+- **First success:** sending a two-step batch and receiving one receipt for both.
 - **Teaching order:** add steps -> preflight -> send -> success receipt -> intentional failure -> restore receipt -> compare.
-- **Safe practice:** Practice mode; a failed batch is exactly the lesson, and the compare panel makes it visible.
+- **Safe practice:** Practice mode; a failed batch is the lesson, and the compare panel makes it visible without cost.
 
 ## Usability risks
 
 - **Partial progress hides after a failure** - prevention: the compare panel is part of the failure receipt, not a separate action; recovery: kept items are listed with links.
-- **The UI promises a full rollback it cannot deliver** - prevention: the receipt only lists captured seams, and kept items are named; recovery: the snapshot's coverage is stated in the detail drawer.
+- **The UI promises a full rollback it cannot deliver** - prevention: the receipt lists only captured seams and names kept items; recovery: the detail drawer states the snapshot coverage.
 - **A later step runs after a failure** - prevention: the receipt says "stopped at step N"; recovery: step ids in the compare panel prove none ran.
-- **Trust risk - the before/after comparison uses a fresh run** - prevention: the compare panel is explicitly within the same session and seed; recovery: the run id and turn id are shown.
+- **Trust risk - the comparison uses a fresh run** - prevention: the compare panel is explicitly within the same session and seed; recovery: the run id is shown.
+- **Send is disabled by an unexplained red step** - prevention: the button names the blocking step and reason; recovery: fixing the step re-enables Send without losing the composition.
+- **A kept item is read as restored** - prevention: kept rows are labelled "kept - not restored" and visually distinct; recovery: each links to its record.
 
 ## Emotional experience and pacing
 
@@ -97,11 +105,11 @@ Legend: yes = a player-facing surface exists; partial = only raw data or a speci
 
 - **Batch sent** (level 1): the step list collapses into one progress line; reduced motion: instant collapse; sound: a soft stack click, opt-in.
 - **Batch succeeds** (level 2): the receipt checks off each step and the total settles; reduced motion: final receipt; sound: a short completion chime, opt-in.
-- **Batch fails and restores** (level 2): the failing step is marked, restored rows flip back visibly, kept rows stay highlighted; reduced motion: static rows with labels; sound: a low, calm tone, opt-in.
+- **Batch fails and restores** (level 2): the failing step is marked, restored rows flip back visibly and kept rows stay highlighted; reduced motion: static rows with labels; sound: a low, calm tone, opt-in.
 
 ## Open questions
 
-- Should batches be a Guided Farm verb, a Manual-only power tool, or both?
+- Should batches be a Guided Farm verb, a Manual power tool, or both?
 - How much of the snapshot's coverage should a student see by default?
 - Should a kept (unrestored) item block a retry until it is reviewed?
 
@@ -115,23 +123,13 @@ Legend: yes = a player-facing surface exists; partial = only raw data or a speci
 - [ ] The UI never claims a rollback beyond what the snapshot captures.
 - [ ] The before/after comparison is within the same session, not against a fresh run.
 - [ ] The grid and work-order state after a failed batch match the compare panel.
+- [ ] No raw tool name, action id or JSON appears on a player surface; a step reads as its plain description plus entity, with ids only in the details disclosure.
+- [ ] Every step row states its expected effect, and the send confirmation restates the preflight counts and red reasons.
+- [ ] The result is a receipt stage inside the tray - success or failure with restored and kept rows - not a toast after the tray closes.
+- [ ] A test names the rollback honesty: with a kept item, the receipt lists it as kept and the UI never claims a full rollback.
 
 ## Core dependencies (out of scope)
 
-- The engine owns the session snapshot, the restore and the batch execution (`runner/session-snapshot.ts`, `runner/dispatcher.ts`); the UI displays the result and never simulates a rollback.
+- The engine owns the session snapshot, the restore and the batch execution; the UI displays the result and never simulates a rollback.
 - Which mutable seams the snapshot captures is an engine property; the receipt can only enumerate what the engine reports.
-- Tool error envelopes and the restore trigger are runner behavior; the UI presents the failing step and its code.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
-- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
-- **Still open:**
-  - The tray is a list, not a composer with structure: entries are labeled by action name and call count (`plan-tray.tsx:51-91`), with no expected delta per step and no grouping by what each step touches.
-  - Preflight exists but is not a preflight: it invokes every call in dry-run and prints a ticket, and the button stays enabled whatever the result. `DRY_RUN_UNSUPPORTED` (`manager.ts:712-724`) is one line among many, not a per-step block.
-  - There is no batch-level receipt. `TurnResultView.results` is a flat list of `ToolEnvelopeSummary` (`protocol.ts:1221-1238`), and the dispatcher's rollback correction - earlier results rewritten to `ok: false` with `reason: 'ROLLED_BACK'`, `rolledBack: true`, `failedIndex` (`dispatcher.ts:1780-1805`) - is not surfaced as "steps 1-2 were undone".
-  - The snapshot's coverage is invisible. A student cannot tell that grid rasters, locks, rounds and transcript are restored (`session-snapshot.ts:67-112`) while kept items may survive.
-  - No compare panel: after a failed batch the player has no way to verify that the farm matches the pre-batch state, and no run id is shown to anchor the comparison.
-  - Retry has no entry point from the failure: the failing step is a journal line, not a button.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.
+- Tool error envelopes and the restore trigger are runner behaviour; the UI presents the failing step and its code.

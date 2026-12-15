@@ -1,11 +1,7 @@
 /**
- * Behind-the-machine verification (10 B10.5): dig, coverage and loss checks.
- *
- * Verification consumes machine condition and the machine settings carried on
- * the original work order's effect data (planter depth, sprayer setup,
- * combine settings from the foundation seams) plus operator skill. There is
- * no parallel verification engine and no seeded noise: a precise setup
- * passes, a vague one is caught in the first hours instead of at season end.
+ * Behind-the-machine verification: dig, coverage and loss checks from machine
+ * condition, the original order's settings and operator skill. No parallel engine
+ * and no seeded noise: a precise setup passes, a vague one is caught early.
  */
 
 import { type CalibrationKind, calibrationOverdue } from './calibration.ts';
@@ -253,13 +249,9 @@ export function verificationEvidenceForState(
 }
 
 /**
- * Evaluates one behind-the-machine check against the referenced order's
- * settings, the machine's condition and the operator's skill. An overdue
- * calibration debit behind the check (planter/sprayer/combine) is itself a
- * finding: the check catches first-pass drift before it costs a season.
- * The seam kinds (stand_count, spray_card, feed_audit, bin_probe,
- * calibration_check) evaluate here too, so no observation is dead: every
- * finding maps to a priced downstream response in the verify tool.
+ * Evaluates one behind-the-machine check against the order's settings, machine
+ * condition and operator skill; an overdue calibration is itself a finding. Every
+ * seam kind evaluates here, so each finding maps to a priced response.
  */
 export function evaluateVerificationCheck(input: {
   readonly checkKind: VerifyCheckKind;

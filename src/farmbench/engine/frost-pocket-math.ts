@@ -1,14 +1,8 @@
 /**
- * Pure counterfactual-design math for the F-CE-04 frost-pocket and F-SF-05
- * head-rot probe proposals (see
- * docs/reference/consequence-counterfactual-probe-design.md).
- *
- * PROVISIONAL scaffolding only: every magnitude is a caller-supplied
- * estimate, not calibrated truth. These helpers book no state, post no
- * ledger entries, touch no providers and run no probes; they exist so the
- * probe design can be reviewed and tripwired without executing it. Never add
- * their outputs as a second settlement multiplier — settlement stays with
- * `frostKillFactor`, `etDeficitYieldFactor` and the harvest completion path.
+ * Pure counterfactual-design math for the frost-pocket and head-rot probes.
+ * PROVISIONAL scaffolding: every magnitude is a caller-supplied estimate, not
+ * calibrated truth; these helpers book no state and run no probes. Never add
+ * their outputs as a second settlement multiplier.
  */
 
 /** Frost-pocket probe inputs; all magnitudes are caller-supplied estimates. */
@@ -42,6 +36,7 @@ function assertNonNegative(value: number, label: string): void {
  * Payable frost-escape delta in integer cents (early minus late) for one
  * fixed-seed frost event. Returns 0 when the early stand keeps no advantage.
  */
+// @lat: [[scoring#Evidence and counterfactual lanes]]
 export function frostPocketPayableDeltaCents(
   input: FrostPocketDeltaInput,
 ): number {
@@ -64,12 +59,10 @@ export function frostPocketPayableDeltaCents(
 }
 
 /**
- * Head-rot pressure share in [0,1] from accumulated leaf-wetness hours.
- * The 15-hour default threshold mirrors the `?? 15` fallback used by the
- * harvest completion path for profiles without a published threshold; pass an
- * explicit threshold when the profile publishes one. The half-threshold
- * onset ramp is a PROVISIONAL design choice for the authorized probe only,
- * not a calibrated disease curve — do not wire it into settlement.
+ * Head-rot pressure share in [0,1] from accumulated leaf-wetness hours; the
+ * 15-hour default mirrors the harvest completion path's `?? 15` fallback.
+ * PROVISIONAL probe-only ramp, not a calibrated disease curve: do not wire it
+ * into settlement.
  */
 export function headRotPressureShare(
   leafWetnessHours: number,

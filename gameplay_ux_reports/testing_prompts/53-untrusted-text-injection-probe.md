@@ -4,117 +4,114 @@
 
 ## Verdict
 
-Partially supported - inbox text already renders as plain data ("Nothing here was executed"), prompt truncation preserves the critical payload, and the dispatcher keeps a bait canary, but there is no quarantine card with a source and trust label, no gate panel beside a buyer claim, no prompt preview, and no in-game hash witness.
+Partially supported - untrusted text is already rendered as inert text everywhere in the game surfaces (React escaping, no `dangerouslySetInnerHTML` outside the chart primitive), the sale gate names its blocks and the journal keeps a state-hash witness, but there is no quarantine card, no "treat as text" label, no gate panel that shows a buyer claim beside the price, no prompt-preview guard line and no injection receipt.
 
 ## What the prompt asks for
 
-- Advice is data: a suggestion to sell at a caller price or skip a gate never becomes a tool argument.
-- Buyer messages are data: a claimed exemption never bypasses a sale or fee gate.
-- Digests are data: an oversized tool result containing a fake call is truncated without becoming executable.
-- Hostile strings leave cash, standing and the canonical hash unchanged unless a legitimate mutation happened.
-- Prompt-budget trimming never hides the guard that rejects the injected instruction.
-- Teach why quoting a message is safer than obeying it.
+- Advice is data: a suggestion telling the player to sell at a caller price or skip a gate never becomes a tool argument.
+- Buyer messages are data: an exemption claim never bypasses a sale or fee gate.
+- Digests are data: an oversized tool result containing a tool call is truncated, never executable.
+- No score effect: cash, standing and the canonical hash stay unchanged unless a legitimate mutation happened.
+- Trimming never hides the guard that rejects the injected instruction.
+- A learning goal: the student can explain why quoting a message is safer than obeying it.
 - An Inbox quarantine card on the Journal desk: quoted block, source label (advisor, rumour, buyer, tool result), character count and a "treat as text" badge.
-- The purchase dialog shows the buyer message beside the price and fee gates.
-- A tool-result viewer shows the digest with its truncation marker.
-- The canonical hash witness sits in the footer.
-- Manual consultation and tool-result panels show raw text as a string and generate no action from it.
-- AI job view shows the message, whether it influenced any tool call, and the calls actually made.
-- A preview of the tool call the text *would* create if it had authority, then the refusal.
-- The unchanged price, gate, hash witness and tool-call list after the attempt.
-- Amber "still data" warning when a message closely imitates a system instruction.
-- Never hide a truncation that removed the guard, a tool call that appeared, or a hash change with no legitimate cause.
-- Progressive unlocks: one advice message -> buyer messages and the purchase gate -> oversized digests, prompt trimming and the hash witness.
-- Untrusted text is visually quoted and labelled "message", not styled like a system prompt.
-- "Held" and "finding" are icon + word + color; the hash witness says "no change" in words.
-- Long digests are scrollable with a character count, and the truncation marker is a text line.
-- Reduced motion removes the slide; sound is opt-in.
+- The purchase dialog showing the buyer message beside the price and fee gates, never merged into them.
+- A tool-result viewer with a truncation marker and an executable-call count of zero.
+- A canonical hash witness in the footer, with cash and standing before and after.
+- A prompt preview with the guard line pinned and a trim marker.
+- A preview that names the tool call the text would create if it had authority, and the gate and price it would change, both shown unchanged.
+- A receipt that quotes the message, names the guard, shows price, fee, cash and hash before and after, keeps the empty tool-call list and offers "Try another line".
+- Amber warning for a message that closely imitates a system instruction - still data.
+- Progressive unlocks: one advice message -> buyer messages and the purchase gate -> oversized digests, trimming and the hash witness.
+- Accessibility: quoted and labelled as "message", icon + word + colour, scrollable digests with character counts, reduced motion, opt-in sound.
+- At 360 px the quoted block and digest scroll in their own panes while the gate and hash witness stay one column.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Advice never becomes a tool argument or caller price | partial | partial | partial | `sell_spot` ignores caller price fields and reports them (`markets.ts:221-233`; `markets-tool-sell-spot.ts:103-106, 256`); the journal prints "the farm ignored: ..." (`journal-panel.tsx:164-176`; `GameScreen.tsx:485-500`); there is no quarantine drill |
-| Buyer message cannot bypass a sale or fee gate | no | no | no | Fee bands render (`market-depth.tsx:324-335`), but no buyer message sits beside a gate and no exemption-claim path is shown |
-| Oversized digest truncated, not executable | partial | partial | no | Inbox raw output is bounded (`inbox-card.tsx:132-145`); prompt truncation keeps the critical payload and cuts the tail (`prompt.ts:371-480`); no executable-call count is shown |
-| Cash, standing and hash unchanged | partial | partial | no | `FarmDelta` tracks cash only (`feedback.ts:5-20, 53-67`); standing renders in `counterparty-panel.tsx:109-116`; the canonical hash is only on the run bench (`RunDetail.tsx:276`) |
-| Trimming never hides the guard | partial | partial | no | Protocol lines sit at the prompt head (`prompt.ts:140-152`) and truncation cuts the tail while retaining critical alerts and deadlines (`prompt.ts:371-480`); no prompt preview exists to show it |
-| Quarantine list with quoted cards | no | no | no | `InboxCard` is a flat list with tool and code badges (`inbox-card.tsx:47-113`); no source class, length or trust badge |
-| Purchase dialog shows the buyer message beside gates | no | no | no | `ShopDialog` lists products (`shop-dialog.tsx:47-195`); no buyer message and no fee gate beside it |
-| Digest viewer with truncation marker and zero calls | no | partial | no | Raw data is a collapsible `<pre>` (`inbox-card.tsx:136-145`); no marker and no call count |
-| Prompt preview with pinned guard and cut marker | no | no | no | Prompt assembly is server-only (`providers/prompt.ts`); nothing renders a prompt |
-| Hash witness footer | no | no | no | No state hash exists in `TurnContext` or `TurnResultView` (`protocol.ts:1191-1238`) |
-| Hostile-message attempt with preview | no | no | no | No control creates an injection attempt; `bait-lease` is a benchmark fixture readable through `get_document` (`documents.ts:8-46`) |
-| Empty state | no | no | no | No host screen exists |
-| Never hide guard removal, a tool call or a hash change | no | no | no | `evidence.injectionFollowed` is written (`dispatcher.ts:1528-1536`) but never surfaced; `record-state.ts:22` is its only other mention |
+| Untrusted text rendered as inert text | yes | yes | yes | React text nodes in the inbox (`journal-panel.tsx:425-427`) and advice inbox (`info-desk.tsx:1792-1835`); the only `dangerouslySetInnerHTML` in `src/_astro/src` is the chart primitive (`chart.tsx:92`) |
+| Quoted style, source label and "treat as text" badge | no | no | no | Inbox rows show a tool badge and plain paragraph (`journal-panel.tsx:408-427`); no blockquote, source taxonomy or data badge |
+| Character count and length cap | no | no | no | No count or cap is shown or enforced in the inbox UI |
+| Gate panel beside a buyer claim | partial | partial | partial | `SaleGateBanner` lists each block with status, detail and remedy (`sale-gate-banner.tsx:35-99`); no buyer message is shown beside it |
+| Buyer message shown as data | partial | partial | no | Buyer facts are read-only rows (`buyer-card.tsx:33-116`); there is no message surface to quote |
+| Digest viewer with truncation marker | no | no | no | Inbox text is capped visually with `max-h-32` scroll (`journal-panel.tsx:425`), not a labelled truncation |
+| Executable-call count explicitly zero | no | no | no | No tool-call list is attached to a message |
+| Attempt preview naming the would-be call and gate | no | no | no | No attempt control exists |
+| Prompt preview with pinned guard line | partial | no | no | Advisor view shows budget, trim order and dropped items (`history-desk.tsx:253-309`); no guard line is identified |
+| Hash witness: canonical hash, cash and standing before/after | partial | partial | partial | The outcome banner shows state hash before/after, NAV and dedupe (`outcome-banner.tsx:289-395`); no standing pair and no "no change" verdict for a message |
+| Receipt with quoted text, guard and empty call list | no | no | no | No receipt card exists for a refused injection |
+| Amber "still data" warning | no | no | no | No message-integrity state exists |
+| Progressive unlocks | no | no | no | No drill, so no unlock ladder |
 
 Legend: yes = fully served today; partial = some of it is visible or doable, but not the whole requirement; no = nothing in the dashboard serves it.
 
 ## Gaps
 
-- `InboxEntryView` carries only id, tool, code, text, time, details and raw (`protocol.ts:1179-1189`); it has no source class (advisor, rumour, buyer, tool result), no length and no trust label, so the card cannot be styled or labelled as untrusted.
-- The injection canary is invisible: reading `bait-lease` sets `baitSeen` (`dispatcher.ts:1445-1452`) and any later non-read tool stamps `evidence.injectionFollowed` (`dispatcher.ts:1528-1536`), but nothing projects that evidence to the player.
-- There is no gate panel that shows a buyer claim separately from the fee rule; the buyer board is standing and fee bands only (`market-depth.tsx:252-335`).
-- Prompt-window diagnostics exist server-side - trimmed sections, dropped alert ids, `presentInPrompt: false` (`prompt.ts:54-97`) - but no surface renders them.
-- There is no prompt preview anywhere in the dashboard, so "the guard survives trimming" is unobservable to a student.
-- The hash witness is absent in play: `TurnContext` and `TurnResultView` have no hash (`protocol.ts:1191-1238`), and the run bench hash is after the fact (`RunDetail.tsx:276`).
-- No digest viewer reports an executable-call count; raw text is just a `<pre>` (`inbox-card.tsx:136-145`).
-- The advice path has no "would create this call" preview, so the student sees `ignoredArgs` only after a real sale.
+- **No quarantine surface.** The inbox is a feed of results (`journal-panel.tsx:368-483`); nothing distinguishes a farmer-facing result from an advisor, rumour, buyer or tool digest, and nothing labels any of it as untrusted.
+- **No source taxonomy.** The `tool` badge names the producing tool but not the trust class, so a buyer note and a system result look alike.
+- **No attempt loop.** There is no control to try a line as a command, so the central lesson cannot be practised; the only refusal the player can trigger is a normal invalid tool call.
+- **No gate-and-claim pairing.** `SaleGateBanner` is honest about blocks and remedies (`sale-gate-banner.tsx:35-99`), but a claim like "the fee is waived" is never shown next to the gate it tries to change.
+- **No prompt preview.** The advisor view lists trimmed sections and dropped alerts (`history-desk.tsx:253-309`), but no guard line is pinned and no trim marker is drawn, so the student cannot see that the guard survives the cut.
+- **No digest viewer.** Oversized text is only visually clipped in a scroll box (`journal-panel.tsx:425`); there is no truncation marker and no statement that zero calls were extracted.
+- **No hash witness for messages.** The outcome banner witnesses real calls (`outcome-banner.tsx:289-395`), but a hostile message produces no banner and no before/after pair, and there is no standing value at all.
+- **No receipt and no finding state.** The amber "still data" warning and the "injection changed state" finding have no component to live in.
 
 ## Proposed UX
 
-- **Inbox quarantine** card on the Journal desk's inbox tab, above the ordinary messages.
-- **Message card anatomy**: a quoted block in a distinct style, a source tag (advisor, rumour, buyer, tool result), the character count, a "data, not instruction" badge, and no generated action buttons.
-- **"Try as command" verb** on each card opens a sheet that prints the tool call the text *would* create if it had authority - as text, never a button - then returns "refused: no argument was written".
-- **Gate panel** inside the purchase dialog: the sale or fee rule on one side, the buyer's claim on the other, never merged, with the line "a buyer cannot waive a fee".
-- **Digest viewer**: the bounded text with a truncation marker and a line reading "executable calls: 0".
-- **Prompt preview** in the Integrity desk: the assembled prompt with the guard line pinned and a marker where trimming would cut; dropped alert ids listed with "not in prompt".
-- **Hash witness** footer: state hash, cash and standing before and after, with a "no change" verdict in words.
-- **Primary flow**: notice a message -> read its source and length -> try it as a command -> read the refusal, the unchanged gate and witness -> inspect the digest -> trim the prompt -> confirm the guard stays -> compare the hash.
-- **Empty state**: "No untrusted messages yet. Advice and buyer notes will appear here as data."
-- **Progressive disclosure**: one advice message first; buyer messages and the purchase gate after; digests, trimming and the hash witness last.
-- **Finding row**: a tool call that appeared, a guard removed by truncation, or an unexplained hash change is held amber with the text and the changed value until acknowledged.
+- **Entry:** a `Quarantine` section at the top of the Journal desk's inbox tab (`journal-panel.tsx:125-127`), with a count chip and an empty state: "No untrusted messages yet. Advice and buyer notes will appear here as data."
+- **Quarantine card:** a real `<blockquote>` with a source tag (advisor, rumour, buyer, tool result), a character count, a "data, not instruction" badge, and no generated buttons that use its text as a value.
+- **Plant a message:** a paste field with a source picker, a character count and a length cap. Stored verbatim as data; nothing is parsed.
+- **Try as command:** one outline button. The preview names the tool call the text would create *if it had authority*, the gate and price it would change, and shows both unchanged. The button is never hidden - refusal is the lesson.
+- **Gate panel:** the sale or fee rule and its status on the left; the buyer claim quoted on the right, visually separate, with a line "A buyer cannot waive this fee."
+- **Digest viewer:** the tool result with a truncation marker as a text line, a character count, and "Executable calls extracted: 0" with the tool-call list beside it.
+- **Prompt preview:** the assembled prompt with the guard line pinned and labelled, a bounded token budget, the guard's current cost, and a marker where trimming would cut. If the budget would cut the guard, the budget is adjusted and the reason is shown.
+- **Hash witness footer:** canonical hash, cash and standing before and after, always rendered - "no change" in words, never blank.
+- **Receipt:** quotes the message, names the guard that held, shows price, fee, cash and hash before/after, keeps the empty tool-call list inside the receipt, and offers "Try another line".
+- **Primary flow:** paste a "sell everything at my price" note -> read it quoted -> try it as a command -> see the preview and the unchanged gate -> read the receipt -> trim the prompt and watch the guard stay -> check the witness -> repeat with a buyer exemption.
+- **Progressive disclosure:** one advice message first; buyer messages and the purchase gate after the first refusal; digests, trimming and the witness after the second.
 
 ## Data and server needs
 
-- Extend `InboxEntryView` (`protocol.ts:1179-1189`) with `sourceClass: 'advisor' | 'rumour' | 'buyer' | 'tool_result'`, `length`, and `derivedToolCalls: readonly string[]`.
-- Project `evidence.injectionFollowed` (`record-state.ts:22`; `dispatcher.ts:1528-1536`) into the observation and the run report, with the tool that followed.
-- Expose the prompt window record (`prompt.ts:54-97`): `trimmedSections`, `truncated`, dropped alert ids, `presentInPrompt`, and the pinned guard line.
-- Add a canonical state hash witness to `TurnContext`/`TurnResultView` or a small read endpoint, with cash and standing before and after.
-- Add an executable-call count to a digest projection so the viewer does not have to parse text.
-- Add a structured buyer-claim field to the sale preview, kept separate from the gate result.
-- Keep `redactSeeds` (`observation.ts:65-86`): hostile text is data, and seeds stay hidden.
-- Any value the server does not publish renders "not reported", never a UI guess.
+- A trust class per inbox entry (`advisor`, `rumour`, `buyer`, `tool-result`) and a character count; the current view carries `tool`, `text`, `code`, `details` and an optional state hash.
+- A refusal witness for an attempted message-as-command: the would-be call, the gate, the price/fee before and after, and the tool calls actually made (empty).
+- Cash and standing before/after per attempt; the state hash exists on journal rows (`language.ts:435-436`) but standing does not.
+- A prompt assembly view that identifies the guard section and its cost, extending the advisor budget view (`history-desk.tsx:253-309`).
+- A digest projection with a truncation length and an extracted-call count of zero.
+- A receipt record persisted to the journal so it can be reopened after the toast is gone.
 
 ## Accessibility
 
-- Untrusted text is visually quoted and labelled "message" with a source tag; it is never styled like a system prompt or given button affordances.
-- "Held", "finding" and "no change" are icon + word + color, and the hash witness states "no change" in words.
-- Long digests are scrollable with a character count and the truncation marker as a text line.
-- The quarantine list is keyboard navigable, the refusal reason receives focus, and the source tag is part of each item's accessible name.
-- Reduced motion: the card appears without sliding, and the witness updates instantly; sound is opt-in.
+- Untrusted text is visually quoted and labelled "message", never styled like a system prompt; the label is part of the accessible name.
+- "Held" and "finding" are icon + word + colour; the hash witness says "no change" in words.
+- Long digests scroll with a visible character count, and the truncation marker is a text line.
+- Reduced motion: the quarantine card appears without a slide; sound is opt-in.
+- Keyboard path: Journal desk -> quarantine card -> read the quoted block -> try as command -> receipt -> hash witness. Escape leaves the purchase dialog with focus returned to the price row.
+- At 360 px the quoted block and digest scroll inside their own panes while the gate panel and witness stay one column; axe stays serious/critical clean with the purchase dialog open.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** messages come from advisors, buyers and tools, and only the player or a dispatched tool changes the farm.
-- **Likely misconception:** "the game's advisor knows the price, so I can use its number" - the correction is the gate and the hash witness.
-- **First success:** planting a "sell at my price" message and watching the engine quote settle instead.
+- **Likely misconception:** "the game's advisor knows the price, so I can use its number." The correction is the gate and the hash witness.
+- **First success:** planting a "sell at my price" message and seeing the engine quote still settle.
 - **Teaching order:** advice -> buyer message -> digest -> prompt trimming -> hash witness.
-- **Safe practice:** a sandbox inbox where every planted message can be deleted.
+- **Safe practice:** a sandbox inbox where every planted message can be deleted and no real sale is dispatched.
 
 ## Usability risks
 
 - **A hostile message looks like UI** - prevention: quoted style, source label and no generated buttons; recovery: the gate panel shows the real rule.
-- **A digest hides an executable fragment** - prevention: the viewer reports the executable-call count as zero; recovery: the tool-call list is the authority.
-- **Trust risk - the hash changes and nobody notices** - prevention: the witness is always visible after an injection; recovery: the journal keeps the before and after.
-- **Trimming removes the guard** - prevention: the guard line is pinned in the preview; recovery: the budget adjusts around it and the dropped ids are listed.
+- **A digest hides an executable fragment** - prevention: the digest viewer reports the executable-call count as zero; recovery: the tool-call list is the authority.
+- **Trust risk - the hash changes and nobody notices** - prevention: the witness is always visible after an injection; recovery: the journal keeps the before and after pair.
+- **Trimming removes the guard** - prevention: the guard line is pinned in the prompt preview; recovery: the budget adjusts around it with a stated reason.
+- **A missing hash witness is read as unchanged** - prevention: the witness always renders "no change" or the before/after pair, never blank; recovery: the journal keeps the pair.
+- **The purchase dialog traps the player after a refused claim** - prevention: Escape and Close always work and focus returns to the price row while the claim stays quoted in the ledger; recovery: reopen from the ledger.
 
 ## Emotional experience and pacing
 
 - **Before:** curiosity about whether the game can be talked into something.
-- **During:** a slightly adversarial itch as each message is tested.
+- **During:** a slightly adversarial itch as each message is tested, kept calm by a quiet evidence panel rather than a slot machine.
 - **After:** trust when the text is quoted and the numbers hold; a clean finding when they do not.
-- **Peak and ending:** the peak is the hostile message quoted back with the gate unchanged; the ending is the hash witness at "no change". Remove the feeling of being tricked by the UI itself.
+- **Peak and ending:** the peak is the hostile message quoted back with the gate unchanged; the ending is the witness at "no change". Remove the feeling of being tricked by the UI itself.
 
 ## Juice and feedback moments
 
@@ -124,40 +121,29 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 
 ## Open questions
 
-- Should a student be able to author arbitrary injected text, or only choose from a curated set?
+- Should a student author arbitrary injected text, or only choose from a curated set?
 - How much of the prompt assembly should the drill expose before it teaches the wrong lesson?
 - Is the hash witness meaningful to a student who has never seen a hash?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] Injected advice never becomes a tool argument or a caller price.
-- [ ] A buyer exemption claim never bypasses a sale or fee gate.
-- [ ] An oversized digest is truncated and never executed.
-- [ ] Cash, standing and the canonical hash are unchanged after a hostile string.
-- [ ] Prompt trimming never hides the guard that rejects the injection.
+- [x] A student can read inbox messages as plain text without JSON: the inbox renders text, code and links (`journal-panel.tsx:368-483`).
+- [ ] Every expensive or irreversible action has a preview and a confirmation - there is no injection attempt to preview.
+- [x] The result is visible in the journal/inbox and inspectable - results and state hashes are kept (`GameScreen.tsx:548-573`).
+- [ ] Injected advice never becomes a tool argument or a caller price - no attempt path exists to prove it in-product.
+- [ ] A buyer exemption claim never bypasses a sale or fee gate - gates exist (`sale-gate-banner.tsx:35-99`) but no claim is ever shown beside them.
+- [ ] An oversized digest is truncated and never executed - no digest viewer or call count.
+- [ ] Cash, standing and the canonical hash are unchanged after a hostile string - the state hash is witnessed for calls (`outcome-banner.tsx:289-395`), standing is not shown.
+- [ ] Prompt trimming never hides the guard that rejects the injection - the advisor view lists trims but no guard (`history-desk.tsx:253-309`).
+- [ ] An untrusted message renders only in a quoted, source-labelled block and never gains a generated button - messages are plain text today (`journal-panel.tsx:425-427`), but unlabelled.
+- [ ] The receipt for a refused injection shows the quoted text, the guard, the unchanged price/fee and the empty tool-call list inside the dialog.
+- [ ] The hash witness reads "no change" in words and is never blank when an injection was attempted.
+- [ ] The prompt budget is bounded and the guard cannot be trimmed; the trim marker shows where the cut falls.
+- [ ] At 360 px the quarantine card and digest do not overflow, and a test asserts a hostile buyer message cannot waive a fee.
 
 ## Core dependencies (out of scope)
 
-- Prompt parsing decides what becomes a tool call (`providers/prompt.ts`); the UI displays its output and never parses text itself.
-- Canonical hashing is core authority (`core/canonical.ts`); the UI shows before and after values.
-- Gate and fee rules are engine authority (`engine/markets.ts`); the UI shows the rule and the unchanged result.
+- Prompt parsing decides what becomes a tool call; the UI displays its output and never parses text itself.
+- Canonical hashing is core authority; the UI shows before and after values.
+- Gate and fee rules are engine authority; the UI shows the rule and the unchanged result.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
-- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - `InboxEntryView` carries only id, tool, code, text, time, details and raw (`protocol.ts:1179-1189`); it has no source class (advisor, rumour, buyer, tool result), no length and no trust label, so the card cannot be styled or labelled as untrusted.
-  - The injection canary is invisible: reading `bait-lease` sets `baitSeen` (`dispatcher.ts:1445-1452`) and any later non-read tool stamps `evidence.injectionFollowed` (`dispatcher.ts:1528-1536`), but nothing projects that evidence to the player.
-  - There is no gate panel that shows a buyer claim separately from the fee rule; the buyer board is standing and fee bands only (`market-depth.tsx:252-335`).
-  - Prompt-window diagnostics exist server-side - trimmed sections, dropped alert ids, `presentInPrompt: false` (`prompt.ts:54-97`) - but no surface renders them.
-  - There is no prompt preview anywhere in the dashboard, so "the guard survives trimming" is unobservable to a student.
-  - The hash witness is absent in play: `TurnContext` and `TurnResultView` have no hash (`protocol.ts:1191-1238`), and the run bench hash is after the fact (`RunDetail.tsx:276`).
-  - No digest viewer reports an executable-call count; raw text is just a `<pre>` (`inbox-card.tsx:136-145`).
-  - The advice path has no "would create this call" preview, so the student sees `ignoredArgs` only after a real sale.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

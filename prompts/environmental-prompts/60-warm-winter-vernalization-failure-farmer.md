@@ -50,5 +50,5 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 - New or renamed symbols: `src/farmbench/engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS`, `src/farmbench/engine/phenology.ts#stageForStandGdd`, `src/farmbench/engine/phenology.ts#solarGddModifier`.
 - Relevant changed files: `src/farmbench/engine/phenology.ts`, `src/farmbench/engine/agronomy.ts`, `src/farmbench/engine/crop-completion.ts`, `src/farmbench/tools/registry/observability.ts`.
 - Resolved since the matching audit: the suspected dead/advisory seam is resolved: Night chill credit gates GDD and reaches yield.
-- Remaining high-priority caveat: [Medium] field status omits accumulated hours/requirement, `buildObservation` has no vernalization fields and no lens exists.
+- Remaining high-priority caveat: [Medium] a 365-day run cannot reach the year-offset winter-wheat harvest (`OUTSIDE_HARVEST_WINDOW`) and no vernalization counterfactual lens exists.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/warm-winter-vernalization-farmer/findings-and-fixes.md`.

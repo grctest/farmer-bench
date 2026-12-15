@@ -129,12 +129,6 @@ export type WorkerRole =
 
 /**
  * Maps a hire role to the catalogue wage-band skill it is paid from.
- *
- * Purpose: the role string `operator` has no band of its own in
- * `catalog/data/labour/labour.json`, so hiring and wage readouts must resolve
- * it to `machinery` instead of falling back to the widest published band.
- * Owner: engine/labour-management.ts. Sync: every key must remain a
- * `WorkerRole` and every value must name a `wage_bands[].skill` in the catalogue.
  */
 export const ROLE_WAGE_BAND: Readonly<Record<WorkerRole, string>> = {
   operator: 'machinery',

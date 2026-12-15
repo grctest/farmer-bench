@@ -85,6 +85,8 @@ export interface SeasonReport {
   /** Non-scoring NAV reconciliation evidence for every persisted attempt. */
   readonly navAudits: readonly RunNavAudit[];
   readonly catalogProvenance: string;
+  /** Days sharing one conversation; absent means the 1-day default. */
+  readonly sessionSpanDays?: number;
   readonly validity?: ValidityReleaseReport;
   /** Errata/rerun status per attempt row, when supplied by the caller. */
   readonly errata?: readonly SeasonErrataAnnotation[];
@@ -231,12 +233,10 @@ export function manifestsToResultRecords(
 // @lat: [[cli-and-operations#CLI and operations#Replay and reporting]]
 // @lat: [[season-workflows#Season workflows#Reports]]
 /**
- * Builds a median-NAV leaderboard directly from executed attempt manifests.
- *
- * Failed attempts are excluded from the ranked board by default (they stay in
- * storage, costs, and failure tallies); pass `{ includeExcluded: true }` for
- * the audit view. Throws when nothing is rankable — a fully failed season has
- * no leaderboard, which callers must surface instead of fabricating ranks.
+ * Builds a median-NAV leaderboard from executed attempt manifests. Failed
+ * attempts are excluded by default (they stay in storage, costs, and failure
+ * tallies; pass `{ includeExcluded: true }` for the audit view); throws when
+ * nothing is rankable instead of fabricating ranks.
  */
 export function buildSeasonLeaderboard(
   manifests: readonly AttemptManifest[],
@@ -361,6 +361,9 @@ export function buildSeasonReport(
       buildRunNavAudit(record),
     ),
     catalogProvenance: hashCatalogProvenance(),
+    ...(manifests[0]?.modelSettings?.sessionSpanDays === undefined
+      ? {}
+      : { sessionSpanDays: manifests[0].modelSettings.sessionSpanDays }),
     leastLoss: {
       ranking: leastLossRows,
       summary: leastLossSummary(leastLossRows),

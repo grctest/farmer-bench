@@ -38,6 +38,8 @@
 | View neighbours | Market → Neighbours | None | Prairie row with size band and relative NAV |
 | Use owned equipment | Farm equipment panel | Machine, operator | Work order that bypasses hired capacity |
 
+- The booking form is bounded and pickered: field from the field list with acres prefilled, week from the capacity calendar (weeks with 0 crew-days are disabled with the owner breakdown), offer bounded to at least the quote with a ¢/acre unit, and the reputation multiplier shown read-only beside the base pool - no service or neighbour id is typed.
+
 ## Screens and panels
 
 - **Prairie rival card:** name, description, size band, contractor share indicator ("large regional demand"), enterprises and relative NAV. It is informative, not a taunt.
@@ -53,6 +55,7 @@
 - **On refusal:** no cash or work order changes, and a named alternative is one click away.
 - Reputation can expand the player's effective capacity; the UI shows the multiplier and explains that it does not create crew-days out of nothing.
 - Relative NAV never appears on the result card or leaderboard.
+- **In-dialog receipt:** a confirmed booking ends with the week, crew-days reserved, locked cost and the player's share drawn in the calendar; a refusal ends with a receipt-like panel that names Prairie's share, changes nothing, and lists the alternatives with their remaining units.
 
 ## Progression and unlocks
 
@@ -80,6 +83,8 @@
 - Size bands and shares are stated in words as well as numbers.
 - Prices use units and tabular figures.
 - Reduced motion removes heatmap transitions.
+- At 360 px the heatmap becomes a one-week-per-row table (week, owner breakdown, remaining) with no horizontal overflow; the week grid keeps 44 px cells, and axe reports no serious or critical violations with the refusal panel open.
+- Names match visible content: a heatmap cell is announced as "Week 30: 3 of 4 crew-days booked - Prairie 2, you 1" rather than as a colour.
 
 ## Player mental model and learnability
 
@@ -95,6 +100,8 @@
 - **Offering more money to get crew-days** - prevention: the dialog states a higher offer buys access, not capacity; recovery: the offer field shows the quote and never adds remaining crew-days.
 - **Over-reading the reputation multiplier** - prevention: the UI explains it expands effective capacity but does not create crew-days; recovery: the booking view shows the base pool beside the multiplier.
 - **Expecting Prairie rows when the arena is absent** - prevention: "No neighbours in this run" with capacity still explained; recovery: no fake attribution appears.
+- **The reputation multiplier reads as free crew-days** - prevention: the booking view shows the base pool and the multiplier separately with "expands access, adds no crew-days"; recovery: the capacity calendar keeps showing the same physical units.
+- **A refusal looks like a dead end because the alternatives sit below the fold** - prevention: the refusal's primary button is the next available week and its text names Prairie's share; recovery: "Show options" keeps the service and lists every week with room.
 
 ## Emotional experience and pacing
 
@@ -125,6 +132,11 @@
 - [ ] Relative NAV stays outside the official board.
 - [ ] The same seed reproduces the same arena.
 - [ ] An absent arena is shown honestly.
+- [ ] Field, week and offer are bounded or pickered controls with units, and disabled weeks carry the owner breakdown and a reason.
+- [ ] Booking ends in a receipt with the share drawn in the calendar; refusal ends with named alternatives and no cash change.
+- [ ] The reputation multiplier is displayed beside the base pool and never described as creating crew-days.
+- [ ] At 360 px the heatmap table does not overflow and each cell is a 44 px target; axe is clean with the refusal panel open.
+- [ ] A test names the bounded-pressure rule: a refusal always offers at least one concrete alternative.
 
 ## Core dependencies (out of scope)
 

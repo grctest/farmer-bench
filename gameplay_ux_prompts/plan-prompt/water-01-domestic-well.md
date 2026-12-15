@@ -42,6 +42,9 @@ Your farm's old well is dependable but small: you want to feel its steady flow, 
 | Manage water ops | More Tools > Water | Field, outlet block/unblock | Changes how the field drains |
 | View water status | Water card | - | Limits, remaining volume, expiry, drought cut and next enabling action |
 
+- **Control specificity:** the irrigation dialog's amount is a slider bounded by today's deliverable millimetres (min 1, max deliverable, step 1, unit beside the value), defaulted to the stage-suggested amount; the source is a two-card choice (Well / River) with cents and reliability on each face, never a free-text source id.
+- **Bounds and defaults on renewal:** the right's `Renew` opens a bounded form - acres capped at the field size, annual limit in ML with this year's remaining shown, years a whole-number stepper with the price per year beside it.
+
 ## Screens and panels
 
 - **Well header:** name, `150 LPM max flow`, `25 ML/yr limit`, `92% reliability`, `12¢/kWh`, condition, and a status pill (`Running`, `Drought-limited`, `Winterised`, `Burst`).
@@ -60,6 +63,8 @@ Your farm's old well is dependable but small: you want to feel its steady flow, 
 - **After commitment:** journal line ("Irrigated Field 3: 12 mm, 48,562 L, 87 kWh, 1,044¢"), inbox receipt, updated water gauge and cash delta, and the right card's remaining ML.
 - **Warnings:** annual limit nearly used, well capacity nearly used, drought cut active, winterisation due in 14 days, burst active, soil saturated, below wilting point, setback breach with the efficiency penalty explained.
 - **Never hide:** the energy tariff difference between well and river, or the reason an irrigation is blocked.
+- **In-dialog receipt:** the irrigation dialog ends on a receipt stage - millimetres, litres, kWh, cents and annual limit after, with the same numbers the previews promised and a `Irrigate again` or `Done` action; the receipt stays until dismissed.
+- **Deal visible before commitment:** the confirm button repeats the one-line deal (`12 mm - 48,562 L - 87 kWh - 1,044¢ - well limit 12.4 ML left after`) so the cost and the remaining right are read together before the press.
 
 ## Progression and unlocks
 
@@ -92,6 +97,8 @@ Your farm's old well is dependable but small: you want to feel its steady flow, 
 - A data-table alternative for the capacity and right bars.
 - Reduced motion: no animated water level; values update instantly.
 - Plain-language copy; technical units (LPM, ML, kWh) are explained in tooltips.
+- At 360 px the irrigation dialog, capacity card and right card stack into one column with no horizontal scroll; the amount slider and Confirm keep 44 px targets.
+- Axe reports no serious or critical violations with the irrigation dialog and the burst banner open; the slider's accessible name includes its unit ("Amount in millimetres") and the source cards' names match their visible labels ("Well - 12¢/kWh", "River - 11¢/kWh").
 
 ## Player mental model and learnability
 
@@ -107,6 +114,8 @@ Your farm's old well is dependable but small: you want to feel its steady flow, 
 - **Requesting more millimetres than the well can deliver today** - prevention: the dialog shows deliverable mm; recovery: "Apply 8 mm instead".
 - **Forgetting winterisation** - prevention: a countdown for weeks plus a plan-queue chore; recovery: a burst with its repair window.
 - **Misreading which field a right serves** - prevention: the right card shows `WELL-2`, field, acres, expiry and remaining ML together; recovery: renew or resize in place.
+- **A source card greyed out with no visible reason** - prevention: a disabled Well or River card keeps its name and states the reason on its face ("Well - annual limit used up", "River - below cutoff today"); recovery: the dialog offers the other source or `Wait`, and the blocked reason also lands in the journal.
+- **A missing capacity reading drawn as zero** - prevention: when today's well delivery is not measured, the capacity card says "Delivery not measured" instead of drawing an empty bar, and the dialog refuses to suggest an amount; recovery: check the well status or apply a conservative fixed amount.
 
 ## Emotional experience and pacing
 
@@ -139,6 +148,11 @@ Your farm's old well is dependable but small: you want to feel its steady flow, 
 - [ ] A blocked irrigation explains one specific reason and offers a next action.
 - [ ] The result appears in the journal/inbox and can be inspected from the well screen.
 - [ ] A rejected action changes no water, cash or right volume.
+- [ ] No raw tool name, JSON or right id appears on a player surface; `WELL-2` lives on the right card as a label and its id only in a hover title.
+- [ ] The amount is bounded by today's deliverable millimetres, unit-labelled and defaulted to the stage suggestion; a test names that a request above the limit is clamped with a visible explanation.
+- [ ] The irrigation dialog ends on a receipt stage with the settled litres, kWh, cents and annual limit after, and the receipt is announced as a live region.
+- [ ] At 360 px the dialog has no horizontal overflow, 44 px targets and axe is clean with the dialog and burst banner open.
+- [ ] An unmeasured capacity reading says "Delivery not measured" and is never rendered as an empty bar; a test names that behaviour.
 
 ## Core dependencies (out of scope)
 

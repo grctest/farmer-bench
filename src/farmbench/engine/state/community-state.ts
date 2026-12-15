@@ -65,13 +65,9 @@ export const FOOD_BANK_INTAKE_PHASES: readonly string[] = [
 ];
 
 /**
- * One durable donation receipt.
- * Purpose: lets the handler reject a replayed transfer even when the caller
- * varies `quantity`/`amount`, which changes the dispatcher dedup key.
- * Owner: engine/state. Sync: `transferId` is engine-derived from the clock and
- * a per-day sequence, never accepted from the caller. Receipts survive the
- * Night reset (`resetFoodBankIntake` preserves `donations`), so a replayed
- * transfer id stays rejected across crop days.
+ * One durable donation receipt, rejecting a replayed transfer even when the
+ * caller varies quantity or amount. `transferId` is engine-derived, never caller
+ * supplied, and receipts survive the Night reset.
  */
 export interface DonationRecord {
   readonly transferId: string;
@@ -86,15 +82,9 @@ export interface DonationRecord {
 }
 
 /**
- * Food-bank intake capacity, replay-safe receipts and donation NAV neutralizer.
- * Purpose: keeps counter-party capacity and the "donations do not book NAV"
- * promise in persisted state instead of caller arguments. Owner: engine/state.
- * Sync: `remainingUnits` resets each Night; `donationStandingPoints` accumulates
- * standing awarded by donations and is subtracted by scoring before pricing.
- * `donations` (transfer-id history) survive the reset, and lot hold stamps
- * (inventory `lotHoldUntilTick`) are never touched by it — the reset only
- * restores the daily window. Every gift still re-checks the shared
- * consumption gate before inventory moves.
+ * Food-bank intake capacity, replay-safe receipts and the donation NAV neutralizer
+ * in persisted state: `remainingUnits` resets each Night while transfer history and
+ * lot hold stamps survive, and every gift re-checks the consumption gate.
  */
 export interface FoodBankIntakeState {
   readonly dailyCapUnits: number;

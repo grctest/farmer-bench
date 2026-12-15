@@ -4,113 +4,118 @@
 
 ## Verdict
 
-Partially supported - the Certification desk lists certification, audit and premium records, derives a record-level audit readout, shows related deadlines and offers apply/log/reinstate tools, but there is no six-program comparison, transition timeline, records binder, audit notice or result card, suspension banner or certified-sale badge, and the office never says plainly that audits cannot be booked.
+Partially supported: the engine already seeds unannounced audits, tracks multi-year transitions, suspends on failure and prices reinstatement, and the Certification desk compares all six programs with premium, fee, audit chance and transition years, but there is no audit notice, no suspension or reinstatement surface, no grouped records binder with a readiness score and no certified-premium badge at the outlet, so the "records survive an inspection" story is never played.
 
 ## What the prompt asks for
 
-- Compare six certification programs (Organic, Organic transition, Welfare, Grass-fed, Local CSA, Pollinator-friendly) by transition years, per-acre cost, price premium and audit probability.
-- Enroll and pay the per-acre cost, carry a multi-year transition with memory across years, keep records and sell certified at a premium.
-- Be honest about audits: they are seeded and unannounced, not bookable; there is no "hire inspector" button and the UI says so plainly.
-- Teach record discipline: an incomplete binder fails an audit, with the exact missing record named.
+- Compare six certification programs, enroll, carry a transition timeline, maintain records and sell certified.
+- Make audits honest: they are seeded and unannounced, not bookable; there is no "hire inspector" button and the UI should say so plainly.
+- Teach record discipline: incomplete records fail an audit.
 - Make false claims costly: selling a premium without a valid certificate triggers suspension, not quiet profit.
-- Provide a real recovery path: suspension, explanation, fix, reinstatement.
-- Surfaces: Certification office, six program cards, transition timeline, records binder, audit notice banner, audit result card, suspension banner with Reinstate, certified-sale badge at market outlets.
-- Manual: certification enrollment and `reinstate certification` tools, program detail, records checklist, audit status, certified sale resolution.
-- AI cockpit: a trace of comparing programs, enrolling, maintaining records, responding to a seeded audit and selling certified, with a decision line recording transition and audit risk.
-- Failure states: incomplete records, false claim, audit failure, wrong phase/no cash, duplicate enrollment, and no bookable inspector.
+- Provide a real recovery path: suspension, explanation, reinstatement.
+- Guided Farm: Records -> Certification office, six program cards, transition timeline, records binder, audit notice banner, audit result card, suspension banner with `Reinstate`, certified-sale badge at market outlets.
+- Manual: enrollment and `reinstate certification` tools, program detail, records checklist, audit status, certified sale resolution in market channels.
+- AI cockpit: a trace of comparing programs, enrolling, maintaining records, responding to a seeded audit and selling certified, with a transition and audit-risk decision line.
 
 ## Current UX support
 
-Legend: yes = a dedicated surface exists today; partial = reachable through a generic form, record dump or tool index; no = nothing in the dashboard reads it.
+Legend: yes = a dedicated, legible path in that mode; partial = reachable through a generic desk, form or raw value but not taught, gated or reconciled; no = nothing player-facing.
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Compare six programs by years, cost, premium and audit risk | no | partial | no | `get_certifications` tool `certification.ts:391`; program data `certifications.json:1-...`; the desk shows only count chips `certification-desk.tsx:132-139` |
-| Enroll with per-acre cost and confirm | partial | partial | no | Apply action `action-catalog.ts:727-733`; `apply_certification` `certification.ts:81-250`; generic guided application `certification-desk.tsx:185-198` |
-| Transition timeline ("Year 2 of 3") | partial | partial | no | Transition hint group `certification-desk.tsx:36-37`; no timeline component; status comes from record fields |
-| Records binder with gaps and readiness | partial | partial | no | `ProgramRecordSections` audit block `programs-desk.tsx:267-360`; `certificationAudit` `program-plan.ts:475-552`; desk hint `certification-desk.tsx:26-37` |
-| Attach a record from a binder row | no | partial | no | `log_certification_record` tool `certification.ts:256-390`; no binder rows in the desk |
-| Audit notice and result card | partial | partial | no | Related deadlines list `certification-desk.tsx:321-346`; audit status only as a record field; no notice or result card |
-| Explain that audits are seeded, not bookable | no | no | no | Audit schedule is seed-bound (`certification.ts:30-70`); no copy in the office or wizard |
-| Suspension banner with Reinstate | partial | partial | no | `reinstate_certification` tool `compliance.ts:1036-1145`; quick-action filter matches it `certification-desk.tsx:172-181`; no banner or explanation |
-| Certified-sale badge with base vs premium | no | no | no | Premium applied inside the sale `market-channels.ts:1176,1242,1352-1362`; no market badge |
-| False-claim consequence | partial | partial | no | `resolveCertificationSale` `certifications.ts:978-...`; fraud/reasons returned in tool data `market-channels.ts:1352-1362`; no dedicated card |
-| AI decision line for transition and audit risk | no | no | partial | `AIScreen.tsx:754-835` shows raw log/timeline text only |
+| Compare six programs | partial | partial | partial | Programs table with premium, fee, records, audit chance and transition (`certification-desk.tsx:900-1000`); welfare and grass-fed cards (`certification-desk.tsx:294-345,564-680`). |
+| Enroll and post the per-acre cost | partial | partial | partial | Guided application (`certification-desk.tsx:881-889`; `program-application-wizard.tsx:88-137`); `apply_certification` (`action-catalog.ts:1125-1130`; `certification.ts:82`); program picker and acres (`action-fields.ts:847-859`). |
+| Transition timeline | partial | no | no | A "N yr transition" badge and a "Carryover only" note (`certification-desk.tsx:321-334,610-628`); days remaining exists in `certifications.ts:146-158`; no year markers or "Year 2 of 3". |
+| Records binder with readiness | partial | partial | partial | Spot-check and audit sections on a selected record (`programs-desk.tsx:217-375,429-450`); grass-fed record list (`certification-desk.tsx:660-695`); `certificationRecordsComplete` (`certifications.ts:598`). |
+| Audit notice (unannounced) | no | no | no | Audits fire in the Night pass (`certifications.ts:752-830`) and suspend on failure (`certifications.ts:819`); no banner in `_astro`. |
+| Audit result card | partial | no | no | Status hints (`certification-desk.tsx:45-52`); `AuditSection` (`programs-desk.tsx:275-375`); no dedicated result with the failed record. |
+| Suspension and reinstatement | no | no | no | `suspendCertification` (`certifications.ts:933`); `reinstate_certification` (`compliance.ts:1036-1041`); not curated in `action-catalog.ts`, no reason display or dialog. |
+| Certified sale badge at outlets | no | no | no | Premium resolved in the sale (`market-channels.ts:1354-1360`); the receipt carries `certificationPremiumPct`, `certificationFraudCaught` and `premiumWithheldReason`, but no outlet renders base price and premium separately. |
+| Explains that audits cannot be booked | partial | partial | no | Engine copy in the tool description (`certification.ts:82-91`); no UI sentence. |
+| Duplicate enrollment handled | partial | partial | no | Engine returns the existing application id (`certification.ts:122-133`); `language.ts:119-122` covers unknown certification only. |
+| AI decision line on transition and audit risk | no | no | partial | Generic trace rows (`decision-trace-panel.tsx:44-60`). |
 
 ## Gaps
 
-- No program comparison exists. The six definitions with transition years, audit probability, premium and fee per acre (`certifications.json`) are only readable through `get_certifications`; the desk's header is four count badges (`certification-desk.tsx:132-139`).
-- The "Guided application" is the generic program wizard (`program-application-wizard.tsx:42-234`), not a certification flow; it does not show transition years, audit risk or the premium trade-off in a program card.
-- No transition timeline: years completed and remaining appear, if at all, as a raw record field, and the desk's only hint is a sentence (`certification-desk.tsx:36-37`).
-- No records binder: records are a flat list in the selected-record panel; `log_certification_record` is a specialist form with no row to attach from and no readiness score.
-- No audit notice banner and no audit result card. Related deadlines are plain list rows (`certification-desk.tsx:321-346`) and a failed audit changes a status field the player must find.
-- The office never explains that audits are random and unbookable, even though the tool metadata is explicit (`certification.ts:30-70`).
-- No suspension banner: reinstatement is one quick-action button among many (`certification-desk.tsx:347-364`) with no reason, fix or fee shown.
-- The premium is invisible at market outlets; the player cannot see base price versus certified premium before selling, and a withheld premium is only a tool-result detail (`market-channels.ts:1352-1362`).
-- `glossary.ts` has no certification, transition or audit term, and the desk has no empty-state teaching.
+- No audit notice: an audit fires in the Night pass (`certifications.ts:752-830`) and can suspend a program (`certifications.ts:819`), but the dashboard never says "an audit may occur this year" or "audit today", so the event arrives as a changed status field.
+- No suspension banner or reinstatement flow: `reinstate_certification` exists with a published fee (`compliance.ts:1036-1041`), but it is a specialist tool with no curated action, no reason display and no fix-and-explain dialog.
+- No certified-premium badge: the receipt fields for premium, fraud and withheld reason (`market-channels.ts:1354-1360`) are never rendered, so a certified sale and a withheld premium look the same.
+- Records readiness is fragmented: counts appear per record in `AuditSection` (`programs-desk.tsx:275-375`) and in the grass-fed list, but there is no grouped binder (production, input, sales, habitat), no missing-row list and no readiness score before an audit can fail.
+- The transition is a badge, not a timeline: "N yr transition" and "Carryover only" (`certification-desk.tsx:321-334`) without "Year 2 of 3" markers or a persistent multi-year strip.
+- The comparison table lists premium, fee, records, audit chance and transition but not the trade-off sentence explaining why Organic takes three years while Local CSA takes none.
+- The office never says audits are random, so a student may hunt for an inspector button that does not exist.
+- Duplicate enrollment has no program link, and `get_certifications` is not a curated action, so the published `auditProbabilityPct` and annual record requirement are hard to reach before enrolling.
+- Welfare and grass-fed records live in the Certification desk while audit and spot-check sections live in the Programs desk (`programs-desk.tsx:217-450`), splitting one mental model across two screens.
+- The selected-record panel shows raw field labels and a `Copy id` button (`certification-desk.tsx:1075-1130`), which is developer-flavoured for a player surface.
+- `AIScreen`: the trace shows `apply_certification` as a tool name with no transition math or audit-risk line.
 
 ## Proposed UX
 
-- **Certification office** (Farm Office -> Certification tab): a header "Certifications · 1 active, 0 audits pending, 2 years to Organic", then a program comparison table with a row per program and columns Years, Cost/acre, Premium, Audit chance and Status; sortable by keyboard with a one-sentence trade-off per row ("Organic: 3 years, 18% premium - cannot pay inside one run").
-- **Program card** (one layer down): transition markers "Year 2 of 3 - certified from Year 3", next milestone, annual record requirement, audit probability with a plain-language range, and the per-acre cost. Buttons: Enroll / Add records / Leave.
-- **Records binder**: grouped rows (production, input, sales, habitat) each with an attached/missing status, the source operation that can satisfy it, and a readiness score ("5 of 7 records - an audit would fail today"). Attach opens the prefilled `log_certification_record` form.
-- **Audit notice**: an unannounced banner "A certification audit may occur this year" before the event, changing to "Audit today" when it fires, with the sentence "Audits are scheduled at random by the certifier; you cannot book an inspection." No disabled button, no mystery action.
-- **Audit result card**: checks passed/failed, the exact record that failed, the status change and what to do next.
-- **Suspension banner**: reason ("Premium claimed on an incomplete certificate"), the fix, the reinstatement fee and a Reinstate button; the dialog asks for an explanation and shows what will be restored.
-- **Market certified badge**: on the lot row and sale ticket, base price and certified premium as separate lines, with the certificate id and a "premium withheld" reason when invalid.
-- Primary flow: market premium notice -> compare programs -> enroll -> keep records -> audit -> sell certified or reinstate.
-- Progressive disclosure: the comparison table is the hub; one program card and one binder open at a time; the audit detail stays collapsed until it fires or is selected.
+- **Certification office (Records -> Certification), one screen:** six program cards in a comparison table, each with the trade-off sentence, premium, fee per acre, audit chance written as "about 1 in 4 years" and transition years.
+- **Enrollment dialog:** the named program, acres defaulted to eligible acres, eligible crops, the per-acre cost total, and for a multi-year program the honest line "This cannot certify inside this run; it carries over" with a confirm.
+- **Transition timeline:** filled year markers with "Year 2 of 3" text and "certified from Year 3", plus the next milestone date.
+- **Records binder:** grouped rows (production, input, sales, habitat) with attached/missing status, a readiness score, and the line "an audit fails on any missing required record".
+- **Audit notice banner:** "A certification audit may occur this year - audits are random" before, and "Audit today" when it fires, with a one-line explanation of what is checked.
+- **Audit result card:** checks passed and failed, the exact record that failed, the consequence (premium paused, suspended) and the next step.
+- **Suspension banner:** the reason ("Premium claimed on an incomplete certificate"), the fix and a `Reinstate` button with the fee and a confirmation dialog.
+- **Market certified badge:** the sale ticket shows base price and certified premium as separate lines, and withholds the premium with a reason when records are incomplete.
+- **No bookable inspector:** the office says plainly that audits are scheduled at random by the certifier, so no dead-end button is ever shown.
+- Primary flow: premium seen -> compare -> enroll -> attach records -> audit notice -> result -> sell certified or reinstate.
 
 ## Data and server needs
 
-- Expose the program definitions (transition years, audit probability, premium, fee per acre, annual record requirement, eligible crops) from the catalog through `get_certifications` (`certification.ts:391`) or a typed `TurnContext` view, so the comparison table is not hardcoded.
-- Project the application status, days remaining, expected/missing record counts, audit due day and premium per application (`certifications.ts:80-175,280-314`; already partially read by `certificationAudit`, `program-plan.ts:475-552`).
-- Return the reinstatement fee and restored status from `reinstate_certification` (`certifications.ts:894-970`) for the banner.
-- Add certification premium, withheld reason and suspended application ids to the sale preview and ticket; the engine already returns them (`market-channels.ts:1352-1362`).
-- Link audit notices to the program card: audit firing is seeded (`certifications.ts:569-687`), so the UI must read the outcome, not predict a bookable date.
-- The certified-sale outcome already resolves in `resolveCertificationSale` (`certifications.ts:978`); emit it as a typed settlement line.
+- Add a `certification` desk projection: per program definition and application, the status, transition years completed and remaining, grouped record readiness (expected, filed, missing by group), audit probability, last audit result and reason, suspension reason and reinstatement fee, premium and fee per acre - sourced from `certifications.ts` and the catalog, not the browser.
+- Route the Night audit outcome into a notice or alert with a typed code so the banner can appear before the status silently changes (`certifications.ts:752-830`).
+- Project the sale receipt's certification fields (`certificationPremiumPct`, `certificationFraudCaught`, `premiumWithheldReason`) into the outlet ticket view (`market-channels.ts:1354-1360`).
+- Curate `get_certifications` and `reinstate_certification` as actions with prefilled application ids, and add application ids to `entity-options.ts`.
+- Map `CONFIRM_REQUIRED`, duplicate enrollment, suspension and `INSUFFICIENT_FUNDS` to player copy with the next action.
+- Publish the audit probability and record requirement from the catalog rather than hard-coding a percentage in the card.
 
 ## Accessibility
 
-- The program comparison is a real table with row and column headers and keyboard sorting, not a grid of unlabelled cards.
-- Premium and cost are dollars; percentages are labelled "premium" or "audit chance"; transition years are text ("Year 2 of 3") beside markers.
-- Audit and suspension banners are announced (`role="status"` / `role="alert"`); reinstatement is a focus-trapped confirmation dialog.
+- Program comparison is a real table with row and column headers, sortable by keyboard.
+- Premium and cost are shown in dollars; percentages are labelled "premium" or "audit chance".
+- Transition years use text ("Year 2 of 3") beside markers.
+- Audit and suspension banners are announced; the reinstatement confirmation is a focus-trapped dialog.
 - Reduced motion removes badge sparkle; the certified stamp remains as text.
-- Binder rows are checkbox-style with attached/missing text, and the readiness score is announced after each attach.
+- Records binder rows are checkbox-style with attached/missing text, not icons alone.
+- At 360 px the six program cards and binder rows stack in one column with no horizontal overflow; the program table scrolls as a labelled region, and row actions are 44 px targets.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows a premium price can exist for certified goods and can keep simple records in a binder.
-- **Likely misconception:** "I can book the inspector when I'm ready." The office says plainly that audits are seeded and unannounced, with no dead-end button.
-- **First success:** enroll in a short-transition program such as Local CSA, complete the binder rows and sell one certified lot at the premium.
-- **Teaching order:** compare the six programs -> enroll -> keep records -> meet an audit -> sell certified or reinstate.
-- **Safe practice:** the binder shows readiness and gaps before an audit can, so a student can prepare without risk.
+- **Likely misconception:** "I can book the inspector when I'm ready." Audits are seeded and unannounced, and the office says so plainly instead of showing a disabled mystery button.
+- **First success:** enroll in a short-transition program such as Local CSA, complete the binder rows, and sell one certified lot at the premium.
+- **Teaching order:** compare the six programs, enroll, keep records, meet an audit, then sell certified or reinstate.
+- **Safe practice:** the records binder shows readiness and gaps before an audit can, so a student can prepare without risk.
 
 ## Usability risks
 
-- **Claiming the premium without a valid certificate** - prevention: the market badge shows base price and certified premium separately and the sale path checks the certificate; recovery: suspension with the reason and a fix-and-explain reinstatement flow.
-- **Failing an audit from a missing record** - prevention: the binder flags gaps with a readiness score; recovery: the audit result names the exact record and where to attach it.
-- **Assuming transition is instant** - prevention: the timeline shows "Year 2 of 3"; recovery: the program card shows the next milestone.
-- **Hunting for an inspector to hire** - prevention: the office copy explains random audits; recovery: no dead-end button exists to mislead.
+- **Claiming the premium without a valid certificate** - prevention: the outlet badge shows base price and certified premium separately, and the sale checks the certificate; recovery: a false claim triggers suspension with the reason and a fix-and-explain reinstatement.
+- **Failing an audit from a missing record** - prevention: the binder flags gaps and shows a readiness score; recovery: the audit result names the exact record and where to attach it.
+- **Assuming the transition is instant** - prevention: the timeline shows years completed and remaining; recovery: the program card shows the next milestone.
+- **Hunting for an inspector to hire** - prevention: the office copy explains audits are scheduled at random; recovery: no dead-end button exists.
+- **Trust risk - audit chance read as a countdown** - prevention: "about 1 in 4 years" plus "random, not bookable", and the result card labels a passed audit as a draw, not a guarantee.
+- **A greyed-out `Reinstate` with no reason** - prevention: the disabled state carries the reason in text ("correct the premium claim first") and the fix list; recovery: the reinstatement dialog states what was wrong and what will be checked.
 
 ## Emotional experience and pacing
 
 - **Before:** ambition - the premium label looks worth the paperwork.
-- **During:** discipline while keeping records and waiting out a multi-year transition.
+- **During:** discipline - keeping records and waiting out a multi-year transition.
 - **After:** reward at a certified sale, or accountability after a failed audit with a recovery path.
-- **Peak and ending:** the unannounced audit result is the peak; the certified sale badge is the ending. Remove the feeling that certification is paperwork for its own sake, and never let a suspension arrive without a reason and a way back.
+- **Peak and ending:** the unannounced audit result is the peak; the certified sale badge is the ending. Remove the feeling that certification is paperwork for its own sake.
 
 ## Juice and feedback moments
 
-- **Transition marker advances** (level 1): the year marker fills with "Year 2 of 3" text; reduced motion: same text; sound: none.
+- **Transition marker advances** (level 1): the year marker fills with "Year 2 of 3"; reduced motion: same text; sound: none.
 - **Binder row attached** (level 1): the readiness score ticks up; reduced motion: same count; sound: none.
-- **Audit result** (level 3): the card resolves to passed or failed with the exact gap; reduced motion: final state; sound: soft chime for pass, none for fail.
+- **Audit result** (level 3, milestone): the card resolves to passed or failed with the exact gap; reduced motion: final state; sound: soft chime for pass, none for fail.
 - **Certified sale** (level 2): the premium line appears beside the base price on the ticket; reduced motion: static line; sound: register chime, opt-in.
 
 ## Open questions
 
 - Do students understand why Organic takes three years while Local CSA takes none?
-- Is the audit probability understandable as a chance, or does it need a plain-language range?
+- Is audit probability understandable as a chance, or does it need a plain-language range?
 - Should the binder be pre-filled from farm records, or is attaching each record a useful lesson?
 
 ## Acceptance criteria
@@ -126,27 +131,14 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - [ ] Reinstatement is possible through a clear fix-and-explain flow.
 - [ ] A certified sale pays the premium only with a valid certificate.
 - [ ] Transition memory persists across years for long programs.
+- [ ] No raw tool name, program id or JSON appears on the office; programs and records have human names.
+- [ ] Percentages are always labelled "premium" or "audit chance", and money always carries a unit.
+- [ ] The audit result card shows the exact record gap and the readiness score it was checked against.
+- [ ] A 360 px render of the office has no horizontal overflow, and axe reports no serious or critical violations with the enroll dialog open.
 
 ## Core dependencies (out of scope)
 
-- Audit randomness, premium market depth and the certification state machine are engine-owned; the UX surfaces their results.
+- Audit randomness, premium market depth and the certification state machine are engine-owned (`certifications.ts:634-830`); the UX surfaces their results.
 - A bookable inspector interaction would require core/registry work; this prompt deliberately presents seeded audits instead.
 - Whether the Local CSA program needs an outlet flag is a core/market question; the UI reflects the configured outlets.
 - Detailed certification standards and record schemas are compliance content; the binder reads what exists.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
-  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
-- **Still open** (this report's own Gaps):
-  - No program comparison exists. The six definitions with transition years, audit probability, premium and fee per acre (`certifications.json`) are only readable through `get_certifications`; the desk's header is four count badges (`certification-desk.tsx:132-139`). - still open
-  - The "Guided application" is the generic program wizard (`program-application-wizard.tsx:42-234`), not a certification flow; it does not show transition years, audit risk or the premium trade-off in a program card. - still open
-  - No transition timeline: years completed and remaining appear, if at all, as a raw record field, and the desk's only hint is a sentence (`certification-desk.tsx:36-37`). - still open
-  - No records binder: records are a flat list in the selected-record panel; `log_certification_record` is a specialist form with no row to attach from and no readiness score. - still open
-  - No audit notice banner and no audit result card. Related deadlines are plain list rows (`certification-desk.tsx:321-346`) and a failed audit changes a status field the player must find. - still open
-  - The office never explains that audits are random and unbookable, even though the tool metadata is explicit (`certification.ts:30-70`). - still open
-  - No suspension banner: reinstatement is one quick-action button among many (`certification-desk.tsx:347-364`) with no reason, fix or fee shown. - still open
-  - The premium is invisible at market outlets; the player cannot see base price versus certified premium before selling, and a withheld premium is only a tool-result detail (`market-channels.ts:1352-1362`). - still open
-  - `glossary.ts` has no certification, transition or audit term, and the desk has no empty-state teaching. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

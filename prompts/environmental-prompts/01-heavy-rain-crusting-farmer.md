@@ -54,6 +54,6 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 
 - New or renamed symbols: `src/farmbench/engine/emergency-response.ts#REPLANT_SEED_UNITS`, `src/farmbench/engine/emergency-response.ts#REPLANT_YIELD_FACTOR`, `src/farmbench/engine/application-constraints.ts#carryoverPlantBackDays`.
 - Relevant changed files: `src/farmbench/engine/emergency-response.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/crop-zones.ts`, `src/farmbench/tools/registry-work-order-planting.ts`.
-- Resolved since the matching audit: the audit's 'plant refused a crust-thinned stand', 'run-day vs January day-of-year' and 'hard-coded loam crust curve' items are resolved in the planting tool and texture-driven curve.
-- Remaining high-priority caveat: [Medium] `get_replant_advice` still reads the night-written `rainMmLast48h`, so a morning crust loss can be invisible.
+- Resolved since the matching audit: the audit's 'plant refused a crust-thinned stand' and 'run-day vs January day-of-year' items are resolved in the planting tool and the advice tool's Jan-based trigger; the live crust curve is texture-driven.
+- Remaining high-priority caveat: [Medium] `get_replant_advice` reads only persisted `stand.crustRain48hMm` (it explicitly ignores caller `rainMmLast48h`), so a morning crust loss can be invisible until the next agronomy pass.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/heavy-rain-crusting-farmer/findings-and-fixes.md`.

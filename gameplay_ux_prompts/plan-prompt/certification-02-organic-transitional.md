@@ -39,6 +39,8 @@
 | View eligible buyers | Sale screen | Buyer | 9% premium badge or a reason it is absent |
 | View journey map | Card header | None | Transitional now, organic later, with the year gap |
 
+- The Apply form is bounded and farm-fed: acres default to the farm's eligible acres, are whole-numbered between 1 and the farm's total, and the fee line reads `acres × 1,500¢` with a ¢ total; the record form picks field from the farm's field list (crop and organic status shown) and kind from a fixed list, with the day defaulting to today and evidence required before Add is enabled - no field id is ever typed.
+
 ## Screens and panels
 
 - **Transitional organic card:** the badge, "Reachable this season", 9% premium, 1,500¢/acre, two records, 35% audit risk, status chip and the primary next action.
@@ -55,6 +57,8 @@
 - A missing record blocks the premium and explains which record and field are needed.
 - Audit events are prominent: the player sees whether the audit fired, the result and what changes. Suspension is a persistent banner with a recovery path.
 - The premium is never shown on an ineligible sale, and the reason is always one click away.
+- **In-dialog receipt:** Apply ends on the card with a receipt - dated status, the fee posted once to the ledger, acres certified, records 0 of 2 and the audit chance restated - and each logged record ends with a receipt naming the field, kind, day and the checklist's new count (1 of 2, 2 of 2).
+- **Deal visible before commitment:** the Apply button sits under one summary block reading `1,500¢/acre × N acres = total¢ · 9% premium at eligible outlets · 2 records required · 35% audit chance`, and the sale preview prints the transitional premium as its own line only after the buyer check, so the premium is never implied before eligibility is known.
 
 ## Progression and unlocks
 
@@ -83,6 +87,8 @@
 - Checklist rows are real form rows with labels and error text.
 - Numbers use tabular figures with units; status chips have text.
 - Reduced motion disables the journey-map animation.
+- Keyboard: one tab order through the journey map, the checklist rows and the buyer list; Enter opens a record row's form, Escape closes it with typed evidence kept as a draft, and focus returns to the row. At 360 px the journey map stacks vertically and each checklist row wraps its evidence under the field name with no horizontal overflow; Apply and Add record stay 44 px targets, and axe reports no serious or critical violations with the Apply dialog open.
+- Names match visible content: the sale badge is announced as "Transitional organic premium, 9 percent", and a suspended status is announced with its words rather than an internal certification code.
 
 ## Player mental model and learnability
 
@@ -98,6 +104,8 @@
 - **Missing one record** - prevention: the checklist shows 1 of 2 with a direct "Add record" button per row; recovery: the blocked sale pre-fills the missing record form.
 - **Underestimating the audit** - prevention: "35% chance" is written with a sentence ("about one in three applications"); recovery: the audit panel lists the recovery checklist.
 - **Duplicate charge** - prevention: Apply is disabled once status exists; recovery: the refusal links to the existing record.
+- **The audit chance is read as a settled risk** - prevention: "35% chance" always sits beside "about one in three applications" and the words "drawn at audit time"; recovery: the audit panel explains the draw afterwards and lists exactly what the result changed.
+- **The record dialog traps the player** - prevention: Escape closes it, Cancel keeps the typed evidence as a draft, and focus returns to the checklist row; recovery: the row shows a "draft saved" marker so nothing typed is lost.
 
 ## Emotional experience and pacing
 
@@ -127,6 +135,11 @@
 - [ ] Premium appears only on eligible outlets with a reason when absent.
 - [ ] No duplicate charge is possible.
 - [ ] The journey toward full organic is visible.
+- [ ] Acres are whole-numbered, bounded and defaulted in Apply, the fee is shown as `1,500¢/acre × acres` with a ¢ total, and the field comes from a list rather than a typed id.
+- [ ] Apply and each record end in an in-dialog receipt; the fee posts once and the receipt restates records and audit chance.
+- [ ] An ineligible buyer shows an explicit "no transitional premium" line with a reason and a link to eligible buyers - never a silently absent premium.
+- [ ] The 35% audit chance is labelled as a chance with the "one in three" sentence, and a suspension is never displayed as a certified status.
+- [ ] At 360 px the journey map and checklist do not overflow horizontally, controls are 44 px targets, and axe is clean with the Apply dialog open.
 
 ## Core dependencies (out of scope)
 

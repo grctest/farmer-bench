@@ -24,6 +24,7 @@ import {
   infrastructureRegistrationCostCents,
   infrastructureServiceFactor,
   inspectInfrastructureAsset,
+  MAX_INFRASTRUCTURE_ASSETS,
   protectAssetsFromFlood,
   repairInfrastructureAsset,
   SANDBAGGING_COST_CENTS,
@@ -74,12 +75,9 @@ export type BinEntryInputResolution =
 
 /**
  * Validates caller shapes and derives the confined-space gate from persisted
- * state (GB-07). Oxygen, harness and observer are never accepted from the
- * caller: a finite-number oxygen attestation or a `harnessUsed: true` claim is
- * echoed in `ignoredArgs` and replaced by the state-derived authority. A
- * malformed attestation is refused with a structured validation result before
- * any entry is recorded, so the handler can return the original state instead
- * of throwing into the harness-error path.
+ * state. Oxygen, harness and observer are never caller-supplied: claims are
+ * echoed in `ignoredArgs` and replaced by state-derived values, and a malformed
+ * attestation returns a structured validation result before any entry exists.
  */
 export function resolveBinEntryInput(
   state: FarmState,
@@ -129,6 +127,7 @@ export function dryingHeatShare(
 
 /** Shared infrastructure tool entries constant used across registry construction. */
 // @lat: [[tool-plumbing#Machinery and operations tools]]
+// @lat: [[unit-tools#Tool unit tests#infrastructure registration surfaces]]
 export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 59.91,
@@ -139,7 +138,7 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         `Register an infrastructure asset (${INFRASTRUCTURE_ASSET_KINDS.join(', ')}) ` +
-        'with condition, annual due day and repair cost.',
+        'at the published registration cost; the engine sets condition, annual due day and repair cost from the kind, so caller-supplied conditionPct, dueDay and repairCostCents are ignored and echoed in ignoredArgs. An optional fieldId must name an existing field, and the inventory is capped.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const kind = stringArg(input, 'kind');
@@ -153,6 +152,34 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
         const assetKind = kind as InfrastructureAssetKind;
         const id = stringArg(input, 'assetId') || `${kind}-${state.clock.day}`;
         const fieldId = stringArg(input, 'fieldId');
+        if (
+          fieldId.length > 0 &&
+          !state.fields.some((field) => field.id === fieldId)
+        ) {
+          return {
+            state,
+            code: 'UNKNOWN_FIELD',
+            data: {
+              fieldId,
+              reason: 'no field with that id exists on this farm',
+              enablingTool: 'get_fields',
+            },
+          };
+        }
+        const registeredCount =
+          state.extendedSystems?.infrastructure?.assets.length ?? 0;
+        if (registeredCount >= MAX_INFRASTRUCTURE_ASSETS) {
+          return {
+            state,
+            code: 'RECORD_CAP_EXCEEDED',
+            data: {
+              assetCount: registeredCount,
+              maxAssets: MAX_INFRASTRUCTURE_ASSETS,
+              reason: 'infrastructure asset inventory is full',
+              enablingTool: 'get_infrastructure_status',
+            },
+          };
+        }
         const costCents = infrastructureRegistrationCostCents(assetKind);
         if (state.finance.cashCents < costCents) {
           return {

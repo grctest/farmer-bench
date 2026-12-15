@@ -4,105 +4,106 @@
 
 ## Verdict
 
-Partially supported - trafficability with a reason, a compaction chip, drainage records on the Water desk and work windows in Manual exist, but there is no ground card with a moisture diamond, no wait-or-go dialog, no override as a first-class control, no drainage panel per field and no per-operation window strip in Guided Farm.
+Partially supported - trafficability, WFPS, ponding, drainage facts and spray-window verdicts are all published somewhere, but there is no ground card that makes the wait-or-go decision, no override with its cost, no per-operation window planning, no compaction driver view and no guided drainage install or repair.
 
 ## What the prompt asks for
 
-- A Field desk with a ground card, a Wait-or-go dialog, a Drainage panel, a Tillage planner and a Work-windows strip.
-- Ground card: trafficability with a reason, texture, WFPS, compaction band, drainage chip and today's window, drawn as a moisture diamond with a text equivalent.
-- A deliberate wait-or-go choice: which operations are gated, what an override costs in wear and fuel, and when the next window opens.
-- Drainage as a lever: install tile, set the outlet, block or repair, and see whether the field reopens sooner.
-- A tillage planner with system consequences (residue, erosion, relief) and a pass preview.
-- Compaction priced honestly: a yield effect shown separately from real operation costs.
-- A 7-day windows strip for spray, harvest and outdoor work, each with a word and icon.
-- Warnings for too wet, frozen ground, a blocked outlet, an unrepaired blowout and a pass that would compact a marginal field.
-- Keyboard path, non-colour state, units, a text diamond equivalent, reduced motion and 8th-grade copy.
+- A Field desk ground card: trafficable or not, the reason, moisture, compaction band, drainage state and today's window.
+- A wait-or-go dialog that names the gated operation, the next dry window and the override's cost in wear and fuel.
+- An override that is never pre-selected, shows estimated cost, and needs a second confirm.
+- Drainage as a lever: install tile, set the outlet, block or unblock, repair a blowout - each with the engine cost and the field state it changes.
+- A tillage planner with system choices and one-line residue/erosion/relief consequences, plus a pass preview.
+- A 7-day windows strip with spray, harvest and outdoor statuses per operation type, each with a word and icon.
+- A compaction view: band, drivers (implement weight, tyre pressure, lane, wetness) and the yield-factor note.
+- Honest limits: compaction is an effect on yield, never a made-up price; costs come from real fuel, wear and operation lines.
+- A receipt after the pass: run or paused day, compaction before -> after, fuel and wear, and the new window.
+- Machine/operator pickers with unavailable reasons, a blocked control that names its gate, keyboard path, units, reduced motion, 8th-grade copy and 360 px stacking.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Trafficability with a reason | partial | partial | no | `field-desk.tsx:172-182`; `crop-plan.ts:99-109`; reason from `observe-views.ts:2939` |
-| WFPS and field capacity shown | no | partial | no | published `observe-views.ts:2926`, `:3045`; no component reads them |
-| Moisture diamond (dry/workable/marginal/wet) | no | no | no | no component in `src/_astro` |
-| Compaction band with drivers | partial | partial | no | chip `crop-plan.ts:149-159`; published `observe-views.ts:2820-2828`; no drivers or yield note |
-| Drainage chip and per-field state | no | partial | no | `tileInstalled`/`tileBlowout`/`outletBlocked` published `observe-views.ts:3009-3028`; Water desk lists records only `water-desk.tsx:1143-1205` |
-| Install tile | no | yes | partial | `install_tile` `field-work.ts:1381-1440`; specialist action in the tool index |
-| Set outlet, block, repair | no | partial | partial | `manage_water_ops` `water-operations.ts:89`; `repair_tile` `infrastructure.ts:1002` |
-| Wait-or-go dialog with override cost | no | partial | no | override is an optional arg hidden from the form `action-catalog.ts:1157-1186`; raw JSON only `action-dialog.tsx:200-210` |
-| Tillage planner with consequences | no | partial | no | set tillage action `action-catalog.ts:190`; `set_tillage_system` `field-work.ts:1692`; chip `crop-plan.ts:161-164` |
-| Work-window strip per operation | no | partial | no | WeatherCard today only `weather-card.tsx:137-160`; Guided HUD shows high/low only `farm-summary.tsx:85` |
-| 7-day outlook | partial | yes | no | `weather.days` `observation.ts:1118-1135`; 7-day grid in `weather-card.tsx:105-135` |
-| Compaction as a yield effect, not a price | no | no | no | not projected; engine factor `soil-grading.ts:528-560` |
-| Warnings and paused work rows | partial | partial | partial | `OutcomeBanner` `outcome-banner.tsx:196-260`; alerts tab `journal-panel.tsx:346-361` |
-| Suggestion for an unworkable field | no | no | no | `suggestions.ts:97-341` has no trafficability nudge |
+| Ground card: trafficable, reason, moisture, compaction, drainage, window | partial | partial | no | Trafficability hint only when blocked (`field-desk.tsx:192-202`); water/microclimate board `field-desk.tsx:1197-1326`; compaction chip `crop-plan.ts:149-157`; drainage table `water-desk.tsx:1775-1900`. No one card and no moisture diamond. |
+| Wait-or-go dialog with next dry window | no | no | no | No override surface exists in the dashboard; the weather strip prints today's verdict only and says the engine publishes no future-day verdict (`weather-strip.tsx:152-158`). |
+| Override with estimated wear/fuel and second confirm | no | no | no | Nothing in the guided or manual surfaces offers a trafficability override; the only override pattern is the nursery frost gate (`nursery-card.tsx:192-246`). |
+| Drainage install / outlet / block / repair with cost | no | yes | no | Water desk shows drainage facts and blowout (`water-desk.tsx:1815-1885`); the tools `install_tile` and `get_drainage_status` exist in the registry (`field-work.ts:1381-1485`, `infrastructure.ts:959-1005`) but no guided verb. |
+| Tillage planner with system consequences | partial | partial | no | Generic till and roll actions with depth/passes (`action-catalog.ts:166-196`); no tillage-system policy or consequence lines. |
+| Windows strip, 7 days, per operation | partial | partial | no | Today-only spray/harvest/outdoor chips (`weather-strip.tsx:143-159`) plus a 7-day forecast (`weather-strip.tsx:37-65`); `WorkWindowStrip` is a crop-year calendar used only on the perennial desk (`perennial-desk.tsx:482`). |
+| Compaction view with drivers and yield note | partial | partial | no | One compaction chip with a percentage (`crop-plan.ts:149-157`); the machine dossier knows tyres raise fuel burn (`machine-dossier.ts:441`) but no driver breakdown or yield-factor note. |
+| Honest "effect, not price" limit | no | no | no | The chip shows a number with no statement that it is a yield effect rather than a cost. |
+| Receipt: run/paused day, compaction change, fuel, wear, new window | partial | partial | no | The generic receipt keeps money lines only (`action-dialog.tsx:883-980`); a paused work order surfaces in the Needs-you queue (`farm-desk.tsx:44-90`). |
+| Blocked pass reason on the control | partial | partial | no | Action chips show a reason in the dock (`action-dock.tsx:42-70`); the field card shows trafficability only after it is already blocked. |
+| Machine/operator pickers | yes | yes | no | Work-order actions bind machine and operator (`action-catalog.ts:166-196`); target select `action-dialog.tsx:542-577`. |
+| Units, glossary, reduced motion, 360 px | partial | partial | no | Trafficable glossary (`glossary.ts:72-77`); units %/mm appear; the strip has no day-by-day text list under the band. |
 
 Legend: yes = a named dashboard surface covers it; partial = a raw record, generic form or read tool covers part of it; no = nothing in the dashboard covers it.
 
 ## Gaps
 
-- There is no ground card. Trafficability is a single hint row in the record details (`field-desk.tsx:172-182`) and a chip only when blocked (`crop-plan.ts:99-109`); WFPS (`observe-views.ts:2926`) and the reason (`observe-views.ts:2939`) are never combined into a moisture state.
-- The engine publishes a weather-level trafficability read per field (`trafficabilityByFieldId`, `worstCase`) and per-operation work windows (`observe.ts:2572-2610`), but no Guided component reads either; only the Manual weather card shows today's spray/harvest/outdoor statuses (`weather-card.tsx:137-160`).
-- The override is not a control. `trafficOverride` and `frostOverride` are optional args (`field-work.ts:295`, `:650`) and `deriveInputs` hides optional args for mapped actions (`action-catalog.ts:1157-1186`), so a player can only force a pass through the raw JSON editor (`action-dialog.tsx:200-210`) or the Manual form.
-- The drainage state of a field is published but not shown: `tileInstalled`, `tileBlowout`, `outletBlocked`, `outletControl`, `effectiveDrainageMmPerDay` and `waterwayConditionPct` (`observe-views.ts:3009-3028`) have no card. The Water desk card lists drainage records and infrastructure assets (`water-desk.tsx:1143-1205`), but the field drainage object has no id and is not collected as a record (`records.ts:178-231`).
-- There is no drainage action flow: `install_tile` (`field-work.ts:1381`), `manage_water_ops` (`water-operations.ts:89`) and `repair_tile` (`infrastructure.ts:1002`) are specialist actions buried in More tools.
-- There is no tillage planner. `Set tillage system` is one form (`action-catalog.ts:190`) and the current system is one muted chip (`crop-plan.ts:161-164`); no residue, erosion or relief consequence is shown.
-- Compaction is a bare number chip (`crop-plan.ts:149-159`); the yield effect (`soil-grading.ts:528-560`) is never projected, so the player cannot separate effect from cost.
-- `hints.ts:3-32` has a tillage hint but nothing for waiting, drainage or compaction; `suggestions.ts:97-341` never suggests draining or waiting; `tutorial.ts:70-107` has no trafficability objective.
-- The glossary defines Trafficable (`glossary.ts:71-76`) but not WFPS, compaction, controlled drainage or a work window.
+- Trafficability is a warning, not a decision: the word appears only when the field is already blocked, and no operation, window or alternative is attached (`field-desk.tsx:192-202`).
+- The next dry window is explicitly not published on the weather surface (`weather-strip.tsx:152-158`), so "wait" has no date.
+- There is no override path at all, so the prompt's central lesson - the cost of driving anyway - cannot be taught.
+- Drainage data is split between a facts table (`water-desk.tsx:1775-1900`) and Manual tools; no guided install, outlet, block or repair verb with a cost preview.
+- Compaction is one chip. The drivers (implement weight, tyre pressure, lane, wetness) and the yield-factor note are absent, so the number cannot be reasoned about.
+- The 7-day strip is weather, not work: there are no per-operation verdicts for future days.
+- A paused pass is visible in the Needs-you queue but has no receipt that says "paused until day X" beside the operation.
+- There is no tillage-system policy or erosion/residue consequence, only generic till and roll.
+- No empty state for "no field selected", and no day-by-day text alternative under the forecast band.
 
 ## Proposed UX
 
-- **Field desk, top card:** a field selector and a ground card. A moisture diamond (dry, workable, marginal, too wet) with WFPS %, the reason in words, compaction band, drainage chip and today's window; a text equivalent line under the diamond.
-- **Wait-or-go dialog:** opened from any gated operation button. It names the operation, whether it is gated today, the next dry window from the 7-day outlook, and two calm choices: "Wait - plan for day X" and "Go anyway", with the override's extra wear and fuel listed beside it and a second confirm. Override is never pre-selected.
-- **Drainage panel (field-scoped):** tile present, coefficient, outlet level, blocked state, blowout badge, waterway condition and effective drainage, with Install, Set outlet, Block/Unblock and Repair verbs and their catalog costs.
-- **Tillage planner:** system choices with one-line consequences (residue, erosion, soil relief), a pass preview and a conflict note when a pass fights the policy.
-- **Windows strip:** a 7-day band with spray, harvest and outdoor cells, each with a word and icon, plus the per-field trafficability row; clicking a day shows why it is closed.
-- **Compaction view:** current band, drivers (implement weight, tyre pressure, lane, wetness when published) and a yield-factor note labelled "effect, not a price", with the operation cost shown in the ledger separately.
-- **Primary flow:** notice the field is blocked -> read the ground card -> open a pass -> choose wait or override -> plan for the window -> run the pass -> see the window and compaction change.
-- **Empty state:** "No field selected. Pick a field to see its ground state and window."
+- **Ground card** on the Field desk for the selected field: a moisture diamond (dry, workable, marginal, too wet) with WFPS %, the reason in words, compaction band, drainage chip with blowout badge, and today's window. Every band has a word and a texture, not only a colour.
+- **Wait-or-go dialog** opened by a pass: operation, gate word (open, paused, refused) with its reason, the next dry window, machine/operator availability, and an off-by-default override toggle that reveals extra wear and fuel as estimates. "Go anyway" requires a second confirm and is never pre-selected; "Wait - plan for day X" sits beside it.
+- **Windows strip:** seven day cells with spray, harvest and outdoor statuses, each a word plus icon, and a text list under the band for narrow widths.
+- **Drainage panel:** tile presence and coefficient, outlet level, blocked state, blowout badge, and install/repair costs. Verbs are install, set outlet, block/unblock and repair; each opens its action with the field and cost prefilled.
+- **Tillage planner:** system choices with one-line consequences (residue, erosion, relief) and a pass preview that names the operation and depth.
+- **Compaction view:** current band, drivers with values, and a sentence that the yield factor is an effect, not a price; the ledger shows only real operation costs.
+- **Receipt:** operation, field, run or paused day, compaction before -> after (or "band unchanged"), fuel and wear lines (estimates marked until settled), and the new window; a paused pass links to the queued row.
+- **Primary flow:** select field -> read ground card -> choose a pass -> gate dialog shows reason or window -> wait or override with cost -> Confirm -> receipt -> strip and card update.
 
 ## Data and server needs
 
-- Add a typed `GroundDeskView` per field combining `trafficable`, `trafficabilityReason`, `waterFilledPoreSpace`, `fieldCapacityMm`, `compaction`, `deepCompaction`, `rootingDepthCm`, `tillageSystem` and drainage fields (`observe-views.ts:2820-3046`) into `DeskViews` (`protocol.ts:931-962`).
-- Project the weather-level `workWindow` and `trafficabilityByFieldId` (`observe.ts:2572-2610`) into Guided Farm, not only the Manual weather card.
-- Expose override cost: the harvest and planting previews should return the extra mud wear, fuel and any quality risk from `closedWindowBlock` (`field-work.ts:187-210`) and the override branches (`:682-700`).
-- Map `install_tile`, `manage_water_ops`, `repair_tile`, `set_tillage_system` and `manage_work_windows` (`work-windows.ts:22`) into field-scoped catalog verbs with prefilled targets.
-- Publish the compaction yield factor (or state that it is not reported) so the effect and the cost can be shown separately.
-- Add paused work orders with their reason and resume day to the field view; `workOrders` already exist in the context (`protocol.ts:1201`).
-- Keep `redactSeeds` (`observation.ts:64-91`): moisture, compaction and costs survive redaction.
+- A next-dry-window projection per field and operation type, reusing the work-window engine rather than a UI threshold.
+- Override wear and fuel estimates in the action details, with the settled values after the pass.
+- Drainage install/repair/outlet costs and the field state each changes, from the tile-drainage projection.
+- Compaction drivers and the yield factor on the field observation, plus a note distinguishing effect from cost.
+- Per-operation window verdicts for the coming days, not only today.
+- Paused work-order resume day and reason in the receipt payload.
+- A tillage-system policy field with residue/erosion/relief consequence text.
 
 ## Accessibility
 
-- Keyboard path: map -> Field desk -> ground card -> action -> dialog -> confirm; focus is trapped and restored.
-- No colour-only state: each trafficability band has a word and a texture, and the diamond has a text equivalent.
-- Units and tabular figures everywhere: %, kPa, mm, psi, L, $.
-- The 7-day strip has a table alternative with a caption per day.
-- Reduced motion stops the diamond transition; values are final.
-- Copy is 8th-grade; trafficability, WFPS, compaction and controlled drainage open the Handbook on first use.
+- Full keyboard path: map -> Field desk -> ground card -> action -> dialog -> Confirm; focus trapped and restored (`action-dialog.tsx:137`, `216-235`).
+- No colour-only state: each trafficability band has a word and a texture; the moisture diamond has a text equivalent.
+- Units everywhere: %, kPa, mm, psi, L, $, with tabular figures.
+- Reduced motion stops the diamond animation; values are final.
+- 8th-grade copy; trafficability, WFPS, compaction and controlled drainage are explained on first use.
+- At 360 px the wait-or-go dialog stacks "wait" above "go anyway", both full-width 44 px targets; the windows strip lists day by day in text.
+- Axe serious/critical clean on the ground card and dialog; the diamond's accessible name reads its band word and WFPS ("marginal, 78% water-filled").
 
 ## Player mental model and learnability
 
 - **Prerequisites:** wet soil is soft; heavy machines squeeze it; water drains downhill; some work needs dry ground.
-- **Likely misconception:** a field that looks dry is workable - the card must show WFPS and the reason, and the override must teach the cost.
-- **First success:** a pass correctly postponed and then run in the next window without extra wear.
+- **Likely misconception:** a field that looks dry is workable. The card must show WFPS and the reason, and the override must teach its cost.
+- **First success:** a pass that is correctly postponed and then runs in the next window without extra wear.
 - **Teaching order:** read the ground, wait or go, then drainage, then tillage, then windows.
 - **Safe practice:** practice mode with a marginal field; an override is previewed with its cost and can be cancelled before it runs.
 
 ## Usability risks
 
-- **The override is taken casually** - prevention: it is never a default, it names extra wear and fuel, and it needs a second confirm; recovery: the journal and machinery card show the cost.
-- **Rainfall is read as soil moisture** - prevention: the card separates rainfall from the moisture profile; recovery: the 7-day window shows drying.
-- **Tile is assumed to be working after a blowout** - prevention: the blowout badge sits on the field card and the drainage chip; recovery: the repair action with its cost.
-- **Compaction is assumed to have a price** - prevention: the view labels the yield factor as an effect, not a cost; recovery: the ledger shows only real operation costs.
-- **Trust risk - the window is read as a guarantee** - prevention: the strip marks forecast days as estimate with the uncertainty label; recovery: the field's own trafficability read.
+- **The override is taken casually** - prevention: never a default, names the extra wear and fuel, needs a second confirm; recovery: the journal and machinery card show the cost.
+- **Rainfall is read as soil moisture** - prevention: the card separates rainfall from the moisture profile; recovery: the 7-day band shows drying.
+- **Tile is assumed to work after a blowout** - prevention: the blowout badge is on the field card and the drainage chip; recovery: repair with its cost.
+- **Trust risk - compaction is assumed to have a price** - prevention: the view labels the yield factor as an effect, not a cost; recovery: the ledger shows only real operation costs.
+- **A disabled pass with an invisible reason** - prevention: the gate word and reason sit on the control ("harvest - too wet, 91% WFPS"); recovery: the dialog offers "wait - plan for day X" beside the override.
+- **An override cost is read as settled** - prevention: wear and fuel are labelled estimates until the pass runs; recovery: the receipt and machinery card show settled numbers.
 
 ## Emotional experience and pacing
 
 - **Before:** watchfulness - reading the sky and the ground.
-- **During:** the discipline of patience - choosing not to act - then the satisfaction of a well-timed pass.
+- **During:** the discipline of patience, choosing not to act, then the satisfaction of a well-timed pass.
 - **After:** calm when the field reopens without damage; a lesson when an override costs wear.
-- **Peak and ending:** the peak is a field that reopens a day early because of drainage you installed; the ending is the season's compaction map. Remove helpless waiting: every wait has a next window and an option to improve it.
+- **Peak and ending:** the peak is a field reopening a day early because of drainage you installed; the ending is the season's compaction map. Remove the feeling of helpless waiting: every wait has a next window and an option to improve it.
 
 ## Juice and feedback moments
 
@@ -115,7 +116,7 @@ Legend: yes = a named dashboard surface covers it; partial = a raw record, gener
 
 - Should trafficability be a single gate or shown per operation from the start?
 - Is the override ever a good teaching choice outside a labelled trial?
-- How much drainage detail belongs to this persona versus a dedicated tile-drainage persona?
+- How much of the drainage detail belongs on this persona versus the tile-drainage farmer?
 
 ## Acceptance criteria
 
@@ -127,6 +128,11 @@ Legend: yes = a named dashboard surface covers it; partial = a raw record, gener
 - [ ] Drainage install and repair show their cost and the field state they change.
 - [ ] Compaction is shown as an effect on yield, separate from operation cost.
 - [ ] Work windows are shown per operation type, not as one global status.
+- [ ] The pass form uses pickers for machine and operator, and the override is off by default with estimated wear and fuel before a second confirm.
+- [ ] A gated pass writes its reason on the control and offers the wait-for-window action.
+- [ ] The dialog keeps a receipt with the run or paused day, compaction change, fuel and wear until dismissed.
+- [ ] At 360 px the wait-or-go dialog has no horizontal overflow and both choices are full-width 44 px targets.
+- [ ] Axe reports no serious or critical violation on the ground card or dialog, and the diamond's accessible name matches its visible band.
 
 ## Core dependencies (out of scope)
 
@@ -134,19 +140,3 @@ Legend: yes = a named dashboard surface covers it; partial = a raw record, gener
 - Tile drainage, outlet retention and blowout probability are engine rules.
 - Compaction uplift and yield drag are engine models; the UI never turns them into prices.
 - Work-window assessment, machine wear and fuel are engine/Night authority.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
-- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): field-card primitive; workspace tabs; ~75 code sentences.
-- **Still open:**
-  - There is no ground card. Trafficability is a single hint row in the record details (`field-desk.tsx:172-182`) and a chip only when blocked (`crop-plan.ts:99-109`); WFPS (`observe-views.ts:2926`) and the reason (`observe-views.ts:2939`) are never combined into a moisture state.
-  - The engine publishes a weather-level trafficability read per field (`trafficabilityByFieldId`, `worstCase`) and per-operation work windows (`observe.ts:2572-2610`), but no Guided component reads either; only the Manual weather card shows today's spray/harvest/outdoor statuses (`weather-card.tsx:137-160`).
-  - The override is not a control. `trafficOverride` and `frostOverride` are optional args (`field-work.ts:295`, `:650`) and `deriveInputs` hides optional args for mapped actions (`action-catalog.ts:1157-1186`), so a player can only force a pass through the raw JSON editor (`action-dialog.tsx:200-210`) or the Manual form.
-  - The drainage state of a field is published but not shown: `tileInstalled`, `tileBlowout`, `outletBlocked`, `outletControl`, `effectiveDrainageMmPerDay` and `waterwayConditionPct` (`observe-views.ts:3009-3028`) have no card. The Water desk card lists drainage records and infrastructure assets (`water-desk.tsx:1143-1205`), but the field drainage object has no id and is not collected as a record (`records.ts:178-231`).
-  - There is no drainage action flow: `install_tile` (`field-work.ts:1381`), `manage_water_ops` (`water-operations.ts:89`) and `repair_tile` (`infrastructure.ts:1002`) are specialist actions buried in More tools.
-  - There is no tillage planner. `Set tillage system` is one form (`action-catalog.ts:190`) and the current system is one muted chip (`crop-plan.ts:161-164`); no residue, erosion or relief consequence is shown.
-  - Compaction is a bare number chip (`crop-plan.ts:149-159`); the yield effect (`soil-grading.ts:528-560`) is never projected, so the player cannot separate effect from cost.
-  - `hints.ts:3-32` has a tillage hint but nothing for waiting, drainage or compaction; `suggestions.ts:97-341` never suggests draining or waiting; `tutorial.ts:70-107` has no trafficability objective.
-  - The glossary defines Trafficable (`glossary.ts:71-76`) but not WFPS, compaction, controlled drainage or a work window.
-- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

@@ -47,6 +47,9 @@ You grow grain to a spec, not just a grade. The maltster wants a variety, a prot
 | Harvest | Field > Harvest | Field, date | Creates the lot the contract will settle |
 | Settle | Settlement | Contract, lot, quantity | Posts the premium, discount or feed fallback and the cash or receivable |
 
+- Contract, seed lot, sprayer and lot are pickers carrying their own identity inline (seed lot id with licence state, sprayer with hygiene state, lot with sample result); no id is typed.
+- Refuge acres is a bounded number that shows the required acres as its minimum hint; nitrogen rate is bounded by the product's label maximum and carries lb N/ac; delivery quantity is capped by the contract's remaining obligation.
+
 ## Screens and panels
 
 - **Programme card:** programme name, premium, delivery dates, and a document checklist with each item's status and due day - shown here even when the inbox deadline feed does not carry specialty deliveries.
@@ -63,6 +66,8 @@ You grow grain to a spec, not just a grade. The maltster wants a variety, a prot
 - **After commitment:** a contract id, a scheduled delivery, a delivered seed lot, a sampled lot, and a settlement with its ticket.
 - **Warnings:** a delivery approaching, a missing document, a refuge shortfall, protein outside the band, a sprayer not cleaned, an expired licence.
 - **Never hide:** that an identity gate reads the record rather than a typed attestation, the failed-lot discount, or whether a premium figure is an estimate rather than a settled payment.
+- **In-dialog receipt:** settling ends on a receipt inside the dialog - delivered quantity, premium, discount or feed fallback, fees, net and the cash or receivable line - staying until dismissed, with "Settle another lot"; signing a contract gets the same receipt with the delivery schedule.
+- **Deal visible before commitment:** the Sign and Settle forms show the premium terms, delivery obligation, and cash before -> after beside the confirm button, with any premium marked estimate until settlement.
 
 ## Progression and unlocks
 
@@ -96,6 +101,8 @@ You grow grain to a spec, not just a grade. The maltster wants a variety, a prot
 - The document checklist reads as a list and as a table; every gate states its evidence source.
 - Reduced motion removes the seal and ticket animations; the final values remain.
 - 8th-grade copy; "identity preserved", "refuge", "off-type" and "cleanout" are explained on first use.
+- At 360 px the Contract screen stacks each checklist row with its status and due day under the document name, and the settlement ticket lines wrap one per row; no horizontal overflow, and every gate fix button is at least 44 px tall.
+- Axe is clean on the Contract screen and with the settlement dialog open; each gate's accessible name includes its evidence source, matching the visible "from record" text.
 
 ## Player mental model and learnability
 
@@ -111,6 +118,8 @@ You grow grain to a spec, not just a grade. The maltster wants a variety, a prot
 - **Protein drifts out of the band** - prevention: staged nitrogen with the band and guidance visible; recovery: the lot may go feed, and the ticket explains it.
 - **A typed attestation is trusted instead of a record** - prevention: gates display "from record" evidence and never a typed pass; recovery: record isolation or sample the lot.
 - **Trust risk: a specialty delivery deadline is absent from the deadline feed** - prevention: the contract card always carries its own delivery dates; recovery: the calendar and contract detail.
+- **A gate's fix button is disabled with an invisible reason** - prevention: a gate that cannot be fixed today (no sprayer free, licence pending) says why on the row; recovery: the row links to the sprayer list or the licence action.
+- **A provisional premium is read as the settlement** - prevention: any premium before settlement is marked "(estimate)" and the settled figure appears only on the ticket; recovery: the settlement receipt.
 
 ## Emotional experience and pacing
 
@@ -146,6 +155,11 @@ You grow grain to a spec, not just a grade. The maltster wants a variety, a prot
 - [ ] The settlement ticket separates premium, failed-lot discount and feed fallback.
 - [ ] Every other outlet enforces the same identity gates.
 - [ ] The season view reconciles premium against seed, nitrogen, isolation, cleanout, compliance, storage and delivery.
+- [ ] No raw document id, seed lot id or tool name is shown as a label; ids live only in the checklist disclosure.
+- [ ] Refuge acres, nitrogen rate and delivery quantity are bounded, unit-labelled and defaulted from the contract or lot.
+- [ ] The Sign and Settle dialogs show the obligation and cash before -> after, and end on an in-dialog receipt with a repeat action.
+- [ ] The Contract screen is axe-clean, has no horizontal overflow at 360 px, and Escape returns focus to the gate row.
+- [ ] A test names the behaviour: an identity gate never renders a pass from a typed value - only from a recorded one.
 
 ## Core dependencies (out of scope)
 

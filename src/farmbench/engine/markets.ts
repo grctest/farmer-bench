@@ -21,6 +21,7 @@ import { COUNTERPARTY, getReputationScore } from './reputation.ts';
 import type { InventoryStorageQualityState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
 import { consumeInventoryQuantity } from './storage-logistics.ts';
+import { gradedLotSettlementBlock } from './value-added-processing.ts';
 
 /** Structured market close exchanged between markets callers. */
 export interface MarketClose {
@@ -155,13 +156,9 @@ export const _CARRY_BPS_PER_DAY = FUTURES_CARRY_BPS_PER_DAY;
 export const _CONVERGENCE_DAYS = FUTURES_CONVERGENCE_DAYS;
 
 /**
- * Provisional exchange, clearing and brokerage fee charged on each traded
- * side of a futures or option position, in basis points of notional. The
- * calibrated contract fee bands cover only forward-family contracts, so this
- * is the published authority for the exchange-traded books. One basis point
- * of a 5,000-bu corn contract near $5/bu is about $2.50 per side. Owner:
- * markets. Sync: every open/close/roll/settle handler charges it through
- * `postExchangeFee`, exactly once per side.
+ * Provisional exchange, clearing and brokerage fee per traded side of a futures or
+ * option position, in basis points of notional, charged exactly once per side
+ * through `postExchangeFee`.
  */
 export const EXCHANGE_FEE_BPS = 1;
 
@@ -301,12 +298,8 @@ export interface ForwardMarketingContract {
 export const DEFAULT_MARKET_PRICE_UNIT = 'bu';
 
 /**
- * Published quote-unit overrides by crop. Purpose: ornaments are count-based
- * and must never inherit the bushel unit of the grain profiles; oilseed
- * sunflower is quoted per pound because its catalog price and harvested lot
- * are both pounds. Owner: engine/markets.ts. Sync: flower ids mirror
- * flower-contract's sale unit, sunflower mirrors the catalog `lb` base price;
- * a profile's explicit `unit` takes precedence over this map.
+ * Published quote-unit overrides by crop: ornaments are count-based (never bushels)
+ * and oilseed sunflower is quoted per pound. A profile's explicit `unit` wins.
  */
 export const MARKET_PRICE_UNITS: Readonly<Record<string, string>> = {
   cut_flowers: FLOWER_SALE_UNIT,
@@ -435,11 +428,9 @@ export const DEFAULT_PRICE_PROFILES: Readonly<
     preHarvestPeakDay: 210,
     harvestPeakDay: 210,
   },
-  // Ornamental profiles are cents per bunch, not cents per bushel. The
-  // pre-harvest peak carries the gift-holiday demand pulse (Valentine's day
-  // 45 for cut flowers, Mother's day ~130 for sunflowers); the harvest peak
-  // sits in the summer wedding/late-season cut window. Existing profiles are
-  // untouched. Provisional magnitudes pending a flower buyer quote.
+  // Ornamental profiles are cents per bunch, not per bushel: the pre-harvest
+  // peak carries the gift-holiday demand pulse, the harvest peak the summer
+  // wedding/late-season cut window. Provisional pending a flower buyer quote.
   cut_flowers: {
     basePriceCents: 650,
     preHarvestPeakDay: 45,
@@ -685,13 +676,9 @@ export function marketLotUnitMatches(
 export { bushelOnlyCropBlock, bushelOnlyLotBlock };
 
 /**
- * Term-structure quote for a deferred futures delivery day. The current spot
- * close is adjusted by the crop's seasonal path at expiry and a bounded daily
- * carry, so near and deferred contracts no longer share one price. A delivery
- * day already behind the as-of day in the as-of year is next year's contract:
- * the buy and roll paths resolve that year from the day, and a reader that
- * passes only the as-of year must price the same contract instead of a past
- * one.
+ * Term-structure quote for a deferred futures delivery day: spot close adjusted by
+ * the crop's seasonal path at expiry and a bounded daily carry. A day behind the
+ * as-of day is next year's contract, resolved from the day.
  */
 export function futuresQuoteCents(
   market: MarketState,
@@ -996,6 +983,15 @@ export function sellSpotLot(
     throw new RangeError(`insufficient ${crop} inventory`);
   }
   assertSaleAmounts(quantity, priceCentsPerUnit, lot.unit);
+  // Every spot/elevator settlement funnels through here, so a graded lot's
+  // dated shelf life and withdrawal hold are enforced once, before any
+  // inventory or cash mutation. The caller can never clear them with args.
+  const gradedBlock = gradedLotSettlementBlock(farm, lot, postingClock);
+  if (gradedBlock !== null) {
+    throw new ToolInputError(
+      `${gradedBlock.code}: ${gradedBlock.reason}; use ${gradedBlock.enablingTool}`,
+    );
+  }
   const cropShareReserved = cropShareReservedQuantity(farm, lotId);
   const haulReserved = haulReservedQuantity(farm, lotId);
   const reservedQuantity = cropShareReserved + haulReserved;

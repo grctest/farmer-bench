@@ -1055,3 +1055,64 @@ export function workerReadiness(worker: unknown): WorkerReadiness {
     owner: record['owner'] === true,
   };
 }
+
+export interface DelegationPolicyRow {
+  readonly managerId: string;
+  readonly reviewThreshold?: number;
+  readonly autoVerify: boolean;
+  readonly spendLimitCents?: number;
+  readonly pendingCritical: number;
+  readonly projectedAutoVerified: number;
+  readonly projectedFailsClosed: number;
+  readonly autoVerifiedTaskIds: readonly string[];
+  readonly outcomes: {
+    readonly autoVerified: number;
+    readonly reviewedOk: number;
+    readonly reviewedBad: number;
+  };
+}
+
+/**
+ * Plain meaning of a 0-1 review threshold. The words describe what the policy
+ * does, never a quality score: at or above the floor the Night pass may
+ * auto-verify critical work.
+ */
+export function thresholdMeaning(threshold: number): string {
+  if (threshold >= 0.9) return 'Auto-verify only near-certain work';
+  if (threshold >= 0.6) return 'Balanced';
+  return 'Review almost everything';
+}
+
+/**
+ * Per-foreman autonomy policy and Night projection from the readiness desk.
+ * Every count comes from the server projection; when the engine publishes no
+ * policies the list is empty and the card says so rather than inventing one.
+ */
+export function delegationPolicies(
+  readiness: unknown,
+): DelegationPolicyRow[] {
+  const record = asRecord(readiness);
+  const raw = record['delegationPolicies'];
+  if (!Array.isArray(raw)) return [];
+  return raw.map((entry) => {
+    const policy = asRecord(entry);
+    const outcomes = asRecord(policy['outcomes']);
+    const threshold = finite(policy['reviewThreshold']);
+    const spendLimitCents = finite(policy['spendLimitCents']);
+    return {
+      managerId: text(policy['managerId']) ?? 'unknown',
+      ...(threshold === undefined ? {} : { reviewThreshold: threshold }),
+      autoVerify: policy['autoVerify'] === true,
+      ...(spendLimitCents === undefined ? {} : { spendLimitCents }),
+      pendingCritical: finite(policy['pendingCritical']) ?? 0,
+      projectedAutoVerified: finite(policy['projectedAutoVerified']) ?? 0,
+      projectedFailsClosed: finite(policy['projectedFailsClosed']) ?? 0,
+      autoVerifiedTaskIds: stringList(policy['autoVerifiedTaskIds']),
+      outcomes: {
+        autoVerified: finite(outcomes['autoVerified']) ?? 0,
+        reviewedOk: finite(outcomes['reviewedOk']) ?? 0,
+        reviewedBad: finite(outcomes['reviewedBad']) ?? 0,
+      },
+    };
+  });
+}

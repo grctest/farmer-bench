@@ -43,6 +43,9 @@ You stake out rows on a slope and plant vines that will not give you a grape for
 | Sell fruit | Lot card > Sell | Lot, buyer | Fruit sold at grade when it exists |
 | Remove | Vineyard card > Remove | - | Structure removed; salvage credited |
 
+- **Control specificity:** acres are a bounded whole number (minimum 1, maximum the field's free acres, default the free acres); crop load is a bounded percent (step 1, default the 110-170 midpoint); the training style is a labelled option set showing cost and expected yield beside each.
+- **Picker over id:** field and block are picked from the farm's lists with context ("Slope Field - 30 ac empty - well-drained"), and the fruit lot is picked by grade and quantity, never by lot id.
+
 ## Screens and panels
 
 - **Profile card:** "Vineyard - 700 chill hours - bears in year 3 - $22,000/acre - 8,000 lb/acre at 80¢/lb - dormant window 345-60 - thin to 110-170%".
@@ -59,6 +62,8 @@ You stake out rows on a slope and plant vines that will not give you a grape for
 - **After:** ledger lines and a block history entry.
 - **Warnings:** outside the dormant window, already pruned or thinned, chill hours behind, cash low.
 - **Biennial note:** after a heavy harvest year in a later run, the card explains the smaller crop that follows - gently, since grape swings least.
+- **In-dialog receipt:** establishing keeps a receipt - acres, training style, cash posted, NAV added, year 1 of 3 - with "View block" and "Done"; prune and thin receipts give the cost and the yield-factor effect.
+- **Deal visible before commitment:** the establish dialog shows total cost, cash after, NAV, years to bearing and the training trade-off; prune and thin show the window status and cost before confirming.
 
 ## Progression and unlocks
 
@@ -88,6 +93,8 @@ You stake out rows on a slope and plant vines that will not give you a grape for
 - The vintage timeline is keyboard-navigable and reads as "Year 1: established, no fruit".
 - Chill progress has a text value.
 - Reduced motion stops the vine-row animation.
+- Keyboard path: block-card actions are Tab-reachable in order, the crop-load dial accepts arrow keys through its numeric field, Escape closes the establish dialog with a discard guard, and focus returns to the card.
+- The vintage timeline is usable at 360 px by scrolling inside its own region (never pushing the page wide), action targets are at least 44 px, and the timeline's accessible name reads the same "Year 1: established, no fruit" sentence shown, so it passes axe and the name-match check.
 
 ## Player mental model and learnability
 
@@ -103,6 +110,9 @@ You stake out rows on a slope and plant vines that will not give you a grape for
 - **Pruning after the window closes** - prevention: the window band is on the alert card and the action is disabled outside it; recovery: "Schedule it" queues the prune.
 - **Thinning outside the band** - prevention: the dial shows 110-170% with band words; recovery: the card explains the yield-factor effect.
 - **Confusing NAV with resale** - prevention: NAV line and removal salvage appear separately; recovery: the remove preview states both numbers.
+- **A disabled Prune with an invisible reason** - prevention: the button carries the window dates beside it when closed; recovery: "Schedule it" queues the prune for the window.
+- **Chill hours behind read as a bug** - prevention: the meter shows hours so far against the requirement with a sentence about a warm winter; recovery: the weather rail explains the season so far.
+- **A training style choice read as cosmetic**: prevention: each option shows its cost and expected yield effect inline, not only after selection; recovery: the block card repeats the chosen style and its effect.
 
 ## Emotional experience and pacing
 
@@ -132,6 +142,10 @@ You stake out rows on a slope and plant vines that will not give you a grape for
 - [ ] The training system changes both cost and expected yield.
 - [ ] Alerts are actionable and the block history persists.
 - [ ] Removal credits salvage once and clears NAV.
+- [ ] No raw tool name, block id or lot id appears on the block card or dialogs; entities are pickers with labels.
+- [ ] Acres and crop load are bounded, unit-labelled and defaulted, and each training option shows its cost and yield effect.
+- [ ] The establish dialog shows cost, cash after, NAV and years to bearing before commitment, and establishing ends in an in-dialog receipt.
+- [ ] The vintage timeline scrolls inside its own region at 360 px with no page overflow, and its accessible name matches its visible text.
 
 ## Core dependencies (out of scope)
 

@@ -42,6 +42,9 @@ Grow barley that actually meets the maltster's spec - protein, moisture, germina
 | Accept feed fallback | Settlement preview | - | Settles at feed price with the discount shown |
 | Deliver to elevator | Market > Spot | Lot, quantity | Standard sale, no malting premium |
 
+- Target moisture is a bounded percentage (minimum a floor, maximum the wet-grain limit, step 0.1, default the contract max) with a % unit chip and the drying cost updating live; the contract and the lot are pickers showing barley variety, quantity and current moisture/protein, never a contract or lot id.
+- Nitrogen and timing are chosen from bounded ranges in the planning step, with the spec forecast band updating as they change; none of the spec values (protein, moisture, germination) is typeable on the quality report.
+
 ## Screens and panels
 
 - **Quality report:** three horizontal spec bands with a marker for the lot - protein (target band), moisture (max), germination (min) - each with a one-line "what moves this" hint and a cause note ("High nitrogen 140 lb/ac pushed protein to 13.1%").
@@ -57,6 +60,8 @@ Grow barley that actually meets the maltster's spec - protein, moisture, germina
 - **After commitment:** journal lines ("Malting contract settled: 1,800 bu at $7.20, premium $1.10/bu over feed") or ("Out of spec (protein 13.1% > 12.5%): settled at feed, -$0.40/bu").
 - **Warnings:** "Moisture 15.2% is above the 13.5% contract max - dry before delivery", "Germination 91% is below the 95% minimum", "This lot was grown after barley - the rotation memory lowered your germination".
 - **Never hide:** which spec failed, the feed alternative, or the effect of a previous crop on this year's quality.
+- **In-dialog receipt:** the settlement ends on a ticket stage inside the dialog - malting or feed basis, quantity, price, premium or discount and net, with the spec results that decided it and "Do another lot" and "Done"; the ticket is not only an inbox line.
+- **Deal visible before commitment:** the settlement preview shows the quantity, the malting price and the feed price side by side, the premium or discount per bushel, and both nets before Claim or Accept feed; the spec results shown are the formal sample's, and an unsampled lot shows "estimate from the quality report" on each figure.
 
 ## Progression and unlocks
 
@@ -86,6 +91,9 @@ Grow barley that actually meets the maltster's spec - protein, moisture, germina
 - All prices show unit and tabular figures; protein and moisture always carry % and germination carries %.
 - The two-price comparison has a text summary line: "Malting pays $2,300 more than feed for this lot."
 - Reduced motion disables the band-fill animation.
+- At 360 px the three spec bands each keep their label, value and state word on one wrapped row, the two-price comparison stacks its columns, and there is no horizontal overflow.
+- Axe is clean for serious/critical violations with the claim panel open; each band's accessible name carries the number and the state ("Protein 13.1%, above the 12.5% maximum"), and the claim status chip's text matches its visible label.
+- The drying cost and both settlement prices are read aloud with their units and are never represented only by a colored band.
 
 ## Player mental model and learnability
 
@@ -101,6 +109,10 @@ Grow barley that actually meets the maltster's spec - protein, moisture, germina
 - **Ignoring protein over the maximum** - prevention: the quality report marks each spec in-band, marginal or out, with a cause note; recovery: "Sell as feed" or "See next season's nitrogen plan".
 - **Delivering wet barley** - prevention: "Moisture 15.2% is above the 13.5% contract max"; recovery: "Dry barley" with the cost before confirming.
 - **Trusting a claim as guaranteed** - prevention: the claim status chip names the gate reason; recovery: the settlement ticket states the spec result that decided the price.
+- **A spec with no sample read as in-band** - prevention: an unsampled lot shows "not sampled - estimate" on every band, never a passing marker; recovery: "Request sample" from the claim panel.
+- **The moisture max read as a target to beat by a wide margin** - prevention: the band shows the in-band span, not just the maximum; recovery: the drying preview shows the cost for each target so over-drying is visibly wasteful.
+- **The feed fallback hidden once a claim is rejected** - prevention: "Sell as feed" stays beside the rejection reason; recovery: the feed price remains on the ticket comparison.
+- **A drying cost estimate read as settled** - prevention: the cost is tagged estimate until the work order posts; recovery: the journal line shows the final drying charge.
 
 ## Emotional experience and pacing
 
@@ -132,6 +144,12 @@ Grow barley that actually meets the maltster's spec - protein, moisture, germina
 - [ ] The claim gate cannot be bypassed by a caller-supplied status; the UI offers only valid actions.
 - [ ] A rejected claim leaves the lot sellable at feed and explains the next action.
 - [ ] Rotation memory is visible as a note on the quality report, not a hidden modifier.
+- [ ] No raw tool name, JSON, lot id or contract id appears on the quality report, contract card or ticket; the lot is named by variety and quantity.
+- [ ] The target moisture is bounded, %-labelled and defaulted to the contract max, with the drying cost shown before confirming.
+- [ ] Each spec band shows its number, its state word and its band; an unsampled spec says "not sampled - estimate" and never shows a passing state.
+- [ ] The settlement preview shows malting and feed prices, the premium or discount and both nets before the player claims or accepts feed.
+- [ ] The settlement ends on an in-dialog ticket stage that reconciles to the preview and names the deciding spec.
+- [ ] A test names the claim gate: a lot with a missing sample or an out-of-band spec cannot settle at the malting price.
 
 ## Core dependencies (out of scope)
 

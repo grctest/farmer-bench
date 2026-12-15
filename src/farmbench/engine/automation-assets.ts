@@ -11,6 +11,7 @@ import {
   AUTOMATION_ASSET_PROFILES,
   AUTOMATION_POWER_KW,
   type AutomationAssetKind,
+  automationRepairCostCents,
 } from './automation-profiles.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
@@ -70,12 +71,8 @@ export function isAutomationAssetKind(
 }
 
 /**
- * Enterprise scale available for an asset's scale basis.
- *
- * Purpose: one authoritative scale calculation for purchases and readouts; an
- * optional filter narrows it to the enterprise an asset actually serves.
- * Owner: automation assets. Sync: head/acres units and non-negative floors must
- * match `AutomationAssetProfile.minScale`; callers never supply a scale value.
+ * Enterprise scale available for an asset's scale basis, optionally narrowed to the
+ * enterprise it serves; callers never supply a scale value.
  */
 export function scaleFor(
   state: FarmState,
@@ -272,26 +269,16 @@ export function useAutomationAsset(
 }
 
 /**
- * Rated electrical draw of the serviced automation fleet, in kW.
- *
- * Purpose: keep one load authority. The power seam's
- * {@link installedAutomationLoadKw} reduces the same asset list from
- * `AUTOMATION_POWER_KW` (derived from the profiles), so this readout cannot
- * drift from the figure backup sizing uses. The Night pass uses it to size
- * backup generation and the status tool reports it so an agent can see whether
- * another high-draw asset can be added safely.
+ * Rated electrical draw of the serviced automation fleet in kW, reduced by the same
+ * power seam that sizes backup generation.
  */
 export function automationLoadKw(state: FarmState): number {
   return installedAutomationLoadKw(state);
 }
 
 /**
- * True when backup generation can carry the current automation load.
- *
- * Purpose: share the power seam's single availability decision instead of
- * testing raw generator capacity. `powerAvailable` also honours a usable
- * generator (fuel, automatic transfer, switch and generator condition), so
- * this readout cannot claim backup power the Night gates would refuse.
+ * True when backup generation can carry the current automation load, through the
+ * power seam's single availability decision rather than raw capacity.
  */
 export function automationLoadWithinBackup(state: FarmState): boolean {
   return powerAvailable(state);
@@ -305,13 +292,8 @@ export interface PausedAutomationAsset {
 }
 
 /**
- * Serviced automation assets whose power dependency is unmet.
- *
- * Purpose: publish which automation an outage pauses from the same gate the
- * Night pass uses ({@link automationLoadWithinBackup}), never a second list.
- * An asset with no rated draw (the generator transfer switch) has no power
- * dependency to pause. Owner: automation assets; Sync: the draw filter is
- * `AUTOMATION_POWER_KW`, the table {@link installedAutomationLoadKw} reduces.
+ * Serviced automation assets whose power dependency is unmet, from the same gate the
+ * Night pass uses; assets with no rated draw are never paused.
  */
 export function pausedAutomationAssetsForState(
   state: FarmState,
@@ -341,10 +323,6 @@ export function installedSecurityCameras(state: FarmState): number {
 
 /**
  * Serviced assets that could execute a rule kind, ignoring rule bindings.
- *
- * Purpose: one candidate authority shared by {@link assetForRule} and the
- * advisory that explains why a rule found no execution seam. Owner: automation
- * assets; Sync: a worn-out asset is excluded so upkeep remains an obligation.
  */
 export function assetsForRuleKind(
   state: FarmState,
@@ -358,16 +336,8 @@ export function assetsForRuleKind(
 }
 
 /**
- * Returns a serviced asset for a rule kind, if one is installed.
- *
- * Purpose: resolves an enabled rule to the capital asset that can execute it,
- * honouring an exact `assetId` binding when the rule carries one. Owner:
- * automation assets; Sync: rule kinds and asset `ruleKind` values must agree,
- * and a worn-out asset is never returned so upkeep remains a real obligation.
- * When several assets share the kind and neither `assetId` nor a matching
- * `targetId` disambiguates them, this returns undefined instead of silently
- * running whichever was bought first; the Night advisory then asks the agent to
- * bind one explicitly.
+ * Serviced asset for a rule kind honouring an exact `assetId` binding; ambiguous or
+ * worn-out matches return undefined so the Night advisory asks for an explicit bind.
  */
 export function assetForRule(
   state: FarmState,
@@ -421,12 +391,8 @@ export function boundAssetIdsForRules(state: FarmState): ReadonlySet<string> {
 }
 
 /**
- * Published labour effect of the installed automation fleet, in hours/day.
- *
- * Purpose: give `hoursSavedPerDay` and `labourHoursStillRequiredPerDay` a single
- * authoritative consumer so the advertised labour saving is real. Owner:
- * automation assets; Sync: profile fields are the source; `netHoursSaved` is
- * the hours booked back to the farm at the published direct-labour rate.
+ * Published labour effect of the installed automation fleet in hours/day: hours saved,
+ * hours still required, and the net booked back at the direct-labour rate.
  */
 export function automationLabourHoursForState(state: FarmState): {
   readonly hoursSavedPerDay: number;
@@ -459,12 +425,8 @@ export function automationLabourHoursForState(state: FarmState): {
 }
 
 /**
- * Posts the year-boundary annual maintenance charge once per installed asset.
- *
- * Purpose: an unbilled asset still owes its upkeep even when nobody calls
- * `service_automation`, which remains the repair action. Owner: automation
- * assets; Sync: uses the profile fee and a per-asset year stamp so no second
- * Night in the same crop year can post the same charge.
+ * Posts the year-boundary annual maintenance charge once per installed asset, guarded
+ * by a per-asset year stamp; `service_automation` stays the pro-rated repair.
  */
 export function chargeAutomationAnnualMaintenance(
   state: FarmState,
@@ -526,7 +488,10 @@ export function chargeAutomationAnnualMaintenance(
   };
 }
 
-/** Services an installed asset back to full condition for its annual fee. */
+/**
+ * Repairs an installed asset to full condition, charging only for the condition
+ * restored; an asset already at full condition is refused.
+ */
 export function serviceAutomationAsset(
   state: FarmState,
   assetId: string,
@@ -536,20 +501,29 @@ export function serviceAutomationAsset(
   const index = assets.findIndex((candidate) => candidate.id === assetId);
   const asset = assets[index];
   if (asset === undefined) return { ok: false, code: 'UNKNOWN_ID' };
-  const costCents =
-    AUTOMATION_ASSET_PROFILES[asset.kind]?.annualMaintenanceCents ?? 0;
+  const condition = Math.max(0, Math.min(100, asset.conditionPct));
+  if (condition >= 100) return { ok: false, code: 'NO_REPAIR_NEEDED' };
+  const profile = AUTOMATION_ASSET_PROFILES[asset.kind];
+  const costCents = automationRepairCostCents(profile, condition);
   if (state.finance.cashCents < costCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
-  const ledger = postLedgerEntry(
-    state.ledger,
-    clock,
-    `Automation service: ${asset.kind}`,
-    [
-      { accountId: 'equipment', direction: 'debit', amountCents: costCents },
-      { accountId: 'cash', direction: 'credit', amountCents: costCents },
-    ],
-  );
+  const ledger =
+    costCents > 0
+      ? postLedgerEntry(
+          state.ledger,
+          clock,
+          `Automation service: ${asset.kind}`,
+          [
+            {
+              accountId: 'equipment',
+              direction: 'debit',
+              amountCents: costCents,
+            },
+            { accountId: 'cash', direction: 'credit', amountCents: costCents },
+          ],
+        )
+      : state.ledger;
   const serviced = [...assets];
   serviced[index] = { ...asset, conditionPct: 100 };
   return {
@@ -679,8 +653,10 @@ export function automationServiceObservation(
         conditionPct: asset.conditionPct,
         serviceDue,
         wornOut: asset.conditionPct <= 0,
-        serviceCostCents:
-          AUTOMATION_ASSET_PROFILES[asset.kind]?.annualMaintenanceCents ?? 0,
+        serviceCostCents: automationRepairCostCents(
+          AUTOMATION_ASSET_PROFILES[asset.kind],
+          asset.conditionPct,
+        ),
         enablingTool: 'service_automation',
         serviceDueDay:
           day +
@@ -721,15 +697,8 @@ export interface AutomationAssetConditionAlert {
 export type AutomationAssetEffect = 'night_effect' | 'notice_only';
 
 /**
- * Published effect class per automation asset kind.
- *
- * Purpose: one engine authority for what an asset actually does, so the UI can
- * label a notice-only asset instead of implying a state change. Owner:
- * automation assets; Sync: every `night_effect` row must have a mutating case
- * in `applyAutomationEffect`, and every `notice_only` row must return the input
- * state unchanged. The security camera is notice-only: it does not directly
- * reduce theft. The gated theft-night path applies deterrence separately from
- * installed, serviced, powered cameras.
+ * Published effect class per automation asset kind: `night_effect` rows mutate state
+ * in `applyAutomationEffect`, `notice_only` rows return the input unchanged.
  */
 export const AUTOMATION_ASSET_EFFECTS: Readonly<
   Record<AutomationAssetKind, AutomationAssetEffect>
@@ -754,12 +723,8 @@ export interface AutomationRuleAsset {
 }
 
 /**
- * The engine's automation rule assets, read-only.
- *
- * Purpose: rules are engine assets, not UI inventions: each rule kind comes
- * from the published asset profiles' `ruleKind`, and each row lists exactly the
- * asset kinds that can execute it. Owner: automation assets; Sync: the unique
- * rule kinds must equal `AUTOMATION_RULE_KINDS` in advanced-systems-state.
+ * The engine's automation rule assets, read-only: each rule kind from the profiles
+ * with exactly the asset kinds that execute it.
  */
 export function automationRuleAssets(): readonly AutomationRuleAsset[] {
   const ruleKinds = [
@@ -782,13 +747,8 @@ export function automationRuleAssets(): readonly AutomationRuleAsset[] {
 }
 
 /**
- * Exchange verbs the engine implements for automation and sensing hardware.
- *
- * Purpose: the UI may show a resale or reassignment control only when the
- * engine has the seam. Owner: automation assets; Sync: `automationAssetResale`
- * is backed by `sellAutomationAsset`; there is no reassignment seam for
- * automation assets, and sensors (engine/info-sensors) have neither a resale
- * nor a reassignment path - they are installed per field and expire in place.
+ * Exchange verbs the engine implements for automation and sensing hardware; the UI
+ * may offer a control only when the seam exists.
  */
 export const AUTOMATION_EXCHANGE_CAPABILITIES = {
   automationAssetResale: true,

@@ -40,6 +40,9 @@ You add a hive, a herd, a pond, and you expect the farm to take them seriously: 
 | Preview the night | Night preview card | Phase | Per-enterprise night rules that will run |
 | Report a gap | Matrix row > Report | Enterprise, column | A finding card with the missing piece |
 
+- The enterprise is a picker fed from the farm's active enterprises and the column is one of the three named columns - a report names what it is about without the player typing an id; the report form's free text is optional and the missing column is preselected from the row.
+- Opportunity value bands are bounded ranges with the currency unit and an estimate label; the night preview's rows are checkboxes that are disabled (with the reason in text) when the rule has no serviced asset.
+
 ## Screens and panels
 
 - **Enterprise health matrix:** rows for each active enterprise; columns Checked, Opportunity, Night work; cells show a tick, a dash with a reason, or a warning icon with a short label.
@@ -55,6 +58,9 @@ You add a hive, a herd, a pond, and you expect the farm to take them seriously: 
 - **Opportunity refresh:** new entries carry a "new" word and a day stamp; stale ones say why they expired.
 - **Night preview:** before advancing, the player sees exactly which enterprises will be serviced.
 - **Never hide:** a gap, an enterprise with no validator, or a night rule that records that it found no asset.
+
+- **In-dialog receipt:** a report ends on a receipt with the finding reference, the enterprise, the column and the day; an activation's receipt includes the coverage state of the new row ("Checked: yes - Opportunity: none yet - Night work: none yet").
+- **The deal is visible before commitment:** the activation preview lists the exact coverage the enterprise will and will not get, and the night advance shows the per-enterprise rule list it is about to run, so nothing runs unseen.
 
 ## Progression and unlocks
 
@@ -85,6 +91,9 @@ You add a hive, a herd, a pond, and you expect the farm to take them seriously: 
 - Reduced motion: rows appear without slide; the refresh button shows a static "updated" word.
 - Plain copy: "validator" is shown as "checked for problems"; "opportunity" as "chance to profit".
 
+- Keyboard path: the matrix is a grid where arrows move cell to cell, Enter expands a row, the drawer traps focus and returns it to the row on close, and the report form is reachable from the row menu.
+- 360 px: the matrix collapses to one card per enterprise with its three columns stacked, no horizontal overflow; cells and the refresh button are 44 px; axe is clean for serious/critical issues with the drawer and the night preview open; a cell's accessible name is the enterprise plus the column plus the visible word ("Bees, Night work: None yet").
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows different enterprises do different things and that the farm has an overnight part.
@@ -99,6 +108,9 @@ You add a hive, a herd, a pond, and you expect the farm to take them seriously: 
 - **Coverage is assumed from activation** - prevention: columns are independent and never filled in by the act of buying; recovery: a hover explains which action fills which column.
 - **Opportunity values read as guarantees** - prevention: bands with an estimate tag; recovery: history of realised values.
 - **Trust risk: the night preview lists a rule that does not run** - prevention: preview is derived from enabled rules and their assets; recovery: the journal records the actual result with `no execution` reasons.
+
+- **An amber gap is read as a broken farm** - prevention: the gap label says "not fully serviced yet" and the drawer separates "nothing is wrong" from the missing piece; recovery: the enabling action or the report, never a red alarm.
+- **A disabled night rule has no visible reason** - prevention: the row shows "waiting for an asset" in text beside the disabled checkbox; recovery: the link to the enterprise's automation settings.
 
 ## Emotional experience and pacing
 
@@ -128,6 +140,10 @@ You add a hive, a herd, a pond, and you expect the farm to take them seriously: 
 - [ ] An enterprise with a missing check, opportunity or night behaviour is shown as Needs attention with a plain reason and an enabling action or report.
 - [ ] The night preview lists what will run per enterprise before the player advances, and the morning journal records what actually ran.
 - [ ] Only the real enterprises the farm can have appear - no invented domains.
+- [ ] The activation preview and the night preview show what will run per enterprise before the player commits; both end in a receipt.
+- [ ] Opportunity bands are unit-labelled estimates; disabled night rules state their reason in text.
+- [ ] At 360 px the matrix collapses to stacked cards with no overflow, targets are 44 px, and axe is clean for serious/critical issues with the drawer open.
+- [ ] A test names the invariant: an enterprise stored but unserviced shows Needs attention, and no column is filled by the act of activation alone.
 
 ## Core dependencies (out of scope)
 

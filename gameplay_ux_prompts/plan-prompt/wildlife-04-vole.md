@@ -39,6 +39,9 @@ Under the snow and in the stubble, the voles are busy all year, and you only see
 | View damage | Field or storage detail | Field | Estimated crop or storage loss |
 | View season | Vole card | Species | All-year band and early peak |
 
+- **Scout and install controls:** `Field` in the scout form is a picker of field and storage-edge locations with their last scouting date, not a typed id; `control` is a picker listing cost, efficacy and days left.
+- **Defaults and bounds:** scouting defaults to the location you opened the card from and expires after 30 days; pressure is a bounded 0-1 value with a band word; the picker preselects the cheapest control that clears break-even and the cap reads `2 of 4` inline.
+
 ## Screens and panels
 
 - **Vole card:** silhouette, pressure meter, threshold marker, season wheel showing the year-round band and the early peak.
@@ -55,6 +58,8 @@ Under the snow and in the stubble, the voles are busy all year, and you only see
 - **After install:** journal line, control visible, damage estimate updates.
 - **Warnings:** pressure rising, stale observation, cap reached, habituated control.
 - **Never hide:** that damage is capped, or which crop the loss applies to.
+- **Deal visible before commitment:** the install block shows control, cost, cash before → after, efficacy, duration and break-even together; storage damage is labelled `estimate` and names the stored crop it applies to.
+- **In-dialog receipt:** scouting and installing each end on a kept result - new count and day, or control added with ¢ charged and cash after - with `Do another` and `Done`; the journal duplicates it.
 
 ## Progression and unlocks
 
@@ -85,6 +90,8 @@ Under the snow and in the stubble, the voles are busy all year, and you only see
 - The season wheel has a text summary.
 - Units on amounts; tabular figures.
 - Reduced motion: static wheel.
+- At 360 px the wheel, habitat note and control list stack in one column with no horizontal overflow; `Scout again` and `Remove` keep 44 px targets.
+- Axe serious/critical clean on the card and the install dialog; the wheel's accessible name is its text summary and includes the early-peak line.
 
 ## Player mental model and learnability
 
@@ -100,6 +107,8 @@ Under the snow and in the stubble, the voles are busy all year, and you only see
 - **Purchasing below break-even** - prevention: the threshold card and the disabled install state with an override; recovery: remove the control.
 - **Using a stale observation in a year-round season** - prevention: the 30-day chip marks it stale; recovery: `Scout again`.
 - **Hitting the four-control cap** - prevention: the cap count is on the card; recovery: `Remove one`.
+- **Storage damage reading as the field's loss** - prevention: the damage card titles its location (`Root cellar` vs the field) and the crop; recovery: the storage detail shows its own scouting and estimate.
+- **A missing observation read as zero pressure** - prevention: the meter says `Not scouted` with the last day, never 0; recovery: `Scout again` covering both locations.
 
 ## Emotional experience and pacing
 
@@ -129,6 +138,11 @@ Under the snow and in the stubble, the voles are busy all year, and you only see
 - [ ] Below-threshold purchases are discouraged.
 - [ ] The cap and stale observations are enforced.
 - [ ] The result appears in the journal/inbox and a refusal changes nothing.
+- [ ] Field and storage-edge scouting are separate labelled locations, and storage damage is an estimate that names the stored crop.
+- [ ] An unsampled location reads `Not scouted`, never 0 pressure, and a stale count disables install with `Scout again` beside it.
+- [ ] The control count (`2 of 4`) is visible on the card and in the install dialog before purchase.
+- [ ] Card, wheel and install dialog are axe clean, keyboard-safe with Escape and focus return, and free of horizontal overflow at 360 px.
+- [ ] A test names the behaviour: both locations are offered, the early peak is drawn inside the year-round band, and a refused install spends nothing.
 
 ## Core dependencies (out of scope)
 

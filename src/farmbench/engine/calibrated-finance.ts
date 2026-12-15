@@ -122,14 +122,11 @@ export function deferredPayStorageFeeCents(
 // --- Crop insurance ------------------------------------------------------
 
 /**
- * RMA revenue-protection profiles (Plan 29 §C), Story County 2025/2026.
- * Projected/harvest prices in cents per bushel, APH in bu/ac, enterprise-unit
- * producer premiums in cents per acre by coverage level; final-planting days
- * are calendar day-of-year; prevented-planting factors are of the guarantee.
- * Tolerance ±1¢/bu price, ±2 bu/ac APH, ±10¢/ac premium; named band test
- * `rma-crop-profiles`. `corn_early` is a provisional alias profile: APH is the
- * catalog 195 bu/ac ceiling times the early SKU's 0.96 yield factor, while
- * prices, premiums and prevented-planting factor follow full-season corn.
+ * RMA revenue-protection profiles, Story County 2025/2026: prices in cents/bu,
+ * APH in bu/ac, premiums in cents/ac by coverage level, final-planting days as
+ * day-of-year, prevented-planting factors of the guarantee. Tolerance ±1¢/bu
+ * price, ±2 bu/ac APH, ±10¢/ac premium. `corn_early` is provisional: APH is the
+ * 195 bu/ac ceiling × the early SKU's 0.96 yield factor, full-season corn prices.
  */
 export const RMA_CROP_PROFILES = {
   corn: {
@@ -171,11 +168,9 @@ export const RMA_CROP_PROFILES = {
     finalPlantingDay: 166,
     preventedPlantingFactor: 0.6,
   },
-  // Provisional oilseed profile (estimate/low). Sunflower is quoted in ¢/lb,
-  // so price and APH are expressed on the catalog 30 lb/bu test-weight basis:
-  // 25¢/lb × 30 = 750¢/bu and 2200 lb/ac ÷ 30 = 73.33 bu/ac. The day-165 final
-  // planting date matches the published non-RMA calendar and premiums are
-  // provisional placeholders pending a crop-specific RMA rating.
+  // Provisional oilseed profile (estimate/low). Sunflower is quoted in ¢/lb, so
+  // price and APH use the catalog 30 lb/bu basis: 25¢/lb × 30 = 750¢/bu and
+  // 2200 lb/ac ÷ 30 = 73.33 bu/ac. Day-165 final planting matches the non-RMA calendar; premiums stay provisional pending a crop-specific RMA rating.
   sunflower: {
     projectedPriceCentsPerBu: 750,
     harvestPriceCentsPerBu: 750,
@@ -190,10 +185,8 @@ export const RMA_CROP_PROFILES = {
     preventedPlantingFactor: 0.55,
   },
   // Provisional canola profile (estimate/low). Price and APH are the catalog
-  // 1050 cents/bu spot reference and 60 bu/ac ceiling; the day-140 final
-  // planting date matches the published non-RMA calendar so prevented-planting
-  // claims now settle through the live insurance seam. Premiums are provisional
-  // placeholders pending a crop-specific RMA rating.
+  // 1050 cents/bu spot reference and 60 bu/ac ceiling; day-140 final planting
+  // matches the non-RMA calendar so prevented-planting claims settle through the live insurance seam; premiums are provisional pending RMA rating.
   canola: {
     projectedPriceCentsPerBu: 1050,
     harvestPriceCentsPerBu: 1050,

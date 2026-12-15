@@ -38,6 +38,9 @@ You are farming the soil, not the elevator. Every cover you grow is a gift to ne
 | View service receipt | Receipt card | - | Itemized nitrogen, quality, weed and $/ac effects |
 | Plan next crop | Plan queue | Next crop | Previews the carried effects |
 
+- **Seeding form:** blend is a multi-select of species with a seed rate per species (lb/ac, bounded by the drill's range, defaulting to the label rate); interseed date is a picker restricted to the open autumn window, and the drill is a picker of free drills - no typed ids.
+- **Graze and terminate:** the herd picker lists only herds with available forage days, grazing days default to the biomass that keeps residue cover (1-30 whole days), and the termination date defaults to the first spring-window day with the implement chosen from the farm's list.
+
 ## Screens and panels
 
 - **Cover mix field card:** species chips (rye, clover, radish), a biomass bar with a numeric value, nitrogen-credit potential, termination window and the "not a cash crop" banner.
@@ -53,6 +56,8 @@ You are farming the soil, not the elevator. Every cover you grow is a gift to ne
 - **After termination:** the receipt posts to the inbox, the field card flips to "terminated", and the next crop card gains effect chips.
 - **Winterkill:** partial biomass and a reduced credit, explained in one sentence.
 - **No sale path:** there is no price and no Sell button for a cover lot. If a player looks for one, the UI explains "Cover crops don't go to the elevator - their value is credited to the soil and the next crop."
+- **Deal before commitment:** the blend picker's Review step shows seed cost, the expected nitrogen-credit range (labelled a range, not a promise) and the earliest termination date on one card before seeding.
+- **Receipt stage:** termination ends on a receipt inside the dialog with the nitrogen, quality, weed and $/ac lines and a "Plan the next cover" action; the same card posts to the inbox, so the dialog never closes into a toast.
 
 ## Progression and unlocks
 
@@ -78,6 +83,8 @@ You are farming the soil, not the elevator. Every cover you grow is a gift to ne
 - Full keyboard path through blend picker, date, confirm and receipt.
 - Effect icons have text labels; the receipt reads cleanly to a screen reader line by line.
 - Reduced motion removes growth animation but keeps the numeric changes.
+- The blend picker and receipt read in one column at 360 px with no horizontal overflow; species chips and the soil-goal selector are 44 px targets.
+- Axe reports no serious or critical violations on the blend picker and receipt; each effect icon's accessible name is its visible label ("nitrogen credit 42 lb/ac"), not just the glyph.
 
 ## Player mental model and learnability
 
@@ -93,6 +100,8 @@ You are farming the soil, not the elevator. Every cover you grow is a gift to ne
 - **Terminating too late** - prevention: the planner warns about rye seed-set risk and a delayed next planting; recovery: the receipt shows the reduced benefit and a weed-pressure chip.
 - **Grazing without a herd** - prevention: the action is disabled with "Requires a herd" and a link; recovery: the herd panel opens from the same card.
 - **Expecting a bigger credit than the biomass earned** - prevention: the receipt itemizes each effect and the range was shown at seeding; recovery: winterkill is explained in one sentence with the reduced credit.
+- **The nitrogen range read as a settled credit** - prevention: every pre-termination figure is labelled a range and the receipt shows the settled number beside it; recovery: the receipt explains any shortfall in one sentence.
+- **A termination dialog that traps the player on a date conflict** - prevention: Escape closes it with a discard guard and focus returns to the field card; recovery: the draft keeps the chosen blend and date so nothing is retyped.
 
 ## Emotional experience and pacing
 
@@ -122,6 +131,11 @@ You are farming the soil, not the elevator. Every cover you grow is a gift to ne
 - [ ] Grazing is discoverable when a herd exists and clearly disabled with a reason otherwise.
 - [ ] The next crop visibly shows the effects it inherited.
 - [ ] The flow is completable with a keyboard only.
+- [ ] Blend, drill, herd and implement are pickers; no player surface asks for a typed entity id.
+- [ ] Seed rate and grazing days are bounded, unit-labelled and defaulted to a safe value.
+- [ ] The nitrogen credit is shown as a labelled range before seeding and as a settled line on the receipt.
+- [ ] The blend picker and receipt fit 360 px without horizontal overflow and are axe clean.
+- [ ] Every effect chip on the next crop names its source ("from your rye cover") and its unit.
 
 ## Core dependencies (out of scope)
 

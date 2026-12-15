@@ -110,6 +110,14 @@ Covers [[tests/unit/persistence/persisted-json-boundaries.test.ts]] with 9 tests
 
 [[src/farmbench/persistence/persisted-json.ts#decodeJsonArtifact]], [[src/farmbench/persistence/persisted-json.ts#parsePersistedScore]], [[src/farmbench/persistence/persisted-json.ts#parsePersistedToolCalls]] and [[src/farmbench/persistence/persisted-json.ts#parsePersistedOutcome]] narrow untrusted JSON into typed values and wrap failures as [[src/farmbench/persistence/persisted-json.ts#PersistedDataError]] with code `INVALID_PERSISTED_DATA`. `parsePersistedScore` enforces safe-integer totals and `profitCents === terminal.total - opening.total`, so a tampered score cannot be loaded with inconsistent profit; `parsePersistedOutcome` accepts only the five published outcomes. Happy-path cases assert the exact same object/array is returned, keeping validation allocation-free on the hot read path. See [[persistence-formats#Persisted JSON]] and [[error-model#Validation boundaries]].
 
+## migration verification
+
+Verifies the forward-only migration path and its row evidence.
+
+The shipped list is contiguous, duplicated or skipped versions are rejected, legacy stores migrate from every schema version with complete row evidence, NULL row hashes fail closed as mismatches, and a future-version store is rejected before any pragma mutates it.
+
+Covers [[tests/unit/persistence/migration-verification.test.ts]] with 7 tests.
+
 ## P0 persistence invariants
 
 Verifies P0 persistence invariants: retries deduplicate snapshot and timeline ids while keeping the final tick row as the authoritative replay state.

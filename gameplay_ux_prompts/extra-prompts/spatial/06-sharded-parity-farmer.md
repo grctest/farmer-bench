@@ -40,6 +40,8 @@ The day is over and the farm does its night arithmetic - the part you never see.
 | Pin to the season report | Check card | - | A permanent report entry with the verdict |
 | File a finding | Check card > Differ | Note | A pinned entry with both fingerprints and the note |
 | Open evidence detail | Check card > Details | - | Input id, both digests and the run-state note |
+| Write the finding note | Check card > Differ | Note | A short note with a character bound and a prefilled "reference and parallel differ on ..." template |
+| Copy a fingerprint | Fingerprint row | - | Copies the short prefix and announces "copied"; the full value stays in Details |
 
 ## Screens and panels
 
@@ -56,6 +58,8 @@ The day is over and the farm does its night arithmetic - the part you never see.
 - **After commitment:** the verdict and both fingerprints, plus the shard count.
 - **Warnings:** "Single shard - not a multi-worker parity claim" and "This check does not affect your farm."
 - **Never hide:** a difference, or the fact that the check is benchmark-only and cannot settle anything by itself.
+- **Deal before commitment:** pinning previews exactly what will be written to the report - verdict, both fingerprints, shard count - before the pin is confirmed.
+- **In-dialog receipt:** the check card is the receipt - both digests, the verdict stamp and the shard note stay until dismissed; pinning adds "Pinned to season report" in place, not a toast.
 
 ## Progression and unlocks
 
@@ -81,6 +85,8 @@ This is not a worker feature: the comparison runs automatically and the player r
 - Keyboard moves across columns and rows; the copy action is available without a pointer.
 - Reduced motion keeps the stamps static; sound is opt-in.
 - "Shard" is explained as "a slice of the night computation" on first use.
+- At 360 px the two fingerprint columns stack with no horizontal overflow, and the copy, pin and file controls are 44 px targets.
+- Axe is clean on the check card, and the verdict stamp's accessible name is "Night close matches" or "Night close differs", never a status code.
 
 ## Player mental model and learnability
 
@@ -96,6 +102,8 @@ This is not a worker feature: the comparison runs automatically and the player r
 - **A single shard is read as multi-worker proof** - prevention: the shard note appears wherever the result does; recovery: no claim is made.
 - **Trust risk: a timing number is published as parity** - prevention: only fingerprints and a verdict count as evidence; recovery: mark it insufficient.
 - **The hash is unreadable** - prevention: a short prefix plus copy; recovery: the details view with both full values.
+- **A "match" stamp appears while one digest failed to load** - prevention: a missing digest renders "unavailable", never an empty string that compares equal; recovery: re-run from the report.
+- **Pinning silently replaces an earlier pinned check** - prevention: the pin names the season entry it will replace; recovery: the report keeps both entries with their dates.
 
 ## Emotional experience and pacing
 
@@ -127,6 +135,11 @@ This is not a worker feature: the comparison runs automatically and the player r
 - [ ] The card states that the check does not change the farm.
 - [ ] A difference can be pinned and filed with both values.
 - [ ] No worker-count control is shown or implied.
+- [ ] Fingerprints are readable grouped text (short prefix, full value on demand), and the finding note is bounded and prefilled.
+- [ ] The pin preview (verdict, both digests, shard count) is visible before it is written, and the check card itself serves as the receipt.
+- [ ] No raw run-state code, shard key or tool name appears on the card; the verdict is a word plus an icon.
+- [ ] At 360 px the columns stack without horizontal overflow, the controls are 44 px, and axe is clean on the check card.
+- [ ] A test names the behaviour: a single-shard result always renders with the shard note, and a timing-only result renders "insufficient evidence".
 
 ## Core dependencies (out of scope)
 

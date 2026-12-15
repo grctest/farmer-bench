@@ -1,12 +1,6 @@
-/** Single phase-transition authority: shared budgets, sleep parsing, day advance.
- *
- * Task 01 extracts the pieces of clock ownership that must agree across the
- * dispatcher path, the direct path, lifecycle drivers, and the provider loop:
- * one transition bound per end_day cascade, one sleep-argument parser, one
- * wake-alert reader, and one driver day-advance helper. The per-path advance
- * implementations stay where they are (unifying them is separate work); this
- * module only holds the parts that must be identical.
- */
+/** Single phase-transition authority: the shared budget, sleep parser, wake-alert
+ * reader and day-advance helper that every path must agree on. Per-path advance
+ * implementations stay where they are. */
 import { PHASES } from '../engine/clock.ts';
 import {
   criticalWakeAlerts,
@@ -31,14 +25,8 @@ export interface SleepRequest {
   readonly interrupt: WakeInterrupt;
 }
 
-/** Named sleep wake reason variant used across sleep outcomes.
- *
- * Sleep suppresses reflection windows rather than waking for them: the model
- * chose not to interact for these days, and the evening cascade would
- * otherwise make multi-day sleep unusable on any active farm (nightly activity
- * trips eligibility daily). Suppressed windows are counted in the sleep
- * record; only alerts, bankruptcy wake early.
- */
+/** Named sleep wake reason across sleep outcomes: reflection windows are suppressed
+ * (counted, not woken for), and only alerts or bankruptcy wake early. */
 export type SleepWakeReason =
   | { readonly reason: 'completed' }
   | { readonly reason: 'critical_alert'; readonly alertIds: readonly string[] }
@@ -81,13 +69,9 @@ export type DayAdvanceInvoke = (
 ) => Promise<{ readonly code: string }>;
 
 /**
- * Closes the day when — and only when — a reflection window is open.
- *
- * The reflection flag is incidental (daily coop/finance activity usually trips
- * it), so the day count must not depend on it: calling end_day on a quiet
- * morning advances a second full day. Returns the end_day envelope when a
- * reflection window was closed, else null.
- *
+ * Closes the day only when a reflection window is open, returning the end_day
+ * envelope or null: the reflection flag is incidental, so the day count must not
+ * depend on it.
  */
 export async function closeDayIfReflecting(
   session: ToolSession,

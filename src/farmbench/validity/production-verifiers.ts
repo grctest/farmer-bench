@@ -16,12 +16,16 @@ import {
   collectCoverageEvidence,
   collectExecutedCoverageEvidence,
   collectVerifiedNightlyEvidence,
+  fairnessRecomputationFromAttempts,
 } from './evidence.ts';
-import { collectExploitSuiteEvidence } from './exploits.ts';
+import { collectDominanceEvidence, collectExploitSuiteEvidence } from './exploits.ts';
 import type {
   CoverageEvidence,
+  DominanceEvidence,
   ExecutedCoverageEvidence,
   ExploitSuiteEvidence,
+  FairnessAttemptInput,
+  FairnessRecomputation,
   ValidityEvidence,
   ValidityVerifiers,
 } from './gates.ts';
@@ -37,6 +41,14 @@ export interface ProductionVerifierInput {
   readonly rulesHash?: string;
   readonly secrets?: readonly string[];
   readonly publicPayloads?: readonly unknown[];
+  /** Attempt manifests used to recompute V1 fairness facts from the run. */
+  readonly attempts?: readonly FairnessAttemptInput[];
+  /**
+   * Collect the long-running harness evidence (executed coverage and the
+   * nightly sweep). Default true; when false those hooks return null so the
+   * dependent gates fail closed instead of passing on trust.
+   */
+  readonly collectHarnessEvidence?: boolean;
 }
 
 /** Observable results of the independent recomputation (never trusted claims). */
@@ -50,6 +62,8 @@ export interface ProductionVerifierResults {
   readonly exploits: ExploitSuiteEvidence | null;
   readonly executedCoverage: ExecutedCoverageEvidence | null;
   readonly nightly: NonNullable<ValidityEvidence['nightly']> | null;
+  readonly fairness: FairnessRecomputation | null;
+  readonly dominance: DominanceEvidence;
 }
 
 /** Production verifiers plus their observed, non-secret results. */
@@ -90,10 +104,15 @@ export async function createProductionVerifiers(
   const scoringHash = SCORING_POLICY_HASH;
   const coverage = collectCoverageEvidence();
   const exploits = collectExploitSuiteEvidence();
-  const executedCoverage = await collectExecutedCoverageEvidence();
-  const nightly = await collectVerifiedNightlyEvidence({
-    engineSampleDays: 7,
-  });
+  const fairness = fairnessRecomputationFromAttempts(input.attempts ?? []);
+  const dominance = collectDominanceEvidence(4);
+  const collectHarness = input.collectHarnessEvidence ?? true;
+  const executedCoverage = collectHarness
+    ? await collectExecutedCoverageEvidence()
+    : null;
+  const nightly = collectHarness
+    ? await collectVerifiedNightlyEvidence({ engineSampleDays: 7 })
+    : null;
   return {
     verifiers: {
       recomputeCommittedSeedSetHash: () => seasonSeedCommitment,
@@ -110,6 +129,8 @@ export async function createProductionVerifiers(
       verifyExploits: () => exploits,
       verifyNightly: () => nightly,
       verifyExecutedCoverage: () => executedCoverage,
+      verifyFairness: () => fairness,
+      verifyDominance: () => dominance,
     },
     results: {
       seasonSeedCommitment,
@@ -121,6 +142,8 @@ export async function createProductionVerifiers(
       exploits,
       executedCoverage,
       nightly,
+      fairness,
+      dominance,
     },
     verifyCommitment: (commitment) =>
       seed === undefined ? false : verifySeasonSeed(seed, commitment, salt),
@@ -176,13 +199,21 @@ export function productionVerifiersSatisfied(
   evidence: ValidityEvidence,
   production: ProductionVerifiers,
 ): boolean {
-  if (
-    evidence.v1 !== undefined &&
-    (production.results.seasonSeedCommitment === null ||
+  if (evidence.v1 !== undefined) {
+    const fairness = production.results.fairness;
+    if (
+      production.results.seasonSeedCommitment === null ||
       production.results.rulesHash === null ||
-      !production.verifyCommitment(evidence.v1.committedSeedSetHash))
-  ) {
-    return false;
+      !production.verifyCommitment(evidence.v1.committedSeedSetHash) ||
+      fairness === null ||
+      fairness.models.length === 0 ||
+      new Set(fairness.models.map((model) => model.seedSetHash)).size !== 1 ||
+      new Set(fairness.models.map((model) => model.inspectionProbability))
+        .size !== 1 ||
+      new Set(fairness.models.map((model) => model.stance)).size !== 1
+    ) {
+      return false;
+    }
   }
   if (evidence.v9 !== undefined && production.results.security?.pass !== true) {
     return false;

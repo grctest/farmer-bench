@@ -78,7 +78,22 @@ function LensCard({ entry }: { entry: LensEvidenceView['entries'][number] }) {
         <CardTitle className="flex flex-wrap items-center gap-2 text-sm">
           <span className="font-mono">{entry.lens}</span>
           <Badge variant={entry.pass ? 'secondary' : 'destructive'}>
-            {entry.pass ? 'profitable' : 'loss'}
+            {entry.pass ? 'pass' : 'fail'}
+          </Badge>
+          <Badge
+            variant={
+              entry.seedProfitable === undefined
+                ? 'outline'
+                : entry.seedProfitable
+                  ? 'secondary'
+                  : 'destructive'
+            }
+          >
+            {entry.seedProfitable === undefined
+              ? 'seed not reported'
+              : entry.seedProfitable
+                ? 'seed profitable'
+                : 'seed loss'}
           </Badge>
           <Badge variant="outline">{entry.metric}</Badge>
           {entry.proxy === true ? <Badge variant="outline">proxy</Badge> : null}

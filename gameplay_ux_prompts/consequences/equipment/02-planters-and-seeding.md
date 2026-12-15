@@ -46,6 +46,8 @@ You are putting a whole season into the ground in a few days. You want to feel t
 | Order seed | Shop > Seed | Variety, bag quantity | Stocks the seed lots with quality and contamination state |
 | Test seed lot | Seed storage | Lot | Reports germination or contamination where the engine supports it |
 | Sell planter | Auction house | Planter | Quote with condition deductions |
+| Choose field and seed lot | Planting wizard | Field picker, seed lot picker with variety, quantity and contamination flag | Flags a short or contaminated lot before population is set |
+| Set population and depth | Planting wizard | Population in seeds/ac bounded and defaulted from planter and crop, depth in cm or in bounded with the unit toggle | Shows expected stand as a labelled range and the seed needed for the acres |
 
 ## Screens and panels
 
@@ -62,6 +64,8 @@ You are putting a whole season into the ground in a few days. You want to feel t
 - **After commitment:** the planted field state, the seed lot delta, the journal entry and the stand estimate.
 - **Warnings:** window closing, frost risk, cold or wet soil, planter uncalibrated, contaminated seed, row unit fault, tank reserve low.
 - **Never hide:** that emergence was an estimate, that a replant doubles the seed cost without erasing the first loss, or that a compaction effect will persist into next season.
+- **The deal before you commit:** the planting wizard shows acres, seed bushels, population and expected emergence as a labelled range, fuel and hours, the window band and the replant cost if the stand fails.
+- **Receipt in the dialog:** after planting, the wizard shows the field planted, the seed lot before -> after, the stand estimate and the journal entry, with "Plant another field" and "Done".
 
 ## Progression and unlocks
 
@@ -91,6 +95,8 @@ You are putting a whole season into the ground in a few days. You want to feel t
 - Populations in seeds/ac, seed in bu, depth in cm or in with an in-app unit toggle.
 - Reduced motion: the stand map does not animate; counts settle immediately.
 - Population, downforce, emergence and compaction have plain-language tooltips.
+- At 360 px the planting wizard is one field per row and the stand map has a text list beside it; no horizontal scroll.
+- The population and depth sliders and Confirm are at least 44 px, and axe reports no serious or critical violations on the planting wizard.
 
 ## Player mental model and learnability
 
@@ -106,6 +112,8 @@ You are putting a whole season into the ground in a few days. You want to feel t
 - **The planting window is discovered after it closes** - prevention: the window strip is on the field card from the first day, with a deadline countdown; recovery: late-band penalties are shown and a cover crop or alternate crop is offered.
 - **A contaminated seed lot is used unknowingly** - prevention: the lot card carries the contamination chip into the wizard and the preview; recovery: the lot stays traceable to the field and every buyer.
 - **Yield blame lands on the wrong cause** - prevention: the field history keeps each pass with planter, calibration and conditions; recovery: the season summary itemises stand, weather and compaction contributions as the engine reports them.
+- **A short seed lot is discovered at confirm** - prevention: the wizard shows seed needed against the lot quantity and blocks a short lot with the number; recovery: order seed or lower the acres.
+- **The population slider is read as the stand** - prevention: the slider says "target" and the stand monitor says "counted"; recovery: the emergence comparison shows both side by side.
 
 ## Emotional experience and pacing
 
@@ -136,6 +144,11 @@ You are putting a whole season into the ground in a few days. You want to feel t
 - [ ] A thin or contaminated stand is traceable from the field card to the crop lot and the buyer.
 - [ ] Replant is priced with seed, fuel and expected gain, and the first loss stays on the record.
 - [ ] Seed consumption, repair and sale reconcile once in the ledger.
+- [ ] Field, seed lot and planter are pickers; a short or contaminated lot is flagged in the wizard before confirm.
+- [ ] Population (seeds/ac) and depth (cm/in) are bounded, unit-labelled, defaulted from planter and crop and honour the unit toggle.
+- [ ] The wizard shows expected stand as a labelled range, not a settled number, and the receipt shows the stand estimate and seed consumed.
+- [ ] The planting wizard fits 360 px without horizontal overflow; axe reports no serious or critical violations.
+- [ ] A thin or contaminated stand is traceable from the receipt to the field card and the crop lot.
 
 ## Core dependencies (out of scope)
 

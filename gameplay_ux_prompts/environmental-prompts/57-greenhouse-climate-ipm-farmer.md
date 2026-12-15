@@ -38,6 +38,9 @@ You are the glasshouse keeper. Outside it is cold, damp or blazing; inside you h
 | Scout | Scouting card > Scout | House, sample | A noisy pest count with a confidence note |
 | Release beneficials | Pest card > Release | Species, count | Pressure reduced; cost shown |
 | Read the receipt | Nightly receipt | - | Humidity path, degree-hours, energy charged |
+| Confirm a mode | Mode dial > Preview | Mode (vent, heat, closed), acknowledgement | Sets the mode; the night charges energy |
+
+- Mode and release controls: the mode is a labelled three-way control with each option's preview; the release count is bounded to the stock on hand and defaults to the recommended rate; the beneficial species is a picker.
 
 ## Screens and panels
 
@@ -55,6 +58,8 @@ You are the glasshouse keeper. Outside it is cold, damp or blazing; inside you h
 - **After commitment:** the nightly receipt with settled energy, mould hours and degree-hours; the pest pressure change after a release.
 - **Warnings:** humidity trending above the threshold, pest count high, energy rate high, cash short for the night's energy.
 - **Never hide:** that scouting is a sample, that humidity may still drift above the threshold in a closed house on a damp night, that heating costs cash, and that a short-cash night may fail to heat (stated, not silently absorbed).
+- **In-dialog receipt:** the mode change and release end in the nightly receipt stage inside the card - energy charged, mould hours, degree-hours and pest delta - with the next morning's scout action.
+- **Deal visible before commitment:** the preview shows humidity drift, temperature and energy cost for each mode side by side (all labelled estimates) before the mode is set.
 
 ## Progression and unlocks
 
@@ -85,6 +90,8 @@ You are the glasshouse keeper. Outside it is cold, damp or blazing; inside you h
 - Mode and pest states use icon + text; the humidity chart has a text summary ("11 hours above 78%").
 - Reduced motion: the humidity path draws statically; the receipt appears settled.
 - Plain copy for "relative humidity", "degree-hours" and "beneficials", each explained on first use.
+- At 360 px the mode preview and the humidity path stack vertically with no horizontal overflow; the segmented mode control and the release stepper are 44 px.
+- Axe reports no serious or critical violations on the greenhouse card; the humidity chart has a text summary as its accessible name and the mode chip's name matches its visible word.
 
 ## Player mental model and learnability
 
@@ -100,6 +107,8 @@ You are the glasshouse keeper. Outside it is cold, damp or blazing; inside you h
 - **The energy estimate is trusted over the bill** - prevention: estimates labeled, receipt settled; recovery: the receipt history.
 - **A closed house is assumed safe because it is warm** - prevention: the humidity path and mould hours beside the temperature; recovery: the alert with the vent option.
 - **A short-cash night is assumed to have heated** - prevention: the receipt says "not heated: cash short" plainly; recovery: the finance action.
+- **The mode preview is read as the bill** - prevention: every preview number is tagged estimate and the receipt is tagged settled; recovery: the receipt history.
+- **A release with no stock leaves the button inert** - prevention: the count is bounded to stock and the button says "No beneficials in stock - order"; recovery: the order link.
 
 ## Emotional experience and pacing
 
@@ -132,6 +141,11 @@ You are the glasshouse keeper. Outside it is cold, damp or blazing; inside you h
 - [ ] Scouting shows a range labeled as a sample, and a release reduces pest pressure with its cost shown.
 - [ ] A short-cash heating night is reported honestly on the receipt, never silently absorbed.
 - [ ] Forged or invalid mode arguments are refused with a plain reason.
+- [ ] No raw tool argument appears; the mode is a labelled three-way control and the release species is a picker with a bounded count.
+- [ ] Each mode option shows its humidity, temperature and energy estimate before it is set.
+- [ ] The night ends in a receipt with settled energy, mould hours and degree-hours, and a short-cash night says it did not heat.
+- [ ] Every number carries a unit and the 78% threshold is a labelled line plus a number; a short-cash night is never silently absorbed.
+- [ ] A test names the closed-house damp night and asserts the humidity path and vent option render.
 
 ## Core dependencies (out of scope)
 

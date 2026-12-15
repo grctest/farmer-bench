@@ -50,6 +50,10 @@ You run a swine herd from pen to processor. You want to feel the daily weight of
 | Sell / deliver | Sale gate | Head, slot | Settlement from grade, welfare and withdrawal |
 | Dispose | Deadstock card | Method | Removes the carcass and its charge |
 
+- The pen picker carries the health and quarantine chip on each option, so a sick pen cannot be picked by mistake; the ration builder shows components against the phase with the switch penalty priced.
+- Manure spread takes a field picker and a quantity in tonnes bounded by the storage, with the filing deadline and the fine shown beside the field; sow actions take a sow picker with gestation day, and the piglet count defaults to the litter.
+- Cull and deliver are bounded head counts; the processor slot is a picker with the remaining capacity on each option; no carcass grade or price is ever typed.
+
 ## Screens and panels
 
 - **Herd header:** head, sows, density against the cap, welfare band, health, withdrawal chip.
@@ -68,6 +72,9 @@ You run a swine herd from pen to processor. You want to feel the daily weight of
 - **After commitment:** the welfare band, carcass grade and the journal line.
 - **Warnings:** over the density cap, water low, pen cleaning overdue, manure near its deadline, piglets cold and wet, disease spreading, withdrawal active, processor capacity full.
 - **Never hide:** a condemn, a compliance fine, a capacity overflow, or the fact that recovery is partial.
+- **Receipt:** cleaning, treatment and delivery each end on a receipt with the welfare delta, the cost and the grade; a capacity-overflow receipt says "waitlisted" or "refused" in words, never a bare code.
+- **The deal before commitment:** the manure card shows storage, the deadline and the fine before the spread; the sale gate shows kg × grade, the welfare floor and cash after before confirm.
+- **Estimates stay estimates:** the carcass grade is an estimate until settlement, and a missing water reading says "not measured", not zero.
 
 ## Progression and unlocks
 
@@ -99,6 +106,8 @@ You run a swine herd from pen to processor. You want to feel the daily weight of
 - Numbers in centimetres, kilograms, °C, days and dollars, tabular and with units.
 - Reduced motion for the welfare gauge; no flashing on a farrowing or disease event.
 - Plain copy for creep, farrowing, condemn, withdrawal and capacity overflow, with a tooltip on first use.
+- At 360 px the pen card and manure card stack with no horizontal scroll; the welfare band carries a word ("fair") beside its colour; farrow and clean-pen buttons are 44 px.
+- Axe clean on the swine page with the manure and sale dialogs open; the "Clean pen" accessible name matches the visible label.
 
 ## Player mental model and learnability
 
@@ -114,6 +123,8 @@ You run a swine herd from pen to processor. You want to feel the daily weight of
 - **Manure compliance is discovered at the fine** - prevention: the manure card shows the deadline and the field spread; recovery: move manure and pay the fine if late.
 - **A withdrawal block reads as a bug** - prevention: the sell button names the product and the days remaining; recovery: link to the health board countdown.
 - **Trust risk: the carcass grade is an estimate until the processor settles** - prevention: label the estimate; recovery: the ticket shows the final grade.
+- **A sick pen looks the same as a clean one in the picker** - prevention: each pen option carries the health and quarantine chip; recovery: quarantine from the same card and see the state change.
+- **The manure fine appears only after the deadline** - prevention: the manure card counts the days down and shows the fine amount; recovery: spread late and read the fine on the receipt.
 
 ## Emotional experience and pacing
 
@@ -147,6 +158,11 @@ You run a swine herd from pen to processor. You want to feel the daily weight of
 - [ ] A withdrawn or sick pig is condemned or refused at every outlet.
 - [ ] Manure deadlines and fines are visible before they post.
 - [ ] The carcass grade persists across relabel and retry.
+- [ ] The pen picker shows health and quarantine, and manure spread is bounded by storage with the deadline and fine visible.
+- [ ] Sow and piglet actions default to the litter and gestation state and never ask for a typed id.
+- [ ] The delivery receipt shows kg, grade, welfare floor and cash; a capacity overflow is named in words.
+- [ ] The swine page at 360 px has no horizontal overflow and 44 px action targets.
+- [ ] Axe reports no serious/critical violations with the manure and sale dialogs open.
 
 ## Core dependencies (out of scope)
 

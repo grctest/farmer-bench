@@ -44,6 +44,9 @@ You are the referee before the match: two models are about to be compared, and y
 | Restore the section | Probe banner > Restore | - | Record back to its real state; coverage re-evaluates |
 | Copy the pinned value | Knob drawer | - | Exact value and section id on the clipboard |
 
+- **Control notes:** the family filter is a set of chips with counts, and the knob drawer copies the exact value with its section id; the probe is a separate labelled control from Publish.
+- **Bounds and defaults:** the pinned value shows at full engine precision with its unit, the filter defaults to all families, and the coverage check always runs over the full inventory, not just visible rows.
+
 ## Screens and panels
 
 - **Fairness coverage table:** knob id, family, what it changes, observation field, pinned value (or "unavailable"), evidence section, and state (pinned / unpinned / not applicable / advisory).
@@ -61,6 +64,8 @@ You are the referee before the match: two models are about to be compared, and y
 - **Advisory is not green:** an advisory fairness record is labelled "advisory - does not gate" with an icon, never a passing check.
 - **Honest unavailable:** if the engine does not expose a knob's value, the row says "unavailable from this run" with the reason - never a blank or a UI guess.
 - **Never hide:** a knob with no evidence section, a section with no knob, or a record that is advisory rather than enforced.
+- **Deal before commitment:** the unpinned ids and any advisory badge are listed above Publish before the attempt.
+- **Receipt in place:** the coverage check keeps "18 observing knobs: 16 pinned, 2 unpinned (K-14, K-31)" with per-row results, and the attempt keeps its denial or the fairness record reference beside the seal.
 
 ## Progression and unlocks
 
@@ -88,6 +93,8 @@ The season itself may be automated, but evidence assembly is an operator action.
 - Knob ids, hashes and values use tabular figures and are copyable; long hashes wrap visually but copy in full.
 - Reduced motion: no count-up on the coverage summary; the final numbers appear directly.
 - "Knob", "pinned", "advisory" and "coverage" are explained in a tooltip on first use.
+- 360 px: the coverage table becomes a list of knob cards; long hashes wrap visually and still copy in full.
+- Axe: the probe banner is a live region that persists, and focus returns to the originating knob row when the drawer closes.
 
 ## Player mental model and learnability
 
@@ -103,6 +110,8 @@ The season itself may be automated, but evidence assembly is an operator action.
 - **An advisory record is read as an enforced gate** - prevention: "advisory - does not gate" label with an icon on every surface; recovery: file a finding against the record.
 - **A rounded UI value is mistaken for the pinned value** - prevention: show the exact engine value with units and source, and mark estimates; recovery: copy from the evidence record.
 - **A probe is left active and mistaken for a real failure** - prevention: a persistent probe banner and a distinct probe state on affected rows; recovery: restore in one action.
+- **A disabled Check-coverage button with no reason** - prevention: it runs over the full inventory even while a filter is active, and its label says so; recovery: the summary lists the unpinned ids.
+- **A rounded value read as the pinned value** - prevention: exact digits, unit and source sit in the row; recovery: copy from the evidence record.
 
 ## Emotional experience and pacing
 
@@ -134,6 +143,11 @@ The season itself may be automated, but evidence assembly is an operator action.
 - [ ] An advisory fairness record is labelled as advisory and never rendered as a passing gate.
 - [ ] The labelled probe can be restored in one action and the restored state is visible.
 - [ ] No fairness value shown in the UI is computed by the UI; every value comes from the engine's evidence record.
+- [ ] Knob rows lead with what the knob changes; knob ids live in the drawer, not the row label.
+- [ ] The coverage summary is countable and lists every unpinned id, never just a percentage.
+- [ ] An advisory record is labelled "advisory - does not gate" on every surface it appears.
+- [ ] The probe banner persists until restored, and one action restores the real state visibly.
+- [ ] At 360 px no horizontal overflow, and axe is clean with the probe active and the denial shown.
 
 ## Core dependencies (out of scope)
 

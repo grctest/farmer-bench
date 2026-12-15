@@ -39,6 +39,8 @@ You are the person who handles the hard part. An animal dies, and you do not loo
 | Dispose by burial | Deadstock card > Dispose > Burial | Head, site | A site-limited method with its own cost and risk |
 | Read waste status | Animals desk > Waste | - | Deadlines, notices, fines and the next inspection date |
 | Respond to inspection | Waste notice > Respond | Notice | A reply with sampling, a fine, or a clean outcome |
+| Choose the method | Disposal dialog > Method | Deadstock, method | Method rows for renderer, compost and burial; each names cost, pathogen risk and the bedding or site it needs, and an unavailable row is disabled with its reason |
+| Set the head | Disposal dialog > Head | Deadstock, head | A bounded whole-number stepper (1 to undisposed head, default all) with the unit "head", the cost and the hours remaining shown beside it |
 
 ## Screens and panels
 
@@ -56,6 +58,8 @@ You are the person who handles the hard part. An animal dies, and you do not loo
 - **After commitment:** the clock clears, cash posts once, and the journal line names the method in plain language.
 - **Warnings:** under 24 hours, under 6 hours, compounding active, a neighbour complaint, an outbreak risk, and a method that is unavailable.
 - **Never hide:** whether compounding is active in this ruleset, the late fine, the pathogen risk of a method, or the fact that a burial site is limited.
+- **In-dialog receipt:** a confirmed disposal stays in the dialog as a receipt - seal, method, head, total cost, the clock cleared, the fine avoided or posted, and the record reference in plain words - dismissed by the player.
+- **Deal before commitment:** the review stage puts cost, hours remaining, pathogen risk, the bedding or site need and the fine avoided on one screen, and Back keeps the chosen method instead of resetting it.
 
 ## Progression and unlocks
 
@@ -86,6 +90,8 @@ You are the person who handles the hard part. An animal dies, and you do not loo
 - The deadline clock has a text equivalent and a reduced-motion mode.
 - Reduced motion removes the ring animation; the remaining hours are always text. Sound is opt-in.
 - 8th-grade copy; "renderer", "compost" and "compounding" are explained plainly.
+- At 360 px the method comparison stacks to one column with no horizontal overflow, and method rows and the head stepper keep 44 px targets.
+- Axe reports no serious or critical violations with the disposal dialog open; the deadline clock's accessible name states the remaining hours instead of relying on the ring.
 
 ## Player mental model and learnability
 
@@ -101,6 +107,8 @@ You are the person who handles the hard part. An animal dies, and you do not loo
 - **The compounding gate is invisible** - prevention: the ledger says whether compounding is active in this ruleset or "not active here"; recovery: the ruleset explanation is linked.
 - **A method looks available but needs a resource** - prevention: the method row shows bedding or site state before the dialog; recovery: the link to the missing resource.
 - **A fine is read as the only cost** - prevention: show pathogen risk and herd health alongside the money; recovery: the outbreak card explains the consequence.
+- **An unavailable method is disabled with no visible reason** - prevention: the burial and compost rows name the missing site or bedding on the row itself; recovery: the row links to the bedding task or the site explanation.
+- **A missing deadline reads as zero hours** - prevention: when the engine does not publish a deadline, the card says "deadline not published", never "0 h"; recovery: the waste panel explains the ruleset and the next collection.
 
 ## Emotional experience and pacing
 
@@ -134,6 +142,11 @@ You are the person who handles the hard part. An animal dies, and you do not loo
 - [ ] A dead animal cannot reach any sale outlet.
 - [ ] An inspection shows its finding, fine and response action.
 - [ ] Any value the engine does not publish - a future pathogen outcome, a hidden inspection result - shows an honest unavailable state.
+- [ ] No raw tool name, JSON or disposal code appears on the disposal dialog; the method is a labelled row, not a typed code.
+- [ ] Head is a bounded whole number with its unit and default, and the cost and hours remaining update beside it.
+- [ ] An unavailable method is disabled with its visible reason, and an unpublished deadline reads "not published", never 0 hours.
+- [ ] The review stage shows cost, hours remaining, pathogen risk and resource need before confirm, and the confirm ends in an in-dialog receipt.
+- [ ] At 360 px the method comparison has no horizontal overflow, axe is serious/critical clean, and Escape closes with focus returned to the deadstock card.
 
 ## Core dependencies (out of scope)
 

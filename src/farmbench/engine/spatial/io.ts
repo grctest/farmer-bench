@@ -1,12 +1,9 @@
 /**
- * Snapshot / restore / headland + bench (spatial simulation — realism/02 section 3).
- *
- * Snapshot persists every raster plus dirty bits so the phase snapshot and
- * archive checksum cover the grid (see 12-architecture snapshot rules).
- * Headland handling: `zone acres < field acres` leaves cells unworked —
- * `headlandMask` marks them so roll-ups can exclude or down-weight them.
- * Night close itself lives in `kernels.ts#closeDayCell` (the single canonical
- * arithmetic); this module only serializes its result.
+ * Snapshot / restore / headland IO for the spatial grid. Snapshot persists every
+ * raster plus dirty bits so the phase snapshot and archive checksum cover the
+ * grid. `zone acres < field acres` leaves headland cells unworked; `headlandMask`
+ * marks them so roll-ups can exclude or down-weight them. Night-close arithmetic
+ * lives in `kernels.ts#closeDayCell`; this module only serializes its result.
  */
 import { coverageMetadata } from './coverage.ts';
 import {

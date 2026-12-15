@@ -42,6 +42,10 @@ The student feels the tension of a hedged position: a deposit is on the table, t
 | View the hedge link | Position card → Linked lot | none | Physical lot and the combined net |
 | Read the margin guide | Futures desk → Learn | none | Plain-language margin, mark and call |
 
+- **Open-position dialog:** quantity is a bounded whole number of contracts (1 to the cash-backed maximum), side is a two-option choice, and expiry is a picker of tradeable months; the initial margin, fees and "price that triggers a call" update with each change.
+- **Margin deposit:** a bounded amount (minimum to clear the call, maximum to available cash), defaulted to the amount required, with a chip for "all required" and the new ratio previewed.
+- **Close position:** quantity is bounded by the open contracts with "all" as a chip, and the estimated realized P&L is shown beside it before commit.
+
 ## Screens and panels
 
 - **Futures desk.** Open positions, working orders and a "new position" button, with a one-line risk summary at the top.
@@ -58,6 +62,8 @@ The student feels the tension of a hedged position: a deposit is on the table, t
 - On a call: an Inbox alert, a Deadline with a countdown, and a persistent banner until it is resolved.
 - After liquidation: the receipt plus a plain explanation ("the market moved below your maintenance line and the broker closed the position").
 - If a loss exceeds the posted margin, the amount owed is shown as a payable and on the statement, never hidden.
+- In-dialog receipt after a deposit or close: the cash or margin lines, the new margin ratio and the remaining contracts or the amount released, with `Do another`; the position card and gauge update before the dialog closes.
+- Deal before commitment: the open-position dialog and the close dialog each show the cash before → after, the margin ratio before → after and the worst-case loss together, so a liquidation is the settled version of a number the player has already seen.
 
 ## Progression and unlocks
 
@@ -88,6 +94,8 @@ The student feels the tension of a hedged position: a deposit is on the table, t
 - P&L direction pairs color with a sign and the word "gain"/"loss".
 - The statement is a real table: keyboard navigable, sortable, with row descriptions.
 - Reduced motion stops gauge animation and number roll-ups.
+- Keyboard path: Futures desk → position card → deposit or close dialog → Review → receipt, with the statement sortable by keyboard and Escape closing the call dialog without dismissing the call itself; focus returns to the position card.
+- At 360 px the position card, gauge and statement stack as labelled rows with no horizontal overflow, dialog steppers keep 44 px targets, and axe is clean for serious/critical; the gauge's name includes "62% used, $X of $Y", not just its fill.
 
 ## Player mental model and learnability
 
@@ -102,6 +110,8 @@ The student feels the tension of a hedged position: a deposit is on the table, t
 - **Not understanding a margin call deadline** - prevention: the call dialog shows amount, deadline, equity and the default if nothing is done; recovery: deposit, close part or close all from the same dialog.
 - **Reading the gauge as a score** - prevention: margin is dollars plus percent plus words ("62% used"); recovery: the statement shows each margin and mark entry.
 - **Closing the wrong quantity** - prevention: the confirmation names quantity and estimated P&L before commit; recovery: the liquidation receipt is inspectable, and there is no instant undo.
+- **A call with a past deadline and no default shown** - prevention: the call dialog states the deadline in day numbers, the equity now, the amount required and exactly what happens if nothing is done, with the default spelled out in words; recovery: deposit, close part or close all are all available from the same dialog.
+- **An empty margin gauge read as "safe"** - prevention: the gauge shows posted/required/line with numbers and words, and a position with no mark says "no mark today - not valued as zero"; recovery: the statement lists the last mark and the next posting.
 
 ## Emotional experience and pacing
 
@@ -133,6 +143,11 @@ The student feels the tension of a hedged position: a deposit is on the table, t
 - [ ] Liquidation produces an inspectable receipt and a balanced cash/NAV story.
 - [ ] The hedge link shows the physical lot and the combined net position.
 - [ ] The same seed produces the same marks and the same call timing.
+- [ ] No raw tool name, JSON or contract id appears on the position card or dialogs; each contract reads by commodity and expiry.
+- [ ] The open-position and close dialogs show cash before → after, margin ratio before → after and worst case together before commitment.
+- [ ] Contract quantity and deposit amount are bounded, whole-number where required and defaulted, and a call's deadline, amount and default are all visible.
+- [ ] A deposit or close ends in an in-dialog receipt that updates the gauge, and a missing mark says "no mark today", never zero.
+- [ ] At 360 px the position card and statement have no horizontal overflow and axe is clean for serious/critical.
 
 ## Core dependencies (out of scope)
 

@@ -1,20 +1,13 @@
 /** Bounded per-field/crop-year harvest summaries that survive the year boundary.
- *
- * Purpose: one derived record per field/crop-year at harvest completion, so a
- * December harvest is still readable in the year recap after rollover. The
- * record is additive optional state (`FarmState.harvestSummaries`); an old save
- * without it loads with an empty series.
- * Owner: engine/harvest-summary.ts owns the shape helpers, the upsert/once-key
- * and the invariant. Sync: the key is `fieldId:cropId:yearIndex`, retention
- * matches the four-season field-history bound, and the record is a derived
- * summary of settlement values, never a second authority for grade, price or
- * cash.
+ * Additive optional state keyed `fieldId:cropId:yearIndex`, retained four seasons,
+ * and never a second authority for grade, price or cash.
  */
 
 import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { worstGrade } from './grade-discounts.ts';
 import type { FarmState, HarvestSummaryRecord } from './state/types.ts';
 
+// @lat: [[crops#Yield and harvest#Harvest summaries]]
 /** Harvest summaries retained per farm: the most recent four crop years. */
 export const HARVEST_SUMMARY_RETENTION_YEARS = 4;
 
@@ -83,14 +76,9 @@ function mergeHarvestSummary(
 }
 
 /**
- * Writes one summary per field/crop-year, idempotently.
- *
- * A completion whose order id already owns the key is an exact replay and
- * returns the input series unchanged (same reference, so callers can skip the
- * state patch). A different completion for the same crop-year - a repeat cut or
- * a zoned pass - aggregates into the existing row instead of appending a
- * second one. Retention keeps the most recent four crop years, then records are
- * sorted by year, field and crop so the persisted order is canonical.
+ * Writes one summary per field/crop-year, idempotently: an exact replay returns
+ * the input reference unchanged, a repeat cut or zoned pass aggregates into the
+ * existing row, retention keeps four years, and order stays canonical.
  */
 export function upsertHarvestSummary(
   records: readonly HarvestSummaryRecord[],
@@ -150,12 +138,9 @@ export function upsertHarvestSummary(
 }
 
 /**
- * Validates the harvest summary seam at every phase boundary.
- *
- * Purpose: a corrupt or forged summary must fail before it is read as a year
- * recap. Checks the four-year bound, unique `fieldId:cropId:yearIndex` keys,
- * ascending year order, a real field reference, a harvest day inside the crop
- * year, and finite/non-negative quantities with reconciling money.
+ * Validates the harvest summary seam at every phase boundary: four-year bound,
+ * unique keys, ascending years, real field reference, in-year harvest day and
+ * finite non-negative quantities with reconciling money.
  */
 export function assertHarvestSummaryState(state: FarmState): void {
   const records = state.harvestSummaries ?? [];

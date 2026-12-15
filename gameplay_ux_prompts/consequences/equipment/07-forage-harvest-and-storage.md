@@ -48,6 +48,9 @@ You are feeding animals through the winter, and the field decides whether that i
 | Feed forage | Herd desk | Lot, herd | Uses feed; lowers cover days |
 | Repair implement | Repair shop | Implement, parts | Posts downtime and cost |
 
+- **Control specificity:** field, implement and storage are pickers (the field shows crop stage and moisture, the implement its condition and tractor pairing, the storage its free capacity), and the operation is a select of what the field currently allows.
+- **Bounds, units and defaults:** acres is bounded to the field and defaulted to its full size; the bale or kg output is a read-only derived figure with its unit; storage kind is preselected to the one with room, and a full structure is shown as such before the choice is made.
+
 ## Screens and panels
 
 - **Forage tiles:** condition, hours, service, calibration chip, tractor pairing.
@@ -64,6 +67,8 @@ You are feeding animals through the winter, and the field decides whether that i
 - **After commitment:** settled lot kg, moisture, grade, storage delta, feed cover delta, journal line.
 - **Warnings:** window closing, rain imminent, moisture above severe threshold, combustion risk, storage full, feed cover below a week, implement broken, cover not terminated.
 - **Never hidden:** that a wet bale is blocked rather than merely risky, that rot continues in storage, or that grade was lost to rain and cannot be re-earned by drying.
+- **Deal before commitment:** the bale dialog shows acres, expected bales, the moisture estimate against the severe threshold, fuel, the round cost and cash before → after in one block before Confirm; an unknown value says "not published", never 0.
+- **In-dialog receipt:** the bale, store and test dialogs keep a receipt - settled kg, bales, moisture, grade, storage destination and the feed-cover delta - with "Do another" until dismissed.
 
 ## Progression and unlocks
 
@@ -95,6 +100,8 @@ You are feeding animals through the winter, and the field decides whether that i
 - kg, bales, acres, moisture in %, temperature in °C.
 - Reduced motion: the bale counter settles instantly; no flicker on a combustion warning.
 - Wither, severe moisture, combustion, co-storage and cover termination have plain-language tooltips.
+- The forage planner and moisture card fit 360 px with no horizontal overflow; the operation picker and Confirm are 44 px targets; axe reports no serious or critical violations in the bale dialog.
+- The moisture verdict's accessible name carries its words and numbers ("21 percent - will heat") rather than a red icon alone.
 
 ## Player mental model and learnability
 
@@ -110,6 +117,8 @@ You are feeding animals through the winter, and the field decides whether that i
 - **Feed cover runs out with no early signal** - prevention: the herd card shows days of cover and the purchased-feed cost from day one; recovery: buy feed or cut more.
 - **Rain damage is blamed on the bale rather than the window** - prevention: the lot card records the weather during the window; recovery: the history tab shows the cause.
 - **A combustion warning is ignored as a colour** - prevention: the card says "heating - move this lot" with the action; recovery: isolate and cool.
+- **The storage picker offers a full or wrong-kind structure and the bale is refused after the trip** - prevention: full or wrong-kind storage is disabled with the reason in text ("full - 0 kg free") beside a move-to option; recovery: the refusal keeps the lot selected and names the nearest structure with room.
+- **The moisture estimate is taken as the settled grade** - prevention: the bale moisture is labelled an estimate until tested; recovery: the test receipt shows the measured value and any block it triggers.
 
 ## Emotional experience and pacing
 
@@ -141,6 +150,10 @@ You are feeding animals through the winter, and the field decides whether that i
 - [ ] Combustion risk and co-storage spread are shown per structure with an isolation action.
 - [ ] Failed cover termination is recorded and persists into the next season.
 - [ ] Lot kg, testing, repair and feed reconcile once in the ledger.
+- [ ] No raw lot id, tool name or JSON appears on a player surface; a lot is named by crop, moisture and grade with its id only in a disclosure.
+- [ ] Acres, moisture and storage choices are bounded, unit-labelled and defaulted; a missing figure reads "not published", not 0.
+- [ ] The bale dialog shows the deal (expected bales, moisture against the threshold, fuel, cash before → after) before Confirm and ends in a receipt with "Do another".
+- [ ] The bale dialog is 360 px overflow-free and axe serious/critical clean, and the moisture verdict reads without colour.
 
 ## Core dependencies (out of scope)
 

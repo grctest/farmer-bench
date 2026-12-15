@@ -42,6 +42,9 @@ You are the farmer with a calendar on the kitchen wall. A bill is due this week,
 | Change window | Rail toolbar | Short / long / both | Shows the payable window, named deadlines, or both |
 | Add reminder | Detail sheet | Days before | Adds an in-game reminder without changing the due day |
 
+- Obligation and contract are pickers from the served finance context; the amount field is bounded (minimum 1, maximum the outstanding balance, the farm's currency unit, defaulting to the full balance), and the window selector is a three-option group with "both" as the default.
+- The reminder's "days before" is a bounded whole number (1 to the days remaining, default 7) with a "days" unit, and adding one never edits the due day.
+
 ## Screens and panels
 
 - **Deadline rail:** a horizontal strip of the next items, each with kind icon, name, day and days remaining.
@@ -60,6 +63,9 @@ You are the farmer with a calendar on the kitchen wall. A bill is due this week,
 - **Missed:** a missed deadline stays on the rail as overdue with the consequence and the recovery action, never deleted.
 - **Never hide:** a long-horizon deadline, an obligation with no date, a penalty, or an amount that is an estimate.
 - **Trust:** every amount is settled or explicitly estimated, and the days remaining are derived from the engine's due day.
+
+- **In-dialog receipt:** a payment ends on a receipt - amount, method, due day discharged, cash before -> after - with the rail item checked off on the same screen; a renegotiation receipts the new term and due day, and a reminder receipts its day without touching the deadline.
+- **The deal is visible before commitment:** the detail sheet's review names the cash cost, the new due day if any, and exactly what happens if the player waits, before confirm.
 
 ## Progression and unlocks
 
@@ -88,6 +94,9 @@ An accountant or office worker can be assigned to reminders and paperwork; the r
 - Reduced motion removes the rail's slide; groups update in place.
 - Plain words for "payable", "RMA cutoff" and "notice period", each explained on first use.
 
+- Keyboard path: the rail is a horizontal list navigable with arrows, Enter opens the sheet, Escape closes it and returns focus to the rail item, and the urgency groups are headings a screen reader can jump between.
+- 360 px: the rail becomes a vertical list and the calendar grid scrolls within itself, with no page overflow; rail items and sheet buttons are 44 px; axe is clean for serious/critical issues with the sheet open; an item's accessible name includes its kind, name, day and days remaining as shown ("Lease notice - day 210 - 12 days left").
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows bills and contracts exist and that some have deadlines.
@@ -102,6 +111,9 @@ An accountant or office worker can be assigned to reminders and paperwork; the r
 - **A deadline appears after the action window** - prevention: the rail shows the last actionable day distinctly; recovery: the overdue state names the penalty and the recovery path.
 - **The player misreads a notice as a bill** - prevention: kind icons and plain labels separate payable from notice from cutoff; recovery: the detail explains the difference.
 - **Trust risk: estimated amounts look exact** - prevention: estimate labels and a calculation tooltip; recovery: expand to the counterparty's settled figure.
+
+- **An obligation with no date disappears from the rail** - prevention: it sits in the rail with "date not reported" and the contract link; recovery: the contract card shows the last known terms and a report action.
+- **The pay button is disabled by cash with no explanation** - prevention: the shortfall is printed beside the button with the cash on hand and the estimated amount, and the nearest cover actions are listed; recovery: those actions are one tap away.
 
 ## Emotional experience and pacing
 
@@ -133,6 +145,10 @@ An accountant or office worker can be assigned to reminders and paperwork; the r
 - [ ] Discharging an obligation updates the rail and the cash figure.
 - [ ] An obligation with no engine date reads "date not reported" instead of a guessed day.
 - [ ] A missed deadline remains visible with its consequence and recovery action.
+- [ ] Paying, renewing or renegotiating ends in an in-dialog receipt and the rail item updates on the same screen.
+- [ ] Amounts are bounded by the outstanding balance, unit-labelled and defaulted; days remaining are derived from the due day; "date not reported" is never shown as a day.
+- [ ] At 360 px the rail stacks into a list with no page overflow, targets are 44 px, and axe is clean for serious/critical issues with the sheet open.
+- [ ] A test names the horizon: a lease notice seeded well before its deadline appears in the long group, and missing the last actionable day leaves an overdue item rather than deleting it.
 
 ## Core dependencies (out of scope)
 

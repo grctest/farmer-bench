@@ -44,6 +44,8 @@ You ask for a wide field read - every zone, every pen, every cell - and the answ
 | Verify digest | Receipt | Digest | Recomputes against the original and shows match or mismatch |
 | Copy receipt | Receipt menu | - | Copies bytes, limit and digest for a report |
 
+- The narrow form takes a zone from the served zone list (never a typed id) and a page size bounded to the published cap with a default, and it shows the estimated next size before the request.
+
 ## Screens and panels
 
 - **Large Read card:** "This read was shortened - 48.2k of a 32k limit." with a receipt icon.
@@ -62,6 +64,8 @@ You ask for a wide field read - every zone, every pen, every cell - and the answ
 - **Cached views:** after a bounded read, the cached observation shows the same bound and the same digest, never a fuller payload.
 - **Never hide:** the truncation, the digest, the critical loss, or a cached projection that disagrees with the receipt.
 - **Trust:** the digest is recomputable, and the size estimate is conservative rather than optimistic.
+- **Deal on the narrow button:** the button reads "Narrow to 8.2k (fits)" or "Narrow - still 40k, page instead", so the player knows before pressing whether narrowing will actually fit.
+- **Receipt:** acting from the critical panel ends in the normal action receipt; a narrow read that fits whole ends in a "complete" receipt with the new bytes under the limit; a digest mismatch keeps the read marked untrusted until it is re-requested.
 
 ## Progression and unlocks
 
@@ -89,6 +93,8 @@ Crew and automation jobs read the same bounded surface; a job's read receipt app
 - Byte counts use readable units - "48.2k of 32k" - with the exact number available on expand.
 - Reduced motion removes the receipt expand animation.
 - "Digest" is explained as "a fingerprint of the data" on first use.
+- At 360 px the receipt strip wraps into labelled lines and the preview drawer scrolls inside itself with no horizontal overflow; copy and verify keep 44 px targets.
+- Axe is clean (no serious/critical) with the preview drawer open; the digest chip's accessible name includes the full digest while its visible text stays short.
 
 ## Player mental model and learnability
 
@@ -105,6 +111,7 @@ Crew and automation jobs read the same bounded surface; a job's read receipt app
 - **The digest is taken on faith** - prevention: a verify action that recomputes; recovery: mismatch display with both values.
 - **Trust risk: a cached view reintroduces untruncated data** - prevention: the cache carries the same bound and digest; recovery: the inconsistency is shown and the bounded receipt wins.
 - **An optimistic estimate hides a cut** - prevention: conservative over-counting is stated in the receipt; recovery: the mismatch is recorded as a finding.
+- **The critical-only view hides a lost critical** - prevention: the critical count comes from the receipt and a zero count says "none survived", not an empty panel; recovery: the loss flag names the missing item and the narrow read that includes it.
 
 ## Emotional experience and pacing
 
@@ -137,6 +144,11 @@ Crew and automation jobs read the same bounded surface; a job's read receipt app
 - [ ] The size estimate is conservative: an under-cap estimate guarantees an under-cap payload.
 - [ ] Cached observations after the read respect the same bound and digest.
 - [ ] The player can narrow or page the read to see the rest.
+- [ ] The receipt strip shows bytes, limit, digest, critical count and preview length, with readable units and the exact number on expand.
+- [ ] The narrow form uses a zone picker and a bounded page size with a default, and previews the next estimated size.
+- [ ] A zero critical count reads "none survived" and names any lost item, never an empty panel.
+- [ ] At 360 px the card and preview drawer have no horizontal overflow and receipt actions keep 44 px targets.
+- [ ] Axe reports no serious or critical violations with the preview drawer open; the digest's short visible form matches the full name available to assistive tech.
 
 ## Core dependencies (out of scope)
 

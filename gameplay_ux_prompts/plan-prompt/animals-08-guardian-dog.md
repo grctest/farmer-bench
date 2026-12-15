@@ -40,6 +40,8 @@ Hire a good dog, walk it with the flock every day, and watch predator losses fal
 | Remove / retire dog | Dog card | Reason | Removes the dog from the working count with a disposal cost; **no sale payout** |
 | Register predator control | Guarded herd screen | Herd | Ties the dogs' working state to that herd's predation risk |
 
+- **Control notes:** dog count is a bounded whole number (1-4, default 1) with the per-dog price; the yard and guarded herd are pickers listing existing yards and herds with their predation pressure; there is no price or buyer field anywhere, because the dog has no sale value.
+
 ## Screens and panels
 
 - **Dog card:** dog count (of 4), yard status, fed/watered today, health, walked today, "Protection: active / weakened / inactive".
@@ -54,6 +56,8 @@ Hire a good dog, walk it with the flock every day, and watch predator losses fal
 - **After commitment:** journal lines ("Rosie walked the south pasture - predation risk reduced"), weekly loss summaries, and a clear before/after.
 - **Warnings:** dog not walked, yard unsafe in heat/cold, dog sick or injured, predation pressure rising, no herd assigned.
 - **Identity guard:** the dog's detail screen states plainly "Working animal - no saleable products." There is no Sell button anywhere for a dog.
+- **The deal before the button:** the buy dialog shows cash before -> after, the daily feed and walk cost, and the avoided-loss range marked an estimate; the retire dialog shows the disposal cost with no payout line.
+- **Receipt in the dialog:** buying and walking end on a receipt (dog named, wage posted, protection status before -> after), not a toast.
 
 ## Progression and unlocks
 
@@ -82,6 +86,8 @@ Hire a good dog, walk it with the flock every day, and watch predator losses fal
 - The before/after chart has a text summary and a data table.
 - Reduced motion disables the dog-walk animation.
 - Tone is warm but never anthropomorphic in a way that misleads about game mechanics.
+- At 360 px the dog card, predation chart summary and compare view stack in one column with no horizontal overflow; the walk action is a 44 px target.
+- Axe is clean for serious/critical issues on the dog card and its dialogs; "Protection: active/weakened/inactive" is text in the accessible name, not just a colour dot.
 
 ## Player mental model and learnability
 
@@ -96,6 +102,8 @@ Hire a good dog, walk it with the flock every day, and watch predator losses fal
 - **Looking for a way to sell the dog** - prevention: no Sell affordance anywhere and an explicit identity line; recovery: a refused, logged attempt explains dogs are not inventory.
 - **Skipping the walk** - prevention: the dog card shows "Walked today" and a protection status of active/weakened/inactive; recovery: "Walk now" restores coverage with the wage posted once.
 - **Reading avoided loss as guaranteed income** - prevention: the avoided-loss range is labelled an estimate; recovery: the predation panel separates baseline losses from measured losses with dogs.
+- **A sick or unwalked dog still showing "active"** - prevention: the protection chip derives from walked + health + assigned herd and names the weakest factor; recovery: "Walk now" or "Treat" from the chip.
+- **The retire action mistaken for a sale** - prevention: the retire dialog says "disposal cost, no payout" and has no price field; recovery: the receipt shows the cost posted once.
 
 ## Emotional experience and pacing
 
@@ -127,6 +135,11 @@ Hire a good dog, walk it with the flock every day, and watch predator losses fal
 - [ ] The 4-dog limit is enforced with a clear message.
 - [ ] Yard exposure in heat/cold is surfaced with an action.
 - [ ] The dog's cost is presented as carried by protected enterprises, not as a revenue asset.
+- [ ] No player surface shows a price, buyer or Sell control for the dog; the identity line is present in the card and detail.
+- [ ] The avoided-loss figure is labelled an estimate and is never added to cash or NAV.
+- [ ] Buying, walking and retiring end on an in-dialog receipt and post to the journal.
+- [ ] Protection status is text plus icon and names what weakened it.
+- [ ] A test would fail if a Sell path for the dog appeared or if an unwalked dog still read "active".
 
 ## Core dependencies (out of scope)
 

@@ -40,6 +40,9 @@ Every weed you let go to seed is next year's problem, and every clean pass is ne
 | View forecast | Weed screen | Seasons ahead | Advisory multi-season projection |
 | View history | Weed screen | - | Passes, costs and seedbank over time |
 
+- **Control specificity:** the pass preview's acres is a read-only figure from the field, cost and hours scale with it, and the tool is a single choice from the ladder table rather than a free-text tool name; the cover-mix picker lists the farm's available mixes with their suppression note.
+- **Disabled means explained:** a ladder row that is disabled (wrong crop stage, no row crop, no label) keeps its name, cost and hours visible and states the reason under it.
+
 ## Screens and panels
 
 - **Weed card:** seedbank meter with a percentage and a band (`low`, `moderate`, `high`, `severe`), escaped weeds, dominant species, cover chip, resistance chip.
@@ -56,6 +59,8 @@ Every weed you let go to seed is next year's problem, and every clean pass is ne
 - **Seasonal:** escapes raise the meter on the Night report ("Weeds escaped in Field 2: seedbank +6%"), cover lowers it.
 - **Warnings:** seedbank rising for several days, weeds too large for mechanical control, resistance risk high, cash short.
 - **Never hide:** that the forecast is advice, or the cost difference between the three tools.
+- **In-dialog receipt:** a pass ends on a receipt stage - tool, acres, cost, hours, seedbank before -> after and the crew - with `Do another tool` or `Done`; escapes reported at Night land in the same receipt style on the field card.
+- **Deal visible before commitment:** the confirm button states the deal (`Hoe on Field 2 - 18 acres - 25,200¢ - 10.8 h - seedbank 46% -> about 31%`), with the after value marked as a range.
 
 ## Progression and unlocks
 
@@ -86,6 +91,8 @@ Every weed you let go to seed is next year's problem, and every clean pass is ne
 - The forecast chart has a data-table toggle.
 - Units on cost and hours; tabular figures.
 - Reduced motion: the meter jumps to its new value.
+- Full keyboard path: Tab walks the field card, the ladder rows, the cover picker and Confirm; the ladder rows are buttons, not divs; Escape closes the weed screen back to the field card with focus restored.
+- At 360 px the ladder table and forecast panel stack into one column with no horizontal overflow; the tool rows and Confirm keep 44 px targets; axe is clean with the pass preview open.
 
 ## Player mental model and learnability
 
@@ -101,6 +108,7 @@ Every weed you let go to seed is next year's problem, and every clean pass is ne
 - **Treating the forecast as a promise** - prevention: the panel is headed `Forecast - advice only, not a commitment` with its assumptions in one sentence; recovery: the history list shows actual seedbank values beside the past forecast.
 - **Ignoring escapes between passes** - prevention: the Night report announces `seedbank +6%` and the chip rises; recovery: the suggestion card offers the next tool.
 - **Reading the meter colour without the band word** - prevention: bands are named low, moderate, high and severe; recovery: the percentage is always shown with the bar.
+- **A ladder tool disabled with an invisible reason** - prevention: each disabled row keeps its cost and hours and says why (`weeds too large`, `needs a row crop`, `label blocks today`); recovery: the row expands to the valid tool for this stage.
 
 ## Emotional experience and pacing
 
@@ -132,6 +140,11 @@ Every weed you let go to seed is next year's problem, and every clean pass is ne
 - [ ] Cross-season carryover is visible at the start of the next season.
 - [ ] A rejected tool explains why and offers a valid alternative.
 - [ ] The result appears in the journal/inbox and can be inspected.
+- [ ] No raw tool name, JSON or field id appears on a player surface; the tool is a ladder row and the field a labelled card.
+- [ ] The pass ends on a receipt with cost, hours and the seedbank before -> after; the deal line is on the confirm button with the after value as a range.
+- [ ] A disabled ladder row keeps its cost and hours and states its reason in text; a test names the out-of-stage case.
+- [ ] The forecast is labelled advice with range values, never a single settled number; a test names that it is not rendered as a commitment.
+- [ ] At 360 px the weed screen and forecast have no horizontal overflow, 44 px targets and axe is clean.
 
 ## Core dependencies (out of scope)
 

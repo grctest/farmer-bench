@@ -4,150 +4,138 @@
 
 ## Verdict
 
-**Partially supported** - the export can be sold and the meter is state-owned and quote-derived, but there is no designed meter card, quote, receipt, outage banner or history, and Manual exposes editable fields the engine silently ignores.
+Partially supported. The export meter is real, state-metered and settled through a read-only tool, and the Water & Energy desk prints metered kWh, tariff and credit with a "Settle export" button - but the 50% share, the quote on the button, the receipt of kWh exported and net proceeds, the lien and history states, and the outage countdown are not on any player surface.
 
 ## What the prompt asks for
 
-- Make the export meter a financial meter credited by settlement, not a purchasable building.
-- Show the chain: site settles -> meter credited -> 50% exported -> $0.08/kWh -> quote -> cash.
-- Keep contract settlement and export visibly separate so the player does not double count.
-- Handle grid outages, liens and duplicate settlement gracefully.
-- Teach that the caller cannot set the kWh or the price; the meter is the authority.
-- Guided Farm: a Power Panel Export meter card with a gauge, quote and Sell action once settled.
-- Manual: the power panel and meter detail with receivables and settlement history.
-- AI cockpit: the settle -> credit -> export sequence with the meter value at each step.
-- Disable Sell with a plain reason during an outage; keep the meter value visible through every error.
-- A one-step tutorial after the first settlement, history after three exports, and grid status once an outage has been experienced.
+- The export meter presented as a financial meter credited by settlement, not a purchasable building.
+- The chain shown plainly: site settles → meter is credited → 50% is exported → 8¢/kWh → quote → cash.
+- Export and contract settlement kept visibly separate so nothing is double-counted.
+- Grid outages, liens and duplicate settlement handled gracefully, with the meter value always visible.
+- Read-only metered kWh and price with "Your meter sets this" - no input control at all.
+- A Sell button that states the dollar quote and the export share on its face.
+- A quote/confirm card before the sale (kWh, share, price, net including any lien deduction).
+- A receipt stage inside the dialog: kWh exported, price, gross, lien deduction, net, ledger line, "Back to power panel", meter reset visible behind it.
+- A settlement history table (date, source site, metered kWh, exported kWh, amount), unlocked after three exports.
+- A grid outage banner with outage days and a retry when it clears.
+- Progressive disclosure: a one-step tutorial (settle → meter → sell) after the first solar or wind settlement.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Power panel with grid status, generation, use and surplus | no | partial | no | `PowerPanel` shows fuel reserve, backup and power alerts only (`power-panel.tsx:112-285`) |
-| Export meter card with kWh, share, price and quote | no | no | no | `energyExport` is a raw engine slice in the Market Desk (`market-desk.tsx:730`; `market-depth.tsx:614-638`) |
-| Meter credited by contract settlement | partial | partial | partial | `settleEnergyContracts` credits the 50% export share (`diversified-enterprises.ts:909-1010`); no UI shows the credit |
-| Sell exported power | yes | yes | partial | `Sell surplus power` (`action-catalog.ts:852`); `sell_power_export` and alias (`diversification.ts:301-323`) |
-| Quote before selling | partial | partial | partial | Dry-run returns `exportKwh`, `tariffCentsPerKwh`, `creditCents` (`power-system.ts:596-616`); no quote component |
-| Read-only kWh and price | yes | no | partial | Guided has no fields; Manual renders editable `exportKwh`, `priceCents`, `tariffCentsPerKwh` from the schema (`input-schema-fallbacks.json`, tool `sell_power_export`); the handler ignores them (`diversification.ts:101-104`) |
-| Export receipt and meter reset | no | partial | no | `creditCents` and totals are raw details (`power-system.ts:730-756`); no ticket (`settlement-preview.ts:148-200`) |
-| Grid outage banner and disabled Sell | partial | partial | partial | `GRID_DOWN` (`power-system.ts:660-677`); outage alert in the Journal Alerts tab (`journal-panel.tsx:55,124`), not in the power panel; Sell stays enabled |
-| Lien-blocked proceeds explained | partial | partial | partial | `powerExportLienBlock` (`diversification.ts:90-96`); `SALE_REQUIRES_LIEN_RELEASE` is a held code (`outcome-banner.tsx:27-36`) but the held amount is not shown |
-| Duplicate sale refused and linked | partial | partial | partial | `ALREADY_SETTLED` with enabling tool (`power-system.ts:681-698`); no link to the earlier receipt |
-| Settlement history table | no | no | no | No component; the export slice disappears when the meter is zero (`observe-views.ts:1346-1358`) |
-| Tutorial and progressive unlock | no | no | no | Journal progress tracks plant/tend/harvest/sell only (`tutorial.ts:82-120`) |
-| Persist meter, receivable and cash | yes | yes | partial | Session persistence in `manager.ts`; the cockpit shows job logs only |
+| Meter shown as a financial instrument | partial | partial | partial | `water-desk.tsx:1370-1400` prints metered export, tariff, credit in a `dl`; no dial, no share, no source note |
+| The chain settle → credit → share → price → cash | no | no | no | 50% share (`diversified-enterprises.ts:284`) and meter credit (`diversified-enterprises.ts:1001-1004`) are never explained in the UI |
+| Export separate from contract settlement | partial | partial | partial | Two tools (`diversification.ts:258-321`) but the export block sits in the same card as site revenue (`water-desk.tsx:1282-1420`) |
+| Read-only kWh and price, no input | yes | yes | yes | The UI prints text only; `sell_power_export` ignores caller `priceCents`/`exportKwh` (`diversification.ts:104-117`) |
+| Quote on the Sell button | no | no | no | Button reads "Settle export" (`water-desk.tsx:1419`) |
+| Confirm card before the sale | partial | partial | partial | Generic Review stage (`action-dialog.tsx:449-520`); no export-specific lines in `action-summary.ts:449-486` |
+| Receipt: kWh, price, gross, lien, net, ledger | partial | partial | partial | Generic receipt renders cents keys only (`action-dialog.tsx:883-940`); engine returns `exportKwh`, `tariffCentsPerKwh`, `creditCents` (`power-system.ts:750-757`) |
+| Meter resets visibly | no | no | no | `exportMeterKwh: 0` is posted server-side (`power-system.ts:735`); the panel only re-renders on the next observation |
+| History table and multi-site totals | no | no | no | `exportedKwh` and `exportCreditTotalCents` accumulate (`power-system.ts:37-40`) but are not projected |
+| Grid outage banner with days and retry | partial | partial | partial | `water-desk.tsx:1402-1407` prints the outage sentence; `GRID_DOWN` copy at `language.ts:199`; outage days live in the power seam (`power-panel.tsx:167-171`) but not in the export block |
+| Lien-blocked proceeds explained | partial | partial | partial | Engine returns `SALE_REQUIRES_LIEN_RELEASE` with `release_lien` (`diversification.ts:82-95,118-124`); `outcome-banner.tsx` renders the lien block and release button |
+| Duplicate sale refused with link | partial | partial | partial | Engine `ALREADY_SETTLED` (`power-system.ts:671-693`); no copy in `language.ts` and no prior-receipt link |
+| Tutorial after first settlement | no | no | no | No energy objective in `tutorial.ts:100-170` |
 
-Legend: yes = the mode exposes the task end to end; partial = an action exists but the information, preview or recovery is incomplete; no = absent from that mode.
+Legend: `yes` = present on that surface; `partial` = reachable but incomplete; `no` = absent. Guided Farm is the `/game` dashboard (`GameScreen.tsx`); Manual is the same dashboard plus the full tool form (`action-dialog.tsx`, "Open full tool form"); AI cockpit is the agent run view (`AIScreen.tsx`, `RunDetail.tsx` decision trace).
 
 ## Gaps
 
-- The power panel never shows the export meter. `PowerPanel` is a fuel/backup/alert card (`power-panel.tsx:160-280`); `exportMeterKwh`, the tariff and the quote live in a different desk's raw slice.
-- The quote is not designed: `Energy export` renders camelCase keys (`exportMeterKwh`, `tariffCentsPerKwh`, `creditCents`, `digesterAnnualRevenueCents`, `enablingTool`) with no kWh unit formatting and no dollar headline (`market-depth.tsx:594-638`).
-- Grid status is not in the panel and Sell is never disabled. `gridUp` and `outageDaysRemaining` are in the power state (`power-system.ts:39-60`) and in `get_power_status` (`operations.ts:877-948`), but the Guided Sell button stays enabled and fails with `GRID_DOWN`.
-- Manual invites the player to type the very fields the engine ignores. `SchemaForm` does not honor the schema's `readOnly` hint (`schema-form.tsx` renders every property), so `priceCents` and the newly admitted `exportKwh` and `tariffCentsPerKwh` appear editable; the handler returns them in `ignoredArgs` only after submission.
-- No receipt: a sale posts cash and resets the meter (`power-system.ts:730-748`), but the UI shows a generic outcome and a collapsed details list, and the meter value is not visible before or after.
-- No history and no way to see yesterday's export: once the meter is zero the Market Desk slice vanishes (`observe-views.ts:1346`), and ledger entries are skipped by the record walker (`records.ts:12-26`).
-- Lien handling stops at the code: the reason, the held amount and the `release_lien` path are in details, but the banner shows only "The guard held" plus a generic sentence (`language.ts:3-43`).
-- Duplicate settlement has no memory: `already settled` is a sentence with no date, amount or link to the prior receipt.
-- The two income streams are separated by geography, not design: contract settlement is a More Tools action while export is a Market Desk fact, so a player has no single place to see "this year I made $A contracted and $B exported".
-- No teaching moment: the first settlement does not mention that the meter was credited, and there is no one-step settle -> meter -> sell tutorial.
+- The export meter is a definition list inside a water card (`water-desk.tsx:1370-1400`), not an instrument. There is no dial, no gauge and no visible zero state: when `exportMeterKwh` is absent the block says "Not published - the market desk slice carries no metered export or digester credit" (`water-desk.tsx:1371-1376`), which is the wrong sentence when the meter is simply empty.
+- The 50% export share is never stated; the player sees a credit and cannot tell why it is half the site's kWh.
+- The Sell button does not carry the quote, and there is no confirm card that repeats kWh x share x price = net.
+- The receipt cannot reconcile: the engine's `exportKwh`, `tariffCentsPerKwh` and `creditCents` appear as raw receipt rows if returned, but no gross/lien/net waterfall is built for this path.
+- Lien handling exists only in the generic banner; there is no held amount or release path on the meter card.
+- No history: cumulative `exportedKwh` and `exportCreditTotalCents` (`power-system.ts:37-40`) are invisible.
+- The outage sentence is static; it does not show days remaining or a retry, although the power seam carries `outageDaysRemaining` (`power-panel.tsx:167-171`).
+- The meter is not announced as a value with a description for assistive tech beyond the visible text, and there is no "Your exported power is worth $X" live region.
+- No tutorial beat and no suggestion: `suggestions.ts` has no energy rule and `tutorial.ts` has no energy objective.
 
 ## Proposed UX
 
-- **Power Panel becomes three stacked cards** in the Water & Energy desk: Grid (up/down, cause, outage days, retry when cleared), Export meter (dial plus numeric kWh, "50% of generated power", "$0.08/kWh", "worth $X now"), and the existing fuel/backup card.
-- **Export meter card**: the dial is redundant with a number and a sentence ("Your exported power is worth $412"); a `Sell` button sits beside a read-only quote line. Disabled reasons are explicit: "Grid is down - 2 days left", "Lien holds the proceeds", "Nothing to export yet - settle your energy contract first".
-- **Meter credit moment**: after a contract settlement, the receipt includes "Credited +1,240 kWh to the export meter", with the site that produced it, so the meter is never a number from nowhere.
-- **Export receipt** in the inbox: exported kWh, price, gross, lien deduction (if any), net, meter after (0), and the ledger line. A negative or held variant is worded plainly, not as an error.
-- **Settlement history table** (after three exports): date, source site, metered kWh, exported kWh, amount, and a link to each receipt.
-- **Manual form hygiene**: hide `exportKwh`, `priceCents` and `tariffCentsPerKwh` from the form, or render them disabled with "Your meter sets this" and a link to the meter. Honor the schema `readOnly` flag in `SchemaForm` so this is a general fix, not a one-off.
-- **Outage banner** reads the real power state: "The grid is down (storm) - export is paused for 2 days", with the meter value still visible and a retry when it clears.
-- Primary flow: settle the contract -> see the meter credit and quote -> open the meter -> read the quote -> Sell -> receipt -> meter resets to zero -> history keeps the record.
+- Replace the export block with an Export meter card inside the Water & Energy desk, one card, three rows:
+  - the meter line: `Export meter 1,240 kWh` with a small horizontal fill gauge and the caption "credited when an energy contract settles";
+  - the quote line: `50% exported · 8¢/kWh · worth $49.60`, with the share and price as chips and the dollar figure largest;
+  - the action: one primary `Sell export · $49.60` button, or a disabled button with the reason on its face (`Grid down - 2 days left`, `No meter credit yet - settle a contract`).
+- Metered kWh and the price are plain text, styled as values, with the note "Your meter sets this." No input, no disabled field.
+- Sell opens a confirm card: `620 kWh metered → 310 kWh exported (50%) → $24.80 at 8¢/kWh` and, when a lien applies, `− held by lien $24.80 · net $0.00`. One button: `Sell 310 kWh for $24.80`.
+- Receipt stage stays in the dialog: kWh exported, price, gross, lien deduction, net, ledger line, and `Meter resets to 0 kWh` with the meter behind the dialog already at zero. One button `Back to power panel` and one `View history`.
+- Outage: the card swaps the action for a banner `Grid down - export paused · 2 day(s) remaining` and keeps the meter value visible; the retry appears when `gridUp` returns.
+- Lien: a held chip with the amount and a `Release the lien` link that opens the lien tool.
+- History: a disclosure `Past exports (3)` with a table of date, source site, metered kWh, exported kWh, amount; unlocked after three exports but always visible in Manual.
+- Hierarchy: meter and quote always visible; the math and history one layer down; the raw record two layers down.
 
 ## Data and server needs
 
-- Project `PowerStateView` (gridUp, cause, outageDaysRemaining, generatorKw, generatorFuelL, exportMeterKwh, exportedKwh, exportCreditCents, exportCreditTotalCents, lastExportYearIndex, lastExportDay, exportCreditSequence) into `TurnContext`; `get_power_status` already assembles most of it (`operations.ts:877-948`).
-- Replace `energyExport?: unknown` with a typed `EnergyExportView` (`protocol.ts:814`) and include `buyCentsPerKwh`, `exportCentsPerKwh`, `gridShare` and `settlementDueDay`.
-- Add a `PowerExportReceiptView` (exportKwh, tariff, grossCents, lienCents, netCents, meterAfterKwh, accumulatedExportKwh, day, yearIndex) from `settlePowerExport` data (`power-system.ts:750-756`).
-- Project a bounded export history from `exportedKwh`, `exportCreditTotalCents` or persisted receipts; today the state keeps totals but not per-sale rows.
-- Mark `exportKwh`, `tariffCentsPerKwh` as `readOnly` in the tool schema (the mechanism exists in `input-schema-fallbacks.ts:783-799,1866-1868`) and make `SchemaForm` honor it.
-- Use the canonical `sell_power_export` name in the export slice's `enablingTool`; it currently points at the alias `settle_power_export` (`observe-views.ts:1355`).
-- Keep the grid outage alert in `context.alerts` and read it in the panel, or project `gridUp` and render the banner from state; do not duplicate the alert text.
-- No new route: `GET /api/sessions/:sessionId` already returns the context; keep seed redaction in `observation.ts#redactSeeds`.
+- Extend the `energyExport` slice (`protocol.ts:1450`, `observe-views.ts:1770-1785`) with `exportShare: ENERGY_GRID_EXPORT_SHARE`, `tariffCentsPerKwh`, `creditCents`, `gridUp`, `outageDaysRemaining`, `exportedKwh`, `exportCreditTotalCents`, `lienBlocked` and `lastExport` (year, day, kWh, credit).
+- The share and tariff are engine constants (`diversified-enterprises.ts:284`, `power-system.ts:54`); publish them as part of the slice rather than hard-coding 50% and 8¢ in the client.
+- Return the receipt rows the engine already computes: `exportKwh`, `tariffCentsPerKwh`, `creditCents`, `accumulatedExportKwh` (`power-system.ts:748-757`), plus any lien amount held.
+- Add `language.ts` entries for `NO_POWER_EXPORT` ("Nothing to export yet. Settle your energy contract first."), `ALREADY_SETTLED` with the prior year and sequence, and `GRID_DOWN` with days remaining injected.
+- The history needs the persisted export records or the cumulative counters plus the settlement receipts; the ledger once key already encodes year and sequence (`power-system.ts:617-621`).
 
 ## Accessibility
 
-- The meter has a numeric value and a text description; the dial is never the only encoding.
-- The quote is announced as "Your exported power is worth $412" and the button's disabled reason is programmatically associated with it.
-- Keyboard path: Power Panel -> meter card -> Sell -> confirm -> receipt, with focus returned to the meter after the receipt closes.
-- Color is not the only outage signal: icon plus "Grid down" plus days remaining. Reduced motion freezes the dial sweep and keeps the numbers.
+- The meter is not just a dial: `aria-label="Export meter, 1,240 kWh metered"` on the gauge, with the visible text identical.
+- The quote is a live region announced as "Your exported power is worth $49.60".
+- Keyboard path: Water & Energy desk → meter card → Sell → confirm → receipt, with focus trapped in the dialog and returned (`action-dialog.tsx:130`).
+- Outage is icon + text, not colour; reduced motion keeps the dial static and shows the new value.
+- The Sell and history controls are ≥ 44 px, and the card fits 360 px with the quote wrapping below the chips.
+- Axe: the history table has a caption and headers; the receipt is a `dl`.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student owns a solar array or turbine, has settled one energy contract, and can read the power panel.
-- **Likely misconception:** the meter is something to buy or build, or the export price can be negotiated by typing a number. The panel must present it as a dial credited by settlement, and the form must not offer the price.
-- **First success:** settle a contract, see the meter credit, sell the 50% share at $0.08/kWh, and match the receipt to the quote.
-- **Teaching order:** where surplus comes from -> the meter credit -> the export share and price -> the quote -> the receipt -> outages and liens.
-- **Safe practice:** the quote is always shown before the sale and the meter value stays visible through every error, so looking never costs anything.
-- **Mode clarity:** automation may suggest an export but never silently sells in Manual; the AI cockpit shows the model's own sequence and its autonomy label.
+- **Likely misconception:** the meter is something to buy or build. The card must present it as a dial credited by settlement, with no Shop entry.
+- **First success:** settle a contract, watch the meter credit, sell the 50% share at 8¢/kWh, and match the receipt to the quote.
+- **Teaching order:** where surplus comes from → the meter credit → the share and price → the quote → the receipt → outages and liens.
+- **Safe practice:** the quote is always shown before the sale and the meter value stays visible through every error.
 
 ## Usability risks
 
-- **Typing a kWh or price** - prevention: the fields are absent or disabled with "Your meter sets this"; recovery: the quote explains the meter's value in dollars and the ignored arguments are named if a raw call is used.
-- **Double-counting export with the contract** - prevention: the two actions have separate cards and receipts, and the meter credit is shown inside the settlement receipt; recovery: the history table shows source site, metered and exported kWh.
-- **Selling during a grid outage** - prevention: Sell is disabled with the outage days from state; recovery: a retry appears when the grid clears and no cash was minted.
-- **Assuming a lien vanished** - prevention: the receipt shows gross, lien deduction and net; recovery: the held amount links to the lien and the `release_lien` action.
-- **Trusting a stale meter after a failed sale** - prevention: the meter value is pinned in the card through every error; recovery: the duplicate or outage message names the last successful export date.
+- **Trying to type a kWh or price** - prevention: values are text with "Your meter sets this"; recovery: the quote explains the meter's value in dollars.
+- **Double-counting export with the contract** - prevention: separate actions and receipts; recovery: history shows source site, metered and exported kWh.
+- **Selling during a grid outage** - prevention: the button is disabled with the outage days; recovery: a retry appears when the grid clears and no cash was minted.
+- **Assuming a lien vanished** - prevention: the receipt shows gross, lien deduction and net; recovery: the held amount links to the lien and its release.
+- **A meter with no reading shown as zero** - prevention: "no reading yet" plus a disabled Sell; recovery: it links to "Settle your energy contract first".
+- **The credit read as the full site revenue** - prevention: the 50% share chip sits beside the price; recovery: the contract receipt shows contracted versus export kWh.
 
 ## Emotional experience and pacing
 
 - **Before:** the "and there is more" curiosity after the first settlement.
-- **During:** a quick check-and-sell; the dial plus quote is the whole interaction.
+- **During:** a quick check-and-sell; the dial is the whole interaction.
 - **After:** a small second cheque that feels found rather than ground out.
-- **Peak and ending:** the meter crediting after settlement is the peak; the export receipt is the ending. Remove the feeling that exported power is pocket change by always showing kWh and dollars together.
+- **Peak and ending:** the meter crediting after settlement is the peak; the export receipt is the ending. Remove the pocket-change feeling by pairing the quote with the cumulative total.
 
 ## Juice and feedback moments
 
-- **Meter credits** (level 2): the dial sweeps up as metered kWh arrive and the number settles exactly; reduced motion: numeric credit only; sound: none.
+- **Meter credits** (level 2): the dial sweeps up as kWh arrive; reduced motion: numeric credit only; sound: none.
 - **Export sold** (level 2): the dial drops to zero and the quote resolves into the receipt; reduced motion: final values highlighted; sound: opt-in register chime.
-- **Grid outage** (level 1): the banner states the pause and Sell greys with the reason; reduced motion: the same static state; sound: none.
+- **Grid outage** (level 1): the banner states the pause and the button greys with the reason; reduced motion: same; sound: none.
 
 ## Open questions
 
-- Is a 50% export share legible as "half the surplus", or does it need a worked example with the site's kWh?
-- Do players wait for a bigger meter balance, or sell as soon as they see surplus?
-- Is 8 cents/kWh enough for the second cheque to feel worth the extra step, given the same tariff as the buy price?
+- Is a 50% export share legible as "half the surplus", or does it need a worked example with real kWh?
+- Do players wait for a bigger meter balance, or sell as soon as surplus appears?
+- Is 8¢/kWh enough for the second cheque to feel worth the extra step?
 
 ## Acceptance criteria
 
-- [ ] A student can explain where export money comes from without reading JSON or a tool name.
-- [ ] The quote is visible, read-only and stated in dollars before selling.
-- [ ] Contract settlement and export are separate steps with separate receipts, and the meter credit appears in the settlement receipt.
-- [ ] A grid outage disables export with a plain reason and no cash is minted.
-- [ ] A lien-blocked sale shows the held amount and a release path.
+- [ ] A student can explain where export money comes from without reading JSON.
+- [ ] The quote is visible and read-only before selling.
+- [ ] Contract settlement and export are separate steps with separate receipts.
+- [ ] A grid outage disables export with a plain reason and days remaining.
 - [ ] A duplicate sale is refused and linked to the earlier receipt.
-- [ ] Meter, receivable and cash survive save and year boundary.
+- [ ] Lien-blocked proceeds are explained with the held amount, not hidden.
+- [ ] The meter, receivable and cash survive save and year boundary.
+- [ ] No editable kWh or price control exists; the meter value is text with its source named.
+- [ ] The receipt reconciles to the quote, and the meter visibly resets.
+- [ ] The card at 360 px has no overflow and no serious axe violations.
+- [ ] Outage, duplicate and lien states each show a plain reason and a next action.
 
 ## Core dependencies (out of scope)
 
-- Metered kWh must flow from a real site settlement; the meter cannot invent power (`diversified-enterprises.ts:909-1010`).
-- Export share, buy price and export tariff are server constants (`power-system.ts:56-59`).
+- Metered kWh must flow from a real site settlement; the meter cannot invent power.
+- Export share, buy price and the contracted floor are server constants.
 - Grid outage gating and lien-release rules are engine-side gates the UI can only surface.
 - Whether the optional power-availability NAV bucket has a producer is a core question.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-09-automation-infrastructure-energy.md`):
-  - power & backup card
-- **Still open** (this report's own Gaps):
-  - The power panel never shows the export meter. `PowerPanel` is a fuel/backup/alert card (`power-panel.tsx:160-280`); `exportMeterKwh`, the tariff and the quote live in a different desk's raw slice. - _likely addressed - verify_ (wave: "power & backup card")
-  - The quote is not designed: `Energy export` renders camelCase keys (`exportMeterKwh`, `tariffCentsPerKwh`, `creditCents`, `digesterAnnualRevenueCents`, `enablingTool`) with no kWh unit formatting and no dollar headline (`market-depth.tsx:594-638`). - still open
-  - Grid status is not in the panel and Sell is never disabled. `gridUp` and `outageDaysRemaining` are in the power state (`power-system.ts:39-60`) and in `get_power_status` (`operations.ts:877-948`), but the Guided Sell button stays enabled and fails with `GRID_DOWN`. - still open
-  - Manual invites the player to type the very fields the engine ignores. `SchemaForm` does not honor the schema's `readOnly` hint (`schema-form.tsx` renders every property), so `priceCents` and the newly admitted `exportKwh` and `tariffCentsPerKwh` appear editable; the handler returns them in `ignoredArgs` only after submission. - still open
-  - No receipt: a sale posts cash and resets the meter (`power-system.ts:730-748`), but the UI shows a generic outcome and a collapsed details list, and the meter value is not visible before or after. - still open
-  - No history and no way to see yesterday's export: once the meter is zero the Market Desk slice vanishes (`observe-views.ts:1346`), and ledger entries are skipped by the record walker (`records.ts:12-26`). - still open
-  - Lien handling stops at the code: the reason, the held amount and the `release_lien` path are in details, but the banner shows only "The guard held" plus a generic sentence (`language.ts:3-43`). - still open
-  - Duplicate settlement has no memory: `already settled` is a sentence with no date, amount or link to the prior receipt. - still open
-  - The two income streams are separated by geography, not design: contract settlement is a More Tools action while export is a Market Desk fact, so a player has no single place to see "this year I made $A contracted and $B exported". - still open
-  - No teaching moment: the first settlement does not mention that the meter was credited, and there is no one-step settle -> meter -> sell tutorial. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

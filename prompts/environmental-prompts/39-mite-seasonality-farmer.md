@@ -53,6 +53,6 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 
 - New or renamed symbols: `src/farmbench/engine/calibrated-livestock.ts#normalizeCalibratedSpeciesId`, `src/farmbench/engine/bees.ts#DROUGHT_DEARTH_SEVERITY`.
 - Relevant changed files: `src/farmbench/engine/bees.ts`, `src/farmbench/engine/apiary-quality.ts`, `src/farmbench/engine/calibrated-livestock.ts`, `src/farmbench/engine/observe-alerts.ts`.
-- Resolved since the matching audit: the profitable seasonal-treatment lens, withdrawal guard, seasonal mite gain and treatment efficacy are resolved.
-- Remaining high-priority caveat: [Medium] the mite alert still fires all summer at any load and the quality tool omits seasonality.
+- Resolved since the matching audit: the profitable seasonal-treatment lens, withdrawal guard, seasonal mite gain and the `get_bee_treatment_guard` read are resolved.
+- Remaining high-priority caveat: [Medium] treatment growth is still added on top of the knockdown, `predictedThresholdDay` is still null, and the mite alert threshold is season-insensitive.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/mite-seasonality-farmer/findings-and-fixes.md`.

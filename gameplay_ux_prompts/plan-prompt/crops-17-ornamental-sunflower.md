@@ -40,6 +40,9 @@ You are growing sunshine by the stem: tall, straight sunflowers headed for flori
 | Sell bunches | Florist order or Market | Buyer, grade, quantity | Cash or receivable |
 | Rotate block | Plan queue | Next crop | Shows shared disease pressure warning |
 
+- **Hive and spray forms:** hive density is a bounded number (hives per acre, default 1) with cost updating live; the spray product is a picker, the rate is bounded to the label range, and the window is a select - "dusk" is a choice, not typed text.
+- **Cut and sale:** zone, cutter, crew and cooler slot are pickers, the bunch count is derived and read-only, and the sell quantity is bounded by graded bunches with stems or bunches as the only unit chips.
+
 ## Screens and panels
 
 - **Field card:** "Ornamental sunflowers - cut flowers, not seed oil" label, bloom meter, stem-quality stars, pollination chip ("Hive nearby", "No hive"), water and nitrogen stress chips.
@@ -57,6 +60,8 @@ You are growing sunshine by the stem: tall, straight sunflowers headed for flori
 - **Before cutting:** bunch estimate and grade range; a too-early cut warns of short stems and tight blooms.
 - **After cutting:** bunch lots with grade, cooler prompt and sales options.
 - **Never bushels:** every quantity says "bunches" or "stems". A stray bushel label anywhere is a bug the player should never see.
+- **Deal before commitment:** hive placement previews cost and the expected stem/bloom lift range before it is booked, and the spray dialog names the bee hazard before the rate is confirmed.
+- **Receipt stage:** hive, spray, cut and sale each end on a receipt inside the dialog - cost, pollination change, grade mix, price - with the stem-quality stars updated on the card behind it.
 
 ## Progression and unlocks
 
@@ -83,6 +88,8 @@ You are growing sunshine by the stem: tall, straight sunflowers headed for flori
 - Bee-hazard warnings are announced and shown with an icon plus text.
 - Keyboard path through hive, spray, cut, grade, cool and sell.
 - Units are always spelled out; reduced motion keeps the bloom meter readable.
+- The hive card, cut review and florist panel fit 360 px in one column with no horizontal overflow; hive and grade controls are at least 44 px targets.
+- Axe reports no serious or critical violations in the cut review; the pollination chip's accessible name reads "Hive nearby" or "No hive", matching its visible text.
 
 ## Player mental model and learnability
 
@@ -98,6 +105,8 @@ You are growing sunshine by the stem: tall, straight sunflowers headed for flori
 - **Mixing the crop up with oilseed sunflower** - prevention: the cut-flower label and stem/bunch units everywhere; recovery: the lot card confirms the crop id and channel.
 - **Cutting too early** - prevention: the bloom meter and cut review warn of short stems and tight blooms; recovery: the grade inspector explains the result.
 - **Expecting a premium without pollination** - prevention: the pollination chip reads "No hive" beside the stem-quality outlook; recovery: a late hive is offered if the window allows.
+- **A bee-hazard warning carried by color alone** - prevention: the icon is paired with the sentence and the "spray at dusk or skip" choices; recovery: a pollination-impact line explains any grade loss.
+- **A Cut blocked by cooler space with no visible reason** - prevention: the button says "Cooler full" with the free-space count; recovery: the same line opens the cooler to sell or cull.
 
 ## Emotional experience and pacing
 
@@ -127,6 +136,10 @@ You are growing sunshine by the stem: tall, straight sunflowers headed for flori
 - [ ] Cooler capacity and freshness are visible before and after a cut.
 - [ ] Grades and prices are inspectable before sale.
 - [ ] Keyboard-only play completes the loop.
+- [ ] Hive density, spray rate and sell quantity are bounded, unit-labelled and defaulted; none accepts free text where a picker exists.
+- [ ] The hive and spray dialogs show cost, effect range and the bee hazard before commitment, and each ends in a receipt.
+- [ ] Every quantity on every surface reads in stems or bunches - a bushel or pound label fails the test.
+- [ ] The cut review and florist panel at 360 px have no horizontal overflow and no serious or critical axe violations.
 
 ## Core dependencies (out of scope)
 

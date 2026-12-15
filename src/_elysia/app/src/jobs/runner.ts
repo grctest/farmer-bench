@@ -4,6 +4,7 @@ import { repositoryRoot } from '../paths.ts';
 import type { JobProgressView, JobRequest, JobView } from '../protocol.ts';
 import { childEnvironment } from './environment.ts';
 import { type BuiltJobCommand, buildJobCommand } from './kinds.ts';
+import { loadJobHistory, saveJobHistory } from './persistence.ts';
 import { type ProgressTailer, tailSeasonProgress } from './progress-tailer.ts';
 import { JobRegistry } from './registry.ts';
 
@@ -79,14 +80,30 @@ export class JobRunner {
     });
   }
 
+  /** Restores job history from disk; interrupted jobs are marked failed. */
+  restore(): void {
+    this.jobs.hydrate(loadJobHistory(this.dataDir));
+  }
+
+  /** Persists bounded job history; a failed write never stops a job. */
+  persist(): void {
+    try {
+      saveJobHistory(this.dataDir, this.jobs.history());
+    } catch {
+      // History is operator convenience, not run evidence.
+    }
+  }
+
   start(request: JobRequest): JobView {
     const command = buildJobCommand(request, { dataDir: this.dataDir });
     const record = this.jobs.create({
       kind: command.kind,
       argvSummary: command.argvSummary,
+      ...(command.seasonId === undefined ? {} : { seasonId: command.seasonId }),
       status: 'queued',
     });
     this.commands.set(record.jobId, command);
+    this.persist();
     if (this.jobs.runningCount() >= this.maxConcurrent) {
       if (this.queue.length >= this.jobs.queueLimit) {
         this.jobs.finish(record.jobId, 'failed');
@@ -105,6 +122,7 @@ export class JobRunner {
       const index = this.queue.findIndex((entry) => entry.jobId === jobId);
       if (index >= 0) this.queue.splice(index, 1);
       this.jobs.finish(jobId, 'canceled');
+      this.persist();
       return this.jobs.view(record);
     }
     if (record.status === 'running') {
@@ -143,12 +161,14 @@ export class JobRunner {
     for (const queued of this.queue.splice(0)) {
       this.jobs.finish(queued.jobId, 'canceled');
     }
+    this.persist();
   }
 
   private launch(jobId: string): void {
     const command = this.commands.get(jobId);
     if (command === undefined) return;
     this.jobs.markRunning(jobId);
+    this.persist();
     let proc: Subprocess;
     try {
       proc = Bun.spawn([...command.argv], {
@@ -164,6 +184,7 @@ export class JobRunner {
         error instanceof Error ? error.message : 'failed to spawn job',
       );
       this.jobs.finish(jobId, 'failed');
+      this.persist();
       this.commands.delete(jobId);
       this.pumpQueue();
       return;
@@ -190,6 +211,7 @@ export class JobRunner {
           ? 'completed'
           : 'failed';
       this.jobs.finish(jobId, status, exitCode);
+      this.persist();
       this.commands.delete(jobId);
       this.pumpQueue();
     });

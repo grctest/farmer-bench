@@ -41,6 +41,8 @@ You are conducting the season. The day moves in four beats, the farm settles a l
 | Open the Season Calendar | Season progress bar | Day | Crop windows, deadlines, weather and planned work |
 | Compare two runs | Season report > Trace | Two seed-1 runs | Day-by-day phase trace side by side, mismatches flagged |
 
+- The sleep day count is a bounded whole number (1 to the days left in the season, default 1) with a unit and the landing day shown; the target phase is chosen from the four published phases as a picker, never typed as a code.
+
 ## Screens and panels
 
 - **Day Clock card:** four phase segments with the active one written out, "Day N of 365", and a thin season bar. The next-boundary line reads "Next: [phase] - settles [short summary]".
@@ -58,6 +60,8 @@ You are conducting the season. The day moves in four beats, the farm settles a l
 - **Reconciliation:** at each day close, a quiet line reads "Day 87 closed at tick 348 (expected 348)". A mismatch is amber: "This day closed 2 ticks early - a replay may differ."
 - **Quiet is not broken:** a phase that settled nothing says "Quiet phase - nothing to settle", distinct from an error.
 - **Never hide:** a skipped-looking boundary, a refusal reason, or a metric the engine cannot publish - unavailable fields say "not available", never zero.
+- **Deal in one line:** the confirm line reads "Sleep 3 days - 12 phase commits - crosses: lease rent (day 89)" so the cost of time and the pinned deadlines are read together.
+- **Receipt:** the sleep dialog ends in a receipt - "Slept 3 days - day 87 to 90, 12 phase commits, all counted" - reconciling each day in one line, and any mismatch is kept in the receipt rather than corrected silently.
 
 ## Progression and unlocks
 
@@ -84,6 +88,8 @@ The phase strip is also the crew's rhythm. Each boundary receipt groups settled 
 - Advancing is fully keyboard-operable: Enter on the primary button, arrow keys across the strip, focus returned to the clock after the receipt.
 - Reduced motion: the clock steps instantly with a text change and the receipt appears without sliding.
 - Sound is opt-in: a soft click per boundary, never required to understand the result.
+- At 360 px the phase strip stays four segments on one row with the active phase written below it, and the sleep dialog scrolls internally with no horizontal overflow; the primary button keeps a 44 px target.
+- Axe is clean (no serious/critical) with the sleep dialog open; each phase segment's accessible name is "Morning, active" or "Night, next" and matches its visible label.
 
 ## Player mental model and learnability
 
@@ -99,6 +105,7 @@ The phase strip is also the crew's rhythm. Each boundary receipt groups settled 
 - **The tick counter is cosmetic** - prevention: it is labeled as engine ticks and reconciles at day close; recovery: a mismatch opens the trace instead of quietly correcting the number.
 - **A failed phase looks empty** - prevention: "quiet phase" and "phase error" have different copy and icons; recovery: the error links to its journal entry.
 - **Trust risk - two identical seeds look different** - prevention: traces are compared day by day with mismatches named; recovery: "Report mismatch" keeps both runs intact for the operator.
+- **A clamped sleep count looks like a typo** - prevention: the stepper echoes the applied count and the reason ("capped at season end - day 365"); recovery: "Sleep to season end" is offered as one tap.
 
 ## Emotional experience and pacing
 
@@ -128,6 +135,11 @@ The phase strip is also the crew's rhythm. Each boundary receipt groups settled 
 - [ ] A multi-day sleep previews every intervening phase commit and performs them all.
 - [ ] Two seed-1 runs show identical day-by-day traces, or the mismatch is flagged with day and tick.
 - [ ] The clock never shows a tick or phase the engine has not published - unavailable fields say so.
+- [ ] The sleep day count is whole, bounded by the days left, defaulted, and a clamp is echoed with its reason.
+- [ ] The sleep dialog's confirm button states the day count and the phase commits it will cross.
+- [ ] A completed sleep ends in a receipt that reconciles each day, and a mismatch stays visible instead of being corrected.
+- [ ] At 360 px the phase strip and sleep dialog have no horizontal overflow and the primary button keeps a 44 px target.
+- [ ] Axe reports no serious or critical violations with the sleep dialog open; segments' names match their visible labels.
 
 ## Core dependencies (out of scope)
 

@@ -236,7 +236,11 @@ function normalizeToolCalls(
           : null;
     if (name === null) continue;
     const args = fn['arguments'] ?? call['args'] ?? call['arguments'] ?? {};
-    calls.push({ name, args: parseArguments(args) });
+    calls.push({
+      ...(typeof call['id'] === 'string' ? { id: call['id'] } : {}),
+      name,
+      args: parseArguments(args),
+    });
   }
   return calls;
 }

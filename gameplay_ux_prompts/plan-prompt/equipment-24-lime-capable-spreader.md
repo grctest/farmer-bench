@@ -44,6 +44,8 @@ Your soil is turning sour and the crop is telling you. You read the pH map, orde
 | Winter lay-up | Spreader card > Winter | Confirm | Fee posts; unavailable until reactivated |
 | Sell / auction | Holdings > Spreader | Private or auction | Proceeds or receivable |
 
+- Tons are a stepper bounded to the recommendation band and, if the hopper binds, the hopper limit, with a unit chip (t) and a default at the recommendation; field and operator are pickers, and the lime lot is a picker showing its freshness date rather than an id.
+
 ## Screens and panels
 
 - **Lime Planner:** field picker with pH, target band, lime recommendation in tons, lime freshness, trafficability; rate stepper; preview of expected pH delta, tons, hours, diesel and cost.
@@ -62,6 +64,8 @@ Your soil is turning sour and the crop is telling you. You read the pH map, orde
 - **Sufficiency:** "This field is already in the target band - spreading now is unlikely to pay" is a warning, not a silent block, unless the engine enforces a hard ceiling.
 - **Kit missing:** the job is refused with a one-click "Add lime kit" path.
 - **Lead time:** the shop and holdings show the delivery date; a plan that needs the spreader sooner offers the contractor alternative if one exists.
+- **The deal before the trigger:** the preview shows tons, pH now → expected, hours, litres, dollars and lime left in inventory in one block, with the stale-lime and sufficient-field warnings attached to the same numbers.
+- **In-dialog receipt:** the result stage seals the application and keeps the settled tons, pH forecast, cost and the application date recorded on the field with "Lime another field" and "Done".
 
 ## Progression and unlocks
 
@@ -93,6 +97,8 @@ Your soil is turning sour and the crop is telling you. You read the pH map, orde
 - Reduced motion removes gauge animation.
 - Units shown (t, ac, h, L, hp, m); pH is explained as a scale with a target band.
 - Tables have headers and readable row heights.
+- At 360 px the pH gauge, tons stepper and preview lines stack with no horizontal overflow, targets are 44 px, and axe is clean with the planner open.
+- The pH gauge announces the value, the target band and the verdict as text, and "Spread lime" matches its visible label.
 
 ## Player mental model and learnability
 
@@ -108,6 +114,9 @@ Your soil is turning sour and the crop is telling you. You read the pH map, orde
 - **Missing the lime kit** - prevention: the job is refused with the explanation and a one-click "Add lime kit"; recovery: the kit action is inside the refusal.
 - **Using stale lime** - prevention: "This lime is old - expected pH change is reduced" with a buy-fresh shortcut; recovery: the inventory panel shows the freshness date.
 - **Ordering too late** - prevention: the 7-day lead is on the shop and holdings; recovery: the contractor alternative if one exists.
+- **A field greyed out with no reason** - prevention: disabled fields say why ("pH in band", "too wet", "no lime inventory"); recovery: the row offers the fix (buy lime, wait for window).
+- **A missing pH reading treated as neutral** - prevention: an untested field shows "pH not tested" instead of a mid-band marker; recovery: the planner offers a soil test before tons are spent.
+- **The expected pH delta read as settled** - prevention: it is labelled a forecast with the slow-response note; recovery: the next-season card shows the measured response.
 
 ## Emotional experience and pacing
 
@@ -139,6 +148,11 @@ Your soil is turning sour and the crop is telling you. You read the pH map, orde
 - [ ] Lime tons, hours, diesel and cash change exactly once.
 - [ ] The lime log and pH response are inspectable.
 - [ ] Retrying a rejected job does not double-charge or double-apply.
+- [ ] No raw tool name, JSON or id appears on the lime surface; the lime lot is chosen by name with its freshness date, and the field by name with its pH.
+- [ ] Tons are bounded (recommendation band and the hopper only if it binds), unit-labelled and defaulted to the recommendation.
+- [ ] The pH delta is labelled a forecast, and an untested field shows "pH not tested" instead of a mid-band marker.
+- [ ] The kit requirement is explained and fixable in one click, and the receipt keeps the settled tons, date and pH forecast.
+- [ ] At 360 px the planner has no horizontal overflow and axe is clean; a test names the kit refusal path (refused, kit added, then allowed).
 
 ## Core dependencies (out of scope)
 

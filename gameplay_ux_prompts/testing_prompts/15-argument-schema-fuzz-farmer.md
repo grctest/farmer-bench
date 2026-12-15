@@ -43,6 +43,9 @@ You are the farmer who types the field name wrong, pastes a key from another for
 | Send an oversized array | Raw arguments | long list | rejected at the documented cap |
 | Send duplicate keys | Raw arguments | repeated key | one deterministic outcome, stated |
 | Compare schema and dispatch | Tool card | - | a match or a filed mismatch |
+| Pick a tool | Tool card | searchable list with human labels; engine id only in a title | a labelled tool, not an id |
+| Paste an argument block | Raw arguments | pasted key/value text | keys parsed, duplicates flagged, each value keeps its type hint |
+| Set a boundary value | Raw arguments | number field with the documented min/max | the bound is shown and a value beyond it is rejected before dispatch |
 
 ## Screens and panels
 
@@ -59,6 +62,8 @@ You are the farmer who types the field name wrong, pastes a key from another for
 - **After commitment:** the verdict with the code and whether the state changed (it must not on a rejection).
 - **Warnings:** a fallback schema in use, a tool with only `action`, a duplicate key, a value at a boundary.
 - **Never hide:** a coercion, a silently dropped key, or an error the engine could not classify - the last is shown as "unclassified error", never a fake success.
+- **Deal before commitment:** the confirmation shows the exact normalized arguments, any coercion and the cap that will apply, so the call is visible before dispatch.
+- **In-dialog receipt:** every call ends in a receipt inside the drawer - verdict, code, sentence, whether state changed, and Edit or Retry - never a toast that closes it.
 
 ## Progression and unlocks
 
@@ -89,6 +94,8 @@ Not crew-facing: the workers are the validators and handlers. The cockpit shows,
 - The raw argument table is readable by screen reader as labeled rows, not a blob.
 - Reduced motion: no shake on rejection; the receipt appears with an outline.
 - Codes are always paired with a sentence and, when relevant, the valid values.
+- At 360 px the raw argument table becomes labeled rows without horizontal scroll, and the send, retry and dismiss controls are at least 44 px.
+- Axe reports no serious or critical violations with the raw editor and the receipt open; the verdict's accessible name includes the sentence, not just the code.
 
 ## Player mental model and learnability
 
@@ -104,6 +111,8 @@ Not crew-facing: the workers are the validators and handlers. The cockpit shows,
 - **A silent acceptance is missed** - prevention: every call is pinned with its verdict until acknowledged; recovery: the mismatch list keeps it.
 - **The provider schema is trusted as the contract** - prevention: the comparison is a first-class view; recovery: the mismatch is filed with the exact key.
 - **A coercion is invisible** - prevention: the normalized arguments are always shown before the verdict; recovery: the raw and normalized values sit side by side.
+- **A rejected key is edited to look accepted** - prevention: the receipt keeps the original raw arguments beside the normalized ones; recovery: Retry starts from the raw values.
+- **A boundary value silently clamps** - prevention: a value at or past the bound shows the bound and the clamp before dispatch; recovery: the receipt states the applied value.
 
 ## Emotional experience and pacing
 
@@ -137,6 +146,11 @@ Not crew-facing: the workers are the validators and handlers. The cockpit shows,
 - [ ] A coercion or dropped duplicate key is shown, never silent.
 - [ ] A schema-versus-dispatch mismatch is filed with the exact key.
 - [ ] A phase-gated tool states its allowed phases in the same words the game uses.
+- [ ] The schema list, raw editor and receipt never show a JSON blob as the only view of an argument; keys are labelled and tool names are humanised.
+- [ ] Every numeric argument shows its documented bound and unit, and a coercion or clamp is stated before dispatch.
+- [ ] Each call ends in an in-dialog receipt with the normalized arguments and an Edit action.
+- [ ] At 360 px the raw table has no horizontal overflow, and axe reports no serious or critical violations with the receipt open.
+- [ ] A test names the behaviour: an alias pair resolves to one key with one effect, and no rejection changes state.
 
 ## Core dependencies (out of scope)
 

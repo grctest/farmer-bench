@@ -41,6 +41,8 @@ You are not farming one season; you are farming a run of them. You want to feel 
 | Pin a regime | Advanced tools > Regime | Year, regime | Applies the run for inspection or practice; result shown |
 | Review the run | Season recap | - | Regime days, plan fit and the farm result |
 
+- Pin dialog controls: the year is a bounded whole-number input (the run's first year to the current year) defaulted to this year, and the regime is a picker from the catalog with the label and a one-line meaning per option; the seed is a text field prefilled with the current seed and a "same sequence as" note, and pinning states that it changes the practice run only.
+
 ## Screens and panels
 
 - **Regime ribbon:** one chip per year, colour + word (Wet / Dry / Heat / Cool), with a wavy connector marking a whiplash year; the current year is outlined, not just brighter.
@@ -57,6 +59,8 @@ You are not farming one season; you are farming a run of them. You want to feel 
 - **After commitment:** the plan in the queue, the journal note, and the weather that follows.
 - **Warnings:** a whiplash transition, a regime shift mid-plan, a crop poorly matched to the baseline.
 - **Never hide:** that the outlook is probabilistic, that persistence can fail, or that the fit hint is a projection rather than a guarantee.
+
+- **In-dialog receipt:** pinning a regime ends on a receipt inside the dialog - the year, the regime, the seed and the note that only the practice run changed - with "Inspect another year" and "Done"; the real run's record is one click away.
 
 ## Progression and unlocks
 
@@ -85,6 +89,9 @@ You are not farming one season; you are farming a run of them. You want to feel 
 - Reduced motion: the ribbon updates in place without sliding.
 - Plain language for "regime", "persistence" and "whiplash" with first-use tooltips.
 
+- The regime ribbon is reachable by arrow keys at 360 px with no horizontal overflow - it scrolls inside its own row with the current chip kept in view - and each chip is at least 44 px tall.
+- Axe serious/critical clean on the climate desk with the pin dialog open; each ribbon chip's accessible name is its visible text ("Year 3, wet, whiplash"), and the whiplash connector is described in words, not only as a bend.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** weather varies year to year; a run of similar years is different from a single forecast.
@@ -99,6 +106,9 @@ You are not farming one season; you are farming a run of them. You want to feel 
 - **A whiplash year looks like a bug** - prevention: the connector and the journal line explain the damped swing; recovery: the year detail shows the inputs.
 - **The fit hint is taken as advice** - prevention: label it an estimate with reasons; recovery: the recap compares hint and result.
 - **Trust risk:** a regime sequence that changes on reload - prevention: show the seed and the catalog source; recovery: the sequence view is reproducible.
+
+- **A missing outlook read as "normal year"** - prevention: "Outlook unavailable" renders distinctly from a neutral regime and names the reason; recovery: the current regime and history still stand.
+- **The pin dialog silently changing the real run** - prevention: the dialog states "practice run only" next to the button and the receipt repeats it; recovery: the real run's year detail is one click from the receipt.
 
 ## Emotional experience and pacing
 
@@ -130,6 +140,12 @@ You are not farming one season; you are farming a run of them. You want to feel 
 - [ ] The planting planner shows a regime-fit estimate with its reason.
 - [ ] The advanced regime form is reachable in Manual and the cockpit.
 - [ ] An unpublished outlook shows an honest unavailable state.
+
+- [ ] Pinning a regime ends in an in-dialog receipt naming the year, regime, seed and that only the practice run changed.
+- [ ] The pin dialog bounds the year to the run's years, lists regimes from the catalog with their meaning, and prefills the seed.
+- [ ] A missing outlook reads "Outlook unavailable" with its reason, distinct from a neutral regime.
+- [ ] The ribbon at 360 px has no horizontal overflow, the pin dialog is axe serious/critical clean, and each chip's accessible name is its visible text.
+- [ ] A test names the behaviour: the same seed reproduces the same regime sequence.
 
 ## Core dependencies (out of scope)
 

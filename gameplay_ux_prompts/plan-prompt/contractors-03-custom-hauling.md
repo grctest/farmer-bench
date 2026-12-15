@@ -40,6 +40,8 @@
 | Honour booking | Week end | None | +2 standing; booking closed |
 | Reconcile | Settlement card | None | Crew cost beside actual delivery revenue |
 
+- The delivery and hire forms are visibly different pickers: delivery takes elevator, commodity, quantity (bounded by bin stock, in the grain's unit), truck and receiving window; the hire takes field, acres prefilled, week from the calendar and an offer at or above the quote in ¢/acre - neither accepts a typed id, and the hire confirm is labelled "Book crew (records cost only)".
+
 ## Screens and panels
 
 - **Recorded-only banner:** a persistent, plain-language note on the haul service card and every booking screen: "Hiring a haul crew books capacity and records a cost. It does not move grain. Use Deliver grain for that."
@@ -57,6 +59,8 @@
 - **After delivery:** bin stock falls, freight/receivable posts, and the delivery receipt names the tonnes and buyer. It never credits the haul booking.
 - If a player books a crew and then tries to sell grain expecting the crew to carry it, the sale flow still requires the delivery step and says so.
 - If a grain-moving action is ever labelled recorded-only, the UI must surface the inconsistency rather than hide it; every action that moves grain shows the delivery gates.
+- **In-dialog receipt:** booking a crew ends with a receipt whose first line reads "Cost posted, no grain moved" and shows the week, crew-days, locked cost and penalty; delivery ends with a separate receipt naming tonnes, elevator, freight and receivable - the two receipts never share a title or a status.
+- **Deal visible before commitment:** the hire dialog restates beside the confirm button "This books a crew. Grain stays in the bin until you deliver.", and the delivery preview shows bin stock before → after, freight and the expected receivable.
 
 ## Progression and unlocks
 
@@ -87,6 +91,8 @@
 - Charts have data tables; prices carry units and tabular figures.
 - Dialogs manage focus and inline errors.
 - Reduced motion removes transitions.
+- At 360 px the recorded-only banner, hire form and delivery form stack with no horizontal overflow; the two confirms stay 44 px targets with distinct accessible names ("Book haul crew - records cost only" versus "Deliver grain to elevator"), and axe reports no serious or critical violations with each dialog open.
+- Names match visible content: the "Recorded only" chip is announced as "Records a cost; does not move grain", matching the banner.
 
 ## Player mental model and learnability
 
@@ -102,6 +108,8 @@
 - **Trying to sell grain through the crew booking** - prevention: the sale flow always routes through the delivery step; recovery: the UI explains that the crew cannot carry grain and links to delivery.
 - **Reading the "Recorded only" chip as a delivery status** - prevention: My Bookings shows the chip and no delivery column; recovery: the reconciliation card matches crew cost to real freight.
 - **Cancelling a crew and expecting a phantom delivery** - prevention: the cancel receipt states that no delivery exists; recovery: the UI reports "no delivery was created" after cancellation.
+- **The hire cost reads as freight already paid** - prevention: the journal line and receipt say "No grain moved" and the delivery preview shows freight separately; recovery: the reconciliation card matches crew cost against the actual freight and revenue.
+- **A missing bin quantity reads as zero and delivery disables silently** - prevention: the delivery form shows "Nothing to deliver" with the bin's actual stock, and the hire form warns that hiring creates no grain; recovery: it links to the bin inventory or the crew market.
 
 ## Emotional experience and pacing
 
@@ -133,6 +141,11 @@
 - [ ] Quote, total and cancellation penalty are previewed.
 - [ ] No UI copy or badge implies a haul booking delivered grain.
 - [ ] A cancelled booking leaves no phantom delivery.
+- [ ] Delivery and hire are separate forms with distinct pickers; hire acres and offer are bounded, and delivery quantity is bounded by bin stock with units.
+- [ ] Each ends in its own receipt: the hire says "no grain moved", the delivery itemises tonnes, freight and receivable.
+- [ ] The recorded-only warning repeats at the hire confirm and in the chip's accessible name.
+- [ ] A cancelled hire receipt states that no delivery exists, and bin stock and inventory are unchanged.
+- [ ] At 360 px both dialogs do not overflow, and axe is clean with each open.
 
 ## Core dependencies (out of scope)
 

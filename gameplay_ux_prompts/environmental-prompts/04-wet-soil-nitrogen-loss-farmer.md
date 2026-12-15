@@ -41,6 +41,8 @@ You think of the soil's nitrogen as a bank account you can actually read. Warm w
 | Inspect drainage | Field card > Water | Field | Tile drainage volume and its effect on saturation |
 | Review the N ledger | Season recap | - | Season N in, N out, yield and margin |
 
+- **Fertilize wizard controls:** field is a named label; product is a picker whose card itemizes N-P-K units; rate is a bounded number (kg product/ha, min-max-step, unit chip) with the nutrient units echoed beside it; the date is bounded to the season and defaulted to the first trafficable day, and the saturation band plus wet-spring retention state refresh for that date before Confirm.
+
 ## Screens and panels
 
 - **Pool card:** a large mineral-N figure in kg/ha, a saturation band (dry, moist, saturated, ponded) with the band's reason, and a small trend line.
@@ -56,6 +58,8 @@ You think of the soil's nitrogen as a bank account you can actually read. Warm w
 - **After commitment:** a journal line such as "Urea 46-0-0 on Mill Field: +42 kg N/ha. Wet spring: retention not applied. Pool 61 kg N/ha." and the receipt updating.
 - **Warnings:** a saturated spell longer than two days, a leaching rate above the season norm, and a pool below the crop's stage demand - each with the field and the number.
 - **Never hide:** which pathway removed N, the residual in the balance, or the fact that retention was unavailable rather than zero.
+
+- **In-dialog receipt:** the fertilize receipt repeats product and nutrient units, the pool before -> after, cost, the retention line - or "not applied" - and the residual it leaves in the balance; it stays on screen with "Do another field" rather than collapsing into a toast.
 
 ## Progression and unlocks
 
@@ -83,6 +87,9 @@ You think of the soil's nitrogen as a bank account you can actually read. Warm w
 - Reduced motion: the pool trend line renders statically; count-ups snap to final values.
 - Plain copy: "denitrification" is explained first as "nitrate lost to the air in saturated soil", and "leaching" as "nitrate washed below the roots".
 
+- At 360 px the balance receipt's two columns become stacked "added" and "removed" lists that keep each figure with its label, with no horizontal overflow; wizard steppers and date controls are 44 px targets.
+- Axe clean with the fertilize wizard open; the saturation chip reads "saturated" in words, and each signed flux ("-12 kg N/ha") is in the accessible name, not only in the sign colour.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows nitrogen feeds the crop, that water moves through soil, and that drainage removes water.
@@ -97,6 +104,9 @@ You think of the soil's nitrogen as a bank account you can actually read. Warm w
 - **The pool number is trusted as exact** - prevention: the pool is labelled an engine estimate with its inputs; recovery: soil-test history shows the variation.
 - **Leaching is blamed on drainage alone** - prevention: the flux list separates denitrification from leaching and shows drainage volume beside both; recovery: the wet spell card replays the sequence.
 - **Trust risk:** a retention discount could be implied when the engine did not apply it - prevention: the note says "not applied" explicitly; recovery: the receipt shows no retention line.
+
+- **An unavailable retention discount read as zero** - prevention: the note says "retention not applied" beside the rate, never a silent 0; recovery: the receipt has no retention line and the N ledger explains the season.
+- **A rate field that accepts any number** - prevention: the rate is bounded to the product's engine band with a kg product/ha chip and a default; recovery: an out-of-band entry is clamped on blur with the valid range stated.
 
 ## Emotional experience and pacing
 
@@ -128,6 +138,12 @@ You think of the soil's nitrogen as a bank account you can actually read. Warm w
 - [ ] The balance receipt reconciles applied, uptake, export and losses against the pool change, residual included.
 - [ ] The wet-spring retention state is shown honestly, including "not applied" when the engine does not pass it.
 - [ ] Any N flux the engine does not publish shows an unavailable state rather than a zero.
+
+- [ ] No raw tool name, JSON or field id appears on the pool card, flux list or fertilize wizard; fields and products are named.
+- [ ] The rate is bounded and unit-labelled (kg product/ha) with nutrient units itemized, and defaulted to a defensible value.
+- [ ] The wizard shows pool, saturation, cost and the wet-spring state before Confirm, and the receipt repeats them after.
+- [ ] The balance receipt shows its residual rather than forcing it to zero, and an unpublished flux says "not published".
+- [ ] A test names the behaviour: a saturated spell posts denitrification and leaching as separate rows and the receipt still balances against the pool change.
 
 ## Core dependencies (out of scope)
 

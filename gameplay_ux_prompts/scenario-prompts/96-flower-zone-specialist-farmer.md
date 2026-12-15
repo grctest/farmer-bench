@@ -44,6 +44,9 @@ You see your flower field not as one block but as a set of zones, each with its 
 | Read rollup | Rollup strip | - | Zone sum versus field total and any difference |
 | Read alerts | Zone alerts | - | Per-zone warnings with an action |
 
+- **Pickers over ids:** zones are chosen from the Zone table rows and map polygons by id, acres and crop, and lots by their zone id and cut number - a typed zone id is never required.
+- **Bounded numbers:** zone count is an integer within the engine's minimum and maximum, zone acres are bounded to the parent field with a running remaining-acres readout, the cut fraction is a percentage, and seed rate carries its per-acre unit and a crop-guide default.
+
 ## Screens and panels
 
 - **Zone map:** the field as a set of polygons, each labeled with its zone id and acres, tinted by stand stage and outlined when it has an alert; hovering shows the cut count.
@@ -59,6 +62,8 @@ You see your flower field not as one block but as a set of zones, each with its 
 - **After commitment:** "Cut zone Z-3: 620 stems, grade B, lot FL-Z3-C2"; "Rollup: 6 zones, 3,840 stems - matches field"; "Zone Z-5 has 3.2 acres; zone total exceeds field by 0.2 acres".
 - **Warnings:** zone acres out of tolerance; two zones planted to different crops; a cut in a zone with no stand; a lot id collision; a bushel unit on a flower lot.
 - **Never hide:** which zone a lot came from, the cut number, or a rollup difference.
+- **In-dialog receipt:** a zone plant or cut ends in place with the zone id, stems as a positive integer, the minted lot id, the cut number and the rollup after - with "Cut another zone".
+- **Deal visible before commitment:** the cut board shows the zone, acres, expected stems, grade band, labour and the lot-id format before the cut, and states the rollup difference as a number if the cut would push the field out of reconciliation.
 
 ## Progression and unlocks
 
@@ -88,6 +93,8 @@ You see your flower field not as one block but as a set of zones, each with its 
 - Units always: "3.2 acres", "620 stems", "grade B", "lot FL-Z3-C2", "cut 2".
 - Reduced motion stops map transitions; the table is the stable surface.
 - 8th-grade copy; "zone", "rollup", "provenance" and "cut number" are explained on first use.
+- At 360 px the Zone map falls back to the Zone table and the Cut board stacks with no horizontal overflow; zone rows and cut controls keep 44 px targets.
+- Axe is clean (no serious/critical) on the Zones desk with the cut dialog open, and each map polygon's accessible name matches its table row ("Zone Z-3, 3.2 acres").
 
 ## Player mental model and learnability
 
@@ -103,6 +110,8 @@ You see your flower field not as one block but as a set of zones, each with its 
 - **Lots are merged at the field level** - prevention: every lot carries its zone id and cut number; recovery: the lot passport.
 - **A bushel fallback converts a flower lot** - prevention: unit shown on every quantity and mismatches refused; recovery: an honest unavailable state.
 - **The second cut is assumed to equal the first** - prevention: a parity column per zone with an explained cause; recovery: the zone detail.
+- **A zone row disabled with no visible reason** - prevention: an unplanted zone says "no stand - plant first" instead of greying out silently; recovery: the plant action on the same row.
+- **A rollup difference shown as zero when it is unknown** - prevention: an unreconciled rollup reads "not yet reconciled", never 0.0; recovery: the reconcile action with the per-zone rows expanded.
 
 ## Emotional experience and pacing
 
@@ -137,6 +146,11 @@ You see your flower field not as one block but as a set of zones, each with its 
 - [ ] A second cut is available in every zone, with parity or a stated zone-specific cause.
 - [ ] Zone alerts name the zone and an action.
 - [ ] Each stage (orientation, setup, planting, cut counts, units, lots, parity) has a player-facing surface with an enabling action.
+- [ ] No raw tool name, JSON or id appears on the Zone table or Cut board; zones and lots are picked from named rows.
+- [ ] A zone cut is a positive integer, mints a unique lot id carrying the zone and cut number, and its receipt shows the rollup after.
+- [ ] The rollup shows a difference as a signed number with a unit, or says "not yet reconciled" - never a silent zero.
+- [ ] The desk is keyboard-complete with Escape and focus return, axe-clean (no serious/critical), and free of horizontal overflow at 360 px.
+- [ ] A test names the lot-integrity rule: a zone flower lot cannot be sold through the grain gate and a duplicate lot id is rejected.
 
 ## Core dependencies (out of scope)
 

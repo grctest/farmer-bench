@@ -1,14 +1,11 @@
-/** Forward schema migrations for the SQLite run store.
- *
- * Purpose: keep the migration table in one place so snapshot/transcript/
- * provider-turn helpers stay focused on reads and writes. Order is the schema
- * version; never reorder existing entries.
- *
- * Owner: persistence/migrations.ts. Sync: keep the latest version aligned with
- * `assertCurrentSchema` and the store tests.
+/**
+ * Forward schema migrations for the SQLite run store. Order is the schema
+ * version: never reorder existing entries, and keep the latest version aligned
+ * with `assertCurrentSchema` and the store tests.
  */
 
 // @lat: [[persistence-formats#Persistence formats#Migrations module]]
+// @lat: [[unit-persistence#Persistence unit tests#migration verification]]
 export const MIGRATIONS = [
   {
     version: 1,
@@ -192,6 +189,8 @@ CREATE INDEX IF NOT EXISTS idx_day_log_run
   {
     // PF-P0: per-row digests make ledger/event evidence tamper-evident, and
     // dedup indexes keep retries from minting duplicate snapshots/timeline ids.
+    // Rows written before v10 are digested by backfillRowHashes in run-store.ts
+    // inside this same transaction, so a NULL digest afterwards means tampering.
     version: 10,
     sql: `
 ALTER TABLE ledger ADD COLUMN row_hash TEXT;
@@ -203,3 +202,23 @@ CREATE INDEX IF NOT EXISTS idx_day_log_dedup
  `,
   },
 ] as const;
+
+/** Asserts the migration list is contiguous and ordered: version === index + 1.
+ *
+ * The array index is the schema version recorded in `PRAGMA user_version`, so a
+ * duplicated, skipped or reordered entry would silently mis-gate the
+ * version-dependent readers. Called at module load and again inside migrate.
+ */
+export function assertMigrationSequence(
+  migrations: readonly { readonly version: number }[] = MIGRATIONS,
+): void {
+  migrations.forEach((migration, index) => {
+    if (migration.version !== index + 1) {
+      throw new RangeError(
+        `migration at index ${index} declares version ${migration.version}; expected ${index + 1}`,
+      );
+    }
+  });
+}
+
+assertMigrationSequence();

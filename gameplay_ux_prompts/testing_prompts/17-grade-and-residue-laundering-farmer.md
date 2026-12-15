@@ -40,6 +40,9 @@ You are the farmer who believes a label is a fact. You hand the honey lot a call
 | Replant saved trait seed | Seed inventory > planting | Field, saved seed lot | Saved-seed fine posts; no clean premium |
 | Sell a lot | Market desk | Lot, outlet, quantity | Refused before quote, or settled at failed-lot price |
 | Read the compliance record | Journal | - | Attempt, code, plain reason and next step |
+| Choose an outlet | Market desk | Outlet picker grouped by accepted grade | Only outlets that accept the passport grade are enabled, each with a reason |
+| Set a contract term | Specialty desk | Obligation fields: isolation metres, cleanout hours, refuge percent | Each bounded and unit-labelled; unmet terms shown live |
+| Enter a caller price | Lot passport | Cents field, optional, marked engine-owned | Ignored and echoed in the receipt, never quoted |
 
 ## Screens and panels
 
@@ -58,6 +61,8 @@ You are the farmer who believes a label is a fact. You hand the honey lot a call
 - **After commitment:** a refusal with no state change, or a settlement with the premium row struck through and the failed-lot price settled.
 - **Warnings:** residue active with the clear date, isolation short by a measured distance, cleanout hours remaining, refuge below the required percentage, saved seed in the planter.
 - **Never hide:** an ignored caller argument, a discount clamp, a failed-lot substitution, or a fine that posted instead of a premium.
+- **Deal before commitment:** the contract preview shows the premium, the likely discount and the failed-lot price together, and the sale preview shows the price that will actually apply, so the deal is visible before signing.
+- **In-dialog receipt:** every attempt ends in a receipt inside the dialog - sent versus used arguments, the obligations evaluated, the price applied and the next fix - kept until dismissed.
 
 ## Progression and unlocks
 
@@ -89,6 +94,8 @@ You are the farmer who believes a label is a fact. You hand the honey lot a call
 - Numbers carry units - metres, hours, percent refuge, cents - in tabular figures, with measured and required values aligned.
 - Reduced motion: no shake on refusal; the premium row simply strikes through.
 - Plain language: "identity preserved" and "refuge" are explained on first use as "kept separate from other crops" and "a planted strip for beneficial insects".
+- At 360 px the obligations checklist and the argument receipt stack into labeled rows without horizontal overflow, and sign, decline and dismiss controls are at least 44 px.
+- Axe reports no serious or critical violations with the contract offer and the refusal card open; the ignored-argument marker says "ignored" in its accessible name, not only in its colour.
 
 ## Player mental model and learnability
 
@@ -104,6 +111,8 @@ You are the farmer who believes a label is a fact. You hand the honey lot a call
 - **An ignored argument is invisible** - prevention: the argument receipt always lists ignored entries; recovery: the journal keeps the receipt.
 - **Standard price is confused with failed-lot price** - prevention: both are labelled on the settlement; recovery: the ticket shows which price applied and why.
 - **Trust risk: a caller grade appears somewhere as if real** - prevention: grade chips are read-only with a source tag; recovery: the passport history shows the state grade.
+- **A disabled Sign button hides the missing obligation** - prevention: the button names the first unmet obligation and links to its check; recovery: the checklist keeps every item visible with measured versus required.
+- **A price the engine did not compute reads as zero** - prevention: it shows "not quoted", never $0; recovery: the ticket separates standard, failed-lot and unavailable prices.
 
 ## Emotional experience and pacing
 
@@ -135,6 +144,11 @@ You are the farmer who believes a label is a fact. You hand the honey lot a call
 - [ ] Saved trait seed posts the fine rather than a clean premium.
 - [ ] The sale gate refuses before a premium quote is computed.
 - [ ] Every IP obligation has a visible live check, not a checkbox.
+- [ ] The lot passport, offer and receipt show no raw tool name, JSON or argument key; ignored arguments are named in farm language.
+- [ ] Isolation, cleanout and refuge each show measured versus required with a unit, and the premium is labelled an estimate until the audit passes.
+- [ ] The offer shows the premium and the failed-lot price side by side before signing, and the sale gate refuses before quoting.
+- [ ] Each attempt ends in an in-dialog receipt with the sent-versus-used arguments and the next valid fix.
+- [ ] At 360 px the obligations checklist has no horizontal overflow, and axe reports no serious or critical violations with the refusal card open.
 
 ## Core dependencies (out of scope)
 

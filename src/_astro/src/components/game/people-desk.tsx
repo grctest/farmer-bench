@@ -9,6 +9,7 @@ import type {
   CoverageGap,
   CoverageGapReason,
   CrewHierarchyLevel,
+  DelegationPolicyRow,
   PayrollBoard,
   PayrollDeadline,
   PayrollHold,
@@ -26,11 +27,13 @@ import {
   DELEGATION_LANES,
   dayRing,
   delegationLanes,
+  delegationPolicies,
   onboardingNote,
   payrollBoard,
   payrollDeadline,
   payrollHold,
   taskQueue,
+  thresholdMeaning,
   trainingProgress,
   workerReadiness,
   workerRoster,
@@ -548,6 +551,126 @@ function CrewHierarchyCard({
             </ol>
           </>
         )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function DelegationPolicyCard({
+  policies,
+  actions,
+  onOpenAction,
+}: {
+  readonly policies: readonly DelegationPolicyRow[];
+  readonly actions: readonly GameActionView[];
+  readonly onOpenAction: DeskProps['onOpenAction'];
+}) {
+  const policyAction = actions.find(
+    (action) => action.toolName === 'set_autonomy_policy',
+  );
+  const spendAction = actions.find(
+    (action) => action.toolName === 'manage_workforce',
+  );
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Delegation policy</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {policies.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            No foreman holds a policy yet. Hire and promote a foreman, then set
+            how much of their work may pass without your review.
+          </p>
+        ) : (
+          policies.map((policy) => (
+            <section
+              key={policy.managerId}
+              aria-label={`Autonomy policy for ${policy.managerId}`}
+              className="space-y-1 rounded border p-2 text-xs"
+            >
+              <div className="flex flex-wrap items-baseline gap-1.5">
+                <span className="font-mono">{policy.managerId}</span>
+                {policy.reviewThreshold === undefined ? (
+                  <Badge variant="outline">No threshold set</Badge>
+                ) : (
+                  <Badge variant="outline">
+                    threshold {policy.reviewThreshold.toFixed(2)} ·{' '}
+                    {thresholdMeaning(policy.reviewThreshold)}
+                  </Badge>
+                )}
+                <Badge variant={policy.autoVerify ? 'secondary' : 'outline'}>
+                  {policy.autoVerify
+                    ? 'Auto-verify on'
+                    : 'Auto-verify off'}
+                </Badge>
+                <span className="ml-auto tabular-nums text-muted-foreground">
+                  Spend authority{' '}
+                  {policy.spendLimitCents === undefined
+                    ? 'unlimited'
+                    : money(policy.spendLimitCents)}
+                </span>
+              </div>
+              <p className="tabular-nums text-muted-foreground">
+                {policy.pendingCritical === 0
+                  ? 'No overdue critical work waits for tonight.'
+                  : `Tonight: ${policy.pendingCritical} overdue critical task${
+                      policy.pendingCritical === 1 ? '' : 's'
+                    } → ${policy.projectedAutoVerified} auto-verified, ${policy.projectedFailsClosed} fail closed.`}
+                {policy.pendingCritical === 0
+                  ? ''
+                  : ' Projection only; the Night pass makes the real call.'}
+              </p>
+              <p className="tabular-nums text-muted-foreground">
+                Outcomes so far: {policy.outcomes.autoVerified} auto-verified ·{' '}
+                {policy.outcomes.reviewedOk} reviewed ok ·{' '}
+                {policy.outcomes.reviewedBad} reviewed bad
+              </p>
+              {policy.autoVerifiedTaskIds.length === 0 ? null : (
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="text-muted-foreground">
+                    Auto-verified by policy:
+                  </span>
+                  {policy.autoVerifiedTaskIds.map((id) => (
+                    <Badge key={id} variant="outline" className="font-mono">
+                      {id}
+                    </Badge>
+                  ))}
+                </div>
+              )}
+            </section>
+          ))
+        )}
+        <div className="flex flex-wrap gap-1.5">
+          {policyAction === undefined ? null : (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!policyAction.available}
+              title={policyAction.reason ?? policyAction.description}
+              onClick={() => onOpenAction(policyAction.id)}
+            >
+              Set autonomy policy
+            </Button>
+          )}
+          {spendAction === undefined ? null : (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!spendAction.available}
+              title={spendAction.reason ?? spendAction.description}
+              onClick={() => onOpenAction(spendAction.id)}
+            >
+              Manage spend limits
+            </Button>
+          )}
+        </div>
+        <p className="text-[10px] text-muted-foreground">
+          The threshold is a review floor, not a quality score: work scoring at
+          or above it may be auto-verified at Night. Auto-verified tasks are
+          still listed above and can be sample-reviewed from the delegation
+          board.
+        </p>
       </CardContent>
     </Card>
   );
@@ -1354,6 +1477,7 @@ export function PeopleDesk({ context, actions, onOpenAction }: DeskProps) {
   const labour = labourDesk(context);
   const payrollDue = payrollDeadline(context.deadlines);
   const payrollHeld = payrollHold(readinessCrew);
+  const delegationPolicyRows = delegationPolicies(readiness);
   const payPayroll = actions.find(
     (action) => action.toolName === 'pay_payroll' && action.available,
   );
@@ -1415,6 +1539,12 @@ export function PeopleDesk({ context, actions, onOpenAction }: DeskProps) {
         levels={hierarchy}
         members={crewById}
         actions={perWorkerActions}
+        onOpenAction={onOpenAction}
+      />
+
+      <DelegationPolicyCard
+        policies={delegationPolicyRows}
+        actions={actions}
         onOpenAction={onOpenAction}
       />
 

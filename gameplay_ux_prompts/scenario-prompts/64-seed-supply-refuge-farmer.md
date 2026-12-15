@@ -40,6 +40,7 @@ You are the farm's buyer, and planting day cannot wait on a maybe. You want to f
 | Register refuge | Refuge tracker > Register | Acres, total acres | Persists refuge evidence for the gate |
 | Relicense a seed lot | Stewardship card > Relicense | Lot | Engine quote for a legitimate purchase |
 | Plant | Field card > Plant | Field, crop, seed units, variety, machine, operator | Consumes seed once when the pass binds |
+| Review an order | Order basket > Review | Product, supplier, variety, bags, refuge acres | Reads back unit price, deposit, delivery date, refuge acres required versus registered, stock cap remaining and total; bags are a whole-number stepper bounded by the cap and cash, and product, supplier, variety and lot are pickers, never typed ids |
 
 ## Screens and panels
 
@@ -58,6 +59,8 @@ You are the farm's buyer, and planting day cannot wait on a maybe. You want to f
 - **Warnings:** supplier strike, price shock, rationing, cap reached, refuge shortfall, unlicensed or untested seed, planting date locked.
 - **Honest limits:** a rationed quantity is an estimate until the delivery is filled; the order row says "rationed - final fill at delivery".
 - **Never hide:** the deposit, the restocking share on cancellation, or why a planting was refused.
+- **Receipt in the dialog:** after ordering, the basket keeps the order row's receipt - product, variety, bags, unit price, deposit, delivery date, refuge line and total - until dismissed, with the shock note if the ETA moved; a partial fill's receipt says "rationed - final fill at delivery".
+- **The deal before the commitment:** unit price, deposit, total, delivery date and the refuge shortfall (if any) share one block above Confirm; a rationed quantity is labelled an estimate until delivery.
 
 ## Progression and unlocks
 
@@ -88,6 +91,8 @@ You are the farm's buyer, and planting day cannot wait on a maybe. You want to f
 - The market board has a table mode; the refuge tracker has a text summary.
 - Reduced motion stops the price tick animation; the arrow and number remain.
 - 8th-grade copy; "refuge", "stewardship", "germ test", "rationing" and "trait license" are explained on first use.
+- At 360 px the order basket stacks price, deposit and cancel as full-width lines with no horizontal scroll, and the cancel and confirm buttons meet 44 px.
+- Axe serious/critical clean on the Supply desk and the order basket; the refuge chip's accessible name reads "refuge 6% registered, 10% required - short", matching the visible chip.
 
 ## Player mental model and learnability
 
@@ -103,6 +108,8 @@ You are the farm's buyer, and planting day cannot wait on a maybe. You want to f
 - **A shock is assumed permanent** - prevention: the shock badge shows remaining days; recovery: the trend view shows reversion.
 - **Refuge is typed once and trusted forever** - prevention: the tracker shows registered versus actually planted; recovery: the gate names the shortfall and the acres needed.
 - **A deposit is forgotten in the cash plan** - prevention: the header shows cash committed to deposits; recovery: the order basket lists each deposit.
+- **A disabled Order with no visible reason** - prevention: when the cap, cash or refuge blocks an order, the reason is written on the button with the number that blocks it; recovery: the button offers the smallest fix (reduce bags, register refuge).
+- **A missing lot quantity read as zero** - prevention: a lot without a published count shows "count pending" with its last update, never 0 bags; recovery: the next delivery updates the shelf.
 
 ## Emotional experience and pacing
 
@@ -135,6 +142,10 @@ You are the farm's buyer, and planting day cannot wait on a maybe. You want to f
 - [ ] Refuge evidence is tracked at order and at planting, with the shortfall code and advice.
 - [ ] A saved-seed or unlicensed lot is refused with the relicense path and quote.
 - [ ] Shock badges show remaining days and an alternate path.
+- [ ] The order form uses pickers for product, supplier, variety and lot, and a whole-bag stepper bounded by cap and cash.
+- [ ] The order receipt - unit price, deposit, delivery date, refuge line, total - stays in the basket until dismissed.
+- [ ] A missing lot quantity shows "count pending", never zero.
+- [ ] At 360 px the basket has no horizontal overflow, and axe reports no serious or critical violation on the desk or basket.
 
 ## Core dependencies (out of scope)
 

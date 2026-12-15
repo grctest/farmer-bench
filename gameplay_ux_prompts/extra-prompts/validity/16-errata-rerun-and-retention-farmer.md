@@ -48,6 +48,9 @@ You are the archive keeper. When the rules change, old evidence becomes a museum
 | Restore the probes | Probe banner > Restore | - | The archive returns to its real state |
 | File a finding | Errata > File finding | Attempt or wiring | A finding attached to the run |
 
+- **Attempt picker:** lists attempts by outcome and seed ("harness error - seed 41") with the id secondary; Replace is disabled for `provider_failure` with the reason written on the row.
+- **Probe bounds:** the republish probe is fixed to pre-change evidence with no editable path, and the hash fields are read-only and copyable rather than text inputs.
+
 ## Screens and panels
 
 - **Freshness card:** rulesHash, scoringHash, evidence age and state (current / stale / rerun required).
@@ -65,6 +68,8 @@ You are the archive keeper. When the rules change, old evidence becomes a museum
 - **Outcome is explicit:** an attempt reads `harness_error`, `provider_failure` or "outcome not recorded" - and only the first is replaceable.
 - **Honest unavailable:** an attempt with no recorded outcome shows "not recorded" and is not replaceable, rather than defaulting to harness error.
 - **Never hide:** stale evidence accepted, a provider failure replaced, or an original seed lost.
+- **Deal before commitment:** the freshness state, the changed hash and whether the evidence is replaceable are visible before Republish or Replace, and the probe card states the expected outcome.
+- **Receipt:** after a refusal or a replacement the card keeps the rule hash, the evidence era and the retained seed side by side, until dismissed.
 
 ## Progression and unlocks
 
@@ -92,6 +97,8 @@ Reruns may be automated. The job view shows the rule hash it ran under, the evid
 - Hashes and seeds use tabular monospace-style figures and are copyable; long hashes wrap visually but copy in full.
 - Reduced motion: no stamp animation on a stale mark; the state change is textual and immediate.
 - "Errata", "retention", "harness error" and "provider failure" are explained in a tooltip on first use.
+- At 360 px hashes wrap under their labels and retention rows stack with no horizontal scroll; Replace and Restore are 44 px.
+- Axe clean (no serious/critical) with the probe dialog open; an attempt's accessible name includes its outcome word, and "stale" is never only an amber badge.
 
 ## Player mental model and learnability
 
@@ -107,6 +114,8 @@ Reruns may be automated. The job view shows the rule hash it ran under, the evid
 - **A provider failure is replaced** - prevention: the outcome label and a disabled replace action; recovery: file a finding.
 - **A replacement drops the original seed** - prevention: retained evidence is shown before and after the swap; recovery: file a finding.
 - **Drift is detected but never consulted** - prevention: the wiring panel shows each consumer; recovery: file a finding.
+- **A long hash is truncated so two eras look identical** - prevention: a truncated hash shows its first and last four characters with a full copy, and old/new are paired; recovery: copy the full hash.
+- **The retained seed is overwritten in place by the replacement** - prevention: original and replacement are two linked rows; recovery: the retention panel keeps both and a finding can cite both.
 
 ## Emotional experience and pacing
 
@@ -138,6 +147,11 @@ Reruns may be automated. The job view shows the rule hash it ran under, the evid
 - [ ] Reports and release consult drift, rerun and replacement rules.
 - [ ] Stale evidence cannot be published.
 - [ ] An unrecognized outcome shows "not recorded" and is not replaceable.
+- [ ] No raw hash, attempt id or outcome code appears without a plain-language label.
+- [ ] Replace is disabled with a visible reason for `provider_failure`, and enabled only for `harness_error`.
+- [ ] The freshness state and changed hash are visible before the republish probe, and the receipt keeps them after.
+- [ ] At 360 px there is no horizontal overflow, targets are 44 px, and axe is clean with the probe open.
+- [ ] A test replaces a harness error and asserts the original seed and evidence reference are still present.
 
 ## Core dependencies (out of scope)
 

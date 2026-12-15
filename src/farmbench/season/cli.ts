@@ -13,12 +13,16 @@ import {
 } from '../cli/args.ts';
 import { createLogger } from '../logging.ts';
 import { decodeJsonArtifact } from '../persistence/persisted-json.ts';
+import {
+  SESSION_SPAN_DAYS,
+  type SessionSpanDays,
+} from '../providers/job-limits.ts';
 import { MockProvider } from '../providers/mock.ts';
 import { OllamaProvider } from '../providers/ollama.ts';
 import { OpencodeProvider } from '../providers/opencode.ts';
 import { OpenRouterProvider } from '../providers/openrouter.ts';
 import { ScriptedProvider } from '../providers/scripted.ts';
-import type { ProviderAdapter } from '../providers/types.ts';
+import { PROVIDER_IDS, type ProviderAdapter, type ProviderId } from '../providers/types.ts';
 import type { BatchCall } from '../runner/dispatcher.ts';
 import {
   loadRunResultRecords,
@@ -79,12 +83,7 @@ import {
   writeSeasonReport,
 } from './reports.ts';
 
-type SeasonProvider =
-  | 'mock'
-  | 'scripted'
-  | 'openrouter'
-  | 'opencode'
-  | 'ollama';
+type SeasonProvider = ProviderId;
 
 interface SeasonCliOptions {
   readonly seasonId: string;
@@ -104,12 +103,14 @@ interface SeasonCliOptions {
   readonly observability?: import('../runner/observability.ts').ObservabilityLevel;
   readonly perturbation?: import('../runner/perturbation.ts').PerturbationProfileId;
   readonly difficulty?: 'standard' | 'hard' | 'stress';
+  /** Days sharing one provider conversation; default 1 (a conversation per day). */
+  readonly sessionSpanDays?: SessionSpanDays;
   readonly resume?: boolean;
   /** Keep the annotated small-sample board instead of refusing to publish it. */
   readonly allowSmallSample?: boolean;
 }
 
-const SEASON_HELP = `Usage: farmbench season [--season <id>] [--provider <mock|scripted|openrouter|opencode|ollama>] [--model <key>]... [--seed <seed>]... [--seeds <csv>] [--runs <n>] [--days <n>] [--max-parallel <n>] [--provider-retries <n>] [--inspection-probability <0-1>] [--observability <full|noisy|delayed|missing>] [--perturbation <baseline|reworded|renamed|reordered|units>] [--difficulty <standard|hard|stress>] [--price-cents-per-token <n>] [--report <path>] [--data-dir <path>] [--committed-at <iso>] [--manifest-at <iso>] [--resume] [--allow-small-sample]
+const SEASON_HELP = `Usage: farmbench season [--season <id>] [--provider <mock|scripted|openrouter|opencode|ollama>] [--model <key>]... [--seed <seed>]... [--seeds <csv>] [--runs <n>] [--days <n>] [--max-parallel <n>] [--provider-retries <n>] [--inspection-probability <0-1>] [--observability <full|noisy|delayed|missing>] [--perturbation <baseline|reworded|renamed|reordered|units>] [--difficulty <standard|hard|stress>] [--session-span <1|7|30|90|365>] [--price-cents-per-token <n>] [--report <path>] [--data-dir <path>] [--committed-at <iso>] [--manifest-at <iso>] [--resume] [--allow-small-sample]
        farmbench season evidence [--season <id>] [--data-dir <path>] [--manifest <path>] [--dominance-seeds <n>]
 
 Runs a committed model season and writes the manifest and report automatically.
@@ -234,6 +235,9 @@ export async function runSeasonCli(
     ...(options.difficulty === undefined
       ? {}
       : { difficulty: options.difficulty }),
+    ...(options.sessionSpanDays === undefined
+      ? {}
+      : { sessionSpanDays: options.sessionSpanDays }),
     ...(options.resume === true ? { resume: true } : {}),
     ...(secrets.length === 0 ? {} : { providerSecrets: secrets }),
   };
@@ -662,13 +666,10 @@ function createSeasonAdapter(
   return new OllamaProvider(settings.ollamaBaseUrl);
 }
 
-/** Parses the season command's explicit matrix and artifact options.
- *
- * Bespoke loop on purpose: repeatable/collecting flags (--model/--seed
- * accumulation, --seeds CSV fan-out) do not fit the single-value spec table
- * in cli/args.ts. Single-value flags added here should still reuse that
- * table's error vocabulary (`Unknown season option: ...`,
- * `<flag> requires a value.`).
+/**
+ * Parses the season command's matrix and artifact options. Repeatable flags
+ * need this bespoke loop, but single-value flags must reuse cli/args.ts's
+ * error vocabulary (`Unknown season option: ...`, `<flag> requires a value.`).
  */
 function parseSeasonOptions(
   args: readonly string[],
@@ -703,15 +704,9 @@ function parseSeasonOptions(
       flag: '--provider',
       key: 'provider',
       parse: (value) => {
-        if (
-          value !== 'mock' &&
-          value !== 'scripted' &&
-          value !== 'openrouter' &&
-          value !== 'opencode' &&
-          value !== 'ollama'
-        ) {
+        if (!(PROVIDER_IDS as readonly string[]).includes(value)) {
           throw new TypeError(
-            '--provider must be one of mock, scripted, openrouter, opencode, or ollama.',
+            `--provider must be one of ${PROVIDER_IDS.join(', ')}.`,
           );
         }
         return value;
@@ -796,6 +791,19 @@ function parseSeasonOptions(
           );
         }
         return value;
+      },
+    },
+    {
+      flag: '--session-span',
+      key: 'sessionSpanDays',
+      parse: (value) => {
+        const parsed = Number(value);
+        if (!(SESSION_SPAN_DAYS as readonly number[]).includes(parsed)) {
+          throw new TypeError(
+            `--session-span must be one of ${SESSION_SPAN_DAYS.join(', ')}.`,
+          );
+        }
+        return parsed;
       },
     },
     {
@@ -886,6 +894,11 @@ function parseSeasonOptions(
           difficulty: parsed['difficulty'] as NonNullable<
             SeasonCliOptions['difficulty']
           >,
+        }
+      : {}),
+    ...(typeof parsed['sessionSpanDays'] === 'number'
+      ? {
+          sessionSpanDays: parsed['sessionSpanDays'] as SessionSpanDays,
         }
       : {}),
     ...(parsed['resume'] === 1 ? { resume: true } : {}),

@@ -104,6 +104,24 @@ export function publishedSensorNoiseMultiplier(
   return SENSOR_BY_ID.get(sensorId)?.noiseMultiplier;
 }
 
+/** Published service lifetime in days for a catalog sensor id, if known. */
+export function publishedSensorLifetimeDays(
+  sensorId: string,
+): number | undefined {
+  return SENSOR_BY_ID.get(sensorId)?.lifetimeDays;
+}
+
+/** Catalog expiry for a sensor installed on a date, or undefined when unknown. */
+export function sensorCatalogExpiry(
+  installedAt: InfoDate,
+  sensorId: string,
+): InfoDate | undefined {
+  const lifetimeDays = publishedSensorLifetimeDays(sensorId);
+  return lifetimeDays === undefined
+    ? undefined
+    : addInfoDays(installedAt, lifetimeDays);
+}
+
 /** Looks up a catalog sensor or throws for an unknown id. */
 export function sensorDefinition(sensorId: string): SensorDefinition {
   const sensor = SENSOR_BY_ID.get(sensorId);

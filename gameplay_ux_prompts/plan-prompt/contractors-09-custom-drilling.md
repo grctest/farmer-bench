@@ -41,6 +41,7 @@ You want small grain or a cover crop in the ground and you don't own a drill. Th
 | Drill field | Hand-off card | Field, seed, acres, rate | Consumes seed; creates stand |
 | Cancel | Contract card | Confirmation | 25% penalty, -3 standing, crew-days released |
 | View stand report | Completion card | Field | Population, emergence, seed used |
+| Set seed and rate | Drill hand-off | Seed: picker by crop and variety; acres: integer, 1 to the field's size, prefilled; rate: seeds/acre, bounded by the schema, defaulted from the variety | Population and seed used preview update; a residue-too-heavy warning appears before Confirm |
 
 ## Screens and panels
 
@@ -57,6 +58,8 @@ You want small grain or a cover crop in the ground and you don't own a drill. Th
 - **After drilling:** stand report and two ledger lines.
 - **Never:** a paid booking creating a crop; the hand-off is always visible until the field is drilled.
 - The price strip shows that drilling is cheaper than planting but may not have room in the best week.
+- **In-dialog receipt:** booking ends with a receipt (week, crew-days, cost, "drill not done") and drilling with a second (stand established, seed used, crew and seed cost lines); each stays until dismissed and the hand-off stays until the stand exists.
+- Before Confirm the hand-off shows the deal as one block (acres x rate = seed used, seed cost, crew cost, soil temperature against the gate); nothing posts on the booking alone.
 
 ## Progression and unlocks
 
@@ -90,6 +93,8 @@ You want small grain or a cover crop in the ground and you don't own a drill. Th
 - Money in dollars; rates per acre; seed in bags and plants/acre.
 - Reduced motion removes seed-row animation; the stand report carries the result.
 - Long quote strips scroll with keyboard and have a text summary.
+- At 360 px the comparison table and the 9-week strip become labelled vertical rows with no horizontal overflow, and the hand-off buttons keep 44 px targets.
+- Axe is clean for serious/critical; the comparison's headers use the services' visible names, and the pool-low chip carries its number in the accessible name ("2 crew-days left").
 
 ## Player mental model and learnability
 
@@ -105,6 +110,8 @@ You want small grain or a cover crop in the ground and you don't own a drill. Th
 - **Missing the small pool in a peak week** - prevention: the capacity pill notes "small pool" and the strip shows crew-days left; recovery: the full 9-week scan shows the next week with room, even if far.
 - **Treating the booking as drilling done** - prevention: the hand-off card remains with the "Drill field" button; recovery: an immediate-use attempt is redirected to the drill action.
 - **Drilling without seed or into cold soil** - prevention: the hand-off shows seed status and the thermometer; recovery: inline "Buy seed" keeps the booking.
+- **A week that looks open because crew-days are unpublished** - prevention: an unknown pool reads "not published", never 0 or "open"; recovery: the scan shows the next week with a published count.
+- **The quote strip overflowing on a phone** - prevention: the strip is vertical rows at 360 px, not a horizontal table; recovery: every week stays reachable by keyboard because nothing is clipped.
 
 ## Emotional experience and pacing
 
@@ -135,6 +142,11 @@ You want small grain or a cover crop in the ground and you don't own a drill. Th
 - [ ] The stand report and both cost lines are inspectable in the journal.
 - [ ] A full week offers the next available week across the full scan.
 - [ ] Cancelling previews penalty and standing and leaves seed intact.
+- [ ] The comparison drawer names both services by their visible names and no raw tool name appears on the hand-off.
+- [ ] Booking and drilling each end in an in-dialog receipt, and the hand-off stays until the stand exists.
+- [ ] Acres and seeding rate are bounded, unit-labelled and defaulted; an unpublished crew-day count reads "not published", never 0.
+- [ ] At 360 px there is no horizontal overflow, the 9-week strip is keyboard-scrollable, and targets meet 44 px.
+- [ ] Axe is clean for serious/critical and a test names the smaller-pool trade-off and the no-crop-without-drill rule.
 
 ## Core dependencies (out of scope)
 

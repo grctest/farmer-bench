@@ -33,13 +33,32 @@ export const infoEventsToolEntries: readonly OrderedToolDefinition[] = [
       inputSchema: {
         type: 'object',
         additionalProperties: false,
-        required: ['eventId'],
+        // The handler is the id authority: it accepts the three spellings it
+        // reads and answers an unknown id with UNKNOWN_ID plus the published
+        // list. An enum here rejected unknown ids as VALIDATION_ERROR first.
         properties: {
-          eventId: {
-            type: 'string',
-            enum: FARM_EVENT_OFFERS.map((offer) => offer.eventId),
-          },
+          eventId: { type: 'string' },
+          event: { type: 'string' },
+          event_id: { type: 'string' },
         },
+        allOf: [
+          {
+            anyOf: [
+              {
+                properties: { eventId: { type: 'string' } },
+                required: ['eventId'],
+              },
+              {
+                properties: { event: { type: 'string' } },
+                required: ['event'],
+              },
+              {
+                properties: { event_id: { type: 'string' } },
+                required: ['event_id'],
+              },
+            ],
+          },
+        ],
       },
       invoke: (state, args) => {
         const input = asRecord(args);

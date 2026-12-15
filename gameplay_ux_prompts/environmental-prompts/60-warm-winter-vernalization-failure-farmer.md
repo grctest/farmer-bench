@@ -39,6 +39,9 @@ You planted winter wheat in the autumn and trusted the winter. But this winter i
 | Replant the same crop | Winter card > Replant | Field, seed | New stand with a fresh chilling clock and cost |
 | Switch to spring | Winter card > Switch | Field, spring crop | Terminates the winter stand and plants spring; cost and window shown |
 | Harvest | Crop desk > Harvest | Field | Final bushels and grade with the winter outcome attributed |
+| Confirm a recovery | Recovery dialog > Review | Field picker, crop/seed picker, window shown | Replants or switches after the cost preview |
+
+- Recovery controls: the field is a picker with its crop and chilling bank, the seed is a picker with cost and window, and the switch list is bounded to crops whose spring window is open; the projection is read-only with its range.
 
 ## Screens and panels
 
@@ -56,6 +59,8 @@ You planted winter wheat in the autumn and trusted the winter. But this winter i
 - **After commitment:** the stand's stage state, the satisfied flag when it flips, and the harvest result with the haircut line.
 - **Warnings:** warm-winter trend, stage locked past the expected date, projection falling short of the requirement, spring window closing.
 - **Never hide:** that the projection is an estimate, that a warm winter may still have a cold spell, that a failed winter is not automatically a total loss but the haircut is real, and that switching to spring costs seed and time.
+- **In-dialog receipt:** the recovery ends with a receipt - old stand retired, new stand planted, seed cost, the window remaining and the new chilling clock - with "Back to the field".
+- **Deal visible before commitment:** the review shows the seed cost, the days left in the spring window, the expected outcome range and what happens if the player waits instead.
 
 ## Progression and unlocks
 
@@ -86,6 +91,8 @@ You planted winter wheat in the autumn and trusted the winter. But this winter i
 - The meter has a numeric readout, not only a bar.
 - Reduced motion: the projection segment appears statically; the flag flip is a text swap.
 - Plain copy for "vernalization" ("winter chilling some crops need before they can head") on first use.
+- At 360 px the recovery dialog stacks the cost and window lines with no horizontal overflow; the meter's numeric readout stays visible above the bar; the buttons are 44 px.
+- Axe reports no serious or critical violations with the recovery dialog open; the chilling meter's name is "640 of 900 chilling hours, not satisfied", matching the visible text.
 
 ## Player mental model and learnability
 
@@ -101,6 +108,8 @@ You planted winter wheat in the autumn and trusted the winter. But this winter i
 - **The projection is read as a certainty** - prevention: always a range with "may still be met if a cold spell comes"; recovery: the updated projection each week.
 - **A failed winter is hidden until harvest** - prevention: the locked stage and the alert appear well before the window closes; recovery: the recovery verbs stay available.
 - **The haircut is missed at harvest** - prevention: its own line in the harvest preview; recovery: the summary attribution.
+- **The switch is made after the spring window closed** - prevention: the switch option is disabled with "window closed on day 140"; recovery: the wait or harvest path stays offered.
+- **The replant cost is double-charged** - prevention: the old stand is retired first and the receipt reconciles the seed cost; recovery: the journal receipt.
 
 ## Emotional experience and pacing
 
@@ -133,6 +142,11 @@ You planted winter wheat in the autumn and trusted the winter. But this winter i
 - [ ] A locked jointing or heading stage names the chilling gate and the hours remaining.
 - [ ] The chilling projection is shown as an estimate with a range, or as unavailable when the forecast does not cover it.
 - [ ] The winter-survival haircut appears in the harvest preview and the final result.
+- [ ] No raw field or crop id appears; the field and seed are pickers with cost and window beside them.
+- [ ] The recovery review shows the seed cost, days left and the expected outcome as a range before the commitment.
+- [ ] A locked stage names the chilling gate and the hours remaining, and warm skipped days are struck through with a reason.
+- [ ] The harvest preview shows the winter-survival haircut as its own line, and the projection shows a range or an honest unavailable state.
+- [ ] A test names the warm-day skip and asserts the chilling count does not rise.
 
 ## Core dependencies (out of scope)
 

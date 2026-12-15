@@ -1798,14 +1798,7 @@ export function assertLandEnterpriseState(state: FarmState): void {
   }
 }
 
-/**
- * Validates the persisted program application keys and fund balances.
- * Purpose: a malformed or duplicated application key, or a negative/NaN fund
- * value, silently changes CRP, disaster-pool and credit behaviour, so it must
- * fail at the state boundary. Owner: state invariants; Sync: fund values are
- * cents, sequences and share percentages, so they are checked finite and
- * non-negative rather than forced to integers.
- */
+/** Validates the persisted program application keys and fund balances: a malformed or duplicated application key, or a negative/NaN fund value, silently changes CRP, disaster-pool and credit behaviour, so it must fail at the state boundary. Fund values are cents, sequences and share percentages, checked finite and non-negative rather than forced to integers. */
 export function assertProgramsState(state: FarmState): void {
   const programs = state.programsState;
   if (programs === undefined) return;

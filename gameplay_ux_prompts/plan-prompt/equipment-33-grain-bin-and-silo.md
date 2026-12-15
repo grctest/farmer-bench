@@ -44,6 +44,10 @@ You are the grain keeper: deciding what goes in which bin, watching moisture and
 | Protect from flood | Structure card | Protection action | Reduced flood exposure |
 | Sell structure | Structure card → Sell | Sale type | Proceeds after fees |
 
+- **Control specificity:** Fill bin is a destination picker showing each bin's free bushels, moisture and prep days remaining, with incompatible bins disabled and the reason written out; Enter bin is a gate checklist, not a single confirm, pairing each gate with its fix.
+- **Bounds, units, defaults:** bushels default to the lot's full weight and clamp to free capacity with the shortfall shown; aeration duration is bounded and unit-labelled in hours; temperature and moisture are read-only with °C and %.
+- **Picker over id:** lot, destination bin, inspector and sale outlet are chosen by name with their state; no bin or lot id is typed.
+
 ## Screens and panels
 
 - **Storage overview:** one card per structure with name, capacity used/total, moisture, temperature, days held, prep freshness, condition, and a status chip (Healthy / Watch / Heating / Failed).
@@ -63,6 +67,8 @@ You are the grain keeper: deciding what goes in which bin, watching moisture and
 - **Entry refusal:** "Entry blocked: oxygen 18.2% (needs 19.5%+). Ventilate first." / "A standby observer and harness are required."
 - **Grade:** stored lots show days stored and projected grade; a badly stored lot visibly sells for less.
 - **Storm/flood:** condition and damage change with an alert and a protection shortcut.
+- **In-dialog receipt:** after a fill, draw or entry attempt the dialog keeps a receipt - bin, bushels before/after, moisture, prep badge, grade and shrink, plus cash if sold - with "Do another bin" and "Inspect".
+- **The deal is visible before commitment:** the fill dialog shows the destination's free bushels after the load, the moisture gap, the mixing warning and the spoilage multiplier before the grain moves.
 
 ## Progression and unlocks
 
@@ -98,6 +104,8 @@ You are the grain keeper: deciding what goes in which bin, watching moisture and
 - Charts have text summaries and a data table.
 - Reduced motion on gauges.
 - Screen-reader labels on the fill gauge and trend chart.
+- At 360 px the fill dialog and safety checklist stack in one column with no horizontal overflow; every gate keeps its red/green state as a word plus icon.
+- Accessible names match visible content ("Silo 2: 640 of 1,000 bu") and axe reports no serious or critical violations with the safety dialog open; gate checkboxes and the fill slider are 44 px targets.
 
 ## Player mental model and learnability
 
@@ -113,6 +121,8 @@ You are the grain keeper: deciding what goes in which bin, watching moisture and
 - **Assuming a bin is safe because it is full** - prevention: the status chip reads Healthy / Watch / Heating / Failed with the temperature and days held; recovery: aerate or move the grain and watch the nightly line change.
 - **Entering the bin to "check" it** - prevention: the safety dialog lists oxygen, crust, harness and standby observer as separate red/green gates; recovery: the refusal names the failing gate and the fix (ventilate, add an observer).
 - **Trusting the 25 °C heating figure as measured** - prevention: label it an estimate in the bin detail; recovery: show the model value beside the assumed value whenever they differ.
+- **A bin disabled in the picker with no reason** - prevention: every bin stays listed with free bushels and a "full / too wet / mixing" reason; recovery: the dryer or another bin is one click away.
+- **The prep badge read as permanent** - prevention: days remaining and the spoilage multiplier are on the badge; recovery: re-prep is offered from the same card with its cost.
 
 ## Emotional experience and pacing
 
@@ -146,6 +156,11 @@ You are the grain keeper: deciding what goes in which bin, watching moisture and
 - [ ] Repair clears storm damage only at full condition.
 - [ ] Stored grade reaches the sale price.
 - [ ] The AI cockpit can replay a storage year and show losses.
+- [ ] No raw bin or lot id appears; destinations are picked by name with free bushels, moisture and prep state.
+- [ ] Bushels are bounded by free capacity and the shortfall is shown, not silently trimmed.
+- [ ] Every safety gate is a named red/green line with its fix, and entry stays refused until all pass.
+- [ ] The fill and draw dialogs end in a receipt with bushels before/after, shrink and grade.
+- [ ] A test asserts a wet lot into a dry bin raises the mixing warning before the load moves.
 
 ## Core dependencies (out of scope)
 

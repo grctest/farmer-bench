@@ -40,6 +40,9 @@ You run a dairy parlor that hums on schedule. You put a skilled milker on the he
 | Sell milk | Milk room → Sell | lot, buyer | Settlement with quality deductions shown |
 | Train a worker | Worker card → Train | dairy skill | Skill can reach the specialty floor |
 
+- **Milking controls:** the worker field is a picker of milkers with skill, fatigue and availability; `milkings per day` is a bounded 1-3 stepper defaulting from the herd size, and start times are time inputs that show the next window. `Sell milk` uses lot and buyer pickers, never typed ids.
+- **Defaults and bounds:** the milker defaults to the rested hand with the specialty; volume shows `litres` (or gallons per Settings) with the tank fill after, and the sale quantity defaults to the available lot minus any held milk.
+
 ## Screens and panels
 
 - **Dairy parlor card:** milking sessions for today with done/upcoming/missed states, assigned milker chip, tank temperature gauge with a safe zone, and last somatic cell count with a trend arrow.
@@ -55,6 +58,8 @@ You run a dairy parlor that hums on schedule. You put a skilled milker on the he
 - **Warnings:** "Skipping this milking costs yield and raises mastitis risk." "Tank above target: chill now or the load is docked." "Withdrawal active: milk cannot be sold for 2 more days."
 - **After commitment:** a journal line per milking, a tank and volume update, a quality panel delta, and the milk check line with deductions itemized.
 - A missed milking is always shown as missed, never silently skipped.
+- **Deal visible before commitment:** the milking preview keeps hours, cows, expected volume, wage cost, tank temperature after and any quality gate together; the sale preview keeps volume, quality deductions and the net price before `Sell`.
+- **In-dialog receipt:** each milking and each sale ends on a receipt - volume into the tank, temperature, quality delta, money lines - with `Do another` and `Done`; a missed milking's receipt states the yield loss instead of closing silently.
 
 ## Progression and unlocks
 
@@ -86,6 +91,8 @@ You run a dairy parlor that hums on schedule. You put a skilled milker on the he
 - Withdrawal countdowns use both a day number and a date.
 - Reduced motion stops the tank gauge animation; schedule changes are announced in a live region.
 - Milking blocks are large targets and reflow to a vertical list on narrow screens.
+- At 360 px the schedule strip and tank gauge stack with no horizontal overflow, and the hold banner keeps its sell date visible.
+- Axe serious/critical clean on the parlor card; the tank gauge's accessible name is its visible value ("4.1 °C, cold"), and the quality trend arrow has a text alternative.
 
 ## Player mental model and learnability
 
@@ -101,6 +108,8 @@ You run a dairy parlor that hums on schedule. You put a skilled milker on the he
 - **Ignoring a warm tank** - prevention: the gauge warns before the milk spoils; recovery: `Chill` keeps the load.
 - **Assuming the milker is a separate wage band** - prevention: the specialty chip and the worker's normal payroll row; recovery: the parlor card links to the worker.
 - **Missing a milking silently** - prevention: the schedule strip shows a labelled gap; recovery: milk now if the window allows.
+- **A somatic cell count with no reading read as 0** - prevention: `No reading yet` with the next sample date, never 0; recovery: run a sample.
+- **`Milk now` disabled with the reason only in a tooltip** - prevention: the button states `Window closed` or the fatigue reason with the next window time; recovery: `Adjust schedule`.
 
 ## Emotional experience and pacing
 
@@ -129,6 +138,11 @@ You run a dairy parlor that hums on schedule. You put a skilled milker on the he
 - [ ] Tank temperature and somatic cell count are visible before the milk check, with their effect explained.
 - [ ] A missed milking is shown as missed and its consequence is recorded.
 - [ ] No screen invents a separate milker wage band.
+- [ ] An unread somatic cell count shows `No reading yet`, never 0, and every volume and temperature carries its unit.
+- [ ] The milking and sale dialogs show volume, tank temperature after, quality deductions and net before confirm, and end in a receipt.
+- [ ] `Milk now` and `Sell milk` are never disabled without a written reason and next action.
+- [ ] Parlor card and dialogs are axe clean, keyboard-complete with Escape and focus return, and overflow-free at 360 px.
+- [ ] A test names the behaviour: withdrawal blocks the sale with the release date, and a missed milking is shown as missed with its consequence.
 
 ## Core dependencies (out of scope)
 

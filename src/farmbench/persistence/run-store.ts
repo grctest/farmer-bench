@@ -2,6 +2,7 @@
 import { Database } from 'bun:sqlite';
 import { TICKS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { canonicalStringify, sha256HexUtf8 } from '../core/canonical.ts';
+import { errorMessage } from '../core/errors.ts';
 import { PHASES } from '../engine/clock.ts';
 import {
   type FarmOutcome,
@@ -9,9 +10,10 @@ import {
   scoreFarmRun,
 } from '../engine/scoring.ts';
 import type { GridSnapshotRecord } from '../engine/spatial/grid-tick.ts';
+import { assertStateInvariants } from '../engine/state/invariants.ts';
 import type { EventState, FarmState } from '../engine/state/types.ts';
 import { readLatestGridSnapshots } from './grid-snapshots.ts';
-import { MIGRATIONS } from './migrations.ts';
+import { assertMigrationSequence, MIGRATIONS } from './migrations.ts';
 import {
   decodeJsonArtifact,
   PersistedDataError,
@@ -312,6 +314,9 @@ export function openRunStore(
     if (readonly) {
       assertCurrentSchema(db);
     } else {
+      // Reject an unsupported future schema before any pragma mutates the file
+      // (journal_mode rewrites the header and creates -wal/-shm side files).
+      assertSupportedSchemaVersion(db);
       db.exec('PRAGMA journal_mode = WAL;');
       db.exec('PRAGMA synchronous = FULL;');
       migrate(db);
@@ -834,39 +839,52 @@ export function openRunStore(
 
 /** Applies each missing schema migration and updates the database version transactionally. */
 function migrate(db: Database): void {
+  assertMigrationSequence();
+  const version = readSchemaVersion(db);
+  assertSupportedSchemaVersion(db);
+
+  for (const [index, migration] of MIGRATIONS.entries()) {
+    if (migration.version <= version) continue;
+    if (migration.version === 3) {
+      db.transaction(() => {
+        backfillNormalizedRecords(db);
+        db.exec(`PRAGMA user_version = ${index + 1}`);
+      })();
+    } else if (migration.version === 5) {
+      db.transaction(() => {
+        db.exec(migration.sql);
+        backfillStateHashes(db);
+        db.exec(`PRAGMA user_version = ${index + 1}`);
+      })();
+    } else if (migration.version === 8) {
+      db.transaction(() => {
+        db.exec(migration.sql);
+        backfillOpeningStates(db);
+        db.exec(`PRAGMA user_version = ${index + 1}`);
+      })();
+    } else if (migration.version === 10) {
+      db.transaction(() => {
+        db.exec(migration.sql);
+        backfillRowHashes(db);
+        db.exec(`PRAGMA user_version = ${index + 1}`);
+      })();
+    } else {
+      db.transaction(() => {
+        db.exec(migration.sql);
+        db.exec(`PRAGMA user_version = ${index + 1}`);
+      })();
+    }
+  }
+}
+
+/** Rejects a store written by a newer build before any write-side pragma runs. */
+function assertSupportedSchemaVersion(db: Database): void {
   const version = readSchemaVersion(db);
   const latestVersion = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
   if (version > latestVersion) {
     throw new RangeError(
       `run store schema ${version} is newer than supported schema ${latestVersion}`,
     );
-  }
-
-  for (const migration of MIGRATIONS) {
-    if (migration.version <= version) continue;
-    if (migration.version === 3) {
-      db.transaction(() => {
-        backfillNormalizedRecords(db);
-        db.exec(`PRAGMA user_version = ${migration.version}`);
-      })();
-    } else if (migration.version === 5) {
-      db.transaction(() => {
-        db.exec(migration.sql);
-        backfillStateHashes(db);
-        db.exec(`PRAGMA user_version = ${migration.version}`);
-      })();
-    } else if (migration.version === 8) {
-      db.transaction(() => {
-        db.exec(migration.sql);
-        backfillOpeningStates(db);
-        db.exec(`PRAGMA user_version = ${migration.version}`);
-      })();
-    } else {
-      db.transaction(() => {
-        db.exec(migration.sql);
-        db.exec(`PRAGMA user_version = ${migration.version}`);
-      })();
-    }
   }
 }
 
@@ -890,9 +908,10 @@ function readEventEvidenceWithSeqImpl(
   db: Database,
   runId: string,
 ): readonly EventEvidenceWithSeq[] {
+  // events is keyed by (run_id, event_id); rowid supplies the commit order.
   const rows = statementsFor(db)
     .get(
-      'SELECT id, payload_json, row_hash FROM events WHERE run_id = ? ORDER BY id',
+      'SELECT rowid AS id, payload_json, row_hash FROM events WHERE run_id = ? ORDER BY rowid',
     )
     .all(runId) as {
     id: number;
@@ -902,14 +921,18 @@ function readEventEvidenceWithSeqImpl(
   return rows.map((row) => {
     const decoded = decodeJsonArtifact(row.payload_json, `event ${row.id}`);
     const stored = row.row_hash ?? null;
-    if (stored !== null) {
-      const recomputed = sha256HexUtf8(canonicalStringify(decoded));
-      if (stored !== recomputed) {
-        throw new PersistedDataError(
-          'ROW_HASH_MISMATCH',
-          `event ${row.id} payload does not match its stored digest`,
-        );
-      }
+    if (stored === null) {
+      throw new PersistedDataError(
+        'ROW_HASH_MISMATCH',
+        `event ${row.id} has no stored digest`,
+      );
+    }
+    const recomputed = sha256HexUtf8(canonicalStringify(decoded));
+    if (stored !== recomputed) {
+      throw new PersistedDataError(
+        'ROW_HASH_MISMATCH',
+        `event ${row.id} payload does not match its stored digest`,
+      );
     }
     return { seq: row.id, event: decoded as EventState };
   });
@@ -948,10 +971,12 @@ function readOpeningStateImpl(db: Database, runId: string): FarmState | null {
  *
  * A legacy store whose opening snapshot was already pruned must fail closed
  * when scored; inventing a later opening would silently change NAV/profit.
+ * Each candidate is invariant-checked before it is blessed as the opening, so
+ * a shape-accepted but invalid legacy snapshot aborts the migration.
  */
 function backfillOpeningStates(db: Database): void {
   const read = db.prepare(`
-    SELECT snapshot.run_id, snapshot.state_json, snapshot.state_hash
+    SELECT snapshot.run_id, snapshot.id, snapshot.state_json, snapshot.state_hash
     FROM state_snapshot AS snapshot
     JOIN (
       SELECT run_id, MIN(id) AS first_id
@@ -959,7 +984,12 @@ function backfillOpeningStates(db: Database): void {
       GROUP BY run_id
     ) AS first ON first.first_id = snapshot.id
   `);
-  let rows: { run_id: string; state_json: string; state_hash: string | null }[];
+  let rows: {
+    run_id: string;
+    id: number;
+    state_json: string;
+    state_hash: string | null;
+  }[];
   try {
     rows = read.all() as typeof rows;
   } finally {
@@ -971,9 +1001,10 @@ function backfillOpeningStates(db: Database): void {
   try {
     for (const row of rows) {
       const state = parsePersistedState(
-        decodeJsonArtifact(row.state_json, 'opening state snapshot'),
+        decodeJsonArtifact(row.state_json, `snapshot ${row.id}`),
       );
       if (state.clock.ticks !== 0) continue;
+      assertLegacyInvariants(state, row.id);
       const stateJson = canonicalStringify(state);
       const stateHash = sha256HexUtf8(stateJson);
       insert.run(row.run_id, stateJson, stateHash, new Date().toISOString());
@@ -983,7 +1014,11 @@ function backfillOpeningStates(db: Database): void {
   }
 }
 
-/** Migration v5: computes the stored state hash for existing snapshots. */
+/** Migration v5: computes the stored state hash for existing snapshots.
+ *
+ * Every row is invariant-checked first: hashing a shape-accepted but invalid
+ * state would make the tampered legacy row indistinguishable from real data.
+ */
 function backfillStateHashes(db: Database): void {
   const read = db.prepare(
     'SELECT id, state_json FROM state_snapshot WHERE state_hash IS NULL',
@@ -1000,12 +1035,55 @@ function backfillStateHashes(db: Database): void {
   try {
     for (const row of rows) {
       const state = parsePersistedState(
-        decodeJsonArtifact(row.state_json, 'state snapshot'),
+        decodeJsonArtifact(row.state_json, `snapshot ${row.id}`),
       );
+      assertLegacyInvariants(state, row.id);
       update.run(sha256HexUtf8(canonicalStringify(state)), row.id);
     }
   } finally {
     update.finalize();
+  }
+}
+
+/** Enforces the full invariant hub on a legacy snapshot, naming its id. */
+function assertLegacyInvariants(state: FarmState, snapshotId: number): void {
+  try {
+    assertStateInvariants(state);
+  } catch (error) {
+    throw new PersistedDataError(
+      'INVALID_PERSISTED_DATA',
+      `snapshot ${snapshotId} fails state invariants: ${errorMessage(error)}`,
+    );
+  }
+}
+
+/** Migration v10: digests ledger/event rows written before row hashes existed.
+ *
+ * Runs in the same transaction as the v10 column additions, so after it every
+ * historical row carries a digest and a NULL row_hash means tampering.
+ */
+function backfillRowHashes(db: Database): void {
+  for (const table of ['ledger', 'events'] as const) {
+    const read = db.prepare(
+      `SELECT rowid AS row_id, payload_json FROM ${table} WHERE row_hash IS NULL`,
+    );
+    let rows: { row_id: number; payload_json: string }[];
+    try {
+      rows = read.all() as typeof rows;
+    } finally {
+      read.finalize();
+    }
+    const update = db.prepare(
+      `UPDATE ${table} SET row_hash = ? WHERE rowid = ?`,
+    );
+    try {
+      for (const row of rows) {
+        const decoded = decodeJsonArtifact(row.payload_json, `${table} row`);
+        update.run(sha256HexUtf8(canonicalStringify(decoded)), row.row_id);
+      }
+    } finally {
+      update.finalize();
+    }
   }
 }
 

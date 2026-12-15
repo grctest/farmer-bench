@@ -42,6 +42,10 @@ You are a stockperson with a yard, a race, a scale and a dog. Your best days are
 | Track condition | Muster > Condition | Start or stop | Begins or ends a body-condition series |
 | Service power | Muster > Fridge | Generator, repair | Restores the fridge; the warming history stays visible |
 
+- **Book a session:** herd and kind are pickers; the day is bounded to the open window and defaults to the next muster day; the price is shown before it posts, and the dialog states whether it creates a work order or only a muster record.
+- **Drench:** the product is a picker with approval, withdrawal and dose basis on the row; the FEC reading is read-only from the record, and "skip" is a first-class choice beside "drench".
+- **Weigh:** the scale readout is read-only and labelled with the sample size - there is no weight input to type into.
+
 ## Screens and panels
 
 - **Muster header:** herd, head, average weight, condition trend, resistance meter, fridge temperature, efficacy, withdrawal chip.
@@ -59,6 +63,8 @@ You are a stockperson with a yard, a race, a scale and a dog. Your best days are
 - **After commitment:** journal in plain language ("Weighed Mob 3: 62 head, 412 kg average, +8 kg since last session"), inbox with a link to the herd, cash and weight deltas.
 - **Warnings:** weight falling, resistance high, fridge warm, withdrawal active, session overdue.
 - **Never hide:** that a weigh reading is seeded by the engine, that a drench has a withdrawal, or that a booked session did not create a queue entry.
+- **In-dialog receipt:** each session, drench and repair ends on a receipt - head, average weight, treatments, withdrawal end, cost and the charge or queue state - with a "Book another".
+- **Deal visible before commitment:** the drench card shows FEC, product, withdrawal and resistance before/after; the session dialog shows price, due day and whether it will queue before the money posts.
 
 ## Progression and unlocks
 
@@ -91,6 +97,8 @@ You are a stockperson with a yard, a race, a scale and a dog. Your best days are
 - The weight and condition series have text summaries and table toggles.
 - Reduced motion removes the scale count-up; the settled weight appears at once.
 - 8th-grade copy; FEC, EPG, resistance, withdrawal, efficacy and BCS are explained on first use.
+- At 360 px the session queue, drench decision and fridge card stack without horizontal overflow; buttons and steppers keep 44 px targets, and axe reports no serious/critical violations with the drench dialog open.
+- The resistance meter, fridge state and withdrawal chip read as words and numbers in the accessible name, not only an icon or colour.
 
 ## Player mental model and learnability
 
@@ -107,6 +115,8 @@ You are a stockperson with a yard, a race, a scale and a dog. Your best days are
 - **A booked session that charges but does not queue is invisible** - prevention: the session card shows both the charge and the queue state; recovery: retry or cancel with a support link.
 - **The fridge looks fine without a real reading** - prevention: the fridge card labels its source and says "not measured" when there is no sensor; recovery: install or service.
 - **Trust risk - resistance rises silently** - prevention: every drench shows the resistance before and after; recovery: the resistance chart and product suggestions.
+- **A charged session with no queue entry is hidden** - prevention: the card shows both the charge and the queue state, "charged, not queued"; recovery: retry or cancel with a support link.
+- **The fridge reads as healthy with no sensor** - prevention: "not measured" with the source named; recovery: install or service.
 
 ## Emotional experience and pacing
 
@@ -141,6 +151,11 @@ You are a stockperson with a yard, a race, a scale and a dog. Your best days are
 - [ ] The fridge shows temperature, excursion time, efficacy and the power action.
 - [ ] A charge without a queued session is surfaced, not hidden.
 - [ ] Withdrawal propagates to every sale outlet.
+- [ ] Herds, session kinds and products are pickers; no raw id or tool name appears on the Muster Yard.
+- [ ] Session day is bounded and the price is shown before booking, and the card states whether it queues a work order.
+- [ ] The weigh average is engine-provided and read-only, labelled with the sample size - no weight input.
+- [ ] A drench shows FEC evidence (or "blind"), withdrawal and resistance before/after, and a charge without a queued session is surfaced.
+- [ ] At 360 px there is no horizontal overflow, axe is clean for serious/critical, and a test names the charge-without-queue surface.
 
 ## Core dependencies (out of scope)
 

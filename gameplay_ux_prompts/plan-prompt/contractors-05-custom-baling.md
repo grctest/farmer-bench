@@ -41,6 +41,7 @@ The hay is down and the sky is deciding what to do next. You bring in a baling c
 | Cancel | Contract card | Confirmation | 25% penalty, standing drop, crew-days released |
 | Delay baling | Field card | - | Keeps the swath growing; warns about rain and over-curing |
 | View bale report | Completion card | Bale | Quality, moisture and spoilage detail |
+| Book a baling week | Booking wizard | Field: cut-field picker (name, acres, moisture); acres: integer, 1 to the field's size, prefilled; week: defaulted to the first with crew-days; offer: $/acre, prefilled at the quote | Review repeats the moisture band and "the crew bales what's there" beside the total; a wet-swath booking keeps the warning on the receipt |
 
 ## Screens and panels
 
@@ -58,6 +59,8 @@ The hay is down and the sky is deciding what to do next. You bring in a baling c
 - **After baling:** the report shows bales and quality. A wet-swath booking can produce spoiled bales; the UI explains why rather than hiding it.
 - **Never:** a paid booking silently creating perfect dry hay. If the engine produces feed, the quality must be derived from moisture and weather that the player could see.
 - Hedging: the price strip shows when a week is expensive because many farms are baling; no amount of money changes the crew's capacity.
+- **In-dialog receipt:** booking ends in the dialog with week, acres, crew-days, rate, total, penalty and "curing risk stays with you", plus "Book another field" and "Done"; it stays until dismissed. The bale report opens as the settlement receipt in the same shell, never as a toast.
+- The Review step shows the deal beside Confirm (acres x rate = total, cash after, 25% penalty) together with the moisture reading it is based on - or "moisture not measured" when there is none.
 
 ## Progression and unlocks
 
@@ -91,6 +94,8 @@ The hay is down and the sky is deciding what to do next. You bring in a baling c
 - Money is shown in dollars with cents; bale counts and acres are integers.
 - Reduced motion removes drifting clouds and shimmer; the forecast stays readable as text.
 - The bale report can be opened from both the journal and Holdings, so no one has to hunt.
+- At 360 px the quote strip becomes per-week cards with no horizontal overflow, and "Book this week" keeps a 44 px target.
+- Axe is clean for serious/critical; the moisture dial's accessible name carries the same value as the visible label ("Moisture 28% - may spoil"), and no button is named by a service id.
 
 ## Player mental model and learnability
 
@@ -106,6 +111,8 @@ The hay is down and the sky is deciding what to do next. You bring in a baling c
 - **Assuming rain-damaged hay is ruined with no options** - prevention: the field card turns to "Rain-damaged swath" with re-curing or bale-anyway choices; recovery: the honest value estimate accompanies each option.
 - **Raising the offer to conjure crew-days** - prevention: the quote strip explains that popular weeks are expensive, not more available; recovery: the capacity calendar shows remaining crew-days.
 - **Trusting a cancelled hire to leave bales** - prevention: the cancel dialog states the penalty and that no bales exist yet; recovery: the contract card and Holdings agree after cancellation.
+- **A missing moisture reading shown as a dry band** - prevention: an unmeasured swath reads "moisture not measured" in a neutral state, never a dry band; recovery: the wizard offers to wait for the next reading or keeps the unmeasured warning on the receipt.
+- **A forecast week shown as certain** - prevention: each week carries a rain probability ("40% rain"), not a settled sun icon; recovery: the swath panel re-checks moisture and forecast before the crew arrives.
 
 ## Emotional experience and pacing
 
@@ -136,6 +143,11 @@ The hay is down and the sky is deciding what to do next. You bring in a baling c
 - [ ] A full week offers the next available week instead of a dead end.
 - [ ] Cancelling previews penalty and standing, then leaves no phantom bales or charge.
 - [ ] The crew quote cannot be raised to manufacture crew-days.
+- [ ] Booking and the bale report each end in an in-dialog receipt; the report is reachable from the receipt, not only a toast.
+- [ ] Acres are bounded to the cut field and prefilled; the week defaults to the first with crew-days; the moisture band or "not measured" is shown before Confirm.
+- [ ] A wet-swath booking keeps the warning on the receipt and the report explains the grade from moisture and weather the player could see.
+- [ ] At 360 px the quote strip has no horizontal overflow, controls meet 44 px, and the wizard is keyboard-complete with Escape and focus return.
+- [ ] Axe is clean for serious/critical, and a test names the no-phantom-bales rule after a cancelled hire.
 
 ## Core dependencies (out of scope)
 

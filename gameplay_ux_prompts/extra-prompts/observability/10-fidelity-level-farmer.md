@@ -43,6 +43,8 @@ You are running the same farm twice - once with a clean view and once with a del
 | Change lens | Session setup | Full / Noisy / Delayed / Missing | Reloads the same seed under another view |
 | Report a mismatch | Popover | - | Files a note when the view contradicts itself |
 
+- The lens is a radio set of exactly the published levels (Full, Noisy, Delayed, Missing), never a typed code; the compare card is picked from the cards on screen, and "show raw values" is an expert toggle that defaults to off and resets each session.
+
 ## Screens and panels
 
 - **Fidelity badge:** "Noisy view" with an icon and a one-line meaning - "numbers wobble, the farm does not".
@@ -62,6 +64,8 @@ You are running the same farm twice - once with a clean view and once with a del
 - **Missing:** totals on the remaining cards still reconcile, and a hidden slice never becomes a zero.
 - **Never hide:** the lens itself, a hidden slice, a delayed date, or the fact that settlement is unaffected.
 - **Trust:** the player can always reach the Full view for comparison, and the settlement receipt is identical across lenses.
+- **Deal labelled:** the preview's cost line carries "from the true state - same under every lens", so the player never wonders whether the Noisy view changed the price.
+- **Receipt:** every action under a lens ends in the normal receipt, and the compare drawer can show the Full receipt beside it; the two must match line for line, and any difference is marked as a finding.
 
 ## Progression and unlocks
 
@@ -89,6 +93,8 @@ Crew and automation behave identically under every lens - the same assignments, 
 - Perturbed numbers keep units and tabular figures.
 - Reduced motion removes the compare highlight animation.
 - "Fidelity" is explained as "how clear this view is" on first use.
+- At 360 px the popover and compare drawer are single-column with no horizontal overflow (the two compare columns stack), and every control keeps a 44 px target.
+- Axe is clean (no serious/critical) with the compare drawer open; the badge's accessible name is "View fidelity: Noisy" and matches the visible label.
 
 ## Player mental model and learnability
 
@@ -104,6 +110,8 @@ Crew and automation behave identically under every lens - the same assignments, 
 - **A delayed feed is read as current** - prevention: the header states the feed's day and every row carries its date; recovery: the compare drawer.
 - **A missing slice becomes a silent zero** - prevention: the card says "hidden in this view"; recovery: switch to Full.
 - **Trust risk: the player believes the lens changed the farm** - prevention: the popover's "never changes" list and the identical settlement receipt; recovery: the receipt comparison.
+- **Raw values become the default reading** - prevention: raw values are an expert toggle with a persistent "raw" marker on every revealed number; recovery: toggling off restores the lens.
+- **The compare drawer hides which column is which on a phone** - prevention: each column keeps its lens name as a sticky header when stacked; recovery: changed rows are labelled "Noisy" / "Full" inline.
 
 ## Emotional experience and pacing
 
@@ -136,6 +144,11 @@ Crew and automation behave identically under every lens - the same assignments, 
 - [ ] A missing view never desyncs totals, counts or derived fields.
 - [ ] An action under any lens settles against the same underlying state as Full.
 - [ ] The compare drawer shows the same card under the current lens and Full.
+- [ ] The lens is chosen from the published radio set, and every affected surface names the current lens.
+- [ ] The preview's cost line is labelled as coming from the true state and is identical under every lens.
+- [ ] Each action under a lens ends in a receipt, and the compare drawer can show the Full receipt beside it.
+- [ ] At 360 px the popover and the stacked compare drawer have no horizontal overflow and controls keep 44 px targets.
+- [ ] Axe reports no serious or critical violations with the compare drawer open; the badge's name matches its visible label.
 
 ## Core dependencies (out of scope)
 

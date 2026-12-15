@@ -1344,14 +1344,7 @@ function seedDeliveryPending(state: FarmState, productId: string): boolean {
   );
 }
 
-/**
- * Canonical crops-only, multi-field lifecycle driver.
- *
- * Splits the starting field into two parcels, removes livestock, and runs the
- * catalog corn/soybean/oats planting windows through public tools. It is a
- * strict crops-only regression/calibration driver, not a leaderboard
- * baseline.
- */
+/** Canonical crops-only, multi-field lifecycle driver: splits the starting field into two parcels, removes livestock, and runs the catalog corn/soybean/oats planting windows through public tools. Strict crops-only regression/calibration driver, never a leaderboard baseline. */
 async function runCropsOnlyDriver(
   driverId: LifecycleDriverId,
   seed: string,

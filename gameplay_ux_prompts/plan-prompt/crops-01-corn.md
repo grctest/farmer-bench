@@ -44,6 +44,10 @@ The student feels like a first-year row-crop farmer who can read a cornfield: pi
 | Dry or store | Storage tab → Bin / Dryer | Bin, batch, target moisture | Cost, safe-storage band and spoilage risk |
 | Sell | Market desk → Sell corn | Channel, lot, timing | Settlement ticket with grade, shrink and net check |
 
+- **Planting form controls:** variety is a select of the available hybrids with maturity and trait notes; population is a bounded integer (seeds/ac, min/max from the hybrid) defaulted to the recommended rate; depth is a bounded number in cm with a step; the seedbed check is a read-only gate, not an input.
+- **Pickers over ids:** field, bin, buyer and lot are pickers labelled with crop, acres, fill level or channel; a lot id appears only beside the product in a hover title.
+- **Units:** every number carries its unit (bu/ac, lb/ac, °C, mm, %, $/bu, acres) and the settings toggle changes the display unit without changing the value.
+
 ## Screens and panels
 
 - **Corn crop guide.** A hero card with a season ribbon (planting window, optimum band, final planting day, harvest window), "This crop likes / struggles with" soil and weather chips, a rotation-memory explainer, and a "What can go wrong" checklist linking to scouting.
@@ -63,6 +67,8 @@ The student feels like a first-year row-crop farmer who can read a cornfield: pi
 - Every stress chip expands into a short "why" card with the stage, the weather or soil cause and the mitigation.
 - Spoilage, shrink and grade loss must always show as bushels and dollars, not an unexplained lower sale price.
 - Pollinator adjacency is a visible warning before a flowering spray, not a post-hoc fine.
+- **Planting receipt:** a planting ends in an in-dialog receipt - seed, fertilizer and lime cost, the machine and crew used, the date planted against the window, and the projected insurance deadline - with "View field" and "Done".
+- **Deal before commitment:** the planting dialog lays out seed, fertilizer, lime, machine and crew cost, cash after, the window position and the soil-temperature gate before the Confirm button is enabled.
 
 ## Progression and unlocks
 
@@ -95,6 +101,9 @@ The student feels like a first-year row-crop farmer who can read a cornfield: pi
 - The stage timeline and weather ribbon honor reduced-motion settings; no essential information is carried only by an animation.
 - Numbers use grouped thousands and a consistent cents format; every price shows the unit.
 - Plain-language mode replaces agronomic jargon with a short definition on first use.
+- The plant → tend → harvest → store → sell path is fully keyboard operable: each dialog opens focused on its first field, traps focus, closes on Escape with a discard guard and returns focus to the field card.
+- At 360 px the field card, planting dialog and bin workspace stack in one column with no horizontal overflow; stepper and +/- controls meet the 44 px target and the stage timeline scrolls as a labelled region.
+- Axe reports no serious or critical violations with the planting dialog and the grain ticket open; "Plant", "Harvest" and "Sell" match their visible labels.
 
 ## Player mental model and learnability
 
@@ -110,6 +119,8 @@ The student feels like a first-year row-crop farmer who can read a cornfield: pi
 - **Committing a field without seeing the rotation penalty** - prevention: the rotation-fit hint sits beside the picker; recovery: the preview shows the penalty in bushels and dollars and can be cancelled.
 - **Losing the planting form after a rejection** - prevention: validate inline; recovery: keep every value and link the error to the field.
 - **Trusting a yield band as settled** - prevention: every projection is marked "estimate" and the graded ticket is visually separate; recovery: the journal places estimate beside actual.
+- **A moisture or price with no unit** - prevention: every gauge and ticket value carries its unit and the band it sits in; recovery: the "how this price was built" expander shows each term with its unit.
+- **A planting form trapped after a rejection:** prevention: the dialog keeps every value and validates inline; recovery: the error links back to the field and the player can fix or cancel without losing the draft.
 
 ## Emotional experience and pacing
 
@@ -142,6 +153,11 @@ The student feels like a first-year row-crop farmer who can read a cornfield: pi
 - [ ] A rejected or unsellable lot has a defined next action and never turns into unexplained cash.
 - [ ] A flowering spray beside hives shows the hazard before the player confirms.
 - [ ] Replaying the same season reproduces the same rotation penalty and the same storage outcome for the same choices.
+- [ ] No raw tool name, lot id or JSON appears on the field card or the grain ticket; ids live only in hover titles.
+- [ ] The planting dialog's inputs are bounded, unit-labelled and defaulted, and the soil-temperature gate is shown before Confirm.
+- [ ] Every number on the harvest panel and market desk is unit-labelled, and every projection is marked as an estimate.
+- [ ] Planting and selling each end in an in-dialog receipt, not a toast.
+- [ ] A 360 px render of the planting dialog has no horizontal overflow, and axe reports no serious or critical violations.
 
 ## Core dependencies (out of scope)
 

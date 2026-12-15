@@ -1,15 +1,7 @@
 /**
- * T8 upkeep comparator (observer only).
- *
- * Compares two upkeep ledgers through the consumed upkeep.ts maths
- * (never re-implemented here): per-category debt totals, coarse levels,
- * and a single total-divergence scalar.
- *
- * Formula:
- *   totalsA = upkeepDebtByCategory(a); totalsB = upkeepDebtByCategory(b)
- *   delta[cat] = totalsA[cat] - totalsB[cat]
- *   totalDivergence = sum |delta[cat]| (debt points)
- *   levelChanged[cat] = upkeepDebtLevel(totalsA[cat]) !== upkeepDebtLevel(totalsB[cat])
+ * Upkeep comparator (observer only): compares two upkeep ledgers through the
+ * consumed `upkeep.ts` maths, never re-implemented here, reporting per-category
+ * debt deltas, coarse levels and a single total-divergence scalar.
  */
 import {
   UPKEEP_CATEGORIES,

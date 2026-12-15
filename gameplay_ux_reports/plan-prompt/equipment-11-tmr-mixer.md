@@ -4,105 +4,115 @@
 
 ## Verdict
 
-**Partially supported** - `mix_tmr` is a real engine tool, the herd page lists ration records and the wagon appears in the equipment dossier, but there is no Ration Builder, balance meter, component inventory chips or milk-response card, and the tool is buried in More tools.
+**Partially supported** - `mix_tmr` is a real engine tool with four component inputs, a machine gate and a persisted ration composition, and the herd Ration card already shows completeness, the missing components, the switch-penalty clock and the mixer-calibration debit; but there is no Ration Builder, balance meter, feed-inventory chips or milk-response card, and the mixing verb exists only in the raw tool list.
 
 ## What the prompt asks for
 
-- Make a complete ration a satisfying recipe: four components, visible proportions, a clear mix order and an obvious balanced state.
-- Teach that omissions cost milk and health, and that a partial ration is not a cheap ration.
-- Make feed inventory, wagon fuel and batch capacity visible before the player commits.
-- Make the dairy response legible: milk, components, SCC and health move because of the ration.
-- Fold wagon condition, service, breakdown and winter lay-up into the same feeding ritual.
-- Keep every mix traceable in records with its cost and outcome.
-- Provide a morning Feed card, Ration Builder, Feed-short recovery card, milk-response card, wagon detail, shop compare and mix log.
-- Support a crew feeding duty, a standing feeding plan, an auto-feeder handoff and day-by-day review in the AI cockpit.
+- A complete ration as a satisfying recipe: four components, visible proportions, a mix order, and an obvious "balanced" state.
+- Omissions shown as real milk and health costs - a partial ration is not a cheap ration.
+- Feed inventory, wagon fuel and batch capacity visible before committing.
+- The dairy response made legible: milk, components, SCC and health move because of the ration.
+- Wagon condition, service, breakdown and winter lay-up kept in the same feeding ritual.
+- Every mix traceable in records with its cost and outcome.
+- Guided Farm: a Feed the herd card, Ration Builder dialog, Feed-short recovery card and milk-response card.
+- Manual: component rows in a mix work order, feed-inventory panel, wagon status, calibration, repair and lay-up.
+- AI cockpit: a feeding job view with the chosen ration, amounts, mix order, yard conditions, expected versus actual milk response, and every rejection with its reason.
+- Failure recovery for missing components, empty feed or diesel, mud/frozen pads, broken wagon, cold start, rejected repair, and retries without double charges.
+- A crew feeding duty, a standing feeding plan, and an auto-feeder handoff, all logged.
+- Accessibility: keyboard steppers and mix-order controls, text-plus-icon balance meter, reduced motion, units, 360 px layout, axe-clean builder.
+- Playability: Mix disabled while incomplete with the reason visible, and a receipt with a do-another action.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Feed card / feed the herd | partial | yes | partial | `Feed a herd` maps to `manage_livestock action=feed` (`action-catalog.ts:214-225`); AI calls are listed in the transcript (`RunDetail.tsx:597-630`) |
-| Build a four-component TMR ration | no | partial | no | `mix_tmr` accepts hay/silage/grain/mineral lot ids and kg (`inputs.ts:610-700`) but has no catalog definition, so it only appears as a specialist tool (`action-catalog.ts:1250-1264`) |
-| Balance meter / missing-component verdict | no | no | no | The engine validates grain share and component bounds only on submit (`inputs.ts:753-769`); no pre-mix projection exists |
-| Component inventory while building | partial | partial | no | `TurnContext.inventory` aggregates lots (`protocol.ts:1205`; `observation.ts:1082-1117`); the herd Feed tab shows ration records and reserves (`animals-desk.tsx:701-710`); no chips in the form |
-| Mix order and batch size | no | no | no | The form lists flat lot/kg keys in schema order (`inputs.ts:624-655`) |
-| Preview feed, diesel, hours, cost, milk delta | partial | partial | no | Generic engine preview lists sections and primitive details (`action-dialog.tsx:249-382`; `protocol.ts:1240-1248`); fuel and wear post in the handler (`inputs.ts:614-615`) |
-| Next-day milk response | no | no | no | The Dairy desk shows tank, dump share, product units and health (`dairy-desk.tsx:143-230`); no forecast-versus-actual card |
-| Wagon condition, fuel, calibration | partial | partial | partial | Equipment dossier gauges and tables (`equipment-desk.tsx:758-1039`); `MachineView` carries condition, fuel, hours, service, calibration (`observation.ts:886-980`) |
-| Service / repair / lay-up / resale | partial | partial | no | Workshop and auction sections (`equipment-desk.tsx:1266-1330`); `laidUp` is projected (`observation.ts:975`) |
-| Traceable mix log | partial | partial | partial | Mix composition persists on the tmr-ration lot (`inputs.ts:614-615`); journal is browser-local (`language.ts:117-153`); generic records (`records.ts:178-232`) |
+| Feed card with ration, balance meter, one-tap mix | partial | no | no | Ration card with a completeness progress bar (`animals-desk.tsx:464-562`); Feed suggestion (`suggestions.ts:150-156`); no one-tap mix |
+| Four component rows with inventory chips and kg steppers | no | no | no | Only a ration readout (`herd-plan.ts:1483-1554`); no component rows or steppers |
+| Stacked proportion bar and mix-order list | no | no | no | No proportion visual or order control anywhere; `mix_tmr` takes component lots (`inputs.ts:610-665`) |
+| Balance verdict naming the missing component and its effect | partial | partial | no | "Missing: ..." text (`animals-desk.tsx:535-543`); "Ration incomplete" badge on the herd list (`animals-desk.tsx:2985-2991`); no expected milk/health effect |
+| Mix preview: batch kg, per-cow cost, diesel, hours, milk/health delta | no | partial | no | The generic action dialog previews any action (`action-dialog.tsx:428-510`), but `mix_tmr` is not a curated action and has no summary lines (`action-summary.ts:470-480`) |
+| Next-day milk-response card against the forecast | no | no | no | No milk-response view; the only sparkline is the market close (`market-desk.tsx:299,442`); the 7-day TMR top-dress is stamped engine-side (`registry-livestock.ts:935-995`) |
+| Wagon condition, service, calibration, breakdown, lay-up | partial | partial | no | Generic machine dossier (`equipment-desk.tsx:1355-1400`) and calibration board (`1662-1740`; `machine-dossier.ts:795-880`); the mixer consequence is stated (`machine-dossier.ts:445`); no dairy-specific wagon page |
+| Feed inventory and restock beside the ration | partial | partial | no | Inventory lots appear as generic option labels with quantity (`entity-options.ts:350-374`); no per-component days-of-feed chip |
+| Saved rations per herd stage | no | no | no | No saved-ration UI; the engine can mint a `RATION-...` id from consultation (`consultation.ts:1023-1062`); `rationId` is a raw input (`registry-livestock.ts:678-683`) |
+| Short component queues the job, never a silent partial ration | partial | partial | no | Engine refuses incomplete TMR (`inputs.ts:670-690`); the generic dialog only shows the error, with no restock next step |
+| Mud / frozen-pad warning with "mix anyway" | no | no | no | Engine accepts `padWaterFraction`, `padTemperatureC`, `silageFrozen` (`inputs.ts:650-665`); no UI reads them |
+| Records: mix log with composition, cost, milk delta | partial | partial | no | Generic journal; no mix log |
 
-Legend: yes = a dedicated player-facing surface; partial = reachable through a generic form, list or log; no = absent.
+Legend: yes = the mode exposes the task end to end; partial = an action or readout exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- **No ration recipe surface.** The player gets a long generated form with lot ids and kilograms, not four named rows with inventory chips, a stacked proportion bar and a `Complete - balanced` verdict.
-- **No balance feedback before submit.** The engine rejects a grain share outside 40-85% or a component outside its share bounds (`inputs.ts:753-769`) with `VALIDATION_ERROR`, so the first hint of an unbalanced ration is a failure after filling the form.
-- **Lot fields are free text.** `hayLotId`, `silageLotId`, `grainLotId` and `mineralLotId` are plain string inputs; the generic input control offers no lot options (`action-dialog.tsx:536-549`).
-- **No milk-response attribution.** The Dairy desk shows today's tank and product state (`dairy-desk.tsx:143-195`), but nothing compares the next day's milk to the forecast or links it to the mix.
-- **Condition inputs are bare.** `padWaterFraction`, `padTemperatureC`, `silageFrozen` and `haySoaked` (`input-schema-fallbacks.ts:471-501`) render as plain numbers and booleans with no warning or `mix anyway` explanation.
-- **No wagon page.** Fuel, hours, service and the calibration debit live only in the generic dossier; the mixer is one fleet row.
-- **No saved ration per herd stage.** Every mix is rebuilt from scratch.
-- **No TMR lesson.** The glossary defines TMR (`glossary.ts:199-204`) but the Feed flow never surfaces it.
-- **AI review is shallow.** The cockpit transcript shows that `mix_tmr` was called, not the components, rejections or milk follow-up.
+- The mixing verb is not curated. `action-catalog.ts` offers `feed` (`388-396`) but not `mix_tmr`, so Guided Farm can never compose a ration; the Manual mode can only reach it through the full tool list.
+- The Ration card is read-only. It shows completeness, missing names and a switch clock (`animals-desk.tsx:464-562`; `herd-plan.ts:1502-1554`), but it cannot open a builder or launch a mix.
+- No proportion or order. `rationLines` renders text rows (`herd-plan.ts:1556-1625`); the four components, their shares and the mix order are never drawn.
+- Feed inventory is not contextual. Lots are a flat picker with quantities (`entity-options.ts:350-374`); there is no "hay 42 t, 18 days" chip per component, and no restock action beside it.
+- The wagon is disconnected from the ration. The mixer debit on the card comes from the persisted ration (`herd-plan.ts:1590-1595`), while the wagon's calibration lives on the Equipment desk (`equipment-desk.tsx:1662-1740`); the only dairy link is the raw machine gate in `mix_tmr` (`inputs.ts:795-840`).
+- No outcome preview. Nothing shows diesel (5 L/h catalog), hours, cost per cow, batch total or expected milk/health delta before mixing; the engine knows the fuel and wear (`inputs.ts:965-980`).
+- No milk response. The engine stamps `fedTMRUntilDay` (`registry-livestock.ts:935-995`), but the UI never shows the stamp, its expiry or an actual-versus-forecast comparison.
+- The pad-condition decision is engine-only: wet, frozen or caked feed arguments exist (`inputs.ts:650-665`) but no card explains the penalty or offers "mix anyway".
+- No batch capacity, no saved rations, no mix log.
+- The wagon's catalog capabilities read `construct` (`equipment.json:931`), so the machine's dairy role is not even named in its dossier.
+- AI cockpit has no feeding job view: the trace shows calls and rejections (`decision-trace-panel.tsx:163-230`), not the ration, amounts or milk follow-up.
 
 ## Proposed UX
 
-- **Feed the herd card** on the Dairy desk and herd page: herd size, days of feed on hand, today's ration, last mix outcome and a milk-response sparkline; a missing component is highlighted in the headline.
-- **Ration Builder dialog**: four component rows (hay, silage, cattle-grain, mineral-mix) with inventory chips (`hay 42 t · 18 days`, `mineral-mix 3 days`), kg steppers, a stacked proportion bar, a grain-share gauge marked 40-85%, a mix-order list with move up/down, a batch-size toggle (kg per cow or batch total) and a balance verdict (`Complete - balanced` / `Missing mineral-mix - milk and health will drop`).
-- **Mix preview drawer**: batch weight, components consumed, diesel, mixing hours, cost per cow and batch total side by side, expected milk/health delta marked `est.`, storage used, and a pad/forage-condition warning with a `Mix anyway` choice that records the penalty.
-- **Milk response card** the next day: actual versus forecast, a delta chip and a link back to the mix that caused it.
-- **Wagon asset page**: condition ring, engine hours, service due, calibration status, fuel level, pad/yard badge and an action row for service, repair, lay-up, reactivate and resale.
-- **Saved rations** per herd stage, listed by name in the builder.
-- **Mix log table** with composition, cost, conditions and next-day milk delta.
-- **Primary flow:** Feed card -> balance meter names the short component -> open builder -> adjust components and order -> preview -> Mix (or Save ration) -> next-day milk card.
-- **Labels and modes:** the balance meter and milk delta are projections marked `est.` until the next day settles; units are kg, t, L, h and currency. The Guided builder is `Human + advisor`, the Manual `mix_tmr` form is `Human`, a crew standing plan or auto-feeder handoff is `Hybrid`, and a model-run mix in the AI cockpit is `AI`.
+- **Feed the herd card** (Guided): herd count, days of feed, today's ration as a small stacked bar with a missing-component chip, a milk sparkline and one primary `Mix a batch`, plus `Feed stored ration` as secondary.
+- **Ration Builder dialog:** four rows - hay, silage, grain, mineral-mix - each with an inventory chip ("42 t · 18 days"), a kg stepper bounded by stock and batch capacity, and its share of the bar. The stacked bar closes to 100% with a verdict: "Complete - balanced" or "Missing mineral-mix - milk and health will drop". A mix-order list has move-up/move-down buttons as well as drag.
+- **Preview footer:** batch weight, kg per cow, cost per cow, batch total, diesel, mixing hours and expected milk/health delta, clearly labelled a forecast. A pad-condition badge warns when the yard is muddy or the silage frozen, with `Wait` and an explicit `Mix anyway` that records the penalty.
+- **Mix receipt:** composition, cost, hours and the scheduled milk follow-up, with `Mix another batch`; the same receipt lands in records.
+- **Next-day milk card:** actual versus forecast on the sparkline, a delta chip, and a link back to the mix receipt.
+- **Wagon page:** a role banner ("This wagon mixes the dairy ration"), condition, hours, service, calibration with the ration-output consequence, fuel and lay-up, with a link back to Feed.
+- Primary flow: Feed card -> builder -> components from inventory -> balance verdict -> preview -> Mix -> receipt -> next-day milk card -> restock or adjust.
 
 ## Data and server needs
 
-- Expose feed inventory at lot level (lot id, product, kg, quality, days remaining) in `TurnContext` instead of only product aggregates (`observation.ts:1082-1117`).
-- Add a typed `TmrView` to the herd or dairy projection: last mix composition, grain share, calibration debit, frozen-silage/soaked-hay flags, pad water/temperature, batch capacity and expected milk delta.
-- Return typed `mix_tmr` preview details (component consumption, cost, diesel, hours, expected milk/health delta) rather than primitive key/values (`protocol.ts:1240-1248`).
-- Project herd dairy status used by the desks (`scc`, `mastitis`, `milkingsPerDay`, `milkingsToday`) from `observe-views.ts:4694-4705` and `animal-care.ts:2294-2330` into the herd view.
-- Give `mix_tmr` a catalog definition with lot-id aliases so the form can pick real lots (`action-catalog.ts:44-51` pattern; `input-schema-fallbacks.ts:471-501`).
-- Keep the wagon's fuel, hours, condition and calibration in `MachineView` (`observation.ts:886-980`); add batch capacity only if the engine enforces one.
-- Persist the milk-response comparison (forecast at mix time versus settled next-day milk) as a record so the card and log agree.
+- Curate `mix_tmr` in `action-catalog.ts` with component pickers drawn from inventory feed lots and a machine picker filtered to delivered, serviceable `tmr_mixer` rows.
+- Project per-component inventory (product, kg, days at the herd's burn rate) into the builder; `SeedLotView`-style quantity data already exists for inventory lots.
+- Extend `RationView` with component amounts and mix order, not only component names (`protocol.ts:3298-3324`).
+- Add `mix_tmr` summary lines (batch kg, per-cow kg, cost per cow, batch total, diesel, hours, forecast delta) to `action-summary.ts`.
+- Link the ration's `rationOutputDebitPct` to the wagon machine id so the calibration board and the ration card tell one story.
+- Project the milk-response follow-up: the TMR top-dress stamp and its expiry, plus milk-test history for the actual-versus-forecast card.
+- Return pad-condition penalties and the missing-component restock step in structured form.
 
 ## Accessibility
 
-- The Feed card opens with Enter; component steppers take arrow keys; the mix-order list supports move-up/move-down buttons; Mix is the only primary action.
-- The balance meter uses text and icons, not colour alone (`3 of 4 components`).
-- Reduced motion disables wagon animation and number tweening.
-- Quantities always show units (kg, t, L, h), and per-cow cost is labelled as such beside the batch total.
-- Long ration names wrap rather than truncate; the mix log is a real table with headers.
+- Steppers take arrow keys and typed entry; the mix-order list has move-up/down buttons as well as drag; Tab runs components, order, preview, Mix.
+- The balance meter reads as text ("3 of 4 components"), not colour alone.
+- Reduced motion disables the drum animation and number tweening; the final values are unchanged.
+- Quantities always carry units (kg, t, L, h) and per-cow cost is explicitly labelled.
+- Escape closes the builder with a discard guard when the draft is dirty and returns focus to the Feed card.
+- At 360 px the four rows and the bar stack without horizontal overflow; 44 px targets on steppers and Mix; axe clean with the builder open.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows a dairy herd eats a daily ration, that feed sits in inventory, and that milk responds to what the cows eat.
-- **Likely misconception:** a partial ration is a cheap ration. Missing mineral-mix lowers milk and raises health flags, so the balance meter must name the missing component and its effect before Mix.
+- **Prerequisites:** the student knows a dairy herd eats a daily ration, that feed sits in inventory, and that milk responds to what cows eat.
+- **Likely misconception:** a partial ration is a cheap ration. The verdict must name the missing component and its effect before Mix.
 - **First success:** build the fixed four-ingredient guided ration, mix it, and see the next-day milk card compare actual to forecast.
-- **Teaching order:** the Feed card, the four components, the balance verdict, mix order, cost per cow, then yard conditions and saved rations.
-- **Safe practice:** a short component queues the job with a restock next step and never burns diesel on a silent partial ration; a rejected mix leaves inventory and cash unchanged.
+- **Teaching order:** Feed card -> four components -> balance verdict -> mix order -> cost per cow -> yard conditions and saved rations.
+- **Safe practice:** a short component queues the job with a restock next step and never burns diesel on a silent partial ration; a rejected repair leaves cash and the wagon unchanged.
 
 ## Usability risks
 
-- **Mixing with a missing component** - prevention: the balance verdict reads `Missing mineral-mix - milk and health will drop` beside the Mix button; recovery: a restock shortcut, and the herd keeps its current feed state until the player acts.
-- **Forcing a mix on a muddy or frozen pad** - prevention: a condition warning with the expected penalty and a wait option; recovery: the penalty is recorded in the log and shown afterwards if mixed anyway.
-- **Reading per-cow cost as the batch total** - prevention: per-cow cost is labelled and the batch weight and total sit beside it; recovery: the mix log reconciles cost per mix.
-- **Laying the wagon up and forgetting to reactivate (trust)** - prevention: the wagon shows `laid up` and unavailable until reactivated; recovery: the Feed card flags the herd unfed and links to activation. The expected milk delta stays `est.` with units, and the mix log shows the settled result.
+- **Mixing with a missing component** - prevention: the verdict names the missing feed and its milk/health effect, and Mix stays disabled with that reason; recovery: a restock shortcut, with the herd keeping its current feed state.
+- **Forcing a mix on a muddy or frozen pad** - prevention: a condition warning with the expected penalty and a wait option; recovery: the penalty is recorded and shown afterwards if mixed anyway.
+- **Trusting per-cow cost as the batch total** - prevention: per-cow and batch totals sit side by side; recovery: the records log reconciles cost per mix.
+- **Laying the wagon up and forgetting to reactivate** - prevention: the wagon reads unavailable until reactivated; recovery: the Feed card flags the herd unfed and links to activation.
+- **Unknown feed stock read as plenty** - prevention: every component chip says tons on hand or "stock unknown"; recovery: the restock action sits beside the chip.
+- **Mix enabled while incomplete** - prevention: the button is disabled with the verdict as its visible reason, not a silent grey; recovery: restock or an explicit "mix anyway" that records the penalty.
 
 ## Emotional experience and pacing
 
 - **Before:** custodial pride - the herd depends on this morning's ration.
-- **During:** recipe-like focus as proportions balance and the mix order settles.
+- **During:** recipe-like focus as the proportions balance.
 - **After:** satisfaction when milk follows the forecast; honest concern when health flags appear.
-- **Peak and ending:** the balance verdict turning `Complete - balanced` is the peak; the next-day milk response is the ending. Remove the anxiety of an unexplained milk dip.
+- **Peak and ending:** the verdict turning "Complete - balanced" is the peak; the next-day milk response is the ending. Remove the anxiety of an unexplained milk dip.
 
 ## Juice and feedback moments
 
-- **Balance verdict settles** (level 1): the stacked proportion bar closes to 100% and the verdict text changes; reduced motion: instant verdict; sound: none.
+- **Balance verdict settles** (level 1): the stacked bar closes to 100% and the verdict text changes; reduced motion: instant verdict; sound: none.
 - **Mix runs** (level 2): the wagon drum turns and the bunk fills; reduced motion: static fill with final numbers; sound: mixer hum, opt-in.
-- **Milk response card** (level 2): actual versus forecast draw together on the sparkline; reduced motion: final numbers with a delta chip; sound: none.
+- **Milk response card** (level 2): actual and forecast lines draw together on the sparkline; reduced motion: final numbers with a delta chip; sound: none.
 - **Short component** (level 1): the missing row is outlined with the restock action; reduced motion: same; sound: none.
 
 ## Open questions
@@ -118,31 +128,19 @@ Legend: yes = a dedicated player-facing surface; partial = reachable through a g
 - [ ] The mix preview shows feed, diesel, hours, cost and expected milk/health delta.
 - [ ] The next-day milk card compares actual to forecast and links to the mix that caused it.
 - [ ] A short component queues the job with a restock next step; it never yields a silent partial ration.
-- [ ] A forced mix in mud or frozen conditions records the penalty and shows it afterwards.
+- [ ] A forced mix in mud/frozen conditions records the penalty and shows it afterwards.
 - [ ] Feed, cash, hours and condition each change exactly once per mix.
 - [ ] The wagon's service, repair, lay-up and resale states are reachable from the same asset page.
+- [ ] No raw tool name, JSON or feed id appears in the builder; components are named feeds.
+- [ ] Each kg stepper is bounded by inventory and batch capacity, unit-labelled, and defaults to the balanced amount.
+- [ ] Per-cow cost and batch total are shown together, and the milk/health delta is labelled a forecast before Mix.
+- [ ] A component with unknown stock reads "stock unknown", never as full, and a test names that behaviour.
+- [ ] Mix is disabled with the missing-component reason visible, and the mix ends in a receipt with a do-another action.
+- [ ] At 360 px the builder has no horizontal overflow and axe is clean with it open.
 
 ## Core dependencies (out of scope)
 
-- The exact milk-yield, SCC and herd-health response to a ration, feed digestibility and per-component nutrient math are engine-owned.
-- Batch capacity and the mixer's tank default must come from the engine; do not show a capacity the simulation does not enforce.
-- Whether a mixer-specific calibration debit is consumed by settlement is engine-dependent; if it is not live, show calibration as read-only status.
+- The exact milk-yield, SCC and herd-health response to a ration, feed digestibility, and per-component nutrient math are engine-owned.
+- Batch capacity and the mixer's tank default must come from the engine; the UI must not show a capacity the simulation does not enforce.
+- Whether a mixer-specific calibration debit is consumed by settlement is engine-dependent; if it is not live, show calibration as read-only status instead of a dead control.
 - Diesel pricing, maintenance cost, repair downtime and auction economics are engine numbers; the UI displays the final amounts.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
-  - dealer browser/compare
-  - calibration state
-- **Still open** (this report's own Gaps):
-  - **No ration recipe surface.** The player gets a long generated form with lot ids and kilograms, not four named rows with inventory chips, a stacked proportion bar and a `Complete - balanced` verdict. - still open
-  - **No balance feedback before submit.** The engine rejects a grain share outside 40-85% or a component outside its share bounds (`inputs.ts:753-769`) with `VALIDATION_ERROR`, so the first hint of an unbalanced ration is a failure after filling the form. - still open
-  - **Lot fields are free text.** `hayLotId`, `silageLotId`, `grainLotId` and `mineralLotId` are plain string inputs; the generic input control offers no lot options (`action-dialog.tsx:536-549`). - still open
-  - **No milk-response attribution.** The Dairy desk shows today's tank and product state (`dairy-desk.tsx:143-195`), but nothing compares the next day's milk to the forecast or links it to the mix. - _likely addressed - verify_ (wave: "dealer browser/compare")
-  - **Condition inputs are bare.** `padWaterFraction`, `padTemperatureC`, `silageFrozen` and `haySoaked` (`input-schema-fallbacks.ts:471-501`) render as plain numbers and booleans with no warning or `mix anyway` explanation. - still open
-  - **No wagon page.** Fuel, hours, service and the calibration debit live only in the generic dossier; the mixer is one fleet row. - _likely addressed - verify_ (wave: "calibration state")
-  - **No saved ration per herd stage.** Every mix is rebuilt from scratch. - still open
-  - **No TMR lesson.** The glossary defines TMR (`glossary.ts:199-204`) but the Feed flow never surfaces it. - still open
-  - **AI review is shallow.** The cockpit transcript shows that `mix_tmr` was called, not the components, rejections or milk follow-up. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

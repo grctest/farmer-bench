@@ -43,6 +43,8 @@
 | View payment | Receipt card | None | Credit units, rate, fee, net cash, NAV effect |
 | Exit contract early | Contract detail → "Exit" | Confirmation | Preview of clawback; on confirm the clawback is debited |
 
+- The enrollment wizard is a field picker (eligible fields only, each row with acres and the reason it is or is not eligible), a term select when the catalog offers short and standard terms, and read-only rate and fee lines with units attached ("0.35 t CO2e / acre-year", "$X / acre", "$Y registry fee"); the confirmation is a checkbox with the clawback sentence beside it, and the exit form shows the clawback amount as read-only text, never an editable field.
+
 ## Screens and panels
 
 - **Ecosystem hub:** a table of programs (carbon cover, water quality, biodiversity) with unit, published rate, term, fee, my enrolled acres, my pending and paid credits, and a status chip.
@@ -61,6 +63,8 @@
 - **After payment:** a receipt plus a NAV delta chip; never a silent balance change.
 - **Warnings:** practice not present, evidence missing or expired, duplicate enrollment, stacking conflict, contract expired, permanence breach pending.
 - **Clawback:** always shown as a projected liability on the contract before it happens, and as a named ledger line with a reason if it happens.
+- **The deal before the trigger:** the wizard's final step repeats acres, rate with uncertainty adjustment, gross credit, enrollment fee, registry fee, net, term and clawback rule in one block before the confirm checkbox, with the credit labelled "estimate until verified".
+- **In-dialog receipt:** the enrollment ends in a receipt stage with the dated contract, fees paid and the evidence due date ("Do another" / "Done"); the verify result is a second receipt with gross, registry fee, net and the NAV delta, announced as a live region.
 
 ## Progression and unlocks
 
@@ -92,6 +96,8 @@
 - The permanence timeline is also a text list ("Year 1 of 3, enrolled; 2 years remaining").
 - Forms group fields under headings with hints, and errors are tied to the field that caused them.
 - Reduced motion disables the credit counter animation; the final numbers stay.
+- The wizard is keyboard-complete in order field -> term -> each fee line -> confirm checkbox -> Enroll, the confirm checkbox is a real checkbox with the clawback sentence as its description, and Escape closes with a discard guard and focus back on the card that opened it.
+- At 360 px the hub table becomes stacked program rows and the wizard stacks its field picker, numbers and confirmation with no horizontal overflow; rows, chips and the confirm checkbox are 44 px, and axe is clean on the hub, the wizard and the receipt; visible labels and accessible names match ("Verify credits", "Exit contract").
 
 ## Player mental model and learnability
 
@@ -107,6 +113,8 @@
 - **Missing or stale evidence** - prevention: the checklist shows each evidence kind with its expiry date; recovery: the verify button explains exactly what will fail and what to file instead.
 - **Stacking the same acre-year across ecosystem programs** - prevention: the stacking panel blocks a conflicting enrollment; recovery: show the other contract and let the player choose which to keep.
 - **Clawback arriving as a surprise** - prevention: the permanence timeline and exit preview show the projected liability; recovery: a named ledger line with the reason stays visible.
+- **Verify disabled with no visible reason** - prevention: the verify button carries the readiness line and the exact missing evidence beside it, not just a grey state; recovery: the evidence drawer links to where each missing item is obtained.
+- **An unmeasured uncertainty or unset rate shown as a settled number** - prevention: values the engine has not published show "not yet measured" instead of a clean rate or a $0 fee; recovery: the receipt marks which line is provisional until verification.
 
 ## Emotional experience and pacing
 
@@ -136,6 +144,11 @@
 - [ ] A stacking conflict with another ecosystem program is explained, never silently allowed.
 - [ ] Early exit shows the clawback rule before confirmation and leaves a visible ledger line if charged.
 - [ ] Contract status, evidence deadlines and payments survive the year boundary and are inspectable.
+- [ ] No raw tool name, JSON or field id appears on the hub, wizard or receipt; every number carries its unit.
+- [ ] The wizard previews acres, rate with uncertainty, gross, fees, net, term and the clawback rule before the confirm checkbox.
+- [ ] Enrolling and verifying each end in a receipt stage with a next step, and the NAV delta is announced, not silent.
+- [ ] The verify action is never disabled without the readiness line naming the missing evidence beside it.
+- [ ] At 360 px the hub and wizard have no horizontal overflow, targets are 44 px, axe is clean, and a test names the uncertainty-adjusted net calculation.
 
 ## Core dependencies (out of scope)
 

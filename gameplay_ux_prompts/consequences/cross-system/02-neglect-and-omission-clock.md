@@ -44,6 +44,10 @@ You want to run the farm on a rhythm: every animal fed, every machine serviced, 
 | Collect waste | Waste card | Pickup | Ends the due day; fines already accrued remain |
 | Rest | Owner chip | Hours | Clears bounded fatigue, not incident history |
 
+- **Control specificity:** Feed and water take a bounded quantity with a unit chip and a stepper defaulted to the herd's daily need; Rest takes a bounded hour count defaulted to the next full recovery; every row's action is the same shape across clocks.
+- **Picker over id:** the herd, pen, machine, tank and order are chosen by name from the farm's own entities, with the clock state shown beside each option; ids stay in a title.
+- **Bounds, units and defaults:** quantities in kg or L, time in days or hours, money in dollars - each bounded and tabular; a clock with no published due day says "not scheduled", never 0 days.
+
 ## Screens and panels
 
 - **Due board:** one row per clock with entity chip, task, last done, due day, overdue days and the next consequence in plain words.
@@ -64,6 +68,8 @@ You want to run the farm on a rhythm: every animal fed, every machine serviced, 
 - **Never hide:** an accrued fine, a missed milking count, a cancelled window or the fact that a herd is still neglected after one chore.
 - **Duplicate attempts:** "This care task was already claimed today. The second claim does nothing."
 - **Deadline floor:** the nearest irreversible deadline always stays visible, even on a busy day.
+- **Receipt in the dialog:** the confirm keeps the result on screen - clock reset to day N, penalty change, and the debt that remains - with a "Do another" back to the board.
+- **The deal before commitment:** the action's price, the clock it resets and the penalty it will not erase sit beside the confirm button; the compounding cost of waiting one more day is shown as a bounded estimate before the player decides.
 
 ## Progression and unlocks
 
@@ -96,6 +102,8 @@ You want to run the farm on a rhythm: every animal fed, every machine serviced, 
 - Numbers carry units (days, hours, kg, L, dollars) in tabular figures.
 - Reduced motion: the clock ring becomes a text countdown; no pulsing overdue badge.
 - Plain copy for "withdrawal", "SCC", "calibration" and "coverage" with a first-use tooltip.
+- Keyboard: Today board -> row -> action -> confirm is fully tabbable in a stable row order, Escape closes the confirm and focus returns to the same row, and the owner chip is reachable from the board.
+- At 360 px the due board becomes one card per clock with no horizontal overflow, the clock segments wrap instead of clipping, action buttons are 44 px targets, and axe reports no serious or critical violations with the confirm dialog open.
 
 ## Player mental model and learnability
 
@@ -111,6 +119,10 @@ You want to run the farm on a rhythm: every animal fed, every machine serviced, 
 - **A chore is assumed to clear the penalty** - prevention: the confirm dialog states what will not be erased; recovery: the entity record shows the remaining debt.
 - **A missed milking is thought recoverable by a double session** - prevention: the count is shown as "sessions missed", not "milk owed"; recovery: the tank card explains the grade hold.
 - **Trust risk: the countdown says one day but the fine posts tonight** - prevention: show the exact tick and time of the next posting; recovery: the fine ledger shows the posted day.
+- **A clock with no due day is read as on time** - prevention: an unscheduled clock says "not scheduled" in words, not a blank or a 0; recovery: the entity card names what starts the schedule.
+- **The chore action is disabled with no reason** - prevention: the row keeps its button with "trough frozen - thaw first" or "already fed today" written under it; recovery: the message names the enabling action.
+- **The overdue penalty is shown as a flat number** - prevention: it is labelled as a bounded band with the per-day growth until the cap; recovery: the fine ledger itemises each accrual.
+- **The board becomes an unscrollable wall on a phone** - prevention: rows collapse to entity cards with a severity summary and a sticky nearest-deadline row; recovery: the filter narrows to one desk without losing the deadline floor.
 
 ## Emotional experience and pacing
 
@@ -143,6 +155,11 @@ You want to run the farm on a rhythm: every animal fed, every machine serviced, 
 - [ ] The nearest irreversible deadline stays visible on a busy day.
 - [ ] Clocks and debt survive the year boundary.
 - [ ] No countdown promises more time than the engine will give.
+- [ ] No raw tool name, JSON or id appears as a label; entity ids stay in a title.
+- [ ] Quantities are bounded with unit chips and sensible defaults; every day count is tabular, and an unscheduled clock says so.
+- [ ] The confirm states the price, the clock it resets and the penalty it will not erase, and ends in an in-dialog receipt.
+- [ ] A disabled chore states its reason in text; a test names that the reason is visible and the next action offered.
+- [ ] At 360 px the board has no horizontal overflow and keeps the nearest deadline visible; axe reports no serious or critical violations with the confirm open.
 
 ## Core dependencies (out of scope)
 

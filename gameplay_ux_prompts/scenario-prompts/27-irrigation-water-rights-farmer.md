@@ -47,6 +47,9 @@ Water is your whole edge. You do not chase premiums or expand - you decide *when
 | Winterise | Frost & Winter > Winterise | Date | Prepares the system before the deadline |
 | Repair a burst pipe | Frost & Winter > Repair | Segment | Repairs after a missed winterisation |
 
+- Field, pivot and well are pickers from the farm's water assets; millimetres are a bounded number with the remaining right volume as its maximum and a stepper, and the zone multiplier is bounded by the engine's VRI range with the default 1.00 shown.
+- The irrigate form shows current state beside each choice: soil water now, remaining right now, well rate now - so millimetres are chosen against the field, not in the abstract.
+
 ## Screens and panels
 
 - **Water header (always visible):** rights and remaining volume, wells, stage, frost chip, energy used today, and the winterisation countdown.
@@ -65,6 +68,8 @@ Water is your whole edge. You do not chase premiums or expand - you decide *when
 - **After commitment:** the work order scheduled, the completion posting, the energy ledger line, soil water, and the yield factor.
 - **Warnings:** the right near its annual cap, a drought curtailment, a pump failure, frost tonight, the winterisation deadline, and a burst pipe.
 - **Never hide:** charged versus delivered water, that sensor advice is noisy, or whether an energy figure is an estimate or a settled posting.
+- **In-dialog receipt:** a pass ends on a receipt inside the dialog - charged millimetres, delivered millimetres by zone, hours, energy and cost, any partial application, and remaining right - staying until dismissed, with "Schedule another pass".
+- **Deal visible before commitment:** the pass preview shows remaining right before -> after, energy estimate, and charged versus delivered figures with the difference explained, beside the confirm button.
 
 ## Progression and unlocks
 
@@ -98,6 +103,8 @@ Water is your whole edge. You do not chase premiums or expand - you decide *when
 - The water chart and the energy history have text summaries and table toggles.
 - Reduced motion removes the gauge and field-ring animations; the final values remain.
 - 8th-grade copy; "millimetre", "ET", "curtailment", "VRI" and "fertigation" are explained on first use.
+- At 360 px the Water desk tabs scroll as a row and the pass preview stacks charged above delivered per zone with the explanation under both; the millimetre stepper keeps 44 px targets and nothing overflows horizontally.
+- Axe is clean on the Water desk and with the pass dialog open; the frost chip and right gauge expose their numbers as text, and field controls are named by field and crop, matching the visible card.
 
 ## Player mental model and learnability
 
@@ -113,6 +120,8 @@ Water is your whole edge. You do not chase premiums or expand - you decide *when
 - **Sensor advice is read as measured moisture** - prevention: a range plus a freshness date, never hidden truth; recovery: cross-check the field status.
 - **Charged water is mistaken for delivered water** - prevention: the preview and receipt show both figures side by side and explain any difference; recovery: the receipt keeps both.
 - **Trust risk: an energy figure looks settled when it is a guess** - prevention: the estimate is labelled and the settled ledger line follows; recovery: the energy history.
+- **A pass is disabled with an invisible reason** - prevention: the Irrigate button says "22 mm left in the right" or "pivot due for service" on its face; recovery: it offers the partial pass or the service action.
+- **A zero value hides a missing reading** - prevention: an unread sensor or well shows "no reading", never 0 mm or 0 kW; recovery: the field card offers a manual check.
 
 ## Emotional experience and pacing
 
@@ -148,6 +157,11 @@ Water is your whole edge. You do not chase premiums or expand - you decide *when
 - [ ] Frost protection shows the freeze forecast, the armed state and the actual Night outcome.
 - [ ] Winterisation has a deadline, and a burst pipe has a costed repair.
 - [ ] The season reconciles rights, pumping energy, service, frost protection, winterisation and the yield effect.
+- [ ] No raw well, right or tool id is shown on the Water desk; ids live only in the rights card disclosure.
+- [ ] Millimetres, zone multipliers and winterisation dates are bounded, unit-labelled and defaulted where safe.
+- [ ] The pass dialog shows remaining right and charged versus delivered figures, and ends on an in-dialog receipt with a repeat action.
+- [ ] The Water desk is axe-clean, has no horizontal overflow at 360 px, and Escape returns focus to the field water card.
+- [ ] A test names the behaviour: a partial pass receipt keeps both charged and delivered figures and can never be counted twice.
 
 ## Core dependencies (out of scope)
 

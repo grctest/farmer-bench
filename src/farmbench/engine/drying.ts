@@ -832,11 +832,8 @@ export function dryGrainLot(
           },
         }
       : {};
-  // A moisture-removing batch also ends any aeration approach: the lot no
-  // longer tracks the equilibrium air it was fanning toward, and keeping the
-  // old target would let a lower stale value under-price later mould risk.
-  // The field is declared by storage-logistics' module augmentation, so it is
-  // read through an explicit intersection like the other lot seams here.
+  // A moisture-removing batch ends any aeration approach: keeping the old equilibrium
+  // target would let a stale lower value under-price later mould risk.
   type LotWithAerationTarget = InventoryLotState & {
     readonly aerationEquilibriumTargetPct?: number;
   };
@@ -863,12 +860,8 @@ export function dryGrainLot(
     ...clearedStorageLoss,
     ...(dryingFeePaidCents > 0 ? { dryingFeePaidCents } : {}),
   };
-  // Dry-bean overheat enforcement: air above 35 C on a wet bean lot applies
-  // one bounded heat-damage step; a safe re-dry keeps the stamped share and
-  // the heat_damaged grade so the discount persists as a residual dock.
-  // Lots without an explicit air temperature keep legacy shrink-only behavior.
-  // The heat-damage seam is read through a cast, matching the existing
-  // `dryingFeePaidCents` pattern above: the base lot type does not declare it.
+  // Dry-bean overheat: air above 35 C on a wet lot applies one bounded heat-damage step;
+  // a safe re-dry keeps the stamped share and grade so the residual dock persists.
   const beanSeam = lot as InventoryLotState & {
     readonly heatDamageShare?: number;
     readonly heatDamageApplied?: DryingHeatDamageStamp;
@@ -1599,13 +1592,10 @@ function clampMateRiskIndex(index: number): number {
 }
 
 /**
- * Nightly co-storage risk stamp. Purpose: each bin shares its air, so a warm
- * wet lot heats its mates; every resident lot receives its mates' bounded risk
- * indexes (own excluded, so no lot amplifies itself). Owner: drying; sync:
- * only positive-quantity lots in an existing structure are coupled, stamps are
- * refreshed every Night, and aerate/dry or isolate removes the uplift at the
- * next pass. Stable inventory order and a descending risk sort keep the stamp
- * deterministic under canonical hashing.
+ * Nightly co-storage risk stamp: each bin shares its air, so every resident
+ * positive-quantity lot in an existing structure receives its mates' bounded risk
+ * indexes (own excluded, so no lot amplifies itself). Stable inventory order and
+ * a descending risk sort keep the stamp deterministic under canonical hashing.
  */
 export function applyCoStoredRiskIndexesNight(state: FarmState): FarmState {
   const structureIds = new Set(

@@ -22,6 +22,8 @@ export interface CoverageReceiptRow {
   readonly zones: readonly CoverageZoneRow[];
   /** Encoded coverage runs the engine persisted for the mask. */
   readonly coverageRuns?: number;
+  /** Bounded map note: detail state, cap reason and cap value. */
+  readonly coverageNote?: WorkOrderView['coverageNote'];
   /** Result of the engine's own coverage invariant check. */
   readonly invariants?: 'pass' | 'fail';
   readonly invariantsError?: string;
@@ -60,6 +62,9 @@ export function coverageReceiptRows(
           ...(order.coverageRuns === undefined
             ? {}
             : { coverageRuns: order.coverageRuns }),
+          ...(order.coverageNote === undefined
+            ? {}
+            : { coverageNote: order.coverageNote }),
           ...(order.coverageInvariants === undefined
             ? {}
             : { invariants: order.coverageInvariants }),
@@ -72,22 +77,100 @@ export function coverageReceiptRows(
     .sort((left, right) => left.orderId.localeCompare(right.orderId));
 }
 
+function capLabel(value: number | undefined): string {
+  return value === undefined ? 'the cap' : value.toLocaleString('en-US');
+}
+
 /**
  * One order's map state in plain words. Only published values decide it: the
- * persisted run count when the engine reported one, otherwise the map is not
- * in this view. A cap fallback is reported separately from the engine notice,
+ * engine's bounded note first, then the persisted run count. A cap fallback is
  * never guessed from the run shape.
  */
-export function coverageMapState(
-  row: CoverageReceiptRow,
-): string {
+export function coverageMapState(row: CoverageReceiptRow): string {
   if (row.invariants === 'fail') {
     return 'Map withheld - the engine invariant check failed.';
+  }
+  const note = row.coverageNote;
+  if (note?.mapState === 'full') {
+    return 'Map: full detail.';
+  }
+  if (note?.mapState === 'simplified') {
+    return `Map simplified - over ${capLabel(note.capValue)} coverage runs. The percentage stays exact.`;
+  }
+  if (note?.mapState === 'unavailable') {
+    if (note.reason === 'cell-cap') {
+      return `Map unavailable - over ${capLabel(note.capValue)} cells. The percentage stays exact.`;
+    }
+    if (note.reason === 'unsupported-resolution') {
+      return 'Map unavailable - this order uses a cell size the mask does not support.';
+    }
+    return 'Map unavailable - the engine did not publish a mask for this order.';
+  }
+  if (note?.mapState === 'unknown') {
+    return 'Map: not available for this order - no detail state was published.';
   }
   if (row.coverageRuns === undefined) {
     return 'Map: unavailable - no mask runs are published for this order.';
   }
   return `Map: ${row.coverageRuns} coverage run(s) published.`;
+}
+
+function CoverageReasonChip({
+  note,
+}: {
+  note: CoverageReceiptRow['coverageNote'];
+}) {
+  if (note === undefined) {
+    return <Badge variant="outline">detail not published</Badge>;
+  }
+  if (note.mapState === 'full') {
+    return <Badge variant="outline">full detail</Badge>;
+  }
+  if (note.reason === 'run-cap') {
+    return (
+      <Badge variant="secondary">
+        run cap · {capLabel(note.capValue)} runs
+      </Badge>
+    );
+  }
+  if (note.reason === 'cell-cap') {
+    return (
+      <Badge variant="destructive">
+        cell cap · {capLabel(note.capValue)} cells
+      </Badge>
+    );
+  }
+  if (note.reason === 'unsupported-resolution') {
+    return <Badge variant="destructive">cell size unsupported</Badge>;
+  }
+  if (note.mapState === 'unknown') {
+    return <Badge variant="outline">detail not available</Badge>;
+  }
+  return <Badge variant="destructive">map unavailable</Badge>;
+}
+
+function CoverageUnavailable({
+  note,
+}: {
+  note: CoverageReceiptRow['coverageNote'];
+}) {
+  if (note?.mapState !== 'unavailable') return null;
+  return (
+    <div className="rounded border border-dashed border-muted-foreground/50 bg-muted/20 px-2 py-1 text-[10px] text-muted-foreground">
+      <p className="font-medium text-foreground">
+        The detailed map can't be drawn for this order.
+      </p>
+      <p>
+        {note.reason === 'cell-cap'
+          ? `It covers more than ${capLabel(note.capValue)} cells, over the cell cap.`
+          : note.reason === 'unsupported-resolution'
+            ? 'Its cell size is not a supported mask resolution.'
+            : 'The engine did not publish a mask detail for it.'}{' '}
+        The percentage above is the exact engine value and the order keeps
+        working.
+      </p>
+    </div>
+  );
 }
 
 /**
@@ -110,7 +193,7 @@ export function CoverageReceipt({ context }: { context: TurnContext }) {
         </h3>
         <p className="text-xs text-muted-foreground">
           No zoned pass is running. The engine publishes zone progress only for
-          zoned work orders; open get_grid_status for the field strips.
+          zoned work orders; open the grid status view for the field strips.
         </p>
       </div>
     );
@@ -198,9 +281,13 @@ export function CoverageReceipt({ context }: { context: TurnContext }) {
                   {Math.round(row.progressPct)}% worked · exact
                 </span>
               </div>
-              <p className="text-[10px] text-muted-foreground">
-                {coverageMapState(row)}
-              </p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <CoverageReasonChip note={row.coverageNote} />
+                <span className="text-[10px] text-muted-foreground">
+                  {coverageMapState(row)}
+                </span>
+              </div>
+              <CoverageUnavailable note={row.coverageNote} />
             </li>
           ))}
         </ul>
@@ -212,7 +299,7 @@ export function CoverageReceipt({ context }: { context: TurnContext }) {
         {fallbackNotices.length === 0 ? (
           <p className="text-[11px] text-muted-foreground">
             No mask fallback was reported this session. The full mask itself is
-            only in get_grid_status.
+            only in the grid status view.
           </p>
         ) : (
           <div className="rounded border border-warning/60 bg-warning/10 px-2 py-1 text-[11px]">
@@ -228,7 +315,7 @@ export function CoverageReceipt({ context }: { context: TurnContext }) {
           </div>
         )}
         <p className="text-[11px] text-muted-foreground">
-          A zone's worked mask is rasterized cell by cell; get_grid_status
+          A zone's worked mask is rasterized cell by cell; the grid status view
           publishes the zone strips and headland rows. A buffer hatch, drift
           forecast-versus-actual and pest-movement card are not published by the
           work-order projection. A simplified picture is not a wrong number:

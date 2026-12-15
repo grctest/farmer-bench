@@ -399,16 +399,11 @@ export function clearHerdDisease(herd: HerdState): HerdState {
 export const NEIGHBOUR_PRESSURE_CAP = 1.5;
 
 /**
- * Bounded seed-derived neighbour pressure for `advanceHerdDisease`.
- * Purpose: an outbreak next door is a real exposure route, but it must stay
- * small and auditable. Each other herd with an active disease contributes
- * `severity x proximity x 0.25`, where proximity is 1 for a shared premises
- * (shared fence/water proxy) and 0.5 otherwise; a seeded draw on the
- * `livestock` stream gates each source so identical layouts stay
- * deterministic. The product never dilutes: the floor is 1 and the caller
- * folds it into `introductionMultiplier`, which `advanceHerdDisease`
- * clamps with `max(1, ...)`. Exposed for `get_herd_status` via the tick
- * caller; this helper itself writes no state.
+ * Bounded seed-derived neighbour pressure for `advanceHerdDisease`: each herd
+ * with an active disease contributes `severity x proximity x 0.25` (proximity
+ * 1 on shared premises, 0.5 otherwise), gated by a seeded draw so identical
+ * layouts stay deterministic. It never dilutes: floor 1, capped, and folded by
+ * the caller into `introductionMultiplier`; this helper writes no state.
  */
 export function neighbourIntroductionMultiplier(
   herd: HerdState,

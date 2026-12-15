@@ -41,6 +41,7 @@ The planting window is open, you don't own a planter, and every day of delay cos
 | Plant field | Booking card / field card | Field, seed, acres, depth/population | Consumes seed; creates stand |
 | Cancel | Contract card | Confirmation | 25% penalty, -3 standing, crew-days released |
 | View stand report | Completion card | Field | Population, emergence, seed used |
+| Plant the field | Hand-off card | Field prefilled; seed: picker by crop and variety with bags on hand and price; acres: integer, 1 to the field's size; depth and population under "More options" with schema bounds | The stand preview updates; "Plant field" is disabled only with a visible reason (no seed, too cold) and the booking stays |
 
 ## Screens and panels
 
@@ -58,6 +59,8 @@ The planting window is open, you don't own a planter, and every day of delay cos
 - **Before planting:** soil temperature, frost risk, seed available, and a preview of the stand.
 - **After planting:** stand report plus two separate ledger lines (crew expense and seed cost) that the journal reconciles.
 - **Never:** a paid booking producing a crop without the plant action.
+- **In-dialog receipt:** booking and planting get separate receipts - booking: week, crew-days, cost, "planting not done"; planting: stand established, seed used, crew cost and seed cost as two lines - each stays until dismissed with "Plant another field".
+- The hand-off shows the deal before Confirm (seed bags x price, acres, population target, soil temperature against the gate) as one block, so both costs are seen before either posts.
 
 ## Progression and unlocks
 
@@ -91,6 +94,8 @@ The planting window is open, you don't own a planter, and every day of delay cos
 - Money in dollars; seed in bags and population in plants/acre with units.
 - Reduced motion removes sprout animations; the stand numbers carry the result.
 - Forms keep required fields first and collapse advanced depth/population controls.
+- At 360 px the hand-off card and seed picker stack with no horizontal overflow, and "Plant field" stays a full-width 44 px target.
+- Axe is clean for serious/critical; the thermometer exposes its value as text ("Soil 12 C - in the window") and seed options are named by variety, never by lot id.
 
 ## Player mental model and learnability
 
@@ -106,6 +111,8 @@ The planting window is open, you don't own a planter, and every day of delay cos
 - **Planting with no seed** - prevention: the seed picker shows a "not enough seed" state before confirm; recovery: the inline Shop link keeps the booking and the field intact.
 - **Planting into cold soil** - prevention: the soil thermometer shows the value against the gate; recovery: the booking stays and the player can wait or choose a warned planting if the engine allows.
 - **Losing costs in the ledger** - prevention: the journal keeps crew expense and seed cost as two lines; recovery: the stand report reconciles seed used with the cost.
+- **A seed shortage as a silent disabled button** - prevention: the picker states bags on hand, bags needed and the shortfall before Confirm; recovery: the inline Shop link keeps the booking.
+- **A booked week read as a guaranteed planting date** - prevention: the card calls the week capacity, not a date the crop will be in; recovery: the hand-off stays until the stand exists.
 
 ## Emotional experience and pacing
 
@@ -136,6 +143,11 @@ The planting window is open, you don't own a planter, and every day of delay cos
 - [ ] A booking with no seed or cold soil remains recoverable, not wasted.
 - [ ] Cancelling previews penalty and standing and leaves seed untouched.
 - [ ] Paying more cannot add crew-days.
+- [ ] The hand-off shows the deal before Confirm and booking and planting each end in their own in-dialog receipt.
+- [ ] Seed is a picker named by crop and variety with bags on hand; acres are bounded and prefilled; depth and population collapse under "More options" with schema bounds.
+- [ ] A disabled "Plant field" always states its reason in text, and no seed or cold soil leaves the booking recoverable.
+- [ ] At 360 px there is no horizontal overflow, targets meet 44 px, and the path from booking to hand-off to receipt is keyboard-complete with Escape and focus return.
+- [ ] Axe is clean for serious/critical, no lot id or tool name appears on the hand-off, and a test names the rejection-and-redirect.
 
 ## Core dependencies (out of scope)
 

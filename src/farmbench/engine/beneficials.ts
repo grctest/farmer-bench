@@ -1,11 +1,8 @@
 /**
- * Beneficial-insect releases for conservation biological control.
- *
- * Releases are paid, bounded field records that suppress named pest guilds for
- * a limited window. With no releases the suppression factor is exactly 1, so
- * standard-run pest pressure is unchanged. Owner: the crop-animal-care domain;
- * sync release windows with `SimClock` day/year coordinates and keep the
- * inventory product id aligned with the provisional beneficial-input register.
+ * Beneficial-insect releases for conservation biological control: paid, bounded
+ * field records that suppress named pest guilds for a limited window. With no
+ * releases the suppression factor is exactly 1, so standard-run pest pressure
+ * is unchanged.
  */
 import { uniqueBeneficialReleaseId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
@@ -184,7 +181,7 @@ export function releaseBeneficials(
     beneficialId,
     releasedYearIndex: clock.yearIndex,
     releasedDay: clock.day,
-    untilDay: Math.min(365, clock.day + profile.persistenceDays),
+    untilDay: Math.min(365, clock.day + profile.persistenceDays - 1),
   };
   const ledger = postLedgerEntry(
     state.ledger,
@@ -268,7 +265,7 @@ export function activeBeneficialReleaseView(
         id: release.id,
         beneficialId: release.beneficialId,
         targetPestIds: profile?.targetPestIds ?? [],
-        daysRemaining: Math.max(0, release.untilDay - clock.day),
+        daysRemaining: release.untilDay - clock.day + 1,
         suppression:
           profile === undefined
             ? 1

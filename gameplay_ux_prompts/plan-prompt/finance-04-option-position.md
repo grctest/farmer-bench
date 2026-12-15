@@ -40,6 +40,8 @@ You buy the right - not the obligation - to sell or buy a crop at a locked price
 | Set a reminder | Bell icon on the row | Days before expiry | Adds an Inbox reminder and a Deadline wall item |
 | Filter or sort | Market positions header | Status, crop, expiry | Narrows the list without changing state |
 
+- The exercise quantity is a whole-contract multiple bounded by the open position and defaults to the full position; the position is picked by crop, direction and expiry from the open list, never by id, and the premium is read-only.
+
 ## Screens and panels
 
 - **Option row:** crop icon, `Put` or `Call` pill, size, strike, `expires in N days` countdown, premium paid, current value, status (`open`, `expiring`, `exercised`, `expired`, `settled`).
@@ -59,6 +61,8 @@ You buy the right - not the obligation - to sell or buy a crop at a locked price
 - **On expiry:** the premium is shown as spent, not as a surprise, with a short lesson line about what would have happened at a better price.
 - **Standing:** a low-reputation counterparty is shown as a wider premium with a `Standing` tooltip; the player never types a rate.
 - **Covenant or lien:** if collateral is pledged or a covenant is near its test, the decide sheet shows a warning and a lender-status link before the player commits.
+- **Receipt, in the dialog:** the Decide sheet stays open after settlement with the seal, gross, premium already paid, net, and "Open another option" - the journal line is linked from it, not the only trace.
+- **Deal visible before commitment:** the final confirm restates the chosen card in one line ("Exercise 1,000 bu at $4.80; $4,800 in; $420 premium already spent; net $4,380"), so no decision is confirmed from a bare button.
 
 ## Progression and unlocks
 
@@ -90,6 +94,8 @@ You buy the right - not the obligation - to sell or buy a crop at a locked price
 - Numbers use thousands separators, currency symbols and units; the glossary explains every term in one sentence.
 - Motion is a gentle rise and fade and respects `prefers-reduced-motion`.
 - The deadline is phase-based, not a real-time timer, so a student can pause and think.
+- At 360 px the two Decide cards stack as 44 px tap targets and the scenario strip becomes labelled rows instead of sideways-clipped text.
+- Axe serious/critical clean on the Decide sheet; each card's accessible name carries its net number, not only "Exercise now".
 
 ## Player mental model and learnability
 
@@ -105,6 +111,8 @@ You buy the right - not the obligation - to sell or buy a crop at a locked price
 - **Missing the expiry** - prevention: the row countdown, one Inbox reminder and the Deadline wall item; recovery: the automatic outcome appears with a receipt and a lesson line.
 - **Reading the current value as guaranteed** - prevention: the detail labels the market number as the game's price, not the player's guess; recovery: the three-scenario strip shows rise, flat and fall.
 - **Double-settling an option** - prevention: a settled row is read-only; recovery: it links to the receipt.
+- **A disabled Exercise explained only by a tooltip** - prevention: the shortfall is printed under the button ("$1,200 needed, $800 on hand"); recovery: the three next-step buttons stay visible.
+- **A missing mark shown as $0** - prevention: before a mark exists the row says "no mark yet", never $0; recovery: the detail shows the last mark with its day once it posts.
 
 ## Emotional experience and pacing
 
@@ -137,6 +145,11 @@ You buy the right - not the obligation - to sell or buy a crop at a locked price
 - [ ] A pledged-asset or covenant block names the reason and the release path.
 - [ ] The option's terms and market value are always the game's numbers; the player cannot type a price.
 - [ ] The AI cockpit can replay the model's option decision without changing the farm.
+- [ ] No raw tool name, JSON or position id appears on the row, detail or Decide sheet; the option is named by crop, direction and expiry.
+- [ ] Every number is bounded and unit-labelled (bu, $, days), the exercise quantity defaults to the full position, and the premium is read-only.
+- [ ] Both previews - exercise net and expiry loss - are visible with the scenario strip before the one confirmation, and the receipt shows gross, premium and net.
+- [ ] At 360 px there is no horizontal overflow, targets are 44 px, axe is serious/critical clean, and status is text plus icon.
+- [ ] A test names the read-only settled row and the cash-shortfall disable reason.
 
 ## Core dependencies (out of scope)
 

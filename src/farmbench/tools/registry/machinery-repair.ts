@@ -25,6 +25,7 @@ import {
   repairQuoteCents,
   repairValueGainCents,
 } from '../../engine/machinery.ts';
+import { sensorRecalibrationAction } from '../../engine/sensor-irrigation.ts';
 import { assertStateInvariants } from '../../engine/state/invariants.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
@@ -640,6 +641,91 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
           state: { ...settled, structures },
           code: 'OK',
           data: { structureId, condition: repairedCondition, costCents },
+        };
+      },
+    },
+  },
+  {
+    order: 46.75,
+    tool: {
+      name: 'recalibrate_sensor',
+      domain: 'observe',
+      action: 'recalibrate_sensor',
+      phase: 'M/A/E',
+      description:
+        'Recalibrate a drifted moisture sensor (soil probe, soil-moisture sensor or weather station) at the published service fee. Reduces drift and restores accuracy so irrigation advice tightens again.',
+      inputSchema: Type.Object({
+        sensorId: Type.String({ description: 'Installed sensor id.' }),
+        sensor_id: Type.Optional(
+          Type.String({ description: 'Alias for sensorId.' }),
+        ),
+      }),
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const sensorId = stringArgAny(input, 'sensorId', 'sensor_id');
+        const sensor = (state.sensors ?? []).find(
+          (item) => item.id === sensorId,
+        );
+        if (sensor === undefined) {
+          return {
+            state,
+            code: 'NOT_FOUND',
+            data: {
+              sensorId,
+              reason: 'unknown sensor',
+              enablingTool: 'get_sensors',
+            },
+          };
+        }
+        const action = sensorRecalibrationAction(state, sensorId);
+        if (action === undefined) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              sensorId,
+              reason:
+                sensor.active !== true
+                  ? 'sensor is not active'
+                  : 'sensor kind does not support recalibration',
+              enablingTool: 'get_sensors',
+            },
+          };
+        }
+        const result = action.recalibrate(state, state.clock);
+        if (!result.ok) {
+          if (result.code === 'INSUFFICIENT_FUNDS') {
+            return {
+              state,
+              code: 'INSUFFICIENT_CASH',
+              data: {
+                sensorId,
+                costCents: action.costCents,
+                enablingTool: 'borrow_operating_line',
+              },
+            };
+          }
+          if (result.code === 'EXPIRED') {
+            return {
+              state,
+              code: 'PRECONDITION_FAILED',
+              data: {
+                sensorId,
+                reason: 'sensor is past its service lifetime',
+                enablingTool: 'buy_sensor',
+              },
+            };
+          }
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: { sensorId, reason: result.code },
+          };
+        }
+        return {
+          state: result.state,
+          code: 'OK',
+          data: { ...result.data, enablingTool: action.enablingTool },
         };
       },
     },

@@ -42,6 +42,10 @@ Your combine is idle, your neighbour's harvest is not. Publish a custom-work off
 | View standing | Standing card | - | Community/buyer standing and recent changes |
 | Cancel job | Job detail | Reason | Penalty shown before confirmation |
 
+- **Offer publisher form:** service is a select, rate is a dollar-per-acre field bounded by the neighbour-band shown as a hint (with the band's source), and the availability window is two date fields defaulted to the next open days; the licence status is a read-only chip.
+- **Booking form:** the machine and crew are pickers over available assets with conflicts flagged per row; an unavailable machine is disabled with "double-booked on day 221" written beneath it, never a typed id.
+- **Settle action:** Settle has no editable amount field - it reads "Settle at the published rate: $3,600" - so the player cannot type a price at the end.
+
 ## Screens and panels
 
 - **Offer publisher:** service picker, rate per acre/hour, availability window, licence status, and a "what neighbours pay" hint.
@@ -58,6 +62,8 @@ Your combine is idle, your neighbour's harvest is not. Publish a custom-work off
 - **After commitment:** journal lines ("Custom combining 120 ac: gross $3,600, costs $1,900, net $1,700"), standing changes.
 - **Warnings:** "This job would exceed your phase cap", "You are double-booked on day 221", "Late settlement reduces this job's pay and standing".
 - **Never hide:** costs, the phase cap, or the late penalty.
+- **In-dialog receipt:** settlement ends in a receipt in place - the seal, gross, costs and net as money lines, the standing delta and the phase-cap after - with "View job" or "Book another".
+- **Deal visible before commitment:** before booking, the rate, estimated margin, remaining capacity, phase cap remaining and the late liability if the deadline is missed are together on the Review step.
 
 ## Progression and unlocks
 
@@ -85,6 +91,8 @@ Your combine is idle, your neighbour's harvest is not. Publish a custom-work off
 - Margins are a table with a total, not only a chart.
 - Money and acreage are tabular with units.
 - Reduced motion removes the field-progress animation.
+- Keyboard: the job board cards, booking form, job detail's settle and cancel, and the phase cap meter are reachable in order; Escape closes the booking dialog and returns focus to the job card.
+- At 360 px the margin table becomes stacked rows with a total and the job calendar scrolls vertically only, with no horizontal overflow; money fields use tabular numerals and the phase cap meter keeps its numeric label.
 
 ## Player mental model and learnability
 
@@ -100,6 +108,9 @@ Your combine is idle, your neighbour's harvest is not. Publish a custom-work off
 - **Typing a settlement amount** - prevention: there is no editable price field; settlement uses the published offer rate; recovery: a rejected settlement names the offer it must match.
 - **Hitting the phase cap with a job already booked** - prevention: the phase cap meter sits on the board ("$4,200 of $6,000 settled"); recovery: the warning explains the reset day and offers "Wait".
 - **Being late without seeing the cost** - prevention: the deadline countdown shows the late liability and standing hit before the day; recovery: "Finish now" shows the penalty once more.
+- **A disabled machine with an invisible reason** - prevention: the row says "double-booked on day 221" in text, tied by `aria-describedby`; recovery: the dialog offers a different date or machine on the same row.
+- **The phase cap read as zero remaining** - prevention: the meter shows "$4,200 of $6,000 settled" with the reset day, not just a bar; recovery: a capped job's warning links to the meter and offers "Wait".
+- **An estimated margin read as settled net** - prevention: the board labels the margin "estimate" until settlement; recovery: the settlement receipt reconciles gross, costs and net to it.
 
 ## Emotional experience and pacing
 
@@ -131,6 +142,11 @@ Your combine is idle, your neighbour's harvest is not. Publish a custom-work off
 - [ ] Standing changes are visible with their causes.
 - [ ] Cancelling shows the penalty before confirmation.
 - [ ] A rejected settlement leaves cash unchanged and names the reason.
+- [ ] No machine id, job id or tool name appears on the board or job detail; machines and crews are picked from named lists.
+- [ ] The rate is bounded and dollar-labelled, the margin estimate is labelled as such, and Settle offers no editable amount.
+- [ ] The booking Review shows rate, margin estimate, capacity, phase cap remaining and late liability before acceptance.
+- [ ] Settlement ends in an in-dialog receipt that reconciles to the phase cap meter and standing card.
+- [ ] The booking and settlement flow is keyboard-complete, axe-clean and free of horizontal overflow at 360 px.
 
 ## Core dependencies (out of scope)
 

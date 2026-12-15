@@ -1,11 +1,4 @@
-/** Validates crop-insurance policy and claim bookkeeping in farm state.
- *
- * Purpose: gives the shared invariant hub an insurance-aware gate so corrupt
- * claim years, negative money or paid claims without a covered notice fail at
- * the phase boundary instead of after settlement. Owner: engine/state.
- * Sync: mirrors the optional claim fields on InsurancePolicy; adding a claim
- * field requires a matching rule here and a `// @lat:` backlink in the hub.
- */
+/** Validates crop-insurance policy and claim bookkeeping in farm state: corrupt claim years, negative money or paid claims without a covered notice must fail at the phase boundary, not after settlement. Mirrors the optional claim fields on InsurancePolicy; adding a claim field requires a matching rule here and a `// @lat:` backlink in the hub. */
 
 import type { FarmState } from './types.ts';
 

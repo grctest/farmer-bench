@@ -11,6 +11,7 @@ import {
 import { money } from '@/lib/format';
 import { buildEntityOptions } from './entity-options.ts';
 import type {
+  ActionRisk,
   GameActionDefinition,
   GameActionPlan,
   GameActionView,
@@ -93,6 +94,7 @@ const UNIT_PATTERNS: readonly (readonly [RegExp, string])[] = [
   [/Days$|_days$/, 'days'],
   [/Hours$|_hours$/, 'hours'],
   [/Pct$|_pct$/, '%'],
+  [/(DepthIn|_in)$/, 'in'],
   [/Cents$/, 'cents'],
 ];
 
@@ -1405,6 +1407,23 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     toolName: 'refinance_loan',
   },
   {
+    id: 'record-farm-plan',
+    verb: 'market',
+    label: 'Record the farm plan',
+    description:
+      'File this year’s whole-farm plan with revenue, expense and capital intent. Use amend to re-baseline after a pivot; the old plan stays as a version.',
+    toolName: 'record_farm_plan',
+  },
+  {
+    id: 'farm-plan-variance',
+    verb: 'market',
+    label: 'Compare plan with actuals',
+    description:
+      'Read the filed plan against realised revenue, expenses, obligations and equity.',
+    toolName: 'get_farm_plan_variance',
+    extraInputs: ['planId'],
+  },
+  {
     id: 'tax-election',
     verb: 'market',
     label: 'Set a tax election',
@@ -2080,11 +2099,6 @@ function inputForArg(
     typeof property['description'] === 'string'
       ? property['description']
       : undefined;
-  const hint = curated?.hint ?? described;
-  const title =
-    typeof property['title'] === 'string'
-      ? property['title']
-      : (curated?.label ?? friendlyLabel(key));
   const rawOptions =
     dynamicOptions(toolName, key, context) ?? entityOptions(context, key);
   const allowedCategories =
@@ -2105,6 +2119,16 @@ function inputForArg(
           });
           return filtered.length > 0 ? filtered : rawOptions;
         })();
+  const kind = entityKindFor(key);
+  const emptyEntityHint =
+    kind !== undefined && (options === undefined || options.length === 0)
+      ? `No ${kind} records are available yet; type an id.`
+      : undefined;
+  const hint = curated?.hint ?? described ?? emptyEntityHint;
+  const title =
+    typeof property['title'] === 'string'
+      ? property['title']
+      : (curated?.label ?? friendlyLabel(key));
   const enumValues = Array.isArray(property['enum'])
     ? property['enum']
     : undefined;
@@ -2117,12 +2141,21 @@ function inputForArg(
     key,
     label: title,
     ...(hint === undefined ? {} : { hint }),
+    ...(curated?.example === undefined ? {} : { example: curated.example }),
+    ...(curated?.blankBehavior === undefined
+      ? {}
+      : { blankBehavior: curated.blankBehavior }),
     ...(curated?.placeholder === undefined
       ? {}
       : { placeholder: curated.placeholder }),
     ...(allowEmpty ? { allowEmpty: true } : {}),
   };
-  if (options !== undefined && options.length > 0) {
+  if (
+    options !== undefined &&
+    options.length > 0 &&
+    curated?.kind !== 'multiselect' &&
+    curated?.kind !== 'list'
+  ) {
     if (curated?.allowCustom === true) {
       return { ...base, kind: 'text', options, allowCustom: true };
     }
@@ -2154,14 +2187,16 @@ function inputForArg(
     };
   }
   if (curated?.options !== undefined) {
-    return {
-      ...base,
-      kind: 'select',
-      options: curated.options,
-      ...(curated.defaultValue === undefined
-        ? {}
-        : { defaultValue: curated.defaultValue }),
-    };
+    return curated.allowCustom === true
+      ? { ...base, kind: 'text', options: curated.options, allowCustom: true }
+      : {
+          ...base,
+          kind: 'select',
+          options: curated.options,
+          ...(curated.defaultValue === undefined
+            ? {}
+            : { defaultValue: curated.defaultValue }),
+        };
   }
   if (property['type'] === 'boolean' || curated?.kind === 'boolean') {
     const booleanDefault =
@@ -2453,6 +2488,121 @@ export function inputValueError(
   return undefined;
 }
 
+/** Tools whose effects cannot be undone from the dialog. */
+const IRREVERSIBLE_TOOLS: ReadonlySet<string> = new Set([
+  'sell_land',
+  'buy_land',
+  'sell_machine',
+  'list_machine_auction',
+  'sell_structure',
+  'fire_worker',
+  'euthanize_livestock',
+  'rehome_livestock',
+  'leave_coop',
+  'withdraw_negotiation',
+  'settle_negotiated_sale',
+  'settle_negotiated_lease',
+  'trade_with_neighbour',
+  'donate',
+]);
+
+function riskFor(tool: ToolView): ActionRisk {
+  if (tool.readOnly) return 'read';
+  return IRREVERSIBLE_TOOLS.has(tool.name) ? 'irreversible' : 'spend';
+}
+
+export interface ChoiceIssues {
+  readonly errors: Readonly<Record<string, string>>;
+  readonly warnings: Readonly<Record<string, string>>;
+}
+
+/**
+ * Field-level problems for the current choice. Errors block Review; warnings
+ * are legal-but-odd values the player should see before committing.
+ */
+export function choiceIssues(
+  action: GameActionView,
+  choice: GameChoice,
+  context?: TurnContext,
+): ChoiceIssues {
+  const errors: Record<string, string> = {};
+  const warnings: Record<string, string> = {};
+  for (const input of action.inputs) {
+    const message = inputValueError(input, choice.values[input.key]);
+    if (message !== undefined) errors[input.key] = message;
+  }
+  const numberFor = (family: string): number | undefined => {
+    for (const [key, value] of Object.entries(choice.values)) {
+      if (argFamily(key) !== family) continue;
+      const parsed =
+        typeof value === 'number' ? value : Number(String(value ?? ''));
+      if (Number.isFinite(parsed)) return parsed;
+    }
+    return undefined;
+  };
+  const keyFor = (family: string): string | undefined =>
+    action.inputs.find((input) => argFamily(input.key) === family)?.key;
+  const refugeKey = keyFor('refugeacres');
+  const refuge = numberFor('refugeacres');
+  const total = numberFor('refugetotalacres');
+  if (
+    refugeKey !== undefined &&
+    refuge !== undefined &&
+    total !== undefined &&
+    total > 0 &&
+    refuge > total
+  ) {
+    errors[refugeKey] = 'Refuge acres cannot exceed total acres.';
+  }
+  const lowKey = keyFor('p10');
+  const highKey = keyFor('p90');
+  const value = numberFor('value');
+  const low = numberFor('p10');
+  const high = numberFor('p90');
+  if (low !== undefined && high !== undefined && low > high) {
+    if (highKey !== undefined) errors[highKey] = 'High bound must be at least the low bound.';
+  } else {
+    if (lowKey !== undefined && low !== undefined && value !== undefined && low > value) {
+      errors[lowKey] = 'Low bound must be at most the forecast value.';
+    }
+    if (highKey !== undefined && high !== undefined && value !== undefined && high < value) {
+      errors[highKey] = 'High bound must be at least the forecast value.';
+    }
+  }
+  const head = numberFor('head') ?? numberFor('headcount');
+  const headKey = keyFor('head') ?? keyFor('headcount');
+  if (context !== undefined && head !== undefined && headKey !== undefined) {
+    const herd = context.herds.find((entry) => entry.id === choice.targetId);
+    if (herd !== undefined && head > herd.head) {
+      errors[headKey] = `This herd has ${herd.head} head.`;
+    }
+  }
+  const quantity = numberFor('quantity');
+  const quantityKey = keyFor('quantity');
+  if (
+    context !== undefined &&
+    quantity !== undefined &&
+    quantityKey !== undefined &&
+    action.id === 'sell'
+  ) {
+    const productId = String(choice.values['product'] ?? '');
+    const onHand = context.inventory
+      .map(asRecord)
+      .filter(
+        (record) => pickString(record, ['productId', 'product_id']) === productId,
+      )
+      .reduce(
+        (sum, record) =>
+          sum + (typeof record['quantity'] === 'number' ? record['quantity'] : 0),
+        0,
+      );
+    if (onHand > 0 && quantity > onHand) {
+      warnings[quantityKey] = `Only ${onHand} in storage; the rest will be refused.`;
+    }
+  }
+  return { errors, warnings };
+}
+
 export function buildGameActions(
   context: TurnContext | undefined,
 ): GameActionView[] {
@@ -2517,6 +2667,7 @@ export function buildGameActions(
       inputs,
       acceptsDryRun: tool.acceptsDryRun,
       readOnly: tool.readOnly,
+      risk: riskFor(tool),
     };
   });
   const covered = new Set(DEFINITIONS.map((definition) => definition.toolName));
@@ -2599,7 +2750,10 @@ export function defaultChoice(action: GameActionView): GameChoice {
     } else if (input.allowEmpty === true) {
       values[input.key] = '';
     } else if (input.kind === 'select' && input.options?.[0] !== undefined) {
-      values[input.key] = input.options[0].value;
+      const firstUsable = input.options.find(
+        (option) => option.disabled !== true,
+      );
+      if (firstUsable !== undefined) values[input.key] = firstUsable.value;
     } else if (input.kind === 'boolean') {
       values[input.key] = false;
     }
@@ -2700,6 +2854,35 @@ export function suggestedInputValue(input: {
 }): number | undefined {
   if (input.context === undefined) return undefined;
   const family = argFamily(input.key);
+  if (input.action.id === 'refuel' && family === 'litres') {
+    const machineId = String(
+      Object.entries(input.choice.values).find(
+        ([key]) => argFamily(key) === 'machine',
+      )?.[1] ?? '',
+    );
+    const machine = input.context.machines.find(
+      (entry) => entry.machineId === machineId,
+    );
+    if (
+      machine?.fuelCapacityL !== undefined &&
+      machine.fuelTankL !== undefined
+    ) {
+      const missing = Math.ceil(machine.fuelCapacityL - machine.fuelTankL);
+      return missing > 0 ? missing : undefined;
+    }
+    return undefined;
+  }
+  if (input.action.id === 'buy-livestock' && family === 'head') {
+    const speciesId = String(
+      Object.entries(input.choice.values).find(
+        ([key]) => argFamily(key) === 'species',
+      )?.[1] ?? '',
+    );
+    const species = (input.context.livestock ?? []).find(
+      (entry) => entry.speciesId === speciesId,
+    );
+    return species?.starterHead;
+  }
   if (family === 'quantity') {
     if (input.action.id === 'sell') {
       const product = String(input.choice.values['product'] ?? '');

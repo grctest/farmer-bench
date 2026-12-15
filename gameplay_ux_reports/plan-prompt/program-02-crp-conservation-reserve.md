@@ -4,101 +4,110 @@
 
 ## Verdict
 
-**Partially supported** - CRP is a real engine contract (`enroll_crp`, a $245-$290/acre rental band, a 10-15 year term, an annual cap and a once-only payment guard), and the Programs and Land desks list the underlying records, but nothing shows eligibility, the lock, the planting prohibition, the contract clock or the payment statement, so stewardship-with-a-contract has no legible surface.
+**Partially supported** - the engine has a real CRP contract (`enroll_crp` with parcel eligibility, a planting prohibition and a once-only payment), the Programs desk lists CRP applications with an action button and the deadline rail pins the rental payment once enrolled (`leases.ts:2127-2260`, `programs.ts:717-753`, `observe-alerts.ts:1000-1002`), but the dashboard never renders the eligible parcels, contract terms or payment rate, the enrolment form asks for a typed parcel id with no picker, and the planting prohibition reaches the player only as a generic alert after a $250 fine.
 
 ## What the prompt asks for
 
-- Make CRP a clear conservation choice with an annual payment and a long land commitment.
-- Show which parcels are eligible and why (eligible-parcel flag, conflict rules).
+- Make CRP a clear conservation choice: annual payment, multi-year land commitment, its own rules.
+- Show eligible parcels and why, and conflicts with other uses.
 - Make the deadline sequence visible: enrol by day 30, report acreage by day 137, payment day 215.
-- Make it obvious that CRP does **not** use the ARC/PLC AGI ceiling or payment limit - it has its own rules.
-- Explain the planting prohibition: no crops on CRP land.
-- Show the acreage spot check (5% tolerance) and its consequences.
-- Make the payment appear exactly once and be traceable in the ledger.
-- Make a violation or missed deadline recoverable with clear next steps.
-- Provide the surfaces: Finance -> Government programs -> CRP card, farm map with eligible parcels highlighted, Inbox letters, plan-queue chores and journal; Manual More Tools -> Government programs -> CRP with parcel list, enrolment form, contract file, compliance checklist and payment history; and an AI-cockpit parcel-eligibility trace, contract timeline, payment posting record and violation events.
+- Make it obvious CRP does not use the ARC/PLC AGI ceiling or payment limit.
+- Explain the planting prohibition and the 5% acreage spot check with consequences.
+- Payment appears exactly once and is traceable in the ledger.
+- Violations or missed deadlines are recoverable with clear next steps.
+- Enrol form: parcel picker grouped Eligible/Ineligible with reasons, bounded whole-acre field with unit chip defaulted to eligible acres, contract term read-only.
+- Parcel map with eligible parcels highlighted and a conservation glyph; a commitment card with a locked indicator.
+- Compliance checklist: no planting, cover maintained, documents; each pass / at risk / violation.
+- Rules comparison note; payment statement with amount, posting day, ledger link, "paid once this year".
+- Deal before trigger: parcel, acres, annual payment, contract years, planting prohibition before a deliberate second confirmation, payment labelled "annual estimate".
+- In-dialog receipt as a dated contract entry with years remaining, obligations, "View contract" and "Done".
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| CRP card: enrolled acres, annual payment, contract years left, next deadline, compliance status | partial | partial | no | Records are grouped on the Programs desk (`programs-desk.tsx:444-476`); the contract term and payment month are returned by `get_program_status` (`observe.ts:1371-1400`) but nothing renders them |
-| Eligible parcels highlighted on the map with a conservation glyph | no | no | no | The farm board draws fields, herds and buildings only (`farm-board.tsx:119-148,317`); the Land parcel board lists tenure and rent without eligibility or CRP status (`land-desk.tsx:368-425`; `land-plan.ts:140-164`) |
-| Commitment card: multi-year lock, plain explanation | no | no | no | The 10-15 year term lives in the catalog band (`calibrated-finance.ts:359-367`); no UI states it before enrolment |
-| Deadline timeline day 30 / 137 / 215 | partial | partial | no | The generic Timeline section renders dated fields (`programs-desk.tsx:154-206`); CRP has a payment month/day (`calibrated-finance.ts:365`; `transfers-night.ts:328-330`) but no injected canonical deadlines |
-| Rules comparison: no AGI or payment-limit meters for CRP | no | no | no | `ProgramsDesk` renders the same financial section for every program record (`programs-desk.tsx:106-152,635-638`); there is no CRP-specific rules note |
-| Compliance checklist: no planting, cover kept, documents | partial | partial | no | Planting on CRP is allowed and punished rather than blocked (`registry-work-order-planting.ts:843-868`); `crpEnrollmentEffects` removes plantable and insured acres (`programs.ts:728-760`); no checklist UI |
-| Enrol an eligible parcel by day 30 | partial | partial | partial | `enroll_crp` exists (`leases.ts:2139-2200`) and checks parcel eligibility, acreage report and signup window (`programs.ts:695-726`); the generic form shows no eligibility, rent or term (`action-dialog.tsx:133-211`) |
-| Report acreage by day 137 | partial | partial | partial | Shared `file_acreage_report` (`finance.ts:1810-1860`); no CRP-specific framing |
-| Payment statement at day 215 with ledger link and "paid once" | partial | partial | no | `crpPaidForYear` guards the once-only payment (`programs.ts:247-260`) and Night posts it (`transfers-night.ts:328-330`); the financials section shows rows without a statement or ledger link (`programs-desk.tsx:106-152`) |
-| Violation message: rule named, next step, no silent fine | partial | partial | no | Engine records the breach (`registry-work-order-planting.ts:843-868`); CRP codes are absent from `language.ts:3-38`, so messages fall back to spaced-out codes |
-| Spot check 5% tolerance and failure path | partial | partial | no | `SpotCheckSection` shows pass/fail and a note (`programs-desk.tsx:208-264`); the tolerance (`programs.ts:896`) and the correction path are not shown |
-| Payment history | partial | partial | no | Records grouped by kind (`programs-desk.tsx:471-476`); no CRP history of payments and compliance events |
-| No auto-exit from the commitment | partial | partial | no | `unenroll_crp` exists (`leases.ts:2281-2285`) and the contract is state; the UI never shows that exit is a deliberate act |
-| Reminder 10 days before each deadline | no | no | no | No CRP reminder duty or alert preference in the UI |
-| Tutorial: find parcel -> enrol -> report -> payment | no | no | no | Objectives stop at plant, tend, harvest, sell, day 7 (`tutorial.ts:70-107`) |
-| Compare conservation income with crop income | no | no | no | No surface compares the rental band with cropping a marginal parcel |
+| CRP card: enrolled acres, payment, years left, next deadline, compliance | partial | partial | no | applications list `programs-desk.tsx:561-602`; generic fields `648-662`; `get_programs` CRP payload not rendered `observe.ts:1380-1410` |
+| Eligible parcels highlighted on the map, conservation glyph | no | no | no | no CRP match in `land-desk.tsx` |
+| Parcel picker grouped Eligible/Ineligible with reasons | no | no | no | `enroll_crp` form has no field metadata; action `action-catalog.ts:1251-1256` |
+| Bounded whole-acre field, unit chip, defaulted | no | no | no | `enroll_crp` takes only parcel/lease ids; engine uses the held parcel's acres `leases.ts:2249-2254` |
+| Contract term read-only | no | no | no | min/max years exist in `get_programs` `observe.ts:1390-1402`; never shown |
+| Commitment card with lock | no | no | no | absent; `unenroll_crp` exists `leases.ts:2269` |
+| Deadline timeline day 30/137/215 | partial | partial | no | `crp:rental` pin only after enrolment `observe-alerts.ts:1000-1002` |
+| Compliance checklist | partial | partial | no | engine violation `compliance.ts:798`, fine `826`; no checklist UI |
+| Planting prohibition explained and enforced | partial | partial | no | `crpEnrollmentEffects` `programs.ts:727-753`; no planting UI block; alert maps `CRP_BREACH` to `enroll_crp` `observe-alerts.ts:4490` |
+| Spot-check card with 5% tolerance | partial | partial | no | generic `programs-desk.tsx:217-273` |
+| Payment statement: amount, posting day, ledger link, paid once | partial | partial | no | financial rows `programs-desk.tsx:115-161`; once guard `programs.ts:190`, `247-258` |
+| Rules comparison (no AGI or limit for CRP) | no | no | no | absent; the desk also never explains the silence |
+| Duplicate enrolment explained | partial | partial | no | `ALREADY_ENROLLED` `language.ts:97-100` |
+| Guided hooks: Inbox letters, chores, map highlight | no | n/a | n/a | no program branch in `suggestions.ts:100-461` or `tutorial.ts:120-173` |
+| AI cockpit: eligibility trace, contract timeline, payment record, violations | no | no | no | `decision-trace.ts` groups calls by domain only |
 
-Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
+Legend: **yes** = the surface exposes the requirement with real state end to end; **partial** = reachable but generic, incomplete or buried; **no** = absent.
 
 ## Gaps
 
-- Eligibility is engine-only: `crpCatalogParcelEligible` reads the parcel's `program_eligible` feature (`programs.ts:275-277`; `parcels.json:56`), and `crpEnrollmentGateCode` distinguishes not-eligible, missing acreage report, late report and closed signup (`programs.ts:695-726`), but the parcel board shows only tenure, rent, owner and expiry (`land-desk.tsx:368-425`).
-- The commitment has no face. The $245-$290/acre band, the 10-15 year term and the $50,000 annual cap (`calibrated-finance.ts:359-367`) appear nowhere before the confirm, so the "contract you cannot casually undo" tension is lost.
-- The rules note is absent exactly where the confusion is most likely: the Programs desk shows AGI and payment-limit rows for any record that reports them (`programs-desk.tsx:106-152`; `program-plan.ts:220-304`) and never says CRP is exempt.
-- The planting prohibition is a punishment, not a prevention: the planting path explicitly allows it, records `crp_breach:planted_enrolled_cover`, and leaves settlement to the Night sweep (`registry-work-order-planting.ts:843-868`; `agronomy.ts:1277`).
-- The map cannot show CRP land, so the spatial "this strip along the creek is set aside" story has no place; the board is fields, herds and buildings (`farm-board.tsx:119-148`).
-- The payment is guarded once (`programs.ts:247-260`) but there is no statement, no posted-day line and no ledger link, so traceability fails.
-- The contract clock (years remaining) and payment month are computed by `get_program_status` (`observe.ts:1371-1400`) but never shown, so the long commitment is invisible after enrolment.
-- Violations and gate failures speak in codes: `PARCEL_NOT_PROGRAM_ELIGIBLE`, `MISSING_ACREAGE_REPORT`, `ACREAGE_REPORT_LATE`, `SIGNUP_WINDOW_CLOSED` (`programs.ts:695-706`) are not in `language.ts:3-38`.
+- Enrolment begins with an id: `enroll_crp` has no field metadata and no parcel options, so the player must type a parcel id (`action-catalog.ts:1251-1256`; no entry in `action-fields.ts`), and the prompt's grouped picker with per-row reasons does not exist.
+- The richest CRP data is already computed and thrown away: `get_programs` returns eligible parcels, contract min/max years, payment month and day, annual cap and deadlines (`observe.ts:1380-1410`), and the Programs desk renders none of it.
+- No parcel map highlight or conservation glyph; the Land desk has no CRP awareness at all (`land-desk.tsx` has no CRP match).
+- No commitment card and no lock explanation before enrolment; the multi-year contract is invisible until an `unenroll_crp` row exists.
+- The day-30 deadline is not pinned before enrolment; only the rental payment pin appears after (`observe-alerts.ts:1000-1002`).
+- The planting prohibition is a fine, not a guard: `crp_planting` is priced at $250 (`compliance.ts:826`), the planting picker does not exclude CRP parcels, and the player learns about it from a generic alert rather than a named violation card.
+- No compliance checklist or document list is rendered, though document closure is engine-checked.
+- No payment statement with posting day and ledger link; the once-only guard is invisible, so "paid once" can only be trusted.
+- No rules comparison note. The desk correctly shows no AGI or payment-limit meters for CRP, but silence is ambiguous - the player cannot tell whether the limit is zero, missing, or not applicable.
+- The spot-check card is generic: no tolerance, variance or consequence sentence.
+- Guided Farm never mentions CRP: no suggestion, Inbox letter vocabulary, plan-queue chore or tutorial beat.
+- The AI cockpit cannot trace parcel eligibility, the contract, or the payment posting.
 
 ## Proposed UX
 
-- **Finance -> Government programs -> CRP card**: `CRP · 120 ac enrolled · $3,200/yr · 9 of 10 years left · next: acreage report in 54 d · compliant`, with a conservation glyph and `Open contract`.
-- **Parcel map overlay**: eligible parcels outlined in a conservation tone with a leaf glyph, enrolled parcels filled and locked, each with a label `Parcel 12 · 80 ac · eligible` or `CRP until year 2031`. A list alternative mirrors it.
-- **Commitment card before enrol**: `10-15 year contract · $245-$290/ac/yr · annual cap applies · land stays in cover`, the lock icon and `you cannot casually undo this` in plain words.
-- **Enrolment form**: parcel picker showing eligibility, conflict and payment rate; acres; annual payment estimate labelled `estimate`; the planting prohibition stated; a second deliberate confirm for the commitment.
-- **Rules comparison note** beside the CRP file: `CRP has its own rules - the ARC/PLC income ceiling and payment limit do not apply here.` No AGI or payment-limit meters on this file.
-- **Compliance checklist**: `No crop planting on CRP`, `Maintain cover`, `Documents filed`, each `pass / at risk / violation` with the rule and next step.
-- **Deadline timeline**: day 30 enrol, day 137 report, day 215 payment, each with consequence text.
-- **Payment statement**: `CRP payment $3,200 posted on day 215 · paid once for year 3` with a ledger link.
-- **Violation card**: `You planted on CRP land - this is a program violation. The payment may be withheld and the contract reviewed.` in amber, never alarm red, with `stop use`, `contact the office` and `view contract`.
-- **Primary flow:** notice an eligible parcel -> inspect rate and term -> enrol -> report -> keep cover -> read the payment -> review compliance.
-- **Empty state:** `No eligible parcels - improve a marginal area or check the map.`
+- **CRP card in Programs**: `CRP · 148 acres enrolled · $3,200/yr (annual estimate) · 7 of 10 years left · Next: report acreage day 137 · Compliant`, with a status word from a fixed vocabulary and a primary verb row **Open file**, **Report acreage**, **View contract**.
+- **Parcel map with a list alternative**: eligible parcels outlined with a conservation glyph in the Land map, each parcel row `Parcel P-12 · 148 ac · eligible · no conflict · $21.62/ac`; ineligible rows keep their place with the reason (`not program-eligible`, `committed to a crop lease`).
+- **Enrol form**: step 1 parcel picker grouped Eligible/Ineligible; step 2 `Acres [148] of 148 eligible` as a bounded whole-acre field with the `acres` chip, defaulted; step 3 the deal - `Parcel P-12 · 148 ac · annual estimate $3,200 · 10-year commitment · no crops on CRP land` - then a deliberate second confirmation with the contract length restated and a **not undoable** line.
+- **Commitment card**: a lock icon plus `Your land is in conservation for 10 years. You can plant nothing here until it ends; exiting early can claw back payments.` with years remaining and the obligations list.
+- **Compliance checklist**: `No crop planting - pass`, `Cover maintained - pass`, `Documents on file - 2 of 3`, each row linking to the blocking step and the deadline it serves.
+- **Rules comparison note** beside the header: `CRP has its own rules - the ARC/PLC income ceiling and payment limit do not apply here.` The panel never shows those meters.
+- **Deadline timeline**: day 30 enrol, day 137 report, day 215 payment, each with icon + text + colour and its consequence.
+- **Payment statement**: `CRP payment $3,200 · posted day 215 · paid once this year · View ledger`, with a history list of prior years and compliance events.
+- **Violation card**: `You planted on CRP land. This is a program violation: the payment may be withheld and the contract reviewed.` with **Stop use**, **Contact the office** and a link to the contract file - amber, not alarm red, and never a silent fine.
+- **In-dialog receipt**: `Enrolled 148 acres, day 12 · 10 years · obligations listed` with **View contract** and **Done**.
+- **Guided hooks**: Inbox `CRP enrolment open`, `Acreage report due`, `CRP payment posted`; a plan-queue chore to prepare documents; a tutorial beat identify parcel -> enrol -> report -> read payment.
+- **AI cockpit** gets a CRP trace: parcel eligibility inputs, contract timeline, payment posting and violation events.
 
 ## Data and server needs
 
-- Project CRP parcels and contract state into a desk slice: enrolled acres, annual payment, years remaining, gate code, compliance status and payment history (`programs.ts:695-760`; `observe.ts:1371-1400` already derives much of it).
-- Expose the parcel `program_eligible` feature and conflict status to the Land desk (`parcels.json:56`; `programs.ts:275-277`).
-- Publish the rental band, contract years, annual cap and payment day (`calibrated-finance.ts:359-367`; `transfers-night.ts:328-330`).
-- Inject the three canonical deadlines and the payment month into the record (`programs.ts:122-127`).
-- Return the ledger row id with the CRP payment so the statement can link to it (`transfers-night.ts:218,328`).
-- Add CRP tools to `decision-trace.ts:20-94`; `enroll_crp` and `unenroll_crp` resolve to `other` today.
-- Add CRP codes and the breach warning to `language.ts:3-38`.
+- Project the `get_programs` CRP payload into `TurnContext` (eligible parcels, conflicts, contract years, payment month/day, annual cap, deadlines) so the desk can render it (`observe.ts:1380-1410`).
+- Add parcel options with eligibility reasons to the `enroll_crp` action metadata, and an `acres` field if partial-parcel enrolment is meant to be a choice.
+- Project the contract record (start year, years remaining, obligations, clawback) and the CRP payment ledger entry with its once-only key (`programs.ts:247-258`).
+- Project a named violation card for `crp_planting` with the rule, the payment at risk and the next step, instead of a generic alert.
+- Exclude CRP parcels from the planting picker or mark them locked in `crop-desk.tsx` / field forms (`crpEnrollmentEffects` already computes plantable acres `programs.ts:727-753`).
+- Add `rate not published` semantics for an unset annual rate instead of showing nothing.
+- Add CRP letter vocabulary and a program suggestion source.
 
 ## Accessibility
 
-- Keyboard path through the map/list, parcel card and forms; the map has a list alternative with parcel, acres, eligibility and CRP status.
-- Deadlines use icon + text + colour, and a table lists them all.
-- Units: `$`, acres, years, days, percentages; the commitment reads as words (`ten to fifteen years`).
-- Commitments and violations use plain sentences, not jargon, and never colour alone.
-- Screen-reader labels for the parcel overlay and the timeline.
-- Reduced motion: the conservation glyph appears without the fill animation (`juice.ts:7-23`; `global.css:216-219`).
+- The parcel map is decorative; the list is the accessible equivalent: Tab walks parcel rows (acres, eligibility, conflict), Enter opens the parcel card, Escape closes it and returns focus to its row.
+- Deadlines use icon + text + colour with a table view listing them all; commitments and violations are plain sentences, not jargon.
+- Units are always written: $, acres, years, days, percentages; the payment is a labelled estimate until the statement posts.
+- At 360 px parcel cards stack in one column with no horizontal overflow; parcel rows and timeline milestones are 44 px; axe is clean on the CRP file and the enrolment form; accessible names match visible parcel labels and status words.
+- Reduced motion: the conservation glyph and contract stamp appear without transition; sound is opt-in.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows a parcel can be set aside from crops and that a contract can run for several years.
-- **Likely misconception:** CRP is the same as ARC/PLC with the same income limits. The rules comparison must say CRP has its own rules and the file must never show AGI or payment-limit meters.
+- **Likely misconception:** CRP is ARC/PLC with the same income limits. The rules comparison says CRP has its own rules, and no AGI or payment-limit meters appear.
 - **First success:** enrol one eligible parcel and see the annual payment and contract years remaining on the CRP card.
-- **Teaching order:** eligible parcel -> payment rate -> multi-year commitment -> planting prohibition -> deadlines -> the payment.
+- **Teaching order:** eligible parcel, payment rate, multi-year commitment, planting prohibition, deadlines, then the payment.
 - **Safe practice:** the commitment confirmation is a deliberate second step, and the parcel map shows the land before it locks.
 
 ## Usability risks
 
-- **Planting on CRP land** - prevention: the parcel is marked locked and the planting form warns with the rule before commit; recovery: the violation card says stop use, contact the office and expect the payment to be withheld - never a silent fine.
-- **Not realising the commitment length** - prevention: the commitment card appears before enrol; recovery: the contract file shows years remaining and obligations; there is no auto-exit.
-- **Missing the day-137 acreage report** - prevention: timeline countdown plus Inbox letter; recovery: file late if allowed, with the penalty risk stated.
-- **Looking for an AGI meter that does not exist** - prevention: the rules note sits beside the eligibility panel; recovery: the panel never shows ARC/PLC limits.
+- **Planting on CRP land** - prevention: the parcel is marked locked and excluded from the planting picker; recovery: the violation card says stop use, contact the office and expect the payment to be withheld - never a silent fine.
+- **Not realising the commitment length** - prevention: the commitment card appears before enrolment; recovery: the contract file shows years remaining and obligations; there is no auto-exit.
+- **Missing the day-137 acreage report** - prevention: timeline countdown plus an Inbox letter; recovery: file late if allowed, with the penalty risk stated.
+- **Looking for an AGI meter that does not exist** - prevention: the rules note sits beside the header; recovery: the panel never shows ARC/PLC limits.
+- **A planted CRP parcel silently accepted or silently refused** - prevention: the planting picker omits CRP parcels and a planted CRP parcel shows a named violation card with the rule, payment at risk and next step; recovery: stop use, contact the office, and the contract file keeps the event.
+- **A parcel with no payment rate read as $0 annual payment** - prevention: an unset rate shows `rate not published` on the parcel and commitment cards, never $0; recovery: the file explains when the rate gets set.
 
 ## Emotional experience and pacing
 
@@ -111,7 +120,7 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 
 - **Parcel enrolled** (level 2): the parcel outline fills with the conservation glyph and the contract card stamps; reduced motion: static glyph; sound: soft pencil scratch, opt-in.
 - **Payment posted** (level 2): the statement line appears with the amount and posting day; reduced motion: final values; sound: mail chime, opt-in.
-- **Violation flagged** (level 1): an amber banner names the rule and the next step, never alarm red; reduced motion: the same text and icon; sound: none.
+- **Violation flagged** (level 1): an amber banner names the rule and the next step, never alarm red; reduced motion: same text and icon; sound: none.
 
 ## Open questions
 
@@ -127,30 +136,19 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - [ ] A student can find an eligible parcel, enrol, report and receive a payment without JSON.
 - [ ] The long commitment and its lock are clear before enrolling.
 - [ ] The planting prohibition is explained and enforced with a recoverable message.
-- [ ] CRP does not show ARC/PLC AGI or payment-limit rules.
+- [ ] CRP does not show ARC/PLC AGI or payment-limit rules, and says why.
 - [ ] The three deadlines are visible with consequences.
 - [ ] The spot-check tolerance and failure path are understandable.
 - [ ] The payment posts exactly once and is traceable.
 - [ ] The AI cockpit explains eligibility and payment posting.
+- [ ] The parcel map has a text-equivalent list and every parcel is reachable by keyboard.
+- [ ] The enrolment form previews acres, annual payment, contract years and the planting prohibition before the second confirmation.
+- [ ] The enrol result is an in-dialog receipt with a dated contract entry and next step, in one shell with the file and statement.
+- [ ] An ineligible or conflicting parcel states its reason in the picker; an unset rate reads `rate not published`, never $0.
+- [ ] At 360 px the CRP file has no horizontal overflow, targets are 44 px, axe is clean, and a test names the planting-on-CRP violation path.
 
 ## Core dependencies (out of scope)
 
-- Eligible-parcel flags, conflict rules, payment rate calibration and the annual payment band.
+- Eligible-parcel flags, conflict rules, payment-rate calibration and the annual payment band.
 - Spot-check mechanics, Night posting and once-only guards.
 - Contract persistence over the multi-year commitment and NAV/scoring treatment.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
-  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
-- **Still open** (this report's own Gaps):
-  - Eligibility is engine-only: `crpCatalogParcelEligible` reads the parcel's `program_eligible` feature (`programs.ts:275-277`; `parcels.json:56`), and `crpEnrollmentGateCode` distinguishes not-eligible, missing acreage report, late report and closed signup (`programs.ts:695-726`), but the parcel board shows only tenure, rent, owner and expiry (`land-desk.tsx:368-425`). - still open
-  - The commitment has no face. The $245-$290/acre band, the 10-15 year term and the $50,000 annual cap (`calibrated-finance.ts:359-367`) appear nowhere before the confirm, so the "contract you cannot casually undo" tension is lost. - still open
-  - The rules note is absent exactly where the confusion is most likely: the Programs desk shows AGI and payment-limit rows for any record that reports them (`programs-desk.tsx:106-152`; `program-plan.ts:220-304`) and never says CRP is exempt. - still open
-  - The planting prohibition is a punishment, not a prevention: the planting path explicitly allows it, records `crp_breach:planted_enrolled_cover`, and leaves settlement to the Night sweep (`registry-work-order-planting.ts:843-868`; `agronomy.ts:1277`). - still open
-  - The map cannot show CRP land, so the spatial "this strip along the creek is set aside" story has no place; the board is fields, herds and buildings (`farm-board.tsx:119-148`). - still open
-  - The payment is guarded once (`programs.ts:247-260`) but there is no statement, no posted-day line and no ledger link, so traceability fails. - still open
-  - The contract clock (years remaining) and payment month are computed by `get_program_status` (`observe.ts:1371-1400`) but never shown, so the long commitment is invisible after enrolment. - still open
-  - Violations and gate failures speak in codes: `PARCEL_NOT_PROGRAM_ELIGIBLE`, `MISSING_ACREAGE_REPORT`, `ACREAGE_REPORT_LATE`, `SIGNUP_WINDOW_CLOSED` (`programs.ts:695-706`) are not in `language.ts:3-38`. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

@@ -1,11 +1,6 @@
 /**
- * Models the regional custom-hire contractor market.
- *
- * Crew capacity is a physical pool: it is seeded per run, drawn down by NPC
- * bookings as the seasonal window approaches, and can never be bought away by
- * offering more money. The published rate curve rises with the booked share up
- * to a fixed ceiling, and a pool that is fully booked returns
- * `CONTRACTOR_UNAVAILABLE` together with the next week that still has room.
+ * Models the regional custom-hire contractor market: a seeded physical crew
+ * pool that money cannot buy away, with a rate curve rising to a fixed ceiling.
  */
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import {
@@ -55,6 +50,31 @@ export const CONTRACTOR_SERVICE_LABELS: Readonly<
   plant: 'Custom planting',
   drill: 'Custom drilling',
 };
+
+/**
+ * Actionable next tool for one contractor service, so a refusal names the tool
+ * that does that work; hire-contractor, coop-system and observe-views share it.
+ */
+export const CONTRACTOR_SERVICE_ENABLING_TOOL: Readonly<
+  Record<ContractorService, string>
+> = {
+  combine_harvest: 'hire_contractor',
+  spraying: 'spray_field',
+  hauling: 'haul_load',
+  tiling: 'hire_contractor',
+  baling: 'manage_forage',
+  trucking: 'haul_load',
+  till: 'hire_contractor',
+  plant: 'plant_field',
+  drill: 'plant_field',
+};
+
+/** Resolves a service id to its next tool; unknown ids fall back to the notice map. */
+export function contractorServiceEnablingTool(
+  service: string,
+): string | undefined {
+  return CONTRACTOR_SERVICE_ENABLING_TOOL[service as ContractorService];
+}
 
 /** Provisional base price for each service in cents per acre-equivalent unit. */
 export const BASE_RATE_CENTS: Record<ContractorService, number> = {
@@ -227,13 +247,8 @@ export function nextWeekWithCapacity(
 }
 
 /**
- * Returns the first week whose physical pool can absorb `crewDays`.
- * Purpose: a published `nextAvailableWeek` must be a week a retry can actually
- * book, not merely a week with a nonzero percentage. Owner: this capacity
- * model, which already owns the pool and reputation drawdown. Sync: callers
- * pass the same per-week quotes and context used to price the booking, so a
- * hint and a later booking agree; the returned index is relative to the quote
- * array and callers add their own week offset.
+ * Returns the first week whose physical pool can absorb `crewDays`, so a published
+ * `nextAvailableWeek` is actually bookable; the index is relative to the quotes.
  */
 export function nextWeekWithCapacityFor(
   quotes: readonly ContractorWeekQuote[],
@@ -264,12 +279,8 @@ export function nextWeekWithCapacityFor(
 }
 
 /**
- * A confirmed contractor booking with its locked rate.
- * Purpose: the capacity reservation returned to a booking caller, carrying the
- * state-derived quote it was priced at. Owner: engine/contractor-capacity.ts.
- * Sync: a forfeiture is never carried on the reservation; callers derive it
- * from the locked cost with `cancellationPenaltyFromCostCents`, so no caller
- * offer can change the published 25% term.
+ * A confirmed contractor booking with its locked rate; forfeiture is derived from
+ * the locked cost, never carried here, so no offer can change the 25% term.
  */
 export interface ContractorBooking {
   readonly service: ContractorService;
@@ -344,12 +355,8 @@ export function contractorWeekQuote(
 }
 
 /**
- * Attempts to book contractor capacity for a week.
- *
- * The offered price is accepted as an argument only to prove that raising it
- * cannot create crews: at 0% remaining capacity the booking fails with
- * `CONTRACTOR_UNAVAILABLE` regardless of the offer. Nothing here reads the
- * offer for allocation, rate, or the forfeiture recorded on the booking.
+ * Attempts to book contractor capacity for a week. The offered price is accepted
+ * only to prove that raising it cannot create crews; the offer never prices the job.
  */
 export function bookContractor(options: {
   readonly seed: string;
@@ -449,12 +456,8 @@ export function contractorAdjustedRemainingPct(
 }
 
 /**
- * Crew-days this farm can actually book in one quoted week.
- * Purpose: one figure for both the booking gate and the published shelf row,
- * so "left" is never re-derived from pool minus bookings in the UI. Standing
- * raises the adjusted share but never above the physically free crew-days.
- * Owner: this capacity model. Sync: bookContractor and the observation call it
- * with the same quote and context, so a hint and a later booking agree.
+ * Crew-days this farm can actually book in one quoted week: one figure for the
+ * booking gate and the published shelf row, capped at the physically free days.
  */
 export function contractorAvailableCrewDays(
   quote: ContractorWeekQuote,

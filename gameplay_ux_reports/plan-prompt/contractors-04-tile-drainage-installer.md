@@ -4,151 +4,139 @@
 
 ## Verdict
 
-Partially supported: the engine can hire a `tiling` crew, install tile, repair a blowout and switch an outlet, and the field observation already publishes drainage state, but the dashboard shows none of it as a drainage experience - the tile crew is one row in a generic contractor desk with no quote strip, the field card has no drainage panel, and the post-job waterlogging delta never reaches the player.
+Partially supported: tiling is a real, priced contractor service that installs durable tile and the Water desk already publishes per-field tile, outlet, retention and blowout state, but there is no standing-water rescue verb, no tile-specific deal preview (expected relief, crew-days, weather risk) and no post-job waterlogging story, so the "spot a drowning field and save it" fantasy is only half present.
 
 ## What the prompt asks for
 
-- A waterlogged field raises a "Standing water" alert and a "Fix drainage" verb, with a drainage overlay on the farm map.
+- A waterlogged field is legible on the field card: standing water, a yield-risk badge and "Drainage: poor", with a "Fix drainage" verb.
+- A drainage panel shows soil moisture, days waterlogged, tiled or not, outlet condition and the storm outlook.
 - The Contractor Board carries a tile crew card: tile-plow icon, one-line promise, price range, next available week and a capacity pill.
-- The crew drawer shows base rate, peak-season scarcity, an 8-week quote strip, a 9-week capacity scan, "what this does / does not do" and the installer standing meter.
-- A three-step wizard (Field -> Week -> Review) prefills the wet field, refuses frozen or already-tiled fields inline, adjusts acres, and computes crew-days (one per 10 acres, minimum one) and total.
-- The preview shows crew-days, rate, total, expected drainage gain, weather risk, comparison with owning or renting, and the exact 25% cancellation penalty.
-- Raising the offer can only match the quote; it never creates crew-days, while standing changes access.
-- The contract sits in the plan queue with booked / in progress / complete / blown out / cancelled status and a next action.
-- Completion produces a post-job report (waterlogging before -> after, yield protection, cost), moves the field's moisture and yield-risk badge, and reconciles the expense in the journal.
+- The crew drawer shows base rate, peak-season scarcity, an 8-week quote strip, a 9-week capacity scan for the crew-days needed, "what this does / does not do", and the installer standing meter.
+- A three-step wizard (Field -> Week -> Review) prefills the wet field, refuses frozen or already-tiled fields inline, adjusts acres, computes crew-days (one per 10 acres, minimum one) and the total.
+- The preview shows crew-days, rate, total, expected drainage gain with a range, weather risk, an own-vs-rent comparison, and the exact 25% cancellation penalty.
+- A higher offer can never create crew-days; standing changes access, never the price.
+- A plan-queue contract card shows service, field, week, acres, crew-days, locked cost, lifecycle status and the next action.
+- Completion produces a post-job report (waterlogging before -> after, yield protection, cost), moves moisture and the yield-risk badge, and reconciles the expense in the journal and inbox.
 - A storm blowout or blocked outlet is an actionable alert that keeps the damaged segment visible and offers repair.
-- Cancelling previews the penalty and the standing change, then reflects both.
-- The installer profile explains that better standing means more crew-days, never cheaper ones.
+- Cancelling previews the 25% penalty and the standing change, then reflects both in a receipt.
+- The installer profile shows standing, past jobs, honour/cancel history, and says plainly that standing buys crew-days, not a lower price.
 
 ## Current UX support
 
+Legend: yes = a dedicated, legible path in that mode; partial = the desk or raw data is reachable but not taught, gated or reconciled; no = nothing player-facing.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Standing-water alert and fix verb | partial | no | no | Alerts render as one text line in `journal-panel.tsx:346-362`; `selected-entity.tsx:62-65` lists only actions with `targetEntity === 'field'`, and `install_tile` is a specialist action with no targets (`action-catalog.ts:1250-1263`). |
-| Tile crew entry on the board | partial | partial | partial | `contractor-desk.tsx:48` names the row, but the single shared hire action is claimed by the first matching service (`contractor-desk.tsx:246-259`) and Book does not prefill the service (`contractor-desk.tsx:313`); `tiling` is a valid `hire_contractor` service (`hire-contractor.ts:222-232`). |
-| 8-week tile quote strip | no | partial | no | The desk projects quotes only for spraying, combine harvest, till and drill (`observation.ts:572-575`, `protocol.ts:914-919`); the quote table iterates exactly those (`crew-plan.ts:8-13`). All-service quotes exist only inside the raw `get_contractor_market` result (`machinery.ts:1957-1987`). |
-| Capacity scan / "find a week" | partial | partial | no | One shared 14-day strip uses the maximum remaining capacity across services (`crew-plan.ts:135-176`), rendered at `contractor-desk.tsx:477-514`; no per-service tile crew-days or acreage-aware scan. |
-| Booking wizard Field -> Week -> Review | partial | partial | no | Three steps exist (`contractor-booking-wizard.tsx:89-104`), but services come only from desk quotes (`:37-40`), so tiling is absent; there is no offer field and no penalty row in the preview (`:106-134`). |
-| Crew-days and total before booking | partial | partial | no | `contractor-plan.ts:48-69` computes acres x rate with a capacity row; crew-days are computed server-side (`hire-contractor.ts:493`) and never shown. |
-| Field drainage panel | no | no | no | The field observation publishes `tileInstalled`, `tileBlowout`, `tileConditionPct`, `effectiveDrainageMmPerDay`, `waterwayConditionPct`, `outletBlocked` and `outletControl` (`observe-views.ts:3007-3024`), but no component reads them; `water-desk.tsx:287-291` only prints whitelisted record fields. |
-| Drainage overlay on the farm map | no | no | no | Field tiles carry id, label, crop, stage and acres only (`view-model.ts:32-38`); `farm-board.tsx:118-140` has no layer control. |
-| Plan-queue contract card | partial | partial | partial | `plan-tray.tsx:35-118` shows generic chore entries held in memory (`plan.ts:13-21`); there is no persistent contract card with service, week, status or next action. |
-| Post-job waterlogging report | no | no | partial | Journal lines keep only code, message and ignored args (`GameScreen.tsx:484-496`); `tileWaterloggingRelief` is returned by the tool (`hire-contractor.ts:1179-1181`) but `outcome-banner.tsx:213-236` renders no result details. |
-| Installer standing meter | no | no | no | Band and score appear only as a wizard footnote (`contractor-booking-wizard.tsx:124-131`); the reputation exists in the engine (`hire-contractor.ts:1138-1153`). |
-| Cancellation preview (25%, standing) | partial | partial | no | `cancellationPenaltyCents` is projected (`protocol.ts:908`) but never rendered; cancel is the raw `cancel_contractor_booking` tool in quick actions (`machinery.ts:1992-2055`). |
-| Blowout and outlet repair path | partial | partial | partial | The alert names `repair_tile` (`observe-alerts.ts:1157-1164`) and tools exist (`infrastructure.ts:920-1046`; `water-operations.ts:281-339`), but they are reachable only through the tool index. |
-
-Legend: yes = a dedicated, reachable surface; partial = only through a generic form, raw tool result or text line; no = absent.
+| Standing-water alert and "Fix drainage" verb | partial | no | no | A WFPS waterlogging alert exists with `get_drainage_risk` (`observe-alerts.ts:1238-1241`) and a blowout alert with `repair_tile` (`:1242-1249`), and the field risk strip shows soil water (`crop-plan.ts:135-150`); no verb opens drainage, and `install_tile` is an uncurated specialist tool (`field-work.ts:1381`). |
+| Per-field drainage panel | partial | partial | no | The Water desk table publishes pore space, ponded mm, tile, effective mm/day, retention, outlet and traffic (`water-desk.tsx:1772-1900`), and the field card lists tile/outlet/mm-day (`field-stand-card.tsx:316-380`); days waterlogged and storm outlook are absent, and the desk note admits no waterlogging band (`water-desk.tsx:1898-1903`). |
+| Tile crew entry with promise, price range, capacity pill | partial | no | no | The board names "Tile drainage" (`contractor-desk.tsx:48,57`) inside a shared service list (`:251-264`); its Book button does not pass the service (`:317-326`, `prefillFor` `:80-87`), and there is no per-service price range or capacity pill. |
+| 8-week quote strip and 9-week capacity scan | partial | partial | no | The all-service table renders eight weeks per service with cheapest/peak badges (`contractor-desk.tsx:397-512`) and the wizard lists weeks for one service (`contractor-booking-wizard.tsx:219-247`); no scan filters by `ceil(acres/10)` and no week strip carries a weather icon. |
+| Wizard prefilled with the wet field; inline frozen/tiled refusal | partial | partial | no | The wizard lists every field with crop and acres only (`contractor-booking-wizard.tsx:146-172`); frozen or already-tiled is refused only by the engine after submit (`hire-contractor.ts:329-344`). |
+| Crew-days and total before booking | partial | partial | no | The estimate shows acres, week, rate, capacity and crew cost (`contractor-plan.ts:54-68`); crew-days are computed server-side (`hire-contractor.ts:497`) and never shown. |
+| Expected drainage gain, weather risk, own/rent comparison | no | no | no | The preview carries the cost ticket plus generic lines on estimate, quote age, penalty and weather (`contractor-booking-wizard.tsx:111-144`); nothing derives relief or compares owning. |
+| Offer cannot add crew-days; standing changes access | partial | partial | no | The standing panel states the 0.8-1.2x allocation rule (`contractor-desk.tsx:514-549`); the wizard has no offer field, and the engine refuses below quote (`hire-contractor.ts:582-597`) while ignoring above-quote offers (`:598-608`). |
+| Contract card with lifecycle and next action | partial | partial | no | Bookings render as `status · cap · day/week` (`contractor-desk.tsx:113-121,353-395`); the projection hard-codes `status: 'locked'` (`observe-views.ts:5475`) and `nextEnablingTool` is filtered out of the visible hints (`contractor-desk.tsx:24-25`). |
+| Post-job report and field delta | partial | partial | partial | Settlement posts the cost and tile relief (`coop-system.ts:1270-1273`) and the tool returns `tileWaterloggingRelief` (`hire-contractor.ts:1191-1193`); the Notices tab shows the notice (`journal-panel.tsx:647-700`) but no card shows waterlogging before/after or yield protection. |
+| Blowout and outlet repair path | partial | partial | partial | The alert names the blowout and `repair_tile` (`observe-alerts.ts:1242-1249`), `repair_tile` posts the engine cost (`infrastructure.ts:1047-1100`), and the Water desk badges blocked outlets (`water-desk.tsx:1900-1930`); there is no field-card repair verb or segment view. |
+| Cancel with penalty/standing preview and receipt | no | no | no | `cancel_contractor_booking` exists in the engine registry (`machinery.ts:2006`) but has no entry in the Astro action catalog, and no dialog renders the 25% penalty preview. |
+| Installer profile and history | partial | no | no | Only the farm-wide standing band, score and allocation factor are shown (`contractor-desk.tsx:514-549`); no job history or honour/cancel record exists. |
 
 ## Gaps
 
-- `contractor-desk.tsx:246-259`: the service grid's Book button only works for the one service that happens to claim the shared `hire_contractor` action, and it opens the form without a service prefill - the tile row is dead.
-- `contractor-booking-wizard.tsx:37-40`: the guided wizard cannot book tile at all because the desk projection drops the `tiling` quote; `contractorWeekChoices` (`contractor-plan.ts:16-40`) is therefore never fed.
-- `contractor-booking-wizard.tsx:106-134`: the review ticket shows cost and capacity but not crew-days, the drainage gain, weather risk or the 25% penalty as its own line.
-- `field-desk.tsx:80-96`: the agronomy hint groups cover moisture, nutrients and pests, but nothing surfaces `tileInstalled`, `outletBlocked`, `tileConditionPct` or `pondDepthMm`; a drowning field reads as a generic moisture number.
-- `water-desk.tsx:1146-1166`: drainage assets render as a flat record list with no field diagram, wet patches, outlet marker or service history.
-- `journal-panel.tsx:346-362`: the blowout alert is a text line; the "Repair drainage" action it names is not a button, and the Alerts tab caps at ten entries.
-- `GameScreen.tsx:484-496`: the journal discards result details, so the tile installed, waterlogging relief and locked cost never appear as a report.
-- `suggestions.ts:97-341`: no suggestion ever mentions a wet field, the tile crew or a filling peak week; only alert-derived "Handle repair_tile" jargon can appear (`:291-305`).
-- `onboarding.ts:6-23` and `tutorial.ts:70-107`: neither mentions contractors or drainage; the first-week objectives stop at plant / tend / harvest / sell / day 7.
+- The field card and the farm map never surface drainage, even though the Water desk already has the numbers: the risk strip stops at soil water (`crop-plan.ts:135-150`) and there is no drainage overlay on `farm-board.tsx`.
+- The guided booking wizard is service-agnostic: it neither preselects the service from the board nor knows that tiling refuses frozen/already-tiled fields, so the first feedback is a server refusal (`hire-contractor.ts:329-344`).
+- Capacity is ambiguous: the shared calendar takes the maximum capacity across all nine services (`crew-plan.ts:184-195`), so a day can read "open" while the 12-crew-day tile pool is full (`contractor-capacity.ts:118-129`).
+- Missing market values are coerced to zero in the projection (`observation.ts:1321-1350` uses `numberOr(...,0)`), so an unpublished crew-day count reads as a full week and an unpublished rate as $0.00/acre.
+- Bookings are frozen at `status: 'locked'` (`observe-views.ts:5475`), and `recordedOnly`/`nextEnablingTool` never reach the card, so the player cannot tell a reservation from completed work.
+- There is no cancellation surface despite a real engine tool, and no repair verb on the field that owns the blowout.
+- The tile relief the tool returns is never rendered as a before/after, so the durable benefit the player paid for is invisible.
 
 ## Proposed UX
 
-- **Field card drainage chip.** Under the field summary in `selected-entity.tsx`, add a compact drainage strip: tile installed yes/no, wet-spot meter, outlet state (free / controlled / blocked), and a `Fix drainage` verb when waterlogged. The verb opens the tile crew drawer with the field prefilled; a second verb opens `get_drainage_status` in a read-only panel.
-- **Drainage panel.** A small field diagram with wet patches as a hatch pattern plus "wet 38%" label, drainage lines once tiled, an outlet marker with a text state, and rows for moisture (mm), waterlogging days, last storm, tile condition %, effective mm/day and last service. The storm outlook is a labelled estimate with a band, not a fake exact number.
-- **Contractor Board tile card.** Replace the generic row with a real card: tile-plow glyph, "Tile drainage installation", "Drains wet fields with buried tile", "$120-$300/acre depending on demand", next available week and a crew-day pill. It opens a drawer, not the generic form.
-- **Crew drawer.** Headline facts, the 8-week quote strip for `tiling` with rate, booked share and crew-days left, a 9-week capacity scan that highlights weeks with room for this field's crew-days, a two-column "What this does" / "What this does not do" (does not remove a no-till plan, does not fix a blocked outlet by itself), and the standing band with one plain sentence.
-- **Booking wizard.** Step 1 field list prefilled and annotated with wet days and frozen/already-tiled refusals inline; step 2 quote strip with crew-days per week and a disabled week reason; step 3 review with acres, crew-days, rate, total, expected drainage gain range, weather risk and the penalty. Offer stays optional and is capped at `>= quote` with the note "a higher offer never adds crew-days".
-- **Contract card.** A persistent card per booking in the plan tray: service, field, week, acres, crew-days, locked cost, status chip and the next action ("Wait for crew week", "Inspect outlet", "Repair blown segment"). Between booking and completion it says "Booked - field still wet".
-- **Post-job report.** On completion, a card: "Tile crew completed 42 acres on Field 3. Waterlogging 6 -> 0 days. Expected yield protection: high. Cost $5,040." with the field's moisture delta and a link to the journal expense.
-- **Installer profile.** Standing band, honour/cancel counts and the sentence "Better standing means more crew-days in a tight week, not a lower price."
-- **Map overlay.** An optional drainage layer toggled from the field card, drawing a hatched wet area and outlet pin; off by default for performance, remembered per session.
+- **Field card water line:** add "Water: ponded 12 mm · WFPS 78% · tile none" with a "Fix drainage" button and a yield-risk badge. It is one line, one verb, and it opens the drainage panel instead of the generic action dialog.
+- **Drainage panel (sheet, one field):** a small field diagram (wet patches as hatched shapes, tile runs once installed, an outlet marker by the creek), then stats: soil water vs capacity, ponded mm, days waterlogged, tile installed/condition, outlet state, retention, storm blowout probability. Footer verbs: "Book tile crew", "Repair tile", "Inspect outlet"; each disabled with a visible reason.
+- **Tile crew card on the board:** tile-plow glyph, "Tile drainage installation", "Drains wet fields with buried tile", "$120-$300/acre depending on demand" (base $120, ceiling 2.5x), next available week and a capacity pill "9 crew-days".
+- **Tile crew drawer:** base rate, peak week 38 badge ("late-season scarcity"), the 8-week strip with rate, booked share, crew-days left and a rain icon, a 9-week scan that dims weeks below `ceil(acres/10)` crew-days, "What this does" (installs tile, reopens wet ground) vs "What this does not do" (does not fix a blocked outlet, does not remove a no-till plan), and the standing meter.
+- **Three-step wizard:** Field (prefilled, shows tile/outlet/trafficability, inline refusal for frozen/already tiled with "Pick another field" or "Inspect outlet"), Week (strip plus crew-days), Review (signed lines: acres x rate = total, crew-days, cash after, 25% penalty; expected relief as a labelled estimate with a range; weather risk; own/rent line). Offer defaults to the quote, floors there, and the field says "a higher offer never adds crew-days".
+- **Confirm receipt:** stays in the dialog with week, acres, crew-days, rate, total, restated penalty, "the field is unchanged until the crew finishes", and "Book another week" / "Done".
+- **Plan-queue contract card:** service, field, week, acres, crew-days, locked cost, status (booked / in progress / complete / blown out / cancelled) and a next action chip; a Cancel button opens the penalty dialog "Cancel this booking? You pay 25% ($X) and lose 3 standing. The crew-days return to Week N." with a receipt after.
+- **Post-job report:** "Tile crew completed 42 acres on Field 3. Waterlogging 6 days -> 0. Expected yield protection: high. Cost: $5,040." with the field delta card and a link back to the drainage panel.
+- **Blowout alert:** names the segment, the throttled drainage ("15%"), the repair cost and a "Repair drainage" verb; the history keeps the lost benefit and the repair.
+- **Installer profile:** standing band, jobs honoured, cancellations, and the plain sentence "Better standing means more crew-days, not cheaper ones."
 
 ## Data and server needs
 
-- `ContractorDeskView.quotes` (`protocol.ts:914-919`) should carry `tiling` (and the other services the engine already quotes at `observe-views.ts:4977-5013`), or a new `contractorMarket` projection should expose `contractorMarketView` rows (`machinery.ts:459-509`) with label, weeks, pool, booked, available crew-days and next week.
-- A typed field-drainage slice on `TurnContext.fields`: the observation already has the values (`observe-views.ts:3007-3024`); the UI needs them documented rather than scavenged from `unknown`.
-- `hire_contractor` dry-run details already include `bookingId`, `crewDays`, `quotedRatePerAcre`, `lockedCostCents`, `remainingCapacityPct`, `cancellationPct` and `cancellationPenaltyCents` (`hire-contractor.ts:672-698`); the ticket should read them instead of recomputing.
-- The tile install result should include before/after waterlogging and ponding so the report can print a delta, not just `tileWaterloggingRelief` (`hire-contractor.ts:1179-1181`).
-- Keep all quotes labelled as estimates; only `lockedCostCents` and the ledger line are settled. No new redaction is needed - crew pools are public.
+- Surface the existing `ContractorBookingView` fields - `service`, `fieldId`, `weekIndex`, `crewDays`, `lockedCostCents`, `ratePerAcre`, `status`, `cancellationPenaltyCents`, `enablingTool`, `nextEnablingTool`, `recordedOnly` (`protocol.ts:1520-1545`) - and stop hard-coding `status: 'locked'` (`observe-views.ts:5475`).
+- Keep missing quote fields absent instead of defaulting `remainingCapacityPct` to 0 and `quotedRateCents` to 0 (`observation.ts:1321-1350`), so the UI can say "capacity not published".
+- Project `get_drainage_status` facts - tile, condition, effective mm/day, blowout state and probability, outlet, retention (`infrastructure.ts:958-1043`) - onto the field card view; add waterlogging days if the engine can derive them from WFPS/ponding.
+- Expose `contractorTileWaterloggingRelief` (`tile-drainage.ts:254`) as an expected-relief estimate with a range, labelled estimate until the job settles.
+- Expose `cancel_contractor_booking` (`machinery.ts:2006`) through the action catalog with a preview of penalty and standing, and return a structured cancellation receipt.
+- Carry the tile-install result (`tileInstalled`, `tileWaterloggingRelief`, cost) from `hire-contractor.ts:1191-1193` into the journal notice and the post-job card.
 
 ## Accessibility
 
-- Wet areas use a hatch pattern plus a percentage label, never colour alone; the outlet marker is an icon with a text state.
-- The capacity strip (`game-ui.tsx:505-558`) currently renders marker state as a coloured dot only; add a visually hidden word per day and make the strip arrow-key navigable.
-- The quote strip is a real table with captions, row headers and a text summary per row, like the existing desk table (`contractor-desk.tsx:395-460`).
-- The booking dialog traps focus and returns it to the trigger; the confirm button announces total and penalty in a live region.
-- Money is dollars with cents, rates "$120.00/acre", crew-days an integer, moisture in mm, standing a band word plus number.
-- Reduced motion replaces water shimmer and count-ups with the final static values; the field diagram keeps the same information without animation.
+- Wet areas use a hatch pattern plus a "wet" label, never colour alone; the tile-line overlay is described in a text summary.
+- The capacity calendar is a keyboard grid with a text alternative per cell ("Week 38: 6 of 12 crew-days left"); week cells keep 44 px targets at 360 px.
+- Every gauge has a number and unit: crew-days, mm/day, mm ponded, percent retention, "$120.00/acre" for rates, dollars and cents for totals.
+- The booking dialog traps focus, returns it to the trigger, and announces total and penalty in a polite live region on confirm.
+- Reduced motion replaces the water shimmer and tile-draw animation with a static diagram and the final numbers.
+- The quote strip stacks into full-width week rows at 360 px with no horizontal overflow.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student can read a field card and understands that contractors have quotes and weeks; `Trafficable` and `Crew day` are already in the glossary (`glossary.ts:72-78`, `380-385`).
-- **Likely misconception:** "booked means drained." The crew books capacity; tile is installed only when the work order completes, and the contract card must say "still wet" until then.
-- **First success:** book one crew for one waterlogged field, then see the post-job report drop waterlogging from 6 days to 0 and soften the yield-risk badge.
-- **Teaching order:** spot standing water, read the quote strip and capacity, book a week, then inspect the outlet and repair a blowout.
-- **Safe practice:** the wizard previews total, expected gain and penalty, and nothing changes on the field until the crew completes - so a student can price the job without risking the farm.
+- **Prerequisites:** the student can read a field card and knows contractors quote by week and acre.
+- **Likely misconception:** "booked means drained" - and its cousin "paying more buys crew-days". The contract card must say the field is unchanged until the crew finishes, and the standing meter must repeat the access-not-price rule.
+- **First success:** spot a ponded field, book one crew, and see the post-job report take waterlogging from 6 days to 0.
+- **Teaching order:** spot standing water, read the quote strip and capacity, book a week, then outlet inspection and storm repair.
+- **Safe practice:** the preview shows total, expected relief and penalty, and the field only changes after the till work order completes.
 
 ## Usability risks
 
-- **Booking a frozen or already-tiled field** - prevention: the wizard refuses inline at field selection with the engine's reason; recovery: the picker stays open and offers another field or season, never a paid dead end.
-- **Raising the offer to conjure crew-days** - prevention: the offer field says a higher rate never adds capacity and the strip shows crew-days; recovery: the standing note explains that access comes from the relationship.
-- **Losing the contract after a storm** - prevention: the contract card keeps a "blown out" status; recovery: the alert names the segment and offers `Repair drainage` with the engine cost.
-- **Reading the expense as the benefit** - prevention: the report pairs cost with the waterlogging delta and yield protection; recovery: the field badge and journal link to the same record.
-- **Trust risk: taking the quote as the final price** - prevention: the ticket labels rate and total as estimates and the ledger line as settled; recovery: the contract card shows the locked cost after booking.
+- **Booking a frozen or already-tiled field** - prevention: the field step shows tile/frozen state and refuses inline; recovery: the picker stays open with another field or the outlet action.
+- **Raising the offer to get crew-days** - prevention: the offer field states a higher rate never creates crew-days; recovery: the standing meter points to the relationship instead.
+- **Losing the booked contract after a storm** - prevention: the contract keeps a "blown out" status; recovery: the alert names the segment and offers repair with a cost.
+- **Reading the expense as the benefit** - prevention: the post-job report pairs cost with the waterlogging delta and yield protection; recovery: the field badge updates from the same record.
+- **An unpublished crew-day count read as a full week** - prevention: "capacity not published", never 0; recovery: the scan offers the next week with a published figure.
+- **The expected drainage gain read as a promise** - prevention: labelled "expected" with a range and tied to weather risk; recovery: the report shows the actual delta beside it.
 
 ## Emotional experience and pacing
 
-- **Before:** worry - the field is drowning after spring storms and the crop is at risk.
-- **During:** purposeful investigation, weighing weeks, weather risk and owning versus hiring, with the wet field diagram keeping the stakes visible.
-- **After:** relief when the water table falls and the report shows the delta; a small sting when the outlet clogs - but with a clear repair path.
-- **Peak and ending:** the crew finishing and the wet patches receding is the peak; the reconciled journal expense is the ending. Remove the feeling that money vanished without a field change.
+- **Before:** worry - the field is drowning after spring storms and the tile crew is scarce late in the season.
+- **During:** purposeful investigation - week strip, weather risk, crew-days, owning versus renting.
+- **After:** relief when the water table falls and the report shows the delta; annoyance when the outlet clogs, but with a clear repair path.
+- **Peak and ending:** the crew finishing and the wet patches clearing is the peak; the reconciled journal expense is the ending. Remove the feeling that money vanished without a field change.
 
 ## Juice and feedback moments
 
-- **Week scanned** (Guided Farm 1 / Manual 1 / AI 0): the highlighted week shows rate, booked share and crew-days as text; reduced motion: same; sound: none.
-- **Booking confirmed** (Guided Farm 2 / Manual 1 / AI 0): the contract card appears with the crew week and "still wet" note; reduced motion: static card; sound: calendar stamp, opt-in.
-- **Job complete** (Guided Farm 3 at the first successful tile job / Manual 1 / AI 0): wet patches recede on the diagram and the report counts waterlogging from 6 to 0; reduced motion: final diagram with a highlight; sound: soft drain, opt-in.
-- **Storm blowout alert** (Guided Farm 2 / Manual 1 / AI 0): the damaged segment is amber with a repair button and cost; reduced motion: static alert; sound: none.
+- **Week scanned** (level 1): the strip highlights rate, booked share and crew-days left as text; reduced motion: same; sound: none.
+- **Booking confirmed** (level 2): the contract card appears in the plan queue and the field card gains the crew week; reduced motion: static card; sound: calendar stamp, opt-in.
+- **Job complete** (level 3): wet patches recede on the field diagram and the report counts waterlogging days 6 -> 0; reduced motion: final diagram with a highlight; sound: soft water drain, opt-in.
+- **Storm blowout alert** (level 2): the damaged segment is shown in amber with a repair action; reduced motion: static alert; sound: none.
 
 ## Open questions
 
-- Should the drainage overlay be on by default for a waterlogged field, or only after the field is selected?
-- Does the standing meter alone teach "standing buys crew-days, not a lower price", or does it need a side-by-side example?
+- Should the drainage overlay be on by default for a waterlogged field, or only while that field is selected?
+- Do students understand "standing buys crew-days, not a lower price" from the meter alone?
 - How likely should the first storm blowout be - early enough to teach repair, or late enough not to feel punitive?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task - get from a waterlogged field to a booked tile crew - without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] The 8-week tile quote strip and remaining crew-days are visible before booking.
+- [ ] A student can get from a waterlogged field to a booked tile crew in two clicks plus the wizard.
+- [ ] The 8-week quote strip and remaining crew-days are visible before booking.
 - [ ] Confirmation shows field, acres, week, crew-days, total cost and the 25% cancellation penalty.
 - [ ] After completion the field's drainage state visibly changes and the expense appears in the journal and inbox.
 - [ ] A storm blowout or blocked outlet produces an actionable alert, not a silent loss.
 - [ ] Paying more never increases available crew-days; standing changes capacity only.
 - [ ] A full week explains itself and offers the next week with capacity.
-- [ ] Cancelling previews the penalty and standing change, then reflects both.
+- [ ] Cancelling previews the penalty and standing change, then reflects both afterwards.
+- [ ] The Review step shows acres x rate = total, crew-days, cash after and the penalty before Confirm, and confirming ends in an in-dialog receipt that stays until dismissed.
+- [ ] Acres are prefilled to the whole field and bounded to it; the offer defaults to the quote and a higher offer never adds crew-days.
+- [ ] A week with no published capacity reads "capacity not published", never 0, and the expected drainage gain is a labelled estimate with a range.
+- [ ] At 360 px there is no horizontal overflow, week cells meet 44 px, and the wizard is keyboard-complete with Escape and focus return.
+- [ ] An axe scan is clean for serious/critical and every control is named by its visible label.
 
 ## Core dependencies (out of scope)
 
-- Water-table and drainage simulation fidelity, storm blowout probabilities, outlet maintenance intervals and crew-pool seeding are engine-owned (`tile-drainage.ts`, `contractor-capacity.ts`); this prompt assumes they exist and only asks that their outcomes be visible and honest.
-- Tile spacing, depth and engineering choices would need core design work; the player buys a service, not a drainage design tool.
-- Whether a booked crew completes automatically or through a scheduled work order is a scheduler decision, not a UI one.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
-  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
-- **Still open** (this report's own Gaps):
-  - `contractor-desk.tsx:246-259`: the service grid's Book button only works for the one service that happens to claim the shared `hire_contractor` action, and it opens the form without a service prefill - the tile row is dead. - still open
-  - `contractor-booking-wizard.tsx:37-40`: the guided wizard cannot book tile at all because the desk projection drops the `tiling` quote; `contractorWeekChoices` (`contractor-plan.ts:16-40`) is therefore never fed. - still open
-  - `contractor-booking-wizard.tsx:106-134`: the review ticket shows cost and capacity but not crew-days, the drainage gain, weather risk or the 25% penalty as its own line. - still open
-  - `field-desk.tsx:80-96`: the agronomy hint groups cover moisture, nutrients and pests, but nothing surfaces `tileInstalled`, `outletBlocked`, `tileConditionPct` or `pondDepthMm`; a drowning field reads as a generic moisture number. - still open
-  - `water-desk.tsx:1146-1166`: drainage assets render as a flat record list with no field diagram, wet patches, outlet marker or service history. - still open
-  - `journal-panel.tsx:346-362`: the blowout alert is a text line; the "Repair drainage" action it names is not a button, and the Alerts tab caps at ten entries. - still open
-  - `GameScreen.tsx:484-496`: the journal discards result details, so the tile installed, waterlogging relief and locked cost never appear as a report. - still open
-  - `suggestions.ts:97-341`: no suggestion ever mentions a wet field, the tile crew or a filling peak week; only alert-derived "Handle repair_tile" jargon can appear (`:291-305`). - still open
-  - `onboarding.ts:6-23` and `tutorial.ts:70-107`: neither mentions contractors or drainage; the first-week objectives stop at plant / tend / harvest / sell / day 7. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- Water-table and drainage simulation fidelity, storm blowout probabilities, outlet maintenance intervals and crew-pool seeding are engine-owned; this prompt asks only that their outcomes be visible and honest.
+- Tile spacing, depth and engineering choices need core design work; the player buys a service, not a drainage design tool.
+- Whether a booked crew completes automatically or through a scheduled work order is a scheduler decision.

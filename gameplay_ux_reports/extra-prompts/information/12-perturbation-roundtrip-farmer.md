@@ -4,105 +4,107 @@
 
 ## Verdict
 
-Partially supported - a run can be started under a perturbation profile from the AI cockpit and the manifest records it, but there is no translation log, state comparison card, mismatch path or renamed-label toggle in Guided Farm, so the player never sees an alias resolved back to a canonical action.
+Partially supported - a perturbation profile can be chosen for AI jobs and from the play CLI, the manifest records it, and the engine translates aliases and rewritten arguments back before dispatch; but the player never sees an alias resolved to its canonical action, there is no state comparison beyond one hash, and Guided Farm has no renamed-label toggle at all.
 
 ## What the prompt asks for
 
-- A perturbation profile renames the prompt view only, and it can be tried safely.
-- Each renamed call shows the canonical tool and restored arguments it became.
-- The same seed and calls produce the same canonical state under every profile.
-- A silent mismatch is caught and the difference is shown.
-- A renamed label never appears in farm state, work orders or alerts.
-- The player learns what actions do regardless of their labels.
+- A perturbation profile that renames the prompt view only, tried safely.
+- Each renamed call shown as the canonical tool and restored arguments it became.
+- The same seed and calls producing the same canonical state under every profile.
+- A silent mismatch caught and shown, not averaged away.
+- A renamed label never appearing in farm state, work orders or alerts.
+- Learning what actions do regardless of their labels.
 - A Practice Lab "renamed labels" toggle with a one-line explanation and example.
-- A translation log table: alias, arrow, canonical tool, restored argument fields.
-- A state comparison card: baseline, renamed, verdict columns for fields, orders and cash.
-- A field status viewer noting that aliases are not stored in state.
-- A mismatch banner with call id and report button; empty state; profile warnings.
-- Progression from practice-only to replaying a day under each profile.
+- A translation log table: alias, arrow, canonical tool, restored arguments.
+- A state comparison card with baseline, renamed and verdict columns for fields, orders and cash.
+- A field status viewer noting aliases are not stored in state.
+- A mismatch banner with call id and report, an empty state, and profile warnings.
+- Replaying the same day under each profile and comparing the set.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Try renamed labels safely | no | partial | partial | No Guided toggle; Manual has practice only (`PlayScreen.tsx:400`); the cockpit run form has a profile select (`AIScreen.tsx:628-650`) |
-| See the translation | no | no | no | `translatePerturbedCall` exists (`perturbation.ts:180-205`); no UI shows an alias-to-canonical row |
-| Keep state identical | partial | partial | partial | Engine contract only (`perturbation.ts:1-8`); `RunDetail.tsx:276` shows one state hash with nothing to compare it to |
+| Try renamed labels safely | no | no | partial | The AI job form has a profile select (`AIScreen.tsx:701-724`); `PlayScreen.tsx` has no profile control, though the CLI `farmbench play --perturbation` can set one (`cli/commands/play.ts:44-53,113-125`); no Guided toggle exists |
+| See the translation | no | no | no | `translatePerturbedCall` runs at the provider boundary (`providers/session.ts:1121`; `runner/play.ts:221-232`); nothing records or shows the alias |
+| Keep state identical | partial | partial | partial | The engine contract is explicit (`runner/perturbation.ts:1-8`); `RunDetail.tsx:303` shows one manifest state hash with nothing to compare it to |
 | Catch a silent mismatch | no | no | no | No comparison or mismatch banner exists |
-| Never leak the alias | partial | partial | partial | Redaction lists the profile as provenance (`redact.ts:27-43`); no viewer confirms the payload is canonical |
+| Never leak the alias | partial | partial | partial | Calls are canonicalised before dispatch (`perturbation.ts:183-204`); perturbation is listed as provenance (`redact.ts:36`); no viewer confirms a payload |
 | Learn actions, not names | no | no | no | No surface pairs an alias with its action |
-| Practice Lab toggle | no | no | no | There is no Practice Lab; Practice is a Manual checkbox (`PlayScreen.tsx:400`) |
+| Practice Lab toggle | no | no | no | There is no Practice Lab; practice is a checkbox (`PlayScreen.tsx:398-405`) |
 | Translation log table | no | no | no | No component |
-| State comparison card | no | no | partial | `CompareScreen.tsx:120-200` compares NAV/cash by day only |
-| Field status viewer | no | partial | no | The field desk shows the canonical record; no alias note |
+| State comparison card | no | no | partial | Compare aligns NAV and cash by day only (`CompareScreen.tsx:105-205`) |
+| Field status viewer with alias note | no | partial | no | The field desk shows the canonical record; there is no alias note |
 | Mismatch banner and report | no | no | no | No report path |
 | Empty state and warnings | no | no | no | No surface |
-| Replay a day under each profile | no | no | partial | Runs can be started with a seed and profile (`AIScreen.tsx:88-95,628-650`), but there is no replay grouping |
+| Replay a day under each profile | no | no | partial | Runs can share a seed and differ by profile (`AIScreen.tsx:69-88,701-724`), but there is no grouping or replay view |
 
-Legend: yes = the surface fully supports it; partial = some support or only in one mode; no = absent. Guided Farm = `GameScreen`/`OfficeDialog`; Manual = `PlayScreen`; AI cockpit = `AIScreen`/`RunDetail`.
+Legend: yes = a designed surface exists; partial = raw or partial data is shown; no = nothing in the frontend. Guided Farm = `GameScreen`/`OfficeDialog`; Manual = `PlayScreen`; AI cockpit = `AIScreen`/`RunDetail`.
 
 ## Gaps
 
-- The only player-facing control is the cockpit's perturbation select (`AIScreen.tsx:97,253-262,305-316,628-650`); Guided Farm and Manual cannot choose a profile.
-- The profile is visible only as a manifest row (`RunDetail.tsx:268-270`) and a read-only Settings row (`SettingsScreen.tsx:87-89`); the run header and timeline never mention it.
-- The engine's translation is invisible: `perturbedToolName` appends a stable suffix (`perturbation.ts:111-119`), `canonicalToolName` strips it (`:121-135`), and `translatePerturbedCall` restores arguments, parameter order and area units (`:180-230`) - none of this is logged to a player-readable surface.
-- There is no comparison of canonical state: `RunDetail.tsx:276` shows a single `stateHash`, and `CompareScreen` aligns NAV/cash series but has no fields, orders or cash row verdict.
-- There is no mismatch report, no "profile not available for this run type" state, and no warning that a profile renames labels only.
-- Alias leakage cannot be checked from the UI; the player must trust the redaction list rather than inspect a payload.
+- The only control is the cockpit's perturbation select (`AIScreen.tsx:701-724`) or the CLI flag (`cli/commands/play.ts:44-53`); the Guided and Manual session form has no profile field (`CreateSessionRequest` `protocol.ts:933-948`), so a student playing `/game` cannot try renamed labels.
+- The profile is visible only as a manifest row (`RunDetail.tsx:295-297`) and a read-only Settings row (`SettingsScreen.tsx:95-98`); the run header and timeline never mention it.
+- The engine's translation is invisible. `providers/prompt.ts:678-682` rewrites the prompt's tool list and `:1089-1094` renames the tool schemas; `perturbation.ts:110-119` appends a suffix, `:121-135` strips it, and `:183-204` restores argument order and hectare inputs. The persisted transcript keeps canonical tool names only (`protocol.ts:541-548`), so no screen can show "renamed -> canonical".
+- There is no state comparison. The manifest carries one hash (`RunDetail.tsx:303`), verify shows the latest snapshot hash (`:175-226`), and Compare has NAV/cash series but no fields, orders or cash verdict (`CompareScreen.tsx:105-205`).
+- The AI form's profile list is hardcoded (`AIScreen.tsx:712-718`) instead of reading the published id set (`perturbation.ts:12-17,75-77`), which already has a second copy in the state layer (`engine/state/advanced-systems-state.ts:7-14`) - a drift risk for labels and descriptions.
+- Alias leakage cannot be checked from the UI; the player must trust the translation rather than inspect a payload. There is no mismatch report and no "profile not available for this run type" state.
 
 ## Proposed UX
 
-- **Practice Lab** entry in More Tools (Guided): a "Use renamed labels for this run" switch with the example "'inspect paddock' means 'get field status'". The switch is practice-only and greyed in a scored season with the reason named.
-- **Translation log drawer**: one row per call - the renamed label, an arrow, the canonical tool, and the restored argument fields ("acres 12.4 -> ha 5.0"). The arrow resolves in place; no animation is required for meaning.
-- **State comparison card** after the day: three columns - Baseline, Renamed, Verdict - with rows for fields, work orders and cash; each row says "same" or "differs" in words, and a "differs" row expands to the canonical record.
-- **Field status viewer**: the canonical field record with a footer "Aliases are not stored in farm state."
-- **Mismatch banner**: "This call was translated differently from the baseline" with the call id and "Report".
-- **Primary flow:** toggle renamed labels -> play one day -> open the log -> inspect a translated call -> finish the day -> read the comparison -> rerun the same day under another profile.
+- **Practice Lab** entry in More Tools (Guided): a "Use renamed labels for this run" switch with the sentence "Labels change; actions do not" and one example ("'check the paddock' still means 'field status'"). Outside Practice the switch stays visible, disabled, with "Practice only" and a link to the Practice Lab.
+- **Translation log drawer**: one row per call - renamed label, an arrow, the canonical action in farmer words, and the restored argument fields ("area shown as 5.0 ha -> submitted as 12.4 acres"). The arrow resolves in place; no animation is required for meaning.
+- **State comparison card** after the day: three columns - Baseline, Renamed, Verdict - with rows for fields, work orders and cash; each row says "same" or "differs" in words, and a differing row expands to the canonical record. A missing row reads "missing in renamed run", never blank.
+- **Field status viewer**: the canonical field record with the footer "Aliases are not stored in farm state."
+- **Mismatch banner**: "This call was translated differently from the baseline" with the call id and a Report button; the report returns a receipt id in the journal.
+- **Primary flow:** turn on renamed labels -> play one day -> open the log -> inspect a translated call -> finish the day -> read the comparison -> rerun the same day under another profile.
 - **Empty state:** "No renamed runs yet. Turn on renamed labels and play a day to build a comparison."
-- **Warning on the toggle:** "This profile renames labels only; prices, rules and results are unchanged."
+- **Profile warnings:** "This profile renames labels only; prices, rules and results are unchanged."
 
 ## Data and server needs
 
-- The cockpit already sends `perturbation` on the job request (`protocol.ts:449-460,477,500`; `AIScreen.tsx:253-262`), and the profile is persisted in provenance (`run-provenance.ts:20-40,70`) and the manifest (`run-manifest.ts:26,46-47,111-112`).
-- The translation log needs the pair (perturbed name, canonical name, restored args) recorded per call at the provider boundary (`perturbation.ts:180-205`), exposed as a bounded read on the run detail.
-- The comparison card needs two canonical state summaries or hashes keyed by section (fields, work orders, cash) - `RunDetail.tsx:276` already exposes one state hash.
-- A mismatch report needs a small route or journal entry kind storing call id, profile and both canonical values.
-- Practice-only availability must be a server-side flag, reusing the `practice` session field (`protocol.ts:547`).
+- Record the raw alias and the canonical call per dispatch in the transcript entry view (`protocol.ts:541-548` currently carries canonical names only), or a bounded translation log beside it.
+- Persist the profile pair, seed, row counts and verdict for a comparison; `RunManifestView` already carries `perturbationProfile` (`protocol.ts:183-195`), so the pairing is a projection over existing run metadata plus the seed read in `routes/runs.ts:303-349`.
+- Surface a per-row field/cash comparison from canonical snapshots; the verify route already reads the latest snapshot (`routes/runs.ts:828-872`), and the replay frames are available (`RunDetail.tsx:311-512`).
+- Expose the published profile ids and descriptions from one source (`perturbation.ts:33-77`) to the client instead of the hardcoded select options.
+- A mismatch report needs a small server route or journal entry kind storing profile, call id, field and both values.
 
 ## Accessibility
 
 - The translation log is a table with alias, canonical name and arguments as separate columns.
 - "Same" and "differs" use words plus icons, never colour alone.
-- The comparison card is readable row by row with a caption naming the seed.
+- The comparison card is readable row by row by a screen reader, with a caption naming the seed.
 - Reduced motion: the arrow between names does not animate; the row appears.
 - The toggle is a labelled switch with its state in text.
-- "Perturbation" is explained once in the glossary as "renaming the labels without changing the actions".
+- "Perturbation" is explained once as "renaming the labels without changing the actions", with a glossary entry.
+- At 360 px the comparison card stacks baseline/renamed/verdict per row with no horizontal overflow; the toggle, Rerun and Report controls are 44 px targets; axe reports no serious or critical violations with the comparison open.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** a name is not the same as a behaviour, and a run can be replayed on the same seed.
+- **Prerequisites:** a name is not the same as a behaviour.
 - **Likely misconception:** "A renamed tool is a different tool." The log shows the same canonical action and the comparison shows the same state.
 - **First success:** making one renamed call and seeing it translated back to a familiar action.
 - **Teaching order:** what is renamed -> what is not -> how a call is translated -> how state is compared -> what a mismatch means.
-- **Safe practice:** Manual mode's practice checkbox (`PlayScreen.tsx:400`); a Guided Practice Lab is proposed, since Guided has no practice path today.
+- **Safe practice:** Practice only; the toggle is never available in a scored season.
 
 ## Usability risks
 
-- **The player believes the renamed run is a different game** - prevention: the toggle explanation and the same-state comparison; recovery: the comparison opens row by row.
-- **An alias is mistaken for a new unlock** - prevention: every alias is paired with its canonical name; recovery: the tool drawer lists canonical actions only.
+- **The player believes the renamed run is a different game** - prevention: the toggle's explanation and the same-state comparison; recovery: the comparison opens row by row.
+- **An alias is mistaken for a new unlock** - prevention: every alias is paired with its canonical name in the log; recovery: the tool drawer lists canonical actions only.
 - **A real mismatch is dismissed as cosmetic** - prevention: the banner names the call and the state field; recovery: one report files it with both runs.
 - **Trust risk: the comparison says "same" without evidence** - prevention: the verdict expands to the compared rows; recovery: each row links to the canonical record.
+- **A missing row is read as a match** - prevention: a field absent from one side shows "missing in renamed run"; recovery: the banner names the row and files it.
 
 ## Emotional experience and pacing
 
 - **Before:** playful curiosity, like reading a menu in another language.
-- **During:** the small puzzle of matching an alias to a familiar action.
-- **After:** confidence when the ledger matches; sharp, useful suspicion when it does not.
-- **Peak and ending:** the peak is a renamed call resolving to the action you meant; the ending is a comparison card that closes the loop. Remove the fear that a label change quietly changed the farm.
+- **During:** the little puzzle of matching an alias to a familiar action.
+- **After:** confidence when the ledger matches; a sharp, useful suspicion when it does not.
+- **Peak and ending:** the peak is the moment a renamed call resolves to the action you meant; the ending is a comparison card that closes the loop. Remove the fear that a label change quietly changed the farm.
 
 ## Juice and feedback moments
 
-- **Alias translated** (level 1): the arrow resolves from the alias to the canonical name; reduced motion: both names appear; sound: none.
+- **Alias translated** (level 1): the arrow in the log resolves from the alias to the canonical name; reduced motion: both names appear; sound: none.
 - **State comparison matches** (level 2): the verdict row stamps "same state"; reduced motion: static stamp; sound: one soft click, opt-in.
 - **Mismatch found** (level 2): the banner marks the differing row; reduced motion: static mark; sound: none.
 
@@ -110,7 +112,7 @@ Legend: yes = the surface fully supports it; partial = some support or only in o
 
 - Is renamed-label play fun for students, or purely a benchmark integrity tool?
 - How much of the translation log should a player see before it becomes technical noise?
-- Should the comparison show canonical hashes, or only human-readable rows?
+- Should the comparison show hashes, or only human-readable rows?
 
 ## Acceptance criteria
 
@@ -121,24 +123,14 @@ Legend: yes = the surface fully supports it; partial = some support or only in o
 - [ ] The same seed and calls produce the same fields, orders and cash under every profile.
 - [ ] A renamed label never appears in farm state, work orders or alerts.
 - [ ] Any state difference between profiles is surfaced with the call and the field.
+- [ ] No call id, alias or raw JSON appears as the primary label; each log row shows alias -> canonical farmer name with arguments in named fields.
+- [ ] The seed is bounded and defaulted to the current run, and the profile picker describes each profile in words.
+- [ ] The comparison verdict names the seed, the profiles and the row counts, and expands to row-level same/differs.
+- [ ] At 360 px the comparison has no horizontal overflow, targets are 44 px, and axe is clean with it open.
 
 ## Core dependencies (out of scope)
 
 - The rename map, call translation and canonical state are engine-owned (`runner/perturbation.ts`); the UI displays the translation and never performs its own rename.
-- State comparison reads canonical records; the UI diffs them but does not reconcile or repair them.
-- Recording the per-call translation pairs and exposing a comparison endpoint is a server/runner change; the UI can only show what is recorded.
+- State comparison is a read of canonical records; the UI diffs them but does not reconcile or repair them.
+- Persisting a translation log and a mismatch report is server work.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
-- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
-- **Still open:**
-  - The only player-facing control is the cockpit's perturbation select (`AIScreen.tsx:97,253-262,305-316,628-650`); Guided Farm and Manual cannot choose a profile.
-  - The profile is visible only as a manifest row (`RunDetail.tsx:268-270`) and a read-only Settings row (`SettingsScreen.tsx:87-89`); the run header and timeline never mention it.
-  - The engine's translation is invisible: `perturbedToolName` appends a stable suffix (`perturbation.ts:111-119`), `canonicalToolName` strips it (`:121-135`), and `translatePerturbedCall` restores arguments, parameter order and area units (`:180-230`) - none of this is logged to a player-readable surface.
-  - There is no comparison of canonical state: `RunDetail.tsx:276` shows a single `stateHash`, and `CompareScreen` aligns NAV/cash series but has no fields, orders or cash row verdict.
-  - There is no mismatch report, no "profile not available for this run type" state, and no warning that a profile renames labels only.
-  - Alias leakage cannot be checked from the UI; the player must trust the redaction list rather than inspect a payload.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

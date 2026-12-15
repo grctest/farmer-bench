@@ -2,6 +2,18 @@
 import { canonicalHash } from '../core/canonical.ts';
 import type { providerAttribution } from '../runner/failure-classification.ts';
 
+/** Provider ids accepted by the benchmark CLI and the operator API. */
+export const PROVIDER_IDS = [
+  'mock',
+  'scripted',
+  'openrouter',
+  'opencode',
+  'ollama',
+] as const;
+
+/** Named provider variant used across provider selection. */
+export type ProviderId = (typeof PROVIDER_IDS)[number];
+
 /** Structured provider tool exchanged between types callers. */
 export interface ProviderTool {
   readonly name: string;

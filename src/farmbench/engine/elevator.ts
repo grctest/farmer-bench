@@ -310,19 +310,10 @@ export function elevatorSettlementCents(
 }
 
 /**
- * The single canonical grade-to-haircut table shared by every grain path.
- * Purpose: the identity-checked object settlement helpers and quotes compare,
- * sourced from the neutral module so no path can drift to a second table.
- * Owner: engine/grade-discounts.ts. Sync: this forwarded binding stays the same
- * object as GRADE_DISCOUNTS; keep the alias when the canonical table changes.
- *
- * `_downgraded` fallback: contaminationDowngrade (specialty-contracts) stamps
- * `<grade>_downgraded` for a failed lot. That suffixed grade is intentionally
- * absent from CANONICAL_GRADE_DISCOUNTS, so canonicalGradeDiscountRate resolves
- * it through the `?? DEFAULT_GRADE_DISCOUNT` fallback (0.05, slightly
- * suspect) rather than a table row. Do not add a `_downgraded` row here or in
- * grade-discounts.ts (out of scope); the fallback discount is the documented
- * price for a downgraded lot.
+ * The single canonical grade-to-haircut table shared by every grain path; this
+ * forwarded binding is the same object as GRADE_DISCOUNTS. `_downgraded`
+ * grades are intentionally absent and resolve via the DEFAULT_GRADE_DISCOUNT
+ * fallback (0.05); never add a `_downgraded` row.
  */
 export { CANONICAL_GRADE_DISCOUNTS };
 

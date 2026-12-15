@@ -44,6 +44,10 @@ You want to be the careful farmer: you notice the first sick animal, you draw th
 | Cull or process | Processing card | Head, slot | Posts the grade and the cull settlement |
 | Dispose carcass | Dead-stock card | Method | Ends the deadline; the duty and the history remain |
 
+- **Control specificity:** Treat takes a product from the vet's list, a bounded course length and an animal or pen from the farm's own list, with the resulting withdrawal computed and shown; Dispose takes a bounded head count with the method as named options.
+- **Picker over id:** every animal, pen, lot and outlet is chosen by name with its state beside it (infected, held, in withdrawal); no internal id is ever the visible label.
+- **Bounds, units and defaults:** doses in mL with the course unit, withdrawal in days, tank temperature and moisture in their units; the treatment course and the next legal sale date are defaulted and bounded, never free-typed.
+
 ## Screens and panels
 
 - **Herd health header:** head, health, condition, quarantine chip, standstill countdown, control zone and the active disease cards.
@@ -63,6 +67,8 @@ You want to be the careful farmer: you notice the first sick animal, you draw th
 - **Gate codes in plain words:** "Standstill", "Control zone", "Quarantine", "Withdrawal", "Traceability incomplete", "Dead stock not saleable", "Certificate required".
 - **No weaker outlet:** if one buyer refuses, every buyer shows the same reason.
 - **Duplicate attempts:** "This treatment was already recorded. A second dose will not shorten the withdrawal."
+- **Receipt in the dialog:** the vet and sale dialogs keep their result on screen - the course, the withdrawal end day, the gate codes at each outlet, the fine - with a way to do another, not only a toast.
+- **The deal before commitment:** treatment cost, withdrawal length, the outlets it will block and the test fee sit beside the confirm button; the earliest legal sale date is computed and shown before the course is given.
 
 ## Progression and unlocks
 
@@ -94,6 +100,8 @@ You want to be the careful farmer: you notice the first sick animal, you draw th
 - Units: days, mL, kg, dollars, head; counts are tabular.
 - Reduced motion: countdown rings become plain day counts; no flashing on a positive test.
 - Plain words for "residue", "withdrawal", "standstill" and "control zone" with first-use tooltips.
+- Keyboard: Animals desk -> herd -> health tab -> action -> confirm is fully tabbable, Escape closes the vet dialog with a discard guard, and focus returns to the herd header.
+- At 360 px the gate matrix becomes one stacked row per outlet with the same code text, no horizontal overflow, 44 px targets on Test, Treat and Sell, and axe reports no serious or critical violations with the vet dialog open.
 
 ## Player mental model and learnability
 
@@ -109,6 +117,10 @@ You want to be the careful farmer: you notice the first sick animal, you draw th
 - **A negative test is read as full clearance** - prevention: test and hold are separate cards with separate states; recovery: the hold card names the remaining days.
 - **A quarantine is assumed to lift at the year boundary** - prevention: the carryover note on the herd header; recovery: the episode record shows the start year.
 - **Trust risk: one outlet refuses while another accepts** - prevention: the gate matrix shows every outlet from one code set; recovery: any acceptance is reported as a bug through the record id.
+- **A hold with no published end date reads as clear** - prevention: the withdrawal card says "end date not published" in words rather than an empty countdown; recovery: the vet card names the product and course that set it.
+- **Sell is disabled with an invisible reason** - prevention: each outlet row keeps its button with the gate code in plain words beside it ("Withdrawal - 5 days"); recovery: the row names the enabling action or the wait.
+- **The herd card overflows on a phone** - prevention: the header chips wrap and the gate matrix stacks; recovery: the withdrawal card is reachable from the header without sideways scroll.
+- **The test result is mistaken for clearance** - prevention: the test card and the hold card are separate, with "this test does not clear the hold" when one remains; recovery: the hold card shows the remaining days.
 
 ## Emotional experience and pacing
 
@@ -141,6 +153,11 @@ You want to be the careful farmer: you notice the first sick animal, you draw th
 - [ ] An unreported movement posts its fine once and still cannot bypass the standstill.
 - [ ] Quarantine, withdrawal and holds survive herd replacement and the year boundary.
 - [ ] Dead stock has a visible deadline, duty and disposal action.
+- [ ] No raw tool name, JSON or id appears as a label; animal, lot and outlet ids stay in a title.
+- [ ] Treatment is a named product plus a bounded course, with the withdrawal end day computed, unit-labelled and shown before confirm.
+- [ ] The vet and sale dialogs end in an in-dialog receipt with the gate codes and the fine line.
+- [ ] A disabled outlet button states its gate code in plain words; a test names that the same code is shown at every outlet.
+- [ ] At 360 px the gate matrix stacks with no horizontal overflow; axe reports no serious or critical violations with the vet dialog open.
 
 ## Core dependencies (out of scope)
 

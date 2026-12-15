@@ -82,12 +82,9 @@ const NUTRIENTS: readonly CropNutrient[] = [
 
 // @lat: [[crop-operations#Crop operations#Nutrient uptake and settlement]]
 /**
- * Nitrogen-to-quality coupling at fruit set: excess N grows vines in pumpkins
- * and dry beans, while corn at tasselling (VT) is penalised when soil N supply
- * falls short of total demand. Returns a 0..1 factor (1 = no penalty).
- * Purpose: the persisted nutrient-quality channel reads this each tick.
- * Owner: crop nutrients; the corn VT gate reuses the calibrated Ky stage key.
- * Sync: keep the pumpkin/dry-bean excess branch and the corn VT gate separate.
+ * Nitrogen-to-quality coupling at fruit set: excess N grows vines in pumpkins and
+ * dry beans, while corn at tasselling (VT) is penalised when soil N supply falls
+ * short of total demand. Returns a 0..1 factor (1 = no penalty).
  */
 export function nitrogenFruitSetFactor(
   cropId: string,

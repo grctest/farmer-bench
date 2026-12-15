@@ -39,6 +39,7 @@ You are the soil doctor. The pH number is the gatekeeper: until it is right, eve
 | Order lime | Lime panel > Order | Product, tons | Adds lime to inventory at the quote |
 | Apply lime | Spreader dialog > Apply | Field, tons per acre, zones, spreader, operator | Creates the lime work order and spreads it |
 | Read budget | Soil desk > Budget | Field | Planned versus actual spend for the field |
+| Review a lime pass | Spreader dialog > Review | Field or zones, rate, spreader, operator | Reads back t/ac with the lb/ac converter, total tons, hopper capacity and passes needed, machine and operator, cost and the expected pH change; the rate is bounded by the field's buffering clamp and the spreader capacity, and field, zones and spreader are pickers with unavailable reasons |
 
 ## Screens and panels
 
@@ -57,6 +58,8 @@ You are the soil doctor. The pH number is the gatekeeper: until it is right, eve
 - **Warnings**: pH below the crop's comfort band, stale lime, a test pending, a spreader too small, lime hopper over capacity.
 - **Honest limits:** if a rate is capped by the engine's pH ceiling, the panel says "capped at pH 6.8 - further lime will not raise it".
 - **Never hide:** that the soil-class ceiling is separate from pH, or a queued order that has not run.
+- **Receipt in the dialog:** after spreading, the dialog keeps the lime receipt - field or zones, t/ac, total tons, cost, pH before -> after (settled, or "settles at the next soil update"), and the sufficiency change - until dismissed; a queued pass's receipt says "queued for day X" and links to the work order.
+- **The deal before the commitment:** tons, cost, expected pH change and the payback note share one block above Confirm; the expected pH change is labelled an estimate and the current pH sits next to it.
 
 ## Progression and unlocks
 
@@ -87,6 +90,8 @@ You are the soil doctor. The pH number is the gatekeeper: until it is right, eve
 - The pH gauge has a numeric alternative readout.
 - Reduced motion stops the gauge needle; the value is final.
 - 8th-grade copy; "pH", "buffer pH", "CEC" and "sufficiency" are explained on first use.
+- At 360 px the lime panel and spreader dialog stack the rate, tons and cost lines without horizontal scroll; Confirm stays a 44 px sticky target.
+- Axe serious/critical clean on the soil desk and the spreader dialog; the gauge's accessible name reads "pH 5.6 of 7, adequate band starts at 6.0", matching the visible readout.
 
 ## Player mental model and learnability
 
@@ -102,6 +107,8 @@ You are the soil doctor. The pH number is the gatekeeper: until it is right, eve
 - **A variable-rate prescription is read as an application** - prevention: lime prescriptions are labelled "plan only - apply lime to spread"; recovery: the apply action takes the zones.
 - **pH and the soil-class ceiling are confused** - prevention: the card shows two separate bars with different labels; recovery: the sufficiency view explains which one limits.
 - **A queued lime order is counted as applied** - prevention: the field card separates ordered, queued and applied; recovery: the work-order row links to the queue.
+- **A missing test result read as pH zero** - prevention: an untested field shows "no test yet" with its last test date greyed, never a 0 gauge; recovery: the test drawer is one tap away with cost and turnaround.
+- **A disabled Apply with an invisible reason** - prevention: when cash, hopper capacity or the pH ceiling blocks the pass, the reason is written on the Apply control with the number that blocks it; recovery: the control offers the smallest fix (reduce tons, split passes, stop ordering).
 
 ## Emotional experience and pacing
 
@@ -133,6 +140,11 @@ You are the soil doctor. The pH number is the gatekeeper: until it is right, eve
 - [ ] A pending test is shown as pending, never as a result.
 - [ ] The spreader preview shows rate, total tons, capacity, machine and operator before the work order.
 - [ ] A stale lime application shows its age and the next decision it implies.
+- [ ] The rate is entered in t/ac with the lb/ac equivalent and a bound from the spreader and the field's buffering clamp; field, zones and spreader are pickers.
+- [ ] An untested field shows "no test yet", never a zero pH.
+- [ ] The spreader dialog keeps its receipt - tons, cost, pH before -> after - until dismissed, and a queued pass is labelled queued.
+- [ ] The pH gauge's accessible name matches its visible readout, and axe reports no serious or critical violation on the panel or the dialog.
+- [ ] At 360 px the lime panel and spreader dialog have no horizontal overflow.
 
 ## Core dependencies (out of scope)
 

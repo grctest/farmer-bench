@@ -39,6 +39,9 @@ Signing for water should feel like a real permit: you see exactly what you are b
 | View right | Right dossier | - | Limit, acres, expiry, remaining ML, source |
 | Cancel application | Wizard | - | Closes with no change to cash or state |
 
+- **Control specificity:** acres is a slider capped at the field size (with the field's acres as the maximum and a floor of 1), annual limit a whole-ML number input with min/max from the source's catalog band, years a whole-number stepper (1-10); each control shows its unit and its live effect on the price.
+- **Picker over id:** source is a pair of cards (Well / River), field a picker from the farm's fields with acres and current right shown, never an id typed into a text box.
+
 ## Screens and panels
 
 - **Rights list (`Holdings > Water rights`):** one row per right: id, field, source icon, acres, limit, remaining ML, expiry year, status (`active`, `expiring`, `expired`).
@@ -56,6 +59,8 @@ Signing for water should feel like a real permit: you see exactly what you are b
 - **After purchase:** journal line ("Bought WELL-2: 25 ML/yr for 40 acres, expires year 4, 78,000¢"), inbox receipt, the field chip turns from `No right` to `Well right`, and cash updates once.
 - **Warnings:** "This right is smaller than the field - 15 acres will be uncovered", "This limit is below one full pass at flowering", "You already have an active right on this field - buying again extends it".
 - **Never hide:** the per-year cost, the expiry, or that the source's drought behaviour still applies after purchase.
+- **In-dialog receipt:** confirming ends on a receipt stage - the right's name, covered acres, annual limit, expiry year and the cash posted once - with `Buy another` or `Done`; a refusal ends on the failing checklist row with its fix, not a disappearing toast.
+- **Deal visible before commitment:** the confirm button states the cash delta (`Buy WELL-2 - 78,000¢ now, expires year 4`) so the price and the term are read together before the press.
 
 ## Progression and unlocks
 
@@ -86,6 +91,8 @@ Signing for water should feel like a real permit: you see exactly what you are b
 - All money is shown with the unit and grouped digits; totals use tabular figures.
 - The price breakdown has a plain-language summary sentence for screen readers.
 - Reduced motion: no step transition animation.
+- Full keyboard path through each wizard step: Tab covers the field picker, source cards, acres slider (arrows adjust), limit input, years stepper, price card and the Continue/Confirm buttons; Escape cancels with a discard guard when inputs changed and returns focus to the field chip that opened the wizard.
+- At 360 px each step is one column with no horizontal overflow; the source cards, slider thumb and stepper buttons keep 44 px targets; axe is clean on every step.
 
 ## Player mental model and learnability
 
@@ -101,6 +108,8 @@ Signing for water should feel like a real permit: you see exactly what you are b
 - **Not noticing the expiry** - prevention: the expiry line with days and the reminder date; recovery: renew from the dossier.
 - **Ignoring a failed feasibility row** - prevention: each row expands to its fix; recovery: the failed row stays visible after a refusal.
 - **Reading the price as one opaque fee** - prevention: line items in words; recovery: the total is restated with a plain-language summary.
+- **A checklist row failing with an invisible reason** - prevention: every row shows its sentence and expands to the fix even when it passes only part of a gate; recovery: after a refusal the failed row stays on screen with its `Increase acres` / `Wait for the new year` action.
+- **A missing cash figure read as zero** - prevention: if the cash balance is not published, the row says "Cash balance unavailable" rather than showing `0¢ available`; recovery: the buy button stays disabled with that reason.
 
 ## Emotional experience and pacing
 
@@ -132,6 +141,11 @@ Signing for water should feel like a real permit: you see exactly what you are b
 - [ ] Expiry produces an inbox reminder before it lapses.
 - [ ] Renewing extends the expiry and shows the new date.
 - [ ] The purchase appears in the journal and can be inspected.
+- [ ] No raw tool name, JSON or right id appears on a player surface; the field and source are pickers and the right id is a hover title.
+- [ ] Acres, limit and years are bounded, unit-labelled and defaulted; a test names that acres cannot exceed the field size.
+- [ ] The confirm button states the cash delta and the expiry before purchase; the purchase ends on a receipt stage with the cash posted once.
+- [ ] Every checklist row, passing or failing, has a visible sentence and a fix; a test names that a failed row survives a refusal.
+- [ ] At 360 px no wizard step overflows horizontally, targets are 44 px and axe is clean.
 
 ## Core dependencies (out of scope)
 

@@ -1,17 +1,8 @@
 /**
- * Per-head livestock truth: cohorts + individuals behind `livestock.detail`,
- * with legacy-identical `herd` behavior. `herd` runs no per-head path;
- * `cohort` adds pens/subgroups with pen-scoped SEIR; `individual` adds a
- * capped AnimalState table with cohort roll-ups.
- *
- * Per-head draws are counter-based `uniform()` on reserved streams addressed
- * by (herd, headIdx, tick), deterministic across worker counts; inputs are
- * sorted by animal id, never iteration-ordered.
- *
- * Streams: herd.individual (exposure/SEIR, weight, mortality), pen.health
- * (pen pressure/isolation), genetics (EPD at birth), health.treatment
- * (dosing), breeding.conception (conception/dystocia), dairy (per-cow draws
- * reuse herd.individual so the dairy stream is untouched).
+ * Per-head livestock truth: cohorts and individuals behind `livestock.detail`,
+ * with legacy-identical `herd` behavior. Draws are counter-based on reserved
+ * streams addressed by (herd, headIdx, tick), deterministic across worker counts,
+ * with inputs sorted by animal id.
  */
 
 import { compareCodeUnits } from '../core/canonical.ts';
@@ -1250,12 +1241,9 @@ export interface SireEpdHerdProjection {
 }
 
 /**
- * Applies a recorded sire's bounded growth EPD to the herd-level market
- * horizon and NAV basis. Purpose: `epdGrowthMultiplier` otherwise only runs
- * per-head in `livestock-detail-tick`, which herd-mode flocks skip. Owner:
- * livestock cohorts/genetics boundary; Sync: the multiplier is the shared
- * +/-10% published-curve band, a faster sire shortens days to market, and an
- * unresolved sire returns the published values bit-for-bit unchanged.
+ * Applies a recorded sire's bounded growth EPD (+/-10% published-curve band) to the
+ * herd-level market horizon and NAV basis, which herd-mode flocks would otherwise skip;
+ * an unresolved sire returns the published values bit-for-bit unchanged.
  */
 export function sireEpdHerdProjection(input: {
   readonly herd: HerdState;
@@ -1450,12 +1438,9 @@ export function writeHerdCalvingGenetics(
   };
 }
 /**
- * Unified sale gate: legacy group withdrawal + per-head withdrawal.
- * - No individuals: legacy group check only.
- * - animalIds given: scoped check (treated subset blocks with
- * WITHDRAWAL_ACTIVE; clean subset passes).
- * - No scope but individuals carry mixed withdrawal: COHORT_MIXED_WITHDRAWAL
- * so the caller must select clean animals explicitly.
+ * Unified sale gate: legacy group withdrawal plus per-head withdrawal. A scoped
+ * `animalIds` check blocks only treated animals; unscoped mixed withdrawal returns
+ * COHORT_MIXED_WITHDRAWAL so clean animals must be selected explicitly.
  */
 
 /** True when an individual record is dead (deadstock cannot be sold). */
@@ -1570,7 +1555,9 @@ export function cullClassForHerd(
     );
     const age = herd.daysSinceBirth ?? 0;
     const open = herd.breeding?.status === 'open';
-    const effectiveDaysOpen = Math.max(herd.daysOpen ?? 0, open ? age : 0);
+    // Days open is the persisted authority: dam age survives calving, so an
+    // open sow's raw age must never stand in for days since farrowing.
+    const effectiveDaysOpen = herd.daysOpen ?? 0;
     const aged = age >= lifespanDays;
     const unproductive =
       condition <= 2 ||
@@ -1692,15 +1679,18 @@ export function cullClassForHerd(
         : 'sound ewe on prime schedule',
     };
   }
-  const open =
-    herd.breeding?.status === 'open' || daysOpen > 90 || condition <= 2;
+  const openTooLong = herd.breeding?.status === 'open' && daysOpen > 90;
+  const poorCondition = condition <= 2;
+  const cull = openTooLong || poorCondition;
   return {
-    cullClass: open ? 'open_cow' : 'prime',
-    monthsLate: open
+    cullClass: cull ? 'open_cow' : 'prime',
+    monthsLate: cull
       ? Math.min(12, Math.max(0, Math.floor((daysOpen - 90) / 30)))
       : 0,
-    reason: open
-      ? 'open cow derived from breeding status and days open'
+    reason: cull
+      ? openTooLong
+        ? 'open cow derived from breeding status and days open'
+        : 'cow cull derived from low condition score'
       : 'bred cow on prime schedule',
   };
 }

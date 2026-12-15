@@ -14,6 +14,7 @@ import {
 import { assertNoticeStableIdReemission } from './state/invariants-notice-dedup.ts';
 import type { FarmState } from './state/types.ts';
 
+// Extended notice-dedup diagnostics; the cheap summary tier below always runs.
 const FARMBENCH_VALIDATE_SUMMARY =
   process.env['FARMBENCH_VALIDATE_SUMMARY'] === '1';
 
@@ -21,14 +22,6 @@ const FARMBENCH_VALIDATE_SUMMARY =
 // @lat: [[simulation#Simulation core#Tick ordering]]
 /**
  * Fixed execution order of the sixteen tick systems.
- *
- * Purpose: the single order every caller runs so replays stay bit-identical;
- * `clock` is advanced directly by runTick, while `scoring` and `observation`
- * are reporting passes with no registered tick-system factory.
- * Owner: engine/tick.ts (this order); engine/systems.ts owns the expected set.
- * Sync: keep in lockstep with standardSystemNames and the facade/dispatcher
- * assemblies; reordering or subsetting fails assertSameSystemSet and breaks
- * golden comparability.
  */
 export const CANONICAL_SYSTEM_ORDER = [
   'clock',
@@ -71,7 +64,11 @@ const SYSTEM_INDEX = new Map<TickSystemName, number>(
 
 /** Structured run-tick options exchanged between tick callers. */
 export interface RunTickOptions {
-  /** Defaults to true; pass false only on a validated Night-close cadence. */
+  /** Full invariant hub after the tick; defaults to true.
+   *
+   * Pass false only from benchmark harnesses (e.g. tick-bench) that accept the
+   * Night-close validation cadence: the O(state) hub scan is the expensive
+   * part. The cheap summary tier always runs, whatever this flag says. */
   readonly validate?: boolean;
 }
 
@@ -106,8 +103,12 @@ export function runTick(
   for (const system of systems) {
     current = system.run(current, systemContext);
   }
+  // Always run the cheap summary tier: a day-phase mutation (cash/ledger
+  // drift, unsafe counter) must be rejected on the tick that introduced it,
+  // not deferred to the next Night close. The full hub stays on the
+  // Night-close/validateAlways cadence below because it is O(state).
+  assertSummaryInvariants(current);
   if (FARMBENCH_VALIDATE_SUMMARY) {
-    assertSummaryInvariants(current);
     assertNoticeStableIdReemission(
       `SUMMARY-${current.clock.yearIndex}-${current.clock.day}-${current.clock.phase}`,
       current.notices,

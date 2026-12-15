@@ -17,7 +17,9 @@ import {
   WORK_ORDER_MASK_RUN_CAP,
 } from '../../../../farmbench/engine/scheduler/work-orders.ts';
 import {
+  GRID_DAY_CLOSE_SAMPLES,
   GRID_ESTIMATE_LAYERS,
+  type GridDayCloseReceipt,
   gridLiveChecksum,
   gridMemoryMBForEstimate,
   zoneStripsForField,
@@ -169,6 +171,9 @@ import type {
   SessionView,
   SettlementReceiptBoardView,
   SettlementReceiptView,
+  SpatialApplicationView,
+  SpatialBurnSummaryView,
+  SpatialBurnZoneView,
   SpatialFieldView,
   SpatialView,
   SpeciesChoreView,
@@ -3846,6 +3851,155 @@ function zoneQualityMap(value: unknown): Record<string, number> | undefined {
 }
 
 /**
+ * Rounded, bounded copy of the engine's day-close receipt. The engine owns
+ * the means and the fallback decision; this only truncates the sample list
+ * and rounds for display, never recomputing a channel or a quality.
+ */
+function dayCloseReceiptView(
+  receipt: GridDayCloseReceipt,
+): NonNullable<SpatialFieldView['dayClose']> {
+  const round = (value: number): number => Math.round(value * 1000) / 1000;
+  return {
+    cellsClosed: receipt.cellsClosed,
+    channels: receipt.channels
+      .slice(0, QUALITY_CHANNELS.length)
+      .map((channel) => ({ id: channel.id, mean: round(channel.mean) })),
+    thermalFallbackCells: receipt.thermalFallbackCells,
+    gddWeight: round(receipt.gddWeight),
+    zeroGdd: receipt.zeroGdd,
+    sampledCells: receipt.sampledCells
+      .slice(0, GRID_DAY_CLOSE_SAMPLES)
+      .map((cell) => ({
+        cellIndex: cell.cellIndex,
+        qDay: round(cell.qDay),
+        thermalFallback: cell.thermalFallback,
+        channels: Object.fromEntries(
+          Object.entries(cell.channels).map(([id, value]) => [
+            id,
+            round(value),
+          ]),
+        ),
+      })),
+  };
+}
+
+/**
+ * Rounded, bounded copy of the engine's burn summary: totals plus one row
+ * per zone. Counts are copied, never recomputed; `worstFactor` is rounded
+ * for display only.
+ */
+function burnSummaryView(raw: unknown): SpatialBurnSummaryView | undefined {
+  const source = asRecord(raw);
+  const cells = asNumber(source['cells']);
+  const burnedCells = asNumber(source['burnedCells']);
+  if (cells === undefined || burnedCells === undefined) return undefined;
+  const round = (value: number): number => Math.round(value * 1000) / 1000;
+  const byZone = asRecord(source['byZone']);
+  return {
+    cells,
+    burnedCells,
+    floorCells: asNumber(source['floorCells']) ?? 0,
+    worstFactor: round(asNumber(source['worstFactor']) ?? 1),
+    byZone: Object.entries(byZone)
+      .flatMap(([zoneId, entry]): SpatialBurnZoneView[] => {
+        const zone = asRecord(entry);
+        const zoneCells = asNumber(zone['cells']);
+        if (zoneCells === undefined) return [];
+        return [
+          {
+            zoneId,
+            cells: zoneCells,
+            burnedCells: asNumber(zone['burnedCells']) ?? 0,
+            floorCells: asNumber(zone['floorCells']) ?? 0,
+            worstFactor: round(asNumber(zone['worstFactor']) ?? 1),
+          },
+        ];
+      })
+      .sort((left, right) => left.zoneId.localeCompare(right.zoneId))
+      .slice(0, MAX_DESK_ARRAY),
+  };
+}
+
+/** Requested per-acre rate of an application order, when it carries one. */
+function requestedApplicationRate(
+  order: RunState['workOrders'][number] | undefined,
+): number | undefined {
+  const effect = order?.effectData;
+  if (effect === undefined) return undefined;
+  if (effect.kind === 'spray_field') return effect.rateLPerAcre;
+  if (effect.kind === 'fertilize_soil') return effect.rateLbPerAcre;
+  return undefined;
+}
+
+/**
+ * Recorded application passes per field from the engine's zone application
+ * log, newest first and bounded. `appliedRate` is the engine's own effective
+ * rate and `workedFraction` the share it was capped by; `wholeFieldRate` is
+ * the requested rate spread over the whole field at the same total product,
+ * so `parity` reports whether the worked cells received a whole-field pass's
+ * concentration instead of assuming it.
+ */
+function applicationReceipts(
+  state: RunState,
+): Map<string, SpatialApplicationView[]> {
+  const orders = new Map(
+    state.workOrders.map((order) => [order.id, order] as const),
+  );
+  const byField = new Map<string, SpatialApplicationView[]>();
+  for (const field of state.fields) {
+    const logs = field.zoneApplicationLogs;
+    if (logs === undefined) continue;
+    const rows: SpatialApplicationView[] = [];
+    for (const entries of Object.values(logs)) {
+      for (const entry of entries) {
+        const order = orders.get(entry.workOrderId);
+        const requestedRate = requestedApplicationRate(order);
+        const workedFraction = entry.workedFraction;
+        const wholeFieldRate =
+          requestedRate === undefined || workedFraction === undefined
+            ? undefined
+            : requestedRate * workedFraction;
+        rows.push({
+          orderId: entry.workOrderId,
+          zoneId: entry.zoneId,
+          productId: entry.productId,
+          kind: entry.kind,
+          rateUnit: entry.rateUnit,
+          ...(requestedRate === undefined ? {} : { requestedRate }),
+          appliedRate: entry.ratePerAcre,
+          ...(workedFraction === undefined ? {} : { workedFraction }),
+          ...(wholeFieldRate === undefined ? {} : { wholeFieldRate }),
+          ...(wholeFieldRate === undefined
+            ? {}
+            : {
+                parity:
+                  Math.abs(entry.ratePerAcre - wholeFieldRate) <= 1e-6
+                    ? ('match' as const)
+                    : ('differs' as const),
+              }),
+          day: entry.day,
+          yearIndex: entry.yearIndex,
+        });
+      }
+    }
+    if (rows.length === 0) continue;
+    byField.set(
+      field.id,
+      rows
+        .sort(
+          (left, right) =>
+            right.yearIndex - left.yearIndex ||
+            right.day - left.day ||
+            left.zoneId.localeCompare(right.zoneId) ||
+            left.orderId.localeCompare(right.orderId),
+        )
+        .slice(0, MAX_DESK_ARRAY),
+    );
+  }
+  return byField;
+}
+
+/**
  * True when a grid entry carries a complete raster. A partial entry (a test
  * stub or a field mid-allocation) still has geometry, but hashing or averaging
  * its layers would read undefined arrays, so those reads are skipped.
@@ -4004,6 +4158,9 @@ export function spatialView(session: ToolSession): SpatialView | undefined {
     if (entry.lastNightClosed !== null) {
       target['lastNightClosed'] = entry.lastNightClosed;
     }
+    if (entry.lastDayClose !== null) {
+      target['dayClose'] = dayCloseReceiptView(entry.lastDayClose);
+    }
   }
   for (const stat of world.lastStats) {
     const target = row(stat.fieldId);
@@ -4038,6 +4195,8 @@ export function spatialView(session: ToolSession): SpatialView | undefined {
     }
     const settledZones = zoneQualityMap(quality['qDayByZone']);
     if (settledZones !== undefined) target['qDayByZone'] = settledZones;
+    const burn = burnSummaryView(quality['burn']);
+    if (burn !== undefined) target['burn'] = burn;
     if (target['checksum'] === undefined) {
       const checksum = str(quality['checksum']);
       if (checksum !== undefined) target['checksum'] = checksum;
@@ -4092,6 +4251,11 @@ export function spatialView(session: ToolSession): SpatialView | undefined {
       target['stripsUnavailable'] =
         error instanceof Error ? error.message : 'strip allocation failed';
     }
+  }
+  for (const [fieldId, applications] of applicationReceipts(
+    session.run.state,
+  )) {
+    row(fieldId)['applications'] = applications;
   }
   if (byField.size === 0) return undefined;
   const fields = [...byField.entries()]

@@ -41,6 +41,9 @@ You are the herd's health manager. You put a capable stockperson in charge of bo
 | Complete a movement check | Compliance card → Movement | animal group, destination | Paperwork recorded, gate cleared |
 | Dispose of deadstock | Herd card → Mortality | animal, method | Biohazard removed and a cost posted |
 
+- **Task and record controls:** task rows expand to a `Run` form with the hand picker defaulting to the assigned stockperson and a preview of hours and supplies; `Quarantine` uses animal pickers and a reason select, and movement uses an animal-group picker plus a destination picker, never typed ids.
+- **Defaults and bounds:** the diagnostic fields are read-only engine readings with a band word; drench product quantities are bounded by the pen's head count with a unit, and disposal method is a select with its cost shown.
+
 ## Screens and panels
 
 - **Herd health card:** a task list with due dates, assigned hand, skill badge and status. Each row expands to a short "why it matters".
@@ -56,6 +59,8 @@ You are the herd's health manager. You put a capable stockperson in charge of bo
 - **Warnings:** "This task needs skill 0.5+." "Quarantine isn't finished; moving this animal risks the herd." "Biosecurity gap: shared trailer not cleaned."
 - **After commitment:** the reading changes, the journal records it, and screening results land in the inbox with a recommended action.
 - A missed check shows as an overdue row with the consequence ("Parasite load rising unchecked"), not a silent skip.
+- **Deal visible before commitment:** the run preview keeps hours, supply cost and what the reading will tell you together, and a quarantine move shows the days remaining and the release criteria before it is confirmed.
+- **In-dialog receipt:** running a check ends on the reading, the band word, supplies used and the money line, with `Run another` and `Done`; a screening result also shows its recommended action in the receipt and in the inbox.
 
 ## Progression and unlocks
 
@@ -88,6 +93,8 @@ You are the herd's health manager. You put a capable stockperson in charge of bo
 - Reduced motion disables sparkline animation; data is also available as a table.
 - Dates are shown in full ("Tue, Mar 12") with relative hints ("in 3 days").
 - Warning text is plain language and explains unfamiliar terms inline.
+- At 360 px the movement and animal tables become per-animal cards with no horizontal overflow, and task-row buttons keep 44 px targets.
+- Axe serious/critical clean on the herd card; each sparkline has a text alternative and the band word is part of the accessible name.
 
 ## Player mental model and learnability
 
@@ -103,6 +110,8 @@ You are the herd's health manager. You put a capable stockperson in charge of bo
 - **Ignoring a biosecurity gap** - prevention: the checklist marks the gap with a consequence; recovery: `Clean equipment` before the next arrival.
 - **Missing the specialty gate** - prevention: the task row names skill 0.5+ with the buttons Assign, Hire, Train; recovery: train or assign.
 - **Treating a diagnostic as a settled diagnosis** - prevention: readings are numbers plus band words; recovery: the recommended follow-up is separate from the reading.
+- **An untested metric drawn as 0 and read as healthy** - prevention: `Not tested` with the last sample date, never a zero point; recovery: the row offers the check.
+- **An unchecked biosecurity item shown as pass** - prevention: each row reads `pass`, `gap` or `not checked` explicitly; recovery: the checklist needs a pass or gap per row before it clears.
 
 ## Emotional experience and pacing
 
@@ -131,6 +140,11 @@ You are the herd's health manager. You put a capable stockperson in charge of bo
 - [ ] Missing the required specialty blocks the task with a specific reason and next step.
 - [ ] Diagnostics are visible before a health issue becomes a loss.
 - [ ] The stockperson never appears with a separate wage band.
+- [ ] An untested diagnostic reads `Not tested`, never 0 or a flat sparkline at zero, and every reading carries its band word and unit.
+- [ ] Running a check ends in a receipt with the reading, supplies used and money line; a missed check keeps its overdue row and consequence.
+- [ ] Quarantine and movement actions name days remaining, release criteria or destination before confirm.
+- [ ] Herd card and dialogs are axe clean, keyboard-complete (Enter to run, Escape to close), and overflow-free at 360 px.
+- [ ] A test names the behaviour: quarantine release is gated, a biosecurity gap blocks the next arrival, and a diagnostic is never shown as a diagnosis.
 
 ## Core dependencies (out of scope)
 

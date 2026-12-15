@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { openRunStore } from '../../../src/farmbench/persistence/run-store.ts';
+import { spanBucketFor } from '../../../src/farmbench/providers/conversation.ts';
 import { ScriptedProvider } from '../../../src/farmbench/providers/scripted.ts';
 import {
   buildDayPrompt,
@@ -211,6 +212,42 @@ describe('provider session day loop', () => {
     const nextDayFirst = provider.requests[firstDayRequests];
     expect(nextDayFirst?.messages?.length).toBe(1);
     expect(nextDayFirst?.messages?.[0]?.role).toBe('user');
+  });
+
+  test('continues the conversation across days within a session span', async () => {
+    const run = await createRun({ seed: 'session-span-continuity' });
+    const session = createSession(run);
+    const provider = new ScriptedProvider(
+      Array.from({ length: 48 }, () => ({ calls: [] })),
+    );
+    const options = {
+      model: 'scripted-day',
+      maxRoundsPerPhase: 1,
+      maxObservationChars: 200_000,
+      tools: [],
+      sessionSpanDays: 7,
+    } as const;
+    const first = await runProviderDay(session, provider, options);
+    expect(first.conversationMode).toBe('span:7');
+    const firstDayRequests = provider.requests.length;
+    const second = await runProviderDay(session, provider, {
+      ...options,
+      conversation: first.conversation,
+    });
+    const nextDayFirst = provider.requests[firstDayRequests];
+    expect(nextDayFirst?.messages?.length).toBeGreaterThan(1);
+    expect(second.conversation).toBe(first.conversation);
+    expect(second.conversation.startAbsoluteDay).toBe(0);
+  });
+
+  test('fixed span buckets advance every span length', () => {
+    expect(spanBucketFor(0, 6, 7)).toBe(0);
+    expect(spanBucketFor(0, 7, 7)).toBe(1);
+    expect(spanBucketFor(0, 1, 1)).toBe(1);
+    expect(spanBucketFor(0, 29, 30)).toBe(0);
+    expect(spanBucketFor(0, 30, 30)).toBe(1);
+    expect(spanBucketFor(10, 15, 7)).toBe(0);
+    expect(spanBucketFor(10, 17, 7)).toBe(1);
   });
 
   test('appends text-protocol tool results as a user turn', async () => {

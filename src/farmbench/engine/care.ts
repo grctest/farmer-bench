@@ -1,11 +1,6 @@
-/**
- * Duty-of-care ledger for livestock.
- *
- * Records the husbandry actions an agent actually performed (or failed to
- * perform) so that neglect-as-choice can be distinguished from forgetfulness
- * without parsing free text. Effects are opt-in: a herd with no ledger is not
- * retroactively punished.
- */
+/** Duty-of-care ledger for livestock: records husbandry actions performed or failed
+ * so neglect-as-choice is distinguished from forgetfulness without parsing free text.
+ * Effects are opt-in: a herd with no ledger is not retroactively punished. */
 import { compareCodeUnits } from '../core/canonical.ts';
 import type { SimClock } from './clock.ts';
 import { droughtActiveForState } from './events.ts';

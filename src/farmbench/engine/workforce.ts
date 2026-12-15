@@ -237,6 +237,37 @@ function workerById(state: FarmState, workerId: string) {
 }
 
 /**
+ * Squad id for an operator: the real id of the supervising foreman. A hand joins
+ * its manager's squad, and the owner or a non-worker operator is in the owner squad.
+ */
+export function squadIdForOperator(
+  state: FarmState,
+  operatorId: string | null | undefined,
+): string {
+  if (
+    operatorId === null ||
+    operatorId === undefined ||
+    operatorId === 'W-owner' ||
+    operatorId === 'CONTRACTOR'
+  ) {
+    return 'W-owner';
+  }
+  const worker = workerById(state, operatorId);
+  if (worker === undefined) return 'W-owner';
+  if (worker.role === 'foreman') return worker.id;
+  const managerId = state.workerSeams?.find(
+    (seam) => seam.workerId === operatorId,
+  )?.managerId;
+  if (managerId !== undefined) {
+    const manager = workerById(state, managerId);
+    if (manager !== undefined && manager.employed && manager.role === 'foreman') {
+      return manager.id;
+    }
+  }
+  return 'W-owner';
+}
+
+/**
  * Reason a named hand cannot perform one care task, or undefined when eligible.
  * Purpose: one authority for skill, specialty and availability so rostering,
  * manual rounds and the Night rotation cannot disagree about qualifications.
@@ -1200,13 +1231,8 @@ export interface CrewPoolStatus {
 }
 
 /**
- * Reads the crew pool configuration for the state's current market week.
- *
- * Purpose: answers whether drilling and planting share or split a crew pool
- * from the engine's own per-service pool table and seeded weekly quote, never
- * from a UI assumption. Owner: engine/workforce; Sync: reads
- * `BASE_POOL_CREW_DAYS`, `PEAK_WEEK` and `contractorWeekQuote` from
- * engine/contractor-capacity.ts, where the pool draw is keyed on the service.
+ * Reads the crew pool configuration for the current market week from the engine's
+ * per-service pool table and seeded weekly quote, never a UI assumption.
  */
 export function crewPoolStatus(state: FarmState, seed: string): CrewPoolStatus {
   const weekIndex = Math.max(0, Math.floor((state.clock.day - 1) / 7));
@@ -1261,12 +1287,8 @@ export interface WorkWindowLabourStatus {
 }
 
 /**
- * Publishes the engine's current work window for labour reads.
- *
- * Purpose: the scheduler gates outdoor dispatch on the Night-cached
- * `extendedSystems.workWindow` seam; the labour status shows that same window
- * and gate instead of re-deriving weather. Owner: engine/workforce; Sync:
- * `observedWorkWindow` and `workWindowGate` in engine/work-windows.ts.
+ * Publishes the engine's current work window for labour reads from the Night-cached
+ * seam, so labour status never re-derives weather.
  */
 export function workWindowLabourStatus(
   state: FarmState,
@@ -1296,13 +1318,8 @@ export interface RecordedOnlyContractorBooking {
 }
 
 /**
- * Lists contractor bookings persisted as recorded-only.
- *
- * Purpose: a haul crew hire books capacity, posts one locked cost and moves
- * contractor standing; it moves no grain and writes no field effect. Reading
- * the persisted `effectKind` lets the labour status say that without inventing
- * a second model. Owner: engine/workforce; Sync: `effectKind` is written at
- * hire time and settled by engine/coop-system.ts.
+ * Lists contractor bookings persisted as recorded-only: a haul crew hire books
+ * capacity and cost but moves no grain and writes no field effect.
  */
 export function recordedOnlyContractorBookingsForState(
   state: FarmState,

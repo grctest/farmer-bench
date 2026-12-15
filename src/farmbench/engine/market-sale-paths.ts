@@ -357,13 +357,8 @@ export type SalePath =
   | 'deferred_pay';
 
 /**
- * Published grade haircuts, as a share of the reference price. Covers every
- * grade emitted by harvest/crop-quality, forage, malting, apiary and grain
- * handling so a graded lot always prices differently from a feed lot.
- * Purpose: keep market-sale-paths the cited settlement authority without owning
- * the table, so elevator reads one canonical object free of cycles.
- * Owner: engine/grade-discounts.ts. Sync: this alias must be the exact object
- * defined there; do not restate or diverge the published haircuts.
+ * Published grade haircuts as a share of reference price, aliasing the exact
+ * object in grade-discounts.ts; do not restate or diverge the values.
  */
 export const GRADE_DISCOUNTS: Readonly<Record<string, number>> =
   NEUTRAL_GRADE_DISCOUNTS;
@@ -412,6 +407,11 @@ export interface SettledLotPricingInput {
   readonly valueCentsPerUnit?: number | null;
   readonly settledValueFactor?: number | null;
   readonly stateDerivedValueFactor?: boolean;
+  /**
+   * True when the booked value is an accounting cost basis only and must never
+   * cap the payable price (finished goods).
+   */
+  readonly bookValueIsCostBasisOnly?: boolean;
   readonly qualityIndex?: number | null;
   readonly basePriceCentsPerUnit?: number | null;
   readonly grade?: string | null | undefined;
@@ -465,11 +465,9 @@ function isPositive(value: unknown): value is number {
 }
 
 /**
- * Resolves the price a lot must settle at. The engine's graded market quote is
- * the authoritative payable price; a lot's own settled value is retained as its
- * accounting cost basis and can only reduce payable cash, never exceed the
- * quote. Neither input can be set by a sale caller, so no caller mark can mint
- * money through this path.
+ * Resolves the price a lot must settle at: the engine quote is authoritative, the
+ * lot's settled value is only a cost basis that can reduce but never exceed it
+ * (finished goods excepted). No sale caller can set either input.
  */
 export function settledLotPriceCents(
   input: SettledLotPricingInput,
@@ -547,6 +545,14 @@ export function settledLotPriceCents(
     ...(input.overheated === undefined ? {} : { overheated: input.overheated }),
   });
   const grade = cropDecision?.grade ?? resolvedGrade;
+  // A finished good's book value is cost only: the register quote is its
+  // price authority, so the book must never cap the payable price. The
+  // `processed_*` product id is state-derived (it comes from the lot), not a
+  // caller mark, so every finished-good outlet gets the same treatment.
+  const bookValueIsCostBasisOnly =
+    input.bookValueIsCostBasisOnly === true ||
+    (typeof input.cropId === 'string' &&
+      input.cropId.startsWith('processed_'));
   const persistedRefusal: SaleRefusal | null =
     typeof input.refusalReason === 'string' && input.refusalReason.length > 0
       ? {
@@ -648,13 +654,10 @@ export function settledLotPriceCents(
   } else if (isPositive(input.qualityIndex) && isPositive(basePrice)) {
     settledValueCentsPerUnit = Math.round(basePrice * input.qualityIndex);
   }
-  // Published per-unit dock rows by crop, applied after the grade haircut so
-  // a docked lot prices differently from a sound lot at the same grade. A
-  // null-price (cover) crop never reaches here: the unsellable guard above
-  // refuses it to zero cash at every outlet that settles through this path.
-  // Unsigned sugar_beet intentionally settles at the published 0.8x
-  // spot_fallback book factor via its lot value, not a hard no_contract
-  // refusal (timing-curves documents the fallback as the settlement intent).
+  // Published per-unit dock rows by crop, applied after the grade haircut. A
+  // null-price (cover) crop never reaches here (the unsellable guard refuses
+  // it). Unsigned sugar_beet intentionally settles at the 0.8x spot_fallback
+  // book factor via its lot value, not a hard no_contract refusal.
   const dockCentsPerUnit =
     input.cropId === 'barley'
       ? barleyMoistureDockCentsPerBu(moisture)
@@ -684,8 +687,9 @@ export function settledLotPriceCents(
       isPositive(input.settledValueFactor)
         ? Math.min(input.settledValueFactor, 1.2)
         : 1;
-    const payable =
-      stateFactor > 1
+    const payable = bookValueIsCostBasisOnly
+      ? gradeAdjustedMarketPriceCents
+      : stateFactor > 1
         ? Math.round(basePrice * stateFactor)
         : Math.min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents);
     return {
@@ -715,12 +719,8 @@ export const MALTING_FEED_DISCOUNT_CENTS_PER_BU = 40;
 export const MAX_IP_PREMIUM_CENTS_PER_BU = 500;
 
 /**
- * Grade-to-multiplier table used by product sales (honey, lamb, spent hens).
- *
- * Derived from the published haircut table that elevator.ts re-exports as
- * CANONICAL_GRADE_DISCOUNTS, so a grade's multiplier is always one minus its
- * canonical discount and every grade table agrees. The symbol is retained for
- * existing consumers.
+ * Grade-to-multiplier table for product sales, derived from the canonical haircut
+ * table so every grade table agrees; retained for existing consumers.
  */
 export const GRADE_MULTIPLIERS: Readonly<Record<string, number>> =
   Object.freeze(

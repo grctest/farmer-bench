@@ -1,2 +1,2 @@
-v6:0575868c21c0cfa52a77ec75c67c2a82afae5966
-{"path":"src/farmbench/engine/state/invariants-insurance.ts","symbols":[{"name":"assertInsuranceState","kind":"function","startLine":14,"endLine":129,"signature":"function assertInsuranceState(state: FarmState): void {"}],"timings":{"readMs":2.7594809999936842,"hashMs":0.041918999995687045,"cacheReadMs":1.5938499999974738,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.6824649999980466}}
+v6:2d48f65be0157c273a0f31c2e9c270f3f91cb931
+{"path":"src/farmbench/engine/state/invariants-insurance.ts","symbols":[{"name":"assertInsuranceState","kind":"function","startLine":7,"endLine":122,"signature":"function assertInsuranceState(state: FarmState): void {"}],"timings":{"readMs":2.187587000000349,"hashMs":0.03168000000005122,"cacheReadMs":1.4809470000000147,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.7002290000018547}}

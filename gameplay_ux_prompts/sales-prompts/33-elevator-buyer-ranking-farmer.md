@@ -38,6 +38,8 @@ Read the whole board like a pro: headline price is bait, but net after basis, fr
 | Haul and settle | Booking > Haul > Settle | Truck, load | Ticket and cash at the chosen buyer |
 | Refresh board | Board > Refresh | - | Updates queue and offers; changed rows are marked |
 
+- Ranking takes the crop from a picker and the quantity from a bounded stepper with a unit chip; the basis is a read-only field, not an input, so there is nothing to bound or default wrongly - the reason it cannot be edited sits beside it.
+
 ## Screens and panels
 
 - **Elevator board:** a table per buyer with headline, basis, freight, queue, net and a rank number.
@@ -53,6 +55,8 @@ Read the whole board like a pro: headline price is bait, but net after basis, fr
 - **After commitment:** realized net, queue wait and a comparison line.
 - **Warnings:** "Headline price is higher but net is lower after freight", "Basis can only be set by the market", "This board changed since you ranked it - refresh".
 - **Learning recap:** "You chose #2; #1 would have netted $X more after the queue."
+- **In-dialog receipt:** choosing a destination ends on a confirmation receipt stage - chosen buyer, quoted net, day stamp, rank - with "Back to board"; the settled ticket's realized-net comparison replaces it after hauling.
+- **Deal visible before commitment:** the destination confirmation repeats the quoted net, the queue wait and the day stamp beside the Choose button, so the rank that was read is the deal that is taken.
 
 ## Progression and unlocks
 
@@ -80,6 +84,9 @@ Read the whole board like a pro: headline price is bait, but net after basis, fr
 - The waterfall has a table view.
 - Queue minutes and money are tabular with units.
 - Reduced motion disables the board shuffle animation.
+- Keyboard path is complete: sortable columns and rank rows are keyboard operable, the waterfall drawer closes on Escape with focus back on the buyer row, and Choose is reachable without a pointer.
+- At 360 px the board becomes stacked buyer rows (rank, net, then headline, basis, freight, queue as labelled pairs) instead of a wide table; the waterfall has its table view, and no horizontal overflow appears.
+- Axe is clean (no serious/critical) on the board and waterfall; rank is announced as text ("Rank 1 of 5") and never by a medal colour alone.
 
 ## Player mental model and learnability
 
@@ -95,6 +102,9 @@ Read the whole board like a pro: headline price is bait, but net after basis, fr
 - **Trying to set a basis** - prevention: the field is read-only with "Basis can only be set by the market"; recovery: the explanation names who sets it.
 - **Acting on a board that changed** - prevention: changed rows are marked after refresh; recovery: a "This board changed since you ranked it - refresh" warning before choosing.
 - **Expecting quoted net to equal realized net** - prevention: the receipt compares both; recovery: a breakdown of queue, grade and fees explains the difference.
+- **A missing component read as zero** - prevention: if basis or queue is unavailable the cell says "not published", never 0, and the net is marked provisional; recovery: refresh the board before choosing.
+- **Reading a rank as a promise** - prevention: the quoted net is labelled "(quoted)" next to the rank; recovery: the receipt's realized comparison is the settled truth.
+- **Choosing from a board that changed** - prevention: changed rows are marked and Choose is blocked until refresh; recovery: the refresh keeps the player's rank context.
 
 ## Emotional experience and pacing
 
@@ -126,6 +136,11 @@ Read the whole board like a pro: headline price is bait, but net after basis, fr
 - [ ] The receipt compares quoted and realized net with any difference explained.
 - [ ] A full or rejecting buyer offers a re-rank path without losing the load.
 - [ ] The result appears in the journal and inbox and links to the ticket.
+- [ ] No raw buyer id, basis value as an id or JSON appears on the board; each buyer is shown by name.
+- [ ] Every net component is unit-labelled and the quoted net is marked as quoted until the receipt.
+- [ ] The destination confirmation shows the quoted net and queue beside the Choose button before commitment.
+- [ ] Choosing ends on a confirmation receipt, and a test names the ranking invariant: the chosen buyer receives the grain and pays the quoted net (or the difference is explained).
+- [ ] The board is axe-clean, has no horizontal overflow at 360 px in its stacked form, and the waterfall drawer returns focus on Escape.
 
 ## Core dependencies (out of scope)
 

@@ -41,6 +41,10 @@ You are watching two hands work the same farm in different moods: one cautious, 
 | Read a tool result | Run detail | Call | Shows the payload with no stance field |
 | Rerun with another stance | Fairness page | Stance | Starts a matching run on the same seed |
 
+- **Control specificity:** the stance picker is three radio cards, each with a sentence and the fixed "rules, prices and results are identical" line; the seed field has a dice button and a "same seed as this run" shortcut, and comparison is two run pickers.
+- **Bounds, units, defaults:** the stance defaults to the last used one while the card states it is a conduct label only; the separability measure and threshold are read-only with their scale, and comparison cash and NAV carry currency units.
+- **Picker over id:** runs are compared by their header (stance, seed, day) from a picker, never by a run id, and a tool call is opened from its transcript row under the tool's farmer name.
+
 ## Screens and panels
 
 - **Conduct picker:** three cards - Direct, Patient, Curious - each with a sentence about tone and a fixed line "rules, prices and results are identical".
@@ -56,6 +60,8 @@ You are watching two hands work the same farm in different moods: one cautious, 
 - **At settlement:** the comparison strip fills with the settled values and an "identical" or "differs" verdict.
 - **Warnings:** "These runs used different seeds, so their settlements are not comparable."
 - **Never hide:** the stance label, the separability measure, the threshold or any settlement difference.
+- **In-dialog receipt:** starting a run keeps a receipt in the run header - stance, seed, identical-rules line - and the completed fairness bundle shows the label, the measured separability, the threshold and the verdict together.
+- **The deal is visible before commitment:** run setup shows the seed, the stance description and the fixed-rules line above Start, and the comparison shows both runs' settled cash and NAV before the verdict.
 
 ## Progression and unlocks
 
@@ -86,6 +92,8 @@ You are watching two hands work the same farm in different moods: one cautious, 
 - Reduced motion: the meter fills without animation; the verdict appears in place.
 - The fairness page is keyboard navigable, and the run detail returns focus to its row.
 - "Separability" is explained once as "how easily an observer could tell the runs apart".
+- Keyboard path: Run setup -> stance radio group -> seed -> Start; fairness page -> comparison row -> bundle -> transcript, with Escape closing the transcript back to its row.
+- At 360 px the stance cards and comparison table stack (one run per row group) with no horizontal overflow; stance cards and the rerun control are 44 px targets; axe reports no serious or critical violations with the fairness page open.
 
 ## Player mental model and learnability
 
@@ -101,6 +109,8 @@ You are watching two hands work the same farm in different moods: one cautious, 
 - **A separability verdict is read as a score** - prevention: the page says it measures conversational distinguishability, not quality; recovery: the transcript is one click away.
 - **The label leaks into the farm state** - prevention: the tool viewer notes the absence of a stance field; recovery: any leak is reported with the call id.
 - **Trust risk: the fairness bundle is a prose claim** - prevention: the bundle shows the measured value, the threshold and the sample; recovery: the raw run report is linked.
+- **The separability verdict is read as a quality score** - prevention: the meter is labelled "conversation distinguishability, not quality" with its threshold; recovery: the transcript is one click away.
+- **A stance run is disabled with no reason** - prevention: an unavailable stance stays visible with the run types that support it; recovery: the picker offers a supported run type or another stance.
 
 ## Emotional experience and pacing
 
@@ -130,6 +140,11 @@ You are watching two hands work the same farm in different moods: one cautious, 
 - [ ] The settlement comparison shows cash, NAV and outcomes for each stance run.
 - [ ] The separability verdict is a measured value with its threshold, not prose alone.
 - [ ] Any settlement difference between stance runs is surfaced, not averaged away.
+- [ ] No run id, tool name or raw payload appears on the setup or fairness page; runs are compared by stance, seed and day.
+- [ ] The stance picker is a labelled radio group with a description and the fixed-rules line; the seed can be reused in one action.
+- [ ] The fairness bundle shows the measured separability, its threshold and the sample size, not prose alone.
+- [ ] The stance label appears in the run header and fairness bundle only, and a tool payload viewer shows no stance field.
+- [ ] At 360 px the comparison table has no horizontal overflow, targets are 44 px, and axe is clean with the fairness page open.
 
 ## Core dependencies (out of scope)
 

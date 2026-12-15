@@ -99,6 +99,27 @@ describe('run list items', () => {
     }
   });
 
+  test('projects a recorded failure class and omits it when not recorded', () => {
+    const failed = runListItem({
+      identity,
+      record: {
+        ...record('agent_failure'),
+        failureClass: 'harness_error',
+      } as unknown as RunResultRecord,
+      hasManifest: true,
+      hasArchive: true,
+    });
+    expect(failed.failureClass).toBe('harness_error');
+
+    const unrecorded = runListItem({
+      identity,
+      record: record('agent_failure'),
+      hasManifest: true,
+      hasArchive: true,
+    });
+    expect(unrecorded.failureClass).toBeUndefined();
+  });
+
   test('without a result card the caller keeps the stored status', () => {
     const item = runListItem({
       identity,

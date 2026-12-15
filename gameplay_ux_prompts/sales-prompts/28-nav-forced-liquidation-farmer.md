@@ -38,6 +38,8 @@ Read your farm like a balance sheet: know what you own, what it is really worth 
 | Sell an asset | Bucket > item > Sell | Item, buyer | Cash replaces the asset at realized value |
 | View season outcome | Season end > Results | - | Rank, score basis and highlights |
 
+- The asset sell form picks the asset from the bucket's own item list, shows its book value and expected realized value as read-only figures, and bounds the quantity to what the bucket holds; the what-if slider is a bounded number with a unit and a stated default scenario.
+
 ## Screens and panels
 
 - **Net worth card:** big total, delta since last turn, mini bar of buckets, and a "liquidation view" toggle.
@@ -53,6 +55,8 @@ Read your farm like a balance sheet: know what you own, what it is really worth 
 - **After commitment:** the bucket updates, cash rises and the net worth delta animates once.
 - **Warnings:** "This asset is worth much less in a forced sale than on paper", "Selling now realizes a loss against book value", "Your debt is due before the season ends".
 - **Honesty rule:** the number on the card is the same number used at scoring; there is no secret second formula.
+- **In-dialog receipt:** selling an asset ends on a receipt stage in the item drawer - realized price, haircut, fees, cash after and net worth before and after - with a "Back to balance sheet" action; it stays until dismissed.
+- **Deal visible before commitment:** the sell preview shows book value, expected realized value, the haircut difference, fees and the net worth after, beside the confirm button, before the sale is committed.
 
 ## Progression and unlocks
 
@@ -80,6 +84,9 @@ Read your farm like a balance sheet: know what you own, what it is really worth 
 - Money is tabular, grouped and unit-labeled; large numbers use optional compact notation.
 - The bucket bar has a text table alternative.
 - Reduced motion disables the value-count-up animation.
+- Keyboard path is complete: the balance sheet is a navigable table, the what-if slider is arrow-key operable, Escape closes the asset drawer and returns focus to its item row.
+- At 360 px bucket rows stack (name, book value, liquidation value, haircut) as labelled pairs; the bucket bar's text-table alternative is the default on phones, and no table forces horizontal scroll.
+- Axe is clean (no serious/critical) on the balance sheet and the liquidation simulator, and a bucket row's accessible name includes the bucket name and both values.
 
 ## Player mental model and learnability
 
@@ -95,6 +102,9 @@ Read your farm like a balance sheet: know what you own, what it is really worth 
 - **Expecting a sale to create net worth** - prevention: the sale preview shows book value, expected realized value and the haircut difference; recovery: the bucket update shows where the value went and fees explain the rest.
 - **Panicking at a negative cash position** - prevention: the "cannot cover the debt payment" card offers ranked recovery options; recovery: sell the least-damaging asset, take a loan or renegotiate.
 - **Trusting a different season score than the card** - prevention: the honesty rule - the card number is the scoring number; recovery: the results page shows realized versus book value and the rank basis.
+- **A missing valuation read as zero** - prevention: an item with no market quote shows "not valued - no buyer right now", never $0, and is excluded from the liquidation total with a note; recovery: "Try the market later" or "Hold".
+- **A disabled Sell with an invisible reason** - prevention: a sell button blocked by debt or no buyer says why on the button row; recovery: the ranked least-damage list or the debt-payment path.
+- **Estimate dressed as settled** - prevention: the what-if total and every liquidation value carry "(estimate)" until an actual sale posts the realized price.
 
 ## Emotional experience and pacing
 
@@ -126,6 +136,11 @@ Read your farm like a balance sheet: know what you own, what it is really worth 
 - [ ] Debt is visible with due dates and consequences.
 - [ ] A shortfall gives ranked recovery options instead of a dead end.
 - [ ] The result appears in the journal and inbox and links to the asset and receipt.
+- [ ] No bucket id, asset id or JSON appears on the balance sheet; ids are confined to the item drawer's disclosure.
+- [ ] Every money figure is unit-labelled and tabular, book and liquidation values are distinguished, and the what-if is labelled an estimate with its scenario assumptions.
+- [ ] The sell preview shows book value, realized value, haircut and net worth after beside the confirm button, and the sale ends on an in-dialog receipt.
+- [ ] The bucket bar has a text-table alternative and the sheet is axe-clean with no horizontal overflow at 360 px.
+- [ ] A test names the honesty rule: the card total and the season score are computed from the same value.
 
 ## Core dependencies (out of scope)
 

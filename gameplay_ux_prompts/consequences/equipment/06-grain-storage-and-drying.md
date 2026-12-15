@@ -48,6 +48,9 @@ You have a harvest in the bin and a long winter ahead. You want to feel like a s
 | Commercial dry | Market desk | Lot, buyer | Pays a fee; another outlet for wet grain |
 | Dispose lot | Market | Lot, method | Removes unsaleable grain at a cost |
 
+- **Control specificity:** the lot and structure are pickers (a lot shows moisture, grade and bushels; a structure shows free capacity and condition), and the dryer air temperature is a bounded number against the 60 °C ceiling rather than free text.
+- **Bounds, units and defaults:** target moisture is bounded to the safe-storage band in %, defaulted to the current reading minus a labelled standard drop; aeration hours default to one night and clamp to a maximum; every field shows bu, %, °C or L.
+
 ## Screens and panels
 
 - **Bin and silo cards:** capacity used, condition, due day, failed flag, contents summary, and an air/aeration indicator.
@@ -64,6 +67,8 @@ You have a harvest in the bin and a long winter ahead. You want to feel like a s
 - **After commitment:** settled bushels, grade, fuel and fee lines, and the structure's updated state.
 - **Warnings:** wet clock running, heating risk, safe-moisture breach, bin full, mixing beyond the spread limit, inspection overdue, failed structure, entry unsafe, dryer batch over the limit.
 - **Never hide:** that drying does not undo mycotoxin already formed, that mixing moved spoilage to a clean lot, or that a failed bin raised loss on every lot inside.
+- **Deal before commitment:** the drying desk shows bushels in → out, shrink, fuel litres x price, the drying fee, the round cost and cash before → after beside the heat-damage risk, one block before Confirm; an unknown figure says "not published", never 0.
+- **In-dialog receipt:** each drying, aeration and transfer dialog keeps a receipt - settled moisture, bushels, grade, fuel, fee and the structure's new state - with "Do another", rather than closing into a journal line.
 
 ## Progression and unlocks
 
@@ -93,6 +98,8 @@ You have a harvest in the bin and a long winter ahead. You want to feel like a s
 - Bushels, moisture in %, temperature in °C or °F, fuel in L and money in $ with tabular figures.
 - Reduced motion: gauges settle instantly; the risk band changes without pulsing.
 - Wet holding, mycotoxin, co-storage, aeration and entry safety have plain-language tooltips.
+- The drying desk and lot card fit 360 px with no horizontal overflow; steppers, the air-temperature field and Confirm are 44 px targets; axe reports no serious or critical violations with the drying dialog open.
+- The heating-risk band's accessible name is its words and numbers ("watch - silo 2, 18 °C, 19%") - the amber is never the only carrier.
 
 ## Player mental model and learnability
 
@@ -108,6 +115,8 @@ You have a harvest in the bin and a long winter ahead. You want to feel like a s
 - **Mixing happens silently during a transfer** - prevention: the transfer dialog shows the receiving lot's moisture and the spread against the limit; recovery: the mixing decision and spoilage share are recorded on both lots.
 - **The wet-holding clock is invisible until the grain is refused** - prevention: the clock is on the lot card from the first wet bushel; recovery: a buyer refusal names the moisture and grade.
 - **Dryer capacity is believed higher than it is** - prevention: the batch planner shows 500 bu/h provisional capacity and the per-call maximum, labelled provisional; recovery: split the batch.
+- **A bin with an empty moisture probe reads as dry grain** - prevention: a missing reading shows "not published - sensor has no value" in the lot card, never 0% or a green band; recovery: a manual reading or inspection fills it in.
+- **The entry card is a dead end when entry is refused** - prevention: the refusal names crust, oxygen or temperature in text and offers the authorised procedure and Escape returns focus to the bin card; recovery: the card keeps the structure selected so the next valid action is one click.
 
 ## Emotional experience and pacing
 
@@ -140,6 +149,10 @@ You have a harvest in the bin and a long winter ahead. You want to feel like a s
 - [ ] Bin inspection due days are visible independently for `grain_bin` and `silo`, and a failed bin's spoilage step is shown.
 - [ ] Bin entry refusal names the reason and the authorised path.
 - [ ] Spoilage, fees, fuel and sales reconcile once in the ledger.
+- [ ] No raw structure id, tool name or JSON appears on the storage desk; a lot or bin is named in words with its id only in a disclosure.
+- [ ] Air temperature is bounded to the 60 °C ceiling, target moisture is unit-labelled and defaulted, and an unpublished number reads "not published", not 0.
+- [ ] The drying desk shows bushels in → out, fuel, fee and cash before → after before Confirm, and the batch ends in a receipt with "Do another".
+- [ ] The drying dialog is 360 px overflow-free and axe serious/critical clean, and the heating band is readable without colour.
 
 ## Core dependencies (out of scope)
 

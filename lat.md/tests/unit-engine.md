@@ -750,7 +750,9 @@ Covers [[tests/unit/engine/drying.test.ts]] with 7 tests.
 
 ## drying batch queue
 
-Verifies the persisted drying batch queue: a batch survives start/progress/finish across serialize/restore, the cap keeps the newest work, the invariant rejects corruption, `dry_batch` and the Night dryer settle once on replay, and the moisture-discount helper stays preview-only.
+Verifies the persisted drying batch queue survives serialize/restore and settles once on replay.
+
+A batch survives start/progress/finish across serialize/restore, the cap keeps the newest work, the invariant rejects corruption, `dry_batch` and the Night dryer settle once on replay, and the moisture-discount helper stays preview-only.
 
 Covers [[tests/unit/engine/enh-drying-batch-queue.test.ts]] with 6 tests.
 
@@ -3182,12 +3184,16 @@ Covers [[tests/unit/engine/finaleng-pest-economics.test.ts]], [[tests/unit/engin
 
 ## Governing constraint authority
 
-Verifies a work order's governing-constraint label comes from the engine's own machine-capability verdict and slot formula: implement, tractor, crop-scope, fuel-buffer, crew, machine and implement pace all agree with `machineCapabilityVerdict`/`availableSlotsFor`, and `capacityTruthView` publishes the same slot bound dispatch resolves.
+Verifies a work order's governing-constraint label comes from the engine's own machine-capability verdict and slot formula.
+
+Implement, tractor, crop-scope, fuel-buffer, crew, machine and implement pace all agree with `machineCapabilityVerdict`/`availableSlotsFor`, and `capacityTruthView` publishes the same slot bound dispatch resolves.
 
 Covers [[tests/unit/engine/enh-governing-constraint.test.ts]] with 9 tests.
 
 ## Automation rule assets
 
-Verifies automation rules are engine assets: the status tool returns exactly `automationRuleAssets()`, its rule kinds equal `AUTOMATION_RULE_KINDS`, the camera and generator stay notice-only, and exchange reports only engine-backed verbs (no sensor resale or reassignment).
+Verifies automation rules are engine assets and exchange reports only engine-backed verbs.
+
+The status tool returns exactly `automationRuleAssets()`, its rule kinds equal `AUTOMATION_RULE_KINDS`, the camera and generator stay notice-only, and exchange reports no sensor resale or reassignment.
 
 Covers [[tests/unit/engine/enh-automation-rule-assets.test.ts]] with 4 tests.

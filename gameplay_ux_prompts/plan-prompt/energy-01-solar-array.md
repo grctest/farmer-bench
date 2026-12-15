@@ -38,6 +38,9 @@ You are turning a marginal field into a quiet money-maker: rows of panels drinki
 | Sell export | Export meter card | - | Exports the metered share at the buy price |
 | Inspect generation | Site card "Breakdown" | - | Capacity x performance x solar radiation |
 
+- **Conversion form:** the field is a picker filtered to empty fields, and ineligible fields stay listed with their reason ("standing crop", "already an energy site"); technology defaults to solar with its kW/acre and capital shown beside the choice - no typed technology id.
+- **Settle and export controls:** both are one-click actions whose buttons carry the amount, the due date and the "already settled" state on their face; the export button shows the metered share and the price before it is pressed.
+
 ## Screens and panels
 
 - **Shop energy card:** solar icon, 12 kW/acre, $9,000/acre capital, $1,200/acre expected annual revenue, "requires an empty field", "10% decommission liability".
@@ -55,6 +58,8 @@ You are turning a marginal field into a quiet money-maker: rows of panels drinki
 - **Daily:** the site card shows generation moving with weather, with a sparkline and a "why" tooltip.
 - **Settlement:** the receipt explains the contracted floor in plain words ("your output was below the contracted floor, so you were paid the floor").
 - **Storm event:** condition drops and an alert appears with a repair or inspect action.
+- **Deal before commitment:** the build preview puts capital, the decommission liability, the expected annual kWh band (labelled a band) and payback in years on one card before the field is converted.
+- **Receipt stage:** conversion and settlement each end on a receipt inside the dialog - cash and NAV before/after, the decommission line, metered kWh and whether the floor applied - with "Back to site".
 
 ## Progression and unlocks
 
@@ -82,6 +87,8 @@ You are turning a marginal field into a quiet money-maker: rows of panels drinki
 - Charts have a data table and a text summary.
 - Keyboard path from map to site card to settlement.
 - Color is not the only signal for condition or eligibility; reduced motion keeps the sparkline static.
+- The build preview and site card fit 360 px with no horizontal overflow; the convert, settle and export buttons are at least 44 px targets.
+- Axe reports no serious or critical violations in the site card; the generation figure's accessible name includes its unit and regime ("38 kWh today, clear sky"), matching the visible line.
 
 ## Player mental model and learnability
 
@@ -97,6 +104,8 @@ You are turning a marginal field into a quiet money-maker: rows of panels drinki
 - **Reading the meter as profit** - prevention: the export card labels metered kWh, the 50% share and $0.08/kWh; recovery: the settlement receipt reconciles what was paid.
 - **Expecting a settlement twice** - prevention: the site card shows the due date and "already settled"; recovery: the duplicate attempt opens the receipt with a friendly message.
 - **Ignoring storm damage** - prevention: a condition warning and alert appear after a storm; recovery: a repair or inspect action restores the path, and the site never pays full output meanwhile.
+- **The expected annual revenue read as settled** - prevention: the shop and preview label it "expected" and pair it with the kWh band; recovery: the settlement receipt reconciles the metered number.
+- **A Settle button disabled with no visible reason** - prevention: it reads "Settles 1 May" or "Already settled this year"; recovery: the same line opens the prior receipt.
 
 ## Emotional experience and pacing
 
@@ -126,6 +135,11 @@ You are turning a marginal field into a quiet money-maker: rows of panels drinki
 - [ ] Ineligible fields explain why and link to the fix.
 - [ ] Duplicate settlement is refused with a friendly message, not a code.
 - [ ] The site, its NAV and its cash survive a save and a year boundary.
+- [ ] The field picker lists ineligible fields with their reason instead of hiding them.
+- [ ] Capital, decommission liability and the expected kWh band are labelled estimates and visible before conversion.
+- [ ] Settle and export are separate one-click actions whose receipts stay in the dialog.
+- [ ] The site card at 360 px has no horizontal overflow and no serious or critical axe violations.
+- [ ] The generation line is unit-labelled and its accessible name matches the visible text.
 
 ## Core dependencies (out of scope)
 

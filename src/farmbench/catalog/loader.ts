@@ -336,14 +336,9 @@ export function hashCatalogProvenance(): string {
   });
 }
 
-/**
- * Enforces document backing and content-hash integrity for every
- * operator-dataset source row. Purpose: the provenance guarantees encoded by
- * `assertSourceProvenanceEvidence` are checked on a real load instead of being
- * exported-but-unused dead surface. Owner: catalog/loader.ts. Sync: the
- * operator rows must declare `evidenceFile`, `datasetId` and the registered
- * content hash in catalog/source-register.ts.
- */
+/** Enforces document backing and content-hash integrity for every operator-dataset
+ * source row: operator rows must declare `evidenceFile`, `datasetId` and the registered
+ * content hash in catalog/source-register.ts. */
 export function assertOperatorEvidenceRegistered(
   records: readonly SourceRecord[] = SOURCE_REGISTER,
 ): void {

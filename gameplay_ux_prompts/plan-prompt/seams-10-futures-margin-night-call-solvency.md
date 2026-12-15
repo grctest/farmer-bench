@@ -42,6 +42,7 @@
 | Let it expire | Position row / night | None | Settled once at expiry; position removed |
 | View call history | Futures desk tab | None | Calls, cures, misses with dates |
 | View payables | Finance | None | Unmet-call payable and due date |
+| Set top-up amount | Top-up dialog | Dollars, bounded by available cash, defaulted to the call amount, with a max link and a live margin-level readout | One transfer previews cash and margin before and after |
 
 ## Screens and panels
 
@@ -62,6 +63,8 @@
 - **If unmet:** the shortfall posts to payables, the credit card reflects the standing hit, and the position may be liquidated - all previewed before the deadline.
 - **Warnings:** call due today, insufficient cash, duplicate top-up, position near expiry, close and expiry collision.
 - **Never:** a call that silently creates cash or a margin asset that is counted twice.
+- **Deal visible before commitment:** the top-up dialog shows cash before → after and equity versus the floor after; the close option shows realized P/L and margin released before it is taken.
+- **In-dialog receipt:** the top-up, close and expiry keep their receipt at the desk - amount, margin after, ledger line and realized P/L - with the position row updated in place, not a toast.
 
 ## Progression and unlocks
 
@@ -94,6 +97,8 @@
 - The history table has a caption and sortable headers.
 - Dialogs trap focus and return it; the call card is announced when it appears.
 - Reduced motion stops gauge animations; the values remain.
+- **Keyboard and width:** the positions table, the call card actions and the top-up field are reachable by Tab in order; Escape closes the top-up dialog with a discard guard and returns focus to the call card; at 360 px the gauge and history table stack without horizontal overflow and every target is 44 px.
+- **Axe and names:** the futures desk is axe-clean for serious/critical violations, and the top-up button's name matches its visible text ("Top up $800"), not the tool id.
 
 ## Player mental model and learnability
 
@@ -109,6 +114,8 @@
 - **Topping up twice** - prevention: one transfer per call, with the posted ledger line shown; recovery: the duplicate message points at the existing deposit.
 - **Believing equity is cash** - prevention: the mark-to-market explanation with its timestamp; recovery: the NAV breakdown separates the margin asset from cash.
 - **Double settlement at close and expiry** - prevention: the position is removed after the first settlement; recovery: the second attempt is refused with the history shown.
+- **A stale or missing mark read as today's price** - prevention: every mark carries its timestamp and "no mark yet" is stated; recovery: the next nightly mark and the history table.
+- **A call amount shown without its basis** - prevention: the card shows equity, floor and the difference, not just the call; recovery: the gauge and mark history explain any change.
 
 ## Emotional experience and pacing
 
@@ -139,6 +146,11 @@
 - [ ] The margin asset is counted once in NAV.
 - [ ] A position cannot settle twice through close and expiry.
 - [ ] The call history and settlement history remain inspectable after the season.
+- [ ] No raw tool name, JSON or contract id appears on the futures desk; the position is named by contract, side and quantity.
+- [ ] The top-up amount is bounded by cash, defaulted to the call, and the dialog shows cash and margin after before posting.
+- [ ] Equity, the maintenance floor and the call are shown together with the mark's timestamp; a missing mark is stated, not zero.
+- [ ] The margin asset is one NAV line with a "counted once" note, separate from cash.
+- [ ] A test names the no-double-settlement behaviour: close and expiry on the same night settle once and the second attempt is refused.
 
 ## Core dependencies (out of scope)
 

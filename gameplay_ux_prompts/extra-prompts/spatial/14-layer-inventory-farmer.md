@@ -42,6 +42,9 @@ You open the Layers drawer like a toolbox: moisture, nutrients, spray, and the q
 | Snapshot and restore | Season menu > Checkpoints | - | A layer-by-layer restore report |
 | Open Layer evidence | Season report > Layer evidence | Season | Pass, fail or unavailable per guarantee |
 
+- **Control notes:** the layer toggle is a list over the declared layer names, never a typed layer id; the checksum row has a copy action, and the snapshot form defaults to the latest checkpoint.
+- **Bounds and defaults:** each layer value shows its unit and listed range, and the drawer holds no editable number - toggling is display-only.
+
 ## Screens and panels
 
 - **Layer list:** name, unit, value range, last change and a status - "advanced", "seed only" or "unavailable".
@@ -57,6 +60,8 @@ You open the Layers drawer like a toolbox: moisture, nutrients, spray, and the q
 - **After commitment:** "Checksum 7d2e... changed. Snapshot restored all 9 layers."
 - **Warnings:** "This layer is declared but never advanced in this season."
 - **Never hide:** a layer sitting at its seed value or a layer that is missing; both are labelled.
+- **Deal before commitment:** a restore preview lists which layers will be overwritten and which are missing before Restore is enabled.
+- **Receipt in place:** the restore keeps "9/9 layers restored - checksum 7d2e... matches" in the drawer with a link to the evidence card, instead of a toast.
 
 ## Progression and unlocks
 
@@ -82,6 +87,8 @@ Crew actions advance layers, and the receipt names which layers changed. Automat
 - The map layer cross-fade is optional; reduced motion switches instantly.
 - "Layer" is explained as "one kind of map data" on first use.
 - The checksum is copyable in grouped characters.
+- 360 px: the layer list becomes one column of rows (name, value with unit, status) and the checksum wraps instead of overflowing.
+- Axe: the drawer is a labelled dialog with focus on the first layer and Escape returning focus to the Layers button; the status word is in each row's accessible name, not only in its colour.
 
 ## Player mental model and learnability
 
@@ -97,6 +104,8 @@ Crew actions advance layers, and the receipt names which layers changed. Automat
 - **A snapshot is missing a layer** - prevention: an inventory check before restore; recovery: the restore is blocked.
 - **Trust risk: the checksum is unchanged after a visible change** - prevention: before and after compared in the drawer; recovery: file a finding.
 - **Too many layers to read** - prevention: grouping, paging and search; recovery: the focused layer view.
+- **A disabled layer toggle with no reason** - prevention: an unavailable layer stays listed with "unavailable - not in this season" under it; recovery: the evidence card explains why.
+- **A missing layer reads as zero** - prevention: the row says "not allocated" where the value would be; recovery: the snapshot inventory check blocks a partial restore.
 
 ## Emotional experience and pacing
 
@@ -129,6 +138,11 @@ Crew actions advance layers, and the receipt names which layers changed. Automat
 - [ ] A seed-only or unavailable layer is labelled, never shown as zero.
 - [ ] The LOD estimate's extra layers are explained.
 - [ ] Evidence rows are pass, fail or unavailable.
+- [ ] Layers are named in plain words with units; raw layer ids appear only in a title or disclosure.
+- [ ] Every drawer value has a unit and a range, and toggles change display only.
+- [ ] The restore preview names the layers to be overwritten before commitment, and the receipt reports restored out of total in place.
+- [ ] At 360 px the drawer has no horizontal overflow, and axe is clean with the drawer open.
+- [ ] A test names the behaviour: change a nutrient layer and assert the checksum moves while moisture does not.
 
 ## Core dependencies (out of scope)
 

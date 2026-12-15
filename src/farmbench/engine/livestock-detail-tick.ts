@@ -1,13 +1,8 @@
 /**
- * Detail-gated per-head tick advancement.
- *
- * `detail:"herd"` without any detail seam returns the herd untouched (the
- * defensive legacy no-op). A state that already carries cohorts/individuals is
- * advanced even on that tier, because the per-head table is authoritative once
- * it exists. `"cohort"` ensures pen aggregates; `"individual"` additionally
- * materializes/advances the per-head table (sentinel-sampled above the cap).
- * This module attaches detail state and resolves the two high-value loops back
- * onto herd truth: pen SEIR prevalence and per-cow dairy SCC/components.
+ * Detail-gated per-head tick advancement: `herd` with no detail seam is a no-op,
+ * an existing per-head table is authoritative, `cohort` ensures pen aggregates and
+ * `individual` advances the capped per-head table. Resolves pen SEIR prevalence and
+ * per-cow dairy SCC back onto herd truth.
  */
 
 import { compareCodeUnits } from '../core/canonical.ts';
@@ -113,13 +108,9 @@ function mortalityConditionScore(animal: AnimalState): number {
 }
 
 /**
- * Herd dairy authority from the per-cow table. The worst lactating cow's SCC
- * governs the collected lot (one high-SCC cow must downgrade it), and the
- * clinical-SCC cow count becomes the herd mastitis count; `dairyPerCow` supplies
- * the per-cow withdrawal/SCC truth and `deriveMilkComponents` derives fat and
- * protein once from that same SCC. A clean table (SCC at/below the elevated
- * band, no clinical cases) returns undefined so legacy clean herds stay
- * unchanged. All values are clamped; there are no new RNG draws.
+ * Herd dairy authority from the per-cow table: the worst lactating SCC governs the
+ * collected lot, clinical cows become mastitis cases, and a clean table returns
+ * undefined so legacy herds stay unchanged. Clamped, with no new RNG draws.
  */
 function perHeadDairyAuthority(
   animals: readonly AnimalState[],
@@ -210,13 +201,9 @@ function appendDeltaGenetics(
 
 // @lat: [[livestock#Livestock and apiary#Detail levels]]
 /**
- * Advances cohorts + individuals for one herd tick. A legacy `detail:"herd"`
- * state with no detail seam is a defensive no-op; a state that already carries
- * a table is advanced regardless of tier. `"cohort"` ensures pen aggregates;
- * `"individual"` additionally materializes/advances the per-head table
- * (sentinel-sampled above the cap). Head/health/product math is never
- * rewritten here — this attaches detail state and resolves the per-head
- * prevalence and dairy authority back onto the herd.
+ * Advances cohorts and individuals for one herd tick, attaching detail state and
+ * resolving per-head prevalence and dairy authority back onto the herd. Head,
+ * health and product math is never rewritten here.
  */
 export function advanceHerdDetail(
   herd: HerdState,

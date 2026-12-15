@@ -42,6 +42,10 @@ The student feels like a farmer who reads the rhythm of the year: grain is scarc
 | Compare channels | Market desk → Compare | lots | Side-by-side net price by buyer |
 | Read the seasonal guide | Records → Markets → Season guide | none | Per-crop calendar, typical bands, the why |
 
+- **Sell quantity:** bushels as a bounded number (0 < quantity ≤ lot quantity, step from the lot's unit), with a `bu` / `%` toggle that shows the equivalent bushels and the bushels left in Holdings as either changes; the default is the whole lot.
+- **Store target:** the bin is a picker of bins with free capacity and current contents, and target days is a bounded number (1 to the bin's safe-hold window) defaulted from the crop's typical safe hold.
+- **Alert price:** the target price is bounded to a band around today's close, unit-labelled `$/bu` and defaulted to the current close; direction is a two-word choice.
+
 ## Screens and panels
 
 - **Price board.** One card per commodity with today's close, a small season ribbon, a delta chip against the seasonal average and one plain sentence ("Near the harvest low: buyers are not paying up yet").
@@ -58,6 +62,8 @@ The student feels like a farmer who reads the rhythm of the year: grain is scarc
 - If the player is about to sell into a known discount window, a coach card says so once, with "Sell anyway" and "See the seasonal guide".
 - Every dollar not received is attributed: "Harvest discount −$0.31/bu; storage would have cost $0.04/bu/day".
 - Alerts fire in the Deadline tab with the enabling sell button.
+- In-dialog receipt after a sale: quantity × price, each deduction, net, and the seasonal position at the moment of sale ("sold 2 weeks before the harvest low"), with a `Do another` action; the board and the lot's remaining bushels update in place.
+- Deal before commitment: the sell dialog shows quote, basis, fees, net and cash after together, and the store-versus-sell columns share one scale so the comparison is visible before the button.
 
 ## Progression and unlocks
 
@@ -89,6 +95,8 @@ The student feels like a farmer who reads the rhythm of the year: grain is scarc
 - Keyboard path: board → commodity → lot → sell dialog → confirm, with visible focus.
 - Reduced motion disables chart animation and ribbon pulses.
 - Plain-language mode defines basis, shrink and dockage on first use.
+- Tab path through the sell dialog: lot picker → quantity (with `bu`/`%` toggle) → buyer → Review → receipt, Escape closes with a discard guard and focus returns to the lot card.
+- At 360 px the chart collapses to the one-line text summary plus the data table, the sell dialog stacks its columns with no horizontal overflow, sliders and steppers keep 44 px targets, and axe is clean for serious/critical; the chart's accessible name includes the seasonal position words, not just the line colour.
 
 ## Player mental model and learnability
 
@@ -104,6 +112,8 @@ The student feels like a farmer who reads the rhythm of the year: grain is scarc
 - **Acting on a stale quote** - prevention: an as-of timestamp and a stale badge; recovery: refresh before the order, never settle at a stale price.
 - **Reading the store-versus-sell delta as a promise** - prevention: the projector says "estimate, not a promise" and lists its assumptions; recovery: show the risk pill and the worst case.
 - **Misreading a percentage slider as bushels** - prevention: toggle with the unit visible and the remainder shown; recovery: undo before confirmation.
+- **A commodity with no close shown as $0.00** - prevention: the board and lot card print "no price yet - closes appear after the first evening" and the sell action is disabled with that reason on its face; recovery: the empty state links to the harvest checklist.
+- **Store-or-sell numbers read as settled** - prevention: both columns carry an `estimate` label, the assumptions list and the spoilage-risk pill, with the worst case shown beside the expected one; recovery: the receipt after a sale shows only settled lines.
 
 ## Emotional experience and pacing
 
@@ -135,6 +145,11 @@ The student feels like a farmer who reads the rhythm of the year: grain is scarc
 - [ ] The settlement ticket itemizes every adjustment from quote to net.
 - [ ] A sale can be made from the keyboard alone and read by a screen reader.
 - [ ] Replaying the same seed reproduces the same price path and the same sale outcome.
+- [ ] No raw tool name, JSON or commodity id appears on the board, the lot card or the sell dialog; each commodity reads with its plain name.
+- [ ] The sell dialog shows the current quote and seasonal position next to the quantity choice, and the deal (fees, net, cash after) before commitment.
+- [ ] Quantity is bounded by the lot, the `bu`/`%` toggle shows the remainder, and a missing close shows "no price yet" with a disabled, explained action instead of $0.00.
+- [ ] Every sale ends in an in-dialog receipt with the seasonal note, and `Do another` returns to a reset form.
+- [ ] At 360 px the sell dialog and the board have no horizontal overflow, and axe is clean for serious/critical with the dialog open.
 
 ## Core dependencies (out of scope)
 

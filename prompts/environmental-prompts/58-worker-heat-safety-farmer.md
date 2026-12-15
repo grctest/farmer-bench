@@ -52,5 +52,5 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 - New or renamed symbols: `src/farmbench/engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS`, `src/farmbench/engine/delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`.
 - Relevant changed files: `src/farmbench/engine/workforce.ts`, `src/farmbench/engine/delegation.ts`, `src/farmbench/engine/labor-system.ts`, `src/farmbench/tools/registry/observe.ts`.
 - Resolved since the matching audit: F1 night weather source, F2 status PPE factor and F5 incident under-booking are resolved.
-- Remaining high-priority caveat: [Medium] the status heat factor still uses raw `dailyWeather` and ergonomic mitigation is 0.75, not 0.5.
+- Remaining high-priority caveat: [Medium] `get_worker_exposure` still reads raw `dailyWeather` and certified ergonomic mitigation is 0.75, not 0.5.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/worker-heat-safety-farmer/findings-and-fixes.md`.

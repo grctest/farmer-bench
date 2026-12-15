@@ -4,149 +4,142 @@
 
 ## Verdict
 
-**Partially supported** - cultivation is the same generic `till` order as every other tillage pass, so a player can run it, but the seedbed quality it produces, the weed flush it resets, and the planting credit it earns are all engine-side facts with no UI: the planting card never says "Ready", depth and passes are hidden in a JSON editor, and the no-till and wet-ground refusals arrive as codes.
+**Partially supported** - the engine computes a real seedbed quality from depth and passes and feeds it into planting establishment, but the dashboard never shows it: the cultivator shares the generic `till` form with the plow and subsoiler, so the player cannot see the seedbed score, the weed trade-off or whether the field is ready to plant.
 
 ## What the prompt asks for
 
-- A "Prepare seedbed" card before planting and a Cultivation Planner with depth and timing.
-- A seedbed meter (`rough / fair / good / excellent`) with a one-line explanation, so the field reads "Seedbed: good" instead of a vague counter.
-- A weed-flush card: disturbance starts a flush, weeds emerge in about N days, and planting after that gets the benefit - with a `schedule planting` shortcut.
-- Depth honesty: a shallow pass gives a smaller seedbed gain and a weaker flush.
-- Timing warning when cultivating immediately before planting (`weeds will compete`).
-- No-till and wet/frozen refusals with an alternative and a next window.
-- Wear, service, breakdown, repair and lay-up on one asset page.
-- Every pass traceable to field history and to the next planting.
-- Guided Farm teaches the first pass; Manual is the `till` form plus the asset page; the AI cockpit links the pass to its planting consequence.
+- Make seedbed preparation visible: after the pass the field reads "Seedbed: good" instead of a vague counter.
+- Teach weed-flush timing: cultivate, let weeds germinate, then plant - or lose the advantage.
+- Make depth and timing choices matter with honest previews.
+- Respect no-till fields and wet/frozen ground.
+- Keep wear, service, breakdown, repair and lay-up on one asset page.
+- Trace every pass to field history and the next planting.
+- Guided Farm: a "Prepare seedbed" card before planting, a Cultivation Planner with depth and timing, a weed-flush tip card and a no-till refusal card.
+- Manual: the cultivator in the roster, a `till` form with field, depth, passes, tractor and operator, repair and lay-up forms, and a field soil/weed panel.
+- AI cockpit: a cultivation job view with field, depth, acres, fuel, seedbed and weed result, and the planting consequence.
+- Failure recovery: underpowered tractor, no-till, wet/frozen, missing operator, grounded cultivator, and a retry with no double fuel or duplicate weed change.
+- Accessibility: arrow-key sliders, preview before the primary action, seedbed words plus meter, reduced motion, units, 360 px stacking and names that match visible content.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Prepare-seedbed card before planting | partial | partial | partial | Generic `till` action (`action-catalog.ts:54-63`); the season plan's next step is a static `Till the seedbed, then plant` (`season-plan.ts:97-101`) |
-| Planner with depth and timing | no | partial | partial | No depth or pass inputs in the dialog; hidden in the expert JSON editor (`action-dialog.tsx:200-210`); engine accepts 0-20 cm and 1-3 passes (`registry-work-orders.ts:546-580`) |
-| Seedbed meter with explanation | no | no | no | Engine stamps `seedbedPrepared` and `seedbedQuality` (`crop-operations.ts:1895-1904`; `crop-interventions.ts:61-64`); no frontend reads them |
-| Weed-flush card and plant shortcut | partial | partial | partial | Weed window rows exist for mechanical weeding, not cultivation (`field-pass-planner.tsx:116-171,257-268`; `field-ops-plan.ts:104-175`); no flush interval or plant shortcut |
-| Depth honesty in the preview | no | no | no | `tillPassQuality` scales with depth x passes (`crop-operations.ts:1573-1577`) but is never shown; preview is generic (`action-dialog.tsx:249-357`) |
-| "Weeds will compete" timing warning | no | no | no | No flush-interval model in the UI; no warning |
-| No-till refusal with alternative | partial | partial | partial | `TILLAGE_SYSTEM_CONFLICT` with system and reason (`registry-work-orders.ts:531-544`; `tillage-policy.ts:75-95`); banner shows the code only (`outcome-banner.tsx:20-30`) |
-| Wet/frozen refusal with next window | partial | partial | partial | `Ground is not trafficable` warning (`season-plan.ts:82-83`); access chip (`crop-plan.ts:99-109`); frost and moisture warnings in the Equipment dossier (`machine-dossier.ts:1160-1235`); no next-window estimate in the dialog |
-| Asset page with wear, service, repair, lay-up | partial | partial | partial | Machine dossier sections (`equipment-desk.tsx:758-1074`); `repair_machine` (`action-catalog.ts:520`); lay-up is a separate specialist form |
-| Planting card reflects the prepared seedbed | no | no | no | The seedbed credit is engine-side (`crop-interventions.ts:108-127`, max 8%); no field tile or plant card shows it |
-| Cultivation log traceable to planting | no | partial | partial | Field history has season rows only (`protocol.ts:1062-1080`); journal capped at 100 (`language.ts:78,141`) |
+| Cultivator as a distinct machine | partial | partial | no | Catalog row: 150 hp, 4.6 m, $12,000 new (`equipment.json:331-356`); dealer list and buy buttons (`shop-dialog.tsx:245-311,400-423`) |
+| Seedbed quality shown to the player | no | no | no | Engine computes `seedbedQuality` from `tillPassQuality(depth, passes)` and stamps `seedbedPrepared` at depth >= 10 cm (`crop-operations.ts:1573-1585,1860-1902`); no UI reads it |
+| Seedbed affects the next planting | partial | partial | no | Establishment uses `seedbedPrepared`/`seedbedQuality` (`crop-interventions.ts:62-120`); the planting form only hints "the field needs a seedbed" (`action-fields.ts:1112`; `hints.ts:5-6`) |
+| Depth and passes preview | partial | partial | no | `till` action carries `depthCm` and `passes` (`action-catalog.ts:165-175`); bounds validated 0-20 cm and 1-3 (`registry-work-orders.ts:546-581`); dry-run preview exists but no seedbed line (`action-dialog.tsx:427-530`) |
+| Weed effect of cultivation | partial | partial | no | Engine lowers the weed seedbank by `tillWeedMultiplier` (`crop-operations.ts:1874-1878`); weed pressure is read in the pest planner and field record (`field-pass-planner.tsx:120-180`; `pest-plan.ts:1542`) |
+| Weed-flush interval as a modelled number | no | no | no | No germination-interval model exists in the engine; only a teaching card could be honest if labelled as guidance |
+| No-till refusal with alternative | no | partial | no | Engine returns `TILLAGE_SYSTEM_CONFLICT` (`registry-work-orders.ts:531-545`); policy table (`tillage-policy.ts:74-110`); banner shows policy after the fact (`outcome-banner.tsx:487-511`) |
+| Wet/frozen refusal | partial | partial | no | Trafficability on the environment board (`field-desk.tsx:1204-1317`); frozen and moisture warnings in machine/pest contexts (`machine-dossier.ts:1253-1350`); not pre-checked in the form |
+| Cultivator wear, service, repair, lay-up | partial | partial | no | Dossier, calibration (depth gauge), repair quote, resume, service marker and auction in the machinery desk (`equipment-desk.tsx:560-760,1662-1830`; `machine-dossier.ts:442-443,795-873`) |
+| Cultivation log per field | no | no | no | Work orders listed generically (`work-orders-desk.tsx:240-360`); no cultivation history |
+| Retry without double charge | no | partial | no | Engine settles once per order; the plan tray shows staged entries but no retry state (`plan-tray.tsx:22-127`) |
 
-Legend: yes = the mode exposes the task end to end; partial = an action exists but the information, preview or recovery is incomplete; no = absent from that mode.
+Legend: yes = the mode exposes the task end to end; partial = an action or readout exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- The seedbed is the feature, and it is invisible. The engine computes `tillPassQuality(depth, passes)` (`crop-operations.ts:1573-1577`), stamps `seedbedQuality` for the year (`crop-operations.ts:1899-1904`), and pays a bounded establishment bonus at planting (`crop-interventions.ts:108-127`); no component reads `seedbedQuality` or `seedbedPrepared`.
-- Depth and passes are unreachable for a student: the dialog exposes only the field, and even the optional arguments are collapsed (`action-dialog.tsx:187-198`). A 5 cm single pass and a 20 cm triple pass are indistinguishable before commitment.
-- There is no "ready to plant" state. The planting action is always offered and the seedbed credit silently applies or not; the field tile shows stage and crop, not readiness (`view-model.ts:129-148`).
-- The weed story is adjacent but not the flush story. `FieldPassPlanner` teaches the *mechanical weed pass* window from `weedStage`/`weedPressure` (`field-ops-plan.ts:104-175`), while cultivation's flush effect (`tillWeedMultiplier`, `crop-operations.ts:1580-1583`) has no surface and no planting interval guidance.
-- Refusals are codes, not teaching: the no-till conflict carries `tillageSystem` and `reason` (`registry-work-orders.ts:534-539`) but the banner does not render them as a named policy, and there is no wet-ground next window.
-- Calibration is again silent: an overdue `cultivator_depth` routine multiplies seedbed quality by 0.8 (`crop-operations.ts:124,1853-1865`; interval 365 days, `calibration.ts:84-98`), and the dossier only prints days since (`equipment-desk.tsx:1010-1037`).
-- The wear link is missing: a low-condition cultivator lowers residue retention and raises compaction retention (`crop-operations.ts:1872-1893`) but the dialog preview does not reflect it.
-- No cultivation log; a second shallow pass has no cost/benefit readout, and the player cannot tell it apart from the first.
+- The seedbed score is invisible. The engine gates planting quality on it (`crop-interventions.ts:112-116`) but no projection exposes it, so the player plants into a rough seedbed with no warning and sees only a vague stand result later.
+- The cultivator has no identity in the form. `till` is one definition (`action-catalog.ts:165-175`) shared by the plow, cultivator and subsoiler; the depth range, the goal and the recommended band never change with the implement.
+- Depth and passes are plain numbers with schema bounds (`action-catalog.ts:2232-2253`); there is no recommended band, no "this depth reaches the layer" marker and no seedbed delta in the preview.
+- Weed timing is taught nowhere. The engine reduces the seedbank (`crop-operations.ts:1874-1878`), the pest planner reads weed pressure (`field-pass-planner.tsx:120-180`), but no surface connects a cultivation pass to the next planting or explains a germination interval. Because the interval is not modelled, the UI must not invent a countdown.
+- No reason on a disabled field: field options are plain id/label rows (`entity-options.ts:141-157,175-180`) while no-till and wet fields are only refused on submit (`registry-work-orders.ts:531-545`).
+- The planting readiness card does not reflect a prepared seedbed. The plant hint is generic (`action-fields.ts:1112`; `hints.ts:5-6`) and no chip says "seedbed good - ready to plant".
+- The machinery desk is a deep single page (`equipment-desk.tsx:560-760,1662-1830`); the one calibration line that matters for depth (`machine-dossier.ts:442-443`) is buried far from the depth control.
+- No cultivation log and no field soil/weed panel; the field desk shows water and microclimate (`field-desk.tsx:1204-1317`) and the stand card shows emergence (`field-stand-card.tsx:397-560`), not the seedbed.
 
 ## Proposed UX
 
-- **Prepare seedbed card** on a field that is bare or just harvested, with planting in the near future: `Seedbed: rough · Planting in 3 days · Weed flush due`, a small surface glyph, and `Prepare seedbed` / `Plant anyway`.
-- **Cultivation Planner**, three steps with a persistent preview:
-  1. **Field** - seedbed band, residue, weed pressure band, moisture, tillage policy, and days to the planned planting.
-  2. **Settings** - depth slider with a recommended band and pass stepper, each captioned honestly (`A shallow 5 cm pass: small seedbed gain, weak flush`).
-  3. **Review** - the seedbed meter before/after, the flush note, fuel/hours/cost, and `Cultivate`.
-- **Seedbed meter**: a four-step scale (`rough / fair / good / excellent`) with a one-line explanation of what the band means for emergence, rendered as words plus a segmented bar rather than a raw 0-1 number. The forecast is labelled estimate.
-- **Weed-flush card** after the pass: `Disturbance started a flush. Weeds emerge in about N days; planting after that gets the benefit.` with `Schedule planting` (adds the plant step to the plan tray at the suggested day) and `Plant now anyway` (warns `weeds will compete`).
-- **Timing warning** in the planner when the planned planting is inside the flush interval: amber row `Planting in 1 day - the flush has not emerged yet`.
-- **No-till refusal card** with the policy and two alternatives (`Plant directly`, `Change this field's tillage policy`), matching the chisel-plow treatment.
-- **Wet-ground card** with the moisture reading and `Next dry window: 2 days (forecast)`.
-- **Cultivator asset page**: condition ring, hours, service marker, depth-calibration chip with its seedbed consequence, attached tractor, repair quote and lay-up in one card.
-- **Cultivation log** in field history: day, depth, passes, acres, diesel, seedbed before/after, flush window, and the planting that followed with its outcome.
-- **AI cockpit pass view**: each cultivation step with depth, passes, fuel, seedbed result and the linked planting step, so a model's "cultivate then plant" sequence can be audited.
+- **Prepare seedbed card (Guided Farm, field-scoped)**: appears when a field is fallow or about to be planted and its seedbed is rough. Shows "Seedbed: rough · planting in 3 days" with one verb `Prepare seedbed`.
+- **Cultivation Planner sheet**: field header with crop, stage, acres, tillage policy, seedbed word, moisture, trafficability and weed pressure; cultivator row with hp and width; depth control with a recommended band; passes stepper 1-2; a seedbed scale (rough / fair / good / excellent) with a one-line explanation, shown as forecast and settled.
+- **Weed-flush card**: "Disturbance starts a flush. Weeds emerge in about N days; planting after that gets the benefit." N is labelled an estimate from published guidance, with a `Schedule planting` shortcut that only sets a reminder - never a fake engine timer.
+- **Order warning**: when a planting is planned immediately after cultivation, the card shows "Weeds will compete - plant after the flush or expect pressure", with the two-step queue option "cultivate then plant".
+- **Deal block before Cultivate**: acres, hours, litres, dollars, seedbed delta, flush note, weed-pressure note and the wet/frozen/no-till verdict in the same block.
+- **No-till refusal card**: "This field is managed no-till" plus `Plant directly` and `Change tillage policy`.
+- **Receipt stage**: seal, settled acres, fuel, hours, cost, the new seedbed reading, the flush note and `Schedule planting` / `Done`.
+- **Planting readiness chip** on the plant form and field card: "Seedbed good · ready" or "Seedbed rough · cultivate first", derived from the published seedbed fields.
+- **Cultivator asset section**: condition ring, hours, service due, attached tractor with hp check, depth-gauge calibration chip and its consequence, repair and lay-up entries - grouped under the cultivator, not spread across the whole machinery page.
+- **Cultivation log**: per field and season, with day, depth, passes, acres, fuel, seedbed before/after and the next planting.
+- Primary flow: field card -> Prepare seedbed -> depth/passes -> preview -> Cultivate -> receipt -> schedule planting -> plant on a ready seedbed.
 
 ## Data and server needs
 
-- Project `seedbedPrepared`, `seedbedQuality`, `seedbedYearIndex` and the current-year flag into the field view (`observability.ts:651-655` already computes them; `protocol.ts` field view does not carry them).
-- Name the dry-run till lines: `acres`, `hours`, `dieselL`, `costCents`, `seedbedBefore`, `seedbedAfter`, `weedFlushDays`, `plantingCreditPct`, `calibrationOverdue`.
-- Expose `depthCm` and `passes` as first-class inputs on the `till` action (`input-schema-fallbacks.json` already lists them for `start_work_order`).
-- If the engine models a flush interval, publish it on the field; if it does not, the UI must not invent it (see core dependencies).
-- Carry `TILLAGE_SYSTEM_CONFLICT` fields and the `workWindow` refusal (`registry-work-orders.ts:534-663`) into a named refusal card with next window.
-- Surface the `cultivator_depth` calibration consequence (`CULTIVATOR_DEPTH_SEEDBED_FACTOR`, `crop-operations.ts:124`) from the machine calibration view (`protocol.ts:1056-1059`).
-- Persist a cultivation log or extend field history beyond seasons (`protocol.ts:1062-1080`).
+- Project `seedbedPrepared`, `seedbedQuality` and the seedbed day into `TurnContext.fields` so the planner, plant form and field card read one number.
+- Publish weed seedbank or weed pressure per field (already partly present as `weedPressure`, `pest-plan.ts:1542`) with its basis, so the weed row is honest.
+- Add a typed till preview payload: seedbed delta, residue delta, weed note, fuel, hours, cost, and the wet/frozen/no-till verdicts.
+- Return `TILLAGE_SYSTEM_CONFLICT` and moisture refusals as structured dry-run data with the alternative and next window.
+- Expose `depthCm` and `passes` as first-class inputs with engine bounds, recommended band and defaults per implement.
+- Disable field rows with a reason instead of accepting and rejecting.
+- Project a cultivation history slice for the log and the field soil panel.
+- No flush-interval field until the engine models germination; the UI shows guidance text only.
 
 ## Accessibility
 
-- Sliders and steppers are native controls with arrow-key support and `aria-valuetext` (`10 cm, recommended seedbed depth`); the preview precedes the primary `Cultivate` button.
-- The seedbed scale is words plus a meter, never color alone; the flush card is plain language with a link to the crop guide.
-- Units are shown (`ac`, `cm`, `h`, `L`, `hp`, `m`), money uses separators, and the diesel figure is tabular.
-- Reduced motion removes map and meter animation, keeping the final values; sound is opt-in.
+- Depth and passes are arrow-key operable with visible values; the recommended band is a labelled region, not colour alone.
+- The seedbed scale is words plus a meter, announced as "Seedbed: good", never a bare score.
+- The preview is before the Cultivate button in DOM order; refusal cards keep real exit buttons.
+- Reduced motion removes field-map smoothing animation; text and numbers carry the result.
+- Units shown (ac, cm, h, L, hp, m); money with separators.
+- At 360 px the seedbed meter, depth control and preview lines stack without horizontal overflow; targets are 44 px; axe is clean with the planner open.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student has a field about to be planted and understands that a rough surface is hard on seed.
-- **Likely misconception:** cultivating right before planting is the same as cultivating a week earlier. If a flush interval exists, immediate planting gives up the stale-seedbed advantage - the planner must say so.
-- **First success:** cultivate a rough field, watch the seedbed meter reach `good`, and see the planting card change to `Ready`.
-- **Teaching order:** seedbed quality, depth and pass count, the flush interval, no-till respect, then wear and service.
-- **Safe practice:** a rejected pass does not double-till or double-charge, and the planner previews seedbed and flush before committing.
+- **Prerequisites:** the student has a field about to be planted and knows a rough surface is hard on seed.
+- **Likely misconception:** cultivating right before planting is as good as cultivating a week earlier. The weed flush needs a germination interval, so the planner must explain the trade-off in one line and never fake a timer.
+- **First success:** cultivate a rough field, read "Seedbed: good", and watch the planting card turn "Ready".
+- **Teaching order:** seedbed quality -> depth and passes -> the weed-flush idea -> no-till respect -> wear and service.
+- **Safe practice:** a refused pass does not double-till or double-charge, and the preview forecasts seedbed and weed effects before committing.
 
 ## Usability risks
 
-- **Planting immediately after cultivating** - prevention: the `weeds will compete` warning when planting is inside the flush; recovery: the flush card offers `Schedule planting` after N days.
-- **Cultivating a no-till field** - prevention: the refusal card with the alternative; recovery: the alternative is a button in the card.
-- **Cultivating wet or frozen ground** - prevention: refusal with a next-window estimate; recovery: wait for the window.
-- **Assuming a shallow pass is enough** - prevention: the preview shows the smaller seedbed gain and weaker flush for shallow depth; recovery: the recommended band is marked on the slider.
-- **Trusting the seedbed forecast as final** - prevention: the meter is labelled estimate and the post-pass value is shown separately; recovery: the planting outcome confirms it.
+- **Planting immediately after cultivating** - prevention: the order warning with a two-step queue option; recovery: the flush card offers `Schedule planting`.
+- **Cultivating a no-till field** - prevention: the policy badge and refusal card with an alternative; recovery: the alternative is a button in the card.
+- **Cultivating wet or frozen ground** - prevention: refusal with the next window; recovery: wait and reopen the same draft.
+- **Assuming a shallow pass is enough** - prevention: the preview shows a smaller seedbed gain at shallow depth; recovery: the recommended band is marked on the depth control.
+- **Treating the flush interval as settled** - prevention: "about N days" is labelled an estimate with its source; recovery: the field card shows actual weed emergence when it happens.
+- **A missing weed reading read as clean** - prevention: an unsurveyed field says "not surveyed"; recovery: survey first.
 
 ## Emotional experience and pacing
 
 - **Before:** anticipation of planting with a nagging "is this field ready?".
-- **During:** quiet, methodical work.
+- **During:** quiet, methodical work; the depth decision is the only tension.
 - **After:** the calm confidence of a prepared seedbed.
-- **Peak and ending:** the seedbed meter reaching `good` is the peak; the planting card turning `Ready` is the ending. Remove the doubt of a vague readiness counter.
+- **Peak and ending:** the seedbed meter reaching "good" is the peak; the planting card turning "Ready" is the ending. Remove the doubt of a vague readiness counter.
 
 ## Juice and feedback moments
 
 - **Seedbed improves** (level 2): the meter steps up with a one-line explanation; reduced motion: text update; sound: none.
-- **Weed-flush window starts** (level 1): a flush timer appears on the field card; reduced motion: static timer; sound: none.
+- **Flush note appears** (level 1): the note joins the field card with its estimate label; reduced motion: static; sound: none.
+- **Cultivation pass settles** (level 2): the field surface smooths on the map; reduced motion: instant; sound: engine, opt-in.
 - **No-till refusal** (level 1): the card states the policy and the alternative; reduced motion: same; sound: none.
-- **Cultivation pass** (level 2): the field surface smooths in the map view; reduced motion: instant; sound: engine, opt-in.
 
 ## Open questions
 
-- Do students use a flush interval, or should the game schedule planting as a paired step by default?
-- Is `rough / fair / good / excellent` the right granularity for seedbed quality?
-- How often should a second shallow pass be worth its fuel?
+- Do students use the flush idea, or should the game pair the plant step by default?
+- Is rough / fair / good / excellent the right granularity for seedbed quality?
+- How often should a second shallow pass be worth it?
 
 ## Acceptance criteria
 
-- [ ] A student can cultivate a field and see the seedbed and flush change without reading JSON or a tool name.
+- [ ] A student can cultivate a field and see the seedbed and weed note change without reading JSON or a tool name.
 - [ ] A no-till field is refused with a reason and an alternative.
-- [ ] Wet or frozen ground is refused with a next window.
+- [ ] Wet or frozen ground is refused before the order.
 - [ ] Depth and pass count visibly change the preview and the result.
-- [ ] The next planting card reflects the prepared seedbed.
-- [ ] Fuel, hours, condition and cash change exactly once per pass.
+- [ ] The planting card reflects the prepared seedbed.
+- [ ] Fuel, hours, condition and cash each change exactly once per pass.
 - [ ] The cultivation log persists and is inspectable.
 - [ ] Retrying a rejected pass does not double-charge or double-till.
+- [ ] No raw tool name, JSON or id appears; the seedbed meter reads words, not a bare score.
+- [ ] The seedbed delta is labelled an estimate and the flush interval shows a range, not a fake-precise number.
+- [ ] An unsurveyed field shows "not surveyed", never implied zero weed pressure.
+- [ ] The deal is visible before Cultivate, and the receipt keeps the settled result with a `Schedule planting` next step.
+- [ ] At 360 px the planner has no horizontal overflow, axe is clean, and a test names the order warning when cultivation is planned immediately before planting.
 
 ## Core dependencies (out of scope)
 
 - The exact seedbed-quality, weed-flush, residue and yield math, fuel burn and crop response are engine-owned.
-- Tractor horsepower requirement and working width come from the catalog (150 hp, 4.6 m).
-- A weed-flush interval must exist in the engine before the UI can teach it; do not show a flush timer the simulation does not model.
+- A germination/flush interval needs an engine model before the UI may show a countdown.
+- Tractor horsepower requirement and working width come from the catalog.
+- Depth calibration exists only if the engine consumes it; do not show a dead calibration control.
 - Repair quotes, downtime and auction economics are engine numbers.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
-  - machine identity page
-  - calibration state
-- **Still open** (this report's own Gaps):
-  - The seedbed is the feature, and it is invisible. The engine computes `tillPassQuality(depth, passes)` (`crop-operations.ts:1573-1577`), stamps `seedbedQuality` for the year (`crop-operations.ts:1899-1904`), and pays a bounded establishment bonus at planting (`crop-interventions.ts:108-127`); no component reads `seedbedQuality` or `seedbedPrepared`. - still open
-  - Depth and passes are unreachable for a student: the dialog exposes only the field, and even the optional arguments are collapsed (`action-dialog.tsx:187-198`). A 5 cm single pass and a 20 cm triple pass are indistinguishable before commitment. - still open
-  - There is no "ready to plant" state. The planting action is always offered and the seedbed credit silently applies or not; the field tile shows stage and crop, not readiness (`view-model.ts:129-148`). - still open
-  - The weed story is adjacent but not the flush story. `FieldPassPlanner` teaches the *mechanical weed pass* window from `weedStage`/`weedPressure` (`field-ops-plan.ts:104-175`), while cultivation's flush effect (`tillWeedMultiplier`, `crop-operations.ts:1580-1583`) has no surface and no planting interval guidance. - still open
-  - Refusals are codes, not teaching: the no-till conflict carries `tillageSystem` and `reason` (`registry-work-orders.ts:534-539`) but the banner does not render them as a named policy, and there is no wet-ground next window. - still open
-  - Calibration is again silent: an overdue `cultivator_depth` routine multiplies seedbed quality by 0.8 (`crop-operations.ts:124,1853-1865`; interval 365 days, `calibration.ts:84-98`), and the dossier only prints days since (`equipment-desk.tsx:1010-1037`). - _likely addressed - verify_ (wave: "calibration state")
-  - The wear link is missing: a low-condition cultivator lowers residue retention and raises compaction retention (`crop-operations.ts:1872-1893`) but the dialog preview does not reflect it. - still open
-  - No cultivation log; a second shallow pass has no cost/benefit readout, and the player cannot tell it apart from the first. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

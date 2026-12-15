@@ -40,6 +40,9 @@ The same spray, again and again, stops working - and you get to watch it happen.
 | View resistance history | Resistance card | Mode, seasons | Chart and table of level per season |
 | View projection | Resistance card | Seasons | Advisory trajectory for each mode |
 
+- **Control specificity:** dose is a number input bounded by the product label (min/max from the label, unit chip beside it, default the label dose), the mode is a select over the product's registered modes, and the tank mix is a multi-select of products; each control shows its resistance effect before Confirm.
+- **Picker over id:** the product and the mode are chosen by their player names from the catalog, never typed as an id.
+
 ## Screens and panels
 
 - **Resistance card:** one row per mode with a level bar, band (`low`, `watch`, `high`, `locked`), trend arrow and last used date.
@@ -56,6 +59,8 @@ The same spray, again and again, stops working - and you get to watch it happen.
 - **After the spray:** journal line with product, mode, dose, cost, and the resistance delta.
 - **Warnings:** same-mode streak, dose below the label, tank-mix conflict, resistance approaching the limit.
 - **Never hide:** the resistance cost of a quick herbicide pass versus mechanical control.
+- **In-dialog receipt:** a spray ends on a receipt - product, mode, dose, cost and the resistance before -> after per mode - with `Do another pass` or `Done`; a locked mode ends on the lock banner with its alternatives.
+- **Deal visible before commitment:** the confirm button states the deal (`Spray Field 2 - mode B - 2,800¢ - resistance B 34% -> 46%`), so the resistance rise is part of the price.
 
 ## Progression and unlocks
 
@@ -85,6 +90,8 @@ The same spray, again and again, stops working - and you get to watch it happen.
 - Charts have a data-table toggle.
 - Units on cost and hours; tabular figures.
 - Reduced motion: bars update instantly.
+- Full keyboard shortcuts: Tab walks the ladder, mode list, dose input, tank-mix chips and Confirm; tank-mix chips are removable with Backspace; Escape closes the spray dialog back to the field with focus restored.
+- At 360 px the resistance card rows and the spray dialog stack into one column with no horizontal overflow; warning chips and Confirm keep 44 px targets; axe is clean with the spray dialog open.
 
 ## Player mental model and learnability
 
@@ -100,6 +107,8 @@ The same spray, again and again, stops working - and you get to watch it happen.
 - **Under-dosing to save money** - prevention: the warning chip explains faster resistance and offers `Set the label dose`; recovery: the dose field resets to the label value.
 - **Ignoring a tank-mix conflict** - prevention: the conflict chip names the pair; recovery: `Remove one product` keeps the rest of the plan.
 - **Reading the projection as a certainty** - prevention: the panel is labelled `Advisory projection`; recovery: the history table shows what actually happened.
+- **A mode shown locked without an exit** - prevention: the lock banner says the limit was reached and lists the other modes and mechanical tools still legal; recovery: `Choose another mode` stays one press away.
+- **A missing resistance reading read as low** - prevention: an unmeasured mode shows "not measured" and is not drawn at zero; recovery: the first spray of that mode records a reading and the row fills in.
 
 ## Emotional experience and pacing
 
@@ -130,6 +139,11 @@ The same spray, again and again, stops working - and you get to watch it happen.
 - [ ] Resistance persists visibly into the next season.
 - [ ] The projection is labelled as advisory.
 - [ ] The result appears in the journal/inbox and a rejected spray changes nothing.
+- [ ] No raw tool name, JSON or mode code appears on a player surface; the product and mode are named picks and ids live only in hover titles.
+- [ ] The dose is bounded by the label, unit-labelled and defaulted to the label dose; a test names that an under-dose keeps its warning until fixed.
+- [ ] The spray ends on a receipt with the resistance before -> after per mode; the resistance rise is in the deal line on the confirm button.
+- [ ] A locked mode states the limit and keeps its alternatives one press away; a test names the lock banner.
+- [ ] At 360 px the spray dialog has no horizontal overflow, 44 px targets and axe is clean.
 
 ## Core dependencies (out of scope)
 

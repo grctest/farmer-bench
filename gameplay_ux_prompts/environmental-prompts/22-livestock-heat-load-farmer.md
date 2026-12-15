@@ -41,6 +41,8 @@ It is the third hot day in a row and the herd is off its feed. You want to read 
 | Answer a hazard | Heat card > Hazard | Herd, choice | Shed, treat, move or accept; the choice is journaled |
 | Review the season | Season recap > Heat | - | Mitigated versus unmitigated heat days and their cost |
 
+- Shelter drawer controls: the herd and paddock are preselected from the heat card and shown by name and head count, shade units and fans are bounded steppers with units, and water draw is shown as a read-only figure; a unit already assigned elsewhere is a disabled option with the other herd named.
+
 ## Screens and panels
 
 - **Thermal-band chip:** four named bands with today's band filled, the threshold tick, and "weather only" in the label so it is never mistaken for herd status.
@@ -58,6 +60,8 @@ It is the third hot day in a row and the herd is off its feed. You want to read 
 - **After commitment:** journal lines in plain language - the day, the band, the action, the herd and the settled change - plus the work-order status for shelter.
 - **Warnings:** a band crossing, cooling capacity all assigned elsewhere, condition falling, and a heat hazard while no mitigation is left.
 - **Never hide:** that relief is an engine figure and not a promise, that a heat effect is unavailable, or that a loss was heat-attributed rather than caused by feed or disease.
+
+- **In-dialog receipt:** a shelter or ration change ends on a receipt inside the dialog - the herd, the action, the relief, the cost and the duration - with "Do another" and "Done"; the next day's settled herd response arrives as a separate, labelled update, not as part of the receipt.
 
 ## Progression and unlocks
 
@@ -86,6 +90,9 @@ It is the third hot day in a row and the herd is off its feed. You want to read 
 - Reduced motion: band changes and value updates snap to the final state; the heat shimmer on the field tile is decorative and can be off.
 - Plain copy: "thermal band", "intake" and "conception" get a one-line explanation on first use.
 
+- The heat card, herd response strip and shelter drawer fit 360 px with no horizontal overflow, and each shelter row keeps 44 px targets.
+- Axe serious/critical clean on the Animals desk with the shelter drawer open; the thermal-band chip's accessible name is its band word plus "weather only", and the herd response badges each carry their source in text.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** animals eat less when hot, shade and cooling help, and heat can cost milk and pregnancies.
@@ -100,6 +107,9 @@ It is the third hot day in a row and the herd is off its feed. You want to read 
 - **The heat-intake number on the card disagrees with what the herd actually ate** - prevention: one authoritative consumed figure, with any second source shown as a labeled estimate and its origin; recovery: a reconciliation row explains the difference and links to the herd record.
 - **Shelter is assumed permanent** - prevention: duration and daily cost in the confirmation; recovery: the card shows the expiry day and the renew action.
 - **A truncated notice hides a hazard** - prevention: always "showing 3 of 5 - open all"; recovery: the full list is one click from the card.
+
+- **A shelter unit disabled with no visible reason** - prevention: units assigned elsewhere stay in the row with the other herd named ("with Dairy herd") and the default skips them; recovery: reassign is offered with the other herd's loss previewed.
+- **A missing fertility heat share read as no impact** - prevention: "Heat impact unavailable" renders distinctly from a zero penalty; recovery: the unpenalised base chance stays visible and the herd record links.
 
 ## Emotional experience and pacing
 
@@ -131,6 +141,13 @@ It is the third hot day in a row and the herd is off its feed. You want to read 
 - [ ] The conception heat impact is attributed only where the engine publishes it; otherwise an unavailable state is shown.
 - [ ] A heat hazard warns while at least one mitigation action is still available.
 - [ ] The season recap compares mitigated and unmitigated heat days with their cost.
+
+- [ ] A shelter or ration change ends in an in-dialog receipt with the herd, action, relief, cost and duration, and the settled herd response arrives separately labelled.
+- [ ] The shelter drawer preselects the herd and paddock, uses bounded unit-labelled steppers for units and fans, and shows water draw read-only.
+- [ ] A shelter unit assigned elsewhere is a disabled option naming the other herd, with reassign offering its loss preview.
+- [ ] A missing fertility heat share reads "Heat impact unavailable", distinct from a zero penalty.
+- [ ] The Animals desk at 360 px has no horizontal overflow, the shelter drawer is axe serious/critical clean, and the band chip is announced as its word plus "weather only".
+- [ ] A test names the behaviour: the ration's offered and consumed figures reconcile on one authoritative row.
 
 ## Core dependencies (out of scope)
 

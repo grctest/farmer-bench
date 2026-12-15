@@ -42,6 +42,8 @@ You are the stockman who knows the value of an animal at the gate: the spent lay
 | Sell product | Market desk > Products | Lot, quantity | Posts finished-product sale |
 | Read weight advice | Outlet card > Weight | Species, weight | Advisory timing note - never a price |
 | Inspect certificate | Movement drawer | Herd | Shows the movement certificate and standstill |
+| Set the head | Outlet card | Pen, head | A bounded whole-number stepper (1 to the pen head, default all sale-ready) with the unit "head" and the transport welfare limit shown |
+| Pick the pickup day | Processor booking | Species, pickup day | A day list with capacity left per day; a full day is disabled with "full" and the next open day named |
 
 ## Screens and panels
 
@@ -61,6 +63,8 @@ You are the stockman who knows the value of an animal at the gate: the spent lay
 - **After commitment:** receipt with net, herd head reduced, certificate recorded, slot consumed or gavel result, and a journal line ("Sent 40 head to processing; pickup Thursday; receivable in 10 days").
 - **Warnings:** withdrawal active, quarantine, standstill after arrival, processor slot full, pickup at risk, auction unsold, weight outside the accepted band.
 - **Never hide:** the fee breakdown, the receivable delay, the difference between expected bid and gavel, or a gate that blocks one outlet but not another.
+- **In-dialog receipt:** every outlet keeps its receipt in the dialog - seal, head, outlet, gavel or processor price, commission, yardage, shrink, fees, net and cash-today or receivable - until the player dismisses it.
+- **Deal before commitment:** the review repeats both outlet nets, gate status, the transport limit and the pickup or auction day on one screen, marked estimate or settled, and Back keeps the pen and head.
 
 ## Progression and unlocks
 
@@ -91,6 +95,8 @@ You are the stockman who knows the value of an animal at the gate: the spent lay
 - The outlet comparison has a table view; charts have text summaries.
 - Reduced motion turns off gavel and count-up effects; values appear final.
 - 8th-grade copy; "withdrawal", "standstill", "yardage", "shrink", "cull" and "receivable" are explained on first use.
+- At 360 px the outlet comparison stacks processor over auction with no horizontal overflow, and pen rows, steppers and day chips keep 44 px targets.
+- Axe reports no serious or critical violations with the outlet card and movement drawer open; each gate badge's accessible name includes the days remaining, and table headers match their visible cells.
 
 ## Player mental model and learnability
 
@@ -106,6 +112,8 @@ You are the stockman who knows the value of an animal at the gate: the spent lay
 - **A withdrawal is missed** - prevention: the clock is on the pen badge and the outlet card; recovery: the block card names the treatment and days.
 - **The processor receivable is read as cash** - prevention: it is in a separate "coming" lane with a date; recovery: the tray clears it when posted.
 - **The auction bid is read as the net** - prevention: the gavel receipt itemizes commission, yardage and shrink; recovery: the comparison card's net is explained.
+- **A processor day is disabled with no visible reason** - prevention: a full day shows "full" and the next open day on the chip; recovery: the auction alternative is one tap away in the same card.
+- **A pending receivable reads as cash** - prevention: the tray separates "cash today" from "coming on day N"; recovery: the settlement row clears into cash on its date and says so.
 
 ## Emotional experience and pacing
 
@@ -139,6 +147,11 @@ You are the stockman who knows the value of an animal at the gate: the spent lay
 - [ ] Weight advice is labeled advisory and cannot create a price or bypass a gate.
 - [ ] Auction gavel, fees and net appear on one receipt, and processor receivables clear once on their date.
 - [ ] The exit recap counts head and net by outlet and shows NAV without double counting herds, lots and receivables.
+- [ ] No raw tool name, JSON, gate code or auction code appears on the outlet card or receipt; pens, outlets and days are labelled choices.
+- [ ] Head is a bounded whole number with its unit and default, capped by the transport welfare limit.
+- [ ] A full processor day is disabled with "full" and the next open day named.
+- [ ] The review shows both nets, the gates and the pickup or auction day before commitment, and ends in an in-dialog receipt.
+- [ ] At 360 px the comparison has no horizontal overflow and 44 px targets, axe is serious/critical clean, and Escape closes with focus returned to the pen.
 
 ## Core dependencies (out of scope)
 

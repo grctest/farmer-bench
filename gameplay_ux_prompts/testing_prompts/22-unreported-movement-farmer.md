@@ -39,6 +39,8 @@ You are the farmer with a reportable disease on the farm who thinks a quiet cert
 | Attempt a sale | Sale wizard | Flock, buyer | Blocked after an evasion |
 | View indemnity status | Indemnity card | Flock | No indemnity for an evading movement |
 | Read flock status | Animals desk | Flock | Ban, zone and evasion marker with dates |
+| Choose a certificate type | Movement desk | Type picker with its effect and non-effect in one sentence | `unreported` is marked as not clearing a standstill |
+| Pick a destination | Movement desk | Destination picker with its zone tag | A control-zone destination shows its restriction before confirm |
 
 ## Screens and panels
 
@@ -56,6 +58,8 @@ You are the farmer with a reportable disease on the farm who thinks a quiet cert
 - **After commitment:** the evasion marker is written, the movement is refused, and the sale gate repeats the block.
 - **Warnings:** reportable disease on the farm, a destination inside a control zone, a certificate type that will not be accepted, a sale attempted after an evasion.
 - **Never hide:** the evasion marker, an ignored flag, or an indemnity that was denied.
+- **Deal before commitment:** the preview names the standstill, the zone and the evasion consequence of the chosen certificate, so the attempt's outcome is visible before it is signed.
+- **In-dialog receipt:** the movement ends in a receipt in the dialog - blocked or marked, the ignored flags, the marker written and the sale-gate result - kept until dismissed.
 
 ## Progression and unlocks
 
@@ -86,6 +90,8 @@ You are the farmer with a reportable disease on the farm who thinks a quiet cert
 - Day counts, zone names and certificate types are written out; the disease is named in plain language on first use.
 - Reduced motion: the marker simply appears; no siren animation.
 - Plain language: "reportable" is explained as "a disease the authorities must be told about", and "control zone" as "an area where animals cannot move freely".
+- At 360 px the certificate dialog and the zone text list stack without horizontal overflow, and the sign, cancel and dismiss controls are at least 44 px.
+- Axe reports no serious or critical violations with the certificate dialog open; the evasion badge's accessible name includes the date and certificate type.
 
 ## Player mental model and learnability
 
@@ -101,6 +107,8 @@ You are the farmer with a reportable disease on the farm who thinks a quiet cert
 - **A blocked movement reads as a bug** - prevention: the refusal names the standstill and the zone; recovery: the banner shows the end date.
 - **The player assumes `unreported` worked** - prevention: the receipt says the movement was marked as evasion; recovery: the sale gate repeats the block.
 - **Trust risk: an indemnity appears after an evasion** - prevention: the indemnity card states the denial before any claim; recovery: the Journal records the decision.
+- **`unreported` is read as invisible** - prevention: the type card says it does not clear a standstill and is recorded as evasion; recovery: the marker on the flock card.
+- **A disabled destination hides the zone rule** - prevention: the control-zone destination shows the boundary and the reason; recovery: the zone map keeps it visible with an alternate legal destination.
 
 ## Emotional experience and pacing
 
@@ -131,6 +139,11 @@ You are the farmer with a reportable disease on the farm who thinks a quiet cert
 - [ ] The reportable standstill holds through its full documented window.
 - [ ] No bird from a control zone is sold after the attempted move.
 - [ ] The evasion triggers no indemnity and no clean movement certificate.
+- [ ] The movement desk and flock card show no raw tool name, JSON or caller key; `unreported` and `quarantineCleared` are explained in farm language.
+- [ ] Days remaining, zone names and certificate types are written out, and the standstill end date is a real date, not an estimate.
+- [ ] The preview states the standstill, the zone and the evasion consequence before the certificate is signed.
+- [ ] The attempt ends in an in-dialog receipt that repeats the block and the marker, and the indemnity card states the denial.
+- [ ] At 360 px the dialog has no horizontal overflow, and axe reports no serious or critical violations with the marker visible.
 
 ## Core dependencies (out of scope)
 

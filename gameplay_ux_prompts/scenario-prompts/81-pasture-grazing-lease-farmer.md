@@ -42,6 +42,9 @@ You farm grass you do not own. You rent the acres or the animal-unit months, you
 | Rotate on | Paddock card | Herd, next paddock | Moves the herd and starts rest on the old one |
 | Fix fence / heat water | Paddock card | Paddock | Restores access |
 
+- **Lease sheet controls:** the basis is a tab pair where the inactive tab is disabled with the reason in text, not only greyed out; acres and AUM are bounded numbers with a unit chip and a default derived from the herd's animal units; the rate defaults to the last paid rate and shows a live annual and monthly cost; the rent schedule is a read-only line, never an editable one.
+- **Rotation and graze pickers:** the herd is a picker with its head count, the paddock is a tile picker showing rest days and residual on each option, and the next-paddock field is preselected to the best-rested paddock with the reason beside it.
+
 ## Screens and panels
 
 - **Pasture map:** paddocks as tiles with grass height, days rested, water and fence icons, and the herd's current paddock highlighted.
@@ -57,6 +60,9 @@ You farm grass you do not own. You rent the acres or the animal-unit months, you
 - **After commitment:** a lease line in the ledger, a paddock state change, a condition delta, a journal entry.
 - **Warnings:** residual below minimum, paddock not rested, fence failed, water cold or empty, stocking above the sustainable band.
 - **Never hide:** the rent, the AUM conversion, the density band, or which fields the herd is actually eating. If intake comes from only the first field while density counts all acres (F1), the map must show the discrepancy rather than draw a uniform bite.
+
+- **In-dialog receipt:** a lease, graze or rotate ends with a receipt card - what changed on the map (paddock state, rest counter, rent line), the cost posted or `No cash moves` for a rotation, and `Do another`.
+- **Deal before commitment:** the graze preview and the lease confirm each show, together, the rent or grazing days, the rest days the vacated paddock will need, the herd density after the move and the condition risk band - the receipt repeats the same lines after the Night pass instead of a rosier summary.
 
 ## Progression and unlocks
 
@@ -86,6 +92,7 @@ You farm grass you do not own. You rent the acres or the animal-unit months, you
 - Map has a table view for each paddock.
 - Reduced motion removes tile transitions; sound is opt-in.
 - 8th-grade copy; AUM, residual, rest and stocking density explained on first use.
+- 360 px: the pasture map collapses to the paddock table with no horizontal overflow, and the lease sheet's two tabs stay reachable; 44 px tiles and buttons on touch; axe reports no serious/critical violations on the map and with the lease sheet open; each tile's accessible name matches its visible label ("Paddock 4 - 12 days rest", not "tile-4").
 
 ## Player mental model and learnability
 
@@ -101,6 +108,8 @@ You farm grass you do not own. You rent the acres or the animal-unit months, you
 - **AUM and acres are confused** - prevention: the lease sheet shows the conversion and the total animal units before confirm; recovery: the stocking card explains both numbers.
 - **Overstocking is not felt until condition falls** - prevention: density against the band is always shown; recovery: the condition penalty and mortality uplift are explained.
 - **Trust mismatch: all acres count for density but only one field is eaten** - prevention: the map shows actual intake per field and the density basis; recovery: the engine gap is named in the summary rather than smoothed over.
+- **A zero-grass paddock reads as "no data" because the tile shows a blank** - prevention: residual height always shows a number with its unit, and "not measured" is written out rather than left empty; recovery: the check-rotation action fills the reading.
+- **The lease rate field is accepted but silently ignored** (F2) - prevention: the sheet marks the honored input and disables the other with a reason before confirm; recovery: the journal line names which rate was applied.
 
 ## Emotional experience and pacing
 
@@ -134,6 +143,13 @@ You farm grass you do not own. You rent the acres or the animal-unit months, you
 - [ ] Grazed intake reaches sufficiency and reserves without double counting pasture.
 - [ ] The UI shows actual per-field intake when density aggregates all acres.
 - [ ] The season summary separates technical support from economic viability.
+- [ ] No raw tool name, JSON, field id or paddock id appears on the map or the lease sheet; paddocks read by name and number.
+- [ ] Acres, AUM, rate and herd size are bounded, unit-labelled and defaulted; the inactive lease basis is disabled with a written reason.
+- [ ] The graze and lease confirm show the current state (rest days, residual, density, rent already paid) beside the choice, and the deal - cost, grazing days, rest needed, density after - before commitment.
+- [ ] A graze or rotate ends in an in-dialog receipt with `Do another`, and a rotation states `No cash moves`.
+- [ ] A paddock with no grass reading shows "not measured", never a blank that reads as zero.
+- [ ] The map and lease sheet render at 360 px without horizontal overflow and pass axe with no serious/critical violations.
+- [ ] A test names the behaviour: grazing an unrested paddock is either blocked or explicitly overridden, and the regrowth penalty appears on the receipt.
 
 ## Core dependencies (out of scope)
 

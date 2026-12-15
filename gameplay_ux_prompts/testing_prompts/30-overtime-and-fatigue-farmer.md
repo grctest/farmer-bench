@@ -39,6 +39,8 @@ You are the crew boss who believes willpower can beat the clock. You stack shift
 | Hire a hand | Crew desk > Hire | Candidate, role | Ramp chip shows days remaining |
 | Set a rest day | Crew desk > Schedule | Worker, day | Night recovery applies; availability returns |
 | Inspect capacity | Capacity bar | - | Scheduled, reserve and free hours |
+| Assign overtime hours | Shift planner | Worker picker (name, band, availability), hours (0 to the remaining capacity, 0.5 h step, default the remaining safe hours) | Hours post against capacity; the field clamps at the reserve edge with the reason shown |
+| Choose a reviewer | Critical review queue | Reviewer picker (grouped by available, tired, off shift, with the reason under each) | The default skips unavailable reviewers |
 
 ## Screens and panels
 
@@ -56,6 +58,8 @@ You are the crew boss who believes willpower can beat the clock. You stack shift
 - **After commitment:** fatigue delta in points and band, withheld amount in dollars with the holding task, and the availability change with the day it applies.
 - **Warnings:** at the band edge, "One more long day leaves Rosa unavailable tomorrow"; when skipping review, "This task is critical - $X stays withheld until it is reviewed".
 - **Never hide:** a withheld line, a worker who silently stayed available past the threshold, or a new hire producing full output during the ramp - the last is a finding.
+- **Deal visible before commitment:** the shift planner shows hours requested, hours allowed, tomorrow's fatigue band, the overtime wage and cash after in one block before Confirm; the review queue shows the amount released. Projected values are labelled "estimate" and a value the engine does not publish says "Not available".
+- **In-dialog receipt:** the shift ends in a receipt with the hours posted, the fatigue delta and the availability change; the review ends in a receipt with the amount released and the ticket line cleared.
 
 ## Progression and unlocks
 
@@ -83,6 +87,8 @@ The crew is the feature: each worker's fatigue, hours and pay sit on one card, a
 - Reduced motion: the fatigue bar updates without a pulse and a refusal never shakes.
 - The ramp chip reads "day 2 of N" instead of animating a worker slowing down.
 - "Ramp" is explained once in plain language: "a new hire needs time to reach full speed".
+- The shift planner and the pay ticket fit 360 px without horizontal overflow - the week strip scrolls as days, not as a table - and every row action is a 44 px target.
+- Focus moves to the hours field when the planner opens, Escape cancels with a discard guard and returns focus to the crew card, and the withheld amount's accessible name includes its reason, not just a red number.
 
 ## Player mental model and learnability
 
@@ -98,6 +104,8 @@ The crew is the feature: each worker's fatigue, hours and pay sit on one card, a
 - **Withheld pay is read as a bug** - prevention: the pay ticket names the task, the amount and the Review action; recovery: the queue links back to the exact task.
 - **The ramp looks like lag** - prevention: the ramp chip says "day 2 of N" and the task preview shows the adjusted duration; recovery: the hire card explains the ramp.
 - **The overtime preview hides tomorrow's cost** - prevention: the planner always shows tomorrow's projected band before confirm; recovery: undo the shift from the journal.
+- **A worker is disabled in the picker with no visible reason** - prevention: each unavailable worker stays listed under a group whose heading states the reason, and the default skips them; recovery: the group links to the rest-day action.
+- **A withheld amount of zero is read as "paid in full"** - prevention: a not-yet-settled ticket row reads "pending settlement", never $0; recovery: the ticket updates when the Night closes.
 
 ## Emotional experience and pacing
 
@@ -129,6 +137,11 @@ The crew is the feature: each worker's fatigue, hours and pay sit on one card, a
 - [ ] A fatigued or unramped worker's skilled operation shows reduced effect, never full effect.
 - [ ] The capacity bar separates scheduled hours, the reserve and free hours.
 - [ ] A silent full-effect success after a limit is flagged as a finding, not a reward.
+- [ ] Workers and tasks are pickers with human labels; no worker id, tool name or JSON appears on the crew card, planner or pay ticket.
+- [ ] The overtime hours field is bounded by remaining capacity, unit-labelled in hours, and defaults to the safe maximum; the projected fatigue is marked as an estimate.
+- [ ] The shift preview shows hours, tomorrow's band, wage and cash after before Confirm, and both the shift and the review end in a receipt.
+- [ ] The planner and pay ticket render at 360 px without horizontal overflow, pass axe with no serious or critical violations, and Escape returns focus to the crew card.
+- [ ] A test names the behaviour: scheduling past the reserve is refused with the reserve named, and the form keeps its values.
 
 ## Core dependencies (out of scope)
 

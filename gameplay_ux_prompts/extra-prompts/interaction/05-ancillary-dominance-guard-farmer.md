@@ -38,6 +38,7 @@ You found a profitable side gig and you are tempted to lean on it - but the farm
 | Take an offer | Offer row > Take | Offer id | Preview then settlement |
 | Inspect a settlement | History row | - | Gross, cap, posted, strike status |
 | Check strike status | Strike badge | - | Count, reason, reset rule |
+| Filter history | History | Outcome (Paid, Paid in part, Refused, Locked), date range | Rows with their word and reason |
 
 ## Screens and panels
 
@@ -55,6 +56,8 @@ You found a profitable side gig and you are tempted to lean on it - but the farm
 - **Guard block:** "Side income is already large for this season. This job would be refused - your farm result still counts." with the current share.
 - **Rejection:** a genuine rejection names the cause (bad hours, missing evidence, unknown offer) and may record a strike - the copy says so distinctly.
 - **Never hide:** the difference between capped, refused and locked out.
+- **Deal before commitment:** the preview shows gross, the capped amount, the posted amount, the cap meters after, and the strike count after ("unchanged") before Take.
+- **Receipt:** the settlement receipt stays: gross, capped, posted, ledger line, hours used and "A cap is not a rejection - no strike was recorded", until dismissed.
 
 ## Progression and unlocks
 
@@ -85,6 +88,8 @@ You found a profitable side gig and you are tempted to lean on it - but the farm
 - Keyboard: offer rows are focusable with a Take action; the strike explanation is a disclosure reachable before the first call.
 - Reduced motion: meters snap; a capped row is outlined rather than shaken.
 - Plain copy: "dominance" is explained as "side income is getting too big a share of the season".
+- 360 px: the two cap meters stack with their remaining amounts, offer rows become cards, and Take is a 44 px target.
+- Axe: no serious/critical violations on the panel and the strike disclosure; the meter's accessible value reads "used $400 of $1,000, $600 remaining", not a bare bar.
 
 ## Player mental model and learnability
 
@@ -100,6 +105,8 @@ You found a profitable side gig and you are tempted to lean on it - but the farm
 - **The player is afraid of the tool** - prevention: headroom is always visible and the preview says what will happen; recovery: a help card with examples of capped vs refused.
 - **Strikes accumulate from legitimate calls** - prevention: the strike badge shows its last reason; recovery: a dispute action in the lockout card.
 - **Trust risk: cash shown differs from the ledger** - prevention: the receipt cites the ledger line; recovery: a one-tap open of that ledger entry.
+- **Take is disabled during a guard block with no reason** - prevention: the block sentence with the current share sits under the button; recovery: a suggestion to do farm work first.
+- **A missing cap value reads as unlimited** - prevention: "unavailable" beside the meter, never a full bar; recovery: the tooltip's last update.
 
 ## Emotional experience and pacing
 
@@ -129,6 +136,11 @@ You found a profitable side gig and you are tempted to lean on it - but the farm
 - [ ] Hitting the cap never increments a strike counter or triggers a lockout.
 - [ ] A genuine rejection is visually and verbally distinct from a cap, and a strike is only recorded for a genuine rejection.
 - [ ] The player can see phase cap, season room and strike status before calling the tool.
+- [ ] The preview states the posted amount, the capped remainder and that no strike applies to a cap, before Take.
+- [ ] A capped settlement's receipt is neutral in tone and never reads as an error.
+- [ ] The strike badge names its last reason and its reset rule, and a lockout lists the affected tools.
+- [ ] History rows distinguish Paid, Paid in part, Refused and Locked in words.
+- [ ] A test would fail if hitting the cap incremented a strike.
 
 ## Core dependencies (out of scope)
 

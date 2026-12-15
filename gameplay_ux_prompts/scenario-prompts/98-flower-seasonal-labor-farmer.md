@@ -47,6 +47,9 @@ The bloom peak is coming and it is all hands. You hire cutters, you train them, 
 | Pay payroll | Payroll card | Amount | Settles wages and comp before the deadline |
 | File compliance | Payroll & filings | Filing | Records the filing and clears its deadline alert |
 
+- **Pickers over ids:** candidates, cutters, zones, duties and filings are chosen from named rows with context (skill band, wage, fatigue hours, zone), never typed worker ids or work-order ids.
+- **Bounded numbers:** hire shift and PPE quantity are bounded steppers, the wage shows the peak premium as its own line, rest defaults to today, and every money field is engine-read-only with a unit ("$/day") - payroll cannot be confirmed above available cash without a warning.
+
 ## Screens and panels
 
 - **Peak calendar (always visible):** bloom peak band for the flower crop, florist delivery dates as flags, and a headcount line against needed cutters.
@@ -63,6 +66,8 @@ The bloom peak is coming and it is all hands. You hire cutters, you train them, 
 - **After commitment:** "Hired two cutters at 1.3x peak wage"; "Cut 1,120 stems by 3 cutters; cost 0.07/stem"; "Payroll paid: wages $1,880, comp $140"; "Delivery 3 of 4 ready; one florist short 40 bunches".
 - **Warnings:** peak in four days with crew short; a cutter over the fatigue threshold; PPE below minimum; a compliance filing due; payroll short by an amount.
 - **Never hide:** the peak premium, the comp premium, the ramp's reduced output, or the cost per cut.
+- **In-dialog receipt:** a hire, cut, rest, PPE purchase or payroll ends in place - the wage and premium lines, stems and cost per cut, fatigue after, cash after - with "Hire another" or "Schedule the next cut".
+- **Deal visible before commitment:** the hire preview shows peak premium, ramp length and first-week cost; the cut preview shows the cutter's qualification, hours, expected stems and the delivery it serves; payroll separates the premiums before it is paid.
 
 ## Progression and unlocks
 
@@ -94,6 +99,8 @@ The bloom peak is coming and it is all hands. You hire cutters, you train them, 
 - The crew board has a compact table view; the peak calendar has a text summary.
 - Reduced motion stops count-ups; final numbers appear.
 - 8th-grade copy; "ramp", "peak premium", "PPE", "workers' comp" and "cost per cut" are explained on first use.
+- At 360 px the Peak calendar, crew board rows and payroll card stack with no horizontal overflow; hire, rest and pay controls keep 44 px targets and fatigue keeps its hours and word.
+- Axe is clean (no serious/critical) on the People desk with the hire drawer open, and each control's name names the person and the action ("Rest Maya", "Pay payroll").
 
 ## Player mental model and learnability
 
@@ -109,6 +116,8 @@ The bloom peak is coming and it is all hands. You hire cutters, you train them, 
 - **A ramp is read as absence** - prevention: "works at reduced capacity until Mar 22"; recovery: the cut planner's expected output.
 - **Fatigue is ignored until injury** - prevention: fatigue is always visible with a rest action; recovery: reassign from the crew board.
 - **Cost per cut is misread as wage** - prevention: the cost line includes hiring, ramp and comp with a breakdown; recovery: the season recap.
+- **A cutter row disabled with no visible reason** - prevention: an unqualified or off-shift cutter stays listed with "needs training for premium cut" or "off until 14:00"; recovery: train, or pick the next qualified cutter.
+- **A missing wage band read as zero** - prevention: a candidate without a published wage shows "wage not published", never $0/day; recovery: the market refresh or the rejection with its reason.
 
 ## Emotional experience and pacing
 
@@ -143,6 +152,11 @@ The bloom peak is coming and it is all hands. You hire cutters, you train them, 
 - [ ] Payroll shows amount owed, cash, deadline and the premium separated from wages.
 - [ ] The cost per cut is shown with its breakdown (hiring, wages, ramp, comp).
 - [ ] Each stage (orientation, hiring, scheduling, development, safety, payroll, delivery) has a player-facing surface with an enabling action.
+- [ ] No raw tool name, JSON or id appears on the Peak calendar, crew board or payroll card; candidates, cutters and filings are picked from named lists.
+- [ ] Hire and payroll previews separate the peak and comp premiums from base wages and show cash after before commitment, and each action ends in a receipt.
+- [ ] An unqualified or unavailable cutter is refused with a visible reason, and an unknown wage is labelled, not shown as zero.
+- [ ] The desk is keyboard-complete with Escape and focus return, axe-clean (no serious/critical), and free of horizontal overflow at 360 px.
+- [ ] A test names the ramp rule: a ramped cutter's expected output is lower than a trained cutter's and the cut planner shows it.
 
 ## Core dependencies (out of scope)
 

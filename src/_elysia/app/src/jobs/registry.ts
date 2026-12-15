@@ -7,6 +7,7 @@ import type {
   JobView,
   LogLine,
 } from '../protocol.ts';
+import { MAX_PERSISTED_JOBS, type PersistedJob } from './persistence.ts';
 
 const MAX_LOG_LINES = 5_000;
 const MAX_LOG_BYTES = 2_097_152;
@@ -23,6 +24,7 @@ export interface JobRecord {
   readonly jobId: string;
   readonly kind: JobKind;
   readonly argvSummary: string;
+  readonly seasonId?: string;
   readonly createdAt: string;
   status: JobStatus;
   startedAt?: string;
@@ -65,12 +67,14 @@ export class JobRegistry {
   create(input: {
     readonly kind: JobKind;
     readonly argvSummary: string;
+    readonly seasonId?: string;
     readonly status?: JobStatus;
   }): JobRecord {
     const record: JobRecord = {
       jobId: randomUUID(),
       kind: input.kind,
       argvSummary: input.argvSummary,
+      ...(input.seasonId === undefined ? {} : { seasonId: input.seasonId }),
       createdAt: new Date().toISOString(),
       status: input.status ?? 'queued',
       cancelRequested: false,
@@ -93,6 +97,74 @@ export class JobRegistry {
     const record = this.jobs.get(jobId);
     if (record === undefined) throw new RangeError(`unknown job ${jobId}`);
     return record;
+  }
+
+  /** Loads persisted history; jobs interrupted by a restart are marked failed. */
+  hydrate(entries: readonly PersistedJob[]): void {
+    for (const entry of entries) {
+      if (this.jobs.has(entry.jobId)) continue;
+      const interrupted =
+        entry.status === 'running' || entry.status === 'queued';
+      const finishedAt = interrupted
+        ? new Date().toISOString()
+        : entry.finishedAt;
+      this.jobs.set(entry.jobId, {
+        jobId: entry.jobId,
+        kind: entry.kind,
+        argvSummary: entry.argvSummary,
+        ...(entry.seasonId === undefined ? {} : { seasonId: entry.seasonId }),
+        createdAt: entry.createdAt,
+        status: interrupted ? 'failed' : entry.status,
+        ...(entry.startedAt === undefined
+          ? {}
+          : { startedAt: entry.startedAt }),
+        ...(finishedAt === undefined ? {} : { finishedAt }),
+        ...(entry.exitCode === undefined ? {} : { exitCode: entry.exitCode }),
+        ...(interrupted
+          ? { lastLogLine: 'server restarted before the job finished' }
+          : entry.lastLogLine === undefined
+            ? {}
+            : { lastLogLine: entry.lastLogLine }),
+        cancelRequested: false,
+        logs: [],
+        logBytes: 0,
+        logSeq: 0,
+        events: [],
+        nextEventId: 1,
+        listeners: new Set(),
+      });
+    }
+  }
+
+  /** Newest records in their persisted shape (logs are not kept on disk). */
+  history(): PersistedJob[] {
+    return [...this.jobs.values()]
+      .sort((left, right) =>
+        left.createdAt < right.createdAt
+          ? 1
+          : left.createdAt > right.createdAt
+            ? -1
+            : 0,
+      )
+      .slice(0, MAX_PERSISTED_JOBS)
+      .map((record) => ({
+        jobId: record.jobId,
+        kind: record.kind,
+        status: record.status,
+        argvSummary: record.argvSummary,
+        createdAt: record.createdAt,
+        ...(record.seasonId === undefined ? {} : { seasonId: record.seasonId }),
+        ...(record.startedAt === undefined
+          ? {}
+          : { startedAt: record.startedAt }),
+        ...(record.finishedAt === undefined
+          ? {}
+          : { finishedAt: record.finishedAt }),
+        ...(record.exitCode === undefined ? {} : { exitCode: record.exitCode }),
+        ...(record.lastLogLine === undefined
+          ? {}
+          : { lastLogLine: record.lastLogLine }),
+      }));
   }
 
   list(status?: JobStatus): JobView[] {
@@ -218,6 +290,7 @@ export class JobRegistry {
         : { finishedAt: record.finishedAt }),
       ...(record.exitCode === undefined ? {} : { exitCode: record.exitCode }),
       argvSummary: record.argvSummary,
+      ...(record.seasonId === undefined ? {} : { seasonId: record.seasonId }),
       ...(record.lastLogLine === undefined
         ? {}
         : { lastLogLine: record.lastLogLine }),

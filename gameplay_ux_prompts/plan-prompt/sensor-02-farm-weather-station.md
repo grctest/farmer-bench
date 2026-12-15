@@ -40,6 +40,7 @@
 | Check work windows | Weather card | Crop/operation | Spray / bale / irrigate flags with reasons |
 | Review forecast skill | Weather panel → Skill | None | Past forecast vs actual summary |
 | View NAV | Holdings | None | Station residual counted once |
+| Read work-window detail | Work-window card | Operation picker (spray / bale / irrigate) with each flag's reason and next good window | Flag updates from the station-backed band |
 
 ## Screens and panels
 
@@ -56,6 +57,8 @@
 - **After buying:** receipt, station chip on the weather panel, and the band visibly narrower.
 - **Warnings:** duplicate station, insufficient cash, station expired, forecast beyond the known horizon.
 - **Honesty:** the station improves the band; it does not reveal the hidden weather draw. The UI never shows a suspiciously exact number.
+- **Deal visible before commitment:** the shop card shows price, the accuracy multiplier, install hours and cash after before the purchase; the work-window card shows the flag, its reason and the next good window before the player plans the operation.
+- **In-dialog receipt:** the purchase keeps its receipt on the shop card with the NAV line, and the weather panel shows the station-backed chip and the narrower band in place rather than a toast.
 
 ## Progression and unlocks
 
@@ -85,6 +88,8 @@
 - The skill audit table has a caption and text summary.
 - Dialogs trap focus; purchase receipts are announced.
 - Reduced motion disables weather icon animation.
+- **Keyboard and width:** the shop card, the work-window chips and the skill table are reachable by Tab in order; Escape closes the purchase dialog and returns focus to the card; at 360 px the forecast rows and skill table stack without horizontal overflow and every target is 44 px.
+- **Axe and names:** the weather panel is axe-clean for serious/critical violations, and each work-window chip's name matches its visible text plus reason ("Spraying blocked - wind 24 km/h").
 
 ## Player mental model and learnability
 
@@ -100,6 +105,8 @@
 - **Buying a second station** - prevention: My sensors shows the existing one; recovery: the duplicate message with a link and no cash taken.
 - **Mistaking the band for certainty** - prevention: band plus confidence word; recovery: the skill audit shows past forecast error.
 - **Ignoring the skill audit** - prevention: a link from the weather panel; recovery: a summary with an honest small-sample note.
+- **A missing forecast value read as zero rain** - prevention: "not published" for a value outside the horizon, never 0 mm; recovery: the best available outlook.
+- **The station-backed band mistaken for certainty** - prevention: the confidence word stays beside the number; recovery: the skill audit shows the past error.
 
 ## Emotional experience and pacing
 
@@ -128,6 +135,11 @@
 - [ ] A duplicate purchase is refused without taking cash.
 - [ ] The station persists through the year boundary and is counted once in NAV.
 - [ ] The forecast never exposes hidden weather truth.
+- [ ] No raw tool name, JSON or station id appears on the shop or weather surface; the device is named "Farm weather station".
+- [ ] The station is farm-wide with no field picker, and a duplicate purchase is refused without cash taken.
+- [ ] Every forecast value carries a unit and a band; a missing value is "not published", not zero.
+- [ ] The work-window flag shows its reason and the next good window before an operation is planned.
+- [ ] A test names the honesty behaviour: the station narrows the published band and never exposes the hidden weather draw.
 
 ## Core dependencies (out of scope)
 

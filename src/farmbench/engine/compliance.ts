@@ -304,12 +304,11 @@ function withApplications(
 
 // @lat: [[compliance-trade#Compliance and trade integrity#Compliance filings]]
 /**
- * Compliance Night sweeper: filed-but-late reports auto-post their
- * penaltyCents plus a reputation hit through recordViolationReputation.
- * Fixed-deadline requirements that were never filed are evaluated once after
- * their due day and marked `missing:<id>:<year>` so the penalty is not posted
- * again. Granted force majeure extends the deadline and waives the penalty.
- * Property-tax installments stay owned by the property-tax Night path.
+ * Compliance Night sweeper: filed-but-late reports auto-post their penaltyCents plus
+ * a reputation hit; never-filed fixed-deadline requirements are evaluated once after
+ * their due day and marked `missing:<id>:<year>` so the penalty is not posted again.
+ * Force majeure extends the deadline and waives the penalty; property-tax installments
+ * stay owned by the property-tax Night path.
  */
 export function sweepComplianceFilings(
   state: FarmState,

@@ -4,7 +4,7 @@ Audit what happens after potatoes are planted outside their window, are left unh
 
 ## 1. Evidence contract and run identity
 
-1. Read every non-test Markdown file directly under `lat.md/`, excluding `lat.md/tests/**` and `lat.md/.cache/**`, plus root `README.md` and `CHANGELOG.md`. Use `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md` and `navigation.md` as the current implementation map. Do not establish status from `plans/`, `deferred/` or old prompt text.
+1. Read every non-test Markdown file directly under `lat.md/`, excluding `lat.md/tests/**` and `lat.md/.cache/**`, plus root `README.md` and `CHANGELOG.md`. Use `tool-catalog.md`, `tool-plumbing.md` and `tools.md` as the current implementation map (`agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md` and `navigation.md` are absent from this checkout). Do not establish status from `plans/`, `deferred/` or old prompt text.
 2. Work source-first. Read the current `potato` catalog entry and implementation before consulting `prompt_results/`; prior reports are historical leads only and cannot prove current reachability or behavior.
 3. Label every material claim **source-verified**, **committed-artifact**, **runtime-probed** or **historical**. A helper, constant, profile string or notice without a live caller is not an implemented consequence. A source-derived calculation can prove a timing/impossibility gap but cannot prove a dispatcher path succeeds.
 4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon. Default: seed `1`, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365-day horizon. Repeat seeds `2` and `3`; use a 730-day horizon for rotation/pathogen and year-boundary claims and `realism_v1` for zone/weather seams.
@@ -22,7 +22,7 @@ Catalog ids are crop and equipment ids. Field ids and lot ids are dynamic and mu
 | Crop-scoped machines `potato_planter_4row`, `potato_harvester_2row` | `plant`/harvest binding via machine-scope checks (`headerCoversCrop`) | Generic planter/digger misuse, stone bruise, downtime and missed window |
 | Solanaceous predecessor stand (dynamic `fieldId`) | `rotationPathogenPressure` for late blight/PVY/blackleg | Disease pressure across a three-year rotation into potatoes |
 | Contract/specialty buyers `processor`, `food_hub`, `direct_csa` | Contract-gated settlement via `CONTRACT_GATED_CROPS`, `SPECIALTY_CROP_IDS` | US No.2/sample refusal, blight/bruise dock, `CONTRACT_FALLBACK_FACTOR` |
-| Cellar/cure (dynamic lot id) | 10–14 day cure at 13–16 °C, 4–10 °C at 90–95% RH, 1–12% loss per 30 days | Cure failure, warm/wet cellar rot, storability decay into price |
+| Cellar/cure (dynamic lot id) | 10–14 day cure at 10–15 °C, 4–10 °C at 90–95% RH, 1–12% loss per 30 days | Cure failure, warm/wet cellar rot, storability decay into price |
 
 Decide explicitly for every row: immediate damage, delayed degradation, propagation, persistence, observation, paid recovery, valuation/refusal and settlement.
 

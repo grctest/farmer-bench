@@ -39,6 +39,8 @@ The agronomist's report says the field is sour, and you can see it: pale plants 
 | Adjust rate | Application wizard | Tons/acre | Recomputes cost and expected pH, capped at the ceiling |
 | Cancel queued load | Plan queue card | Confirm | Returns the order before it executes |
 
+- Tons per acre is a bounded stepper with a `t/ac` or `t/ha` unit chip, a default at the recommendation and a hard cap at the pH ceiling; the field is a picker showing its pH, and the spreader row is a picker of available machines rather than a capability id.
+
 ## Screens and panels
 
 - **pH gauge:** the current pH on a band from acid to alkaline, with the crop's comfortable range highlighted and `low / in band / high` in words.
@@ -55,6 +57,8 @@ The agronomist's report says the field is sour, and you can see it: pale plants 
 - **While waiting:** the field says `Lime working - pH movement begins Day N`; no immediate credit is shown.
 - **After the lag:** the pH gauge rises, the nutrient panel updates, and the field delta card explains the change.
 - **Warnings:** `Rate above the pH ceiling - the extra lime is wasted`, `No lime spreader available - hire one or your load waits`, `This field will not move before harvest`.
+- **In-dialog receipt:** the queued load ends on a receipt with the field, tons, cost, expected pH by a future day and the spreader used, with `Lime another field` beside `Done`.
+- **The deal before the commitment:** the review shows pH now, the capped rate, tons, cost, expected pH by the movement date and the spreader status together; the expected pH is labelled an estimate with the lag named.
 
 ## Progression and unlocks
 
@@ -83,6 +87,8 @@ The agronomist's report says the field is sour, and you can see it: pale plants 
 - The lag timeline is readable as plain text and dates.
 - The wizard is keyboard-complete with focus return.
 - Reduced motion removes the gauge sweep and shows the final value.
+- At 360 px the pH gauge, lag timeline and wizard stack in one column with no horizontal overflow, and the tons stepper keeps 44 px targets.
+- Axe is clean with the lime wizard open (no serious/critical); the pH field is named `pH` matching its visible label, and the spreader chip's text is read as available or not available, not by colour.
 
 ## Player mental model and learnability
 
@@ -97,6 +103,8 @@ The agronomist's report says the field is sour, and you can see it: pale plants 
 - **Queuing a load with no spreader** - prevention: the spreader chip is checked before the wizard will queue; recovery: `Hire contractor` or `Buy spreader` links keep the load ready.
 - **Overshooting the pH ceiling** - prevention: the rate input caps at the ceiling and explains the wasted tons; recovery: the review shows the capped rate before confirmation.
 - **Expecting a harvest credit too soon** - prevention: the field says `Lime working - pH movement begins Day N`; recovery: the lag timeline shows spread, first movement and settled dates.
+- **The expected pH read as settled on the day of spreading** - prevention: it is a forecast with the lag date and an `estimate` label; recovery: after the lag the gauge shows the measured pH and the report attributes the change.
+- **An untested field shown as needing lime** - prevention: a field with no soil test shows `pH not tested` and offers the test rather than a recommendation; recovery: the recommendation appears only once a measured pH exists.
 
 ## Emotional experience and pacing
 
@@ -126,6 +134,11 @@ The agronomist's report says the field is sour, and you can see it: pale plants 
 - [ ] pH visibly moves after the lag and the nutrient panel reflects it.
 - [ ] Cash and ton inventory move exactly once.
 - [ ] Rejections leave the form and inventory intact.
+- [ ] No raw tool name, JSON or spreader id appears on the lime surface; the field is chosen by name with its pH and the spreader by its name.
+- [ ] Tons are bounded (recommendation band, hard cap at the ceiling), unit-labelled and defaulted, and the expected pH is labelled a forecast with its lag date.
+- [ ] The review shows pH now, capped rate, tons, cost, expected pH and spreader status together, and a queued load ends in a receipt.
+- [ ] An untested field shows `pH not tested` and no recommendation; a test names that behaviour.
+- [ ] At 360 px the wizard has no horizontal overflow and axe is clean with it open.
 
 ## Core dependencies (out of scope)
 

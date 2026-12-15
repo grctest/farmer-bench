@@ -1,10 +1,6 @@
-/** Executes one season attempt and seals its manifest.
- *
- * Purpose: keep provider-day loops, harness recovery, provenance, and archive
- * sealing out of the orchestration scheduler. Orchestration imports the public
- * entry points from here; a type-only import back avoids a runtime cycle.
- *
- * Owner: season/attempt.ts.
+/**
+ * Executes one season attempt and seals its manifest; a type-only import back
+ * avoids a runtime cycle with the orchestration scheduler.
  */
 /** Orchestrates season seed x model execution with concurrency controls. */
 import { join } from 'node:path';
@@ -38,6 +34,11 @@ import {
   type OpenedRun,
 } from '../persistence/run-manager.ts';
 import { writeRunManifest } from '../persistence/run-manifest.ts';
+import {
+  conversationModeFor,
+  type ProviderConversation,
+  spanBucketFor,
+} from '../providers/conversation.ts';
 import {
   type DayOutcome,
   discoverObservationChars,
@@ -343,7 +344,9 @@ function buildAttemptProvenance(input: {
         timeoutMs: input.dayOptions.timeoutMs ?? null,
         toolMode: input.dayOptions.tools === undefined ? 'session' : 'explicit',
         observability: observability ?? 'full',
-        conversationMode: 'per-day',
+        conversationMode: conversationModeFor(
+          input.options.sessionSpanDays ?? 1,
+        ),
         observationPolicy: 'full-per-round',
       }),
     ) as Record<string, unknown>,
@@ -479,6 +482,11 @@ async function executeAttemptInner(
       ? {}
       : { telemetry: { runId: attempt.runId, store: opened.store } }),
   };
+  // Span buckets are fixed from the attempt start: the conversation resets
+  // when the bucket changes, including after a multi-day sleep crosses one.
+  const sessionSpanDays = Math.max(1, Math.floor(options.sessionSpanDays ?? 1));
+  let conversationBucket = 0;
+  let conversation: ProviderConversation | undefined;
   try {
     let outcome: DayOutcome = 'completed';
     let failureClass: string | null = null;
@@ -512,7 +520,23 @@ async function executeAttemptInner(
           'provider loop failed to advance the simulated horizon',
         );
       }
-      const result = await runProviderDay(session, adapter, dayOptions);
+      const bucket = spanBucketFor(
+        startAbsoluteDay,
+        absoluteRunDay(
+          session.run.state.clock.yearIndex,
+          session.run.state.clock.day,
+        ),
+        sessionSpanDays,
+      );
+      if (bucket !== conversationBucket) {
+        conversationBucket = bucket;
+        conversation = undefined;
+      }
+      const result = await runProviderDay(session, adapter, {
+        ...dayOptions,
+        ...(conversation === undefined ? {} : { conversation }),
+      });
+      conversation = result.conversation;
       providerDays += 1;
       phasesCompleted += result.phasesCompleted.length;
       rounds += result.transcript.length;
@@ -630,6 +654,7 @@ async function executeAttemptInner(
           options.tools === undefined
             ? ('session' as const)
             : ('explicit' as const),
+        ...(sessionSpanDays === 1 ? {} : { sessionSpanDays }),
       },
     };
     const resultEvidence: ManagedRunEvidence = {

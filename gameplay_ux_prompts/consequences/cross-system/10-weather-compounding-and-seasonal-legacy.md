@@ -43,6 +43,8 @@ You want to farm with the weather instead of against it. You read a forecast tha
 | Protect herd | Livestock card | Pen | Adds bedding or water; reduces stress |
 | Replant | Field card | Field, crop | Restores a stand only if the window is open |
 | Remove block | Perennial card | Block | Ends the block with its history recorded |
+| Choose work window | Work window planner | Operation picker, field picker, day | Marks each day trafficable, marginal or closed from settled soil water, with the forecast band beside it |
+| Set irrigation amount | Water card | Field, amount in mm bounded by the water right and the field deficit, defaulted to the deficit | Shows the frost gate and the cost before confirm |
 
 ## Screens and panels
 
@@ -64,6 +66,8 @@ You want to farm with the weather instead of against it. You read a forecast tha
 - **Forecast labelling:** bands are always marked as projections with a confidence, never as mutated state.
 - **Duplicate attempts:** "The tile repair is already recorded for this blowout. A second repair will not clear the pond faster."
 - **Unavailable numbers:** a field with no published frost exposure shows "not forecast" rather than a false zero.
+- **The deal before you commit:** the work-window or herd-protection dialog shows the operation, the open and close times, the cost and the loss if the window closes early, with the forecast band marked as a projection.
+- **Receipt in the dialog:** after the action, the dialog shows the settled weather against the band that was shown, the field or herd change and the journal line with the event day; the forecast-versus-fact strip stays visible.
 
 ## Progression and unlocks
 
@@ -95,6 +99,8 @@ You want to farm with the weather instead of against it. You read a forecast tha
 - Units: mm, km/h, degrees, bu, kg, dollars, days; all tabular.
 - Reduced motion: the weather animation layer is off; the field change is a number and a sentence.
 - Plain words for "trafficable", "swath", "inoculum", "GDD" and "windchill" with first-use tooltips.
+- At 360 px the weather strip reads as a day list, not a sideways scroll, and the compound timeline stacks each step with its damage.
+- Window rows and Protect herd are at least 44 px, and axe reports no serious or critical violations on the field card and the forecast strip.
 
 ## Player mental model and learnability
 
@@ -110,6 +116,8 @@ You want to farm with the weather instead of against it. You read a forecast tha
 - **A loss is blamed on the wrong cause** - prevention: the journal names the weather event and the affected field; recovery: the field history shows each event and its magnitude.
 - **A warning arrives after the point of no return** - prevention: warnings count as met only when an action still exists; recovery: the enabling action stays on the card.
 - **Trust risk: the compound loss looks arbitrary** - prevention: the timeline shows each step and its prior damage; recovery: the field record itemizes the loss by event.
+- **A forecast band is remembered as settled weather** - prevention: the strip keeps the band beside the settled value after the day resolves; recovery: the forecast-versus-fact strip shows the miss.
+- **Drainage is assumed to fix compaction** - prevention: the drain row states what it lowers and what it does not; recovery: the field card keeps the compaction value after the pond clears.
 
 ## Emotional experience and pacing
 
@@ -142,6 +150,11 @@ You want to farm with the weather instead of against it. You read a forecast tha
 - [ ] Tile and pipe repairs post once and keep their record.
 - [ ] The frost harvest gate agrees between the field and weather paths.
 - [ ] Soil, water, pest and perennial legacy persist into the next crop year.
+- [ ] Every planner row separates the forecast band (with confidence) from settled soil state.
+- [ ] Irrigation is bounded by the water right and the field deficit, defaults to the deficit and is labelled in mm.
+- [ ] The action dialog shows cost and missed-window consequence before confirm, and the receipt shows settled weather against the band.
+- [ ] The weather strip and compound timeline fit 360 px without horizontal overflow; axe reports no serious or critical violations.
+- [ ] No forecast changes the farm by itself; only the settled day mutates it.
 
 ## Core dependencies (out of scope)
 

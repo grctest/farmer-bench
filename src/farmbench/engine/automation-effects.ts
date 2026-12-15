@@ -10,6 +10,7 @@ import livestockProducts from '../catalog/data/products/livestock.json' with {
   type: 'json',
 };
 import type { AutomationAssetKind } from './automation-assets.ts';
+import { dairyDryOffDue } from './calibrated-livestock.ts';
 import { phaseWindow, type SimClock } from './clock.ts';
 import {
   grainGradeAfterDrying,
@@ -33,6 +34,7 @@ import {
   planDryerBatch,
   recordFinishedDryingBatch,
 } from './drying.ts';
+import { isEventActive } from './events.ts';
 import { fuelDeliveryCostCents } from './fuel-pricing.ts';
 import {
   accountBalanceCents,
@@ -40,8 +42,14 @@ import {
   postLedgerEntry,
   postOnceKeyedLedgerEntry,
 } from './ledger.ts';
+import { feedSafetyAssay, isLotQuarantined } from './livestock-depth.ts';
+import {
+  manureStorageFor,
+  removeManureFromPool,
+} from './manure-storage.ts';
 import { collectableEggUnits } from './poultry.ts';
 import type { FarmState } from './state/types.ts';
+import { weatherForStateRead } from './weather.ts';
 
 /** Feed product ids an automatic feeder can draw, preferred first. */
 const FEED_PRODUCTS = [
@@ -89,7 +97,10 @@ function scopedHerds(
   );
 }
 
-/** Draws feed from inventory and tops up herd reserves. */
+/** Draws feed from inventory and tops up herd reserves.
+ *
+ * Feed-safety holds are authoritative: a quarantined lot or one whose assay is
+ * `contaminated` is never drawn, exactly like the manual feed gate. */
 function autoFeed(state: FarmState, linkedId?: string): AutomationEffectResult {
   if (linkedId === undefined || linkedId === '') {
     return {
@@ -111,6 +122,7 @@ function autoFeed(state: FarmState, linkedId?: string): AutomationEffectResult {
   let remaining = requiredKg;
   const inventory = [...state.inventory];
   let valueTaken = 0;
+  const heldLotIds = new Set<string>();
   for (const productId of FEED_PRODUCTS) {
     if (remaining <= 1e-9) break;
     for (let index = 0; index < inventory.length; index += 1) {
@@ -120,6 +132,10 @@ function autoFeed(state: FarmState, linkedId?: string): AutomationEffectResult {
         lot.productId !== productId ||
         lot.unit !== 'kg'
       ) {
+        continue;
+      }
+      if (isLotQuarantined(lot) || feedSafetyAssay(lot) === 'contaminated') {
+        heldLotIds.add(lot.id);
         continue;
       }
       const take = Math.min(lot.quantity, remaining);
@@ -140,17 +156,30 @@ function autoFeed(state: FarmState, linkedId?: string): AutomationEffectResult {
       };
     }
   }
+  const heldNotes: AutomationEffectNote[] =
+    heldLotIds.size === 0
+      ? []
+      : [
+          {
+            code: 'AUTOMATION_FEED_HELD',
+            message: `Automatic feeder left held or contaminated feed lot(s) ${[...heldLotIds].join(', ')} untouched; release or dispose them with manage_livestock`,
+            enablingTool: 'manage_livestock',
+          },
+        ];
   const deliveredKg = requiredKg - Math.max(0, remaining);
   const deliveryShare = requiredKg > 0 ? deliveredKg / requiredKg : 0;
   if (deliveredKg <= 1e-9) {
     return {
       state,
-      notes: [
-        {
-          code: 'AUTOMATION_NO_FEED',
-          message: 'Automatic feeder found no feed inventory',
-        },
-      ],
+      notes:
+        heldNotes.length > 0
+          ? heldNotes
+          : [
+              {
+                code: 'AUTOMATION_NO_FEED',
+                message: 'Automatic feeder found no feed inventory',
+              },
+            ],
     };
   }
   const ids = new Set(herds.map((herd) => herd.id));
@@ -175,6 +204,7 @@ function autoFeed(state: FarmState, linkedId?: string): AutomationEffectResult {
         code: 'AUTOMATION_FEED_DELIVERED',
         message: `Automatic feeder delivered ${Math.round(deliveredKg)} kg across ${herds.length} herd(s)`,
       },
+      ...heldNotes,
     ],
   };
 }
@@ -205,6 +235,7 @@ function autoEggCollection(
   }
   let collected = 0;
   let contaminated = false;
+  let contaminationShare = 0;
   const contributingHerdIds: string[] = [];
   const layerIds = new Set(layers.map((herd) => herd.id));
   const livestock = state.livestock.map((herd) => {
@@ -227,7 +258,10 @@ function autoEggCollection(
     if (take <= 0) return herd;
     collected += take;
     contributingHerdIds.push(herd.id);
-    if ((herd.floorEggContaminationPct ?? 0) > 0) contaminated = true;
+    const herdShare =
+      Math.max(0, Math.min(100, herd.floorEggContaminationPct ?? 0)) / 100;
+    if (herdShare > 0) contaminated = true;
+    contaminationShare = Math.max(contaminationShare, herdShare);
     return {
       ...herd,
       productUnits: Math.max(0, (herd.productUnits ?? 0) - take),
@@ -256,42 +290,72 @@ function autoEggCollection(
       },
     ],
   );
+  const storageQuality = {
+    storedYearIndex: clock.yearIndex,
+    storedDay: clock.day,
+  };
+  // The contamination stamp is the field the egg food-safety authority reads;
+  // a grade/quarantine label alone left the lot with no lawful cure.
+  const eggLot = {
+    id: lotId,
+    productId: 'eggs',
+    quantity: collected,
+    unit: 'egg',
+    valueCents,
+    origin: {
+      herdId: originHerdId,
+      day: clock.day,
+      yearIndex: clock.yearIndex,
+    },
+    grade: contaminated ? 'contaminated' : 'A',
+    storageQuality,
+    ...(contaminated
+      ? {
+          quarantined: true,
+          hazardAssay: 'contaminated' as const,
+          eggContaminationPct: contaminationShare,
+          storageQuality: {
+            ...storageQuality,
+            eggContaminationPct: contaminationShare,
+          },
+        }
+      : {}),
+  } as FarmState['inventory'][number];
   return {
     state: {
       ...state,
       ledger,
       livestock,
-      inventory: [
-        ...state.inventory,
-        {
-          id: lotId,
-          productId: 'eggs',
-          quantity: collected,
-          unit: 'egg',
-          valueCents,
-          origin: {
-            herdId: originHerdId,
-            day: clock.day,
-            yearIndex: clock.yearIndex,
-          },
-          grade: contaminated ? 'contaminated' : 'A',
-          ...(contaminated
-            ? { quarantined: true, hazardAssay: 'contaminated' as const }
-            : {}),
-          storageQuality: {
-            storedYearIndex: clock.yearIndex,
-            storedDay: clock.day,
-          },
-        },
-      ],
+      inventory: [...state.inventory, eggLot],
     },
     notes: [
       {
         code: 'AUTOMATION_EGGS_COLLECTED',
         message: `Automatic collector gathered ${collected} eggs`,
       },
+      ...(contaminated
+        ? [
+            {
+              code: 'AUTOMATION_EGGS_CONTAMINATED',
+              message: `Collected lot ${lotId} carries ${(contaminationShare * 100).toFixed(1)}% floor-egg contamination; dispose it with dispose_contaminated_eggs`,
+              enablingTool: 'dispose_contaminated_eggs',
+            },
+          ]
+        : []),
     ],
   };
+}
+
+/** True when a dairy herd can actually be milked tonight. */
+function milkableDairyHerd(herd: FarmState['livestock'][number]): boolean {
+  if (herd.speciesId !== 'dairy_cow' || herd.head <= 0) return false;
+  // A dry cow has no milking to complete; the dry-off is a husbandry action,
+  // not something the robot can stamp away.
+  const lactationDay = Math.max(
+    0,
+    Math.min(305, Math.floor(herd.lactationDay ?? 0)),
+  );
+  return !dairyDryOffDue(lactationDay);
 }
 
 /** Completes scheduled milkings without minting milk.
@@ -306,17 +370,23 @@ function autoMilking(
   clock: SimClock,
   linkedId?: string,
 ): AutomationEffectResult {
-  const dairy = scopedHerds(
-    state,
-    linkedId,
-    (herd) => herd.speciesId === 'dairy_cow',
-  );
+  const dairy = scopedHerds(state, linkedId, milkableDairyHerd);
   if (dairy.length === 0) return { state, notes: [] };
+  const changed = dairy.filter(
+    (herd) =>
+      (herd.missedMilkings ?? 0) !== 0 ||
+      herd.lastMilkDay !== clock.day ||
+      herd.lastMilkYear !== clock.yearIndex,
+  );
+  // Stamping an already-clean clock changes nothing; returning the same state
+  // keeps the Night caller from wearing the asset for a no-op.
+  if (changed.length === 0) return { state, notes: [] };
+  const changedIds = new Set(changed.map((herd) => herd.id));
   return {
     state: {
       ...state,
       livestock: state.livestock.map((herd) =>
-        dairy.some((target) => target.id === herd.id)
+        changedIds.has(herd.id)
           ? {
               ...herd,
               missedMilkings: 0,
@@ -329,13 +399,21 @@ function autoMilking(
     notes: [
       {
         code: 'AUTOMATION_MILKING_DONE',
-        message: `Robotic milker stamped all scheduled milkings for ${dairy.length} herd(s); it creates no milk lot — call collect with parlor-or-robot, withdrawal, SCC and tank gates; hands still required for cups and cleaning`,
+        message: `Robotic milker stamped all scheduled milkings for ${changed.length} herd(s); it creates no milk lot — call collect with parlor-or-robot, withdrawal, SCC and tank gates; hands still required for cups and cleaning`,
       },
     ],
   };
 }
 
-/** Removes a bounded share of accumulated manure from housing. */
+/** Share of the housing manure pool one scraper Night clears. */
+const AUTO_SCRAPER_CLEARED_SHARE = 0.4;
+
+/**
+ * Moves the scraped share of housing manure into storage. The herd pool is the
+ * single manure authority: the scraper draws through `removeManureFromPool`
+ * and credits the same kilograms to storage and the mass ledger. Without
+ * storage headroom the pool is untouched; the note names the enabling tool.
+ */
 function autoScraping(
   state: FarmState,
   linkedId?: string,
@@ -346,30 +424,145 @@ function autoScraping(
     (herd) => (herd.manureKg ?? 0) > 0,
   );
   if (targets.length === 0) return { state, notes: [] };
-  const ids = new Set(targets.map((herd) => herd.id));
-  return {
-    state: {
-      ...state,
-      livestock: state.livestock.map((herd) =>
-        ids.has(herd.id)
-          ? { ...herd, manureKg: Math.max(0, (herd.manureKg ?? 0) * 0.6) }
-          : herd,
-      ),
+  const storage = manureStorageFor(state);
+  const facilities = storage?.facilities ?? [];
+  const headroomKg = facilities.reduce(
+    (sum, facility) =>
+      sum + Math.max(0, facility.capacityKg - facility.levelKg),
+    0,
+  );
+  if (storage === undefined || facilities.length === 0 || headroomKg <= 1e-9) {
+    return {
+      state,
+      notes: [
+        {
+          code: 'AUTOMATION_NO_MANURE_STORAGE',
+          message:
+            'Automatic scraper idled: no manure storage headroom to receive the scraped manure, so the housing pool is unchanged. Register or expand storage with manage_manure',
+          enablingTool: 'manage_manure',
+        },
+      ],
+    };
+  }
+  const targetKg = targets.reduce(
+    (sum, herd) => sum + Math.max(0, herd.manureKg ?? 0),
+    0,
+  );
+  const desiredKg = targetKg * AUTO_SCRAPER_CLEARED_SHARE;
+  const plannedKg = Math.min(desiredKg, headroomKg);
+  if (plannedKg <= 1e-9) return { state, notes: [] };
+  const scale = plannedKg / desiredKg;
+  let next = state;
+  let removedKg = 0;
+  targets.forEach((herd, index) => {
+    const availableKg = Math.max(0, herd.manureKg ?? 0);
+    const share =
+      index === targets.length - 1
+        ? plannedKg - removedKg
+        : availableKg * AUTO_SCRAPER_CLEARED_SHARE * scale;
+    const take = Math.min(share, plannedKg - removedKg, availableKg);
+    if (take <= 1e-9) return;
+    const draw = removeManureFromPool(next, take, herd.id);
+    next = draw.state;
+    removedKg += draw.removedKg;
+  });
+  if (removedKg <= 1e-9) return { state, notes: [] };
+  const currentStorage = manureStorageFor(next) ?? storage;
+  const levelBeforeKg = currentStorage.facilities.reduce(
+    (sum, facility) => sum + facility.levelKg,
+    0,
+  );
+  let toCreditKg = removedKg;
+  const creditedFacilities = currentStorage.facilities.map((facility) => {
+    const roomKg = Math.max(0, facility.capacityKg - facility.levelKg);
+    const addKg = Math.min(roomKg, toCreditKg);
+    toCreditKg -= addKg;
+    return addKg > 0
+      ? { ...facility, levelKg: facility.levelKg + addKg }
+      : facility;
+  });
+  const creditedKg = removedKg - toCreditKg;
+  const windrowFeedKg = currentStorage.windrows.reduce(
+    (sum, windrow) => sum + windrow.feedstockKg,
+    0,
+  );
+  const massLedger = currentStorage.massLedger ?? {
+    filledKg: levelBeforeKg + windrowFeedKg,
+    appliedKg: 0,
+    hauledKg: 0,
+    windrowFeedKg,
+    clampLossKg: 0,
+  };
+  next = {
+    ...next,
+    extendedSystems: {
+      ...next.extendedSystems,
+      manureStorage: {
+        ...currentStorage,
+        facilities: creditedFacilities,
+        massLedger: {
+          ...massLedger,
+          filledKg: massLedger.filledKg + creditedKg,
+        },
+      },
     },
+  };
+  return {
+    state: next,
     notes: [
       {
         code: 'AUTOMATION_SCRAPING_DONE',
-        message: 'Automatic scraper removed accumulated manure',
+        message: `Automatic scraper moved ${Math.round(creditedKg)} kg of manure from housing into storage`,
+        enablingTool: 'manage_manure',
       },
     ],
   };
 }
 
+/** Frost threshold in °C at which the frost heater runs. */
+const AUTO_HEATER_FROST_C = 0;
+
+/**
+ * True when tonight is a frost night: a declared `frost` event is active or
+ * the seeded weather minimum reaches the freezing threshold. Purpose: the
+ * ventilation controller executes the `frost_heater` rule, so a warm Night
+ * must not run (or wear) it.
+ */
+function heaterFrostTonight(
+  state: FarmState,
+  clock: SimClock,
+  seed?: string,
+): boolean {
+  if (isEventActive(state.events, 'frost', clock.ticks)) return true;
+  const weather = weatherForStateRead({
+    seed: seed ?? state.runConfig?.weatherSeed ?? 'farmbench',
+    climate: state.climate,
+    yearIndex: clock.yearIndex,
+    day: clock.day,
+  });
+  return weather !== undefined && weather.tMinC <= AUTO_HEATER_FROST_C;
+}
+
 /** Mild health support from controlled ventilation in confinement. */
 function autoVentilation(
   state: FarmState,
+  clock: SimClock,
   linkedId?: string,
+  seed?: string,
 ): AutomationEffectResult {
+  if (!heaterFrostTonight(state, clock, seed)) {
+    return {
+      state,
+      notes: [
+        {
+          code: 'AUTOMATION_VENTILATION_IDLE',
+          message:
+            'Frost heater idle: no frost tonight, so no housing was warmed and the asset is unworn',
+          enablingTool: 'set_automation',
+        },
+      ],
+    };
+  }
   const targets = scopedHerds(
     state,
     linkedId,
@@ -580,11 +773,9 @@ function settleNightDriedLot(
 
 /**
  * Dries stored wet grain toward the catalog safe-moisture ceiling, charging
- * metered fuel. Capacity, batch bounds and the fuel rate come from the drying
- * authority (`planDryerBatch`/`dryerBatchFuelGallons`), not provisional
- * per-night constants, so the Night controller cannot dry more bushels than a
- * single operating window can physically accept. Every accepted batch settles
- * through the same drying authority as the manual `dry_batch` path.
+ * metered fuel. Capacity, batch bounds and fuel rate come from
+ * `planDryerBatch`/`dryerBatchFuelGallons`, never per-night constants: Night
+ * cannot exceed one operating window, and batches settle like `dry_batch`.
  */
 function autoGrainDrying(
   state: FarmState,
@@ -628,6 +819,14 @@ function autoGrainDrying(
     fuelLitresPerBu:
       state.dryer?.fuelLitresPerBu ?? DRYER_FUEL_GALLONS_PER_BU_PER_POINT,
   };
+  // One physical operating window is shared by every wet lot: the budget is
+  // the same effective cap a single batch call gets, so N lots cannot consume
+  // N Nights of dryer capacity.
+  const budgetHours = Math.min(
+    availableHours,
+    MAX_DRYER_BUSHELS_PER_CALL / dryer.capacityBuPerHour,
+  );
+  let remainingHours = budgetHours;
   const targetFor = (cropId: string): number =>
     grainMoistureBandsForCrop(cropId).safeMaxPct ??
     AUTO_DRYER_TARGET_MOISTURE_PCT;
@@ -636,6 +835,7 @@ function autoGrainDrying(
     airTemperatureC === undefined ? undefined : { airTemperatureC },
   );
   const plans = state.inventory.flatMap((lot) => {
+    if (remainingHours <= 1e-9) return [];
     if (
       lot.unit !== 'bu' ||
       lot.quantity <= 0 ||
@@ -650,9 +850,10 @@ function autoGrainDrying(
       lot.moisturePct,
       targetPct,
       dryer,
-      availableHours,
+      remainingHours,
     );
     if (plan.acceptedBu <= 0) return [];
+    remainingHours = Math.max(0, remainingHours - plan.dryingHours);
     const removedPct =
       (lot.moisturePct - targetPct) * (plan.acceptedBu / lot.quantity);
     const fuelGallons = dryerBatchFuelGallons(
@@ -790,7 +991,7 @@ function autoGrainDrying(
     notes: [
       {
         code: 'AUTOMATION_GRAIN_DRIED',
-        message: `Dryer controller accepted ${Math.round(totalAcceptedBu)} bu across ${plans.length} lot(s) within ${availableHours}h (cap ${MAX_DRYER_BUSHELS_PER_CALL} bu) for ${energyCents}c metered fuel`,
+        message: `Dryer controller accepted ${Math.round(totalAcceptedBu)} bu across ${plans.length} lot(s) within ${budgetHours}h (cap ${MAX_DRYER_BUSHELS_PER_CALL} bu) for ${energyCents}c metered fuel`,
       },
     ],
   };
@@ -803,6 +1004,7 @@ export function applyAutomationEffect(
   kind: AutomationAssetKind,
   clock: SimClock,
   linkedId?: string,
+  seed?: string,
 ): AutomationEffectResult {
   switch (kind) {
     case 'auto_feeder':
@@ -814,7 +1016,7 @@ export function applyAutomationEffect(
     case 'auto_scraper':
       return autoScraping(state, linkedId);
     case 'ventilation_controller':
-      return autoVentilation(state, linkedId);
+      return autoVentilation(state, clock, linkedId, seed);
     case 'irrigation_controller':
       return autoIrrigationTuning(state, linkedId);
     case 'grain_dryer_controller':

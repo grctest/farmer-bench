@@ -123,12 +123,9 @@ export function compactionUplift(input: {
 }
 
 /**
- * `compactionUplift` estimates the current pass and is not read directly by
- * settlement; planting completion persists its bounded value into the field's
- * compaction, which later reaches settlement through `soilGradingQualityFactor`
- * and scoring. `soilMemoryYieldFactor` (yield.ts) is likewise advisory.
- * Distinct ids: advisory `soil:compaction_projection`, persisted
- * `soil:deep_compaction_carryover`.
+ * `compactionUplift` is advisory and not read by settlement; planting persists
+ * its bounded value into field compaction, which settles through
+ * `soilGradingQualityFactor`. Distinct ids: advisory projection vs persisted carryover.
  */
 export const COMPACTION_PROJECTION_ID = 'soil:compaction_projection';
 export const DEEP_COMPACTION_CARRYOVER_ID = 'soil:deep_compaction_carryover';
@@ -145,15 +142,9 @@ export const DEEP_COMPACTION_ENABLING_TOOL = 'get_soil_report';
 export const DEEP_COMPACTION_ANNUAL_PERSISTENCE = 0.9;
 
 /**
- * Clamped deep-compaction carryover across the 365-day boundary. Purpose:
- * documents and bounds how much subsoil compaction survives from one crop
- * year into the next, using absolute ordinals
- * (`toYearIndex * 365 + toDay - (fromYearIndex * 365 + fromDay)`) so the
- * year wrap is exact. Whole safe-integer cents are not involved; the factor
- * stays in [0,1] with explicit clamps at every step. Owner: soil grading
- * (compaction-carryover part); Sync: the carried factor feeds the persisted
- * `deepCompaction` input of `soilGradingQualityFactor`, never the advisory
- * `compactionUplift` projection.
+ * Clamped deep-compaction carryover across the 365-day boundary on absolute
+ * ordinals, so the year wrap is exact; the factor stays in [0,1] and feeds
+ * `soilGradingQualityFactor`, never the advisory projection.
  */
 export function deepCompactionCarryover(input: {
   readonly deepCompaction: number;
@@ -314,12 +305,8 @@ export function isStoneSensitiveCrop(cropId: string): boolean {
 }
 
 /**
- * Crop-specific multiplier on the base stone bruise dockage.
- * Purpose: root lifters take 1.5x, small-grain headers 0.5x, hand-picked fruit
- * 0.6x — picking avoids most stones but bruised fruit still docks — and oilseed
- * 0.7x for bruised seed in a stony bed.
- * Owner: soil grading; keeps the grain, root, fruit and oilseed curves distinct.
- * Sync: update with all four stone-sensitive crop sets.
+ * Crop-specific multiplier on base stone bruise dockage: root 1.5x, small grain
+ * 0.5x, hand-picked fruit 0.6x, oilseed 0.7x. Update with all four crop sets.
  */
 export function stoneDockageSensitivityForCrop(
   cropId: string | undefined,

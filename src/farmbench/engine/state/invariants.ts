@@ -1,14 +1,7 @@
-/** Validates structural and domain invariants that every persisted farm state must satisfy.
- *
- * Purpose: the fail-fast gate run by runTick/facade on every tick and by
- * persistence on every snapshot read — the single place that defines what a
- * "valid farm" means. Owner: engine/state/invariants.ts (hub) with per-domain
- * checks in invariants-*.ts (foundation, livestock, community, waste,
- * sensing-marketing-water, extra); manure rules live in manure-invariants.ts.
- * Sync: adding an optional state seam requires a matching invariant here (or
- * an explicit documented exemption); the per-domain files must stay free of
- * cross-domain imports so failures attribute to exactly one subsystem.
- */
+/** Validates structural and domain invariants that every persisted farm state must
+ * satisfy: the fail-fast gate on every tick and snapshot read, and the single
+ * definition of a valid farm. A new optional state seam needs a matching invariant
+ * here (or a documented exemption); per-domain files stay free of cross-domain imports. */
 
 import grainHandlingCatalog from '../../catalog/data/grain-handling.json' with {
   type: 'json',
@@ -210,7 +203,7 @@ export function assertStateInvariants(state: FarmState): void {
   assertCoopState(state);
 }
 
-/** Cheap constant-time invariant tier for opt-in validation on every tick. */
+/** Cheap constant-time invariant tier run after every tick, in every phase. */
 export function assertSummaryInvariants(state: FarmState): void {
   if (state.schemaVersion !== 1) {
     throw new TypeError('state schemaVersion must be 1');
@@ -622,12 +615,6 @@ function assertSoils(state: FarmState): void {
 
 /**
  * Bounded, non-negative chemical pressure on every field.
- *
- * Purpose: seedbank, carryover and same-mode resistance are the three
- * persisted drivers of spray/plant-back gates; a NaN or out-of-band value must
- * fail at the state boundary instead of silently disabling a gate. Owner:
- * engine/state invariants. Sync: the 0..1 bands match the catalog helpers in
- * application-constraints and the resistance projection in agronomy.
  */
 export function assertFieldChemicalState(state: FarmState): void {
   const bands = [
@@ -846,11 +833,41 @@ function assertWorkOrders(state: FarmState): void {
     ) {
       throw new TypeError(`work order ${order.id} has invalid progress hours`);
     }
-    if (order.progressPct < 0 || order.progressPct > 100) {
+    if (
+      !Number.isFinite(order.progressPct) ||
+      order.progressPct < 0 ||
+      order.progressPct > 100
+    ) {
       throw new TypeError(`work order ${order.id} progress must be 0..100`);
     }
-    if (order.acres <= 0) {
+    if (!Number.isFinite(order.acres) || order.acres <= 0) {
       throw new TypeError(`work order ${order.id} acres must be positive`);
+    }
+    if (!state.fields.some((field) => field.id === order.fieldId)) {
+      throw new TypeError(
+        `work order ${order.id} references unknown field ${order.fieldId}`,
+      );
+    }
+    if (
+      order.machineId !== null &&
+      !state.machinery.machines.some(
+        (machine) => machine.machineId === order.machineId,
+      )
+    ) {
+      throw new TypeError(
+        `work order ${order.id} references unknown machine ${order.machineId}`,
+      );
+    }
+    if (
+      order.operatorId !== null &&
+      order.operatorId !== 'W-owner' &&
+      !(state.labour?.workers ?? []).some(
+        (worker) => worker.id === order.operatorId && worker.employed,
+      )
+    ) {
+      throw new TypeError(
+        `work order ${order.id} references unknown operator ${order.operatorId}`,
+      );
     }
     if (
       (order.status === 'active' || order.status === 'reserved') &&
@@ -1037,11 +1054,8 @@ function assertCropStands(state: FarmState): void {
     ) {
       throw new TypeError(`field ${field.id} has invalid crop valuation terms`);
     }
-    // Purpose: a persisted cut ledger must be internally consistent and must
-    // exist on every ornamental stand, otherwise a stale or caller-authored
-    // counter could mint a cut after the annual plan was exhausted. Owner:
-    // state invariants. Sync: bounds mirror `createFlowerCuttingState` and the
-    // calendar helper used by the shared readiness gate.
+    // A persisted cut ledger must be internally consistent and exist on every ornamental
+    // stand, or a stale or caller-authored counter could mint a cut after the plan is exhausted.
     if (isFlowerCropId(stand.cropId) && stand.flowerCutting === undefined) {
       throw new TypeError(
         `field ${field.id} has a flower stand without a cut ledger`,

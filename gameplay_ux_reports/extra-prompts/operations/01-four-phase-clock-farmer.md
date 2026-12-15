@@ -4,107 +4,114 @@
 
 ## Verdict
 
-Partially supported - the HUD already names the day, phase, actions left and season progress, and phase/day advance works, but the four-segment phase strip, tick readout, sleep preview, boundary receipt, day-close reconciliation, season calendar and two-run trace are absent from the player surface.
+Partially supported - the HUD names the day and phase, draws a four-segment strip inside Run details, offers Next phase and a bounded sleep dialog, and prints a boundary receipt; but the strip is not the clock, the sleep preview lists no phase commits or deadlines, there is no tick readout or day-close reconciliation, and the season calendar and two-run trace are absent.
 
 ## What the prompt asks for
 
-- A Day Clock card with four phase segments, "Day N of 365", a season progress bar, a tick popover and a primary "Next phase" / "Sleep..." button.
-- Advance one phase, advance to a named phase, or sleep several days, with every crossed phase commit listed before confirmation.
-- A sleep dialog that enumerates day by day, pins season end and pending deadlines, and counts the commits on the button.
-- A boundary receipt after each advance: tick before and after, phase name, items settled, and an "All counted" / "Needs attention" line.
-- A Day Recap grouped by phase and a Season Calendar one layer down.
-- Day-close reconciliation against the expected tick, with an amber mismatch state.
-- A two-run day-by-day trace comparison that flags mismatches.
-- Quiet-phase copy distinct from an error, and "not available" for anything the engine cannot publish.
-- Night and crew work folded into the same rhythm, with a morning receipt naming what night passes changed.
+- The current phase, day number, tick and season progress are visible before any advance.
+- Each phase boundary settles its work exactly once and the receipt proves it rather than asserting it.
+- A multi-day sleep previews, then performs, every intervening phase commit.
+- Two runs of the same seed produce the same day-by-day trace, so a replay can be trusted.
+- No crop, wage or market event is silently skipped by a long sleep.
+- Night work and crew rest are visibly part of the same rhythm, not a hidden reset.
+- The student learns what a phase is for by watching a day close, not by reading a tick table.
+- A Day Clock card with a four-segment strip, "Day N of 365", a season bar, a tick popover and a Next phase / Sleep primary pair.
+- Advance one phase, advance to a named phase, or sleep several days, with the crossed commits enumerated before confirmation.
+- A sleep dialog grouped by day, pinned season end and deadlines, and a confirm button that counts the phase commits.
+- A boundary receipt (tick before and after, phase, settled items, "All counted" / "Needs attention") and a Day Recap grouped by phase.
+- A Season Calendar one layer down and a two-run trace comparison in the season report.
+- Reconciliation at day close, an amber mismatch state, quiet-phase copy distinct from an error, and "not available" for unpublished fields.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Phase and day always visible | yes | partial | partial | `farm-summary.tsx:46-60` writes the phase out and shows `Day N · Year N`; `GameScreen.tsx:756-765` badges `day · phase · actions left` |
-| Four-segment phase strip | no | no | no | `season-journey.tsx:4-40` renders the four *seasons* as pills; the four phases defined in `clock.ts:20-52` are never drawn as segments |
-| Season progress | yes | partial | no | `farm-summary.tsx:66-79` renders `Day N of horizonDays` with a progress bar; `season-journey.tsx:30-36` adds month and day-of-month |
-| Tick readout | no | no | partial | `SimClock.ticks` exists (`clock.ts:88-94`) but `CalendarView` (`protocol.ts:1169-1177`) carries no tick; only `RunDetail.tsx:157,335` shows frame ticks |
-| Advance one phase | yes | yes | n/a | `GameScreen.tsx:587-595` calls `api.advanceSession(id, 'phase')`; buttons at `GameScreen.tsx:804-813`; `PlayScreen.tsx:349-352,599-619` has its own advance |
-| Advance to a named phase | no | no | no | `AdvanceRequestSchema` accepts only `phase`, `day` or `reflection` (`protocol.ts:556-565`) |
-| Sleep several days with preview | no | no | no | `end_phase` accepts `wake_in_days` 1-30 and `interrupt` (`registry/clock.ts:15-104`) and `runner/phase-advance.ts` implements the cascade, but no frontend code sends `wake_in_days` |
-| Confirm before advancing | no | no | n/a | `advance()` dispatches immediately (`GameScreen.tsx:587-595`); the header buttons have no dialog |
-| Boundary receipt | no | no | partial | `feedback.ts:76-113` reduces a phase change to "The clock moved to a new phase."; `advance()` never journals its result (`GameScreen.tsx:587-595`) |
-| Day Recap | partial | no | no | `DayRecapDialog` opens only on a day change (`GameScreen.tsx:218-227`, `1005-1025`) and lists cash/message/alert/deadline deltas (`day-recap-dialog.tsx:33-52`) |
-| Season Calendar | no | no | no | No crop-window/deadline/weather calendar exists under `src/_astro/src/components/game/`; `SeasonJourney` is a ribbon (`season-journey.tsx:12-40`) |
-| Two-run trace comparison | no | no | partial | `CompareScreen` plots NAV/cash series only (`CompareScreen.tsx:54,140`); `RunDetail.tsx:423-451` diffs frames inside one run |
-| Quiet phase vs error | no | no | no | `recordTurnResult` toasts "Turn resolved" or "Turn had problems" (`GameScreen.tsx:470-510`); a quiet phase and a settled phase share one success path |
+| Phase and day always visible | yes | yes | partial | `farm-summary.tsx:213-223` stamps the phase glyph, phase word and `Day N · Year N`; `PlayScreen.tsx:449-455` badges `day · phase`; `RunDetail.tsx:550-575` shows day and phase only per timeline row |
+| Four-segment phase strip | partial | no | no | `farm-summary.tsx:28-65` renders four gradient segments with the active one ringed, but only inside the Run details popover (`farm-summary.tsx:338`); no segment is a control and there is no per-phase popover |
+| Season progress and horizon | partial | partial | no | `SessionView.horizonDays` (`protocol.ts:1018`) is printed only in a Run details badge (`farm-summary.tsx:330-333`); `PlayScreen` shows `roundsLeft` but not the horizon; no progress bar exists |
+| Tick readout | no | no | partial | `SessionView` carries no tick (`protocol.ts:1001-1035`); `ContextBuiltAtView.tick` is served (`protocol.ts:4156-4161`) but never rendered; ticks appear only in run evidence (`history-desk.tsx:484`, `RunDetail.tsx:550-575`) |
+| Advance one phase | yes | yes | n/a | `farm-summary.tsx:251-260` Next phase; `GameScreen.tsx:684-692` calls `api.advanceSession(id,'phase')`; `PlayScreen.tsx:350-357,596-606` has its own button |
+| Advance to a named phase | no | no | no | `AdvanceRequestSchema` accepts only `phase`, `day` or `reflection` (`protocol.ts:985-994`); the strip has no target picker |
+| Sleep several days with preview | partial | partial | no | `day-clock.tsx:127-267` SleepDialog has a 1-30 stepper, season clamp (`57-69,222-227`), wake-day line (`71-77,219`) and critical/none interrupt (`228-250`); it lists no phase commits and no deadlines; Manual reaches it only through the schema-driven `end_phase` form (`registry/clock.ts:15-104`) |
+| Confirm before advancing | partial | partial | n/a | The sleep dialog is itself the confirmation (`day-clock.tsx:251-257`), but Next phase advances immediately with no preview (`GameScreen.tsx:684-692`); the dialog warns sleep cannot be undone (`day-clock.tsx:164-167`) |
+| Boundary receipt | partial | partial | no | `day-clock.tsx:84-120` builds lines from `nightClose` and the client delta, rendered at `farm-summary.tsx:381-392`; no tick before/after, expected tick or mismatch state |
+| Day Recap grouped by boundary | partial | no | no | `day-recap-dialog.tsx:248-338` opens only when the day changes (`GameScreen.tsx:264-268`) and lists one lumped delta plus Night close (`141-246`); no per-boundary sections |
+| Season Calendar | no | no | no | `season-journey.tsx:12-40` is a four-season pill ribbon; `WorkWindowStrip` is mounted only in the perennial desk (`perennial-desk.tsx:482`) |
+| Two-run trace comparison | no | no | partial | `CompareScreen.tsx:124-200` charts NAV and cash by day only; `RunDetail.tsx:550-575` diffs nothing, it lists one run's timeline |
+| Quiet phase vs error | no | no | no | Both end in the same toast family "Turn resolved" / "Turn had problems" (`GameScreen.tsx:586-596`); `language.ts` has no quiet-phase line |
+| Day-close reconciliation | no | no | no | Nothing compares a closed day's tick to an expected tick; `CalendarView` has no tick (`protocol.ts:3240-3248`) |
+| Crew work in the rhythm | partial | no | partial | The receipt only counts completed and failed orders (`day-clock.tsx:93-98`); `NightCloseView` also carries paused, cancelled and harvests (`protocol.ts:3822-3847`) shown in the recap (`day-recap-dialog.tsx:180-244`) |
 
 Legend: yes = present and complete; partial = present but incomplete, generic, or only on another surface; no = absent.
 
 ## Gaps
 
-- `src/_astro/src/components/game/farm-summary.tsx` is the whole "Day Clock": one gradient phase banner, a season ribbon, a progress bar and two header lines - no phase strip, segment menu, tick popover or next-boundary summary.
-- `src/_astro/src/islands/GameScreen.tsx:804-822` exposes "Finish phase" and "Next day" as bare buttons with no consequence label; "Next day" sends `advance_one_day`, which is phase-gated in the registry, so at Night it is refused while still looking enabled.
-- `advance()` at `GameScreen.tsx:587-595` bypasses `recordTurnResult`, so a phase advance produces no journal entry, no toast and no receipt even when the call succeeds.
-- No sleep affordance exists despite engine support: `registry/clock.ts:15-104` documents `wake_in_days`/`interrupt`, `phase-controller.ts:65-90` parses the sleep request, and `phase-advance.ts` runs the multi-day cascade - all unreachable from the dashboard.
-- `src/_astro/src/game/feedback.ts` can only compare day/phase/cash/inbox/alert/deadline counts, so a boundary receipt with tick ranges and settled items cannot be assembled from the current `FarmSnapshot`.
-- The Day Recap is a single dialog keyed to a day change (`GameScreen.tsx:218-227`); there is no per-boundary collapsible section and no grouping of journal lines under the phase that produced them.
-- `CalendarView` (`protocol.ts:1169-1177`) has no tick, season end or pending-deadline roll-up, so the clock cannot reconcile an expected tick or pin deadlines in a sleep dialog.
-- No Guided Farm component reads the engine's notice stream at phase close; the only phase-close text is the generic feedback line.
-- There is no trace-comparison screen for two runs; `CompareScreen` charts NAV and cash, and `RunDetail`'s replay diffs frames within one run.
+- `src/_astro/src/components/game/farm-summary.tsx:28-65` is the phase strip, but it is a row of inert spans hidden in a popover; nothing offers "advance to this phase", a phase purpose line, or what settled at this phase's start.
+- `src/_astro/src/components/game/day-clock.tsx:127-267` is the only sleep affordance and it previews day count and wake day only; the engine's `end_phase` already returns `sleep.wouldWakeNow` and `wakeTriggers` (`registry/clock.ts:83-98`) and the dispatcher runs the multi-day cascade, but no per-commit or per-deadline list reaches the dialog.
+- `src/_astro/src/islands/GameScreen.tsx:684-692` advances with no confirmation, no receipt beyond `lastResult`, and no journal line; the boundary receipt is assembled later from `nightClose` and the client delta.
+- `src/_astro/src/components/game/day-clock.tsx:84-120` reconciles nothing: it counts postings, work orders, cash, alerts and deadlines, so a skipped boundary or a tick mismatch is invisible.
+- `src/_elysia/app/src/protocol.ts:1001-1035` has no `tick` on `SessionView` and `protocol.ts:3240-3248` has no tick, season end or deadline roll-up on `CalendarView`, so neither the clock nor a sleep dialog can reconcile or pin anything.
+- `src/_astro/src/islands/GameScreen.tsx:264-268` turns a day change into a modal recap; there is no always-available Day Recap and no grouping of journal lines under the phase that produced them.
+- `src/_astro/src/components/game/season-journey.tsx:12-40` is the whole calendar; crop windows (`game/work-window.ts:57-133`) are only drawn in the perennial desk.
+- `src/_astro/src/islands/CompareScreen.tsx:124-200` compares runs by NAV and cash, not by day/phase/close-tick trace, so a replay mismatch cannot be seen.
+- `src/_astro/src/components/game/day-recap-dialog.tsx:180-244` attributes settled orders to the day, not to the crew or machine that settled them.
+- `advance()` does not route through `recordTurnResult` (`GameScreen.tsx:684-692` versus `519-560`), so a phase advance produces no toast and no journal entry.
 
 ## Proposed UX
 
-- **Day Clock card (top of Guided Farm, replacing the phase banner):** four segments Morning, Afternoon, Evening, Night, with the active one written out, underlined and shape-marked; "Day 87 of 365"; a thin season bar; a "Next: Evening - settles crew work and payroll accrual" line; primary "Next phase" and secondary "Sleep...".
-- **Phase detail popover:** what this phase is for, what settled at its start (from the last receipt) and what is still open; reached with arrow keys from the strip.
-- **Sleep dialog:** a day-count stepper (1-30), a scrollable preview grouped by day with one row per phase commit, pinned rows for season end and any deadline that would pass, an interrupt choice (critical / none), and a confirm button reading "Sleep 3 days (12 phase commits)".
-- **Boundary receipt (inline result strip):** "Day 87 Evening - tick 347 -> 348. Settled: 2 work orders, 1 wage line. All counted.", or amber "This day closed 2 ticks early - a replay may differ" with "Open trace".
-- **Day Recap extension:** one collapsible section per boundary, journal lines grouped under their phase, and a quiet-phase line that is visually distinct from an error.
-- **Season Calendar (Office tab):** month grid with crop windows, deadlines from `context.deadlines`, weather from `context.weather.days` and planned work.
-- **Trace comparison (Season report):** two columns of day/phase/close tick with mismatches highlighted, built from replay frames.
-- Primary flow: read the strip -> press Next phase -> read the receipt -> open the Day Recap when the day closes -> plan against the calendar -> sleep with a full preview when the plan is clear.
-- **Phase menu:** pressing Enter on a segment offers "Advance to this phase", which lists every boundary it will cross before the button runs.
-- **Season-end pin:** the sleep dialog reads "Season ends in 278 days - this sleep crosses no season end", or caps the count and offers "Sleep to season end".
-- **Receipt copy:** "Day 87 Evening closed at tick 348 (expected 348). Settled: 2 work orders, 1 wage line. All counted."
-- **Quiet phase:** "Quiet phase - nothing to settle" with a muted icon, visually distinct from the error state.
-- **Blocked advance:** "The day can't advance yet - the open planting dialog needs a decision." with a link to the dialog.
-- **New-player default:** only "Next phase" and the phase name; tick readout and Sleep appear after the first full day closes.
+- **Day Clock card (HUD centre, replacing the phase stamp as the anchor):** four segments Morning, Afternoon, Evening, Night with the active phase written out below the strip, "Day 87 of 365", a thin season bar, and "Next: Evening - settles crew work and payroll accrual". Primary "Next phase", secondary "Sleep…", tick readout in a "Clock details" popover.
+- **Phase strip as a tablist:** arrow keys move between segments; Enter opens the phase popover - what this phase is for, what settled at its start (last receipt), what is still open - and a footer action "Advance to Evening" that lists every boundary it will cross before running.
+- **Sleep dialog:** keep the stepper, wake-day line, interrupt choice and season clamp; add a scrollable preview grouped by day with one row per phase commit ("Day 88 - evening → night - settles wages, work orders"), pin season end and any deadline inside the span at the top, and make the confirm read "Sleep 3 days (12 phase commits)".
+- **Boundary receipt (under the HUD, replacing the dashed count list):** "Day 87 Evening - tick 347 → 348 (expected 348). Settled: 2 work orders, 1 wage line. All counted." A mismatch is amber: "This day closed 2 ticks early - a replay may differ" with "Open trace".
+- **Quiet phase:** "Quiet phase - nothing to settle" with a muted glyph, visually distinct from the error tone.
+- **Day Recap:** one collapsible section per boundary with the journal lines grouped under their phase; the Night close section keeps its fixed-order rows.
+- **Season Calendar (Office › Calendar):** month grid with crop windows from `work-window.ts`, deadlines from `context.deadlines`, weather days and planned work.
+- **Season report trace:** two columns of day, phase, close tick and a match marker, reusing the replay frames RunDetail already fetches.
+- **Primary flow:** read the strip → press Next phase → read the receipt → open the Recap at day close → check the calendar → sleep with a full preview when the plan is clear.
+- **New-player default:** strip and Next phase only; tick readout, Sleep and the calendar unlock after the first full day closes.
+- **Blocked advance:** "The day can't advance yet - the open planting decision needs an answer" with a link to the pending dialog.
 
 ## Data and server needs
 
-- Add `tick`, `seasonEndDay` and `phaseRoundBudget` to `CalendarView` (`protocol.ts:1169-1177`, populated beside `state.clock` in `observation.ts:1140-1149`).
-- Project a typed boundary receipt `{ fromTick, toTick, phase, day, settled: [{ label, count }], mismatches }` from the phase-resolution record and expose it on `TurnResultView` or a new `SessionDetail.receipts`.
-- Type `deadlines` (`protocol.ts:1198`) so the sleep preview can pin them instead of treating them as `unknown`.
-- Extend `AdvanceRequestSchema` (`protocol.ts:556-565`) with `wakeInDays` and `interrupt`, routed to `end_phase` with the arguments `registry/clock.ts:15-104` already validates.
-- Expose phase-commit rows (tick range, phase, settlement count) for the trace; `RunDetail` already fetches replay frames, so a two-run compare route can reuse `getReplay` with two refs.
-- Keep `redactSeeds` unchanged; tick and phase metadata are not seed-bearing.
+- Add `tick`, `seasonEndDay` and `phaseRoundBudget` to `CalendarView` (`protocol.ts:3240-3248`), or surface `ContextBuiltAtView.tick` (`protocol.ts:4156-4161`) in the HUD.
+- Project a typed boundary receipt `{ fromTick, toTick, expectedTick, phase, day, settled: [{ label, count, crewId? }], mismatches }` from the phase-resolution record onto `TurnResultView` (`protocol.ts:4268-4275`) instead of rebuilding it from counts in `day-clock.tsx`.
+- Extend `AdvanceRequestSchema` (`protocol.ts:985-994`) with a target phase and `wakeInDays`/`interrupt`, routed to `end_phase`, whose arguments `registry/clock.ts:15-104` already validates.
+- Return the sleep preview (phase commits per day, deadlines crossed, would-wake) from the same tool data the dispatcher already computes (`registry/clock.ts:83-98`).
+- Type `TurnContext.deadlines` (`protocol.ts:4184`) so the dialog can pin them instead of treating them as `unknown`.
+- Expose phase-commit rows (tick range, phase, settlement count) for the trace; `RunDetail` already fetches replay frames, so a two-run compare can reuse `getReplay`.
+- Keep `redactSeeds` unchanged: tick, phase and settlement metadata carry no seed.
 
 ## Accessibility
 
-- Phase segments are text first: the active phase is written out and also carries an underline and a shape, never colour alone (the current banner is a gradient plus uppercase text, `farm-summary.tsx:46-60`).
-- Day and tick counters use tabular figures and units ("day 87", "tick 348"); the tick stays in a popover for new players.
-- Keyboard: the strip is a tablist with arrow/Home/End, Enter opens the popover, the primary button is reachable, and focus returns to the clock after the receipt.
-- Reduced motion: the segment swaps with a text change; the `fb-rise` on the HUD (`farm-summary.tsx:48`) is decorative and should be suppressed.
-- The sleep dialog's preview is a real list with headings per day and a text summary ("3 days, 12 phase commits, crosses 1 deadline").
+- The strip is text-first: the active phase is written out and also carries an underline and a shape, not the gradient alone (`farm-summary.tsx:28-65` is currently a gradient plus uppercase text).
+- Day and tick counters use tabular figures with units ("day 87", "tick 348"), and the tick stays in a popover for new players.
+- Keyboard: the strip is a tablist with arrow/Home/End, Enter opens the popover, Escape closes it, the primary button is reachable, and focus returns to the clock after the receipt.
+- Reduced motion: the segment swaps with a text change; `fb-rise`/`fb-stamp` on the HUD (`farm-summary.tsx:215`) are suppressed by `global.css:263-269`.
+- The sleep preview is a real list with per-day headings and a summary ("3 days, 12 phase commits, crosses 1 deadline"); the confirm button keeps a 44 px target.
+- At 360 px the strip stays four segments on one row with the active phase written below, the sleep dialog scrolls inside itself, and there is no horizontal overflow.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** a day has parts and crops grow over days.
-- **Likely misconception:** "Sleep jumps to the end, so nothing happens in between." The sleep preview must list every phase commit before the confirm button enables.
+- **Prerequisites:** a day has parts, crops grow over days, and time only moves forward.
+- **Likely misconception:** "Sleep jumps to the end, so nothing happens in between." The preview must list every phase commit before the confirm enables.
 - **First success:** advancing one phase and seeing the receipt's tick and settled items match the clock.
-- **Teaching order:** read the phase name -> advance one phase -> read the receipt -> sleep one day with preview -> read the Day Recap -> compare two runs.
+- **Teaching order:** read the phase name → advance one phase → read the receipt → sleep one day with preview → read the Day Recap → compare two runs.
 - **Safe practice:** Practice mode with a fixed seed; since time cannot be undone, the sleep confirmation is the safety net.
 
 ## Usability risks
 
 - **Sleep silently skips a boundary** - prevention: the dialog enumerates every phase commit and the button counts them; recovery: the recap marks the missing boundary and offers replay from the last day.
-- **The tick counter is cosmetic** - prevention: it is labelled as engine ticks and reconciles at day close; recovery: a mismatch opens the trace instead of silently correcting the number.
-- **"Next day" fails at Night with no explanation** - prevention: the button reads the current phase and offers "Wake to morning" at Night; recovery: the refusal names the phase and explains when changes reopen.
-- **Trust risk - two identical seeds look different** - prevention: trace comparison is day by day with mismatches named; recovery: "Report mismatch" keeps both runs intact.
+- **The tick counter is cosmetic** - prevention: it is labelled as engine ticks and reconciles at day close; recovery: a mismatch opens the trace instead of quietly correcting the number.
+- **A clamped sleep count looks like a typo** - prevention: the stepper echoes the applied count and the reason ("Pinned to the season end: only 4 days remain"); recovery: "Sleep to season end" is one tap.
+- **Trust risk - the receipt disagrees with the clock** - prevention: both read the same published tick and the mismatch is amber; recovery: the trace keeps both values and "Report mismatch" is offered.
+- **Next phase feels reversible** - prevention: the button names the boundary it closes and the receipt persists; recovery: the trace and replay are the only undo and are linked from the receipt.
 
 ## Emotional experience and pacing
 
 - **Before:** steady anticipation - the day is a rhythm the player is about to set.
 - **During:** light control, like tapping a metronome; the sleep dialog should feel like planning, not gambling.
 - **After:** satisfaction when the receipt reads "All counted"; calm when a mismatch is caught early.
-- **Peak and ending:** the peak is the day-close reconciliation; the ending is the season summary with every day reconciled. Remove the feeling of wasted time during a long sleep by showing progress day by day.
+- **Peak and ending:** the peak is day-close reconciliation; the ending is the season summary with every day reconciled. Remove the feeling of wasted time in a long sleep by showing progress day by day.
 
 ## Juice and feedback moments
 
@@ -122,31 +129,20 @@ Legend: yes = present and complete; partial = present but incomplete, generic, o
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
+- [ ] The result is visible in the journal/inbox and is inspectable.
 - [ ] Each phase boundary settles exactly once, and its receipt names what settled.
 - [ ] A multi-day sleep previews every intervening phase commit and performs them all.
 - [ ] Two seed-1 runs show identical day-by-day traces, or the mismatch is flagged with day and tick.
 - [ ] The clock never shows a tick or phase the engine has not published - unavailable fields say so.
+- [ ] The sleep day count is whole, bounded by the days left, defaulted, and a clamp is echoed with its reason.
+- [ ] The sleep dialog's confirm button states the day count and the phase commits it will cross.
+- [ ] A completed sleep ends in a receipt that reconciles each day, and a mismatch stays visible instead of being corrected.
+- [ ] At 360 px the phase strip and sleep dialog have no horizontal overflow and the primary button keeps a 44 px target.
+- [ ] Axe reports no serious or critical violations with the sleep dialog open; segments' names match their visible labels.
 
 ## Core dependencies (out of scope)
 
 - The engine owns the 1460-tick crop year, the phase windows and the canonical system order (`clock.ts`, `runner/phase-advance.ts`); the UI displays them and never recomputes them.
 - Phase commits and settlements are engine authority; the receipt reports them, it does not derive them.
 - Deterministic rulesets make two runs comparable; the UI can only compare traces the engine records.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
-- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
-- **Still open:**
-  - `src/_astro/src/components/game/farm-summary.tsx` is the whole "Day Clock": one gradient phase banner, a season ribbon, a progress bar and two header lines - no phase strip, segment menu, tick popover or next-boundary summary.
-  - `src/_astro/src/islands/GameScreen.tsx:804-822` exposes "Finish phase" and "Next day" as bare buttons with no consequence label; "Next day" sends `advance_one_day`, which is phase-gated in the registry, so at Night it is refused while still looking enabled.
-  - `advance()` at `GameScreen.tsx:587-595` bypasses `recordTurnResult`, so a phase advance produces no journal entry, no toast and no receipt even when the call succeeds.
-  - No sleep affordance exists despite engine support: `registry/clock.ts:15-104` documents `wake_in_days`/`interrupt`, `phase-controller.ts:65-90` parses the sleep request, and `phase-advance.ts` runs the multi-day cascade - all unreachable from the dashboard. - likely addressed - verify (Day Clock/sleep dialog)
-  - `src/_astro/src/game/feedback.ts` can only compare day/phase/cash/inbox/alert/deadline counts, so a boundary receipt with tick ranges and settled items cannot be assembled from the current `FarmSnapshot`.
-  - The Day Recap is a single dialog keyed to a day change (`GameScreen.tsx:218-227`); there is no per-boundary collapsible section and no grouping of journal lines under the phase that produced them.
-  - `CalendarView` (`protocol.ts:1169-1177`) has no tick, season end or pending-deadline roll-up, so the clock cannot reconcile an expected tick or pin deadlines in a sleep dialog. - likely addressed - verify (Day Clock/sleep dialog)
-  - No Guided Farm component reads the engine's notice stream at phase close; the only phase-close text is the generic feedback line.
-  - There is no trace-comparison screen for two runs; `CompareScreen` charts NAV and cash, and `RunDetail`'s replay diffs frames within one run.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); spot-checked in source: the sleep dialog with 'critical'/'none' interrupt exists (`day-clock.tsx:123-248`) and the HUD shows a four-phase strip (`farm-summary.tsx:33-48`); the CalendarView tick/deadline roll-up was not confirmed.
+- Per-crew attribution of settled work depends on the engine exposing it on the night-close record.

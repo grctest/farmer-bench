@@ -27,13 +27,10 @@ declare module './state/herd-state.ts' {
 }
 
 /**
- * Published routine procedures (provisional cost and complication bands).
- * Purpose: cattle/swine/sheep procedures plus `tag_id`, which also admits
- * poultry. Owner: engine/routine-husbandry.ts. Broiler day-to-day work is
- * owned by `SPECIES_CHORES.check_brooder` / `manage_litter` in
- * engine/species-husbandry.ts through `perform_species_chore`, not by this
- * table; see lat.md/livestock-systems.md#Species-specific husbandry. Sync:
- * only add a broiler procedure here when a real paid intervention exists.
+ * Published routine procedures (provisional cost and complication bands) for
+ * cattle/swine/sheep plus `tag_id`, which also admits poultry. Broiler
+ * day-to-day work belongs to `SPECIES_CHORES` / `perform_species_chore`; add a
+ * broiler procedure here only when a real paid intervention exists.
  */
 // @lat: [[livestock-systems#Livestock systems#Welfare and husbandry]]
 export const ROUTINE_PROCEDURES = {

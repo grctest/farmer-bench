@@ -329,3 +329,11 @@ Covers [[tests/unit/tools/p0-land-integrity.test.ts]] with 6 tests.
 Verifies that every scanned tool refusal names a registered enabling tool, is allowlisted as terminal, or is accepted by the enabling-tools baseline, and that no published hint points at a phantom tool.
 
 Covers [[tests/unit/tools/enhancing-tool-coverage.test.ts]] with 6 tests.
+
+## infrastructure registration surfaces
+
+Verifies registration refuses a full inventory and an unknown field before cash moves.
+
+The description matches the engine-owned fields, the generator deadline names refuel_generator and clears once fuelled, and a generator watch row reports the power affect with the power status tool.
+
+Covers [[tests/unit/tools/infrastructure-registration.test.ts]] with 6 tests.

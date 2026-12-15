@@ -44,6 +44,10 @@ You are the one who keeps the farm running: diesel in the yard tank so the machi
 | Protect from flood | Utility card → Protect | Action | Flood exposure reduced |
 | Sell utility | Utility card → Sell | Sale type | Proceeds after fees |
 
+- **Control specificity:** the diesel order is a litres slider with stops at the tier edges (500 L, 1,000 L) and a live quote broken into base, delivery and discount; Heat trough pairs a trough picker with a duration bounded by the night; Rotate is a herd picker plus water-point picker showing each point's freeze state.
+- **Bounds, units, defaults:** litres default to fill-to-1,000 L (the 5% tier) when the tank is below it and clamp to 2,000 L; price is $/L with the tier lines shown; freeze fraction and trough temperature are read-only with % and °C.
+- **Picker over id:** trough, herd, water point and machine are chosen by name with their state; no utility, herd or water-point id is typed.
+
 ## Screens and panels
 
 - **Diesel card:** a tank gauge (0-2,000 L) with a red 5 L reserve band, current price per litre, tier ladder (500 L → 2%, 1,000 L → 5%), delivery fee, next delivery slot, and a "price if you buy at the elevator" comparison.
@@ -63,6 +67,8 @@ You are the one who keeps the farm running: diesel in the yard tank so the machi
 - **Refusal:** "Cattle refused the frozen water point - production may drop."
 - **Elevator premium:** "+$0.20/L emergency fill - you paid $X more than bulk."
 - **Flood:** "Pump flooded - water system failed."
+- **In-dialog receipt:** after an order or heat action the dialog keeps a receipt - litres with base + delivery − discount = paid, the arrival slot, or the trough, duration, freeze before/after and cost - with "Order another" or "Heat again".
+- **The deal is visible before commitment:** the order quote shows the total, the effective $/L, the cash after and the next-morning arrival in one block above Confirm; the elevator premium is shown as a comparison when that fill is offered.
 
 ## Progression and unlocks
 
@@ -95,6 +101,8 @@ You are the one who keeps the farm running: diesel in the yard tank so the machi
 - Price tiers are a labelled list, not only colour.
 - Reduced motion on gauge animation.
 - Screen-reader labels for tank and freeze gauges.
+- At 360 px the diesel card, order dialog and winter panel stack with no horizontal overflow; the tank gauge keeps "1,240 of 2,000 L" as text.
+- Accessible names match visible content ("Tank 62%, 1,240 L", "Water 60% frozen") and axe reports no serious or critical violations with the order dialog open; the slider and trough toggles are 44 px targets.
 
 ## Player mental model and learnability
 
@@ -110,6 +118,8 @@ You are the one who keeps the farm running: diesel in the yard tank so the machi
 - **Assuming diesel arrives immediately** - prevention: the quote states "next morning" and the card shows the pending delivery slot; recovery: the tank card holds the pending state and refuses a second delivery.
 - **Letting the tank hit the 5 L reserve** - prevention: the reserve band is red and a warning appears as the level approaches it; recovery: "Only the 5 L reserve remains - field work will stop" and a one-click order.
 - **Reading a frozen water point as broken** - prevention: the water card separates freeze % from failed status; recovery: heat or rotate first, repair only if the system actually failed.
+- **The 5 L reserve read as usable fuel** - prevention: the red band is labelled "reserve - work stops" and is never drawn as normal level; recovery: a proximity warning with a one-click order.
+- **The tier discount read as applying to the whole order** - prevention: the quote shows the discount as a dollar line beside the bracket that earned it; recovery: the receipt repeats the effective $/L paid.
 
 ## Emotional experience and pacing
 
@@ -141,6 +151,11 @@ You are the one who keeps the farm running: diesel in the yard tank so the machi
 - [ ] Freeze fraction and animal refusal are visible and fixable.
 - [ ] Repair/protection/disposal are reachable and settle once.
 - [ ] The AI cockpit can replay a winter and show the refusals prevented.
+- [ ] No raw tank, trough or herd id appears; troughs and water points are picked by name with their freeze state.
+- [ ] Litres are bounded to the tank's remaining capacity and default toward the next tier, with $/L shown while the slider moves.
+- [ ] A pending delivery is visible on the tank card and blocks a second order.
+- [ ] The order and heat dialogs end in a receipt with paid $/L, arrival slot or freeze before/after.
+- [ ] A test asserts a trough heat lowers the freeze fraction while a failed system stays failed until repaired.
 
 ## Core dependencies (out of scope)
 

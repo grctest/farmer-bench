@@ -54,5 +54,5 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 - New or renamed symbols: `src/farmbench/engine/crop-quality.ts#harvestGradeForCrop`, `src/farmbench/engine/crop-quality.ts#publishedTestWeightBandForCrop`, `src/farmbench/engine/soil.ts#slopePctForField`.
 - Relevant changed files: `src/farmbench/engine/crop-quality.ts`, `src/farmbench/engine/crop-completion.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/tools/registry/observability.ts`.
 - Resolved since the matching audit: former H-1 (stale-lime drag unreachable) and class-ceiling provenance in `get_soil_report` are resolved; lime state reaches yield.
-- Remaining high-priority caveat: [Medium] `buildObservation` still publishes bare `soilClass` and the lens never exercises class ceiling or stale lime.
+- Remaining high-priority caveat: [Medium] zoned planting still bypasses the class ceiling and the lens never exercises class ceiling or stale lime.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/soil-class-ceiling-stones-farmer/findings-and-fixes.md`.

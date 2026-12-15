@@ -51,7 +51,7 @@ Create a new folder named `prompt_results/agent-environmental-readiness-v2/humid
 
 Symbols below were verified in current `src/`; changed files follow the remediation inventory.
 
-- New or renamed symbols: `src/farmbench/engine/pests.ts#pestAdvisoryPressure`, `src/farmbench/engine/pests.ts#pestForecastAlerts`, `src/farmbench/engine/pests.ts#pestObservationAlerts`.
+- New or renamed symbols: `src/farmbench/engine/pests.ts#pestAdvisoryPressure`, `src/farmbench/engine/observe-alerts.ts#pestForecastAlerts`, `src/farmbench/engine/pests.ts#pestObservationAlerts`.
 - Relevant changed files: `src/farmbench/engine/pests.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/tools/registry/field-work-advisory.ts`, `src/farmbench/engine/observe-views.ts`.
 - Resolved since the matching audit: Y-01 is narrowed: `economicThreshold` is now published by `scout_field`; Y-03 severity factor is live and observation weather is regime-aware.
 - Remaining high-priority caveat: [High] pressure is still derived post-settlement and the profit lens is a fixed proxy.

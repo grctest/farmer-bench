@@ -2,6 +2,7 @@ import { createRun, stateHash } from '../engine/facade.ts';
 import { createSession, invokeTool } from '../runner/dispatcher.ts';
 import type { PersonaLensSweepEvidence } from './persona-lanes.ts';
 
+// @lat: [[validity#Exploits, metamorphic, and counterfactual]]
 interface RuntimeReprobeSeam {
   readonly id: string;
   readonly tool: string;

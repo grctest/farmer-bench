@@ -4,118 +4,120 @@
 
 ## Verdict
 
-Partially supported - automation controllers, drainage assets, sensors and a power panel already exist as fragments in the Equipment, Water and Info desks, but there is no Infrastructure desk, no unified due-day gating list, no fence or predation card, no load-versus-backup plan and no sensor-drift disclosure on the advice that used a reading.
+Partially supported - each node is individually strong (asset watch with affects and enabling tools, automation rules with a nightly log, the power seam with paused automation, sensor coverage and read bands, drainage retention), but they are scattered across five desks with no Infrastructure desk, no load-shed plan, no sensor-drift-to-decision link, and no separation of a repaired asset from the loss it leaves behind.
 
 ## What the prompt asks for
 
-- The baseline: infrastructure asset ids and kinds (`ditch`, `culvert`, `lane`, `field_entrance`, `fence`, `gate`, `well`, `pump`, `generator`) with condition, due day and failure stamps; automation assets with install state and power load; sensor noise and outage state; energy sites; compliance standing.
-- The named limits: due-day cycles per kind, `AUTOMATION_POWER_KW` per control, generator backup capacity, sensor noise multipliers and maximum outage days.
-- First effects: blocked drainage, a field that becomes uninteractable, a fence gap, a pump down, a generator that will not transfer, a drifted soil-moisture reading.
-- Compounding: condition decay, overdue debt, flood loss, escape and predation risk, trafficability loss, cascading outage cost, drift error and energy shortfall, found again after the year boundary.
-- The spread: a blocked culvert floods fields and structures, a pump failure stops irrigation and milking, an overloaded backup sheds automation, drift corrupts irrigation and advice.
+- The baseline: ditch, culvert, lane, field entrance, fence, gate, well, pump and generator with condition, due day and failure stamps; automation install state and power load; sensor noise and outage; energy sites; compliance standing.
+- Named limits: due-day cycles per kind, `AUTOMATION_POWER_KW` per control, generator backup capacity, sensor noise multipliers, maximum outage days.
+- First effects: blocked drainage, an uninteractable field, a fence gap, a pump down, a generator that will not transfer, a drifted soil-moisture reading.
+- Compounding and spread: decay, overdue debt, flood loss, escape and predation, trafficability loss, cascading outage cost, drift error and energy shortfall.
+- Year-boundary memory: condition, failed and overdue stamps, blockage, escape liability, drift, outage debt.
 - First warnings with cause, ids, deadline and action: due notice, failed asset, drainage alert, predation alert, automation condition alert, low generator reserve.
-- Recovery at a real cost: inspect, repair, clear the outlet, service the generator, service a control, replace a sensor, build or retire an energy site - once and bounded.
-- Buyer consequences for failed assets and unsafe dependent output; one reconciliation of repairs, annual maintenance, energy settlement, liabilities and NAV.
-- Guided surfaces: Infrastructure desk by kind, drainage status, fence and predation card, Automation panel, Sensors panel, Power and energy panel, alert inbox.
-- Manual infrastructure, automation and advanced-systems groups with asset, kind, sensor and automation pickers.
-- AI cockpit: the asset or automation call, condition and state deltas, and any refused action with its code.
-- Accessibility and learnability: icon-plus-text due/failed/blocked/drifted/shed, condition %, kW, sensor error mm, days and $, reduced motion, plain-language tooltips, and the "repair does not restore the loss" lesson.
+- Recovery once and bounded: inspect, repair, clear the outlet, service the generator, service a control, replace or recalibrate a sensor, build or retire an energy site.
+- Buyer and ledger consequences: failed assets and unsafe dependent output discounted or refused; one reconciliation of repairs, annual maintenance, energy settlement, liabilities and NAV.
+- Guided surfaces: Infrastructure desk, drainage card, fence and predation card, Automation panel, Sensors panel, Power and energy panel, alert inbox.
+- Manual asset/kind/sensor/automation pickers; AI cockpit with the asset call, condition and state deltas, and refused actions with their code.
+- Accessibility: keyboard path, icon-plus-text due/failed/blocked/drifted/shed, %/kW/mm/days/$, reduced motion, tooltips, 360 px and axe-clean repair dialog.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Infrastructure assets by kind with condition, due day and failed flag | partial | partial | partial | drainage assets in `water-desk.tsx:1143-1214`; `assetWatch` is projected (`observe-views.ts:2253`) but unread |
-| The field or livestock work each asset gates | no | partial | partial | engine `infrastructureBlocksField` (`infrastructure-assets.ts:1249`) and alert prefixes (`observe-views.ts:2015`) have no dashboard surface |
-| Drainage status with downstream fields and structures | partial | partial | partial | `water-desk.tsx:1143-1214` lists records and assets; no downstream list |
-| Fence and predation card | no | no | no | `predation.ts` is engine-only |
-| Automation controls with power, condition and service | partial | partial | partial | `equipment-desk.tsx:1334-1438`; `automation-plan.ts:193-237` |
-| Automation load versus backup | no | no | no | `installedAutomationLoadKw` / `generatorReserveHours` unread (`observe-views.ts:2307-2308`) |
-| What automation ran, failed or skipped overnight | no | no | no | `automation.ts` nightly rules have no report surface |
-| Sensors with last reading and coverage | partial | partial | partial | `info-desk.tsx:471-570`; `sensor-plan.ts:69-141` |
-| Sensor noise band, drift age and decisions that used it | partial | no | no | calibration hint group (`info-desk.tsx:46`); water sensor confidence (`water-plan.ts:770-817`) |
-| Power generation, load, backup and outage | partial | partial | no | `power-panel.tsx:112-285`; no outage state or load budget |
-| Energy sites, contracts and decommission liability | no | no | no | generic `energy`/`digester` actions (`action-catalog.ts:842-864`) |
-| Compliance standing | partial | partial | no | certification desk, not in the infrastructure context (`office-dialog.tsx:176-186`) |
-| Due notices with their consequence | partial | partial | partial | office deadlines (`office-dialog.tsx:629-655`); no asset consequence |
-| Empty state that teaches registration | no | no | no | no Infrastructure desk exists |
-| Manual pickers for infrastructure work | partial | partial | no | actions come from the tool index; the catalog has no infrastructure action (`action-catalog.ts`) |
-| AI refused action with its code | no | no | partial | log and timeline only (`AIScreen.tsx:160-222`) |
+| Asset list by kind with condition, service state, affects and due day | yes | partial | no | `Infrastructure watch` (`water-desk.tsx:1981-2100`); `assetWatchRows` (`water-plan.ts:1208-1250`); `AssetWatchDeskView` (`protocol.ts:1990-1998`) |
+| Blocked field access named with its asset | yes | partial | no | Blocked banner (`water-desk.tsx:1987-2020`); `blockedAccessRows` (`water-plan.ts:1256-1263`) |
+| Drainage flow, retention and blocked outlet | yes | partial | no | Drainage card (`water-desk.tsx:1772-1930`); retention basis (`:1825-1880`); `drainageFacts` (`:351-357`) |
+| Fence, gates and perimeter | partial | partial | no | Gate access (`security-desk.tsx:589-640`); perimeter (`protocol.ts:2192-2198`) |
+| Predation risk and control | partial | partial | no | Per-herd predation (`animals-desk.tsx:1332-1362`); wildlife chips (`field-desk.tsx:1530-1560`) |
+| Automation assets with condition, load and rule | yes | partial | no | Automation card (`equipment-desk.tsx:2006-2135`); `AutomationDeskView` (`protocol.ts:2043-2070`) |
+| Rule binding, catalogue and plain summaries | yes | partial | no | Rule drawer (`equipment-desk.tsx:2079-2130`); catalogue (`:2281-2320`); `ruleSummary` (`automation-plan.ts:728-734`) |
+| Power load versus backup and paused automation | yes | partial | no | `PowerSeamBlock` (`power-panel.tsx:173-249`); `PowerSeamReadout` (`power-plan.ts:66-83`) |
+| Load-shed plan with ordered groups | no | no | no | Only the post-hoc paused list (`power-panel.tsx:231-249`) |
+| Nightly log of what ran, failed or was skipped | yes | partial | partial | `automationLogEntries` (`automation-plan.ts:379-419`); card (`equipment-desk.tsx:2414-2470`) |
+| Sensor list with last read, coverage, noise and expiry | yes | partial | no | `sensorRows` (`sensor-plan.ts:57-160`); field sensors (`field-desk.tsx:1591-1620`); coverage (`info-desk.tsx:1147-1170`) |
+| Sensor read bands and forecast skill | yes | partial | no | `readBands` (`sensor-plan.ts:444-490`); `forecastSkill` (`:547-585`) |
+| Sensor drift attributed to a decision | partial | no | no | `adviceSourceRows` (`sensor-plan.ts:260-284`); no per-decision attribution |
+| Energy sites with contract and decommission liability | yes | partial | no | Energy & export (`water-desk.tsx:1282-1420`); `energySiteRows` (`water-plan.ts:1287-1335`) |
+| Repair/service deal and receipt | partial | partial | partial | Generic action dialog (`action-dialog.tsx:400-520`, `:883-1010`) |
+| Year-boundary infrastructure record | no | no | no | No panel reads the failure history at the boundary |
 
-Legend: yes = the surface shows it with real values today; partial = only some values, a generic list or a raw record; no = absent. Evidence cites the current dashboard module and line.
+Legend: yes = surfaced and reachable; partial = some of it is shown or only in one mode; no = not surfaced in that mode.
 
 ## Gaps
 
-- There is no Infrastructure desk. The Water & Energy tab mixes water, drainage, fence, power and pump records (`office-dialog.tsx:122-126`), automation lives in Equipment (`equipment-desk.tsx:1334-1438`), and sensors live in Info (`info-desk.tsx:471-570`). No screen answers "what infrastructure do I have and what is overdue?"
-- The engine publishes a unified `assetWatch` list precisely so an asset that gates work is visible (`observe-views.ts:2253`; typed at `observe.ts:2627-2633`), but nothing reads it. The field-blocked and pump-dependent consequences are only in engine alerts and codes (`infrastructure-assets.ts:1249`, `2834`).
-- Drainage is a list of records and assets. It shows condition and a failed badge (`water-desk.tsx:1143-1214`) but not the blocked outlet's downstream fields and structures, retained water or the work that stops.
-- No fence or predation card: enclosure capacity, condition, predation-risk band and installed guardian are absent even though `predation.ts` models them.
-- Automation is per-asset rows plus a rule drawer (`equipment-desk.tsx:1344-1436`). There is no power budget, no "what pauses during an outage", and no report of what the nightly rules did. The engine publishes load, reserve hours and the paused list (`observe-views.ts:2307-2313`; `automation-assets.ts:286-330`).
-- Sensors show coverage, subscriptions, forecasts and trials (`info-desk.tsx:232-245`), but each reading lacks its noise band and drift age, and no advice says "this used a drifted reading". The water desk has a separate sensor-confidence gauge (`water-plan.ts:770-817`), so two sensor stories exist in two places.
-- No energy-site panel and no decommission-liability card; `build energy site` and `build digester` are generic catalog buttons (`action-catalog.ts:842-864`).
-- No compliance standing in the infrastructure context; the certification desk is a separate tab (`office-dialog.tsx:176-186`).
-- Due notices are plain deadline lines in the office overview (`office-dialog.tsx:629-655`), not attached to the asset, its consequence or an `Inspect` action.
-- No guided infrastructure actions at all: `register_infrastructure_asset`, `inspect_infrastructure_asset`, `repair_infrastructure_asset`, `repair_tile`, `fence_check`, `get_infrastructure_status` exist only as tools (`tools/registry/infrastructure.ts:136-1002`; `tools/registry/housing.ts:1120`).
+- There is no Infrastructure desk: the office tabs route infrastructure work to Water & Energy, Equipment, Security, Fields and Info (`office-dialog.tsx:65-230`; `DESKS` at `:254-290`), so no single place leads from an asset to its downstream fields, livestock and automation.
+- The asset watch row offers a repair only when `enablingTool` resolves to an available action; otherwise it says repair is unavailable in this phase (`water-desk.tsx:2013-2020`). It never shows the parts, downtime or expected condition gain the prompt asks for.
+- The automation card exposes per-control power draw (`protocol.ts:2011`, `automation-plan.ts:505-673`) but not "what this control does when power is short"; the paused list appears only after the fact (`power-panel.tsx:231-249`), with no shed-load control.
+- Automation service and annual maintenance are only a service queue table (`equipment-desk.tsx:2757-2805`); there is no "service this control" deal with the condition gain and what resumes.
+- Sensor rows carry last read, noise multiplier and expiry (`sensor-plan.ts:57-160`), but there is no drift age since calibration and no list of decisions that used a reading; `adviceSourceRows` (`:260-284`) only lists sources.
+- Fence failure does not visibly reach livestock escape and predation: gates live on Security (`security-desk.tsx:589-640`) and predation on Animals (`animals-desk.tsx:1332-1362`), with no shared asset state between them.
+- The drainage card lists per-field drainage facts and retention (`water-desk.tsx:1772-1930`), but not the downstream fields and structures a blocked ditch or culvert would flood.
+- `pausedAutomation` badges carry asset id, kind and load (`power-panel.tsx:237-248`) but do not link to the control or its service action.
+- A repair is treated as recovery: the asset's condition clears, but the crop or livestock loss that already posted is not kept visibly separate in the same surface.
+- There is no year-boundary infrastructure panel for condition, failed stamps, blockage, escape liability, drift or outage debt.
+- Energy sites can be converted or built (`action-catalog.ts:1257-1281`) but there is no guided retire path on the desk; the decommission liability is shown as a number only (`water-desk.tsx:1349-1355`).
 
 ## Proposed UX
 
-- Add an **Infrastructure** tab to the Farm Office, next to Water & Energy, with one priority strip and five sections: **Due & failed**, **Assets by kind**, **Automation**, **Sensors**, **Energy**.
-- **Priority strip:** `3 due · 1 failed · pump P-2 is down` with the single most urgent item and its consequence (`irrigation, stock water and milking paused`), one `Inspect` button. This is the "one priority per day" rule from the prompt.
-- **Asset row:** kind icon plus kind, id, condition bar with threshold mark, `due day 214 · 6 days overdue` or `failed` chip, and a `Gates:` line linking the fields, livestock or automation that depend on it (`Gates: F-003 field work; pump -> irrigation, milking`). Buttons `Inspect` (free), `Repair` (quote preview), `Clear outlet` for drainage.
-- **Drainage card:** ditch and culvert flow, `blocked` flag, retained water, and the downstream fields and structures as chips; `Clear outlet` with cost and the flood exposure it lowers.
-- **Fence card:** enclosure head capacity, condition, predation-risk band, guardian installed, `Repair fence` and `Install predator control`.
-- **Automation panel:** each control with the job it runs, `kW`, condition against the service threshold, and its state (`running`, `paused: no backup`, `service due`); a stacked `automation load vs backup` bar; a `What pauses in an outage` list (the engine is skip-all, `power-system.ts:762-796`); a `Last night` line naming jobs that ran, failed or were skipped.
-- **Sensors panel:** sensor id, field, last reading with `min-max` noise band, `drift 14 d since calibration`, and `Used by: irrigation advice 2 d ago`. `Recalibrate` and `Buy sensor` actions.
-- **Energy panel:** sites by kind with generation profile, contract status and decommission liability; `Build` and `Retire` with previews.
-- **Primary flow:** due notice -> asset row -> `Inspect` (free, reads condition and failure) -> `Repair` quote -> confirm -> condition settles and the gated work resumes -> journal. A separate `Review` step keeps the crop or livestock loss visible after the asset is repaired.
-- Progressive disclosure: the priority strip and the failed assets first; the full kind list, sensors and energy one layer down.
+- One Infrastructure desk with three stacked cards: "Assets" (grouped by kind, each row: kind in words, id in a disclosure, condition ring, due/overdue, service state, affects chips, one Repair verb), "Automation" (controls with rule, load and last run), and "Sensors" (installed, drift, band).
+- Put a per-day priority strip at the top: one "today's most costly clock" line (overdue ditch, failed pump, drifted sensor, automation past due) with the action inline, so the desk shows one priority rather than every clock (`water-desk.tsx:1981-2100` already has the data).
+- Repair/service dialog: asset summary, parts and labour, downtime, expected condition gain, dependent work resumed, cash before → after, Confirm, then a receipt that keeps "asset repaired" and "output loss remains" as two separate lines (`action-dialog.tsx:883-1010` is the receipt shell to extend).
+- Power panel: add a load budget bar and a "Shed load" control with named groups in a stated order; show what will stop before the button is pressed, then the paused chips after.
+- Sensors: each row gets a drift chip (noise multiplier x calibration age), its band, and a "Used by" list linking to the decisions and advice that read it; a Recalibrate verb prefills the sensor (`recalibrate_sensor`, `machinery-repair.ts:651`).
+- Fence and predation: one card that joins the gate/asset condition to the herd predation band, with a guardian/control verb, instead of two desks.
+- Drainage: on a blocked ditch or culvert, list the downstream fields, structures and lanes with a flood-risk chip and a "Clear outlet" verb (`get_drainage_status`, `infrastructure.ts:959`; `repair_tile`, `:1047`).
+- Automation: each control expands to "job it runs, power draw, condition vs service threshold, what it does when power is short", with Bind rule / Service / Sell verbs (`set_automation`, `operations.ts:388`; `service_automation`, `:788`).
+- Energy: a site row with generation profile, contract status, decommission liability and a guarded "Retire" verb.
+- Keep the detail one layer down: the desk lists assets; the dossier is a drawer.
 
 ## Data and server needs
 
-- Add a typed `InfrastructureDeskView` to `DeskViews` (`protocol.ts:931-962`) from the existing `infrastructure` observation (`observe.ts:2627-2679`; `observe-views.ts:2240-2352`): `assetWatch`, `structures`, `power`, `binDustRisk`, `winterisation`.
-- Publish per-asset gating ids from `infrastructureBlocksField` / `pumpDependentOrdersGate` (`infrastructure-assets.ts:1249`, `2692-2754`) and the `enablingTool` already carried on `assetWatch` rows.
-- Surface automation state: `installedAutomationLoadKw`, `generatorReserveHours`, `pausedAutomation` (`observe-views.ts:2307-2313`), plus last-night job outcomes from `automation.ts`.
-- Surface sensor noise band and drift age from `info-sensors.ts`/`sensor-plan.ts`, and tag any advice row that used a drifted reading.
-- Add guided catalog actions for `register_infrastructure_asset`, `inspect_infrastructure_asset`, `repair_infrastructure_asset`, `repair_tile`, `fence_check` and `get_infrastructure_status` (`tools/registry/infrastructure.ts:136-1002`; `tools/registry/housing.ts:1120`), each with an asset picker.
-- Add `PUMP_DEPENDENT_ORDER_BLOCKED`, `DRAINAGE_RUNOFF_PERSISTED` and the failed-asset codes to `CODE_TEXT` (`language.ts:3-30`).
-- Keep the existing redaction; asset and sensor ids are not seed-bearing.
+- `InfrastructureDeskView` already carries `assetWatch`, `machines`, `structures`, `gates`, `perimeter`, `power`, `binDustRisk`, `winterisation`, `automation` and `derived` (`protocol.ts:2158-2242`); the desk can be assembled from it without engine changes.
+- `AssetWatchDeskView` has `serviceState`, `affects`, `enablingTool` and `pausedWorkOrderIds` (`protocol.ts:1990-1998`); grouping by `affects` is a UI join.
+- `AutomationDeskView` has `assets`, `rules`, `ruleKinds`, `totalLoadKw`, `backupCapacityKw`, `loadWithinBackup`, `labour` and `lastNight` (`protocol.ts:2043-2070`); the load budget is already a published comparison.
+- Sensor drift age is not published: `sensorRows` has `noiseMultiplier`, `lastRead` and expiry (`sensor-plan.ts:57-160`), so a calibration date must be added to the sensor projection before drift age can be shown honestly.
+- Existing tools to wire: `register_infrastructure_asset` (`infrastructure.ts:137`), `inspect_infrastructure_asset` (`:263`), `repair_infrastructure_asset` (`:303`), `get_infrastructure_status` (`:420`), `get_structure_status` (`:477`), `get_bin_safety_status` (`:510`), `get_winterisation_status` (`:595`), `repair_burst_pipe` (`:655`), `refuel_generator` (`:759`), `protect_flood_assets` (`:847`), `get_drainage_status` (`:959`), `repair_tile` (`:1047`); `get_automation_status` (`operations.ts:846`), `get_power_status` (`:944`), `buy_sensor` (`info-economy.ts:274`), `get_sensors` (`:429`), `recalibrate_sensor` (`machinery-repair.ts:651`).
+- Elysia/protocol: a `SensorDriftView` and a `DownstreamImpactView` (asset → fields, herds, automation) would let the desk show drift and spread without client-side inference.
 
 ## Accessibility
 
-- Keyboard path: Infrastructure tab -> priority item or kind -> asset row -> action -> confirm; focus returns to the asset row after a repair.
-- Due, failed, blocked, drifted and shed are icon plus text plus number; no red-only encoding.
-- Units: condition %, kW, mm sensor error, days and $ with tabular figures.
-- Reduced motion: the asset list updates in place and the outage banner does not pulse.
-- Tooltips for drainage, retention, drift, load shedding and decommission; none of these terms is in `glossary.ts` today.
+- Keyboard path: Infrastructure desk → kind filter → asset row → action → confirm → receipt; asset rows are list items with buttons (`water-desk.tsx:2037-2100`) and the kind filter is a select (`records-dialog.tsx:60-68` is the pattern).
+- Due, failed, blocked, drifted and shed states are icon plus words with numbers (`water-desk.tsx:2049-2075`; `power-panel.tsx:160-171`), so a condition bar's fill is never the only signal.
+- Units are always shown: %, kW, mm, days and $ (`power-panel.tsx:173-194`; `water-desk.tsx:2050-2075`).
+- Reduced motion: the asset list updates in place and an outage banner must not pulse; the current components have no animation, so the fallback is the default.
+- 360 px: the automation table and the power asset table are the overflow risks (`equipment-desk.tsx:2136-2170`; `power-panel.tsx:394-431`); stack them into rows at narrow widths.
+- The repair dialog must keep focus on open and return it to the asset row on close; the generic dialog already traps and restores focus (`action-dialog.tsx:217-230`).
 
 ## Player mental model and learnability
 
-- **Prerequisites:** infrastructure needs upkeep; a failure can spread; automation depends on power; sensors can be wrong.
-- **Likely misconception:** "if the asset is repaired, the problem is over." The desk keeps the downstream loss separate from the asset condition, so repair never reads as full recovery.
-- **First success:** clearing a blocked ditch before a storm and seeing the flood-risk chips drop field by field.
-- **Teaching order:** inspect and due day -> clear and repair -> spread to fields and livestock -> power and automation -> sensors and drift -> energy and decommission.
-- **Safe practice:** practice mode; inspections are free; repairs are quoted; a load-shed or outage plan can be rehearsed.
+- **Prerequisites:** infrastructure needs upkeep; a failure can spread; automation depends on power; a sensor can be wrong.
+- **Likely misconception:** "if the asset is repaired, the problem is over." The desk must keep the downstream loss visible and separate from the asset condition (`water-desk.tsx:2001-2020` names the block; the loss is elsewhere).
+- **First success:** clearing a blocked ditch before a storm and watching the flood-risk chips fall (`water-desk.tsx:1772-1930`).
+- **Teaching order:** inspect and due day → clear and repair → spread to fields and livestock → power and automation → sensors and drift → energy and decommission.
+- **Safe practice:** practice mode; inspections are free; repairs are quoted; a load-shed plan can be rehearsed before an outage.
 
 ## Usability risks
 
-- **A due notice is dismissed because nothing has failed yet** - prevention: the row shows overdue days and the consequence that would follow, not just a badge; recovery: inspect and repair.
-- **A sensor is trusted because it reports a number** - prevention: each reading carries its noise band and drift age, and advice marks when it used a sensor; recovery: recalibrate.
-- **An automation is believed covered during an outage** - prevention: the power bar compares load to backup before the outage; recovery: the paused list names what stopped.
-- **A repair is believed to restore the crop or livestock loss** - prevention: the journal shows asset recovery separately from output loss; recovery: the loss stays in the record for the year.
+- **A due notice is dismissed because nothing has failed yet** - prevention: show overdue days and the consequence that follows, not just a badge (`water-desk.tsx:2062-2075`); recovery: inspect and repair.
+- **A sensor is trusted because it reports a number** - prevention: each reading carries its band and drift age and advice marks when it used a sensor (`sensor-plan.ts:444-490`); recovery: recalibrate.
+- **An automation is believed covered during an outage** - prevention: compare load to backup before the outage (`power-panel.tsx:195-202`); recovery: shed load in a stated order.
+- **A repair is believed to restore the crop or livestock loss** - prevention: journal shows asset recovery separately from output loss; recovery: the loss stays in the year record.
+- **An asset row is disabled with no reason a player can act on** - prevention: state the reason in text and keep the enabling action beside it (`water-desk.tsx:2013-2020`); recovery: the asset stays selected.
+- **A missing sensor reading is read as a real number** - prevention: "not published - sensor down" with the last reading and age (`field-desk.tsx:1600-1608`); recovery: the decisions that used it are marked and recalibration replaces it.
 
 ## Emotional experience and pacing
 
-- **Before:** the calm of a maintained farm, with a faint awareness of many clocks.
+- **Before:** the calm of a maintained farm with a faint awareness of many clocks.
 - **During:** competent, methodical work - inspect, clear, repair, service.
 - **After:** relief when a cascade is prevented; a sober check when it was not.
-- **Peak and ending:** the peak is a storm survived because a ditch was cleared and a generator transferred; the ending is the year-boundary infrastructure record. Remove overwhelm: show one priority per day, not every clock at once.
+- **Peak and ending:** the peak is a storm survived because a ditch was cleared and a generator transferred; the ending is the year-boundary infrastructure record. Remove overwhelm: one priority per day, not every clock at once.
 
 ## Juice and feedback moments
 
 - **Drainage cleared** (level 2): the flow indicator opens and the flood-risk chips drop field by field; reduced motion: final chips; sound: a water rush, opt-in.
-- **Generator transfers** (level 3, a milestone): the power panel flips to backup and the automation chips relight in order; reduced motion: final chips; sound: a relay thunk and engine catch, opt-in.
-- **Sensor recalibrated** (level 2): the noise band narrows and the drift age resets; reduced motion: final band; sound: a soft beep, opt-in.
-- **Due notice** (level 1): a quiet row with the overdue days; no animation and no sound until it fails.
+- **Generator transfers** (level 3, milestone): the power panel flips to backup and the automation chips relight in order; reduced motion: final chips; sound: a relay thunk and engine catch, opt-in.
+- **Sensor recalibrated** (level 2): the band narrows and the drift chip resets; reduced motion: final band; sound: a soft beep, opt-in.
+- **Automation service** (level 1): the condition ring fills to the serviced value and the due badge clears; no sound.
 
 ## Open questions
 
@@ -135,27 +137,13 @@ Legend: yes = the surface shows it with real values today; partial = only some v
 - [ ] Sensor readings carry a noise band and drift age, and any decision made on them says so.
 - [ ] Automation service and annual maintenance post once and clear only the condition alert.
 - [ ] Repairs, maintenance, energy and liability entries reconcile once in the ledger.
+- [ ] No raw asset kind, automation id or JSON appears on a player surface; each asset is named by kind in words with its id only in a disclosure.
+- [ ] Sensor kind, outage cause and energy site kind come from bounded pickers with defaults; an unpublished value reads "not published", not 0.
+- [ ] The repair dialog shows the deal before Confirm and ends in a receipt with "Do another".
+- [ ] The repair dialog is 360 px overflow-free and axe serious/critical clean, and due, failed and drifted states read without the condition bar.
 
 ## Core dependencies (out of scope)
 
 - Condition decay, service factors, drainage effects, predation, power, automation effects, sensor drift and energy generation are engine models; the UI displays them.
 - Due days, asset kinds, maintenance charges, decommission liability and settlement are engine/catalog truth.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
-- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
-- **Still open:**
-  - There is no Infrastructure desk. The Water & Energy tab mixes water, drainage, fence, power and pump records (`office-dialog.tsx:122-126`), automation lives in Equipment (`equipment-desk.tsx:1334-1438`), and sensors live in Info (`info-desk.tsx:471-570`). No screen answers "what infrastructure do I have and what is overdue?"
-  - The engine publishes a unified `assetWatch` list precisely so an asset that gates work is visible (`observe-views.ts:2253`; typed at `observe.ts:2627-2633`), but nothing reads it. The field-blocked and pump-dependent consequences are only in engine alerts and codes (`infrastructure-assets.ts:1249`, `2834`).
-  - Drainage is a list of records and assets. It shows condition and a failed badge (`water-desk.tsx:1143-1214`) but not the blocked outlet's downstream fields and structures, retained water or the work that stops.
-  - No fence or predation card: enclosure capacity, condition, predation-risk band and installed guardian are absent even though `predation.ts` models them.
-  - Automation is per-asset rows plus a rule drawer (`equipment-desk.tsx:1344-1436`). There is no power budget, no "what pauses during an outage", and no report of what the nightly rules did. The engine publishes load, reserve hours and the paused list (`observe-views.ts:2307-2313`; `automation-assets.ts:286-330`).
-  - Sensors show coverage, subscriptions, forecasts and trials (`info-desk.tsx:232-245`), but each reading lacks its noise band and drift age, and no advice says "this used a drifted reading". The water desk has a separate sensor-confidence gauge (`water-plan.ts:770-817`), so two sensor stories exist in two places.
-  - No energy-site panel and no decommission-liability card; `build energy site` and `build digester` are generic catalog buttons (`action-catalog.ts:842-864`).
-  - No compliance standing in the infrastructure context; the certification desk is a separate tab (`office-dialog.tsx:176-186`).
-  - Due notices are plain deadline lines in the office overview (`office-dialog.tsx:629-655`), not attached to the asset, its consequence or an `Inspect` action.
-  - No guided infrastructure actions at all: `register_infrastructure_asset`, `inspect_infrastructure_asset`, `repair_infrastructure_asset`, `repair_tile`, `fence_check`, `get_infrastructure_status` exist only as tools (`tools/registry/infrastructure.ts:136-1002`; `tools/registry/housing.ts:1120`).
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

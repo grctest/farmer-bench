@@ -4,99 +4,105 @@
 
 ## Verdict
 
-Partially supported - the Storage desk renders structures, capacity, lots, a lot passport and holding risk, and root-specific curing advice appears for a selected root lot, but root build/store/configure actions are specialist tools only and there is no Root card, harvest quality card, grade trend or root sale ticket.
+Partially supported - the Storage desk already speaks root: it converts capacity between cwt and tonnes, shows clamp condition and root holding bands, and the lot passport reports storability and cumulative storage loss, but there is no Root card or desk, no Guided action stores or configures a root lot, and Night shrink and grade change are never posted as visible lines.
 
 ## What the prompt asks for
 
-- Plan around the windows: planting and harvest windows, root price units, rotation pressure and the storage space needed.
-- Plant clean: seed potatoes or sugar beets with rotation spacing and seedbed preparation.
-- Tend the crop: scout, spray within label and re-entry gates, watch blight pressure, irrigate.
-- Harvest into graded lots: blight, cure outcome, harvest damage, tare, root units, grade and storage quality attached to the lot.
-- Cure and store: build root storage, cure properly, and store by weight while Night shrink and grade change are visible.
-- Sell well: spot or a supported direct channel with the grade and storage adjustment, freight, lien and withdrawal gates in view.
-- Learn the pile: sell before or after curing, watch a long-stored lot downgrade, compare a second cycle.
-- Screens: Root Crop card on the map; Root desk with Field, Harvest, Storage, Lots and Sell tabs; suggestion cards.
-- Preview before commitment: storage cost and capacity, the curing requirement, a shrink range labelled estimate, and the sale net with its grade adjustment.
-- Never hide: shrink, a grade downgrade, that a price is storage-adjusted, or whether a value is an estimate or settled.
-- Failure states: curing incomplete, storage full, re-entry interval, lien, rejected price, structure-owned frost protection, grain-bin explainer - each with a next action.
-- Accessibility: full keyboard path, no color-only state, units (cwt, t, %, °C, $/cwt), chart summaries, reduced motion, explained jargon.
+- A Root card on the farmstead map and a Root desk with Field, Harvest, Storage, Lots and Sell tabs.
+- Planning around planting and harvest windows, root price units, rotation pressure and storage space.
+- Clean planting with rotation spacing and seedbed preparation, then scouting, spraying within label and re-entry gates, blight watching and irrigation.
+- Harvest into graded lots carrying blight, cure outcome, damage, tare, root units, grade and storage quality.
+- Building root storage, curing properly, storing by weight, and seeing Night shrink and grade change.
+- Selling spot or through a supported direct channel with grade and storage adjustment, freight, lien and withdrawal gates in view.
+- Learning the pile: sell before or after curing, watch a long-stored lot downgrade, compare a second cycle.
+- Warnings, journal results, full keyboard, non-colour state, units, chart alternatives and explained jargon.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Root Crop card on the farmstead map | no | no | no | `farm-board.tsx:167-313` has field, herd and building tiles only |
-| Root desk with Field, Harvest, Storage, Lots, Sell tabs | no | no | no | `office-dialog.tsx:53-189` has Storage and Crops desks; no Root desk |
-| Header: lots, occupancy, days stored, grade trend, price | partial | partial | partial | `storage-desk.tsx:306-311` storage badges; `:319-362` per-structure capacity gauge; no average days stored, grade trend or price |
-| Plan the season: windows, rotation pressure, storage needed | partial | partial | partial | `crop-desk.tsx:916-970` rotation and calendar; `fieldHistoryRow` (`crop-plan.ts:427-470`); no storage-space planner |
-| Build root storage (cwt capacity, NAV) | partial | yes | partial | `build_root_storage` (`operations.ts:527`); no `action-catalog.ts` verb; capacity units cwt/t/short_ton via `storage-logistics.ts:140-166` |
-| Cure and store a lot | partial | yes | partial | `store_root_crop` (`storage.ts:2793`), `configure_root_store` (`:3201`), `hold_produce` (`:3099`); no guided verb |
-| Harvest card: blight, cure, damage, tare, units, grade | partial | partial | partial | `harvest` action; `storageLotPassport` (`lot-quality.ts:354-460`) shows what the lot reports; `sugarBeetQuality` (`crop-quality.ts:320`) computes tare and grade, not projected as a card |
-| Storage card: bins, condition, shrink, grade trend, needs attention | partial | partial | partial | `storage-desk.tsx:319-362` condition and capacity; `:376-447` risk table with `storageLossPct` and holding flags; no grade trend |
-| Lot passport with grade at harvest vs now and cwt/tonne | partial | partial | partial | `storageLotPassport` shows storability, moisture, loss, holding temp; no grade-at-harvest comparison or unit conversion |
-| Sell with grade/storage adjustment, freight, lien, withdrawal | partial | partial | partial | `market-depth.tsx:52-250` `SaleableLots` quotes; `settlement-preview.ts:148-204` itemizes a ticket; no root-specific adjustment view or withdrawal chip |
-| Night shrink and grade change with a cause | partial | partial | partial | `StorageLotView.storageLossPct` and `holdingWindowExceeded` (`protocol.ts:838-858`); `rootHoldingAlerts` (`crop-quality.ts:416`); no shrink line with rate and cause in the desk |
-| Season view with storage capital, shrink, freight and sales | partial | partial | no | `season-recap.ts:139-163` is generic money plus score |
+| Root card on the farmstead map | no | n/a | no | `farm-board.tsx:483-488` draws fields, herds, buildings and one apiary tile; no root enterprise tile |
+| Root desk with Field / Harvest / Storage / Lots / Sell | no | no | no | No root desk exists; work is split across Crop, Storage and Market desks (`office-dialog.tsx:74,134,176`) |
+| Plan around windows, price units, rotation, space | partial | partial | no | Rotation verdict `crop-desk.tsx:1889-1925`; storage capacity `storage-desk.tsx:396-418`; no root window or cwt price board |
+| Plant clean and tend (scout, spray, blight, irrigate) | yes | yes | partial | Standard field actions in `action-catalog.ts`; pest/disease cards in the Pest desk; irrigation wizard `irrigation-pass-wizard.tsx` |
+| Harvest into graded lots with blight, cure, damage, tare, grade, storage quality | partial | partial | no | Lot passport shows grade, storability, storage loss `lot-quality.ts:425-460`; the harvest action is generic (`harvest_field` with machine and operator) and has no blight, cure outcome, damage or tare readout |
+| Build root storage | no | yes | no | `build_root_storage` exists server-side `tools/registry/operations.ts:528`; structures are read in `storage-desk.tsx:373-446`; no Guided action builds storage; root-store configuration is server-side only `tools/registry/storage.ts:3201` |
+| Cure and store a root lot | partial | yes | no | `store_root_crop` exists server-side `tools/registry/storage.ts:2793`; clamp condition is displayed as a fact `storage-desk.tsx:263,290`; no frontend store action |
+| Store by weight, Night shrink and grade change visible | partial | partial | no | Capacity and weight equivalents `storage-desk.tsx:64-82,396-418`; cumulative `storageLossPct` in the passport `lot-quality.ts:449-455`; no Night shrink line and no grade trend |
+| Sell with grade/storage adjustment, freight, lien, withdrawal | partial | yes | no | Settlement line labels for grade discount, storage and freight `settlement-preview.ts:63-75`; sale gate banner `sale-gate-banner.tsx:35` used in `grain-sale-wizard.tsx:156-160`; lien and withdrawal copy `language.ts:28-32,128-130` |
+| Learn the pile (before/after cure, downgrade, second cycle) | no | no | no | No side-by-side comparison; no stored-versus-harvest grade pair |
+| Harvest card with each value's source | partial | partial | no | Generic harvest preview in `action-dialog.tsx`; no source-labelled blight/tare/cure block |
+| Storage card with condition, capacity, shrink, grade trend, attention | partial | partial | no | Structure detail `storage-desk.tsx:373-446` has capacity, condition, storm damage, flood protection and prep freshness; no shrink-to-date or grade trend |
+| Lot passport: harvest grade vs now, quantity now vs harvest, cwt to tonnes | partial | partial | no | `lot-quality.ts:425-460` shows current quantity and grade; no harvest baseline; conversions exist only for structure capacity `storage-desk.tsx:64-82` |
+| Season view: storage capital, shrink, freight, proceeds, NAV | partial | partial | no | NAV and cash rows `season-recap.ts:167-172`; no storage, shrink or freight line |
+| Warnings (blight, frost, full, shrink, grade, lien, withdrawal) | partial | partial | no | Storage gate flags `storage-desk.tsx:294-320`; sale gates `sale-gate-banner.tsx:35`; no blight, frost or grade-slip warning in the Guided surface |
+| AI root view with lot deltas and codes | no | no | no | Raw log `AIScreen.tsx:790-806`; domain grouping only `decision-trace-panel.tsx:107-155` |
+| Teaching of cure, tare, cwt, storability | partial | partial | n/a | `glossary.ts:594-598` defines compost curing, not root curing; no tare, cwt or storability entries |
+| Keyboard, units, non-colour, reduced motion | partial | partial | n/a | Native buttons and focus trap `action-dialog.tsx:137`; clamp is a word `storage-desk.tsx:290`; reduced motion `global.css:216` |
 
-Legend: yes = the requirement is directly supported; partial = the data or a fragment exists but the player-facing surface is incomplete; no = absent.
+Legend: yes = reachable and complete for the requirement; partial = reachable but missing state, preview or recovery; no = absent from that mode; n/a = the mode does not have that surface.
 
 ## Gaps
 
-- `farm-board.tsx` has no Root Crop card and the map shows no storage tile, so a root enterprise has no home on the farmstead.
-- `office-dialog.tsx` has no Root desk; Storage is a generic record browser and Crop is a crop-enterprise browser.
-- `action-catalog.ts` has no root verbs: `build_root_storage`, `store_root_crop`, `configure_root_store` and `hold_produce` are specialist tools by name.
-- `storage-desk.tsx` shows grain-shaped lot fields only. `StorageLotView` (`protocol.ts:838-858`) omits `tarePct`, `sugarContentPct`, `clampCondition`, `clampHoldDays`, storage days and grade-at-harvest, so the sugar-beet quality the engine persists (`storage-state.ts:204-267`) is invisible.
-- The root curing advice exists (`lot-quality.ts:708-755`) but only appears after selecting a lot in the record list (`storage-desk.tsx:521`); there is no always-visible root card and no bin-prep explainer.
-- No storage condition card stating clamp condition and frost protection are properties of the structure, not typed settings; `configure_root_store` reads cellar readings from the agent.
-- No grade trend and no shrink-to-date line with a rate and cause; the Night pass posts losses but the desk shows only a cumulative `storageLossPct`.
-- No sale ticket view that puts grade at harvest and grade now before the price, and no lien or withdrawal chip beside the root quote.
-- `suggestions.ts:97-341` cannot nudge "Lot P-3 has lost 4% and a grade - sell or move it".
-- No season reconciliation of storage capital, shrink, freight and sale proceeds.
+- There is no root enterprise surface: no map tile and no desk. A root grower must find storage under the Storage desk and sales under the Market desk with no thread connecting them.
+- The root storage verbs are engine-only. `store_root_crop` (`tools/registry/storage.ts:2793`) records curing, storability, clamp regime, cellar temperature and humidity, and `configure_root_store` (`tools/registry/storage.ts:3201`) corrects them; neither appears in `action-catalog.ts`.
+- The only storage verb in the Guided catalog is "Dry grain" (`action-catalog.ts:830-836`). For roots that is exactly the wrong action, and the good root guidance that says "skip grain-style drying" (`lot-quality.ts:864-866`) is buried in a hints drawer.
+- Night shrink is invisible as an event: the passport shows a cumulative `storageLossPct` (`lot-quality.ts:449-455`) with no date, cause or rate, so a student cannot tell storage loss from a sale discount.
+- There is no grade-at-harvest versus grade-now pair and no quantity-at-harvest baseline, so the "alive in storage" story cannot be seen.
+- Clamp condition is rightly a read-only fact (`storage-desk.tsx:263,290`), matching the prompt's "never typed settings", but no screen shows it as a property chosen by the structure and the stored lot; the store form is where `clampCondition` and `clampHoldDays` are actually decided (`tools/registry/storage.ts:2841-2855`).
+- Harvest quality fields - blight score, cure outcome, damage, tare - are not in the harvest action or preview; the harvest is a machine-and-operator form.
+- No storage cost or capital preview exists before building or filling; the structure detail shows capacity and condition but not the cost of the next bin.
+- `season-recap.ts` has no storage capital, shrink, freight or root sale lines; the recap cannot reconcile the pile.
+- No root suggestion exists in `suggestions.ts`; no blight or frost warning appears before the loss.
+- The glossary lacks root curing, tare, cwt and storability, the exact words the storage guidance uses (`lot-quality.ts:833-878`).
 
 ## Proposed UX
 
-- **Root Crop card (farm board):** fields with root crops, lots, storage occupancy against capacity, average days stored, a grade trend arrow and the current price.
-- **Root desk:** tabs Field, Harvest, Storage, Lots, Sell, with a header that keeps lots, occupancy, days stored, grade trend and price visible.
-- **Harvest card:** blight score, cure outcome, harvest damage, tare, root units, grade and storage quality - each with its source and an estimate/settled label.
-- **Storage card:** one card per bin with condition, a cwt capacity bar, shrink to date, grade trend and a "needs attention" state; the cure countdown ("6 of 10 days") sits on the lot, and a note says clamp condition and frost protection are structure properties, never editable fields.
-- **Lot passport:** source field, grade at harvest, grade now, quantity now against quantity at harvest, and the cwt-to-tonnes conversion.
-- **Sell ticket:** base price, grade adjustment, storage adjustment, freight and net, each line sourced, with the lien and withdrawal chips.
-- **Season:** storage capital, shrink, freight and sale proceeds against NAV.
-- **Primary flow:** Root card -> Harvest -> graded lot -> Storage -> cure -> store -> Night shrink line -> grade slips -> Sell -> ticket preview -> confirm.
+- **Root card:** a map tile showing root fields, lots stored against capacity in cwt, average days stored, the grade trend arrow and the current price. It opens the Root desk.
+- **Root desk header:** fields, lots, "4,200 of 6,000 cwt stored", average days stored, grade trend and price with units. One next enabling action on the right.
+- **Harvest tab:** the harvest card with blight score, cure outcome, harvest damage, tare, units, grade and storage quality, each with its source ("engine", "estimate") and a "storage fit" line before the lot is committed.
+- **Storage tab:** bins with structure condition, capacity bar in cwt and tonnes, clamp condition, temperature and humidity bands, shrink to date and a "needs attention" chip. A "Store this lot" verb opens a form with the lot, bin, curing days and clamp regime; a "Configure store" verb corrects readings. Both use the server tools.
+- **Lots tab:** the lot passport with harvest grade and grade now side by side, quantity at harvest versus now, the unit conversion, storability, and a history of shrink and grade events.
+- **Sell tab:** lot picker, base price, grade adjustment, storage adjustment, freight and net, each sourced; lien and withdrawal gates shown as blocking rows with their release path.
+- **Season tab:** storage capital, shrink, freight and sale proceeds against NAV.
+- **Primary flow:** Root card -> Harvest -> Store -> watch the shrink line -> Sell or hold -> receipt -> Season.
+- **Empty state:** "No root lots yet. Harvest a field and the storage card will show what fits."
 
 ## Data and server needs
 
-- Add a typed `RootDeskView` under `DeskViews` (`protocol.ts:931-962`) with lots (grade at harvest/now, quantities, units, cure state, storage days), bins (condition, capacity cwt, shrink), price and season rows.
-- `StorageDeskView` (`protocol.ts:867-873`) already carries `StorageLotView.storability` and `storageLossPct`; extend `StorageLotView` with `tarePct`, `sugarContentPct`, `clampCondition`, `clampHoldDays`, `storedDay` and `gradeAtHarvest` rather than adding a parallel grain-only view.
-- Extend `STORAGE_LOT_KEYS` (`observation.ts:292-312`) so those persisted fields cross the wire.
-- Project `postharvest.ts`, `storage-logistics.ts` and `crop-quality.ts` root state (holding window, frost exposure, sugar beet grade/value factor).
-- Extend `PreviewResult.details` (`protocol.ts:1240-1248`) for cure/store/sell with capacity, expected shrink range, grade adjustment and freight.
-- Add guided verbs in `action-catalog.ts` for `build_root_storage`, `store_root_crop` and `configure_root_store`.
-- Keep `redactSeeds`; lot ids, grades and quantities must survive redaction.
+- Frontend catalog entries for `store_root_crop` and `configure_root_store` (`tools/registry/storage.ts:2793,3201`), with the lot and structure pickers and the clamp regime as structure-derived defaults.
+- A Guided entry for `build_root_storage` (`tools/registry/operations.ts:528`) with cost, capacity and siting, or an explicit note that storage comes from a structure profile (`tools/registry/storage.ts:523`).
+- Publish Night shrink and grade-change deltas per lot with day, cause and rate, rather than only the cumulative `storageLossPct` (`lot-quality.ts:449-455`).
+- Publish harvest quality fields (blight, cure outcome, damage, tare) on the lot, and keep the harvest grade as an immutable baseline beside grade now.
+- Publish root lot capacity occupancy in the same unit the structure uses (`engine/storage-logistics.ts:140-152` is the conversion authority).
+- Market pricing, grade discounts and freight already flow through the settlement preview (`settlement-preview.ts:63-75`); add the root channel list.
+- Keep `redactSeeds`; grade, weight and price fields must survive redaction.
 
 ## Accessibility
 
-- Keyboard path: map -> Root card -> tablist -> lot or bin -> dialog -> confirm; `useFocusTrap` covers the office and action dialogs (`office-dialog.tsx:305`).
-- No color-only state: stored, curing, shrinking, downgraded and lien each carry an icon and a word.
-- Units always: cwt, t, %, °C, $/cwt, with tabular figures.
-- Storage and grade charts need text summaries and table toggles.
-- Reduced motion removes fill and count-down animations; settled values remain.
-- 8th-grade copy; "cure", "tare", "cwt" and "storability" explained on first use via `glossary.ts`.
+- Keyboard path: map -> Root card -> tablist -> lot or bin -> dialog -> confirm; focus trapped and restored (`action-dialog.tsx:137`, `hooks/use-focus-trap.ts:38-41`).
+- Stored, curing, shrinking, downgraded and lien each carry an icon and a word, never colour alone.
+- Units always with tabular figures: cwt, t, %, °C, $/cwt, and the cwt-to-tonne conversion on the same line.
+- Storage and grade history need text summaries and table toggles, not gauge-only readings.
+- Reduced motion (`global.css:216`) removes fill and count-down effects; settled values remain.
+- 8th-grade copy; add cure, tare, cwt and storability to the glossary used at `glossary.ts:594-598`.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** roots are alive in storage; curing heals them; temperature and condition affect rot; grade can fall over time; root lots are weighed in cwt or tonnes.
-- **Likely misconception:** "Storage is a shelf, and grain drying rules apply." Root curing is not grain drying - the storage card must say so and never ask for bin preparation.
-- **First success:** storing the first lot and seeing its shrink line the next morning.
-- **Teaching order:** plan -> plant -> tend -> harvest -> cure and store -> sell -> compare.
-- **Safe practice:** practice mode; a sale is previewed with the grade adjustment; storage cost is previewed before building.
+- **Likely misconception:** "Storage is a shelf, and grain drying rules apply." Root curing is not grain drying; the storage card must say so plainly and never ask for bin preparation.
+- **First success:** storing the first lot and seeing its first shrink line the next morning.
+- **Teaching order:** plan, plant, tend, harvest, cure and store, sell, then compare.
+- **Safe practice:** practice mode; a sale is previewed with the grade adjustment; storage cost is previewed before filling; a lot can be inspected before selling.
 
 ## Usability risks
 
-- **Grain drying rules are applied to roots** - prevention: root-specific language and no bin-prep requirement; recovery: a one-line explainer with the root curing path.
-- **The player is asked to type storage conditions** - prevention: clamp condition and frost protection shown as structure properties, never editable fields; recovery: build or upgrade storage.
+- **Grain drying rules are applied to roots** - prevention: root-specific language and no bin-prep step; recovery: a one-line explainer with the root curing path.
+- **The player is asked to type storage conditions** - prevention: clamp condition, temperature and humidity are shown as properties of the structure and the stored lot, never free-form fields; recovery: configure the store through the guided form.
 - **Shrink is mistaken for a bug** - prevention: a nightly shrink line with its cause and rate; recovery: the lot history.
 - **Trust risk: a storage-adjusted price is shown without the grade** - prevention: the ticket shows grade at harvest and grade now before the price; recovery: the receipt repeats both.
+- **A missing shrink value reads as zero shrink** - prevention: a bin with no reading says "shrink not yet measured", never 0%; recovery: the next Night line fills it.
+- **The sell dialog traps the player** - prevention: Escape closes with a discard guard and focus returns to the lot row; recovery: the draft quantity is preserved.
 
 ## Emotional experience and pacing
 
@@ -117,6 +123,7 @@ Legend: yes = the requirement is directly supported; partial = the data or a fra
 - Should shrink be visible daily, or only at sale, to keep storage from feeling like a spreadsheet?
 - How many days should a student store before the grade lesson lands?
 - Is cwt or tonnes the better default unit for students?
+- Should root storage live inside the Storage desk or get its own Root desk with the pile as its centrepiece?
 
 ## Acceptance criteria
 
@@ -130,28 +137,13 @@ Legend: yes = the requirement is directly supported; partial = the data or a fra
 - [ ] Night shrink and grade change appear with a cause.
 - [ ] Sale applies the grade and storage adjustment, freight, lien and withdrawal gates, and rejects a caller price.
 - [ ] The season view reconciles storage capital, shrink, freight and sales.
+- [ ] No raw lot, bin or tool id is shown on the Root desk; ids live only in the lot passport disclosure.
+- [ ] Quantity, build size and sell amount are bounded, unit-labelled (cwt, t, $/cwt) and defaulted from the lot or bin.
 
 ## Core dependencies (out of scope)
 
-- Blight, cure outcome, sugar-beet quality, shrink and grade decay are engine models (`postharvest.ts`, `storage-logistics.ts`, `crop-quality.ts`).
-- Root unit conversion and storage capacity are engine authority (`storage-logistics.ts:140-166`).
-- Storage profiles and structure costs are catalog truth.
+- Blight, cure outcome, sugar-beet quality, shrink and grade decay are engine models (`engine/storage-logistics.ts`, root handling profiles).
+- Root unit conversion and storage capacity are engine authority (`engine/storage-logistics.ts:140-152`).
+- Storage profiles and structure costs are catalog truth (`tools/registry/storage.ts:523`).
 - Market pricing, grade discounts and freight are engine and catalog truth.
 - Root lots must not be routed through grain drying or bin preparation.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
-- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
-- **Still open:**
-  - `farm-board.tsx` has no Root Crop card and the map shows no storage tile, so a root enterprise has no home on the farmstead.
-  - `office-dialog.tsx` has no Root desk; Storage is a generic record browser and Crop is a crop-enterprise browser.
-  - `action-catalog.ts` has no root verbs: `build_root_storage`, `store_root_crop`, `configure_root_store` and `hold_produce` are specialist tools by name.
-  - `storage-desk.tsx` shows grain-shaped lot fields only. `StorageLotView` (`protocol.ts:838-858`) omits `tarePct`, `sugarContentPct`, `clampCondition`, `clampHoldDays`, storage days and grade-at-harvest, so the sugar-beet quality the engine persists (`storage-state.ts:204-267`) is invisible.
-  - The root curing advice exists (`lot-quality.ts:708-755`) but only appears after selecting a lot in the record list (`storage-desk.tsx:521`); there is no always-visible root card and no bin-prep explainer.
-  - No storage condition card stating clamp condition and frost protection are properties of the structure, not typed settings; `configure_root_store` reads cellar readings from the agent.
-  - No grade trend and no shrink-to-date line with a rate and cause; the Night pass posts losses but the desk shows only a cumulative `storageLossPct`.
-  - No sale ticket view that puts grade at harvest and grade now before the price, and no lien or withdrawal chip beside the root quote.
-  - `suggestions.ts:97-341` cannot nudge "Lot P-3 has lost 4% and a grade - sell or move it".
-  - No season reconciliation of storage capital, shrink, freight and sale proceeds.
-- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

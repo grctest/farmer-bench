@@ -143,13 +143,9 @@ export function storageCapacityWorkOrderBlock(
 }
 
 /**
- * The intake-block rule the engine actually enforces, projected as data.
- * Purpose: the UI must not promise a block the simulation does not enforce.
- * Bale intake is capacity-gated by `baleForage` against
- * `FORAGE_STORAGE_CAPACITY_KG`; mowing and raking carry no storage-space gate
- * (`forageCutBlockReason` never reads storage). Grain bin intake is
- * capacity-gated by `store_grain`. Capacities and free space come from the
- * engine tables and `storageCapacityAvailable`, never a second copy.
+ * The intake-block rule the engine actually enforces, projected as data: bale
+ * intake and grain bins are capacity-gated, mowing and raking are not. Capacities
+ * come from the engine tables, never a second copy.
  */
 export function storageIntakeRuleReadout(state: FarmState): {
   readonly baleIntake: {
@@ -365,12 +361,9 @@ function protectClampPaid(
 }
 
 /**
- * Storage-quality record a bin entry must persist. Purpose: the stored date
- * starts the day-based grade-aging clock and the handling class lets the Night
- * pass and the sale gate read one record instead of re-deriving them from the
- * catalog. Owner: storage tools; Sync: only fills missing fields, never
- * overwrites a harvest stamp, and deliberately records no `storability` so the
- * crop-quality sweep and the market aging pass do not both shrink the lot.
+ * Storage-quality record a bin entry must persist: the stored date starts the
+ * grade-aging clock and the handling class is read by the Night pass and sale gate.
+ * Fills missing fields only and records no `storability`, so one sweep shrinks a lot.
  */
 function storageQualityAtBinEntry(
   lot: InventoryLotState,
@@ -1319,9 +1312,8 @@ function dryBatch(
     };
     // Drying reconditions the grain, so the storage-quality aging clock
     // restarts at the drying day: otherwise the Night aging pass re-applies the
-    // pre-drying elapsed days and immediately undoes the recovered grade. The
-    // record itself (moisture copy, cleared loss share) was already updated by
-    // `dryGrainLot`; this only moves the date the day-based ladder reads.
+    // pre-drying elapsed days and undoes the recovered grade. `dryGrainLot`
+    // already updated the record; this only moves the date the ladder reads.
     const reconditionedQuality =
       driedLot.storageQuality === undefined
         ? undefined
@@ -2779,13 +2771,9 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
   /**
-   * F-08-02 scope-out: `authorizeStorageEntry` in infrastructure-assets is the
-   * shared confined-space personnel gate (oxygen, crusted load, harness,
-   * standby observer and dust). Root-cellar entry uses that same gate and has
-   * no cellar-specific incident writer or live caller here; temperature/RH and
-   * clamp regime are storage-quality inputs, not personnel authorization. A
-   * bounded cellar-only incident effect would need a live entry-action caller,
-   * so none is invented in this tool.
+   * Root-cellar entry uses the shared `authorizeStorageEntry` confined-space
+   * gate; temperature/RH and clamp regime are storage-quality inputs, not
+   * personnel authorization, and no cellar-only incident effect is invented here.
    */
   {
     order: 26.5,

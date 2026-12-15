@@ -40,6 +40,9 @@ It is the week before harvest and the lane is the only way the combine reaches t
 | Assign crew | Work order | Worker, machine | Binds capacity |
 | Queue field work | Blocked banner | Work order | Holds the job until access returns |
 
+- Repair days and costs are bounded and unit-labelled; the inspection day defaults to the due day and cannot be set in the past.
+- Machine and crew are pickers grouped by availability; a machine in use stays listed with `in use until day 12` instead of being hidden.
+
 ## Screens and panels
 
 - **Lane card:** id, condition bar, due day, overdue chip, `Serves: Field 5, Field 6`, last inspected, and a small calendar marker.
@@ -58,6 +61,8 @@ It is the week before harvest and the lane is the only way the combine reaches t
 - **On repair:** access restored, queued work resumes, NAV recovers, one cost line.
 - **Warnings:** harvest window approaching, lane overdue, low condition, storm forecast.
 - **Never silent:** the player can always trace "why can't I work this field?" to this card.
+- **In-dialog receipt:** inspection and repair keep condition before → after, new due day, cost and the work orders resumed on screen; the blocked work order's pause and resume each get one line in the plan receipt.
+- **Deal visible before commitment:** the repair sheet shows machine, crew, days, cost and the fields it reopens above the confirm; the queue action states which orders it will hold.
 
 ## Progression and unlocks
 
@@ -88,6 +93,8 @@ It is the week before harvest and the lane is the only way the combine reaches t
 - The calendar has a list alternative.
 - Amounts and days use units and separators.
 - Reduced motion keeps the access change instant.
+- At 360 px the lane card and the service panel fit without horizontal scroll; the blocked banner's buttons keep 44 px targets.
+- Axe is clean (no serious/critical) with the blocked banner open; the banner's actions name the lane and the field (`Repair lane L-2`).
 
 ## Player mental model and learnability
 
@@ -103,6 +110,8 @@ It is the week before harvest and the lane is the only way the combine reaches t
 - **Repairing during harvest** - prevention: the calendar view compares the due day with planting and harvest windows; recovery: the repair sheet shows days of access restored.
 - **Losing a queued work order** - prevention: the banner states the work order is paused, not failed; recovery: repair visibly resumes the queue.
 - **Reading NAV as stable** - prevention: the receipt shows the NAV change on failure and repair; recovery: the journal keeps one line per change.
+- **A missing condition or NAV read as zero** - prevention: an absent value shows `Not published` with its reason; recovery: the journal keeps one line per NAV change.
+- **The repair sheet confirming with no machine assigned** - prevention: `Confirm` is disabled with `Assign a machine first` on its face; recovery: the picker keeps unavailable machines listed with reasons.
 
 ## Emotional experience and pacing
 
@@ -135,6 +144,11 @@ It is the week before harvest and the lane is the only way the combine reaches t
 - [ ] The blocked banner always names the lane and offers a next action.
 - [ ] NAV reflects condition once and recovers on repair.
 - [ ] A rejected action changes nothing.
+- [ ] The repair sheet shows machine, crew, days, cost and the fields reopened before confirm.
+- [ ] The blocked banner names the lane and the field and offers `Repair lane`, `Queue work` and `Choose another field`.
+- [ ] A paused work order is labelled `paused`, never failed, and resumes after repair.
+- [ ] A missing condition or NAV reads `Not published`, never zero.
+- [ ] A test names the behaviour: a failed lane pauses a queued order and the repair resumes it.
 
 ## Core dependencies (out of scope)
 

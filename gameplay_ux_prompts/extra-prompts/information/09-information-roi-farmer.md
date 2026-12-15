@@ -41,6 +41,10 @@ You are the farmer who keeps every receipt in a tin. A scout visit, a soil probe
 | Tag a decision | Field card | Decision, receipt | Links the decision to the purchase that informed it |
 | Open the season ledger | Journal | - | Spend, decisions and settled delta, or "not computed" |
 
+- **Control specificity:** a purchase is a card picker carrying price and output; "Tag a decision" is a field picker plus a recent-decision select (spray, fertilise, plant, sell), not a free-text link; the ledger filters by spend, outcome or "not computed".
+- **Bounds, units, defaults:** every price is a display-only currency value, the ledger columns carry a currency unit, and "not computed" is a word; the decision picker defaults to the most recent untagged decision on that field.
+- **Picker over id:** receipts and decisions are linked from their cards, so no purchase id or decision id is typed, and a receipt's "used in" line fills from the tagged decision's name.
+
 ## Screens and panels
 
 - **Info shop:** purchase cards with a price tag, an output thumbnail and a list of decisions it can inform; a separate "value estimate" strip labelled "advice only - does not buy anything".
@@ -57,6 +61,8 @@ You are the farmer who keeps every receipt in a tin. A scout visit, a soil probe
 - **After a decision:** the trail adds a link and the ledger counts one decision touched.
 - **Warnings:** "This is the same information you already bought this week" and "No decision has used this purchase yet".
 - **Never hide:** the price, the output, the fact that an estimate is descriptive, or the absence of a computed return.
+- **In-dialog receipt:** the buy dialog keeps a receipt - item, price, cash after, output summary - with an "Open the output" action; tagging a decision returns a receipt line naming the decision and the purchase.
+- **The deal is visible before commitment:** the buy preview shows the price, cash after, the expected output (labelled expected) and the decisions it can inform above Review, while the value estimate stays visibly outside that block as advice only.
 
 ## Progression and unlocks
 
@@ -87,6 +93,8 @@ You are the farmer who keeps every receipt in a tin. A scout visit, a soil probe
 - Reduced motion: the trail does not animate; links appear in order.
 - The shop and ledger are keyboard navigable, with focus returning to the receipt after a tag.
 - "ROI" is explained once as "what you got back for what you spent".
+- Keyboard path: Info shop -> purchase card -> Buy -> Review -> receipt -> Tag decision, with focus returning to the receipt after a tag.
+- At 360 px the shop cards and ledger stack (the ledger becomes definition rows per purchase) with no horizontal overflow; Buy and Tag are 44 px targets; axe reports no serious or critical violations with the buy dialog open.
 
 ## Player mental model and learnability
 
@@ -102,6 +110,8 @@ You are the farmer who keeps every receipt in a tin. A scout visit, a soil probe
 - **A purchase looks free because the cost is buried** - prevention: the price is on the card and in the dialog; recovery: the ledger itemises every spend.
 - **The trail takes credit for unrelated outcomes** - prevention: only player-tagged links count, and the ledger separates touched decisions from settled delta; recovery: a link can be removed.
 - **Trust risk: a computed ROI looks more certain than it is** - prevention: the ledger shows the sample and the baseline, or says "not computed"; recovery: the receipt opens the raw numbers.
+- **A missing return is read as zero or break-even** - prevention: the ledger prints "not computed" in words, never $0 or a dash; recovery: the receipt opens the raw numbers.
+- **Buy is disabled with no reason** - prevention: an unaffordable or duplicate purchase stays visible with the shortfall or "already bought this week"; recovery: the dialog links to the existing receipt.
 
 ## Emotional experience and pacing
 
@@ -131,6 +141,11 @@ You are the farmer who keeps every receipt in a tin. A scout visit, a soil probe
 - [ ] Every purchase has a receipt with its price and output.
 - [ ] At least one purchase can be traced to a decision and a settled outcome.
 - [ ] When no return can be computed, the ledger says so instead of inventing one.
+- [ ] No purchase id, tool name or raw JSON appears in the shop, receipt or ledger; items read by name and output.
+- [ ] The value estimate is visually and semantically separate from the Buy control and cannot spend money.
+- [ ] The price is unit-labelled and the deal (price, cash after, expected output) is previewed before commitment; the receipt repeats the settled price.
+- [ ] The decision trail shows purchase -> decision -> settled delta, and each link opens its record.
+- [ ] At 360 px the shop and ledger have no horizontal overflow, targets are 44 px, and axe is clean with the dialog open.
 
 ## Core dependencies (out of scope)
 

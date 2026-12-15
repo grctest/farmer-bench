@@ -1,16 +1,8 @@
 /**
- * Per-cell weather field (spatial simulation — realism/02 section 2).
- *
- * `fieldWeather(fieldId, day)` stays the day-level authority (weather.ts);
- * this module adds the sub-field layer: `cellDelta(grid, chunkId,
- * cellIndex, day, phase, swath, windU)` returns small deterministic +/-T/precip deltas plus
- * hail/drift swath masks. All draws use the `weather` stream only, keyed by
- * `(seed, weather, day, grid/<field>/chunk/<chunk>, cellSalt)` — worker
- * count and scheduling can never change a cell's weather.
- *
- * `cellWeatherInputs` is the live helper used by the realism_v1 grid tick to
- * convert a day-level weather slice into per-cell simulation inputs; the
- * swath/drift masks feed cell hail and spray exposure through the same path.
+ * Per-cell weather field: `fieldWeather` stays the day-level authority and this
+ * adds small deterministic temperature/precip deltas plus hail/drift swath masks.
+ * All draws use the `weather` stream keyed per cell, so worker count never changes
+ * a cell's weather.
  */
 import {
   type EvidenceStatus,
@@ -202,16 +194,9 @@ export function hailSwathForDay(
 }
 
 /**
- * Per-cell weather delta + swath masks. Temperature noise is +/-0.5 C plus
- * the bounded profile delta; the precip factor is the correlation-weighted
- * residual and, when `isWetDay` is supplied, the same stratiform/convective
- * blend as `fieldWeather`. Hail intensity falls off linearly from the swath
- * centre; drift exposure is a downwind-edge mask drawn per day (salt 44/45).
- *
- * Single-mode weather: `cellWeatherInputs` converts the day-level field
- * weather (fieldWeather/day slice) into per-cell simulation inputs through
- * this module's deltas (per-cell precip factor, T deltas, hail/drift masks).
- * There is no separate legacy field-level path; per-cell spread is the truth.
+ * Per-cell weather delta and swath masks: temperature noise plus bounded profile
+ * delta, correlation-weighted precip residual, linear hail falloff and a per-day
+ * drift mask. Per-cell spread is the only path; there is no legacy field-level one.
  */
 export function cellDelta(
   grid: GridRef,

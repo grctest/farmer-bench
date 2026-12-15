@@ -1,11 +1,4 @@
-/**
- * D-owned whole-field fan-out (route-and-price law).
- *
- * Whole-field verbs on heterogeneous fields BOOK and fan out per zone — never
- * refused. `MIXED_FIELD_USE_ZONE_TOOL` is a notice on the booked order with
- * per-zone outcome lines head-lining skips. `standard` (no `zones` key) never
- * reaches this module.
- */
+/** D-owned whole-field fan-out (route-and-price law): whole-field verbs on heterogeneous fields BOOK and fan out per zone, never refused. `MIXED_FIELD_USE_ZONE_TOOL` is a notice on the booked order with per-zone outcome lines head-lining skips; `standard` (no `zones` key) never reaches this module. */
 import {
   isZoneHarvestReady,
   isZonePhiBlocked,

@@ -39,6 +39,9 @@ Buy a pen of feeder cattle, pour on the grain, keep them cool and healthy, and t
 | Treat / vet | Pen > Health tab | Treatment | Cost plus withdrawal before slaughter |
 | Sell pen | Pen > Sell tab | Buyer | One graded-carcass settlement at price per lb |
 | Spread manure | Holdings > Manure | Field, amount | Returns nutrients within setback and capacity |
+| Adjust sale timing | Pen > Sell tab | Hold days | Recomputes the carcass estimate, feed cost and grade band for the chosen days |
+
+- **Control notes:** head count is bounded (0-60, default the pen's free capacity) with the per-head price and running total; pen facility and buyer are pickers that show capacity and compliance character inline; every kg and price field carries its unit.
 
 ## Screens and panels
 
@@ -56,6 +59,8 @@ Buy a pen of feeder cattle, pour on the grain, keep them cool and healthy, and t
 - **After commitment:** daily gain entries in the journal at week boundaries, phase-change lines, and the final carcass settlement.
 - **Warnings:** heat window, water empty, phase-sequence gap, grass-only ration grade cap, active withdrawal, pen over capacity, pen dirty.
 - **Grade explanation is mandatory:** the sale result shows why the grade was earned ("grass-only ration capped the grade", "heat stress cost 12 kg").
+- **The deal before the button:** the placement and sale dialogs show cash before -> after, feed cost to date and the grade band as an estimate, with the projected carcass value marked "estimate until settlement".
+- **Receipt in the dialog:** the settlement stays on screen as a ticket - carcass weight, grade stamp, price per lb, the grade explanation - with "Re-place pen" as the next action.
 
 ## Progression and unlocks
 
@@ -85,6 +90,8 @@ Buy a pen of feeder cattle, pour on the grain, keep them cool and healthy, and t
 - Weights and prices use tabular numerals with units and locale formatting.
 - The weight curve has a text summary and a data-table view.
 - Reduced motion removes the pen-fill animation.
+- At 360 px the phase strip and finish curve fall back to a one-column list plus the text summary, with no horizontal overflow; ticket rows and steppers are 44 px targets on touch.
+- Axe is clean for serious/critical issues on the pen screen and the sale dialog; the phase steps are named by their visible words (Starter, Grower, Finisher), not codes.
 
 ## Player mental model and learnability
 
@@ -100,6 +107,8 @@ Buy a pen of feeder cattle, pour on the grain, keep them cool and healthy, and t
 - **Running a grass-only ration** - prevention: the feed tab states the grade cap while the mix is built; recovery: the sale forecast shows the lower grade and the fix.
 - **Trusting the grade forecast** - prevention: the A/B/C forecast is labelled an estimate and kept separate from the settlement; recovery: the settlement card explains what moved the grade.
 - **Losing the placement form on a capacity refusal** - prevention: pen capacity is checked inline; recovery: every entry is kept and the error names the pen.
+- **A disabled "Sell pen" with no reason on its face** - prevention: the button carries the cause (withdrawal days, empty pen, no buyer) and the countdown; recovery: the reason links to the withdrawal list or the buyer picker.
+- **The projected carcass value read as settled money** - prevention: every projection is tagged "estimate" with a dotted underline and the settlement is shown separately; recovery: the settlement card reconciles estimate and actual side by side.
 
 ## Emotional experience and pacing
 
@@ -132,6 +141,11 @@ Buy a pen of feeder cattle, pour on the grain, keep them cool and healthy, and t
 - [ ] Withdrawal blocks slaughter and states the remaining days.
 - [ ] Two pens can be compared and a second finishing cycle is possible.
 - [ ] Manure from the pen is visible and usable.
+- [ ] Every number (head, kg, price per lb, days on feed) is bounded, unit-labelled and defaulted; projections are labelled estimates until the carcass settlement.
+- [ ] The placement and sale dialogs show cash before -> after and the one consequence that matters (pen capacity, grade cap, withdrawal) before commitment.
+- [ ] The settlement ends on an in-dialog ticket with grade, weight, price per lb and the explanation, and also posts to the journal.
+- [ ] Facility and buyer are pickers showing capacity and compliance character, never raw ids.
+- [ ] A test would fail if a grass-only ration stopped capping the grade forecast or if the phase-gap penalty stopped showing.
 
 ## Core dependencies (out of scope)
 

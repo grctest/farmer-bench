@@ -40,6 +40,8 @@ The bank said no, but a government-backed credit program might say yes - if you 
 | View disbursement | Debt row | None | Funds day, amount, debt id and first payment |
 | Repay | Debt row | Amount | Posts a payment against the term loan |
 | Compare products | Credit card | Products | Cap, rate, term, lag and requirements side by side |
+| Set application amount | Apply step | Whole dollars, up to the product cap; default the need the plan identifies | Shows the first payment and total cost before submit |
+| Attach plan evidence | Plan panel | Evidence picker from saved records, one item per requirement | Missing items stay listed with a `Fix` link |
 
 ## Screens and panels
 
@@ -62,6 +64,8 @@ The bank said no, but a government-backed credit program might say yes - if you 
 - **On disbursement:** one cash line, one debt row, and a receipt naming the application.
 - **On duplicate:** a second attempt is refused with `An application is already pending` and a link to the existing one.
 - **If the lag passes the season end:** a warning before submission, with `Continue` only after reading it.
+- **In-dialog receipt:** submission and acceptance stay on screen with the application id in a disclosure, decision day, funds day, plan version and - after funding - the debt id and first payment; the receipt links to Records > Credit.
+- **Deal visible before commitment:** the review step repeats the product cap, rate, term, lag, first payment and total cost, and the accept step restates amount, rate and funds day next to the confirm.
 
 ## Progression and unlocks
 
@@ -96,6 +100,8 @@ The bank said no, but a government-backed credit program might say yes - if you 
 - Keyboard path through the wizard, with the review step before submit.
 - No colour-only status; icons and labels accompany every state.
 - Reduced motion removes stepper animation only.
+- At 360 px the plan form and the product comparison fit without horizontal scroll; the comparison becomes one product per row rather than a squeezed table.
+- Axe reports no serious or critical violations on the credit card and the apply wizard; each `Fix` link names its missing item (`Fix: cash-flow statement`) so the name matches the visible row.
 
 ## Player mental model and learnability
 
@@ -111,6 +117,8 @@ The bank said no, but a government-backed credit program might say yes - if you 
 - **Missing a plan item** - prevention: the checklist shows `4 of 5 items` with each row `Done` or `Missing`; recovery: the `Fix` link opens the exact field.
 - **Expecting funds before the season ends** - prevention: the lag and funds day are shown before submission and a warning appears when they pass season end; recovery: the player can pick a shorter-lag product or cancel while pending.
 - **Double disbursement** - prevention: one application id and one accepted offer; recovery: a second attempt links the existing debt row.
+- **A projected cash flow read as approved funds** - prevention: every projected figure carries an `estimate` label and only the decision card shows an approved amount; recovery: the decision card separates what was approved from what was projected.
+- **`Requires a commercial decision first` with no way forward** - prevention: the disabled row names the gate and links `Apply to the bank`; recovery: once a denial is recorded the row flips to eligible without a reload.
 
 ## Emotional experience and pacing
 
@@ -143,6 +151,11 @@ The bank said no, but a government-backed credit program might say yes - if you 
 - [ ] Exactly one disbursement and one debt record are created.
 - [ ] A forged denial claim or a duplicate application cannot mint cash.
 - [ ] The AI cockpit can follow one application from denial to repayment.
+- [ ] The application amount is bounded to the product cap, defaults from the plan, and is labelled in dollars.
+- [ ] The decision and funds days, rate, term and first payment are on the review step before submit and before accept.
+- [ ] Submission and acceptance end in an in-dialog receipt with the application id and the resulting debt row.
+- [ ] The plan checklist uses `Done` / `Missing` words and each `Fix` link opens the exact field.
+- [ ] A test names the behaviour: a second pending application is refused and links the existing one.
 
 ## Core dependencies (out of scope)
 

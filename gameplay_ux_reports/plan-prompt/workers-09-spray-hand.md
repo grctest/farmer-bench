@@ -4,102 +4,107 @@
 
 ## Verdict
 
-**Partially supported.** Pest triage and the spray action exist with wind, threshold and pollinator notes, and calibration, certification and complaint tools exist separately, but the two certificates, the label card, the buffer/downwind check, sprayer readiness and PPE are not joined in one spray-day planner.
+**Partially supported** - the spray specialty, both certificate exams, the PPE gate, the label constraint engine, a drift-risk tool and a sprayer-care card all exist, but no surface joins them into a spray day planner, the Pest triage wizard shows neither certification, buffer nor PPE, and a drift complaint is only a count on the neighbours desk.
 
 ## What the prompt asks for
 
-- Make certification a visible, earned milestone: both credentials before any spray order.
-- Turn the label into an understandable card: rate, pre-harvest interval, re-entry interval, plant-back and buffers.
-- Make conditions part of the decision: wind, humidity, rain, flowering crops, hives and downwind neighbours.
-- Make drift and residue consequences real and repairable.
-- Teach good practice: calibration, rinsate, changeover, PPE and filings.
-- Provide a spray day planner, a label card, a conditions card, a neighbour and pollinator card, certification badges, sprayer readiness, a PPE checklist and an empty state.
+- Certification as a visible, earned milestone: both credentials before any spray order.
+- The label as an understandable card: rate, pre-harvest interval, re-entry interval, plant-back and buffers.
+- Conditions as part of the decision: wind, humidity, rain, flowering crops, hives, downwind neighbours.
+- Drift and residue consequences real and repairable.
+- Good practice taught: calibration, rinsate, changeover, PPE and filings.
+- A three-column spray day planner, certification badges, a sprayer-readiness card, a PPE checklist and an empty state.
+- Exam fee, chance, attempts left and cooldown shown win or lose.
+- A refused spray consuming no chemical and minting no crop quality.
+- The expected benefit labelled `estimate`, and a receipt with the settled pressure delta and the re-entry chip.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Assign the spray specialty | no | yes | no | `manage_workforce action=specialty` (`src/farmbench/tools/registry/workforce.ts:213-232`) over `WORKER_SPECIALTIES.spray_hand` with a 0.6 floor (`src/farmbench/engine/workforce.ts:39-45`) |
-| Both certificates required and named | partial | partial | no | The engine requires `sprayer_applicator` and `wps_handler` (`src/farmbench/engine/scheduler/index.ts:195-201`, `:340-384`); the UI lists certifications as plain badges (`people-desk.tsx:436-474`, `:996-1041`) with no locked/earned pair or gate copy |
-| Certification exam details (fee, chance, attempts, cooldown) | partial | partial | no | Exam attempts and retry day render (`people-desk.tsx:1018-1030`); $60 fee, 0.7 base pass, 12 attempts and 7-day cooldown are engine constants (`workforce.ts:58-62`) never shown before the attempt |
-| Spray day planner (field, product, conditions, gates) | partial | partial | no | Pest triage wizard (`src/_astro/src/components/game/pest-triage-wizard.tsx:284-353`) and `Spray a field` action (`action-catalog.ts:105-114`); no label card, PPE or calibration step |
-| Label card (rate, PHI, REI, plant-back, buffer) | partial | partial | no | Plant-back window rows exist on the Pests desk (`src/_astro/src/game/pest-plan.ts:595-624`); PHI is a glossary entry (`glossary.ts:145`); `spray_field` enforces PHI/REI/plant-back/buffer as hard gates (`src/farmbench/tools/registry/field-work.ts:369-377`) but the form only shows schema hints |
-| Conditions card (wind, humidity, rain, leaf wetness, countdown) | partial | partial | no | Wind is read from `weather.today` in triage (`pest-triage-wizard.tsx:126-135`); the spray work window exists in the observation (`src/farmbench/engine/work-windows.ts:357-374`) and is rendered only in the Play weather card and machine dossier (`src/_astro/src/components/play/weather-card.tsx:75-138`; `machine-dossier.ts:1049-1050`) |
-| Neighbour and pollinator card with distances and Notify | partial | partial | no | Bloom and hive notes in triage (`pest-triage-wizard.tsx:185-207`); `get_drift_risk` is a raw tool (`community.ts:1864-1910`); `manage_sprayer action=notify` covers beekeepers (`sprayer-hygiene.ts:142-150`); no distances, bearings or Notify button in the planner |
-| Sprayer readiness (calibration, cleanout, compatibility) | partial | partial | no | Calibration stamps show on the Equipment desk (`equipment-desk.tsx:981-1020`; `src/_astro/src/game/machine-dossier.ts:726-760`); `manage_sprayer` handles rinse/rinsate/storage (`sprayer-hygiene.ts:48-60`) but is a separate Manual form |
-| PPE checklist | no | no | no | No PPE state exists in the engine or the UI |
-| Drift complaint visible and repairable | partial | partial | no | Neighbours desk shows complaint counts and respond hints (`neighbours-desk.tsx:82-144`, `:238-265`); `respond_to_complaint` is a tool (`community.ts:1748`); no link from the spray record to the complaint |
-| Empty state for no certified spray hand | no | no | no | The general crew empty text is `No workers are employed yet` (`people-desk.tsx:653-656`); nothing names certification |
-| AI spray job view | no | no | partial | Cockpit shows a raw log and decision timeline (`src/_astro/src/islands/AIScreen.tsx:759-820`, `:951-992`) |
+| Assign the spray specialty | partial | partial | no | `workerSpecialty` offers `Spray hand` (`src/_astro/src/game/action-fields.ts:166-172`) via `manage_workforce` (`:649-650`); the worker card prints `specialty spray_hand` (`people-desk.tsx:326-329`); no skill floor is explained |
+| Certification badges (applicator, WPS handler) | partial | partial | no | Certifications render as badges on the worker card (`people-desk.tsx:450-461`), in the certification ledger (`:1169-1207`) and in training/exam rows (`:1890-1935`); no earned/locked badge with exam details |
+| Exam fee, odds, attempts, cooldown | partial | partial | no | Fee `$60` (`src/farmbench/engine/workforce.ts:59`), base pass `0.7` scaled by skill (`:60, 1030-1040`), retry cooldown stamped to the next legal day (`:1062-1145`); attempts and retry day are shown (`people-desk.tsx:374-387, 1912-1924`); the exam chance is never shown before paying |
+| Both certificates required before a spray | partial | partial | no | Spray needs a licensed applicator (`src/farmbench/engine/safety.ts:71-83`) and pesticide handling needs the WPS handler (`:103-115`); the work-order activation refuses with `PPE_REQUIRED` and an enabling tool (`registry-work-order-activation.ts:515-530`); the refusal is a tool error, not a planner row |
+| Label card (rate, PHI, REI, plant-back, buffer) | partial | partial | no | `checkApplicationLabel` enforces wind, drift, inversion, rainfast, temperature, rate, RUP, stage, crop, plant-back, pollinator, buffer, PHI and REI (`src/farmbench/engine/application-constraints.ts:518-660`); the label is a data structure (`:675-760`); the only player surface is a generic action form |
+| Conditions card (wind, humidity, rain, window) | partial | partial | no | The field environment board shows a spray-stop status and drift code/risk/tolerance (`field-desk.tsx:1055-1125`); the Pest triage wizard prints a wind line from today's weather (`pest-triage-wizard.tsx:130-140`); no humidity, rain chance or window countdown |
+| Neighbour and pollinator card | partial | partial | no | Drift risk tool `get_drift_risk` exists (`src/farmbench/tools/registry/community.ts:1905-2000`); the hive drift exposure shows on the Apiary desk (`apiary-desk.tsx:778-804`); the triage wizard adds a bloom/hive sentence (`pest-triage-wizard.tsx:190-210`); no downwind neighbour with distance and bearing, and no notify tool exists |
+| Notify a neighbour | no | no | no | No notify tool is registered in `community.ts` (only `file_complaint` `:1616` and `respond_to_complaint` `:1772`); nothing on the Neighbours desk offers it |
+| Drift complaint with standing loss and repair | partial | partial | no | Standing debit `complaintStandingDelta` (`src/farmbench/engine/community.ts:173-210`), respond tool funds a priced mitigation (`community.ts:1772-1850`); the Neighbours desk shows complaint counts and `respond to restore standing` (`neighbours-desk.tsx:125-150, 243-274`); no complaint card naming the spray, the loss or a repair path |
+| Sprayer readiness (calibration, cleanout, compatibility) | partial | partial | no | Sprayer care card shows machines, tank residue, stored product, pollinator notices, rinsate and contamination (`sprayer-hygiene-card.tsx:1-120`); calibration status and out-of-tolerance warnings are not shown |
+| PPE checklist before Confirm | partial | partial | no | The engine requires `applicator_respirator` in stock for every spray binding (`registry-work-order-activation.ts:510-530`) and `buy_ppe` exists (`action-fields.ts:1009-1010`; `action-catalog.ts:1523-1528`); the player sees a tool refusal, not a checklist with named unchecked items |
+| Re-entry chip after spraying | no | no | no | `reentryAllowed` and the REI label are enforced (`application-constraints.ts:324-335, 641-647`); no field chip exists - the REI term appears only in the glossary (`glossary.ts:644-650`) |
+| Blocker reason on the button, not a tooltip | partial | partial | no | Action buttons carry `title={reason ?? description}` (`people-desk.tsx:469-470`; `dairy-desk.tsx:288-289`), which is a tooltip; no gate summary states the first blocker on the face |
+| Empty state for no certified spray hand | no | no | no | No spray-hand empty state exists; the generic crew message (`people-desk.tsx:520-521`) is the only text |
+| AI cockpit spray job view | no | no | no | `AIScreen` is a job launcher with log and timeline (`src/_astro/src/islands/AIScreen.tsx:1-120`); no certification, label or drift view |
 
-Legend: yes = dedicated player-facing surface; partial = reachable through a generic form, list or log; no = absent.
+Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- **The two certificates are invisible as a pair.** A hand can hold one, the order will not bind, and the UI never says which one is missing until the engine refuses (`scheduler/index.ts:340-384`).
-- **The exam is a blind bet.** Fee, pass chance, attempts left and cooldown are known to the engine and shown only afterwards.
-- **The label is a tool description.** Rate, PHI, REI, plant-back and buffer are enforced but not presented as a readable card before the form.
-- **Conditions are half-checked.** Wind is shown; humidity, rain chance, leaf wetness and the window countdown are not, and the spray window is only visible outside the game screen.
-- **No neighbour picture.** Downwind neighbours, hive distance and bearing are not shown, so `Notify` has no target or reason.
-- **Calibration is elsewhere.** The sprayer's calibration state is not in the spray flow, so `the rate will be wrong` is never warned at the right moment.
-- **No PPE step.** Nothing asks the player to confirm gear.
-- **Complaints are disconnected.** A drift complaint appears on the Neighbours desk with no link back to the pass that caused it.
+- **No spray day planner.** The pieces live apart: spray stop on the field board (`field-desk.tsx:1055-1125`), pest pressure and treatment comparison in triage (`pest-triage-wizard.tsx:250-340`), sprayer care in its own card (`sprayer-hygiene-card.tsx`), certificates on the People desk (`people-desk.tsx:1890-1935`).
+- **Certification is not a gate the player can see.** The engine refuses at activation (`safety.ts:71-115`); the planner never lists `Applicator certificate: earned` / `WPS handler: locked`.
+- **The exam is a coin toss with hidden odds.** The pass chance is computed (`workforce.ts:1030-1040`) but only the fee and attempts appear (`people-desk.tsx:374-387`).
+- **No label card.** PHI, REI, plant-back and buffer are enforced (`application-constraints.ts:518-660`) and never presented in plain words.
+- **No neighbour/pollinator card with notify.** `get_drift_risk` exists (`community.ts:1905-2000`) but the dashboard never calls it from a planner, and no notify verb exists.
+- **No re-entry chip.** REI is enforced (`application-constraints.ts:641-647`) and invisible afterwards.
+- **A complaint is a count.** The neighbours desk shows `Complaints: N on file` (`neighbours-desk.tsx:133-138`) without the spray, the standing loss or a repair action.
+- **PPE is a refusal, not a checklist.** The gate (`registry-work-order-activation.ts:510-530`) never appears as rows the player confirms.
 
 ## Proposed UX
 
-- **Crew card - Spray hands section:** each hand shows `Applicator certificate` and `WPS handler certificate` as earned or locked badges with a one-line gate (`Both are required before a spray order binds`), plus the spray duty count and fatigue.
-- **Certification row on the worker card:** locked badges open a small exam panel with fee, a chance band (`Likely` / `Uncertain` / `Long shot`), attempts left and cooldown; the result panel shows pass or fail with the fee spent and the retry day.
-- **Spray day planner (one dialog, three stacked sections on narrow screens):** Field and target -> Product and label -> Conditions and gates, with a persistent summary (`Est. cost $X - expected benefit Y`).
-- **Label card:** product, allowed rate, pre-harvest interval, re-entry interval, plant-back restriction, buffer distance and pollinator warning, each as an icon plus plain words and the unit.
-- **Conditions card:** wind speed and direction arrow with words (`from the west, toward the orchard`), humidity, rain chance, leaf wetness and a window countdown; a closed window says when it reopens.
-- **Gate summary:** rows for certification, product in stock, sprayer calibration, wind/buffer, PHI, REI, plant-back, pollinator, neighbour notification and PPE, each `Pass`, `Warning` or `Blocked` with a fix link.
-- **Neighbour and pollinator card:** nearest sensitive neighbours with distance and bearing, a downwind warning, hive markers and a `Notify` button that records the notification.
-- **Sprayer readiness:** calibration status, last cleanout and product compatibility, with `Calibrate` and `Clean out` links that open the existing forms pre-targeted.
-- **PPE checklist:** required gear with checkboxes that must be confirmed before the confirm button enables; the confirmation is recorded in the order note so it is inspectable.
-- **Drift card:** on the Neighbours desk, each complaint links to its spray record with `Respond`, `Notify next time` and `Donate as repair`.
-- **Empty state:** `No certified spray hand. Spray orders will wait.` with `Hire`, `Certify an existing hand` and `See exam requirements`.
-- **Primary flow:** a field shows pest pressure -> the planner opens -> the label card loads -> the gate summary shows `WPS handler certificate: missing` -> the player certifies the hand -> the wind row warns toward Orchard Ridge -> the player notifies them or waits -> the pass applies -> the journal records field, product, rate and hand -> a re-entry chip starts on the field.
+- **Spray day planner (three columns on wide screens):** left `Field & target` (field, pest pressure, threshold), middle `Product & label` (product picker, rate defaulted from the label with the max shown, label card with icons), right `Conditions & gates` (wind arrow with words, humidity, rain chance, leaf wetness, window countdown, gate summary).
+- **Label card:** rate, pre-harvest interval, re-entry interval, plant-back, buffer and pollinator warning, each an icon plus plain words; the same rows become the gate checklist with `pass` / `warning` / `blocked` and a fix link.
+- **Certification badges:** `Applicator certificate` and `WPS handler certificate` as earned or locked, with fee, chance, attempts left and cooldown beside `Book exam`.
+- **Conditions and neighbour card:** `Wind from the west, toward Orchard Ridge (1.2 km)`, hive markers from the Apiary desk, and `Notify` when a sensitive neighbour is downwind.
+- **PPE checklist:** explicit required rows with 44 px targets; `Confirm` stays disabled until each is checked, and the unchecked item is named in text.
+- **Sprayer readiness:** calibration status, last cleanout, product compatibility and an out-of-tolerance warning with `Calibrate`.
+- **Preview and receipt:** the confirm block keeps the label gate result, wind and buffer check, re-entry time, cost and `estimate` benefit together; after confirm the receipt stays with field, product, rate, hand, cost and `re-entry until`, plus `Spray another` and `Done`, and a re-entry chip appears on the field card.
+- **Primary flow:** pest pressure appears -> planner shows `Wind 6 mph, window open 4 h` -> both certificates green -> buffer row warns toward Orchard Ridge -> notify or wait -> PPE rows confirmed -> spray -> receipt -> re-entry chip counts down.
+- **Empty state:** `No certified spray hand. Spray orders will wait.` with `Hire` and `Certify an existing hand`.
 
 ## Data and server needs
 
-- Extend the workers projection (`src/_elysia/app/src/sessions/observation.ts:1049-1064`) with `specialty`, `certifications`, `certAttempts`, `nextAttemptDay`, `noShowProb`, `hoursUsedToday` and `dutyStatus` from `observe-views.ts:4062-4089`.
-- Type the spray work window (`today.workWindow.spray.status/code`) from `src/farmbench/engine/work-windows.ts:357-374` into `WeatherView` (`protocol.ts:1152-1166`).
-- Expose `CROP_PROTECTION_LABELS` limits (max rate, PHI, REI, plant-back, buffer, pollinator warning) through a typed label projection rather than only prose in the tool description (`field-work.ts:369-377`).
-- Project the drift risk (`get_drift_risk`, `community.ts:1864-1910`) and neighbour adjacency (`neighboursForCrop`) into the planner preview so the downwind row is exact.
-- Read machine calibration from `MachineView.calibration` (`protocol.ts:1052-1058`) and the sprayer's last cleanout from the sprayer hygiene state.
-- Surface the typed refusal codes (`LABEL_VIOLATION`, `LABEL_RATE_EXCEEDED`, `PRECONDITION_FAILED`, `REGULATORY_BLOCK`) with the violated limit and the enabling tool.
-- Link a neighbour complaint record to its originating spray work order so the drift card can offer a repair path.
+- Project the label fields (rate, max rate, PHI, REI, plant-back, buffer, pollinator flag, wind cap) for the product being planned (`application-constraints.ts:675-760`).
+- Project the drift decision with neighbour distance and bearing from `get_drift_risk` (`community.ts:1905-2000`; `field-desk.tsx:1108-1125` already reads a drift decision).
+- Publish the exam pass chance and cooldown on the certification action (`workforce.ts:1030-1145`).
+- Add a re-entry deadline to the field record after a spray and render it as a chip (`application-constraints.ts:324-335`).
+- Add a notify-neighbour tool or record so the planner's `Notify` has a real verb; none exists in `community.ts`.
+- Surface the complaint record with kind, magnitude and standing delta on the neighbour card (`community.ts:173-210`).
+- Surface sprayer calibration state from the machine record (`sprayer-hygiene-card.tsx` reads residue and storage only).
 
 ## Accessibility
 
-- The planner is keyboard-operable, with field, product and hand selectable from searchable lists.
-- Wind direction is shown as both an arrow and words (`from the west, toward the orchard`).
-- Gate rows use icon plus text (`pass`, `warning`, `blocked`).
-- Buffer distances appear in the player's chosen units with the metric value available.
-- Timers (re-entry, window countdown) are readable as text and announced at meaningful thresholds.
+- The planner is keyboard operable, with field, product and hand selectable from searchable lists; Enter advances, Escape leaves.
+- Wind direction is an arrow and words (`from the west, toward the orchard`).
+- Gate rows use icon plus text (`pass`, `warning`, `blocked`), never colour alone.
+- Buffer distances show in the player's units with the metric value beside them.
+- Timers (re-entry, window countdown) are text and announced at meaningful thresholds.
 - Reduced motion disables the wind arrow animation; the direction label remains.
 - Dialogs trap focus and return it; the confirm button is reachable before any destructive step.
+- At 360 px the three columns become one with no horizontal overflow, and PPE checkboxes stay 44 px.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows pests damage crops and that spraying has rules.
-- **Likely misconception:** a certified hand and a calm day are enough. The label sets the rate and the intervals, wind and hives decide the buffer, and an uncalibrated sprayer applies the wrong rate.
+- **Likely misconception:** a certified hand and a calm day are enough. The label sets the rate and intervals, wind and hives decide the buffer, and an uncalibrated sprayer applies the wrong rate (`application-constraints.ts:518-660`; `sprayer-hygiene-card.tsx`).
 - **First success:** certify a hand and send one compliant spray with the label gate, buffer and PPE all green.
 - **Teaching order:** the label card, the conditions card, certification, the neighbour check, then cleanout and calibration.
 - **Safe practice:** the first spray is a small field in a light wind with no sensitive neighbour, and the tutorial label card is simplified.
 
 ## Usability risks
 
-- **Spraying with one certificate** - prevention: the badges show earned or locked and the order will not bind; recovery: `Book exam` or choose another hand.
+- **Spraying with one certificate** - prevention: badges show earned or locked and the order will not bind; recovery: `Book exam` or choose another hand.
 - **Ignoring wind toward a neighbour** - prevention: the conditions card shows the arrow and the downwind neighbour with distance; recovery: `Notify` or wait for the window.
-- **Spraying out of calibration** - prevention: the sprayer readiness card warns that the rate will be wrong; recovery: calibrate before confirm.
-- **Losing a drift complaint in a log** - prevention: the complaint appears on the neighbour card with the standing loss; recovery: Respond or Donate as repair.
-- **Reading the exam as a coin toss** - prevention: the pass chance is shown as a band with the skill that raises it; recovery: the retry day and attempts left are posted after a failure.
+- **Spraying out of calibration** - prevention: the readiness card warns the rate will be wrong; recovery: calibrate before confirm.
+- **Losing a drift complaint in a log** - prevention: the complaint appears on the neighbour card with the standing loss; recovery: respond or donate as repair.
+- **A disabled `Spray` whose only reason is a title tooltip** - prevention: the gate summary states the first blocker in text with a fix link; recovery: the link jumps to the failing row.
+- **The expected benefit dressed as settled** - prevention: benefit is labelled `estimate` and kept apart from the settled delta; recovery: the receipt shows the settled pressure change.
 
 ## Emotional experience and pacing
 
-- **Before:** responsibility with the sprayer loaded and the field waiting.
-- **During:** focused gate-checking, with a real choice about the window.
+- **Before:** responsibility with the sprayer loaded.
+- **During:** focused gate checking, with a real choice about the window.
 - **After:** satisfaction at a clean pass; accountability when drift happens.
 - **Peak and ending:** applying the spray with no complaint is the peak; the neighbour standing history is the ending. Remove the feeling that exams are a coin toss.
 
@@ -107,12 +112,12 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 
 - **Certification earned** (level 2): the badge fills on the worker card with the exam result; reduced motion: instant badge; sound: none.
 - **Spray applied** (level 2): the field pressure drops and the re-entry chip starts; reduced motion: instant values; sound: sprayer hum, opt-in.
-- **Window opens** (level 1): the spray day card shows the open window and the countdown; reduced motion: same; sound: none.
+- **Window opens** (level 1): the spray day card shows the open window and countdown; reduced motion: same; sound: none.
 
 ## Open questions
 
 - Do students understand the difference between the applicator and handler certificates?
-- Is the wind arrow enough to plan, or do they need a wind forecast for tomorrow?
+- Is the wind arrow enough to plan, or do they need tomorrow's wind forecast?
 - Should a drift complaint be repairable with a donation, or does that feel like buying forgiveness?
 
 ## Acceptance criteria
@@ -123,27 +128,15 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - [ ] Wind, neighbours, hives and calibration are visible before the player confirms.
 - [ ] A drift event produces a visible complaint and a repair path, not a log line.
 - [ ] A refused spray consumes no chemical and mints no crop quality.
-- [ ] Exam cost, attempts, cooldown and result are all shown.
-- [ ] The result is visible in the journal/inbox and inspectable.
+- [ ] Exam cost, attempts, cooldown, chance and result are all shown.
+- [ ] Rate and buffer are bounded, unit-labelled and defaulted from the label; PPE must be confirmed before `Confirm`, with the unchecked item named.
+- [ ] The expected benefit is labelled `estimate`, and the spray receipt shows the settled pressure delta and the re-entry chip.
+- [ ] A blocked spray never sits behind a disabled button without its reason and fix link on the face.
+- [ ] The planner is axe clean, keyboard complete with focus trapped and returned, and overflow-free at 360 px.
+- [ ] A test names the behaviour: one certificate blocks the order, wind toward a neighbour requires notify or wait, and a refused spray consumes no chemical.
 
 ## Core dependencies (out of scope)
 
-- Exam odds, drift risk math, weather windows, label enforcement points, calibration effects and standing deltas live in the engine; the UX presents the gates and outcomes.
-- The exact certification catalog and which operations require each certificate are engine data; the UX reads and explains them.
+- Exam odds, drift-risk math, weather windows, label enforcement points, calibration effects and standing deltas are engine rules; the UX presents the gates and outcomes (`workforce.ts:1030-1145`; `application-constraints.ts:518-660`; `community.ts:173-210`).
+- The exact certification catalog and which operations require each certificate are engine data; the UX reads and explains them (`safety.ts:71-115`).
 - Off-duty life is not simulated; there is no housing or family screen for the spray hand.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
-  - crew readiness + worker cards
-- **Still open** (this report's own Gaps):
-  - **The two certificates are invisible as a pair.** A hand can hold one, the order will not bind, and the UI never says which one is missing until the engine refuses (`scheduler/index.ts:340-384`). - still open
-  - **The exam is a blind bet.** Fee, pass chance, attempts left and cooldown are known to the engine and shown only afterwards. - still open
-  - **The label is a tool description.** Rate, PHI, REI, plant-back and buffer are enforced but not presented as a readable card before the form. - still open
-  - **Conditions are half-checked.** Wind is shown; humidity, rain chance, leaf wetness and the window countdown are not, and the spray window is only visible outside the game screen. - still open
-  - **No neighbour picture.** Downwind neighbours, hive distance and bearing are not shown, so `Notify` has no target or reason. - still open
-  - **Calibration is elsewhere.** The sprayer's calibration state is not in the spray flow, so `the rate will be wrong` is never warned at the right moment. - still open
-  - **No PPE step.** Nothing asks the player to confirm gear. - still open
-  - **Complaints are disconnected.** A drift complaint appears on the Neighbours desk with no link back to the pass that caused it. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

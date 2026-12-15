@@ -46,6 +46,8 @@ You are not chasing the biggest yield - you are the farmer who is still standing
 | Claim disaster aid / apply for a grant | Claims tray > Aid | Program, documents | Creates an application and its receivable timeline |
 | Pay the next obligation | Payable wall | Item | Clears the item and posts cash once |
 
+- Crop, policy, field, asset and program fields are pickers with the relevant context beside the name ("Corn 2026 - 240 ac insured", "Machine shed - $40,000"), never typed ids; acreage is a bounded whole number defaulted to the field's planted acres, policy options are bounded by the catalog band, and the evidence upload is a dated document list with each required item's picker - not a free-text box. Claim amounts are always read from the engine with a $ unit and tabular figures; no field lets the player type a price.
+
 ## Screens and panels
 
 - **Solvency header:** cash, NAV, next payable with days, coverage summary (policies, premiums due), open incidents, and a one-line "you are covered until X" statement.
@@ -63,6 +65,8 @@ You are not chasing the biggest yield - you are the farmer who is still standing
 - **After commitment:** policy card updated, payable cleared, incident stage changed, claim reference with a status, indemnity or denial posted with a code and a journal line in plain language.
 - **Warnings:** policy lapse in N days, claim notice window closing, unmitigated incident deadline, payable overdue, storage of an aid payment as a receivable not cash.
 - **Never hide:** that a claim is not a payment, that an indemnity is an engine estimate until settled, that an appeal may take time, or that a policy has lapsed.
+- **In-dialog receipt:** enrolling a policy, responding to an incident and filing a claim each end on a receipt stage inside the dialog - coverage dates, the incident stage, the claim reference and status - with "Do another" or "Back to the desk", instead of closing to a toast.
+- **Deal visible before commitment:** the premium dialog shows premium, subsidy, net cost, deadline and cash before -> after; the claim dialog shows readiness, missing documents and the estimated amount labelled estimate in the same order the settlement will use.
 
 ## Progression and unlocks
 
@@ -93,6 +97,7 @@ You are not chasing the biggest yield - you are the farmer who is still standing
 - Countdowns are text as well as visual; reduced motion turns off pulsing deadlines.
 - The weather strip has a text summary; charts have table toggles.
 - 8th-grade copy; "APH", "prevented planting", "coinsurance", "indemnity" and "appeal" are explained on first use.
+- At 360 px the Coverage board, Payable wall, Incident card and Claims tray stack in one column and the payable wall's horizon list wraps each item to amount and due date lines with no horizontal overflow; every row action is a 44 px target, and the desk is axe-clean (no serious/critical violations) with the claim status stages' accessible names matching their visible words.
 
 ## Player mental model and learnability
 
@@ -108,6 +113,8 @@ You are not chasing the biggest yield - you are the farmer who is still standing
 - **A filed claim is read as money coming** - prevention: every claim row shows status and "estimate" until it is paid; recovery: the settlement entry reconciles the amount actually posted.
 - **An incident deadline is missed because it was a toast** - prevention: an open incident is a persistent card with a countdown, never a disappearing toast; recovery: the escalation is shown with its cost and what can still be done.
 - **Aid is counted as cash before it arrives** - prevention: the aid receivable is shown in a separate bucket, not in cash; recovery: the receivable clears visibly when paid.
+- **A claim action is disabled with an invisible reason** - prevention: a greyed File claim button shows "Acreage report missing" or "Adjuster hold - 5 days" in the row; recovery: the missing-item list links each document's producer.
+- **A missing expected amount reads as $0** - prevention: when the engine has no estimate the claim row says "amount not published", never $0.00; recovery: the settlement entry fills it once posted.
 
 ## Emotional experience and pacing
 
@@ -141,6 +148,11 @@ You are not chasing the biggest yield - you are the farmer who is still standing
 - [ ] Aid and indemnity receivables are separate from cash until posted.
 - [ ] The payable wall shows every obligation with its date, and no high-severity item is truncated away.
 - [ ] The season recap separates premiums, indemnities, aid, incident costs and net insurance result.
+- [ ] No raw tool name, JSON or policy/field/claim id appears on the desk; policy, field and asset pickers show human names with their context.
+- [ ] Acreage is bounded and defaulted to planted acres; every money figure is unit-labelled ($) with tabular figures; a missing estimate says "not published", never $0.
+- [ ] The premium and claim dialogs show current state (coverage dates, readiness, hold) next to the choice and the full deal before commitment.
+- [ ] Enroll, incident and claim dialogs end in an in-dialog receipt, and the Finance desk is reachable at 360 px with no horizontal overflow and axe-clean.
+- [ ] A test names the behaviour: a claim row's status stage and estimate-versus-paid marker, and the persistent incident countdown card.
 
 ## Core dependencies (out of scope)
 

@@ -894,12 +894,9 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
           }
           return reserveProcessorSlot(state, input, reserveBuyer, reserveSlot);
         }
-        // Settlement consumes a real inventory lot: uncapped caller quantities
-        // mint cash from nothing. The base price is the engine market price
-        // for the lot's crop; caller price marks are accepted for
-        // compatibility but never used (no counterparty/OTC path exists —
-        // any future off-market settlement needs a contract record and a
-        // published band).
+        // Settlement consumes a real inventory lot: uncapped caller quantities mint
+        // cash from nothing. Base price is the engine market price; caller price marks
+        // are never used (no OTC path; off-market settlement needs a contract record and published band).
         if (lotId === undefined) {
           return {
             state,
@@ -1164,11 +1161,9 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
             ? specialtyIdentityFailures(gates)
             : [];
         if (usesPersistedGates && gates !== undefined && !gates.allMet) {
-          // CAN-16: an identity-failed specialty-oil canola lot has one real
-          // diversion outlet — crushed/feed at the published failed-lot
-          // haircut. The commodity quote comes from state, never the caller;
-          // without an explicit diversion the gates still fail closed and the
-          // lot keeps its id. Severe-moisture and lien gates already ran above.
+          // CAN-16: an identity-failed specialty-oil canola lot has one diversion
+          // outlet, crushed/feed at the published failed-lot haircut. The quote is
+          // state-derived, never caller; without a diversion the gates fail closed and the lot keeps its id.
           if (
             input['diversion'] === 'feed' &&
             programmeId === 'canola_oil' &&
@@ -1393,11 +1388,9 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
           lot,
           quantity,
         );
-        // The premium-bearing IP settlement is what actually posts to cash,
-        // not the flat commodity amount that was previously only reported.
-        // Shortfall is priced from the committed quantity recorded at signing,
-        // never from a caller discount. A recurring florist delivery that falls
-        // short reduces payable cash by the published per-bunch charge.
+        // The premium-bearing IP settlement, not the flat commodity amount, posts to
+        // cash. Shortfall prices from the committed quantity recorded at signing, never
+        // a caller discount; a short florist delivery cuts cash by the per-bunch charge.
         const shortfallUnits =
           contract?.committedQuantity === undefined
             ? 0
@@ -1415,11 +1408,9 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
           0,
           ipBaseCents - oversupplyDiscountCents - shortfallPenaltyCents,
         );
-        // Malting-barley contract wiring: the published 9-12.5% protein band,
-        // moisture and germination decide premium vs feed fallback; a claim
-        // without spec is rejected instead of paid as malting. Only a persisted
-        // signed malting-barley contract selects this branch: a caller
-        // `malting` flag or `contractKind` label is echoed as ignored.
+        // Malting-barley contract wiring: the published 9-12.5% protein band, moisture
+        // and germination decide premium vs feed fallback; a claim without spec is
+        // rejected. Only a persisted signed contract selects this branch; caller labels are ignored.
         const wantsMalting =
           contract !== undefined && contract.programmeId === 'malting_barley';
         if (

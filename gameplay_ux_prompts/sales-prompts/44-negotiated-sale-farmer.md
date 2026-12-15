@@ -42,6 +42,9 @@ Sit across from a buyer, make your case, read their counters, and close a deal a
 | Settle sale | Deal summary | Delivery day, payment terms | Posts cash or a receivable at the agreed price |
 | View buyer profile | Buyer card | - | Standing, history, preferences, reliability |
 
+- The offer price is a bounded currency-per-unit field (minimum 0, maximum a sane ceiling, step by the unit's smallest increment, default the low end of the suggested range) with the unit chip and the effective total beside it as it changes; the buyer and lot are pickers showing name, standing and lot quantity - never a buyer id.
+- Delivery day is picked from the days the buyer accepts, and payment terms are a read-only derived field with "cash" or "receivable on day N" spelled out.
+
 ## Screens and panels
 
 - **Buyer card:** name, portrait, standing stars, preferred goods, past deals, and a "what this buyer values" line (quality, volume, on-time delivery).
@@ -59,6 +62,8 @@ Sit across from a buyer, make your case, read their counters, and close a deal a
 - **After settlement:** a journal line with the agreed price and the market reference, so the player can see whether they did well.
 - **Warnings:** "This offer is far outside what this buyer has paid before", "A receivable from this buyer depends on their standing".
 - **Never hide:** the payment terms, the risk of a buyer receivable, or the fact that a lowball may end the conversation.
+- **In-dialog receipt:** the settlement ends on a ticket stage inside the dialog - agreed price, quantity, net, payment method, delivery day and the market reference beside the agreed price - with "Negotiate another" and "Done"; the ticket does not close into a journal line alone.
+- **Deal visible before commitment:** the deal summary shows the agreed price, the quantity, the total, the delivery day and the payment terms (cash or receivable with its day) in one block, and Settle stays disabled until both sides agree; the range band is labelled "typical range for this lot", never a buyer limit.
 
 ## Progression and unlocks
 
@@ -87,6 +92,9 @@ Sit across from a buyer, make your case, read their counters, and close a deal a
 - Numbers show units and tabular figures; the range is described in words as well as drawn.
 - Reduced motion removes the message slide-in; new counters appear instantly.
 - The conversation is a semantic list that screen readers can follow in order.
+- Keyboard path: the buyer card, offer field, round list, Hold, Accept, Walk away and Settle are reachable by Tab in order; Escape closes the negotiation with a discard guard (or confirms a walk-away) and returns focus to the buyer card.
+- At 360 px the two-column conversation becomes a single ordered transcript with your offers and the buyer's counters labelled by name, the price axis falls back to its text list, and there is no horizontal overflow.
+- Axe reports no serious or critical violations with the negotiation room open; the offer field's accessible name includes the unit ("Offer price per bushel"), and the conversation entries name the speaker and the round.
 
 ## Player mental model and learnability
 
@@ -102,6 +110,10 @@ Sit across from a buyer, make your case, read their counters, and close a deal a
 - **Typing an agreed price** - prevention: the confirm button is disabled until both sides agree and no price field is editable; recovery: settlement pays only the engine-derived agreed price.
 - **Missing the payment terms** - prevention: terms (cash or receivable) are in the deal summary before confirm; recovery: the settlement ticket repeats them with the buyer link.
 - **Reading a lowball counter as final** - prevention: hints say when the buyer barely moved; recovery: hold, counter or walk away with the standing effect shown.
+- **An offer rejected with no visible reason** - prevention: the rejection names the band and offers a nearby valid number; recovery: the field suggests the closest acceptable range without ending the session.
+- **The agreed price read as payable immediately** - prevention: the deal summary states cash or receivable with its day before Settle; recovery: the ticket repeats the payment method and the buyer link.
+- **The range band read as the buyer's maximum** - prevention: it is labelled "typical range", with the reservation explicitly hidden; recovery: the negotiation hints explain each counter.
+- **The settle button looking broken because it is disabled** - prevention: "Settle" is paired with "waiting for the buyer to accept"; recovery: Accept a counter enables it in the same place.
 
 ## Emotional experience and pacing
 
@@ -133,6 +145,12 @@ Sit across from a buyer, make your case, read their counters, and close a deal a
 - [ ] Payment terms (cash versus receivable) are shown before the deal is confirmed.
 - [ ] A walk-away ends the session cleanly and leaves the buyer available later.
 - [ ] The settlement ticket reconciles to the deal summary.
+- [ ] No raw tool name, JSON or buyer id appears on the buyer card, negotiation room or ticket; the buyer is named and the lot is named by product and quantity.
+- [ ] The offer field is bounded, unit-labelled and defaulted inside the range, and shows the effective total beside the per-unit price.
+- [ ] The range is labelled "typical range", and no screen ever shows the buyer's exact reservation.
+- [ ] The deal summary shows price, quantity, total, delivery day and payment terms before Settle is enabled.
+- [ ] The settlement ends on an in-dialog ticket that reconciles to the agreed price and shows the market reference.
+- [ ] A test names the no-typed-price rule: settlement posts only the engine-derived agreed price, never a player-entered value.
 
 ## Core dependencies (out of scope)
 

@@ -4,99 +4,101 @@
 
 ## Verdict
 
-**Partially supported** - the Money desk now shows a credit-line panel, covenant and collateral tables, obligations and deadline badges, and draw/repay are quick actions with dry-run previews, but the rate build, standing, next payment, emergency cap and a draw-cost preview are still missing, so the line reads as a number, not a relationship.
+**Partially supported** - the Money desk shows the line's limit, drawn balance, available credit and utilisation, the lender shelf, pledged lots, a covenant table and the deadline rail, and draw/repay are real tools with dry-run previews; but no surface shows the rate built from prime and standing, the day-275 renewal, or a next payment, and the draw is a generic cents form with no fee or cash-flow preview and a receipt that drops the numbers.
 
 ## What the prompt asks for
 
-- The line as a tool: what it is, what it costs, when it must be repaid or renewed.
-- Pricing from prime plus standing, never from a number the player types.
+- The line understandable as a tool: what it is, what it costs, when it must be repaid or renewed.
+- Pricing taught as prime plus standing, never a number the player types.
 - Deadlines, covenants and collateral visible before they bite.
-- Reputation as an asset that changes terms.
+- Reputation shown as an asset that changes terms.
 - Every draw, payment and fee exact and reconcilable.
 - A missed deadline or covenant breach recoverable, not a dead end.
-- Finance card with balance, limit, available credit, rate, next payment, days to deadline, covenant status and a balance chart.
-- Credit dashboard with prime (8.0%), standing tier, the rate build, collateral list and the $5,000 emergency micro cap.
-- Draw dialog with integer dollars, fee preview, interest preview and cash-flow effect.
-- Covenant tracker with threshold, current value, pass/watch/breach and check day 306.
-- Reputation panel and inbox notices.
-- AI-cockpit trace of the credit decision inputs, draw, use of funds and repayment.
-- Accessibility: keyboard amount and confirm, text+chart rate summary, units, icon+text deadline, reduced motion, screen-reader labels.
+- Guided Farm: a Finance card, a "Draw working capital" chore, Inbox notices, a deadline rail, a suggestion when cash is tight.
+- Manual: open, draw, repay, inspect terms, credit dashboard, ledger.
+- AI cockpit: a trace of the decision inputs, draw, use of funds and repayment.
+- A draw preview with rate, fee, interest and cash-flow effect, a receipt in the dialog, and a confirm button that carries the amount.
+- A horizon guard when a draw would settle after the run ends.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Line card: balance, limit, available, utilisation | yes | yes | no | "Credit line" panel with a derived utilisation gauge and four figures (`finance-desk.tsx:538-578`); `creditLine` reads a record or falls back to `finance.operatingLineCents` (`finance-plan.ts:212-236`, `finance-desk.tsx:286-295`) |
-| Current rate and next payment | no | no | no | `FinanceView` carries only cash, debt, operating line and NAV (`protocol.ts:629-634`); no rate or payment is projected |
-| Rate build from prime + standing, read-only | no | no | no | Prime is an engine constant (`credit.ts:783`) and standing is a term factor (`credit.ts:777-780`); neither reaches the UI, and no rate field is ever rendered |
-| Draw dialog with fee/interest/cash-flow preview | partial | partial | no | `borrow_operating_line` is a quick action (`finance-desk.tsx:1047-1070`); the finance domain is dry-runnable (`registry.ts:218-230`) but the draw returns no rate or fee (`registry/finance.ts:452-469`) |
-| Covenant tracker before breach | partial | partial | no | Covenants table with threshold, actual, derived status and days left (`finance-desk.tsx:1248-1311`, `finance-plan.ts:320-355`), but the record must carry the check day and `nextCovenantCheckDay` is not projected |
-| Collateral list | yes | yes | no | Collateral table with value, lien and ratio gauge (`finance-desk.tsx:1172-1246`); borrowing base panel (`finance-desk.tsx:581-674`) |
-| Reputation panel | no | no | no | `reputation` is in `SKIP_KEYS`, so it is not even in Records (`sessions/records.ts:17-27`) |
-| Days to deadline and deadline urgency | partial | partial | no | Obligations panel sorts deadlines and badges ≤7 days (`finance-desk.tsx:1020-1045`); deadline rail in Play (`PlayScreen.tsx` `DeadlineList`) |
-| Emergency micro up to $5,000 with cap shown | partial | partial | no | `request_emergency_micro` exists (`registry/finance.ts:517`) with a $500,000 cap (`credit.ts:94`), but the cap and the distress gate are not shown anywhere |
-| Repay / renew | partial | partial | no | `repay_operating_line` (`registry/finance.ts:476`); renewal is another credit request, with no status card |
-| Ledger reconciliation of draws/payments/fees | no | partial | no | NAV breakdown and selected-record receipt (`finance-desk.tsx:773-806`, `960-1018`); no line-specific ledger with a running balance |
-| Balance-over-season chart | no | no | no | Only gauges; no sparkline or history series |
-| AI trace of decision, draw, use and repayment | no | no | no | Trace groups tool calls by round and domain (`decision-trace.ts:166-241`) |
+| Line visible with balance, limit, available and utilisation | yes | yes | no | `Credit line` panel `finance-desk.tsx:1176-1216`; header chip `:1114-1119`; KPI `office-dialog.tsx:331` |
+| Rate built from prime and standing, read-only | no | partial | no | Prime 8.0% and spreads A 2.5 / B 4.0 / C 6.0 (`credit.ts:87-91`, `:916`); standing factor `credit.ts:910-913`; published only by `get_credit_status` (`finance.ts:1416-1436`, `:1462-1466`) and not rendered |
+| Draw with bounded amount and preview | partial | partial | no | Curated `Draw on the operating line` (`action-catalog.ts:1389-1394`); generic cents field with a money hint (`action-inputs.tsx:537-539`, `:594-596`); no slider past a 1,000 span (`:597-610`) |
+| Repay with preview | partial | partial | no | `Repay the operating line` (`action-catalog.ts:1396-1401`); the tool returns requested/paid/outstanding (`finance.ts:500-516`) but the receipt keeps only cents lines |
+| Renewal or due day before it bites | no | no | no | `OPERATING_LINE_DUE_DAY = 275` (`lender.ts:44`); the desk shows no due day, and no frontend file mentions 275 |
+| Covenants visible before a breach | partial | partial | no | Covenant table with threshold, actual, status, days left (`finance-desk.tsx:1954-2017`); status is derived heuristically (`finance-plan.ts:276-317`) |
+| Collateral and lien gate | yes | yes | no | Borrowing base panel (`finance-desk.tsx:1244-1337`); collateral table `:1877-1952`; lender shelf pledged lots `:239-351` |
+| Reputation changes terms | partial | partial | no | Standing factor is computed (`credit.ts:910-913`) but no panel shows score, tier or multiplier |
+| Exact, reconcilable settlement | partial | partial | no | Ledger and NAV breakdown (`finance-desk.tsx:1436-1469`); draw/repay receipt has no new balance or next payment |
+| Recoverable breach or missed deadline | partial | partial | no | Covenant status and days left (`finance-desk.tsx:2008-2010`); no cure action is offered beside a breach row |
+| Specific refusals with a next step | partial | partial | no | Engine codes are mapped in `language.ts:222-232`; the disabled button carries a reason in its title only (`finance-desk.tsx:1753-1776`) |
+| AI replay of the credit decision | no | no | partial | Finance tools have no trace domain (`decision-trace.ts:5-99`); transcript lists tool names only (`RunDetail.tsx:668-670`) |
 
-Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
+Legend: yes = the mode exposes the task end to end; partial = data or a generic form exists but the player-facing step is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- No rate anywhere: the line has a lender-set rate built from prime and standing (`credit.ts:769-783`) but the desk shows only limit, drawn and utilisation (`finance-desk.tsx:538-578`).
-- Standing is invisible by construction: `records.ts:17-27` skips `reputation`, so the asset that changes terms cannot be inspected, let alone connected to the rate.
-- The draw is blind: the confirmation shows the generic form, and the tool's result carries only `amountCents`, `consentRequested`, `consentGranted` and `limitCents` (`registry/finance.ts:452-469`). No fee, interest or next payment.
-- The draw silently marks the `no_new_debt` covenant unless lender consent is granted (`registry/finance.ts:414-450`); a player can trigger a covenant consequence from a form that never mentions it.
-- There is no next payment or line deadline on the line card; obligations are generic deadlines (`finance-desk.tsx:1020-1045`).
-- Covenant status is derived from whatever fields the record happens to carry (`finance-plan.ts:276-355`); the published thresholds and the day-306 check (`lender.ts:89-98`) are not guaranteed to appear, and the 7-day cure window (`lender.ts:98-102`) is never explained.
-- The emergency micro-loan is a raw tool entry with a cap (`credit.ts:94`) and a distress gate (`credit.ts:138-142`) that the player cannot see before opening it.
-- No line ledger: draws, payments and fees cannot be reconciled to a running balance in one place.
-- The balance chart in the prompt has no data source in `FinanceView` (`protocol.ts:629-634`).
+- **The rate is invisible.** Prime, spread and standing are all computed (`credit.ts:87-91`, `:910-916`), and `get_credit_status` publishes `primePct`, `rateBps`, `lenderStandingScore` and `lenderStandingFactor` (`finance.ts:1416-1466`), but the Money desk shows no rate at all. The emergency card, by contrast, shows its period rate and annual equivalent (`finance-desk.tsx:459-473`).
+- **The renewal day is absent.** `OPERATING_LINE_DUE_DAY = 275` (`lender.ts:44`) is never shown; the nearest-deadline chip (`finance-desk.tsx:1124-1126`) only helps if the engine emits a deadline record.
+- **The draw is a cents form.** `borrow_operating_line` is a curated action with no suggested amount (`action-catalog.ts:1389-1394`), so the field opens empty; there is no integer-dollar field, no "draw the gap" default and no slider for a realistic draw.
+- **No fee or interest preview.** The draw sheet does not show the rate, a fee, interest to the next payment, cash before → after or days to deadline; the dry run only returns the engine envelope.
+- **`consent` is hidden.** The tool accepts `consent: true` to request lender consent (`finance.ts:371-373`, `:430-470`), but no control surfaces it or explains when consent is granted.
+- **The receipt drops the useful numbers.** The receipt renders at most four numeric `*Cents` details (`action-dialog.tsx:905-910`); rates in bps, consent flags, limits and new balances never appear.
+- **Covenant status is guessed client-side.** The table admits it: "Status is derived from the reported test and direction unless the record states one" (`finance-desk.tsx:1960-1963`). A heuristic pass/watch/breach badge can disagree with the engine's own covenant check (`lender.ts:439-520`).
+- **No cure path.** A breach row shows a badge and days left but no one-click pay-down or substitute-collateral action; the promised recovery is missing.
+- **No reputation panel.** Score, tier and multiplier are nowhere shown, so the player cannot see that on-time payments improved terms.
+- **No balance chart.** The Finance card asks for balance over the season; the desk renders a calendar strip (`finance-desk.tsx:1779-1793`) but no line history.
+- **The Inbox leaks tool names.** Entries show the raw `entry.tool` badge (`journal-panel.tsx:409`), so a draw reads `borrow_operating_line`.
+- **No AI credit domain.** `borrow_operating_line`, `repay_operating_line` and `refinance_loan` fall to `other` (`decision-trace.ts:99-100`), so the cockpit cannot show the decision inputs or use of funds.
 
 ## Proposed UX
 
-- **Operating line card** at the top of the Money desk: `Balance $12,000 of $25,000 · available $13,000`, rate `9.2%`, `Next payment $1,120 on day 214`, `12 days to renewal`, a covenant chip (`ok` / `watch` / `breach`) and a small season sparkline with a text summary.
-- **Terms drawer (read-only)**: `Prime 8.0% + spread 1.0% × standing 1.02 = 9.2%`, the standing tier (`Good · multiplier 0.98`), fees and deadlines, with a one-line plain explanation: "The lender sets the rate; you cannot type it."
-- **Draw dialog**: integer-dollar field with step buttons, available credit, `Fee $0 · interest to next payment $84`, cash before/after and days of runway, and a covenant line: `This draw counts as new debt under the no_new_debt covenant unless lender consent is granted`. Confirm restates the amount.
-- **Covenant tracker**: each covenant with threshold, current value, status and `Check day 306 · cure window 7 days`, plus a plain sentence for a breach.
-- **Reputation panel**: `Lender standing · Good · rate multiplier 0.98`, with a short "what moves it" line.
-- **Emergency card**: `Emergency micro-loan · up to $5,000 · 8% per 10 days`, disabled with a reason unless distressed.
-- **Ledger tab** filtered to line draws, payments and interest, with a running balance that ties to `Balance`.
-- **Primary flow:** notice a cash need → open the line card → read the rate build → draw a small amount → see the preview → confirm → read the receipt → repay before the deadline.
-- **Mode labels:** terms explained by the accountant read `Human + advisor`; the draw and repayment read `Human`; the cockpit replay reads `AI`.
+- **Operating line card**: drawn / limit with a bar, available credit, the all-in rate with its build (`8.0% prime + 2.5% spread · standing B`), next payment estimate, renewal day 275 with days left, and covenant chips (pass / watch / breach).
+- **Terms drawer**: prime, spread by rating, standing score and multiplier, fees, renewal day, and the collateral behind the limit.
+- **Draw sheet**: a whole-dollar field synced to a slider (max = available credit), quick values `Cover the gap`, `Half`, `All`, fee and interest to next payment, cash before → after, and a confirm button reading `Draw $12,000`.
+- **Repay sheet**: amount, principal vs interest, cash after, interest saved, and `Repay in full`.
+- **Covenant row**: threshold, actual, status from the engine, days left, and a `Cure` action that opens pay-down or collateral substitution.
+- **Renewal beat**: at 7 days the card turns amber, at 1 day red, each with the amount due and one action.
+- **Primary flow:** notice tight cash -> open the line -> read rate and renewal -> draw with the gap pre-filled -> see cash arrive -> monitor covenant chips -> repay or renew -> read the interest line.
+- **Mode labels**: a manual draw `Human`; an AI-planned draw `AI-assisted`; a replay `AI`.
+- **Never**: a rate field. Terms are read-only from the lender.
 
 ## Data and server needs
 
-- Extend `FinanceView` (`protocol.ts:629-634`) with line limit, drawn, available, rate, spread, standing tier and multiplier, next payment day/amount, renewal day, covenant thresholds/values, check day and emergency cap.
-- Stop skipping `reputation` in the player-facing records projection or add a dedicated view (`sessions/records.ts:17-27`); keep hidden scoring internals out.
-- Add structured `details` to the draw result: amount, rate, fee, next payment and covenant consequence (`registry/finance.ts:452-469`).
-- Return the rate build and next payment from the draw preview so the dialog is not guessing; the dry run already isolates state (`tools/dry-run.ts:28-60`).
-- Keep lender terms authoritative and read-only; reject caller-supplied rate/rating args and echo them in `ignoredArgs` (`registry/finance-credit.ts:238-252`).
-- Project the emergency cap, period rate and distress reason (`credit.ts:94-142`) into the tool metadata.
+- Publish the operating-line rate build and standing on the turn context: prime, spread, all-in bps, standing score and multiplier. `get_credit_status` already computes them (`finance.ts:1416-1466`).
+- Put `OPERATING_LINE_DUE_DAY` (275), the persisted line limit and rollover day in the finance desk slice; `get_credit_status` returns `operatingLine.rolloverDay` (`finance.ts:1446-1452`) but `FinanceDeskView` carries only four amounts (`protocol.ts:1633-1639`).
+- Return draw preview details: fee, interest to next payment, cash before/after, available after, days to renewal and the consent outcome.
+- Return repay preview details: principal, interest, cash after and outstanding after.
+- Surface engine covenant results rather than re-deriving status in the client (`lender.ts:439-520`).
+- Add a finance domain to the decision trace and a typed credit section to the run report.
 
 ## Accessibility
 
-- Keyboard: amount field with arrow steps, confirm dialog, repayment; focus trapped in the dialog and restored on close.
-- Rate and balance have a text summary beside any chart; units $, %, days.
-- Deadline status is icon plus text (`12d · due`, `overdue 2d`), never colour alone.
-- Covenant table has a caption and header cells; the sparkline has an accessible table equivalent.
-- Reduced motion: the draw number updates without a count-up, or the count-up is skippable.
+- Keyboard: amount field, slider, confirm, repay and the covenant table are reachable in order.
+- Rate and balance have a text summary; the balance bar is not the only encoding.
+- Units: $, %, days.
+- Deadline status is icon plus text, never colour alone.
+- Reduced motion on any chart; the balance chart collapses to text at 360 px.
+- Screen-reader labels on the balance bar and the covenant table; the amount slider has a 44 px thumb and no horizontal scroll.
+- The draw dialog's accessible name carries the same amount shown on the confirm button.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student understands cash, debt and interest at a basic level, and that a lender sets terms.
-- **Likely misconception:** the interest rate is something the player enters, or available credit is profit. The rate is read-only from prime plus standing, and every draw adds debt.
-- **First success:** inspect the terms, draw a small amount, see the cash arrive and read the next payment.
-- **Teaching order:** what the line is → the rate build → draw and repay → covenant and deadline → standing.
-- **Safe practice:** a small draw in practice mode with the repay button visible and the credit terms explained in plain language.
+- **Likely misconception:** the interest rate is something the player enters. The rate is read-only and built from prime plus standing, and the UI must never offer a rate field.
+- **First success:** inspect terms, draw a small amount, see the cash arrive, and read the next payment.
+- **Teaching order:** what the line is -> rate from prime and standing -> draw and repay -> covenant and renewal -> reputation.
+- **Safe practice:** a small draw in practice mode with a visible repay button, while the card explains each term in plain language.
 
 ## Usability risks
 
-- **Fractional or accidental large draw** - prevention: whole-dollar steps, typed amount and a confirmation that restates it; recovery: repay immediately with the fee shown.
-- **Covenant breach discovered at the check day** - prevention: the tracker shows threshold, value and days left on the card; recovery: the breach card lists the gap and a one-click cure path.
-- **Missed payment buried in the inbox** - prevention: the deadline rail and line card show amber ≤7 / red ≤1 with the amount; recovery: pay from the notice.
-- **Trust risk: mistaking available credit for profit** - prevention: balance, limit and NAV sit together with the interest cost, and the rate is labelled as the lender's settled term; recovery: the ledger reconciles every draw.
+- **A fractional or accidental large draw** - prevention: whole-dollar steps, a typed field and a confirmation that restates the amount; recovery: repay immediately with the fee shown.
+- **Discovering a covenant breach at the check day** - prevention: the covenant chip, days left and an early Inbox notice sit on the card; recovery: a cure action opens pay-down or collateral substitution.
+- **Mistaking available credit for profit** - prevention: balance, limit and NAV sit side by side with the interest cost; recovery: the ledger reconciles every draw.
+- **Trust risk: a missing rate read as 0%** - prevention: an unpublished rate prints "not published", never 0%, and the build line is hidden rather than blank; recovery: the terms drawer names the source.
 
 ## Emotional experience and pacing
 
@@ -107,49 +109,35 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 
 ## Juice and feedback moments
 
-- **Draw confirm** (level 2, Guided Farm): the cash number rises, the balance bar extends and the next-payment line updates; reduced motion: final values with a highlight; sound: a neutral paper-and-coin tone, opt-in.
-- **Covenant warning** (level 1, decision surface): the tracker chip turns amber with a one-line cause; reduced motion: static chip; sound: one low knock, opt-in.
-- **Standing change** (level 1, Guided Farm): the tier badge moves and the multiplier updates beside the rate; reduced motion: static badge; sound: none.
+- **Draw confirm** (level 2): the cash number rises, the balance bar extends and the next-payment line updates; reduced motion: final values with a highlight; sound: a neutral paper-and-coin tone, opt-in.
+- **Covenant warning** (level 2): the tracker chip turns amber with a one-line cause; reduced motion: static chip; sound: one low knock, opt-in.
+- **Reputation change** (level 2): the tier badge moves and the rate multiplier updates beside the rate; reduced motion: static badge; sound: none.
 
 ## Open questions
 
 - How soon should a first-season student meet covenants, versus just draw and repay?
-- Is the emergency micro-loan a safety net or a trap? The answer changes how it is framed.
+- Is the emergency micro-loan a safety net or a trap, and does that change how the line is framed?
 - Should the lender be a character or an institution? The relationship framing changes the emotion.
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] A student can open, draw, repay and read the cost without JSON.
+- [ ] A student can draw, repay and read the cost without JSON or a tool name.
 - [ ] Terms are read-only and derived from prime and standing.
-- [ ] The draw preview shows rate, fee, next payment and deadline.
-- [ ] Covenants, collateral and check day are visible before a breach.
+- [ ] The draw preview shows rate, fee, next payment, cash before → after and the renewal day.
+- [ ] Covenants, collateral and the check day are visible before a breach.
 - [ ] A missed deadline or breach is recoverable and remembered.
-- [ ] Standing visibly changes terms.
-- [ ] Every cash movement posts exactly once and reconciles to the ledger.
-- [ ] The draw preview is labelled an estimate; posted interest and fees are settled.
+- [ ] Reputation visibly changes terms.
+- [ ] A lien blocks a sale with an explanation.
+- [ ] Every cash movement posts exactly once.
+- [ ] The AI cockpit can replay the credit decision and draw.
+- [ ] No raw tool name, JSON or lender id appears on the draw, covenant or ledger surface.
+- [ ] Every number is bounded (whole dollars, max = available), unit-labelled ($, %, days) and defaulted to the smallest useful draw.
+- [ ] The receipt stays in the dialog with amount, rate used, new balance, new available and next payment.
+- [ ] At 360 px there is no horizontal overflow, targets are 44 px, axe is serious/critical clean, and the chart has a text equivalent.
+- [ ] A test names the read-only rate and the whole-dollar validation.
 
 ## Core dependencies (out of scope)
 
-- Credit pricing, standing factors and covenant evaluation live in the engine (`credit.ts:769-783`, `lender.ts:470-529`).
-- Entity-specific seed evidence for interest is still thin; the UI reconciles against the ledger rather than assuming.
-- Refinancing duplicate-id protection is shared with term loans and is a core guard.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
-  - lender/tax cards
-- **Still open** (this report's own Gaps):
-  - No rate anywhere: the line has a lender-set rate built from prime and standing (`credit.ts:769-783`) but the desk shows only limit, drawn and utilisation (`finance-desk.tsx:538-578`). - _likely addressed - verify_ (wave: "lender/tax cards")
-  - Standing is invisible by construction: `records.ts:17-27` skips `reputation`, so the asset that changes terms cannot be inspected, let alone connected to the rate. - still open
-  - The draw is blind: the confirmation shows the generic form, and the tool's result carries only `amountCents`, `consentRequested`, `consentGranted` and `limitCents` (`registry/finance.ts:452-469`). No fee, interest or next payment. - still open
-  - The draw silently marks the `no_new_debt` covenant unless lender consent is granted (`registry/finance.ts:414-450`); a player can trigger a covenant consequence from a form that never mentions it. - _likely addressed - verify_ (wave: "lender/tax cards")
-  - There is no next payment or line deadline on the line card; obligations are generic deadlines (`finance-desk.tsx:1020-1045`). - still open
-  - Covenant status is derived from whatever fields the record happens to carry (`finance-plan.ts:276-355`); the published thresholds and the day-306 check (`lender.ts:89-98`) are not guaranteed to appear, and the 7-day cure window (`lender.ts:98-102`) is never explained. - _likely addressed - verify_ (wave: "lender/tax cards")
-  - The emergency micro-loan is a raw tool entry with a cap (`credit.ts:94`) and a distress gate (`credit.ts:138-142`) that the player cannot see before opening it. - still open
-  - No line ledger: draws, payments and fees cannot be reconciled to a running balance in one place. - still open
-  - The balance chart in the prompt has no data source in `FinanceView` (`protocol.ts:629-634`). - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- Credit pricing, standing factors and covenant evaluation live in the engine (`credit.ts:87-91`, `lender.ts:439-520`).
+- Entity-specific seed evidence for interest is still thin; the UI must reconcile against the ledger, not assume.
+- Refinancing duplicate-id protection is shared with term loans and is a core guard (`finance.ts:756-770`).

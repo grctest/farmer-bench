@@ -83,12 +83,10 @@ import {
 } from '../registry-types.ts';
 
 /**
- * Insurance-outlet decision for one lot. Purpose: a condemned, held or
- * crop-refused lot indemnifies zero here through the shared
- * `refusedLotDisposal` fallback, and a contaminated diesel lot uses the shared
- * fuel outlet gate; caller grade/price/buyer keys are ignored and echoed.
- * Owner: tools/registry/insurance. Sync: no state mutation — the caller posts
- * the one disposal cost through `disposeRefusedLot` if it removes the lot.
+ * Insurance-outlet decision for one lot. A condemned, held or crop-refused lot
+ * indemnifies zero via `refusedLotDisposal`; a contaminated diesel lot uses
+ * the shared fuel outlet gate, and caller grade/price/buyer keys are ignored
+ * and echoed. No state mutation: the caller posts disposal cost itself.
  */
 export function insuranceOutletLotDecision(
   state: FarmState,
@@ -123,13 +121,10 @@ export function insuranceOutletLotDecision(
 }
 
 /**
- * Loss day and notice outcome derived from persisted non-crop evidence.
- * Purpose: the 30-day notice window must run from the recorded peril day, not
- * from a caller-supplied `lossDay`, and bare asset ownership is not a loss.
- * Owner: tools/registry/insurance. Sync: incidents carry
- * `openedYearIndex`/`openedDay`, events are dated by `startTick`, and the asset
- * book-value fallback has no damaging record, so it resolves to null and the
- * caller returns `NO_LOSS_RECORD`.
+ * Loss day and notice outcome derived from persisted non-crop evidence. The
+ * 30-day notice window must run from the recorded peril day, never a
+ * caller-supplied `lossDay`, and bare asset ownership is not a loss; the
+ * book-value fallback resolves to null (`NO_LOSS_RECORD`).
  */
 function nonCropObservedLoss(
   state: FarmState,

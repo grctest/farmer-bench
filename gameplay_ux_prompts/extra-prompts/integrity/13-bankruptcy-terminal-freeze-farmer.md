@@ -40,6 +40,7 @@ You are the operator at the end of a hard season. When the bank calls the note, 
 | Inspect the score | Outcome table > Score | - | The scored outcome and its basis |
 | Probe a caller override | Outcome table > Override probe (labelled test) | "completed" | The resolved outcome stays bankrupt |
 | Export terminal report | Banner > Export | - | Reason, outcomes and blocked calls |
+| Start a new season | Banner > New season | Seed, ruleset (defaults to the same ruleset) | A fresh run, with the terminal report kept |
 
 ## Screens and panels
 
@@ -56,6 +57,8 @@ You are the operator at the end of a hard season. When the bank calls the note, 
 - **After commitment:** a blocked call returns "Season is over. Settlement is closed." and no numbers move.
 - **Warnings:** "These views disagree" is a red finding with all three values.
 - **Never hide:** a settlement that moved cash after bankruptcy, or a view that still says "active".
+- **Deal before commitment:** every disabled settlement names the terminal reason and what still works on its face, before it is focused or clicked.
+- **Receipt:** the terminal report stays: "Bankrupt - loan payment short by $X on day 214 - cash $Y, NAV $Z", with the blocked calls listed, until dismissed or exported.
 
 ## Progression and unlocks
 
@@ -81,6 +84,8 @@ The crew are idle at the terminal moment, and the card says so. No automation ma
 - Outcome agreement is icon + word, never colour alone.
 - The report is keyboard navigable; the disabled settlement control explains itself on focus.
 - Reduced motion: the banner is static; sound is opt-in.
+- Keyboard path: the banner's Why and Report actions come first in tab order; disabled settlement controls stay focusable and read their reason; Escape closes the report and returns focus to the banner.
+- 360 px: the three-row outcome table stacks view over outcome with no horizontal scroll; the report and new-season buttons are 44 px targets.
 
 ## Player mental model and learnability
 
@@ -96,6 +101,8 @@ The crew are idle at the terminal moment, and the card says so. No automation ma
 - **Different outcomes in different views** - prevention: the consistency table; recovery: keep all three and report.
 - **A caller override wins** - prevention: the override probe shows the resolved outcome; recovery: report the mismatch.
 - **Trust risk:** a "bankrupt" banner with a score that says completed - prevention: the three-way compare; recovery: the terminal report.
+- **Settlement buttons look enabled until clicked** - prevention: visibly disabled with the reason on the face; recovery: the blocked-action card lists what still works.
+- **A missing outcome is read as "completed"** - prevention: "unavailable" as its own value in all three rows; recovery: the export names the gap rather than filling it.
 
 ## Emotional experience and pacing
 
@@ -126,6 +133,11 @@ The crew are idle at the terminal moment, and the card says so. No automation ma
 - [ ] The snapshot, dispatcher and scoring outcomes agree.
 - [ ] A caller-supplied "completed" outcome cannot override bankruptcy.
 - [ ] An unavailable outcome says "unavailable", never "completed".
+- [ ] The terminal banner names the reason, the loan and the shortfall in one sentence, on the day it happens.
+- [ ] Every settlement control after the terminal moment is disabled with a visible reason and moves no numbers.
+- [ ] The outcome table shows snapshot, dispatcher and scoring side by side with a worded agreement verdict.
+- [ ] The override probe shows the supplied "completed" beside the resolved bankrupt outcome and names the winner.
+- [ ] A test would fail if a settlement changed cash after bankruptcy.
 
 ## Core dependencies (out of scope)
 

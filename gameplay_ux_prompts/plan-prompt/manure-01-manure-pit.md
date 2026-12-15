@@ -44,6 +44,10 @@ The pit under the barn is your workhorse: it takes everything the herd makes, da
 | File MMP | Compliance card | Form | Filing accepted or a specific rejection |
 | Pay annual fee | Compliance card | - | Fee posted; deadline cleared |
 
+- **Control specificity:** the spread rate is a bounded number (minimum 1, maximum the agronomic cap for that field, step 100, unit kg/acre, default the cap or the last rate used), and the spreader load is bounded by the pit's stored kg and the spreader's capacity.
+- **Picker over id:** field, windrow and pit are chosen from the farm's own lists with a label and context ("Hill Quarter - 40 ac - 120 m from the creek - pass"); no field id, pit id or windrow id is typed.
+- **Defaults are decisions:** the field picker preselects the nearest field that passes every gate, never a field that is blocked by setback or winter.
+
 ## Screens and panels
 
 - **Pit card:** a fill gauge with capacity, kg stored, percent full, days to full, overflow fine if it spills, and condition.
@@ -59,6 +63,8 @@ The pit under the barn is your workhorse: it takes everything the herd makes, da
 - **After:** "12,000 kg hauled from the pit to Hill Quarter; 3,600 kg N credited. Cost $340."
 - **Warnings:** pit at 80%, overflow occurred, winter spreading closed, setback breach, MMP overdue, dead-stock deadline, collection due.
 - **Mass balance:** the pit card and the field card always reconcile - what leaves the pit arrives at the field or the compost pile.
+- **In-dialog receipt:** after a haul or spread, the dialog keeps a receipt - kg moved, kg N credited, cost, the field and the pit level after - with "Do another" and "Done", instead of only an after-action toast.
+- **Deal visible before commitment:** the spread dialog shows the nutrient credit, the cost and the pit level after the load before the player confirms, and marks any projected figure as an estimate.
 
 ## Progression and unlocks
 
@@ -88,6 +94,8 @@ The pit under the barn is your workhorse: it takes everything the herd makes, da
 - Units are kg and tonnes, always labelled; a hover shows the conversion.
 - Tables and forms are keyboard-operable; the spread dialog traps focus.
 - Reduced motion stops the fill-level pulse.
+- Keyboard path: the hub tabs are arrow-navigable, the spread dialog focuses the field picker first, Escape closes it with a discard guard, and focus returns to the pit card's Spread button.
+- The spread dialog fits 360 px as a single column (gates, rate, preview, confirm stacked) with no horizontal overflow, and every picker and stepper keeps a 44 px target; the gauge and gate labels are axe-clean with names that match their visible text.
 
 ## Player mental model and learnability
 
@@ -103,6 +111,9 @@ The pit under the barn is your workhorse: it takes everything the herd makes, da
 - **Ignoring the winter ban** - prevention: the winter gate sits beside the setback list and disables confirm; recovery: the dialog offers "Store or compost instead".
 - **Trusting the pit gauge without the days-to-full estimate** - prevention: the card shows kg stored, percent full and days to full together; recovery: the inbox warning at 80% links to hauling.
 - **Losing track of mass between pit and field** - prevention: the after-action line states kg hauled and kg N credited; recovery: the pit card and field card reconcile.
+- **A disabled Spread with an invisible reason** - prevention: when a gate fails the confirm button names the failing gate beside it ("Blocked: 18 m from a well, minimum 30 m"), not a silent grey button; recovery: "Choose another field" keeps the rate and product.
+- **Days-to-full read as exact** - prevention: the card labels days to full as an estimate beside the settled percent full; recovery: the overflow warning states the fine that posted, not a forecast.
+- **A missing nutrient value read as zero** - prevention: a nutrient with no published effect says "not credited" instead of 0; recovery: the field card lists what was credited line by line.
 
 ## Emotional experience and pacing
 
@@ -132,6 +143,10 @@ The pit under the barn is your workhorse: it takes everything the herd makes, da
 - [ ] A missed deadline produces a specific penalty and a next action.
 - [ ] Alerts cover overflow, due dates, fines and the next enabling tool.
 - [ ] A rejected action never mints cash or nutrients.
+- [ ] No raw tool name, field id or pit id appears on the hub card or the spread dialog; entities are pickers with human labels.
+- [ ] The spread rate is bounded by the agronomic cap, unit-labelled in kg/acre and defaulted; a blocked field is never the default.
+- [ ] The deal - nutrient credit, cost and pit level after - is visible before confirming, and estimates are labelled.
+- [ ] A spread ends in an in-dialog receipt with kg moved, kg N credited and cost, and a keyboard-only player can complete it.
 
 ## Core dependencies (out of scope)
 

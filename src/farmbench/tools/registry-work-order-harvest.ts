@@ -186,12 +186,10 @@ function handHarvestCrewCovers(
 }
 
 /**
- * Harvest horizon (run days) needed to reach a crop's harvest window.
- * Purpose: the single horizon authority harvest planning reads, so a
- * year-offset crop (winter wheat) advertises its 730-day requirement at
- * booking time instead of failing silently on a 365-day run. Owner: work-order
- * harvest gating; Sync: delegates to `requiredHarvestHorizonDays` and falls
- * back to one 365-day crop year for crops without a published requirement.
+ * Harvest horizon (run days) to a crop's harvest window: the single horizon
+ * authority harvest planning reads, so winter wheat advertises its 730-day
+ * requirement at booking. Delegates to `requiredHarvestHorizonDays`, falling
+ * back to 365 days for crops without a published requirement.
  */
 export function harvestHorizonDaysForCrop(
   cropId: string,
@@ -276,11 +274,9 @@ export function createHarvestWorkOrder(
       },
     };
   }
-  // Purpose: repeat-cut flowers book only at `flowering` inside a catalog cut
-  // window with cuts still owed; every other crop keeps the canonical mature
-  // gate. Owner: work-order harvest gating. Sync: uses the same persisted-cycle
-  // helper as zoned fan-out and completion, so a booking cannot select a cut
-  // that settlement would later reject.
+  // Repeat-cut flowers book only at `flowering` inside a catalog cut window with
+  // cuts still owed; every other crop keeps the canonical mature gate. The same
+  // persisted-cycle helper as zoned fan-out and completion means a booking cannot select a cut that settlement would later reject.
   const isFlowerStand = stand.flowerCutting !== undefined;
   const ready = isFlowerStand
     ? flowerStandHarvestReady(stand, state.clock.day, state.clock.yearIndex)

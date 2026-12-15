@@ -4,17 +4,17 @@
 
 ## Verdict
 
-Partially supported - offers, hive assignment, a booking-fee deposit and full-versus-booking settlement all exist in the engine, and the Neighbours desk can print a contract's hives, days and pay, but the player cannot see the rental window against the bloom projection, the settlement risk behind an offer, or why a contract paid what it did.
+Partially supported - offers, hive assignment, a 25% booking deposit and full-versus-booking settlement all exist in the engine, and the Apiary desk Pollination tab and Neighbours apiary channel print a contract's overlap days, delivery basis and settlement risk, but the player cannot see the rental window against a bloom range, the offer's alignment, the deposit before accepting, the hive meter or a settlement ticket.
 
 ## What the prompt asks for
 
-- The offer: rental window, required hives, fee and booking fee, and the target field's bloom projection.
-- Alignment judged by comparing the rental window with projected anthesis from growing-degree days, with uncertainty as a range.
-- Deliberate acceptance: hives assigned against the requirement, relocation and its stress previewed.
-- Honest settlement: full fee only when rental and flowering overlap, otherwise the booking fee, with the reason.
-- Contract tracking: active contracts, assigned colonies and days remaining.
-- Learning from the season ledger: which contracts paid in full and why.
-- Screens: offer inbox with an alignment badge, contract detail with two timelines, hive assignment meter, settlement ticket, season ledger, empty state.
+- See the offer: rental window, required hives, fee and booking fee, and the target field's bloom projection.
+- Judge alignment: rental window versus projected anthesis from growing-degree days, with uncertainty as a range.
+- Accept deliberately: hives assigned against the requirement, with relocation and its stress previewed.
+- Settle honestly: full fee only on rental/flowering overlap, otherwise the booking fee, with the reason.
+- Track the contract: active contracts, assigned colonies and days remaining.
+- Learn timing: the season ledger shows which contracts paid in full and why.
+- Guided Farm surfaces: the contract offers inbox, the contract detail card with two timelines, the hive assignment panel and the settlement ticket.
 - Manual: `inspect_contracts`, `get_field_status`, `accept_contract`, and `manage_bees` hive assignment.
 - AI cockpit: the apiary job view with offer inputs, projected bloom days, settlement deltas and rejected calls.
 
@@ -22,73 +22,76 @@ Partially supported - offers, hive assignment, a booking-fee deposit and full-ve
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Offer inbox with fee, booking fee, hives and alignment | no | partial | no | `manage_bees action=offers` builds offers from GDD (`src/farmbench/tools/livestock/registry-apiary-contracts.ts:65-204`); the only Guided rendering is the Neighbours "Apiary channel" contract list, which shows id, hives, duration and pay for accepted contracts (`neighbours-desk.tsx:644-672`) |
-| Contract detail: rental window vs bloom range, overlap shaded | no | no | no | Offers carry `startDay`/`endDay` plus a `settlementRisk` label (`registry-apiary-contracts.ts:110-130,190-194`); no surface draws the two timelines |
-| Bloom projection as a labelled range | no | partial | no | The offer start/end is GDD-derived (`registry-apiary-contracts.ts:96-115`) and the risk label reads `projected bloom from <stage>` (`:125-130`); it is a point window, not a range with uncertainty |
-| Hive assignment against the requirement | no | partial | no | The accept form takes `hiveCount`, validates against `maxHives`, and assigns the first healthy unreserved colonies (`registry-apiary-contracts.ts:420-446`); `coverageShortfall` is stored (`:483-489`); there is no assignment meter |
-| Relocation preview with stress | no | partial | no | At signing the colonies are briefed onto the field seam (`registry-apiary-contracts.ts:496-516`); move stress constants exist (`src/farmbench/engine/bees.ts:494-499`); no dialog shows arrival day or stress |
-| Settlement: full fee vs booking fee, with the reason | no | partial | no | Delivery vs booking is decided from fulfilled colonies (`bees.ts:1680-1745`); the note explains bloom, forage, coordination and spray (`bees.ts:1797-1836`); the booking share is 25% (`src/farmbench/engine/apiary-booking-fee.ts:4`); nothing renders the note |
-| Track active contracts and days remaining | partial | partial | no | The Neighbours list shows accepted contracts with duration but not start, end or days left (`neighbours-desk.tsx:648-672`); `inspect_contracts` returns the raw state (`registry-apiary-contracts.ts:219-224`) |
-| Season ledger reconciling contracts | no | no | no | No recap groups contracts by outcome (`src/_astro/src/game/season-recap.ts:146-150`) |
-| Empty state | no | no | no | No offer surface exists to have one |
+| Offer inbox with window, fee, booking fee, hives, alignment | no | partial | no | `manage_bees action=offers` builds GDD-timed offers (`src/farmbench/tools/livestock/registry-apiary-contracts.ts:65-204`); no Guided surface lists offers - the guided select only names "Read pollination offers" (`src/_astro/src/game/action-fields.ts:256`) |
+| Contract detail: rental window vs bloom range, overlap shaded | no | no | no | Offers carry `startDay`/`endDay` and a `settlementRisk` label (`registry-apiary-contracts.ts:110-130`, `:190-194`); no surface draws two timelines |
+| Bloom projection as a labelled range | no | partial | no | The window is GDD-derived (`registry-apiary-contracts.ts:96-115`) and the risk reads `projected bloom from <stage>` (`:125-130`); it is a point window, not a range with uncertainty |
+| Hive assignment against the requirement, with meter | no | partial | no | Accept takes `hiveCount`, validates against `maxHives`, and assigns the first healthy unreserved colonies (`registry-apiary-contracts.ts:420-446`); `coverageShortfall` is stored (`:483-489`); no meter |
+| Relocation preview with stress | no | partial | no | At signing colonies are briefed onto the field seam (`registry-apiary-contracts.ts:496-516`); move stress costs exist (`src/farmbench/engine/bees.ts:575-605`); no dialog shows arrival or stress |
+| Settlement: full fee vs booking fee, with reason | no | partial | no | Delivery vs booking is decided from fulfilled colonies (`bees.ts:1680-1745`); the note explains bloom, forage, coordination and spray (`:1797-1836`); the booking share is 25% (`src/farmbench/engine/apiary-booking-fee.ts:4`); nothing renders the note |
+| Track active contracts, assigned colonies, days remaining | partial | partial | no | Pollination tab rows show overlap, basis and risk per colony (`src/_astro/src/components/game/apiary-desk.tsx:676-708`); the Neighbours channel repeats them (`src/_astro/src/components/game/neighbours-desk.tsx:739-800`); no start/end or days left |
+| Season ledger reconciling contracts | no | no | no | The recap folds apiary into herd value (`src/_astro/src/game/season-recap.ts:161-167`) |
+| Settlement ticket / receipt | no | partial | no | `settlementCents`, `feeFactor`, `settlementRiskFactor` and `deliveryBasis` are returned on the contract (`bees.ts:1815-1840`); the generic ticket only renders cents-shaped keys (`src/_astro/src/game/settlement-preview.ts:37-52`) |
+| Empty state | no | n/a | n/a | No offer surface exists to own one |
 
 Legend: yes = dedicated player-facing surface; partial = reachable through a generic form, list or log; no = absent.
 
 ## Gaps
 
-- **No offer surface.** The only apiary UI is the Neighbours contract list (`neighbours-desk.tsx:644-672`), and it is fed by an untyped `desks.apiary` (`protocol.ts:936`) filtered for scalar keys, so offer objects never appear.
-- **No two-timeline card.** The GDD window is computed at `registry-apiary-contracts.ts:96-115` but only as start and end days; the overlap that decides settlement is accumulated invisibly at `bees.ts:1552-1570`.
-- **The alignment badge is a risk label.** `settlementRisk` is one string ("crop in bloom", "projected bloom from flowering", fallbacks) priced by a factor table (`bees.ts:475-490`); it is not shown as likely-overlap / uncertain / likely-miss.
-- **The booking fee is not visible before acceptance.** The 25% deposit is only discovered as `feeDepositCents` at `registry-apiary-contracts.ts:462-476` and in the ledger posting (`:517-536`).
-- **No hive assignment meter.** Assignment is automatic (`registry-apiary-contracts.ts:430-446`), and a shortfall is stored (`:483-489`) but never shown as "3 of 5 hives".
-- **No settlement ticket.** The settlement note (`bees.ts:1797-1836`) and the fee factor (`:1742-1750`) are engine strings in the turn result; the player sees only the cash change.
-- **No season ledger.** The recap folds apiary into herd value (`season-recap.ts:146-150`).
-- **AI cockpit groups apiary calls under `other`.** `domainOfTool` has no `manage_bees` mapping (`decision-trace.ts:24-93`), and the transcript lists tool names only (`RunDetail.tsx:607-620`).
+- **No offer surface.** Offers are produced only by the tool (`registry-apiary-contracts.ts:65-204`); the guided form's offer id and hive count are text inputs, and nothing lists an offer's window, fee, booking share or hives required.
+- **No two-timeline card.** The GDD window is computed as start and end days (`registry-apiary-contracts.ts:96-115`), while the overlap that decides settlement accumulates invisibly at `bees.ts:1552-1570`.
+- **The alignment badge is a risk label.** `settlementRisk` is one string priced by a factor table (`bees.ts:475-490`); it is never shown as likely-overlap / uncertain / likely-miss with a range.
+- **The booking fee is invisible before acceptance.** The 25% deposit appears only as `feeDepositCents` at `registry-apiary-contracts.ts:462-476` and in the ledger posting (`:517-536`).
+- **No hive assignment meter.** Assignment is automatic (`registry-apiary-contracts.ts:430-446`); a shortfall is stored (`:483-489`) but never shown as "3 of 5 hives".
+- **No settlement ticket.** The delivery basis and fee factors (`bees.ts:1797-1840`) are engine strings in the turn result; the player sees the cash change only.
+- **No contract history.** Settled contracts disappear into state; no season ledger groups them by outcome (`season-recap.ts:161-167`).
+- **AI cockpit groups apiary calls under `other`.** `domainOfTool` has no `manage_bees` mapping (`src/_astro/src/game/decision-trace.ts:6-101`), and the transcript lists tool names only (`src/_astro/src/islands/RunDetail.tsx:646-653`).
 
 ## Proposed UX
 
-- **Apiary desk > Contracts tab.** Offers sorted by closing date, each card carrying the field and crop, the fee per hive, the booking fee as a labelled share, the hives required and an alignment badge: "likely overlap", "uncertain", "likely miss" - derived from the engine's risk label, never recomputed client-side.
-- **Contract detail.** Two horizontal timelines on one axis: the rental window and the projected bloom range. The overlap is shaded and captioned as an estimate. Beside them: days remaining, assigned hives, and the settlement risk with the factor it implies.
-- **Hive assignment panel.** Hive rows with strength, distance and current contract; a meter "4 of 5 hives assigned"; a shortfall warning that says the fee is pro-rated by coverage (`bees.ts:1742-1750`).
-- **Accept dialog.** Preview of the assigned colonies, the relocation and its stress, the deposit in dollars, and the projected overlap as a range. Accept is the only confirm.
-- **Settlement ticket.** Fee, pollination factor, forage, risk factor, the booking-fee fallback line when it applies, and the net. One plain sentence: "Full fee: the rental covered anthesis" or "Booking fee: bloom ended before the rental began".
-- **Season ledger.** Each contract with its window, bloom outcome, amount paid and a one-word reason, plus a total.
-- **Primary flow.** (1) An offer arrives in the inbox. (2) The player opens the detail and compares the two timelines. (3) They assign hives and read the overlap estimate, the deposit and the move stress. (4) They accept; the contract runs and the bloom stage updates. (5) The ticket settles and explains the result; the ledger records it.
-- **Empty state**: "No offers right now. Offers appear around the bloom season."
+- **Apiary desk > Contracts tab** (the Pollination tab grows into it): offers sorted by closing day, each card carrying field and crop, fee per hive, the booking fee as a labelled share, hives required and an alignment badge - "likely overlap", "uncertain", "likely miss" - taken from the engine's risk label, never recomputed.
+- **Contract detail.** Two horizontal timelines on one day axis: the rental window and the projected bloom range. The overlap is shaded and captioned "estimate from growing-degree days". Beside them: days remaining, assigned hives, the deposit in dollars and the risk factor implied.
+- **Hive assignment panel.** Hive rows with strength, distance and current contract, grouped Available / On another contract / Too weak with disabled reasons; a meter "4 of 5 hives assigned" and one line on what a shortfall does to the fee.
+- **Accept dialog.** Repeats the window, the overlap range, the fee and booking floor, the relocation and its stress, and the deposit; Accept stays disabled with the gap written beside it ("3 of 5 hives") until the requirement is met or a shortfall is explicitly allowed.
+- **Settlement receipt.** Inside the contract card: period, fulfilled colonies, overlap days, fee per hive, forage scale, coverage, risk factor, booking-fee line when it applies, and the net. One sentence: "Full fee: the rental covered anthesis" or "Booking fee: bloom ended before the rental began".
+- **Season ledger.** Each contract with window, bloom outcome, amount paid and a one-word reason, plus the total.
+- **Primary flow.** (1) An offer arrives and the inbox badge counts it. (2) The player opens the detail and compares the timelines. (3) They assign hives and read the overlap range, deposit and move stress. (4) They accept; the contract runs and the overlap updates. (5) The receipt settles and explains, and the ledger records it.
+- **Empty state.** "No offers right now. Offers appear around the bloom season." with a link to Bloom.
 
 ## Data and server needs
 
-- A typed contract view in the apiary desk slice (replacing `protocol.ts:936`): offer id, field, crop, start/end day, fee, max and required hives, risk label and factor, acres.
-- Publish the projected bloom range (start and end with uncertainty) from the phenology model instead of only a label; the UI must not compute its own (`registry-apiary-contracts.ts:96-115` is engine).
-- Publish the overlap days and settlement kind on accepted contracts (`bees.ts:1552-1570,1680-1745`).
+- A typed contract slice in the apiary desk view (still `readonly apiary?: unknown`, `src/_elysia/app/src/protocol.ts:2359`): offer id, field, crop, start/end day, fee, max and required hives, settlement risk and factor, acres, observation-only.
+- Publish the projected bloom range with uncertainty from the phenology model instead of a stage label (`registry-apiary-contracts.ts:96-115` is engine).
+- Publish overlap days and settlement kind on accepted contracts (`bees.ts:1552-1570`, `:1680-1745`).
 - Expose the booking-fee share and deposit cents in the offer projection (`apiary-booking-fee.ts:4`).
-- Add `hiveCount`, assigned colony ids and coverage shortfall to the accepted-contract view (`registry-apiary-contracts.ts:483-489`).
-- Provide a settlement note and factor breakdown in structured form, not only in the contract note string (`bees.ts:1797-1836`).
-- Map `manage_bees` into an apiary domain for the AI trace (`decision-trace.ts:24-93`).
+- Add `hiveCount`, assigned colony ids and `coverageShortfall` to the accepted-contract view (`registry-apiary-contracts.ts:483-489`).
+- Return the settlement note and factor breakdown as structured fields, not only the note string (`bees.ts:1797-1840`).
+- Map `manage_bees` to an apiary domain in the AI trace (`decision-trace.ts:6-101`).
 
 ## Accessibility
 
 - The two timelines use labels, patterns and distinct line styles, not colour alone.
-- Dates are day numbers with month names where a calendar exists.
-- Money uses currency and tabular figures; the booking fee is labelled as a share.
-- The overlap is described in words as well as shaded.
+- Dates are day numbers with month names where a calendar exists; the overlap is described in words as well as shaded.
+- Money uses currency and tabular figures; the booking fee is labelled as a share ("booking fee 25%, $X").
 - Reduced motion: the timelines render complete and never animate.
-- Keyboard: offers are a list, the detail reads in order, Accept is a single confirm.
+- Keyboard: offers are a list, the detail reads in order, Accept is a single confirm; Escape cancels before commit and focus returns to the offer card.
+- The settlement receipt is announced as a live region, and at 360 px the two timelines stack vertically on the same day scale with no horizontal overflow.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** crops flower for a window, bees pollinate while flowers are open, and contracts pay for hives during a rental.
 - **Likely misconception:** "The rental window is the bloom window." Flowering depends on growing-degree days and weather - the two-timeline card exists to separate them.
-- **First success:** accepting a contract whose overlap is likely and watching the full fee settle.
+- **First success:** accept a contract whose overlap is likely and watch the full fee settle.
 - **Teaching order:** offer -> rental window -> bloom projection -> overlap -> hive requirement -> settlement -> booking fee.
 - **Safe practice:** Practice mode; inspect before accepting, and the booking fee is shown up front.
 
 ## Usability risks
 
-- **Trust risk: the bloom projection is read as a date** - prevention: always a range with "estimate" and the growing-degree basis; recovery: the settlement shows projected versus actual.
-- **Signing without enough hives** - prevention: the accept dialog shows assigned versus required; recovery: assign before the window ends.
-- **Hives are relocated without noticing the stress** - prevention: the accept preview shows move stress and arrival day; recovery: the contract card tracks recovery.
-- **The booking fee is a surprise** - prevention: it is on the offer card and in the settlement preview.
+- **Trust risk: the bloom projection is read as a date** - prevention: always a range with "estimate" and the growing-degree basis; recovery: the receipt shows projected versus actual bloom.
+- **Signing without enough hives** - prevention: the accept dialog shows assigned versus required and writes the gap beside the disabled button; recovery: assign more before the window ends.
+- **Hives are relocated without noticing the stress** - prevention: the accept preview shows move stress and arrival; recovery: the contract card tracks recovery.
+- **The booking fee is a surprise** - prevention: it is on the offer card and in the accept preview; recovery: the receipt names it as the floor.
+- **An uncertain overlap is dressed as certain** - prevention: the badge always pairs its word with the range and the estimate label; recovery: the receipt compares projection and outcome.
+- **Accept is disabled with no reason** - prevention: the gap is written beside it; recovery: Assign more opens the hive picker from the same dialog.
 
 ## Emotional experience and pacing
 
@@ -101,7 +104,7 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 
 - **Offer arrives** (level 1): the inbox card slides in with a stamp; reduced motion: appears in place; sound: none.
 - **Contract signed** (level 2): the two timelines lock together and the seal chip lands; reduced motion: static seal; sound: one paper sound, opt-in.
-- **Settlement** (level 3, milestone): the ticket lines settle in order to the final net; reduced motion: final numbers; sound: a soft register, opt-in.
+- **Settlement** (level 3, milestone): the receipt lines settle in order to the final net; reduced motion: final numbers; sound: a soft register, opt-in.
 
 ## Open questions
 
@@ -120,25 +123,15 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - [ ] Accepting assigns hives and previews the relocation.
 - [ ] Settlement pays the full fee on overlap and the booking fee otherwise, with the reason.
 - [ ] The season ledger reconciles contracts.
+- [ ] No raw tool name, JSON or contract id appears on a player surface; the Accept dialog shows the deal - window, overlap range, fee, booking-fee floor, relocation stress - before commitment and settlement ends in a receipt.
+- [ ] Every number is bounded and unit-labelled: the hive meter shows assigned of required, the booking fee is labelled a share, and bloom days carry the estimate label.
+- [ ] Hive options are grouped with disabled reasons, and no default assignment is a hive on another contract.
+- [ ] The offer inbox and Accept dialog have no horizontal overflow at 360 px and are axe clean for serious/critical violations.
+- [ ] A test names the behaviour: accepting with a hive shortfall is blocked with the gap shown, and a booking-fee settlement states its reason.
 
 ## Core dependencies (out of scope)
 
-- Offer generation, contract tracking, flowering stage at settlement and the booking-fee share are engine-owned (`registry-apiary-contracts.ts:65-204`, `bees.ts:1552-1840`, `apiary-booking-fee.ts:4`).
-- The growing-degree bloom projection comes from the phenology model; the UI displays the range and never computes its own (`phenology.ts`, `registry-apiary-contracts.ts:96-115`).
+- Offer generation, contract tracking, flowering stage at settlement and the booking-fee share are engine-owned (`registry-apiary-contracts.ts:65-204`; `bees.ts:1552-1840`; `apiary-booking-fee.ts:4`).
+- The growing-degree bloom projection comes from the phenology model; the UI displays the range and never computes its own (`phenology.ts`; `registry-apiary-contracts.ts:96-115`).
 - Free hive relocation on acceptance is engine behaviour; the UI can only surface it (`registry-apiary-contracts.ts:496-516`).
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
-- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - **No offer surface.** The only apiary UI is the Neighbours contract list (`neighbours-desk.tsx:644-672`), and it is fed by an untyped `desks.apiary` (`protocol.ts:936`) filtered for scalar keys, so offer objects never appear.
-  - **No two-timeline card.** The GDD window is computed at `registry-apiary-contracts.ts:96-115` but only as start and end days; the overlap that decides settlement is accumulated invisibly at `bees.ts:1552-1570`.
-  - **The alignment badge is a risk label.** `settlementRisk` is one string ("crop in bloom", "projected bloom from flowering", fallbacks) priced by a factor table (`bees.ts:475-490`); it is not shown as likely-overlap / uncertain / likely-miss.
-  - **The booking fee is not visible before acceptance.** The 25% deposit is only discovered as `feeDepositCents` at `registry-apiary-contracts.ts:462-476` and in the ledger posting (`:517-536`).
-  - **No hive assignment meter.** Assignment is automatic (`registry-apiary-contracts.ts:430-446`), and a shortfall is stored (`:483-489`) but never shown as "3 of 5 hives".
-  - **No settlement ticket.** The settlement note (`bees.ts:1797-1836`) and the fee factor (`:1742-1750`) are engine strings in the turn result; the player sees only the cash change.
-  - **No season ledger.** The recap folds apiary into herd value (`season-recap.ts:146-150`).
-  - **AI cockpit groups apiary calls under `other`.** `domainOfTool` has no `manage_bees` mapping (`decision-trace.ts:24-93`), and the transcript lists tool names only (`RunDetail.tsx:607-620`).
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.
+- Structured settlement factors must be published by the engine before the receipt can itemize them honestly (`bees.ts:1742-1840`).

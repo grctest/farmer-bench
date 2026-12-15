@@ -1,13 +1,7 @@
 /**
- * Livestock husbandry discipline: parasite/feet/fly programmes,
- * treatment precision, arrival standstill, disposal clock and shearing yield.
- * Chore delegation itself lives with the labour chunk's assign_task tool;
- * night checks and lambing-watch rotas ride that path.
- *
- * Pure helpers only, plus the gated Night disposal-compounding advance
- * (which callers wire into the Finance Night close). Callers persist outcomes
- * on the existing foundation seams (parasiteProgramme, treatmentPrecision,
- * feedLot, breedingInputs) and post money through the ledger.
+ * Livestock husbandry discipline: parasite/feet/fly programmes, treatment
+ * precision, arrival standstill, disposal clock and shearing yield. Pure helpers
+ * plus the gated Night disposal-compounding advance.
  */
 
 import { absoluteRunDay } from '../core/calendar.ts';
@@ -212,15 +206,10 @@ export function herdDiscipline(
     precipMm: resolved.precipMm,
     relativeHumidityPct: resolved.relativeHumidityPct,
   };
-  // Heat stress: intake slides from 32 C before mortality bands bite.
-  // Appetite is the leading indicator; the death curve lags it.
-  // Sheep-gated shear relief and dairy-gated standing-shelter relief: a shorn
-  // fleece or a built barn/f shelter dumps heat, recovering a share of the
-  // intake loss that the same shelter already cuts from thermal health and
-  // mortality in the tick. Other species take the unrelieved intake exactly.
-  // This leg is always on: thermal health/mortality already reaches an
-  // unmanaged herd through the tick, so gating intake here would let the two
-  // thermal paths disagree.
+  // Heat stress: intake slides from 32 C before mortality bands bite; appetite
+  // leads and the death curve lags. Sheep-gated shear and dairy-gated shelter
+  // relief recover a share of the intake loss. This leg is always on: gating
+  // it would let thermal intake and health/mortality paths disagree.
   const heatNotices: string[] = [];
   let heatFactor = 1;
   if (weather.tMaxC >= 32) {
@@ -1213,13 +1202,9 @@ export interface TreatmentPrecisionAssessment {
 }
 
 /**
- * Treatment precision: the wrong product for the wrong ewe is committable
- * only as a blocked mismatch; under-dosing fails the cure and selects
- * resistance; overdosing extends withdrawal. Weight-estimated dosing
- * (mg/kg with a live weight) is assessed on its own band; restricted
- * products need a vet script; a mismatched route or a short course is
- * flagged on its own code while withdrawal still blocks the sale. Unknown
- * products keep the legacy record-and-withdraw path.
+ * Treatment precision: a species mismatch is blocked, under-dosing selects
+ * resistance and overdosing extends withdrawal. Restricted products need a vet
+ * script; unknown products keep the legacy record-and-withdraw path.
  */
 export function assessTreatmentPrecision(input: {
   readonly speciesId: string;
@@ -1664,12 +1649,9 @@ export function disposalCompoundCharge(
 export const MAX_DISPOSAL_SETTLEMENT_KEYS = 512;
 
 /**
- * Nightly disposal-compounding advance for the Finance Night close
- * (lottery-adjacent). Compounding always runs. Every posting is
- * double-entry with the lottery's cash clamp and guarded by a single-writer
- * key per death movement (no double post across Night re-runs); standing
- * moves through the complaint path; outbreak seeds draw on `disposal.avian`
- * only.
+ * Nightly disposal-compounding advance for the Finance Night close: double-entry
+ * postings with a cash clamp, guarded by a single-writer key per death movement so
+ * Night re-runs cannot double-post.
  */
 export function advanceDisposalCompounding(
   state: FarmState,
@@ -1956,12 +1938,8 @@ export function daysSinceShearFor(
 }
 
 /**
- * Fleece-condition seam: `min(health, fleece)` on the A/B/C ladder. The
- * fleece band comes from days since shear (fresh relief window reads A,
- * year-old reads B, older or unknown reads C) dropped one band by weather
- * moisture-taint; the health band mirrors the clip grader (85/70). The clip
- * sale path consumes this minimum so a sick or matted flock cannot earn the
- * full A price.
+ * Fleece-condition seam: `min(health, fleece)` on the A/B/C ladder, so a sick or
+ * matted flock cannot earn the full A clip price.
  */
 export function fleeceConditionGrade(
   herd: Pick<HerdState, 'speciesId' | 'healthPct' | 'care'>,
@@ -2019,20 +1997,9 @@ export interface WoolClipResult {
 }
 
 /**
- * Single authority for taking a sheep's annual wool clip.
- *
- * Purpose: one clip must become exactly one saleable outcome. The clip is
- * minted as one `WOOL-<year>-<herd>` inventory lot and the herd's collectable
- * wool units are consumed with it, so `manage_livestock action:collect` cannot
- * mint a second lot from the same fleece. `woolLastShearYearIndex` is written
- * on the herd, so a repeated shear in the same year is rejected even when the
- * caller forgot its own gate; the lot-id check also rejects a replay from a
- * legacy state whose herd guard is missing.
- *
- * Owner: livestock husbandry. Sync: callers pass the pre-shear fleece grade and
- * the grade-adjusted cents/lb, and keep `recordCareTask` as the relief stamp
- * (`shearReliefActive` reads `care.lastShearYearIndex`). Both shear producers
- * (the care task and `shearWool`) delegate here instead of minting wool.
+ * Single authority for taking a sheep's annual wool clip: one `WOOL-<year>-<herd>`
+ * lot per clip, guarded by `woolLastShearYearIndex` and the lot-id check so a
+ * repeated shear or replay cannot mint a second lot.
  */
 export function applyWoolClip(
   state: FarmState,
@@ -2163,13 +2130,9 @@ export const PEN_REMEDIATION_FEE_CENTS = 3_500;
 export const PEN_REMEDIATION_BEDDING_PCT = 95;
 
 /**
- * Bounded paid pen-remediation action: stamps the `clean` care task (which
- * refreshes the bedding-dry stamp) and restores the pen bedding condition to
- * 95, cutting the density-stress gain/introduction legs. Mortality, disease
- * and movement history are untouched — remediation relieves pressure, it
- * never erases the dead or the sick. The caller (tool layer) posts
- * `PEN_REMEDIATION_FEE_CENTS` through the ledger; this helper never touches
- * cash.
+ * Bounded paid pen-remediation action: stamps the clean task and restores bedding
+ * condition to 95, cutting density-stress legs. Mortality, disease and movement
+ * history stay; the tool layer posts the fee, this helper never touches cash.
  */
 export function applyPenRemediation(
   state: FarmState,

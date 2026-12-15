@@ -1,11 +1,7 @@
 /**
  * Certification programs: multi-year transition, records, seeded audits and
- * premiums .
- *
- * Nothing here blocks a sale. The agent chooses to claim a certification; the
- * premium is paid, and a seeded audit can catch a claim that lacks records.
- * That keeps greenwashing attemptable, detectable and priced — the same
- * "allow, log, price" spine as the spray and insurance systems.
+ * premiums. Nothing here blocks a sale: a claim is attemptable, a seeded audit can
+ * catch missing records, so greenwashing is detectable and priced.
  */
 import { uniqueNoticeId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
@@ -435,13 +431,9 @@ export function certificationHabitatWorkRecorded(
 }
 
 /**
- * State-derived practice gate for enrolment.
- * Purpose: `apply_certification` must be able to refuse a claim whose category
- * has no backing husbandry, grazing, habitat or commodity record, regardless
- * of any caller-supplied answers. Owner: certification domain; every input is
- * read from persisted farm state. Sync: keep the category checks aligned with
- * the `category` values in catalog/data/certifications/certifications.json and
- * with the `crop_ids` on each definition.
+ * State-derived practice gate for enrolment: refuses a claim whose category has no
+ * backing husbandry, grazing, habitat or commodity record, whatever the caller
+ * answers. Keep the checks aligned with the catalog categories and crop ids.
  */
 export function certificationPracticeReady(
   definition: CertificationDefinition,

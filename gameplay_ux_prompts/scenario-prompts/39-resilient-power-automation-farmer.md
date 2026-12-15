@@ -46,6 +46,9 @@ You are the one who never lets the farm go dark. The grid drops, the transfer sw
 | Repair infrastructure | Infrastructure list | Asset | Restores the blocked function after downtime |
 | Read NAV | Finance desk | - | Automation and sensor residuals, haircuts, liabilities |
 
+- Generator, irrigation asset, infrastructure asset and work order are pickers with context (generator with rating and fuel, asset with condition, order with its pause reason), never typed ids; a failed asset is grouped under "Failed" with the seam it blocks.
+- Litres is a bounded stepper against tank capacity with a L unit and a "fill the tank" shortcut; timer threshold and amount are bounded numbers with their units (%, mm) and the engine band written under the field; outage days is bounded by the engine maximum.
+
 ## Screens and panels
 
 - **Power strip:** grid up or outage with days remaining, generator kW, fuel hours at current load, critical load kW, and coverage as "covered 34 of 40 kW".
@@ -64,6 +67,8 @@ You are the one who never lets the farm go dark. The grid drops, the transfer sw
 - **Warnings:** reserve below 12 hours, uncovered critical load, a failed pump, a rule paused by power, an order staled by carry-over.
 - **Never hide:** which critical systems are uncovered, that coverage is an estimate from nameplate kW, or that a paused rule will not auto-resume.
 - **Always separate:** protected value (an estimate) from posted cost (settled).
+- **In-dialog receipt:** refuel, transfer install, timer set or repair ends on a receipt stage inside the dialog - capacity or reserve after, coverage after, cash posted, and the Night effect that will follow - with "Do another" for the next outage task.
+- **Deal visible before commitment:** every action previews cost, hours gained, coverage after the change and the exact critical systems that would stop, before the confirm button; the "what if the grid drops now?" simulator is a no-cost dry run of the same numbers.
 
 ## Progression and unlocks
 
@@ -97,6 +102,8 @@ You are the one who never lets the farm go dark. The grid drops, the transfer sw
 - The simulator is a text list of what stops, not only a diagram.
 - Reduced motion removes the gauge drain animation; values are final.
 - 8th-grade copy; "reserve", "critical load", "carry-over" and "haircut" are explained on first use.
+- Keyboard path is complete: map -> Uptime board -> card -> dialog -> confirm, with the critical-load list navigable by arrows, focus trapped in dialogs and returned to the card on Escape.
+- At 360 px the power strip, critical-load list and automation cards stack in one column with no horizontal overflow; generator and card actions are 44px targets; axe is clean (no serious/critical) on the board and an open refuel dialog; each gauge's accessible name matches its visible text ("18 hours reserve"), and covered/uncovered/paused/failed carry words, not colour alone.
 
 ## Player mental model and learnability
 
@@ -112,6 +119,9 @@ You are the one who never lets the farm go dark. The grid drops, the transfer sw
 - **A paused automation is blamed on a bug** - prevention: every pause names its cause (power, failed asset, operator, window); recovery: the card links to the fixing action.
 - **The transfer switch is assumed installed** - prevention: the generator card says "manual transfer" until the asset exists; recovery: the buy/install action is on the card.
 - **Trust risk - coverage is treated as a guarantee** - prevention: label it "estimated from nameplate kW", and show actual load; recovery: the post-outage report compares planned and actual coverage.
+- **A failed asset's repair action is disabled with no reason** - prevention: a repair that cannot run says why ("needs $400; you have $120" or "parts arrive in 2 days") under the button; recovery: the queue shows the delay and the alternative.
+- **A paused order is read as cancelled** - prevention: paused and cancelled are distinct words with distinct icons, and a pause names its cause; recovery: the drawer offers resume with revalidation or cancel with the sunk cost.
+- **Reserve hours are read as a promise** - prevention: "at current load" is written beside the hours, and a changed load recomputes the hours visibly; recovery: the outage report shows burn against plan.
 
 ## Emotional experience and pacing
 
@@ -145,6 +155,10 @@ You are the one who never lets the farm go dark. The grid drops, the transfer sw
 - [ ] A failed well, barn or bin visibly blocks its function, and a repair restores it.
 - [ ] Automation capital enters NAV once, with haircuts and liabilities labelled.
 - [ ] Coverage estimates are labelled as estimates, and any unpublished value shows "unavailable".
+- [ ] No raw tool name, engine id or JSON appears on the Uptime board or a dialog; generators, assets and orders are named as the player knows them.
+- [ ] Litres, thresholds and outage days are bounded, unit-labelled and defaulted; an out-of-band value explains itself at the field.
+- [ ] Reserve hours, coverage and pause reasons sit beside the choice, and protected-value estimates are visually separate from posted costs.
+- [ ] An action ends in an in-dialog receipt, and a test names it: installing a transfer switch moves the critical-load rows from uncovered to covered in the simulator.
 
 ## Core dependencies (out of scope)
 

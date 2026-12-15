@@ -1,90 +1,90 @@
-# Negotiated sale and lease marketing - gameplay UX analysis
+# Negotiated sale and lease - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/scenario-prompts/108-negotiated-sale-and-lease-marketer-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the negotiation engine, hidden-reservation redaction and sale/lease settlement tools all exist, buyer standing and lease records are shown, but the dashboard has no negotiation table, round timeline, range bar, counterquote surface, relationship chip, expiry meter, sale receipt or signed-lease card.
+Partially supported - a real negotiation room exists with rounds, offers, an engine-mark band, a probe ledger and a response bubble for both buyer and landlord sessions (`contract-book.tsx:360-693`, `lease-renewal-wizard.tsx:207-340`), and the hidden reservation is correctly withheld (`observation.ts:679-760`), but there is no accept-counter verb, no expiry meter, no relationship chip labelled fixed or live, no fee-and-net deal block before acceptance, and no in-dialog sale receipt or signed-lease card.
 
 ## What the prompt asks for
 
-- A Negotiation table with buyer and landlord tabs, each session with its own terms and clock.
-- A round timeline (your offer, their counter, the gap) and a range bar that never reveals the reservation.
-- Counterquote bubbles with the number, a tone ("firm", "open to a term", "final") and one line of reasoning.
-- A relationship chip ("Neutral", "Warm", "Trusted") that says when the factor is fixed for the session.
-- An expiry meter in rounds and a real clock; at zero the table closes with the reason.
-- An offer dialog showing what you are asking, what you would receive or pay, fees and notice obligations.
-- A sale receipt (lot, quantity, grade, agreed price, fees, net, buyer) and a lease card (parcel, term, rent, start/end, notice dates, landlord, unique lease id).
-- Walk-away available at every round with its consequence shown; expired sessions cannot settle or set a rent.
-- Every refusal in the journal with a plain-language code and the next valid action.
-- Accessibility: the timeline as a text list, tone as words not shades, units and full dates, expiry as text, reduced-motion counter pop, and 8th-grade explanations of reservation price, counterquote and notice.
+- Open both tables: a buyer session for the crop and a landlord session for the lease, each with its own terms and clock.
+- Read counterquotes honestly: bounded responses that come from the other side's state and relationship, never a number the player typed in.
+- Understand the relationship: see how standing shapes terms, and know when the factor is fixed for the session.
+- Close once: an agreed sale settles one crop lot; an agreed rent binds one lease with notices and a unique id.
+- Respect expiry: an expired session cannot renew a lease or set a price from a stale quote.
+- Learn the walk-away: leaving a bad table is a skill, not a failure.
+- Screen furniture: a Negotiation table with buyer and landlord tabs, a round timeline, a range bar that never reveals the reservation, a relationship chip, an expiry meter and an accept or walk-away footer; a signed-lease card and a sale receipt.
+- Accessibility: the timeline as a text list, tone as words, units and full dates, an expiry meter as text, reduced motion and first-use explanations of reservation price, counterquote and notice.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Negotiation table with buyer/landlord tabs, timeline, range bar, chip, expiry meter, footer | no | no | no | No component; the only mapped verb is "Settle a negotiation" (`action-catalog.ts:805-811`); standing appears in `counterparty-panel.tsx:135-191` |
-| Open a buyer session (lot, buyer) | partial | yes | no | `open_negotiation` (`advanced-systems.ts:358-494`) is specialist-only; the guided sale is posted channels, not negotiation (`grain-sale-wizard.tsx:11,35-53`) |
-| Open a landlord session (parcel, term) | partial | partial | no | `negotiate_lease` (`community.ts:1663`), `request_rent_renegotiation` (`land-auctions.ts:683`); the lease wizard only renews an existing lease (`lease-renewal-wizard.tsx:44-72`) |
-| Make an offer | partial | yes | no | `make_negotiation_offer` (`advanced-systems.ts:497-581`) via the generic specialist form |
-| Accept a counter / walk away | partial | partial | no | Settlement requires an accepted session (`advanced-systems.ts:583-...`); no walk-away tool is exposed even though the session status type includes `withdrawn` (`advanced-systems-state.ts:76`) |
-| Relationship factor, fixed for the session | partial | partial | no | Standing and band only in the counterparty panel (`counterparty-plan.ts:201-213`, `counterparty-panel.tsx:139-191`); the factor exists in `negotiation.ts:162-178` but no "fixed for this session" label |
-| Lease card: term, rent, notices, id, next payment | partial | partial | no | Lease files in `land-desk.tsx:179-193,447-457`; `get_lease_status` returns structure, rent, installments, notice days and next due (`leases.ts:1912-1978`), specialist-only |
-| Expired session cannot set a price or rent | partial | partial | no | Engine expiry check (`negotiation.ts:345-360`); `reopen_negotiation` refuses settled sessions (`leases.ts:700-780`); no UI state |
-| Sale receipt / lease binding | partial | partial | no | Sale estimate only (`sale-estimate.ts:12-44`); settlement ticket in the action dialog (`action-dialog.tsx:264-300`); `settle_negotiated_sale` (`advanced-systems.ts:583`) and `settle_negotiated_lease` (`leases.ts:550-690`) |
-| Empty state | no | no | no | No negotiation surface exists |
-| Warnings: expiring, low offer, relationship, notice due | partial | partial | no | No negotiation warnings in `hints.ts` or `suggestions.ts`; lease warnings in `lease-plan.ts:121-...` |
-| Accessibility of the table | no | no | no | No table exists; range bar text alternative would be new |
+| Negotiation table with buyer and landlord tabs | partial | partial | partial | Contract book Negotiation tab (`contract-book.tsx:22`, `:660-693`) and the lease wizard's negotiation room (`lease-renewal-wizard.tsx:207-340`); two separate surfaces, no shared table with two tabs |
+| Round timeline: your offer, their counter, the gap | partial | partial | no | Transcript list and response bubble (`contract-book.tsx:574-599`, `:371-388`); probe ledger expands the history (`:390-424`); no gap line and no graphical timeline |
+| Range bar that never reveals the reservation | yes | yes | n/a | `BandBar` draws the mark, your offer and the accepted band, with "not the counterparty minimum" (`contract-book.tsx:338-369`); `negotiationBand` never reconstructs the reservation (`negotiation-plan.ts:12-26`) |
+| Relationship chip: band plus fixed or live | partial | partial | no | Relationship score only, "{n}/100" (`contract-book.tsx:563-565`); `relationshipFactor` is typed on the wire (`protocol.ts:1318-1319`) but not shown, and nothing says whether it is fixed for the session |
+| Expiry meter: rounds and clock | partial | partial | no | "round N/M" and "expires day X" (`contract-book.tsx:550-562`); no days-left meter and no text "2 rounds or 4 days left" |
+| Accept a counter as a first-class verb | no | no | no | Only "Make offer" (`contract-book.tsx:500-508`) and "Settle sale" after acceptance (`:630-642`); the engine accepts on an offer (`src/farmbench/engine/negotiation.ts:392-510`), so the player must retype the counter |
+| Walk away at every round | yes | yes | n/a | Walk away button while open (`contract-book.tsx:617-629`); reopening is offered after expiry, refusal or withdrawal (`:643-653`) |
+| Deal block before acceptance: headline, fees, net, notices | partial | partial | no | Composer warns when outside the band and offers the nearest valid amount (`contract-book.tsx:447-499`); no fee or net readout and no lease notice list before Settle |
+| In-dialog sale receipt or signed-lease card | partial | partial | no | Generic receipt after settlement (`action-dialog.tsx:883-981`); lease files show rent, term end and notice days (`land-desk.tsx:452-496`) but not the signed-lease card with the session link |
+| Hidden reservation never shown or inferable | yes | yes | yes | Withheld by projection (`observation.ts:679-760`, `protocol.ts:1293-1347`); the probe ledger frames an out-of-band answer as a finding, not a recovered price (`negotiation-plan.ts:148-192`) |
+| Expired session cannot settle | yes | yes | yes | `canOffer`/`canSettle` are status-derived (`contract-book.tsx:527-532`, `lease-plan.ts:208-210`); the engine re-checks the accepted offer (`src/farmbench/tools/registry/leases.ts:550-620`) |
+| Stale quote cannot be accepted | partial | partial | no | The table locks offers when not open; no timestamp beside the counter field, so a just-changed counter is not visibly stale |
+| Tone words: firm, open, final | no | no | no | Response bubble prints the kind only (`contract-book.tsx:380-385`); no tone vocabulary |
+| Empty state that teaches | yes | n/a | n/a | "No open negotiations. Start one from a buyer or supplier card." (`contract-book.tsx:668-674`); the lease room has its own teaching line (`lease-renewal-wizard.tsx:212-216`) |
 
-Legend: yes = a dedicated, complete surface exists; partial = the capability exists but only through generic forms, records or a fragment; no = nothing in the dashboard.
+Legend: yes = reachable and complete for the requirement; partial = reachable but missing state, preview or recovery; no = absent from that mode; n/a = the mode does not have that surface.
 
 ## Gaps
 
-- No negotiation surface anywhere in the dashboard. Sessions live in engine state and are only readable through `get_negotiation_status` (`advanced-systems.ts:166-191`), a specialist tool; `DeskViews` (`protocol.ts:931-962`) has no negotiation slice.
-- `action-catalog.ts` maps only `settle_negotiated_sale` (`:805-811`). `open_negotiation`, `make_negotiation_offer`, `reopen_negotiation`, `negotiate_lease`, `settle_negotiated_lease` and `get_lease_status` are all unmapped specialist rows (`action-catalog.ts:1250-1264`).
-- No walk-away verb is exposed anywhere, even though `withdrawn` is a legal session status (`advanced-systems-state.ts:76`) and the prompt asks for walk-away at every round.
-- No round timeline, range bar, counterquote bubble, tone, relationship chip, expiry meter or "fixed for this session" label. The buyer-standing table (`market-depth.tsx:252-335`) shows band, score and multiplier but nothing session-specific.
-- The Guided sale wizard is a posted-channel flow (`grain-sale-wizard.tsx:35-53`) with a counterparty badge list (`:151-168`); it never opens a negotiation.
-- The lease wizard is renewal-only: it picks an existing lease, a term and opens a generic lease action (`lease-renewal-wizard.tsx:44-72,91-117`). There is no landlord table, no counterquote and no rent range.
-- The lease card is a list row plus raw fields (`land-desk.tsx:447-457`); notices and the unique lease id come only from `get_lease_status` details, not a card.
-- No expiry meter or stale-quote lock; the engine check (`negotiation.ts:345-360`) is invisible until settlement fails.
-- `glossary.ts` has crop share and easement but not reservation price, counterquote or notice; `hints.ts` and `suggestions.ts` have no negotiation branch.
+- Both tables exist, but in different places: the buyer table lives in the Contract book and the landlord table inside the Lease renewal wizard (`lease-renewal-wizard.tsx:207`), so the "two tabs, one table" mental model has no home.
+- The offer field is an unbounded number (`contract-book.tsx:464-473`; the action form is `min: 0` at `action-fields.ts:784-793`) with band warnings after typing - not a stepper bounded by the published floor and ceiling.
+- There is no accept-counter verb; accepting means retyping their number as your own offer, which teaches the wrong gesture.
+- The relationship factor is published but invisible, and there is no "fixed for this session" state, so a player cannot know whether standing can still move the number.
+- No expiry meter and no days-left text; the round and day are only a footer line.
+- The counterquote has no tone word and no one-line reasoning beyond the band position.
+- The footer does not show the deal before acceptance: no fees, net received, rent plus notices taken on, or what settles.
+- Settlement ends in the generic receipt; there is no sale receipt kept in the negotiation, and no signed-lease card with notices and the lease id beside the session.
+- The counter's round and timestamp are not beside the offer field, so a counter that changed a moment ago is not visibly stale.
+- The offer composer is inline on the card but the settlement verbs open the full action dialog, so one negotiation spans two interaction shells.
+- The empty state points at a "buyer or supplier card" that does not itself offer the open verb.
+- The glossary defines reservation price (`glossary.ts:839-846`) but not counterquote, notice or booking the table.
 
 ## Proposed UX
 
-- **Negotiation table** (Market desk tab or its own Office desk): two tabs, Buyer and Landlord, each listing open sessions with who is at the table, the last number, rounds left and the expiry clock.
-- **Round timeline:** a vertical text list - your offer, their counter, the gap - with each row dated. The range bar is decorative: it shows your last number and theirs, never the reservation.
-- **Counterquote bubble:** the number, a tone word ("firm", "open to a term", "final") and one line of reasoning. It is labelled "indicative, subject to acceptance".
-- **Relationship chip:** "Neutral", "Warm" or "Trusted" plus "fixed for this session" when the factor will not update mid-table.
-- **Expiry meter:** "2 rounds or 4 days left", with the table closing at zero and a reason.
-- **Offer footer:** an offer field with the net you would receive or pay, fees and, for a lease, the notice obligations; Accept, Offer and Walk away buttons. Walk away closes the table and records the relationship consequence.
-- **Sale receipt:** lot, quantity, grade, agreed price, fees, net and buyer. **Lease card:** parcel, term, rent, start and end, notice dates, landlord and unique lease id.
-- **Stale session card:** "This session has expired. Start a fresh one." with one button that opens a new table.
-
-Primary flow: Market -> Negotiation -> Buyer tab -> open a session on a lot -> read the counter -> offer or accept -> confirm the net -> receipt -> Landlord tab -> negotiate a rent -> sign -> lease card with notices.
+- **Negotiation table (one screen):** Buyer and Landlord tabs, a vertical round timeline (your offer, their counter, the gap) as a text list first, and a range bar with your last number and theirs - never the reservation - with the caption "their number, not their limit".
+- **Counterquote bubble:** the number, a tone word ("firm", "open to a term", "final") and one line of reasoning, never a hidden minimum.
+- **Relationship chip:** "Neutral / Warm / Trusted" plus "fixed for this session" when the factor will not update mid-table.
+- **Expiry meter:** rounds left and a real clock, reading "2 rounds or 4 days left", with the table closing reason at zero.
+- **Footer:** an offer stepper bounded by the published band (or the last counter ± one step), an Accept-counter button, a Walk-away button, and a deal block - headline, fees, net received (or rent plus notices) - before acceptance.
+- **Close-out:** the sale receipt (lot, quantity, grade, agreed price, fees, net, buyer) or the signed-lease card (parcel, term, rent, dates, notices, landlord, unique id) stays in the table with "Start another table".
+- **Primary flow:** open a table -> first offer -> read the counter and tone -> accept, counter or walk -> deal block -> receipt or lease card.
 
 ## Data and server needs
 
-- A typed `NegotiationDeskView` in `protocol.ts`: `sessions[] {sessionId, subjectKind, subjectId, counterpartyId, counterpartyKind, status, round, maxRounds, expiresDay, relationshipBand, relationshipFactor, factorFixed, offers[] {round, by, priceCents, quantity?, unit?, tone?, reason?, day}}`.
-- Sale receipt fields: `lotId`, `quantity`, `unit`, `grade`, `agreedPriceCents`, `feesCents`, `netCents`, `buyerId`, `postedOnce`.
-- Lease terms: `leaseId`, `parcelId`, `termYears`, `rentCentsPerAcre`, `startDay`, `endDay`, `noticeDay`, `nextPaymentCents`, `landlordId`.
-- Public data only: reuse `publicNegotiationSessions` (`advanced-systems-negotiation.ts`) so the reservation never crosses the wire; keep the redaction test.
-- Map `open_negotiation`, `make_negotiation_offer`, `reopen_negotiation`, `negotiate_lease`, `settle_negotiated_lease` and `get_lease_status` into `action-catalog.ts` with guided inputs and previews; add a walk-away tool if the engine wants the `withdrawn` status to be reachable.
-- `PreviewResult.details` for offer and accept: the number, the net after fees, notice obligations and the session state after the round.
-- Keep redaction: counterparty ids and agreed prices survive; hidden reservations and seeds do not.
+- Surface `relationshipFactor` and whether it is fixed for the session on `NegotiationSessionView` (`protocol.ts:1305-1340`); the factor is already persisted.
+- Publish the session's expiry as days remaining, or derive it from `expiresDay` and the session day in the view model as a labelled estimate.
+- Add an accept-counter capability, or return the counter as a prefilled offer so the gesture is one click; today only `make_negotiation_offer` exists (`advanced-systems.ts:508-590`).
+- Project the fee and net lines for the sale and the notice obligations for the lease into the session view so the footer can show the deal.
+- Carry the counter's round and timestamp beside the latest offer so a stale counter can lock the offer field.
+- Keep the reservation redacted; the probe-ledger wording must not turn an out-of-band answer into a price.
 
 ## Accessibility
 
-- The round timeline is a text list with numbers; the range bar is decorative and has a text alternative.
-- No color-only tone: "firm", "open" and "final" are words, not shades.
+- The round timeline is a text list with numbers; the range bar is decorative with a text alternative (`contract-book.tsx:338-369` already has `role="img"` and a label).
+- No colour-only tone: firm, open and final are words, not shades.
 - Money and rent always carry a unit and tabular figures; dates are written in full.
-- The expiry meter reads as text ("2 rounds or 4 days left").
-- Reduced motion removes the counter-bubble pop; the number appears immediately.
-- 8th-grade copy; reservation price, counterquote and notice explained on first use and added to `glossary.ts`.
+- The expiry meter reads as text.
+- Reduced motion removes the counter bubble pop; the number appears immediately.
+- 360 px: timeline, bubbles and footer stack in one column; Offer, Accept and Walk are 44 px targets and never icon-only.
+- 8th-grade copy; reservation price, counterquote and notice are explained on first use.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows a sale has a price and a buyer, and a lease has rent and a term.
+- **Prerequisites:** a sale has a price and a buyer; a lease has rent, a term and a landlord.
 - **Likely misconception:** the counterquote reveals the other side's minimum, or the highest posted bid is always the best outcome. The bounded counter and the receipt correct both.
 - **First success:** closing one negotiated sale at a price the player chose to accept.
 - **Teaching order:** posted sale -> buyer table -> first counter -> accept or walk -> landlord table -> lease renewal.
@@ -93,22 +93,24 @@ Primary flow: Market -> Negotiation -> Buyer tab -> open a session on a lot -> r
 ## Usability risks
 
 - **The reservation is guessed from the counter** - prevention: the range bar never shows it and the bubble says "their number, not their limit"; recovery: the post-session recap explains what moved.
-- **A stale quote is accepted into a lease** - prevention: expired sessions are locked and say so; recovery: a fresh session is one click.
+- **A stale quote is accepted into a lease** - prevention: expired sessions are locked and say so, and a stale counter locks the offer; recovery: a fresh session is one click.
 - **The relationship is assumed to keep improving** - prevention: the chip says "fixed for this session" when it will not update; recovery: the next session can show a new factor.
 - **Trust risk: the counterquote is read as a promise** - prevention: label it "indicative, subject to acceptance"; recovery: only the accepted receipt settles.
+- **Accept is disabled with no visible reason once the session expires** - prevention: the footer is replaced by "Session expired - start a fresh table" with the expiry time; recovery: one click reopens with the same counterparty.
+- **An offer is submitted against a counter that already changed** - prevention: the counter's round and timestamp sit beside the field and a stale state locks the offer; recovery: the table refreshes and keeps the draft number.
 
 ## Emotional experience and pacing
 
 - **Before:** nerve and preparation.
 - **During:** focused reading - every round is a small decision with a cost.
 - **After:** satisfaction when the deal closes on the player's terms; resolve when they walk.
-- **Peak and ending:** the peak is the accepted sale or signed lease; the ending is the season total of negotiated versus posted prices. Remove the feeling that negotiation is a slot machine - the reasoning line must make it feel earned.
+- **Peak and ending:** the accepted sale or signed lease is the peak; the season total of negotiated versus posted prices is the ending. Remove the feeling that negotiation is a slot machine - the reasoning line must make it feel earned.
 
 ## Juice and feedback moments
 
 - **Counterquote arrives** (level 1): the bubble settles with the number and tone; reduced motion: static bubble; sound: none.
-- **Deal accepted** (level 3, milestone): the receipt lines settle and the net counts to its final value; reduced motion: final receipt; sound: a single handshake thump, opt-in.
-- **Lease signed** (level 2): the card fills with the term and notices, and the id locks; reduced motion: static card; sound: one pen stroke, opt-in.
+- **Deal accepted** (level 3): the receipt lines settle and the net counts to its final value; reduced motion: final receipt; sound: opt-in single handshake thump.
+- **Lease signed** (level 2): the card fills with term and notices, and the id locks; reduced motion: static card; sound: opt-in pen stroke.
 - **Walk away** (level 1): the table closes with a short reason; reduced motion: static; sound: none.
 
 ## Open questions
@@ -116,6 +118,7 @@ Primary flow: Market -> Negotiation -> Buyer tab -> open a session on a lot -> r
 - How many rounds make a negotiation feel real without becoming a chore?
 - Should the player ever see a reservation band, and does that teach or spoil the lesson?
 - Is a lease negotiation too abstract for the same student who just learned a sale ticket?
+- Should the relationship factor move during a session at all, or is "fixed" the clearer rule?
 
 ## Acceptance criteria
 
@@ -127,27 +130,17 @@ Primary flow: Market -> Negotiation -> Buyer tab -> open a session on a lot -> r
 - [ ] The relationship factor is labelled as fixed or live for the current session.
 - [ ] An accepted sale posts one receipt, and a signed lease has notices and a unique id.
 - [ ] Walking away is available at every round and its consequence is shown.
+- [ ] A counter can be accepted without retyping it as a new offer.
 - [ ] Any number the engine does not publish shows "unavailable", never a guess.
+- [ ] No tool name, JSON or session id on the table; a lease is identified by parcel and term.
+- [ ] Every number is bounded and unit-labelled: $/bu and $/acre/year, with fees and net separated from the headline.
+- [ ] The deal is visible before commitment: headline, fees, net - and for a lease the notices - before Accept.
+- [ ] 360 px has no horizontal overflow and axe is clean.
+- [ ] A test names that an expired session cannot settle.
 
 ## Core dependencies (out of scope)
 
-- Reservation prices, counterquote bounds and the relationship factor are engine authority (`negotiation.ts`); the UI displays the public result and never the hidden reservation.
-- Session creation, expiry and redaction are engine rules (`advanced-systems-negotiation.ts`, `negotiation.ts:345-360`); the UI shows the session state it is given.
-- Crop sale settlement and lease binding are engine authority (`advanced-systems.ts:583`, `leases.ts:550`); the UI shows the receipt and the lease terms.
+- Reservation prices, counterquote bounds and the relationship factor are engine authority; the UI displays the public result and never the hidden reservation.
+- Session creation, expiry and redaction are engine rules; the UI shows the session state it is given.
+- Crop sale settlement and lease binding are engine authority; the UI shows the receipt and the lease terms.
 - NAV and obligations from a lease are engine and scoring authority; the UI displays the posted values.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
-- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): typed infrastructure/farm-plan/negotiation/custom-hire/land-enterprise slices; desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
-- **Still open:**
-  - No negotiation surface anywhere in the dashboard. Sessions live in engine state and are only readable through `get_negotiation_status` (`advanced-systems.ts:166-191`), a specialist tool; `DeskViews` (`protocol.ts:931-962`) has no negotiation slice.
-  - `action-catalog.ts` maps only `settle_negotiated_sale` (`:805-811`). `open_negotiation`, `make_negotiation_offer`, `reopen_negotiation`, `negotiate_lease`, `settle_negotiated_lease` and `get_lease_status` are all unmapped specialist rows (`action-catalog.ts:1250-1264`).
-  - No walk-away verb is exposed anywhere, even though `withdrawn` is a legal session status (`advanced-systems-state.ts:76`) and the prompt asks for walk-away at every round.
-  - No round timeline, range bar, counterquote bubble, tone, relationship chip, expiry meter or "fixed for this session" label. The buyer-standing table (`market-depth.tsx:252-335`) shows band, score and multiplier but nothing session-specific.
-  - The Guided sale wizard is a posted-channel flow (`grain-sale-wizard.tsx:35-53`) with a counterparty badge list (`:151-168`); it never opens a negotiation.
-  - The lease wizard is renewal-only: it picks an existing lease, a term and opens a generic lease action (`lease-renewal-wizard.tsx:44-72,91-117`). There is no landlord table, no counterquote and no rent range.
-  - The lease card is a list row plus raw fields (`land-desk.tsx:447-457`); notices and the unique lease id come only from `get_lease_status` details, not a card.
-  - No expiry meter or stale-quote lock; the engine check (`negotiation.ts:345-360`) is invisible until settlement fails.
-  - `glossary.ts` has crop share and easement but not reservation price, counterquote or notice; `hints.ts` and `suggestions.ts` have no negotiation branch.
-- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

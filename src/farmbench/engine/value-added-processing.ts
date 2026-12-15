@@ -150,11 +150,10 @@ export const PROCESSING_LINES = {
     ],
     salePriceCentsPerKg: 3_000,
   },
-  // Ornamental finished-goods lines. Purpose: cut stems are count-based
-  // bunches, so these lines convert through catalog net weight and price from
-  // the engine register, never from a caller grade or price. Owner: value-added
-  // processing; Sync: input ids mirror the ornamental crop catalog and the
-  // `salePriceCentsPerKg` figures are provisional estimate/low bands.
+  // Ornamental finished-goods lines: cut stems are count-based bunches, so
+  // these convert through catalog net weight and price from the engine
+  // register, never a caller grade or price. `salePriceCentsPerKg` figures are
+  // provisional estimate/low bands.
   bouquet: {
     label: 'Bouquet assembly',
     capitalCents: 1_800_000,
@@ -341,15 +340,9 @@ export function cropYearDeadline(ordinal: number): {
 }
 
 /**
- * Records one Night notice by id and mirrors its deadline onto the deadline
- * wall. Purpose: a Night event must reach the Inbox once, and a due-day event
- * must also reach the deadline readout, without a replay minting a twin.
- * Owner: value-added processing (shared Night notice helper); Sync: the id is
- * the event key, so a repeated Night updates the existing notice and scheduled
- * row instead of appending. The mirror is an informational, non-payable
- * scheduled row (`amountCents: null`) that `scheduledDeadline` already
- * projects; it can be dropped once the observation projects `NoticeState`
- * deadlines directly.
+ * Records one Night notice by id and mirrors its deadline onto the deadline wall:
+ * the id is the event key, so a repeated Night updates instead of appending, and
+ * the mirror is informational and non-payable.
  */
 export function recordNightNotice(
   state: FarmState,
@@ -416,6 +409,48 @@ export function isGradedLotId(lotId: string): boolean {
   return lotId.includes(GRADED_LOT_ID_SUFFIX);
 }
 
+/** Dated shelf-life stamps written on a post-harvest graded lot. */
+export interface GradedLotShelfLifeStamps {
+  readonly gradedAtYearIndex?: number;
+  readonly gradedAtDay?: number;
+  readonly gradedShelfLifeDays?: number;
+  readonly gradedSpoiled?: boolean;
+}
+
+/**
+ * Expiry crop-day of a graded lot, or undefined when it carries no dated
+ * stamp. Purpose: the Night write-down, the sale gate and processing intake
+ * read one ordinal instead of each re-deriving a boundary. Owner:
+ * post-harvest/value-added boundary; Sync: the three stamps are written
+ * together by `processHarvestLot` in postharvest.ts.
+ */
+export function gradedLotExpiryDay(
+  stamps: GradedLotShelfLifeStamps,
+): number | undefined {
+  if (
+    stamps.gradedAtYearIndex === undefined ||
+    stamps.gradedAtDay === undefined ||
+    stamps.gradedShelfLifeDays === undefined
+  ) {
+    return undefined;
+  }
+  return (
+    stamps.gradedAtYearIndex * DAYS_PER_CROP_YEAR +
+    stamps.gradedAtDay +
+    stamps.gradedShelfLifeDays
+  );
+}
+
+/** True when a graded lot is stamped spoiled or has reached its expiry day. */
+export function gradedLotExpired(
+  stamps: GradedLotShelfLifeStamps,
+  nowDay: number,
+): boolean {
+  if (stamps.gradedSpoiled === true) return true;
+  const expiryDay = gradedLotExpiryDay(stamps);
+  return expiryDay !== undefined && nowDay >= expiryDay;
+}
+
 /**
  * Engine-controlled register price for a post-harvest graded lot. Purpose:
  * graded lots carry the packhouse premium in their booked value, so the sale
@@ -447,7 +482,12 @@ export function gradedLotSaleGate(
   clock: SimClock,
 ): GradedLotSaleBlock {
   if (!isGradedLotId(lot.id)) return null;
-  if ((lot as { readonly gradedSpoiled?: boolean }).gradedSpoiled === true) {
+  if (
+    gradedLotExpired(
+      lot as GradedLotShelfLifeStamps,
+      clock.yearIndex * DAYS_PER_CROP_YEAR + clock.day,
+    )
+  ) {
     return 'EXPIRED_PRODUCT';
   }
   const sourceHerdId = (lot as { readonly sourceHerdId?: unknown } | undefined)
@@ -469,6 +509,39 @@ export function gradedLotSaleGate(
   return null;
 }
 
+/** Structured refusal for a graded lot at a settlement or processing outlet. */
+export interface GradedLotSettlementBlock {
+  readonly code: 'EXPIRED_PRODUCT' | 'WITHDRAWAL_ACTIVE';
+  readonly reason: string;
+  readonly enablingTool: string;
+}
+
+/**
+ * Shared sale/processing refusal for a graded lot. Purpose: every outlet names
+ * the same block and recovery tool instead of re-mapping the gate. Owner:
+ * value-added food-safety boundary; Sync: wraps `gradedLotSaleGate` and names
+ * `dispose_expired_finished_good` for an expired lot.
+ */
+export function gradedLotSettlementBlock(
+  state: FarmState,
+  lot: InventoryLotState,
+  clock: SimClock,
+): GradedLotSettlementBlock | null {
+  const block = gradedLotSaleGate(state, lot, clock);
+  if (block === null) return null;
+  return block === 'EXPIRED_PRODUCT'
+    ? {
+        code: block,
+        reason: `graded lot ${lot.id} is spoiled or past its dated shelf life`,
+        enablingTool: 'dispose_expired_finished_good',
+      }
+    : {
+        code: block,
+        reason: `graded lot ${lot.id} is inside a treatment withdrawal window`,
+        enablingTool: 'get_food_safety_status',
+      };
+}
+
 /** True when a string names a published processing line. */
 export function isProcessingLineId(value: string): value is ProcessingLineId {
   return Object.hasOwn(PROCESSING_LINES, value);
@@ -480,6 +553,22 @@ export interface ProcessingLineState {
   readonly kind: ProcessingLineId;
   readonly installedYearIndex: number;
   readonly installedDay: number;
+}
+
+/**
+ * The owned value-added line whose NAV structure shares this id, if any.
+ * Purpose: a line is recorded both in `valueAdded.lines` and as a `structures`
+ * row under one id, so a structure sale must see the line as occupancy instead
+ * of recovering capital while the capacity stays live. Owner: value-added
+ * processing; Sync: `buildProcessingLine` is the only writer of both records.
+ */
+export function valueAddedLineForStructure(
+  state: FarmState,
+  structureId: string,
+): ProcessingLineState | undefined {
+  return state.extendedSystems?.valueAdded?.lines.find(
+    (line) => line.id === structureId,
+  );
 }
 
 /** One finished-goods batch with a dated shelf life. */
@@ -720,6 +809,76 @@ export function buildProcessingLine(
   };
 }
 
+/** Result of decommissioning one owned line. */
+export type LineDecommissionResult =
+  | {
+      readonly ok: true;
+      readonly state: FarmState;
+      readonly data: {
+        readonly lineId: string;
+        readonly kind: ProcessingLineId;
+      };
+    }
+  | {
+      readonly ok: false;
+      readonly code: string;
+      readonly data?: Readonly<Record<string, unknown>>;
+    };
+
+/**
+ * Decommissions one owned value-added line, the supported release while its
+ * NAV-bearing structure shares the id; the structure row is retained so
+ * `sell_structure` stays the single salvage path. Refused while a batch is active.
+ */
+export function decommissionProcessingLine(
+  state: FarmState,
+  lineId: string,
+): LineDecommissionResult {
+  const valueAdded = state.extendedSystems?.valueAdded;
+  const line = valueAdded?.lines.find((entry) => entry.id === lineId);
+  if (line === undefined) {
+    return { ok: false, code: 'UNKNOWN_ID', data: { lineId } };
+  }
+  const liveBatchIds = activeProcessingBatches(
+    state,
+    valueAdded?.batches ?? [],
+  )
+    .filter((batch) => batch.lineId === lineId)
+    .map((batch) => batch.id);
+  if (liveBatchIds.length > 0) {
+    return {
+      ok: false,
+      code: 'PRECONDITION_FAILED',
+      data: { lineId, activeBatchIds: liveBatchIds, enablingTool: 'sell_direct' },
+    };
+  }
+  const processedTodayKgByLine = Object.fromEntries(
+    Object.entries(valueAdded?.processedTodayKgByLine ?? {}).filter(
+      ([id]) => id !== lineId,
+    ),
+  );
+  return {
+    ok: true,
+    state: {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        valueAdded: {
+          ...valueAdded,
+          lines: (valueAdded?.lines ?? []).filter(
+            (entry) => entry.id !== lineId,
+          ),
+          batches: valueAdded?.batches ?? [],
+          ...(valueAdded?.processedTodayKgByLine === undefined
+            ? {}
+            : { processedTodayKgByLine }),
+        },
+      },
+    },
+    data: { lineId, kind: line.kind },
+  };
+}
+
 /** Processes one raw lot into a graded finished lot on an owned line. */
 export function processValueAddedBatch(
   state: FarmState,
@@ -734,6 +893,15 @@ export function processValueAddedBatch(
   const profile = PROCESSING_LINES[line.kind];
   const source = state.inventory.find((lot) => lot.id === lotId);
   if (source === undefined) return { ok: false, code: 'UNKNOWN_ID' };
+  // A graded lot's dated shelf life is an intake gate, not only a sale gate:
+  // processing a spoiled or expired graded lot would mint a fresh finished lot
+  // from condemned produce. The refusal precedes every mutation.
+  if (isGradedLotId(source.id)) {
+    const gradedBlock = gradedLotSettlementBlock(state, source, clock);
+    if (gradedBlock?.code === 'EXPIRED_PRODUCT') {
+      return { ok: false, code: 'EXPIRED_PRODUCT' };
+    }
+  }
   if (source.quantity <= 0) return { ok: false, code: 'INVALID_QUANTITY' };
   const flowerSource = isFlowerLot(source) && source.unit === FLOWER_SALE_UNIT;
   const allBatches = valueAdded?.batches ?? [];
@@ -845,10 +1013,9 @@ export function processValueAddedBatch(
     };
   }
   const labourCostCents = Math.round(
-    (consumedKg *
+    consumedKg *
       profile.labourMinutesPerKg *
-      VALUE_ADDED_LABOUR_CENTS_PER_MINUTE) /
-      60,
+      VALUE_ADDED_LABOUR_CENTS_PER_MINUTE,
   );
   const energyCostCents = Math.round(consumedKg * profile.energyCentsPerKg);
   const packagingCostCents = packaged
@@ -1019,12 +1186,8 @@ export function processValueAddedBatch(
 }
 
 /**
- * Applies one shelf-life haircut to finished lots that have expired and posts
- * the matching cash-neutral inventory/loss ledger write-down. Purpose: scoring
- * prices inventory from lot values, so the ledger must recognise the same
- * haircut instead of leaving NAV out of balance. Owner: value-added processing;
- * Sync: a lot is haircut only when its batch is not already spoiled, so a
- * second night never posts a second write-down.
+ * Haircuts expired finished lots and posts the matching cash-neutral write-down so
+ * NAV stays balanced; an already-spoiled batch is never written down twice.
  */
 export function advanceProcessingNight(
   state: FarmState,

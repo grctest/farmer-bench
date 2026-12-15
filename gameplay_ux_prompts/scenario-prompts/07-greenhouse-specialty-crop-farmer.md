@@ -43,6 +43,7 @@ You run a greenhouse, a nursery bench and a wash-pack line, and nothing else. Yo
 | Pack and grade | Postharvest desk > Line | Lot, line, grade target | Consumes the source lot, mints graded lots, posts labor and energy, records trim loss |
 | Sell direct or spot | Market > Lots | Lot, channel, quantity | Itemized ticket with grade-table pricing; posts cash or a receivable |
 | Sign / settle specialty contract | Market > Contracts | Contract, delivery, lot | Locks terms, enforces the delivery window, settles the receivable |
+| Raise transplants (detail) | Nursery > Bench | Crop picker; cells bounded by bench capacity ("1,200 of 2,400 cells free"), defaulting to the free space; sow date defaulting to today with the expiry date previewed | Starts a dated batch; an over-capacity entry is clamped with the free-cell count shown inline |
 
 ## Screens and panels
 
@@ -61,6 +62,8 @@ You run a greenhouse, a nursery bench and a wash-pack line, and nothing else. Yo
 - **After commitment:** the Night energy ledger line ("Greenhouse energy: 2 houses, $42.10"), the settled climate state, the consumed batch, the graded lots, the receivable.
 - **Warnings:** humidity drift above the comfort band, a rising sticky band, a climbing disease factor, a batch expiring, the line over capacity, a delivery window closing, a missing certification.
 - **Never hide:** whether a price is grade-table-derived or contracted, why a caller-supplied price was rejected, or which value is an estimate rather than a settlement.
+- **The deal is visible before commitment:** the Review step restates capital or energy cost, affected houses or batches, expected effect, and which figures are estimates (energy, grade range, trim) versus settled - before confirm.
+- **In-dialog receipt:** enabling climate, packing a lot or settling a contract ends with a receipt in the dialog - seal, energy or crates or receivable settled, grade and trim lines, the lesson, and "Do another".
 
 ## Progression and unlocks
 
@@ -93,6 +96,8 @@ You run a greenhouse, a nursery bench and a wash-pack line, and nothing else. Yo
 - Charts (humidity, sticky trend, grade outturn) have a text summary and a data-table toggle.
 - Reduced motion removes the climate and count-up animations; the settled numbers remain.
 - 8th-grade copy; "sticky card", "beneficial", "trim loss" and "establishment bonus" are explained on first use.
+- 360 px width is the reference phone: the three climate mode cards stack, the line card's grade table scrolls inside itself, and the ticket does not widen the page.
+- Every touch target is at least 44 px, axe reports no serious or critical violations with the pack dialog open, and each control's accessible name matches its visible label ("Pack and grade", not "process_lot").
 
 ## Player mental model and learnability
 
@@ -109,6 +114,8 @@ You run a greenhouse, a nursery bench and a wash-pack line, and nothing else. Yo
 - **A transplant batch silently expires** - prevention: an expiry countdown and an alert that names the plant-out action; recovery: the expired batch stays visible with a discard action.
 - **A graded lot's price is mistaken for the raw lot's price** - prevention: the ticket names grade, source lot and grade-table line; recovery: open the lot passport.
 - **Trust risk: a margin card shows a payback number the engine cannot support** - prevention: only settled costs and actual revenue are shown; any projection is labelled and needs player-entered assumptions; recovery: the card reads "not enough settled data yet".
+- **A house with no humidity reading shows 0% RH and looks dry** - prevention: "sensor not reporting" with the last reading and its date; recovery: service the sensor from the Climate panel before venting blindly.
+- **The pack dialog accepts more crates than the line can run today** - prevention: bounded input with "78 of 120 crates left" beside it; recovery: the excess is queued for tomorrow and named, never silently dropped.
 
 ## Emotional experience and pacing
 
@@ -143,6 +150,11 @@ You run a greenhouse, a nursery bench and a wash-pack line, and nothing else. Yo
 - [ ] The line enforces daily capacity and shows trim loss and grade outturn for every graded lot.
 - [ ] Every sale channel shows its gates (certification, standing, delivery window) before a lot is chosen.
 - [ ] Any margin projection the engine cannot settle shows "not enough settled data yet".
+- [ ] No raw tool name, JSON or id appears on the Protected desk; houses, batches and lots are pickers labelled by crop, date and grade.
+- [ ] Every number (acres, crates, kWh, $/crate, %RH, C) is bounded, unit-labelled and defaulted where safe; estimates (energy, grade range) are marked and a missing reading says "not published".
+- [ ] The climate, pack and contract dialogs show their deal - tonight's energy estimate, trim and grade outturn, receivable - before confirm, and end in an in-dialog receipt.
+- [ ] With the pack dialog open: axe is clean for serious/critical violations, the keyboard path completes, and 360 px has no horizontal overflow.
+- [ ] A test names the Night consequence: enabling climate posts one itemized energy line and updates the settled humidity, and a batch cannot be planted twice.
 
 ## Core dependencies (out of scope)
 

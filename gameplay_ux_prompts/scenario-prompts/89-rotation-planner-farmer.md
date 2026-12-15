@@ -42,6 +42,9 @@ You are the farm's chess player. Each field is a board that remembers: last year
 | Set tillage system | Field card > Tillage | Field, system | Records whole-field strategy |
 | Plant | Field card > Plant | Field, crop, seed units, machine, operator | Writes history on completion |
 
+- **Plan form controls:** field and zone are pickers; crop is a picker from the crop guide; year is a select of plannable years defaulted to next season; budget figures are bounded numbers with a $ unit and a visible "assumption" marker, defaulted from last season's actuals where the engine publishes them.
+- **Amend dialog:** the plan to amend is a picker with its revision number; each changed cell shows old versus new, and a field left unchanged is not re-submitted.
+
 ## Screens and panels
 
 - **Field-history grid:** fields as rows, the last four seasons as columns of crop chips, with a years-since tooltip and a coloured-by-word tight-rotation flag.
@@ -58,6 +61,9 @@ You are the farm's chess player. Each field is a board that remembers: last year
 - **Warnings:** tight rotation, root-crop interval not met, continuous corn, plan conflict with an actual planting.
 - **Honest gaps:** when acceptance is advisory only, the UI says "advised against - planting is allowed" rather than implying a refusal.
 - **Never hide:** that a budget is a caller assumption, not engine yield or price truth.
+
+- **In-dialog receipt:** recording or amending a plan ends with a receipt: the field, crop, year, the acceptance verdict, the penalty and diversity change, and the new revision number - plus `Do another`; the plan cell updates on the same board.
+- **Deal before commitment:** the preview shows the current history (years since each crop, current stand) beside the chosen crop, with the acceptance verdict, expected penalty factor and budget effect together - an advisory verdict is worded identically here and on the plant dialog.
 
 ## Progression and unlocks
 
@@ -88,6 +94,7 @@ You are the farm's chess player. Each field is a board that remembers: last year
 - The grid has a text list mode; the diversity meter has a numeric readout.
 - Reduced motion stops the row-highlight animation; the state is final.
 - 8th-grade copy; "rotation", "pathogen pressure", "root-crop interval", "supersedes" and "variance" are explained on first use.
+- 360 px: the field-history grid becomes a per-field list with no horizontal overflow, and the plan board stacks years under each field; 44 px targets on each cell and the amend actions; axe has no serious/critical violations on the Rotation desk and with the amend dialog open; each year cell's accessible name spells out the crop it shows as a letter.
 
 ## Player mental model and learnability
 
@@ -103,6 +110,9 @@ You are the farm's chess player. Each field is a board that remembers: last year
 - **The plan is assumed planted** - prevention: cells show planned, planted or diverged; recovery: the variance view lists differences.
 - **A budget is trusted as a yield or price forecast** - prevention: every budget figure carries the assumption marker and the source "your input"; recovery: the field budget shows actual results beside it.
 - **Old and new plans are confused after an amendment** - prevention: revisions are numbered and the superseded plan is struck through; recovery: the variance chip links them.
+- **A missing diversity reading shows as zero** - prevention: "not enough fields planned" is worded instead of 0; recovery: the meter says which fields would move it.
+- **A crop is unavailable but the picker does not say why** - prevention: unavailable crops stay listed disabled with the reason (interval not met, not in guide); recovery: the crop guide explains the interval.
+- **The budget default is read as a forecast** - prevention: the default is labelled "last season's actual, your assumption to edit"; recovery: the field budget shows actual results beside it.
 
 ## Emotional experience and pacing
 
@@ -134,6 +144,14 @@ You are the farm's chess player. Each field is a board that remembers: last year
 - [ ] Budgets are labelled as assumptions wherever they appear.
 - [ ] Amendments create numbered revisions with a variance view.
 - [ ] Plan versus actual divergence is shown per field.
+- [ ] No raw tool name, JSON, field id or crop id appears on the Rotation desk; fields read by name and crops by common name.
+- [ ] Field, zone, crop and year are pickers or selects; budget figures are bounded, dollar-labelled and marked as assumptions.
+- [ ] The plan preview shows the field's history and current stand beside the chosen crop, with the acceptance verdict, penalty change and diversity effect before commitment.
+- [ ] Recording or amending ends in an in-dialog receipt with the new revision number and `Do another`.
+- [ ] An advisory verdict is worded "advised against" everywhere, never as a refusal; an unavailable crop is disabled with its reason.
+- [ ] A missing reading is worded, not zero; the diversity meter says whether it is readout-only.
+- [ ] The desk and amend dialog render at 360 px without horizontal overflow and pass axe with no serious/critical violations.
+- [ ] A test names the behaviour: corn on corn for a third year records with the continuous-corn penalty shown, and an amendment increments the revision and links the variance.
 
 ## Core dependencies (out of scope)
 

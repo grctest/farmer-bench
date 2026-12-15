@@ -44,6 +44,9 @@ You are the person on the combine. The crop is ready, the window is short, and t
 | Read the harvest report | Report | - | Loss-adjusted yield, cracked grain, grade |
 | Sell the lot | Market | Lot, outlet | Posts the sale ticket |
 
+- The settings levers are specific controls, not text: concave and fan as bounded steppers (mm and rpm with their engine min, max, step and default), ground speed as a bounded slider with a km/h unit chip, sieve as a select of accepted positions - each with a "reset to recommended" action.
+- Machine, header and operator are pickers from the farm's own lists (machine name with condition, header with crop scope, operator with qualification), never typed ids; a header the chosen machine cannot take is grouped under "Not compatible" with the reason written out.
+
 ## Screens and panels
 
 - **Machine header (always visible):** condition, fuel, settings summary, header, operator, next service, and any grounding.
@@ -62,6 +65,8 @@ You are the person on the combine. The crop is ready, the window is short, and t
 - **After commitment:** the harvest report with the loss breakdown, ledger lines for fuel, wear and repair, and the lot quantity.
 - **Warnings:** rotor loss rising, cracked grain rising, rock risk, a grounded machine, a parts delay, a closing window and forecast frost.
 - **Never hide:** that a setting is unavailable, which cause each loss belongs to, or whether a figure is an estimate rather than a settled value.
+- **In-dialog receipt:** the harvest order ends on a receipt stage inside the same dialog - the settings actually used, the loss lines settled, fuel and wear posted, and the lot quantity - with "Harvest another field" instead of closing into a toast.
+- **Deal visible before commitment:** booking previews the chosen settings' expected loss and cracking (each marked estimate), the header fit, the work window, the repair downtime if the machine is grounded, and the fuel at current setting, before the confirm button.
 
 ## Progression and unlocks
 
@@ -94,6 +99,8 @@ You are the person on the combine. The crop is ready, the window is short, and t
 - The loss breakdown has a text summary and a table toggle.
 - Reduced motion removes the gauge and bar animations; the final values remain.
 - 8th-grade copy; "concave", "rotor", "dockage" and "test weight" are explained on first use.
+- Keyboard path is complete inside the settings panel: Tab moves lever by lever in field order, arrow keys change a bounded value, Enter books and Escape closes the harvest order returning focus to the field card.
+- At 360 px the settings levers and the loss meter stack in one column with no horizontal overflow; every lever, stepper and row action is a 44 px target; axe is clean (no serious/critical) on the settings panel and the harvest report; each lever's accessible name matches its visible label and unit ("Concave, millimetres").
 
 ## Player mental model and learnability
 
@@ -109,6 +116,9 @@ You are the person on the combine. The crop is ready, the window is short, and t
 - **Loss is blamed on the wrong cause** - prevention: the report separates header, rotor, cracked grain and moisture loss; recovery: the loss breakdown and the settings used.
 - **A header mismatch is discovered at the field** - prevention: the header card states crop scope before booking; recovery: the refusal names the right header.
 - **Trust risk: downtime is a surprise** - prevention: the repair quote shows the parts delay and downtime days; recovery: the paused-orders list.
+- **A lever is disabled with an invisible reason** - prevention: "not available on this machine" is written under the disabled lever with the machine setting that would allow it; recovery: the header card or the machine care action that changes the machine.
+- **The loss preview is read as the settled result** - prevention: the preview numbers carry an "(estimate)" label and the report repeats them as settled only after the pass; recovery: the report's loss breakdown names each cause and the settings used.
+- **A missing loss value reads as zero loss** - prevention: an unpublished loss cause shows "not measured" rather than 0.0, and the totals say what is excluded; recovery: the text summary lists which causes are measured.
 
 ## Emotional experience and pacing
 
@@ -144,6 +154,10 @@ You are the person on the combine. The crop is ready, the window is short, and t
 - [ ] The operator's skill is shown on the order and reflected in completion.
 - [ ] Fuel, wear and repair post to the ledger.
 - [ ] The season view compares settings by crop with the resulting losses.
+- [ ] No raw tool name, engine id or JSON appears on the settings panel, header card or harvest report; the machine and header are named as the player knows them.
+- [ ] Every lever is bounded, unit-labelled and defaulted to the recommended setting; an out-of-band entry shows its error at the lever and cannot reach Review.
+- [ ] The current machine state (condition, fuel, header, operator) sits beside each choice, and the estimate losses are visually distinct from the settled report.
+- [ ] The harvest order ends in an in-dialog receipt, and a test names it: changing ground speed changes the previewed rotor loss and cracked grain before booking.
 
 ## Core dependencies (out of scope)
 

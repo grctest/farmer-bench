@@ -41,6 +41,8 @@ You hedge a crop like a professional marketer and learn to live with the thing t
 | Compare to cash crop | Position detail > `Hedge view` | Crop lot | Side-by-side cash and futures value so the hedge is understandable |
 | Enable auto-cure reminder | Call banner | Threshold | Inbox and Deadline wall reminders; never trades on its own |
 
+- Contracts is a whole-number field bounded by the open position and the broker's limit, the deposit amount defaults to the exact shortfall with a `Cure fully` shortcut, and the position picker lists open months by crop and direction, never by id.
+
 ## Screens and panels
 
 - **Position row:** crop, `Long` or `Short`, contracts, entry, current, `Unrealized +$X` in green or red, margin gauge, status (`healthy`, `watch`, `call`, `cured`, `liquidated`).
@@ -61,6 +63,8 @@ You hedge a crop like a professional marketer and learn to live with the thing t
 - **On missed cure:** the liquidation preview is shown before the deadline when possible, and the receipt after. Losses past margin are labelled `Owed to broker` and appear in the payable wall and NAV.
 - **Standing:** a low standing score raises the maintenance floor; the tooltip says "Your standing with this counterparty raised the cushion required", never a raw multiplier.
 - **Covenant or lien:** a call that coincides with a covenant review shows both risks in one panel with separate next actions.
+- **Receipt, in the dialog:** a deposit or close keeps the position detail open with the seal, the amount, the new margin balance against the floor and the resulting status; a liquidation receipt stays until dismissed rather than becoming a toast.
+- **Deal visible before commitment:** the deposit sheet restates shortfall, wallet before → after and what remains at risk after the deposit; the close preview shows realized P&L and the margin returned or owed.
 
 ## Progression and unlocks
 
@@ -93,6 +97,8 @@ You hedge a crop like a professional marketer and learn to live with the thing t
 - Numbers include signs, separators and units; losses are never ambiguous.
 - Scenario tables are real tables, not colour-coded heat maps alone.
 - Reduced motion removes gauge animation but keeps the state change.
+- At 360 px the margin gauge and call banner stack with 44 px `Deposit margin` and `Sell position` buttons and no horizontal overflow; the settlement table becomes labelled rows.
+- Axe serious/critical clean on the call banner and deposit sheet; the gauge's accessible name carries the same balance, floor and cushion shown visually.
 
 ## Player mental model and learnability
 
@@ -108,6 +114,8 @@ You hedge a crop like a professional marketer and learn to live with the thing t
 - **Ignoring a call until liquidation** - prevention: the call is pinned, high contrast, and cannot be dismissed without "Remind me later"; recovery: the liquidation preview appears before the deadline when possible.
 - **Reading unrealized P&L as cash** - prevention: the row separates unrealized P&L from the margin balance; recovery: the settlement history shows the daily marks.
 - **Expecting the hedge to cancel every loss** - prevention: the hedge view shows cash crop and futures side by side; recovery: the explanation notes basis and timing differences.
+- **A disabled `Deposit margin` with an invisible reason** - prevention: the shortfall against the wallet prints beside it; recovery: `Sell part of the position` and the emergency microloan stay offered.
+- **A missing unrealized P&L read as $0** - prevention: before the first mark the row says "awaiting first mark"; recovery: the settlement tab shows the mark with its day once it posts.
 
 ## Emotional experience and pacing
 
@@ -140,6 +148,11 @@ You hedge a crop like a professional marketer and learn to live with the thing t
 - [ ] A missed call produces a liquidation receipt with a recovery path, not a crash or a dead end.
 - [ ] The hedge view makes the relationship between the cash crop and the futures position understandable.
 - [ ] The AI cockpit can replay each mark, call and cure without changing the farm.
+- [ ] No raw tool name, JSON or position id appears on the row, banner or receipt; the position is named by crop, month and direction.
+- [ ] Every number is bounded and unit-labelled ($, contracts, days), the deposit defaults to the shortfall, and margin figures are read-only.
+- [ ] The call banner shows shortfall, deadline and two legal actions, and every deposit or close ends in an in-dialog receipt.
+- [ ] At 360 px there is no horizontal overflow, targets are 44 px, axe is serious/critical clean, and margin status is word + shape + colour.
+- [ ] A test names the liquidation receipt recovery path and the "owed to broker" payable.
 
 ## Core dependencies (out of scope)
 

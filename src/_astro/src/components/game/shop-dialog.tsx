@@ -541,12 +541,13 @@ export function ShopDialog({
               {shown.map((product) => (
                 <li
                   key={product.id}
+                  title={product.id}
                   className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm"
                 >
                   <div>
                     <p className="font-medium">{product.name}</p>
                     <p className="text-xs text-muted-foreground">
-                      {product.category} · {product.id}
+                      {product.category}
                       {product.priceCents === undefined
                         ? ''
                         : ` · ${money(product.priceCents)}${product.unit === undefined ? '' : `/${product.unit}`}`}

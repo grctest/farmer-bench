@@ -40,6 +40,7 @@ You are the operator who wants a run to be reproducible like a recipe: same seed
 | Compare frames | Replay > Compare | Two runs | First divergence or full match |
 | Probe domain validity | Integrity desk > Validity probe (labelled test) | State | Hash match and invariant result shown separately |
 | Export evidence | Manifest card > Export | Run | Hash, frames and verification record |
+| Replay a range | Replay > Range | From and to frame (bounded to the timeline, default the full run) | Frames in range with the expected end hash |
 
 ## Screens and panels
 
@@ -56,6 +57,8 @@ You are the operator who wants a run to be reproducible like a recipe: same seed
 - **After commitment:** "142 frames matched; manifest verified."
 - **Warnings:** "Hash matches but the state failed a domain check." is an amber gap card, never a pass.
 - **Never hide:** a divergence, an unverified manifest, or a validity gap.
+- **Deal before commitment:** the replay preview names the frame count, the expected end hash and that nothing is written, before Start is enabled.
+- **Receipt:** the replay result stays: "142 of 142 frames reproduced - end hash 9f3a - manifest verified", with links to the first and last frame, until dismissed.
 
 ## Progression and unlocks
 
@@ -81,6 +84,8 @@ None directly. A replay is a read-only reconstruction, and every frame is attrib
 - Match, mismatch and unavailable are icon + word, never colour alone.
 - Reduced motion: the timeline does not auto-scroll; sound is opt-in.
 - Plain words - "same result" - before "bit-identical".
+- Keyboard path: the timeline is a grid; up and down move between frames, Enter opens a frame's action and hash, Escape closes it and returns focus to the frame index.
+- 360 px: hashes wrap in grouped chunks without horizontal scroll; Copy and Verify are 44 px targets whose accessible names include the short hash.
 
 ## Player mental model and learnability
 
@@ -96,6 +101,8 @@ None directly. A replay is a read-only reconstruction, and every frame is attrib
 - **A frame mismatch is read as a different run** - prevention: both hashes and the frame index shown; recovery: open the frame.
 - **A manifest is trusted without verification** - prevention: the verify action and its result; recovery: re-verify.
 - **Trust risk:** a "verified" badge with no verifier - prevention: recorded and computed hashes shown together; recovery: report the mismatch.
+- **A truncated hash is mistaken for another run's** - prevention: the short form is labelled and the full hash is one focus away; recovery: open the manifest card with both values.
+- **A missing frame hash reads as a match** - prevention: "unavailable" in the cell, never blank or a match mark; recovery: the export keeps the frame with its gap named.
 
 ## Emotional experience and pacing
 
@@ -126,6 +133,11 @@ None directly. A replay is a read-only reconstruction, and every frame is attrib
 - [ ] Manifest verification compares the sealed artifact with the recorded hash.
 - [ ] A hash-valid but domain-invalid state is flagged separately.
 - [ ] An unavailable check says "unavailable", never "verified".
+- [ ] The hash chip shows one canonical value with its source, and the replay never shows intermediate hashes for one action.
+- [ ] The first divergence is named by frame index with both hashes, and one click opens that frame.
+- [ ] The manifest card shows the sealed and recorded hashes together before any "verified" word.
+- [ ] The domain gap card keeps "Hash matches" and "Invariant failed" on separate lines, never merged into a pass.
+- [ ] A test would fail if the facade hash and the canonical hash disagreed.
 
 ## Core dependencies (out of scope)
 

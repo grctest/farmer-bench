@@ -40,6 +40,8 @@ This is the harvest flagship: a big, fast, expensive combine that eats acres and
 | Unload grain | Tank card | Truck or bin | 420 bu moved |
 | Repair / sell | Machine card | Option | Downtime or proceeds |
 
+- Control specificity: the order option is a picker (new / used / lease) with price, delivery date and lease obligation each shown as its own labelled line, and Unload's receiver is a named truck/bin picker with free capacity against the 420 bu tank, bushels bounded and defaulted to headroom.
+
 ## Screens and panels
 
 - **Shop card:** T2 combine, $240,000 new / $126,000 used / $5,400 lease, "35-day delivery", "absent from your starting fleet".
@@ -57,6 +59,8 @@ This is the harvest flagship: a big, fast, expensive combine that eats acres and
 - **After a pass:** graded bushels, losses, fuel, hours, wear and destination.
 - **Breakdown:** out-of-service with the 35-day replacement lead called out, repair and contractor options.
 - **Storage full:** harvest pauses with an actionable unload/storage path.
+- **Deal before commitment:** the order confirmation shows price or lease obligation, delivery date versus the harvest window, and cash after, while the harvest preview shows expected bushels, loss, fuel and hours - projections labelled as projections.
+- **Receipt in the dialog:** the order ends on a receipt (option, price, delivery date, cash after) and the harvest ends on the loss report with a "Harvest another field" action.
 
 ## Progression and unlocks
 
@@ -81,6 +85,8 @@ This is the harvest flagship: a big, fast, expensive combine that eats acres and
 - All values have text equivalents; settings are keyboard sliders with typed entry.
 - Warnings are icon + text; reduced motion keeps the tank bar readable.
 - Tabular numbers and AA contrast.
+- Keyboard: the order dialog focuses the option picker first; Tab runs shop card, option, window comparison, Confirm; Escape cancels the order with no cash movement and returns focus to the shop card.
+- At 360 px the capacity-compare table becomes stacked rows without horizontal overflow; 44 px targets on Confirm and Unload; axe clean for serious/critical violations in the order dialog; the confirm button's name matches its visible text.
 
 ## Player mental model and learnability
 
@@ -96,6 +102,8 @@ This is the harvest flagship: a big, fast, expensive combine that eats acres and
 - **Buying capacity without grain logistics** - prevention: the unload card shows storage capacity and the wet-holding warning before the pass; recovery: a storage move or sale can be queued.
 - **Reading the capacity compare as a guaranteed acres/day** - prevention: the class 7 vs class 9 projection is labeled with its assumptions; recovery: the post-season journal shows actual acres/day.
 - **Treating the shop price as the only number** - prevention: buy, used and lease are separate labeled figures; recovery: the finance preview shows the lease obligation before confirming.
+- **A delivery estimate read as a promise** - prevention: the delivery date is labelled an estimate with the window it must beat, and the on-order card restates it; recovery: the contractor fallback remains offered if the date slips.
+- **A disabled order option with no reason** - prevention: a disabled used or lease row keeps its reason text ("no used unit this quarter") in the list rather than a bare grey control; recovery: the new option stays selectable and the row links to what unlocks it.
 
 ## Emotional experience and pacing
 
@@ -126,6 +134,11 @@ This is the harvest flagship: a big, fast, expensive combine that eats acres and
 - [ ] Breakdown recovery accounts for the long replacement lead.
 - [ ] Auction preview shows net cash and NAV.
 - [ ] State persists across save and year boundary.
+- [ ] No raw tool name, JSON or machine id appears on the shop or on-order card.
+- [ ] The order dialog shows price or lease obligation, delivery date against the harvest window, and cash after before Confirm.
+- [ ] The delivery date is labelled an estimate, and a disabled option carries its reason in text.
+- [ ] The order and the harvest each end in a receipt stage.
+- [ ] At 360 px the capacity compare and unload card have no horizontal overflow and axe is clean with the order dialog open.
 
 ## Core dependencies (out of scope)
 

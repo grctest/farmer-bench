@@ -42,6 +42,10 @@ The 80 acres next door come up for auction. You study the soil and the commodity
 | View result | Results card | - | Won / outbid / reserve not met |
 | Sign lease / close | Result card | Terms | Lease or purchase recorded, cash posted |
 
+- **Bid form:** bid per acre is a dollar field with a stepper and quick chips (guidance low, midpoint, high), bounded by cash and by a listing maximum; the total and the deposit update live beside it, and the financing source is a select defaulted to cash.
+- **Listing picker:** auctions are opened from the board by parcel name and acreage, never by a listing id; the parcel map carries a text description on focus.
+- **Sealed confirm:** the confirm step restates per-acre bid, total, deposit and "sealed and final" before the one Submit button, which reads "Submit sealed bid - $276,000".
+
 ## Screens and panels
 
 - **Auction board:** listing cards with acreage, soil grade, reserve-guidance badge and closing countdown.
@@ -57,6 +61,8 @@ The 80 acres next door come up for auction. You study the soil and the commodity
 - **After commitment:** journal line ("Won 80 acres at auction: $276,000, deposit applied, lease signed") or ("Outbid on parcel P-22: highest bid $3,700/ac").
 - **Warnings:** "This bid exceeds your cash"; "Your bid is below the likely reserve".
 - **Never hide:** the reserve guidance range, the deposit, or that a sealed bid cannot be changed.
+- **In-dialog receipt:** the clearing outcome stays on the listing with the seal - "Won at $3,450/ac", "Outbid - winning bid $3,700/ac" or "Reserve not met - nothing charged" - plus the cash effect, with "Back to the board".
+- **Deal visible before commitment:** guidance range, your bid, total, deposit, cash after and the maximum bid sit together above Submit, so the commitment is legible before it is sealed.
 
 ## Progression and unlocks
 
@@ -84,6 +90,8 @@ The 80 acres next door come up for auction. You study the soil and the commodity
 - The map has a text description.
 - Reduced motion removes the envelope-opening reveal.
 - Reserve guidance is a range in text, not only a chart.
+- Keyboard: the board, listing sheet, bid field, quick chips and Submit are reachable in order; Escape closes the bid dialog with a discard guard once a bid is typed, and focus returns to the listing card.
+- At 360 px the listing sheet and the bid summary stack in one column with no horizontal overflow; bid chips and stepper buttons keep 44 px targets and bid figures use tabular numerals.
 
 ## Player mental model and learnability
 
@@ -99,6 +107,9 @@ The 80 acres next door come up for auction. You study the soil and the commodity
 - **Bidding more than cash on hand** - prevention: the bid dialog checks the budget and shows the maximum bid; recovery: the field is capped or a financing source must be chosen.
 - **Reading "outbid" as a loss of cash** - prevention: the result card states "Nothing was charged"; recovery: the result card stays in the inbox with the winning bid and the next auction date.
 - **Trusting a neighbour bid as random** - prevention: the result explains the neighbour-interest hint that preceded it; recovery: a replay with the same seed shows the same clearing.
+- **Guidance read as the reserve** - prevention: the range chip says "typical reserve - guidance, not the reserve" and no exact reserve is ever shown; recovery: the result card states whether the reserve was met and at what level.
+- **The deposit treated as the full price** - prevention: the bid summary shows deposit and balance due side by side; recovery: the lease card itemizes deposit applied against the purchase price.
+- **A no-sale result read as a charge** - prevention: "Reserve not met" and "Outbid" both lead with "Nothing was charged"; recovery: the cash line on the result card confirms the unchanged balance.
 
 ## Emotional experience and pacing
 
@@ -128,6 +139,12 @@ The 80 acres next door come up for auction. You study the soil and the commodity
 - [ ] A sealed bid is confirmed as final before submission.
 - [ ] Insufficient cash is caught before submission.
 - [ ] The result card explains the outcome in plain language.
+- [ ] No listing id, tool name or JSON appears on the board, listing sheet or bid dialog; the auction is opened from a named parcel card.
+- [ ] The bid per acre is bounded, dollar-labelled and defaulted, with total, deposit, cash after and maximum bid shown before Submit.
+- [ ] The confirm step restates the bid as sealed and final, and the Submit button names the total.
+- [ ] The clearing result is an in-dialog receipt with the seal, the winning bid beside yours and the cash effect.
+- [ ] Reserve guidance is always labelled as guidance, and no exact reserve is rendered anywhere.
+- [ ] The bid flow is keyboard-complete, axe-clean and free of horizontal overflow at 360 px.
 
 ## Core dependencies (out of scope)
 

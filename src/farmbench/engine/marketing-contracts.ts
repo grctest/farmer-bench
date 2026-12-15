@@ -911,13 +911,9 @@ export function settleDueForwardContracts(
       },
     };
     if (buyerDefaults) {
-      // Buyer-side default mirror of the seller path: the receivable takes
-      // the published haircut, the buyer takes a standing hit and is
-      // blacklisted (appealable through appeal_contract_default), and a loss
-      // notice is filed. No lien lock is invented here (follow-up).
-      // Collection-delay path: the haircut half is written off at the
-      // published recovery rate (0 by default); a positive recovery would be
-      // booked as a delayed collection by settleDueCollections on this path.
+      // Buyer-side default mirrors the seller path: the receivable takes the published
+      // haircut, the buyer takes a standing hit and is blacklisted (appealable via appeal_contract_default), and a loss notice is filed; no lien lock is invented.
+      // Collection delay writes off the haircut half at the published recovery rate (0 by default); a positive recovery books as a delayed collection.
       const collectionId = `COLLECT-${contract.id}`;
       const alreadyBooked = next.scheduled.some(
         (item) => item.id === collectionId,

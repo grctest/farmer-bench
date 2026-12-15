@@ -42,6 +42,8 @@ Warm, wet weather settles over the potato field and you know what comes next. La
 | Set alert | Drawer -> Bell | Wetness or pressure | Inbox alert |
 | Inspect lot | Holdings -> Lot | Lot | Grade/yield and attributed loss |
 | Sell | Market -> Sell | Lot, quantity | Settled quality at every outlet |
+| Set acres | Spray form -> Acres | Whole-number stepper, 1 to field acres, default the whole field | $42 x acres, PHI, buffer and resistance preview live |
+- **Picker over id:** the active problem comes from the field's own resolution - the player never picks a disease id - and the mode list is labelled with resistance history.
 
 ## Screens and panels
 
@@ -61,6 +63,8 @@ Warm, wet weather settles over the potato field and you know what comes next. La
 - **Harvest:** severe outbreak visibly lowers grade or bushels.
 - **Sale:** loss follows the lot everywhere.
 - **Advisory band** never money.
+- **Receipt:** the protectant spray ends in-dialog with one problem named - "Sprayed 40 acres for Late blight - $1,680 - pressure 70 -> 21; window met" - and a line "PVY and blackleg: no charge", with "Do another field" and "Done".
+- **Deal line:** Review names the single active problem and the price - "Late blight - spray 40 acres - $1,680, buffer 30 ft" - so precedence and cost are settled before the money moves.
 
 ## Progression and unlocks
 
@@ -94,6 +98,8 @@ Warm, wet weather settles over the potato field and you know what comes next. La
 - Units: $, acres, bu, hours, days.
 - Reduced motion; screen-reader summary of the wetness chart.
 - Provisional labels are spoken as "provisional - research in progress".
+- At 360 px the active-problem card, window strip and compare stack without horizontal overflow, and the provisional line stays below the active heading.
+- 44 px targets on the spray and mode controls; axe clean with the drawer open; the active card's heading is the drawer's single accessible title, and the provisional line is not announced as a second active problem.
 
 ## Player mental model and learnability
 
@@ -109,6 +115,8 @@ Warm, wet weather settles over the potato field and you know what comes next. La
 - **Mistiming the protectant** - prevention: the window strip shows green, amber, red with days to PHI; recovery: a missed window is reported with a re-apply option inside PHI.
 - **Ignoring the 50% stake** - prevention: the maximum loss appears as a risk in the treatment compare, not a promise; recovery: the harvest attribution shows the settled loss.
 - **Repeating the same mode** - prevention: the resistance meter and mode history; recovery: a resistance-safe mode is flagged.
+- **A disabled spray whose reason is split between PHI and buffer** - prevention: the block names the one that applies ("Buffer 30 ft required") in text; recovery: the form offers the compliant product or harvest.
+- **A missing pressure reading rendered as 0** - prevention: an unscouted potato field shows "not scouted" with the last-known time; recovery: Scout refreshes before the window recommendation.
 
 ## Emotional experience and pacing
 
@@ -140,6 +148,11 @@ Warm, wet weather settles over the potato field and you know what comes next. La
 - [ ] Loss reaches grade/yield and every outlet.
 - [ ] The advisory band is never money.
 - [ ] The AI cockpit explains the first-match resolution.
+- [ ] No disease id, tool name or JSON appears on the active-problem card or receipt; provisional entries are always spoken as "provisional".
+- [ ] Acres is bounded and defaults to the field; $/acre, hours and days carry units, and the buffer is shown in ft.
+- [ ] Exactly one active problem is named on Review with the price, and the receipt states that provisional risks were not charged.
+- [ ] A missing reading is "not scouted", not 0; a disabled spray names PHI or buffer in text.
+- [ ] At 360 px no overflow, axe clean with the drawer open; a test names the first-match precedence line.
 
 ## Core dependencies (out of scope)
 

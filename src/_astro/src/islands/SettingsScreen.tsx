@@ -84,6 +84,11 @@ function SettingsScreenInner() {
                 mono
               />
               <Row
+                label="opencode base URL"
+                value={config.data.opencodeBaseUrl}
+                mono
+              />
+              <Row
                 label="Observability"
                 value={config.data.observability ?? 'default'}
               />

@@ -40,6 +40,8 @@ You are at the kitchen table with three advisors and a pot of coffee. One has be
 | Compare weighting | Advice row | Advisor | Shows the weight applied to this recommendation |
 | Apply to a decision | Advice row | Field, action | Queues the work order with the advisor cited |
 | Record an outcome | Decision trail | Advice id | Marks the advice confirmed or contradicted |
+| Choose an advisor | Manual advisor forms | Advisor | Advisor picker showing name, domain and band, never a raw advisor id |
+| Ask a question | Advice row | Question | Bounded text with the field's current concern as the default; the row previews which advisors have an answer |
 
 ## Screens and panels
 
@@ -57,6 +59,8 @@ You are at the kitchen table with three advisors and a pot of coffee. One has be
 - **At settlement:** the trail records confirmed or contradicted, and the band moves with a short explanation.
 - **Warnings:** "This advisor's band is based on only two tips" and "This advice is older than the crop stage".
 - **Never hide:** the band, the weight, the age, or a withheld-truth marker where a value is private.
+- **Deal visible before commitment:** the advice row repeats the advisor, band, weight, age and the exact work order it will queue before the player applies it; the standing effect never lands after the fact.
+- **In-dialog receipt:** after applying, the row keeps a receipt with the advisor's seal, the work order in words, the band before and after and the day - it stays until dismissed.
 
 ## Progression and unlocks
 
@@ -87,6 +91,8 @@ You are at the kitchen table with three advisors and a pot of coffee. One has be
 - Reduced motion: the band meter moves without a bounce; sound is opt-in.
 - The shelf and detail card are keyboard navigable, with focus returning to the advisor card.
 - "Standing" is explained once as "how reliable this advisor has been so far".
+- Keyboard path: Tab reaches the shelf cards, Enter opens standing, Escape closes the detail card and returns focus to the advisor; the compare view is arrow-key navigable.
+- 360 px: the shelf stacks to one card per row with no horizontal overflow, band chips are 44 px targets, and axe reports no serious/critical violations; the band meter's accessible name includes the band word and sample size, matching the visible text.
 
 ## Player mental model and learnability
 
@@ -102,6 +108,9 @@ You are at the kitchen table with three advisors and a pot of coffee. One has be
 - **The weighting is invisible, so standing feels decorative** - prevention: the weighting chip is on every advice row; recovery: the compare view shows the same question at different weights.
 - **A hidden truth leaks through a tooltip or journal line** - prevention: published fields are listed and the truth is marked withheld; recovery: the player can report the leak with the advice id.
 - **Trust risk: the band looks like a secret engine score** - prevention: the detail explains what moves it and shows the evidence; recovery: the history is open to inspection.
+- **Apply is disabled with no visible reason** - prevention: when an advisor has no applicable advice, the button says why on its face and the shelf names an advisor who can help; recovery: switch advisor from the row.
+- **An estimate dressed as settled: the weighting chip is read as a guarantee** - prevention: the chip says "weighted by standing", never "recommended because true", and confidence stays beside it; recovery: the standing detail shows hits and misses.
+- **Mobile overflow in the compare view** - prevention: the two advisor columns stack vertically at 360 px with the advisor name repeated on each block; recovery: the detail card collapses to one advisor at a time.
 
 ## Emotional experience and pacing
 
@@ -131,6 +140,11 @@ You are at the kitchen table with three advisors and a pot of coffee. One has be
 - [ ] No advice payload reveals the engine's hidden truth.
 - [ ] A standing-weighted recommendation can change a real work order.
 - [ ] Confirmed and contradicted outcomes visibly move the band.
+- [ ] No raw advisor id, tool name or JSON appears on the shelf, advice row or standing card; ids live only in a hover title or the manual form.
+- [ ] The standing band is always shown with its sample size and a word, never colour or a bare meter.
+- [ ] The advice row shows the advisor, band, weight and age before the work order is queued, and the receipt repeats them after.
+- [ ] A keyboard-only player can reach the shelf, open a standing card, compare two advisors and Escape back to the shelf with focus restored.
+- [ ] A test names the weighting behaviour: the same question yields different emphasis for two different bands.
 
 ## Core dependencies (out of scope)
 

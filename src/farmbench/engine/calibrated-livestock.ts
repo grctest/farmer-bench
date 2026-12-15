@@ -1,11 +1,7 @@
-/**
- * Plan 29 Batch 5 calibrated livestock, dairy, apiary, disease and machinery
- * values. Species lifecycle baselines, Wood's lactation curve, component
- * pricing, SCC gates, bloom calendar, apiary economics, reportable-disease
- * rules, withdrawal clocks, and machinery/labor/bin/transport values are all
- * keyed by named band tests. Source: central Iowa calibrated build,
- * editions 2024/2025 & 2025/2026.
- */
+/** Calibrated livestock, dairy, apiary, disease and machinery values (central Iowa
+ * build, editions 2024/2025 & 2025/2026), keyed by named band tests. Provisional:
+ * species lifecycle baselines, Wood's lactation curve, SCC gates, bloom calendar,
+ * withdrawal clocks, and machinery/labor/bin/transport figures. */
 export const CALIBRATED_LIVESTOCK_SOURCE = {
   source:
     'Central Iowa livestock baselines and equipment/labor benchmarks as supplied in Plan 29',
@@ -79,11 +75,10 @@ export const SPECIES_LIFECYCLE_BASELINES: Readonly<
     dailyMortalityRate: 0.0002,
     manureKgPerHeadPerDay: 1,
   },
-  // Provisional (estimate/low): a working adult is not finished for market;
-  // the 0.5 kg/day manure rate is the catalog value written by the daily tick.
-  // Purpose: stops the storage seam from mapping dogs to the 25 kg/day beef
-  // baseline. Owner: calibrated livestock; Sync: manure must stay equal to
-  // catalog/data/animals/animals.json `daily_manure_kg_per_head` for dogs.
+  // Provisional (estimate/low): a working adult is not finished for market and
+  // the 0.5 kg/day manure rate is the catalog value; keeps the storage seam
+  // from mapping dogs to the 25 kg/day beef baseline. Manure must stay equal to
+  // animals.json `daily_manure_kg_per_head` for dogs.
   guardian_dog: {
     daysToMarket: 0,
     feedConversionRatio: 3,

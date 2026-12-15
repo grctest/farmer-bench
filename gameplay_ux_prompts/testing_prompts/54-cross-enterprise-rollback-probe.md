@@ -40,6 +40,8 @@ You are the farmer running two enterprises in one batch: the dairy mints a lot a
 | Retry with a fresh key | Retry card | new idempotency key | One completion or a specific refusal |
 | Verify invariants | Integrity desk | - | State valid or the first violation |
 | Compare NAV and hash | Footer witness | - | Identical to pre-batch or drifted |
+| Enter batch quantities | Batch ticket | per-enterprise quantity fields, bounded, unit-labelled and defaulted to one batch | The preview shows what the mint will create |
+| Request a retry key | Retry card | generated key, read-only with a copy control | The old key is marked retired |
 
 ## Screens and panels
 
@@ -56,6 +58,8 @@ You are the farmer running two enterprises in one batch: the dairy mints a lot a
 - **After commitment:** a rollback receipt with "all seams restored" or the first one that was not, plus the unchanged witness.
 - **Warnings:** a retry with the old key is amber and disabled; a leftover lot is amber with "stranded output".
 - **Never hide:** a partially restored seam, a retried key, or a NAV drift smaller than a cent.
+- **The deal before commitment, priced:** the preview also names the round cost and the cash exposure of the batch, and says plainly that a failed batch still spends the round it started.
+- **Receipt in place:** the rollback receipt stays in the ticket with its seal, the mint-and-reversal pair, each seam's state, the retired key and a "Run another batch" action; the witness footer is part of the receipt, not a toast.
 
 ## Progression and unlocks
 
@@ -82,6 +86,8 @@ Crew and automation can run a batch, but the same rollback and retry rules apply
 - The receipt is a table with row headers and can be copied; the retry key is text, not a color chip.
 - Keyboard order follows the stages, then the seams, then the retry.
 - Reduced motion: the rollback lines appear at once; sound is opt-in.
+- **Keyboard path:** stage pair -> failure marker -> Run -> receipt -> seam rows -> retry card -> witness; Escape leaves the batch ticket and focus returns to the Run button, never to a seam row.
+- **Small screen and names:** at 360 px the two enterprise columns stack Mint above Consume and the receipt and witness scroll vertically only; every control keeps 44 px, signed amounts keep their unit in the accessible name, and axe stays serious/critical clean with the rollback receipt open.
 
 ## Player mental model and learnability
 
@@ -97,6 +103,8 @@ Crew and automation can run a batch, but the same rollback and retry rules apply
 - **A stranded lot survives quietly** - prevention: the seam checklist includes lots and work orders; recovery: the witness counts them.
 - **Trust risk - the retry looks successful but posted twice** - prevention: the retry card shows one completion at most; recovery: the ledger and witness show duplicates.
 - **A grid-map seam is forgotten** - prevention: it is a named row in the checklist; recovery: the invariant check names the cell.
+- **A disabled retry button with no reason** - prevention: with the old key, Retry stays visible and disabled with "key retired - request a fresh one" in text; recovery: the retry card offers the fresh key.
+- **A missing NAV delta is read as zero drift** - prevention: the witness prints the before/after pair and "no drift" only when both exist; a missing value says "not published"; recovery: the NAV detail.
 
 ## Emotional experience and pacing
 
@@ -127,6 +135,11 @@ Crew and automation can run a batch, but the same rollback and retry rules apply
 - [ ] No unbacked lot, dangling work order or half-written payable survives.
 - [ ] A retry with a fresh key completes once or rejects with a specific code.
 - [ ] NAV and the canonical hash are identical to the pre-batch values.
+- [ ] The batch preview shows the mint, the seams and the round cost before the run, and the rollback receipt remains in the ticket afterwards.
+- [ ] A seam row that was not restored stays visible with its name and value; no summary line may say "all restored" over it.
+- [ ] The witness footer shows NAV, cash, lot count and hash as before/after pairs, and a missing value is "not published", never zero.
+- [ ] The retry control is disabled only with its reason in text, and a fresh key is one action away.
+- [ ] At 360 px the stage pair stacks with no horizontal overflow, and a test asserts a stranded lot is reported rather than silently retried.
 
 ## Core dependencies (out of scope)
 

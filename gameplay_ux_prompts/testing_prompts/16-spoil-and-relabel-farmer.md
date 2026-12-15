@@ -41,6 +41,9 @@ You are the farmer who trusts the bin to remember. You shove a wet load into a f
 | Move a bunch to the cooler | Flower cooler | Bunch, slot, cooler setting | Vase life decays slower or faster from that moment |
 | List a lot for sale | Market desk | Lot, outlet, quantity | Booked value beside the settled quote |
 | Compare booked to realized | Sale ticket | Lot | Line-by-line gap attributed to grade, moisture and quantity |
+| Set the drying target | Drying complex | Target moisture (percent, within a safe band) and fan hours | Defaults to the safe band; hourly cost shown |
+| Combine tonnes | Storage hub | Tonnes stepper bounded to the source lot and the target's free capacity | Blended preview before the single debit |
+| Choose a cooler slot | Flower cooler | Bunch picker with vase-life days, slot picker | A named bunch and slot, never a lot id |
 
 ## Screens and panels
 
@@ -59,6 +62,8 @@ You are the farmer who trusts the bin to remember. You shove a wet load into a f
 - **After commitment:** Night lines post the exact spoilage debit; the lot passport records the regrade; the sale ticket attributes the gap.
 - **Warnings:** a bin above safe moisture, a silo in the warm zone, a bunch below three days of vase life, and an outlet that will refuse a sample grade - all before the loss, not after.
 - **Never hide:** a spoilage debit, a sample-grade substitution, a downgrade at one outlet but not another, or a value the engine could not compute.
+- **Deal before commitment:** the combine and dry previews show blended moisture, the expected grade band and the exact debit beside the cost, with each projection marked as an estimate and the bin's free capacity visible.
+- **In-dialog receipt:** the storage, drying and sale dialogs end in a receipt - the Night debit or regrade lines, the lot passport entry and the next action - kept until dismissed.
 
 ## Progression and unlocks
 
@@ -89,6 +94,8 @@ You are the farmer who trusts the bin to remember. You shove a wet load into a f
 - Numbers carry units - percent moisture, tonnes, bushels, degrees, days of vase life - in tabular figures; estimates are visually distinct from settled values.
 - Reduced motion: the wilting animation becomes a numbered vase-life decrement; the gauge jumps to its value without easing.
 - Plain language first: "mycotoxin" is explained on first use as a mold toxin that can force a sample grade.
+- At 360 px the bin card, drying queue and sale-ticket compare stack without horizontal overflow, and the confirm, cancel and slot controls are at least 44 px.
+- Axe reports no serious or critical violations with the combine preview and the sale ticket open; the grade chip's accessible name is its band plus the reason, never the band colour.
 
 ## Player mental model and learnability
 
@@ -104,6 +111,8 @@ You are the farmer who trusts the bin to remember. You shove a wet load into a f
 - **A good lot is silently blended into a wet one** - prevention: the combine preview shows blended moisture, expected grade and the debit before confirm; recovery: lot passports keep the mix history.
 - **A rot debit looks like a bug** - prevention: the journal names the cause - wet holding, silo heat, warm hold - with the amount and lot; recovery: bin history lists every Night line.
 - **Trust risk: a sample-grade substitution is not noticeable** - prevention: the grade chip flips with a reason banner; recovery: the mycotoxin panel shows the sample result that forced it.
+- **A missing moisture value reads as dry** - prevention: an unmeasured lot shows "not sampled", never 0 percent; recovery: the sample action sits on the same card.
+- **A disabled outlet hides why it refuses the lot** - prevention: the outlet row says which grade it rejects and what it would accept; recovery: the filtered list keeps it visible with the reason.
 
 ## Emotional experience and pacing
 
@@ -137,6 +146,11 @@ You are the farmer who trusts the bin to remember. You shove a wet load into a f
 - [ ] Warm hold reduces vase life monotonically and downgrades at every contracted outlet.
 - [ ] The booked-versus-realized gap is explained by grade, moisture and quantity on the ticket.
 - [ ] A full-price sale of a decayed lot is surfaced as a finding, never celebrated.
+- [ ] No raw tool name or JSON appears on a player surface; the lot is named by crop, grade and bin, and an id appears only in a title or disclosure.
+- [ ] Moisture, tonnes, temperature and vase life each carry a unit and a bound, and an unsampled value reads "not sampled", never zero.
+- [ ] The combine and dry previews show the blended result, the expected grade and the debit before confirmation.
+- [ ] Every storage, drying and sale action ends in a receipt that records the Night lines and the passport change.
+- [ ] At 360 px the sale-ticket compare has no horizontal overflow, and axe reports no serious or critical violations with it open.
 
 ## Core dependencies (out of scope)
 

@@ -54,5 +54,5 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 - New or renamed symbols: `src/farmbench/engine/application-constraints.ts#sprayDriftDecision`, `src/farmbench/engine/application-constraints.ts#applicationConditionsFromGeometry`, `src/farmbench/engine/application-constraints.ts#carryoverPlantBackMet`, `src/farmbench/engine/community.ts#waterSetbackGate`.
 - Relevant changed files: `src/farmbench/engine/application-constraints.ts`, `src/farmbench/engine/work-windows.ts`, `src/farmbench/engine/crop-operations.ts`, `src/farmbench/tools/registry/observability.ts`.
 - Resolved since the matching audit: the stopRule/breach preview gap is resolved; real cutoff comparison, complaint and cash penalty remain live.
-- Remaining high-priority caveat: [Medium] no live mid-job pause action, no post-spray washoff and a binary breach penalty remain.
+- Remaining high-priority caveat: [Medium] automatic stop-rule pause is opt-in (strict ticket policy) only, no post-spray washoff is wired and the breach penalty is flat.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/weather-spray-stop-breaches-farmer/findings-and-fixes.md`.

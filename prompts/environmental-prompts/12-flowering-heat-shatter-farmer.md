@@ -33,7 +33,7 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. Specifically verify:
 
-- `src/farmbench/engine/timing-curves.ts#floweringHeatFactor`, `src/farmbench/engine/timing-curves.ts#floweringHeatYieldFactor`, `src/farmbench/engine/timing-curves.ts#shatterLossFactor`.
+- `src/farmbench/engine/timing-curves.ts#FLOWERING_HEAT_RULES`, `src/farmbench/engine/timing-curves.ts#floweringHeatYieldFactor`, `src/farmbench/engine/timing-curves.ts#shatterLossFactor`.
 - `src/farmbench/engine/phenology.ts#stageForGdd` — is the flowering stage actually identified so heat can be applied at anthesis?
 - `src/farmbench/engine/agronomy.ts#createAgronomySystem` — is anthesis heat kill applied to the stand and carried through to harvest?
 - `src/farmbench/engine/calibrated-weather.ts#CALIBRATED_EXTREMES` — are flowering heat and late dryness extremes calibrated to realistic bands?

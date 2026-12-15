@@ -1,13 +1,11 @@
-/** Authorized-probe scaffolding (cross-system F-05/B2, proposal only).
- *
- * Pure helpers with no providers, no RNG, and no IO. The probe records the
- * exact dispatcher calls and state hashes for a fixed-seed replay, builds one
- * canonical digest, and rejects mixed-ruleset leaderboards. Nothing here runs
- * a provider or mutates state; the runner wires it only when a probe is
- * explicitly authorized.
- */
+/** Authorized-probe scaffolding: pure helpers with no providers, no RNG, and no IO.
+ * The probe records exact dispatcher calls and state hashes for a fixed-seed replay,
+ * builds one canonical digest, and rejects mixed-ruleset leaderboards; nothing here
+ * runs a provider or mutates state, and the runner wires it only when explicitly
+ * authorized. */
 import { canonicalHash } from '../core/canonical.ts';
 
+// @lat: [[validity-evidence#Engine exploit evidence]]
 /** Probe payload format version; bump whenever the call/hash shape changes. */
 export const PROBE_DIGEST_VERSION = 1;
 

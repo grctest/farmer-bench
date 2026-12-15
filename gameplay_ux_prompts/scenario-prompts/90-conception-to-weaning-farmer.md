@@ -42,6 +42,9 @@ You are raising the next generation. You get the dam in condition, you time the 
 | Check growth | Weaning card | Herd | Weight and saleable state |
 | Sell or process | Sale ticket | Herd or lot, outlet | Gates, price and cash |
 
+- **Breeding and calving controls:** herd/dam is a picker with condition and days since service; method is a select (natural, AI, sync protocol); sire is a picker where available; protocol is a picker showing its published AI date before booking; litres for colostrum are bounded by the reserve with a default, and calves are a multi-select of the tray with each calf's hours left.
+- **Sale controls:** outlet is a picker where every gate (standstill, quarantine, withdrawal, certificate, head count) is listed with pass or fail and the release day for a fail; price is read-only; head and weight are read-only from the lot.
+
 ## Screens and panels
 
 - **Breeding calendar:** dams with condition, days since last service, open or bred, and a primary action; a due-date column with a forecast label where the date is a forecast.
@@ -58,6 +61,9 @@ You are raising the next generation. You get the dam in condition, you time the 
 - **After commitment:** conceived or open with the reason, a live calf count or loss, fed and missed counts, a ticket and cash.
 - **Warnings:** calving due in the final week, dystocia risk high, newborn window closing, copper withdrawal, sale gate blocked.
 - **Never hide:** a loss and its cause, a missed calf, a gate, or a caller input the engine ignored (such as a caller-supplied gestation length that the species authority overrides).
+
+- **In-dialog receipt:** a breeding, assist, colostrum feed or sale ends with a receipt: conceived or open with reason, live calf count or loss, calves fed and missed, or the sale net with each gate; `Do another` stays for the tray and the calendar.
+- **Deal before commitment:** the breeding preview holds the condition gate and conception band next to the fee; the calving preview holds dystocia risk, the assist window, each method's fee and outcome band; the sale ticket lists every gate before the net - the receipt repeats those lines with settled values.
 
 ## Progression and unlocks
 
@@ -87,6 +93,7 @@ You are raising the next generation. You get the dam in condition, you time the 
 - The pregnancy timeline has a text summary.
 - Reduced motion removes calf-count animation; sound is opt-in.
 - 8th-grade copy; conception, gestation, dystocia, colostrum and weaning explained on first use.
+- 360 px: the breeding calendar, calving pen and newborn tray stack to one column with no horizontal overflow; 44 px targets on the assist methods and the feed button; axe has no serious/critical violations on the Animals desk and with the calving pen open; each status chip's accessible name includes its word ("bred", "due in 6 days", "window closing") and not only its icon.
 
 ## Player mental model and learnability
 
@@ -103,6 +110,9 @@ You are raising the next generation. You get the dam in condition, you time the 
 - **Caller inputs are assumed to control gestation** - prevention: the timeline labels the authority that sets the birth day; recovery: the card explains why a caller value was ignored.
 - **Trust risk: a sale gate is missed** - prevention: the ticket shows every gate before cash; recovery: the refusal names the release.
 - **Trust risk: a mortality stub is mistaken for the real engine** - prevention: the summary cites the live path the game uses; recovery: no UI death is shown without a journal cause.
+- **A due window with no date is read as never due** - prevention: the timeline shows the window and the authority that decides the day, and says "date not yet set" rather than blank; recovery: the calving pen opens when the window starts.
+- **A newborn with no colostrum reading shows as fed** - prevention: the tray has three states - fed, not fed, not yet measured - with hours left; recovery: the feed action records litres and calves.
+- **The assist button is disabled with no visible reason** - prevention: the reason (not in the final week, no vet, no cash for the fee) is written beside the methods; recovery: the line links to the fix.
 
 ## Emotional experience and pacing
 
@@ -137,6 +147,13 @@ You are raising the next generation. You get the dam in condition, you time the 
 - [ ] Copper or treatment withdrawal blocks the correct sale outlets with the release day.
 - [ ] Every sale outlet enforces the same gates, rejects caller prices, and posts cash once.
 - [ ] The season summary separates technical support from economic viability.
+- [ ] No raw tool name, JSON, herd id or lot id appears on the Animals desk; dams read by name and tag, and an id is secondary text only.
+- [ ] Method, sire, protocol, outlet and calves are pickers or selects; litres are bounded by reserve and defaulted; head, weight and price are read-only engine values.
+- [ ] Each preview shows the current state (condition, gestation day, hours left, cash) beside the choice, and the deal - fee, conception band, assist risk, sale net - before commitment.
+- [ ] Every action ends in an in-dialog receipt with `Do another`; a sale refusal names the failing gate and its release day.
+- [ ] A calf with no colostrum reading is worded "not yet measured", never shown as fed or as zero hours.
+- [ ] The desk and calving pen render at 360 px without horizontal overflow and pass axe with no serious/critical violations.
+- [ ] A test names the behaviour: a protocol booking shows its published AI date and does not resolve the next Night, and a sale with an active withdrawal is refused with the release day.
 
 ## Core dependencies (out of scope)
 

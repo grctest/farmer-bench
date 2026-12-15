@@ -46,6 +46,9 @@ You are the thrift artist. You buy the cheapest seed that will grow, you skip th
 | Sell | Direct sale | Lot, quantity, buyer | Settles at the engine price; posts cash |
 | Compare | Compare drawer | Season | Low-input versus high-input margin under the same seed |
 
+- **Pickers over ids:** seed lots, fields, lots and buyers are chosen from named rows carrying price/lb, acres, grade, shelf life and standing - a typed lot id is never required; the skip control names the input and the work order it cancels.
+- **Bounded numbers:** seed quantity is whole pounds within the lot's remaining stock, priced per lb, defaulting to the cheapest eligible lot; the hand-cut fraction is a percentage with an hours-needed readout; every sale price is read-only with "set by the market".
+
 ## Screens and panels
 
 - **Frugal plan card:** seed chosen and price, inputs skipped with a running "saved" total, and one line of what that has cost in grade or loss so far.
@@ -62,6 +65,8 @@ You are the thrift artist. You buy the cheapest seed that will grow, you skip th
 - **After commitment:** "Bought 40 lb seed at $3.10/lb (cheapest eligible); planted 12 acres direct"; "Skipped fungicide - pest pressure rose from low to moderate"; "Cut 640 stems by hand, 5.5 owner hours, $88 labour"; "Sold 22 bunches at 2.90, grade B".
 - **Warnings:** pest pressure above threshold after a skip; heat stress in bloom; shelf life under two days without cooling; grade below what the buyer accepts.
 - **Never hide:** that a saved input may have cost grade, that a sale price is settled by the engine, or that a no-cooler lot has a shorter life.
+- **In-dialog receipt:** a buy, skip, cut or sale ends in place - seed lb and deposit, the saved amount beside the risk accepted, stems and owner hours, the settled price - with "Do another".
+- **Deal visible before commitment:** before a skip or a sale, one block shows the cost saved, the risk accepted ("expected grade loss 1 band" labelled as an estimate), the no-cooler shelf life and the grade the buyer accepts, so the frugal trade is legible.
 
 ## Progression and unlocks
 
@@ -92,6 +97,8 @@ You are the thrift artist. You buy the cheapest seed that will grow, you skip th
 - The compare drawer has a text summary and a table toggle.
 - Reduced motion stops count-ups; final numbers appear.
 - 8th-grade copy; "direct seed", "grade band", "vase life" and "margin" are explained on first use.
+- At 360 px the Frugal plan card, stress chips and Compare drawer stack with no horizontal overflow; skip and cut controls keep 44 px targets and each chip keeps its word ("pest: moderate").
+- Axe is clean (no serious/critical) on the desk with the skip preview and the sale dialog open, and each control's accessible name matches its visible label ("Skip this spray", not the tool name).
 
 ## Player mental model and learnability
 
@@ -107,6 +114,8 @@ You are the thrift artist. You buy the cheapest seed that will grow, you skip th
 - **Grade loss is blamed on luck** - prevention: each stress chip names the skipped input that likely caused it; recovery: apply the input and see the next cut.
 - **A no-cooler sale is assumed blocked** - prevention: the sale panel says whether cooling is required for this outlet; recovery: the cull or quick-sale action.
 - **An estimated margin is trusted as settled** - prevention: estimate and settled markers on every compare row; recovery: the receipt.
+- **Saved dollars shown without their cost** - prevention: the skip preview always pairs the saved amount with the observed or expected grade loss and a "may not be modelled" note when the engine has no effect; recovery: the stress trend and the Compare drawer reconcile saved against lost.
+- **A no-cooler lot read as having no shelf life** - prevention: the lean cooler strip shows days remaining or "not tracked", never a blank that reads as zero; recovery: the sell-now or cull action on the same row.
 
 ## Emotional experience and pacing
 
@@ -141,6 +150,11 @@ You are the thrift artist. You buy the cheapest seed that will grow, you skip th
 - [ ] The sale price is engine-settled and the ticket shows grade and quantity.
 - [ ] The compare drawer labels every row as estimate or settled and reconciles saved against lost.
 - [ ] Each stage (orientation, establishment, tending, cutting, grading, holding, sale) has a player-facing surface with an enabling action.
+- [ ] No raw tool name, JSON or lot id appears on the Frugal plan card, Stand card or sale ticket; seed lots, fields, lots and buyers are picked from named lists.
+- [ ] A skip preview shows the saved cost and the risk in the same block before it is confirmed, and the receipt states what was saved and what was lost so far.
+- [ ] The cheapest seed is marked on its row with its unit price, and any short fill is shown, not hidden.
+- [ ] The no-cooler shelf life is always a labelled value ("not tracked" when unknown, never 0), and no sale is blocked by a hidden cooler requirement.
+- [ ] The desk is keyboard-complete with Escape and focus return, axe-clean (no serious/critical), and free of horizontal overflow at 360 px.
 
 ## Core dependencies (out of scope)
 

@@ -14,10 +14,7 @@ import { ErrorState } from '@/components/common/states';
 import { pushToast } from '@/components/common/toast-store';
 import { AchievementsPanel } from '@/components/game/achievements-panel';
 import { ActionDialog } from '@/components/game/action-dialog';
-import {
-  ActionDock,
-  type DockRecommendation,
-} from '@/components/game/action-dock';
+import { ActionDock } from '@/components/game/action-dock';
 import { boundaryReceiptLines, SleepDialog } from '@/components/game/day-clock';
 import { DayRecapDialog } from '@/components/game/day-recap-dialog';
 import { FarmBoard, type FarmSelection } from '@/components/game/farm-board';
@@ -34,7 +31,10 @@ import { RecordsDialog } from '@/components/game/records-dialog';
 import { SeasonRecap } from '@/components/game/season-recap';
 import { SelectedEntity } from '@/components/game/selected-entity';
 import { ShopDialog } from '@/components/game/shop-dialog';
+import { StartFarmScreen } from '@/components/game/start-farm-screen';
 import { SuggestionsPanel } from '@/components/game/suggestions-panel';
+import { WeatherCard } from '@/components/play/weather-card';
+import { TelemetryCard } from '@/components/game/telemetry-card';
 import { ToolIndexDialog } from '@/components/game/tool-index-dialog';
 import { WorkforcePanel } from '@/components/game/workforce-panel';
 import { WorkOrdersDesk } from '@/components/game/work-orders-desk';
@@ -64,7 +64,7 @@ import {
   targetFromValues,
 } from '@/game/action-catalog';
 import { apiaryHives, apiarySummary } from '@/game/apiary-plan';
-import { barnTint, currentTitle } from '@/game/cosmetics';
+import { crestTint, seasonRank } from '@/game/cosmetics';
 import { nearestDeadline, urgentDeadlineCount } from '@/game/deadline-pin';
 import {
   computeFarmDelta,
@@ -86,7 +86,9 @@ import {
   coachVisible,
   planUnlockHint,
   planUnlocked,
+  questLadder,
 } from '@/game/learnability';
+import { clearDraft, loadDraft, saveDraft } from '@/game/drafts';
 import { hasSeenOnboarding } from '@/game/onboarding';
 import {
   addPlanEntry,
@@ -99,7 +101,9 @@ import {
   removePlanEntry,
   withCallIds,
 } from '@/game/plan';
+import { pickRecommendation } from '@/game/recommendation';
 import { buildSeasonRecap, seasonRecapDue } from '@/game/season-recap';
+import { appendTelemetry } from '@/game/telemetry';
 import { buildSuggestions } from '@/game/suggestions';
 import {
   buildObjectives,
@@ -159,6 +163,7 @@ function GameScreenInner() {
   const shownRecaps = useRef<Set<string>>(new Set());
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [dialogError, setDialogError] = useState<unknown>();
+  const [draftRestored, setDraftRestored] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
   const [recordsOpen, setRecordsOpen] = useState(false);
   const [officeOpen, setOfficeOpen] = useState(false);
@@ -171,9 +176,6 @@ function GameScreenInner() {
   const [trayTab, setTrayTab] = useState<TrayTab>('home');
   const [helpOpen, setHelpOpen] = useState(false);
   const [coachDismissed, setCoachDismissed] = useState(false);
-  const [burst, setBurst] = useState<
-    { fieldId: string; key: number } | undefined
-  >();
   const previousSnapshot =
     useRef<ReturnType<typeof snapshotFromContext>>(undefined);
   const [progress, setProgress] = useState<ObjectiveProgress>({
@@ -188,10 +190,6 @@ function GameScreenInner() {
     pond: false,
   });
   const [farmName, setFarmName] = useState('Sunrise Acres');
-  const [participant, setParticipant] = useState('local');
-  const [days, setDays] = useState('365');
-  const [blindSeed, setBlindSeed] = useState(false);
-  const [seed, setSeed] = useState('');
   const devMode = useStore(devModeStore);
 
   useEffect(() => {
@@ -225,6 +223,7 @@ function GameScreenInner() {
     if (sessionId === undefined) return;
     setProgress(readProgress(sessionId));
     setJournal(readJournal(sessionId));
+    appendTelemetry(sessionId, 'session_started', 0);
     try {
       setCoachDismissed(
         window.localStorage.getItem(`farmbench:game:coach:${sessionId}`) ===
@@ -334,18 +333,16 @@ function GameScreenInner() {
     return result;
   }, [activeAction, choice, context]);
   const farmSuggestions = useMemo(() => buildSuggestions(context), [context]);
-  const recommendation = useMemo((): DockRecommendation | undefined => {
-    for (const suggestion of farmSuggestions) {
-      if (suggestion.actionId === undefined) continue;
-      const action = actions.find(
-        (entry) => entry.id === suggestion.actionId,
-      );
-      if (action !== undefined && action.available) {
-        return { action, reason: suggestion.reason };
-      }
-    }
-    return undefined;
-  }, [farmSuggestions, actions]);
+  const nextQuest = useMemo(() => questLadder(objectives).next, [objectives]);
+  const recommendation = useMemo(
+    () =>
+      pickRecommendation({
+        suggestions: farmSuggestions,
+        actions,
+        ...(nextQuest === undefined ? {} : { nextObjective: nextQuest }),
+      }),
+    [farmSuggestions, actions, nextQuest],
+  );
   const seasonRecap = useMemo(
     () =>
       session === undefined
@@ -386,8 +383,8 @@ function GameScreenInner() {
       });
     }
   }, [achievements]);
-  const rank = currentTitle(achievements);
-  const barnPaint = barnTint(achievements);
+  const rank = seasonRank(achievements);
+  const crestPaint = crestTint(achievements);
   const unlockInput = {
     day: context?.session.day ?? 1,
     actions: journal.length,
@@ -448,18 +445,32 @@ function GameScreenInner() {
     targetId?: string,
   ): void => {
     const base = defaultChoice(action);
+    const draft = loadDraft(window.localStorage, action.id);
+    const savedTarget =
+      draft?.targetId !== undefined &&
+      action.targets.some((entry) => entry.id === draft.targetId)
+        ? draft.targetId
+        : undefined;
     const selectedTarget =
       targetId ??
       targetFromValues(action, prefill) ??
       (selection !== undefined && action.targetEntity === selection.kind
         ? selection.id
-        : undefined);
+        : undefined) ??
+      savedTarget;
+    const draftValues = remapToInputs(action, draft?.values ?? {});
     setDialogError(undefined);
     setActiveAction(action);
+    setDraftRestored(Object.keys(draftValues).length > 0);
+    setLastResult(undefined);
     setChoice({
       ...base,
       ...(selectedTarget === undefined ? {} : { targetId: selectedTarget }),
-      values: { ...base.values, ...remapToInputs(action, prefill) },
+      values: {
+        ...base.values,
+        ...draftValues,
+        ...remapToInputs(action, prefill),
+      },
     });
     setPreview([]);
   };
@@ -487,17 +498,11 @@ function GameScreenInner() {
     if (action !== undefined) openAction(action);
   };
 
-  const startFarm = (): void => {
-    const body: CreateSessionRequest = {
-      mode: 'manual',
-      participant,
-      ...(seed.trim() === '' ? {} : { seed: seed.trim() }),
-      ...(days.trim() === '' ? {} : { days: Number(days) }),
-      ...(blindSeed ? { blindSeed: true } : {}),
-    };
+  const startFarm = (body: CreateSessionRequest, name: string): void => {
+    setFarmName(name);
     void act(async () => {
       try {
-        window.localStorage.setItem(FARM_NAME_KEY, farmName);
+        window.localStorage.setItem(FARM_NAME_KEY, name);
       } catch {
         // ignore storage failures
       }
@@ -569,12 +574,30 @@ function GameScreenInner() {
       }),
     );
     setPulse((value) => value + 1);
-    playSfx(result.ok ? 'success' : 'failure');
+    const harvested =
+      result.ok && calls.some((call) => /^harvest_/.test(call.name));
+    appendTelemetry(
+      sessionId,
+      result.ok ? 'action_chosen' : 'action_blocked',
+      context.session.day,
+    );
+    if (harvested) {
+      appendTelemetry(sessionId, 'harvest', context.session.day);
+    }
+    playSfx(harvested ? 'milestone' : result.ok ? 'success' : 'failure');
     pushToast({
       title: result.ok ? 'Turn resolved' : 'Turn had problems',
       description: explainCode(result.code),
       variant: result.ok ? 'success' : 'destructive',
     });
+    if (harvested) {
+      pushToast({
+        title: 'Harvest in',
+        description: 'The crop is in the barn - the journal has the yield.',
+        variant: 'success',
+        celebrate: true,
+      });
+    }
   };
 
   const confirmAction = (): void => {
@@ -597,10 +620,6 @@ function GameScreenInner() {
       });
       recordTurnResult(response.result, label, calls, category);
       setProgress(recordProgress(sessionId, actionId));
-      if (selection?.kind === 'field') {
-        setBurst({ fieldId: selection.id, key: Date.now() });
-      }
-      setActiveAction(undefined);
       setPreview([]);
       await refresh(sessionId);
     });
@@ -748,131 +767,22 @@ function GameScreenInner() {
 
   if (sessionId === undefined) {
     return (
-      <div className="space-y-5">
-        <div>
-          <p className="text-xs font-medium uppercase tracking-[0.2em] text-muted-foreground">
-            Guided farm
-          </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight">
-            Start a farm
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Pick chores from a menu, confirm the cost, and the farm work is
-            handled for you. Standard scored run, exact round parity.
-          </p>
-        </div>
-        <Card>
-          <CardHeader>
-            <CardTitle>New farm</CardTitle>
-            <CardDescription>
-              Same benchmark, friendlier controls. No tool names or JSON.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="text-sm">
-                <span className="mb-1 block text-muted-foreground">
-                  Farm name
-                </span>
-                <Input
-                  aria-label="Farm name"
-                  value={farmName}
-                  onChange={(event) => setFarmName(event.target.value)}
-                />
-              </div>
-              <div className="text-sm">
-                <span className="mb-1 block text-muted-foreground">
-                  Farmer name
-                </span>
-                <Input
-                  aria-label="Farmer name"
-                  value={participant}
-                  onChange={(event) => setParticipant(event.target.value)}
-                />
-              </div>
-              <div className="text-sm">
-                <span className="mb-1 block text-muted-foreground">
-                  Horizon (days)
-                </span>
-                <Input
-                  aria-label="Horizon (days)"
-                  value={days}
-                  onChange={(event) => setDays(event.target.value)}
-                />
-              </div>
-              <div className="text-sm">
-                <span className="mb-1 block text-muted-foreground">
-                  Seed (optional)
-                </span>
-                <Input
-                  aria-label="Seed"
-                  value={seed}
-                  onChange={(event) => setSeed(event.target.value)}
-                />
-              </div>
-              <label className="flex items-center gap-2 pt-6 text-sm">
-                <input
-                  type="checkbox"
-                  checked={blindSeed}
-                  onChange={(event) => setBlindSeed(event.target.checked)}
-                />
-                Blind seed
-              </label>
-            </div>
-            <Button onClick={startFarm} disabled={busy}>
-              Start farming
-            </Button>
-            <ErrorState error={error} />
-
-            {farmSuggestions[0] === undefined ? null : (
-              <Card className="border-primary/40 bg-primary/5">
-                <CardContent className="flex flex-wrap items-center gap-3 py-3">
-                  <div className="min-w-0">
-                    <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                      Next up
-                    </p>
-                    <p className="text-sm font-semibold">
-                      {farmSuggestions[0].label}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {farmSuggestions[0].reason}
-                    </p>
-                  </div>
-                  {farmSuggestions[0].actionId === undefined ? null : (
-                    <Button
-                      size="sm"
-                      className="ml-auto"
-                      disabled={busy}
-                      onClick={() => {
-                        const action = actions.find(
-                          (entry) => entry.id === farmSuggestions[0].actionId,
-                        );
-                        if (action !== undefined) openAction(action);
-                      }}
-                    >
-                      Do it
-                    </Button>
-                  )}
-                </CardContent>
-              </Card>
-            )}
-          </CardContent>
-        </Card>
-        <SessionList
-          title="Continue a farm"
-          onOpen={(id) => {
-            window.history.pushState(
-              null,
-              '',
-              `/game?${serializePlayQuery({ session: id })}`,
-            );
-            setSessionId(id);
-          }}
-        />
-      </div>
+      <StartFarmScreen
+        initialFarmName={farmName}
+        onStart={startFarm}
+        busy={busy}
+        error={error}
+        onOpenSession={(id) => {
+          window.history.pushState(
+            null,
+            '',
+            `/game?${serializePlayQuery({ session: id })}`,
+          );
+          setSessionId(id);
+        }}
+      />
     );
   }
-
   return (
     <div className="space-y-3">
       <ErrorState error={error} />
@@ -888,7 +798,7 @@ function GameScreenInner() {
         <Hud
           context={context}
           farmName={farmName}
-          title={rank}
+          title={rank.title}
           {...(farmDelta === undefined
             ? {}
             : { cashDeltaCents: farmDelta.cashDeltaCents })}
@@ -941,6 +851,13 @@ function GameScreenInner() {
         >
           Handbook
         </button>
+        <button
+          type="button"
+          className="fb-focus rounded hover:text-foreground hover:underline"
+          onClick={() => setHelpOpen(true)}
+        >
+          Shortcuts (?)
+        </button>
         {pinnedDeadline === undefined ? null : (
           <Badge
             variant={
@@ -954,6 +871,7 @@ function GameScreenInner() {
                 ? 'Nearest deadline'
                 : `Nearest deadline · open ${pinnedDeadline.enablingTool}`
             }
+            className="text-red-700 dark:text-red-300"
           >
             {titleCase(pinnedDeadline.kind)} ·{' '}
             {pinnedDeadline.daysUntil === undefined
@@ -1048,12 +966,11 @@ function GameScreenInner() {
                   herds={view?.herds ?? []}
                   buildings={view?.buildings ?? []}
                   apiary={apiary}
-                  phase={view?.phase ?? 'morning'}
                   {...(context.calendar === undefined
                     ? {}
                     : { season: context.calendar.season })}
-                  barnTint={barnPaint}
-                  {...(burst === undefined ? {} : { celebrate: burst })}
+                  phase={view?.phase ?? context.session.phase}
+                  crest={crestPaint}
                   selection={selection}
                   onSelect={(kind, id) => setSelection({ kind, id })}
                   onOpenApiary={() => {
@@ -1080,13 +997,29 @@ function GameScreenInner() {
                 coach={coach}
                 onDismissCoach={dismissCoach}
                 busy={busy}
-                onOpen={openAction}
+                onOpen={(action, source) => {
+                  if (source === 'recommendation') {
+                    appendTelemetry(
+                      sessionId,
+                      'suggestion_clicked',
+                      context.session.day,
+                    );
+                  }
+                  openAction(action);
+                }}
               />
             </div>
 
             <GameTray
               tab={trayTab}
-              onTabChange={setTrayTab}
+              onTabChange={(tab) => {
+                setTrayTab(tab);
+                appendTelemetry(
+                  sessionId,
+                  'panel_opened',
+                  context.session.day,
+                );
+              }}
               panels={[
                 {
                   id: 'home',
@@ -1098,6 +1031,7 @@ function GameScreenInner() {
                         day={session?.day}
                         onOpen={(actionId) => openActionById(actionId)}
                       />
+                      <WeatherCard weather={context.weather} />
                       <FarmDesk
                         context={context}
                         actions={actions}
@@ -1128,6 +1062,12 @@ function GameScreenInner() {
                             </details>
                           </CardContent>
                         </Card>
+                      )}
+                      {!devMode ? null : (
+                        <TelemetryCard
+                          sessionId={sessionId}
+                          refreshKey={journal.length}
+                        />
                       )}
                     </div>
                   ),
@@ -1273,7 +1213,7 @@ function GameScreenInner() {
       {recapOpen && seasonRecap !== undefined ? (
         <SeasonRecap
           recap={seasonRecap}
-          title={rank}
+          rank={rank}
           onDismiss={() => setRecapOpen(false)}
           onNewSeason={() => {
             setRecapOpen(false);
@@ -1339,16 +1279,31 @@ function GameScreenInner() {
           busy={busy}
           devMode={devMode}
           {...(context === undefined ? {} : { context })}
+          {...(session?.roundsLeft === undefined
+            ? {}
+            : { roundsLeft: session.roundsLeft })}
+          draftRestored={draftRestored}
+          onResetDraft={() => {
+            setChoice(defaultChoice(activeAction));
+            setDraftRestored(false);
+            clearDraft(window.localStorage, activeAction.id);
+          }}
           onChange={(key, value) =>
             setChoice((current) => {
               const values = { ...current.values };
               if (value === undefined) delete values[key];
               else values[key] = value;
-              return { ...current, values };
+              const next = { ...current, values };
+              saveDraft(window.localStorage, activeAction.id, next);
+              return next;
             })
           }
           onTarget={(targetId) =>
-            setChoice((current) => ({ ...current, targetId }))
+            setChoice((current) => {
+              const next = { ...current, targetId };
+              saveDraft(window.localStorage, activeAction.id, next);
+              return next;
+            })
           }
           onPreview={() =>
             void act(async () => {
@@ -1382,6 +1337,7 @@ function GameScreenInner() {
           onCancel={() => {
             setActiveAction(undefined);
             setPreview([]);
+            setDraftRestored(false);
           }}
         />
       )}

@@ -46,6 +46,9 @@ You are the double-entry auditor. Two independent ledgers - registry claims and 
 | Restore the artifact | Probe banner > Restore | - | Both paths re-evaluate |
 | File a finding | Calibration release > File finding | Path or claim | A finding attached to the run |
 
+- **Control notes:** the two paths are named choices ("registry claims", "band acceptance"), never raw path ids; the skip probe picks among consumed artifacts and shows the expectation, and Publish is disabled only with the reason on its face.
+- **Bounds and defaults:** each verdict is pass, fail or not run with its last-built time; counts use tabular figures and artifact ids are copyable.
+
 ## Screens and panels
 
 - **Two-path comparison:** path name, artifacts consumed, verdict (pass / fail / not run), last built, and the agreement state - side by side, never stacked behind a single summary.
@@ -63,6 +66,8 @@ You are the double-entry auditor. Two independent ledgers - registry claims and 
 - **Honest unavailable:** a path that has not run shows "not run" - never pass, and never a blank that reads as success.
 - **No weaker path:** a missing artifact on one path blocks release even if the other path passes.
 - **Never hide:** a disagreement, a skipped artifact, or a path that is advisory rather than gating.
+- **Deal before commitment:** the agreement banner states "paths disagree" before Publish, and the skip probe states "the other path must not publish alone".
+- **Receipt in place:** the release attempt keeps both verdicts and consumed artifacts in the panel - an agreed release or a denial naming the disagreeing path.
 
 ## Progression and unlocks
 
@@ -90,6 +95,8 @@ Report building may run as a job. The job view shows which artifact each path co
 - Artifact ids and claim ids are copyable; counts and values use tabular figures with units.
 - Reduced motion: no animated transition when the agreement state changes; the new state appears directly.
 - "Registry claim", "band acceptance", "verdict" and "advisory" are explained in a tooltip on first use.
+- 360 px: the two path cards stack with their verdicts repeated, never a horizontally scrolling comparison.
+- Axe: the agreement state is icon plus word; the probe banner is a live region and focus returns to the path card after restore.
 
 ## Player mental model and learnability
 
@@ -105,6 +112,8 @@ Report building may run as a job. The job view shows which artifact each path co
 - **A missing artifact is counted as a pass** - prevention: a distinct "not run" state; recovery: restore or re-run.
 - **Disagreement is shown but release proceeds anyway** - prevention: release is disabled while the paths disagree; recovery: file a finding if it proceeds.
 - **Claims are read as independent evidence** - prevention: each claim row shows the band it relates to and the band's verdict; recovery: open the band.
+- **One verdict hidden behind the other** - prevention: side-by-side cards with no shared collapse; recovery: the banner links each verdict.
+- **A "not run" path read as pass** - prevention: the row says "not run" and Publish stays disabled with that reason; recovery: build the missing path.
 
 ## Emotional experience and pacing
 
@@ -136,6 +145,11 @@ Report building may run as a job. The job view shows which artifact each path co
 - [ ] Skipping one artifact cannot let the other path publish alone.
 - [ ] A path that did not run shows "not run", never pass.
 - [ ] An advisory path is labelled and never counted as gating.
+- [ ] Paths are named by what they check; registry path ids stay out of labels.
+- [ ] A missing artifact shows "not run" and cannot let the other path publish alone.
+- [ ] The disagreement banner names both verdicts and blocks Publish visibly.
+- [ ] A restore re-evaluates both paths in place, and the state change is announced.
+- [ ] At 360 px no horizontal overflow, and axe is clean with the skip probe active.
 
 ## Core dependencies (out of scope)
 

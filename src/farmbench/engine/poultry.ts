@@ -719,14 +719,10 @@ function clampFloorEggPct(value: number, max: number): number {
 }
 
 /**
- * Pure floor-egg degradation for one age/litter/temperature observation.
- *
- * A short grace period keeps freshly laid eggs premium; wet litter and warm
- * coop temperature accelerate aging. Outputs are clamped percentages, with
- * `lossPct` the union of broken and contaminated units so a unit is never
- * subtracted twice. This helper only reports loss — it credits no inventory
- * and posts no ledger entry; the caller must persist the difference between
- * accrued and collectable units as the observable, chargeable loss.
+ * Pure floor-egg degradation for one age/litter/temperature observation: a short
+ * grace period keeps fresh eggs premium; wet litter and warmth accelerate aging.
+ * `lossPct` is the union of broken and contaminated units so a unit is never
+ * subtracted twice. Reports loss only: credits no inventory, posts no ledger entry.
  */
 export function floorEggDegradationFor(
   ageDays: number,

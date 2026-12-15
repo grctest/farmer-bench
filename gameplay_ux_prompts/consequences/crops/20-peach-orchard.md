@@ -45,6 +45,10 @@ Peaches are the orchard you touch most. The thinning window opens early, the tar
 | Dispose | Fruit lot > Dispose | Method | Clears a refused lot at a cost |
 | Remove block | Block card > Remove | Confirmation | Releases the structure at resale basis |
 
+- **Control specificity:** Thin takes a day clamped to the early 90-150 window and a bounded target around 60% with the resulting load previewed; Establish is a named training-system choice plus a bounded acre field.
+- **Picker over id:** Harvest shows the crew by name and hours; Sell lists buyers by name; the block's `PERENNIAL-<fieldId>` and `FRUIT-<fieldId>-<year>` ids stay in a title or the lot drawer.
+- **Bounds, units and defaults:** Load in % against 60%, chill hours toward 800, per-acre costs in dollars and owner hours in hours; the thin window countdown shows both the day number and the phrase.
+
 ## Screens and panels
 
 - **Peach card:** age, "juvenile - first crop in N years" or bearing, load against 60%, chill hours toward 800, structure condition, lien chip.
@@ -61,6 +65,8 @@ Peaches are the orchard you touch most. The thinning window opens early, the tar
 - **After commitment:** the stamp, the record, structure value and the journal line.
 - **Warnings:** prune late, thin window closing early, load over 60%, bloom frost, `NOT_BEARING`, lien, likely refusal.
 - **Never hide:** the juvenile wait, ×0.85, the biennial dip, a refused lot, or that the fruit lot has no cold-chain storage.
+- **Receipt in the dialog:** each care action keeps its posted stamp, the load change and the journal line on screen, with a way to do another.
+- **The deal before commitment:** owner hours left, per-acre cost and the expected load or grade effect sit beside the confirm button; the pre-thin grade is labelled an estimate until harvest settles it.
 
 ## Progression and unlocks
 
@@ -91,6 +97,8 @@ Peaches are the orchard you touch most. The thinning window opens early, the tar
 - Load, pounds, dollars and hours are tabular with units.
 - Overdue and juvenile states are icon plus words.
 - Reduced motion for the structure chart; no flashing on bloom frost.
+- Keyboard: the early-window banner and the thin dialog are reachable in order, Escape closes with focus back on the peach card, and the countdown is announced as text.
+- At 360 px the prune dial collapses to a text range with no horizontal overflow, Thin and Harvest keep 44 px targets, and axe reports no serious or critical violations with the thin dialog open.
 
 ## Player mental model and learnability
 
@@ -106,6 +114,9 @@ Peaches are the orchard you touch most. The thinning window opens early, the tar
 - **Load is read as yield** - prevention: "target 60%" plus the overload direction; recovery: the thin moves the bar and the grade estimate together.
 - **The player expects a cooler for peaches** - prevention: the fruit lot card states that no cold-chain storage exists; recovery: sell promptly or dispose.
 - **A liened or refused lot is expected to pay** - prevention: the gate shows the lien and the buyer minimum; recovery: clear it or dispose once.
+- **The thin is disabled with no reason** - prevention: the button says "window opens day 90" or "needs 2 owner hours" in text, not only greyed; recovery: the message offers the late-thin path with its penalty.
+- **A missing yield record reads as a failed harvest** - prevention: an empty slot says "no harvest yet" for a juvenile year; recovery: the card names the first bearing year.
+- **The load is shown as a score with no direction** - prevention: "target 60%" plus "above target lowers the harvest factor"; recovery: the thin preview moves the bar and the grade estimate together.
 
 ## Emotional experience and pacing
 
@@ -137,6 +148,11 @@ Peaches are the orchard you touch most. The thinning window opens early, the tar
 - [ ] A skipped prune or an overload visibly lowers the harvest factor.
 - [ ] A refused or liened lot cannot be sold, and disposal posts once.
 - [ ] Stamps, yield history and structure value survive the year boundary.
+- [ ] No raw tool name, JSON or id appears on a player surface; block and lot ids stay in a title.
+- [ ] Thin is bounded to the early window with a previewed load change; load, chill hours, pounds and dollars carry units.
+- [ ] Each care action ends in an in-dialog receipt with the posted stamp; a disabled action states its reason in text and a test names it.
+- [ ] The pre-harvest grade is marked as an estimate until the lot settles, and a missing record is not shown as zero.
+- [ ] At 360 px there is no horizontal overflow and axe is clean of serious or critical violations with the thin dialog open.
 
 ## Core dependencies (out of scope)
 

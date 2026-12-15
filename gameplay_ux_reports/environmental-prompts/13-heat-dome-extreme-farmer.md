@@ -1,148 +1,146 @@
-# Heat dome - gameplay UX analysis
+# Heat dome and extreme heat - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/environmental-prompts/13-heat-dome-extreme-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the engine arms and settles a catalogued heat dome, publishes the trigger constants, the hot-day streak, the seeded heat-spike band and a three-day outlook into the weather observation, and raises herd heat-window and flowering-heat alerts, but no dashboard surface renders them: there is no Extreme heat card, arming tracker, impact report or recap lesson.
+Partially supported. The Weather strip reports whether the dome is armed, the hot-day streak and the trigger temperature, and the season recap and Disaster desk echo it, but there is no outlook with odds or a magnitude band, no day-by-day arming tracker, no attributed impact report and no preparation dialog.
 
 ## What the prompt asks for
 
-- An Extreme heat card in the Weather strip with the regime, trigger band, return interval and magnitude band as a probability range labeled an estimate.
-- A staging preview: planting and work-window dates shaded against the possible dome window, never as a solid block.
-- An arming tracker: consecutive hot days counting toward the trigger, visible each day, with the forecast band beside it.
-- An impact report after the event: each affected field, herd or crew with the band applied and its loss attributed as a number.
-- A compound note when another hazard overlaps, naming both events without inventing a multiplier.
-- Preparation verbs (shade, stock water) with cost and expected benefit previewed, plus a harvest-advance trade-off.
-- A return-interval explainer and an honest no-fire outcome that preserves the preparation's residual value.
-- A season recap that shows the dome cost and whether planning around it paid.
-- Crew heat-safety duties during the dome and reversible automatic preparations.
-- Accessible bands (text range plus severity word), °C with tabular figures, "about 1 in N" alongside any percent, reduced motion, and plain copy with tooltips for "return interval" and "magnitude band".
+- A dome outlook with the trigger band, the return interval and the magnitude band as a probability range, all labelled an estimate.
+- Planting and work windows staged against that outlook, with the uncertainty explicit.
+- An arming tracker that counts consecutive hot days toward the trigger every day, so the event is never a surprise.
+- An impact report that maps the magnitude band to named effects on development, flowering and yield, lists each affected field, herd or crew and attributes its loss.
+- Compound handling: both hazards named and the combined effect shown without pretending to a precise multiplier.
+- A season recap with the dome cost and a verdict on whether planning around it paid.
+- Preparation for shade and stock water with cost and expected benefit as estimates, plus a harvest-advance option with its trade-off.
+- An honest no-fire outcome that reports the preparation's residual readiness instead of a silent waste.
+- An in-dialog preparation receipt, bounded unit-labelled steppers defaulted to current need, and disabled options that keep their reason visible.
+- A keyboard path, text range plus severity word for every band, °C tabular figures, reduced motion, 360 px one column and an axe-clean dialog.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Dome outlook: trigger band, return interval, magnitude range | no | partial | partial | `heatDome` and `spikeProbabilityBand` are projected into the weather observation (`src/farmbench/engine/observe-views.ts:1847-1860`) but no frontend reads them (no `heatDome` match under `src/_astro/src`); `get_extreme_outlook` exposes the numbers (`src/farmbench/tools/registry/events.ts:105-190`); the calibrated band is `heat_dome` at a 6-year return (`src/farmbench/engine/calibrated-weather.ts:350-362`) |
-| Arming tracker (consecutive hot days) | no | no | partial | `hotDayStreak` is computed every projection (`src/farmbench/engine/events.ts:626-648`; `observe-views.ts:1770-1776`) and shipped as `heatDome.hotDayStreak`, but only the raw tool call shows it |
-| Planting/work preview shaded by the dome | no | partial | no | Plant is a generic form (`src/_astro/src/game/action-catalog.ts:44-52`); the 7-day forecast exists only in the Manual `WeatherCard` (`src/_astro/src/components/play/weather-card.tsx:116-134`, mounted at `src/_astro/src/islands/PlayScreen.tsx:522`) |
-| Impact report per entity with attributed loss | partial | partial | partial | The event stores `impactBandMidpoint` and `tMaxUpliftC` (`src/farmbench/engine/events.ts:820-830`) but the alert mapping drops them (`src/farmbench/engine/observe-views.ts:4255-4263`); harvest attribution is a records heuristic (`src/_astro/src/game/harvest-attribution.ts:174-311`) |
-| Compound overlap named | no | no | partial | `compoundFactor` and `activeHazardCount` are in externalities (`src/farmbench/engine/observe-views.ts:1681-1712`) and campaign steps map `heat_wave: 'heat_dome'` (`src/farmbench/engine/events.ts:746`); nothing explains it |
-| Preparation verbs for shade and stock water | partial | partial | partial | Generic Irrigate chore (`src/_astro/src/game/action-catalog.ts:125-133`) and herd `manage_livestock` water/housing rows (`action-catalog.ts:225-235`); no heat-specific preparation card |
-| Harvest advance trade-off | partial | partial | no | Harvest chore exists (`src/_astro/src/game/action-catalog.ts:135-143`); no shatter/heat trade-off line |
-| Crew heat-safety duties | partial | partial | no | `WorkforcePanel` lists workers with fatigue and morale (`src/_astro/src/components/game/workforce-panel.tsx:36-140`) but no heat duty plan |
-| Season recap lesson | no | no | no | `buildSeasonRecap` composes summary, money, score and decision counts only (`src/_astro/src/game/season-recap.ts:295-303`) |
-| Return-interval explainer and glossary | no | no | no | No copy anywhere; the glossary has no heat or return-interval entry (`src/_astro/src/game/glossary.ts:20-430`) |
-| Empty state | no | n/a | n/a | No surface owns one |
+| Dome armed state and hot-day streak | partial | partial | partial | The chip reads "heat dome armed/not armed · hot streak n/5" (`weather-strip.tsx:115-127`) from `heatDome` (`observe-views.ts:2317-2322`) |
+| Trigger band | partial | partial | partial | Only the single trigger °C is shown (`weather-strip.tsx:123-125`); the 30-34 °C band exists in `events.ts:524-527,547-559` but is not published |
+| Return interval or annual odds | no | no | no | `heat_dome` carries `annual_probability: 0.1667` in `events.json`, and no projection or component reads it |
+| Magnitude band with a probability range | no | no | no | The adjacent "heat spike 5% · +5-9°C" chip is a different hazard (`weather-strip.tsx:128-136`; `observe-views.ts:662-664`) |
+| Arming tracker as day chips | partial | no | no | One text chip only, with no day-by-day chips and no forecast band beside it (`weather-strip.tsx:118-122`) |
+| Impact report with losses per entity | partial | no | no | The Disaster event card lists affected systems and days active (`disaster-desk.tsx:66-155`); nothing attributes a dome loss to a field or herd |
+| Preparation dialog for shade and water | no | no | no | Only the generic irrigate action exists (`action-catalog.ts:250-258`); no shade action is in the catalog |
+| Harvest advance with the dome trade-off | partial | partial | no | The generic harvest action (`action-catalog.ts:260-268`) has no dome exposure preview |
+| Warning that offers a heat action | partial | no | no | `suggestions.ts:180-192` turns a heat alert into "Protect the crop from heat" with the irrigate action |
+| Season recap dome line | partial | no | no | `season-recap.ts:365,402-412` shows armed/not armed and the streak; no cost and no planning verdict |
+| Compound event naming | partial | no | no | The compound factor is a hint on the event card (`disaster-desk.tsx:85`); the contributing hazards are not named |
+| Estimate labelling of the probability | no | no | no | Trigger and spike values render as plain numbers (`weather-strip.tsx:123-136`) |
+| Honest no-fire residual readiness | no | no | no | No preparation state exists to be residual |
 
-Legend: yes = dedicated player-facing surface; partial = reachable through a generic form, list or log; no = absent.
+Legend: yes = the surface exists and covers the requirement; partial = something is shown but a named part is missing; no = nothing player-facing exists.
 
 ## Gaps
 
-- **The dome is dead data.** `heatDome` (armed, streak, trigger temperature, required days) and `spikeProbabilityBand` are already in `context.weather.today`, yet the only weather render in Guided Farm is the one-line high/low/rain in `Hud` (`src/_astro/src/components/game/farm-summary.tsx:83-89`) and the Manual-only `WeatherCard`.
-- **No arming story.** The five-hot-day threshold (`src/farmbench/engine/events.ts:536`) and the streak are never shown as chips or a sentence, so the event can only arrive as a surprise alert.
-- **No impact identity.** The settled severity midpoint and temperature uplift live on the event record but the player sees only `Heat dome` as an alert title; there is no per-entity loss list.
-- **Return interval is invisible.** The 6-year expectation sits behind `includeDeclaredTrigger` in `get_extreme_outlook` (`src/farmbench/tools/registry/events.ts:122-190`) and nowhere in the dashboard, so "rare" cannot be felt or learned.
-- **The outlook is not stageable.** No planting or harvest surface reads the three-day `forecastOutlook` bands that the observation already carries (`src/farmbench/engine/observe-views.ts:1864-1885`; absent from `WeatherView` at `src/_elysia/app/src/protocol.ts:1163-1166`).
-- **Preparation is not a decision.** The only weather-derived suggestion for heat is Irrigate (`src/_astro/src/game/suggestions.ts:91-94,175-190`); shade and stock-water readiness have no card, cost preview or reversal.
-- **No compound honesty.** When a heat dome overlaps another hazard, nothing on the farm surface names both causes; only the engine's `compoundFactor` exists.
-- **No recap.** The year ends with money and score, not "the dome cost this, and planning did or did not pay" (`src/_astro/src/game/season-recap.ts:295-303`).
+- The Heat dome chip is the whole Guided Farm outlook, and it sits inside the "Run details" popover rather than on the Crop desk (`farm-summary.tsx:265-368`).
+- `heatDomeTriggerBand()` already returns `minC`, `maxC` and `requiredHotDays` (`events.ts:547-559`); `projectWeatherView` publishes only `triggerTempC` and `requiredHotDays` (`observe-views.ts:2317-2322`).
+- No component reads the catalog's annual probability, so the return-interval explainer has nothing to explain.
+- The arming tracker is a sentence; `hotDayStreak` counts up but the remaining days and the forecast hot days are never shown together (`weather-strip.tsx:118-122`).
+- No magnitude band exists in the projection, so no impact band can be displayed honestly.
+- The Disaster desk is reachable only through the Office dialog (`office-dialog.tsx:260`), and its card does not name the dome's magnitude or per-entity effects.
+- The stand outlook publishes `frostDamagePct`, `hailDamagePct`, `infectionPressure` and `floweringHotDays` (`observe-views.ts:3865-3876`), but nothing publishes a heat-dome damage figure and the harvest attribution only accepts pest, disease, weed, wildlife or alert records (`harvest-attribution.ts:8`).
+- The heat warning is a one-line suggestion with a generic irrigate verb (`suggestions.ts:180-192`); there is no shade, stock-water or crew-safety preparation.
+- The irrigation wizard previews volume, energy and cost (`irrigation-pass-wizard.tsx:320-419`); it has no heat-exposure effect and no estimate of what the pass buys.
+- No in-dialog receipt for a heat preparation, no readiness before -> after, and no residual value after a no-fire season.
+- The recap's weather block has no event cost row (`season-recap.ts:355-413`); the disaster aid pool is the only money echo (`disaster-desk.tsx:262-284`).
 
 ## Proposed UX
 
-- **Extreme heat card in a shared Weather strip** at the top of the Guided Farm HUD, beside the other weather prompts. Header `Extreme heat` with a sun icon; first line `Possible this season: about a 1-in-6 chance at this severity (estimate)`; a second line `Trigger: 5+ days above 32 °C`; a magnitude line `Band: moderate to severe - corn pollination loss 5-10% per hot day` with an `estimate` tag. A `What this means` disclosure holds the one-line return-interval explainer.
-- **Arming tracker** inside the same card during summer: five day chips, filled for each consecutive hot day, with `3 of 5 hot days - if the next 2 are hot, the dome arms` and the next-day band `Tomorrow 33 °C (31-36) - estimate`. Chips are labelled `Hot day 1..5`, never colour-only.
-- **Preparation row** with two quiet buttons, `Prepare shade` and `Stock water`, each opening its existing action with a two-line preview (cost, what it protects, `stays ready for the next dome`), plus `Reversible` badges on automatic ones. A `Harvest earlier?` link opens the harvest dialog with the trade-off line `before the dome: less shatter, lower fill`.
-- **Impact report card** when the event settles: `Heat dome, days 182-205`, then one row per affected entity - `North 40 corn: pollination loss 7% - about 12 bu/ac (settled band)`; `Dairy herd: heat mortality band 1.5%` - and a compound footer `Also active: drought - the report shows both; the combined loss is not a simple sum`.
-- **Planting preview shading:** on the plant dialog's small timeline, the dome window is a hatched `possible` band with `estimate` text, never a solid block, and a note `Next season: this changes the next planting, not this stand` once the crop is emerged.
-- **Empty state** on the card: `No extreme heat this season so far. The outlook updates as the regime is drawn.` with a `View 3-day outlook` link.
-- **Season recap row** `Heat dome: 2 events - preparation $X, attributed loss $Y, planning verdict: paid / did not pay / no dome fired`, with the dome count and the no-fire note.
-- **Primary flow:** notice the card in the Weather strip -> read the band and the streak -> prepare or shift harvest with a preview -> watch chips fill each morning -> read the impact report -> find the recap row at season end.
+- Add one **Extreme heat** card to the Crop desk (not the Run details popover) with three stacked layers: outlook, arming, impact.
+- **Outlook row:** `Heat dome possible · trigger 30-34 °C for 5+ hot days · about 1 in 6 seasons (estimate)` with a magnitude band `Mild to severe · effects scale with the band` and a one-line return-interval explainer beside the number.
+- **Arming tracker:** five day chips, filled for each hot day, with `3 of 5 hot days · if the next 2 are hot the dome arms` and the 7-day forecast band beside each chip; the chips fill without pulse under reduced motion.
+- **Impact report:** after the event, one row per affected field, herd or crew with the band applied and a settled loss (`North 40 · severe band · 8% stand loss`), plus a compound note naming each other hazard with its own event id.
+- **Preparation dialog** from the card: field picker by name and acres, shade stock picker (`Shade cloth · 2 rolls · covers 3 ac`), water source picker (`South creek tank · connected`), and bounded steppers with units defaulted to the herd's current need; a final receipt shows fields prepared, cost posted and readiness before -> after with "Do another" and "Done".
+- **Disabled options stay listed:** `no water source connected` and `shade already deployed here` with the missing step linked, never silently dropped.
+- **No-fire receipt:** `The hot streak ended at 3 days. Preparation was not wasted - shade stays ready for the next dome`, with the readiness value repeated.
+- **Harvest advance** from the harvest card shows `harvest now: 92% of yield · wait: dome band may cost 12-30%` and asks for confirmation.
+- **Primary flow:** Crop desk -> Extreme heat -> read outlook and arming -> Prepare (shade/water) -> preview -> Confirm -> receipt -> after the event, Impact report -> season recap.
+- **Progressive disclosure:** the plain sentence and one impact line first; the arming tracker and preparation verbs early; planting shading and harvest advance mid game; the compound note and cross-season recap later; the exact threshold as a band first, a number after one arming cycle.
 
 ## Data and server needs
 
-- Type `WeatherView.today` (`src/_elysia/app/src/protocol.ts:1163-1166` currently `unknown`) into a `WeatherTodayView` carrying `heatDome`, `spikeProbabilityBand`, `forecastOutlook`, `workWindow`, `smokeIndex` and `lightningWindow`; the engine already emits them (`src/farmbench/engine/observe-views.ts:1829-1885`).
-- Add `returnIntervalYears` and the named severity bands to the heat-dome read, either on `heatDome` or by curating `get_extreme_outlook` as a read-only Guided Farm action; keep the UI from recomputing them (`src/farmbench/engine/calibrated-weather.ts:436-466`).
-- Project `EventState.impactBandMidpoint` and `tMaxUpliftC` into the alert payload or a dedicated active-event view rather than dropping them (`src/farmbench/engine/observe-views.ts:4255-4263`).
-- Publish `hotDayStreak` and `requiredHotDays` per year even when the extreme pack is disabled, so the card can say `disabled this run` instead of silently vanishing.
-- Keep `redactSeeds` unchanged (`src/_elysia/app/src/sessions/observation.ts:69`): temperatures, probabilities and losses are not seeds.
-- Add a journal notice when the dome arms and when it expires, so the impact report has a stable anchor.
+- Publish `heatDome.triggerBandC` (`minC`, `maxC`) and `heatDome.returnIntervalYears` from the events catalog in the weather projection (`observe-views.ts:2317-2322`).
+- Publish a magnitude band (id, label, probability range, per-effect ranges) and the arming forecast hot days; both are engine/calibration values, not UI arithmetic.
+- Publish per-entity dome impact rows with event id, entity ref, band and settled loss, so the impact report and harvest attribution can share one record.
+- Publish compound contributions as event ids on the active event state (the compound factor already exists at `disaster-desk.tsx:85`).
+- Publish preparation readiness (shade stock, water source connection, stock water capacity) and its residual value after the season.
+- Keep all probabilities in the payload as ranges with an `estimate` basis, so the UI never invents an odds number.
 
 ## Accessibility
 
-- Keyboard path: Weather strip -> Extreme heat card -> `What this means` -> prepare dialog -> confirm -> impact report; focus returns to the card.
-- Every band carries a text range and a severity word (`moderate to severe`), never colour alone; probabilities are written `about 1 in 6` beside any percent.
-- Temperatures use °C with tabular figures and units; arming chips are labelled `Hot day 3 of 5` for screen readers.
-- Reduced motion: arming chips fill without pulse or wave; the impact numbers snap to their settled values (`src/_astro/src/styles/global.css` already seeds the reduced-motion block).
-- Plain 8th-grade copy; "return interval" and "magnitude band" each have a one-line glossary tooltip, and the glossary needs both terms (`src/_astro/src/game/glossary.ts`).
+- Keyboard path: Crop desk -> Extreme heat -> outlook -> arming chips -> Prepare -> field/stock/water -> steppers -> Review -> Confirm -> receipt -> Impact report.
+- Every band reads as a text range plus a severity word (`30-34 °C`, `mild to severe`); colour is never the only carrier, and the chips use shape plus number.
+- Temperatures use °C with tabular figures; probabilities read `about 1 in 6` beside any percent, and return-interval and magnitude have one-line tooltips.
+- Reduced motion: chips fill in place, the impact numbers snap to their settled values, and the armed badge gets a 200 ms highlight instead of a wave.
+- At 360 px the card, chips and dialog are one column with 44 px targets and no horizontal overflow; the dialog's accessible name matches "Prepare for extreme heat", and capacity and cost changes are announced in words, not only as a bar.
+- Escape returns focus to the Extreme heat card; axe serious/critical clean with the dialog open.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows heat hurts crops, animals and people, and that some seasons are hotter than others.
-- **Likely misconception:** that a 1-in-6-year event is "due" this year, or that any hot afternoon is already a dome. The explainer and the arming tracker correct both: odds are not a schedule and heat is not yet a dome.
-- **First success:** watching the chips fill and being able to say exactly why the dome did or did not arm.
+- **Prerequisites:** heat hurts crops, animals and people, and some seasons are hotter than others.
+- **Likely misconception:** that a 1-in-6 event is due this year, or that any hot spell is already a dome; the return-interval line and the arming chips correct both.
+- **First success:** watching the chips fill and understanding exactly why the dome did or did not fire.
 - **Teaching order:** outlook -> arming -> impact on one entity -> preparation -> compound note -> recap.
-- **Safe practice:** practice mode with a guaranteed dome, so the whole arc can be seen once without risking the scored season.
+- **Safe practice:** a practice run with a guaranteed dome so the whole arc is seen once without risking a real season.
 
 ## Usability risks
 
-- **The return interval is read as a countdown** - prevention: the explainer sits beside the number and the wording is "about 1 in 6 seasons"; recovery: the recap shows the seasons drawn so far.
-- **Preparation is skipped because the dome "probably won't happen"** - prevention: the card shows the impact band's cost beside the preparation cost; recovery: the residual readiness note after a no-fire season.
-- **The magnitude band is read as a precise forecast** - prevention: always a range, an `estimate` tag, and never a single peak temperature as certain; recovery: the impact report uses settled values.
-- **Compound loss is misattributed to the dome** - prevention: the impact report names every contributing hazard; recovery: the journal keeps each event separate.
-- **Trust risk: an arming count with no threshold** - prevention: the trigger line is always shown with the streak; recovery: the tooltip links to the published band.
+- **The return interval is read as a countdown** - prevention: the explainer sits beside the number and the copy says "about 1 in 6 seasons"; recovery: the recap lists the seasons drawn so far.
+- **Preparation is skipped because the dome "probably won't happen"** - prevention: the card puts the upper-band impact cost beside the preparation cost; recovery: the no-fire receipt shows the residual readiness.
+- **The magnitude band is read as a precise forecast** - prevention: always a range with an estimate tag, never a single peak temperature; recovery: the impact report uses settled values.
+- **Compound loss is credited to the dome alone** - prevention: the impact report names every contributing hazard; recovery: the journal keeps each event on its own line.
+- **A disabled preparation option looks like a missing feature** - prevention: it stays listed with its reason written out; recovery: the card links to the missing step.
 
 ## Emotional experience and pacing
 
-- **Before:** a low rumble of anticipation - something big might be coming, and there is time.
+- **Before:** a low rumble of anticipation - something big may be coming, and there is time.
 - **During:** rising attention as the chips fill, then a sharp, fair hit when the impact lands.
 - **After:** exhausted but informed - the report is readable and the loss is explained.
-- **Peak and ending:** the peak is the day the dome arms; the ending is the impact report. Remove spectacle: no screen shake, no klaxon, no fake drama for a probabilistic event.
+- **Peak and ending:** the peak is the day the dome arms; the ending is the impact report. Remove spectacle: no screen shake, no klaxons and no fake drama for a probabilistic event.
 
 ## Juice and feedback moments
 
-- **Arming chip fills** (level 2): one day chip settles with a small warm glow and the days-remaining text ticks down; reduced motion: chip and text swap; sound: none.
-- **Dome arms** (level 3, milestone only): a single wide amber wave crosses the Weather strip and the event badge appears once; reduced motion: badge with a 200 ms highlight; sound: one low sustained note, opt-in.
-- **Impact report settles** (level 2): each affected entity's loss line appears in order; reduced motion: all lines at once; sound: none.
-- **Season recap row** (level 1): the dome cost and the planning verdict appear quietly.
+- **Arming chip fills** (level 2): one chip settles with a small warm glow and the days-remaining text ticks down; reduced motion: chip and text swap; sound: none.
+- **Dome arms** (level 3): one wide amber wave crosses the card once and the event badge appears; reduced motion: badge with a 200 ms highlight; sound: one low sustained note, opt-in.
+- **Impact report settles** (level 2): each entity's loss line appears in order; reduced motion: all lines at once; sound: none.
+- **Season recap** (level 1): the dome cost line and the planning verdict appear quietly.
 
 ## Open questions
 
 - Does a rare event teach better through a guaranteed practice dome or through waiting for a real one?
-- Should the arming tracker be visible all summer or only once the outlook says the dome is possible?
+- Should the arming tracker be visible all summer, or only once the outlook says the dome is possible?
 - How does a player judge whether preparation was worth it when the dome never fires?
-- Is the return-interval concept worth teaching in the first year, or does it overload the first evening?
+- Is the return-interval concept worth teaching in the first year at all?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] The dome outlook shows the trigger band, the return interval and the magnitude band as a range labelled an estimate.
+- [ ] The outlook shows the trigger band, the return interval and the magnitude band as a probability range labelled an estimate.
 - [ ] The arming tracker shows consecutive hot days toward the trigger every day of a hot streak.
 - [ ] The impact report names each affected entity and attributes its loss to the settled band.
-- [ ] A season without a dome is reported honestly, with the preparation's residual value.
+- [ ] A season without a dome is reported honestly with the preparation's residual value.
 - [ ] Compound events name every contributing hazard rather than crediting the dome alone.
+- [ ] Preparing ends in an in-dialog receipt with fields prepared, cost posted, readiness before -> after and "Do another".
+- [ ] The preparation dialog uses field and stock pickers with readable labels and bounded unit-labelled steppers.
+- [ ] An unusable preparation option is disabled with its reason written out, never silently missing.
+- [ ] Missing values read "not published", never zero.
+- [ ] The card at 360 px has no horizontal overflow, the dialog is axe serious/critical clean, and Escape returns focus to the card.
+- [ ] A test names the behaviour: no dome this season still shows the preparation's residual readiness on the receipt.
 
 ## Core dependencies (out of scope)
 
 - Whether the dome arms, its magnitude band and its annual probability are engine and calibration decisions; the UI displays them and never recomputes them.
 - Compounding with overlapping events is engine behaviour; the UI may show the components but must not invent a multiplier.
-- Whether the regime actually injects the dome's multi-day temperatures into daily weather is engine behaviour; the UI must not draw a dome the weather did not produce.
+- Whether the regime injects the dome's multi-day temperatures into daily weather is engine behaviour; the UI must not draw a dome the weather did not produce.
 - Disaster assistance and settlement are engine authority; the UI reports what settled.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
-- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - **The dome is dead data.** `heatDome` (armed, streak, trigger temperature, required days) and `spikeProbabilityBand` are already in `context.weather.today`, yet the only weather render in Guided Farm is the one-line high/low/rain in `Hud` (`src/_astro/src/components/game/farm-summary.tsx:83-89`) and the Manual-only `WeatherCard`.
-  - **No arming story.** The five-hot-day threshold (`src/farmbench/engine/events.ts:536`) and the streak are never shown as chips or a sentence, so the event can only arrive as a surprise alert.
-  - **No impact identity.** The settled severity midpoint and temperature uplift live on the event record but the player sees only `Heat dome` as an alert title; there is no per-entity loss list.
-  - **Return interval is invisible.** The 6-year expectation sits behind `includeDeclaredTrigger` in `get_extreme_outlook` (`src/farmbench/tools/registry/events.ts:122-190`) and nowhere in the dashboard, so "rare" cannot be felt or learned.
-  - **The outlook is not stageable.** No planting or harvest surface reads the three-day `forecastOutlook` bands that the observation already carries (`src/farmbench/engine/observe-views.ts:1864-1885`; absent from `WeatherView` at `src/_elysia/app/src/protocol.ts:1163-1166`).
-  - **Preparation is not a decision.** The only weather-derived suggestion for heat is Irrigate (`src/_astro/src/game/suggestions.ts:91-94,175-190`); shade and stock-water readiness have no card, cost preview or reversal.
-  - **No compound honesty.** When a heat dome overlaps another hazard, nothing on the farm surface names both causes; only the engine's `compoundFactor` exists.
-  - **No recap.** The year ends with money and score, not "the dome cost this, and planning did or did not pay" (`src/_astro/src/game/season-recap.ts:295-303`).
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

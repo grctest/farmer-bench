@@ -4,111 +4,120 @@
 
 ## Verdict
 
-**Partially supported** - the Dairy desk shows a tank-temperature gauge, cooler status, dump share and the withdrawal clock, and a `milk_test` tool returns fat, protein and SCC, but no milk check exists: SCC and components never reach the desk, and cold-chain hours, spoilage share and the milk-versus-block choice have no surface.
+**Partially supported** - the dairy desk already shows SCC, fat, protein, tank temperature with engine marks, dump share, withdrawal and an ordered milk sale gate, but the milk check itself is absent: no component price build-up, no SCC tier or price adjustment, no cold-chain hours or spoilage share, and no milk-versus-block route; the engine's SCC price adjustment never reaches the dashboard.
 
 ## What the prompt asks for
 
-- A legible milk check: volume, butterfat, protein, other solids, SCC tier, grade and price per hundredweight.
+- A legible milk check: volume, butterfat, protein, other solids, SCC tier, grade and the final price per hundredweight.
 - SCC taught as a herd-health signal with a price consequence, not a random tax.
-- A tangible cold chain: tank temperature, hours out of range and the spoilage share that follows.
-- Daily levers: milking hygiene, cow comfort, cooling, vet calls and culling.
+- A tangible cold chain: bulk tank temperature, hours out of range, and the spoilage share that follows.
+- The daily levers: milking hygiene, cow comfort, cooling, vet calls and culling.
 - The two real outlets compared: sell raw milk versus make a storable block product.
-- Every deduction on the statement, and a spoiled load that can never silently pay full price.
-- A Dairy desk card, a bulk-tank card, a morning milk check preview and a cold-chain alert in the journal.
+- Every deduction on the statement, and a spoiled load never silently paid at full price.
+- Guided Farm: a Dairy desk card, a Bulk tank card in Holdings, a morning Milk check preview and a cold-chain alert in the journal.
+- Manual: milking and tank forms, vet and herd-health actions, milk sale and block production forms, Records → Livestock → Milk.
+- AI cockpit: a decision card reading components, SCC and temperature, then choosing to sell, make block, dump or call the vet.
+- Sell picking buyer and volume as a bounded stepper (default the tank's contents, max what it holds) with gal and lb beside it; component and SCC lines read-only from the lab; Dump taking a reason from a select with the loss before confirm.
+- Screens: bulk tank card, milk check preview build-up, SCC trend, cold-chain alert timeline, herd health card, milk-versus-block columns, buyer card, empty state.
+- Feedback: the full build-up before the sale, the statement after, an immediate cold-chain alert with two options, SCC changes attributed to events, block processing costs and storage risk, and a receipt for Sell, Block and Dump.
+- Progression, failure and recovery, worker/automation hooks, accessibility, and the five lens sections.
 
 ## Current UX support
 
+Legend: **yes** = the mode shows or can do it today; **partial** = reachable but generic, incomplete or buried; **no** = absent. Modes: Guided Farm (`/game` desks and wizards), Manual (`/play` tool index and forms), AI cockpit (`/ai` transcript and the RunDetail decision trace).
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Bulk tank card with temperature | partial | partial | partial | `HerdMilkRoom` gauge with band label (`components/game/dairy-desk.tsx:143-162`); bands are display-only (`game/dairy-plan.ts:3-41`); herd observation carries `tankTempC` (`observe.ts:1255-1310`). |
-| Hours out of range | no | no | no | Only the instantaneous temperature is shown; no excursion clock. |
-| Spoilage share | partial | no | no | `dumpShare` as a sentence (`dairy-desk.tsx:53-58,164-168`); not tied to hours or temperature. |
-| SCC tier and value | no | partial | no | `scc` is returned by `milk_test` (`tools/registry/observability.ts:1570-1665`) but `DairyHerdRow` never reads it (`dairy-plan.ts:74-88`); glossary defines SCC (`game/glossary.ts:207-212`). |
-| Milk check preview with components | no | partial | no | `milk_test` returns fat, protein, SCC and residue as tool output; no statement build-up or `$/cwt`. |
-| Grade multiplier | no | no | no | Engine `milkGrade` (premium/standard/utility) (`engine/dairy-operations.ts:757-780`); never projected. |
-| Price per cwt | no | no | no | Engine component pricing (`dairy-operations.ts:1232-1300`); no UI. |
-| Herd health card with SCC trend | no | no | no | No SCC trend; mastitis treatment exists as a `manage_dairy` action (`animal-care.ts:1903-2100`). |
-| Cold-chain alert | no | no | no | No journal alert for temperature excursions; tank gauge only. |
-| Milk versus block comparison | no | no | no | Processing batches exist (`processing-desk.tsx`), no dairy comparison. |
-| Buyer card | no | no | no | Counterparties appear generically (`market-depth.tsx:252-379`); no dairy buyer terms. |
-| Withdrawal block shown | yes | partial | partial | Badge and sentence (`dairy-desk.tsx:60-77,131-140,197-203`); `blocked` from the herd observation (`dairy-plan.ts:43-67`). |
-| Dump / spoiled-load guard | partial | partial | no | `dumpShare` displayed; the engine blocks sale at high SCC or warm tank (`dairy-operations.ts:782-840`); no explicit dump action or loss preview. |
-| Empty state | yes | n/a | n/a | "No milking herd yet..." (`dairy-desk.tsx:17-18,277-278`). |
-
-Legend: yes = a first-class path exists in that mode; partial = a generic form, preview or transcript covers part of it; no = nothing in that mode.
+| Milk check build-up (volume × base, fat, protein, solids, SCC, grade, hauling, net/cwt) | no | no | no | Only component facts are shown (`dairy-desk.tsx:178-255`); the engine's `sccPriceAdjustmentCentsPerCwt` (`dairy-operations.ts:1259`; `calibrated-livestock.ts:282`) is not in `protocol.ts`. |
+| SCC tier with a price consequence | no | no | no | Raw SCC in cells/mL (`dairy-desk.tsx:209-214`); the glossary says it cuts price (`glossary.ts:232-236`) but no tier or adjustment is shown. |
+| SCC trend tied to herd events | no | no | no | One number plus a mastitis count (`dairy-desk.tsx:215-220`); no chart or cause. |
+| Bulk tank temperature gauge with bands | yes | yes | no | Gauge on a 0-20 °C display scale with teaching bands (`dairy-desk.tsx:154-176`; `dairy-plan.ts:4-42`) and engine marks as text (`dairy-plan.ts:49-82`). |
+| Hours out of range | no | no | no | Not projected; only dump share is shown (`dairy-desk.tsx:179-182`). |
+| Spoilage share from a cold-chain break | partial | partial | no | Dump share (`dairy-plan.ts:349-376`) and the cooler/warm/critical gate (`dairy-plan.ts:448-486`); no spoilage estimate. |
+| Cold-chain alert with dump-versus-sell options | partial | partial | no | The gate warns or blocks (`dairy-plan.ts:448-486`); dumping is automatic at Night (`livestock-tick.ts:596-650`); no two-option card. |
+| Herd-health actions with expected price effect | partial | partial | no | Dairy actions are filtered into the desk (`dairy-desk.tsx:277-299`, `dairy-desk.tsx:386-414`); culling lives in the herd plan (`herd-plan.ts:692-741`); no expected price effect. |
+| Milk-versus-block comparison | no | no | no | No block production tool or comparison surface. |
+| Milk sale statement with lines | partial | partial | no | An ordered sale gate (`dairy-plan.ts:398-499`; `sale-gate-banner.tsx:35-98`) and a generic action receipt (`action-dialog.tsx:883-1005`); no milk statement. |
+| Dump with a reason and loss preview | no | no | no | Dumping is automatic (`livestock-tick.ts:596-650`); no dump action in the catalog. |
+| Fix cooling with cost shown | partial | partial | no | `manage_dairy` cool/service actions (`animal-care.ts:1903-1908`) through a generic form; tank gauge is separate. |
+| Component with no test reads "not tested", check provisional | partial | partial | no | `Not reported` rows (`dairy-desk.tsx:225-236`) and a NotPublished note (`dairy-desk.tsx:257-262`); no provisional price label. |
+| Disabled Sell with a visible reason | yes | yes | no | The gate names standstill, quarantine, withdrawal, hold, cold chain and buyer test (`dairy-plan.ts:398-499`). |
+| Receipt with spoilage share and net for Sell, Block, Dump | partial | partial | no | Generic receipt (`action-dialog.tsx:883-1005`); no milk-specific lines and no block or dump route. |
+| Tank overflow warning before milking | no | no | no | Not on the dairy desk. |
+| Buyer refusal letter with alternates and dump cost | no | no | no | No refusal-letter surface. |
+| Empty state | yes | yes | n/a | `No milking herd yet...` (`dairy-desk.tsx:21-22`, `dairy-desk.tsx:349-350`). |
 
 ## Gaps
 
-- The milk check does not exist. `milk_test` (`observability.ts:1570-1665`) returns `bulkScc`, `milkFatPct`, `milkProteinPct`, residue screen, tank and dumped pounds - and the Dairy desk ignores every component because `DairyHerdRow` only reads tank, dump share, cooler, lactation, calving, product units and health (`dairy-plan.ts:74-88`).
-- SCC has thresholds and a price effect in the engine (`MILK_SCC_THRESHOLDS` 200/250/400 at `dairy-operations.ts:1172-1176`, applied in `milkSettlementMultiplier` `:1232-1290`), but SCC is never shown as a tier or a trend, so the student cannot connect mastitis to money.
-- The tank gauge is honest about its limits (`dairy-desk.tsx:156-160` says the engine's dump and sale rules remain the authority) but it shows no hours out of range, no capacity, no overflow warning and no spoilage share by excursion.
-- `bulkTankOccupancyLitres` and the 2,000 L capacity exist in the engine (`dairy-operations.ts:524,557-590`) but are not projected, so the tank cannot warn before it overflows.
-- Withdrawal is the best-handled part of the feature (badge, sentence, blocked sale), but there is no countdown calendar and no link from the block to the treatment that caused it.
-- Mastitis is an action button; there is no herd-health card with high-SCC cows, treatment, cull and the expected price effect.
-- The milk-versus-block route has no comparison, no processing time or fee preview, and no storage risk for the block.
-- A cold-chain break produces no alert: the journal has no temperature incident entry, and the day recap tracks only cash, inbox, alerts and deadlines (`feedback.ts:8-18`).
+- There is no milk check: the desk stops at components and SCC and never shows pounds × base price or a net per cwt (`dairy-desk.tsx:178-255`).
+- The SCC price adjustment exists in the engine (`dairy-operations.ts:1259`; `calibrated-livestock.ts:282`) but is not projected, so the player cannot connect SCC to money.
+- SCC has no tier, no trend and no cause: the number sits beside a separate mastitis count (`dairy-desk.tsx:209-220`).
+- The tank gauge is a display scale with teaching bands; "hours out of range" and the spoilage share are never projected (`dairy-desk.tsx:167-174`).
+- The cold-chain response is split across a gate, an automatic Night dump and a dump-share fact; there is no single alert with `dump` versus `sell at a discount` and both losses (`livestock-tick.ts:596-650`).
+- There is no milk sale, block production or dump action in the catalog; the only dairy tool is `manage_dairy` plus `milk_test` (`action-catalog.ts:918-925`; `animal-care.ts:1903-1908`).
+- Milk fat and protein are shown with no price effect, no other solids, and no grade multiplier (`dairy-desk.tsx:225-236`).
+- A missing test reads `Not reported` but the check is not marked provisional, and there is no per-line retest (`dairy-desk.tsx:257-262`).
+- The tank is per herd while the comment says the bulk tank is farm-wide, so attribution is unresolved (`animals-desk.tsx:1137-1138`).
+- There is no Records → Livestock → Milk; the Records dialog is an id list (`records-dialog.tsx:20-30`).
+- The AI trace names `milk_test` or `manage_dairy` and an error code, never the components or the buyer outcome (`decision-trace-panel.tsx:134-147`).
 
 ## Proposed UX
 
-- **Bulk tank card** (Holdings and Dairy desk): volume / capacity in litres, temperature gauge with the safe band and a numeric value, hours out of range, grade chip, and `Sell` / `Dump` actions. A warm tank shows the spoilage share estimate beside the temperature, not after it.
-- **Milk check preview** (Dairy desk, morning): a build-up in ledger form - pounds of milk x base price, butterfat +/-, protein +/-, other solids, SCC adjustment with tier, grade multiplier, hauling, net per cwt and total - each line with its unit and an `estimate` tag until pickup settles it.
-- **SCC trend**: a simple chart with the tier bands (elevated, mastitis, limit), the herd events that moved it, and a `Treat`/`Cull` button that opens the herd action with the expected price effect.
-- **Cold-chain alert card** in the journal: a timeline of excursions with the estimated spoilage share and two actions, `Dump` or `Sell at a discount`, each with the loss previewed.
-- **Herd health card**: cows with high SCC, a treatment option with cost and withdrawal, a cull option with the price effect, and a link to the vet service.
-- **Milk versus block**: two columns, immediate milk value versus block value after processing time and fees, with the storage risk noted; the block action previews the same numbers.
-- **Buyer card**: co-op or processor, standing, pickup schedule and contract terms, with the next pickup window.
-- **Statement after pickup**: the same build-up with settled values, the spoilage/dump line if any, and a note on which component or penalty moved versus the preview.
-- **Empty state**: "No milk in the tank. Milk the herd or check the milking schedule."
-
-Primary flow: morning tank card -> milk check preview (components, SCC tier, grade, net/cwt) -> fix cooling or treat a cow or decide to sell, make block or dump -> confirm with the loss or gain preview -> statement with each line -> journal entry and next pickup.
+- **Milk check card** in the Dairy desk, one per herd, collapsed to `Tank 6.4 °C · SCC 340k · last test day 146 · net $18.20/cwt (estimate)`. Opening shows a build-up table in statement order: Pounds | Base | Butterfat | Protein | Other solids | SCC adjustment | Grade | Hauling | Net per cwt | Net total.
+- **SCC block**: value, a tier word (`Tier 2 · elevated`), the tier band as text and a small trend chart with herd events marked (`SCC rose after 3 mastitis cases on day 141`), and `Treat mastitis · $X` / `Cull · $Y` with their expected price effect.
+- **Cold-chain card**: gauge, numeric temperature with a unit, `2h above the safe maximum`, the spoilage share, and two costed actions: `Dump · -$X` and `Sell at a discount · -$Y`. A cooler-down state names the repair action and cost.
+- **Milk versus block**, two columns: immediate milk value against block value after processing time, fees and storage risk, each with a route button or a reason it is unavailable.
+- **Receipt** after Sell, Block or Dump: the statement lines, the spoilage share (or `no spoilage`), net, and `Sell another pickup`; the cold-chain alert receipt names the hours out of range that caused the estimate.
+- **Provisional state**: a component without a lab test reads `Not tested`, the check is stamped `provisional`, and a retest action sits on that line.
+- **Primary flow:** Dairy desk → tank card → milk check preview → SCC cause → fix cooling or treat → cold-chain choice → Sell/Block/Dump → statement → journal entry.
 
 ## Data and server needs
 
-- Project dairy herd components and SCC into the herd observation or a dairy desk slice: `scc`, `milkFatPct`, `milkProteinPct`, tank capacity and occupancy, hours out of range. The engine already computes them (`dairy-operations.ts:1160-1300`, `observe-views.ts:4705`).
-- Add a `milkCheckPreview` projection with the component lines, SCC adjustment, grade multiplier, hauling and net - built from the single settlement multiplier so the preview and the statement cannot diverge.
-- Expose the SCC tier thresholds and the price effect as labelled fields, not raw multipliers.
-- Project a cold-chain excursion record (start, end, max temperature, estimated spoilage share) and post it as an alert.
-- Project tank occupancy and capacity for the overflow warning (`dairy-operations.ts:557-590`).
-- Add block processing economics to the dairy slice (time, fees, storage risk).
-- Keep component prices, grade rules and SCC tables server-side.
+- Project the milk price build-up: base price, fat/protein/other-solids adjustments, the SCC adjustment (`sccPriceAdjustmentCentsPerCwt`, `calibrated-livestock.ts:282`), the grade multiplier and hauling, onto the herd or a milk-check view.
+- Publish SCC tier thresholds and the price effect per tier, so the tier is engine-owned and not a UI guess.
+- Project bulk-tank hours out of range and the spoilage share, not only dump share (`dairy-plan.ts:349-376`).
+- Provide Sell milk, Make block and Dump actions with a bounded volume stepper and a reason select, or explicit unavailable reasons.
+- Publish block processing economics (time, fees, storage risk) if the route is offered.
+- Attribute SCC changes to herd events (mastitis cases, treatments, culls) from the herd-health model.
+- A per-line test state (tested day, provisional flag) on the milk record (`protocol.ts` milk view today has fat, protein and tested day only, `dairy-plan.ts:144-150`).
 
 ## Accessibility
 
-- The temperature gauge has a numeric value and a text status; it is a native progress element with `aria-valuetext` (`game-ui.tsx:77-85`).
-- Components always show units (`%`, `lb`, `$/cwt`) and the same precision.
-- SCC tiers are words plus numbers ("elevated, 340k"), not a colour band alone.
-- The statement is a real table with headers and a keyboard path; each line is announced.
-- Reduced motion disables the gauge animation; the numbers remain.
-- The heat/cold chain state is text, never a colour-only badge.
+- The temperature gauge has a numeric value and a text status; the SCC tier is words plus a number (`Tier 2, 340 thousand cells`), not a colour band alone.
+- Components always show units (`%`, `lb`, `cwt`, `$/cwt`) at the same precision, and `$/cwt` is spelled out on first use.
+- The milk statement is a real table with headers and a keyboard path; at 360 px it stacks into labelled rows with no horizontal overflow.
+- Reduced motion disables gauge animation; the number and band remain.
+- Keyboard path: tank card → Milk check → Sell → Review → receipt; Escape guards an unsaved dump reason and returns focus to the tank card.
+- Controls are 44 px at 360 px, and axe is clean with the sell dialog open.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student milks a herd and knows milk goes to a bulk tank.
 - **Likely misconception:** volume alone sets the price, or the milk is fine if it looks fine. The check preview must itemize components and SCC, and the tank card must show temperature and hours out of range.
 - **First success:** read a milk check preview line by line, then fix a cooling excursion before pickup and watch the spoilage estimate drop.
-- **Teaching order:** tank and pickup -> the check build-up -> SCC tier -> cold-chain alert -> milk versus block. The block route appears only after a clean check.
-- **Safe practice:** the check preview is read-only, a dump decision shows the loss before confirmation, and a `Practice, unranked` run lets the student dump a load and see the statement without a ranked loss.
+- **Teaching order:** tank and pickup, the check build-up, SCC tier, cold-chain alert, then milk versus block.
+- **Safe practice:** the check preview is read-only, and a dump decision shows the loss before confirmation.
 
 ## Usability risks
 
 - **Letting the tank warm past the safe band** - prevention: the tank card shows temperature, hours out of range and the grade effect; recovery: repair or cool, or choose dump versus discounted sale with the loss itemized.
-- **Reading SCC as a random tax** - prevention: the SCC trend ties tiers to herd events and the check preview shows the adjustment line; recovery: treat or cull from the herd card with the expected price effect.
+- **Reading SCC as a random tax** - prevention: the SCC trend ties tiers to herd events; recovery: treat or cull from the herd card with the expected price effect.
 - **Assuming a spoiled load still pays** - prevention: the cold-chain alert posts the spoilage share immediately; recovery: the statement cannot pay full price for a spoiled load - the deduction line appears.
-- **Trust risk - the preview and the statement disagree** - prevention: one component/SCC multiplier feeds both, and the preview is labelled an estimate with its assumptions; recovery: the statement shows the settled lines and the delta from the preview, attributed.
+- **A component with no test read as zero** - prevention: the line reads `Not tested` and the check is marked provisional; recovery: a retest action sits on the line and the provisional price is labelled.
+- **A disabled Sell with an invisible reason** - prevention: a load over SCC or temperature limits shows the limit and the value in text; recovery: the dialog offers the discounted-buyer and dump routes with the loss on each.
 
 ## Emotional experience and pacing
 
 - **Before:** the morning routine - tank, cows, pickup.
-- **During:** attentiveness; the cold chain is a real-world worry made legible, not a jump scare.
+- **During:** attentiveness; the cold chain is a real-world worry made legible.
 - **After:** relief at a clean check, or a clear loss with a cause.
-- **Peak and ending:** the milk check preview is the peak; the statement after pickup is the ending. Remove shame - a penalty is attributed to SCC or temperature, not to the player.
+- **Peak and ending:** the milk check preview is the peak; the statement after pickup is the ending.
 
 ## Juice and feedback moments
 
 - **Tank gauge** (level 1): temperature with the safe band and the numeric value; reduced motion: number only; sound: none.
 - **Cold-chain alert** (level 2): the timeline shows the excursion and the spoilage share with two actions; reduced motion: static alert; sound: one soft alarm, opt-in.
-- **Milk check settled** (level 2, level 3 at the first premium grade): the statement lines reveal in order to the net, and a grade chip lands; reduced motion: full statement; sound: none.
-- **AI cockpit dairy decision** (level 0-1): the model reading components, SCC and temperature and choosing sell, block, dump or vet appears as static chips with the `AI` autonomy label; no mascot, no celebration; sound: none.
+- **Milk check settled** (level 2): the statement lines reveal in order to the net; reduced motion: full statement; sound: none.
 
 ## Open questions
 
@@ -126,27 +135,15 @@ Primary flow: morning tank card -> milk check preview (components, SCC tier, gra
 - [ ] SCC changes show a cause and a trend, not just a number.
 - [ ] Milk and block are both presented as saleable routes with their costs.
 - [ ] A spoiled load cannot silently pay full price.
-- [ ] The same seed produces the same components, SCC and settlement.
+- [ ] The check preview and the statement show the same lines in the same order; a component with no test reads `not tested`, never 0.
+- [ ] Volume and money fields are bounded, unit-labelled (°C, lb, cwt, $/cwt), and the volume defaults to the tank's actual contents.
+- [ ] Sell, block and dump end in a receipt with the spoilage share (or `no spoilage`) and the net; none closes on confirm.
+- [ ] At 360 px the statement stacks with no horizontal overflow, controls are 44 px, and axe is clean with the sell dialog open.
+- [ ] A test names that a spoiled load cannot settle at full price.
 
 ## Core dependencies (out of scope)
 
-- The component pricing, grade multiplier and SCC price adjustment reaching the live sale.
-- The spoilage share from cold-chain breaks and whether it reduces settled cash.
-- Herd-health and milk-production models that set components and SCC.
+- The component pricing, grade multiplier and SCC price adjustment reaching the live sale (`dairy-operations.ts:1259`; `calibrated-livestock.ts:282`).
+- The spoilage share from cold-chain breaks and whether it reduces settled cash (`livestock-tick.ts:596-650`).
+- Herd-health and milk-production models that set components and SCC (`livestock-tick.ts:1687-1760`).
 - Block processing economics and storage.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: in-progress.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
-- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - The milk check does not exist. `milk_test` (`observability.ts:1570-1665`) returns `bulkScc`, `milkFatPct`, `milkProteinPct`, residue screen, tank and dumped pounds - and the Dairy desk ignores every component because `DairyHerdRow` only reads tank, dump share, cooler, lactation, calving, product units and health (`dairy-plan.ts:74-88`).
-  - SCC has thresholds and a price effect in the engine (`MILK_SCC_THRESHOLDS` 200/250/400 at `dairy-operations.ts:1172-1176`, applied in `milkSettlementMultiplier` `:1232-1290`), but SCC is never shown as a tier or a trend, so the student cannot connect mastitis to money.
-  - The tank gauge is honest about its limits (`dairy-desk.tsx:156-160` says the engine's dump and sale rules remain the authority) but it shows no hours out of range, no capacity, no overflow warning and no spoilage share by excursion.
-  - `bulkTankOccupancyLitres` and the 2,000 L capacity exist in the engine (`dairy-operations.ts:524,557-590`) but are not projected, so the tank cannot warn before it overflows.
-  - Withdrawal is the best-handled part of the feature (badge, sentence, blocked sale), but there is no countdown calendar and no link from the block to the treatment that caused it.
-  - Mastitis is an action button; there is no herd-health card with high-SCC cows, treatment, cull and the expected price effect.
-  - The milk-versus-block route has no comparison, no processing time or fee preview, and no storage risk for the block.
-  - A cold-chain break produces no alert: the journal has no temperature incident entry, and the day recap tracks only cash, inbox, alerts and deadlines (`feedback.ts:8-18`).
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

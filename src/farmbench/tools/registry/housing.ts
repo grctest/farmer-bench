@@ -1,10 +1,8 @@
 /**
- * Housing tools (Phase 2 §G): publish the herd-housing guide matrix and
- * validate capacity/fence gates on moves.
- *
- * Read-only: get_herd_guide. Mutating: create_housing, move_herd,
- * fence_check, rotate_pasture. Capacity overflow fails with HOUSING_FULL;
- * moves through a broken paddock fence fail with FENCE_DOWN.
+ * Housing tools: publish the herd-housing guide matrix and validate
+ * capacity/fence gates on moves (create_housing, move_herd, fence_check,
+ * rotate_pasture). Capacity overflow fails with HOUSING_FULL; moves through a
+ * broken paddock fence fail with FENCE_DOWN.
  */
 
 import { nextSequenceAfter } from '../../core/ids.ts';
@@ -201,12 +199,10 @@ function grazingPaddockFor(paddock: HousingPaddockState) {
 }
 
 /**
- * Rests a housing-shaped paddock through grazing's richer restPaddock (7
- * rest days on the move clock): exponential parasite decay, regrowth toward
- * the ceiling, and ceiling recovery past the required rest. A paddock without
- * persisted ceiling fields anchors its ceiling at current forage (a rest
- * preserves standing cover rather than growing beyond it); the crop-year day
- * comes from the move clock and defaults to mid-season when out of range.
+ * Rests a housing-shaped paddock through grazing's `restPaddock`, which uses
+ * 7 rest days on the move clock. Without persisted ceiling fields the ceiling
+ * anchors at current forage; the crop-year day comes from the move clock,
+ * defaulting to mid-season when out of range.
  */
 function restHousingPaddock(
   paddock: HousingPaddockState,
@@ -466,9 +462,9 @@ function invokeMoveHerd(state: FarmState, args: unknown): ToolInvocationResult {
       : (occupancy.get(housing.id) ?? 0);
   // Failed barns reduce usable capacity; the gate still reports HOUSING_FULL
   // with the reduced figure so the agent can see why the move was refused.
-  // The opening barn lives in `state.structures`; registered infrastructure
-  // barns are a second seam. `Math.max` applies the published 20-head loss to
-  // either seam without charging one physical barn twice.
+  // `state.structures` and registered infrastructure barns are two seams;
+  // `Math.max` applies the published 20-head loss without charging one barn
+  // twice.
   const failedBarns = Math.max(
     failedInfrastructureCount(state, 'barn'),
     barnCapacityLossHead(state),

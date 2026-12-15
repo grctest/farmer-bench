@@ -4,112 +4,117 @@
 
 ## Verdict
 
-Partially supported - the engine already ranks alerts by severity and attaches enabling tools, deadlines and affected ids, and several desks surface them, but the Guided Farm Journal is a flat ten-line text list with no alert detail, no enabling action, no truncation footer, no dedupe group and no deadline wall.
+Partially supported - the journal already ranks and de-duplicates alerts, pins the nearest deadline, keeps truthful truncation counts, explains refusals as rules and traces rejected AI calls in plain language, but an alert has no detail view with progression and consequence, no resolved/ignored review, no year-boundary card and no in-game observability picker.
 
 ## What the prompt asks for
 
 - Every alert is complete: cause, severity, affected ids, progression, deadline and an enabling action.
-- The enabling tool resolves: no hint names a tool the player cannot actually call.
-- Ranking is honest: the most severe and nearest-deadline alerts lead, and truncation never silently drops a critical one.
+- The enabling tool resolves; no hint names a tool the player cannot call.
+- Ranking is honest: most severe and nearest deadline lead, and truncation never silently drops a critical one.
 - No duplicates: the same notice on the same tick appears once.
-- Refusals read as rules with a retry path, never as a broken game.
+- A domain refusal reads as a rule with a retry path, never as a broken game.
 - Observability is a setting: reduced detail hides noise, not the critical floor.
-- Ignored warnings still settle the same consequence on the record.
-- Warnings and deadlines carry across the year boundary until they resolve.
-- An Inbox row with severity icon, plain title, entity chip, deadline countdown and enabling action.
-- An Alert detail with cause, progression since the first day, all affected ids, the deadline, the action and what happens if nothing is done.
-- A Deadline wall, a tool hint chip with availability, a truncation footer, a dedupe group, an observability card and a year-boundary card.
-- Duplicate copy: "This notice already exists for this event today; no second fine was posted."
+- Ignored warnings still settle, and the record shows the consequence.
+- Warnings and deadlines carry across the year boundary until resolved.
+- Inbox rows carry severity, plain title, entity chip, deadline countdown and the enabling action.
+- Alert detail carries cause, progression, all affected ids, deadline, action and what happens if nothing is done.
+- A deadline wall, a tool hint chip with availability, a truncation footer and a dedupe group.
+- A resolved alert keeps its outcome line until reviewed; dismissing does not clear it.
+- AI cockpit: the day prompt slice, the ranked alerts, the calls made and the rejected codes.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Alert with severity, ids, deadline and action | no | partial | partial | `journal-panel.tsx:346-362` prints only `summaryOf(alert)`; `observe.ts:1692-1730` carries severity, `enablingTool`, `deadlineDay`, `data` and `lossPerDayCents`; `decision-trace.ts:166` groups cockpit decisions |
-| Enabling tool resolves to a usable action | no | partial | no | `suggestions.ts:291-308` splits `enablingTool` and checks `availableTool`, but adds no `actionId`; `makeSuggestion` (`suggestions.ts:50-62`) only emits one when supplied |
-| Ranking is honest | partial | partial | partial | `observe-alerts.ts:4065-4075` `alertPriority`; ranked slice `:4038-4040`; the Journal renders the array order but shows no rank or deadline |
-| Truncation never drops a critical alert | no | no | no | `journal-panel.tsx:352` and `:370` `slice(0, 10)` with no footer or critical floor; `office-dialog.tsx:375-376` slices to six |
-| Dedupe | no | no | no | No dedupe grouping in `journal-panel.tsx`; repeated rows are keyed by message and index at `:355` |
-| Refusal is a rule, not a crash | partial | partial | partial | `language.ts:32-38` `explainCode`; `CODE_TEXT` `:3-30`; `journal-panel.tsx:281-343` Inbox shows `refused` badge and code |
-| Observability setting | no | no | partial | `AIScreen.tsx:617` and `SettingsScreen.tsx:84` expose provider observability; no farm-journal detail setting |
-| Ignored warning still settles | partial | partial | partial | Consequence posts through the engine; the UI has no "you were warned" row (`journal-panel.tsx:364-387` drops enabling tool and severity) |
-| Deadlines carry across the year | partial | partial | partial | `DeadlineObservation` (`observe.ts:1759-1780`) has `dueYearIndex`, `affectedIds`, `severity`; `journal-panel.tsx:380-382` shows kind, days and amount only |
-| Inbox row with entity chip and action | no | no | no | `journal-panel.tsx:281-343` shows tool badge, done/refused badge, code and text; entity links come from `office-links` text matching at `:313-329` |
-| Alert detail drawer | no | no | no | No detail component; `office-dialog.tsx:609-627` is a short overview list |
-| Deadline wall | no | no | no | `journal-panel.tsx:364-387` is a flat list; `finance-desk.tsx:1021-1040` lists finance deadlines only |
-| Empty state | partial | no | no | "No alerts." / "No deadlines." (`journal-panel.tsx:347-348`, `:365-366`) with no calm framing |
+| Complete alert row | partial | partial | partial | `AlertRow` shows severity, id, message, tool and links `game-ui.tsx:62-150`; deadline rows `journal-panel.tsx:569-632`; no progression or consequence |
+| Enabling tool resolves | partial | partial | partial | Journal opens the tool unchecked `journal-panel.tsx:616-629`; suggestions check availability `suggestions.ts:38-40`, `:409-426` |
+| Honest ranking | yes | yes | yes | `orderAlerts` `alert-order.ts:43-60`; applied `journal-panel.tsx:503-504` |
+| Truncation never drops critical | yes | yes | yes | Rank then slice `journal-panel.tsx:503-504`, footer `:535-539`; notices footer `:721-726` |
+| No duplicate notices | partial | partial | partial | Duplicates are dropped silently `alert-order.ts:47-52`; no parent row with a count |
+| Refusal is a rule, not a crash | yes | yes | yes | Held-code classification `outcome-banner.tsx:39-79`, `:452-466`; plain wording `language.ts:3-80` |
+| Observability is a setting | partial | partial | partial | HUD fidelity line `farm-summary.tsx:287-298`, `:373-378`; chosen at run start `AIScreen.tsx:690`, `SettingsScreen.tsx:93`; no in-game picker |
+| Ignored warning still settles | partial | partial | partial | No ignored-path review; the consequence appears only in later state or the year-boundary panel `finance-desk.tsx:1332-1437` |
+| Warnings carry across the year | partial | partial | partial | Deadlines come from `TurnContext.deadlines` `protocol.ts:4150`; carryover rows `finance-desk.tsx:1332-1437`; no carried-warning card |
+| Alert detail drawer | no | no | no | No drawer; rows are inline in the tab `journal-panel.tsx:487-542` |
+| Deadline wall | partial | partial | no | Deadlines tab sorted by `daysUntil` `journal-panel.tsx:558-565`; no date-ordered wall or per-deadline entity link |
+| AI calls and rejected codes | partial | partial | partial | `DecisionTracePanel` lives in RunDetail `RunDetail.tsx:580`; rounds and rejections `decision-trace-panel.tsx:107-161`, `:240-293`; live cockpit is a log stream `live-output.tsx:70-190` |
 
 Legend: yes = shipped and reachable; partial = a readout or one path exists but the flow is incomplete; no = absent from the dashboard.
 
 ## Gaps
 
-- The Journal drops every structured field except a message string: `summaryOf` (`format.ts:7-14`) returns `message`/`title`/`summary`/`label`/`kind`/`id`, so severity, enabling tool, deadline and affected ids are lost before rendering (`journal-panel.tsx:346-362`).
-- No alert-to-entity jump: the Inbox guesses links from text (`office-links` at `journal-panel.tsx:313-329`) instead of using `data` ids that `AlertObservation` already carries (`observe.ts:1706-1707`).
-- No enabling action on an alert row: `suggestions.ts:291-308` validates the tool but the suggestion carries no `actionId`, so `SuggestionsPanel` has no Open button for it.
-- No critical floor or truncation footer at `journal-panel.tsx:352`; a critical alert can be eleventh and vanish silently.
-- No dedupe: the same event repeated across a phase renders as separate rows keyed by `${summaryOf(alert)}-${index}` (`journal-panel.tsx:355`).
-- The deadline tab discards `enablingTool`, `severity` and `affectedIds` and prints only kind, days and amount (`journal-panel.tsx:370-382`).
-- No observability card in the farm journal; the existing setting is provider-facing (`AIScreen.tsx:617`), not a farm-journal detail level.
-- No year-boundary card; carried deadlines are mixed into the same flat list.
-- Desk-local alert lists are inconsistent: `animals-desk.tsx:460-480` prints alert lines, `storage-desk.tsx:367-373` prints `code: message` and drops `enablingTool` (`protocol.ts:860-865`), `crop-desk.tsx:1148-1177` prints loss lines, while `manure-desk.tsx:420-426` and `integrity-desk.tsx:219-230` at least join deadlines and alerts.
-- No "warned and settled" record: the consequence exists, but the UI never pairs the warning with its settlement.
+- No alert detail: a row shows a message and a tool, but not cause, progression since the first day, every affected id, the deadline, the cost or the consequence of doing nothing (`game-ui.tsx:62-150`).
+- `AlertObservation` already carries `data`, `requires`, `remainingActions`, `deadlineDay`, `lossPerDayCents`, `responseScore` and `confidence` (`observe.ts:2023-2059`), but `TurnContext.alerts` is typed `readonly unknown[]` (`protocol.ts:4150`) and the UI reads only a handful of keys by name.
+- Deduplication is silent: `orderAlerts` keeps the first row and drops the rest (`alert-order.ts:47-52`), so the inbox understates the event count with no "3 notices folded" parent.
+- The enabling tool is not resolved against `context.tools` before it is offered; a tool the run does not allow still renders a button (`journal-panel.tsx:616-629`).
+- No "mark read": an alert leaves the list only by disappearing from the engine feed, and there is no resolved row with its outcome line to review.
+- No ignored-path view: the player cannot see "you were warned on day 200; the consequence settled on day 214".
+- No observability picker in the game and no description of what changes per level; the level is a run-start field shown in the HUD (`farm-summary.tsx:287-298`).
+- No year-boundary warning card that carries a deadline and its action into the new year; only finance carryover rows exist (`finance-desk.tsx:1332-1437`).
+- The deadline pin in the header (`GameScreen.tsx:861-883`) opens nothing; it names the tool in a title but is not a button.
+- AI accountability is split: the live cockpit shows raw logs (`live-output.tsx:70-190`, `log-panel.tsx:22-70`) while the structured round trace and error explanations live in the post-run evidence view (`RunDetail.tsx:580`).
 
 ## Proposed UX
 
-- **Alert bell in the HUD** (`farm-summary.tsx:25-93` currently has no alert affordance): a count badge by severity, keyboard reachable, opening the Inbox on the alerts tab.
-- **Inbox row:** severity icon (critical/high/medium), plain 8th-grade title, entity chip (`field F-12`, `machine T-75`, `herd H-3`), deadline countdown ("4 days", "today", "overdue 2 days"), enabling-action button, and a rank number on hover/focus.
-- **Alert detail drawer:** cause, first day, progression ("loss 12 bu/ac since day 140"), every affected id as a chip, deadline with date plus day count, the enabling action with availability state, and a plain "if you do nothing" line with the engine's `lossPerDayCents` if published.
-- **Deadline wall:** a tab sorted by due date, each row with entity, kind, days, amount and action; year-boundary rows grouped under a "Carried from last year" heading.
-- **Truncation footer:** "3 more alerts were folded today - open the full inbox", never silence; critical alerts are never folded.
-- **Dedupe group:** repeated notices collapse under one parent with a count and the earliest day.
-- **Observability card:** full / compact / critical-only, each with a plain description of what changes; the critical floor is stated as unchangeable.
-- **Year-boundary card:** carried warnings and deadlines with their actions.
-- **Flow:** badge -> inbox -> detail -> run enabling action -> alert resolves only when the state changes -> digest review at day end.
-- **AI cockpit:** one line per alert with the call that produced it and any rejected code (`decision-trace.ts:166-200`); no celebration.
+- **Keep one inbox** (the journal alerts tab) and make each row complete rather than adding a second notification centre: severity icon, plain title, entity chip, deadline countdown, enabling action, and a resolved outcome line.
+- **Row opens a detail drawer** (sheet, not a new desk): Cause, "Since day N" progression, affected ids as chips, deadline date and day count, cost, "If nothing is done" in one sentence, then one primary action with its prerequisite when blocked.
+- **Dedupe group:** repeated notices for one event collapse under a parent row with a count; expanding shows each tick's line. The engine count stays visible.
+- **Truncation footer** on the alerts tab, matching the notices footer: "3 more alerts today - open the full list", never silence.
+- **Tool hint chip:** available / needs a prerequisite (with the prerequisite named and linked) / expired (with the last day it could act).
+- **Resolved rows stay** with their outcome and day until the player reviews them; "Review what settled" opens the journal record for the consequence, not a toast.
+- **Observability card** in the Handbook/Settings: full, noisy, delayed and missing, each with a plain description of what changes; the critical floor is stated on every level. The run's current level stays a badge in the HUD.
+- **Year-boundary card** in the journal at rollover: carried deadlines and warnings with their entity and action, each dismissible only by resolving it.
+- **AI cockpit:** one line per call in the turn summary - tool, verdict, the alert it produced, and the rejected code with its plain explanation; reuse `DecisionTracePanel`'s `CallRow` and `explainCode` rather than duplicating the mapping (`decision-trace-panel.tsx:273-293`).
+- **Primary flow:** notice a badge or a journal line -> open the row -> read cause, ids, deadline and consequence -> run the enabling action or open the entity -> see the row resolve only when the state changes -> review the digest at the end of the day.
+- **Progressive disclosure:** the inbox row is one line; the detail is one drawer; the technical code and the affected-ids list are the last layer. No wall of red.
 
 ## Data and server needs
 
-- `TurnContext.alerts` and `.deadlines` are `unknown[]` (`protocol.ts:1197-1198`); they should be typed views of `AlertObservation` (`observe.ts:1692-1730`) and `DeadlineObservation` (`observe.ts:1759-1780`) so the UI does not parse messages.
-- The tool-availability predicate used by `suggestions.ts:291-308` (`availableTool`) should be exposed on the alert so the hint chip can say available / needs a prerequisite / expired.
-- A dedupe key (`eventId` plus tick) is needed from the engine; the UI cannot safely guess duplicates from message text.
-- The critical floor needs an engine-published severity, already present (`alertPriority`, `observe-alerts.ts:4065-4075`), plus a bounded slice that guarantees critical rows.
-- Storage alerts already carry `enablingTool` (`protocol.ts:860-865`) and should render it rather than drop it at `storage-desk.tsx:367-373`.
-- Observability levels are engine configuration (`runner/observability.ts`); the settings card should describe them, not invent them.
-- No UI recomputation of fines, NAV or settlement.
+- Project a typed `AlertView` from `AlertObservation` rather than `unknown[]`: id, kind, message, severity, `data` ids, `deadlineDay`, `lossPerDayCents`, `requires`, `enablingTool`, `remainingActions`, resolution state and settled outcome (`observe.ts:2023-2059`, `protocol.ts:4150`).
+- `DeadlineObservation` already publishes `dueDay`, `daysUntil`, `amountCents`, `severity`, `affectedIds`, `enablingTool` and `replantTool` (`observe.ts:2090-2111`); the inbox should show affected ids, not only their count (`journal-panel.tsx:576-614`).
+- Resolution must be an engine outcome record, not the absence of a row; the UI cannot infer "resolved" from disappearance.
+- Tool availability is already in `TurnContext.tools` (`ToolView`); the row should resolve the hint against it before rendering a button.
+- Observability is already in `SessionView` (`protocol.ts:103`); the settings card only describes it unless the run allows changing it.
+- AI provenance needs transcript entry ids to be joinable to the alerts they produced; `TranscriptObservation` already carries `toolCalls`, `errorCode` and `tick` (`observe.ts:2128-2136`).
+- The day digest and notice totals already exist (`protocol.ts:4152-4157`); the alerts tab needs the same truthful total and dropped count.
 
 ## Accessibility
 
-- Keyboard path: bell -> inbox -> alert detail -> enabling action -> back to the same row; stable severity order while focused.
-- Severity, deadline and resolution are icon plus text plus number, never colour alone; critical rows use weight and a glyph, not a red flash.
-- Deadlines read as both a date and a day count; all numbers tabular.
-- Reduced motion: alert arrival is a static row with no shake or pulse; the bell badge updates as a number.
-- The digest is a list, not a metaphor; screen-reader announcements are polite for routine alerts and assertive only for a critical one.
+- Keyboard path: deadline pin or journal tab -> inbox -> alert row -> detail drawer -> action; focus returns to the row on close, and the severity order is stable.
+- Severity, deadline and resolution are icon plus text plus number, never colour alone; the `RiskBadge` already pairs a level word with tone (`game-ui.tsx:20-45`).
+- Deadlines read as both a date and a day count, with tabular figures; late is a word, not only a red number.
+- Reduced motion: alert arrival is a static row, never a shake or a pulse; the countdown updates as text.
+- Titles are plain 8th-grade language with the technical code one layer down in the detail, following the `explainCode` split (`language.ts`).
+- At 360 px an inbox row wraps title, entity chip and countdown without horizontal scroll, and the deadline wall is one column.
+- Alert rows and their action buttons are at least 44 px; axe should report no serious or critical violations on the inbox and the detail drawer.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** a warning is information, not a fix; a consequence can arrive after the warning; dismissing an alert does not clear it.
-- **Likely misconception:** "No alert means no problem, and dismissing fixes it." The correction: the bell reports only what the engine knows, and a row resolves only when the state does.
-- **First success:** acting on one alert early and watching it clear while the journal records the action.
+- **Prerequisites:** a warning is information, not a fix, and a consequence can arrive after the warning.
+- **Likely misconception:** "No alert means no problem, and dismissing an alert fixes it." The correction: the bell only reports what the engine knows, and an alert resolves only when the state does.
+- **First success:** acting on one alert early and watching it clear.
 - **Teaching order:** one alert -> deadline -> folded list -> refusal versus crash -> reduced observability -> carried deadline.
-- **Safe practice:** practice mode with reduced stakes, the full inbox always reachable, and no alert muted by default.
+- **Safe practice:** practice mode with reduced stakes and the full inbox always available.
 
 ## Usability risks
 
-- **Alert fatigue** - prevention: rank by severity and deadline, group duplicates and fold non-critical items with a visible count; recovery: the digest and filters.
+- **Alert fatigue** - prevention: rank by severity and deadline, group duplicates, fold non-critical items with a visible count; recovery: the digest and filters.
 - **A critical alert is truncated** - prevention: a critical floor that survives the slice; recovery: the truncation footer links to the full list.
-- **A dead tool hint** - prevention: the hint resolves against the installed registry and is suppressed or flagged when it does not; recovery: the desk action.
+- **A dead tool hint** - prevention: the hint resolves against the installed tool list and is suppressed or flagged when it does not; recovery: the desk action.
 - **Trust risk: a warning arrives with no possible action** - prevention: an alert without a reachable action is marked as a gap, not dressed as advice; recovery: the detail says what is missing.
+- **A resolved alert is dismissed before its consequence is read** - prevention: resolved rows keep their outcome line until reviewed; recovery: the ignored-path view shows what settled.
+- **The action button is present but blocked by a prerequisite** - prevention: it states the prerequisite ("needs the vet booked") instead of failing later; recovery: the prerequisite links to its own action.
 
 ## Emotional experience and pacing
 
-- **Before:** calm watchfulness; the farm is quiet and the bell is ready.
-- **During:** focused triage, with the deadline doing the prioritising rather than the loudest row.
+- **Before:** calm watchfulness.
+- **During:** focused triage, with the deadline doing the prioritizing.
 - **After:** relief when an alert clears; respect when the system admits a warning it could not make actionable.
 - **Peak and ending:** the peak is one clear alert that saves something real; the ending is a quiet digest with nothing critical hidden. Remove the feeling of being nagged or blindsided.
 
 ## Juice and feedback moments
 
-- **Alert lands** (level 2): the row enters in rank order with its countdown; reduced motion: static row; sound: one soft bell for critical, none for minor, opt-in.
+- **Alert lands** (level 2): the row enters the inbox in rank order with its countdown; reduced motion: static row; sound: one soft bell for critical, none for minor, opt-in.
 - **Deadline approaches** (level 2): the countdown tightens to its final day and the row moves up; reduced motion: number updates only; sound: none.
 - **Critical survives truncation** (level 1): the critical row stays visible while the footer counts the folded ones; reduced motion: same layout; sound: none.
 - **Alert resolves** (level 2): the row settles to resolved with the action and day; reduced motion: instant state; sound: one quiet chime, opt-in.
@@ -132,6 +137,11 @@ Legend: yes = shipped and reachable; partial = a readout or one path exists but 
 - [ ] A domain refusal reads as a rule with a retry path, not a crash.
 - [ ] An ignored warning still settles the same consequence on the record.
 - [ ] Deadlines and warnings survive the year boundary until resolved.
+- [ ] No raw alert code, tool name or entity id appears on the inbox row; the technical code lives one layer down in the detail.
+- [ ] The enabling action is a picker when several tools qualify, and an unavailable tool shows its reason instead of disappearing.
+- [ ] The alert detail states cost and consequence of inaction before the action, and the journal records the outcome after.
+- [ ] Dismissing an alert does not clear it; it resolves only when the underlying state changes.
+- [ ] The inbox and deadline wall fit 360 px without horizontal overflow; axe reports no serious or critical violations.
 
 ## Core dependencies (out of scope)
 
@@ -139,21 +149,3 @@ Legend: yes = shipped and reachable; partial = a readout or one path exists but 
 - The tool registry and its availability predicates decide which enabling actions exist.
 - Observability levels and validity gates are engine configuration; the settings card describes them.
 - Settlement and NAV are engine postings; the alert shows the outcome but never recomputes it.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
-- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
-- **Still open:**
-  - The Journal drops every structured field except a message string: `summaryOf` (`format.ts:7-14`) returns `message`/`title`/`summary`/`label`/`kind`/`id`, so severity, enabling tool, deadline and affected ids are lost before rendering (`journal-panel.tsx:346-362`).
-  - No alert-to-entity jump: the Inbox guesses links from text (`office-links` at `journal-panel.tsx:313-329`) instead of using `data` ids that `AlertObservation` already carries (`observe.ts:1706-1707`).
-  - No enabling action on an alert row: `suggestions.ts:291-308` validates the tool but the suggestion carries no `actionId`, so `SuggestionsPanel` has no Open button for it.
-  - No critical floor or truncation footer at `journal-panel.tsx:352`; a critical alert can be eleventh and vanish silently.
-  - No dedupe: the same event repeated across a phase renders as separate rows keyed by `${summaryOf(alert)}-${index}` (`journal-panel.tsx:355`).
-  - The deadline tab discards `enablingTool`, `severity` and `affectedIds` and prints only kind, days and amount (`journal-panel.tsx:370-382`).
-  - No observability card in the farm journal; the existing setting is provider-facing (`AIScreen.tsx:617`), not a farm-journal detail level.
-  - No year-boundary card; carried deadlines are mixed into the same flat list.
-  - Desk-local alert lists are inconsistent: `animals-desk.tsx:460-480` prints alert lines, `storage-desk.tsx:367-373` prints `code: message` and drops `enablingTool` (`protocol.ts:860-865`), `crop-desk.tsx:1148-1177` prints loss lines, while `manure-desk.tsx:420-426` and `integrity-desk.tsx:219-230` at least join deadlines and alerts.
-  - No "warned and settled" record: the consequence exists, but the UI never pairs the warning with its settlement.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

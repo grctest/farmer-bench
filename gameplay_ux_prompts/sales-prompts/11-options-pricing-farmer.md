@@ -42,6 +42,10 @@ The student feels like a farmer buying insurance: a put is a floor under the gra
 | Link to a lot | Position card → Link lot | lot | Hedged-lot view with combined floor |
 | Read the guide | Options tab → Learn | none | Plain-language premium, time decay, expiry |
 
+- **Chain row:** strike and expiry are chosen from the real chain, never typed; each row shows premium with its unit, days left and the in/at/out-of-the-money word, and an illiquid strike is disabled with "no quote" rather than a blank.
+- **Ticket quantity:** a bounded whole number of contracts (1 to the cash-backed maximum for a long, 1 to the margin-backed maximum for a short), with the premium total, fees and cash after updating live.
+- **Side and margin:** call/put and long/short are one two-part choice where "you paid" / "you received" appears on first use, and a short option shows the margin required with an "add margin" field bounded like the futures deposit.
+
 ## Screens and panels
 
 - **Option chain.** A grid: strike down, call/put across, premium, days to expiry, and a "moneyness" word (in, at, out of the money). Keyboard selectable.
@@ -58,6 +62,8 @@ The student feels like a farmer buying insurance: a put is a floor under the gra
 - At expiry: a card says "expires in 3 days; settle, close or let it expire worthless" with the value estimate.
 - After settlement: the receipt shows premium paid, final value, fees and net.
 - For a short option, a call appears with the same urgency and clarity as a futures call, never a surprise debit.
+- In-dialog receipt after opening or settling: side, strike, expiry, premium, fees and cash or margin effect, with intrinsic and final value on settlement, plus `Do another`.
+- Deal before commitment: the ticket shows premium, breakeven, max loss (long) or margin and the unlimited-risk wording (short call), days left and cash after in one block - the expiry-day card later repeats these same numbers instead of introducing new ones.
 
 ## Progression and unlocks
 
@@ -87,6 +93,8 @@ The student feels like a farmer buying insurance: a put is a floor under the gra
 - "Long" and "short" are always explained as "you paid" / "you received" in the first use.
 - Premium and strike always show the unit and the quantity basis.
 - The chain is a real table with row/column headers and full keyboard support.
+- Keyboard path: Options tab → chain row → ticket → Review → receipt, with arrow keys moving across strikes and expiries, Escape closing the ticket and focus returning to the selected row.
+- At 360 px the chain becomes a per-strike list and the payoff strip falls back to its text alternative with no horizontal overflow, steppers keep 44 px targets, and axe is clean for serious/critical; the intrinsic/time-value bar's name states both dollar amounts.
 
 ## Player mental model and learnability
 
@@ -101,6 +109,8 @@ The student feels like a farmer buying insurance: a put is a floor under the gra
 - **Buying a strike without reading the breakeven** - prevention: breakeven and max loss sit on the ticket beside the premium; recovery: the position card keeps the breakeven line while open.
 - **Confusing long and short risk** - prevention: "you paid" and "you received" appear on first use, and a short call says unlimited-risk in words; recovery: the call dialog mirrors futures with amount and deadline.
 - **Ignoring time decay** - prevention: a nightly "time value lost" line; recovery: the position card shows the value estimate and the expiry countdown.
+- **A short option whose margin is hidden until the call** - prevention: the ticket states margin required before opening, and the position card keeps the margin ratio visible; recovery: the call dialog mirrors futures with amount, deadline and choices.
+- **An unmarked option shown as worthless** - prevention: a position with no mark today reads "no mark today" beside the last known mark and cannot settle on a guessed value; recovery: the expiry-day card offers close or let-expire only when a value exists.
 
 ## Emotional experience and pacing
 
@@ -131,6 +141,11 @@ The student feels like a farmer buying insurance: a put is a floor under the gra
 - [ ] A short option shows its margin and any call with amount and deadline.
 - [ ] Settlement produces an inspectable receipt with the net cash effect.
 - [ ] The same seed produces the same premiums, marks and expiry outcomes.
+- [ ] No raw tool name, JSON or option id appears on the chain or ticket; each option reads by commodity, strike, expiry and side.
+- [ ] The ticket shows premium, breakeven, max loss or margin and cash after together before opening, and the expiry-day numbers match them.
+- [ ] Contract quantity is bounded and whole-number, and a short option's margin field is bounded and unit-labelled.
+- [ ] Opening or settling ends in an in-dialog receipt with the cash or margin effect, and an unmarked position says "no mark today", never zero.
+- [ ] At 360 px the chain and ticket have no horizontal overflow and axe is clean for serious/critical.
 
 ## Core dependencies (out of scope)
 

@@ -46,6 +46,8 @@ It is harvest: the one week where everything you own has to work at once. You wa
 | Repair | Repair shop | Combine, header, component | Posts downtime and parts |
 | Dispose lot | Market | Lot, method | Removes unsaleable grain at a cost or feed value |
 | Sell grain | Market | Lot, buyer | Settles grade, dockage and price once |
+| Choose header | Pairing card | Combine picker, header picker filtered to the crop | Disables a wrong crop scope with the crop named, before dispatch |
+| Set combine | Settings panel | Concave, fan, rotor, sieve and speed, each bounded with a preset default | Shows loss and dockage per setting as labelled estimates |
 
 ## Screens and panels
 
@@ -62,6 +64,8 @@ It is harvest: the one week where everything you own has to work at once. You wa
 - **After commitment:** lot quantity and grade, tank and bin deltas, journal lines, and any heating risk on the lot.
 - **Warnings:** tank nearly full, truck unavailable, bin full, header mismatch, wet grain, rock strike, combine overdue for service, calibration overdue.
 - **Never hide:** dockage already applied, wet holding that will cost drying, or a header break that pauses the pass.
+- **The deal before you commit:** the harvest dialog shows acres, expected loss and dockage for the chosen settings, fuel, tank fill and the destination's free capacity - so a full bin or a late truck is visible before the pass.
+- **Receipt in the dialog:** after the pass, the lot card lands with quantity, moisture and grade, the tank delta, the truck move and the journal line, with "Harvest next field" and "Done".
 
 ## Progression and unlocks
 
@@ -92,6 +96,8 @@ It is harvest: the one week where everything you own has to work at once. You wa
 - Bushels, moisture in %, loss in %, speed in kph or mph with a toggle.
 - Reduced motion: the tank gauge snaps to its value; no shaking on a rock strike.
 - Concave, sieve, dockage, wet holding and mycotoxin have plain-language tooltips.
+- At 360 px the harvest dashboard stacks field, tank, truck and bin as four labelled rows, and the settings sliders keep a number input; no horizontal scroll.
+- Harvest and Unload are at least 44 px, and axe reports no serious or critical violations on the harvest dashboard and settings panel.
 
 ## Player mental model and learnability
 
@@ -107,6 +113,8 @@ It is harvest: the one week where everything you own has to work at once. You wa
 - **The tank overflows because the truck was late** - prevention: the dashboard shows tank fill and truck position together; recovery: pause with the blocking cause and the unload action.
 - **Wet grain is blended into a dry lot** - prevention: the lot card separates moisture per lot and the unload destination shows the receiving lot's moisture; recovery: dry the wet lot, keep the lots separate.
 - **Loss and dockage numbers are trusted without a source** - prevention: each readout is labelled estimate or settled lot value; recovery: the lot card and journal show the settled dockage.
+- **A setting is changed mid-pass without a shown cost** - prevention: the panel shows the stop time or disables the change with its reason while harvesting; recovery: the loss readout shows the effect afterwards.
+- **A full bin is discovered when the truck arrives** - prevention: the destination picker shows free capacity beside each bin and truck; recovery: the pause names the full bin and offers another.
 
 ## Emotional experience and pacing
 
@@ -139,6 +147,11 @@ It is harvest: the one week where everything you own has to work at once. You wa
 - [ ] Moisture and wet holding are per lot and reach drying cost and buyer grade.
 - [ ] Rock ingestion posts damage, downtime and repair once.
 - [ ] Lot creation and sale reconcile once in the ledger.
+- [ ] Combine and header are pickers, and a header outside the crop scope is disabled with the crop named.
+- [ ] Every setting is bounded, has a preset default, and shows its expected loss and dockage as labelled estimates before harvest.
+- [ ] The harvest dialog shows tank and destination capacity before dispatch, and the receipt shows the lot's quantity, moisture and grade.
+- [ ] The harvest dashboard fits 360 px without horizontal overflow; axe reports no serious or critical violations.
+- [ ] Moisture and wet holding are per lot on the receipt and reach the drying cost.
 
 ## Core dependencies (out of scope)
 

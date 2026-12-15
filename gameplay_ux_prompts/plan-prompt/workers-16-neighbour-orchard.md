@@ -37,6 +37,7 @@ Your neighbour grows pumpkins a short drive east, and they are sensitive to ever
 | Trade or donate | Orchard card → Trade / Donate | good, quantity | Standing-adjusted settlement or a gift |
 | Respond to a complaint | Orchard card → Complaints | response | Standing effect with a recorded reason |
 | Check standing | Orchard card | none | Band, score and history |
+| Set the buffer | Spray planner → Buffer | metres, bounded, defaulting to the required buffer | Drift check and required distance update live |
 
 ## Screens and panels
 
@@ -52,6 +53,8 @@ Your neighbour grows pumpkins a short drive east, and they are sensitive to ever
 - **Warnings:** "This spray could drift toward a sensitive crop." "No notification sent yet."
 - **After commitment:** standing moves with a signed delta and a reason, the history entry is written, and a complaint (if any) appears with its cause.
 - Nothing about the drift consequence should be log-only.
+- **The deal, visible before commitment:** the spray preview restates distance, bearing, buffer met or short, notification state and the expected standing effect in one strip.
+- **In-dialog receipt:** the recorded notification or completed spray stays in the planner with its history entry and "Done", so a complaint is never the first sign of what happened.
 
 ## Progression and unlocks
 
@@ -81,6 +84,8 @@ Your neighbour grows pumpkins a short drive east, and they are sensitive to ever
 - The history timeline is a keyboard-scrollable list.
 - Reduced motion stops pulsing map elements.
 - Complaint dialogs explain the complaint kind in plain language.
+- The spray warning strip, buffer control and notify action are reachable by keyboard, the orchard card and map stack at 360 px with no horizontal overflow, and Notify and Adjust keep 44 px targets.
+- Axe reports no serious or critical violations with the spray planner open, and the "Sensitive crop" badge is part of the orchard's accessible name, not only a visual icon.
 
 ## Player mental model and learnability
 
@@ -96,6 +101,8 @@ Your neighbour grows pumpkins a short drive east, and they are sensitive to ever
 - **Forgetting to notify** - prevention: "No notification sent yet" appears in the preview; recovery: `Notify` from the strip.
 - **Treating a complaint as log-only** - prevention: the complaint appears on the orchard card with the standing delta; recovery: `Respond`, `Donate` or `Adjust next spray`.
 - **Confusing the orchard with the generic neighbour** - prevention: the card names Orchard Ridge, its crop and its sensitivity badge; recovery: the detail view repeats distance and bearing.
+- **A buffer value that is short but looks satisfied** - prevention: the strip says "Buffer short by 12 m" in words, not only red; recovery: `Adjust` keeps the spray window and the product selected.
+- **A standing drop with no visible cause** - prevention: the history entry is written at the same moment as the delta and names the complaint or notification; recovery: `Respond` or `Donate` from the card.
 
 ## Emotional experience and pacing
 
@@ -123,6 +130,11 @@ Your neighbour grows pumpkins a short drive east, and they are sensitive to ever
 - [ ] Notification and complaint actions update standing visibly with a reason.
 - [ ] A drift complaint offers a repair path.
 - [ ] The neighbour is represented as a working relationship, with no home-life content.
+- [ ] No raw tool name, JSON or neighbour id appears on the orchard card; it reads "Orchard Ridge" with a "Sensitive crop" badge in text.
+- [ ] Buffer distance is bounded, defaults to the required buffer and follows the player's unit setting, and the required buffer is shown beside the chosen one.
+- [ ] The spray preview restates distance, bearing, buffer status, notification state and expected standing effect before confirm.
+- [ ] The notification or completed spray ends in an in-dialog record with its history entry, not only a toast.
+- [ ] At 360 px the planner does not overflow horizontally, axe is clean of serious/critical violations, and a test names the buffer-short block.
 
 ## Core dependencies (out of scope)
 

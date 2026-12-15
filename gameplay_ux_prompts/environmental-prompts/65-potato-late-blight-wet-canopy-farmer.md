@@ -40,6 +40,10 @@ You are the scout who can feel it: the nights are mild and the leaves stay wet p
 | Harvest | Crop desk > Harvest | Field, machine | Grade, cure outcome and the blight-attributed quality line |
 | Sell | Crop desk > Sell | Lot, buyer | Price reflecting the grade once, with dockage itemised |
 
+- **Control specificity:** the spray dialog is a field picker (name, acres, potatoes years, current pressure band) plus a product select (mode of action named) and a rate number input with a stepper; the variety choice is a select with each variety's blight trait beside it.
+- **Bounds, units, defaults:** rate is bounded to the label min/max with the unit chip (L/ha or kg/ha), defaults to the label rate, and clamps on blur with the reason; the product defaults to the last product used on that field only if its resistance count is low, otherwise to the least-used mode of action.
+- **Picker over id:** products and fields are chosen by name and context; no product id, field id or mode-of-action code is typed or shown as a code.
+
 ## Screens and panels
 
 - **Blight card:** a pressure gauge with Low/Watch/High bands, the wet-canopy counter ("6 wet days, 41 canopy hours"), the temperature band, and a one-line source ("3 mild wet days this week + potatoes here 2 years ago").
@@ -54,6 +58,8 @@ You are the scout who can feel it: the nights are mild and the leaves stay wet p
 - **After commitment:** the recorded pass, the pressure as persisted, residue or withdrawal if any, and a journal line naming product, field and day.
 - **Warnings:** wet-canopy days accumulating, pressure crossing into High, the spray window closing, and a back-to-back potato planting with its reason.
 - **Never hide:** that a spray may be protective rather than curative, that grade at sale is settled once, and that a resistant variety is a different lever from a spray.
+- **In-dialog receipt:** the spray closes on a receipt in the dialog - field, product and mode of action, rate, day of the window, cost, pressure before and after as the engine persisted it - with "Spray another field" before Done.
+- **The deal is visible before commitment:** the preview states the cost, the window position and the honest effect line ("lowers pressure" versus "protects only") in one block above Confirm, so a protective pass is never sold as a cure.
 
 ## Progression and unlocks
 
@@ -81,6 +87,9 @@ You are the scout who can feel it: the nights are mild and the leaves stay wet p
 - Units are consistent: days, canopy hours, °C, % pressure and cost in dollars.
 - Reduced motion: the gauge snaps to its value; the harvest grade flips without a reel.
 - "Late blight", "canopy hours" and "cure" are explained once in plain language.
+- Keyboard: Blight card -> Spray -> product select -> rate stepper -> Review -> Confirm; Escape closes the dialog with a discard guard when the rate changed, and focus returns to the Blight card.
+- 360px: the pressure gauge, the wet-canopy counter and the spray dialog fields stack in one column with no horizontal overflow; the product rows and Confirm are 44 px targets.
+- The pressure band, the resistance warning and the window position are text first - the gauge colour only repeats them - and their accessible names match the visible band and count; axe is clean with the spray dialog open.
 
 ## Player mental model and learnability
 
@@ -96,6 +105,9 @@ You are the scout who can feel it: the nights are mild and the leaves stay wet p
 - **A spray that does not change the number is read as a broken game** - prevention: the dialog says exactly what the pass changes, and distinguishes "protects" from "lowers"; recovery: the harvest grade and the history show whether the protection paid.
 - **Trust risk: the pressure is read as a confirmed diagnosis** - prevention: label it a weather-driven estimate computed from seeded wet days and rotation memory, with its inputs visible; recovery: scouting records are the in-game check.
 - **Rotation memory is forgotten between seasons** - prevention: the history strip is on the card before planting; recovery: the planting dialog warns on back-to-back potatoes with the reason.
+- **The spray button is disabled with no reason when the window is shut** - prevention: the disabled control carries "window closed - reopens at flowering, estimated 6 days" and the Scout action stays enabled beside it; recovery: the refusal is journaled with the window state.
+- **The pressure band is read as a diagnosis** - prevention: the band is labelled an estimate with its inputs ("3 wet days + potatoes here 2 years ago") and a scout record is offered as the check; recovery: the scout record and the harvest grade settle what the estimate could not.
+- **A spray that protects without lowering the number looks broken** - prevention: the effect line distinguishes "protects" from "lowers" before the pass and the post repeats the persisted value; recovery: the harvest quality line and the history show whether the protection paid.
 
 ## Emotional experience and pacing
 
@@ -126,6 +138,12 @@ You are the scout who can feel it: the nights are mild and the leaves stay wet p
 - [ ] The spray dialog states honestly whether the pass lowers the stored pressure or only protects, and the persisted value is shown afterwards.
 - [ ] The harvest summary and the sale ticket attribute the blight quality effect once, with the grade and price reconciled.
 - [ ] A back-to-back potato planting warns with the rotation reason before it is confirmed.
+- [ ] No raw tool name, JSON, product id or mode-of-action code appears on the spray surface; the field and product are pickers.
+- [ ] The spray rate is bounded to the label, unit-labelled and defaulted to the label rate, with the reason written at the input when it clamps.
+- [ ] The preview shows cost, window position and the honest effect line before Confirm, and the receipt repeats the persisted pressure.
+- [ ] The pressure band is labelled an estimate with its inputs everywhere it is shown; a missing readout is not shown as zero pressure.
+- [ ] At 360 px the card and dialog do not overflow horizontally, targets are 44 px, and axe is clean with the dialog open.
+- [ ] A test names the behaviour: the spray dialog distinguishes "lowers" from "protects" and the persisted pressure matches the receipt line.
 
 ## Core dependencies (out of scope)
 

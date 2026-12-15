@@ -4,97 +4,97 @@
 
 ## Verdict
 
-Partially supported - sugar beet plants, stresses, harvests and can be delivered to the cooperative through the generic Crop and Market desks, and the engine already computes sucrose, tare, grade and value factor, a 10-30 day clamp window with condition multipliers, frost protection and clamp-age alerts, but the dashboard has no beet field page, clamp board, protection purchase, defoliation or plow action, and the sugar and tare numbers that decide the load's pay are never shown.
+Partially supported - beets can be planted, lifted into a clamp, protected and delivered through generic actions, and the storage passport shows the clamp condition, but sugar and tare, the value factor, the 10-30 day clamp clock, the protection price against projected loss and the coop delivery gate are never shown, so the two numbers that decide the load's pay stay hidden.
 
 ## What the prompt asks for
 
-- The baseline: field id, stage and GDD toward 1,550 at the 4.4/30 °C base, soil tare estimate, defoliation and lifter work orders, clamp lots, plow obligation, coop contract and opening NAV.
-- A named trigger: planting outside Mar 25-Apr 30, skipped defoliation, a generic lifter, roots past the first hard freeze, a clamp past 30 days or unprotected, a low-sugar/high-tare delivery.
-- The first effect: crusting, a GDD shortfall, root breakage, tare rise, sugar loss, freeze injury, clamp temperature drift.
-- Compounding: sugar sliding inside 11-21%, tare climbing inside 4-20%, the 0.75-1.2 value factor moving, rot spreading between clamp lots.
-- Spread: frost and rot across neighbouring clamp lots, rough lifting raising tare for the whole delivery, a rejected lot going to feed.
-- Persistence after the year boundary: failed stand, rotation pressure, clamp state, sample lots, plow obligation and receivables.
-- A first warning for defoliation timing, frost forecast, harvest window, lift quality, clamp days and temperature, each before irreversible loss.
-- Recovery at a real cost: replant, re-schedule defoliation, careful re-lift, pay to protect the clamp, sort, divert to feed, plow.
-- The coop truth with no bypass: the same sugar and tare at contract and fallback; a value factor above 1 is never promised, only the settled ticket is shown.
-- Reconciliation of seed, N, fuel, clamp, freight, tare/shrink, cash, receivables, liabilities and NAV exactly once.
-- Warnings for frost, clamp day 28, clamp above its safe band, climbing tare, falling sugar and an announced coop sample; never hide the tare dock, the sample refusal, the value-factor cap, or that a protected clamp still loses sugar.
-- Numbers tabular with units and stable decimal precision; tare labelled as "dirt and tops", not weight.
+- See the baseline: field id, stage/GDD, soil tare estimate, defoliation and lifter work orders, clamp lots, plow obligation, coop contract and opening NAV.
+- Name the trigger: planting outside Mar 25-Apr 30, skipping defoliation, binding a generic lifter, roots past the first hard freeze, a clamp past 30 days or unprotected, or a low-sugar/high-tare delivery.
+- Feel the first effect: crusting, a GDD shortfall, root breakage, tare rise, sugar loss, freeze injury, clamp temperature drift.
+- Watch it compound: sugar inside 11-21%, tare inside 4-20%, the 0.75-1.2 value factor moving, rot spreading between clamp lots.
+- See it spread: frost and rot across neighbouring clamp lots, rough lifting raising tare for the whole delivery, a rejected lot going to feed.
+- Find it again after the year boundary: failed stand, rotation pressure, clamp state, sample lots, plow obligation and receivables.
+- Act on the first warning: defoliation timing, frost forecast, harvest window, lift quality, clamp days and temperature, each before irreversible loss.
+- Recover at a real cost: replant, re-schedule defoliation, careful re-lift, pay to protect the clamp, sort, divert to feed, plow.
+- Face the coop with no bypass: the same sugar and tare truth at contract and fallback; a value factor above 1 shows only the settled ticket, never a promise.
+- Reconcile: seed, N, fuel, clamp, freight, tare/shrink, cash, receivables, liabilities and NAV exactly once.
 
 ## Current UX support
 
+Legend: yes = a dedicated surface exists today; partial = reachable through a generic form, record dump or single-value gauge; no = nothing in the dashboard reads it.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Beet field page: stage/GDD, soil tare, defoliation, lifter, clamp lots, plow obligation, coop contract, NAV | partial | partial | partial | Field cards show stage, GDD%, soil temp/water and rain (`src/_astro/src/game/crop-plan.ts:71-174`; `src/_astro/src/components/game/crop-desk.tsx:984-1029`). No tare estimate, clamp lots, plow obligation or NAV; the crop wizard is a generic field/operation picker (`src/_astro/src/components/game/crop-season-wizard.tsx:25-152`). |
-| Defoliation and lift work orders | partial | yes | no | `harvest_field` covers lifting (`src/_astro/src/game/action-catalog.ts:139-146`); `start_work_order` only exposes till, stone-pick and weed passes (`action-catalog.ts:58-90`), so defoliation has no Guided entry. Manual's tool browser reaches the engine tools. |
-| Clamp board: lots, days held, temperature, protection, sugar and tare estimates, rot | partial | partial | no | The engine publishes sugar %, tare %, grade, clamp days, clamp-hold days, frost protection and storage loss per root lot (`src/farmbench/engine/observe.ts:417-455`), but the storage passport reads only generic holding temp/RH, held days and storability (`src/_astro/src/game/lot-quality.ts:401-434`; `src/_astro/src/components/game/storage-desk.tsx:82-141`); no sugar, tare, protection or clamp condition appears. |
-| Store roots into a clamp | no | yes | no | `store_root_crop` exists in the engine (`src/farmbench/tools/registry/storage.ts:2793`) but not in the frontend catalog, which offers only `store_grain` (`action-catalog.ts:507-514`). Manual can find the tool. |
-| Protect the clamp as a paid job | no | partial | no | Clamp condition multipliers (protected 1, warm 1.8, wet 2.4, frozen 3) live in `src/farmbench/engine/crop-quality.ts:262-272`; no frontend action or receipt exists. |
-| Delivery gate with sugar, tare, value factor, sample refusal, fallback | partial | partial | no | `deliver_to_coop` and `settle_specialty_contract` are in the catalog (`action-catalog.ts:538-544`, `:787-793`), and the market desk lists contracts (`src/_astro/src/components/game/market-desk.tsx:707`, `:742`); no sugar/tare/value-factor comparison is shown before delivery. |
-| Clamp days and temperature with a sugar-loss projection | partial | partial | no | Held days against the window and temperature appear in the passport (`lot-quality.ts:411-434`); there is no sugar-loss projection and the clamp overrun alert (`observe.ts:458-468`) is only a message. |
-| Frost protection and freeze warning | partial | partial | no | The stand forecast band shows cold (`src/_astro/src/components/game/field-stand-card.tsx:133-154`); the clamp's `frostProtected` flag (`observe.ts:452`) is never displayed. |
-| Plow obligation and rotation persistence | partial | partial | no | Field history shows seasons and rotation verdicts (`crop-plan.ts:447-503`; `crop-desk.tsx:1039-1067`); no plow action exists in the catalog and the obligation is not shown. |
-| Estimates labelled apart from settled values | partial | partial | no | The forecast is labelled "(estimate …)" (`field-stand-card.tsx:145-153`); sugar, tare and value factor are absent, so their estimate-versus-settled distinction cannot be made. |
-| Feed diversion posts once and leaves no saleable lot | partial | partial | no | A feed outlet exists through generic sale channels (`action-catalog.ts:450-480`); there is no beet-specific diversion or receipt view. |
-| Sugar beet empty state | no | no | no | "No fields reported." (`crop-desk.tsx:978-980`), not the beet copy. |
-
-Legend: yes = the surface covers it; partial = some data or step exists but the crop-specific decision is missing; no = nothing today. Evidence cites the current source.
+| Field header: stage, GDD/1,550, planted, final day, defoliation, lifter, frost, clamp lots, plow, coop, NAV | partial | partial | no | Stress chips `crop-plan.ts:71-174`; plow obligation only as an alert `observe-alerts.ts:1193-1205`; clamp lots in Storage `storage-desk.tsx:373-548`; coop only as a raw slice `market-desk.tsx:1074-1078`; NAV in Finance `finance-desk.tsx:984` |
+| Defoliation card: timing window, work order, effect on lift and tare | no | no | no | No defoliation operation exists in the engine tool registry; only the machine capability mapping `machinery.ts:130`; no frontend action |
+| Clamp board: lots, days 10-30, temperature, protection, sugar, tare, rot | partial | partial | no | Clamp condition is a raw string `storage-desk.tsx:263`, `storage-desk.tsx:290`; days held `lot-quality.ts:487-497`; over-30 alert after the fact `observe.ts:493-501`; sugar and tare are not in `STORAGE_LOT_KEYS` `observation.ts:447-485` |
+| Delivery gate: contract, sugar %, tare %, value factor, sample refusal, fallback | partial | partial | no | `deliver_to_coop` curated with lot and quantity only `action-catalog.ts:1181-1185`, `action-fields.ts:870-873`; settlement uses the state value factor `market-sale-paths.ts:674-704`; no sugar/tare preview |
+| Protect clamp: one paid action per lot, price against projected loss | partial | yes | no | `protect_clamp` is a manage_storage option `action-fields.ts:181-194`; paid charge `storage.ts:273-312`; no price-versus-loss preview |
+| Cellar/clamp conditions: temperature, humidity, clamp condition, hold days | no | yes | no | `store_root_crop` takes all four `storage.ts:2798-2840`; absent from the curated catalog |
+| Warnings: frost, clamp day 28, clamp band, tare up, sugar down, coop sampling | partial | partial | no | Clamp overrun alert `observe.ts:493-501`; storage guidance `lot-quality.ts:833-880`; no frost, day-28, tare or sugar warnings |
+| Recovery: replant, defoliate, re-lift, protect, sort, feed diversion, plow | partial | partial | no | Generic quick actions `crop-desk.tsx:2327-2350`; `collect_waste` `action-catalog.ts:822-826`; no re-lift, sort or plow verbs |
+| Persistence: failed stand, rotation pressure, clamp state, sample lots, plow, receivables | partial | partial | no | Rotation timeline `crop-desk.tsx:1917-2031`; clamp condition on the lot `protocol.ts:1468`; no plow or receivable carry line |
+| Estimates labelled, quote never above the settled cap | partial | partial | no | Estimate tag `game-ui.tsx:136-196`; no quote surface at all, so no band or cap label |
+| Missing clamp temperature reads "unavailable", never 0 °C | no | no | no | Optional fields render as nothing when absent `lot-quality.ts:458-480`; no clamp board |
+| Settlement: sugar, tare, freight, cash, receivable, NAV once | partial | partial | partial | Coop delivery settlement `community.ts:505-870`; settlement board `market-depth.tsx:468-618`; NAV in Finance |
 
 ## Gaps
 
-- The deciding numbers are invisible: `sugarBeetQuality` returns sucrose, tare, grade and value factor (`crop-quality.ts:320-351`) with published bands (`:253-260`), and `observe.ts:417-455` projects them onto root lots, but no component reads `sugarPct`, `tarePct`, `valueFactor` or `frostProtected` (no client hits outside the engine).
-- No clamp board: clamp days, condition and rot multipliers (`crop-quality.ts:262-272`), clamp storability (`:544-568`) and the overrun alert (`observe.ts:458-468`) are not presented as a board or a projection.
-- No clamp action: `store_root_crop` (`registry/storage.ts:2793`) and any protection job are missing from the frontend catalog, so a Guided player cannot even enter the clamp, while `deliver_to_coop` is present (`action-catalog.ts:787-793`) - the loop is one-ended.
-- No defoliation entry: `start_work_order` exposes only three fixed operations (`action-catalog.ts:58-90`).
-- The root curing copy promises forced-air cooling and frost protection (`lot-quality.ts:736`) but the passport's 4-10 °C band is potato-shaped and has no frost marker (`lot-quality.ts:480-487`, `:708-755`).
-- No plow action and no plow obligation despite the prompt's rotation rule; the three-year beet interval (`crop-quality.ts:1644-1653`) is only a history verdict.
-- Tare is never labelled "dirt and tops": no tare row exists in the UI at all.
-- The coop sample refusal is not a kept-selection state: the delivery flow is a generic form, and no fallback outlet is named (`grain-sale-wizard.tsx:88-141`).
-- No sugar-beet, tare, clamp or value-factor terms in the glossary (`glossary.ts:18-422`).
-- `TurnContext.fields` is `readonly unknown[]` (`protocol.ts:1199`), so the desk guesses keys (`crop-desk.tsx:78-98`).
+- Sugar and tare are invisible. The engine computes them with published bands (`crop-quality.ts:250-350`) and settles the value factor (`market-sale-paths.ts:674-704`), but neither value is in the storage lot whitelist (`observation.ts:447-485`), the `StorageLotView` (`protocol.ts:1441-1481`), or any component.
+- There is no clamp clock. The player sees days held on a passport (`lot-quality.ts:487-497`) and a post-hoc over-30 alert (`observe.ts:493-501`), but no 10-30 day timeline, no day-28 warning and no rot trend on the clamp.
+- Clamp condition is a raw string with no meaning attached: `storage-desk.tsx:263` prints it, while the engine's warm/wet/frozen loss multipliers (`crop-quality.ts:260-270`) are never explained.
+- Protection is buried and blind. `protect_clamp` sits inside a select (`action-fields.ts:181-194`) and the player sees no price against projected sugar loss before paying (`storage.ts:273-312`).
+- Delivery is a bare form. `deliver_to_coop` accepts a lot and quantity (`action-fields.ts:870-873`); there is no sample verdict, no sugar/tare estimate, no value-factor band and no fallback row, and no line saying the quote is an estimate capped at settlement.
+- A missing temperature is silent. Optional lot fields render as nothing (`lot-quality.ts:458-480`), so an unread clamp can look safe.
+- The harvest gauge uses grain moisture copy for a root crop (`crop-plan.ts:840-889`), and defoliation does not exist as an engine operation at all (`machinery.ts:130`).
+- The plow obligation appears only as a feed alert (`observe-alerts.ts:1193-1205`), not on the beet field card.
 
 ## Proposed UX
 
-- **Beet field page** from the Crop desk beet card: header with acres, stage, GDD against 1,550 at the 4.4/30 base, planted day, final planting day 130, defoliation state, lifter binding, frost risk and clamp lots.
-- **Defoliation card:** timing window, work order, and "late defoliation: lift quality down, tare up" with the estimated tare delta and a Defoliate action.
-- **Clamp board:** one row per lot - id, tonnes, sugar % with the 11-21 band, tare % labelled "dirt and tops", grade, days held against 10-30, temperature, frost protection on/off, rot, and the projected sugar loss. A Protect clamp action shows the price against the projected loss; a Deliver action opens the coop gate.
-- **Delivery gate:** contract status on the left, the sample verdict on the right - sugar, tare, value factor capped at 1.2 - plus "if refused: fallback outlet or feed diversion", each with its price. The quote is labelled an estimate until the ticket settles.
-- **Frost card:** the nightly low, the clamp's protected state, and Lift now / Protect / Accept injury.
-- **History:** field and clamp events in one chain, including the plow line.
-- **Primary flow:** Crops desk → beet card → field page → defoliation → lift → clamp board → protect or deliver → preview → confirm → journal → ticket.
+- **Entry:** Crops desk -> Sugar beet group -> field card -> a beet panel with Field, Clamp and Delivery cards. The Storage desk keeps the structure view but the beet panel owns the clamp story.
+- **Field card:** stage, GDD of 1,550, planted day, final planting day (Apr 30), frost outlook, bound lifter with its crop scope, plow obligation, and the coop contract status. A defoliation row states honestly that no defoliation operation is modelled yet if that remains true.
+- **Clamp board:** one row per lot with days held on a 10-30 day strip (day 28 in amber, past 30 in danger), temperature against the safe band or "temperature unavailable", protection on/off, sugar estimate with its band, tare estimate labelled "dirt and tops", rot share, and the condition multiplier written in words ("warm clamp - 1.8x loss").
+- **Protect dialog:** the protection price, the projected sugar loss at the current temperature and days, the difference as one line ("protect now: $X for ~Y% sugar saved"), cash before -> after, and a receipt that proves no repeat charge.
+- **Delivery gate:** contract status, estimated sugar %, tare %, value factor drawn as a band with the settled cap marked, the sample refusal reason, and the fallback outlet. Copy: "estimate - the coop ticket settles sugar, tare and the value factor".
+- **Ticket receipt:** sugar, tare, value factor, tonnes, shrink, freight and net on one ticket, with the cap applied and no promise above it.
+- **Primary flow:** plant in the window -> lift into the clamp -> protect before frost -> deliver on contract or fallback -> read the ticket -> plow.
+- **Empty state:** "No beets yet. Plant in the spring window; a lifter and a clamp turn roots into a delivery."
 
 ## Data and server needs
 
-- Type `TurnContext.fields` (`protocol.ts:1199`) with stage, gddFraction, defoliation state, lifter binding, frost risk and clamp lots.
-- Add sugar %, tare %, value factor, clamp condition, clamp days, frost protection and the projected loss to `StorageLotView` (`protocol.ts:838-860`) from `observe.ts:417-455`.
-- Add a coop delivery preview with sugar, tare, value factor, grade, refusal and fallback (`crop-quality.ts:253-351`; `deliver_to_coop`).
-- Add `store_root_crop` and a protect-clamp action to the frontend catalog (`registry/storage.ts:2793`).
-- Structure the clamp overrun alert (`observe.ts:458-468`) with days, condition and the enabling tool.
-- Surface the coop contract terms on the crop page (`src/_astro/src/game/desk-views.ts:12`).
-- Show the plow obligation from the field history projection (`crop-plan.ts:447-503`).
+- Add `sugarContentPct`, `tarePct`, `clampHoldDays` and clamp protection state to `STORAGE_LOT_KEYS` (`observation.ts:447-485`) and `StorageLotView` (`protocol.ts:1441-1481`).
+- Add `cropQualityOutlook.sugarBeetStorability` to `SALEABLE_LOT_KEYS` (`observation.ts:329-360`) and `SaleableLotView` (`protocol.ts:1060-1092`).
+- Extend the `deliver_to_coop` preview/result details with sugar, tare, value factor, grade and fallback so the gate can show the quote before Confirm (`community.ts:505-870`).
+- Add a clamp projection: days held, temperature or explicit unavailable, protection flag, sugar/tare estimates and rot, so the board never infers them.
+- Curate `store_root_crop` (`storage.ts:2798`) and a dedicated Protect clamp action with its price preview (`storage.ts:273`).
+- Project the plow obligation onto the field observation, not only the alert feed (`observe-alerts.ts:1193-1205`).
+- If defoliation is to exist, the engine needs the operation; the frontend cannot invent it.
 
 ## Accessibility
 
-- Keyboard path: farm map field group (`farm-board.tsx:181-234`) → beet card → clamp board → delivery gate → `ActionDialog` (focus trap, `action-dialog.tsx:64`) → Review → Do it.
-- Sugar, tare, value factor and temperature are tabular with units and a stable decimal precision; tare is written as "dirt and tops".
+- Keyboard path: field list -> beet card -> clamp -> protect -> delivery gate.
+- Sugar, tare, value factor and temperature are tabular with units and stable decimals; the accessible name reads "Sugar, 17.2 percent", "Tare, 6.4 percent".
 - Frost and rot are icon plus text, never colour alone.
-- Reduced motion for the clamp temperature trace; no flashing on a freeze warning.
-- Plain copy for tare, sample and value factor, with first-use glossary tooltips (new entries needed).
+- The protect button and day controls are 44 px targets; the clamp strip exposes "held 22 of 10 to 30 days" as text.
+- A missing temperature reads "unavailable" in text and is announced, never left blank.
+- At 360 px the clamp board and delivery gate fit without horizontal scroll; reduced motion for the clamp temperature trace; no flashing on a freeze warning; axe is serious/critical clean at the delivery gate.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** beets go to a cooperative; sugar and dirt both affect what the load pays; roots can freeze and rot.
-- **Likely misconception:** "heavier roots mean more money." Tare and sugar decide, so the clamp card must show that a heavy, dirty load can pay less than a clean one.
+- **Likely misconception:** "heavier roots mean more money." The clamp card must show that a heavy, dirty load can pay less than a clean one.
 - **First success:** delivering one lot that clears the contract's sample line.
-- **Teaching order:** planting window → defoliation → lift and tare → clamp holding → frost → coop grade → feed diversion.
-- **Safe practice:** Practice mode with a small clamp; delivery is previewed and reversible before the ticket.
+- **Teaching order:** planting window -> lift and tare -> clamp holding -> frost -> protect -> coop grade -> feed diversion.
+- **Safe practice:** a practice field with a small clamp; delivery is previewed and reversible before the ticket.
 
 ## Usability risks
 
-- **Tare is misread as weight** - prevention: label it "dirt and tops" next to the tonnes and show the paid tonnes after tare; recovery: sorting shows the tare change.
-- **Clamp protection looks optional or decorative** - prevention: show projected sugar loss versus the protection price at the current temperature; recovery: pay and watch the loss slow.
+- **Tare is misread as weight** - prevention: label it "dirt and tops" next to the tonnes; recovery: sorting shows the tare change.
+- **Clamp protection looks optional or decorative** - prevention: show projected sugar loss against the price at the current temperature; recovery: pay and watch the loss slow.
 - **A value factor above 1 reads as a guarantee** - prevention: the quote is labelled an estimate and capped at settlement; recovery: the ticket shows the settled value.
-- **A coop refusal reads as a bug** - prevention: the refusal names the sugar and tare thresholds and the fallback; recovery: feed diversion or fallback sale.
+- **A coop refusal reads as a bug** - prevention: the refusal names the sugar and tare thresholds and the fallback; recovery: feed diversion or a fallback sale.
+- **A clamp lot with no temperature reading reads as safe** - prevention: the board shows "temperature unavailable", never a blank or 0 °C; recovery: the next sensor read fills it and the history notes the gap.
+- **The clamp is held past 30 days unnoticed** - prevention: the day-28 warning is on the board; recovery: deliver, protect or feed-divide.
 
 ## Emotional experience and pacing
 
@@ -105,7 +105,6 @@ Legend: yes = the surface covers it; partial = some data or step exists but the 
 
 ## Juice and feedback moments
 
-- **Defoliation pass** (level 1): rows strip and the field card updates; reduced motion: static state; sound: none.
 - **Lift begins** (level 2): tonnes tick into the clamp card and a tare chip appears; reduced motion: final count; sound: a low mechanical hum, opt-in.
 - **Clamp protection purchased** (level 2): the frost icon settles and the sugar-loss projection drops; reduced motion: static; sound: one soft latch.
 - **Coop ticket** (level 3): sugar, tare and the value factor land on one ticket with the net; reduced motion: final ticket; sound: a quiet stamp.
@@ -114,7 +113,7 @@ Legend: yes = the surface covers it; partial = some data or step exists but the 
 
 - Should the player see the exact value factor before delivery, or only a band until the ticket?
 - Is the clamp one pooled lot or several, and how should shared rot risk be shown?
-- How punitive should a missed defoliation be compared with a late lift?
+- How punitive should a missed defoliation be compared with a late lift, given defoliation is not modelled yet?
 
 ## Acceptance criteria
 
@@ -127,27 +126,15 @@ Legend: yes = the surface covers it; partial = some data or step exists but the 
 - [ ] Every outlet consumes the same sugar and tare truth; no relabel lifts a sample lot.
 - [ ] Feed diversion posts once and leaves no saleable lot.
 - [ ] Clamp state, rotation pressure and the plow obligation survive the year boundary.
+- [ ] Protection is one confirmed paid action per lot with its receipt and no repeat charge.
+- [ ] The delivery quote is labelled an estimate, shows the value-factor band and never promises above the settled cap.
+- [ ] A clamp lot without a temperature reading shows "unavailable", never 0 °C.
+- [ ] The protect dialog shows the price against projected sugar loss before Confirm.
+- [ ] The clamp board and delivery gate are 360 px overflow-free and axe serious/critical clean.
 
 ## Core dependencies (out of scope)
 
-- The sugar, tare and value-factor models are engine calibration (`src/farmbench/engine/crop-quality.ts:248-351`).
-- The 10-30 day clamp window and protection path are engine rules (`crop-quality.ts:262-272`, `:358-377`; `observe.ts:417-468`).
+- The sugar, tare and value-factor models are engine calibration; the UI displays them.
+- The 10-30 day clamp window and protection path are engine rules.
+- Defoliation is not an engine operation today; only the beet lifter machine mapping exists (`machinery.ts:130`).
 - Coop terms and fallback are catalog truth; settlement is engine settlement.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
-- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
-- **Still open:**
-  - The deciding numbers are invisible: `sugarBeetQuality` returns sucrose, tare, grade and value factor (`crop-quality.ts:320-351`) with published bands (`:253-260`), and `observe.ts:417-455` projects them onto root lots, but no component reads `sugarPct`, `tarePct`, `valueFactor` or `frostProtected` (no client hits outside the engine).
-  - No clamp board: clamp days, condition and rot multipliers (`crop-quality.ts:262-272`), clamp storability (`:544-568`) and the overrun alert (`observe.ts:458-468`) are not presented as a board or a projection.
-  - No clamp action: `store_root_crop` (`registry/storage.ts:2793`) and any protection job are missing from the frontend catalog, so a Guided player cannot even enter the clamp, while `deliver_to_coop` is present (`action-catalog.ts:787-793`) - the loop is one-ended.
-  - No defoliation entry: `start_work_order` exposes only three fixed operations (`action-catalog.ts:58-90`).
-  - The root curing copy promises forced-air cooling and frost protection (`lot-quality.ts:736`) but the passport's 4-10 °C band is potato-shaped and has no frost marker (`lot-quality.ts:480-487`, `:708-755`).
-  - No plow action and no plow obligation despite the prompt's rotation rule; the three-year beet interval (`crop-quality.ts:1644-1653`) is only a history verdict.
-  - Tare is never labelled "dirt and tops": no tare row exists in the UI at all.
-  - The coop sample refusal is not a kept-selection state: the delivery flow is a generic form, and no fallback outlet is named (`grain-sale-wizard.tsx:88-141`).
-  - No sugar-beet, tare, clamp or value-factor terms in the glossary (`glossary.ts:18-422`).
-  - `TurnContext.fields` is `readonly unknown[]` (`protocol.ts:1199`), so the desk guesses keys (`crop-desk.tsx:78-98`).
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

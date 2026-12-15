@@ -2,8 +2,12 @@
 import type { EcosystemProgram } from '../catalog/schemas.ts';
 import type { SimClock } from './clock.ts';
 import {
-  ecosystemCreditPaymentCents,
+  ecosystemCreditsSettled,
   ecosystemRecordExpired,
+  ecosystemSettlementCents,
+  ecosystemSettlementMarker,
+  ecosystemSettlementNoticeId,
+  ecosystemSettlementOnceKey,
 } from './ecosystem-markets.ts';
 import {
   closeExpiredLandAuctions,
@@ -246,7 +250,7 @@ export function advanceFinancialLifecycles(
       return record;
     }
     if (record.status === 'verified') {
-      if ((record.note ?? '') === 'credits settled') {
+      if (ecosystemCreditsSettled(record)) {
         expiredEcosystemIds.push(record.id);
         return { ...record, status: 'expired' as const };
       }
@@ -254,10 +258,7 @@ export function advanceFinancialLifecycles(
         (candidate) => candidate.id === record.programId,
       );
       if (program !== undefined) {
-        const paymentCents = ecosystemCreditPaymentCents(
-          program,
-          record.creditsIssued ?? 0,
-        );
+        const paymentCents = ecosystemSettlementCents(record, program);
         if (paymentCents > 0) {
           ledger = postLedgerEntry(
             ledger,
@@ -275,21 +276,21 @@ export function advanceFinancialLifecycles(
                 amountCents: paymentCents,
               },
             ],
+            ecosystemSettlementOnceKey(record),
           );
           cashChanged = true;
           settledEcosystemIds.push(record.id);
           pushNotice(
             notices,
             noticeIds,
-            `NOTICE-ECOSYSTEM-SETTLED-${record.id}`,
+            ecosystemSettlementNoticeId(record),
             clock,
             'ECOSYSTEM_CREDITS_SETTLED',
             `Ecosystem credits ${record.id} settled automatically for ${paymentCents} cents`,
           );
           return {
-            ...record,
+            ...ecosystemSettlementMarker(record, clock),
             status: 'expired' as const,
-            note: 'credits settled',
           };
         }
       }

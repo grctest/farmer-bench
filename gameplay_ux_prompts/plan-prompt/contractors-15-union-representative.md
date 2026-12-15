@@ -40,6 +40,7 @@ You're about to set wages or change a working condition, and you want to hear ho
 | Apply change | Labour plan | Role, wage/condition | Updates terms; posts payroll impact |
 | Dismiss advice | Reply card | Reason (optional) | Records the decision |
 | Cancel consult | Consult chip | Confirmation | Standing and fee outcome stated |
+| Write a brief and set terms | Brief composer / labour plan | Role picker by name and current wage, never a role id; brief 12-4000 characters with a counter and an example; wage stepper bounded by the published band | The reply night sits beside Submit; the labour plan posts the payroll delta before Confirm |
 
 ## Screens and panels
 
@@ -58,6 +59,8 @@ You're about to set wages or change a working condition, and you want to hear ho
 - **After applying:** payroll changes, the journal records it, and the crew panel updates.
 - **Standing:** if the rep is standing-neutral, the panel says so; no decorative reputation bar.
 - The $50 fee cannot mint cash or change wages on its own.
+- **In-dialog receipt:** the consult receipt states the $50 fee, "replies tonight" and "advice only"; a wage or condition change ends with its own receipt (old -> new, payroll delta per day, crew affected). Both stay until dismissed, and the reply card never applies anything itself.
+- The labour plan shows the deal before Confirm (wage band, new rate, payroll delta per day, retention note) as one block, in the same units as the reply's trade-off line so advice and action reconcile.
 
 ## Progression and unlocks
 
@@ -89,6 +92,8 @@ You're about to set wages or change a working condition, and you want to hear ho
 - Reply arrival is announced in a live region.
 - Reduced motion removes rep-walk animations; the advice text remains.
 - The brief box shows a character count and an example.
+- At 360 px wage bands become stacked rows per role with no horizontal overflow, and the condition toggles keep 44 px targets.
+- Axe is clean for serious/critical; toggle labels match visible text and the one-night countdown is in the consult chip's accessible name ("Replies tonight").
 
 ## Player mental model and learnability
 
@@ -104,6 +109,8 @@ You're about to set wages or change a working condition, and you want to hear ho
 - **Assuming advice changed the wage** - prevention: the reply carries an advice-only banner; recovery: the labour plan records who changed what.
 - **Misreading a wage band as a recommendation** - prevention: bands are a table with numeric values and text, not a heat map; recovery: the reply's trade-off line ("higher wage costs $X/day") grounds the choice.
 - **Expecting a standing effect that does not exist** - prevention: the panel states when the rep is standing-neutral; recovery: no decorative reputation bar appears.
+- **A missing wage-band value shown as $0/day** - prevention: an unpublished band reads "not published"; recovery: the rep's reply remains the guidance and the plan says the band is unknown.
+- **A disabled Apply with no reason** - prevention: the change button names what blocks it (reply pending, payroll cap, unchanged value) beside the control; recovery: the plan links to the fix.
 
 ## Emotional experience and pacing
 
@@ -133,6 +140,11 @@ You're about to set wages or change a working condition, and you want to hear ho
 - [ ] The rep's standing effect is stated honestly.
 - [ ] Out-of-scope, duplicate and no-cash paths are specific and charge nothing wrongly.
 - [ ] The pending consult and its reply night are inspectable.
+- [ ] The consult and payroll-change receipts stay in-dialog, and the reply alone never changes a wage.
+- [ ] The brief is bounded with a counter, the role is a picker named by visible state, and the wage is bounded by the band with the payroll delta shown before Confirm.
+- [ ] A missing wage-band value reads "not published", never $0.
+- [ ] At 360 px there is no overflow, targets meet 44 px, the flow is keyboard-complete with Escape and focus return, and axe is clean for serious/critical.
+- [ ] A test names the advice-only rule and the fee-posts-once rule.
 
 ## Core dependencies (out of scope)
 

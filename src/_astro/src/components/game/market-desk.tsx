@@ -10,6 +10,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { salesDesk } from '@/game/desk-views';
 import { asRecord } from '@/game/format.ts';
+import { inputPriceSplitRows } from '@/game/input-price-split';
 import {
   closeTrend,
   curveShape,
@@ -112,6 +113,7 @@ interface InputPriceRow {
   productId: string;
   name?: string;
   supplierId?: string;
+  basePriceCents?: number;
   priceCents?: number;
   changeCents?: number;
   quantity?: number;
@@ -149,7 +151,10 @@ function inputPrices(context: TurnContext): InputPriceRow[] {
       row.supplierId = product['supplierId'];
     }
     const basePriceCents = numberOf(product['basePriceCents']);
-    if (basePriceCents !== undefined) row.priceCents = basePriceCents;
+    if (basePriceCents !== undefined) {
+      row.basePriceCents = basePriceCents;
+      row.priceCents = basePriceCents;
+    }
     rows.set(idValue, row);
   }
   const ensure = (productId: string): InputPriceRow => {
@@ -574,7 +579,12 @@ function StoreOrSellCard({ curves }: { curves: readonly FuturesCurve[] }) {
   );
 }
 
-export function MarketDesk({ context, actions, onOpenAction }: DeskProps) {
+export function MarketDesk({
+  context,
+  detail,
+  actions,
+  onOpenAction,
+}: DeskProps) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<Selection>();
   const [saleOpen, setSaleOpen] = useState(false);
@@ -701,6 +711,18 @@ export function MarketDesk({ context, actions, onOpenAction }: DeskProps) {
     if (action !== undefined) onOpenAction(action.id, prefill);
   };
   const inputRows = inputPrices(context);
+  const splitRows = inputPriceSplitRows(
+    inputRows.map((row) => ({
+      productId: row.productId,
+      ...(row.name === undefined ? {} : { name: row.name }),
+      ...(row.unit === undefined ? {} : { unit: row.unit }),
+      ...(row.basePriceCents === undefined
+        ? {}
+        : { basePriceCents: row.basePriceCents }),
+    })),
+    detail?.inbox,
+  );
+  const hasToolReadout = splitRows.some((row) => row.source === 'tool readout');
   const chips = [
     ['Commodities', String(prices.length)],
     ['Inventory value', money(inventoryValueCents)],
@@ -780,6 +802,73 @@ export function MarketDesk({ context, actions, onOpenAction }: DeskProps) {
               </p>
             </>
           )}
+          {inputRows.length === 0 ? null : (
+            <div className="space-y-1 border-t border-border/50 pt-1.5">
+              <h3 className={HEADING}>Input price split</h3>
+              <ul
+                aria-label="Input price split"
+                className="max-h-40 space-y-0.5 overflow-auto text-xs"
+              >
+                {splitRows.slice(0, 12).map((row) => (
+                  <li
+                    key={row.productId}
+                    className="flex flex-wrap items-baseline gap-1.5"
+                  >
+                    <span className="font-mono">{row.productId}</span>
+                    <Badge variant="outline" className="text-[10px]">
+                      {row.source}
+                    </Badge>
+                    {row.basePriceCents === undefined ? null : (
+                      <span className="tabular-nums">
+                        base {money(row.basePriceCents)}
+                        {row.unit === undefined ? '' : `/${row.unit}`}
+                      </span>
+                    )}
+                    {row.quoteCents === undefined ? null : (
+                      <>
+                        <span className="tabular-nums">
+                          → {money(row.quoteCents)}
+                        </span>
+                        {row.marketMovePct === undefined ? null : (
+                          <span className="tabular-nums">
+                            market {signedPercent(row.marketMovePct)}
+                          </span>
+                        )}
+                        {row.betaCommodity === undefined ? null : (
+                          <span className="tabular-nums">
+                            moves {row.betaCommodity}% per 1% market
+                          </span>
+                        )}
+                        {row.betaEnergy === undefined ? null : (
+                          <span className="tabular-nums">
+                            energy β {row.betaEnergy}
+                            {row.energyMovePct === undefined
+                              ? ''
+                              : ` · move ${row.energyMovePct}%`}
+                          </span>
+                        )}
+                        {row.supplyFactor === undefined ? null : (
+                          <span className="tabular-nums">
+                            supply ×{row.supplyFactor}
+                          </span>
+                        )}
+                        {row.supplierFactor === undefined ? null : (
+                          <span className="tabular-nums">
+                            standing ×{row.supplierFactor}
+                          </span>
+                        )}
+                      </>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <p className={`text-[10px] ${MUTED}`}>
+                {hasToolReadout
+                  ? 'From your input market readout; the catalog base stays beside each quote.'
+                  : 'Beta and adjusted quote: not published - read it with the input market tool.'}
+              </p>
+            </div>
+          )}
           {supplyShocks.length === 0 ? null : (
             <div className="space-y-1 border-t border-border/50 pt-1.5">
               <h3 className={HEADING}>Input-market shocks</h3>
@@ -816,10 +905,6 @@ export function MarketDesk({ context, actions, onOpenAction }: DeskProps) {
                   </li>
                 ))}
               </ul>
-              <p className={`text-[10px] ${MUTED}`}>
-                Macro coupling beta: Not published on this desk (the input
-                market tool shows the per-product beta).
-              </p>
             </div>
           )}
         </CardContent>

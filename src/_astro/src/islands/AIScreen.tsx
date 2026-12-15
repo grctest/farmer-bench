@@ -1,13 +1,25 @@
-import { useEffect, useRef, useState } from 'react';
+import {
+  JOB_DAYS_MAX,
+  JOB_RUNS_MAX,
+  JOB_YEARS_MAX,
+  type SessionSpanDays,
+} from '@bench/providers/job-limits.ts';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/api/client';
-import { $jobs, $runs } from '@/api/queries';
+import { $config, $jobs, $runs } from '@/api/queries';
 import type {
   JobEvent,
   JobProgressView,
   JobRequest,
   JobView,
   LogLine,
+  ProviderId,
 } from '@/api/types.ts';
+import { JobList, RecentRuns } from '@/components/ai/job-list';
+import { LiveOutput, type TimelineEntry } from '@/components/ai/live-output';
+import { ModelSelect } from '@/components/ai/model-select';
+import { ProviderField } from '@/components/ai/provider-field';
+import { SessionSpanField } from '@/components/ai/session-span-field';
 import { withErrorBoundary } from '@/components/common/error-boundary';
 import { ModeBadge } from '@/components/common/game-ui';
 import { ErrorState } from '@/components/common/states';
@@ -26,31 +38,11 @@ import { useStore } from '@/hooks/use-store';
 import { money, shortTime } from '@/lib/format';
 import { parseJobsQuery, serializeJobsQuery } from '@/lib/route-query';
 
-function StatusBadge({ status }: { status: string }) {
-  const variant =
-    status === 'failed'
-      ? 'destructive'
-      : status === 'running'
-        ? 'secondary'
-        : 'outline';
-  return (
-    <span className="inline-flex items-center gap-1.5">
-      <Badge variant={variant}>{status}</Badge>
-      {status === 'running' ? (
-        <span
-          className="fb-pulse-dot h-2 w-2 rounded-full bg-primary"
-          aria-hidden="true"
-        />
-      ) : null}
-    </span>
+/** Inline field error; `message` is always passed, possibly undefined. */
+function FieldError({ message }: { message: string | undefined }) {
+  return message === undefined ? null : (
+    <p className="text-xs text-destructive">{message}</p>
   );
-}
-
-interface TimelineEntry {
-  readonly id: number;
-  readonly at: string;
-  readonly text: string;
-  readonly tone: 'info' | 'ok' | 'error';
 }
 
 function describeProgress(progress: JobProgressView): string {
@@ -69,48 +61,119 @@ function describeProgress(progress: JobProgressView): string {
 function AIScreenInner() {
   const jobs = useStore($jobs);
   const runs = useStore($runs);
+  const config = useStore($config);
   const [selectedJobId, setSelectedJobId] = useState<string | undefined>();
   const [job, setJob] = useState<JobView | undefined>();
   const [logs, setLogs] = useState<LogLine[]>([]);
   const [progress, setProgress] = useState<JobProgressView | undefined>();
   const [error, setError] = useState<unknown>(undefined);
-  const [follow, setFollow] = useState(true);
-  const logRef = useRef<HTMLPreElement>(null);
 
   const [kind, setKind] = useState<'run' | 'season'>('season');
   const [driver, setDriver] = useState<
     'noop_loop' | 'scripted_farm_year' | 'ai'
   >('ai');
   const [provider, setProvider] = useState('mock');
-  const [models, setModels] = useState('mock-model');
   const [model, setModel] = useState('');
   const [seed, setSeed] = useState('1');
   const [years, setYears] = useState('1');
-  const [runCount, setRunCount] = useState('1');
+  const [runCount, setRunCount] = useState('5');
   const [days, setDays] = useState('5');
   const [seasonId, setSeasonId] = useState('');
   const [seeds, setSeeds] = useState('');
   const [maxParallel, setMaxParallel] = useState('');
   const [difficulty, setDifficulty] = useState('');
   const [resume, setResume] = useState(false);
+  const [allowSmallSample, setAllowSmallSample] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [streamDone, setStreamDone] = useState(false);
   const [observability, setObservability] = useState('');
   const [perturbation, setPerturbation] = useState('');
-  const [logStream, setLogStream] = useState<'all' | 'stdout' | 'stderr'>(
-    'all',
-  );
-  const [outputView, setOutputView] = useState<'log' | 'timeline'>('log');
+  const [sessionSpan, setSessionSpan] = useState('1');
+  const [outputView, setOutputView] = useState<'log' | 'timeline'>('timeline');
   const [timeline, setTimeline] = useState<TimelineEntry[]>([]);
   const timelineSeq = useRef(0);
+  const logSeq = useRef(0);
   const pushTimeline = (entry: Omit<TimelineEntry, 'id'>): void => {
     timelineSeq.current += 1;
     const id = timelineSeq.current;
     setTimeline((current) => [...current.slice(-199), { ...entry, id }]);
   };
+  // Server log seqs are monotonic even after ring drops; mirror that so
+  // replayed or polled lines never collide with streamed ones as React keys.
+  const adoptLogs = (lines: readonly LogLine[]): void => {
+    setLogs([...lines]);
+    logSeq.current = lines.reduce(
+      (next, line) => Math.max(next, line.seq + 1),
+      logSeq.current,
+    );
+  };
   const [startError, setStartError] = useState<unknown>(undefined);
+
+  const validation = useMemo<Record<string, string>>(() => {
+    const errors: Record<string, string> = {};
+    if (kind === 'run') {
+      if (driver === 'ai' && model.trim() === '') {
+        errors['model'] = 'Select a model.';
+      }
+      const yearCount = Number(years);
+      if (
+        years.trim() !== '' &&
+        (!Number.isSafeInteger(yearCount) ||
+          yearCount < 1 ||
+          yearCount > JOB_YEARS_MAX)
+      ) {
+        errors['years'] = `Years must be 1-${JOB_YEARS_MAX}.`;
+      }
+    } else {
+      if (model.trim() === '') errors['model'] = 'Select a model.';
+      const runTotal = Number(runCount);
+      if (
+        runCount.trim() !== '' &&
+        (!Number.isSafeInteger(runTotal) ||
+          runTotal < 1 ||
+          runTotal > JOB_RUNS_MAX)
+      ) {
+        errors['runs'] = `Runs must be 1-${JOB_RUNS_MAX}.`;
+      }
+      const dayCount = Number(days);
+      if (
+        days.trim() !== '' &&
+        (!Number.isSafeInteger(dayCount) ||
+          dayCount < 1 ||
+          dayCount > JOB_DAYS_MAX)
+      ) {
+        errors['days'] = `Days must be 1-${JOB_DAYS_MAX}.`;
+      }
+      if (resume && seasonId.trim() === '') {
+        errors['seasonId'] = 'Resume needs the existing season id.';
+      }
+    }
+    return errors;
+  }, [kind, driver, model, years, runCount, days, resume, seasonId]);
+  const canLaunch = Object.keys(validation).length === 0 && !starting;
+
+  const configured = config.data?.providerConfigured;
+  const providerUnavailable = (value: string): boolean =>
+    (value === 'openrouter' &&
+      configured !== undefined &&
+      !configured.openrouter) ||
+    (value === 'opencode' && configured !== undefined && !configured.opencode);
+  const changeProvider = (value: string): void => {
+    setProvider(value);
+    setModel('');
+  };
 
   useEffect(() => {
     const query = parseJobsQuery(window.location.search);
     if (query.job !== undefined) setSelectedJobId(query.job);
+  }, []);
+
+  useEffect(() => {
+    const sync = (): void => {
+      setSelectedJobId(parseJobsQuery(window.location.search).job);
+    };
+    window.addEventListener('popstate', sync);
+    return () => window.removeEventListener('popstate', sync);
   }, []);
 
   const selectJob = (jobId: string): void => {
@@ -137,6 +200,8 @@ function AIScreenInner() {
       return;
     }
     let live = true;
+    setJob(undefined);
+    setStreamDone(false);
     setLogs([]);
     setProgress(undefined);
     setTimeline([]);
@@ -146,7 +211,7 @@ function AIScreenInner() {
       .then((detail) => {
         if (!live) return;
         setJob(detail.job);
-        setLogs(detail.logs);
+        adoptLogs(detail.logs);
         setProgress(detail.job.progress);
       })
       .catch((cause: unknown) => {
@@ -157,9 +222,16 @@ function AIScreenInner() {
     };
   }, [selectedJobId]);
 
-  useEventStream({
+  // A finished job's stream is closed by the server; leaving the EventSource
+  // subscribed would reconnect forever, so drop the URL on terminal status.
+  const jobTerminal =
+    streamDone ||
+    job?.status === 'completed' ||
+    job?.status === 'failed' ||
+    job?.status === 'canceled';
+  const { status: streamStatus } = useEventStream({
     url:
-      selectedJobId === undefined
+      selectedJobId === undefined || jobTerminal
         ? undefined
         : `/api/jobs/${encodeURIComponent(selectedJobId)}/events`,
     events: ['job_started', 'log', 'progress', 'job_finished'],
@@ -169,15 +241,12 @@ function AIScreenInner() {
         case 'job_started':
           pushTimeline({ at: entry.at, text: 'Job started', tone: 'info' });
           break;
-        case 'log':
+        case 'log': {
+          const seq = logSeq.current;
+          logSeq.current += 1;
           setLogs((current) => [
             ...current,
-            {
-              seq: current.length,
-              stream: entry.stream,
-              line: entry.line,
-              at: entry.at,
-            },
+            { seq, stream: entry.stream, line: entry.line, at: entry.at },
           ]);
           if (
             /(error|fail|complete|start|attempt|season|phase|cancel|day)/i.test(
@@ -191,6 +260,7 @@ function AIScreenInner() {
             });
           }
           break;
+        }
         case 'progress':
           setProgress(entry.progress);
           pushTimeline({
@@ -200,6 +270,7 @@ function AIScreenInner() {
           });
           break;
         case 'job_finished':
+          setStreamDone(true);
           setJob((current) =>
             current === undefined
               ? current
@@ -221,14 +292,34 @@ function AIScreenInner() {
     },
   });
 
+  // Fallback when the event stream is down: poll the job detail so long jobs
+  // stay observable. SSE replay resumes from its last event id on reconnect.
   useEffect(() => {
-    if (follow) {
-      logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
+    if (
+      selectedJobId === undefined ||
+      jobTerminal ||
+      (streamStatus !== 'reconnecting' && streamStatus !== 'closed')
+    ) {
+      return;
     }
-  }, [logs, follow]);
+    const timer = setInterval(() => {
+      void api
+        .getJob(selectedJobId)
+        .then((detail) => {
+          setJob(detail.job);
+          adoptLogs(detail.logs);
+          setProgress(detail.job.progress);
+        })
+        .catch(() => {
+          // keep the last good view
+        });
+    }, 5_000);
+    return () => clearInterval(timer);
+  }, [selectedJobId, jobTerminal, streamStatus]);
 
   const start = (): void => {
     setStartError(undefined);
+    if (starting || Object.keys(validation).length > 0) return;
     let body: JobRequest;
     if (kind === 'run') {
       if (driver === 'ai' && model.trim() === '') {
@@ -241,6 +332,9 @@ function AIScreenInner() {
         ...(seed.trim() === '' ? {} : { seed: seed.trim() }),
         ...(years.trim() === '' ? {} : { years: Number(years) }),
         ...(driver === 'ai' ? { provider, model: model.trim() } : {}),
+        ...(driver === 'ai' && sessionSpan !== '1'
+          ? { sessionSpanDays: Number(sessionSpan) as SessionSpanDays }
+          : {}),
         ...(observability === ''
           ? {}
           : {
@@ -262,12 +356,14 @@ function AIScreenInner() {
             }),
       };
     } else {
-      const modelList = models
-        .split(',')
-        .map((entry) => entry.trim())
-        .filter((entry) => entry.length > 0);
-      if (modelList.length === 0) {
-        setStartError(new Error('At least one model is required'));
+      if (model.trim() === '') {
+        setStartError(new Error('A model is required'));
+        return;
+      }
+      if (resume && seasonId.trim() === '') {
+        setStartError(
+          new Error('Resume requires the season id of the existing season'),
+        );
         return;
       }
       const seedList = seeds
@@ -276,13 +372,8 @@ function AIScreenInner() {
         .filter((entry) => entry.length > 0);
       body = {
         kind: 'season',
-        provider: provider as
-          | 'mock'
-          | 'scripted'
-          | 'openrouter'
-          | 'opencode'
-          | 'ollama',
-        models: modelList,
+        provider: provider as ProviderId,
+        models: [model.trim()],
         ...(seasonId.trim() === '' ? {} : { seasonId: seasonId.trim() }),
         ...(runCount.trim() === '' ? {} : { runs: Number(runCount) }),
         ...(days.trim() === '' ? {} : { days: Number(days) }),
@@ -290,12 +381,16 @@ function AIScreenInner() {
         ...(maxParallel.trim() === ''
           ? {}
           : { maxParallel: Number(maxParallel) }),
+        ...(sessionSpan === '1'
+          ? {}
+          : { sessionSpanDays: Number(sessionSpan) as SessionSpanDays }),
         ...(difficulty === ''
           ? {}
           : {
               difficulty: difficulty as 'standard' | 'hard' | 'stress',
             }),
         ...(resume ? { resume: true } : {}),
+        ...(allowSmallSample ? { allowSmallSample: true } : {}),
         ...(observability === ''
           ? {}
           : {
@@ -317,14 +412,32 @@ function AIScreenInner() {
             }),
       };
     }
+    setStarting(true);
     void api
       .startJob(body)
       .then((response) => {
         $jobs.revalidate();
         selectJob(response.job.jobId);
       })
-      .catch(setStartError);
+      .catch(setStartError)
+      .finally(() => setStarting(false));
   };
+
+  const launchRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    launchRef.current = start;
+  });
+  // Ctrl/Cmd+Enter launches from anywhere on the page without a focusable
+  // wrapper around the whole cockpit.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+        launchRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const cancel = (): void => {
     if (selectedJobId === undefined) return;
@@ -340,9 +453,6 @@ function AIScreenInner() {
   const aiRuns = (runs.data?.items ?? [])
     .filter((entry) => entry.provider !== 'human')
     .slice(0, 12);
-  const visibleLogs = logs.filter(
-    (log) => logStream === 'all' || log.stream === logStream,
-  );
 
   return (
     <div className="space-y-5">
@@ -372,7 +482,7 @@ function AIScreenInner() {
           <CardHeader>
             <CardTitle>Configure</CardTitle>
             <CardDescription>
-              argv is built server-side from validated fields.
+              Jobs run on this machine; pick a preset or configure one below.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -388,7 +498,7 @@ function AIScreenInner() {
                     apply: () => {
                       setKind('season');
                       setProvider('mock');
-                      setModels('mock-model');
+                      setModel('mock-model');
                       setYears('1');
                       setRunCount('1');
                       setDays('5');
@@ -400,7 +510,7 @@ function AIScreenInner() {
                     apply: () => {
                       setKind('season');
                       setProvider('mock');
-                      setModels('mock-model');
+                      setModel('mock-model');
                       setRunCount('1');
                       setDays('');
                     },
@@ -471,47 +581,35 @@ function AIScreenInner() {
                       )
                     }
                   >
-                    <option value="ai">ai</option>
+                    <option value="ai">AI model</option>
                     <option value="scripted_farm_year">
-                      scripted_farm_year
+                      Scripted year (deterministic)
                     </option>
-                    <option value="noop_loop">noop_loop</option>
+                    <option value="noop_loop">No-op loop (clock only)</option>
                   </select>
                 </label>
                 {driver === 'ai' ? (
                   <>
-                    <label className="block text-sm">
-                      <span className="mb-1 block text-muted-foreground">
-                        Provider
-                      </span>
-                      <select
-                        className="w-full rounded border bg-background px-2 py-1"
-                        value={provider}
-                        onChange={(event) => setProvider(event.target.value)}
-                      >
-                        <option value="mock">mock</option>
-                        <option value="scripted">scripted</option>
-                        <option value="openrouter">openrouter</option>
-                        <option value="opencode">opencode</option>
-                        <option value="ollama">ollama</option>
-                      </select>
-                    </label>
-                    {provider === 'opencode' ? (
-                      <p className="text-xs text-muted-foreground">
-                        Use plain model ids from farmbench models --provider
-                        opencode (not provider/model).
-                      </p>
-                    ) : null}
+                    <ProviderField
+                      provider={provider}
+                      onChange={changeProvider}
+                      unavailable={providerUnavailable}
+                    />
                     <div className="block text-sm">
                       <span className="mb-1 block text-muted-foreground">
                         Model
                       </span>
-                      <Input
-                        aria-label="Model"
+                      <ModelSelect
+                        provider={provider}
                         value={model}
-                        onChange={(event) => setModel(event.target.value)}
+                        onChange={setModel}
                       />
+                      <FieldError message={validation['model']} />
                     </div>
+                    <SessionSpanField
+                      value={sessionSpan}
+                      onChange={setSessionSpan}
+                    />
                   </>
                 ) : null}
                 <div className="block text-sm">
@@ -531,42 +629,31 @@ function AIScreenInner() {
                     value={years}
                     onChange={(event) => setYears(event.target.value)}
                   />
+                  <FieldError message={validation['years']} />
                 </div>
               </>
             ) : (
               <>
-                <label className="block text-sm">
-                  <span className="mb-1 block text-muted-foreground">
-                    Provider
-                  </span>
-                  <select
-                    className="w-full rounded border bg-background px-2 py-1"
-                    value={provider}
-                    onChange={(event) => setProvider(event.target.value)}
-                  >
-                    <option value="mock">mock</option>
-                    <option value="scripted">scripted</option>
-                    <option value="openrouter">openrouter</option>
-                    <option value="opencode">opencode</option>
-                    <option value="ollama">ollama</option>
-                  </select>
-                </label>
-                {provider === 'opencode' ? (
-                  <p className="text-xs text-muted-foreground">
-                    Use plain model ids from farmbench models --provider
-                    opencode (not provider/model).
-                  </p>
-                ) : null}
+                <ProviderField
+                  provider={provider}
+                  onChange={changeProvider}
+                  unavailable={providerUnavailable}
+                />
                 <div className="block text-sm">
                   <span className="mb-1 block text-muted-foreground">
-                    Models (comma separated)
+                    Model
                   </span>
-                  <Input
-                    aria-label="Models"
-                    value={models}
-                    onChange={(event) => setModels(event.target.value)}
+                  <ModelSelect
+                    provider={provider}
+                    value={model}
+                    onChange={setModel}
                   />
+                  <FieldError message={validation['model']} />
                 </div>
+                <SessionSpanField
+                  value={sessionSpan}
+                  onChange={setSessionSpan}
+                />
                 <div className="block text-sm">
                   <span className="mb-1 block text-muted-foreground">
                     Season id (optional)
@@ -576,6 +663,7 @@ function AIScreenInner() {
                     value={seasonId}
                     onChange={(event) => setSeasonId(event.target.value)}
                   />
+                  <FieldError message={validation['seasonId']} />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div className="block text-sm">
@@ -587,6 +675,7 @@ function AIScreenInner() {
                       value={runCount}
                       onChange={(event) => setRunCount(event.target.value)}
                     />
+                    <FieldError message={validation['runs']} />
                   </div>
                   <div className="block text-sm">
                     <span className="mb-1 block text-muted-foreground">
@@ -597,6 +686,7 @@ function AIScreenInner() {
                       value={days}
                       onChange={(event) => setDays(event.target.value)}
                     />
+                    <FieldError message={validation['days']} />
                   </div>
                 </div>
               </>
@@ -695,162 +785,43 @@ function AIScreenInner() {
                       />
                       Resume an existing season
                     </label>
+                    <label className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={allowSmallSample}
+                        onChange={(event) =>
+                          setAllowSmallSample(event.target.checked)
+                        }
+                      />
+                      Keep a small-sample board (under 5 runs per model)
+                    </label>
                   </>
                 ) : null}
               </div>
             </details>
 
-            <Button className="w-full" onClick={start}>
-              Launch job
+            <Button className="w-full" onClick={start} disabled={!canLaunch}>
+              {starting ? 'Launching…' : 'Launch job'}
             </Button>
             <ErrorState error={startError} />
           </CardContent>
         </Card>
 
-        <Card className="self-start">
-          <CardHeader className="flex flex-row items-start justify-between gap-3">
-            <div>
-              <CardTitle>Live output</CardTitle>
-              <CardDescription>
-                {job === undefined
-                  ? 'No job selected.'
-                  : `${job.kind} · ${job.argvSummary}`}
-              </CardDescription>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {job === undefined ? null : <StatusBadge status={job.status} />}
-              <Button
-                size="sm"
-                variant="destructive"
-                disabled={
-                  selectedJobId === undefined || job?.status !== 'running'
-                }
-                onClick={cancel}
-              >
-                Cancel
-              </Button>
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {progress === undefined ? null : (
-              <div className="flex flex-wrap gap-2 text-sm">
-                {progress.attemptsDone === undefined ? null : (
-                  <Badge variant="outline">
-                    attempts {progress.attemptsDone}/
-                    {progress.attemptsTotal ?? '?'}
-                  </Badge>
-                )}
-                {progress.currentDay === undefined ? null : (
-                  <Badge variant="outline">
-                    day {progress.currentDay} {progress.currentPhase ?? ''}
-                  </Badge>
-                )}
-                {progress.currentPhase === undefined ? null : (
-                  <Badge variant="secondary">{progress.currentPhase}</Badge>
-                )}
-              </div>
-            )}
-            <div className="flex items-center gap-2">
-              <select
-                aria-label="Output view"
-                className="rounded border bg-background px-2 py-1 text-sm"
-                value={outputView}
-                onChange={(event) =>
-                  setOutputView(event.target.value as 'log' | 'timeline')
-                }
-              >
-                <option value="log">Log</option>
-                <option value="timeline">Timeline</option>
-              </select>
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={follow}
-                  onChange={(event) => setFollow(event.target.checked)}
-                />
-                Auto-scroll
-              </label>
-              <select
-                aria-label="Log stream"
-                className="rounded border bg-background px-2 py-1 text-sm"
-                value={logStream}
-                onChange={(event) =>
-                  setLogStream(
-                    event.target.value as 'all' | 'stdout' | 'stderr',
-                  )
-                }
-              >
-                <option value="all">All streams</option>
-                <option value="stdout">stdout</option>
-                <option value="stderr">stderr</option>
-              </select>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  const text = visibleLogs
-                    .map(
-                      (log) =>
-                        `${log.stream === 'stderr' ? '! ' : '  '}${log.line}`,
-                    )
-                    .join('\n');
-                  void navigator.clipboard?.writeText(text);
-                }}
-              >
-                Copy
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => setLogs([])}>
-                Clear view
-              </Button>
-            </div>
-            {outputView === 'log' ? (
-              <pre
-                ref={logRef}
-                role="log"
-                aria-label="AI job output"
-                className="max-h-[480px] min-h-48 overflow-auto rounded bg-muted p-3 text-xs"
-              >
-                {visibleLogs.length === 0
-                  ? 'Waiting for output…'
-                  : visibleLogs
-                      .map(
-                        (log) =>
-                          `${log.stream === 'stderr' ? '! ' : '  '}${log.line}`,
-                      )
-                      .join('\n')}
-              </pre>
-            ) : (
-              <ol
-                aria-label="AI job timeline"
-                className="max-h-[480px] min-h-48 space-y-1 overflow-auto rounded bg-muted p-3 text-xs"
-              >
-                {timeline.length === 0 ? (
-                  <li className="text-muted-foreground">Waiting for events…</li>
-                ) : (
-                  timeline.map((entry) => (
-                    <li key={entry.id} className="flex gap-2">
-                      <span className="w-16 shrink-0 text-muted-foreground">
-                        {new Date(entry.at).toLocaleTimeString()}
-                      </span>
-                      <span
-                        className={
-                          entry.tone === 'error'
-                            ? 'text-destructive'
-                            : entry.tone === 'ok'
-                              ? 'text-success'
-                              : ''
-                        }
-                      >
-                        {entry.text}
-                      </span>
-                    </li>
-                  ))
-                )}
-              </ol>
-            )}
-            <ErrorState error={error} />
-          </CardContent>
-        </Card>
+        <LiveOutput
+          job={job}
+          progress={progress}
+          logs={logs}
+          error={error}
+          outputView={outputView}
+          onOutputView={setOutputView}
+          streamStatus={streamStatus}
+          timeline={timeline}
+          cancelDisabled={
+            selectedJobId === undefined || job?.status !== 'running'
+          }
+          onCancel={cancel}
+          onClearLogs={() => setLogs([])}
+        />
 
         <div className="space-y-4">
           <Card>
@@ -870,11 +841,15 @@ function AIScreenInner() {
                   <>
                     <dt className="text-muted-foreground">Provider</dt>
                     <dd className="text-right">{provider}</dd>
-                    <dt className="text-muted-foreground">Models</dt>
-                    <dd className="truncate text-right">{models || 'none'}</dd>
+                    <dt className="text-muted-foreground">Model</dt>
+                    <dd className="truncate text-right">{model || 'none'}</dd>
                     <dt className="text-muted-foreground">Horizon</dt>
                     <dd className="text-right">
                       {days === '' ? 'season default' : `${days} days`}
+                    </dd>
+                    <dt className="text-muted-foreground">Session span</dt>
+                    <dd className="text-right">
+                      {sessionSpan === '1' ? '1 day' : `${sessionSpan} days`}
                     </dd>
                     <dt className="text-muted-foreground">Seeds</dt>
                     <dd className="text-right">{seeds || 'default'}</dd>
@@ -887,6 +862,16 @@ function AIScreenInner() {
                     <dd className="text-right">{model || 'unset'}</dd>
                     <dt className="text-muted-foreground">Horizon</dt>
                     <dd className="text-right">{years} years</dd>
+                    {driver === 'ai' ? (
+                      <>
+                        <dt className="text-muted-foreground">Session span</dt>
+                        <dd className="text-right">
+                          {sessionSpan === '1'
+                            ? '1 day'
+                            : `${sessionSpan} days`}
+                        </dd>
+                      </>
+                    ) : null}
                   </>
                 )}
               </dl>
@@ -925,86 +910,13 @@ function AIScreenInner() {
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Jobs</CardTitle>
-              <CardDescription>
-                Click to attach the output view.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {jobItems.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No jobs yet.</p>
-              ) : (
-                <ul className="space-y-1">
-                  {jobItems.slice(0, 10).map((entry) => (
-                    <li key={entry.jobId}>
-                      <button
-                        type="button"
-                        onClick={() => selectJob(entry.jobId)}
-                        className={`flex w-full flex-wrap items-center gap-2 rounded border px-2 py-1.5 text-left text-xs ${
-                          selectedJobId === entry.jobId
-                            ? 'bg-muted'
-                            : 'hover:bg-muted/50'
-                        }`}
-                      >
-                        <StatusBadge status={entry.status} />
-                        <span className="font-mono">
-                          {entry.jobId.slice(0, 8)}
-                        </span>
-                        <span className="text-muted-foreground">
-                          {entry.kind}
-                        </span>
-                        <span className="ml-auto text-muted-foreground">
-                          {shortTime(entry.startedAt ?? entry.createdAt)}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </CardContent>
-          </Card>
+          <JobList
+            jobs={jobItems}
+            selectedJobId={selectedJobId}
+            onSelect={selectJob}
+          />
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Recent decisions</CardTitle>
-              <CardDescription>
-                Open a run's transcript to inspect each tool call.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {aiRuns.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  {runs.loading ? 'Loading runs…' : 'No AI runs yet.'}
-                </p>
-              ) : (
-                <ul className="space-y-1">
-                  {aiRuns.map((entry) => (
-                    <li key={entry.runRef}>
-                      <a
-                        href={`/runs?run=${encodeURIComponent(entry.runRef)}&tab=transcript`}
-                        className="block rounded border px-2 py-1.5 text-xs hover:bg-muted/50"
-                      >
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <Badge variant="outline">
-                            {entry.outcome ?? 'running'}
-                          </Badge>
-                          <span className="font-mono">{entry.modelKey}</span>
-                          <span className="ml-auto tabular-nums">
-                            {money(entry.navCents)}
-                          </span>
-                        </div>
-                        <div className="mt-0.5 truncate text-muted-foreground">
-                          {entry.runId}
-                        </div>
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </CardContent>
-          </Card>
+          <RecentRuns runs={aiRuns} loading={runs.loading} />
         </div>
       </div>
     </div>

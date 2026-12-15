@@ -4,84 +4,84 @@
 
 ## Verdict
 
-Partially supported - herds, workers, the dairy cooler, power assets and contractor capacity are each shown somewhere, and the engine already computes one shared capacity, but there is no Capacity board with enterprise lanes, a shared-resource strip, a contention dialog, a shared-asset card or a settlement split table.
+Partially supported - the Crew tray already shows one capacity board with crew slots, machine slots, active/queued/paused counts and per-enterprise fairness on the work-order queue (`work-orders-desk.tsx:152-219`, `:235-379`), and the power seam is shared across the farm (`power-panel.tsx:124-265`), but there is no Capacity board on the map, no three enterprise lanes, no contention dialog, no priority control in Guided Farm, and no per-enterprise settlement split.
 
 ## What the prompt asks for
 
-- Three enterprise lanes (Dairy, Greenhouse, Apiary), each with today's needs, queued orders, hours wanted, output and a "waiting since" chip.
-- One shared strip for hands-hours, fleet-hours and power kW, with committed and free segments plus a text total.
-- A contention dialog: two orders side by side, the resource both want, the arbitration result, the reason and the loser's resume time.
-- An arbitration timeline of the day with preempted gaps and queued tails.
-- A shared-asset card: cooler litres used and capacity, generator kW draw and fuel, wear since service, and enterprise tags.
-- A settlement split table: each enterprise's revenue and direct costs, with shared costs as a farm-level line marked "not split per enterprise" when the engine publishes no split.
-- Warnings before loss: cooler over capacity, draw above service, a lane waiting more than a day, an order about to miss its window.
-- Every refusal in the journal with order id, resource and next valid action; one debit per shared asset; no double-counted NAV bucket.
-- Accessibility: a text equivalent for the strip, numeric priority ranks, units with tabular figures, a dialog readable without the timeline graphic, reduced motion and 8th-grade explanations of arbitration, preemption and shared capacity.
+- Activate three enterprises and see each contribute its own daily ticks without starving the others.
+- See one finite pool - hands, fleet hours and power - in a single strip, not three optimistic counters.
+- Arbitrate fairly: understand why one order runs and another waits, and give the waiting order a real resume path.
+- Share assets honestly: the cooler and generator are used once per use, and wear, fuel and power follow the same state.
+- Settle each enterprise once: separate output receipts, shared costs posted once, and NAV holding all three buckets without double counting.
+- Read the day: at a glance, which enterprise is being carried and which is carrying the farm.
+- Screen furniture: three enterprise lanes, a shared-resource strip, a contention dialog, a shared-asset card and a settlement split table.
+- Accessibility: a text equivalent for the strip, numeric ranks, units, reduced motion and first-use explanations of arbitration, preemption and shared capacity.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Three enterprise lanes with needs, queue, hours, output, waiting chip | no | no | no | `office-dialog.tsx:53-189` has no Enterprises or Capacity tab; no lane component exists |
-| One shared strip: hands-hours, fleet-hours, power kW | partial | partial | no | Crew card lists workers but no hours pool (`workforce-panel.tsx:44-129`); power assets in `power-panel.tsx:160-207`; `get_action_capacity` returns crewHours/windowHours/machines (`scheduler.ts:192-197,262-290`) but is specialist-only |
-| Contention dialog with winner, reason and resume time | partial | partial | no | Task queue shows a priority column (`people-desk.tsx:930-952`, `crew-plan.ts:266-319`); no contention reason or resume estimate |
-| Arbitration timeline with preempted gaps | no | no | no | No timeline; `get_action_capacity` reports paused orders and predicted clear ticks as raw data (`scheduler.ts:242-261`) |
-| Shared-asset card: cooler, generator, wear, enterprise tags | partial | partial | no | Cooler status and tank temperature (`dairy-desk.tsx:79-83,232-290`); power assets (`power-panel.tsx:160-207`); no usage log tagged by enterprise |
-| Settlement split table with farm-level shared cost | partial | partial | no | Only the flower enterprise budget is typed and shown (`protocol.ts:1105-1125`, `finance-desk.tsx:728-761`); no split table and no shared-cost line |
-| Warnings: cooler over capacity, power over service, waiting lane, missed window | partial | partial | no | Dairy cooler-down summary (`dairy-desk.tsx:259-290`); outage risk (`power-plan.ts:327-331`); no lane-wait or window warnings |
-| One debit per shared asset, NAV buckets once | partial | partial | no | Housing gauges aggregate assigned head (`animals-desk.tsx:868-889`); NAV is a single HUD line (`view-model.ts:284-290`); no per-asset usage ledger |
-| Retire an enterprise and release its share | partial | partial | no | `retire_enterprise` (`diversification.ts:644-...`) is specialist-only; no lane view |
-| Accessibility of a capacity strip | no | no | no | No strip exists; the dialog would need the text alternative the prompt asks for |
+| Capacity board with one shared pool | partial | partial | partial | Crew tray board: crew slots, machine slots, serviceable trucks, active/queued/paused (`work-orders-desk.tsx:152-219`); it admits the crew-hour bar and overhead reserve are not published (`:203-206`) |
+| Three enterprise lanes with needs, orders, hours, output, waiting chip | partial | partial | partial | No lanes; work orders carry an `enterpriseId` badge (`work-orders-desk.tsx:121-123`, `:311-313`) and the fairness block aggregates queued count and longest wait per enterprise (`:235-247`, `:358-379`) |
+| Shared strip: hands-hours, fleet-hours, power kW | partial | partial | no | Slots and counts (`work-orders-desk.tsx:182-206`); power load and generator kW in the power panel (`power-panel.tsx:173-201`); hands-hours per enterprise are not published |
+| Contention dialog: winner, loser, wait, risk | no | no | no | No contention dialog anywhere in `src/_astro`; the queue's "Why this order?" explains the ordering after the fact (`work-orders-desk.tsx:330-351`) |
+| Priority control with a resume chip | no | partial | no | `reorder_work_order` exists in the engine (`src/farmbench/tools/registry/scheduler.ts:548-600`) but has no entry in the game action catalog (`action-catalog.ts`); priority is a read-only chip (`work-orders-desk.tsx:126`, `:314`) |
+| Pause or resume an order | partial | partial | no | Paused orders appear with a paused reason (`work-orders-desk.tsx:137-139`, `:12-23`); no pause/resume verb is offered on the desk |
+| Shared cooler card: litres, capacity, wear, users | partial | partial | no | Cooler is a working/down boolean per dairy herd (`dairy-desk.tsx:83-85`, `:126-133`, `:331-362`); no litres, capacity or per-enterprise usage |
+| Shared generator card: kW, fuel, wear, users | partial | partial | no | Capacity, fuel, load and reserve hours (`power-panel.tsx:173-228`); no condition or usage tags by enterprise |
+| Settlement split table per enterprise | partial | partial | partial | NAV buckets and asset ledger in the finance desk (`finance-desk.tsx:754-757`, `:1307-1310`); the season recap states a herd total is not split per field (`season-recap.ts:577`); terminal priority/recovery lives in the settlement desk but is an insolvency view |
+| Shared cost labelled farm-level, not guessed | partial | partial | no | Many "Not published" rows are honest (`work-orders-desk.tsx:203-206`); there is no per-enterprise shared-cost line to label |
+| Retire an enterprise and release its share | partial | partial | no | Domain tools and records exist in the desk; no lane card with a retire path |
+| Empty state: one enterprise active, add a second | no | n/a | n/a | No Capacity board to hold it |
 
-Legend: yes = a dedicated, complete surface exists; partial = the capability exists but only through generic forms, records or a fragment; no = nothing in the dashboard.
+Legend: yes = reachable and complete for the requirement; partial = reachable but missing state, preview or recovery; no = absent from that mode; n/a = the mode does not have that surface.
 
 ## Gaps
 
-- No Capacity board or enterprise lanes. The office tabs cover Fields, Animals, Dairy, Perennials, Equipment, People, Money, Market and more (`office-dialog.tsx:53-189`), but nothing groups three enterprises against one pool.
-- The shared pool is invisible. `get_action_capacity` already returns `windowHours`, `crewHours`, `milkingHoursReserved`, `dutyHoursReserved`, `overheadReserveHours`, `availableCrewHours`, machines and trucks (`scheduler.ts:262-290`), but it is not in `action-catalog.ts`, so Guided Farm never shows it.
-- `activate_work_order` (`scheduler.ts:372-...`) and `get_enterprise_status` / `retire_enterprise` (`diversification.ts:424-470,644`) are specialist-only rows, not lane verbs.
-- No contention dialog: the task queue exposes priority as a raw column (`crew-plan.ts:266-319`, render at `people-desk.tsx:947`), but not who lost, why, or when it can resume. `get_action_capacity` computes paused orders and predicted clear ticks (`scheduler.ts:247-261`) that nothing displays.
-- Shared assets are separate cards in separate desks: the dairy cooler in `dairy-desk.tsx:79-83,232-290`, power in `equipment-desk.tsx:1438`, housing in `animals-desk.tsx:868-889`. No card shows one asset, its load, its wear and which enterprise used it.
-- No settlement split. `desks.finance` is `unknown` (`protocol.ts:934`); the only typed enterprise budget is the flower budget (`protocol.ts:1105-1125`), so per-enterprise revenue, direct cost and shared cost cannot be compared.
-- No shared-cost line marked "not split per enterprise"; the Finance desk shows totals, not allocations (`finance-desk.tsx:538-674`).
-- No lane-wait or window warnings; `suggestions.ts` has a general fatigued-worker nudge (`:276-289`) but nothing about contention.
-- `glossary.ts` defines "Crew day", "Fatigue" and "Engine hours" but not arbitration, preemption or shared capacity.
+- Capacity is a count of slots, not a pool with committed and free segments; the player cannot see who wants the next hour or kW.
+- The three enterprises never appear as lanes, so the "juggler" fantasy has no surface - only a per-enterprise fairness chip after queuing has already happened.
+- No contention dialog: the player cannot compare two orders side by side, see the arbitration result or read the loser's resume time.
+- Priority is unreachable: the engine tool exists but the catalog exposes no verb, so the waiting enterprise can only wait longer.
+- Pause/resume is not offered on the order card even though paused orders are listed.
+- The cooler has no capacity model on screen - only a binary working/down - so "1,100 L needed against 900 L" cannot be shown.
+- No shared-asset usage log tagged by enterprise; the power panel shows aggregate load, not who used it.
+- No per-enterprise settlement split, and no "farm-level - not split" row where the engine has none; the player cannot tell which enterprise earned its keep.
+- No suggestion card when one lane waits too long; fairness shows the wait but does not act on it.
+- No retire path on a lane, so dropping an enterprise is a catalog tool hunt.
+- The AI view has no scheduler-focused grouping; the decision trace is generic per domain (`decision-trace-panel.tsx:163-238`).
 
 ## Proposed UX
 
-- **Capacity board** on the farmstead map (or as the first tab of a new Office "Capacity" desk): three lanes - Dairy, Greenhouse, Apiary - each with today's need chips, queued orders, hours wanted, output and a "waiting since" chip.
-- **Shared strip** pinned above the lanes: three bars for hands-hours, fleet-hours and power kW, each with committed and free segments and a text total ("Hands 38 of 40 hours used; power 44 of 50 kW; cooler 720 of 900 L").
-- **Contention dialog:** when two orders want the same resource, show them side by side with the resource, the arbitration result, a one-line reason ("milking has a fixed window; the greenhouse order can shift"), and the loser's resume time. Priority is a number, never a color.
-- **Arbitration timeline:** the day as a sequence of order blocks with preempted gaps and queued tails, readable as a table without the graphic.
-- **Shared-asset card:** cooler litres used and capacity, generator kW draw and fuel, wear since service, and enterprise tags for each use.
-- **Settlement split table:** one row per enterprise with revenue and direct cost; a farm-level shared-cost row marked "not split per enterprise" when the engine publishes no split; the farm total always reconciles to the ledger.
-- **Lane actions:** start/pause an order, set priority, activate or retire an enterprise, each with a preview of who waits and for how long.
+- **Capacity board (Farm tray, top):** three lanes - Dairy, Greenhouse, Apiary - each with today's need, orders queued, hours wanted, output and a "waiting since" chip; below them one shared strip with three bars (hands-hours, fleet-hours, power kW), each showing committed, free and a text total.
+- **Contention dialog:** two orders side by side, the resource they both want, the arbitration result, the reason, and the loser's resume time filled from the scheduler; priority is a ranked list with move-up/move-down, never a typed rank.
+- **Shared-asset card:** cooler litres used and capacity, generator kW draw and fuel, wear since service, and enterprise tags for each use the engine can attribute.
+- **Settlement split:** each enterprise's revenue and direct costs, then a farm-level shared-cost line that reads "not split per enterprise" when the engine publishes no allocation - never a guessed percentage.
+- **Lane card:** a "Retire" verb that exits the domain, releases its share and lists any orphaned order first.
 - **Empty state:** "One enterprise active. Add a second to see shared capacity start to bind."
-
-Primary flow: board -> read the strip -> see a lane waiting -> open the contention dialog -> set priority or pause -> confirm with the wait preview -> advance the day -> read the three settlement lines and the shared cost.
 
 ## Data and server needs
 
-- A typed `CapacityDeskView` in `protocol.ts`: `pool {handsHours, fleetHours, powerKw, committed, free}`, `lanes[] {enterpriseId, label, hoursWanted, orders[], outputCents?, waitingSinceDay?}`, `contention? {resource, winnerOrderId, loserOrderId, reason, loserResumeDay}`, `assets[] {id, kind, capacity, used, wear, enterpriseTags[]}`, `settlement {byEnterprise[], sharedCostCents, splitAvailable}`.
-- Project `get_action_capacity` (`scheduler.ts:262-290`), the cooler and tank state (`dairy-desk.tsx`), power assets (`power-panel.tsx`), housing capacity (`animals-desk.tsx`) and the task queue (`crew-plan.ts:266-319`) into it, bounded like the other desks (`observation.ts:109-111`).
-- Add `activate_work_order`, `get_action_capacity`, `get_enterprise_status` and `retire_enterprise` to `action-catalog.ts` with guided verbs and real previews.
-- Publish the arbitration reason and predicted resume from the scheduler, never re-rank in the client.
-- Publish a per-enterprise settlement only where the engine can attribute it; otherwise `splitAvailable: false` and the farm-level total.
-- Keep redaction: enterprise labels and totals survive; hidden seeds do not.
+- Expose committed and free hands-hours, fleet-hours and power in `CapacityView` (`protocol.ts:3838-3847`) or state in the strip which part is not published.
+- Publish a per-order arbitration record (winner, loser, resource, resume tick) so the contention dialog can quote the scheduler instead of re-ranking.
+- Add `reorder_work_order` (and pause/resume) to the game action catalog with order pickers and a bounded integer priority.
+- Type the cooler capacity and per-enterprise usage (litres used, capacity, wear) in the dairy or infrastructure desk.
+- Publish a per-enterprise settlement split, or an explicit `null` with the reason so the split table can say "farm-level".
+- Keep `redactSeeds`; hours, kW, litres and cents must survive redaction.
 
 ## Accessibility
 
-- The shared strip needs a text equivalent, exactly as the prompt says: "Hands 38 of 40 hours used; power 44 of 50 kW; cooler 720 of 900 L."
-- No color-only priority: ranks are numbers and the waiting chip carries a duration.
-- Units everywhere: hours, kW, litres and dollars, with tabular figures.
+- The shared strip has a text equivalent: "Hands 38 of 40 hours used; power 44 of 50 kW; cooler 720 of 900 L."
+- No colour-only priority: ranks are numbers and the waiting chip carries a duration.
+- Units everywhere with tabular figures: hours, kW, litres, dollars.
 - The contention dialog reads top to bottom without the timeline graphic.
-- Reduced motion stops timeline blocks sliding; the final order is immediate.
-- 8th-grade copy; arbitration, preemption and shared capacity explained on first use and added to `glossary.ts`.
+- Reduced motion stops the timeline blocks sliding; the final order is immediate.
+- 360 px: lanes stack and the strip becomes three labelled text bars; the dialog and split table have no horizontal overflow; priority buttons are 44 px.
+- 8th-grade copy; arbitration, preemption and shared capacity are explained on first use.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows three enterprises exist, and that people and machines cannot be in two places at once.
-- **Likely misconception:** three enterprises mean three crews and three budgets. The single shared strip corrects it: one pool, one cooler, one power budget.
+- **Prerequisites:** three enterprises exist, and people and machines cannot be in two places at once.
+- **Likely misconception:** three enterprises mean three crews and three budgets. The single shared strip is the correction: one pool, one cooler, one power budget.
 - **First success:** resolving the first contention and seeing both enterprises still function.
 - **Teaching order:** one enterprise -> add a second -> meet contention -> set priority -> read the shared asset -> read the split.
 - **Safe practice:** practice mode with a small cooler and a generous crew; priorities are reversible before the day advances.
@@ -89,9 +89,11 @@ Primary flow: board -> read the strip -> see a lane waiting -> open the contenti
 ## Usability risks
 
 - **The arbitration loser is assumed broken** - prevention: the card says "waiting for hands, resume at 14:00" with a resume chip; recovery: the contention dialog reopens.
-- **Shared cost is assumed split per enterprise** - prevention: the split table labels shared cost farm-level when no split is published; recovery: the farm total reconciles to the ledger.
+- **Shared cost is assumed split per enterprise** - prevention: the split table labels shared cost as farm-level when no split is published; recovery: the farm total reconciles to the ledger.
 - **Capacity is assumed to refresh per enterprise** - prevention: one strip, one total, with the three demands shown against it; recovery: the strip explains the shortfall.
 - **Trust risk: a per-enterprise profit number looks authoritative** - prevention: show "unavailable" rather than allocating shared cost by guess; recovery: the farm-level total is always shown.
+- **The waiting lane looks broken** - prevention: a "waiting since 06:00 - resumes 14:00" chip naming the contended resource; recovery: one click reopens the dialog with the same two orders.
+- **A per-enterprise shared cost is shown as if allocated** - prevention: "farm-level - not split" sits on the line; recovery: the table reconciles to the farm total.
 
 ## Emotional experience and pacing
 
@@ -103,8 +105,8 @@ Primary flow: board -> read the strip -> see a lane waiting -> open the contenti
 ## Juice and feedback moments
 
 - **Contention resolves** (level 1): the winning order slides into its slot and the loser gets a waiting chip; reduced motion: both states change at once; sound: none.
-- **Shared asset stays within limits** (level 2): the cooler and power bars settle under their limits with final numbers; reduced motion: static bars; sound: a soft hum, opt-in.
-- **Three settlements post** (level 3, milestone): the three enterprise lines settle in sequence, then the shared-cost line; reduced motion: final table; sound: three soft chimes, opt-in.
+- **Shared asset stays under its limit** (level 2): the cooler and power bars settle under their limits with final numbers; reduced motion: static bars; sound: opt-in soft hum.
+- **Three settlements post** (level 3): the three enterprise lines settle in sequence, then the shared cost line; reduced motion: final table; sound: three soft chimes, opt-in.
 
 ## Open questions
 
@@ -119,30 +121,20 @@ Primary flow: board -> read the strip -> see a lane waiting -> open the contenti
 - [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] Hands, fleet hours and power are shown as one shared pool across all three enterprises.
 - [ ] A losing work order shows why it lost and when it can resume.
+- [ ] Priority can be changed from the board without hunting a tool.
 - [ ] The shared cooler or generator is debited once per use, visible in the card.
 - [ ] Each enterprise settles once and NAV counts every asset bucket once.
 - [ ] Per-enterprise shared cost shows "unavailable" if the engine does not publish a split.
 - [ ] Retiring an enterprise releases its share and leaves no orphaned orders.
+- [ ] No tool name, JSON or enterprise id on the Capacity board; lanes read "Dairy", "Greenhouse" and "Apiary".
+- [ ] Every number is bounded and unit-labelled, with the day's totals beside each demand.
+- [ ] The contention preview names the winner, the wait and the risk before a priority changes.
+- [ ] 360 px has no horizontal overflow and axe is clean.
+- [ ] A test names the loser's resume path.
 
 ## Core dependencies (out of scope)
 
-- Scheduler arbitration, capacity derivation and carry-over are engine rules (`scheduler/`); the UI explains their decisions and never re-ranks them itself.
-- Labor hours, fatigue and qualification are engine rules (`labor-system.ts`); the UI displays the result.
+- Scheduler arbitration, capacity derivation and carry-over are engine rules; the UI explains their decisions and never re-ranks them itself.
+- Labour hours, fatigue and qualification are engine rules; the UI displays the result.
 - Power draw, cooler capacity and shared-asset wear are engine authority; the UI shows the same state to all three lanes.
 - Per-enterprise settlement and NAV are engine and scoring authority; the UI reconciles receipts to the ledger.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
-- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): flower stand/lot detail; workspace tabs; ~75 code sentences.
-- **Still open:**
-  - No Capacity board or enterprise lanes. The office tabs cover Fields, Animals, Dairy, Perennials, Equipment, People, Money, Market and more (`office-dialog.tsx:53-189`), but nothing groups three enterprises against one pool.
-  - The shared pool is invisible. `get_action_capacity` already returns `windowHours`, `crewHours`, `milkingHoursReserved`, `dutyHoursReserved`, `overheadReserveHours`, `availableCrewHours`, machines and trucks (`scheduler.ts:262-290`), but it is not in `action-catalog.ts`, so Guided Farm never shows it.
-  - `activate_work_order` (`scheduler.ts:372-...`) and `get_enterprise_status` / `retire_enterprise` (`diversification.ts:424-470,644`) are specialist-only rows, not lane verbs.
-  - No contention dialog: the task queue exposes priority as a raw column (`crew-plan.ts:266-319`, render at `people-desk.tsx:947`), but not who lost, why, or when it can resume. `get_action_capacity` computes paused orders and predicted clear ticks (`scheduler.ts:247-261`) that nothing displays.
-  - Shared assets are separate cards in separate desks: the dairy cooler in `dairy-desk.tsx:79-83,232-290`, power in `equipment-desk.tsx:1438`, housing in `animals-desk.tsx:868-889`. No card shows one asset, its load, its wear and which enterprise used it.
-  - No settlement split. `desks.finance` is `unknown` (`protocol.ts:934`); the only typed enterprise budget is the flower budget (`protocol.ts:1105-1125`), so per-enterprise revenue, direct cost and shared cost cannot be compared.
-  - No shared-cost line marked "not split per enterprise"; the Finance desk shows totals, not allocations (`finance-desk.tsx:538-674`).
-  - No lane-wait or window warnings; `suggestions.ts` has a general fatigued-worker nudge (`:276-289`) but nothing about contention.
-  - `glossary.ts` defines "Crew day", "Fatigue" and "Engine hours" but not arbitration, preemption or shared capacity.
-- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

@@ -40,6 +40,8 @@ You inherit ground and you learn its character: this field will never grow the c
 | Harvest | Harvest order | Field, machine | Grade, test weight, dockage, stones |
 | Review the soil panel | Season recap | - | Ceiling effect vs management effect on yield |
 
+- **Lime order controls:** field is a named label; product is a picker; rate is a bounded number in tons/ac with a default from the agronomist's recommendation and a unit chip; the work window is a date picker, and the preview shows cost, the pH response while fresh and how many seasons it should hold.
+
 ## Screens and panels
 
 - **Class card:** the class name, a ceiling band ("yield ceiling 86% of potential"), and one sentence on what the class means; the ceiling is a band, never a single false-precise number.
@@ -56,6 +58,8 @@ You inherit ground and you learn its character: this field will never grow the c
 - **After commitment:** a journal line such as "Lime on Mill Field: pH response restored. Compaction +2 from a wet pass on Riverbend." and the soil card updating.
 - **Warnings:** working a field above the wet threshold, lime stale, stone risk high in a root crop - each with the field and the consequence.
 - **Never hide:** that the ceiling is inherent, that dockage came from stones, or that the lime response has stopped.
+
+- **In-dialog receipt:** the lime receipt shows product, rate, cost, pH before -> expected after with an "estimate" tag, and the seasons the response should hold; the wet-pass warning receipt names the compaction it added and the yield drag attached.
 
 ## Progression and unlocks
 
@@ -83,6 +87,9 @@ You inherit ground and you learn its character: this field will never grow the c
 - Reduced motion: the compaction gauge snaps to its value; the harvest grade card has no confetti.
 - Plain copy: "compaction" is explained as "the soil pressed tight so roots and water struggle", and "stale lime" as "lime too old to keep raising pH".
 
+- At 360 px the ceiling band, dockage and lime age read one per line with their units, and the crop plan table becomes stacked field cards with no horizontal overflow; lime buttons are 44 px targets.
+- Axe clean with the lime order open; the ceiling band's accessible name is "yield ceiling 86 percent of potential", and the stale chip says "lime stale" in text as well as colour.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows soils differ in quality and that machines can press soil.
@@ -97,6 +104,9 @@ You inherit ground and you learn its character: this field will never grow the c
 - **Compaction is invisible until yield drops** - prevention: the meter rises on the pass and the warning precedes it; recovery: the field history names the wet pass.
 - **Lime is applied too late** - prevention: the stale chip and the pH arrow; recovery: the response returns after a fresh application.
 - **Trust risk:** a grade or dockage figure can look arbitrary - prevention: the harvest card itemizes stones, moisture and test weight with the engine's labels.
+
+- **A missing test-weight band read as zero** - prevention: "test weight band not published for this crop" sits beside the grade; recovery: the harvest card shows what was recorded.
+- **A disabled lime button with no reason** - prevention: when lime is fresh the verb is replaced by "lime fresh - next useful in 2 seasons"; recovery: the card keeps the age and pH arrow visible.
 
 ## Emotional experience and pacing
 
@@ -128,6 +138,12 @@ You inherit ground and you learn its character: this field will never grow the c
 - [ ] Stone dockage appears in the harvest grade card and the journal.
 - [ ] Stale lime is tracked with its age and effect, and a lime order restores the response.
 - [ ] Any class, grade or band value the engine does not publish shows an honest unavailable state.
+
+- [ ] No raw tool name, JSON or field id appears on the soil card, crop plan or grade card; fields and machines are named.
+- [ ] The ceiling is a labelled band in percent, dockage a percent with one decimal, and lime age in seasons.
+- [ ] The lime order shows product, rate, cost and the expected pH response before Confirm, and ends in a receipt.
+- [ ] A wet pass warns before the work order and the compaction drag is attributed after it.
+- [ ] A test names the behaviour: a stale-lime field loses its pH response, a fresh application restores it, and the recap splits ceiling from management.
 
 ## Core dependencies (out of scope)
 

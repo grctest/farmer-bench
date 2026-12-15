@@ -427,14 +427,9 @@ export function movementPage(
 }
 
 /**
- * Certificate on file for a herd at a calendar ordinal (yearIndex * 365 + day).
- *
- * A herd that never arrived from off-farm is self-certifying: there is no
- * arrival to document, so it receives a deterministic native id and sale
- * outlets do not block it (internal processing/sale ledger rows do not create
- * a paperwork requirement). Once a purchase is on file, a real certificate
- * issued on or before `ordinal` is required and its newest id is returned;
- * otherwise the helper returns null and the gate publishes CERTIFICATE_REQUIRED.
+ * Certificate on file for a herd at a calendar ordinal: an off-farm purchase
+ * requires a real certificate issued on or before it (newest id returned), else
+ * null and the gate publishes CERTIFICATE_REQUIRED. Never-arrived herds self-certify.
  */
 export function certificateForHerd(
   herd: HerdState,
@@ -638,14 +633,10 @@ export function appendMaterialVectorEpisode(
 }
 
 /**
- * Single idempotent material-transfer call for an unclean changeover: resolves
- * the exposure from persisted material-lot state and stamps both the herd's
- * pending marker and the farm-level `HealthEpisodeState`. The key is the
- * material lot id plus the absolute crop-year day, so a repeated feed or
- * changeover call cannot double-stamp; the sale gate reads both stamps and
- * blocks until the episode is cleared.
- * Owner: livestock movements; Sync: the material-transfer caller supplies only
- * ids and the clock — no caller-supplied exposure verdict is honoured.
+ * Single idempotent material-transfer call for an unclean changeover: exposure
+ * comes from persisted lot state and stamps both the herd marker and the farm
+ * episode, keyed by lot id plus day so a repeat cannot double-stamp. No caller
+ * exposure verdict is honoured.
  */
 export function transferMaterialVectorExposure(
   state: FarmState,
@@ -735,12 +726,9 @@ export const MATERIAL_VECTOR_MARKER_FRESH_DAYS = 14;
 export const MATERIAL_VECTOR_MARKER_CAP = 8;
 
 /**
- * Carries episode/quarantine/withdrawal stamps from a retired herd to its
- * replacement id using absolute year/day ordinals, so the sale gate reads
- * migrated truth. Active disease and bought-in quarantine carry unless a
- * veterinary clearance is supplied (the only lawful break); outstanding
- * withdrawal treatments always carry because residue cannot be cleared by
- * paperwork. Evasion and material-vector markers carry verbatim.
+ * Carries episode, quarantine and withdrawal stamps from a retired herd to its
+ * replacement on absolute ordinals. Only veterinary clearance breaks disease or
+ * quarantine; withdrawal always carries, since residue cannot be cleared by paperwork.
  */
 export function migrateHerdHealthStamps(
   source: HerdState,

@@ -43,6 +43,7 @@ You are the whole crew. Every pass, every animal check and every sale happens be
 | Sell a lot | Market desk or field action | Lot, outlet, quantity | Posts a sale ticket; no crew needed |
 | Tend animals or spread manure | Holdings or field action | Pen or field, amount | Owner-hours chore inside the same budget |
 | Close the year | Day desk > Year ledger | - | Solo P&L: revenue, costs, owner hours, days rested, NAV |
+| Set resume conditions (detail) | Resume drawer > Conditions | Condition picker (weather, cash at least, day, field state) with bounded values and units; an optional hours override bounded 0-24 and defaulting to the order's remaining hours | The order waits and asks; the preview shows the earliest day it could resume and what it would cost |
 
 ## Screens and panels
 
@@ -62,6 +63,8 @@ You are the whole crew. Every pass, every animal check and every sale happens be
 - **Warnings:** fatigue above the sustainable band, an order that cannot finish today, a bill due tomorrow, a paused order whose window closes, a machine waiting on repair.
 - **Never hide:** why an order paused, how many hours it consumed, or the sunk cost of a cancelled order.
 - **Never nag:** in a solo run the crew hint to hire appears only as an explained, dismissible note - never a button that undercuts the choice.
+- **The deal is visible before commitment:** the solo-fit preview states hours left, hours needed, fatigue after the job, cash effect, expected completion day and the orders that will slip - all before Start is enabled.
+- **In-dialog receipt:** starting, resuming or cancelling an order ends with a receipt in the dialog - hours consumed, the order's new state, sunk cost if cancelled, and "Back to the stack" - not just a journal line.
 
 ## Progression and unlocks
 
@@ -95,6 +98,8 @@ You are the whole crew. Every pass, every animal check and every sale happens be
 - The week strip has a text summary ("5 work days, 2 rest days, fatigue low by Friday").
 - Reduced motion turns off the day-advance sweep; the journal appears immediately.
 - 8th-grade copy; "payable wall", "sunk cost" and "rest debt" are explained on first use.
+- 360 px width is the reference phone: the work-order stack is one column, the hours bar and payable strip wrap, and the week strip scrolls inside itself rather than widening the page.
+- Every touch target is at least 44 px, axe reports no serious or critical violations with the solo-fit preview open, and the accessible name of each control matches its visible text ("Rest", not "end_phase").
 
 ## Player mental model and learnability
 
@@ -110,6 +115,8 @@ You are the whole crew. Every pass, every animal check and every sale happens be
 - **A paused order reads as a bug** - prevention: the card names the reason, conditions and resume tool; recovery: one click opens the resume drawer.
 - **The payable wall is read as a monthly budget** - prevention: label it "bills due" with dates and cash runway; recovery: the ledger lists each obligation.
 - **Trust risk - an hours estimate is mistaken for a measurement** - prevention: "estimated" tags on future-day hours, settled hours after the day; recovery: the journal records actual hours per order.
+- **A rest day silently drops a time-critical order** - prevention: the rest dialog lists the orders whose window closes before you return; recovery: resume or re-sequence from the drawer after resting.
+- **The fatigue meter shows empty when the engine has no reading** - prevention: "not measured" instead of an empty bar; recovery: the journal's last fatigue entry explains the state.
 
 ## Emotional experience and pacing
 
@@ -143,6 +150,11 @@ You are the whole crew. Every pass, every animal check and every sale happens be
 - [ ] Advancing a day never silently skips queued work; skipped work is listed with a reason.
 - [ ] The year ledger separates cash profit from owner hours worked.
 - [ ] Any hours figure the engine does not publish shows "unavailable", never a guess.
+- [ ] No raw tool name, JSON or id appears on the Day desk; orders, fields and machines are pickers labelled by task, crop and condition.
+- [ ] Every hours, cash and rest figure is bounded, unit-labelled and defaulted where safe; future-day hours are marked as estimates and actual hours appear afterward.
+- [ ] The solo-fit preview shows the full deal - hours, fatigue after, cost, completion day, slipped jobs - before Start, and the action ends in an in-dialog receipt.
+- [ ] With the preview open: axe is clean for serious/critical violations, the keyboard completes the flow, and 360 px has no horizontal overflow.
+- [ ] A test names the no-hire rule: a solo run never renders a hire button, and any crew hint is dismissible and explained.
 
 ## Core dependencies (out of scope)
 

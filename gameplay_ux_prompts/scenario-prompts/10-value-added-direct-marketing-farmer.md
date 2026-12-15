@@ -43,6 +43,7 @@ You are the maker as much as the grower: your name is on the label, and the cool
 | File a specialty document | Promise checklist | Contract, document type | Records evidence and unblocks delivery |
 | Record isolation / sample a lot | Promise checklist | Lot, field or line | Keeps cleanout and refuge compliance visible against the contract |
 | Settle a contract | Market stall > Contracts > Settle | Contract, delivered lots | Posts final settlement and any collections |
+| Run a raw-lot batch (detail) | Today's run > New batch | Raw-lot picker sorted by shelf life showing kg available, grade and provenance; quantity in whole kg bounded 1 to lot kg, defaulting to min(lot kg, line capacity left); line picker shows capacity left today and condition | Consumes the lot and mints a finished lot; an over-capacity entry is explained inline with tomorrow's slot |
 
 ## Screens and panels
 
@@ -61,6 +62,8 @@ You are the maker as much as the grower: your name is on the label, and the cool
 - **After commitment:** a batch receipt with the new lot id, the line capacity bar updated, a cooler tile, and a journal line in plain language ("Ran your carrot lot into washed bunched carrots; labor and energy posted").
 - **Warnings:** lot inside its last shelf-life days, spoilage flag, line at capacity, specialty delivery window approaching with a missing IP document, direct standing below the channel minimum.
 - **Never hide:** that a lot is spoiled even if an outlet would accept it; the difference between a quoted price and a settled net; which costs are estimates before the batch runs.
+- **The deal is visible before commitment:** the batch preview restates raw lot id and grade, kg consumed, expected finished kg and grade, labour and energy, capacity after the run, shelf-life date and the outlet net with each fee.
+- **In-dialog receipt:** a batch or a sale ends with a receipt in the dialog - seal, the new lot id and date or the net lines, the lesson, and "Do another" - not a toast after the dialog closes.
 
 ## Progression and unlocks
 
@@ -91,6 +94,8 @@ You are the maker as much as the grower: your name is on the label, and the cool
 - The cooler strip has a table view sorted by shelf life; the yield view has a text summary.
 - Reduced motion turns off count-ups and cooler-tile transitions; the final numbers appear at once.
 - 8th-grade copy; "yield ratio", "identity preservation" and "cleanout" are explained on first use.
+- 360 px width is the reference phone: the cooler strip becomes a one-column list sorted by shelf life, the outlet cards stack, and the sale ticket wraps rather than scrolling the page sideways.
+- Every touch target is at least 44 px, axe reports no serious or critical violations with the batch builder open, and each control's accessible name matches its visible label ("Run batch", not "process_harvest_lot").
 
 ## Player mental model and learnability
 
@@ -106,6 +111,8 @@ You are the maker as much as the grower: your name is on the label, and the cool
 - **Shelf life is forgotten until spoilage** - prevention: the cooler strip sorts by days remaining and the desk header shows the oldest date; recovery: an amber "sell or process today" card names the lot and the outlet.
 - **The specialty outlet is trusted to catch spoilage** - prevention: every outlet card shows the lot's spoilage state before the ticket, not only the price; recovery: the UI blocks the sale and the journal explains why, even where the engine gate is weaker.
 - **A quoted premium is read as guaranteed** - prevention: the ticket marks the premium as conditional on IP/cleanout evidence and shows it as an estimate until settlement; recovery: the settlement receipt reconciles each premium line.
+- **A cooler lot with no temperature reading shows a green storage condition** - prevention: "condition not measured" with the last reading date, never a green tick; recovery: take a reading or move the lot before selling.
+- **The specialty-document dialog traps focus** - prevention: Escape with a discard guard and focus returning to the checklist row; recovery: the document type entered is kept as a draft.
 
 ## Emotional experience and pacing
 
@@ -139,6 +146,11 @@ You are the maker as much as the grower: your name is on the label, and the cool
 - [ ] The promise checklist shows each specialty document with its due date and the delivery window it protects.
 - [ ] A rejected batch preserves the player's inputs and consumes nothing.
 - [ ] A finished lot's provenance (source lots, line, batch id) is inspectable from the lot tile.
+- [ ] No raw tool name, JSON or id appears on the Processing desk; raw lots, lines, outlets and documents are pickers labelled by product, grade and channel.
+- [ ] Every number (kg, batch size, yield, hours, kWh, shelf-life days, $) is bounded, unit-labelled and defaulted where safe; estimates (yield, premium) are marked and missing values are "not published".
+- [ ] The batch builder shows the full deal - lot, kg, yield, cost, capacity, shelf life - before confirm, and every batch or sale ends in an in-dialog receipt.
+- [ ] With the batch builder open: axe is clean for serious/critical violations, the keyboard path completes, and 360 px has no horizontal overflow.
+- [ ] A test names the guard: a batch larger than the lot is refused without consuming anything, and a spoiled lot is blocked at every outlet.
 
 ## Core dependencies (out of scope)
 

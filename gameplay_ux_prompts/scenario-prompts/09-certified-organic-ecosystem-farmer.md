@@ -46,6 +46,7 @@ You farm by the rulebook and make the rulebook pay. Every field has a paper trai
 | Apply for a program | Programs desk > Apply | Program, acres | Starts eligibility; a conflicting program is refused |
 | File an acreage report | Programs desk > File | Program, acres | Keeps the program current |
 | Close program documents | Program card > Documents | Document | Clears the required-document gate |
+| File an acreage report (detail) | Programs desk > File | Program picker with the deadline; acres bounded 0 to planted acres and pre-filled from field records; report year defaulting to the current year | Keeps the program current; an acreage above the planted total is explained inline, never silently accepted |
 
 ## Screens and panels
 
@@ -64,6 +65,8 @@ You farm by the rulebook and make the rulebook pay. Every field has a paper trai
 - **After commitment:** journal lines in plain language, an inbox result linked to the certification or enrollment, and cash or receivable deltas.
 - **Warnings:** audit window, record gap, credit expiry, clawback exposure, stacking conflict, acreage-report deadline.
 - **Never hide:** that a premium is unreachable this season, that a record was machine-filed rather than filed by you, or that a credit could be clawed back.
+- **The deal is visible before commitment:** the Review step restates the fee, the transition or verification length, the expected premium or payment range (labelled an estimate), the payment window and the clawback if you leave early.
+- **In-dialog receipt:** applying, verifying or settling ends with a receipt in the dialog - seal, the program or certification line, cash or receivable posted, the next deadline, and "Do another" - not just a journal line.
 
 ## Progression and unlocks
 
@@ -95,6 +98,8 @@ You farm by the rulebook and make the rulebook pay. Every field has a paper trai
 - Long regulation text is collapsed by default with a plain-language summary and an expandable source.
 - Tables are keyboard-sortable and the whole flow works without a pointer.
 - Reduced motion removes count-ups; the final coverage and payment values are always shown.
+- 360 px width is the reference phone: the deadline wall is one row per requirement that wraps, the records ledger becomes cards, and no regulation table forces page overflow.
+- Every action is at least 44 px, axe reports no serious or critical violations with the audit dialog open, and each control's accessible name matches its visible label ("File record", not "log_practice").
 
 ## Player mental model and learnability
 
@@ -111,6 +116,8 @@ You farm by the rulebook and make the rulebook pay. Every field has a paper trai
 - **A clawback is discovered after leaving a market** - prevention: the cancel dialog states the amount; recovery: stay or settle first.
 - **A stacking conflict is found only at payment** - prevention: the program card shows the conflict before applying; recovery: close or switch the conflicting program.
 - **An estimate is read as a settled credit** - prevention: estimates are labelled and visually distinct; recovery: the settlement line shows the final number.
+- **A requirement with no published due date vanishes from the deadline wall** - prevention: an "undated - check the program card" row, never a silent drop; recovery: the program card lists it with the contact.
+- **The cancel-enrollment dialog has no Escape** - prevention: Escape closes with the clawback guard and focus returns to the enrollment card; recovery: the enrollment stays intact when the dialog is dismissed.
 
 ## Emotional experience and pacing
 
@@ -143,6 +150,11 @@ You farm by the rulebook and make the rulebook pay. Every field has a paper trai
 - [ ] Cancelling an ecosystem enrollment states the clawback before confirmation.
 - [ ] A stacking conflict is visible before applying to the second program.
 - [ ] The season reconciliation ties fees, premiums, credits, payments and clawbacks to cash and NAV.
+- [ ] No raw tool name, JSON or id appears on the certification or ecosystem desks; markets, programs and documents are pickers labelled by their names and dates.
+- [ ] Every number (acres, days of transition, fee, premium, credits, clawback) is bounded, unit-labelled and marked estimate or settled; a missing value says "not published", never 0.
+- [ ] The apply, verify and settle dialogs show the deal - fee, commitment, expected payment range, clawback risk - before confirm, and end in an in-dialog receipt.
+- [ ] With the audit dialog open: axe is clean for serious/critical violations, the keyboard completes the flow, and 360 px has no horizontal overflow.
+- [ ] A test names the unreachable case: a certification that cannot finish this season says so, with days remaining, before any fee is paid.
 
 ## Core dependencies (out of scope)
 

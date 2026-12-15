@@ -38,6 +38,8 @@
 | Compare NAV | Relative NAV strip | None | Farm and neighbours side by side, clearly unofficial |
 | Jump to alternative | Capacity warning → "Show alternatives" | Week/outlet | Alternative weeks or outlets that still have room |
 
+- Capacity inspection is a view, not an id form: outlet and week come from the existing elevator and contractor pickers (with dates), the competitor table sorts by column header with a visible sort state, and "Show alternatives" keeps the chosen service and lists only weeks with remaining units - no arena or NPC id is typed.
+
 ## Screens and panels
 
 - **Neighbours table:** name, description (one line), operation size band, enterprises, published performance band, and relative NAV. Hansen's row is a normal row, not a boss card.
@@ -53,6 +55,7 @@
 - No hidden reservation is ever shown as available and then denied at confirmation.
 - The relative NAV row is explicitly labelled and never appears in the leaderboard, season rank or result card.
 - Determinism note: the same seed reproduces the same neighbour behaviour, so replays agree.
+- **In-dialog receipt:** a confirmed booking ends with a receipt showing the week, outlet, the player's share after booking and the locked cost - and the Neighbours table updates only on the next arena advance, with a line saying so; no receipt ever shows a neighbour's private numbers.
 
 ## Progression and unlocks
 
@@ -79,6 +82,8 @@
 - Tables are keyboard navigable with sortable headers and readable focus states.
 - Colour distinguishes owners but each segment is also labelled.
 - Reduced motion removes bar transitions.
+- At 360 px the Neighbours table becomes one card per neighbour (name, band, NAV) with the capacity table stacked beneath it and no horizontal overflow; row actions stay 44 px targets, and axe reports no serious or critical violations with the booking dialog open.
+- Names match visible content: each capacity segment is announced as "Hansen: 12 crew-days, 40 percent" - the same owner, units and share the table shows - and the NAV strip is named "Unofficial neighbour comparison".
 
 ## Player mental model and learnability
 
@@ -94,6 +99,8 @@
 - **Booking on stale availability** - prevention: the booking dialog shows who holds capacity and remaining units; recovery: a capacity-changed warning asks the player to refresh before confirming.
 - **Reading a band as exact numbers** - prevention: the band is a labelled range ("mid-size") with a tooltip; recovery: the explanation popover says the published band is not private state.
 - **Assuming an empty neighbours panel means a bug** - prevention: the empty state reads "No neighbours in this run"; recovery: it links to the shared market view.
+- **Relative NAV looks like a rank when a neighbour is ahead** - prevention: the strip carries no ordering number and the caption stays beside the values; recovery: the result card never repeats it and the official board is a separate screen.
+- **A fully booked week is disabled with no visible reason** - prevention: the week row reads "0 crew-days left - Hansen and 2 others booked it" with the owner breakdown; recovery: the next available week is one click from the row.
 
 ## Emotional experience and pacing
 
@@ -124,6 +131,11 @@
 - [ ] Published bands are ranges and hidden state is not leaked.
 - [ ] The same seed produces the same neighbour behaviour in a replay.
 - [ ] The arena's absence is shown honestly rather than faked.
+- [ ] Capacity attribution and alternatives are reachable without typing an outlet or NPC id, and weeks are shown with dates.
+- [ ] A confirmed booking ends in a receipt with the player's share and locked cost, and the Neighbours table updates only on arena advance.
+- [ ] A full week is disabled with the owner breakdown and a visible reason, never a bare "busy".
+- [ ] Relative NAV is captioned unofficial, carries no rank number, and never appears on the result card.
+- [ ] At 360 px the Neighbours table and capacity detail do not overflow, and axe is clean with the booking dialog open.
 
 ## Core dependencies (out of scope)
 

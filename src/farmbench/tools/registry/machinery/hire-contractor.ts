@@ -9,6 +9,7 @@ import {
   type ContractorService,
   cancellationPenaltyFromCostCents,
   contractorAdjustedRemainingPct,
+  contractorServiceEnablingTool,
   contractorWeekQuote,
   nextWeekWithCapacityFor,
 } from '../../../engine/contractor-capacity.ts';
@@ -51,6 +52,7 @@ import {
   stringArgAny,
 } from '../../registry-types.ts';
 
+// @lat: [[scheduler#Contractor service contracts]]
 /**
  * Services whose hire records cost and crew-days only.
  * Purpose: flags bookings and responses that move no grain and need a separate
@@ -73,6 +75,7 @@ function withContractorRefusalNotice(
   state: FarmState,
   code: string,
   message: string,
+  enablingTool?: string,
 ): FarmState {
   const id = uniqueNoticeId(
     `NOTICE-CONTRACTOR-REFUSAL-${state.clock.yearIndex}-${state.clock.day}`,
@@ -88,6 +91,7 @@ function withContractorRefusalNotice(
         yearIndex: state.clock.yearIndex,
         phase: state.clock.phase,
         code,
+        ...(enablingTool === undefined ? {} : { enablingTool }),
         message,
       },
     ],
@@ -95,12 +99,10 @@ function withContractorRefusalNotice(
 }
 
 /**
- * Crew-days booked on this farm for one contractor service week.
- * Purpose: keeps an agent's own prior bookings from double-counting against
- * the seasonal pool in the quote and booking paths. Owner: machinery tool
- * registry. Sync: the crop year comes from `dueYearIndex`, so a booking made
- * for a later year cannot suppress capacity in the current year's same week;
- * settlement removes consumed items, so no separate consumed flag is read.
+ * Crew-days booked on this farm for one contractor service week: an agent's own
+ * prior bookings must not double-count against the seasonal pool. The crop year
+ * comes from `dueYearIndex`, so a later-year booking cannot suppress this year's
+ * capacity; settlement removes consumed items, so no consumed flag is read.
  */
 function bookedCrewDaysForWeek(
   state: FarmState,
@@ -205,9 +207,7 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
         stringArg(input, 'fieldId') || stringArg(input, 'field_id');
       // A bare acres/rate call cannot post an expense: every charge must
       // resolve a real field, a published service and a capacity-checked
-      // state-derived quote. Purpose: close the no-service cash-sink that
-      // bypassed crew-days, field identity and standing. Owner: machinery
-      // tool registry. Sync: keep this refusal ahead of the field checks.
+      // state-derived quote. Keep this refusal ahead of the field checks.
       if (service.length === 0) {
         return {
           state,
@@ -263,6 +263,7 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
               state,
               'ENABLING_TOOL_REQUIRED',
               `Immediate ${service} hire records no field effect; book a window and call ${enablingTool}.`,
+              enablingTool,
             ),
             code: 'ENABLING_TOOL_REQUIRED',
             data: {
@@ -683,7 +684,12 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
             dueYearIndex,
             crewDays,
             recordedOnly,
-            ...(recordedOnly ? { nextEnablingTool: 'haul_load' } : {}),
+            ...(recordedOnly
+              ? {
+                  nextEnablingTool:
+                    contractorServiceEnablingTool(service) ?? 'haul_load',
+                }
+              : {}),
             quotedRatePerAcre,
             ratePerAcre,
             lockedCostCents,
@@ -1164,12 +1170,15 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
             : { ignoredArgs: ignoredImmediateRate }),
           recordedOnly: RECORDED_ONLY_CONTRACTOR_SERVICES.has(service),
           ...(RECORDED_ONLY_CONTRACTOR_SERVICES.has(service)
-            ? { nextEnablingTool: 'haul_load' }
+            ? {
+                nextEnablingTool:
+                  contractorServiceEnablingTool(service) ?? 'haul_load',
+              }
             : {}),
           ...(contractorHaul
             ? {
-                hauledLotId: haulLotId,
-                hauledBushels: haulBushels,
+                recordedLotId: haulLotId,
+                recordedBushels: haulBushels,
                 dest: haulDest,
                 distanceKmBasis: recordedHaulDistanceKmBasis(haulDest),
                 distanceChargeCount: 1,

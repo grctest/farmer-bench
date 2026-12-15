@@ -42,6 +42,9 @@ You are the farmer with the binder. The inspector is coming, and you have every 
 | View records | Compliance > Vault | Year filter | Five years of retained documents |
 | Respond to notice | Inbox notice | Report | Notice resolved or escalated |
 
+- **Control specificity:** the filing form is pre-filled from the herd and storage and every editable field is bounded and unit-labelled (animal units as a whole number, acres in ac, dates in the game's day format); the year filter on the vault is a bounded range, defaulting to the current retention window.
+- **Picker over id:** the plan, storage and documents are picked from the farm's own records with a label and year ("2024 annual update - filed day 210"), never typed as a receipt id.
+
 ## Screens and panels
 
 - **Status card:** a big chip - "MMP required" or "SAFO exempt" - with the animal-unit count, the threshold meter, and one sentence of why.
@@ -57,6 +60,8 @@ You are the farmer with the binder. The inspector is coming, and you have every 
 - **After filing:** a confirmation with a receipt id in the journal and vault.
 - **Warnings:** threshold crossed, filing due, fee due, penalty applied, records approaching release.
 - **Positive feedback:** an on-time year shows a green "Compliant - next update in 300 days" with the saved penalty as a labelled avoided cost.
+- **In-dialog receipt:** after filing or paying, the dialog keeps a receipt - what was filed, the fee charged, the receipt id and the new next deadline - with "View in vault" and "Done".
+- **Deal visible before commitment:** the filing dialog shows the fee (with the minimum and cap range), the deadline and the 10% late penalty that applies if filed after it, before the player confirms; the annual fee is labelled an estimate until the receipt settles it.
 
 ## Progression and unlocks
 
@@ -84,6 +89,8 @@ You are the farmer with the binder. The inspector is coming, and you have every 
 - Money and dates are tabular and written out.
 - The vault is a keyboard-navigable table with a caption.
 - Reduced motion stops the meter animation.
+- Keyboard path: the compliance card opens the MMP panel with focus on the status chip, the vault is a table reachable by arrow keys, and the filing dialog closes on Escape with a discard guard that keeps the draft.
+- At 360 px the status chip, the AU meter, the fee panel and the deadline calendar stack in one column with no horizontal overflow, filing and payment buttons stay at least 44 px, and the vault table scrolls inside its own region rather than pushing the page wide; the meter's accessible name includes the AU count and the 500 threshold.
 
 ## Player mental model and learnability
 
@@ -99,6 +106,9 @@ You are the farmer with the binder. The inspector is coming, and you have every 
 - **Misreading the annual fee as fixed** - prevention: the fee panel shows the minimum, the cap and the scaling note; recovery: the receipt itemizes what was charged.
 - **Missing a deadline** - prevention: the deadline calendar lists filing, update and fee dates with days remaining; recovery: a late filing shows the 10% penalty and "File now".
 - **Losing a document** - prevention: every filing and payment leaves a receipt in the vault; recovery: a missing record offers "Search the vault" or "Request a copy".
+- **An estimated annual fee read as settled** - prevention: the fee panel marks the annual fee as an estimate with its minimum and cap, and only the receipt shows the charged amount; recovery: the receipt itemizes what was charged.
+- **A missing document read as zero fee** - prevention: a year with no record reads "no record filed" rather than "$0", so absence is stated; recovery: the year row links to the filing action.
+- **A filing dialog that traps the player** - prevention: Escape closes it, the draft survives a discard guard, and focus returns to the compliance card; recovery: "Resume draft" on the card.
 
 ## Emotional experience and pacing
 
@@ -129,6 +139,10 @@ You are the farmer with the binder. The inspector is coming, and you have every 
 - [ ] A missed deadline produces a specific penalty and a next action.
 - [ ] Five-year record retention is visible per document.
 - [ ] A construction-review notice has a filing action, not just a warning.
+- [ ] No raw tool name, receipt id or storage id appears on the status card or the filing form; ids live only in the vault's detail.
+- [ ] The filing fee, its min-max range and the late penalty are shown before filing, and the annual fee is labelled an estimate until the receipt settles it.
+- [ ] Filing and paying each end in an in-dialog receipt with the fee charged and the next deadline.
+- [ ] The 360 px panel stacks with no horizontal overflow and the vault table stays inside its own scroll region.
 
 ## Core dependencies (out of scope)
 

@@ -41,6 +41,8 @@ Three days of rain and the low field is a mirror. You can see the pond line from
 | Write off | Flood card > Write off | Field | Records abandonment and its loss |
 | Review the flood panel | Season recap | - | Ponded days, replant outcomes, drainage spend |
 
+- **Replant or write-off dialog controls:** the field is a named label; the crop is a picker and the seed rate a bounded number (seeds/ac, default = the original rate); the write-off side has an insurance checkbox, and neither column is preselected as the answer - the comparison itself is the control.
+
 ## Screens and panels
 
 - **Pond card:** a water-depth gauge in mm with the pond line on the field thumbnail, days underwater, crop stage, and a tolerance band ("drowning risk rising").
@@ -56,6 +58,8 @@ Three days of rain and the low field is a mirror. You can see the pond line from
 - **After commitment:** a journal line such as "North 40 ponded 4 days at 52 mm. Tiles removed 18 mm/day. Stand 62% drowned. Replant booked." and the queue updating.
 - **Warnings:** pond depth above the crop's tolerance, a work order blocked by water, and a flood incident escalating overnight - each with the field and the number.
 - **Never hide:** the write-off loss, the replant cost, or the fact that waiting has a window cost too.
+
+- **In-dialog receipt:** whichever path is confirmed, the receipt restates pond depth at the decision, the cost, the expected stand or the loss, and the field's next state, with "plan the drainage" as the follow-up instead of a toast that vanishes.
 
 ## Progression and unlocks
 
@@ -83,6 +87,9 @@ Three days of rain and the low field is a mirror. You can see the pond line from
 - Reduced motion: the water animation is replaced by a static gauge; the incident card has no flashing.
 - Plain copy: "trafficability" is explained as "can a machine safely cross the field", and "tile drainage" as "underground pipes that carry water away".
 
+- At 360 px the replant and write-off columns stack, with the comparison summary kept above them; the dialog's actions sit in a sticky footer with 44 px targets.
+- Axe clean with the incident card and the decision dialog open; the pond gauge's accessible name includes the depth ("52 mm ponded"), and "not tiled" is text, not an empty gauge.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows water pools in low ground, that drains move it, and that crops can drown.
@@ -97,6 +104,9 @@ Three days of rain and the low field is a mirror. You can see the pond line from
 - **The reopen estimate is read as a promise** - prevention: it is labelled an estimate with a range when available; recovery: the drainage card shows the actual reopen day.
 - **The write-off loss is buried** - prevention: the write-off column shows the loss and what is freed; recovery: the journal keeps the record.
 - **Trust risk:** pond depth can look exact while the drainage estimate is a model - prevention: depth is tagged settled or estimated, and an unavailable reopen estimate is stated in words.
+
+- **A disabled Replant with an invisible reason** - prevention: while the field is ponded the button stays visible with "still ponded - reopen est. 3 days"; recovery: the dialog offers the drainage work order instead.
+- **A missing reopen estimate read as "today"** - prevention: "reopen estimate unavailable" is stated, never a blank that implies now; recovery: the drainage card keeps the drained rate visible.
 
 ## Emotional experience and pacing
 
@@ -127,6 +137,12 @@ Three days of rain and the low field is a mirror. You can see the pond line from
 - [ ] A flood incident exposes response options with their effects and costs.
 - [ ] Replant and write-off are compared with cost, window and expected stand before confirming.
 - [ ] Any pond or reopen value the engine does not publish shows an honest unavailable state.
+
+- [ ] No raw tool name, JSON or field id appears on the Water tab or decision dialog; field, machine and operator are named.
+- [ ] Pond depth is mm, costs are in the farm's currency, and the reopen day is marked "est." or "unavailable".
+- [ ] The replant vs write-off dialog shows both paths' cost, window and expected stand before Confirm, and ends in a receipt.
+- [ ] A disabled Replant explains itself, and Escape closes the dialog back to the pond card.
+- [ ] A test names the behaviour: rain pauses an order, a drainage task reopens the field, and the recap keeps the write-off loss.
 
 ## Core dependencies (out of scope)
 

@@ -4,7 +4,7 @@
 
 ## Verdict
 
-**Partially supported** - a culvert is a real asset with a 120-day inspection clock, lane-access and drainage service effects, flood protection and NAV pricing, but the dashboard shows it only as a generic drainage row: no lane chip, no flood warning, no protection action, no repair path and no storm receipt.
+Partially supported - the engine registers culverts as a 120-day infrastructure asset with a condition-derived service factor for both field access and drainage, capped and de-duplicated storm/flood damage, a priced flood-protection action and one NAV authority, and the Water & Energy desk shows a culvert row and a blocked banner, but the crossing is mislabelled as a ditch in the watch list, has no lane chip, no flood-exposure chip, no protection action or receipt, and no AI watchlist.
 
 ## What the prompt asks for
 
@@ -13,79 +13,87 @@
 - Make flood damage feel fair: capped, explained and preventable with a priced protection action.
 - Let a student repair through a construct work order and see the water go down and the lane reopen.
 - Keep the asset in NAV honestly: a failed culvert costs value once, and repair restores it.
-- Guided Farm: a `Drainage and crossings` group with an `Inspect in N days` row, condition, a `Lane` service chip, a pinned banner for a blocked lane or field, and `Protect assets` on storm warnings.
-- Manual: an asset picker with inspect, repair, construct and protect actions, plus a service-effects panel listing the lane and fields served.
-- AI cockpit: an Infrastructure watchlist row per culvert with condition, due day, flood exposure, the model's calls and the resulting notices.
-- Screens: culvert card, inspection sheet, storm warning card, repair sheet, receipts, Records > Infrastructure and an empty state.
-- Feedback: risk and cost before inspection, a named failure notice, `Protected - damage reduced` or capped damage, one repair cost, and no silent NAV writes.
+- Guided Farm: a `Buildings & works` card with a `Drainage and crossings` group, a `Culvert C-1` row with `Inspect in N days`, condition and a `Lane` service chip, a pinned banner for a blocked lane or field, and `Protect assets` on storm warnings.
+- Manual: an `Infrastructure` asset picker with inspect, repair, construct and protect actions plus a service-effects panel listing the lane and fields served.
+- AI cockpit: an `Infrastructure watchlist` row per culvert with condition, due day, flood exposure, the model's calls and the resulting notices.
+- A culvert card with id, condition ring, due day, overdue, status, `Serves: Lane north, Field 3`, last inspected and a flood-exposure chip.
+- A storm warning card with event name, expected window, exposed assets, protection price and the damage cap, shown before the event.
+- Receipts for flood damage with the cap, inspection, failure notice, repair complete and NAV delta; `Protected - damage reduced` with the covered ids.
+- Warnings: `Storm coming`, `Overdue`, `Lane blocked`, `Condition low`.
+- Failure recovery for overdue, lane blocked, not enough cash, no machine, duplicate flood damage and a pledged asset; a rejected action changes nothing.
+- Accessibility: condition and status as words plus numbers plus colour, a game-day flood countdown, service chips with a list alternative, keyboard path, units, reduced motion, 360 px, axe-clean protection that names its price.
 
 ## Current UX support
 
+Legend: yes = the surface does the job today; partial = something adjacent exists but the player-facing job is not done; no = nothing in the dashboard does it.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Culvert shown with id, condition, due day, status | partial | partial | no | the Drainage card lists every asset whose kind matches `ditch\|culvert\|drain\|tile\|outlet\|entrance\|lane` with a gauge, `failed` badge and due day (`water-desk.tsx:366-373`, `water-desk.tsx:1169-1210`) |
-| Lane service chip and field list | no | partial | no | `infrastructureFieldGate` returns failed ids and kinds (`infrastructure-service.ts:319-360`); `assetWatch` for a culvert is `kind: ditch` with `affects: field_access, drainage` (`observe-views.ts:1947-1985`); neither is rendered |
-| Drainage effect visible | partial | partial | no | `get_drainage_status` reports per-field `infrastructureServiceFactor` and blowout probability (`registry/infrastructure.ts:915-985`); the Drainage card shows only asset condition, not the field effect |
-| 120-day inspection rhythm taught | no | no | no | `infrastructureDueDay('culvert') = 120` (`infrastructure-service.ts:51-53`); no tutorial or hint mentions it |
-| `Inspect` action | no | partial | no | `inspect_infrastructure_asset` (`registry/infrastructure.ts:234-273`); risk is condition plus overdue driven (`infrastructure-assets.ts:915-930`) |
-| `Repair` through a construct work order | no | partial | no | `repair_infrastructure_asset` accepts a completed construct order id (`registry/infrastructure.ts:274-390`); construct gain is 10% (`infrastructure-assets.ts:110`) |
-| Flood protection as a priced choice | no | no | no | `protect_flood_assets` charges $250 outside a flood window (`registry/infrastructure.ts:818-915`, `infrastructure-assets.ts:157`); `floodProtected` stamps exist on the asset (`infrastructure-assets.ts:203-208`, `infrastructure-assets.ts:1680-1720`) |
-| Damage capped and explained | no | no | no | caps exist (`infrastructure-assets.ts:122-128`); no receipt or warning reaches the UI |
-| NAV moves once and recovers | no | no | no | `infrastructureAssetNavCents` (`infrastructure-service.ts:378-400`); no UI line |
-| Records > Infrastructure table | partial | partial | no | assets appear as generic records and in the Drainage card (`water-desk.tsx:1143-1214`); no dedicated table with history |
-| Inbox reminder and Deadline wall item | no | no | no | no culvert due-day deadline is produced (`observe-alerts.ts:517-680`); the `lane_culvert_check` chore exists (`task-assignments.ts:146-149`) but is not linked |
-| Cockpit watchlist row and replay | no | no | partial | `AIScreen.tsx:167-213` log text; decision trace only on the run detail page (`RunDetail.tsx:553`) |
-
-Legend: yes = the mode has a working surface today; partial = reachable but missing the decision-critical piece; no = absent.
+| Hidden asset with condition, 120-day clock, status | partial | partial | no | A culvert row shows a gauge and due day (`water-desk.tsx:1932-1973`); due day is 120 (`infrastructure-service.ts:51-52`); the projection has no overdue days, status word or last inspected (`observe-views.ts:2861-2874`) |
+| Two consequences in one card: lane and drainage | partial | partial | no | The watch row maps a culvert to the `ditch` kind, so its chips read `Field access` and `Drainage` and never `Lane` (`observe-views.ts:2421-2437`, `:2449-2460`, `water-desk.tsx:2081-2091`) |
+| Flood damage capped, explained, preventable | partial | partial | no | Damage is capped and per-event-stamped (`infrastructure-assets.ts:112-131`, `:1330-1435`); `protect_flood_assets` exists with a published price (`registry/infrastructure.ts:844-954`, `:157`) but no desk shows it |
+| Protection priced before the event | no | partial | no | The tool prices sandbagging at $250 outside a flood window and $0 inside it (`registry/infrastructure.ts:894-950`); the card never offers it |
+| Repair through a construct work order, lane reopens | partial | partial | no | Direct cash repair (`registry/infrastructure.ts:300-416`); construct only through the generic work order (`registry-work-orders.ts:414-436`); the banner clears when the asset is repaired |
+| NAV once on failure, restored on repair | no | partial | no | NAV follows condition through one authority (`infrastructure-service.ts:346-359`); no receipt shows the NAV delta |
+| Service-effects panel: lane and fields served | partial | partial | no | Generic affect chips only (`water-desk.tsx:2081-2091`); assets carry no `fieldId` in the projection (`observe-views.ts:2861-2874`) |
+| Storm warning card with price and cap | no | no | no | Weather is a strip (`weather-strip.tsx`); no infrastructure exposure card exists |
+| Receipts (flood, inspection, failure, repair, NAV) | partial | partial | no | The action receipt stage shows tool details (`action-dialog.tsx:883-981`); the desk keeps no receipt |
+| Records > Infrastructure | partial | no | no | Generic record list (`office-dialog.tsx:803-862`); no crossing status or history |
+| AI watchlist per culvert | no | no | no | `assetWatch` is in the observation (`observe-views.ts:2818`); the cockpit only streams logs (`AIScreen.tsx:792-803`) |
 
 ## Gaps
 
-- The culvert renders as a bare asset row: the card does not say `Serves: Lane north, Field 3`, has no lane chip, no flood-exposure chip and no `Why?` note (`water-desk.tsx:1169-1210`).
-- `assetWatch` already projects a culvert as `kind: ditch` with both `field_access` and `drainage` affects (`observe-views.ts:1947-1985`, `observe-views.ts:2124-2148`), but the desk never reads it; worse, grouping by `kind` would file culverts under ditches, so a watchlist needs `assetId`/asset kind rather than the watch kind alone.
-- No inspect, repair, construct or protect buttons: the action catalog has no infrastructure entries, and the water desk quick actions only filter catalog actions (`water-desk.tsx:26-27`, `water-desk.tsx:1313-1330`).
-- Storm exposure is invisible: there is no frontend surface for a flood or storm warning at all, so the player cannot choose to protect before the event even though `protect_flood_assets` is priced and `floodProtected` is persisted.
-- No damage receipt with the cap, the protected reduction and the NAV delta; the journal shows only generic turn results (`journal-panel.tsx:135-279`).
-- The lane block is never connected to the field: a failed culvert pauses work through the gate (`infrastructure-service.ts:319-360`), but no banner names the lane and offers `Repair` or `Use another route`.
-- There is no reminder for the 120-day due day in the Inbox or on the Deadline wall; `observe-alerts.ts:517-680` has no infrastructure loop.
-- The `maintenanceDue` infrastructure check (`shop.ts:271-283`) uses a raw `dueDay < day` comparison that ignores the year, disagreeing with `infrastructureOverdueDays` (`infrastructure-service.ts:103-121`).
-- The empty state (`water-desk.tsx:1146-1149`) does not explain what a culvert does; the glossary has no `culvert`, `crossing`, `service factor` or `flood protection` entry; `explainCode` has no `INSPECTION_DEFECT` copy (`language.ts:47-57`).
+- The crossing is mislabelled: `ASSET_WATCH_KIND_BY_INFRASTRUCTURE_KIND` maps `culvert` to `ditch` (`observe-views.ts:2421-2437`), so the watch row renders a `Ditch` badge with a culvert id and ditch affects, and the player cannot tell a crossing from an open channel.
+- No lane service is ever named. The prompt's `Lane` chip has no source: the affects table has a `lane` kind that yields `field_access` (`observe-views.ts:2456`), but a culvert never resolves to it.
+- Flood exposure is invisible even though it is projected: assets publish `floodProtected`, `floodProtectedThroughDay` and `floodProtectedYearIndex` (`observe-views.ts:2861-2874`), and the desk reads none of them (`water-desk.tsx:1937-1956`).
+- There is no storm warning card and no protection action on the card; `protect_flood_assets` is buried in the tool index, and its two prices ($250 sandbagging, free during a flood window) plus the damage cap are never shown before the event (`registry/infrastructure.ts:894-950`, `infrastructure-assets.ts:125-128`).
+- No protection receipt: the tool returns protected machine, structure and infrastructure ids (`registry/infrastructure.ts:941-951`), but the desk shows nothing.
+- No flood/storm damage receipt: exposure damage is applied at Night with one cap and a per-event stamp (`infrastructure-assets.ts:124-131`, `:1330-1435`), and the desk shows no condition lost or NAV change.
+- The blocked banner treats a culvert like any asset: it says `Field access is blocked - culvert C-1 has failed` (`water-desk.tsx:1998-2004`) without naming the lane or the fields it drains, and without offering `Use another route`.
+- The per-field drainage table (`water-desk.tsx:1770-1907`) reports tile, ponded depth and outlet state, but nothing ties a ponded field to a failed culvert.
+- A healthy culvert has no inspect entry: the watch row's enabling tool is `get_infrastructure_status` until overdue (`observe-views.ts:2615-2622`).
+- Repair is a cash button that jumps condition to 100 (`registry/infrastructure.ts:300-416`); the crewed construct path has no culvert-specific framing, and no `days of access restored` is shown.
+- The empty state cannot be implemented as written: the Shop does not sell culverts, and registration is `register_infrastructure_asset` at a published cost (`registry/infrastructure.ts:137-258`).
+- No status word, sparkline or `last inspected` is available from the projection (`observe-views.ts:2861-2874`), although the state stores them (`infrastructure-assets.ts:181-212`).
 
 ## Proposed UX
 
-- **Farm board > `Buildings & works` > `Drainage and crossings`:** a `Culvert C-1` row with a condition ring and number, a status word (`Due in 18 days`, `Overdue`, `Failed`), a `Lane` chip and a `Drains Field 3` chip.
-- **Culvert card:** id, condition ring, due day and countdown, status pill, `Serves: Lane north, Field 3`, last inspected, flood-exposure chip (`Flood risk: high tonight`), repair cost estimate, and a `Why?` note per service.
-- **Inspection sheet:** cost, crew hours, risk band, and one sentence - "A failed culvert can hold water on the field and close the lane." - then `Inspect`.
-- **Storm warning card:** event name, expected window, exposed asset ids, `Protect` price and the damage cap, with the choice made before the event.
-- **Repair sheet:** machine and crew, days, cost, condition after, and the service restored (`Lane north reopens`, `Field 3 drainage +X%`).
-- **Receipts:** flood damage with the cap, `Protected - damage reduced`, inspection result, failure notice, repair complete, NAV delta - one card each.
-- **Blocked banner:** `Lane north is blocked - culvert C-1 failed.` with `Repair`, `Inspect` and `Use another route` (only when a route exists).
-- **Records > Infrastructure:** all crossings with status, condition, due day and history.
-- **Empty state:** "No culvert yet. A culvert carries water under a lane. Add one to improve drainage and keep access open."
-- **Manual:** an asset picker filtered to crossings, `Inspect`, `Repair`, `Construct` and `Protect from flood` as separate verbs, and a read-only service panel listing lane and fields.
-- **AI cockpit:** a watchlist row per culvert with asset id, condition, due day, flood exposure, service state, the model's calls and the notices produced; group by asset kind, not by watch kind.
+- **Crossings card** in the Water & Energy desk, above the generic drainage list: one row per culvert - `C-1 · serves Lane north · Field 3 · condition 71% (Fair) · due day 84 · in 22 days · flood exposure High`.
+- **Row chips**: `Lane` and `Drainage` as separate text chips with icons, plus a `Protected through day N` chip when protection is active; a failed row leads with `Lane blocked`.
+- **Inspect sheet**: risk band from condition and overdue days, `No cash cost`, and what a failure would mean (`lane blocked, drainage -45%, NAV write-down`).
+- **Protect sheet** from the row and from a storm warning: exposed assets with their ids, the sandbag price (or `No charge during a flood watch`), the damage cap, and a confirm that lists exactly what is covered; the receipt returns `Protected - damage reduced` with the ids.
+- **Storm receipt**: event name, condition lost per asset, the cap applied, and one NAV line; read-only after the fact.
+- **Repair sheet**: construct work order first (machine, crew, days, cost, condition after), direct repair as a fallback, and `Lane and drainage restored`.
+- **Blocked banner**: `Lane north is blocked - culvert C-1 has failed.` with `Repair culvert`, `Inspect` and `Use another route` when one exists.
+- **Records > Infrastructure**: a crossings table with kind, id, condition, due day, status, flood protection and last action.
+- **AI cockpit**: a watchlist row per crossing with condition, due, flood exposure, service state and the model's calls.
+
+Primary flow: the player sees `C-1 · 120-day inspection due` and a `Lane` chip → opens the card and reads condition and the fields it drains → `Inspect` shows the risk → a storm warning appears with exposed ids and a price → `Protect` shows the price and cap → the storm passes and the receipt shows damage and cap → `Repair` starts a construct job → completion reopens the lane, improves the drainage chip and recovers the NAV line.
 
 ## Data and server needs
 
-- Render `assetWatch` rows keyed by `assetId` with the underlying asset kind; for a culvert the watch kind is `ditch`, so the UI must not use it as the display kind (`observe-views.ts:1947-1963`).
-- Extend the asset slice with `lastInspectedDay`, `overdueDays`, `daysUntilDue`, `repairCostCents`, `serviceFactor`, `fieldGate` and `floodProtectedThroughDay` from `get_infrastructure_status` (`registry/infrastructure.ts:391-440`).
-- Project the flood/storm exposure (event id, window, exposed asset ids, protection price, cap) so the storm card is honest; protection and damage are already engine-owned (`infrastructure-assets.ts:122-131`, `infrastructure-assets.ts:1680-1720`).
-- Surface `get_drainage_status` field rows (effective drainage, service factor, blowout probability) in the water desk rather than a raw tool call (`registry/infrastructure.ts:915-985`).
-- Push culvert due days into the named deadline list with `inspect_infrastructure_asset` as the enabling tool (`observe-alerts.ts:517-680`).
-- Add catalog actions `infrastructure-inspect`, `infrastructure-repair`, `infrastructure-construct` and `protect-flood-assets` with property keys the ActionDialog can prefill.
-- Expose the NAV basis and write-down step so the receipt matches scoring (`infrastructure-service.ts:378-400`).
+- Project the lane and field ids served by each crossing, plus `overdueDays`, `daysUntilDue`, `lastInspectedDay`, `repairCostCents` and the service factor (`observe-views.ts:2861-2874`; the state and status tool already hold them: `infrastructure-assets.ts:181-212`, `registry/infrastructure.ts:417-473`).
+- Fix or rename the culvert watch kind so the UI can say `Culvert` and `Lane` (`observe-views.ts:2421-2437`).
+- Publish a storm exposure slice: event id and window, exposed asset ids, protection price, damage cap and protected-through day, from `protectAssetsFromFlood` and the weather damage path (`infrastructure-assets.ts:1691-1760`, `:1330-1435`).
+- Publish per-asset NAV and its delta on damage and repair (`infrastructure-service.ts:346-359`).
+- Add a flood-protection receipt (covered ids, price, damage reduced) to the tool result and keep it on the desk.
+- Add `language.ts` copy for `NO_FLOOD`, `UNKNOWN_ASSET` protection and `INSUFFICIENT_CASH`.
+- Add a deadline entry for the 120-day inspection (`observe-views.ts:5131-5144`).
 
 ## Accessibility
 
-- Condition and status are a number, a word and a shape, never colour alone; the ring exposes an `aria-valuetext`.
-- The flood warning uses a countdown in game days, not a real-time flash.
-- Service chips have text and a list alternative (`Lane north: blocked`, `Field 3: drainage 62%`).
-- Keyboard path card → inspect/repair sheet → confirm with focus return; `Escape` cancels without spending cash.
-- Amounts use separators and units; `culvert` is explained in one sentence in the card and the glossary.
-- Reduced motion keeps the card update readable and instant.
+- Condition and status appear as a number, a word and the gauge shape, never colour alone (`water-desk.tsx:1958-1970`).
+- The flood warning uses a game-day countdown, not a real-time flash, and the storm card states the window in days.
+- Service chips carry text and have a list alternative in the service panel.
+- The keyboard path row → protect sheet → confirm returns focus to the row; Escape keeps a discard guard (`action-dialog.tsx:215-235`).
+- Amounts keep separators and units; `culvert` has a one-sentence glossary entry (`glossary.ts:503-507`).
+- Reduced motion keeps the card update readable; protection chips appear instantly.
+- At 360 px the crossing card and storm warning stack with no horizontal scroll; `Protect`, `Inspect` and `Repair` keep 44 px targets.
+- Axe must be clean on the card and the storm warning, and the protection button names its price (`Protect assets - $250`).
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows water crosses under roads and that a lane carries machines.
+- **Prerequisites:** water crosses under roads, and a lane carries machines.
 - **Likely misconception:** the culvert is invisible, so it is unimportant. One card must show both lane access and drainage; the service chips are the visible face of a hidden asset.
 - **First success:** inspect one culvert before its 120-day due day, then protect it before a storm.
 - **Teaching order:** what a culvert does, condition and due day, inspect, lane and field effects, flood protection, repair.
@@ -94,9 +102,11 @@ Legend: yes = the mode has a working surface today; partial = reachable but miss
 ## Usability risks
 
 - **Skipping the inspection** - prevention: the due-day chip and the storm-window warning sit on the card; recovery: `Culvert overdue` explains the risk and offers `Inspect`.
-- **Ignoring the flood warning** - prevention: the storm card lists exposed assets, the protection price and the damage cap before the event; recovery: unprotected damage is applied up to the cap and explained.
-- **Blocked lane with no route** - prevention: the failure banner names the lane and field; recovery: `Repair` or `Use another route` when one exists.
-- **Trust risk: duplicate storm damage** - prevention: the damage receipt is read-only once applied; recovery: the journal shows the single NAV change.
+- **Ignoring the flood warning** - prevention: the storm card lists exposed assets, the protection price and the damage cap before the event; recovery: unprotected damage is applied up to the cap and explained in a receipt.
+- **A blocked lane with no route** - prevention: the failure banner names the lane and field; recovery: `Repair` or `Use another route` if one exists.
+- **Duplicate storm damage** - prevention: the damage receipt is read-only once applied and stamped per event (`infrastructure-assets.ts:1392`); recovery: the journal shows the single NAV change.
+- **A disabled `Protect` with no visible reason** - prevention: when cash is short the button says `Not enough cash ($X short)` instead of going silent; recovery: the card offers `Sell grain` or protecting only the highest-exposure asset.
+- **A missing flood cap read as unlimited** - prevention: an absent cap shows `Not published` and the receipt never invents one; recovery: the journal shows the single NAV change with its source.
 
 ## Emotional experience and pacing
 
@@ -110,7 +120,7 @@ Legend: yes = the mode has a working surface today; partial = reachable but miss
 - **Inspection** (level 2): the condition ring updates and the lane chip refreshes; reduced motion: instant; sound: none.
 - **Storm protection** (level 1): protected asset chips lock in before the event; reduced motion: same; sound: none.
 - **Storm receipt** (level 2): damage and cap appear in one card; reduced motion: static receipt; sound: none.
-- **Lane reopens** (level 3, milestone): the blocked banner clears and the queued work starts; reduced motion: final state; sound: none.
+- **Lane reopens** (level 3): the blocked banner clears and the queued work starts; reduced motion: final state; sound: none.
 
 ## Open questions
 
@@ -122,35 +132,23 @@ Legend: yes = the mode has a working surface today; partial = reachable but miss
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and can be inspected.
+- [x] The result is visible in the journal/inbox and can be inspected - notices and ledger lines exist.
 - [ ] A student can explain what a culvert does and why the 120-day inspection matters.
 - [ ] The card shows both lane and drainage effects.
 - [ ] Flood protection is a real, priced choice shown before the storm.
 - [ ] Damage is capped and explained, and NAV moves once.
 - [ ] Repair reopens the lane and restores service.
 - [ ] A failed asset never silently blocks work.
+- [ ] The storm card lists exposed assets, the protection price and the damage cap before the event.
+- [ ] Inspection and repair show cost, days and condition after before confirm.
+- [ ] A missing cap, price or condition reads `Not published`, never zero or unlimited.
+- [ ] Protected and unprotected damage both produce one receipt with the cap applied.
+- [ ] A test names the behaviour: protection recorded before a storm reduces damage and NAV moves once - protection is engine-tested (`tests/unit/asset-fixes-infrastructure.test.ts:120`), but no UI path exists.
 
 ## Core dependencies (out of scope)
 
-- The service effects on lane access and drainage are engine-owned (`infrastructure-service.ts:210-360`).
-- An assets array in the observation view is needed for the watchlist (`observe-views.ts:2079-2230`).
-- Weather events must target infrastructure assets and respect the protection action (`infrastructure-assets.ts:1308-1720`).
-- The damage caps and NAV pricing must come from one engine authority (`infrastructure-service.ts:378-400`).
-- Inspection risk and seeded outcomes are engine rules (`infrastructure-assets.ts:915-930`).
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-09-automation-infrastructure-energy.md`):
-  - infrastructure watch
-- **Still open** (this report's own Gaps):
-  - The culvert renders as a bare asset row: the card does not say `Serves: Lane north, Field 3`, has no lane chip, no flood-exposure chip and no `Why?` note (`water-desk.tsx:1169-1210`). - still open
-  - `assetWatch` already projects a culvert as `kind: ditch` with both `field_access` and `drainage` affects (`observe-views.ts:1947-1985`, `observe-views.ts:2124-2148`), but the desk never reads it; worse, grouping by `kind` would file culverts under ditches, so a watchlist needs `assetId`/asset kind rather than the watch kind alone. - still open
-  - No inspect, repair, construct or protect buttons: the action catalog has no infrastructure entries, and the water desk quick actions only filter catalog actions (`water-desk.tsx:26-27`, `water-desk.tsx:1313-1330`). - still open
-  - Storm exposure is invisible: there is no frontend surface for a flood or storm warning at all, so the player cannot choose to protect before the event even though `protect_flood_assets` is priced and `floodProtected` is persisted. - still open
-  - No damage receipt with the cap, the protected reduction and the NAV delta; the journal shows only generic turn results (`journal-panel.tsx:135-279`). - still open
-  - The lane block is never connected to the field: a failed culvert pauses work through the gate (`infrastructure-service.ts:319-360`), but no banner names the lane and offers `Repair` or `Use another route`. - still open
-  - There is no reminder for the 120-day due day in the Inbox or on the Deadline wall; `observe-alerts.ts:517-680` has no infrastructure loop. - still open
-  - The `maintenanceDue` infrastructure check (`shop.ts:271-283`) uses a raw `dueDay < day` comparison that ignores the year, disagreeing with `infrastructureOverdueDays` (`infrastructure-service.ts:103-121`). - still open
-  - The empty state (`water-desk.tsx:1146-1149`) does not explain what a culvert does; the glossary has no `culvert`, `crossing`, `service factor` or `flood protection` entry; `explainCode` has no `INSPECTION_DEFECT` copy (`language.ts:47-57`). - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- The service effects on lane access and drainage are engine-owned (`infrastructure-service.ts:124-152`, `:319-344`).
+- An assets array with field and lane mapping in the observation is needed for the watchlist (`observe-views.ts:2861-2874`).
+- Weather events must target infrastructure assets and respect the protection action (`infrastructure-assets.ts:1330-1435`, `:1691-1760`).
+- The damage caps and NAV pricing must come from one engine authority (`infrastructure-assets.ts:121-131`, `infrastructure-service.ts:346-359`).
+- Inspection risk and seeded outcomes are engine rules (`infrastructure-assets.ts:913-970`).

@@ -46,6 +46,9 @@ Dry beans are the crop with a handshake premium and a short fuse: mature pods st
 | Sell | Market > Sell | Lot, outlet | Applies splits, foreign material, moisture and DON gates |
 | Divert to feed | Market > Sell | Lot, outlet | Removes a sample lot at feed value |
 
+- **Control specifics:** dryer air temperature is a bounded number (°C, hard maximum 35, step 1, default 34) with the heat-damage risk updating as it moves; aeration hours are bounded per day with a default; bin lot, dryer and outlet are pickers.
+- **Bounds, units and defaults:** batch size is bounded by the lot and dryer capacity; recondition days are bounded by the safe window; every number shows its unit (°C, h, %, bu, ¢/bu).
+
 ## Screens and panels
 
 - **Field header:** stage, GDD to 1,100 at the 10/30 base, stand, pod count, moisture, disease pressure.
@@ -64,6 +67,8 @@ Dry beans are the crop with a handshake premium and a short fuse: mature pods st
 - **Warnings:** shatter deadline, frost risk at pod fill, wet harvest, dryer above 35 °C, bin heating, Sclerotinia pressure, sample-grade risk.
 - **Never hide:** a heat-damage discount, a sample-grade refusal, a Sclerotinia loss or a partial reconditioning.
 - **Estimates:** projected shatter and drydown are estimates; the settled ticket is not.
+- **Deal before commitment:** the dryer dialog shows the batch moisture, the air temperature against 35 °C, hours x fuel cost and cash before → after with the expected moisture drop; the sale dialog itemises splits, foreign material, moisture and DON before Confirm.
+- **In-dialog receipt:** the dryer, harvest and sale dialogs keep a receipt - final moisture, heat-damage %, shrink charged, the grade sheet - with "Do another".
 
 ## Progression and unlocks
 
@@ -93,6 +98,7 @@ Dry beans are the crop with a handshake premium and a short fuse: mature pods st
 - Numbers in %, °C, bu/ac, lb and ¢/bu, tabular; the dryer limit is always shown with its unit.
 - Reduced motion freezes the pod-shatter animation; sound is opt-in.
 - Plain copy for Sclerotinia, splits, foreign material and sample grade, with first-use tooltips.
+- **Mobile and a11y gates:** the field page, dryer panel and buyer gate fit 360 px without horizontal overflow; the dryer dial is keyboard-adjustable with arrow keys and 44 px targets; axe reports no serious or critical violations with the dryer dialog open; the dial's accessible name carries the unit and maximum ("Dryer air temperature, degrees Celsius, maximum 35").
 
 ## Player mental model and learnability
 
@@ -108,6 +114,8 @@ Dry beans are the crop with a handshake premium and a short fuse: mature pods st
 - **The dryer is set too hot** - prevention: the dial has a hard 35 °C maximum with a warning at the edge; recovery: lower it, and the heat-damage discount stays visible.
 - **Sclerotinia seems random** - prevention: the rotation note names the sunflower predecessor; recovery: the history shows the pressure chain.
 - **A sample lot is shopped to another buyer** - prevention: every outlet reads the same DON and grade truth; recovery: the ticket shows the same result.
+- **The 35 °C cap looks like an arbitrary disabled value** - prevention: the dial marks the cap and the heat-damage line says what happens above it; recovery: the receipt shows the damage the over-temperature run caused.
+- **An untested DON value reads as zero** - prevention: the buyer gate shows "DON not tested" with the test action; recovery: the grade sheet prints the result once tested.
 
 ## Emotional experience and pacing
 
@@ -138,6 +146,11 @@ Dry beans are the crop with a handshake premium and a short fuse: mature pods st
 - [ ] The dryer's 35 °C limit is enforced and heat damage is itemised.
 - [ ] Sclerotinia pressure from the sunflower predecessor is visible.
 - [ ] Every outlet consumes the same moisture, splits, foreign-material and DON truth.
+- [ ] The dryer temperature is bounded at 35 °C, unit-labelled, defaulted, and its heat-damage risk updates live.
+- [ ] Review is blocked with a local message above 35 °C rather than silently clamping the value.
+- [ ] An untested DON value reads "not tested", never 0.
+- [ ] The dryer receipt shows final moisture, shrink and heat damage together.
+- [ ] The dryer panel at 360 px has no horizontal overflow and no serious or critical axe violations.
 
 ## Core dependencies (out of scope)
 

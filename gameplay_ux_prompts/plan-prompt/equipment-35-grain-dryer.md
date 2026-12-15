@@ -43,6 +43,10 @@ You are the one who turns a wet, fragile harvest into grain that will keep. The 
 | Repair | Dryer detail → Repair | Quote | Restored condition; fault cleared |
 | Lay up / sell | Dryer detail | Shed / sale type | Stored or disposed |
 
+- **Control specificity:** Plan batch pairs a lot picker (each showing wet bushels and moisture) with a target-moisture stepper bounded to the crop's safe band and a temperature slider that marks "damage begins"; the destination is a bin picker with free capacity and a moisture check.
+- **Bounds, units, defaults:** target moisture defaults to the safe-storage value, wet bushels default to the lot's full weight, and points removed, hours, fuel and cost update live with units (bu, %, h, gal/L, $).
+- **Picker over id:** lot, destination bin and dryer controller are chosen by name with their state; no lot or bin id is typed.
+
 ## Screens and panels
 
 - **Dryer card:** capacity (500 bu/h provisional), fuel rate (0.02 gal/bu/point provisional), calibrated band 0.018-0.022 with a "calibrated / provisional" badge, condition, controller status, current batch.
@@ -63,6 +67,8 @@ You are the one who turns a wet, fragile harvest into grain that will keep. The 
 - **Out of fuel:** "Batch paused - no fuel. Refuel to continue." No grain is claimed dry.
 - **Overheat:** "Temperature too high - heat damage applied to this lot."
 - **Calibration:** an out-of-band rate is labelled clearly, and the UI never silently improves the economics.
+- **In-dialog receipt:** after a batch settles the dialog keeps a receipt - lot, bushels, moisture before/after, fuel used, grade, damage, cost and the commercial comparison - with "Dry another lot" and "Store".
+- **The deal is visible before commitment:** the planner shows hours, fuel, cost and the heat-damage risk at the chosen temperature, with the commercial fee side by side, before Start enables.
 
 ## Progression and unlocks
 
@@ -97,6 +103,8 @@ You are the one who turns a wet, fragile harvest into grain that will keep. The 
 - Damage risk uses text + colour.
 - Reduced motion on gauges.
 - Screen-reader labels for the batch progress.
+- At 360 px the planner fields, temperature slider and comparison bars stack with no horizontal overflow; the moisture gauge keeps a text value.
+- Accessible names match visible content ("Moisture 18.2%, target 13%", "Fuel 144 gal") and axe reports no serious or critical violations with the planner open; slider thumbs and start/stop are 44 px targets.
 
 ## Player mental model and learnability
 
@@ -112,6 +120,8 @@ You are the one who turns a wet, fragile harvest into grain that will keep. The 
 - **Setting the temperature above damage onset** - prevention: the slider marks "damage begins" and the cost preview adds a heat-damage warning; recovery: lower and restart, and the lot card keeps the damage so far.
 - **Storing into a full or unsuitable bin** - prevention: the destination picker checks capacity and moisture and gives a "bin entry blocked" reason; recovery: pick another bin or sell, with the batch paused rather than lost.
 - **Reading a wet lot as dry because the batch was stopped** - prevention: a stopped batch shows an honest partial state; recovery: the moisture gauge and the "not claimed dry" note stay on the lot.
+- **A disabled Start with no reason** - prevention: each unmet precondition (no fuel, full destination, no operator) is named above the button with a shortcut; recovery: the shortcut fixes it without losing the planned batch.
+- **The home-vs-commercial bars read as profit** - prevention: both sides list their assumptions and the comparison is cost-only, not revenue; recovery: the batch report shows actual cost beside the estimate.
 
 ## Emotional experience and pacing
 
@@ -145,6 +155,11 @@ You are the one who turns a wet, fragile harvest into grain that will keep. The 
 - [ ] The fuel ledger line matches the batch report.
 - [ ] Repair and disposal are reachable and settle once.
 - [ ] The AI cockpit can replay the batch decision and its cost.
+- [ ] No raw lot, dryer or bin id appears; the lot and destination are picked with human labels and current state.
+- [ ] Target moisture is bounded to the safe band and defaults to it; wet bushels default from the lot and points, hours, fuel and cost are derived with units.
+- [ ] The heat-damage risk at the chosen temperature is shown in words beside the slider before Start.
+- [ ] The batch ends in an in-dialog receipt with moisture before/after, fuel, grade, damage and the commercial comparison.
+- [ ] A test asserts a stopped batch never marks the lot as dry.
 
 ## Core dependencies (out of scope)
 

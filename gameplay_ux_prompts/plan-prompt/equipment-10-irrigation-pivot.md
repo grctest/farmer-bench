@@ -44,6 +44,8 @@ You own a long steel pivot and one thirsty field. You read the sky and the soil,
 | Hire contractor | Field card > Water > Contractor | Acres, rate | Contractor cost; field still watered; no pivot hours |
 | Sell / auction | Holdings > Pivot > Sell | Private or auction | Proceeds or receivable; NAV updates once |
 
+- Control specificity: the planner's rate is a slider bounded by the pivot's allowed range (mm/pass, min/max/step shown) and duration a whole-hour stepper, both defaulted to the recommended refill; the bound field is a locked chip, never free-text.
+
 ## Screens and panels
 
 - **Pivot asset page:** name, bound field, condition ring, engine hours, service due, install date, calibration status, and a large water-balance chart.
@@ -60,6 +62,8 @@ You own a long steel pivot and one thirsty field. You read the sky and the soil,
 - **Waste is visible:** "The root zone is already full. Most of this water will run off." with the wasted cost shown in the preview.
 - **Deadline pressure:** a countdown chip turns amber at 14 days and red at 3; a missed deadline creates a burst-pipe event card with a repair quote, not a silent loss.
 - **Money:** every amount is a signed ledger line; previews never show a price the ledger will not charge.
+- **Deal before commitment:** the planner footer repeats applied mm, diesel, hours, round cost and cash after next to the expected stress relief, so the cost and the benefit are read together before Confirm; the winterisation panel shows the lay-up fee against the burst-pipe repair quote it avoids.
+- **Receipt in the dialog:** a run ends on a summary stage - mm applied, moisture before/after, stress change, ledger line - with a "Run again" or "Check another field" action; winterisation and repair end on their own receipts with the fee or quote posted.
 
 ## Progression and unlocks
 
@@ -92,6 +96,8 @@ You own a long steel pivot and one thirsty field. You read the sky and the soil,
 - Reduced-motion mode stops sprinkler animation and chart tweening.
 - Numbers use mm, %, hours and currency with thousands separators; deltas are always signed and explained in words.
 - Gauges expose text alternatives ("42% of field capacity") for screen readers.
+- Full keyboard path: the planner's rate slider takes arrows and typed entry, Tab runs field chip, gauge, rate, duration, preview, Confirm; Escape closes the planner back to the field card with focus on the Water action; the winterisation confirm is a separate explicit button, never Enter-to-submit from the checklist.
+- At 360 px the planner and the water-balance chart stack into one column with no horizontal overflow; 44 px targets on the rate slider thumb and Confirm; axe clean for serious/critical violations with the planner and the burst-pipe card open; slider and stepper names include their units (mm, h).
 
 ## Player mental model and learnability
 
@@ -107,6 +113,9 @@ You own a long steel pivot and one thirsty field. You read the sky and the soil,
 - **Missing the winterisation deadline** - prevention: a banner from 14 days before the freeze, amber at 14 and red at 3; recovery: the burst-pipe card carries a repair quote and a "next time" hint.
 - **Assuming the pivot can water any field** - prevention: the planner shows the bound field chip only; recovery: changing the field is an explicit reinstallation flow.
 - **Reading the cost preview as the final bill** - prevention: previews never show a price the ledger will not charge; recovery: every amount appears as a signed ledger line in the pivot log.
+- **A missing moisture reading read as a dry field** - prevention: an unmeasured field says "moisture not measured" and the planner refuses to recommend a rate, instead of drawing the gauge at zero; recovery: check another field or wait for the next reading.
+- **Losing the winterisation banner behind other alerts** - prevention: from 14 days the banner holds a fixed slot on the pivot card and the chip stays until winterised; recovery: the missed-deadline card carries the repair quote and a one-tap winterise for next season.
+- **A planner dialog that traps on mobile** - prevention: Escape and a visible close both return to the field card, focus restored; recovery: cancelling never changes field water or charges diesel.
 
 ## Emotional experience and pacing
 
@@ -139,6 +148,11 @@ You own a long steel pivot and one thirsty field. You read the sky and the soil,
 - [ ] Water applied appears in field moisture and in the ledger exactly once.
 - [ ] The contractor fallback is offered when the pivot is out of service.
 - [ ] A pivot on field A cannot silently water field B; changing the bound field is an explicit reinstallation flow.
+- [ ] No raw tool name, JSON or field id appears in the planner; the field is a labelled chip.
+- [ ] Rate and duration are bounded, unit-labelled (mm, h) and defaulted to the recommended refill.
+- [ ] The deal - applied mm, diesel, hours, round cost, cash after - sits beside the expected stress relief before Confirm, with estimates labelled.
+- [ ] An unmeasured moisture reading is never drawn as a dry field, and a test names that behaviour.
+- [ ] At 360 px the planner has no horizontal overflow and axe is clean with the planner and burst-pipe card open.
 
 ## Core dependencies (out of scope)
 

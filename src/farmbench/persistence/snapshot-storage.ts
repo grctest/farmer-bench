@@ -229,14 +229,24 @@ export function persistLedgerAndEvents(
   }
 }
 
-/** Decodes and verifies one ledger/event row against its stored digest. */
+/** Decodes and verifies one ledger/event row against its stored digest.
+ *
+ * Migration v10 backfills every pre-existing row, so a NULL digest here means
+ * the row lost its hash after migration: treat it as a mismatch, not as
+ * unverified legacy data.
+ */
 function parseHashedRow(
   row: { readonly payload_json: string; readonly row_hash?: string | null },
   label: string,
 ): unknown {
   const decoded = decodeJsonArtifact(row.payload_json, label);
   const stored = row.row_hash ?? null;
-  if (stored === null) return decoded;
+  if (stored === null) {
+    throw new PersistedDataError(
+      'ROW_HASH_MISMATCH',
+      `${label} has no stored digest`,
+    );
+  }
   const recomputed = sha256HexUtf8(canonicalStringify(decoded));
   if (stored !== recomputed) {
     throw new PersistedDataError(

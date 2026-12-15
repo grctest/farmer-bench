@@ -4,164 +4,151 @@
 
 ## Verdict
 
-**Partially supported** - the Money desk now has a working Emergency credit card backed by a structured `finance.emergencyLoan` slice, a second-draw guard, full/partial repayment, 7/1-day reminders and a default receipt; still missing are a purpose-built draw sheet, an interest-saved repay preview, closed-loan rows and receipts with ledger links, AI-cockpit replay, and catalog, glossary and error copy for the verbs.
+Partially supported - the Money desk already renders a distress-gated `Emergency credit` card with the flat 8%-per-10-days charge beside the engine's ~292% annual equivalent, the cap, a due-day estimate and `Draw`/`Repay`, and the engine refuses a second draw and never reuses an id, but the draw and repay steps remain the generic specialist form (no visible amount, no cash-after or first-charge preview, no interest-saved line), the Inbox reminder is a fixed Night notice, and there is no closed-loan receipt or AI distress monitor.
 
 ## What the prompt asks for
 
-- Distress as the trigger: the loan appears only when cash is short, overdrawn or otherwise distressed, not as a menu item.
-- The full price in plain language before drawing: flat charge per 10-day period, annual equivalent and due day.
-- The repayment deadline always in front of the player, with one clear `Repay` action.
-- Default recorded and shown as a standing effect, never a silent disappearance.
-- A second draw blocked on an open loan and a closed loan id never reused.
-- Guided Farm: an `Emergency cash` card in the Money desk with cap, price, due day and one `Draw`; Inbox and Deadline wall reminders.
-- Manual: `request_emergency_micro` and `repay` with read-only cap, rate and period; `get_insolvency_status` one click away.
-- AI cockpit: a Distress monitor with cash, overdraft days, loan balance, due day, the model's draw/repay decisions and the interest lines they produced.
-- Screens: emergency card, loan card, draw sheet, repay sheet, default receipt, Deadline wall item, Records > Loans row and empty state.
-- Feedback: one interest line per 10 days, an amber `Due soon` chip, one repayment receipt with a `Paid` stamp and a specific default outcome.
-- Progression: tutorials for covering a gap, reading the annual equivalent and repaying on time, plus mastery badges.
-- Accessibility: annual equivalent beside the period rate at the same size; due date as a date plus a word countdown, never colour alone.
+- Distress is the trigger, not a menu item: the offer appears only when cash is short or the farm is in default, and a solvent farm sees no card.
+- The full price in plain language: flat charge per 10-day period, the annual equivalent at the same size, and the due day, all before a draw.
+- The repayment deadline stays in front of the player: countdown, one `Repay`, an Inbox reminder and a Deadline-wall item.
+- Default is recorded and explained - standing effect, remaining debt, a recovery path - not silently forgotten.
+- No second draw stacks on an open loan; a closed loan id is never reused.
+- Guided Farm: `Emergency cash` card (gap, cap, price, due day, one `Draw`), then a `Loan` card; reminders in Inbox and on the deadline wall.
+- Manual: `request_emergency_micro`, `repay` and `get_insolvency_status`, with read-only cap, rate and period fields.
+- AI cockpit: a `Distress monitor` with cash, overdraft days, loan balance, due day, the model's draw/repay decisions and the interest lines each produced.
+- Draw sheet: bounded amount defaulting to the gap, a `Cover the gap` shortcut, cash before/after, first charge, due day and the repeat warning.
+- Repay sheet: principal, accrued charge, total, cash after, interest saved, and a cash-source picker.
+- Default receipt, `Records > Loans` with open/closed state, an empty state and the listed failure messages; a rejected action changes nothing.
+- Accessibility: annual equivalent beside the period rate, due date as a date and words, keyboard path, currency separators, glossary for principal/accrued/solvency, reduced motion, 360 px, axe-clean.
 
 ## Current UX support
 
+Legend: yes = the surface does the job today; partial = something adjacent exists but the player-facing job is not done; no = nothing in the dashboard does it.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Distress-triggered `Emergency cash` card | yes | partial | no | `finance-desk.tsx:230-513` renders the card in the Money desk (`office-dialog.tsx:235`); the slice exists only under distress or micro debt (`credit.ts:218-268`, reasons `credit.ts:275-293`); Manual has only the tool (`registry/finance.ts:519-624`) |
-| Cap, period rate and annual equivalent before drawing | yes | partial | no | Card rate line `finance-desk.tsx:274-289` and `:305-313` from engine constants `credit.ts:94`, `credit.ts:132-153`; Manual gets the tool description `registry/finance.ts:526-527` and post-draw data `:600-609`, with no read-only terms panel |
-| Due day and reminders in front | partial | partial | no | Inbox notices at 7 and 1 days `compliance-night.ts:182-206`; the deadline names `repay_term_loan` `observe-alerts.ts:647-657`; Money desk obligation line `finance-desk.tsx:76-91`, `:1360`; no set-reminder control |
-| One `Repay` action | yes | yes | no | `repay_term_loan` tool `registry/finance.ts:625-724`; card button prefills loan id and balance `finance-desk.tsx:407-424`; result fields `registry/finance.ts:699-713` |
-| Default recorded with a standing effect shown | partial | partial | no | Default engine `finance.ts:660-700`; receipt `credit.ts:254-266` rendered `finance-desk.tsx:473-508`; a recorded default is terminal (`scoring.ts:1817-1820`, `facade.ts:340-342`), so the prompt's "repay later and recover" is not supported |
-| One interest line per 10 days | yes | partial | partial | `accrueEmergencyMicroInterest` posts one line per period `finance.ts:590-607`; journal and history show it generically, with no per-loan grouping |
-| Second-draw guard and closed-id reuse guard | yes | yes | partial | Engine guard `finance.ts:757-763`; structured refusal `registry/finance.ts:559-575`; id-reuse loop `finance.ts:768-786` against the repaid stamp `:831-834`; tests `tests/unit/engine/emergency-micro-loan.test.ts:52-95` |
-| Draw sheet with `Cover the gap`, cash after and first charge | partial | partial | no | Only the generic `ActionDialog` Review step `action-dialog.tsx:133-152`, `:250-378`; the card prefills the gap `finance-desk.tsx:269-273`; no cash-after or first-charge field appears before confirming |
-| Repay sheet with interest saved | partial | partial | no | Repay prefills the full balance `finance-desk.tsx:415-420`; the engine pays accrued charge before principal `finance.ts:879-884` and returns both portions `registry/finance.ts:702-711`; no interest-saved figure exists |
-| Deadline wall item and `Due soon` chip | partial | partial | no | Chip `finance-desk.tsx:349-364`; the global deadline list still reads "Term Loan Due" `journal-panel.tsx:501-515`; Manual `DeadlineList` `PlayScreen.tsx:989-992`; the calendar marker is a colour dot only `game-ui.tsx:639-643` |
-| Records > Loans with open/closed state and ledger links | partial | partial | no | Loans table `finance-desk.tsx:1409-1489`; the row shows Rate 0% because the loan carries `annualInterestBps: 0` (`finance.ts:797`, `finance-plan.ts:169-173`); a repaid loan is removed (`finance.ts:889-906`) leaving only a funds stamp `:918-925`; records skip the ledger `records.ts:17-30` |
-| Distress monitor and replay in the AI cockpit | no | no | no | `AIScreen.tsx:806-830` renders only log/timeline text; the slice reaches `TurnContext` (`observe.ts:3975`, `:4034-4045`, `protocol.ts:997-1021`) but no cockpit panel reads it |
-| Empty state | yes | n/a | n/a | `finance-desk.tsx:292-295`; asserted in `src/_astro/tests/finance-plan.test.ts:787-789` |
-
-Legend: yes = the mode has a working surface today; partial = reachable but missing the decision-critical piece; no = absent.
+| Distress-gated offer | yes | partial | no | The card shows `Cash short`, cash and the raw distress reason (`finance-desk.tsx:481-489`); the gate is state-derived (`credit.ts:275-293`) and the tool returns `NOT_ELIGIBLE` for a solvent farm (`registry/finance.ts:576-588`) |
+| Period charge and annual equivalent together | yes | partial | no | One rate line renders both at one size (`finance-desk.tsx:459-474`, `:498`, `:591`); the tool description names `8%`/`292%` but the form shows no values (`registry/finance.ts:526-527`) |
+| Cap and due day before the draw | partial | partial | no | Cap is published; the due day is computed in the client as `day + periodDays` (`finance-desk.tsx:452-453`, `:490-497`) while the engine assigns it at draw (`finance.ts:764-767`) |
+| One `Repay` with a preview | partial | partial | no | `Repay` prefills the loan id and full balance (`finance-desk.tsx:592-609`); the generic form has no cash-after, interest-saved or partial-repay deal lines (`action-summary.ts:198-225`) |
+| One charge line per period | partial | partial | no | The engine accrues once per period (`finance.ts:571-620`); the card shows only the next charge day, with no amount (`finance-desk.tsx:583-589`) |
+| Near-due reminder and `Due soon` chip | partial | no | no | Fixed Night notices at 7 and 1 days (`compliance-night.ts:182-215`); `Due soon` badge at 3 days (`finance-desk.tsx:535-548`); no player-set reminder |
+| Default receipt with standing effect | partial | partial | no | The receipt shows loan id, remaining debt, lender standing, rating and prose (`finance-desk.tsx:658-693`), but no before/after values and it says the run is terminal (`:686-691`) |
+| No second draw, no reused id | yes | yes | partial | Open-loan refusal carries balance and due day (`registry/finance.ts:559-575`); ids skip used sequences (`finance.ts:768-786`); an AI run shows tool names, not the refusal |
+| Records > Loans open/closed | partial | partial | no | Portfolio rows are live records (`finance-desk.tsx:1579-1621`); a repaid loan leaves `termLoans` (`finance.ts:887-922`) and records skip the ledger (`records.ts:18-31`) |
+| Draw sheet: gap default, cash after, first charge | partial | partial | no | The card passes a hidden prefill (`finance-desk.tsx:454-458`); the amount field is a cents number with a dollar readout (`action-inputs.tsx:537-539`, `:594-596`), but no deal lines are generated (`action-summary.ts:470-487`) |
+| AI distress monitor | no | no | no | The slice is in the observation (`credit.ts:218-268`, `observe.ts:4352`) but the cockpit only streams logs (`AIScreen.tsx:792-803`) |
 
 ## Gaps
 
-- No purpose-built draw sheet: `Draw` opens the generic specialist form, so there is no `Cover the gap` label, no cash before → after, no first-charge date, and no due-day warning beyond the card (`finance-desk.tsx:318-330`, `action-dialog.tsx:133-152`).
-- No curated game-catalog entries for either verb: both surface as specialist actions named "Request Emergency Micro" and "Repay Term Loan" (`action-catalog.ts:1480-1496`), so the card's buttons depend on tool availability rather than a designed flow.
-- The panel is always present: a solvent farm gets the empty-state paragraph (`finance-desk.tsx:292-295`) rather than no card, while the prompt asks that a solvent farm see no card.
-- The card renders one loan (`finance-desk.tsx:244`) although the slice publishes up to four (`credit.ts:211`, `:229-245`) and the parser keeps four (`finance-plan.ts:839`, `:881-885`); any legacy stacked loan is invisible.
-- The card's "Repay by day X" is derived from today + 10 (`finance-desk.tsx:267-268`) while the real due day is set at draw time (`finance.ts:764-767`); drawing later silently moves the deadline.
-- No interest-saved preview and no `Paid` stamp: full repayment closes the loan and stamps the funds seam (`finance.ts:918-925`), but the UI never shows the stamp, and a maturity-settled loan is removed without one (`finance.ts:702-729`).
-- Closed loans have no row: the Loans table reads live records (`finance-desk.tsx:1409-1489`), a repaid loan leaves `termLoans` (`finance.ts:889-906`), and records skip the ledger (`records.ts:17-30`), so no open/closed state or ledger link exists.
-- Trust risk: the same loan shows "about 292% a year" on the card (`finance-desk.tsx:274-289`) and "0%" in the Loans Rate column (`finance-plan.ts:169-173`, `finance.ts:797`).
-- Raw distress codes are title-cased into the card (`finance-desk.tsx:302`), so a player reads "Negative Cash" or "At Credit Limit" instead of a sentence.
-- No copy for the new codes: `NOT_ELIGIBLE`, `OPEN_EMERGENCY_LOAN`, `ALREADY_CLOSED`, `UNKNOWN_LOAN`, `MICRO_LOAN_CROSS_YEAR` and `EMERGENCY_LOAN_DUE` all fall through to the humanized-code fallback (`language.ts:174-184`); only `PRECONDITION_FAILED` has related text (`language.ts:36-37`).
-- No glossary entries for `principal`, `accrued`, `solvency` or `annual equivalent` (`glossary.ts` has none), although the card uses all four words.
-- No set-reminder control; reminders are fixed engine notices (`compliance-night.ts:182-206`).
-- The default receipt is read-only in practice: a recorded default is terminal (`scoring.ts:1817-1820`, `facade.ts:340-342`) and the card says "repay on the due day, not after it" (`finance-desk.tsx:501-506`); only repaying before the due-day Night pass avoids it, while partial repayment of an open loan is supported (`finance.ts:872-886`, test `:120-132`).
-- The AI cockpit cannot replay a draw, charge or repayment by loan id; the slice is published but never rendered (`observe.ts:3975`, `AIScreen.tsx:806-830`).
+- The pre-draw amount is invisible and uneditable in the normal path: `request_emergency_micro` is an uncovered specialist action (`action-catalog.ts:2674-2705`) and its generated schema declares no required argument, so every field is optional and the prefilled `amountCents` lands in a collapsed `More options`/`More arguments` section (`action-dialog.tsx:186-201`, `:588-597`, `:623-691`).
+- No deal preview for the draw or the repay: `actionSummaryLines` only special-cases a handful of chores and `CASH_SIGNS` only matches action ids `borrow`/`repay`, while these open as `tool:*` (`action-summary.ts:198-225`, `:470-487`). The player never sees cash after, the first charge or interest saved before confirming.
+- The due day on the card is a client-side estimate presented as fact: `day + periodDays` (`finance-desk.tsx:452-453`) happens to match the engine rule (`finance.ts:764-767`), but it is not labelled an estimate and the cross-year case only adds "next year" (`finance-desk.tsx:496`), while the engine also writes a cross-year notice (`finance.ts:805-820`).
+- The first charge amount exists in the draw result (`registry/finance.ts:607-609`) but not in the observation (`credit.ts:193-208`), so the loan card can say the charge repeats but not for how much; the next charge day is shown (`finance-desk.tsx:583-589`).
+- The draw receipt truncates the numbers that matter: `OutcomeBanner` renders at most 12 detail rows in insertion order (`outcome-banner.tsx:173`, `:217-227`), so `interestChargedPerPeriodCents` and `dueDay` come after twelve earlier keys (`registry/finance.ts:594-613`).
+- There is no closed-loan receipt: repayment deletes the loan from `termLoans` and stamps a funds key (`finance.ts:887-922`), the card only renders open loans (`finance-desk.tsx:429`), and records skip the ledger (`records.ts:18-31`), so a paid loan cannot be reopened.
+- Trust risk on the same loan: the card says about 292% a year (`finance-desk.tsx:468-471`) while the Loans table shows a rate near 0% because the micro draw carries `annualInterestBps: 0` (`finance.ts:794-801`) and `loanRows` prices the rate from that field (`finance-plan.ts:169-173`, `:188-204`).
+- The default receipt is contradictory: it presents remaining debt and standing as an ongoing state, but `defaultedLoanId` is a bankruptcy reason (`scoring.ts:1818-1820`) and appears in the failure preview (`scoring.ts:1873-1877`); the receipt's own prose admits the run is terminal (`finance-desk.tsx:686-691`).
+- The distress reason is raw and title-cased (`NEGATIVE_CASH` becomes "Negative Cash", `finance-desk.tsx:487`) instead of a sentence naming the cause and next step.
+- No player-set reminder: the only reminders are Night notices (`compliance-night.ts:182-215`), and there is no control on the card for 3/1/0 days.
+- No tailored copy for `NOT_ELIGIBLE`, `OPEN_EMERGENCY_LOAN`, `ALREADY_CLOSED`, `UNKNOWN_LOAN`, `MICRO_LOAN_CROSS_YEAR` or `EMERGENCY_LOAN_DUE`; `language.ts` has no entry, so they fall back to humanised code text.
+- No glossary entries for `principal`, `accrued`, `solvency`, `default` or `annual equivalent` (130 entries, none matching; `glossary.ts`), though the card uses all of those words.
+- The due deadline only reaches the player inside the 60-day named-deadline horizon (`observe-views.ts:5131-5135`), and the HUD pins just one nearest deadline (`GameScreen.tsx:272-273`, `:861-887`).
+- The AI cockpit cannot replay a draw, charge or repayment: the observation carries up to four loans (`credit.ts:210-245`), but the cockpit has no panel for them and the decision trace lives in the run detail view, not the live cockpit (`RunDetail.tsx:580`).
 
 ## Proposed UX
 
-- **Draw sheet** (replacing the generic form for `request_emergency_micro`): amount input with a `Cover the gap` shortcut showing the signed gap, `Cash before → after`, `First charge: day X ($Y)`, `Due: day Z`, the annual equivalent beside the period rate, and one warning line; confirm restates the settled numbers.
-- **Loan card** refinements: keep the principal/accrued/balance grid (`finance-desk.tsx:372-390`), add the actual due date beside the countdown, and label the next charge with both date and amount.
-- **Repay sheet:** principal, accrued charge, total, cash after, `Interest saved versus carrying to maturity`, and a `Partial repay` field; confirm returns a ticket with the interest-then-principal split and a `Paid` stamp at zero.
-- **Closed-loan receipt:** a read-only card for repaid and maturity-settled loans with the loan id, paid total, principal/interest portions, the day it closed and a ledger link.
-- **Loans table:** one row per draw with open/closed state, annual equivalent (not 0%), due day and a link to its ledger lines; closed rows open the receipt.
-- **Default receipt:** show standing before → after, the credit-rating band, the remaining debt and the exact recovery window ("repay before the day-X Night pass"); if the engine keeps the terminal gate, say the run ends instead of implying recovery.
-- **Reminders:** a `Set reminder` control on the loan card writing an Inbox notice N days before due, and a Deadline wall item that says `Emergency loan due · in 2d · $X` with `Open loan`.
-- **Manual:** a read-only terms panel above the tool form (cap, 8% per 10 days, about 292% a year, period days) plus `get_insolvency_status` in a side panel (`registry/finance.ts:1770-1772`).
-- **AI cockpit:** a Distress monitor panel fed by `finance.emergencyLoan` with cash, distress reason, each loan's due and next charge, and the draw/charge/repay ledger lines grouped by loan id.
-- **Copy:** plain-language distress sentences, `explainCode` entries for every new code, and glossary tooltips for principal, accrued, solvency and annual equivalent.
+- **Emergency credit card** stays in the Money desk but becomes a state machine with three heads: `Cash short` (draw), `Loan` (repay) and `Paid`/`Defaulted` (receipt). Keep the calm, serious tone and the existing empty-state sentence (`finance-desk.tsx:479`).
+- **Distress header**: replace the title-cased code with a sentence built from published state, e.g. `Cash is -$800 and the operating line is fully drawn`, keeping the reason code as a small `?` disclosure.
+- **Rate block**: two aligned lines, `8% every 10 days` and `≈292% a year`, plus one dollar example (`$1,000 owes $80 after 10 days`) so the period and annual figures are read together (`finance-desk.tsx:459-474`).
+- **Draw sheet** for `request_emergency_micro`: an amount field in dollars (not cents), a `Cover the gap ($800)` chip, `Cash before → after`, `First charge: day X · $Y`, `Due: day Z (estimate)` and the repeat warning; the confirm restates `Draw $1,200`.
+- **Loan card** keeps the id, principal/accrued/balance grid and countdown, and adds the actual due date, the next charge amount, and a `Set reminder` control (3/1/0 days) that writes an inbox entry.
+- **Repay sheet**: principal, accrued charge, total, cash after, `Interest saved by repaying now`, a `Partial repay` amount, and a cash-source picker when more than one account exists.
+- **Shortfall path**: when cash is short, the refusal (`registry/finance.ts:677-691`) becomes three buttons - `Sell grain`, `Partial repay`, `Ask for more credit` - instead of only naming the operating line.
+- **Closed-loan receipt** on the card with a `Paid` stamp, the interest/principal split and `View ledger lines`; the row stays in `Records > Loans` as read-only.
+- **Default receipt** with standing and rating before → after, remaining debt, the settlement window and either a real recovery action or one plain sentence that the run ends.
+- **Records > Loans**: one row per draw (open, repaid, defaulted, matured) with due day, balance, annual equivalent and a ledger link.
+- **Manual**: a read-only terms strip above the tool form (cap, period rate, annual equivalent, period days, distress reason) and `get_insolvency_status` beside it.
+- **AI cockpit**: a Distress monitor card fed by `finance.emergencyLoan` - cash, distress reason, each loan's due/next charge/balance, default receipt - with the draw, charge and repay calls grouped by loan id.
+
+Primary flow: Money desk shows the card only while distressed → the player reads the gap, cap and both rates → `Draw` opens the sheet with the gap visible → Review shows cash after, first charge and due day → confirm posts one cash line and the card flips to `Loan` → the card counts down and shows the next charge → `Repay` opens with the full balance → Review shows interest saved and cash after → confirm stamps `Paid` and leaves a closed row.
 
 ## Data and server needs
 
-- The slice already publishes cap, period rate/days, annual equivalent, distress reason, up to four loans and the default receipt (`credit.ts:210-268`); `protocol.ts:997-1021` types it and `observe.ts:4034-4045` attaches it to `finance`.
-- Rename or document `periodRatePct`: the engine sends the fraction `0.08` (`credit.ts:248`) while the parser multiplies values ≤ 1 by 100 (`finance-plan.ts:876-880`); the field name implies percent.
-- Project closed loans: keep a bounded repaid-loan list (id, closed day, paid, principal/interest portions, settled by maturity or voluntarily) instead of only the `term_loan_repaid:<id>` funds stamp (`finance.ts:831-834`).
-- Expose ledger links per loan id so the Loans row and receipt can open the charge/repay lines; records currently skip the ledger (`records.ts:17-30`).
-- Add a repay quote (dry run) returning interest saved and post-repay cash so the sheet shows a settled estimate, not a UI guess.
-- Add curated catalog actions `emergency-draw`, `emergency-repay` and `insolvency-status` with property keys and suggested values (`action-catalog.ts:1417-1497`), plus glossary and language entries.
-- For the cockpit, publish a per-loan event grouping (draw, period charge, repay, default) in the run transcript instead of raw log lines.
+- Publish the next charge amount and per-loan principal/charge split in the emergency slice (`credit.ts:193-208`); the engine already computes them (`credit.ts:164-177`, `registry/finance.ts:607-609`).
+- Add a repayment quote (dry run) returning interest saved, cash after and a partial-repay option, instead of only the raw tool result (`registry/finance.ts:628-723`).
+- Project closed loans: a bounded repaid/defaulted list (id, closed day, paid, principal/interest portions, closed by repay or maturity) rather than the bare funds stamp (`finance.ts:832`, `:887-922`).
+- Expose ledger links per loan id; records skip the ledger today (`records.ts:18-31`).
+- Rename or document `periodRatePct`: the engine sends the fraction `0.08` (`credit.ts:248`) while the parser multiplies values ≤ 1 by 100 (`finance-plan.ts:876-880`), so the name implies percent when it is a fraction.
+- Surface the structured `NOT_ELIGIBLE`/`OPEN_EMERGENCY_LOAN` payloads (`registry/finance.ts:559-588`) on the card and give each a `language.ts` sentence.
+- Label the client due-day figure as an estimate or publish the next due day from the engine (`finance-desk.tsx:452-453`).
+- For the cockpit, carry tool arguments and result codes in the transcript entry, not only tool names.
 
 ## Accessibility
 
-- The card pairs the period rate and annual equivalent in one line at one size (`finance-desk.tsx:274-289`); keep them in one label so a screen reader never hears "8%" alone.
-- Due day uses a number plus words (`due in 6d`, `3d overdue`) and text badges, not colour alone (`finance-desk.tsx:349-370`, `:391-404`); the calendar dot (`game-ui.tsx:639-643`) remains the one colour-only encoding.
-- Keyboard path card → action dialog → Review → confirm works through the focus trap, which restores focus to the invoking control (`use-focus-trap.ts:11-45`, `action-dialog.tsx:64`).
-- Money values use `money()` separators; the raw lender standing (`finance-desk.tsx:491-495`) needs a unit or band.
-- No animation gates the card state change, so reduced motion is already satisfied; `View terms` is a plain disclosure (`finance-desk.tsx:425-472`).
+- The period rate and annual equivalent already share one line at one size (`finance-desk.tsx:459-474`); wrap them in one accessible name so a screen reader never hears "8%" alone.
+- The due day pairs a number with words through `countdownLabel` (`finance-desk.tsx:232-236`); add the absolute day and year so it is not only relative.
+- Status badges carry text as well as colour (`finance-desk.tsx:535-548`); the calendar marker dot is the one colour-only encoding and needs a text alternative.
+- The keyboard path card → sheet → Review → confirm runs through the office focus trap and the action wizard (`action-dialog.tsx:421-458`); Escape keeps a discard guard (`action-dialog.tsx:215-235`).
+- The amount input is a cents number with a dollar hint (`action-inputs.tsx:537-539`, `:594-596`); it must be labelled `Amount (dollars)` or converted, so nobody types 5000 meaning $5,000.
+- Reduced motion is already safe: the card changes state without animation (`finance-desk.tsx:415-697`); any added stamp or count-up must be skippable and end on the settled value.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows cash can go negative and that borrowing must be repaid.
-- **Likely misconception:** a 10-day charge is a 10-day interest rate; the card says the charge repeats every 10 days and shows about 292% a year (`finance-desk.tsx:274-289`, `:314-317`).
-- **First success:** cover a small scripted gap, read the annual equivalent, and repay on time.
+- **Prerequisites:** cash can go negative, borrowing must be repaid, and a rate is a price per period.
+- **Likely misconception:** a 10-day charge is a 10-day interest rate. The card says it repeats and shows the annual equivalent (`finance-desk.tsx:459-474`, `:499-502`), but without a dollar example the number stays abstract.
+- **First success:** cover a small scripted gap, read the annual equivalent, and repay before the due day with a receipt.
 - **Teaching order:** the distress trigger, the draw and its price, the 10-day charge lines, the due day, then repayment or default.
-- **Safe practice:** a tutorial overdraft of a few hundred dollars with the first draw tiny and the repay already funded; today no emergency tutorial scenario or mastery badge exists (`achievements.ts` has no loan entry).
+- **Safe practice:** a tutorial overdraft of a few hundred dollars with a tiny draw and a funded repayment; no emergency tutorial or mastery badge exists today (`tutorial.ts:97-173`).
 
 ## Usability risks
 
-- **Stacking a second draw** - prevention: the engine refuses with the open balance and due day (`registry/finance.ts:559-575`) and the card replaces Draw with the loan card (`finance-desk.tsx:347-433`); recovery: the refusal names `repay_term_loan`.
-- **Missing the due day** - prevention: 7/1-day Inbox notices (`compliance-night.ts:182-206`), the Money desk obligation and the `Due soon` chip (`finance-desk.tsx:349-364`); recovery: the default receipt explains the standing hit, but the run is terminal after the Night pass (`scoring.ts:1817-1820`).
-- **Repaying twice** - prevention: a closed id returns `ALREADY_CLOSED` with the paid amount (`registry/finance.ts:653-668`); recovery: there is no linked closed receipt yet.
-- **Trust risk: reading 8% as cheap or 0% as free** - prevention: the annual equivalent beside the period rate; recovery: `View terms`; the Loans table's 0% rate (`finance-plan.ts:169-173`) actively undermines this and should be fixed.
+- **Stacking a second draw** - prevention: the card swaps `Draw` for the `Loan` head (`finance-desk.tsx:481-531` vs `:532-655`) and the engine refuses with the balance and due day (`registry/finance.ts:559-575`); recovery: the refusal names `repay_term_loan`.
+- **Missing the due day** - prevention: countdown, `Due soon` chip, Night notices and the deadline pin (`finance-desk.tsx:551-555`, `compliance-night.ts:182-215`, `observe-alerts.ts:680-690`); recovery: the default receipt explains the hit, but the run is terminal after it (`scoring.ts:1818-1820`).
+- **Repaying twice** - prevention: a closed id returns `ALREADY_CLOSED` with the paid amount (`registry/finance.ts:653-668`); recovery: no closed receipt is linked, so the player cannot verify it.
+- **Trust risk: reading 8% as cheap or 0% as free** - prevention: the paired annual equivalent plus a dollar example; recovery: the Loans table's ~0% rate (`finance-plan.ts:169-173`) actively contradicts the card and must be fixed to show the period basis.
+- **The draw sheet trapping focus** - prevention: Escape with a discard guard and focus return (`action-dialog.tsx:215-235`); recovery: the typed amount survives as a draft (`GameScreen.tsx:445-475`).
 
 ## Emotional experience and pacing
 
-- **Before:** cash pressure and relief that a lifeline is visible; the card is calm and serious, not celebratory (`finance-desk.tsx:291-346`).
-- **During:** sober calculation of the 10-day charge and the due day; the decision surface stays quiet (juice level 1).
-- **After:** relief when the loan closes; responsibility, not shame, when defaulted - the receipt is factual (`finance-desk.tsx:473-508`).
-- **Peak and ending:** covering the gap is the peak; the missing `Paid` stamp is the absent ending, so the loop currently ends without closure.
+- **Before:** cash pressure, then relief that a lifeline is visible; the card is calm and serious rather than celebratory (`finance-desk.tsx:481-531`).
+- **During:** sober arithmetic on the repeating charge and the due day; the decision stays at juice level 1.
+- **After:** relief when the loan closes with a receipt; responsibility, not shame, when defaulted.
+- **Peak and ending:** covering the gap is the peak; the `Paid` stamp is the ending, and it is missing today, so the loop closes without closure.
 
 ## Juice and feedback moments
 
-- **Draw** (level 2): the card becomes a loan card and cash settles; reduced motion: instant; sound: none.
-- **First charge** (level 1): one interest line posts with the next charge date; reduced motion: same; sound: none.
-- **Repay** (level 2): the card should close with a `Paid` stamp and the balance settle to zero; reduced motion: instant stamp; sound: none - not implemented.
-- **Default** (level 1): the receipt prints the standing penalty in words; reduced motion: same; sound: none (`finance-desk.tsx:473-508`).
+- **Draw** (level 2): the card crossfades into the `Loan` head and cash settles to the new value; reduced motion: instant swap; sound: none.
+- **First charge** (level 1): one interest line posts and the next-charge chip advances; reduced motion: same; sound: none.
+- **Repay** (level 2): the balance counts to zero and a `Paid` stamp lands before the card folds to its receipt; reduced motion: instant stamp; sound: none.
+- **Default** (level 1): the receipt prints the standing and rating change in words; reduced motion: same; sound: none - deliberately quiet, never a buzzer.
 
 ## Open questions
 
-- Does the annual equivalent beside the period rate stop students treating a 10-day charge as cheap, or is a dollar example needed?
-- Should the card suggest selling an asset before the draw, or only after a failed repayment?
-- How should a terminal default be framed so it teaches the cost without reading as punishment?
+- Does the annual equivalent beside the period rate stop students treating a 10-day charge as cheap, or is a dollar example required?
+- Should the card suggest selling grain or an asset before the draw, or only after a failed repayment?
+- How recoverable should a defaulted microloan feel when scoring treats the default as terminal?
 
 ## Acceptance criteria
 
-- [x] A student can complete the core task without reading JSON or a tool name - the card flow does, though the verbs are still named as tools inside the dialog.
-- [ ] Every expensive or irreversible action has a preview and a confirmation - generic dry-run Review exists (`action-dialog.tsx:133-152`), but there is no cash-after/first-charge preview.
-- [x] The result is visible in the journal/inbox and can be inspected - notices and ledger lines.
+- [x] A student can complete the core task without reading JSON - the card flow does, though the dialog still names the verb as a tool.
+- [ ] Every expensive or irreversible action has a preview and a confirmation - a generic dry run exists (`action-dialog.tsx:433-458`), but no cash-after, first-charge or interest-saved preview.
+- [x] The result is visible in the journal/inbox and inspectable - notices and ledger lines exist.
 - [x] A student can explain why a 10-day charge is not a 10-day interest rate - the card states the repeat and the annual equivalent.
-- [x] The annual equivalent and the due day are visible before the draw - `finance-desk.tsx:305-313`.
-- [x] A solvent farm cannot draw, and a second open loan cannot be stacked - `registry/finance.ts:559-588`.
-- [ ] Interest posts once per period, not once per day - engine yes (`finance.ts:590-607`), but no per-loan display proves it.
-- [ ] A missed due day produces a specific, recoverable default outcome - the receipt is specific, recovery is not; the run is terminal.
+- [x] The annual equivalent and the due day are visible before the draw - `finance-desk.tsx:490-498`.
+- [x] A solvent farm cannot draw and a second open loan cannot be stacked - `registry/finance.ts:559-588`.
+- [ ] Interest posts once per period, not once per day - engine yes (`finance.ts:571-620`), but no per-loan display proves it.
+- [ ] A missed due day produces a specific, recoverable default outcome - specific receipt, terminal recovery.
+- [ ] The draw amount is bounded to the cap, defaults to the gap, and is labelled in dollars - bounded and defaulted, but the field is hidden and in cents.
+- [ ] The period charge, annual equivalent, due day and cash after are on the confirm step, not only behind `View terms`.
+- [ ] Draw and repay end in an in-dialog receipt naming the loan id - the receipt exists, but the draw receipt truncates the due day and charge (`outcome-banner.tsx:217-227`).
+- [ ] Any missing rate, cap or balance reads `Not published`, never `$0`.
 - [ ] The AI cockpit can replay the draw, charges and repayment.
 
 ## Core dependencies (out of scope)
 
-- Caps, period rate, period length and distress eligibility are engine-owned (`credit.ts:94-153`, `:275-293`).
-- The charge schedule, due-day settlement and default are engine-owned (`finance.ts:571-732`).
-- Whether a default stays terminal is an engine/scoring policy (`scoring.ts:1817-1820`); the UI cannot promise recovery the engine forbids.
-- The annual equivalent is already published by the engine (`credit.ts:142-153`); the UI must never compute it.
-- A repay quote for interest saved needs an engine dry-run value, not a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · open (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
-  - lender/tax cards
-- **Still open** (this report's own Gaps):
-  - No purpose-built draw sheet: `Draw` opens the generic specialist form, so there is no `Cover the gap` label, no cash before → after, no first-charge date, and no due-day warning beyond the card (`finance-desk.tsx:318-330`, `action-dialog.tsx:133-152`). - still open
-  - No curated game-catalog entries for either verb: both surface as specialist actions named "Request Emergency Micro" and "Repay Term Loan" (`action-catalog.ts:1480-1496`), so the card's buttons depend on tool availability rather than a designed flow. - still open
-  - The panel is always present: a solvent farm gets the empty-state paragraph (`finance-desk.tsx:292-295`) rather than no card, while the prompt asks that a solvent farm see no card. - still open
-  - The card renders one loan (`finance-desk.tsx:244`) although the slice publishes up to four (`credit.ts:211`, `:229-245`) and the parser keeps four (`finance-plan.ts:839`, `:881-885`); any legacy stacked loan is invisible. - still open
-  - The card's "Repay by day X" is derived from today + 10 (`finance-desk.tsx:267-268`) while the real due day is set at draw time (`finance.ts:764-767`); drawing later silently moves the deadline. - still open
-  - No interest-saved preview and no `Paid` stamp: full repayment closes the loan and stamps the funds seam (`finance.ts:918-925`), but the UI never shows the stamp, and a maturity-settled loan is removed without one (`finance.ts:702-729`). - still open
-  - Closed loans have no row: the Loans table reads live records (`finance-desk.tsx:1409-1489`), a repaid loan leaves `termLoans` (`finance.ts:889-906`), and records skip the ledger (`records.ts:17-30`), so no open/closed state or ledger link exists. - still open
-  - Trust risk: the same loan shows "about 292% a year" on the card (`finance-desk.tsx:274-289`) and "0%" in the Loans Rate column (`finance-plan.ts:169-173`, `finance.ts:797`). - still open
-  - Raw distress codes are title-cased into the card (`finance-desk.tsx:302`), so a player reads "Negative Cash" or "At Credit Limit" instead of a sentence. - still open
-  - No copy for the new codes: `NOT_ELIGIBLE`, `OPEN_EMERGENCY_LOAN`, `ALREADY_CLOSED`, `UNKNOWN_LOAN`, `MICRO_LOAN_CROSS_YEAR` and `EMERGENCY_LOAN_DUE` all fall through to the humanized-code fallback (`language.ts:174-184`); only `PRECONDITION_FAILED` has related text (`language.ts:36-37`). - still open
-  - No glossary entries for `principal`, `accrued`, `solvency` or `annual equivalent` (`glossary.ts` has none), although the card uses all four words. - still open
-  - No set-reminder control; reminders are fixed engine notices (`compliance-night.ts:182-206`). - still open
-  - The default receipt is read-only in practice: a recorded default is terminal (`scoring.ts:1817-1820`, `facade.ts:340-342`) and the card says "repay on the due day, not after it" (`finance-desk.tsx:501-506`); only repaying before the due-day Night pass avoids it, while partial repayment of an open loan is supported (`finance.ts:872-886`, test `:120-132`). - still open
-  - The AI cockpit cannot replay a draw, charge or repayment by loan id; the slice is published but never rendered (`observe.ts:3975`, `AIScreen.tsx:806-830`). - still open
-- **Verification:** 2026-12-13 wave audit; spot-checked in source: the finance desk has lender and lien sections (`finance-desk.tsx:238-322,1174-1180`), but the emergency card was not seen to gain the draw sheet, closed-loan rows, glossary entries or an AI replay; the 292% vs 0% rate inconsistency remains open.
+- Caps, period rate, period length and distress eligibility are engine-owned (`credit.ts:94`, `:131-135`, `:275-293`).
+- The 10-day charge schedule and due-day settlement live in the finance Night pass (`finance.ts:571-620`, `:640-720`).
+- The annual-equivalent figure must stay engine-published (`credit.ts:142-153`) so the UI never computes a misleading number.
+- Default and standing effects come from scoring and reputation (`scoring.ts:1818-1820`), so a recoverable default is an engine decision.
+- Unique loan ids and the second-draw guard are engine rules (`finance.ts:768-786`, `registry/finance.ts:559-575`); the UI can only surface them.

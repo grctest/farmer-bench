@@ -40,6 +40,8 @@ You run two enterprises that only work together: an orchard that needs pollinato
 | Harvest | Orchard > Harvest | Block, lot | Creates fruit lots with grade from the engine's inputs |
 | Sell | Orchard > Sell or Apiary > Sell | Lot, outlet | Settles the fruit and pays the apiary fee once |
 
+- **Hive and spray controls:** the hive count is a picker over living colonies reserved to this block (never a typed number), the block and hive site are pickers, the spray timing is a select of bloom stages with the hives on the block listed beside it, and the rate has a bound and a unit; the contract term defaults to the bloom window.
+
 ## Screens and panels
 
 - **Seam board:** a per-block row with bloom stage, hives present, hives required, colony strength, spray window, bearing status and expected grade band.
@@ -56,6 +58,9 @@ You run two enterprises that only work together: an orchard that needs pollinato
 - **After commitment:** journal in plain language ("4 hives placed on Orchard A; bloom day 150; pollination factor applied at set"), inbox with links to the block and the apiary, cash and reserved-hive deltas.
 - **Warnings:** bloom opening, too few hives, colony weak, spray planned during bloom, frost at bloom, bearing year not reached.
 - **Never hide:** the bearing year, the hives actually credited, a spray's effect on the apiary, or the difference between an expected grade and the settled grade.
+
+- **Deal before commitment:** the spray dialog shows the bloom stage, the hives on the block and the expected standing, fee and colony-health effects - each labelled estimate or settled - before Confirm, with the pollination factor and the fee previewed for both enterprises.
+- **In-dialog receipt:** the settlement ticket stays in the dialog - fruit lot lines with grade, the apiary fee once with its contract and date, and the NAV attribution for each enterprise - with "View the block" and "View the apiary".
 
 ## Progression and unlocks
 
@@ -88,6 +93,9 @@ You run two enterprises that only work together: an orchard that needs pollinato
 - Reduced motion removes the map fly-to and hive-pin animation; the numbers are final.
 - 8th-grade copy; bloom overlap, bearing age, pollination factor and spray breach are explained on first use.
 
+- At 360 px the seam board becomes stacked block rows, the hive pins get a text list, and the spray dialog is one column with no horizontal overflow; the hive, spray and harvest controls are 44 px targets.
+- Axe reports no serious or critical violations with the seam board and the spray dialog open; grade inputs are words plus numbers, and the buttons are named for their action ("Confirm spray", not "OK").
+
 ## Player mental model and learnability
 
 - **Prerequisites:** fruit trees bloom before they fruit; pollinators must be present at bloom; a perennial block takes years to bear; a spray can hurt bees.
@@ -102,6 +110,9 @@ You run two enterprises that only work together: an orchard that needs pollinato
 - **Typed hive count is trusted over real colonies** - prevention: the seam board shows the credited living hives and the shortfall; recovery: the hive list links to each colony.
 - **A spray breach is assumed to have docked the grade** - prevention: the grade panel shows which inputs actually moved and labels a breach that did not change grade as "no grade effect"; recovery: the spray record shows the standing and fee effects that did apply.
 - **Trust risk - the apiary fee appears twice** - prevention: the ticket marks the one posted fee with its contract and date; recovery: the contract history shows the single settlement line.
+
+- **The expected grade band is read as the settled grade** - prevention: the band is labelled "expected" and the settled grade appears only on the ticket; recovery: the grade panel lists each input and which one moved.
+- **Place hives is disabled with no visible reason when every colony is reserved** - prevention: the button says "no free colonies - 4 reserved to Orchard B"; recovery: the hive list shows each colony and its block so one can be freed.
 
 ## Emotional experience and pacing
 
@@ -135,6 +146,12 @@ You run two enterprises that only work together: an orchard that needs pollinato
 - [ ] The grade panel names each input and whether it is estimated or settled.
 - [ ] The settlement ticket pays the apiary fee once and shows both enterprises in NAV.
 - [ ] A caller cannot inflate the hive count beyond the real colonies.
+
+- [ ] No tool name, JSON or colony id on the seam board or spray dialog; hives read "Hive 7 - strong - Orchard A".
+- [ ] Every number is bounded and unit-labelled: hives within living colonies, hives/acre, spray rate, $/hive and acres.
+- [ ] The deal is visible before commitment: spray effects on standing, fee and colony health, plus the settlement preview for both enterprises.
+- [ ] The settlement ticket pays the apiary fee once, and the grade panel marks each input estimate or settled.
+- [ ] 360 px has no horizontal overflow and axe is clean; a test names the fee-once and hive-credit behaviour.
 
 ## Core dependencies (out of scope)
 

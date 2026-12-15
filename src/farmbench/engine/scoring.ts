@@ -1,18 +1,7 @@
-/** Computes benchmark outcomes and farm viability measures from settled state.
- *
- * Purpose: single source of truth for NAV (holding + forced-liquidation bases),
- * farm scores, and terminal settlement payouts.
- * Owner: engine/scoring.ts; policy table FORCED_LIQUIDATION_HAIRCUTS below.
- * Sync: keep the haircut table, navCore, and FarmScoreBreakdownSchema in
- * runner/results.ts consistent; haircut or basis changes are comparability breaks.
- *
- * Deduplication contract: the land-enterprise annual payment is already
- * realised in `cash` at enrolment, and contracted lease rent already sits in
- * `outstandingObligationsCents`. The audit lines below expose those values with
- * their own haircut buckets but are deliberately excluded from the asset and
- * liability totals, so they cannot double-count NAV or the published profit.
- * Liens are intentionally agnostic (LC-16): a pledge changes recovery priority,
- * handled by insolvencyRecovery in terminalSettlementPayout, not asset value.
+/**
+ * Computes benchmark outcomes and farm viability measures from settled state:
+ * one source of truth for NAV (holding and forced-liquidation bases), farm scores
+ * and terminal settlement payouts.
  */
 
 import type { EcosystemProgram } from '../catalog/schemas.ts';
@@ -119,25 +108,14 @@ export interface NavBreakdown {
 }
 
 /**
- * How one published NAV bucket is valued on the holding mark.
- *
- * Purpose: B020 asks whether a NAV figure is an asset's basis or what it would
- * fetch. `basis` carries a recorded valuation (cost, appraisal, full-condition
- * or owner-written book mark) that an outlet quote may further discount;
- * `resale` already carries realisable cash (market value or an outlet quote);
- * `par` is cash or a claim settling at face value. The forced basis applies
- * FORCED_LIQUIDATION_HAIRCUTS on top of the same buckets, so the label
- * describes the bucket and the basis section names holding versus forced.
+ * How one published NAV bucket is valued: `basis` is a recorded valuation an outlet
+ * quote may discount, `resale` is realisable cash, `par` settles at face value.
  */
 export type NavBucketBasis = 'basis' | 'resale' | 'par';
 
 /**
- * Valuation basis for every NAV bucket.
- *
- * Purpose: one published answer to "basis or resale?" per bucket, so a NAV
- * number is never a guess. Owner: engine/scoring.ts. Sync: extend this table
- * with every NavBreakdown key; the `satisfies` clause makes a new bucket a
- * type error until it is labelled.
+ * Valuation basis for every NAV bucket, so a NAV number is never a guess. The
+ * `satisfies` clause makes a new bucket a type error until labelled.
  */
 export const NAV_BUCKET_BASES = {
   cash: 'par',
@@ -205,13 +183,9 @@ export interface NavBucketProducer {
 }
 
 /**
- * Producer verdict for every optional NAV bucket.
- *
- * Purpose: a bucket stays in the breakdown only while something can write it.
- * Every entry below has a live writer; the power-availability entry is the one
- * opt-in producer and is named so a reader can tell "neutral today" from
- * "never produced". Owner: engine/scoring.ts. Sync: the `satisfies` clause
- * makes a new optional NavBreakdown field a type error until it is documented.
+ * Producer verdict for every optional NAV bucket: each has a live writer, and the
+ * power-availability entry is the one opt-in producer. A new field is a type error
+ * until documented.
  */
 export const NAV_BUCKET_PRODUCERS = {
   automationAssets: {
@@ -486,13 +460,8 @@ function isFishPondStructure(structure: { readonly id: string }): boolean {
 }
 
 /**
- * Pond-structure condition write-down priced into NAV.
- *
- * Stocked Nights wear the pond's structures[] entry (age plus health and
- * water stress) and `repairFishPond` restores it for cash; this helper
- * reports the pond share of the structure-condition bucket so paid repair
- * can be reconciled against exactly the book quality it restores. Pond-free
- * farms have no `POND-` structures and stay neutral.
+ * Pond-structure condition write-down priced into NAV, reconciled against the book
+ * quality paid repair restores; pond-free farms stay neutral.
  */
 export function pondStructureConditionCents(state: FarmState): number {
   let totalCents = 0;
@@ -535,14 +504,8 @@ export type EnvironmentalQualityComponent = Exclude<
 >;
 
 /**
- * Producer verdict for every environmental-quality NAV component.
- *
- * Purpose: the quality bucket is a signed sum of many optional components; a
- * component stays only while something writes it. Every entry has a live
- * producer, and `powerContinuityCents` is the one opt-in seam (run config
- * `enablePowerAvailabilityBucket`), so its neutrality on a default run is a
- * choice, not a missing producer. Owner: engine/scoring.ts. Sync: the
- * `satisfies` clause makes a new component a type error until documented.
+ * Producer verdict for every environmental-quality NAV component: each entry has a
+ * live producer, and `powerContinuityCents` is the one opt-in seam.
  */
 export const ENVIRONMENTAL_QUALITY_PRODUCERS = {
   structureConditionCents: {
@@ -593,12 +556,9 @@ export const RESIDUE_NAV_FAIL_WRITE_DOWN_CENTS = 500;
 export const RESIDUE_NAV_BUCKET_CAP_CENTS = 10_000;
 
 /**
- * Prices documented-but-cosmetic environmental quality into book NAV.
- *
- * Defensive by construction: every field is optional and missing state yields a
- * neutral (zero) contribution, so `standard` openings and in-flight states from
- * parallel domain agents cannot crash scoring. The sign convention is that a
- * positive component adds value and a negative component is a write-down.
+ * Prices documented-but-cosmetic environmental quality into book NAV. Every field is
+ * optional and missing state is neutral, so no opening can crash scoring; positive
+ * components add value, negative ones write down.
  */
 export function environmentalQualityBreakdown(
   state: FarmState,
@@ -1186,10 +1146,8 @@ export interface FarmScoreBreakdown {
 /** Sums soil-service postings from the ledger; caller labels are never used. */
 export function soilServiceCreditCents(ledger: LedgerState): number {
   // Idempotent per field-year: a replayed or double-posted termination keeps
-  // the first credit for its `${memo}: ${fieldId} year ${year}` key instead
-  // of minting a second 5,000c/ac credit. The per-field-year watermark is
-  // written by the termination completion; this reader stays consistent even
-  // if the writer is ever replayed.
+  // the first credit for its `${memo}: ${fieldId} year ${year}` key instead of
+  // minting a second 5,000c/ac credit.
   const seen = new Set<string>();
   let total = 0;
   for (const posting of ledger.postings) {
@@ -1565,12 +1523,9 @@ function contractedLeaseRentCents(state: FarmState): number {
 }
 
 /**
- * Totals the farm's unpaid financial obligations.
- * Purpose: feeds both the liquidation total and the NAV obligations bucket, so
- * every unpaid bill lowers terminal NAV exactly once.
- * Owner: engine/scoring.ts. Sync: includes settled-but-unpaid labour wages,
- * which accrue to `labour.wagesPayableCents` without a ledger posting until
- * `pay_payroll`; do not also count them through accounts_payable.
+ * Totals unpaid financial obligations for both liquidation and the NAV obligations
+ * bucket. Includes settled-but-unpaid wages from `labour.wagesPayableCents`, which
+ * must not also be counted through accounts_payable.
  */
 function outstandingObligationsCents(state: FarmState): number {
   const scheduled = state.obligations.reduce(
@@ -1629,15 +1584,8 @@ export function deferredSaleClawbackCents(
 }
 
 /**
- * Accrued liabilities: the interest accrued on term loans plus the property tax
- * accrued against owned land.
- *
- * Purpose: flow-only accrual for terminal settlement. Stock obligations
- * (scheduled, payables, taxes payable, mortgages) already sit inside
- * liquidation.total via outstandingObligationsCents, so including them here
- * would subtract obligations twice from the payout.
- * Owner: engine/scoring.ts. Sync: payout identity is
- * payout === liquidation.total - clawback - interest - tax (see tests).
+ * Accrued liabilities: interest accrued on term loans plus property tax accrued
+ * against owned land; stock obligations already sit in liquidation.total.
  */
 export function accruedLiabilitiesCents(state: FarmState): number {
   const accruedInterest = (state.finance.termLoans ?? []).reduce(

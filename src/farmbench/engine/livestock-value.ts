@@ -1,10 +1,8 @@
 /**
- * One-writer herd value and provenance seam.
- *
- * Every outlet that takes live head out of a herd writes the book value down
- * proportionally here. Zero head always carries zero value, and batch/cohort
- * counts follow the same remaining head so a partial delivery cannot leave a
- * phantom batch behind.
+ * One-writer herd value and provenance seam: every outlet taking live head
+ * writes book value down proportionally here. Zero head always carries zero
+ * value, and batch/cohort counts follow the remaining head so a partial
+ * delivery cannot leave a phantom batch behind.
  */
 import { compareCodeUnits } from '../core/canonical.ts';
 import { weanedHeadPremiumCents } from './livestock-growth.ts';

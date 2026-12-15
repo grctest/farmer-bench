@@ -1,0 +1,244 @@
+import { Settings2 } from 'lucide-react';
+import { type ReactElement, useEffect, useMemo, useState } from 'react';
+import { api } from '@/api/client';
+import type { ProviderModelsView } from '@/api/types.ts';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover';
+
+/** Models the operator hid for one provider, persisted in localStorage. */
+const DISABLED_KEY = 'farmbench:disabled-models';
+
+/** Client cache so switching providers back and forth does not refetch. */
+const catalogCache = new Map<string, ProviderModelsView>();
+const inflight = new Map<string, Promise<ProviderModelsView>>();
+
+function readDisabled(): Record<string, string[]> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(DISABLED_KEY);
+    const parsed: unknown = raw === null ? {} : JSON.parse(raw);
+    if (
+      parsed === null ||
+      typeof parsed !== 'object' ||
+      Array.isArray(parsed)
+    ) {
+      return {};
+    }
+    const result: Record<string, string[]> = {};
+    for (const [provider, ids] of Object.entries(parsed)) {
+      if (Array.isArray(ids)) {
+        result[provider] = ids.filter(
+          (id): id is string => typeof id === 'string',
+        );
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+function writeDisabled(value: Record<string, string[]>): void {
+  if (typeof window === 'undefined') return;
+  window.localStorage.setItem(DISABLED_KEY, JSON.stringify(value));
+}
+
+/** Fetches a provider catalog once per client session, sharing in-flight work. */
+async function fetchCatalog(
+  provider: string,
+  refresh = false,
+): Promise<ProviderModelsView> {
+  if (!refresh) {
+    const cached = catalogCache.get(provider);
+    if (cached !== undefined) return { ...cached, cached: true };
+    const pending = inflight.get(provider);
+    if (pending !== undefined) return pending;
+  }
+  const request = api
+    .listProviderModels(provider, refresh)
+    .then((view) => {
+      catalogCache.set(provider, view);
+      return view;
+    })
+    .finally(() => {
+      inflight.delete(provider);
+    });
+  inflight.set(provider, request);
+  return request;
+}
+
+export interface ModelSelectProps {
+  readonly provider: string;
+  readonly value: string;
+  readonly onChange: (model: string) => void;
+}
+
+/**
+ * Single-model picker backed by the provider's advertised catalog.
+ *
+ * Only listed models can be selected. The cog lets the operator hide models
+ * they never want to run (an expensive option stays one click from being
+ * picked by accident otherwise); hidden models persist per provider.
+ */
+export function ModelSelect({
+  provider,
+  value,
+  onChange,
+}: ModelSelectProps): ReactElement {
+  const [catalog, setCatalog] = useState<ProviderModelsView | undefined>(
+    catalogCache.get(provider),
+  );
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+  const [disabled, setDisabled] = useState<Record<string, string[]>>(() =>
+    readDisabled(),
+  );
+
+  useEffect(() => {
+    let live = true;
+    setCatalog(catalogCache.get(provider));
+    setLoading(true);
+    setError(undefined);
+    fetchCatalog(provider)
+      .then((view) => {
+        if (!live) return;
+        setCatalog(view);
+        if (view.error !== undefined) setError(view.error);
+      })
+      .catch((cause: unknown) => {
+        if (live) {
+          setError(cause instanceof Error ? cause.message : String(cause));
+        }
+      })
+      .finally(() => {
+        if (live) setLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [provider]);
+
+  const refresh = (): void => {
+    setLoading(true);
+    setError(undefined);
+    fetchCatalog(provider, true)
+      .then((view) => {
+        setCatalog(view);
+        if (view.error !== undefined) setError(view.error);
+      })
+      .catch((cause: unknown) => {
+        setError(cause instanceof Error ? cause.message : String(cause));
+      })
+      .finally(() => setLoading(false));
+  };
+
+  const hidden = useMemo(
+    () => new Set(disabled[provider] ?? []),
+    [disabled, provider],
+  );
+  const models = catalog?.models ?? [];
+  const enabled = models.filter((model) => !hidden.has(model.id));
+
+  useEffect(() => {
+    if (enabled.length === 0) {
+      if (value !== '') onChange('');
+      return;
+    }
+    if (!enabled.some((model) => model.id === value)) {
+      onChange(enabled[0]?.id ?? '');
+    }
+  }, [enabled, value, onChange]);
+
+  const toggle = (id: string): void => {
+    const current = new Set(hidden);
+    if (current.has(id)) current.delete(id);
+    else current.add(id);
+    const next = { ...disabled, [provider]: [...current].sort() };
+    setDisabled(next);
+    writeDisabled(next);
+  };
+
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center gap-1">
+        <select
+          aria-label="Model"
+          className="w-full rounded border bg-background px-2 py-1"
+          value={value}
+          disabled={loading || enabled.length === 0}
+          onChange={(event) => onChange(event.target.value)}
+        >
+          {enabled.length === 0 ? (
+            <option value="">
+              {loading ? 'Loading models…' : 'No models available'}
+            </option>
+          ) : (
+            enabled.map((model) => (
+              <option key={model.id} value={model.id}>
+                {model.id}
+                {model.contextTokens > 0
+                  ? ` · ${Math.round(model.contextTokens / 1000)}k ctx`
+                  : ''}
+                {model.supportsTools ? '' : ' · no tools'}
+              </option>
+            ))
+          )}
+        </select>
+        <Popover>
+          <PopoverTrigger
+            aria-label="Configure models"
+            title="Enable or hide models"
+            className="rounded border px-2 py-1 text-sm hover:bg-muted"
+          >
+            <Settings2 className="h-4 w-4" />
+          </PopoverTrigger>
+          <PopoverContent className="w-72 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-sm font-medium">Models for {provider}</p>
+              <Button size="sm" variant="ghost" onClick={refresh}>
+                Refresh
+              </Button>
+            </div>
+            {models.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                {loading ? 'Loading…' : 'No models advertised.'}
+              </p>
+            ) : (
+              <ul className="max-h-64 space-y-1 overflow-auto">
+                {models.map((model) => (
+                  <li key={model.id}>
+                    <label className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={!hidden.has(model.id)}
+                        onChange={() => toggle(model.id)}
+                      />
+                      <span className="truncate">{model.id}</span>
+                      {model.supportsTools ? null : (
+                        <Badge variant="outline">no tools</Badge>
+                      )}
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="text-xs text-muted-foreground">
+              Hidden models stay out of the picker for this provider.
+            </p>
+          </PopoverContent>
+        </Popover>
+      </div>
+      {error === undefined ? null : (
+        <p className="text-xs text-destructive">{error}</p>
+      )}
+      {loading ? (
+        <p className="text-xs text-muted-foreground">Fetching model catalog…</p>
+      ) : null}
+    </div>
+  );
+}

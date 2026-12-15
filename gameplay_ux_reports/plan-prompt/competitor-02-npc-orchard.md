@@ -4,140 +4,142 @@
 
 ## Verdict
 
-Needs core work: Orchard's NAV row and an unofficial standings caption already render, but basis is never attributed to a neighbour, broker capacity does not exist, and the one model that lets NPC supply move basis is computed only inside `get_competitors` tool output.
+Partially supported - the Neighbours desk already publishes an unofficial relative-NAV table, a per-buyer basis panel with honest "not published" fallbacks, shared-capacity drawers with the farm's booked units and share, and tight-week tips, and the arena is seeded and deterministic; but no surface attributes a basis move to Orchard, there is no basis history or supply marker, broker capacity is explicitly unmodelled, and the sale preview and receipt never break out the basis component.
 
 ## What the prompt asks for
 
-- Make Orchard's influence legible: acreage and demand that shift the market basis and broker capacity, shown as attributed regional supply.
-- Keep the NPC scripted and seeded: it never reads the live farm, and its published band is a range, not a leak of its private ledger.
-- Show relative NAV beside the farm as an unofficial comparison, never mixed into the official board.
-- Give the player responses: sell earlier or later, another broker or channel, store grain, or take the basis.
+- Make Orchard's influence legible: its acreage and demand shift the market basis and broker capacity, shown as attributed regional supply rather than a hidden multiplier.
+- Keep the NPC scripted and seeded - it never reads the player's live farm - and publish a band (a range), never a leak of its private ledger.
+- Show relative NAV beside the farm as an unofficial comparison that is excluded from the official board and result card.
+- Give the player real responses: sell earlier or later, use a different broker or channel, store grain, or take the basis.
 - Make determinism visible: the same seed and replay produce the same neighbour behaviour.
-- Guided Farm: a Neighbours card on the market screen and a basis-change note in the sale.
-- Manual: Market → Neighbours and Basis panels, broker detail with capacity, a More Tools competitor view, and the sale screen's basis line.
-- AI cockpit: competitor rows in observation, the model's sell/store choice, and the resulting basis and NAV lines.
+- Guided Farm: a Neighbours card on the market screen, plus a basis-change note when a sale opens ("Regional supply from Orchard moved the basis").
+- Manual: Market -> Neighbours and Basis panels, broker detail with capacity, a More Tools index entry, and the sale screen's basis line with unit (¢/bu), read-only.
+- Screens: basis detail (line over time, supply markers, seeded-actor caption, "what this means for you"), Orchard row (name, one-line description, acreage band, enterprises, published band, relative NAV), broker capacity (available, booked by neighbours, the player's remaining share), and a sale preview with base price, basis component and final price plus the reason for the basis.
+- Feedback: the basis and its direction before commitment; the realised price with the basis broken out after; a warning plus explicit re-confirm if basis moves between preview and confirmation; plain-language attribution, never an anonymous "market factor"; relative NAV excluded from results and ranking.
+- In-dialog receipts: a sale receipt itemises quantity x (base + basis) = realised price, names the broker and the basis at settlement; a storage receipt names the bin, bushels stored and the basis at the moment of storage, and both stay until dismissed.
+- Failure and recovery: no capacity (name another broker, channel or week), stale basis (warn and refresh), no arena active ("no neighbours this run", generic basis explanation), competitor view error (inline retry, stale rows marked), and nothing changes on a failed sale.
+- Accessibility: basis chart with a data-table alternative and text summary, labelled bands, tabular right-aligned prices with units, keyboard-sortable tables, reduced motion disabling chart transitions, a 360 px stack with no horizontal overflow, 44 px Sell/Store targets, axe-clean with the sale confirmation open, and names that match visible content.
 
 ## Current UX support
 
-Legend: yes = a dedicated, legible path in that mode; partial = the desk or raw data is reachable but not taught, attributed or reconciled; no = nothing player-facing.
-
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Orchard row with description, size band and enterprises | partial | partial | no | `competitorRows` keeps only NAV, standing and band (`competitor-plan.ts:50-69`); the Band column prints `not reported` (`neighbours-desk.tsx:450-452`) and array enterprises are dropped by the 14-scalar record cap (`records.ts:143-169`) |
-| Relative NAV strip labelled unofficial | yes | yes | no | Every row carries the unofficial note (`competitor-plan.ts:71-116`) and the panel repeats the caption (`neighbours-desk.tsx:398-410`) |
-| Basis detail with history and supply markers | no | no | no | `basisPanel` reads records of kind `/basis/` (`competitor-plan.ts:186-203`), but no basis entity is persisted, so the panel shows `No basis quotes reported` (`neighbours-desk.tsx:557-593`) |
-| Basis attributed to Orchard in plain language | no | no | no | Basis is derived per buyer from standing and channel premium (`logistics.ts:354-400`); aggregate NPC supply moves a local basis only inside `clearSharedMarket` (`runner/competitors.ts:178-207`) |
-| Broker capacity with NPC share | no | no | no | No broker-capacity model exists; `ElevatorView` carries elevator capacity only (`protocol.ts:744-757`) and brokerage is a fee (`markets.ts:158`) |
-| Sale preview with base, basis and final price | partial | partial | no | The guided estimate lumps everything into `Grade / standing haircut` (`sale-estimate.ts:13-43`, `grain-sale-wizard.tsx:71-87`); the review ticket can itemize `basisCents` when the engine returns it (`settlement-preview.ts:54-70,148-190`) |
-| Sell-versus-store decision support | yes | yes | no | `StoreOrSellCard` shows curve shape, implied carry and an advisory (`market-desk.tsx:337-433`, `market-teach.ts:158-257`) |
-| Warning when basis moves between preview and confirmation | no | no | no | No quote version or stale check exists in the sale wizard or the market desk |
-| Absent arena shown honestly | yes | yes | no | `No neighbours in this run.` (`neighbours-desk.tsx:402-404`) |
-| Determinism visible | no | no | no | The arena is deterministic by design (`competitor-arena.ts:1-7`), but no screen shows the seed or a replay note |
-| AI competitor rows, sell/store choice and NAV lines | no | no | partial | The cockpit is a log/timeline stream (`AIScreen.tsx:170-208`); the decision trace exists only on the evidence page (`RunDetail.tsx:553`) |
+| Neighbours card on the market screen | no | no | no | no neighbour suggestion or objective in `suggestions.ts` or `tutorial.ts`; the desk is reached only through the office tab (`office-dialog.tsx:187`, `:268`) |
+| Orchard row with description, acreage band, enterprises, published band | no | partial | no | table `neighbours-desk.tsx:406-485`; band only read from a `band/rating/tier` fact (`competitor-plan.ts:64`), so it prints `not reported`; `cropIds` become record links (`sessions/records.ts:168-195`) and are not rendered; the catalog carries acres and crops (`catalog/data/competitors/competitors.json`) |
+| Relative NAV labelled unofficial | yes | yes | no | panel and caption `neighbours-desk.tsx:406-409`; note `competitor-plan.ts:76-77`; delta and ratio `:92-121`; board separation `season/reports.ts:95`, `:114-118` |
+| Basis panel per buyer | yes | yes | no | `neighbours-desk.tsx:636-675`; `basisPanel` `competitor-plan.ts:209-227`; cents are money-formatted with no ¢/bu suffix (`neighbours-desk.tsx:51-57`) |
+| Basis attribution to Orchard | no | no | no | `BASIS_ATTRIBUTION_NOTE` says neighbours supply the arena in aggregate (`competitor-plan.ts:234-235`; shown `neighbours-desk.tsx:672-674`) |
+| Basis history with supply markers | no | no | no | no chart on the desk; close history in `market-teach.ts:125-157` covers prices, not basis |
+| Broker capacity with NPC share and player share | no | no | no | `brokerCapacityStatus` prints "not modelled" (`competitor-plan.ts:280-293`; `neighbours-desk.tsx:629-631`) |
+| Elevator capacity by owner | partial | partial | no | declared table `neighbours-desk.tsx:575-619`; source `competitor-arena.ts:219-235`; heading says "NPC contractor shares" while the units are elevator bookings (`neighbours-desk.tsx:581`) |
+| Sale preview with basis component and reason | no | no | no | `estimateSale` rows cover base, grade, standing, moisture, dockage, haircut and net (`sale-estimate.ts:44-120`), never basis |
+| Store-or-sell advice that weighs basis | partial | partial | no | `storeOrSell` (`market-teach.ts:329-353`) and its `NOT_INCLUDED` line (`:81-82`) explicitly exclude basis |
+| Settlement receipt itemising base and basis | partial | partial | no | generic receipt stage `action-dialog.tsx:883-921`; a Basis row appears only when the ticket publishes one (`settlement-desk.tsx:57-58`; `contract-book.tsx:167-169`) |
+| Stale basis warning before confirm | no | no | no | no stale state anywhere; `basisPanel` carries only a raw `status` string |
+| No-arena honest state | yes | yes | no | `neighbours-desk.tsx:410-412` |
+| Determinism visible | partial | partial | no | seeded-bookings note `neighbours-desk.tsx:620-623`; seeding `competitor-arena.ts:54-100`; no replay comparison in the UI |
+| AI cockpit competitor rows and sell/store reasoning | no | no | partial | log stream only (`components/ai/log-panel.tsx`); the decision trace lives in Run detail (`decision-trace-panel.tsx:163`, `RunDetail.tsx:580`) |
+
+Legend: yes = a dedicated working surface; partial = a generic or read-only surface covers part of it; no = nothing in the dashboard presents it.
 
 ## Gaps
 
-- Basis is a sale term, not a market line: it is derived per offer from buyer standing and channel premium (`logistics.ts:354-400`) and never persisted, so `Basis panel` is structurally empty and no basis history or supply marker can exist.
-- The only model where NPC acreage moves basis is `clearSharedMarket` (`runner/competitors.ts:178-207`); it is invoked inside `get_competitors`/`get_shared_market` (`advanced-systems.ts:2817-2857`) and its `localBasisCents`, `totalNpcSupplyBu` and `farmSharePct` are never projected to the dashboard.
-- Broker capacity has no backing model; the shared elevator arena is the only contested capacity, and the player's own reservation is dropped from the typed elevator slot (`protocol.ts:733-742` versus `observe-views.ts:1509-1519`).
-- Orchard exists twice in the same Neighbours desk with different facts: a neighbour record (45 ac, pumpkin, `neighbours.json:17-28`) and a competitor record (180 ac, pumpkin/corn_early, `competitors.json:18-30`), and the relative table shows neither acreage nor enterprise.
-- The relative NAV table includes the arena container as a pseudo-competitor (`sharedMarketId` is accepted as an id by `records.ts:96-110`) and repeats the same unofficial note on every row instead of adding information.
-- No stale-basis protection: the guided preview is a frontend estimate and the engine re-quotes at settlement, with no version stamp or confirmation step (`sale-estimate.ts:12-43`).
-- No fairness or determinism copy anywhere, though both are design-critical for a benchmark.
+- The basis panel filters on record *kind* (`/basis/i.test(record.kind)`, `competitor-plan.ts:211`), so a normal `contract` record carrying `basisCentsPerUnit` never appears; the panel often shows "No basis quotes reported" while a basis contract exists in the contract book.
+- No basis history, direction or day: `BasisRow` exposes only buyer, cents and status (`competitor-plan.ts:201-206`), so the prompt's "last moved day 12 by regional supply" announcement cannot match anything visible.
+- No per-neighbour attribution exists, and the desk says so (`BASIS_ATTRIBUTION_NOTE`); the prompt asks for Orchard specifically, which is an engine aggregation question, not a UI one.
+- Broker capacity is not modelled (`competitor-plan.ts:280-293`); the prompt's broker detail has no data behind it.
+- Orchard's size band and enterprises never render: the band column falls back to `not reported`, and crop links are dropped by the table.
+- The sale estimate's single "Haircut (engine quote)" line (`sale-estimate.ts:105-113`) folds basis, grade, standing and dockage together; a student cannot see the basis component or its reason.
+- `storeOrSell` advises storing or selling while stating basis is *not included* (`market-teach.ts:81-82`) - the exact factor the prompt wants taught is excluded from the advisory.
+- `relativeNav` repeats the full unofficial note in every row (`competitor-plan.ts:118`), so the table's Note column is noisy rather than informative.
+- `publicCompetitorRows` spreads the whole competitor (`competitor-arena.ts:185-192`), including `cashCents` and `lastActionDay` (`:84-100`); the Selected record panel then prints them (`neighbours-desk.tsx:199-235`), contradicting "no private ledger leak".
+- No basis line on the sale screen, no confirmation when basis moved, and no broker/channel alternative from a capacity refusal.
 
 ## Proposed UX
 
-- **Market → Basis card** for the selected commodity: a headline basis with a direction arrow and day stamp, a compact sparkline of recent closes with labelled supply markers, and one sentence: "What this means for you: Orchard Ridge's acreage added supply, so the basis fell 12¢/bu." A "Show table" toggle exposes the same points as a table.
-- **Fairness popover** on the card: "Neighbours are seeded actors. They never see your farm, their band is a published range, and the same seed reproduces the same behaviour." Show the run seed when `session.seedVisible` is true (`protocol.ts:585-586`).
-- **Sale preview** in `GrainSaleWizard`: quantity × base price, the basis component with its reason, the buyer premium and the final net as separate rows; a `quote` badge on every pre-commit number and a `settled` badge after. If the basis changed since the preview, a dialog shows old versus new price and requires an explicit "Sell at the new basis" or "Cancel".
-- **Broker/elevator capacity drawer**: a stacked bar of You / Hansen / Orchard / Prairie / Willow / unbooked with labelled segments, a table beside it, and the player's remaining share in units ("You booked 1,200 bu; 300 bu left").
-- **Neighbours card on the market screen** (Guided): one row per neighbour with a one-line description, a size band, enterprise chips and relative NAV; Orchard's row links to the basis card.
-- **Sell/store strip**: reuse `StoreOrSellCard` beside the basis card and add "Take the basis" (sell now at the quoted basis) and "Store" verbs, keeping the carry caveat already written (`market-teach.ts:232-257`).
-- Primary flow: open the market → read the basis card and its supply note → tap the note to open Orchard's row → open a sale → compare sell-now versus store → confirm; the settlement ticket itemizes the basis actually received.
+- **Neighbours card in the market desk** (one compact card: nearest neighbour, arena active or not, `Open the Neighbours desk`) so the prompt's Guided path exists without duplicating the desk.
+- **Orchard row** with `Orchard Ridge`, "Mixed orchard and direct-market operation", a size chip from published acres as a range (`Small · under 250 ac`), enterprise words from the catalog crops, a standing band, and NAV. Bands are words plus a numeric range in a title, never colour alone.
+- **Basis line on the sale preview** under the price ladder: `Base $4.20/bu + Basis +35¢/bu = $4.55/bu cash`, with an `estimate` chip. When basis is absent it reads `Basis not published` and the final price is withheld, never computed at zero.
+- **Basis detail drawer** opened from the basis line: a sparkline with a data table beneath, markers where the arena advanced, a caption "Neighbours are seeded actors; the band is a range, not their ledger", and one sentence "What this means for you: a higher basis raises the cash price you receive; a lower basis cuts it."
+- **Attribution sentence** in the basis panel that names the aggregate honestly: `Regional supply: the shared arena (Orchard Ridge and 3 other neighbours) moved basis to +35¢ on day 12`. If the engine still aggregates, the sentence says `attributed to the shared arena, not to a single neighbour` instead of inventing a cause.
+- **Broker capacity line**: `Broker capacity: not modelled in this run` with a link to the elevator drawer that *is* modelled; never a fake number.
+- **Relative NAV strip** keeps the unofficial caption, drops the repeated per-row note in favour of one header sentence, and adds a text summary (`Orchard is 0.6x your NAV`).
+- **Stale basis dialog**: if the basis at confirmation differs from the preview, show `Basis moved from +35¢ to +28¢/bu` with the old and new cash price side by side, `Cancel` as the default focus and Escape cancelling; confirming records the new price on the receipt.
+- **Primary flow:** open Market -> read the basis line on a sale -> open basis detail -> follow the supply note to Orchard's row -> choose sell or store with both prices visible -> confirm -> read the receipt with base, basis and realised price.
 
 ## Data and server needs
 
-- `TurnContext.desks.market.basis[]`: `commodityId`, `day`, `basisCents`, `sourceNeighbourId?`, `supplyNote`, `direction`. Basis is not persisted today; the projection must publish the derived per-offer basis and a bounded history.
-- `TurnContext.desks.market.sharedClearing`: `localBasisCents`, `totalNpcSupplyBu`, `farmSharePct` and `priceCents` from `clearSharedMarket` (`runner/competitors.ts:165-208`), with a `source: 'npc_arena' | 'seeded_regional_market'` label.
-- `ElevatorSlotView`: add `ownerId` and `farmBookedUnits`, which the engine observation already publishes (`observe-views.ts:1509-1519`) but `ELEVATOR_SLOT_KEYS` drops (`observation.ts:249-256`).
-- A competitor row projection with `name`, `description`, `acresBand`, `cropIds`, `standing`, `navCents` and `contractorCapacityPct`; the state holds these, but the record cap hides array fields (`records.ts:143-169`).
-- Sale offer fields: `basePriceCents`, `basisCents`, `premiumCents`, `finalPriceCents`, and `quoteDay` or `quoteVersion` for stale detection.
-- Redaction: publish bands and relative NAV only; never the NPC's hidden ledger, cash or exact private NAV beyond the public row.
+- Publish basis per buyer with a day stamp, a direction and a status (`settled`/`estimate`) instead of a bare cents field (`competitor-plan.ts:209-227`).
+- Attribute regional supply at least to the arena aggregate, with a per-neighbour breakdown if the arena can publish one; today neighbours are cleared in aggregate (`competitor-arena.ts:198-262`).
+- Model or explicitly decline broker capacity in the contractor/sales projection; `npcContractorCapacityPct` exists (`protocol.ts:1565`) while broker capacity has no field at all.
+- Add a competitor size band and enterprise list to the public projection, or derive a labelled range from `acres` (`competitor-arena.ts:84-100`).
+- Redact `cashCents` and `lastActionDay` from public competitor rows (`competitor-arena.ts:185-192`).
+- Split the lot haircut into published components (basis, grade, standing, dockage) so the sale ladder can show each (`sale-estimate.ts:44-120`).
+- Carry the basis into the sale receipt and the storage receipt, with the value at the moment of commitment.
 
 ## Accessibility
 
-- The basis sparkline has a data-table twin and a one-line text summary of the latest move; markers are text-labelled, never colour-only.
-- Bands are written as ranges ("180-220 ac") and relative NAV carries a text description ("+$120k · 1.3× your NAV").
-- Prices are right-aligned tabular figures with units (¢/bu, $/bu); the quote/settled distinction is a word badge, not a colour.
-- Tables are keyboard sortable with visible focus; capacity bar segments are focusable and expose owner, units and share as text.
-- `prefers-reduced-motion` removes chart and count-up transitions while keeping the marker and final numbers (`juice.ts:8-22`).
+- The basis chart ships with a full data table and a one-line text summary of the latest move; the sparkline is decorative, the table is the content.
+- Prices are tabular, right-aligned and unit-suffixed (¢/bu, $/bu); a missing basis reads "not published", never 0.
+- Tables are keyboard sortable with visible focus and `aria-sort`; the Orchard row is a real row, not a hover card.
+- Colour never distinguishes basis up from down: an arrow plus the signed number and the word "up"/"down" carry it.
+- At 360 px the basis table stacks under the sale preview, price lines above the quantity stepper, with no horizontal overflow; Sell and Store stay 44 px targets.
+- Reduced motion removes chart transitions and count-ups; the marker and the final numbers remain.
+- Axe must be clean with the sale confirmation and the stale-basis dialog open.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student has sold a commodity once and has met the Basis glossary term (`glossary.ts:281-286`) or can learn it from the sale preview.
-- **Likely misconception:** "basis is a random market factor", or "Orchard's band is its bank account". The basis card attributes the move in plain language and the fairness popover says the band is published, not private.
-- **First success:** open a sale, read the basis line, follow the supply note to Orchard's row, and choose sell now or store with the reason visible.
-- **Teaching order:** what basis is → who moves it locally → how much capacity is left → when to sell versus store.
-- **Safe practice:** the sale preview and the sell/store card are read-only until confirmed, so a student can compare both paths without spending.
+- **Prerequisites:** the student has sold one commodity and has seen a price; basis can be introduced from the sale preview without prior knowledge.
+- **Likely misconception:** "the basis is a random market factor" or "Orchard sets my price". The basis detail attributes supply to the shared arena in plain words and the caption says neighbours are seeded.
+- **First success:** open a sale, read the basis line, follow the supply note to Orchard's row, and choose sell-now or store with both prices visible.
+- **Teaching order:** what basis is -> who moves it locally -> how to read capacity -> when to sell versus store.
+- **Safe practice:** the sale preview is non-binding until confirmed, so a student can compare sell-now and store scenarios before committing.
 
 ## Usability risks
 
-- **Selling on a basis that moved since the preview** - prevention: the preview stamps its quote day and labels the basis component as a quote; recovery: the confirmation re-reads the basis and requires an explicit accept of the new price or a cancel.
-- **Treating Orchard's band as a leaked ledger** - prevention: acreage is always a labelled range and never an exact figure; recovery: the popover explains that the band is published and private state is not exposed.
-- **Reading relative NAV as a rank** - prevention: the strip is marked unofficial and excluded from the result card; recovery: the official leaderboard is a separate screen with no neighbour rows.
-- **Assuming a neighbour caused the basis when the arena is inactive** - prevention: the supply note says "no neighbours this run" and falls back to generic market text; recovery: the basis card still explains the buyer-standing component.
+- **Selling on a basis that moved since preview** - prevention: the confirmation re-reads basis and shows the new cash price beside the old; recovery: Cancel restores the original preview and Escape cancels rather than confirms.
+- **Reading Orchard's band as a leaked ledger** - prevention: acreage is a labelled range, never an exact private figure; recovery: the caption says the band is published, not private state.
+- **Reading relative NAV as a rank** - prevention: the strip is marked unofficial, has no rank number and never appears on the result card; recovery: the official leaderboard is a separate screen.
+- **Assuming Orchard caused the basis when the arena is inactive** - prevention: the note says "no neighbours this run"; recovery: the basis explanation falls back to generic market text.
+- **A missing basis read as zero** - prevention: `Basis not published` and a withheld final price; recovery: the last known basis with its day and a refresh button.
+- **The stale-basis dialog trapping the player** - prevention: Cancel is a real exit, Escape cancels, focus returns to the sale form; recovery: the old preview is restored intact.
 
 ## Emotional experience and pacing
 
 - **Before:** curiosity - "why did my price move?"
-- **During:** focus at the sell-or-store decision, with basis direction and remaining capacity in view.
-- **After:** confidence when the settled price matches the preview, with the basis component itemized.
-- **Peak and ending:** the moment a supply marker lines up with a basis move is the peak; the settlement ticket is the ending. Remove the feeling that prices are arbitrary.
+- **During:** focus at the sell-or-store decision, with basis direction and capacity in view.
+- **After:** confidence when the realised price matches the preview and the basis is broken out.
+- **Peak and ending:** the moment a supply marker lines up with a basis move is the peak; the receipt with base, basis and realised price is the ending. Remove any feeling that prices are arbitrary.
 
 ## Juice and feedback moments
 
-- **Basis marker** (level 1): the marker scales in once with its label; reduced motion: it appears static; sound: none.
-- **Sale confirmed** (Guided Farm 2 / Manual 1 / AI cockpit 0): the realised price counts up to the exact settled value with the basis component visible and skippable; reduced motion: final values with a highlight; sound: register chime, opt-in.
-- **Capacity shortage** (level 1): the remaining-share number is emphasized and an alternative broker or week is offered; reduced motion: same; sound: none.
+- **Basis line settles after a sale** (level 2, Guided Farm; level 1 in Manual): the basis row eases to its new value with an up/down arrow and the signed cents; reduced motion: value swaps instantly with a static highlight; sound: none.
+- **Supply marker aligns with a basis move** (level 1): the marker and the caption appear together; reduced motion: same; sound: none.
+- **Capacity shortage** (level 1): the broker or elevator line shows remaining units and one alternative; reduced motion: same; sound: none.
 
 ## Open questions
 
-- Do students learn basis faster from the sparkline or from the "what this means for you" sentence?
-- Should the supply attribution name Orchard by default, or only when the player expands the marker?
-- What is the smallest basis swing students notice, and does the preview need a direction arrow before that threshold?
+- Do students learn basis faster from the chart or from the "what this means for you" sentence?
+- Should the supply note name Orchard by default or only when the player opens basis detail?
+- What is the smallest basis swing students notice, and does the preview need a direction arrow rather than a signed number alone?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] A student can see that a neighbour's supply affects the basis and broker capacity.
-- [ ] Basis changes are attributed in plain language with a history view.
-- [ ] The sale preview and confirmation show the basis actually received.
-- [ ] Relative NAV is labelled unofficial and excluded from the score.
-- [ ] Capacity shortages name an alternative.
-- [ ] No hidden neighbour state is leaked and the arena is deterministic per seed.
+- [ ] A student can see that neighbour supply affects basis and capacity without reading JSON or a tool name.
+- [ ] Basis changes are attributed in plain language, and an unattributed move says so instead of inventing a cause.
+- [ ] The sale preview shows base, basis and cash price with units, and the receipt repeats them after settlement.
+- [ ] A missing basis reads "not published" and withholds the final price.
+- [ ] A basis that moved after preview requires explicit re-confirmation; Escape cancels and the old price stays visible.
+- [ ] Relative NAV is labelled unofficial and excluded from the score and result card.
+- [ ] Orchard's row shows a labelled size range and enterprise words, never private cash or an exact hidden figure.
+- [ ] Broker capacity is either shown with its NPC share or honestly marked not modelled.
 - [ ] An absent arena is shown honestly.
+- [ ] At 360 px the basis table and sale preview do not overflow, and axe is clean with the sale confirmation open.
+- [ ] A test would fail if the basis were silently recomputed at zero or if a neighbour were mixed into the official board.
 
 ## Core dependencies (out of scope)
 
-- Basis formation, NPC seeded economics and arena advancement are core/runner-owned (`runner/competitors.ts`, `engine/competitor-arena.ts`); the UI reads what the arena publishes.
-- A broker-capacity model does not exist; adding one is a core market design change, not a dashboard fix.
-- Official-board versus neighbour reporting is a scoring-server concern; the UI cannot opt a neighbour into the board.
-
-## Progress (2026-12-13)
-
-
-- **Ledger:** Needs core work · core-deferred (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
-  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
-- **Still open** (this report's own Gaps):
-  - Basis is a sale term, not a market line: it is derived per offer from buyer standing and channel premium (`logistics.ts:354-400`) and never persisted, so `Basis panel` is structurally empty and no basis history or supply marker can exist. - _core-blocked_ (partial plan: Needs core work - livestock certification mapping and NPC market design)
-  - The only model where NPC acreage moves basis is `clearSharedMarket` (`runner/competitors.ts:178-207`); it is invoked inside `get_competitors`/`get_shared_market` (`advanced-systems.ts:2817-2857`) and its `localBasisCents`, `totalNpcSupplyBu` and `farmSharePct` are never projected to the dashboard. - _core-blocked_ (partial plan: Needs core work - livestock certification mapping and NPC market design)
-  - Broker capacity has no backing model; the shared elevator arena is the only contested capacity, and the player's own reservation is dropped from the typed elevator slot (`protocol.ts:733-742` versus `observe-views.ts:1509-1519`). - _core-blocked_ (partial plan: Needs core work - livestock certification mapping and NPC market design)
-  - Orchard exists twice in the same Neighbours desk with different facts: a neighbour record (45 ac, pumpkin, `neighbours.json:17-28`) and a competitor record (180 ac, pumpkin/corn_early, `competitors.json:18-30`), and the relative table shows neither acreage nor enterprise. - _core-blocked_ (partial plan: Needs core work - livestock certification mapping and NPC market design)
-  - The relative NAV table includes the arena container as a pseudo-competitor (`sharedMarketId` is accepted as an id by `records.ts:96-110`) and repeats the same unofficial note on every row instead of adding information. - _core-blocked_ (partial plan: Needs core work - livestock certification mapping and NPC market design)
-  - No stale-basis protection: the guided preview is a frontend estimate and the engine re-quotes at settlement, with no version stamp or confirmation step (`sale-estimate.ts:12-43`). - _core-blocked_ (partial plan: Needs core work - livestock certification mapping and NPC market design)
-  - No fairness or determinism copy anywhere, though both are design-critical for a benchmark. - _core-blocked_ (partial plan: Needs core work - livestock certification mapping and NPC market design)
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
-- **Human decision:** the report's own Verdict is Needs core work and the ledger agrees (core-deferred); NPC market design is parked. Re-run only after the market-design decision.
+- Basis formation, per-neighbour supply, NPC seeded economics and arena advancement live in the core/runner; the UI can only present what the arena publishes.
+- Broker capacity needs a core projection before any broker drawer can be real.
+- Official-board versus neighbour reporting is a scoring-server concern; the UI must not offer a control that mixes them.

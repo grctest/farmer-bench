@@ -6,6 +6,7 @@ import {
   createActiveSubscription,
 } from '../src/farmbench/engine/info-subscriptions.ts';
 import { buildStartingState } from '../src/farmbench/engine/scenario.ts';
+import { assertSubscriptions } from '../src/farmbench/engine/state/invariants-community.ts';
 import type { FarmState } from '../src/farmbench/engine/state/types.ts';
 import { findTool } from '../src/farmbench/tools/registry.ts';
 
@@ -151,5 +152,51 @@ describe('subscription cap', () => {
     expect(second.code).toBe('OK');
     expect(recordsOf(first.state)).toEqual(recordsOf(second.state));
     expect(first.state.finance.cashCents).toBe(second.state.finance.cashCents);
+  });
+});
+
+describe('subscription terms are catalog-owned', () => {
+  test('a caller cannot set the fidelity multiplier', () => {
+    const state = base();
+    const result = invoke('subscribe', state, {
+      subscriptionId: 'market_news',
+      noiseMultiplier: 0.01,
+    });
+    expect(result.code).toBe('VALIDATION_ERROR');
+    expect(result.state).toBe(state);
+    expect(result.state.finance.cashCents).toBe(state.finance.cashCents);
+  });
+
+  test('the purchase result reports the persisted expiry', () => {
+    const state = base();
+    const result = invoke('subscribe', state, {
+      subscriptionId: 'market_news',
+    });
+    expect(result.code).toBe('OK');
+    const persisted = recordsOf(result.state)[0];
+    expect(persisted).toBeDefined();
+    expect(result.data).toMatchObject({
+      expiresAt: {
+        yearIndex: persisted?.expiresYearIndex,
+        day: persisted?.expiresDay,
+      },
+    });
+  });
+});
+
+describe('subscription record invariant', () => {
+  test('a record whose terms were forged is rejected', () => {
+    const state = withRecords(base(), [
+      {
+        ...createActiveSubscription({
+          subscriptionId: 'market_news',
+          startedAt: base().clock,
+        }),
+        noiseMultiplier: 0.01,
+      },
+    ]);
+    expect(() => assertSubscriptions(state)).toThrow(
+      /does not match the catalog/,
+    );
   });
 });

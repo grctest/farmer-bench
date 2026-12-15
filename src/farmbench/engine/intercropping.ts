@@ -1,10 +1,8 @@
 /**
- * Companion cropping and cover-crop grazing.
- *
- * A field-level optional seam records a companion crop and bounded grazing
- * bouts. Grazing turns standing forage into herd feed and manure nutrients;
- * termination banks the cover's nitrogen credit. Fields without the seam are
- * untouched.
+ * Companion cropping and cover-crop grazing: a field-level optional seam
+ * records a companion crop and bounded grazing bouts. Grazing turns standing
+ * forage into herd feed and manure nutrients; termination banks the cover's
+ * nitrogen credit. Fields without the seam are untouched.
  */
 
 import { acresToHectares } from '../core/units.ts';
@@ -69,11 +67,8 @@ export const INTERCROP_PROFILES = {
     forageKgHa: 1_800,
   },
   // Interseed seam for the catalog `cover_mix` (rye 70 / clover 16 / radish 7
-  // lb/ac). Purpose: makes the only `interseed_allowed` crop seedable through
-  // `plant_intercrop` with its own catalog-derived N and biomass rather than
-  // a sole-crop drill. Owner: engine/intercropping. Sync: nitrogen/biomass and
-  // stand fraction mirror cover_mix.json; seed cost is provisional estimate/low
-  // pending a sourced seed-lot price (M2-14/M2-20).
+  // lb/ac), the only `interseed_allowed` crop: seedable via `plant_intercrop`
+  // with its own catalog-derived N and biomass. Seed cost is provisional.
   cover_mix: {
     label: 'Cover crop mix (crimson clover / rye / radish)',
     seedCostCentsPerAcre: 4_600,

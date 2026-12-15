@@ -4,148 +4,139 @@
 
 ## Verdict
 
-**Partially supported.** The engine enforces delivery on standard runs, refuses early settlement with a named next step, and the haul-and-settle wizard already chains Book -> Haul -> Settle; but the policy is never stated in the UI, there is no policy chip, no delivery checklist, no instant-versus-delivered comparison, no receipt path line, and the rejection is shown as a red failure rather than a guided next step.
+**Partially supported** - the engine already enforces delivery on runs with hauling infrastructure and refuses an early settlement with `DELIVERY_REQUIRED` plus an enabling tool, and Book → Haul → Settle is modelled end to end; but the dashboard never states the policy before the sale, has no three-row checklist or path-bearing receipt, and cannot compare the instant and delivered outcomes.
 
 ## What the prompt asks for
 
-- The delivery policy made explicit: a run or buyer either requires delivery or settles a spot sale directly, and the player always knows which.
-- When delivery is required, an obvious path: book, haul, settle; pay only at the delivered ticket.
-- When delivery is not required, say so plainly so an instant sale is understood, not suspicious.
+- The delivery policy made explicit: a run or buyer either requires delivery or settles spot directly, and the player always knows which.
+- When delivery is required, an obvious Book → Haul → Settle path, with cash paid only at the delivered ticket.
+- When delivery is not required, a plain statement that the sale was instant, so it is understood rather than suspicious.
 - A settlement attempt without a booking rejected with an error that names the next action.
-- The policy consistent across the market screen, sale preview, receipt and journal.
-- A Market header policy chip ("Delivery required" / "Instant settlement") with a tooltip on who set it.
-- A sale dialog with a two-column compare ("This run: delivery required" versus "Direct spot: instant").
-- A three-row delivery checklist - Booked, Hauled, Settled - with states and the enabling action on each row.
-- A receipt showing the path taken ("Delivered: booking #12, ticket #34") and the posted amount.
-- An expired window rebooked with the standing consequence stated.
+- The same policy shown consistently on the market screen, the sale preview, the receipt and the journal.
+- Guided Farm: a policy chip in the market header, the sale dialog, a delivery checklist card and the receipt.
+- Manual: the spot form with a delivery policy field, the booking form and the settlement ticket.
+- AI cockpit: the model's sale attempt, the rejection if it skipped delivery, and the settlement after hauling.
+- Two-column compare of "This run: delivery required" against "Direct spot: instant".
+- A three-row checklist (Booked, Hauled, Settled) with states and the enabling action on each row, plus an in-dialog receipt linking booking and ticket.
+- Warnings, a pre-filled "Book now" rejection, and "Rebook" for an expired window with the standing consequence.
+- Accessibility: policy as text plus icon, checklist states as words, units on money, the compare readable as a list, reduced motion for the truck path, a complete keyboard path, 360 px stacking, and axe-clean surfaces.
 
 ## Current UX support
 
+Legend: **yes** = the mode shows or can do it today; **partial** = reachable but generic, incomplete or buried; **no** = absent. Modes: Guided Farm (`/game`, desks and wizards), Manual (`/play`, tool index and forms), AI cockpit (`/ai`, model transcript and decision trace).
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Policy visible before a sale | no | no | no | policy is engine state `market-system.ts:273-306`; no chip in `market-desk.tsx` or `grain-sale-wizard.tsx` |
-| Delivery-required sale cannot post cash early | yes | yes | n/a | `markets-tool-sell-spot.ts:342-362`; cap on booking `logistics.ts:1370-1405` |
-| Rejection names the enabling action | partial | partial | no | reason names `haul_load/settle_elevator` but no `enablingTool` `markets-tool-sell-spot.ts:346-360`; banner reads only the tool field `outcome-banner.tsx:91-98` |
-| Rejection shown as a guided step, not failure | no | no | no | `DELIVERY_REQUIRED` is not in `HELD_CODES` `outcome-banner.tsx:20-38`, so it renders red "did not go through" `outcome-banner.tsx:69-83` |
-| Three-row checklist (Booked/Hauled/Settled) | partial | partial | no | next-step text only `haul-settle-wizard.tsx:113-126`; stage mapping `haul-plan.ts:5-23` |
-| Receipt path line ("Delivered: booking, ticket") | no | no | no | journal receipt shows code and message only `journal-panel.tsx:166-187` |
-| Instant-settlement receipt says no delivery was required | no | no | no | no such copy in `language.ts` or the receipt |
-| Compare instant versus delivered for one lot | no | no | no | no side-by-side component |
-| Policy consistent on market, preview, receipt, journal | no | no | no | none of the four surfaces states the policy |
-| Rebook an expired window with consequence | no | no | no | miss is applied in `market-system.ts:1020-1085`; no UI notice or rebook |
-| Cockpit highlights an early settle attempt | no | no | no | transcript lists tool names only `protocol.ts:270-277` |
-
-Legend: yes = the mode supports it today; partial = a raw readout or one leg exists; no = nothing renders it. Guided Farm = `/game`, Manual = `/play`, AI cockpit = `/ai`.
+| Policy visible before the sale | no | partial | no | No policy chip exists; the market header shows only record counts (`market-desk.tsx:704-711`), and the enforcement flag is returned inside a tool result, not in the desk projection (`protocol.ts:1398-1420`). Manual can open the hauling tools, but `enforceDelivery`, `scheduleHaul` and `truckId` are dropped from the generated `sell_spot` schema (`registry.ts:363-384`). |
+| No cash before booking and haul | partial | yes | partial | `sell_spot` enforces delivery when the run has elevator/logistics infrastructure (`markets-tool-sell-spot.ts:84-105`, `:282-293`), `haul_load` needs a same-day booking (`logistics.ts:1059-1102`) and `settle_elevator` needs the lot at the elevator (`logistics.ts:1510-1547`); the UI cannot show that state before the attempt. |
+| Rejection names the enabling action | partial | partial | partial | `DELIVERY_REQUIRED` carries `enablingTool: haul_load` (`markets-tool-sell-spot.ts:342-356`) and plain copy exists (`language.ts:34`); the banner renders a raw "Open haul_load" button (`outcome-banner.tsx:551-560`), not a "Book now" pre-filled with the lot. |
+| Instant settlement clearly stated | no | no | no | No "Instant settlement - no delivery was required" copy exists anywhere in the client; a direct sale simply posts. |
+| Receipt shows path and links booking and ticket | no | no | no | `SettlementReceiptView` carries ticket, lot, day and net only (`protocol.ts:1350-1357`), rendered as a flat list (`market-depth.tsx:543-618`). |
+| Checklist reflects the real sale state | partial | partial | partial | The haul wizard derives the next link from status text (`haul-plan.ts:8-23`) and lists bookings with a next stage (`haul-settle-wizard.tsx:219-249`); there is no Booked/Hauled/Settled row set, and the wizard closes after opening the next action (`haul-settle-wizard.tsx:80-94`). |
+| Compare instant versus delivered | no | no | no | The only buyer comparison scales a lot's net quote by standing (`lot-quality.ts:342-364`, `market-depth.tsx:316-381`); neither freight nor delivery delay enters it. |
+| Result visible in journal and inbox | yes | yes | partial | Every turn result becomes an inbox entry with `details` and `raw` (`manager.ts:197-228`), and the journal renders the code and lines (`journal-panel.tsx:290-330`). |
+| No raw id or tool name on the checklist | partial | partial | no | Entity pickers label counterparties with the id itself (`entity-options.ts:255-276`) and the outcome banner prints raw detail keys and the code (`outcome-banner.tsx:592-614`). |
+| Quantities bounded, windows open, freight and day stated | partial | partial | no | The sale wizard bounds quantity to the lot (`grain-sale-wizard.tsx:68-81`); the booking form's day is a plain 1-365 number (`action-fields.ts:677-682`) while the engine bounds it to receiving hours (`logistics.ts:1327-1339`); freight and a settlement day are not restated in the dialog. |
+| Policy, freight and both nets readable before choosing | no | partial | no | Fee bands and elevator rates are shown (`market-depth.tsx:383-446`), but no screen puts the instant net beside the delivered net for one lot. |
+| In-dialog receipt and an enforcement test | partial | partial | no | The generic receipt stage exists (`action-dialog.tsx:883-981`); no test names the enforcement - the prompt's e2e cases are `test.fixme` stubs (`ux_playwright/specs/sales-prompts/32-delivery-enforcement-farmer.e2e.ts:17-25`). |
+| Axe, 360 px, keyboard | no | no | no | No axe or 360 px coverage exists for the sale dialog; the compare panel and checklist do not exist to test. |
 
 ## Gaps
 
-- The policy is invisible: `deliveryEnforcementEnabled` is derived from run state and is always on for the standard config (`market-system.ts:273-306`), yet no screen says "Delivery required". A player discovers it only by being refused.
-- The refusal is misclassified: `DELIVERY_REQUIRED` is absent from `HELD_CODES` and `HELD_PREFIXES` (`outcome-banner.tsx:20-32`), so `classifyOutcome` returns `failed` and the banner reads "That did not go through" in destructive tones (`outcome-banner.tsx:34-44`, `69-83`) for a lawful, expected next step.
-- The refusal has no button: the data carries `reason` and destination but no `enablingTool` (`markets-tool-sell-spot.ts:346-360`), and `enablingToolOf` reads only `enablingTool`/`nextEnablingTool` fields (`outcome-banner.tsx:91-98`), so no "Book now" appears even though the reason names hauling.
-- The second refusal is worse: `scheduleHaulBooking` returns `DELIVERY_REQUIRED` with `{ lotId, reason }` when no `fieldId` exists (`logistics.ts:651-657`), giving the player no destination, no day and no link.
-- No checklist state: the wizard prints one "Next step" sentence (`haul-settle-wizard.tsx:113-126`) from `deliveryStage` (`haul-plan.ts:5-23`), but there is no Booked / Hauled / Settled row with done/not-done and an action per row.
-- No receipt path: the journal receipt itemizes tool names and codes (`journal-panel.tsx:166-187`); nothing records "Delivered via booking #12, ticket #34" or links them.
-- No instant-versus-delivered teaching: the sale wizard has one channel list (`grain-sale-wizard.tsx:35-38`) and no compare panel, so an instant settlement looks identical to a delivered one except for the absence of a truck.
-- The policy is not echoed after an instant sale: there is no "Instant settlement - no delivery was required" copy anywhere, so silence is ambiguous.
-- `scheduleHaul` and `truckId` are schema arguments of `sell_spot` (`input-schema-fallbacks.ts`), so the form can render them as unexplained controls; a player can trigger a booking without knowing what it does.
-- The AI cockpit cannot show an early settle attempt or its recovery: `TranscriptEntryView` carries only tool names and an error code (`protocol.ts:270-277`).
+- The delivery policy is a run-level fact the player only discovers by being refused: `deliveryEnforcementEnabled` is returned by `settle_elevator` (`logistics.ts:2077-2080`) but never projected into a desk view (`protocol.ts:1398-1420`, `observation.ts:865-915`).
+- The sale surface offers no policy chip, no tooltip naming who set it, and no two-column compare; the market header is a row of counts (`market-desk.tsx:704-711`).
+- The rejection is a generic outcome banner: the plain sentence is followed by the raw code and a raw tool-name button (`outcome-banner.tsx:551-560`, `:610-614`), and the lot is not carried into the booking.
+- There is no checklist; the wizard is two steps (Lot, Delivery) and then hands off to the generic action dialog (`haul-settle-wizard.tsx:96-147`), so Booked, Hauled and Settled are never shown together.
+- The final row does not tick into a receipt: the wizard closes on confirm (`haul-settle-wizard.tsx:80-94`) and the persisted receipt has no booking reference (`protocol.ts:1350-1357`).
+- An instant sale has no explanatory line, so a sale with no truck movement looks like a bug.
+- A delivered amount pending settlement is never labelled "pending at ticket"; only the pre-sale estimate carries an estimate stamp (`game-flows.tsx:103-137`).
+- The `enforceDelivery`, `scheduleHaul` and `truckId` arguments exist in the `sell_spot` engine (`markets-tool-sell-spot.ts:282-293`, `:342-380`) but are dropped from the generated form schema (`registry.ts:363-384`), so neither mode can inspect or use the policy before the sale.
 
 ## Proposed UX
 
-- **Policy chip** in the Market header and on every sale dialog: a lock-truck icon with text - `Delivery required` or `Instant settlement` - and a tooltip "Set by this run's market rules; you cannot change it here."
-- **Sale dialog compare**: two columns for the selected lot - "This run: delivery required - book, haul, settle; paid at the ticket" versus "Direct spot: instant - paid at the offer". The active column is marked `This sale`, the other is greyed but readable. A one-line verdict: "You will be paid at the elevator ticket, not now."
-- **Delivery checklist** replacing the "Next step" sentence: three rows - `Booked` (window, destination), `Hauled` (truck, load), `Settled` (ticket) - each with a state word (`Not booked`, `In progress`, `Done`) and its enabling button. The next row is highlighted; later rows are locked with a reason.
-- **Rejection card**: an amber "paper" card, not a red failure - "This sale requires delivery. Nothing is paid at the offer." with a primary `Book now` button prefilled with the lot, and a secondary `See instant channels`.
-- **Receipt path line**: "Delivered: booking #12, ticket #34 - $1,842 posted" or "Instant settlement - no delivery was required - $1,790 posted", with the booking and ticket as links.
-- **Expired window**: a notice on the checklist - "Window expired day 143. Standing -6, $32 penalty. Rebook" - with the consequence in numbers and a pre-filled rebook.
-- **Primary flow**: Market -> lot -> Sell -> policy chip -> (delivery) checklist -> Book -> Haul -> Settle -> receipt path; (instant) preview -> Sell -> receipt saying no delivery was required.
+- **Policy chip** in the Market header and the sale dialog: a lock-truck icon with "Delivery required" or "Instant settlement", and a tooltip that names the authority ("Set by this run's market rules"). Text plus icon, never colour alone.
+- **Sale dialog, first screen:** a two-column compare ("This run: delivery required - cash at the ticket" versus "Direct spot: instant - cash at the offer") that collapses to two stacked lists at 360 px; below it, the net at the offer and the delivered net estimate for the chosen lot.
+- **Delivery checklist** when delivery is required: three rows - Booked, Hauled, Settled - each with a state word, the date/amount, and one labelled button ("Book a window", "Haul now", "Settle the ticket"). Disabled rows say why underneath ("No receiving today - next window day 214").
+- **Rejection card** in place of the bare toast: "This sale requires delivery. Book a haul first." with a "Book now" button pre-filled with the lot.
+- **Receipt stage** inside the same dialog: path line ("Delivered: booking #12, ticket #34" or "Instant settlement - no delivery was required"), posted amount, cash or receivable, and "Sell another lot".
+- Primary flow: read the policy → choose a lot → see both nets → book → haul → settle → read the path receipt.
 
 ## Data and server needs
 
-- Include the delivery policy and its source in `TurnContext` (from `deliveryEnforcementEnabled`, `market-system.ts:273-306`) and in the run summary so the chip is state-derived, not a client guess.
-- Add `enablingTool` (and a prefill payload) to `DELIVERY_REQUIRED` data in both `sell_spot` (`markets-tool-sell-spot.ts:346-360`) and `scheduleHaulBooking` (`logistics.ts:651-657`).
-- Project the booking id, status, due day and ticket id onto the sale result so the checklist and receipt path can render them; the booking is currently not a client record (`records.ts:20-32`).
-- Return `settlementPath: 'delivered' | 'instant'` and `bookingId`/`ticketId` in `InboxEntryView.details` (`protocol.ts:1179-1189`).
-- Map `DELIVERY_WINDOW_MISSED` notices into an alert or typed journal event with days late, standing delta and penalty cents (`market-system.ts:1060-1085`).
-- Hide or explain the `scheduleHaul`/`truckId` schema arguments in the guided form until the checklist asks for them (`action-catalog.ts:1180-1234`).
+- The delivery-enforcement flag and its source in the market desk projection (`protocol.ts:1398-1420`), not only in a tool result.
+- Booking id, ticket id and the sale path on the persisted settlement receipt (`protocol.ts:1350-1357`), so the receipt can link them.
+- The booking, haul work order and settlement state as one typed checklist row set, replacing text matching (`haul-plan.ts:8-23`).
+- Expected settlement day and freight for the chosen lot and destination, from the existing queue and freight model (`elevator.ts:123-218`).
+- Whether a buyer or run requires delivery per buyer, which the prompt itself marks as a run-level engine setting.
+- An instant-sale outcome flag so the receipt can state that no delivery was required.
 
 ## Accessibility
 
-- Policy is text plus icon, never colour alone; the checklist states are words (`Not booked`, `Hauled`, `Settled`).
-- Money and quantities carry units; the checklist is a semantic ordered list with `aria-current="step"` on the next row.
-- Keyboard path: Market -> lot -> Sell -> checklist rows; the `Book now` button receives focus when the rejection card appears.
-- The compare panel is readable as a list as well as two columns.
-- Reduced motion disables the truck path animation; the state words carry the meaning.
-- Mode labels stay visible: `Guided Farm` on the market, `Manual` + `Human` on the form, `AI` on the cockpit.
+- The policy chip's accessible name is its full text plus the who-set-it explanation; the compare panel reads as a list as well as columns.
+- Checklist rows are focusable in order, each state is a word ("Not booked", "Booked", "Settled"), and each row's action is a real button reachable with Enter.
+- Money and quantities keep units and tabular figures; the path line is plain text.
+- Reduced motion removes the truck path animation and keeps every state word.
+- Escape closes the dialog and returns focus to the lot; a discard guard protects an entered quantity.
+- At 360 px the compare stacks "This run" then "Direct spot", checklist rows wrap to one line per state, and there is no horizontal overflow.
+- Axe-clean sale dialog and checklist.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student has sold once and knows a sale can post cash immediately.
-- **Likely misconception:** every sale pays at the offer. Some runs require delivery: book, haul, settle, and cash posts only at the ticket.
-- **First success:** read the policy chip, complete a delivery-required sale through the three-row checklist, and collect cash at the ticket.
-- **Teaching order:** policy chip -> instant versus delivery compare -> checklist -> rejection copy and the `Book now` fix -> receipt path line.
-- **Safe practice:** the first sale is instant; the first delivery-required buyer arrives with the guided checklist, and a refused sale changes nothing.
+- **Likely misconception:** every sale pays at the offer. Some runs require delivery - book, haul, settle - and cash posts only at the ticket.
+- **First success:** read the policy chip, complete one delivery-required sale through the three rows, and collect cash at the ticket.
+- **Teaching order:** policy chip, instant-versus-delivery compare, the checklist, the rejection and its "Book now" fix.
+- **Safe practice:** the first sale is instant and labelled; the first delivery-required buyer arrives with the guided checklist and no time pressure.
 
 ## Usability risks
 
-- **Expecting cash at the offer on a delivery run** - prevention: "nothing is paid at the offer" sits in the dialog before the button; recovery: the rejection names the next step and offers `Book now`.
-- **Booking but not hauling** - prevention: the checklist shows `Hauled` as not done with its enabling action; recovery: `Haul now` from that row.
-- **Assuming an instant sale was a bug because no truck moved** - prevention: the receipt says "Instant settlement - no delivery was required"; recovery: the compare panel shows both paths side by side.
-- **Missing an expired window** - prevention: the window date on the booking row and a closing warning; recovery: `Rebook` with the standing consequence stated.
+- **Expecting cash at the offer on a delivery run** - prevention: "This buyer requires delivery - nothing is paid at the offer" in the dialog; recovery: the rejection names the booking and offers it pre-filled.
+- **Booking but not hauling** - prevention: the Hauled row stays "Not hauled" with its action; recovery: "Haul now" from the row.
+- **Thinking an instant sale was a bug because no truck moved** - prevention: the receipt says "Instant settlement - no delivery was required"; recovery: the compare panel shows both paths.
+- **Missing an expired window** - prevention: the window date on the booking row and a closing warning; recovery: "Rebook" with the standing consequence stated.
+- **A row disabled with an invisible reason** - prevention: a blocked row says why under its action ("No truck free", "Window full"); recovery: the action links to the truck panel or alternative windows.
+- **A pending amount read as settled** - prevention: the amount is labelled "pending at ticket" until Settle posts; recovery: the receipt shows the posted amount and where it landed.
+- **A rejection shown as a bare toast** - prevention: an in-dialog card that names the enabling action; recovery: "Book now" is pre-filled with the lot.
 
 ## Emotional experience and pacing
 
 - **Before:** mild uncertainty about the fine print.
 - **During:** a clear three-step rhythm with visible progress.
-- **After:** trust - the policy was stated and honoured.
-- **Peak and ending:** the final `Settled` row ticking is the peak; the receipt showing the path taken is the ending. Remove surprise: the policy is never discovered after the fact.
+- **After:** trust - the policy was stated and then honoured.
+- **Peak and ending:** the Settle row ticking is the peak; the receipt showing the path taken is the ending. Remove surprise: the policy is never discovered after the fact.
 
 ## Juice and feedback moments
 
-- **Policy chip** (level 1): the lock-truck chip toggles between delivery and instant with its tooltip; reduced motion: same; sound: none.
-- **Checklist row ticks** (level 2): Booked, then Hauled, then Settled each enable and tick; reduced motion: instant ticks; sound: a soft check, opt-in.
-- **Receipt path line** (level 1): the receipt lists "Delivered: booking #12, ticket #34"; reduced motion: same; sound: none.
-- **Rejection card** (level 1): the card appears with the enabling button, not a bare toast; reduced motion: same; sound: none.
+- **Policy chip** (level 1): the lock-truck chip toggles with its tooltip; reduced motion: same; sound: none.
+- **Checklist rows tick** (level 2): Booked, then Hauled, then Settled each enable and tick with a one-line reason; reduced motion: instant ticks; sound: an opt-in soft check.
+- **Receipt path line** (level 1): the receipt writes "Delivered: booking #12, ticket #34"; reduced motion: same; sound: none.
+- **Rejection** (level 1): the error card appears beside the button that fixes it; reduced motion: same; sound: none.
 
 ## Open questions
 
-- Do students understand the difference between instant and delivered prices without a worked comparison?
+- Do students understand the instant versus delivered price difference without a worked comparison?
 - Should the first delivery-required buyer be optional or mandatory in the tutorial?
-- Is the three-row checklist enough, or does the haul step need its own screen?
+- Is a three-row checklist enough, or does the haul step need its own screen with the queue?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] The delivery policy is visible before the player starts a sale.
 - [ ] A delivery-required sale cannot post cash until booking and haul are complete.
 - [ ] The rejection for a missing booking names the enabling action and links to it.
 - [ ] An instant-settlement run clearly says no delivery was required.
 - [ ] The receipt shows which path was taken and links the booking and ticket.
-- [ ] The delivery checklist reflects the real state of the sale.
+- [ ] The checklist reflects the real state of the sale.
 - [ ] The player can compare instant versus delivered outcomes for the same lot.
+- [ ] The result appears in the journal and inbox and can be inspected.
+- [ ] No raw booking id, ticket id or tool name appears on the checklist; references appear only in the receipt's path line.
+- [ ] Quantities are bounded to the lot and windows are limited to open days; freight and settlement day are stated before commitment.
+- [ ] The policy, the freight and the two nets are readable before the player chooses.
+- [ ] Settling ends on an in-dialog receipt naming the path taken, and a test names the enforcement: a delivery-required sale posts no cash before booking and haul.
+- [ ] The sale dialog is axe-clean, has no horizontal overflow at 360 px, and the checklist states are words, not colours.
 
 ## Core dependencies (out of scope)
 
-- Whether a run or buyer requires delivery is a run-level engine setting (`market-system.ts:273-306`); the UI can only display it.
-- Freight, queue and ticket math belong to the elevator and logistics systems (`elevator.ts:563-700`).
-- Window-miss standing deltas and penalties are marketing-channel rules (`direct-channels.ts:199-207`).
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: in-progress.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
-- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - The policy is invisible: `deliveryEnforcementEnabled` is derived from run state and is always on for the standard config (`market-system.ts:273-306`), yet no screen says "Delivery required". A player discovers it only by being refused.
-  - The refusal is misclassified: `DELIVERY_REQUIRED` is absent from `HELD_CODES` and `HELD_PREFIXES` (`outcome-banner.tsx:20-32`), so `classifyOutcome` returns `failed` and the banner reads "That did not go through" in destructive tones (`outcome-banner.tsx:34-44`, `69-83`) for a lawful, expected next step.
-  - The refusal has no button: the data carries `reason` and destination but no `enablingTool` (`markets-tool-sell-spot.ts:346-360`), and `enablingToolOf` reads only `enablingTool`/`nextEnablingTool` fields (`outcome-banner.tsx:91-98`), so no "Book now" appears even though the reason names hauling.
-  - The second refusal is worse: `scheduleHaulBooking` returns `DELIVERY_REQUIRED` with `{ lotId, reason }` when no `fieldId` exists (`logistics.ts:651-657`), giving the player no destination, no day and no link.
-  - No checklist state: the wizard prints one "Next step" sentence (`haul-settle-wizard.tsx:113-126`) from `deliveryStage` (`haul-plan.ts:5-23`), but there is no Booked / Hauled / Settled row with done/not-done and an action per row.
-  - No receipt path: the journal receipt itemizes tool names and codes (`journal-panel.tsx:166-187`); nothing records "Delivered via booking #12, ticket #34" or links them.
-  - No instant-versus-delivered teaching: the sale wizard has one channel list (`grain-sale-wizard.tsx:35-38`) and no compare panel, so an instant settlement looks identical to a delivered one except for the absence of a truck.
-  - The policy is not echoed after an instant sale: there is no "Instant settlement - no delivery was required" copy anywhere, so silence is ambiguous.
-  - `scheduleHaul` and `truckId` are schema arguments of `sell_spot` (`input-schema-fallbacks.ts`), so the form can render them as unexplained controls; a player can trigger a booking without knowing what it does.
-  - The AI cockpit cannot show an early settle attempt or its recovery: `TranscriptEntryView` carries only tool names and an error code (`protocol.ts:270-277`).
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.
+- Whether a run or buyer requires delivery is a run-level engine setting; the UI can only display it.
+- Freight, queue and ticket math belong to the elevator and logistics systems.
+- Per-buyer delivery policies and buyer capacity are catalog and marketing-channel truth.
+- The standing consequence of an expired window is a reputation-system rule.

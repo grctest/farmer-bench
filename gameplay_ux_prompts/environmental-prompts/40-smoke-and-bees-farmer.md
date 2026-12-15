@@ -43,6 +43,10 @@ The sky turns amber and the whole farm smells of a distant fire. You want to be 
 | Read the event | Journal > Wildfire | Event | Location, smoke days, apiary effect |
 | Review the season | Season recap | - | Smoke days vs honey outcome |
 
+- Frames to harvest are a bounded whole number with a default (all ripe frames), showing frames ripe and frames after on the same row.
+- Hive is a picker with each hive's forage state and taint risk beside it; harvesting during smoke requires an explicit "Harvest anyway" with the risk stated, not a silent default.
+- The forecast is a band per day with the unit and the smoke scale explained in one line, never a bare point value.
+
 ## Screens and panels
 
 - **Smoke card:** index value with its scale, the restriction level in words, a 7-day forecast with an uncertainty hatch, and the work-window state.
@@ -59,6 +63,8 @@ The sky turns amber and the whole farm smells of a distant fire. You want to be 
 - **After commitment:** the work result, the forage delta, the honey grade or taint, and journal lines.
 - **Warnings:** smoke arriving in 1 day, a harvest planned during smoke, a lot with rising taint, a wildfire event.
 - **Never hide:** that the taint number is unavailable if the engine does not publish it, or that smoke restricted the day.
+- **The deal is visible before commitment:** the harvest dialog shows the window state, the taint risk as an estimate, the grade preview and the kg involved before the button is pressed.
+- **In-dialog receipt:** harvest ends in a receipt stage - kg harvested, grade, taint status or "unavailable", and the lot created - not a dismissive toast.
 
 ## Progression and unlocks
 
@@ -87,6 +93,8 @@ The sky turns amber and the whole farm smells of a distant fire. You want to be 
 - Forecast uncertainty is a range, not a point.
 - Reduced motion: no drifting smoke animation by default; the card is static.
 - Sound is opt-in; no siren-only alert.
+- The smoke card and forecast are keyboard reachable, the harvest dialog returns focus to the hive card, and Escape cancels before harvest.
+- At 360 px the 7-day forecast wraps into a vertical list without horizontal overflow, each day's text matching its visible band, and the card passes axe with no serious/critical violations.
 
 ## Player mental model and learnability
 
@@ -102,6 +110,8 @@ The sky turns amber and the whole farm smells of a distant fire. You want to be 
 - **Harvesting during smoke by accident** - prevention: the harvest dialog shows the window and taint risk; recovery: the lot is flagged and can be held.
 - **Confusing grain smoke damage with honey** - prevention: separate lot lists and labels; recovery: the honey lot shows its own status.
 - **Smoke days read as a bug when work stops** - prevention: the queue names smoke and the reopening forecast.
+- **An unpublished taint value reads as zero taint** - prevention: the lot shows the word "unavailable" with the reason, and the grade carries the risk; recovery: the lot status updates when the engine publishes it.
+- **A held order is mistaken for a cancelled one** - prevention: the queue chip says "held: smoke" with the reopening day; recovery: Resume puts it back at the top of the clear-day queue.
 
 ## Emotional experience and pacing
 
@@ -133,6 +143,11 @@ The sky turns amber and the whole farm smells of a distant fire. You want to be 
 - [ ] Honey taint is shown where published and honestly unavailable where not.
 - [ ] Wildfire events connect to the apiary through the smoke card.
 - [ ] The season recap accounts for smoke days and honey outcomes.
+- [ ] No raw tool name, JSON or lot id appears on a player surface; the harvest dialog shows the window, taint risk and grade preview before commitment and ends in a receipt.
+- [ ] The smoke index, forecast band and taint percentage each carry a unit or scale, an estimate label where projected, and "unavailable" where unpublished - never zero.
+- [ ] Harvesting during a restricted day cannot happen by default; it needs an explicit acknowledgement with the risk in words.
+- [ ] The smoke card and harvest dialog have no horizontal overflow at 360 px and pass axe with no serious/critical violations.
+- [ ] A test names the behaviour: a restricted day holds outdoor orders with a reason, and a harvest receipt reports grade and taint status.
 
 ## Core dependencies (out of scope)
 

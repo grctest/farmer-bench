@@ -47,6 +47,11 @@ The biggest spread on the market is in front of you: 240 acres of B+ ground at $
 | Lease it out | Parcel detail > Tenure | Term, rent | Fixed rent income |
 | Sell or refinance | Parcel detail > Tenure | Buyer or lender | Proceeds after lien; NAV changes |
 
+- **Down payment:** a bounded `$` field paired with a slider (the existing slider keeps a numeric twin), min the lender requirement, max the player's cash, and the deal sheet's monthly payment, cash left and NAV after update together.
+- **Loan term:** a select of the terms the lender offers, each with its rate, never free text; the rate itself is engine-owned and shown read-only.
+- **Max bid:** a bounded `$` field with the reserve and the player's ceiling context beside it; `Bid` is disabled with the reason when the bid is below the reserve or above the max.
+- **Pickers over ids:** the parcel, lender, buyer and improvement product are pickers with names and context; the mortgage is opened from the parcel card, never by id.
+
 ## Screens and panels
 
 - **Listing card:** "Dad's place - 240 ac - B+ soil - $7,900/ac - $1,896,000" with a "largest parcel on the market" ribbon.
@@ -62,6 +67,10 @@ The biggest spread on the market is in front of you: 240 acres of B+ ground at $
 - **After commitment:** ledger lines for down payment and closing costs, a scheduled mortgage, a NAV update and an inbox note: "Dad's place is yours."
 - **Warnings:** cash below cushion, bid over your maximum, payment due, lien recorded, insurance or tax due.
 - **Year-end:** equity and NAV on one card, with the rent you avoided as a separate, clearly labelled line.
+
+- **In-dialog receipt:** closing ends in a receipt with the all-in cash, the first payment date and the ledger lines (down payment, closing costs), then a NAV update; a bid ends in a receipt with the max and the win price or the reserve gap.
+- **Deal before commitment:** the confirmation shows the all-in cash in large type, the monthly obligation, NAV delta and break-even yield, and every projected figure (NAV after, appreciation) is labelled `est.` while the price and closing costs are settled.
+- **Auction honesty:** `You'd win at $X` is labelled as the current picture with the rival feed's time, never a promise, and `Walk away` is as prominent as `Bid`.
 
 ## Progression and unlocks
 
@@ -92,6 +101,9 @@ The biggest spread on the market is in front of you: 240 acres of B+ ground at $
 - Reduced motion stops the auction ticker animation.
 - Focus returns to the listing card after any dialog closes.
 
+- Keyboard path: listing card -> deal sheet -> down-payment slider or its numeric twin -> finance tab -> auction sheet -> confirmation -> receipt, with focus returned to the listing card.
+- At 360 px the deal sheet, rent-vs-own table and auction sheet stack without horizontal overflow, sliders and bid buttons keep 44 px targets, axe is clean for serious/critical, and the slider's accessible value reads `$240,000 down payment` to match the visible figure.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student has seen a lease and a smaller purchase and knows NAV exists.
@@ -105,6 +117,9 @@ The biggest spread on the market is in front of you: 240 acres of B+ ground at $
 - **Bidding past a survivable maximum** - prevention: a max bid is set once and the auction warns when a bid exceeds it; recovery: the rival feed and "You'd win at $X" let the player stop or lower.
 - **Buying with no cash cushion** - prevention: the confirmation warns when the purchase leaves less than one phase of payroll; recovery: the deal sheet slider can lower the down payment or the player can pass.
 - **Believing the rent-vs-own table** - prevention: its verdict is written from the player's own numbers and the assumptions are labelled; recovery: changing the term updates the table before closing.
+- **A projected NAV read as settled** - prevention: `NAV after` and appreciation are labelled `est.` while price and closing costs are exact; recovery: the year-end card shows the settled equity and NAV.
+- **A bid disabled with an invisible reason** - prevention: below the reserve or above the max, the field says which and by how much; recovery: the auction sheet offers a valid bid or `Walk away`.
+- **A mortgage dialog that traps on a missed payment** - prevention: the payment notice dialog has Escape and a `Remind me later` path; recovery: focus returns to the Holdings card and `Pay now` stays in the Inbox.
 
 ## Emotional experience and pacing
 
@@ -134,6 +149,10 @@ The biggest spread on the market is in front of you: 240 acres of B+ ground at $
 - [ ] A purchase posts cash, mortgage and NAV once and appears in the journal.
 - [ ] A lien-blocked sale and an under-reserve bid each have a clear next step.
 - [ ] The parcel's soil, drainage, zones and history are inspectable from the same card.
+- [ ] The deal sheet, auction sheet and confirmation share one shell, and no lender id, commodity code or tool name appears on a player surface.
+- [ ] The down payment and max bid are bounded and unit-labelled, and the slider has a numeric twin.
+- [ ] Closing and bidding end in receipts, and `NAV after` is labelled `est.` beside the exact price and closing costs.
+- [ ] 360 px has no horizontal overflow, axe is clean for serious/critical, and a test names "a bid above the max is warned before it is submitted".
 
 ## Core dependencies (out of scope)
 

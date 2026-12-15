@@ -41,6 +41,8 @@ The rows are up, the weeds are small, and the canopy is still open. You guide a 
 | Winter lay-up | Hoe card > Winter | Confirm | Fee posts; unavailable until reactivated |
 | Sell / auction | Holdings > Hoe | Private or auction | Proceeds or receivable |
 
+- The operator picker shows skill beside each name; depth is a bounded stepper (in/cm) with a default; the canopy status is read-only with days to closure, and row spacing is shown in inches beside the field.
+
 ## Screens and panels
 
 - **Row Hoe Planner:** field picker with row spacing, crop stage, canopy cover, weed stage and trafficability; depth control; operator picker with skill; preview of weeds removed, injury risk, fuel, hours and cost.
@@ -58,6 +60,8 @@ The rows are up, the weeds are small, and the canopy is still open. You guide a 
 - **Misaligned rows or wrong crop:** refused or clearly consequential.
 - **Low skill:** a warning before confirming; if forced, the injury is recorded and explained.
 - **Wear:** a low-condition hoe covers fewer acres with a weaker weed result.
+- **The deal before the trigger:** the preview shows acres, hours, litres, dollars, weeds removed and injury risk for the chosen operator and spacing in one block, with the canopy countdown beside it.
+- **In-dialog receipt:** the result stage seals the pass and keeps the settled acres, fuel, hours, cost, weeds removed and any injury booked, with the reason, and "Done".
 
 ## Progression and unlocks
 
@@ -89,6 +93,8 @@ The rows are up, the weeds are small, and the canopy is still open. You guide a 
 - Reduced motion removes field animation.
 - Units shown (ac, h, L, hp, m, in/cm); row spacing is explained.
 - Tables have headers and readable rows.
+- At 360 px the canopy strip, skill picker and preview stack with no horizontal overflow, targets are 44 px, and axe is clean with the planner open.
+- Canopy status is announced with days to closure as text, and "Hoe" matches its visible label.
 
 ## Player mental model and learnability
 
@@ -104,6 +110,9 @@ The rows are up, the weeds are small, and the canopy is still open. You guide a 
 - **Assigning a low-skill operator** - prevention: "Operator skill is low for this spacing - injury risk elevated" with a crew shortcut; recovery: injury is recorded and explained if forced.
 - **Misaligned rows or wrong crop** - prevention: refused or clearly consequential; recovery: the field picker filters to row crops.
 - **Treating injury as invisible** - prevention: the injury risk is in the preview; recovery: the crop card and log show the booked injury.
+- **A field or operator greyed out with no reason** - prevention: disabled rows say why ("canopy closed", "solid-seeded", "no skill for this spacing"); recovery: the row links to the crew shortcut or the alternative implement.
+- **A missing canopy reading treated as open** - prevention: "canopy not measured" shows instead of an implied open strip; recovery: the field panel offers a scout action.
+- **Reading the injury risk as a yes/no** - prevention: the risk is a labelled band ("low / elevated") tied to the operator and spacing, not a promise; recovery: the receipt books the actual outcome.
 
 ## Emotional experience and pacing
 
@@ -134,6 +143,11 @@ The rows are up, the weeds are small, and the canopy is still open. You guide a 
 - [ ] Fuel, hours, condition and cash change exactly once.
 - [ ] The hoeing log persists and records injury.
 - [ ] Retrying a rejected pass does not double-charge or double-hoe.
+- [ ] No raw tool name, JSON or id appears on the hoeing surface; the operator picker shows skills as words beside names.
+- [ ] Operator skill and injury risk are visible in the preview before Hoe, and a closed canopy is refused with days-to-closure and a next step.
+- [ ] A forced low-skill pass books the injury on the receipt and the crop card with its reason.
+- [ ] The deal (acres, hours, litres, dollars, weeds removed, injury risk) is visible before Hoe, and the receipt keeps the settled outcome.
+- [ ] At 360 px the planner has no horizontal overflow and axe is clean; a test names the injury booking.
 
 ## Core dependencies (out of scope)
 

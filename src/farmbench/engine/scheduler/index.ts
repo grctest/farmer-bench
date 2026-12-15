@@ -84,6 +84,7 @@ import { slipRate, workOrderSlipRate } from '../wellbeing-system.ts';
 import { workWindowGateForOrder } from '../work-windows.ts';
 import {
   delegatedJobCostCents,
+  squadIdForOperator,
   WORKER_SPECIALTIES,
   type WorkerSpecialtyId,
   withinSpendAuthority,
@@ -100,6 +101,7 @@ import {
   DEFAULT_CAPACITY_RESOURCES,
   isTruckMachine,
   isTruckOperation,
+  orderSquadSlotClaims,
   ownerHoursForState,
   phaseCapacity,
   resolveOverheadReserveHours,
@@ -201,13 +203,9 @@ export const HAUL_MIN_SKILL = 0.5;
 export const WPS_REQUIRED_CERTIFICATION = 'wps_handler';
 
 /**
- * Slip applied to productive hours from owner/worker fatigue state.
- *
- * The owner uses the published `workOrderSlipRate` (fatigue, sleep debt,
- * stress over today's hours); hired hands use the base `slipRate` on
- * fatigue. Zero when no wellbeing/worker state is present, so the
- * standard and no-op paths are bit-identical. Hero schedules slow down
- * here instead of running at nameplate rate.
+ * Slip applied to productive hours from fatigue state: the owner uses the published
+ * `workOrderSlipRate`, hands the base `slipRate`. Zero with no state, so standard
+ * paths are bit-identical.
  */
 export function slipForOperator(
   state: FarmState,
@@ -271,19 +269,9 @@ export const SPECIALTY_FOR_OPERATION: Partial<
 };
 
 /**
- * True when the operator may run the operation (mirrors booking gates).
- *
- * Every hired hand must be rested, skilled for the work, carry the published
- * production specialty for a mapped operation, and stay within spend
- * authority. Spray additionally needs both applicator certs; haul/transport
- * needs the skill floor and a CDL past the farm exemption radius. The owner
- * remains exempt from hired-hand certifications and specialties but not from
- * fatigue, injury or the road-distance rule: a long haul is blocked for the
- * owner too. A hired foreman is additionally barred from the delegate-work
- * blocklist (spray/harvest), matching `foremanCanAssignOrder` in the delegation
- * handler.
-
-  */
+ * True when the operator may run the operation (mirrors booking gates): rest,
+ * skill, specialty, spend authority, certifications and the foreman blocklist.
+ */
 export function operatorQualifiedForOperation(
   state: FarmState,
   operatorId: string,
@@ -429,13 +417,9 @@ export interface HaulComplianceVerdict {
 }
 
 /**
- * Enforces the published GVW, spring-frost axle and truck payload limits on a
- * road haul. Purpose: an overweight order is refused with a specific,
- * recoverable code instead of being silently split into extra truckloads.
- * Owner: scheduler dispatch and work-order activation; all figures come from
- * state (bushels on the order, calendar month, catalog payload), never caller
- * economics. Sync: the GVW/axle figures must match `CALIBRATED_MACHINERY` and
- * `axleLimitLb`, and the payload must match the catalog's `payload_tons`.
+ * Enforces the published GVW, spring-frost axle and truck payload limits on a road
+ * haul: an overweight order is refused with a recoverable code, never silently split.
+ * All figures come from state, never caller economics.
  */
 export function haulComplianceVerdict(
   state: FarmState,
@@ -518,13 +502,8 @@ export function isHaulOperation(
 }
 
 /**
- * Counts truck-bound orders holding a truck slot (active + held pauses).
- * Purpose: a non-truck machine bound to a truck job must not occupy the truck
- * fleet's slot. Owner: scheduler dispatch; state is optional so engine
- * callers without a farm snapshot keep the legacy order-only count.
- * Sync: the truck predicate is `isTruckMachine` and the truck-operation set
- * is `isTruckOperation`, both in scheduler/capacity.ts; the binding status set
- * is `orderHoldsMachine` in scheduler/work-orders.ts.
+ * Counts truck-bound orders holding a truck slot (active plus held pauses), so a
+ * non-truck machine on a truck job never occupies the fleet's slot.
  */
 export function boundTruckSlots(
   orders: readonly WorkOrderState[],
@@ -557,13 +536,9 @@ export function boundTruckSlots(
 }
 
 /**
- * Engine-derived field conditions used to re-validate resume gates.
- *
- * Soil readings come from the order's field and wind/rain from the seeded
- * weather generator. Smoke/lightning come from the Night-cached work-window
- * seam plus an active wildfire-smoke event, the same source as the dispatch
- * gate. Never from tool arguments: a caller must not be able to fabricate
- * conditions that clear an order's gates.
+ * Engine-derived field conditions used to re-validate resume gates, from the
+ * field, the seeded weather generator and the Night-cached work window; never
+ * from tool arguments.
  */
 export function observedConditionsForOrder(
   state: FarmState,
@@ -726,11 +701,9 @@ export function runScheduler(
       .map((order) => [order.id, order] as const),
   );
   // Single-source reserve: the same derived reserve the capacity tool reports
-  // bounds dispatch here. Both the rostered reserve and the overhead reserve
-  // are taken out of crew hours, so a held reserve never consumes a worker
-  // slot; only a zero productive-hours budget collapses dispatch. This is the
-  // one place the reserve is charged - the field-hour window below is not
-  // reduced by it a second time.
+  // bounds dispatch here, charged once (the field-hour window below is not
+  // reduced again). A held reserve never consumes a worker slot; only a zero
+  // productive-hours budget collapses dispatch.
   const reserveHours = resolveOverheadReserveHours(state, effectiveResources);
   const crewAfterReserve = crewSlotsAfterReserves(
     state,
@@ -764,6 +737,28 @@ export function runScheduler(
   const active = sortWorkOrders(
     orders.filter((order) => order.status === 'active'),
   );
+  // Squad identity of an order is the real foreman its bound hand reports to;
+  // the owner (and non-worker operators) form the owner squad.
+  const squadOfOrder = (order: WorkOrderState): string | null =>
+    order.operatorId === null
+      ? null
+      : squadIdForOperator(state, order.operatorId);
+  // Most recent tick each squad worked, so a never-run squad sorts first and a
+  // squad that just took the slot yields next time.
+  const squadLastRun = new Map<string, number | null>();
+  for (const order of orders) {
+    const squad = squadOfOrder(order);
+    if (squad === null) continue;
+    const previous = squadLastRun.get(squad);
+    const tick = order.lastProgressTick;
+    if (
+      previous === undefined ||
+      previous === null ||
+      (tick !== null && tick > previous)
+    ) {
+      squadLastRun.set(squad, tick);
+    }
+  }
   const capabilityCatalog: MachineCapabilityCatalog | undefined =
     equipment === undefined
       ? undefined
@@ -791,11 +786,10 @@ export function runScheduler(
       bookingCrewSlots - boundOperatorIds(nonActiveOrders).length,
     ),
   );
-  // One binding owner per physical resource: a machine or operator already
-  // held by a non-active order cannot be claimed again by an active one, and
-  // two active orders may not share the same unit even when the slot count
-  // would allow both. The sets start from every live holder and grow as the
-  // active loop claims units.
+  // One binding owner per physical resource: a machine or operator held by a
+  // non-active order cannot be claimed by an active one, and two active orders
+  // may not share a unit even when the slot count allows both. The sets start
+  // from every live holder and grow as the active loop claims units.
   const claimedMachineIds = new Set(boundMachineIds(nonActiveOrders));
   const claimedOperatorIds = new Set(boundOperatorIds(nonActiveOrders));
   // Truck slots are an additional bound on a subset of machines. Non-active
@@ -808,7 +802,26 @@ export function runScheduler(
   // window several times: total progressed hours never exceed the budget.
   let remainingCrewHours = crewHoursBudget;
 
-  for (const order of active) {
+  // Per-squad floor (continued): the ordering runs after the live slot count
+  // is known so the floor is dealt against the slots dispatch can really bind.
+  const dispatchOrder =
+    new Set(active.map((order) => squadOfOrder(order) ?? 'W-owner')).size <= 1
+      ? active
+      : orderSquadSlotClaims(
+          active.map((order, index) => {
+            const squadId = squadOfOrder(order) ?? 'W-owner';
+            return {
+              order,
+              squadId,
+              priority: order.priority,
+              lastRunTick: squadLastRun.get(squadId) ?? null,
+              tieBreak: `${String(index).padStart(6, '0')}:${order.id}`,
+            };
+          }),
+          Math.max(1, availableSlots),
+        ).map((claim) => claim.order);
+
+  for (const order of dispatchOrder) {
     const sharesMachine =
       order.machineId !== null && claimedMachineIds.has(order.machineId);
     const sharesOperator =
@@ -1130,8 +1143,10 @@ export function runScheduler(
     let committedZones = 0;
     if (advanced.zones !== undefined) {
       for (const zoneId of newlyCompletedZones(order, advanced)) {
+        // Build on the latest state (seed consumption may already have run
+        // earlier in this pass) so neither chain can discard the other's work.
         const base: FarmState = zoneFieldState ?? {
-          ...state,
+          ...seedState,
           workOrders: [...state.workOrders],
         };
         const result = applyZoneCompletion(
@@ -1151,7 +1166,7 @@ export function runScheduler(
         // irrigate/terminate apply exactly one zone's agronomy here, idempotent
         // via commit bits. C-owned ops no-op; `standard` never has zones.
         const deBase: FarmState = zoneFieldState ?? {
-          ...state,
+          ...seedState,
           workOrders: [...state.workOrders],
         };
         zoneFieldState = applyZoneDECommit(
@@ -1161,6 +1176,9 @@ export function runScheduler(
           completedClock,
           crops,
         );
+        // Keep one chain: subsequent seed consumption and the final
+        // reconciliation both read the zone-committed state.
+        seedState = zoneFieldState;
       }
       // §H/H1 roll-up cache hookup (memo-only): a zone commit dirties the
       // cached zone means so the next scouting / soil-test / observation
@@ -1308,6 +1326,17 @@ export function runScheduler(
                 order.operation,
                 order,
               )),
+          {
+            squadOf: (candidate) =>
+              candidate.id === order.id
+                ? operatorId === undefined
+                  ? null
+                  : squadIdForOperator(state, operatorId)
+                : candidate.operatorId === null
+                  ? null
+                  : squadIdForOperator(state, candidate.operatorId),
+            lastRunTick: (squadId) => squadLastRun.get(squadId) ?? null,
+          },
         );
         if (preempted !== null) {
           workingOrders = preempted.orders;
@@ -1421,7 +1450,12 @@ export function runScheduler(
       ) {
         let seedValueCents: number | undefined;
         if (planting.seedInventoryRequired === true) {
-          const consumed = consumeSeedInventoryForPlantOrder(seedState, {
+          const consumed = consumeSeedInventoryForPlantOrder(
+            // Zone commits may have appended harvest lots earlier in this
+            // pass; consume seed on top of that state so reconciliation
+            // cannot discard them.
+            zoneFieldState ?? seedState,
+            {
             workOrderId: order.id,
             cropId: planting.cropId,
             seedUnits: planting.seedUnits,
@@ -1557,12 +1591,40 @@ interface HeldWorkResource {
 }
 
 /**
- * Releases an active lower-priority order when a queued order cannot dispatch.
- * The caller retries the queue after the machine/operator bindings are freed.
+ * Squad view used to keep one squad from holding every shared slot.
  *
- * Candidates may hold a machine, an operator, or both; `canUse` filters them
- * to resources the incoming order can actually use so an innocent order is
- * never preempted for a machine/operator that cannot serve it.
+ * `squadOf` returns the real foreman squad of an order's bound (or would-be)
+ * operator, or null when the order names no hand. `lastRunTick` is the most
+ * recent tick that squad worked, so a never-run squad sorts ahead.
+ */
+export interface SquadPreemptionContext {
+  readonly squadOf: (order: WorkOrderState) => string | null;
+  readonly lastRunTick: (squadId: string) => number | null;
+}
+
+/**
+ * Demotes a slot holder back to the queue keeping every worked hour: only bindings
+ * and pause stamps are released, so preemption defers work instead of destroying it.
+ */
+function queuePreemptedHolder(
+  order: WorkOrderState,
+  reason: string,
+): WorkOrderState {
+  return {
+    ...order,
+    status: 'queued',
+    machineId: null,
+    operatorId: null,
+    pausedReason: reason,
+    pausedDay: null,
+    pausedYearIndex: null,
+    stale: true,
+  };
+}
+
+/**
+ * Releases a lower-priority (or squad-starved) holder when a queued order cannot
+ * dispatch; `canUse` keeps an innocent order from being preempted for unusable resources.
  */
 export function preemptQueuedOrder(
   orders: readonly WorkOrderState[],
@@ -1570,16 +1632,31 @@ export function preemptQueuedOrder(
   currentDay: number,
   currentYearIndex: number,
   canUse: (held: HeldWorkResource) => boolean = () => true,
+  squadContext?: SquadPreemptionContext,
 ): {
   readonly orders: WorkOrderState[];
   readonly preemptedIds: string[];
 } | null {
+  const incomingSquad = squadContext?.squadOf(incoming) ?? null;
+  const incomingLastRun =
+    incomingSquad === null
+      ? null
+      : (squadContext?.lastRunTick(incomingSquad) ?? null);
+  const starvesHolder = (order: WorkOrderState): boolean => {
+    if (squadContext === undefined || incomingSquad === null) return false;
+    const holderSquad = squadContext.squadOf(order);
+    if (holderSquad === null || holderSquad === incomingSquad) return false;
+    const holderLastRun = squadContext.lastRunTick(holderSquad);
+    if (holderLastRun === null) return false;
+    return incomingLastRun === null || incomingLastRun < holderLastRun;
+  };
   const candidates = orders
     .filter(
       (order) =>
-        order.status === 'active' &&
+        (order.status === 'active' || order.status === 'paused_operator') &&
         (order.machineId !== null || order.operatorId !== null) &&
-        order.priority < incoming.priority &&
+        (order.priority < incoming.priority ||
+          (order.priority === incoming.priority && starvesHolder(order))) &&
         canUse({ machineId: order.machineId, operatorId: order.operatorId }),
     )
     .sort(
@@ -1587,6 +1664,20 @@ export function preemptQueuedOrder(
         left.priority - right.priority || compareCodeUnits(left.id, right.id),
     );
   for (const candidate of candidates) {
+    const outranks = candidate.priority < incoming.priority;
+    if (candidate.status === 'paused_operator' || !outranks) {
+      const reason = outranks
+        ? `preempted by higher-priority order ${incoming.id} (day ${currentYearIndex}:${currentDay})`
+        : `squad rotation to order ${incoming.id} (day ${currentYearIndex}:${currentDay})`;
+      return {
+        orders: orders.map((order) =>
+          order.id === candidate.id
+            ? queuePreemptedHolder(order, reason)
+            : order,
+        ),
+        preemptedIds: [candidate.id],
+      };
+    }
     const result = preemptForHigherPriority(
       orders,
       {
@@ -1778,11 +1869,9 @@ function resumeWeatherPausedOrders(
     availableCrew -= 1;
   }
 
-  // Repaired-machine recovery: an operator pause raised by a breakdown resumes
-  // once its machine is serviceable again and the bound operator is still
-  // available and unclaimed by another order. The operator slot is already
-  // held by this order, so resuming never re-binds a busy slot. The observation
-  // recovery alert remains for stalls this pass cannot clear.
+  // Repaired-machine recovery: a breakdown operator pause resumes once the
+  // machine is serviceable and the operator is still available and unclaimed.
+  // The slot is already held, so resuming never re-binds a busy slot.
   for (const order of sortWorkOrders(
     orders
       .map((candidate) => byId.get(candidate.id) ?? candidate)
@@ -1886,14 +1975,8 @@ function resumeWeatherPausedOrders(
 }
 
 /**
- * Returns the operators free to take on a scheduled task.
- *
- * Night field work is overtime: it needs lights (the caller only reaches here
- * with field hours at night when they are fitted) and an operator whose daily
- * band still has room. A hand already at the 1.5x shift cap or the owner past
- * the published day band is not bound, so a night pass cannot book overtime
- * the farm has no headroom for. The hours it does book are recorded once by
- * `recordOperatorHoursWorked`.
+ * Operators free to take a scheduled task: Night work needs lights and daily-band
+ * headroom, so a hand at the shift cap or owner past the day band is not bound.
  */
 function availableOperatorIds(
   state: FarmState,
@@ -2040,15 +2123,8 @@ export function requeueBlockedWorkOrder(
 }
 
 /**
- * Posts actual burn litres plus wear for an order.
- * Purpose: a machine in the on-board fuel regime already paid cash at the pump
- * or on delivery, so its burn credits the diesel inventory instead of cash. A
- * zero-litre pass (an implement with no tank of its own) posts no fuel money at
- * all rather than a one-cent phantom charge. Fuel is valued from the shared
- * catalog, active-shock, and macro quote before the delivery and bulk tiers.
- * Owner: scheduler cost posting.
- * Sync: the regime flag is `fuelTankL` on the machine; non-regime machines keep
- * the single cash credit, and wear survives a skipped fuel leg.
+ * Posts actual burn litres plus wear for an order: on-board-fuel machines credit
+ * diesel inventory (a zero-litre pass posts nothing), others post one cash credit.
  */
 export function postWorkOrderCosts(
   state: FarmState,
@@ -2211,11 +2287,9 @@ export function createSchedulerSystem(
     name: 'scheduler',
     run: (state, context) => {
       const completedClock = context.completedClock;
-      // Live resources (machines, crew, trucks and reserve) are derived once
-      // from state so the tick's capacity snapshot, the reserve hold and the
-      // scheduler dispatch all agree with `get_action_capacity`. The equipment
-      // catalog is threaded through so yard-only specialists are excluded from
-      // the field-machine count on every path, not just dispatch.
+      // Live resources are derived once from state so snapshot, reserve hold
+      // and dispatch agree with `get_action_capacity`; the equipment catalog
+      // excludes yard-only specialists from the field-machine count everywhere.
       let resources = capacityResourcesForState(
         state,
         options.resources,
@@ -2318,13 +2392,10 @@ export function createSchedulerSystem(
           if (isPaused(carried) && carried.machineId !== null) {
             idleWhilePausedHours += capacity.windowHours;
           }
-          // Overdue policy: an overdue order emits a notice every night and
-          // gets +1 priority per night until the bump budget
-          // (`OVERDUE_BUMP_CAP`) is spent — a visibility boost, not a
-          // runaway. Past `OVERDUE_AUTO_CANCEL_DAYS` days overdue the
-          // order auto-cancels with `overdue_window_closed` (same
-          // sunk-cost-free style as the stale-pause cancel above), so
-          // stalled work closes instead of pinning queue head forever.
+          // Overdue policy: nightly notice and +1 priority per night until
+          // `OVERDUE_BUMP_CAP` (visibility, not a runaway); past
+          // `OVERDUE_AUTO_CANCEL_DAYS` it auto-cancels with
+          // `overdue_window_closed` so stalled work does not pin queue head.
           if (
             isOverdue(carried, completedClock.day, completedClock.yearIndex)
           ) {
@@ -2566,10 +2637,9 @@ export function createSchedulerSystem(
           );
         }
         // Zoned D/E ops (plant/fertilize/spray/harvest/irrigate/terminate)
-        // already applied per zone at ZONE_COMPLETE; the legacy whole-field
-        // completion would double-apply, so it is skipped on zoned fields.
-        // Unzoned D/E orders on zoned fields fan out here — one rate, per-zone
-        // E outcomes (route-and-price).
+        // already applied per zone at ZONE_COMPLETE, so the legacy whole-field
+        // completion is skipped on zoned fields to avoid double-applying;
+        // unzoned D/E orders on zoned fields fan out here (route-and-price).
         const deField = next.fields.find(
           (candidate) => candidate.id === progressed.order.fieldId,
         );

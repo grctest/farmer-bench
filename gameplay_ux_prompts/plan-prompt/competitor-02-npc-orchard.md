@@ -38,6 +38,8 @@
 | Sell or store | Sale screen | Quantity, outlet, timing | Sale at the shown basis, or storage decision |
 | Compare relative NAV | Neighbours strip | None | Unofficial side-by-side |
 
+- The sell-or-store choice is one form: commodity and quantity come from the sale screen's existing pickers, the broker is a list with capacity shown, and storage is a bounded choice (bushels available, bins with free space) - the basis is displayed read-only with its unit (¢/bu) and is never typed.
+
 ## Screens and panels
 
 - **Basis detail:** a basis line over time with markers for regional supply changes, a caption explaining that neighbours are seeded, and a "what this means for you" sentence.
@@ -53,6 +55,7 @@
 - If basis moves between preview and confirmation, the player is warned and must confirm the new price.
 - Neighbour-driven pressure is attributed in plain language, never as an anonymous "market factor".
 - Relative NAV is labelled as context and excluded from results and ranking.
+- **In-dialog receipt:** the sale receipt itemises quantity × (base + basis) = realised price, names the broker and the basis at settlement; the store receipt shows the bin, bushels stored and the basis at the moment of storage - both stay on screen until dismissed.
 
 ## Progression and unlocks
 
@@ -79,6 +82,8 @@
 - Sale prices are tabular with units and right-aligned.
 - Tables are sortable by keyboard with visible focus.
 - Reduced motion disables chart transitions.
+- At 360 px the basis chart's table and the sale preview stack (price lines above the quantity stepper) with no horizontal overflow; Sell and Store stay 44 px targets, and axe reports no serious or critical violations with the sale confirmation open.
+- Names match visible content: the basis line is announced as "Basis, +35 cents per bushel, last moved day 12 by regional supply", matching the chart caption and the table.
 
 ## Player mental model and learnability
 
@@ -94,6 +99,8 @@
 - **Treating Orchard's band as a leaked ledger** - prevention: acreage is a labelled range, never an exact figure; recovery: the Neighbours caption explains the band is published, not private state.
 - **Reading relative NAV as a rank** - prevention: the strip is marked unofficial and excluded from the result card; recovery: the leaderboard is a separate view with no neighbour rows.
 - **Assuming a neighbour caused the basis when the arena is inactive** - prevention: if no arena is active the note says "no neighbours this run"; recovery: the basis explanation falls back to generic market text.
+- **A missing basis reads as zero** - prevention: an unavailable basis shows "Basis not published" and the final price is withheld rather than computed at 0; recovery: the basis detail gives the last known value with its day and a refresh.
+- **The moved-basis confirmation traps the player** - prevention: the new-price dialog keeps Cancel as a real exit and Escape cancels, not confirms; recovery: the original preview is restored with the old price shown beside the new one.
 
 ## Emotional experience and pacing
 
@@ -123,6 +130,11 @@
 - [ ] Capacity shortages name an alternative.
 - [ ] No hidden neighbour state is leaked and the arena is deterministic per seed.
 - [ ] An absent arena is shown honestly.
+- [ ] Commodity, quantity, broker and storage are chosen from existing farm pickers; the basis is read-only with its unit.
+- [ ] Settled sales end in a receipt that itemises base, basis and realised price; storage ends in a receipt naming the bin and bushels.
+- [ ] An unavailable basis shows "not published", never 0, and the final price is withheld.
+- [ ] A basis that moved after preview requires an explicit re-confirm, with Escape cancelling and the old price still visible.
+- [ ] At 360 px the basis table and sale preview do not overflow, and axe is clean with the sale confirmation open.
 
 ## Core dependencies (out of scope)
 

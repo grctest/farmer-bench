@@ -1,99 +1,106 @@
-# Smoke and lightning work window - gameplay UX analysis
+# Smoke, lightning and the work window - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/environmental-prompts/18-smoke-lightning-work-window-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the engine consolidates smoke and lightning into open, marginal or closed spray, harvest and outdoor verdicts with canonical codes, caches them nightly and raises cause-specific alerts, but Guided Farm has no Morning Window card: the verdict appears only as small chips on the Manual weather card, the blocked-order copy names "weather" without its cause, and tomorrow's window is never shown.
+Partially supported. Today's three work-window verdicts, the smoke index and the lightning flag render as text chips in the Weather strip, and smoke/lightning alerts and a resume-window state exist, but there is no Morning Window card, no cause rows with thresholds, no future-day window and no queue that replans around a block.
 
 ## What the prompt asks for
 
-- One consolidated verdict per day, with smoke and lightning named separately and their thresholds explained.
-- Allowed task chips for spray, harvest and crew, with restricted chips saying which cause holds them.
+- One consolidated verdict per day - open, restricted or closed - with smoke and lightning named as separate causes.
+- Allowable tasks listed plainly for spray, harvest and outdoor crew work.
 - Real gates: smoke blocks spray and outdoor work, lightning closes harvest and crew safety.
-- Night advance: tomorrow's window and alerts update each night, with uncertainty labelled.
-- Scheduling response: blocked orders rescheduled, held with a reason, and settled when the window reopens.
-- Crew safety as a first-class consequence, not a footnote.
-- A season hours ledger (open, restricted, closed) and what they cost in the recap.
-- An alert inbox for overnight changes, a closing window and a reopened window.
-- Empty state, honest unavailable states, and no guessed verdict.
-- Accessibility: keyboard order matching the visual order, verdict as icon plus shape plus text, units for smoke index and lightning probability, reduced motion, and plain copy for "work window", "smoke index" and "lightning probability".
+- Tomorrow's window and its alerts updated each night so restrictions track the season.
+- Blocked work orders that can be rescheduled and settle when the window reopens.
+- Crew safety as a first-class consequence, not a footnote to crop loss.
+- A season ledger of open, restricted and closed hours with what they cost.
+- A verdict pill, two cause rows, task chips, an alert inbox and a plan queue with blocked chips and reasons.
+- A queue-add dialog with job, field and crew pickers, the chosen window read-only, and grouped busy/off-shift crew with reasons.
+- An in-dialog dispatch receipt with the window used, hours consumed and any block with its cause; tomorrow's window labelled an estimate.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Consolidated daily verdict | partial | partial | partial | `assessWorkWindow` returns per-operation status, reasons and codes (`src/farmbench/engine/work-windows.ts:177-303`); `WeatherCard` renders three chips `spray: open` etc. with the code in a title (`src/_astro/src/components/play/weather-card.tsx:136-154`) and is mounted only in Manual (`src/_astro/src/islands/PlayScreen.tsx:522`) |
-| Smoke and lightning named as causes | partial | partial | partial | Cause strings and codes exist (`work-windows.ts:219-300`); alert text names them (`work-windows.ts:390-407`); the chips show only status and a code tooltip |
-| Thresholds explained | no | no | no | `SMOKE_RESTRICT_INDEX = 55` with a 35 marginal band (`work-windows.ts:14,219-223`); no surface shows a threshold or a one-line "what this closes" |
-| Allowed task chips | no | partial | no | The three statuses exist; there is no chip row with allowed/restricted/closed states and icons |
-| Night advance with tomorrow's window | no | no | no | `advanceWorkWindowNight` caches the upcoming day at the night pass (`work-windows.ts:141-171`, called from `src/farmbench/engine/labor-system.ts:553`); only today is projected (`src/farmbench/engine/observe-views.ts:1829-1844`) |
-| Uncertainty on tomorrow's window | no | no | no | No tomorrow window exists in any view; the 3-day band outlook is unrendered (`observe-views.ts:1864-1885`) |
-| Blocked order with its cause and next window | partial | partial | partial | Paused orders appear as alerts (`observe-views.ts:4255-4300`); the reason says `paused by weather` without naming smoke or lightning (`src/farmbench/engine/scheduler/index.ts:973-995`; `src/_astro/src/game/machine-dossier.ts:516-530`) |
-| Reschedule / replan the queue | partial | partial | no | `PlanTray` stages chores (`src/_astro/src/components/game/plan-tray.tsx:14-80`) but shows no window state; `resume_work_order` is a tool, not a Guided verb |
-| Crew safety shown | partial | partial | no | `workWindowLabourStatus` publishes the outdoor gate (`src/farmbench/engine/workforce.ts:1271-1285`) through `manage_workforce` (`src/farmbench/tools/registry/labor.ts:2136`); `WorkforcePanel` shows fatigue and morale only (`src/_astro/src/components/game/workforce-panel.tsx:36-140`) |
-| Alert inbox | partial | partial | no | Journal Alerts tab shows up to ten summary lines (`src/_astro/src/components/game/journal-panel.tsx:346-360`); no affected jobs or next window |
-| Season hours ledger | no | no | no | `buildSeasonRecap` has no weather hours section (`src/_astro/src/game/season-recap.ts:295-303`) |
-| Empty / unavailable state | no | n/a | n/a | No surface owns one; a disabled seam reads neutral rather than "not tracked" |
+| Consolidated verdict for the day | partial | partial | partial | Three separate chips (`spray:`, `harvest:`, `outdoor:`) with no single verdict pill (`weather-strip.tsx:143-158`) |
+| Smoke and lightning causes named | partial | partial | partial | `smoke index n` and `lightning window` chips (`weather-strip.tsx:137-140`); cause words per window (`weather-strip.tsx:22-35`) |
+| Cause rows with thresholds | no | no | no | `SMOKE_RESTRICT_INDEX = 55` lives in `work-windows.ts:12` and never reaches the UI; lightning is a boolean with no probability (`work-windows.ts:14,106-119`) |
+| Allowed task chips | partial | partial | partial | Text chips only for spray/harvest/outdoor (`weather-strip.tsx:144-151`); no icon plus text task chips |
+| Tomorrow's window | no | no | no | The cached state holds `today` only (`work-windows.ts:64-68`); the night pass replaces it (`work-windows.ts:139-187`); the strip says `Today only - the engine publishes no future-day verdict` (`weather-strip.tsx:155-158`) |
+| Blocked orders with reasons | partial | partial | no | Work orders show `resume window open/closed` and an auto-cancel meter (`work-orders-desk.tsx:22,51,416-430`); no blocking cause named |
+| Replan and settle on reopen | no | partial | no | The queue is a list (`work-orders-desk.tsx:400-440`); no replan verb in the Guided catalog |
+| Crew safety consequence | partial | partial | no | Outdoor is one of the three windows (`weather-strip.tsx:144-151`); crew cards exist (`workforce-panel.tsx`) but do not carry the window |
+| Smoke/lightning alerts | partial | partial | no | `workWindowAlerts` raises high-severity smoke and lightning messages (`work-windows.ts:374-408`) merged into the alert stream (`observe-views.ts:5090`) |
+| Season hours ledger | no | no | no | No open/restricted/closed hour tally exists in the recap (`season-recap.ts`) |
+| Reading the window via a tool | partial | yes | partial | `manage_work_windows action=read` returns the windows and alert ids (`work-windows.ts:22-60`) |
 
-Legend: yes = dedicated player-facing surface; partial = reachable through a generic form, list or log; no = absent.
+Legend: yes = the surface exists and covers the requirement; partial = something is shown but a named part is missing; no = nothing player-facing exists.
 
 ## Gaps
 
-- **No Morning Window card.** The verdict lives in `WeatherCard`, which Guided Farm never mounts; `Hud` shows only high/low/rain (`src/_astro/src/components/game/farm-summary.tsx:83-89`).
-- **The cause is stripped from the chips.** `WeatherCard` prints `spray: closed` with the code hidden in a `title` (`src/_astro/src/components/play/weather-card.tsx:136-154`); a player cannot tell smoke from lightning from trafficability.
-- **Tomorrow is invisible.** The night pass computes and caches the next day (`src/farmbench/engine/work-windows.ts:141-171`) but the view exposes only `today`, so planning happens against a stale verdict.
-- **`restartDelayHours` is dropped.** It is computed for lightning days (`work-windows.ts:105-118`) and read by labour status (`src/farmbench/engine/workforce.ts:1271-1285`) but is absent from the weather projection (`observe-views.ts:1829-1835`).
-- **Blocked orders blame "weather".** The scheduler pause and the resume copy never name smoke, lightning or trafficability (`src/farmbench/engine/scheduler/index.ts:973-995`; `src/_astro/src/game/machine-dossier.ts:516-530`).
-- **The window tool is uncurated.** `manage_work_windows` (enable/read) exists (`src/farmbench/tools/registry/work-windows.ts:22-70`) but has no action-catalog entry, so Guided Farm cannot opt in or read it.
-- **The seam can be off silently.** With no cached seam every read is neutral (`work-windows.ts:120-135`), so a fresh run can show "open" because tracking is disabled, not because the air is clear.
-- **No hours ledger.** Lost hours are never tallied against yield or safety.
-- **No glossary.** "work window", "smoke index" and "lightning probability" are absent from `src/_astro/src/game/glossary.ts`.
+- There is no Morning Window card: the verdict is three chips inside the Weather strip, which itself sits in the "Run details" popover (`farm-summary.tsx:265-368`; `weather-strip.tsx:143-158`).
+- The smoke threshold is invisible; a player sees `smoke index 48` with no idea whether that restricts work, and `SMOKE_RESTRICT_INDEX` is only in the engine (`work-windows.ts:12`).
+- Lightning has no probability or uncertainty - only `lightningWindow: true|false` (`work-windows.ts:106-119`; `weather-strip.tsx:140`), so the prompt's "lightning probability" cause row cannot be built honestly from today's payload.
+- Tomorrow's window is not projected even though the night pass computes and caches it (`work-windows.ts:139-187`); the UI explicitly says it does not exist (`weather-strip.tsx:155-158`).
+- The work-window chip says `closed - smoke` but not which tasks that closes or what the next open window is (`weather-strip.tsx:22-35`).
+- Work orders show a resume-window boolean (`work-orders-desk.tsx:416-430`) without the blocking cause or the next window, so a player cannot tell smoke from lightning from trafficability.
+- No queue-add dialog gathers job, field, crew and window; scheduling is spread across separate action forms (`action-catalog.ts`).
+- No season hours ledger, so the recap cannot price lost hours against yield or safety (`season-recap.ts`).
+- The lightning alert text is a sentence (`work-windows.ts:399-407`); there is no affected-job list or next window in the alert.
+- The `manage_work_windows` tool is enable/read only (`work-windows.ts:30-60`); there is no player-facing replan action.
 
 ## Proposed UX
 
-- **Morning Window card at the top of the Crop desk, mirrored in the Weather strip:** a verdict pill `Restricted` with the date, then two cause rows - `Smoke index 62 - above the 55 restriction (closes spray and outdoor work)` and `Lightning 12% - no window today (closes harvest and crew)` - and a chip row `Spray - closed by smoke`, `Harvest - open`, `Crew - closed by lightning`, each icon plus text.
-- **Cause row expansion** opens a one-liner with the threshold and the source, plus `Tracked: yes` or `Not tracked this run - enable in settings`, never a silent neutral.
-- **Plan queue states:** each order shows `waiting on spray window`, the blocking cause and `next open window: tomorrow morning (estimate)`, with `Hold`, `Replan` and `Resume when open` verbs.
-- **Night advance beat:** on `Finish this phase` at night, a short card `Tomorrow: Restricted - smoke still high (estimate, may change overnight)` and any reopened-window notices for waiting orders.
-- **Alert inbox cards:** one per overnight change with the affected jobs and the next window, not just a sentence.
-- **Crew safety row** in the card and the crew panel: `Outdoor crew: paused - lightning; restart 2 h after the last strike`.
-- **Season hours ledger** in the recap: `Open 214 days, restricted 46, closed 12 - 3 harvest days lost, no crew incidents`.
+- **Morning Window card** at the top of the Crop desk: a verdict pill `Restricted` with the date, two cause rows and three task chips (Spray, Harvest, Crew) - allowed, restricted or closed - each with icon plus text.
+- **Cause rows:** `Smoke · index 48 of 55 to restrict · closes spray and outdoor` and `Lightning · 12% today (band) · closes harvest and crew`. Each opens a one-line "what this closes" and the source.
+- **Task chips:** a restricted chip says which cause holds it (`Harvest - lightning`), and a closed chip links to the next open window.
+- **Plan queue:** each order shows its window state, the blocking cause and `next window: tomorrow, smoke forecast lower`. Blocked chips keep their reason, never disappear.
+- **Replan** verb on the queue: moves blocked orders into the next open window in one confirmed batch, with the hours each order has already lost shown.
+- **Queue > Add dialog:** job picker with task type, field picker with name and acres, crew picker grouping available, busy and off-shift with a reason under each, and the chosen window read-only with its closing estimate tagged an estimate.
+- **Dispatch receipt** inside the dialog: the job, the window used, hours consumed and any block with its cause, plus `Schedule another` and `Done`; a blocked order keeps its line in the queue.
+- **Alert inbox:** overnight window changes, a closing window and a reopened window for waiting orders, each opening the affected jobs.
+- **Season hours ledger:** open, restricted and closed hours with their cost in the recap.
 - **Empty state:** `No restrictions today. Both causes are below their thresholds - spend the window on the work that waits longest.`
-- **Primary flow:** read the verdict -> open a cause -> pick an allowed chip -> dispatch or hold -> at night read tomorrow's band -> replan the queue.
+- **Primary flow:** Crop desk -> Morning Window -> cause row -> task chip -> queue -> Replan or Add -> confirm -> receipt -> night advance -> tomorrow's window.
+- **Progressive disclosure:** one task type and one cause first, both causes at once mid game, multi-day planning and the ledger later.
 
 ## Data and server needs
 
-- Project tomorrow's cached window and its flags (`workWindowForDay` already derives them, `src/farmbench/engine/work-windows.ts:105-135`) into `WeatherView`, with an `estimate` label; today's block is at `src/farmbench/engine/observe-views.ts:1829-1844`.
-- Add `restartDelayHours`, `smokeIndex` and `lightningWindow` to `WeatherDayView` or a typed `WeatherTodayView` (`src/_elysia/app/src/protocol.ts:1152-1166`); `WeatherDayView` currently has none.
-- Include the blocking cause in the paused-order alert and the work-order projection (`src/farmbench/engine/observe-views.ts:4255-4300`; `src/farmbench/engine/scheduler/index.ts:973-995`).
-- Curate `manage_work_windows` (enable/read) as a Guided Farm action so the seam can be turned on and read in-game (`src/farmbench/tools/registry/work-windows.ts:22-70`).
-- Publish a per-day hours tally (`open`, `marginal`, `closed` by operation) for the recap; the statuses exist but are not accumulated.
-- Keep `redactSeeds` unchanged (`src/_elysia/app/src/sessions/observation.ts:69`): smoke index and lightning window are weather draws, not seeds.
+- Publish the consolidated verdict and both cause states with their thresholds, not only per-window codes (`observe-views.ts:2302-2314`).
+- Publish the smoke restriction threshold and the lightning probability with its band; today only a boolean is cached (`work-windows.ts:64-68,106-119`).
+- Publish tomorrow's window as an estimate with uncertainty from the night pass (`work-windows.ts:139-187`), clearly separated from today's settled verdict.
+- Publish the blocking cause and next open window per paused work order, beside the existing `windowOpen` flag (`work-orders-desk.tsx:22,51`).
+- Publish hours lost per blocked order and an open/restricted/closed hour tally for the season ledger.
+- Attach affected job ids and the next window to each smoke/lightning alert (`work-windows.ts:374-408`).
+- Keep the work-window computation, the gated operation set and the alerts in the engine; the UI displays the verdict and never widens a gate.
 
 ## Accessibility
 
 - Keyboard path: Morning Window -> cause row -> task chip -> queue -> replan, with focus order matching the visual order.
-- The verdict is icon, shape and text; smoke and lightning rows differ by label and icon, never by colour alone.
-- Units are always shown: the smoke index as a plain index with its band, lightning as a probability with its uncertainty and restart delay in hours.
-- Reduced motion: the verdict swaps statically with a brief highlight instead of a flip.
-- Plain copy: "work window", "smoke index" and "lightning probability" are explained on first use and need glossary entries.
+- The verdict is icon, shape and text; smoke and lightning rows are never distinguished by colour alone.
+- Units are always shown: the smoke index as a plain index against its threshold, lightning as a probability with its band.
+- Reduced motion: the verdict changes with a static swap and a brief highlight instead of a flip.
+- At 360 px the card, cause rows and queue fit in one column with no horizontal overflow, and task chips stay 44 px targets.
+- Axe serious/critical clean on the Crop desk with the schedule dialog open; the verdict pill's accessible name is its visible word plus both cause states, and queue chips announce their block reason in text.
+- Plain copy: "work window", "smoke index" and "lightning probability" are explained on first use.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** smoke and lightning are different hazards - one hurts air quality and spray, the other hurts people and equipment.
-- **Likely misconception:** "if it is not raining we can work". The window card exists to show that a dry day can still be closed, and exactly which cause closed it.
+- **Likely misconception:** "if it is not raining we can work"; the window card exists to show that a dry day can still be closed, and exactly which cause closed it.
 - **First success:** a blocked job rescheduled into the next open window and settled there.
 - **Teaching order:** verdict -> causes -> allowed tasks -> night advance -> replan.
-- **Safe practice:** a practice day with a mild restriction, so the block is seen without losing a real harvest.
+- **Safe practice:** a practice day with a mild restriction, so the student sees a block without losing a real harvest.
 
 ## Usability risks
 
-- **The verdict is read as permanent** - prevention: the card shows the closing estimate and tomorrow's band; recovery: an alert when the window changes.
-- **Smoke is confused with dust or fog** - prevention: the cause row names the smoke index and its threshold; recovery: the tooltip explains the source and the wildfire event link.
+- **The verdict is read as permanent** - prevention: show the closing estimate and tomorrow's band; recovery: an alert when the window changes.
+- **Smoke is confused with dust or fog** - prevention: the cause row names the smoke index and its threshold; recovery: the tooltip explains the source.
 - **A lost day is blamed on the game** - prevention: the block card names the cause and the hours lost; recovery: the season ledger shows the pattern.
-- **Tomorrow's estimate is trusted as certain** - prevention: estimate styling and a `may change` note; recovery: the morning verdict is the settled one.
-- **Trust risk: a neutral "open" when tracking is off** - prevention: an explicit `Not tracked` state; recovery: the enable verb.
+- **Tomorrow's estimate is trusted as certain** - prevention: estimate styling and a "may change" note; recovery: the morning verdict is the settled one.
+- **A crew option is disabled with no visible reason** - prevention: busy and off-shift crew stay grouped with the reason and the default skips them; recovery: the next window's crew is offered.
+- **A closing-time estimate is dressed as settled** - prevention: the closing time carries an estimate tag and the band; recovery: the alert at the real close and the block card's next window.
 
 ## Emotional experience and pacing
 
@@ -105,7 +112,7 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 ## Juice and feedback moments
 
 - **Dawn verdict flips** (level 2): the pill changes with a short settle and the cause rows update; reduced motion: static swap; sound: a soft morning chime, opt-in.
-- **A job settles inside the window** (level 3, milestone): the order chip completes and the queue advances before the closing countdown; reduced motion: final chip state; sound: one satisfying completion, opt-in.
+- **A job settles inside the window** (level 3): the order chip completes and the queue advances before the closing countdown; reduced motion: final chip state; sound: one satisfying completion, opt-in.
 - **Lightning alert** (level 2): a calm amber card with the cause and the affected jobs; reduced motion: static card; sound: one low note, opt-in.
 
 ## Open questions
@@ -124,6 +131,12 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - [ ] A rescheduled order settles when the window reopens.
 - [ ] Night advance updates the window and its alerts.
 - [ ] Tomorrow's window is shown as an estimate with uncertainty, never a fixed verdict.
+- [ ] A dispatched job ends in an in-dialog receipt with the window used, hours consumed and any block with its cause.
+- [ ] Queue > Add uses job, field and crew pickers with readable labels and shows the chosen window read-only; no id is typed.
+- [ ] A busy or off-shift crew member is a disabled option grouped with its reason, and the default skips them.
+- [ ] The window's closing time carries an estimate tag everywhere it is shown.
+- [ ] The Morning Window card at 360 px has no horizontal overflow, the schedule dialog is axe serious/critical clean, and the verdict pill's accessible name includes both cause states.
+- [ ] A test names the behaviour: a rescheduled order settles when the window reopens.
 
 ## Core dependencies (out of scope)
 
@@ -131,20 +144,3 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Work-order gating and the set of operations a window can close are engine rules; the UI names them and never widens them.
 - Alerts and the night advance come from the engine's window state; the UI does not invent a forecast.
 - Any value the engine does not publish keeps an honest unavailable state with a reason.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
-- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - **No Morning Window card.** The verdict lives in `WeatherCard`, which Guided Farm never mounts; `Hud` shows only high/low/rain (`src/_astro/src/components/game/farm-summary.tsx:83-89`).
-  - **The cause is stripped from the chips.** `WeatherCard` prints `spray: closed` with the code hidden in a `title` (`src/_astro/src/components/play/weather-card.tsx:136-154`); a player cannot tell smoke from lightning from trafficability.
-  - **Tomorrow is invisible.** The night pass computes and caches the next day (`src/farmbench/engine/work-windows.ts:141-171`) but the view exposes only `today`, so planning happens against a stale verdict.
-  - **`restartDelayHours` is dropped.** It is computed for lightning days (`work-windows.ts:105-118`) and read by labour status (`src/farmbench/engine/workforce.ts:1271-1285`) but is absent from the weather projection (`observe-views.ts:1829-1835`).
-  - **Blocked orders blame "weather".** The scheduler pause and the resume copy never name smoke, lightning or trafficability (`src/farmbench/engine/scheduler/index.ts:973-995`; `src/_astro/src/game/machine-dossier.ts:516-530`).
-  - **The window tool is uncurated.** `manage_work_windows` (enable/read) exists (`src/farmbench/tools/registry/work-windows.ts:22-70`) but has no action-catalog entry, so Guided Farm cannot opt in or read it.
-  - **The seam can be off silently.** With no cached seam every read is neutral (`work-windows.ts:120-135`), so a fresh run can show "open" because tracking is disabled, not because the air is clear.
-  - **No hours ledger.** Lost hours are never tallied against yield or safety.
-  - **No glossary.** "work window", "smoke index" and "lightning probability" are absent from `src/_astro/src/game/glossary.ts`.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

@@ -11,6 +11,10 @@ import {
 import { isSaleAction, speciesSellable } from '@/game/herd-plan';
 import type { GameActionView } from '@/game/types';
 import type { FarmView } from '@/game/view-model';
+import { titleCase } from '@/lib/format';
+
+/** Quick actions shown beside the entity; the dock carries the rest. */
+const MAX_ENTITY_ACTIONS = 6;
 
 function summaryFor(
   selection: NonNullable<FarmSelection>,
@@ -89,11 +93,13 @@ export function SelectedEntity({
   const expiredSensor = (field?.sensors ?? []).some(
     (sensor) => sensor.expired === true,
   );
+  const shownActions = relevant.slice(0, MAX_ENTITY_ACTIONS);
+  const remainingActions = relevant.length - shownActions.length;
   return (
-    <Card>
+    <Card data-testid="selected-entity">
       <CardHeader>
         <CardTitle className="font-mono text-sm">
-          {selection.kind}: {selection.id}
+          {titleCase(selection.kind)} {selection.id}
         </CardTitle>
         <CardDescription>{summaryFor(selection, view)}</CardDescription>
       </CardHeader>
@@ -176,13 +182,13 @@ export function SelectedEntity({
           )}
         </CardContent>
       )}
-      <CardContent className="flex flex-wrap gap-2">
+      <CardContent className="flex flex-wrap items-center gap-2">
         {relevant.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             No direct actions for this selection.
           </p>
         ) : (
-          relevant.map((action) => (
+          shownActions.map((action) => (
             <Button
               key={action.id}
               size="sm"
@@ -194,6 +200,11 @@ export function SelectedEntity({
               {action.label}
             </Button>
           ))
+        )}
+        {remainingActions <= 0 ? null : (
+          <span className="text-xs text-muted-foreground">
+            +{remainingActions} more in the chore dock below
+          </span>
         )}
       </CardContent>
     </Card>

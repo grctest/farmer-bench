@@ -4,110 +4,110 @@
 
 ## Verdict
 
-Partially supported - the Info tab surfaces the information portfolio (sensors, subscriptions, advice, trials, forecasts) and quick actions, and the engine publishes descriptive pricing through `get_value_of_information`, but there is no Info shop, purchase receipt, decision trail, season ledger or baseline comparison, so a purchase's return is never visible.
+Partially supported - the Info desk already prices subscriptions and advisor terms, and each information purchase leaves an inbox entry that can carry the NAV after the call, but there is no information shop for sensors, scouting or trials, no way to tag a decision with the purchase that informed it, and no season ledger that reads spend against a settled delta or a baseline run.
 
 ## What the prompt asks for
 
-- Each information purchase shows its price and the kind of decision it can inform.
-- A value estimate is clearly descriptive and cannot spend money.
-- A purchase traces to a result, the result to a decision, and the decision to a settlement.
-- The season ledger can be read against a baseline run of the same seed.
-- The ledger teaches that some information is worth it and some is not.
-- If a return cannot be computed, the receipts are shown and the return is stated as not computed.
-- An Info shop with purchase cards; a separate "advice only" estimate strip.
-- A purchase receipt in the inbox with price, day, output and a filling "used in" line.
-- A decision trail on the field card: scout note -> sprayed field -> yield delta, each link clickable.
-- A two-column season ledger: spend and settled outcome, with a baseline column only when one exists.
-- Empty and unavailable states, cost/shortfall warnings, duplicate-purchase warnings, and no hidden price or output.
-- Worker attribution on scouting and trial receipts; no automation may buy or tag without confirmation.
+- An Info shop where each purchase shows its price and the kind of decision it can inform.
+- A value estimate that is clearly descriptive and cannot spend money.
+- A chain from purchase to result to decision to settlement.
+- A season ledger that can be read against a baseline run of the same seed.
+- The economics taught honestly: some information pays, some does not.
+- An honest "return not computed" state instead of a zero or a dash.
+- A purchase receipt with price, day, output summary and a "used in" line.
+- A decision trail on the field card whose links are clickable.
+- Empty and unavailable states, preview before commitment, receipt after.
+- Manual brief forms for the information tools and an AI-cockpit brief showing each purchase, its output, the decision it touched and the settled delta.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Shop with price and "what it informs" | partial | partial | no | Info tab quick actions are filtered but show no price (`info-desk.tsx:270-281`); `ShopDialog` has no information tab (`shop-dialog.tsx:8-14`) |
-| Descriptive value estimate | no | partial | no | The engine returns portfolio and pricing data (`info-value.ts:78-218`); no frontend file references `get_value_of_information` |
-| Buy with cost preview | partial | partial | partial | Generic schema dialog; `buy_sensor`, `subscribe`, `scout_field_visit`, `run_strip_trial` exist in the registry (`info-economy.ts:274,453,595,832`) |
-| Receipt in inbox with output | partial | partial | no | Inbox lists tool results (`journal-panel.tsx:281-345`); no receipt card and no "used in" line |
-| Tag a decision to a purchase | no | no | no | No tagging verb anywhere; `decision-trace.ts:166-241` groups calls by domain only |
-| Season ledger (spend vs outcome) | no | no | no | No ledger component; the finance desk handles finance records, not information spend (`finance-desk.tsx:158-170,469`) |
-| Baseline comparison | no | no | partial | `CompareScreen.tsx:43-118` compares two run refs by NAV/cash series; no information-spend baseline |
-| Honest "ROI not computed" | no | no | no | No surface has this state |
-| Duplicate-purchase warning | no | no | no | Nothing checks the week's earlier purchases |
-| Worker named on receipt | no | no | no | Scouting records carry no worker line in the Info tab |
-| Suggestion is skippable and priced | no | no | no | `suggestions.ts:97` builds farm suggestions with no information-purchase card |
+| Info shop with price and "what it can inform" | partial | partial | no | Subscription shelf and advisor table show price, lag and coverage (`info-desk.tsx:1549-1787`); sensor, scouting and trial prices appear only inside a tool result (`info-value.ts:173-208`) |
+| Descriptive value estimate kept apart from buying | no | no | no | `get_value_of_information` is an ordinary specialist action (`info-value.ts:77-213`); its result lands in the inbox like any read, with no "advice only" strip |
+| Buy with a cost preview | partial | partial | no | The Review step prints `describeChoice` text only (`action-dialog.tsx:451-455`; `action-catalog.ts:2752-2790`); observe tools cannot dry-run (`registry.ts:234-246`); the shelf's Subscribe pre-fills the plan id (`info-desk.tsx:1590-1613`) |
+| Purchase receipt | partial | partial | no | Inbox entries can carry details, raw, NAV after and entity refs (`protocol.ts:3223-3245`); the journal renders tool, done/refused, NAV, text and links (`journal-panel.tsx:368-483`) |
+| Decision trail | no | no | no | No tagging exists; the only trace panel reads a run transcript in RunDetail (`decision-trace-panel.tsx:163-238`; `RunDetail.tsx:580`) |
+| Season ledger spend vs outcome | partial | partial | partial | Integrity Money tab prints a trial balance and newest postings (`integrity-desk.tsx:457-601`); Finance shows NAV buckets (`finance-desk.tsx:1298-1316`); neither groups by purchase |
+| Baseline comparison | no | no | partial | Compare shows NAV/cash by day and a `sameSeed` flag (`CompareScreen.tsx:105-205`; `protocol.ts:659-685`) |
+| Honest "not computed" | no | no | no | No surface has the concept; the tool only says "descriptive" (`info-value.ts:84-85`) |
+| Filter the ledger | no | no | no | No filter by spend, outcome or not-computed exists |
 
-Legend: yes = the surface fully supports it; partial = some support or only in one mode; no = absent. Guided Farm = `GameScreen`/`OfficeDialog`; Manual = `PlayScreen`; AI cockpit = `AIScreen`/`RunDetail`.
+Legend: yes = a designed surface exists; partial = raw or partial data is shown; no = nothing in the frontend. Guided Farm = `GameScreen`/`OfficeDialog`; Manual = `PlayScreen`; AI cockpit = `AIScreen`/`RunDetail`.
 
 ## Gaps
 
-- There is no Info shop. `info-desk.tsx:270-281` renders up to 14 filtered quick-action buttons; prices live only inside the generic form after the button is pressed.
-- `info-desk.tsx:474-478` tells the player to "Buy one from the Shop" for sensors, but `shop-dialog.tsx:8-14` sells seeds, inputs, animals, equipment and people - the cross-reference leads to a dead end.
-- `get_value_of_information` (`info-value.ts:78-218`) is a ready-made descriptive estimate with per-item prices and enabling tools, and no component calls it.
-- No receipt exists: inbox entries are text and raw detail (`journal-panel.tsx:281-345`), with no price stamp, output summary or "used in" list.
-- The decision trail is a transcript grouping (`decision-trace-panel.tsx:163-238`), not a purchase -> decision -> settlement chain; nothing records that a decision was made *because of* a purchase.
-- There is no season ledger, and therefore no baseline column, no ROI verdict and no "not computed" state.
-- No worker attribution appears beside a scouting visit, even though the engine records owner hours (`info-state.ts:78-90`).
+- `buy_sensor` (`info-economy.ts:274-425`), `scout_field_visit` (`:627-786`) and `run_strip_trial` (`:864-1056`) are not in the action catalog; they appear only through the specialist fallback (`action-catalog.ts:2656-2688`) with schema-derived inputs, so `sensorId` is a typed string and the player never sees the sensor catalogue as cards.
+- The Info desk lists installed sensors (`info-desk.tsx:1424-1499`) and a coverage matrix (`:1505-1548`), but no purchase card, no install hours and no "what this can inform" line; the only price for hardware lives in a tool payload (`info-sensors.ts:34-95`).
+- The value estimate is not separated from the purchase: `get_value_of_information` returns the whole portfolio including `pricing` (`info-value.ts:134-209`), but nothing renders it as structured advice, and the only spending path is the same generic dialog.
+- A purchase has no receipt card. The inbox entry carries `details`, `raw`, `navCents` and `entityRefs` (`protocol.ts:3223-3245`), but nothing says what was bought for what price with which output, and there is no "used in" line to fill.
+- There is no decision tag anywhere: the plan tray queues calls only, and the decision trace is a transcript grouping available in the AI cockpit (`decision-trace-panel.tsx:163-238`).
+- Information spend is not itemised: `professional_fees` is a real ledger account (`ledger.ts:115`), yet the Money tab shows raw account ids and postings (`integrity-desk.tsx:476-580`) with no purchase grouping, and the Finance desk shows only NAV buckets.
+- No baseline run exists for players; the only baseline in the product is an operator validity claim (`baseline-evidence.ts:2-36`). Compare can align two runs by day but has no stance on which is the reference (`CompareScreen.tsx:105-205`).
+- There is no "ROI not computed" state; a missing return would currently read as an absent row, which risks being read as zero or break-even.
 
 ## Proposed UX
 
-- **Info shop** in More Tools > Info: four cards (field scout, soil probe/sensor, market subscription, strip trial), each with a price tag, an output thumbnail, a one-line "can inform: spray, fertilise, plant, sell" list and an availability state. Beside the cards, a separate dashed strip headed "Value estimate - advice only, does not buy anything" renders the `get_value_of_information` summary read-only, with no button.
-- **Buy dialog** (generic action form, themed): price, cash after purchase, output that will arrive, and a short "what this can inform" line; the confirm button is the only spending control.
-- **Purchase receipt** in the inbox: "Field scout - $60 - day 22 - 2 fields read", a precision/error-band line, and a "Used in" list that fills as decisions are tagged.
-- **Decision trail** on the field card: a small horizontal chain of links, "Scout note (day 22) -> Sprayed field 2 (day 23) -> Margin +$410 (settled day 31)", each link opening the corresponding record; a "because of this?" button on a recent field action offers the nearest matching receipt, and a tag can be removed.
-- **Season ledger** in the journal: a real table with columns Purchase, Day, Price, Output, Decisions touched, Settled delta, and a Baseline delta column only when a same-seed baseline run is loaded; a footer verdict reads either "Information returned $X over $Y spent across N decisions" or "ROI not computed - no baseline run for this seed. Receipts and decision links are still shown."
-- **Primary flow:** browse the shop -> read the advice-only estimate -> buy with a cost preview -> open the receipt -> tag the decision it informed -> read the ledger at season end.
+- **Info shop** as one section of the Info desk (not a new desk): four purchase cards - sensor, subscription, scouting visit, strip trial - each with a price tag, an owner-hours chip, an output thumbnail and a "can inform: planting / spraying / selling / pricing" line. A separate advice strip sits below, labelled "Advice only - does not buy anything", carrying the value-of-information summary and no Buy control.
+- **Purchase dialog**: item, price, cash after purchase, expected output labelled expected, and the decisions it can inform; Review then Buy. The advice strip is visibly outside this block.
+- **Purchase receipt** in the inbox: item and field, price paid, day, output summary, and a "Used in" line that fills as decisions are tagged; a "Tag a decision" button opens a field picker plus a recent-decision select (spray, fertilise, plant, sell).
+- **Decision trail** on the field card and the receipt: "scout note -> sprayed field 2 -> yield delta", each link opening its record; a link can be removed.
+- **Season ledger** in the Info desk: a table with Purchase, Spend, Decisions touched, Settled delta, Verdict; a Baseline column only when a same-seed baseline run exists; otherwise the row prints "ROI not computed" in words and explains why.
+- **Primary flow:** browse the shop -> read the advice strip -> buy -> open the receipt -> tag the decision it informed -> read the ledger at season end.
 - **Empty state:** "No information purchased this season. The shop opens after the first cash day." **Unavailable state:** "The game cannot compute a return for this purchase. The receipt and the decision trail are still shown."
 
 ## Data and server needs
 
-- Include the `get_value_of_information` payload in `desks.information` or expose it as a bounded read so the shop can price cards without opening a form (`info-value.ts:78-218`).
-- Publish purchase receipts as records with `priceCents`, `outputSummary`, `workerId` and `usedIn` ids; scouting history (`info-state.ts:78-90`) already carries cost and owner hours.
-- Add a decision-tag field to journal or work-order records (`becauseOfReceiptId`) that the ledger can count.
-- A baseline reference needs a run id or saved reference plus same-seed confirmation; `CompareView.sameSeed` (`protocol.ts:355-360`) is the existing honesty pattern to reuse.
-- The ROI aggregate itself (spend, touched decisions, settled delta) is an engine or server projection; the UI must display "not computed" when it is absent.
+- Project a pricing catalogue for sensors, scouting and trials into `desks.information` (`observe.ts:2902-3002` already carries `availableSubscriptions` and `adviceSources`); `SENSOR_CATALOG` (`info-sensors.ts:34-95`) and `SUBSCRIPTION_CATALOG` (`info-subscriptions.ts:32-85`) are the authorities.
+- Expose the `get_value_of_information` summary (`info-value.ts:134-209`) as a typed slice instead of inbox text.
+- Add a purchase-to-decision link store (or a journal entry kind) and aggregate it in the ledger view by purchase id; the engine already posts fees to named accounts (`consultation.ts:522-541`, `info-economy.ts:392-397`).
+- Provide a same-seed baseline grouping; `loadCompareSide` already reads the run seed (`routes/runs.ts:303-349`), so the grouping is a projection, not new engine data.
+- Settled delta comes from engine settlement; the UI must not compute its own return.
 
 ## Accessibility
 
-- The ledger is a real `<table>` with `<caption>`, row headers per purchase and column headers for spend and outcome.
-- "Not computed" is written in words, never a dash or an empty cell; every money value uses the same currency format and unit.
-- The decision trail is an ordered list of links with text, not a drawn diagram only; reduced motion shows links in order with no connecting animation.
-- The shop and ledger are keyboard navigable; focus returns to the receipt after a tag or untag.
-- "ROI" is explained once in the glossary as "what you got back for what you spent".
+- The ledger is a real table with row and column headers and a caption, readable by a screen reader.
+- Spend and outcome share one currency format; a missing return is the words "not computed", never a dash.
+- The decision trail is a list of links, not a drawn diagram only.
+- Reduced motion: the trail does not animate; links appear in order.
+- After tagging a decision, focus returns to the receipt.
+- "ROI" is explained once as "what you got back for what you spent", with a glossary entry beside the existing information terms (`glossary.ts:924-955`).
+- At 360 px the shop cards and the ledger stack (the ledger becomes definition rows per purchase) with no horizontal overflow; Buy and Tag are 44 px targets; axe reports no serious or critical violations with the buy dialog open.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** information costs money, and a decision can be better or worse informed; a scout note is an estimate, not a settled truth.
-- **Likely misconception:** "Better information always pays for itself." The ledger must be able to show a purchase that changed nothing and frame it as a lesson, not a bug.
-- **First success:** buy one cheap scout, read the receipt, tag the spray it informed.
+- **Prerequisites:** information costs money, and a decision can be better or worse informed.
+- **Likely misconception:** "Better information always pays for itself." The ledger can show a purchase that changed nothing, and that is a lesson, not a bug.
+- **First success:** buying one scout and tagging the decision it informed.
 - **Teaching order:** what is for sale -> what it costs -> what it returned -> which decision it touched -> what the season settled.
-- **Safe practice:** Manual mode's practice checkbox (`PlayScreen.tsx:400`) with a fixed budget; Guided Farm has no practice path, so a preloaded baseline is a proposed addition.
+- **Safe practice:** Practice mode with a fixed budget and a baseline run already loaded (`PlayScreen.tsx:398-405`).
 
 ## Usability risks
 
-- **A descriptive estimate is mistaken for a purchase** - prevention: it sits in a separate "advice only" strip with no spend control; recovery: the buy button remains the only spending action.
-- **A purchase looks free because the cost is buried in the form** - prevention: price on the card and in the dialog; recovery: the ledger itemises every spend.
-- **The trail takes credit for unrelated outcomes** - prevention: only player-tagged links count, and the ledger separates decisions touched from settled delta; recovery: a link can be removed.
-- **Trust risk: a computed ROI looks more certain than it is** - prevention: show the sample count and the baseline, or say "not computed"; recovery: the receipt opens the raw numbers.
+- **A descriptive estimate is mistaken for a purchase or a promise** - prevention: it sits in a separate strip labelled advice only; recovery: the Buy button is the only spending action.
+- **A purchase looks free because the cost is buried** - prevention: the price is on the card and in the dialog; recovery: the ledger itemises every spend.
+- **The trail takes credit for unrelated outcomes** - prevention: only player-tagged links count, and the ledger separates touched decisions from settled delta; recovery: a link can be removed.
+- **Trust risk: a computed ROI looks more certain than it is** - prevention: the ledger shows the sample and the baseline, or says not computed; recovery: the receipt opens the raw numbers.
+- **A missing return is read as zero or break-even** - prevention: the ledger prints "not computed" in words, never $0 or a dash; recovery: the receipt opens the raw numbers.
 
 ## Emotional experience and pacing
 
 - **Before:** the gambler's caution of spending on something intangible.
-- **During:** detective work - matching a note to a decision and a number.
+- **During:** the detective work of connecting a note to a decision.
 - **After:** satisfaction when the chain closes, and a useful shrug when it does not.
 - **Peak and ending:** the peak is a cheap scout that changes a big decision; the ending is a ledger that reads like a season of good and bad bets. Remove the feeling that information spending is a black box.
 
 ## Juice and feedback moments
 
-- **Receipt arrives** (level 1): a paper slip settles into the inbox with a price stamp; reduced motion: it appears; sound: none.
-- **Decision tagged** (level 2): one link in the trail snaps into place; reduced motion: the link appears; sound: a soft click, opt-in.
-- **Season ledger closes** (level 3): the final column settles with a quiet stamp; reduced motion: static values; sound: a short closing chord, opt-in.
+- **Receipt arrives** (level 1): a paper slip lands in the inbox with the price stamp; reduced motion: it appears; sound: none.
+- **Decision tagged** (level 2): one link in the trail snaps into place; reduced motion: link appears; sound: a soft click, opt-in.
+- **Season ledger closes** (level 3): the final column settles with a quiet stamp; reduced motion: static; sound: a short closing chord, opt-in.
 
 ## Open questions
 
-- Should the baseline be a saved reference run the player picks, or a second run started from the ledger?
-- Do students tag decisions themselves, or should the game propose the link and ask for confirmation?
-- Is a season-level ROI enough, or does each purchase need its own verdict to teach the economics?
+- Should the baseline comparison be a separate run the player starts, or a saved reference?
+- Do students tag decisions themselves, or should the game infer the link?
+- Is a season-level ROI enough, or does each purchase need its own verdict?
 
 ## Acceptance criteria
 
@@ -115,28 +115,17 @@ Legend: yes = the surface fully supports it; partial = some support or only in o
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and can be inspected.
 - [ ] The value estimate is visibly descriptive and cannot spend money.
-- [ ] Every purchase has a receipt with its price, day and output.
+- [ ] Every purchase has a receipt with its price and output.
 - [ ] At least one purchase can be traced to a decision and a settled outcome.
 - [ ] When no return can be computed, the ledger says so instead of inventing one.
+- [ ] No purchase id, tool name or raw JSON appears in the shop, receipt or ledger; items read by name and output.
+- [ ] The price is unit-labelled and the deal (price, cash after, expected output) is previewed before commitment; the receipt repeats the settled price.
+- [ ] The decision trail shows purchase -> decision -> settled delta, and each link opens its record.
+- [ ] At 360 px the shop and ledger have no horizontal overflow, targets are 44 px, and axe is clean with the dialog open.
 
 ## Core dependencies (out of scope)
 
-- Prices, purchase tools, scouting output, trial estimates and settlement are engine-owned (`info-economy.ts`); the UI displays them and never invents a return.
-- Whether a purchase changes a real decision is an engine-path question; the UI can only show the trail the player and engine actually produced.
-- The ROI aggregate and baseline comparison need an engine or server projection; until it exists the UI shows receipts and "not computed".
+- Prices, purchase tools, scouting output, trial estimates and settlement are engine-owned (`info-value.ts`, `info-economy.ts`, `marketing-plan.ts`); the UI displays them and never invents a return.
+- Whether a purchase changes a real decision is an engine-path question; the UI can only show the trail the player and the engine actually produced.
+- A purchase-to-decision link store and a ledger aggregation are server projections.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
-- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
-- **Still open:**
-  - There is no Info shop. `info-desk.tsx:270-281` renders up to 14 filtered quick-action buttons; prices live only inside the generic form after the button is pressed.
-  - `info-desk.tsx:474-478` tells the player to "Buy one from the Shop" for sensors, but `shop-dialog.tsx:8-14` sells seeds, inputs, animals, equipment and people - the cross-reference leads to a dead end.
-  - `get_value_of_information` (`info-value.ts:78-218`) is a ready-made descriptive estimate with per-item prices and enabling tools, and no component calls it.
-  - No receipt exists: inbox entries are text and raw detail (`journal-panel.tsx:281-345`), with no price stamp, output summary or "used in" list.
-  - The decision trail is a transcript grouping (`decision-trace-panel.tsx:163-238`), not a purchase -> decision -> settlement chain; nothing records that a decision was made *because of* a purchase.
-  - There is no season ledger, and therefore no baseline column, no ROI verdict and no "not computed" state.
-  - No worker attribution appears beside a scouting visit, even though the engine records owner hours (`info-state.ts:78-90`).
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

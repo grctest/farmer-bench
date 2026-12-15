@@ -39,6 +39,9 @@ You are the farmer who thinks a note in the form is the same as a note on file. 
 | Schedule incorporation | Incorporation card | Field, hours | Sets the timing that decides efficacy |
 | Preview nutrient credit | Application wizard | Field, tonnes | Applied versus credited N/P/K |
 | Inspect the violation record | Journal | - | One record per breach with date and reason |
+| Set the application rate | Manure wizard | Tonnes and rate bounded to the store and the field, unit-labelled | The credited preview updates live |
+| Claim a variance | Variance card | Caller note beside the recorded state | The note is marked unverified and never authorises |
+| Schedule incorporation | Incorporation card | Hours stepper bounded to the deadline | The efficacy at each delay is previewed |
 
 ## Screens and panels
 
@@ -56,6 +59,8 @@ You are the farmer who thinks a note in the form is the same as a note on file. 
 - **After commitment:** the application posts, the credited amount settles and any violation is recorded exactly once.
 - **Warnings:** frozen ground, a field near a protected boundary, incorporation due soon, an expired variance, a store running low.
 - **Never hide:** an efficacy cut, a recorded violation, an ignored variance note, or a credit that differs from what was applied.
+- **Deal before commitment:** the preview puts applied and credited N/P/K side by side with the efficacy percent, the setback reduction and the violation risk, and the credit is labelled an estimate.
+- **In-dialog receipt:** the application ends in a receipt in the wizard - tonnes applied, credited nutrients, violation recorded once (or none) - with a link to the field card, kept until dismissed.
 
 ## Progression and unlocks
 
@@ -86,6 +91,8 @@ You are the farmer who thinks a note in the form is the same as a note on file. 
 - Numbers carry units - tonnes, kilograms of N/P/K, hours, metres - in tabular figures with applied and credited aligned.
 - Reduced motion: the credit simply settles to its final number; no spreading animation is required.
 - Plain language: "variance", "setback" and "incorporation" are explained on first use as "a recorded exception", "a buffer distance" and "working the manure into the soil".
+- At 360 px the two nutrient columns remain aligned without horizontal overflow, and the spread, schedule and cancel controls are at least 44 px.
+- Axe reports no serious or critical violations with the application wizard and violation record open; the frozen banner's accessible name includes the ground temperature.
 
 ## Player mental model and learnability
 
@@ -101,6 +108,8 @@ You are the farmer who thinks a note in the form is the same as a note on file. 
 - **A self-attested variance is assumed accepted** - prevention: the variance state is shown beside the note with "unverified" on the caller text; recovery: the state card says how to obtain a real one.
 - **A violation is duplicated or missing** - prevention: one record card with a unique date and rule; recovery: the Journal lists every record.
 - **Trust risk: full credit despite a breach** - prevention: the credit always reflects efficacy; recovery: the violation record explains the cut.
+- **The variance note is read as accepted** - prevention: the state card reads active/expired/none beside the note, which is labelled unverified; recovery: the card says how to obtain a recorded variance.
+- **A disabled spread hides the setback rule** - prevention: the button names the boundary distance and the required setback; recovery: the field map keeps the line with an alternate field offered.
 
 ## Emotional experience and pacing
 
@@ -132,6 +141,11 @@ You are the farmer who thinks a note in the form is the same as a note on file. 
 - [ ] Delayed incorporation cuts efficacy at settlement.
 - [ ] A breach posts at most once as a recorded violation and the credit drops.
 - [ ] Credited N/P/K matches the reduced efficacy, not the raw spread amount.
+- [ ] The wizard, variance card and violation record show no raw tool name, JSON or field id; the field is named and the caller note is clearly separated from the recorded state.
+- [ ] Tonnes, N/P/K kilograms, metres and hours each carry units and bounds, and the credited value is labelled an estimate until settlement.
+- [ ] The preview shows applied versus credited with the efficacy reason before confirm, and the setback reduction is visible.
+- [ ] The application ends in an in-dialog receipt, and a breach records exactly one violation that the field card and journal agree on.
+- [ ] At 360 px the nutrient preview has no horizontal overflow, and axe reports no serious or critical violations with the violation card open.
 
 ## Core dependencies (out of scope)
 

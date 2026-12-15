@@ -1147,6 +1147,7 @@ describe('settlement destination board', () => {
     const window = render(
       createElement(FloristBench, {
         context: {
+          records: [],
           marketPrices: [
             { productId: 'cut_flowers', priceCents: 1200, unit: 'bunch' },
           ],
@@ -1233,6 +1234,7 @@ describe('settlement destination board', () => {
     const window = render(
       createElement(FloristBench, {
         context: {
+          records: [],
           marketPrices: [],
           desks: {
             flowerEnterprise: {
@@ -1287,6 +1289,7 @@ describe('settlement destination board', () => {
     const text = render(
       createElement(FloristBench, {
         context: {
+          records: [],
           marketPrices: [],
           desks: {
             flowerEnterprise: {

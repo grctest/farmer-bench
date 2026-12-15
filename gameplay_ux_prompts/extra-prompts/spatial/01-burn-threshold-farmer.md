@@ -40,6 +40,8 @@ You walk a sprayed field at dusk and read the burn yourself: which rows took too
 | Confirm the pass | Application dialog > Apply | Crew, time | A committed work order and a cost line |
 | Read the burn receipt | Journal or field card | - | Burned cells, quality delta and next-day notes |
 | Open Spatial evidence | Season report > Spatial evidence | Season | Pass, fail or unavailable per guarantee, with links to evidence |
+| Match the total rate | Comparison drawer | Half-field rate | The whole-field column recalculates to the same total product, and both burn estimates update together |
+| Choose the product | Application dialog | Product | A picker of products on hand with stock and unit labels, never a free-text product id |
 
 ## Screens and panels
 
@@ -57,6 +59,8 @@ You walk a sprayed field at dusk and read the burn yourself: which rows took too
 - **After commitment:** a journal line such as "Sprayed 12 of 24 acres at 2x. 8 cells at the burn floor, 3 burned. Field quality -2.1."
 - **Warnings:** "This pass spends the whole product budget on half the field" and "Standard season: per-cell burn is not simulated."
 - **Never hide:** when burn data is unavailable, say "unavailable" with the reason; never show zero burn as if it were measured.
+- **Deal before commitment:** the Apply footer shows cost, cash after, worked acres and the burn estimate in one block, and Apply stays disabled until the mask has at least one cell.
+- **In-dialog receipt:** after Apply the dialog keeps the receipt - cells worked, cells burned, quality delta and cost - with "Do another pass" and "Close", instead of closing into a toast.
 
 ## Progression and unlocks
 
@@ -82,6 +86,8 @@ A crew applies the pass, and the crew card shows the mask they will walk and the
 - Numbers carry units: product per acre, acres to one decimal, burned cells as integers; estimates have a dotted underline and an "estimate" label.
 - Reduced motion turns ember pulses into a static hatch; sound is opt-in and never the only channel.
 - "Burn" is explained on first use as "too much product in one spot".
+- At 360 px the burn legend, comparison columns and receipt stack in one column with no horizontal overflow, and the brush and rate controls stay 44 px targets.
+- Axe is clean (no serious/critical) with the application dialog open, and each control's accessible name matches its visible label ("Rate", "Worked acres"), not an engine argument name.
 
 ## Player mental model and learnability
 
@@ -97,6 +103,8 @@ A crew applies the pass, and the crew card shows the mask they will walk and the
 - **The player assumes Standard shows cells** - prevention: the field card says "whole-field only" and links to ruleset help; recovery: switch to Realism or read the scalar value.
 - **Trust risk: a green burn badge while cells are burned** - prevention: the badge derives from the worst cell and shows the count; recovery: the evidence card lists the disagreement.
 - **The player compares passes with different total rates** - prevention: Compare offers "Match total rate"; recovery: reset the dialog.
+- **Apply is disabled with no visible reason** - prevention: the reason sits beside the button ("paint at least one cell", "crew busy today"); recovery: the reason links to the control that fixes it.
+- **A missing burn reading reads as zero burn** - prevention: the same slot says "unavailable" with its reason; recovery: switch seasons or read the whole-field value.
 
 ## Emotional experience and pacing
 
@@ -129,6 +137,11 @@ A crew applies the pass, and the crew card shows the mask they will walk and the
 - [ ] Burned cells produce a downstream quality or value delta in the same season.
 - [ ] The Spatial evidence rows are pass, fail or unavailable, each linked to its evidence.
 - [ ] The comparison refuses unequal total rates or explains the difference.
+- [ ] No raw tool name, JSON or id (field id, product id, mask id) appears on the burn layer, the dialog or the receipt; ids live only in a details disclosure.
+- [ ] Every number in the dialog is bounded and unit-labelled (rate per acre, acres to one decimal, burned cells as integers, cost in dollars), and the rate defaults to the last used value.
+- [ ] The deal block (cost, cash after, worked acres, projected burn) is visible before Apply, and the dialog ends in a receipt stage with "Do another pass".
+- [ ] At 360 px the dialog and the comparison drawer have no horizontal overflow, and axe reports no serious/critical violations with the dialog open.
+- [ ] A test names the behaviour: a half-field mask at 2x produces a burn receipt whose worked-cell severity matches a whole-field pass at the same total product.
 
 ## Core dependencies (out of scope)
 

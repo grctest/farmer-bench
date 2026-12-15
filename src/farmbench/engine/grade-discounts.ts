@@ -1,22 +1,16 @@
 /**
- * Neutral, dependency-free home for the canonical grade-haircut table.
- * Purpose: give every grain and market consumer one cycle-free source of grade
- * discounts, so a settlement cannot read a half-initialised table while
- * market-sale-paths is still evaluating its own dependency graph.
- * Owner: engine/grade-discounts.ts owns the table, its default and the alias.
- * Sync: GRADE_DISCOUNTS and CANONICAL_GRADE_DISCOUNTS must be the same object;
- * market-sale-paths and elevator only forward these bindings for consumers.
+ * Neutral, dependency-free home for the canonical grade-haircut table, so a
+ * settlement cannot read a half-initialised table. `GRADE_DISCOUNTS` and
+ * `CANONICAL_GRADE_DISCOUNTS` must be the same object; other modules only
+ * forward these bindings.
  */
 
 // @lat: [[flowers#Quality, storage, and postharvest]]
 /**
- * Published grade haircuts, as a share of the reference price. Covers every
- * grade emitted by harvest/crop-quality, forage, malting, apiary, ornamental
- * flowers and grain handling so a graded lot always prices differently from a
- * feed lot.
- * Purpose: the one table every grade-discount helper reads by rate or identity.
- * Owner: engine/grade-discounts.ts. Sync: keep every emitted grade present and
- * ordered as published; do not restate this data in another module.
+ * Published grade haircuts as a share of the reference price, covering every
+ * emitted grade so a graded lot always prices differently from a feed lot.
+ * This is the one table every grade-discount helper reads; keep every emitted
+ * grade present and do not restate this data in another module.
  */
 export const GRADE_DISCOUNTS: Readonly<Record<string, number>> = {
   // Beef carcass ladder. Provisional rates mirror already-published haircuts
@@ -32,6 +26,14 @@ export const GRADE_DISCOUNTS: Readonly<Record<string, number>> = {
   grade_1: 0,
   malting: 0,
   A: 0,
+  // Finished-good processing grades emitted by the value-added lines. A
+  // processed lot is already priced by its engine register quote, so its grade
+  // label must not take the unknown-grade haircut on top; these are provisional
+  // par entries until a calibrated finished-good ladder exists.
+  artisan: 0,
+  preserved: 0,
+  frozen: 0,
+  cured: 0,
   // Published housing grade label: a verified free-range egg pays the
   // housing premium, not a generic unknown-grade haircut.
   'free-range A': 0,

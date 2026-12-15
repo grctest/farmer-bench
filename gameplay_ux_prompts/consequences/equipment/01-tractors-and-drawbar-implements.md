@@ -47,6 +47,8 @@ You are the person who keeps the iron alive: three tractors, three tillage imple
 | Refuel / fuel delivery | Fuel board | Litres | Refills toward tank capacity and posts cost |
 | Run tillage order | Work order > Tillage | Field, implement, depth, speed | Applies soil effects, wear and fuel |
 | Sell / auction | Auction house | Machine | Quote from condition; discounts; settles once |
+| Pick machine for a job | Work order > Configure | Machine picker grouped Tractor / Tillage, implement picker filtered to compatible mounts | Disables an underpowered pairing with its hp reason instead of accepting it |
+| Set tillage depth and speed | Tillage depth panel | Depth in cm bounded by the implement and tractor, speed in kph bounded by the implement | Shows expected residue, seedbed, compaction and fuel before dispatch; defaults to the field's recommended depth |
 
 ## Screens and panels
 
@@ -66,6 +68,8 @@ You are the person who keeps the iron alive: three tractors, three tillage imple
 - **After commitment:** the changed machine and field state, the journal line naming the cause, and the updated alert list.
 - **Warnings:** fuel below reserve, service overdue, calibration overdue, implement too wide or too demanding, wet or frozen ground, shank strike, breakdown, contamination, buyer will discount.
 - **Never hide:** a wear history that repair does not erase, a deep-compaction effect that outlasts the season, a part lead time, or the difference between a quote and the settled invoice.
+- **The deal before you commit:** the service, repair or tillage dialog shows cost, downtime, the affected order, condition before -> after as an estimate, and the soil effect with the deep-compaction part marked as outlasting the season.
+- **Receipt in the dialog:** the repair receipt keeps the quote lines, the settled invoice, the condition gained (not full), the wear history and whether the paused order resumed, with "Do another machine" and "Done".
 
 ## Progression and unlocks
 
@@ -96,6 +100,8 @@ You are the person who keeps the iron alive: three tractors, three tillage imple
 - Numbers carry units (hp, L, L/ha, km, h, $) and use tabular figures; estimates are dashed or labelled, settled values solid.
 - Reduced motion freezes condition bars at their final value; a breakdown never flashes - it holds a steady badge.
 - Ballast, drawbar, PTO, compaction and deep compaction have first-use tooltips in plain language.
+- At 360 px the six-tile fleet board becomes one column and the power-match panel stacks required above available hp; no horizontal scroll.
+- Machine tiles and the service, calibrate and repair buttons are at least 44 px, and axe reports no serious or critical violations with the care wizard and auction preview open.
 
 ## Player mental model and learnability
 
@@ -111,6 +117,8 @@ You are the person who keeps the iron alive: three tractors, three tillage imple
 - **The repair quote and the settled invoice disagree** - prevention: quote lines are frozen at confirmation and reconciled to the ledger after; recovery: the receipt opens from the journal with both numbers.
 - **A machine is sold or laid up while an order still needs it** - prevention: the auction preview and lay-up dialog list dependent orders; recovery: cancel before confirm.
 - **A field looks healed because the condition bar refilled** - prevention: the field card keeps a residue / compaction history tab and the machine card keeps wear history; recovery: the journal links to the whole chain.
+- **A missing engine value reads as zero** - prevention: fuel, hours or quote fields show "not published" rather than 0; recovery: the machine card names the value that is missing.
+- **Depth is pushed past what the subsoiler can pull** - prevention: the depth and speed bounds tighten with the implement and tractor hp, with the limit on the slider; recovery: the field card shows the compaction already caused.
 
 ## Emotional experience and pacing
 
@@ -141,6 +149,11 @@ You are the person who keeps the iron alive: three tractors, three tillage imple
 - [ ] Depth, speed and soil condition consequences are visible on the field card before the player commits.
 - [ ] Repair keeps wear history and the auction quote reflects the same condition truth.
 - [ ] Fuel, parts, labour, repair and sale proceeds reconcile once in the ledger.
+- [ ] Machine and implement fields are pickers over the fleet, and an incompatible mount or hp is disabled with its reason.
+- [ ] Depth (cm) and speed (kph) are bounded by the implement and tractor, default to the field's recommendation, and show expected residue, compaction and fuel before dispatch.
+- [ ] The repair receipt reconciles to the frozen quote or shows the delta, and keeps the residual wear and condition after.
+- [ ] The fleet board and care wizard fit 360 px without horizontal overflow; axe reports no serious or critical violations.
+- [ ] A missing engine value reads "not published", never zero.
 
 ## Core dependencies (out of scope)
 

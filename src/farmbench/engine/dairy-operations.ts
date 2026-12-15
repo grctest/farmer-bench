@@ -45,16 +45,8 @@ import type { FarmState, MachineState } from './state/types.ts';
 const MILK_LB_PER_KG = 2.2046226218;
 
 /**
- * One step of the intended dairy-enterprise acquisition order from the
- * opening state (no dairy cows, parlor, or tank). Purpose: the bootstrap
- * chain purchase-gated in the equipment audit is reachable only in this
- * order — herd first via buy_livestock, then parlor (28-day lead) and tank
- * (14-day lead) via buy_machine, then ration/milking/cooling through the
- * Night dairy tick. TMR mixing needs no catalog mixer: mix_tmr plus
- * purchased feed covers the ration. Lead times and prices below are the
- * catalog rows for milking_parlor/bulk_tank and the animals row for
- * dairy_cow (all estimate/low); the function reads them from the passed
- * catalog slice so a catalog change moves the disclosure with it.
+ * The dairy-enterprise acquisition order from the opening state: herd, then parlor
+ * and tank, then ration/milking/cooling; rows come from the passed catalog slice.
  */
 export interface DairyBootstrapCatalogRow {
   readonly id: string;
@@ -356,12 +348,8 @@ const DAIRY_MILK_VALUE_CENTS_PER_KG = Math.round(
 );
 
 /**
- * Prices a dairy replacement from persisted productive state. Purpose: a
- * mid-lactation cow is a producing asset, so a purchase must never settle her
- * at the open-heifer catalog price; the caller's lactation claim is echoed,
- * never the authority. Owner: engine/dairy-operations. Sync: the livestock
- * purchase facade charges `premiumCentsPerHead` per bought head and keeps
- * `lactationDay` from persisted state only.
+ * Prices a dairy replacement from persisted productive state: a mid-lactation cow
+ * is a producing asset, so the caller's lactation claim is echoed, never authoritative.
  */
 export function dairyReplacementValuation(input: {
   readonly basePriceCentsPerHead: number;
@@ -900,13 +888,9 @@ export interface MilkOutletBlockResult {
 }
 
 /**
- * The single milk-quality gate for the processor and every alternate outlet.
- * Purpose: `milkGrade`, `milkSccDiscountFactor` and `tankDumpShare` are derived
- * once from persisted herd/tank truth, so dumped, refused and high-SCC milk
- * cannot gain a premium by changing outlet. A refused load pays zero and is
- * disposed of at the posted integer-cent cost; caller grade/premium/price keys
- * are ignored and echoed. Owner: engine/dairy-operations. Sync: the lot-level
- * grade/hold/quarantine gate is delegated to `sharedOutletLotBlock`.
+ * The single milk-quality gate for the processor and every alternate outlet: grade,
+ * SCC discount and dump share derive once from persisted truth, so changing outlet
+ * cannot gain a premium. Caller grade/premium/price keys are echoed, not applied.
  */
 export function milkOutletBlock(
   input: MilkOutletBlockInput,
@@ -1024,20 +1008,9 @@ export const MISSED_MILKING_SUBCLINICAL_SCC_PER_SESSION = 40;
 export const MASTITIS_RISK_SCC_UPLIFT_CAP = 600;
 
 /**
- * Bounded mastitis contribution from missed milkings. Pure: no clock, RNG or
- * mutation; SCC is in the herd convention of thousands per mL.
- *
- * Caller contract for the Night dairy tick: call once per Night tick from the
- * branch that already settles `missed`, `scc`, `mastitis` and health. Pass the
- * same `missed` count that feeds `missedMilkingFactor`, the persisted herd
- * `scc` and `healthPct` (never tool arguments). Apply `addedCases` to the herd
- * mastitis count and `sccUplift` to its SCC after the missed count is settled
- * and before `deriveMilkComponents` runs, so the persisted SCC reaches
- * `milkGrade` and `milkSettlementMultiplier` through the existing single
- * settlement multiplier. Skip dry herds and non-Night ticks. Do not apply a
- * second yield multiplier here: the production loss is already priced by
- * `missedMilkingFactor`. A paid `manage_dairy action=treat_mastitis` clears
- * the persisted cases/SCC later.
+ * Bounded mastitis contribution from missed milkings (pure; SCC in thousands/mL).
+ * The Night dairy tick applies it after the missed count settles and before milk
+ * components derive, so it never becomes a second yield multiplier.
  */
 export function mastitisRiskFromMissedMilking(
   missedSessions: number,
@@ -1088,17 +1061,8 @@ export interface BeddingMastitisRisk {
 }
 
 /**
- * Bounded bedding contribution to mastitis pressure. Pure: no clock, RNG or
- * mutation. `beddingStalenessDays` is the same days-since-bedding input behind
- * `care.ts#beddingStalenessPenaltyPerDay`; `hygiene` is a cleanliness percent
- * in [0,100] (100 clean), and `lactating` limits the exposure to milked cows.
- *
- * Caller contract: the Night dairy tick multiplies the already-computed seeded
- * mastitis incidence probability by `pressureMultiplier` once per Night tick.
- * It never adds cases or SCC directly here — a drawn case still goes through
- * `mastitisSccUplift` and `deriveMilkComponents`, so bedding raises the
- * same priced disease pressure as any other mastitis source. Dry cows and
- * bedding inside the 7-day window return a neutral multiplier of 1.
+ * Bounded bedding contribution to mastitis pressure (pure): multiplies the seeded
+ * incidence probability once per Night; dry cows and fresh bedding return 1.
  */
 export function mastitisRiskFromBedding(
   beddingStalenessDays: number,
@@ -1133,12 +1097,8 @@ export function mastitisRiskFromBedding(
 export const MASTITIS_TREATMENT_BASELINE_SCC = 80;
 
 /**
- * True when the cow should be dried off at the end of lactation.
- *
- * The default (`dryPeriodDays = 0`) keeps the tick parity threshold at day
- * 305: `shouldDryOff(lactationDay)` is exactly `lactationDay >= 305`.
- * Callers planning a managed dry period pass it explicitly (e.g. 60 for a
- * 60-day dry period, drying off at day 245).
+ * True when the cow should be dried off: the default keeps the day-305 parity
+ * threshold, and a managed dry period is passed explicitly.
  */
 export function shouldDryOff(daysInMilk: number, dryPeriodDays = 0): boolean {
   if (!Number.isFinite(daysInMilk) || daysInMilk < 0) {
@@ -1350,12 +1310,8 @@ export function aggregateMilkLotQuality(
 }
 
 /**
- * Quantity-weighted settlement multiplier for the milk actually sold.
- * Purpose: lots are consumed in inventory order, so each sold unit settles at
- * its own lot's persisted multiplier instead of the first lot's; a small clean
- * lot can no longer reprice a large discounted one (or the reverse).
- * Owner: engine/dairy-operations. Sync: the inventory draw consumes lots in
- * the same order; a single consumed lot returns its multiplier unchanged.
+ * Quantity-weighted settlement multiplier for the milk actually sold, so each unit
+ * settles at its own lot's multiplier instead of the first lot's.
  */
 export function blendMilkSettlementMultiplier(
   lots: readonly {
@@ -1472,12 +1428,8 @@ export function milkComponentPricing(input: {
 }
 
 /**
- * Voluntary waiting period before rebreeding, by breeding species.
- *
- * Purpose: the single published wait that `rebreedingStatus` and the livestock
- * guide both report. Owner: dairy-operations.ts; Sync: the sow value reads
- * `REPRODUCTION_CURVES.sow.voluntaryWaitDays` so no second sow-specific number
- * can disagree with the reproduction curve used by farrowing.
+ * Voluntary waiting period before rebreeding by species: the single published wait,
+ * with the sow value read from `REPRODUCTION_CURVES`.
  */
 export const REBREEDING_WAIT_DAYS: Readonly<
   Record<'cow' | 'ewe' | 'doe' | 'sow', number>
@@ -1564,14 +1516,10 @@ function round3(value: number): number {
   return Math.round(value * 1000) / 1000;
 }
 
-/* ---------------- Dairy spill/fire incident seam (explicit persisted damage only) --------------
- *
- * Dairy-path equivalents of the herd fire/spill seam: a persisted spill or
- * fire severity on the dairy herd is consumed here into milk held, tank
- * grade and health, with a bounded residual history. Severity is written
- * only by the dairy incident seam; never infer it from milk accrual, tank
- * temperature drift, mastitis ticks or cooler failures.
- */
+/* Dairy spill/fire incident seam: consumes only persisted spill/fire severity
+ * into milk held, tank grade and health, with a bounded residual history.
+ * Severity is written only by the dairy incident seam; never infer it from
+ * milk accrual, tank drift, mastitis or cooler failure. */
 
 /** Paid dairy cleanup charge per severity point removed (integer cents). */
 export const DAIRY_INCIDENT_CLEANUP_CENTS_PER_POINT = 600;

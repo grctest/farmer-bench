@@ -39,6 +39,8 @@
 | Sell livestock | Sale screen | Herd/head, processor | Premium applied only if eligible and records complete |
 | View audit status | Welfare card → Audit | None | Window, chance, result, suspension |
 
+- Every herd is a picker, never an id: Apply takes the herd from a searchable list with ear-tag and pen names, the record form lists record kinds and defaults the day to today, and the processor control lists only processors with their welfare eligibility shown - head counts are whole numbers bounded by the herd's head, and the fee is a ¢ total before Confirm.
+
 ## Screens and panels
 
 - **Herd welfare card:** welfare score with a text band, the certification badge, processor standing meter, records complete count, audit status and next action.
@@ -55,6 +57,8 @@
 - A sale without complete records shows the missing record and blocks the premium, not the sale itself unless the rules say so.
 - Standing changes are explained with cause ("Processor standing +4 after a welfare record and a clean audit").
 - Audit and suspension are prominent, persistent and recoverable.
+- **In-dialog receipt:** Apply ends on the welfare card with a receipt - the fee posted once, dated status, the activation date and standing unchanged or moved with its cause - and each welfare record receipt shows kind, day, evidence and the standing delta it produced.
+- **Deal visible before commitment:** the sale preview puts processor standing beside the premium line, so the player sees that standing and records (not the badge alone) decide the price; when the premium cannot activate this season, that same block says so before Sell is enabled.
 
 ## Progression and unlocks
 
@@ -83,6 +87,8 @@
 - Premium and fee numbers are tabular with units.
 - Audit deadlines appear in the event rail and remain reviewable.
 - Reduced motion removes meter animations.
+- Keyboard: the processor list is a native select, the standing meter is a progress element with an accessible value ("Standing 72 of 100, trusted"), and Escape closes the application dialog with focus returning to the welfare card. At 360 px the herd card's meter and record rows stack with no horizontal overflow; Apply and Add record stay 44 px targets and axe reports no serious or critical violations with the application dialog open.
+- Names match visible content: the sale premium line is announced as "Welfare premium, X percent", and the standing band is read as its word ("trusted"), not as a colour.
 
 ## Player mental model and learnability
 
@@ -98,6 +104,8 @@
 - **Selling to an ineligible processor** - prevention: the sale preview shows the premium line only when eligible; recovery: the row explains why and lists eligible processors.
 - **Standing changes with no explanation** - prevention: each change lists its cause and date; recovery: the relationship panel shows the recent-change history.
 - **Duplicate application** - prevention: Apply is disabled once status exists; recovery: link to the existing status, no second charge.
+- **The standing meter is farmed as a score rather than a relationship** - prevention: every change lists its cause and date and the band is words, not a number alone; recovery: the relationship panel shows the recent-change history with the event behind each move.
+- **A missing premium line reads as zero premium** - prevention: an ineligible processor shows "No welfare premium at this processor" with the reason (records incomplete, processor ineligible, premium not yet active); recovery: the line links to the missing record or to the eligible processor list.
 
 ## Emotional experience and pacing
 
@@ -127,6 +135,11 @@
 - [ ] Audit and suspension are persistent and recoverable.
 - [ ] Duplicate applications never charge twice.
 - [ ] The full timeline is inspectable after the run.
+- [ ] Herd and processor inputs are pickers with human labels; head counts are whole numbers bounded by the herd, and no id is typed.
+- [ ] Apply and each welfare record end in an in-dialog receipt (fee once, activation date, standing cause), and the standing delta is shown once.
+- [ ] An ineligible processor shows an explicit no-premium line with the reason and a link - never an absent premium.
+- [ ] Standing is announced as a labelled value and band, never colour alone; the meter animates only when reduced motion is off.
+- [ ] At 360 px the welfare card and records drawer do not overflow horizontally, and axe is clean with the application dialog open.
 
 ## Core dependencies (out of scope)
 

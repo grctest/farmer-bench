@@ -43,6 +43,7 @@ An animal is off its feed and you're not sure why. You can pay for a vet's opini
 | Preventive diagnostic | Clinic | Test | Vaccinate, preg check, lameness score, FEC, SCC with prices |
 | Reproductive programme | Clinic | Herd | Sync protocol or embryo transfer with quoted cost |
 | Cancel consult | Consult card | Confirmation | Standing adjustment; fee outcome stated |
+| Write and send a brief | Consult composer | Brief: 12-4000 characters with a live counter and examples; topic fixed to health; herd/animal picker by name and health band | Fee summary ($250, 2-day reply) stays beside Submit; below 12 characters Submit is disabled with the counter as the visible reason |
 
 ## Screens and panels
 
@@ -62,6 +63,8 @@ An animal is off its feed and you're not sure why. You can pay for a vet's opini
 - **Script gate:** a locked button with "Requires a vet script" and the path to get one.
 - **Euthanasia:** a heavy, deliberate confirmation with animal names, fee and welfare consequence; never a casual tap.
 - Advice never changes health; procedures never arrive as generic advice.
+- **In-dialog receipt:** the consult receipt states the fee, reply day and "advice will not change health"; the procedure receipt shows health before -> after, the disease/quarantine chip and the fee. Both stay until dismissed with "Done".
+- The procedure sheet shows the deal before Confirm as one block (price, requirements met or missing, effect range, cash after); euthanasia repeats the animals, total and welfare consequence in the final confirmation.
 
 ## Progression and unlocks
 
@@ -95,6 +98,8 @@ An animal is off its feed and you're not sure why. You can pay for a vet's opini
 - Reply cards announce arrival in a live region and are keyboard reachable from the alert.
 - Reduced motion removes animal animations; the health delta text remains.
 - The brief box has a visible character count and examples for students who freeze.
+- At 360 px the two clinic tabs, the procedure list and the brief composer stack with no horizontal overflow, and procedure rows keep 44 px tap targets.
+- Axe is clean for serious/critical; the euthanasia dialog's accessible name includes the animals and total, and the tab names match their visible text ("Ask for advice", "Book a procedure").
 
 ## Player mental model and learnability
 
@@ -110,6 +115,8 @@ An animal is off its feed and you're not sure why. You can pay for a vet's opini
 - **Booking a procedure on a healthy herd** - prevention: a healthy-herd hint appears before spending; recovery: the refusal offers a consult instead.
 - **Triggering euthanasia by accident** - prevention: it is excluded from quick actions and needs a typed or held confirmation naming animals and total; recovery: the confirmation can be abandoned with no cost.
 - **Losing a pending reply** - prevention: the consult card stays with a countdown past its due day; recovery: a "still waiting" state links to the reply stream.
+- **A locked procedure with no visible reason** - prevention: the row carries the script/staff/cash requirement as text beside it, not a tooltip; recovery: the row links to the enabling action.
+- **An unread health value shown as Healthy** - prevention: unknown health renders "not assessed", never Healthy or 0; recovery: the consult stays available and the reply names what was assessed.
 
 ## Emotional experience and pacing
 
@@ -142,6 +149,11 @@ An animal is off its feed and you're not sure why. You can pay for a vet's opini
 - [ ] Budget and script rejections charge nothing and explain the fix.
 - [ ] Euthanasia cannot be triggered by a single casual tap.
 - [ ] Vet standing is visible and survives the season.
+- [ ] The brief is bounded (12-4000 characters) with a live counter, and Submit's disabled state names the counter as the reason.
+- [ ] The consult receipt states the fee, reply day and "no health change"; the procedure receipt shows the health delta and fee; both stay in-dialog until dismissed.
+- [ ] The procedure sheet shows price, requirements and effect before Confirm, and euthanasia cannot be confirmed without naming the animals and total.
+- [ ] At 360 px there is no horizontal overflow, targets meet 44 px, and the clinic tabs are keyboard-operable with Escape and focus return.
+- [ ] Axe is clean for serious/critical, tab names match visible content, and a test names the advice-does-not-heal rule and the euthanasia double confirmation.
 
 ## Core dependencies (out of scope)
 

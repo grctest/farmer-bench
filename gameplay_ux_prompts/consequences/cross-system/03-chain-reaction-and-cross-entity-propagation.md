@@ -44,6 +44,10 @@ You want to see the dominoes. One sick animal, one wet load, one broken machine 
 | Replace unit | Shop | Machine | Ends a chain that repair cannot break |
 | View outlet | Refusal card | Buyer | Shows the same gate at every exit |
 
+- **Control specificity:** Trace takes an origin from the farm's entities, not a typed id; a hop's break action is the specific paid verb (quarantine, contain, dry, repair, replace) with its quote, never a generic "Fix".
+- **Picker over id:** the origin, affected entity and outlet are chosen by name with their state beside them; hop and record ids appear in the inspector's disclosure, not on the node labels.
+- **Bounds, units and defaults:** severity is shown on its scale or as "not reported"; money in dollars, days as day numbers; the map is capped at a hop limit with a list fallback rather than an unbounded graph.
+
 ## Screens and panels
 
 - **Chain map:** origin node, dated hops and a terminal node for the sale, refusal, liability or NAV effect.
@@ -64,6 +68,8 @@ You want to see the dominoes. One sick animal, one wet load, one broken machine 
 - **Coincidence is labelled:** two failures on the same day with no carrier are shown as separate chains, never one arrow.
 - **Duplicate attempts:** "This hop was already broken on day 203. The downstream path is already frozen."
 - **Unavailable numbers:** if a hop has no published severity, the node says "not reported" instead of guessing.
+- **Receipt in the dialog:** the break keeps its result in the inspector - hops stopped, hops continuing, residual damage - with the journal line, instead of the map silently changing.
+- **The deal before commitment:** the break quote, the hops it stops and the hops it leaves running sit beside the confirm button; a downstream effect that is an estimate is labelled before the player pays.
 
 ## Progression and unlocks
 
@@ -95,6 +101,8 @@ You want to see the dominoes. One sick animal, one wet load, one broken machine 
 - Severity and state are icon plus text; the chain is readable without color.
 - Reduced motion: hops appear as dated list rows instead of animated arrows.
 - Plain names for "carrier", "standing" and "collateral" with a first-use tooltip.
+- Keyboard: the chain map is traversable with Tab between nodes and arrow keys between hops, Enter opens the inspector, Escape closes it and returns focus to the node; the list equivalent is in the same tab order.
+- At 360 px the map falls back to the dated list with no horizontal overflow, node and break controls are 44 px targets, and axe reports no serious or critical violations with the inspector open.
 
 ## Player mental model and learnability
 
@@ -110,6 +118,9 @@ You want to see the dominoes. One sick animal, one wet load, one broken machine 
 - **The map becomes spaghetti** - prevention: one origin per view and a hop limit with a list fallback; recovery: filter by entity or enterprise.
 - **A break is assumed to stop everything** - prevention: the break card lists stopped and continuing hops; recovery: the inspector keeps the live hop visible.
 - **Trust risk: a loss appears with no visible origin** - prevention: every terminal node links back to its origin; recovery: the settlement ticket names the record ids.
+- **A hop with no severity is read as harmless** - prevention: the node says "not reported" in words and is styled distinctly from a zero; recovery: the domain read tool is offered from the inspector.
+- **A break is disabled with no reason** - prevention: the button says "already broken on day 203" or "needs $X cash" in text; recovery: the message links to the receipt or the outlet card.
+- **The map traps the player on a phone** - prevention: the inspector is a closable sheet with focus return; recovery: the list view preserves the selected hop.
 
 ## Emotional experience and pacing
 
@@ -142,6 +153,11 @@ You want to see the dominoes. One sick animal, one wet load, one broken machine 
 - [ ] Every affected id appears in the alert or the affected list.
 - [ ] No outlet, donation, feed or collateral path escapes the same gate.
 - [ ] A chain that matures after the year boundary remains visible.
+- [ ] No raw tool name, JSON or id appears on a node or button label; ids live in the inspector disclosure.
+- [ ] Every hop shows its carrier, reader, day and severity or an explicit "not reported".
+- [ ] The break confirm lists the hops it stops and the hops it leaves, and ends in an in-dialog receipt.
+- [ ] A disabled break states its reason in text; a test names that broken hops are not re-broken and coincident failures stay separate.
+- [ ] The map has a keyboard path and a list fallback at 360 px with no horizontal overflow; axe reports no serious or critical violations with the inspector open.
 
 ## Core dependencies (out of scope)
 

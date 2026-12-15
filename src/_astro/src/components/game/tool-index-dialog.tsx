@@ -18,14 +18,16 @@ export function ToolIndexDialog({
   const dialogRef = useFocusTrap<HTMLDivElement>(open);
   const [query, setQuery] = useState('');
   const [domain, setDomain] = useState('');
+  const [guidedOnly, setGuidedOnly] = useState(false);
   if (!open) return null;
   const domains = [
     ...new Set(actions.map((action) => action.domain ?? 'other')),
   ].sort();
   const needle = query.trim().toLowerCase();
-  const shown = actions
+  const matched = actions
     .filter(
       (action) =>
+        (!guidedOnly || !action.id.startsWith('tool:')) &&
         (domain === '' || (action.domain ?? 'other') === domain) &&
         (needle === '' ||
           action.label.toLowerCase().includes(needle) ||
@@ -36,8 +38,8 @@ export function ToolIndexDialog({
       (left, right) =>
         (left.domain ?? 'other').localeCompare(right.domain ?? 'other') ||
         left.label.localeCompare(right.label),
-    )
-    .slice(0, 200);
+    );
+  const shown = matched.slice(0, 200);
   return (
     <div className="fixed inset-0 z-50 bg-black/30 p-4">
       <div
@@ -79,8 +81,17 @@ export function ToolIndexDialog({
               </option>
             ))}
           </select>
+          <label className="flex items-center gap-1 self-center text-xs">
+            <input
+              type="checkbox"
+              checked={guidedOnly}
+              onChange={(event) => setGuidedOnly(event.target.checked)}
+            />
+            Guided chores only
+          </label>
           <span className="self-center text-xs text-muted-foreground">
-            {shown.length} shown
+            {shown.length} of {matched.length} shown
+            {matched.length > shown.length ? ' · search to narrow' : ''}
           </span>
         </div>
         <ul className="mt-2 min-h-0 flex-1 divide-y overflow-auto rounded border">

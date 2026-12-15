@@ -1,6 +1,10 @@
+import { buildBaselineEvidence } from './baseline-evidence.ts';
+import { missingMandatoryGateIds, type ValidityGateId } from './benchmark.ts';
 import type {
+  ValidityCompletenessView,
   ValidityGateRowView,
   ValidityReleaseView,
+  ValiditySectionRowView,
   ValiditySecurityRowView,
   ValiditySecurityView,
   ValiditySummaryView,
@@ -17,6 +21,7 @@ export interface ValiditySummaryInput {
   readonly provenanceFingerprint?: string;
   readonly scorePresent: boolean;
   readonly security?: ValiditySecurityInput;
+  readonly release?: ValidityReleaseInput;
 }
 
 /** Measured tool boundary, declared versus exposed, as the V9 verifier reads it. */
@@ -447,6 +452,72 @@ export function buildSecuritySummary(
   };
 }
 
+const COMPLETENESS_NOTE =
+  'A section counts only when the release report attached to this run carries it and it passes. A section the report does not carry is missing - never defaulted to pass.';
+
+const RELEASE_WIRING_STEP = 'validity:gates --collect -> publish';
+
+/**
+ * Section checklist from an attached release report. The mandatory ids come
+ * from the validity authority, so an absent report lists every required id as
+ * missing instead of guessing. `complete` mirrors the evidence-completeness
+ * check: the report is publishable and no mandatory id is missing.
+ */
+export function buildEvidenceCompleteness(
+  release?: ValidityReleaseInput,
+): ValidityCompletenessView {
+  const reported = new Map(
+    (release?.results ?? []).map((result) => [result.id, result] as const),
+  );
+  const presentIds = RELEASE_GATE_IDS.filter((id) =>
+    reported.has(id),
+  ) as readonly ValidityGateId[];
+  const requiredIds = missingMandatoryGateIds([]);
+  const missingIds = missingMandatoryGateIds(presentIds);
+  const rows: readonly ValiditySectionRowView[] = RELEASE_GATE_IDS.map((id) => {
+    const result = reported.get(id);
+    const present = result !== undefined;
+    const passing = result?.pass === true;
+    const required = requiredIds.includes(id as ValidityGateId);
+    return {
+      gateId: id,
+      name:
+        result !== undefined && result.name.length > 0
+          ? result.name
+          : (GATE_LABELS[id] ?? id),
+      required,
+      present,
+      passing,
+      source: present ? 'release report' : 'not stored',
+      state: present
+        ? passing
+          ? 'pass'
+          : 'fail'
+        : required
+          ? 'missing'
+          : 'not-evaluated',
+    };
+  });
+  return {
+    rows,
+    requiredIds,
+    presentCount: rows.filter((row) => row.present).length,
+    passingCount: rows.filter((row) => row.passing).length,
+    missingIds,
+    failingIds: rows
+      .filter((row) => row.present && !row.passing)
+      .map((row) => row.gateId),
+    complete: release?.publishable === true && missingIds.length === 0,
+    wiring: {
+      releaseConsults: true,
+      step: RELEASE_WIRING_STEP,
+      detail:
+        'The release workflow collects evidence, then runs publish; the publication gate refuses to publish while mandatory evidence is incomplete.',
+    },
+    note: COMPLETENESS_NOTE,
+  };
+}
+
 export function buildValiditySummary(
   input: ValiditySummaryInput,
 ): ValiditySummaryView {
@@ -462,6 +533,8 @@ export function buildValiditySummary(
     releaseReady: rows.every((row) => row.state === 'pass'),
     note: EVIDENCE_NOTE,
     security: buildSecuritySummary(input.security),
+    baselines: buildBaselineEvidence(),
+    completeness: buildEvidenceCompleteness(input.release),
   };
 }
 
@@ -530,7 +603,10 @@ export function buildValidityRelease(
     missingGateIds: gates
       .filter((gate) => gate.state !== 'pass')
       .map((gate) => gate.id),
-    summary,
+    summary: {
+      ...summary,
+      completeness: buildEvidenceCompleteness(release),
+    },
     note: RELEASE_NOTE,
   };
 }

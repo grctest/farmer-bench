@@ -433,11 +433,9 @@ const SPRAY_HOURS_PER_TICK = 6;
 
 /**
  * Spray label context for a booking: persisted state takes precedence over
- * caller hints for harvest, REI, plant-back and sensitive-distance gates.
- * Purpose: a caller cannot relax a gate once its state authority exists.
- * Owner: tools/work-order-planning; sync: REI uses the same hours-per-tick as
- * `reiUntilTickFromHours`, plant-back uses absolute day ordinals, and the
- * buffer reads the same neighbour geometry as the zone checker.
+ * caller hints, so a caller cannot relax a gate once its state authority exists.
+ * REI uses the same hours-per-tick as `reiUntilTickFromHours`, plant-back uses
+ * absolute day ordinals, and the buffer reads the zone checker's neighbour geometry.
  */
 export function sprayLegalContextWithBuffer(
   input: Record<string, unknown>,

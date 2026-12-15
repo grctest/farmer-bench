@@ -4,17 +4,17 @@
 
 ## Verdict
 
-Partially supported - the engine seeds a daily smoke index, closes work windows above 55, curtails forage and accumulates honey taint that lowers the grade, and the weather projection even carries the smoke index, but the Weather card never shows it and no hive card, lot list or harvest dialog explains what smoke did.
+Partially supported - the engine seeds a daily smoke index, closes work windows at 55 and curtails forage above 35, accumulates honey taint that lowers the grade, and the Weather strip now shows the index plus a "closed - smoke" cause while the Apiary desk shows taint and the smoke input, but there is no smoke card with a scale or forecast, no hive-level smoke state, no lot taint status, no wildfire link and no harvest-window preview.
 
 ## What the prompt asks for
 
-- Smoke days, the work-window restriction and the forage restriction at each hive.
-- Why today is restricted: the smoke index, not just "bad weather".
-- Forage visibly reduced on a smoke-restricted day.
-- Honey protected: smoke taint reaching grade or an honest taint readout, never a silent maybe.
-- Wildfire events connected to the apiary, not just the grain bins.
-- Grain-only thinking avoided: honey gets its own equivalent or an honest gap.
-- A season recap of smoke days, work lost and any taint.
+- See smoke: smoke days, the work-window restriction and the forage restriction at each hive.
+- Understand the window: why today is restricted - the smoke index, not just "bad weather".
+- Protect forage: a smoke-restricted day visibly reduces bee flight or forage.
+- Protect honey: smoke taint reaches honey grade or an honest taint readout, never a silent maybe.
+- See wildfire events connected to the apiary, not just the grain bins.
+- Avoid grain-only thinking: honey gets its own equivalent or an honest gap.
+- Learn: the season recap shows smoke days, work lost and any taint.
 - Screens: smoke card with index, restriction word, 7-day forecast and uncertainty; work-window strip; hive card; honey lot list with taint or unavailable; wildfire event card; harvest dialog; empty state.
 - Manual: `get_apiary_quality`, the work-window form, and `manage_bees harvest` with the window shown.
 - AI cockpit: the apiary job view with smoke inputs, the work-window call, the honey delta and rejected calls.
@@ -23,51 +23,51 @@ Partially supported - the engine seeds a daily smoke index, closes work windows 
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Smoke card: index, restriction, forecast band | no | partial | no | `projectWeatherView` emits `smokeIndex` when the work window exists (`src/farmbench/engine/observe-views.ts:1829-1834`); `WeatherCard` reads only temperature, rain, wind, humidity, the band and work-window status (`src/_astro/src/components/play/weather-card.tsx:71-150`) |
-| Work-window restriction with the deciding factor | partial | partial | no | The status chips show spray/harvest/outdoor (`weather-card.tsx:137-150`); the smoke reason is engine-side (`src/farmbench/engine/work-windows.ts:203-266`) and not shown |
-| Forage restriction at each hive | no | partial | no | `smokeForageFactor` cuts forage above index 35 (`src/farmbench/engine/apiary-quality.ts:48,62-76`); the forage index is projected per colony (`observe-views.ts:3795-3808`); no hive card renders it |
-| Honey taint to grade or an honest readout | partial | partial | partial | `smokeHoneyTaintRisk` accumulates above 55 (`apiary-quality.ts:51,78-91`); the taint lowers the grade (`apiary-quality.ts:146-163`); it is projected (`observe-views.ts:3754-3756`) and alerted (`src/farmbench/engine/observe-alerts.ts:2517-2540`); the lot list shows no taint (`src/_astro/src/game/lot-quality.ts:389-420`) |
-| Wildfire event connected to the apiary | partial | partial | no | `wildfire_smoke` is a catalog event with apiary among its affected systems (`src/farmbench/catalog/data/events/events.json:320-327`); it raises the smoke index (`src/farmbench/engine/events.ts:1004-1033`); it appears only as a market event (`marketEventViews`, `sessions/observation.ts:655-695`) |
-| Grain smoke damage kept separate from honey | partial | partial | no | Grain lots show their own quality passport (`storage-desk.tsx:88-140`); honey has no equivalent status line, so the separation is by absence |
-| Clean-store mitigation action | no | partial | no | `manage_bees action=clean_storage` removes 25% of taint per action (`src/farmbench/tools/livestock/registry-livestock-bees.ts:263-265`; `src/farmbench/engine/bees.ts:107-108`; `registry-livestock-bees-actions.ts:1474-1490`) |
-| Harvest dialog shows the window and taint risk | no | partial | no | Harvest is a specialist `manage_bees` action (`registry-livestock-bees.ts:272`); the preview is the generic form, with no taint risk or window |
-| Season recap: smoke days, work lost, taint | no | no | no | No recap aggregates smoke (`src/_astro/src/game/season-recap.ts:146-150`) |
-| Accessibility: index number + word, restriction icon + text, taint % or "unavailable" | no | no | no | Nothing renders the index or taint; the forecast uncertainty is not shown either |
+| Smoke card: index, restriction, forecast band | partial | partial | no | The Weather strip renders `smoke index {n}` with no scale or word (`src/_astro/src/components/game/weather-strip.tsx:137-139`) from `today.smokeIndex` (`:80`); `WeatherDayView` has no smoke field (`src/_elysia/app/src/protocol.ts:3180-3200`) |
+| Work-window restriction with the deciding factor | partial | partial | no | The strip maps `SMOKE_RESTRICTED` to "closed - smoke" (`weather-strip.tsx:22-35`, `:143-151`); the engine closes at 55 and flags marginal at 35 with a `smoke:<n>` reason (`src/farmbench/engine/work-windows.ts:14`, `:203-220`); the reason value is not shown |
+| Forage restriction at each hive | partial | partial | no | The forage index multiplies `smokeForageFactor` above 35 (`src/farmbench/engine/apiary-quality.ts:44-76`, `:396-447`); the Forage tab shows today's smoke index among inputs (`src/_astro/src/components/game/apiary-desk.tsx:603-608`) and says per-gate breakdowns are unpublished (`:649-652`); no hive shows a smoke state |
+| Honey taint to grade or an honest readout | partial | partial | partial | `smokeHoneyTaintRisk` accumulates above 55 (`apiary-quality.ts:78-91`); taint lowers the grade (`:146-163`); the hive detail shows `Smoke taint N%` and `Taint grade` (`apiary-desk.tsx:169-172`, `:193`); storage alerts name the taint grade (`src/farmbench/engine/observe-alerts.ts:2729-2775`); the lot list shows no taint (`src/_astro/src/game/lot-quality.ts:768-772`) |
+| Wildfire event connected to the apiary | no | no | no | `wildfire_smoke` raises the work index to 80 (`src/farmbench/engine/work-windows.ts:20`; `src/farmbench/engine/events.ts:1004-1033`) and the catalog lists affected systems (`src/farmbench/catalog/data/events/events.json:320-327`); nothing in `src/_astro/src` mentions wildfire |
+| Grain smoke damage kept separate from honey | partial | partial | no | Grain lots carry their own quality passport (`storage-desk.tsx:88-140`); honey has no equivalent status line, so the separation is by absence |
+| Clean-store mitigation action | no | partial | no | `manage_bees action=clean_storage` exists with a 25% taint mitigation (`src/farmbench/tools/livestock/registry-livestock-bees.ts:263-265`; `bees.ts:107-108`; `registry-livestock-bees-actions.ts:1474-1500`) but the guided bee select omits it (`src/_astro/src/game/action-fields.ts:245-259`) |
+| Harvest dialog shows the window and taint risk | no | partial | no | The harvest returns grade, capacity and taint inputs (`src/farmbench/tools/livestock/registry-apiary-harvest.ts:414-427`); the dialog is the generic form with no window or taint-risk preview (`src/_astro/src/components/game/action-dialog.tsx:505-560`) |
+| Season recap: smoke days, work lost, taint | no | no | no | No recap aggregates smoke (`src/_astro/src/game/season-recap.ts:161-167`) |
+| Accessibility: number + word, restriction icon + text, taint % or "unavailable" | partial | no | no | The chip is a bare number (`weather-strip.tsx:137-139`); no restriction icon, no forecast uncertainty, no taint lot line |
+| Empty state | no | n/a | n/a | No smoke surface owns one |
 
 Legend: yes = dedicated player-facing surface; partial = reachable through a generic form, list or log; no = absent.
 
 ## Gaps
 
-- **The smoke index is projected but not rendered.** `weather.today.smokeIndex` exists in the projection (`observe-views.ts:1829-1834`), the wire type is `today: unknown` (`protocol.ts:1163-1166`), and the Weather card never reads it (`weather-card.tsx:71-150`).
-- **The work window shows a status without the cause.** The card prints status chips (`weather-card.tsx:137-150`); the smoke band that decided them (`work-windows.ts:214-220`) is invisible.
-- **No hive card.** Apiary colonies are not a desk, and hive records get no live metrics (`record-context.ts:17-34`), so forage state, smoke exposure and taint risk have nowhere to live.
-- **Taint is published but not legible.** `smokeTaintPct` is in the apiary projection (`observe-views.ts:3754-3756`), and the grade effect is real (`apiary-quality.ts:146-163`), yet no lot line shows a percentage, a grade delta or "unavailable".
-- **The wildfire is a market event only.** It carries the apiary in `affectedSystems` (`events.json:320-327`) but the apiary has no event card, and the Market desk event list is the only place it appears (`market-desk.tsx:712`).
-- **No harvest preview.** The player cannot see, before harvesting, that smoke may taint the lot or that the window is closed.
-- **The clean-storage remedy is undiscoverable.** It exists as `manage_bees action=clean_storage` (`registry-livestock-bees.ts:263-265`) with a 25% mitigation (`bees.ts:107-108`) but no Guided prompt ever mentions it.
-- **The AI trace maps bees to `other`.** `domainOfTool` has no `manage_bees` mapping (`decision-trace.ts:24-93`).
-- **No season recap or empty state.**
+- **The smoke index is a bare chip.** It has no scale description, no word level and no forecast; the wire type for today is `unknown` (`protocol.ts:3201-3204`) and the 7-day rows carry no smoke (`:3180-3200`).
+- **The work window shows the cause but not the magnitude.** "closed - smoke" (`weather-strip.tsx:25`) never says 62, and the marginal band at 35 is not distinguished.
+- **No hive smoke state.** Forage is one composite percent (`apiary-desk.tsx:629-647`); smoke exposure days and the forage factor are not per-hive facts.
+- **Taint is a fact line, not a lot state.** `smokeTaintPct` and the grade are shown on the hive (`apiary-desk.tsx:169-172`, `:193`) but no honey lot carries a taint status, a percentage or "unavailable" (`lot-quality.ts:768-772`).
+- **The wildfire is invisible.** It raises the smoke index (`events.ts:1004-1033`) but the journal event card and apiary view never mention it.
+- **The clean-storage remedy is undiscoverable.** It is not in the guided bee action list (`action-fields.ts:245-259`) and no prompt names it.
+- **No harvest preview.** The player cannot see that smoke may taint the lot or that the window is closed before harvesting (`action-dialog.tsx:505-560`).
+- **No season recap or smoke empty state.**
 
 ## Proposed UX
 
-- **Smoke card in the Weather strip.** Index with its scale, a restriction word ("open", "caution", "restricted"), a seven-day forecast with an uncertainty hatch, and one line: "Outdoor work restricted above 55; bees fly less above 35."
-- **Work-window strip.** Each day as open / restricted / closed with the deciding factor named ("smoke 62"), not a bare colour.
-- **Hive card.** Forage state ("reduced", with the factor), smoke exposure days and a taint-risk note as an estimate.
+- **Smoke block in the Weather strip.** Index with its scale ("smoke index 62 of 100"), a word level ("restricted"), a seven-day forecast band where the engine publishes one (otherwise "forecast not published"), and one line: "Outdoor work closes at 55; bees fly less above 35."
+- **Work-window strip.** Each window as open / marginal / closed with the deciding factor and value ("smoke 62"), not a bare colour.
+- **Hive smoke block on the hive detail.** Forage state ("reduced"), the smoke input, taint percent with "estimate", and the storage grade with its loss.
 - **Honey lot list.** Lot, kg, grade, taint percentage where published and "unavailable" where not, with the source (smoke days, storage).
-- **Wildfire event card.** The event, the expected smoke days, and a link to the affected hives; the apiary copy mirrors the grain-bin copy instead of borrowing it.
-- **Harvest dialog.** Taint risk as an estimate, the grade preview and the window state before confirm.
-- **Primary flow.** (1) The smoke card darkens and the work-window strip closes. (2) The player opens the hive card and reads forage and taint risk. (3) They choose to pause the harvest, clean storage or harvest with the risk. (4) The day settles and the lot shows its taint or "unavailable". (5) The window reopens and the queued harvest runs.
-- **Empty state**: "No smoke events this season. The work window is open."
+- **Wildfire event card.** The event, the expected smoke days and a link to the affected hives; the apiary copy mirrors the grain-bin copy rather than borrowing it.
+- **Harvest dialog.** The window state, taint risk as an estimate, the grade preview and the kg involved before confirm; the receipt reports grade and taint status.
+- **Primary flow.** (1) The smoke index rises and the work window closes. (2) The player opens the hive and reads forage, taint and the storage grade. (3) They pause the harvest, clean storage or harvest with the risk. (4) The day settles and the lot shows its taint or "unavailable". (5) The window reopens and the queued harvest runs.
+- **Empty state.** "No smoke events this season. The work window is open."
 
 ## Data and server needs
 
-- A typed smoke view in `WeatherView` (`protocol.ts:1163-1166`): today's index, band, seven-day forecast with uncertainty, and the restriction reason.
-- Expose the work-window deciding factor and per-window status from `work-windows.ts:189-300` in the protocol.
-- A typed apiary desk view (replacing `protocol.ts:936`) with per-hive forage factor, smoke exposure days and taint.
-- Per-lot honey taint and grade: publish `smokeTaintPct`, the stored grade and the loss from the apiary/storage projection (`observe-views.ts:3754-3774`) onto the saleable lot.
-- Link the `wildfire_smoke` event to the apiary view (`events.json:320-327`, `events.ts:1004-1033`).
-- Add the harvest window and taint risk to the `manage_bees harvest` preview (`registry-apiary-harvest.ts:62-190`).
-- Map `manage_bees` to an apiary domain for the AI trace (`decision-trace.ts:24-93`).
+- A typed smoke view in `WeatherView` (`protocol.ts:3201-3204`): today's index, word band and the 7-day forecast with uncertainty where the engine publishes it.
+- Expose the work-window deciding factor and per-window status from `work-windows.ts:195-300` in the protocol.
+- A typed apiary desk view (replacing `readonly apiary?: unknown`, `protocol.ts:2359`) with per-hive smoke exposure, forage factor and taint.
+- Publish per-lot honey taint and grade from the apiary/storage projection (`observe-views.ts:4414-4434`; `apiary-quality.ts:128-180`) onto the saleable lot.
+- Link the `wildfire_smoke` event to the apiary view (`events.json:320-327`; `events.ts:1004-1033`).
+- Add the harvest window and taint risk to the `manage_bees harvest` preview (`registry-apiary-harvest.ts:414-427`).
+- Map `manage_bees` to an apiary domain for the AI trace (`decision-trace.ts:6-101`).
 
 ## Accessibility
 
@@ -77,10 +77,12 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Forecast uncertainty is a range, not a point.
 - Reduced motion: no drifting smoke animation by default; the card is static.
 - Sound is opt-in; no siren-only alert.
+- The smoke card and forecast are keyboard reachable, the harvest dialog returns focus to the hive card, and Escape cancels before harvest.
+- At 360 px the 7-day forecast wraps into a vertical list without horizontal overflow, each day's text matching its visible band, and the card passes axe with no serious/critical violations.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** smoke comes from fires and can travel far; bees and beekeepers work in windows.
+- **Prerequisites:** smoke comes from fires and travels far; bees and beekeepers work in windows.
 - **Likely misconception:** "Smoke is fine - beekeepers use smoke." A smoker puff is a tool; a smoke day closes the work window and can taint honey - the smoke card distinguishes the two.
 - **First success:** reading a restricted day and moving the harvest to the clear window.
 - **Teaching order:** smoke day -> work window -> forage restriction -> honey grade or taint -> wildfire events.
@@ -92,6 +94,8 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - **Harvesting during smoke by accident** - prevention: the harvest dialog shows the window and taint risk; recovery: the lot is flagged and can be held.
 - **Confusing grain smoke damage with honey** - prevention: separate lot lists and labels; recovery: the honey lot shows its own status.
 - **Smoke days read as a bug when work stops** - prevention: the queue names smoke and the reopening forecast.
+- **An unpublished taint value reads as zero taint** - prevention: the lot shows "unavailable" with the reason, and the grade carries the risk; recovery: the lot updates when the engine publishes it.
+- **A held order is mistaken for a cancelled one** - prevention: the queue chip says "held: smoke" with the reopening day; recovery: Resume re-queues it.
 
 ## Emotional experience and pacing
 
@@ -123,26 +127,15 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - [ ] Honey taint is shown where published and honestly unavailable where not.
 - [ ] Wildfire events connect to the apiary through the smoke card.
 - [ ] The season recap accounts for smoke days and honey outcomes.
+- [ ] No raw tool name, JSON or lot id appears on a player surface; the harvest dialog shows the window, taint risk and grade preview before commitment and ends in a receipt.
+- [ ] The smoke index, forecast band and taint percentage each carry a unit or scale, an estimate label where projected, and "unavailable" where unpublished - never zero.
+- [ ] Harvesting on a restricted day cannot happen by default; it needs an explicit acknowledgement with the risk in words.
+- [ ] The smoke card and harvest dialog have no horizontal overflow at 360 px and pass axe with no serious/critical violations.
+- [ ] A test names the behaviour: a restricted day holds outdoor orders with a reason, and a harvest receipt reports grade and taint status.
 
 ## Core dependencies (out of scope)
 
-- Smoke-based work-window computation, wildfire events, forage suppression and honey taint are engine-owned (`work-windows.ts:14,94-300`, `events.ts:1004-1033`, `apiary-quality.ts:62-91`, `bees-winter-storage.ts:90-112`).
-- Honey taint exposure in the apiary quality readout, and a honey equivalent of grain's smoke damage, are engine work; until they ship the UI shows an unavailable state (`observe-views.ts:3754-3756`).
-- Honey grade and settlement remain engine authority (`apiary-quality.ts:128-396`).
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
-- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - **The smoke index is projected but not rendered.** `weather.today.smokeIndex` exists in the projection (`observe-views.ts:1829-1834`), the wire type is `today: unknown` (`protocol.ts:1163-1166`), and the Weather card never reads it (`weather-card.tsx:71-150`).
-  - **The work window shows a status without the cause.** The card prints status chips (`weather-card.tsx:137-150`); the smoke band that decided them (`work-windows.ts:214-220`) is invisible.
-  - **No hive card.** Apiary colonies are not a desk, and hive records get no live metrics (`record-context.ts:17-34`), so forage state, smoke exposure and taint risk have nowhere to live.
-  - **Taint is published but not legible.** `smokeTaintPct` is in the apiary projection (`observe-views.ts:3754-3756`), and the grade effect is real (`apiary-quality.ts:146-163`), yet no lot line shows a percentage, a grade delta or "unavailable".
-  - **The wildfire is a market event only.** It carries the apiary in `affectedSystems` (`events.json:320-327`) but the apiary has no event card, and the Market desk event list is the only place it appears (`market-desk.tsx:712`).
-  - **No harvest preview.** The player cannot see, before harvesting, that smoke may taint the lot or that the window is closed.
-  - **The clean-storage remedy is undiscoverable.** It exists as `manage_bees action=clean_storage` (`registry-livestock-bees.ts:263-265`) with a 25% mitigation (`bees.ts:107-108`) but no Guided prompt ever mentions it.
-  - **The AI trace maps bees to `other`.** `domainOfTool` has no `manage_bees` mapping (`decision-trace.ts:24-93`).
-  - **No season recap or empty state.**
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.
+- Smoke-based work-window computation, wildfire events, forage suppression and honey taint are engine-owned (`work-windows.ts:195-300`; `events.ts:1004-1033`; `apiary-quality.ts:44-91`; `bees-winter-storage.ts:90-106`).
+- A seven-day smoke forecast and a honey equivalent of grain's smoke damage readout are engine work; until they ship the UI shows an honest unavailable state.
+- Per-lot honey taint status requires engine publication from the apiary/storage projection.
+- Honey grade and settlement remain engine authority (`apiary-quality.ts:128-180`).

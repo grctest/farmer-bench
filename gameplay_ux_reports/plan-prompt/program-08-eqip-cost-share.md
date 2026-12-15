@@ -4,91 +4,97 @@
 
 ## Verdict
 
-**Partially supported.** Preapproval, the CRP and conservation gates, the state-bound cost basis and the lagged payment are all real engine behaviour, but the dashboard offers no three-step ribbon, practice planner, split bar, status tracker or promised-vs-paid receipt - a student can only reach EQIP through generic specialist forms.
+**Partially supported** - the engine can preapprove a field-and-practice pair, refuse work done before approval, split eligible cost at the published rate and post a lagged cost-share payment, but the dashboard has no three-step ribbon, no practice planner with a share split, no status tracker and no receipt that reconciles the promise with the payment.
 
 ## What the prompt asks for
 
-- A Conservation card in the plan queue with a three-step ribbon "Preapprove → Do the work → Get paid" and a practice picker showing estimated shares.
-- A practice planner with a field picker, acres, published cost breakdown, a split bar "Program $X / You $Y" and pass/fail eligibility chips.
-- A preapproval gate that is unmistakable: approval before the practice, and a retroactive application refused with a specific reason.
-- A status tracker: preapproval → approved → work complete → payment due → paid, with dates and rejection reasons.
-- A CRP conflict notice naming the parcels and offering another field, surfaced and blocked.
-- A payment receipt that reconciles the promised share against the settled share, with any difference explained - never a silent difference.
-- Failure and recovery for work done before approval, missing documents, conservation noncompliance, invalid application, duplicate claim and payment discrepancy.
-- An AI trace showing preapproval, the wait, the practice, completion filing and payment - or the start-before-approval rejection.
+- Make the preapproval gate unmistakable: approval before work, and a retroactive application refused with a specific reason.
+- Show the deal: estimated practice cost, the published cost-share percentage, the program's share and the player's share.
+- Derive the payment from actual practice cost and the published rate - never from a typed amount.
+- Enforce the CRP stacking conflict: the same acreage cannot be in CRP and claim EQIP for the same practice year.
+- Post one payment after the documented lag and make the receipt provably match the promise.
+- Turn conservation work into a story about the farm's long-term condition, not a paperwork grind.
+- Guided Farm: a Conservation card in the plan queue, a "Preapprove -> Do the work -> Get paid" ribbon, a practice picker with estimated shares and a status tracker.
+- Manual: Records -> Programs -> EQIP, the practice planner, preapproval application, completion evidence, payment history and More Tools entries.
+- AI cockpit: a trace of preapproval, waiting, the practice, completion filing and payment, or a rejection for doing the work first.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Conservation card and three-step ribbon | no | no | no | No EQIP component exists in `src/_astro/src`; the only mentions are the specialist tools and `land-enterprise` (`action-catalog.ts:900-906`) |
-| Practice planner with split bar and chips | no | partial | no | `apply_eqip_preapproval` takes a field and practice (`tools/registry/programs.ts:1405-1506`); the form is the generated schema with dozens of unrelated keys (`input-schema-fallbacks.json`), and no split bar exists |
-| Preapproval gate with specific refusal | no | partial | partial | Preapproval is required for payment (`tools/registry/programs.ts:910-922`); `PRACTICE_BEFORE_APPROVAL` names the enabling tool (`:897-909`); the journal shows only the code sentence (`journal-panel.tsx:159-224`) |
-| Status tracker with dates | no | partial | no | Preapprovals are string markers `eqip_preapproval:year:field:practice` (`tools/registry/programs.ts:213-219`) and claims `eqip:field:practice:year` (`:231-237`); no record or desk reads them as status |
-| CRP conflict surfaced and blocked | no | partial | no | EQIP conflicts with CRP in the definition (`tools/registry/programs.ts:140-166`) and returns `PROGRAM_CONFLICT` (`:792-798`, `:1479-1485`); no CRP parcel notice exists in the client |
-| Payment receipt reconciling promised vs paid | no | partial | partial | The claim returns `paymentCents`, `advertisedPaymentCents`, `eligibleCostCents`, `costSharePct`, `paymentBasis` and `reimbursementLagDays` (`tools/registry/programs.ts:1106-1150`); the ticket machinery (`settlement-preview.ts:36-52`, `:262-310`) does not recognise `paymentCents` as a net key |
-| Conservation noncompliance explained | no | partial | no | `CONSERVATION_NONCOMPLIANCE` on `crp_planting` violations (`tools/registry/programs.ts:1468-1478`, `:990-994`); no UI explains what restores eligibility |
-| AI trace of the sequence | no | no | partial | `DecisionTracePanel` aggregates tool counts and errors by domain (`decision-trace.ts:166-241`); the transcript shows calls, codes and summaries (`RunDetail.tsx:607-620`) |
+| Find EQIP with practices, share percentage and deadline | partial | partial | partial | Programs desk lists records by kind (`programs-desk.tsx:622-669`); EQIP terms and rate live engine-side (`programs.ts:143-151`, `calibrated-finance.ts:339-374`); no EQIP card renders them |
+| Three-step ribbon (preapprove, work, paid) | no | no | no | No component models the sequence; the only hint is the description string at `programs.ts:508` |
+| Practice planner with cost basis and share split | no | no | no | `apply_eqip_preapproval` takes only field and practice (`programs.ts:1403-1508`); no planner exists and no split bar is rendered |
+| Field eligibility with reasons and CRP check | no | no | partial | The preapproval tool rejects unknown fields and `crp_planting` noncompliance (`programs.ts:1418-1435`, `:1482-1485`); no UI shows the eligible fields or CRP parcels |
+| Request preapproval and track its status | partial | partial | partial | The tool is a specialist quick action (`office-dialog.tsx:609-620`, `action-catalog.ts:2664-2705`); the raw key `eqip_preapproval:year:field:practice` appears in "Applications on file" (`programs-desk.tsx:561-601`) |
+| Start the practice only after approval | no | no | partial | `apply_grant` refuses with `PRACTICE_BEFORE_APPROVAL` (`language.ts:110`); the work order is not gated in the UI |
+| File completion evidence | no | no | partial | No EQIP-specific completion surface; generic program records only |
+| Payment receipt reconciling promise and paid share | partial | partial | partial | Generic receipt prints up to four cents fields (`action-dialog.tsx:883-975`); financial rows group payment, AGI, limit, premium and clawback (`program-plan.ts:221-305`); no promised-vs-settled reconciliation |
+| Status tracker with dates and rejection reason | partial | partial | partial | `programTimeline` reads dated keys (`program-plan.ts:364-395`, `programs-desk.tsx:163-215`); no preapproval -> approved -> work -> paid ladder |
+| Payment history inspectable | partial | partial | partial | Program records are listed and selectable (`programs-desk.tsx:604-760`); no EQIP-specific application detail |
+| AI trace of preapproval, work and payment | no | no | partial | `apply_eqip_preapproval` and `apply_grant` have no domain prefix in `decision-trace.ts` (`:3-95`) and group as `other` |
 
-Legend: yes = the mode has a working, feature-specific path; partial = reachable only through a generic desk, form or trace; no = no mode-specific support.
+Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- The three-step ribbon, the practice picker and the split bar do not exist; the EQIP tools are only specialist buttons labelled by humanized tool name (`action-catalog.ts:1222-1243`).
-- The preapproval is invisible as status: it is a string marker in `programsState.applications` (`tools/registry/programs.ts:213-219`), and `collectEntityRecords` cannot turn strings into records (`records.ts:189-224`), so `ProgramsDesk` never lists it.
-- `apply_eqip_preapproval` ignores caller cost, acres and approved (`tools/registry/programs.ts:1413-1415`) and returns `ignoredArgs` (`:1502`); the form still invites those inputs, inviting the exact "I typed it, so it counts" misconception.
-- The CRP conflict is only a post-submit `PROGRAM_CONFLICT` with the raw applications array (`tools/registry/programs.ts:1479-1485`); no parcel list, no alternative-field affordance.
-- The practice planner has no cost basis; the claim computes it from work-order or recorded cost with a calibrated fallback (`tools/registry/programs.ts:962-985`) and discloses the fallback note (`:1119-1130`), but the player sees that only after committing.
-- There is no status tracker and no preapproval decision date; the only cost-share deadline is keyed to `cost_share:`/`program_doc:cost_share` markers (`observe-alerts.ts:938-946`), which an `eqip_preapproval:` or `eqip:` marker does not match.
-- The payment appears as a `grant_payment` deadline with an amount and no enabling tool (`observe-alerts.ts:471-490`); the receipt has no reconciliation line, and `settlementPreview` returns undefined because `paymentCents` is not a recognised net key (`settlement-preview.ts:36-52`).
-- `language.ts` has no entries for `PRACTICE_BEFORE_APPROVAL`, `ALREADY_PREAPPROVED`, `CONSERVATION_NONCOMPLIANCE`, `ALREADY_APPLIED` or `PROGRAM_CONFLICT`, so refusals fall back to humanized codes (`language.ts:3-38`).
-- `hints.ts` has no EQIP hint (`hints.ts:3-32`), `glossary.ts` has no cost-share, preapproval or CRP entry, and `suggestions.ts` never proposes a conservation practice (`suggestions.ts:97-341`).
-- The application, work and payment history is not inspectable: there is no list of past EQIP preapprovals, claims or receipts anywhere.
+- **No Conservation card or ribbon.** Nothing in the plan queue or Programs desk shows the three-step model (`programs-desk.tsx:453-559` has only counts).
+- **No practice planner.** The preapproval tool takes a field and a practice (`programs.ts:1403-1508`) but there is no practice description, cost breakdown, acre field or split bar.
+- **The share split is never shown.** The 50% EQIP share and per-acre cap (`programs.ts:508`, `calibrated-finance.ts:371-374`) are engine facts with no player-facing line.
+- **The preapproval key is raw.** `eqip_preapproval:0:hill-quarter:cover_crop` is printed in mono in "Applications on file" (`programs-desk.tsx:582`).
+- **No CRP conflict notice.** The engine reads CRP state for the conflict (`programs.ts:1482-1485`), but no UI names the CRP parcels or offers another field.
+- **No work-order gate.** The approved-application link to a work order does not exist in the UI; a retroactive attempt is only explained by a code sentence (`language.ts:110`).
+- **No promised-vs-paid receipt.** The generic receipt has no cost basis, no program share and no discrepancy card (`action-dialog.tsx:883-975`).
+- **No tracker.** There is no `preapproval -> approved -> work complete -> payment due -> paid` list with dates.
+- **No teaching.** No EQIP objective (`tutorial.ts:97-173`), no glossary entry for cost-share or preapproval, no hint (`hints.ts:3-42`).
 
 ## Proposed UX
 
-- **Conservation card** in the Guided plan queue and Office → Programs → EQIP: the three-step ribbon with the active step, one eligible practice summary with "you pay / program pays", and a next-deadline line.
-- **Practice planner:** practice description, field picker, acres, the published cost breakdown, a split bar with a text equivalent ("Program pays $2,000, you pay $2,000"), eligibility chips (field state, CRP, prior claim, conservation compliance) and a non-committal estimate that updates as the field or acres change.
-- **Preapproval application:** review with the field, practice, acres and estimated shares, a note that "the program decides the amount from the field and practice; your typed cost does not change it", and a submitted state with a reference and expected decision date.
-- **Status tracker:** preapproval pending → approved → work complete → payment due → paid, with dates, a rejection reason and a next action at every stage.
-- **CRP conflict notice:** the parcels in CRP for the year, the practice involved, and a "choose another field" list.
-- **Payment receipt:** promised share, settled share, a reconciliation line (match / difference explained), the fallback-cost note when the basis was a band, and the ledger entry.
-- **Primary flow:** (1) the card lists practices with shares; (2) Plan shows the split and chips; (3) Request preapproval returns a reference; (4) approval turns the work order on; (5) completion filing previews the payment date; (6) the receipt reconciles; (7) the field's practice history shows the result.
+- **Conservation card (Guided Farm plan queue):** practice icon, `EQIP pays 50%`, one eligible practice with `Est. $8,000 total - Program $4,000 / You $4,000`, a next deadline and the three-step ribbon as a text list first (`Preapprove -> Do the work -> Get paid`, current step marked).
+- **Practice planner:** practice select, field picker grouped with eligibility reasons, a bounded whole-acre field defaulted to eligible acres with an `acres` unit chip, read-only cost lines (materials, machine, labour) that add to the published cost basis, and a split bar with the text equivalent "Program pays $2,000, you pay $2,000". Nothing about the share is editable.
+- **Eligibility chips:** `Field eligible`, `Not in CRP this year`, `No prior EQIP claim on this practice acre` - pass or fail with a reason, and a CRP notice naming the parcels and year with "Pick another field".
+- **Preapproval review:** practice, field, acres, cost basis, program share, your share, eligibility chips and the warning "Do not start the work before approval" in one block, with the shares labelled "estimated until the practice is complete".
+- **Application detail:** status, reference, field, practice, cost basis, share, approval date, work-order link, completion checklist and payment due day.
+- **Status tracker:** `preapproval -> approved -> work complete -> payment due -> paid` with dates and any rejection reason; the disabled work-order button always carries "waiting on preapproval" or the rejection reason and date.
+- **Payment receipt:** promised share, settled share, a reconciliation line (match or difference explained), the ledger entry and a NAV delta; a discrepancy card with promised, paid, reason and a report affordance.
+- **Manual path:** Records -> Programs -> EQIP, planner, preapproval, completion evidence, payment history and More Tools entries for status and filing.
+- **AI cockpit:** a trace card showing preapproval, the wait, the practice work, completion filing and payment in order, with a start-before-approval attempt visibly rejected.
 
 ## Data and server needs
 
-- Add an `eqip` desk projection parsed from `eqip_preapproval:`, `eqip:` and `eqip_paid:` markers and the `programsState.funds` paid keys (`tools/registry/programs.ts:213-237`, `:1092-1100`): field, practice, year, status, preapproved day, cost basis, share, payment and due day.
-- Expose the CRP parcel state and the conservation violation that blocks EQIP, so the conflict notice and the noncompliance card can render (`tools/registry/programs.ts:1468-1478`).
-- Extend `get_programs` (`observe.ts:1300-1450`) or add a dedicated read tool for EQIP applications, since it currently reports only FSA and CRP.
-- Make the claim's `paymentCents` reconcilable: emit a `netCents` alias or teach `settlement-preview.ts` the `paymentCents`/`advertisedPaymentCents` pair so the ticket (`:262-310`) can show promised vs paid.
-- Add a deadline for the preapproval decision and the payment due date, and give the `grant_payment` deadline an enabling tool (`observe-alerts.ts:471-490`).
-- Project the practice work-order link (`practiceWorkOrderIds`, `tools/registry/programs.ts:1143`) so the tracker can jump from approval to the work order.
-- Keep hidden selection and cost-basis internals server-side; the existing tool output already carries the fields the UI needs.
+- Project `get_programs` EQIP rows (applications, preapprovals, payments, pool, deadlines) into a typed EQIP desk view (`observe.ts:1303-1420`).
+- Publish practice cost basis, share percentage, per-acre cap and payment lag from the calibrated program terms (`programs.ts:143-151`, `calibrated-finance.ts:339-374`).
+- Return the CRP parcels and year to the conflict notice (`observe.ts:1383-1387`).
+- Expose `apply_eqip_preapproval` and the EQIP cost-share claim through curated action fields instead of the generic schema (`action-catalog.ts:2606-2705`).
+- Publish the scheduled payment and its due day so the tracker can render the lag.
+- Map `apply_eqip_preapproval` and `apply_grant` into `decision-trace.ts` (`:3-95`).
 
 ## Accessibility
 
-- The split bar has a text equivalent ("Program pays $2,000, you pay $2,000").
-- Status chips are text plus icon plus colour.
-- Costs and shares use tabular figures with units.
-- The tracker is a text list with dates.
+- The split bar has a text equivalent ("Program pays $2,000, you pay $2,000") and the percentage in words.
+- Status chips are text plus icon plus colour; the tracker is a text list with dates.
+- Costs and shares use tabular figures with units; an unpublished cost reads "not published", never $0.
 - Forms group fields and attach errors to them.
 - Reduced motion disables ribbon transitions; the step text remains.
+- Keyboard path: Conservation card -> planner (practice -> field -> acres -> Apply) -> review -> confirm; Escape closes with a discard guard and focus returns to the card.
+- At 360 px the split bar, ribbon and application detail stack with no horizontal overflow; rows and chips are 44 px; axe is clean on EQIP page, planner and receipt; visible labels match accessible names ("Request preapproval", "File completion").
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows a practice has a cost and that a program can share it.
-- **Likely misconception:** do the work first, get reimbursed. The three-step ribbon and the planner warning must say preapproval comes first.
+- **Likely misconception:** do the work first, get reimbursed. The ribbon and planner warning must say preapproval comes first.
 - **First success:** estimate a small practice, read the split "Program $X / You $Y", and receive a preapproval with a reference.
 - **Teaching order:** estimate, preapprove, do the work, prove completion, get paid, then reconcile the receipt.
-- **Safe practice:** the practice planner is non-committal and the first practice is small, so sizing mistakes cost nothing.
+- **Safe practice:** the planner is non-committal and the first practice is small, so sizing mistakes cost nothing.
 
 ## Usability risks
 
-- **Starting work before approval** - prevention: the work order only enables after approval; recovery: the refusal explains that work already done cannot be paid and what eligible remainder exists.
-- **Claiming EQIP on CRP ground** - prevention: an eligibility chip in the planner; recovery: choose different ground or a different practice, with the CRP parcels shown.
+- **Starting work before approval** - prevention: the work order enables only after approval; recovery: the refusal explains that work already done cannot be paid and what eligible remainder exists.
+- **Claiming EQIP on CRP ground** - prevention: an eligibility chip in the planner; recovery: choose different ground or practice, with the CRP parcels shown.
 - **Trusting the promised share as the paid share** - prevention: the receipt reconciles promised versus settled; recovery: a discrepancy card gives the reason and a report affordance.
-- **Losing the application state** - prevention: the status tracker persists across visits; recovery: the history list reopens any application.
-- **Typing a cost and expecting it to bind** - prevention: the form marks cost and acres as advisory and the copy says the program derives the amount (`tools/registry/programs.ts:1413-1415`); recovery: the result lists `ignoredArgs`.
+- **Losing the application state** - prevention: the tracker persists across visits; recovery: the history list reopens any application.
+- **A greyed work-order button with no reason** - prevention: the button carries "waiting on preapproval" or the rejection reason and its date; recovery: the tracker links to the pending application.
+- **An estimated share read as paid, or a missing cost read as $0** - prevention: shares are labelled "estimated" and an unpublished cost line says "not published"; recovery: the receipt reconciles promise and payment.
 
 ## Emotional experience and pacing
 
@@ -99,9 +105,9 @@ Legend: yes = the mode has a working, feature-specific path; partial = reachable
 
 ## Juice and feedback moments
 
-- **Preapproval granted** (Guided Farm level 2, Manual 1, AI cockpit 0): the ribbon advances to "Approved - you may start" and the work order appears; reduced motion: instant; sound: stamp, opt-in.
-- **Cost-share paid** (Guided Farm level 3 as a rare milestone, Manual 1, evidence 0): the receipt reconciles promised and paid lines, ending on the settled values; reduced motion: final values; sound: cash, opt-in.
-- **Payment discrepancy** (Guided Farm level 1 as a decision surface): a calm card, not an alarm, with promised, paid and the reason; reduced motion: same; sound: none.
+- **Preapproval granted** (level 2): the ribbon advances to "Approved - you may start" and the work order appears; reduced motion: instant; sound: stamp, opt-in.
+- **Cost-share paid** (level 3): the receipt reconciles promised and paid lines; reduced motion: final values; sound: cash, opt-in.
+- **Payment discrepancy** (level 1): a calm card, not an alarm, with promised, paid and the reason; reduced motion: same; sound: none.
 
 ## Open questions
 
@@ -114,34 +120,21 @@ Legend: yes = the mode has a working, feature-specific path; partial = reachable
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] A student can pick a practice, see the share split and request preapproval without reading JSON or a tool name.
+- [ ] A student can pick a practice, see the share split and request preapproval without JSON.
 - [ ] Starting the practice before approval is blocked with a clear explanation.
 - [ ] The CRP stacking conflict is surfaced and blocked.
 - [ ] The payment is derived from practice cost and published share, not from a typed amount.
 - [ ] The receipt reconciles promised and paid cost-share, and any difference is explained, not hidden.
 - [ ] One payment posts after the lag and survives the year boundary and NAV.
 - [ ] The application, work and payment history remain inspectable.
+- [ ] No raw tool name, JSON or field id appears on the EQIP surface; the split reads as dollars and a percentage in words.
+- [ ] The review step shows practice, field, acres, cost basis, both shares, eligibility chips and the approval-first warning before submit.
+- [ ] Applying and payment each end in a receipt stage with a next step, in one shell with the planner, tracker and receipt.
+- [ ] The work order is never disabled without a visible reason; an unpublished cost reads "not published", never $0.
+- [ ] At 360 px the EQIP page and planner have no horizontal overflow, targets are 44 px, axe is clean, and a test names the start-before-approval rejection.
 
 ## Core dependencies (out of scope)
 
-- Cost-share math, practice cost basis, payment lag, eligibility checks, calibration bands and posting are engine-owned; the UI presents the split and reconciles the result.
+- Cost-share math, practice cost basis, payment lag, eligibility checks, calibration bands and posting are engine-owned (`programs.ts:143-151`, `calibrated-finance.ts:339-374`); the UI presents the split and reconciles the result.
 - CRP enrollment state belongs to the CRP program; the UI reads it for the conflict check.
 - Field conservation condition is derived by the environmental systems; the UI displays it.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
-  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
-- **Still open** (this report's own Gaps):
-  - The three-step ribbon, the practice picker and the split bar do not exist; the EQIP tools are only specialist buttons labelled by humanized tool name (`action-catalog.ts:1222-1243`). - still open
-  - The preapproval is invisible as status: it is a string marker in `programsState.applications` (`tools/registry/programs.ts:213-219`), and `collectEntityRecords` cannot turn strings into records (`records.ts:189-224`), so `ProgramsDesk` never lists it. - still open
-  - `apply_eqip_preapproval` ignores caller cost, acres and approved (`tools/registry/programs.ts:1413-1415`) and returns `ignoredArgs` (`:1502`); the form still invites those inputs, inviting the exact "I typed it, so it counts" misconception. - still open
-  - The CRP conflict is only a post-submit `PROGRAM_CONFLICT` with the raw applications array (`tools/registry/programs.ts:1479-1485`); no parcel list, no alternative-field affordance. - still open
-  - The practice planner has no cost basis; the claim computes it from work-order or recorded cost with a calibrated fallback (`tools/registry/programs.ts:962-985`) and discloses the fallback note (`:1119-1130`), but the player sees that only after committing. - still open
-  - There is no status tracker and no preapproval decision date; the only cost-share deadline is keyed to `cost_share:`/`program_doc:cost_share` markers (`observe-alerts.ts:938-946`), which an `eqip_preapproval:` or `eqip:` marker does not match. - still open
-  - The payment appears as a `grant_payment` deadline with an amount and no enabling tool (`observe-alerts.ts:471-490`); the receipt has no reconciliation line, and `settlementPreview` returns undefined because `paymentCents` is not a recognised net key (`settlement-preview.ts:36-52`). - still open
-  - `language.ts` has no entries for `PRACTICE_BEFORE_APPROVAL`, `ALREADY_PREAPPROVED`, `CONSERVATION_NONCOMPLIANCE`, `ALREADY_APPLIED` or `PROGRAM_CONFLICT`, so refusals fall back to humanized codes (`language.ts:3-38`). - still open
-  - `hints.ts` has no EQIP hint (`hints.ts:3-32`), `glossary.ts` has no cost-share, preapproval or CRP entry, and `suggestions.ts` never proposes a conservation practice (`suggestions.ts:97-341`). - still open
-  - The application, work and payment history is not inspectable: there is no list of past EQIP preapprovals, claims or receipts anywhere. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

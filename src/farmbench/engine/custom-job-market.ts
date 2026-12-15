@@ -1,11 +1,7 @@
-/**
- * Neighbour-authored custom-work offers and accepted-job settlement.
- *
- * Offers are published by the neighbours on the extended seam, never invented
- * by the caller. A job pays only after it is accepted, only at the published
- * terms, and only inside the owner-hour budget; a repeated acceptance cannot
- * settle the same offer twice.
- */
+/** Neighbour-authored custom-work offers and accepted-job settlement: offers
+ * are published by the neighbours, never invented by the caller. A job pays
+ * only once accepted, at the published terms, inside the owner-hour budget; a
+ * repeated acceptance cannot settle the same offer twice. */
 
 import {
   ancillaryIncomeCents,

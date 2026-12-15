@@ -41,6 +41,10 @@ It is the second night of the storm and the yard is under water. You have a trac
 | Read the damage receipt | Asset card | Asset | Damage, protection, NAV delta |
 | Review the emergency panel | Season recap | - | Mitigation spend vs damage avoided |
 
+- Machine, destination and cold store are pickers with exposure and protection state shown; a destination in the flood path is disabled with its water level as the reason.
+- Sandbags are a bounded whole number (stock as max) with the protection and its duration shown live beside it, so the response is priced before Confirm.
+- The response planner is a single table of actions with cost, hands, hours and protection; the night preview is one summary line per asset, not a second copy of the planner.
+
 ## Screens and panels
 
 - **Flood watch card:** the extreme that produced the flood (rain mm, return period if published), the water level, and a plain risk sentence.
@@ -57,6 +61,8 @@ It is the second night of the storm and the yard is under water. You have a trac
 - **After commitment:** a journal line such as "Sandbagged cold store: 60% protection tonight. Old baler left in the low shed - damage expected." and the asset card updating.
 - **Warnings:** an incident unmitigated for a night, a cold store in the path without protection, and a machine with no route out - each with the asset and the water level.
 - **Never hide:** the protection's duration, the one-shot nature of an incident loss when that is the engine's behavior, or the NAV delta.
+- **The deal is visible before commitment:** the response preview names the asset, the cost, the hands and hours, the protection with its duration, and the exposure it leaves behind, before Confirm.
+- **In-dialog receipt:** the night's result is a receipt stage on the incident board - per asset protected or damaged, NAV delta - with the same line items the preview promised, not a toast.
 
 ## Progression and unlocks
 
@@ -83,6 +89,8 @@ It is the second night of the storm and the yard is under water. You have a trac
 - Money uses the farm's currency with tabular figures; water uses mm or m consistently; protection uses percent with its duration.
 - Reduced motion: the water gauge is static per night; the incident board does not flash.
 - Plain copy: "incident" is explained as "an emergency that is tracked until it is resolved", and "protection factor" as "how much of the damage the sandbags stop".
+- The response dialog is keyboard complete: Escape returns to the planner before the cost posts, focus returns to the chosen asset, and the Confirm names the asset and action.
+- At 360 px the planner table becomes one card per action with no horizontal overflow, the water gauge is a labelled value plus bar, and each severity chip is at least 44 px tall with an accessible name matching its visible word (axe serious/critical clean).
 
 ## Player mental model and learnability
 
@@ -98,6 +106,8 @@ It is the second night of the storm and the yard is under water. You have a trac
 - **One night's protection is assumed to last the incident** - prevention: the planner states the duration and the night preview subtracts it; recovery: the incident board shows each night's protection state.
 - **The player is punished without a chance to act** - prevention: the watch card warns before the incident opens; recovery: the night preview is shown before resolving.
 - **Trust risk:** damage factors and protection percentages can look exact - prevention: they are labelled engine factors with the water level they used; unpublished return periods are stated.
+- **An unpublished value reads as zero risk** - prevention: "not published" with the reason beside the water level or return period, and the risk sentence stays honest; recovery: the night preview shows what the engine does know.
+- **The night resolves while the player is still deciding** - prevention: the night waits for the Resolve verb and the preview shows the outcome before it; recovery: the receipt itemizes any damage that did settle.
 
 ## Emotional experience and pacing
 
@@ -129,6 +139,11 @@ It is the second night of the storm and the yard is under water. You have a trac
 - [ ] The night preview shows expected progression before the night resolves.
 - [ ] Damage and protection are itemized on the asset and reflected in NAV.
 - [ ] Any water level, return period or factor the engine does not publish shows an honest unavailable state.
+- [ ] No raw tool name, JSON or incident code appears on a player surface; the response preview shows cost, hands, protection and duration before commitment and the night ends in an itemized receipt.
+- [ ] Protection is a bounded percentage with its duration and unit, the water level is labelled, and unpublished values are stated, never zero.
+- [ ] The cold store's produce value and building damage are separate figures, and no default destination or response is already unavailable.
+- [ ] The incident board and response planner have no horizontal overflow at 360 px and pass axe with no serious/critical violations.
+- [ ] A test names the behaviour: sandbagging protects the store for one night only, an unprotected asset takes its stated damage, and the receipt's NAV delta reconciles with the asset card.
 
 ## Core dependencies (out of scope)
 

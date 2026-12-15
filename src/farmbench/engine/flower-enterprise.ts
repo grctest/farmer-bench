@@ -33,6 +33,7 @@ import {
   recordNightNotice,
 } from './value-added-processing.ts';
 
+// @lat: [[flowers#Cooler capacity and enterprise budget]]
 export const FLORIST_DEMAND_MIN_BUNCHES = 120;
 export const FLORIST_DEMAND_MAX_BUNCHES = 480;
 
@@ -155,12 +156,10 @@ function flowerDemandSeed(state: FarmState): string {
 }
 
 /**
- * One cost line of the flower enterprise stack with its provenance.
- * Purpose: every displayed cent must name the engine record that produced it,
- * so a UI can open the ledger line instead of re-deriving a margin.
- * Owner: flower-enterprise. Sync: `ledgerPostingIds` are ids in
- * `state.ledger.postings`; `labourPostingKeys` are keys of persisted
- * `flowerCutLabour` postings (accrued wages have no ledger id until payroll).
+ * One cost line of the flower enterprise stack with its provenance: every
+ * displayed cent must name the engine record that produced it, so a UI can
+ * open the ledger line instead of re-deriving a margin. `ledgerPostingIds` are
+ * ids in `state.ledger.postings`; `labourPostingKeys` are persisted posting keys.
  */
 export interface FlowerCostProvenance {
   readonly line: 'labour' | 'cooler' | 'packing' | 'cullLoss';
@@ -516,10 +515,9 @@ export function settleFloristDemand(
   );
   if (flowerLots.length === 0) return fail('NO_INVENTORY');
   // Sale-grade resolution: the persisted lot grade (decayed by Night passes)
-  // is authoritative; a lot stamped to a failed cooler settles at cull.
-  // Holding time has no separate proration — the persisted grade already
-  // carries vase-life decay, and florist settlement is same-day (instant-sale
-  // design), so the grade is the whole holding-time seam consumed here.
+  // is authoritative; a lot stamped to a failed cooler settles at cull. No
+  // separate holding-time proration: the grade already carries vase-life
+  // decay and florist settlement is same-day.
   const effectiveSaleGrade = (lot: (typeof flowerLots)[number]): FlowerGrade =>
     flowerLotHoldingFailed(state, lot) ? 'cull' : persistedFlowerSaleGrade(lot);
   const isSaleable = (lot: (typeof flowerLots)[number]): boolean =>
@@ -970,13 +968,10 @@ export function flowerEnterpriseObservation(
 export const FLOWER_EXPIRY_WARNING_DAYS = 2;
 
 /**
- * Night delivery for the flower enterprise: expiry deadlines and settlements.
- * Purpose: vase-life expiry and florist settlement are already engine state,
- * but an agent only sees them if they land in the Inbox, and a dated event must
- * also land on the deadline wall. Owner: flower-enterprise; Sync: every notice
- * id is the event key (`lot.id` or persisted settlement key), so replaying the
- * same Night updates instead of duplicating. Nothing here settles or prices a
- * sale - it only delivers persisted state.
+ * Night delivery for the flower enterprise: expiry deadlines and settlements
+ * reach the Inbox and deadline wall. Every notice id is the event key
+ * (`lot.id` or persisted settlement key), so replaying the same Night updates
+ * instead of duplicating. Nothing here settles or prices a sale.
  */
 export function advanceFlowerEnterpriseNight(
   state: FarmState,

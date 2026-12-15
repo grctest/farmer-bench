@@ -41,6 +41,10 @@ It's the hottest, driest week of the year and the field has gone quiet. You fill
 | Harvest | Hive card > Harvest | Hive, frames | Honey under stress |
 | Review the season | Season recap | - | Watered vs unwatered outcome |
 
+- **Control specificity:** the Haul dialog is a hive picker (hive name, colony health, reserve, stress chip) plus a litres number input with a stepper and quick chips (25 / 50 / 100 L); the manual water form reuses the same hive picker.
+- **Bounds, units, defaults:** litres are bounded below by 1 and above by the reserve's free capacity (the input clamps at full with the reason at the field), default to the amount that restores the reserve to full or the dearth's remaining draw, whichever is smaller; litres, cents per litre and total cents each carry unit chips.
+- **Picker over id:** hives are listed by name and colony state - never by hive id - and the haul order's unique id appears only in the receipt as a small reference, not as the player's handle.
+
 ## Screens and panels
 
 - **Water card:** a tank gauge in litres with the daily draw, days of cover as an estimate, and a stress chip ("stressed", "ok", or "unavailable").
@@ -57,6 +61,8 @@ It's the hottest, driest week of the year and the field has gone quiet. You fill
 - **After commitment:** the reserve, the cost deducted, the stress change, and journal lines.
 - **Warnings:** 3 days of cover, dearth plus heat, a haul that would overflow the reserve, a hive with zero water.
 - **Never hide:** that days of cover is an estimate, that the stress state is unavailable if not published, or that the dearth is bloom-calendar-based.
+- **In-dialog receipt:** the haul closes on a receipt in the dialog - hive, litres hauled, cents per litre, total, reserve before -> after, days of cover after as an estimate - with "Haul to another hive" before Done.
+- **The deal is visible before commitment:** the dialog shows litres, cost and days of cover after together above Confirm, so a haul is priced against the dearth it buys through before it is committed.
 
 ## Progression and unlocks
 
@@ -85,6 +91,9 @@ It's the hottest, driest week of the year and the field has gone quiet. You fill
 - Dearth is explained in words, not only a badge color.
 - Reduced motion: the gauge snaps to values; no shimmer.
 - Keyboard path from the water card to the haul dialog.
+- Keyboard: Water card -> Haul -> hive picker -> litres stepper -> Review -> Confirm, with Escape closing the dialog and focus returning to the Water card; the tank gauge is announced as "reserve 340 litres, draw 60 a day, about 5 days of cover, estimate".
+- 360 px: the gauge, the stress chip and the dearth badge stack without horizontal overflow, and the litres chips and Confirm are 44 px targets.
+- Stress is icon + word + factor, the dearth badge carries its words, and accessible names match the visible chip text; axe is clean with the haul dialog open.
 
 ## Player mental model and learnability
 
@@ -100,6 +109,9 @@ It's the hottest, driest week of the year and the field has gone quiet. You fill
 - **Wasting money on a full reserve** - prevention: the haul is disabled at full with the reason; recovery: no charge.
 - **Refill repeated accidentally** - prevention: one haul per confirm with a unique order id; recovery: the receipt lists each haul.
 - **Stress blamed on disease when it is water** - prevention: the colony card names water stress; recovery: the season chart separates causes.
+- **Haul is disabled at full with no reason** - prevention: the disabled Haul says "reserve is full - hauling would waste money" and the litres input shows the free capacity; recovery: the stress chip and gauge make the full state obvious without the dialog.
+- **Days of cover is read as a promise** - prevention: it is labelled an estimate from the current draw, and the draw's own uncertainty is named when the stress state is unavailable; recovery: the gauge updates as the draw changes and the journal records the actual dry-out.
+- **A zero reserve is read as an unpublished value** - prevention: zero and "not published" use different words and different chips ("empty" versus "unavailable"); recovery: the colony card shows the last water event.
 
 ## Emotional experience and pacing
 
@@ -131,6 +143,12 @@ It's the hottest, driest week of the year and the field has gone quiet. You fill
 - [ ] The haul action restores the reserve once, charges its cost, and can be repeated.
 - [ ] Water stress is shown where published and honestly unavailable where not.
 - [ ] The season summary compares watered and unwatered outcomes.
+- [ ] No raw tool name, JSON or hive id appears on the Water card or haul dialog; the hive is a picker showing colony state.
+- [ ] Litres are bounded by the free capacity, unit-labelled and defaulted; the total cost updates as the value changes.
+- [ ] The haul dialog shows litres, cost and days of cover after before Confirm, and the receipt repeats them afterwards.
+- [ ] Days of cover is labelled an estimate; "empty" and "unavailable" are distinct states, not both rendered as zero.
+- [ ] At 360 px there is no horizontal overflow, targets are 44 px, and axe is clean with the haul dialog open.
+- [ ] A test names the behaviour: one haul restores the reserve once, charges its cost, and a second accidental confirm cannot re-charge under a new id.
 
 ## Core dependencies (out of scope)
 

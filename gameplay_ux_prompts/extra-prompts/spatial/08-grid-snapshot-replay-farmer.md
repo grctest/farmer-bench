@@ -41,6 +41,8 @@ You pause mid-season, save the farm, close everything, and come back later. The 
 | Replay from a checkpoint | Checkpoint card > Replay | Checkpoint | A restored branch and a comparison |
 | Compare restored and original | Replay result | - | Side-by-side fingerprints and cell counts |
 | Delete a checkpoint | Checkpoint card > Delete | Confirm | The checkpoint is removed, the run stays |
+| Choose a checkpoint | Checkpoints list | Snapshot | A table sorted newest first with day, field and checksum prefix; no free-text snapshot id |
+| Confirm the replay | Replay dialog | Branch choice | "Keep the current run" is the default branch, with the restore summary beside it |
 
 ## Screens and panels
 
@@ -57,6 +59,8 @@ You pause mid-season, save the farm, close everything, and come back later. The 
 - **After commitment:** "Replay complete: 1,152 cells restored. Fingerprint matches."
 - **Warnings:** a tampered checksum, an older snapshot, or a checkpoint from a different ruleset.
 - **Never hide:** a mismatch, or the fact that only an in-memory round-trip was verified when a persisted replay is unavailable.
+- **Deal before commitment:** the replay dialog shows the checkpoint's day, field, layers, checksum and verification level, plus "your current run stays as a branch", before Replay is enabled.
+- **In-dialog receipt:** after replay the dialog keeps the comparison - both fingerprints, cells compared, "match" or "differs" - with "Return to original" and "Close".
 
 ## Progression and unlocks
 
@@ -82,6 +86,8 @@ Crew work orders replay with the checkpoint, and the replay result lists the res
 - Checksums are copyable with a short prefix; the full value is available on demand.
 - Reduced motion: replay progress is a determinate bar and the map updates at the end.
 - "Checkpoint" is explained as "a saved copy of the farm" on first use.
+- At 360 px the checkpoint table becomes stacked rows and the replay comparison stacks with no horizontal overflow; row actions are 44 px targets.
+- Axe is clean on the checkpoint card and the replay dialog, and the "match" stamp's accessible name includes both fingerprint values.
 
 ## Player mental model and learnability
 
@@ -97,6 +103,8 @@ Crew work orders replay with the checkpoint, and the replay result lists the res
 - **A damaged snapshot is replayed** - prevention: the checksum gate disables replay; recovery: pick another checkpoint.
 - **Trust risk: "match" is shown after an in-memory-only restore** - prevention: the verification level is labelled; recovery: persisted replay evidence.
 - **The player expects an exact restore but the ruleset changed** - prevention: the ruleset is shown in the detail; recovery: choose a matching checkpoint.
+- **The progress bar is the only sign the replay is running** - prevention: a text status ("restoring chunk 12 of 40") beside the bar; recovery: Cancel keeps the original run.
+- **Deleting a checkpoint removes the only copy of a day** - prevention: Delete names the day and cannot remove the last good checkpoint; recovery: an automatic checkpoint is taken before deletion.
 
 ## Emotional experience and pacing
 
@@ -128,6 +136,11 @@ Crew work orders replay with the checkpoint, and the replay result lists the res
 - [ ] Replay never overwrites the original run.
 - [ ] The comparison shows what was compared and at what verification level.
 - [ ] Checkpoints are ordered and readable by field.
+- [ ] Checkpoints are chosen from a sorted table with day, field, checksum prefix and verification level; no snapshot id is typed.
+- [ ] The replay deal (day, layers, branch behaviour, verification level) is visible before Replay, and the result ends in a side-by-side receipt.
+- [ ] No raw snapshot id, chunk key or storage row appears on the card; ids live in the detail disclosure with copy.
+- [ ] At 360 px there is no horizontal overflow, row actions are 44 px, and axe is clean with the replay dialog open.
+- [ ] A test names the behaviour: a tampered checksum disables Replay and the card says "does not match its checksum".
 
 ## Core dependencies (out of scope)
 

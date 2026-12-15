@@ -89,15 +89,18 @@ import {
 } from './perennial-blocks.ts';
 import {
   advancePestPressure,
-  PEST_PROFILES,
+  type PestKind,
   type PestProfile,
   type PestWeatherGrowthInput,
   pestDegreeDayShare,
+  pestGuildForProduct,
   pestQuality,
   pestQualityFloor,
   pestTreatmentChargeCents,
   pestWeatherGrowthFactor,
+  pestProfileIdsForPressure,
   profileForCropState,
+  treatmentProfileForGuild,
 } from './pests.ts';
 import {
   type CropStand,
@@ -766,9 +769,9 @@ export function withWeedOrderTags(
 }
 
 /**
- * Prices completed weed orders not yet recorded in the ledger. The clock
- * prevents charging a malformed future completion; the structured tag is the
- * dedupe key for re-running settlement.
+ * Prices completed treatment orders not yet in the ledger through one guild
+ * resolver: mechanical weed by implement ladder, chemical weed by weed-kind
+ * profile, spray by controlled guild. The order tag is the dedupe key.
  */
 export function weedCompletionCharges(
   state: FarmState,
@@ -776,7 +779,7 @@ export function weedCompletionCharges(
 ): readonly { readonly orderId: string; readonly cents: number }[] {
   const charges: { readonly orderId: string; readonly cents: number }[] = [];
   for (const order of state.workOrders) {
-    if (order.operation !== 'weed' || order.status !== 'complete') continue;
+    if (order.status !== 'complete') continue;
     if (
       order.lastProgressTick != null &&
       order.lastProgressTick > completedClock.ticks
@@ -786,29 +789,53 @@ export function weedCompletionCharges(
     if (ledgerRecordsWeedOrder(state.ledger, order.id)) {
       continue;
     }
-    // Charge from the same resolved implement completion uses, so a row hoe
-    // bound through the owned fleet is not billed as a cheap weeder.
-    const chemistry =
-      order.effectData?.kind === 'spray_field' ||
-      (order.configuredAttachmentId ?? '').toLowerCase().includes('herbicide');
-    const tool: WeedTool = chemistry
-      ? 'herbicide'
-      : weedToolForOrder(state, order);
-    const settledProfileId = state.fields.find(
-      (field) => field.id === order.fieldId,
-    )?.cropQuality?.settledPestProfileId;
-    const candidate =
-      settledProfileId === undefined
+    const field = state.fields.find(
+      (candidate) => candidate.id === order.fieldId,
+    );
+    const cropId = field?.cropStand?.cropId;
+    const stage = field?.cropStand?.stage;
+    const settledProfileId = field?.cropQuality?.settledPestProfileId;
+    const profileForGuild = (guild: PestKind): PestProfile | undefined =>
+      cropId === undefined
         ? undefined
-        : PEST_PROFILES[settledProfileId];
-    const profile =
-      candidate !== undefined && (chemistry || candidate.kind === 'weed')
-        ? candidate
-        : undefined;
-    const cents =
-      profile === undefined
-        ? weedPassChargeCents(tool, order.acres)
-        : pestTreatmentChargeCents(profile, order.acres);
+        : treatmentProfileForGuild({
+            cropId,
+            guild,
+            ...(stage === undefined ? {} : { stage }),
+            ...(settledProfileId === undefined
+              ? {}
+              : { settledProfileId }),
+          });
+    let cents: number;
+    if (order.operation === 'weed') {
+      // Charge from the same resolved implement completion uses, so a row hoe
+      // bound through the owned fleet is not billed as a cheap weeder. Only a
+      // chemical pass may be priced by a profile, and only a weed profile.
+      const chemistry =
+        order.effectData?.kind === 'spray_field' ||
+        (order.configuredAttachmentId ?? '')
+          .toLowerCase()
+          .includes('herbicide');
+      const tool: WeedTool = chemistry
+        ? 'herbicide'
+        : weedToolForOrder(state, order);
+      const profile = chemistry ? profileForGuild('weed') : undefined;
+      cents =
+        profile === undefined
+          ? weedPassChargeCents(tool, order.acres)
+          : pestTreatmentChargeCents(profile, order.acres);
+    } else if (
+      order.operation === 'spray' &&
+      order.effectData?.kind === 'spray_field' &&
+      order.effectData.rateLPerAcre > 0
+    ) {
+      const guild = pestGuildForProduct(order.effectData.productId);
+      const profile = guild === undefined ? undefined : profileForGuild(guild);
+      if (profile === undefined) continue;
+      cents = pestTreatmentChargeCents(profile, order.acres);
+    } else {
+      continue;
+    }
     if (cents > 0) charges.push({ orderId: order.id, cents });
   }
   return charges;
@@ -1233,13 +1260,15 @@ export function createAgronomySystem(
     run: (state, context) => {
       const seed = systemSeed(context);
       const climate = state.climate;
-      // Single regime resolution shared by every subsystem (see
-      // weatherForRunDay): identical inputs, identical weather.
+      // Single regime resolution shared by every subsystem: identical inputs, identical
+      // weather. Persisted hazards settle here too, so an armed heat dome moves the local tMax.
       const weather = weatherForRunDay({
         seed,
         climate,
         yearIndex: context.completedClock.yearIndex,
         day: context.completedClock.day,
+        events: state.events,
+        tick: context.completedClock.ticks,
       });
       const drought = isEventActive(
         state.events,
@@ -1334,11 +1363,8 @@ export function createAgronomySystem(
         });
         frostKillMinByField.set(field.id, frostKillMinC);
         pondDepthByField.set(field.id, pondDepthMm);
-        // Weather/Night exposure caller for perennial blocks: a block has no
-        // annual cropStand, so the annual frost-kill gate never sees it. Stamp
-        // provisional hardiness injury from this field's settled cold; the
-        // helper returns the same field above hardiness or outside Night, so no
-        // stamp and no ledger move occur in the neutral case.
+        // Perennial blocks have no annual cropStand, so the annual frost-kill gate never sees
+        // them: stamp provisional hardiness injury; above hardiness or outside Night, no-op.
         const stampedField = winterInjuryStampedField(
           state,
           field,
@@ -1688,7 +1714,28 @@ export function createAgronomySystem(
                   field,
                   field.cropStand.cropId,
                   context.completedClock,
-                  settledProfile === undefined ? [] : [settledProfile.id],
+                  pressureComponents === undefined
+                    ? settledProfile === undefined
+                      ? []
+                      : [settledProfile.id]
+                    : pestProfileIdsForPressure(
+                        field.cropStand.cropId,
+                        {
+                          ...pressureComponents,
+                          disease: Math.max(
+                            pressureComponents.disease,
+                            infectionPressure,
+                          ),
+                        },
+                        {
+                          ...(field.cropStand.stage === undefined
+                            ? {}
+                            : { stage: field.cropStand.stage }),
+                          ...(settledProfile === undefined
+                            ? {}
+                            : { settledProfileId: settledProfile.id }),
+                        },
+                      ),
                 ),
                 wildlifeFieldFactor(field, context.completedClock, seed),
                 (field.greenhouseClimate === undefined
@@ -1802,11 +1849,8 @@ export function createAgronomySystem(
           0,
           Math.min(1, physicalQualityRaw * crustEmergenceFactor),
         );
-        // Kill gates: frost-kill at emergence/vegetative, drown-out when
-        // saturated, winter-kill for wheat in hard frost, drought-kill of
-        // seedlings after a dry establishment, and heat-kill of flowering
-        // stands past the crop's upper threshold. Dead stands keep
-        // their history for audit but stop accruing and value ~0.
+        // Kill gates: frost at emergence/vegetative, drown-out, wheat winter-kill,
+        // seedling drought-kill and flowering heat-kill. Dead stands keep history but value ~0.
         let failedStand = false;
         let frostSurvivalFactor = 1;
         let gradedFrostFactor = 1;
@@ -2210,12 +2254,8 @@ export function createAgronomySystem(
       };
       const withInventory =
         inventory === state.inventory ? wired : { ...wired, inventory };
-      // REALISM (B grid tick — Phase 2 §B): the §B tick step runs here, at
-      // the tail of the Agronomy slot: after the scheduler system, before
-      // the livestock system (24 §2.2 steps 3→4→5). M/A/E ticks update dirty
-      // chunks only; Night closes q_day for cropped chunks. No-op by
-      // reference for `standard` (no field carries gridRef), so the legacy
-      // path is bit-identical.
+      // Grid tick at the tail of the Agronomy slot: M/A/E update dirty chunks only;
+      // Night closes q_day. No-op by reference for `standard`, so the legacy path is bit-identical.
       return applyGridTickToState(withInventory, seed, context.completedClock, {
         ...(options.gridWorld === undefined
           ? {}

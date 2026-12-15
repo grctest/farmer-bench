@@ -111,13 +111,10 @@ export function installedRegisteredToolNames():
 }
 
 /**
- * Fails closed when the tool registry has not been installed yet. Purpose:
- * session boot must assert installation before any observation context
- * validates a published tool reference, so validation can never run against
- * an empty registry and silently pass every reference. Call this once at
- * session boot (after `installRegisteredToolNames`) and before building the
- * first observation; bare state builders and unit fixtures keep the legacy
- * pass-through in `validateRegisteredToolReference`.
+ * Fails closed when the tool registry has not been installed yet, so
+ * validation can never run against an empty registry and silently pass every
+ * reference. Call once at session boot, after `installRegisteredToolNames`
+ * and before building the first observation.
  */
 export function assertRegisteredToolsInstalled(
   source = 'session boot',
@@ -148,12 +145,9 @@ export function validateRegisteredToolReferenceStrict(
 // @lat: [[tools#Tool contracts and perception]]
 /**
  * Validates a published tool reference against the live registry. Until the
- * registry is installed (bare state builders and unit fixtures) references are
- * passed through unchanged so observation output stays comparable. Session and
- * observation paths that must fail closed should use
- * `validateRegisteredToolReferenceStrict` (or assert installation once via
- * `assertRegisteredToolsInstalled` at session boot) instead of this legacy
- * pass-through.
+ * registry is installed (bare state builders and unit fixtures) references
+ * pass through unchanged. Paths that must fail closed should use
+ * `validateRegisteredToolReferenceStrict` instead.
  */
 export function validateRegisteredToolReference(
   reference: string | ToolReference,

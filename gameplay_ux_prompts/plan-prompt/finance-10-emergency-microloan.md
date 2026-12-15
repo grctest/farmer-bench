@@ -38,6 +38,8 @@ Cash is tight, a bill is due and the bank window is closed. A short-term emergen
 | View insolvency status | Money desk | None | Read-only solvency reason and next step |
 | Set reminder | Loan card | Days before due | Inbox and Deadline wall reminder |
 | Simulate repayment | Repay sheet | Amount | Shows cash after repayment and the interest saved |
+| Choose draw amount | Draw sheet | Whole dollars, $1 to the cap; default the cash gap, rounded up | Clamps to the cap and updates cash after and the first charge day |
+| Choose repay source | Repay sheet | Cash account picker when more than one exists, default the operating account | Shows cash after and any other obligation due the same day |
 
 ## Screens and panels
 
@@ -59,6 +61,8 @@ Cash is tight, a bill is due and the bank window is closed. A short-term emergen
 - **On repayment:** one receipt with principal, charge and total; the card closes with a `Paid` stamp.
 - **On default:** a receipt with the standing effect and remaining debt; the player can still repay later and recover.
 - **Eligibility:** a solvent farm sees no card, and if the action is attempted in Manual it returns a plain `Not eligible` with `View solvency status`.
+- **In-dialog receipt:** the draw and repay sheets stay on screen after confirming - amount, cash before → after, first charge day or remaining balance, and the loan id in a disclosure - with `Repay` replacing `Draw` while the loan is open.
+- **Deal visible before commitment:** the amount, the period charge, the annual equivalent, the due day, cash after and the default terms sit above the confirm button, and the confirm restates the amount (`Draw $1,200`).
 
 ## Progression and unlocks
 
@@ -91,6 +95,8 @@ Cash is tight, a bill is due and the bank window is closed. A short-term emergen
 - Numbers include currency, separators and a sign where relevant.
 - Plain-language alternatives for `principal`, `accrued` and `solvency`, with a glossary tooltip.
 - Reduced motion keeps the card state change instant.
+- At 360 px the terms stack in one column with no horizontal scroll; the amount stepper, `Draw` and `Repay` keep 44 px targets.
+- Axe reports no serious or critical violations with the draw sheet open; the button name matches its visible text and the amount input is labelled in dollars.
 
 ## Player mental model and learnability
 
@@ -106,6 +112,8 @@ Cash is tight, a bill is due and the bank window is closed. A short-term emergen
 - **Missing the due day** - prevention: the countdown, Inbox reminder and Deadline wall item; recovery: the default receipt explains the standing hit and offers repayment.
 - **Repaying twice** - prevention: a repaid loan id is closed; recovery: the read-only receipt is linked.
 - **Reading the charge as cheap** - prevention: the annual equivalent sits beside the period rate; recovery: `View terms` repeats the schedule.
+- **A missing rate or cap rendered as zero** - prevention: an absent engine figure shows `Not published` with a `?` note, never `$0`; recovery: `View terms` says which value is unavailable and the receipt keeps the last settled figure.
+- **The draw sheet trapping focus** - prevention: Escape closes it with a discard guard and focus returns to the `Emergency cash` card; recovery: the typed amount survives in a draft, so nothing entered is lost.
 
 ## Emotional experience and pacing
 
@@ -138,6 +146,11 @@ Cash is tight, a bill is due and the bank window is closed. A short-term emergen
 - [ ] Interest posts once per period, not once per day.
 - [ ] A missed due day produces a specific, recoverable default outcome.
 - [ ] The AI cockpit can replay the draw, charges and repayment.
+- [ ] The draw amount is bounded to the cap, defaults to the cash gap, and is labelled in dollars.
+- [ ] The period charge, annual equivalent, due day and cash after are on the confirm step, not only behind `View terms`.
+- [ ] Draw and repay end in an in-dialog receipt naming the loan id; no result arrives only as a toast.
+- [ ] Any missing rate, cap or balance reads `Not published`, never `$0`.
+- [ ] A test names the behaviour: a second draw on an open loan is refused and the existing balance and due day are shown.
 
 ## Core dependencies (out of scope)
 

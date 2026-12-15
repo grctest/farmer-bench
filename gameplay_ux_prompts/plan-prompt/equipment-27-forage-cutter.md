@@ -44,6 +44,8 @@ The alfalfa is at its peak and the sky is deciding your profit. You cut before t
 | Winter lay-up | Cutter card > Winter | Confirm | Fee posts; unavailable until reactivated |
 | Sell / auction | Holdings > Cutter | Private or auction | Proceeds or receivable |
 
+- Operation tabs (Mow / Rake / Harvest / Terminate cover) lead the form; operations invalid for the field's state are disabled with the reason; windrow width, if exposed, is bounded; field, windrow and storage destination are pickers.
+
 ## Screens and panels
 
 - **Forage Planner:** field picker with crop (alfalfa or cover mix only), stand stage, moisture, quality, forecast; operation tabs; preview of acres, hours, diesel, quality, premium/haircut and cost.
@@ -63,6 +65,8 @@ The alfalfa is at its peak and the sky is deciding your profit. You cut before t
 - **Wrong crop:** refused with CROP_SCOPE_MISMATCH explained ("This cutter is for alfalfa and cover mixes").
 - **Storage full:** mowing and raking remain possible only if the engine allows it; the UI must not claim bales were stored when they were not. If full storage blocks intake, the notice says so and offers sell/move.
 - **Wear:** a low-condition cutter covers fewer acres and leaves a rougher windrow in the preview.
+- **The deal before the trigger:** the preview shows the operation, acres, hours, litres, dollars, quality estimate, premium or haircut and rain risk in one block, plus a storage line when the lot could not be stored.
+- **In-dialog receipt:** the result stage seals the step and keeps the settled acres, fuel, hours, cost and the lot's grade and premium (or haircut) with "Rake next" / "Done".
 
 ## Progression and unlocks
 
@@ -95,6 +99,8 @@ The alfalfa is at its peak and the sky is deciding your profit. You cut before t
 - Reduced motion removes windrow and gauge animation.
 - Units shown (ac, ac/h, %, h, L, hp, m, t); money with separators.
 - Storage tables have headers and readable rows.
+- At 360 px the operation tabs, quality gauge and storage table stack with no horizontal overflow, targets are 44 px, and axe is clean with the planner and the rain alert open.
+- The quality gauge announces its value, the premium marker and the verdict as text, and the operation tabs' accessible names match their visible labels.
 
 ## Player mental model and learnability
 
@@ -110,6 +116,9 @@ The alfalfa is at its peak and the sky is deciding your profit. You cut before t
 - **Ignoring the rain forecast on a curing windrow** - prevention: the rain alert shows the eventual haircut and offers rake/harvest now or accept; recovery: the loss is shown when it happens.
 - **Assuming full storage blocks everything** - prevention: the notice reflects the engine's actual rule rather than promising a block it cannot enforce; recovery: sell/move actions in the notice.
 - **Confusing the early-cut premium with profit**: prevention: the gauge shows quality and the premium marker together; recovery: the lot value in storage reconciles both.
+- **An operation tab greyed out with no reason** - prevention: invalid operations (rake with no windrow, harvest with nothing cut) are disabled with the reason on the tab; recovery: the planner points to the valid next operation.
+- **A missing moisture or quality reading treated as prime** - prevention: an unmeasured lot shows "quality not measured" rather than a high grade; recovery: the field card offers a sample before cutting.
+- **Rain loss discovered only after it happens** - prevention: the curing-windrow alert shows the eventual haircut and the choices with costs; recovery: the loss is recorded on the lot with its cause.
 
 ## Emotional experience and pacing
 
@@ -141,6 +150,11 @@ The alfalfa is at its peak and the sky is deciding your profit. You cut before t
 - [ ] Fuel, hours, condition and cash change exactly once.
 - [ ] Cover termination books its N and residue in the same flow.
 - [ ] Retrying a rejected job does not double-charge or double-cut.
+- [ ] No raw tool name, JSON or id appears on the forage surface; the four operations read Mow, Rake, Harvest and Terminate cover, and out-of-scope crops are refused in plain words with the right machine suggested.
+- [ ] Invalid operations for the field's state are disabled with the reason on the tab, not hidden.
+- [ ] The quality estimate, early-cut premium and rain haircut are labelled estimates, and an unmeasured lot shows "quality not measured", never a prime grade.
+- [ ] The deal (operation, acres, hours, litres, dollars, quality, premium/haircut, rain risk) is visible before commit, and the receipt keeps the lot grade and premium or haircut.
+- [ ] At 360 px the planner and storage table have no horizontal overflow and axe is clean with the rain alert open; a test names the storage honesty rule (never claim bales were stored when full storage blocked intake).
 
 ## Core dependencies (out of scope)
 

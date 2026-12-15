@@ -4,120 +4,131 @@
 
 ## Verdict
 
-**Partially supported** - the engine already models a controlled outlet (retention curve, effective-drainage derate, blowout pressure) and `manage_water_ops` can set, block and unblock it, but the dashboard exposes only a read-only `outlet blocked` badge: there is no outlet card, retention gauge, work-window ribbon, release reminder, preview or receipt.
+**Partially supported** - the engine already models a per-field outlet (`free` / `controlled`, blocked), computes a bounded retention (35% rising to 60% over 25 days) and derates effective drainage, and the Water desk prints outlet, retention, mm/day and trafficability per field; but the player has no outlet card, badge, hold/release verb, preview, reminder or work-window read, and the only way to change the gate is the raw `manage_water_ops` specialist action.
 
 ## What the prompt asks for
 
-- One physical outlet per tile-drained field with two understandable states, free-flowing or controlled/blocked, shown as a gate diagram.
-- Make the trade-off legible: held water means less runoff and a fuller soil profile, but wetter ground, worse trafficability and tighter work windows.
-- Show retention in percent and millimetres and effective drainage in mm/day, tied to the next field operation - never as a bare status flag.
-- Teach the seasonal rhythm: hold after harvest in wet weather, release before planting and heavy field work.
-- Keep it reversible and fair: every change previews its effect, can be undone, and a mistake never silently costs a season.
-- Guided Farm: an outlet card in the field drawer, an outlet badge on the field card (`Blocked 14 days`), a `Release before planting` suggestion and an Inbox reminder on the planned release date.
-- Manual: More tools -> Water -> `Set drainage outlet` / `Block drainage outlet`, plus a field status panel with mode, blocked days, retention and effective drainage.
-- AI cockpit: a Drainage timeline showing each mode change the model made, the retention it saw and the work-window consequence.
-- Core loop: notice a wet field -> choose controlled or free -> confirm -> watch the badge, gauge and ribbon -> release by the planting date.
-- Actions: inspect outlet, hold water, release outlet, what-if season preview, set release reminder, view history.
-- Screens: outlet card, retention gauge, work-window ribbon, blocked banner, tile-drainage empty state, Records > Water history.
-- Feedback: before blocking, the expected retention, soil-water rise, days to untrafficable and next window loss; one journal line on block; nightly updates and a trafficability warning; a release receipt with avoided water and nutrient loss.
-- Progression: unlock with the first drained field, two tutorials, then a multi-field dashboard, a seasonal plan and an automation rule.
-- Failure: specific refusals for no tile system, already blocked, flood warning and too-wet-even-open; a rejected action changes no mode, water or cash.
+- One physical outlet control per tile-drained field with two readable states: free-flowing or controlled (blocked).
+- The trade-off made legible: held water means less runoff and a fuller profile but wetter ground, worse trafficability and tighter work windows.
+- Retention and effective drainage as plain, unit-labelled numbers tied to the next field operation - never a status flag.
+- The seasonal rhythm taught: hold after harvest in wet weather, release before planting and heavy field work.
+- Reversibility and fairness: every change previews, can be undone, and never silently costs a season.
+- Guided Farm: a `Drainage outlet` card in the field drawer, an outlet badge (`Blocked 14 days`), a `Release before planting` suggestion and an Inbox reminder on the release date.
+- Manual: `More tools` -> `Water` -> `Set drainage outlet` / `Block drainage outlet`, plus a field status panel with mode, blocked days, retention and effective drainage.
+- AI cockpit: a `Drainage` timeline of each mode change with the retention seen and the work-window consequence.
+- A gate diagram, a retention gauge in % and mm, a 14-day work-window ribbon, a blocked banner, a no-tile empty state and Records > Water history.
+- Before/while/after feedback, an in-dialog receipt, and the full deal (mode, soil water, trafficability, expected retention, work-window loss) before the confirm press.
+- Tutorial steps, later multi-field and automation layers, specific failure messages, a worker `drainage check` duty and an AI decision explanation.
+- Accessibility: text-plus-icon gate state, % and mm retention, mm/day drainage, keyboard toggle, focus return, reduced motion, filterable field lists, 360 px stacking and clean axe.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Outlet mode and blocked state visible per field | partial | partial | no | `drainage.outletControl/outletBlocked/outletSetDay` ride the field observation (`observe-views.ts:3023-3029`); the Water desk renders only an `outlet blocked` badge (`water-desk.tsx:1160-1164`) |
-| Hold / release / block controls | no | partial | no | `manage_water_ops action:outlet` (`registry/water-operations.ts:281-300`) and `block/unblock` (`:330-370`); no action-catalog entry, only the generic specialist form (`action-catalog.ts:1249-1265`) |
-| Retention shown as a number | no | partial | no | `controlledDrainageRetention` gives 35-60% (`water-operations.ts:764-777`), projected as `drainageRetention` with basis (`observe-views.ts:637-652`, `:804-825`); no component reads it |
-| Effective drainage in mm/day | no | partial | no | `effectiveDrainageCoefficientMmPerDay` (`tile-drainage.ts:185-203`), projected (`observe-views.ts:3014-3022`) and returned by `get_drainage_risk` (`observability.ts:2490-2510`); not rendered |
-| Trafficability / work-window consequence | partial | partial | no | current-day `Field access` chip only when already blocked (`crop-plan.ts:99-109`); `frozen`/`saturated`/`trafficable` reason (`soil.ts:464-474`); no multi-day ribbon and the forecast caps at 7 days (`weather.ts:559-580`) |
-| Preview before blocking | no | no | no | `water` is outside `DRY_RUN_DOMAINS` (`input-schema-fallbacks.ts:333-345`), so no outlet preview exists |
-| Release suggestion or reminder | no | no | no | `suggestions.ts` has no drainage rule; memory commitments can hold a due day (`memory.ts:805-850`) but no game UI exposes them |
-| Blocked banner with `Release` primary | no | no | no | no surface exists; the badge is passive (`water-desk.tsx:1160-1164`) |
-| History and receipt | partial | partial | no | the generic turn receipt shows tool, code, message and details (`journal-panel.tsx:158-216`); no outlet history by field or season |
-| Empty state teaches tile drainage | no | no | no | `No drainage records reported.` (`water-desk.tsx:1146-1149`) |
-| AI drainage timeline | no | no | no | the AI cockpit is a log stream (`AIScreen.tsx:160-213`); grouped traces live only on RunDetail (`RunDetail.tsx:553`) |
+| Outlet state visible per field | partial | partial | partial | Water desk table prints `Outlet` as `blocked`, `free`/`controlled` or `open` per field (`water-desk.tsx:1881-1886`); the field stand card appends `outlet blocked` to its Drainage line (`field-stand-card.tsx:366-380`) |
+| Blocked days | no | no | no | `outletSetDay` is persisted (`tile-drainage.ts:43`) but only appears inside the retention `basis` sentence (`observe-views.ts:753-759`); no blocked-day count anywhere |
+| Retention as a number | partial | partial | no | Water desk `Retention` column as a percent with the basis in a title (`water-desk.tsx:1872-1880`); Field environment board prints `Drainage retained N% - basis` (`field-desk.tsx:1262-1268`); no millimetres and no gauge |
+| Effective drainage | partial | partial | no | `effective` mm/day column, shown only when tile is installed (`water-desk.tsx:1867-1871`); no next-operation tie |
+| Trafficability linked to the hold | partial | partial | no | `trafficable` / `not trafficable` with a title reason in the same table (`water-desk.tsx:1887-1895`) and badges in `field-desk.tsx:1222-1230`; no causal line to the outlet |
+| Hold / release verb | partial | partial | no | `manage_water_ops` actions `outlet` (mode free/controlled), `block`, `unblock` (`water-operations.ts:281-345`); it reaches the dashboard only as an uncovered specialist action (`action-catalog.ts:2674-2704`) |
+| Gate diagram / mode switch | no | no | no | No toggle component reads `outletControl`; the only writer records `outletSetDay` (`water-operations.ts:716-735`) |
+| Preview / what-if season | no | no | no | No preview surface; the dry-run path is the generic tool preview (`action-dialog.tsx:457-539`) |
+| Release-before-planting suggestion | no | no | no | Suggestion engine has no drainage rule (`suggestions.ts:100-451`) |
+| Inbox reminder + `Release now` | no | no | no | Journal has an inbox tab (`journal-panel.tsx:368-478`) but no drainage notice is generated |
+| Blocked banner with primary `Release` | no | no | no | No banner; `outlet blocked` is a destructive badge on a record row (`water-desk.tsx:1923-1927`) |
+| Work-window ribbon (14 days) | partial | no | no | `WorkWindowStrip` draws a crop-year band for perennial windows only (`work-window-strip.tsx:14-69`); no 14-day `Plantable` / `Too wet` / `Frozen` chips |
+| History of mode changes | partial | partial | partial | Journal keeps tool-call entries (`language.ts:440-451`); `manage_water_ops status` lists outlet mode and set day (`water-operations.ts:394-402`); no per-field history card |
+| No-tile empty state + link | partial | partial | no | Table prints `none` in Tile/Outlet (`water-desk.tsx:1862-1886`); no link to install tile |
+| Flood-warning refusal | no | no | no | `setDrainageOutlet` checks only that a field and drainage exist (`water-operations.ts:698-735`) |
+| Reversibility / undo | partial | partial | no | Mode can be set back to `free` and outlets unblocked, but there is no undo affordance or receipt |
+| AI decision reason | no | no | partial | AI timeline lists log lines and tool calls (`AIScreen.tsx:235-289`; `live-output.tsx:158-185`); decision trace groups calls by domain (`decision-trace.ts:173-248`) with no retention or work-window consequence |
 
 Legend: yes = the mode has a working surface today; partial = reachable but missing the decision-critical piece; no = absent.
 
 ## Gaps
 
-- No outlet control in the game UI: `manage_water_ops` has no catalog action, so the only path is the specialist tool list with a two-dozen-field form, and no hint explains `action` or `mode` (`action-catalog.ts:1249-1265`, `hints.ts:3-32`).
-- The engine already publishes the retention story: `drainageRetention` with its basis and enabling tool sits in `infrastructure.derived` (`observe-views.ts:637-652`, `:804-825`), but `water-desk.tsx` reads only `assets` and `winterisation` from the infrastructure desk (`water-desk.tsx:350-376`).
-- The blocked state is a badge without age, mode or consequence: `outletSetDay` is projected (`observe-views.ts:3027-3029`) but never shown, so `Blocked 14 days` cannot be rendered even though the data exists.
-- Nothing pairs retention with trafficability: the `Field access` chip appears only after the field is already blocked (`crop-plan.ts:99-109`), and the field card's stress chips never show nutrients or drainage.
-- No preview or undo: outlet changes are free and reversible in the engine (`water-operations.ts:698-760`) but the form gives no before/after, and the water domain has no dry run (`input-schema-fallbacks.ts:333-345`).
-- No release reminder or suggestion: the seasonal rhythm has no surface, and the tutorial has only plant/tend/harvest/sell/day-7 objectives (`suggestions.ts`, `tutorial.ts:75-106`).
-- The empty state neither teaches what a drained field does nor links to `install_tile` (`water-desk.tsx:1146-1149` vs `field-work.ts:1386-1490`).
-- No glossary entry for `controlled drainage`, `retention` or `outlet` (`glossary.ts` term list), and no plain copy for drainage refusal codes in `language.ts:3-30`.
-- The work-window ribbon cannot be built from today's data: the forecast horizon is capped at 7 days with a rising error scale (`weather.ts:559-580`, `:1719`), and only current-day trafficability is projected.
+- **No outlet decision surface.** The Water desk Drainage card is a read-only table (`water-desk.tsx:1770-1907`); nothing on it opens the outlet action, and the field stand card's `outlet blocked` text (`field-stand-card.tsx:374`) offers no release.
+- **The action is buried.** `manage_water_ops` is not in `DEFINITIONS`, so it appears in the specialist tail (`action-catalog.ts:2674-2704`) next to every other uncovered tool, with an `action` field the player must set to `outlet`, `block` or `unblock` by hand.
+- **No preview of consequence.** The engine exposes retention (35% at set day, +1%/day to 60%), effective drainage derate (`tile-drainage.ts:8-18`, `185-203`) and a 25% flow floor while blocked (`tile-drainage.ts:192`), but the dialog shows no before -> after retention, no soil-water rise, no work-window loss.
+- **No rhythm.** There is no post-harvest hold nudge, no pre-planting release nudge and no Inbox reminder; the suggestion list is harvested/planted/feed/weather/pest only (`suggestions.ts:116-198`).
+- **No work-window read per field.** `WorkWindowStrip` needs a start/end-day spec (`work-window-strip.tsx:31-37`) and is used for perennial windows; tile drainage has no 14-day chip ribbon.
+- **Blocked is not explained.** The badge says `outlet blocked` (`water-desk.tsx:1925`) without the benefit (less runoff, nutrient retention) or the risk (wetter ground, tighter window); the glossary `retention` entry teaches the concept but is not linked from the card (`glossary.ts:538-543`).
+- **Unknown vs zero.** The table prints `Not published` for missing values (`water-desk.tsx:1853-1894`), which is honest, but a field with no tile and a field with an unmeasured outlet read alike in the Outlet column (`none` / `open`).
+- **No field picker by name.** The specialist form lists raw field ids from `context.fields` (`entity-options.ts:176`); the prompt's "picker by name showing its outlet badge" does not exist.
+- **No worker duty or automation.** The crew panel has no `drainage check` duty and the automation catalog has no outlet release rule.
+- **Manual's tool form hides the mode enum meaning.** `action` arrives as a schema string; nothing maps `free`/`controlled` to `Open gate`/`Hold water`.
+- **AI cockpit cannot show the reason.** Trace entries carry tool names and error codes (`decision-trace.ts:192-217`), not the retention the model saw or the window it traded against.
 
 ## Proposed UX
 
-- **Water & Energy desk > Drainage group:** each tile-drained field becomes one row - field id, gate icon (open/closed), mode word (`Free` or `Controlled`), `Blocked 14 days`, retention `62%`, effective drainage `4.5 mm/day` and a trafficability chip. Ditch/culvert asset condition rows stay below in a collapsed `Assets` subsection.
-- **Outlet card (one layer down):** a small gate diagram, two large segmented options `Open gate` / `Hold water` (not a checkbox), `Retention 0% -> 62%`, `Effective drainage 12 -> 4.5 mm/day` with units, `Blocked since Day 12`, and one consequence sentence: `Field work needs the gate open for 3 dry days.`
-- **Retention gauge:** a labelled bar in percent with millimetres of retained water underneath, captioned `Protects: runoff and nutrient loss` and `Costs: trafficability and work windows`. Two captions, never colour alone.
-- **Work-window strip:** seven honest day chips (`Plantable`, `Too wet`, `Frozen`) with a `Forecast` label and confidence note, plus `7 days shown - forecast limit` when the plan wants 14. While blocked, chips recompute from projected soil water and the field's own `saturated` reason.
-- **Blocked banner on the field card:** `River Bottom 80 - outlet blocked 14 days` with `Release` as the primary button and `What it is holding` linking to the gauge.
-- **What-if sheet:** block-day and release-day steppers, then `Retention +X%`, `Work days lost: N`, `Yield risk: low/medium/high` and the blowout warning - all labelled estimates with the basis line.
-- **Release receipt:** `Held 62% for 21 days - avoided ~34 mm runoff and ~X kg N`, with the gauge dropping and the ribbon reopening; settled engine values only, with `Skip` to show the final numbers.
-- **Release reminder:** a chip on the outlet card (`Release by Day 108 to plant corn`) that writes an Inbox commitment with `Release now`, `Snooze 3 days` and `Why this date?`.
-- **Empty state:** `No tile-drained fields yet. Tile drainage moves excess water off a field. Install tile drainage` with an action link, not a dead sentence.
-- **Manual:** keep the full `manage_water_ops` form, and add a read-only `Outlet status` panel above it that mirrors the card so each JSON field has meaning.
-- **AI cockpit:** a `Drainage` row in the run summary listing each outlet change (`Day 112 - blocked`, `Day 108 - released`), the retention the model saw and the work window it traded against, sourced from transcript tool entries.
+- **`Drainage outlet` card (Water desk, per field, collapsible):** a small gate glyph (open / closed), a two-state switch labelled `Hold water` / `Open gate`, `Retention 35% -> 60%` as a gauge in % and mm, `Effective drainage 12 -> 7.2 mm/day`, `Blocked since day 12`, and one consequence line: `Field work needs the gate open for 3 dry days`.
+- **Field card badge:** while blocked, `💧 Blocked 14 days` (text, not colour) sits beside the trafficability badge and opens the outlet card; the field stand card's Drainage line keeps `outlet blocked` as its short form (`field-stand-card.tsx:374`).
+- **Retention gauge:** a labelled bar with percent and retained millimetres, captioned `Protects: downstream runoff · Costs: trafficability`.
+- **Work-window ribbon:** 14 day chips `Plantable`, `Too wet`, `Frozen`, derived from trafficability and the outlet mode, with the blocked state visibly narrowing the green stretch.
+- **Primary flow:** the field card shows `Wet: 34 mm available · Outlet: open` -> `Hold water` -> the confirm step shows current mode, soil water, trafficability now, expected retention and the next window loss -> confirm -> the badge flips and a receipt lists field, mode before -> after, retained estimate, day and `Hold another field` / `Done`.
+- **Release path:** a `Release before planting` suggestion and an Inbox reminder with `Release now`; the blocked banner keeps `Release` as the primary button, and the release receipt shows avoided runoff and nutrient loss.
+- **`What if?` preview:** block-day and release-day pickers bounded to the season (default today), showing retention gain, trafficability loss and window loss; estimates labelled `estimate from today's soil profile and weather`.
+- **Empty state:** `No tile system on this field` plus a `Tile drainage` action link; `No drainage records reported` stays as the desk-level empty state (`water-desk.tsx:1909-1912`).
+- **Records > Water:** outlet history by field and season with mode, set day, retention at each change and who changed it (player, worker, automation, model).
+- **Manual:** a `Set drainage outlet` form with a field picker (name + gate state), a mode picker reading `Open gate` / `Hold water`, and a `Block outlet` toggle; the mode enum never surfaces as `free`/`controlled` raw.
+- **Crew:** a `Drainage check` duty in the crew panel; the daily plan lists the outlet fields on its route.
+- **Automation:** one rule template `Release the outlet 7 days before the next planting window` with edit/approve.
+- **AI cockpit:** a `Drainage` group in the decision trace listing each mode change, the retention at the time, and the work-window consequence, with a `why` column fed by the model's recorded reason if any.
 
 ## Data and server needs
 
-- Type and surface `infrastructure.derived.drainageRetention` (fraction, basis, enabling tool) in the Water desk view; it is already in the observation (`observe-views.ts:637-652`, `:804-825`).
-- Add `outletControl`, `outletBlocked`, `outletSetDay`, `blockedDays`, `effectiveDrainageMmPerDay` and `retentionPct` to a typed field-drainage view; most already ride `fields` (`observe-views.ts:3014-3029`).
-- Project a short work-window series per field (day, status `plantable|too wet|frozen`) or state explicitly that only a 7-day forecast exists; the engine assesses one day at a time (`work-windows.ts:189-230`).
-- Include `dry_run` for the water domain, or a dedicated outlet preview, so `What if?` is honest (`input-schema-fallbacks.ts:333-345`).
-- Add outlet mode changes to the named deadline/reminder list with a `releaseByDay` so the Inbox can act (`observe-alerts.ts:503-1030`).
-- Add catalog actions `drainage-outlet-set` and `drainage-outlet-block` with `field_id`, `mode` and `action` prefilled so the ActionDialog renders a real form (`water-operations.ts:34-54`).
+- Publish `outletSetDay`, `outletBlockedDays`, `outletModeWord` and `retentionMm` beside the existing `outletControl`, `outletBlocked`, `effectiveDrainageMmPerDay` and `drainageRetention.basis` field slice (`observe-views.ts:3630-3649`, `746-761`; `observe.ts:1239-1242`).
+- Type the field row: `TurnContext.fields` is `readonly unknown[]` (`protocol.ts:4214`) passed straight through (`observation.ts:5142`), so every desk re-guesses key names; a `FieldView` with the drainage keys would stop the Water desk, field desk and stand card drifting.
+- Add a per-field 14-day work-window projection (plant/harvest eligibility by day) or expose the existing window gate reason (`trafficabilityReason`, closed windows in `field-work.ts:682-690`) as day chips.
+- Add a drainage notice to the inbox feed when a field is blocked and a planting window is near, with an action ref for `manage_water_ops unblock`.
+- Add outlet prefill options in `entity-options.ts` (field label with gate state) and an `outletMode` option list (`Open gate`, `Hold water`) so the specialist form stops asking for raw modes.
+- If the prompt's flood refusal is wanted, `setDrainageOutlet` must check the flood warning in the engine (`water-operations.ts:698-735`); the UI can only show the refusal once it exists.
+- Expose whether the outlet serves a field or a drainage system; today it is strictly per `FieldDrainage` (`tile-drainage.ts:28-67`).
 
 ## Accessibility
 
-- Gate state is text plus icon (`Open`, `Blocked`), never colour alone; the blocked badge always carries the day count.
-- Retention appears as percent and millimetres, drainage as mm/day; both follow the player's unit setting.
-- The two-state control is a real radio group or segmented control with arrow-key movement and a visible focus ring; the confirm sheet traps focus and returns it to the outlet card.
-- The work-window chips are a labelled list (`aria-label="Work window for River Bottom 80"`) with status words, not just tint.
-- Reduced motion: the gauge jumps to the new value with a one-frame highlight; no water-level animation is required for meaning.
-- The blocked banner is announced politely once (`aria-live="polite"`), never assertively on every turn.
+- Gate state is text plus icon: `Open gate` / `Hold water (blocked since day 12)`, never colour alone; the switch has an accessible name matching its visible label.
+- Retention carries `%` and `mm`, effective drainage `mm/day`, blocked days `days`; units follow the player's setting, and an unpublished value reads `not measured`, never `0`.
+- The mode switch is a real toggle reachable by Tab, toggled by Space/Enter, ring visible; the outlet dialog traps focus and returns it to the field card on close (`useFocusTrap` in `action-dialog.tsx:137`).
+- Reduced motion: gauge and gate changes snap to final values; no meaning is carried by water animation.
+- Long field lists filter by name and sort by blocked days; the Water desk table is already scrollable (`water-desk.tsx:1774`).
+- At 360 px the card, gauge, chips and preview stack in one column with no horizontal overflow, and the switch and `Release` keep 44 px targets.
+- Axe clean with the outlet dialog open; the retention bar is a `role="img"` with the full sentence as its label.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows a drained field sheds water and that machines need trafficable ground.
-- **Likely misconception:** `blocked` means `protected`. The card must put retention and trafficability side by side and say the field is wetter, not safer.
-- **First success:** block the outlet after harvest, advance a phase, and watch retention rise while the work-window chips tighten.
-- **Teaching order:** read the outlet badge -> hold water -> watch the gauge and the trafficability warning -> release before planting -> read the release receipt.
-- **Safe practice:** the `What if?` sheet lets a block/release pair be previewed before the first real change, and outlet changes are free and reversible.
+- **Prerequisites:** the student knows a tile-drained field sheds water and that planting needs trafficable ground; the glossary already defines `retention` and `trafficable` (`glossary.ts:72`, `538-543`).
+- **Likely misconception:** blocking the outlet protects the field. The card must show retention and trafficability side by side, and never call a wet field `protected`.
+- **First success:** block the outlet after harvest and watch retention climb from 35% while the work-window ribbon tightens.
+- **Teaching order:** read the outlet badge, hold water, watch retention and trafficability, release before planting, read the release receipt.
+- **Safe practice:** the `What if?` preview of block and release days before the first real change, on a field with no crop at risk.
 
 ## Usability risks
 
-- **Leaving the outlet blocked into the planting window** - prevention: the reminder chip and Inbox commitment with a date; recovery: the blocked banner keeps `Release` primary and shows the days left.
-- **Reading `Blocked` as `Protected`** - prevention: paired retention/trafficability captions and a warning when the field crosses the trafficability limit; recovery: the warning names the limit and the next dry window.
-- **Trust risk: treating the retention number as exact** - prevention: label it an engine estimate with its basis string; recovery: the release receipt shows the settled avoided loss beside the estimate.
+- **Leaving the outlet blocked into the planting window** - prevention: `Release before planting` suggestion and an Inbox reminder with `Release now`; recovery: the blocked banner keeps `Release` primary.
+- **Reading `Blocked` as `Protected`** - prevention: badge and card state the benefit (less runoff) and the risk (too wet to work); recovery: the trafficability warning names the limit and the next dry window.
+- **A retention estimate read as a promise** - prevention: the preview labels retention as an estimate from the soil profile and weather, and the gauge switches to measured after nights pass; recovery: the card explains which night drained it.
+- **A missing sensor reading treated as dry** - prevention: an unpublished value reads `not measured`, and the trafficability line says when it is unknown; recovery: the card offers a manual field check before the gate is blocked.
+- **Blocking during a flood warning** - prevention: once the engine refuses it, the dialog explains why; recovery: retry after the warning clears.
 
 ## Emotional experience and pacing
 
-- **Before:** curiosity after harvest - the field is wet, the season is done, and the gate is a small piece of control.
-- **During:** quiet stewardship; a nightly step on the gauge and a ribbon that narrows is enough tension.
-- **After:** a small earned decision when the gate opens in time and the field stays workable.
-- **Peak and ending:** the release receipt with avoided runoff and nutrient loss is the peak; the reopened ribbon is the ending. Remove the feeling that the outlet is an unexplained switch.
+- **Before:** curiosity after harvest - the field is wet and the season is done.
+- **During:** quiet stewardship as retention rises night by night and the ribbon narrows.
+- **After:** a small, earned decision when the gate opens in time for planting.
+- **Peak and ending:** the release receipt with avoided runoff and nutrient loss is the peak; the reopened work-window ribbon is the ending.
 
 ## Juice and feedback moments
 
-- **Outlet blocked** (level 1): the badge flips to `Blocked 1 day` and the gate diagram swings closed; reduced motion: instant diagram; sound: none.
-- **Retention climbs** (level 2): the bar steps up in percent and millimetres each night, with the retained-mm caption; reduced motion: value updates without the fill; sound: none.
-- **Trafficability warning** (level 1, decision surface): the chip becomes a worded warning beside the ribbon; reduced motion: same; sound: none.
-- **Release receipt** (level 3, milestone): the gauge drops, the ribbon reopens and the avoided-loss line settles; reduced motion: final values with a highlight; sound: none.
+- **Outlet blocked** (level 1): the badge flips to `Blocked 14 days` and the gate glyph closes; reduced motion: instant glyph; sound: none.
+- **Retention climbs** (level 2): the bar steps nightly in percent and millimetres; reduced motion: value updates without the fill; sound: none.
+- **Release receipt** (level 3, milestone): the gauge drops, the ribbon reopens and the avoided-loss line counts up to its settled value; reduced motion: final values with a highlight; sound: none.
 
 ## Open questions
 
-- Should percent or millimetres be the gauge headline, or should the card lead with the consequence and keep both as detail?
-- How many dry days must a student see before `there is time to plant` feels believable?
-- Is one outlet per field the right model, or should a whole drainage system share one gate - and does that change what the badge means?
+- Should retention be led by percent, millimetres, or both, for a student who has never seen a water table?
+- How many dry days does the ribbon need before planting feels believable rather than punitive?
+- Is the outlet the right unit, or should one gate serve a whole drainage system (the engine is per field today)?
 
 ## Acceptance criteria
 
@@ -130,27 +141,16 @@ Legend: yes = the mode has a working surface today; partial = reachable but miss
 - [ ] The player can set a release reminder and act on it from the Inbox.
 - [ ] Rejections are specific and non-destructive; nothing changes on a failed action.
 - [ ] Every change appears in the journal and can be inspected later.
+- [ ] The AI cockpit shows the model's outlet decisions and their stated reason.
+- [ ] No raw tool name, mode code or field id appears on the outlet surface; the field is chosen by name and the mode reads `Open gate` or `Hold water`.
+- [ ] Retention, effective drainage and blocked days are unit-labelled (mm, mm/day, days) and follow the unit setting; retention is labelled an estimate until measured.
+- [ ] The confirm step shows current mode, soil water and trafficability beside expected retention and work-window loss, and a block or release ends in a receipt with the mode before -> after.
+- [ ] An unmeasured soil-moisture reading renders as `not measured`, not 0 mm, and a test names that behaviour.
+- [ ] At 360 px the outlet card and preview have no horizontal overflow and axe reports no serious/critical violations with the dialog open.
 
 ## Core dependencies (out of scope)
 
-- The retention curve, drainage coefficient and blowout probability are engine-owned (`water-operations.ts:764-777`, `tile-drainage.ts:185-203`, `:469-500`); the UI shows their outcomes.
-- Multi-day work-window projection is engine work; the UI cannot promise 14 days from a 7-day forecast (`weather.ts:559-580`).
-- Whether an outlet is per field or per drainage system is an engine data-model decision.
-- Tile installation design (spacing, depth, cost per acre) belongs to the tile-drainage feature (`field-work.ts:1386-1490`).
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-09-automation-infrastructure-energy.md`):
-  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: power & backup card, automation asset cards, nightly log, infrastructure watch, energy site card, rule-bound state.
-- **Still open** (this report's own Gaps):
-  - No outlet control in the game UI: `manage_water_ops` has no catalog action, so the only path is the specialist tool list with a two-dozen-field form, and no hint explains `action` or `mode` (`action-catalog.ts:1249-1265`, `hints.ts:3-32`). - still open
-  - The engine already publishes the retention story: `drainageRetention` with its basis and enabling tool sits in `infrastructure.derived` (`observe-views.ts:637-652`, `:804-825`), but `water-desk.tsx` reads only `assets` and `winterisation` from the infrastructure desk (`water-desk.tsx:350-376`). - still open
-  - The blocked state is a badge without age, mode or consequence: `outletSetDay` is projected (`observe-views.ts:3027-3029`) but never shown, so `Blocked 14 days` cannot be rendered even though the data exists. - still open
-  - Nothing pairs retention with trafficability: the `Field access` chip appears only after the field is already blocked (`crop-plan.ts:99-109`), and the field card's stress chips never show nutrients or drainage. - still open
-  - No preview or undo: outlet changes are free and reversible in the engine (`water-operations.ts:698-760`) but the form gives no before/after, and the water domain has no dry run (`input-schema-fallbacks.ts:333-345`). - still open
-  - No release reminder or suggestion: the seasonal rhythm has no surface, and the tutorial has only plant/tend/harvest/sell/day-7 objectives (`suggestions.ts`, `tutorial.ts:75-106`). - still open
-  - The empty state neither teaches what a drained field does nor links to `install_tile` (`water-desk.tsx:1146-1149` vs `field-work.ts:1386-1490`). - still open
-  - No glossary entry for `controlled drainage`, `retention` or `outlet` (`glossary.ts` term list), and no plain copy for drainage refusal codes in `language.ts:3-30`. - still open
-  - The work-window ribbon cannot be built from today's data: the forecast horizon is capped at 7 days with a rising error scale (`weather.ts:559-580`, `:1719`), and only current-day trafficability is projected. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- The drainage coefficient maths, controlled-drainage retention formula, blowout probability and the work-window and yield effects are engine-owned (`tile-drainage.ts:185-203`; `water-operations.ts:764-777`); this report only asks that their outcomes be visible, explainable and honest.
+- Tile system design (spacing, depth, cost per acre) belongs to the tile drainage feature (`tile-drainage.ts:20-25`, `69-70`).
+- Whether the outlet is blocked per field or per drainage system is an engine data-model decision (`tile-drainage.ts:28-67`).
+- A flood-warning refusal must be added in the engine before the UI can promise it (`water-operations.ts:698-761`).

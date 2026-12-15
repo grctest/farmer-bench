@@ -580,12 +580,9 @@ export function performSpeciesChore(
 }
 
 /**
- * Freshness-backed guardian-walk efficacy for one dog herd.
- * Purpose: consumed by the Night predation risk product for every herd that
- * references this dog through `guardianHerdIds`, so a dead, ill, stale-walked
- * or badly sited dog cannot keep a deterrence it no longer earns.
- * Owner: species husbandry; Sync: the 0.55 ceiling and 30-day freshness window
- * must match the published guardian profile and the assignment gate.
+ * Freshness-backed guardian-walk efficacy for one dog herd, so a dead, ill,
+ * stale-walked or badly sited dog cannot keep a deterrence it no longer earns. The
+ * 0.55 ceiling and 30-day window must match the guardian profile.
  */
 export function guardianWalkReduction(
   herd: HerdState,
@@ -608,12 +605,9 @@ export function guardianWalkReduction(
     Math.min(1, ((herd.healthPct ?? 100) - GUARDIAN_MIN_HEALTH_PCT) / 30),
   );
   if (headFactor === 0 || healthFactor === 0) return 0;
-  // Persisted yard siting is authoritative for working animals: an unsecured,
-  // unshaded or waterless yard fails closed instead of assuming an ideal post.
-  // The water flag additionally derives from live care: a purchase-time flag
-  // goes stale, so deterrence needs a topped reserve plus a water-care stamp
-  // within the published window (or a paid yard-watering chore, which writes
-  // both). Legacy herds without any siting keep their prior behavior.
+  // Persisted yard siting is authoritative for working animals: an unsecured, unshaded or waterless yard fails closed.
+  // The water flag derives from live care (a purchase-time flag goes stale): deterrence needs a topped reserve plus a water-care stamp in the published window (or a paid yard-watering chore).
+  // Legacy herds without siting keep their prior behavior.
   const siting = herd.yardSiting;
   if (siting !== undefined) {
     if (!siting.secured || !siting.sheltered) return 0;
@@ -1073,15 +1067,10 @@ export function advanceSpeciesChoresNight(
 
 /* ---------------- Herd fire/spill incident seam (explicit persisted damage only) ----------------
  *
- * Engine-owned damage/contamination for broiler/layer/sheep plus swine, dog
- * and apiary-facing herds. The seam is explicit: `registerHerdIncident`
- * persists a caller- or seed-derived severity, and the Night pass consumes it
- * into health/condition/feed reserves with a bounded residual history. Never
- * infer an incident from manure accrual, litter decay, grazePaddock output,
- * mineral ticks, predation events or a smoke index — those paths stay silent.
- * Fish ponds use the spill-containment helper below, which follows the
- * `POND_TREAT_COST_CENTS` convention in animal-enterprises without importing
- * it (engine-cycle free); animal-enterprises itself is untouched.
+ * Engine-owned damage: `registerHerdIncident` persists severity and Night
+ * consumes it into health/condition/feed with bounded history. Never infer an
+ * incident from manure, litter decay, graze output, mineral ticks, predation
+ * or smoke index. Fish ponds use the spill-containment helper below.
  */
 
 /** One persisted herd fire/spill incident. */

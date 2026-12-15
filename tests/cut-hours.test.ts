@@ -145,7 +145,13 @@ describe('flower-cut booked-hours authority', () => {
 
   test('lot value and cut hours read the same booked-hours posting', () => {
     const state = flowerState(1);
-    const key = flowerCutPostingKey('cut_flowers', state.clock.yearIndex, 1);
+    const fieldId = state.fields[0]?.id ?? '';
+    const key = flowerCutPostingKey(
+      'cut_flowers',
+      state.clock.yearIndex,
+      1,
+      fieldId,
+    );
     const fresh = harvest(state);
     const freshLot = fresh.inventory.find((item) => item.id === 'FL-WO-CUT-1');
     expect(flowerCutLabourPosting(fresh, key)?.hours).toBe(

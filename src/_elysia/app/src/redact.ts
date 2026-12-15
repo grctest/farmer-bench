@@ -53,6 +53,7 @@ export function configView(
       ollama: settings.ollamaBaseUrl.length > 0,
     },
     ollamaBaseUrl: settings.ollamaBaseUrl,
+    opencodeBaseUrl: settings.opencodeBaseUrl,
     maxParallelRuns: settings.maxParallelRuns,
     observability: settings.observability ?? null,
     perturbation: settings.perturbation ?? null,
@@ -161,6 +162,9 @@ export function runListItem(input: {
       : {
           seasonId: record.seasonId,
           outcome: record.score.outcome,
+          ...(record.failureClass === undefined
+            ? {}
+            : { failureClass: record.failureClass }),
           navCents: record.score.terminal.total,
           navBasis: record.score.outcome === 'completed' ? 'holding' : 'forced',
           profitable: record.score.profitable,
@@ -194,10 +198,21 @@ export function seasonAttemptView(attempt: AttemptManifest): SeasonAttemptView {
     navBasis: attempt.navBasis,
     excludedFromRanking: attempt.excludedFromRanking,
     stateHash: attempt.stateHash,
+    sessionSpanDays: attempt.modelSettings?.sessionSpanDays ?? 1,
     ...(attempt.simulatedDays === undefined
       ? {}
       : { simulatedDays: attempt.simulatedDays }),
   };
+}
+
+/** One span shared by every attempt, or undefined when attempts disagree. */
+export function sharedSessionSpanDays(
+  attempts: readonly AttemptManifest[],
+): number | undefined {
+  const spans = new Set(
+    attempts.map((attempt) => attempt.modelSettings?.sessionSpanDays ?? 1),
+  );
+  return spans.size === 1 ? [...spans][0] : undefined;
 }
 
 export function seasonListItem(input: {
@@ -228,11 +243,13 @@ export function seasonListItem(input: {
 export function leaderboardView(
   seasonId: string,
   leaderboard: Leaderboard,
+  sessionSpanDays?: number,
 ): LeaderboardView {
   return {
     available: true,
     seasonId,
     ...(leaderboard.basis === undefined ? {} : { basis: leaderboard.basis }),
+    ...(sessionSpanDays === undefined ? {} : { sessionSpanDays }),
     entries: leaderboard.entries.map((entry) => ({
       rank: entry.rank,
       provider: entry.provider,

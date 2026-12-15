@@ -40,6 +40,10 @@ The student feels like a farmer with one phone call to make before the elevator 
 | Check freshness | Report header | none | Days remaining before the report is stale |
 | Review the outcome | Marketing journal | Sale | Did the advice beat selling at request time? |
 
+- **Request controls:** topic is a picker of the questions the desk can answer, commodity is a picker of the lots you hold, and the request button states the exact cost ("$500 and 0.25 owner-hours, report tomorrow") so no number is hidden behind a generic "Request".
+- **Pickers over ids:** lots, commodities and channels are chosen by name and quantity; a lot id appears only beside the product in a hover title.
+- **Prices and bands:** every price is dollars per unit with cents ("$4.52/bu"); the confidence band is written as words plus a range, never a lone percentage.
+
 ## Screens and panels
 
 - **Advisors comparison tray.** Three cards side by side: Market analyst ($500, 1-day wait, 3-day useful window, usually right), Extension bulletin (free, slow, solid), Neighbour coffee (free, fast-ish, noisy). A "no conflict of interest" badge sits on the analyst card.
@@ -58,6 +62,8 @@ The student feels like a farmer with one phone call to make before the elevator 
 - A stale report cannot be applied; the UI asks for a fresh request instead.
 - If a recommendation cannot change a settlement in the current build, the report says "information only in this season" rather than offering a fake button.
 - The outcome review compares the advice with simply selling at request time, so the student can judge the fee.
+- **Report receipt:** a delivered report opens as its own page with a "Fee charged: $500" line, the confidence band, the freshness date and the pinned recommendation, so the spend and the read are seen together.
+- **Deal before commitment:** the request dialog shows the fee, the owner-hours, the one-day lag and the freshness window expiring on a dated chip before the player confirms.
 
 ## Progression and unlocks
 
@@ -86,6 +92,9 @@ The student feels like a farmer with one phone call to make before the elevator 
 - Confidence bands are described in words ("likely between $4.20 and $4.85") as well as drawn.
 - Freshness uses text and date, not color alone.
 - All prices show cents and the unit; charts have table alternatives.
+- The comparison tray and request dialog are keyboard navigable: arrow keys move between source cards in order, focus starts on the topic picker, Escape closes and returns focus to the tray.
+- At 360 px the three advisor cards, the report brief and the marketing dialog stack in one column with no horizontal overflow; the "Request" and "Apply to sale" buttons are 44 px targets.
+- Axe reports no serious or critical violations with the report reader and marketing dialog open; the freshness chip's accessible name includes the exact date and the word "stale" when red.
 
 ## Player mental model and learnability
 
@@ -100,6 +109,8 @@ The student feels like a farmer with one phone call to make before the elevator 
 - **Buying advice without noticing the fee or owner-hours** - prevention: the request button states "$500 and 0.25 owner-hours, report tomorrow"; recovery: the pending card can be cancelled before delivery.
 - **Applying a stale report** - prevention: the freshness chip turns red with the exact date; recovery: apply buttons disable and offer "request a fresh read".
 - **Treating a recommendation as a guarantee** - prevention: every headline carries a confidence band and a "what this does not guarantee" footer; recovery: the journal places the forecast beside the price at sale.
+- **A price with no unit read as dollars** - prevention: every price carries its per-unit label and cents; recovery: the marketing dialog repeats the unit beside the quantity.
+- **The stale state hidden behind a red dot** - prevention: the freshness chip says the word "stale" and the date, and apply buttons disable with "request a fresh read"; recovery: one click re-requests with the fee restated.
 
 ## Emotional experience and pacing
 
@@ -130,6 +141,11 @@ The student feels like a farmer with one phone call to make before the elevator 
 - [ ] The marketing journal shows whether the advice beat the price at request time.
 - [ ] Buyer reputation explains what it changes.
 - [ ] Every irreversible action has a preview and a confirmation.
+- [ ] No raw tool name, report id or JSON appears on the desk; lots and sources have human names.
+- [ ] The request control states the fee and owner-hours in its own label, not in a tooltip.
+- [ ] Every price shows cents and a per-unit label, and the confidence band is words plus a range.
+- [ ] The report arrives with the fee line and the freshness date together, and a stale report cannot be applied.
+- [ ] A 360 px render of the report reader has no horizontal overflow, and axe reports no serious or critical violations.
 
 ## Core dependencies (out of scope)
 

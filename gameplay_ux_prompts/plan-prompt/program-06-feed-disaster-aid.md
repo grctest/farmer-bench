@@ -43,6 +43,8 @@
 | View pool | Program page | None | Pool remaining and the claims counted against it |
 | View payment receipt | Ledger / tracker | None | Rate, amount, pool after, NAV effect |
 
+- The claim form's event picker lists only live, unclaimed events with kind and loss day (never an event id), the loss summary and estimated payment are read-only text with units ("$ per head", acres, $), and the only inputs are document attachments and the final confirm - there is no amount field to type into.
+
 ## Screens and panels
 
 - **Notice card:** event name and kind, loss day, "30-day notice window" countdown, affected feed summary, and a primary "Start claim" button.
@@ -60,6 +62,8 @@
 - **On payment:** an other-income ledger line, a receipt, and a NAV delta; the notice is marked paid.
 - **Warnings:** no qualifying event, notice window closed, missing document, duplicate claim (`ALREADY_FILED`), pool exhausted, recovery cap reached.
 - **Never:** an editable amount field. The player can influence eligibility by documenting a real loss, not by typing a number.
+- **The deal before the trigger:** the review step restates the event, loss day, acres from state, documents attached, the state-calculated estimate and the pool remaining in one block before the final confirm, with the estimate labelled "calculated by the program".
+- **In-dialog receipt:** filing ends in a receipt stage with the claim reference, the 45-day due date and "View tracker" / "Done"; the payment receipt repeats rate × eligible amount, pool after and the NAV delta and stays until dismissed.
 
 ## Progression and unlocks
 
@@ -93,6 +97,8 @@
 - Document upload rows are keyboard operable and announce their status.
 - Errors are tied to the document or field that caused them.
 - Reduced motion stops the countdown pulse; the number remains.
+- The notice card is one Tab path: event summary -> countdown -> "Start claim"; the claim form then walks event -> each document row -> confirm, document rows are labelled buttons that announce attached/rejected, and Escape closes with a discard guard and focus returned to the notice card.
+- At 360 px the tracker, pool bar and document rows stack with no horizontal overflow, rows and buttons are 44 px, and axe is clean on the notice, the claim form and the receipt; visible labels and accessible names match ("File feed-loss claim", "View pool").
 
 ## Player mental model and learnability
 
@@ -108,6 +114,8 @@
 - **Filing twice for the same event** - prevention: the event picker excludes events already claimed; recovery: `ALREADY_FILED` with a link to the existing claim.
 - **Expecting cash on filing day** - prevention: the tracker shows the 45-day lag and the journal entry is a receivable, not cash; recovery: the exact due day on the tracker.
 - **Pool exhaustion as a surprise** - prevention: the pool bar is visible before filing; recovery: a capped or unpaid explanation with the pool figures.
+- **A missing document id or a rejected row with no reason** - prevention: each row names the document in plain words, its source and the rejection reason; recovery: "get it" opens the source and the row keeps its status.
+- **A pending payment read as already paid, or a missing estimate read as $0** - prevention: the tracker distinguishes "pending, due day 143" from "paid", and an uncalculated estimate says "not yet calculated" rather than $0; recovery: the tracker explains the 45-day lag and the exact due day.
 
 ## Emotional experience and pacing
 
@@ -139,6 +147,11 @@
 - [ ] One payment posts as other income, survives the year boundary and appears in the journal/NAV.
 - [ ] Every rejection has a specific reason and a next valid action.
 - [ ] Past claims remain inspectable after the event ends.
+- [ ] No raw tool name, JSON, event id or rejection code appears on a player surface; `ALREADY_FILED` reads as "already filed on day 95 - pending".
+- [ ] The review step shows the event, loss day, acres, documents, calculated estimate and pool remaining before the final confirm.
+- [ ] Filing and payment each end in a receipt stage with a next step, in one shell with the notice and tracker.
+- [ ] The tracker distinguishes pending from paid and an uncalculated estimate reads "not yet calculated", never $0.
+- [ ] At 360 px the claim form has no horizontal overflow, targets are 44 px, axe is clean, and a test names the duplicate-claim path.
 
 ## Core dependencies (out of scope)
 

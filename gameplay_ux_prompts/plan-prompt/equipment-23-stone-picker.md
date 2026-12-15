@@ -41,6 +41,8 @@ The field is stony and the potato crop is coming. You walk the ground, judge whe
 | Winter lay-up | Picker card > Winter | Confirm | Fee posts; unavailable until reactivated |
 | Sell / auction | Holdings > Picker | Private or auction | Proceeds or receivable |
 
+- The field picker leads with the survey verdict and the hours estimate; depth and screen controls appear only if exposed, bounded with defaults; the operator is a picker.
+
 ## Screens and panels
 
 - **Stone Picking Planner:** field picker with stone class, crop tolerance, acres and an hours estimate; depth/screen controls; preview of stone removed, dockage gain, fuel, hours and cost.
@@ -57,6 +59,8 @@ The field is stony and the potato crop is coming. You walk the ground, judge whe
 - **Below ceiling:** "The crop can tolerate this stone load - this pass would cost more than it saves." The player may still force it, and the result is honestly small.
 - **Slow pass:** the hours estimate is prominent; the queue shows what else slips.
 - **Wear and stone load:** a worn picker on very stony ground shows lower throughput and higher wear in the preview.
+- **The deal before the trigger:** the preview shows acres, hours, litres, dollars, stone removed and the expected dockage gain beside the above/below-ceiling verdict, so the 3 ac/h cost is weighed against the saving before confirm.
+- **In-dialog receipt:** the result stage seals the pass and keeps the settled acres, hours, fuel, cost and the before/after stone load and dockage forecast with "Pick another field" and "Done".
 
 ## Progression and unlocks
 
@@ -86,6 +90,8 @@ The field is stony and the potato crop is coming. You walk the ground, judge whe
 - Warning states use icon + text.
 - Reduced motion removes map animation.
 - Units shown (ac, ac/h, h, L, hp, m, t); money with separators.
+- At 360 px the survey card, tolerance line and preview stack with no horizontal overflow, targets are 44 px, and axe is clean with the planner open.
+- The survey verdict is exposed as text ("Above tolerance: picking pays"), and "Pick stones" matches its visible label.
 
 ## Player mental model and learnability
 
@@ -101,6 +107,9 @@ The field is stony and the potato crop is coming. You walk the ground, judge whe
 - **Underestimating the time cost** - prevention: the hours estimate and "3 ac/h - 14 h for this field" are prominent, with what else slips; recovery: the queue shows the schedule impact.
 - **Expecting a quality gain the engine does not model** - prevention: the dockage link is the only promise; a bruise/blight-quality effect appears only if persisted stone state is consumed; recovery: the harvest report is the truth.
 - **Trusting a field with no survey as clean** - prevention: "no stone survey" is shown rather than an implied clean field; recovery: survey before planning.
+- **A field greyed out with no reason** - prevention: disabled fields say why ("no survey", "too wet", "frozen"); recovery: the row names the survey or wait action.
+- **Reading the dockage gain as guaranteed** - prevention: it is labelled an estimate next to the settled post-pass log; recovery: the harvest report reconciles it.
+- **The hours estimate hidden below the fold at 360 px** - prevention: the slow-pass notice stays pinned above the primary button with no horizontal overflow; recovery: the queue shows the schedule impact.
 
 ## Emotional experience and pacing
 
@@ -132,6 +141,11 @@ The field is stony and the potato crop is coming. You walk the ground, judge whe
 - [ ] Fuel, hours, condition and cash change exactly once.
 - [ ] The picking log persists and is inspectable.
 - [ ] Retrying a rejected pass does not double-charge or double-pick.
+- [ ] No raw tool name, JSON or id appears on the picking surface; the field is chosen by name with its survey verdict.
+- [ ] A field below the stone ceiling is warned with the cost comparison, and a forced pass reports an honestly small result.
+- [ ] "No stone survey" is shown instead of an implied clean field.
+- [ ] The 3 ac/h hours estimate and the deal (fuel, cost, stone removed, dockage gain) are prominent before Pick stones, and the receipt keeps the settled before/after.
+- [ ] At 360 px the planner has no horizontal overflow and axe is clean; a test names the dockage-only promise (no quality claim the engine does not model).
 
 ## Core dependencies (out of scope)
 

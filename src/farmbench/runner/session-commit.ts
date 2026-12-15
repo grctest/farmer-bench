@@ -1,11 +1,4 @@
-/** Phase commit and grid snapshot helpers split out of dispatcher.
- *
- * Purpose: keep session persistence mechanics testable and keep the dispatcher
- * under the file-length gate. Callers import from here (or the dispatcher
- * barrel re-export) with no behavior change.
- *
- * Owner: runner/session-commit.ts.
- */
+/** Phase commit and grid snapshot helpers shared with the dispatcher. */
 
 import type { FarmRun } from '../engine/facade.ts';
 import type { GridSnapshotRecord } from '../engine/spatial/grid-tick.ts';

@@ -40,6 +40,8 @@ You are the farm's food-safety nose. Before anything goes in the bunk, you know 
 | Dry or aerate | Storage panel | Structure, hours | Lowers moisture or heating risk |
 | Read health | Health board | Herd | Condition, treatment, dumps |
 | Read storage | Storage panel | Lot | Stored-quality aging and sale risk |
+| Pick the lot | Active-lot card | Lot | A stored-lot picker with crop, moisture and species fit per row; a species mismatch is disabled with its reason |
+| Set the feed amount | Feed sheet | Lot, kg, ration | A bounded kg field (1 to the lot's remaining kg, default the ration need) with the unit "kg", the lot left and the cost beside it |
 
 ## Screens and panels
 
@@ -56,6 +58,8 @@ You are the farm's food-safety nose. Before anything goes in the bunk, you know 
 - **After commitment:** a feed line, the first-night notice, condition and mortality deltas, and any dairy dump.
 - **Warnings:** wet-holding over the safe days, silo heating, mycotoxin index rising, copper mismatch, species cross-use.
 - **Never hide:** the assay, the hazard reason, the fact that no physical quarantine may exist, or the cost of mitigation. A hazard notice is not a hold, and the UI must say so.
+- **In-dialog receipt:** a feed or a refusal keeps its receipt in the dialog - seal, lot, kg, assay values, the hazard name and "nothing was fed" when refused, or the first-night notice when fed - until the player dismisses it.
+- **Deal before commitment:** the review repeats lot, kg, assay, species fit, cost and the health effect of feeding anyway on one screen, and Back keeps the lot and amount.
 
 ## Progression and unlocks
 
@@ -85,6 +89,8 @@ You are the farm's food-safety nose. Before anything goes in the bunk, you know 
 - Assay values are text with the safe band stated, not a colour alone.
 - Reduced motion removes gauge pulses; sound is opt-in.
 - 8th-grade copy; mycotoxin, wet holding, assay and TMR explained on first use.
+- At 360 px the feed sheet and storage panel stack with no horizontal overflow, and lot rows, the kg field and mitigation buttons keep 44 px targets.
+- Axe reports no serious or critical violations with the feed sheet open; the mycotoxin index's accessible name includes its scale and safe band, not only a colour.
 
 ## Player mental model and learnability
 
@@ -100,6 +106,8 @@ You are the farm's food-safety nose. Before anything goes in the bunk, you know 
 - **A caller label is trusted over the assay** - prevention: the UI shows "your label: low; assay: high - assay used"; recovery: the journal records the assay.
 - **A warning notice is treated as a quarantine** - prevention: the notice card says "warning only - no hold" when no hold exists; recovery: the real mitigation actions.
 - **Trust risk: the mycotoxin index has no scale** - prevention: always show the band and the source; recovery: the storage panel history.
+- **A missing assay value reads as zero** - prevention: an unpublished assay shows "not published", never 0; recovery: the storage panel history shows the last known sample.
+- **A refused lot is disabled with no visible reason** - prevention: the lot row names the reason (species mismatch, hazard) on its face; recovery: the recovery drawer offers the safe alternative.
 
 ## Emotional experience and pacing
 
@@ -133,6 +141,11 @@ You are the farm's food-safety nose. Before anything goes in the bunk, you know 
 - [ ] The UI never calls a notice a quarantine unless a real hold exists, and offers the real recovery actions.
 - [ ] Storage risk is driven by persisted lot state, and the same truth governs feed and sale quality.
 - [ ] The season summary separates avoided losses from mitigation costs and from technical support.
+- [ ] No raw tool name, JSON or lot id appears on the feed sheet; lots are chosen from labelled rows with crop and species fit.
+- [ ] Feed kg is bounded by the lot and ration, unit-labelled and defaulted, with the lot remaining and the cost beside it.
+- [ ] A missing assay value reads "not published", never 0, and the mycotoxin index always shows its scale and band.
+- [ ] The review shows lot, kg, assay, cost and the health effect before commitment; a refusal ends with "nothing was fed" and a feed ends with a first-night receipt.
+- [ ] At 360 px the sheet has no horizontal overflow and 44 px targets, axe is serious/critical clean, and Escape closes with focus returned to the active-lot card.
 
 ## Core dependencies (out of scope)
 

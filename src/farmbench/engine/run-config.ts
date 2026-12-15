@@ -1,10 +1,7 @@
 /**
  * Resolves catalog-backed run configuration and applies it to the opening farm.
- *
- * Runs use a single realism mode: 1 m spatial truth with zones and grid enabled
- * and individual livestock detail. Difficulty and observability are explicit
- * run inputs that change starting capital, event frequency and observation
- * fidelity, never rules or scoring.
+ * Runs use one realism mode (1 m spatial truth, zones and grid on, individual
+ * livestock detail); difficulty and observability never change rules or scoring.
  */
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { DEFAULT_ENABLED_EXTREME_PACK } from './calibrated-weather.ts';
@@ -81,10 +78,6 @@ declare module './state/advanced-systems-state.ts' {
 // @lat: [[design-decisions#Design decisions#Realism behind data presence]]
 /**
  * Spatial defaults for the single realism mode: 1 m zones and grid on.
- *
- * Purpose: the presence contract for realism state and the 1 m cell grid.
- * Owner: engine/run-config.ts. Sync: cellM is in metres; keep in step with
- * resolveSpatialConfig and the --cellM flag.
  */
 export const SPATIAL_DEFAULTS = {
   cellM: 1,

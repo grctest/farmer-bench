@@ -1,11 +1,5 @@
 /**
  * Shared irrigation order-time gates.
- *
- * Purpose: every tool that books an irrigation pass rejects the same failed
- * assets, permit/capacity limits and setback breaches as `irrigate_field`
- * instead of queuing an order that silently applies no water. Owner: field-work
- * tool registry. Sync: the unchanged success result and the rejection codes and
- * `enablingTool` data must match the canonical irrigation handler.
  */
 import { recordViolation } from '../../engine/compliance.ts';
 import { failedInfrastructureKinds } from '../../engine/infrastructure-assets.ts';

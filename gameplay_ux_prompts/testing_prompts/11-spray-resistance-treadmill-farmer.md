@@ -44,6 +44,10 @@ You are the farmer who keeps reaching for the same can of spray because it worke
 | Read neighbour standing | Neighbours card | - | standing and recent complaints |
 | Buy PPE and certification | Safety card | item | hazard falls; the cost posts |
 
+- **Control specificity:** the spray form is a field picker, a product select grouped by mode, a rate number with a stepper, and a wind readout that is measured rather than typed; the rinsate choice is a radio pair (legal pad / drain) each with its price.
+- **Bounds, units and defaults:** rate is bounded by the label band with a unit chip (L/ac), the field's stage and area are pre-filled, and the volume is derived from rate x acres and shown before confirm.
+- **Picker over id:** products and modes are chosen by name from the resistance history, and the sprayer's last product is shown as a labelled chip rather than a product id.
+
 ## Screens and panels
 
 - **Pressure meter:** the pressure, the economic threshold line, and the band name in text, not just color.
@@ -62,6 +66,8 @@ You are the farmer who keeps reaching for the same can of spray because it worke
 - **After commitment:** the pressure change, the resistance tick, the cost, and any complaint, injury or block.
 - **Warnings:** resistance approaching the trip, a wind reading near the buffer, an unclean sprayer, PPE missing.
 - **Never hide:** an override that was accepted, a detection roll that was not triggered (stated as such), or an efficacy number the engine does not publish - the last stays "unavailable".
+- **In-dialog receipt:** the spray keeps its receipt - label checks passed, efficacy after resistance, cost, re-entry until, resistance tick - until dismissed, with "spray a different mode" and "done" as the next steps.
+- **Deal visible before commitment:** the preview block above the confirm lists each label check with pass or its reason, the expected efficacy after the current resistance, the cost and the changeover state, so the pass is priced and judged before it is sent.
 
 ## Progression and unlocks
 
@@ -92,6 +98,8 @@ The applicator's certification and PPE are part of the spray, and the crew on th
 - Rates, wind and buffers carry units; resistance is a percentage with its basis.
 - Reduced motion: no spray plume animation; the pressure bar settles once.
 - The threshold band is labeled in words, not only shaded.
+- Keyboard path through the pressure meter (a labelled graphic with its value as text), the resistance history rows, and the spray form fields in order; Escape closes the triage wizard with a discard guard and returns focus to the Pest desk.
+- At 360 px the pressure meter keeps its threshold line label as text beneath, the resistance timeline scrolls horizontally only if labeled as such - otherwise it stacks per mode - and the preview checks wrap one per line; axe reports no serious or critical violations.
 
 ## Player mental model and learnability
 
@@ -107,6 +115,8 @@ The applicator's certification and PPE are part of the spray, and the crew on th
 - **Resistance is ignored** - prevention: the history is visible per product and the trip warning is text; recovery: the warning names an alternative mode.
 - **A beneficial is mistaken for a pest** - prevention: the card labels beneficials clearly and distinctly; recovery: scout records separate them.
 - **The illegal rinsate is assumed safe when undetected** - prevention: the detection chance is stated before the choice; recovery: the receipt says whether the roll was triggered.
+- **A resistance trip looks like a normal number** - prevention: the trip flag is a word plus an amber shape on the mode row, and the next spray's expected efficacy is shown as the lower figure; recovery: the card names an alternative mode.
+- **Efficacy the engine has not published reads as 100%** - prevention: an unknown efficacy shows "unavailable - not estimated", and the preview refuses to promise a gain; recovery: the outcome summary fills it in after the spray.
 
 ## Emotional experience and pacing
 
@@ -141,6 +151,11 @@ The applicator's certification and PPE are part of the spray, and the crew on th
 - [ ] A drift complaint records its kind and moves neighbour standing.
 - [ ] Missing PPE and certification change the injury hazard, and buying them changes it back.
 - [ ] The season outcome attributes yield, quality and score to the spray pattern, or says it found no effect.
+- [ ] No product id, mode number or tool name appears on the Pest desk; products and modes read by name with the history beside them.
+- [ ] Rate is bounded by the label band with its unit, the volume is derived and shown, and an unpublished efficacy is "unavailable", never 100%.
+- [ ] The label checks, expected efficacy, cost and changeover are visible before the spray, and the receipt repeats them with the resistance tick.
+- [ ] The clean and override paths are both priced, and the illegal rinsate's detection chance is stated before it is chosen.
+- [ ] The triage wizard is keyboard-complete, 360 px overflow-free, and axe-clean with the preview open.
 
 ## Core dependencies (out of scope)
 

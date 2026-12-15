@@ -3,14 +3,9 @@ import { FLOOR_PRICED_SEED_COST_SHARE } from '../catalog/economics.ts';
 import type { CropStand } from './phenology.ts';
 
 /**
- * Provisional harvest-cost share of gross crop value (0.2, unitless).
- * Owner: engine/crop-valuation.ts. Sync: provisional until calibrated; keep
- * distinct from PROVISIONAL_SEED_COST_SHARE and the catalog economics rates.
- * Economic-calibration gap (F-CORN-04/F-SOY-02/F-OATS-04): a profitable
- * dual-role baseline needs authoritative fixed-cost/yield inputs (USDA NASS
- * yields, ISU Extension / USDA ERS costs, USDA AMS spot + local basis); the
- * committed reference year is unprofitable on seeds 1-3 under current
- * calibration. Do not retune this rate to force profitability.
+ * Provisional harvest-cost share of gross crop value (0.2, unitless). Keep
+ * distinct from PROVISIONAL_SEED_COST_SHARE and the catalog economics rates;
+ * do not retune this rate to force profitability.
  */
 export const PROVISIONAL_HARVEST_COST_RATE = 0.2;
 /** Single-sourced 10%-of-gross fallback; alias kept for existing importers. */

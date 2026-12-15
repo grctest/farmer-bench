@@ -45,6 +45,10 @@ You pay more per bag for a 95-day hybrid that should beat the first frost, and y
 | Sell IP lot | Market > Sell | Lot, outlet | Applies identity-preserved gates and the 460¢/bu quote |
 | Replant | Field > Replant | Field, date | Resets the stand at full seed and field-work cost |
 
+- The hybrid chooser is two comparison cards (early versus full-season) with GDD, ceiling, disease rating, seed price and harvest window; choosing one sets those field values read-only - no GDD, ceiling or rating is ever typed.
+- Plant date is bounded to the window with the escape countdown live; spray takes a product picker with its label window; the IP sale takes a lot picker and an outlet picker that shows IP eligibility on each option.
+- Replant asks for the date and shows the full seed and field-work cost before commit.
+
 ## Screens and panels
 
 - **Hybrid comparison card:** 1,250 vs 1,425 GDD, 195 vs 220 bu/ac, the 55% disease rating, the -4% seed premium and the earlier harvest window.
@@ -63,6 +67,9 @@ You pay more per bag for a 95-day hybrid that should beat the first frost, and y
 - **Warnings:** escape spent, chill or frost risk, disease above the rating, harvest window closing, bin above safe moisture.
 - **Never hide:** the lower ceiling, the seed premium, a partial recovery or an IP refusal.
 - **Estimates:** the escape countdown and projected yield are estimates; the settled lot is not.
+- **Receipt:** the hybrid choice receipt shows the premium paid and the escape at the chosen date; an IP sale receipt shows the premium, the deduction and the identity checks passed; an IP refusal receipt keeps the gate that failed.
+- **The deal before commitment:** the chooser shows the premium against the ceiling side by side, and the sale preview shows the IP price against the spot price and cash after.
+- **Missing is not zero:** a bin without a moisture reading says "not measured", and an unscouted field says "not observed", never healthy.
 
 ## Progression and unlocks
 
@@ -92,6 +99,8 @@ You pay more per bag for a 95-day hybrid that should beat the first frost, and y
 - Numbers in bu/ac, GDD, %, ¢/bu and dollars, tabular; estimate style differs from settled values.
 - Reduced motion stops the escape countdown animation; sound is opt-in.
 - Plain copy for chill, VT, IP and off-type, explained on first use.
+- At 360 px the two hybrid cards stack while keeping their comparison labels; the escape meter carries days as text, not only an amber bar; plant and sell are 44 px targets.
+- Axe clean on the chooser with the hybrid dialog open; each card's accessible name matches its visible GDD, ceiling and rating.
 
 ## Player mental model and learnability
 
@@ -107,6 +116,8 @@ You pay more per bag for a 95-day hybrid that should beat the first frost, and y
 - **The escape is spent without a warning** - prevention: the meter turns amber before the optimum closes; recovery: the field card names the remaining options.
 - **The IP refusal looks arbitrary** - prevention: the sale gate lists the identity gates and the release action; recovery: the lot history shows the cause.
 - **The 195 ceiling is read as a forecast** - prevention: the ceiling is labelled a cap, not an estimate; recovery: the settled harvest replaces it.
+- **The hybrid is chosen for its ceiling without the disease rating** - prevention: the chooser shows ceiling, rating and premium in one row per card; recovery: the comparison stays reachable from the field page.
+- **The escape is spent silently after a late planting** - prevention: the meter says "escape spent" in words before the plant commits; recovery: replant full-season with the cost shown.
 
 ## Emotional experience and pacing
 
@@ -137,6 +148,11 @@ You pay more per bag for a 95-day hybrid that should beat the first frost, and y
 - [ ] A chill or disease event names the cause and the remaining action.
 - [ ] An IP refusal consumes the same identity truth at every outlet.
 - [ ] The seed premium and the lower ceiling survive the year boundary.
+- [ ] The hybrid chooser shows GDD, ceiling, disease rating, seed price and harvest window for both hybrids, and the field values are read-only after the choice.
+- [ ] The plant preview shows the escape left (or "escape spent") before commit, and the date is bounded to the window.
+- [ ] The IP sale preview shows the IP and spot price and the identity gates; a refusal receipt names the failed gate.
+- [ ] The chooser at 360 px has no horizontal overflow and 44 px targets.
+- [ ] Axe reports no serious/critical violations with the hybrid chooser and the sale dialogs open.
 
 ## Core dependencies (out of scope)
 

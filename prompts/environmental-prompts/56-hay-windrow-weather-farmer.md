@@ -32,7 +32,7 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. Specifically verify:
 
-- `src/farmbench/engine/forage.ts#FORAGE_CROPS`, `src/farmbench/engine/forage.ts#FORAGE_STORAGE`, `src/farmbench/engine/forage.ts#advanceForageNight` — that storage physics run on real Night ticks.
+- `src/farmbench/engine/forage.ts#FORAGE_CROPS`, `src/farmbench/engine/forage-constants.ts#FORAGE_STORAGE`, `src/farmbench/engine/forage.ts#advanceForageNight` — that storage physics run on real Night ticks.
 - `src/farmbench/engine/forage.ts#applyForageWorkOrderCompletion`, `src/farmbench/tools/registry-work-order-forage.ts#forageToolEntries` — that cut and bale are exposed and wired.
 - `src/farmbench/engine/forage.ts#forageAlerts` — that the agent sees moisture and combustion risk before the cut.
 - `src/farmbench/engine/weather.ts#dailyWeather` — that seeded weather drives windrow moisture.

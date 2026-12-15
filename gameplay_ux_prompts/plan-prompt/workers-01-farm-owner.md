@@ -40,6 +40,9 @@ You are the farmer, and your own hours are the most flexible - and the most limi
 | Coach / warn worker | Worker detail | Worker, note | Changes performance state |
 | View span | Owner card | - | Direct reports and the cap |
 
+- **Assignment and hire controls:** the worker field in `Delegate work` is a picker grouped by availability (available, tired, injured, off today) with the reason on each disabled row; wage is a ¢/h number bounded by the posted band with the band shown inline, and shift is a 1-12 h stepper defaulting to 8.
+- **Defaults and bounds:** `Assign yourself` preselects the owner and today's queue; the hours preview is bounded by the 12-hour cap and shows hours left before confirm, and no field asks for a worker id as text.
+
 ## Screens and panels
 
 - **Owner card:** avatar, `Owner - unpaid`, hours today as a ring `7 / 12 h`, fatigue band, current task, span `4 / 10`, and a list of direct reports.
@@ -56,6 +59,8 @@ You are the farmer, and your own hours are the most flexible - and the most limi
 - **After assignment:** the ring fills, the journal records the task, and the inbox gets a result when it completes.
 - **Warnings:** over 8 hours (fatigue note), at 12 hours (cap reached), span nearly full, a worker unavailable for a task you queued, overtime band entered.
 - **Never hide:** that owner overtime is tracked but not paid, or that a worker's injury changed the plan.
+- **Deal visible before commitment:** the confirm block reads hours this task, hours left after, fatigue before → after and who else could take it; owner labour shows `No cash moves - your hours are unpaid` rather than an empty cost line.
+- **In-dialog receipt:** after an assignment, delegation or verification, the dialog stays on the result - task, worker, hours charged, fatigue after, payroll effect - with `Do another` and `Done`; the ring and journal duplicate it.
 
 ## Progression and unlocks
 
@@ -86,6 +91,8 @@ You are the farmer, and your own hours are the most flexible - and the most limi
 - The span list is a real list with counts.
 - Reduced motion: the ring updates without animation.
 - Tooltips explain "span of control", "overtime band" and "unpriced labour".
+- At 360 px the payroll and availability tables reflow to cards with no horizontal overflow; `Take`, `Delegate` and `Queue` keep 44 px targets.
+- Axe serious/critical clean on the owner panel and the assignment dialog; the ring's accessible name is its visible value ("7 of 12 hours, 5 left"), not a bare percentage.
 
 ## Player mental model and learnability
 
@@ -101,6 +108,8 @@ You are the farmer, and your own hours are the most flexible - and the most limi
 - **Expecting a wage expense for owner labour** - prevention: the payroll row reads `0¢ - owner's own labour is unpaid`; recovery: the ledger explanation shows why no cash moved.
 - **Delegating past the span** - prevention: the span `10 / 10` indicator sits on the owner card; recovery: `Queue with a foreman` or `Release a report`.
 - **Assuming a queued task will run while a worker is injured** - prevention: the worker availability list marks injured workers; recovery: `Reassign`.
+- **Overtime hours shown as settled pay** - prevention: the preview labels overtime `estimate - unpaid for the owner` and shows the fatigue after; recovery: the evening ledger posts the settled hours.
+- **`Delegate` disabled by a full span with no reason on the face** - prevention: the button states `Span full (10 of 10)` with `Queue with a foreman` beside it; recovery: release a report and the button re-enables.
 
 ## Emotional experience and pacing
 
@@ -131,6 +140,11 @@ You are the farmer, and your own hours are the most flexible - and the most limi
 - [ ] Span of control is visible and blocks further delegation when full.
 - [ ] An injured worker's queued task can be reassigned.
 - [ ] Every assignment and refusal appears in the journal.
+- [ ] The owner's ring and payroll row show `unpaid`, never a missing wage read as zero cost of labour.
+- [ ] The assignment preview shows hours before → after and fatigue before → after, labelled as an estimate until the day settles.
+- [ ] `Delegate` and `Hire` are never disabled without a written reason and a next action.
+- [ ] Owner panel and assignment dialog are axe clean, keyboard-complete with Escape and focus return, and overflow-free at 360 px.
+- [ ] A test names the behaviour: the owner cannot be hired or fired, the span blocks the 11th report, and a refusal changes no hours.
 
 ## Core dependencies (out of scope)
 

@@ -4,127 +4,127 @@
 
 ## Verdict
 
-**Needs core work.** The engine already runs seasonal offerings with per-head prices, head and owner-hour caps, a non-crop policy gate, a standing-scaled gross and a separate labour posting; but the dashboard exposes agritourism only as one generic action button, with no offerings view, calendar, host dialog, policy banner, day-of checklist or event history, so none of the planning, safety or margin teaching in the prompt can happen.
+**Not supported** - the engine can already host a seasonal event with a per-head price, a season window, a headcount cap, a non-crop liability gate above 20 guests, a standing-scaled gross, a separate labour posting and a persisted event record, and a `Host an event` action exists in the catalog; but the dashboard shows no offerings, no calendar, no policy status, no preview of gross or labour and no event history, the offering field is a free-text id, and the recorded events are carried in an untyped slice nothing renders.
 
 ## What the prompt asks for
 
-- Offerings that are discoverable and seasonal, each with a season window, guest capacity and headline price.
-- Fair, explicit gates: no event out of season, no large crowd without an active non-crop policy.
-- Clear money: gross revenue scaled by community standing, with labour posted separately so the margin is honest.
+- Offerings discoverable and seasonal: each with a season window, a guest capacity and a headline price.
+- The gates made explicit: no event out of season, no large crowd without an active non-crop policy.
+- Clear money: gross scaled by community standing, with labour posted separately so margin is honest.
 - A day-of experience: a checklist of setup, staffing and safety tasks before the gates open.
-- The tradeoff between event revenue and farm chores through owner-hour conflicts.
+- The event-versus-chores tradeoff made visible through owner-hour conflicts.
 - Guided Farm: an Agritourism card, an Offerings calendar and a Day-of-Event checklist.
-- Manual: Diversification with the offering tool, headcount input and policy status.
-- AI cockpit: the offering chosen, gate checks, gross and labour postings and any refusal.
-- A host dialog with a headcount stepper, gross estimate, standing bonus, labour estimate and net; a policy banner; an event history with margin.
-- Warnings for out of season, over-limit headcount and a harvest conflict; separate journal lines for gross and labour.
-- Progression from one simple offering to premium experiences.
-- Failure states with `See other offerings`, `Get covered`, `Reduce headcount` or `Hire crew`.
-- Staff as crew work orders, a booking assistant that never hosts without confirmation, and the model's choice compared to the best expected net.
-- Keyboard path, text-plus-icon season and status, a stepper with plus/minus and a text field, labeled estimates and reduced motion.
+- Manual: More Tools > Diversification with the offering tool, headcount input and policy status.
+- AI cockpit: an event job view with the offering chosen, gate checks, gross and labour postings and any refusal.
+- A host dialog with an offering summary, a headcount stepper with a capacity warning, a gross estimate, a standing bonus line, a labour estimate and net.
+- A policy banner, green when active and amber above 20 guests with a "Get covered" button.
+- A day-of checklist with setup, parking, signage, staff, first aid and weather plan, each with a checkbox and owner.
+- An event history row per event: date, offering, guests, gross, labour, standing change and net.
+- In-dialog receipts keeping gross, standing bonus, labour and net as separate lines, with a link to the checklist and "Host another"/"Done".
+- A review that labels gross an estimate until the gates close and states a refusal with its fix before the Host button enables.
+- Accessibility: keyboard path, text-plus-icon season and status, a stepper with plus/minus and a text field, consistent currency estimates, reduced motion, a 360 px list calendar and bottom sheet, and an axe-clean card and dialog.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Agritourism entry point | partial | partial | no | One action `action-catalog.ts:894-898`; tool `diversification.ts:152-180` |
-| Offerings list with seasons, prices, capacity | no | no | no | Offering catalog `diversified-enterprises.ts:35-76`; no desk or card renders it |
-| Season window visible and enforced | partial | partial | no | Engine gate `diversified-enterprises.ts:517-522`; refusal code shown only after submit |
-| Non-crop policy gate | partial | partial | no | Engine `diversified-enterprises.ts:523-530`; policy tool `insurance.ts:1270`; no action-catalog entry and no banner |
-| Headcount capacity | partial | partial | no | Offering max `diversified-enterprises.ts:41-73`, daily caps `264-266,548-563`; the form is a generic number input `action-dialog.tsx:501-520` |
-| Gross estimate, standing bonus, labour, net | no | no | no | Engine computes standing factor and labour `diversified-enterprises.ts:568-575`; nothing previews it |
-| Separate gross and labour postings | partial | partial | no | Two ledger entries `diversified-enterprises.ts:579-603`; journal shows the result generically |
-| Day-of checklist (setup, staff, safety) | no | no | no | No component or engine checklist |
-| Owner-hour conflict with chores | no | no | no | Owner-hour cap `diversified-enterprises.ts:547-563`; no conflict view |
-| Event history with margin | no | no | no | Events are engine state `diversified-enterprises.ts:209-258`; no projection |
-| Empty state | no | no | no | Nothing renders an agritourism empty state |
-| Model's offering, gates and outcome | no | no | no | `offer_agritourism` maps to `other` `decision-trace.ts:85-97` |
+| Offerings with season, capacity and price | no | no | no | The four offerings and their bands are engine constants (`diversified-enterprises.ts:33-77`); nothing projects them and `offeringId` has no options (`action-fields.ts:911-914`; `action-catalog.ts:1943-2086` has no agritourism case). |
+| Agritourism card on the farmstead | no | no | no | The Farmstead board has only field, herd, building and apiary cards (`farm-board.tsx:477-580`); no agritourism card exists. |
+| Offerings calendar with windows | no | no | no | Season start and end days live per offering (`diversified-enterprises.ts:42-43, 52-53, 62-63, 72-73`); no calendar renders them. |
+| Headcount bounded by capacity | partial | partial | no | `heads` is a plain integer field with `min: 1` and no max or default (`action-fields.ts:913`); the engine caps per offering and per day (`diversified-enterprises.ts:509-517, 549-563`). |
+| Non-crop policy gate visible before submission | no | no | no | The 20-guest gate and $250/head liability are engine rules (`programs.ts:1093-1125`; `diversified-enterprises.ts:524-530`), but `enroll_non_crop_policy` (`insurance.ts:1270`) is not in the action catalog and no policy status is projected. |
+| Gross, standing bonus, labour and net preview | no | no | no | The tool returns only `revenueCents` on success (`diversified-enterprises.ts:620-637`; `diversification.ts:164-184`); the standing factor (`:571-575`) and labour cost (`:573-575`) are never separated for the UI. |
+| Event history | no | no | no | Events are persisted in `extendedSystems.diversified.events` (`diversified-enterprises.ts:209-217`), projected as an untyped `diversified` slice (`protocol.ts:2444`; `observation.ts:3108-3113`) that no desk reads (only `ecology.wildlife` is consumed, `pest-desk.tsx:176`). |
+| Day-of checklist | no | no | no | No checklist exists; the event is a single tool call with no setup tasks. |
+| Owner-hour conflicts with chores | no | no | no | The 8 owner-hour daily cap is engine-only (`diversified-enterprises.ts:266, 549-563`); no conflict with harvest or other orders is shown. |
+| In-dialog receipt with separate lines | partial | partial | no | The action dialog keeps a receipt stage (`action-dialog.tsx:849-980`), but it prints up to four `*Cents` keys (`:920-940`) - here only revenue - with no labour, standing or net lines. |
+| Warnings (out of season, policy, crew) | partial | partial | no | Refusals come back as codes (`OUT_OF_SEASON`, `INSURANCE_REQUIRED`, `CAPACITY_EXCEEDED`) from `diversified-enterprises.ts:509-565`, explained only after submission (`language.ts` has no agritourism codes). |
+| AI cockpit event job view | no | no | partial | The decision trace groups the `offer_agritourism` call by round with its rejection reason (`decision-trace-panel.tsx:120-278`); no gate, gross or labour summary exists. |
+| Empty state | no | no | no | No agritourism surface exists to have an empty state. |
 
-Legend: yes = the mode supports it today; partial = a raw readout or one leg exists; no = nothing renders it. Guided Farm = `/game`, Manual = `/play`, AI cockpit = `/ai`.
+Legend: yes = the surface exists and is named for this feature; partial = reachable only through a generic tool form, a flat fact or a raw slice; no = nothing in the dashboard.
 
 ## Gaps
 
-- There is no agritourism desk. The only trace in the client is a catalog button (`action-catalog.ts:894-898`); the engine's `diversified` observation slice is typed as `unknown` (`protocol.ts:935-938`) and no component reads it.
-- The offering catalog is invisible. Names, per-head prices, seasons, capacity and standing deltas live only in `AGRITOURISM_OFFERINGS` (`diversified-enterprises.ts:35-76`).
-- The season gate is a post-submit refusal. `OUT_OF_SEASON` is returned by the engine (`diversified-enterprises.ts:517-522`) with no calendar and no next-window hint before the player fills the form.
-- The policy gate is a dead end. `INSURANCE_REQUIRED` names `enroll_non_crop_policy` (`diversified-enterprises.ts:523-530`), but that tool has no action-catalog entry (`insurance.ts:1270`), so a Guided player cannot get covered from the refusal.
-- Headcount and owner hours are blind. The form has a number field and nothing shows `60 max for u-pick`, `80 heads/day total`, `8 owner hours/day` or how much is already booked (`diversified-enterprises.ts:258-266,531-563`).
-- The money is not previewed. Gross = price x heads x standing factor and labour = minutes x heads x rate (`diversified-enterprises.ts:568-575`), and neither appears before commitment; there is no net, no standing line and no margin.
-- No checklist and no history. Setup, parking, signage, staff, first aid and weather have no representation, and past events cannot be reviewed for margin.
-- No conflict with farm work. Owner hours are capped in the engine but the UI never says an event competes with a harvest work order.
-- The profit opportunity is unprojected. `profit-opportunities.ts:196-200` suggests agritourism, but no client view reads it.
-- No juice exists for the event: there is no gate, guest count or crowd moment, only a number in a form.
+- Offerings are engine-only: a student must type `u_pick`, `farm_tours`, `school_visits` or `harvest_dinner` into a free-text field, with no label, price, season or capacity visible (`action-fields.ts:911-914`).
+- There is no pre-submit gate feedback: the season window, the 20-guest policy threshold and the daily headcount and owner-hour caps are all discovered as a refusal code after pressing the button (`diversified-enterprises.ts:509-565`).
+- The non-crop policy cannot be bought from the dashboard: `enroll_non_crop_policy` is registered (`insurance.ts:1270`) but absent from `action-catalog.ts`, so `Get covered` has nowhere to go.
+- Revenue and labour are posted as two ledger lines (`diversified-enterprises.ts:577-609`) but the player sees only the gross in the receipt; the standing change (`:608`) is invisible.
+- No event record reaches the UI: the `diversified` slice is `unknown` in the protocol (`protocol.ts:2444`) and no component renders it, so there is no history, no season-to-date revenue and no next-window hint.
+- No checklist exists, so the prompt's day-of pacing (setup, parking, signage, staff, first aid, weather) has no surface at all.
+- The action description is one line ("Offer agritourism and earn fees.", `action-catalog.ts:1328-1335`) with no mention of season, headcount or policy.
+- No suggestion ever mentions agritourism, and no tutorial objective covers it (`suggestions.ts:100-462`; `tutorial.ts:97-172`).
+- The AI cockpit sees a call, not an event: it cannot compare the offering against the best expected net or flag an owner-hour conflict.
 
 ## Proposed UX
 
-- **Agritourism card** on the farmstead map: this week's best in-season offering, expected guests, a weather outlook chip, a policy badge (`Covered` or `Policy needed above 20`) and one `Host` button. The card never lists all offerings; it opens the calendar for that.
-- **Offerings calendar**: a season strip with each offering's window, price per guest, capacity band and standing delta; out-of-season rows are greyed with `opens day 250`. Selecting a row opens the host dialog.
-- **Host dialog**, one calm form: offering summary, a headcount stepper with plus/minus and a text field, a capacity warning (`60 max for u-pick - 80 total per day`), then a money block with `Gross estimate`, `Standing bonus (x1.08)`, `Labour estimate` and `Net` as separate labeled lines. `This is an estimate; the engine settles on host.`
-- **Policy banner** above the form: green `Policy active` or amber `A policy is required above 20 guests` with `Get covered`, which opens the non-crop policy action in place.
-- **Day-of checklist** after confirmation: setup, parking, signage, staff, first aid and weather plan, each with a checkbox, an owner and a crew cost; `Gates open` stays disabled until the required items are done.
-- **Event history** table: date, offering, guests, gross, labour, standing change and net, sorted newest first, with a margin chip and a link back to the checklist.
-- **Primary flow**: card > calendar > host dialog > policy gate if needed > preview > host > checklist > settlement > history.
-- **Empty state**: `No events this season. The first offering opens in spring - build a barn and a field to host guests.`
+- **Agritourism card** on the Farmstead board: `This week: U-pick day · 24 guests expected · policy active` with a `Host` button. One card, no new desk.
+- **Offerings list** inside the host dialog, not a calendar screen: four rows with name, season window (`Day 150-280`), price per guest, capacity band and a `closed - opens day 250` state; only in-season offerings are enabled, with the next window on the disabled row.
+- **Host dialog** in three calm steps: offering (row select), headcount (stepper with plus/minus and a text field, default the expected crowd, capped by the offering), review (`gross $480 (estimate) = 24 guests x $20 x standing 1.02`, `labour $132`, `net $348`, `cash $4,120 -> $4,468`). Gross is tagged `(estimate)` until the gates close.
+- **Policy banner** above the stepper: green `Policy active - covers up to 80 guests` or amber `A policy is required above 20 guests` with `Get covered` opening the real enrollment form. The stepper flags the crossing as it happens, not at review.
+- **Day-of checklist** after hosting: setup, parking, signage, staff, first aid, weather plan - each a checkbox with an owner and a one-line `why`. It is a follow-up card, not a blocking dialog.
+- **Event history** rows in the card: date, offering, guests, gross, labour, standing change and net, with the margin on each row.
+- **Receipt** stays in the dialog: guests, gross, standing bonus, labour, net, and the standing change, with `Open checklist` and `Host another`/`Done`.
+- **Refusal cards**: out of season -> `See other offerings`; policy -> `Get covered`; crew -> `Reduce headcount` or `Hire crew`; each keeps the chosen headcount instead of resetting it.
+- **AI cockpit strip**: `offering u_pick · 24 guests · gross $480 · labour $132 · net $348`, with any refusal named and linked to its call.
 
 ## Data and server needs
 
-- Project the offering catalog (id, label, price per head, labour minutes, max heads, season, standing delta) into a typed `TurnContext` view; it is engine data today (`diversified-enterprises.ts:35-76`).
-- Type and bound `desks.ecology.diversified` (`protocol.ts:935-938`) so the calendar and history have real rows; `AgritourismEvent` is already engine state (`diversified-enterprises.ts:209-258`).
-- Expose today's booked heads and owner hours plus the daily caps in the host preview (`diversified-enterprises.ts:531-563`).
-- Return a pre-submit quote with gross, standing factor, labour and net, and keep the engine's cash check as the authority (`diversified-enterprises.ts:568-578`).
-- Surface `INSURANCE_REQUIRED` with `enablingTool: enroll_non_crop_policy` and add that tool to the action catalog so the fix is one click (`diversified-enterprises.ts:523-530`; `insurance.ts:1270`).
-- Map `offer_agritourism` into a real domain in the decision trace (`decision-trace.ts:85-97`).
+- Project the offering catalogue (id, label, price per head, labour minutes per head, max heads per day, season window, standing delta) into a typed view; it is currently a private engine constant (`diversified-enterprises.ts:33-77`).
+- Project this year's events (id, day, offering, heads, revenue, labour) from `extendedSystems.diversified` instead of the untyped `diversified` slice (`protocol.ts:2444`), and expose today's booked heads and owner hours.
+- Publish the non-crop policy status and the coverage level it provides, so the 20-guest banner is state, not a guess (`programs.ts:1102-1126`).
+- Return the full event breakdown from `offer_agritourism`: gross, standing factor, labour, net and standing delta (`diversified-enterprises.ts:571-612` currently returns revenue only).
+- Add `enroll_non_crop_policy` to `action-catalog.ts` with its fields, so the gate has a fix path.
+- Keep the standing multiplier, labour rate, season windows and the policy threshold in the engine; the UI displays them.
 
 ## Accessibility
 
-- Keyboard path: card > calendar row > host dialog > stepper > policy link > preview > host > checklist; focus moves to the settlement and returns to the card.
-- Season and status use text plus icon (`In season`, `Opens day 250`), never color alone.
-- The headcount stepper has buttons and a direct text field with a min/max hint; the estimate lines use tabular figures and a consistent currency format.
-- Every estimate is labeled `estimate`; the settled gross and labour are labeled with the day they posted.
-- Reduced motion disables the event-day animation; the checklist and settlement remain fully usable.
-- The checklist is a real list of labeled checkboxes with owners, operable by keyboard.
+- Keyboard path: Agritourism card -> offering row -> headcount stepper -> review -> receipt -> checklist.
+- Season and status use a word plus an icon (`open`, `closed until day 250`), never colour alone.
+- The headcount control has plus/minus buttons and a text input, both labelled `Headcount, 24 guests`.
+- Estimates are labelled "estimate" and money is consistently `$480.00`; the standing line is `x1.02` with its band word.
+- Reduced motion disables the event-day fill animation; the checklist stays fully usable.
+- At 360 px the offerings list stacks in one column and the host dialog becomes a bottom sheet with sticky confirm; the stepper, checkboxes and policy button keep 44 px targets.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows the farm has seasons, a barn and fields, and that an insurance policy is a document you buy.
-- **Likely misconception:** anyone can visit any time for free. An event needs a season window, capacity, staffing and - above 20 guests - an active non-crop policy, so the host dialog surfaces all four.
-- **First success:** host one small hayride within season and capacity, complete the day-of checklist and read the settlement.
+- **Likely misconception:** anyone can visit any time for free. An event needs a season window, capacity, staffing and - above 20 guests - an active non-crop policy, so the host dialog must surface all four.
+- **First success:** host one small hayride-like offering within season and under the policy threshold, read the settlement, and tick the checklist.
 - **Teaching order:** choose an offering, check the season and capacity, staff it, pass the policy gate, host, then read gross versus labour.
 - **Safe practice:** the first offering is small and under the policy threshold, with a coach marking the checklist.
 
 ## Usability risks
 
-- **Hosting out of season** - prevention: the calendar greys closed windows and the host button carries the reason; recovery: `See other offerings` for the open ones.
-- **Setting a big headcount without a policy** - prevention: the policy banner turns amber at 20 guests in the stepper; recovery: `Get covered` links to the non-crop policy.
-- **Overbooking crew against farm chores** - prevention: the staffing step shows owner-hour conflicts with harvest work; recovery: `Reduce headcount` or `Hire crew`.
-- **Reading gross as profit** - prevention: the host dialog and journal keep gross and labour separate; recovery: event history shows the margin per row.
+- **Hosting out of season** - prevention: closed offerings are disabled with the next window; recovery: `See other offerings`.
+- **Setting a large headcount without a policy** - prevention: the stepper flags the 20-guest crossing with `Get covered` beside it; recovery: the refusal keeps the headcount and offers `Reduce to 20` or `Get covered`.
+- **Overbooking crew against farm chores** - prevention: the staffing line shows owner hours against the day's cap and the harvest order; recovery: `Reduce headcount` or `Hire crew`.
+- **Reading gross as profit** - prevention: gross and labour are separate lines in the dialog, the receipt and the journal; recovery: the history row shows the margin.
+- **Trust risk: the standing bonus read as a fixed rate** - prevention: standing and multiplier are separate figures labelled `changes with standing`; recovery: the history row sets the standing change beside the gross.
+- **A refused event that resets the form** - prevention: the refusal is a card over the unchanged form; recovery: the fix button edits the same headcount.
 
 ## Emotional experience and pacing
 
 - **Before:** festive optimism as the season window opens.
 - **During:** busy event-day energy - checklist, parking, staff, weather.
-- **After:** community goodwill and a clean margin; a wince if the labour bill outran the gate.
-- **Peak and ending:** the gates opening with a full guest count is the peak; the event history row with standing change is the ending. Remove the feeling that guests appeared from nowhere.
+- **After:** community goodwill and a clean margin; a wince if labour outran the gate.
+- **Peak and ending:** the gates opening on a full guest count is the peak; the history row with the standing change is the ending. Remove the feeling that guests appeared from nowhere.
 
 ## Juice and feedback moments
 
-- **Event hosted** (level 3, first event of a season): the gate opens, guest icons fill the field and the gross posts; reduced motion: instantly filled guest count and gross; sound: crowd murmur, opt-in.
+- **Event hosted** (level 3): the gate opens, guest icons fill the field and the gross posts; reduced motion: instantly filled count and gross; sound: crowd murmur, opt-in.
 - **Checklist complete** (level 1): each task ticks with its owner beside it; reduced motion: same; sound: none.
 - **Policy banner** (level 1): the banner flips to green when coverage is active; reduced motion: instant flip; sound: none.
-- **Settlement** (level 2): gross and labour post as separate lines and net counts up, ending on the settled value; reduced motion: final lines; sound: register chime, opt-in.
+- **Settlement** (level 2): gross and labour post as separate lines and net counts up; reduced motion: final lines; sound: register chime, opt-in.
 
 ## Open questions
 
 - Is a pumpkin patch or a hayride the better first offering for a student?
 - Should weather cancel an event, and how fair is that if it does?
 - Do standing bonuses feel earned, or does the multiplier make gross feel arbitrary?
-- Is the owner-hour cap better taught through a conflict warning or by letting the player overbook once?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] A student can host an event without reading JSON or a tool name.
 - [ ] Out-of-season offerings and over-limit headcounts are refused with the reason and the fix.
 - [ ] The non-crop policy requirement is visible before the player sets a large headcount.
@@ -132,6 +132,11 @@ Legend: yes = the mode supports it today; partial = a raw readout or one leg exi
 - [ ] Standing's effect on gross is explained in one sentence.
 - [ ] The event result appears in the journal/inbox and event history.
 - [ ] A refused event leaves cash and standing unchanged.
+- [ ] No raw tool name, JSON or offering id appears on the card or host dialog; offerings are named by their season and price per guest.
+- [ ] Every number is bounded and unit-labelled: headcount is whole and capped by capacity, and gross, labour and net carry $ with an "(estimate)" tag before the event.
+- [ ] Current state sits beside the choice: policy status, season window and expected crowd are visible while the headcount changes.
+- [ ] The host dialog ends in an in-dialog receipt with gross, labour and net as separate lines.
+- [ ] A 360 px render of the card and host dialog has no horizontal overflow and passes axe with no serious/critical findings.
 
 ## Core dependencies (out of scope)
 
@@ -139,22 +144,3 @@ Legend: yes = the mode supports it today; partial = a raw readout or one leg exi
 - The standing-to-gross multiplier, phase income cap and labour rates are engine calibration.
 - Non-crop policy encoding and the 20-guest threshold check are engine rules.
 - Owner-hour conflict resolution comes from the labour system.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Needs core work - status: core-deferred.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
-- **Delivered since the report:** area wave work only - market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. The partial plan still lists this report among the open items.
-- **Still open:**
-  - There is no agritourism desk. The only trace in the client is a catalog button (`action-catalog.ts:894-898`); the engine's `diversified` observation slice is typed as `unknown` (`protocol.ts:935-938`) and no component reads it.
-  - The offering catalog is invisible. Names, per-head prices, seasons, capacity and standing deltas live only in `AGRITOURISM_OFFERINGS` (`diversified-enterprises.ts:35-76`).
-  - The season gate is a post-submit refusal. `OUT_OF_SEASON` is returned by the engine (`diversified-enterprises.ts:517-522`) with no calendar and no next-window hint before the player fills the form.
-  - The policy gate is a dead end. `INSURANCE_REQUIRED` names `enroll_non_crop_policy` (`diversified-enterprises.ts:523-530`), but that tool has no action-catalog entry (`insurance.ts:1270`), so a Guided player cannot get covered from the refusal.
-  - Headcount and owner hours are blind. The form has a number field and nothing shows `60 max for u-pick`, `80 heads/day total`, `8 owner hours/day` or how much is already booked (`diversified-enterprises.ts:258-266,531-563`).
-  - The money is not previewed. Gross = price x heads x standing factor and labour = minutes x heads x rate (`diversified-enterprises.ts:568-575`), and neither appears before commitment; there is no net, no standing line and no margin.
-  - No checklist and no history. Setup, parking, signage, staff, first aid and weather have no representation, and past events cannot be reviewed for margin.
-  - No conflict with farm work. Owner hours are capped in the engine but the UI never says an event competes with a harvest work order.
-  - The profit opportunity is unprojected. `profit-opportunities.ts:196-200` suggests agritourism, but no client view reads it.
-  - No juice exists for the event: there is no gate, guest count or crowd moment, only a number in a form.
-  - **Core-blocked:** owner-hour conflict.
-- **Verification:** Wave audit 2026-12-13; spot-checked in source: `AGRITOURISM_OFFERINGS`, `OUT_OF_SEASON` and `INSURANCE_REQUIRED` exist; the catalog entry now sits at `action-catalog.ts:1296` and the `diversified` slice is still `unknown` (`protocol.ts:2261`).

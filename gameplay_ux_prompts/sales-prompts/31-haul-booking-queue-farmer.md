@@ -38,6 +38,8 @@ Run a tight hauling operation: match trucks to delivery windows, pick the elevat
 | Rebook | Missed window > Rebook | New day | Clears the missed marker after a new slot |
 | View standing | Buyer card | - | Standing and how a missed window changed it |
 
+- Booking uses specific controls: destination and truck are pickers from the haul board's own rows (with capacity, driver and availability on each option), the day is a bounded calendar picker limited to open windows, and the quantity is bounded to the load and the remaining daily slots with a unit chip; unavailable trucks stay listed with the reason.
+
 ## Screens and panels
 
 - **Haul board:** per-destination cards with slot meter ("3,000 of 5,000 bu left today"), queue depth ("~40 min"), freight estimate and net price per bushel.
@@ -53,6 +55,8 @@ Run a tight hauling operation: match trucks to delivery windows, pick the elevat
 - **After commitment:** booking confirmation, queue position and eventual ticket.
 - **Warnings:** "Only 1,000 bu left in this destination today", "This window closes in 2 hours", "Missing it lowers your standing by 2".
 - **Honesty rule:** the freight and queue shown when ranking are the ones charged and experienced, within the stated estimate range.
+- **In-dialog receipt:** a booking ends on a receipt stage in the planner - reserved slot, window, freight, expected wait and net - with "Book another"; a missed window ends on its own notice with the standing change and a "Rebook" action.
+- **Deal visible before commitment:** the confirm step shows the reserved bushels, freight, expected wait, net and the window's closing time beside the Book button, before the slot is taken.
 
 ## Progression and unlocks
 
@@ -81,6 +85,9 @@ Run a tight hauling operation: match trucks to delivery windows, pick the elevat
 - Calendar windows use text states, not just tints.
 - Tables provide a summary sentence ("Ranked by net: Riverton pays $0.12/bu more after freight").
 - Reduced motion disables truck movement animations on the map.
+- Keyboard path is complete: the week strip is arrow-key navigable, Enter books the focused window, and Escape closes the planner returning focus to the haul board.
+- At 360 px the haul board is a single column of destination cards, the calendar scrolls horizontally only inside its own labelled region with text day labels, and the Book button stays 44 px in a sticky footer.
+- Axe is clean (no serious/critical) on the haul board and planner; slot meters expose their numeric value as the accessible name ("3,000 of 5,000 bushels left").
 
 ## Player mental model and learnability
 
@@ -96,6 +103,9 @@ Run a tight hauling operation: match trucks to delivery windows, pick the elevat
 - **Overbooking past the daily cap** - prevention: the slot meter shows remaining bushels; recovery: the booking is refused with a reason and nothing is reserved.
 - **Missing a window and losing standing** - prevention: "This window closes in 2 hours" and a standing warning; recovery: "Rebook" and a note on how to rebuild standing.
 - **Trusting freight or queue as approximate when they are charged** - prevention: estimates carry a stated range; recovery: the receipt shows the freight actually charged against the estimate.
+- **A full window read as still bookable** - prevention: a full day shows "full" with the remaining bushels at 0 and Book disabled with the reason on its face; recovery: "Rank alternatives" offers the next best destination.
+- **A missing queue reading read as no wait** - prevention: when the elevator has no queue data the card says "wait unknown", never "~0 min"; recovery: the estimate range is shown after refresh.
+- **Estimate dressed as settled** - prevention: queue minutes and freight are marked "(estimate)" until the ticket posts the actual figures.
 
 ## Emotional experience and pacing
 
@@ -127,6 +137,11 @@ Run a tight hauling operation: match trucks to delivery windows, pick the elevat
 - [ ] The player can rebook after a miss without losing the load.
 - [ ] The booked destination is the one that receives the grain.
 - [ ] The result appears in the journal and inbox and links to the booking and ticket.
+- [ ] No raw destination id, booking id or JSON appears on the haul board; names, capacity and driver are shown instead.
+- [ ] Slot bushels, freight and quantity are bounded, unit-labelled and defaulted from the load; unavailable trucks keep their reason visible.
+- [ ] The booking confirm shows slot, window, freight, wait and net before the slot is reserved, and the booking ends on an in-dialog receipt.
+- [ ] The planner is axe-clean, has no horizontal overflow at 360 px (the calendar scrolls only inside its own region), and returns focus to the haul board on Escape.
+- [ ] A test names the cap behaviour: an overbook is refused and reserves nothing.
 
 ## Core dependencies (out of scope)
 

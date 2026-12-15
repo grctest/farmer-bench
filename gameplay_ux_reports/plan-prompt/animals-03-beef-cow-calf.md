@@ -4,116 +4,115 @@
 
 ## Verdict
 
-Partially supported - the Herd page already has a Breeding tab with a reproduction timeline and a lifecycle list, but there is no calving watch, assist flow, colostrum timer, per-cow breeding rows, sire choice, grazing view or cull recommendation, and the calving countdown is wrong across a year boundary.
+Partially supported - the herd page has breeding, grazing and health tabs with calving dates and a sale gate, but there is no calving watch, no colostrum timer card, no sire choice, and no cull or wean recommendation.
 
 ## What the prompt asks for
 
-- Breeding as a real decision: cow age and body condition gates, heat, sire choice with plain-language EPDs and the calving date it implies.
-- Calving as the emotional centerpiece: a calving watch for cows due within 10 days, a dystocia prompt with a single Assist button, and a 2-day colostrum timer per newborn.
-- The herd rhythm taught: pasture rotation, hay and mineral through winter, weaning, culling open cows and keeping replacements.
-- Honest economics: a calf is worth money at weaning, a cull cow has a quote, and a thin or open cow is a cost.
-- Genetics visible across generations, at least as a trait trend.
-- A Herd detail screen with header (head, average BCS, cows bred/open, calving countdown, health/welfare) and Grazing, Feed, Breeding, Calving, Calves, Sell and History tabs.
-- Warnings before harm (heat lowering conception, low BCS, dystocia, colostrum window, overgrazing, low hay) and losses that name their cause.
-- Chores and vet contractor coverage, AI cockpit reasoning for breeding and culling, and a full keyboard/accessibility path.
+- Breeding as a real decision: sire choice, cow age and body condition, heat, and the calving date it implies.
+- Calving as the emotional centerpiece: a calving watch, a colostrum timer and a dystocia prompt that matters.
+- The herd rhythm: pasture rotation, hay and mineral through winter, weaning, culling open cows, replacement.
+- Honest economics: a calf is worth money at weaning, a cull cow has a quote, a thin or open cow is a cost.
+- Genetics pay off across generations, at least as a visible trait trend.
+- A Cattle card on the map with head, BCS, calving countdown and alerts, a Herd detail screen and breeding suggestions.
+- Grazing, Feed, Breeding, Calving, Calves, Sell and History tabs with per-cow eligibility rows, a sire picker with plain-language EPDs and a calving-watch countdown list.
+- Calf mini-cards with colostrum status and a wean-ready chip; a sell tab with calf grade and cull quotes that state the reason.
+- Calving and sale receipts, all losses named with a cause, and full keyboard access to the calving assist.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Buy breeding stock at per-head price with facility | partial | partial | partial | `shop-dialog.tsx:114-123`; `action-catalog.ts:207-213`; `livestock.ts:115-160` |
-| Herd header with BCS, bred/open, calving countdown | partial | partial | no | Header `animals-desk.tsx:630-644` shows id + species; condition gauge `355-382`; reproduction rows `herd-plan.ts:181-204` |
-| Tabs Grazing/Feed/Breeding/Calving/Calves/Sell | partial | partial | no | `animals-desk.tsx:517-548` has Home/Feed/Health/Breeding/Sell/History - no Grazing, Calving or Calves |
-| Pasture moves, rotation, THI | partial | partial | partial | `manage_pasture` is a field action `action-catalog.ts:199-206`; `thi`/`heatDanger` exist on the herd (`observe.ts:1276-1278`) but are unsurfaced |
-| Hay and mineral feeding | partial | partial | partial | Feed tab `animals-desk.tsx:701-710`; generic `manage_livestock` feed fields `livestock.ts:92` |
-| Breed with eligibility gate and conception band | partial | partial | partial | `action-catalog.ts:272-281`; engine gate is not shown in the form |
-| Sire picker with EPDs | no | partial | partial | Genetics counts only `observe-alerts.ts:3654-3659`; EPD mating tool `advanced-systems.ts:2692`; no picker |
-| Calving watch and dystocia assist | partial | partial | partial | Calving due rows `herd-plan.ts:194-197`; parturition assist documented `livestock.ts:92`; no watch card |
-| Colostrum timer and action | partial | partial | partial | `give_colostrum` tool `foundation.ts:181`; alert `observe-alerts.ts:2943-2951`; no calf card |
-| Per-cow rows and sow-style calendars | no | no | no | Herds are aggregate `HerdObservation` (`observe.ts:1254`); `ANIMAL_PAGE_LIMIT` 50 (`livestock-cohorts.ts:71`) |
-| Wean and sell calf, cull cow quotes | partial | partial | partial | Generic sell `action-catalog.ts:282-291`; `get_calf_quote` `quotes.ts:487-520`; `get_cull_quote` `quotes.ts:427`; no quote card |
-| Genetics trait trend | no | no | no | Only counts in the projection; no chart or history |
-| Warnings and loss causes | partial | partial | no | `suggestions.ts:222-258`; journal alerts `journal-panel.tsx:55-60`; no calving/dystocia card |
-| Chores, vet contractor, crew coverage | partial | partial | no | `workforce-panel.tsx:36-147`; no coverage or contractor booking link in the herd page |
-| AI breeding/culling reasoning | no | partial | partial | `decision-trace.ts:25-41` groups animal tools; no reasoning summary |
-| Tutorial: buy -> breed -> calve -> wean/sell | partial | no | no | `tutorial.ts:70-107` has only "Tend an animal" |
+| Buy 6-40 breeding cows at a published price | partial | yes | yes | `buy-livestock` `action-catalog.ts:380-386`; head min 1 default 1 `action-fields.ts:577-585`; price lines `action-summary.ts:227-272` |
+| Cattle card with head, BCS, calving countdown | partial | n/a | n/a | herd tile shows head, health band, species only `farm-board.tsx:205-291` |
+| Herd detail screen | yes | yes | partial | `HerdPage` `animals-desk.tsx:1780-2033`; beef tabs `herd-plan.ts:1097-1112` |
+| Grazing tab with paddocks, rest, THI | partial | yes | partial | `GrazingPanel` THI/chill/forage `animals-desk.tsx:1655-1712`; rotation lives on the separate Pasture card 2241-2387 |
+| Feed hay and mineral | yes | yes | partial | `RationCard` `animals-desk.tsx:464-563`; reserve meters 424-462 |
+| Breed with sire choice and conception band | partial | partial | partial | breed verb `action-catalog.ts:446-454`; sireId/method accepted `registry-livestock-husbandry.ts:373-400`; no sire picker or band in the UI |
+| Calving watch and assist | partial | yes | partial | calving-due row with days left `animals-desk.tsx:594-626`; assist verb `action-catalog.ts:467-476`; calving alert `observe-alerts.ts:1865` |
+| Colostrum timer on calf cards | partial | partial | no | colostrum alert with `give_colostrum` `observe-alerts.ts:3160-3168`; no calf card or timer UI |
+| Wean-ready calf cards | no | partial | no | weaned sale product handled `animal-care.ts:1198-1230`; no calf UI |
+| Cull recommendation with a quote | partial | partial | partial | Sell tab linked sale records `animals-desk.tsx:2016-2020`; `cullQuote` `herd-plan.ts:692-698`; cull verb `action-catalog.ts:1213` |
+| Routine procedures (dehorn, castrate, tag) | yes | yes | partial | `ROUTINE_PROCEDURE_VERBS` `action-catalog.ts:120-151,477-487` |
+| Sale gate with withdrawal/quarantine | yes | yes | yes | `SaleGateBanner` `sale-gate-banner.tsx:35-99`; gate `herd-plan.ts:853-916` |
+| THI as text ("heat stress - moderate") | partial | partial | no | bare number with a tone `animals-desk.tsx:1657-1663`; threshold published 1669-1672 |
+| Genetics trend across generations | no | no | no | no genetics readout in `herd-plan.ts` or the herd page |
+| Empty state with starter guidance | no | no | no | generic "No herds on the farm yet." `animals-desk.tsx:2945-2946` |
+| Results in journal/inbox | yes | yes | yes | journal animal filter `journal-panel.tsx:108-111`; `explainCode` `language.ts:380-392` |
 
-Legend: yes = the flow exists and is legible end to end; partial = a generic or incomplete affordance exists; no = nothing in the dashboard.
+Legend: yes = the dashboard renders it end to end; partial = a value or shell exists but the player loop is incomplete; no = nothing reaches the screen.
 
 ## Gaps
 
-- The calving countdown ignores the year index: `reproTimeline` computes `daysLeft: dueDay - currentDay` (`herd-plan.ts:260-266`) although `calvingDue.dueYearIndex` is observed (`observe.ts:1270-1273`). The dairy desk already guards this (`dairy-desk.tsx:97-103`), so the cow-calf page can show a negative or inflated countdown across a year boundary.
-- No calving watch or assist UI: the due alert exists in the engine (`observe-alerts.ts:1772-1780`) and `manage_livestock` documents `parturition (assist)` (`livestock.ts:92`), but the herd page shows only a timeline row (`animals-desk.tsx:722-729`).
-- No colostrum surface: the `give_colostrum` tool (`foundation.ts:181`) and the window alert (`observe-alerts.ts:2943-2951`) have no calf card or countdown.
-- No per-cow breeding rows or sire choice: `HerdObservation` is aggregate and `genetics` is three counts (`observe-alerts.ts:3654-3659`); the EPD mating tool is only in More tools (`advanced-systems.ts:2692`).
-- No grazing tab: pasture is a field-scoped action (`action-catalog.ts:199-206`) and the herd's `thi`/`heatDanger` (`observe.ts:1276-1278`) never appears.
-- No cull recommendation or quote card: `cullClassForHerd` marks an open cow (`livestock-cohorts.ts:1698`) and `get_cull_quote` exists (`quotes.ts:427`), but the Sell tab only lists linked records (`animals-desk.tsx:730-744`).
-- Calf and cull sales are one generic form; `get_calf_quote`'s state-derived grade and price are not shown before confirm.
-- Genetics has no visible payoff: no trait trend, no generation view.
-- The vet contractor is not callable from the herd page; the crew panel has no chore coverage (`workforce-panel.tsx:36-147`).
-- AI animal reasoning is a domain bucket (`decision-trace.ts:25-41`), not a per-decision summary.
+- No calving watch. A calving due date is one reproduction row with a days-left badge (`animals-desk.tsx:594-626`); the assist and colostrum verbs are generic catalog entries, and the colostrum window exists only as an alert message (`observe-alerts.ts:3160-3168`).
+- No calf cards: `newborn` is computed as a herd flag (`entity-choices.ts:105`) but the beef herd page never renders newborns, colostrum status or a wean-ready chip.
+- No sire picker or EPD copy. `breed` accepts `sireId` and `method` (`registry-livestock-husbandry.ts:373-400`) but the frontend maps no field for it (`action-fields.ts:810-820` covers only head/housing), so a sire can only be typed into "More arguments" (`action-dialog.tsx:623-692`).
+- Breeding eligibility is learned from a rejected call (`BREEDING_NOT_READY`, `REBREEDING_TOO_SOON`, `language.ts:265-274`), not from disabled rows with reasons before the player tries.
+- No wean or cull recommendation; the Sell tab is a list of linked records (`animals-desk.tsx:2016-2020`) and the map tile carries no calving countdown or BCS.
+- THI is a bare number with a colour tone (`animals-desk.tsx:1657-1663`); there is no "heat stress - moderate" text band even though the herd publishes its threshold.
+- Pasture rotation, hay reserve and the herd are split across three cards (`animals-desk.tsx:1655-1712,2241-2387,2462-2497`); "pasture days left" is never one number.
+- The empty state is generic and mentions no pasture, hay or starter herd.
 
 ## Proposed UX
 
-- **Cattle card (farm board herd row):** species glyph `COW`, head, average BCS or condition band, calving countdown ("next calving 12 d"), hay/feed days and an alert line.
-- **Herd header:** head, average BCS, cows bred / open, calving countdown with year-aware days, health and welfare chips, THI badge with a text band.
-- **Tabs:** Grazing, Feed, Breeding, Calving, Calves, Sell, History.
-- **Grazing:** paddock cards with forage level, rest days, a rotation timeline and a THI badge; Move herd primary.
-- **Breeding:** a calendar strip, per-cow rows (id, age, BCS, last calving, days open, eligible or not with the age/BCS reason), and a sire picker whose EPDs read "easier calving", "heavier weaning weight"; the conception band is labelled an estimate.
-- **Calving watch:** cows due within 10 days as a countdown list; when a calving starts, one large "Assist calving" button with a confirm dialog; each newborn calf card carries a live colostrum timer ("1 day 6 h left") and a Give colostrum action.
-- **Calves:** mini-cards with weight, health, colostrum status and a wean-ready chip; wean-and-sell opens the quote.
-- **Sell:** a calf grade quote and a cull-cow quote side by side, each with the reason ("open 96 days", "condition 2") and a confirm dialog.
-- **History:** calving events, losses with cause ("dystocia, unassisted") and sale records in one timeline.
-- **Empty state:** "No herd yet. Buying 6-40 cows starts your breeding herd; you will also need pasture and winter hay."
-- **Flow:** check the herd strip -> calving watch -> assist or give colostrum -> wean -> quote -> confirm -> read the event card and journal line -> rebreed from the calendar.
+- Cattle tile: "Beef cattle · 12 head · BCS 3.0 · calving in 12 d" with a heat or colostrum alert; still one tile.
+- Herd header: species label, head, average BCS with a word band ("thin / moderate / fleshy"), cows bred vs open, next calving countdown and health/welfare chips.
+- Breeding tab: a calendar strip, one row per cow group with age, BCS, last calving, days open and an eligibility chip that states the reason in text; a sire picker grouped by eligibility showing plain-language EPDs ("easier calving", "heavier weaning weight") and a conception band labelled estimate.
+- Calving tab: a due-within-10-days list, a single focusable "Assist calving" button when a calving starts, and a newborn calf card with a colostrum countdown and one "Give colostrum" action.
+- Calves tab: mini-cards with weight, health, colostrum status and a wean-ready chip; weaning opens the sale with the calf grade and weight it assumes.
+- Grazing tab: paddock cards with forage, rest days and rotation verdict pulled from the existing Pasture card, plus the THI text band.
+- Sell tab: a cull recommendation card ("open 96 days, BCS 2.0 - cull quote X") above the quote table, with a confirm dialog.
+- Losses are a quiet card: "dystocia, unassisted - assisting within the window would have helped", never a bare head-count drop.
+- Empty state: "No herd yet. Buying 6-40 cows starts your breeding herd; you will also need pasture and winter hay."
 
 ## Data and server needs
 
-- A `calvingWatch` projection per herd: cows due within N days with due day, year index, days left, dystocia state and colostrum window per newborn (the engine has `colostrumStatus`, `observe-alerts.ts:2943-2951`).
-- A `sireChoices` list with plain-language EPDs (calving ease, weaning weight, marbling) sourced from `state.genetics.records`; `get_calf_quote` already reads marbling EPDs (`quotes.ts:493`).
-- Paddock/forage state linked to the herd, and THI/heat band in the typed herd view.
-- Expose `get_cull_quote` and `get_calf_quote` as read-only quote cards before sale; both are engine-derived and caller prices are ignored (`quotes.ts:427,487`).
-- Type `TurnContext.herds` (`protocol.ts:1200`) and extend `HerdDetailView` (`observe.ts:1367-1382`) with `calvingDue` year index, `welfare`, `breeding`, `genetics`, `thi`, `heatDanger` and `withdrawalClocks`.
-- Add `GET /api/sessions/:sessionId/herds/:herdId` or embed herd detail in `SessionDetail` (`protocol.ts:1250-1254`).
-- Extend `PreviewResult.details` (`protocol.ts:1240-1248`) with conception band, expected calving date, hay needed and quote for breeding/sale calls.
-- Record calving, loss and sale results in `SessionDetail.inbox`; keep `redactSeeds` (`observation.ts:1028`) so due dates and quotes survive.
+- Publish per-cow breeding rows (age, BCS, last calving, days open, eligibility and reason) or at least herd aggregates; today the observation carries only `breeding.status` and `daysBred` (`herd-plan.ts:281-291,365-399`).
+- Publish colostrum status (newborns, calves fed, window end) on the herd observation; the engine already computes it (`observe-alerts.ts:3160-3164`).
+- Publish a conception chance band for the breed preview, from the same inputs the engine rolls (`registry-livestock-husbandry.ts:373-375`).
+- Publish the calf list with weight, health, colostrum and wean readiness; the weaned sale product path exists (`animal-care.ts:1198-1230`).
+- Populate `sireId` options from the genetics catalog so the picker can show EPDs instead of a text field.
+- Publish cull reasons (open days, condition) beside the cull quote.
+- Derive a THI band label from the published threshold rather than inventing one; the threshold is already on the row (`animals-desk.tsx:1669-1672`).
 
 ## Accessibility
 
-- Keyboard path: herd card -> tablist (arrows/Home/End already implemented, `animals-desk.tsx:608-626`) -> action dialog (focus trap `action-dialog.tsx:64`).
-- Calving assist is one focusable button with a confirm dialog, reachable without a mouse.
-- Gestation countdowns are text ("12 days"), never only a progress ring; THI and BCS carry text descriptions beside numbers.
-- Timers do not flash or play audio by default; reduced motion disables the calving card animation.
-- Units and tabular figures for kg, days and cents; the genetics trend needs a text summary and table.
-- Glossary chips for BCS, EPD, dystocia and colostrum (`glossary.ts:157-172`).
+- Tab focus already roves with arrows, Home and End (`animals-desk.tsx:1853-1871`); the calving-watch button must be reachable in one Tab stop and 44 px tall.
+- Gestation countdowns are text ("12 days") with the ring as a secondary channel only.
+- THI and BCS need words beside the numbers, not colour tones (`animals-desk.tsx:180-186`).
+- Timers must not flash or play audio by default; sound stays opt-in.
+- Reduced motion is already honoured for `fb-rise` (`global.css:216-236`); the calving animation must also be optional.
+- 360 px: per-cow rows collapse to stacked cards with no horizontal overflow; the assist button stays in the alert.
+- Axe-clean with the calving-assist dialog open; its accessible name matches "Assist calving".
 
 ## Player mental model and learnability
 
-- **Prerequisites:** a herd is a group of animals with ages and a breeding cycle, and a calf is worth money at weaning.
-- **Likely misconception:** breeding is one click and a calf follows. The breeding tab must show the age/BCS gate and the conception band, not a "Bred" stamp.
-- **First success:** breed one eligible cow, follow the countdown to a live calf and give colostrum inside the 2-day window.
+- **Prerequisites:** the student knows a herd is a group of animals with ages and a breeding cycle, and that a calf is worth money at weaning.
+- **Likely misconception:** breeding is one click and a calf follows. The breeding tab must show the age/BCS gate and a conception band, not just a "Bred" stamp.
+- **First success:** breed one eligible cow, follow the countdown to a live calf, and give colostrum inside the window.
 - **Teaching order:** pasture and winter hay, breeding gates, calving watch and assist, colostrum, weaning and cull decisions.
-- **Safe practice:** the guided chain "Buy cows -> Breed -> Calve -> Wean and sell" on a starter herd before genetics and multi-herd choices appear.
+- **Safe practice:** the guided chain "Buy cows -> Breed -> Calve -> Wean and sell" runs on a starter herd before genetics and multi-herd choices appear.
 
 ## Usability risks
 
-- **Missing the colostrum window** - prevention: an urgent timer on every newborn calf card and a herd alert; recovery: the calf card shows the health cost and the next best action.
-- **Breeding an ineligible cow** - prevention: the cow row states the age/BCS reason and disables the action; recovery: the row links to feeding up or waiting.
-- **Reading a conception band as guaranteed** - prevention: the band is labelled an estimate beside the sire EPDs; recovery: the breeding calendar lists open cows for rebreed.
-- **Trusting the calving countdown across a year boundary** - prevention: compute days left with the year index as the dairy desk does (`dairy-desk.tsx:97-103`); recovery: show the absolute due date beside the countdown.
+- **Missing the colostrum window** - prevention: an urgent timer on every newborn card and a herd alert; recovery: the card names the health cost and the next best action.
+- **Breeding an ineligible cow** - prevention: the row states the age/BCS reason and disables the action; recovery: the row links to feeding up or waiting.
+- **Reading a conception band as guaranteed** - prevention: the band is labelled an estimate beside the sire EPDs; recovery: the calendar lists open cows for rebreed.
+- **Assisting a calving too late** - prevention: a loud dystocia prompt with one focusable button; recovery: the event card names the cause and what would have helped.
+- **A missing pasture or hay reserve rendered as zero** - prevention: "not measured" instead of 0; recovery: a walk-over estimate clearly labelled as one.
+- **Typing a sire id into More arguments** - prevention: a grouped sire picker; recovery: the field stays optional and the herd's own sire is named in the receipt.
 
 ## Emotional experience and pacing
 
 - **Before:** stewardship - a herd that needs grass, hay and patience.
 - **During:** tension at calving watch, calm routine at pasture moves and feeding.
-- **After:** pride when a healthy calf stands; grief made honest when a calf is lost with a named cause.
-- **Peak and ending:** a successful calving with colostrum given is the peak; the weaning sale is the ending. Remove randomness by always showing the cause.
+- **After:** pride when a healthy calf stands, and grief made honest when a calf is lost with a named cause.
+- **Peak and ending:** a successful calving with colostrum given is the peak; the weaning sale is the ending. Remove any feeling of randomness - every loss shows its cause.
 
 ## Juice and feedback moments
 
 - **Calving event** (level 3): the calf card appears with its weight and the colostrum timer starts; reduced motion: static card with the timer; sound: none by default.
-- **Calf weaned and sold** (level 2): the calf card leaves the herd and the price posts by weight and grade; reduced motion: instant list update; sound: an opt-in chime.
-- **Dystocia assist** (level 1): the button resolves to an outcome line naming cow and calf; reduced motion: same; sound: none.
+- **Calf weaned and sold** (level 2): the calf card leaves the herd and the price posts by weight and grade; reduced motion: instant list update; sound: opt-in chime.
+- **Dystocia assist** (level 1): the button resolves with an outcome line naming cow and calf; reduced motion: same; sound: none.
 
 ## Open questions
 
@@ -123,17 +122,22 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] A cow's breeding eligibility shows the age/BCS reason when blocked.
+- [ ] A student can buy, feed, breed, calve, wean and sell without reading JSON or a tool name.
+- [ ] Breeding, calving assist, colostrum and sale each have a preview and confirmation where irreversible.
+- [ ] Calving and sale outcomes land in the journal/inbox and can be inspected.
+- [ ] A cow's eligibility to breed shows the age/BCS reason when blocked.
 - [ ] Sire choice shows plain-language EPD differences and a conception-risk band.
 - [ ] The colostrum window is a visible, urgent timer with one action.
 - [ ] Heat stress is shown before it silently reduces conception.
 - [ ] Open or low-condition cows get a cull recommendation with a quote.
-- [ ] Calf and cull-cow sales show distinct grades and prices.
+- [ ] A calf sale and a cull-cow sale show distinct grades and prices.
 - [ ] Pasture rotation and hay reserve are visible and actionable.
 - [ ] A failed action changes nothing and names the next step.
+- [ ] Every number (head count, BCS, litres, days) is bounded, unit-labelled and defaulted; conception chance is an estimate, never a promise.
+- [ ] The breed and sell dialogs show cash before -> after and the consequence (calving date, calf value) before commitment.
+- [ ] Calving and sale results end on an in-dialog receipt and also land in the journal/inbox.
+- [ ] Disabled rows each state their reason in text beside the control.
+- [ ] A test would fail if the colostrum countdown disappeared or if a calf loss stopped naming its cause.
 
 ## Core dependencies (out of scope)
 
@@ -141,23 +145,3 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 - Calf and cull grading and buyer prices are catalog/engine truth.
 - Pasture growth, THI weather and predation come from environmental systems.
 - Genetics/EPD effects on offspring are engine rules; the UI only visualizes their direction.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-05-livestock-and-wildlife.md`):
-  - complete herd projection
-  - shop species cards
-  - herd standstill/withdrawal
-- **Still open** (this report's own Gaps):
-  - The calving countdown ignores the year index: `reproTimeline` computes `daysLeft: dueDay - currentDay` (`herd-plan.ts:260-266`) although `calvingDue.dueYearIndex` is observed (`observe.ts:1270-1273`). The dairy desk already guards this (`dairy-desk.tsx:97-103`), so the cow-calf page can show a negative or inflated countdown across a year boundary. - still open
-  - No calving watch or assist UI: the due alert exists in the engine (`observe-alerts.ts:1772-1780`) and `manage_livestock` documents `parturition (assist)` (`livestock.ts:92`), but the herd page shows only a timeline row (`animals-desk.tsx:722-729`). - still open
-  - No colostrum surface: the `give_colostrum` tool (`foundation.ts:181`) and the window alert (`observe-alerts.ts:2943-2951`) have no calf card or countdown. - still open
-  - No per-cow breeding rows or sire choice: `HerdObservation` is aggregate and `genetics` is three counts (`observe-alerts.ts:3654-3659`); the EPD mating tool is only in More tools (`advanced-systems.ts:2692`). - still open
-  - No grazing tab: pasture is a field-scoped action (`action-catalog.ts:199-206`) and the herd's `thi`/`heatDanger` (`observe.ts:1276-1278`) never appears. - still open
-  - No cull recommendation or quote card: `cullClassForHerd` marks an open cow (`livestock-cohorts.ts:1698`) and `get_cull_quote` exists (`quotes.ts:427`), but the Sell tab only lists linked records (`animals-desk.tsx:730-744`). - still open
-  - Calf and cull sales are one generic form; `get_calf_quote`'s state-derived grade and price are not shown before confirm. - still open
-  - Genetics has no visible payoff: no trait trend, no generation view. - still open
-  - The vet contractor is not callable from the herd page; the crew panel has no chore coverage (`workforce-panel.tsx:36-147`). - still open
-  - AI animal reasoning is a domain bucket (`decision-trace.ts:25-41`), not a per-decision summary. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

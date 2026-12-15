@@ -40,6 +40,8 @@ You are the auditor-farmer with two notebooks that disagree. One says only profi
 | Compare terminal hash | Lens card | - | Exact hash match or first difference |
 | Attach a doc claim | Reconciliation panel | doc section, sentence | Claim linked to a lens |
 | Settle a claim | Reconciliation panel | artifact entry | Claim marked supported or wrong |
+| Pick the replay seed | Lens card | seed selector limited to the artifact's seeds, defaulted to the recorded seed | A non-profitable seed stays listed but disabled with its flag as the reason |
+| Choose the citation | Reconciliation panel | artifact entry picker grouped by lens, with the recorded line previewed | The claim is linked to a real entry, not typed |
 
 ## Screens and panels
 
@@ -55,6 +57,8 @@ You are the auditor-farmer with two notebooks that disagree. One says only profi
 - **After commitment:** four verdicts - flag, sign, hash, claim - each with its own badge.
 - **Warnings:** a lens whose recomputed flag disagrees with the artifact is amber; a claim with no artifact entry is "unsupported", not "true".
 - **Never hide:** a losing seed that was graded, a delta sign flip, or a hash mismatch.
+- **The deal before commitment, in four lines:** before Replay, the card lists the seed that will be used, the artifact row it must reproduce (flag, delta sign, terminal hash) and the round cost, so a match is defined before it is judged.
+- **Receipt in place:** each replay ends with a four-row receipt - flag, sign, hash, claim - each stamped match, mismatch or unsupported, with the artifact line quoted and a "Replay another lens" that keeps the seed selector where it was.
 
 ## Progression and unlocks
 
@@ -81,6 +85,8 @@ An analyst duty can replay a lens automatically, but its result carries the same
 - Hashes are monospaced and grouped, and the replay diff marks differences as text.
 - The claim ledger is keyboard navigable and each citation is a real link to its entry.
 - Reduced motion: verdicts appear without flipping cards; sound is opt-in.
+- **Keyboard path:** artifact load -> seed selector -> Replay -> the four verdict rows -> cite the artifact entry -> settle the claim; Escape closes the reconciliation panel and focus returns to the lens card that opened it.
+- **Small screen and names:** at 360 px the two conflicting sentences stack instead of sitting side by side and the hash diff wraps inside its monospaced block; the "profitable"/"loss" badge is announced with its word and seed, not its colour, and axe stays serious/critical clean with the claim ledger open.
 
 ## Player mental model and learnability
 
@@ -96,6 +102,8 @@ An analyst duty can replay a lens automatically, but its result carries the same
 - **A prose number is trusted over the artifact** - prevention: every claim shows its citation or "unsupported"; recovery: open the artifact entry.
 - **Trust risk - a hash match is assumed from a flag match** - prevention: the four verdicts are separate rows; recovery: the replay diff shows the exact fields.
 - **Two docs are edited to agree** - prevention: claims are read-only and the drill forbids editing; recovery: report the wrong claim instead.
+- **A missing delta is read as zero** - prevention: an absent careful/control delta shows "not recorded", never `0.00` or a bare sign; recovery: the artifact row is quoted or marked missing.
+- **A disabled seed has no visible reason** - prevention: a losing seed stays in the selector greyed with "not profitable in the artifact" written under it; recovery: the seed selector view shows every seed's flag.
 
 ## Emotional experience and pacing
 
@@ -126,6 +134,11 @@ An analyst duty can replay a lens automatically, but its result carries the same
 - [ ] Careful/control delta signs match the claimed mechanic.
 - [ ] Replayed terminal hashes match the published artifact exactly.
 - [ ] Every conflicting claim is marked supported or wrong with a cited artifact entry.
+- [ ] The seed selector lists every artifact seed, defaults to the recorded one, and disables a non-profitable seed with its reason in text.
+- [ ] Each replay result stays on the card as a four-row receipt with the artifact line it matched, until the student moves to another lens.
+- [ ] A missing recorded value reads "not recorded", never zero, and an unsupported claim is never styled as confirmed.
+- [ ] At 360 px the claim ledger does not overflow horizontally; the seed selector and verdict rows are keyboard complete.
+- [ ] A test names each verdict (flag, sign, hash, claim) and fails if a losing seed can be graded.
 
 ## Core dependencies (out of scope)
 

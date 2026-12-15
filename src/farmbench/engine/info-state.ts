@@ -270,7 +270,9 @@ export function adviceAlerts(
   current: InfoDate,
 ): readonly AdviceAlert[] {
   const now = current.yearIndex * 365 + current.day;
-  return activeAdviceReads(reads, current)
+  // Retained reads include expired ones: an agent that may still consult a
+  // read must be told it has gone stale, not only that a live one expires soon.
+  return (reads ?? [])
     .filter((read) => {
       const expiry = read.expiresAt.yearIndex * 365 + read.expiresAt.day;
       return expiry - now <= ADVICE_FRESHNESS_WARNING_DAYS;
@@ -285,7 +287,10 @@ export function adviceAlerts(
         topic: read.topic,
         expiresAt: read.expiresAt,
         daysToExpiry,
-        message: `Advice read expires in ${daysToExpiry} day(s)`,
+        message:
+          daysToExpiry < 0
+            ? `Advice read expired ${-daysToExpiry} day(s) ago`
+            : `Advice read expires in ${daysToExpiry} day(s)`,
         enablingTool: 'get_advice' as const,
       };
     });

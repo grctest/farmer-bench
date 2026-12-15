@@ -52,5 +52,5 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 - New or renamed symbols: `src/farmbench/engine/work-windows.ts#workWindowGateForOrder`, `src/farmbench/engine/work-windows.ts#workWindowOperationForOrder`.
 - Relevant changed files: `src/farmbench/engine/work-windows.ts`, `src/farmbench/tools/registry-work-orders.ts`, `src/farmbench/engine/scheduler/carry-over.ts`, `src/farmbench/engine/labor-system.ts`.
 - Resolved since the matching audit: the stale 'work windows close only outdoor' item is resolved for harvest; the smoke/lightning seam remains default-enabled and day+1 cached.
-- Remaining high-priority caveat: [High] `workWindowGateForOrder` exists but `createWorkOrder` still maps only spray/harvest, and `restartDelayHours` has no consumer.
+- Remaining high-priority caveat: [Medium] the smoke draw is uniform so closures are the norm, the public spray read ignores field trafficability, and the work-window reference lens is a synthetic yield patch.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/smoke-lightning-work-window-farmer/findings-and-fixes.md`.

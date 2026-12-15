@@ -4,141 +4,132 @@
 
 ## Verdict
 
-**Partially supported** - a sealed-bid livestock auction with a deterministic ladder, ring fees, shrink and yardage exists inside `manage_livestock action=auction`, but it has no auction sheet, reserve guidance, bid reveal or itemized deductions, and an unsold lot currently costs nothing.
+**Partially supported** - `manage_livestock action:auction` runs a real sealed-bid ring that settles commission, shrink and yardage through the shared cull-settlement seam, but the reserve is fixed by the engine at 85% of the welfare-adjusted base, the caller's reserve is discarded, no bid ladder or pre-commit deduction block is projected, and an unsold lot returns the herd unchanged with no fee posted.
 
 ## What the prompt asks for
 
-- An auction day as a market event with species, date and bid climate.
-- Consigning animals singly or as a lot, with transport and listing fees posted.
-- A reserve with a guidance band and an explanation of what happens if it is not met.
-- A reserve failure that is a real, recorded loss (fees plus transport), not a free retry.
-- A sealed-bid reveal, highest first, with a reserve line.
-- A results panel itemizing hammer, commission, shrink, yardage, trucking and net, or `UNSOLD`.
-- A next-step card: re-consign, sell privately or keep.
-- Deterministic bids for the same seed, and no editable price field.
-- An empty state: "No auction scheduled. The next livestock auction is on day 218."
+- An auction day with a market-board header (house, date, species, buyer demand) instead of an instant form.
+- Consigning animals singly or as a lot, with the listing fee and transport posted at consignment.
+- A player-set reserve with a suggested band and a plain statement of the odds of going unsold.
+- Every deduction shown before the hammer: commission, shrink, yardage, trucking.
+- A sealed-bid reveal ordered highest first with a visible "your reserve" line.
+- A results panel with hammer, commission, shrink, yardage, trucking and net, or "UNSOLD - reserve not met" with the fees.
+- Reserve failure as a real recorded loss (fees plus transport), not a free retry.
+- Re-consign, sell privately or keep after an unsold lot, with the animal's feed cost visible.
+- A first auction with a suggested reserve and a guaranteed tutorial bid, so the flow is learned without a loss.
+- Transport as a hauling work order with a driver and cost.
+- Accessible reveal (skippable, static under reduced motion), ¢/lb and total dollars, lb and kg, and a reserve table with a text summary.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Auction day card with species and date | no | no | no | No auction calendar for livestock; `alerts`/`deadlines` text only |
-| Consign animals as a lot | partial | partial | no | `auction-livestock` (`action-catalog.ts:797-804`) maps to `manage_livestock` with `herd_id`; the `auction` action lives in `registry-livestock-depth.ts:268` |
-| Set a reserve with guidance | no | no | no | Reserve is engine-set at `AUCTION_RESERVE_FRACTION` 0.85 (`registry-livestock-depth.ts:89`); a caller reserve is echoed as ignored |
-| Bid reveal | no | no | no | `auctionBidsForState` (`livestock-processing.ts:1191`) computes the ladder; nothing renders it |
-| Itemized deductions | no | partial | no | `AuctionResult` carries commission, shrink, fee and net (`livestock-processing.ts:658-675`); the inbox flattens them to text |
-| Unsold card with recorded loss | no | partial | no | `AUCTION_UNSOLD` returns before any ledger posting (`registry-livestock-depth.ts:432-438`); no card persists |
-| Compare auction with cull or direct | no | partial | no | Cull quote appears on the herd Sell tab (`animals-desk.tsx:730-744`); no comparison |
-| Empty state | no | no | no | No auction surface exists |
+| Auction day card and market-board header | no | no | no | No livestock auction surface exists; `suggestions.ts` has no auction entry, and the Market desk's `Auctions` slice is fed only by machine and land listings (`observe-views.ts:1479-1538`, `market-desk.tsx:1039-1043`) |
+| Consign one animal or a lot | partial | partial | partial | `auction-livestock` targets one herd with a head count (`action-catalog.ts:1195-1204`); the handler bounds head to herd head but has no lot grouping (`registry-livestock-depth.ts:268-283`) |
+| Transport choice at consignment | partial | partial | no | Transport condition and hours are read from the form (`registry-livestock-depth.ts:346-369`) but are not in the guided hint table (`action-fields.ts:810-822`) |
+| Player-set reserve with guidance | no | no | no | Reserve is `welfareAdjustedAuctionBaseCentsPerHead * AUCTION_RESERVE_FRACTION` (`registry-livestock-depth.ts:89`, `:420-422`); `reserveCentsPerHead` is echoed as ignored (`:395-401`) |
+| Deductions itemized before the hammer | partial | partial | partial | Fee schedule resolves only inside the result (`:387-392`, `:498-502`); the generic Review dry run is the only preview (`action-dialog.tsx:422-440`) |
+| Sealed bid ladder, highest first | no | no | no | The ladder is generated (`livestock-processing.ts:1191`) but the payload carries only the winning bid, spread and settlement (`registry-livestock-depth.ts:483-508`, `livestock-processing.ts:658-674`) |
+| Results panel with net or UNSOLD | partial | partial | partial | `settlement` and the top-level cents keys can render through `settlementPreview` (`settlement-preview.ts:175-217`); `appliedFees` is not in the label map (`:62-92`) |
+| Reserve failure as a recorded loss | no | no | no | `AUCTION_UNSOLD` returns the unchanged state with no fee or transport posted (`registry-livestock-depth.ts:432-437`); copy exists at `language.ts:341` |
+| Re-consign, sell privately or keep | partial | partial | no | Retrying the same action is possible; cull and direct sell are separate catalog verbs (`action-catalog.ts:509-519`, `:1213-1220`) |
+| Sale gate before consignment | yes | partial | partial | `SaleGateBanner` reads the ordered gate on the herd page (`animals-desk.tsx:1890-1894`, `herd-plan.ts:853-916`, `sale-gate-banner.tsx:35-98`) |
+| Welfare visibly changes bids | partial | partial | no | Welfare multiplies the base (`registry-livestock-depth.ts:410-413`) and returns in the result (`:505-508`), but nothing shows the factor before the commit |
+| Seeded, reproducible bids | partial | no | no | Seeded per herd, day and phase (`:370-384`); no replay surface shows the same ladder twice |
+| Empty state with the next auction day | no | no | no | Nothing exists to render it |
 
-Legend: yes = the surface exists and is named; partial = the capability exists only as a generic tool form or a flat result; no = nothing in the dashboard.
+Legend: yes = the surface exists and is named; partial = the capability exists only as a generic tool form, receipt row or flat fact; no = nothing in the dashboard.
 
 ## Gaps
 
-- The auction is a raw action, not an event: `action-catalog.ts:797-804` exposes `manage_livestock` with a herd target and no `action: 'auction'` fixed argument, so the player must edit the action in Manual mode (`registry-livestock-depth.ts:268`).
-- No consignment sheet: head count, transport condition and hours are schema fields; the transport welfare outcome and fee schedule are computed server-side (`registry-livestock-depth.ts:360-430`).
-- No reserve guidance. The reserve is not the player's at all: it is fixed at 85% of the welfare-adjusted base (`:89`, `:419-422`), and `reserveCentsPerHead` is listed in `ignoredArgs` (`:395-402`). The prompt's "set a reserve" fantasy cannot be told without a design decision about whether the player may set it.
-- No bid reveal: the ladder (`auctionBidsForState`, `livestock-processing.ts:1191`) is internal, and only the winning summary returns.
-- Deductions are not itemized in a panel: the result has `grossCents`, `commissionCents`, `shrinkCents`, `feeCents`, `spreadCents`, `netCents` and `settlement` (`livestock-processing.ts:658-675`), but `OutcomeBanner` shows a flat details list and the journal keeps one line.
-- An unsold auction is a free retry: `auctionSale` returns zero fees when the reserve is not met (`livestock-processing.ts:735-745`) and the handler returns `AUCTION_UNSOLD` without posting a cost (`registry-livestock-depth.ts:432-438`). There is nothing to record and nothing to learn from.
-- No next-step card: after `AUCTION_UNSOLD` the animal simply stays in the herd with no `re-consign at a lower reserve` or `sell privately` offer.
-- `suggestions.ts:97-341` never suggests an auction when animals are at market weight; `glossary.ts` has `cull` (`:178`) but no hammer, shrink, yardage or reserve.
+- No livestock auction board anywhere in the dashboard: the Market desk `Auctions` slice is machine and land only (`observe-views.ts:1479-1538`), and the Animal desk's herd board offers at most three action chips per herd (`animals-desk.tsx:3035-3061`).
+- The reserve is not a player decision. The fixed fraction is applied inside the handler and the caller's reserve is deliberately discarded (`registry-livestock-depth.ts:89`, `:395-401`, `:420-422`), so the UI cannot honestly offer a reserve slider yet.
+- No pre-commit economics. Commission bps, yardage per head, shrink percent and the transport multiplier all resolve after the ladder (`:387-392`, `:424-431`), so a student cannot weigh fees before committing.
+- No bid ladder in the result. `auctionBidsForState` builds the bids (`livestock-processing.ts:1191`) but the handler returns only `winningBidCentsPerHead`, `buyerId`, `spreadFraction` and the settlement (`registry-livestock-depth.ts:483-508`).
+- The Review step spoils the ring: bids are seeded deterministically from herd, day and phase (`:370-384`) and dry run executes the handler on cloned state (`dry-run.ts:25-50`), so a student can see the exact hammer before confirming.
+- Unsold is free today: `AUCTION_UNSOLD` returns the unchanged state (`registry-livestock-depth.ts:432-437`), so there is no listing fee, yardage or transport loss - the prompt's "real recorded loss" does not exist and the UI must not pretend it does.
+- No auction-versus-cull comparison, even though `quotes.ts:590-607` already computes reference bids and fees for a livestock head count.
+- The engine slice's verb is a raw tool id in title case (`sliceVerb`, `market-depth.tsx:904-906`), and `settle_machine_auction` is not a guided action, so some slice buttons cannot open anything.
 
 ## Proposed UX
 
-- **Auction day card** (Animals desk, above the herd board): `Livestock auction - day 218 - cattle, sheep` with a bid-climate line and `Consign`. When no auction is scheduled, the empty state names the next date.
-- **Auction sheet** (one panel): the ring header (house, date, species, demand note), a lot list of eligible herds with head, weight and grade, and two actions: `Consign animals` and `Compare with cull sale`.
-- **Consignment sheet**: herd picker, head count with a max, transport condition and hours, then a preview: `8 head - est. hammer 195¢/lb - commission 2.0% - shrink 2.5% - yardage $1.50/head - net estimate $X`. The reserve row shows the engine reserve with a guidance band (`recent similar lots cleared 180-210¢/lb`) and the plain sentence `At this reserve, roughly 1 in 5 similar lots go unsold`.
-- **Bid reveal** in the results panel: sealed bids as rows (`Bidder A - 192¢`, `Bidder B - 198¢`), the highest highlighted, and a `your reserve` line so the outcome is obvious at a glance. A `Replay` control re-renders the same rows.
-- **Results panel**: hammer, commission, shrink, yardage, trucking, net - one line each - or `UNSOLD - reserve not met` with `Re-consign at a lower reserve` / `Sell privately` / `Keep the animal`.
-- **Unsold card** stays in the inbox with the numbers and the animal's feed cost until the next decision.
-- Primary flow: Animals -> auction card -> sheet -> consign -> preview -> confirm -> bid reveal -> results -> next step.
+- **Auction sheet** (Market > Livestock auction, plus an "Auction day" card on the season strip when a sale is scheduled): a board header with house, date, species accepted and one bid-climate word, then lot rows - species glyph, head, estimated weight, grade band, last clearing band - and one primary verb, `Consign animals`.
+- **Consignment sheet** from a herd card's `Send to the ring`: animal picker (herd, head, average weight, sale-gate chips), a lot-grouping toggle, transport condition and hours, and a preview block - `12 head · 1,180 lb avg · base 78¢/lb · welfare ×1.02 · reserve 66¢/lb · commission 2.0% + $1.50/head yardage · shrink 2.5% · est. net $8,412 if the top bid clears`.
+- **Reserve block**: a slider clamped to the published plausible band with the marker drawn against recent clearing prices and one sentence - `At this reserve, roughly 1 in 5 similar lots went unsold last sale`. Until the engine honours a caller reserve, render it read-only as `Reserve set by the ring (85% of the adjusted base)` with no slider.
+- **Bid reveal**: an ordered list of sealed bids (`Bidder A 71¢/lb`, highest first) with a horizontal reserve line and the gap in words; each row is text, not only a bar; `Skip to the result` is always present.
+- **Results panel**: a settlement ticket - hammer, head, gross, commission, shrink, yardage, transport, net - or `UNSOLD - reserve not met` with exactly what was charged, and two next-step buttons, `Re-consign` and `Sell privately`.
+- **Unsold card** in the herd history: reserve, top bid, the gap and the fees already spent, plus the animal's feed cost per day from the herd card.
+- **No spoiler in Review**: the auction's Review step shows the fee schedule and the downside, not the hammer; the reveal happens on commit.
+- Primary flow: auction day card -> auction sheet -> consign -> reserve -> review -> confirm -> bid reveal -> results -> next step.
 
 ## Data and server needs
 
-- An `auctions.livestock` slice in `SalesObservation` (`observe.ts:1980-2008` currently lists machines and land only): next auction day, species, eligible herds, recent clearing range, reserve fraction and a `enablingTool` per row.
-- Return the bid ladder and the fee schedule (`livestock-processing.ts:540-563`, `:1178-1215`) as structured data in the result details, not only the winning summary.
-- Surface `AuctionResult` lines (`grossCents`, `commissionCents`, `shrinkCents`, `yardageCents`, `feeCents`, `netCents`) into `ToolEnvelopeSummary.details` (`protocol.ts:1231-1238`) so the ticket can itemize.
-- Persist an unsold auction outcome (herd, day, reserve, best bid, fees) as a record or inbox card; today nothing survives the turn.
-- If the player is to set a reserve, accept it as a bounded, engine-validated input rather than ignoring `reserveCentsPerHead` (`registry-livestock-depth.ts:395-402`); the guidance band would come from recent engine clears.
-- Redaction: keep bidder identities and the spread derivation server-side; show the ordered bids and the reserve line.
+- Promote the reference quote already computed in `quotes.ts:590-607` into a typed `auction` slice: reference cents/head, fee schedule, reserve fraction, shrink percent and welfare multiplier, so the preview never re-derives engine numbers.
+- Return the consignment receipt through `ToolEnvelopeSummary.details` (`protocol.ts:4242-4266`): the ordered bids, winning bid, buyer, `settlement` lines, `appliedFees`, `welfareMultiplier`, `transportScore` and `ignoredArgs` (partly published already at `registry-livestock-depth.ts:483-508`).
+- A caller-supplied reserve needs engine acceptance and validation (`:395-401` rejects it today); that is core work, not a UI field.
+- An unsold outcome needs a persisted fee/transport loss before the UI can show one (`:432-437` returns unchanged state).
+- An auction calendar read (species, day, house, demand event) from the market calendar, so the day card is not invented.
+- Keep all price-like caller args ignored and echoed (`:395-401`); the UI shows only engine values.
 
 ## Accessibility
 
-- The bid reveal can be skipped or replayed; reduced motion removes the gavel and stamp animations and shows the final table.
-- Deductions are a table with a total, ordered for screen readers (label, value, direction).
-- Prices show `¢/lb` and total dollars; weights show `lb` and `kg`.
-- Reserve guidance is a table with a text summary, never chart-only.
-- Keyboard path: auction card -> sheet -> consignment -> preview -> confirm -> results, with focus trapped in the consignment sheet.
+- Keyboard path: auction card -> sheet -> consign -> reserve field (arrow keys, Home/End when the slider exists) -> Review -> Confirm -> reveal (`Skip`) -> results; focus stays in the sheet and Escape closes it with a discard guard.
+- The bid ladder is an ordered list read in price order, with the reserve as a sentence (`Reserve $Y; the top bid cleared it by $Z`) as well as a marker.
+- Prices show ¢/lb and the dollar total; weights show lb and kg; money uses tabular figures so the reveal does not reflow.
+- Reduced motion turns the bid flip and gavel into a static list and the final table; sound is opt-in and every auction sound has a visual twin.
+- Reserve guidance is a small table plus a text summary, never a chart alone.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student has a saleable animal and can read a weight and a price per pound.
-- **Likely misconception:** the hammer price is what the seller receives. The result panel must itemize commission, shrink, yardage and trucking before the net.
-- **First success:** consign one animal, read the reserve band, watch the bid reveal and read the net after deductions.
-- **Teaching order:** auction day -> consignment -> reserve guidance -> bid reveal -> deductions -> unsold loss -> re-consign or sell privately.
-- **Safe practice:** the first auction is a single animal with the suggested reserve visible and a clear `keep the animal` exit; the fee schedule is shown before confirming.
+- **Prerequisites:** the student owns a herd that passes the sale gate and can read a weight and a price per pound.
+- **Likely misconception:** the hammer price is what lands in the bank. The preview must name commission, shrink, yardage and transport separately before the confirm button.
+- **First success:** consign one animal, read the bid ladder against the reserve, and reconcile the net on the results ticket.
+- **Teaching order:** auction day -> consignment -> reserve meaning -> deductions -> bid reveal -> unsold outcome -> cull alternative.
+- **Safe practice:** a tutorial lot with one head and a guaranteed clearing bid teaches the flow; the dry-run preview shows the settlement without spending a round.
 
 ## Usability risks
 
-- **Setting the reserve too high** - prevention: guidance shows a plausible range and the unsold odds; recovery: `Re-consign at a lower reserve` or `Sell privately` from the results panel.
-- **Expecting hammer price as net** - prevention: the preview and result itemize every deduction; recovery: the journal repeats gross, commission, shrink, yardage and net.
-- **Forgetting the animal still costs feed if unsold** - prevention: the consignment sheet shows the downside including feed until resale; recovery: the unsold card stays in the inbox with those numbers.
-- **Trust risk - reading the bid reveal as rigged** - prevention: the reveal states that the same seed reproduces the same bids and lists them in order with the reserve line; recovery: a replay shows identical rows.
+- **Expecting hammer price as net** - prevention: the preview itemizes every deduction and the ticket repeats them; recovery: the journal line reconciles gross to net.
+- **Setting the reserve too high** - prevention: the guidance band and the unsold-odds sentence; recovery: re-consign lower or sell privately. Until the reserve is player-editable, the copy must say the ring sets it.
+- **Reading an unsold lot as a free retry** - prevention: say `no fee posted` only while that is true, and show the animal's feed cost per day; recovery: re-consign or cull.
+- **Trust risk - the preview shows the hammer before the sale** - prevention: Review shows fees and downside, not the seeded bid ladder; recovery: the reveal is the committed result.
+- **Trust risk - the seeded ladder feels rigged** - prevention: the ladder is ordered and the reserve line visible; recovery: a same-seed replay reproduces the same bids once replay exists.
 
 ## Emotional experience and pacing
 
-- **Before:** anticipation on sale day.
-- **During:** tension at the bid reveal, especially when a bid sits near the reserve.
-- **After:** elation when the hammer falls your way; a fair, recorded loss when unsold.
-- **Peak and ending:** the bid reveal is the peak; the net-to-you results panel is the ending. Remove mystery: every deduction has a line.
+- **Before:** sale-day anticipation with the animal card open and the gate chips already read.
+- **During:** tension at the reveal, sharpest when the top bid sits near the reserve line.
+- **After:** elation when the hammer falls your way; a fair, quiet setback when unsold.
+- **Peak and ending:** the bid reveal is the peak; the net-to-you ticket is the ending. Remove mystery, not suspense - every deduction has a line.
 
 ## Juice and feedback moments
 
-- **Bid reveal** (level 3, milestone): sealed bids flip in order with the highest highlighted and the reserve line drawn; reduced motion: static list; sound: an auctioneer murmur, opt-in.
-- **Hammer falls** (level 3): the gavel drops and the net counts down through the deductions; reduced motion: final table; sound: a gavel, opt-in.
-- **Reserve failed** (level 2): `UNSOLD - reserve not met` appears with the numbers, never a silent return; reduced motion: static card; sound: none.
-- **Reserve guidance** (level 1, decision surface): the marker moves against recent clearing prices and the odds note updates; reduced motion: table; sound: none.
+- **Bid reveal** (level 3, milestone): bids appear in order with the reserve line, one row at a time; reduced motion: the full static list; sound: an opt-in auctioneer murmur.
+- **Hammer falls** (level 3, milestone): a gavel beat, then the ticket resolves from gross down through each deduction to net; reduced motion: the final table; sound: one gavel hit, opt-in.
+- **Unsold** (level 1): a quiet `UNSOLD - reserve not met` card with the top bid and the gap; reduced motion: same; sound: none - no buzzer.
+- **Reserve marker** (level 1): the marker moves against the clearing band and the odds sentence updates; reduced motion: the table updates; sound: none.
 
 ## Open questions
 
-- Do students read the reserve guidance, or ignore it on the first try?
-- Is the unsold loss felt better with the animal's feed cost shown?
-- Does replaying the same seed actually help a student learn the reserve decision?
+- Do students set a reserve toward the top of the guidance band when it is finally theirs to set?
+- Is the unsold lesson felt better with transport shown as spent, or with the animal's feed cost per day?
+- Does an auction-versus-cull side-by-side reduce regret after a bad sale, or paralyze the decision?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
+- [ ] A student can consign an animal and read the result without JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] An auction can be reached from the Animals desk without editing a raw action.
-- [ ] Commission, shrink, yardage and transport are itemized before and after the sale.
-- [ ] A reserve-met sale posts net cash after deductions and the ticket reconciles.
-- [ ] A reserve-failed sale keeps the animal, shows the numbers and offers the next step.
-- [ ] The animal leaves the herd only when the sale actually settles.
-- [ ] The same seed produces the same bids on replay.
-- [ ] No caller-supplied price is editable in the UI.
+- [ ] The preview names commission, shrink, yardage and transport before confirmation.
+- [ ] The bid ladder is shown in price order with the reserve marker and a text alternative.
+- [ ] The results ticket reconciles gross to net, and an unsold lot states exactly what was and was not charged.
+- [ ] The animal leaves the herd only when the sale settles.
+- [ ] No caller-supplied price or reserve is editable in the UI.
+- [ ] The same seed reproduces the same bids.
 
 ## Core dependencies (out of scope)
 
-- Bid generation from price, reserve fraction and commission rates are engine values; the UI displays the resulting bids and deductions.
-- Whether an unsold auction charges fees at all is an engine decision; today `auctionSale` reports zero fees on `RESERVE_NOT_MET` (`livestock-processing.ts:735-745`), so the "recorded loss" story needs engine work.
-- Shrink and yardage rates, and transport welfare rules, come from the livestock/logistics systems.
-- Auction scheduling and buyer demand events come from the market calendar.
-- Premium sale tiers and buyer standing effects depend on the core auction model.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: in-progress.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
-- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - The auction is a raw action, not an event: `action-catalog.ts:797-804` exposes `manage_livestock` with a herd target and no `action: 'auction'` fixed argument, so the player must edit the action in Manual mode (`registry-livestock-depth.ts:268`).
-  - No consignment sheet: head count, transport condition and hours are schema fields; the transport welfare outcome and fee schedule are computed server-side (`registry-livestock-depth.ts:360-430`).
-  - No reserve guidance. The reserve is not the player's at all: it is fixed at 85% of the welfare-adjusted base (`:89`, `:419-422`), and `reserveCentsPerHead` is listed in `ignoredArgs` (`:395-402`). The prompt's "set a reserve" fantasy cannot be told without a design decision about whether the player may set it.
-  - No bid reveal: the ladder (`auctionBidsForState`, `livestock-processing.ts:1191`) is internal, and only the winning summary returns.
-  - Deductions are not itemized in a panel: the result has `grossCents`, `commissionCents`, `shrinkCents`, `feeCents`, `spreadCents`, `netCents` and `settlement` (`livestock-processing.ts:658-675`), but `OutcomeBanner` shows a flat details list and the journal keeps one line.
-  - An unsold auction is a free retry: `auctionSale` returns zero fees when the reserve is not met (`livestock-processing.ts:735-745`) and the handler returns `AUCTION_UNSOLD` without posting a cost (`registry-livestock-depth.ts:432-438`). There is nothing to record and nothing to learn from.
-  - No next-step card: after `AUCTION_UNSOLD` the animal simply stays in the herd with no `re-consign at a lower reserve` or `sell privately` offer.
-  - `suggestions.ts:97-341` never suggests an auction when animals are at market weight; `glossary.ts` has `cull` (`:178`) but no hammer, shrink, yardage or reserve.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.
+- A player-settable reserve: the engine fixes the fraction and ignores the argument (`registry-livestock-depth.ts:89`, `:395-401`).
+- An unsold fee and transport loss posted to the ledger (`:432-437`).
+- Bid generation from price, reserve fraction and commission rates; shrink and yardage rates; transport welfare rules.
+- Auction scheduling and buyer-demand events from the market calendar; premium tiers and buyer-standing effects.

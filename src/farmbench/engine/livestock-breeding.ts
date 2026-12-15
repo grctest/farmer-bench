@@ -232,11 +232,10 @@ function assertFemale(female: BreedingFemale): void {
 }
 
 /**
- * Advances one bred herd by a day at the night tick; calving adds head and
- * reopens the group. Day-only herds and open groups pass through. The
- * female-level advanceGestation is the single due-date authority; the
- * reproduction curve still supplies litter size. A dry dairy cow's lactation
- * clock is held at the dry-off day so the reported clock matches production.
+ * Advances one bred herd by a day at the night tick: calving adds head,
+ * reopens the group, and a dry dairy cow's lactation clock holds at dry-off.
+ * `advanceGestation` is the single due-date authority; calving never rewrites
+ * the dam's `daysSinceBirth`/`avgWeightKg` (the herd clock belongs to dams).
  */
 export function advanceHerdGestation(
   herd: HerdState,
@@ -253,7 +252,6 @@ export function advanceHerdGestation(
     HerdState,
     | 'breeding'
     | 'head'
-    | 'daysSinceBirth'
     | 'lactationDay'
     | 'litterAccumulator'
     | 'lastFarrowingYearIndex'
@@ -331,7 +329,6 @@ export function advanceHerdGestation(
     return {
       breeding: { status: 'open', daysBred: 0, species: herd.breeding.species },
       head: herd.head + litter,
-      daysSinceBirth: 0,
       litterAccumulator: remainder,
       ...(herd.speciesId === 'swine'
         ? {

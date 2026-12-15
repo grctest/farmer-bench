@@ -44,6 +44,8 @@ You are the integrator. The herd feeds the field and the field feeds the herd; t
 | Harvest honey | Apiary card > Harvest | Hives | Creates a honey lot with grade and identity |
 | Sell an output | Market desk | Lot, outlet, quantity | Separate tickets per enterprise |
 
+- Herd, field, hive, lot, pen and outlet fields are pickers showing what the farm already has with the deciding context beside the name ("North herd - 42 head", "Clover field - 30 ac - flowering", "Hive yard - 12 hives"), never typed ids; feed kg is bounded by the lot and the ration's head-days, manure haul tons are bounded by storage and the field's setback capacity, hives placed are bounded by hives available, and sale quantity is bounded by lot weight with a unit chip and a default of the whole lot.
+
 ## Screens and panels
 
 - **Loop diagram:** two nodes and two arrows (forage -> herd -> manure -> field, or bees -> pollination -> crop -> honey), each arrow with a quantity and a state ("flowing", "short", "blocked").
@@ -62,6 +64,8 @@ You are the integrator. The herd feeds the field and the field feeds the herd; t
 - **Warnings:** forage short, manure storage full, withdrawal active, pollination window narrow, one domain's order preempted.
 - **Never hide:** when a flow changed one side but not the other, or when an alert is a budget rather than measured consumption.
 - **Always separate:** the two enterprises' revenue and the shared cost line.
+- **In-dialog receipt:** feeding, placing, hauling and selling end on a receipt stage - quantity moved, effect on both sides, hours, cost, and the journal line per domain - with "Do another", instead of closing to a toast.
+- **Deal visible before commitment:** the feed dialog shows lot remaining, head-days, the ration evaluation and cash before -> after; a manure application shows tons, kg N added to the one ledger, and the setback the field satisfies before Confirm.
 
 ## Progression and unlocks
 
@@ -95,6 +99,7 @@ You are the integrator. The herd feeds the field and the field feeds the herd; t
 - Both enterprise cards can be read in sequence without the diagram.
 - Reduced motion stops the arrow animation; the quantity appears at once.
 - 8th-grade copy; "head-day", "ration", "pollination factor" and "digestate" are explained on first use.
+- At 360 px the loop diagram's text equivalent leads and the diagram becomes a stacked two-card list with each arrow as a labelled line, no horizontal overflow; both enterprise cards read in sequence without the diagram, every control is a 44 px target, and the Loop board is axe-clean (no serious/critical violations) with flow states ("short", "blocked", "flowing") carried by words.
 
 ## Player mental model and learnability
 
@@ -110,6 +115,8 @@ You are the integrator. The herd feeds the field and the field feeds the herd; t
 - **Manure is assumed free fertilizer** - prevention: the nutrient ledger shows what it adds and what it costs to haul; recovery: the soil report reconciles.
 - **Bee placement is assumed to pay immediately** - prevention: the crop stage and window are on the card before placing; recovery: the pollination line shows zero until flowering.
 - **Trust risk - a forage budget alert is read as measured consumption** - prevention: label it "budget" and show measured herd consumption beside it when available, otherwise "unavailable"; recovery: the feed log reconciles.
+- **A flow action is disabled with an invisible reason** - prevention: a greyed "Apply manure" says "Storage full" or "Field within setback" on its face; recovery: the manure card and the field picker's disabled reason.
+- **A pairing is assumed to pay immediately** - prevention: the pollination arrow shows zero with "window opens day 40" until flowering; recovery: the crop stage card names the window.
 
 ## Emotional experience and pacing
 
@@ -144,6 +151,11 @@ You are the integrator. The herd feeds the field and the field feeds the herd; t
 - [ ] Both outputs sell through their own outlets without lot cross-contamination.
 - [ ] Combined NAV counts each enterprise's assets once.
 - [ ] A budget alert is labelled as a budget, and measured consumption shows "unavailable" if the engine cannot publish it.
+- [ ] No raw tool name, JSON or herd/field/hive id appears on the board; entity pickers show human names with head, acres or hive counts.
+- [ ] Feed, manure, hive and sale quantities are bounded by their source, unit-labelled (kg, tons, hives, lb) and defaulted; every figure is tabular.
+- [ ] Each dialog shows current state (lot remaining, storage, window) next to the choice and the effect on both sides before commitment.
+- [ ] Each action ends in an in-dialog receipt with one journal line per domain, and the Loop board is reachable at 360 px with no horizontal overflow and axe-clean.
+- [ ] A test names the behaviour: manure crediting the one nutrient ledger once, and hive placement persisting so crop quality reads it.
 
 ## Core dependencies (out of scope)
 

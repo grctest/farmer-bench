@@ -41,6 +41,10 @@ The field remembers. Every season writes a line in its story, and the next crop 
 | Harvest | Work order | Field | Entry written; nutrient removal or fixation banked |
 | Repair history | History panel > Repair | Explanation | Gap flagged or entry corrected conservatively |
 
+- **Crop picker:** the next crop is chosen from the crops the planner can plant with their rotation effect shown per option (`Soybean - establishment bonus`), never typed.
+- **Field picker:** the planner picks the field by name, acres and current crop; the history strip opens from the field card, not from a field id.
+- **Effect numbers:** the expected yield factor is shown as a percent with its baseline year named, the nitrogen credit or debit in `lb N/ac`, and the diversity meter as a 0-100 value with a word - all labelled `est.` until harvest settles them.
+
 ## Screens and panels
 
 - **History timeline:** a horizontal four-row strip with crop icons, year labels and effect badges; each row expands to show planting and harvest detail, including per-zone entries.
@@ -57,6 +61,10 @@ The field remembers. Every season writes a line in its story, and the next crop 
 - **Penalty release:** when a legume breaks a corn streak, the field card celebrates "rotation reset" and shows the bonus.
 - **Out-of-order history:** a non-destructive "history needs repair" warning explains the conservative estimate; play is never blocked.
 - **Zone history:** a zone that diverges from the field is named ("Zone 4 has two years of continuous corn").
+
+- **In-dialog receipt:** the planting receipt names the rotation effect applied and the entry written, and the harvest reconciliation is the settled receipt (removal, fixation and the soil pool change on separate lines); a history repair ends with a receipt of what was corrected.
+- **Deal before commitment:** the planting confirm shows the expected yield factor, the nitrogen credit or debit and the diversity change before `Plant`, each labelled `est.` because the harvest settles them.
+- **Gap honesty:** a missing year is shown as `history gap - effect estimated conservatively`, never as a zero-effect row, and the estimate's basis is one line away.
 
 ## Progression and unlocks
 
@@ -85,6 +93,9 @@ The field remembers. Every season writes a line in its story, and the next crop 
 - The diversity gauge has a text value and a data table.
 - Reduced motion keeps the timeline static.
 
+- Keyboard path: field card -> History strip -> timeline row (expands) -> planner -> planting confirm -> receipt, with focus returned to the row; each row announces "Year N: corn, penalty applied".
+- At 360 px the four-row strip becomes a vertical list with year labels kept, the comparator stacks its two cycles, axe is clean for serious/critical, and the diversity meter's accessible value matches its visible number and word.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows crops are planted in sequence and that some sequences are better than others.
@@ -98,6 +109,9 @@ The field remembers. Every season writes a line in its story, and the next crop 
 - **Discovering the penalty after harvest** - prevention: the planting confirm dialog shows the expected yield factor and nitrogen credit or debit; recovery: the harvest reconciliation itemizes what actually happened.
 - **Trusting an average over a divergent zone** - prevention: a zone that diverges is named on the field card; recovery: the zone history is reachable from the same strip.
 - **Panicking at a missing year** - prevention: a gap is flagged as an estimate made conservatively; recovery: `Repair history` explains the correction and the timeline stays readable.
+- **An estimated rotation effect read as settled** - prevention: the preview's yield factor and nitrogen figure are labelled `est.`, and the harvest reconciliation is the settled receipt; recovery: the reconciliation explains any difference.
+- **A duplicated or out-of-order entry trusted** - prevention: the timeline flags the row and the conservative estimate explains itself; recovery: repair shows the cleaned timeline with a receipt.
+- **A zone's history hidden by the field average** - prevention: a divergent zone is named on the field card; recovery: the zone entry is one click from the same strip.
 
 ## Emotional experience and pacing
 
@@ -127,6 +141,10 @@ The field remembers. Every season writes a line in its story, and the next crop 
 - [ ] The same rotation can be run twice and the second cycle shows a consistent story.
 - [ ] Per-zone history is visible without losing the field-level view.
 - [ ] Keyboard-only navigation reaches the history and the planner.
+- [ ] The planting confirm and harvest reconciliation share one shell, and no crop code, tool name or JSON appears on the timeline.
+- [ ] The yield factor and nitrogen figures are unit-labelled and labelled `est.` before planting, and a gap is never shown as zero.
+- [ ] Harvest ends in a reconciliation receipt, and the diversity meter has a text value and a table.
+- [ ] 360 px has no horizontal overflow with the strip as a vertical list, axe is clean for serious/critical, and a test names "the rotation penalty is visible before the seed is booked".
 
 ## Core dependencies (out of scope)
 

@@ -47,6 +47,10 @@ You are the potato specialist on a student farm: timing the seedbed, loading see
 | Lay up | Machine detail → Winter lay-up | Storage building | Planter stored; cannot be hitched until un-laid |
 | Sell / auction | Machine detail → Sell | Private sale or auction | Cash proceeds, fees shown first |
 
+- **Control specificity:** Calibrate pairs a seed-size select (small / medium / large cut seed, each with its target population band) with a target-population stepper in plants/ac bounded to what the 4-row planter can hold; Configure is a tractor picker that greys out tractors under 150 hp with the reason "Needs 150 hp" written beside them.
+- **Bounds, units, defaults:** seed quantity defaults to acres × 2,200 lb/ac and nitrogen to acres × 200 lb/ac, both whole lb with a unit chip and an editable override; the arrival date is read-only, derived from the 28-day lead, and never typed.
+- **Picker over id:** field (filtered to potatoes), planter, tractor and operator are all chosen from the farm's lists with human labels and current state (acres, hp, hours used); no machine or worker id is ever typed.
+
 ## Screens and panels
 
 - **Shop card:** name, 4-row badge, 3 m working width, "Potato only" crop chip, 150 hp requirement, 3 ac/h estimate, three clearly labelled price figures ("Buy $26,000", "Resale value $13,650", "Lease $585/month"), and a "28-day delivery" pill. A "What can it plant?" expander lists only potatoes.
@@ -66,6 +70,8 @@ You are the potato specialist on a student farm: timing the seedbed, loading see
 - **Calibration lapse:** an amber banner "Calibration overdue by N days - population error is drifting" with the estimated stand loss and a one-click Calibrate.
 - **High nitrogen need:** the planting dialog shows "Potatoes want about 200 lb/ac N here" as a recommendation, not an auto-purchase.
 - **No final-stand fudge:** the projected stand equals planted population minus real losses; the UI must not quietly apply a corn-style germination factor. If it shows a stand percentage, it explains the source.
+- **In-dialog receipt:** after a planting pass settles, the dialog keeps a receipt - field, acres planted, seed used, population achieved, fuel, hours, wear and cash - with "Plant another field" and "Service the planter" as next steps.
+- **The deal is visible before commitment:** the planting dialog's cost block totals seed lb × price, nitrogen lb × price, fuel and labour, shows cash after, and repeats the arrival/window line before Confirm enables.
 
 ## Progression and unlocks
 
@@ -106,6 +112,8 @@ A failed attempt leaves cash, seed and the field unchanged. The journal keeps th
 - Weather/wear warnings are readable text, not colour alone.
 - Reduced motion: the pass progress bar updates without animation.
 - Screen-reader labels for the condition gauge, calibration meter and seed hopper.
+- At 360 px the shop card, machine detail and planting dialog stack in one column with no horizontal overflow; the hopper gauge, calibration meter and population field keep their text values when colour is removed.
+- Accessible names match visible content ("Population 96%", "Seed hopper 340 lb") and axe reports no serious or critical violations with the planting dialog open; steppers, the pause/stop control and machine cards are 44 px targets.
 
 ## Player mental model and learnability
 
@@ -121,6 +129,8 @@ A failed attempt leaves cash, seed and the field unchanged. The journal keeps th
 - **Planting with an overdue calibration** - prevention: an amber banner with the estimated stand loss and a one-click Calibrate; recovery: the journal shows the population error after the pass.
 - **Planting after the window** - prevention: the delivery tracker warns in amber if arrival falls after the window; recovery: hire the planting done or plan the next window.
 - **Assuming a stand percentage with a hidden germination fudge** - prevention: the projected stand equals planted population minus real losses and the source is explained; recovery: the journal breaks out the losses.
+- **A greyed-out Confirm with no visible reason** - prevention: every unmet precondition (seed lot, 150 hp tractor, operator, window) is a named line above the disabled button; recovery: each line carries the shortcut that fixes it.
+- **Estimating the pass from the published 3 ac/h when mud or frost slows it** - prevention: pass time is labelled an estimate and the active wear multiplier is shown beside it; recovery: the journal reconciles estimated against actual hours.
 
 ## Emotional experience and pacing
 
@@ -155,6 +165,11 @@ A failed attempt leaves cash, seed and the field unchanged. The journal keeps th
 - [ ] Service, repair, lay-up, sale and auction are reachable from the machine detail and settle once.
 - [ ] The journal entry can be inspected and matches the numbers in Holdings and Finance.
 - [ ] The AI cockpit can replay the same sequence and show where the plan succeeded or was refused.
+- [ ] No raw planter, tractor, worker or tool id appears in the shop card, planting dialog or journal; machines and people are pickers with human labels.
+- [ ] Seed and nitrogen are bounded whole-lb fields with units, defaulted from acres, and their price plus cash after are shown before Confirm.
+- [ ] An overdue calibration and a post-window arrival each show their cost in stand loss or dollars before the player commits.
+- [ ] The pass ends in an in-dialog receipt that repeats field, acres, seed, population and cash, and offers another field.
+- [ ] At 360 px the planting dialog has no horizontal overflow and axe is clean with it open; a test asserts the stand equals planted population minus real losses.
 
 ## Core dependencies (out of scope)
 

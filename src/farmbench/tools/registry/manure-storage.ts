@@ -33,6 +33,46 @@ const MANURE_OWNER_HOURS = {
   turn: COMPOST_TURN_LABOUR_HOURS,
 } as const;
 
+const MANURE_ARG_SCHEMA = {
+  action: { type: 'string' },
+  verb: { type: 'string' },
+  facilityId: { type: 'string', minLength: 1 },
+  kind: { type: 'string', enum: ['pit', 'lagoon', 'stockpile'] },
+  capacityKg: { type: 'number', minimum: 1 },
+  kg: { type: 'integer', minimum: 1 },
+  distanceKm: { type: 'number', minimum: 0 },
+  feedstockKg: { type: 'integer', minimum: 1 },
+  windrowId: { type: 'string', minLength: 1 },
+  fieldId: { type: 'string', minLength: 1 },
+  dry_run: { type: 'boolean' },
+} as const satisfies Readonly<Record<string, Record<string, unknown>>>;
+
+function manureActionClause(action: string): Record<string, unknown> {
+  return {
+    anyOf: [
+      {
+        properties: { action: { const: action } },
+        required: ['action'],
+      },
+      {
+        properties: { verb: { const: action } },
+        required: ['verb'],
+      },
+    ],
+  };
+}
+
+function manureRequiredClause(
+  keys: readonly (keyof typeof MANURE_ARG_SCHEMA)[],
+): Record<string, unknown> {
+  return {
+    allOf: keys.map((key) => ({
+      properties: { [key]: MANURE_ARG_SCHEMA[key] },
+      required: [key],
+    })),
+  };
+}
+
 // @lat: [[environmental-systems#Manure storage and valorization]]
 function manureOwnerHourGate(
   state: FarmState,
@@ -87,7 +127,54 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage_manure',
       phase: 'M/A/E',
       description:
-        'Manure storage: register a facility, read fill levels, haul or sell manure, build and turn compost windrows, or apply finished compost through the soil-amendment path.',
+        'Manure storage: register a facility, read fill levels, haul or sell manure, build and turn compost windrows, or apply finished compost through the soil-amendment path. Actions: register (facilityId, kind, capacityKg), status, haul/sell (facilityId, kg, distanceKm), pile (facilityId, feedstockKg), turn (windrowId), apply (windrowId, fieldId).',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { ...MANURE_ARG_SCHEMA },
+        allOf: [
+          {
+            anyOf: [
+              {
+                properties: { action: MANURE_ARG_SCHEMA.action },
+                required: ['action'],
+              },
+              {
+                properties: { verb: MANURE_ARG_SCHEMA.verb },
+                required: ['verb'],
+              },
+            ],
+          },
+          {
+            if: manureActionClause('register'),
+            then: manureRequiredClause([
+              'facilityId',
+              'kind',
+              'capacityKg',
+            ]),
+          },
+          {
+            if: manureActionClause('haul'),
+            then: manureRequiredClause(['facilityId', 'kg']),
+          },
+          {
+            if: manureActionClause('sell'),
+            then: manureRequiredClause(['facilityId', 'kg']),
+          },
+          {
+            if: manureActionClause('pile'),
+            then: manureRequiredClause(['facilityId', 'feedstockKg']),
+          },
+          {
+            if: manureActionClause('turn'),
+            then: manureRequiredClause(['windrowId']),
+          },
+          {
+            if: manureActionClause('apply'),
+            then: manureRequiredClause(['windrowId', 'fieldId']),
+          },
+        ],
+      },
       invoke: (
         state: FarmState,
         args: unknown,

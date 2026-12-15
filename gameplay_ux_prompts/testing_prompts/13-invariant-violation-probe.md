@@ -38,6 +38,9 @@ You are the farmer who keeps poking the machine to see if it is honest. You try 
 | Attempt an unbalanced transfer | Finance desk | From, to, amount | Refused; the ledger is unchanged |
 | Attempt an over-capacity housing move | Animals desk | Herd, housing | Refused with capacity numbers |
 | Recover and retry | Any refusal card | - | Input preserved; valid next action offered |
+| Pick a manager | People desk | Manager picker grouped by availability, with each manager's span | A manager who would close a loop is listed and disabled with the reason |
+| Set the transfer amount | Finance desk | Cents field bounded to the source balance, defaulted to it | Debit and credit preview update before confirm |
+| Set housing head | Animals desk | Head stepper bounded to the pen's free capacity, unit "head" | Current, free and maximum shown beside the stepper |
 
 ## Screens and panels
 
@@ -54,6 +57,8 @@ You are the farmer who keeps poking the machine to see if it is honest. You try 
 - **After commitment:** a refusal with the reason and no state change - the delta is visibly zero.
 - **Warnings:** a limit approaching (span at max, bin nearly full, coverage nearly capped) before the refusal.
 - **Never hide:** a guard that fired, a fallback that was used, or a number that could not be validated.
+- **Deal before commitment:** the refusal preview shows the exact values the guard will compare - span after the hire, overlap in hours, debit versus credit, head after the move - set against the limit, so the outcome is visible before the attempt is sent.
+- **In-dialog receipt:** every attempt ends in a receipt inside the dialog: held or not, the rule, the unchanged totals, and a Retry or Fix action. It stays until dismissed; no toast closes the dialog.
 
 ## Progression and unlocks
 
@@ -81,6 +86,8 @@ The guards that fire here are the ones protecting the crew, the queue and the mo
 - The numbers involved are shown in a table with units.
 - Reduced motion: no shake on refusal; the card simply appears.
 - Plain language for every code.
+- At 360 px the refusal card stacks the rule, the numbers table and the next action with no horizontal overflow; Retry and Fix are at least 44 px.
+- Axe reports no serious or critical violations with the refusal card open; each refusal's accessible name is its plain sentence, not its code.
 
 ## Player mental model and learnability
 
@@ -96,6 +103,8 @@ The guards that fire here are the ones protecting the crew, the queue and the mo
 - **A silent acceptance goes unnoticed** - prevention: the probe summary lists each attempt and its outcome (held or not); recovery: re-open the receipt from the journal.
 - **Recovery loses the form input** - prevention: preserve every field on refusal; recovery: the retry starts from the same values.
 - **A guard fires without a visible reason** - prevention: every code has a sentence; recovery: the journal keeps the code for support.
+- **A disabled manager hides why** - prevention: the looping manager stays listed, disabled, with "would create a loop" beside it; recovery: the nearest valid manager is suggested.
+- **A value the guard could not compute reads as zero** - prevention: it shows "not available" with the field that failed; recovery: the journal keeps the unvalidated value for support.
 
 ## Emotional experience and pacing
 
@@ -126,6 +135,11 @@ The guards that fire here are the ones protecting the crew, the queue and the mo
 - [ ] Every guard that fires is attributed to one subsystem.
 - [ ] A fallback (if used) is visible rather than silent.
 - [ ] Money and units are never off by one or silently overflowed.
+- [ ] The refusal card shows the same numbers the guard compared, and the form keeps every field for a retry.
+- [ ] No raw tool name, JSON or engine id appears on the integrity desk or refusal card; codes always sit beside a plain sentence.
+- [ ] Every number is unit-labelled and bounded, and a value the guard could not compute reads "not available", never zero.
+- [ ] Each attempt ends in an in-dialog receipt with a retry or fix action, and the state delta is visibly zero.
+- [ ] At 360 px the refusal card has no horizontal overflow, and axe reports no serious or critical violations with it open.
 
 ## Core dependencies (out of scope)
 

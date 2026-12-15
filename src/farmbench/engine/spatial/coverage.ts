@@ -1,11 +1,4 @@
-/**
- * Work-order coverage rasterizer (spatial simulation — realism/02 section 2).
- *
- * work-order coverage consumes this API: a work order's along-field intervals become a
- * per-cell worked mask. V1 models passes as rect strips (one-way passes per
- * 24 section 6.1); arbitrary polygons are deferred. Rasterizing marks the
- * touched chunks dirty so kernels skip clean chunks at tick time.
- */
+/** Work-order coverage rasterizer: a work order's along-field intervals become a per-cell worked mask. Passes are modelled as rect strips; arbitrary polygons are deferred. Rasterizing marks touched chunks dirty so kernels skip clean chunks at tick time. */
 import { cellIndex, chunkOfCell, DirtyChunks, type GridRef } from './grid.ts';
 
 export interface FieldPolygonPoint {

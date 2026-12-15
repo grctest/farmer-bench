@@ -25,6 +25,51 @@ describe('job request protocol', () => {
     ).toBe(true);
   });
 
+  test('accepts an ai run season id and a small-sample season', () => {
+    expect(
+      Value.Check(JobRequestSchema, {
+        kind: 'run',
+        driver: 'ai',
+        provider: 'mock',
+        model: 'mock-model',
+        seasonId: 'web-abc12345',
+      }),
+    ).toBe(true);
+    expect(
+      Value.Check(JobRequestSchema, {
+        kind: 'season',
+        provider: 'mock',
+        models: ['mock-model'],
+        allowSmallSample: true,
+      }),
+    ).toBe(true);
+  });
+
+  test('accepts only the published session spans', () => {
+    for (const sessionSpanDays of [1, 7, 30, 90, 365]) {
+      expect(
+        Value.Check(JobRequestSchema, {
+          kind: 'run',
+          driver: 'ai',
+          provider: 'mock',
+          model: 'mock-model',
+          sessionSpanDays,
+        }),
+      ).toBe(true);
+    }
+    for (const sessionSpanDays of [0, 2, 14, 366]) {
+      expect(
+        Value.Check(JobRequestSchema, {
+          kind: 'run',
+          driver: 'ai',
+          provider: 'mock',
+          model: 'mock-model',
+          sessionSpanDays,
+        }),
+      ).toBe(false);
+    }
+  });
+
   test('rejects unknown fields', () => {
     expect(
       Value.Check(JobRequestSchema, {

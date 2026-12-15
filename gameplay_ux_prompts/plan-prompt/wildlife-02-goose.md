@@ -39,6 +39,9 @@ Spring brings the flocks, and they land on your young crop like a feathered hail
 | View damage | Field detail | Field | Estimated crop loss |
 | View season | Goose card | Species | Active window and peak day |
 
+- **Control specificity:** the control is a picker over the farm's deterrents with cost, efficacy and duration per row; the install button shows the running count (`2 of 4`) and the break-even verdict on the same line, and no value is typed.
+- **Picker over id:** species, field and control are chosen and labelled by name; the flock badge is text plus icon, never a bare silhouette.
+
 ## Screens and panels
 
 - **Goose card:** silhouette, pressure meter, threshold marker, season wheel with the active window and peak, and a `flock` badge during the window.
@@ -55,6 +58,8 @@ Spring brings the flocks, and they land on your young crop like a feathered hail
 - **After install:** journal line, control appears, damage estimate updates next day.
 - **Warnings:** flock season opening, pressure rising, stale observation, cap reached, control habituated.
 - **Never hide:** that a control is temporary, or that the damage cap exists.
+- **In-dialog receipt:** a deterrent install ends on a receipt - control, field, cost, efficacy and days - with `Install another` or `Done`; a refusal ends on the card with its reason and the next action.
+- **Deal visible before commitment:** the install button states the deal (`Air cannon on the seedling field - 9,500¢ - about 60% efficacy - 15 days`) and flags out-of-season installs with "geese are not active" before the press.
 
 ## Progression and unlocks
 
@@ -85,6 +90,8 @@ Spring brings the flocks, and they land on your young crop like a feathered hail
 - The season wheel has a text summary.
 - Units on amounts; tabular figures.
 - Reduced motion: static wheel and instant updates.
+- Full keyboard path: Tab walks the goose card, the scout action, the threshold card, the control list and Install; Escape closes the detail card back to the field with focus restored.
+- At 360 px the goose card and season wheel stack into one column with no horizontal overflow; control rows and Install keep 44 px targets; axe is clean with the card and install dialog open.
 
 ## Player mental model and learnability
 
@@ -100,6 +107,7 @@ Spring brings the flocks, and they land on your young crop like a feathered hail
 - **Using a stale count** - prevention: the 30-day expiry disables install; recovery: `Scout again`.
 - **Hitting the four-control cap** - prevention: the cap is shown before the install button; recovery: `Remove one`.
 - **Trusting the wheel alone when the peak disagrees with the window** - prevention: the season summary sentence explains the mismatch; recovery: both markers stay on the wheel.
+- **Installing out of season without noticing** - prevention: the `flock` badge and a "geese are not active" line sit above the install button; recovery: the control list shows the days left so a wasted buy is visible and removable.
 
 ## Emotional experience and pacing
 
@@ -129,6 +137,11 @@ Spring brings the flocks, and they land on your young crop like a feathered hail
 - [ ] Below-threshold purchases are discouraged.
 - [ ] The cap and stale-observation rules are enforced with reasons.
 - [ ] The result appears in the journal/inbox and a rejection changes nothing.
+- [ ] No raw tool name, JSON or control id appears on a player surface; species, field and control are labelled by name.
+- [ ] The install ends on a receipt with cost, efficacy and days; the deal line and break-even verdict sit on the button before commitment.
+- [ ] An out-of-season install is flagged in words before the press, not only by the wheel's colour; a test names the flag.
+- [ ] The damage estimate is labelled an estimate with its cap, never a settled loss; a test names the label.
+- [ ] At 360 px the goose card has no horizontal overflow, 44 px targets and axe is clean.
 
 ## Core dependencies (out of scope)
 

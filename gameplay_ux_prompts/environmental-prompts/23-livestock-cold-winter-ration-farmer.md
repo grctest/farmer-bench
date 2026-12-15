@@ -41,6 +41,8 @@ The first hard frost is in the forecast and the herd is suddenly eating like it 
 | Answer a cold alert | Cold card > Alert | Herd, choice | Shelter, extra feed or accept; the choice is journaled |
 | Review the winter | Season recap > Winter | - | Prepared versus unprepared days and the mortality line |
 
+- Housing and ration controls: the pen is a picker showing capacity, occupants and warmth (`Barn A · 32 of 40 · sheltered`), the herd is preselected from the winter card, bedding quantity and ration amount are bounded steppers with units defaulted to the day's need, and the buy dialog shows the price per unit and the reserve it will add.
+
 ## Screens and panels
 
 - **Winter card:** temperature and wind-chill, a four-step cold-stress gauge with the danger threshold marked, and the herd's current stress level.
@@ -57,6 +59,8 @@ The first hard frost is in the forecast and the herd is suddenly eating like it 
 - **After commitment**: journal lines naming the day, the herd, the action and the settled consumption or stress change; cash and inventory deltas on purchases.
 - **Warnings**: reserve below three days, dangerous wind-chill with no shelter assigned, and bedding exhausted in a pen that still houses stock.
 - **Never hide**: that uplift is a demand, not a guarantee of consumption; that housing capacity is finite; or that an animal died of cold and what was in place that day.
+
+- **In-dialog receipt:** a housing move, a bedding allocation or a feed purchase ends on a receipt inside the dialog - the pen, the quantity, the cost posted and cover days before -> after - with "Do another" and "Done".
 
 ## Progression and unlocks
 
@@ -84,6 +88,9 @@ The first hard frost is in the forecast and the herd is suddenly eating like it 
 - Reduced motion: the stress gauge snaps to its value; falling snow is decorative and can be off.
 - Plain words: "wind-chill", "uplift" and "cover days" are explained once on first use.
 
+- The winter card, reserve strip and housing panel fit 360 px with no horizontal overflow, and pen rows keep 44 px targets.
+- Axe serious/critical clean on the Animals desk with the housing panel open; the stress gauge's accessible name is its level and the danger threshold in words, and reserve days are announced as "4 days of feed cover", not as bar length.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** animals burn more energy when cold, need dry bedding, and can be harmed by wind-chill.
@@ -98,6 +105,9 @@ The first hard frost is in the forecast and the herd is suddenly eating like it 
 - **The herd status disagrees with the cold card** - prevention: one source per number with a visible label; recovery: a reconciliation line explains any difference between the status summary and the settled herd record.
 - **Cover days are read as a promise** - prevention: "at today's demand" in the label, and the cold uplift shown separately; recovery: the projection redraws when demand changes.
 - **A dead animal is blamed on disease** - prevention: the mortality line names cold exposure and the shelter in place; recovery: the history tab attributes each loss.
+
+- **A full pen disabled with no visible reason** - prevention: a full pen stays in the picker with "40 of 40 places taken" and the default skips it; recovery: the panel lists occupants and offers a move out.
+- **Cover days read as a promise of survival** - prevention: the label says "at today's demand" and the cold uplift is a separate line, so a cold snap visibly redraws the days; recovery: the projection updates the moment demand changes.
 
 ## Emotional experience and pacing
 
@@ -129,6 +139,13 @@ The first hard frost is in the forecast and the herd is suddenly eating like it 
 - [ ] Reserve cover in days is visible per feed and bedding and redraws when demand changes.
 - [ ] A cold-driven loss names its cause and what shelter or feed was in place that night.
 - [ ] Housing assumptions (for example heated water) are labeled where the engine assumes them.
+
+- [ ] A housing move, bedding allocation or feed purchase ends in an in-dialog receipt with the pen, quantity, cost posted and cover days before -> after.
+- [ ] The pen picker shows capacity, occupants and warmth, and quantities are bounded unit-labelled steppers defaulted to the day's need.
+- [ ] A full pen is a disabled option reading "40 of 40 places taken", with a move-out offered.
+- [ ] Cover days are labelled "at today's demand" and redraw the moment the cold uplift changes them.
+- [ ] The Animals desk at 360 px has no horizontal overflow, the housing panel is axe serious/critical clean, and the stress gauge is announced with its threshold in words.
+- [ ] A test names the behaviour: a cold-driven loss names cold exposure and the shelter in place that night.
 
 ## Core dependencies (out of scope)
 

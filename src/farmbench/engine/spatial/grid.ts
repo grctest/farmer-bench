@@ -1,15 +1,8 @@
 /**
- * Grid truth-engine indexing (spatial simulation — realism/02).
- *
- * Square-metre raster truth per field: `GridRef` maps metres to cells,
- * cells to 64x64-cell chunks, and chunks to dirty bits. All math is pure
- * integer index arithmetic; no RNG and no allocation happen here.
- *
- * RNG rule (02 section 3): every stochastic grid draw is keyed by
- * `(stream, day, phase, index)` where phase embeds
- * `grid/<fieldId>/chunk/<chunkId>` and index embeds the in-chunk cell
- * offset. Worker count and iteration order must never change results, so
- * every cross-chunk reduction sorts by chunk id first.
+ * Grid truth-engine indexing: `GridRef` maps metres to cells, cells to 64x64
+ * chunks and chunks to dirty bits, all pure integer arithmetic. Every stochastic
+ * draw is keyed by `(stream, day, phase, index)` and cross-chunk reductions sort by
+ * chunk id, so worker count never changes results.
  */
 import { planGridShards } from './parallel/shards.ts';
 
@@ -280,14 +273,9 @@ export class DirtyChunks {
 }
 
 /**
- * FNV-1a 32-bit hash over Float32 rasters in fixed (sorted) chunk order.
- * Used for the 1-vs-4-vs-8-worker stability proof: chunk results are hashed
- * chunk-by-chunk in id order, so scheduling order cannot change the digest.
- *
- * Perf note (§B): one `DataView` per layer is hoisted outside the loops
- * (2.9M per-cell views → ~18). The mixed word sequence is byte-identical
- * to the per-cell-view form, so digests are unchanged — the
- * `parallel-determinism` reference hash still holds.
+ * FNV-1a 32-bit hash over Float32 rasters in sorted chunk order, so scheduling
+ * cannot change the digest. One hoisted `DataView` per layer keeps it byte-identical
+ * to the per-cell-view form.
  */
 const LITTLE_ENDIAN =
   new Uint8Array(new Uint32Array([0x01020304]).buffer)[0] === 0x04;

@@ -1,155 +1,142 @@
-# Reputation-as-collateral farmer - gameplay UX analysis
+# Reputation as collateral - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/scenario-prompts/114-reputation-as-collateral-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Counterparty panel already reads per-counterparty standing with a band, warnings, linked history and quick actions, and the Market desk shows buyer bands, multipliers, fee bands and blacklist/default markers, but there is no standing ledger on the Finance desk, no posted-versus-your-terms preview, no professional fee quote that says whether a discount was applied, and no persistent default record with a recovery plan.
+Partially supported - a counterparty directory with bands, a buyer-suspension label and a standing multiplier on the sale estimate already exist, but they are split across the Neighbours desk, the Market desk and the grain wizard with no Finance-desk standing strip, no posted-versus-your-terms preview, no professional fee quote that states whether a discount applied, no persistent default record and no recovery planner.
 
 ## What the prompt asks for
 
-- See standing per counterparty - elevator, input supplier, vet, nutritionist, contractor and buyer - each with its own card, band, multiplier and history.
-- Understand what moves it: settled contracts, clean deliveries, paid bills and kept promises, and defaults.
-- Spend the trust: better elevator terms, lower professional fees, fewer buyer-standing blocks.
-- Protect it: a suspended buyer refuses a sale and the alternative outlet is one click away.
-- Remember it: a default persists across seasons and cannot be cleared by a caller or a wish.
-- Reconcile it: standing effects appear in NAV, and the desk distinguishes engine value from plain arithmetic.
-- Never hide a multiplier that is published but not applied to a particular fee, or that a default cannot be cleared by asking.
-- Every refusal stays in the journal with a plain-language code and the next valid action.
-- Accessibility: bands as words plus icons, money tabular with units, a signed percentage multiplier, a text terms preview, a dismissible default banner that returns at season start, and reduced motion for band changes.
+- One counterparty card per relationship (elevator, input supplier, vet, nutritionist, contractor, buyer) with a band, a source summary and a multiplier chip.
+- An elevator terms preview putting posted basis/price beside the farm's terms with the delta in $/bu and a one-line cause.
+- A professional fee quote separating base fee, standing multiplier and final fee, with an explicit applied / not-offered line.
+- A buyer card showing open or suspended, the reason, any outstanding balance and a linked alternative outlet.
+- A persistent default record with the season, amount and the payment plan that retires it, plus a season-start banner.
+- A dated standing history where each row is one cause with a signed delta and a resulting band.
+- Standing effects reconciled into NAV, with engine values visibly separated from plain arithmetic.
+- A recovery planner per card listing the actions that would raise the band.
+- Surfaces on the Finance desk, with suggestion cards, journal lines and inbox results; Manual reads and AI-cockpit standing calls briefly.
+- Bands as words plus icons, tabular money with units, a text two-column terms preview, reduced-motion band changes and a dismissible default banner.
+- An empty state that starts the standing story from the first delivery.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Per-counterparty standing with band and multiplier | partial | partial | partial | `counterparty-panel.tsx:167-198` renders a Standing `StatusCard` with `MetricGauge`; `counterparty-plan.ts:337-357` derives the band; the multiplier is not shown on the card, only in the sale wizard and buyer board |
-| Standing sources and history timeline | partial | partial | no | `counterpartyHistory` filters linked or mentioning records, capped at 12 (`counterparty-plan.ts:287-305`) and shown as a Day/Event table (`counterparty-panel.tsx:227-270`); no delta column and no source counts |
-| Elevator terms preview, posted vs yours | no | partial | no | The sale wizard lists counterparty badges only (`grain-sale-wizard.tsx:151-168`); `SaleableLots` says net/unit already includes standing (`market-depth.tsx:208-211`) but never itemizes it |
-| Professional fee quote with applied/not offered | no | partial | no | Fee bands render in `BuyerBoard` (`market-depth.tsx:322-336`); `reputationServiceFeeMultiplier` exists (`reputation.ts:127`) but no vet or nutritionist hire surface shows a quote |
-| Buyer status card with alternative outlet | partial | partial | no | `MarketingSignals` prints blacklisted buyers and default markers as strings (`market-depth.tsx:552-561`); `buyerStandingBlock` returns `BUYER_SUSPENDED` with an enabling tool (`buyer-standing.ts:163-174`) but no card names the reason or the co-op alternative |
-| Default record with retirement plan | partial | partial | no | Defaults are one text line in the market signals; no season, amount, status, payment plan or season-start banner |
-| Plan a recovery | no | no | no | `counterpartyPlan` emits lines and warnings only (`counterparty-plan.ts:375-470`); no verb lists the actions that would raise the band |
-| Standing effects reconciled in NAV | no | no | no | `navBreakdown` lists engine buckets and a residual pass/fail (`finance-desk.tsx:773-806`, `finance-plan.ts:441-477`); counterparty reputation is explicitly not valued (`reputation.ts:1-8`), while above-neutral neighbour standing is priced (`community.ts:486-500`) and never attributed |
-| Season reputation summary | no | no | no | The season recap is score and money only (`season-recap.tsx:86-152`) |
-| Suggestion cards for standing | no | no | no | `buildSuggestions` reads fields, herds, alerts, storage, market events, workers and deadlines (`suggestions.ts:97-341`); standing is not a source |
-| Journal/inbox results and refusals | partial | partial | partial | `OutcomeBanner` explains codes and offers the enabling tool (`outcome-banner.tsx:179-237`); `language.ts:3-38` has no `BUYER_SUSPENDED` or standing-specific copy |
-| AI cockpit standing calls and multipliers | no | no | partial | `AIScreen.tsx` shows a log stream and timeline only; no multiplier or rejected-sale view |
+| Per-counterparty directory with band | yes | yes | partial | `counterparty-panel.tsx:98` row (id, role, score, risk badge), detail at `:183`; rows built in `counterparty-plan.ts:250` |
+| Standing band vocabulary | partial | partial | partial | `bandFor` returns ally/friendly/neutral/strained/hostile (`counterparty-plan.ts:460`); no Trusted/Watch/Suspended words outside the buyer label |
+| Standing multiplier on a sale | partial | partial | partial | `Buyer standing` receipt row (`sale-estimate.ts:56`) and ladder (`:121`); `grain-sale-wizard.tsx:264` shows counterparty badges only |
+| Posted versus your elevator terms | no | no | no | Elevator block shows queue days, booked units, handling, freight and queue cost only (`market-depth.tsx:398`); `ElevatorView` carries no basis (`src/_elysia/app/src/protocol.ts:1188`) |
+| Professional fee quote with applied/not-offered | no | no | no | No card or wizard renders the vet/nutritionist multiplier; only the raw consult tool result could carry it |
+| Buyer status with reason and alternative | partial | partial | partial | `buyerSuspension` names listed/score band (`buyer-card.tsx:24`); `BuyerCard` (`:119`) links no alternative outlet |
+| Persistent default record + season banner | no | no | no | Defaults surface only as a count if a raw field carries one (`counterparty-plan.ts:556`); no banner, no retire plan |
+| Dated history with cause and delta | partial | partial | partial | `counterpartyCauses` (`counterparty-plan.ts:364`) emits complaint/donation deltas; reputation rows carry no delta; history is a 12-row mention list (`:322`) |
+| Standing reconciled into NAV | no | no | no | No standing attribution exists in the NAV buckets |
+| Recovery planner | no | no | no | Warnings only (`counterparty-plan.ts:584`); no Plan verb on the card |
+| Empty state that teaches | partial | n/a | n/a | `counterparty-panel.tsx:426` says "No counterparties match this search"; no first-delivery copy |
 
-Legend: yes = surfaced and usable; partial = exists but incomplete, buried or read-only; no = absent.
+Legend: yes = reachable and complete for the requirement; partial = reachable but missing state, preview or recovery; no = absent from that mode; n/a = the mode does not have that surface.
 
 ## Gaps
 
-- The counterparty board lives in the Neighbours desk (`neighbours-desk.tsx:295`), not the Finance desk the prompt names; `office-dialog.tsx:191-215` has no counterparty tab under Money.
-- `counterpartyPlan` only lifts contract and payment fields (`counterparty-plan.ts:318-323`, `424-436`); there are no source rows like "3 settled contracts, 0 late payments", no multiplier chip, and no "applied / not offered" label.
-- `BuyerBoard` is called without a lot (`market-desk.tsx:700-703`), so the net-by-buyer comparison in `market-depth.tsx:284-321` never renders in the Market desk at all.
-- The grain sale wizard shows no posted basis or price beside the player's terms, no dollars-per-bushel delta and no one-line cause.
-- No vet or nutritionist fee quote exists, so the engine's service-fee multiplier is invisible; the same is true of elevator terms.
-- `CounterpartyStandingView` carries only id, score, band and price multiplier (`observation.ts:242-247`); there is no source list, default count, suspension cause or applied-to-fee state.
-- `reputation` is deliberately skipped when entity records are collected (`records.ts:17-30`), so the only reputation data reaching the UI is the bounded `desks.community` slice (`observation.ts:640-646`, `protocol.ts:937-941`).
-- No default card or recovery plan exists, and no season-start banner returns a prior default to view.
-- No suggestion, objective or tutorial step mentions standing (`suggestions.ts`, `tutorial.ts:70-107`).
-- The season recap has no standing page, and the history desk has no standing filter.
+- The board is not on the Finance desk: `CounterpartyPanel` mounts on the Neighbours desk (`neighbours-desk.tsx:303`) and in the office dialog (`office-dialog.tsx:234`); Finance only shows a one-line standing KPI (`office-dialog.tsx:345`).
+- No terms preview anywhere: the sale wizard's preview is the lot estimate plus the sale gate (`grain-sale-wizard.tsx:119`), and the elevator block has no posted basis column (`market-depth.tsx:398`).
+- The professional fee multiplier is engine-only; no surface states "applied" or "not offered", so the vet discount is invisible.
+- Default memory has no UI: the panel shows a `Defaults` count only when a raw field happens to carry it (`counterparty-plan.ts:556`), and nothing says what retires it.
+- History is not a ledger: causes are capped at 12 (`counterparty-plan.ts:350`), reputation rows lack signed deltas, and the mention list is capped at 12 (`:322`).
+- The buyer card sits two clicks from a sale with no outlet link; the remedy exists only in the sale-gate banner (`sale-gate-banner.tsx:56`).
+- No Plan verb, so a low band has no listed remedy beyond the warning sentence (`counterparty-plan.ts:584`).
+- No standing-specific suggestion card (`suggestions.ts:100` covers harvest, plant, herd, weather, storage only), inbox grouping or journal cause tag.
+- Neither "counterparty" nor "standing" is in the glossary (130 entries), so the band words are unexplained at first use.
 
 ## Proposed UX
 
-- **Standing ledger (Finance desk):** a compact card above the NAV breakdown - one row per counterparty with a band word and icon (Trusted, Good, Neutral, Watch, Blacklisted), the score, a signed multiplier chip labelled "engine value", the last cause, and a protective next action. A "Counterparties" button opens the full board; the board stays out of the default view.
-- **Counterparty board:** cards grouped by role (Elevator, Input supplier, Vet, Nutritionist, Contractor, Buyer), each with its band, up to three source rows, the multiplier chip, and a footer of open items. Selecting a card opens a detail pane with Terms, Warnings and History.
-- **Terms preview (sale wizard):** a two-column table - posted basis/price on the left, your terms on the right - with the delta in $/bu, a cause line ("delivery history and 0 defaults"), and an "engine quote" tag on your side. The estimate ticket follows the same line order.
-- **Fee quote (vet or nutritionist hire):** base fee, your multiplier, final fee, and an explicit "standing discount applied" or "no standing discount at this provider" sentence with the counterparty named.
-- **Buyer card:** open or suspended with the reason (band or persisted blacklist), the outstanding balance if any, and a primary "Try the co-op" alternative that opens the correct sale channel.
-- **Default record:** a persistent card with the season it happened, the amount, the remaining plan and the actions that retire it; it is dismissible but returns at season start.
-- **Recovery planner:** "What raises this band" lists the candidate actions (a clean delivery, a bill settled, a professional hired) with engine-derived or clearly estimated deltas, and a plan button that stages the first one.
-- **Primary flow:** notice a band change or fee move on the ledger -> open the counterparty -> read the cause and the plan -> act -> watch the delta in the ticket and history -> see the season standing page at year end.
-- **Empty state:** "No counterparties yet. Your first delivery at the elevator starts a standing history."
+- Add a **Standing strip** at the top of the Finance desk: average standing, weakest counterparty, next multiplier change and one context sentence ("Elevator terms improve at 70"). The full directory stays on Neighbours.
+- Turn each row into a **relationship card**: name, role icon, band word plus glyph, score as a secondary number, multiplier chip, and a source line ("3 settled contracts · 0 late payments"). It expands into what moves it, what it unlocks and what protects it.
+- Put the **terms preview** in the grain sale wizard as a two-column text table: posted basis and price left, your basis and price right, the signed $/bu delta, and one cause sentence. A bar is optional supplement only.
+- Make the **fee quote** a reusable line group in vet and nutritionist forms: base fee, standing multiplier, final fee, then an explicit applied / not-offered line sourced from the engine.
+- Make the buyer card a **sale-readiness card**: open/suspended badge, authority, outstanding receivable, an alternative-outlet button and the exact remedy.
+- Give defaults a **persistent record card** (season, amount, seasons remaining, payment plan) plus a dismissible season-start banner; never offer a "clear" verb the engine cannot honour.
+- Add a **standing ledger** under the cards: one dated row per event with cause, signed delta and resulting band, filterable by sales, payments, complaints, donations and defaults.
+- Add a **Plan** action per card: a calm checklist of levers the engine models, each linking to its action, with an expected band move only where the engine publishes one.
+- Label each figure **engine value** or **plain arithmetic**; if NAV carries no standing line, say so on the desk instead of inventing one.
+- Empty state: "No counterparties yet. Your first delivery at the elevator starts a standing history." with Shop and first-sale links.
+- Progressive disclosure: strip and cards always; terms preview inside the wizard; history and defaults one layer down; raw tool forms stay in Manual.
 
 ## Data and server needs
 
-- Project the per-counterparty reputation graph into `TurnContext` (a typed `desks.standing` slice or counterparty records), including band, score, price multiplier, terms multiplier, service-fee multiplier, source rows and last event day; `reputationReport` already exists in the engine but is not on the wire.
-- Add suspension cause, outstanding balance, alternative outlet id and default plan to the buyer/contract views; `buyerStandingBlock` and `getBuyerStanding` already resolve the cause (`buyer-standing.ts:104-190`).
-- Pass a lot to `BuyerBoard` or add a `buyerComparison` projection so the posted-versus-yours net estimate is actually visible.
-- Expose the professional fee quote (base, multiplier, final, applied flag) from the consultation engine for vet and nutritionist hire.
-- Add the default record fields (season, amount, status, plan steps, retire actions) and a season-start banner flag.
-- Add `BUYER_SUSPENDED` and related codes to `language.ts` copy, and a standing source to `suggestions.ts`.
-- Keep redaction: bands, multipliers and suspension reasons must survive seed redaction.
+- Project a typed standing slice into `TurnContext` from the persisted reputation graph: id, role, score, band, price and terms multipliers, blacklist cause, defaults and last cause.
+- Extend the `community` slice with a per-event cause stream carrying signed deltas; today only complaints and donations are emitted (`counterparty-plan.ts:364`).
+- Publish elevator terms for the preview - posted basis, farm basis and the multiplier that explains the gap - instead of leaving basis as a free-text record field.
+- Publish professional fee quotes (base, multiplier, final, applied boolean) in the vet and nutritionist tool results so the form can render the line honestly.
+- Add the default record (season, amountCents, seasonsRemaining, retiringPlan) to the finance or community projection.
+- Link buyer suspension to an outlet id so the alternative button is data-driven rather than a hard-coded market tab.
+- Keep `redactSeeds` in force: standing and multipliers are player-facing and survive redaction; draw seeds must not leak.
 
 ## Accessibility
 
-- Keyboard path: Office button -> Money or Neighbours tab -> counterparty row (`aria-pressed`) -> detail -> action dialog -> confirm; the Office dialog traps focus (`office-dialog.tsx:305`) and the action dialog traps focus too (`action-dialog.tsx:64`).
-- Bands are always a word plus an icon, never colour alone; the multiplier is a signed percentage with a text explanation, not just "×0.98".
-- Money is tabular and unit-bearing ($/bu, $); the terms preview is a real table with headers, and a text sentence repeats the delta.
-- History and source rows are tables with captions; the standing gauge carries its value as text.
-- Reduced motion: the band change appears as a static badge with an `aria-live="polite"` announcement; no count-up is required for the multiplier.
-- 8th-grade copy; basis, multiplier, default and standing are glossary-linked on first use.
+- Keyboard path: Finance desk → Standing strip → relationship card → terms/fee quote → action dialog → confirm, with focus restored to the card; the existing dialog trap (`action-dialog.tsx:217`) is reusable.
+- Bands always carry a word and a glyph; colour is never the only encoding.
+- Money uses tabular figures with explicit units ($, $/bu, signed %); multipliers get a text equivalent ("×1.04, a 4% improvement").
+- The terms preview is a real table with headers and a caption, readable as text; no chart is needed to understand the delta.
+- Reduced motion removes the band-change animation and announces the new band in text; the default banner has no animation at all.
+- At 360 px the cards stack one per column and the posted-versus-your-terms table wraps to labelled rows rather than scrolling sideways; every action is a 44 px target and the board is axe-clean (no serious/critical violations), with each card's accessible name reading the counterparty and band exactly as shown.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** trust is built from kept promises, a buyer can refuse to deal, and terms differ by counterparty.
-- **Likely misconception:** reputation is one number that can be reset, or a discount applies everywhere. The board must show per-counterparty bands and a per-provider "applied / not offered" label.
-- **First success:** a clean delivery at the elevator returns a better term, visible as a delta on the ticket and one new history row.
-- **Teaching order:** read standing -> make a clean sale -> watch the term change -> meet a block -> use the alternative -> retire a default.
-- **Safe practice:** practice mode; every sale previews terms before commitment; a suspended buyer never destroys the lot, and the alternative outlet is staged with the same lot.
+- **Prerequisites:** trust is built from kept promises, counterparties can refuse, and a discount is not universal.
+- **Likely misconception:** reputation is one resettable number and one discount applies everywhere; the board must show per-counterparty bands and a per-provider applied/not-offered label.
+- **First success:** a clean elevator delivery shows a better term on the next sale estimate.
+- **Teaching order:** read standing → make one good sale → watch the term move → meet a block → clear or route around it.
+- **Safe practice:** practice mode; terms are previewed before every sale; a block never destroys the lot.
 
 ## Usability risks
 
-- **A discount is assumed everywhere** - prevention: every fee card states applied or not offered and names the counterparty; recovery: the card explains the provider's rule.
-- **A buyer block is mistaken for a bug** - prevention: the buyer card names the buyer, the cause and the remedy; recovery: the alternative outlet button opens the working channel.
-- **A default is forgotten between seasons** - prevention: the persistent default card returns at season start; recovery: the card shows the retirement plan and the first action.
-- **The score is read as exact** - prevention: the band and the source rows lead, the score is secondary; recovery: the history timeline explains each move.
-- **Trust risk - a UI number is assumed to be engine math** - prevention: every multiplier carries an "engine value" tag and the posted column is separate; recovery: the source list and the ticket line agree.
+- **A discount is assumed everywhere** - prevention: every fee card states applied or not offered; recovery: the card explains which counterparty owns the fee.
+- **A suspended buyer is mistaken for a bug** - prevention: the card names the authority and the remedy; recovery: the alternative outlet button.
+- **A default is forgotten between seasons** - prevention: the season-start banner and the persistent record; recovery: the payment plan on the record card.
+- **Trust risk: the score is read as exact engine math** - prevention: band primary, score secondary, source rows visible; recovery: the history timeline.
 
 ## Emotional experience and pacing
 
-- **Before:** alertness - reputation is an asset that can be lost.
-- **During:** quiet pride when a counterparty recognizes the farm, worry when a buyer is suspended.
+- **Before:** alertness - reputation is an asset that can be lost quietly.
+- **During:** small pride when a counterparty recognizes good work; worry when a buyer is suspended.
 - **After:** relief when terms improve; resolve when a default must be paid down.
-- **Peak and ending:** the peak is an improved elevator term on a big load; the ending is the season standing page. Remove the feeling that standing is a hidden score - every move is explained.
+- **Peak and ending:** the peak is an improved elevator term on a big load; the ending is the season standing page. Remove the feeling that standing is a hidden score by explaining every move.
 
 ## Juice and feedback moments
 
-- **Term improves** (level 2): the terms preview delta line settles with its cause and the ticket follows; reduced motion: final line; sound: one soft coin, opt-in.
-- **Buyer block clears** (level 2): the buyer card flips to open and the alternative banner retracts; reduced motion: static flip; sound: none.
-- **Default retired** (level 3): the persistent card closes and the band steps up; reduced motion: static close; sound: a quiet, warm resolution, opt-in.
-- **Band change on the ledger** (level 1): the chip crossfades to its new word and icon while a polite live region announces it; reduced motion: instant swap; sound: none.
+- **Term improves** (level 2): the terms delta line settles with its cause, then the ticket follows; reduced motion: final line; sound: one soft coin, opt-in.
+- **Buyer block clears** (level 2): the card flips to open and the alternative banner folds away; reduced motion: static flip; sound: none.
+- **Default retired** (level 3, milestone): the persistent card closes and the band steps up once; reduced motion: static close; sound: a quiet warm resolution, opt-in.
+- Decision surfaces (terms preview, fee quote, settlement confirm) stay at level 1: no count-up on a number the player is deciding against.
 
 ## Open questions
 
 - How much of the score formula should be visible before the board becomes a spreadsheet?
-- Should a default be permanent or amortize over a fixed number of seasons, and does the answer change for a student versus a scored run?
-- How do we teach reputation without turning the season into an accounting exercise?
+- Should a default be permanent or amortize over a fixed number of seasons, and does that change what the banner says?
+- Does showing the standing multiplier on the sale estimate teach trust better than a band-only card?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] Standing is shown per counterparty with its band, sources and multiplier.
+- [ ] Standing is shown per counterparty with its band and sources.
 - [ ] The elevator terms preview shows posted versus your terms before the sale.
 - [ ] Each professional fee says whether a standing discount was applied.
 - [ ] A suspended buyer names the reason and the alternative outlet.
 - [ ] A default persists across seasons and shows what retires it.
-- [ ] Standing effects are reflected in NAV and the history explains each move.
-- [ ] The season standing summary is readable without opening a raw record.
+- [ ] Standing effects are reflected in NAV, or the desk states that NAV does not carry them.
+- [ ] The history explains each move with a cause and a signed delta.
+- [ ] No raw tool name, JSON or counterparty id appears on the board, preview or fee quote; ids live only in a disclosure that disambiguates two counterparties.
+- [ ] Every counterparty field is a picker and every money or multiplier value is bounded, unit-labelled and tabular; an unpublished multiplier reads "not published", never blank or zero.
+- [ ] A test names the behaviour: posted-versus-your-terms rendering, the applied/not-offered fee label, and the suspended-buyer remedy link.
 
 ## Core dependencies (out of scope)
 
-- Reputation scores, bands and counterparty multipliers are engine models (`reputation.ts:99-127`); the UI displays them.
-- Buyer-standing blocks, regulator compliance factors and default memory are engine rules (`buyer-standing.ts:104-190`).
+- Reputation scores, bands and counterparty multipliers are engine models; the UI displays them.
+- Buyer-standing blocks, regulator compliance factors and default memory are engine rules.
 - Elevator terms, professional fees and NAV treatment are engine/catalog settlement.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
-- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
-- **Still open:**
-  - The counterparty board lives in the Neighbours desk (`neighbours-desk.tsx:295`), not the Finance desk the prompt names; `office-dialog.tsx:191-215` has no counterparty tab under Money.
-  - `counterpartyPlan` only lifts contract and payment fields (`counterparty-plan.ts:318-323`, `424-436`); there are no source rows like "3 settled contracts, 0 late payments", no multiplier chip, and no "applied / not offered" label.
-  - `BuyerBoard` is called without a lot (`market-desk.tsx:700-703`), so the net-by-buyer comparison in `market-depth.tsx:284-321` never renders in the Market desk at all.
-  - The grain sale wizard shows no posted basis or price beside the player's terms, no dollars-per-bushel delta and no one-line cause.
-  - No vet or nutritionist fee quote exists, so the engine's service-fee multiplier is invisible; the same is true of elevator terms.
-  - `CounterpartyStandingView` carries only id, score, band and price multiplier (`observation.ts:242-247`); there is no source list, default count, suspension cause or applied-to-fee state.
-  - `reputation` is deliberately skipped when entity records are collected (`records.ts:17-30`), so the only reputation data reaching the UI is the bounded `desks.community` slice (`observation.ts:640-646`, `protocol.ts:937-941`).
-  - No default card or recovery plan exists, and no season-start banner returns a prior default to view.
-  - No suggestion, objective or tutorial step mentions standing (`suggestions.ts`, `tutorial.ts:70-107`).
-  - The season recap has no standing page, and the history desk has no standing filter.
-- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

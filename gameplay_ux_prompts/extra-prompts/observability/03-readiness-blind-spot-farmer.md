@@ -43,6 +43,9 @@ You walk the barn in the morning and the animals tell you exactly what they need
 | Snooze a chore | Animal drawer | Days | Moves the reminder, never the due day |
 | View care history | Animal drawer | - | Past chores, outcomes and neglect episodes |
 
+- The animal, pen, species and chore are pickers with labels and current readiness; the only typed number is snooze days, bounded 1 to the remaining days before due (defaulting to 1) with a "days" unit, and it never moves the due day.
+- The alternative-tool picker lists only working tools, each with its trade-off line (cost, time, skill) so the swap is a choice between named options, not a hidden fallback.
+
 ## Screens and panels
 
 - **Herd care card:** one row per animal group - species, readiness state, due chore, due day, days remaining, and a tool chip.
@@ -60,6 +63,9 @@ You walk the barn in the morning and the animals tell you exactly what they need
 - **Neglect:** overdue chores escalate visibly - amber at one day overdue, red with a consequence preview after that - and the consequence is stated before it happens.
 - **Never hide:** a blocked chore, a missing due day, a neglect consequence, or a chore with no working tool.
 - **Trust:** the due day is the engine's day, and the days-remaining number is derived from it, not estimated by the UI.
+
+- **In-dialog receipt:** a finished chore leaves a receipt on the care form - chore, animal, tool used, cost and time, readiness before -> after - with "Next chore" when the queue has more, and the same summary lands in the care history.
+- **The deal is visible before commitment:** the preview names cost, time, the animal's expected readiness change, and - when the tool is blocked - the alternative with its trade-off, so the player never starts a chore that cannot finish.
 
 ## Progression and unlocks
 
@@ -88,6 +94,9 @@ Crew readiness is part of the same care story: a worker shows the chore assigned
 - Reduced motion removes the escalation pulse; the amber and red states remain as text.
 - Species and chore names get first-use tooltips; the copy stays at an 8th-grade level.
 
+- Keyboard path: care rows are a list, Enter opens the drawer, Escape closes it and returns focus to the row, and the alternative-tool picker is arrow-navigable with the blocked tool announced as disabled plus its reason.
+- 360 px: the care card stacks due day and tool chip under the species line with no horizontal overflow; chore rows and tool chips are 44 px; axe is clean for serious/critical issues with the drawer open; the readiness row's accessible name carries the same chore, due day and days-remaining words that are visible ("Goats, hoof trim due day 14, in 2 days").
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows animals need care and that a day has phases.
@@ -102,6 +111,9 @@ Crew readiness is part of the same care story: a worker shows the chore assigned
 - **A blocked capability reads as a dead end** - prevention: the row always shows an alternative or says none exists; recovery: the alternative is preselected in the form.
 - **Crew readiness is too coarse to act on** - prevention: the crew card uses the same fields as the herd card; recovery: expand a worker to their assignment detail.
 - **Trust risk: days remaining is a UI guess** - prevention: it is derived from the engine's due day and labelled as such; recovery: the due day itself is always shown.
+
+- **A blocked chore's primary button is disabled with no visible reason** - prevention: the reason ("vet unavailable until day 9") sits beside the disabled button and the alternative is preselected; recovery: the alternative path completes the same care with a different tool.
+- **A missing due day is read as "not due"** - prevention: an absent due day shows "due day not reported" with the source link, never a blank that reads as zero; recovery: the animal drawer's care history shows the last known cadence.
 
 ## Emotional experience and pacing
 
@@ -132,6 +144,10 @@ Crew readiness is part of the same care story: a worker shows the chore assigned
 - [ ] Crew readiness carries the same chore, due-day and tool detail as herd readiness.
 - [ ] Completing a chore updates the readiness row and records it in the care history.
 - [ ] A neglect consequence is previewed before it happens and a recovery path is shown.
+- [ ] The chore form ends in an in-dialog receipt (tool, cost, readiness before -> after) and the preview names the alternative when the primary tool is blocked.
+- [ ] Snooze days are bounded below the due day with a unit, and every readiness number is unit-labelled and derived from the engine's due day.
+- [ ] At 360 px the care card stacks without overflow, targets are 44 px, and axe is clean for serious/critical issues with the drawer open.
+- [ ] A test names the closed loop: completing a chore turns the readiness row from due to done and records the tool and caretaker in the care history.
 
 ## Core dependencies (out of scope)
 

@@ -41,6 +41,8 @@ The seed is in the ground and the surface is starting to crust. You roll the fie
 | Winter lay-up | Roller card > Winter | Confirm | Fee posts; unavailable until reactivated |
 | Sell / auction | Holdings > Roller | Private or auction | Proceeds or receivable |
 
+- No speed or ballast control is drawn unless the engine models it; if one exists it is bounded with an engine default. Field, tractor and operator are pickers, and the window chip is read-only and dated ("roll by day 3").
+
 ## Screens and panels
 
 - **Rolling Planner:** field picker with crust index, crop stage, moisture and trafficability; a window indicator (in window / too early / too late); preview of emergence gain, fuel, hours and cost.
@@ -57,6 +59,8 @@ The seed is in the ground and the surface is starting to crust. You roll the fie
 - **Out of window:** the pass still runs but shows "little benefit - outside the crusting window" and the result confirms it.
 - **Wrong crop or stage:** refused or clearly consequential, never silently ignored.
 - **Wear:** a low-condition roller covers fewer acres and shows a weaker effect in the preview.
+- **The deal before the trigger:** the preview shows acres, hours, litres, dollars, expected crust relief and emergence gain next to the window verdict, so an out-of-window pass is visibly cheap-but-pointless before it is confirmed.
+- **In-dialog receipt:** the result stage seals the pass and keeps the settled acres, fuel, hours, cost, the window status and the new emergence forecast with "Done".
 
 ## Progression and unlocks
 
@@ -86,6 +90,8 @@ The seed is in the ground and the surface is starting to crust. You roll the fie
 - Reduced motion removes field-map animation.
 - Units shown (ac, h, L, hp, m); the crust index is explained in plain language.
 - The emergence strip has a text summary.
+- At 360 px the window chip, emergence strip and preview stack with no horizontal overflow, targets are 44 px, and axe is clean with the planner open.
+- The window indicator announces "in window", "too early" or "too late" as text, and "Roll" matches its visible label.
 
 ## Player mental model and learnability
 
@@ -101,6 +107,9 @@ The seed is in the ground and the surface is starting to crust. You roll the fie
 - **Rolling the wrong crop or stage** - prevention: refused or clearly consequential with a reason; recovery: the field card shows why.
 - **Looking for a calibration control that does nothing** - prevention: none is drawn, per the honest-roller rule; recovery: the asset page explains the roller has no live settings beyond what the engine models.
 - **Expecting a guaranteed stand gain** - prevention: the emergence strip is labeled a forecast; recovery: the stand check after emergence shows the result.
+- **A field greyed out with no reason** - prevention: disabled fields say why ("not trafficable", "wrong stage", "no crust"); recovery: the row names the next valid step.
+- **A missing crust reading read as no crusting** - prevention: an unmeasured field shows "crust not measured", not a 0 index; recovery: the field panel offers a scouting check before planning.
+- **The low-benefit pass feeling like a successful one** - prevention: the out-of-window result is labelled "little benefit" on the receipt; recovery: the log records the window status so it is not repeated blindly.
 
 ## Emotional experience and pacing
 
@@ -131,6 +140,11 @@ The seed is in the ground and the surface is starting to crust. You roll the fie
 - [ ] Fuel, hours, condition and cash change exactly once per pass.
 - [ ] The rolling log records the window and the result.
 - [ ] Retrying a rejected pass does not double-charge or double-roll.
+- [ ] No raw tool name, JSON or id appears on the rolling surface, and no calibration or setting control is rendered when the engine has no consumer for it.
+- [ ] The window status ("too early / in window / too late") is visible before Roll, and an out-of-window pass is labelled low-benefit on the receipt and in the log.
+- [ ] An unmeasured crust index shows "not measured", not zero.
+- [ ] The deal (acres, hours, litres, dollars, emergence gain) is visible before Roll, and the receipt keeps the settled result.
+- [ ] At 360 px the planner has no horizontal overflow and axe is clean; a test names the honest-roller rule (no fake setting).
 
 ## Core dependencies (out of scope)
 

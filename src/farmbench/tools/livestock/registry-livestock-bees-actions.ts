@@ -690,11 +690,10 @@ export function manageBeesTreat(
     quantity: lot.quantity - 1,
     valueCents: lot.valueCents - treatmentCostCents,
   };
-  // Forced treatment with supers on condemns the standing honey: it is
-  // destroyed (colony honey zeroes, residue flag sets) and booked as a
-  // balanced shrinkage/loss entry at catalog honey value, plus the
-  // published 5-point honey-buyer standing hit. Non-forced treatments keep
-  // the legacy path (treatment or refusal, no condemnation ledger).
+  // Forced treatment with supers on condemns the standing honey: destroyed
+  // (colony honey zeroes, residue flag sets), booked as a balanced shrinkage
+  // entry at catalog value, plus the 5-point honey-buyer standing hit.
+  // Non-forced treatments keep the legacy path (no condemnation ledger).
   const condemnedKg = force
     ? forcedTreatmentCondemnedKg(
         apiaryEntry.colony.honeyKg,

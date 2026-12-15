@@ -1,7 +1,6 @@
 import { useReducer, useState } from 'react';
 import type { EntityRecordView, TurnContext } from '@/api/types.ts';
 import {
-  ActionWizard,
   type PreviewLine,
   PreviewPanel,
 } from '@/components/common/game-flows';
@@ -17,6 +16,7 @@ import {
 import type { GameActionView } from '@/game/types';
 import { initialWizard, wizardReducer } from '@/game/wizard';
 import { money, titleCase } from '@/lib/format';
+import { ChoreWizard } from '@/components/common/chore-wizard';
 
 type Scalar = string | number | boolean;
 type FieldEntry = readonly [string, Scalar];
@@ -282,7 +282,8 @@ export function PestTriageWizard({
   ];
 
   return (
-    <ActionWizard
+    <ChoreWizard
+      roundsLeft={context.session.roundsLeft}
       title="Pest triage"
       steps={[
         { id: 'field', label: 'Field' },
@@ -455,6 +456,6 @@ export function PestTriageWizard({
           opening a form.
         </p>
       )}
-    </ActionWizard>
+    </ChoreWizard>
   );
 }

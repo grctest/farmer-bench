@@ -38,6 +38,7 @@ You send your animals and your milk to the processor, and you want to be their f
 | Sell finished goods | Shelf → Sell | item, buyer | Settlement posted |
 | Dispose of spoiled goods | Shelf → Dispose | item | Write-off and disposal charge |
 | Negotiate | Processor card → Negotiate | counter | Rounds consumed and terms respond |
+| Pick a processor | Send to processing → Processor | processor from the named list with standing and intake window | Payout estimate and pickup date update |
 
 ## Screens and panels
 
@@ -54,6 +55,8 @@ You send your animals and your milk to the processor, and you want to be their f
 - **Warnings:** "Welfare standing is strained; this payout will be lower." "Finished goods expire in 3 days; sale will be blocked after that."
 - **After commitment:** a journal line, a receivable dated on pickup day, and shelf items when they arrive.
 - A blocked sale names the spoilage state and offers dispose.
+- **The deal, visible before commitment:** the send preview restates lot, processor, welfare standing, expected payout, pickup date and finished goods with their shelf life.
+- **In-dialog receipt:** the booked shipment ends in the dialog with the dated receivable and "Send another", and the finished-goods arrival gets its own shelf notice.
 
 ## Progression and unlocks
 
@@ -84,6 +87,8 @@ You send your animals and your milk to the processor, and you want to be their f
 - Money and quantity formatting is consistent.
 - Reduced motion removes shelf animation.
 - Confirmation dialogs separate sell from dispose.
+- The send dialog and shelf are keyboard-complete, the shelf cards and receivable tracker stack at 360 px with no horizontal overflow, and Send, Sell and Dispose keep 44 px targets.
+- Axe reports no serious or critical violations on the shelf with the send dialog open, and each shelf item's accessible name includes its status word ("expiring", "blocked"), not only its amber colour.
 
 ## Player mental model and learnability
 
@@ -98,6 +103,8 @@ You send your animals and your milk to the processor, and you want to be their f
 - **Ignoring the finished-goods expiry** - prevention: the shelf card shows a date, a countdown and a status word; recovery: sell at the buyer or dispose, with the write-off named.
 - **Expecting cash on the shipment day** - prevention: the receivable tracker marks pending versus collected with dates; recovery: the journal explains a pickup delay and the moved date.
 - **Reading a low welfare payout as a bug** - prevention: the standing band and welfare grade sit beside the payout on the preview; recovery: Improve welfare lists the levers and the expected standing effect.
+- **A pending receivable read as paid** - prevention: the tracker uses the words "pending" and "collected" with dates, never a colour alone; recovery: the journal explains a pickup delay and the moved date.
+- **Dispose mistaken for Sell on the shelf** - prevention: the two actions are separated with distinct labels and the write-off cost shown on Dispose; recovery: a disposed item cannot be sold afterwards and says so.
 
 ## Emotional experience and pacing
 
@@ -126,6 +133,11 @@ You send your animals and your milk to the processor, and you want to be their f
 - [ ] A receivable is dated and collected once.
 - [ ] A spoiled or rejected lot never becomes cash.
 - [ ] The processor is shown as a counterparty, not a persona.
+- [ ] No raw tool name, JSON or lot id appears on the send dialog or shelf; each shelf item names its product and status in words.
+- [ ] Expiry is a date, a countdown and a status word, and the payout is labelled an estimate until the receivable posts.
+- [ ] The send preview restates standing, payout, pickup date and shelf life, and the booked shipment ends in an in-dialog receipt with "Send another".
+- [ ] A pending receivable is never shown as collected, and a disposed item can no longer be sold.
+- [ ] At 360 px the shelf and tracker do not overflow horizontally, axe is clean of serious/critical violations, and a test names the spoilage block.
 
 ## Core dependencies (out of scope)
 

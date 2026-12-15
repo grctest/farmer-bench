@@ -4,164 +4,139 @@
 
 ## Verdict
 
-**Partially supported** - scouting, fungicide spraying and a pest desk exist, but nothing in the dashboard shows wetness hours, a fungicide window, the $30/acre-versus-18% trade-off or whether a spray landed in time.
+Partially supported - the gray leaf spot profile, $30/acre cost, 65% efficacy, 18% maximum loss and 12-hour leaf-wetness threshold are projected and readable in the Pest desk, but the wetness-driven risk that the prompt is about is never shown as hours, there is no fungicide window for corn anywhere in the UI or the engine's window rules, and the mode-rotation and harvest-grade consequences are absent.
 
 ## What the prompt asks for
 
-- Make leaf-wetness conditions and canopy density readable as the driver of gray leaf spot pressure.
-- Make the economic threshold and the 18% maximum loss understandable before the player spends $30/acre.
-- Show a fungicide window and PHI, and make a mistimed spray a visible miss.
-- Let resistance accumulate from repeated same-mode use.
-- Make infection lower real corn yield/grade and follow the lot to the sale.
-- Keep the 480 degree-day band honestly labelled advisory.
-- Provide a weather-driven risk card, pressure gauge with advisory ghost, window strip, treatment compare, resistance meter and harvest attribution.
-- Provide an Inbox wet-canopy alert, a plan-queue fungicide pass and a "forecast window closes in 2 days" suggestion.
-- Keep every rejection specific and recoverable.
-- Let the AI cockpit show wetness, pressure and the decision.
+- Leaf-wetness conditions and canopy density readable as the driver of infection pressure.
+- The economic threshold and the 18% maximum loss understood before $30/acre is spent.
+- A fungicide window and PHI, with a mistimed spray shown as a visible miss.
+- Resistance from repeated same-mode use, visible before the next spray.
+- Infection lowering real corn yield/grade and following the lot to sale.
+- The 480-degree-day band labelled advisory.
+- A weather-driven risk card with a 7-day wetness strip and the sentence "12+ wet hours favours infection".
+- A fungicide-window strip (open / closing / closed-PHI) and a receipt whose first line is the window verdict.
+- A stale or missing wetness reading shown as "not reported", never as dry.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Gray leaf spot chip on the corn field card | no | no | no | Field tiles carry id, crop and acres only (`farm-board.tsx:176-238`); `selected-entity.tsx:13-42` shows one summary line |
-| Scout corn, read lesion/pressure context | yes | yes | no | `Scout a field` chore (`action-catalog.ts:116-124`); `scout_field` returns disease pressure, expected loss and epidemiology (`field-work.ts:960-1022`); the cockpit cannot act (`AIScreen.tsx`) |
-| Disease profile: $30/acre, 65%, 18%, 480 DD, 12 h wetness | partial | no | no | Profile chips expose only name plus a `title` tooltip (`pest-desk.tsx:531-571`); the projection sends threshold and max loss only (`protocol.ts:986-998`) |
-| 7-day wetness-hours strip and canopy density | no | partial | no | Manual has a generic weather card (`weather-card.tsx`); Guided has one weather line (`farm-summary.tsx:83-87`); `context.weather.days` carries temperature, rain and humidity but no leaf-wetness hours (`protocol.ts:1163-1166`, `observation.ts:1118-1138`) |
-| Fungicide window strip (open/closing/closed/PHI) | no | no | no | No window projection exists for corn; `CROP_SPRAY_WINDOWS` covers only dry bean, barley and potato (`pests.ts:1250-1282`) |
-| Spray with cost/window/PHI/resistance preview | partial | yes | no | `Spray a field` chore (`action-catalog.ts:106-115`); generic form and dry-run (`action-dialog.tsx:84-227`, `249-382`); PHI/REI gates (`application-constraints.ts:612-646`) |
-| Pressure gauge with advisory ghost bar | partial | no | no | `ThresholdMeter` (`pest-desk.tsx:759-811`) over flat records (`pest-plan.ts:145-190`); the advisory band is a caption only (`pest-desk.tsx:377-394`) |
-| Treatment compare (spray / rotate / wait) | partial | no | no | Triage wizard lists reported values (`pest-triage-wizard.tsx:278-337`); no rotation option |
-| Resistance meter and mode history | partial | no | partial | `ResistanceHistory` (`pest-desk.tsx:717-729`, `859-930`); `resistanceAdvice` (`pest-plan.ts:405-413`); cockpit groups a `pest` domain only (`decision-trace.ts:14-17`) |
-| Harvest attribution of disease loss | partial | no | no | `pest-desk.tsx:396-524`; the corn disease-pressure limiter is computed at harvest explain (`observe-views.ts:2630-2652`) but no frontend reads `yieldLimiters` |
-| Humid-weather alert and window suggestion | partial | no | no | A generic leaf-wetness alert fires at infection pressure >= 0.5 (`observe-alerts.ts:1274-1284`); alerts are read-only text (`journal-panel.tsx:346-360`); no window suggestion |
-| Sale price reflects settled grade | partial | no | no | Lots carry grade/moisture (`harvest-attribution.ts:104-162`); the sale itself is a generic market action |
-| AI decision trace for the fungicide call | no | no | partial | `DecisionTracePanel` shows tool names and error codes only (`decision-trace-panel.tsx:163-238`) |
+| Gray leaf spot pressure on a corn field | partial | partial | no | `crop-plan.ts:201`; one profile from `observe-alerts.ts:3997` |
+| 12-hour wetness threshold stated | partial | partial | no | `pest-desk.tsx:1552-1554`; field `protocol.ts:3162` |
+| Wetness hours actually shown | no | no | no | no leaf-wetness field in `protocol.ts` or `weather-strip.tsx` |
+| 7-day weather context | partial | no | no | `weather-strip.tsx:67-175` shows rain and temperatures, not wetness hours |
+| $30/acre, 65%, 18% max loss | yes | partial | no | `pest-desk.tsx:1348`; `pest-plan.ts:1387-1408`; profile `pests.ts:369-381` |
+| Fungicide window strip | no | no | no | `CROP_SPRAY_WINDOWS` has dry_bean, barley, potato only (`pests.ts:1340-1373`) |
+| PHI at the decision | partial | partial | no | `pest-desk.tsx:1948-2067` separate label panel only |
+| Resistance before a spray | partial | partial | no | `pest-desk.tsx:1595-1628`; `:1749` |
+| Mode rotation offered | no | partial | no | product picker only (`action-fields.ts:553-560`) |
+| 480-degree-day advisory | partial | partial | no | `pest-desk.tsx:1548-1555`; `:444-461` |
+| Harvest grade/yield attribution | partial | partial | partial | `pest-desk.tsx:463-591`; `harvest-attribution.ts:241` |
+| Lost sale after infection | partial | yes | partial | `lot-quality.ts:149`; `settlement-preview.ts:387` |
+| Mistimed-spray outcome | no | no | partial | `action-dialog.tsx:883-990` receipt has no window verdict |
+| Stale wetness as "not reported" | no | no | no | nothing to be stale yet |
 
-Legend: **yes** = the surface exposes the requirement with real state; **partial** = reachable but generic, incomplete or buried; **no** = absent.
+Legend: yes = the surface exists and shows the value; partial = something is shown but it is incomplete, mislabelled or not the value the decision needs; no = nothing player-facing exists. Guided Farm = `/game` desks and cards; Manual = `/play` tool browser and forms; AI cockpit = `/ai` run log plus the RunDetail decision trace (`RunDetail.tsx:580`).
 
 ## Gaps
 
-- No field-card chip for gray leaf spot and no wetness-driven risk indicator anywhere; the map and selected-entity card show crop, stage and acres only.
-- Leaf-wetness hours are computed in the engine (`leafWetnessHours`, `pests.ts:777-802`) and used in infection pressure (`pests.ts:869-902`), but the dashboard receives only raw weather values; no surface shows wetness hours, the 12-hour threshold or a canopy reading.
-- No fungicide window for corn: `CROP_SPRAY_WINDOWS` has no corn entry (`pests.ts:1250-1282`), so the "window closes in 2 days" suggestion cannot be grounded today; the UI should say "no published window for corn" rather than invent one.
-- The 480-degree-day band is shown only as a caption when a GDD field happens to be on the record; there is no progress bar and no advisory ghost against the pressure gauge.
-- The pressure gauge usually lacks its threshold because the scout's `treatment` object is nested and record projection drops it (`records.ts:149-165`).
-- `scout_field` returns `epidemiology` with degree days, share, wetness, economic threshold and treatment economics (`field-work-advisory.ts:116-288`), but the outcome banner shows only code and message (`outcome-banner.tsx:242-258`); the rest sits in flattened preview details (`preview-details.ts:17-63`) or the Inbox raw JSON.
-- No treatment compare that shows $30/acre, 65% efficacy, 18% max loss and the resistance delta beside wait and a rotation option.
-- No visible mode-rotation affordance; the resistance meter cannot see modes stored in nested spray effect data.
-- The harvest explain block names a disease-pressure limiter for corn (`observe-views.ts:2637-2652`), but no component reads `yieldLimiters`, so the settled cause of a lower grade never reaches the player.
-- No window-met/window-missed badge after a spray, so a mistimed pass is indistinguishable from a well-timed one.
-- No gray-leaf-spot empty state, no alert subscription, no automation entry, and no "this is a disease, not a bug" primer.
-- The AI cockpit has no wetness curve, pressure curve or spray-decision trace.
+- **Wetness is described but never measured on screen.** The engine derives `leafWetnessHours` from rain, temperature and humidity (`pests.ts:867-893`) and the profile carries a 12-hour threshold, yet the UI shows only the threshold sentence (`pest-desk.tsx:1552`) and a general 7-day outlook (`weather-strip.tsx:67`). The player can never see "9 wet hours yesterday, 14 forecast today".
+- **No fungicide window exists for corn.** `CROP_SPRAY_WINDOWS` covers dry bean, barley and potato only (`pests.ts:1340-1373`), so `cropSprayWindowAlert` can never fire for gray leaf spot and the open/closing/closed strip has no data source.
+- **No advisory ghost on the gauge.** `ThresholdMeter` draws the pressure fill and the threshold notch only (`pest-desk.tsx:1649-1702`); the degree-day advisory is a prose line and a dashed box.
+- **PHI lives in a separate catalog panel.** The label table is a standalone card below the drawer (`pest-desk.tsx:1948-2067`); the product picker in the spray form shows no PHI, REI, rainfast hours or buffer beside each product (`action-inputs.tsx:240-340`).
+- **Rotation is not offered.** The compare lists one Spray option (`pest-plan.ts:1387-1408`); the form lists products but no "different mode from last time" flag, and the resistance factor is persisted per field (`pest-plan.ts:431-472`).
+- **Pressure units are inconsistent** (`0.34 / 0.22` on the field chip, `0.3 vs threshold 0.2` on the stand card, `34%` in the drawer).
+- **The harvest path has no corn leaf-disease timing gate.** The engine grades sclerotinia, fusarium and potato blight timing (`crop-quality.ts:2010`, `:2042`, `:2096`) but nothing equivalent for gray leaf spot, so the "mistimed spray = visible miss" chain stops before settlement.
+- **Alert copy leaks tool names** (`pests.ts:783`) and the Alerts tab renders them (`game-ui.tsx:101-113`).
+- **The 7-day strip is not a risk strip.** It shows `tMax/tMin` and precipitation per day (`weather-strip.tsx:37-60`), with no canopy, wetness or infection sentence.
 
 ## Proposed UX
 
-- **Weather-driven risk card** on the selected corn field card: a compact 7-day strip of wetness-hour bars (text hours under each bar), a canopy badge (open / closing / dense), and one plain sentence: "12+ wet hours favours infection". Status is a leaf-wetness glyph plus a word, never colour alone.
-- **Gray leaf spot chip** in the same card with a status word (Low / Watch / Treat / Outbreak) and a mini pressure bar; clicking opens the **Disease drawer**.
-- **Disease drawer** zones:
-  - **Decide:** pressure gauge with threshold notch and an **Advisory** ghost bar for the 480-degree-day projection (hatched, "forecast - not a loss estimate"); a window strip with green open / amber closing / red closed-or-PHI and days remaining; a weather line; a stage note (vegetative through grain fill).
-  - **Compare:** Spray ("$30/ac × acres", 65% efficacy, resistance +, PHI, rainfast hours), Rotate mode ("same cost, slower resistance"), Wait ("up to 18% loss at full pressure, re-scout in N days"). Each shows a projected pressure change and resistance segments; a "Why" expander shows preventable-loss cents and net benefit as an estimate.
-  - **Review:** resistance meter with mode history, last spray day and window-met badge, and harvest attribution with estimated loss versus settled grade.
-- **Window-met badge** after the spray: green "Applied inside the window" or amber "Applied late - protection reduced", repeated in the journal sentence.
-- Add a **fungicide pass** plan-queue entry and an Inbox letter "Wet canopy - disease risk rising on Field 3" with Scout and Plan fungicide buttons.
-- Add a **mode rotation** control in the spray form beside the product picker, showing which modes are already tired.
-- Primary flow: field tile -> risk card -> chip -> drawer -> compare -> Spray/Rotate -> confirm with cost/window/PHI/resistance -> badge -> journal -> harvest attribution -> sale.
+- **Humid-weather banner.** One line at the top of the corn field card: "Humid week · 12+ wet hours favours gray leaf spot" with a rain glyph, opening the disease drawer.
+- **Weather-driven risk card.** A 7-day row of day cells, each with a stacked wetness bar, its hour value as text, and a band (dry / damp / infection-favouring). Below it: "Canopy closed - the lower leaves stay wet longer." Each bar has an sr-only table twin.
+- **Pressure gauge with a ghost.** Solid pressure fill, threshold notch, and a hatched ghost segment tagged **Advisory** for the degree-day projection; the caption says the ghost is not a loss.
+- **Window strip.** Open (green) / closing (amber) / closed-PHI (red) with days remaining and the PHI date, plus "spray for partial protection" when closed but inside PHI.
+- **Treatment compare.** Spray `$30/ac`, `65% efficacy`, `resistance +`; Rotate mode `slower resistance`; Wait `risk up to 18% (estimate)`. Each card shows the projected pressure bar.
+- **Rotation chip in the form.** "Last mode: Mode 4 (2 uses). Pick a different mode to slow resistance." with the persisted factor and band.
+- **Primary flow:** humid banner -> drawer -> Compare -> Spray -> form with product (PHI and resistance beside each), acres bounded, machine -> Review `Spray 40 acres - $1,200 - window closes in 2 days` -> receipt with the window verdict first, then $30 x acres, pressure before -> after and resistance delta.
+- **Mistimed outcome.** "Applied outside the infection window - little effect" with a partial-protection note and a re-apply option inside PHI.
+- **Empty state.** "No corn scouted yet - scout a field to start a disease watch."
 
 ## Data and server needs
 
-- `FieldDiseaseRiskView` per field: leaf-wetness hours for today and the 7-day outlook (projected by the engine, not recomputed in the client), the profile's wetness threshold, canopy susceptibility, degree days and share, pressure, economic threshold, stage window and window state.
-- `FungicideWindowView`: window state, start/deadline days, days remaining, PHI, rainfast hours, and whether a corn window is published at all.
-- `PestEconomicsView`: $30/acre, efficacy 65%, max loss 18%, preventable cents and net benefit as an estimate band.
-- `ResistanceView`: factor, band, same-mode streak, mode list with counts and last day, from persisted spray state rather than flat records.
-- `HarvestAttributionView`: the `disease-pressure` limiter with its magnitude and source, the estimated bushel equivalent, and the settled grade/quantity.
-- Protocol: extend `PestDeskView`/`FieldPestView` (`protocol.ts:986-998`, `1127-1135`) and add a `diseaseRisk` block to the field view; add `SprayPreviewView` sections so nested economics survive preview instead of being flattened at depth 4 (`preview-details.ts`).
-- Routes: `GET /api/sessions/:id/fields/:fieldId/disease-risk`, `GET /api/sessions/:id/fields/:fieldId/pests`, `GET /api/sessions/:id/lots/:lotId/attribution`.
-- Do not derive wetness in `_astro` from `context.weather.days`: that would create a second epidemiology authority beside the engine's.
+- Publish daily leaf-wetness hours (observed and forecast) per field from the same inputs as `leafWetnessHours` (`pests.ts:867-893`), with a stale marker and the last known time.
+- Add a corn spray-window rule (or state explicitly that corn has none) so the window strip has honest data (`CROP_SPRAY_WINDOWS`, `pests.ts:1340`).
+- Publish the economic threshold and preventable-loss estimate from `pestTreatmentDecision` (`pests.ts:1053-1110`).
+- Publish degree days accrued against 480 as an advisory with a text summary.
+- Publish the persisted resistance factor and a projected delta for the chosen mode (`projectResistanceTrajectory`, `pests.ts:1282`).
+- Carry PHI, REI, rainfast hours and buffer on each product option in the spray form, sourced from `CROP_PROTECTION_LABELS`.
+- Publish a corn disease timing adjustment at harvest, or mark the grade effect "not modelled" instead of implying it.
 
 ## Accessibility
 
-- Keyboard path: field tile -> risk card -> chip -> drawer -> compare -> spray -> confirm; focus is trapped in the drawer and returns to the chip.
-- The 7-day wetness strip is a table with day, hours and threshold columns for screen readers, plus a text summary ("3 of 7 days above 12 wet hours").
-- The gauge uses `aria-valuetext` "Pressure 38 of 100, threshold 55, below threshold"; the advisory ghost is `aria-describedby` text, not a second unlabeled bar.
-- The window strip is an ordered list of states with words, not three coloured blocks; PHI is a labelled number.
-- Status uses icon + word + colour; reduced motion replaces bar growth with static values; sound is opt-in.
-- Units are labelled (hours, $/acre, total $, days, %); tabular figures; no raw cents.
+- Keyboard path through the weather strip (day cells as a table), the gauge and the confirm; focus returns to the disease chip.
+- Wetness bars carry their hour value as text and an sr-only table; status uses icon + word.
+- Units: hours, `$`, `$/acre`, acres, bu, days.
+- Reduced motion: the ghost bar and pressure animation become static values.
+- The window badge's accessible name is its words ("Window closing - 2 days"), not its colour.
+- 360 px: the strip becomes stacked day rows; no horizontal overflow; 44 px targets on day cells and window chips.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student can read a weather card and knows humidity affects a crop; they have scouted a field once.
-- **Likely misconception:** "spraying any time protects the crop". The window strip shows open, closing and closed with the PHI zone, and a late spray is reported as late, so timing becomes visible before the $30/acre pass.
-- **First success:** after a humid week, scout, read the wetness card, and spray inside the window with the window-met badge shown.
-- **Teaching order:** wetness and canopy, the pressure gauge, the threshold, the window and PHI, then resistance and rotation.
-- **Safe practice:** a mistimed spray is reported honestly with a partial-protection note, and every rejection keeps the form and the field unchanged.
+- **Prerequisites:** the student can read a weather strip and knows humidity affects a crop.
+- **Likely misconception:** spraying any time protects the crop. The window strip must show open, closing and closed with the PHI zone before the $30/acre pass.
+- **First success:** scout after a humid week, read the wetness card, and spray inside the window with the window-met badge shown.
+- **Teaching order:** wetness and canopy -> pressure gauge -> threshold -> window and PHI -> resistance and rotation.
+- **Safe practice:** a mistimed spray is reported honestly with a partial-protection option, and every rejection keeps the form.
 
 ## Usability risks
 
-- **Spraying outside the infection window** - prevention: the window strip with days remaining and a warning in the confirm preview; recovery: "Applied late - protection reduced" with a re-spray option while inside PHI.
-- **Confusing the advisory degree-day ghost with actual pressure** - prevention: the ghost is hatched and tagged Advisory; recovery: the settled pressure gauge is the only decision input and the summary says which is which.
-- **Trust risk: two different pressures (forecast versus scout) and an estimate read as settled** - prevention: always pair the number with its basis ("forecast", "observed day 12", "settled grade"); recovery: the harvest card separates estimate and settled columns and links to the sale ticket.
-- **Repeating one mode until efficacy collapses** - prevention: the resistance meter and third-pass warning appear before the next spray; recovery: the spray form offers a rotation-safe mode.
-- **Assuming a buyer ignores the disease** - prevention: the lot card shows grade attribution before sale; recovery: the same discount appears at every outlet.
+- **Spraying outside the infection window** - prevention: the window strip with days remaining and a warning before confirm; recovery: the honest miss message with a re-spray option inside PHI.
+- **Confusing the advisory ghost with actual pressure** - prevention: the ghost is hatched and tagged Advisory; recovery: the settled gauge is the only decision input.
+- **Repeating one mode until efficacy collapses** - prevention: the resistance row and third-pass warning; recovery: rotation is offered in the form.
+- **Assuming the sale price ignores the disease** - prevention: the lot card shows the grade attribution before sale; recovery: the same discount appears at every outlet.
+- **A spray control disabled by a closed window that says nothing** - prevention: it reads "Window closed - spray for partial protection"; recovery: Wait or Harvest sit beside it.
+- **A missing wetness reading read as dry** - prevention: "wetness not reported" with the last known time; recovery: Scout re-reads the canopy and the risk sentence says the reading is stale.
 
 ## Emotional experience and pacing
 
-- **Before:** attention - a week of humidity, a closing canopy, and a lesion or two low in the stand.
-- **During:** a weather-smart decision - read the strip, check the window, weigh $30/acre against 18% - kept calm at juice level 1.
-- **After:** confidence when the window was met; honesty without shame when it was missed.
-- **Peak and ending:** the window decision is the peak; the harvest attribution beside the settled grade is the ending. Remove the "you wasted money" sting: the copy names what the weather did, not what the player failed to do.
+- **Before:** attention - humid weather and a canopy closing.
+- **During:** a weather-smart decision - read the strip, check the window, weigh $30/acre.
+- **After:** confidence if the window was met; honesty if it was missed.
+- **Peak and ending:** the window decision is the peak; the harvest attribution beside the settled grade is the ending.
 
 ## Juice and feedback moments
 
-- **Window met** (level 1): a green badge with days remaining confirms timing; reduced motion: static badge; sound: none.
+- **Window met** (level 1): a green badge with the days remaining confirms the timing; reduced motion: static badge; sound: none.
 - **Fungicide work order** (level 2): ledger line and journal post once; reduced motion: instant; sound: mist, opt-in.
 - **Wetness strip** (level 1): bars grow through the week with text hour values; reduced motion: static values; sound: none.
-- **Harvest attribution** (level 3, milestone): the estimated loss counts beside the settled grade and ends on the engine value; reduced motion: final numbers with a highlight; sound: none.
+- **Resistance band change** (level 1): the band word changes with a sentence, warm not alarm colours; reduced motion: same; sound: none.
 
 ## Open questions
 
 - Can a student infer "wet canopy favours infection" from the strip, or does it need a one-line primer?
 - Should a mistimed spray be partially refundable, or is the loss the lesson?
 - Is mode rotation understandable without a chemistry primer?
-- Does a 7-day wetness strip change behaviour in one season, or is the window badge the real teacher?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] A student can see why the weather raises risk and decide without opening the raw payload.
-- [ ] The preview shows $30/acre, window, PHI and resistance.
+- [ ] A student can see why the weather raises risk and decide without JSON.
+- [ ] The preview shows $30/acre, the window, PHI and resistance.
 - [ ] A spray outside the window has an honest, visible outcome.
 - [ ] The advisory band is never shown as money.
 - [ ] Infection reaches lot grade/yield and every sale outlet.
 - [ ] Resistance is visible before the next same-mode spray.
 - [ ] Rejections are specific and recoverable.
-- [ ] The AI cockpit shows wetness, pressure and the decision.
+- [ ] A stale or missing wetness value reads "not reported", never as dry hours; a disabled spray explains itself in text.
+- [ ] No tool name, JSON or raw threshold constant appears on the weather strip, window badge or receipt; the advisory ghost is labelled in words.
+- [ ] Acres is bounded and defaults to the field; hours, `$/acre`, `$` and days each carry units at every appearance.
+- [ ] The window state sits next to Review before commitment, and the receipt repeats it with the settled pressure.
+- [ ] At 360 px no horizontal overflow, axe clean with the drawer open; a test names the mistimed-spray outcome.
 
 ## Core dependencies (out of scope)
 
 - Infection-pressure math, wetness thresholds, canopy and inoculum terms.
-- The 480-degree-day band (advisory-only today) and the threshold formula.
-- Whether a corn fungicide window rule should join `CROP_SPRAY_WINDOWS` (`pests.ts:1250-1282`).
-- Resistance constants and settlement/harvest wiring for the disease-pressure limiter.
-- Season scoring and the price simulation behind the final sale.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
-  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: field risk chips, crop-protection drawer, handling profile, planting preview, perennial hub fixes, weed screen, rotation timeline.
-- **Still open** (this report's own Gaps):
-  - No field-card chip for gray leaf spot and no wetness-driven risk indicator anywhere; the map and selected-entity card show crop, stage and acres only. - still open
-  - Leaf-wetness hours are computed in the engine (`leafWetnessHours`, `pests.ts:777-802`) and used in infection pressure (`pests.ts:869-902`), but the dashboard receives only raw weather values; no surface shows wetness hours, the 12-hour threshold or a canopy reading. - still open
-  - No fungicide window for corn: `CROP_SPRAY_WINDOWS` has no corn entry (`pests.ts:1250-1282`), so the "window closes in 2 days" suggestion cannot be grounded today; the UI should say "no published window for corn" rather than invent one. - still open
-  - The 480-degree-day band is shown only as a caption when a GDD field happens to be on the record; there is no progress bar and no advisory ghost against the pressure gauge. - still open
-  - The pressure gauge usually lacks its threshold because the scout's `treatment` object is nested and record projection drops it (`records.ts:149-165`). - still open
-  - `scout_field` returns `epidemiology` with degree days, share, wetness, economic threshold and treatment economics (`field-work-advisory.ts:116-288`), but the outcome banner shows only code and message (`outcome-banner.tsx:242-258`); the rest sits in flattened preview details (`preview-details.ts:17-63`) or the Inbox raw JSON. - still open
-  - No treatment compare that shows $30/acre, 65% efficacy, 18% max loss and the resistance delta beside wait and a rotation option. - still open
-  - No visible mode-rotation affordance; the resistance meter cannot see modes stored in nested spray effect data. - still open
-  - The harvest explain block names a disease-pressure limiter for corn (`observe-views.ts:2637-2652`), but no component reads `yieldLimiters`, so the settled cause of a lower grade never reaches the player. - still open
-  - No window-met/window-missed badge after a spray, so a mistimed pass is indistinguishable from a well-timed one. - still open
-  - No gray-leaf-spot empty state, no alert subscription, no automation entry, and no "this is a disease, not a bug" primer. - still open
-  - The AI cockpit has no wetness curve, pressure curve or spray-decision trace. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- The 480-degree-day band (advisory today) and the threshold formula.
+- A corn spray-window rule and a corn disease timing grade at harvest.
+- Resistance constants and settlement/harvest wiring.

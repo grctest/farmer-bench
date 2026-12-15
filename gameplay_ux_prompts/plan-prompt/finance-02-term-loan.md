@@ -42,6 +42,8 @@ You are taking on a long-term commitment to buy land, a machine or a building, a
 | Inspect terms | Loan card → Terms | - | Rate build, schedule, collateral, covenants |
 | Sell collateral | Asset → Sell | - | Blocked while pledged |
 
+- Principal is a whole-dollar field bounded by the lender's minimum and maximum, term is a select of the allowed month counts, and collateral is an asset picker showing each asset's value and lien state; the rate is read-only.
+
 ## Screens and panels
 
 - **Term loan card:** balance, rate, monthly payment, next due date, payoff date, collateral chip, covenant status.
@@ -61,6 +63,8 @@ You are taking on a long-term commitment to buy land, a machine or a building, a
 - **Late:** "Payment 2 days late - fee applied and standing reduced."
 - **Default:** "Default recorded. The lender may call the loan."
 - **Refinance:** "Refinance adds $X in fees and extends payoff to Y. Break-even in Z months."
+- **Receipt, in the dialog:** accepting an offer keeps the dialog open with the seal, the first payment line, the loan named by asset and lender (id in a disclosure) and a link to the amortisation table - it does not close into a toast.
+- **Deal visible before commitment:** the offer restates principal, APR, monthly payment, total interest, fees and collateral before "Accept", and the refinance sheet shows old versus new payment with the break-even month.
 
 ## Progression and unlocks
 
@@ -94,6 +98,8 @@ You are taking on a long-term commitment to buy land, a machine or a building, a
 - Charts have tables.
 - Reduced motion.
 - Screen-reader table captions.
+- At 360 px the amortisation table becomes stacked labelled rows (payment, interest, principal, balance) with no horizontal overflow, keeping its caption.
+- Axe serious/critical clean on the offer dialog and collateral panel; each pledge's accessible label names the asset and "cannot sell until released".
 
 ## Player mental model and learnability
 
@@ -109,6 +115,8 @@ You are taking on a long-term commitment to buy land, a machine or a building, a
 - **Missing a covenant until the check day** - prevention: the covenant tracker shows threshold, current value and days to day 306 with an early Inbox notice; recovery: the breach card lists the gap and the cure options.
 - **Reading the monthly payment as the total cost** - prevention: the offer dialog shows total interest and APR beside the payment; recovery: the amortisation table totals interest paid.
 - **Refinancing into a duplicate or fee-heavy path** - prevention: the refinance dialog compares old and new schedules with fees and break-even; recovery: the guard refuses a duplicate loan record and shows the actual posted fees.
+- **A disabled "Accept offer" with an invisible reason** - prevention: insufficient collateral, a covenant hold or the run horizon each print beside the button; recovery: the button links to the collateral picker or a smaller principal.
+- **An estimated APR read as the settled rate** - prevention: the offer labels the rate as the lender's quoted APR and lists fees separately; recovery: the amortisation table and ledger are the settled source.
 
 ## Emotional experience and pacing
 
@@ -140,6 +148,11 @@ You are taking on a long-term commitment to buy land, a machine or a building, a
 - [ ] Refinancing shows fees and break-even.
 - [ ] Late/default consequences are explained and remembered.
 - [ ] The AI cockpit can replay the underwriting and payments.
+- [ ] No raw tool name, JSON or loan/asset id appears on the offer, card or amortisation surface; ids sit in a disclosure.
+- [ ] Every number is bounded and unit-labelled ($, %, months), the rate is read-only, and the term picker defaults to the shortest schedule that fits the payment.
+- [ ] The offer shows total interest, APR and collateral before acceptance, and the payment posts with an in-dialog receipt that matches the amortisation row.
+- [ ] At 360 px there is no horizontal overflow, axe is serious/critical clean, and covenant status is icon + word.
+- [ ] A test names the pledged-asset sale block and the refinance duplicate guard.
 
 ## Core dependencies (out of scope)
 

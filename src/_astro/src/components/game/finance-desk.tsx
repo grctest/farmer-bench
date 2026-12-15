@@ -36,11 +36,13 @@ import {
   policyRows,
 } from '@/game/finance-plan';
 import {
+  farmPlanDesk,
   lenderDesk,
   type LenderDeskView,
   taxDesk,
   type TaxDeskView,
 } from '@/game/desk-views';
+import { farmPlanSummary } from '@/game/farm-plan-panel.ts';
 import { asRecord } from '@/game/format.ts';
 import { liveMetricsFor } from '@/game/record-context';
 import type { GameActionView } from '@/game/types';
@@ -695,6 +697,136 @@ function EmergencyCreditCard({
   );
 }
 
+function FarmPlanCard({
+  plan,
+  actions,
+  onOpenAction,
+}: {
+  plan: ReturnType<typeof farmPlanSummary>;
+  actions: readonly GameActionView[];
+  onOpenAction: DeskProps['onOpenAction'];
+}) {
+  const recordAction = actions.find(
+    (action) => action.toolName === 'record_farm_plan',
+  );
+  const varianceAction = actions.find(
+    (action) => action.toolName === 'get_farm_plan_variance',
+  );
+  return (
+    <Panel title="Farm plan">
+      {plan === undefined ? (
+        <p className={`text-sm ${MUTED}`}>
+          No plan recorded for this year. Record one to guide the season and
+          update it when you pivot.
+        </p>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <Badge variant="outline" className="font-mono">
+              {plan.planId}
+            </Badge>
+            <Badge variant="outline">{plan.planYear}</Badge>
+            <span className={`tabular-nums ${MUTED}`}>{plan.filed}</span>
+            <Badge
+              variant={plan.versionTone === 'revised' ? 'secondary' : 'outline'}
+            >
+              {plan.version}
+            </Badge>
+            {recordAction === undefined ? null : (
+              <Button
+                size="sm"
+                variant="outline"
+                className="ml-auto"
+                disabled={!recordAction.available}
+                title={recordAction.reason ?? recordAction.description}
+                onClick={() =>
+                  onOpenAction(recordAction.id, { amend: plan.versionTone === 'revised' })
+                }
+              >
+                {recordAction.label}
+              </Button>
+            )}
+          </div>
+          <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs sm:grid-cols-3">
+            {plan.rows.map((row) => (
+              <div key={row.label} className="contents">
+                <dt className={MUTED}>{row.label}</dt>
+                <dd className="text-right tabular-nums">{row.value}</dd>
+              </div>
+            ))}
+          </dl>
+          {plan.acreageRows.length === 0 ? (
+            <p className={`text-xs ${MUTED}`}>
+              No acreage by enterprise in the plan.
+            </p>
+          ) : (
+            <div className="overflow-auto">
+              <table className="w-full text-xs tabular-nums">
+                <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+                  Planned acreage by enterprise
+                </caption>
+                <thead>
+                  <tr className="border-b text-left text-muted-foreground">
+                    <th scope="col" className="py-1 font-medium">
+                      Enterprise
+                    </th>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      Acres
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {plan.acreageRows.map((row) => (
+                    <tr
+                      key={row.enterprise}
+                      className="border-b border-border/50"
+                    >
+                      <th scope="row" className="py-1 text-left font-normal">
+                        {row.enterprise}
+                      </th>
+                      <td className="py-1 text-right">{row.acres}</td>
+                    </tr>
+                  ))}
+                  <tr>
+                    <th scope="row" className="py-1 text-left font-medium">
+                      Total
+                    </th>
+                    <td className="py-1 text-right font-medium">
+                      {plan.totalAcres}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        {plan === undefined || plan.variancePublished ? null : (
+          <span className={MUTED}>
+            Plan vs actuals: not published in this desk slice.
+          </span>
+        )}
+        {varianceAction === undefined ? null : (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!varianceAction.available}
+            title={varianceAction.reason ?? varianceAction.description}
+            onClick={() =>
+              onOpenAction(varianceAction.id, {
+                planId: plan?.planId ?? '',
+              })
+            }
+          >
+            {varianceAction.label}
+          </Button>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
 export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<EntityRecordView>();
@@ -740,6 +872,7 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
   const emergency = emergencyCredit(context.desks?.finance);
   const lender = lenderDesk(context);
   const tax = taxDesk(context);
+  const plan = farmPlanSummary(farmPlanDesk(context));
   const loans = loanRows(context.records);
   const liens = financeCollateralRows(context.records);
   const covenants = covenantRows(context.records, currentDay);
@@ -1093,6 +1226,12 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
       {tax === undefined ? null : (
         <TaxCard tax={tax} actions={actions} onOpenAction={onOpenAction} />
       )}
+
+      <FarmPlanCard
+        plan={plan}
+        actions={actions}
+        onOpenAction={onOpenAction}
+      />
 
       <EmergencyCreditCard
         context={context}

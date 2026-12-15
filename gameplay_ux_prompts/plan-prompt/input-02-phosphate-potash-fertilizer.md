@@ -40,6 +40,8 @@ The soil test says your ground is running out of phosphorus and potash. You can 
 | View removal receipt | Harvest report | Season | Shows P/K removed by the crop |
 | Open soil test | Field -> Soil | - | Full soil panel with P, K, pH, N, organic matter |
 
+- The rate is a bounded stepper (unit chip `kg/ha` or `lb/ac`, default at maintenance or the build-up target the player picked), clamped on blur; the product picker names `P2O5` / `K2O` content and price, and the field is a picker showing its P and K bands rather than an id.
+
 ## Screens and panels
 
 - **Soil bank card:** two horizontal bars for P and K with the current value, the sufficiency band and a word (`low`, `target`, `high`), plus `Last removal: -18 kg P, -24 kg K`.
@@ -56,6 +58,8 @@ The soil test says your ground is running out of phosphorus and potash. You can 
 - **After spreading:** the bank rises by the applied amount; the field delta card shows it.
 - **At harvest:** the removal receipt closes the loop and offers `Use last removal` for next season's rate.
 - **Warnings:** `Heavy rain within 48h - up to 30% may run off`, `This field is within 10 m of the creek - buffer recommended`, `Rate above the crop's one-season need - the surplus stays banked`.
+- **In-dialog receipt:** spreading ends on a receipt with the field, product, rate, bank before -> after in kg, runoff band, cost and the plan-queue day, with `Spread another field` beside `Done`.
+- **The deal before the commitment:** the review shows the bank before and after, the removal estimate, the runoff band and the expected loss in high risk, the cost and the cash after together, with the runoff number labelled an estimate.
 
 ## Progression and unlocks
 
@@ -85,6 +89,8 @@ The soil test says your ground is running out of phosphorus and potash. You can 
 - Risk bands carry words as well as colour; the field-to-water diagram has a text summary.
 - The wizard is keyboard-complete; focus returns to the field card on close.
 - Reduced motion keeps the bank bars instant.
+- At 360 px the bank card, the runoff diagram (as its text summary) and the wizard stack in one column with no horizontal overflow, and rate steppers keep 44 px targets.
+- Axe is clean with the wizard open (no serious/critical); `P2O5` and `K2O` are expanded in the label's accessible name, and the risk band is announced as its word.
 
 ## Player mental model and learnability
 
@@ -99,6 +105,8 @@ The soil test says your ground is running out of phosphorus and potash. You can 
 - **Spreading right before heavy rain** - prevention: the runoff band is unmissable and shows expected loss when risk is high; recovery: the wizard offers a dry window or another field without discarding the rate.
 - **Treating build-up as always better** - prevention: the bank card shows the cost per kg and the crop's one-season need; recovery: the history trend shows the banked surplus and lets the player drop to maintenance.
 - **Losing the removal number for next year** - prevention: the harvest receipt offers `Use last removal`; recovery: it is also stored in History by field and season.
+- **A runoff percentage read as a settled loss** - prevention: the panel labels it an estimate driven by slope, buffer and forecast, and shows the band as a range; recovery: the harvest report shows the actual bank change.
+- **A missing soil-test value read as sufficient** - prevention: an untested field shows `P not tested` / `K not tested` and the card offers a soil test instead of drawing a mid-band bar; recovery: the bank card fills with the sourced value after the test.
 
 ## Emotional experience and pacing
 
@@ -127,6 +135,11 @@ The soil test says your ground is running out of phosphorus and potash. You can 
 - [ ] Soil P and K visibly rise and the crop responds in the season report.
 - [ ] Cash and inventory move exactly once per action.
 - [ ] Rejections are specific, non-destructive and leave a next step.
+- [ ] No raw tool name, JSON or product id appears on the P/K surface; products are chosen by name with their P2O5 / K2O content.
+- [ ] Rates are bounded, unit-labelled and defaulted, and the runoff figure is labelled an estimate, not a settled loss.
+- [ ] The review shows the bank before and after, runoff band and expected loss, cost and cash after together, and spreading ends in a receipt.
+- [ ] An untested field shows `P not tested` / `K not tested`, never a mid-band bar; a test names that behaviour.
+- [ ] At 360 px the wizard has no horizontal overflow and axe is clean with it open.
 
 ## Core dependencies (out of scope)
 

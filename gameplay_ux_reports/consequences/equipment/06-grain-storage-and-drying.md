@@ -4,20 +4,21 @@
 
 ## Verdict
 
-Partially supported - the Storage desk renders structure cards, a lot passport with wet-clock and mycotoxin lines, engine alerts and a risk table, and the Equipment desk shows the dryer asset, but there is no dryer batch planner, no aeration control, no bin-entry safety card, no inspection calendar and no mixing preview at transfer.
+Partially supported - the Storage desk is a real keeper's board with structure health, lot passports, wet-holding and heating flags, prep freshness and an alert list, but drying is a single generic action, the dryer is an asset readout with no batch planner, and aeration, bin entry and inspection exist only as uncurated tool-form options.
 
 ## What the prompt asks for
 
-- Bin and silo cards with capacity used, condition, due day, failed flag, contents and an aeration indicator.
-- A lot card with moisture, temperature, grade, bushels, wet-holding clock, prep stamp and co-stored neighbours.
-- A drying desk batch planner: 500 bu/h capacity, per-call maximum, target moisture, air temperature against the 60 °C ceiling, fuel, fee and expected shrink, each labelled estimated until settled.
-- A heating-risk readout band - calm, watch, heating - naming the silo or lot ids involved.
-- A bin safety and entry card with crust, oxygen, temperature and a clear "entry not allowed" state with the reason.
-- An inspection calendar for `grain_bin` (day 160) and `silo` (day 210) with overdue days.
-- Actions for store, plan batch, dry, aerate, transfer, clean and prep, bait, inspect and repair, commercial dry and dispose.
-- Warnings for wet clock, heating, safe-moisture breach, bin full, mixing past the spread limit, overdue inspection, failed structure, unsafe entry and an over-limit batch.
-- Disclosures that drying does not undo mycotoxin, that mixing moved spoilage to a clean lot, and that a failed bin raised loss on every lot inside.
-- Accessibility: keyboard path, icon-plus-text risk states, bushels/%/°C/L/$ with tabular figures, reduced motion and plain-language tooltips.
+- Bin and silo cards: capacity used, condition, due day, failed flag, contents and an air/aeration indicator.
+- A lot card: moisture, temperature, grade, bushels, wet-holding clock, prep stamp and co-stored neighbours.
+- A drying desk: batch planner at 500 bu/h, per-call maximum, target moisture, air temperature against the 60 °C ceiling, fuel, fee and expected shrink, each labelled estimated until settled.
+- A heating-risk readout as a simple band - calm, watch, heating - with the silo or lot ids involved.
+- A bin safety and entry card: crust, oxygen, temperature, and a clear "entry not allowed" state with the reason.
+- An inspection calendar: `grain_bin` on day 160, `silo` on day 210, each with overdue days.
+- Store, dry, aerate, transfer, clean/prep, bait, inspect/repair, commercial dry and dispose actions with bounded inputs and units.
+- Before/after numbers: moisture in and out, bushels lost to shrink, fuel, fee, heat-damage risk and post-batch grade risk.
+- Warnings for the wet clock, heating, safe-moisture breach, full bin, mixing past the spread limit, overdue inspection, failed structure, unsafe entry and an over-limit batch.
+- A deal block before Confirm and an in-dialog receipt with "Do another".
+- Accessibility: keyboard path, icon-plus-text risk, °C/°F and % units, reduced motion, tooltips, 360 px fit and a colour-independent heating band.
 
 ## Current UX support
 
@@ -25,91 +26,95 @@ Legend: yes = the dashboard does this today; partial = some of it exists; no = n
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Bin and silo cards | partial | partial | partial | `storage-desk.tsx:319-362` shows id, name, free/capacity gauge, condition and three risk badges; no due day, failed flag or aeration indicator |
-| Lot card / passport | partial | partial | partial | `LotPassportPanel` (`storage-desk.tsx:82-141`) + `storageLotPassport` (`lot-quality.ts:354-452`); no neighbours, no prep stamp |
-| Dryer batch planner | no | partial | no | Dryer asset block `equipment-desk.tsx:1440-1486`; the batch queue is explicitly not persisted (`:1482-1484`) |
-| Drying estimate (in/out, fuel, fee, heat risk) | no | no | no | `planDryerBatch` exists in the engine (`drying.ts:1097`); no frontend reader |
-| Air temperature against the 60 °C ceiling | no | no | no | `DryerAssetView.airTemperatureC` is projected (`protocol.ts:1000-1013`) but never rendered; ceiling `drying.ts:1895` |
-| Heating-risk band with ids | partial | partial | partial | Structure badges `storage-desk.tsx:349-358`; risk table `:376-447`; no calm/watch/heating band |
-| Bin safety and entry card | no | partial | no | `bin_entry` tool (`operations.ts:633`), `get_bin_safety_status` (`infrastructure.ts:481`), engine gate `drying.ts:1865` |
-| Inspection calendar | no | partial | no | Structure due-day fields are projected only generically; no calendar view |
-| Wet-holding clock | yes | yes | partial | Lot passport `lot-quality.ts:435-437`; risk table `storage-desk.tsx:424-429`; suggestions `bin-heating` (`suggestions.ts:195-220`) |
-| Mixing preview at transfer | no | no | no | `binMixingSpoilageShare` exists (`storage-logistics.ts:1239`); no transfer dialog |
-| Prep / bait actions | no | partial | no | Quick actions filter `storage-desk.tsx:294-303`; `manage_storage` actions (`storage.ts:2340`) |
-| Storage guidance by product class | yes | yes | no | `storageGuidance` (`lot-quality.ts:867-885`) with grain at `:660-706`; rendered `storage-desk.tsx:164-172` |
-| Alerts with codes | partial | partial | partial | `storage-desk.tsx:367-375` lists `code: message`; no enabling action per alert |
-| Manual lot/structure pickers | n/a | partial | n/a | Generic field prefill `storage-desk.tsx:55-64`; `entity-choices.ts` has no storage-specific binder |
+| Bin and silo cards with capacity, condition and status | yes | yes | partial | Structure list with capacity meter and status chip (`storage-desk.tsx:658-764`); status from published flags (`storage-desk.tsx:96-150`); `StorageStructureView` (`protocol.ts:1455-1472`) |
+| Lot card with moisture, temperature, grade and clocks | yes | yes | partial | Lot passport (`storage-desk.tsx:168-227`); hints with wet hold, heating gate and holds (`storage-desk.tsx:241-366`); `StorageLotView` (`protocol.ts:1474-1522`) |
+| Heating-risk band | yes | yes | partial | `structureStatus` Heating/Watch/Healthy (`storage-desk.tsx:96-150`); risk table (`storage-desk.tsx:814-885`); `SILO_HEATING` copy (`language.ts:313`) |
+| Drying batch planner with bu in/out, fuel, fee and shrink | no | partial | no | Dryer asset card shows throughput, L/bu, condition and fuel (`equipment-desk.tsx:2488-2534`); `DryerAssetView` (`protocol.ts:2946-2955`); `dry_batch` is one storage option (`action-fields.ts:189`) behind `dry-grain` (`action-catalog.ts:830-836`) |
+| Air temperature against the ceiling | no | no | no | `DryerAssetView.airTemperatureC` is projected (`protocol.ts:2952`, `observation.ts:3291-3293`) and never shown |
+| Aeration control | partial | partial | no | `aerate` is a storage option (`action-fields.ts:189`); no card, no structure hours input, no air-availability readout |
+| Bin safety and entry card | no | partial | no | `enter_bin` exists in the engine action list (`storage.ts:2103-2110`, `:2374`); no crust/oxygen card in the dashboard |
+| Inspection calendar per structure | no | no | no | `StorageStructureView` carries no due day (`protocol.ts:1455-1472`); Infrastructure assets have one (`protocol.ts:2164-2174`) but bins are structures |
+| Mixing preview on transfer | partial | partial | no | `move` is a storage option (`action-fields.ts:192`); guidance explains mixing (`lot-quality.ts:1035-1057`); no receiving-lot moisture or spread check in the dialog |
+| Prep and bait | partial | partial | no | `prepAction` and `protectAction` buttons in the structure detail (`storage-desk.tsx:447-518`); `prep_bin` and `bait` options (`action-fields.ts:183-185`); prep freshness chip (`storage-desk.tsx:712-722`) |
+| Commercial drying | no | no | no | Only the elevator moisture dock sentence in the haul estimate (`haul-plan.ts:64-71`); the elevator matrix is not projected (`haul-plan.ts:129-142`) |
+| Dispose a lot | yes | yes | partial | `dispose` action (`action-catalog.ts:822-828`) |
+| Alerts with a next action | yes | yes | partial | Alert list with the enabling action button (`storage-desk.tsx:780-813`); storage codes (`language.ts:304-320`) |
+| In-dialog receipt for drying, aeration, transfer | partial | partial | partial | Shared receipt stage with money lines only (`action-dialog.tsx:883-981`); no settled moisture, bushels or grade lines |
 
 ## Gaps
 
-- The dryer is an asset card, not a desk: `equipment-desk.tsx:1440-1486` shows throughput, fuel rate, condition and fuel available, and says the batch queue is not persisted, while `drying.ts` already has `startDryingBatch`/`progressDryingBatch`/`finishDryingBatch` (`:210-306`) and a `DryingBatchQueue` (`:67-106`).
-- No preview of a drying batch: bushels in/out, shrink, fuel, fee and heat-damage risk are computed by `planDryerBatch` (`drying.ts:1097`) but never shown before commitment.
-- Air temperature is projected (`DryerAssetView.airTemperatureC`, `protocol.ts:1005`) and never displayed; a student cannot see the 60 °C ceiling before a batch is heat-damaged.
-- No aeration control: `manage_storage action=aerate` exists (`storage.ts:2340-2390`) with `AERATION_MAX_AIRFLOW_HOURS_PER_CALL` (`drying.ts:593`), but the Storage desk only lists it as a generic quick action.
-- No bin-entry card: the tool and the safety gate exist (`operations.ts:633`, `drying.ts:1865`), but the desk shows no crust, oxygen, temperature or "entry not allowed" state.
-- Structure cards omit projected fields: `prepFreshDaysRemaining`, `stormDamagePct`, `floodProtected` and `enablingTool` are in `StorageStructureView` (`protocol.ts:819-836`) but not rendered.
-- No inspection calendar: day-160/day-210 due dates and overdue days have no home; the Equipment service queue (`equipment-desk.tsx:1568-1627`) is machine-shaped.
-- Co-storage is invisible per lot: `StorageLotView` has no neighbour list, so the spread of spoilage from one lot to another cannot be seen before it happens.
-- The risk table (`storage-desk.tsx:376-447`) is a flat list of every risky lot; there is no ordering by severity, no per-lot action, and no grouping by structure.
-- Alerts are text only (`storage-desk.tsx:367-375`); the `enablingTool` on `StorageAlertView` (`protocol.ts:860-865`) is not offered as a button.
-- The empty state covers only the lot passport ("No grain lots are in storage", `storage-desk.tsx:89`); there is no first-run guidance for building storage or buying a dryer.
+- The drying desk does not exist. `dry_batch` opens a generic tool form, and the dryer card itself says "Batch queue is not persisted yet, so only the asset is shown" (`equipment-desk.tsx:2530-2532`).
+- No batch planner preview: bushels in -> out, shrink, fuel litres x price, the drying fee, heat-damage risk and the post-batch grade risk are never shown together before Confirm.
+- `DryerAssetView.airTemperatureC` (`protocol.ts:2952`) is published but never rendered, so the 60 °C ceiling cannot be taught or checked.
+- Aeration is a raw option (`action-fields.ts:189`) with no structure picker, hours default, air-availability state or outcome readout.
+- Bin entry is a dead end in the dashboard: `enter_bin` is an engine action (`storage.ts:2374`) with no safety card, no crust/oxygen/temperature text and no authorised-procedure path.
+- There is no inspection calendar for `grain_bin` (day 160) or `silo` (day 210); the structure projection has no due day, so the prompt's dates cannot be shown even as text.
+- Mixing is explained after the fact by guidance (`lot-quality.ts:1035-1057`), not previewed at the transfer dialog with the receiving lot's moisture and the spread against the limit.
+- The dryer card shows fuel in gallons (`equipment-desk.tsx:2515-2523`) while the engine rate is L/bu (`protocol.ts:2949`), so units are mixed on one card.
+- Bin dust risk is projected (`protocol.ts:2195-2200`) and read by no frontend component.
+- The heating alert is a badge and a table row; there is no calm/watch/heating band with the implicated lot ids and one action, and no aeration action beside the heating flag.
+- The generic receipt shows cents fields only (`action-dialog.tsx:905-933`); settled moisture, bushels and grade for a drying batch are not part of it.
 
 ## Proposed UX
 
-- **Storage desk, one screen, three bands.** Top: a summary strip (total bushels, value, structures, wet lots, heating lots). Middle: structure cards with capacity bar, condition, due day, failed flag, aeration on/off, and a contents count. Bottom: a lot drawer for the selected structure.
-- **Lot drawer:** a passport table with moisture, temperature, grade, bushels, wet clock, holding window, mycotoxin index and prep stamp, plus a "co-stored with" row listing neighbours and a one-line risk explanation. Each risk gets an icon plus a sentence plus the action button.
-- **Drying desk sheet** opened from a wet lot or the dryer card, with: lot picker, bushels (capped at the per-call maximum), target moisture, air-temperature slider with the 60 °C ceiling marked, and a live estimate block - bushels out, shrink, fuel litres, fee, heat-damage risk - every number labelled "(est.)" until the batch settles. Confirming starts a batch that appears in a queue with hours remaining.
-- **Aeration control:** a structure toggle with hours, a plain note ("24 h max per call; cools 0.1 air exchanges per hour"), and a resulting temperature estimate labelled as an estimate.
-- **Bin safety card:** for the selected structure, crust, oxygen, temperature and a verdict strip - "Entry not allowed: crust and low oxygen. Use the authorised procedure." - with the entry form disabled and the reason in text.
-- **Inspection calendar:** a two-row strip, `grain_bin` and `silo`, each with due day, days left or overdue, and an Inspect button.
-- **Transfer dialog:** lot, target structure, receiving lot moisture, spread against the limit, and a warning line - "This will share spoilage with L-1042." - before confirm.
-- **Alert lane:** each alert as `code`, message and an action button from `enablingTool`, sorted by severity.
+- **Storage board** (Storage desk): one card per structure with a fill meter, condition, prep chip, storm/flood chips and a Status chip whose words are the band (Healthy / Watch / Heating / Failed). Clicking a card opens its detail inline, never a second panel.
+- **Lot card** as the unit of truth: product name, bushels, moisture, temperature, grade, wet clock "6h of 24h", prep stamp, co-stored lot count and a plain heating line ("watch - silo 2, 18 °C, 19%"). Each number carries a unit and "not published - sensor has no value" when absent.
+- **Drying desk** (Equipment desk, replacing the read-only dryer section): a batch planner with lot picker, target moisture slider bounded to the safe band, air temperature field bounded to 60 °C, and a live block: bushels in -> estimated out, shrink, fuel L x price, drying fee, round cost and cash before -> after, with heat-damage risk as a word band. Confirm opens the engine action; the receipt keeps the settled numbers.
+- **Aeration control**: structure picker, hours defaulted to one night, a one-line air state ("cool night, low humidity" or "air not available - not published"), and the expected temperature move labelled as an estimate.
+- **Bin safety card**: when a lot is heating or a structure has failed, the entry action is disabled with the reason in words ("entry not allowed: crust and low oxygen") and the authorised procedure beside it; Escape returns focus to the bin card.
+- **Inspection strip**: `grain_bin` and `silo` rows with due day and overdue days, a "book inspection" action, and the spoilage consequence text when overdue.
+- **Transfer dialog** with the receiving structure's free space, the receiving lot's moisture and the spread against the limit, and a mixing verdict before Confirm.
+- **Primary flow**: notice a Watch/Heating card -> open the lot -> choose dry, aerate, move or inspect -> see the deal -> Confirm -> read the receipt -> the card returns to its settled band.
+- **Progressive disclosure**: the board shows status only; lot detail opens one lot; the drying planner is one drawer with three fields; inspection and prep live in the structure detail.
 
 ## Data and server needs
 
-- Project a dryer plan preview: `planDryerBatch` inputs and outputs (bushels in/out, fuel gallons, fee cents, heat-damage risk, hours) through a preview route or as `PreviewResult.details`.
-- Persist and project the drying batch queue (`DryingBatchQueue`, `drying.ts:67-106`); today `DryerAssetView` carries only the asset.
-- Add `dueDay`, `failed`, `aerationOn`, `prepFreshDaysRemaining` and `contentsLotIds` to `StorageStructureView` (`protocol.ts:819-836`).
-- Add `coStoredLotIds`, `prepStamp`, `heatingRiskBand` and `binEntryBlockedReason` to `StorageLotView` (`protocol.ts:838-858`).
-- Expose the mixing spread and spoilage share as a transfer preview; the engine already computes both (`storage-logistics.ts:1239-1265`).
-- Surface `enablingTool` from `StorageAlertView` as an action id the client can resolve.
+- Add `dueDay`, `overdueDays`, `failed` and an aeration/air state to `StorageStructureView` (`protocol.ts:1455-1472`), or publish the inspection rows as their own typed slice.
+- Surface the dryer batch limits (per-call maximum, hours per call) and the air temperature from `DryerAssetView` (`protocol.ts:2946-2955`); the engine already has the provisional operating window (`storage.ts:115`).
+- Expose the bin-entry safety readout (crust, oxygen, temperature, allowed) from the engine, or mark it "not published" so the card is honest.
+- Add a transfer preview with the receiving lot's moisture and the spread verdict; `StorageLotView` already carries moisture and storage loss (`protocol.ts:1474-1522`).
+- Carry the drying batch identity and its settled lines (bushels in/out, moisture, grade, fuel, fee) into the receipt (`storage.ts:1109-1115` notes the batch ledger id).
+- Read `binDustRisk` (`protocol.ts:2195-2200`) on the storage board or drop it from the wire contract.
+- Publish commercial drying as a priced elevator service in the destination board, or keep it explicitly "not published" (`haul-plan.ts:129-142`).
 
 ## Accessibility
 
-- Keyboard path: Storage -> structure -> lot -> action -> preview -> confirm.
-- Heating, moisture, entry safety and failure are icon plus text; the risk band has words, not only colour.
-- Bushels, moisture %, temperature °C or °F, fuel L and money $ with tabular figures and explicit units.
-- Reduced motion: gauges settle instantly; the risk band changes without pulsing.
-- Wet holding, mycotoxin, co-storage, aeration and entry safety have plain-language tooltips linked from the label.
-- The batch planner announces its estimate as "estimated" to assistive tech, not only visually.
+- Keyboard path: Storage desk -> structure card -> lot passport -> action -> Confirm -> receipt; Escape closes one layer and returns focus to the card that opened it.
+- Heating, moisture, entry safety and failure are icon plus text; the band is words and numbers ("watch - silo 2, 18 °C, 19%"), never amber alone.
+- Bushels, moisture %, temperature °C or °F, fuel L and money with tabular figures; the dryer card uses one unit system at a time.
+- Reduced motion: gauges settle instantly; the risk band changes without pulsing (`juice.ts:14-22` caps attention effects at level 2).
+- Tooltips for wet holding, mycotoxin, co-storage, aeration and entry safety from `glossary.ts` (`:109`, `:158`, `:573`, `:580`).
+- The drying drawer and lot card fit 360 px with no horizontal overflow; steppers, the air-temperature field and Confirm are 44 px targets.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** grain spoils when wet or warm; drying costs fuel; a bin is a structure that can fail; some risks continue after grain looks dry.
-- **Likely misconception:** "dry grain is safe grain." The lot drawer must keep mycotoxin risk and grade history beside moisture, so drying is seen as stopping some clocks but not all damage.
-- **First success:** drying a wet lot to safe moisture and watching the risk band fall to calm.
+- **Prerequisites:** grain spoils when wet or warm; drying costs fuel; a bin is a structure that can fail; some risks continue after the grain looks dry.
+- **Likely misconception:** "dry grain is safe grain." The lot card keeps mycotoxin risk and grade history beside moisture so the player sees that drying stops some clocks but not all damage.
+- **First success:** drying a wet lot to safe moisture and watching its band fall to calm.
 - **Teaching order:** moisture and safe storage -> aeration and temperature -> drying cost -> mixing -> prep and inspection -> heating and mycotoxin -> failure and repair -> disposal.
-- **Safe practice:** practice mode; batches are previewed; aeration and transfer are reversible before sale.
+- **Safe practice:** practice mode; batches are previewed; aeration and transfer are reversible before sale, and a bin that is unsafe to enter says so instead of failing silently.
 
 ## Usability risks
 
-- **A student believes a dried lot is fully recovered** - prevention: the lot drawer keeps mycotoxin risk and grade history beside moisture; recovery: the journal shows what drying did and did not fix.
+- **A student believes a dried lot is fully recovered** - prevention: the lot card keeps mycotoxin risk and grade history beside moisture; recovery: the receipt and journal show what drying did and did not fix.
 - **Mixing happens silently during a transfer** - prevention: the transfer dialog shows the receiving lot's moisture and the spread against the limit; recovery: the mixing decision and spoilage share are recorded on both lots.
-- **The wet-holding clock is invisible until the grain is refused** - prevention: the clock is on the lot drawer from the first wet bushel; recovery: a buyer refusal names the moisture and grade.
-- **Dryer capacity is believed higher than it is** - prevention: the planner shows the provisional 500 bu/h rate and the per-call maximum, labelled provisional; recovery: split the batch.
+- **The wet-holding clock is invisible until the grain is refused** - prevention: the clock is on the lot card from the first wet bushel (`protocol.ts:1116`); recovery: a buyer refusal names the moisture and grade.
+- **Dryer capacity is believed higher than it is** - prevention: the planner shows the provisional bu/h and the per-call maximum, labelled provisional; recovery: split the batch.
+- **A bin with an empty moisture probe reads as dry grain** - prevention: a missing reading shows "not published - sensor has no value", never 0% or a green band; recovery: a manual reading or inspection fills it in.
+- **The entry card is a dead end when entry is refused** - prevention: the refusal names crust, oxygen or temperature in text and offers the authorised procedure; recovery: the structure stays selected so the next valid action is one click.
 
 ## Emotional experience and pacing
 
 - **Before:** the quiet satisfaction of a full bin and the low hum of responsibility.
 - **During:** attentive check-ins - aeration nights, drying runs, a storm warning.
 - **After:** calm when the lots are stable; a real sting when a bin heats or fails.
-- **Peak and ending:** the peak is opening a bin in spring to find sound grain; the ending is the sale grade and the year's storage ledger. Remove anxiety without removing vigilance: the risk band should inform, not nag.
+- **Peak and ending:** the peak is opening a bin in spring to find sound grain; the ending is the sale grade and the year's storage ledger. Remove anxiety without removing vigilance: the band informs, it does not nag.
 
 ## Juice and feedback moments
 
-- **Drying batch completes** (level 2): the moisture number counts down to the settled value and the risk band relaxes; reduced motion: final numbers; sound: a low fan tone fading out, opt-in.
+- **Drying batch completes** (level 2): the moisture number counts down to the settled value and the band relaxes; reduced motion: final numbers; sound: a low fan tone fading out, opt-in.
 - **Bin prep stamped** (level 2): a fresh-year stamp rolls onto the bin card and the spoilage multiplier dims; reduced motion: static stamp; sound: a broom sweep, opt-in.
-- **Heating alert** (level 3): the silo card warms to amber with the affected lot ids and the action; reduced motion: static amber card; sound: one low note, opt-in.
+- **Heating alert** (level 3): the silo card warms to amber with the affected lot ids and one action; reduced motion: static amber card; sound: one low note, opt-in.
 - **Structure fails** (level 3): the bin card cracks to a failed state and the contained lots dim; reduced motion: static failed card; sound: a heavy creak, opt-in.
 
 ## Open questions
@@ -129,28 +134,13 @@ Legend: yes = the dashboard does this today; partial = some of it exists; no = n
 - [ ] Bin inspection due days are visible independently for `grain_bin` and `silo`, and a failed bin's spoilage step is shown.
 - [ ] Bin entry refusal names the reason and the authorised path.
 - [ ] Spoilage, fees, fuel and sales reconcile once in the ledger.
+- [ ] No raw structure id, tool name or JSON appears on the storage desk; a lot or bin is named in words with its id only in a disclosure.
+- [ ] Air temperature is bounded to the 60 °C ceiling, target moisture is unit-labelled and defaulted, and an unpublished number reads "not published", not 0.
+- [ ] The drying desk shows bushels in -> out, fuel, fee and cash before -> after before Confirm, and the batch ends in a receipt with "Do another".
+- [ ] The drying dialog is 360 px overflow-free and axe serious/critical clean, and the heating band is readable without colour.
 
 ## Core dependencies (out of scope)
 
-- Drying is an engine procedure with provisional capacity (`drying.ts:368-384`); there is no dryer machine id, and the prompt does not invent one.
-- Wet-holding clocks, heating, spoilage, grade decay, structure failure and settlement are engine models (`storage-logistics.ts:809-1311`); the UI displays them.
+- Drying is an engine procedure with provisional capacity; there is no dryer machine id, and no UI should invent one.
+- Wet-holding clocks, heating, spoilage, grade decay, structure failure, bin-entry safety and settlement are engine models; the UI displays them (`storage.ts:115`, `:1109-1115`, `:2374`).
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
-- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
-- **Still open:**
-  - The dryer is an asset card, not a desk: `equipment-desk.tsx:1440-1486` shows throughput, fuel rate, condition and fuel available, and says the batch queue is not persisted, while `drying.ts` already has `startDryingBatch`/`progressDryingBatch`/`finishDryingBatch` (`:210-306`) and a `DryingBatchQueue` (`:67-106`).
-  - No preview of a drying batch: bushels in/out, shrink, fuel, fee and heat-damage risk are computed by `planDryerBatch` (`drying.ts:1097`) but never shown before commitment.
-  - Air temperature is projected (`DryerAssetView.airTemperatureC`, `protocol.ts:1005`) and never displayed; a student cannot see the 60 °C ceiling before a batch is heat-damaged.
-  - No aeration control: `manage_storage action=aerate` exists (`storage.ts:2340-2390`) with `AERATION_MAX_AIRFLOW_HOURS_PER_CALL` (`drying.ts:593`), but the Storage desk only lists it as a generic quick action.
-  - No bin-entry card: the tool and the safety gate exist (`operations.ts:633`, `drying.ts:1865`), but the desk shows no crust, oxygen, temperature or "entry not allowed" state.
-  - Structure cards omit projected fields: `prepFreshDaysRemaining`, `stormDamagePct`, `floodProtected` and `enablingTool` are in `StorageStructureView` (`protocol.ts:819-836`) but not rendered.
-  - No inspection calendar: day-160/day-210 due dates and overdue days have no home; the Equipment service queue (`equipment-desk.tsx:1568-1627`) is machine-shaped.
-  - Co-storage is invisible per lot: `StorageLotView` has no neighbour list, so the spread of spoilage from one lot to another cannot be seen before it happens.
-  - The risk table (`storage-desk.tsx:376-447`) is a flat list of every risky lot; there is no ordering by severity, no per-lot action, and no grouping by structure.
-  - Alerts are text only (`storage-desk.tsx:367-375`); the `enablingTool` on `StorageAlertView` (`protocol.ts:860-865`) is not offered as a button.
-  - The empty state covers only the lot passport ("No grain lots are in storage", `storage-desk.tsx:89`); there is no first-run guidance for building storage or buying a dryer.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

@@ -7,26 +7,14 @@ import {
   HarnessError,
 } from '../core/errors.ts';
 
-/** Tool result-code inventory and boundary error taxonomy.
- *
- * Every code a tool handler can return is registered here. The boundary test
- * re-extracts `code: '...'` literals from src/farmbench/tools and fails when a
- * new code appears without registration, so tools cannot invent free-form codes
- * silently. Legacy codes are normalized once at the dispatcher envelope seam so
- * agents branch on canonical codes; the emitter's raw code is retained in
- * envelope data for evidence.
- */
+/** Tool result-code inventory and boundary error taxonomy: every code a handler can
+ * return is registered here, and a boundary test fails on unregistered literals. */
 
 // @lat: [[error-model#Error model#Tool result codes]]
 // @lat: [[tool-domains#Tool domains#Result codes]]
 /**
- * Canonical tool-error taxonomy — branch on these, not on legacy codes.
- *
- * Purpose: the small set consumers should switch on; legacy UNKNOWN_* values
- * are normalized here so an agent mistake is not scored as a harness fault.
- * Owner: the tool boundary (tools/tool-codes.ts). Sync: keep in step with
- * LEGACY_TOOL_CODE_ALIASES, TOOL_RESULT_CODES and the boundary inventory test
- * that re-extracts `code: '...'` literals from tools/**.
+ * Canonical tool-error taxonomy: branch on these, not on legacy codes, which are
+ * normalized here so an agent mistake is not scored as a harness fault.
  */
 export const CANONICAL_TOOL_ERROR_CODES = [
   'VALIDATION_ERROR',
@@ -290,6 +278,7 @@ export const TOOL_RESULT_CODES = [
   'SPECIES_NOT_ALLOWED',
   'NO_LOSS_RECORD',
   'NO_SUCH_LOT',
+  'NO_WILDLIFE_OBSERVATION',
   'COLD_SEEDBED_ZERO_YIELD',
   'NO_ENERGY_SITES',
   'NOT_IN_REFLECTION',
@@ -580,12 +569,8 @@ export const TOOL_RESULT_CODES = [
   'UNKNOWN_REQUEST',
   'ALREADY_DECIDED',
   'NOT_ACCEPTABLE',
-  // Cross-wave handler additions. Purpose: keep ordinary domain refusals on the
-  // wire as `rejected` instead of being reclassified as HARNESS_ERROR by the
-  // dispatcher's `isKnownToolCode` gate. Owner: tool boundary. Sync: this block
-  // mirrors every `code: '...'` literal emitted by tools/**, including the
-  // codes introduced by the entity-readiness waves; the boundary inventory test
-  // re-extracts those literals on every run.
+  // Domain refusal codes: keep ordinary refusals on the wire as `rejected` rather than
+  // HARNESS_ERROR. This block mirrors every `code:` literal emitted by tools/**.
   'ALREADY_APPLIED',
   'ALREADY_DRAWN_OUT',
   'ALREADY_DRY',
@@ -715,6 +700,7 @@ export const DOMAIN_REJECTION_CODES = [
   'SPECIES_NOT_ALLOWED',
   'NO_LOSS_RECORD',
   'NO_SUCH_LOT',
+  'NO_WILDLIFE_OBSERVATION',
   'COLD_SEEDBED_ZERO_YIELD',
   'NO_ENERGY_SITES',
   'HONEY_RESIDUE_VIOLATION',
@@ -873,14 +859,8 @@ export function isBoundaryResultCode(code: string): boolean {
   return BOUNDARY_RESULT_CODE_SET.has(code);
 }
 
-/** Validates a loosely typed handler code at the dispatcher seam.
- *
- * Purpose: narrow engine-helper `string` codes to the closed public union at
- * one audited point; an unregistered code fails loudly instead of being
- * silently reclassified as `HARNESS_ERROR` downstream.
- * Owner: the tool boundary. Sync: register every code this can accept in
- * `TOOL_RESULT_CODES`, `BOUNDARY_RESULT_CODES`, or the canonical taxonomy.
- */
+/** Validates a loosely typed handler code at the dispatcher seam, failing loudly on
+ * an unregistered code instead of reclassifying it downstream. */
 export function requireToolResultCode(code: string): ToolResultCode {
   if (!isKnownToolCode(code)) {
     throw new TypeError(`Unregistered tool result code: ${code}`);
@@ -888,15 +868,8 @@ export function requireToolResultCode(code: string): ToolResultCode {
   return code;
 }
 
-/** Maps legacy codes onto the canonical families agents branch on.
- *
- * The dispatcher calls this once at envelope construction for both success and
- * rejection arms, retaining the emitter's raw code in envelope data. The declared
- * `CanonicalToolErrorCode | string` return type is intentionally wide: a string
- * that is neither canonical nor a listed alias passes through unchanged, so the
- * effective return type is `string`. Callers that need a closed union must use
- * `requireToolResultCode` instead.
- */
+/** Maps legacy codes onto the canonical families agents branch on; unlisted strings
+ * pass through, so callers needing a closed union use `requireToolResultCode`. */
 export function canonicalToolCode(
   code: string,
 ): CanonicalToolErrorCode | string {
@@ -928,18 +901,9 @@ export interface ClassifiedToolError {
 }
 
 /**
- * Classifies a thrown handler exception at the tool boundary.
- *
- * Implemented policy (keep in sync with core/errors.ts and the boundary tests):
- * - `ToolInputError` (a `FarmBenchValidationError`): VALIDATION_ERROR,
- *   `harness: false`. Agent-controlled input must be rejected typed at the
- *   source; raw throws do not get reclassified here.
- * - `FarmBenchError`: its stable `code`, `harness: false`. The branch is kept
- *   for typed domain errors thrown by any layer (including future/public
- *   consumers), not just today's engine helpers.
- * - `HarnessError`, unexpected `Error`/`RangeError`/`TypeError`, and non-`Error`
- *   throws: HARNESS_ERROR, `harness: true`, preserving the message as evidence.
- *   Real programming faults must still fail the attempt.
+ * Classifies a thrown handler exception at the tool boundary: input errors become
+ * VALIDATION_ERROR, typed domain errors keep their code, and everything unexpected
+ * becomes HARNESS_ERROR so real programming faults still fail the attempt.
  */
 export function classifyToolError(error: unknown): ClassifiedToolError {
   const message = errorMessage(error);

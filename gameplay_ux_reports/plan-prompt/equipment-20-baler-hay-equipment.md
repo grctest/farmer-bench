@@ -4,111 +4,118 @@
 
 ## Verdict
 
-**Partially supported** - windrow moisture, the safe band, rain damage, combustion risk and lot quality are all real engine state, and the Equipment and Storage desks show baled lots with moisture, quality and risk badges, but the moisture decision happens blind: the rich `manage_forage status` readout has no UI, there is no moisture gauge before baling, no combustion alert with recovery actions, no honest contractor compare, and no bale log.
+**Partially supported** - the Forage planner is one of the strongest machinery surfaces in the dashboard (windrow moisture and quality gauges, rain risk, cure advice, bale-window estimate, lot quality and value), but the moisture bands are undrawn, storage capacity is not projected, and a heating lot has only a badge - no alert with open/move/discard actions - so the combustion lesson has no recovery path in the UI.
 
 ## What the prompt asks for
 
-- Moisture as the star: cut at 20-30%, bale at 15-18%, with a clear danger zone above.
-- Spontaneous combustion as an understandable, preventable Night risk with a visible consequence and recovery actions.
-- The contractor alternative as an honest economic comparison, not a hidden default.
-- Bale quality, storage capacity and feed value visible downstream.
-- Wear, service, breakdown, repair and lay-up on one baler asset page.
-- Every bale job traceable by field, moisture and lot quality.
-- Guided Farm: a "Hay is ready?" card with a moisture gauge and bale-now/wait verdict, a Baling Planner, a combustion alert, a contractor compare and a bale-lot quality card.
-- Manual: `bale_straw`/`bale_forage` forms, a moisture test action, a storage panel, repair and lay-up.
-- AI cockpit: a baling job view with moisture at decision time, forecast, bales made, lot quality and combustion outcome - ideal for comparing a cautious model to an eager one.
+- Make moisture the star: cut at 20-30%, bale at 15-18%, and a clear danger zone above that.
+- Make spontaneous combustion an understandable, preventable Night risk with a visible consequence.
+- Make the contractor alternative an honest economic comparison, not a hidden default.
+- Make bale quality, storage capacity and feed value visible downstream.
+- Keep the baler's wear, service, breakdown, repair and lay-up on one asset page.
+- Trace every bale job by field, moisture and lot quality.
+- Guided Farm: a "Hay is ready?" card with a moisture gauge and a bale-now/wait verdict, a Baling Planner, a combustion-risk alert, a contractor compare card and a bale-lot quality card.
+- Manual: the baler in the roster, `bale_straw` and `bale_forage` forms, a moisture test, storage panel, repair and lay-up forms.
+- AI cockpit: a baling job view with moisture at decision time, forecast, bales made, lot quality and combustion outcome.
+- Failure recovery: underpowered tractor, wet/rained-on windrow warning with wait/bale options (never a silent loss), untrafficable field, missing operator, combustion-risk lot with actions and their costs, grounded baler, full storage with clear/sell actions, and a retry with no double bales or diesel.
+- Accessibility: ordered keyboard path, text verdict on the gauge, labels and patterns not red/green alone, persistent non-colour combustion alerts, reduced motion, units, a sortable storage table, and a gauge name carrying the verdict.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| "Hay is ready?" card with moisture gauge | no | no | no | Windrow moisture is engine state (`forage.ts:580-596`) and `manage_forage status` returns it with band reason and cure advice (`registry-work-order-forage.ts:273-305`); no frontend renders it |
-| Baling Planner with verdict and forecast | partial | partial | partial | `manage_forage` appears only as a generic specialist form (operation, field, lot, head-days) via the specialist branch of `action-catalog.ts:1250-1266`; no gauge, band or forecast |
-| Moisture test action | no | partial | partial | `manage_forage action=test` exists (`registry-work-order-forage.ts:225-235`); the form offers it as a raw operation value with no explanation |
-| Safe band and harvest range explained | partial | partial | partial | Forage guidance in the Storage desk explains the 18% safe band per lot (`lot-quality.ts:481,757-796`; `storage-desk.tsx:164-227`); the 20-30% cut range is never shown |
-| Bale preview: bales, acres, diesel, cost, quality, risk badge | no | partial | partial | Generic preview panel (`action-dialog.tsx:249-357`); combustion risk is stamped at settlement (`forage.ts:1025-1038`) and never previewed |
-| Bale lot card with grade, feed value, storage, actions | partial | partial | partial | Forage lots list id, crop, kg, moisture, Q, risk badges and value (`equipment-desk.tsx:1488-1524`; `protocol.ts:1138-1152`); no sell/feed/discard actions on the row |
-| Combustion alert with open/move/discard actions | partial | partial | partial | Night draw and notices are engine-side (`forage.ts:731-800,1628-1635`); the UI shows a `heating` flag in Storage (`storage-desk.tsx:349-353`) and risk badges in Equipment (`equipment-desk.tsx:1509-1513`); no action set |
-| Honest contractor compare | partial | partial | partial | Baling appears as a contractor service (`contractor-desk.tsx:44`) and `hire_contractor` maps baling to `bale_straw` (`hire-contractor.ts:781`), but baling is recorded-only; the alert says curing risk stays with the player (`observe-alerts.ts:2724`) - the compare cannot show what is actually avoided |
-| Storage capacity blocks the job with a next step | partial | partial | partial | Engine returns `STORAGE_FULL` with available kg and next storage or sell action (`forage.ts:1000-1020`); the UI shows capacity per structure (`storage-desk.tsx`) but no pre-job check |
-| Baler asset page with calibration | partial | partial | partial | Machine dossier (`equipment-desk.tsx:758-1074`); `baler` is a calibration kind (`calibration.ts:52-65`) with a 365-day interval (`calibration.ts:84-98`) |
-| Bale log per field and lot | no | partial | partial | Field history seasons only (`protocol.ts:1062-1080`); journal capped at 100 (`language.ts:78,141`) |
-| AI baling decision auditable | no | partial | partial | `manage_forage` is not grouped in the decision trace (`decision-trace.ts` domain map); the transcript lists raw calls (`RunDetail.tsx:553`) |
+| Baler purchasable with real prices and capabilities | partial | partial | no | Catalog row: 75 hp, 1.5 m, $35,000 new, bale_straw + bale_forage, 7-day lead (`equipment.json:385-411`); dealer list and buy buttons (`shop-dialog.tsx:245-311,400-423`) |
+| Windrow moisture gauge with safe target | partial | no | no | Gauge with `safeMoistureMaxPct` target and quality gauge (`equipment-desk.tsx:2780-2830`); bands come from `ForageWindrowView` (`protocol.ts:3182-3200`) |
+| Three labelled bands and a plain verdict | partial | no | no | `moistureBandReason` is projected (`protocol.ts:3195`) but never rendered; only `cureAdvice` and the bale-window estimate show (`equipment-desk.tsx:2819-2822`) |
+| Moisture test as a verb | no | no | no | No test action in the catalog; moisture is read from the windrow record only |
+| Bale action per windrow | partial | partial | no | `bale-forage` action (`action-catalog.ts:302-312`) prefilled from the windrow row (`equipment-desk.tsx:2839-2852`); no `bale_straw` action even though the engine has that operation (`scheduler/work-orders.ts:83`; `crop-operations.ts:2308`) |
+| Bale-now vs wait vs contractor choice | partial | partial | no | Cut window verdict (`equipment-desk.tsx:2752-2760`); rain risk days (`:2790-2800`); contractor baling quote in the booking wizard (`contractor-booking-wizard.tsx:20-30`) but no own-cost compare |
+| Combustion risk shown before and after | partial | partial | no | Risk badges on lots (`equipment-desk.tsx:2885-2896`); nightly draw and notices are engine-side (`forage.ts:780-900`); preview shows no risk badge |
+| Storage capacity and full-storage handling | no | no | no | `ForageLotView` has no storage id or capacity (`protocol.ts:3167-3179`); capacity exists only in the engine (`forage.ts:1096`) |
+| Lot quality, feed value and downstream use | partial | partial | no | Quality and value per kg on the lot row (`equipment-desk.tsx:2880-2905`); `sell_forage` action (`action-catalog.ts:1319`); no feed-value or feed action |
+| Combustion alert with open/move/discard | no | no | no | Only a badge; `manage_forage` is an engine tool with no UI surface (`registry-work-order-forage.ts:39-41`) |
+| Bale log per field and lot | no | no | no | Work orders listed generically (`work-orders-desk.tsx:240-360`) |
+| Baler wear, service, repair, lay-up | partial | partial | no | Dossier, service marker, calibration (baler consequence), repair quote, auction (`equipment-desk.tsx:560-760,1662-1830`; `machine-dossier.ts:449,795-873`) |
+| Retry guard (no double bales or diesel) | no | partial | no | Engine settles once; the plan tray shows staged entries with no retry state (`plan-tray.tsx:22-127`) |
 
-Legend: yes = the mode exposes the task end to end; partial = an action exists but the information, preview or recovery is incomplete; no = absent from that mode.
+Legend: yes = the mode exposes the task end to end; partial = an action or readout exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- The central number is invisible before the decision. Windrow moisture cures day by day and rises with rain (`forage.ts:580-596`), and the safe band is catalog-derived (`forage.ts:80-106`), but the only moisture the player ever sees is on a lot after baling (`equipment-desk.tsx:1505`). The `manage_forage status` payload already carries `moisturePct`, `safeMoistureBandPct`, `cutMoistureBandPct`, `moistureBandReason`, `cureAdvice` and the cut window (`registry-work-order-forage.ts:273-330`) and is never rendered.
-- The "test moisture" verb is buried as a raw operation value in a generic form; a student has no reason to type `test` and no reading appears as a gauge.
-- Wet baling is an invisible choice. Combustion risk is computed from the moisture above the safe ceiling (`forage.ts:1025-1038`) and only surfaces after the fact as a badge; the pre-confirm line `Baling at 24% - expected quality drop and combustion risk` does not exist.
-- The Night consequence has no recovery UI. The draw can burn up to 20% of a lot (`forage.ts:154`, `FORAGE_COMBUSTION_MAX_LOSS_SHARE`) and leaves a notice (`forage.ts:1628-1635`), but the player sees a `heating` flag and can do nothing from it - no open, move or discard.
-- The contractor compare is not honest because the contractor does not cure or bale the windrow; it books crew-days and cost only (`hire-contractor.ts:199,781`; `observe-alerts.ts:2724`). The UI cannot claim `you avoid the hours and wear` without also saying `the curing risk stays with you`.
-- Rain damage is quiet: a rained-on windrow loses 6 quality points per hit and gains 9 moisture points (`forage.ts:580-590`), with a mustiness grade cap at baling (`forage.ts:1035-1046`), and the player is told nothing before the lot is graded.
-- Storage full is only discovered at settlement (`forage.ts:1000-1020`); no card warns before the job and no row offers `Clear storage`.
-- There is no bale log, no lot actions, and the baler asset page has no calibration consequence (the `baler` kind exists, but no density/pickup effect is explained).
+- The moisture story is half drawn. The gauge shows a value against one target (`equipment-desk.tsx:2780-2830`) while the projection already carries `targetMoisturePct`, `safeMoistureMinPct`, `safeMoistureMaxPct` and `moistureBandReason` (`protocol.ts:3182-3200`). The harvest range (20-30%) is never shown beside the bale band (15-18%), so the two-number lesson is absent.
+- No moisture test verb and no way to re-read the windrow after rain; the row is a passive projection.
+- Bale is a bare form. The action takes machine and operator only (`action-catalog.ts:302-312`); there is no operation selector (forage vs straw), bale size or density, and no combustion-risk badge in the preview.
+- The straw path is engine-only. `bale_straw` is a work-order operation (`scheduler/work-orders.ts:83`) settled in `crop-operations.ts:2308`, but no action exposes it.
+- Storage is invisible. The `ForageLotView` omits storage and capacity (`protocol.ts:3167-3179`), so a full barn cannot be seen before a failed job, and there is no clear/sell next step in context.
+- A heating lot has no recovery. The badge appears (`equipment-desk.tsx:2885-2896`) but `manage_forage` has no UI (`registry-work-order-forage.ts:39-41`), so the player cannot open, move or discard; only selling through `sell_forage` exists (`action-catalog.ts:1319`).
+- The contractor alternative is not a comparison. The baling quote lives in the booking wizard (`contractor-booking-wizard.tsx:20-30`), with no own-cost (diesel, hours, wear) beside it.
+- The early-cut premium and rain haircut are shown as multipliers with an honesty line (`equipment-desk.tsx:2856-2862`) - good - but no weather forecast sits beside them, so the "bale now or wait" decision lacks its input.
+- No bale log and no feed-value downstream link; the lot row stops at value per kg (`equipment-desk.tsx:2880-2905`).
 
 ## Proposed UX
 
-- **Hay is ready? card** on a field with a curing windrow: a moisture gauge with three labelled bands (`too wet to bale`, `safe 15-18%`, `still curing 18-20%+`), a verdict (`Bale now: safe` / `Wait: too wet` / `Rained on: quality dropping`), a two-day forecast strip, and `Test moisture` / `Bale` / `Call contractor`.
-- **Baling Planner**, three steps:
-  1. **Windrow** - picker rows with crop, moisture, rain hits, quality, and the cut window.
-  2. **Setup** - operation (forage or straw), bale size/density only if the engine models them, storage destination with free capacity, machine and operator.
-  3. **Review** - bales estimate, acres, hours, diesel, cost, expected quality grade, a combustion-risk badge for wet windrows, and the storage check.
-- **Moisture gauge**: a needle with labeled bands, a plain verdict, and the note `lower is drier`; after a test, the reading is stamped with the day and the source.
-- **Wet-baling confirm line** when above the band: `Baling at 24% - expected quality drop and combustion risk`, with `Wait for it to cure` as the primary and `Bale anyway` as the secondary.
-- **Combustion alert card** on the lot: `Lot F-2026-03 is heating - 41 °C. Open the stack or move it before it smoulders.` with `Open stack`, `Move to ventilated storage` and `Discard`, each showing its cost. It persists until resolved.
-- **Bale lot card** with bales, average moisture, grade, feed value, storage, combustion badge, and `Sell`, `Feed` or `Discard` actions that open the right form with the lot prefilled.
-- **Contractor compare**: own cost (diesel, hours, wear) against the contractor fee, plus a plain caveat row `Curing and moisture risk stay with you` and a recommendation that explains itself.
-- **Storage capacity strip** before the job: free kg per structure, with `Clear storage` or `Sell bales` when full.
-- **Baler asset page**: condition ring, hours, service marker, calibration chip with the density/pickup consequence, attached tractor, repair quote and lay-up in one card.
-- **Bale log** per field and lot: day, moisture, rain hits, bales, grade, storage, combustion outcome, and the sale or feed that followed.
-- **AI cockpit baling row**: moisture at decision time, forecast, bales, grade, combustion outcome and the resulting lot, so a cautious model and an eager one are directly comparable.
+- **Hay is ready? card (Guided Farm, forage desk)**: one windrow at a time - "Cut 2 days ago · moisture 22% · rain tomorrow" with a three-band gauge and one verdict (`Bale now: safe`, `Wait: curing`, `Too wet: risk`) plus `Bale`, `Wait`, `Hire it`.
+- **Moisture gauge**: a single horizontal gauge with three labelled bands - too wet (above 20%), curing (18-20%), safe (15-18%) - the harvest range drawn as a separate lighter band, the needle at the current value, and a text verdict repeated below. "Lower is drier" in one line.
+- **Baling Planner sheet**: windrow picker (crop, field, moisture, quality, rain hits, days curing, cure advice), operation selector (Forage / Straw), bale size and density selects only if the engine models them, weather forecast strip, and a live preview.
+- **Deal block before Bale**: bales, acres, moisture verdict, diesel, hours, cost, expected grade and a combustion-risk badge with its percentage for wet windrows. Wet baling is a priced choice with a face, not an accident.
+- **Rained-on windrow**: "Rain hit this windrow - quality ×0.8. Wait for it to dry or bale at a loss." with the choice recorded in the log.
+- **Contractor compare**: own cost (diesel, hours, wear) versus the contractor fee, one recommendation that explains itself ("Hire: saves 6 h and 41 L for $180 more").
+- **Bale lot card**: bales, average moisture, grade, feed value, storage location and remaining capacity, combustion-risk badge, and `Feed`, `Sell`, `Discard` with the cost of each.
+- **Combustion alert**: "Lot A is heating - 41 °C. Open the stack or move it before it smolders." with `Open`, `Move`, `Discard` and their costs; it persists until resolved.
+- **Storage panel**: a table of lots with sortable columns (crop, kg, moisture, grade, storage, risk) and a capacity bar per store; a full store disables Bale with "Clear storage" and "Sell bales" as exits.
+- **Receipt stage in the planner**: seal, settled bales, acres, fuel, hours, cost, grade and risk badge, with `Bale another lot` and `Done`.
+- **Bale log**: per field and lot, with day, moisture at baling, bales, grade, rain, risk and outcome.
+- Primary flow: windrow card -> moisture verdict -> planner -> operation -> preview -> Bale -> receipt -> lot card -> Night risk check -> feed/sell.
 
 ## Data and server needs
 
-- Project the `manage_forage status` payload into a typed client view: windrows with moisture, safe/cut bands, band reason, cure advice, rain hits, quality, and lots with combustion risk and tested RFV (`registry-work-order-forage.ts:273-330`).
-- Add a baling dry-run with named lines: `bales`, `acres`, `hours`, `dieselL`, `costCents`, `expectedGrade`, `combustionRiskPct`, `storageFreeKg`.
-- Project the Night combustion risk and notices into the lot view with an action set (`open`, `move`, `discard`) and their costs; the draw already exists (`forage.ts:731-800`).
-- Show the contractor's real scope: `recorded-only` baling, fee, crew-days, and the risk that stays with the player (`hire-contractor.ts:199`; `observe-alerts.ts:2724`).
-- Reuse the moisture/gauge guidance already in `lot-quality.ts:757-796` for the lot card rather than a second copy.
-- Persist a bale log or extend field history (`protocol.ts:1062-1080`).
-- Add `manage_forage` and baling operations to the decision-trace domain map (`decision-trace.ts`).
+- Render the existing bands and `moistureBandReason` (`protocol.ts:3182-3200`) instead of a single target.
+- Add `storageId`, store capacity and remaining capacity to `ForageLotView` so the lot card and storage panel are real.
+- Project the combustion risk percentage, lot temperature (if modelled) and the nightly draw history so the alert can state a cause; today the lot carries only a boolean and a percentage (`protocol.ts:3167-3179`).
+- Surface `manage_forage` in the action catalog with open/move/discard actions and their costs, or project equivalent desk actions.
+- Add a `bale_straw` action for the straw path (`scheduler/work-orders.ts:83`).
+- Add a moisture test/read action if the engine supports a re-read; otherwise keep the gauge read-only and say so.
+- Add a typed bale preview payload: bales, acres, moisture verdict, grade estimate, diesel, hours, cost and combustion risk.
+- Publish a weather forecast slice next to the windrow so bale-now vs wait has its input, reusing the existing forecast rows.
+- Project a bale history slice for the log.
 
 ## Accessibility
 
-- The moisture test and bale actions are reachable in order; the gauge has a text verdict and pattern bands, not red/green alone.
-- Combustion alerts are not color-only and persist until resolved; the alert text includes temperature and the action cost.
-- Units are shown (`%`, `bales`, `ac`, `h`, `L`, `hp`, `m`) and moisture is explained (`lower is drier`).
-- Storage lots are a table with sortable columns and real headers.
-- Reduced motion removes windrow and gauge animation while keeping the settled needle and numbers; sound is opt-in.
+- The gauge has a text verdict in its accessible name ("Moisture 22 percent - wait, too wet"), not just a number; bands are labelled and patterned, not red/green alone.
+- The moisture test and bale actions are reachable in order; the preview precedes the Bale button.
+- Combustion alerts use icon + text and persist until resolved.
+- Reduced motion removes windrow and gauge animation; the numbers carry meaning.
+- Units shown (%, bales, ac, h, L, hp, m); "lower is drier" in plain words.
+- The storage table has sortable columns with headers; at 360 px gauge, planner fields and table wrap with no horizontal overflow, actions are 44 px, and axe is clean with the planner and alert open.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows hay is cut, dried and baled, and that bales store feed for the herd.
-- **Likely misconception:** dry-looking hay is safe to bale. The gauge must separate the 15-18% safe band from the 18-20% curing zone, and the card must say wet bales can heat and burn at Night.
-- **First success:** test moisture, bale inside the safe band, and see the bale lot card with a grade.
-- **Teaching order:** moisture testing, the safe band, bale-now vs wait, storage capacity, combustion risk, then contractor compare.
+- **Prerequisites:** the student knows hay is cut, dried and baled, and that bales feed the herd.
+- **Likely misconception:** dry-looking hay is safe to bale. The gauge must separate the safe band from the curing zone, and the lot card must show that wet bales can heat and burn at Night.
+- **First success:** read moisture, bale inside the safe band, and see a graded lot card.
+- **Teaching order:** moisture reading -> safe band -> bale now vs wait -> storage capacity -> combustion risk -> contractor compare.
 - **Safe practice:** the guided first job uses a safe window, and a rained-on windrow warns rather than silently losing quality.
 
 ## Usability risks
 
-- **Baling above the safe band** - prevention: the preview shows the quality drop and combustion risk before confirm; recovery: the lot carries the badge and the alert offers open/move/discard with costs.
-- **Missing that storage is full** - prevention: the capacity strip shows free kg before the job; recovery: the job queues with `Clear storage` or `Sell bales`.
-- **Ignoring a rained-on windrow** - prevention: the quality haircut is shown with `wait or bale at a loss`; recovery: the player chooses and the log records it.
-- **Assuming the contractor fee is pure loss** - prevention: the compare shows hours and wear avoided beside the fee, and the risk that stays; recovery: the recommendation explains itself.
-- **Trusting the lot quality badge as a guarantee** - prevention: quality is labelled as a settled lot value, not a future feed value; recovery: the feed outcome is recorded after use.
+- **Baling above the safe band** - prevention: the preview shows the expected quality drop and combustion risk before confirm; recovery: the lot carries the badge and the alert offers open/move/discard with costs.
+- **Missing that storage is full** - prevention: the storage panel shows capacity before the job; recovery: the job queues with `Clear storage` or `Sell bales`.
+- **Ignoring a rained-on windrow** - prevention: the quality haircut is shown with "wait or bale at a loss"; recovery: the log records the choice.
+- **Assuming the contractor fee is pure loss** - prevention: the compare shows hours and wear avoided beside the fee; recovery: the recommendation explains itself.
+- **A windrow greyed out with no reason** - prevention: disabled rows say why ("still curing", "rained on", "no windrow"); recovery: the row links to wait or rake.
+- **A missing moisture reading treated as safe** - prevention: an untested windrow shows "moisture unknown - test first" and Bale stays amber; recovery: the test is one click from the row.
+- **Combustion risk buried after confirm** - prevention: the badge repeats on the receipt and lot card, and the Night alert persists; recovery: open/move/discard with costs.
 
 ## Emotional experience and pacing
 
 - **Before:** weather tension - the windrow is dry but the sky is deciding.
 - **During:** race-like focus testing, deciding and baling.
-- **After:** satisfaction of bales in the barn, or a sharp lesson if a wet lot heats.
-- **Peak and ending:** the bale lot grade settling is the peak; the Night combustion check is the ending. Remove the smugness of baling wet by making the risk line unmissable.
+- **After:** satisfaction of bales in the barn; a sharp, fair lesson if a wet lot heats.
+- **Peak and ending:** the lot grade settling is the peak; the Night combustion check is the ending. Remove the smugness of baling wet and the panic of an unresolvable alert.
 
 ## Juice and feedback moments
 
-- **Moisture test** (level 1): the needle settles in its labeled band with a plain verdict; reduced motion: numeric verdict; sound: none.
+- **Moisture verdict** (level 1): the needle settles in its labelled band with a plain verdict; reduced motion: numeric verdict; sound: none.
 - **Baling pass** (level 2): bales drop behind the baler and the storage count rises; reduced motion: counter update; sound: baler thump, opt-in.
 - **Combustion alert** (level 1): the alert card enters with the lot temperature and actions; reduced motion: same; sound: none.
 - **Bale lot graded** (level 2): the grade stamps onto the lot card; reduced motion: instant; sound: stamp, opt-in.
@@ -117,7 +124,7 @@ Legend: yes = the mode exposes the task end to end; partial = an action exists b
 
 - Do students understand the difference between the harvest range (20-30%) and the bale band (15-18%)?
 - Is the Night combustion consequence dramatic enough to teach without being punishing?
-- When is hiring the contractor actually the better deal, and does a recorded-only service make the compare misleading?
+- When is hiring the contractor actually the better deal, and does the compare say so honestly?
 
 ## Acceptance criteria
 
@@ -125,32 +132,19 @@ Legend: yes = the mode exposes the task end to end; partial = an action exists b
 - [ ] The safe band (15-18%) and the harvest range (20-30%) are explained in the UI.
 - [ ] Baling above the safe band previews a quality drop and a combustion risk.
 - [ ] A wet lot produces a visible Night consequence with recovery actions.
-- [ ] The contractor alternative shows its fee and the costs it avoids - and the ones it does not.
+- [ ] The contractor alternative shows its fee and the costs it avoids.
 - [ ] Bales, quality, storage and cash each change exactly once.
 - [ ] Full storage blocks the job with a clear next step.
 - [ ] The bale log is inspectable per field and lot.
+- [ ] No raw tool name, JSON or id appears; the gauge shows the safe bale band and the harvest range as distinct labelled bands.
+- [ ] An untested windrow cannot read as safe: it shows "moisture unknown - test first" and Bale stays amber.
+- [ ] The deal (bales, acres, moisture verdict, diesel, hours, cost, expected grade, risk badge) is visible before Bale, and the receipt keeps the grade and risk.
+- [ ] At 360 px the planner and storage table have no horizontal overflow and axe is clean with the combustion alert open.
+- [ ] A test names the wet-baling path: baling above the band previews the quality drop and risk, and the resulting lot carries the badge.
 
 ## Core dependencies (out of scope)
 
 - The exact moisture-to-quality, combustion probability, feed value and contractor pricing math are engine-owned.
-- Working width, tractor requirement and bale sizes come from the catalog/engine (75 hp, 1.5 m).
-- A baler calibration control should exist only if the engine consumes it; if calibration has no settlement consumer, show moisture and density as read-only feedback.
+- Working width, tractor requirement and bale sizes come from the catalog/engine.
+- A baler calibration control should exist only if the engine consumes it; otherwise show moisture and density as read-only feedback.
 - Repair quotes, downtime and auction economics are engine numbers.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · open (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
-  - dealer browser/compare
-  - machine identity page
-  - calibration state
-- **Still open** (this report's own Gaps):
-  - The central number is invisible before the decision. Windrow moisture cures day by day and rises with rain (`forage.ts:580-596`), and the safe band is catalog-derived (`forage.ts:80-106`), but the only moisture the player ever sees is on a lot after baling (`equipment-desk.tsx:1505`). The `manage_forage status` payload already carries `moisturePct`, `safeMoistureBandPct`, `cutMoistureBandPct`, `moistureBandReason`, `cureAdvice` and the cut window (`registry-work-order-forage.ts:273-330`) and is never rendered. - still open
-  - The "test moisture" verb is buried as a raw operation value in a generic form; a student has no reason to type `test` and no reading appears as a gauge. - still open
-  - Wet baling is an invisible choice. Combustion risk is computed from the moisture above the safe ceiling (`forage.ts:1025-1038`) and only surfaces after the fact as a badge; the pre-confirm line `Baling at 24% - expected quality drop and combustion risk` does not exist. - still open
-  - The Night consequence has no recovery UI. The draw can burn up to 20% of a lot (`forage.ts:154`, `FORAGE_COMBUSTION_MAX_LOSS_SHARE`) and leaves a notice (`forage.ts:1628-1635`), but the player sees a `heating` flag and can do nothing from it - no open, move or discard. - still open
-  - The contractor compare is not honest because the contractor does not cure or bale the windrow; it books crew-days and cost only (`hire-contractor.ts:199,781`; `observe-alerts.ts:2724`). The UI cannot claim `you avoid the hours and wear` without also saying `the curing risk stays with you`. - _likely addressed - verify_ (wave: "dealer browser/compare")
-  - Rain damage is quiet: a rained-on windrow loses 6 quality points per hit and gains 9 moisture points (`forage.ts:580-590`), with a mustiness grade cap at baling (`forage.ts:1035-1046`), and the player is told nothing before the lot is graded. - still open
-  - Storage full is only discovered at settlement (`forage.ts:1000-1020`); no card warns before the job and no row offers `Clear storage`. - still open
-  - There is no bale log, no lot actions, and the baler asset page has no calibration consequence (the `baler` kind exists, but no density/pickup effect is explained). - _likely addressed - verify_ (wave: "calibration state")
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

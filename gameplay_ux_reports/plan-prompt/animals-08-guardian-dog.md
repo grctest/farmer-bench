@@ -4,129 +4,153 @@
 
 ## Verdict
 
-Partially supported - the engine has the whole working-dog loop (buy cap, walk chore, yard care, assignment, measured protection), but the dashboard shows a dog as an ordinary herd, offers it the ordinary Sell action, and renders none of the predation numbers it already receives.
+Partially supported - the dog is a real herd with a Protection tab that publishes predation risk, avoided-risk percentage, recovery steps and a no-sale note, and sale verbs are filtered from its herd board and selection dock; but there is no dog card, no yard or walk surface, no guarded-herd assignment in the guided UI, no measured loss ledger, and the no-sale guard depends on a species string that defaults to sellable when unknown.
 
 ## What the prompt asks for
 
-- A Working Dogs card in Holdings and a Dog detail card: count of 4, yard status, fed/watered, health, walked today, "Protection: active / weakened / inactive".
-- A predation panel on a guarded herd: pressure level, recent losses, dogs assigned, and a losses before/after chart.
-- A compare card "with dogs vs without dogs", clearly labelled as an estimate.
-- Buy up to four dogs, assign a yard/shelter, feed and water (0.5 kg + 4 L), walk daily as a paid chore, treat/rest, and remove/retire with a disposal cost and **no sale payout**.
-- Register predator control that ties the dog's working state to a herd's predation risk.
-- Before commitment: purchase price, feed and chore cost, and an estimated avoided-loss range.
-- After commitment: journal lines, weekly loss summaries and a clear before/after.
-- Warnings: dog not walked, yard unsafe in heat/cold, dog sick or injured, predation pressure rising, no herd assigned.
-- An identity guard: "Working animal - no saleable products", no Sell button anywhere, and a logged, non-destructive refusal if a sale is attempted.
-- The 4-dog limit enforced with a clear message; tutorial "Walk your dog" -> "See losses fall".
-- Chores assignable to crew; no automation replaces the dog; AI cockpit shows herd assignment and the measured loss change.
-- Keyboard path that never needs map precision-clicking, text + icon protection status, chart alternatives and reduced motion.
+- A working animal that produces nothing and has no sale price, but measurably protects.
+- A predation seam: a risk gauge and a loss ledger before and after dogs are deployed.
+- Care matters: a walked, healthy dog protects; an idle, sick or dead dog stops.
+- No "sell the dog" money-mint path in the UI, even as an accidental affordance.
+- One to four dogs, a yard, a daily walk - light and charming.
+- A Working Dogs card in Holdings, a Dog detail card, a predation-pressure banner on guarded herds and a "walk the dogs" suggestion.
+- Manual tools for acquisition, walk chore, health, removal and predation control; AI deployment and walk calls with the measured loss change.
+- The loop: notice pressure and dog state -> buy/assign/walk/treat/remove -> confirm cost against an avoided-loss range -> see the week's losses with and without dogs -> repeat the walk.
+- A dog card with count of 4, yard, fed/watered, health, walked today and "Protection: active / weakened / inactive".
+- A predation panel with pressure, recent losses, dogs assigned and a before/after chart; a compare view labelled as estimates.
+- A dog detail timeline of walks, health events and prevented events.
+- An empty state: "No working dogs. A dog costs X¢ and protects nearby herds from predators; it produces nothing to sell."
+- Pre-commit price, feed and chore cost plus an estimated avoided-loss range; post-commit journal lines and weekly summaries.
+- Warnings for not walked, unsafe yard in heat/cold, sick or injured, rising pressure, no herd assigned.
+- The identity guard: "Working animal - no saleable products" and no Sell button anywhere.
+- A buy dialog with cash before -> after and the daily cost; a retire dialog with a disposal cost and no payout line.
+- Receipts for buying and walking (dog named, wage posted, protection before -> after), not toasts.
+- The 4-dog limit with a clear message, a "Walk now" recovery, a shelter action and a logged non-destructive refusal of any sale attempt.
+- Chore coverage in the crew panel and AI assignment visibility.
 
 ## Current UX support
 
-Legend: yes = a dedicated surface exists today; partial = reachable through a generic form, record dump or tool index; no = nothing in the dashboard reads it.
-
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Buy dogs, max 4 | partial | partial | partial | `buy-livestock` opens the generic form (`action-catalog.ts:208-213`); the cap is enforced server-side (`WORKING_DOG_CAP` `livestock-constants.ts:16`, `registry-livestock-sales.ts:1669-1683`, `:1927-1938`) but the form shows no cap or price |
-| Working Dogs card and Dog detail | no | no | no | Holdings aggregates every herd by species, e.g. "Guardian Dog 2 head" (`holdings-card.tsx:47-62`); map tiles are generic (`farm-board.tsx:237-288`); no dog card exists |
-| Protection status active/weakened/inactive | no | no | no | The herd observation carries `predationRiskBand`, `predationProtectionPct`, `predationRecoverySteps`, `daysToPeak`, `historicalEvents` (`observe-views.ts:3655-3665`); `HerdSnapshot` (`herd-plan.ts:35-45`) and `herdTiles` (`view-model.ts:148-225`) drop them |
-| Predation panel with before/after losses | no | no | no | `PredationRiskView` publishes risk band, guardian walk efficacy and `protection.riskWithoutProtectionPct` / `riskWithProtectionPct` / `avoidedRiskPct` (`predation.ts:460-495`, `:652-700`); no component reads it |
-| Walk the dogs daily | no | no | no | `walk_guardian_dogs` chore exists (`species-husbandry.ts:213-218`); `perform_species_chore` is absent from `action-catalog.ts`, and `speciesChoreView` is unread in `_astro` |
-| Feed, water, treat, yard care | partial | partial | partial | Generic feed/water/treat (`action-catalog.ts:214-243`); `repair_yard` and `water_yard` chores (`species-husbandry.ts:220-232`); no yard card |
-| Retire with disposal cost, no payout | no | no | no | Only the generic sell path exists (`action-catalog.ts:282-291`); no guardian-specific refusal is found in the sale path - the only `guardian_dog` references in the sales registry are buy-side |
-| Register dog to a protected herd | no | no | no | `manage_predation action=assign_guardian` exists (`tools/registry/predation.ts:32`, `:50-75`); it is not in the catalog and there is no herd-link UI |
-| Before-commit price vs avoided-loss range | no | no | no | The generic action preview lists code and changed sections, not price, feed, wage or an avoided-loss estimate (`action-dialog.tsx:133-200`) |
-| Warnings with an enabling action | partial | partial | no | A predation alert fires only for recorded events (`observe-alerts.ts:1704-1712`); the Alerts tab is plain text (`journal-panel.tsx:346-362`) with no action button |
-| Crew coverage of the dog chores | partial | partial | no | `workforce-panel.tsx` lists workers and duties; no dog-walk coverage line |
-| Dog handling disposition and bite risk | no | no | no | `get_owner_status` publishes guardian disposition, bite probability and liability (`wellbeing-system.ts:388-440`); nothing in `_astro` reads it |
-| AI dog assignment and loss change | no | no | no | The AI screen lists runs and links to transcripts (`AIScreen.tsx:969-1007`); no decision view |
+| Dog exists as a herd and is named a guardian | partial | partial | no | `speciesLabel` maps guardian/dog (`species-label.ts:2-3`); generic herd tile (`farm-board.tsx:205-260`); herd module (`herd-plan.ts:1121-1130`) |
+| Dog card with count of 4, yard, fed, health, walked, protection status | no | no | no | no holdings or dog card; the herd board is generic (`animals-desk.tsx:2942-3068`); no "walked today" field in the frontend |
+| Predation pressure on a guarded herd | partial | partial | no | `ProtectionPanel` rows (`animals-desk.tsx:1331-1377`); engine fields (`observe-views.ts:4114-4130`); no gauge or trend |
+| Buy dog with count and yard | partial | partial | no | generic `buy_livestock` in the Shop; engine cap (`registry-livestock-sales.ts:1673-1686`); no count-of-4 preview |
+| Walk the dogs as a chore | partial | partial | no | `species-chore` (`action-catalog.ts:1023-1032`); objective (`tutorial.ts:131-137`); no link from a dog card |
+| Assign guarded herd | no | partial | no | `manage_predation action=assign_guardian` exists (`registry/predation.ts:32,50-75`); no catalog entry or guided surface |
+| Yard and shelter assignment | partial | partial | no | generic herd housing action; no dog-specific yard card or heat/cold exposure line |
+| Treat/rest and retirement | partial | partial | no | generic herd health actions; `sellNote` (`herd-plan.ts:1128`); no retire flow |
+| No-sale identity guard | partial | partial | no | sale verbs filtered (`animals-desk.tsx:2085-2087`; `selected-entity.tsx:74-84`); note only inside the Protection tab (`animals-desk.tsx:1371-1374`) |
+| Avoided-loss estimate labelled as estimate | partial | partial | no | `predationProtectionPct` shown as "% avoided" (`animals-desk.tsx:1345-1351`); no estimate label or baseline |
+| Loss ledger and before/after comparison | no | no | no | engine publishes protection before/with (`predation.ts:460-525`) and event history (`observe-views.ts:4128`) but the UI shows neither |
+| Warnings (unwalked, yard, sick, pressure) | partial | partial | no | recovery steps as one line (`animals-desk.tsx:1366-1370`); no persistent banner |
+| Crew coverage of the walk | no | partial | no | `workforce-panel.tsx` has no guardian or automation chore line |
+| AI deployment and loss change | no | no | partial | decision trace names tools only (`decision-trace-panel.tsx:70-90,135`) |
+
+Legend: yes = a dedicated working surface; partial = a generic or read-only surface covers part of it; no = nothing in the dashboard presents it.
 
 ## Gaps
 
-- The dog has no identity in the UI: the map tile (`farm-board.tsx:237-288`), Holdings (`holdings-card.tsx:47-62`) and `selected-entity.tsx:28-37` all present it like a market herd, with no "Working animal - no saleable products" line.
-- The generic `sell-livestock` action is offered to every herd (`action-catalog.ts:282-291`, `animals-desk.tsx:802-805`), which is the exact affordance the prompt forbids.
-- The measured protection already computed per herd (`predation.ts:460-495`, `observe-views.ts:3655-3665`) never reaches a component.
-- The walk, yard repair and yard water chores exist only as raw tool arguments (`species-husbandry.ts:213-232`); `speciesChoreView` is projected into the observation but unread in `_astro`.
-- Assignment is a tool-only action with no herd picker (`tools/registry/predation.ts:50-75`).
-- No loss ledger or baseline is shown, so "avoided loss" cannot be separated from ordinary luck.
-- `suggestions.ts:97-341` has no "walk the dogs" nudge and `tutorial.ts:70-107` has no dog objective.
-- No autonomy label distinguishes a model-chosen walk or assignment from a player one.
+- There is no Dog card and no Working Dogs section: the dog appears only as one more herd in the Animals board (`animals-desk.tsx:2942-3068`) and on the generic map tile (`farm-board.tsx:205-260`).
+- `assign_guardian` has no guided entry: `manage_predation` is absent from `action-catalog.ts`, so a Guided Farm player can only reach it through the Manual tool index, and the Protection tab has no button (`animals-desk.tsx:1331-1377`).
+- The protection chip does not exist: `ProtectionPanel` shows a risk band, a "% avoided" number and days to peak, but not "active / weakened / inactive", not "walked today", and not the weakest factor (`animals-desk.tsx:1338-1354`).
+- Walk efficacy is computed by the engine (`predation.ts:690-692`) but is not projected into the herd view (`observe-views.ts:4114-4130` maps only risk band, avoided %, recovery steps, days to peak and event count).
+- Event history is published as a count (`historicalEvents`, `observe-views.ts:4128`) and never shown; there is no baseline-versus-with-dogs loss ledger, no weekly summary and no chart (`predation.ts:460-525` has the engine comparison).
+- The no-sale guard is brittle: `speciesSellable` returns true for an unknown species because `speciesModule` falls back to `family: 'other', sellable: true` (`herd-plan.ts:1143-1150`), and `isSaleAction` only covers four action ids (`herd-plan.ts:735-745`). A dog herd row without a species string, or a new sale verb, would show a Sell path.
+- The identity line exists only inside the Protection tab (`animals-desk.tsx:1371-1374`) and the module's `sellNote` (`herd-plan.ts:1128`); the dog's herd card, shop entry and selected-entity card carry neither.
+- The dog has no yard surface: housing is the generic herd housing action, heat/cold danger is a generic herd alert (`farm-board.tsx:197-203`), and no "add shelter" action is tied to the dog.
+- Buying is the generic livestock purchase; the 4-dog cap appears only on refusal (`registry-livestock-sales.ts:1673-1686`), and the shop card shows no "working animal, no products" line.
+- There is no retire flow with a disposal cost and no payout; the only visible statement is a `sellNote` string.
+- No journal line names the dog or the walk; the chore result is a generic species-chore outcome, and the tutorial objective only counts the chore (`tutorial.ts:131-137`).
+- No suggestion ever mentions dogs: `suggestions.ts` has apiary, pond and herd-risk cards but no guardian card.
+- The crew panel has no walk coverage line, so a missed walk is invisible until the protection number changes.
 
 ## Proposed UX
 
-- **Working Dogs card (Animals desk, above the herd board):** "Guardian dogs 2 of 4" with a paw glyph, yard status (secured / sheltered / watered), fed and watered today, health band, "Walked today" and a protection chip (active / weakened / inactive) with the reason in words.
-- **Dog detail (one card per dog):** a named dog with head, health, disposition (steady / reactive / aggressive), last walk, assigned herd, yard exposure note, and the footer line "Working animal - no saleable products." The action row is Walk, Feed, Water, Treat, Retire - and deliberately no Sell.
-- **Predation panel (guarded herd page):** a pressure band with days to peak, dogs assigned, and a two-row comparison - "without protection 4.2%/night" versus "with dogs 2.6%/night (estimate)" - plus the recent event list and uncollected carcasses. The estimate label is mandatory; the engine numbers are shown verbatim.
-- **Register control:** from the dog card, "Guard a herd" opens a herd picker and writes the assignment; the protected herd shows "Guarded by Dog-1" with a link back.
-- **Sell guard:** the sell target list filters `guardian_dog` out. If a dog id arrives by another route, the dialog explains "Guardian dogs have no sale value. They protect herds; they are not inventory." and the refusal is logged in the journal without changing state.
-- **Retire flow:** Retire -> preview of the disposal charge and the lost protection -> confirm -> the dog leaves the working count and the herd's protection panel updates.
-- **Primary flow:** a herd shows predation pressure -> open the dog card -> buy (price and cap) -> yard assigned -> register the herd -> walk daily -> read the weekly loss comparison -> retire when aged.
+- **Working Dogs card** in the Animals desk above the herd board: one row per dog with its name, yard, `Protection: active` chip, walked today, health, and the guarded herd. The empty state is the prompt's sentence plus a "Buy a dog" and "Learn how dogs protect" button.
+- **Dog detail**: a small page with three bands - Today (fed, watered, walked, protection), Assignment (yard picker, guarded herd picker with each herd's pressure), History (walks, health, predation events prevented). A permanent line: "Working animal - no saleable products." No price, buyer or Sell control anywhere.
+- **Protection chip** on the guarded herd's card and on the dog card, derived from walked + health + assigned herd, with the weakest factor named: "Weakened - not walked today -> Walk now", "Inactive - no herd assigned -> Assign", "Inactive - sick -> Treat".
+- **Predation panel** on the guarded herd: pressure level, the dog contribution as "2 dogs: -38% nightly risk", a 14-night loss sparkline with a solid "with dogs" line and a dotted baseline, the estimate label, and the note "Predators still get through; the dog lowers the odds."
+- **Walk flow**: a dog card button "Walk the dogs (0.5 h)" that opens the chore with the dog and operator prefilled, then a receipt: "Rosie and Bo walked the south pasture · protection 22% -> 41% · chore wage posted once."
+- **Buy dialog**: count stepper 1-4, yard picker, per-dog price, feed and walk cost per day, the estimated avoided-loss range as an estimate, cash before -> after, and the "produces nothing to sell" line.
+- **Retire dialog**: reason picker, disposal cost, "no payout", and a receipt that posts the cost once.
+- **Guarded-herd assignment**: a picker of herds with pressure bands, showing "currently guarded by 2 dogs" and the marginal risk change before confirming.
+- **Warnings**: a persistent strip on the dog card for not walked, yard exposure, sick, no herd assigned, and 4-dog cap reached, each with one action.
+- **Journal**: "Rosie walked the south pasture - predation risk reduced" and a weekly "Predation: 2 events, 1 kill, protected by 2 dogs" summary.
 
 ## Data and server needs
 
-- Add a typed `workingDogs` slice: each dog herd (id, name, head, health, disposition, walked day, yard siting flags, assigned herd ids), the 4-dog cap, purchase price and the chore costs.
-- Expose the per-herd predation readout already computed (`predation.ts:652-700`): risk band, nightly risk, protection pct, avoided risk, days to peak, recent events and uncollected carcasses.
-- Publish a loss ledger (events per week, head and dollars lost) with a labelled baseline estimate so "with dogs" and "without" are never confused.
-- Surface `speciesChoreView` (`species-husbandry.ts:771-792`) and the `get_owner_status` guardian readout (`wellbeing-system.ts:388-440`) in the herd/dog cards.
-- Return a guardian sale refusal code from the sell tool, or filter dogs from the sell targets in the projection.
-- Add the walk chore to the work-order and crew projections.
+- Project `guardianWalkEfficacyPct`, `protection.avoidedRiskPct`, `riskWithoutProtectionPct`, `riskWithProtectionPct`, `uncollectedCarcasses` and the control list from `PredationRiskView` (`predation.ts:668-700`) into the herd view and the dog view.
+- Publish per-dog walk state (`lastWalkDay`, `walkedToday`), health and assigned herd ids (`guardianHerdIds`), so a protection chip can derive from state instead of a percentage alone.
+- Publish the guarded herd's recent predation events (bounded) with kind, head lost and day, from `PredationEventState` (`herd-state.ts:381-395`), for the loss ledger.
+- Publish the working-dog cap and current count (`WORKING_DOG_CAP`) so the card can show "3 of 4" before a purchase.
+- Publish a dog identity flag on the species/livestock row so the no-sale guard does not depend on a free-text species match.
+- Expose `manage_predation` (assign_guardian, controls, disposal) as an action with `guardianHerdId` and `herdId` entity pickers; the fallback schema already names both keys (`input-schema-fallbacks.ts:1229-1230`).
+- Add the walk chore to the dog card's action set with the chore id prefilled, using `perform_species_chore` (`species-husbandry.ts:48`).
+- Add a retire or dispose action that distinguishes disposal cost from sale proceeds, since the engine has no guardian sale path.
 
 ## Accessibility
 
-- Keyboard path: Animals desk -> Working Dogs card -> dog card -> Walk; the dog is never a precision map click.
-- Protection status is text plus icon ("Protection: weakened - not walked today"), never colour alone.
-- The before/after comparison has a caption, a text summary and a data table.
-- Units are always shown: %/night, head, $ range per week.
-- Reduced motion disables the paw-trail and dog card entrance; sound is opt-in and never required.
-- Warm tone but no anthropomorphism that implies the dog fights in a scene the game does not simulate.
+- Keyboard path: herd card -> Protection tab -> guarded herd -> assign dialog; the dog card must be a real button with a name, not a map-only target (`farm-board.tsx:205-260`).
+- Protection status must be text plus icon: "Protection: active" in the accessible name, never a colour dot (`animals-desk.tsx:1338-1354`).
+- The before/after chart needs a text summary and a data table, like the prompt asks; no chart exists today.
+- Numbers (dogs, head, %, cents) need tabular figures and units; the current rows mix `% avoided` with no unit on the dog count.
+- Reduced motion: no dog-walk animation; the chip updates in place.
+- At 360 px the dog card, predation summary and compare view must stack in one column; the herd board already uses wrapping cards (`animals-desk.tsx:2942-3068`), but the Protection rows are a two-column table (`animals-desk.tsx:326-360,1364`) that must not force horizontal overflow.
+- Axe: the "no sale" identity line and the protection chip must be announced; a disabled Sell is not enough because there must be no Sell at all.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows predators can kill livestock and that some animals work rather than produce.
-- **Likely misconception:** a dog is another market animal, and "protection" is a yes/no switch. The identity line and the no-Sell path must be visible, and the protection chip must decay with walk freshness (`species-husbandry.ts:590-620`).
-- **First success:** walk the dogs once and watch the guarded herd's protection number move with a journal line.
-- **Teaching order:** predation pressure -> buying and housing a dog -> the daily walk -> assignment -> health and retirement.
-- **Safe practice:** dogs appear only once a herd has predation pressure, and the first walk is a prompted chore in practice mode with the manual predator-control menu still visible.
+- **Prerequisites:** predators can kill livestock, and some animals work rather than produce.
+- **Likely misconception:** a dog is another market animal; the card and detail must say "Working animal - no saleable products" and never offer a Sell path.
+- **First success:** walk the dogs once and watch the guarded herd's risk gauge tick down with a journal line.
+- **Teaching order:** predation pressure -> buying and housing a dog -> the daily walk -> health and retirement.
+- **Safe practice:** dogs appear only once a herd has predation pressure, and the first walk is a prompted tutorial chore.
 
 ## Usability risks
 
-- **Looking for a way to sell the dog** - prevention: no Sell affordance and an explicit identity line; recovery: a refused, logged attempt explains dogs are not inventory.
-- **Skipping the walk** - prevention: the card shows "Walked today" and a protection status with its reason; recovery: "Walk now" restores coverage and posts the wage once.
-- **Reading avoided loss as guaranteed income** - prevention: the range is labelled an estimate with units; recovery: the panel separates the baseline from the measured losses with dogs.
-- **Trusting "active" as immunity** - prevention: copy says reduced risk, not no risk, and the pressure band stays visible; recovery: a predation event shows the dog state at that moment.
-- **Retiring the last dog by accident** - prevention: the retire preview names the herds that lose protection; recovery: the confirmation restates the disposal cost and the dog's assignment.
+- **Looking for a way to sell the dog** - prevention: no Sell affordance anywhere and an explicit identity line; recovery: a refused, logged attempt explains dogs are not inventory.
+- **Skipping the walk** - prevention: "Walked today" plus active/weakened/inactive; recovery: "Walk now" restores coverage and posts the wage once.
+- **Reading avoided loss as guaranteed income** - prevention: the range is labelled an estimate; recovery: the panel separates baseline from measured losses.
+- **A sick or unwalked dog still reading "active"** - prevention: the chip derives from walked + health + assigned herd and names the weakest factor; recovery: Walk or Treat from the chip.
+- **Mistaking retire for a sale** - prevention: the retire dialog says "disposal cost, no payout" and has no price field; recovery: the receipt shows the cost posted once.
+- **Assuming the dog feeds itself** - prevention: the dog card shows fed/watered today and the daily 0.5 kg + 4 L; recovery: Feed from the card.
 
 ## Emotional experience and pacing
 
 - **Before:** protector instinct - something vulnerable needs guarding.
 - **During:** gentle routine - feed, walk, check the yard - with a quiet watch on predator pressure.
-- **After:** fondness for a named dog and satisfaction when losses fall.
-- **Peak and ending:** the first week with a visible loss drop is the peak; retiring an old dog is the ending. Keep both warm without promising combat drama.
+- **After:** fondness for a named dog and satisfaction at falling losses.
+- **Peak and ending:** the first week with a visible loss drop is the peak; retiring an old dog is the ending. Keep it warm without promising combat drama.
 
 ## Juice and feedback moments
 
 - **Dog walk** (level 1): a paw trail crosses the pasture and the protection chip refreshes; reduced motion: chip update only; sound: none.
 - **Predation loss summary** (level 2): the before/after bars settle for the week; reduced motion: data table; sound: none.
-- **Dog joins the yard** (level 2): a named dog card rises with its yard; reduced motion: static card; sound: an opt-in bark.
+- **Dog joins the yard** (level 2): a named dog card appears with its yard; reduced motion: static card; sound: opt-in bark.
 
 ## Open questions
 
 - Does a named dog deepen attachment, or does naming make retirement too sad for a student game?
-- How visible should predation events be - a journal line, a list, or a short scene?
+- How visible should predation events be - a journal line, or a short scene?
 - Is the avoided-loss estimate credible to students, or does it read as made-up money?
-- Should the dog's bite-risk seam (`wellbeing-system.ts:224-260`) be taught, or is it noise for this audience?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
+- [ ] A student can buy, walk and assign a dog without reading JSON or a tool name.
+- [ ] Buying a dog and retiring one show a preview and confirmation.
+- [ ] Walk and loss results appear in the journal and are inspectable.
 - [ ] No UI path offers to sell a guardian dog or lists it as a product.
-- [ ] The predation panel shows measured losses with dogs versus a labelled baseline.
+- [ ] The predation panel shows measured losses with dogs versus a baseline, labelled as estimate or settled.
 - [ ] An unwalked, sick or dead dog visibly weakens protection.
 - [ ] The 4-dog limit is enforced with a clear message.
-- [ ] Yard exposure in heat or cold is surfaced with an action.
+- [ ] Yard exposure in heat/cold is surfaced with an action.
 - [ ] The dog's cost is presented as carried by protected enterprises, not as a revenue asset.
+- [ ] The identity line is present in the dog card and detail.
+- [ ] The avoided-loss figure is labelled an estimate and is never added to cash or NAV.
+- [ ] Buying, walking and retiring end on an in-dialog receipt and post to the journal.
+- [ ] Protection status is text plus icon and names what weakened it.
+- [ ] A test would fail if a Sell path for the dog appeared or if an unwalked dog still read "active".
 
 ## Core dependencies (out of scope)
 
@@ -134,21 +158,3 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - Wildlife pressure, predator presence and landscape siting come from environmental systems.
 - Scoring of protected-enterprise value is engine truth; the UI explains it at a high level.
 - The daily walk's labour cost binds to the worker/capacity system.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-05-livestock-and-wildlife.md`):
-  - complete herd projection
-  - pond/wildlife/beneficial cards
-  - species verbs
-- **Still open** (this report's own Gaps):
-  - The dog has no identity in the UI: the map tile (`farm-board.tsx:237-288`), Holdings (`holdings-card.tsx:47-62`) and `selected-entity.tsx:28-37` all present it like a market herd, with no "Working animal - no saleable products" line. - still open
-  - The generic `sell-livestock` action is offered to every herd (`action-catalog.ts:282-291`, `animals-desk.tsx:802-805`), which is the exact affordance the prompt forbids. - still open
-  - The measured protection already computed per herd (`predation.ts:460-495`, `observe-views.ts:3655-3665`) never reaches a component. - still open
-  - The walk, yard repair and yard water chores exist only as raw tool arguments (`species-husbandry.ts:213-232`); `speciesChoreView` is projected into the observation but unread in `_astro`. - still open
-  - Assignment is a tool-only action with no herd picker (`tools/registry/predation.ts:50-75`). - still open
-  - No loss ledger or baseline is shown, so "avoided loss" cannot be separated from ordinary luck. - still open
-  - `suggestions.ts:97-341` has no "walk the dogs" nudge and `tutorial.ts:70-107` has no dog objective. - still open
-  - No autonomy label distinguishes a model-chosen walk or assignment from a player one. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

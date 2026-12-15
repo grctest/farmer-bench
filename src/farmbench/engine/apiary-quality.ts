@@ -1,11 +1,6 @@
-/**
- * Apiary quality, economics and geography .
- *
- * Adds honey grading, extraction labour, dry-storage keepability, a richer
- * forage index, buyer standing and placement geography on top of the colony
- * dynamics. All helpers are pure and bounded so the apiary system and tools can
- * share them without new persisted state.
- */
+/** Apiary quality, economics and geography: honey grading, extraction labour,
+ * dry-storage keepability, forage index, buyer standing and placement geography on
+ * top of colony dynamics. All helpers are pure and bounded, adding no persisted state. */
 
 import { FORAGE_DEARTH_GRACE_TICKS } from './apiary-gates.ts';
 import type { ApiaryState } from './bees.ts';

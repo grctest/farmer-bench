@@ -1,15 +1,6 @@
-/** Shared provider transport: timeouts, abort propagation, and usage helpers.
- *
- * Both adapters previously shipped near-identical withTimeout wrappers; this
- * module owns the single implementation. Timeouts always apply (a default when
- * the request omits one) and operator aborts always reject, so an in-flight
- * inference request can never outlive its cancellation — a timed-out request
- * no longer consumes tokens, cost, or rate-limit quota unnoticed.
- *
- * Timeout ownership: the session-level wrapper is the scored-inference
- * deadline; adapter-level wrappers cover direct (non-session) calls.
- * Consolidation is deferred pending operator sign-off.
- */
+/** Shared provider transport: timeouts, abort propagation and usage helpers. This
+ * is the single withTimeout implementation for both adapters: timeouts always apply
+ * and operator aborts always reject, so a request never outlives its cancellation. */
 import { ProviderError } from './types.ts';
 
 // @lat: [[providers#Providers#Retries, telemetry, and evidence]]
@@ -40,14 +31,9 @@ export interface ProviderTimeoutOptions {
 
 // @lat: [[providers#Providers#Adapters]]
 /**
- * Races a provider promise against its timeout and operator abort.
- *
- * Timeout rejects with a retryable TIMEOUT ProviderError; operator abort
- * rejects with a non-retryable TIMEOUT naming the abort (callers map aborts
- * via the signal state, never the message). Any rejection leaves no live
- * timer behind. Cancellation stops only the promise tracked here; the
- * underlying adapter request stops only when the adapter passes the
- * abort signal into its transport/SDK call.
+ * Races a provider promise against its timeout and operator abort: a timeout rejects
+ * with a retryable TIMEOUT, an abort with a non-retryable one (callers map aborts via
+ * signal state, never the message), and no live timer is left behind.
  */
 export async function withProviderTimeout<T>(
   pending: Promise<T>,

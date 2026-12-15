@@ -4,113 +4,120 @@
 
 ## Verdict
 
-**Partially supported** - the engine accepts price forecasts with a point, an optional p10-p90 range and a target day, and scores them against recorded closes with MAE, RMSE, bias and interval coverage, but the dashboard reduces the loop to a generic form, four raw forecast rows and a count table: there is no studio, range coaching, per-forecast status, calibration card or link to a sale.
+**Partially supported** - `submit_forecast` already accepts a price forecast with a target day, a point value and an optional p10-p90 interval and scores it against the recorded nightly close, but the dashboard reduces the feature to a generic schema form, four forecast rows inside the marketing card and a count/mean-error table, with no studio, range feedback, calibration card or forecast-to-sale link.
 
 ## What the prompt asks for
 
-- A forecast for a commodity with a target day, a point estimate, a low-high range and a short reason.
-- Range coaching: too wide is useless, too narrow is punished when wrong.
-- Scoring against the realized close in plain terms: average miss, direction, bias.
-- A bridge from forecast to decision: sell now, hold to target, or place a working order.
-- Pending versus scored unmistakable; never scored against a guessed price; unscorable records labelled.
-- Calibration over luck: a well-calibrated forecaster beats a lucky one.
-- Guided Farm: a Forecast card in the Market desk, a "forecast due" Deadline item and a calibration summary on the profile.
-- Manual: the submission form, the marketing plan form and Records → Markets → My forecasts.
-- AI cockpit: a decision card with the model's forecast, its reasoning summary and how the later sale used it.
-- A studio with chart, band history, range control and numeric inputs; a My forecasts table; a calibration card; a forecast-to-plan card; an empty state.
-- Validation of date, commodity and range before submit, unit consistency, and neutral instructive verdicts.
+- A forecast studio in the Market desk: commodity picker, price chart with the seasonal band, a draggable low-point-high range with numeric inputs and a "what this range means" sentence.
+- A bounded form: target day from tomorrow to the season's last scored day, point defaulted to the current close, range defaulted to ±10%, `low < point < high` enforced live with a one-tap fix, and an optional capped note under "More options".
+- A confirmation showing range width in percent, how the same range would have scored against the last three years, and the exact day the record moves from Pending to Scored.
+- A My-forecasts table: commodity, target day, point, range, status (pending/scored/cancelled), realized close, miss and a one-line verdict.
+- A calibration card in plain words: average miss, usual bias, number scored, with a "what this means" expander.
+- Pending, scored and unscorable records visually distinct; an unscorable record marked "not scored: no price" and never scored against a guess.
+- A forecast-to-plan card that turns a forecast into a reminder or working order only after a confirmed rule.
+- An in-dialog receipt after submission with commodity, unit, target day, point, range and the scoring day, plus `Do another` that keeps the commodity.
+- Staged unlocks: point-only first forecast, range and calibration after the first score, sale linking after three, history and a streak badge after five.
+- Neutral, instructive language for a bad score ("6% high on average; try widening the range"), never a scold.
+- Analyst-duty suggestions that the player still owns, with the producing crew named.
 
 ## Current UX support
 
-Legend: **yes** = the mode shows or can do it today; **partial** = reachable but generic, incomplete or buried; **no** = absent. Modes: Guided Farm (`/game`, desks and wizards), Manual (`/play`, tool index and forms), AI cockpit (`/ai`, model transcript and decision trace).
+Legend: **yes** = the mode shows or can do it today; **partial** = reachable but generic, incomplete or buried; **no** = absent. Modes: Guided Farm (`/game` desks and wizards), Manual (`/play` tool index and forms), AI cockpit (`/ai` transcript and the RunDetail decision trace).
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Submit a forecast (point, range, target day, note) | partial | partial | partial | `Submit a price forecast` is a Market quick action (`action-catalog.ts:590-595`); `submit_forecast` accepts `subjectId`, `targetDay`, `value`, `p10`/`p90` (`info-economy.ts:1158-1326`) through the generic `ActionDialog` schema form. |
-| Per-forecast pending vs scored | no | no | no | The Market desk repeats at most four rows as `id · topic · value over horizon · resolved/error` (`market-depth.tsx:526-541`); `ForecastView` has no target day, unit, range or status (`protocol.ts:762-770`). |
-| Calibration in plain language | no | partial | no | `get_forecast_calibration` returns MAE, RMSE, bias, Brier and coverage (`info-economy.ts:1331-1373`); the Info desk audit lists only topic, counts and raw mean error (`info-desk.tsx:734-790`, `sensor-plan.ts:385-415`). |
-| Honest range feedback before submit | no | no | no | No width-versus-history sentence; the form shows only the tool schema. |
-| Chart of closes with band and realized close | no | no | no | The Season position card prints a text trend (`market-desk.tsx:309-321`, `market-teach.ts:118-150`); `components/ui/chart.tsx` is imported by no game screen. |
-| Forecast due deadline for the target day | no | no | no | The Deadline tab renders engine deadlines only (`journal-panel.tsx:58-60`, `:364-388`); forecasts emit none. |
-| Link forecast to sale plan, working order or reminder | no | no | no | No forecast-aware action; `read_marketing_plan` exists (`info-economy.ts:1140-1152`) but no UI path from a forecast. |
-| Unscorable forecast labelled, never guessed | no | no | no | The calibration report silently skips a forecast whose close is missing (`marketing-plan.ts:481-489`); no row ever says "not scored: no price". |
-| Unit shown with every forecast | no | no | no | The unit is stored at submission (`info-economy.ts:1298-1301`) but dropped by `ForecastView` (`protocol.ts:762-770`). |
-| Same seed, same closes and scores | yes | yes | yes | The price resolver reads recorded closes with the run seed (`info-economy.ts:1280-1287`). |
+| Submit a price forecast with a target day and point value | partial | partial | partial | `submit_forecast` is a catalog action (`action-catalog.ts:837-843`) rendered by the generic action dialog; the tool validates a crop subject with a positive quote, accepts `targetDay`/`value`, and scores after the nightly close (`info-economy.ts:1190-1320`). |
+| Low-high range (p10/p90) | partial | partial | no | Both bounds are accepted together or not at all (`info-economy.ts:1268-1290`); the form shows two bare number fields and `ForecastView` carries them only when published (`protocol.ts:1213-1222`). |
+| Range feedback against history | no | no | no | No width sentence or historical comparison exists; the seasonal band is buried in the price card's details (`market-desk.tsx:455-461`). |
+| Studio with commodity picker, chart and band history | partial | partial | no | The Market desk lists commodities (`market-desk.tsx:827-907`) and a band in a details element (`:455-461`); there is no studio, picker or range slider. |
+| Pending versus scored, unmistakable | partial | partial | no | Forecast rows print `open` or `error N` as trailing text (`market-depth.tsx:762-780`); no badge, target day or realized close is shown. |
+| Unscorable marked "not scored: no price" | no | no | no | A price forecast whose realized close is missing is silently skipped (`marketing-plan.ts:489-493`); no surface labels it. |
+| Calibration card (MAE, bias, count, plain words) | partial | partial | no | The engine computes MAE, RMSE, bias and Brier (`marketing-plan.ts:455-520`), but the desk shows only topic, counts and a raw mean error (`info-desk.tsx:2048-2117`, `sensor-plan.ts:546-588`). |
+| Link a forecast to a sale plan or working order | no | no | no | The marketing plan is a separate generic tool (`info-value.ts:71`); `MarketingSignals` prints plan status and target count only (`market-depth.tsx:710-718`). |
+| In-dialog receipt with `Do another` | yes | yes | n/a | The shared dialog's receipt stage shows money lines and `Do another` (`action-dialog.tsx:883-979`). |
+| Deal preview before commitment | partial | partial | n/a | The dry-run preview appears only when the tool supports it (`action-dialog.tsx:467-505`); it shows engine details, not range width or history. |
+| Staged unlocks and tutorial | no | no | no | Every forecast field is offered at once by the schema form; no tutorial or unlock state exists. |
+| Same seed, same closes and scores | yes | yes | yes | Closes come from persisted market state and the resolver (`marketing-plan.ts:475-487`). |
 
 ## Gaps
 
-- The quick action is labelled "Submit a price forecast" (`action-catalog.ts:592`) although the tool also accepts weather variables; there is no weather forecast path, so the label overpromises one kind and hides another.
-- No subject picker: `priceForecastSubjects` (`marketing-plan.ts:84-94`) computes the valid crops and units but nothing shows them, so the player must know a crop id.
-- The four-row marketing list truncates silently and shows no target day, range, unit or verdict; last week's forecast and today's look identical.
-- Pending, scored and unscorable are indistinguishable because `FORECAST_KEYS` (`observation.ts:270-278`) has no status field.
-- Calibration jargon lives in a tool envelope; the Info desk table shows a unitless mean error with no window and no "usually too low" sentence.
-- No chart, so the player cannot see the forecast band against the realized close even though `recentCloses` is already projected (`observation.ts:1212`).
-- No range coaching or preview: the form cannot say "your range is 8% wide; 30-day moves were 4-11%".
-- No revise or cancel path exists in the engine either; the UI must not offer a verb the tools cannot perform.
+- The forecast form is the generic schema form: no commodity picker with unit and close, no day picker bounded by the season, no range slider, no live `low < point < high` check and no one-tap fix (`action-inputs.tsx:23-60` renders labels, hints and number/select controls only).
+- The point estimate is not defaulted from the current close; the player must read the price board (`market-desk.tsx:827-907`) and retype the number into a dialog that covers it.
+- The range is optional and unexplained: nothing says a too-wide range is useless or a too-narrow one is punished, and nothing compares the width with past moves.
+- There is no confirmation deal: the preview cannot show range width, backtest against the last three seasons or the pending-to-scored day, so "pending" can read as "scored".
+- Forecast rows in `MarketingSignals` show an engine id in mono (`market-depth.tsx:763-764`), not the commodity's plain name, and cap at four rows (`:762`).
+- `ForecastView` has `resolved` and `error` but no realized value, target day or scoring day (`protocol.ts:1213-1222`), so the table cannot print the miss breakdown the prompt asks for.
+- The skill audit aggregates by topic with a raw mean error (`sensor-plan.ts:546-588`); bias, RMSE, interval coverage and a plain-language verdict exist in the engine but never reach the desk.
+- No unscorable state: the engine drops those submissions from calibration (`marketing-plan.ts:489-493`), so the player sees a forecast vanish rather than "not scored: no price".
+- No forecast history comparison, no calibration streak badge, and no way to revise or cancel a pending forecast from the dashboard.
+- No link from a forecast to a marketing plan, reminder or working order; `set_marketing_plan` is a separate form (`info-value.ts:71`) with no forecast context.
+- No analyst-duty suggestion is attached to the forecast; the Crew panel never names who proposed one.
 
 ## Proposed UX
 
-- **Forecast card** in the Market desk above the record list: "Next forecast due day 180 · 2 pending · last miss $0.11/bu" with `Make a forecast` and `My forecasts`. Before the first forecast it is one sentence and the button.
-- **Forecast studio** dialog with three zones. Subject: a commodity picker from the live price subjects, each row showing unit and current close. Call: a close-history strip (sparkline with min-max labels) and a target-day input that offers the next valid day and prints "day 180 · in 42 days". Range: low, point and high numeric inputs plus a bar; under it one sentence, "Your range is 8% wide. The last three years' 30-day moves were 4-11%, so this is tight." A `What this range would have scored` preview replays the range against stored closes and lists inside/outside per year. A note field and one `Submit forecast` button close the dialog.
-- **My forecasts** table: commodity and unit, target day, point, range, status chip (`Pending until day N`, `Scored`, `Not scored: no price`), realized close, miss in cents and percent, and a one-line neutral verdict ("You were 6% high; try widening the range"). Row actions: `Plan sale` on a scored row, `Details` always.
-- **Calibration card** on the profile/summary: "Average miss $0.14/bu · you are usually 3% too low · 7 scored · range covered 5 of 7". A `What this means` expander defines MAE, RMSE, bias and coverage with one example each.
-- **Forecast-to-plan card**, only after three scored forecasts: "Sell 40% of soybeans on day 182 if the price is at or above $10.20" with `Create working order` and `Create reminder`; both open the existing order or plan form prefilled and keep its normal confirmation.
-- Empty state: "No forecasts yet. Make one to start building a skill score."
-- Primary flow: read the card → open the studio → pick soybeans → read the close strip → set a point → set the range and read the sentence → preview the range → submit → see Pending with its scoring day → return after the close → read the scored row and the calibration change → create a working order.
+- **Forecast studio** in the Market desk: a commodity strip (name, unit, current close, seasonal band), one large "your call" card and a footer with `Preview` and `Submit`.
+- **Band history:** reuse the closes already in `context.desks.market.recentCloses` as a small chart with the current price line, the p10-p90 band and a text summary toggle; the table is the primary view, the chart supplementary.
+- **Range control:** a two-handle bar over the same axis as the chart, paired numeric inputs with the commodity unit, and one sentence that updates live: `Your range is 8% wide. The last three seasons' 30-day moves were 4-11%.`
+- **Point default:** prefill the current close; a `Reset to today's close` chip restores it after edits. Default range ±10% around the point.
+- **Validation:** an inline block under the bar - `Low must be below your point` - with a `Fix order` button that reorders the three numbers without losing entries; Submit stays disabled until valid.
+- **Confirmation card:** point, range, width, a backtest line (`A range this wide would have caught 2 of the last 3 seasons at this day`) and `Scored after day N's close`; `Pending` is a badge, never body text.
+- **My forecasts table:** one row per forecast with commodity, target day, point, range, a status badge (Pending / Scored / Cancelled / Not scored), realized close, miss in the unit and a neutral verdict sentence; pending rows carry the scoring day and a cancel action.
+- **Calibration card** on the profile and the Skill & value tab: `Average miss $0.14/bu · usually 3% low · 7 scored`, a small range-quality line and an expander that defines MAE, bias and coverage in one plain sentence each.
+- **Forecast-to-plan card** in the forecast detail: `Sell 40% of soybeans on day 182 if the price is at or above your forecast`, with `Create reminder` and `Create working order` as a two-word choice; both open the existing tools prefilled and confirmed.
+- **Empty state:** `No forecasts yet. Make one to start building a skill score.` with a single `Make a forecast` button.
+- **Primary flow:** notice the Market desk prompt → open the studio → read the chart and band → set point and range → read the width sentence → preview the backtest → submit → read the receipt → find the pending row → return after the close to read the score.
 
 ## Data and server needs
 
-- Extend `ForecastView` (`protocol.ts:762-770`) with `variable`, `subjectId`, `unit`, `targetYearIndex`, `targetDay`, `submittedDay`, `p10`, `p90`, `status` (`pending` | `scored` | `unscorable`), `realizedValue` and `error`.
-- Derive status server-side with the same resolver as `forecastCalibrationReport` (`marketing-plan.ts:465-540`): pending while the target is future, unscorable when the resolver returns null, scored otherwise. The client must never compute it.
-- Project `priceForecastSubjects(state.market)` and `marketPriceUnit` (`marketing-plan.ts:84-94`) for the picker, and `recentCloses` for the strip (already in `MarketDeskView`, `protocol.ts:968-973`).
-- Project the calibration summary per variable plus a server-generated plain-language string from `byVariable` (`marketing-plan.ts:446-459`), so the UI does not invent wording from raw numbers.
-- Add a `forecastDue` deadline or Inbox line when a target day is near; forecasts are not in `state.scheduled` today, so this is a server projection (`observe-alerts.ts:471-490` shows the deadline shape).
-- Cancellation or revision needs a new engine tool that removes a submission; until then the UI shows no cancel verb.
-- For forecast-to-plan, reuse `set_marketing_plan` and `place_limit_order` with prefilled arguments rather than a new combined tool.
+- Project realized value, target day, scoring day and status per forecast into `ForecastView` (`protocol.ts:1213-1222`); today it carries only id, topic, subject, value, interval, horizon, resolved and error.
+- Project the calibration report (`marketing-plan.ts:455-520`) into the information desk instead of exposing it only through `get_information_value` output (`info-value.ts:151-165`).
+- An explicit `unscorable` reason on a forecast record when the subject has no recorded close, rather than dropping it (`marketing-plan.ts:489-493`).
+- Range-width history per commodity and day, or the raw closes needed to compute it; `recentCloses` is already bounded in the desk projection (`observation.ts:3191-3202`).
+- A cancel or revise path for a pending forecast in the engine, and its result on the record.
+- Forecast-to-plan linkage: a persisted reference from a marketing plan or scheduled order to the forecast that suggested it.
 
 ## Accessibility
 
-- Range entry is three labelled numeric inputs with a text equivalent; the bar is decorative and every value is readable as text.
-- Scores lead with words ("usually a little low") and follow with number and unit; inside/outside the range is written, never colour-only.
-- The close strip has a text summary and a data-table toggle, so history is not chart-only.
-- MAE, RMSE, bias and coverage get glossary entries on first use in plain-language mode.
-- The studio is a focus-trapped dialog that returns focus to the Forecast card; the preview is an `aria-live="polite"` region.
-- Target days print as a season day plus "in 42 days", so the number is not the only encoding.
+- The range bar has numeric inputs as the primary control, a full keyboard path (Tab to low, point, high; arrow keys adjust by a unit step) and an accessible name stating low, point and high with the unit.
+- Width and backtest sentences are text, always visible beside the bar, not tooltips and not color-coded.
+- Status badges pair a word with an icon; pending, scored and unscorable differ by text first.
+- The chart has a text summary and a data-table toggle; the band is never conveyed by shading alone.
+- Plain-language mode defines MAE, bias and coverage on first use, with the number after the sentence.
+- At 360 px the chart, bar and inputs stack with no horizontal overflow; sliders and steppers keep 44 px targets; axe must be clean for serious/critical.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student can read a commodity price and knows a close is recorded each night; otherwise "forecast" is only a form field.
-- **Likely misconception:** a narrow range is a better forecast, or a good score is luck. The range sentence compares width with real moves, and the calibration card separates a pattern ("usually 3% low") from one result.
-- **First success:** submit a point forecast for one commodity and see Pending with the exact day it will be scored - a legible commitment, not a correct call.
-- **Teaching order:** point only → range after the first score → calibration card after a scored set → forecast-to-plan after three scores. Each layer stays hidden until a scored example can explain it.
-- **Safe practice:** forecasts are free and the range preview is read-only; nothing is irreversible, and the only cost is the honesty of the score.
+- **Prerequisites:** the student can read a price line and knows a commodity has a current close and a unit.
+- **Likely misconception:** a narrow range is a bolder, better forecast, and a lucky hit proves skill. The width sentence compares the range with past moves; the calibration card separates average miss from bias and says one good forecast proves nothing.
+- **First success:** submit a point-only forecast for one commodity and see a Pending badge with the day it will be scored.
+- **Teaching order:** point forecast, then range, then the score explanation, then linking a forecast to a sale plan.
+- **Safe practice:** forecasts are free to submit and cancel; the studio backtests the current range against the last three seasons before commitment.
 
 ## Usability risks
 
-- **Widening the range to game the score** - prevention: the range sentence shows width against historical moves and the calibration card reports coverage, not just miss; recovery: the miss row explains what the wider range gave up.
-- **Submitting an unscorable forecast** - prevention: the picker offers only subjects with a live quote and prints the unit; recovery: an unscorable record is labelled "not scored: no price" with the missing close named, never a guessed value.
-- **Reading a bad score as failure** - prevention: the verdict is neutral and instructive ("you were 6% high; try widening or reviewing your bias"); recovery: the suggested adjustment sits beside the score and the calibration card shows the trend.
-- **Trust risk - pending read as scored** - prevention: a status chip is always visible and a realized value never renders before the close exists; recovery: the row names the day and unit it waits for, and `Details` reproduces the realized close and the formula.
+- **Gaming the score with a huge range** - prevention: width is shown against historical moves and the calibration card reports range quality; recovery: the miss breakdown says what the wider range gave up.
+- **Submitting an unscorable forecast** - prevention: the commodity picker shows only subjects with a positive quote and displays the unit; recovery: the record reads "not scored: no price" with a new-subject action, never a guessed score.
+- **Reading a pending forecast as scored** - prevention: distinct badges, the scoring day on the row, and the confirmation line before submit; recovery: the row explains what close it waits for and offers cancel.
+- **Trust risk - a slider and its numbers disagreeing** - prevention: both edit one state, both show the unit, and an out-of-order range blocks Submit with an inline reason; recovery: `Fix order` reorders without losing entries.
 
 ## Emotional experience and pacing
 
-- **Before:** a small-stakes challenge - where do I think it goes? The studio should feel like a notebook, not an exam.
-- **During:** analysis with the close strip and band in view; the range sentence stays calm and numeric at juice level 1.
-- **After:** anticipation while pending, then a fair, readable verdict with no slot-machine reveal.
-- **Peak and ending:** the day the forecast is scored is the peak; the calibration card after several forecasts is the ending - skill should feel earned, not awarded. Remove the feeling of being graded by a machine.
+- **Before:** a small-stakes challenge - where do I think it goes?
+- **During:** analysis with the band history and current close in view, then a deliberate range decision.
+- **After:** anticipation while pending, then a fair, readable verdict that explains the miss without blame.
+- **Peak and ending:** the day the forecast scores is the peak; the calibration card after several forecasts is the ending, where skill must feel earned rather than awarded.
 
 ## Juice and feedback moments
 
-- **Forecast submitted** (level 1): the range bar settles and the row appears with its Pending chip and scoring day; reduced motion: same; sound: none.
-- **Forecast scored** (level 2): the realized close lands on the strip inside or outside the band with the miss printed, once, when the row is first opened after the close; reduced motion: static marker and numbers; sound: none.
-- **Calibration milestone** (level 3, earned after a scored set): the skill card's sentence and count update; reduced motion: text update only; sound: one soft stamp, opt-in.
-- **AI cockpit forecast decision** (level 0-1): the model's submission, reasoning summary and later score appear as static rows with the `AI` autonomy label in the decision trace (`decision-trace-panel.tsx:163`); no celebration; sound: none.
+- **Forecast submitted** (level 1): the range bar settles and the Pending badge stamps in with the scoring day; reduced motion: badge appears instantly; sound: none.
+- **Forecast scored** (level 2): the realized close marker lands on the chart with the band and the miss line, and the row's verdict sentence rises; reduced motion: static markers and the final numbers; sound: none.
+- **Calibration milestone** (level 3, milestone only): after a scored set the card rewrites its plain sentence and count with a single soft stamp; reduced motion: text update; sound: one soft stamp, opt-in.
 
 ## Open questions
 
-- Do students prefer a point forecast or a range first? The teaching order assumes point, but nothing has tested it.
-- Does a calibration card motivate practice or embarrass a student who scores badly in week one?
-- What range width is honest for a first forecast - 5% or 10% - and should the studio default to the historical 30-day interquartile width?
+- Do students prefer a point forecast or a range first? The proposed order assumes point.
+- Does a calibration card motivate practice or embarrass a student when the sample is small?
+- What range width counts as honest for a first forecast - 5% or 10% - and does the backtest line teach that better than a rule?
 
 ## Acceptance criteria
 
@@ -118,32 +125,19 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] A forecast always shows its commodity, unit, target day, point and range.
-- [ ] Pending forecasts are never displayed as scored, and unscorable ones are labelled with the missing close.
-- [ ] The calibration card explains the score in plain language with units and a sample count.
-- [ ] A forecast can be turned into a sale plan or order only through a confirmed action.
-- [ ] The range sentence compares the chosen width with the actual close history shown beside it.
-- [ ] The same seed produces the same realized closes and the same scores.
+- [ ] Pending forecasts are never displayed as scored, and unscorable ones are labelled.
+- [ ] The calibration card explains the score in plain language.
+- [ ] A forecast can become a sale plan or order only through a confirmed action.
+- [ ] The same seed produces the same realized closes and scores.
+- [ ] No raw tool name, JSON or commodity id appears on the form, table or calibration card.
+- [ ] Target day, point and range are bounded, unit-labelled and defaulted, and an invalid range blocks Submit with a local, actionable message.
+- [ ] The confirmation shows range width versus history and the scoring day, and a pending record never renders as scored.
+- [ ] Submission ends in an in-dialog receipt, and `Do another` keeps the commodity while resetting the numbers.
+- [ ] At 360 px the studio has no horizontal overflow and axe is clean for serious/critical.
 
 ## Core dependencies (out of scope)
 
-- The realized close recording and the calibration math (`marketing-plan.ts:465+`); the UI reads them and never recomputes a score.
-- Whether price stays an available forecast variable; it is today (`marketing-plan.ts:84-94`), so the UI must offer it honestly alongside weather.
+- The realized-close resolver and the calibration math (`marketing-plan.ts:455-520`); the UI can only present what the engine scores.
+- Whether price is a forecast variable at all for every commodity; the tool already restricts it to crops with a positive quote (`info-economy.ts:1209-1224`).
 - The marketing plan record and its evaluation rules.
-- Forecast submission limits and retention (`FORECAST_SUBMISSION_LIMIT`, `marketing-plan.ts:41`).
-- Cancel or revise verbs, if the product wants them: they need engine support that does not exist.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: in-progress.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
-- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - The quick action is labelled "Submit a price forecast" (`action-catalog.ts:592`) although the tool also accepts weather variables; there is no weather forecast path, so the label overpromises one kind and hides another.
-  - No subject picker: `priceForecastSubjects` (`marketing-plan.ts:84-94`) computes the valid crops and units but nothing shows them, so the player must know a crop id.
-  - The four-row marketing list truncates silently and shows no target day, range, unit or verdict; last week's forecast and today's look identical.
-  - Pending, scored and unscorable are indistinguishable because `FORECAST_KEYS` (`observation.ts:270-278`) has no status field.
-  - Calibration jargon lives in a tool envelope; the Info desk table shows a unitless mean error with no window and no "usually too low" sentence.
-  - No chart, so the player cannot see the forecast band against the realized close even though `recentCloses` is already projected (`observation.ts:1212`).
-  - No range coaching or preview: the form cannot say "your range is 8% wide; 30-day moves were 4-11%".
-  - No revise or cancel path exists in the engine either; the UI must not offer a verb the tools cannot perform.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.
+- Forecast submission limits and retention.

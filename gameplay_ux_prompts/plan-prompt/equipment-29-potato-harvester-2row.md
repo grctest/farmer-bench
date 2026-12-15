@@ -43,6 +43,10 @@ You are lifting your own potatoes with a slow, careful machine, protecting the g
 | Lay up | Machine detail → Winter lay-up | Shed | Stored state; cannot hitch until un-laid |
 | Sell / auction | Machine detail → Sell | Sale type | Proceeds after fees |
 
+- **Control specificity:** Choose storage is a cellar/bin picker whose options show free capacity and current moisture, not a free-text store id; Lift field pairs a potato-filtered field select, a harvester select, a 150 hp tractor picker and an operator picker grouped Available / Off shift / Unavailable with the reason on each.
+- **Bounds, units, defaults:** the destination defaults to the cellar with the most free capacity; lot weight is entered in cwt with t and short-ton equivalents shown live and is bounded by free capacity.
+- **Picker over id:** field, harvester, tractor, operator and destination all come from the farm's lists with current state (acres, tonnes already stored); no machine, worker or store id is typed.
+
 ## Screens and panels
 
 - **Shop card:** 2-row trailed badge, 1.8 m width, 2 ac/h, "Potato only", 150 hp, "Buy $68,000", "Resale $35,700", "Lease $1,530/month", "35-day delivery". A "Compare with hiring" button.
@@ -60,6 +64,8 @@ You are lifting your own potatoes with a slow, careful machine, protecting the g
 - **Storage full:** lifting is blocked with "Your root cellar has no room. Sell, move or expand storage first." The next enabling tool is linked.
 - **Condition/pace:** a worn harvester visibly reduces ac/h and raises breakdown risk in the pass estimate.
 - **After the pass:** the stored lot shows cure days, grade, and loss rate so the player understands that storage is not free.
+- **In-dialog receipt:** after the lift settles the dialog keeps a receipt - field, acres, tonnes, grade chips, damage reasons, fuel, hours, condition and cash - with "Lift another field" and "Sell at grade".
+- **The deal is visible before commitment:** the pre-lift block totals fuel, labour and wear as a cost, shows the destination's free capacity after the load, and labels the grade-risk figure an estimate before Lift enables.
 
 ## Progression and unlocks
 
@@ -99,6 +105,8 @@ Every rejection is non-destructive: no potatoes are half-lifted and no cash move
 - Warnings are sentences with a cause and a fix.
 - Reduced motion: no shaking or animated damage effects; progress updates discretely.
 - Storage fill bars have accessible labels ("Cellar: 820 of 1,000 cwt").
+- At 360 px the pre-lift dialog and storage handoff stack in one column with no horizontal overflow; the bruise-risk meter and storage fill bar keep text values.
+- Accessible names match visible content ("Cellar: 820 of 1,000 cwt") and axe reports no serious or critical violations with the pre-lift dialog open; the stop control and grade chips are 44 px targets.
 
 ## Player mental model and learnability
 
@@ -114,6 +122,8 @@ Every rejection is non-destructive: no potatoes are half-lifted and no cash move
 - **Ignoring stone, frost or mud risk** - prevention: the pre-lift warnings each state the effect ("Mud increases wear x2.5 and can ground the machine"); recovery: wait, choose another field, or accept with a damage warning.
 - **Treating grade as a flag rather than money** - prevention: damage and grade show as cwt and dollars; recovery: the sale value on the lot reconciles.
 - **Trusting a contractor option that does not exist** - prevention: an honest "not available yet" state rather than an invented service; recovery: own or lease is offered.
+- **A storage option disabled without a reason** - prevention: every cellar stays in the picker with its free capacity and a "full" or "too wet" reason written out; recovery: the refusal links to sell, move or expand.
+- **Reading the projected lot value as the settled grade price** - prevention: the lot value is labelled "projected from grade and days" and kept visually apart from the sale ticket; recovery: the journal reconciles projection and actual.
 
 ## Emotional experience and pacing
 
@@ -147,6 +157,11 @@ Every rejection is non-destructive: no potatoes are half-lifted and no cash move
 - [ ] Service, repair, lay-up and resale are reachable and settle once.
 - [ ] Refused actions leave cash, crop and storage unchanged.
 - [ ] The AI cockpit can show the same lift decision and its outcome.
+- [ ] No raw store, machine or worker id appears in the lift dialog; storage, harvester, tractor and operator are pickers with human labels and current state.
+- [ ] The pre-lift deal shows cost, destination free capacity and a labelled grade-risk estimate before Lift enables.
+- [ ] Lot weight is bounded by free capacity and shown in cwt with t / short-ton equivalents.
+- [ ] The lift ends in an in-dialog receipt with grade chips and damage reasons, and a next step to lift another field or sell.
+- [ ] A test asserts a full cellar blocks lifting and leaves potatoes and cash unchanged.
 
 ## Core dependencies (out of scope)
 

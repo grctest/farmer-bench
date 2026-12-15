@@ -4,108 +4,114 @@
 
 ## Verdict
 
-Partially supported - the Storage desk's lot passport already shows grade, storability, storage loss, holding temperature/RH and held days, and clamp protection is real engine state reached through `store_root_crop`/`configure_root_store`/`manage_storage`, but there is no clamp card, projected grade, decay strip, sell-or-hold comparison or season counterfactual.
+Partially supported. The engine derives holding loss from catalog profiles, clamp condition, cellar temperature and humidity, persists the decayed grade at Night and prices it lower at every outlet; the Storage desk shows the current grade, clamp word, temperature, humidity and holding window, but it never projects the next grade, never shows the clamp multiplier, and offers no sell-now-versus-hold comparison.
 
 ## What the prompt asks for
 
-- Read a lot: holding hours, clamp condition, current grade and projected grade before a sale.
-- Trust the profile: the decay curve comes from the crop's catalog profile, never a caller label.
-- Watch decay persist: holding loss writes to the lot on the Night cadence, so the morning number is the number acted on.
-- Use the clamp: a cool, humid clamp reduces the loss multiplier, with condition and effect visible.
-- Settle the lower grade: a decayed grade sells at the lower price through every outlet, with no escape channel.
-- Compare sell-now versus hold-to-target with expected price and loss.
-- Score the season: a fixed-seed clamp counterfactual shows whether holding paid.
-- Accessibility: grade as word plus chip, units and tabular figures, a table equivalent for the decay line, reduced motion, plain-language "clamp", "holding loss" and "grade".
+- A lot card with holding hours, clamp condition, current grade and the projected grade before a sale decision.
+- A decay profile taken from the crop catalog rather than a caller label.
+- Holding loss that persists to the lot on the Night cadence, so the morning number is what the player acts on.
+- A clamp whose condition and effect are visible, with cool, humid settings reducing the loss multiplier.
+- The decayed grade settling at the lower price through every outlet, with no escape channel.
+- A comparison of sell-now against hold-to-target with expected price and loss.
+- A season recap with a clamp counterfactual.
+- An in-dialog receipt: lot, outlet, grade at sale, quantity, price, deductions, holding-loss line, net.
+- Honest states for an unavailable projection, and outlets that reject a grade shown disabled with a reason.
+- Accessibility: grade as word plus chip, units and tabular figures, a table equivalent for the decay line, 360 px stacking, 44 px targets, axe clean.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Lot card: holding hours, clamp condition, current and projected grade | partial | partial | no | `storageLotPassport` shows grade, storability, loss, holding temp/RH, held days (`lot-quality.ts:354-452`); `StorageLotView` has no clamp condition or projection (`protocol.ts:838-858`, `STORAGE_LOT_KEYS` `observation.ts:292-312`) |
-| Decay profile from the crop catalog | no | partial | no | `produceHoldingProfileForCrop` reads the catalog (`crop-quality.ts:714-722`); `manage_storage` can report a crop profile (`storage.ts:2340`), but no card shows the curve |
-| Night holding loss persists to the lot | partial | partial | no | `advancePostharvestNight` runs at Night (`postharvest.ts:676`); produce loss is priced and written (`crop-quality.ts:1367-1412`); the passport shows `storageLossPct` with no overnight attribution |
-| Clamp card: temperature, humidity, condition word, loss multiplier | no | partial | no | Multipliers are engine constants (`crop-quality.ts:266-273`, applied `1443-1446`); `store_root_crop` accepts `clampCondition`/`clampHoldDays` (`storage.ts:2793-2830`), `configure_root_store` corrects cellar conditions (`storage.ts:3195-3260`), `protect_clamp` charges 1200c (`storage.ts:273-334`) - none appears as a card or catalog action |
-| Decay strip with sell-now and target points | no | no | no | No projection component exists in `components/game/` |
-| Sell-now versus hold-to-target comparison | partial | partial | no | `StoreOrSellCard` compares futures carry, not grade decay (`market-desk.tsx:337-433`); no lot-level hold estimate |
-| Lower grade settles at the lower price through every outlet | partial | partial | partial | Grade and discount are in the quote (`protocol.ts:647-677`); the sale wizard offers only `sell_spot|direct|product` channels (`grain-sale-wizard.tsx:11,35-39`); counterparty multiplier is a badge (`:151-167`) |
-| Sale ticket repeats grade and the holding-loss line | partial | partial | partial | `SettlementTicket` marks "estimate - not a promise" (`game-flows.tsx:102-136`); `estimateSale` folds grade and standing into one "Grade / standing haircut" row (`sale-estimate.ts:19-37`) |
-| Warnings: grade about to drop, clamp too warm, buyer rejects grade | partial | partial | no | `StorageHints` flags wet/hot/heating (`storage-desk.tsx:187-204`); risk table lists exceeded windows and sample grade (`:376-447`); no projected drop or clamp warning |
-| Season recap clamp counterfactual | no | no | no | `SeasonRecap` has summary, money, score, decisions only (`season-recap.ts:17-39`); `DayRecapDialog` shows cash/messages, no lot lines (`feedback.ts:76-120`) |
-| Accessibility: grade word + chip, units, decay table, reduced motion | partial | partial | no | Grade is text plus badge (`market-depth.tsx:118-131`); units appear in the passport; no decay line or table equivalent exists |
+| Lot card: holding hours, clamp, grade, projection | partial | partial | partial | The passport shows grade, clamp, holding temperature/RH and wet holding (`lot-quality.ts:441-505`; `storage-desk.tsx:168-330`), and the risk table shows held days against the window (`storage-desk.tsx:810-875`); no projected grade exists. |
+| Decay profile from the crop catalog | partial | partial | partial | The engine reads catalog profiles (`crop-quality.ts:704-765`), but the UI shows neither the profile nor its basis. |
+| Holding loss persists at Night | partial | partial | partial | `advanceStoredCropQuality` and the clamp multiplier settle at Night (`crop-quality.ts:1450-1520`); the desk shows the resulting loss percent but not that it was written, and no journal line ties the days to the grade. |
+| Clamp adjust with preview | no | partial | no | Only `protect_clamp` is offered in the `manage_storage` action list (`action-fields.ts:180-193`) with structure and lot fields (`715-733`); there is no temperature or humidity control, though `hold_produce` takes them (`tools/registry/storage.ts:3099-3200`). |
+| Sale ticket with grade, price, deductions | partial | partial | yes | The haul wizard quotes net proceeds (`haul-plan.ts:55-95`) and the lot passport flags grade risk (`lot-quality.ts:766-770`); grading and dockage settle in `elevator.ts` via `settle_elevator` (`action-catalog.ts:737-742`). |
+| Compare sell-now versus hold-to-target | no | no | no | No comparison surface exists in any mode. |
+| Outlets rejecting the grade, disabled with a reason | partial | partial | yes | The market desk lists channels, but a rejected grade is not shown as a disabled row with its reason in the lot flow. |
+| Season recap clamp counterfactual | no | no | no | The recap has no storage section (`season-recap.ts:347-450`). |
+| In-dialog sale receipt | partial | partial | no | The generic `ActionDialog` receipt stage exists (`action-dialog.tsx:86-87,443-455`) but carries no holding-loss line. |
+| No raw ids or tool names | partial | partial | no | Lot ids head tables (`storage-desk.tsx:845-850`), the structure detail prints `Enabling tool` (`storage-desk.tsx:445`), and the journal prints the raw tool (`journal-panel.tsx:690-720`). |
 
-Legend: yes = fully supported for that mode; partial = some support with a named gap; no = not supported.
+Legend: yes = a dedicated, labelled surface exists for this mode; partial = the value exists but is raw, buried or unlabelled; no = absent from the mode.
 
 ## Gaps
 
-- `clampCondition` never reaches the client: the engine persists it (`crop-quality.ts:2513-2526`) but `StorageLotView` (`protocol.ts:838-858`) and `STORAGE_LOT_KEYS` (`observation.ts:292-312`) omit it.
-- No projected grade: `produceHoldingProfileForCrop` and `produceHoldingLoss` (`crop-quality.ts:714-799`) are engine-side with no projection surfaced.
-- The clamp verbs are not in the Guided catalog (`action-catalog.ts` has no `store_root_crop`, `configure_root_store`, `hold_produce` or `protect_clamp`); they are reachable only through "All farm tools" (`tool-index-dialog.tsx:17-100`).
-- The sale ticket cannot explain which part of the haircut is grade and which is buyer standing (`sale-estimate.ts:22-30`).
-- A grade drop is unexplained in the morning: no journal or recap line ties held days and holding temperature to the new grade.
-- Outlet comparison for one lot is absent: the wizard lists channels but not their differing net quotes together.
-- No lot history series and no table equivalent for a decay line.
+- No projected grade or decay strip: the card shows today's grade and the holding window but never the next drop, its day or its confidence (`storage-desk.tsx:810-875`; `lot-quality.ts:366-540`).
+- The clamp multiplier is invisible: `ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER` (`crop-quality.ts:263-273`) prices warm, wet and frozen clamps at 1.8x, 2.4x and 3x, yet the desk shows only the word.
+- Clamp management is a single paid `protect_clamp` with no condition inputs and no preview (`action-fields.ts:180-193,715-733`; `crop-quality.ts:2548-2570`).
+- `hold_produce` records temperature and humidity but is absent from the action catalog, so the Guided Farm cannot set a cooler or a drier store (`tools/registry/storage.ts:3099-3200`).
+- No sell-now versus hold-to-target panel, so the player cannot see a premium evaporating against a price gain.
+- No season clamp counterfactual and no reconciliation of holding loss against sale price.
+- Rejected outlets are not presented as disabled rows with `does not take grade C today`, so the grade's market consequence is discovered only at settlement.
+- Raw ids and enabling tools are the handles on the storage surfaces.
 
 ## Proposed UX
 
-- **Lot card (Storage tab):** crop, quantity, grade chip, held hours, clamp condition word, projected grade with an "estimate" label and a confidence note; one primary verb (Sell) plus secondary Hold and Clamp.
-- **Decay strip:** grade over the next days as a simple downward line with the sell-now point and the target point marked; a "Show table" toggle gives the same values row by row.
-- **Clamp card:** temperature, humidity, condition word and the loss multiplier relative to a standard store ("1.8x loss" for warm). Adjusting or protecting shows cost and the multiplier before and after.
-- **Holding weather line:** today's temperature and the week band with uncertainty, and how it feeds the clamp.
-- **Sale ticket:** grade, quantity, price per unit, grade discount, standing multiplier and the holding-loss line, each on its own row.
-- **Comparison panel:** sell now versus hold N days, with estimated price, grade-drop risk and the break-even days.
-- **Empty state:** "No produce in store. Harvest fills the lots; the holding card opens with the first lot."
-- Primary flow: Storage tab -> pick a produce lot -> read grade, held days and projection -> adjust/protect the clamp with a preview -> compare sell-now with hold -> sell -> read the ticket and the journal line.
+- **Lot card** on the Storage desk: `Carrots · 480 cwt · Grade No. 1`, `Held 6 of 21 days (catalog window)`, `Clamp protected · 4 °C · 92% RH`, and a projected line `Projected in 5 days: No. 2 (est., medium confidence)` with the projection drawn as an outline chip, visibly distinct from the solid current grade.
+- **Decay strip**: a simple downward grade line with the sell-now point and a target marker; a table equivalent lists day, grade, expected price and loss percent.
+- **Clamp card**: condition word, temperature, humidity, `Loss multiplier x1.0 (protected)` against `x1.8 warm · x2.4 wet · x3 frozen`, and an adjust dialog with bounded temperature and humidity inputs defaulted to the safe band and the current setting.
+- **Comparison panel**: `Sell now: $8,640 (settled quote)` against `Hold 5 days: $8,900 (est.) · grade-drop risk high` with the risk word and the reason.
+- **Sale dialog**: lot picker (crop, quantity, grade chip), outlet picker listing every channel with accepted grades - rejected ones disabled and labelled `does not take grade C today` - and a preview of grade, price, deductions and holding-loss line above Confirm.
+- **Receipt**: lot, outlet, grade at sale, quantity, price per unit, deductions, holding-loss line, net, then `Sell another lot`.
+- **Recap**: `Clamp counterfactual: protected store kept No. 1 for 18 days; standard store would have dropped at day 9 (model estimate)`.
+- **Empty state**: `No produce in store. Harvest fills the lots; the holding card opens with the first lot.`
 
 ## Data and server needs
 
-- Add `clampCondition`, `holdingHours`, `projectedGrade`, `lossMultiplier` and `chillingPct` to `StorageLotView` (`protocol.ts:838-858`) and `STORAGE_LOT_KEYS` (`observation.ts:292-312`), sourced from persisted storage quality and `ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER` (`crop-quality.ts:266-273`).
-- Publish the catalog decay profile and projected loss from `produceHoldingProfileForCrop`/`produceHoldingLoss` (`crop-quality.ts:714-799`) so the strip is engine-derived, not a UI guess.
-- Promote `store_root_crop`, `configure_root_store`, `hold_produce` and `protect_clamp` into the Guided catalog with cost and multiplier preview (`storage.ts:273-334`, `storage.ts:2793-2830`, `storage.ts:3099-3140`, `storage.ts:3195-3260`).
-- Add a lot history series (grade, held days, holding temperature, clamp condition) for the strip, the journal line and the counterfactual.
-- Extend the sale preview details with separate grade-discount and standing rows; `SaleableLotView.gradeDiscountRate` and `buyerStandingMultiplier` already exist (`protocol.ts:657-658`).
-- Pass the selected lot into the wizard so all channels show the same decayed grade; keep `redactSeeds` unchanged (`observation.ts:69-91`).
+- A projected grade, its day and a confidence note derived from the catalog decay profile (`crop-quality.ts:704-765`), or an explicit `projection unavailable for this crop`.
+- The clamp loss multiplier and condition effect published beside the condition word (`crop-quality.ts:263-273`).
+- Temperature and humidity controls for holding, through `hold_produce` in the action catalog (`tools/registry/storage.ts:3099-3200`).
+- Accepted grades per outlet, so the disabled rows are engine truth rather than a guessed list.
+- The holding-loss line on the settlement ticket (`elevator.ts`).
+- A clamp counterfactual or an honest unavailable state for the recap.
 
 ## Accessibility
 
-- Grade is always a word plus a chip (`market-depth.tsx:118-131`), never colour alone.
-- Hours, temperature, humidity, quantity and money carry units and tabular figures.
-- The decay strip has a table equivalent with identical values and a caption.
-- Reduced motion: the projection updates in place without redrawing the line.
-- Tooltips define "clamp", "holding loss" and "grade"; glossary entries for holding window already exist (`glossary.ts:394-405`).
+- Grade is a word plus a chip, never colour alone; the projected grade is outline plus `(est.)`.
+- Hours, temperature, quantity and money carry units with tabular figures.
+- The decay strip has a table equivalent reachable by Tab.
+- Keyboard: lot card -> Compare or Sell -> Review -> Confirm; Escape closes and focus returns to the lot card.
+- 360 px: lot card, decay strip and comparison stack in one column without horizontal overflow; grade chip and the sell/hold buttons are 44 px.
+- Reduced motion: the projection updates without redrawing the strip.
+- Plain language for "clamp", "holding loss" and "grade"; axe is clean with the comparison dialog open.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** produce spoils; cold and humid slows it; a lower grade sells for less.
-- **Likely misconception:** "Holding always earns a better price" - time can cost more grade than the price gain, so the comparison must show both columns.
-- **First success:** protecting a premium grade with a good clamp and seeing the projected grade hold.
-- **Teaching order:** grade -> held hours -> projection -> clamp -> sale -> counterfactual, each introduced on the lot card.
-- **Safe practice:** practice mode with a forgiving crop and a short hold; clamp changes are reversible before the next Night.
+- **Likely misconception:** "Holding always earns a better price." Time can cost more grade than the price gain - the comparison shows both.
+- **First success:** protecting a premium grade with a good clamp.
+- **Teaching order:** grade -> holding hours -> projection -> clamp -> sale -> counterfactual.
+- **Safe practice:** practice mode with a forgiving crop and a short hold.
 
 ## Usability risks
 
-- **The projection is read as certain** - prevention: an "estimate" label, a confidence note and the inputs; recovery: the ticket reconciles the settled grade.
-- **A grade drop looks like a bug** - prevention: the decay strip and a journal line naming held days and clamp temperature; recovery: the lot history.
-- **The clamp is set and forgotten** - prevention: a condition word and a warning when it drifts out of band; recovery: the adjust action stays on the card.
-- **Trust risk: the sale price does not match the grade shown** - prevention: the ticket repeats the grade and itemizes the discount; recovery: the outlet comparison shows the same grade everywhere.
+- **The projection is read as certain** - prevention: label it an estimate with a confidence note; recovery: the ticket reconciles.
+- **A grade drop looks like a bug** - prevention: the decay strip and the journal line show the cause; recovery: the lot history.
+- **The clamp is set and forgotten** - prevention: the condition word plus a drift warning; recovery: the adjust action stays on the card.
+- **Trust risk: the sale price does not match the grade shown** - prevention: the ticket repeats the grade; recovery: the outlet comparison.
+- **An outlet is hidden rather than shown unavailable** - prevention: rejected outlets stay listed and disabled with their reason; recovery: the list updates as the grade changes.
+- **A missing projection is read as no decay** - prevention: `projection unavailable for this crop` instead of a flat line; recovery: the holding hours and clamp stay readable.
 
 ## Emotional experience and pacing
 
-- **Before:** the satisfaction of a full store and a visible harvest.
-- **During:** gentle tension as the holding clock runs and the grade slips; the clamp is the player's hand on the dial.
-- **After:** either a proud premium sale or a resigned one, both legible.
+- **Before:** the satisfaction of a full store.
+- **During:** gentle tension as the clock runs and the grade slips.
+- **After:** either a good sale or a resigned one.
 - **Peak and ending:** the peak is the sell-or-hold decision; the ending is the season's storage recap. Remove the feeling that holding is free.
 
 ## Juice and feedback moments
 
-- **Grade holds overnight** (level 2): the lot chip stays bright with a "held" mark; reduced motion: a static mark; sound: none.
-- **Clamp set cooler** (level 2): the condition word settles and the multiplier drops; reduced motion: final value; sound: a soft cooler hum, opt-in.
-- **Premium lot sells** (level 3): the ticket posts with the premium line and the cash lands; reduced motion: the final ticket; sound: a warm register tone, opt-in.
+- **Grade holds overnight** (level 2): the grade chip stays bright with a "held" mark; reduced motion: static mark; sound: none.
+- **Clamp set cooler** (level 2): the condition dial settles and the multiplier drops; reduced motion: final value; sound: a soft cooler hum, opt-in.
+- **Premium lot sells** (level 3): the ticket posts the premium line and the cash lands; reduced motion: final ticket; sound: a warm register tone, opt-in.
 
 ## Open questions
 
 - Should the player see the exact decay curve or only the next few days?
-- Is the clamp one store or per lot - and does the player ever own more than one?
-- How much price uncertainty should the comparison show before it stops being trustworthy?
+- Is the clamp a single store or per lot?
+- How much price uncertainty should the comparison show?
 
 ## Acceptance criteria
 
@@ -117,29 +123,17 @@ Legend: yes = fully supported for that mode; partial = some support with a named
 - [ ] Holding loss persists to the lot on the Night cadence.
 - [ ] A cool, humid clamp visibly reduces the loss multiplier.
 - [ ] The decayed grade settles at the lower price through every outlet.
-- [ ] The recap shows a clamp counterfactual.
-- [ ] The comparison labels the hold projection as an estimate and shows grade-drop risk.
-- [ ] A clamp drifting above its band warns before the next Night tick.
-- [ ] The decay strip has a table equivalent with the same values.
+- [ ] The recap shows a clamp counterfactual, or says it cannot.
+- [ ] No raw tool name, JSON or lot id appears as the handle; lots and outlets are pickers.
+- [ ] Clamp temperature and humidity are bounded, unit-labelled and defaulted; hold days are bounded by the horizon.
+- [ ] The comparison shows sell-now against hold-to-target with the grade-drop risk before Confirm, and the receipt repeats the grade and net.
+- [ ] The projected grade is labelled an estimate; an unavailable projection is not drawn as a flat line.
+- [ ] At 360 px there is no horizontal overflow, targets are 44 px, and axe is clean with the comparison dialog open.
+- [ ] A test names the behaviour: a cooler clamp lowers the loss multiplier, the Night write persists the grade, and the decayed grade prices lower at every outlet.
 
 ## Core dependencies (out of scope)
 
-- Decay profiles, holding loss and clamp multipliers are engine quality models (`crop-quality.ts`); the UI displays them.
+- Decay profiles, holding loss and the clamp multiplier are engine quality models (`crop-quality.ts:263-273,704-765`).
 - Night cadence and settlement are engine scheduling and market rules.
 - Weather-driven holding temperature is engine weather; the UI displays it.
-- The fixed-seed clamp counterfactual needs a runner lens; the UI can only report one that ran.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
-- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - `clampCondition` never reaches the client: the engine persists it (`crop-quality.ts:2513-2526`) but `StorageLotView` (`protocol.ts:838-858`) and `STORAGE_LOT_KEYS` (`observation.ts:292-312`) omit it.
-  - No projected grade: `produceHoldingProfileForCrop` and `produceHoldingLoss` (`crop-quality.ts:714-799`) are engine-side with no projection surfaced.
-  - The clamp verbs are not in the Guided catalog (`action-catalog.ts` has no `store_root_crop`, `configure_root_store`, `hold_produce` or `protect_clamp`); they are reachable only through "All farm tools" (`tool-index-dialog.tsx:17-100`).
-  - The sale ticket cannot explain which part of the haircut is grade and which is buyer standing (`sale-estimate.ts:22-30`).
-  - A grade drop is unexplained in the morning: no journal or recap line ties held days and holding temperature to the new grade.
-  - Outlet comparison for one lot is absent: the wizard lists channels but not their differing net quotes together.
-  - No lot history series and no table equivalent for a decay line.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.
+- A published projection and clamp counterfactual need engine support before the UI can show them.

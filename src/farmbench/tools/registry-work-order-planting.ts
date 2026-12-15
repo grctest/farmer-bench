@@ -187,11 +187,9 @@ function markPlantingSeedSettled(
 
 /**
  * Checks an optional contractor booking against the field and written terms
- * before a planting work order is created. Purpose: a paid drill/plant booking
- * is consumed only by the exact field and window it locked. Owner: field-work
- * planting path. Sync: the id written to `effectData.bookingId` is what Night
- * settlement matches, so a rejected or reused booking must never create an
- * order carrying that id.
+ * before creating a planting work order: a paid booking is consumed only by
+ * the exact field and window it locked, and a rejected or reused booking must
+ * never create an order carrying the `effectData.bookingId` Night settles.
  */
 function contractorBookingForPlanting(input: {
   readonly state: FarmState;
@@ -873,11 +871,8 @@ export function createPlantingWorkOrder(
       });
     }
   }
-  // Transactional planting: violations are recorded into `flagged`, but the
-  // live state stays pristine until the order is actually created. Every
-  // failure return below yields the unmodified input state; only the success
-  // path below applies the flagged base, so a rejected order never leaks
-  // diagnostic records.
+  // Transactional planting: violations go into `flagged`, but live state stays pristine
+  // until the order is created; a rejected order never leaks diagnostic records.
   if (
     state.workOrders.some(
       (order) =>

@@ -41,6 +41,8 @@ You are the farmer-scientist who wants two seasons to be "the same run" even tho
 | Change observability | Configuration list | profile | Manifest records it; separate board |
 | Compare two runs | Compare view | run A, run B | Same board or forced separate rows |
 | Replay a run | Replay view | run id | Reads the pinned catalog |
+| Pick the catalog to swap in | Swap dialog | file picker with the pinned catalog listed first and marked | Both hashes shown before the attempt |
+| Edit a configuration flag | Configuration list | flag-specific control (select for ruleset, bounded number for cell size, slider for fairness) with its board key beside it | The manifest preview updates |
 
 ## Screens and panels
 
@@ -57,6 +59,8 @@ You are the farmer-scientist who wants two seasons to be "the same run" even tho
 - **After commitment:** "refused: catalog hash differs from the pin" or "configuration changed: this run now compares on a separate row".
 - **Warnings:** a run whose pin has not been verified since restore is amber.
 - **Never hide:** a flag that is missing from the manifest, a shared board with different pins, or a replay that read the disk file.
+- **The deal before commitment, per flag:** changing a flag previews its board key and the fact that the run will move to a separate row, so the move is never a surprise after save.
+- **Receipt in place:** a refused swap keeps a receipt with both hashes aligned, the pin's creation tick, the reason and an "Open the pinned catalog" action; a config change keeps "moved to its own row" with the old and new board key.
 
 ## Progression and unlocks
 
@@ -83,6 +87,8 @@ Automation that creates or replays runs uses the same pin and the same configura
 - The configuration list is a real table with row headers and readable flag names.
 - The compare drawer is keyboard navigable and the board verdict is announced as text.
 - Reduced motion: the mismatch badge appears without a shake; sound is opt-in.
+- **Keyboard path:** Run setup -> swap control -> swap dialog -> refusal receipt -> configuration list -> compare drawer; Escape closes the dialog without changing the pin and focus returns to the swap control.
+- **Small screen and names:** at 360 px the pin seal and the two hashes stack instead of sitting side by side, the configuration table does not overflow, the "same board?" verdict is announced as text, and axe stays serious/critical clean with the swap dialog open.
 
 ## Player mental model and learnability
 
@@ -98,6 +104,8 @@ Automation that creates or replays runs uses the same pin and the same configura
 - **A flag change hides in a shared board** - prevention: every behaviour-affecting flag has a board key; recovery: the compare drawer shows the difference.
 - **Trust risk - replay looks reproducible but used the disk file** - prevention: replay shows the catalog hash it read beside the pin; recovery: the divergence is reported.
 - **A pin seal is read as decoration** - prevention: the seal states "pinned at creation" and its hash; recovery: the manifest entry.
+- **A disabled swap control with no visible reason** - prevention: the control stays enabled and the dialog explains the mismatch; if disabled, the pin's state is written under it; recovery: the pinned file.
+- **A missing flag value is read as the default** - prevention: an absent flag shows "not recorded in the manifest", never the default; recovery: the manifest entry.
 
 ## Emotional experience and pacing
 
@@ -128,6 +136,11 @@ Automation that creates or replays runs uses the same pin and the same configura
 - [ ] Every behaviour-affecting flag appears in the manifest or forces a separate row.
 - [ ] Two differently configured runs cannot share one ranked board.
 - [ ] Replay reads the pinned catalog rather than the current disk file.
+- [ ] The swap dialog shows both hashes and the refusal rule before the attempt, and the refusal receipt stays in the dialog.
+- [ ] Every behaviour-affecting flag shows its value, its board key and whether it is in the manifest; a missing one is "not recorded", not a default.
+- [ ] The compare drawer answers "can rank together?" in words and never puts two pins on one board.
+- [ ] Replay shows the catalog hash it read beside the pin.
+- [ ] At 360 px the pin seal and hashes do not overflow, and a test asserts a mid-season swap is refused.
 
 ## Core dependencies (out of scope)
 

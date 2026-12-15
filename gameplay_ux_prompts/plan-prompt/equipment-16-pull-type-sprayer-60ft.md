@@ -43,6 +43,9 @@ You are the crop's bodyguard. You read the label, check the wind, warn the beeke
 | Service / repair | Sprayer card | Standard, express, yard | Quote, downtime, condition restored |
 | Winter lay-up | Sprayer card > Winter | Confirm | Fee posts; unavailable until reactivated |
 | Sell / auction | Holdings > Sprayer | Private or auction | Proceeds or receivable |
+| Notify beekeeper | Pollinator notice card, Spray Wizard checklist | Hive or apiary (picker), notice time | Beekeeper notified; the checklist row turns green with a timestamp |
+
+- Rate and carrier volume are steppers clamped to the label's allowed range, with unit chips (L/ac, L) and defaults at the label midpoint; field, product, operator and tractor are pickers from the farm's own lists, never typed ids.
 
 ## Screens and panels
 
@@ -62,6 +65,8 @@ You are the crop's bodyguard. You read the label, check the wind, warn the beeke
 - **Wind or rain:** the pass is refused with a plain reason and the next good window; a forced pass (if offered) records a drift note and a consequence.
 - **Pollinator notification:** required before spraying a flowering crop near hives; the action is one click and changes the checklist.
 - **PHI conflict:** a harvest scheduled inside the PHI window is flagged with the earliest safe date.
+- **The deal before the trigger:** the preview restates acres, product rate × acres, water, hours, diesel, cost and cash after in one block - the same lines the receipt will settle - so Spray is pressed against numbers, not vibes.
+- **In-dialog receipt:** after the pass the wizard keeps the seal, the settled acres, product, water and cost lines, the drift note and the new PHI chip on screen with "Spray another" and "Done"; nothing vanishes into a toast.
 
 ## Progression and unlocks
 
@@ -96,6 +101,8 @@ You are the crop's bodyguard. You read the label, check the wind, warn the beeke
 - Reduced motion stops boom animation and chart tweening.
 - Units always shown (ac, L, L/ac, mph or kph, days, hours); money with separators.
 - Tables have headers and do not rely on color-coded rows.
+- At 360 px the checklist rows, product picker and rate steppers stack without horizontal overflow, gate-fix buttons are 44 px targets, and axe reports no serious or critical violations with the wizard open.
+- The wizard's accessible names match the visible text ("Spray", "Notify beekeeper", "Calibrate"), and each checklist row reads its gate name, status and fix aloud as one row.
 
 ## Player mental model and learnability
 
@@ -111,6 +118,9 @@ You are the crop's bodyguard. You read the label, check the wind, warn the beeke
 - **Missing a PHI conflict with a planned harvest** - prevention: the residue calendar flags a harvest inside the PHI window with the earliest safe date; recovery: the harvest booking shows the conflict.
 - **Treating the weather verdict as advisory** - prevention: the pass is refused with the reason and the next good window; recovery: any forced pass records a drift note and a consequence.
 - **Assuming the calibration banner is a warning only** - prevention: the preview shows "Over-application ~X% and overlap waste ~Y%" and the chemical cost rises; recovery: one-hour Calibrate clears it.
+- **A product greyed out in the picker with no clue why** - prevention: each disabled product keeps its reason as text ("not labelled for this crop", "out of stock", "PHI would miss the harvest"); recovery: the row offers the nearest legal alternative.
+- **Reading the pressure-reduction number as a promise** - prevention: it is labelled an estimate with its basis, distinct from the settled post-pass readings; recovery: the receipt shows the measured change.
+- **The wizard trapping the player mid-checklist** - prevention: Escape closes with a discard guard, and focus returns to the "Protect crop" card; recovery: the draft keeps field, product and rate.
 
 ## Emotional experience and pacing
 
@@ -142,6 +152,11 @@ You are the crop's bodyguard. You read the label, check the wind, warn the beeke
 - [ ] Chemical, water, hours and cash each change exactly once.
 - [ ] A failed or rejected job leaves the field and inventory unchanged.
 - [ ] The spray log is inspectable per field and product.
+- [ ] No raw tool name, JSON or id appears on the spray surface; fields, products, tractors and hives are chosen by name from pickers, and the checklist reads its gates in plain words.
+- [ ] Rate and carrier volume are bounded, unit-labelled steppers with defaults, and the pressure-reduction figure is labelled an estimate, distinct from the settled readings.
+- [ ] The deal (acres, product, water, hours, diesel, cost, cash after) is visible before Spray, and the receipt stays in the wizard with "Spray another" and "Done".
+- [ ] At 360 px the checklist and pickers have no horizontal overflow, gate-fix buttons are 44 px targets, and axe is clean with the wizard open.
+- [ ] A test names the gate behaviour: a spray with a missing pollinator notice or a PHI conflict cannot reach the receipt, and a refused pass leaves chemical, acres and residue unchanged.
 
 ## Core dependencies (out of scope)
 

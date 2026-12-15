@@ -102,12 +102,46 @@ export function currentTitle(achievements: readonly Achievement[]): string {
   return title;
 }
 
-/** Barn paint is cosmetic and theme-aware; more deeds, warmer colour. */
-export function barnTint(achievements: readonly Achievement[]): string {
+/** Farmstead crest colour is cosmetic and theme-aware; more deeds, warmer colour. */
+export function crestTint(achievements: readonly Achievement[]): string {
   const earned = new Set(
     achievements.filter((entry) => entry.earned).map((entry) => entry.id),
   );
-  if (earned.has('week')) return 'fill-chart-2';
-  if (earned.has('sale')) return 'fill-chart-5';
-  return 'fill-chart-4';
+  if (earned.has('week')) return 'text-chart-2';
+  if (earned.has('sale')) return 'text-chart-5';
+  return 'text-chart-4';
+}
+
+/**
+ * A season-end report card. The grade comes from milestones earned, never
+ * from the benchmark score, so it stays cosmetic and comparable.
+ */
+export interface SeasonRank {
+  readonly title: string;
+  readonly grade: string;
+  readonly earned: number;
+  readonly total: number;
+}
+
+export function seasonGrade(earned: number, total: number): string {
+  if (total <= 0) return 'E';
+  const ratio = earned / total;
+  if (ratio >= 0.9) return 'A+';
+  if (ratio >= 0.75) return 'A';
+  if (ratio >= 0.6) return 'B';
+  if (ratio >= 0.4) return 'C';
+  if (ratio >= 0.2) return 'D';
+  return 'E';
+}
+
+export function seasonRank(
+  achievements: readonly Achievement[],
+): SeasonRank {
+  const earned = achievements.filter((entry) => entry.earned).length;
+  return {
+    title: currentTitle(achievements),
+    grade: seasonGrade(earned, achievements.length),
+    earned,
+    total: achievements.length,
+  };
 }

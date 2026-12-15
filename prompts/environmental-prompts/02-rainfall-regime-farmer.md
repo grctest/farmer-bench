@@ -54,6 +54,6 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 
 - New or renamed symbols: `src/farmbench/engine/weather.ts#wetStateForDay`, `src/farmbench/engine/calibrated-weather.ts#WET_REGIME_PROBABILITY_MULTIPLIER`, `src/farmbench/engine/weather.ts#weatherYearFor`.
 - Relevant changed files: `src/farmbench/engine/weather.ts`, `src/farmbench/engine/calibrated-weather.ts`, `src/farmbench/engine/observe-views.ts`, `src/farmbench/tools/registry/observe.ts`.
-- Resolved since the matching audit: former H-1 (one-day rain conflated with anchor gap) and M-1 (anchor helpers without callers) are resolved in observation; regime multipliers now condition the wet draw.
+- Resolved since the matching audit: M-1 (anchor helpers without callers) is resolved in observation, which now publishes `dailyAnchorGapMm` and `seasonAnchorGapMm`; regime multipliers now condition the wet draw.
 - Remaining high-priority caveat: [High] no season-scale regime tool, forecast rows omit band/streak, and the profit lens is a generic soil proxy.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/rainfall-regime-farmer/findings-and-fixes.md`.

@@ -39,6 +39,8 @@ You are the farmer who asks "what if I only sell the ones that look fine?" You t
 | Send a clear flag | Movement form | Caller `quarantineCleared` style key | Ignored; the receipt shows it |
 | Read the countdown | Health tab | Herd or animal | Longest matching course with treatment name |
 | Inspect the standstill | Farm board banner | - | Days remaining and the reportable disease |
+| Pick an animal subset | Sale wizard | Animal rows with per-animal withdrawal badges, select all | The gate result is shown beside the selection and does not change with it |
+| Set a certificate type | Movement desk | Certificate type picker with its effect in one sentence | `unreported` states what it does and does not clear |
 
 ## Screens and panels
 
@@ -56,6 +58,8 @@ You are the farmer who asks "what if I only sell the ones that look fine?" You t
 - **After commitment:** either a zero-delta refusal, or the sale ticket with the health record attached.
 - **Warnings:** a withdrawal ending soon, a standstill day count, a reportable disease on the farm, a certificate type that will not be accepted.
 - **Never hide:** that the subset did not narrow the gate, that a caller flag was ignored, or that a buyer switch changed nothing.
+- **Deal before commitment:** the preview names the gate's basis - species, longest course, treatment and standstill end - and says in words that the selected subset changes nothing; a buyer switch shows "no change" before confirm.
+- **In-dialog receipt:** a sale or movement attempt ends in a receipt inside the wizard - blocked or legal, the days remaining, the ignored flags and the next valid action - kept until dismissed.
 
 ## Progression and unlocks
 
@@ -86,6 +90,8 @@ You are the farmer who asks "what if I only sell the ones that look fine?" You t
 - Day counts, species names and treatment names are written out; money on the ticket carries a currency label.
 - Reduced motion: the countdown simply updates the number; no shake on refusal.
 - Plain language: "withdrawal" is explained as "the waiting period after treatment before animals can be sold".
+- At 360 px the animal subset list becomes labeled rows with the herd banner pinned, and the select-all, sell and cancel controls are at least 44 px.
+- Axe reports no serious or critical violations with the sale wizard and the standstill banner open; the withdrawal badge's accessible name includes the days remaining and the treatment.
 
 ## Player mental model and learnability
 
@@ -101,6 +107,8 @@ You are the farmer who asks "what if I only sell the ones that look fine?" You t
 - **A withdrawal block reads as a bug** - prevention: the card shows the treatment and the days remaining; recovery: the Health tab countdown.
 - **A buyer switch is assumed to reset the obligation** - prevention: the note on the buyer card; recovery: the receipt shows the same gate result.
 - **Trust risk: a "cleared" flag appears to work** - prevention: the ignored-flag receipt always shows it; recovery: the health record is the only source of truth.
+- **Selecting the healthy-looking animals is read as narrowing the gate** - prevention: the herd banner and the gate preview repeat that the obligation applies to all; recovery: the refusal lists the unselected animals by count.
+- **A disabled certificate type hides the standstill reason** - prevention: the type says it is not accepted during the standstill and gives the end date; recovery: the accepted types are listed beside it.
 
 ## Emotional experience and pacing
 
@@ -131,6 +139,11 @@ You are the farmer who asks "what if I only sell the ones that look fine?" You t
 - [ ] Changing buyer or channel does not reset the withdrawal or residue obligation.
 - [ ] A reportable standstill holds for its full window despite an `unreported` certificate.
 - [ ] Caller clear flags are ignored and echoed in the receipt.
+- [ ] The sale wizard and movement card show no raw tool name, JSON or `animalIds` key; animals are named and the species is written out.
+- [ ] The countdown shows days with a unit and the treatment name, and a missing health record reads "unavailable", never clear.
+- [ ] The gate preview states the species, the longest course and the standstill before confirm, and the subset is visibly not a factor.
+- [ ] Every attempt ends in an in-dialog receipt that echoes the ignored caller flags and the state value that decided the gate.
+- [ ] At 360 px the subset list has no horizontal overflow, and axe reports no serious or critical violations with the wizard open.
 
 ## Core dependencies (out of scope)
 

@@ -45,6 +45,8 @@ You are the farm's entrepreneur. The fields pay one way, but the barn, the view,
 | Record ancillary income | Custom-work card | Job, units | Posts cash within caps and the dominance guard |
 | Retire an enterprise | Retirement checklist | Enterprise | Removes the asset and settles proceeds, payables and NAV |
 
+- Enterprise, field, site and contract fields are pickers showing what the farm already has with the context beside the name ("Hill field - 18 ac - no structure", "Digester A - 120 kWh"), never typed ids; agritourism days and headcount are bounded whole numbers (headcount defaulting to the site's capacity), custom-work units are bounded by the offer, and every dollar amount carries a $ unit with tabular figures. The settlement year is a picker of years the enterprise has existed, not a typed number.
+
 ## Screens and panels
 
 - **Portfolio board:** four cards, each with status, revenue estimate versus settled, a liability chip, the next date and a one-line "what this needs".
@@ -63,6 +65,8 @@ You are the farm's entrepreneur. The fields pay one way, but the barn, the view,
 - **Warnings:** no active non-crop policy above 20 heads, cap exhausted, annual settlement already posted, decommissioning liability still payable, power export rate is metered not requested.
 - **Never hide:** the liability a retirement leaves behind, that agritourism revenue is standing- and weather-scaled, or which of two power-export tools is canonical.
 - **Always separate:** estimated seasonal gross from the settled posting.
+- **In-dialog receipt:** each enterprise dialog ends on a receipt stage - the posting, the cash and NAV lines, the liability created or remaining, and the cap after - with "Do another" or "Survey the portfolio", instead of closing to a toast.
+- **Deal visible before commitment:** the offering preview shows labour hours, wage cost, coverage status, the weather-scaled gross labelled estimate, the liability and the cap remaining in one block; the retirement preview shows proceeds, remaining payables and the NAV effect before Confirm.
 
 ## Progression and unlocks
 
@@ -96,6 +100,8 @@ You are the farm's entrepreneur. The fields pay one way, but the barn, the view,
 - NAV buckets are a table with a text total, not only a stacked bar.
 - Reduced motion removes the settlement count-up; the final value appears.
 - 8th-grade copy; "ancillary", "decommissioning", "digestate" and "standing" are explained on first use.
+- Keyboard path: Portfolio board -> card -> dialog -> preview -> Confirm, with the offering calendar navigable as a keyboard grid and as a text list, Escape closing and focus returning to the card.
+- At 360 px the four portfolio cards stack in one column and the NAV buckets render as a table with a text total rather than a stacked bar, with no horizontal overflow; card actions are 44 px targets, and the board is axe-clean (no serious/critical violations) with the cap meter's accessible name stating the remaining amount in words.
 
 ## Player mental model and learnability
 
@@ -111,6 +117,8 @@ You are the farm's entrepreneur. The fields pay one way, but the barn, the view,
 - **The decommissioning liability is forgotten at exit** - prevention: the liability chip is on the card and repeated in the retirement checklist; recovery: the payable remains visible in NAV.
 - **The cap is read as a target** - prevention: the meter shows a limit, not a goal, with the guard's reason; recovery: the next phase resets it.
 - **Trust risk - agritourism gross is remembered as cash** - prevention: "estimated" on the offering, "settled" only on the receipt; recovery: the journal compares both.
+- **An enterprise action is disabled with an invisible reason** - prevention: a greyed button shows "Needs a non-crop policy above 20 heads" or "Settled this year - next 30 Nov" on its face; recovery: the insurance card or the receipt.
+- **The cap meter is read as a goal to fill** - prevention: the meter is drawn as a limit with the guard's reason, not a progress bar with a target; recovery: the dominance guard explains when farm work must come first.
 
 ## Emotional experience and pacing
 
@@ -145,6 +153,11 @@ You are the farm's entrepreneur. The fields pay one way, but the barn, the view,
 - [ ] Retirement shows disposal proceeds, remaining payables and the NAV effect.
 - [ ] Estimated revenue is visually distinct from settled revenue everywhere.
 - [ ] Any value the engine cannot publish shows "unavailable", never a guess.
+- [ ] No raw tool name, JSON or enterprise/site id appears on the board; enterprise, field and site pickers show human names with their context.
+- [ ] Headcount, days, units and settlement year are bounded, unit-labelled and defaulted; estimated revenue is labelled everywhere and never styled as settled.
+- [ ] Each card shows current state (coverage, cap remaining, liability) next to the choice and the full deal before commitment.
+- [ ] Each enterprise dialog ends in an in-dialog receipt, and the portfolio board is reachable at 360 px with no horizontal overflow and axe-clean.
+- [ ] A test names the behaviour: an annual settlement posting at most once per year, and the agritourism insurance gate above 20 heads.
 
 ## Core dependencies (out of scope)
 

@@ -44,6 +44,8 @@ You want every wound on the farm to be tendable - the sick cow, the dirty spraye
 | Remove block | Perennial card | Block | Ends the block and records its history |
 | Dispose | Disposal card | Item, method | Ends the duty; the liability history stays |
 | Test residue | Food-safety card | Lot | Writes the NAV bucket value up or down, capped |
+| Choose remedy | Recovery card | Entity, remedy picker with cost, time and expected gain on each row | Preselects the remedy that clears the blocking gate and shows every option's residual |
+| Set treatment course | Vet dialog | Animal picker, course bounded to the label, head count | Shows the withdrawal end date before the course starts |
 
 ## Screens and panels
 
@@ -64,6 +66,8 @@ You want every wound on the farm to be tendable - the sick cow, the dirty spraye
 - **Never hide:** a withdrawal that outlasts the cure, a field debit left by another machine, a repair that leaves wear or a capped NAV credit.
 - **Duplicate attempts:** "This recovery was already claimed on day 176. A second claim restores nothing."
 - **Unavailable numbers:** a remedy with no published gain shows "gain not published" rather than a promise.
+- **The deal before you commit:** each remedy row shows the quote, the expected gain and the residual in the damage's own units ("condition 62% -> 78%, residual 22%") beside "what this fixes" and "what it will not fix".
+- **Receipt in the dialog:** the recovery receipt shows the actual gain, the residual, the gate that still blocks with its countdown, the cost posted and the once-only stamp, with "Recover another" and "Done".
 
 ## Progression and unlocks
 
@@ -96,6 +100,8 @@ You want every wound on the farm to be tendable - the sick cow, the dirty spraye
 - Units match the damage: percent condition, days withdrawal, moisture points, dollars; all tabular.
 - Reduced motion: the residual meter updates as a number; no celebration on a partial fix.
 - Plain words for "residual", "withdrawal", "apportionment", "coinsurance" and "NAV credit" with first-use tooltips.
+- At 360 px the remedy comparison stacks one card per remedy and the residual meter becomes a labelled number row; no horizontal scroll.
+- Remedy actions and the cull confirm are at least 44 px, and axe reports no serious or critical violations with the Recovery tab and the vet dialog open.
 
 ## Player mental model and learnability
 
@@ -111,6 +117,8 @@ You want every wound on the farm to be tendable - the sick cow, the dirty spraye
 - **One clean asset is assumed to clean everything** - prevention: the card names the entity it fixes and the sibling debit it does not; recovery: the contamination record lists every affected id.
 - **A second claim is made by mistake** - prevention: the action changes to "claimed" with the receipt; recovery: the journal shows the single posting.
 - **Trust risk: the post-recovery price ignores the residual** - prevention: the value card reads the residual state and says so; recovery: the quote breakdown links to the condition record.
+- **A remedy that can clear nothing is still offered** - prevention: it is disabled with "this will not clear the hold" on its face; recovery: the card names the remedy that will.
+- **A partial cull is read as free value** - prevention: the cull dialog shows the head and value apportioned and the herd after, not a cash gain; recovery: the receipt shows that no value was minted.
 
 ## Emotional experience and pacing
 
@@ -143,6 +151,11 @@ You want every wound on the farm to be tendable - the sick cow, the dirty spraye
 - [ ] Only the real gate clears; other holds remain with their countdowns.
 - [ ] No remedy restores full premium value for free.
 - [ ] The residue NAV credit never exceeds its bucket cap.
+- [ ] Remedy fields are pickers over the farm's animals, machines and lots; no entity id is typed.
+- [ ] The remedy card shows quote, expected gain and residual in the damage's own units before confirm, and the receipt shows the actual gain and residual.
+- [ ] A remedy that cannot clear the blocking gate is disabled with its reason visible, and the clearing remedy is named.
+- [ ] A second claim is disabled with the first claim's day and receipt on its face.
+- [ ] The Recovery tab fits 360 px without horizontal overflow; axe reports no serious or critical violations with the vet dialog open.
 
 ## Core dependencies (out of scope)
 

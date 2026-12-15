@@ -38,6 +38,7 @@ Not everything you grow is sellable, but some of it is still good food. You sort
 | Donate cash | Food Bank card → Cash gift | amount | Charitable cash entry, clearly separate from produce |
 | View standing | Food Bank card | none | Standing band and donation history |
 | Donate to the town | Town card → Donate | lot or cash | Town-facing donation within its range |
+| Set the donation quantity | Donate dialog | quantity, bounded by the lot and today's intake room | Standing preview updates; the maximum is the smaller of the two |
 
 ## Screens and panels
 
@@ -54,6 +55,8 @@ Not everything you grow is sellable, but some of it is still good food. You sort
 - **Warnings:** "This lot has a residue hold and can't be donated." "Traceability record is missing." "Today's intake is full."
 - **After commitment:** a receipt, a standing delta, and a lot removal from inventory with no revenue line.
 - If a lot is unsafe, the rejection is specific and non-destructive; the lot stays where it was.
+- **The deal, visible before commitment:** the preview restates lot, quantity, standing gain and "No cash" directly above the confirm button, and the button says Donate, never Sell or Submit.
+- **In-dialog receipt:** the donation receipt renders in the dialog with the "not a sale" stamp and a "Donate another" action, then links to the journal copy.
 
 ## Progression and unlocks
 
@@ -84,6 +87,8 @@ Not everything you grow is sellable, but some of it is still good food. You sort
 - Standing is shown as a number and a band.
 - Reduced motion removes the receipt animation; the record stays.
 - Confirmation is one clear button; there is no accidental sale-like CTA.
+- The donate dialog is keyboard-complete with focus on the first safety chip, the card and dialog fit 360 px with no horizontal overflow, and Donate keeps a 44 px target.
+- Axe is clean of serious/critical violations in the donate dialog, and the confirm button's accessible name is "Donate to Milltown Food Bank" - it never reads like a sale.
 
 ## Player mental model and learnability
 
@@ -99,6 +104,8 @@ Not everything you grow is sellable, but some of it is still good food. You sort
 - **Donating an unsafe lot** - prevention: the safety chips block on residue hold or missing traceability; recovery: `Regrade` or `Dispose`.
 - **Ignoring intake capacity** - prevention: the card shows the intake meter and the Closed state; recovery: `Remind me tomorrow` or another outlet.
 - **Confusing a cash gift with produce** - prevention: separate actions and lines; recovery: the donation history lists them apart.
+- **A safety chip disabled with no visible reason** - prevention: each blocked chip names its gate ("Residue hold until day 6") in text; recovery: the block links to Regrade or Dispose and leaves the lot untouched.
+- **Typing a quantity above today's intake room** - prevention: the field is bounded by the room and shows "120 of 200 accepted today"; recovery: the value clamps with the reason and the reminder option stays available.
 
 ## Emotional experience and pacing
 
@@ -127,6 +134,11 @@ Not everything you grow is sellable, but some of it is still good food. You sort
 - [ ] A donation produces a durable receipt and a standing change.
 - [ ] A donated lot cannot also be sold, and never appears as a receivable.
 - [ ] Intake capacity is visible and enforced.
+- [ ] No raw tool name, JSON or lot id appears on the donate dialog; the confirm button says Donate and names the outlet.
+- [ ] Quantity is bounded by the lot and today's intake room, unit-labelled, and the standing preview is labelled as an estimate until the receipt posts.
+- [ ] Every blocked safety chip names its gate in text and offers a recovery action; the lot is untouched on refusal.
+- [ ] The receipt renders in-dialog with the "not a sale" stamp and a "Donate another" action.
+- [ ] At 360 px the dialog does not overflow horizontally, axe is clean of serious/critical violations, and a test names the replay block.
 
 ## Core dependencies (out of scope)
 

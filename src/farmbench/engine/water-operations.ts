@@ -182,13 +182,9 @@ function stockWaterHeated(
 }
 
 /**
- * Stamps one completed field water round on the land-water seam.
- * Purpose: gives a foreman `water_round` chore a real, inspectable land-water
- * effect instead of a ticket-only chore. It is an oversight round, so no water
- * right, pumping energy or cash is booked; a pumped application still goes
+ * Stamps one completed field water round on the land-water seam. It is an oversight
+ * round, so no water right, energy or cash books; pumped application still goes
  * through `applyIrrigateCompletion`.
- * Owner: engine/water-operations.ts. Sync: event id is unique per field/day and
- * the retained history stays bounded like water-rights irrigation events.
  */
 export function recordWateringRound(
   state: FarmState,
@@ -262,12 +258,9 @@ export interface WaterSystemStatus {
 }
 
 /**
- * State-derived stock-water status: the farmstead structure gates supply, the
- * paid heater seam disables freeze, and weather supplies the temperature.
- * Purpose: both the watering tool gate and the herd tick must read one source
- * of truth so a failed or frozen system actually stops stock water. Owner:
- * engine/water-operations. Sync: a state without a `water_system` structure
- * keeps the legacy raw-reserve behaviour; condition 0 means no usable supply.
+ * State-derived stock-water status shared by the watering tool gate and the herd
+ * tick: the structure gates supply, a paid heater disables freeze, weather supplies
+ * temperature. Condition 0 means no usable supply.
  */
 export function waterSystemStatus(
   state: FarmState,
@@ -927,13 +920,8 @@ export function burstSpillContainmentView(
 
 /**
  * Clears a burst stamp with spill containment, cleanup cost and soil/water
- * persistence. Purpose: the repair alone removes the irrigation block; this
- * hook additionally records the release as a contained waste-spill record,
- * posts the one-shot cleanup cost, credits the bounded soil-water the burst
- * leaves behind, and stamps the persisted reportable marker on the field.
- * Owner: engine/water-operations.ts. Sync: the stamp clearing itself runs
- * through `clearBurstFromField`, so the stamp, cost-posted marker and spill
- * record share one repair authority and a replay cannot charge twice.
+ * persistence. Clearing runs through `clearBurstFromField`, so stamp, cost marker
+ * and spill record share one repair authority and a replay cannot charge twice.
  */
 export function clearBurstWithSpillContainment(
   state: FarmState,

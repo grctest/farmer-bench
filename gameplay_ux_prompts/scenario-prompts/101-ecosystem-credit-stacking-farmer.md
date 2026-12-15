@@ -42,6 +42,7 @@ Your harvest is proof. You plant a habitat strip, manage nutrients and cover the
 | Read a payment | Receipt > Payment | - | Credit quantity, price basis, cash and NAV movement |
 | Set a permanence reserve | Permanence ledger > Reserve | Amount | Holds value against a future reversal |
 | Re-enroll | Program card > Re-enroll | Program, year | Starts a fresh program-year with no carried payment |
+| Set a permanence reserve (detail) | Permanence ledger > Reserve | Dollar amount bounded 0 to the verified credit value and defaulting to the program's minimum reserve; the program-year picker lists verified years only, labelled by program and receipt date | Holds value against a future reversal; an amount above the verified value is explained inline with the bound |
 
 ## Screens and panels
 
@@ -60,6 +61,8 @@ Your harvest is proof. You plant a habitat strip, manage nutrients and cover the
 - **Warnings:** evidence missing, a record stale by date, a duplicate claim attempt, a verification window closing, a reversal detected.
 - **Never hide:** that a credit is an estimate until verified, that a payment can be clawed back, or which program owns an action.
 - **Always separate:** the estimate range on the program card from the settled number on the receipt.
+- **The deal is visible before commitment:** the verification wizard's Review step restates program, program-year, the exact records that will be cited, the credit range (an estimate), the deadline and the permanence window.
+- **In-dialog receipt:** verification ends with a receipt in the dialog - seal, credit quantity, price basis, gross, fees, net, cash and NAV deltas, each line marked settled - and "Verify another".
 
 ## Progression and unlocks
 
@@ -92,6 +95,8 @@ Your harvest is proof. You plant a habitat strip, manage nutrients and cover the
 - Dates are written in full ("12 Mar 2026") and relative age is shown as text ("41 days old").
 - Reduced motion removes the ring animation; the completeness number is final.
 - 8th-grade copy; "permanence", "clawback" and "program-year" are explained on first use.
+- 360 px width is the reference phone: the claim map keeps its table inside a scroll container with a frozen practice column, and the program cards stack without page overflow.
+- Every target is at least 44 px, axe reports no serious or critical violations with the verification wizard open, and each control's accessible name matches its visible label ("Verify program-year", not "verify").
 
 ## Player mental model and learnability
 
@@ -107,6 +112,8 @@ Your harvest is proof. You plant a habitat strip, manage nutrients and cover the
 - **A stale record is accepted as current** - prevention: an age chip on every row and a stale refusal; recovery: re-log with a fresh dated record.
 - **An expected payment is treated as cash** - prevention: program cards say "estimated range" and only receipts say "settled"; recovery: the receipt and NAV delta show the truth.
 - **Trust risk - NAV includes credits that may be clawed back** - prevention: the permanence ledger lists at-risk value beside NAV; recovery: a reversal card shows exactly what was debited.
+- **An unverified program shows a $0 payment range** - prevention: "not estimated yet" with the reason (no verification), never $0; recovery: the verify step shows what will be measured.
+- **The reserve field accepts more than the verified credit value** - prevention: bounded input with the verified value and program minimum shown as helper text; recovery: the inline message names the bound and the ledger explains it.
 
 ## Emotional experience and pacing
 
@@ -140,6 +147,11 @@ Your harvest is proof. You plant a habitat strip, manage nutrients and cover the
 - [ ] Re-enrollment starts a fresh year without carrying the previous payment.
 - [ ] Estimates and settled credits are visually distinct everywhere.
 - [ ] Any credit value the engine cannot publish shows "unavailable", never a guess.
+- [ ] No raw tool name, JSON or id appears on the Credits desk; programs, fields and program-years are pickers labelled by name, crop and year.
+- [ ] Every number (credits, acres, reserve, price basis, payment) is bounded, unit-labelled and marked estimate or settled; a missing estimate says "not estimated yet", never $0.
+- [ ] The verification wizard shows the deal - program-year, cited records, estimate range, permanence window - before submit, and ends in an in-dialog receipt.
+- [ ] With the verification wizard open: axe is clean for serious/critical violations, the claim map is keyboard-navigable, and 360 px has no horizontal overflow.
+- [ ] A test names the stacking rule: one logged action has exactly one owning program, and a program-year cannot pay twice.
 
 ## Core dependencies (out of scope)
 

@@ -38,6 +38,8 @@ Know your buyers by name and by record: the elevator that always pays on time, t
 | Record default | Receivable card > Record default | Receivable, evidence | Marks the buyer, applies the collection outcome |
 | Filter buyers | Buyer directory | Reputation, channel, distance | Removes blacklisted buyers from the list |
 
+- Inspect and filter use pickers, not ids: the buyer is chosen from the directory's own rows, the channel is a select of known channels, and the distance is a bounded slider with its unit; the record-default form prefills the receivable's buyer, amount and due date and only asks for the evidence it names.
+
 ## Screens and panels
 
 - **Buyer card:** name, logo, reputation badge (Platinum/Gold/Standard/Watch/Blacklisted), on-time rate, average payment days and "terms offered".
@@ -52,6 +54,8 @@ Know your buyers by name and by record: the elevator that always pays on time, t
 - **After commitment:** contract or receipt, payment countdown, and on default a receivable update with haircut and delay.
 - **Warnings:** "This buyer has defaulted before - payment may be late and reduced", "Blacklisted: no new offers from this buyer", "Better headline price, worse terms: net is lower".
 - **Learning recap:** "Hansen Grain paid 4 days late but in full; Riverton defaulted and cost you X."
+- **In-dialog receipt:** a sale or a recorded default ends on a receipt stage inside the dialog - price with the reputation line, terms, payment countdown or haircut and delay - with "Sell another lot" or "See other buyers"; no result vanishes into a toast.
+- **Deal visible before commitment:** the sale dialog shows headline, reputation adjustment and net beside the confirm button, plus the expected payment date, before the player commits.
 
 ## Progression and unlocks
 
@@ -79,6 +83,9 @@ Know your buyers by name and by record: the elevator that always pays on time, t
 - Payment days and amounts are tabular figures with units.
 - The directory has a plain-language summary ("3 buyers, 1 blacklisted").
 - Reduced motion disables badge animations.
+- Keyboard path is complete: Tab through the directory table, Enter inspects a buyer, Escape closes the buyer panel and returns focus to its row, and the sale dialog's confirm is reachable without a pointer.
+- At 360 px the directory becomes stacked buyer cards with the reputation band, terms and blacklist status wrapping under the name; no horizontal scroll, and every row action is 44 px.
+- Axe is clean (no serious/critical) on the directory and the sale dialog, and a reputation band's accessible name is the band word plus its meaning, not just the icon colour.
 
 ## Player mental model and learnability
 
@@ -94,6 +101,9 @@ Know your buyers by name and by record: the elevator that always pays on time, t
 - **Contracting a blacklisted buyer** - prevention: blacklist status sits on the card and the directory filter; recovery: "Find an alternative" with a filtered list.
 - **Recording a default without evidence** - prevention: the record-default form names the evidence it needs; recovery: the receivable stays open until the default is recorded.
 - **Assuming a default is final** - prevention: the marker stays visible with its appeal link; recovery: the appeal flow and other-buyer path are offered on the receivable card.
+- **A missing payment record read as a perfect record** - prevention: a buyer with no history shows "no payment record yet", not a 100% on-time badge; recovery: the card explains that the band is provisional until the first settlement.
+- **A defaulting buyer offered with no visible reason** - prevention: a blacklisted buyer never appears in offers, and if shown in the directory it carries the date and reason on its face; recovery: "Find an alternative" with the filtered list.
+- **Estimate dressed as settled** - prevention: the expected payout on a receivable with a default marker is labelled "(estimate)" and shows the haircut separately from the settled amount.
 
 ## Emotional experience and pacing
 
@@ -125,6 +135,11 @@ Know your buyers by name and by record: the elevator that always pays on time, t
 - [ ] Terms differences between buyers are comparable side by side.
 - [ ] The player is never offered a blacklisted buyer without a clear explanation.
 - [ ] The result appears in the journal and inbox and links to the buyer and receivable.
+- [ ] No raw buyer id, status code or JSON appears on a buyer card; ids live only in a disclosure.
+- [ ] Every amount, payment day and distance is unit-labelled; the net preview is shown before commitment and estimates are marked.
+- [ ] The reputation adjustment sits next to the headline on the same screen, so the net is readable before choosing.
+- [ ] A sale and a default each end on an in-dialog receipt with a next action, and a test names the blacklist behaviour (a blacklisted buyer cannot be contracted).
+- [ ] The directory and sale dialog are axe-clean and have no horizontal overflow at 360 px, with focus returning after Escape.
 
 ## Core dependencies (out of scope)
 

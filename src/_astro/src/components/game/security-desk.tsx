@@ -432,6 +432,153 @@ function NotPublishedLine({
   );
 }
 
+const FLOOD_ACTION = /flood|emergency|evacuat|pump|sandbag/i;
+
+type DeskSlice = NonNullable<DeskProps['context']['desks']>;
+
+function rainBasis(basis: string): string {
+  if (basis === 'settled') return 'settled';
+  if (basis === 'engine-band') return 'estimate · engine band';
+  return 'estimate · seeded outlook';
+}
+
+function FloodWatchCard({
+  incidents,
+  floodProtected,
+  weatherDays,
+  actions,
+  onOpenAction,
+}: {
+  incidents: DeskSlice['incidents'];
+  floodProtected: DeskSlice['floodProtected'];
+  weatherDays: DeskProps['context']['weather']['days'];
+  actions: DeskProps['actions'];
+  onOpenAction: DeskProps['onOpenAction'] | undefined;
+}) {
+  const floodIncidents = (incidents ?? []).filter((incident) =>
+    /flood/i.test(`${incident.kind} ${incident.eventId ?? ''}`),
+  );
+  const activeFloods = floodIncidents.filter(
+    (incident) => incident.status !== 'contained',
+  );
+  const today = weatherDays.find((day) => day.offset === 0);
+  const emergencyActions = actions
+    .filter((action) =>
+      FLOOD_ACTION.test(
+        `${action.toolName} ${action.label} ${action.description}`,
+      ),
+    )
+    .slice(0, 8);
+  return (
+    <Card className="lg:col-span-2">
+      <CardContent className="space-y-2">
+        <CardTitle>Flood watch</CardTitle>
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+          <span>
+            <span className={MUTED}>Rain today </span>
+            <span className="tabular-nums">
+              {today === undefined
+                ? 'unavailable · no weather row'
+                : `${today.precipMm.toFixed(1)} mm`}
+            </span>
+            {today === undefined ? null : (
+              <span className={MUTED}> · {rainBasis(today.basis)}</span>
+            )}
+          </span>
+          <span>
+            <span className={MUTED}>Active flood incidents </span>
+            <span className="tabular-nums">
+              {incidents === undefined
+                ? 'unavailable · no incident slice'
+                : activeFloods.length}
+            </span>
+          </span>
+          <span>
+            <span className={MUTED}>Protected </span>
+            <span className="tabular-nums">
+              {floodProtected === undefined
+                ? 'unavailable'
+                : `${floodProtected.machines} machine${
+                    floodProtected.machines === 1 ? '' : 's'
+                  } · ${floodProtected.structures} structure${
+                    floodProtected.structures === 1 ? '' : 's'
+                  }`}
+            </span>
+          </span>
+        </p>
+        {floodIncidents.length === 0 ? (
+          <p className={`text-xs ${MUTED}`}>
+            No flood incident open. Low-yard machines and cold stores are the
+            assets to watch when a flood event is forecast.
+          </p>
+        ) : (
+          <ul className="space-y-1 text-xs">
+            {floodIncidents.map((incident) => (
+              <li
+                key={incident.id}
+                className="flex flex-wrap items-center gap-2 border-b pb-1 last:border-b-0"
+              >
+                <span className="font-mono">{incident.id}</span>
+                <Badge
+                  variant={
+                    incident.status === 'contained'
+                      ? 'secondary'
+                      : 'destructive'
+                  }
+                >
+                  {incident.status}
+                </Badge>
+                {incident.severity === undefined ? null : (
+                  <Badge variant="outline">severity {incident.severity}</Badge>
+                )}
+                <span className={`ml-auto tabular-nums ${MUTED}`}>
+                  deadline day {incident.deadlineDay} ·{' '}
+                  {money(incident.lossPerDayCents)}/day at risk
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="space-y-1">
+          <h4 className={HEADING}>Emergency actions</h4>
+          {emergencyActions.length === 0 ? (
+            <p className={`text-xs ${MUTED}`}>
+              No flood or emergency actions are offered in this turn.
+            </p>
+          ) : (
+            <ul className="space-y-1 text-xs">
+              {emergencyActions.map((action) => (
+                <li key={action.id} className="flex flex-wrap items-center gap-2">
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={!action.available || onOpenAction === undefined}
+                    title={action.reason ?? action.description}
+                    onClick={() => onOpenAction?.(action.id)}
+                  >
+                    {action.label}
+                  </Button>
+                  <span className={MUTED}>{action.description}</span>
+                  {action.available ? null : (
+                    <span className="text-warning">
+                      {action.reason ?? 'unavailable'}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <p className={`text-[11px] ${MUTED}`}>
+          Flood risk level, water level and return period are not published by
+          the engine; this card shows only the rain, incidents, protection and
+          actions it does publish.
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
 function numberValue(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value)
     ? value
@@ -831,6 +978,14 @@ export function SecurityDesk({
           machines={context.machines}
           structures={context.desks?.infrastructure?.structures}
           assets={context.desks?.infrastructure?.assets}
+          onOpenAction={open}
+        />
+
+        <FloodWatchCard
+          incidents={context.desks?.incidents}
+          floodProtected={context.desks?.floodProtected}
+          weatherDays={context.weather.days}
+          actions={actions}
           onOpenAction={open}
         />
 

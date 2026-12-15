@@ -4,109 +4,114 @@
 
 ## Verdict
 
-Partially supported - `--profile` now compares strictly, prints the baseline identity and per-label p50/p95/baseline/limit/delta rows, and exits nonzero on a p95 breach, but the dashboard still has no Performance card, budget table, baseline panel, probe, wiring panel, calibration row or finding workflow, and release still does not run `--profile`.
+Not supported - the performance budgets, committed baseline, p95 comparison and profile gate exist in validity code and feed the collection's `publishable` (`performance.ts:31-55,705-857`, `validity-gates.ts:677-693`), but the dashboard has no performance surface at all: no budget table, baseline panel, breach probe or wiring row, and the release evidence list does not even name performance as not published (`release-evidence.ts:19-129`).
 
 ## What the prompt asks for
 
 - See every labelled budget and the committed baseline it is compared against.
-- Exercise every label; no budget label may be skipped silently.
+- Exercise every label; no label may be skipped silently.
 - Check each sample: warmup and median elapsed time against the budget, with a clear pass state.
-- Compare p95 against the committed baseline tolerance, not only the median.
-- Inflate one p95 in a labelled probe and see the comparison report a failure.
-- Turn calibration band dispositions into a publish decision, not a report line.
-- Wire a performance or calibration failure into the validity report or the release workflow.
-- Label an advisory profile as advisory instead of showing it as a pass.
-- Show "no baseline" and "not exercised" honestly, never as within budget or a green tick.
-- Attach a finding to the run when the profile or wiring is not gated.
+- Compare the tail: p95 against the committed baseline tolerance, not only the median.
+- Probe a breach: inflate one p95 past tolerance and see the comparison report a failure.
+- Gate calibration: band dispositions become a publish decision, not a report line.
+- Wire the release: a performance or calibration failure is part of the validity report or the release workflow.
+- Know if it is advisory: a profile with no gate is labelled, not shown as a pass.
+- Surfaces: the Integrity desk's Performance card, the run report's Performance section and the performance entry on the release panel; brief Manual forms; brief AI job detail with samples, baseline deltas and whether the result reached a gate.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Budget table: label, budget, warmup, median, p95, tolerance, state | no | no | no | `performanceBaselineRows` emits label, p50, p95, baseline, limit, delta and state (`src/farmbench/validity/performance.ts:692-723`); no component imports it |
-| Baseline panel: id, version, per-label p95, delta | no | no | no | Artifact carries baseline identity `local-reference-v1` x3 (`scripts/validity-gates.ts:312-316`) and rows (`:318`); `PERFORMANCE_BASELINE` is defined at `performance.ts:592-605`; no route projects it |
-| Every label exercised, none skipped silently | no | no | no | `--profile` lists expected/present/missing (`validity-gates.ts:284-307`); strict comparison fails an unbudgeted label (`performance.ts:666-669`) |
-| Warmup checked per label | no | no | no | Warmups run but their timings are discarded (`performance.ts:283-285`); the profile stores only counts (`:238-239`); `PerformanceBaselineRow` has no warmup field (`:680-689`) |
-| Median shown beside p95 | no | no | no | `p50Ms` exists in the sample (`performance.ts:215`) and the row (`:682`); nothing renders it |
-| p95 above tolerance reported as failure | no | no | no | `comparison.failures` names label and limit (`performance.ts:644-646`); `--profile` includes it in `pass` (`validity-gates.ts:321`) and exits nonzero (`:329`) |
-| Breach probe: inflate one p95 | no | no | no | The comparison is a pure function over a profile (`performance.ts:623-677`); no probe control or route exists |
-| Calibration disposition is a publish decision | no | no | no | `calibrationAcceptanceGate` (`src/farmbench/validity/calibration.ts:1414`) is printed by `scripts/calibration-report.ts:1310` and exits nonzero (`:1442-1446`); V8 `evaluateCalibration` (`gates.ts:906-927`); no UI shows either |
-| Wiring panel naming each consumer | no | no | no | Release runs calibration-report and `--collect` but no `--profile` (`scripts/release.ts:129-157`); no surface reports the wiring |
-| Advisory profile labelled as advisory | no | no | no | The standalone `--profile` artifact is consumed by no release step (`release.ts:118-189`); no UI distinguishes a profile from a gate |
-| "No baseline" state | no | no | no | Rows carry `state: 'no-baseline'` (`performance.ts:698-708`); `--collect` still skips such labels (`:638-642`, `validity-gates.ts:671`) |
-| "Not exercised" state | no | no | no | Missing labels appear only in `labelCoverage.missing` (`validity-gates.ts:302-307`); the row state union has no not-exercised member (`performance.ts:688`) |
-| Finding workflow | no | no | no | No validity finding action exists in the dashboard |
+| Performance card with budget states and wiring | no | no | no | No performance projection exists in `protocol.ts` or any route; the release evidence list omits performance entirely (`release-evidence.ts:19-129`) |
+| Budget table per label with warmup, median, p95 and budget | no | no | no | `PerformanceSample` carries p50, p95, min, max and samples (`performance.ts:218-234`), but there is no per-label warmup time - warmup is a profile-level sample count (`performance.ts:236-260,513-518`) |
+| Baseline panel with id, version and per-label p95 | no | no | no | One committed baseline exists (`performance.ts:705-718`); no route serves it |
+| Breach probe | no | no | no | No probe concept in client or server |
+| Calibration gate row with accept/reject disposition | no | no | no | V8 is a `not-evaluated` gate row (`release-panel.tsx:204-206`); band results and the acceptance gate are CLI JSON only (`calibration.ts:1413-1470`; `scripts/calibration-report.ts:1291-1374`) |
+| Release denial by performance or calibration | no | no | partial | The collection's `publishable` includes performance parity (`validity-gates.ts:677-693`), and the workflow can end `blockedBy: 'release-evidence'` (`release.ts:303-312`), but no denial names performance or calibration |
+| Advisory profile labelled, not shown as a pass | no | no | no | Nothing is shown, so nothing is labelled |
+| "Not exercised" state rather than a zero or a tick | no | no | no | The state exists only in the CLI profile output (`validity-gates.ts:286-311`) |
+| Receipt of the comparison or attempt | no | no | no | No receipt surface |
+| File a finding from a label or wiring | partial | no | no | The Integrity desk findings card is generic (`integrity-desk.tsx:1154-1225`) with no performance input |
 
-Legend: yes = the surface supports it today; partial = an adjacent element exists but does not do the job; no = nothing in the dashboard does it. Guided Farm = the game screen and Farm Office desks; Manual = the action and wizard forms; AI cockpit = Runs, Run detail and Jobs.
+Legend: yes = fully served; partial = some published data or a generic surface exists; no = no player-facing affordance.
 
 ## Gaps
 
-- No frontend or route reads the performance machinery. Only `scripts/validity-gates.ts:38-45` imports `runPerformanceProfile`, `performanceBaselineRows` and the comparisons; the run report builds validity from manifest/archive/ranking/outcome/provenance only (`src/_elysia/app/src/validity-summary.ts:141-147`, `routes/runs.ts:588-609`).
-- Two unrelated budget systems exist with no unified view: `PERFORMANCE_BUDGETS` (tick 50 ms, observation 25 ms, ...) at `performance.ts:34-49`, and the profile baseline `expectedP95Ms` x3 at `:592-605`. The profile rows' "budget" is only the derived limit (`:710`), because the budget labels do not match the profile labels.
-- `--collect` still uses the non-strict comparison (`validity-gates.ts:670-671`), so a label missing from the baseline silently passes in the release evidence path (`performance.ts:638-642`) while `--profile` now fails it. The two commands disagree about the same profile.
-- Release never runs `--profile` (`release.ts:118-189`): the new baseline identity and per-label rows never reach a release decision; only `--collect`'s parity comparison is folded into `publishable` (`validity-gates.ts:677-678`).
-- Warmup elapsed time is not recorded at all: `measureProfile` runs warmups then discards their timings (`performance.ts:283-285`), and the profile keeps only `warmupSamples`/`timedSamples` counts (`:238-239`), so the prompt's warmup-vs-budget column cannot be filled from the artifact.
-- Failure strings name the p95 and the limit but not the baseline value (`performance.ts:645`, `:673`); the baseline is only in the row's `baselineP95Ms`/`deltaMs` (`:715-717`), which no surface prints.
-- Calibration acceptance is buried in JSON (`calibration-report.ts:1408-1441`); the bands that drove the disposition are not named in the V8 evidence string, which lists only failing metric ids (`gates.ts:917-925`).
-- There is no per-label "not exercised" row state: `PerformanceBaselineRow` is within/exceeded/no-baseline only (`performance.ts:688`), and absence is a separate `labelCoverage.missing` list (`validity-gates.ts:302-307`).
-- The contract test covers within/exceeded/no-baseline rows and the strict no-baseline failure (`tests/unit/zz-todo-v3-contracts.test.ts:260-323`), but it cannot run here because `fast-check` is missing from `node_modules` (imported at `:7`) - an environment gap, not a UI surface.
-- No probe, wiring panel, advisory label, calibration row or finding exists anywhere in the dashboard, including the Integrity desk (`src/_astro/src/components/game/integrity-desk.tsx:250-738`) and the run Evidence card (`src/_astro/src/components/play/evidence-card.tsx:72-124`).
+- No dashboard performance surface, and no not-published entry either: the release panel is silent about performance (`release-evidence.ts:19-129`), while it does name V5 realism parity's p95 budget cases (`release-evidence.ts:48-54`).
+- The path that gates release uses the non-strict comparison (`comparePerformanceProfile`, `validity-gates.ts:678`), which silently skips a label missing from the baseline (`performance.ts:736-762`, the `continue` at 755). The strict comparison that fails it (`performance.ts:764-789`) is used only by the profile command (`validity-gates.ts:282`).
+- A required label entirely absent from the profile is not checked in the collection path; the missing-label check exists only in the profile command (`validity-gates.ts:286-295`), and `REQUIRED_PROFILE_LABELS` is exported but never used (`performance.ts:720-731`).
+- `performanceProfileGate` exists but has no caller outside its own file (`performance.ts:838-857`).
+- Performance reaches the collection's `publishable` (`validity-gates.ts:685`), but `evaluatePublicationGate` never consumes it (`publish-gate.ts:47-127`); the workflow catches it only at the end through the collection artifact, and the block reason is the generic `release-evidence` (`release.ts:303-312`).
+- Warmup is a count, not a measured time (see table): the prompt's "warmup and median against the budget" cannot be shown per label today.
+- The budget suite has six labels (`performance.ts:39-55`) while the profile baseline has seven (`performance.ts:705-731`), so a budget and a baseline tolerance can disagree with nothing naming the difference.
+- Calibration dispositions reach V8 only through `--calibration-evidence` (`validity-gates.ts:609-618`); the acceptance registry, deviation reviews and reconciliation (`calibration.ts:1413-1470,1485-1600,1634-1659`) are JSON-only, so a calibration decision can live only in a report - the exact finding the prompt warns about.
+- The only calibration decision visible in the dashboard is the catalog provenance tag "decision accept (band, until date)" (`catalog-provenance.ts:114-118`; `evidence-card.tsx:379-386`) - a surprising home for it.
+- No probe, restore, baseline picker, or receipt.
 
 ## Proposed UX
 
-- **Integrity desk -> Performance tab, Performance card:** "7 budgets - 6 within, 1 exceeded" plus a wiring chip (Gated / Advisory / Not wired), a baseline chip (`local-reference-v1`, x3) and a link to the table. Never a green summary that hides a breach.
-- **Budget table:** one row per label with warmup, p50, p95, baseline p95, limit, delta and a state chip (Within / Exceeded / No baseline / Not exercised) using icon + text. Times in ms with tabular figures; the table is the accessible alternative to any chart.
-- **Baseline panel:** baseline id and version, tolerance multiplier, each label's expected p95 and this run's delta (`p95 - baseline`, as `performanceBaselineRows` computes at `performance.ts:717`). A label with no expected value reads "no baseline - cannot compare", never within budget.
-- **Breach probe card:** pick a label, inflate its p95 on a copy, show both values, the expectation ("the comparison reports a failure") and what a pass would mean ("a finding"), with Restore in a banner.
-- **Calibration gate row:** the accept/reject disposition with the bands that drove it, and "publish decision" or "report only" as its wiring state.
-- **Wiring panel:** one row per consumer - `--profile`, `--collect`, calibration report, release workflow - each "runs" or "does not run", with the release gap in amber.
+One Performance card in the run detail Report tab, below the Release panel, collapsed by default behind "Performance evidence", with progressive disclosure.
+
+- **Header strip:** a verdict chip (`within budget` / `exceeded` / `not compared` / `advisory only`), a baseline chip (`local-reference-v1 · committed 2026-…`), and a wiring chip that states the truth: `counts as a gate` or `profile only - does not gate`.
+- **Budget table:** one row per label - plain label name, budget in ms, warmup (`2 samples` at the profile level or `not measured per label`), median ms, p95 ms, baseline tolerance ms, delta ms, and a state word (`within` / `exceeded` / `no baseline` / `not exercised`). "Not exercised" and "no baseline" rows are pinned to the top and counted in the summary sentence.
+- **Baseline panel:** the committed baseline's id, version and date, its p95 per label and this run's delta, with a picker by version and date rather than file path.
+- **Breach probe drawer** (labelled test): preselects the inspected label, the stepper's minimum is the tolerance and its default is the current p95 plus one step, both values always side by side, the expectation ("comparison fails") and the observed verdict kept on the card. `Restore` returns the real samples.
+- **Calibration row:** the accept/reject disposition, the bands that drove it, accepted and rejected counts, registry blockers, and a per-deviation chip `accepted until <date>` beside `within band` so a waiver never looks like a pass.
+- **Wiring panel:** each consumer path separately - validity collection, publish gate, release workflow - with the words `consumes` or `does not consume`.
+- **Receipt:** after a comparison or a release attempt the card keeps the per-label failure list, the baseline version and the calibration disposition, until dismissed.
 - **Empty state:** "No performance profile for this run. Run the suite on a seed-1 season."
-- Primary flow: (1) notice the card; (2) open a label and read warmup, median, p95, baseline and limit; (3) run the suite and confirm every label was exercised; (4) compare p95 against the baseline; (5) inflate one p95 and read the reported failure; (6) check the calibration gate and wiring; (7) restore and file a finding if the profile was advisory.
+
+Primary flow: Runs -> finished run -> Report -> Performance evidence -> scan the pinned rows -> open one label -> read warmup, median, p95 and tolerance -> Probe -> inflate -> read the failure -> Restore -> check the calibration row -> read the wiring chips -> attempt release -> read whether performance was named.
 
 ## Data and server needs
 
-- Add `GET /api/validity/performance` returning `{ budgets: { label, warmupMs?, p50Ms, p95Ms, baselineP95Ms, limitMs, deltaMs, state }[], baseline: { id, version, toleranceMultiplier }, comparison: { pass, failures }, calibration: { disposition, bands, publishDecision }, wiring: { profile, collection, calibrationReport, release }, profileHash }`, projected from `runPerformanceProfile`, `performanceBaselineRows` and `calibrationAcceptanceGate`.
-- Record per-label warmup elapsed time in `measureProfile`/`PerformanceSample` so the warmup column is measured, not blank (`performance.ts:283-285`).
-- Use `comparePerformanceProfileStrict` in `--collect` as well (`validity-gates.ts:671`) so "no baseline" cannot pass the release evidence path.
-- Add `POST /api/validity/performance/probe` and `DELETE .../probe` for p95 inflation on a server-side copy; the real profile is never edited.
-- Extend `ValiditySummaryView` (`src/_elysia/app/src/protocol.ts:256-260`) with a performance/calibration row carrying the state and the failing label, or add a dedicated release entry.
-- Findings post as inbox entries carrying the label, p95 and baseline; no seeds or machine details reach the client.
+- Add a `performance` section to `ValiditySummaryView` (`protocol.ts:412-419`) with per-label rows (budget, warmup, median, p95, baseline, limit, delta, state), the baseline identity, the comparison verdict, the parity verdict and the calibration disposition.
+- Serve the profile and comparison from `dist/validity-evidence-collection.json` (`validity-gates.ts:676-692`) through a runs route; do not run the suite in the request path.
+- Serve calibration acceptance evidence from `dist/calibration-evidence.json` (`release.ts:16,130-139`) or extend the calibration report route with `acceptance`, `acceptanceGate`, `accepted` and `rejected` (`scripts/calibration-report.ts:1372-1429`).
+- Add performance entries to `NOT_PUBLISHED_RELEASE_EVIDENCE` (`release-evidence.ts:19-129`) until the data is served, so the release panel is honest in the meantime.
+- Make the gating comparison strict and check every `REQUIRED_PROFILE_LABELS` entry (`performance.ts:720-789`), or label the non-strict result explicitly as partial.
+- Have `evaluatePublicationGate` consume the performance and calibration verdicts so a denial can name them (`publish-gate.ts:47-127`).
+- A probe endpoint, restricted to practice runs, that inflates a value without editing a committed baseline.
 
 ## Accessibility
 
-- Keyboard path through the budget table and probe dialog; focus returns to the originating label after restore.
-- Within, exceeded, no-baseline and not-exercised states use icon + text, never color alone (the existing badge pattern in `evidence-card.tsx:106-108` is the model).
-- Times are milliseconds with tabular figures, matching the existing `tabular-nums` tables (`integrity-desk.tsx:405`, `:493`); the table is the accessible alternative to any chart.
-- Reduced motion: no animated bars - the numbers and states change directly.
-- "p95", "median", "warmup", "baseline", "budget" and "tolerance" get first-use tooltips.
+- Keyboard path through the budget table, the calibration row and the probe drawer; focus returns to the originating label on close.
+- Within, exceeded, no-baseline and not-exercised states use icon plus text, never colour alone.
+- Times are milliseconds with tabular figures; the table is the accessible alternative to any chart.
+- Reduced motion: no animated bars; the numbers and states change directly.
+- Tooltips on first use for "p95", "median", "warmup", "baseline" and "budget".
+- At 360 px the budget table becomes one card per label (median, p95, budget) with no horizontal scroll, and the probe stepper buttons are 44 px.
+- Axe clean with the probe drawer open; headers read "p95 (tail)", "median" and "budget (ms)" so the accessible name is more than "p95".
 
 ## Player mental model and learnability
 
 - **Prerequisites:** a budget is a ceiling, a baseline is a committed reference, p95 is a tail measure, and a gate is different from a profile.
-- **Likely misconception:** "The profile prints and looks fine, so release is gated." The `--profile` command now fails on a breach, but release still never runs it (`release.ts:118-189`), so the artifact remains advisory in practice.
+- **Likely misconception:** "The profile looks fine, so the release is gated." A profile is advisory unless a gate consumes it.
 - **First success:** inflate one p95 and see the baseline comparison fail.
 - **Teaching order:** budget -> measured samples -> baseline -> p95 -> breach -> gate wiring.
 - **Safe practice:** inflation is a labelled test on a copy; restore is one action.
 
 ## Usability risks
 
-- **A green summary hides an unexercised label** - prevention: every label has a row and a "not exercised" state; recovery: run the suite again.
-- **A profile is mistaken for a gate** - prevention: the wiring panel names each consumer, and the card chip says Advisory when release does not run `--profile`; recovery: file a finding.
-- **p95 is misread as the median** - prevention: separate p50 and p95 columns with plain-language headers; recovery: open the label's samples.
-- **A missing baseline is read as a pass** - prevention: a distinct "no baseline" state and the strict comparison in every gate view; recovery: file a baseline gap.
+- **A green summary hides an unexercised label** - prevention: every label has a row and a "not exercised" state, pinned and counted; recovery: run the suite again.
+- **A profile is mistaken for a gate** - prevention: the wiring panel names each consumer; recovery: file a finding.
+- **p95 is misread as the median** - prevention: separate columns with plain-language headers; recovery: open the label's samples.
+- **A missing baseline is read as a pass** - prevention: a distinct "no baseline" state; recovery: file a baseline gap. Today the non-strict comparison literally skips it (`performance.ts:755`).
+- **A "not exercised" row sits below the fold and is missed** - prevention: not-exercised rows are pinned to the top and counted in the summary; recovery: rerun the suite from the row.
+- **The probe value is clamped back to tolerance and never breaches** - prevention: the probe explicitly allows a value above tolerance and displays both; recovery: if the comparison still passes, file a finding.
 
 ## Emotional experience and pacing
 
 - **Before:** skepticism - a fast-looking profile is easy to like and easy to over-trust.
-- **During:** diligence, with a mechanic's satisfaction as each label is checked against its budget.
+- **During:** diligence with a mechanic's satisfaction as each label is checked against its budget.
 - **After:** confidence when the breach path is wired; concern when the profile was only filed.
 - **Peak and ending:** the peak is an inflated p95 actually blocking a release; the ending is a gated performance result or a filed finding.
 
 ## Juice and feedback moments
 
 - **A budget is within tolerance** (level 1): the row settles with its numbers; reduced motion: instant settle; sound: none.
-- **A breach is reported** (level 2): a calm amber card with the label, p95 and baseline; reduced motion: static card; sound: one low note, opt-in.
-- **Release accepted with performance gated** (level 3): a static stamp with the baseline version; reduced motion: same; sound: quiet completion, opt-in.
+- **A breach is reported** (level 2): a calm amber card with the label and both values; reduced motion: static card; sound: one low note, opt-in.
+- **Release accepted with performance gated** (level 3 at a milestone; level 1 in the evidence view): a static stamp with the baseline version; reduced motion: same; sound: quiet completion, opt-in.
 
 ## Open questions
 
@@ -121,31 +126,19 @@ Legend: yes = the surface supports it today; partial = an adjacent element exist
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and can be inspected.
 - [ ] Every budget label shows warmup, median, p95 and its budget or a "not exercised" state.
-- [x] A p95 above the committed tolerance is reported as a failure and the command that produced it exits nonzero - satisfied by `--profile` only (`validity-gates.ts:321`, `:329`), with no UI.
-- [ ] A missing baseline shows "no baseline", never pass - the row state exists (`performance.ts:698-708`), but `--collect` still skips it (`:638-642`).
-- [ ] A performance or calibration failure is wired into release, or its absence is shown as a finding.
+- [ ] A p95 above the committed tolerance is reported as a failure.
+- [ ] A missing baseline shows "no baseline", never pass - including in the path that gates release.
+- [ ] A performance or calibration failure is wired into release and named in the denial, or its absence is shown as a finding.
 - [ ] An advisory profile is labelled and never shown as a passing gate.
+- [ ] No raw label id or baseline path appears without a plain name and a unit.
+- [ ] Every time is in milliseconds, bounded, and shown with its budget or a "not exercised" state.
+- [ ] The breach probe preselects the inspected label, cannot silently clamp, and the card keeps both values.
+- [ ] At 360 px there is no horizontal overflow, targets are 44 px, and axe is clean with the probe open.
+- [ ] A test inflates a p95 past tolerance and asserts the comparison reports a failure.
+- [ ] A test removes one required label from the profile and asserts the gating path fails rather than skipping it.
 
 ## Core dependencies (out of scope)
 
-- Performance budgets, the committed baseline and the profile comparison are validity authority.
-- Calibration band acceptance is validity authority.
-- The release gate consumes the performance and calibration verdicts; the UI displays them.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
-- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
-- **Still open:**
-  - No frontend or route reads the performance machinery. Only `scripts/validity-gates.ts:38-45` imports `runPerformanceProfile`, `performanceBaselineRows` and the comparisons; the run report builds validity from manifest/archive/ranking/outcome/provenance only (`src/_elysia/app/src/validity-summary.ts:141-147`, `routes/runs.ts:588-609`).
-  - Two unrelated budget systems exist with no unified view: `PERFORMANCE_BUDGETS` (tick 50 ms, observation 25 ms, ...) at `performance.ts:34-49`, and the profile baseline `expectedP95Ms` x3 at `:592-605`. The profile rows' "budget" is only the derived limit (`:710`), because the budget labels do not match the profile labels.
-  - `--collect` still uses the non-strict comparison (`validity-gates.ts:670-671`), so a label missing from the baseline silently passes in the release evidence path (`performance.ts:638-642`) while `--profile` now fails it. The two commands disagree about the same profile.
-  - Release never runs `--profile` (`release.ts:118-189`): the new baseline identity and per-label rows never reach a release decision; only `--collect`'s parity comparison is folded into `publishable` (`validity-gates.ts:677-678`).
-  - Warmup elapsed time is not recorded at all: `measureProfile` runs warmups then discards their timings (`performance.ts:283-285`), and the profile keeps only `warmupSamples`/`timedSamples` counts (`:238-239`), so the prompt's warmup-vs-budget column cannot be filled from the artifact.
-  - Failure strings name the p95 and the limit but not the baseline value (`performance.ts:645`, `:673`); the baseline is only in the row's `baselineP95Ms`/`deltaMs` (`:715-717`), which no surface prints.
-  - Calibration acceptance is buried in JSON (`calibration-report.ts:1408-1441`); the bands that drove the disposition are not named in the V8 evidence string, which lists only failing metric ids (`gates.ts:917-925`).
-  - There is no per-label "not exercised" row state: `PerformanceBaselineRow` is within/exceeded/no-baseline only (`performance.ts:688`), and absence is a separate `labelCoverage.missing` list (`validity-gates.ts:302-307`).
-  - The contract test covers within/exceeded/no-baseline rows and the strict no-baseline failure (`tests/unit/zz-todo-v3-contracts.test.ts:260-323`), but it cannot run here because `fast-check` is missing from `node_modules` (imported at `:7`) - an environment gap, not a UI surface.
-  - No probe, wiring panel, advisory label, calibration row or finding exists anywhere in the dashboard, including the Integrity desk (`src/_astro/src/components/game/integrity-desk.tsx:250-738`) and the run Evidence card (`src/_astro/src/components/play/evidence-card.tsx:72-124`).
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.
+- Performance budgets, the committed baseline and the profile comparison are validity authority (`performance.ts:31-55,705-857`).
+- Calibration band acceptance, the blocker registry and deviation reviews are validity authority (`calibration.ts:1413-1700`).
+- The release gate consumes the performance and calibration verdicts (`publish-gate.ts:47-127`; `release.ts:303-312`); the UI displays them.

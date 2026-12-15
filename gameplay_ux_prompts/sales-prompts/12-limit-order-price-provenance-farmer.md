@@ -42,6 +42,10 @@ The student feels like a disciplined marketer: they name their price, leave the 
 | Inspect a price | Any price → Source badge | none | Source name, as-of day, provisional flag |
 | Read order history | Records → Markets → Orders | filter | Every order and state change |
 
+- **Order ticket:** lot is a picker, quantity is bounded by the lot and unit-labelled, the limit or stop price is a bounded number defaulted to the current close with a stepper and the gap in percent, and expiry is a day picker of open market days defaulted to 30 days out.
+- **Stop order:** the trigger price is bounded and the ticket shows "triggers at $X, then sells at market - the fill price can differ", so a stop is never drawn as a guaranteed price.
+- **Edit an order:** the form opens prefilled from the working order, with a "price updated" line when the market moved since it was placed, and asks again before saving.
+
 ## Screens and panels
 
 - **Order ticket.** Side, quantity, limit or stop price, expiry, current price, gap, estimated net at target, and a plain "this order does not reserve a buyer" note.
@@ -58,6 +62,8 @@ The student feels like a disciplined marketer: they name their price, leave the 
 - A fill always creates a settlement ticket; if settlement is not available, the order cannot show as filled.
 - A provisional price is never presented as an executed price; it carries the word "estimate" wherever it appears.
 - If the market has no fill mechanism, the orders panel says "orders are recorded but not filled in this run" instead of leaving a mysterious working order forever.
+- In-dialog receipt after placing or editing: side, quantity, target, expiry and the source of the current price, with the "if it never fills" outcome repeated, plus `Do another`; the Orders panel gains the row on the same screen.
+- Deal before commitment: the ticket shows current price with its source badge, the gap to target, the estimated net at target and the no-buyer-reserved note together - a fill notice later must quote the same source it previewed.
 
 ## Progression and unlocks
 
@@ -88,6 +94,8 @@ The student feels like a disciplined marketer: they name their price, leave the 
 - Prices show units and the source in the same line.
 - Notifications are also available as a static Inbox list; no information lives only in a toast.
 - Reduced motion disables the fill flash.
+- Keyboard path: lot card → order ticket → price and expiry → Review → receipt, with the orders table row actions reachable by Enter and Escape closing the source drawer with focus returning to the badge.
+- At 360 px the orders table becomes a labelled card per order and the source drawer a bottom sheet with no horizontal overflow, steppers keep 44 px targets, and axe is clean for serious/critical; status chips are read as words, not only shape.
 
 ## Player mental model and learnability
 
@@ -102,6 +110,9 @@ The student feels like a disciplined marketer: they name their price, leave the 
 - **Confusing a working order with a completed sale** - prevention: the status chip uses words and the lot stays in inventory until a fill ticket exists; recovery: the order history shows every state change with a reason.
 - **Treating a provisional price as executed** - prevention: the badge says "provisional estimate" wherever the price appears; recovery: the source drawer names the register and the as-of day.
 - **Leaving an order stranded past expiry** - prevention: expiry is visible and warned; recovery: extend, reprice or cancel from the orders panel.
+- **A price with no source read as authoritative** - prevention: every price carries a badge, and a missing register entry says "source unknown - treat as estimate" instead of nothing; recovery: the drawer names the register and as-of day, or says it cannot.
+- **A stop order read as a guaranteed fill price** - prevention: the ticket says the stop triggers a market sale and the fill can differ, with slippage shown as an estimate; recovery: the fill receipt shows the executed price beside the trigger.
+- **A working order mistaken for a sale with the lot already gone** - prevention: the lot stays in Holdings with a "working order" chip until a fill ticket exists, and the orders panel says no buyer is reserved; recovery: the history shows each state change with its reason.
 
 ## Emotional experience and pacing
 
@@ -133,6 +144,11 @@ The student feels like a disciplined marketer: they name their price, leave the 
 - [ ] A fill produces a real settlement ticket with itemized fees and net.
 - [ ] If fills are not implemented, the UI says so and never shows a fake fill.
 - [ ] The same seed produces the same closes and the same fill outcomes.
+- [ ] No raw tool name, JSON, register id or lot id appears on the ticket or orders panel; each price reads with its source name and as-of day.
+- [ ] The ticket shows the current price with its source, the gap, the estimated net and the "if it never fills" outcome before commitment.
+- [ ] Quantity, target price and expiry are bounded, unit-labelled and defaulted, and a stop order states that its fill price can differ from the trigger.
+- [ ] A fill ends in an in-dialog receipt linked to the full settlement ticket, and a working order never removes the lot from Holdings.
+- [ ] At 360 px the orders panel and source drawer have no horizontal overflow and axe is clean for serious/critical.
 
 ## Core dependencies (out of scope)
 

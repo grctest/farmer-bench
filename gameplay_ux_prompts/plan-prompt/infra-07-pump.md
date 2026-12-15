@@ -40,6 +40,9 @@ On a hot week the pump is the heartbeat of the farm: it moves water to the crops
 | Check stock water | Herd card | Herd | Reports freeze or failure exposure and a heater option |
 | Schedule inspection | Asset card | Day, crew | Queues it |
 
+- Refuel and heater quantities are bounded whole numbers with the unit named (`L`, `hours`), defaulted to a safe amount and clamped at cash on hand.
+- Pump, field, herd, pivot and crew fields are pickers from the farm's own records; a herd option shows its freeze exposure so the choice is legible.
+
 ## Screens and panels
 
 - **Pump card:** id, condition, due day, status, `Serves: Field 2, Field 3, Herd 1`, power state, last inspected.
@@ -59,6 +62,8 @@ On a hot week the pump is the heartbeat of the farm: it moves water to the crops
 - **On repair:** water returns, orders resume, stock water recovers, cost once.
 - **Power outage:** the pump card shows `No power - pump idle` and links to the generator or grid status.
 - **Warnings:** drought window, low condition, overdue, power outage, stock tank low.
+- **In-dialog receipt:** repair keeps pressure before → after, orders resumed and stock-water level on screen; the blocked-order notice stays in the Inbox until dismissed.
+- **Deal visible before commitment:** the repair sheet shows cost, days, condition after and the orders it will unblock above the confirm; refuel shows litres, cost and cash after.
 
 ## Progression and unlocks
 
@@ -89,6 +94,8 @@ On a hot week the pump is the heartbeat of the farm: it moves water to the crops
 - Water service lists are text alternatives to chips.
 - Amounts, depths and volumes carry units.
 - Reduced motion keeps the gauge update instant.
+- At 360 px the pump card and the water service panel stack without horizontal scroll; `Repair`, `Refuel` and `Shed load` keep 44 px targets.
+- Axe is clean (no serious/critical) on the pump card and the blocked-order banner; the gauge's value and word are in its accessible name.
 
 ## Player mental model and learnability
 
@@ -103,6 +110,8 @@ On a hot week the pump is the heartbeat of the farm: it moves water to the crops
 - **Scheduling irrigation without noticing the pump is failed or unpowered** - prevention: the order preview checks the pump and the power state; recovery: the blocked-order banner offers `Repair pump`, `Cancel order` and `Queue`.
 - **Assuming a dispatched order delivered water** - prevention: a post-dispatch blocked notice, emitted once; recovery: the notice links to the pump and pauses the order instead of skipping the day.
 - **Panicking at the pressure gauge** - prevention: `low` and `off` carry a plain sentence, not just a colour; recovery: the card links to repair, or to the generator when power is out.
+- **A missing pressure reading read as `off`** - prevention: `unknown` is a fourth state with `Not published`, distinct from `off`; recovery: the card links to the generator or grid status to disambiguate.
+- **Confirming a repair with no machine assigned** - prevention: `Confirm` is disabled with `No machine assigned` on its face; recovery: `Queue the work order` stays available.
 
 ## Emotional experience and pacing
 
@@ -134,6 +143,11 @@ On a hot week the pump is the heartbeat of the farm: it moves water to the crops
 - [ ] A post-dispatch failure is reported rather than silently delivering no water.
 - [ ] The 110-day inspection clock and condition are visible.
 - [ ] A rejected action changes nothing.
+- [ ] The repair sheet shows cost, days, condition after and the orders it will unblock before confirm.
+- [ ] The blocked-order banner names the pump and the field and offers `Repair pump`, `Cancel order` and `Queue`.
+- [ ] Pressure is a word and a number, with `unknown` distinct from `off`; a missing value is never shown as `off`.
+- [ ] A post-dispatch blocked notice is emitted once and pauses the order instead of skipping the day.
+- [ ] A test names the behaviour: a failed pump pauses an active irrigation order and the repair resumes it.
 
 ## Core dependencies (out of scope)
 

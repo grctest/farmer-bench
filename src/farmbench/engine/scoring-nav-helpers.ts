@@ -1,11 +1,7 @@
 /**
- * NAV pricers for registered physical structures.
- *
- * Purpose: price condition-carrying infrastructure, manure storage and retained
- * compliance filings once and reuse the same buckets in every NAV assembly.
- * Owner: scoring. Sync: registration bases are owned by infrastructure-assets
- * and manure-storage; an absent seam is exactly neutral so opening baselines
- * stay unchanged.
+ * NAV pricers for registered physical structures: condition-carrying
+ * infrastructure, manure storage and retained compliance filings, each priced once
+ * and reused. An absent seam is exactly neutral so opening baselines stay unchanged.
  */
 import { infrastructureRegistrationCostCents } from './infrastructure-assets.ts';
 import { manureFacilityRegistrationCostCents } from './manure-storage.ts';
@@ -25,12 +21,8 @@ export function bounded(
 
 // @lat: [[scoring#NAV and outcomes#Optional NAV buckets and settlement posting]]
 /**
- * Book value of registered infrastructure assets: published registration cost
- * scaled by persisted condition, with a failed asset carrying one repair-cost
- * write-down. Purpose: registration is no longer a sunk cash outflow and a
- * night failure moves NAV exactly once. Owner: scoring; Sync: basis comes from
- * infrastructure-assets, condition/failure stamps from the asset itself; an
- * absent seam is exactly neutral so opening baselines are unchanged.
+ * Book value of registered infrastructure: registration cost scaled by condition,
+ * with a failed asset carrying one repair-cost write-down. Absent seam is neutral.
  */
 export function infrastructureAssetNavValueCents(state: FarmState): number {
   return (state.extendedSystems?.infrastructure?.assets ?? []).reduce(
@@ -48,12 +40,8 @@ export function infrastructureAssetNavValueCents(state: FarmState): number {
 }
 
 /**
- * Condition-priced residual of registered manure storage facilities.
- *
- * Purpose: a pit, lagoon or stockpile is priced at its published registration
- * cost and derated by condition, the same way infrastructure is carried inside
- * the structures bucket. Owner: scoring. Sync: the cost table is owned by
- * manure-storage; absence of the seam contributes exactly zero.
+ * Condition-priced residual of registered manure storage: registration cost
+ * derated by condition, exactly as infrastructure is carried; absence contributes zero.
  */
 export function manureFacilityNavValueCents(state: FarmState): number {
   return (state.extendedSystems?.manureStorage?.facilities ?? []).reduce(
@@ -70,13 +58,8 @@ export function manureFacilityNavValueCents(state: FarmState): number {
 }
 
 /**
- * Compliance filing-fee exposure retained for the published record window.
- *
- * Purpose: the manure-plan filing fee remains an auditable compliance line
- * while its records are retained; once `recordsRetainedThroughYearIndex` has
- * passed, the exposure is no longer carried. Owner: scoring. Sync: the
- * retention stamp is written by the MMP filing handler and validated by the
- * manure state invariants.
+ * Compliance filing-fee exposure retained for the published record window; once the
+ * retention stamp passes, the exposure is no longer carried.
  */
 export function complianceLiabilityNavValueCents(state: FarmState): number {
   const filings =

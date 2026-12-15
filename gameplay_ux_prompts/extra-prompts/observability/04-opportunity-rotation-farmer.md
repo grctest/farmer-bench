@@ -42,6 +42,9 @@ You are the farmer reading the market board at the start of a pivot season. A ne
 | Pursue | Detail sheet | Tool | Starts the matching action with the entity preselected |
 | Show all candidates | Board footer | - | Reveals the full candidate count beside the visible slice |
 
+- Domain and sort are selects (a known set), the sort control states the active order in words, and "show all candidates" is a labelled checkbox - no opportunity is identified by a typed id, and pursuing one opens its tool with the entity preselected.
+- Expected value carries the currency unit and an estimate label, effort and distance carry their units, and the domain filter defaults to "all active domains" rather than an arbitrary first one.
+
 ## Screens and panels
 
 - **Board header:** "8 opportunities from 4 active domains" - the count is the engine's, never a hard-coded doc number.
@@ -59,6 +62,9 @@ You are the farmer reading the market board at the start of a pivot season. A ne
 - **Count mismatch:** if the board's number disagrees with the engine's candidate count, the footer says so instead of picking one.
 - **Never hide:** an active domain with zero visible cards, a fixed slice, an expired card, or an estimate presented as a guarantee.
 - **Trust:** every value on a card can be expanded to its inputs, and the board never shows a count it cannot reconcile.
+
+- **In-dialog receipt:** pursuing an opportunity ends on a receipt - tool run, outcome, value realised vs expected (both labelled), and the board's refreshed count - with the card stamped "taken" in place rather than removed without a trace.
+- **The deal is visible before commitment:** the detail sheet's review shows cost, time, expected return as an estimate, risk, and what the action would make disappear, before the player commits.
 
 ## Progression and unlocks
 
@@ -87,6 +93,11 @@ A pursued opportunity can be queued for the crew like any work order; the card t
 - Reduced motion removes card entry animation; new cards simply appear at the top of their group.
 - Plain language replaces market jargon; "candidate set" is "everything this domain could offer".
 
+- Keyboard path: the board is a grid with arrows between cards, Enter opens the detail, Escape returns to the board with focus on the card, and the sort and filter selects are reachable before the grid.
+- 360 px: cards form a single column with no horizontal overflow; cards and chips meet 44 px; axe is clean for serious/critical issues with the detail sheet open; a card's accessible name includes its visible title, value and tool chip ("Irrigation service - $1,200 estimated - field crew").
+
+- Colour never carries the "new" state alone: the tag is a word plus an icon, and an expired card is greyed with the word "expired" and its day.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows domains can activate during a season and that opportunities are things to pursue.
@@ -101,6 +112,9 @@ A pursued opportunity can be queued for the crew like any work order; the card t
 - **The displayed count is a stale doc number** - prevention: the count is read from the engine and reconciled in the footer; recovery: the mismatch line with both numbers.
 - **A card promises value it cannot deliver** - prevention: expected values are labelled estimates with their inputs; recovery: expand the calculation before committing.
 - **Trust risk: an expired card still looks takeable** - prevention: expiry is shown on every card and enforced in the action; recovery: the nearest open alternative is offered.
+
+- **A card's expected value reads as a promise** - prevention: the estimate tag, the units and the expandable inputs sit on the card; recovery: the detail sheet shows the range and what would change it.
+- **The "show all candidates" toggle hides the true total when off** - prevention: the footer always states visible and hidden counts with the sorting rule; recovery: one click reveals the full list without losing the current sort.
 
 ## Emotional experience and pacing
 
@@ -131,6 +145,10 @@ A pursued opportunity can be queued for the crew like any work order; the card t
 - [ ] The visible list is not a fixed leading slice: sorting and filtering can surface cards from every active domain.
 - [ ] Every opportunity names its enabling tool and its expiry.
 - [ ] Taking an opportunity refreshes the board so the card no longer appears open.
+- [ ] Pursuing a card ends in an in-dialog receipt with the outcome and the refreshed count; the detail sheet shows the full deal before commitment.
+- [ ] Every value is unit-labelled and estimate-marked where projected; domain and sort are selects and the sort order is stated in words.
+- [ ] At 360 px cards are one column with no overflow, targets are 44 px, and axe is clean for serious/critical issues with the detail sheet open.
+- [ ] A test names the rotation: a domain that activates mid-run produces a visible card, and a count mismatch is displayed rather than resolved by picking a number.
 
 ## Core dependencies (out of scope)
 

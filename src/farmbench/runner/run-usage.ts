@@ -24,13 +24,10 @@ export type RunUsage = Static<typeof RunUsageSchema>;
 
 // @lat: [[runner-internals#Runner internals#Results and provenance]]
 /**
- * Normalizes provider usage into the result-card contract.
- *
- * Providers occasionally report a total that is not the sum of the prompt and
- * completion counts. The result schema requires the identity
+ * Normalizes provider usage into the result-card contract. Providers may report
+ * a total that is not the sum of prompt and completion, but the schema requires
  * `total = prompt + completion`, so use that sum rather than discarding an
- * attempt or producing an invalid card. Callers that need to preserve the
- * discrepancy should record it separately in attempt telemetry.
+ * attempt; record any discrepancy separately in attempt telemetry.
  */
 export function normalizeRunUsage(usage: {
   readonly promptTokens: number;

@@ -45,6 +45,9 @@ You are the chemist of the field. You read the soil, subtract the credits the la
 | Harvest | Field card > Harvest | Machine, operator | Settles nutrient export with the crop |
 | Read the balance | Nitrogen desk > Balance | Field or farm | Applied, uptake, export, losses and remaining pools |
 
+- Field, product and manure source are pickers with their pool or stock shown inline; rate is a bounded number in the chosen unit (lb N/ac or kg/ha) defaulted to the band's recommended rate, and acres default to the field's planted acres.
+- The apply form shows current state beside the choice: N pool now, product on hand, cash now -> after the ticket - so a rate is chosen against the field, not a blank.
+
 ## Screens and panels
 
 - **Field N card:** nitrate N versus total N, P, K, pH, lime need, organic matter, last crop, and a history strip of credits earned.
@@ -63,6 +66,8 @@ You are the chemist of the field. You read the soil, subtract the credits the la
 - **Warnings:** fall anhydrous blocked, wet spring loss risk, over-application above the band, nitrate in water, a pending test that invalidates the rate.
 - **Never hide:** which credits were subtracted, that a band is a recommendation, or a loss term that moved the balance.
 - **Always separate:** soil-test nitrate from total N, and reported credits from subtracted ones.
+- **In-dialog receipt:** an application ends on a receipt inside the dialog - product, lb N/ac, acres, inventory consumed, cash, and the band it sits against - staying until dismissed, with "Apply to another field"; the harvest export receipt reuses the same stage.
+- **Deal visible before commitment:** the ticket shows rate against the band, cost, cash before -> after, timing risk and expected uptake beside the confirm button, with the credits and which were subtracted listed above it.
 
 ## Progression and unlocks
 
@@ -96,6 +101,9 @@ You are the chemist of the field. You read the soil, subtract the credits the la
 - The balance table is readable line by line, with a plain "checks / does not check" statement.
 - Reduced motion removes the curve draw; the final point appears.
 - 8th-grade copy; "MRTN", "credit", "immobilization", "denitrification" and "export" are explained on first use.
+- The unit toggle is one keyboard-reachable control that reprints every number, and the application dialog is fully keyboard-operable: Escape closes with a discard guard and focus returns to the field N card.
+- At 360 px the balance table becomes one line per row with its label and value, the credit stack wraps its source chips, and the rate stepper keeps 44 px targets with no horizontal overflow.
+- Axe is clean on the Nitrogen desk and with the application ticket open; low/optimum/high carry words, and field controls are named by field and crop, matching the visible card.
 
 ## Player mental model and learnability
 
@@ -111,6 +119,8 @@ You are the chemist of the field. You read the soil, subtract the credits the la
 - **A credit is double-counted** - prevention: the credit stack shows one source and one subtraction, and a manure credit is compared with the MRTN readout; recovery: the balance shows the double entry.
 - **lb/ac and kg/ha are mixed up** - prevention: one unit system with the unit printed on every number; recovery: a toggle and a conversion tooltip.
 - **Trust risk - the final credited rate is assumed to be the band's midpoint** - prevention: show the builder's final rate when published, otherwise "unavailable"; recovery: the soil report and extension table path.
+- **A missing test reads as zero nitrate** - prevention: a field without a current test shows "no test yet", never 0 ppm; recovery: take a soil test and the pending chip fills in.
+- **A disabled apply hides its timing reason** - prevention: the Apply N button says "blocked - next window in 3 days" on its face with the cause; recovery: the timing card shows the window.
 
 ## Emotional experience and pacing
 
@@ -144,6 +154,11 @@ You are the chemist of the field. You read the soil, subtract the credits the la
 - [ ] Harvest export is capped by the available pools and appears in the balance.
 - [ ] A manure credit is compared with the MRTN readout before stacking.
 - [ ] When guidance or the final credited rate is not published, the UI says "unavailable" instead of guessing.
+- [ ] No raw field, product or tool id is shown on the Nitrogen desk; ids live only in the ticket disclosure.
+- [ ] Rate, acres and product quantity are bounded, unit-labelled (with one unit system at a time) and defaulted from the band and field.
+- [ ] The application ticket shows the band, cost and cash before -> after, and ends on an in-dialog receipt with a repeat action.
+- [ ] The Nitrogen desk is axe-clean, has no horizontal overflow at 360 px, and Escape returns focus to the field N card.
+- [ ] A test names the behaviour: a field without a soil test renders "no test", never a zero nitrate value.
 
 ## Core dependencies (out of scope)
 

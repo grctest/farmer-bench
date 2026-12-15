@@ -1,11 +1,8 @@
-/** Shared benchmark statistics: one median rule for every ranking surface.
- *
- * Odd counts take the middle; even counts take the rounded mean of the two
- * middle values so the value stays integer cents. Driver bands, the
- * leaderboard builder, season medians, and pilot reports must all use these
- * helpers — three divergent implementations previously disagreed on even
- * counts, so driver checks could contradict leaderboard medians on the same
- * sample.
+/**
+ * Shared benchmark statistics: one median rule for every ranking surface. Odd
+ * counts take the middle; even counts take the rounded mean of the two middle
+ * values so the value stays integer cents. Every ranking surface must use these
+ * helpers.
  */
 
 /** Median of a non-empty sample (documented even-count rule, see above). */

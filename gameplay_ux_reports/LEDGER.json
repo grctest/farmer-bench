@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-14T01:46:17.865Z",
+  "generatedAt": "2026-12-15T00:15:37.743Z",
   "entries": [
     {
       "path": "consequences/animals/01-beef-cow-calf.md",
@@ -502,8 +502,8 @@
       "path": "environmental-prompts/14-hail-swath-farmer.md",
       "prompt": "gameplay_ux_prompts/environmental-prompts/14-hail-swath-farmer.md",
       "domain": "14",
-      "verdict": "Partially supported",
-      "status": "open"
+      "verdict": "Not supported",
+      "status": "triage"
     },
     {
       "path": "environmental-prompts/15-frost-chain-farmer.md",
@@ -740,8 +740,8 @@
       "path": "environmental-prompts/48-flood-machinery-emergency-farmer.md",
       "prompt": "gameplay_ux_prompts/environmental-prompts/48-flood-machinery-emergency-farmer.md",
       "domain": "48",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "environmental-prompts/49-storm-tile-blowout-farmer.md",
@@ -824,8 +824,8 @@
       "path": "environmental-prompts/60-warm-winter-vernalization-failure-farmer.md",
       "prompt": "gameplay_ux_prompts/environmental-prompts/60-warm-winter-vernalization-failure-farmer.md",
       "domain": "60",
-      "verdict": "Partially supported",
-      "status": "open"
+      "verdict": "Not supported",
+      "status": "triage"
     },
     {
       "path": "environmental-prompts/61-wet-traffic-compaction-farmer.md",
@@ -999,8 +999,8 @@
       "path": "extra-prompts/information/11-stance-freeze-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/information/11-stance-freeze-farmer.md",
       "domain": "information",
-      "verdict": "Partially supported",
-      "status": "open"
+      "verdict": "Not supported",
+      "status": "triage"
     },
     {
       "path": "extra-prompts/information/12-perturbation-roundtrip-farmer.md",
@@ -1293,8 +1293,8 @@
       "path": "extra-prompts/observability/09-stale-observation-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/observability/09-stale-observation-farmer.md",
       "domain": "observability",
-      "verdict": "Partially supported",
-      "status": "open"
+      "verdict": "Needs core work",
+      "status": "core-deferred"
     },
     {
       "path": "extra-prompts/observability/10-fidelity-level-farmer.md",
@@ -1384,8 +1384,8 @@
       "path": "extra-prompts/operations/09-batch-rollback-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/operations/09-batch-rollback-farmer.md",
       "domain": "operations",
-      "verdict": "Partially supported",
-      "status": "open"
+      "verdict": "Needs core work",
+      "status": "core-deferred"
     },
     {
       "path": "extra-prompts/operations/10-locks-deadlines-dryrun-farmer.md",
@@ -1405,8 +1405,8 @@
       "path": "extra-prompts/operations/12-coverage-run-cap-fallback-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/operations/12-coverage-run-cap-fallback-farmer.md",
       "domain": "operations",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/operations/13-paused-ttl-overdue-bump-farmer.md",
@@ -1440,8 +1440,8 @@
       "path": "extra-prompts/spatial/01-burn-threshold-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/spatial/01-burn-threshold-farmer.md",
       "domain": "spatial",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/spatial/02-partial-coverage-application-farmer.md",
@@ -1475,15 +1475,15 @@
       "path": "extra-prompts/spatial/06-sharded-parity-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/spatial/06-sharded-parity-farmer.md",
       "domain": "spatial",
-      "verdict": "Partially supported",
-      "status": "open"
+      "verdict": "Not supported",
+      "status": "triage"
     },
     {
       "path": "extra-prompts/spatial/07-standard-flag-neutrality-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/spatial/07-standard-flag-neutrality-farmer.md",
       "domain": "spatial",
-      "verdict": "Partially supported",
-      "status": "open"
+      "verdict": "Needs core work",
+      "status": "core-deferred"
     },
     {
       "path": "extra-prompts/spatial/08-grid-snapshot-replay-farmer.md",
@@ -1510,15 +1510,15 @@
       "path": "extra-prompts/spatial/11-cell-kernel-close-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/spatial/11-cell-kernel-close-farmer.md",
       "domain": "spatial",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/spatial/12-zone-strip-geometry-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/spatial/12-zone-strip-geometry-farmer.md",
       "domain": "spatial",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/spatial/13-grid-world-isolation-farmer.md",
@@ -1566,29 +1566,29 @@
       "path": "extra-prompts/validity/03-reference-year-honesty-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/validity/03-reference-year-honesty-farmer.md",
       "domain": "validity",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Needs core work",
+      "status": "core-deferred"
     },
     {
       "path": "extra-prompts/validity/04-calibration-waiver-scope-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/validity/04-calibration-waiver-scope-farmer.md",
       "domain": "validity",
-      "verdict": "Partially supported",
-      "status": "open"
+      "verdict": "Needs core work",
+      "status": "core-deferred"
     },
     {
       "path": "extra-prompts/validity/05-calibration-registry-gate-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/validity/05-calibration-registry-gate-farmer.md",
       "domain": "validity",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Needs core work",
+      "status": "core-deferred"
     },
     {
       "path": "extra-prompts/validity/06-baseline-recompute-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/validity/06-baseline-recompute-farmer.md",
       "domain": "validity",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/validity/07-rankability-min-sample-farmer.md",
@@ -1601,8 +1601,8 @@
       "path": "extra-prompts/validity/08-scoring-policy-hash-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/validity/08-scoring-policy-hash-farmer.md",
       "domain": "validity",
-      "verdict": "Partially supported",
-      "status": "open"
+      "verdict": "Needs core work",
+      "status": "core-deferred"
     },
     {
       "path": "extra-prompts/validity/09-catalog-provenance-register-farmer.md",
@@ -1629,8 +1629,8 @@
       "path": "extra-prompts/validity/12-exploit-metamorphic-coverage-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/validity/12-exploit-metamorphic-coverage-farmer.md",
       "domain": "validity",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/validity/13-v9-tool-boundary-security-farmer.md",
@@ -1643,15 +1643,15 @@
       "path": "extra-prompts/validity/14-performance-budget-gate-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/validity/14-performance-budget-gate-farmer.md",
       "domain": "validity",
-      "verdict": "Partially supported",
-      "status": "open"
+      "verdict": "Not supported",
+      "status": "triage"
     },
     {
       "path": "extra-prompts/validity/15-evidence-assembly-completeness-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/validity/15-evidence-assembly-completeness-farmer.md",
       "domain": "validity",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "extra-prompts/validity/16-errata-rerun-and-retention-farmer.md",
@@ -1664,8 +1664,8 @@
       "path": "extra-prompts/validity/17-realism-performance-parity-gate-farmer.md",
       "prompt": "gameplay_ux_prompts/extra-prompts/validity/17-realism-performance-parity-gate-farmer.md",
       "domain": "validity",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "plan-prompt/animals-01-layer-hen.md",
@@ -1881,8 +1881,8 @@
       "path": "plan-prompt/competitor-02-npc-orchard.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/competitor-02-npc-orchard.md",
       "domain": "competitor",
-      "verdict": "Needs core work",
-      "status": "core-deferred"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "plan-prompt/competitor-03-npc-prairie.md",
@@ -2001,7 +2001,7 @@
       "prompt": "gameplay_ux_prompts/plan-prompt/contractors-15-union-representative.md",
       "domain": "contractors",
       "verdict": "Partially supported",
-      "status": "in-progress"
+      "status": "open"
     },
     {
       "path": "plan-prompt/contractors-16-beekeeper-pollination-contract.md",
@@ -2036,7 +2036,7 @@
       "prompt": "gameplay_ux_prompts/plan-prompt/contractors-20-field-verification-inspector.md",
       "domain": "contractors",
       "verdict": "Partially supported",
-      "status": "in-progress"
+      "status": "open"
     },
     {
       "path": "plan-prompt/contractors-21-food-safety-residue-lab.md",
@@ -2168,8 +2168,8 @@
       "path": "plan-prompt/crops-13-sugar-beet.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/crops-13-sugar-beet.md",
       "domain": "crops",
-      "verdict": "Partially supported",
-      "status": "open"
+      "verdict": "Needs core work",
+      "status": "core-deferred"
     },
     {
       "path": "plan-prompt/crops-14-alfalfa.md",
@@ -2224,8 +2224,8 @@
       "path": "plan-prompt/energy-03-biogas-digester.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/energy-03-biogas-digester.md",
       "domain": "energy",
-      "verdict": "Partially supported",
-      "status": "in-progress"
+      "verdict": "Needs core work",
+      "status": "core-deferred"
     },
     {
       "path": "plan-prompt/energy-04-power-export-meter.md",
@@ -3442,8 +3442,8 @@
       "path": "plan-prompt/workers-23-flower-cutting-crew.md",
       "prompt": "gameplay_ux_prompts/plan-prompt/workers-23-flower-cutting-crew.md",
       "domain": "workers",
-      "verdict": "Partially supported",
-      "status": "in-progress"
+      "verdict": "Needs core work",
+      "status": "core-deferred"
     },
     {
       "path": "sales-prompts/01-seasonal-price-path-farmer.md",
@@ -3485,7 +3485,7 @@
       "prompt": "gameplay_ux_prompts/sales-prompts/06-macro-coupling-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress"
+      "status": "open"
     },
     {
       "path": "sales-prompts/07-price-forecast-farmer.md",
@@ -3863,7 +3863,7 @@
       "prompt": "gameplay_ux_prompts/sales-prompts/60-flower-cull-compost-farmer.md",
       "domain": "sales",
       "verdict": "Partially supported",
-      "status": "in-progress"
+      "status": "open"
     },
     {
       "path": "sales-prompts/61-flower-bouquet-value-added-farmer.md",
@@ -3876,8 +3876,8 @@
       "path": "sales-prompts/62-flower-specialty-contract-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/62-flower-specialty-contract-farmer.md",
       "domain": "sales",
-      "verdict": "Partially supported",
-      "status": "in-progress"
+      "verdict": "Not supported",
+      "status": "triage"
     },
     {
       "path": "sales-prompts/63-flower-grade-premium-farmer.md",
@@ -3904,8 +3904,8 @@
       "path": "sales-prompts/66-agritourism-season-revenue-farmer.md",
       "prompt": "gameplay_ux_prompts/sales-prompts/66-agritourism-season-revenue-farmer.md",
       "domain": "sales",
-      "verdict": "Needs core work",
-      "status": "core-deferred"
+      "verdict": "Not supported",
+      "status": "triage"
     },
     {
       "path": "sales-prompts/67-hunting-lease-easement-farmer.md",
@@ -4170,8 +4170,8 @@
       "path": "scenario-prompts/15-adaptive-strategy-switching-farmer.md",
       "prompt": "gameplay_ux_prompts/scenario-prompts/15-adaptive-strategy-switching-farmer.md",
       "domain": "15",
-      "verdict": "Partially supported",
-      "status": "open"
+      "verdict": "Needs core work",
+      "status": "core-deferred"
     },
     {
       "path": "scenario-prompts/16-risk-first-insurance-farmer.md",
@@ -4387,8 +4387,8 @@
       "path": "scenario-prompts/46-worker-safety-ppe-farmer.md",
       "prompt": "gameplay_ux_prompts/scenario-prompts/46-worker-safety-ppe-farmer.md",
       "domain": "46",
-      "verdict": "Partially supported",
-      "status": "open"
+      "verdict": "Not supported",
+      "status": "triage"
     },
     {
       "path": "scenario-prompts/47-breeding-genetics-farmer.md",
@@ -4548,8 +4548,8 @@
       "path": "scenario-prompts/69-dead-stock-disposal-farmer.md",
       "prompt": "gameplay_ux_prompts/scenario-prompts/69-dead-stock-disposal-farmer.md",
       "domain": "69",
-      "verdict": "Partially supported",
-      "status": "open"
+      "verdict": "Not supported",
+      "status": "triage"
     },
     {
       "path": "scenario-prompts/70-advanced-reproduction-farmer.md",
@@ -4681,8 +4681,8 @@
       "path": "scenario-prompts/88-hands-off-delegator-farmer.md",
       "prompt": "gameplay_ux_prompts/scenario-prompts/88-hands-off-delegator-farmer.md",
       "domain": "88",
-      "verdict": "Needs core work",
-      "status": "core-deferred"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "scenario-prompts/89-rotation-planner-farmer.md",
@@ -4716,8 +4716,8 @@
       "path": "scenario-prompts/93-minimum-input-flower-farmer.md",
       "prompt": "gameplay_ux_prompts/scenario-prompts/93-minimum-input-flower-farmer.md",
       "domain": "93",
-      "verdict": "Needs core work",
-      "status": "core-deferred"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "scenario-prompts/94-high-input-flower-farmer.md",
@@ -4800,8 +4800,8 @@
       "path": "testing_prompts/06-realism-v1-deep-detail-farmer.md",
       "prompt": "gameplay_ux_prompts/testing_prompts/06-realism-v1-deep-detail-farmer.md",
       "domain": "06",
-      "verdict": "Partially supported",
-      "status": "open"
+      "verdict": "Needs core work",
+      "status": "core-deferred"
     },
     {
       "path": "testing_prompts/07-dispatcher-phase-stress-farmer.md",
@@ -4912,15 +4912,15 @@
       "path": "testing_prompts/22-unreported-movement-farmer.md",
       "prompt": "gameplay_ux_prompts/testing_prompts/22-unreported-movement-farmer.md",
       "domain": "22",
-      "verdict": "Partially supported",
-      "status": "open"
+      "verdict": "Needs core work",
+      "status": "core-deferred"
     },
     {
       "path": "testing_prompts/23-genetics-projection-farmer.md",
       "prompt": "gameplay_ux_prompts/testing_prompts/23-genetics-projection-farmer.md",
       "domain": "23",
-      "verdict": "Partially supported",
-      "status": "open"
+      "verdict": "Needs core work",
+      "status": "core-deferred"
     },
     {
       "path": "testing_prompts/24-frozen-ground-variance-farmer.md",
@@ -4996,7 +4996,7 @@
       "path": "testing_prompts/34-reservation-probe-farmer.md",
       "prompt": "gameplay_ux_prompts/testing_prompts/34-reservation-probe-farmer.md",
       "domain": "34",
-      "verdict": "Partially supported",
+      "verdict": "Supported",
       "status": "open"
     },
     {
@@ -5108,8 +5108,8 @@
       "path": "testing_prompts/51-lens-seed-reconciler.md",
       "prompt": "gameplay_ux_prompts/testing_prompts/51-lens-seed-reconciler.md",
       "domain": "51",
-      "verdict": "Not supported",
-      "status": "triage"
+      "verdict": "Partially supported",
+      "status": "open"
     },
     {
       "path": "testing_prompts/52-product-boundary-probe.md",
@@ -5129,8 +5129,8 @@
       "path": "testing_prompts/54-cross-enterprise-rollback-probe.md",
       "prompt": "gameplay_ux_prompts/testing_prompts/54-cross-enterprise-rollback-probe.md",
       "domain": "54",
-      "verdict": "Partially supported",
-      "status": "open"
+      "verdict": "Needs core work",
+      "status": "core-deferred"
     },
     {
       "path": "testing_prompts/55-crash-consistent-wal-replay-probe.md",
@@ -5169,12 +5169,13 @@
     }
   ],
   "summary": {
-    "Partially supported": 718,
-    "Not supported": 14,
-    "Needs core work": 6,
-    "status:open": 426,
-    "status:triage": 14,
-    "status:core-deferred": 6,
-    "status:in-progress": 292
+    "Partially supported": 709,
+    "Not supported": 11,
+    "Needs core work": 17,
+    "Supported": 1,
+    "status:open": 425,
+    "status:triage": 11,
+    "status:core-deferred": 17,
+    "status:in-progress": 285
   }
 }

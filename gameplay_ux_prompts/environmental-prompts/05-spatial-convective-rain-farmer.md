@@ -40,6 +40,8 @@ You stand on the yard and watch one dark cell walk across the county: it soaks t
 | Test a layout | Diversification planner | Layout choice | Correlated flood and dry risk for spread vs concentrated |
 | Review exposure | Season recap | - | Per-field rain spread, correlated losses, diversification value |
 
+- **Map display controls:** rain unit (mm or inches), distance unit (km or miles) and ring spacing are pickers with the farm's metric defaults, remembered per player; the field list sorts by distance, rain or zone, and keyboard focus follows the field list rather than map position.
+
 ## Screens and panels
 
 - **Farm map:** field pins with names and hectares, zone shading, distance rings at fixed intervals, and a storm overlay with a solid core and a dashed fade edge.
@@ -55,6 +57,8 @@ You stand on the yard and watch one dark cell walk across the county: it soaks t
 - **After commitment:** a journal line such as "Cell 4 crossed the north block: 19 mm at Home, 12 mm at Mill, 2 mm at River. Home and Mill flooded together."
 - **Warnings:** a storm forecast whose footprint covers two or more fields in the same zone, and a dry field inside a wet week - each shown on the map, not just in text.
 - **Never hide:** the distance used for the correlation, the fact that the footprint is an estimate, or which fields shared a cell.
+
+- **In-dialog receipt:** a layout comparison ends with both layouts' risk bars, the correlation scale and distance used, and a plain sentence - "spread hedged flood risk, raised dry risk" - that stays until the player switches layout, instead of a one-off toast.
 
 ## Progression and unlocks
 
@@ -82,6 +86,9 @@ You stand on the yard and watch one dark cell walk across the county: it soaks t
 - Reduced motion: the storm overlay is static per day with an arrow for direction; map pans are instant.
 - The map has a list view with the same data for players who cannot use a spatial view.
 
+- At 360 px the map falls back to the list view by default and the planner's two mini-maps stack vertically with full-width risk bars; pins and layout choices remain 44 px targets.
+- Axe clean with the map and planner open; each pin's accessible name starts with the field name ("Home field, 120 acres, 19 mm"), and the storm overlay's dashed edge is described as "estimated edge" in text.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows weather varies over space and that fields differ in soil and drainage.
@@ -96,6 +103,9 @@ You stand on the yard and watch one dark cell walk across the county: it soaks t
 - **Correlation is read as causation** - prevention: the compare card says "shared weather, distance-decayed", not "one field flooded the other"; recovery: the storm footprint shows the cell.
 - **A field average hides a dry field** - prevention: the exposure panel plots every field; recovery: the gauge card drills into one.
 - **Trust risk:** a correlation number can look precise - prevention: it is labelled an estimate with its scale and the distance it used.
+
+- **A missing gauge read as dry** - prevention: the pin says "no reading yet", never 0 mm; recovery: the gauge card lists the last reading date.
+- **A correlation figure with no scale** - prevention: the chip always names the scale and the distance it used and says "estimate"; recovery: the footprint table shows the per-field mm behind it.
 
 ## Emotional experience and pacing
 
@@ -126,6 +136,12 @@ You stand on the yard and watch one dark cell walk across the county: it soaks t
 - [ ] Two neighbouring fields can be compared and their shared-weather state shown.
 - [ ] The diversification planner compares spread and concentrated layouts with both flood and dry risk.
 - [ ] Any correlation or cell value the engine does not publish shows an unavailable state, not a guess.
+
+- [ ] No raw tool name, JSON or field id appears on the map, gauge card or planner; fields are named with their hectares.
+- [ ] Distance is in km with one decimal, rain in mm, and every correlation is labelled an estimate with its scale.
+- [ ] The planner shows both flood and dry risk for both layouts before the player acts on it, and the comparison persists as a receipt.
+- [ ] A field with no gauge reading shows "no reading", never 0 mm; an unpublished correlation says so.
+- [ ] A test names the behaviour: two neighbouring fields under one cell receive different mm sorted by distance, and the list view matches the map.
 
 ## Core dependencies (out of scope)
 

@@ -40,6 +40,9 @@ Take a batch of chicks from the brooder to market weight in about nine weeks, nu
 | Treat / call vet | Batch > Health tab | Treatment, vet | Costs money, starts a withdrawal that blocks sale |
 | Sell batch | Batch > Sell tab | Buyer (live or processing) | One settlement at graded live weight; this is the only moment value is realized |
 | Spread manure | Holdings > Manure | Field, amount | Returns nutrients within setback and capacity |
+| Compare sell now vs wait | Batch > Sell tab | Days to wait | Shows added feed cost against added weight value, with both sides labelled estimates |
+
+- **Control notes:** head count is a bounded whole number (300-2,500, step 50, default 300) with the per-chick price and running total beside it; pen and buyer are pickers listing the farm's own pens and licensed buyers, never a free-text id; weight and FCR are read-only engine values with units.
 
 ## Screens and panels
 
@@ -57,6 +60,8 @@ Take a batch of chicks from the brooder to market weight in about nine weeks, nu
 - **After commitment:** journal lines for each phase change, weekly weight check-ins, and a prominent final sale line with grade and payout.
 - **Warnings:** heat window incoming, brooder too cold, water empty, wrong-phase ration, withdrawal active, batch past nine weeks with FCR worsening.
 - **A hard rule shown in the UI:** the batch is `live_sale_only`; it must never show a rising daily asset value. Any "worth today" figure is labelled an estimate, not a settled value.
+- **The deal before the button:** the placement and sale dialogs show cash before -> after, the round cost, and the one consequence that matters - the ~nine-week grow-out or the graded live weight - with the sale quote marked "estimate until graded".
+- **Receipt in the dialog:** the sale ends on a receipt with the settlement line (live weight, grade, price per lb), the money lines and "Start the next batch", not a toast.
 
 ## Progression and unlocks
 
@@ -87,6 +92,8 @@ Take a batch of chicks from the brooder to market weight in about nine weeks, nu
 - Weight and FCR use tabular figures with units; "3.5 kg" is never shown as a bare number.
 - The growth chart has a text summary ("day 45: 2.4 kg, on track for day 63").
 - Reduced motion turns off the weight-ticker animation; no flashing on mortality events.
+- At 360 px the phase stepper, growth-chart summary and quote table wrap without horizontal scrolling; steppers and sliders are 44 px tall on touch.
+- Axe is clean for serious/critical issues on the batch screen and the sale dialog; the sale control is named "Sell batch", matching its visible label, not a tool id.
 
 ## Player mental model and learnability
 
@@ -101,6 +108,8 @@ Take a batch of chicks from the brooder to market weight in about nine weeks, nu
 - **Switching ration phase late** - prevention: the phase stepper shows the active phase and its age boundary; recovery: the 7-day transition penalty is previewed and the switch can be deferred.
 - **Selling under withdrawal** - prevention: the Sell tab is disabled with the days remaining shown; recovery: the withdrawal card links to the treatment log.
 - **Reading the sale quote as a promise** - prevention: the quote is labelled an estimate until the graded settlement posts; recovery: the journal places estimate beside actual.
+- **A withheld sale shown as an ordinary disabled button** - prevention: the Sell button carries the withdrawal chip with days remaining and the treatment that caused it; recovery: the chip opens the treatment log with each clock's end time.
+- **A missing weight on a no-check-in day read as 0 kg** - prevention: the header keeps the last observed weight with its date and says "no check-in today"; recovery: a weekly weight entry action is one click away.
 
 ## Emotional experience and pacing
 
@@ -134,6 +143,11 @@ Take a batch of chicks from the brooder to market weight in about nine weeks, nu
 - [ ] The sale quote shows grade, live weight and price per lb, and no control can override them.
 - [ ] Manure from the batch is visible and usable by the farm.
 - [ ] After sale, the next batch can start from the empty state in two clicks.
+- [ ] Every number (head count, kg, FCR, price per lb) is bounded, unit-labelled and defaulted where safe; the sale estimate is marked estimate until the graded settlement posts.
+- [ ] The sale dialog shows cash before -> after and the grade/weight it is based on before the player commits.
+- [ ] Confirming a sale ends on an in-dialog receipt with the settlement line and a "Start next batch" action.
+- [ ] No engine id, JSON or raw tool name appears on the batch screen; pen and buyer are pickers with human labels.
+- [ ] A test would fail if a rising "worth today" figure ever appeared for the live batch or if withdrawal stopped blocking the sale.
 
 ## Core dependencies (out of scope)
 

@@ -45,6 +45,10 @@ You are running a small protected farm: warm beds, transplants waiting for the f
 | Protect from flood | Structure card → Protect | Action | Exposure reduced |
 | Sell structure | Structure card → Sell | Sale type | Proceeds after fees |
 
+- **Control specificity:** setpoints are temperature, humidity, ventilation and irrigation sliders with the safe range drawn on the track and a live cost estimate; Release beneficials is a species picker that keeps invalid species listed and greyed with "does not target the active pest"; Scout records an observation instead of asking for free text.
+- **Bounds, units, defaults:** setpoints default to the current climate and clamp to the published band with the reason shown; each setting shows its energy or water cost with units (kWh, L, $).
+- **Picker over id:** field, beneficial species and structure are chosen by name with the active crop and pest shown beside them; no field or species id is typed.
+
 ## Screens and panels
 
 - **Greenhouse panel:** current climate (temp, humidity, ventilation), setpoint editors with safe ranges, energy/water cost estimate, disease-pressure meter, pest list, and the next action hint.
@@ -62,6 +66,8 @@ You are running a small protected farm: warm beds, transplants waiting for the f
 - **Disease:** reduced grade or quantity at harvest, shown as a concrete number.
 - **Energy/water:** ledger lines for heating, irrigation and labour.
 - **Structure damage:** storm/flood alerts with repair and protection.
+- **In-dialog receipt:** after a night advance or a release the dialog keeps a receipt - night number, climate values, disease factor before/after, pest pressure, energy and water cost - with "Scout again" and "Release another".
+- **The deal is visible before commitment:** the setpoint editor shows the cost and the disease-risk hint for each band before saving, and the release preview names the targeted pest and the expected pressure drop before confirming.
 
 ## Progression and unlocks
 
@@ -95,6 +101,8 @@ You are running a small protected farm: warm beds, transplants waiting for the f
 - Charts have summaries.
 - Reduced motion.
 - Screen-reader labels for the climate panel.
+- At 360 px the greenhouse panel keeps each setpoint, its range and its cost line together with no horizontal overflow; the disease meter keeps a text value and factor.
+- Accessible names match visible content ("Humidity setpoint 82%, safe 60-85%") and axe reports no serious or critical violations with the panel open; slider thumbs, Scout and Release are 44 px targets.
 
 ## Player mental model and learnability
 
@@ -110,6 +118,8 @@ You are running a small protected farm: warm beds, transplants waiting for the f
 - **Releasing a beneficial that does not target the pest** - prevention: the release panel checks the active crop and pest and greys invalid species with a reason; recovery: the message names a valid species.
 - **Confusing the field seam with the structure asset** - prevention: the panel and the structure card use different labels and icons; recovery: the journal groups climate lines by field and damage lines by structure.
 - **Trusting the night line as a forecast** - prevention: label the line as last night's result, not a prediction; recovery: the disease meter shows the current pressure against the published factor.
+- **A beneficial greyed out with no reason** - prevention: invalid species stay listed with "does not target the active pest" and the pest named; recovery: the recommended valid species is one click.
+- **The energy cost preview read as the actual bill** - prevention: label it an estimate and show the ledger line after the night; recovery: the journal reconciles estimate and actual.
 
 ## Emotional experience and pacing
 
@@ -141,6 +151,11 @@ You are running a small protected farm: warm beds, transplants waiting for the f
 - [ ] Cold nights, controller faults and storms are observable and recoverable.
 - [ ] Produce sent to storage is gated by capacity.
 - [ ] The AI cockpit can replay a greenhouse week and show disease changes.
+- [ ] No raw field or tool id appears; greenhouse actions read as Set climate, Scout and Release.
+- [ ] Setpoints default to the current climate and are clamped with a visible reason, never silently.
+- [ ] Invalid beneficial species are listed, disabled and explained, with a valid alternative offered.
+- [ ] The night advance ends in a receipt with climate, disease before/after and energy/water cost.
+- [ ] A test asserts a high-humidity setpoint raises the disease factor on the next night.
 
 ## Core dependencies (out of scope)
 

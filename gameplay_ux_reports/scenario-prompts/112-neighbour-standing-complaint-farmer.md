@@ -1,10 +1,10 @@
-# Neighbour-standing complaint - gameplay UX analysis
+# Neighbour-standing complaint farmer - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/scenario-prompts/112-neighbour-standing-complaint-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Neighbours desk shows standing bands, complaint counts and counterparty history, and the spray tool already enforces drift risk with `get_drift_risk` as the enabling tool, but there is no drift-risk card before a pass, no complaint or donation card, no sale-block banner, and no standing-recovery path in the UI.
+Partially supported - standing, complaint counts and causes already appear on the Neighbours desk and the Counterparty panel, the complaint chain has its own map in History, and a spray stop publishes a drift code, but there is no drift-risk card before a pass, no complaint inbox with responses, no donation card, no sale-block banner naming the neighbour, and no standing board with bands and thresholds.
 
 ## What the prompt asks for
 
@@ -12,103 +12,105 @@ Partially supported - the Neighbours desk shows standing bands, complaint counts
 - Choose well: spray now, shift the pass, change the product, or talk to the neighbour first.
 - Handle complaints: each names the activity, date and buffer, and costs standing.
 - Live with standing: bands gate sales, shared equipment and invitations; some outlets are blocked until a complaint is resolved.
-- Donate honestly: the food-bank outlet retires a lot that cannot be sold, changes standing and mints no cash.
-- Recover: mitigated drift and timely donations restore standing through a documented path that carries into next season.
-- Guided surfaces: Neighbours desk, town map with buffer rings and wind arrow, complaint inbox, donation card, sale-block banner; suggestion cards; journal and inbox results.
-- Manual: community and market tool groups (spray with buffer, complaint response, donation, standing) with entity pickers.
-- AI cockpit: standing and complaint calls, their deltas, and rejected calls with codes.
-- Warnings: wind shift, bloom and pollinators, buffer shortfall, complaint threshold, sale block, equipment access.
+- Donate honestly: the food-bank outlet retires an unsellable lot, changes standing, and mints no cash.
+- Recover through a documented path - mitigated drift and timely donations - that carries into next season.
+- A Neighbours desk, a town map with buffer rings and a wind arrow, a complaint inbox, a donation card and a sale-block banner on the Market desk, plus suggestion cards and journal/inbox results.
+- A spray preview naming the affected neighbours, the buffer gap and the likely standing change; a donation preview with the bounded goodwill effect and "pays no cash".
+- An in-dialog receipt: a clean pass, or a complaint with cause, date and buffer, and the standing band before -> after; the donation receipt shows the lot retired once.
+- Warnings for wind shift, bloom and pollinators, buffer shortfall, complaint threshold, sale block and equipment access.
 - Never hide who complained and why, that a donation pays no cash, or that a neighbour's private state is not yours to see.
-- Progression: one neighbour and one spray pass, then the first complaint, the food bank, the co-op, and a season standing summary.
-- Accessibility: equivalent list view for the map, wind arrow with text direction and speed, standing as words plus icons, metres and dates, plain text complaint threads, reduced motion, 8th-grade copy.
+- Every refusal in the journal with a plain code and the next valid action.
+- Accessibility: a map with a fully equivalent list view, wind arrow with text direction and speed, bands as words plus icons, metres and dates, plain complaint threads, reduced motion.
+- Manual: community and market groups with entity pickers. AI cockpit: standing and complaint calls, their deltas, and rejected calls with codes.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Standing band per neighbour with history | yes | partial | partial | `neighbours-desk.tsx:26-33,79-93,356-376`; band reasoning `counterparty-plan.ts:201-213`; history `counterparty-panel.tsx:227-270` |
-| Complaint count and response cue | partial | partial | partial | `neighbours-desk.tsx:82-83,128-133,238-240` counts complaints; no response verb surfaced |
-| Drift-risk card before a pass | no | partial | no | `get_drift_risk` (`community.ts:1864-1940`) is an unmapped specialist row; `spray_field` enforces drift (`field-work.ts:391-412`) |
-| Wind, buffer gap, downwind neighbour named | no | partial | no | `field-work.ts:374` documents `bufferM`; the risk payload has wind and neighbours but no card renders it |
-| Plan a pass window / choose product | partial | partial | no | Generic spray form (`action-catalog.ts:105-114`); `field-pass-planner.tsx:201-270` covers stone survey and weed window only |
-| Complaint card with apologize / repair / dispute | partial | yes | no | `respond_to_complaint` (`community.ts:1748-1860`) specialist-only; no card |
-| Donation card: lot, food bank, standing effect, "pays no cash" | partial | yes | no | `donate` (`community.ts:1380-1440`) appears via the quick-action filter (`neighbours-desk.tsx:28,254-261`); no card |
-| Sale-block banner naming outlet and remedy | no | no | no | `market-desk.tsx` shows standing hints only (`:42`); no block banner |
-| Shared-equipment access band | partial | partial | no | Co-op records listed (`neighbours-desk.tsx:266-267`); no access band card |
-| Town map with buffers and wind arrow, plus list view | no | no | no | No neighbour map; `farm-board.tsx:157-181` maps fields only |
-| Standing persists across seasons, board shows band | partial | partial | partial | Standing strip `neighbours-desk.tsx:356-376`; persistence is engine state, not shown |
-| Suggestion cards for wind shift / complaint | no | no | no | `suggestions.ts:97-341` has no neighbour branch |
-| Journal/inbox line with cause and delta | partial | partial | partial | `appendJournal` (`language.ts:132-153`); no neighbour-specific line |
-| Donation retires a lot once | no | partial | no | Engine refusal only; no retirement record in the UI |
-| Empty state | partial | no | no | "No neighbour or community records match." `neighbours-desk.tsx:320-322` |
-| Rejected call with code and next action | yes | yes | partial | `outcome-banner.tsx`; `language.ts:3-38` |
+| Neighbour list with standing | yes | partial | no | Counterparty panel rows with standing and risk badges (`counterparty-panel.tsx:98-130`); standing strip sorted lowest first (`neighbours-desk.tsx:364-384`) |
+| Complaint count and causes | partial | partial | no | Counts on chips (`neighbours-desk.tsx:237-245`, `:267-272`); per-event causes and history (`counterparty-panel.tsx:217-333`) |
+| Standing band, history, next threshold | partial | no | no | Band and `/100` gauge (`counterparty-panel.tsx:153-215`); no threshold or season history |
+| Complaint record: activity, date, distance, buffer | partial | partial | no | Chain map over persisted notices (`history-desk.tsx:675-790`); hop rows carry cause, day, standing delta; buffer and distance are not joined |
+| Complaint response options | no | partial | no | `respond_to_complaint` is a generic quick action (`neighbours-desk.tsx:259-266`, `:386-404`); no apology/repair/dispute choices |
+| Drift-risk card before a pass | no | no | no | The field card prints `sprayStop.driftCode/risk/tolerance` as text (`field-desk.tsx:1051-1071`, `:1304-1318`); `get_drift_risk` exists (`community.ts:1864-1930`) and is unsurfaced |
+| Wind, buffer rings, neighbour map | no | no | no | `farm-board.tsx` draws fields only; no buffer rings or wind arrow |
+| Donation card with bounded goodwill and no cash | no | partial | no | `donate` tool exists (`community.ts:1380-1440`); only a one-line relationship hint, "Food bank: accepts donations." (`neighbours-desk.tsx:44-49`) |
+| Sale-block banner naming neighbour and remedy | partial | partial | no | `SaleGateBanner` names blocks and remedies (`sale-gate-banner.tsx:35-97`), used at `grain-sale-wizard.tsx:157`; no neighbour source label |
+| Shared equipment access by standing | no | partial | no | `share_equipment` and `return_equipment` exist (`community.ts:1160`, `:1286`) with no band display |
+| Suggestion cards for wind or complaint | no | no | no | `buildSuggestions` (`suggestions.ts:100`) has no neighbour or drift branch |
+| Journal line with plain code and next action | partial | partial | partial | Generic outcome banner; chain break card says no paid break action is published (`history-desk.tsx:756-780`) |
+| AI cockpit standing and complaint view | no | no | no | Only the generic job list and log (`src/_astro/src/components/ai/job-list.tsx`) |
 
-Legend: yes = a dedicated, complete surface exists; partial = the capability exists but only through generic forms, records or a fragment; no = nothing in the dashboard.
+Legend: yes = a dedicated, complete surface exists; partial = the capability exists but only through generic records, forms or a fragment; no = nothing in the dashboard.
 
 ## Gaps
 
-- No drift-risk card before a spray. `get_drift_risk` returns wind, direction, distance risk, `sprayDriftDecision`, crop neighbours, water setback and the enabling tool (`community.ts:1864-1940`), but it is an unmapped specialist row; the only place drift appears is a refusal from `spray_field` (`field-work.ts:391-412`).
-- The spray form exposes `bufferM` only as an optional raw input inside "More options" (`action-dialog.tsx:189-198`); there is no buffer ring, no wind arrow and no "12 m of a 30 m label" comparison.
-- No complaint card: `respond_to_complaint` (`community.ts:1748-1860`) is reachable only through the tool index, and the three options (apologize, repair, dispute) are not presented as choices.
-- No donation card: `donate` can surface as a quick action (`neighbours-desk.tsx:254-261`) but the form does not say the lot is retired once or that no cash is minted; the "pays no cash" line exists only in the tool description.
-- No sale-block banner. Neighbour standing does not appear beside a blocked sale in `market-desk.tsx`, and the co-op outlet is not named.
-- No shared-equipment access band on the equipment or neighbours desk.
-- No town map. `farm-board.tsx:157-181` has no houses, buffer rings or wind arrow, and no list equivalent.
-- Standing is shown but its slope is not: `BANDS` and `outlook` (`neighbours-desk.tsx:26-33,88-93`) describe the current level, not "earned slowly, lost fast" or the next threshold.
-- No season standing summary; the strip is current-state only (`neighbours-desk.tsx:356-376`).
-- No suggestion card for a wind shift or an open complaint (`suggestions.ts`).
+- No drift-risk card before a spray: the engine already returns wind speed and direction, the drift risk, a spray decision, crop neighbours, the water setback and the neighbours (`community.ts:1864-1930`), and the UI shows none of it.
+- The wind and buffer information exists only as a code and two numbers on the field card (`field-desk.tsx:1304-1318`), with no neighbour named and no unit on the buffer.
+- No complaint inbox: complaints live as notices and chain hops (`history-desk.tsx:675-790`) with no per-complaint card, no date/distance/buffer block and no three response options.
+- No donation card: the `donate` tool's bounded-intake and no-NAV-credit rules (`community.ts:1380-1440`) are invisible, and the food bank is one hint sentence (`neighbours-desk.tsx:44-49`).
+- No standing board with a band word, a short history and the next threshold; standing is a number and a gauge (`counterparty-panel.tsx:191-215`).
+- The sale gate lists generic blocks but never attributes one to a neighbour or complaint, so a blocked sale reads as unrelated to the town (`sale-gate-banner.tsx:35-97`).
+- Shared-equipment access is a tool, not a visible band with "what would raise it".
+- No suggestion card for a wind shift or a complaint threshold, and no glossary entry for standing, drift, buffer or food bank (`glossary.ts` has none of those ids).
+- The empty state does not introduce the town.
 
 ## Proposed UX
 
-- **Neighbours desk header**: `Standing: 3 Friendly · 1 Strained` plus `Open complaints: 1` as chips; the town summary first, the record list second.
-- **Drift-risk card** at the top of the spray booking: a wind arrow (SVG, with `14 mph from the SW, toward the orchard` as text), `Buffer: 12 m of a 30 m label`, a risk word `High`, and the affected neighbour names. Three verbs: `Shift the window`, `Reduce boom`, `Proceed and accept the risk`.
-- **Plan-a-window panel**: the next three favourable slots from the engine, each with wind, buffer and a `Book this window` button.
-- **Complaint card** in the Neighbours desk: what happened, when, distance, buffer applied, and three plain buttons `Apologize`, `Repair`, `Dispute` - the last requiring map evidence and showing what evidence exists.
-- **Donation card**: lot, food bank, `Retires the lot once`, `Standing +N (bounded)` and the explicit line `Pays no cash`.
-- **Sale-block banner** on the Market desk: `Blocked: co-op delivery - open complaint with the orchard. Settle it or use the food bank.` with links to both.
-- **Shared-equipment card**: the co-op's access band and what would raise it.
-- **Standing board**: one row per neighbour and outlet with band, a small sparkline of history, the next threshold and the trend word (`Rising`, `Falling`, `Flat`).
-- Primary flow: Neighbours -> spray booking -> drift card -> shift window -> book -> clean pass -> later a complaint -> respond -> band moves -> sale reopens.
+- **Neighbours desk header**: town standing as one band word plus number, open complaints, and a `Food bank` shortcut. The Counterparty panel stays as the directory, one layer down.
+- **Drift-risk card** in the spray booking form, above the buffer input: "Spraying Field 4 today - wind 14 mph toward the orchard; buffer 12 m of a 30 m label; risk high". The band is a word plus a number, the neighbours are named, and the water setback is a separate line. The `get_drift_risk` result drives it; the form never recomputes wind.
+- **Three choices** under the card: `Shift the pass` (opens the window picker), `Reduce the boom` (sets a larger buffer), `Talk to the neighbour` (opens the neighbour record). `Spray anyway` stays available but repeats the likely standing change.
+- **Complaint inbox**: one card per complaint - what happened, when, how far, which buffer applied, and three radio options (apologize, repair with a note, dispute with map evidence). Dispute is disabled with a reason when no map evidence exists.
+- **Standing board**: one row per neighbour and outlet with a band word and icon, a two-line history, and the next threshold ("42/100 - 8 more to neutral terms"). A season carry-over marker shows standing that persists.
+- **Donation card**: lot picker (only unsellable lots offered, with why), food bank, bounded goodwill effect as an estimate, and an explicit "pays no cash" line. The receipt shows the lot retired once and the standing before -> after.
+- **Sale-block banner** on the Market desk: the outlet, the neighbour or complaint behind it, and a `Respond` or `Donate` remedy that preloads the right card.
+- **Shared-equipment card**: the co-op band, what it unlocks and what would raise it.
+- **Progressive flow**: read risk -> plan pass -> handle complaint -> donate -> recover standing, with one card open at a time.
+- **Empty state**: "No neighbours yet. Your first spray pass is where the town meets you."
 
 ## Data and server needs
 
-- A typed `CommunityDeskView` in `protocol.ts` (`community` is already declared at `:937-941` but only `reputation`, `regulatorStanding`, `coop`): `neighbours[] {id, name, standing, band, history[], nextThreshold}`, `drift {windMs, windDirectionDeg, bufferRequiredM, bufferUsedM, riskBand, affectedNeighbourIds[], decision}`, `complaints[] {id, neighbourId, kind, day, distanceM, bufferM, status, options[]}`, `donations[] {lotId, foodBankId, standingDelta, cashCents: 0, retired}` , `saleBlocks[] {outletId, reason, neighbourId?, complaintId?, remedyTool}`.
-- Map `get_drift_risk`, `respond_to_complaint`, `donate`, `trade_with_neighbour` and `negotiate_lease` into `action-catalog.ts` with neighbour/field targets and previews.
-- `PreviewResult.details` for a spray: drift band, affected neighbour, buffer gap, likely standing delta; for a donation: bounded goodwill and `cashCents: 0`.
-- The complaint thread must expose only published standing bands, never a neighbour's private score or records.
-- Persist standing history across seasons in the engine; the UI reads the band and trend, not the private number.
+- A `community` desk slice in `TurnContext` with neighbours (band, standing, threshold, history), complaints (activity, day, distance, buffer, evidence, response options) and the drift risk for a selected field and product. `community` is currently a small object (`protocol.ts:2360`).
+- Surface `get_drift_risk` (`community.ts:1864-1930`) in the spray form, including `ignoredArgs` when the player's wind differs from the weather, so the UI cannot imply a wind it does not have.
+- Expose `respond_to_complaint` costs and standing restoration (`community.ts:1748-1860`), `donate` intake limits and NAV-neutralisation (`:1380-1440`), and `share_equipment` band rules (`:1160-1280`).
+- Attribute sale-gate blocks to their neighbour or complaint source, not only a generic label.
+- Publish the standing band before -> after for the pass preview from the same `complaintStandingDelta` the Night settles (`community.ts:192-210`), marked as a likely change.
+- Keep the neighbour's private state out: only the published band, complaint count and notice details.
 
 ## Accessibility
 
-- The map has a fully equivalent list view; the wind arrow carries a text direction and speed.
-- Standing bands are words plus icons, never color alone (`neighbours-desk.tsx:186` already shows a word band via `RiskBadge`).
-- Distances in metres, dates spelled out, money `tabular-nums`.
+- The map has a fully equivalent list view; the wind arrow carries a text direction and speed ("14 mph toward the orchard, south-east").
+- Standing bands are words plus icons, never colour alone; the existing tone mapping (`counterparty-panel.tsx:90-96`) is never the only carrier.
+- Distances in metres, dates spelled out, cash tabular.
 - Complaint threads are plain text with a clear sender.
-- Reduced motion removes the map wind animation; values remain.
-- 8th-grade copy; drift, buffer and standing explained on first use and added to `glossary.ts` (Setback already at `:409`).
+- Reduced motion removes the wind animation; the values remain.
+- At 360 px the list view is the default and the buffer, risk and standing cards stack; response radios and Donate are 44 px targets.
+- Axe: the Neighbours desk and complaint card are clean, and band names match their visible words.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** a farm sits inside a community, and spray moves with the wind.
-- **Likely misconception:** that neighbours only matter after something goes wrong, or that donations buy permanent forgiveness. The board must show both slopes - slow gain, fast loss - with the trend word and history.
+- **Likely misconception:** that neighbours only matter after something goes wrong, or that donations buy permanent forgiveness. Standing is earned slowly and lost fast; the board must show both slopes.
 - **First success:** avoiding a complaint by shifting a pass into a better window.
-- **Teaching order:** read the risk -> plan the pass -> handle the first complaint -> donate -> recover standing.
-- **Safe practice:** practice mode; donations and responses are previewed and visible, and nothing is irreversible without confirmation.
+- **Teaching order:** read the risk, plan the pass, handle the first complaint, donate, recover standing.
+- **Safe practice:** practice mode; donations and responses are previewed and visible, and nothing irreversible happens without confirmation.
 
 ## Usability risks
 
-- **Drift is blamed on the neighbour** - prevention: the complaint names your activity, date and buffer; recovery: a map replay of the pass.
+- **Drift is blamed on the neighbour** - prevention: the complaint names your activity, date, distance and buffer; recovery: a map replay of the pass.
 - **A donation is assumed to mint standing forever** - prevention: the card states the bounded effect; recovery: history shows diminishing returns.
-- **A neighbour's private state leaks** - prevention: only published bands appear; recovery: a source label explains.
-- **A sale block looks random** - prevention: the banner names the neighbour and the remedy; recovery: the complaint card links to the response.
-- **Trust risk: a complaint is read as a fine already paid** - prevention: show whether standing moved, cash moved, or both; recovery: the journal line reconciles.
+- **A neighbour's private state leaks** - prevention: only published bands appear; recovery: the source label explains.
+- **A sale block looks random** - prevention: the banner names the neighbour and the remedy; recovery: the complaint card links from it.
+- **A complaint is read as a fine already paid** - prevention: show whether standing moved, cash moved, or both; recovery: the journal reconciles.
+- **The spray button is disabled with no visible reason when wind is over the limit** - prevention: "wind 18 mph toward the school - over the 10 mph limit" beside the control; recovery: the window planner offers the next favourable slot.
+- **The likely standing change is read as settled** - prevention: label it "likely change" before the pass and show only the board's band after; recovery: the standing history reconciles the two.
 
 ## Emotional experience and pacing
 
 - **Before:** warmth toward the town and a little caution about the wind.
 - **During:** care while choosing between honesty, money and goodwill.
 - **After:** belonging when a relationship is repaired; regret when it is not.
-- **Peak and ending:** the peak is a repaired relationship and a reopened outlet (level 3); the ending is the season standing board. Remove the feeling that the town is a faceless penalty: every complaint has a person, a place and a way back.
+- **Peak and ending:** the peak is a repaired relationship and a reopened outlet; the ending is the season standing board. Remove the feeling that the town is a faceless penalty - every complaint has a person, a place and a way back.
 
 ## Juice and feedback moments
 
@@ -132,28 +134,16 @@ Legend: yes = a dedicated, complete surface exists; partial = the capability exi
 - [ ] A blocked sale names the outlet and the remedy.
 - [ ] A donation retires the lot once, changes standing, and mints no cash.
 - [ ] Standing persists into the next season and the board shows the band, not a private score.
-- [ ] The food-bank outlet is visible as the documented alternative when every sale is blocked.
+- [ ] The food bank is visible as the documented alternative when every sale is blocked.
+- [ ] No tool name, JSON or neighbour id on the desk; neighbours read "The orchard to the south".
+- [ ] Every number is bounded and unit-labelled: buffer within the label in metres, wind in mph, standing as a band word plus icon, cash tabular.
+- [ ] The deal is visible before commitment: affected neighbour, buffer gap and likely standing change; for a donation, the bounded effect and no cash.
+- [ ] The response ends in-dialog with the complaint record and the standing before -> after.
+- [ ] 360 px has no horizontal overflow and axe is clean; a test names the sale-block banner and its remedy.
 
 ## Core dependencies (out of scope)
 
 - Drift risk from wind, geometry and neighbour state is engine math; the UI displays its band and factors.
 - Standing bands, complaint consequences, sale blocks and donation effects are engine rules.
-- Shared equipment access and the food-bank outlet are engine/catalog truth.
+- Shared-equipment access and the food-bank outlet are engine and catalog truth.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
-- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; ~75 code sentences.
-- **Still open:**
-  - No drift-risk card before a spray. `get_drift_risk` returns wind, direction, distance risk, `sprayDriftDecision`, crop neighbours, water setback and the enabling tool (`community.ts:1864-1940`), but it is an unmapped specialist row; the only place drift appears is a refusal from `spray_field` (`field-work.ts:391-412`).
-  - The spray form exposes `bufferM` only as an optional raw input inside "More options" (`action-dialog.tsx:189-198`); there is no buffer ring, no wind arrow and no "12 m of a 30 m label" comparison.
-  - No complaint card: `respond_to_complaint` (`community.ts:1748-1860`) is reachable only through the tool index, and the three options (apologize, repair, dispute) are not presented as choices.
-  - No donation card: `donate` can surface as a quick action (`neighbours-desk.tsx:254-261`) but the form does not say the lot is retired once or that no cash is minted; the "pays no cash" line exists only in the tool description.
-  - No sale-block banner. Neighbour standing does not appear beside a blocked sale in `market-desk.tsx`, and the co-op outlet is not named. - likely addressed - verify
-  - No shared-equipment access band on the equipment or neighbours desk.
-  - No town map. `farm-board.tsx:157-181` has no houses, buffer rings or wind arrow, and no list equivalent.
-  - Standing is shown but its slope is not: `BANDS` and `outlook` (`neighbours-desk.tsx:26-33,88-93`) describe the current level, not "earned slowly, lost fast" or the next threshold.
-  - No season standing summary; the strip is current-state only (`neighbours-desk.tsx:356-376`).
-  - No suggestion card for a wind shift or an open complaint (`suggestions.ts`).
-- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

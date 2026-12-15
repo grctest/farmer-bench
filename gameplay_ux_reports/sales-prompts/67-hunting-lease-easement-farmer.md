@@ -4,157 +4,146 @@
 
 ## Verdict
 
-**Partially supported.** The engine already publishes two per-acre bands with different duties and payment days, enrolls acres that leave the crop planner, posts annual payments to named accounts and claws back 20% on early exit; but the dashboard shows easements only as a records table, offers no side-by-side band comparison against crop income, no map commitment overlay, no duty calendar and no termination preview, so the trade-off and the obligations stay invisible.
+**Partially supported** - the engine already publishes both bands with per-acre rates and duties, enrolls acres with a prorated payment, books it to the named accounts, tracks the day-90/day-120 duty, claws back on breach or early exit and projects a complete `landEnterprise` desk slice with clawback previews; but the dashboard reduces it to one count chip in the Land tab, one generic enroll form with a bare field picker, and an easement table row that only matches the conservation kind, with no offer comparison, no committed-acre view in the field or crop planner, no duty calendar and no termination flow.
 
 ## What the prompt asks for
 
-- Land-enterprise offers that are clear: two published bands (hunting lease and easement), the per-acre rate, the term and the duties.
-- A visible acre trade-off: committed acres disappear from the crop planner and the farm map shows why.
-- Manageable duties: day-90 and day-120 obligations in the calendar and as work orders.
-- Honest early exit: the clawback is shown before the player confirms.
+- Two published offers - hunting lease and conservation easement - each with a per-acre rate, a term and its duties, comparable side by side.
+- A "Land Enterprises" entry point on the farmstead, a Field detail "Enroll" action, and duty reminders in the inbox.
+- The acre trade-off made visible: committed acres leave the crop planner and the map explains why.
+- Duties managed: day-90 and day-120 obligations on a calendar and as assignable work orders.
+- An honest early exit: the clawback amount shown before termination is confirmed.
 - Clean money: payments in the right ledger accounts, with no double payment.
-- Guided Farm: a Land Enterprises card, a Field detail `Enroll` action and duty reminders in the inbox.
-- Manual: Land > Land enterprises (enroll, terminate, status) with a field entity picker.
-- AI cockpit: the enrolled field, duty completion and any missed-duty alert.
-- An offer comparison, a field commitment overlay, an enterprise detail, a duty calendar and a ledger view.
-- Warnings for `best corn ground`, an imminent duty and `terminating early claws back 20%`.
-- Failure states for an already-committed field, a missed duty and a termination confirmation with the exact amount.
-- Duties as crew work orders, a reminder automation that never performs the duty, and a model-vs-best comparison.
-- Keyboard path, hatch-plus-label map overlay, written dates, payment tables with headers and sums, and reduced motion.
+- Enroll dialog steps: pick an eligible field (acres, current use, a "best corn ground" flag, committed fields disabled with the reason), then a band and term defaulting to the higher offer.
+- Offer comparison cards with annual payment, per-acre rate, term, duties and a "versus crops" estimate.
+- Enterprise detail with status, band, start/end, acres, payment schedule, duty checklist and a terminate button.
+- A ledger view by named account and a duty calendar with countdowns.
+- Warnings before the mistake: best corn ground, duty due soon, termination clawback.
+- In-dialog receipts for enroll and terminate, with "View enterprise" and "Done"; the field is not committed until confirm.
+- Failure paths that keep the field committed until a confirmed termination and never pay twice.
+- Accessibility: keyboard path, hatch-plus-label map overlay, written-out dates, summarized payment tables, 360 px stacking, 44 px targets and an axe-clean dialog.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Two band offers with rate, term, duties | no | partial | no | Bands `land-enterprises.ts:62-82,85-110`; tool description `registry/land-enterprises.ts:18-70`; no offer sheet |
-| Enroll a field | partial | partial | no | Action `action-catalog.ts:901-905`; generic form `action-dialog.tsx:447-550`; field picker from records `entity-options.ts` |
-| Committed acres leave the crop planner | partial | partial | no | Engine marks `field.enrolledAcres` `land-enterprises.ts:318-334`; no UI reads it |
-| Map shows why a field is committed | no | no | no | No enrolled-acres field in the farm board or field card |
-| Payment schedule visible | no | no | no | `paymentDueDay 30/60` `land-enterprises.ts:70,80`; no schedule view |
-| Duty calendar with countdown | no | partial | no | Duty days 120/90 `land-enterprises.ts:70,80`; first due `168-170`; alerts exist engine-side `697-724`; no calendar |
-| Complete a duty | partial | partial | no | Tool `honour_land_enterprise_duty` `registry/land-enterprises.ts:97`; generic action only |
-| Termination clawback preview | no | partial | no | Engine preview `land-enterprises.ts:706-709` returned as tool data `registry/land-enterprises.ts:67-95`; no dialog |
-| Per-acre rate from the player has no effect | yes | yes | yes | Band is engine truth `land-enterprises.ts:85-110`; enroll takes kind and acres only `registry/land-enterprises.ts:30-55` |
-| Payments in named ledger accounts | partial | partial | no | Accounts `gov_payments` / `other_income` `land-enterprises.ts:66,77`; ledger table in the Money desk `finance-desk.tsx:773-784` |
-| Crop-income comparison | no | no | no | No `versus crops` estimate anywhere |
-| Missed-duty warning and recovery | partial | partial | no | Engine sweep `land-enterprises.ts:499-560`; inbox notice only |
-| Empty state | partial | partial | no | `No easement records reported.` `land-desk.tsx:493-494`; no enterprises-specific empty state |
-| Model's field, duties and earnings | no | no | no | `enroll_land_enterprise` maps to market `decision-trace.ts:80`; no task view |
+| Two bands with rate, term, duties | no | partial | no | Bands are published in the engine (`land-enterprises.ts:63-107`) and projected (`observation.ts:1928-1950`), but the Land tab prints only the count (`office-dialog.tsx:421-436`). |
+| Land-enterprise card / entry point | no | partial | no | No card exists; the only entry is the generic `enroll_land_enterprise` action (`action-catalog.ts:1336-1342`) and the raw tool index. |
+| Field picker with acres and current use | no | partial | no | `fieldId` is a select of field ids (`action-fields.ts:924-932`; `entity-options.ts:176`); there is no field detail enroll action and no acres or use shown in the option. |
+| Committed acres leave the crop planner | no | no | no | The engine excludes them from cropping (`land-enterprises.ts:38-59`; `agronomy.ts:1243-1253`; `zone-fanout.ts:45-67`), but no UI reads `enrolledAcres` or `enterpriseUse` (`field-state.ts:242`). |
+| Duty obligations in calendar / inbox | partial | partial | no | Duties are projected (`observation.ts:1875-1895`) and alerts merge into the journal (`observe-views.ts:5080`; `land-enterprises.ts:610-647`), with the honour tool as the alert chip (`journal-panel.tsx:488-560`); the duty is not a work order and is on no deadline strip. |
+| Early-exit clawback preview | no | partial | no | The engine publishes previews (`land-enterprises.ts:675-724`) and the terminate tool echoes them (`registry/land-enterprises.ts:79-91`), but `terminate_land_enterprise` is not in the action catalog. |
+| Payment in named ledger accounts | partial | partial | no | Enrollment posts to `gov_payments`/`other_income` and cash (`land-enterprises.ts:229-246`); the ledger desk exists (`office-dialog.tsx:310`) but has no per-enterprise view. |
+| Renew / switch at term end | no | no | no | Expiry is silently swept (`land-enterprises.ts:301-338`); there is no renew action or end-of-term choice. |
+| Empty state | partial | no | no | The Land desk easement table says "No easement records reported." (`land-desk.tsx:501-502`); no enterprise-specific empty state exists. |
+| In-dialog receipt | partial | partial | no | The generic receipt prints up to four `*Cents` result keys (`action-dialog.tsx:883-981`); it has no schedule, duty dates or acres-removed lines. |
+| AI cockpit enterprise job view | no | no | partial | The decision trace groups the `enroll_land_enterprise` call with its rejection (`decision-trace-panel.tsx:120-278`); no duty or income summary exists. |
 
-Legend: yes = the mode supports it today; partial = a raw readout or one leg exists; no = nothing renders it. Guided Farm = `/game`, Manual = `/play`, AI cockpit = `/ai`.
+Legend: yes = the surface exists and is named for this feature; partial = reachable only through a generic tool form, a flat fact or a raw slice; no = nothing in the dashboard.
 
 ## Gaps
 
-- The bands are not offers. The only readable surface is a generic form populated by the tool schema (`action-catalog.ts:901-905`); the rates ($65/ac easement, $25/ac hunting lease), the cropping restriction and the duty days are never presented as a choice (`land-enterprises.ts:62-82`).
-- There is no trade-off view. A `versus crops` estimate does not exist, and the field's committed acres are only a state field (`land-enterprises.ts:318-334`), so the player cannot see what they give up.
-- The map is silent. No farm-board tile or field card shows an enrolled field, even though the engine records `enrolledAcres` per field (`land-enterprises.ts:710-722`).
-- Duties have no calendar. The day-90 and day-120 markers exist only as engine alerts (`land-enterprises.ts:697-724`) and inbox notices; no countdown, no work-order link and no `Complete now` action are visible.
-- Termination is blind. `clawbackPreviews` is computed (`land-enterprises.ts:706-709`) and returned by the tool (`registry/land-enterprises.ts:67-95`), but there is no confirm dialog showing the exact amount before the player commits.
-- The ledger is generic. Payments post to named accounts (`land-enterprises.ts:66,77`) but the Money desk shows a generic ledger table (`finance-desk.tsx:773-784`) with no per-enterprise running total.
-- The easement table is a records dump. `land-desk.tsx:490-559` lists id, kind, acres, width, expiry and obligations; it does not show the annual payment, the next payment day, the duty status or the band.
-- Lease renewal is the wrong flow. `LeaseRenewalWizard` renews lease records (`lease-renewal-wizard.tsx:122`), not land-enterprise enrollments, so end-of-term renew or switch has no home.
-- No missed-duty recovery is presented; the engine sweep claws back and posts a notice (`land-enterprises.ts:499-560`) but the UI has no `Complete now` path.
+- The action is titled "Enroll an easement" although it also enrolls hunting leases (`action-catalog.ts:1336-1342`), and the three other enterprise verbs (`terminate_land_enterprise`, `honour_land_enterprise_duty`, `get_land_enterprise_status`) exist in the registry (`registry/land-enterprises.ts:19-140`) but not in the guided catalog.
+- Enrolling commits immediately with no preview: the form shows kind, field and acres (`action-fields.ts:924-932`) while the payment is prorated by remaining days (`land-enterprises.ts:204-207`) and posted in full on the spot (`:229-246`) - the player cannot predict the number they will see on the receipt.
+- `acres` has `min: 1` and no maximum or default (`action-fields.ts:930`), so typing more than the field holds fails only after submit with `VALIDATION_ERROR` (`land-enterprises.ts:186-188`).
+- The field picker lists ids only (`entity-options.ts:141-157`), with no acres, current crop, existing commitment or "best corn ground" signal, and a committed field is not disabled with a reason.
+- The committed-acre consequence is invisible everywhere: the field record's first fourteen scalar fields never reach `enrolledAcres` or `enterpriseUse` (`records.ts:217-233`), the crop desk shows no exclusion, and the Farmstead board has no overlay.
+- Duties have no calendar entry (no land duty in `namedDeadlines`, `observe-alerts.ts:570-1095`), no work order, and a free-text `dutyCode` field (`registry/land-enterprises.ts:103-120`); a student who loses the alert cannot retype the exact code.
+- The Land tab count is labelled "Easements" even when it counts hunting leases (`office-dialog.tsx:425-435`), and the Land desk easement table only matches a declared `conservation_easement` kind, so a hunting lease never appears there (`land-plan.ts:49, 205-232`).
+- The clawback is published but nowhere shown: `clawbackPreviews` in the desk slice (`protocol.ts:1985`) is read by no component, and the terminate confirmation (exact amount) does not exist.
+- The payment schedule in the prompt does not match the engine: the payment is a single posting at enrollment, not an annual schedule with a due day (`land-enterprises.ts:229-246`); `paymentDueDay` is metadata only.
+- The hunting lease does not restrict cropping (`land-enterprises.ts:73-81`), so the prompt's "committed acres disappear" lesson is true only for the easement; the UI never distinguishes the two.
+- No opportunity or suggestion mentions land enterprises (`suggestions.ts`, `hints.ts` have no entry), so the feature is only found by browsing tools.
 
 ## Proposed UX
 
-- **Land Enterprises card** on the farmstead map: active enrollments with field, band, annual payment and a duty chip (`Day-90 duty in 3 days`), plus one `Enroll a field` button. No band list on the card; it opens the offer sheet.
-- **Offer comparison sheet** for a selected field: two side-by-side cards (`Hunting lease $25/ac` and `Conservation easement $65/ac`) each with annual payment for this field's acres, term, payment day, duties and a `versus crops` line (`This field earned $1,860 last year - the lease pays $2,000 with 2 duty days`). The `best corn ground` warning appears above the confirm when relevant.
-- **Field commitment overlay**: enrolled fields get a hatch pattern plus `Leased` label on the map; the field card shows `12 of 40 ac committed - 28 ac croppable`, and the crop planner greys the committed part with the same hatch and a tooltip.
-- **Enterprise detail** panel: status, band, start and end days, acres, a payment schedule table with dates and amounts, a duty checklist with due dates and `Complete duty` actions, and `Terminate` with the exact clawback.
-- **Duty calendar**: day-90 and day-120 markers with the required action, a countdown, and a link to the duty work order; a missed duty turns the row amber with `Complete now`.
-- **Termination confirm**: `Terminating now claws back $480.00 (20% of this year's payment). You keep the field's remaining payments? No - they stop.` with the exact amount and a cancel.
-- **Ledger view** in the Money desk: the two named accounts with each payment, date and a running total per enterprise.
-- **Primary flow**: card > field > offer comparison > enroll > schedule > duty > terminate or renew.
-- **Empty state**: `No land enterprises yet. Fields that are hard to crop can earn steady income instead.` with `See eligible fields`.
+- **Land Enterprises card** on the Farmstead board beside fields and buildings: `2 enterprises · $3,150 this year · 1 duty due day 90`, with `Enroll` and `Open` buttons. One card, no new desk tab.
+- **Offer comparison** inside the enroll dialog as two rows, not a separate screen: `Hunting lease - $25/acre - duty day 90 - keeps the field croppable` and `Conservation easement - $65/acre - duty day 120 - removes the field from cropping`; the higher payment is preselected and the trade-off line is the differentiator.
+- **Field step** with a real picker: each row `Field 4 - 40 ac - corn last year - hunting lease committed?`, the best-corn-ground row carrying a "best corn ground" chip and the forgone-crop line `corn margin last year $520/ac (estimate)`, and committed fields disabled with `already in hunting lease until year end`.
+- **Acres step**: a stepper bounded by the field (default the whole field) with `acres 40 of 40`, and a live `payment $1,000.00 = 40 ac x $25.00/ac x 219/365 days` line that names the proration instead of hiding it.
+- **Review step**: band, field, acres removed from cropping (`0` for a hunting lease, `40` for an easement), duty date, clawback if ended early `$200.00`, and `cash $4,120 -> $5,120`; the field is untouched until `Confirm`.
+- **Receipt** in the dialog: `Hunting lease on Field 4 - $1,000.00 paid today - duty due day 90 - 0 acres removed`, with `View enterprise` and `Done`.
+- **Enterprise detail** as a drawer from the card or the receipt: band, field, acres, enrolled day, payment, duty checklist (one row with state `due day 120`, `honoured day 118` or `breached - clawback posted`), the clawback preview and a `Terminate` button.
+- **Duty action** as one row with a `Honour duty` button that opens a short confirm (`Mark the day-90 safety walk done? This clears the clawback.`), not a free-text code field; the duty also appears on the plan tray as a task with its due day.
+- **Terminate dialog**: `End early and repay $200.00? Cash pays $200.00; the field returns to cropping.` with the exact clawback and a cancel; the confirmation is required.
+- **Field commitment overlay**: a hatch plus label on committed fields in the Farmstead board and a greyed field row in the crop planner with `committed to conservation easement - 40 ac`.
+- **Refusal cards** that keep the chosen field: already committed -> `View enterprise`; duty missed -> `Complete now`; acres too high -> the field's acres shown beside the input.
+- **Manual and AI cockpit**: the raw form keeps its exact arguments but its header carries the band terms and the clawback line, and the cockpit strip reads `land - hunting lease - Field 4 - $1,000 - duty day 90 - honoured`.
 
 ## Data and server needs
 
-- Project `landEnterpriseStatusView` (`land-enterprises.ts:697-724`) into a typed desk view: enrollments, bands, clawback previews and enrolled acres by field. Today only tool results carry it.
-- Add `enrolledAcres` and croppable acres to the field projection so the map, field card and crop planner can show the commitment (`land-enterprises.ts:710-722`).
-- Expose the next duty date, duty code and acknowledgement state per enrollment for the calendar (`land-enterprises.ts:168-170,433-495`).
-- Return a pre-submit quote with annual payment, acres removed, duty days and a crop-income estimate; keep the engine as the settlement authority (`land-enterprises.ts:85-110`).
-- Expose the clawback preview in the termination preview action, not only after the fact (`land-enterprises.ts:706-709`).
-- Link payments to their ledger account rows so the per-enterprise running total is inspectable (`land-enterprises.ts:66,77`).
-- Map `enroll_land_enterprise` to a real domain in the decision trace (`decision-trace.ts:80`) and add glossary entries for easement band, duty and clawback (`glossary.ts:367-372`).
+- The typed desk slice already carries everything for a first version - bands, enrollments, duties, alerts, clawback previews and enrolled/croppable acres per field (`protocol.ts:1966-1987`) - and only needs a component to read it.
+- Add the field commitment (enrolled acres, enterprise use, enterprise id) to the field projection so the field card and crop planner can read it without inferring from the enrollment list (`field-state.ts:242`).
+- Add `terminate_land_enterprise`, `honour_land_enterprise_duty` and `get_land_enterprise_status` to `action-catalog.ts` with curated fields (`enrollmentId`, `dutyCode`) so the guided surfaces have actions to open.
+- Publish the duty due day as a named deadline with `enablingTool: honour_land_enterprise_duty`, so the journal deadlines tab and finance calendar carry it beside insurance and lease dates (`observe-alerts.ts:570-1095`).
+- Keep the per-acre bands, clawback share, duty timing and ledger accounts engine-owned; the UI displays them (`land-enterprises.ts:63-113`).
 
 ## Accessibility
 
-- Keyboard path: card > field > offer card > enroll dialog > confirm; the duty row and termination dialog are reachable in the same order, with Escape cancelling.
-- The map overlay uses a hatch pattern plus a `Leased` label in addition to tint; committed acres are also stated in the field card.
-- Dates are written out with day numbers and season names, and the clawback is announced as a sentence, not only a red number.
-- Payment tables have headers, row sums and a text summary; all money uses tabular figures.
-- Reduced motion disables the field-tint transition; the state is instant and still labeled.
+- Keyboard path: Land Enterprises card -> offer row -> field step -> acres -> review -> receipt -> enterprise detail.
+- The map overlay uses a hatch pattern plus the text `committed`, never tint alone; the field row says `committed to hunting lease` in words.
+- Dates are written as `Year 1, day 120 (Easement Stewardship)` and paired with the countdown `in 18 days`.
+- Payment tables have headers, a row-sum line and a text summary (`40 ac x $25.00/ac x 219/365 = $1,000.00`).
+- At 360 px the two band rows stack, the enterprise detail becomes a bottom sheet with a sticky `Terminate`, and the field rows, acre stepper and confirm keep 44 px targets.
+- Reduced motion disables the field-tint transition and the payment count-up; the final values stay.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows a field can grow crops and that not cropping it is a real opportunity cost.
-- **Likely misconception:** an enrolled field can still be cropped. Committed acres leave the crop planner, so the field detail shows the commitment before the player enrolls.
-- **First success:** enroll one low-value field in a hunting lease, see the first payment posted and complete the day-90 duty.
-- **Teaching order:** compare the two bands against crop income, enroll, read the schedule, complete a duty, then meet the clawback preview.
-- **Safe practice:** the first lease is offered on a field the player is not using, so the trade-off is visible without a loss.
+- **Prerequisites:** the student knows a field grows crops, that an idle field still has an opportunity cost, and that a contract can carry an obligation.
+- **Likely misconception:** an enrolled field can still be cropped. That is true of a hunting lease but not of a conservation easement (`land-enterprises.ts:73-81`), so the band row must state the difference before enrollment.
+- **First success:** enroll one low-value field in a hunting lease, see the payment post, then honour the day-90 duty and watch the checklist clear.
+- **Teaching order:** read the two bands, notice the acres trade-off, enroll, read the duty, honour it, then meet the clawback preview.
+- **Safe practice:** the first offer is pitched on a field that is not planted, and the tutorial does not terminate an enterprise until the clawback concept has been shown.
 
 ## Usability risks
 
-- **Enrolling the best corn ground** - prevention: the offer sheet warns with the forgone crop income; recovery: the field stays unchanged until the player confirms.
-- **Missing the day-90 or day-120 duty** - prevention: the duty calendar and inbox reminder precede the date; recovery: the missed-duty warning offers `Complete now`.
-- **Terminating without seeing the clawback** - prevention: the terminate action opens a preview with the exact amount; recovery: the confirmation can be cancelled.
-- **Expecting a payment twice** - prevention: the ledger shows each payment once under named accounts; recovery: the enterprise detail reconciles the schedule.
+- **Enrolling the best corn ground** - prevention: the field row carries the best-corn-ground chip and the forgone crop estimate beside the payment; recovery: review keeps the field unchanged until confirm.
+- **Missing the day-90/day-120 duty** - prevention: the duty is a deadline and a plan-tray task before it is due; recovery: the breach alert offers `Honour now` only while it can still be honoured, and otherwise names the posted clawback.
+- **Terminating without seeing the clawback** - prevention: the terminate dialog shows the exact amount and the cash effect; recovery: cancel leaves the enterprise and field untouched.
+- **Expecting the payment twice** - prevention: the receipt says `paid today` and the detail shows one posting under one account; recovery: the ledger row reconciles to the published annual amount.
+- **Typing more acres than the field holds** - prevention: the stepper caps at the field's acres; recovery: the error names the field size.
+- **Trust risk: reading the desk "Easements" count as easements** - prevention: the count is named `enterprises` with a breakdown; recovery: the detail lists each kind.
 
 ## Emotional experience and pacing
 
-- **Before:** curiosity about turning idle acres into income.
-- **During:** diligent duty management and a careful read of the crop trade-off.
-- **After:** steady security from annual payments; a sting if a duty or clawback hits.
-- **Peak and ending:** the first annual payment is the peak; the end-of-term renew-or-terminate choice is the ending. Remove the feeling that the field was quietly taken away.
+- **Before:** curiosity - idle corners of the farm could pay.
+- **During:** a careful read of the trade-off, then diligence on a dated duty.
+- **After:** steady security from a posted payment; a sting if a duty or clawback hits.
+- **Peak and ending:** the first payment posting is the peak; the end-of-term renew-or-return choice is the ending. Remove the feeling that the field was quietly taken away.
 
 ## Juice and feedback moments
 
-- **Enrollment confirm** (level 2): the field hatches on the map and the crop planner greys it out; reduced motion: instant hatch and grey; sound: none.
-- **Duty calendar** (level 1): day-90 and day-120 markers count down with the required action; reduced motion: same; sound: none.
-- **Payment posted** (level 2): the ledger row appears and the running total rises, ending on the settled amount; reduced motion: final total; sound: none.
-- **Termination preview** (level 1): the clawback amount is shown in the confirm dialog; reduced motion: same; sound: none.
+- **Enroll confirmed** (level 2): the field row gains a hatch `committed` chip and the payment line settles into the receipt; reduced motion: instant chip and final amount; sound: none.
+- **Duty countdown** (level 1): the duty row moves from `due in 18 days` to `due today` with one quiet emphasis; reduced motion: same; sound: none.
+- **Duty honoured** (level 2): the checklist row flips to `honoured day 118` and the clawback preview goes to `$0.00`; reduced motion: instant flip; sound: none.
+- **Termination preview** (level 1): the clawback amount appears in the confirm dialog as the one bold number; reduced motion: same; sound: none.
 
 ## Open questions
 
-- Should easements ever be reversible, or is permanence the point?
-- Do duties feel like a fair trade for the payment, or like a chore that punishes the choice?
-- Is the per-acre band clear enough without a crop-comparison calculator?
-- Does a hatch overlay on the map read as committed or as damaged?
+- Should the first enterprise be a hunting lease by design, so the acres lesson lands before the loss?
+- Does a duty read as a fair condition of the payment, or as a chore that punishes the choice?
+- Is the prorated first-year payment understandable, or should the offer quote a full-year figure with the proration shown separately?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] A student can compare, enroll and complete a duty without reading JSON or a tool name.
-- [ ] Committed acres are visibly removed from the crop planner and the map explains why.
-- [ ] Payment amounts and duty dates are visible before enrolling.
-- [ ] Duties appear in the calendar and inbox before they are due.
+- [ ] A student can compare both bands, enroll a field and honour a duty without reading JSON or a tool name.
+- [ ] The two bands show their per-acre rate, duty date and cropping restriction before enrollment.
+- [ ] Committed acres are visible on the field and in the crop planner, with the reason.
+- [ ] The payment shown in review equals the posted amount, including proration.
+- [ ] The duty appears in the inbox and on a calendar before it is due.
 - [ ] Early termination shows the exact clawback before confirmation.
-- [ ] Payments appear in the ledger under the named accounts and are not duplicated.
-- [ ] A missed duty is visible and has a recovery action.
-- [ ] A forged per-acre rate from the player has no effect.
+- [ ] The payment appears once under a named ledger account and a second posting is impossible.
+- [ ] A missed duty is visible with its clawback and a recovery path where one exists.
+- [ ] No raw tool name, JSON or enrollment id appears on the card or dialogs; fields are named and the enterprise is described by band and field.
+- [ ] Every number is bounded and unit-labelled: acres cap at the field, the rate is $/acre and the payment carries $.
+- [ ] Current state sits beside the choice: existing commitment, croppable acres and the clawback are visible while enrolling.
+- [ ] Enroll and terminate each end in an in-dialog receipt with the next step offered.
+- [ ] A 360 px render of the enterprise detail and enroll dialog has no horizontal overflow and passes axe with no serious/critical findings.
 
 ## Core dependencies (out of scope)
 
-- The published per-acre bands and the clawback rate are engine calibration; the UI displays them.
+- The per-acre bands and the clawback share are engine calibration; the UI displays them.
 - Duty requirements and their day-90/day-120 timing are engine rules.
-- Ledger account names and posting behavior are engine truth.
-- How committed acres block crop development is an engine rule; the UI reflects it.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: in-progress.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
-- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - The bands are not offers. The only readable surface is a generic form populated by the tool schema (`action-catalog.ts:901-905`); the rates ($65/ac easement, $25/ac hunting lease), the cropping restriction and the duty days are never presented as a choice (`land-enterprises.ts:62-82`).
-  - There is no trade-off view. A `versus crops` estimate does not exist, and the field's committed acres are only a state field (`land-enterprises.ts:318-334`), so the player cannot see what they give up.
-  - The map is silent. No farm-board tile or field card shows an enrolled field, even though the engine records `enrolledAcres` per field (`land-enterprises.ts:710-722`).
-  - Duties have no calendar. The day-90 and day-120 markers exist only as engine alerts (`land-enterprises.ts:697-724`) and inbox notices; no countdown, no work-order link and no `Complete now` action are visible.
-  - Termination is blind. `clawbackPreviews` is computed (`land-enterprises.ts:706-709`) and returned by the tool (`registry/land-enterprises.ts:67-95`), but there is no confirm dialog showing the exact amount before the player commits.
-  - The ledger is generic. Payments post to named accounts (`land-enterprises.ts:66,77`) but the Money desk shows a generic ledger table (`finance-desk.tsx:773-784`) with no per-enterprise running total.
-  - The easement table is a records dump. `land-desk.tsx:490-559` lists id, kind, acres, width, expiry and obligations; it does not show the annual payment, the next payment day, the duty status or the band.
-  - Lease renewal is the wrong flow. `LeaseRenewalWizard` renews lease records (`lease-renewal-wizard.tsx:122`), not land-enterprise enrollments, so end-of-term renew or switch has no home.
-  - No missed-duty recovery is presented; the engine sweep claws back and posts a notice (`land-enterprises.ts:499-560`) but the UI has no `Complete now` path.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.
+- Ledger account names and posting behaviour are engine truth.
+- Whether duties become assignable work orders with crew is a work-order/labour integration, not a dashboard change.
+- How committed acres block crop development is an engine rule; the UI only reflects it.

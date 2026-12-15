@@ -39,6 +39,8 @@
 | Sell livestock | Sale screen | Animals, outlet | Premium applied only if eligible and records complete |
 | View audit | Card → Audit tab | None | Window, chance, result, suspension |
 
+- The forms take their values from the farm: Apply prefills pasture acres from the chosen pasture (whole number, 1 to its total) and the herd from a picker; each grazing record picks the paddock from the paddock list with its map shading shown, bounds the dates to the season (no end before start), and derives days grazed as a read-only field - the player never types a paddock id or a day count.
+
 ## Screens and panels
 
 - **Grass-fed card:** badge, eligibility state, premium percentage, fee, grazing record count, audit risk, activation note, next action.
@@ -56,6 +58,8 @@
 - Premium is shown as a separate line so the player can see exactly what the label earned.
 - Audit and suspension are persistent states with recovery steps.
 - Duplicate applications or payments are refused with a link to the existing status.
+- **In-dialog receipt:** Apply ends on the card with a receipt - fee posted once, dated status, grazing records still needed and the activation note - and each grazing record receipt names the paddock, dates, days counted and the season total after it.
+- **Deal visible before commitment:** the sale preview prints base price, the grass-fed premium line and the outlet's rule in one block, so an eligible and an ineligible outlet can be compared without selling; when records are missing, that block names the paddock and date range needed.
 
 ## Progression and unlocks
 
@@ -84,6 +88,8 @@
 - Premium, fee and acres carry units.
 - Audit and deadlines are announced in the event rail.
 - Reduced motion disables map transitions.
+- Keyboard: the grazing log is a table with a tabbable row per record, Enter opens the record form, and every map selection is mirrored in the paddock list so the map is never required. At 360 px the log columns collapse to a stacked row (paddock, dates, days, evidence chip) with no horizontal overflow; Add and Apply stay 44 px targets and axe reports no serious or critical violations with the record form open.
+- Names match visible content: the map's accessible description lists the same paddocks and grazing days as the log, and the premium line reads "Grass-fed premium, X percent" in both the preview and the ticket.
 
 ## Player mental model and learnability
 
@@ -99,6 +105,8 @@
 - **Assuming an in-year payoff** - prevention: the application dialog gives the honest activation date; recovery: the premium line is shown only when it actually applies.
 - **Confusing base price with premium** - prevention: the sale preview separates the two lines; recovery: the outlet rule note explains any absence.
 - **Duplicate application** - prevention: Apply is disabled once status exists; recovery: link to the existing status, no second charge.
+- **A missing premium line reads as no premium** - prevention: an ineligible outlet shows "No grass-fed premium - this outlet does not accept the claim" with the reason; recovery: the note lists eligible outlets and any missing records.
+- **An unlogged paddock reads as zero days grazed** - prevention: a paddock with no record says "no grazing recorded", never 0; recovery: the row links to Add with the paddock prefilled.
 
 ## Emotional experience and pacing
 
@@ -128,6 +136,11 @@
 - [ ] Audit and suspension are persistent and recoverable.
 - [ ] The sale preview separates base price from the premium line.
 - [ ] Duplicate applications never charge twice.
+- [ ] Pasture acres and paddock are picked from farm data, bounded and unit-labelled; grazing days are derived from the dates rather than typed.
+- [ ] Apply and each grazing record end in an in-dialog receipt that shows the season total and what is still missing.
+- [ ] An ineligible outlet shows an explicit no-premium reason, never an absent line; the preview separates base price, premium and outlet rule.
+- [ ] An unlogged paddock reads "no grazing recorded", not 0 days.
+- [ ] At 360 px the grazing log and paddock list do not overflow horizontally, and axe is clean with the record form open.
 
 ## Core dependencies (out of scope)
 

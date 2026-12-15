@@ -42,6 +42,9 @@ Strawberries are the one perennial you can actually cash in this year: plant in 
 | Sell fruit | Lot card > Sell | Lot, buyer | Proceeds posted |
 | Remove | Block card > Remove | - | Structure removed; salvage credited |
 
+- **Control specificity:** acres are a bounded whole number (minimum 1, maximum the field's free acres, default the free acres); crop load is a bounded percent (step 1, default the 90-150 midpoint); the training system is a labelled option set with cost and yield effect beside each.
+- **Picker over id:** field, block and fruit lot are picked from the farm's lists with context ("North Plot - 10 ac empty" and "Lot 12 - 8,400 lb - Grade A"), never typed as an id.
+
 ## Screens and panels
 
 - **Profile card:** "Strawberry planting - 400 chill hours - bears in year 1 - $6,000/acre - 14,000 lb/acre at 110¢/lb (provisional) - dormant window 340-60 - thin to 90-150%".
@@ -58,6 +61,8 @@ Strawberries are the one perennial you can actually cash in this year: plant in 
 - **After sale:** the ledger line and the season margin.
 - **Warnings:** window missed, already pruned or thinned, crop load out of band, cooler full, lien.
 - **Provenance:** wherever the yield or price appears, the estimate badge appears with it - never a bare number.
+- **In-dialog receipt:** establishing keeps a receipt - acres, training, cash posted, NAV added - with "View block" and "Done"; harvest keeps a receipt with the pounds, grade mix, lot and estimated value carrying the Estimate badge; the sale receipt states the buyer, price and net.
+- **Deal visible before commitment:** establish shows cost, cash after and NAV; harvest shows the expected pounds and grade range with the Estimate badge; sale shows the price and net before the player confirms.
 
 ## Progression and unlocks
 
@@ -88,6 +93,8 @@ Strawberries are the one perennial you can actually cash in this year: plant in 
 - The crop-load dial has a numeric field.
 - Pounds, grade and money are tabular with units.
 - Reduced motion stops the berry animation.
+- Keyboard path: block-card actions are Tab-reachable in order, the crop-load dial accepts arrow keys through its numeric field, the Estimate chip is focusable and opens its explanation on Enter, and Escape closes the harvest dialog with focus returning to the card.
+- At 360 px the profile, harvest and sale cards stack in one column with no horizontal overflow, action targets are at least 44 px, and the Estimate chip's accessible name includes "estimate" so it passes axe and the name-match check.
 
 ## Player mental model and learnability
 
@@ -103,6 +110,9 @@ Strawberries are the one perennial you can actually cash in this year: plant in 
 - **Skipping prune or thin because harvest seems close** - prevention: chips show what is still due before harvest; recovery: a missed window is explained with the next step.
 - **Thinning outside the band** - prevention: the dial shows 90-150% with band words; recovery: the block card shows the load effect.
 - **Selling a lien-pledged lot** - prevention: the lot card shows the lien; recovery: "Release the lien" path is offered.
+- **A disabled Harvest with an invisible reason** - prevention: before maturity the button reads "Matures in 6 days" and the date; recovery: "View block" shows the readiness state.
+- **The provisional estimate read as a settled price**: prevention: the badge stays on every number, including the sale price, until the buyer's price settles it; recovery: the sale receipt shows the actual net.
+- **A harvest read as zero when the grade mix is pending**: prevention: the harvest card says "grading" rather than 0 lb until the lot mints; recovery: the lot card appears with the graded pounds.
 
 ## Emotional experience and pacing
 
@@ -132,6 +142,10 @@ Strawberries are the one perennial you can actually cash in this year: plant in 
 - [ ] Harvest mints a graded lot and the sale posts proceeds once.
 - [ ] Alerts are actionable and history persists.
 - [ ] Removal credits salvage once and clears NAV.
+- [ ] No raw tool name, block id or lot id appears on the cards or dialogs; entities are pickers with labels.
+- [ ] Acres and crop load are bounded, unit-labelled and defaulted, and the Estimate badge travels with every provisional yield and price, including the harvest value.
+- [ ] The deal - cost and NAV at establish, expected pounds at harvest, price and net at sale - is visible before each commitment, and each step ends in an in-dialog receipt.
+- [ ] The cards stack at 360 px without horizontal overflow, 44 px targets hold, and the Estimate chip is keyboard-openable and axe-clean with a name that says "estimate".
 
 ## Core dependencies (out of scope)
 

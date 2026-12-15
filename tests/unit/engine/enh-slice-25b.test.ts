@@ -310,7 +310,9 @@ describe('automation tool contracts', () => {
     });
     expect(serviced.code).toBe('OK');
     expect(dataOf<{ costCents: number }>(serviced).costCents).toBe(
-      AUTOMATION_ASSET_PROFILES['security_camera'].annualMaintenanceCents,
+      Math.round(
+        AUTOMATION_ASSET_PROFILES['security_camera'].annualMaintenanceCents / 2,
+      ),
     );
     const servicedAsset =
       serviced.state.extendedSystems?.automationAssets?.assets[0];

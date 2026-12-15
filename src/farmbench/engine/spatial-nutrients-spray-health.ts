@@ -1,17 +1,8 @@
 /**
- * Spatial nutrients, spray & health (spatial systems — half-field truth).
- *
- * Zone/cell overloads for the field-scalar legacy path. Thresholds below track
- * the legacy scalars they scope per cell/zone except the deliberately
- * recalibrated P/K burn pair (see `PK_BURN_RATIO_TRIGGER` and
- * `PK_BURN_MIN_SOIL_KGHA`); see `spatialNutrientSprayThresholdTable()`. Any
- * further retune must go through `catalog/data/realism/calibration.json` +
- * source-register provenance with a calibration-review flag.
- *
- * Legacy scalar wrappers (`fertilizer.ts`, `crop-nutrients.ts`,
- * `crop-operations.ts`) remain the shared math basis; the zone/cell overloads
- * in this module are the single-mode spatial path and never mean-dilute
- * partial coverage across the whole field.
+ * Zone/cell overloads of the field-scalar legacy path. Thresholds track the
+ * legacy scalars except the recalibrated P/K burn pair; retunes must go
+ * through calibration.json + source-register provenance with a
+ * calibration-review flag. Never mean-dilutes partial coverage field-wide.
  */
 import {
   CROP_PROTECTION_LABELS,
@@ -218,6 +209,8 @@ export interface ZoneApplicationLogEntry {
   readonly kind: 'fertilizer' | 'spray' | 'manure' | 'lime';
   readonly ratePerAcre: number;
   readonly rateUnit: string;
+  /** Share of the zone the pass worked, when the caller scoped one. */
+  readonly workedFraction?: number;
   readonly yearIndex: number;
   readonly day: number;
   readonly windMs?: number;
@@ -576,6 +569,9 @@ export function applyFertilizerToZones(
     kind: 'fertilizer' as const,
     ratePerAcre: effectiveRate,
     rateUnit: 'lb/ac',
+    ...(input.workedFraction === undefined
+      ? {}
+      : { workedFraction: input.workedFraction }),
     yearIndex: input.yearIndex,
     day: input.day,
   }));
@@ -903,6 +899,9 @@ export function applySprayToZones(
       kind: 'spray' as const,
       ratePerAcre: effectiveRate,
       rateUnit: 'L/ac',
+      ...(input.workedFraction === undefined
+        ? {}
+        : { workedFraction: input.workedFraction }),
       yearIndex: input.yearIndex,
       day: input.day,
       ...(input.windMs === undefined ? {} : { windMs: input.windMs }),
@@ -1100,6 +1099,9 @@ export function applyManureToZones(
     kind: 'manure' as const,
     ratePerAcre: Math.round((effectiveKg / input.targetAcres) * 100) / 100,
     rateUnit: 'kg/ac',
+    ...(input.workedFraction === undefined
+      ? {}
+      : { workedFraction: input.workedFraction }),
     yearIndex: input.yearIndex,
     day: input.day,
   }));

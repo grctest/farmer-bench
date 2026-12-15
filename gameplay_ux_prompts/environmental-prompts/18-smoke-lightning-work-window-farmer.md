@@ -42,6 +42,8 @@ The farm decides its day in the first ten minutes: you stand in the yard, smell 
 | Replan the queue | Queue > Replan | Order list | Blocked orders moved to the next open window |
 | Open an alert | Alert inbox | Alert | Affected jobs and the next window |
 
+- Queue > Add controls: the job is a picker of work orders with their task type, the field is a picker with name and acres, and the crew is a picker grouping available, busy and off-shift with a reason under each; the window the order will use is shown read-only with its closing estimate, and no job or field id is typed.
+
 ## Screens and panels
 
 - **Morning Window card:** a verdict pill (Open / Restricted / Closed) with the date, the two cause rows and the task chips; restricted chips say which cause is holding them.
@@ -58,6 +60,8 @@ The farm decides its day in the first ten minutes: you stand in the yard, smell 
 - **After commitment:** a settle receipt for a completed job, or a block card naming the cause and the next window; the queue updates in place.
 - **Warnings:** a window about to close, lightning rising while a harvest is running, smoke crossing the restriction index overnight.
 - **Never hide:** which cause closed the window, the uncertainty in tomorrow's window, or the hours a blocked order has already lost.
+
+- **In-dialog receipt:** a dispatched job ends on a receipt inside the dialog - the job, the window it used, the hours consumed and any block with its cause - with "Schedule another" and "Done"; a blocked order keeps its line in the queue.
 
 ## Progression and unlocks
 
@@ -86,6 +90,9 @@ The farm decides its day in the first ten minutes: you stand in the yard, smell 
 - Reduced motion: the verdict changes with a static swap and a brief highlight instead of a flip animation.
 - Plain copy: "work window", "smoke index" and "lightning probability" are explained on first use.
 
+- The Morning Window card, cause rows and queue fit 360 px in one column with no horizontal overflow, and task chips stay 44 px targets.
+- Axe serious/critical clean on the Crop desk with the schedule dialog open; the verdict pill's accessible name is its visible word plus both cause states, and the queue chips announce their block reason in text.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** Smoke and lightning are different hazards - one hurts air quality and spray, the other hurts people and equipment.
@@ -100,6 +107,9 @@ The farm decides its day in the first ten minutes: you stand in the yard, smell 
 - **Smoke is confused with dust or fog** - prevention: the cause row names the smoke index and its threshold; recovery: the tooltip explains the source.
 - **A lost day is blamed on the game** - prevention: the block card names the cause and the hours lost; recovery: the season ledger shows the pattern.
 - **Tomorrow's estimate is trusted as certain** - prevention: estimate styling and a "may change" note; recovery: the morning verdict is the settled one.
+
+- **A crew option disabled with no visible reason** - prevention: busy and off-shift crew stay in the picker grouped with the reason and the default skips them; recovery: the next window's crew is offered.
+- **A closing time estimate dressed as settled** - prevention: the closing time carries an estimate tag and the band; recovery: the alert at the real close and the block card's next window.
 
 ## Emotional experience and pacing
 
@@ -130,6 +140,13 @@ The farm decides its day in the first ten minutes: you stand in the yard, smell 
 - [ ] A rescheduled order settles when the window reopens.
 - [ ] Night advance updates the window and its alerts.
 - [ ] Tomorrow's window is shown as an estimate with uncertainty, never a fixed verdict.
+
+- [ ] A dispatched job ends in an in-dialog receipt with the window used, the hours consumed and any block with its cause.
+- [ ] Queue > Add uses job, field and crew pickers with readable labels and shows the chosen window read-only; no id is typed.
+- [ ] A busy or off-shift crew member is a disabled option grouped with its reason, and the default skips them.
+- [ ] The window's closing time carries an estimate tag everywhere it is shown.
+- [ ] The Morning Window card at 360 px has no horizontal overflow, the schedule dialog is axe serious/critical clean, and the verdict pill's accessible name includes both cause states.
+- [ ] A test names the behaviour: a rescheduled order settles when the window reopens.
 
 ## Core dependencies (out of scope)
 

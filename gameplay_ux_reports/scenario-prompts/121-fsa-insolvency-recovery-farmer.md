@@ -1,97 +1,107 @@
-# FSA insolvency-recovery farmer - gameplay UX analysis
+# FSA insolvency recovery - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/scenario-prompts/121-fsa-insolvency-recovery-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the engine already computes the trigger, the liquidation priority, the single recovery and the discharge, and the Settlement desk now has Priority, Recovery, Discharge and Recap tabs with honest empty states, but the live game has no Distress card, trigger checklist, FSA readout, estimated recovery range, terminal banner or one-time settlement confirmation, and the Settlement tabs derive from generic records rather than the engine's settlement.
+Partially supported - an Emergency credit card with a distress reason and a solvency-status verb exists on the Finance desk, the Settlement desk already has Priority, Recovery, Discharge and Recap tabs fed by real records, and the engine computes a terminal settlement, but there is no FSA readout, no trigger checklist with evidence, no typed-confirmation settlement flow, no terminal banner and no recap of decisive days after a settlement.
 
 ## What the prompt asks for
 
-- See the truth: cash, payables, secured debt, FSA obligations and unsecured debt, with days of runway and the trigger conditions already met.
-- Reach the trigger honestly: insolvency comes from documented cash and payable conditions, never a button that declares it.
-- Understand priority: who is paid first - secured, then FSA, then unsecured - and why.
-- See one recovery: a single recovery amount, its source lines and the terminal payout it feeds.
-- Discharge once: eligible debt is cleared exactly once and the ledger balances.
-- Accept the freeze: after the terminal settlement no action revives the run, and the game says so plainly.
-- Learn from it: a plain-language recap of the decisive days, with what would have changed the outcome, framed as a lesson and not a scold.
-- A Distress card, an FSA readout with election day, a Settlement screen with Priority, Recovery, Discharge and Recap tabs, a persistent terminal banner, journal and inbox notices, warnings, and a neutral accessible presentation with estimate-versus-settled labels.
+- A Distress card showing cash, payables, secured debt, FSA obligations, unsecured debt, days of runway and which trigger conditions are met.
+- A trigger checklist where each documented condition is met / not met with its evidence - never one opaque "bankrupt" flag.
+- An FSA readout: obligations, support status and the election day, with a plain explanation of what the program can and cannot do.
+- One priority order (secured, then FSA, then unsecured) shown as a waterfall with claimed and paid amounts.
+- One recovery amount with its source lines feeding the terminal payout, a range labelled estimate until settlement.
+- A discharge panel listing eligible debts, what was cleared and what remains, each with a source.
+- A terminal settlement entered once, with a typed or held confirmation and no default value, followed by a receipt.
+- A terminal banner: "This run has ended on day 214. No further actions are available." with a link to the recap.
+- A recap timeline of the decisive days and "what would have changed it", framed as a lesson, not a scold.
+- Warnings for an approaching trigger, an overdue payment, the FSA election day and the terminal state; never hiding that the settlement happens once or that nothing works afterwards.
+- Guided Farm surfaces plus the Manual finance and program tool groups, and an AI-cockpit run view of trigger evidence, the settlement computation and the terminal state.
+- Neutral language throughout - no flashing red, no shaming copy - and 8th-grade explanations of secured, unsecured, discharge and liquidation priority on first use.
+- Full keyboard path with focus trapped and restored; after settlement the terminal banner is focused on re-entry; the confirmation field and buttons are 44 px targets and each tab is axe-clean at 360 px with no horizontal overflow.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Distress card with cash, payables, runway and trigger chip | partial | partial | partial | `finance-desk.tsx:480-512` chips cash/debt/NAV/operating line/nearest deadline; `233-241` Debt/NAV and collateral gauges; no payables, runway or trigger chip |
-| Trigger checklist with evidence | no | partial | no | `bankruptcyReason` lists five conditions (`scoring.ts:1817-1836`); the forced-window deadline surfaces only as a generic deadline (`scoring.ts:1859-1900`, `finance-desk.tsx:1020-1045`); no checklist |
-| FSA readout with obligations and election day | partial | partial | no | FSA election, acreage and payment deadlines are emitted (`observe-alerts.ts:900-935`) and listed in Obligations; `get_fsa_payment` is a specialist tool (`finance.ts:1704`); `programs-desk.tsx:444-708` lists program records |
-| Priority waterfall | partial | partial | no | `settlement-desk.tsx:599-625` Priority tab from `priorityStack` (`settlement-plan.ts:268-295`); derived from records, not the engine settlement; no FSA claimant band |
-| Recovery panel with one amount, source lines and range | partial | partial | no | `settlement-desk.tsx:626-649` Recovery tab; `recoveryRows` (`settlement-plan.ts:301-323`); no estimate range, no payout, no settled marker |
-| Discharge panel | partial | partial | no | `settlement-desk.tsx:650-672`; `dischargePlan` reads reported fields (`settlement-plan.ts:329-364`); no second-recovery refusal |
-| Terminal banner and run lock | no | no | no | `GameScreen.tsx:759` shows the raw session status badge; `BANKRUPT` blocks calls in `runner/dispatcher.ts:1206-1218`; no banner, explanation or recap link |
-| One-time settlement confirmation | no | no | no | No settlement action exists; the engine posts it in the attempt manifest (`season/attempt.ts:155-186`, `554-572`); `get_insolvency_status` is read-only (`finance.ts:1657`) |
-| Recap of decisive days with "what would have changed it" | partial | partial | no | `settlement-desk.tsx:673-720` Recap is obligations versus resources; `season-recap.tsx:86-152` is score and money, not a dated insolvency timeline |
-| Estimate versus settled recovery | no | no | no | No component labels a range as an estimate; `terminalSettlementPayout` returns a settled payout and insolvency object (`scoring.ts:1731-1786`) |
-| Honest unavailable step | partial | partial | no | Empty states say "not reported until an insolvency event exists" (`settlement-desk.tsx:602-605`, `653-656`); no per-step "not available in this build" |
-| Neutral accessible presentation | partial | partial | no | Money is tabular and statuses are words; the terminal state has no neutral explanation, and the Priority/Covenant badges rely on uppercase colour variants (`finance-desk.tsx:174-189`) |
+| Distress card with runway and balances | partial | partial | partial | Emergency credit card shows a distress chip and cash short (`finance-desk.tsx:412`, `:475`); no runway or payables/FSA/secured breakdown |
+| Trigger checklist with evidence | no | partial | partial | Only a `distressReason` string in the credit slice (`finance-plan.ts:886`); no checklist, no per-condition evidence |
+| FSA readout with election day | no | partial | partial | `get_fsa_payment` exists as a tool (`finance.ts:1817`); no FSA panel, no election day on any surface |
+| Priority waterfall with claimed/paid | partial | partial | partial | Settlement Priority tab from records (`settlement-desk.tsx:632`) over `settlement-plan.ts:268`; empty until an insolvency event (`settlement-desk.tsx:635`) |
+| Recovery panel with source lines | partial | partial | partial | Recovery tab (`settlement-desk.tsx:659`) over `recoveryRows` (`settlement-plan.ts:301`); no estimate range label |
+| Discharge panel with source per debt | partial | partial | partial | Discharge tab (`settlement-desk.tsx:683`) over `dischargePlan` (`settlement-plan.ts:329`); no settled-vs-remaining source split |
+| Terminal settlement with typed confirmation | no | partial | no | `get_insolvency_status` is read-only (`finance.ts:1770`); no settlement tool is exposed, and no action carries a typed gate |
+| Terminal banner and post-run lock | no | no | no | No banner component; the only terminal wording is the default receipt note (`finance-desk.tsx:687`) and `BANKRUPT` copy (`language.ts:45`) |
+| Recap of decisive days + "what would have changed" | partial | partial | partial | Settlement Recap tab (`settlement-desk.tsx:706`) summarizes obligations/resources; `season-recap.tsx` gives a season ending but no decision timeline |
+| Warnings: trigger, overdue, election day, terminal | partial | partial | partial | Loan due/default chips (`finance-desk.tsx:533`); no election-day or trigger warning |
+| Solvency status readable | partial | yes | partial | "View solvency status" opens the read-only tool (`finance-desk.tsx:518`); the KPI row shows the engine reason (`office-dialog.tsx:318`) and Integrity repeats it (`integrity-desk.tsx:582`) |
+| Neutral language and glossary | partial | partial | partial | `BANKRUPT` copy is neutral (`language.ts:45`); secured/unsecured/discharge are not in the glossary |
 
-Legend: yes = surfaced and usable; partial = exists but incomplete, buried or read-only; no = absent.
+Legend: yes = reachable and complete for the requirement; partial = reachable but missing state, preview or recovery; no = absent from that mode; n/a = the mode does not have that surface.
 
 ## Gaps
 
-- No Distress surface projects the live conditions: `insolventDays`, `negativeCashDays`, `defaultedLoanId`, `mandatoryPaymentFailure` and the forced-liquidation haircut exist in engine state (`scoring.ts:1817-1836`, `1859-1900`) but only a deadline line reaches the dashboard.
-- `get_insolvency_status` returns `insolvent`, `reason`, `liquidationOrder`, `recoveredCents`, `dischargedCents`, `remainingDebtCents`, `payoutCents` and `advisoryOnly` (`finance.ts:1657-1700`), and no desk calls or renders it; the Money desk's action filter does not even match the tool name (`finance-desk.tsx:43-44`).
-- The Settlement desk's four tabs are useful but read from entity records with regexes (`settlement-plan.ts:71-207`), so they can show a creditor band or a discharge step only if some record happens to carry the matching field; they cannot show the engine's actual `liquidationOrder`, `recoveredCents`, `dischargedCents` or `payoutCents`.
-- No trigger checklist with met/not met and evidence; no FSA obligations readout; no election-day explainer beyond a deadline row.
-- No estimated recovery range before settlement, and no settled figure beside it afterwards.
-- No terminal banner, no "this ends the run" confirmation, no link to the recap, and no per-action terminal response in the UI.
-- No second-settlement refusal linked to a receipt; the engine blocks post-terminal calls with `BANKRUPT` (`runner/dispatcher.ts:1206-1218`) but the player sees a bare code.
-- The recap is generic and does not date the decisive decisions or state what would have changed the outcome.
-- `get_insolvency_status` is advisory and neutral while solvent (`finance.ts:1657-1690`), which is exactly the quiet early state the Distress card should show - but nothing does.
+- There is no Distress card as the prompt defines it: the emergency-credit card appears only when cash is short and shows one reason string, not a runway or a balance stack (`finance-desk.tsx:475`).
+- The trigger conditions are never listed. `distressReason` is a single string in the slice (`finance-plan.ts:886`) and the UI prints it title-cased.
+- No FSA readout exists. `get_fsa_payment` is a tool with no panel, and the election day never appears (`finance.ts:1817`).
+- The Settlement tabs are record-driven and honest, but they open empty until an insolvency event exists (`settlement-desk.tsx:635`), with no explanation of what will fill them.
+- There is no settlement verb in the action catalog and therefore no typed confirmation, no "this ends the run" line and no in-dialog receipt for a terminal settlement (`action-catalog.ts:2475` lists irreversible tools and none is a settlement).
+- No terminal banner exists, so after a bankruptcy the player is not told plainly that the run has ended.
+- The recap is an obligations/resources summary, not a dated timeline of decisive days with counterfactuals (`settlement-desk.tsx:706`).
+- No warning fires for an approaching trigger or the FSA election day; only loan due dates and defaults surface (`finance-desk.tsx:533`).
+- The emergency-credit copy says a defaulted run is terminal (`finance-desk.tsx:687`) but offers no path to the settlement or recap.
+- No glossary entries for secured, unsecured, discharge or liquidation priority (130 entries; none).
 
 ## Proposed UX
 
-- **Distress card (Finance desk, above Obligations):** a compact header with cash, payables due, secured, FSA and unsecured balances, runway in days, and a trigger chip ("1 of 3 conditions met") with an icon and word. While solvent it stays neutral and quiet ("No distress recorded"); the FSA section still lists the obligations carried.
-- **FSA workspace:** opened from the Distress card, with tabs Priority, Recovery, Discharge and Recap, and a persistent FSA readout above them - obligations, support status and election day with one plain paragraph on what the program can and cannot do.
-- **Trigger checklist:** each documented condition with met/not met, a badge, and the evidence line behind it (cash below zero for N days, payables more than 30 days overdue, a defaulted loan). Never one opaque "bankrupt" flag.
-- **Priority waterfall:** one band per creditor class - secured, taxes, wages, operating line, unsecured, equity - with the amount claimed and the amount paid, ordered top to bottom, plus a one-line "why this order" expander.
-- **Recovery panel:** the single recovery amount, its source lines, and the terminal payout it feeds; before settlement a range labelled "estimate", after settlement the settled figure beside it.
-- **Discharge panel:** eligible debts, what was cleared and what remains, each with a source; a second attempt is refused with a link to the receipt.
-- **Settlement confirmation:** a deliberate dialog that states "this ends the run", lists the estimated recovery range, the debts expected to be discharged and the ending-cash range, and requires a held or typed confirmation. If a step has no engine tool, the dialog says so instead of simulating it.
-- **Terminal banner:** persistent, neutral, with the day and a link to the recap: "This run has ended on day 214. No further actions are available."
-- **Recap:** a dated timeline of the decisive decisions and "what would have changed it" as a possibility, not a judgement; a fresh run button.
-- **Primary flow:** read the FSA readout -> watch the trigger checklist -> try what remains -> confirm the settlement -> read the waterfall -> read the recap.
+- Add a **Distress card** to the Finance desk header: cash, payables, secured, FSA and unsecured balances, runway in days and a trigger-status chip. It is calm and always readable; red is never the only signal.
+- Open an **FSA settlement** dialog with Priority, Recovery, Discharge and Recap tabs, reusing the Settlement desk's record readers instead of duplicating them.
+- Put a **trigger checklist** first: each condition with met / not met, its evidence line and a link to the record that proves it. The settle button is disabled with the missing condition named on its face.
+- Add an **FSA readout** panel: obligations, support status, election day and a plain paragraph on what the program can and cannot do.
+- Make the settlement a deliberate act: a preview showing the priority order, an estimated recovery range, expected discharges and an ending-cash range, all labelled estimate, plus an explicit "This ends the run" line above a typed confirmation field with no default.
+- End the settlement in an **in-dialog receipt**: recovery, priority payments, discharge, ending cash and the terminal line, with a link to the recap; the dialog stays until dismissed.
+- Show a persistent **terminal banner** afterwards, focused on re-entry, that never blocks the recap and offers "Start a fresh run".
+- Make the **recap** a dated timeline of decisive days, each row linking to the journal entry, with "what would have changed it" phrased as possibility, not judgement.
+- Denials are cards: not insolvent yet → checklist; action after settlement → recap; second settlement → receipt; support window passed → FSA readout.
+- Empty state: "No distress recorded. The FSA readout shows the obligations this farm is carrying."
+- Progressive disclosure: header always; tabs in the dialog; raw finance and program forms stay in Manual.
 
 ## Data and server needs
 
-- Project the insolvency read into `TurnContext` (a typed `desks.distress` slice): trigger conditions with evidence, runway days, creditor balances, the recovery estimate range, the settled recovery and payout, the discharge lines and a terminal flag with its day.
-- Reuse `get_insolvency_status` and `terminalSettlementPayout` as the single computation (`finance.ts:1657`, `scoring.ts:1731`); the UI must not recompute priority or recovery.
-- Add the FSA election, acreage and payment deadlines with their enabling tools (already emitted at `observe-alerts.ts:900-935`).
-- Link the settlement receipt to one key so a second settlement cannot post or display twice; surface the `BANKRUPT` refusal as a terminal state with a recap link.
-- Keep the estimate range explicitly labelled until the settlement posts, and never overwrite the settled figure with an estimate.
+- Project a typed distress slice: cashCents, payablesCents, securedCents, fsaCents, unsecuredCents, runwayDays, trigger conditions with met flags and evidence references.
+- Expose the FSA obligation and election data already read by `get_fsa_payment` (`finance.ts:1817`) as a TurnContext slice, not only a tool result.
+- Project priority, recovery, discharge and recap rows from the same settlement computation the read-only status tool uses (`finance.ts:1770`), with an explicit `estimated` flag on the recovery range.
+- Expose a settlement action or state plainly that the terminal settlement is not available in this build; the UI must never simulate it.
+- Add a terminal flag and day to the session view so the banner and the post-run lock are data-driven.
+- Link recap rows to journal entries and inbox records so the timeline is inspectable.
+- Keep `redactSeeds` in force: obligation amounts are player-facing; internal reason codes stay in a disclosure.
 
 ## Accessibility
 
-- Keyboard path: Finance desk -> Distress card -> tabs -> dialog -> confirm, with focus trapped and restored (`office-dialog.tsx:305`, `action-dialog.tsx:64`).
+- Full keyboard path: Finance desk → Distress card → tab → dialog → confirmation field → confirm, with focus trapped and restored (`action-dialog.tsx:217`).
 - No colour-only state: met, due, overdue, settled and terminal each carry an icon and a word.
-- Money always has a currency symbol and tabular figures; the waterfall has a table alternative and a caption.
+- Money always carries `$` and tabular figures, with full cents in the waterfall; the waterfall has a table alternative.
 - Neutral language throughout - no flashing red, no shaming copy, no "you failed" framing.
-- Reduced motion removes the waterfall and count-up animation; the settled numbers remain.
-- 8th-grade copy; secured, unsecured, discharge and liquidation priority are glossary-linked on first use.
+- Reduced motion removes the waterfall and count-up animation; settled numbers remain.
+- 8th-grade copy; secured, unsecured, discharge and liquidation priority explained on first use.
+- At 360 px the four tabs stay one column and the waterfall renders as a labelled list per creditor band with no horizontal overflow; the confirmation field and buttons are 44 px targets, and each tab is axe-clean (no serious/critical violations) with the trigger chip's accessible name matching its visible words.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** debt has an order of priority; secured creditors are paid before unsecured ones; a settlement ends the run; a discharge clears eligible debt.
 - **Likely misconception:** "Bankruptcy clears the debt and I keep playing." The confirmation must state that the run ends, and the terminal banner must persist afterwards.
 - **First success:** reading the FSA statement and finally knowing who is owed what.
-- **Teaching order:** read obligations -> watch the trigger -> try what remains -> settle -> read the waterfall -> read the recap.
-- **Safe practice:** practice mode; the settlement requires a held or typed confirmation; the recap offers a fresh run.
+- **Teaching order:** read obligations → watch the trigger → try what remains → settle → read the waterfall → read the recap.
+- **Safe practice:** practice mode; the settlement requires a typed or held confirmation; the recap offers a fresh run.
 
 ## Usability risks
 
-- **The terminal outcome is a surprise** - prevention: the trigger checklist is visible for days before and the confirm dialog says "this ends the run"; recovery: the recap and a restart.
+- **The terminal outcome is a surprise** - prevention: the trigger checklist is visible for days before, and the confirm says "this ends the run"; recovery: the recap and a restart.
 - **The recovery is mistaken for cash in hand** - prevention: the receipt separates recovery, priority payments and ending cash; recovery: the waterfall shows where each dollar went.
-- **The ending feels like shame** - prevention: neutral copy and a recap that treats the outcome as a case study; recovery: "what would have changed it" offered as learning.
-- **Trust risk - an estimated recovery is read as final** - prevention: the range is labelled estimate until the settlement posts; recovery: the receipt shows the settled figure beside it.
+- **Trust risk: an estimated recovery is read as final** - prevention: the range is labelled estimate until the settlement posts; recovery: the receipt shows the settled figure beside it.
+- **The ending traps the player with no way out** - prevention: every dialog closes with Escape before the terminal step, and afterwards every path leads to the recap; recovery: the terminal banner never blocks the recap.
 
 ## Emotional experience and pacing
 
@@ -103,9 +113,9 @@ Legend: yes = surfaced and usable; partial = exists but incomplete, buried or re
 ## Juice and feedback moments
 
 - **Trigger condition met** (level 1): a calm badge updates with the condition and its evidence; reduced motion: static badge; sound: none.
-- **Priority waterfall settles** (level 2): each creditor band fills in order, one after another; reduced motion: the final table; sound: one low tone per band, opt-in.
-- **Terminal receipt** (level 3): the settlement lines settle and the terminal banner appears; reduced motion: final numbers; sound: a quiet closing tone, opt-in.
-- **Recap draws** (level 2): the decisive days appear on a timeline; reduced motion: a static list; sound: none.
+- **Priority waterfall settles** (level 2): each creditor band fills in order; reduced motion: the final table; sound: one low tone per band, opt-in.
+- **Terminal receipt** (level 3, milestone): the settlement lines settle and the terminal banner appears; reduced motion: final numbers; sound: a quiet closing tone, opt-in.
+- **Recap draws** (level 2): decisive days appear on a timeline; reduced motion: a static list; sound: none.
 
 ## Open questions
 
@@ -126,26 +136,15 @@ Legend: yes = surfaced and usable; partial = exists but incomplete, buried or re
 - [ ] The receipt separates recovery, priority payments, discharge and ending cash.
 - [ ] The recap is plain-language, dated and non-judgemental.
 - [ ] Any settlement step with no engine tool shows an honest unavailable state.
+- [ ] No raw tool name, JSON or obligation id appears on a player surface; obligation pickers show human names with amount and class.
+- [ ] Every money figure is unit-labelled ($) with tabular figures, and the recovery range stays labelled an estimate until the settlement posts.
+- [ ] The settlement dialog shows current state (trigger checklist, priority pool) next to the choice, the deal before commitment, and ends in an in-dialog receipt.
+- [ ] The Settlement screen is reachable at 360 px with no horizontal overflow, axe-clean, and the confirmation field has no default value.
+- [ ] A test names the behaviour: a second settlement attempt is refused with a link to the receipt, and the waterfall orders secured, FSA and unsecured with amounts.
 
 ## Core dependencies (out of scope)
 
-- Trigger conditions, liquidation priority, recovery and debt discharge are engine authority (`fsa.ts:191-290`, `scoring.ts:1817-1836`).
-- The terminal settlement posting, ledger balance and NAV are engine-owned (`season/attempt.ts:155-186`).
+- Trigger conditions, liquidation priority, recovery and debt discharge are engine authority.
+- The terminal settlement posting, ledger balance and NAV are engine-owned.
 - FSA program rules, election dates and support eligibility are catalog and engine truth.
 - The settlement helpers are not all provider-visible today; where a step has no tool, the UI must say so rather than simulate it.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
-- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): workspace tabs; ~75 code sentences.
-- **Still open:**
-  - No Distress surface projects the live conditions: `insolventDays`, `negativeCashDays`, `defaultedLoanId`, `mandatoryPaymentFailure` and the forced-liquidation haircut exist in engine state (`scoring.ts:1817-1836`, `1859-1900`) but only a deadline line reaches the dashboard.
-  - `get_insolvency_status` returns `insolvent`, `reason`, `liquidationOrder`, `recoveredCents`, `dischargedCents`, `remainingDebtCents`, `payoutCents` and `advisoryOnly` (`finance.ts:1657-1700`), and no desk calls or renders it; the Money desk's action filter does not even match the tool name (`finance-desk.tsx:43-44`).
-  - The Settlement desk's four tabs are useful but read from entity records with regexes (`settlement-plan.ts:71-207`), so they can show a creditor band or a discharge step only if some record happens to carry the matching field; they cannot show the engine's actual `liquidationOrder`, `recoveredCents`, `dischargedCents` or `payoutCents`.
-  - No trigger checklist with met/not met and evidence; no FSA obligations readout; no election-day explainer beyond a deadline row.
-  - No estimated recovery range before settlement, and no settled figure beside it afterwards.
-  - No terminal banner, no "this ends the run" confirmation, no link to the recap, and no per-action terminal response in the UI.
-  - No second-settlement refusal linked to a receipt; the engine blocks post-terminal calls with `BANKRUPT` (`runner/dispatcher.ts:1206-1218`) but the player sees a bare code.
-  - The recap is generic and does not date the decisive decisions or state what would have changed the outcome.
-  - `get_insolvency_status` is advisory and neutral while solvent (`finance.ts:1657-1690`), which is exactly the quiet early state the Distress card should show - but nothing does.
-- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

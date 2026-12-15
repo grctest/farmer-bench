@@ -47,6 +47,9 @@ You work a small pack of guardian dogs - no products, no sale, just protection. 
 | Dispose | Predation card | Method | Removes a carcass and posts the charge |
 | Buy replacement | Shop | Dog | Adds a working dog after a loss |
 
+- The walk picker lists each dog with its fitness and walk freshness; the assignment picker lists only fit, freshly walked dogs and keeps the others visible but disabled with the reason (unwell, stale walk, cap reached) under the control.
+- The herd picker lists protected herds by name and head; predator controls are priced checkboxes; yard repair and yard water are one-tap priced actions; feed and water are bounded, unit-labelled quantities defaulting to the reserve gap.
+
 ## Screens and panels
 
 - **Dog header:** head, health, care ages, last walk, yard state, assigned herds.
@@ -63,6 +66,9 @@ You work a small pack of guardian dogs - no products, no sale, just protection. 
 - **After commitment:** the predation risk, the protection level and the journal line.
 - **Warnings:** walk stale, yard unsecured or unshaded or dry, dog unwell, assignment stale, predation rising, bite risk.
 - **Never hide:** lost protection, a liability, a refused sale, or the fact that recovery is partial.
+- **Receipt:** a walk receipt shows the freshness restored and the cover per herd; an assignment receipt shows dog, herd and the cover gained; a refused sale receipt says in plain words that there is no product outlet.
+- **The deal before commitment:** the assignment preview shows the dog's fitness, walk freshness and the herd's predation risk before and after; a predator control shows its cost before the tick.
+- **Estimates stay estimates:** predation risk is labelled an estimate with its cover inputs, and a missing yard check reads "unknown", not "fine".
 
 ## Progression and unlocks
 
@@ -92,6 +98,8 @@ You work a small pack of guardian dogs - no products, no sale, just protection. 
 - Numbers in head, days and dollars, tabular and with units.
 - Reduced motion for the predation overlay; no flashing on a bite or predation event.
 - Plain copy for deterrence, guard cover, liability and disposal, with a tooltip on first use.
+- At 360 px the yard checks and the predation card stack with no horizontal scroll; yard state is words ("secured", "unshaded") plus icon; walk and assign are 44 px targets.
+- Axe clean on the dog page with the assignment and liability dialogs open; the "Assign guardian" name includes the dog and the herd it protects.
 
 ## Player mental model and learnability
 
@@ -107,6 +115,8 @@ You work a small pack of guardian dogs - no products, no sale, just protection. 
 - **Yard defects are invisible until predation** - prevention: the yard card lists secured, sheltered and watered as three checks; recovery: repair or water.
 - **A bite liability is treated as a notice** - prevention: the liability card shows the amount and that it persists; recovery: none - it stays on the record.
 - **Trust risk: predation risk is an estimate, not a guarantee** - prevention: label it and show the cover behind it; recovery: add controls and guardians.
+- **An unfit dog is assigned because the picker looks uniform** - prevention: disabled options stay listed with their reason under the control; recovery: vet or walk from the same dialog and assign again.
+- **A stale walk is trusted as cover** - prevention: the assignment preview shows freshness and the cover it actually yields; recovery: walk and reassign, with the gap kept in the history.
 
 ## Emotional experience and pacing
 
@@ -140,6 +150,11 @@ You work a small pack of guardian dogs - no products, no sale, just protection. 
 - [ ] Predation losses reach the protected herds and their sale value.
 - [ ] A bite liability posts once and survives reassignment.
 - [ ] A replacement does not restore a dead dog's protection for free.
+- [ ] The assignment picker disables unfit or stale-walk dogs with the reason visible, and the preview shows cover before and after.
+- [ ] Feed and water are bounded, unit-labelled and defaulted to the reserve gap.
+- [ ] The walk receipt shows the freshness and the herd cover; a sale attempt is refused in plain words because there is no product outlet.
+- [ ] The dog page at 360 px has no horizontal overflow and 44 px action targets.
+- [ ] Axe reports no serious/critical violations with the assignment and liability dialogs open.
 
 ## Core dependencies (out of scope)
 

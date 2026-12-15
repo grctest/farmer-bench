@@ -43,6 +43,8 @@ The cover crop has done its job, and you are the one who decides when to stop it
 | Winter lay-up | Mulcher card > Winter | Confirm | Fee posts; unavailable until reactivated |
 | Sell / auction | Holdings > Mulcher | Private or auction | Proceeds or receivable |
 
+- The operation toggle (Mulch residue / Terminate cover) is the first control and drives which fields and preview lines appear; depth, if exposed, is bounded (in/cm) with a default; field and operator are pickers; calibration is read-only text when the engine has no consumer.
+
 ## Screens and panels
 
 - **Cover Termination Planner:** field picker with cover species, biomass estimate, days to planting, trafficability; operation toggle; preview of N credit, residue, establishment bonus, fuel, hours and cost.
@@ -60,6 +62,8 @@ The cover crop has done its job, and you are the one who decides when to stop it
 - **Wrong order:** mulching after tillage shows "No establishment bonus - residue came too late" rather than silently withholding it.
 - **Immature cover:** "Biomass still building - terminating now gives little N" with a wait option.
 - **Wear:** a low-condition mulcher covers fewer acres and leaves a poorer residue mat.
+- **The deal before the trigger:** the preview shows the operation, acres, biomass N credit, residue, establishment bonus (or its loss), litres, hours and dollars in one block before confirm.
+- **In-dialog receipt:** the result stage seals the job and keeps the settled operation, acres, N booked, residue and cost, plus whether the bonus was earned, with "Plan planting" and "Done".
 
 ## Progression and unlocks
 
@@ -90,6 +94,8 @@ The cover crop has done its job, and you are the one who decides when to stop it
 - Reduced motion removes the residue animation.
 - Units shown (ac, ac/h, kg N, %, h, L, hp, m); money with separators.
 - The cover panel has a text summary for screen readers.
+- At 360 px the operation toggle, field picker and preview lines stack with no horizontal overflow, targets are 44 px, and axe is clean with the planner open.
+- The two operations are announced distinctly ("Mulch residue" vs "Terminate cover") and the accessible name matches the visible toggle label.
 
 ## Player mental model and learnability
 
@@ -105,6 +111,9 @@ The cover crop has done its job, and you are the one who decides when to stop it
 - **Terminating an immature cover** - prevention: "Biomass still building - terminating now gives little N" with a wait option; recovery: wait or accept with the low-N estimate shown.
 - **Confusing mulch with terminate** - prevention: distinct verbs, icons and results in the work-order form; recovery: the log records which operation ran.
 - **Assuming calibration is live** - prevention: calibration shows read-only if the engine has no consumer; recovery: the asset page explains the status.
+- **A field greyed out with no reason** - prevention: disabled fields say why ("no cover", "not trafficable", "cover immature"); recovery: the row offers wait or survey.
+- **A missing biomass estimate read as zero N** - prevention: an unmeasured cover shows "biomass not measured" rather than 0 kg N; recovery: the panel offers a biomass check.
+- **The establishment bonus quietly not applying** - prevention: the preview names the bonus or its absence with the order reason, and the receipt repeats which one happened; recovery: the plan-order shortcut reorders the steps.
 
 ## Emotional experience and pacing
 
@@ -136,6 +145,11 @@ The cover crop has done its job, and you are the one who decides when to stop it
 - [ ] Calibration appears only if it has a live effect.
 - [ ] The termination log persists and is inspectable.
 - [ ] Retrying a rejected job does not double-charge or double-terminate.
+- [ ] No raw tool name, JSON or id appears on the cover surface; Mulch and Terminate cover are distinct verbs with distinct results and receipts, never aliases.
+- [ ] The establishment bonus is previewed when earned and named as missed when the order is wrong, with "No establishment bonus - residue came too late" on the face.
+- [ ] An unmeasured cover shows "biomass not measured", not 0 kg N.
+- [ ] The deal (operation, acres, N credit, residue, bonus, litres, hours, dollars) is visible before commit, and the receipt records which operation ran and whether the bonus applied.
+- [ ] At 360 px the planner has no horizontal overflow and axe is clean; a test names the mulch-then-till order effect.
 
 ## Core dependencies (out of scope)
 

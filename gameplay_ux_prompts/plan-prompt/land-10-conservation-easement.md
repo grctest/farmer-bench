@@ -42,6 +42,10 @@ You sign away the right to plow a piece of ground and get paid every year for ke
 | Terminate early | Contract card > Exit | Reason | Clawback preview, then acres restored |
 | Renew at term | Contract card | - | New term or acres released |
 
+- **Enrolled acres:** a bounded whole number from 1 to the parcel's eligible acres, defaulted to all eligible acres, with the rate and the annual amount recomputing live (`$` with cents).
+- **Parcel picker:** enrollment picks the parcel by name, acres and eligible acres; the contract is opened from the parcel's tab, not by contract id.
+- **Exit reason:** a short select of reasons plus optional note, with the clawback figure shown for each reason before `Exit anyway` is enabled.
+
 ## Screens and panels
 
 - **Contract card:** acres, rate, annual amount, start and end dates, duties checklist with status chips, and a clawback meter showing how much would be repaid today.
@@ -56,6 +60,10 @@ You sign away the right to plow a piece of ground and get paid every year for ke
 - **Before exit:** the exact clawback from payments received, and what happens to cover and acres.
 - **After:** a ledger line for the payment, a NAV bucket update, and a journal entry.
 - **Warnings:** a duty due in N days, cover at risk, payment delayed, acres overlapping another program, a sale blocked by the easement.
+
+- **In-dialog receipt:** enrollment ends in a contract receipt (acres, rate, annual amount, term, duties, payment day); a payment lands as an inbox card with its ledger line; an exit ends with a receipt of the clawback debited and the acres restored.
+- **Deal before commitment:** the enroll confirm shows annual income over the term, total value, the opportunity cost of cropping, and the year-one clawback; the exit dialog shows the exact clawback from payments received with `Cancel` as the default button.
+- **Program honesty:** the annual amount is labelled `est.` until the Night settlement posts it, and the term end date sits beside the amount so it is never read as forever.
 
 ## Progression and unlocks
 
@@ -86,6 +94,9 @@ You sign away the right to plow a piece of ground and get paid every year for ke
 - Color is never the only signal for a duty.
 - Reduced motion stops the payment confetti.
 
+- Keyboard path: Holdings -> Conservation card -> parcel easement tab -> contract card -> enroll or exit dialog -> receipt, with focus returned to the tab; the exit dialog opens on `Cancel`.
+- At 360 px the contract card, duty checklist and payment calendar stack without horizontal overflow, enroll and exit buttons keep 44 px targets, axe is clean for serious/critical, and the clawback meter's accessible name is its text value ("$4,800 would be repaid today").
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows a parcel has acres, that cropped acres earn money, and that land can be owned.
@@ -100,6 +111,9 @@ You sign away the right to plow a piece of ground and get paid every year for ke
 - **Signing without seeing the clawback** - prevention: the preview shows the year-one exit cost beside the term income; recovery: the contract card keeps the clawback meter visible all year.
 - **Missing a duty deadline** - prevention: a duty reminder lands in the plan queue with days remaining; recovery: the checklist shows the mow or plant action and the compliance-notice path.
 - **Reading the annual amount as guaranteed forever** - prevention: the term end date sits beside the amount; recovery: the renew-or-release choice is explained at term.
+- **An annual amount read as settled before the Night settlement** - prevention: the amount is labelled `est.` until the payment posts, then shows the settled figure with its acres times rate breakdown; recovery: the posted payment card and ledger line reconcile it.
+- **An exit dialog that hides the clawback** - prevention: the exact clawback is shown with `Cancel` as the default; recovery: the contract card's meter stays visible after a cancel.
+- **Enrolled acres silently missing from the planter** - prevention: the picker explains the exclusion and links to the contract; recovery: the exit path restores the acres.
 
 ## Emotional experience and pacing
 
@@ -129,6 +143,10 @@ You sign away the right to plow a piece of ground and get paid every year for ke
 - [ ] Duties are listed with deadlines and a way to complete them.
 - [ ] The payment posts once and appears in the inbox and ledger.
 - [ ] Exiting early restores the acres and debits the published share once.
+- [ ] The enroll and exit dialogs share one shell, and no program code, contract id or tool name appears on a player surface.
+- [ ] Enrolled acres are bounded and defaulted, the annual amount shows its rate and term, and it is labelled `est.` until the payment posts.
+- [ ] Enrollment, payment and exit each end in a receipt, and the exit dialog defaults to `Cancel` with the exact clawback shown.
+- [ ] 360 px has no horizontal overflow, axe is clean for serious/critical, and a test names "an early exit debits exactly the published clawback share once".
 
 ## Core dependencies (out of scope)
 

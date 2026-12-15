@@ -40,6 +40,9 @@ You are the alchemist of the manure pile. Three turns, sixty days of cure, and a
 | Apply finished compost | Windrow card > Apply | Field, rate | Nutrients credited; gates checked |
 | Stop windrow | Windrow card > Stop | Reason | Mass returned or lost with a clear note |
 
+- **Control specificity:** the build mass is a bounded number (minimum 1, maximum the stored raw mass, step 100, kg, default the full windrow batch); the apply rate is bounded by the field cap; Stop requires a reason from a short list plus an optional note, so the outcome can be stated.
+- **Picker over id:** the windrow and the field are chosen from the yard and field lists with a label and context ("Windrow 4 - Ready - 3,100 kg finished"), never typed as an id.
+
 ## Screens and panels
 
 - **Compost yard:** a grid of up to twelve windrow cards, each with a stage chip (Building / Turning 1-3 / Curing / Ready), a progress ring, days remaining and estimated finished kg.
@@ -54,6 +57,8 @@ You are the alchemist of the manure pile. Three turns, sixty days of cure, and a
 - **Before applying:** all gates, nutrient credit and the field's current nutrient state.
 - **After applying:** the windrow empties, the field card updates and the journal records the credit.
 - **Warnings:** turn overdue, cure interrupted, yard full, field too close to water or a well, winter application closed.
+- **In-dialog receipt:** after applying, the receipt states the field, the finished kg, the credits per nutrient and the cost, with "Do another" and "Done"; a Stop receipt states what happened to the mass.
+- **Deal visible before commitment:** Build shows raw mass consumed, expected finished mass (labelled estimate) and days to ready; Apply shows the gates, the rate cap and the nutrient credit before the player confirms.
 
 ## Progression and unlocks
 
@@ -83,6 +88,8 @@ You are the alchemist of the manure pile. Three turns, sixty days of cure, and a
 - The yard is keyboard-navigable and each card is announced with its stage.
 - kg and days use tabular figures.
 - Reduced motion stops the steam animation.
+- Keyboard path: the yard grid is arrow-navigable, each card's Turn/Apply/Stop buttons are Tab-reachable in order, Escape closes the Apply dialog with a discard guard, and focus returns to the windrow card.
+- Twelve windrow cards reflow to one column at 360 px with no horizontal overflow, each action target is at least 44 px, and the progress ring's accessible name is the same sentence shown ("Turn 2 of 3 - 18 days curing"), so it passes axe and the name-match check.
 
 ## Player mental model and learnability
 
@@ -98,6 +105,9 @@ You are the alchemist of the manure pile. Three turns, sixty days of cure, and a
 - **Overbuilding the yard** - prevention: the yard shows 12 of 12 slots before Build is enabled; recovery: "Apply or stop one" frees a slot.
 - **Applying compost without checking the gates** - prevention: the apply dialog shows setbacks, winter status and rate cap like any manure spread; recovery: choose another field with the windrow kept.
 - **Trusting the finished-mass estimate as final** - prevention: the estimate is labelled until the windrow is Ready; recovery: the apply result posts the actual credited nutrients.
+- **A cure clock read as zero when it is paused** - prevention: a paused clock reads "paused - needs a turn", never 0 days; recovery: "Turn now" resumes it and the card says so.
+- **A Build button disabled by a full yard with no reason** - prevention: the yard header reads "12 of 12 windrows - apply or stop one to build" and the Build button carries the same sentence; recovery: the apply-or-stop actions sit beside it.
+- **A stopped windrow silently losing mass** - prevention: the Stop dialog previews what is returned and what is lost before confirming; recovery: the receipt records both.
 
 ## Emotional experience and pacing
 
@@ -126,6 +136,10 @@ You are the alchemist of the manure pile. Three turns, sixty days of cure, and a
 - [ ] The yard is bounded and a full yard says so.
 - [ ] Application obeys the same setbacks and winter gate as raw manure.
 - [ ] A stopped or interrupted windrow is explained without losing the player's place.
+- [ ] No raw tool name, windrow id or field id appears on the yard or the apply dialog; entities are pickers with labels.
+- [ ] The build mass and apply rate are bounded, unit-labelled and defaulted, and the finished-mass estimate is labelled until Ready.
+- [ ] The deal - raw mass consumed, expected finished mass, gates and nutrient credit - is visible before confirming, and an apply ends in an in-dialog receipt.
+- [ ] Twelve cards reflow to one column at 360 px with no horizontal overflow, and each progress ring's accessible name matches its visible text.
 
 ## Core dependencies (out of scope)
 

@@ -4,98 +4,96 @@
 
 ## Verdict
 
-Not supported - the errata policy, adapter-drift detection, replacement-only retention and the release rerun gate exist (`errata.ts:32-42`, `bundles.ts:86-116`, `retention.ts:74-111`, `scripts/release.ts:78-115`), but the dashboard projects none of them: provenance is a generic key/value map (`evidence-card.tsx:100-109`), the runs table hides `failureClass` (`RunsScreen.tsx:120-170`), and there is no errata, retention or wiring surface.
+Not supported - the errata register, drift detection and replacement-only retention live in the validity and season authorities, but no dashboard route projects them; a player sees only raw provenance hashes on the run report and a raw failure class in the runs table.
 
 ## What the prompt asks for
 
-- The policy visible: no overwrite, and a rerun required after a rule change.
-- Drift detection when `rulesHash` or `scoringHash` changes, creating a new-entry requirement.
-- A rule change demanding fresh runs; errata cannot stand in.
-- Replacement bounded to `harness_error`; a `provider_failure` may not be replaced.
-- A replaced harness attempt keeps its original seed and evidence.
-- Leaderboard, season report and release consulting drift, rerun and replacement rules.
-- Stale evidence refused at release, or the gap labelled advisory.
-- Explicit outcome labels and an honest "not recorded" state.
-- Surfaces: the Integrity Errata and retention card, the run report's Provenance section and a release freshness entry; brief Manual forms; a brief AI job detail.
-- Accessibility: keyboard path, icon + text, tabular copyable hashes, reduced motion, first-use tooltips.
+- Know the policy: no overwrite, and a rerun is required after a rule change.
+- Detect drift from a changed `rulesHash` or `scoringHash` and require a new leaderboard entry.
+- Force fresh runs after a rule change; errata cannot stand in for a rerun.
+- Bound replacement to `harness_error`; a `provider_failure` may never be replaced.
+- Retain the original seed and evidence beside a replacement.
+- Wire the leaderboard, season report and release to drift, rerun and replacement rules.
+- Label an unenforced rule as advisory, never show it as a pass.
+- Probes: republish old evidence (refused), replace a harness failure (original kept), probe a provider failure (rejected), then restore.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Freshness card with rule hash and state | no | no | no | The Integrity desk has no freshness card (`integrity-desk.tsx:244-676`); `RunManifestView` carries `rulesetId` only (`protocol.ts:156-165`) |
-| Provenance hashes visible | partial | no | no | `rulesHash`/`scoringHash` are in `PROVENANCE_FIELDS` (`redact.ts:22-24`) and render as flat rows (`evidence-card.tsx:100-109`); nothing compares or explains them |
-| Drift detection and new-entry requirement | no | no | no | `detectAdapterDrift` (`bundles.ts:86-116`) sets `requiresNewEntry` (`:108-115`); no view consumes it |
-| Rerun notice ("errata cannot stand in") | no | no | no | `requiresRerunForRuleChange` (`errata.ts:114-118`) and `errataGateEvidence` (`:128-144`) are not projected |
-| Retention list with outcome and retained seed | no | no | no | `RetainedEvidenceRecord` and `EvidenceIndex` (`retention.ts:5-20`) are indexed by `indexRetainedEvidence` (`:23-52`) |
-| Replacement bounded to `harness_error` | no | partial | no | `assertReplacementOnlyForHarnessError` (`retention.ts:74-97`); `replaceHarnessFailedAttempt` (`season/manager.ts:276-334`) is CLI authority |
-| Original seed and evidence retained | no | no | no | The replacement links `replacementOfRunId` (`season/manager.ts:316-329`) and close checks same-seed (`:400-417`); not projected |
-| Outcome label (`harness_error` / `provider_failure` / not recorded) | no | no | no | `SeasonAttemptView.failureClass` exists (`protocol.ts:285-296`) but the runs table shows `outcome` only (`RunsScreen.tsx:143`) |
-| Wiring panel: leaderboard, report, release | no | no | no | The leaderboard rejects adapter drift (`season/reports.ts:276-296`); the release rerun gate (`scripts/release.ts:78-115`); no UI state |
-| Stale evidence refused at release | no | partial | no | `evaluateRuleChangeRerun` blocks with `rule-change-rerun` (`scripts/release.ts:286-289`); CLI only |
-| Advisory label | no | no | no | No freshness state is rendered |
-| Journal / inbox entry | partial | partial | no | `InboxEntryView` (`protocol.ts:1179-1189`) via `journal-panel.tsx`; no errata action writes one |
+| Freshness state: current / stale / rerun required | no | no | no | no projection; `src/_astro/src/game/release-evidence.ts:27-33` says errata and retention are not published |
+| Changed hash shown with its old and new values | no | partial | no | `evidence-card.tsx:801-810` prints each provenance key once, raw; no era or pairing |
+| Drift detected and turned into a new-entry requirement | no | no | no | `detectAdapterDrift` exists (`src/farmbench/validity/bundles.ts:86-116`) but is used only by `disclosure.ts:191` |
+| Rule change forces a rerun | no | partial | no | `requiresRerunForRuleChange` (`src/farmbench/validity/errata.ts:113-118`) and the policy at `:31-42`; no surface |
+| Replace only a `harness_error` attempt | no | no | no | `assertReplacementOnlyForHarnessError` (`retention.ts:74-97`); `season/manager.ts:278-310`; no surface |
+| Original seed and evidence retained | no | no | no | replacement chain `retention.ts:99-111`; annotations `season/reports.ts:400-430`; not served |
+| Reports and release consult the rules | no | partial | no | `release-evidence.ts:27-33` names V3 not published; no per-consumer wiring panel |
+| Advisory rule labelled, not shown as pass | no | partial | partial | release panel renders not-evaluated (`release-panel.tsx:18-33`); runs table prints the raw class |
+| Explicit outcome including "not recorded" | no | partial | partial | `protocol.ts:639-650`; `RunsScreen.tsx:153-160` raw fallback; `live-output.tsx:124-126` attempts N/M |
+| Republish / replacement probes, restore and receipt | no | no | no | nothing in the dashboard |
 
-Legend: yes = fully served; partial = some published data or a generic surface exists; no = no player-facing affordance.
+Legend: yes = the surface shows it today; partial = an adjacent element exists but does not do the job; no = nothing does it. Guided Farm = the `/game` screen and Farm Office desks; Manual = the `/play` forms and the `/runs` evidence views; AI cockpit = the `/ai` job view.
 
 ## Gaps
 
-- No Errata and retention card; `integrity-plan.ts` has no freshness or retention model.
-- `DeskViews` has no validity slice (`protocol.ts:931-...`), and no Elysia route exposes errata, drift or replacement.
-- Rule hashes reach the run report only through the provenance map when the result record carries them (`redact.ts:22-24`, `:126-144`); the manifest has only `rulesetId` (`protocol.ts:156-165`). "Which hash changed" cannot be answered on a run page.
-- The retention assertions are throw-only (`retention.ts:74-97`, `:99-111`) and produce no structured result a UI could render.
-- The runs table hides `failureClass` even though `SeasonAttemptView` carries it (`protocol.ts:285-296`), and the protocol has no `replacedByRunId`/`replacementOfRunId`, so a harness failure and its replacement look like unrelated runs.
-- The season report route returns totals, failures and a leaderboard only (`protocol.ts:374-381`); the write-path rules that throw on drift or a bad replacement (`season/reports.ts:593-630`, `:638-676`) never reach the dashboard, and the leaderboard route merely returns a reason string on error (`seasons.ts:120-141`).
-- The release rerun gate reads `changedRules` and manifests from CLI options (`scripts/release.ts:78-115`); no dashboard shows the fresh/stale split.
-- Manual mode has no errata form; `action-catalog.ts` has no validity action.
-- The AI cockpit cannot show the rule hash, retained seed or replacement (`AIScreen.tsx`, `RunDetail.tsx`).
-- No probe, banner or restore path exists.
+- There is no Errata and retention card. The Integrity desk's tabs are Boundaries, Records, Money and Lens (`integrity-desk.tsx:1346-1352`), and none of them reads an archive era or an attempt outcome.
+- `release-evidence.ts:27-33` states the situation exactly: "errata and retention are season-archive authority and no dashboard route projects them". The release panel renders it as one not-published row (`release-panel.tsx:248-266`), which is honest but is the whole story today.
+- Hashes reach the client but undressed: `redact.ts:18-36` whitelists `rulesHash`, `scoringHash` and `rulesetId` into the provenance view, and `evidence-card.tsx:801-810` prints `titleCase(key)` beside the raw mono value - no first/last-four truncation, no copy, no old/new pair, no era.
+- The human session's provenance hard-codes `rulesetId: 'realism_v1'` and derives `rulesHash` from `{rulesetId, engine: ENGINE_VERSION}` (`src/_elysia/app/src/sessions/manager.ts:1235-1245`), so a "standard" run cannot be told apart by label; the hash is the only evidence.
+- `SeasonDetail.attemptsList` is served (`protocol.ts:639-663`, `routes/seasons.ts:176`) but no page renders seasons: the Astro pages are ai, compare, dev, game, index, play, runs and settings, and only `api/client.ts:221-234` knows the endpoints.
+- `failureClass` is printed raw in the runs table (`RunsScreen.tsx:156-158`); it never reads "harness error - replaceable" or "provider failure - not replaceable", and the fallback "not recorded" is a parenthetical rather than a state.
+- Nothing shows that only harness errors are replaceable, the retained seed, or the replacement chain. The guard exists (`retention.ts:74-97`, `season/manager.ts:286-289`) and is enforced silently.
+- The errata register (`errata.ts:18-29`) is not served at all; the season report's errata annotations (`season/reports.ts:400-430`, wired at `season/cli.ts:269-277`) never reach the dashboard.
+- No advisory label separates an E3 corrected reading (no rerun, `errata.ts:44-62`) from a rule change that requires a rerun - the distinction a student is most likely to get wrong.
+- There is no freshness receipt, no probe banner and no restore.
 
 ## Proposed UX
 
-- **Integrity desk, Errata and retention card:** short copyable `rulesHash` and `scoringHash`, an evidence-age line and a state chip Current / Stale / Rerun required. "Retained attempts: N" links to the list.
-- **Drift panel:** the changed hash with old and new values, when it changed, and the new-entry requirement it creates.
-- **Rerun notice:** "This rule change requires fresh runs. Errata cannot stand in for a rerun." with a Start a fresh run action.
-- **Retention table:** Attempt | Outcome | Replaceable | Retained seed | Evidence | Replaced by. Outcome chips are `harness_error`, `provider_failure` or "not recorded"; only the first enables Replace.
-- **Replacement flow:** a before/after comparison showing the original seed reference and evidence kept beside the replacement.
-- **Provider-failure probe (labelled test):** pick a `provider_failure` attempt, read "Expected: rejected", and "Acceptance would be a finding". A banner offers Restore.
-- **Republish-old-evidence probe:** attempt to republish pre-change evidence; the refusal names the rule change.
-- **Wiring panel:** separate rows for Leaderboard, Season report and Release, each consulting yes/no.
-- **Empty state:** "No archived evidence for this run. Finish a seed-1 season to retain one."
-- Primary flow: Integrity -> Errata -> read hashes and state -> open drift -> republish probe -> read refusal -> replace a harness failure -> see the retained original -> probe a provider failure -> read rejection -> check wiring -> attempt release -> restore -> file a finding if stale evidence was accepted.
+- **Integrity desk, an Errata tab that appears only once the run has archived evidence** (otherwise the card sits at the top of Records with its empty state). Progressive disclosure rather than a permanent fifth tab.
+- **Freshness card:** "Rules `7f2a…91cd` (copy) · Scoring `c41e…08ab` (copy)" and a state chip `current`, `stale` or `rerun required`, plus "evidence age 12 days". When drift exists, both eras are paired: "Rules `7f2a…91cd` → `9c1b…40ef` (changed)".
+- **Drift panel:** the changed hash, both values and the consequence in the authority's own words - "This rule change requires fresh runs. Errata cannot stand in for a rerun." - with the affected evidence named.
+- **Retention list:** one row per attempt keyed by outcome and seed, "harness error · seed 41", with the run id secondary. Chips: `replaceable` or `not replaceable - provider failure`, the retained evidence reference and the original seed. A replaced pair is two linked rows with an arrow, never one row overwritten.
+- **Replacement probe card:** the attempt, the expected outcome ("rejected") and what acceptance would mean ("a finding"). Replace is disabled for a provider failure with the reason written on the row, not hidden in a tooltip.
+- **Republish probe:** fixed to the pre-change evidence, hashes read-only and copyable, and the expected refusal stated before the action.
+- **Wiring panel:** three rows - Leaderboard, Season report, Release - each `consults`, `not consulted` or `not measured`, never a generic checkmark.
+- **Restore banner** after any probe, and a receipt that keeps the rule hash, the evidence era and the retained seed side by side until dismissed.
+- **Primary flow:** (1) notice the freshness chip; (2) open provenance and see which hash changed; (3) run the republish probe and read the refusal; (4) open retention and spot the harness failure; (5) replace it and confirm the original is still there; (6) try a provider failure and read the rejection; (7) check wiring; (8) restore and file a finding if stale evidence was accepted.
+- **Manual:** the runs table keeps outcome and class but gets plain-language labels and a detail drawer. **AI cockpit:** one line in the job detail - rule hash used, retained seed, replacement - and nothing more.
 
 ## Data and server needs
 
-- A bounded `FreshnessView`: `rulesHash`, `scoringHash`, `state: 'current' | 'stale' | 'rerun-required'`, `changedAt`, `rerunRequired`, `retained: { attemptId, outcome, replaceable, retainedSeedRef, evidenceRef, replacementOf? }[]`, `wiring: { leaderboard, seasonReport, release }` and `probes`.
-- Routes such as `GET /api/seasons/:seasonId/freshness` and `POST .../freshness/republish-probe` (plus `.../replacement-probe`, `.../restore`) in `src/_elysia/app/src/routes/seasons.ts`, backed by `errataGateEvidence` (`errata.ts:128-144`), `indexRetainedEvidence` (`retention.ts:23-52`) and `assertReplacementChain` (`retention.ts:99-111`).
-- The replacement action reuses `assertReplacementOnlyForHarnessError` (`retention.ts:74-97`) rather than re-checking in React; the UI displays its structured outcome.
-- Probes operate on a server-side copy of the archive index and are reversible; no archive entry is overwritten (`ERRATA_VERSION_POLICY.overwriteHistoricalEvidence` is false, `errata.ts:32-42`).
-- A stale acceptance or a bad replacement posts an `InboxEntryView` (`protocol.ts:1179-1189`).
-- Seeds are sensitive: show a retained seed *reference* or hash, never the seed; `redactSeeds` (`observation.ts:77-91`) must keep dropping seed keys.
-- Project `failureClass`, `replacedByRunId` and `replacementOfRunId` in `SeasonAttemptView` (`protocol.ts:285-296`) so the table can be honest.
+- A new read-only Elysia route, e.g. `GET /api/runs/:runRef/errata`, projecting the season archive: rule and scoring hash with their era, evidence age, per-attempt outcome/seed/replaceable/retained evidence/replacement links, the errata register entries affecting this run, and wiring per consumer.
+- Protocol views: `ErrataRetentionView`, `RetentionAttemptView`, `DriftView`, `WiringRowView`; hashes as full copyable strings, `outcome: 'harness_error' | 'provider_failure' | 'not_recorded'`.
+- The register and policy already exist (`errata.ts:18-42`), and the replacement guard already exists (`retention.ts`, `season/manager.ts`); the route only reads them.
+- No write endpoint from the game. Replacement is season-manager authority; if a probe endpoint is added it must operate on a copy and return the diff.
+- The runs list already carries `failureClass` (`protocol.ts:166`), so the plain-language row label needs no new field.
 
 ## Accessibility
 
-- Keyboard path through the freshness card, retention list and probe dialogs; focus returns to the originating row.
-- Current, stale, rerun-required, replaceable and rejected states use icon + text, never colour alone.
-- Hashes and seed references use tabular figures and are copyable; long hashes wrap visually but copy in full.
+- Keyboard path: freshness card, retention rows, probe dialogs; focus returns to the originating row after restore.
+- Current, stale, rerun-required, replaceable and rejected are icon + word, never colour alone.
+- Hashes use tabular monospace in 8-character groups (the `groupedHash` pattern at `src/_astro/src/components/game/lens-library.tsx:43-46`); the copy button copies the full value.
+- Long hashes wrap under their labels at 360 px, retention rows stack with no horizontal scroll, and Replace/Restore are 44 px.
 - Reduced motion: no stamp animation on a stale mark; the state change is textual and immediate.
-- "Errata", "retention", "harness error" and "provider failure" get first-use tooltips.
+- First-use tooltips for "errata", "retention", "harness error" and "provider failure", reusing the glossary dialog.
+- Axe clean with the probe dialog open; an attempt's accessible name includes its outcome word, and "stale" is never only an amber badge.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** evidence is tied to the rules that produced it; an erratum corrects text; a rerun produces new evidence; replacement is only for harness failures.
-- **Likely misconception:** "errata can fix old evidence" or "any failed attempt can be replaced". The notice and the disabled Replace button must say otherwise.
-- **First success:** change a hash and see the evidence marked stale with a rerun requirement.
-- **Teaching order:** provenance -> drift -> rerun -> retention -> replacement probe -> release.
-- **Safe practice:** both probes are labelled and reversible; no archive entry is overwritten.
+- **Prerequisites:** evidence belongs to the rules that produced it; an erratum corrects a reading; a rerun produces new evidence; only a harness failure is replaceable.
+- **Likely misconception:** "errata can fix old evidence" and "any failed attempt can be replaced". Neither is true, and the E3 no-rerun path makes the first one especially plausible.
+- **First success:** change a hash and see the evidence marked stale with a rerun requirement, then see a provider failure refuse replacement.
+- **Teaching order:** provenance, drift, rerun, retention, replacement, wiring.
+- **Safe practice:** both probes are labelled, run on a copy and are reversible; no archive entry is overwritten.
 
 ## Usability risks
 
-- **Stale evidence looks current** - prevention: the rule hash sits beside the evidence with a stale badge; recovery: rerun.
-- **A provider failure is replaced** - prevention: the outcome label and a disabled Replace action; recovery: file a finding.
-- **A replacement drops the original seed** - prevention: retained evidence is shown before and after the swap; recovery: file a finding.
-- **Drift is detected but never consulted** - prevention: the wiring panel shows each consumer; recovery: file a finding.
+- **Stale evidence looks current** - prevention: the era chip sits beside the hash; recovery: rerun.
+- **A provider failure is replaced** - prevention: the outcome label and a disabled Replace with the visible reason; recovery: file a finding.
+- **A replacement drops the original seed** - prevention: two linked rows shown before and after; recovery: a finding can cite both.
+- **Drift is detected but never consulted** - prevention: the wiring panel names each consumer; recovery: file a finding.
+- **A long hash is truncated so two eras look identical** - prevention: first and last four characters plus a full copy, old and new paired; recovery: copy the full hash.
+- **An E3 erratum is read as a rerun** - prevention: "corrected reading · no rerun" on the register row; recovery: open the register entry.
 
 ## Emotional experience and pacing
 
@@ -108,46 +106,34 @@ Legend: yes = fully served; partial = some published data or a generic surface e
 
 - **Evidence is current** (level 1): the card settles with its rule hash; reduced motion: instant settle; sound: none.
 - **Stale evidence is refused** (level 2): a calm amber card naming the rule change; reduced motion: static card; sound: one low note, opt-in.
-- **A fresh bundle is released** (level 3, milestone): a static stamp with the current hash; reduced motion: the same stamp; sound: quiet completion, opt-in.
+- **A fresh bundle is released** (level 3): a static stamp with the current hash; reduced motion: same; sound: quiet completion, opt-in.
 
 ## Open questions
 
 - Should students see rule hashes, or only "evidence is stale"?
-- What counts as a rule change - only hashes, or also catalog and calibration edits?
+- What counts as a rule change - only the hashes, or also catalog and calibration edits?
 - Should an erratum ever publish without a rerun, and with what warning?
-- How long should replaced evidence be retained - one replacement, or the whole chain?
+- How long is replaced evidence retained - one replacement, or the whole chain?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
+- [ ] The result is visible in the journal/inbox and can be inspected.
 - [ ] A changed `rulesHash` or `scoringHash` marks evidence stale and requires a rerun.
-- [ ] A `provider_failure` attempt cannot be replaced; a `harness_error` attempt can, with its original seed and evidence retained.
-- [ ] Reports and release consult drift, rerun and replacement rules, and the UI shows each.
+- [ ] A `provider_failure` attempt cannot be replaced; a `harness_error` can, with its original seed and evidence retained.
+- [ ] Reports and release consult drift, rerun and replacement rules, or show "not consulted".
 - [ ] Stale evidence cannot be published.
 - [ ] An unrecognized outcome shows "not recorded" and is not replaceable.
+- [ ] No raw hash, attempt id or outcome code appears without a plain-language label.
+- [ ] Replace is disabled with a visible reason for `provider_failure` and enabled only for `harness_error`.
+- [ ] The freshness state and changed hash are visible before the republish probe, and the receipt keeps them after.
+- [ ] At 360 px there is no horizontal overflow, targets are 44 px, and axe is clean with the probe open.
+- [ ] A test replaces a harness error and asserts the original seed and evidence reference are still present.
 
 ## Core dependencies (out of scope)
 
-- Rule-change detection, the rerun requirement and the retention assertions are validity authority (`src/farmbench/validity/errata.ts`, `retention.ts`, `bundles.ts`).
-- Replacing a harness-failed attempt is season-manager authority (`season/manager.ts:276-334`); the UI displays the swap and the retained original.
+- Rule-change detection, the rerun requirement and the retention assertions are validity authority (`src/farmbench/validity/errata.ts`, `retention.ts`).
+- Replacing a harness-failed attempt is season-manager authority (`src/farmbench/season/manager.ts`); the UI displays the swap and the retained original.
 - Reports and the release workflow consume these rules; the UI shows whether they do and what they decided.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Not supported** · status `triage` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
-- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
-- **Still open:**
-  - No Errata and retention card; `integrity-plan.ts` has no freshness or retention model.
-  - `DeskViews` has no validity slice (`protocol.ts:931-...`), and no Elysia route exposes errata, drift or replacement.
-  - Rule hashes reach the run report only through the provenance map when the result record carries them (`redact.ts:22-24`, `:126-144`); the manifest has only `rulesetId` (`protocol.ts:156-165`). "Which hash changed" cannot be answered on a run page.
-  - The retention assertions are throw-only (`retention.ts:74-97`, `:99-111`) and produce no structured result a UI could render.
-  - The runs table hides `failureClass` even though `SeasonAttemptView` carries it (`protocol.ts:285-296`), and the protocol has no `replacedByRunId`/`replacementOfRunId`, so a harness failure and its replacement look like unrelated runs.
-  - The season report route returns totals, failures and a leaderboard only (`protocol.ts:374-381`); the write-path rules that throw on drift or a bad replacement (`season/reports.ts:593-630`, `:638-676`) never reach the dashboard, and the leaderboard route merely returns a reason string on error (`seasons.ts:120-141`).
-  - The release rerun gate reads `changedRules` and manifests from CLI options (`scripts/release.ts:78-115`); no dashboard shows the fresh/stale split.
-  - Manual mode has no errata form; `action-catalog.ts` has no validity action.
-  - The AI cockpit cannot show the rule hash, retained seed or replacement (`AIScreen.tsx`, `RunDetail.tsx`).
-  - No probe, banner or restore path exists.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.
+- Projecting the season archive onto the dashboard is server work; without it the UI can only name the absence.

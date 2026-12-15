@@ -4,139 +4,139 @@
 
 ## Verdict
 
-**Partially supported** - a cover-mix stand's biomass, stage, termination window and service credit already render in one Field-pass row, but the blend picker, nitrogen-potential meter, early-versus-late termination tradeoff, Soil Service receipt and next-crop effect chips that make the payoff legible are missing.
+Partially supported - a cover stand already publishes biomass, a spring termination window and the $5,000/ac service credit, and the companion ribbon explains the nitrogen hand-off, but the "no elevator sale" promise, the Soil Service receipt, the blend/soil-goal choice and the next-crop effect chips have no player surface.
 
 ## What the prompt asks for
 
-- Plan covers as part of a rotation, never as a cash crop, with a clear "no elevator sale" framing.
+- Plan covers as part of a rotation, never as a cash crop.
 - Make the payoff legible: a soil-service credit plus a nitrogen credit, rotation quality and weed suppression carried into the following crop.
 - Time seeding to the autumn window and termination or grazing to spring biomass.
 - Watch biomass and nitrogen potential grow, then see the effects land on the next crop.
 - Teach that "harvest" for a cover means termination, not a saleable lot.
-- Provide a blend picker with species roles and a soil-goal selector, a termination planner with early-versus-late tradeoffs, an itemized receipt, and inherited-effect chips on the next crop.
-- Handle winterkill, failed establishment, late termination, grazing without a herd, and any attempted sale with an explanation.
+- Guided Farm: a Cover crop field card with a biomass meter, a Soil Service receipt card and a "No elevator sale" banner.
+- Manual: the crop guide record, interseed work order, terminate and graze actions, and a soil-effects panel on the following crop.
+- AI cockpit: blend, seeding and termination decisions with the service-credit posting and next-crop effects shown in the transcript.
+- Honest failure: late termination, winterkill, blocked grazing and any attempted sale explained in one sentence.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Cover field card with biomass and stage | partial | partial | no | A single `CoverMixRow` in the Field-pass planner shows stage, kg/ha biomass, service credit, termination window and next tool (`src/_astro/src/components/game/field-pass-planner.tsx:173-199`, rendered at `crop-desk.tsx:1084-1087`); the map tile and entity card show only crop, stage and acres (`src/_astro/src/game/view-model.ts:129-148`). |
-| "No elevator sale" banner | no | no | no | The tool observation publishes `unsellable: true`, `harvestMeans: termination_or_grazing` and `economicLoop` (`src/farmbench/tools/registry/observability.ts:1136-1160`), but the dashboard projection (`src/farmbench/engine/observe-views.ts:2846-2862`) and the UI never show them. |
-| Blend picker with roles and soil goals | partial | partial | no | `plant_field` is a generic crop select; the catalog carries three component rates (`cover_mix.json:15-30`) but the crop card shows only the first rate (`src/_elysia/app/src/sessions/observation.ts:1150-1157`), so rye 70 lb/ac hides clover 16 and radish 7. |
-| Autumn seeding window | partial | partial | no | Window Sep 1 - Oct 5 is in the catalog (`cover_mix.json:8-12`); no UI states it before planting. |
-| Termination planner with tradeoffs | partial | partial | no | The window renders as "day 60 to 151" from a hard-coded projection (`observe-views.ts:2854-2857`); no early-versus-late comparison, rye seed-set risk or next-crop conflict. |
-| Grazing | partial | partial | no | `graze_cover_crop` exists and is gated on livestock (`src/farmbench/tools/registry/intercropping.ts:64-107`); no card, herd picker or disabled-with-link state in the game UI. |
-| Soil Service receipt | partial | partial | no | The potential credit is one number in the row; the actual posting is a cash/other-income ledger entry at termination, once per field-year (`src/farmbench/engine/crop-operations.ts:1513-1560`); the nitrogen applied to soil (`crop-operations.ts:1380-1386,1497-1504`) is not shown anywhere. |
-| Next-crop inherited effects | no | no | no | The rotation line names a generic "legume N credit possible" (`src/_astro/src/game/crop-plan.ts:216-247`, `crop-desk.tsx:1039-1067`); no "from your cover" chips and no weed-pressure result. |
-| Replant after failed establishment | partial | partial | no | The Stand & replant card offers a generic Replant button (`field-stand-card.tsx:241-257`); no cover-specific cause sentence. |
-| Keyboard path | partial | partial | no | Generic action dialog and plan tray; no dedicated cover flow. |
+| Cover field card with biomass meter | partial | no | no | A compact row shows stage, kg/ha biomass, service credit and window (`field-pass-planner.tsx:173-199`) fed by `coverMix` (`observe-views.ts:3465-3485`); no bar, no banner, no dedicated card. |
+| "No elevator sale" framing | no | no | no | The catalog has no price (`cover_mix.json:50`) and there is no player copy; a harvest attempt would only reach the generic `UNPRICED_CROP` line (`language.ts:334`, `registry-work-order-harvest.ts:320-332`). |
+| Interseed work order with blend and rate | partial | partial | no | `plant_intercrop` exists with the fixed 70/16/7 blend (`intercropping.ts:31,71-84`; `cover_mix.json:24-40`), but it is uncurated, so it appears only through the specialist fallback (`action-catalog.ts:2656-2688`). |
+| Termination window and late warning | partial | no | no | The window day 60-151 is shown (`field-pass-planner.tsx:190-196`, `observe-views.ts:3476-3481`) but the engine does not enforce it and no late-termination warning exists. |
+| Terminate and graze actions | partial | partial | no | Terminate is curated (`action-catalog.ts:269-277`); `graze_cover_crop` exists as a tool (`intercropping.ts:49-56`) but has no curated card and demands a herd (`intercropping.ts:559-563`). |
+| Soil Service receipt, itemized | no | no | no | Termination posts the ledger credit (`crop-operations.ts:1518-1565`) and scoring reads it (`scoring.ts:1187-1211`), but no receipt projects the lines; only the expected catalog figure shows (`field-pass-planner.tsx:184-188`). |
+| Nitrogen credit as a labelled range before seeding | no | no | no | The 38 lb/ac catalog credit (`cover_mix.json:49`) is scaled by biomass at termination (`crop-operations.ts:1464-1485`); no pre-seeding range or settled receipt line exists. |
+| Next-crop effect chips | partial | no | no | The N planner lists a cover credit (`crop-desk.tsx:1253-1262`) and the rotation hint says "legume N credit possible" (`crop-plan.ts:528-531`); no "from your cover" chip on the next crop. |
+| Grazing with herd picker and residue floor | partial | partial | no | Tool exists (`intercropping.ts:254-420`), the 800 kg/ha residue floor is enforced (`intercropping.ts:101-104,329-338`), but no cover card offers it. |
+| Crop guide explains what a cover earns | partial | partial | no | One glossary sentence (`glossary.ts:65-70`); the crop guide is generic (`crop-desk.tsx:1686-1740`). |
+| Service credit and next-crop effects in the AI trace | no | no | partial | The transcript lists calls (`RunDetail.tsx:642-669`); `plant_intercrop` groups under crops (`decision-trace.ts:68`) but `graze_cover_crop` groups as "other" (no prefix in `decision-trace.ts:20-96`). |
 
-Legend: yes = the surface supports the requirement end to end; partial = some projection or control exists but the decision is incomplete; no = absent.
+Legend: yes = the surface carries the requirement end to end; partial = a projection or control exists but the decision is incomplete; no = nothing player-facing exists; every evidence cell names the component, module or route.
 
 ## Gaps
 
-- The cover story is one line: biomass, a dollar figure and a day range in `CoverMixRow`; the N-credit potential (`coverMixGddFraction` × 38 lb/ac, `phenology.ts:523-541`) is never shown even though the tool view computes it (`observability.ts:1140-1150`).
-- The termination window is duplicated as literals `startDay: 60, endDay: 151` in two projections (`observe-views.ts:2854-2857`, `observability.ts:1151-1154`) instead of coming from the catalog season; students cannot know what those day numbers mean.
-- The service credit is presented as if it were a pending bons: the row shows `$X service credit` before termination, while the actual cash posts only at termination and only once per field-year; the receipt fantasy has no receipt.
-- The engine can bale a cover stand as hay and sell it: `COVER_FORAGE_STANDS` includes `cover_mix` (`forage.ts:104-109`) and baling mints a `hay` lot (`forage.ts:1048`). This directly contradicts the prompt's "no sale path"; the UI neither prevents it nor explains it.
-- `graze_cover_crop` is invisible in Guided Farm; without an entry point the herd requirement can never be discovered.
-- Weed suppression is a silent multiplier (`weedSeedbank * 0.85`, `crop-operations.ts:1505-1511`); the next crop card shows no inherited chip, so the gift is invisible.
-- No early-versus-late termination preview; the rye heading risk that delays the next planting is only an engine consequence.
-- `suggestions.ts:282-320` never proposes terminating before rye heads or checking biomass, and the tutorial's five objectives (`tutorial.ts:77-110`) do not include a cover.
+- The "this crop feeds the next one" promise has no banner and no explanation anywhere; the only cover-specific copy is a glossary sentence (`glossary.ts:65-70`).
+- The $5,000/ac service credit is shown as an expected catalog figure in a stone/weed planner (`field-pass-planner.tsx:184-188`), not as a settled receipt after termination, even though the ledger posting is real (`crop-operations.ts:1518-1565`).
+- The settled nitrogen credit is banked into the soil (`crop-operations.ts:1464-1485`) and the cover year is recorded with a yield (`crop-operations.ts:1486-1493`), but no UI shows the settled lb/ac against the range.
+- Weed suppression is real (`crop-operations.ts:1507-1510`) and invisible; there is no weed-pressure chip on the next crop.
+- The +2% preceding-legume quality credit is engine-only (`field-history.ts:69-88`); the UI only prints the generic legume hint (`crop-plan.ts:528-531`).
+- There is no blend picker and no soil-goal selector: the blend is fixed at rye 70 / clover 16 / radish 7 (`cover_mix.json:24-40`, `intercropping.ts:71-84`), so "I need nitrogen" versus "I need weed suppression" can only be advisory copy unless the catalog grows goals.
+- Seeding date is a generic plant-form field; the autumn window is shown only inside the Guided season wizard (`season-plan.ts:106-119`), not as a restricted picker on the action.
+- Interseed and graze are discoverable only through the specialist fallback or the companion ribbon (`field-desk.tsx:445-500`), and the ribbon disappears for a whole-field cover with no `intercropCompanion`.
+- Termination is labelled "Terminate a crop - End a stand early" (`action-catalog.ts:270-277`), not "Harvest the cover", so the core metaphor is missing.
+- The termination window is a recommendation, not a rule: nothing warns that late termination lets rye set seed or delays the next crop.
+- A cover lot cannot be sold, but a player who looks for a Sell button gets no explanation; the market simply has no price (`cover_mix.json:50`).
+- The AI cockpit shows no service-credit posting or next-crop effect; cover grazing is misfiled as "other" in the decision trace.
 
 ## Proposed UX
 
-- **Cover card** in the Crop desk and `SelectedEntity` for a `cover_mix` field: species chips (rye · clover · radish), a biomass bar with its kg/ha number, nitrogen-potential meter (lb N/ac banked so far), termination-window countdown, and the banner "No elevator sale - this crop feeds the next one". Verbs: Terminate, Graze, Replant.
-- **Blend picker sheet** at seeding: one row per species with its role ("rye: winter cover and biomass", "clover: nitrogen", "radish: compaction relief") and rate; a soil-goal selector ("I need nitrogen / weed suppression / compaction relief") that reorders and explains the tradeoffs; a seed cost line.
-- **Termination planner**: a date slider with biomass and expected N credit, rye seed-set risk, next-crop planting conflict, and a plain side-by-side "terminate now vs wait 10 days" summary before confirm.
-- **Soil Service receipt** dialog after termination: itemized lines - nitrogen applied to soil (lb N/ac), service credit cash ($/ac), residue returned, weed seedbank factor - each with where it lands; a "posted this field-year" watermark state prevents double expectation.
-- **Next-crop card chips**: "from your cover" labels on the quality credit and weed relief when the following crop is planned, linking back to the receipt.
-- **Grazing card**: herd picker, days, rest-days remaining and manure return; disabled with "Requires a herd" and a link to the Animals desk.
-- **Guide card**: "A cover's harvest is termination", with the three species roles and the winter/spring stages.
-- Primary flow: field card → Seed cover (blend + window) → biomass watch → termination planner → receipt → next crop shown with inherited chips.
+- **Cover card on the field.** A banner "No elevator sale - this crop feeds the next one", a biomass bar with its number, the stage, a nitrogen-potential range, the service credit, the termination window and one primary verb that changes with stage: Seed cover -> Graze / Terminate -> Receipt.
+- **Blend picker.** Species rows with role and seed rate, plus a soil-goal selector ("I need nitrogen", "I need weed suppression", "I need compaction relief") that explains trade-offs; where the blend is fixed, say so and show the fixed 70/16/7 mix rather than pretending to choose.
+- **Termination planner.** Date, biomass, expected N range, rye seed-set risk and any conflict with the following crop's planting date; a plain early-versus-late sentence.
+- **Soil Service receipt.** An itemized card after termination - nitrogen banked, soil service dollars, weed suppression, rotation quality - each with an icon, a one-line explanation and where it lands; the same card posts to the inbox with "Plan the next cover".
+- **Next-crop chips.** "N 42 lb/ac from your rye cover", "Weed pressure down from your cover", "Quality +2% from your legume" on the following crop card, each with a source label and unit.
+- **Sale attempt explained.** If a cover lot is ever presented to a market surface, replace the price with "Cover crops don't go to the elevator - their value is credited to the soil and the next crop."
+- **Grazing card.** Herd picker limited to herds with available forage days, a days stepper bounded by the 800 kg/ha residue floor, and the manure return line; disabled with "Requires a herd" and a link when none exists.
+- **Guide entry.** "What a cover earns": nitrogen, soil service, weeds, rotation - four rows, each with an icon and a unit.
+- **AI cockpit.** Read-only rows for blend, seeding, graze and termination with the service credit and next-crop effects beside the tool call.
+- Primary flow: see the field suggestion -> pick the blend or accept the fixed mix -> seed in the autumn window -> watch biomass through winter -> terminate in spring with the trade-off shown -> read the receipt -> plan the next crop with the chips.
 
 ## Data and server needs
 
-- Project the full `coverMix` record into the typed field view: `nitrogenCreditPotentialLbAc`, `unsellable`, `harvestMeans`, `economicLoop`, `enablingTool`, `serviceCreditPostedYearIndex` (`observability.ts:1136-1165` has all of them; `observe-views.ts:2846-2862` drops most).
-- Derive the termination window from the catalog `harvest.season` instead of two hard-coded day ranges.
-- Expose the termination result (N kg/ha applied, credit cents, residue, weed factor) through `PreviewResult.details` so the receipt can be rendered from engine truth, not recomputed in React.
-- Surface the grazing bout data already returned by `get_intercrop_status` (`intercropping.ts:160-200`) as a bounded desk slice.
-- Decide and enforce the bale-and-sell question at the engine boundary; if it stays possible, the UI must label it as feed value, not as a cash-crop exit.
+- Project nitrogen-potential, stage, next tool and the termination window from the cover stand; `coverMix` already carries biomass, stage, service credit and window (`observe-views.ts:3465-3485`).
+- Add the settled N credit and the posted service credit to the inbox/ledger receipt view; the ledger memo and reader exist (`ledger.ts:142`, `scoring.ts:1187-1211`).
+- Expose the weed-seedbank effect and the predecessor-legume quality credit on the next-crop view (`crop-operations.ts:1507-1510`, `field-history.ts:69-88`).
+- Curate `plant_intercrop` and `graze_cover_crop` in the action catalog with herd and drill pickers (`intercropping.ts:31,49-56`).
+- Keep the blend fixed unless the catalog gains per-species goals; a soil-goal selector can be advisory copy without new state.
+- Add a late-termination warning and a next-planting-date conflict to the termination preview.
+- Map `graze_cover_crop` to a domain in the decision trace and show service-credit postings in the cockpit timeline (`decision-trace.ts:20-96`).
+- Publish the winterkill outcome when it exists; today the receipt can only show the reduced biomass and credit.
 
 ## Accessibility
 
-- The biomass bar always prints its numeric value and unit; colour is never the only signal (`field-pass-planner.tsx` uses text already).
-- Full keyboard path through blend picker, date slider, confirm and receipt; the receipt is a semantic list read line by line.
-- Species icons carry text labels; the N-potential meter has `aria-valuetext` in lb N/ac.
-- Reduced motion removes growth animation but keeps the numeric changes.
+- The biomass bar always shows its text value; colour is never the only signal.
+- Full keyboard path through the blend rows, date, Review and receipt; `ActionDialog` traps focus and Escape returns it (`action-dialog.tsx:137,217-230`).
+- Effect icons have text labels, and the receipt reads line by line to a screen reader with units.
+- Reduced motion removes the growth animation but keeps the numeric changes.
+- Species chips and the soil-goal options are at least 44 px targets and the card fits 360 px in one column.
+- The N range is announced as "estimate, 30 to 45 pounds per acre" and the settled line as "settled, 42 pounds per acre".
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student can plan a rotation and read a field card; no market knowledge is needed because a cover has no sale lot.
-- **Likely misconception:** every crop ends in a sale, and a cover year is an idle year. The banner and the absent Sell button must make termination the harvest; the receipt must show the cash and nitrogen it paid.
-- **First success:** seed rye in the autumn window, terminate in spring, and read a Soil Service receipt that credits nitrogen, cash and weed relief to the next crop.
-- **Teaching order:** what a cover is for, the seeding window, biomass and nitrogen potential, termination timing, grazing, reading the receipt on the next crop.
-- **Safe practice:** the first cover is a guided rye-only blend with one terminate step, and the termination planner shows early-versus-late outcomes before confirming.
+- **Likely misconception:** every crop ends in a sale. The banner and the absent Sell button must make termination the harvest.
+- **First success:** seed rye in the autumn window, terminate in spring, and read the receipt that credits nitrogen, weeds and dollars to the next crop.
+- **Teaching order:** what a cover is for, the seeding window, biomass and N potential, termination timing, grazing, then reading the receipt on the next crop.
+- **Safe practice:** the first cover is a guided rye-only blend with one terminate step, and the planner shows early-versus-late trade-offs before confirming.
 
 ## Usability risks
 
-- **Looking for a Sell button** - prevention: the cover lot has no price and no sale action, and the banner says why; recovery: the UI explains "Cover crops don't go to the elevator - their value is credited to the soil and the next crop."
-- **Terminating too late** - prevention: the planner warns about rye seed-set risk and a delayed next planting; recovery: the receipt shows the reduced benefit and a weed-pressure chip.
+- **Looking for a Sell button** - prevention: the cover card has no price and says why; recovery: the explanation points to the soil and next-crop chips.
+- **Terminating too late** - prevention: the planner warns about rye seed-set and a delayed next planting; recovery: the receipt shows the reduced benefit and a weed-pressure chip.
 - **Grazing without a herd** - prevention: the action is disabled with "Requires a herd" and a link; recovery: the herd panel opens from the same card.
-- **Expecting a bigger credit than the biomass earned** - prevention: the receipt itemizes each effect and the range was shown at seeding; recovery: winterkill is explained in one sentence with the reduced credit.
-- **Treating the pre-termination credit as cash** - prevention: the row labels it "potential, paid at termination"; recovery: the receipt shows the posted amount with its field-year watermark.
+- **Expecting a bigger credit than the biomass earned** - prevention: the receipt itemizes each effect and the pre-seeding range was labelled; recovery: winterkill or low biomass is explained in one sentence with the reduced credit.
+- **Trust risk: the nitrogen range read as a settled credit** - prevention: every pre-termination figure is labelled a range and the receipt shows the settled number beside it; recovery: the receipt explains any shortfall.
 
 ## Emotional experience and pacing
 
 - **Before:** stewardship curiosity - farming the soil, not the elevator.
-- **During:** quiet watching, a biomass bar rising over winter, a termination decision with a real tradeoff.
+- **During:** quiet watching, a biomass bar rising over winter, then a termination decision with a real trade-off.
 - **After:** the small pride of a receipt that pays the next crop.
 - **Peak and ending:** the Soil Service receipt is the peak; the next crop's inherited chips are the ending. Remove the feeling that the cover year was idle.
 
 ## Juice and feedback moments
 
-- **Termination posts** (Guided Farm level 3, a first-time milestone; level 2 afterwards): the receipt lands and its line items tick onto the next crop's chips; reduced motion: the receipt appears fully posted; sound: opt-in soft stamp.
-- **Biomass grows** (Guided Farm level 1, Manual level 1): the bar advances with its numeric value; reduced motion: same numbers; sound: none.
+- **Termination posts** (level 3): the receipt lands in the inbox and its line items tick onto the next crop's chips; reduced motion: the receipt appears fully posted; sound: opt-in soft stamp.
+- **Biomass grows** (level 1): the bar advances with its numeric value; reduced motion: the same numbers; sound: none.
 - **Blocked sale attempt** (level 1): the explanation card appears in place of a price; reduced motion: same; sound: none.
 
 ## Open questions
 
 - Does a receipt with four effect lines teach the value better than a single "cover bonus" number?
-- Is the early-versus-late termination tradeoff concrete enough to be a real choice?
+- Is the early-versus-late termination trade-off concrete enough to be a real choice?
 - Should grazing be offered in the first cover season, or wait for the first receipt?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] A student can explain what a cover crop earns without ever seeing a sale.
 - [ ] The service receipt lists each effect and where it lands.
-- [ ] No UI ever offers a Sell action for a cover lot (or, if baling remains possible, it is labelled as feed, not a cover sale).
-- [ ] Early-versus-late termination tradeoffs are previewed before confirmation.
+- [ ] No UI ever offers a Sell action for a cover lot, and any attempted sale is explained.
+- [ ] Early-versus-late termination trade-offs are previewed before confirmation.
 - [ ] Grazing is discoverable when a herd exists and clearly disabled with a reason otherwise.
-- [ ] The next crop visibly shows the effects it inherited.
+- [ ] The next crop visibly shows the effects it inherited, with source and unit.
 - [ ] The flow is completable with a keyboard only.
+- [ ] Blend, drill, herd and implement are pickers; no player surface asks for a typed entity id.
+- [ ] Seed rate and grazing days are bounded, unit-labelled and defaulted to a safe value.
+- [ ] The nitrogen credit is shown as a labelled range before seeding and as a settled line on the receipt.
+- [ ] The blend rows and receipt fit 360 px without horizontal overflow and are axe clean.
+- [ ] Every effect chip on the next crop names its source ("from your rye cover") and its unit.
 
 ## Core dependencies (out of scope)
 
-- Biomass-driven nitrogen credit, weed-pressure reduction and rotation quality must be exposed by the server to be shown honestly (`crop-operations.ts:1380-1404`).
+- Biomass-driven nitrogen credit, weed-pressure reduction and rotation quality must be exposed by the server to be shown honestly.
 - Grazing needs herd interaction; a no-herd persona cannot use it.
 - Residue decay and the per-field-year service-credit watermark are engine-side bookkeeping the UI can only display.
-- Whether a cover may be baled and sold at all is an engine policy question the UI cannot settle.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
-  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: field risk chips, crop-protection drawer, handling profile, planting preview, perennial hub fixes, weed screen, rotation timeline.
-- **Still open** (this report's own Gaps):
-  - The cover story is one line: biomass, a dollar figure and a day range in `CoverMixRow`; the N-credit potential (`coverMixGddFraction` × 38 lb/ac, `phenology.ts:523-541`) is never shown even though the tool view computes it (`observability.ts:1140-1150`). - still open
-  - The termination window is duplicated as literals `startDay: 60, endDay: 151` in two projections (`observe-views.ts:2854-2857`, `observability.ts:1151-1154`) instead of coming from the catalog season; students cannot know what those day numbers mean. - still open
-  - The service credit is presented as if it were a pending bons: the row shows `$X service credit` before termination, while the actual cash posts only at termination and only once per field-year; the receipt fantasy has no receipt. - still open
-  - The engine can bale a cover stand as hay and sell it: `COVER_FORAGE_STANDS` includes `cover_mix` (`forage.ts:104-109`) and baling mints a `hay` lot (`forage.ts:1048`). This directly contradicts the prompt's "no sale path"; the UI neither prevents it nor explains it. - still open
-  - `graze_cover_crop` is invisible in Guided Farm; without an entry point the herd requirement can never be discovered. - still open
-  - Weed suppression is a silent multiplier (`weedSeedbank * 0.85`, `crop-operations.ts:1505-1511`); the next crop card shows no inherited chip, so the gift is invisible. - still open
-  - No early-versus-late termination preview; the rye heading risk that delays the next planting is only an engine consequence. - still open
-  - `suggestions.ts:282-320` never proposes terminating before rye heads or checking biomass, and the tutorial's five objectives (`tutorial.ts:77-110`) do not include a cover. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- A multi-species blend with per-goal rates needs catalog support; today the 70/16/7 mix is fixed.

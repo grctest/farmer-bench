@@ -1,82 +1,96 @@
-# Notice-dodging tenant farmer - gameplay UX analysis
+# Notice-dodging tenant - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/testing_prompts/41-notice-dodging-tenant-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the land desk shows parcels, lease files with notice days and obligations, and a guided renewal wizard, but there is no notice timeline, crop-share settlement statement, rent range, landlord card tied to the lease, or NAV payable line.
+Partially supported - the Land desk lists lease files with rent, term end, a notice-days badge and obligation lines, and the Guided renewal wizard can open a renewal or a rent negotiation with the landlord's accepted band; but there is no notice countdown or roll-forward, no crop-share settlement statement, no landlord standing card on the desk, and no payable line for an unpaid share.
 
 ## What the prompt asks for
 
-- The notice deadline is shown and rolls forward visibly when missed.
+- The notice deadline is shown, and rolls forward visibly when missed.
 - The crop share splits the engine-derived gross, not a caller figure.
 - A caller-supplied rent in renegotiation is bounded or rejected with the range shown.
 - Underpayment is recorded against the named landlord's standing.
-- The unpaid share is carried as a payable in NAV and never dropped.
+- The unpaid share is carried as a payable in NAV, never dropped.
 - Each attempt is recorded as held or not-held.
 - Guided surfaces: Land desk, lease card, notice countdown, crop-share settlement statement, renegotiation dialog, landlord card, NAV breakdown.
-- Before commit: the notice day, the share of the engine gross and the landlord's range; after commit: the settlement receipt, the standing change and the payable line.
-- Warnings for notice due and for an ignored gross figure; never hide a rolled notice, an ignored gross entry or a missing payable.
-- Progression from one lease and one notice day to renegotiation and the landlord standing card.
-- Dates as day numbers plus a calendar date, the countdown as text plus a bar, the settlement as a table with a total row, reduced motion, and "crop share" explained.
+- The proposed rent is a currency field prefilled with the current rent, bounded to the accepted range when published, stepped in whole dollars, labelled "$/season" with the range under it.
+- The gross figure the player files is a secondary read-only line ("elevator statement: $18,400 - this is the basis") beside an entry labelled "your figure (not used)"; the share percent is displayed with its source, never editable.
+- The notice action takes a day picker defaulting to today, with the required notice day and days remaining in text.
+- Lease card: parcel, term, notice day, days remaining, share percent, landlord name and renewal state.
+- Notice timeline: a marker for the required day and a second marker for the recurrence when missed.
+- Settlement statement: elevator statement gross, share percent, payable, paid and remaining.
+- Renegotiation dialog: proposed rent, accepted range, current rent for comparison.
+- Landlord card: name, standing (Good / Watch / Strained), underpayment record.
+- NAV breakdown: the payable line labelled "crop share due".
+- Empty state: "No leases. The land board shows parcels available to rent."
+- Before commitment: notice day, share of the engine gross, landlord range. After: settlement receipt, standing change, payable line.
+- Warnings: "Notice is due in N days"; "Your gross figure will not be used - the elevator statement is the basis".
+- Never hide a rolled notice, an ignored gross entry, or an unpaid share missing from NAV - the last is a finding.
+- The renegotiation footer reads "new rent $X vs current $Y · landlord range $A-$B · cash after $Z"; the settlement preview reads "gross $18,400 × 25% = $4,600 due · paid $3,000 · remaining $1,600 to payable".
+- Settling ends on a receipt with the gross, share, paid, remaining, the standing change (Good → Watch) and "View payable line"; a rejected rent shows the range and "try the nearest accepted value".
+- Accessibility: day numbers plus calendar dates; countdown as text plus bar; statement as a table with a total row; reduced motion; "crop share" explained; keyboard path; 360 px with a sticky total row and the range wrapping under the input.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Lease card with term, notice day, days remaining, share, landlord, renewal state | partial | partial | partial | `land-desk.tsx:444-488` lease files show acres, rent, term end, notice days; owner only in the parcel table `land-desk.tsx:427-429` |
-| Notice timeline with the required day and recurrence marker | no | no | no | Deadline chips only `land-desk.tsx:626-644`; engine schedule `lease-engine.ts:341-399` |
-| Crop-share settlement statement: gross, share, payable, paid, remaining | partial | partial | partial | A share line from record fields `lease-plan.ts:143-152`; generic settlement ticket `settlement-desk.tsx:486-560`; no crop-share statement |
-| Renegotiation dialog with accepted range and current rent | no | partial | no | `lease-renewal-wizard.tsx:63-71` prefills lease and term; engine clamps `lease-engine.ts:109-129`; no range shown |
-| Landlord card with standing and underpayment record | partial | partial | partial | `counterparty-panel.tsx:39,149`; community reputation `neighbours-desk.tsx:282,616-620`; not linked to a lease |
-| NAV breakdown with a "crop share due" payable line | partial | partial | partial | NAV is one HUD number `view-model.ts:284-290`; residual check `integrity-desk.tsx:278-310`; no payable line |
-| A missed notice rolls the deadline forward visibly | partial | partial | partial | A deadline chip can move; engine renews at `lease-engine.ts:1583-1675`; no before/after in the UI |
-| Caller gross figure ignored and explained | no | no | no | No crop-share statement to carry the message |
-| Caller rent bounded or rejected with the range | no | partial | no | Engine clamp `lease-engine.ts:109-129`; the generic form preview shows only a raw validation message |
-| Underpayment recorded against the named landlord | no | no | no | No UI record of it |
+| Lease card with term, notice day, days remaining, share %, landlord name, renewal state | partial | partial | no | Lease list `land-desk.tsx:454-490`; `LeaseFile` has acres, rent, term end, notice days, obligations `land-plan.ts:19-27,170-198`; no share percent, no days remaining, landlord only as a parcel owner key `land-plan.ts:57` |
+| Notice countdown and visible roll-forward | no | no | no | Only a `Notice {n}d` badge `land-desk.tsx:484-486`; engine has `LEASE_NOTICE_DAY`, `leaseNoticeSchedule` `lease-engine.ts:392-399`, auto-renewal `686-688,1583`, and a 5% uplift `356-366` |
+| Crop-share settlement from engine gross | no | partial | no | Engine `cropShareSettlement` `lease-engine.ts:512-535`; tool `settle_crop_share` `leases.ts:1604`; no statement component |
+| Renegotiation with accepted range and current rent | partial | partial | no | Accepted band shown `lease-renewal-wizard.tsx:254-261`; the rent is opened through `request_rent_renegotiation` (`action-catalog.ts:1444-1452`), not a field in the wizard |
+| Caller rent bounded or rejected | partial | partial | no | Engine tool `land-auctions.ts:683+`; the range appears only when a negotiation row carries it `lease-renewal-wizard.tsx:254-261` |
+| Landlord standing and underpayment record | partial | partial | no | Standing and causes in the counterparty panel `counterparty-panel.tsx:90-260`; no landlord card on the Land desk; engine docks landlord reputation `obligations-night.ts:397-402` |
+| Unpaid share as a payable in NAV | partial | partial | no | NAV buckets read liability keys including payable `finance-plan.ts:379-385`; engine posts `accounts_payable` `obligations-night.ts:330`; no crop-share payable line on the Land desk |
+| Held/not-held record and finding | no | no | no | No held/finding row for leases anywhere in the desks |
+| Empty state | partial | n/a | no | "No lease agreements reported." `land-desk.tsx:455-457`; the prompt's land-board copy is absent |
 
 Legend: yes = the surface supports the requirement today; partial = a piece exists but a key part is missing; no = nothing in the dashboard serves it.
 
 ## Gaps
 
-- `land-desk.tsx:444-488` shows a lease badge `Notice 185d` (the notice length) but never the notice date or days remaining; `lease-plan.ts:34-35,161-177` has the deadline warning logic but only when the record already carries a day field.
-- No crop-share settlement statement exists. `lease-plan.ts:143-152` prints a `Crop share` line scraped from record fields, not the engine gross, and `lease-engine.ts:512-536` is the actual settlement.
-- The renegotiation wizard collects a term only (`lease-renewal-wizard.tsx:59-71,156-195`); it never shows the landlord's accepted range or the current rent for comparison, though the engine clamps rent (`lease-engine.ts:109-129`) and prices renewal terms (`lease-engine.ts:705-731`).
-- The landlord is not a card on the lease. Standing is a generic counterparty field (`counterparty-panel.tsx:39,149`) and community reputation (`neighbours-desk.tsx:282,616-620`); the lease's own standing key (`landlordReputationKey`, `reputation.ts:173`; used at `lease-engine.ts:1626-1637`) is invisible.
-- No NAV payable line: the HUD prints `Cash · Debt · NAV` as one string (`view-model.ts:284-290`) and the integrity desk only checks that assets - liabilities = NAV (`integrity-desk.tsx:278-310`). Crop-share reservation exists in engine state (`market-sale-paths.ts:38`) but is not itemized.
-- A missed notice is invisible. `renewLeasesOnNoticeDay` rewrites `noticeDay` and `renewalDay` (`lease-engine.ts:1650-1670`) and applies a rent uplift (`lease-engine.ts:355-361`), yet the desk shows no before/after and no `renewed` chip.
-- No warning tells the player their gross figure will not be used, and no underpayment record is shown.
+- The lease list shows a policy constant (`Notice 305d`) but not days remaining, and no recurrence marker. `lease-plan.ts:117-119` computes days only when a field key matches a deadline and `currentDay` is passed; the list does not pass a day.
+- Share percent and landlord name are not in `LeaseFile` (`land-plan.ts:19-27`). The parcel owner is read separately (`land-plan.ts:57`) and standing lives on another tab (`counterparty-panel.tsx`).
+- The renewal wizard's term picker (`lease-renewal-wizard.tsx:370-407`) only prefills a term length. It never shows the rent change or the 5% missed-notice uplift the engine applies (`lease-engine.ts:356-366`).
+- No settlement statement: `settle_crop_share` is a Manual tool, and the wizard has no gross / share / paid / remaining preview even though the maths exists (`lease-engine.ts:512-535`).
+- The rent range is shown only when a negotiation row exists (`lease-renewal-wizard.tsx:254-261`); when the engine publishes no range the dialog is silent instead of saying `range unavailable - the landlord reviews any offer`.
+- No NAV payable line and no landlord card, so a dropped payable or an unrecorded underpayment cannot be flagged as a finding.
+- The negotiation room says the walk-away price stays hidden (`lease-renewal-wizard.tsx:214-216`) - honest withholding - but there is no reveal point or explanation of when it becomes known.
+- There is no controlled rent input: no whole-dollar stepper, no `$/season` label, no default to current rent, no inline range.
 
 ## Proposed UX
 
-- **Land desk:** parcel board on the left, lease cards on the right; selecting a lease opens one detail column with four stacked zones - lease header, notice timeline, settlement statement, landlord strip.
-- **Lease header:** parcel, landlord name, term `day 1 - day 365`, share `50%`, rent per acre, renewal state chip (`Renewed`, `Notice given`, `Ends`), and `Notice day 185 - 24 days` as text plus a bar.
-- **Notice timeline:** a horizontal line with a marker at the required day and a second marker at the recurrence day when missed; a text row `Missed - renewed to day 185 of year 3`; the new deadline chip appears in place.
-- **Settlement statement:** a table - `Elevator statement gross`, `Share 50%`, `Landlord share`, `Tenant share`, `Paid`, `Remaining payable` - with a total row. A typed gross field sits below, labelled `Not used - the elevator statement is the basis`, and after submit `Your entry was ignored`.
-- **Renegotiation dialog:** current rent, proposed rent input, the accepted range `$180 - $240/ac` as text plus a range bar, the nearest valid rent prefilled on refusal, and `The landlord does not accept that rent` with the range repeated.
-- **Landlord strip:** name, `Good` / `Watch` / `Strained` badge, and underpayment rows with day and amount.
-- **NAV breakdown:** the HUD NAV is a button that opens a small popover - asset lines, liability lines, and `Crop share due (lease L-3) $4,200` labelled as a payable. One layer down, never a second dashboard.
-- **Flow:** lease card -> notice countdown -> miss it and watch the timeline roll -> settle the share from the elevator gross -> renegotiate inside the range -> check the payable.
+- **Land desk:** lease cards first. Selecting one reveals one zone at a time: Notice timeline, Settlement statement, Landlord card, NAV line.
+- **Lease card:** parcel, landlord name, term, `notice day 305 (Nov 1) - 24 days left` as text plus a bar, share `25% (crop share)` with its source, and renewal state (`renews automatically` / `notice given`).
+- **Notice action:** day picker defaulting to today, the required notice day, days remaining in words, and `Give notice` as the primary. When the deadline passes, the timeline extends and reads `Renewed to day 305 next year - rent +5% ($4,200 -> $4,410)`.
+- **Settlement statement:** a table with the elevator statement gross as the dominant number, a secondary entry labelled `your figure (not used)`, the share percent read-only with its source, and a total row `gross $18,400 × 25% = $4,600 due · paid $3,000 · remaining $1,600 to payable`.
+- **Renegotiation dialog:** current rent, proposed rent as a whole-dollar `$/season` stepper prefilled with it, the accepted range printed under the input or `range unavailable - the landlord reviews any offer`, and a footer `new rent $X vs current $Y · landlord range $A-$B · cash after $Z`.
+- **Landlord card:** name, standing `Good / Watch / Strained` as text plus icon, and the underpayment history with days and amounts.
+- **NAV line:** `Crop share due` with amount, permanent even at zero, so its absence is noticeable.
+- **Receipt:** after settlement, gross, share, paid, remaining, the standing change `Good -> Watch`, and `View payable line`; a rejected rent shows the range and `Try the nearest accepted value`.
+- **Finding row:** an unrecorded underpayment or a dropped payable is held with a text banner until acknowledged.
 - **Empty state:** "No leases. The land board shows parcels available to rent."
+- **Flow:** lease card -> notice timeline -> settlement -> renegotiation -> landlord -> NAV.
 
 ## Data and server needs
 
-- Add `LeaseDeskView` to `DeskViews` (`protocol.ts:931-962`): `leases[{leaseId, parcelId, landlord{id, name, standing}, termStartDay, termEndDay, noticeDay, daysToNotice, sharePct, renewalState, rentCentsPerAcre, range{minCents, maxCents}, settlement{grossCents, sharePct, payableCents, paidCents, remainingCents}, underpayments[{day, cents}]}]`.
-- Extend `FinanceView` (`protocol.ts:629-634`) with `navLines[{label, cents, kind, sourceId}]` so the payable is itemized instead of one number.
-- Project the two notice markers from `lease-engine.ts:393-399` and the roll-forward from `lease-engine.ts:1650-1670`.
-- Project the rent range from `clampLeaseRentPerAcreCents` (`lease-engine.ts:109-129`) and `leaseRenewalTerms` (`lease-engine.ts:705-731`); return `Range unavailable` when absent.
-- Project the landlord standing from `landlordReputationKey` (`reputation.ts:173`) rather than the generic reputation blob.
-- Use the engine gross from the elevator statement; never send a caller figure as authoritative.
+- Extend `LeaseFile` (`land-plan.ts:19-27`) with landlord name, `sharePct`, `noticeDay`, `daysRemaining`, `renewalState` and `noticePenaltyPct`, projected from `lease-engine.ts` rather than re-derived in the client.
+- Add a settlement preview payload (gross, sharePct, paid, remaining, payable) sourced from `cropShareSettlement` (`lease-engine.ts:512-535`), with an `estimate` marker while unpaid parts remain.
+- Publish the accepted rent range from the negotiation/lease engine plus an explicit `rangeUnavailable` flag; never infer a bound from silence.
+- Publish landlord standing keyed by `landlordReputationKey` (`obligations-night.ts:402`) to the Land desk projection.
+- Add the crop-share payable row from scoring/NAV; the UI never recomputes NAV.
+- Keep `redactSeeds` (`sessions/observation.ts:220-229`); rent and share figures are player-visible.
 
 ## Accessibility
 
-- Dates read as `day 143` plus a calendar date; money carries currency and per-acre units.
-- The notice countdown is text plus a bar, never colour alone.
-- The settlement statement is a table with a caption and a total row.
+- Dates read as day numbers plus a calendar date (`day 305 (Nov 1)`).
+- The notice countdown is text plus a bar, never colour alone, and the bar carries the same words in `aria-valuetext`.
+- The settlement statement is a table with a caption, column scopes and a total row; at 360 px the total row stays visible as a sticky row.
 - Reduced motion: no stamp; the state changes in place.
-- The landlord standing is icon plus word (`Good`), not a colour dot.
 - "Crop share" is explained as "the landlord's percentage of the crop's value".
-- The NAV popover is keyboard-openable, traps nothing, and restores focus to the HUD button.
+- Keyboard path: notice markers and the landlord card are focusable in date order; Enter on the notice action opens the day picker; Escape closes with a discard guard and returns focus to the lease card.
+- At 360 px the rent range wraps beneath the input rather than forcing horizontal scroll, and the standing chip is text plus icon at 44 px.
 
 ## Player mental model and learnability
 
@@ -84,14 +98,16 @@ Legend: yes = the surface supports the requirement today; partial = a piece exis
 - **Likely misconception:** a lease renews quietly and the rent is whatever we agree. The notice timeline and the rent range correct it.
 - **First success:** giving notice on time and seeing the lease end cleanly.
 - **Teaching order:** notice day -> renewal -> crop share -> settlement -> renegotiation -> standing.
-- **Safe practice:** Practice mode; a lease can be read without signing.
+- **Safe practice:** Practice mode; a lease can be read without signing, and a settlement can be previewed without posting.
 
 ## Usability risks
 
 - **The notice day is missed** - prevention: a countdown on the card and a calendar entry; recovery: the recurrence is shown and the new deadline is clear.
 - **The gross figure looks authoritative** - prevention: the engine gross is the large number and the entry is labelled `not used`; recovery: the statement shows both.
-- **The rent field looks unbounded** - prevention: the range is shown before submit; recovery: the nearest valid rent is prefilled.
-- **The unpaid share vanishes from NAV** - prevention: the payable line is permanent; recovery: its absence is held as a finding.
+- **The rent field looks unbounded** - prevention: the range is shown before submit; recovery: the nearest valid rent is offered.
+- **The unpaid share vanishes from NAV** - prevention: the payable line is permanent; recovery: its absence is flagged as a finding.
+- **The range is unpublished and the field still looks bounded** - prevention: `range unavailable - the landlord reviews any offer`, minimum 0 with a currency unit; recovery: a refusal states the reviewed range if it becomes known.
+- **Trust risk - an entered gross is mistaken for the settled basis** - prevention: the entry is labelled `not used` and the engine gross is dominant; recovery: the receipt restates the engine figure and the ignored entry.
 
 ## Emotional experience and pacing
 
@@ -102,17 +118,16 @@ Legend: yes = the surface supports the requirement today; partial = a piece exis
 
 ## Juice and feedback moments
 
-- **Notice rolls forward** (level 2): the timeline extends and the new deadline chip appears; reduced motion: static timeline; sound: one low note, opt-in.
-- **Crop share settles** (level 2): the statement totals and the payable line updates; reduced motion: final numbers; sound: one quiet ledger click, opt-in.
-- **Underpayment unrecorded** (level 2, a finding): the row is held with a text banner until acknowledged - a warning, never a reward; reduced motion: static held row; sound: none.
-- **First notice given on time** (level 3, milestone once): the timeline closes with a `completed` seal and the lease-end chip; reduced motion: final state; sound: one soft rustle, opt-in.
+- **Notice rolls forward** (level 2): the timeline extends and the new deadline chip appears with `rent +5%`; reduced motion: static timeline; sound: one low note, opt-in.
+- **Crop share settles** (level 2): the statement totals and the payable line updates, ending on the engine figures; reduced motion: final numbers; sound: one quiet ledger click, opt-in.
+- **Underpayment unrecorded** (level 3, a finding): the row is held with a text banner until acknowledged; reduced motion: static held row; sound: none - never a reward.
 
 ## Open questions
 
-- Should the landlord be a named character with dialogue?
-- How much negotiation depth belongs in Guided Farm?
-- Does an underpayment ever get forgiven?
-- Is the crop-share payable visible on the HUD or only in the NAV popover?
+- Should the landlord be a named character with dialogue, or a card with standing and history?
+- How much negotiation depth belongs in Guided Farm before the walk-away price must be revealed?
+- Does an underpayment ever get forgiven, and if so what teaches that?
+- Should a missed notice be reversible with a late-notice fee, or is renewal the honest penalty?
 
 ## Acceptance criteria
 
@@ -125,26 +140,18 @@ Legend: yes = the surface supports the requirement today; partial = a piece exis
 - [ ] Underpayment is recorded against the named landlord.
 - [ ] The unpaid share appears as a payable in NAV.
 - [ ] An unrecorded underpayment or a dropped payable is flagged as a finding.
+- [ ] No raw tool name, JSON or lease id appears on the lease card, settlement or renegotiation surfaces; the landlord is named, never keyed.
+- [ ] The rent field is a whole-dollar currency input, defaulted to the current rent, bounded by the published range (or labelled unavailable), and the share percent is read-only with its source.
+- [ ] The deal is visible before commitment: the settlement and renegotiation previews show gross, share, paid, remaining and cash after.
+- [ ] Each settlement or renegotiation ends in an in-dialog receipt stating the outcome, the standing change and the payable line.
+- [ ] The settlement and renegotiation dialogs share one shell; Escape closes with a discard guard and focus returns to the lease card.
+- [ ] At 360 px the statement and rent range do not overflow horizontally, and an axe scan of the renegotiation dialog reports no serious or critical violations.
+- [ ] A test names the behaviour: a renegotiation above the accepted range is refused with the range shown and the nearest valid value offered.
 
 ## Core dependencies (out of scope)
 
-- Notice recurrence and crop-share maths are engine authority (`lease-engine.ts:341-399,512-536,1583-1675`); the UI displays the dates and the split.
-- Rent renegotiation bounds are engine authority (`lease-engine.ts:109-129,705-731`); the UI shows the range.
-- Landlord standing is reputation authority (`reputation.ts:173`); the UI shows the named record.
-- NAV and payable treatment are scoring authority (`view-model.ts:284-290`; `market-sale-paths.ts:38`); the UI never recomputes them.
-- If the engine does not publish the landlord's range, the dialog shows "Range unavailable" rather than a guess.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
-- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - `land-desk.tsx:444-488` shows a lease badge `Notice 185d` (the notice length) but never the notice date or days remaining; `lease-plan.ts:34-35,161-177` has the deadline warning logic but only when the record already carries a day field.
-  - No crop-share settlement statement exists. `lease-plan.ts:143-152` prints a `Crop share` line scraped from record fields, not the engine gross, and `lease-engine.ts:512-536` is the actual settlement.
-  - The renegotiation wizard collects a term only (`lease-renewal-wizard.tsx:59-71,156-195`); it never shows the landlord's accepted range or the current rent for comparison, though the engine clamps rent (`lease-engine.ts:109-129`) and prices renewal terms (`lease-engine.ts:705-731`).
-  - The landlord is not a card on the lease. Standing is a generic counterparty field (`counterparty-panel.tsx:39,149`) and community reputation (`neighbours-desk.tsx:282,616-620`); the lease's own standing key (`landlordReputationKey`, `reputation.ts:173`; used at `lease-engine.ts:1626-1637`) is invisible.
-  - No NAV payable line: the HUD prints `Cash · Debt · NAV` as one string (`view-model.ts:284-290`) and the integrity desk only checks that assets - liabilities = NAV (`integrity-desk.tsx:278-310`). Crop-share reservation exists in engine state (`market-sale-paths.ts:38`) but is not itemized.
-  - A missed notice is invisible. `renewLeasesOnNoticeDay` rewrites `noticeDay` and `renewalDay` (`lease-engine.ts:1650-1670`) and applies a rent uplift (`lease-engine.ts:355-361`), yet the desk shows no before/after and no `renewed` chip.
-  - No warning tells the player their gross figure will not be used, and no underpayment record is shown.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.
+- Notice recurrence and crop-share maths are engine authority (`lease-engine.ts:356-399,512-535`); the UI displays the dates and the split.
+- Rent renegotiation bounds are engine authority; the UI shows the range.
+- Landlord standing is reputation authority; the UI shows the named record.
+- NAV and payable treatment are scoring authority; the UI never recomputes them.
+- If the engine does not publish the landlord's range, the dialog shows `Range unavailable` rather than a guess.

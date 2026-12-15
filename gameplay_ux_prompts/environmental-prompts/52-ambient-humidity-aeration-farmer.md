@@ -40,6 +40,9 @@ It is the quiet post-harvest weeks, and the bin is alive. You want to feel like 
 | Dry a batch | Bin card > Dry | Lot, target, batch | Burns fuel; previews heat damage and final moisture |
 | Stop or hold | Bin card > Stop | - | Stops the fan or batch; keeps the state visible |
 | Sell | Grain desk > Sell | Lot, buyer | Ticket with moisture, damage and dockage |
+| Schedule the fan | Aeration card > Schedule | Night from the rated strip, bin picker | Queues the fan; a poor night is disabled with its reason |
+
+- Aeration controls: fan hours are a bounded stepper (1-24 h, default 4) with the cost per hour shown as it changes; the bin is a picker (name, crop, moisture); the night picker lists the 7-day strip with each night's rating and disables poor nights with the reason.
 
 ## Screens and panels
 
@@ -56,6 +59,8 @@ It is the quiet post-harvest weeks, and the bin is alive. You want to feel like 
 - **After commitment:** the moisture change, the fuel or power line and the journal entry.
 - **Warnings:** humid air, a bin above safe moisture, over-drying risk, and a forecast that may change.
 - **Never hide:** the fan cost, the fuel cost, the heat-damage estimate, or the difference between an estimate and the settled ticket.
+- **In-card receipt:** the fan or dryer action ends on a receipt line inside the card - hours run, moisture before -> after, power or fuel cost, and the journal link - instead of a toast.
+- **Deal visible before commitment:** the start button sits under a summary of hours, cost, equilibrium target and the moisture direction (down or up), so a humid night is visible before the fan starts.
 
 ## Progression and unlocks
 
@@ -83,6 +88,8 @@ It is the quiet post-harvest weeks, and the bin is alive. You want to feel like 
 - Fuel, power and money use tabular figures.
 - Reduced motion: the dial snaps to the new value.
 - Plain language for "equilibrium", "aeration" and "dockage" with tooltips.
+- At 360 px the bin card keeps the moisture number, unit and status above the dial with no horizontal overflow; start, stop and the hour stepper are 44 px.
+- Axe reports no serious or critical violations on the grain desk; the dial's accessible name is the moisture value with its unit, matching the visible number.
 
 ## Player mental model and learnability
 
@@ -98,6 +105,8 @@ It is the quiet post-harvest weeks, and the bin is alive. You want to feel like 
 - **The moisture estimate is read as final** - prevention: label estimates and distinguish them from the settled ticket; recovery: the settlement reconciles.
 - **Heat damage is discovered only at sale** - prevention: show the share in the dryer preview; recovery: stop the batch.
 - **Trust risk:** a forecast that flips silently - prevention: show the band and the time the forecast was made.
+- **The fan cost is assumed zero** - prevention: the fan cost line updates with the hour stepper; recovery: the receipt posts the actual power cost.
+- **A scheduled night silently becomes a no-op** - prevention: a poor night is disabled with "air too humid - next good night Thursday"; recovery: the next good window is one click away.
 
 ## Emotional experience and pacing
 
@@ -128,6 +137,11 @@ It is the quiet post-harvest weeks, and the bin is alive. You want to feel like 
 - [ ] The dryer previews fuel, final moisture and heat-damage risk.
 - [ ] The settlement ticket attributes moisture and heat dockage.
 - [ ] Forecast windows show uncertainty, and unpublished values show unavailable.
+- [ ] No raw bin or lot id appears; bins and lots are pickers and the night is chosen from the rated 7-day strip.
+- [ ] Fan hours are bounded and defaulted, and the cost updates before the fan starts.
+- [ ] The equilibrium target and moisture direction are shown next to the current moisture before commitment.
+- [ ] The fan and dryer end in an in-card receipt reconciling the estimate with the settled values.
+- [ ] A test names the humid-night warning and asserts the fan start is not silent.
 
 ## Core dependencies (out of scope)
 

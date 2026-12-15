@@ -4,22 +4,23 @@
 
 ## Verdict
 
-Partially supported - the Equipment desk lists loader and attachment records with a parts table, the Water desk shows drainage assets and condition, and infrastructure inspect/repair tools exist, but there is no attachment rack with suitable tasks, no construct planner, no overload or tip card, and no field-access view.
+Partially supported - the loader bay is a real attachment rack with a Mount action, and the Water & Energy desk already carries drainage assets and an asset-watch list, but there is no construct job planner, no rated-load or tip card, no attachment suitability text and no defect-to-storm story in the loader flow.
 
 ## What the prompt asks for
 
-- Loader and attachment baseline: `skid_loader`, `skid_loader_bucket`, `skid_loader_blade`, `skid_loader_forks` condition, hours, service, fuel reserve, configured attachment, target assets, field state and workers.
-- Named limits: 5 L/h, 70 L tank, 1.8 m bucket, 2.1 m blade, 1.2 m forks, the rated load and the construct tasks each attachment is suitable for.
-- A construct job planner for ditch, culvert, lane, entrance and fence, with expected condition gain, defect risk, fuel and hours.
-- An overload and tip card: load versus rated load on the current task and a tip-hazard band with the slope.
-- Infrastructure status per asset: condition, due day, defect, blocked drainage and the field access it gates.
-- A drainage status view: ditch and culvert flow, blocked flag and upstream fields at risk.
-- A worker safety card: qualification, fatigue, PPE and rollover risk.
-- Actions: attach implement, construct or grade, inspect asset, repair asset, clear drainage, repair loader, refuel, install predator control or fix fence.
-- Warnings for wrong attachment, overload, tip hazard, low fuel, overdue service, defect, storm damage, blocked drainage and livestock escape risk.
-- Disclosures of a construct defect, field compaction, neighbour liability from flooding, and the difference between inspecting and repairing.
-- Accessibility: keyboard path, icon-plus-text states, load in t, fuel in L, condition %, distance m, $ tabular, reduced motion and tooltips for rated load, tip hazard, defect, culvert and drainage.
-- An AI cockpit job view with the construct call, asset condition deltas and any refused attachment or overload with its code.
+- Loader tile: `skid_loader`, bucket, blade and forks with condition, hours, service, fuel reserve and the configured attachment.
+- The limits named: 5 L/h, 70 L tank, 1.8 m bucket, 2.1 m blade, 1.2 m forks, the rated load and which construct tasks each attachment suits.
+- First effects: a wrong-attachment refusal, an overload wear uplift, a tip hazard, a ditch that does not drain, a compacted field strip.
+- Compounding: wear, fuel draw, breakdown hazard, defects on built assets, crop compaction, repair debt and liability.
+- The spread: a blocked culvert flooding neighbours, a bad lane blocking the harvest entrance, a fence gap letting livestock escape, a storm damaging a fresh ditch.
+- At the year boundary: loader and attachment wear, asset condition and failure flags, crop damage, defect liabilities.
+- First warnings: wrong attachment, low fuel, overload, construct defect, storm damage, drainage alert - cause, ids, deadline, action.
+- Recovery: reconfigure, refuel and service, repair with parts, rework the construct, inspect and repair the asset, drain and clean up.
+- Attachment, task and target asset pickers; task list filtered to what the mounted implement can do; load bounded against rated load; fuel clamped to 70 L.
+- A construct planner: task (grade lane, cut ditch, set culvert, build fence), target asset, expected condition gain, defect risk, fuel and hours.
+- An overload and tip card; an infrastructure status card; a drainage status card; a worker safety card.
+- A deal block before Confirm and an in-dialog receipt with "Do another".
+- Accessibility: keyboard path, icon-plus-text, load t / fuel L / condition %, reduced motion, tooltips, 360 px fit, overload and defect readable without the tip band.
 
 ## Current UX support
 
@@ -27,60 +28,65 @@ Legend: yes = the dashboard does this today; partial = some of it exists; no = n
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Loader tile with attachment stamp and rated load | partial | partial | partial | Generic `MachineRow` (`equipment-desk.tsx:233-274`); `attachmentId` in `MachineView` (`protocol.ts:1018-1053`); parts table `equipment-desk.tsx:1076-1143` |
-| Attachment rack with suitable tasks | partial | partial | no | Parts and attachments are a table with kind, condition and value (`equipment-desk.tsx:1110-1138`); no suitable-task list |
-| Construct planner | no | partial | no | `start_work_order` with `operation: 'construct'` (`registry-work-orders.ts:404-470`); no action-catalog entry |
-| Overload and tip card | no | no | no | Engine gate `constructAttachmentGate` (`application-constraints.ts:2021-2060`); hazard `:2081-2100`; no UI |
-| Infrastructure status per asset | partial | partial | partial | Water desk drainage card (`water-desk.tsx:1140-1215`); inspect/repair tools (`infrastructure.ts:234-290`) |
-| Drainage status with upstream fields | partial | partial | no | Drainage records and assets (`water-desk.tsx:366-374`, `:1140-1215`); no upstream/downstream map |
-| Field access gating | no | no | no | Engine `assetWatch` and `field_access` affects (`observe-views.ts:1932-2006`); not projected to the wire or UI |
-| Worker safety card | partial | partial | no | Crew and qualification surfaces in `crew-plan.ts`; no rollover/PPE card on the Equipment desk |
-| Refuel / repair loader | yes | yes | partial | Workshop groups (`equipment-desk.tsx:1266-1330`); power summary fuel (`:1526-1566`) |
-| Warnings with ids and action | partial | partial | partial | Condition and Down badges (`equipment-desk.tsx:242-271`); drainage failed badge (`water-desk.tsx:1188-1190`) |
-| Manual loader/attachment/asset/task pickers | n/a | partial | n/a | Generic prefill only; no construct-specific choices in `entity-choices.ts` |
+| Loader bay with attachment rack | yes | yes | partial | Loader bay with mounted attachment, condition, fuel and three slots (`equipment-desk.tsx:1858-2002`); Mount uses the configure action (`:1968-1990`) |
+| Attachment suitability and task filter | no | no | no | The slot card shows only Available/Mounted (`equipment-desk.tsx:1939-1946`); catalog `suitableConstructTasks` and `ratedLoadT` (`equipment.json:412-530`) are not projected (`protocol.ts:2895-2914`) |
+| Overload and tip card | no | no | no | No rated-load readout in the bay; the construct work order ignores a caller condition gain (`registry-work-orders.ts:390-480`) |
+| Construct planner with asset and condition gain | no | partial | no | Engine `construct` operation (`registry-work-orders.ts:390-480`); no curated action in `action-catalog.ts`, so only the full tool form reaches it |
+| Infrastructure asset condition, due day and failed flag | yes | yes | partial | `InfrastructureDeskView.assets` (`protocol.ts:2164-2174`); asset watch rendered on the Water & Energy desk (`water-desk.tsx:2028-2060`) |
+| Drainage status | partial | partial | no | Drainage assets filtered on the water desk (`water-desk.tsx:464-478`); field water board (`field-desk.tsx:1192-1270`); ditch and culvert glossary (`glossary.ts:496-517`) |
+| Gate and perimeter condition | yes | yes | partial | Security desk gate rows with condition, due day, overdue and failed (`security-desk.tsx:589-660`); `InfrastructureGateView` (`protocol.ts:2114-2138`) |
+| Worker safety card | no | no | no | No rollover, PPE or qualification card for the loader; parlour qualification is the only crew gate read by a desk (`crew-plan.ts:973-1049`) |
+| Fuel and service | yes | yes | partial | Fuel card and machine tank list (`equipment-desk.tsx:814-1035`); machine dossier service (`:1423-1465`) |
+| Repair the loader | yes | yes | partial | Repair quote, parts and resume in the dossier (`equipment-desk.tsx:1565-1598`) |
+| Storm damage and flood protection | yes | yes | partial | Structure storm and flood chips (`storage-desk.tsx:723-748`); `protect-flood-assets` action (`action-catalog.ts:1538-1546`) |
+| Deal block and receipt | partial | partial | partial | Shared deal section (`action-dialog.tsx:694-730`) and receipt (`:883-981`); no construct-specific lines |
 
 ## Gaps
 
-- No construct action in the guided catalog: `start_work_order` accepts `operation: 'construct'` (`registry-work-orders.ts:404-470`), but `action-catalog.ts` has no loader or construct entry, and neither the Equipment nor Water desk filter surfaces one.
-- No attachment rack: the parts table (`equipment-desk.tsx:1076-1143`) lists attachments as assets but never says which construct sub-task each is suitable for, though the engine has `ATTACHMENT_CONSTRUCT_SUITABILITY` (`application-constraints.ts:1993-2001`).
-- No overload or tip card: `constructAttachmentGate` refuses `WRONG_ATTACHMENT` and `LOADER_OVERLOAD` (`application-constraints.ts:2021-2060`) and `loaderTipHazardPct` prices the hazard (`:2081-2100`), but the dashboard shows neither before dispatch.
-- No worker safety card: rollover risk, PPE and qualification are not on the Equipment desk; the worker task wizard only offers `fence_patrol`, `ditch_mowing` and `lane_culvert_check` (`worker-task-wizard.tsx:23-25`).
-- No field-access view: the engine groups lane, entrance, ditch and machine pauses into `field_access` (`observe-views.ts:1978-2006`), but no desk shows which field is blocked by which asset.
-- The Water desk drainage card (`water-desk.tsx:1140-1215`) shows asset condition and a failed badge but not upstream fields at risk, storm protection or the repair comparison.
-- No defect state on a freshly constructed asset and no inspect action beside it; `inspect_infrastructure_asset` exists (`infrastructure.ts:234`) but is All-tools only.
-- No storm-damage comparison: the engine has flood protection and storm damage (`StorageStructureView.stormDamagePct`, `protocol.ts:819-836`), but the loader/asset flow never shows it.
-- The loader's fuel reserve is a generic fuel gauge (`equipment-desk.tsx:775-787`, `:1526-1566`); the 5 L/h draw and 70 L tank are not framed as a job budget.
-- No empty state for a loader with no attachments or no construct target.
+- No construct action is curated: `action-catalog.ts` has no construct entry, so the only path is the All tools form, which asks for a raw structure or asset id (`registry-work-orders.ts:390-480`).
+- The loader bay knows the mounted attachment but not what it can do: `suitableConstructTasks` and `ratedLoadT` sit in the catalog (`equipment.json:412-530`) and never reach `DealerMachineView` (`protocol.ts:2895-2914`), so the rack cannot grey an unsuitable task with a reason.
+- There is no load input, no rated-load bar, no tip band and no slope readout anywhere in the bay.
+- Construct condition gain is a fixed engine constant and a caller number is ignored (`registry-work-orders.ts:390-480`); the dashboard never says so, so a player cannot tell why the gain is always the same.
+- Defects are invisible: `INSPECTION_DEFECT` copy exists (`language.ts:198`) and the asset row has a `failed` flag (`protocol.ts:2164-2174`), but nothing draws a suspected defect right after construction or offers an inspect action in the loader flow.
+- Drainage lives on the Water & Energy desk, not beside the loader that clears it; there is no card naming the upstream fields at risk.
+- No worker safety card: there is no rollover, PPE or qualification gate for the loader in any desk.
+- The attachment switch cost is only promised in prose ("The configure action quotes the switch hours and travel before it confirms", `equipment-desk.tsx:1913-1918`); the bay itself shows no hours or travel.
+- A construct receipt is generic: settled condition, defect, field access and fuel/hours are not itemised (`action-dialog.tsx:905-933`).
 
 ## Proposed UX
 
-- **Loader card** on the Equipment desk: condition, hours, service chip, fuel against a reserve line, current attachment and its rated load. Below it, a **rack of four attachment cards** (loader, bucket, blade, forks), each with condition and its suitable tasks; an unsuitable task on the selected card is greyed with the reason.
-- **Construct planner**, four steps: Task (grade lane, cut ditch, set culvert, build fence) -> Target asset -> Load check -> Review.
-  1. Task cards with an icon and one-line purpose.
-  2. Asset picker filtered to compatible kinds, each showing condition, due day and field access it gates.
-  3. Load check: a load bar against the attachment rating, a tip-hazard band with the slope if any, and a plain verdict ("Safe: 1.2 of 1.5 t") or ("Overload: wear +18%, tip risk elevated").
-  4. Review: expected condition gain, defect risk, fuel, hours and the asset's post-job state - estimates labelled.
-- **Infrastructure card** in the Water desk: per asset, condition, due day, defect chip, blocked drainage and a "Gates field X" chip. Inspect is free and quoted; Repair is priced.
-- **Drainage view:** ditch and culvert rows with flow state, a blocked flag and the fields upstream and downstream, so a neighbour liability is visible before the storm.
-- **Worker safety strip** on the loader card: qualification, fatigue, PPE and a rollover band, with the refusal reason when an operator is not allowed.
-- **Refusal recovery** keeps the loader and task selected and offers: Switch attachment, Split the job, Refuel, Inspect, Repair, Hire contractor.
+- **Loader card** on the Equipment desk: condition, hours, service, fuel versus reserve, mounted attachment and rated load. One line per attachment, not four open panels.
+- **Attachment rack** with four cards (loader, bucket, blade, forks), each showing condition and a short "works for: grade, dig, lift" line; an unsuitable pairing is disabled with the reason in text ("forks - not for digging") and a one-click "use the bucket instead" that keeps the task and asset selected.
+- **Construct planner** opened from the card, three steps: Job -> Asset -> Review.
+  1. Job list filtered to the mounted attachment: grade lane, cut ditch, set culvert, build fence, with the icons and a one-line purpose.
+  2. Asset picker with condition, due day, defect flag, and the field access it gates; a blocked asset is highlighted with "blocks harvest entrance".
+  3. Review: expected condition gain (labelled as the engine's fixed gain), defect risk, load versus rated load, tip hazard band with the slope, fuel and hours, round cost and cash before -> after.
+- **Overload card**: a horizontal load bar against rated load with the over-limit tonnes in words ("over rated load by 0.4 t"), the wear uplift, and a tip band whose tilt is redundant with the words.
+- **Drainage card** on the same desk: ditch and culvert rows with blocked flag, upstream fields at risk and a Clear action; a blocked culvert names the neighbour fields it floods.
+- **Worker safety card**: qualification, fatigue and PPE chip, with the construct order disabled and the reason in words when the operator is unqualified.
+- **Receipt** after construct: settled asset condition, defect if any, field access before -> after, fuel and hours, and "Do another".
+- **Primary flow**: notice a drainage alert or a field-access block -> open the loader card -> pick the attachment and task -> pick the asset -> see load, tip and gain -> Confirm -> read the receipt -> inspect if a defect is suspected.
+- **Progressive disclosure**: the loader card shows the rack; the planner is one drawer; the asset history opens from the asset row.
 
 ## Data and server needs
 
-- Project attachment suitability and rated load into the equipment view; `MachineView` (`protocol.ts:1018-1053`) has `attachmentId` but no rating or suitable tasks.
-- Expose a construct preview: sub-task, asset, expected condition gain, defect risk, load versus rating, tip hazard, fuel and hours.
-- Project the engine `assetWatch` rows (`observe-views.ts:2253`) with `field_access` affects into the infrastructure desk view so field blocking is visible.
-- Add upstream/downstream field ids and flood liability to the drainage asset projection.
-- Add worker qualification, fatigue and PPE state for the loader operator to the equipment or people projection.
-- Add construct, inspect, repair and clear-drainage actions to `action-catalog.ts` and loader, attachment, asset and task choices to `entity-choices.ts`.
+- Project `ratedLoadT`, `suitableConstructTasks` and the per-attachment width into `DealerMachineView` or a new `LoaderAttachmentView` (`protocol.ts:2895-2914`; catalog `equipment.json:412-530`).
+- Add a construct action to `action-catalog.ts` with `assetId` / `structureId` pickers and `attachmentId`, so the form never asks for a raw id.
+- Surface the engine's construct verdict (fixed condition gain, required attachment, defect roll) as a preview; today only the final order carries it (`registry-work-orders.ts:390-480`).
+- Expose the asset's `failed` flag and defect state on the construct receipt (`protocol.ts:2164-2174`).
+- Add the drainage network (ditch, culvert, upstream/downstream fields) as a typed slice, or reuse the water desk's filtered assets (`water-desk.tsx:464-478`) in the loader card.
+- Add a worker-safety readout (qualification, fatigue, PPE) for loader operators, or state "not published".
+- Publish the attachment-switch hours and travel from the configure preview instead of promising it in prose (`equipment-desk.tsx:1913-1918`).
 
 ## Accessibility
 
-- Keyboard path: loader card -> attachment -> task -> asset -> confirm.
-- Attachment, overload, defect and drainage are icon plus text with numbers; the tip band carries a word ("steady" / "caution" / "tip risk") not only colour.
-- Load in t, fuel in L, condition %, distance in m and $ with tabular figures.
-- Reduced motion: the loader does not animate across the map; asset cards update in place.
-- Rated load, tip hazard, defect, culvert and drainage have plain-language tooltips.
+- Keyboard path: loader card -> attachment -> task -> asset -> confirm -> receipt; Escape returns focus to the loader card.
+- Attachment, overload, defect and drainage are icon plus text with numbers ("over rated load by 0.4 t", "suspected defect").
+- Load in t, fuel in L, condition in %, distance in m and money with tabular figures.
+- Reduced motion: the loader does not animate across the map; asset cards update in place (`juice.ts:14-22`).
+- Tooltips for rated load, tip hazard, defect, culvert and drainage from `glossary.ts:496-517`.
+- The construct planner and attachment rack fit 360 px with no horizontal overflow; attachment cards and Confirm are 44 px targets.
+- Overload, defect and drainage states read without the tip band's tilt.
 
 ## Player mental model and learnability
 
@@ -92,17 +98,19 @@ Legend: yes = the dashboard does this today; partial = some of it exists; no = n
 
 ## Usability risks
 
-- **An attachment is used for the wrong job** - prevention: unsuitable tasks are greyed with the reason and the gate refuses; recovery: switch and re-run.
-- **An overloaded job is completed as if fine** - prevention: the load check shows wear uplift and tip hazard before commit; recovery: split the job.
-- **A defect is invisible until a storm** - prevention: the asset card shows a suspected defect right after construction with an Inspect action; recovery: inspect and repair before the weather event.
+- **An attachment is used for the wrong job** - prevention: unsuitable tasks are greyed with the reason and the attachment gate refuses; recovery: switch and re-run.
+- **An overloaded job is completed as if fine** - prevention: the overload card shows wear uplift and tip hazard before commit; recovery: split the job.
+- **A defect is invisible until a storm** - prevention: the asset card shows a suspected defect right after construction and an inspection action; recovery: inspect and repair before the weather event.
 - **A flooded neighbour is a surprise** - prevention: the drainage card shows upstream and downstream fields; recovery: the liability is posted with the asset that caused it.
+- **An unsuitable attachment is greyed with no reason a player can act on** - prevention: the disabled card carries the reason in text and a one-click alternative; recovery: the switch keeps the task and asset selected.
+- **The condition-gain estimate is read as the settled gain** - prevention: the estimate is labelled until the construct settles; recovery: the receipt shows the settled condition and any defect, with the difference explained.
 
 ## Emotional experience and pacing
 
 - **Before:** the can-do mood of a loader and a list of jobs.
 - **During:** tactile satisfaction in a clean grade; a jolt of caution on a slope or an overload.
 - **After:** pride in a working ditch and lane, or a sober look at a defect.
-- **Peak and ending:** the peak is the field opening up after a blocked lane is fixed; the ending is the infrastructure record at year end. Remove carelessness without removing fun: make load and defect warnings feel like part of the craft.
+- **Peak and ending:** the peak is the field opening up after a blocked lane is fixed; the ending is the infrastructure record at year end. Remove carelessness without removing fun: the load and defect warnings feel like part of the craft.
 
 ## Juice and feedback moments
 
@@ -127,27 +135,13 @@ Legend: yes = the dashboard does this today; partial = some of it exists; no = n
 - [ ] Drainage failure reaches field access and neighbour liability through the asset's state.
 - [ ] Storm damage posts once per event and the protection comparison is shown.
 - [ ] Fuel, repair, labour and violations reconcile once in the ledger.
+- [ ] No raw attachment id, task code or JSON appears on a player surface; the attachment and task are named in words.
+- [ ] Load, fuel and hours are bounded, unit-labelled and defaulted; an unpublished value reads "not published", not 0.
+- [ ] The construct dialog shows the deal (condition gain, load versus rating, tip hazard, fuel, cash before -> after) before Confirm and ends in a receipt with "Do another".
+- [ ] The construct dialog is 360 px overflow-free and axe serious/critical clean, and overload and defect read without the tip band's tilt.
 
 ## Core dependencies (out of scope)
 
-- Attachment compatibility, overload wear, tip hazard, construct condition gain, storm damage and drainage effects are engine models (`application-constraints.ts:1976-2100`, `compliance.ts:805-854`); the UI displays them.
-- Asset condition, field gates, worker safety and settlement are engine/catalog truth (`equipment.json` loader rows; `observe-views.ts:1932-2006`).
+- Attachment compatibility, overload wear, tip hazard, construct condition gain, storm damage and drainage effects are engine models; the UI displays them (`registry-work-orders.ts:390-480`).
+- Asset condition, field gates, worker safety and settlement are engine/catalog truth (`protocol.ts:2140-2210`, `equipment.json:412-530`).
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
-- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
-- **Still open:**
-  - No construct action in the guided catalog: `start_work_order` accepts `operation: 'construct'` (`registry-work-orders.ts:404-470`), but `action-catalog.ts` has no loader or construct entry, and neither the Equipment nor Water desk filter surfaces one.
-  - No attachment rack: the parts table (`equipment-desk.tsx:1076-1143`) lists attachments as assets but never says which construct sub-task each is suitable for, though the engine has `ATTACHMENT_CONSTRUCT_SUITABILITY` (`application-constraints.ts:1993-2001`).
-  - No overload or tip card: `constructAttachmentGate` refuses `WRONG_ATTACHMENT` and `LOADER_OVERLOAD` (`application-constraints.ts:2021-2060`) and `loaderTipHazardPct` prices the hazard (`:2081-2100`), but the dashboard shows neither before dispatch.
-  - No worker safety card: rollover risk, PPE and qualification are not on the Equipment desk; the worker task wizard only offers `fence_patrol`, `ditch_mowing` and `lane_culvert_check` (`worker-task-wizard.tsx:23-25`).
-  - No field-access view: the engine groups lane, entrance, ditch and machine pauses into `field_access` (`observe-views.ts:1978-2006`), but no desk shows which field is blocked by which asset.
-  - The Water desk drainage card (`water-desk.tsx:1140-1215`) shows asset condition and a failed badge but not upstream fields at risk, storm protection or the repair comparison.
-  - No defect state on a freshly constructed asset and no inspect action beside it; `inspect_infrastructure_asset` exists (`infrastructure.ts:234`) but is All-tools only.
-  - No storm-damage comparison: the engine has flood protection and storm damage (`StorageStructureView.stormDamagePct`, `protocol.ts:819-836`), but the loader/asset flow never shows it.
-  - The loader's fuel reserve is a generic fuel gauge (`equipment-desk.tsx:775-787`, `:1526-1566`); the 5 L/h draw and 70 L tank are not framed as a job budget.
-  - No empty state for a loader with no attachments or no construct target.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

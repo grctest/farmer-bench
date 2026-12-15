@@ -45,6 +45,10 @@ You want the farm to remember what happened to it. A missed feed, a wet bin, a b
 | Plan follow-up | Record footer | Day | Plan-queue chip |
 | Retry safely | Record footer | None | "Already settled" receipt, no second post |
 
+- **Control specificity:** Filter is a set of named facets (entity type, desk, open/closed, severity) with a default of open records ranked by nearest deadline - never a raw query field; Compare is two date pickers bounded to the record's own lifetime, defaulted to first day and today.
+- **Picker over id:** opening a record from the directory or a journal line selects an entity from the farm's own list; a typed record id is accepted only as a search term and resolves to the same record, never to a different one.
+- **Bounds, units and defaults:** every number in the field table carries a unit and one of three basis chips (settled, estimate, not published); count-ups end on the settled value; no field shows a placeholder zero.
+
 ## Screens and panels
 
 - **Record header:** entity chip, cause, severity, state (active, recovering, residual, closed), first day, last change and basis chip.
@@ -66,6 +70,8 @@ You want the farm to remember what happened to it. A missed feed, a wet bin, a b
 - **Basis is always visible:** estimate and settled are visually distinct, and count-ups end on the settled value.
 - **Duplicate attempts:** "This treatment was already applied on day 128; the receipt is in the journal" - no second charge.
 - **Cross-desk consistency:** the same record id shows the same number on every desk and in the AI cockpit.
+- **Receipt in the dialog:** recovery and retry keep their result on the record - gain, once-only stamp, residual, and the "already settled" line with the original receipt - rather than a toast that leaves the record unchanged-looking.
+- **The deal before commitment:** the recovery quote, expected gain, residual damage and once-only status sit beside the confirm button; the comparison of settled versus estimated lines is visible before the player pays.
 
 ## Progression and unlocks
 
@@ -97,6 +103,8 @@ You want the farm to remember what happened to it. A missed feed, a wet bin, a b
 - Units (kg, L, bu, days, dollars) are always shown with tabular figures.
 - Reduced motion turns the timeline into a plain list; no count-up is required to read a value.
 - Plain 8th-grade copy; a domain term is explained in a tooltip on first use.
+- Keyboard: directory -> filter -> record -> tab -> action -> confirm works without a pointer, Escape closes the record with focus returned to its row, and the timeline is reachable by tab order.
+- At 360 px the record header, field table and timeline stack in one column with no horizontal overflow (the field table becomes labelled rows, not a sideways scroll); action buttons are 44 px targets and axe reports no serious or critical violations with the record open.
 
 ## Player mental model and learnability
 
@@ -112,6 +120,9 @@ You want the farm to remember what happened to it. A missed feed, a wet bin, a b
 - **An estimate is read as settled** - prevention: a basis chip on every number; recovery: compare against the settlement ticket.
 - **A retry is feared to double-charge** - prevention: the "already settled" receipt with the original id; recovery: the journal keeps the single posting.
 - **Trust risk: two desks show different numbers** - prevention: one record id and one basis everywhere; recovery: the reconciliation view shows both sides side by side.
+- **A missing value is read as zero** - prevention: the field table says "not published" in words with no placeholder number, and the basis chip is always present; recovery: the domain read tool is offered in the same row.
+- **A disabled recovery has an invisible reason** - prevention: the button stays visible with "already recovered on day 128" or "needs cash" written under it; recovery: the message links to the original receipt.
+- **The record traps focus on mobile** - prevention: the record opens as a sheet with Close, Escape and focus return to the directory row; recovery: the selected record stays highlighted after closing.
 
 ## Emotional experience and pacing
 
@@ -145,6 +156,12 @@ You want the farm to remember what happened to it. A missed feed, a wet bin, a b
 - [ ] No field displays a UI-invented number; unavailable values are stated honestly.
 - [ ] The same record id and value appear on every desk and in the cockpit.
 - [ ] Recovery shows its cost, once-only stamp and residual damage.
+- [ ] No raw tool name, JSON or id appears as a label; ids appear only in a title or a disclosure.
+- [ ] Every number carries a unit and a basis chip (settled, estimate, not published); a count-up ends on the settled value.
+- [ ] The recovery or retry ends in an in-dialog receipt, and a duplicate shows the original receipt without a second post.
+- [ ] A disabled action states its reason in text, and a missing value is stated rather than shown as zero.
+- [ ] The record is keyboard-complete and readable at 360 px with no horizontal overflow; axe reports no serious or critical violations with the record open.
+- [ ] A test names the behaviour: retry posts once, and basis changes when a value settles.
 
 ## Core dependencies (out of scope)
 

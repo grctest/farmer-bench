@@ -39,6 +39,9 @@ The rabbits find the tender rows before you do. You want to see the browse damag
 | View damage | Field detail | Field | Estimated crop loss |
 | View season | Rabbit card | Species | Active window and spring peak |
 
+- **Scout and install controls:** `Field` is a picker of fields with their edge and last scouting date, not a typed id; `control` is a picker listing fencing, traps and habitat work with cost, efficacy and days left.
+- **Defaults and bounds:** scouting defaults to the field in view and expires after 30 days; pressure is a bounded 0-1 value with a band word; the picker preselects the cheapest control that clears break-even and the cap reads `2 of 4` inline.
+
 ## Screens and panels
 
 - **Rabbit card:** silhouette, pressure meter, threshold marker, season wheel with the spring active band and peak.
@@ -55,6 +58,8 @@ The rabbits find the tender rows before you do. You want to see the browse damag
 - **After install:** journal line, control visible, damage estimate updates.
 - **Warnings:** spring window open, pressure rising, stale observation, cap reached, habituated.
 - **Never hide:** the cap, the edge effect or the crop affected.
+- **Deal visible before commitment:** the install block shows control, cost, cash before → after, efficacy, duration and the break-even verdict together, and says plainly when the spring window is already open (`Late for this window`).
+- **In-dialog receipt:** after `Install`, the dialog keeps the outcome - fence line added, ¢ charged, cash after, browse estimate change - with `Do another` and `Done`; the journal line is not the only confirmation.
 
 ## Progression and unlocks
 
@@ -85,6 +90,8 @@ The rabbits find the tender rows before you do. You want to see the browse damag
 - The season wheel has a text summary.
 - Units on amounts; tabular figures.
 - Reduced motion: static wheel.
+- At 360 px the wheel, browse note and control list stack in one column with no horizontal overflow; `Scout again` and `Remove` keep 44 px targets.
+- Axe serious/critical clean on the card and install dialog; the wheel's accessible name is its visible text summary including the spring band and peak.
 
 ## Player mental model and learnability
 
@@ -100,6 +107,8 @@ The rabbits find the tender rows before you do. You want to see the browse damag
 - **Browsing in the wrong area** - prevention: the browse note and the edge highlight on the field; recovery: the observation names where the sightings were.
 - **Using a stale count** - prevention: the 30-day age chip; recovery: `Scout again`.
 - **Purchasing below the threshold** - prevention: the button states `Below break-even`; recovery: explicit override or removal.
+- **Edge damage shown as a whole-field average** - prevention: the damage card names the edge share and the field marks where the sightings were; recovery: the observation lists the locations.
+- **A disabled `Install` with the reason only on hover** - prevention: cap, cash gap and stale count each print their reason and next action beside the button; recovery: `Remove one`, `Scout again` or the ¢ gap.
 
 ## Emotional experience and pacing
 
@@ -129,6 +138,11 @@ The rabbits find the tender rows before you do. You want to see the browse damag
 - [ ] Below-threshold purchases are discouraged.
 - [ ] The cap and stale observations are enforced.
 - [ ] The result appears in the journal/inbox and a refusal changes nothing.
+- [ ] The spring window and days left are visible before fencing, and a fence set after it opens is labelled late rather than hidden.
+- [ ] Browse damage is an estimate that names the crop, the edge share and the 40% cap, never a settled loss.
+- [ ] `Install` is never disabled without a written reason (cap, cash gap, stale count) and a next action.
+- [ ] Card and install dialog pass axe, keyboard (Escape, focus return) and 360 px overflow checks.
+- [ ] A test names the behaviour: the observation names where the sightings were, habituation lowers efficacy visibly, and a refusal changes nothing.
 
 ## Core dependencies (out of scope)
 

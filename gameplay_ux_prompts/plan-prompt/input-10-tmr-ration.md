@@ -41,6 +41,8 @@ The herd is already lowing when you climb into the loader. You mix the ration yo
 | View response | Response card | - | Expected vs actual gain or milk |
 | View components | Ration card | - | Component list, sources and on-hand amounts |
 
+- Component amounts are bounded steppers with unit chips (kg, lb) and a default share from the species' requirement; the component is a picker showing on-hand and source, the ration is chosen by name with its completeness, and the feed lot shows quantity, age and cost rather than a lot id.
+
 ## Screens and panels
 
 - **Ration card:** component rows (component, share, amount, source), a completeness ring with a percentage, missing items in red text, and the expected performance line.
@@ -57,6 +59,8 @@ The herd is already lowing when you climb into the loader. You mix the ration yo
 - **On feeding:** the lot is consumed once; the herd card shows the ration and the day count.
 - **After the night:** actual milk or gain is recorded and compared with the expectation; a gap names the suspected component.
 - **Warnings:** `Ration incomplete - missing mineral`, `Switch penalty active for 4 more days`, `This lot is already reserved for another group`.
+- **In-dialog receipt:** feeding ends on a receipt with the group, ration, head count, lot consumed, cost per head and total, and the days on ration, with `Feed another group` beside `Done`.
+- **The deal before the commitment:** the preview shows completeness, cost per head per day, expected milk or gain, and any switch penalty with its dates together; expected performance is labelled an estimate until the response card compares it with the night's actual.
 
 ## Progression and unlocks
 
@@ -87,6 +91,8 @@ The herd is already lowing when you climb into the loader. You mix the ration yo
 - The response chart has a text equivalent and a delta in the herd's unit (L or kg).
 - The component rows are a keyboard-navigable table.
 - Reduced motion keeps the ring update instant.
+- At 360 px the ration card, the component table (as stacked rows) and the response card stack in one column with no horizontal overflow, and the amount steppers keep 44 px targets.
+- Axe is clean with the ration builder open (no serious/critical); the completeness ring is announced as `80 percent, missing mineral` and the response chart has a text equivalent in the herd's unit.
 
 ## Player mental model and learnability
 
@@ -101,6 +107,8 @@ The herd is already lowing when you climb into the loader. You mix the ration yo
 - **Feeding an incomplete ration** - prevention: missing components are named in red text before feeding; recovery: the error offers the component picker and keeps the ration.
 - **Switching rations without noticing the dip** - prevention: the switch-penalty banner shows the seven days and dates before confirmation; recovery: `Postpone` is offered until the window passes.
 - **Comparing expected with actual too casually** - prevention: the response card puts them together with a gap sentence; recovery: the gap names the suspected component so the next mix can change.
+- **A missing component read as zero-cost** - prevention: a component with no on-hand stock shows `none in storage` with the buy price beside the row, not a silent zero amount; recovery: the row offers the shop or a substitute.
+- **A feed lot already consumed being fed again** - prevention: consumed lots leave the picker and the herd card shows the last feeding; recovery: the refusal names the herd and the day it was fed.
 
 ## Emotional experience and pacing
 
@@ -130,6 +138,11 @@ The herd is already lowing when you climb into the loader. You mix the ration yo
 - [ ] A ration switch shows the transition penalty and its dates before it is confirmed.
 - [ ] Feed lots are consumed once and cost posts once.
 - [ ] Rejections leave the ration and the lot intact.
+- [ ] No raw tool name, JSON or lot id appears on the feed surface; rations, components and lots are chosen by name with quantity and cost.
+- [ ] Component amounts are bounded, unit-labelled and defaulted from the species' requirement, and expected performance is labelled an estimate.
+- [ ] The preview shows completeness, cost per head, expected response and switch-penalty dates together, and feeding ends in a receipt.
+- [ ] A component with no stock shows `none in storage` plus its price, never a zero amount; a test names that behaviour.
+- [ ] At 360 px the builder has no horizontal overflow and axe is clean with it open.
 
 ## Core dependencies (out of scope)
 

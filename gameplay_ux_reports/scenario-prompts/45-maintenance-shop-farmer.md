@@ -1,116 +1,120 @@
-# Maintenance shop - gameplay UX analysis
+# Maintenance shop and fleet care - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/scenario-prompts/45-maintenance-shop-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Equipment desk is unusually deep (fleet list with condition gauges, a machine dossier with hours, service, resale and fuel, repair quotes, parts and attachments, a booking board, shop-versus-dealer comparison, an auction dependency check, power, dryer and a service queue) and a guided machine-care wizard exists, but the shop frame is missing: no bay bench, no parts shelf with lead-time ordering, no evening service planner, no breakdown banner with paused orders, no fleet value panel with a NAV basis and no season maintenance summary.
+Partially supported - the Equipment desk already carries a deep machine dossier (condition, fuel, service marker, calibration board, repair quote, resume plan, parts and attachments, booking calendar, shop quote comparison and an auction dependency check), a Workshop action group and a two-step Machine care wizard; but there is no parts shelf with stock and ETA, no evening service planner, no bay-based shop bench, no breakdown banner, no fleet value panel with resale and NAV, no preventive-versus-reactive season summary, and no repair receipt that reconciles the quote to the posting.
 
 ## What the prompt asks for
 
-- One machine card per machine: condition, engine hours, service countdown, open jobs, grounded state and the next due item.
-- Parts bought ahead: on-hand stock, incoming quantity, lead days and cost before a breakdown forces the purchase.
-- Service scheduled for the evening so the Night pass completes it without stealing a work window.
-- Repairs decided deliberately: shop versus dealer versus yard on quote, parts, bay hours, downtime and skill.
-- Breakdowns understood: the wear inputs (fuel, terrain, cold starts) and the work orders that pause while a machine is grounded.
-- Fleet value stated honestly: repair versus replace versus sell, with resale and NAV from engine values.
-- A season summary separating preventive, reactive and no-maintenance outcomes.
-- Guided Farm gets an Equipment desk with the machine card, bay bench, parts shelf, service planner, repair job card, breakdown banner, fleet value panel and season summary; Manual is brief; the AI cockpit is a fleet view of calls and rejected codes.
+- Know every machine on one card: condition, engine hours, service countdown, open jobs, grounded state and the next due item.
+- Buy parts ahead with on-hand stock, lead days and cost visible before a breakdown forces the decision.
+- Service on time by scheduling maintenance for the evening so it completes without stealing a work window.
+- Repair deliberately by comparing a shop job with a dealer or yard repair on quote, parts, bay hours, downtime and skill.
+- Avoid breakdowns by understanding the wear inputs (fuel, terrain, cold starts) and which orders pause when a machine is grounded.
+- Value the fleet honestly: repair versus replace versus sell, with resale and NAV shown from engine values.
+- Learn the budget from a season summary separating preventive, reactive and no-maintenance outcomes.
+- Screens: Equipment desk, machine card, shop bench with bays, parts shelf with ETAs, service planner, repair job card with paused orders, breakdown banner, fleet value panel, season summary and an empty state.
+- Feedback: pre-commit previews naming parts cost, labour, downtime, paused orders and resale effect; after-commit condition, cash, resumed orders and a ticket; warnings for service due, backorder, full bay, grounding, cold start and a repair worth more than resale.
+- Never hide the quote versus the posting, the orders a repair will pause, or that a resale figure is a quote rather than a settled sale.
+- Accessibility: full keyboard path, icon-plus-word states, tabular units, a text summary for the fleet table, reduced motion, 8th-grade copy, 360 px stacking and axe-clean job dialogs.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Machine card with condition, hours, service, grounded state | partial | partial | no | Fleet rows with condition gauge and Down badge (`equipment-desk.tsx:233-274`); dossier hours/service/resale (`:761-808`, `machine-dossier.ts:210-262`); `MachineView` carries condition, hours, serviceDue, partsStatus (`protocol.ts:1018-1053`) |
-| Fleet list to inspect | yes | partial | no | Fleet card with search (`equipment-desk.tsx:643-696`); chips for machines, average condition and out of service (`:610-619`) |
-| Buy parts ahead with lead time and ETA | partial | partial | no | Parts and attachments are a read-only table (`equipment-desk.tsx:1076-1144`, `machine-dossier.ts:298-326`); a generic `order_input` exists (`action-catalog.ts:418-424`) but nothing ties a part order to a machine or shows its ETA |
-| Schedule service in an evening slot | partial | partial | no | Service marker with engine hours and service life (`equipment-desk.tsx:933-978`, `machine-dossier.ts:1274+`); `repair_machine` runs in the M/A/E phases, not the Night pass (`machinery-repair.ts:55-107`); no evening-slot planner |
-| Repair job card with quote, downtime and paused orders | partial | partial | no | Repair and resume section (`equipment-desk.tsx:1041-1075`); quote aggregation (`machine-dossier.ts:264-297`); resume plan (`:547-638`); downtime badge (`equipment-desk.tsx:255-262`) |
-| Shop versus dealer versus yard comparison | yes | partial | no | Shop compare table (`equipment-desk.tsx:1193-1267`); `quoteComparison` and `shopCompare` (`machine-dossier.ts:363-421`, `:821-849`); `repair_machine` vendor/express arguments (`machinery-repair.ts:73-87`) |
-| Shop-bench bays with jobs and queues | no | no | no | No bay model in any component; workshop groups are action buttons only (`equipment-desk.tsx:1268-1335`) |
-| Breakdown banner with blocking order and recovery | no | no | no | Only a Down badge and repair-days badge on the machine row (`equipment-desk.tsx:251-262`); no banner or blocking-order list |
-| Fleet value panel with resale, quote and NAV basis | partial | partial | no | Dossier resale and book value (`equipment-desk.tsx:761-808`); resale column in the service queue (`:1569-1629`); no NAV line with its basis |
-| Sale preview naming dependent orders | yes | partial | no | Auction check lists dependent orders, fields and spare capability (`equipment-desk.tsx:1281-1334`, `machine-dossier.ts:639-729`) |
-| Season maintenance summary | no | no | no | No component; `season-recap.tsx:50-120` has only generic money rows |
-| Guided machine-care wizard | yes | partial | no | `machine-care-wizard.tsx:13-163` with a machine picker, operation picker and an estimate preview (`machine-plan.ts:36-112`) |
-| AI cockpit fleet view with rejected codes | no | no | partial | Log and timeline only (`AIScreen.tsx:98-101`, `:806-840`); no machine, bay or job entity view |
+| Machine card: condition, hours, service, grounded, next due | partial | partial | no | Fleet rows with condition gauge and Down/Laid up/Repair badges (`equipment-desk.tsx:239-282`); dossier with fuel, repair days, service life estimate (`equipment-desk.tsx:1242-1466`) |
+| Buy parts ahead: on hand, incoming, ETA, cost | no | partial | no | "Parts & attachments" lists linked assets with condition and value (`equipment-desk.tsx:1600-1667`, `partsTable` at `machine-dossier.ts:311`); ordering is a generic Workshop button |
+| Service on time in an evening slot | partial | partial | no | Service marker with hours and life gauge (`equipment-desk.tsx:1423-1466`); no slot picker, due list or bay-conflict warning |
+| Repair with quote, parts, labour, downtime, skill | partial | partial | no | Repair field list and resume rows (`equipment-desk.tsx:1565-1598`); `repairQuote` sums quote records (`machine-dossier.ts:277`) |
+| Compare shop / dealer / yard | partial | partial | no | Shop compare table (vendor, total, days) (`equipment-desk.tsx:1717-1785`; `quoteComparison` at `machine-dossier.ts:376`) |
+| Avoid breakdowns: wear inputs, paused orders | partial | partial | no | Fuel and field-condition warnings (`equipment-desk.tsx:1249-1277`, `:1356-1389`); paused orders live in the Work Orders desk rail (`work-orders-desk.tsx:268-270`; `pausedOrderRows` at `:26`) |
+| Fleet value: resale, NAV, repair vs replace | no | no | no | Auction check lists dependent orders, fields and other capable machines (`equipment-desk.tsx:1805-1846`); no resale or NAV line |
+| Season summary: preventive / reactive / none | no | no | no | No maintenance aggregation in `season-recap.ts` |
+| Breakdown banner with recovery | no | partial | no | Down badge plus repair-days chip (`equipment-desk.tsx:265-269`); no component name, blocking order or recovery card |
+| Guided machine-care flow | partial | partial | no | Two-step wizard, machine then operation (`machine-care-wizard.tsx:55-164`), confirm opens the generic form (`:44-53`) |
+| In-dialog receipt reconciling quote to posting | no | no | no | Workshop opens generic actions (`equipment-desk.tsx:1792-1804`); no quote-versus-posted ticket |
+| Empty state | no | no | no | Fleet shows "No fleet or equipment records match" (`equipment-desk.tsx:1126-1130`), a filter result rather than a teaching state |
 
-Legend: yes = reachable and complete for the requirement; partial = reachable but missing state, preview or recovery; no = absent from that mode; n/a = the mode does not have that surface.
+Legend: yes = the requirement is fully available in that surface; partial = a named piece is available but the core of the requirement is missing; no = nothing in that surface supports it.
 
 ## Gaps
 
-- No shop-bench model: `equipment-desk.tsx:1268-1335` is a row of workshop action buttons, not bays with an occupying job, stage, downtime left and the orders paused behind it.
-- No parts shelf with ordering: the parts table (`:1076-1144`) only lists linked attachments and their condition; there is no on-hand count, incoming quantity, ETA or "order this part" verb with a cost preview.
-- No service planner: service info is a gauge on the dossier (`:933-978`); nothing shows the next evening slot, the machines due, a cost preview or a bay conflict.
-- No breakdown banner: a grounded machine is a badge (`:251-262`); the failed component, the blocking work order and the recovery actions are never assembled.
-- The repair path is quote inspection plus a generic form; there is no job card that reconciles the quote against the posted cash line by line (`machine-dossier.ts:264-297` reads quotes but no receipt).
-- No fleet value panel: resale and book value appear as dossier facts (`equipment-desk.tsx:761-808`) without a NAV contribution, a last repair quote beside them or a repair-versus-replace verdict.
-- No season maintenance summary separating preventive, reactive and no-maintenance columns (`season-recap.tsx:50-120` is generic money).
-- The dryer section says plainly that the batch queue is not persisted (`equipment-desk.tsx:1441-1488`), so dryer work cannot be planned from the desk.
-- No machine-specific suggestion or hint: `suggestions.ts` and `hints.ts` have no machinery entry, so a failing machine never rises to the player's attention outside the desk.
-- `language.ts:3-46` has no equipment refusal codes beyond `MACHINE_AT_FULL_CONDITION` and `REPAIR_ALREADY_PENDING`, so an out-of-service or no-crew refusal reads mechanically.
+- No parts shelf. The "Parts & attachments" table is a list of linked assets (`equipment-desk.tsx:1600-1667`), not consumable stock with on-hand, incoming, ETA and the machines that need each part; no order preview exists.
+- No service planner. The Service section shows engine hours and an estimated life gauge (`equipment-desk.tsx:1423-1466`), but there is no evening-slot picker, no list of machines due, no cost preview and no "two machines want this bay" warning.
+- No shop bench. Bookings are work orders on the selected machine (`equipment-desk.tsx:1669-1715`), not bay rows showing the occupying job, its stage, downtime remaining and the paused work orders behind it.
+- No breakdown banner. A grounded machine is a badge and a repair-days chip (`equipment-desk.tsx:265-269`); the failed component, the blocking order and the one-action recovery path are absent, and the paused rail is on another desk (`work-orders-desk.tsx:268-270`).
+- No fleet value panel. `auctionImpact` (`machine-dossier.ts:691`) warns about dependent orders and fields, but full-condition value, resale, the last repair quote and the NAV contribution are never shown with their basis.
+- No season maintenance summary: nothing separates preventive, reactive and no-maintenance spend, downtime or resale.
+- No repair receipt: the Workshop's buttons (`equipment-desk.tsx:1792-1804`) open forms; no ticket keeps quote lines, posted cash, condition delta and resumed orders together.
+- The Machine care wizard stops at "Open machine form" (`machine-care-wizard.tsx:70`); its preview shows plan lines but not downtime, parts ETA, paused orders or cash after.
+- No machine-care suggestion: the suggestion engine has herd, market, crew and storage cards but nothing for a machine with an overdue service or a parts shortfall.
 
 ## Proposed UX
 
-- **Equipment desk -> Fleet header:** machines, average condition, down count, open jobs, parts in transit and the next service due, each as a labelled chip that filters the list.
-- **Machine card (always visible):** name and id, condition bar with the settled percentage, engine hours, service countdown in days, parts readiness, bay state, grounded badge and the one enabling verb ("Repair", "Schedule service", "Sell"). The card is the entry point for every machine action.
-- **Shop bench:** bay rows with the occupying job, its stage, downtime remaining and the work orders paused behind it; empty bays show "free tonight" and a queue below the bench.
-- **Parts shelf:** one row per part with on-hand, incoming, ETA in days, the machines that need it and an Order button that previews lead time and cash before confirming.
-- **Service planner:** the next evening slot, the machines due, the cost preview and a warning when two machines want the same bay; confirming schedules the Night service.
-- **Repair job dialog:** quote lines (parts, labour, dealer premium), downtime days, the paused-order list with links, a resume preview, and after posting a receipt that reconciles each quote line against the cash line.
-- **Breakdown banner:** on the machine card and at the top of the desk: the machine, the failed component in plain words, the blocking order and three actions (Repair in shop, Dealer repair, Reassign the order).
-- **Fleet value panel:** per machine full-condition value, current resale, last repair quote and the NAV contribution with its basis ("resale quote, not a settled sale"); a Repair / Replace / Sell comparison for the selected machine.
-- **Season summary:** preventive, reactive and no-maintenance columns with parts, service, repair, fuel, downtime and resale.
+- **Fleet strip (top of the Equipment desk):** one tile per machine - name, condition bar with settled percentage, engine hours, service due ("in 3 d" or "overdue"), parts readiness dot, grounded badge and one enabling verb. Tiles stay compact; selecting one opens the machine page below, never a stack of open cards.
+- **Machine page with three tabs - Care, Shop, Value:** the tabs keep the dossier from becoming a wall. Care is the daily loop, Shop is deliberate repair, Value is the long view.
+- **Care tab:** service countdown and next due item; parts readiness (on hand / incoming / ETA); "Schedule service" with an evening-slot picker, the machines due and a bay compatibility list. The preview names cost, downtime days, the orders that will pause and cash after.
+- **Shop tab:** bay rows (bay, job, stage, downtime left, paused orders behind it); the parts shelf as a table (part, on hand, incoming, ETA estimate with its order date, unit cost); a Repair builder that compares shop, dealer and yard with quote lines, bay hours, downtime, skill, paused orders and cash after in one block.
+- **Breakdown banner:** the machine, the failed component in plain words, the blocking order, and recovery buttons - Repair, Use dealer, Sell, Reassign. The paused orders are listed on the banner, and a resume preview shows them returning in order.
+- **Value tab:** per machine, full-condition value, current resale, last repair quote and the NAV line with its basis; below it, the season summary with preventive, reactive and no-maintenance columns for parts, service, repair, fuel, downtime and resale.
+- **Receipt:** each parts order, service and repair ends on a ticket that keeps the quote lines, the posted cash, the condition delta and the orders resumed, with "Do another" and a link back to the machine.
+- **Primary flow:** inspect -> order a part -> schedule an evening service -> repair a breakdown -> compare dealer -> read fleet value.
 - **Empty state:** "No machines yet. Buy one in the Shop, then the Equipment desk tracks its condition, parts and service."
-- Primary flow: open the desk -> read the machine card -> order the part with its ETA -> schedule evening service -> repair the breakdown -> read the receipt -> compare dealer and shop quotes -> check the fleet value panel.
 
 ## Data and server needs
 
-- Project bay records (bay id, job id, stage, downtime left, paused order ids) and a parts-inventory projection (on hand, incoming, ETA, needed-by machine) into `EquipmentDeskView` (`protocol.ts:994-998`).
-- Extend `MachineView` (`protocol.ts:1018-1053`) with service countdown days, parts ETA, current bay or job, and the blocking work-order ids.
-- Publish a repair receipt with quote lines and posted cash lines so the UI can reconcile without recomputing engine arithmetic.
-- Publish the fleet NAV contribution and its basis, plus the last repair quote per machine; if the engine cannot post a post-repair resale, return null for an honest unavailable state.
-- Project the season maintenance breakdown (preventive, reactive, no-maintenance) from ledger and work-order records.
-- Add a dryer batch queue projection or keep the current explicit "not persisted" note (`equipment-desk.tsx:1487`).
-- Map equipment refusal codes in `language.ts` with the next valid action and the enabling tool.
+- Project a fleet-level view (machineId, condition, engine hours, service interval and due day, parts on hand/incoming/ETA, bay state, grounded flag, paused order ids) instead of letting the client reconstruct it from records (`machineDossier` at `machine-dossier.ts:221`).
+- Expose parts inventory and a bounded order preview (partId, onHand, incoming, etaDays, unitCostCents, total, cashAfter); `partsTable` currently returns only linked asset rows (`machine-dossier.ts:311`).
+- Publish one repair quote structure with explicit parts, labour and dealer-premium lines, bay hours, downtime days and paused orders; `repairQuote` can only sum what records already carry (`machine-dossier.ts:277`).
+- Add resale, NAV contribution and its basis per machine to the equipment projection; when absent, the UI must show "not published" rather than estimate.
+- Add a season aggregation of preventive, reactive and no-maintenance cost, downtime and resale to the recap.
+- Emit a breakdown event carrying the failed component and blocking order so the banner and the Work Orders rail share one source.
+- Booking capacity already derives from work orders and days (`capacityDays` at `machine-dossier.ts:956`); expose bay-level capacity rather than only machine-day occupancy.
 
 ## Accessibility
 
-- Full keyboard path: map -> Equipment desk -> machine card -> parts or job dialog -> confirm; dialogs trap focus and restore it on close.
-- Condition, urgency and grounded state carry an icon and a word, never colour alone ("Down", "Service due in 3 d").
-- Units with tabular figures everywhere: engine hours, %, days, $ and $/hour; the fleet table has a text summary and sortable columns.
-- The condition bar and any count-up are removed under reduced motion; the settled number is unchanged.
-- Sound is opt-in; every sound moment also has a text result.
-- 8th-grade copy; "bay hours", "downtime", "resale" and "NAV" are explained on first use.
+- Keyboard path: map -> Equipment desk -> machine tile -> tab -> dialog -> confirm; the fleet list already uses buttons with `aria-pressed` (`equipment-desk.tsx:256-261`) - extend the same roving pattern to tiles and tabs.
+- Condition, urgency and grounded state carry an icon and a word ("Down", "Laid up", "due in 8 d" at `equipment-desk.tsx:265-269`, `:1517`), never colour alone.
+- Units with tabular figures everywhere: engine hours, %, days, $ and $/hour; the service gauge already says "Service life (est.)" (`equipment-desk.tsx:1454`).
+- The fleet, parts and shop tables get a text summary and sortable columns; every gauge has a table view.
+- Reduced motion removes the condition-bar fill animation; the settled number is unchanged. Sound is opt-in.
+- 8th-grade copy; "bay hours", "downtime" and "resale" are explained on first use (service hours exists at `glossary.ts:552`).
+- Each machine row's accessible name carries its state as words ("Planter 4, grounded, service due in 3 days"), not only a badge.
+- At 360 px the bench, shelf and preview stack with no horizontal overflow, rows keep 44 px targets, and axe reports no serious/critical violations with the job dialog open.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** machines have capacity, need fuel and maintenance, and can break down.
-- **Likely misconception:** that a machine works until it breaks and that a repair quote is the final bill. The card must show condition and service countdown together, and the receipt must reconcile quote to posting.
-- **First success:** ordering a part that arrives before the breakdown and completing an evening service without losing a work window.
-- **Teaching order:** inspect -> order a part -> schedule service -> repair a breakdown -> compare dealer and shop -> read the fleet value.
-- **Safe practice:** practice mode with one machine; repairs are previewed with quotes; nothing is irreversible except an auction sale, which lists its dependent orders first.
+- **Likely misconception:** that a machine works until it breaks, and that the repair quote is the final bill. Wear, fuel, calibration and service are a slow budget, and the job ticket reconciles quote to posting.
+- **First success:** ordering a part that arrives before the breakdown, then completing an evening service without losing a work window.
+- **Teaching order:** inspect -> parts -> schedule service -> repair a breakdown -> compare dealer and shop -> read fleet value.
+- **Safe practice:** practice mode with one machine; repairs are previewed with quotes; nothing is irreversible except an auction sale, which names its dependent orders first.
 
 ## Usability risks
 
-- **A repair quote is trusted but the posting differs** - prevention: show the quote before and reconcile it line by line after; recovery: open the receipt from the journal.
-- **A machine is sold while it is needed** - prevention: the sale preview lists every dependent order and field (`equipment-desk.tsx:1281-1334`); recovery: cancel before confirm.
-- **A capacity is believed that the machine cannot do** - prevention: the machine card names the governing limit (implement, power, crop scope) and the power check shows engine versus implement kW (`:809-849`); recovery: the work-order refusal names the limit.
-- **A part ETA is read as a promise** - prevention: label it an estimate with its order date; recovery: the shelf shows the actual arrival when it posts.
+- **A repair quote is trusted but the posting differs** - prevention: the quote is shown before and reconciled line by line after; recovery: open the receipt from the journal.
+- **A machine is sold while it is needed** - prevention: the sale preview lists every order and field that depends on it (`equipment-desk.tsx:1805-1846`); recovery: cancel before confirm.
+- **A capacity is believed that the machine cannot do** - prevention: the machine card names the governing limit; recovery: the refusal names it (power check at `equipment-desk.tsx:1299-1338`).
+- **A part ETA is read as a promise** - prevention: label the ETA an estimate with its order date; recovery: the shelf shows the actual arrival when it posts.
+- **A bay is offered that the job cannot use** - prevention: incompatible bays stay listed with the reason written out; recovery: the job card suggests a compatible bay or the dealer.
+- **A grounded machine's blocked orders vanish from the queue** - prevention: paused orders on the banner and job card; recovery: the resume preview shows them returning in order.
+- **The service-life estimate is read as a due date** - prevention: the "est." label plus engine hours beside it; recovery: the catalog interval appears when published.
 
 ## Emotional experience and pacing
 
 - **Before:** ownership and a touch of worry about the fleet.
-- **During:** the satisfaction of matching machine, part and bay to the job.
+- **During:** satisfaction in matching the right machine, part and bay to the job.
 - **After:** relief when a repair posts and the paused order moves again.
-- **Peak and ending:** the peak is a machine resuming the order it was blocking; the ending is the fleet value panel at season close. Remove spreadsheet drudgery - the bench should read like a shop, not a ledger.
+- **Peak and ending:** the peak is a machine resuming the work order it was blocking; the ending is the fleet value panel at season close. Remove the feeling of spreadsheet drudgery - the bench should read like a shop, not a ledger.
 
 ## Juice and feedback moments
 
 - **Repair completes** (level 2): the condition bar fills to the settled value and the paused order chip flips to queued; reduced motion: final values only; sound: one warm mechanical click, opt-in.
-- **Machine breaks down** (level 2): the machine tile shows a Down badge with the blocking order and a plain failed component; reduced motion: static badge; sound: one low note, opt-in.
+- **Machine breaks down** (level 2): the machine tile shows a down badge and the blocking order; reduced motion: static badge; sound: one low note, opt-in.
 - **Service runs overnight** (level 1): the planner row ticks to done in the morning journal; reduced motion: static row; sound: none.
-- **Auction settlement** (level 3, a milestone): the sale ticket counts to the net and the depreciation line dims; reduced motion: final ticket; sound: a quiet gavel, opt-in.
+- **Auction settlement** (level 3): the sale ticket counts to the net and the depreciation line dims; reduced motion: final ticket; sound: a quiet gavel, opt-in.
 
 ## Open questions
 
@@ -124,12 +128,16 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and can be inspected.
 - [ ] Every machine card shows condition, engine hours, service countdown and grounded state.
-- [ ] Parts show on-hand stock, incoming quantity and ETA before an order is placed.
+- [ ] Parts show on-hand stock, incoming quantity and an ETA labelled estimate before an order is placed.
 - [ ] A repair preview lists the work orders that will pause and the downtime in days.
-- [ ] The job receipt reconciles the quote against the posted cash line by line.
+- [ ] The job ticket reconciles the quote against the posted cash line by line.
 - [ ] The fleet value panel shows resale and NAV from engine values with their basis.
 - [ ] A sale preview names every order that depends on the machine.
-- [ ] Any value the engine does not publish - a future quote, a resale after damage - shows an honest unavailable state.
+- [ ] Any value the engine does not publish - a future quote, a post-repair resale - shows an honest unavailable state.
+- [ ] Every machine and part is a picker with a human label and its context (condition, hours, on hand, ETA); no raw id or tool name appears in the order, service or repair dialog.
+- [ ] Parts quantity is a bounded whole number defaulted to the shortfall, with unit cost, total and cash after shown before confirm.
+- [ ] A grounded machine says why in words, and the resume path is one action from the banner.
+- [ ] At 360 px there is no horizontal overflow, axe reports no serious/critical violations, and a test names the quote-versus-posting reconciliation.
 
 ## Core dependencies (out of scope)
 
@@ -137,20 +145,3 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - Parts catalog, lead times, bay capacity and dealer economics are engine and catalog truth.
 - Service completion in the Night pass, cash settlement, resale and NAV are engine authority.
 - If the engine cannot publish a post-repair resale or a future quote, the UI says so plainly instead of estimating one.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
-- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
-- **Still open:**
-  - No shop-bench model: `equipment-desk.tsx:1268-1335` is a row of workshop action buttons, not bays with an occupying job, stage, downtime left and the orders paused behind it.
-  - No parts shelf with ordering: the parts table (`:1076-1144`) only lists linked attachments and their condition; there is no on-hand count, incoming quantity, ETA or "order this part" verb with a cost preview.
-  - No service planner: service info is a gauge on the dossier (`:933-978`); nothing shows the next evening slot, the machines due, a cost preview or a bay conflict.
-  - No breakdown banner: a grounded machine is a badge (`:251-262`); the failed component, the blocking work order and the recovery actions are never assembled.
-  - The repair path is quote inspection plus a generic form; there is no job card that reconciles the quote against the posted cash line by line (`machine-dossier.ts:264-297` reads quotes but no receipt). - likely addressed - verify
-  - No fleet value panel: resale and book value appear as dossier facts (`equipment-desk.tsx:761-808`) without a NAV contribution, a last repair quote beside them or a repair-versus-replace verdict.
-  - No season maintenance summary separating preventive, reactive and no-maintenance columns (`season-recap.tsx:50-120` is generic money).
-  - The dryer section says plainly that the batch queue is not persisted (`equipment-desk.tsx:1441-1488`), so dryer work cannot be planned from the desk.
-  - No machine-specific suggestion or hint: `suggestions.ts` and `hints.ts` have no machinery entry, so a failing machine never rises to the player's attention outside the desk.
-  - `language.ts:3-46` has no equipment refusal codes beyond `MACHINE_AT_FULL_CONDITION` and `REPAIR_ALREADY_PENDING`, so an out-of-service or no-crew refusal reads mechanically.
-- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

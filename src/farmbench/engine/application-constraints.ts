@@ -1,12 +1,7 @@
 /**
- * Label and application constraint engine.
- *
- * Every constraint here refuses the action with `LABEL_VIOLATION` rather than
- * quietly degrading: wind and drift, inversions, rainfast, temperature bands,
- * PHI, REI, water buffers, pollinator protection, crop-stage cut-offs,
- * plant-back, rate ceilings and restricted-use certification. The constraints
- * are what make "spray now" a decision instead of a button — and they are why
- * the dry calm window that suits spraying often also suits harvest.
+ * Label and application constraint engine: every constraint refuses with
+ * `LABEL_VIOLATION` rather than quietly degrading (wind/drift, inversions,
+ * rainfast, temperature, PHI, REI, buffers, pollinators, stage, rate, certification).
  */
 
 import { type Static, Type } from '@sinclair/typebox';
@@ -986,13 +981,9 @@ export interface WeedToolStateView {
 }
 
 /**
- * Resolves the mechanical weed tool from persisted bindings. Purpose: the
- * activation gate and the completion settlement must agree on one implement —
- * a caller-supplied `tool`/`configuredAttachmentId` string that names no owned
- * machine cannot upgrade a weeder into a hoe. Owner: engine/application-constraints;
- * the owned fleet and the stamped attachment are the authority, never the raw
- * argument. Sync: keep the id spellings (`row_hoe`, `mechanical_weeder`) aligned
- * with catalog equipment ids; a non-hoe implement resolves to the weeder ladder.
+ * Resolves the mechanical weed tool from persisted bindings: the owned fleet and
+ * stamped attachment are the authority, never a caller string. Keep id spellings
+ * aligned with catalog equipment ids.
  */
 export function weedToolForOrder(
   state: WeedToolStateView,
@@ -1043,12 +1034,8 @@ const LATE_CANOPY_STAGES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Canopy- and skill-sensitive outcome for a mechanical weed pass. Purpose: a
- * late hoe pass through a closed canopy or an unskilled operator must cost
- * efficacy and book stand damage instead of settling as a perfect free pass.
- * Owner: engine/application-constraints; all inputs are persisted field/crew
- * state, never caller economics. Sync: keep the efficacy factor and injury
- * bounded so a single pass cannot zero the seedbank or destroy the stand.
+ * Canopy- and skill-sensitive outcome for a mechanical weed pass: a late or unskilled
+ * pass loses efficacy and books stand damage, bounded so it cannot destroy the stand.
  */
 export function weedPassTimingOutcome(input: WeedPassTiming): WeedPassOutcome {
   const lateCanopy =
@@ -1595,20 +1582,6 @@ export function scoutingEfficacyFactor(hasScouting: boolean): number {
 
 /* ---------------- weed ladder economics ------------------ */
 
-export const WEED_CHARGE_MEMO_MARKER = 'weed-pass-order:';
-
-export function weedChargeMemo(orderId: string): string {
-  return `${WEED_CHARGE_MEMO_MARKER}${orderId}`;
-}
-
-export function ledgerRecordsWeedCharge(
-  postings: readonly { readonly memo: string }[],
-  orderId: string,
-): boolean {
-  const memo = weedChargeMemo(orderId);
-  return postings.some((posting) => posting.memo === memo);
-}
-
 /** Priced weed-ladder economics per tool per acre (provisional magnitudes). */
 export interface WeedToolEconomics {
   readonly costCentsPerAcre: number;
@@ -1870,12 +1843,9 @@ export const CROSS_FIELD_RESISTANCE_CARRIER_SHARE = 0.2;
 export const CROSS_FIELD_RESISTANCE_CARRY_CAP = 0.3;
 
 /**
- * Bounded cross-field resistance spread via the shared-equipment carrier.
- * Returns the uplift a receiving field inherits from the source peak when
- * the same machine worked both fields without an intervening cleanout: a
- * share of the source peak, capped, never negative. Clean equipment
- * (carrier false) carries nothing; adjacency alone without the carrier
- * moves nothing, so the topology is equipment-first, not distance-first.
+ * Bounded cross-field resistance spread via shared equipment: a capped share of
+ * the source peak, never negative. Clean equipment carries nothing, so the
+ * topology is equipment-first, not distance-first.
  */
 export function crossFieldResistanceUplift(
   sourcePeakResistance: number,

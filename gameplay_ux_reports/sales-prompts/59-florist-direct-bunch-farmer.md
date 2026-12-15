@@ -4,97 +4,102 @@
 
 ## Verdict
 
-**Partially supported** - the engine grades bunches on a florist ladder, caps annual demand, prices each lot by its persisted grade and pays out through `settle_florist_demand`, and the Finance desk shows revenue, margin and `settled · cap`, but there is no florist buyer card, no capacity meter, no price breakdown, no standing view and no grade-gate explanation on the Market surface.
+Partially supported - a Florist bench shows the grade mix, the bunch cap and the flower budget, and a florist settlement action exists, but there is no buyer card with standing or premium, no price breakdown before the sale, no capacity bound in the sale form, and no standing history or receipt reconciling to capacity.
 
 ## What the prompt asks for
 
-- A Florist buyer card in the Market board with shop identity, standing stars, headline premium, today's capacity bar, accepted grade chips and labour rate.
-- A Bunch Lot screen with stems, bunches, grade badge, vase-life days left, storage condition and a grade-reasons expander.
-- A sale dialog with a receipt-style breakdown: base price, grade adjustment, standing premium, subtotal, bunching labour and net.
-- A quantity field capped at the smaller of the lot and remaining capacity.
-- A standing tab with a trend chart and delivery outcomes (on-time, late, missed).
-- A capacity strip per direct buyer on the Market board, readable at a glance.
-- Warnings: off-grade or cull lot, low capacity, falling standing.
-- Explicit honesty that a typed price is ignored, and that labour is deducted.
-- A delivery log and an inbox receipt with the standing delta and its reason.
-- Failure recovery for cull, exhausted capacity, late delivery, spoilage, each leaving cash, inventory and standing unchanged.
-- An AI cockpit delivery view: sale calls, quote breakdown, standing change, rejected attempts.
+- A Florist buyer card in the Market board: standing stars with a band, headline premium, today's capacity (sold / limit), accepted grade chips, labour per bunch and the next delivery slot.
+- A Bunch Lot screen: stems, bunches, grade badge, vase-life days left, storage condition and a "grade reasons" expander.
+- A sale dialog with a receipt-style breakdown - base price, grade adjustment, standing premium, subtotal, bunching labour, net - and a quantity capped at the smaller of the lot and remaining capacity.
+- A capacity strip per direct buyer on the Market board.
+- A standing tab with a small chart and delivery outcomes (on-time, late, missed).
+- A delivery-slot picker defaulted to the next slot, with the price read-only and the note "The florist's price comes from the market".
+- An off-grade block with a named reason and a next action (`Route to compost`, `See other buyers`).
+- Warnings for capacity left, late deliveries and a lot losing grade by tomorrow.
+- An in-dialog receipt with base, grade, standing premium, labour, net, standing delta and capacity after, plus "Sell another lot".
+- Guided Farm card, Manual More Tools > Markets > Direct sales, and an AI cockpit delivery view.
+- Keyboard-complete, axe-clean, 360 px no-overflow, capacity as bar plus number, standing chart with a table option.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Florist buyer card with standing and premium | no | no | no | Nothing on the Market desk; `BuyerBoard` lists generic counterparties (`market-depth.tsx:252-379`) |
-| Bunch Lot screen with grade and vase life | partial | partial | no | Storage lot passport shows a selected flower lot (`storage-desk.tsx:83-140`) with flower guidance (`lot-quality.ts:798-822`); no dedicated bunch screen |
-| Capacity / daily limit visible | partial | partial | no | `FlowerEnterpriseView.settledBunches` and `demandCapBunches` shown in Finance (`finance-desk.tsx:753-759`); no remaining, no bar, no reset |
-| Accepted grade gate with reason | no | partial | no | Grades are `florist_a/b/c/cull` (`flower-contract.ts:33-44`); cull refusal is `QUALITY_REFUSED` with `enablingTool: sell_direct` (`flower-enterprise.ts:518-521`) shown only after the fact |
-| Price breakdown base/grade/standing/labour | no | no | no | Settlement uses persisted-grade pricing (`flower-enterprise.ts:535-575`); no breakdown is rendered anywhere |
-| Quantity capped by capacity | no | partial | no | `settleFloristDemand` clamps to headroom and culls the rest (`flower-enterprise.ts:490-540`); the form does not cap or warn |
-| Standing tab and delivery log | partial | partial | no | Counterparty standing bands exist (`market-depth.tsx:271-282`); no florist-specific history |
-| Compare buyers | no | no | no | No compare surface for flower outlets |
-| Warnings (off-grade, capacity, standing) | no | no | no | None before commitment |
-| Settlement receipt and journal line | partial | partial | no | Outcome banner plus journal codes (`outcome-banner.tsx:20-120`); `culledBunches` is returned (`flower-enterprise.ts:640-650`) but not surfaced in Finance |
-| AI cockpit delivery view | no | no | partial | Decision trace lists tool calls and codes (`decision-trace-panel.tsx:107-158`) |
-| Empty state | no | no | no | Finance shows "No flower enterprise activity." (`finance-desk.tsx:729`), not a teaching state |
+| Florist buyer card with capacity and grades | partial | partial | no | The Florist bench shows grade mix, cap, headroom and cull share (`florist-bench.tsx:152-186`); it appears inside the Processing desk (`processing-desk.tsx:818`) with no standing or premium |
+| Bunch lot row with grade and vase life | partial | partial | no | Lot rows show grade badge, quantity, vase life, temperature, price and stem/bloom/turgor/damage details (`florist-bench.tsx:209-274`) |
+| Grade reasons expander | partial | no | no | The details line lists stems, blooms, turgor and damage (`florist-bench.tsx:213-274`); no expander and no per-grade reason |
+| Sale dialog with full breakdown | no | no | no | `settle_florist_demand` takes only a flower crop and a quantity (`action-fields.ts:425`, `907-911`) |
+| Quantity bounded by lot and capacity | no | no | no | `quantity` has `min 1` only (`action-fields.ts:909`); the engine bounds min 120 / max 480 and headroom (`flower-enterprise.ts:37-38`, `505-512`) |
+| Lot picker by grade and stems left | no | no | no | The form asks for `cropId`, not a lot (`action-fields.ts:908`) |
+| Capacity visible before and after sale | partial | partial | no | Text line "settled N of M bunch cap · headroom" (`florist-bench.tsx:183-186`); no bar and not in the dialog |
+| Standing and premium | no | no | no | No florist standing surface; the grade ladder shows haircuts only (`florist-bench.tsx:419-456`) |
+| Standing history with delivery outcomes | no | no | no | Nothing renders it |
+| Off-grade block with next action | partial | partial | no | Sale gate warns for cull (`flower-plan.ts:76-82`); the bench states the buyer rule (`florist-bench.tsx:457-461`); the engine refuses with `QUALITY_REFUSED` and `enablingTool: sell_direct` (`flower-enterprise.ts:532-536`) |
+| Price is read-only with a market note | no | no | no | The form has no price field and no note; the gate says the price is not projected (`flower-plan.ts:96-102`) |
+| Delivery slot booking | no | no | no | No slot surface |
+| Compare buyers | no | no | no | No comparison view |
+| Receipt reconciling to capacity and standing | partial | partial | no | Generic receipt with up to four cents lines (`action-dialog.tsx:929-959`) |
+| AI cockpit delivery view | no | no | no | The cockpit shows a job log and timeline only (`AIScreen.tsx:790-880`) |
 
-Legend: yes = the surface exists and is named; partial = the capability exists only through a generic tool form, a flat fact or inbox text; no = nothing in the dashboard.
+Legend: yes = the mode supports it today; partial = a raw readout or one leg exists; no = nothing renders it. Guided Farm = `/game`, Manual = `/play`, AI cockpit = `/ai`.
 
 ## Gaps
 
-- The only floral money screen is a Finance panel (`finance-desk.tsx:727-768`); a player at the Market never learns the florist exists.
-- `cullSharePct` and `headroomBunches` are in the projection (`protocol.ts:1106-1136`) but not displayed, so the two numbers that teach the demand cap and the cull cost are hidden.
-- "Settle florist demand" (`action-catalog.ts:887-891`) is a single button with no crop or quantity controls; the tool defaults to all headroom and silently culls the leftover (`flower-enterprise.ts:520-530`).
-- No florist channel card exists in the guided sale wizard (`grain-sale-wizard.tsx:35-38` lists sale actions only).
-- Vase life and storage condition are visible only if the player happens to open Storage and select the lot; no warning precedes spoilage.
-- The direct-channel premium and labour for flower channels are settled inside `sell_direct` (`market-channels.ts:583-800`) with no pre-commit estimate.
-- Standing changes from late or missed deliveries are not shown with their cause.
-- There is no `hold_flowers` entry in the action catalog even though the cooler gate points to it (`market-channels.ts:763-773`).
+- No florist buyer card: the bench has no buyer identity, no standing, no premium and no delivery slot; it reads as a generic panel inside Processing rather than a relationship.
+- The sale form cannot see the lot: `settle_florist_demand` asks for `cropId` plus a quantity (`action-fields.ts:907-911`), so a player cannot choose a bunch lot by grade or stems left, and the form never shows vase life or grade.
+- No capacity bound or meter in the sale dialog: the engine checks `headroomBunches` and refuses `CAPACITY_EXCEEDED` (`flower-enterprise.ts:505-512`), but the form accepts any positive number and shows no remaining capacity.
+- No price breakdown before commitment: the base market quote, grade haircut, standing premium and labour are not shown together anywhere, and the bench explicitly marks the price ladder as not published (`florist-bench.tsx:462-465`).
+- Standing has no surface: no stars, band, history or delivery outcomes, so a premium - or a penalty - cannot be explained.
+- The off-grade block has no route: the bench states the rule and the gate warns, but there is no `Route to compost` or `See other buyers` verb beside the refusal.
+- The daily cap is a sentence, not a meter with a reset day; the capacity strip per buyer does not exist.
+- No delivery slot booking and no late/missed delivery record, so the prompt's pacing (slot -> delivery -> standing) is absent.
+- No buyer comparison, so the player cannot see the florist against other outlets.
+- The receipt does not reconcile to a capacity bar or a standing card because neither exists; the standing delta is not returned to the client.
+- The bench returns `null` when there are no flower lots (`florist-bench.tsx:64-66`), so there is no empty state that teaches how flowers reach the florist.
 
 ## Proposed UX
 
-- **Florist buyer card (Market board).** Shop name and portrait, standing stars with a band label, headline premium `+18% at standing 72`, a capacity bar `1,240 / 2,400 bunches today`, accepted grade chips `A B C`, labour `$0.30/bunch` and the next delivery slot.
-- **Bunch Lot detail.** Stems, bunches, grade badge, `vase life 5 of 10 days`, storage condition, and a `Why this grade` expander (stem length, blooms, turgor, damage) fed from the flower-quality snapshot.
-- **Sale dialog.** Receipt-style rows: base `$1.80/bunch`, grade adjustment, standing premium, subtotal, bunching labour, net. The quantity field is capped at `min(lot, remaining capacity)` with `max` shown; the price line is read-only with `The price comes from the market`.
-- **Capacity strip.** One strip per flower buyer on the Market board so the player can compare remaining capacity at a glance.
-- **Standing tab.** A small line of standing over time plus a delivery list with `on time`, `late`, `missed` labels and the premium each earned.
-- **Warnings.** `Only A, B and C are accepted - this lot is cull`, `The florist has 40 bunches left today`, `Deliveries have been late twice - standing is falling`.
-- **Empty state.** "No florist in town yet. Grow cut flowers and the florist will visit your market board."
-- **Primary flow:** Market -> florist card -> pick lot and quantity -> breakdown -> confirm -> receipt with standing delta -> standing tab.
+- **Florist buyer card** in the Market desk: monogram and shop name, standing as stars plus band word, headline premium ("+18% at standing 72"), a capacity bar with the numeric label "1,240 / 2,400 bunches" and the reset day, accepted grade chips A/B/C, labour per bunch and the next delivery slot. One card per direct buyer, stacked as a capacity strip on the board.
+- **Bunch lot list** beneath: crop, grade badge, stems left, vase life with a warning tone, storage condition, and a "grade reasons" expander listing stem length, blooms, turgor and damage each with a pass or fail word.
+- **Sale dialog**: lot picker from named lots (disabled cull rows say "grade not accepted - A, B or C only"), quantity bounded by the smaller of lot and capacity with a `max` shortcut, and the breakdown as a receipt - base price, grade adjustment, standing premium, subtotal, bunching labour, net. The price is read-only with "The florist's price comes from the market"; the capacity after is shown live.
+- **Confirm -> receipt**: seal, the same money lines, the standing delta with its reason and the capacity after, then `Sell another lot`.
+- **Standing tab** on the card: a small line chart with a table alternative and a list of deliveries labelled on-time, late or missed.
+- **Off-grade card**: "This lot is cull - the florist only accepts A, B or C" with `Route to compost` and `See other buyers`.
+- **Delivery slot picker**: morning/afternoon options with dates, defaulted to the next open slot.
+- **Empty state**: "No florist in town yet. Grow cut flowers and the florist will visit your market board."
+- Primary flow: Market -> florist card -> lot -> sale dialog -> breakdown -> Confirm -> receipt -> capacity and standing update.
 
 ## Data and server needs
 
-- Project the florist channel from `markets.json` and `direct-channels.ts` into `TurnContext`: id, name, premium, standing, effective premium, capacity, sold today, remaining, sale unit, accepted grades and labour rate.
-- Extend `FlowerEnterpriseView` (`protocol.ts:1106-1136`) with `headroomBunches` and `cullSharePct` rendered, plus the per-crop vase-life minimum.
-- Publish a pre-commit quote for `settle_florist_demand`: bunches to settle, expected unit price by grade, culled leftover and net.
-- Return the settlement receipt (`soldBunches`, `culledBunches`, `revenueCents`, `headroomBunches`) into `InboxEntryView.details` with stable keys (`flower-enterprise.ts:640-650`).
-- Project the flower-quality snapshot (grade, turgor, vase life, damage) per lot instead of only inside storage-quality rows.
-- Add `hold_flowers` and `dispose_expired_finished_good` to the action catalog, and a `florist` hint in `hints.ts:3-30`.
-- Redaction: keep the standing-to-premium formula and labour minutes in the catalog; publish the applied values.
+- Project a florist buyer view: buyer name and standing (score, band, premium multiplier), capacity limit, sold today, reset day, accepted grades, labour cents per bunch, next slot and the delivery log with outcomes.
+- Publish per-grade settled prices or an explicit "not projected" note that the sale dialog repeats; today only haircut rungs are projected (`protocol.ts:3137-3142`).
+- Return the full sale breakdown in the `settle_florist_demand` preview details: base quote, grade adjustment, standing premium, labour and net, plus standing delta and capacity after on settlement.
+- Give the action a named bunch-lot option list (from storage flower lots) instead of `cropId` only, and a bounded quantity from the selected lot and headroom.
+- Surface `demandCapBunches`, `settledBunches` and `headroomBunches` in the action dialog, not only the bench (`protocol.ts:3132-3134`).
+- Add an off-grade route to the compost/waste action from the refusal.
 
 ## Accessibility
 
-- Keyboard path: Market -> florist card -> sale dialog -> confirm -> standing tab, with focus trapping and a visible ring.
-- Capacity is a bar plus a number with units; grade, capacity and standing use text plus icon, never colour alone.
-- Money and bunch counts use tabular figures; the premium shows both percent and dollars beside the base.
-- The standing chart has a text summary and a table alternative.
-- Reduced motion stops the bunch animation and the capacity drain; the numbers update instantly.
-- The read-only price field is announced as read-only, with its reason.
+- Standing, capacity and grade use text plus icon (stars with a band word, "A" chip with a label), never colour alone.
+- Capacity is a bar and a number ("1,240 / 2,400 bunches"); money and stems are tabular with units.
+- The standing chart has a text summary and a table option.
+- Keyboard: card -> lot -> dialog fields -> slot picker -> Confirm; Escape closes with a discard guard once a quantity is typed and returns focus to the lot row.
+- At 360 px the breakdown and standing tab stack in one column; the stepper and Confirm keep 44 px targets.
+- Reduced motion stops the bunch glyph and star band animations and leaves the final numbers.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows a flower lot has a grade and a florist is a buyer with a price per bunch.
-- **Likely misconception:** the price can be negotiated. The form must state that a typed price is ignored while still showing the full breakdown.
-- **First success:** bunch the first stems and deliver one accepted-grade lot within the daily capacity.
+- **Prerequisites:** the student knows a flower lot has a grade and that a florist is a buyer with a price per bunch.
+- **Likely misconception:** the player can negotiate the price. The quote is engine-derived, so the sale form must say a typed price is ignored while still showing the breakdown.
+- **First success:** bunch the first stems and deliver one accepted-grade lot inside the daily capacity.
 - **Teaching order:** bunch, read the breakdown, check capacity and grade, sell, then read the standing change.
-- **Safe practice:** the first delivery is guided, within capacity and at an accepted grade, so standing can only rise; an over-capacity request is refused with the remaining shown.
+- **Safe practice:** the first delivery is guided, within capacity and at an accepted grade, so standing only goes up.
 
 ## Usability risks
 
-- **Trying to sell a cull bunch** - prevention: the lot shows its grade badge and the card lists accepted grades; recovery: the block offers `Compost` or another buyer.
-- **Blowing past capacity** - prevention: the quantity field is capped with the remaining shown; recovery: the refusal names the remaining and suggests tomorrow or another buyer.
-- **Typing a price and expecting it to stick** - prevention: read-only price with a note; recovery: the receipt shows the engine quote that settled.
-- **Losing standing without knowing why** - prevention: the standing tab lists on-time, late and missed deliveries; recovery: the delta line links to the delivery.
-- **Trust risk: the headline premium read as final** - prevention: `at standing N` sits beside the headline and the receipt shows the applied premium; recovery: the standing tab explains the difference.
+- **Trying to sell an off-grade bunch** - prevention: the lot shows its grade badge and the card lists accepted grades; recovery: the block offers `Route to compost` or another buyer.
+- **Blowing past the daily capacity** - prevention: the quantity is capped and the meter shows sold / limit with the reset day; recovery: `See other buyers` for the overflow.
+- **Typing a price and expecting it to stick** - prevention: the price is read-only with the market note; recovery: the receipt shows the engine quote that settled.
+- **Losing standing without knowing why (trust risk)** - prevention: the standing tab lists on-time, late and missed deliveries; recovery: the delta line links to the delivery history.
 
 ## Emotional experience and pacing
 
@@ -105,49 +110,36 @@ Legend: yes = the surface exists and is named; partial = the capability exists o
 
 ## Juice and feedback moments
 
-- **Sale confirmed** (level 2): the bunch glyph leaves the lot and the capacity bar drops while net resolves; reduced motion: instant bar and final net; sound: snip, opt-in.
-- **Standing change** (level 2): the star band moves up or down with its reason line; reduced motion: instant band and reason; sound: none.
+- **Sale confirm** (level 2): the bunch glyph leaves the lot and the capacity bar drops while net counts up; reduced motion: instant bar and final net; sound: snip, opt-in.
+- **Standing change** (level 2): the star band animates up or down with the reason line; reduced motion: instant band and reason; sound: none.
 - **Capacity strip** (level 1): remaining bunches update per buyer while comparing; reduced motion: same; sound: none.
-- **Off-grade block** (level 1): the grade chip and accepted list highlight the mismatch; reduced motion: same; sound: none.
+- **Off-grade block** (level 1): the grade chip and the accepted-grade list highlight the mismatch; reduced motion: same; sound: none.
 
 ## Open questions
 
-- Is a daily bunch cap legible to a new student, or does it need a `sold today / limit` sentence everywhere?
-- Should standing losses ever feel good, for example a warning that lets the player recover before a miss?
-- Do players understand that bunching labour is charged separately from the flower price?
+- Is a daily bunch cap legible to a new student, or does it need a "sold today / limit" sentence everywhere?
+- Should standing losses ever feel recoverable - a warning before a miss - rather than only a post-hoc delta?
+- Do players understand that bunching labour is charged separately from the flower price when the net is the number they watch?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] A student can bunch and sell flowers to the florist without JSON.
-- [ ] The breakdown shows base, grade, standing and labour before confirmation.
+- [ ] A student can bunch and sell flowers to the florist without reading JSON or a tool name.
+- [ ] The price breakdown shows base, grade, standing and labour before the sale is confirmed.
 - [ ] An off-grade bunch is blocked with a named reason and a next action.
-- [ ] Capacity is visible before and after each sale.
-- [ ] Standing changes are shown with the delivery that caused them.
+- [ ] The daily capacity is visible before and after each sale.
+- [ ] Standing changes are shown with the delivery outcome that caused them.
 - [ ] A typed price has no effect and the UI says so.
+- [ ] The result is visible in the journal/inbox and inspectable from the buyer card.
 - [ ] A failed delivery leaves cash, inventory and standing unchanged and explains why.
+- [ ] No lot id or buyer id appears on the card or dialog; lots come from a named list.
+- [ ] The quantity is bounded by lot and capacity, unit-labelled in bunches, and the price is read-only.
+- [ ] The full breakdown and remaining capacity are visible before Confirm.
+- [ ] The sale ends in an in-dialog receipt reconciling to the capacity bar and standing tab, with "Sell another lot".
+- [ ] The flow is keyboard-complete, axe-clean and free of horizontal overflow at 360 px.
 
 ## Core dependencies (out of scope)
 
-- The standing-to-premium formula, labour minutes per bunch and capacity values are engine calibration.
-- Which grades each florist accepts, and the florist catalog entry, are catalog truth.
-- Standing derivation from persisted misses and bookings is an engine rule.
-- Storage decay and vase life come from the postharvest systems.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: in-progress.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
-- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - The only floral money screen is a Finance panel (`finance-desk.tsx:727-768`); a player at the Market never learns the florist exists.
-  - `cullSharePct` and `headroomBunches` are in the projection (`protocol.ts:1106-1136`) but not displayed, so the two numbers that teach the demand cap and the cull cost are hidden.
-  - "Settle florist demand" (`action-catalog.ts:887-891`) is a single button with no crop or quantity controls; the tool defaults to all headroom and silently culls the leftover (`flower-enterprise.ts:520-530`).
-  - No florist channel card exists in the guided sale wizard (`grain-sale-wizard.tsx:35-38` lists sale actions only).
-  - Vase life and storage condition are visible only if the player happens to open Storage and select the lot; no warning precedes spoilage.
-  - The direct-channel premium and labour for flower channels are settled inside `sell_direct` (`market-channels.ts:583-800`) with no pre-commit estimate.
-  - Standing changes from late or missed deliveries are not shown with their cause.
-  - There is no `hold_flowers` entry in the action catalog even though the cooler gate points to it (`market-channels.ts:763-773`).
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.
+- The standing-to-premium formula, labour minutes per bunch and the daily capacity value are engine calibration (`flower-enterprise.ts:37-38`, `505-512`); the UI displays published values.
+- Which grades each florist accepts and the florist's catalog entry are catalog truth.
+- Standing derivation from persisted misses and bookings is an engine rule; the UX trusts and displays the outcome.
+- Storage decay and vase life come from the postharvest systems; the UI shows remaining days and condition.

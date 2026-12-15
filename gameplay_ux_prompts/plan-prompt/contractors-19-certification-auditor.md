@@ -43,6 +43,10 @@ You want the premium label: organic, grass-fed, pollinator-friendly. But the lab
 | Sell certified | Market outlet | Lot, cert | Earns the premium if valid |
 | Leave program | Program card | Confirmation | Ends enrollment; premium stops |
 
+- **Enrollment form:** program is a picker of the six named programs (never a program id); acres is a bounded integer defaulted to the eligible acres on the farm, with the per-acre cost x acres shown live as a dollar total before enrolling.
+- **Pickers over ids:** binder rows, lots and programs are chosen by their human names; a certificate or lot id appears only beside the product name or in a hover title.
+- **Units and honesty:** cost and premium are dollars per acre and per lot with units; "audit chance" and "premium" are always labelled as percentages - never a bare "20%".
+
 ## Screens and panels
 
 - **Program cards (six):** Organic (3-year transition, 25% audit chance, 18% premium, $30/acre), Organic transition (0 years, 35%, 9%, $15), Welfare certified (1 year, 20%, 8%, $15), Grass-fed (1 year, 20%, 10%, $12), Local CSA (0 years, 10%, 12%, $8), Pollinator-friendly (2 years, 15%, 6%, $10). Each card shows the trade-off in a sentence.
@@ -61,6 +65,8 @@ You want the premium label: organic, grass-fed, pollinator-friendly. But the lab
 - **After an audit:** pass or fail with the exact record gap and the status change.
 - **False claim:** a sale at a premium with an invalid certificate is caught, the premium is reversed or penalised, and the program is suspended with an explanation.
 - The premium is paid only through the certified sale path, never by the label alone.
+- **Enrollment receipt:** enrolling ends in an in-dialog receipt - program, acres, the posted per-acre cost, the transition start and the next milestone - with "View program" and "Done".
+- **Deal before commitment:** the enroll preview shows per-acre cost x acres, cash after, years to certification, expected premium and audit chance in plain words, before the player pays.
 
 ## Progression and unlocks
 
@@ -93,6 +99,9 @@ You want the premium label: organic, grass-fed, pollinator-friendly. But the lab
 - Audit and suspension banners are announced; reinstatement confirmation is a clear dialog.
 - Reduced motion removes badge sparkle; the certified stamp remains as text.
 - Records binder rows are checkbox-style with attached/missing text.
+- The comparison table and the enroll dialog are fully keyboard operable; the enroll dialog opens focused on the program picker, Escape closes with a discard guard, and focus returns to the program card.
+- At 360 px the six program cards and the binder rows stack in one column with no horizontal overflow; the program table scrolls as a labelled region rather than forcing page-wide overflow; row actions are 44 px targets.
+- Axe reports no serious or critical violations on the office with the enroll dialog and the reinstatement dialog open; the "Reinstate" button's name matches its visible text.
 
 ## Player mental model and learnability
 
@@ -108,6 +117,8 @@ You want the premium label: organic, grass-fed, pollinator-friendly. But the lab
 - **Failing an audit from a missing record** - prevention: the binder flags gaps and shows a readiness score; recovery: the audit result names the exact record that failed and where to attach it.
 - **Assuming transition is instant** - prevention: the transition timeline shows years completed and remaining ("Year 2 of 3"); recovery: the program card shows the next milestone.
 - **Hunting for an inspector to hire** - prevention: the office copy explains audits are scheduled at random by the certifier; recovery: no dead-end button exists to mislead.
+- **A greyed-out "Reinstate" with no reason** - prevention: the button's disabled state carries the reason in text ("correct the premium claim first") and the fix list; recovery: the reinstatement dialog states what was wrong and what will be checked.
+- **Audit chance read as a guarantee** - prevention: the percentage is labelled "audit chance - a possibility, not a schedule"; recovery: the audit notice repeats that it is random when it fires.
 
 ## Emotional experience and pacing
 
@@ -139,6 +150,11 @@ You want the premium label: organic, grass-fed, pollinator-friendly. But the lab
 - [ ] Reinstatement is possible through a clear fix-and-explain flow.
 - [ ] A certified sale pays the premium only with a valid certificate.
 - [ ] Transition memory persists across years for long programs.
+- [ ] No raw tool name, program id or JSON appears on the office; programs and records have human names.
+- [ ] The enroll form picks a named program and bounds acres, showing the per-acre cost x acres before payment.
+- [ ] Percentages are always labelled "premium" or "audit chance", and money always carries a unit.
+- [ ] The audit result card shows the exact record gap and the readiness score it was checked against.
+- [ ] A 360 px render of the office has no horizontal overflow, and axe reports no serious or critical violations with the enroll dialog open.
 
 ## Core dependencies (out of scope)
 

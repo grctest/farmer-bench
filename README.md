@@ -30,16 +30,9 @@ FarmBench needs Bun 1.3.14. With dependencies installed, one command starts the 
 bun run dev
 ```
 
-That launches the Elysia API and the Astro web client in development. Open <http://127.0.0.1:4310> — no account, no signup, everything runs locally. Provider keys stay in the environment and are never sent to the browser.
+That launches the Elysia API and the Astro web client in development. Open <http://127.0.0.1:4310> — no account, no signup, everything runs locally.
 
-The public site lives in `_website/`; the design documentation and knowledge graph live in `docs/` and `lat.md/`.
 
-## Status
-
-FarmBench is an active, partial benchmark. The engine, the tool surface and the evidence plumbing are deep; the public AI leaderboard is not yet open. No AI results have been published, and nothing here should be read as a model ranking. The deterministic scripted driver is a regression tool, not a general agent evaluation or a complete playability proof. Catalog values carry explicit provisional tags where calibration is still open.
-
-FarmBench is a simulation for research, evaluation and play. Its agronomy and economics are models, not farming advice.
-
-## Built with
+## Built with SubQ Savant
 
 The FarmBench knowledge graph is the project's map of itself: engine, catalog, runner, season, validity and dashboard. This work was built with [SubQ Savant](https://subq.ai) in OpenCode for The Contextmaxxing Competition, reading the whole graph in one working context — a fitting model for a benchmark about long horizons.

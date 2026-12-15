@@ -4,151 +4,140 @@
 
 ## Verdict
 
-**Partially supported.** The engine really does enroll, verify, settle, expire and claw back ecosystem credits, and the Programs desk has honest financial, timeline, spot-check, audit and NAV sections for program records; but ecosystem records are never shown in that desk, the credit slice deliberately reports zero quote and zero evidence, and only settle has a guided action while enroll, verify and cancel are generic specialist tools, so the loop has no designed UI.
+Partially supported - real programmes, evidence rules, clawback, expiry and two payment paths exist in the engine, and the Programs desk shows records, financials and a timeline, but there is no programme board, evidence checklist, credit ledger with payment paths or expiry calendar, and the credit-sale form asks for a free-text record id.
 
 ## What the prompt asks for
 
-- Environmental practice pays visibly: enroll a field, collect evidence, verify, sell.
-- Credits shown as units with a program, a rate and a value - not vague "eco points".
-- Honest evidence: a soil test or fresh imagery is required, and the gate says which.
-- Clawback and expiry as real risks with dates and amounts.
-- The two payment paths (manual sale and automatic settlement) reconciled so a credit is paid once and never twice.
-- An Ecosystem programmes card, an enrolled-field card, an evidence checklist, a credit balance, a clawback alert and an expiry calendar.
-- A credit ledger with status and payment path, and a "paid twice?" guard message when paths overlap.
-- Warnings for stale evidence, imminent expiry and credits already scheduled for auto-settlement.
-- A NAV note explaining whether credit value shows in net worth and where.
-- An empty state when no ecosystem programmes are enrolled.
+- An "Ecosystem programmes" card on the Market board with open programmes and eligible fields.
+- An enrolled-field card: field, programme, practice, evidence checklist, verification status and credits earned.
+- An evidence checklist where each item shows source, date and freshness, with stale items marked in text and a Collect action.
+- A credit ledger: programme, units, value, status (pending, verified, sold, expired, clawed back), payment path and date, plus a "paid twice?" guard.
+- A clawback alert with amount, reason, multiplier and due date, and a pay action.
+- An expiry calendar with days remaining and a list alternative.
+- A NAV note explaining whether credit value is in net worth and where.
+- A sale form: whole-number quantity bounded by the verified balance, programme and buyer on the card, pending value and expected cash live, price read-only engine truth.
+- An enrollment form with an eligible-field picker and a disabled "claimed in another program" row.
+- Warnings for stale evidence, expiring credits and credits already scheduled for auto-settlement.
+- An in-dialog sale receipt reconciling to the ledger row, with "Sell another" and "View ledger".
+- Guided Farm card, Manual Market > Ecosystem credits, and an AI cockpit credits view.
+- Keyboard-complete, axe-clean, 360 px no-overflow, units always named, status as text plus icon.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Programme board with practice, rate and term | no | partial | no | Catalog programmes only in the enroll tool `programs.ts:1524-1535`; the wizard lists records, not programmes `program-application-wizard.tsx:52-59` |
-| Enrolled-field card with evidence checklist | no | partial | no | Ecosystem records are kind `record` and excluded from Programs `programs-desk.tsx:29-30`; checklist from program fields `program-plan.ts:184-191` |
-| Evidence source, date and freshness | no | partial | no | Verify takes `fieldId`, `loggedActions`, `practice` `advanced-systems.ts:2052-2100`; no dates or freshness in the UI |
-| Verify and issue credits at a program rate | partial | partial | no | `verify_ecosystem_credits` `advanced-systems.ts:2052-2130` is only a generic specialist action `action-catalog.ts:1262-1277` |
-| Credit ledger with status, value and payment path | no | no | no | Slice `observe-views.ts:1359-1375` hardcodes `settlementQuoteCents: 0`, `evidenceLogged: 0`; rendered `market-desk.tsx:731` |
-| Manual sale posts cash | partial | partial | no | Settle action `action-catalog.ts:866-870`; engine `advanced-systems.ts:2134-2210` |
-| Automatic settlement recorded and labeled | no | no | no | Night hook `ecosystem-markets.ts:660-730`; no UI shows the path |
-| Paid-twice guard | no | no | no | Engine guards `ecosystem-markets.ts:359-365,680-700`; no overlap message in the UI |
-| Clawback alert with amount, reason, due date | partial | no | no | Program-record clawback rows `programs-desk.tsx:106-152` (Guided desk only); `program-plan.ts:220-240,346-356`; no due date or pay verb |
-| Expiry calendar | partial | no | no | Per-record timeline `programs-desk.tsx:154-206` (Guided desk only); no calendar or list across credits |
-| NAV note for credit value | partial | no | no | `NavDeltaSection` `programs-desk.tsx:367-417` (Guided desk only); ecosystem credit NAV never shown |
-| Model's enrollment, evidence, verification and sale | no | no | no | Transcript tool names only `protocol.ts:270-277`; these tools map to `other` `decision-trace.ts:85-97` |
+| Programme board with rate, term and open status | no | no | no | The catalogue exists (`src/farmbench/catalog/data/ecosystem-markets/programs.json`) but is only read server-side by tools (`advanced-systems.ts:303`); no card renders programmes |
+| Enroll a field with a picker | partial | partial | no | Generic wizard (`program-application-wizard.tsx:52-86`) opens a program action; `enroll_ecosystem_market` exists (`advanced-systems.ts:1994-2100`) but has no catalog entry |
+| Evidence checklist with freshness | no | no | no | Evidence rules are engine-side (`ecosystem-markets.ts:78-96`, `345`); the UI shows raw record fields only (`programs-desk.tsx:690-700`) |
+| Verify credits | no | partial | no | `verify_ecosystem_credits` is a tool; no card shows verification status or reasons |
+| Credit ledger with payment path | partial | partial | no | `sales.ecosystem` renders as a generic EngineSlice of raw keys (`market-desk.tsx:1070-1073`, `market-depth.tsx:1012-1083`) |
+| Sale form with named record and bounded quantity | no | partial | no | `eco-credits` requires `field_id` and an optional free-text `recordId` (`action-fields.ts:420`); the tool settles one record by id, with no quantity (`advanced-systems.ts:2217-2248`) |
+| Auto-settlement path shown | no | no | no | Night auto-settlement runs in the engine (`ecosystem-markets.ts:719-793`); no UI names which path owns a credit |
+| Clawback alert | partial | partial | no | Financial rows can show a clawback (programs-desk.tsx:120-135, `program-plan.ts:256-283`); no alert card with reason, multiplier and due date |
+| Expiry calendar | no | no | no | Expiry is a status transition in the engine (`ecosystem-markets.ts:695-716`); no calendar or days-left list |
+| NAV note | partial | partial | no | `navDelta` section (`programs-desk.tsx:439-446`, `program-plan.ts:564`) |
+| Pending versus paid styling | no | partial | no | Status is a raw field in the record list (`programs-desk.tsx:640-660`) |
+| AI cockpit credits view | no | no | no | The cockpit shows a job log and timeline only (`AIScreen.tsx:790-880`) |
 
 Legend: yes = the mode supports it today; partial = a raw readout or one leg exists; no = nothing renders it. Guided Farm = `/game`, Manual = `/play`, AI cockpit = `/ai`.
 
 ## Gaps
 
-- Ecosystem records are invisible where the player looks for them. They live in `state.ecosystemMarkets.records` and are walked as kind `record` (`records.ts:78-83,178-231`), while the Programs desk only accepts `/program|application|certif|lease|easement|policy|audit|chain/` (`programs-desk.tsx:29-30`), so the rich `ProgramRecordSections` never see a credit record.
-- The credit slice is a placeholder. `observe-views.ts:1359-1367` maps each record with `settlementQuoteCents: 0` and `evidenceLogged: 0` regardless of the real record, then `EngineSlice` collapses the array to `records N rows` (`market-depth.tsx:594-611`; `market-desk.tsx:731`), so no unit, status or value is ever visible.
-- Only one verb of the loop has a guided definition: `settle_ecosystem_credits` (`action-catalog.ts:866-870`); `enroll_ecosystem_market_season` (`programs.ts:1511`), `verify_ecosystem_credits` (`advanced-systems.ts:2052`) and `cancel_ecosystem_enrollment` (`programs.ts:1691`) appear only as generic specialist actions in the tool index (`action-catalog.ts:1262-1277`), each a raw schema form with no programme sheet or evidence checklist.
-- The two payment paths can pay different amounts. Manual settle pays the current program price times issued credits (`advanced-systems.ts:2165-2170`), while the night hook pays the quote recorded at verification when the record expires (`ecosystem-markets.ts:683-706`). No ledger row says which path owns a credit.
-- Clawback is severe but quiet: a permanence breach charges twice the amount paid (`ecosystem-markets.ts:784-810`), yet there is no dated alert, no due day and no pay action; the Programs desk only shows it if a program-kind record happens to carry the field (`programs-desk.tsx:106-152`).
-- Evidence freshness is not modeled in the UI: verification binds a claim to a field and logged actions (`advanced-systems.ts:2070-2100`), but the checklist is a list of key names (`program-plan.ts:184-191`), with no source, date or stale marker.
-- The programme list in the wizard is records, not the open catalog programmes (`program-application-wizard.tsx:52-59`; `programChoices` `program-plan.ts:94-110`), so a new student cannot discover an ecosystem programme from the board.
-- Expiry is a night hook with a notice (`ecosystem-markets.ts:660-730`), not a calendar; the record's `endsDay` is buried in a fields dump capped at 14 keys (`records.ts:125`).
-- No glossary entries for acre-year, CO2e, credit, permanence or clawback (`glossary.ts:18-427`).
+- No programme board: the catalogue's name, kind, practice, eligible crops, contract years, credit price, unit, registry fee and permanence years never reach the client, so a player cannot compare programmes before enrolling.
+- The `sales.ecosystem` slice is `unknown` on the wire (`protocol.ts:1451`) and is projected with only `id`, `programId`, `status`, `creditsIssued` and `enablingTool` (`observe-views.ts:1790-1805`), dropping the declared `settlementQuoteCents`, `evidenceLogged`, `contractYears`, `termYears`, `rejectionReason`, `measurementAdvisory` and settlement markers (`ecosystem-markets.ts:18-31`).
+- The guided sale asks for a field but the engine settles by record id (`action-fields.ts:420` versus `advanced-systems.ts:2217`): a player who fills only the visible required field gets `UNKNOWN_RECORD`.
+- `recordId` has no option list in `entity-options.ts`, so the player must know and type an internal record id - a direct violation of the prompt's "no credit id... fields are picked from named lists".
+- There is no quantity to sell and no pending value: the engine settles the whole record at the programme quote (`ecosystem-markets.ts:380-391`), and the UI never shows that quote before the call.
+- No evidence surface: a stale soil test, missing imagery or unfiled operation is only discoverable by the engine's refusal, with reasons buried in result details.
+- No payment-path attribution and no overlap guard, even though both the explicit tool and Night auto-settlement can pay a record (`ecosystem-markets.ts:719-793`, `398-410`).
+- No expiry surface: an expired record's status changes with no countdown and no amount lost.
+- Clawback has no dedicated alert: a permanence breach is a 2× repayment (`ecosystem-markets.ts:851`) that can reach the player only as a field row or deadline.
+- The `get_ecosystem_markets` readout publishes per-record `navCents` and `pendingClawbackCents` with totals (`advanced-systems.ts:304-330`) but no desk presents it.
+- No empty state that teaches what an eligible practice is; ProgramsDesk's empty text is "No program records match" (`programs-desk.tsx:612-618`).
 
 ## Proposed UX
 
-- **Ecosystem programmes card** (Programs tab, above the record lists): programme rows with a leaf icon, practice, `rate $X/ac-year`, contract term, and `Open` or `Closed`. Each opens a short sheet: what the practice is, what evidence it needs, the term and permanence obligation, and `Enroll a field`.
-- **Enrollment card** (per ecosystem record): field and practice, acres, status chip (`pending`, `enrolled`, `verified`, `rejected`, `expired`, `cancelled`), expected credits and value, and the evidence checklist - `Soil test - filed day 120, fresh`, `Imagery - day 140, fresh`, `No-till passes - 3 filed` - each with source, date and a `Collect` action when stale or missing.
-- **Verification moment**: `Verify credits` becomes a small ceremony - the credit counter ticks to the issued number, the program badge stamps `verified`, and a line shows the measurement-uncertainty haircut (`Gross 45.2 -> issued 42.0 after 7% uncertainty`).
-- **Credit ledger** (table): program, units and unit name, value, status, `Payment: manual sale` or `Payment: auto at expiry`, and date. A banner appears when a record is both verified and scheduled for expiry settlement: `This credit is scheduled for auto-settlement. Selling it now would be the same credit - choose one path.`
-- **Clawback alert card**: amber, with `Permanence breach on field 7`, `Repay $2,400 (2x the $1,200 paid)`, `Due in 10 days`, and `Pay clawback` showing the cash balance.
-- **Expiry list**: credits by expiry date with days remaining, grouped `This season` / `Later`, each row linking to its ledger entry.
-- **NAV note**: one line in the ledger footer, `Credit value is not in NAV until paid` or `Verified credits add $X to NAV`, matching what scoring actually does.
-- **Primary flow**: Programs > Ecosystem programmes > programme sheet > enroll a field > evidence checklist > verify > ledger > settle or wait for auto > clawback/expiry review.
-- **Empty state**: `No ecosystem programmes enrolled. Eligible practices pay per acre-year.` with one eligible field chip.
+- **Ecosystem programmes card** on the Market board (one card in the existing Market desk, not a new tab): the programme name, kind icon, rate and unit per acre-year, contract term and open badge, followed by the player's enrolled fields and verified credits. It appears only when a programme record or credit exists.
+- **Programme detail sheet**: the practice required, eligible crops, registry fee per acre, credit price and unit, permanence years, and one primary verb `Enroll a field`. The field list is named with acreage; a field-year already claimed elsewhere stays visible, disabled, with "claimed in another program" written beneath it.
+- **Enrolled-field card**: field and programme, practice, a three-row evidence checklist (current-year soil test, fresh imagery, filed operations) each with source, date, freshness word and `Collect`, the verification status with its reason, and credits earned. Verify stays disabled while any row is stale, with the stale row named.
+- **Credit ledger**: one row per credit - programme, units with names ("42 tCO2e", "18 habitat-acre-years"), pending value, paid value, status as word plus icon, payment path ("manual sale" or "auto-settlement, day 214") and date. A pending row is visually and textually distinct from a paid one, and a "paid twice?" line appears only when the two paths overlap for one record.
+- **Sale dialog**: lot-style row with the named credit record, the programme and buyer, a whole-number quantity bounded by the verified balance, the read-only unit price with "price comes from the programme", expected cash and pending value updating live. Confirm ends in the receipt: seal, units sold, unit value, gross and net money lines, the ledger row's new status, then `Sell another` and `View ledger`.
+- **Clawback alert card**: amber card in the Market desk and the journal - "Permanence breach on field 7: repay 2× the $1,200 paid, $2,400 due in 10 days" - with `Pay clawback` showing the balance after.
+- **Expiry calendar**: a compact month list of credits by expiry date with days remaining and the amount at risk, plus a text list alternative; credits at 20 days get a warning row.
+- **NAV line**: one sentence on the ledger - "Verified credits add $X to net worth; settled credits are cash, not NAV."
+- **Empty state**: "No ecosystem programmes yet. Eligible practices pay per acre-year; enroll a field to start."
+- Primary flow: Market board -> programmes card -> programme -> enroll a field -> evidence checklist -> verify -> ledger -> sell -> receipt -> clawback or expiry if it happens.
 
 ## Data and server needs
 
-- Project ecosystem records as a typed `ecosystem` desk view (id, programId, fieldId, practice, status, acres, credits and unit, registry fee, uncertainty, permanence years, ends day, settled year/day, note, payment path) instead of kind `record` (`advanced-systems-state.ts:294-325`).
-- Replace the hardcoded zeros in `observe-views.ts:1359-1367` with the real quote and evidence counts, and type `sales.ecosystem` (`protocol.ts:815` is `unknown`).
-- Add enroll, verify and cancel to the guided action definitions, or build one `Ecosystem programme` wizard that drives them (`action-catalog.ts:48-947`).
-- Expose the catalog ecosystem programmes to the wizard, not only records (`programs.ts:1524-1535`).
-- Label each credit's payment path (`manual` vs `auto at expiry`) and the amount each would pay, from `settlementQuoteCents` and the current program price (`ecosystem-markets.ts:683-706`; `advanced-systems.ts:2165-2170`).
-- Emit a clawback preview with amount, reason and due day, and a pay action that debits cash (`ecosystem-markets.ts:784-810`).
-- Provide evidence items with source, date and freshness in the verification projection rather than raw `loggedActions` strings (`advanced-systems.ts:2070-2100`).
-- Add glossary entries for acre-year, CO2e, credit, permanence and clawback (`glossary.ts:18-427`).
+- Type `sales.ecosystem` in the app protocol (`protocol.ts:1451`) and project the record fields the engine already keeps: `settlementQuoteCents`, `evidenceLogged`, `contractYears`, `termYears`, `rejectionReason`, `measurementAdvisory`, `settledYearIndex`, `settledDay` (`ecosystem-markets.ts:18-31`).
+- Project the programme catalogue (id, name, kind, practice, eligible crops, contract years, credit price and unit, registry fee, permanence years) into the context so the board can be honest about rate and term; it is loaded server-side at `catalog/ecosystem-markets.ts:60-80`.
+- Add catalog definitions with curated fields for `enroll_ecosystem_market`, `verify_ecosystem_credits`, `settle_ecosystem_credits` and the read-only `get_ecosystem_markets`; the sale form needs a named record option list and a bounded quantity (or a clearly-labelled "settles the whole record").
+- Surface per-record `navCents` and `pendingClawbackCents` (already in `advanced-systems.ts:304-330`) and a payment-path marker shared by both settlement paths.
+- Project clawback as an alert or deadline with amount, reason, multiplier and due day, and expiry as a dated row with amount at risk.
 
 ## Accessibility
 
-- Keyboard path: Programs > Ecosystem programmes > programme sheet > enroll > evidence item > verify > ledger row > settle.
-- Status uses text plus icon (`verified`, `pending`, `expired`, `clawed back`), never color alone; the clawback card is announced politely, not assertively.
-- Units are named (`42 carbon credits`, `4.2 t CO2e`, `80 acre-years`) and values are tabular.
-- The expiry calendar has a list alternative and the ledger is a real table with headers.
-- The verification count-up ends exactly on the issued number and can be skipped; reduced motion shows the final values with the badge stamped.
-- Mode labels stay visible: `Guided Farm` on the card, `Manual · Human` on the form, `AI` on the cockpit.
+- Status is a word plus icon (verified, pending, paid, expired, clawed back), never a colour alone.
+- Units are always named: carbon credits, lb CO2e, acre-years, habitat-acre-years; values are tabular and right-aligned.
+- The expiry calendar has a list alternative and a text summary.
+- Keyboard: programme board -> enrollment form -> evidence checklist -> ledger row -> sale form -> Confirm; Escape closes the sale and returns focus to the row that opened it.
+- At 360 px the ledger becomes stacked labelled rows and the calendar falls back to its list with no horizontal overflow.
+- Reduced motion removes the leaf/stamp animation and keeps the final counts and badge.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows field practices can be logged, that a soil test is a lab result, and has seen a pending versus paid amount.
-- **Likely misconception:** credits are paid when they are earned. They are paid once - on sale or at expiry auto-settlement - so the ledger must show which path owns each credit.
-- **First success:** enroll a field, collect the soil test and imagery, verify, and sell a small batch of carbon credits.
-- **Teaching order:** enroll > gather evidence > verify > sell > read clawback and expiry on the ledger.
-- **Safe practice:** the new-player programme has one simple evidence set and a manual sale, so nothing expires or claws back before the student can understand it.
+- **Prerequisites:** the student knows practices can be logged on a field, that a soil test is a lab result, and has seen a pending versus paid amount.
+- **Likely misconception:** credits pay when earned. They pay once - at sale or at auto-settlement - so the ledger must show which path owns each credit.
+- **First success:** enroll one field, collect the soil test and imagery, verify and sell a small batch, then see the ledger row turn paid.
+- **Teaching order:** see the programme terms, enroll, gather evidence, verify, sell, then read clawback and expiry on the ledger.
+- **Safe practice:** the first programme has one evidence set and a manual sale, so nothing expires or claws back before the student has seen a clean payment.
 
 ## Usability risks
 
-- **Getting paid twice or not at all** - prevention: one payment path per credit in the ledger plus an overlap banner; recovery: the banner names both paths and the credit in conflict.
-- **Verifying on stale evidence** - prevention: the checklist shows source, date and freshness and marks stale items; recovery: `Collect` points at the field operation to file.
-- **Being surprised by clawback** - prevention: permanence terms appear before enrollment and the alert shows amount, reason and due date; recovery: `Pay clawback` with the balance shown.
-- **Expired credits silently disappearing** - prevention: the expiry list warns at 20 days; recovery: the ledger row remains with the amount lost and the reason.
+- **Selling without knowing which record was chosen** - prevention: the record is a named picker with programme, field and verified units; recovery: the refusal names the record and reopens the picker.
+- **Verifying on stale evidence** - prevention: the checklist shows each source, date and freshness, and Verify is disabled with the stale item named; recovery: `Collect` points at the field operation to file.
+- **Being paid twice or not at all (trust risk)** - prevention: one payment path per credit and a "paid twice?" guard; recovery: the overlap message names both paths and the credit in conflict.
+- **A pending credit read as paid** - prevention: status word plus icon and a different value treatment; recovery: the row names the path and date that will settle it.
+- **A clawback read as an arbitrary charge** - prevention: the alert shows reason, multiplier and due date before any debit; recovery: `Pay clawback` shows the balance after and the ledger keeps the debit line.
 
 ## Emotional experience and pacing
 
 - **Before:** idealism - farming well should pay twice.
-- **During:** paperwork patience as evidence is checked, with a small triumph at verification.
-- **After:** satisfaction at the sale, and a sharp, fair jolt if clawback lands.
+- **During:** paperwork patience while evidence is checked, with a small triumph at verification.
+- **After:** satisfaction at the sale, and a sharp but fair jolt if clawback lands.
 - **Peak and ending:** verification issuing credits is the peak; the ledger row settling to paid - or clawed back - is the ending. Remove the feeling that a credit can be quietly double-paid.
 
 ## Juice and feedback moments
 
-- **Verification issued** (level 3, first verification only): the credit counter ticks up while the program badge stamps `verified`; reduced motion: final count with badge; sound: soft page stamp, opt-in.
-- **Evidence checklist** (level 1): each item flips from stale to fresh with its date; reduced motion: instant flip; sound: none.
-- **Sale receipt** (level 2): the ledger row turns from pending to sold and cash posts, ending on the settled value; reduced motion: row state change only; sound: none.
-- **Clawback alert** (level 2): the amber alert card appears with amount and due date; reduced motion: static card; sound: none.
+- **Verification issued** (level 3): the credit counter ticks up while the programme badge stamps "verified"; reduced motion: final count and badge; sound: soft page stamp, opt-in.
+- **Evidence row flips fresh** (level 1): the stale word changes to the date with a check icon; reduced motion: instant; sound: none.
+- **Sale receipt** (level 2): the ledger row turns from pending to sold and cash posts; reduced motion: state change only; sound: none.
+- **Clawback alert** (level 2): the amber card appears with the amount and due date; reduced motion: static card; sound: none.
 
 ## Open questions
 
-- Do students understand "acre-years" and "lb CO2e" without a glossary moment?
-- Should auto-settlement be opt-in per credit or per programme?
-- Is a clawback too punishing for a first programme, or exactly the lesson permanence needs?
+- Do students understand "acre-years" and "tCO2e" without a glossary moment, or should the board lead with dollars per acre-year?
+- Should auto-settlement be opt-in per credit or per programme, given both paths can pay the same record?
+- Is a 2× clawback too punishing for a first programme, or exactly the lesson permanence needs?
 
 ## Acceptance criteria
 
-- [ ] A student can enroll a field, gather evidence, verify and sell credits without JSON or a tool name.
+- [ ] A student can enroll a field, gather evidence, verify and sell credits without JSON.
 - [ ] Evidence gates are visible and stale evidence cannot verify silently.
 - [ ] A credit is paid exactly once and the ledger shows which path paid it.
-- [ ] Clawback debits cash and is explained with the reason and amount.
+- [ ] Clawback debits cash and explains the reason, multiplier and amount.
 - [ ] Expired credits are retired visibly and do not pay.
-- [ ] Pending value, paid value and NAV treatment are distinguishable.
-- [ ] Stacking or duplicate claims are blocked with a reason.
-- [ ] The programme board lists open catalog programmes, not only existing records.
+- [ ] Pending, paid and NAV values are distinguishable, and a pending credit is never styled as paid.
+- [ ] Duplicate or stacking claims are blocked with a reason.
+- [ ] No programme or credit id appears on the board, ledger or receipt; records are picked from named lists.
+- [ ] Units are always named, the sale quantity is bounded, and the price is engine-derived and read-only.
+- [ ] The sale ends in an in-dialog receipt that reconciles to the ledger row, with "Sell another".
+- [ ] The enrollment and sale flows are keyboard-complete, axe-clean and free of horizontal overflow at 360 px.
 
 ## Core dependencies (out of scope)
 
-- Credit rates, uncertainty reductions, program terms and registry fees are engine/catalog values.
-- Evidence kinds and verification rules come from the environmental engine (`ecosystem-markets.ts:107-330`).
-- Permanence breach detection and clawback multipliers are engine rules (`ecosystem-markets.ts:784-830`).
-- Auto-settlement at expiry and record expiry are engine night-hook rules (`ecosystem-markets.ts:660-730`).
-- How credit value enters NAV comes from scoring; the UI can only display what exists.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: in-progress.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
-- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - Ecosystem records are invisible where the player looks for them. They live in `state.ecosystemMarkets.records` and are walked as kind `record` (`records.ts:78-83,178-231`), while the Programs desk only accepts `/program|application|certif|lease|easement|policy|audit|chain/` (`programs-desk.tsx:29-30`), so the rich `ProgramRecordSections` never see a credit record.
-  - The credit slice is a placeholder. `observe-views.ts:1359-1367` maps each record with `settlementQuoteCents: 0` and `evidenceLogged: 0` regardless of the real record, then `EngineSlice` collapses the array to `records N rows` (`market-depth.tsx:594-611`; `market-desk.tsx:731`), so no unit, status or value is ever visible.
-  - Only one verb of the loop has a guided definition: `settle_ecosystem_credits` (`action-catalog.ts:866-870`); `enroll_ecosystem_market_season` (`programs.ts:1511`), `verify_ecosystem_credits` (`advanced-systems.ts:2052`) and `cancel_ecosystem_enrollment` (`programs.ts:1691`) appear only as generic specialist actions in the tool index (`action-catalog.ts:1262-1277`), each a raw schema form with no programme sheet or evidence checklist.
-  - The two payment paths can pay different amounts. Manual settle pays the current program price times issued credits (`advanced-systems.ts:2165-2170`), while the night hook pays the quote recorded at verification when the record expires (`ecosystem-markets.ts:683-706`). No ledger row says which path owns a credit.
-  - Clawback is severe but quiet: a permanence breach charges twice the amount paid (`ecosystem-markets.ts:784-810`), yet there is no dated alert, no due day and no pay action; the Programs desk only shows it if a program-kind record happens to carry the field (`programs-desk.tsx:106-152`).
-  - Evidence freshness is not modeled in the UI: verification binds a claim to a field and logged actions (`advanced-systems.ts:2070-2100`), but the checklist is a list of key names (`program-plan.ts:184-191`), with no source, date or stale marker.
-  - The programme list in the wizard is records, not the open catalog programmes (`program-application-wizard.tsx:52-59`; `programChoices` `program-plan.ts:94-110`), so a new student cannot discover an ecosystem programme from the board.
-  - Expiry is a night hook with a notice (`ecosystem-markets.ts:660-730`), not a calendar; the record's `endsDay` is buried in a fields dump capped at 14 keys (`records.ts:125`).
-  - No glossary entries for acre-year, CO2e, credit, permanence or clawback (`glossary.ts:18-427`).
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.
+- Credit rates, uncertainty reductions, programme terms and registry fees are catalog and engine values (`ecosystem-markets.ts:37-46`, `programs.json`).
+- Evidence kinds, verification rules and fresh-imagery checks come from the environmental engine (`ecosystem-markets.ts:78-96`, `345`, `verification.ts`).
+- Permanence-breach detection and clawback multipliers are engine rules (`ecosystem-markets.ts:657-675`, `832-870`).
+- How credit value enters NAV comes from scoring (`scoring.ts:319`); the UI can only display what exists.

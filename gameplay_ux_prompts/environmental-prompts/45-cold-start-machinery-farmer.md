@@ -39,6 +39,10 @@ You are the operator who hears the first hard freeze and thinks about the fleet.
 | Defer the job | Work order > Defer | Order, new day | Avoids the cold start; delays the job |
 | Repair | Breakdown receipt | Machine | Restores condition at the quoted cost |
 
+- Machine fields are pickers listing each machine with condition, fuel type and cold-start risk, grouped At risk / OK / In a job, with disabled groups carrying the reason.
+- Refuel litres are bounded (tank capacity as max) with the unit chip, a default to the winter-blend shortfall, and the risk before/after shown as an estimate on the same row.
+- Warm method is a select of available methods, each with its fuel or power cost, and the defer dialog requires a new day that is bounded to the work window with the delay stated.
+
 ## Screens and panels
 
 - **Cold watch strip:** `Tonight -8 °C (-11 to -5)`, a freezing-season badge, and a count of machines at risk with their names.
@@ -54,6 +58,8 @@ You are the operator who hears the first hard freeze and thinks about the fleet.
 - **After commitment:** the morning start result, the machine condition delta, and a journal line.
 - **Warnings:** hard freeze forecast with a band, a machine with summer diesel, a worn machine in the cold, a critical job scheduled on a cold night.
 - **Never hide:** that risk reduction is not certainty, that cold wear is heavier, that a breakdown delays the job and costs more than the mitigation would have, and that the forecast low is a band.
+- **The deal is visible before commitment:** the mitigation dialog shows cost, the risk before and after as an estimate, and what it does not fix (a flat battery, a worn starter) before Confirm.
+- **In-dialog receipt:** the morning result is a receipt stage on the machine card - started, struggled or down, the condition delta, and the delayed order if any - not a toast that vanishes with the night.
 
 ## Progression and unlocks
 
@@ -84,6 +90,8 @@ You are the operator who hears the first hard freeze and thinks about the fleet.
 - The condition bar has a numeric readout, not just a bar.
 - Reduced motion: the condition bar snaps to its value; the receipt appears settled.
 - Plain copy for "winter blend", "cold crank" and "wear multiplier", each explained on first use.
+- The mitigation dialog is keyboard complete: the stepper takes arrows, Escape cancels with focus back to the machine card, and the confirm names the machine and action.
+- At 360 px the cold watch strip wraps text under the temperature, the machine tiles stack with no horizontal overflow, and each risk chip is at least 44 px tall with an accessible name that includes its word and reason (axe serious/critical clean).
 
 ## Player mental model and learnability
 
@@ -99,6 +107,8 @@ You are the operator who hears the first hard freeze and thinks about the fleet.
 - **Risk reduction is read as a guarantee** - prevention: "lowers the chance", never "prevents", on every mitigation; recovery: the honest morning receipt.
 - **A breakdown is blamed on the machine's age** - prevention: the receipt names the cause (fuel, battery, temperature) and the wear line; recovery: the service history.
 - **Deferral looks free** - prevention: the dialog shows the job delay and the window it may miss; recovery: the work-order schedule.
+- **A machine with no fuel tank reads as low risk** - prevention: "risk unavailable" with its reason, never a fabricated Low; recovery: the card names what data is missing.
+- **The mitigation is pressed twice and charged twice** - prevention: the confirm disables while the order is pending and the card shows the applied mitigation; recovery: the receipt is linked from the journal and the charge is not repeated.
 
 ## Emotional experience and pacing
 
@@ -131,6 +141,11 @@ You are the operator who hears the first hard freeze and thinks about the fleet.
 - [ ] A mitigation shows its cost and an estimated risk reduction before confirmation, and the morning result is honest.
 - [ ] A cold-season breakdown posts a receipt with its cause and the delayed work order.
 - [ ] A machine without usable data shows an honest unavailable risk, never a fabricated low risk.
+- [ ] No raw tool name, JSON or machine id appears on a player surface; the mitigation dialog shows cost and estimated risk reduction before commitment and the morning result ends in a receipt.
+- [ ] Litres are bounded with a unit chip and a sensible default, temperatures carry °C and a band, and the risk reduction is always labelled an estimate, never a certainty.
+- [ ] Machine options are grouped with disabled reasons, and no default is a machine already in a job.
+- [ ] The cold watch and mitigation dialog have no horizontal overflow at 360 px and pass axe with no serious/critical violations.
+- [ ] A test names the behaviour: refuelling lowers the estimated risk, a failed start posts a receipt with its cause and a delayed order, and a mitigation cannot be charged twice.
 
 ## Core dependencies (out of scope)
 

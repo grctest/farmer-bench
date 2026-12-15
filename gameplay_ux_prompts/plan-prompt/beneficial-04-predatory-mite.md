@@ -39,6 +39,8 @@
 | View releases | Health tab | None | Target, days remaining, suppression band, status |
 | Re-release | Expired release row | Field | New release subject to cash and cap |
 
+- Release is a staged dialog: the field is a picker from the disease card showing gray leaf spot severity, acres are read-only, and the optional lot appears only when a beneficial lot exists - the total is stated ("2,000¢/acre x 25 ac = 50,000¢"), with the 28-day expiry date, the cap meter and a line that the band is lower than the fungicide beside it.
+
 ## Screens and panels
 
 - **Disease pressure card:** gray leaf spot severity, spread trend, affected area and a "What can I do?" action. It is visually and verbally separate from the insect pest card so players do not expect mites to eat aphids.
@@ -54,6 +56,8 @@
 - **Honest outcome copy:** "Severity held steady" and "Severity improved" are distinct; the UI never rounds a flat result up to a win.
 - Cap, duplicate and cash rejections are specific and charge nothing.
 - Expired releases stay visible with the observed outcome.
+- **In-dialog receipt:** the release ends with a receipt - species, field, target disease, total charged, expiry date and release id - and a rejected release shows a receipt of nothing charged.
+- **Deal visible before commitment:** the dialog reads "25 ac x 2,000¢ = 50,000¢ - gray leaf spot - expires day 212", beside the fungicide line with its cost and band, so the lower efficacy and the longer commitment are both on screen before the button.
 
 ## Progression and unlocks
 
@@ -83,6 +87,8 @@
 - Tables have real headers and tabular numbers with units.
 - Severity bars carry text values; charts have data-table alternatives.
 - Reduced motion removes pulses and bar animations.
+- Escape closes the planner and release dialogs with a discard guard, and focus returns to the disease card.
+- At 360 px the disease card, comparison table and dialog stack with no horizontal overflow; the Release button and field picker keep 44 px targets, and axe is clean with the dialog open.
 
 ## Player mental model and learnability
 
@@ -97,6 +103,9 @@
 - **Expecting mites to eat aphids** - prevention: the release is offered from the disease card, not the pest list, and the label says "Living control (disease)"; recovery: the comparison explains the target.
 - **Rounding a flat result up to a win** - prevention: "Severity held steady" and "Severity improved" are distinct copy; recovery: the history row keeps the observed severity change.
 - **Disappointment at low efficacy** - prevention: the 0.25 band is shown with provenance and the floor explained; recovery: a scouting reminder is scheduled before expiry.
+- **A flat result rounded up to a win** - prevention: "Severity held steady" and "Severity improved" are distinct strings and the bar carries the text value; recovery: the history row keeps the observed severity.
+- **Mites expected to eat insects** - prevention: the release is offered from the disease card and labelled "Living control (disease)"; recovery: the comparison names the target disease.
+- **A missing severity reading read as healthy** - prevention: an unpublished severity says "not available" and the release is blocked; recovery: "Scout field health" refreshes the reading.
 
 ## Emotional experience and pacing
 
@@ -126,6 +135,11 @@
 - [ ] Cap, duplicate and cash errors are specific and non-destructive.
 - [ ] The follow-up severity result distinguishes stable from improved.
 - [ ] The release is linked to the harvest outcome in the journal.
+- [ ] The dialog identifies gray leaf spot as a disease and never presents the mite as an insect predator.
+- [ ] The lower provisional band and the 28-day expiry are visible beside the fungicide comparison before confirmation.
+- [ ] A flat severity result is reported as "held steady", never as an improvement.
+- [ ] A missing severity reading blocks the release with a visible reason and a scout action.
+- [ ] At 360 px the disease card and dialogs do not overflow horizontally, and axe is clean with the dialog open.
 
 ## Core dependencies (out of scope)
 

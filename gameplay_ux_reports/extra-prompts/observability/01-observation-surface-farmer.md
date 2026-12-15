@@ -1,108 +1,113 @@
-# Observation-surface farmer - gameplay UX analysis
+# Observation surface - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/extra-prompts/observability/01-observation-surface-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Guided Farm shows the clock, phase, cash and a "Since last turn" delta, and the Farm Office lists alerts and deadlines, but there is no "Needs you" queue, freshness stamp, domain strip, slice drawer or coverage-gap card, and most actionable engine slices never reach the player.
+Partially supported - the Farm Desk now has a freshness stamp, a "Needs you" queue, a labelled cash strip, an active-domain strip, pending inputs and a reconciled opportunity board, but there is no readiness card, slice drawer, pin, cached/live toggle, coverage-gap card or explicit refresh, and several engine slices still never reach the desk.
 
 ## What the prompt asks for
 
-- Every actionable slice - herd readiness, crew readiness, pending inputs, cash flow and each active domain - appears on the desk, not only in engine state.
-- Every slice names an enabling action before the player decides, or states that none exists.
-- A cached view is stamped with the phase it was built in and never masquerades as live.
-- Every active domain has a slice; a domain without one is shown as a gap rather than silently omitted.
-- A value the engine does not publish reads "not reported", never a guessed number.
-- The desk teaches which parts of the farm exist and which need the player today.
-- Refresh, open-slice, jump-to-tool, pin, cached/live toggle and report-missing-slice controls exist.
-- A stale-phase banner appears when the cached view predates the current phase.
-- Estimates are labelled and visually distinct from settled values.
-- The header count always matches the visible rows.
+- **See every actionable slice**: herd readiness, crew readiness, pending inputs, cash flow and each active domain on the desk, not only in engine state.
+- **Act from what you see**: every slice names an enabling action before the player decides, or says none exists.
+- **Know how fresh it is**: a cached view is stamped with the phase it was built and never masquerades as live.
+- **Cover the whole farm**: every active domain has a slice; a domain without one is shown as a gap, not silently omitted.
+- **Stay honest about the unknown**: an unpublished value reads "not reported", never a guessed number.
+- **Learn the shape of the farm**: the desk teaches which parts exist and which need the player today.
+- **Controls**: refresh, open slice, jump to tool, pin, cached/live toggle, report a missing slice.
+- **Stale-phase banner** above the desk when the cached view predates the current phase.
+- **Estimates** are labelled and visually distinct from settled values.
+- **Trust**: every desk count expands to the rows it came from and the header total matches the visible rows.
+- **Journal line** whenever the desk refreshes.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Desk header with day, phase, cash and freshness stamp | partial | partial | no | `GameScreen.tsx:749-824` shows day/phase badges; `farm-summary.tsx:45-89` shows cash in the Hud; no freshness stamp exists |
-| "Needs you" queue | no | no | no | No queue component; the closest is `suggestions-panel.tsx:31-56` fed by `suggestions.ts:97-114` |
-| Herd readiness slice | partial | partial | no | The observation publishes `readiness.herdCare` (`observe.ts:2810-2814`, `3921-3934`); no frontend reads it |
-| Crew readiness slice | partial | partial | no | `people-desk.tsx:545-553` merges `desks.readiness.crew` into training rows only |
-| Pending inputs card | no | no | no | `observe-views.ts:3900-3918` builds `pendingInputs` and `4227` publishes it; `TurnContext` does not expose it and no card renders it |
-| Cash-flow strip with settled/estimate labels | partial | partial | no | `farm-summary.tsx:80-82` shows cash, debt and NAV with no estimate labels; `FinanceView` has four figures only (`protocol.ts:629-634`) and the observation's `cashFlow` (`observe-views.ts:4646-4652`) is not projected |
-| Domain strip with active/inactive chips | no | no | no | No domain strip; the observation's `domains` (`observe.ts:3668`, `active-domains.ts:13-30`) never reaches `TurnContext` |
-| Slice drawer with source badge and phase stamp | no | no | no | No drawer; `selected-entity.tsx:44-96` is a one-line summary plus action buttons |
-| Pin a slice | no | no | no | No pinning concept for farm slices |
-| Cached / live toggle | no | no | no | No toggle; `latestContext` is served as-is (`manager.ts:619-621`, `routes/sessions.ts:58-62`) |
+| Desk header with day, phase, cash and freshness | partial | no | no | Freshness stamp only in the desk header (`farm-desk.tsx:472-489`); day/phase in the HUD and cash in the Cash section (`577-590`) |
+| "Needs you" queue | yes | no | no | `needsYouRows` (`farm-desk.tsx:44-173`), rendered `491-571` from work orders, deadlines, alerts and actionable notices |
+| Every row names an enabling action | partial | no | no | Verb button rendered only when the action is available (`farm-desk.tsx:531-545`); no "no tool yet" line |
+| Herd readiness slice | no | partial | no | `readiness.herdCare` is published (`observe.ts:4647-4656`) and read only by the Animals desk (`animals-desk.tsx:2873-2875`); nothing on the Farm Desk |
+| Crew readiness slice | partial | partial | no | `readiness.crew` is merged into `context.workers` (`observation.ts:4489-4600`) and shown in Crew > People (`people-desk.tsx:300-430`), not on the desk |
+| Pending inputs card | partial | partial | no | `farm-desk.tsx:631-651` lists raw product id, quantity and due day; `get_inventory` is the Manual read (`observe.ts:420-445`) |
+| Cash-flow strip with settled/estimate labels | yes | no | no | `cashStripRows` (`farm-desk.tsx:208-266`): cash and debt settled, payables/runway estimate, committed explicitly unavailable |
+| Domain strip with active/inactive chips | partial | no | no | Active domains only, inside a collapsed details (`farm-desk.tsx:608-629`); no per-domain slice or gap |
+| Slice drawer with source badge and phase stamp | no | no | no | Rows are plain list items with no detail, source or "why this is here" (`farm-desk.tsx:501-547`) |
+| Pin a slice | no | no | no | No pinning concept on the desk |
+| Cached / live toggle | no | no | no | One latest context is served (`GameScreen.tsx:209-216`); no alternate view |
+| Refresh verb | no | no | no | Copy says "refresh for live values" (`farm-desk.tsx:190-193`) but refresh is SSE-driven only (`GameScreen.tsx:245-254`) |
 | Coverage-gap card and report action | no | no | no | No coverage concept in the frontend |
-| Honest "not reported" values | partial | partial | no | Some desks use it (`finance-desk.tsx:172`, `1028`); most slices omit the field silently or render `'?'` |
-| Refresh verb | partial | partial | no | SSE `state_changed` triggers `refresh` (`GameScreen.tsx:197-206`); there is no player-facing Refresh control |
-| Stale-phase banner | no | no | no | None exists |
-| Journal line on desk refresh | partial | partial | no | Local journal lines are written on actions (`language.ts:132-153`), not on desk refresh |
+| Honest "not reported" values | partial | partial | no | Cash committed row and opportunity footer do it (`farm-desk.tsx:260-264`, `428-443`); many rows simply omit a field |
+| Journal line on desk refresh | no | no | no | Journal entries come from actions (`language.ts`), not desk refreshes |
+| AI job view of observe calls | no | no | no | Run detail lists tool names only (`RunDetail.tsx:667-668`); no slice counts, dropped fields or phase stamps |
 
 Legend: yes = the mode has a working surface for this; partial = raw data or a generic form exists but not the described experience; no = nothing renders it.
 
 ## Gaps
 
-- `src/_astro/src/islands/GameScreen.tsx:749-988` has no Farm Desk region: the left column is the map, selected entity and chore menu; the right column is Hud, workforce, suggestions, objectives, achievements and journal.
-- `src/_astro/src/components/game/farm-board.tsx:238-271` renders a herd as id, species glyph, head count and a health band, so due chores and tools are not on the map either.
-- `src/_astro/src/game/view-model.ts:284-291` `farmHeaderLines` reduces the farm to day, phase, rounds, cash, debt and NAV; nothing carries committed or expected cash.
-- `src/_astro/src/components/game/selected-entity.tsx:44-96` is the only entity inspector and shows no readiness, due day, enabling tool or source badge.
-- `src/_astro/src/game/suggestions.ts:97-114` is a heuristic list capped at 8 (`MAX_SUGGESTIONS`, line 24); it has no phase stamp, source, pin, blocked state or alternative action.
-- `src/_astro/src/components/game/people-desk.tsx:545-553` consumes crew readiness only for training progress; blocked reasons and due days are discarded, and no component consumes `readiness.herdCare`.
-- `src/_astro/src/components/game/office-dialog.tsx:487-538` is the closest desk: four stat tiles plus records by kind, with alerts sliced to 6 (`375`) and deadlines to 6 (`376`) - a summary, not a queue.
-- `TurnContext` types `observation` as `unknown` (`protocol.ts:1194`) and several desk views - finance, infrastructure, apiary, readiness - as `unknown` (`protocol.ts:934-955`), so a slice has to be re-parsed or re-derived in the client.
-- The context served by the API is whatever the last turn request produced (`manager.ts:443`, `967-969`); there is no `contextBuiltAt` stamp, so a stale view is indistinguishable from a fresh one.
+- Herd and crew readiness are absent from the Farm Desk: `desks.readiness` is typed `unknown` (`protocol.ts:2431`), herd care is consumed only by the Animals desk (`animals-desk.tsx:2873-2875`), and crew readiness by the Crew tab (`observation.ts:4489-4600`).
+- A blocked "Needs you" row loses its verb and reason: `farm-desk.tsx:531-545` renders the button only when `availableTools.has(row.tool)`, so a disabled action is silently dropped instead of shown with its reason and alternative.
+- The queue caps at six rows and the "more waiting" list drops due day, entity and tool (`farm-desk.tsx:463-465`, `550-570`).
+- The freshness stamp can tell the player to refresh, but there is no refresh control; the context only updates when an SSE event triggers `refresh` (`farm-desk.tsx:185-194`, `GameScreen.tsx:209-254`).
+- There is no slice drawer: no field list, source badge, last-changed day, enabling tool or "why this is here" (`farm-desk.tsx:501-547`).
+- The domain strip lists only active domains and says inactive ones are not reported; there is no slice link per domain and no gap marker (`farm-desk.tsx:608-629`).
+- Pending inputs show raw `productId` and a unitless quantity with no ordering action (`farm-desk.tsx:631-651`), against the UI standard that a player surface never shows a raw id.
+- No pin, no cached/live toggle, and no coverage note; the desk can only offer what the last context happened to contain.
+- Cash rows cannot be expanded to their underlying rows; only the payable total is a projection (`farm-desk.tsx:197-266`).
+- The AI run view has no per-observe-call detail - no slices returned, dropped fields or phase stamp (`RunDetail.tsx:667-668`).
 
 ## Proposed UX
 
-- **Farm Desk card above the farm map:** a header row with day, phase, cash (with unit) and a freshness stamp - "Built at morning, day 12" - that turns amber when the session phase has moved since the context was built.
-- **"Needs you" queue:** one row per slice with entity, plain-language state, due point and a verb button. Rows are ordered by due urgency, not tool name. Empty state: "Nothing needs you this phase. Next check: evening."
-- **Readiness rows:** herd and crew rows reuse the engine's `due` reasons and `dueDay`; a blocked row shows the reason and a secondary alternative button when one exists.
-- **Pending inputs row:** product, quantity, needed-by day and an Order button that opens the input order form with the product preselected.
-- **Cash-flow strip:** three labelled figures - cash today (settled), committed (estimate), expected (estimate) - with a dashed underline and a "how calculated" tooltip on estimates.
-- **Domain strip:** one chip per active domain; inactive chips are greyed with "not active yet", and an active chip with no slice reads "not reported".
-- **Slice drawer:** opens from a row with field rows, a source badge (Live, or Cached at phase N), last-changed day, the enabling tool and a "why this is here" sentence.
-- **Controls:** Refresh (free, says so), Pin, Toggle cached/live and Report missing slice, each with a disabled reason.
-- **Primary flow:** open the desk -> scan the queue -> open a slice -> press the verb -> preview and confirm in the existing `ActionDialog` -> the queue row updates and a journal line records the change.
+- **Desk header**: day, phase, cash with units and a freshness stamp ("Built at morning, day 12"), amber once the phase moves, plus a free Refresh button beside it; refreshing keeps old values visible until the new ones arrive.
+- **"Needs you" queue**: each row keeps source, entity, plain state, due point and verb; when a tool is unavailable the row prints the reason and the working alternative, and "no tool yet" when none exists.
+- **Readiness card**: a herd row and a crew row - ready / busy / blocked with a reason, the due chore and day, and the alternative that still works - both reading the same published fields the Animals and Crew tabs use.
+- **Pending inputs**: human product names, quantity with its unit, needed-by day, and an Order action that opens the input form preselected; "no supplier yet" plus the unlock when there is none.
+- **Cash strip**: keep the settled/estimate distinction, add an expander per figure that lists the rows behind it, and keep "Committed - not published" as an explicit row.
+- **Domain strip**: every domain chip, inactive ones greyed with "not active yet", active ones linking to their slice or reading "not reported" with what is known.
+- **Slice drawer**: opening a row shows its fields, a Live / Cached at phase N badge, last-changed day, enabling tool and a one-line "why this is here"; actions preview cost and expected result before jumping to the tool.
+- **Pin and toggle**: pin keeps a slice at the top across phases; cached/live is a two-option group with the current choice announced, defaulting to cached.
+- **Coverage-gap card**: "The engine does not report [slice] for [domain] yet." with what is known and a report action that files a note.
+- **Primary flow**: open the desk -> scan the queue -> open one slice -> read source and enabling tool -> press the verb -> preview and confirm in the action dialog -> the slice updates and a journal line records it.
 
 ## Data and server needs
 
-- Type `TurnContext.alerts` and `TurnContext.deadlines` instead of `readonly unknown[]` (`protocol.ts:1197-1198`), or add a `slices` projection beside them.
-- Add a `deskSlices` projection built from the observation's `readiness`, `pendingInputs`, `cashFlow`, `opportunities` and `domains`, each with `{ id, kind, entityId, label, state, dueDay, sourceTool, alternativeTool?, source: 'live' | 'cached', builtPhase, lastChangedDay }`.
-- Surface `domains` (`observe.ts:3668`) and `systems` (`observe.ts:3670`) plus a per-domain coverage map so the domain strip can render gaps honestly.
-- Expose a `contextBuiltAt` stamp (day, phase, tick) on `TurnContext`, and a `?view=live|cached` query on `GET /api/sessions/:sessionId` (`routes/sessions.ts:55-64`) if a cached snapshot is kept.
-- Carry `pendingInputs` (`observe-views.ts:3900-3918`) and `cashFlow` (`observe-views.ts:4646-4652`) as typed fields with their units and basis labels.
+- Type `readiness` on `DeskViews` (`protocol.ts:2431`) and project herd care and crew readiness as first-class slices with `due`, `dueDay`, `enablingTool`, `blockedCapabilities` and `alternatives`.
+- Add per-slice metadata: `source: 'live' | 'cached'`, `builtPhase`, `builtDay`, `lastChangedDay` and a `whyHere` reason.
+- Add an explicit refresh path (`GET /api/sessions/:id` is already re-fetched by `refresh`, `GameScreen.tsx:209-216`) plus a cached snapshot if the toggle is to be real.
+- Expose a domain coverage map from `observe.ts` so the strip can show a gap instead of omitting an inactive domain.
+- Project `pendingInputs` with product label and unit, and an enabling order tool (`PendingInputView`, `protocol.ts:3822-3827`).
+- Carry `cashFlow` rows with their underlying obligations so an estimate can be expanded (`CashFlowView`, `protocol.ts:3830-3836`).
 - Keep `redactSeeds` unchanged; none of these fields carry seed keys.
 
 ## Accessibility
 
-- Each desk section is a landmark (`section` with `aria-label`) and the queue is a list with roving focus: Up/Down moves, Enter opens, Escape returns focus to the row.
-- Ready / busy / blocked / stale are icon plus text plus a day number, never colour alone.
-- Estimates use a dashed underline plus the word "estimate"; settled values carry no marker.
-- Numbers use tabular figures and explicit units (dollars, head, kg, days).
-- Reduced motion turns off row highlights; the freshness stamp changes text and icon, not only colour.
-- "Cached" is explained on first use as "a saved copy from earlier"; domain jargon gets a tooltip through the existing `GlossaryDialog`.
-- The queue announces changes through the existing polite live region pattern (`journal-panel.tsx:107`), never assertively.
+- Each desk section is a landmark; the queue is a list with roving focus - arrows move, Enter opens, Escape returns focus to the row - and the refresh control is reachable from the header.
+- Ready / busy / blocked / stale are icon plus text plus a number, never colour alone; the stale row's accessible name includes the word "stale".
+- Numbers use tabular figures with units; estimates keep a dashed underline and an "estimate" word in the accessible name.
+- 360 px: domain chips wrap, the cash strip stacks, and no row overflows; queue rows and the refresh button are 44 px; axe clean on the desk and with the drawer open.
+- Reduced motion removes row highlights and count-ups; the "updated" tag remains; sound is opt-in and never the only channel.
+- Copy stays at an 8th-grade level: "cached" is explained as "a saved copy from earlier", and domain jargon gets a first-use tooltip.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows a day has phases and that the farm keeps changing between them.
-- **Likely misconception:** "If it is not on the desk, nothing is happening." The domain strip and an inventory link correct this; an empty queue must say the farm may still have changed.
-- **First success:** spotting one blocked chore and jumping straight from its row to the tool that clears it.
+- **Prerequisites:** a day has phases and the farm keeps changing between them.
+- **Likely misconception:** "If it is not on the desk, nothing is happening." The empty state and the domain strip must say the desk shows what needs the player, not the whole farm.
+- **First success:** spotting one blocked chore and jumping from its row to the tool that clears it.
 - **Teaching order:** cash -> herd readiness -> pending inputs -> domain strip -> cached versus live -> coverage gaps, each introduced when it first has content.
-- **Safe practice:** practice mode plus a free Refresh; pinning is reversible and costs nothing.
+- **Safe practice:** practice mode, pinned slices, and a refresh that costs nothing - the player can explore without moving the clock.
 
 ## Usability risks
 
-- **A cached slice is read as live** - prevention: a phase stamp on every slice and an amber stale state; recovery: one-click Refresh that keeps old values visible until new ones arrive.
+- **A cached slice is read as live** - prevention: a phase stamp on every slice and an amber stale state; recovery: one-click refresh that keeps old values until the new ones arrive.
 - **A "ready" badge hides a blocked capability** - prevention: blocked outranks ready and names the missing capability plus an alternative; recovery: the alternative is one jump away.
 - **An active domain silently has no slice** - prevention: the domain strip lists every active domain and marks gaps; recovery: a coverage note with what is known.
-- **Trust risk: projected cash looks settled** - prevention: an estimate label, dashed underline and calculation tooltip; recovery: expand to the underlying rows and their dates.
+- **Trust risk: projected cash looks settled** - prevention: estimate label, dashed underline and a calculation tooltip; recovery: expand to the underlying rows and dates.
+- **A missing slice is read as zero activity** - prevention: a gap reads "not reported", never "0"; recovery: the domain chip links to whatever the engine does expose.
 
 ## Emotional experience and pacing
 
 - **Before:** a morning scan with mild vigilance - what changed while I slept?
-- **During:** quick triage; each row is a small, legible decision instead of a hunt through menus.
+- **During:** quick triage, each row a small legible decision rather than a hunt through menus.
 - **After:** confidence that nothing actionable is hiding, even when the queue is not empty.
 - **Peak and ending:** the peak is catching a blocked chore before it costs anything; the ending is the evening beat when the desk reconciles. Remove the feeling of digging through the machinery to find out what is wrong.
 
@@ -110,12 +115,12 @@ Legend: yes = the mode has a working surface for this; partial = raw data or a g
 
 - **Slice refresh** (level 1): changed rows settle with a short highlight and an "updated" tag; reduced motion: the tag alone; sound: none.
 - **Blocked chore cleared** (level 2): the row leaves the queue and the count drops; reduced motion: instant removal; sound: soft tick, opt-in.
-- **Season coverage summary** (level 3): every domain that was active appears once with a check or a gap; reduced motion: static list; sound: quiet chime, opt-in.
+- **Season coverage summary** (level 3): every domain that was ever active appears once with a check or a gap; reduced motion: static list; sound: quiet chime, opt-in.
 
 ## Open questions
 
 - How many slices fit on the desk before it becomes a second full inventory the player stops reading?
-- Should the morning desk lead with money or with readiness, given students check one and ignore the other?
+- Should the morning desk lead with money or with readiness, given that students check one and ignore the other?
 - What is the right freshness threshold - one phase, one day, or "until the underlying entity changes"?
 
 ## Acceptance criteria
@@ -125,10 +130,14 @@ Legend: yes = the mode has a working surface for this; partial = raw data or a g
 - [ ] The result is visible in the journal/inbox and can be inspected.
 - [ ] Every actionable slice on the desk names an enabling action, or explicitly states that none exists.
 - [ ] Cached slices show the phase they were built and are visually distinct from live ones.
-- [ ] Every active domain appears in the domain strip, with a slice link or a visible gap.
+- [ ] Every active domain appears in the domain strip with a slice link or a visible gap.
 - [ ] A value the engine does not publish shows an honest "not reported" state instead of a UI estimate.
 - [ ] Readiness, pending inputs and cash flow each appear with units and settled/estimate labels.
 - [ ] The desk header count always matches the visible rows.
+- [ ] Every slice action ends in an in-dialog receipt with the changed fields and the new phase stamp.
+- [ ] Entity jump targets are pickers with state, and cached/live is an explicit two-option choice; no typed id is required.
+- [ ] At 360 px the strips stack without overflow, targets are 44 px, and axe is clean for serious/critical issues on the desk and drawer.
+- [ ] A test names the freshness rule: a cached slice built in the morning shows its stamp and turns stale when the phase advances, while a live refresh replaces values without blanking the old ones on failure.
 
 ## Core dependencies (out of scope)
 
@@ -136,20 +145,3 @@ Legend: yes = the mode has a working surface for this; partial = raw data or a g
 - Cache keys, invalidation and per-phase freshness are engine-owned.
 - Herd and crew readiness, pending inputs and cash-flow figures are engine settlement outputs.
 - If a state field never reaches the observation, that is an engine fix, not a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
-- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
-- **Still open:**
-  - `src/_astro/src/islands/GameScreen.tsx:749-988` has no Farm Desk region: the left column is the map, selected entity and chore menu; the right column is Hud, workforce, suggestions, objectives, achievements and journal.
-  - `src/_astro/src/components/game/farm-board.tsx:238-271` renders a herd as id, species glyph, head count and a health band, so due chores and tools are not on the map either.
-  - `src/_astro/src/game/view-model.ts:284-291` `farmHeaderLines` reduces the farm to day, phase, rounds, cash, debt and NAV; nothing carries committed or expected cash.
-  - `src/_astro/src/components/game/selected-entity.tsx:44-96` is the only entity inspector and shows no readiness, due day, enabling tool or source badge.
-  - `src/_astro/src/game/suggestions.ts:97-114` is a heuristic list capped at 8 (`MAX_SUGGESTIONS`, line 24); it has no phase stamp, source, pin, blocked state or alternative action.
-  - `src/_astro/src/components/game/people-desk.tsx:545-553` consumes crew readiness only for training progress; blocked reasons and due days are discarded, and no component consumes `readiness.herdCare`.
-  - `src/_astro/src/components/game/office-dialog.tsx:487-538` is the closest desk: four stat tiles plus records by kind, with alerts sliced to 6 (`375`) and deadlines to 6 (`376`) - a summary, not a queue.
-  - `TurnContext` types `observation` as `unknown` (`protocol.ts:1194`) and several desk views - finance, infrastructure, apiary, readiness - as `unknown` (`protocol.ts:934-955`), so a slice has to be re-parsed or re-derived in the client.
-  - The context served by the API is whatever the last turn request produced (`manager.ts:443`, `967-969`); there is no `contextBuiltAt` stamp, so a stale view is indistinguishable from a fresh one.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); spot-checked in source: the Farm Desk shell now exists (`GameScreen.tsx:990`, `farm-desk.tsx:426-464`) with freshness stamp and needs-you queue; selected-entity and suggestions sources were not rechecked.

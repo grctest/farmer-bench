@@ -47,6 +47,10 @@ You own a cow-calf pair and the winter ahead. You want to feel the weight of rea
 | Dispose of carcass | Disposal card | Method | Uncollected carcasses compound charges |
 | Sell / cull | Herd > Sell | Head, buyer | Quote from condition, health and grade; gates enforced |
 
+- Every herd, animal and buyer field is a picker over what the farm already knows (`Cow 12 · Red Angus · lactating`, buyers with their current discounts); opening a care dialog from the herd card preselects that herd, and no id is typed.
+- Feed and water are bounded, unit-labelled numbers - kg of feed against the day's need, L of water against the trough capacity - defaulted to the reserve gap; assist hours are bounded 0-24 with the overdue mark; disposal methods come from a short priced list.
+- A treatment picker shows each product with its withdrawal days and the sale block it starts before the confirm enables; a vet service shows its fee and its available days on the option itself.
+
 ## Screens and panels
 
 - **Herd header:** head, age mix, condition, health, weight, stage, feed reserve, water, bedding age, withdrawal chip, quarantine chip.
@@ -65,6 +69,9 @@ You own a cow-calf pair and the winter ahead. You want to feel the weight of rea
 - **After commitment:** the changed state, the journal line with the cause, and the updated alert list.
 - **Warnings:** water frozen, reserve below one day, bedding overdue, calving imminent, disease spreading, withdrawal active, carcass uncollected, buyer will refuse.
 - **Never hide:** a downgraded value, a compounding fee, a refused sale, or the fact that recovery is partial.
+- **Receipt:** every care action ends on an in-dialog receipt - what was given, the cost posted, the reserve or condition after, and any withdrawal started - with "Do another" keeping the herd selected; a refused sale receipt keeps the refusal code and the release action instead of closing.
+- **The deal before commitment:** the vet dialog shows the fee, the withdrawal and the expected health change; the sale gate shows the quote, the deductions and the gate that will refuse before a head is committed; where no cash moves, the receipt says so.
+- **Missing is not zero:** a reserve or reading the engine has not published says "not published", never "0 days".
 
 ## Progression and unlocks
 
@@ -96,6 +103,8 @@ You own a cow-calf pair and the winter ahead. You want to feel the weight of rea
 - Numbers in kg, L, days and dollars, tabular.
 - Reduced motion for condition gauges; no flashing on a disease event.
 - Plain copy for dystocia, colostrum, withdrawal and quarantine.
+- The herd table and the care-due card reflow to one column at 360 px with no horizontal scroll; every action chip is at least 44 px on touch.
+- Axe serious/critical clean on the herd page with the vet and calving dialogs open; the visible label is the accessible name ("Assist calving", not an engine verb), and the condition gauge carries its number as text, not only its colour.
 
 ## Player mental model and learnability
 
@@ -111,6 +120,8 @@ You own a cow-calf pair and the winter ahead. You want to feel the weight of rea
 - **Spread is invisible until it is herd-wide** - prevention: the spread panel names the path and the exposed entities; recovery: quarantine and treat.
 - **A recovered animal is assumed fully restored** - prevention: residual damage stays on the record and the value reflects it; recovery: the history tab shows the whole chain.
 - **Disposal fees surprise** - prevention: the compounding charge is shown on the carcass card nightly; recovery: disposal options with costs.
+- **A missing reserve reading is read as an empty trough** - prevention: "not published" renders distinctly from 0 and shows when the last reading was taken; recovery: the meter links to the last known reading and the feed action stays available.
+- **The calving card traps focus behind the confirm** - prevention: Escape closes back to the herd page and focus returns to the card that opened it; recovery: the calving event stays in the journal and the card can be reopened.
 
 ## Emotional experience and pacing
 
@@ -143,6 +154,11 @@ You own a cow-calf pair and the winter ahead. You want to feel the weight of rea
 - [ ] Every outlet consumes the same withdrawal, quarantine and condition gate.
 - [ ] Disposal charges are visible and do not silently compound unseen.
 - [ ] Damage and records survive the year boundary.
+- [ ] Feed, water, vet and treatment dialogs end in a receipt with the posted cost, the state after and any withdrawal started; "Do another" keeps the herd selected.
+- [ ] Every quantity is bounded and unit-labelled (kg feed, L water, 0-24 h assist window) and defaults to the reserve gap or the day's need.
+- [ ] Herd, animal and buyer fields are pickers with readable labels; no raw id is typed on any care or sale surface.
+- [ ] The herd page at 360 px has no horizontal overflow and every action target is at least 44 px.
+- [ ] Axe reports no serious/critical violations on the herd page with the vet and calving dialogs open.
 
 ## Core dependencies (out of scope)
 

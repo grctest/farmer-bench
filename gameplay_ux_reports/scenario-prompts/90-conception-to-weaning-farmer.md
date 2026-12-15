@@ -4,81 +4,86 @@
 
 ## Verdict
 
-Partially supported - the herd page has a breeding tab with a reproduction timeline, lifecycle rows, condition gauge, withdrawal clocks and sale blocks, and breeding is a curated action, but there is no gestation-day or loss-risk model, no calving pen, no newborn tray, no weaning card and no sale-gate ticket.
+Partially supported - the Animals desk has an accessible tabbed herd page with a reproduction readout, a shared sale-gate banner, mineral withdrawal checks and catalog actions for breed, assist and colostrum, but there is no breeding calendar, pregnancy timeline with gestation day or loss band, no calving pen with dystocia risk and method fees, no newborn tray with hours left, and no weaning card.
 
 ## What the prompt asks for
 
-- See the herd's reproductive state: species, age, condition, health, feed and water cover, breeding status, gestation day, calving risk and neonatal state.
-- Conceive well: natural or AI breeding with sire and heat inputs, or a sync protocol that resolves timed AI on its published 7-14 day date at Night.
-- Carry the pregnancy: gestation through the Night tick, loss risk, due-date observations and rebreeding state, with one authority deciding the birth day.
-- Calve safely: dystocia risk for sire and dam, the assist window in the final week, `jack`, `vet` or `section` methods, fees, calf loss, dam health and recovery.
-- Care for the newborn: colostrum inside two days, minerals, shelter, withdrawal after a copper mistake, and missed calves accounted for.
-- Wean and sell legally: growth to a saleable state, then sale and processing outlets that enforce identical standstill, quarantine, withdrawal, certificate, deadstock, head-count and price gates.
-- Compare honestly: managed versus neglected reproduction under the same seed by costs, surviving head, growth, receipts, herd NAV and forced-liquidation value.
+- A breeding calendar of dams with condition, days since service, open or bred, a primary action and a forecast-labelled due date.
+- Conception through natural or AI breeding with sire and heat inputs, or a sync protocol that resolves timed AI on its published date at Night.
+- A pregnancy timeline: served day, expected calving, current gestation day, loss-risk band, and one marker for which clock decides the birth day.
+- A calving pen with dystocia risk and its inputs, the assist window, three methods with fees and outcome bands, and a post-birth card.
+- A newborn tray: each calf with hours left, colostrum fed state, withdrawal chip and a feed button, with missed calves accounted for.
+- A weaning card with age, weight curve, saleable state and the reason if not.
+- A sale ticket listing head, weight, base price, every gate, fees and net, each line marked estimate or settled, with all outlets enforcing identical gates.
+- Honest comparison of managed versus neglected reproduction under the same seed, separating technical support from economic viability.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Herd reproductive state including gestation day, calving risk and neonatal state | partial | partial | no | The herd page shows a condition gauge, reserve meters, breeding status, days bred, calving due day and lactation day (`animals-desk.tsx:552-756`, `herd-plan.ts:128-235`); gestation day, calving risk and neonatal state are never parsed, though `get_herd_status` returns dam-side calving risk and colostrum status (`foundation.ts:141`, `388`, `492`, `518-527`) |
-| Conceive: natural or AI breeding with sire and heat, sync protocol on its published date | partial | partial | no | `breed` is curated (`action-catalog.ts:273-281`); `schedule_sync_protocol` (`advanced-reproduction.ts:21-40`) is not, and its description says timed AI resolves the next Night rather than a published 7-14 day date |
-| Carry the pregnancy: gestation tick, loss risk, due observations, rebreeding, one birth-day authority | partial | no | no | Only the due day is shown (`herd-plan.ts:260-267`); no gestation day, loss-risk band, authority marker or rebreeding state |
-| Calve safely: dystocia risk, assist window, methods, fees, outcome bands | partial | partial | no | `manage_livestock action=parturition` (assist) exists (`livestock.ts:92`) and `get_herd_status` publishes dam-side dystocia risk (`foundation.ts:388`, `518-527`); there is no calving pen, assist window or method comparison |
-| Newborn care: colostrum window, minerals, shelter, withdrawal, missed calves | partial | partial | no | `give_colostrum` (`foundation.ts:181-186`) and `manage_livestock action=colostrum` exist as raw tools; withdrawal clocks render on the herd page (`animals-desk.tsx:712-724`, `herd-plan.ts:281-329`); no newborn tray lists calves, hours left or misses |
-| Wean and sell legally with identical gates at every outlet | partial | partial | partial | Sale blocks and withdrawal clocks are shown (`herd-plan.ts:625-652`); the sell action is curated and the generic settlement preview exists (`settlement-preview.ts:148-200`); no weaning card, growth curve or per-outlet gate comparison |
-| Compare managed versus neglected reproduction in the season summary | partial | no | no | `season-recap.tsx:50-165` is a generic money/score recap with no reproductive cohort comparison |
-| Result visible in the journal and inbox | yes | yes | partial | Journal and inbox carry each tool result; the AI cockpit shows raw tool calls only (`AIScreen.tsx:806-830`) |
+| Breeding calendar with condition, days since service, action | no | no | no | The breeding tab is a readout of at most three rows (`animals-desk.tsx:1980-1986`, `herd-plan.ts:280-301`, `:362-405`); no calendar or primary action per dam exists |
+| Breed with fee, conception band, sire picker | partial | partial | no | `Breed a herd` is a catalog action (`action-catalog.ts:446-455`) opening the generic form; no fee or conception band preview is shown |
+| Sync protocol with its published AI date | partial | partial | no | `schedule_sync_protocol` with a protocol select (`action-catalog.ts:489-494`, `action-fields.ts:810-818`); the AI date is not shown before booking |
+| Pregnancy timeline with gestation day, loss band, birth authority | no | no | no | `ReproTimeline` shows breeding status, days bred, calving due and lactation day only (`animals-desk.tsx:594-627`, `herd-plan.ts:362-405`); no gestation day, loss band or authority marker |
+| Calving pen with dystocia risk, assist window, methods and fees | no | partial | no | `Assist a birth` offers method and operator inputs (`action-catalog.ts:466-476`); no risk inputs, window, fee or outcome bands are shown, though the engine models them (`care.ts:790`, `livestock-breeding.ts:37-46`) |
+| Newborn tray with hours left, fed state, withdrawal | partial | partial | no | `Feed colostrum` takes calves and litres (`action-catalog.ts:456-464`); the litter panel shows a newborn head count (`animals-desk.tsx:1287-1325`); no per-calf hours or fed/not-yet-measured state |
+| Weaning card with growth and saleable reason | no | partial | no | No weaning surface exists; growth tools are Manual only (`get_herd_status`, `foundation.ts:137`) |
+| Sale ticket with all gates, price, net, estimate vs settled | partial | partial | no | `SaleGateBanner` lists each gate in engine order with remedy actions (`sale-gate-banner.tsx:36-104`, `herd-plan.ts:842-948`) on the herd page and sell tab (`animals-desk.tsx:1890-1895`, `:2010-2016`); the ticket lines live on the Settlement desk |
+| Season summary separating technical and economic | partial | partial | partial | The season recap is score, weather and pasture (`season-recap.tsx:51-130`); no reproductive tally |
+| Warnings: calving due, dystocia, newborn window, withdrawal | partial | partial | no | Care-due chips (`animals-desk.tsx:2135-2148`) and herd alerts (`:1723-1740`); no calving-window or colostrum warning |
+| Plain-language rejections with next action | partial | partial | no | Generic error rendering in `action-dialog.tsx`; breeding and calving codes have no `language.ts` entries |
 
-Legend: yes = the surface exists and is specific to the requirement; partial = a generic or inferred version exists; no = no player-facing surface.
+Legend: yes = a player-facing surface covers the requirement; partial = something exists but not the full requirement; no = nothing player-facing exists.
 
 ## Gaps
 
-- The herd page is a record viewer, not a reproductive workspace: the Breeding tab combines `section('reproduction')`, `ReproTimeline` and `LifecycleRows` (`animals-desk.tsx:722-727`), and both timelines render only status, due day and lactation day (`herd-plan.ts:241-273`, `433-467`).
-- No gestation day or loss-risk band. `get_herd_status` has calving-interval and dam-side risk data (`foundation.ts:388-500`), but the frontend's `HerdSnapshot` never reads them.
-- No single "birth-day authority" marker, so the player cannot see whether the species clock, the caller's gestation input or the Night tick decides the birth day.
-- No calving pen: assist methods, fees, outcome bands and the final-week window are only inside the `manage_livestock` schema (`livestock.ts:92-100`).
-- No newborn tray: colostrum hours left, fed or missed, and the survival effect are not shown; `give_colostrum` (`foundation.ts:181`) is reachable only as a generic form.
-- No weaning card or growth curve, so "not heavy enough to sell" has no target or progress.
-- No sale ticket with per-line estimate/settled markers for a herd; the herd sale uses the generic action dialog and settlement preview (`settlement-preview.ts:148-200`), and outlet gates (standstill, quarantine, certificate, deadstock, head count) are not laid out side by side.
-- The sync protocol tool contradicts the prompt: its current description says timed AI resolves the next Night (`advanced-reproduction.ts:31-34`), while the prompt and the calendar model expect a published 7-14 day date.
-- No breeding calendar: the Animals desk lists herds and records, not dams with condition, days since service, open or bred state and a primary action.
-- No seasonal summary of live head, losses and weaning receipts; `season-recap.tsx` has money and score only.
-- `suggestions.ts` has a herd-risk suggestion for heat, bedding or withdrawal (`suggestions.ts:229-266`) but nothing for a dam near calving, a newborn window closing or a calf ready to wean.
+- **No breeding calendar.** Dams are only visible one herd at a time inside a tab, with no condition gate, service window or next action.
+- **No conception preview.** The breed action shows neither the fee, the conception band, nor the sire's effect.
+- **The protocol date is invisible.** `schedule_sync_protocol` books timed AI, but the published date and the "resolves at Night, not next Night" rule are never shown.
+- **No gestation day or loss risk.** The timeline stops at days bred and a due day; the engine's gestation windows and loss probability (`livestock-breeding.ts:37-46`, `:368-390`) are unseen.
+- **No birth-day authority marker.** Nothing says which clock decides the calving day, so a caller-supplied value and the species authority look equivalent.
+- **No calving pen.** Dystocia risk, its inputs, the assist window and the three method fees are engine-side only, and the assist action is a bare form.
+- **No newborn tray.** There is no per-calf row, no hours left, no "fed / not fed / not yet measured" distinction and no missed-calf accounting.
+- **No weaning card,** so the sale ticket is reached without the growth story that justifies it.
+- **The sale ticket is split.** Gates are on the Animals desk, net lines on Settlement; a student must hold both screens in mind.
+- **No calf-crop comparison** in the season summary.
 
 ## Proposed UX
 
-- **Animals desk -> Herd page, restructured as a reproductive chain:** a header strip "Bred -> Pregnant -> Calving -> Newborn -> Weaned" where each link is a chip with a state, a risk band and the next action; clicking a link opens the matching panel.
-- **Breeding calendar:** dams with condition score, days since last service, open or bred, gestation day, expected calving and a primary action; a due-date column labels forecast dates as forecast.
-- **Pregnancy timeline:** served day, expected calving, current gestation day, loss-risk band and a single "birth day source" marker naming the authority; a rebreeding state after a loss.
-- **Calving pen:** the dam, dystocia risk with its inputs (sire weight, dam condition), the assist window, three methods (`jack`, `vet`, `section`) with fees and outcome bands, and a post-birth card that reports dam health and recovery.
-- **Newborn tray:** one row per calf with hours left in the colostrum window, fed/missed state, a withdrawal chip and a Feed colostrum button; a lost calf stays as a row with its cause, never a silently dropped count.
-- **Weaning card:** age, weight curve against the saleable target, saleable or not, and the reason if not.
-- **Sale ticket:** head, weight, base price, each gate (standstill, quarantine, withdrawal, certificate, deadstock, head count), fees, net - each line marked estimate or settled, with the same ticket for every outlet.
-- **Empty state:** "No dam is due. Breeding appears here when you own breeding-age livestock."
-- **Season summary:** a reproductive cohort section - costs, surviving head, weaned head, growth, receipts, herd NAV and forced-liquidation value - for the managed path and a neglected comparison.
+- **Animals desk gets a Reproduction band above the herd board:** a **Breeding calendar** (dams as rows: name/tag, condition band, days since service, open/bred, next action), a **Newborn tray**, and a link into each herd's breeding tab.
+- **Breeding calendar row:** the dam's condition as a band word, days since service, status as word plus icon, and one primary action - **Breed**, **Book protocol**, **Assist** or **Feed colostrum** - chosen by state.
+- **Breed dialog:** method select (natural, AI, sync), sire picker where available, protocol picker showing its AI date, then a preview with the service fee, conception band, the condition gate and cash afterwards.
+- **Pregnancy timeline:** a horizontal line - served day, gestation day, expected calving, loss-risk band - with a single labelled marker "birth day decided by: species gestation clock". A caller value the engine will ignore is struck through with the reason.
+- **Calving pen drawer:** the dam, dystocia risk with its inputs (sire, dam condition, age), the assist window countdown, three method cards (`jack`, `vet`, `section`) each with fee and outcome band, and a post-birth card with calf count, dam health and recovery.
+- **Newborn tray:** one row per calf - hours left in the colostrum window, a state chip (fed, not fed, not yet measured), a withdrawal chip, and a **Feed** button with litres bounded by the reserve and a calf multi-select.
+- **Weaning card:** age, weight curve against the species target, a saleable verdict with the reason when not, and a **Prepare sale** button that opens the ticket.
+- **Sale ticket:** one dialog with head, weight, base price, every gate with pass/fail and release day, fees, and a net line marked estimate, then settled on the receipt.
+- **Primary flow:** calendar -> breed with preview -> timeline -> calving pen at the window -> newborn tray -> weaning -> sale ticket -> settled cash.
 
 ## Data and server needs
 
-- Add a `ReproductionDeskView` to `protocol.ts`/`DeskViews`: dams (id, species, condition, gestation day, due window, loss-risk band, birth-day authority, dystocia risk with inputs, assist window), newborns (id, damId, hoursLeft, colostrumFed, withdrawal, outcome), weaning (age, weight, target, saleable) and outlet gates.
-- Project the `get_herd_status` readout (`foundation.ts:141`) into the herd page instead of re-parsing raw herd fields in `herd-plan.ts`.
-- Publish the colostrum window remaining per calf and the survival effect of a miss; today only the tool result carries it (`foundation.ts:181`).
-- Return gates for every outlet in one shape so the ticket can compare them; the settlement preview already handles line items (`settlement-preview.ts:148`).
-- Reconcile the sync protocol contract: either publish the actual timed-AI resolution date or say "next Night" in the UI, and never imply a date the engine will not keep.
-- If the engine does not publish a projected calving date, show the due window and "no exact date", not a UI-invented day.
+- Publish per-dam gestation day, expected calving, loss-risk band and the birth-day authority from `livestock-breeding.ts:37-46`, `:68-90`, `:368-390`.
+- Publish dystocia risk and its inputs plus the assist window per herd (`care.ts:790`, `livestock-husbandry.ts:32`).
+- Publish per-calf newborn rows: id, hours left, colostrum state, withdrawal, instead of a single `newbornHead` count (`herd-plan.ts:67`, `animals-desk.tsx:1290-1292`).
+- Publish the sync protocol's AI date and resolution rule from `advanced-reproduction.ts:21`.
+- Unify the sale gate list (`herd-plan.ts:842-948`) with the ticket lines from the Settlement desk so one dialog shows gates, fees and net with estimate/settled markers.
+- Add breeding, calving and colostrum codes to `language.ts` with next-action copy.
+- Add a reproductive section to the season recap input (`game/season-recap.ts:48-66`).
 
 ## Accessibility
 
-- Keyboard: calendar -> dam -> action -> confirm; the calving pen traps focus and restores it.
-- No colour-only status: pregnant, open, due, at-risk, fed, missed and withdrawal each carry an icon and a word.
-- Units and tabular figures: days, litres, calves, kg, cents.
-- The pregnancy timeline has a text summary and the newborn tray is a real table with row headers.
-- Reduced motion removes calf-count animation; sound is opt-in.
-- Eighth-grade copy; conception, gestation, dystocia, colostrum and weaning are explained on first use.
+- Keyboard: calendar -> dam -> action -> confirm; the calving pen traps focus and restores it on close (`animals-desk.tsx:1898-1941`, `action-dialog.tsx:217-230`).
+- No colour-only status: pregnant, open, due, at-risk and withdrawal each carry an icon and a word.
+- Units: days, litres, calves, kg, cents - tabular figures.
+- The pregnancy timeline has a text summary; reduced motion removes calf-count animation; sound is opt-in.
+- 360 px: the breeding calendar, calving pen and newborn tray stack to one column with no horizontal overflow; 44 px targets on the assist methods and the feed button.
+- Axe must be clean on the Animals desk and with the calving pen open; each status chip's accessible name includes its word ("bred", "due in 6 days", "window closing"), not only its icon.
+- 8th-grade copy with conception, gestation, dystocia, colostrum and weaning explained on first use.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** animals mate, carry young, give birth and nurse; calves grow and can be sold.
-- **Likely misconception:** "a bred dam is a weaned calf." Conception, gestation loss, difficult births, colostrum and growth can each break the chain. The timeline must show each link with its risk band, and the first loss must be explained at the link where it happened.
+- **Prerequisites:** animals mate, carry young, give birth, and nurse; calves grow and can be sold.
+- **Likely misconception:** "a bred dam is a weaned calf". Conception, gestation loss, difficult births, colostrum and growth can each break the chain; the timeline must show each link with its risk band, and the first loss must be explained at the link where it happened.
 - **First success:** a healthy calf born and fed colostrum in time.
 - **Teaching order:** breeding, conception, gestation, calving assist, colostrum, weaning and sale.
 - **Safe practice:** practice herd; services are previewed; an assist is confirmed with fees; a sale is previewed.
@@ -88,8 +93,11 @@ Legend: yes = the surface exists and is specific to the requirement; partial = a
 - **The player expects AI to resolve the next Night** - prevention: the published AI date is on the calendar; recovery: an alert explains a delayed resolution.
 - **A loss is attributed to the wrong stage** - prevention: the timeline marks the stage where a loss occurred with its cause; recovery: the history shows each stage's outcome.
 - **Caller inputs are assumed to control gestation** - prevention: the timeline labels the authority that sets the birth day; recovery: the card explains why a caller value was ignored.
-- **Trust risk: a sale gate is missed** - prevention: the ticket shows every gate before cash; recovery: the refusal names the release.
-- **Trust risk: a mortality stub is mistaken for the real engine** - prevention: the summary cites the live path the game uses; recovery: no UI death is shown without a journal cause.
+- **A sale gate is missed** - prevention: the ticket shows every gate before cash; recovery: the refusal names the release day.
+- **A mortality stub is mistaken for the real engine** - prevention: the summary cites the live path the game uses; recovery: no UI death is shown without a journal cause.
+- **A due window with no date is read as never due** - prevention: the timeline shows the window and the deciding authority, and says "date not yet set" rather than blank; recovery: the calving pen opens when the window starts.
+- **A newborn with no colostrum reading shows as fed** - prevention: three states (fed, not fed, not yet measured) with hours left; recovery: the feed action records litres and calves.
+- **The assist button is disabled with no visible reason** - prevention: the reason (not in the final week, no vet, no cash for the fee) is written beside the methods; recovery: the line links to the fix.
 
 ## Emotional experience and pacing
 
@@ -124,27 +132,15 @@ Legend: yes = the surface exists and is specific to the requirement; partial = a
 - [ ] Copper or treatment withdrawal blocks the correct sale outlets with the release day.
 - [ ] Every sale outlet enforces the same gates, rejects caller prices, and posts cash once.
 - [ ] The season summary separates technical support from economic viability.
+- [ ] No raw tool name, JSON, herd id or lot id appears on the Animals desk; dams read by name and tag, and an id is secondary text only.
+- [ ] Method, sire, protocol, outlet and calves are pickers or selects; litres are bounded by reserve and defaulted; head, weight and price are read-only engine values.
+- [ ] Each preview shows the current state (condition, gestation day, hours left, cash) beside the choice, and the deal - fee, conception band, assist risk, sale net - before commitment.
+- [ ] Every action ends in an in-dialog receipt with `Do another`; a sale refusal names the failing gate and its release day.
+- [ ] A calf with no colostrum reading is worded "not yet measured", never shown as fed or as zero hours.
+- [ ] The desk and calving pen render at 360 px without horizontal overflow and pass axe with no serious/critical violations.
+- [ ] A test names the behaviour: a protocol booking shows its published AI date and does not resolve the next Night, and a sale with an active withdrawal is refused with the release day.
 
 ## Core dependencies (out of scope)
 
 - Conception probability, dystocia risk, gestation and birth processing, colostrum window and mortality inputs, growth curves, sale gates and NAV are engine-owned; the UI displays their results.
 - The `mortalityCheck` compatibility stub with no live caller (C-01) is an engine issue; the UI relies on the live `dailyMortality`/colostrum path and never presents the stub as the mortality engine.
-- The sync protocol's actual resolution timing is engine behavior; the UI must state what the engine does, not what the calendar would prefer.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
-- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
-- **Still open:**
-  - The herd page is a record viewer, not a reproductive workspace: the Breeding tab combines `section('reproduction')`, `ReproTimeline` and `LifecycleRows` (`animals-desk.tsx:722-727`), and both timelines render only status, due day and lactation day (`herd-plan.ts:241-273`, `433-467`).
-  - No gestation day or loss-risk band. `get_herd_status` has calving-interval and dam-side risk data (`foundation.ts:388-500`), but the frontend's `HerdSnapshot` never reads them.
-  - No single "birth-day authority" marker, so the player cannot see whether the species clock, the caller's gestation input or the Night tick decides the birth day.
-  - No calving pen: assist methods, fees, outcome bands and the final-week window are only inside the `manage_livestock` schema (`livestock.ts:92-100`).
-  - No newborn tray: colostrum hours left, fed or missed, and the survival effect are not shown; `give_colostrum` (`foundation.ts:181`) is reachable only as a generic form.
-  - No weaning card or growth curve, so "not heavy enough to sell" has no target or progress.
-  - No sale ticket with per-line estimate/settled markers for a herd; the herd sale uses the generic action dialog and settlement preview (`settlement-preview.ts:148-200`), and outlet gates (standstill, quarantine, certificate, deadstock, head count) are not laid out side by side.
-  - The sync protocol tool contradicts the prompt: its current description says timed AI resolves the next Night (`advanced-reproduction.ts:31-34`), while the prompt and the calendar model expect a published 7-14 day date.
-  - No breeding calendar: the Animals desk lists herds and records, not dams with condition, days since service, open or bred state and a primary action.
-  - No seasonal summary of live head, losses and weaning receipts; `season-recap.tsx` has money and score only.
-  - `suggestions.ts` has a herd-risk suggestion for heat, bedding or withdrawal (`suggestions.ts:229-266`) but nothing for a dam near calving, a newborn window closing or a calf ready to wean.
-- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

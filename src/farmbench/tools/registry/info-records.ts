@@ -42,8 +42,12 @@ export function toSensorState(sensor: InstalledSensor): SensorState {
     kind,
     installedYearIndex: sensor.installedAt.yearIndex,
     installedDay: sensor.installedAt.day,
+    expiresYearIndex: sensor.expiresYearIndex,
+    expiresDay: sensor.expiresDay,
     ...(sensor.fieldId === null ? {} : { fieldId: sensor.fieldId }),
     coverageAcres: sensor.coverageAcres ?? 0,
+    // `accuracy` is a quality index (1 = perfect): the irrigation advice
+    // consumer in engine/sensor-irrigation.ts reads it as quality, never noise.
     accuracy: clampUnit(1 - sensor.noiseMultiplier),
     drift: 0,
     active: true,

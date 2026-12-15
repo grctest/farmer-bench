@@ -45,6 +45,8 @@ You run a flock you can hold in your head and your hands: a ram, a mob of ewes, 
 | Predation control | Flock > Predation | Control type, siting | Installs a guard; permits, decay and risk apply |
 | Sell | Flock > Sell | Wool lot, lamb lot, cull ewe | Posts a quote after the sale gate |
 
+- Mob, paddock, dog and animal-group fields are pickers with head count and class beside the name ("North mob - 96 ewes"), and every quantity is a bounded whole-number control with a unit chip: head (1 to the mob size), drench dose (mL per head), paddock days (1 to the rest target), pasture cover (cm). Defaults are the suggested mob, the FEC-evidenced product and the next ready paddock; the procedure operator picker groups available and unavailable hands with the reason.
+
 ## Screens and panels
 
 - **Flock header:** ewes, lambs, ram, average condition, wool length, pasture days, predator risk, withdrawal chip, shearing chip.
@@ -63,6 +65,8 @@ You run a flock you can hold in your head and your hands: a ram, a mob of ewes, 
 - **After commitment:** journal in plain language ("Sheared 96 ewes; 384 kg wool lot created; heat relief active for 14 days"), inbox with a link to the flock, cash and inventory deltas.
 - **Warnings:** worm burden rising, resistance high, heat stress, shearing overdue, pasture below residual, predator sighting, lameness.
 - **Never hide:** a withdrawal or quarantine, the reason a wool lot was not created, or whether heat relief actually applied.
+- **In-dialog receipt:** a shearing, drench or sale dialog ends on a receipt stage - ewes shorn, kg of wool, lots created, withdrawal days, the cash line - with "Do another" or "View the lot", instead of closing to a toast.
+- **Deal visible before commitment:** the drench dialog shows the FEC count, the resistance cost, withdrawal days and cash before -> after; the sale ticket shows grade, fees and net in the same line order as the settled receipt.
 
 ## Progression and unlocks
 
@@ -95,6 +99,7 @@ You run a flock you can hold in your head and your hands: a ram, a mob of ewes, 
 - The pasture cover chart and the FEC history have text summaries and table toggles.
 - Reduced motion removes the shearing and count-up animations; the numbers are final.
 - 8th-grade copy; FEC, resistance, micron, residual, AU/ha and guardian dog are explained on first use.
+- At 360 px the Flock tabs stay one column, the mob cards stack and the pasture map has a list view so nothing scrolls sideways; tab and dialog controls are 44 px targets, and each tab is axe-clean (no serious/critical violations) with the withdrawal chip's accessible name reading the same words as its visible label.
 
 ## Player mental model and learnability
 
@@ -111,6 +116,8 @@ You run a flock you can hold in your head and your hands: a ram, a mob of ewes, 
 - **Heat relief is assumed after shearing** - prevention: the wool card shows whether heat relief is active or not measured; recovery: the flock condition and the journal line state the actual effect.
 - **Trust risk - the wool lot weight looks settled before sale** - prevention: the lot card marks weight as measured but price as an estimate; recovery: the sale ticket shows the settled grade and net.
 - **A guardian dog is assumed to be guarding the wrong mob** - prevention: the dog card names the herd it is assigned to; recovery: a one-click move with a preview.
+- **The Shear button is disabled with an invisible reason** - prevention: a greyed button reads "Already shorn this year - next clip day 210", not a tooltip; recovery: the Wool tab shows the last clip date and the annual gate.
+- **A missing FEC result is read as zero eggs** - prevention: with no FEC on file the drench dialog says "no egg count recorded - the resistance cost is unmeasured", never a 0 epg figure; recovery: the Health tab offers the FEC test first.
 
 ## Emotional experience and pacing
 
@@ -145,6 +152,11 @@ You run a flock you can hold in your head and your hands: a ram, a mob of ewes, 
 - [ ] A guardian dog is assigned to a specific mob and that assignment is visible.
 - [ ] A copper-bearing mineral is flagged as unsafe for sheep before it is fed.
 - [ ] Every sale outlet applies the same withdrawal, standstill and movement gate.
+- [ ] No raw tool name, JSON or lot/animal id appears on a player surface; mob, paddock and dog pickers show human names with head counts.
+- [ ] Every quantity (head, mL, cm, days) is bounded, unit-labelled and defaulted from the suggested mob, product or paddock; an absent FEC or heat-relief reading is shown as "not measured", never zero.
+- [ ] The drench and sale dialogs show current state (resistance meter, withdrawal days, gate) next to the choice and the full deal before commitment.
+- [ ] Each action ends in an in-dialog receipt, and the Flock screen is reachable at 360 px with no horizontal overflow and axe-clean.
+- [ ] A test names the behaviour: the annual shearing gate refusing a second clip, and the drench dialog showing FEC evidence, withdrawal and resistance cost.
 
 ## Core dependencies (out of scope)
 

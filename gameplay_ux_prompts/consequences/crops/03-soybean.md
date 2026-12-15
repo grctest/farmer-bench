@@ -46,6 +46,9 @@ Beans are the crop that pays you twice: a high-value oilseed this year and a nit
 | Sell crush / feed | Market > Sell | Lot, outlet | Settles at the commodity quote with discounts |
 | Dispose | Bin > Disposal | Lot, method | Removes an unsaleable lot with a posted liability |
 
+- **Control specifics:** combine speed is a slider bounded to the header's published band with the field's advisory speed as its default, labelled in mph, and the shatter estimate updates as it moves; the outlet field is a picker of eligible outlets with the food-grade gate written on each disabled row; the bin lot is chosen from a lot list, never typed.
+- **Bounds, units and defaults:** seed is a number bounded by stock (whole bushels, default acres x 140,000 seeds/ac); drying target moisture is bounded to the safe band with the current moisture as its default; every quantity carries its unit chip (seeds, bu, %, mph, lb/ac).
+
 ## Screens and panels
 
 - **Field header:** stage, GDD to 1,200, stand, pod count, moisture, N and weed pressure.
@@ -64,6 +67,8 @@ Beans are the crop that pays you twice: a high-value oilseed this year and a nit
 - **Warnings:** late window, frost or sprout risk, bloom spray near hives, low pod fill, wet bin, food-grade refusal.
 - **Never hide:** a voided N credit, a food-grade downgrade, a cracked lot or a partial recovery.
 - **Estimates:** drydown and projected shatter are estimates; the settled ticket is not.
+- **Deal before commitment:** the harvest and sale dialogs show one block before Confirm - the round cost, cash before → after, the shatter or grade estimate at the chosen setting, and the N credit at stake.
+- **In-dialog receipt:** confirming does not close into a toast; the dialog keeps a receipt with the lot, bushels or pounds, grade, moisture, the shatter line, the credit status (pending, posted or void) and a "Do another" action until dismissed.
 
 ## Progression and unlocks
 
@@ -93,6 +98,7 @@ Beans are the crop that pays you twice: a high-value oilseed this year and a nit
 - Numbers in bu/ac, lb/ac of N, %, ¢/bu and bushels, tabular; the credit is shown in lb/ac, not a vague bonus.
 - Reduced motion stops the pod-fill animation; sound is opt-in.
 - Plain copy for shatter, cracked seed, high-oleic and identity-preserved, with first-use tooltips.
+- **Mobile and a11y gates:** the field page, harvest card and sale gate hold at 360 px with no horizontal overflow; sliders, steppers and outlet rows keep 44 px targets; axe reports no serious or critical violations with the harvest dialog open; each control's accessible name matches its visible label ("Combine speed", "Outlet", "Target moisture").
 
 ## Player mental model and learnability
 
@@ -108,6 +114,8 @@ Beans are the crop that pays you twice: a high-value oilseed this year and a nit
 - **A wet lot is relabelled food grade** - prevention: the gate reads moisture, grade and identity together; recovery: every outlet refuses or discounts the same lot.
 - **Combine speed is hidden in a submenu** - prevention: the harvest card exposes the shatter trade-off; recovery: the ticket itemises the loss.
 - **Pollination looks binary** - prevention: the card shows exposure as a band, not a yes/no; recovery: the hive booking explains the change.
+- **The harvest dialog traps the player** - prevention: Escape closes it with a discard guard and focus returns to the harvest card; recovery: the draft is kept and the card offers "resume preview".
+- **A drydown estimate is read as the settled moisture** - prevention: the bin page styles it as an estimate with a dotted underline and shows the measured value on receipt; recovery: the receipt reconciles the estimate with the moisture and shrink actually charged.
 
 ## Emotional experience and pacing
 
@@ -138,6 +146,11 @@ Beans are the crop that pays you twice: a high-value oilseed this year and a nit
 - [ ] A bloom spray near hives shows the pollination hazard.
 - [ ] A food-grade lot cannot be relabelled after a moisture or grade failure.
 - [ ] The credit and the pathogen pressure survive the year boundary without double-posting.
+- [ ] Combine speed is a bounded, mph-labelled slider with a default, and its shatter estimate updates before Confirm.
+- [ ] The harvest dialog ends in a receipt that keeps the lot, grade, moisture, shatter line and credit status on screen.
+- [ ] A value the engine has not published (drydown, hive distance, an unposted credit) reads "not published" or "pending", never 0.
+- [ ] The field page, harvest dialog and sale gate have no horizontal overflow at 360 px and no serious or critical axe violations.
+- [ ] A dialog test names the trap: Escape from the harvest dialog returns focus to the harvest card with the draft intact.
 
 ## Core dependencies (out of scope)
 

@@ -41,6 +41,10 @@ Keep the farm's lights on. Watch the power draw, pay the bill, handle an outage 
 | Review usage | Utilities > Usage | Period | Usage chart and cost by activity |
 | Look for export | Utilities > "Sell power" | - | Honest empty state explaining there is no grid-export market |
 
+- **Outage form:** outage type is a select of the known kinds and the affected asset is a picker over the farm's powered assets, never typed ids; the report button reads "Report outage" and shows nothing is charged for reporting.
+- **Generator choice:** generators are listed by name with fuel level and cost per day on each row; an empty-fuel generator is disabled with "out of fuel - refuel first" written beneath it.
+- **Bounded quantities:** when electricity is bought, kWh is a whole-number field with a unit chip, min/max from the market and the cost updating live; the bill's rate and fixed fee are read-only engine figures.
+
 ## Screens and panels
 
 - **Utilities card:** power available badge (on / outage / partial), current draw, monthly cost and a generator status.
@@ -56,6 +60,8 @@ Keep the farm's lights on. Watch the power draw, pay the bill, handle an outage 
 - **After commitment:** journal lines ("Electricity bill: 4,200 kWh, -$504", "Outage reported on the irrigator: pump offline 2 days, -$X yield risk").
 - **Warnings:** "Irrigation is offline during this outage", "Generator fuel costs $X/day".
 - **Never hide:** that there is no export revenue, or the cost of an outage.
+- **In-dialog receipt:** starting the generator ends in a receipt - the seal, "Power restored", fuel spent as a money line and the daily cost - with "View utilities", so the outage work does not vanish into a badge flip.
+- **Deal visible before commitment:** before starting the generator, the dialog shows the daily fuel cost, the estimated wait for repair, the activities offline and cash after, so the choice between paying and waiting is legible.
 
 ## Progression and unlocks
 
@@ -84,6 +90,8 @@ Keep the farm's lights on. Watch the power draw, pay the bill, handle an outage 
 - The usage chart has a table and a summary sentence.
 - Costs show units and totals.
 - Reduced motion removes the outage pulse.
+- Keyboard: the Utilities card, the outage actions, the generator rows and the usage table are reachable in order; Escape closes the outage sheet and returns focus to the Utilities card.
+- At 360 px the usage chart collapses to its table and summary sentence with no horizontal overflow; the outage action buttons keep 44 px targets and the kWh/dollar figures use tabular numerals.
 
 ## Player mental model and learnability
 
@@ -99,6 +107,9 @@ Keep the farm's lights on. Watch the power draw, pay the bill, handle an outage 
 - **Ignoring an outage while irrigation is stopped** - prevention: the outage card names each offline activity and the accruing cost; recovery: "Start generator" or "Wait for repair" both stay on the card until cleared.
 - **Running the generator dry** - prevention: the generator row shows fuel level and daily cost; recovery: "Refuel" with the price before the outage worsens.
 - **Reading the electricity bill as income** - prevention: the bill is styled as an expense with a negative sign; recovery: the expense breakdown shows the line in place.
+- **A disabled generator with no visible reason** - prevention: an empty-fuel row says "out of fuel - refuel first" in text, not only in a tooltip; recovery: a "Refuel" button with the price sits on the same row.
+- **The outage cost read as zero while it accrues** - prevention: the outage card shows "cost so far" as a running figure, not a blank until cleared; recovery: the cleared summary reconciles the final cost to the running one.
+- **The no-export explainer read as a bug** - prevention: it is a designed card titled "Can I sell power?", never a disabled button; recovery: it links to solar/wind and biogas, which do earn.
 
 ## Emotional experience and pacing
 
@@ -129,6 +140,12 @@ Keep the farm's lights on. Watch the power draw, pay the bill, handle an outage 
 - [ ] No UI element implies the farm can sell power when it cannot.
 - [ ] The usage panel attributes cost to activities.
 - [ ] An outage leaves a clear trail of what was offline and for how long.
+- [ ] No outage id, asset id, tool name or JSON appears on the Utilities card, the outage sheet or the explainer; the asset is chosen from a picker.
+- [ ] The kWh field is bounded, unit-labelled and shows the cost live; the bill's rate, fee and total are labelled engine figures.
+- [ ] The generator start shows daily cost, offline activities and cash after before it is confirmed.
+- [ ] The generator start ends in an in-dialog receipt with the fuel line and "View utilities".
+- [ ] The no-export state is reached from a help card, never a disabled mystery button, and axe reports nothing serious on it.
+- [ ] The utilities flow is keyboard-complete, axe-clean and free of horizontal overflow at 360 px.
 
 ## Core dependencies (out of scope)
 

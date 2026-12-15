@@ -244,6 +244,29 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Perform one dormant-season pruning pass on a perennial block. Paid, annual and rejected outside the crop dormancy window.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          fieldId: { type: 'string' },
+          field_id: { type: 'string' },
+          dry_run: { type: 'boolean' },
+        },
+        allOf: [
+          {
+            anyOf: [
+              {
+                required: ['fieldId'],
+                properties: { fieldId: { type: 'string' } },
+              },
+              {
+                required: ['field_id'],
+                properties: { field_id: { type: 'string' } },
+              },
+            ],
+          },
+        ],
+      },
       invoke: (state, args) => {
         const fieldId = stringArgAny(asRecord(args), 'fieldId', 'field_id');
         const gated = perennialCapacityGate(state, 'prune');
@@ -340,6 +363,29 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Harvest a bearing orchard or vineyard block into a value-bearing fruit lot, recording one annual yield observation for biennial-bearing decisions. Rejected while juvenile, on the establishment day, or after this year’s harvest.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          fieldId: { type: 'string' },
+          field_id: { type: 'string' },
+          dry_run: { type: 'boolean' },
+        },
+        allOf: [
+          {
+            anyOf: [
+              {
+                required: ['fieldId'],
+                properties: { fieldId: { type: 'string' } },
+              },
+              {
+                required: ['field_id'],
+                properties: { field_id: { type: 'string' } },
+              },
+            ],
+          },
+        ],
+      },
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -400,6 +446,30 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Record one bounded annual advisory yield observation on a perennial block. Advisory only: it never changes biennial bearing and never consumes the year’s real harvest record. Duplicate-year and invalid scores are ignored.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          fieldId: { type: 'string' },
+          field_id: { type: 'string' },
+          yieldScore: { type: 'number' },
+          dry_run: { type: 'boolean' },
+        },
+        allOf: [
+          {
+            anyOf: [
+              {
+                required: ['fieldId'],
+                properties: { fieldId: { type: 'string' } },
+              },
+              {
+                required: ['field_id'],
+                properties: { field_id: { type: 'string' } },
+              },
+            ],
+          },
+        ],
+      },
       invoke: (state, args) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -440,6 +510,29 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Remove an established block, release its NAV-bearing structure and recover its current structure resale value as cash (no age adjustment). The only capital exit for an orchard investment.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          fieldId: { type: 'string' },
+          field_id: { type: 'string' },
+          dry_run: { type: 'boolean' },
+        },
+        allOf: [
+          {
+            anyOf: [
+              {
+                required: ['fieldId'],
+                properties: { fieldId: { type: 'string' } },
+              },
+              {
+                required: ['field_id'],
+                properties: { field_id: { type: 'string' } },
+              },
+            ],
+          },
+        ],
+      },
       invoke: (state, args) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');

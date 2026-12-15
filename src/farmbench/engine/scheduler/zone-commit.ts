@@ -1,17 +1,8 @@
 /**
- * Idempotent per-zone completion (work-order coverage, realism/03).
- *
- * Till/mulch/roll/weed/stone_pick/bale_straw mutate field-level scalars in
- * `crop-operations.ts` (per-zone cropping owner). C must not edit those functions, so
- * this module applies the C-owned proportional interim: each zone commits
- * `factor^(zoneAcres/orderAcres)` of the legacy whole-field multiplier, which
- * composes (multiplicatively, order-independently) to exactly the legacy
- * result at 100%. Plant/fertilize/spray/harvest/irrigate are D/E-gated: C
- * records coverage truth + the commit bit + the ZONE_COMPLETE event and
- * applies no agronomic effect.
- *
- * Idempotency: `commitZone` is checked first; re-committing a zone is a
- * strict no-op returning the identical state reference.
+ * Idempotent per-zone completion: a zone commits
+ * `factor^(zoneAcres/orderAcres)` of the legacy multiplier, composing
+ * order-independently to exactly the legacy result at 100%; gated ops record
+ * coverage but apply no agronomic effect. Re-commits return identical state.
  */
 import type { SimClock } from '../clock.ts';
 import type { FarmState } from '../state/types.ts';

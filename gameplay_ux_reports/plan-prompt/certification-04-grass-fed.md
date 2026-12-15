@@ -4,114 +4,121 @@
 
 ## Verdict
 
-Partially supported: the claim is now real end to end in the engine - grass-fed scopes grazed ruminant products, enrols on grazing or forage evidence, pays a non-prorated 10% at processor outlets and projects a bounded card with terms, eligibility, products, dated records and a pasture summary - but the paddock-map layer, persisted grazing-bout history, sale-preview premium line, grazing-record reminder and AI-cockpit evidence the prompt centres on are still absent.
+Partially supported - the Certification desk has a dedicated Grass-fed certification card that already shows the program terms, the eligibility line, the honest carryover warning, the dated grazing log, the pasture rotation table and the "not modelled" claim limits, but there is no paddock map link with grazing shading, no season summary of grazing days, no per-paddock "no grazing recorded" state, no grazing record form with derived days, and the premium is only reported inside a sale result.
 
 ## What the prompt asks for
 
-- Present grass-fed as a pasture-based livestock claim: enrolment gated on grazing and pasture state, grazing records that persist for audit, and a premium on eligible outlets.
-- Make the evidence concrete: paddocks, grazing days, stocking, rotation notes and the herd involved.
-- Show the premium where it is real and explain where it is not, disclosing honestly when a one-year transition makes it carryover-only.
-- Keep records, audit, suspension and the sale premium visible and recoverable.
-- Teach the stewardship link: better pasture records support the claim and the player's understanding of their rotation.
-- Guided Farm: a "Grass-fed claim" card in herd and pasture views, a grazing-record reminder, and a premium preview at the first livestock sale.
-- Manual: Records → Certifications → Grass fed row, pasture detail → Grazing log, certification/record tools in the More Tools index, and the livestock sale screen.
-- AI cockpit: the model's grazing checks, record calls, audit events and eligible-processor sales.
-- Failure stays non-destructive: not eligible, premium not active, missing record, ineligible outlet, audit suspension and duplicate application each name the next action.
+- Grass-fed as a pasture-based claim: enrolment gated on grazing and pasture state, grazing records that persist for audit, and a premium on eligible outlets.
+- Concrete pasture evidence: paddocks, grazing days, stocking, rotation notes and the herd involved.
+- The premium shown where it is real and explained where it is not, with honest disclosure when a one-year transition makes it carryover-only.
+- Records, audit, suspension and the sale premium visible and recoverable.
+- The stewardship link: better pasture records support the claim and the player's understanding of the rotation.
+- Guided Farm: a grass-fed card in herd and pasture views, a grazing-record reminder, a premium preview at the first livestock sale.
+- Manual: Records -> Certifications -> Grass fed row; pasture detail -> Grazing log; More Tools entries; the livestock sale screen.
+- AI cockpit: grazing checks, record calls, audit events and eligible-processor sales.
+- Farm-fed forms: pasture acres prefilled from the chosen pasture (whole, bounded), herd from a picker, paddock from the paddock list with map shading, dates bounded to the season with no end before start, and days grazed derived read-only - never a typed paddock id or day count.
+- In-dialog receipts: Apply ends with fee once, dated status, records still needed and the activation note; each grazing record names paddock, dates, days counted and the season total after it.
+- Sale preview prints base price, the grass-fed premium line and the outlet rule in one block, so an eligible and an ineligible outlet can be compared without selling; missing records name the paddock and date range needed.
+- An ineligible outlet shows an explicit no-premium reason, and an unlogged paddock reads "no grazing recorded", never 0 days.
 
 ## Current UX support
 
-Legend: yes = a dedicated, legible path in that mode; partial = raw data or a generic form exists; no = nothing player-facing.
-
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Grass-fed card with status and terms | partial | no | no | The card renders only inside the Certification desk (`certification-desk.tsx:564-826`, wired at `:850-853,1003-1011`); herd and pasture views never show it, and Manual has no desk at all |
-| Eligibility from pasture or grazing state | partial | partial | no | Eligibility line from the shared gate (`certification-desk.tsx:618-622`); gate is grazing herd, forage fields or forage crop stand, no covered acreage (`certifications.ts:476-494`); also listed via `eligibleCrops` (`certification.ts:421-425`) |
-| Covered ruminant products and outlet rule | partial | no | no | Product badges (`certification-desk.tsx:631-644`) from `product_ids` (`certifications.json:96`); processor-outlet withholding is engine-only (`certifications.ts:303-308`); no processor list on the card (`certification-desk.tsx:424-446`) |
-| Grazing-log rows with paddock, herd, days, evidence | partial | partial | no | Records table shows date, kind, herd, field only (`certification-desk.tsx:656-702`) from a 12-record slice (`observe-views.ts:1130,1176-1184`); filing is the generic `log_certification_record` tool (`certification.ts:257-281`) |
-| Season summary of grazing days | no | no | no | Summary counts records by kind, not grazing days per paddock (`certification-desk.tsx:694-700`); no grazing-bout history exists (`observe-views.ts:1212-1216`) |
-| Pasture board summary and link | yes | partial | no | Paddock table with rest, residual, rotation plus "Open pasture board" (`certification-desk.tsx:703-802`); full board in the Animals desk (`animals-desk.tsx:2178-2296,2489-2572`) from `PastureDeskView` (`protocol.ts:1513-1525`) |
-| Paddock map with grazing shading | no | no | no | `FarmBoard` draws fields, herds and buildings only (`farm-board.tsx:127-145,251,302`); no pasture layer or legend |
-| Apply with fee, records, audit and activation note | partial | partial | partial | Activation note and badges (`certification-desk.tsx:588-630`); generic wizard previews an existing program record, not catalog terms (`program-application-wizard.tsx:52,87-135`); fee/audit from `certifications.json:90-97` |
-| Premium line at livestock sale | no | no | no | Engine pays it (`registry-livestock-sales.ts:931-944,1242-1245`) and returns `certificationPremiumPct` (`:1626`), but no component in `src/_astro` reads it |
-| Outlet reason when premium is absent | no | no | no | Withheld sentence only as a generic notice (`certifications.ts:1186-1208`; notices tab `journal-panel.tsx:31,151`); milk alternates are the only non-processor path (`dairy-operations.ts:848-857`; `registry-livestock-sales.ts:925-940`) |
-| Audit and suspension panel | partial | partial | no | Audit section is field-driven from a selected record (`programs-desk.tsx:275-347`); expiry/reinstatement deadlines (`observe-alerts.ts:739-760`); no suspension banner on the card |
-| Duplicate application guard | no | partial | no | Engine returns `ALREADY_ENROLLED` with the application id (`certification.ts:121-134`); the desk neither disables Apply nor links to it |
-| AI evidence beside each call | no | no | partial | Trace shows tool names only (`decision-trace-panel.tsx:134-142`); no certification detail in the cockpit |
+| Grass-fed terms visible (10%, 1,200¢/ac, 1 record, 20% audit) | partial | partial | partial | catalog `certifications.json:84-104`; `GrassFedCard` `certification-desk.tsx:564-826`; view `observe-views.ts:1155-1250`; observation type `observe.ts:2594-2645` |
+| Enrolment gated on pasture or grazing state | partial | partial | no | eligibility line `certification-desk.tsx:618-622`; `certificationPracticeReady` `certifications.ts:476-494` |
+| Pasture evidence: paddocks, acres, herds, rotation | partial | yes | partial | pasture table `certification-desk.tsx:703-779`; grazing herds text `:780-790`; `PastureDeskView` from `desk-views` |
+| Dated grazing log persisted for audit | partial | partial | partial | grazing log table `certification-desk.tsx:656-702`; records slice `observe-views.ts:1200-1212` |
+| Season summary of grazing days | no | no | no | only a per-kind record count `certification-desk.tsx:694-700`; no days grazed anywhere |
+| Paddock map link with grazing shading | no | partial | no | `Open pasture board` button `certification-desk.tsx:793-802`; no map shading or filter link |
+| Per-paddock "no grazing recorded" state | no | no | no | paddock table shows rest/residual/rotation only `certification-desk.tsx:723-772` |
+| Grazing record form with derived days | no | partial | partial | `log_certification_record` (`tools/registry/certification.ts:257-390`); not curated; no form on the card |
+| Apply with fee and dated status | partial | partial | partial | curated action `action-catalog.ts:1125-1129`; fields `action-fields.ts:847-863`; wizard `program-application-wizard.tsx` |
+| Audit window, result, suspension and recovery | partial | partial | no | audit badge `certification-desk.tsx:602-604`; seeded schedule `tools/registry/certification.ts:40-75`; reinstatement deadline `observe-alerts.ts:760-765` |
+| Premium at eligible outlet with reason when absent | no | no | no | resolved at sale `certifications.ts:1050-1200`; processor gate `certifications.ts:290-300`; result only `logistics.ts:2091-2105` |
+| Honest activation note / carryover | partial | partial | no | `certification-desk.tsx:623-630`; `certifications.ts:214-230` |
+| Claim limits stated, not implied | yes | yes | partial | `notModelled` list `certification-desk.tsx:816-822`; notes authored `observe-views.ts:1237-1243` |
+| Record/apply receipts | no | no | no | receipt stage exists (`action-dialog.tsx:86-90`); no grazing receipt |
+| Guided card / reminder / sale preview | no | no | no | `suggestions.ts` has no grass-fed entry; no premium preview at sale |
+
+Legend: yes = a dedicated working surface; partial = a generic or read-only surface covers part of it; no = nothing in the dashboard presents it.
 
 ## Gaps
 
-- The card lives only in the Certification desk; the prompt asks for it in herd and pasture views, and the Animals desk shows welfare standing but never grass-fed (`animals-desk.tsx:2699-2716`).
-- No season log of grazing bouts exists to audit: a herd keeps its last graze day and a paddock its rest, residual and parasite state, as the projection itself states (`observe-views.ts:1212-1216`).
-- A grazing move cannot corroborate a record; herd evidence needs a dated husbandry procedure (`certifications.ts:538-561`), so the log is filled by hand with no link from the paddock row.
-- The premium is invisible at sale: the settlement multiplies the quote (`registry-livestock-sales.ts:1242-1245`) but no UI separates base price from the badge line, and the withheld reason is buried in the notices feed.
-- Processor-outlet withholding is only exercised for milk; cull-cow, lamb and wool sales pass `processorOutlet: true` unconditionally (`registry-livestock-sales.ts:925-940`), and the card lists no outlets at all.
-- No grazing-record reminder, no duplicate guard, no suspension/recovery banner on the card, and no map shading or text alternative.
-- The application wizard cannot teach an unenrolled program's terms because it reads existing program records (`program-application-wizard.tsx:52`).
+- No grazing-day accounting. The card counts records by kind (`certification-desk.tsx:694-700`) and the paddock table shows rest days and residual cover (`:723-772`), but no view adds up grazing days per paddock or per season, so the prompt's "season summary" and the derived-days field have nothing behind them.
+- The map is a dead-end button. `Open pasture board` switches to the Animals desk (`certification-desk.tsx:793-802`), but paddock selection does not filter the log and the map has no grazing-history shading tied to the certification records.
+- Raw ids on the player surface: the grazing log prints `record.herdId` and `record.fieldId` in monospace (`certification-desk.tsx:688-689`), and the products list prints raw `product_ids` (`:631-643`).
+- A paddock with no record is indistinguishable from a well-rested one: the table prints rest days only, never "no grazing recorded", so silence reads as zero.
+- The record form does not exist on the card. `log_certification_record` (`tools/registry/certification.ts:257-390`) requires a field or herd id, kind, day and year index, and it is not in the curated catalog; a student must find it in All tools and type ids for a claim that is supposed to be fed by pasture work.
+- The premium never appears before a sale. It is resolved inside the sale (`certifications.ts:1050-1200`) and reported in the result (`logistics.ts:2091-2105`), so the player cannot compare an eligible outlet with an ineligible one, and a missing premium line has no reason.
+- No audit experience beyond a percentage badge (`certification-desk.tsx:602-604`), even though the seeded schedule is already computable (`tools/registry/certification.ts:40-75`).
+- No Guided card, reminder or first-sale premium preview; the entire claim lives one desk deep with no discovery path.
 
 ## Proposed UX
 
-- **Grass-fed card** stays the hub but is promoted into the Animals → Pasture section beside the rotation board, with the desk card as the detailed view: status, `10% premium · $12/acre · 1 record/yr · 20% audit`, activation sentence, eligibility line, product chips and the covered outlet list.
-- **Primary flow:** a grazing move on the rotation board ends with a prompt "File grass-fed record for H-001 on P-2, day 132?"; confirming opens a prefilled record form (herd, paddock, date, kind `grazing`, evidence note), the dated procedure is written to the herd, the record is filed, and the card's records counter and season tally update in one beat.
-- **Grazing log** becomes a real season table: date, paddock, herd, days, residual, evidence chip, and a missing chip when a move has no record; a footer tallies grazing days per paddock against the paddock map's shading values.
-- **Pasture map** gains a grazing-history layer keyed to days grazed per paddock, a four-step legend, and a text list carrying the same numbers; selecting a paddock filters the log and the board.
-- **Application dialog:** choosing Grass-fed shows catalog terms before any record exists - fee times acres, record obligation, audit chance, the activation sentence and the covered products - then the state gate's pass/fail line (`certifications.ts:476-494`).
-- **Sale preview:** on the livestock sale screen, show base quote, `Grass-fed +10%` only when the certification resolves, the outlet line ("processor outlet: premium pays" / "donation: no premium"), and the proration basis sentence (`certifications.ts:1099-1103`).
-- **Duplicate handling:** when a status exists the Apply button is disabled and replaced by "View existing application CERT-G" linking to the record.
-- **Audit panel:** window, chance, last result, suspension state and recovery list on the card itself, not only under a selected record.
-- **AI cockpit:** each certification tool call expands to its arguments and result fields (program, product, premiumPct, withheld reason) instead of a tool name alone.
+- **Grass-fed card** with a header row: badge, eligibility chip, `10% premium`, `1,200¢/acre`, records `n of expected`, audit chance and the activation note; one primary action (`Apply` / `Log grazing` / `View audit`).
+- **Grazing log as a real table**: paddock name, herd name, start and end dates, derived days, evidence chip, `complete/missing`; the season summary line reads `Season grazing: 42 days · North 18 · Creek 24`, with the same rows as a text list under the map.
+- **Pasture map link with shading**: selecting a paddock on the pasture board filters the log; the map legend names the same paddocks and days as the table, and the map is never required because the list carries everything.
+- **Per-paddock state**: a paddock with no grazing record reads `no grazing recorded` with an `Add` link pre-filled with that paddock, never `0 days`.
+- **Grazing record form**: paddock from the paddock list (with map shading shown), herd from a picker, start and end dates bounded to the season with no end before start, days derived read-only, evidence required; Add disabled until evidence exists.
+- **Application dialog**: pasture acres prefilled from the chosen pasture (whole number, 1 to its total), herd picker, `1,200¢/acre x N = total¢`, records required, audit chance and the activation sentence.
+- **Sale preview block**: `Base price · Grass-fed premium 10% · Outlet rule` in one block for the selected outlet; an ineligible outlet prints `No grass-fed premium - this outlet does not accept the claim` with a link to eligible outlets and to the missing paddock/date range.
+- **Primary flow:** open the herd or pasture -> read the card and the season summary -> apply with the fee total -> log grazing records through the season -> open the audit panel -> compare outlets at sale -> sell with the premium as its own line.
 
 ## Data and server needs
 
-- `TurnContext.grazingLog[]`: paddockId, herdId, startDay, endDay, days, residualCm, evidenceRecordId, complete - the persisted history the engine does not keep today.
-- Sale-result plumbing for `certificationPremiumPct`, `prorationBasis`, `premiumWithheldReason`, `processorOutlet` and the outlet name, already computed (`certifications.ts:1022-1035,1216-1226`) but unread by the client.
-- `grassFedCertification.processorOutlets[]` mirroring the welfare projection (`observe-views.ts:1113-1116`), plus per-product coverage so wool and lamb can state their outlet.
-- A per-application suspension/audit slice (`status`, `suspendedUntilDay`, `lastAuditPassed`) beside the existing expiry deadlines (`observe-alerts.ts:739-760`).
-- Duplicate state on the action view (`existingApplicationId`) so the desk can disable Apply without parsing the error.
-- Keep the audit seed and RNG state private; publish chance, window and past results only.
+- Project grazing days per paddock and per season from the certification records plus herd movements (`observe-views.ts:1200-1212`); the engine already keeps a herd's last graze day and a paddock's rest and residual, so the summary must be labelled as derived from records, not from a full bout log (the `notModelled` note says bouts are not kept, `observe-views.ts:1239-1241`).
+- Expose paddock ids with human names and map geometry through `PastureDeskView` so the log rows and the map shading share one key.
+- Curate `log_certification_record` with a paddock/herd picker, season-bounded dates and an evidence prefill (`tools/registry/certification.ts:257-390`).
+- Pre-sale outlet eligibility and withheld reason from `resolveCertificationSale` (`certifications.ts:1050-1200`), including the processor-outlet gate.
+- Surface the seeded audit schedule and next audit day (`tools/registry/certification.ts:460-472`).
+- Type the `credentials` slice (`protocol.ts:1410`) and add `startedAt`, `certifiedAt`, `daysRemaining`.
+- Human names for covered products from the product catalog instead of raw `product_ids` (`observe-views.ts:1226-1228`).
 
 ## Accessibility
 
-- Paddock selection is a searchable list as well as a map; the map layer has a text alternative listing paddock, days grazed and rest.
-- The grazing log is a real table with column headers, tabular dates and a caption; record rows are keyboard-reachable and the filing prompt is an `aria-live` status.
-- Units are always present: `ac`, `cm`, `kg/ha`, `%`, `¢/acre`, `head`.
-- Eligibility and audit states are text ("grazing herd: yes · pasture: 12 ac"), never colour alone.
-- The sale preview line is read as text in the ticket, not implied by a larger number.
-- Reduced motion disables map shading transitions and the record-row highlight (`juice-theory.md` §15); sound stays off with a visual twin for every beat.
+- The grazing log is a table with headers and tabular dates; each row is tabbable and Enter opens the record form.
+- Every map selection is mirrored in the paddock list, so the map is never required; the map's accessible description lists the same paddocks and grazing days as the log.
+- The premium, fee and acres carry `%`, `¢` and `ac` units in tabular figures; the premium line reads "Grass-fed premium, X percent" in both preview and ticket.
+- Audit and grazing deadlines are announced in the event rail and remain reviewable.
+- At 360 px the log columns collapse to a stacked row (paddock, dates, days, evidence chip) with no horizontal overflow; Add and Apply stay 44 px targets; reduced motion disables map transitions.
+- The record form groups fields with labels, keeps input on error, and Escape closes it with typed values preserved as a draft.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows cattle graze pasture and that a premium is a higher price at some buyers.
-- **Likely misconception:** grass-fed is a label you buy. The card must keep saying the claim is about grazing evidence, which the gate and the activation note now enforce (`certifications.ts:220-222,476-494`).
-- **First success:** after one grazing move, file the prefilled record and watch the card move from "0/1 records" to "1/1 · complete" with the season tally at 1.
-- **Teaching order:** see the herd on pasture → read eligibility → apply and pay → file records across the season → meet the audit → collect the premium at a processor sale.
-- **Safe practice:** it appears with the first grazing herd, the pasture board is read-only before a move, and the first season is for building the log, not chasing the premium.
+- **Likely misconception:** grass-fed is a label you buy. It is a claim about how the animals were raised, so the card is gated on grazing and pasture state and fed by grazing records - the eligibility line and the record table must carry that story.
+- **First success:** log one grazing record with paddock, herd, dates and evidence, and see the audit-readiness count update.
+- **Teaching order:** pasture state and eligibility, application and fee, grazing records across the season, the audit, then the premium at sale.
+- **Safe practice:** it appears with the first grazing herd, and the first season is about building the log: the season summary and the map shading reward the habit before any premium exists.
 
 ## Usability risks
 
-- **Assuming the badge pays on grain** - prevention: product chips and the "livestock products only" line on the card; recovery: the sale preview shows no badge line on a grain ticket.
-- **Assuming the premium applies at any buyer** - prevention: processor-outlet line in the sale preview; recovery: the withheld notice names the reason and the outlet.
-- **Missing a grazing record** - prevention: a prompt after each move and a missing-chip in the log; recovery: the sale ticket names the paddock and date range needed.
-- **Trust risk: confusing the base quote with the premium** - prevention: separate lines and the proration-basis sentence; recovery: the ticket shows the applied percentage and the multiplier used.
+- **Missing a grazing record** - prevention: a season summary of grazing days and a complete/missing chip per row; recovery: the sale blocks the premium and names the paddock and date range needed.
+- **Assuming an in-year payoff** - prevention: the application dialog gives the honest activation date; recovery: the premium line is shown only when it actually applies.
+- **Confusing base price with premium** - prevention: the sale preview separates the two lines; recovery: the outlet rule note explains any absence.
+- **Duplicate application** - prevention: Apply is disabled once status exists; recovery: the refusal links to the existing status with no second charge.
+- **An unlogged paddock reads as zero days grazed** - prevention: the paddock row says "no grazing recorded", never 0; recovery: the row links to Add with the paddock prefilled.
+- **A missing premium line reads as no premium** - prevention: an ineligible outlet shows "No grass-fed premium - this outlet does not accept the claim"; recovery: the note lists eligible outlets and any missing records.
 
 ## Emotional experience and pacing
 
-- **Before:** ownership of a pasture and a herd, and curiosity about what the label is worth.
-- **During:** the season-long habit of logging rotations, carried by the pasture board the player already uses.
-- **After:** a claim earned by evidence, not asserted - the card's records-complete state is the proof.
-- **Peak and ending:** the audit-ready moment is the peak; the first eligible sale with a separate premium line is the ending. Remove tedium by filing from the move, not from a tool index.
+- **Before:** ownership of a pasture and a herd.
+- **During:** the season-long habit of logging rotations, rewarded by map shading and a growing season total.
+- **After:** a claim that is earned by evidence, not asserted.
+- **Peak and ending:** the audit-ready moment is the peak; the first eligible sale with a separate premium line is the ending. Remove tedium - logging must connect to the paddock map the player already uses.
 
 ## Juice and feedback moments
 
-- **Grazing record filed** (level 2): the log row rises in, the paddock's days-grazed shading extends, and the records counter settles; reduced motion: row and final numbers only; sound: none.
-- **Season tally** (level 2): grazing days accumulate per paddock into the season total with tabular figures; reduced motion: static table; sound: none.
-- **Premium sale** (level 2): the tiered ticket reveals `Grass-fed +10%` under the base line and the net settles exactly; reduced motion: final figures; sound: none.
-- **Eligibility flips to ready** (level 1): the eligibility line changes text and icon; reduced motion: same text change; sound: none.
+- **Grazing record logged** (level 1): the paddock shading on the map extends by the days grazed and the season total ticks up; reduced motion: the log row updates only; sound: none.
+- **Season summary** (level 2): grazing days tally per paddock into a season total that settles on the exact figure; reduced motion: the data table updates; sound: none.
+- **Premium sale** (level 2): the premium line slides in under the base price and settles; reduced motion: final figures; sound: none.
 
 ## Open questions
 
-- Is a paddock map with days-grazed shading enough motivation to keep a grazing log all season, or does the audit risk need to be visible daily?
-- Do students distinguish grass-fed (pasture evidence) from welfare (animal-treatment evidence) when both cards sit in the same desk?
-- Should the log be auto-filled from the player's own pasture moves once grazing-bout history exists?
+- Is a paddock map enough motivation to keep a grazing log all season?
+- Do students understand the difference between grass-fed and welfare certification when both cards live in the same desk?
+- Should the log be partially auto-filled from the player's own pasture moves, and how would the UI mark a derived record as evidence?
 
 ## Acceptance criteria
 
@@ -119,31 +126,17 @@ Legend: yes = a dedicated, legible path in that mode; partial = raw data or a ge
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] A student understands that grass-fed is about pasture and grazing evidence, not just a label.
-- [ ] Grazing records can be logged with evidence and appear in a season summary.
-- [ ] The premium appears only on eligible outlets with complete records, as a separate sale line.
-- [ ] Activation timing is honest when the transition cannot finish this season.
-- [ ] Audit and suspension are persistent and recoverable from the card.
-- [ ] Duplicate applications never charge twice and link to the existing status.
+- [ ] Grazing records can be logged with evidence and are visible in a season summary.
+- [ ] The premium appears only on eligible outlets with complete records, and activation timing is honest.
+- [ ] Audit and suspension are persistent and recoverable.
+- [ ] The sale preview separates base price, premium line and outlet rule.
+- [ ] Duplicate applications never charge twice.
+- [ ] Pasture acres and paddock are picked from farm data, bounded and unit-labelled; grazing days are derived from dates, not typed.
+- [ ] An unlogged paddock reads "no grazing recorded", not 0 days.
+- [ ] Apply and each grazing record end in an in-dialog receipt showing the season total and what is still missing.
+- [ ] At 360 px the grazing log and paddock list do not overflow horizontally, and axe is clean with the record form open.
 
 ## Core dependencies (out of scope)
 
-- Per-animal diet and forage share, persisted grazing-bout history, and a grazing move corroborating a certification record are engine record rules (`observe-views.ts:1212-1216`; `certifications.ts:538-561`).
-- Live-head auction and cull premium parity is not implemented; cull-cow, lamb and wool sales do not exercise the outlet rule today (`registry-livestock-sales.ts:925-940`).
-- Transition-year accounting, premium settlement and audit seeding stay core-owned; the UI displays them honestly (`certifications.ts:1043-1226`).
-
-## Progress (2026-12-13)
-
-
-- **Ledger:** Partially supported · open (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
-  - certification/program matching
-- **Still open** (this report's own Gaps):
-  - The card lives only in the Certification desk; the prompt asks for it in herd and pasture views, and the Animals desk shows welfare standing but never grass-fed (`animals-desk.tsx:2699-2716`). - _core-blocked_ (partial plan: Needs core work - livestock certification mapping and NPC market design)
-  - No season log of grazing bouts exists to audit: a herd keeps its last graze day and a paddock its rest, residual and parasite state, as the projection itself states (`observe-views.ts:1212-1216`). - still open
-  - A grazing move cannot corroborate a record; herd evidence needs a dated husbandry procedure (`certifications.ts:538-561`), so the log is filled by hand with no link from the paddock row. - _likely addressed - verify_ (wave: "certification/program matching")
-  - The premium is invisible at sale: the settlement multiplies the quote (`registry-livestock-sales.ts:1242-1245`) but no UI separates base price from the badge line, and the withheld reason is buried in the notices feed. - still open
-  - Processor-outlet withholding is only exercised for milk; cull-cow, lamb and wool sales pass `processorOutlet: true` unconditionally (`registry-livestock-sales.ts:925-940`), and the card lists no outlets at all. - still open
-  - No grazing-record reminder, no duplicate guard, no suspension/recovery banner on the card, and no map shading or text alternative. - still open
-  - The application wizard cannot teach an unenrolled program's terms because it reads existing program records (`program-application-wizard.tsx:52`). - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
-- **Ledger/partial-plan mismatch (human decision):** `LEDGER.json` says Partially supported · open, while the partial plan lists this report under Needs core work (livestock certification mapping). Treat the core blocker as real until the ledger is regenerated.
+- Transition-year accounting, grazing eligibility and premium settlement are core-owned (`certifications.ts:189-210`, `:1050-1200`); the UI displays them honestly.
+- Pasture and grazing state come from the engine's land and livestock systems (`observe-views.ts:1155-1250`); the UI reads the existing pasture view rather than inventing one.

@@ -4,152 +4,149 @@
 
 ## Verdict
 
-Partially supported - the scraper surfaces only as a generic automation record in Office > Equipment, where condition, rule, kW and upkeep render as text lines, while the 0.6 manure multiplier, the pen cleanliness trend, the nightly ran/did-not-run log and any attribution of the manure relief to the machine have no UI at all.
+Partially supported - the scraper is a real automation asset (4,000,000¢ capital, 240,000¢ annual maintenance, 2 kW, 1 h saved, 0.25 h kept, 60-head gate) and the Equipment desk renders its condition gauge with the 10% service marker, power badge, rule state, labour split and service/sell verbs beside a nightly log and power panel; but the pen it cleans and the manure it removes are nowhere on screen, no surface attributes a manure delta to it, and a night where it removed nothing is logged as an execution rather than "no change".
 
 ## What the prompt asks for
 
-- A Machinery card in Holdings plus an Automation entry for the scraper, with a pen "Cleanliness" line and a manure-stream delta attributed to the machine.
-- The concrete effect made honest: the pen is scraped and roughly 40% less manure accumulates in the herd stream - a reduced trend, never an empty pen.
-- The upkeep loop: 2 kW draw, night-by-night condition wear, a 240,000¢ service, and a worn scraper that quietly stops.
-- The binding rule made visible: `overnight_work_continuation` must be bound or nothing runs.
-- The labour trade: 1 h/day saved and 0.25 h/day still required, shown beside the manure-handling relief.
-- Honest nightly reporting: "ran - manure build-up reduced" or "did not run: no power / no rule", with a no-op night reported as "no change", never "applied".
-- Purchase, bind, service, sell and manual-clean verbs, each with a preview and a confirmation; the 60-head gate and the asset cap enforced.
+- A Machinery card in Holdings, an Automation entry, a pen "Cleanliness" line, and a manure-stream delta in the Holdings card.
+- The effect stated honestly: the pen is scraped and roughly 40% less manure accumulates in the herd stream - a reduced trend, never an empty pen.
+- The upkeep loop taught: 2 kW, night-by-night condition wear, 240,000¢ service, and a worn scraper that quietly stops.
+- The binding rule made visible: `overnight_work_continuation` must be bound, or nothing runs.
+- The trade shown: 1 h/day saved, 0.25 h/day still required, plus the manure-handling relief.
+- A nightly log that says "ran - manure build-up reduced" or "did not run: no power / no rule", and reports a no-op night as such.
+- Buy, bind, service, sell and manual-clean verbs with preview and confirmation, plus the 60-head minimum and the asset cap.
 - Warnings that persist until resolved: scale not met, no rule, no power, worn out, cap reached.
 - A Power card showing the 2 kW draw against supply.
 - An empty state naming the cost, the head requirement and what the scraper does.
-- AI cockpit visibility of the model's scraper decision, its rule binding and the nightly manure delta.
-- Keyboard access, condition and power as text + bar + icon, tabular manure figures with units, reduced motion.
+- In-dialog receipts for Buy, Service and Sell, and the deal visible before commitment ("capital X¢ + 2 kW of Y kW supply - cuts manure build-up ~40%").
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Machinery card in Holdings | no | no | no | `holdings-card.tsx:274-325` lists animals, equipment, workers, buildings and inventory only |
-| Automation card for the scraper | partial | partial | partial | `equipment-desk.tsx:1334-1396`; `automationChoices` filters records by kind (`automation-plan.ts:168-191`) |
-| Condition bar with 10% marker | partial | partial | no | `automationPlan` prints condition as one text line (`automation-plan.ts:231-233`); no bar, no marker |
-| Rule chip and unbound state | partial | partial | partial | `automation-plan.ts:59,201-203`; chip rendered at `equipment-desk.tsx:1377-1381` |
-| 2 kW power chip | partial | partial | no | `automation-plan.ts:220-222`; asset table at `power-panel.tsx:79-110` |
-| Buy with cost/power preview | partial | partial | partial | `buy_automation` (`operations.ts:673-716`) returns only `costCents` (`operations.ts:691-696`) |
-| Bind `overnight_work_continuation` | partial | partial | partial | `set_automation` (`operations.ts:387-522`); the "rule drawer" is a read-only field list (`equipment-desk.tsx:1405-1435`) |
-| Service with fee confirm | partial | partial | partial | `service_automation` (`operations.ts:746-774`); fee appears only when a record carries it (`automation-plan.ts:281-306`) |
-| Sell asset and NAV update | partial | partial | partial | `sell_automation` (`operations.ts:721-741`); no asset action row anywhere |
-| Pen cleanliness line | no | no | no | herd tiles carry health, heat, bedding and withdrawal only (`view-model.ts:42-60,148-225`) |
-| Manure-stream delta on the card | no | no | no | no scraper or clean verb in `manure-desk.tsx:17-22`; no manure tile |
-| Nightly ran / did-not-run log | no | no | no | `lastAutomationNight` stored at `automation.ts:57-61,814`; returned only by `get_power_status` (`operations.ts:929-930`) |
-| Honest no-op labelling | no | no | no | nothing in the UI reads an execution's `applied`/`reason` (`automation.ts:73-80`) |
-| Crew labour saved / required | no | no | no | `workforce-panel.tsx` lists workers; `crew-plan.ts:573-585` is wage rates only |
-| Power card and outage report | partial | partial | partial | `power-panel.tsx:112-285`; `report_grid_outage` (`operations.ts:831-872`) |
-| AI scraper decision visibility | no | no | no | `RunDetail.tsx:607-620` lists tool names only |
+| Scraper card with condition + 10% marker, 2 kW chip, rule chip, last run | partial | partial | no | asset card `equipment-desk.tsx:2175-2272`; gauge `:2204-2215`; power badge `:2195-2197`; last run `:2229-2234` |
+| Rule shown in player words ("Night work · pen H-2") | partial | partial | no | raw kind badge `equipment-desk.tsx:2183-2186`; plain summary one layer down `:2332-2334`, `automation-plan.ts:718-719`; target id `:2219` |
+| Bind rule action with picker | partial | partial | no | `equipment-desk.tsx:2105-2130`, `:2293-2330`; generic `set_automation` `operations.ts:388-520` |
+| Manure reduction visible and attributed | no | no | no | no pen line in the desk; herd `manureKg` is not projected (`observe-views.ts:4107-4200`, `protocol.ts:3426-3458`) |
+| The 40% / engine multiplier stated honestly | no | no | no | engine only `automation-effects.ts:338-365` |
+| 2 kW against supply | partial | partial | no | badge `equipment-desk.tsx:2195-2197`; fleet load `:2143-2153`; `power-panel.tsx:158-247` |
+| Condition wear and service with fee | partial | partial | no | `equipment-desk.tsx:2198-2215`, `:2241-2255`; prorated repair `automation-assets.ts:533-590` |
+| Nightly ran / not run with reason | partial | partial | partial | notices `automation-plan.ts:374-418` at `equipment-desk.tsx:2413-2478`; day recap `day-recap-dialog.tsx:91-140` |
+| A no-op night reported as no change | no | no | no | silent effect `automation-effects.ts:347-348`; raw reason `asset_executed:auto_scraper` `automation.ts:761-766` |
+| Labour saved / still required | partial | partial | no | fleet header `equipment-desk.tsx:2154-2159`; card `:2221-2227`; absent from the crew panel |
+| 60-head gate and cap visible before buying | no | no | no | refusal data only `operations.ts:700-730`; cap header only once an asset exists `equipment-desk.tsx:2136-2141` |
+| Buy verb with preview and confirmation | no | partial | no | no catalog entry in `action-catalog.ts`; generic tool index over `buy_automation` `operations.ts:674-735` |
+| Sell verb with resale and rule unbind | partial | partial | no | Sell button `equipment-desk.tsx:2257-2268`; `sell_automation` `operations.ts:736-786` |
+| Manual pen-cleaning fallback beside the machine | partial | partial | no | `clean-feedlot-pen` `action-catalog.ts:145-152`; pen chore `species-husbandry.ts:680-685`; routine `routine-husbandry.ts:93-101` |
+| Warnings persist until resolved | partial | partial | no | destructive badges `equipment-desk.tsx:2188`, `:2198-2202` |
+| Empty state with cost, head requirement and effect | no | no | no | generic text `equipment-desk.tsx:2009-2012` |
+| AI decision, rule binding and manure delta | no | no | no | trace names tools only `decision-trace-panel.tsx:70-90,135` |
 
 Legend: yes = a dedicated working surface; partial = a generic or read-only surface covers part of it; no = nothing in the dashboard presents it.
 
 ## Gaps
 
-- `TurnContext` has no automation or power block (`protocol.ts:1191-1219`). The scraper reaches the UI only as an `EntityRecordView` from `collectEntityRecords` (`records.ts:178-231`), so the card cannot show last run, bound rule, avoided manure or a service deadline unless those keys happen to be scalar record fields.
-- `HoldingsCard` has no Machinery section (`holdings-card.tsx:274-325`), so the prompt's "Machinery card in Holdings" has no home; automation lives one level deeper in Office > Equipment (`office-dialog.tsx:91-96`, `equipment-desk.tsx:1334`).
-- `automationPlan` is a field-name regex over whatever the record carries (`automation-plan.ts:39-57,193-237`). It has no scraper vocabulary, no 10% marker, no trend and no attribution.
-- `FarmBoard` herd tiles drop manure entirely (`view-model.ts:148-225` keeps head, health, feed, water, bedding, heat, welfare, calving, product units and withdrawal), and no pen cleanliness line exists on any screen.
-- The nightly execution log exists in engine state (`automation.ts:57-61,814-818`) but is exposed only through `get_power_status` `lastNightExecutions` (`operations.ts:929-930`); `JournalPanel` records only the player's own submitted turns (`GameScreen.tsx:470-507`).
-- `ManureDesk`'s tool filter excludes scraper and clean verbs (`manure-desk.tsx:17-22`), so the manual pen-cleaning fallback is not discoverable.
-- `WorkforcePanel` has no automation labour line, so "1 h saved / 0.25 h needed" appears nowhere (`workforce-panel.tsx`, `crew-plan.ts:573-585`).
-- `ActionDialog`'s Review step shows only what the server returns in `PreviewResult.details` (`action-dialog.tsx:249-357`), and `buy_automation` returns only `costCents` (`operations.ts:691-696`) - no power, cap or gate.
+- The pen does not exist as a UI entity. The Manure desk lists lagoons, pits, stockpiles and application records (`manure-desk.tsx:1159-1200`, `:650-710`) but no per-herd manure stock, and the herd projection drops `manureKg` (`observe-views.ts:4107-4200`, `HerdView` `protocol.ts:3426-3458`), so no "Cleanliness" line can be truthful yet.
+- The effect wording is absent and the prompt's wording is imprecise: the engine multiplies the herd's standing manure by 0.6 (`automation-effects.ts:355`), removing 40% of what is there per run, not 40% of the accumulation rate. Copy must be engine-authored and the pen line must show a reduced trend, never an empty pen.
+- Nothing attributes a manure delta to the machine: the notice is the generic "Automatic scraper removed accumulated manure" (`automation-effects.ts:362`) with no herd and no kilograms, and `automationLogEntries` passes it through unchanged (`automation-plan.ts:379-418`).
+- A no-op night is misreported. With no manure the effect returns no notes (`automation-effects.ts:347-348`), `didWork` is false so no wear is charged (`automation.ts:188-226`), yet the execution row records `applied:false, reason:'asset_executed:auto_scraper'` (`automation.ts:761-766`) and the day recap prints that raw reason (`day-recap-dialog.tsx:127-130`); the Nightly farm log, which reads notices only, is silent (`equipment-desk.tsx:2417-2421`).
+- The rule is shown as a raw engine id: `Rule: overnight_work_continuation` (`equipment-desk.tsx:2183-2186`) and the catalogue prints the kind (`:2303`); the plain sentence lives one layer down (`:2332-2334`).
+- The last-run join misses rule-path nights: the card matches `ruleId === "asset:<id>"` (`observe-views.ts:2748-2751`) while the rule loop records the rule id (`automation.ts:542-743`), so a successful night can read "Last run: Not published" (`equipment-desk.tsx:2229-2234`).
+- The buy decision has no player entry: no automation verb exists in `action-catalog.ts`, so `buy_automation` appears only through the tool index with a generated form; the 60-head gate, cap and 2 kW check appear only after a refusal (`operations.ts:700-730`), and the manure relief is never previewed.
+- There is no scraper empty state or tutorial beat: the generic "No automation, controller or transfer records reported." (`equipment-desk.tsx:2009-2012`) is all, and `tutorial.ts`, `hints.ts` and `suggestions.ts` never mention scraping or manure overflow.
+- Two different money facts share one word. The Service button shows the condition-prorated repair (`equipment-desk.tsx:2251-2255`, `automation-assets.ts:533-590`) while the 240,000¢ annual maintenance is charged at the year boundary and never appears on the card.
+- The crew panel does not carry the labour trade: 1 h saved / 0.25 h kept live only in the automation header (`equipment-desk.tsx:2154-2159`) and card (`:2221-2227`), not on the People desk.
+- Scale and cap warnings are not persistent: the cap reads only when an asset exists (`equipment-desk.tsx:2136-2141`) and the 60-head refusal is a transient dialog result.
+- The manual fallback is not beside the machine: pen cleaning is a species chore in the Animals desk (`animals-desk.tsx:1579-1650`, `species-husbandry.ts:680-685`), its next step prints the raw string `manage_livestock action=pen_cleaning` (`animals-desk.tsx:1625-1627`), and the Equipment card never links to it.
+- The power card never names the scraper: `PowerPanel` lists total load and paused assets (`power-panel.tsx:182-247`), and the 2 kW attribution stays on the asset card alone.
 
 ## Proposed UX
 
-- **Scraper card (Office > Equipment > Automation, later Holdings > Machinery):** the asset id, a condition bar with a 10% service marker, a `2 kW` chip, a rule chip (`Overnight continuation` bound / `No rule - idle`), the bound pen or herd, "Last run: day N - reduced manure by X kg", and "1 h/day saved · 0.25 h/day still needed".
-- **Pen cleanliness strip:** on the herd/pen detail, one row per pen: current manure kg, a 14-night sparkline with the scraper-on line and a dotted "without scraper" comparison line, and the caption "Scraper removes about 40% of daily build-up; the rest still accrues." Never render an empty pen.
-- **Nightly farm log:** a "Last night" card with one line per asset execution: `Auto scraper - ran, manure reduced (pen A: -12.4 kg)` or `did not run - no rule bound (bind rule)`. A no-change night reads `ran - no change (pen already clean)`, never "applied".
-- **Purchase dialog:** capital, annual upkeep, 2 kW, current head vs the 60-head minimum, cap `n/20`, and "Expected: about 40% less manure in the pen each night - not zero."
-- **Rule drawer:** a real editor - rule picker, target pen picker, "what this rule does" explainer, and an "Unbound" state with a primary "Bind rule" action.
-- **Service / sell dialogs:** condition, fee and "Service to 100%" confirm; resale proceeds and "Removes from NAV".
-- **Empty state:** "No scraper yet. Pens fill with manure each day; a scraper costs 4,000,000¢ and cuts that build-up by about 40%. Needs 60+ head."
-- **Primary flow:** Holdings > Machinery > Automation -> empty card -> Buy (preview: cost, kW, 60-head check) -> Bind `overnight_work_continuation` to the pen -> next morning the log posts the delta and the pen strip flattens -> service alert at 10% -> service -> worn-out night explains itself and offers the manual clean.
+- **Scraper card** at the top of the Equipment automation card: "Auto scraper · pen H-2", condition gauge with the 10% marker, a `2 kW of 20 kW backup` chip, a rule chip reading "Night work · bound" or "No rule - idle", and one verdict line: "Last night: ran · manure removed" or "did not run - no power".
+- **Pen cleanliness strip** on the same card: the bound pen's manure stock as a gauge with a trend arrow, an on/off comparison ("with scraper ↓ · without it ↑"), and the sentence "Each run removes about 40% of the manure in the pen; it does not empty it." Every figure is an estimate until the weekly settled delta.
+- **Weekly avoided-manure tally** in kilograms with the week number, labelled estimate, expanding into the last seven nightly lines.
+- **Nightly lines written for this machine**: "Day 12 · scraper ran on pen H-2 · manure 1,240 -> 744 kg" or "Day 12 · did not run · no rule bound -> Bind rule". A zero-change night reads "no change - the pen was already clean", never an avoided figure.
+- **Buy dialog**: asset picker with a scraper glyph, capital line, 2 kW against current supply, live gate text ("Needs 60 head - you have 42"), cap count, and the effect paragraph. The receipt states cash settled once, the first night it will run, and prompts the rule bind.
+- **Bind picker**: pen/herd by name with head count, the rule shown as "Night work" with one plain sentence, defaulted to the only asset - never a typed rule id.
+- **Service and Sell dialogs**: condition 12% -> 100% with the prorated fee and the annual upkeep stated separately; Sell shows the resale line, the NAV removal and the rule it unbinds.
+- **Empty state**: "No scraper yet. Pens fill with manure each day; a scraper costs 4,000,000¢ and needs 60 head, and cuts the build-up about 40%."
+- **Warning stack** that survives until resolved (scale, no rule, no power, worn, cap), each warning carrying its verb.
 
 ## Data and server needs
 
-- Add an `automation` block to `TurnContext`: assets with `kind`, `conditionPct`, `serviceDue`, `wornOut`, `serviceCostCents`, `serviceDueDay`, `powerKw`, `boundRuleId`, `boundTargetId`; enabled rules with kind, target and `triggerPct`/`amount`; `totalLoadKw`, `backupCapacityKw`, `labour`, `pausedAssetIds`, the 20-asset cap and per-kind scale gates.
-- Add a `power` block: grid up/down, cause, `outageDaysRemaining`, generator kW and fuel, `lowReserveAlert`, `autoTransfer` and switch condition - `get_power_status` already assembles it (`operations.ts:901-930`).
-- Project `lastAutomationNight.executions` into the inbox as `InboxEntryView`s with `applied`, `reason` and `enablingTool`, plus the effect notes (`AUTOMATION_SCRAPING_DONE` and the no-op codes at `automation.ts:113-120`).
-- Expose the per-herd manure stream (`manureKg`) and its nightly delta so the pen strip and the card attribution share one number.
-- Return purchase preview details from `buy_automation`: capital, annual maintenance, power kW, minimum scale, current scale, hours saved and required, and the expected effect multiplier.
-- Keep `get_automation_status` (`operations.ts:779-828`) as the canonical read; the card should render its structured fields rather than free text.
+- Project the bound herd's `manureKg` and the per-run removal into the herd view or a dedicated automation slice; neither `HerdView` nor `projectHerdBlocks` carries it today (`protocol.ts:3426-3458`, `observe-views.ts:4107-4200`).
+- Publish a last-run join keyed the way the rule loop records it, or a `lastRun` on the asset itself (`observe-views.ts:2748-2751` vs `automation.ts:743`).
+- Emit a structured scraper notice with herd id, kilograms before/after and a no-op code when nothing was removed, so `automationLogEntries` can label it (`automation-plan.ts:334-343`).
+- Add `capitalCents`, `annualMaintenanceCents`, `minScale`, `currentScale` and the cap to the automation slice so the buy card shows current state rather than a refusal (`AutomationAssetDeskView` `protocol.ts:1968-1990`).
+- Add `buy_automation` and a fuller `set_automation` as catalog actions with `assetKind`, `assetId`, `herdId` and `ruleType` pickers.
+- Resolve `linkedId` to a pen/herd display name in the slice; it is a bare id in the card today (`equipment-desk.tsx:2219`).
+- Publish the weekly avoided-manure total, or the daily removal series the client can sum without inventing a rate.
+- Surface the automation labour split where the crew panel reads labour, or link the two.
 
 ## Accessibility
 
-- Keyboard path: Holdings > Machinery > Automation card -> rule drawer -> purchase/service dialog; the dialog traps focus (`useFocusTrap`, `action-dialog.tsx:64`) and Escape closes it (`GameScreen.tsx:607-620`).
-- Condition and power use text + bar + icon, never colour alone; the unbound rule is a written "No rule - idle", not a red dot.
-- Manure kg, kW and hours use tabular figures with units; the sparkline carries a text summary and an accessible table fallback.
-- Reduced motion freezes the scraper animation and the sparkline draw, leaving the numeric delta.
-- The nightly log is a semantic list with day, asset and outcome in the accessible name, not a canvas.
+- Keyboard path: Office -> Equipment -> Automation -> asset card -> Bind/Service/Sell. The action dialog already traps focus and restores it (`action-dialog.tsx:217-230`); the asset verbs are plain buttons (`equipment-desk.tsx:2242-2268`).
+- Condition stays text + percentage + gauge, never colour alone: the gauge prints `target 10%` (`equipment-desk.tsx:2204-2215`) and the badge adds "Service due"/"Worn out".
+- Manure figures need one unit (kg), tabular figures and one format; the card mixes `money()` on the fee with bare kW and h/day (`:2253`, `:2196`, `:2223`).
+- The nightly log's 12-row cut (`equipment-desk.tsx:2424, 2472-2477`) must keep older entries reachable instead of dropped.
+- Reduced motion: no scraper animation; the trend arrow and delta update instantly.
+- At 360 px the pen strip stacks under the title; the card already wraps (`:2180`, `:2240`) but the rule Edit/Cancel pair shares one line (`:2374-2400`).
+- Axe: the pen gauge needs accessible value text, and a disabled Buy must carry its reason in its accessible name.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows manure accumulates in pens, cleaning is a chore and machines need power and upkeep.
-- **Likely misconception:** the scraper empties the pen. It multiplies accumulation by 0.6, so the pen line must show a reduced trend with an on/off comparison, not a zero.
-- **First success:** buy the scraper, bind `overnight_work_continuation` and wake to a nightly line showing a smaller manure pile.
-- **Teaching order:** manure overflow -> the purchase -> rule binding -> the nightly delta -> condition and service.
-- **Safe practice:** it unlocks only after a 60+ head herd and one manure-handling episode, and manual cleaning stays available the whole time.
+- **Prerequisites:** manure accumulates in pens, cleaning is a chore, and machines need power and service.
+- **Likely misconception:** the scraper empties the pen. It removes about 40% of the standing stock per run, so the line must show a reduced trend and the copy must say it does not empty.
+- **First success:** bind Night work and see the first nightly line with a falling manure figure.
+- **Teaching order:** manure overflow -> the pen line -> the purchase -> rule binding -> the nightly delta -> condition and service.
+- **Safe practice:** it appears after 60 head and a first manure event, with manual cleaning still available.
 
 ## Usability risks
 
-- **Expecting a clean pen** - prevention: the pen strip labels the scraper as a reduction with the on/off dotted line; recovery: the weekly delta explains the remainder.
-- **Forgetting the rule** - prevention: the card shows `No rule - idle` and the log says nothing ran; recovery: "Bind rule" sits one click away.
-- **Ignoring condition wear** - prevention: the 10% marker plus the service alert; recovery: service restores 100% for the shown fee.
-- **Misreading a quiet night (trust risk)** - prevention: the log distinguishes `ran - no change` from `did not run: reason`; recovery: each line links to the power and rule state it depended on.
+- **Expecting a clean pen** - prevention: the on/off comparison and "does not empty it"; recovery: the weekly delta explains the remainder.
+- **Forgetting the rule** - prevention: the unbound chip and idle line; recovery: Bind rule one click away.
+- **Ignoring wear** - prevention: the 10% marker and service alert; recovery: prorated service.
+- **Misreading a quiet night** - prevention: "no change" wording; recovery: the line links to power and rule state.
+- **A disabled Buy with no visible reason** - prevention: live gate text in the dialog; recovery: the reason links to the herd list.
+- **A missing delta read as zero** - prevention: "no change" with the cause, never a 0 kg avoided bar; recovery: the line opens the power and rule state.
 
 ## Emotional experience and pacing
 
 - **Before:** mild drudgery - the manure pile is winning.
-- **During:** steady relief as each nightly line posts a real delta.
+- **During:** steady relief as nightly lines post a delta.
 - **After:** the pen feels managed and the pile is shrinking.
-- **Peak and ending:** the first weekly manure summary is the peak; the service reminder closes the loop. Remove resentment - a chore should become a solved problem.
+- **Peak and ending:** the first week summary is the peak; the service reminder closes the loop. Remove resentment - the chore becomes a solved problem.
 
 ## Juice and feedback moments
 
-- **Nightly scrape** (level 1): the manure bar steps down and the delta posts; reduced motion: numeric update only; sound: none.
+- **Nightly scrape** (level 1): the manure gauge steps down and the delta posts; reduced motion: numeric update; sound: none.
 - **Purchase** (level 1): the capital line posts with the 2 kW chip; reduced motion: same; sound: none.
-- **First weekly summary** (level 2): the avoided-manure figure tallies on the card; reduced motion: final number; sound: none.
+- **Weekly manure summary** (level 2): the tally counts once to the settled total and can be skipped; reduced motion: final number; sound: none.
 
 ## Open questions
 
-- Is a 40% reduction legible enough that students attribute it to the machine rather than to the herd?
-- Do students regret the purchase because manual cleaning still appears in the chore list?
+- Is a 40% removal legible enough that students attribute it to the machine and not to time?
+- Do students regret the purchase because manual pen cleaning still appears?
 - Should the pen line show a running total of avoided manure or only the weekly delta?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] A student can buy, bind and service the scraper from one card without opening More tools.
-- [ ] The manure-stream reduction is visible and attributed to the scraper.
-- [ ] A no-op night is labelled as a no-op, not as applied.
-- [ ] Power loss or a worn condition stops it with a next action.
-- [ ] The 60-head minimum and the cap are enforced with clear messages.
+- [ ] A student can buy, bind and service the scraper without reading JSON or a tool name.
+- [ ] Purchase and service show a preview and a confirmation.
+- [ ] Nightly results and condition events appear in the log, and a no-op night reads "no change".
+- [ ] The manure reduction is visible on the pen line and attributed to the scraper.
+- [ ] Power loss or a worn condition stops it and names the next action.
+- [ ] The 60-head minimum and the asset cap are visible before the buy attempt.
 - [ ] Labour saved and remaining appear in the crew panel.
-- [ ] Resale updates cash and NAV once.
+- [ ] Resale updates cash and NAV once and shows the rule it unbound.
+- [ ] The card states condition as a percentage with a text state, the 2 kW load against supply, the bound rule in player words and the last run.
+- [ ] Buy and Service preview the cash line, the power change and the effect before confirmation, and the receipt settles each once.
+- [ ] The 40% figure is labelled an estimate until the weekly settled delta, and a missing delta is not shown as zero.
+- [ ] At 360 px the card and dialogs do not overflow horizontally, and axe is clean with the purchase dialog open.
 
 ## Core dependencies (out of scope)
 
-- The 0.6 manure multiplier, condition decay and power gating are engine rules (`automation-effects.ts:339-366`, `automation-assets.ts:249-272`).
+- The 0.6 manure multiplier, condition decay and power gating are engine rules.
 - Herd manure production and nutrient content come from the livestock and nutrient systems.
-- Power, generator behavior and outage events come from the power system (`power-system.ts`).
-- The exact labour-hour valuation is the worker/capacity system's truth.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-09-automation-infrastructure-energy.md`):
-  - nightly log
-  - rule-bound state
-- **Still open** (this report's own Gaps):
-  - `TurnContext` has no automation or power block (`protocol.ts:1191-1219`). The scraper reaches the UI only as an `EntityRecordView` from `collectEntityRecords` (`records.ts:178-231`), so the card cannot show last run, bound rule, avoided manure or a service deadline unless those keys happen to be scalar record fields. - still open
-  - `HoldingsCard` has no Machinery section (`holdings-card.tsx:274-325`), so the prompt's "Machinery card in Holdings" has no home; automation lives one level deeper in Office > Equipment (`office-dialog.tsx:91-96`, `equipment-desk.tsx:1334`). - still open
-  - `automationPlan` is a field-name regex over whatever the record carries (`automation-plan.ts:39-57,193-237`). It has no scraper vocabulary, no 10% marker, no trend and no attribution. - still open
-  - `FarmBoard` herd tiles drop manure entirely (`view-model.ts:148-225` keeps head, health, feed, water, bedding, heat, welfare, calving, product units and withdrawal), and no pen cleanliness line exists on any screen. - still open
-  - The nightly execution log exists in engine state (`automation.ts:57-61,814-818`) but is exposed only through `get_power_status` `lastNightExecutions` (`operations.ts:929-930`); `JournalPanel` records only the player's own submitted turns (`GameScreen.tsx:470-507`). - still open
-  - `ManureDesk`'s tool filter excludes scraper and clean verbs (`manure-desk.tsx:17-22`), so the manual pen-cleaning fallback is not discoverable. - still open
-  - `WorkforcePanel` has no automation labour line, so "1 h saved / 0.25 h needed" appears nowhere (`workforce-panel.tsx`, `crew-plan.ts:573-585`). - still open
-  - `ActionDialog`'s Review step shows only what the server returns in `PreviewResult.details` (`action-dialog.tsx:249-357`), and `buy_automation` returns only `costCents` (`operations.ts:691-696`) - no power, cap or gate. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- Power comes from the power system.
+- Whether the weekly avoided figure is engine- or client-derived needs an engine decision.

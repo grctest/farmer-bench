@@ -44,6 +44,8 @@ Dawn on the flower block: dew on the stems, buckets waiting, a crew that knows w
 | Schedule rest | Crew panel -> Rest | Worker, day | Duty roster keeps them off the cut |
 | Pay payroll | Payroll card "Pay" | Confirmation | Wages settle once |
 | Reassign queued cut | Work order -> Reassign | Qualified worker | New crew binding |
+| Set crew and hours | Cut preview -> Crew | Qualified-worker multi-select; hours derive from acres and crew, never typed | Per-cut hours split into regular and overtime |
+| Choose field, bloom window, work order | Field card "Cut" / Reassign | Field, bloom-window and work-order pickers with human labels | No field or work-order id is ever typed |
 
 ## Screens and panels
 
@@ -66,6 +68,8 @@ Dawn on the flower block: dew on the stems, buckets waiting, a crew that knows w
 - **Overtime:** "This cut pushes the crew past eight hours; overtime is paid at the published multiplier."
 - **Shift cap:** "The crew has two hours left today. Split the cut or continue tomorrow."
 - **Wages:** one line, posted once, never double-charged.
+- **The deal before commitment:** the preview totals regular pay + overtime = wage, cash after, hours left today and cooler space; bunch count and grade range stay labelled "estimate" until the pass card settles them.
+- **In-dialog receipt:** Confirm ends on the pass card inside the dialog - bunches, grade, hours by worker, wage line, fatigue after - with "Cut another block" and "Done"; the Journal line is in addition, never instead.
 
 ## Progression and unlocks
 
@@ -107,6 +111,8 @@ Every message names the next valid action; no path strands a queued cut or books
 - Heat warnings are sentences announced in a live region.
 - Reduced motion stops swaying flowers; the bloom meter keeps its text.
 - Worker cards have a screen-reader summary of hours, pay, fatigue and PPE.
+- 360 px: the cut preview stacks field, crew, hours and deal in one column with no horizontal overflow; crew rows and Confirm keep 44 px targets.
+- Escape closes the preview with a discard guard and returns focus to the field's Cut button; axe reports no serious/critical violations with the preview open, and each control's name matches its visible label ("Cut 1.2 acres with Maya").
 
 ## Player mental model and learnability
 
@@ -121,6 +127,8 @@ Every message names the next valid action; no path strands a queued cut or books
 - **Cutting without gloves** - prevention: the PPE badge says "Gloves: missing" and the confirm is gated with the reason; recovery: buy PPE or swap in a gloved cutter without losing the field selection.
 - **Blowing the shift cap mid-cut** - prevention: the preview shows hours left today and flags overtime; recovery: split the cut across days or add a cutter.
 - **Filling the cooler and spoiling bunches** - prevention: the preview shows cooler space in bunches before the cut; recovery: sell, cull or expand from the cooler card.
+- **A disabled cutter with an invisible reason** - prevention: each disabled row says why in text ("Not a flower cutter", "Gloves missing", "Fatigued") and the default skips it; recovery: the reason points to the fix - assign the specialty, buy gloves or rest.
+- **An estimate dressed as settled** - prevention: wage estimate and grade range carry "(estimate)" until the cut completes; recovery: the pass card shows the settled hours, pay and grade beside the estimate and explains any difference.
 
 ## Emotional experience and pacing
 
@@ -151,6 +159,11 @@ Every message names the next valid action; no path strands a queued cut or books
 - [ ] Hired and owner labour both show honest costs side by side.
 - [ ] The crew panel shows fatigue, hours, PPE and pay for each worker.
 - [ ] The flow works keyboard-only with reduced motion.
+- [ ] The cut preview uses pickers for field, crew and work order; no worker, field or work-order id is ever typed.
+- [ ] Hours, wage and overtime are bounded, unit-labelled ("h", "$/h") and shown as a deal before Confirm, with estimates labelled.
+- [ ] Confirm ends in an in-dialog pass-card receipt (bunches, grade, hours, pay, fatigue) with a next action.
+- [ ] A disabled cutter states its reason in text and the default skips it.
+- [ ] The preview at 360 px has no horizontal overflow, keeps 44 px targets, is axe serious/critical clean, and Escape returns focus to the Cut button.
 
 ## Core dependencies (out of scope)
 

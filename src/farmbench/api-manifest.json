@@ -170,6 +170,7 @@
     "PREMIUM_UPLIFT_CAP_PCT",
     "PROMPT_TEMPLATE_HASH",
     "PROMPT_TEMPLATE_VERSION",
+    "PROVIDER_IDS",
     "PUBLISHED_ADVICE_SOURCES",
     "ParcelCatalogSchema",
     "ParcelSchema",
@@ -410,6 +411,7 @@
     "collectDominanceEvidence",
     "collectExploitSuiteEvidence",
     "collectPartialReferenceEvidence",
+    "collectProviderModels",
     "collectionMissed",
     "colonyDisposalGrade",
     "commitSeasonSeedSet",
@@ -1111,5 +1113,5 @@
     "writeSeasonReport",
     "yieldPotential"
   ],
-  "fingerprint": "1e4703339c1bbfd62645f7b2098b3c952c08b23a068474be0c593e70f96883fe"
+  "fingerprint": "662fbe8c10e43b56b0d399777c12bc2d07667d0132e114c53e6839feabbece59"
 }

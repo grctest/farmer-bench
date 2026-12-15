@@ -45,6 +45,9 @@ You are betting on the hot, dry field where corn would curl: sorghum should keep
 | Dry / aerate | Bin > Grain | Lot, target moisture | Lowers moisture; posts cost and shrink |
 | Sell | Market > Sell | Lot, outlet | Quotes at 450¢/bu with moisture and frost discounts |
 
+- **Control specifics:** irrigation is a bounded number (acre-inches, step, default the soil-water shortfall, capped per round) with the fuel cost updating live; the header is a picker of owned headers where the sorghum-compatible one is enabled and the corn header is shown disabled with its mismatch reason; the lot and outlet fields are pickers.
+- **Bounds, units and defaults:** planting date defaults to the optimum window and warns before the frost-tail cutoff; drying target moisture is bounded and defaults to the current reading; every number carries its unit (°C, acre-in, bu/ac, %, ¢/bu).
+
 ## Screens and panels
 
 - **Field header:** stage, GDD to 1,300, stand near 0.85, soil moisture, heat exposure, N and weed pressure.
@@ -63,6 +66,8 @@ You are betting on the hot, dry field where corn would curl: sorghum should keep
 - **Warnings:** planting too late to mature, frost tail approaching, heat above the ceiling, wet grain, wrong header, bin heating.
 - **Never hide:** a frost loss, a header mismatch, the 450¢/bu reference, or a partial recovery.
 - **Estimates:** projected maturity and the corn comparison are estimates; the settled lot is not.
+- **Deal before commitment:** the plant dialog shows seed cost, the round cost, cash before → after and projected maturity against the frost tail; the harvest dialog shows the header check; the sale dialog itemises 450¢/bu x bushels minus moisture and frost discounts before Confirm.
+- **In-dialog receipt:** the harvest dialog keeps a receipt with the lot, bushels, moisture, grade, the header used and "Do another" until dismissed.
 
 ## Progression and unlocks
 
@@ -92,6 +97,7 @@ You are betting on the hot, dry field where corn would curl: sorghum should keep
 - Numbers in bu/ac, °C, %, ¢/bu and bushels, tabular; the Ky curve is described in words as "flatter" or "steeper", not as a bare number.
 - Reduced motion freezes the heat-map animation; sound is opt-in.
 - Plain copy for Ky, boot, frost tail and sample grade, with first-use tooltips.
+- **Mobile and a11y gates:** the drought-hedge comparison and frost-tail calendar reflow to one column at 360 px with no horizontal overflow; the header picker and irrigation stepper keep 44 px targets; axe reports no serious or critical violations; the comparison bars carry the crop name in text, not colour alone.
 
 ## Player mental model and learnability
 
@@ -107,6 +113,8 @@ You are betting on the hot, dry field where corn would curl: sorghum should keep
 - **A corn header is used without warning** - prevention: the harvest card checks header scope before commit; recovery: the task failure names the right header.
 - **Sorghum is priced as corn** - prevention: every ticket is stamped 450¢/bu; recovery: the sale gate shows the commodity id.
 - **The frost tail is invisible in a hot September** - prevention: the calendar always shows the projected maturity date; recovery: the drydown card recalculates it.
+- **A missing weather value reads as zero heat stress** - prevention: the heat card shows "forecast unavailable" rather than 0 °C above the ceiling; recovery: the journal records the last known reading.
+- **The projected maturity is read as a settled date** - prevention: the calendar labels it an estimate and updates it with each drydown; recovery: a frost event names the actual date it hit.
 
 ## Emotional experience and pacing
 
@@ -137,6 +145,11 @@ You are betting on the hot, dry field where corn would curl: sorghum should keep
 - [ ] A late planting shows the projected maturity against the frost tail.
 - [ ] A header mismatch is caught before harvest.
 - [ ] Sorghum lots settle at 450¢/bu, never corn's price.
+- [ ] Irrigation is bounded, labelled in acre-inches, defaulted from the soil-water shortfall and shows its fuel cost.
+- [ ] The corn header appears disabled with a visible reason, never hidden or silently accepted.
+- [ ] The plant dialog shows projected maturity against the frost tail before commitment.
+- [ ] The sale receipt stamps sorghum's 450¢/bu and itemises each moisture and frost discount.
+- [ ] At 360 px the comparison card and calendar do not overflow horizontally and axe is serious/critical clean.
 
 ## Core dependencies (out of scope)
 

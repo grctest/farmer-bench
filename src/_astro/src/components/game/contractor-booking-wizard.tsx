@@ -1,6 +1,6 @@
 import { useReducer, useState } from 'react';
 import type { TurnContext } from '@/api/types.ts';
-import { ActionWizard, SettlementTicket } from '@/components/common/game-flows';
+import { SettlementTicket } from '@/components/common/game-flows';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -12,6 +12,7 @@ import { fieldChoices } from '@/game/entity-choices';
 import type { GameActionView } from '@/game/types';
 import { initialWizard, wizardReducer } from '@/game/wizard';
 import { money } from '@/lib/format';
+import { ChoreWizard } from '@/components/common/chore-wizard';
 
 const SERVICES = [
   { id: 'combine_harvest', label: 'Combine harvest', key: 'combineHarvest' },
@@ -92,7 +93,8 @@ export function ContractorBookingWizard({
   };
 
   return (
-    <ActionWizard
+    <ChoreWizard
+      roundsLeft={context.session.roundsLeft}
       title="Book a contractor"
       steps={[
         { id: 'field', label: 'Field' },
@@ -245,6 +247,6 @@ export function ContractorBookingWizard({
           )}
         </div>
       )}
-    </ActionWizard>
+    </ChoreWizard>
   );
 }

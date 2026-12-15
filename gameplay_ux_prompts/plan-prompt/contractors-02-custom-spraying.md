@@ -40,6 +40,8 @@
 | Honour booking | Application complete | None | +2 standing; booking closed |
 | View standing | Reputation panel | None | Score and capacity multiplier |
 
+- Both steps are bounded forms: field is a picker with crop and pest pressure, acres prefilled, week from the calendar, offer at or above the quote in ¢/acre; the planner's product is a labelled picker, rate is bounded to the label range with a unit, and wind, humidity and leaf wetness are read from the weather panel as values with acceptable ranges - gate inputs are never typed blind.
+
 ## Screens and panels
 
 - **Two-step task card:** Step 1 "Book crew window" with a check when done; Step 2 "Apply spray" disabled until Step 1 completes, with the reason shown.
@@ -58,6 +60,8 @@
 - **After application:** a single ledger post, the booking consumed, pest/disease movement, and the standing gain.
 - Attempting to spray without a booking shows "Book a spray crew first" and links to the market, without charging anything.
 - Attempting to book when a booking already exists shows the existing window instead of double-booking.
+- **In-dialog receipt:** the application ends with a receipt listing each gate and its value (label, PHI/REI date, wind, humidity, pollinator buffer), the booking consumed, the pest/disease change, the single ledger post and the standing change; a refused application ends with the failed gate and the next valid action, keeping the booking.
+- **Deal visible before commitment:** the final review repeats booked week and field, product and rate, total cost, the gates that will be checked and the withdrawal window that starts after application, so the consequence is on screen before Submit.
 
 ## Progression and unlocks
 
@@ -88,6 +92,8 @@
 - Weather values carry units and acceptable ranges.
 - The planner is keyboard operable with focus management across panels.
 - Charts have data tables; reduced motion removes transitions.
+- At 360 px the two-step card and planner panels stack (each gate as a labelled row) with no horizontal overflow; Book crew and Apply spray stay 44 px targets, and axe reports no serious or critical violations with the planner open.
+- Names match visible content: a gate is announced as "Pollinator buffer - amber - hive 120 metres from field, minimum 60 metres", matching its visible label and reason.
 
 ## Player mental model and learnability
 
@@ -103,6 +109,8 @@
 - **Submitting with a PHI/REI violation** - prevention: the gate panel shows the product interval and the earliest date; recovery: the planner names the failing gate and keeps the booking for another product or date.
 - **Spraying a blooming field near hives** - prevention: the pollinator card shows hive proximity before submit; recovery: the warning offers a low-drift window or another product.
 - **Double-booking the same field** - prevention: an existing booking is shown instead of a second form; recovery: the player is sent to the existing window.
+- **A red gate blocks Submit with no visible reason** - prevention: every gate row states its rule and the exact failing value; recovery: the row links to the fix (another product, a later date, log certification, another week).
+- **The PHI is read as safe because the spray happened today** - prevention: the countdown reads "Earliest harvest day 18 (PHI 7 days)" and harvest stays blocked until then; recovery: the planner keeps the booking for another product or date.
 
 ## Emotional experience and pacing
 
@@ -133,6 +141,11 @@
 - [ ] The quote, total and cancellation penalty are previewed.
 - [ ] Every block names the exact gate and a next action.
 - [ ] Standing changes are shown and the capacity multiplier is explained.
+- [ ] Field, week, offer, product and rate are pickered or bounded controls with units and defaults; weather gates show values and ranges.
+- [ ] The application ends in an in-dialog receipt with each gate's value, the booking consumed and one ledger post; a refusal keeps the booking.
+- [ ] Every blocked gate names its rule, the failing value and a next valid action - never a bare disabled Submit.
+- [ ] PHI/REI is shown as an earliest date, not a duration the player must compute.
+- [ ] At 360 px the planner does not overflow, and axe is clean with the planner open.
 
 ## Core dependencies (out of scope)
 

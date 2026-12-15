@@ -1,11 +1,7 @@
-/**
- * Cooperative and processor equity: patronage, membership and failure.
- *
- * Elevators and co-ops pay patronage as part cash (taxable when received) and
- * part allocated equity that is retired years later. Equity is illiquid and
- * enters NAV at a published haircut, a co-op can call capital, and a failure
- * event loses the equity while unpaid grain checks stay exposed.
- */
+/** Cooperative and processor equity: patronage, membership and failure. Patronage is
+ * part cash (taxable when received) and part allocated equity retired years later;
+ * equity is illiquid (NAV haircut) and callable, and a failure loses it while unpaid
+ * grain checks stay exposed. */
 
 import type { FarmState } from './state/types.ts';
 

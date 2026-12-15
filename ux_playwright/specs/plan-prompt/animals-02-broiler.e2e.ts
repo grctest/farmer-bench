@@ -1,0 +1,412 @@
+import {
+  expect,
+  sharedChecks,
+  startFarm,
+  test,
+} from '../../support/fixtures.ts';
+import { openOffice, openTray, runAction } from '../../support/flows.ts';
+import { loadPrompt } from '../../support/prompts.ts';
+import { noEngineIds, plainLanguage } from '../../support/probes.ts';
+
+/**
+ * Broiler batch - gameplay UX prompt
+ *
+ * Where it appears (Guided Farm): a Poultry card with a batch strip (age,
+ * weight, phase, FCR), a Batch detail screen, and suggestions such as "Your
+ * batch is approaching market weight - book a sale".
+ *
+ * Analysis (Partially supported): a broiler flock lives on the shared herd page
+ * with a ration switch warning and a sale gate, but the batch has no phase
+ * stepper, no FCR or growth curve, no sale verb on its own tab, and a generic
+ * empty state.
+ */
+const prompt = loadPrompt('plan-prompt/animals-02-broiler.md');
+
+test.describe(prompt.title, () => {
+  // The criteria almost every prompt repeats, written once.
+  sharedChecks();
+
+  // Prompt-specific criteria, verbatim from the prompt.
+  test('A student can place, feed, care for and sell a batch without reading JSON or a tool name.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'Animals');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await expect(
+      office.getByRole('group', { name: /^Herd H-/ }).first(),
+    ).toBeVisible();
+    await office
+      .getByRole('button', { name: /Open herd page for/ })
+      .first()
+      .click();
+    await office.getByRole('tab', { name: 'Lifecycle' }).click();
+    await expect(
+      office.getByRole('region', { name: 'Poultry lifecycle' }),
+    ).toBeVisible();
+    test.fail(
+      true,
+      'gap: the Batch tab is a feedlot-only tab, so a broiler never sees BatchPanel even though avgWeightKg and readyForMarket are published for every herd - no phase strip or batch sale exists, and the readouts print tool names',
+    );
+    await plainLanguage(page);
+    await expect(
+      office.getByRole('region', { name: 'Batch placement' }),
+    ).toBeVisible({ timeout: 2_000 });
+  });
+
+  test('Placement, ration switches and sale have a preview and confirmation.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    const chore = page
+      .locator('button[data-game-action]:not([disabled])')
+      .first();
+    await chore.click();
+    const action = page.getByRole('dialog');
+    await expect(action.getByRole('button', { name: 'Review' })).toBeVisible();
+    await expect(
+      action.getByRole('button', { name: /^(Do it|Run check)$/ }),
+    ).toBeHidden();
+    await action.getByRole('button', { name: 'Review' }).click();
+    await expect(
+      action.getByRole('button', { name: /^(Do it|Run check)$/ }),
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(action).toBeHidden();
+    await openOffice(page, 'Animals');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await office
+      .getByRole('button', { name: /Open herd page for/ })
+      .first()
+      .click();
+    await office.getByRole('tab', { name: 'Feed' }).click();
+    await expect(office.getByRole('region', { name: 'Ration' })).toBeVisible();
+    test.fail(
+      true,
+      'gap: the first open chore proves the shared preview/confirmation, but there is no broiler placement or batch sale dialog on the flock page',
+    );
+    await expect(
+      office.getByRole('region', { name: 'Placement preview' }),
+    ).toBeVisible({ timeout: 2_000 });
+  });
+
+  test('The sale and payout appear in the journal/inbox and are inspectable.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openTray(page, 'Journal');
+    await expect(
+      page.getByRole('region', { name: /Journal turns/ }),
+    ).toBeVisible();
+    await openOffice(page, 'Animals');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await office
+      .getByRole('button', { name: /Open herd page for/ })
+      .first()
+      .click();
+    await office.getByRole('tab', { name: 'Sell' }).click();
+    await expect(
+      office.getByRole('region', { name: 'Sale gate' }).first(),
+    ).toBeVisible();
+    await expect(
+      office.getByRole('region', { name: 'Cull quote' }),
+    ).toBeVisible();
+    test.fail(
+      true,
+      'gap: the opening flock sale is blocked by a treatment withdrawal and the cull quote block is empty, so no sale payout exists to inspect',
+    );
+    await expect(
+      office.getByRole('region', { name: 'Sale settlement' }),
+    ).toBeVisible({ timeout: 2_000 });
+  });
+
+  test('The UI never shows unrealized daily value for a growing batch as if it were cash or NAV.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'Animals');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await expect(
+      office.getByRole('group', { name: /^Herd H-/ }).first(),
+    ).toBeVisible();
+    // A growing batch must not publish a rising "worth today" figure.
+    await expect(office.getByText(/worth today/i)).toHaveCount(0);
+    await office
+      .getByRole('button', { name: /Open herd page for/ })
+      .first()
+      .click();
+    await office.getByRole('tab', { name: 'Lifecycle' }).click();
+    await expect(
+      office.getByRole('region', { name: 'Poultry lifecycle' }),
+    ).toBeVisible();
+    await expect(
+      office
+        .getByRole('region', { name: 'Poultry lifecycle' })
+        .getByText(/worth today/i),
+    ).toHaveCount(0);
+  });
+
+  test('The active ration phase and the phase boundaries are visible, with a warning for wrong-phase feeding.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'Animals');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await office
+      .getByRole('button', { name: /Open herd page for/ })
+      .first()
+      .click();
+    await office.getByRole('tab', { name: 'Feed' }).click();
+    await expect(office.getByRole('region', { name: 'Ration' })).toBeVisible();
+    test.fail(
+      true,
+      'gap: ration.phase is parsed but RationCard renders no phase chip and no age boundary - the only feedback is the post-commit "production dips for N more day(s)" card',
+    );
+    await expect(
+      office.getByRole('region', { name: 'Phase stepper' }),
+    ).toBeVisible({ timeout: 2_000 });
+  });
+
+  test('A mid-cycle ration switch shows the transition penalty before it is applied.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'Animals');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await office
+      .getByRole('button', { name: /Open herd page for/ })
+      .first()
+      .click();
+    await office.getByRole('tab', { name: 'Feed' }).click();
+    await expect(office.getByRole('region', { name: 'Ration' })).toBeVisible();
+    test.fail(
+      true,
+      'gap: no ration-switch dialog previews the transition penalty before it is applied',
+    );
+    await expect(office.getByText(/transition penalty/i)).toBeVisible({
+      timeout: 2_000,
+    });
+  });
+
+  test('Heat, water and bedding problems surface before the batch is lost.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'Animals');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await office
+      .getByRole('button', { name: /Open herd page for/ })
+      .first()
+      .click();
+    await office.getByRole('tab', { name: 'Health' }).click();
+    await expect(
+      office.getByRole('region', { name: 'Herd alerts' }),
+    ).toBeVisible();
+    test.fail(
+      true,
+      'gap: no heat, water or bedding warning card with an enabling action is shown for the batch',
+    );
+    await expect(
+      office.getByRole('region', { name: 'Heat and water watch' }),
+    ).toBeVisible({ timeout: 2_000 });
+  });
+
+  test('Withdrawal blocks the Sell action and gives the days remaining.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'Animals');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await expect(office.getByText(/blocks this sale/i).first()).toBeVisible();
+    await expect(
+      office.getByText(/day(\(s\))?s? remaining/i).first(),
+    ).toBeVisible();
+    await office
+      .getByRole('button', { name: /Open herd page for/ })
+      .first()
+      .click();
+    await office.getByRole('tab', { name: 'Sell' }).click();
+    const gate = office.getByRole('region', { name: 'Sale gate' }).first();
+    await expect(gate).toBeVisible();
+    await expect(gate.getByText('Treatment withdrawal')).toBeVisible();
+    test.fail(
+      true,
+      'gap: the blocked herd hides its sale actions, and no Sell button carries the days remaining on its face',
+    );
+    await expect(
+      office.getByRole('button', { name: /^Sell .*day\(s\) remaining/ }),
+    ).toBeVisible({ timeout: 2_000 });
+  });
+
+  test('The sale quote shows grade, live weight and price per lb, and no control can override them.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'Animals');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await office
+      .getByRole('button', { name: /Open herd page for/ })
+      .first()
+      .click();
+    await office.getByRole('tab', { name: 'Sell' }).click();
+    await expect(
+      office.getByRole('region', { name: 'Cull quote' }),
+    ).toBeVisible();
+    test.fail(
+      true,
+      'gap: the Sell tab has no Sell batch button and the cull quote block is empty - no grade, live weight or price per lb is shown, so nothing can prove the quote is not overridable',
+    );
+    await expect(
+      office.getByRole('region', { name: 'Sale quote' }),
+    ).toBeVisible({ timeout: 2_000 });
+  });
+
+  test('Manure from the batch is visible and usable by the farm.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'Manure');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await expect(
+      office.getByRole('heading', { name: 'Manure desk' }),
+    ).toBeVisible();
+    await expect(
+      office.getByRole('button', { name: 'Guided spread' }),
+    ).toBeVisible();
+    test.fail(
+      true,
+      "gap: the Manure desk is farm-wide; no holding row ties this batch's manure to an apply or sell action",
+    );
+    await expect(
+      office.getByRole('region', { name: 'Batch manure' }),
+    ).toBeVisible({ timeout: 2_000 });
+  });
+
+  test('After sale, the next batch can start from the empty state in two clicks.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'Animals');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await office
+      .getByRole('button', { name: /Open herd page for/ })
+      .first()
+      .click();
+    await office.getByRole('tab', { name: 'Lifecycle' }).click();
+    await expect(
+      office.getByRole('region', { name: 'Poultry lifecycle' }),
+    ).toBeVisible();
+    test.fail(
+      true,
+      'gap: the empty lifecycle state has no "start the next batch" action, let alone a two-click restart',
+    );
+    await expect(
+      office.getByRole('button', { name: /Start the next batch/i }),
+    ).toBeVisible({ timeout: 2_000 });
+  });
+
+  test('Every number (head count, kg, FCR, price per lb) is bounded, unit-labelled and defaulted where safe; the sale estimate is marked estimate until the graded settlement posts.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    const chore = page
+      .locator('button[data-game-action]:not([disabled])')
+      .first();
+    await chore.click();
+    const action = page.getByRole('dialog');
+    await expect(action.getByRole('button', { name: 'Review' })).toBeVisible();
+    test.fail(
+      true,
+      'gap: no FCR, daily gain or days-on-feed readout exists in the frontend even though the engine owns a broiler curve with 3.5 kg market weight, 63 days to market and 1.8 FCR; the placement form uses head min 1 default 1 instead of the species band, and no sale estimate is labelled estimate until graded',
+    );
+    await expect(action.getByText(/estimate until graded/i)).toBeVisible({
+      timeout: 2_000,
+    });
+  });
+
+  test('The sale dialog shows cash before -> after and the grade/weight it is based on before the player commits.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    const chore = page
+      .locator('button[data-game-action]:not([disabled])')
+      .first();
+    await chore.click();
+    const action = page.getByRole('dialog');
+    await action.getByRole('button', { name: 'Review' }).click();
+    await expect(
+      action.getByRole('button', { name: /^(Do it|Run check)$/ }),
+    ).toBeVisible();
+    test.fail(
+      true,
+      'gap: the review step shows no cash before -> after line and no grade/weight basis for a batch sale',
+    );
+    await expect(action.getByText(/cash before\s*(->|→)\s*after/i)).toBeVisible({
+      timeout: 2_000,
+    });
+  });
+
+  test('Confirming a sale ends on an in-dialog receipt with the settlement line and a "Start next batch" action.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    test.fail(
+      true,
+      'gap: the receipt is the generic action receipt with no batch settlement line (live weight, grade, price) and no "Start next batch" action',
+    );
+    const receipt = await runAction(page);
+    expect(receipt.length, 'the receipt should say something').toBeGreaterThan(
+      0,
+    );
+    await expect(
+      page.getByRole('dialog').getByRole('button', {
+        name: 'Start next batch',
+      }),
+    ).toBeVisible({ timeout: 2_000 });
+  });
+
+  test('No engine id, JSON or raw tool name appears on the batch screen; pen and buyer are pickers with human labels.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'Animals');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await office
+      .getByRole('button', { name: /Open herd page for/ })
+      .first()
+      .click();
+    await expect(office.getByRole('tab', { name: 'Home' })).toBeVisible();
+    test.fail(
+      true,
+      'gap: the flock page prints the raw herd id and tool names, and pen/buyer choices are action buttons rather than labelled pickers',
+    );
+    await noEngineIds(page);
+    await expect(
+      office.getByRole('region', { name: 'Pen and buyer pickers' }),
+    ).toBeVisible({ timeout: 2_000 });
+  });
+
+  test('A test would fail if a rising "worth today" figure ever appeared for the live batch or if withdrawal stopped blocking the sale.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'Animals');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await expect(office.getByText(/blocks this sale/i).first()).toBeVisible();
+    await expect(office.getByText(/worth today/i)).toHaveCount(0);
+    await office
+      .getByRole('button', { name: /Open herd page for/ })
+      .first()
+      .click();
+    await office.getByRole('tab', { name: 'Sell' }).click();
+    await expect(
+      office.getByRole('region', { name: 'Sale gate' }).first(),
+    ).toBeVisible();
+    await expect(
+      office
+        .getByRole('region', { name: 'Sale gate' })
+        .first()
+        .getByText('Treatment withdrawal'),
+    ).toBeVisible();
+  });
+});

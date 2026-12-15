@@ -94,13 +94,9 @@ export interface HarvestLotInput {
    */
   readonly programmeId?: string | null;
   /**
-   * Grain-path cleanout evidence for this cut. Purpose: specialty (identity)
-   * lots must show a cleaned cutterbar/auger/elevator/tank path; an explicit
-   * `grainPathCleanoutMet: false` on a programme lot drops the programme
-   * claim at the mint so it settles conventional. Absent evidence preserves
-   * legacy behavior until the harvest caller wires the record.
-   * Owner: harvest settlement; Sync: verdicts come from
-   * `grainPathCleanoutMetFor`, never a caller label.
+   * Grain-path cleanout evidence for this cut: a specialty lot must show a
+   * cleaned cutterbar/auger/elevator/tank path, and an explicit false drops the
+   * programme claim at the mint. Verdicts come from `grainPathCleanoutMetFor`.
    */
   readonly grainPathCleanoutMet?: boolean;
   /** Cleanout hours logged against the grain path for this cut. */
@@ -528,12 +524,9 @@ export function rockIngestionOutcome(input: {
 }
 
 /**
- * Holds a harvest machine out of service after an un-trapped rock ingestion.
- * Purpose: sets the same downtime seam a shop repair uses so `readyTick` alone
- * cannot leave a supposedly-down combine bindable to more work. Owner: harvest
- * settlement stamps the seam; the machinery Night pass clears it via
- * `completeReadyRepairs` once the ready tick elapses. Sync: `partsStatus` must
- * stay in `PARTS_STATUSES` and `workshopJobId` within `FOUNDATION_BOUNDS`.
+ * Holds a harvest machine out of service after an un-trapped rock ingestion, using
+ * the same downtime seam as a shop repair so a down combine cannot be rebound; the
+ * machinery Night pass clears it once the ready tick elapses.
  */
 export function applyHarvestDowntime<
   T extends {

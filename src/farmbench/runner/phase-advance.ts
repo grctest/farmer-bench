@@ -279,17 +279,10 @@ interface SleepOutcome {
 }
 
 /**
- * Simulates a multi-day sleep: advances phase-by-phase through the normal
- * cascade (evening flows through night; persistence commits per phase via
- * advanceInteractivePhase) and counts each morning reached as a simulated day.
- *
- * Stops early with a recorded reason on critical alerts (interrupt
- * 'critical') or bankruptcy; reflection windows are suppressed and counted
- * (see SleepWakeReason) so sleep remains usable on active farms. An immediate
- * critical-alert state wakes with zero simulated days, matching the tool's
- * wouldWakeNow preview. The caller resets round accounting and merges the
- * outcome into the tool envelope; every simulated phase is already committed,
- * so skipped days leave a full day_log + snapshot trail.
+ * Simulates a multi-day sleep phase-by-phase, counting each morning as a
+ * simulated day. Stops early with a reason on critical alerts or bankruptcy;
+ * reflection windows are suppressed and counted. An immediate critical alert
+ * wakes with zero days (matching wouldWakeNow); phases are already committed.
  */
 export function advanceSleepDays(
   session: ToolSession,
@@ -354,11 +347,8 @@ export function advanceSleepDays(
       }
     }
     if (transition.entersReflection) {
-      // Sleep suppresses the window instead of waking: the model explicitly
-      // chose not to interact, and waking would make multi-day sleep unusable
-      // on any active farm. The skipped window is counted in the sleep
-      // record; the scratchpad is cleared once at sleep end, like any
-      // unreflected day close.
+      // Sleep suppresses the window instead of waking: the model chose not to interact,
+      // and waking would make multi-day sleep unusable. The skipped window is counted.
       reflectionsSkipped += 1;
       session.reflectionPhase = false;
       session.reflectionDay = null;

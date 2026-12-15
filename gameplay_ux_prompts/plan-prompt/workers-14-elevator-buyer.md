@@ -39,6 +39,7 @@ You pull into the elevator with a load, and you know exactly what it is worth be
 | Read the ticket | Records → Settlement tickets | ticket | Full itemized settlement |
 | Check standing | Elevator screen → Buyer | none | Standing band and what it changes |
 | Rebook a lost slot | Queue board → Rebook | new slot | Queue position resets |
+| Pick a lot | Sell grain → Lot | lot from the named list with grade and moisture | "Too wet" lots stay listed with the reason and a drying link |
 
 ## Screens and panels
 
@@ -56,6 +57,8 @@ You pull into the elevator with a load, and you know exactly what it is worth be
 - **Warnings:** "Moisture too high: the elevator will reject this lot." "Out of operating hours." "This slot is contested; your standing puts you third."
 - **After commitment:** the queue updates, then the ticket posts. The journal records the net and the buyer's standing change.
 - A replayed ticket is impossible: the receipt shows "paid" once and stays paid.
+- **The deal, visible before commitment:** the preview already itemises the ticket; restate the net and the cash-after line beside Confirm, not only at the top of the panel.
+- **In-dialog receipt:** the settlement ticket is the receipt stage - it stays in the flow with the paid stamp, the net and "Sell another", rather than closing back to the elevator screen.
 
 ## Progression and unlocks
 
@@ -88,6 +91,8 @@ You pull into the elevator with a load, and you know exactly what it is worth be
 - Slot calendar supports keyboard navigation and has a list view.
 - Money columns align and use the same currency format everywhere.
 - Reduced motion removes the truck animation; the queue list remains.
+- The sale flow and slot calendar are keyboard-complete, the ticket table scrolls inside its own region at 360 px without page-level horizontal overflow, and Confirm, Negotiate and Book keep 44 px targets.
+- Axe reports no serious or critical violations with the sale preview open, and the ticket rows' accessible names match their visible labels ("Moisture shrink", not "shrink_pct").
 
 ## Player mental model and learnability
 
@@ -103,6 +108,8 @@ You pull into the elevator with a load, and you know exactly what it is worth be
 - **Double-booking or losing a slot** - prevention: the queue board shows the position and the slot calendar marks contention; recovery: `Rebook`.
 - **Replaying a ticket** - prevention: the receipt is stamped paid and stays paid; recovery: the records show the original.
 - **Misreading a dock as an error** - prevention: each line has a "why" tooltip and the negotiation option is shown if rounds remain; recovery: renegotiate or accept.
+- **Reading the queue ETA as a promise** - prevention: the board says "estimated wait" with a range; recovery: the position updates and the ticket posts when unloaded, so the net is never guessed before settlement.
+- **Confusing the net with the gross on the ticket** - prevention: the net is the emphasised total and the gross is a labelled line above the deductions; recovery: the receipt keeps both lines.
 
 ## Emotional experience and pacing
 
@@ -131,6 +138,11 @@ You pull into the elevator with a load, and you know exactly what it is worth be
 - [ ] Standing affects terms and the effect is stated.
 - [ ] A ticket cannot be replayed for a second payment.
 - [ ] A rejected or docked lot shows a specific reason and a next action.
+- [ ] No raw tool name, JSON or lot id appears on the elevator surfaces; the ticket rows use words ("Moisture shrink", "Handling") with a "why" on each.
+- [ ] Moisture, grade and queue position are numbers plus words, and the ETA is labelled an estimate.
+- [ ] The net and cash-after line are beside Confirm, and the settlement ticket is the in-dialog receipt with a paid stamp and "Sell another".
+- [ ] A ticket marked paid cannot be re-run, and a test names that behaviour.
+- [ ] The ticket table stays readable at 360 px with no page-level horizontal overflow, and axe reports no serious/critical violations.
 
 ## Core dependencies (out of scope)
 

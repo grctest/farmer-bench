@@ -39,6 +39,8 @@ Harvest is a bottleneck, and you are buying your way out of it. The second truck
 | Refuel both | Fleet view | Litres per unit | Each tank filled |
 | Repair / sell unit | Unit card | Option | Downtime or proceeds per unit |
 
+- Control specificity: a dispatch row has a truck lane picker ("Truck 1", "Truck 2") and a bushels stepper bounded by the source lot and that unit's legal payload; assigning the same truck twice is refused with the reason, and each lane's controls carry the truck name in their accessible name.
+
 ## Screens and panels
 
 - **Shop card:** "Second grain truck", $45,000 new / $23,625 used / $1,012.50 lease, 7-day lead.
@@ -54,6 +56,8 @@ Harvest is a bottleneck, and you are buying your way out of it. The second truck
 - **Breakdown of one unit:** the other keeps working; the board shows the stalled load and a repair/contractor option.
 - **After the season:** the comparator shows whether the extra capital paid off.
 - **Overdrafting the yard tank:** two refuels are checked against shared supply.
+- **Deal before commitment:** the purchase card shows price or lease obligation, 7-day delivery date, and cash after beside the bottleneck evidence; the dispatch preview shows each load's fuel and queue wait before both are sent.
+- **Receipt in the dialog:** a parallel dispatch ends on a shared ticket stage - two load lines, two queue waits, two nets - with a "Dispatch another pair" action, and each unit's ticket stays inspectable on its card.
 
 ## Progression and unlocks
 
@@ -81,6 +85,8 @@ Harvest is a bottleneck, and you are buying your way out of it. The second truck
 - Bottleneck states use text + icon, not color.
 - Keyboard path across lanes and per-unit cards.
 - Reduced motion keeps ETA updates textual.
+- Keyboard: each lane is its own tab stop group with a named heading ("Truck 1", "Truck 2"), the compare toggle is reachable after both lanes, and Escape closes the dispatch sheet with focus returned to the lane it came from.
+- At 360 px the two lanes stack as full-width cards with no horizontal overflow; 44 px targets on lane actions; axe clean for serious/critical violations on the dispatch board; each lane's controls carry their truck name in the accessible name.
 
 ## Player mental model and learnability
 
@@ -96,6 +102,8 @@ Harvest is a bottleneck, and you are buying your way out of it. The second truck
 - **Mixing up the two units** - prevention: distinct truck IDs and per-unit cards with their own condition, fuel and service clock; recovery: the board shows each load beside its truck.
 - **One breakdown stalling the board** - prevention: the stalled load is flagged while the other lane keeps working; recovery: a repair, contractor or transfer option on the stalled load.
 - **Trusting an optimistic throughput number** - prevention: the throughput figure shows its assumptions and the queue wait is shared and visible; recovery: the season recap reconciles estimate to delivered bushels.
+- **Dispatch appearing to succeed while one lane silently fails** - prevention: both lanes report their own result and a refused lane keeps its load with the reason; recovery: reassign the load to the other truck without losing grain.
+- **A shared constraint shown as a bare number** - prevention: each cap in the shared panel names what it caps and how many bushels it costs ("elevator caps you at ~800 bu today"); recovery: split between buyers from the same panel.
 
 ## Emotional experience and pacing
 
@@ -126,6 +134,11 @@ Harvest is a bottleneck, and you are buying your way out of it. The second truck
 - [ ] The with/without comparison reports delivered bushels and cost honestly.
 - [ ] Compliance checks apply per load per truck.
 - [ ] Both units' state persists across save and year boundary.
+- [ ] No raw tool name, JSON or machine id appears on the board; the two units are named "Truck 1" and "Truck 2" everywhere, and their accessible names match.
+- [ ] Each load's bushels are bounded by the source lot and the unit's payload, with units shown.
+- [ ] The purchase deal - price or lease, delivery date, cash after - is visible before confirming.
+- [ ] A parallel dispatch ends in a two-line receipt, and a refused lane keeps its load with the reason.
+- [ ] At 360 px the lanes stack with no horizontal overflow and axe is clean on the board.
 
 ## Core dependencies (out of scope)
 

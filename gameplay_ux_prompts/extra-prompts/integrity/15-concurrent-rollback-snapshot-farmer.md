@@ -39,6 +39,7 @@ You are the operator watching two hands work the same farm at once. When one bat
 | Inspect seams | Rollback result > Seams | - | Checklist with restored or skipped |
 | Compare snapshots | Console > Compare | Two points | Field-by-field before and after |
 | Export evidence | Integrity desk > Rollback evidence | Season | Seam and counter report |
+| Open a seam | Seam checklist > seam | Seam (list of nine), Enter | Before and after values, restored or skipped, with the reason |
 
 ## Screens and panels
 
@@ -55,6 +56,8 @@ You are the operator watching two hands work the same farm at once. When one bat
 - **After commitment:** "Batch failed at call 4. Restored 9 of 9. Strikes 1 -> 2 (kept)."
 - **Warnings:** "Grid was aliased, not copied." is a red finding with the field path.
 - **Never hide:** a seam not restored, a counter that went backwards, or a lost transcript line.
+- **Deal before commitment:** the batch preview lists the seams to be snapshotted, the calls to issue and the strike count a failure would keep, before Start is enabled.
+- **Receipt:** the rollback result stays on the console: restored N of N, strikes before -> after, transcript length and a link to the seam checklist, until dismissed.
 
 ## Progression and unlocks
 
@@ -80,6 +83,8 @@ Two sessions are like two crew hands on one farm. The console shows which sessio
 - The transcript diff is text-first, with line numbers, not colour highlights alone.
 - Reduced motion: the rollback is a static checklist, never a spinning recovery; sound is opt-in.
 - Plain words - "put back", "kept" - before "restore" and "monotonic".
+- Keyboard path: the seam checklist is a list; Enter opens a seam's before and after, Escape collapses it back to the seam row, and the compare view returns focus to the console.
+- 360 px: the seam checklist and counter rows stack name over value with no horizontal scroll; Compare and Export are 44 px targets.
 
 ## Player mental model and learnability
 
@@ -95,6 +100,8 @@ Two sessions are like two crew hands on one farm. The console shows which sessio
 - **A strike is rolled back** - prevention: the monotonic counter row; recovery: file the finding.
 - **Grid aliasing leaks state** - prevention: the deep-copy check; recovery: report the field path.
 - **Trust risk:** a "restored" badge that skips a seam - prevention: N of N with the full list; recovery: open the skipped seam.
+- **The compare dialog traps focus on a phone** - prevention: Escape and a Close button, focus returns to the compare action; recovery: the diff is also exportable.
+- **A missing seam value reads as zero** - prevention: "unavailable" in the before or after cell; recovery: the export keeps both values and the gap.
 
 ## Emotional experience and pacing
 
@@ -125,6 +132,11 @@ Two sessions are like two crew hands on one farm. The console shows which sessio
 - [ ] The grid is deep-copied and the rollup cache is cleared.
 - [ ] Transcript lines are neither lost nor duplicated.
 - [ ] A skipped seam is shown as a finding, not as restored.
+- [ ] The batch preview names the seams to snapshot and the strikes a failure would keep before Start.
+- [ ] The rollback result reads "restored N of N" and lists every skipped seam with its reason.
+- [ ] The monotonic counter row shows before, after and expected for strikes and locked calls.
+- [ ] The transcript diff reports lost and duplicated lines, and the final length against the limit.
+- [ ] A test would fail if a strike count decreased across a restore.
 
 ## Core dependencies (out of scope)
 

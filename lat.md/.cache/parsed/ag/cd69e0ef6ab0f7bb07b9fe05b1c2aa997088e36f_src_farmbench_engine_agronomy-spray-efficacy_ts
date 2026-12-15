@@ -1,2 +1,2 @@
 v6:96434c9410cef48b823ce5b003e9b2c26ebfbdcb
-{"path":"src/farmbench/engine/agronomy-spray-efficacy.ts","symbols":[{"name":"sprayEfficacyForField","kind":"function","startLine":6,"endLine":34,"signature":"function sprayEfficacyForField("}],"timings":{"readMs":2.3412740000021586,"hashMs":0.041200000003300374,"cacheReadMs":1.9115160000001197,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.33144800000081887}}
+{"path":"src/farmbench/engine/agronomy-spray-efficacy.ts","symbols":[{"name":"sprayEfficacyForField","kind":"function","startLine":6,"endLine":34,"signature":"function sprayEfficacyForField("}],"timings":{"readMs":1.9062680000006367,"hashMs":0.0341100000005099,"cacheReadMs":1.5018899999995483,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.3126590000010765}}

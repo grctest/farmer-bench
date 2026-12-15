@@ -4,141 +4,149 @@
 
 ## Verdict
 
-**Partially supported** - the cover-mix row in the crop desk already shows biomass, a service credit and a termination window, and `Terminate a crop` is a first-class action, but there is no mulch verb in the action catalog, no N-credit or residue preview, no order tip, no next-crop bonus card and no termination log.
+**Partially supported** - cover termination is reachable through the generic "Terminate a crop" action and the cover-mix row already publishes biomass, the termination window, the service credit and the next tool, but there is no `mulch` verb anywhere in the dashboard, no N/residue/establishment preview or receipt, and the order bonus is only mentioned after the fact in an inbox alert.
 
 ## What the prompt asks for
 
-- Make cover termination a decision: when to terminate, biomass N on the table, residue left behind.
-- Teach the order effect: mulch before tillage earns the establishment leg; mulch after the window does not.
-- Keep `mulch` (residue management) and `terminate_cover` (ending the cover) distinct verbs with distinct results.
-- Keep mulcher wear, service, breakdown, repair, calibration and lay-up on one asset page.
-- Be honest about calibration: show it only if the engine consumes it.
-- Make every termination traceable to nitrogen, residue and the next crop.
-- Provide a Cover Termination Planner, a cover panel, an order tip, a next-crop benefit card and a termination log.
-- Support a cover plan queued in order ("terminate 3 days before planting, then till") and show the AI's timing choice, N booked and downstream effect.
+- Cover-crop termination as a meaningful timing decision: when to terminate, biomass N on the table, residue left.
+- The order effect taught: mulch before tillage earns the establishment leg; mulch after the window does not.
+- `mulch` and `terminate_cover` presented as distinct operations with distinct results.
+- Mulcher wear, service, breakdown, repair and lay-up on one asset page, and calibration shown only where the engine consumes it.
+- A Guided "Terminate cover" card, a Cover Termination Planner (biomass N and residue preview), a mulch-order tip and a next-crop benefit card.
+- Manual: mulcher in the roster; `mulch` and `terminate_cover` forms; calibration, repair, lay-up, cover panel.
+- AI cockpit: a termination job view with the model's timing, biomass N booked, residue and the following crop's establishment bonus.
+- Before-commit preview: biomass N, residue, establishment bonus or its absence, fuel, hours, cost, trafficability.
+- After-commit feedback: cover ends, N credit in the nutrient panel, residue rises, next planting card shows the bonus.
+- Honest wrong-order message ("No establishment bonus - residue came too late") and an immature-cover warning with a wait option.
+- Failure recovery: underpowered tractor, untrafficable field, missing operator, grounded mulcher, immature cover, retry without double termination/N/fuel.
+- Accessibility: operable toggle and picker, N and residue as number plus bar (never colour alone), reduced motion, units, a cover text summary, 360 px stacking, 44 px targets, axe clean, distinct announced verbs.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Cover stand, biomass, termination window visible | partial | partial | no | `CoverMixRow` shows stage, `forageKgHa` biomass, service credit and "Terminate between day 60 and 151" (`field-pass-planner.tsx:173-199`); the window comes from a fixed spring range (`observe-views.ts:2856-2860`) |
-| Distinct `mulch` and `terminate_cover` verbs | partial | partial | partial | `Terminate a crop` maps to `terminate_crop` (`action-catalog.ts:144-152`); no mulch action exists; `start_work_order` exposes `operation` as a free text field (`scheduler.ts:340-360`) though the engine accepts both (`work-orders.ts:70-100`) |
-| Biomass N and residue preview before commit | no | no | no | The cover row publishes only `serviceCreditCents` (`field-ops-plan.ts:190-217`); residue is in the field view (`observe-views.ts:2834-2836`) but not on the cover row; N credit is computed at completion (`crop-operations.ts:1395-1399`, `1436-1500`) |
-| Order tip and establishment-bonus preview | no | no | no | The +2.5% leg lives in harvest settlement (`crop-completion.ts:964-995`); the only carry signal is a journal alert after the fact (`observe-alerts.ts:1126-1145`) |
-| Mulcher asset page (condition, hours, service, calibration, attachment) | partial | partial | partial | Generic machine dossier and calibration table (`equipment-desk.tsx:758-1261`, `979-1039`); the mulcher has a real calibration routine (`machinery-logistics.ts:120`) |
-| Termination log and next-crop outcome | no | no | no | Records is a generic id index (`records-dialog.tsx:38-60`); no cover history anywhere |
-| Immature-cover / wrong-order warnings | no | no | no | Termination eligibility is an engine gate (`registry-work-orders.ts:201-230`); the UI never explains it beforehand |
-| Trafficability warning in the planner | no | partial | no | Field conditions show only for a machine with a linked field (`equipment-desk.tsx:866-899`); no cover planner check |
+| Mulcher purchasable with price, width, power, lead | partial | partial | no | Catalog row 75 hp, 4.6 m, 8 ac/h (`equipment.json:582-608`); dealer list and buy buttons (`shop-dialog.tsx:245-311,400-423`) |
+| Attach mulcher to a 75 hp tractor | partial | partial | no | Implement section and configure action (`equipment-desk.tsx:2060-2140`); power check lives in the engine pairing |
+| `mulch` operation offered anywhere | no | no | no | No mulch entry in `action-catalog.ts`; the operation exists only engine-side (`crop-operations.ts:2092-2148`) |
+| `terminate_cover` reachable by the player | partial | partial | no | Generic "Terminate a crop" over `terminate_crop` (`action-catalog.ts:270-277`) books a `terminate_cover` order (`registry-work-orders.ts:2473-2485`) |
+| Cover panel with biomass, window, next tool | yes | partial | no | Cover-mix rows with kg/ha biomass, service credit and termination window (`field-pass-planner.tsx:173-199,246-256`; `field-ops-plan.ts:189-217`) |
+| N credit preview before committing | no | no | no | Termination banks N through the nutrient flux (`crop-operations.ts:1440-1470`); no UI reads it |
+| Residue preview | no | no | no | Termination raises residue (`crop-operations.ts:1485-1496`); the UI shows only standing residue (`crop-desk.tsx:1284-1286`) |
+| Establishment bonus preview and order tip | no | no | no | Engine order leg (`crop-completion.ts:965-998`; `yield.ts:494-529`); only a post-hoc inbox alert mentions it (`observe-alerts.ts:1211-1233`) |
+| Establishment credit visible after settlement | partial | no | no | Stand card prints the persisted credit (`field-stand-card.tsx:542-560`) |
+| Mulch vs terminate as distinct verbs | partial | no | no | One label, "Terminate a crop" (`action-catalog.ts:270-277`); no mulch verb to contrast it with |
+| Mulcher asset page: condition, hours, service, calibration | partial | partial | no | Dossier metrics and calibration board (`equipment-desk.tsx:1410-1480,1662-1730`; `machine-dossier.ts:450,795-873`) |
+| Repair, winter lay-up, auction | partial | partial | no | Repair and resume section, cold watch with `lay_up_machine` (`equipment-desk.tsx:405-410,1082-1240,1755-1830`) |
+| Termination log | no | no | no | Work orders grouped by engine status only (`work-orders-desk.tsx:90-140`) |
+| Retry guard (no double credit/fuel) | partial | no | no | The engine settles once per order and watermarks the cover credit (`crop-operations.ts:1471-1530`); no UI retry state |
+| AI termination job view | no | no | no | Generic decision trace only (`decision-trace-panel.tsx:163-230`) |
 
-Legend: yes = a dedicated player-facing surface; partial = reachable through a generic form, list or log; no = absent.
+Legend: yes = the mode exposes the task end to end; partial = an action or readout exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- **The mulch verb is unreachable as a chore.** The engine schedules `mulch` (`work-orders.ts:81`) and the mulcher carries both capabilities (`equipment.json:596`), yet the action catalog has no mulch entry, so Guided Farm cannot offer it and Manual users must type `mulch` into a free-text `operation` field (`scheduler.ts:340-360`).
-- **The cover card is a credit line, not a decision surface.** It shows dollars of service credit but not the nitrogen credit, residue cover or a maturity recommendation (`field-pass-planner.tsx:173-199`).
-- **The order effect is invisible until it is lost.** Nothing shows the +2.5% establishment leg before mulching; the residue-carry alert (`observe-alerts.ts:1126-1145`) appears only after the season and reads as a notice, not a plan.
-- **No after-state.** Terminating does not surface the N credit in the nutrient panel or the residue rise; those live in engine state (`crop-operations.ts:1436-1500`).
-- **`Terminate a crop` hides the cover story.** The label and description ("End a stand early", `action-dialog` via `action-catalog.ts:149-151`) do not say cover, do not distinguish mulch from terminate and do not preview biomass N.
-- **Calibration is a stamp table, not a status.** The calibration board lists kinds and dates (`equipment-desk.tsx:979-1039`) with no "this calibration is live / read-only" label, even though the mulcher routine clears a resume-incorporation debit (`machinery-logistics.ts:120`).
-- **No history.** A student cannot inspect last year's termination and its next-crop outcome.
+- No mulch verb. The catalog has no entry that books `operation: 'mulch'`, so the mulcher's residue work cannot be ordered from the dashboard at all, only from the raw tool form in Manual.
+- Termination is a generic crop action. The label and description ("End a stand early", `action-catalog.ts:270-277`) say nothing about cover crops, N credit or the mulcher; the machine is not chosen on the form and is auto-bound by the scheduler (`registry-work-order-zones.ts:269-330`).
+- No N or residue preview. The engine already computes biomass fraction, the nitrogen credit and the residue addition at settlement (`crop-operations.ts:1440-1496`), but the preview is the generic dry run (`action-dialog.tsx:427-530`).
+- The order bonus is invisible at decision time. `mulchBeforeTill` is derived from persisted `lastMulchDay`/`lastTillageDay` (`crop-completion.ts:965-998`), and the only player-facing mention is an inbox sentence after the fact (`observe-alerts.ts:1219-1233`).
+- No mulch-order tip card and no plan-order shortcut; the plan tray lists chores but does not know their order semantics (`plan-tray.tsx:22-127`).
+- The cover row is buried in the crop desk's "Stone and weed pass planner" card (`crop-desk.tsx:2042`), next to stone and weed rows, rather than on a cover/termination surface.
+- No immature-cover warning. Biomass is shown but nothing compares it with the N it would bank, and nothing offers "wait" beside "terminate".
+- Calibration is only a generic row with a consequence sentence (`machine-dossier.ts:450`); there is no mulcher-specific note on what the overdue debit costs the residue mat beyond that line.
+- No termination receipt. The settled N credit, residue and whether the bonus was earned are not kept anywhere the player can re-read.
+- No AI view of timing choice, N booked or downstream bonus.
 
 ## Proposed UX
 
-- **Cover card** on the field (inside the crop desk, above the pass planner): `Cover: 82% biomass · ~34 kg N/ha est. · terminate before planting`, with a stage chip (`building` / `ready` / `late`) and two buttons: `Terminate cover` and `Mulch residue`.
-- **Cover Termination Planner** dialog: a field picker with cover species; an operation segmented control with icons and one-line consequences (`End cover - banks N and residue` vs `Mulch only - chops residue, cover continues`); a depth input only if the engine exposes one; then a preview block with labelled estimates - `Biomass N credit est.`, `Residue cover est.`, `Establishment leg +2.5%` (or an amber `No establishment bonus - residue after tillage`), `Fuel`, `Hours`, `Cost`, and a trafficability warning.
-- **Order tip** under the preview: "Mulch before tillage earns +2.5% establishment. Mulch after tillage and the leg is missed." with a `Check plan order` shortcut that opens the plan tray.
-- **Wait option**: when the stage is `building`, the primary action becomes `Wait - biomass still rising`, with the low-N estimate shown if the player terminates anyway.
-- **Next-crop benefit card** after completion: `Cover ended: +N kg N, residue 1.8 t/ha - plant to see the establishment leg`.
-- **Mulcher asset page**: keep the dossier, but add three chips at the top - working width `4.6 m`, capacity `8 ac/h`, attached tractor - and render calibration as either `Live - affects incorporation` or `Read-only status`.
-- **Records tab**: a termination log per field with date, operation (`mulch` or `terminate_cover`), biomass, N credit, residue and the following crop's outcome.
-- **Primary flow:** cover card -> planner -> operation choice -> preview with N/residue/order -> confirm -> field nutrient and residue update -> next-crop card -> log entry.
-- **AI cockpit:** group the transcript's termination calls by field and show the model's operation choice, timing day, N booked, residue and whether the establishment leg was captured (`decision-trace-panel.tsx:190-200`, `320-340`).
+- **Terminate cover card** (Guided, field-scoped, only while a cover stand is mature): a cover glyph, "Cover: 82% biomass - terminate before planting", the N estimate in kg/ha and lb/ac, a residue chip and one primary verb `Plan termination`; a secondary `Wait`.
+- **Cover Termination Planner sheet** (one sheet, three layers):
+  - Header: field name, cover species, biomass meter, days to planting, trafficability with its reason.
+  - Operation toggle as the first control: `Terminate cover` and `Mulch residue`, each with a one-line outcome ("ends the cover and banks N" vs "chops residue, keeps the cover"). The toggle drives which preview lines appear.
+  - Mulcher row: owned unit, condition, attached tractor with hp check; `Attach` inline if unbound.
+  - Preview block: operation, acres, biomass N credit (labelled estimate), residue cover after, establishment bonus `+2.5%` or "No establishment bonus - residue came too late" with the order reason, litres, hours and dollars in one block.
+- **Order tip strip** above the preview when tillage is planned after the cover: "Mulch before tillage earns the +2.5% establishment leg" with a `Put mulch first` button that reorders the plan entries.
+- **Immature-cover state**: "Biomass still building - terminating now banks about 8 kg N/ha" with `Wait 5 days` and `Terminate anyway`; the low estimate is attached to the button, not discovered later.
+- **Deal wording**: every estimate carries "est." and the settled receipt carries none; the N bar and the residue bar are simple, labelled and never colour-only.
+- **Receipt stage**: seal, settled operation, acres, N booked, residue after, bonus earned yes/no with the reason, litres, hours and cost; `Plan planting` and `Done`.
+- **Mulcher asset section** (machinery desk, selected mulcher): condition ring, hours, service due, calibration row with its consequence, attached tractor, repair and lay-up; a line "No live settings - the mulcher only chops residue" when the engine exposes no depth control.
+- **Termination log**: one row per termination in Records: field, day, operation, biomass N, residue, bonus earned and the following crop.
+- Primary flow: cover matures -> Terminate card -> planner -> operation toggle -> preview with order tip -> confirm -> receipt -> planting card.
 
 ## Data and server needs
 
-- Publish a pre-commit cover-termination estimate (biomass N, residue, establishment-leg eligibility) on the field observation, not only the post-settlement values (`observe-views.ts:2846-2860`; `crop-operations.ts:1436-1500`).
-- Derive `terminationWindow` from stand stage rather than the fixed spring `startDay: 60, endDay: 151` (`observe-views.ts:2857-2860`), or label it as a season-relative window.
-- Replace `nextTool: 'terminate_crop'` with a typed choice that includes the mulch alternative (`observe-views.ts:2850`; `field-ops-plan.ts:209-211`).
-- Add a typed `operation` enum to the `start_work_order` schema so the UI can render mulch/terminate as options instead of free text (`scheduler.ts:340-360`).
-- Expose the mulch carry state (`timing-curves.ts:1186-1225`) as a field view field in addition to the alert (`observe-alerts.ts:1126-1145`).
-- Extend `EquipmentDeskView`/`MachineView` with installed factory options and calibration consumer status (`protocol.ts:988-996`, `1017-1063`), since `MachineView` currently has no option field.
-- Surface the termination ledger entry (day, field, operation, N and residue) as a typed record for the log.
+- Project into `TurnContext.fields` the cover's biomass fraction (the row already carries `forageKgHa` and stage, `observe-views.ts:3467-3480`), the estimated N credit and residue after termination, the termination window and the trafficability reason.
+- Add a typed termination preview payload (operation, acres, N estimate, residue, establishment bonus or missed reason, litres, hours, cost) so the dialog prints a deal block instead of the generic dry run.
+- Expose the persisted `lastMulchDay`, `lastTillageDay` and `establishmentBonusPct` on the field projection so the order verdict is computed from state, not guessed.
+- Add a catalog action for `mulch` with `fixedArgs: { operation: 'mulch' }`, machine and operator inputs, and a matching `terminate` entry that names the mulcher and the cover.
+- Project the mulcher calibration debit (overdue flag and disclosed loss) into the machine view beside the existing calibration stamps.
+- Project a termination-history slice (field, day, operation, N, residue, bonus) for the log.
+- For the AI cockpit, tag termination steps in the decision trace with the timing choice, N booked and the downstream establishment outcome.
 
 ## Accessibility
 
-- The operation segmented control is a radio group reachable by arrow keys, with the preview announced before the primary button.
-- N and residue render as numbers plus a text-scale bar (`~34 kg N/ha`, not color alone); the meter in `field-pass-planner.tsx:36-48` is already a native `<meter>` with `aria-valuetext`.
-- Reduced motion removes the residue-rise animation; the numbers still update.
-- Units are always shown: ac, ac/h, kg N/ha, %, h, L, hp, m; money with separators.
-- The cover card carries a one-sentence screen-reader summary ("Cover mix, 82% biomass, ready to terminate, about 34 kg N per hectare").
+- The operation toggle is a real radio group with visible labels `Terminate cover` and `Mulch residue`; the accessible name matches the visible text.
+- N and residue use a number plus a labelled bar and a text summary ("about 34 kg N/ha, residue 2.1 t/ha"), never colour alone.
+- The planner is fully keyboard operable: toggle, field picker, mulcher row, preview, primary action in DOM order; Escape closes with a discard guard and returns focus to the cover card.
+- Reduced motion collapses the residue/cover animation to the instant final state; the N count-up ends on the settled value and can be skipped.
+- Units are always shown (ac, kg N/ha, lb/ac, %, t/ha, h, L, hp, m); money uses separators.
+- At 360 px the toggle, picker and preview lines stack without horizontal overflow, targets are 44 px, and axe is clean with the planner open.
+- The cover panel has a plain-text summary for screen readers, and the two operations are announced as distinct verbs.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** a cover mix is growing and the student knows it must end before the cash crop.
-- **Likely misconception:** mulch and terminate are the same act, or the order with tillage does not matter. `mulch` chops residue while the cover lives; `terminate_cover` ends it; only mulch before till earns the establishment leg.
+- **Prerequisites:** the student has a cover crop growing and knows it will be ended before the next cash crop.
+- **Likely misconception:** mulch and terminate are the same action, or the order does not matter. `mulch` manages residue and keeps the cover; `terminate_cover` ends it and banks N, and mulching before tillage earns the establishment leg.
 - **First success:** terminate a mature cover with the guided timing and watch the N credit and residue land on the field.
-- **Teaching order:** cover maturity, the two operations, the N/residue preview, the order with tillage, then calibration honesty.
-- **Safe practice:** an immature cover warns and offers to wait; a rejected job never double-terminates or double-charges (engine ids are per field and year).
+- **Teaching order:** cover maturity -> the two operations -> the N and residue preview -> order with tillage -> calibration honesty.
+- **Safe practice:** a rejected job does not double-terminate or double-charge; an immature cover warns with a wait option; the credit is watermarked once per field-year.
 
 ## Usability risks
 
-- **Mulching after tillage and losing the leg** - prevention: the order tip and the amber preview line "No establishment bonus - residue came too late"; recovery: `Check plan order` reorders the plan steps.
-- **Terminating an immature cover** - prevention: `Biomass still building - terminating now gives little N` with a wait option; recovery: the low-N estimate is shown if the player accepts.
-- **Attributing N to the wrong operation** - prevention: the planner names which operation ran and the log records it; recovery: the termination log distinguishes `mulch` from `terminate_cover`.
-- **Trusting calibration (trust)** - prevention: the asset page labels calibration `Live` or `Read-only`; recovery: the note explains the debit it clears.
+- **Mulching after tillage and losing the bonus** - prevention: the order tip and preview say "No establishment bonus - residue came too late"; recovery: `Put mulch first` reorders the plan.
+- **Terminating an immature cover** - prevention: "Biomass still building" with the low-N estimate and a wait option; recovery: wait or terminate with the estimate in view.
+- **Confusing mulch with terminate** - prevention: distinct verbs, icons and result lines; recovery: the log records which operation ran.
+- **Assuming calibration is live** - prevention: calibration shows as a status row with its consequence, never a dial the engine ignores; recovery: the asset section explains the status.
+- **A greyed field with no reason** - prevention: disabled rows say "no cover", "cover immature" or "not trafficable"; recovery: the row offers wait or survey.
+- **A missing biomass estimate read as zero N** - prevention: "biomass not measured" instead of 0 kg N; recovery: a biomass check action.
+- **The establishment bonus quietly not applying** - prevention: the preview names the bonus or its absence with the order reason, and the receipt repeats it; recovery: the reorder shortcut.
 
 ## Emotional experience and pacing
 
-- **Before:** a timing judgment - is the cover ready, and is the order right?
-- **During:** decisive mechanical work, one short decision with a clear consequence.
-- **After:** the quiet pleasure of free fertility when the N credit posts.
-- **Peak and ending:** the N credit landing in the nutrient panel is the peak; the next planting card showing the establishment leg is the ending. Remove the silent loss of a mistimed termination.
+- **Before:** timing judgment - is the cover ready, and is the order right?
+- **During:** decisive, mechanical work with a visible trade-off.
+- **After:** the pleasant sense of free fertility when the N credit lands.
+- **Peak and ending:** the N credit appearing in the nutrient panel is the peak; the next planting card showing the bonus is the ending. Remove the silent loss of a mistimed termination.
 
 ## Juice and feedback moments
 
-- **Termination pass** (level 2): the cover stand collapses on the field map and the residue meter rises; reduced motion: instant state change; sound: chopper hum, opt-in.
-- **N credit posts** (level 2): the nutrient panel counts up the credit and lands on the settled value; reduced motion: final value; sound: none.
-- **Order warning** (level 1): the amber note slides in with the bonus at stake; reduced motion: same; sound: none.
-- **Establishment leg shown** (level 1): the next planting card displays `+2.5%` with a small leaf icon; reduced motion: same; sound: none.
+- **Termination pass** (level 2): the cover stand collapses on the farm map and the residue meter rises; reduced motion: instant state; sound: chopper hum, opt-in.
+- **N credit posts** (level 2): the nutrient panel counts up to the settled credit; reduced motion: final value; sound: none.
+- **Order warning** (level 1): the late-order note appears with the bonus at stake; reduced motion: same; sound: none.
+- **Establishment bonus shown** (level 1): the next planting card prints `+2.5%` with its reason; reduced motion: same; sound: none.
 
 ## Open questions
 
-- Do students naturally mulch before tillage, or does the plan queue need to enforce the order?
-- How much N does a cover actually return in the simulation, and is it worth the timing fuss?
-- Should the two operations be merged for beginners and split later?
+- Do students naturally mulch before tillage, or must the plan queue enforce the order?
+- How much N does a cover actually return in this simulation, and is the timing fuss worth it at that magnitude?
+- Should the two operations be merged for beginners and split once the order lesson has landed?
 
 ## Acceptance criteria
 
 - [ ] A student can terminate a cover crop and see the N and residue result without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] `mulch` and `terminate_cover` are presented as distinct actions with distinct results.
-- [ ] The establishment leg is previewed when mulch precedes tillage and explained when it is missed.
+- [ ] `mulch` and `terminate_cover` are distinct actions with distinct results and receipts, never aliases.
+- [ ] The establishment bonus is previewed when mulch precedes tillage and named as missed when the order is wrong, with "No establishment bonus - residue came too late" on the face.
 - [ ] Terminating an immature cover warns about low N and offers to wait.
 - [ ] Fuel, hours, condition and cash change exactly once.
-- [ ] Calibration is labeled live or read-only according to its engine consumer.
-- [ ] The termination log persists and is inspectable.
-- [ ] Retrying a rejected job does not double-charge or double-terminate.
+- [ ] Calibration appears only as a live control if the engine consumes it; otherwise it is a read-only status with its consequence.
+- [ ] The termination log persists and is inspectable by field and day.
+- [ ] Retrying a rejected job does not double-charge, double-terminate or double-bank N.
+- [ ] An unmeasured cover shows "biomass not measured", not 0 kg N.
+- [ ] The deal (operation, acres, N credit, residue, bonus, litres, hours, dollars) is visible before commit, and the receipt records which operation ran and whether the bonus applied.
+- [ ] At 360 px the planner has no horizontal overflow and axe is clean; a test names the mulch-then-till order effect.
 
 ## Core dependencies (out of scope)
 
-- The biomass-N, residue, establishment-bonus and yield math, fuel burn and cover growth are engine-owned.
-- Working width, tractor requirement and operations come from the catalog.
-- Whether the mulcher calibration debit has a settlement consumer is engine-dependent; if not, the page must show calibration as read-only status.
+- The exact biomass-N, residue, establishment-bonus and yield math, fuel burn and cover growth are engine-owned.
+- Working width, tractor requirement and the mulch/terminate capabilities come from the catalog (`equipment.json:582-608`).
+- Whether a mulcher calibration debit has a settlement consumer is engine-dependent; if not, show calibration as read-only status rather than a live dial.
 - Repair quotes, downtime and auction economics are engine numbers.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · open (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
-  - machine identity page
-  - calibration state
-- **Still open** (this report's own Gaps):
-  - **The mulch verb is unreachable as a chore.** The engine schedules `mulch` (`work-orders.ts:81`) and the mulcher carries both capabilities (`equipment.json:596`), yet the action catalog has no mulch entry, so Guided Farm cannot offer it and Manual users must type `mulch` into a free-text `operation` field (`scheduler.ts:340-360`). - still open
-  - **The cover card is a credit line, not a decision surface.** It shows dollars of service credit but not the nitrogen credit, residue cover or a maturity recommendation (`field-pass-planner.tsx:173-199`). - still open
-  - **The order effect is invisible until it is lost.** Nothing shows the +2.5% establishment leg before mulching; the residue-carry alert (`observe-alerts.ts:1126-1145`) appears only after the season and reads as a notice, not a plan. - still open
-  - **No after-state.** Terminating does not surface the N credit in the nutrient panel or the residue rise; those live in engine state (`crop-operations.ts:1436-1500`). - still open
-  - **`Terminate a crop` hides the cover story.** The label and description ("End a stand early", `action-dialog` via `action-catalog.ts:149-151`) do not say cover, do not distinguish mulch from terminate and do not preview biomass N. - still open
-  - **Calibration is a stamp table, not a status.** The calibration board lists kinds and dates (`equipment-desk.tsx:979-1039`) with no "this calibration is live / read-only" label, even though the mulcher routine clears a resume-incorporation debit (`machinery-logistics.ts:120`). - _likely addressed - verify_ (wave: "calibration state")
-  - **No history.** A student cannot inspect last year's termination and its next-crop outcome. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

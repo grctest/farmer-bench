@@ -39,6 +39,10 @@ The harvest is in the cellar, and the first hard night of the year is coming. Po
 | Sell a lot | Market > Sell | Lot, outlet | Ticket at the settled grade |
 | Review grade history | Lot detail | - | Each regrade with its cause |
 
+- **Control specificity:** the Cover dialog is a lot picker (crop, tonnes, current grade, temperature) plus a cover-type select and a number of covers with a stepper; the Heat dialog is a target-temperature number input bounded between the store's safe floor and ceiling, unit-chipped in °C.
+- **Bounds, units, defaults:** the heat target defaults to the store's frost-safe setting, not to the last value; the cover count defaults to one; both dialogs show the energy or material cost updating as the value changes.
+- **Picker over id:** lots are listed by crop, grade and tonnes - a lot id appears only in a hover title when two lots would otherwise read the same.
+
 ## Screens and panels
 
 - **Root cellar card:** one row per lot - `Potatoes 42 t, grade B, 3 °C, clamp: open` - with a frost badge when the night forecast is below the threshold.
@@ -54,6 +58,8 @@ The harvest is in the cellar, and the first hard night of the year is coming. Po
 - **After commitment:** the settled loss line, the regraded grade, and the updated lot value.
 - **Warnings:** a sub-zero night, an open clamp, a lot near the threshold, a grade already downgraded.
 - **Never hide:** that the night minimum is a forecast band, that the loss is applied once, that the regraded grade prices lower at every outlet, and that a heated store costs energy.
+- **In-dialog receipt:** the protection dialog closes on a receipt - lot, protection bought, cost, expected exposure after as an estimate - kept on screen with "Protect another lot" until dismissed.
+- **The deal is visible before commitment:** the cover or heat preview shows tonnage and grade at risk, the estimated loss avoided and the cost side by side before Confirm, so the choice is weighed, not guessed.
 
 ## Progression and unlocks
 
@@ -84,6 +90,9 @@ The harvest is in the cellar, and the first hard night of the year is coming. Po
 - Frost badges and grades use icon + text, never color alone.
 - Reduced motion: the loss line appears settled; no shivering animation.
 - Plain copy for "clamp", "regrade" and "exposure", each explained on first use.
+- Keyboard: from the cellar card, Tab walks lot rows, the lot's Protect button, the dialog fields and Confirm; Escape closes the protection dialog and focus returns to the same lot row.
+- 360 px: each lot row wraps to two lines (crop and tonnes; temperature, clamp word, grade) with no horizontal overflow, and the Protect button stays a 44 px target.
+- The frost badge and grade chips pair icon with text, and their accessible names match the visible words; axe is clean with the protection dialog open.
 
 ## Player mental model and learnability
 
@@ -99,6 +108,9 @@ The harvest is in the cellar, and the first hard night of the year is coming. Po
 - **A protection is assumed to be complete** - prevention: "reduces exposure", with a residual estimate; recovery: the morning lot.
 - **The regrade is blamed on the market** - prevention: the grade history names the frost night; recovery: the sale ticket attribution.
 - **The loss is read as double-counted** - prevention: one settled loss line per night with the applied-once note; recovery: the lot history.
+- **Heating is disabled with no visible reason** - prevention: when the store has no power the Heat option stays listed as disabled with "no power to this store" written under it and a link to the generator action; recovery: the journal keeps the refusal with its enabling action.
+- **The cold-night loss is read as a settled number during the day** - prevention: the alert labels its percentage an estimate from the forecast band and shows the band, not a single low; recovery: the morning lot replaces it with the settled tonnes and grade.
+- **A lot with no temperature read is treated as warm and safe** - prevention: an unread lot shows "temperature not read" and its exposure as unavailable, never 0%; recovery: the protection dialog refuses to price a loss-avoided it cannot estimate.
 
 ## Emotional experience and pacing
 
@@ -131,6 +143,11 @@ The harvest is in the cellar, and the first hard night of the year is coming. Po
 - [ ] Protection changes the persisted condition and measurably reduces the settled loss.
 - [ ] The night applies the loss once and regrades the lot, with the cause in the lot history - never a notice alone.
 - [ ] The regraded lot prices at the lower grade on the sale ticket, and any protected-versus-exposed comparison is honest about whether the engine ran it.
+- [ ] The protection dialog uses a lot picker and a cover-type select; the heat target is bounded in °C, unit-labelled and defaulted to the frost-safe setting.
+- [ ] The night's loss estimate is visibly distinct from the morning's settled tonnes and grade, and a missing temperature read shows as unavailable, not zero.
+- [ ] The protection receipt stays in the dialog after confirm, and the deal - loss avoided versus cost - is visible before Confirm.
+- [ ] The lot rows at 360 px do not overflow horizontally, the Protect button is 44 px, and axe is clean with the dialog open.
+- [ ] A test names the behaviour: covering a clamp before a cold night changes the persisted condition and the settled loss is lower than the unprotected estimate.
 
 ## Core dependencies (out of scope)
 

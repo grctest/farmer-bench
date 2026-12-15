@@ -41,6 +41,9 @@ You hand the farm office a stack of chores at once. If one page is rejected, the
 | Read the failure receipt | Result panel | - | Failing step, reason, restored items and kept items |
 | Compare with before | Receipt > Compare | - | Before/after state within the same session |
 
+- Adding a step is a picker of the farm's own actions with the target chosen from the farm's entities - no action name or entity id is typed; the step row then shows its expected effect in one line.
+- Reordering is bounded to what the engine runs in sequence, and the step count is a plain number ("step 2 of 5") rather than a position the player must infer from drag handles.
+
 ## Screens and panels
 
 - **Batch composer:** numbered steps, each with a plain description, the entity and the expected delta; drag or keyboard reorder.
@@ -56,6 +59,8 @@ You hand the farm office a stack of chores at once. If one page is rejected, the
 - **After commitment:** success shows one receipt for the whole batch; failure shows the stopped step and the restore summary.
 - **After failure:** the compare panel opens with the restored values; kept items are marked "kept" rather than hidden.
 - **Never hide:** a step that was skipped, an item that survived the rollback, or a state the snapshot does not capture - the receipt says so.
+- **In-dialog receipt:** the result panel is the receipt stage - success checks off every step, failure marks the stopped step and lists restored and kept rows - and it stays until "Retry" or "Done", never a toast after closing.
+- **Deal visible before commitment:** the send confirmation restates what the preflight found - steps that change the grid, work orders or are reads, plus each red step's reason - before the batch is dispatched.
 
 ## Progression and unlocks
 
@@ -83,6 +88,8 @@ Batch steps can dispatch crew, change work orders or move the grid; the composer
 - Reordering is keyboard-operable with announced positions ("step 2 of 5").
 - Reduced motion: the receipt appears without unfolding; the compare rows highlight in place.
 - Sound is opt-in: a soft stack sound on send and a calm low tone on failure.
+- Keyboard: the composer is fully operable without drag - Move up / Move down buttons with announced positions ("step 2 of 5 moved to 1"), Enter on a step opens it, Escape leaves the compare panel and returns focus to the receipt.
+- At 360 px the step rows and the two-column compare panel become one column (field, then before -> after) with no horizontal overflow, and the send/retry buttons meet the 44 px target.
 
 ## Player mental model and learnability
 
@@ -98,6 +105,8 @@ Batch steps can dispatch crew, change work orders or move the grid; the composer
 - **The UI promises a full rollback it cannot deliver** - prevention: the receipt only lists captured seams, and kept items are named; recovery: the engine's snapshot coverage is stated in the detail drawer.
 - **A later step runs after a failure** - prevention: the receipt says "stopped at step N"; recovery: step ids in the compare panel prove none ran.
 - **Trust risk - the before/after comparison uses a fresh run** - prevention: the compare panel is explicitly within the same session and seed; recovery: the run id is shown.
+- **Send is disabled by an unexplained red step** - prevention: the disabled button names the blocking step and its reason, and the step row is one click away; recovery: fixing the step re-enables send without losing the composition.
+- **A kept item is read as restored** - prevention: kept rows are labelled "kept - not restored" and visually distinct from restored rows; recovery: each kept item links to its record for review.
 
 ## Emotional experience and pacing
 
@@ -128,6 +137,10 @@ Batch steps can dispatch crew, change work orders or move the grid; the composer
 - [ ] The UI never claims a rollback beyond what the snapshot captures.
 - [ ] The before/after comparison is within the same session, not against a fresh run.
 - [ ] The grid and work-order state after a failed batch match the compare panel.
+- [ ] No raw tool name, action id or JSON appears on a player surface; a step reads as its plain description plus entity, with ids only in the details disclosure.
+- [ ] Every step row states its expected effect, and the send confirmation restates the preflight's counts and red reasons.
+- [ ] The result is a receipt stage inside the tray - success or failure with restored and kept rows - not a toast after the tray closes.
+- [ ] A test names the rollback honesty: with a kept item, the receipt lists it as kept and the UI never claims a full rollback.
 
 ## Core dependencies (out of scope)
 

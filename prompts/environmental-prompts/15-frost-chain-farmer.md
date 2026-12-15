@@ -53,6 +53,6 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 
 - New or renamed symbols: `src/farmbench/engine/water-operations.ts#MAX_FROST_ARMS_PER_NIGHT`, `src/farmbench/engine/water-rights.ts#FROST_CROP_HARDINESS_C`, `src/farmbench/engine/water-rights.ts#PLANTING_FROST_HARDINESS_C`, `src/farmbench/engine/water-rights.ts#MAX_FIELD_SETBACK_M`.
 - Relevant changed files: `src/farmbench/engine/water-operations.ts`, `src/farmbench/engine/water-rights.ts`, `src/farmbench/tools/registry-work-order-planting.ts`, `src/farmbench/tools/registry-work-order-harvest.ts`.
-- Resolved since the matching audit: C-04 is resolved by a per-night arm cap; C-05 is partly resolved by an exported shared hardiness table; survival, override pricing and structure buffers remain.
-- Remaining high-priority caveat: [Critical] `frostHarvestGateForField` packages the field buffer but both harvest tool call sites still call `frostHarvestGate` without it.
+- Resolved since the matching audit: C-04 is resolved by a per-night arm cap; C-05 is now fully resolved - the harvest and kill gates all read the single `FROST_CROP_HARDINESS_C` table, and both harvest call sites pass the field buffer.
+- Remaining high-priority caveat: [High] the guard is stamped for the night it resolves while agronomy reads the previous night's guard, the survival factor is an unconditional quality penalty, `frostHarvestGateForField` still has no production caller, and arm records are never pruned.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/frost-chain-farmer/findings-and-fixes.md`.

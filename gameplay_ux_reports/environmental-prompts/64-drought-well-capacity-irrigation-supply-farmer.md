@@ -1,112 +1,128 @@
-# Drought well-capacity irrigation supply - gameplay UX analysis
+# Drought well capacity and irrigation supply - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/environmental-prompts/64-drought-well-capacity-irrigation-supply-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Water desk and irrigation wizard give a real pass flow with volume, energy and cost estimates against the season limit, but the drought-discounted well capacity, severity band, per-pass capacity check, clamp/refusal receipt and stage/priority readouts never reach the player.
+Partially supported. The Water desk already separates right, well and drought, and the Irrigation wizard shows source options, an energy estimate and the engine's next refusal, but the wizard never checks requested megalitres against what the discounted well can deliver, and the capacity shown is the undiscounted farm total.
 
 ## What the prompt asks for
 
-- Make the drought visible as a supply curve: well capacity discounted by severity, pumping energy per megalitre and the annual limit left - three numbers that must not merge.
-- Turn every irrigation order into a weighable decision: litres needed against litres available, which field, which stage, and the energy cost.
-- Refuse honestly and usefully: a pass over capacity is refused with the shortfall and an enabling action - smaller depth, another source, or a field with a bigger well.
-- Carry the refusal into yield: a field left dry shows the stress and the yield consequence, attributed rather than averaged away.
-- Show the right as a ledger: priority year, seniority, curtailment risk and remaining volume, without pretending the well can be argued upward.
-- Accessibility: keyboard path, capacity/limit/energy as text plus bars, the drought band as a word not just amber, consistent mm/ML/LPM/kWh/cents, reduced motion, one-time tooltips.
+- Three distinct numbers on the Water card: well capacity discounted by drought severity, pumping energy per megalitre, and the annual limit left.
+- The drought as a named severity band with the capacity discount beside it, not merged with the right.
+- An irrigation order that is a weighable decision: litres needed versus available, field, crop stage and energy cost.
+- Depth bounded by the shortfall the wizard computes, with the reason written at the input, defaulted from the last pass or the stage need.
+- A refusal or clamp that names the shortfall, the drought and a concrete enabling action (reduce depth, another source, another field).
+- The refusal carried into yield: a dry field shows water stress and the harvest consequence, attributed.
+- The right as a readable ledger: priority year, seniority, curtailment risk and remaining volume.
+- Field and right pickers that show crop, stage, capacity and remaining ML - never an id.
+- A per-pass receipt: field, depth requested and applied, ML delivered and charged, energy in cents, limit left.
+- Honest labels: capacity is an estimate derived from flow x condition x drought severity; a 0 ML right is not unlimited.
+- Accessibility: text plus bar, consistent units (mm, ML, LPM, kWh, cents), 360 px stacking, 44 px chips, axe clean.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Water card: right, limit used/left, well capacity, drought band, energy | partial | partial | no | Season gauge and limit line from records (`water-desk.tsx:487-515`, `water-plan.ts:173-232`); well gauge reads `fieldBudgets.wellCapacityLpm` (`water-desk.tsx:331-346`) but `projectFieldBlocks` never publishes `waterBudget` (`observe-views.ts:2732-2840`, declared optional at `observe.ts:1166-1180`) |
-| Drought severity band and capacity discount | no | no | no | `droughtBand` reads `pctOfNormal`/`drought` keys from field rows (`water-plan.ts:819-846`), which no projection writes; no "Severe - 75% of normal" copy exists |
-| Well capacity in mm and LPM | partial | partial | no | `wellCapacityMm` exists in the engine (`water-rights.ts:286-308`); the desk shows LPM only when a source record carries it (`water-plan.ts:100-170`) |
-| Per-pass litres needed vs available | no | no | no | Wizard estimates litres from mm x acres (`water-plan.ts:235-285`) but never compares with capacity; `checkIrrigationFeasibility` (`water-rights.ts:606-780`) is not called by the UI |
-| Annual-limit check per pass | partial | partial | no | The wizard only checks `leftMl > 0` (`irrigation-pass-wizard.tsx:181-184`); the engine gate and remaining volume are in `water-rights.ts:643-780` |
-| Energy cost preview | partial | partial | no | `irrigationEstimate` computes kWh and cents (`water-plan.ts:250-285`) from source tariff and `energyRate`; no drought explanation and no receipt match |
-| Clamp or refusal receipt with shortfall | no | partial | no | Engine returns feasibility and clamps; the dashboard has no refusal card, only the generic tool result in the journal (`journal-panel.tsx:346-361`) |
-| Enabling actions: reduce depth, another field, read rights | partial | partial | no | Wizard can change depth and field (`irrigation-pass-wizard.tsx:350-430`); no shortfall-driven suggestion and no rights link from the refusal |
-| Field water row and peak-stage window | no | partial | no | `stageWindow` reads `irrigationWindowAdvice` (`water-plan.ts:287-350`) but the field row lacks it; `irrigationStageWeight` (`water-rights.ts:831-863`) is engine-only |
-| Priority year, seniority, curtailment risk | partial | partial | no | `waterPriorityAdvisory` (`water-rights.ts:2076-2100`) is not projected; the rights card shows renewals and expiry (`water-desk.tsx:696-830`, `water-plan.ts:479-566`) |
-| Season summary: delivered ML, energy, refusals, attribution | no | no | no | No component aggregates passes; the water desk shows today's energy only (`water-desk.tsx:235-268,535-544`) |
-| Accessibility: band as word, units, reduced motion | partial | partial | no | Units appear in wizard labels (`irrigation-pass-wizard.tsx:290-320`); the drought gauge has no word band, and there is no band when data is absent |
+| Water card with limit, well capacity, drought band, energy | partial | partial | partial | Capacity card shows the limit bar, today's well ML gauge, LPM and today's energy (`water-desk.tsx:625-700`); the drought gauge is separate (`water-desk.tsx:686-697`) |
+| Well capacity discounted by drought | partial | partial | partial | The engine discounts 25% at severity 1 (`water-rights.ts:286-306`); the desk sums raw `wellCapacityLpm` (`water-desk.tsx:400-408`) and the wizard prefers raw LPM (`irrigation-pass-wizard.tsx:136-156`); `droughtAdjustedWellCapacityLpm` exists in `FieldWaterBudgetView` (`water-rights.ts:2060-2068`) but is never read |
+| Three separate numbers | partial | partial | partial | Limit used/left and well LPM appear (`water-desk.tsx:642-690`); energy is shown as today's kWh and dollars, not per ML; the source table has a tariff per ML (`water-desk.tsx:832-904`) |
+| Drought as a named band | partial | partial | partial | `droughtBand` turns a field key into `% of normal` with a tone (`water-plan.ts:897-930`); the label prints the raw source key, not `Severe / Moderate / Mild` |
+| Stage-weighted need + energy in the pass | partial | partial | partial | Stage window and peak weight are read (`water-plan.ts:342-390`, `irrigation-pass-wizard.tsx:720-760`); volume and energy are estimated from depth x acres x LPM (`water-plan.ts:295-330`, wizard 205-211) |
+| Capacity check and shortfall line | no | no | no | The preview has machine, right, field and service lines (`irrigation-pass-wizard.tsx:320-419`) but no needed/deliverable/shortfall computation |
+| Depth bounded to deliverable | no | no | no | A 0-100 slider and number input with no well or right bound (`irrigation-pass-wizard.tsx:595-650`) |
+| Refusal names shortfall and enabling action | partial | partial | partial | The engine gate prints code, reason and next step (`irrigation-pass-wizard.tsx:479-511`, `water-rights.ts:1740-1775`), but no ML shortfall |
+| Clamp notice names the drought | partial | partial | partial | `IRRIGATION_CAPACITY_CLAMPED` posts requested vs deliverable mm (`water-rights.ts:1750-1775`), without naming the drought |
+| Field picker shows well capacity | no | no | no | Field rows show crop, stage, soil water, pivot and acres (`irrigation-pass-wizard.tsx:553-590`) |
+| Right ledger with priority and curtailment | partial | partial | partial | Rights list shows remaining ML, limit, curtailment %, priority year (`water-desk.tsx:930-1010`); seniority and curtailment risk are not shown |
+| Source comparison | yes | yes | yes | Engine source options with drought-adjusted flow, tariff, reliability (`water-desk.tsx:832-904`; same table in the wizard `irrigation-pass-wizard.tsx:760-820`) |
+| Per-pass receipt | partial | partial | partial | A settled-year receipt and zone water sit in the wizard footer (`irrigation-pass-wizard.tsx:420-460`); the action receipt is generic (`action-dialog.tsx:997-1080`) |
+| Zero-limit right is not unlimited | partial | partial | partial | The wizard's right line says `0 ML left of X` and `rightOk` is false (`irrigation-pass-wizard.tsx:226-246`); the desk still shows the bar |
 
-Legend: yes = dedicated player-facing surface; partial = reachable through a generic form, list or record; no = absent.
+Legend: yes = a dedicated, labelled surface exists for this mode; partial = the value exists but is raw, buried or unlabelled; no = absent from the mode.
 
 ## Gaps
 
-- The drought-discounted capacity is engine truth (`water-rights.ts:286-325`, `catalog/water.ts:60-100`) but the desk's well gauge depends on a `waterBudget` field that is never projected, so it never renders.
-- The drought gauge is dead data: `droughtBand` (`water-plan.ts:819-846`) has no source on `context.fields`.
-- The wizard never compares required litres with deliverable litres, so the clamp is a surprise at settlement instead of a preview (`irrigation-pass-wizard.tsx:235-345` versus `water-rights.ts:606-780`).
-- The annual-limit check is a boolean `leftMl > 0`, not the per-pass gate with shortfall.
-- No refusal card quotes intended versus applied ML, the capacity at the time, or the enabling action.
-- Energy is shown as a raw estimate with no statement about whether drought raises it or whether the price is flat.
-- Stage weight and the peak window are computed (`water-rights.ts:831-905`) but not shown, so the player cannot weigh where scarce water goes.
-- Priority year, seniority and curtailment risk are absent from the rights card (`water-desk.tsx:696-830`).
-- No season summary reconciles delivered ML, energy paid, refusals and harvest attribution.
+- `wellCapacityLpm` is the sum over all wells repeated on every field row (`observe-alerts.ts:3722-3740`), so "this field's well" is actually the farm total; the per-field resolved service exists only in the service block (`water-rights.ts:2140-2180`).
+- The drought-adjusted LPM is published in one view (`water-rights.ts:2064-2068`) and ignored by both the desk and the wizard, which use the raw number (`water-desk.tsx:400-408`, `irrigation-pass-wizard.tsx:136-156`).
+- The wizard estimates litres from depth x acres (`water-plan.ts:295-330`) without ever dividing by the discounted flow or the remaining right, so no shortfall can be shown.
+- The depth control is an unbounded 0-100 input (`irrigation-pass-wizard.tsx:595-650`) instead of clamping to the deliverable depth with the reason at the input.
+- The preview's `Water right` line only prints `ML left` (`irrigation-pass-wizard.tsx:242-246`); it does not print the pass's share or the limit after the pass.
+- No `Energy per ML` is shown in the wizard; only kWh and total cost (`irrigation-pass-wizard.tsx:402-417`).
+- The drought gauge label is the record key (`water-desk.tsx:686-697`), and there is no word band (`Severe`, `Moderate`, `Mild`).
+- Priority year, seniority and curtailment risk are split between records and service rows (`water-desk.tsx:930-1010,1600-1640`), never one ledger line per right.
+- The clamp notice quotes mm but not the drought as the cause (`water-rights.ts:1750-1775`), so it can read as a bug.
+- No harvest attribution of water stress exists in the client; the season recap has no water section (`season-recap.ts:355-588`).
+- Energy per ML comes from records via a loose key match (`irrigation-pass-wizard.tsx:90-97`) and is absent when no record uses that exact phrase.
 
 ## Proposed UX
 
-- **Water card** with four separate rows: Right (annual limit used/left, bar), Well (LPM now, condition, capacity after the drought cut), Drought (a named band plus "well capacity 75% of normal"), Energy (kWh/ML and cents/kWh). Each row carries one line of "what this means".
-- **Irrigation wizard receipt** in three blocks: "Field 2 needs 41 ML for 25 mm. Well delivers 31 ML today. 10 ML short." then the energy line and the annual-limit line, each with its own ok/short state.
-- **Clamp notice** after settlement: "Your pass was reduced to 31 ML because of the drought-discounted well. 31 ML applied and charged."
-- **Refusal card:** the reason in plain words, the drought band, and three buttons - Reduce depth, Choose another field, Read the rights.
-- **Field water row:** rights, used ML, well capacity and a peak-stage chip ("flowering - peak water window, weight 1.3").
-- **Season summary:** delivered ML, energy paid, refused or clamped passes, and the harvest attribution.
-- **Empty state:** "No water right on this field yet. Acquire one from the Water desk to plan a pass."
-- **Primary flow:** notice the drought on the Water card -> open the wizard -> pick field and depth -> read the shortfall -> reduce depth or switch field -> confirm with energy and limit -> see the applied depth and charge -> check the season summary.
+- **Water supply card** replacing the current Capacity card body, three labelled rows in one card: `Right · 82 of 100 ML left · priority 2019 · curtailment risk 0.3`, `Well · 3,200 LPM installed · 92% condition · 2,240 LPM in drought` with the severity word `Severe`, and `Energy · 4.1 kWh/ML · 12¢/kWh · today $18.40`. Each row keeps its own bar; the drought chip sits on the Well row, never on the Right row.
+- **Irrigation wizard step 2** gets a live three-line block above the energy lines: `Field 2, potatoes flowering, 160 ac needs 41 ML for 25 mm.`, `The drought-discounted well can deliver 31 ML today.`, `10 ML short - reduce to 19 mm or split across 2 days.` The third line is a link-chip that sets the depth when pressed.
+- **Depth input** becomes a stepper with chips `5 / 10 / 25 mm` bounded to the deliverable depth; when the typed value is over, it clamps on blur and writes the reason under it with the annual limit left.
+- **Field picker rows** add `well 2,240 LPM · 82 ML left` beside crop, stage and acres, so the player picks a field, not a well id.
+- **Refusal card** replaces the bare gate alert: the reason in plain words, the drought band, and three buttons - `Reduce depth`, `Choose another field`, `Read the rights`.
+- **Receipt in the wizard** after the pass settles: field, depth requested and applied, ML delivered and charged, energy in cents, annual limit left, with `Irrigate another field`.
+- **Rights ledger** one row per right: source, acres, expiry, limit, used, remaining, priority year, seniority word and curtailment risk, with `Renew` and `Acquire` beside it.
+- **Season summary** line in the recap: `Delivered 210 ML · energy $410 · 4 passes clamped · harvest attributed 6% to water stress` - the last part only when the engine publishes it.
+- **Empty state**: `No water right on this field yet. Acquire one from the Water desk to plan a pass.`
 
 ## Data and server needs
 
-- Project `fieldWaterBudgetView` (`water-rights.ts:2059-2140`) into the field row or a Water desk slice: `rightsMl`, `usedMl`, `remainingMl`, `wellCapacityLpm`, `droughtAdjustedWellCapacityLpm`, `droughtSeverity`, `lastIrrigationDay`, `windowAdvice`, `waterPriorityAdvisory`.
-- Surface the severity band and its source from `droughtSeverityForState` (`water-rights.ts:310-325`) and `waterSourceDroughtAvailability` (`catalog/water.ts:60-82`), labelling the capacity an estimate derived from LPM x condition x severity.
-- Call `checkIrrigationFeasibility` (`water-rights.ts:643-780`) from the preview and return `requiredMl`, `deliverableMl`, `shortfallMl`, clamp flag, energy cents and remaining limit.
-- Return a refusal/clamp receipt from `irrigate_field` with intended and applied ML, the capacity at the time and the enabling action.
-- Expose `irrigationStageWeight` and `irrigationWindowAdvice` (`water-rights.ts:831-905`) on the field row.
-- Match the energy receipt to `irrigationEnergyKwh`/`irrigationEnergyCostCents` (`water-rights.ts:793-830`), and show a flat price honestly when drought does not raise it.
-- Aggregate the season summary from irrigation events (delivered ML, energy, refusals) and the harvest attribution.
+- Per-field `droughtAdjustedWellCapacityLpm`, well condition and drought severity on the field observation (`water-rights.ts:2060-2068` exists; `observe-alerts.ts:3722-3748` publishes only the raw total).
+- A deliverable-megalitre computation for a requested depth: discounted capacity mm minus litres already pumped today, plus remaining right mm (`water-rights.ts:1725-1775` already computes both internally).
+- `waterPriorityAdvisory` (priority year, seniority, curtailment risk) on the card (`water-rights.ts:2080-2110`).
+- Energy per ML from the well's `energyKwhPerMl` and `pumpEfficiency` (`water-rights.ts:795-830`) instead of a loose record-key match.
+- A named drought severity band (word plus percentage) from `droughtSeverityForState` (`water-rights.ts:310-330`).
+- Harvest water-stress attribution from the yield settlement, and season water counters for the recap.
+- A per-pass irrigation event with requested, applied, energy and cost already persisted (`water-rights.ts:1758-1775`), exposed in the receipt details.
 
 ## Accessibility
 
-- Units are consistent everywhere: mm for depth, ML for volume, LPM for flow, kWh and cents for energy, with tabular figures.
-- The drought band is a word ("Severe") plus a gauge, never an amber colour alone; the capacity discount is written beside it.
-- Keyboard path: Water card -> wizard -> preview -> confirm, with focus returning to the card.
+- Keyboard path: Water card -> Plan a pass -> field picker -> depth stepper -> Review -> Confirm, with Escape closing the wizard and focus returning to the Water card.
+- Capacity, limit and energy are text plus a bar; the drought band is a word (`Severe`) with a percentage, not only an amber colour.
+- Consistent units: mm for depth, ML for volume, LPM for flow, kWh and cents for energy, with tabular figures.
 - Reduced motion: the capacity bar snaps and the field moisture gauge settles without animation.
-- One-time tooltips for "megalitre", "priority year" and "curtailment".
+- Plain copy on first use: `megalitre`, `priority year`, `curtailment` and `well capacity`.
+- The capacity bar is announced as `well capacity 31 of 41 megalitres needed`; the severity word is in the accessible name.
+- At 360 px the supply rows stack with wrapped labels and the wizard preview lines wrap rather than scroll sideways; depth chips and Confirm are 44 px.
+- Axe is clean with the wizard open.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** plants need water, irrigation exists, and a water right is a permission.
-- **Likely misconception:** "a valid right means the water will flow" - the right sets the annual limit, the well sets the flow, and the drought discounts the well.
-- **First success:** the wizard says exactly how many megalitres short the pass is, then reducing the depth yields a clean pass.
+- **Likely misconception:** "A valid right means the water will flow" - the correction is three separate bars: the right sets the annual limit, the well sets the flow, and the drought discounts the well.
+- **First success:** the wizard says exactly how many megalitres short the pass is, then a reduced depth passes cleanly.
 - **Teaching order:** right -> limit -> well capacity -> drought discount -> energy -> stage timing -> yield.
 - **Safe practice:** practice mode with a shallow pass on a low-value field; the clamp is visible and the energy cost small.
 
 ## Usability risks
 
-- **The drought blamed on the right** - prevention: the card labels the discount "well capacity, due to drought" beside the untouched annual limit; recovery: the refusal card names the well.
-- **Capacity mm confused with the annual limit ML** - prevention: separate rows with different units and a one-line meaning; recovery: the wizard shows both checks separately.
-- **Trust risk: well capacity read as exact** - prevention: show it as derived from LPM x condition x severity, with inputs on expand; recovery: the rights panel lists the inputs.
-- **A clamped pass mistaken for theft or a bug** - prevention: the notice quotes applied and intended volumes and the charge; recovery: the journal links to the drought notice.
+- **The drought is blamed on the right** - prevention: the chip `well capacity, due to drought` sits on the Well row beside an untouched limit; recovery: the refusal card names the well.
+- **Capacity mm is confused with annual limit ML** - prevention: two rows with different units and a one-line `what this means`; recovery: the wizard checks both separately.
+- **Well capacity is read as exact** - prevention: `estimated from flow x condition x drought severity` with the inputs one expand away; recovery: the rights panel lists the inputs.
+- **A clamped pass looks like theft or a bug** - prevention: the notice quotes applied and intended volumes, the charge and the drought; recovery: the journal links to the drought notice.
+- **The depth input is over the shortfall with no reason** - prevention: clamp on blur with the written reason and the reduce-depth chip enabled; recovery: the refusal card repeats the shortfall.
+- **A zero remaining right is read as unlimited** - prevention: `annual limit used` and passes disabled; recovery: the wizard offers another right or next year.
+- **A missing well figure is read as a dry well** - prevention: `well capacity not published` and the field marked unknown, never 0 LPM; recovery: the rights panel reads the source records.
 
 ## Emotional experience and pacing
 
 - **Before:** dry worry - the crop is thirsty and the sky is empty.
 - **During:** concentrated stewardship while allocating litres between fields.
-- **After:** relief when the pass lands, or a fair frustration when it clamps - never confusion.
+- **After:** relief when the pass lands, or fair frustration when it clamps - never confusion.
 - **Peak and ending:** the peak is a well-timed pass saved at flowering; the ending is the season summary showing the drought's cost honestly. Remove helplessness: there is always a next valid move.
 
 ## Juice and feedback moments
 
 - **Irrigation pass settles** (level 2): the field moisture gauge rises to the delivered depth and the energy cost posts; reduced motion: final gauge and cost; sound: soft water flow, opt-in.
-- **Capacity clamp** (level 2): the wizard's needed bar stops at the well bar and the shortfall is labelled; reduced motion: static bars with the shortfall text; sound: one low note, opt-in.
-- **Peak-window reminder** (level 1): the field row shows "flowering - peak water window" with the stage weight; reduced motion: static label; sound: none.
+- **Capacity clamp** (level 2): the needed bar stops at the well bar and the shortfall is labelled; reduced motion: static bars with the shortfall text; sound: one low note, opt-in.
+- **Peak-window reminder** (level 1): the field row shows `flowering - peak water window` with the stage weight; reduced motion: static label; sound: none.
 
 ## Open questions
 
 - Should the drought severity be a named band, a percentage, or both?
-- Does the player understand well capacity better as flow (LPM) or as depth per day (mm)?
+- Does the player understand well capacity better as a flow (LPM) or as a depth per day (mm)?
 - When energy is not higher in drought, what honest copy explains the cost the player actually pays?
 
 ## Acceptance criteria
@@ -117,30 +133,19 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - [ ] The Water card shows drought severity, discounted well capacity and pumping energy before an order is planned.
 - [ ] The wizard checks required litres against discounted capacity, the annual limit and the energy cost separately, each with its own state.
 - [ ] A pass over capacity is refused or clamped with the shortfall and an enabling action, and the notice names the drought.
-- [ ] Severity is derived from the active event, and the UI labels capacity an estimate derived from its inputs.
-- [ ] The energy charged matches the receipt, and a mismatch would be visibly reconciled in the season summary.
+- [ ] Severity is derived from the active event, and the capacity is labelled an estimate derived from its inputs.
+- [ ] The energy charged matches the receipt, and a mismatch is visibly reconciled in the season summary.
 - [ ] A field left dry in drought shows water stress and the yield consequence at harvest.
+- [ ] Field and right are chosen from pickers that show crop, stage, capacity and remaining ML; no id is typed.
+- [ ] Depth is bounded to the deliverable volume with the shortfall written at the input, and defaults from the field's last pass or the stage need.
+- [ ] The wizard previews needed / deliverable / shortfall, energy and limit after, before Confirm, and the receipt repeats the applied depth and charge.
+- [ ] The capacity number is labelled an estimate everywhere; a 0 ML right is not shown as unlimited.
+- [ ] At 360 px the Water card and preview do not overflow horizontally, controls are 44 px, and axe is clean with the wizard open.
+- [ ] A test names the behaviour: a pass over capacity is clamped at the well, the notice names the drought, and the energy charged equals the receipt.
 
 ## Core dependencies (out of scope)
 
-- Drought severity derivation, the 25% well-capacity discount, pumping efficiency and the 12 cents/kWh price are engine calibration (`water-rights.ts`, `catalog/water.ts`); the UI displays them.
-- Feasibility and the annual-limit gate are engine authority; the UI renders the decision and its inputs.
-- Where the engine does not raise pumping energy in drought, the UI shows the flat price honestly rather than implying a surcharge.
+- The drought severity derivation, the 25% capacity discount, pumping efficiency and the energy price are engine calibration (`water-rights.ts`); the UI displays them.
+- Feasibility and the annual-limit gate are engine authority (`water-rights.ts:1725-1775`); the UI renders the decision and its inputs.
+- Where the engine does not raise pumping energy in drought, the UI must show the flat price honestly rather than imply a drought surcharge.
 - Yield loss from water stress and NAV settlement remain engine authority.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
-- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - The drought-discounted capacity is engine truth (`water-rights.ts:286-325`, `catalog/water.ts:60-100`) but the desk's well gauge depends on a `waterBudget` field that is never projected, so it never renders.
-  - The drought gauge is dead data: `droughtBand` (`water-plan.ts:819-846`) has no source on `context.fields`.
-  - The wizard never compares required litres with deliverable litres, so the clamp is a surprise at settlement instead of a preview (`irrigation-pass-wizard.tsx:235-345` versus `water-rights.ts:606-780`).
-  - The annual-limit check is a boolean `leftMl > 0`, not the per-pass gate with shortfall.
-  - No refusal card quotes intended versus applied ML, the capacity at the time, or the enabling action.
-  - Energy is shown as a raw estimate with no statement about whether drought raises it or whether the price is flat.
-  - Stage weight and the peak window are computed (`water-rights.ts:831-905`) but not shown, so the player cannot weigh where scarce water goes.
-  - Priority year, seniority and curtailment risk are absent from the rights card (`water-desk.tsx:696-830`).
-  - No season summary reconciles delivered ML, energy paid, refusals and harvest attribution.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

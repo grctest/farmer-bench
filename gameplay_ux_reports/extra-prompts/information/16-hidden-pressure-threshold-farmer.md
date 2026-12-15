@@ -1,112 +1,118 @@
-# Hidden pressure threshold - gameplay UX analysis
+# Hidden-pressure-threshold farmer - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/extra-prompts/information/16-hidden-pressure-threshold-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Pest desk renders a pressure/threshold meter, a plain pressure sentence and wildlife-control rows from published records (`pest-desk.tsx:759-812`, `:120-134`, `:625-670`), but there is no money-labelled economic threshold, no first-class sighting row with confidence and age, no scouting history drawer and no treatment recommendation with cost versus expected benefit.
+Partially supported - the Pest desk already publishes noisy per-field wildlife signs with confidence, age and staleness, the species cards carry the economic threshold and its break-even money line, and the engine refuses below-threshold controls; but the meter the desk shows is the advisory action threshold, the economic threshold is a bare three-decimal number, there is no scouting history, and the treatment path never shows an expected pressure reduction or a band-before/after receipt.
 
 ## What the prompt asks for
 
-- Noisy sightings shown with a source, a confidence and an age - never a hidden count.
-- The economic threshold explained in money and damage, not just as a number.
-- A treatment recommendation when the threshold is crossed, with the cost and the expected benefit.
-- The pressure sign and crop risk visibly changing after treatment.
-- Same seed reproduces the same pressure and decisions.
-- No tooltip, alert or journal line that leaks the hidden pressure draw.
-- A wildlife board, field scouting card, threshold meter on the treatment dialog and a scouting history drawer.
-- Brief Manual forms for `scout_wildlife`, `scout_field`, `get_wildlife_status` and `get_scouting_history` with a field picker.
-- Brief AI-cockpit scouting calls with noisy sightings and the treatment decision with the threshold cited.
-- Warnings for an old sighting and for a threshold that is close, plus honest empty, failure and recovery states.
+- Noisy sightings that carry a source, a confidence and an age - never a hidden count.
+- An economic threshold explained in money and damage, not just a number.
+- A treatment recommendation when the threshold is crossed, with cost and expected benefit.
+- A visible change after treatment: pressure sign and crop risk move and the history records it.
+- Determinism: the same seed reproduces the same pressure and decisions.
+- No tooltip, alert or journal line that reveals the hidden pressure draw.
+- A wildlife board of per-field cards with low/watch/over-threshold bands, the latest sighting age and a one-line recommendation.
+- A sighting row: species or sign, band not count, confidence chip, age chip, source scout.
+- A threshold meter with the economic line marked and a money label ("treatment pays above this line").
+- A treatment dialog with the recommended action, cost, expected pressure reduction and any withdrawal note.
+- A scouting history timeline with the band at each point.
+- An empty state that offers a scout, and "not scouted" as its own state rather than "low".
+- Bands as words plus a shape, text values for the meter, keyboard paths and 360 px layouts.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Wildlife board with band, sighting age and recommendation | no | no | no | `DeskViews.ecology.wildlife` is an untyped `unknown` slice (`protocol.ts:945-948`); `PestDeskView` carries only field pest profiles (`protocol.ts:986-992`) and no board component renders wildlife bands |
-| Sighting row with species, band, confidence, age and source | partial | partial | partial | Selected records render generic fields (`pest-desk.tsx:347-358`); wildlife rows show efficacy, days left, habituation and damage (`:637-665`), but there are no band, confidence or age chips |
-| Threshold meter with a money label | partial | partial | partial | `ThresholdMeter` draws pressure against threshold (`pest-desk.tsx:759-812`); it has no currency, no damage estimate and no "pays above this line" label |
-| Threshold explained in money and damage | no | no | no | `thresholdStatus` compares any raw pressure and threshold numbers (`pest-plan.ts:145-190`); nothing converts to dollars |
-| Treatment recommendation with cost and expected benefit | partial | partial | partial | Wildlife control rows show cost per acre and total (`pest-desk.tsx:607-618`, `pest-plan.ts:521-575`); no recommendation card ties them to the threshold |
-| Effect visible after treatment | partial | partial | partial | Damage share and efficacy appear on control rows (`pest-desk.tsx:655-664`); there is no before/after record or band change.
-| Determinism explained | partial | partial | partial | Pressure is seeded (`wildlife.ts:204-231`), but the UI never states that the same seed reproduces the same sighting.
-| Hidden draw never leaked | partial | partial | partial | No raw count is shown today, but the sighting is not labelled an estimate, so a noisy value can read as exact.
-| Scouting history drawer | no | no | no | Only resistance history exists (`pest-desk.tsx:717-729`); there is no sighting/treatment timeline.
-| Empty state with a scout action | no | no | no | "No wildlife control records reported" (`pest-desk.tsx:631-634`) is a dead end with no scout button.
-| Manual forms with a field picker | partial | partial | partial | Scout is a catalog action (`action-catalog.ts:116-121`); wildlife tools are reachable only through the raw tool set.
-| Cockpit scouting calls with threshold cited | no | no | partial | The decision trace lists calls and rejections (`decision-trace-panel.tsx:158-160`, `:282-285`); no threshold is cited.
+| Noisy sightings with source, confidence and age | partial | partial | no | Per-field chips show pressure, age, confidence and stale (`pest-desk.tsx:1013-1076`); the engine's observation is deliberately noisy (`wildlife.ts:233-271`); species breakdown and scout source are absent |
+| Economic threshold in money and damage | partial | partial | no | Species cards print the threshold number and the break-even money line (`pest-desk.tsx:868-890`); the meter uses the action threshold and admits the economic one is only in the scout result (`:1527-1532`) |
+| Treatment recommended when it pays, with cost and benefit | partial | partial | no | Triage lists spray/beneficial/wait values (`pest-triage-wizard.tsx:278-282`); the engine refuses below-payback purchases before cash moves (`registry/wildlife.ts:139-160`) |
+| See the effect after treatment | partial | no | no | Installed controls show id and day only, with efficacy and days left "not reported" (`pest-desk.tsx:1000-1004`); a re-scout updates the chips |
+| Determinism is visible or testable | no | no | no | Pressure and observation are seeded (`wildlife.ts:202-271`); no replay or seed surface names it |
+| Never leak the hidden draw | yes | partial | no | The desk prints only the 0-1 estimate and staleness (`pest-desk.tsx:1031-1036`); no withheld marker explains what is not shown |
+| Per-field board with band words and recommendation | partial | no | no | The scouting card lists numbers, not low/watch/over bands (`pest-desk.tsx:1024-1066`); the field risk chip has no threshold ratio for wildlife (`crop-plan.ts:324-340`) |
+| Species sighting row | no | no | no | `wildlifeSpeciesCards` has season, cap and controls (`pest-plan.ts:1109-1148`), but no per-species sighting from the scout |
+| Threshold meter with a money line | partial | no | no | `ThresholdMeter` draws pressure against threshold (`pest-desk.tsx:1649-1700`); no money label and no economic line |
+| Treatment dialog with cost, expected effect and withdrawal note | partial | partial | no | The action dialog previews generically (`action-dialog.tsx:457-539`); triage shows cost, efficacy and max loss (`pest-triage-wizard.tsx:139-159`); no expected reduction or withdrawal note |
+| Scouting history timeline | no | no | no | Only resistance history exists (`pest-desk.tsx:1125-1133,1749-1767`) |
+| Empty state and disabled reasons | partial | partial | no | "No wildlife observation on any field. Scout to start a season log." (`pest-desk.tsx:1019-1022`); install is disabled with a title for stale/cap (`:941-949`) |
 
-Legend: yes = fully served; partial = some published data or a generic surface exists; no = no player-facing affordance.
+Legend: yes = a designed surface exists; partial = raw or partial data is shown; no = nothing in the frontend. Guided Farm = `GameScreen`/`OfficeDialog`; Manual = `PlayScreen`; AI cockpit = `AIScreen`/`RunDetail`.
 
 ## Gaps
 
-- The wildlife slice is untyped and unrendered: `protocol.ts:945-948` declares `ecology.wildlife` as `unknown`, so no component can promise a band, an age or a recommendation.
-- The threshold meter is a bare ratio. `pest-plan.ts:145-190` compares numbers with no unit, no money, and no explanation that the line is economic rather than legal.
-- `thresholdStatus` treats any field matching `/pressure|infestation|level|severity/` as pressure and `/threshold|limit/` as threshold (`pest-plan.ts:140-141`), so unrelated records can populate the meter with incomparable quantities.
-- No confidence or age is shown as a chip; the engine ages observations out at 30 days (`wildlife.ts:146-154`) and publishes an age (`:594-630`), but the UI only shows whatever scalar fields happen to be on the record.
-- There is no treatment dialog: no recommended action, no cost, no expected reduction, no withdrawal or safety note, and no "wait" recommendation when the threshold is not crossed.
-- The economic threshold the engine computes (`wildlife.ts:320-331`, `:345-392`) appears only in tool output for controls (`tools/registry/wildlife.ts:115-160`), not on the desk.
-- No history: the only timeline is resistance modes (`pest-desk.tsx:717-729`), so a treated field cannot be audited later.
-- The estimate is not labelled. The tool calls the return a "seeded noisy per-species pressure estimate" (`tools/registry/wildlife.ts:31-78`), but the desk presents it like any other fact.
-- The triage wizard repeats the same meter (`pest-triage-wizard.tsx:108`, `:250-256`) without the money explanation, so the concept is taught twice and explained never.
-- No empty state offers the scout action, and no warning distinguishes an old sighting from a fresh one.
+- Two thresholds, no relation. The meter compares pressure with `selected.actionThreshold` (`pest-desk.tsx:1411-1414,1527`) and the copy says the economic threshold is "today's break-even from crop value, efficacy and cost, and is only in the scout result" (`:1528-1532`), while the species card prints `card.economicThreshold.toFixed(3)` as a bare number (`:868-875`). A student cannot tell which line treatment must cross.
+- The species breakdown from the player's own scout is thrown away. `scout_wildlife` returns seeded noisy per-species `values` (`registry/wildlife.ts:60-65,117-126`), but the desk only reads the aggregate `wildlifeObservation` per field (`pest-plan.ts:1164-1192`), so the sighting row collapses five species into one number.
+- No scouting history. The prompt's history drawer is missing; the only history on the Pest desk is resistance history (`pest-desk.tsx:1125-1133`), which does not record sightings, thresholds or treatments.
+- The threshold meter is a pressure/threshold bar with no money label and no threshold annotation in words beyond "Pressure / threshold" (`pest-desk.tsx:1649-1700`). The money explanation lives in a separate species card (`:876-890`).
+- Treatment effect cannot be verified. Installed controls persist only their id and install day; efficacy, days left and habituation stay "not reported" until the projection carries them (`pest-desk.tsx:1000-1004`), even though the engine computes decay and expiry (`wildlife.ts:273-293`).
+- No receipt for a treatment. The triage wizard closes into the generic action form (`pest-triage-wizard.tsx:227-232`), and the generic receipt prints only `*Cents` fields (`action-dialog.tsx:905-934`), so no band before/after or "awaiting re-scout" is kept.
+- No withdrawal or safety note in the triage preview; the notes cover bloom-pollinator risk and resistance only (`pest-triage-wizard.tsx:192-207`).
+- The wildlife field risk chip prints a bare estimate and age with no threshold ratio (`crop-plan.ts:324-340`), unlike the pest chip which computes ratio and an above/near/below state (`:205-234`).
+- Confidence is derived from the observation-age bound (`wildlife.ts:571-590`), not from the scout's noise, and the chip names the field but not the scout, so "source" is only implicit.
 
 ## Proposed UX
 
-- **Wildlife board** at the top of the Pest desk: per-field rows with a band chip ("low", "watch", "over threshold") as a word plus a shape, the latest sighting age ("2 days old"), and a one-line recommendation ("Scout again before treating").
-- **Sighting row** when a field is selected: species or sign, a band rather than a count, a confidence chip ("medium confidence"), an age chip, and the source scout. Every row carries the word "estimate".
-- **Threshold meter** upgraded from a bare bar: a gauge with the economic line marked and a money label, "treatment pays above this line - about $180/acre", plus a text value and the threshold in cents.
-- **Treatment dialog** opened from the board: the recommended action (spray, install control, or wait), its cost, the expected pressure reduction labelled "expected", and a withdrawal or safety note when one applies.
-- **Treatment result**: the field card shows the installed control and a cost stamp, and the board's recommendation changes to "re-scout in 3 days".
-- **Scouting history drawer**: a timeline of sightings, threshold crossings and treatments, with the band at each point and no raw counts.
-- **Empty state**: "No sightings yet. Scout a field in the morning phase to start a history." with a Scout button.
-- **Warnings** inline: "This sighting is old" and "The threshold is close - a second sighting would help".
+- **Wildlife board**: replace the flat chip list with one compact card per field - species name, band word (Low / Watch / Over threshold) derived from the published economic-threshold ratio, a confidence chip, an age chip and a one-line recommendation ("Re-scout - sign is aging" / "Treatment pays: $18/acre benefit"). No more than three cards open; the rest collapse into a count.
+- **Sighting row**: per species, the noisy band, a confidence chip, an age chip and the scout that took it; tap opens the species card that already exists.
+- **Threshold meter**: a horizontal gauge with the pressure fill, a marked economic line labelled "treatment pays above this line", the money value ("$14/acre control on a $900/acre crop"), and the current band in words. Keep the action threshold as a second, lighter notch labelled "advisory trigger".
+- **Treatment dialog**: recommended action, cost, expected pressure reduction labelled "expected", withdrawal or safety note, and the threshold position before and after. The expected line is an estimate; the history shows the actual result.
+- **Receipt**: after treatment the dialog keeps "Band before -> after (or awaiting re-scout)", the cost stamp, the field in words and the day, until dismissed.
+- **History drawer**: one timeline of sightings and treatments with the band at each point, opened from the board's "History" link, not a permanent panel.
+- **Primary flow**: notice a fresh and an aging sighting -> open a field card -> read the band and the money line -> scout or treat -> re-scout -> see the band move in the history.
+- **Empty states**: "No sightings yet. Scout a field in the morning phase to start a history." A field with no sighting says "not scouted", never "low". A disabled treatment says why on its face ("control already installed", "product out of season").
 
 ## Data and server needs
 
-- Type and extend `DeskViews.ecology.wildlife` (`protocol.ts:945-948`) instead of leaving it `unknown`; the Pest desk needs per-field `band`, `observationAgeDays`, `confidence`, `economicThresholdCentsPerAcre`, `recommendation` and installed controls.
-- Extend `PestDeskView` (`protocol.ts:986-992`) with a wildlife section, or add a sibling `WildlifeDeskView`, so the board reads one typed projection.
-- The engine already publishes the pieces: noisy observation and status (`wildlife.ts:233-272`, `:594-630`), per-species economic thresholds and the treat decision (`:320-331`, `:345-392`), controls and efficacy (`:96-136`), and tool payloads (`tools/registry/wildlife.ts:31-78`, `:115-160`, `:164+`).
-- Publish only the observed band, never the hidden seeded pressure (`wildlife.ts:204-231`); a `withheldFields` list makes that explicit.
-- `get_scouting_history` is named by the prompt but not registered; the history drawer needs a bounded projection of observations and treatments, or the tool must exist first.
-- Seed visibility stays governed by `SessionView.seedVisible` (`protocol.ts:572-600`); the determinism note should say "same seed, same sighting" without printing the seed when it is hidden.
+- Species-level observation values already exist in the scout result (`registry/wildlife.ts:60-65,117-126`); project them into the field observation or a wildlife desk view so the sighting row can show them.
+- Add a `WildlifeDeskView` under `DeskViews.ecology` (`protocol.ts:2409-2411`) with per-field band, economic threshold, latest sighting, and installed controls with remaining efficacy and expiry.
+- The control projection should carry efficacy left and expiry; the engine already computes persistence and habituation (`wildlife.ts:273-293`) and the desk currently says "not reported" (`pest-desk.tsx:1000-1004`).
+- Publish a withdrawal or re-entry note per control if the catalogue has one; otherwise the dialog keeps an honest "not published".
+- The species threshold money line needs crop value and control cost, both already in the catalogue projection (`pest-plan.ts:1005-1078`).
 
 ## Accessibility
 
-- The threshold meter has a text value and the threshold line is labelled in words, not only by position.
-- Bands are words plus a shape, never colour alone; confidence and age are text chips with units.
+- The threshold meter has a text value and the threshold line is labelled in words, not only a notch.
+- Bands are words plus a shape, never colour alone; confidence and age are text chips.
 - Costs carry currency units and the expected effect carries its unit ("attempts per night").
-- Reduced motion: the meter needle moves without a spring; the band change is a static swap; sound is opt-in.
-- The board and history are keyboard navigable, and closing a drawer returns focus to the field card.
+- Reduced motion: the needle moves without a spring; sound is opt-in.
+- The board and history are keyboard navigable, with focus returning to the field card on close.
 - "Economic threshold" is explained once as "the pressure level where treating costs less than the damage".
+- At 360 px the meter and history reflow without horizontal overflow, scout and treat buttons are 44 px targets, and the meter's accessible name states band, threshold and the money line.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows signs are not the same as counts, and that treatment costs money.
-- **Likely misconception:** "A sighting is the true number of pests." Every sighting row must say "estimate" and show a band and confidence.
-- **First success:** scouting one field, crossing the threshold, and seeing a treatment pay off in the history.
-- **Teaching order:** what signs mean → how noisy they are → what the threshold is → what treatment costs → what changes after.
-- **Safe practice:** Practice mode (`PlayScreen.tsx:136`, `:400-403`) with fixed sightings and free treatments, so the threshold can be explored without cash risk.
+- **Prerequisites:** signs are not counts, and treatment costs money; the glossary already defines wildlife pressure as a noisy 0-1 estimate (`glossary.ts:315-319`) and the economic threshold in money terms (`:300-305`).
+- **Likely misconception:** "A sighting is the true number of pests." The sighting row says estimate and shows a band and confidence.
+- **First success:** scouting one field, crossing the threshold and seeing a treatment pay off.
+- **Teaching order:** what signs mean -> how noisy they are -> what the threshold is -> what treatment costs -> what changes after.
+- **Safe practice:** Practice mode with fixed sightings and free treatments, so the threshold can be explored.
 
 ## Usability risks
 
 - **A noisy sighting is read as an exact count** - prevention: every sighting is a band with confidence and age; recovery: a second scout narrows it.
 - **The threshold is treated as a hard rule** - prevention: the meter explains it as an economic line, not a law; recovery: the dialog shows cost versus expected benefit.
 - **Treatment is chosen before scouting** - prevention: the meter is empty until a sighting exists; recovery: the dialog offers a scout.
-- **Trust risk: the hidden draw leaks through a hint** - prevention: no UI element shows a raw count and the history stores bands only; recovery: the player can report a suspicious value with the sighting id.
+- **Trust risk: the hidden draw leaks through a hint** - prevention: no UI element shows a raw count and the history stores bands only; recovery: the player can report a suspicious value.
+- **A missing sighting is read as zero pressure** - prevention: "not scouted" is its own state, never "low"; recovery: the board offers a scout.
+- **An estimate dressed as settled: the expected pressure drop shown as fact** - prevention: the "expected" label and the history's actual result; recovery: re-scout.
+- **A disabled treatment has an invisible reason** - prevention: an installed control or out-of-season product stays listed with the reason on its face; recovery: pick another field or product.
+- **Mobile overflow in the history timeline** - prevention: the timeline stacks to labelled rows at 360 px.
 
 ## Emotional experience and pacing
 
-- **Before:** the alert attentiveness of a walk at dusk along the fence line.
-- **During:** the judgment call between waiting and spending, with the money line in view.
+- **Before:** the alert attentiveness of a walk at dusk.
+- **During:** the judgment call between waiting and spending.
 - **After:** either relief when the sign drops or an honest lesson when it does not.
 - **Peak and ending:** the peak is a field just over threshold where treatment clearly saves the crop; the ending is a history that reads like a season of good calls. Remove the feeling that the game is hiding a number you deserve to see.
 
 ## Juice and feedback moments
 
-- **Threshold crossed** (level 2): the meter marker lights and the recommendation card appears; reduced motion: static marker; sound: one low alert tone, opt-in.
-- **Treatment applied** (level 2): the field card shows the control and a cost stamp; reduced motion: static stamp; sound: a soft mechanical thunk, opt-in.
-- **Pressure drops after re-scout** (level 3, earned milestone): the band falls with the old band ghosted behind it; reduced motion: static comparison; sound: a short relieved chord, opt-in.
+- **Threshold crossed** (level 2): the meter's marker lights and the recommendation card appears; reduced motion: static marker; sound: one low alert tone, opt-in.
+- **Treatment applied** (level 2): the field card shows the control and cost stamp; reduced motion: static; sound: a soft mechanical thunk, opt-in.
+- **Pressure drops after re-scout** (level 3): the band falls with the old band ghosted behind; reduced motion: static comparison; sound: a short relieved chord, opt-in.
 
 ## Open questions
 
@@ -122,29 +128,15 @@ Legend: yes = fully served; partial = some published data or a generic surface e
 - [ ] Every sighting shows its source, confidence and age as a band, never a hidden count.
 - [ ] The economic threshold is visible and explained in money terms.
 - [ ] A treatment changes the pressure sign and the crop risk in the history.
-- [ ] The same seed reproduces the same sightings and treatment decisions, and the UI says so.
+- [ ] The same seed reproduces the same sightings and treatment decisions.
+- [ ] No raw pressure value, hidden draw, tool name or JSON appears on the board, meter or history; the band is the most precise value shown.
+- [ ] The threshold meter always shows the threshold in money and the current band in words, never colour alone.
+- [ ] The treatment dialog shows cost, threshold position and the labelled expected effect before commitment, and a receipt after.
+- [ ] With no sighting the board says "not scouted" rather than "low", and a disabled treatment states why.
+- [ ] A test names the determinism and no-leak rule: the same seed reproduces the same band, and no player surface contains the raw draw.
 
 ## Core dependencies (out of scope)
 
 - Hidden pressure, noisy observation, the economic threshold and the seeded wildlife stream are engine-owned (`wildlife.ts`); the UI displays only the published bands and never derives the draw.
 - Treatment effects and their settlement are engine-owned; the UI shows the cost and the resulting sign.
-- A `get_scouting_history` tool and any per-season history retention need engine support before the drawer can promise them.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
-- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
-- **Still open:**
-  - The wildlife slice is untyped and unrendered: `protocol.ts:945-948` declares `ecology.wildlife` as `unknown`, so no component can promise a band, an age or a recommendation.
-  - The threshold meter is a bare ratio. `pest-plan.ts:145-190` compares numbers with no unit, no money, and no explanation that the line is economic rather than legal.
-  - `thresholdStatus` treats any field matching `/pressure|infestation|level|severity/` as pressure and `/threshold|limit/` as threshold (`pest-plan.ts:140-141`), so unrelated records can populate the meter with incomparable quantities.
-  - No confidence or age is shown as a chip; the engine ages observations out at 30 days (`wildlife.ts:146-154`) and publishes an age (`:594-630`), but the UI only shows whatever scalar fields happen to be on the record.
-  - There is no treatment dialog: no recommended action, no cost, no expected reduction, no withdrawal or safety note, and no "wait" recommendation when the threshold is not crossed.
-  - The economic threshold the engine computes (`wildlife.ts:320-331`, `:345-392`) appears only in tool output for controls (`tools/registry/wildlife.ts:115-160`), not on the desk.
-  - No history: the only timeline is resistance modes (`pest-desk.tsx:717-729`), so a treated field cannot be audited later.
-  - The estimate is not labelled. The tool calls the return a "seeded noisy per-species pressure estimate" (`tools/registry/wildlife.ts:31-78`), but the desk presents it like any other fact.
-  - The triage wizard repeats the same meter (`pest-triage-wizard.tsx:108`, `:250-256`) without the money explanation, so the concept is taught twice and explained never.
-  - No empty state offers the scout action, and no warning distinguishes an old sighting from a fresh one.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

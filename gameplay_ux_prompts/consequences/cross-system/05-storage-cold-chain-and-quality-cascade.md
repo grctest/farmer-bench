@@ -44,6 +44,9 @@ You want to be the custodian of everything you harvested: the grain in the bin, 
 | Bottle honey | Honey card | Lot | Re-checks the hold at sale |
 | Sell lot | Market gate | Outlet, lot | Prices the persisted grade; unit-aware |
 | Dispose | Lot card | Method | Ends the lot; the loss and fee remain recorded |
+| Set dry target | Dryer queue | Lot, target moisture in % (bounded to the product's safe band, defaulted to it), energy price | Shows moisture before and after as an estimate and the grade the dryer can and cannot recover |
+| Route lot to outlet | Market gate | Outlet picker limited to outlets that take the lot's unit, lot | Previews the net per outlet; an incompatible unit is disabled with the reason on its face |
+| Choose cooling room | Cooler panel | Room picker labelled with temperature and free capacity, lot | Refuses a full or warm room with its capacity number instead of silently spoiling the lot |
 
 ## Screens and panels
 
@@ -65,6 +68,8 @@ You want to be the custodian of everything you harvested: the grain in the bin, 
 - **Unit-aware warnings:** a bunch or weight lot routed to a bushel outlet is stopped before pricing, not after.
 - **Duplicate attempts:** "This lot was already dried on day 212. The second run will not restore the lost grade."
 - **Unavailable numbers:** if a product has no published shelf life, the card says so rather than showing a guess.
+- **The deal before you commit:** the dry or cool dialog shows the lot's current moisture or temperature, the target, the energy and time cost, the grade expected after and the discount if you sell now instead - one block, with every projected grade labelled as an estimate.
+- **Receipt in the dialog:** when the dryer or cooler finishes, the same dialog shows moisture before -> after, the energy and labour posted, the grade that settled and the residual loss, with "Do another lot" and "Done"; it never closes into a toast.
 
 ## Progression and unlocks
 
@@ -96,6 +101,8 @@ You want to be the custodian of everything you harvested: the grain in the bin, 
 - Units are always shown (bu, kg, L, %, days) with tabular figures.
 - Reduced motion: gauges become numbers; no flicker on a temperature change.
 - Plain words for "dockage", "mycotoxin", "shelf life" and "hold" with first-use tooltips.
+- At 360 px the lot card stacks its gauges as labelled rows and the outlet matrix becomes one outlet per row, with no horizontal scroll.
+- Dry, cool and sell targets are at least 44 px, and axe reports no serious or critical violations with the lot drawer and outlet matrix open.
 
 ## Player mental model and learnability
 
@@ -111,6 +118,8 @@ You want to be the custodian of everything you harvested: the grain in the bin, 
 - **Drying cost surprises** - prevention: the queue shows energy, time and the expected grade before confirmation; recovery: the receipt reconciles the estimate.
 - **A cooler is filled past capacity** - prevention: intake blocks with the capacity number; recovery: move or process the overflow.
 - **Trust risk: the lot card grade differs from the elevator ticket** - prevention: both show the same grade ladder and basis; recovery: the ticket links to the lot record.
+- **A lot at capacity is read as safely stored** - prevention: the bin card shows free capacity beside the lot quantity and blocks intake when full; recovery: the block names the overflow lots and offers another bin or drying.
+- **The shelf-life meter is read as a guarantee** - prevention: days left are a band with the discount at each step, labelled estimate; recovery: the buyer ticket shows the settled grade and the discount applied.
 
 ## Emotional experience and pacing
 
@@ -143,6 +152,11 @@ You want to be the custodian of everything you harvested: the grain in the bin, 
 - [ ] A non-bushel lot cannot be sold through a bushel outlet.
 - [ ] Drying and settlement are once-only under retry.
 - [ ] Grade, hold and residue follow lot splits across the year boundary.
+- [ ] Storage, room and outlet fields are pickers over the farm's own entities; no raw bin, room or outlet id is typed.
+- [ ] Target moisture is bounded to the product's safe band and defaults to it, with current moisture shown beside the target.
+- [ ] The dry or cool dialog shows cost, time, expected grade and residual loss before confirm, and the same lines on its receipt.
+- [ ] The lot drawer and outlet matrix fit 360 px without horizontal overflow, and dry, cool and sell are 44 px targets.
+- [ ] Axe reports no serious or critical violations with the lot drawer open.
 
 ## Core dependencies (out of scope)
 

@@ -43,6 +43,9 @@ The student feels the weight of the most demanding crop on the farm: heavy nitro
 | Cure | Cellar panel → Cure | Space, temperature, days | Cure progress and expected storability |
 | Store | Cellar panel → Store | Cellar, temperature, humidity | Loss-per-30-days projection |
 | Deliver | Market desk → Potatoes | Contract, lot | Grade, value and net check |
+| Pick the planter and harvester | Machine gate → Planter / Harvester | Crop-scoped machine picker with incompatible machines grouped and explained, plus a hire option | The gate clears only for a potato-scoped machine or a hire |
+| Set cure temperature and days | Cure countdown → Cure | Temperature bounded to the cure band, days stepper bounded to 10-14 | Cure progress and expected storability update before starting |
+| Set cellar temperature and humidity | Cellar dashboard → Store | Temperature and humidity bounded to the cellar band, with the loss clock beside them | Projected 30-day loss and grade trend update live |
 
 ## Screens and panels
 
@@ -63,6 +66,8 @@ The student feels the weight of the most demanding crop on the farm: heavy nitro
 - Curing too short or too warm lowers storability, shown as a projected loss per 30 days.
 - Cellar temperature and humidity move the loss clock and the grade; a warm cellar visibly burns money.
 - Stone-heavy ground raises bruise/internal defect and lowers the grade.
+- The harvest and delivery actions end in receipts: cwt harvested (or tonnes delivered), grade, value, the round spent, with "Harvest another field" or "Deliver another lot" beside "Done".
+- The cure and cellar cards show current state beside the setting - tubers in store, days already cured or stored, stage of the loss clock - and the 30-day loss projects in dollars before a temperature or humidity change is committed.
 
 ## Progression and unlocks
 
@@ -93,6 +98,8 @@ The student feels the weight of the most demanding crop on the farm: heavy nitro
 - Machine gates explain themselves in plain language, not just a disabled button.
 - Blight alerts pair icon, text and color.
 - Charts have table alternatives and honor reduced motion.
+- The machine gate is a real list, not a dead button: incompatible machines are focusable, announced as "unavailable: requires a potato planter", and the hire option is reachable by keyboard.
+- At 360 px the cellar dashboard stacks its temperature, humidity, days and loss figures as labelled rows with no horizontal overflow, and the cure timer reads as text plus bar.
 
 ## Player mental model and learnability
 
@@ -108,6 +115,9 @@ The student feels the weight of the most demanding crop on the farm: heavy nitro
 - **Skipping or shortening the cure** - prevention: the countdown explains "why cure?" and flags early finishing as rot risk; recovery: the dashboard shows the projected loss per 30 days.
 - **Letting the cellar drift warm** - prevention: temperature and humidity are held on the dashboard with the loss clock; recovery: it recommends cooling or delivery with the dollars.
 - **Trusting the grade after a rough harvest** - prevention: the harvest panel previews stone and bruise damage; recovery: the lot card names US No.1/No.2/sample and the reason.
+- **A cellar sensor reading missing but shown as cold and safe** - prevention: an unpublished temperature or humidity reads "not published" with a warning and blocks the loss projection rather than guessing; recovery: the dashboard offers a manual reading or a check.
+- **The cure clock restarted by a temperature change** - prevention: the cure card shows days already cured and what changing the temperature now does to the total; recovery: if the cure is already spoiled it says so and projects the storability loss instead of implying a fresh start.
+- **A hire option hidden behind a disabled machine** - prevention: the gate names the requirement and keeps the hire button visible beside it; recovery: hiring is one action with its cost shown.
 
 ## Emotional experience and pacing
 
@@ -137,6 +147,12 @@ The student feels the weight of the most demanding crop on the farm: heavy nitro
 - [ ] Grade US No.1/No.2/sample is explained on the lot card.
 - [ ] The next-season plow appears as a real obligation.
 - [ ] Every irreversible action has a preview and a confirmation.
+- [ ] No raw tool name, JSON or machine id appears on a player surface; machines read by name with the crop requirement in words.
+- [ ] Cure temperature, days, cellar temperature and humidity are bounded, unit-labelled and defaulted inside their bands, and a value outside the band is explained (chilling below the cellar floor, rot above the cure ceiling) instead of silently clamped.
+- [ ] The cellar dashboard shows current readings beside any new setting, projects the 30-day loss in dollars before commitment, and both cure and delivery end in receipts.
+- [ ] The machine gate lists incompatible machines with a visible reason and a keyboard-reachable hire option.
+- [ ] The dashboard is axe-clean, keyboard complete, and fits 360 px with 44 px targets; a missing reading reads "not published", never a safe zero.
+- [ ] A test names the behaviour: a generic planter is refused with the potato planter named and the hire option offered.
 
 ## Core dependencies (out of scope)
 

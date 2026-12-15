@@ -45,6 +45,9 @@ You seed an alfalfa stand and live with it for years. Each cut is a judgement: c
 | Sell | Hay store > Sell | Buyer, lot | Quote from grade and moisture |
 | Terminate / rotate | Stand card > Terminate | - | Ends the stand and credits the follower field |
 
+- **Control specifics:** the bale moisture target is a bounded number (%, default 15, capped at the 22% severe band) with heating risk updating; the cut date is a window picker with the rain forecast beside it; buyer and hay lot are pickers.
+- **Bounds, units and defaults:** bales are bounded by the swath; re-condition cost is charged per lot; every value shows its unit (%, t, $, days) and the safe band where one exists.
+
 ## Screens and panels
 
 - **Stand header:** crop, stand age, cuts this year out of four windows, GDD per cut, soil pH, last cut quality, winterkill risk.
@@ -60,6 +63,8 @@ You seed an alfalfa stand and live with it for years. Each cut is a judgement: c
 - **After commitment:** the cut lot grade, the stand-age change, and the journal line.
 - **Warnings:** seeding window closing, winterkill risk, cut window closing, rain on the windrow, bale above 22%, hay store heating, buyer will refuse.
 - **Never hide:** stand decline, a sample lot, a heating hazard, or the fact that re-conditioning cannot restore full value.
+- **Deal before commitment:** the bale dialog shows bales x cost, the round cost, cash before → after, the moisture reading against the 14-16% target and the heating warning; the sale dialog shows grade, moisture and each buyer's discount before Confirm.
+- **In-dialog receipt:** the cut, bale and sale dialogs keep a receipt - tonnes, grade, moisture, heating risk, price - with "Do another".
 
 ## Progression and unlocks
 
@@ -89,6 +94,7 @@ You seed an alfalfa stand and live with it for years. Each cut is a judgement: c
 - Tonnes, dollars and days use tabular figures with units.
 - Reduced motion for the stand-age chart; no flashing on a rain warning.
 - Plain copy for winterkill, windrow and heating risk, with first-use tooltips.
+- **Mobile and a11y gates:** the stand card, hay store and buyer gate fit 360 px without horizontal overflow; the moisture input and bale controls are 44 px targets; axe reports no serious or critical violations in the hay-store dialog; the moisture chip's accessible name includes the safe band ("Bale moisture 24 percent, severe band above 22").
 
 ## Player mental model and learnability
 
@@ -104,6 +110,8 @@ You seed an alfalfa stand and live with it for years. Each cut is a judgement: c
 - **Stand decline is invisible until it is sudden** - prevention: the stand card always shows age and the stand-age factor band; recovery: terminate and rotate with the credit shown.
 - **A rain-damaged lot is assumed to recover with drying** - prevention: the lot keeps its rain-damage grade; recovery: sell at the true grade or divert.
 - **The rotation credit is read as guaranteed** - prevention: the follower preview labels it as applied at the next crop, not cash; recovery: the follower's own card shows the result.
+- **The bale dialog traps the player above the moisture band** - prevention: Escape closes it with a discard guard and focus returns to the bale card; recovery: the draft keeps the entered target so nothing is retyped.
+- **A missing moisture reading reads as dry** - prevention: the chip shows "moisture unavailable" and blocks storage, never 0%; recovery: re-test or divert with the reason on the receipt.
 
 ## Emotional experience and pacing
 
@@ -135,6 +143,11 @@ You seed an alfalfa stand and live with it for years. Each cut is a judgement: c
 - [ ] A sample or wet lot earns less at processor, feed mill and coop alike.
 - [ ] Stand age, thinning and missed cuts survive the year boundary.
 - [ ] Terminate-and-rotate is charged once and passes the rotation credit exactly once.
+- [ ] Bale moisture is bounded, unit-labelled, defaults to 15% and cannot pass storage above the severe band.
+- [ ] The bale dialog closes on Escape and returns focus to the bale card with the draft intact.
+- [ ] A missing moisture reading blocks storage and reads "unavailable", never 0.
+- [ ] The cut receipt shows tonnes, grade and moisture before the next cut is offered.
+- [ ] The hay store at 360 px has no horizontal overflow and no serious or critical axe violations.
 
 ## Core dependencies (out of scope)
 

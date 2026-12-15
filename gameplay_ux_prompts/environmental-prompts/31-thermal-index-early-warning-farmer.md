@@ -40,6 +40,9 @@ The day is warm and the herd is quiet, but the index is climbing toward the dang
 | Acknowledge | Danger card > Noted | - | The warning is marked answered or declined in the journal |
 | Review the season | Season recap > Thermal | - | Days per band and the outcome of responses |
 
+- The response controls take a herd picker and an option select (shade, cooling, shelter, bedding) with the expected relief and cost previewed; Acknowledge takes an optional note and records answered or declined.
+- An option already in place ("already housed") stays in the list, disabled with its reason, rather than disappearing.
+
 ## Screens and panels
 
 - **Thermal card:** two gauges, heat and cold, each with named bands, a threshold tick and today's value; the active one is emphasized.
@@ -55,6 +58,8 @@ The day is warm and the herd is quiet, but the index is climbing toward the dang
 - **After commitment**: journal lines naming the index, the band, the response and the settled outcome; the advisory marked answered.
 - **Warnings**: a band crossing, a danger flag with herds exposed, and a warning that has gone unanswered for a day.
 - **Never hide**: that an index is weather-derived and not a herd measurement, or that a warning fired after losses began - in that case say so plainly.
+- **Receipt:** a response receipt shows the index and band before → after as an estimate with the settled check the next day, and the advisory receipt shows answered or declined with the day.
+- **The deal before commitment:** the danger card shows the index value, the band crossed and the relief each response is expected to buy before any is chosen.
 
 ## Progression and unlocks
 
@@ -81,6 +86,8 @@ The day is warm and the herd is quiet, but the index is climbing toward the dang
 - °C, THI as a plain number with its band name, km/h and cost with tabular figures.
 - Reduced motion: gauges snap to their values; shimmer and snow are decorative and can be off.
 - Plain words: "heat index", "wind-chill" and "danger band" are explained once, with a short "what it means for the herd" line.
+- At 360 px the two gauges and the danger card stack in one column with no horizontal overflow; the response and acknowledge controls are 44 px targets.
+- Axe clean on the thermal card with the danger card open; each gauge's name includes its value and band ("Heat index 82, danger"), matching the visible text.
 
 ## Player mental model and learnability
 
@@ -96,6 +103,8 @@ The day is warm and the herd is quiet, but the index is climbing toward the dang
 - **The index is read as certain** - prevention: label it as derived from today's weather, and show tomorrow as a band; recovery: the seven-day strip shows the range.
 - **Heat and cold warnings collide in one message** - prevention: separate cards per index with their own bands; recovery: the advisory inbox lists each with its day.
 - **A warning is missed in a long notice list** - prevention: danger advisories sort first and are never truncated silently; recovery: "open all" from the card.
+- **A response is disabled with no reason** - prevention: "already housed" or "no crew until 16:00" is written beside the disabled option; recovery: the card shows the remaining options and who can respond.
+- **An unanswered warning is read as answered** - prevention: the inbox row keeps "unanswered" until an explicit answer, and the card links any loss to it; recovery: the journal timeline shows fired → answered.
 
 ## Emotional experience and pacing
 
@@ -128,6 +137,11 @@ The day is warm and the herd is quiet, but the index is climbing toward the dang
 - [ ] Every warning records when it fired and whether it was answered.
 - [ ] The index is visually and verbally distinct from the herd's observed condition.
 - [ ] A loss after an unanswered warning is attributed to it.
+- [ ] Herd and response option are pickers, and a response already in place is disabled with its reason visible.
+- [ ] The danger card shows the index, band and expected relief before a response is chosen, and the receipt records answered or declined.
+- [ ] The index is labelled weather-derived and kept visually distinct from the observed herd condition.
+- [ ] The thermal card at 360 px has no horizontal overflow, and the response controls are 44 px targets.
+- [ ] Axe reports no serious or critical violations with the danger card open.
 
 ## Core dependencies (out of scope)
 

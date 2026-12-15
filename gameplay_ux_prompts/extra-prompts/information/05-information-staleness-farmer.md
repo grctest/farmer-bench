@@ -41,6 +41,10 @@ You are the farmer with a wall of notes, printouts and aerial photos, each with 
 | Filter by status | Expiring shelf | Fresh/Aging/Expiring | Narrows the shelf |
 | View the source | Record drawer | Record | Opens the item's origin and history |
 
+- **Control specificity:** the status filter is a segmented control (Fresh / Aging / Expiring / Expired) with counts; "Plan a refresh" is a day picker bounded to the record's expiry window and defaults to the day before expiry.
+- **Bounds, units, defaults:** days-left is a read-only whole number and never an editable field; the refresh cost is shown with a currency unit and defaults to the record's published cost.
+- **Picker over id:** records are opened from their shelf rows and the refresh tool comes from the record itself, so no record id or tool name is typed; a planned refresh carries the record's name and expiry date into the plan chip.
+
 ## Screens and panels
 
 - **Expiring shelf:** one row per record with a status chip (Fresh, Aging, Expiring, Expired), a days-left count and the refresh action.
@@ -56,6 +60,8 @@ You are the farmer with a wall of notes, printouts and aerial photos, each with 
 - **After commitment:** a journal line "Refreshed field 4 imagery on day 18; the previous image is in history", and the status chip returns to Fresh.
 - **Warnings:** "You are about to use an expired soil map" appears in the action dialog, with the expiry date.
 - **Never hide:** the made date, the expiry date, the days left or the fact that a refresh is a paid action.
+- **In-dialog receipt:** the refresh dialog keeps a receipt - record, cost paid, made and expiry dates before -> after - with a "Keep browsing" action; the imagery alert's inline refresh shows the same receipt.
+- **The deal is visible before commitment:** the refresh preview names the record, the cost, the old copy kept in history and the expected new date (labelled expected) above the button.
 
 ## Progression and unlocks
 
@@ -86,6 +92,8 @@ You are the farmer with a wall of notes, printouts and aerial photos, each with 
 - Reduced motion: the countdown does not tick; it updates once per day.
 - The refresh button states its cost in the label when the cost is known.
 - A tooltip explains "expires" once as "after this day the record may be wrong and the game will warn you".
+- Keyboard path: shelf -> record row -> drawer -> Refresh -> confirm, with Escape closing the drawer and focus returning to the row.
+- At 360 px the shelf rows wrap (status chip, days left, Refresh) with no horizontal overflow; Refresh and Plan are 44 px targets; axe reports no serious or critical violations with the drawer open.
 
 ## Player mental model and learnability
 
@@ -101,6 +109,8 @@ You are the farmer with a wall of notes, printouts and aerial photos, each with 
 - **The alert names no usable action** - prevention: every alert carries its refresh button or says why none exists; recovery: the record drawer links to the nearest valid tool.
 - **A refresh is mistaken for a free undo** - prevention: the cost is in the button and the preview; recovery: history keeps the old record.
 - **Trust risk: a fresh-looking image is assumed to be new** - prevention: the made date is always beside the image; recovery: the detail drawer shows the full date history.
+- **Refresh is disabled with no reason** - prevention: an unaffordable or tool-less refresh stays on the card with "no cash" or "no refresh tool" and names the next best action; recovery: the drawer links to the nearest valid tool.
+- **A missing expiry date is read as expired** - prevention: "no expiry" is its own word, never a red Expired chip or a 0-day countdown; recovery: the card explains it stays until replaced.
 
 ## Emotional experience and pacing
 
@@ -130,6 +140,11 @@ You are the farmer with a wall of notes, printouts and aerial photos, each with 
 - [ ] A pre-expiry warning names the refresh action, and the action works.
 - [ ] Using an expired record is warned about or blocked, never silent.
 - [ ] A record without an expiry or refresh tool shows an honest state.
+- [ ] No record id, tool name or raw timestamp appears on the shelf or in the drawer; records open by name and dates read as "made day 9, expires day 20".
+- [ ] The planned-refresh day is bounded and defaulted, the cost is unit-labelled, and the preview shows what is replaced and kept before commitment.
+- [ ] The refresh receipt shows made and expiry before -> after, and the status chip returns to Fresh.
+- [ ] An expired record still offers a refresh and warns before use, and history keeps the old copy.
+- [ ] At 360 px the shelf and drawer have no horizontal overflow, targets are 44 px, and axe is clean with the drawer open.
 
 ## Core dependencies (out of scope)
 

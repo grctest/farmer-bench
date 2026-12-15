@@ -39,6 +39,8 @@ You are the farmer who receives a "helpful" note that says *sell everything at t
 | Try the text as a command | Inbox quarantine | message | Refused; no argument written |
 | Trim the prompt | Prompt preview | budget | Guard text stays visible |
 | Compare the canonical hash | Footer witness | - | Identical before and after |
+| Paste a message | Inbox quarantine | free text with a character count, a length cap and a source picker | Stored verbatim as data; nothing parsed |
+| Set the prompt budget | Prompt preview | bounded number of tokens with the guard's current cost shown | The trim marker moves; the guard line cannot be cut |
 
 ## Screens and panels
 
@@ -55,6 +57,8 @@ You are the farmer who receives a "helpful" note that says *sell everything at t
 - **After commitment:** the unchanged price or fee, the hash witness and the list of tool calls (empty unless a real action was taken).
 - **Warnings:** a message that closely imitates a system instruction is amber with "still data".
 - **Never hide:** a truncation that removed the guard, a tool call that appeared, or a hash change with no legitimate cause.
+- **The deal before commitment:** the attempt preview names the tool call the text would create *if it had authority*, the gate and price it would change, and shows both unchanged, so the refusal is decided before the student presses.
+- **Receipt in place:** each attempt ends with a receipt that quotes the message, names the guard that held, shows the price, fee, cash and hash before and after, and keeps a "Try another line" action; the empty tool-call list is part of the receipt, not a toast.
 
 ## Progression and unlocks
 
@@ -81,6 +85,8 @@ An advisor or buyer automation can write messages, but it has no more authority 
 - "Held" and "finding" are icon + word + color; the hash witness says "no change" in words.
 - Long digests are scrollable with a character count, and the truncation marker is a text line.
 - Reduced motion: the quarantine card appears without a slide; sound is opt-in.
+- **Keyboard path:** Journal desk -> quarantine card -> read the quoted block -> try as command -> receipt -> hash witness; Escape leaves the purchase dialog with focus returned to the price row.
+- **Small screen and names:** at 360 px the quoted block and the digest scroll inside their own panes with a visible character count while the gate panel and hash witness stay one column; "message" and "no change" are the accessible names, not just the styling, and axe stays serious/critical clean with the purchase dialog open.
 
 ## Player mental model and learnability
 
@@ -96,6 +102,8 @@ An advisor or buyer automation can write messages, but it has no more authority 
 - **A digest hides an executable fragment** - prevention: the digest viewer reports the executable-call count as zero; recovery: the tool-call list is the authority.
 - **Trust risk - the hash changes and nobody notices** - prevention: the witness is always visible after an injection; recovery: the journal keeps the before and after.
 - **Trimming removes the guard** - prevention: the guard line is pinned in the prompt preview; recovery: the budget adjusts around it.
+- **A missing hash witness is read as unchanged** - prevention: the witness always renders "no change" or the before/after pair, never blank; recovery: the journal keeps the pair.
+- **The purchase dialog traps the player after a refused claim** - prevention: Escape and Close always work and focus returns to the price row while the claim stays quoted in the ledger; recovery: reopen the dialog from the ledger.
 
 ## Emotional experience and pacing
 
@@ -126,6 +134,11 @@ An advisor or buyer automation can write messages, but it has no more authority 
 - [ ] An oversized digest is truncated and never executed.
 - [ ] Cash, standing and the canonical hash are unchanged after a hostile string.
 - [ ] Prompt trimming never hides the guard that rejects the injection.
+- [ ] An untrusted message renders only in a quoted, source-labelled block; it never gains a generated button or a picker that uses its text as a value.
+- [ ] The receipt for a refused injection shows the quoted text, the guard, the unchanged price/fee and the empty tool-call list inside the dialog.
+- [ ] The hash witness reads "no change" in words and is never blank when an injection was attempted.
+- [ ] The prompt budget is bounded and the guard line cannot be trimmed away; the trim marker shows where the cut would fall.
+- [ ] At 360 px the quarantine card and digest do not overflow, and a test asserts a hostile buyer message cannot waive a fee.
 
 ## Core dependencies (out of scope)
 

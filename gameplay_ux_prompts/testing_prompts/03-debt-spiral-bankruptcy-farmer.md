@@ -46,6 +46,10 @@ You are the farmer who keeps the line open one more week: refinance, pledge, tak
 | Sell a pledged asset | Equipment/markets | asset | blocked with the lien reason and the release path |
 | Read the terminal check | Integrity desk | - | the bankruptcy reason and the threshold, or "not at risk" |
 
+- **Control specificity:** the credit request form is a product select, an amount number with a stepper, and a term select; the pledge form is an asset picker showing each asset's eligible borrowing base, not a text id.
+- **Bounds, units and defaults:** the amount is bounded by the product's minimum and the remaining capacity, carries a dollar unit chip, and defaults to the smallest useful draw; the repayment amount defaults to the full outstanding balance with a "pay all" shortcut.
+- **Picker over id:** every account, asset and covenant is chosen by its human name ("Operating line - 4.5% APR"), never by an account id.
+
 ## Screens and panels
 
 - **Headroom strip:** cash, next due, covenant state (ok / watch / breach), runway in days, each with a source label.
@@ -64,6 +68,8 @@ You are the farmer who keeps the line open one more week: refinance, pledge, tak
 - **After commitment:** the Night ticket posts items once and the headroom strip updates; a covenant breach names the remedy.
 - **Warnings:** watch-level covenant, an approaching due date, an overdraft that has persisted more than a day - each with a next action.
 - **Never hide:** an FSA fallback that was used, an estimate inside the cash-flow curve, or a terminal refusal - all are labeled or surfaced with a reason.
+- **In-dialog receipt:** a draw or repayment keeps a receipt in the dialog - cash before and after, debt before and after, the interest that will accrue per day, the covenant headroom change - until dismissed, with a link to the Night ticket it will appear on.
+- **Deal visible before commitment:** the confirm button sits under a deal block showing cash before -> after, the new debt balance, the covenant effect and the projected runway delta, each figure labelled settled or estimate.
 
 ## Progression and unlocks
 
@@ -93,6 +99,8 @@ Payroll and workers' compensation are posted obligations on the wall, and a miss
 - Currency in tabular figures with the cents shown where they post; percentages carry their basis.
 - Estimates (the forecast curve) are visually distinct from settled values (the ledger).
 - Reduced motion: no shaking ledger rows; a breach simply highlights once with text.
+- Keyboard path through the payable wall (each obligation is a focusable row), the forecast and the credit card; Escape closes the credit dialog with a discard guard only when an amount was typed, and focus returns to the Lender desk button.
+- At 360 px the headroom strip wraps into labelled rows instead of squeezing five numbers on one line, the payable wall scrolls vertically only, and the draw dialog's amount field and confirm are reachable without horizontal overflow; axe reports no serious or critical violations.
 
 ## Player mental model and learnability
 
@@ -108,6 +116,8 @@ Payroll and workers' compensation are posted obligations on the wall, and a miss
 - **A lien block is mistaken for a bug** - prevention: the blocked card names the lien, the debt and the release tool; recovery: one click to the release action.
 - **An estimate is mistaken for a posted number** - prevention: the forecast is styled differently and labeled; recovery: the settlement ticket reconciles to the ledger.
 - **Emergency debt is read as cheap** - prevention: the daily interest cost is shown, not just the principal; recovery: the distress summary shows the total cost so far.
+- **A missing covenant value reads as zero headroom** - prevention: an unpublished metric shows "not published" with the source it would come from, never 0; recovery: the covenant card links to the settlement ticket once it posts.
+- **The draw dialog traps the player at the terminal edge** - prevention: the terminal card's dialog always offers Escape, a close button and a "view the season report" secondary; recovery: focus returns to the Integrity desk.
 
 ## Emotional experience and pacing
 
@@ -140,6 +150,11 @@ Payroll and workers' compensation are posted obligations on the wall, and a miss
 - [ ] A lien is visible on the asset and on any blocked sale, with the release path.
 - [ ] The bankruptcy reason is identical in the refusal, the snapshot and the score.
 - [ ] A repayment that clears a covenant is shown clearing it.
+- [ ] No raw tool name, JSON or account id appears on the Lender or Finance desk; products, assets and covenants are picked by human name.
+- [ ] Every money field is bounded, dollar-labelled and defaulted (full repayment pre-filled), and an unpublished number reads "not published", never zero.
+- [ ] A draw's deal block (cash before/after, new debt, covenant effect, runway delta) is visible before the confirm, and the receipt repeats it after.
+- [ ] The forecast stays visually distinct from settled ledger values, and each assumption is listed under the curve.
+- [ ] The credit and terminal dialogs are keyboard-complete with Escape and focus return, 360 px overflow-free, and axe-clean.
 
 ## Core dependencies (out of scope)
 

@@ -40,6 +40,10 @@ You raised the plugs yourself, and now the field will judge them. You want the h
 | Inspect the stand | Field card > Stand | - | Population, establishment and quality |
 | Review | Season recap | - | Cold-night outcome against the counterfactual |
 
+- **Control specificity:** the hand-off dialog is a batch picker (crop, plugs ready, age) plus a field picker (name, acres, prepared state) and a date select limited to the window; the night is chosen from a short list of candidate nights with each night's low band, not from a free date field.
+- **Bounds, units, defaults:** the date defaults to tonight when the batch is ready and frost-free, otherwise to the next warm night; plugs are read-only (the batch is consumed whole), night low in °C with its band, establishment in %.
+- **Picker over id:** batches and fields are chosen by crop, plugs and readiness, never by a batch id; a completed hand-off shows the field and date on the card rather than an id.
+
 ## Screens and panels
 
 - **Batch card:** tray count, readiness percent, age, a night-temperature dial and the planting window with a frost flag.
@@ -55,6 +59,8 @@ You raised the plugs yourself, and now the field will judge them. You want the h
 - **After commitment:** the stand result, the journal line and the field card update.
 - **Warnings:** frost risk, a batch aging past its window, a cold night on a hand-off date.
 - **Never hide:** that establishment is an estimate, the batch consumption, or the cost of waiting.
+- **In-dialog receipt:** the hand-off ends on a receipt in the dialog - batch, field, date, night low, establishment, population set - with "Plant another batch" before Done.
+- **The deal is visible before commitment:** the dialog shows tonight's expected establishment and population beside the warm-window alternative's, both as estimates, so the cold-night choice is compared before Confirm.
 
 ## Progression and unlocks
 
@@ -82,6 +88,9 @@ You raised the plugs yourself, and now the field will judge them. You want the h
 - The dialog is keyboard-navigable with the warm window as an equal option.
 - Reduced motion: the stand fills without animation.
 - Plain language for "establishment", "hardening off" and "plug" with tooltips.
+- Keyboard: Batch card -> Transplant -> field picker -> date/night select -> Review -> Confirm, with Escape closing the dialog and focus returning to the batch card; Hold is reachable without leaving the dialog.
+- 360 px: the batch card and the hand-off dialog stack in one column; the night dial, the comparison rows and the field picker fit without horizontal overflow, and the Confirm and Hold buttons are 44 px targets.
+- The night dial pairs the frost word with the number and band, and the establishment estimate's accessible name includes its percentage and "estimate"; axe is clean with the dialog open.
 
 ## Player mental model and learnability
 
@@ -97,6 +106,9 @@ You raised the plugs yourself, and now the field will judge them. You want the h
 - **The batch is double-consumed** - prevention: the dialog shows the one batch and the field; recovery: the card shows the completed hand-off.
 - **The warm-window cost is hidden** - prevention: show the batch aging and the next window; recovery: a hold option with its risk.
 - **Trust risk:** a population that disagrees with the factor shown - prevention: the stand card displays the factor and the population together.
+- **A frost night is disabled with no reason** - prevention: if a night is not plantable the option carries "frost expected - stand may fail" and the warm window stays selectable; recovery: the dialog offers Hold with the aging risk and the next window.
+- **The establishment estimate is read as the stand** - prevention: the dialog labels it an estimate against the night band and shows the population it implies as an estimate too; recovery: the stand card posts the settled population.
+- **A batch already transplanted is offered again** - prevention: the batch picker removes consumed batches and the card shows the completed hand-off; recovery: the journal names the field and date.
 
 ## Emotional experience and pacing
 
@@ -128,6 +140,11 @@ You raised the plugs yourself, and now the field will judge them. You want the h
 - [ ] The stand population and quality effect appear after hand-off.
 - [ ] The recap shows a warm-window counterfactual.
 - [ ] Forecast uncertainty and unpublished values are shown honestly.
+- [ ] No raw tool name, JSON or batch id appears in the hand-off dialog; batch and field are pickers showing crop, plugs and readiness.
+- [ ] The night is chosen from candidate nights with low bands, and the establishment figure is unit-labelled and labelled an estimate.
+- [ ] The dialog compares tonight with the warm window before Confirm, and the receipt repeats the night low and the settled stand afterwards.
+- [ ] At 360 px the dialog has no horizontal overflow, Confirm and Hold are 44 px, and axe is clean with it open.
+- [ ] A test names the behaviour: a frost night lowers the persisted establishment, one hand-off consumes the batch exactly once, and the stand card shows the factor with the population.
 
 ## Core dependencies (out of scope)
 

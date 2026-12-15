@@ -39,6 +39,8 @@ You are the steward who makes land pay without cropping it. You read the terms l
 | Terminate | Land desk > Enrollment > Terminate | Enrollment | An early exit with its clawback, or a clean release |
 | Compare uses | Land desk > Parcel > Compare | Field | Annual payment against the crop contribution on the same acres |
 | Review payments | Land desk > Payment history | Season | Each annual payment, its date and its NAV treatment |
+| Pick the enterprise | Enrollment dialog | Field, kind | A kind picker showing each kind's payment band and restriction summary; an ineligible kind is disabled with its reason |
+| Set the acres | Enrollment dialog | Field, acres | A bounded whole-acre slider (1 to the field's eligible acres, default all) with the unit "acres" and the annual payment updating live |
 
 ## Screens and panels
 
@@ -56,6 +58,8 @@ You are the steward who makes land pay without cropping it. You read the terms l
 - **After commitment:** the payment posts, the field is marked with its use, and duties appear on the calendar.
 - **Warnings:** a duty due soon, a missed duty, an approaching expiry, a partial-acre restriction, and a termination that would claw back.
 - **Never hide:** which acres stop cropping, that a hunting lease does not impose the same restriction, the clawback, or whether a payment is already in NAV.
+- **In-dialog receipt:** an enrollment keeps its receipt in the dialog - seal, field, acres, the annual payment, the restriction and the duty dates - until the player dismisses it.
+- **Deal before commitment:** the review repeats the payment, restricted acres, duties, clawback terms and the crop contribution foregone on one screen with the estimate labelled, and Back keeps the field and acres.
 
 ## Progression and unlocks
 
@@ -85,6 +89,8 @@ You are the steward who makes land pay without cropping it. You read the terms l
 - The duty calendar has a text list view; the comparison has a table toggle.
 - Reduced motion removes the payment count-up; the settled amount remains. Sound is opt-in.
 - 8th-grade copy; "easement", "clawback" and "hunting lease" are explained on first use.
+- At 360 px the enrollment dialog and duty calendar fit one column with no horizontal overflow, and the acres slider, kind rows and duty buttons keep 44 px targets.
+- Axe reports no serious or critical violations with the enrollment and termination dialogs open; the acre slider's accessible name includes its value and unit.
 
 ## Player mental model and learnability
 
@@ -100,6 +106,8 @@ You are the steward who makes land pay without cropping it. You read the terms l
 - **A duty is missed silently** - prevention: the calendar, an inbox reminder and a countdown; recovery: the clawback preview and the next valid action.
 - **The payment is double-counted in NAV** - prevention: the payment history says "counted once" and the NAV line shows its basis; recovery: if the engine cannot attribute it, show an honest unavailable state.
 - **A hunting lease is assumed to stop cropping** - prevention: each kind carries its own restriction summary; recovery: the parcel card shows the actual use.
+- **A missing payment band reads as $0** - prevention: an unpublished band shows "band not published", never $0; recovery: the payment history lists posted amounts with their dates.
+- **Terminate is disabled with no visible reason** - prevention: it names the blocking duty or the clawback on its face; recovery: the duty calendar row is one click from the action.
 
 ## Emotional experience and pacing
 
@@ -133,6 +141,11 @@ You are the steward who makes land pay without cropping it. You read the terms l
 - [ ] The payment appears once in cash and NAV, and the history says so.
 - [ ] The opportunity-cost comparison labels its crop estimate.
 - [ ] Any value the engine does not publish - a future payment, a NAV attribution - shows an honest unavailable state.
+- [ ] No raw tool name, JSON or enterprise id appears on the enrollment dialog; kinds and fields are labelled choices.
+- [ ] Acres is a bounded whole number with its unit and default, and the annual payment updates from it.
+- [ ] An ineligible kind is disabled with its reason, and a missing payment band reads "not published", never $0.
+- [ ] The review shows payment, restricted acres, duties, clawback and foregone crop before commitment, and ends in an in-dialog receipt.
+- [ ] At 360 px both dialogs have no horizontal overflow and 44 px targets, axe is serious/critical clean, and Escape closes with focus returned to the parcel card.
 
 ## Core dependencies (out of scope)
 

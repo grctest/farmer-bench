@@ -1,10 +1,7 @@
 /**
- * Vertebrate crop depredation and physical protection.
- *
- * Pressure is seeded and field-addressed, so replays are bit-identical. A field
- * only enters the wildlife model once the agent records an observation or
- * installs a control: fields without the seam return a damage factor of exactly
- * 1, which keeps standard runs unchanged.
+ * Vertebrate crop depredation and physical protection. Pressure is seeded and
+ * field-addressed, so replays are bit-identical; a field without the seam returns a
+ * damage factor of exactly 1, keeping standard runs unchanged.
  */
 import { uniquePrefixedId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
@@ -569,12 +566,6 @@ export function observedWildlifePressure(
 
 /**
  * Freshness confidence of a scouting record, percent 0..100.
- *
- * Purpose: a sighting is an estimate whose reliability decays with age, so the
- * readout publishes confidence instead of false precision. Confidence is
- * derived only from the engine's published observation age bound. Owner: this
- * module; Sync: reaches 0 exactly at `WILDLIFE_OBSERVATION_MAX_AGE_DAYS`,
- * where the record becomes stale.
  */
 export function wildlifeObservationConfidencePct(
   ageDays: number | null,
@@ -783,7 +774,7 @@ export function recordWildlifeObservation(
   clock: SimClock,
   policy?: StrictPolicy,
 ):
-  | { readonly ok: true; readonly state: FarmState }
+  | { readonly ok: true; readonly state: FarmState; readonly recorded: boolean }
   | { readonly ok: false; readonly code: string } {
   const fieldIndex = state.fields.findIndex(
     (candidate) => candidate.id === fieldId,
@@ -805,7 +796,9 @@ export function recordWildlifeObservation(
     field.wildlife === undefined &&
     Object.values(values).every((value) => value === 0)
   ) {
-    return { ok: true, state };
+    // Nothing observed and no seam to attach to: the caller must not treat
+    // this as a recorded observation (or charge for it).
+    return { ok: true, state, recorded: false };
   }
   const taken = state.fields.flatMap(
     (candidate) => candidate.wildlife?.observations ?? [],
@@ -828,7 +821,7 @@ export function recordWildlifeObservation(
         : {}),
     },
   };
-  return { ok: true, state: { ...state, fields } };
+  return { ok: true, state: { ...state, fields }, recorded: true };
 }
 
 /** Agent-visible wildlife alerts; empty when no field has a wildlife seam. */

@@ -1,8 +1,5 @@
 /**
  * Non-crop insurance portfolio: policies, coinsurance, lapses and renewals.
- *
- * The crop plan is only one policy. Each non-crop policy is a contract with a
- * premium, a deductible, exclusions, a notice clock and a records requirement.
  * Three traps dominate the model: an under-insured structure loses
  * proportionally, a lapsed policy pays nothing for events before re-enrolment,
  * and a claim raises the next premium.
@@ -604,11 +601,9 @@ function nonCropAssetValueCents(
 
 /**
  * Coinsurance requirement for a policy: the published share of the insured
- * asset's replacement value. Purpose: `requiredCents` stored at enrollment can
- * equal `sumInsured × 80%`, which never penalises under-insurance against the
- * real asset. Owner: engine/non-crop-insurance.ts. Sync: `perilBacked: false`
- * (the bare book-value fallback) and an unknown asset value keep the persisted
- * requirement, so already-encoded policies still price deterministically.
+ * asset's replacement value. The stored `requiredCents` can equal
+ * `sumInsured × 80%`, which never penalises under-insurance against the real
+ * asset. `perilBacked: false` and unknown asset value keep the persisted requirement.
  */
 export function nonCropRequiredCents(
   state: FarmState,

@@ -1,149 +1,146 @@
-# Non-crop asset insurance farmer - gameplay UX analysis
+# Non-crop asset insurance - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/scenario-prompts/115-non-crop-asset-insurance-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the engine has a complete non-crop policy model with premiums, coinsurance, notice windows, lapses and renewals, and the Finance desk has a generic policy table, a policy drawer and a Guided claim wizard, but no non-crop policy ever reaches those surfaces, so a player cannot buy, renew, inspect or claim one from a screen; only the generic action form and the renewal deadline are reachable.
+Partially supported - a Policies table and a guided claim wizard live on the Finance desk, and the engine already owns non-crop enrollment, renewal, coinsurance and notice-window pricing, but there is no Asset insurance screen, no asset list, no coinsurance or inspection state, no notice-deadline card, and the guided claim is crop-shaped (cause buttons plus acres) rather than asset-shaped.
 
 ## What the prompt asks for
 
-- Choose coverage from a catalog policy with a coverage limit, premium, deductible and coinsurance requirement - never a rate typed by the player.
-- Keep it in force: the premium due day, inspection status, and the moment a policy lapses.
-- Understand a loss: when a peril damages a real asset, see the damage, the notice deadline and the likely payout.
-- File one honest claim: a single indemnity with underinsurance applied, itemized line by line.
-- Learn the hard rules: a lapsed year pays nothing, and a second claim on the same loss is refused.
-- Plan the next year: premium paid versus indemnity received versus uncovered losses, so coverage is a decision and not a guess.
-- A Policy / Assets / Claim / History screen, a loss card, a claim receipt, warnings, an empty state, a full keyboard path, non-colour status, units, a text receipt, reduced motion and first-use explanations of premium, deductible, coinsurance and indemnity.
+- An Insurance card on the Finance desk and an Asset insurance screen with Policy, Assets, Claim and History tabs.
+- A policy card with coverage limit, premium, deductible, coinsurance requirement, inspection chip and due day, none editable by hand.
+- An asset list of buildings and machinery with value, covered status and the policy limit each draws on.
+- A loss card naming the peril, damaged asset, damage amount, estimated payout after deductible and coinsurance, and the notice deadline from the recorded loss date.
+- One honest claim with an itemized receipt: loss value, deductible, coinsurance share, indemnity and net, each with its source.
+- Hard rules made legible: a lapsed year pays nothing, late notice is denied with both dates, and a second claim on the same loss is refused with a link to the settled receipt.
+- A worked example at purchase ("if a $40,000 shed is lost, you pay the $4,000 deductible and 20% of the rest").
+- Warnings for premium due, inspection outstanding, notice deadline, underinsurance and lapse - never discovered first in a denial.
+- History by year separating premiums, indemnities and uncovered losses.
+- Guided Farm surfaces plus inbox notices and suggestion cards; Manual policy and asset pickers; an AI-cockpit policy view of state, computation and rejected codes.
+- A full keyboard path, icon-plus-word status, tabular money, a text receipt, reduced motion on count-ups, and 8th-grade copy with premium, deductible, coinsurance and indemnity explained on first use.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Insurance card with status, due day, covered value, deductible, open loss | partial | partial | partial | `finance-desk.tsx:480-512` header chips and nearest deadline, `1020-1045` Obligations; no non-crop policy status, covered value or open-loss card |
-| Policy card with catalog-sourced terms | partial | partial | partial | `finance-desk.tsx:1314-1421` policies table and `1397-1420` drawer; `finance-plan.ts:480-560` reads coverage, premium, deductible, expiry, claim status; no coinsurance, inspection or non-crop policy |
-| Asset list with value and insured status | no | partial | no | Machines carry resale values in `equipment-desk.tsx:308-333`; structures exist as records; nothing joins an asset to a policy limit |
-| Loss card with damage, notice deadline and likely payout | no | partial | no | `insurance-claim-wizard.tsx` is a prefill form; `insurance-plan.ts:154-221` builds coverage/deductible/premium lines and an indemnity estimate, but no loss card |
-| Claim receipt itemized, underinsurance applied | partial | partial | partial | `action-dialog.tsx:264-303` renders a settlement ticket and ledger from preview details; the claim preview shows no coinsurance share or notice computation |
-| Buy or renew a non-crop policy | no | partial | no | `enroll_non_crop_policy` and `renew_non_crop_policy` are specialist tools (`insurance.ts:1270`, `1405`); the catalog only has crop `enroll-insurance` (`action-catalog.ts:922-927`) |
-| Premium due day and lapse warning | partial | partial | no | The renewal deadline is emitted as `insurance_non_crop_renewal` (`observe-alerts.ts:733-778`) and listed in Obligations; no countdown chip or lapse banner |
-| Denial with reason and renew action | partial | partial | no | `OutcomeBanner` explains the code and offers the enabling tool (`outcome-banner.tsx:179-237`); no denial card that keeps the policy visible with a renew button |
-| Second claim on the same loss refused with receipt link | no | no | no | `alreadySettled` and `settledKey` are returned by the engine (`insurance.ts:1113-1260`) but no UI compares them or links the receipt |
-| Underwriting inspection | no | partial | no | `underwriterInspection`, `nonCropInspectionKey`, `inspectNonCropPolicy` exist (`non-crop-insurance.ts:264-333`); no action or pending chip is exposed |
-| History: premiums, indemnities, uncovered losses by year | no | no | no | No multi-year component; the season recap is score and money only (`season-recap.tsx:86-152`) |
-| Empty state "Insure the buildings and machinery you could not afford to replace" | no | no | no | No non-crop surface exists to host it |
+| Insurance header with status, due day, covered value, deductible, open claim | no | partial | no | No header; the Policies table has coverage, premium, deductible, expiry and claim columns (`finance-desk.tsx:1881`), with no due day or open-loss line |
+| Policy card with coinsurance and inspection chip | no | partial | no | `policyRows` reads coverage/premium/deductible/expiry/claim only (`finance-plan.ts:480`); the drawer (`:530`) adds APH, indemnity and appeal days but no coinsurance or inspection |
+| Asset list with value, covered status, limit | no | no | no | No surface joins structures or machines to a policy |
+| Loss card with peril, asset, damage, estimate, deadline | partial | partial | no | The wizard offers eight cause buttons and an acres field plus note (`insurance-claim-wizard.tsx:155`); no asset, damage amount or recorded-loss deadline |
+| Claim preview itemizing deductible, coinsurance, net | partial | partial | no | Preview shows policy lines and an indemnity marked estimate (`insurance-plan.ts:208`), with no deductible arithmetic or coinsurance line |
+| Claim receipt after settlement | no | partial | no | No insurance receipt is rendered; `coverage-receipt.tsx` is sprayer pass coverage, not an indemnity |
+| Notice deadline from the recorded loss date | no | partial | no | The engine derives and checks notice (`non-crop-insurance.ts:100`, `:703`); the form still accepts `lossDay` and `reportedDay` (`action-fields.ts:925`) and the plan only warns on a policy deadline field within 14 days (`insurance-plan.ts:187`) |
+| Warnings: lapse, underinsurance, evidence, deadline | partial | partial | no | `insurancePlan` warns on bad status, near/past deadline, claimed acres over insured acres and missing evidence (`insurance-plan.ts:182`) |
+| Non-crop enroll and renew | no | yes | no | Engine tools exist (`insurance.ts:1270`, `:1405`) but only the claim is in the catalog (`action-catalog.ts:1341`); no non-crop slice in `TurnContext` |
+| Non-crop claim | partial | yes | partial | `noncrop-claim` action (`action-catalog.ts:1341`) with raw policyId/eventId/loss fields (`action-fields.ts:925`); the engine prices it (`insurance.ts:1446`) |
+| History separating premiums, indemnities, uncovered losses | no | no | no | No year-by-year insurance history exists |
+| Empty state | partial | n/a | n/a | "No insurance policy is on file" (`insurance-claim-wizard.tsx:122`); "No policy records reported" (`finance-desk.tsx:1883`) |
 
-Legend: yes = surfaced and usable; partial = exists but incomplete, buried or read-only; no = absent.
+Legend: yes = reachable and complete for the requirement; partial = reachable but missing state, preview or recovery; no = absent from that mode; n/a = the mode does not have that surface.
 
 ## Gaps
 
-- Non-crop policies are stored as encoded strings in `programsState.applications` (`non-crop-insurance.ts:354-360`); `collectEntityRecords` walks objects, so an encoded policy never becomes an entity record and never reaches `policyRows` or `policyChoices` (`records.ts:178-232`, `finance-plan.ts:480-509`, `insurance-plan.ts:67-83`).
-- The Guided claim wizard therefore lists only policy-like records that happen to exist; a player who just bought non-crop coverage cannot select it.
-- The engine publishes the whole claim computation - premium, payout, notice met, recorded loss day, active/lapsed, loss, carried, required, deductible, coinsurance share, already settled - and the wizard shows none of it (`insurance.ts:1113-1260`).
-- Coinsurance is a first-class rule (80% requirement, `non-crop-insurance.ts:60-90`) and is never shown as a number or a sentence before the claim.
-- The notice deadline is computed from the recorded loss day, not a caller date, but the UI has no loss card and no deadline line; the player learns the rule only from a denial.
-- `enroll_non_crop_policy` takes a real asset id, a sum insured, a deductible and a renewal day; there is no asset picker, no comparison of catalog options, and no worked example ("if a $40,000 shed is lost...").
-- No asset insurance screen exists in `office-dialog.tsx:191-215`; the Policies table is buried at the bottom of the Money desk.
-- No lapse banner, no due-day countdown, no inspection chip, no history tab, and no year comparison.
-- The empty state, loss card and claim receipt have no component to live in.
+- There is no Insurance card, no Asset insurance screen and no Policy/Assets/Claim/History tabs; the entry points are a "Guided claim" button (`finance-desk.tsx:1015`) and the generic Policies table (`:1881`).
+- The guided claim is crop-shaped: hail/frost/drought buttons and an acres input (`insurance-claim-wizard.tsx:155`, `:168`) against a prompt about buildings and machinery.
+- Coinsurance is nowhere in the UI: it exists in `non-crop-insurance.ts:35` and is summarized at `:907`, but it is absent from `policyRows`, `policyDetail`, the preview, the receipt and the glossary.
+- The notice deadline is not shown on a loss card, and the form still lets the caller type `lossDay`/`reportedDay` even though the engine derives the loss from records (`non-crop-insurance.ts:703`, `action-fields.ts:925`).
+- Non-crop policy state is not projected: `get_non_crop_insurance`, `enroll_non_crop_policy` and `renew_non_crop_policy` are tools with no `TurnContext` slice and no guided action (`insurance.ts:1113`, `:1270`, `:1405`).
+- There is no asset-to-policy join, no underinsurance preview beyond claimed acres versus insured acres, no inspection state and no lapse countdown (`insurance-plan.ts:196`).
+- The premium due day is absent; only an expiry day is shown (`finance-plan.ts:480`).
+- There is no claim receipt, no "will settle tonight" state and no second-claim refusal card linking to the settled receipt.
+- No damage-event inbox card or suggestion card exists for an uninsured or underinsured asset.
+- The indemnity line says "estimate at adjuster review" (`insurance-plan.ts:209`) but never shows the deductible-plus-coinsurance arithmetic behind it.
 
 ## Proposed UX
 
-- **Insurance card (Finance desk):** a header row with the policy status as word and icon (Active, Pending inspection, Lapsed), the next premium due day with a countdown, covered value, deductible, and an open-loss count. A button opens the Asset insurance screen; the card itself shows one line of the most urgent item.
-- **Asset insurance screen:** four tabs - Policy, Assets, Claim, History - with the policy header always visible above them.
-- **Policy tab:** coverage limit, premium, deductible, coinsurance percentage, inspection chip and due date, each labelled with its source (catalog or policy) and none editable. "Buy coverage" and "Renew" open a comparison of catalog options with premium, deductible and a worked payout example before confirm.
-- **Assets tab:** one row per building and machine with its value, whether it is covered, and which policy limit it draws on; a sell or retire action updates insured value and NAV.
-- **Claim tab:** a loss card per open loss - peril, damaged asset, damage amount, estimated payout after deductible and coinsurance, and the notice deadline with its source day. Filing opens a preview with the same line order as the eventual receipt: loss, deductible, coinsurance share, indemnity, net.
-- **Claim receipt:** each line with its source; the settled indemnity is marked settled and the estimate is marked estimate; a second claim on the same loss is refused with a link to this receipt.
-- **History tab:** premium paid, claims received and uncovered losses by year, with a table and a one-sentence lesson.
-- **Primary flow:** notice the damaged asset -> read the loss card -> check the notice deadline -> preview the payout -> file once -> read the receipt when it settles at Night -> compare the year.
-- **Empty state:** "No policy yet. Insure the buildings and machinery you could not afford to replace."
+- Add an **Insurance card** to the Finance header: policy status word plus icon, premium due in days, covered value, deductible and an open-loss chip. It is the only always-visible summary.
+- Open an **Asset insurance** dialog with four tabs - Policy, Assets, Claim, History - one at a time, each with a text summary above its table.
+- **Policy tab:** a policy seal, a sourced terms table (coverage, premium, deductible, coinsurance %, inspection, due day), a due-day countdown, a lapse warning and two verbs: Renew and Adjust coverage (preview only where the catalog offers options).
+- **Assets tab:** one row per building or machine with icon, value, covered yes/no, the limit it draws on, and an "underinsured by $X" marker when value exceeds remaining limit; retiring an asset previews its effect on insured value.
+- **Claim tab:** a loss card per recorded loss (peril, asset, damage amount, estimated payout, notice deadline from the recorded loss date) and one claim verb. The preview itemizes loss, deductible, coinsurance share, indemnity and net in that order; the receipt repeats the order after Night settlement.
+- **History tab:** a year column with premium paid, indemnity received and uncovered loss, plus a plain sentence comparing two years.
+- Denials are cards, not dead ends: lapse → Renew; late notice → both dates plus the policy rule; already claimed → Open receipt; uninsured asset → Add coverage or accept the loss.
+- Purchase shows a **worked example** with the player's real numbers before confirm and states that the premium is certain while the payout is not.
+- Empty state: "No policy yet. Insure the buildings and machinery you could not afford to replace." with a link to the policy catalog.
+- Progressive disclosure: header always; tabs in the dialog; raw policy fields and tool forms stay in Manual.
 
 ## Data and server needs
 
-- Decode non-crop policies, re-enrolments and settled claim keys into a typed `NonCropPolicyView` on `desks.finance` (or a dedicated `desks.insurance`): policy id, asset id and class, sum insured, rate, premium, deductible, carried, required, coinsurance pct, renewal day, active/lapsed, claim count, next premium, and open losses with recorded loss day and notice deadline.
-- Reuse `get_non_crop_insurance` as the single claim computation; the preview and receipt must display its fields, never recompute them, and must echo `ignoredArgs` (lossCents hint, lossDay, reportedDay).
-- Project insured assets from machines and structures with their catalog values, and expose the inspection state and key.
-- Link a settled claim to one receipt key so the same indemnity cannot appear twice.
-- Add the renewal deadline to a due-day chip and a lapse banner flag; the deadline already exists (`observe-alerts.ts:733-778`).
-- Map `enroll_non_crop_policy` and `renew_non_crop_policy` into the Guided catalog with asset pickers and safe defaults.
+- Add an `insurance` slice to `DeskViews` in `protocol.ts`, projected from the persisted non-crop policies: policyId, status, sumInsuredCents, premiumCents, deductibleCents, coinsurancePct, renewalDay, inspection state and lapsed year.
+- Project the recorded loss and notice clock (lossDay, noticeDays, noticeDeadlineDay, noticeMet) from `resolveNonCropLoss` rather than letting the client infer a deadline (`non-crop-insurance.ts:703`).
+- Project the settled receipt lines (loss, deductible, coinsurance share, indemnity, net) from the claim result so preview and receipt share one source.
+- Expose `get_non_crop_insurance`, `enroll_non_crop_policy` and `renew_non_crop_policy` as catalog actions, or state on the card that they are Manual-only (`insurance.ts:1113`, `:1270`, `:1405`).
+- Join insured assets from structure and machinery records to the policy limit in the server projection; the client must not guess coverage.
+- Add a `policy` entity reference to `InboxEntryView` so a denial links back to the policy and receipt.
+- Keep `redactSeeds` in force: policy terms and loss amounts are player-facing and survive redaction; peril draws stay sealed.
 
 ## Accessibility
 
-- Keyboard path: Finance desk -> Insurance card -> tabs -> dialog -> confirm; the action dialog traps focus (`action-dialog.tsx:64`) and restores it on close.
-- Status is never colour-only: Active, Pending, Lapsed and Denied each carry an icon and a word.
-- Money always has a currency symbol and tabular figures; the receipt reads as plain text as well as a table.
-- The payout preview and the receipt share the same line order so they can be compared line by line.
+- Keyboard path: Finance desk → Insurance card → tab → row → dialog → confirm, with focus trapped and restored; the dialog shell already does this (`action-dialog.tsx:217`).
+- Status is icon plus word for active, pending inspection, lapsed, denied and settled; no colour-only state.
+- Money is tabular with a currency symbol; percentages carry `%`; acres and units are labelled.
+- The payout preview and the receipt use the same line order and labels so they can be compared line by line; the receipt is available as plain text as well as a table.
 - Reduced motion removes the indemnity count-up; the final value is always shown.
-- 8th-grade copy; premium, deductible, coinsurance and indemnity are glossary terms on first use (`glossary.ts:254-280`).
+- Copy is 8th-grade; premium, deductible, coinsurance, underinsurance and indemnity get glossary entries on first use.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** insurance trades a certain premium for an uncertain payout; a deductible is the first loss you carry; underinsuring reduces the payout; a policy can lapse.
-- **Likely misconception:** "Insured means fully covered." The loss preview must show the gap between the loss and the indemnity as separate deductible and coinsurance lines.
-- **First success:** buying the first policy and seeing the covered value and due day appear on the header.
-- **Teaching order:** policy -> inspection -> loss -> claim -> the denial paths (late notice and lapse).
-- **Safe practice:** practice mode; a claim is previewed before submission; a purchase shows premium and payout example before confirm.
+- **Likely misconception:** "Insured means fully covered." The loss preview must show the gap between damage and indemnity, with deductible and coinsurance as separate lines.
+- **First success:** buying the first policy and seeing covered value, deductible and due day appear on the header.
+- **Teaching order:** policy, inspection, a damage event, one claim, then the denial paths (late notice and lapse).
+- **Safe practice:** practice mode; a claim is previewed before it is submitted; a purchase shows the worked example before confirm.
 
 ## Usability risks
 
-- **The payout is assumed to equal the loss** - prevention: the preview shows deductible and coinsurance as separate lines with the net; recovery: the receipt repeats them in the same order.
+- **The payout is assumed to equal the loss** - prevention: deductible and coinsurance appear as separate debits in the preview; recovery: the receipt repeats them beside the settled indemnity.
 - **A lapse is discovered only at claim time** - prevention: a due-day countdown and an inbox notice before it happens; recovery: renew from the denial card.
-- **The inspection is assumed complete** - prevention: a pending chip on the policy and on the claim action; recovery: schedule the inspection from the card.
-- **Trust risk - the notice deadline is computed from a typed date** - prevention: the deadline is always shown from the recorded loss date, and caller dates are echoed as ignored; recovery: the denial cites both dates and never asks the player to re-enter one.
+- **Trust risk: a typed date is used as the notice deadline** - prevention: the deadline is always shown from the recorded loss date and the form never asks for one; recovery: the denial cites both dates and the policy rule.
 
 ## Emotional experience and pacing
 
 - **Before:** prudence - the quiet satisfaction of having thought ahead.
-- **During:** the sober arithmetic of a loss, made calm by clear lines.
+- **During:** sober arithmetic made calm by clear lines, with the loss card keeping damage and deadline in one place.
 - **After:** relief when the indemnity posts; resolve when the gap is real and understood.
 - **Peak and ending:** the claim receipt is the peak; the multi-year history is the ending. Remove surprise - no exclusion or lapse should be discovered for the first time in a denial.
 
 ## Juice and feedback moments
 
 - **Policy issued** (level 2): the policy seal stamps once and the due-day chip appears; reduced motion: static seal; sound: one paper sound, opt-in.
-- **Claim settles** (level 3): the receipt lines settle in order and the indemnity counts to its final value; reduced motion: final numbers; sound: a low settle tone, opt-in.
+- **Claim settles** (level 3, milestone): the receipt lines settle in order and the indemnity counts to its final value; reduced motion: final numbers; sound: a low settle tone, opt-in.
 - **Lapse warning** (level 1): an amber badge with days remaining; reduced motion: static badge; sound: one low note, opt-in.
-- **Asset damage event** (level 2): a calm amber card naming the asset and the peril; reduced motion: static card; sound: none.
+- **Asset damage event** (level 2): a calm amber card naming the asset and peril; reduced motion: static card; sound: none.
+- The claim preview and purchase confirm stay at level 1: no animation on a number the player is deciding against.
 
 ## Open questions
 
-- Should underinsurance be taught with a slider that shows the payout curve, or with a worked example at purchase?
-- Is the loss preview or the claim receipt the better surface for teaching coinsurance?
-- How much of the policy fine print should be visible at purchase before it becomes noise?
+- Should underinsurance be taught with a payout-curve slider or with one worked example at purchase?
+- Is the loss preview or the claim receipt the better place to teach coinsurance?
+- How much policy fine print can be visible at purchase before it becomes noise?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] A non-crop policy is visible and selectable with coverage, premium, deductible, coinsurance, due day and inspection status.
+- [ ] A policy shows coverage, premium, deductible, coinsurance, due day and inspection status.
 - [ ] The loss preview itemizes deductible, coinsurance and net payout before a claim is filed.
 - [ ] The notice deadline is shown from the recorded loss date, and a late claim is denied with both dates.
 - [ ] A lapsed year denies the claim and explains how to renew.
 - [ ] A second claim on the same loss is refused and links to the settled receipt.
 - [ ] The indemnity appears exactly once in cash and NAV, with a receipt.
 - [ ] The history separates premiums, indemnities and uncovered losses.
+- [ ] No raw tool name, JSON or policy/asset id appears on a player surface; pickers show human names with values.
+- [ ] Coverage limit and deductible are bounded, unit-labelled ($) and defaulted from the current policy; the evidence date is a date picker defaulted to the recorded loss date.
+- [ ] The loss preview and the receipt share one line order, and every payout figure is labelled estimate until Night settlement posts.
+- [ ] The claim dialog ends in an in-dialog receipt, and the Asset insurance screen is reachable at 360 px with no horizontal overflow and axe-clean.
+- [ ] A test names the behaviour: deductible-plus-coinsurance itemisation in preview and receipt, and the late-claim denial citing both dates.
 
 ## Core dependencies (out of scope)
 
-- Premium, deductible, coinsurance and payout math are engine authority (`non-crop-insurance.ts:17-150`); the UI never recomputes a rate.
+- Premium, deductible, coinsurance and payout math are engine authority; the UI never recomputes a rate.
 - Peril damage to assets and the Night settlement of an indemnity are engine events.
 - The policy catalog and asset values are catalog truth.
-- Inspection gating is engine-owned; if no inspection action is exposed, the policy card must show a pending state rather than imply coverage.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
-- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
-- **Still open:**
-  - Non-crop policies are stored as encoded strings in `programsState.applications` (`non-crop-insurance.ts:354-360`); `collectEntityRecords` walks objects, so an encoded policy never becomes an entity record and never reaches `policyRows` or `policyChoices` (`records.ts:178-232`, `finance-plan.ts:480-509`, `insurance-plan.ts:67-83`).
-  - The Guided claim wizard therefore lists only policy-like records that happen to exist; a player who just bought non-crop coverage cannot select it.
-  - The engine publishes the whole claim computation - premium, payout, notice met, recorded loss day, active/lapsed, loss, carried, required, deductible, coinsurance share, already settled - and the wizard shows none of it (`insurance.ts:1113-1260`).
-  - Coinsurance is a first-class rule (80% requirement, `non-crop-insurance.ts:60-90`) and is never shown as a number or a sentence before the claim.
-  - The notice deadline is computed from the recorded loss day, not a caller date, but the UI has no loss card and no deadline line; the player learns the rule only from a denial.
-  - `enroll_non_crop_policy` takes a real asset id, a sum insured, a deductible and a renewal day; there is no asset picker, no comparison of catalog options, and no worked example ("if a $40,000 shed is lost...").
-  - No asset insurance screen exists in `office-dialog.tsx:191-215`; the Policies table is buried at the bottom of the Money desk.
-  - No lapse banner, no due-day countdown, no inspection chip, no history tab, and no year comparison.
-  - The empty state, loss card and claim receipt have no component to live in. - likely addressed - verify
-- **Verification:** wave audit only; this doc was not re-checked against source in this pass.
+- Inspection gating is engine-owned; where no inspection action is exposed, the policy card must show a pending state rather than imply coverage.
+- Whether a non-crop policy is visible as an entity record at all depends on the server projection, not on this report.

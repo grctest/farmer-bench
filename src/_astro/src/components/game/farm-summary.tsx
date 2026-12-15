@@ -10,7 +10,12 @@ import {
 } from '@/components/ui/card';
 import { asRecord } from '@/game/format';
 import { questLadder } from '@/game/learnability';
-import { DAY_PHASES, phaseGlyph, phaseGradient } from '@/game/phase-style';
+import {
+  DAY_PHASES,
+  phaseGlyph,
+  phaseGradient,
+  seasonLabel,
+} from '@/game/phase-style';
 import { powerSeamReadout } from '@/game/power-plan';
 import type { GameObjective } from '@/game/tutorial';
 import { buildFarmView, farmHeaderLines } from '@/game/view-model';
@@ -185,6 +190,9 @@ export function Hud({
   const budget = context.roundBudget;
   const roundsLeft = budget?.left ?? context.session.roundsLeft;
   const weather = view.weather;
+  const seasonWord = seasonLabel(
+    context.calendar?.season ?? weather?.today,
+  );
   return (
     <Card>
       <CardContent className="space-y-2 py-3">
@@ -198,13 +206,13 @@ export function Hud({
             </p>
             {title === undefined ? null : (
               <p className="text-[11px] uppercase tracking-wide text-muted-foreground">
-                {title}
+                <span aria-hidden="true">★</span> {title}
               </p>
             )}
           </div>
           <div
             key={`${view.day}-${view.phase}`}
-            className={`fb-rise rounded-lg bg-gradient-to-r px-3 py-1 ${phaseGradient(view.phase)}`}
+            className={`fb-stamp rounded-lg bg-gradient-to-r px-3 py-1 ${phaseGradient(view.phase)}`}
           >
             <p className="text-xs font-semibold uppercase tracking-[0.18em]">
               {phaseGlyph(view.phase)} {view.phase}
@@ -227,7 +235,10 @@ export function Hud({
           </div>
           <div className="text-xs">
             <p className="tabular-nums">
-              {weather?.today === undefined ? 'Weather not published' : `${weather.today} · ${weather.highC ?? '?'}°/${weather.lowC ?? '?'}°`}
+              {seasonWord ?? 'Weather not published'}
+              {weather?.highC === undefined || weather.lowC === undefined
+                ? ''
+                : ` · ${weather.highC}°/${weather.lowC}°`}
               {weather?.precipMm === undefined
                 ? ''
                 : ` · rain ${weather.precipMm} mm`}
@@ -242,13 +253,18 @@ export function Hud({
               <Button
                 size="sm"
                 onClick={onAdvancePhase}
-                title="Close the phase and move the clock"
+                title="Close the phase and move the clock (n)"
               >
                 Next phase →
               </Button>
             )}
             {onSleep === undefined ? null : (
-              <Button size="sm" variant="outline" onClick={onSleep}>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={onSleep}
+                title="Skip ahead or sleep several days (r)"
+              >
                 Rest…
               </Button>
             )}

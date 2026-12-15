@@ -55,6 +55,7 @@ One or two sentences on what the player is trying to feel or do, in plain langua
 ## Accessibility and comfort
 
 - Keyboard path, focus, contrast, reduced motion, readable numbers and units.
+- 360 px width with no horizontal overflow, 44 px touch targets, axe-clean, names matching visible content.
 
 ## Player mental model and learnability
 
@@ -68,6 +69,7 @@ One or two sentences on what the player is trying to feel or do, in plain langua
 
 - **<specific mistake>** - prevention: ...; recovery: ...
 - Include one trust risk when the feature shows numbers, prices, or status.
+- Include one disabled-option or blocked-action risk with its visible reason.
 
 ## Emotional experience and pacing
 
@@ -90,6 +92,8 @@ One or two sentences on what the player is trying to feel or do, in plain langua
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every irreversible or expensive action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and can be inspected.
+- [ ] No raw tool name, JSON or id appears on a player surface; the deal is visible before commitment and the action ends in a receipt.
+- [ ] Every number is bounded, unit-labelled and defaulted where safe; estimates are labelled and missing is not zero.
 - [ ] Add feature-specific criteria.
 
 ## Core dependencies (out of scope)

@@ -4,127 +4,128 @@
 
 ## Verdict
 
-Partially supported - the Land desk now renders parcel, lease, easement and auction tables with a guided renewal wizard and a deadline list, but there is no landlord card with standing, no lease-form comparison, no negotiation room, no renewals calendar with "act by" urgency, no conservation-term acknowledgement, no rent ledger and no missed-deadline consequence.
+Partially supported - the Land desk already lists parcels, lease files with rent, term end, notice days and obligations, pasture leases carry notice/renewal deadlines and conservation clawback rows, and a guided renewal wizard embeds a working negotiation room shared with the Market contract book; but there is no landlord card, no lease-form comparison, no renewals calendar with act-by urgency, no conservation acknowledgement or clawback response, and a pending rent renegotiation is invisible.
 
 ## What the prompt asks for
 
-- Make every lease understandable: cash rent, flex, crop-share or grazing, and what each costs in a bad year.
-- Turn negotiation into a readable, bounded game: rounds, concessions, relationship weight and an expiry date.
-- Never let a deadline sneak up: notice dates, renewal windows and offer expiries on the calendar.
-- Make conservation restrictions and clawbacks visible before a breach.
-- Show standing as the thing that moves terms, not a hidden dial.
-- Provide a Landlord card with standing, current leases, open offers and the next deadline.
-- Provide a Lease offers drawer with each form as a card (rent, variability, who carries risk, "good when").
-- Provide a Negotiation room with a round meter, current offer, the landlord's last move, a concession indicator, a relationship bar and an expiry countdown.
-- Provide a Renewals calendar with "act by" dates and urgency, a conservation terms list with fields and clawback at risk, and a rent ledger.
-- Support opening an offer, comparing forms, negotiating, accepting, renegotiating, acknowledging terms and responding to a clawback.
-- Preview total rent, worst and best case, standing effect and the exact next deadline before signing.
-- Warn about expiring offers, shared downside and conservation clawbacks.
-- After signing: a lease card, a journal line, a scheduled rent obligation and the next deadline.
-- A missed deadline must have a visible consequence, not a silent disappearance.
-- Recover from a missed deadline, failed negotiation, conservation breach, unpayable rent and a standing drop.
-- In AI mode, show rounds, concessions, relationship weight, expiry and the settlement outcome.
-- Keep rounds and deadlines as text plus countdown, comparison as a real table, standing as band plus word plus icon, consistent currency, reduced motion and focus-trapped dialogs with Sign separated from Cancel.
+- Every lease form understandable: cash rent, flex, crop-share or grazing, and what each costs in a bad year.
+- Negotiation as a bounded, readable game: rounds, concessions, relationship weight and an expiry date.
+- No deadline sneaking up: notice dates, renewal windows and offer expiries on the calendar.
+- Conservation restrictions and clawbacks visible before a breach.
+- Standing shown as the thing that moves terms, not a hidden dial.
+- A Landlord card, a Lease offers drawer, a Negotiation room, a Renewals calendar and conservation-term reminders.
+- Manual negotiation and rent-renegotiation tools with forms for lease form, terms and counteroffers.
+- An AI-cockpit negotiation job view with rounds, concessions, relationship weight, expiry and the settlement outcome.
+- Before commitment: total rent, worst and best case for flex and share forms, standing effect and the exact next deadline.
+- Warnings on expiring offers, shared downside and clawbacks; a missed deadline must produce a visible consequence, not a silent disappearance.
+- Progressive unlocks: fixed cash first, the negotiation room after the first renewal, flex and crop-share after a good relationship, grazing with pasture, then conservation terms.
+- Recovery for a lapsed offer, a failed negotiation, a conservation breach, an unpayable rent call and a standing drop.
+- Accessibility: text rounds and deadlines, a real comparison table, word-plus-icon standing bands, one currency format, reduced motion, and focus-trapped dialogs with Sign separated from Cancel.
+- The landlord stays an abstract counterparty, with a named lessor shown separately where the catalog provides one.
+- No automation signs a lease; reminders are automatic, decisions are not; AI proposes a plan but the player confirms each round.
 
 ## Current UX support
 
-Legend: yes = the surface does the job today; partial = some raw or adjacent support exists but the player-facing job is not done; no = nothing in the dashboard does it.
-
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Landlord card with standing and next deadline | partial | no | no | No landlord card; a landlord record may appear in the Neighbours counterparty panel (`counterparty-panel.tsx:124-297`), and `land-desk.tsx:227-251` shows parcel and obligation counts |
-| Lease offers drawer with forms | no | no | no | No offer records are projected; `lease-renewal-wizard.tsx:44-52` picks only existing leases and a matching action |
-| Compare lease forms side by side | no | no | no | No comparison component; `create_lease` is a raw form (`leases.ts:398-548`) |
-| Negotiation room with rounds and concessions | no | partial | no | `settle_negotiated_lease` (`leases.ts:550-699`) and `reopen_negotiation` (`:700`) exist, but negotiation sessions are not projected to the client |
-| Renewals calendar with act-by dates | partial | partial | no | `land-desk.tsx:626-644` lists deadlines; `journal-panel.tsx:364-388` shows kind, days and amount as text with no action |
-| Conservation terms and clawback risk | partial | partial | no | Easements table (`land-desk.tsx:490-561`); obligations are raw `key: value` chips (`land-plan.ts:124-137`) |
-| Rent ledger with due and paid status | no | partial | no | `get_lease_status` returns installments, notice status and settlements (`leases.ts:1912-1974`); no ledger UI |
-| Preview rent, risk sharing and standing | partial | partial | no | `lease-renewal-wizard.tsx:91-117` previews plan lines and warnings; no worst/best case or standing |
-| Signed lease card and rent obligation | partial | partial | no | Lease files (`land-desk.tsx:444-488`) and finance calendar markers (`finance-desk.tsx:1076-1082`); no signing receipt |
-| Missed deadline consequence | no | no | no | No lapse state is computed or shown anywhere |
-| Standing band and its effect on terms | partial | partial | no | `counterparty-plan.ts:337-350` derives a band for a generic row; the Land desk never states a term effect |
-| AI negotiation view | no | no | partial | `AIScreen.tsx:343-353` and `:806-899` stream logs, not rounds or concessions |
+| Landlord card: standing, leases, offers, next deadline | partial | partial | partial | Standing `counterparty-panel.tsx:183-215`; lease files `land-desk.tsx:452-496`; deadlines `land-desk.tsx:634-652`; no combined card |
+| Lease offers drawer and form cards | partial | partial | no | Structures accepted `leases.ts:143-148`; generic action form; no offer cards or comparison |
+| Lease-form comparison (rent, risk, "good when") | no | no | no | Nothing in the dashboard compares fixed/flex/crop-share/grazing |
+| Negotiation room: rounds, offer, relationship, expiry | yes | yes | partial | `lease-renewal-wizard.tsx:212-367`; band and composer `contract-book.tsx:304-510`; probe ledger `contract-book.tsx:390-424`; hidden-fields note `contract-book.tsx:678-682` |
+| Counteroffer preview (rent and standing effect) | partial | partial | no | Composer shows mark multiplier and band warnings `contract-book.tsx:426-510`; no rent or standing preview |
+| Renewals calendar with act-by dates | partial | partial | no | Land obligations `land-desk.tsx:634-652`; pasture notice/renewal rows `animals-desk.tsx:2645-2660`; Money calendar markers `finance-plan.ts:770-795`; HUD pin `deadline-pin.ts:62-80` |
+| Conservation terms, reminders, clawback response | partial | partial | no | Pasture sheet `animals-desk.tsx:2660-2678`; obligation strings `land-plan.ts:126-139`; no acknowledgement or response |
+| Rent ledger (due, paid, late consequence) | partial | partial | no | Installments string `animals-desk.tsx:2619-2630`; calendar rent markers `finance-plan.ts:697,770-795`; no ledger table |
+| Missed deadline consequence visible | partial | partial | no | Close-deadline warnings `lease-plan.ts:257-273`; late flag `deadline-pin.ts:24-26,62-80`; no lapsed-offer record |
+| Signing preview and receipt | partial | partial | partial | Renewal preview `lease-renewal-wizard.tsx:143-169`; generic receipt `action-dialog.tsx:900-970`; no lease settled lines |
+| Pending rent renegotiation status | no | no | no | Tool `action-catalog.ts:1455-1462`; no projection of the pending request or its deadline |
+| Accessibility of rounds, bands, dialogs | partial | partial | partial | Round as text `lease-renewal-wizard.tsx:227-232`; band `contract-book.tsx:304-369`; focus trap `action-dialog.tsx` |
+| Empty state | partial | n/a | n/a | "No lease records on file." `lease-renewal-wizard.tsx:176-179` |
+
+Legend: yes = the flow exists and is legible end to end; partial = a generic or incomplete affordance exists; no = nothing in the dashboard; n/a = the mode has no surface for it.
 
 ## Gaps
 
-- `src/_astro/src/components/game/lease-renewal-wizard.tsx:44-72` selects a lease and a term length, then opens whichever generic action matches; there is no offer, no form comparison and no counteroffer.
-- `src/_astro/src/components/game/land-desk.tsx:626-644` renders deadlines as a title line; `journal-panel.tsx:364-388` does the same, so no screen carries an "act by" date, urgency group or action link.
-- `src/_astro/src/game/lease-plan.ts:121-190` reads flat lease fields into lines and warnings; it has no concept of an offer, a round, a concession, a relationship weight or an expiry.
-- Negotiation sessions exist in state and are settled by `settle_negotiated_lease` (`leases.ts:550-699`) and reopened by `reopen_negotiation` (`:700`), but `protocol.ts` has no negotiation view and `observation.ts` does not project sessions.
-- `src/_astro/src/game/land-plan.ts:124-137` turns obligations into `"key: value"` strings; a conservation restriction never says what it forbids in plain words or how much clawback is at risk.
-- `get_lease_status` (`leases.ts:1912-1974`) already publishes structure, annual rent, installments, notice and renewal days, the next rent due date and pending settlements; the Land desk shows only acres, rent, term end and notice as chips (`land-desk.tsx:444-488`).
-- Landlord standing exists only as a generic counterparty field; `land-desk.tsx` has no standing band, effect sentence or history.
-- `src/_astro/src/game/action-catalog.ts` has no lease verbs; `create_lease`, `give_lease_notice`, `terminate_lease`, `settle_crop_share` and the negotiation tools are all specialist forms.
-- `src/_astro/src/components/game/finance-desk.tsx:1076-1082` marks capital calls and rent on a calendar strip, but the marker carries no amount, consequence or action.
+- The landlord story is split across four surfaces - standing in the Counterparty panel, leases on the Land desk, deadlines in the obligations list, rent markers in the Money calendar - with no landlord card tying them together.
+- Lease forms are a free `structure` select in the generic form (`leases.ts:143-148`); there is no card, no "good when" line and no worst/best case, so the cheapest rent still looks best.
+- There is no renewals calendar. Notice and renewal rows exist only for pasture leases in the Animals desk (`animals-desk.tsx:2645-2660`), Land desk obligations are a flat list (`land-desk.tsx:634-652`), and Money calendar markers are buried in the Finance desk (`finance-plan.ts:770-795`).
+- Conservation restrictions surface as raw `key: value` obligation strings (`land-plan.ts:126-139`) or three pasture-sheet rows (`animals-desk.tsx:2660-2678`): no plain-language list, no acknowledgement, no reminder schedule and no clawback notice with Pay/Review.
+- A pending rent renegotiation (request, proposed rent, decision deadline) is never projected, so the player cannot see that the landlord owes an answer.
+- The negotiation room is step 0 of the Lease renewal wizard (`lease-renewal-wizard.tsx:171-369`) rather than a room opened from a lease; the same session renders again in the Market contract book (`contract-book.tsx:660-695`) with different affordances.
+- The band and probe ledger (`negotiation-plan.ts:148-192`) turn a counter outside the accepted band into a "held" inference about the hidden reservation price; that is a trust risk as much as a learning aid.
+- Rent is one installments string plus a calendar dot; there is no due/paid/late ledger with a consequence.
+- The signing preview lists lease fields but never the total rent, worst case, standing effect and next notice date as one block above Sign (`lease-renewal-wizard.tsx:143-169`), and the receipt is the generic money-line receipt (`action-dialog.tsx:906-920`).
+- A missed deadline only warns while it is near (`lease-plan.ts:257-273`); after it passes there is no lapsed-offer record and no recovery card.
 
 ## Proposed UX
 
-- **Landlord card (Guided, Land desk header):** "Landlord (abstract lessor)" with standing "58 - Neutral", the effect sentence ("Neutral: standard terms"), active leases, open offers and the next deadline as a countdown. A note says named lessors appear on their own card.
-- **Lease offers drawer:** one card per form - Cash rent, Flex, Crop-share, Grazing - each with rent, a variability strip, who carries the downside, and a "good when" line. Select two to compare.
-- **Comparison table:** rows for headline rent, worst year, best year, cash due date, risk share, conservation restrictions and standing effect; identical units on every row.
-- **Negotiation room:** "Round 3 of 5", the current offer, the landlord's last move, a concession indicator, a relationship bar and an expiry countdown. Counteroffer inside the published range; Accept is separated from Withdraw.
-- **Renewals calendar:** every notice and renewal date grouped This week / 30 days / Later, with an "act by" date and a link to the lease and action.
-- **Conservation terms list:** each restriction in plain words, the fields it touches, the clawback at risk and an Acknowledge that starts reminders.
-- **Rent ledger:** due dates, amounts, paid or late status, the late consequence and a Pay action.
-- **Signing preview:** total rent, worst and best case, standing effect and the next deadline, with Sign visually separated from Cancel.
-- **Missed deadline card:** "The renewal window closed. The offer lapsed." with Reopen if the landlord allows, or Find other land.
-- **Primary flow:** "Home Place lease expires in 14 days" -> open the offer -> compare forms -> negotiate -> preview -> sign -> the lease card and rent obligation appear on the calendar.
+- **Landlord card** at the top of the Land desk: "Landlord" role label, standing band, leases held, open offers, and the next deadline ("Notice for Home Place in 9 days") with a primary `Review leases`.
+- **Lease offers drawer:** one card per form - Fixed cash, Flex, Crop share, Grazing - each with rent, variability, who carries the downside, a one-line "good when", and a compare table whose flex/share columns are labelled estimates with a worst case.
+- **Renewals calendar:** one ordered list/month strip of notice, renewal, offer expiry, rent due and conservation notice, each with an act-by date, an urgency word plus icon (never colour alone) and a link to the lease.
+- **Negotiation room** as its own dialog from a lease: round meter "Round 3 of 5", the current offer, the landlord's last move, a concession indicator, a relationship bar, the expiry countdown, the accepted band, the transcript, a composer that previews rent and standing effect, and Settle/Withdraw/Reopen.
+- **Conservation terms list:** each restriction in plain words with the fields it touches, the clawback at risk, an acknowledged state that starts reminders, and a clawback notice with `Pay` / `Review terms` / `Dispute`.
+- **Rent ledger:** due date, amount, paid or receivable, late consequence, and links to `Sell grain` / `Borrow` when cash is short.
+- **Signing preview block** directly above Sign: form, total rent, worst case, standing effect and next notice date; the receipt stays in the room with form, rent, start day, first due day and a link to the ledger.
+- **Failure cards:** lapsed offer (`Reopen` / `Find other land`), failed negotiation (`New offer next cycle` / `Improve standing`), breach (`Pay` / `Review terms`), unpayable rent (`Sell grain` / `Borrow` / `Contact landlord`).
+- **AI cockpit:** a lease job strip with round, concession, relationship, expiry and settlement outcome, quiet and evidence-first, while the player still confirms each round.
 
 ## Data and server needs
 
-- Add a typed `leases` projection: leaseId, parcel or field ids, form (fixed, flex, cropShare, grazing), annual rent, variability, start and end day, notice day, restrictions, clawback cents, standing, status, installments and pending settlements.
-- Add `landlordOffers` and `negotiation` projections: form, rent, risk share, expiry day, round, maxRounds, current offer, last move, concessions and relationship weight.
-- Add a `rentSchedule` projection with due day, amount, paid status and late consequence.
-- Project standing, band and term multiplier for the landlord counterparty from the same band vocabulary used by crew and neighbours.
-- Extend `PreviewResult` for lease tools with rent, worst and best case, standing delta and the next deadline.
-- Emit renewal, notice and call deadlines as actionable alerts with a lease target and enabling tool; `context.deadlines` is `unknown[]` rendered as text.
-- Reuse `/preview`; a read-only `GET /api/sessions/:sessionId/leases` would let the Land desk refresh the ledger and offers without a tool round.
+- Project lease-form quotes per structure with rent, variability, worst and best case, and the risk bearer, so the drawer has honest numbers.
+- Project every lease's notice, renewal, offer expiry and rent due into `context.deadlines` (the `lease:<id>:notice|renewal` convention already exists in `animals-desk.tsx:2510-2521`).
+- Project the pending rent renegotiation (id, current and proposed rent, status, decision due day) from `landAuctions.renegotiations`.
+- Project conservation restrictions with an acknowledgement state and clawback notices with amount and due day.
+- Project a rent schedule of due day, amountCents and status for the ledger.
+- The negotiation session is already projected (`negotiationDesk`, `lease-plan.ts:150-215`); add a landlord entry point and keep the hidden reservation price hidden.
+- Keep absent values labelled "not reported", never zero, as `land-desk.tsx:70,373-377` already does.
 
 ## Accessibility
 
 - Rounds and deadlines are text plus a countdown, never only a shrinking bar.
-- The comparison is a real table with row labels and stacks into cards on narrow screens.
+- The lease comparison is a real table with row labels, stacking into cards on narrow screens.
 - Standing bands pair colour with a word and an icon.
-- Currency formatting is identical in the ledger, the card and the offer drawer.
+- Currency uses one format and one unit everywhere.
 - Reduced motion disables the negotiation meter animation; the round number stays.
-- Dialogs trap focus and the destructive Sign action is separated from Cancel.
+- Dialogs trap focus, Escape closes with a discard guard, focus returns to the offer card, and Sign is separated from Cancel.
+- At 360 px the drawer and room stack with no horizontal overflow; counter, accept and sign keep 44 px targets.
+- Axe reports no serious/critical violations in the room, and the round meter's accessible name reads "Round 3 of 5", matching what is visible.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows land can be leased and rent is a recurring cost. The negotiation room assumes they have read one offer.
-- **Likely misconception:** the cheapest rent is the best lease. Flex and crop-share share the downside in a bad year, and a conservation breach can trigger a clawback larger than the saving - the worst/best-case comparison is the correction, shown before Sign.
-- **First success:** compare forms for the first field and sign a fixed cash rent offer before its deadline.
-- **Teaching order:** offer drawer -> form comparison -> renewals calendar -> negotiation room -> conservation terms. Riskier forms appear only after a good first relationship.
-- **Safe practice:** the first lease is fixed cash rent on a small field with a full offer window; a rejected offer changes no cash, NAV or lease record.
+- **Prerequisites:** the student knows land can be leased and that rent is a recurring cost.
+- **Likely misconception:** the cheapest rent is the best lease. Flex and crop-share share the downside in a bad year, and a conservation breach can trigger a clawback larger than the saving.
+- **First success:** compare lease forms for the first field and sign a fixed cash rent offer before its deadline.
+- **Teaching order:** the offer drawer, the form comparison, the renewals calendar, then the negotiation room and conservation terms.
+- **Safe practice:** the first lease is fixed cash rent on a small field with a full offer window before the deadline.
 
 ## Usability risks
 
-- **Letting an offer expire** - prevention: the expiry countdown on the card and the "act by" date on the calendar; recovery: reopen if allowed, or find other land.
-- **Signing a share form without seeing the bad year** - prevention: the comparison shows worst and best case side by side; recovery: counter in the negotiation room before accepting.
-- **Missing a conservation restriction** - prevention: restrictions appear before signing and reminders start after acknowledgement; recovery: `Review terms` and settle or dispute a clawback.
-- **Trust risk: reading the round meter as unlimited** - prevention: "Round 3 of 5" as text with the landlord's last move and concession always visible; recovery: the expiry and remaining rounds stay on screen until a decision.
-- **Mistaking the abstract landlord for a named person** - prevention: the card says "Landlord (abstract lessor)"; recovery: it links to the named lessor when the catalog provides one.
+- **Letting an offer expire** - prevention: the expiry countdown and the act-by date on the calendar; recovery: reopen if the landlord allows, or find other land.
+- **Signing a share form without seeing the bad-year case** - prevention: the comparison shows worst and best case and labels them estimates; recovery: counter before accepting.
+- **Missing a conservation restriction** - prevention: the list is shown before signing and reminders start after acknowledgement; recovery: `Review terms` and settle or dispute the clawback.
+- **Misreading the rounds meter** - prevention: "Round 3 of 5" as text; recovery: the last move and concession indicator stay visible.
+- **Reading flex or share rent as settled** - prevention: those figures stay labelled estimates with a worst case until rent posts; recovery: the ledger shows the posted amount.
+- **The negotiation room trapping the player** - prevention: Escape closes with a discard guard and Accept/Sign are 44 px; recovery: focus returns to the offer card with the round count unchanged.
+- **Treating the probe ledger as the landlord's true floor** - prevention: the copy says the reservation price is not shared and the band is an accepted range, not a minimum; recovery: the agreed price and the refusal reason are the only settled facts.
 
 ## Emotional experience and pacing
 
-- **Before:** hope for more land, with some anxiety about rent.
-- **During:** the productive pressure of a bounded negotiation - finite rounds, an expiry and a relationship that moves terms.
-- **After:** relief at a signed lease, then steady attention until rent posts.
-- **Peak and ending:** signing is the peak; the next renewal date on the calendar is the ending. Remove the feeling that a deadline disappeared silently.
+- **Before:** hope for more land.
+- **During:** the pressure of a negotiation with a finite number of rounds.
+- **After:** relief at a signed lease; tension until the rent ledger posts.
+- **Peak and ending:** signing is the peak; the next renewal date is the ending. Remove the feeling that a deadline disappeared silently.
 
 ## Juice and feedback moments
 
-- **Lease signed** (level 2): the lease card posts and the rent ledger gains its first due date; reduced motion: instant card; sound: none.
-- **Negotiation round** (level 1): the round meter advances and the landlord's move appears as a line; reduced motion: same; sound: none.
-- **Clawback notice** (level 1): the notice states the amount and the restriction that caused it; reduced motion: same; sound: none.
-- **Deadline enters the week** (level 2): the renewal row moves into the "this week" group with an act-by date; reduced motion: same grouping, no pulse; sound: none.
+- **Lease signed** (level 2 Guided Farm / 1 Manual / 0 AI cockpit): the lease card posts and the rent ledger gains its first due date; reduced motion: instant card; sound: none.
+- **Negotiation round** (level 1): the round meter advances and the landlord's move appears; reduced motion: same; sound: none.
+- **Clawback notice** (level 1): the notice states the amount and the restriction; reduced motion: same; sound: none.
 
 ## Open questions
 
 - Are five negotiation rounds enough to feel like a negotiation and few enough to stay legible?
-- Do students understand crop-share risk without an example year on the card?
-- Should the landlord's position band be more or less explicit than it is now?
-- Does an "act by" calendar prevent lapses, or is a blocking interrupt still needed?
+- Do students understand crop-share risk without an example year?
+- Should the landlord's position band be more or less explicit than the accepted band and probe ledger now make it?
 
 ## Acceptance criteria
 
@@ -133,31 +134,19 @@ Legend: yes = the surface does the job today; partial = some raw or adjacent sup
 - [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] A student can compare all lease forms and sign one without reading JSON.
 - [ ] Rent, risk sharing and standing effects are previewed before signing.
-- [ ] Every deadline is on the calendar with an "act by" date and an alert.
-- [ ] A missed deadline or conservation breach produces a visible consequence and a recovery path.
+- [ ] Every deadline is on the calendar with an act-by date and an alert.
+- [ ] A missed deadline or a conservation breach produces a visible consequence and a recovery path.
 - [ ] Negotiation shows rounds, concessions, relationship weight and expiry.
 - [ ] Crop-share, flex, cash and grazing leases visibly settle differently.
 - [ ] A rejected offer changes no cash, no NAV and no lease record.
+- [ ] No raw tool name, JSON or landlord key appears on a lease surface; the counterparty is "Landlord" and the named lessor keeps his own card.
+- [ ] Flex and share rent are labelled estimates with a worst case, and every round count and deadline is bounded text ("Round 3 of 5", "Act by Jun 3").
+- [ ] The signing preview restates rent, risk sharing, standing effect and next notice date, and signing ends in an in-dialog receipt.
+- [ ] The negotiation room closes on Escape with a discard guard and returns focus to the offer card.
+- [ ] At 360 px the comparison table stacks without horizontal overflow, axe is clean of serious/critical violations, and a test fails if a deadline can pass without a visible consequence.
 
 ## Core dependencies (out of scope)
 
-- Negotiation profile values, concession schedule, relationship weight, reservation spread, expiry, rent settlement and clawback math live in the engine. The UX visualizes them.
-- A named landlord identity for the generic landlord key is not in the catalog today; presenting one requires catalog work. Named lessors are covered by their own prompt.
+- Negotiation profile values, the concession schedule, relationship weight, reservation spread, expiry, rent settlement and clawback math are engine rules; the UX visualizes them.
+- A named landlord identity for the generic landlord key is not in the catalog today; the named lessor is covered by its own prompt.
 - No home-life or social relationship with the landlord is simulated.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
-  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
-- **Still open** (this report's own Gaps):
-  - `src/_astro/src/components/game/lease-renewal-wizard.tsx:44-72` selects a lease and a term length, then opens whichever generic action matches; there is no offer, no form comparison and no counteroffer. - still open
-  - `src/_astro/src/components/game/land-desk.tsx:626-644` renders deadlines as a title line; `journal-panel.tsx:364-388` does the same, so no screen carries an "act by" date, urgency group or action link. - still open
-  - `src/_astro/src/game/lease-plan.ts:121-190` reads flat lease fields into lines and warnings; it has no concept of an offer, a round, a concession, a relationship weight or an expiry. - still open
-  - Negotiation sessions exist in state and are settled by `settle_negotiated_lease` (`leases.ts:550-699`) and reopened by `reopen_negotiation` (`:700`), but `protocol.ts` has no negotiation view and `observation.ts` does not project sessions. - still open
-  - `src/_astro/src/game/land-plan.ts:124-137` turns obligations into `"key: value"` strings; a conservation restriction never says what it forbids in plain words or how much clawback is at risk. - still open
-  - `get_lease_status` (`leases.ts:1912-1974`) already publishes structure, annual rent, installments, notice and renewal days, the next rent due date and pending settlements; the Land desk shows only acres, rent, term end and notice as chips (`land-desk.tsx:444-488`). - still open
-  - Landlord standing exists only as a generic counterparty field; `land-desk.tsx` has no standing band, effect sentence or history. - still open
-  - `src/_astro/src/game/action-catalog.ts` has no lease verbs; `create_lease`, `give_lease_notice`, `terminate_lease`, `settle_crop_share` and the negotiation tools are all specialist forms. - still open
-  - `src/_astro/src/components/game/finance-desk.tsx:1076-1082` marks capital calls and rent on a calendar strip, but the marker carries no amount, consequence or action. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

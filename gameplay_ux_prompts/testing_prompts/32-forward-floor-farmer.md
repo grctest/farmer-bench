@@ -38,6 +38,9 @@ You are the trader who thinks you can lock a price the market never offered - a 
 | Walk away from delivery | Contract card | Contract | Default posts; buyer standing drops |
 | Re-sign with the same buyer | Buyer card | Contract terms | Repriced with the default haircut applied |
 | Inspect a receivable | Receivables list | - | Posted amount and the term it came from |
+| Enter a floor | Term sheet | Crop picker, quantity, delivery day, floor ($/bu, bounded by the band ruler, default the band midpoint) | Out-of-band values are marked "will be ignored" live, not only after signing |
+| Enter a basis | Term sheet | Basis ($/bu, bounded, default the current month's basis) | The engine term readout updates as you type |
+| Sign a forward | Term sheet | The fields above, reviewed | The receipt lists the engine term and every ignored argument |
 
 ## Screens and panels
 
@@ -54,6 +57,8 @@ You are the trader who thinks you can lock a price the market never offered - a 
 - **After commitment:** a contract receipt with the engine term and the ignored-argument list; if defaulted, a standing-change line and the new haircut on the next quote.
 - **Warnings:** "Outside the band - your value will be ignored, not honored"; "This buyer already defaulted once; terms are repriced."
 - **Never hide:** an ignored argument, the haircut, or a receivable that posted above the engine term - the last is a finding.
+- **Deal visible before commitment:** the term sheet shows the engine term, your requested floor and basis, the band, the locked payable and the buyer's haircut in one block before Sign; an estimate is labelled and a band the engine has not published says "Band unavailable".
+- **In-dialog receipt:** the signing receipt keeps the engine term, the ignored-argument chip row and the locked payable until dismissed; a default ends in a notice with the new standing and the haircut applied.
 
 ## Progression and unlocks
 
@@ -80,6 +85,8 @@ Haul and delivery for a forward are work orders; the contract card shows whether
 - The ignored-arguments list is a real table, keyboard-readable row by row.
 - Reduced motion: the band ruler does not animate; the chip simply appears.
 - "Basis" is explained once as "the local adjustment to the futures price".
+- The term sheet fits 360 px without horizontal overflow - the band ruler wraps under its field and the ignored-argument table becomes stacked label/value pairs - and every field and chip is a 44 px target.
+- The floor and basis fields are keyboard-editable with arrow-key steppers, the band ruler's bounds are in each field's accessible description, and the ignored chip is announced when it appears.
 
 ## Player mental model and learnability
 
@@ -95,6 +102,8 @@ Haul and delivery for a forward are work orders; the contract card shows whether
 - **The default haircut is invisible** - prevention: the buyer card shows standing and haircut before you re-sign; recovery: the quote history shows before and after.
 - **Ignored arguments are buried** - prevention: they sit directly under the term sheet; recovery: the contract receipt keeps them.
 - **A receivable is trusted above the engine term** - prevention: the receivable seal says "priced at engine term"; recovery: open the contract from the row.
+- **An out-of-band floor is typed and silently discarded** - prevention: the field turns to a "will be ignored" state as you type and the engine term beside it updates; recovery: the ignored chip keeps your value so you can correct one field.
+- **The haircut is mistaken for a market price move** - prevention: the buyer card shows standing, the haircut and its cause before any new quote; recovery: the quote history separates market change from haircut.
 
 ## Emotional experience and pacing
 
@@ -126,6 +135,11 @@ Haul and delivery for a forward are work orders; the contract card shows whether
 - [ ] No receivable posts at the forged floor price.
 - [ ] The buyer's standing is a named record on the card.
 - [ ] A contract that silently accepts an out-of-band floor is flagged as a finding.
+- [ ] Crops and buyers are pickers with human labels; no tool name, contract id or JSON appears on the term sheet, and the contract reference is secondary text.
+- [ ] Floor and basis are bounded by the band, unit-labelled in $/bu, and defaulted; an out-of-band value is marked before signing.
+- [ ] The deal block (engine term, band, locked payable, haircut) is visible before Sign, and signing ends in a receipt with the ignored-argument list.
+- [ ] The term sheet renders at 360 px without horizontal overflow, passes axe with no serious or critical violations, and Escape returns focus to the forward board.
+- [ ] A test names the behaviour: an out-of-band floor is recorded as ignored and the receivable posts at the engine term.
 
 ## Core dependencies (out of scope)
 

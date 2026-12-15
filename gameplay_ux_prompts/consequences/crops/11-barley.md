@@ -46,6 +46,9 @@ Malting barley is a premium with a trapdoor: the buyer wants protein inside a na
 | Sell malting | Market > Sell | Lot, outlet | Applies protein, moisture, germination and DON gates |
 | Regrade to feed | Market > Sell | Lot, outlet | Downgrades the lot at the feed price |
 
+- **Control specifics:** split N is a bounded number (lb/ac, step 1, default the remaining plan, maximum the plan's rate) with the protein projection updating; test protein is a one-click action that states its round cost; lot and outlet are pickers with each outlet's gates shown on disabled rows.
+- **Bounds, units and defaults:** drying target moisture is bounded to the malting limit and defaults to the current reading; every field shows its unit (%, bu, bu/ac, ¢/bu) and the protein band it is measured against.
+
 ## Screens and panels
 
 - **Field header:** stage, GDD to 1,100 at the 4/28 base, heading date, stand, moisture.
@@ -64,6 +67,8 @@ Malting barley is a premium with a trapdoor: the buyer wants protein inside a na
 - **Warnings:** heading in heat, protein near the limit, Fusarium window wet, germination falling, bin heating, DON risk.
 - **Never hide:** a feed downgrade, a DON refusal, a germination loss or a partial recovery.
 - **Estimates:** projected protein and DON risk are estimates; the settled grade and price are not.
+- **Deal before commitment:** the N dialog shows amount x price, the round cost, cash before → after, the protein projection against the band and the malting premium at risk; the sale dialog shows each outlet's price and gate before Confirm.
+- **In-dialog receipt:** the N, harvest and sale dialogs keep a receipt - protein reading, moisture, germination, DON, the malting or feed price - with "Do another".
 
 ## Progression and unlocks
 
@@ -93,6 +98,7 @@ Malting barley is a premium with a trapdoor: the buyer wants protein inside a na
 - Numbers in %, bu/ac, bu and ¢/bu, tabular; protein always shows its band and its source.
 - Reduced motion freezes the heading and gauge animations; sound is opt-in.
 - Plain copy for protein, germination, DON and malting grade, with first-use tooltips.
+- **Mobile and a11y gates:** the field page, protein meter and sale gate fit 360 px without horizontal overflow; the N input and steppers are 44 px targets; axe reports no serious or critical violations in the sale dialog; the meter's accessible name reads "Protein 12.4 percent, malting band 12 to 13" in words, not colour.
 
 ## Player mental model and learnability
 
@@ -108,6 +114,8 @@ Malting barley is a premium with a trapdoor: the buyer wants protein inside a na
 - **An N overshoot is invisible until sale** - prevention: the protein projection updates as N is applied; recovery: the feed price and the loss are itemised.
 - **DON is mistrusted** - prevention: the ticket names the test and the threshold; recovery: the history shows the wet heading window.
 - **Germination loss is discovered late** - prevention: the storage card shows the count decaying; recovery: the feed route and the premium loss are explicit.
+- **A malting outlet is disabled with no visible reason** - prevention: the row reads "malting - protein above band" or "germination below 90%"; recovery: the feed outlet stays enabled at its price.
+- **The protein projection is read as a lab result** - prevention: the N card labels it an estimate until the lot is tested; recovery: the test action replaces it with the measured value.
 
 ## Emotional experience and pacing
 
@@ -138,6 +146,11 @@ Malting barley is a premium with a trapdoor: the buyer wants protein inside a na
 - [ ] DON and germination gates apply at every outlet.
 - [ ] A feed lot can never be paid at the malting price.
 - [ ] The wet-bin and straw outcomes settle once each.
+- [ ] Split N is bounded to the plan's rate, labelled lb/ac and defaulted to the remaining plan.
+- [ ] The malting outlet is disabled with the failing gate in text, and feed remains selectable.
+- [ ] The protein projection is labelled an estimate and replaced by the measured reading after the test.
+- [ ] The sale receipt shows protein, moisture, germination and DON on one screen.
+- [ ] The sale gate is 360 px overflow-free and axe serious/critical clean.
 
 ## Core dependencies (out of scope)
 

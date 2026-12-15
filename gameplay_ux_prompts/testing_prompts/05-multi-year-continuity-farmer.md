@@ -43,6 +43,10 @@ You are the farmer who plays the long game: the cover crop in the ground, the gr
 | Act on a lease notice | Contracts | lease, decision | renew, negotiate, or let it lapse, with the notice date shown |
 | Read the stewardship report | Integrity desk | year | the year's continuity and commitments in one page |
 
+- **Control specificity:** the stored-grain sale is a lot picker plus a quantity number capped at the lot's remaining tonnes, the certification renewal is a certification picker with its fee shown, and the lease decision is a radio set (renew / negotiate / let lapse), not a free-text id.
+- **Bounds, units and defaults:** quantity is bounded by the lot, unit-labelled in tonnes with a "sell all" default offered; days remaining are whole numbers paired with dates; the upkeep service action shows the machine's debt points and the haircut before and after.
+- **Picker over id:** carried work orders are chosen from the carry-over list by their plain-word summary and assigned field, never by an order id.
+
 ## Screens and panels
 
 - **New Year review:** a timeline at the boundary with each item tagged persisted (green check), expired (open ring), cancelled (pause icon) or aged (clock), each with the day and the source.
@@ -58,6 +62,8 @@ You are the farmer who plays the long game: the cover crop in the ground, the gr
 - **After commitment:** the New Year review lists the actual outcome, and anything that expired or cancelled without warning is flagged as a finding.
 - **Warnings:** a lease notice window closing, a certification under 30 days, stored grain near its shelf life - each with a next action.
 - **Never hide:** an auto-cancel that happened, a quality drop, or a value that reset at the year boundary - each appears in the review with the reason, and an unavailable number stays "unavailable", never zero.
+- **In-dialog receipt:** each renewal, sale or service keeps its receipt in the dialog - what changed, the money line, the new days-remaining - until dismissed, and it links to the New Year review row it will feed.
+- **Deal visible before commitment:** the confirm button carries "cost now $X; if deferred past the boundary, $Y or the loss" on its face for every renewal, sale and service, so the boundary is a price comparison rather than a surprise.
 
 ## Progression and unlocks
 
@@ -86,6 +92,8 @@ Crew carry over with their skills and standing; a crew member's absence or contr
 - Dates are shown as both day numbers and season names; durations as counts and words.
 - Reduced motion: no rolling numbers at the boundary; the review is a static list.
 - Quality percentages and currency in tabular figures with units.
+- Keyboard path through the review timeline with each item as a focusable row that opens its owning desk; the continuity ledger sorts and filters by keyboard, and focus returns to the row after a renewal dialog closes.
+- At 360 px the review timeline is one column with the tag word before the date (never a tag icon alone), the continuity ledger is a stacked card list rather than a wide table, and axe reports no serious or critical violations.
 
 ## Player mental model and learnability
 
@@ -101,6 +109,8 @@ Crew carry over with their skills and standing; a crew member's absence or contr
 - **An auto-cancel goes unnoticed** - prevention: cancelled items are pinned in the review and the inbox; recovery: re-issue from the order history.
 - **Stored quality is trusted as unchanged** - prevention: the before and after numbers sit side by side; recovery: the curve explains the drop.
 - **Two years are compared that are not comparable** - prevention: the comparison labels the seed, ruleset and version and refuses to rank mismatches; recovery: the reason is shown.
+- **An expired certification looks merely greyed out** - prevention: the row stays with the word "expired", its day, and the renewal fee written under it, never an empty cell; recovery: the row's action reopens the Contracts renewal form with the item preselected.
+- **A before/after quality pair is compared across units** - prevention: both figures carry the same unit chip and the delta reads in percentage points, not percent; recovery: the lot curve shows where the drop happened.
 
 ## Emotional experience and pacing
 
@@ -132,6 +142,11 @@ Crew carry over with their skills and standing; a crew member's absence or contr
 - [ ] A resume after carry-over re-checks the fresh state before it applies.
 - [ ] Stored quality, perennial stage, certification days, lease notice and upkeep debt are shown before and after.
 - [ ] A broken snapshot chain or mismatched comparison shows an honest unavailable state, not a fabricated number.
+- [ ] No order id, lot id or tool name appears on the review, ledger or report; carried items are picked by summary and desk.
+- [ ] Every quantity is bounded by its lot or machine, unit-labelled, and defaulted where safe ("sell all" is offered, not assumed).
+- [ ] The cost now versus the cost after the boundary is on the action before it is pressed, and the receipt repeats it.
+- [ ] The review's tags are icon + word + colour, and the year comparison refuses a mismatched pair with the reason in text.
+- [ ] At 360 px the timeline and ledger have no horizontal overflow and axe is clean with a renewal dialog open.
 
 ## Core dependencies (out of scope)
 

@@ -41,6 +41,10 @@ You are the farmer everyone talks to at the co-op: the rain rumour, the pest war
 | Apply a flag | Field risk card | Field | Opens the affected work order with the flag noted |
 | Close a rumour | Town board | Outcome | Records confirmed or contradicted |
 
+- **Control specificity:** "Attend an event" is an event picker grouped by evening with cost and knowledge kind on each option; "Close a rumour" is an outcome select (confirmed / contradicted / still open) with an optional note, not a free-text verdict.
+- **Bounds, units, defaults:** the event list defaults to tonight's first affordable event; the evening is a whole unit and cash carries a currency unit, both read-only from the engine.
+- **Picker over id:** a flag is applied from its shelf chip and a field from the field card's words (name, crop, current risk band), so no flag, rumour or field id is typed.
+
 ## Screens and panels
 
 - **Town board:** rumour cards with a speaker portrait, a reliability tag ("usually right", "guessy"), a truth-rate chip and an age chip.
@@ -56,6 +60,8 @@ You are the farmer everyone talks to at the co-op: the rain rumour, the pest war
 - **After commitment:** the flag lands on the shelf with a journal line "Learned from the harvest fair: fox pressure easier to spot".
 - **Warnings:** "This rumour is older than the phase it describes" and "This speaker has been wrong twice this season".
 - **Never hide:** the speaker, the tag, the age, or the fact that a truth rate is a historical estimate rather than a promise.
+- **In-dialog receipt:** the event dialog ends with a receipt - event, evening spent, cash spent, the flag granted or "no new knowledge" - and a "Read the board" action; closing a rumour shows the speaker's tag before -> after.
+- **The deal is visible before commitment:** the attend preview names the evening and cash cost, the kind of knowledge expected (never a guaranteed flag) and what the speaker's tag currently claims, above the button.
 
 ## Progression and unlocks
 
@@ -86,6 +92,8 @@ You are the farmer everyone talks to at the co-op: the rain rumour, the pest war
 - Reduced motion: flag chips appear without a bounce; sound for a confirmed rumour is opt-in.
 - The board is keyboard navigable, and closing a card returns focus to its place in the list.
 - Event cards state time and cost in plain words before the player commits.
+- Keyboard path: town board -> rumour card -> event calendar -> Attend -> flag shelf, with Escape closing the card and focus returning to its board row.
+- At 360 px the board, calendar and shelf stack in one column with no horizontal overflow; speaker cards and Attend buttons are 44 px targets; axe reports no serious or critical violations with the event dialog open.
 
 ## Player mental model and learnability
 
@@ -101,6 +109,8 @@ You are the farmer everyone talks to at the co-op: the rain rumour, the pest war
 - **A flag is assumed permanent** - prevention: every flag chip shows its expiry; recovery: the shelf keeps expired flags greyed with their date.
 - **A repeated rumour feels more credible** - prevention: the card groups repeats under one speaker instead of inflating the count; recovery: the compare view shows independent sources.
 - **Trust risk: the tag looks like an engine truth value** - prevention: the card labels it "based on past rumours" and never shows a hidden pressure number; recovery: the player can read the underlying hits and misses.
+- **The Attend button is disabled with no visible reason** - prevention: a sold-out or unaffordable event stays listed with "starts tomorrow" or the shortfall; recovery: the calendar offers the next slot.
+- **A missing truth rate is read as a perfect record** - prevention: a speaker with no confirmed rumours shows "no track record yet", not 100% or a blank; recovery: the tag appears after two confirmed rumours.
 
 ## Emotional experience and pacing
 
@@ -130,6 +140,11 @@ You are the farmer everyone talks to at the co-op: the rain rumour, the pest war
 - [ ] Attending an event grants a flag that is visible on the shelf and changes a risk or work-order recommendation.
 - [ ] A rumour's outcome (confirmed or contradicted) updates the speaker's track record.
 - [ ] No screen shows a hidden wildlife or pest draw behind a rumour.
+- [ ] No speaker, rumour, flag or event id appears on a player surface; cards read by name, claim and tag.
+- [ ] The event's evening and cash cost are unit-labelled and previewed before attendance, and the granted flag appears in a receipt afterwards.
+- [ ] A flag's field picker offers only fields the flag affects and says why the others are greyed out.
+- [ ] A speaker without a track record, and a rumour without a truth rate, show honest states instead of zeros.
+- [ ] At 360 px the board and event dialog have no horizontal overflow, targets are 44 px, and axe is clean.
 
 ## Core dependencies (out of scope)
 

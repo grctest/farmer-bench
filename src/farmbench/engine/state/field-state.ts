@@ -36,12 +36,10 @@ export interface FieldState {
   readonly lengthM: number;
   readonly soilClass: string;
   /**
-   * Catalog parcel features carried onto the field at opening. Purpose: gives
-   * labels such as `flood_risk`, `program_eligible` and `home_yard` a live
-   * reader in observation and CRP eligibility checks instead of a dead catalog
-   * string. Owner: engine/scenario stamps from the parcel catalog; tool readers
-   * must treat an absent list as "no published features" and never invent one.
-   * Sync: values are the closed `ParcelFeatureSchema` union in catalog/parcels.ts.
+   * Catalog parcel features carried onto the field at opening, giving labels
+   * like `flood_risk`, `program_eligible` and `home_yard` live readers in
+   * observation and CRP eligibility checks. Tool readers must treat an absent
+   * list as "no published features" and never invent one.
    */
   readonly parcelFeatures?: readonly string[];
   readonly trafficable: boolean;
@@ -70,10 +68,7 @@ export interface FieldState {
     }[];
     /**
      * Active controller fault: the named component cannot hold the setpoint
-     * until its absolute day ordinal expires. Purpose: makes the advertised
-     * failure/recovery path a persisted, observable state rather than a
-     * transient roll. Owner: engine/greenhouse-climate night pass writes it;
-     * the service tool clears it. Sync: `untilDay` is an absolute
+     * until its absolute day ordinal expires. `untilDay` is an absolute
      * `yearIndex * 365 + day` ordinal, never a caller-supplied calendar label.
      */
     readonly fault?: {

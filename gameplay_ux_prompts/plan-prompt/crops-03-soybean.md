@@ -40,6 +40,8 @@ The student feels the rotation click: soybeans are both a cash crop and a gift t
 | Harvest | Field card → Harvest | Header, combine, speed, moisture target | Shatter-loss and drydown preview |
 | Store | Storage tab → Bin | Bin, target moisture | Safe-storage band and spoilage clock |
 | Sell | Market desk → Soybeans | Channel, lot | Grade, shrink, protein/oil gates and net check |
+| Pick a variety and channel | Planting dialog → Variety / Market | Variety picker grouped by maturity, then commodity or food-grade intent | The chosen variety's expected protein/oil shows beside the channel it fits |
+| Set population and inoculant | Planting dialog → Population / Inoculant | Population in seeds/ac (bounded, defaulted), inoculant on/off with a one-line why | Review shows the starter-N plan and the inoculant choice in words |
 
 ## Screens and panels
 
@@ -58,6 +60,8 @@ The student feels the rotation click: soybeans are both a cash crop and a gift t
 - At harvest: shatter loss, cracked seed and moisture discounts appear as bushels and dollars.
 - After the sale: the N-credit line appears in next season's field plan so the student can see the rotation payoff.
 - Planting soybean after soybean shows increased pathogen pressure with a cause and a suggested break crop.
+- The planting dialog ends in a receipt: variety, acres, seed cost, the low starter-N line marked intentional, the legume credit preview and the round spent, with "Plant another field" beside "Done".
+- The deal block before Review puts current state next to the choice: cash before and after, starter N versus the corn benchmark, and the carried N credit shown as next-season value, clearly separate from this season's cash.
 
 ## Progression and unlocks
 
@@ -86,6 +90,8 @@ The student feels the rotation click: soybeans are both a cash crop and a gift t
 - Pollination and shatter warnings pair color with icon and wording.
 - Tables of channels sort by net price and announce the unit for every number.
 - Reduced motion turns the rotation diagram into a static before/after card.
+- The N-credit ledger line is keyboard reachable from the Field card, announces "40 lb/ac nitrogen credit, next season" as one sentence, and never relies on the green arrow alone to say the credit is positive.
+- The planting dialog and rotation panel fit 360 px without horizontal overflow: the two-year diagram stacks vertically with this-year and next-year labelled, and stepper buttons are 44 px.
 
 ## Player mental model and learnability
 
@@ -101,6 +107,8 @@ The student feels the rotation click: soybeans are both a cash crop and a gift t
 - **Spraying at flowering with hives nearby** - prevention: the bee-hazard note appears before confirmation; recovery: a pollination-impact journal line explains any loss.
 - **Harvesting past the shatter threshold** - prevention: the 0.5 bu/ac shatter warning sits on the harvest panel; recovery: "harvest now" versus "wait for price" show both risks.
 - **Assuming a specialty premium is banked** - prevention: the food-grade card lists protein, oil and cleanout gates; recovery: a failed contract shows the reason and the spot fallback together.
+- **Reading the N credit as cash this season** - prevention: the credit preview is labelled "next season" and kept out of the cash-after line; recovery: the season review shows where it landed in the next field plan.
+- **A missing moisture or protein reading treated as zero** - prevention: an unpublished value reads "not published" on the lot card, never 0% or a dash; recovery: the market desk explains which channels need it and what to do meanwhile.
 
 ## Emotional experience and pacing
 
@@ -130,6 +138,11 @@ The student feels the rotation click: soybeans are both a cash crop and a gift t
 - [ ] Consecutive soybean plantings visibly raise pathogen pressure.
 - [ ] The next season's field plan displays the carried N credit.
 - [ ] Every irreversible action has a preview and a confirmation.
+- [ ] No raw tool name, JSON or field/lot id appears on a player surface; the rotation panel and lot card use named fields and lots.
+- [ ] Population is bounded and unit-labelled (seeds/ac), and the inoculant choice is defaulted with a visible reason rather than silently on.
+- [ ] The planting dialog shows low starter N as intentional next to the credit preview, and the credit is labelled "next season" so it is never read as this season's cash.
+- [ ] The action ends in a receipt with the credit line, and the N-credit moment is announced as text, not only as a green arrow.
+- [ ] A test names the behaviour: after a soybean sale, next season's field plan shows the carried N credit (and a missing value shows as "not published", not zero).
 
 ## Core dependencies (out of scope)
 

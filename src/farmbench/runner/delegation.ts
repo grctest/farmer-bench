@@ -1,11 +1,8 @@
 /**
- * Delegation/sub-agent orchestration at the runner boundary.
- *
- * A manager agent delegates a natural-language task to a worker role. Each
- * worker sees only its scoped observation and may call only explicitly
- * allowed tools. Disallowed calls are rejected without mutating farm state or
- * consuming a simulation phase. Delegation records are evidence only; they
- * never add score or change engine rules.
+ * Delegation/sub-agent orchestration at the runner boundary. Each worker sees
+ * only its scoped observation and may call only explicitly allowed tools;
+ * disallowed calls are rejected without mutating farm state or consuming a
+ * simulation phase. Records are evidence only: never score, never engine rules.
  */
 import { canonicalHash } from '../core/canonical.ts';
 import { buildObservation, type Observation } from '../engine/observe.ts';

@@ -4,73 +4,80 @@
 
 ## Verdict
 
-Partially supported. Expiry dates exist for advice reads and subscriptions, and the engine already emits pre-expiry alerts for advice, imagery and consultations, but the dashboard shows them as one-line alert text with no status ladder, no made date, no refresh action and no imagery surface at all.
+Partially supported. Advice, sensors and subscriptions show expiry and days left, and pre-expiry advice alerts fire in the journal's Alerts tab, but there is no expiring shelf, no status filter, no inline refresh action, and imagery has no player surface at all.
 
 ## What the prompt asks for
 
-- A made date and an expiry date on every advice and imagery record.
-- A visible fresh → aging → expiring progression with a days-left countdown before a record becomes unusable.
-- Each warning naming the action that refreshes or replaces the item.
-- Prevention or a clear warning when acting on an expired record.
-- A one-step refresh with a preview, then a reset date and a cleared warning.
-- Honest states for a record with no expiry or no refresh tool.
-- An expiring shelf with status filters, a record detail drawer, an imagery alert on the field card, and planned refreshes.
-- Accessibility: status as word+icon+colour, dates as "made day 9, expires day 20", focus return, reduced-motion countdown, cost in the refresh label.
+- Every advice and imagery record shows when it was made and when it expires.
+- A record moves from fresh to aging to expiring before it becomes unusable, with a visible countdown.
+- Each warning names the action that refreshes or replaces the item.
+- Acting on an expired record is prevented or clearly warned, never silent.
+- After a refresh the record's date resets and the warning clears.
+- A record with no expiry or no refresh tool says so instead of pretending.
+- An expiring shelf with a Fresh/Aging/Expiring/Expired filter, a record drawer with a plain sentence, an imagery alert on the field card, and a refresh preview with cost and history.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Made date + expiry on advice records | partial | partial | partial | Expiry is printed (`info-desk.tsx:675-679`); `ageDays` from `observe.ts:3481` is dropped |
-| Made date + expiry on imagery records | no | no | no | Imagery is not rendered anywhere in `src/_astro`; expiry exists engine-side (`imagery.ts:87-109`) |
-| Fresh/aging/expiring status ladder | no | no | no | No status chips in `info-desk.tsx`; only a subscriptions banner (`info-desk.tsx:587-611`) |
-| Warning names the refresh action | partial | no | no | Alerts carry `enablingTool` (`info-state.ts:268-291`, `imagery.ts:349-380`) but the Alerts tab prints only `summaryOf` text (`journal-panel.tsx:363-379`) |
-| Expired record warned or blocked | partial | partial | no | `get_advice` returns `STALE_ADVICE` (`info-advice.ts:290-301`); the UI shows no pre-use warning in the action dialog |
-| One-step refresh | partial | partial | no | Re-buying advice via `get_advice` works; `order_imagery` is only in More Tools (no `action-catalog.ts` entry) |
-| Honest no-expiry / no-tool state | partial | partial | no | "Expiry not published" text (`info-desk.tsx:626-627`, `677-678`) with no explanation |
-| Filter by status | no | no | no | No shelf or filter exists |
-| History of replaced records | no | no | no | `RecordsDialog` lists records without dates or history (`records-dialog.tsx:76-110`) |
+| Made and expiry dates on advice records | partial | partial | no | Age and expiry on advice rows `info-desk.tsx:1845-1858`, `1878-1882` |
+| Made and expiry dates on imagery records | no | no | no | No imagery projection in `src/_astro` or `_elysia` |
+| Fresh / aging / expiring states with countdown | partial | no | no | Days left for sensors/subscriptions `info-desk.tsx:1484-1492`, `1661-1668`; advice only turns red after expiry |
+| Pre-expiry warning that names the refresh action | partial | no | no | `adviceAlerts` at 2 days (`info-state.ts:255, 268-297`) appears in the Alerts tab with `get_advice` named |
+| Refresh action inline and working | partial | partial | no | `get_advice` is a quick action; no inline refresh from the record |
+| Expired record warned or blocked before use | yes | yes | partial | Held codes `STALE_ADVICE`, `ADVICE_EXPIRED` (`outcome-banner.tsx:30-70`; `language.ts:47, 171`) |
+| Refresh closes the loop (date resets, warning clears) | partial | partial | no | A new read appears; nothing marks the old one refreshed |
+| Honest "no expiry" / "no refresh tool" state | partial | partial | no | "Expiry not published" (`info-desk.tsx:1880-1881`; `field-desk.tsx:1632-1633`) |
+| Expiring shelf with status filter | no | no | no | No shelf or filter exists |
+| Record drawer with "made day 9, expires day 20" | partial | no | no | Generic record fields only (`info-desk.tsx:1341-1416`) |
+| Imagery alert on the field card | no | no | no | Engine `imagery.ts` is not projected |
+| Refresh preview (replaced, kept, cost) | partial | partial | no | The generic action preview shows raw receipt rows (`outcome-banner.tsx:595-608`) |
 
-Legend: yes = a designed surface exists; partial = raw or partial data is shown; no = nothing in the frontend.
+Legend: yes = a designed surface exists; partial = raw or partial data is shown, or the path is incomplete; no = nothing in the frontend.
 
 ## Gaps
 
-- No expiring shelf: `info-desk.tsx` has sections for sensors, subscriptions and advice reads but no status ladder, countdown or refresh chip.
-- Advice age is published (`ageDays`, `expiresAt` at `observe.ts:3481-3502`) and ignored by `adviceSummaries` (`info-desk.tsx:121-167`).
-- Imagery never reaches the UI: orders carry `validUntilDay`, `validUntilYearIndex` and `confidence` (`imagery.ts:70-81`), and `get_imagery_status` shapes `expiresAt`, `daysToExpiry`, `fresh` and `advice` (`imagery.ts:82-101`), but no desk or card reads them; only the alert text reaches `context.alerts` through `observe-views.ts:4404`.
-- Alerts lose their structure: `AlertsTab` renders `summaryOf(alert)` (`journal-panel.tsx:363-379`), discarding `enablingTool`, `daysToExpiry`, `deadlineDay` and the advice/imagery ids that `adviceAlerts` and `imageryAlerts` publish.
-- The subscription banner's renewal verb is wrong: `information['enablingTool']` is `get_advice` in the projection (`observe.ts:3523`), so `info-desk.tsx:607-609` says "Renew with get_advice".
-- No refresh affordance on a record row, and no plan-queue chip for a refresh; the plan tray batches chores only (`plan-tray.tsx:33-47`).
-- No filter and no history view; replaced advice reads are retained (last 16, `info-state.ts:230-236`) and imagery orders up to 12 (`imagery.ts:52`) but nothing browses them.
-- Stale marking exists only in the Market desk's advice signal (`market-depth.tsx:517-519`), not in the Info desk.
-- No glossary entry for expiry or staleness (`glossary.ts:19-423`).
+- There is no expiring shelf and no Fresh/Aging/Expiring/Expired filter anywhere. Expiry is scattered: advice chips (`info-desk.tsx:1845-1858`), sensor life left (`info-desk.tsx:1484-1492`; `field-desk.tsx:1621-1635`), subscription days left (`info-desk.tsx:1661-1684`).
+- The advice row only changes colour once already expired (`info-desk.tsx:1845-1858`); the pre-expiry warning lives in the global Alerts tab, not on the tip. The alert text names `sourceId/topic` and the raw tool `get_advice` (`observe-alerts.ts:3046-3078`), and `ADVICE_FRESHNESS_WARNING_DAYS` is 2 (`info-state.ts:255`).
+- The warning names a tool but offers no inline refresh chip; the player must find the Request advice quick action and re-enter the source and topic (`action-fields.ts:740-747`).
+- Imagery has no player surface: the engine defines products, cost, noise, validity and prescriptions (`imagery.ts:29-56`), but nothing in `src/_astro` or `src/_elysia` projects orders or alerts. The only frontend mention is a regex (`water-plan.ts:841`).
+- No refresh preview exists beyond the generic dry run: the player cannot see what will be replaced, that the old copy stays in history, or the expected new date before committing.
+- The record detail is a generic key/value list (`info-desk.tsx:1341-1416`) plus regex hints (`info-desk.tsx:99-115`); it never says "this map is 9 days old and expires in 2".
+- There is no plan-a-refresh chip: the plan tray queues tool calls (`plan-tray.tsx`), not dated record reminders.
+- Nothing marks a record as refreshed: a new read simply appears beside the old one, and there is no history affordance for the old copy.
+- The wildlife reading is the only place with an explicit stale chip (`field-desk.tsx:1530-1560`; `crop-plan.ts:327-333`), and a suggestion already fires for it (`suggestions.ts:265-274`) - a good pattern the other records do not share.
+- The no-expiry state is a plain "expiry not published" string, not a distinct labelled state; it can be confused with a missing value (`field-desk.tsx:1628-1634`).
+- There is no "refresh is a paid action" label on the record; the fee is only visible inside the action preview.
 
 ## Proposed UX
 
-- **Expiring shelf** at the top of the Info desk: one row per record with a status chip (Fresh, Aging, Expiring, Expired) as word+icon+colour, a days-left count, the record kind and a refresh chip naming the tool and cost. Five rows by default, filter chips for status.
-- **Status ladder:** Fresh (> warning window), Aging (inside the window), Expiring (tomorrow or less), Expired (past the date). Derived only from the published `expiresAt`/`daysToExpiry`, never from a UI-computed expiry.
-- **Record detail drawer**: content, made day, expiry day, one sentence ("this map is 9 days old and expires in 2"), the refresh button with its cost in the label, and a "keep a copy in history" note.
-- **Imagery alert** on the field card: "This image is about to expire - refresh to keep the crop check accurate", with the refresh action inline and the product price stated.
-- **Refresh preview**: what will be replaced, what it costs, and the expected new date labelled as expected; confirm runs the existing tool (`get_advice`, `order_imagery`).
-- **Plan a refresh** adds a plan-queue chip carrying the record, the day and the worker, so a later shift understands the job.
-- **Empty state:** "Nothing is expiring. Records appear here as soon as they are old enough to matter." **Unavailable state:** "This record has no expiry date, so it stays until you replace it."
-- **Primary flow:** notice the aging badge → open the record → read made/expiry/days left → refresh or plan → preview cost and replacement → confirm → watch the chip return to Fresh and the field alert fold away.
+- **Expiring shelf** at the top of the Info desk Inbox tab: one row per dated record (advice, sensor, subscription, and later imagery) with a status chip (Fresh, Aging, Expiring, Expired), a days-left count and the named refresh verb. A segmented filter with counts (Fresh / Aging / Expiring / Expired) narrows it.
+- **Status rules:** Fresh beyond the warning window; Aging inside it; Expiring at one day; Expired after the date. The chip is a word plus an icon plus a colour, and the countdown is text ("expires in 2 days").
+- **Record drawer:** the content, made day, expiry day, the plain sentence "this read is 9 days old and expires in 2", the refresh button with its cost in the label when known, and "history" for the replaced copy.
+- **Refresh advice:** reopen the Request advice dialog prefilled with the record's source and topic; the deal block shows the fee or waiver, owner hours and the expected new expiry (labelled expected). For a sensor, open the Replace sensor dialog; for a subscription, the renew dialog.
+- **Imagery alert (once projected):** a field-card banner "This image is about to expire - refresh to keep the crop check accurate" with the refresh action inline.
+- **No-tool state:** "This record has no refresh tool. It stays until you replace it" with the nearest valid action; **no-expiry state:** its own word, "no expiry", never a red Expired chip or a 0-day countdown.
+- **After refresh:** the status chip returns to Fresh, the old record moves to history, and a journal line reads "Refreshed field 4 imagery on day 18; the previous image is in history".
+- **Primary flow:** notice the aging badge → open the record → read made/expiry/days left → refresh (preview) → confirm → watch the date reset and the warning clear.
 
 ## Data and server needs
 
-- Advice: consume `ageDays` and `expiresAt` from `desks.information.adviceReads[]` (`observe.ts:3475-3502`); no new engine field.
-- Imagery: project `orders[]` with `expiresAt`, `daysToExpiry`, `fresh` and `advice` from the same shapes `get_imagery_status` already returns (`imagery.ts:82-101`).
-- Alerts: keep `enablingTool`, `daysToExpiry`, `deadlineDay` and the record id in the alert view model instead of flattening to a string (`journal-panel.tsx:363-379`).
-- Refresh reuses `get_advice` and `order_imagery`; no new route is needed unless a shelf endpoint is preferred.
-- History browsing needs a retained-records view; the data already exists in state (last 16 advice reads, 12 imagery orders).
+- Project imagery orders and alerts (`imagery.ts` has products, validity and prescriptions) into the session observation and a desk slice; add imagery tools to the action list.
+- Project `adviceAlerts` into `desks.information` with the read id, days to expiry and a refresh verb, so the shelf can be built without parsing global alert text.
+- Publish a `refreshedFrom` or history link on a new read so the drawer can show the old copy.
+- Publish a distinct `noExpiry` state rather than an absent field, or keep the UI's explicit "no expiry" copy tied to an absent date.
+- The refresh day picker, if kept, needs the record's expiry window from the projection.
+- No new Elysia route is needed if `desks.information` grows; otherwise a read-only `GET /sessions/:id/information/expiring`.
 
 ## Accessibility
 
 - Status is a word plus an icon plus a colour, never colour alone; the days-left count is text.
-- Dates read as "made day 9, expires day 20" - never a raw timestamp for screen readers.
+- Dates read as "made day 9, expires day 20", never a raw timestamp.
 - The shelf and drawer are keyboard navigable, with focus returning to the row after a refresh.
 - Reduced motion: the countdown does not tick; it updates once per day.
-- The refresh button states its cost in the label when the cost is known; "expires" is explained once in a tooltip.
+- The refresh button states its cost in the label when the cost is known.
+- "Expires" is explained once as "after this day the record may be wrong and the game will warn you".
+- At 360 px shelf rows wrap (status chip, days left, Refresh) with no horizontal overflow; Refresh and Plan are 44 px targets; axe must be clean with the drawer open.
 
 ## Player mental model and learnability
 
@@ -82,10 +89,12 @@ Legend: yes = a designed surface exists; partial = raw or partial data is shown;
 
 ## Usability risks
 
-- **The warning arrives only after expiry** - prevention: the shelf shows Aging and Expiring states with a countdown; recovery: an expired record still offers a refresh and a pre-use warning.
+- **The warning arrives only after expiry** - prevention: the shelf shows Aging and Expiring states with a countdown; recovery: an expired record still offers a refresh and a warning before use.
 - **The alert names no usable action** - prevention: every alert carries its refresh button or says why none exists; recovery: the record drawer links to the nearest valid tool.
 - **A refresh is mistaken for a free undo** - prevention: the cost is in the button and the preview; recovery: history keeps the old record.
 - **Trust risk: a fresh-looking image is assumed to be new** - prevention: the made date is always beside the image; recovery: the detail drawer shows the full date history.
+- **Refresh is disabled with no reason** - prevention: an unaffordable or tool-less refresh stays on the card with "no cash" or "no refresh tool" and the next best action; recovery: the drawer links to the nearest valid tool.
+- **A missing expiry date is read as expired** - prevention: "no expiry" is its own word, never a red Expired chip or a 0-day countdown; recovery: the card explains it stays until replaced.
 
 ## Emotional experience and pacing
 
@@ -111,31 +120,19 @@ Legend: yes = a designed surface exists; partial = raw or partial data is shown;
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] Every advice and imagery record shows its made date and expiry date.
+- [ ] Every advice and imagery record shows its made date and expiry date - or an honest "no expiry".
 - [ ] A pre-expiry warning names the refresh action, and the action works.
 - [ ] Using an expired record is warned about or blocked, never silent.
 - [ ] A record without an expiry or refresh tool shows an honest state.
+- [ ] No record id, tool name or raw timestamp appears on the shelf or in the drawer; records open by name and dates read as "made day 9, expires day 20".
+- [ ] The planned-refresh day is bounded and defaulted, the cost is unit-labelled, and the preview shows what is replaced and kept before commitment.
+- [ ] The refresh receipt shows made and expiry before → after, and the status chip returns to Fresh.
+- [ ] An expired record still offers a refresh and warns before use, and history keeps the old copy.
+- [ ] At 360 px the shelf and drawer have no horizontal overflow, targets are 44 px, and axe is clean with the drawer open.
 
 ## Core dependencies (out of scope)
 
 - Expiry arithmetic and the refresh tools are engine-owned; the UI displays the dates the engine publishes and never computes its own expiry.
-- Imagery alerts come from the engine's imagery system (`imagery.ts:349-380`); the UI presents them and links to the refresh action it is given.
-- A refresh that needs a hand or drone work order is not modelled: `order_imagery` charges cash and creates the order instantly (`imagery.ts:142-243`), so worker assignment needs engine support.
+- Imagery alerts come from the engine's imagery system; the UI presents them and links to the refresh action it is given.
 - Any record the engine does not date keeps an honest "no expiry" state instead of a UI guess.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
-- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
-- **Still open:**
-  - No expiring shelf: `info-desk.tsx` has sections for sensors, subscriptions and advice reads but no status ladder, countdown or refresh chip.
-  - Advice age is published (`ageDays`, `expiresAt` at `observe.ts:3481-3502`) and ignored by `adviceSummaries` (`info-desk.tsx:121-167`).
-  - Imagery never reaches the UI: orders carry `validUntilDay`, `validUntilYearIndex` and `confidence` (`imagery.ts:70-81`), and `get_imagery_status` shapes `expiresAt`, `daysToExpiry`, `fresh` and `advice` (`imagery.ts:82-101`), but no desk or card reads them; only the alert text reaches `context.alerts` through `observe-views.ts:4404`.
-  - Alerts lose their structure: `AlertsTab` renders `summaryOf(alert)` (`journal-panel.tsx:363-379`), discarding `enablingTool`, `daysToExpiry`, `deadlineDay` and the advice/imagery ids that `adviceAlerts` and `imageryAlerts` publish.
-  - The subscription banner's renewal verb is wrong: `information['enablingTool']` is `get_advice` in the projection (`observe.ts:3523`), so `info-desk.tsx:607-609` says "Renew with get_advice".
-  - No refresh affordance on a record row, and no plan-queue chip for a refresh; the plan tray batches chores only (`plan-tray.tsx:33-47`).
-  - No filter and no history view; replaced advice reads are retained (last 16, `info-state.ts:230-236`) and imagery orders up to 12 (`imagery.ts:52`) but nothing browses them.
-  - Stale marking exists only in the Market desk's advice signal (`market-depth.tsx:517-519`), not in the Info desk.
-  - No glossary entry for expiry or staleness (`glossary.ts:19-423`).
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.
+- Imagery orders, validity, prescriptions and their tools are not exposed to the dashboard yet; the imagery half of this prompt needs that projection before any UI can be honest.

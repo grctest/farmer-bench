@@ -45,6 +45,10 @@ The cherry orchard is a promise you make to a future you may never see in this r
 | Dispose | Fruit lot > Dispose | Method | Clears a refused lot at a cost |
 | Remove block | Block card > Remove | Confirmation | Releases the structure at resale basis |
 
+- **Control specificity:** Establish is a named training-system choice plus a bounded acre field, and the horizon note must be read before the confirm button enables; Prune and Thin take a day clamped to 355-65 / 105-165 as one wrap-aware control.
+- **Picker over id:** Harvest is disabled with the bearing year named until age 5; Sell lists buyers by name; `PERENNIAL-<fieldId>` and any fruit lot id stay in a title.
+- **Bounds, units and defaults:** Load in % against 68%, chill hours toward 1000, per-acre costs in dollars and owner hours in hours; structure resale in dollars labelled NAV.
+
 ## Screens and panels
 
 - **Cherry card:** age, bearing status, load against 68%, chill hours toward 1000, structure condition, lien chip.
@@ -60,6 +64,8 @@ The cherry orchard is a promise you make to a future you may never see in this r
 - **After commitment:** the stamp, structure value and the journal line.
 - **Warnings:** prune late, thin closing, load over 68%, bloom frost, `NOT_BEARING`, lien, likely refusal.
 - **Never hide:** that no sale exists inside the run, ×0.85, the biennial dip, or a refused lot.
+- **Receipt in the dialog:** prune, thin and remove keep their posted stamp, structure change and journal line on screen, with a way to do another.
+- **The deal before commitment:** owner hours left, per-acre cost and the expected structure effect sit beside the confirm button, and the horizon card is part of the establish deal, not a post-purchase notice.
 
 ## Progression and unlocks
 
@@ -90,6 +96,8 @@ The cherry orchard is a promise you make to a future you may never see in this r
 - Load, chill hours, dollars and hours are tabular with units.
 - Overdue and not-bearing states are icon plus words.
 - Reduced motion for the structure chart; no flashing on bloom frost.
+- Keyboard: the horizon card is announced before the establish confirm, the wrap dial is one focusable control stepped with arrows, and Escape returns focus to the cherry card.
+- At 360 px the horizon card and structure panel stack with no horizontal overflow, care buttons stay 44 px targets, and axe reports no serious or critical violations in the establish dialog.
 
 ## Player mental model and learnability
 
@@ -105,6 +113,9 @@ The cherry orchard is a promise you make to a future you may never see in this r
 - **The wrap-around prune window is missed** - prevention: the dial shows both ends and the next open day; recovery: a late prune with the penalty named.
 - **Load is read as a quality score** - prevention: "target 68%" with the overload direction; recovery: the thin moves it toward target.
 - **Removal is expected to recover establishment cost** - prevention: the remove dialog shows the resale basis, not the cost; recovery: the ledger shows the single salvage posting.
+- **Harvest is disabled with no reason** - prevention: it states "juvenile - first crop year 5" in text with the current age; recovery: the card shows the structure value still held.
+- **The horizon is skipped and read as a normal orchard** - prevention: the horizon card is unmissable in the establish flow and must be acknowledged; recovery: the structure panel restates the payback gap after establishment.
+- **Missing yield slots read as zero harvests** - prevention: empty slots say "no harvest yet - juvenile"; recovery: the card names the bearing year.
 
 ## Emotional experience and pacing
 
@@ -136,6 +147,11 @@ The cherry orchard is a promise you make to a future you may never see in this r
 - [ ] The wrap-around prune window is reachable and readable.
 - [ ] A refused or liened lot cannot be sold, and disposal posts once.
 - [ ] Stamps, yield history and structure value survive the year boundary.
+- [ ] No raw tool name, JSON or id appears on a player surface; block ids stay in a title.
+- [ ] Establish states the five-year horizon and no in-run sale path before the cost is confirmed, with acres bounded and defaulted.
+- [ ] Harvest before age 5 is disabled with "juvenile - first crop year 5" in text; a test names that reason.
+- [ ] Prune and Thin are bounded to their wrap-aware windows; each care action ends in an in-dialog receipt with the posted stamp.
+- [ ] At 360 px there is no horizontal overflow and axe is clean of serious or critical violations with the establish dialog open.
 
 ## Core dependencies (out of scope)
 

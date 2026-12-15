@@ -40,6 +40,7 @@ You are a good neighbour and a sharp operator at the same time. Hansen Family Fa
 | Notify before spraying | Spray planner → Notify, or neighbour card | window | Notification recorded in the history |
 | File or respond to a complaint | Neighbour card → Complaints | kind, response | Standing changes with a recorded reason |
 | Book a shared elevator slot | Elevator queue board | slot, load | Slot reserved or queued with fairness shown |
+| Set a trade quantity | Trade dialog | quantity (stepper, bounded by your stock or theirs) | Price, standing effect and cash line update; the maximum is the sellable stock |
 
 ## Screens and panels
 
@@ -57,6 +58,8 @@ You are a good neighbour and a sharp operator at the same time. Hansen Family Fa
 - **Warnings:** "This complaint is open. Terms will stay worse until you respond." "Borrowed machine due back in 2 days."
 - **After commitment:** standing changes with a signed delta and a reason, a history entry, a journal line, and a settlement for trades.
 - Complaints escalate visibly; repeated complaints must not be a log-only notice.
+- **The deal, visible before commitment:** the trade and lend sheets restate good, quantity, standing-adjusted price or machine condition, cash after and the return date before the confirm button.
+- **In-dialog receipt:** the settled trade or transfer stays in the sheet with its money and standing lines and "Do another" / "Done", instead of vanishing into the history timeline alone.
 
 ## Progression and unlocks
 
@@ -87,6 +90,8 @@ You are a good neighbour and a sharp operator at the same time. Hansen Family Fa
 - Trade quantities accept typed values and show available stock.
 - Reduced motion removes map pulse effects; the slot board remains a readable table.
 - Complaint dialogs explain the complaint kind in plain words before the player responds.
+- The trade dialog and the lend/borrow sheet are completable by keyboard alone, the neighbour cards reflow to one column at 360 px without horizontal overflow, and Trade, Lend and Return keep 44 px targets.
+- Axe is clean of serious/critical violations on the neighbour detail with the trade dialog open, and the accessible name of each action includes the neighbour's name so two Hansen cards cannot be confused by a screen reader.
 
 ## Player mental model and learnability
 
@@ -102,6 +107,8 @@ You are a good neighbour and a sharp operator at the same time. Hansen Family Fa
 - **Forgetting a borrowed machine** - prevention: the outstanding-obligation banner and the due date; recovery: `Return machine`.
 - **Trading at low standing without knowing why** - prevention: the band, delta and reason list before confirm; recovery: `Respond` or `Donate` to rebuild.
 - **Double-booking an elevator slot** - prevention: the slot board shows contention and your position; recovery: `Rebook`.
+- **A missing stock value read as zero** - prevention: the trade dialog says "not published" when stock is unknown and disables the quantity field with the reason; recovery: open the inventory panel to resync before trading.
+- **A lend return date left at its silent default** - prevention: the return date is shown with its default and the obligation banner previews the due date; recovery: the banner lets the player change it before the machine leaves.
 
 ## Emotional experience and pacing
 
@@ -130,6 +137,11 @@ You are a good neighbour and a sharp operator at the same time. Hansen Family Fa
 - [ ] Lend/borrow creates a return obligation that stays visible until the machine comes back.
 - [ ] A shared elevator slot shows contention and fairness, and cannot be double-booked.
 - [ ] A rejected trade leaves inventory and cash unchanged.
+- [ ] No raw tool name, JSON or counterparty id appears on a neighbour surface; the Hansen neighbour and the competing farm each carry a plain role label.
+- [ ] Trade quantity is bounded by available stock, unit-labelled, and the price preview is labelled as standing-adjusted before confirm.
+- [ ] The trade and lend sheets end in an in-dialog receipt with money and standing lines and a "Do another" action.
+- [ ] The standing delta and its reason appear together, and an unknown stock value reads "not published", never zero.
+- [ ] At 360 px the neighbour cards and sheets do not overflow horizontally, axe is clean of serious/critical violations, and a test names the return-obligation banner behaviour.
 
 ## Core dependencies (out of scope)
 

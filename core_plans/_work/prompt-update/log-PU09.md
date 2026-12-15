@@ -1,0 +1,12 @@
+- prompts/environmental-prompts/39-mite-seasonality-farmer.md | changed | notes refreshed: get_bee_treatment_guard now exists; caveats now cite treatment growth on top of knockdown, null predictedThresholdDay and season-insensitive mite alert
+- prompts/environmental-prompts/40-smoke-and-bees-farmer.md | changed | caveat corrected: get_apiary_quality now reports smokeTaintPct; remaining per-tick taint/storage accrual and smoke-blind in-field pollination
+- prompts/environmental-prompts/41-hive-siting-environmental-hazards-farmer.md | verified | siting, drift and water-setback symbols all exist; notes match current tree
+- prompts/environmental-prompts/42-solar-radiation-generation-farmer.md | verified | energy/weather symbols exist; payback is still static economics and settlement still settles a full year
+- prompts/environmental-prompts/43-weather-damage-to-panels-farmer.md | changed | caveat corrected: fire now writes through the canonical structure-condition path, but still double-damages via the generic storm loop
+- prompts/environmental-prompts/44-storm-outage-automation-farmer.md | changed | caveat corrected: report_grid_outage extend is now explicit and documented, not silent; still caller-controlled across the year
+- prompts/environmental-prompts/45-cold-start-machinery-farmer.md | changed | moved COLD_START_UPSET_PCT reference from machinery-system.ts to machinery.ts
+- prompts/environmental-prompts/46-equipment-winter-lay-up-farmer.md | verified | applyMachineLayUp still private; lay-up constants and workWindowGateForOrder exist
+- prompts/environmental-prompts/47-mud-trafficability-machine-wear-farmer.md | verified | trafficability, wear, fuel and scheduler symbols exist; cached-boolean caveat still holds
+- prompts/environmental-prompts/48-flood-machinery-emergency-farmer.md | verified | incident, event-magnitude, compound-loss and flood factor symbols exist
+- prompts/environmental-prompts/49-storm-tile-blowout-farmer.md | verified | tile drainage, blowout, sediment and runoff symbols exist
+- prompts/environmental-prompts/50-irrigation-winterisation-farmer.md | changed | moved coldSnap wiring reference from agronomy.ts to agronomy-field-weather.ts and agronomy-charges.ts

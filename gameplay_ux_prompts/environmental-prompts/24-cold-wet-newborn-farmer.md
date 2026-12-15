@@ -40,6 +40,8 @@ The forecast turns wet and cold, and you are the one who walks the barn at midni
 | Read the night pass | Night pass card | Night | Risk flags, protection, losses and health changes |
 | Review the ledger | Season recap | - | Losses by night, protection in place, condition trend |
 
+- Task dialog controls: the cohort is preselected from the Young stock row and shown by age and head count (`Cohort 3 · 9 days · 24 head`), the brooder is a picker of available brooders with their condition, and the creep zone is a picker of zones the cohort can actually reach; bedding quantity is a bounded stepper with its unit.
+
 ## Screens and panels
 
 - **Cohort list:** one row per newborn cohort - age in days, head count, body condition, bedding state, brooder coverage, creep access - with an exposure badge on the most at-risk row.
@@ -56,6 +58,8 @@ The forecast turns wet and cold, and you are the one who walks the barn at midni
 - **After commitment:** a journal line such as "Cold-wet night: 4 C, 18 mm rain. Cohort 3 wet bedding - 2 lost. Brooder covered cohort 4 - no loss." and the cohort row updating.
 - **Warnings:** a cold-wet night forecast with an unprotected cohort, wet bedding older than a day, and a cohort whose condition is falling - each with the cohort and the number.
 - **Never hide:** the losses, the protection actually counted, or the fact that a protection had no recorded effect.
+
+- **In-dialog receipt:** a bedding, brooder or creep task ends on a receipt inside the dialog - the cohort, the task, protection before -> after and the cost - with "Do another cohort" and "Done"; the Night pass stays the separate settled record.
 
 ## Progression and unlocks
 
@@ -83,6 +87,9 @@ The forecast turns wet and cold, and you are the one who walks the barn at midni
 - Reduced motion: the Night pass resolves as a static card; no animal distress animation.
 - Plain copy: "cohort" is explained as "a group of newborns of the same age", and "creep zone" as "a small sheltered area the young can reach but adults cannot".
 
+- The Young stock tab, cohort rows and task dialogs fit 360 px in one column with no horizontal overflow, and each cohort row's action buttons are 44 px targets.
+- Axe serious/critical clean with the bedding dialog open; the exposure badge's accessible name includes its word and the reason, and the bedding state is text plus icon, never colour alone.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows newborns are fragile, that wet and cold are dangerous, and that shelters help.
@@ -97,6 +104,9 @@ The forecast turns wet and cold, and you are the one who walks the barn at midni
 - **A protection is assumed to work** - prevention: the card shows assessed coverage and says "no effect recorded" when the engine reports none; recovery: the ledger compares protected and unprotected nights.
 - **Losses are read as bad luck** - prevention: each loss row names exposure and protection; recovery: the recap groups losses by cause.
 - **Trust risk:** coverage and risk percentages can look exact - prevention: they are labelled assessments with their inputs; unavailable assessments are stated.
+
+- **A bedding task disabled with no visible reason** - prevention: a cohort whose bedding is already dry stays listed with the last change day and the reason; recovery: the card offers the next due cohort.
+- **A missing brooder-coverage assessment read as full protection** - prevention: "not assessed" renders distinctly from 100% and the row says why; recovery: the Night pass reports what protection was actually counted.
 
 ## Emotional experience and pacing
 
@@ -128,6 +138,13 @@ The forecast turns wet and cold, and you are the one who walks the barn at midni
 - [ ] A creep zone with no recorded effect for a cohort says so instead of promising shelter.
 - [ ] The mortality ledger and recap explain each loss by exposure and protection.
 - [ ] Any assessment the engine does not publish shows an honest unavailable state.
+
+- [ ] A bedding, brooder or creep task ends in an in-dialog receipt with the cohort, the task, protection before -> after and the cost, separate from the Night pass.
+- [ ] Task dialogs preselect the cohort, list only brooders and reachable creep zones, and use a bounded unit-labelled bedding stepper.
+- [ ] A cohort whose bedding is already dry is a disabled row with its last change day and reason.
+- [ ] A missing coverage assessment reads "not assessed", distinct from 100%.
+- [ ] The Young stock tab at 360 px has no horizontal overflow, the bedding dialog is axe serious/critical clean, and bedding state is text plus icon.
+- [ ] A test names the behaviour: the bedding state is identical on every card and changes only through a recorded task.
 
 ## Core dependencies (out of scope)
 

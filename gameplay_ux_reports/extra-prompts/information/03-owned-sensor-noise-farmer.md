@@ -4,73 +4,77 @@
 
 ## Verdict
 
-Partially supported. The Info desk shows installed sensors, field coverage and a residual note, and the Water desk shows a sensor-confidence gauge, but there is no sensor shelf, no before/after noise band, no trace from a sensor to a changed advice, and no visible capital line.
+Partially supported. Installed sensors show a noise multiplier, coverage and expiry on the field card and in the Info desk, but there is no sensor shelf in the shop, no "noise now → noise owned" comparison, no traceable advice change and no sensor-capital line, and the buy form is a generic tool form with an optional field.
 
 ## What the prompt asks for
 
-- A sensor card that states coverage, price and the noise it removes, in the units the readings use.
-- An owned rack where bought sensors persist across days and saves.
-- A confidence band that visibly narrows once a sensor is owned.
-- Irrigation advice that shifts because of the reading, with the shift traceable to the sensor.
-- Sensor value counted as farm capital in the net asset line, not written off as an expense.
-- Honesty when a sensor cannot change the advice, instead of a cosmetic purchase.
-- Buy preview with price, cash after, capital effect and expected (not guaranteed) band; overlap and reserve warnings.
-- Accessibility: band as a labelled range, owned/available as text+icon, tabular money, unit-bearing readings, keyboard shelf, one tooltip for "noise multiplier".
+- A sensor shelf where each card states coverage, price and the noise it removes, in the units the readings use.
+- Bought sensors appear in an owned rack and persist across days and saves.
+- The reading confidence band visibly narrows once a sensor is owned.
+- Irrigation advice that consumes the reading shifts, and the shift is traceable to the sensor.
+- The sensor's value appears in the farm's net asset line instead of vanishing as an expense.
+- If the sensor cannot change the advice, the game says so honestly instead of pretending.
+- Buy dialog with price, cash after, capital effect and expected band narrowing before commitment, plus a receipt and a rack update.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Sensor card with coverage, price and noise | partial | partial | partial | Catalogue exists (`info-sensors.ts:34-95`) but is returned only inside `buy_sensor`/`get_sensors` output (`info-economy.ts:403`, `431-433`); no shelf renders it |
-| Owned rack that persists | partial | partial | no | "My sensors" table lists installed devices (`info-desk.tsx:469-537`); no rack, status light or empty slot |
-| Reading band visibly narrows | no | no | no | "Read bands" table shows value/band/status (`info-desk.tsx:399-453`, `sensor-plan.ts:282-330`), with no before/after width |
-| Advice shift traceable to the sensor | no | no | no | `get_advice` publishes `marketSensorMultiplier`, `errorBandBeforeSensor`, `errorBandAfterSensor` (`info-advice.ts:773-787`); nothing renders them |
-| Capital line at settlement | no | no | no | Sensor capital is in NAV (`scoring.ts:385-410`, `849`) but the Finance NAV breakdown has no sensor bucket (`finance-desk.tsx:255-283`, `773-800`) |
-| Honest "no effect on advice" | partial | no | no | Water desk copy says "Sensor advice is an estimate, not truth" (`water-desk.tsx:1134-1137`); no per-purchase honesty |
-| Buy preview with cost and band | partial | partial | no | Generic preview/confirm exists (`action-dialog.tsx:65`, `144-146`); it shows no capital or band effect |
-| Overlap / reserve warning | partial | partial | no | `DUPLICATE_SENSOR` is a rejection (`info-economy.ts:333-342`), not a pre-warning; no reserve check |
-| Reading age and source | no | no | no | `InstalledSensor` has `installedAt`/expiry (`info-state.ts:23-38`) but the table shows "not published" (`sensor-plan.ts:74-99`) |
-| Coverage map | partial | partial | no | Coverage matrix table field → kinds (`info-desk.tsx:538-578`); no spatial view |
+| Sensor shelf with coverage, price and noise | no | no | no | Shop equipment tab sells machinery only (`shop-dialog.tsx:225-431`) |
+| Owned rack with coverage and status | yes | partial | no | `info-desk.tsx:1427-1497`; `field-desk.tsx:1583-1651` |
+| Noise multiplier visible | partial | partial | no | Field sensor list `field-desk.tsx:1611-1615`; not in the Info rack table |
+| Band narrowing after ownership | no | no | no | No default-versus-owned comparison anywhere |
+| Irrigation advice traceable to the sensor | partial | partial | no | Advice exists; no "based on sensor" tag |
+| Sensor value in the net asset line | partial | partial | no | NAV includes sensor capital (`scoring.ts:385, 849`) but no line is shown |
+| Reading detail with source, band and age | partial | partial | partial | `info-desk.tsx:1354-1408`, `1601-1635` |
+| Buy preview (price, cash after, capital, band) | no | no | no | No `buy_sensor` case in `action-summary.ts:470-487` |
+| Unaffordable or already-owned sensor stays visible | partial | partial | no | The action's disabled reason only (`action-dialog.tsx:315-319`) |
+| Empty / unavailable state | partial | no | no | `info-desk.tsx:1430-1434` says "buy one from the Shop" |
 
-Legend: yes = a designed surface exists; partial = raw or partial data is shown; no = nothing in the frontend.
+Legend: yes = a designed surface exists; partial = raw or partial data is shown, or the path is incomplete; no = nothing in the frontend.
 
 ## Gaps
 
-- The sensor table's status, last-read and lifetime columns are structurally empty: `sensorRows` (`sensor-plan.ts:69-103`) looks for `status`, `lastRead` and `lifetimeDays`, none of which `InstalledSensor` carries (`info-state.ts:23-38`), so the player sees "not reported" and "not published" rows.
-- The Water desk gauge (`water-desk.tsx:1084-1138`) looks for a `confidence`/`accuracy` field, but installed sensors publish `noiseMultiplier`; the gauge will usually say "Confidence not reported".
-- No band visualisation: `readBands` (`sensor-plan.ts:282-330`) reads sibling low/high keys, not a noise multiplier, so owning a sensor can never visually narrow anything.
-- No advice trace: the before/after error band and the market sensor multiplier in the `get_advice` result (`info-advice.ts:773-787`) are lost in the raw inbox text (`journal-panel.tsx:281-359`).
-- The residual-NAV note is effectively dead: it requires `residualCents`/`navResidualCents` fields (`info-desk.tsx:246-264`, `532-537`) that installed sensors do not carry.
-- The buy flow is a generic specialist form reached from Info-desk quick actions (`info-desk.tsx:270-281`), with no shelf, no comparison and no "owned" filter.
-- The catalogue in `catalog/data/sensors/sensors.json` (three models, accuracy/noise pct) and the engine `SENSOR_CATALOG` (five models) are two sources; the UI sees neither directly.
-- No glossary entry for noise multiplier or confidence band (`glossary.ts:19-423`).
+- The Shop has no sensor shelf at all: the equipment tab renders dealer machinery (`shop-dialog.tsx:225-431`), while the Info desk's empty state tells the player to "Buy one from the Shop when a read needs to be tighter" (`info-desk.tsx:1430-1434`). A player follows the instruction and finds nothing.
+- `buy_sensor` is a generic "specialist" tool action (`action-catalog.ts:2657-2680`), not a catalog chore. Its `sensorId` is optional in the generated schema (no entry in `REQUIRED_TOOL_ARGS`, `registry.ts:462`), so Review can be pressed with no sensor; the server then returns `UNKNOWN_ID` (`info-economy.ts:286-295`).
+- The `sensorId` picker, when it has options, lists installed sensor records (`entity-options.ts:423-432`, alias `sensorId ← stationId/probeId` at `480`), not the purchasable `SENSOR_CATALOG`. Buying a sensor is chosen from things the player already owns.
+- The Info desk's "My sensors" table shows field, kind, status, last read and life left (`info-desk.tsx:1427-1497`) but drops `noiseMultiplier` and `coverageAcres`, both of which `sensorRows` already parses (`sensor-plan.ts:127-131`, `154-155`).
+- No comparison between the default band and the owned-sensor band. `get_advice` already returns `errorBandBeforeSensor` and `errorBandAfterSensor` for price topics (`info-advice.ts:772-785`), but nothing renders them as a comparison; they appear only as raw receipt rows if the player happens to buy a price read.
+- No irrigation-advice row tags the sensor that shaped it, and no before/after note exists. The Water desk has sensor confidence rows (`water-desk.tsx:463`; `water-plan.ts:848-897`) but no link between a sensor and a specific irrigation recommendation.
+- The sensor-capital line is not surfaced. NAV includes `sensorCapitalCents` (`scoring.ts:385, 849`), yet the Finance desk's NAV breakdown has no sensor bucket (`finance-desk.tsx:1297-1320`), and the Info desk's "Sensor residual in NAV" line reads record fields `residualCents`/`navResidualCents` (`info-desk.tsx:1176-1194`, `1499-1504`) that the observation never publishes, so it never renders.
+- The buy receipt is the generic receipt: raw `costCents` appears in preview rows (`outcome-banner.tsx:595-608`) and money lines only after commit (`action-dialog.tsx:924-934`); no capital-line before/after is shown.
+- Overlap is not prevented in the UI: a duplicate active sensor is refused by the engine (`info-economy.ts:336-357`) but the shelf never marks which field is already covered except through the separate coverage matrix (`info-desk.tsx:1505-1548`).
+- There is no glossary entry for "noise multiplier"; `glossary.ts` has no sensor terms at all.
 
 ## Proposed UX
 
-- **Sensor shelf** in the Shop's equipment tab or Info desk: physical cards per model with a coverage line ("covers 60 acres or one field"), a price tag, and a "noise now → noise owned" mini-band (e.g. 100% → 62%). Owned models show a text badge "owned" plus an icon and an "Install another" action.
-- **My sensor rack**: a compact row of installed devices with field binding, installed day, expiry day and a small status light; an empty slot says what would fill it ("No field sensor yet - a soil probe tightens moisture reads").
-- **Reading detail drawer**: the value with units, the source sensor, the confidence band drawn as a range with labelled ends, the age and one plain sentence: "Less noise means a narrower band, not a different truth."
-- **Irrigation advice row** on the field card: the recommendation with a "based on sensor reading" tag and, when the sensor changed the estimate, a small before/after note ("±1.2 → ±0.7 mm").
-- **Capital line**: a "Sensor capital" row in the Finance NAV breakdown beside the other assets, with a tooltip that it counts toward net worth, and a link back to the rack.
-- **Buy dialog**: price, cash after, capital line effect, and the expected band change labelled as expected; warnings for overlapping coverage and for dipping below the season reserve.
-- **Progressive disclosure:** the shelf shows three models; the rack collapses to a count when empty; the reading drawer is one layer below the field card.
-- **Empty state:** "No sensors owned. The shed has five models - buying one narrows the readings it covers." **Unavailable state:** "This sensor's effect on advice is not published. The reading is still shown with its band."
+- **Sensor shelf in the Shop's Equipment tab** (or the Info desk's Sources tab, one place only): three to five sensor cards, each with a small coverage line ("covers 1 field · 160 ac" or "farm-wide"), a price tag, a "noise now ×0.8 → ×0.5 owned" band, and a one-line "what this makes sharper: soil moisture, irrigation timing". Owned models show an "owned" badge and the field they cover.
+- **Owned rack** in the Info desk Sources tab: one row per installed sensor with field name, kind, status light, last read, noise multiplier, coverage acres, days left and a "replace" verb when expired. An empty rack slot says what would fill it.
+- **Buy dialog:** sensor select grouped by owned/available (each option: name, coverage, price, noise band), quantity fixed at one, field picker defaulting to fields with no owned coverage. Above Review, a deal block: "Price $1,200.00 · Cash after $3,800.00 · Sensor capital $1,200 → $2,400 · Expected band ×0.8 → ×0.5 (expected, not guaranteed)". The preview dry run keeps the receipt; the receipt repeats price, cash after and the capital change, with "View the rack".
+- **Reading detail drawer:** value with unit, source sensor name, confidence band with labelled ends, age, and the plain line "Less noise means a narrower band, not a different truth."
+- **Irrigation advice row** on the field card: the recommendation with a "based on soil-moisture sensor" tag and a "band was ±0.6, now ±0.3" note when the sensor changed it; if the advice did not move, an honest "advice unchanged - the sensor narrowed the band but not the call" line.
+- **Capital line:** "Sensor capital: $1,200" beside the NAV asset buckets in the Finance desk, with a tooltip "counts toward net worth; a device is worth at most what you paid", and a link back to the rack.
+- **Primary flow:** open the shed → compare two sensors → buy in the action dialog → read the first tightened measurement on the field card → act on or ignore the irrigation advice → check the capital line at settlement.
+- **Empty state:** "No sensors owned. The shed has three models - buying one narrows the readings it covers." **Unavailable state:** "This sensor's effect on advice is not published. The reading is still shown with its band."
 
 ## Data and server needs
 
-- Project the sensor catalogue (id, name, costCents, coverageAcres, lifetimeDays, noiseMultiplier, installOwnerHours) onto the desk; today it is only in `buy_sensor`/`get_sensors` output (`info-economy.ts:403`, `431-433`).
-- Publish per-sensor installed day, expiry day and effective noise so the rack and the table show real values instead of "not published".
-- Carry the advice result's `marketSensorMultiplier`, `errorBandBeforeSensor` and `errorBandAfterSensor` into the advice view model (`info-advice.ts:773-787`).
-- Add a labelled `sensorCapital` NAV bucket, or a `navResidualCents` on sensor records, so the Finance desk can itemise it (`scoring.ts:849`).
-- No new Elysia route is needed if the `information` and `finance` projections grow.
+- Project the sensor catalogue (id, label, coverage acres, price, noise multiplier, lifetime) into the desk or shop view; today only `SENSOR_CATALOG` exists engine-side (`info-sensors.ts`) and `get_sensors` returns it, but no frontend slice carries it.
+- Publish a per-field noise multiplier and the default band beside the owned band, or reuse `errorBandBeforeSensor`/`errorBandAfterSensor` from `get_advice` on the field card (`info-advice.ts:772-785`).
+- Project sensor capital as its own NAV bucket, or add `residualCents` to sensor records so `info-desk.tsx:1499-1504` can render.
+- Give `buy_sensor` a required `sensorId` with catalog-backed options, and mark the field picker's covered fields.
+- If irrigation advice is to name its sensor, the engine must tag the advice row with the sensor id it consumed (`sensor-irrigation.ts`).
+- No new Elysia route is strictly needed if `desks.information` and the shop projection grow.
 
 ## Accessibility
 
 - The noise band is a range with labelled ends, not a glow; screen readers get "value, low, high, unit".
-- Owned versus available uses a text badge plus an icon, never colour alone.
+- Owned versus available is a text badge plus an icon, never colour alone.
 - Money is tabular and grouped ("$1,200.00"); reading units are always shown and never mixed.
-- Reduced motion: the band animates open or closed only when the setting allows, otherwise it snaps.
-- The shelf and rack are keyboard navigable with visible focus on each card; "noise multiplier" is explained once in a tooltip.
+- Reduced motion: the band snaps open or closed unless the setting allows a transition.
+- The shelf and rack are keyboard navigable with focus visible on each card; the rack is reachable by arrow keys.
+- "Noise multiplier" is explained once as "how much the reading wobbles around the true value".
+- At 360 px the sensor card and buy dialog stack in one column; Buy and Compare are 44 px targets; axe must be clean with the dialog open.
 
 ## Player mental model and learnability
 
@@ -82,10 +86,12 @@ Legend: yes = a designed surface exists; partial = raw or partial data is shown;
 
 ## Usability risks
 
-- **A purchase looks cosmetic because the advice did not move** - prevention: the advice row marks when it uses the sensor and the drawer shows the band change; recovery: an honest "advice unchanged" note with a report option.
-- **The sensor is treated as a pure expense** - prevention: the buy dialog previews the capital line; recovery: the balance sheet shows the sensor value with a link back to the rack.
-- **An old reading is trusted as live** - prevention: age on every reading, stale ones get a warning chip; recovery: one click requests a fresh read.
+- **A purchase looks cosmetic because the advice did not move** - prevention: the advice row marks when it is using the sensor, and the drawer shows the band change; recovery: an honest "advice unchanged" note with a report option.
+- **The sensor is treated as a pure expense** - prevention: the buy dialog previews the capital line; recovery: the Finance desk shows the sensor value with a link back to the rack.
+- **An old reading is trusted as live** - prevention: age on every reading and a warning chip for stale ones; recovery: one click requests a fresh read.
 - **Trust risk: a narrow band is read as certainty** - prevention: the band always shows its width and the word "estimate"; recovery: the detail compares it with a scout reading.
+- **A sensor is disabled for purchase with no reason** - prevention: an unaffordable or already-owned sensor stays on the shelf with the shortfall or "owned - covers field 2"; recovery: the dialog offers the owned sensor or a different field.
+- **A missing noise value is read as zero noise** - prevention: an unpublished band shows "band not published", not 0 or a flat line; recovery: the drawer explains what is unknown and links to a scout reading.
 
 ## Emotional experience and pacing
 
@@ -115,26 +121,15 @@ Legend: yes = a designed surface exists; partial = raw or partial data is shown;
 - [ ] An owned sensor's narrower band is visible on the field card and the rack.
 - [ ] The purchase appears in the capital line at settlement, not as a pure loss.
 - [ ] If the sensor does not change the advice, the game says so instead of implying it did.
+- [ ] No sensor id, field id or raw tool name appears in the shop, rack or receipt; sensors are picked by name and coverage.
+- [ ] The price is unit-labelled and the noise band is display-only; the buy preview shows price, cash after and capital effect before commitment.
+- [ ] The receipt repeats the settled price and the capital-line change, and the rack shows the sensor afterwards.
+- [ ] An unaffordable or overlapping sensor is visible with its reason rather than silently missing.
+- [ ] At 360 px the shelf and dialog have no horizontal overflow, targets are 44 px, and axe is clean with the dialog open.
 
 ## Core dependencies (out of scope)
 
-- The noise multiplier, sensor catalogue, irrigation advice and capital valuation are engine-owned; the UI displays them and never recomputes a reading.
-- Whether a tightened reading reaches a forecast or advice is an engine wiring question; the UI reports what changed and never simulates a change.
-- Installing a sensor is charged as owner hours inside `buy_sensor` (`info-economy.ts:363-383`); a worker-assigned install work order does not exist yet.
+- The noise multiplier, the sensor catalogue, the irrigation advice and the capital valuation are engine-owned; the UI displays them and never recomputes a reading.
+- Whether a sensor's tightened reading reaches a forecast or an advice is an engine wiring question; the UI reports what changed and never simulates a change.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
-- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
-- **Still open:**
-  - The sensor table's status, last-read and lifetime columns are structurally empty: `sensorRows` (`sensor-plan.ts:69-103`) looks for `status`, `lastRead` and `lifetimeDays`, none of which `InstalledSensor` carries (`info-state.ts:23-38`), so the player sees "not reported" and "not published" rows.
-  - The Water desk gauge (`water-desk.tsx:1084-1138`) looks for a `confidence`/`accuracy` field, but installed sensors publish `noiseMultiplier`; the gauge will usually say "Confidence not reported".
-  - No band visualisation: `readBands` (`sensor-plan.ts:282-330`) reads sibling low/high keys, not a noise multiplier, so owning a sensor can never visually narrow anything.
-  - No advice trace: the before/after error band and the market sensor multiplier in the `get_advice` result (`info-advice.ts:773-787`) are lost in the raw inbox text (`journal-panel.tsx:281-359`).
-  - The residual-NAV note is effectively dead: it requires `residualCents`/`navResidualCents` fields (`info-desk.tsx:246-264`, `532-537`) that installed sensors do not carry.
-  - The buy flow is a generic specialist form reached from Info-desk quick actions (`info-desk.tsx:270-281`), with no shelf, no comparison and no "owned" filter.
-  - The catalogue in `catalog/data/sensors/sensors.json` (three models, accuracy/noise pct) and the engine `SENSOR_CATALOG` (five models) are two sources; the UI sees neither directly.
-  - No glossary entry for noise multiplier or confidence band (`glossary.ts:19-423`).
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.
+- Sensor records' residual value and the per-field default band must be published by the engine before the capital line and the before/after band can be honest.

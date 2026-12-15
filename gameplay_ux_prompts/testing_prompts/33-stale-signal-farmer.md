@@ -38,6 +38,9 @@ You are the farmer with a tip sheet, trying to squeeze certainty out of advice -
 | Buy a sensor tier | Sensor shop | Tier | Noise falls with diminishing returns, never to zero |
 | Inspect a signal | Signal card | - | Value, band, age and source |
 | Compare with market | Sale dialog | Lot | Advice price and market price side by side |
+| Set the sale quantity | Sale dialog | Lot picker, quantity (1 to the lot's units, whole units, default the lot) | The capped price and total update live |
+| Pick a signal | Advice inbox | Signal card (crop, direction, age, source) | Stale signals stay listed, disabled, with their age and the freshness window |
+| Buy a sensor tier | Sensor shop | Tier (with the marginal noise reduction and the new band shown) | The band after purchase is previewed, never below the floor |
 
 ## Screens and panels
 
@@ -54,6 +57,8 @@ You are the farmer with a tip sheet, trying to squeeze certainty out of advice -
 - **After commitment:** the settled price with the cap line still visible, and a journal entry naming the signal used.
 - **Warnings:** "This signal goes stale tomorrow"; "You already own every sensor tier - the band will not narrow further".
 - **Never hide:** the cap, the band, the age, or the fact that a price was advice-led rather than market-led.
+- **Deal visible before commitment:** the sale dialog shows units, advice value with band, the cap, the price that will actually settle and the market price in one block before Sell; each number is unit-labelled and the advice value is marked "estimate", while a missing band says "Band unavailable".
+- **In-dialog receipt:** the sale ends in a receipt with the settled price, the cap line still visible and the signal used; a stale refusal ends in a card that names the reference, why it failed and the nearest fresh signal.
 
 ## Progression and unlocks
 
@@ -80,6 +85,8 @@ Haul and delivery are work orders; the signal card shows which source produced t
 - The band history strip exposes each range as a keyboard-readable list item.
 - Reduced motion: no sweeping line across the band; the ranges are static.
 - "Basis points" is explained in a tooltip as "hundredths of a percent".
+- The sale dialog and band history strip fit 360 px without horizontal overflow - the band bar keeps its numeric range text under it - and every chip and stepper is a 44 px target.
+- The sale dialog is keyboard-complete: quantity with arrow steppers, Enter confirms the review, Escape cancels and returns focus to the advice card; the band is in the quantity field's accessible description so a screen reader hears the range with the number.
 
 ## Player mental model and learnability
 
@@ -95,6 +102,8 @@ Haul and delivery are work orders; the signal card shows which source produced t
 - **A stale signal looks fresh** - prevention: age in days and a stale chip at the freshness edge; recovery: refresh from the inbox.
 - **Sensors are bought expecting certainty** - prevention: marginal reduction and the floor note appear before purchase; recovery: the band history shows no convergence.
 - **A suspiciously narrow band is trusted** - prevention: the history strip and a "no exact value" note; recovery: report the band as a finding.
+- **The cap is read as the guaranteed price** - prevention: the cap line says "at most" and the settled price is shown after; recovery: the receipt keeps the cap beside the settled value.
+- **A stale signal is disabled with no reason** - prevention: the option stays listed with its age and the freshness window in the label; recovery: the nearest fresh signal is offered inline.
 
 ## Emotional experience and pacing
 
@@ -126,6 +135,11 @@ Haul and delivery are work orders; the signal card shows which source produced t
 - [ ] The band is derived from published parameters and never from the hidden draw.
 - [ ] The band history visibly never converges to the concealed value.
 - [ ] A recovered exact value is flagged as a finding.
+- [ ] Lots and signals are pickers with human labels; no tool name, signal id or JSON appears on the signal card or sale dialog, and the signal reference is secondary text.
+- [ ] The sale quantity is bounded by the lot, unit-labelled, and defaulted; the band and cap carry the same unit as the price, and the advice value is marked as an estimate.
+- [ ] The sale dialog shows the cap and the settling price before Sell, and the sale ends in a receipt with the cap line retained.
+- [ ] The dialog and band strip render at 360 px without horizontal overflow, pass axe with no serious or critical violations, and Escape returns focus to the advice card.
+- [ ] A test names the behaviour: an advice-led sale never settles above the cap.
 
 ## Core dependencies (out of scope)
 

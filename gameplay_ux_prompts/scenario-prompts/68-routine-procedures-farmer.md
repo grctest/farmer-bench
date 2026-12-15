@@ -40,6 +40,8 @@ You are the stockperson whose hands are steady and whose records are clean. The 
 | Handle a complication | Animals desk > Follow-up | Record | Treatment, withdrawal, extra cost and the recovery path |
 | Call the vet | Animals desk > Vet | Herd, reason | A paid visit with a report and shared treatment records |
 | Sell an animal | Animals desk > Sell | Herd, head, buyer | A sale that respects welfare and withdrawal gates with a price preview |
+| Choose the operator | Procedure dialog > Operator | Herd, worker | A searchable worker picker grouped Available / Off shift / Uncertified; each row names skill, specialty and certification, and a disabled worker carries its reason |
+| Set the head count | Procedure dialog > Head | Herd, head | A bounded whole-number stepper (1 to the herd's head, default the due head) with the per-head cost and the running total shown |
 
 ## Screens and panels
 
@@ -58,6 +60,8 @@ You are the stockperson whose hands are steady and whose records are clean. The 
 - **After commitment:** cash posts, the procedure record is created within its cap, welfare updates, and a complication appears as a follow-up rather than a hidden penalty.
 - **Warnings:** under-skilled operator, missing certification, species mismatch, procedure cap reached, open withdrawal, and a complication that needs the vet.
 - **Never hide:** that a complication is a chance rather than a certainty, that records are capped, the withdrawal length, or why a sale is blocked.
+- **In-dialog receipt:** after confirm the procedure dialog stays on a receipt with the seal, head treated, per-head and total cost, the welfare change, the withdrawal end day and any complication with its follow-up date - dismissed by the player, never replaced by a toast.
+- **Deal on one screen:** the review stage restates head, operator, cost, complication estimate, withdrawal and welfare effect together, so Back returns to the same herd and selection instead of restarting.
 
 ## Progression and unlocks
 
@@ -88,6 +92,8 @@ You are the stockperson whose hands are steady and whose records are clean. The 
 - The welfare trend has a text summary and a table toggle.
 - Reduced motion removes the record pop; the settled values remain. Sound is opt-in.
 - 8th-grade copy; "castration", "withdrawal" and "welfare index" are explained on first use, plainly and without euphemism.
+- At 360 px the procedure dialog is a bottom sheet with a sticky confirm bar and no horizontal overflow; the head stepper and operator rows keep 44 px targets.
+- Axe reports no serious or critical violations with the procedure dialog open, and every control's accessible name matches its visible label (operator, head, procedure).
 
 ## Player mental model and learnability
 
@@ -103,6 +109,8 @@ You are the stockperson whose hands are steady and whose records are clean. The 
 - **A complication is missed** - prevention: the follow-up card appears in the inbox and on the herd card with a countdown; recovery: treat or call the vet.
 - **A procedure is confused with a treatment** - prevention: the care card separates "routine" from "health" and explains each; recovery: the vet card handles the illness.
 - **The complication chance is read as a promise of safety** - prevention: label it an estimate and show the aftercare; recovery: the follow-up is already visible.
+- **A procedure is disabled with no visible reason** - prevention: each unavailable procedure row names the failing gate (species, certification, record cap) on its face; recovery: the row links to the training path, species list or cap explanation.
+- **An unpublished welfare driver reads as zero** - prevention: a driver the engine does not publish shows "not published", not 0; recovery: the welfare report lists exactly what is published and what moves it.
 
 ## Emotional experience and pacing
 
@@ -136,6 +144,11 @@ You are the stockperson whose hands are steady and whose records are clean. The 
 - [ ] Withdrawal blocks the sale and links to the countdown.
 - [ ] The welfare report shows its drivers and the procedures that move them.
 - [ ] Any value the engine does not publish - an exact complication outcome, a future welfare index - shows an honest unavailable state.
+- [ ] No raw tool name, JSON or herd/worker id appears on the procedure dialog; the operator is chosen from a labelled picker.
+- [ ] Head count is a bounded whole number (1 to herd head), unit-labelled, defaulted to the due head, and the total cost updates from it.
+- [ ] The complication chance is labelled an estimate, and an unpublished welfare driver reads "not published", never 0.
+- [ ] The review stage shows head, operator, cost, risk, withdrawal and welfare together before confirm, and the confirm ends in an in-dialog receipt.
+- [ ] At 360 px the dialog has no horizontal overflow and 44 px targets, axe has no serious/critical violations, and Escape closes with focus returned to the herd card.
 
 ## Core dependencies (out of scope)
 

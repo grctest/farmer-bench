@@ -3,11 +3,8 @@
 import { randomUUID } from 'node:crypto';
 import { absoluteRunDay } from '../core/calendar.ts';
 import {
-  CANONICAL_VERSION,
   canonicalHash,
-  canonicalStringify,
   isCacheVerificationEnabled,
-  sha256HexUtf8,
 } from '../core/canonical.ts';
 import {
   appendHarnessFault,
@@ -63,6 +60,7 @@ import {
 import {
   availableToolsForState,
   findTool,
+  isAgentAdmitted,
   toolAcceptsDryRun,
 } from '../tools/registry.ts';
 import {
@@ -391,6 +389,19 @@ export function isFailedEnvelope<TData>(
   return envelope.ok === false;
 }
 
+/** Refuses a stored run whose recorded catalog hash no longer matches the loaded catalog.
+ *
+ * Replay/resume rebuilds a session straight from persisted run state and never
+ * passes through restoreRun, so the catalog pin is enforced here as well.
+ */
+function assertCatalogHashMatches(run: FarmRun): void {
+  const recorded: string | undefined = run.catalogHash;
+  if (recorded === undefined || recorded === run.catalog.hash) return;
+  throw new TypeError(
+    `run catalog hash ${recorded} does not match loaded catalog ${run.catalog.hash}: replay/resume requires the catalog the run was created with`,
+  );
+}
+
 /** Initializes session from the supplied inputs, applying required defaults. */
 export function createSession(
   run: FarmRun,
@@ -399,6 +410,7 @@ export function createSession(
   options: SessionOptions = {},
 ): ToolSession {
   assertRegisteredToolsInstalled('session boot');
+  assertCatalogHashMatches(run);
   assertNoCatalogReferences(run.state, run.catalog);
   const marketRhythmEnabledBy: MarketRhythmEnabledBy =
     run.state.extendedSystems?.marketRhythm === undefined
@@ -648,14 +660,12 @@ export function sessionOperatorTelemetry(
 }
 
 /**
- * Whole-state digest for an envelope. Uses the uncached stringifier so an
- * in-place nested mutation can never reuse a stale subtree encoding; the digest
- * stays byte-identical to `stateHash`.
+ * Whole-state digest for an envelope. Delegates to the uncached
+ * `canonicalHash` so an in-place nested mutation can never reuse a stale
+ * subtree encoding; the digest is byte-identical to `stateHash`.
  */
 function envelopeStateHash(state: FarmState): string {
-  return sha256HexUtf8(
-    `farmbench-canonical-json-v${CANONICAL_VERSION}\0${canonicalStringify(state)}`,
-  );
+  return canonicalHash(state);
 }
 
 /** Returns the cached snapshot, recomputing only when the run state changed. */
@@ -1131,7 +1141,9 @@ export function invokeToolCore(
   }
   const failureKey = `${name}:${canonicalHash({ args: canonicalFailureArgs })}`;
   const tool = findTool(name);
-  if (tool === undefined) {
+  // One admission authority: a placeholder or non-agent-safe tool is treated
+  // as unknown even when its name is guessed, matching the prompt/export view.
+  if (tool === undefined || !isAgentAdmitted(tool)) {
     const current = session.failureCounts.get(failureKey) ?? 0;
     if (current >= 2) {
       session.lockedCalls.add(failureKey);
@@ -1268,7 +1280,7 @@ export function invokeToolCore(
   }
 
   const terminalReason = bankruptcyReason(session.run.state);
-  if (terminalReason !== null && isTerminatedCallBlocked(name)) {
+  if (terminalReason !== null && isTerminatedCallBlocked(tool)) {
     const result = rejectedToolEnvelope(
       session,
       'BANKRUPT',
@@ -1527,6 +1539,7 @@ export function invokeToolCore(
     ),
     seed: session.run.seed,
     includeYesterday: shouldIncludeYesterday(session),
+    systemNames: session.expectedSystems,
     gridWorld: session.gridWorld,
     rollupCache: session.gridWorld.rollupCache,
     ...(session.persistence === undefined
@@ -1602,6 +1615,11 @@ export function invokeToolCore(
   if (!isReadOnlyTool(tool) || nextState !== session.run.state) {
     try {
       assertStateInvariants(nextState);
+      // The hub validates shape, not provenance: a handler can return state that
+      // is structurally valid yet still aliases catalog objects (by identity or
+      // shallow copy). Reject it here so the session never commits catalog
+      // identity; the facade detaches only at phase boundaries.
+      assertNoCatalogReferences(nextState, session.run.catalog);
     } catch (error) {
       const rejected = rejectedToolEnvelope(
         session,
@@ -1694,10 +1712,14 @@ export function invokeToolCore(
   return final;
 }
 
-/** Lists tools enabled for the session's current phase, or none after bankruptcy. */
+/** Lists tools enabled for the session's current phase, or only terminal-safe tools after bankruptcy. */
 export function availableTools(session: ToolSession): readonly string[] {
   if (isBankrupt(session.run.state)) {
-    return [];
+    // Keep read-only tools and `reflect` discoverable so the agent can inspect
+    // the terminal state and close the run out; mutations stay blocked.
+    return availableToolsForSession(session)
+      .filter((tool) => !isTerminatedCallBlocked(tool))
+      .map((tool) => tool.name);
   }
   const phase = sessionPhase(session);
   const verify = isCacheVerificationEnabled();

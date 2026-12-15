@@ -41,6 +41,9 @@ You cut hay and then live with the sky for three days. The windrow is drying in 
 | Store or open a lot | Storage card | Lot | Feed budget and spoilage change |
 | Read combustion risk | Storage card | Lot | Risk band and the cap on loss |
 | Review the season | Season recap | - | Feed, cash and loss by bale timing |
+| Confirm a bale | Bale dialog > Review | Windrow picker, storage-lot picker (free capacity), acknowledgement | Mints the lot with provenance, or refuses wet hay with the threshold |
+
+- Bale controls: the windrow and the storage lot are pickers showing moisture and free capacity, the moisture is read-only with its unit and reading age, and the lot defaults to the first lot with room.
 
 ## Screens and panels
 
@@ -57,6 +60,8 @@ You cut hay and then live with the sky for three days. The windrow is drying in 
 - **After commitment:** the lot with provenance and moisture; nightly spoilage lines; a combustion event with its capped loss.
 - **Warnings:** rain during curing, moisture near the bale threshold, storage nearly full, a lot heating.
 - **Never hide:** that moisture is derived from weather and changes overnight, that storage has a capacity, or that combustion loss is capped.
+- **In-dialog receipt:** a bale ends with a receipt in the dialog - lot, moisture, provenance stamp and storage slot - or a refusal stage with the threshold and the next check; the hay storage card updates behind it.
+- **Deal visible before commitment:** Review shows moisture against the safe threshold, free capacity and the expected loss if refused, each labelled estimate or settled.
 
 ## Progression and unlocks
 
@@ -84,6 +89,8 @@ You cut hay and then live with the sky for three days. The windrow is drying in 
 - Combustion risk is icon, text and number; the storage list works without the barn illustration.
 - Reduced motion: the moisture value steps to its new number instead of animating a gauge.
 - Plain copy: "curing", "windrow", "provenance" and "combustion" are explained on first use.
+- At 360 px the bale dialog stacks the moisture line, threshold and capacity above a sticky footer with no horizontal overflow; its controls are 44 px.
+- Axe reports no serious or critical violations with the bale dialog open; the moisture value's name includes its unit and the threshold, matching the visible text.
 
 ## Player mental model and learnability
 
@@ -99,6 +106,8 @@ You cut hay and then live with the sky for three days. The windrow is drying in 
 - **Wet hay is baled to save time** - prevention: the refusal states the threshold and the expected loss; recovery: the windrow keeps curing.
 - **Storage overflow is discovered at bale time** - prevention: free capacity is on the bale dialog; recovery: free a lot or sell.
 - **A lot's moisture label is assumed editable** - prevention: provenance is shown as recorded at bale time; recovery: the receipt is the truth.
+- **The bale button is enabled for hay just over the threshold** - prevention: it reads "Bale - will be refused" with the threshold gap; recovery: the wait-for-cure option and the trend.
+- **Free capacity is read as total capacity** - prevention: the dialog labels "free 120 of 400 bales" next to the lot; recovery: the storage card lists lots with quantities.
 
 ## Emotional experience and pacing
 
@@ -129,6 +138,11 @@ You cut hay and then live with the sky for three days. The windrow is drying in 
 - [ ] Storage capacity and lot provenance are shown in the bale dialog.
 - [ ] Spoilage and combustion are attributed to a lot and its moisture.
 - [ ] A moisture label cannot be forged or overwritten.
+- [ ] No raw windrow or lot id appears; both are pickers showing moisture and free capacity.
+- [ ] Moisture is unit-labelled and read-only, with the reading's age and the threshold line beside it.
+- [ ] The bale dialog previews capacity and expected loss, and ends in an in-dialog mint receipt or refusal.
+- [ ] A refused bale keeps the windrow curing and names the next check; provenance cannot be edited.
+- [ ] A test names the wet-hay refusal and asserts no lot is minted.
 
 ## Core dependencies (out of scope)
 

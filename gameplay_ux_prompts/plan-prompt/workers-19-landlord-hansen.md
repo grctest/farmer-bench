@@ -38,6 +38,7 @@ Hansen is not an abstract landlord key: he is the named person behind forty acre
 | Renew | Lease card → Renew | term | Lease extended and deadlines reset |
 | View conservation terms | Lease card → Restrictions | none | Plain-language terms and clawback risk |
 | Pay rent | Rent ledger | amount | Rent obligation settled once |
+| Choose a renewal term | Renew | term length from the allowed list | The next deadline and rent are shown before signing |
 
 ## Screens and panels
 
@@ -54,6 +55,8 @@ Hansen is not an abstract landlord key: he is the named person behind forty acre
 - **Warnings:** "Renewal notice is due in 5 days." "A conservation breach can trigger a clawback."
 - **After commitment:** a signed lease, a rent obligation and a calendar entry.
 - Deadlines never silently pass; a missed one is recorded with its consequence.
+- **The deal, visible before commitment:** the renewal preview restates term, rent, restrictions and the next act-by date before the signature.
+- **In-dialog receipt:** a signed renewal or paid rent line stays in the card with the amount and date and a link to the ledger, never only a toast.
 
 ## Progression and unlocks
 
@@ -83,6 +86,8 @@ Hansen is not an abstract landlord key: he is the named person behind forty acre
 - Currency formatting consistent across the ledger and the card.
 - Reduced motion disables the negotiation meter animation.
 - Focus is trapped in the signing dialog and destructive actions are separated.
+- The lease card, comparison table and renew action are keyboard-complete, the card stacks at 360 px with no horizontal overflow, and Renew and Pay rent keep 44 px targets.
+- Axe is clean of serious/critical violations in the signing dialog, and the act-by date's accessible name states the date and the days left as visible text does.
 
 ## Player mental model and learnability
 
@@ -97,6 +102,8 @@ Hansen is not an abstract landlord key: he is the named person behind forty acre
 - **Missing the renewal notice** - prevention: the Renewals calendar shows the act-by date with a countdown and an alert; recovery: Request new offer explains that the window closed and what a late offer may cost.
 - **Signing without seeing the conservation restriction** - prevention: Restrictions sits on the lease card beside the terms with the clawback in dollars; recovery: a signed lease keeps the clause visible and offers a payment plan.
 - **Treating a negotiation as a guaranteed win** - prevention: each round shows standing and rounds remaining; recovery: a failed negotiation keeps the old terms and explains why.
+- **Renewing without seeing the next act-by date** - prevention: the renew dialog shows the new deadline before the signature; recovery: the calendar keeps both the old and new dates until the lease posts.
+- **A rent line counted twice** - prevention: the ledger marks a payment settled once with its date; recovery: a repeated attempt is refused with the original receipt shown.
 
 ## Emotional experience and pacing
 
@@ -125,6 +132,11 @@ Hansen is not an abstract landlord key: he is the named person behind forty acre
 - [ ] Conservation restrictions and clawback risk are explained before signing.
 - [ ] Rent posts once and appears in the farm's finances.
 - [ ] A missed deadline has a visible consequence and a recovery path.
+- [ ] No raw tool name, JSON or lessor id appears on the lease card; it reads "Hansen, named lessor" and links the field to the lease.
+- [ ] Renewal term and rent fields are bounded with defaults, and the comparison table labels every figure as an estimate or a settled term.
+- [ ] The renewal preview shows rent, restrictions and the next act-by date, and signing or paying ends in an in-dialog receipt linked to the ledger.
+- [ ] A rent payment settles once; a repeat attempt shows the original receipt and is refused.
+- [ ] At 360 px the card and comparison stack without horizontal overflow, axe is clean of serious/critical violations, and a test names the act-by alert.
 
 ## Core dependencies (out of scope)
 

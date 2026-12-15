@@ -1,111 +1,120 @@
-# Contract and derivatives marketing - gameplay UX analysis
+# Contract and derivatives marketer - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/scenario-prompts/35-contract-derivatives-marketer-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Market desk already shows season price position, store-or-sell carry, futures and option positions with margin cover, buyer standing, fee bands, marketing signals and settlement previews, and sign/roll/hedge actions exist; but there is no offer board, no contract book that separates futures, basis and fees or committed versus held units, no option chain, no collections tray and no season reconciliation.
+Partially supported. The Market desk has a real contract book with contracts, receivables and negotiation tabs plus fee bands and default markers, but the option chain, the marketing plan sheet with forecast calibration, the Book header and the roll/cancel/force-majeure verbs are absent.
 
 ## What the prompt asks for
 
-- Know the board: cash bids, contract offers, pricing variants, report days, buyer standing, open contracts and option positions at a glance.
-- Lock price on purpose: sign forward, deferred-pay, HTA, basis or minimum-price contracts with engine-priced terms, a delivery slot and committed units.
-- Live with the book: roll or cancel with the fee shown, keep status and notices, and claim force majeure only with evidence.
-- Collect what you are owed: deferred-pay receivables, buyer defaults with haircut or delayed collection, appeals with evidence, and Night collection.
-- Hedge only what you hold: options with catalog strikes and premiums, margin and engine marks, exercise or expiry, tied to physical grain.
-- Plan and forecast: a revisable marketing plan and forecasts whose calibration is visible, never silently becoming prices.
-- Know if the edge paid: a season reconciliation of locked prices, shortfalls, defaults, roll fees and hedge results.
+- **Know the board:** cash bids, contract offers, pricing variants, report days, buyer standing, open contracts and option positions at a glance.
+- **Lock price on purpose:** forward, deferred-pay, HTA, basis and minimum-price contracts with engine-priced terms, a delivery slot and committed units.
+- **Live with the book:** roll or cancel with the fee shown, keep status and notices, claim force majeure only with evidence.
+- **Collect what you are owed:** deferred-pay receivables, defaults with haircut or delayed collection, appeals with evidence, Night collection.
+- **Hedge only what you hold:** options with catalog strikes and premiums, margin and engine marks, exercise or expiry, tied to physical grain.
+- **Plan and forecast:** a revisable marketing plan and price forecasts whose calibration is visible - never forecasts silently becoming prices.
+- **Know if the edge paid:** a season reconciliation of locked prices, shortfalls, defaults, roll fees and hedge results.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Book header: priced/unpriced units, contracts, margin, receivables, standing, next delivery/report | partial | partial | partial | `market-depth.tsx:459-611` marketing signals; `:252-395` buyer board; `:640-758` positions; no priced/unpriced or receivables totals |
-| Offer board by buyer and variant with price/basis/floor, fees, slot, capacity | no | partial | partial | No offers surface; `sign_marketing_contract` takes a free `contract_id` (`action-catalog.ts:550-556`); fee bands only `market-depth.tsx:340-357` |
-| Contract book: variant, price/basis/floor, slot, status, fees, shortfall risk, verbs | partial | partial | partial | Generic market records (`market-desk.tsx:741-790`); `:797-826` record fields and live status; quick actions `:828-851`; no shortfall or committed-versus-held |
-| Option chain with strikes, premiums, expiry | partial | partial | partial | Open options listed with premium, mark and status (`market-depth.tsx:713-754`); `open-option` action exists (`action-catalog.ts:617-623`); no chain |
-| Plan sheet with revisions and forecast calibration | partial | partial | partial | Plan status, targets and forecasts with per-forecast error (`market-depth.tsx:459-530`); no revision history; calibration metrics exist engine-side (`marketing-plan.ts:437-465`) |
-| Collections tray: receivables, default haircut, appeal, standing | partial | partial | partial | Default markers, blacklisted buyers and appeal evidence readiness (`market-depth.tsx:531-570`); no receivable due dates or tray |
-| Sign, price HTA, roll or cancel with a fee preview | partial | yes | partial | `sign-contract` (`action-catalog.ts:550-556`), `contract-options` roll (`:775-781`); HTA pricing and cancellation are engine paths (`marketing-contracts.ts:725`, `:1574-1640`) with no guided verb |
-| Hedge with margin, worst case and a linked physical lot | partial | partial | partial | `PositionBook` margin cover and call risk (`market-depth.tsx:640-758`); `FuturesPositionView.marginCents` (`protocol.ts:672-690`); no worst case or lot link |
-| Delivery and settlement receipt, settled or estimate | yes | yes | partial | `grain-sale-wizard.tsx:40-120`; `SettlementTicketBoard` (`market-depth.tsx:397-457`); delivery queue `settlement-desk.tsx:362-459` |
-| Report-day step with before/after and buyer standing | partial | partial | partial | `MarketEventBoard` (`market-depth.tsx:762-821`); `buyerStanding` in `market-depth.tsx:252-316`; no report-day calendar |
-| Season reconciliation of locked prices, shortfalls, defaults, fees and hedges | no | no | no | No marketing reconciliation; `season-recap.ts:139-163` is generic money plus score |
+| Book header (priced/unpriced, margin, receivables, standing, next delivery, report day) | partial | partial | no | Chips are counts and inventory value at `market-desk.tsx:703`; no priced/unpriced split |
+| Offer board with variants | partial | partial | no | Variant comparison of signed contracts `contract-book.tsx:31`; no offer board of unsiged engine offers |
+| Contract book rows | yes | yes | no | `contract-book.tsx:113`; tabs at `:19`; mounted at `market-desk.tsx:1019` |
+| Separate futures, basis, fees, shortfall | partial | partial | no | Price and basis on one line `contract-book.tsx:203`; fee bands at `:288`; shortfall at `:220` |
+| Roll / cancel / force majeure | no | partial | no | No catalog verbs for these; row offers only Contract terms at `contract-book.tsx:139` |
+| HTA pricing action | no | partial | no | `htaPriced` is displayed at `contract-book.tsx:228`; no price verb |
+| Option chain (strike, premium, margin, expiry) | no | partial | no | Only a positions/options count chip at `market-desk.tsx:709` |
+| Hedge tied to a physical lot | no | no | no | No hedge card anywhere |
+| Receivables with due date and status | yes | yes | no | Receivables tab `contract-book.tsx:265`; `receivablesByBuyer` at `buyer-card.tsx:94` |
+| Default notice, haircut, appeal path | partial | partial | no | Default markers and appeal evidence at `contract-book.tsx:270`; no appeal action |
+| Marketing plan sheet with revisions | no | no | no | No plan sheet; `forecast` action at `action-catalog.ts:838` is a one-shot form |
+| Forecast calibration (MAE, RMSE, bias) | no | no | no | Nothing consumes submitted forecasts for calibration |
+| Delivery slot picker with capacity | partial | yes | no | `schedule-delivery` requires a destination `action-fields.ts:374`; elevator view exists at `desk-views.ts:12` |
+| Season reconciliation | no | no | no | No contract/hedge season view |
+| Empty state | partial | no | no | Contract tab empty text `contract-book.tsx:128`; no "No contracts yet" teaching state |
 
-Legend: yes = directly supported by a player-facing surface; partial = the data or a fragment exists but the surface is incomplete; no = absent.
+Legend: **Guided Farm** = the `/game` Office desks and action dialogs; **Manual** = the `/play` tool browser; **AI cockpit** = the `/ai` run view and its linked transcripts. yes = present and specific; partial = a related surface exists but a prompt requirement is missing; no = absent in the current source.
 
 ## Gaps
 
-- No offer board. A student cannot see the engine's forward, deferred-pay, HTA, basis or minimum-price offers with their price, floor, fee band, delivery slot and capacity before choosing a `contract_id` in a text field (`action-catalog.ts:550-556`).
-- No contract book row that separates futures price, basis and fees, or shows units committed versus held. Market records render generic scalar fields (`market-desk.tsx:797-826`) and the settlement preview only estimates quantity times price (`:811-826`).
-- No option chain: only already-open positions are listed (`market-depth.tsx:713-754`); a player cannot compare catalog strikes and premiums before opening one.
-- No plan sheet with revision history. Forecasts are listed with a per-row error (`market-depth.tsx:490-530`) but calibration (MAE, RMSE, bias) stays in the engine (`marketing-plan.ts:437-465`).
-- No collections tray: receivables due, buyer-default haircuts and appeal status are reduced to string markers (`market-depth.tsx:531-553`).
-- Margin is shown per position but not as a Book total, and there is no margin-call deadline line even though the engine carries one (`markets.ts:100-126` and `market-system.ts:1380-1394`).
-- No worst-case line or "what this hedge protects" sentence tying a position to a physical lot; `PositionBook` shows entry, mark, unrealized and margin only.
-- No shortfall risk on a contract row before the delivery slot, and no buy-back cost.
-- No guided verb for HTA pricing, cancellation or force majeure; only sign and roll are covered.
-- No report-day before/after summary and no season reconciliation of the marketing book.
+- **No option chain.** Positions are only counted (`market-desk.tsx:709`); strike, premium, intrinsic and time value, margin, expiry and the lot a hedge protects have no surface, even though `marketPositions` is projected (`desk-views.ts:8`).
+- **No marketing plan sheet.** The `forecast` chore (`action-catalog.ts:838`) records one variable/date/value per dialog; there is no plan with acres, share, monthly sales targets, revision history, or a calibration card.
+- **The Book header is a count strip.** `market-desk.tsx:703` shows commodities, inventory value, lots, contracts, positions and tickets - not priced vs unpriced units, margin posted, receivables due, standing, next delivery and next report day.
+- **No offer board.** The variant comparison reads only signed contracts (`contract-book.tsx:105` says the engine does not publish a live quote per variant), so a player cannot compare forward, deferred pay, HTA, basis and minimum price offers before signing.
+- **No roll, cancel, force majeure or HTA pricing verbs.** The contract row's only action is `Contract terms` (`contract-book.tsx:139`).
+- **The contract row does not read as an equation.** Price and basis share a line (`contract-book.tsx:203`) and fee bands sit at the bottom (`:288`), so the net is not shown as futures + basis - fees - penalty.
+- **No shortfall buy-back path.** Shortfall quantity is red text (`contract-book.tsx:220`) with no held lots or buy-back cost beside it.
+- **No appeal action.** Appeal evidence readiness is a sentence (`contract-book.tsx:282`), not a path.
+- **No hedge or margin row.** Margin posted is never shown, so a hedge cannot be understood as worst case.
+- **No season reconciliation.** Locked prices, shortfalls, defaults, roll fees and hedge results are never totalled.
 
 ## Proposed UX
 
-- **Market desk "Book" header:** priced versus unpriced units, open contracts, margin posted, receivables due, standing chip, next delivery and next report day - all settled values, tabular.
-- **Offer board tab:** rows per buyer and variant with engine price, basis or floor, fee band, delivery slot and capacity, plus a one-line "why this variant" and a Compare pin.
-- **Contract book tab:** each contract with id, crop, units, variant, futures/basis/floor as separate columns, slot, status, fees, shortfall risk and Roll/Cancel/Inspect verbs. Committed versus held units sit on the same row all season.
-- **Option chain tab:** strike ladder with premium, intrinsic and time value, margin, expiry and a "what this hedge protects" sentence tied to a selected lot; open positions sit beneath.
-- **Plan sheet tab:** crop, acres, share, monthly sales targets, a revision history list, and a forecast card with calibration once reports close; forecasts are visually separate from engine prices.
-- **Collections tray tab:** receivables with due dates, default notices with haircut and standing effect, and appeal status with the evidence needed.
-- **Signing flow:** variant -> units and slot -> preview (price or basis or floor, fees, shortfall penalty, margin, worst case) -> confirm. The row locks with a seal chip and terms fold to a summary.
-- **Roll/cancel flow:** the engine mark, the fee, the units released and the price improvement side by side; rolling against the improvement is allowed with an explicit confirm.
-- **Primary flow:** Book header -> offer board -> sign -> contract row -> delivery -> receivable -> option hedge -> report day -> season reconciliation.
+Market desk, one strong default and one layer down:
+
+1. **Book header:** priced vs unpriced units, open contracts, margin posted, receivables due, standing chip, next delivery and next report day - one compact row, each value labelled.
+2. **Contract book:** one row per contract with crop, units, variant, price, basis, floor, slot, status, fees, shortfall risk and verbs `Roll`, `Cancel`, `Inspect`. `Inspect` opens the row detail: futures + basis - fees - penalty = net (each line signed and unit-labelled), committed vs held units, and the delivery window.
+3. **Offer board:** rows per buyer and variant with engine price, basis or floor, fee band, slot and capacity, plus a one-line "why this variant".
+4. **Sign dialog:** the deal before the signature - price, basis or floor separately, every fee, units committed against units held, shortfall penalty, margin and worst case - then Receipt with `Do another`.
+5. **Option chain:** strike select from the catalog with premium, intrinsic and time value, margin, expiry and a sentence "This hedge protects Lot 12 against a fall below X" - or an honest "no lot linked".
+6. **Plan sheet:** crop, acres, share, monthly targets, revisions, and a forecast card that is visually separate from engine prices and shows calibration once reports close.
+7. **Collections tray:** receivable, due date, default notice, haircut, standing effect and an appeal action with evidence.
+
+Withhold the option chain until a contract exists; keep the plan sheet collapsed until the first delivery.
 
 ## Data and server needs
 
-- Extend `SalesDeskView` (`protocol.ts:797-820`) with offer rows (buyer, variant, price, basis, floor, fee band, slot, capacity), contract rows (variant, futures, basis, floor, committed, held, shortfall, status) and receivable rows (due day, amount, haircut, appeal status).
-- Add option-chain rows from the catalog (strike, premium, intrinsic, time value, margin, expiry) beside `OptionPositionView`.
-- Expose calibration metrics (`marketing-plan.ts:437-465`) and plan revisions on `MarketingView` (`protocol.ts:772-777`).
-- Add a Book total for margin and the margin-call deadline to the position projection.
-- Extend `PreviewResult.details` for sign, price-HTA, roll and cancel with the same keys the settled receipt uses.
-- Add guided verbs in `action-catalog.ts` for HTA pricing, cancellation and force majeure beside the existing sign, roll and appeal.
-- Keep `redactSeeds`; contract, buyer and position ids must survive redaction.
+- Extend the sales contract projection (`desk-views.ts:14`) with futures, basis, floor and net per contract if the engine publishes them separately.
+- Add delivery-slot capacity rows from the elevator view (`desk-views.ts:12`) to the slot picker.
+- Expose option positions with strike, premium, intrinsic, time value, margin, expiry and the linked lot from `marketPositions` (`desk-views.ts:8`) and the option catalog.
+- Surface roll/cancel/force-majeure/HTA pricing as catalog actions with their fee and phase preconditions.
+- Plan revisions and forecast calibration need a persisted plan record and an engine scoring output (MAE, RMSE, bias); if not published, keep the card `not yet scored`.
+- Report-day before/after already has `recentCloses` and market events in the observation (`observation.ts:5180`); render them as a morning step.
+- Season reconciliation needs contract, hedge and receivable history from records or a desk slice.
 
 ## Accessibility
 
-- Keyboard path: Market desk -> tab -> contract row -> dialog -> Review -> confirm; `useFocusTrap` covers the action dialog (`action-dialog.tsx:64`).
-- No colour-only status: contract status, gain/loss and warnings use an icon plus a word.
-- Units everywhere: bu, cents/bu, contracts, $ margin, % and days, with tabular figures.
+- Keyboard path: Market desk → contract row → dialog → confirm; the option chain's strikes reachable by arrow keys; focus trapped and returned to the row on Escape.
+- No colour-only status: contract status, gain/loss and warnings use icon plus word.
+- Units everywhere with tabular figures: bu, cents/bu, contracts, $ margin.
 - The option chain and price history have table views; charts have text summaries.
 - Reduced motion turns off ticking prices and count-ups; final marks appear.
-- Explain "basis", "HTA", "minimum price", "margin", "intrinsic value" and "force majeure" on first use; basis, futures, options, margin call, hedge and HTA already exist in `glossary.ts:282-325`.
+- At 360 px contract rows, option chain and plan sheet go one column with no horizontal overflow; row verbs and strikes are 44 px targets; axe is clean; the row's accessible name matches its visible terms and gain/loss is never colour alone.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** a sale has quantity, price and buyer; a contract is a promise; price can move between signing and delivery.
-- **Likely misconception:** that a locked futures price locks the whole sale, or that a hedge guarantees a better outcome. The contract row must separate futures, basis and fees, and the hedge card must show worst case.
+- **Likely misconception:** a locked futures price locks the whole sale, or a hedge guarantees a better outcome. The row must separate futures, basis and fees, and the hedge card must show worst case; the receipt is the correction.
 - **First success:** signing one forward contract and seeing its units, price and slot in the book.
-- **Teaching order:** offer board -> forward contract -> delivery and receivable -> basis and HTA -> option hedge -> roll/cancel -> default and appeal -> plan and forecast.
+- **Teaching order:** offer board, forward contract, delivery and receivable, basis/HTA, option hedge, roll/cancel, default and appeal, plan and forecast.
 - **Safe practice:** practice mode; every contract and hedge previewed; a position inspectable before settling; a plan revisable with history.
 
 ## Usability risks
 
 - **A variant's price is read as the final net** - prevention: the row labels futures, basis and fees separately and the receipt reconciles; recovery: the delivered settlement ticket.
-- **A hedge is assumed to cap losses** - prevention: the position card shows worst case and margin beside the protected lot; recovery: the settled P&L row.
-- **A forecast is mistaken for market information** - prevention: forecasts are dated records, visually separate from engine prices, and the copy says they do not move prices; recovery: calibration shows the error.
-- **Trust risk: shortfall is discovered at delivery** - prevention: the contract row shows committed versus held units all season; recovery: buy-back cost shown before the deadline.
+- **A hedge is assumed to cap losses** - prevention: the position card shows worst case and margin; recovery: the settled P&L row.
+- **A forecast is mistaken for market information** - prevention: forecasts are dated personal records, visually separate from engine prices, and the copy says they do not move prices; recovery: calibration shows the error.
+- **Shortfall is discovered at delivery** - prevention: the contract row shows units committed vs held all season; recovery: buy-back cost before the deadline.
+- **An estimate is dressed as a settled price** - prevention: every non-engine number carries `(estimate)` and a dotted underline, and the receipt marks each line settled or estimate; recovery: the settlement ticket reconciles.
+- **A missing quote reads as a zero price** - prevention: a stale or absent bid shows `no quote - stale` instead of 0, and cannot settle a sale; recovery: request a fresh quote or wait for the report day.
+- **A strike or slot is disabled with no visible reason** - prevention: it stays in the picker with its reason; recovery: the margin row links to the deposit or a smaller quantity.
 
 ## Emotional experience and pacing
 
 - **Before:** the planning energy of a marketer - options on the board, a year to protect.
-- **During:** focused comparison and the weight of the signature; one jolt at a margin call.
+- **During:** focused comparison and the weight of the signature; a jolt at a margin call.
 - **After:** satisfaction at a clean settlement; a wince at a roll fee, then a plan.
-- **Peak and ending:** the first contract delivered and collected in full is the peak; the season reconciliation is the ending. Remove the feeling of gambling - every position has a purpose and a worst case.
+- **Peak and ending:** the first contract delivered and collected in full is the peak; the season reconciliation is the ending. Remove the feeling of gambling: every position has a purpose and a worst case.
 
 ## Juice and feedback moments
 
-- **Contract signed** (level 2): the row locks with a seal chip and the terms fold to a summary; reduced motion: static seal; sound: one paper sound, opt-in.
-- **Report-day step** (level 1): prices tick one notch with a neutral tone, never colour alone; reduced motion: static values with arrows; sound: none.
-- **Option settled** (level 2): the position closes and the P&L settles into the margin row; reduced motion: final values; sound: a soft ledger click, opt-in.
-- **Receivable collected** (level 3): the tray row clears and the cash row updates to its exact value; reduced motion: static cleared row; sound: a quiet coin, opt-in.
+- **Contract signed** (level 2): the row locks with a seal chip and terms fold to a summary; reduced motion: static seal; sound: one paper sound, opt-in.
+- **Report day step** (level 1): prices tick one notch with a neutral tone, never colour alone; reduced motion: static values with arrows; sound: none.
+- **Option settled** (level 2): the position closes and the P&L settles into the margin row; reduced motion: final values; sound: soft ledger click, opt-in.
+- **Receivable collected** (level 3): the tray row clears and the cash row updates; reduced motion: static cleared row; sound: quiet coin, opt-in.
 
 ## Open questions
 
@@ -125,28 +134,14 @@ Legend: yes = directly supported by a player-facing surface; partial = the data 
 - [ ] The plan sheet keeps revision history, and a forecast is visibly distinct from an engine price.
 - [ ] Every settlement line is marked settled or estimate and matches the ledger.
 - [ ] No forecast or caller-supplied price ever appears as settlement truth.
+- [ ] No raw tool name, engine id or JSON appears on the offer board, contract book or option chain; contracts and lots are named as the player knows them.
+- [ ] Every price, basis, units and strike field is bounded, unit-labelled and defaulted where safe; units cannot exceed the unpriced units shown beside them.
+- [ ] Signing a contract ends in an in-dialog receipt, and a test names it: signed units leave the unpriced pool and the fee appears in the settlement lines.
 
 ## Core dependencies (out of scope)
 
-- Contract variants, offer prices, basis bounds, floors, fee bands, shortfall penalties and default haircuts are engine authority.
+- Contract variants, offer prices, basis bounds, floor, fee bands, shortfall penalties and default haircuts are engine authority.
 - Option premiums, strikes, intrinsic and time value, margin rates, marks, exercise and expiry are engine rules.
 - Receivable creation and Night collection, buyer-default markers and standing restoration are engine state.
 - Report-day market steps and plan evaluation are engine processes; forecasts are records, not price inputs.
 - Any value the engine does not publish (for example an option's future value) keeps an honest unavailable state instead of a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
-- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
-- **Still open:**
-  - No offer board. A student cannot see the engine's forward, deferred-pay, HTA, basis or minimum-price offers with their price, floor, fee band, delivery slot and capacity before choosing a `contract_id` in a text field (`action-catalog.ts:550-556`).
-  - No contract book row that separates futures price, basis and fees, or shows units committed versus held. Market records render generic scalar fields (`market-desk.tsx:797-826`) and the settlement preview only estimates quantity times price (`:811-826`).
-  - No option chain: only already-open positions are listed (`market-depth.tsx:713-754`); a player cannot compare catalog strikes and premiums before opening one.
-  - No plan sheet with revision history. Forecasts are listed with a per-row error (`market-depth.tsx:490-530`) but calibration (MAE, RMSE, bias) stays in the engine (`marketing-plan.ts:437-465`).
-  - No collections tray: receivables due, buyer-default haircuts and appeal status are reduced to string markers (`market-depth.tsx:531-553`).
-  - Margin is shown per position but not as a Book total, and there is no margin-call deadline line even though the engine carries one (`markets.ts:100-126` and `market-system.ts:1380-1394`).
-  - No worst-case line or "what this hedge protects" sentence tying a position to a physical lot; `PositionBook` shows entry, mark, unrealized and margin only.
-  - No shortfall risk on a contract row before the delivery slot, and no buy-back cost.
-  - No guided verb for HTA pricing, cancellation or force majeure; only sign and roll are covered.
-  - No report-day before/after summary and no season reconciliation of the marketing book.
-- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

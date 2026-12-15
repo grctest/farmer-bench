@@ -42,6 +42,10 @@ You are the reason nothing happens. No outbreak, no lame cow limping for a week,
 | Service power | Health > Cold chain | Generator, repair | Restores the fridge and shows the warming history |
 | Review coverage | Health > Coverage | - | Farm and per-herd coverage with the diseases they affect |
 
+- **Schedule a programme:** the task kind is a picker with its default interval and unit ("every 21 days"); the interval is bounded and unit-labelled, and the due-date preview updates as it changes.
+- **Vaccinate:** herd and vaccine are pickers; the animals field is bounded by the herd's head count and defaults to the uncovered animals, with already-covered animals excluded and named rather than silently charged twice.
+- **Run a diagnostic:** kind and herd are pickers; samples are bounded whole numbers, and the operator's skill is read-only with its source shown.
+
 ## Screens and panels
 
 - **Health header:** programme coverage, tasks due, overdue, fridge temperature, efficacy, quarantine chip, vet account.
@@ -60,6 +64,8 @@ You are the reason nothing happens. No outbreak, no lame cow limping for a week,
 - **After commitment:** journal in plain language ("Vaccinated 48 cows for respiratory disease; fridge 3.2 C; efficacy 96%"), inbox with a link to the herd, cash and coverage deltas.
 - **Warnings:** task overdue, fridge above range, efficacy falling, coverage low, quarantine active.
 - **Never hide:** that a diagnostic result is a noisy band, that a fridge is not measured for this herd, or whether coverage affects sale eligibility or only infection risk.
+- **In-dialog receipt:** each task, diagnostic and vaccination ends on a receipt - the record, the fridge efficacy used, the coverage delta and the next due date - with a "Do another".
+- **Deal visible before commitment:** the task dialog shows cost, the due date it creates and the efficacy and coverage change; a diagnostic shows the charge and states up front that its result will be a band, not a certainty.
 
 ## Progression and unlocks
 
@@ -92,6 +98,8 @@ You are the reason nothing happens. No outbreak, no lame cow limping for a week,
 - The fridge log and coverage have text summaries and table toggles.
 - Reduced motion removes the temperature gauge animation; the numbers are final.
 - 8th-grade copy; efficacy, excursion, coverage, quarantine and reportable disease are explained on first use.
+- At 360 px the due list, fridge log and coverage bars stack without horizontal overflow; rows and steppers keep 44 px targets, and axe reports no serious/critical violations with the vaccination dialog open.
+- The fridge reading's accessible name includes its source ("3.2 C from the barn sensor" or "not measured for this herd"), matching the visible card.
 
 ## Player mental model and learnability
 
@@ -108,6 +116,8 @@ You are the reason nothing happens. No outbreak, no lame cow limping for a week,
 - **A fridge with no sensor reads as perfect** - prevention: the cold-chain card shows the reading source and says "not measured for this herd" when the engine has no real excursion data; recovery: install or service the sensor/power.
 - **Coverage is read as sale permission** - prevention: the coverage card states what it gates (infection risk) and what it does not (sale); recovery: the sale gate remains the authority.
 - **Trust risk - the vet charge is not tied to a visit** - prevention: each charge links to its visit or diagnostic; recovery: the vet account statement.
+- **A "done" task is read as full immunity** - prevention: the row shows done with a separate efficacy and coverage chip; recovery: the herd card links to the vaccine record.
+- **A missing fridge reading is read as zero excursions** - prevention: "not measured" is shown, never a zero; recovery: install or service the sensor.
 
 ## Emotional experience and pacing
 
@@ -142,6 +152,11 @@ You are the reason nothing happens. No outbreak, no lame cow limping for a week,
 - [ ] A vaccine mismatch is refused with the right vaccine named.
 - [ ] Quarantine and sale gates are visible and explained.
 - [ ] The coverage card states what coverage does and does not affect.
+- [ ] Herds, vaccines and task kinds are pickers; no raw id or tool name appears on the health screen.
+- [ ] Interval and sample counts are bounded, unit-labelled and defaulted, and the due-date preview updates before confirm.
+- [ ] A missing fridge reading shows "not measured", never a zero-excursion reading.
+- [ ] Efficacy and coverage are shown separately from "task completed", with the fridge chip on the same card.
+- [ ] At 360 px there is no horizontal overflow, axe is clean for serious/critical, and a test names the duplicate-dose exclusion.
 
 ## Core dependencies (out of scope)
 

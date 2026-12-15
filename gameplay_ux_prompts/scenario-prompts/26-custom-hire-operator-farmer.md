@@ -44,6 +44,9 @@ You are the neighbour everyone calls. Your combine, your truck and your word are
 | Record ancillary income | Service desk | Job, units | Posts within caps and the dominance guard |
 | Cancel a booking | Booking card > Cancel | - | Shows the cancellation penalty before confirm |
 
+- Job and machine are pickers from the offer board and fleet strip, each carrying its class, rate and condition inline; refuel litres are bounded by tank capacity and default to the current range gap, and maintenance date defaults to the next free shop day.
+- The refuel and maintenance forms show current state beside the choice: fuel range now -> after, condition now -> after with downtime.
+
 ## Screens and panels
 
 - **Offer board:** neighbour, service, field size, rate, units, deadline, required machine class and owner hours, with an expiry chip.
@@ -61,6 +64,8 @@ You are the neighbour everyone calls. Your combine, your truck and your word are
 - **Warnings:** double-booked, machine down, travel too far for the window, ancillary cap reached, late liability accruing.
 - **Never hide:** that revenue can post when a job is accepted while the field work is still pending, or that a margin is an estimate.
 - **Always separate:** accepted (a contract), delivered (a field effect) and paid (a ledger line).
+- **In-dialog receipt:** accepting a job and delivering a pass end on a receipt inside the dialog - the terms, the margin lines marked estimate or settled, the standing change, and for delivery the field effect - staying until dismissed, with "Quote another job".
+- **Deal visible before commitment:** the quote and accept forms show rate x units, travel, fuel, wear, the margin estimate and the standing effect if late, beside the confirm button.
 
 ## Progression and unlocks
 
@@ -94,6 +99,9 @@ You are the neighbour everyone calls. Your combine, your truck and your word are
 - The margin line is a table with a summary sentence, not only a bar.
 - Reduced motion removes the calendar slide; the booking appears immediately.
 - 8th-grade copy; "header width", "wear", "standing" and "ancillary cap" are explained on first use.
+- Keyboard: the week calendar is a grid reachable by arrow keys with Enter opening a booking, Escape closes with a discard guard, and focus returns to the slot; the text agenda is the same data in reading order.
+- At 360 px the calendar becomes the agenda list and each booking shows its chips stacked; the fleet strip is one card per machine, every action at least 44 px tall, with no horizontal overflow.
+- Axe is clean on the Service desk and with the cancel dialog open; machine and job controls are named by neighbour, service and machine, matching the visible card text.
 
 ## Player mental model and learnability
 
@@ -109,6 +117,8 @@ You are the neighbour everyone calls. Your combine, your truck and your word are
 - **Machine capacity is assumed** - prevention: the offer states the required class and the fleet shows the gap; recovery: the refusal names the header, horsepower or implement.
 - **The cancellation penalty is a surprise** - prevention: the penalty appears on the booking and in the cancel dialog; recovery: the receipt reconciles.
 - **Trust risk - the margin is read as guaranteed** - prevention: every ticket line is labelled estimate or settled, and late liability is shown; recovery: the season P&L reconciles actuals.
+- **An offer is disabled with no visible reason** - prevention: an offer you cannot quote says "needs a 12-row combine" or "owner hours short" on the card; recovery: it links to the fleet strip or the calendar.
+- **The queue estimate is read as a promise** - prevention: travel and queue times are marked estimates with a range until the job arrives; recovery: the delivered receipt shows actual hours.
 
 ## Emotional experience and pacing
 
@@ -142,6 +152,11 @@ You are the neighbour everyone calls. Your combine, your truck and your word are
 - [ ] Standing changes after timely, late or cancelled work, and the cause is shown.
 - [ ] Cancelling a booking shows its penalty before confirm.
 - [ ] Any value the engine does not publish shows "unavailable", never a guess.
+- [ ] No raw job, machine or tool id is shown on the Service desk; ids live only in the booking disclosure.
+- [ ] Fuel litres, maintenance date and job fields are bounded, unit-labelled and defaulted where safe.
+- [ ] The quote, accept and cancel dialogs show the terms and margin estimate next to the choice, and end on an in-dialog receipt.
+- [ ] The Service desk is axe-clean, has no horizontal overflow at 360 px, and Escape returns focus to the booking slot.
+- [ ] A test names the behaviour: a booking renders accepted, delivered and paid as three separate chips, never one.
 
 ## Core dependencies (out of scope)
 

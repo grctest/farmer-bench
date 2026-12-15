@@ -1,0 +1,32 @@
+---
+import { DialogHarness } from '../../components/dev/dialog-harness';
+import '../../styles/global.css';
+
+const isDev = import.meta.env.DEV;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Dialog harness · FarmBench</title>
+    <style is:global>
+      /* The dev toolbar overlaps the dialog on phones. */
+      astro-dev-toolbar {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body class="min-h-screen bg-background text-foreground antialiased">
+    {
+      isDev ? (
+        <DialogHarness client:only="react" />
+      ) : (
+        <p class="p-6 text-sm text-muted-foreground">
+          The dialog harness only runs on the dev server.
+        </p>
+      )
+    }
+  </body>
+</html>

@@ -4,112 +4,109 @@
 
 ## Verdict
 
-**Partially supported.** The engine has an honest land-sale quote (value, basis, gain, closing costs, mortgage payoff, net) with a real growing-crop block, and the Land desk lists parcels with tenure, rent, owner and expiry; but there is no holdings surface for land and structures together, no guided structure-sale entry even though `sell_structure` exists in the core, the block reason never reaches the player, and the generic settlement preview misreads basis and capital gain as cash credits.
+**Partially supported** - `sell_land` already prices an engine quote, posts closing costs, capital gain and net cash, and a growing crop is refused with named `terminate_crop` and `harvest_field` remedies; but the parcel surface has no sale sheet, the block is only discovered after submitting, the receipt truncates the gain and net, structures have only a generic specialist sale form, and nothing states the NAV effect.
 
 ## What the prompt asks for
 
-- Land as a real asset: buy and sell with gain, closing costs and cash.
-- A land sale under a growing crop is blocked explicitly, with the reason and at least one way out (harvest, abandon, wait).
-- Structures are treated honestly: a real sale path where one exists, otherwise a clear held-asset state that contributes to net worth - never a dead button.
+- Land as a real sellable asset: estimated value, capital gain, closing costs and net proceeds before committing.
+- A blocked sale under a growing crop, stated explicitly with the reason and the ways out (harvest, abandon, wait).
+- Structures treated honestly: a sale path if one exists, otherwise a held-asset state that contributes to net worth - never a dead button.
 - The net-worth effect of a land sale: the parcel leaves the land bucket and cash arrives.
 - Teaching the difference between a depreciating machine and appreciating or stable land.
-- A Holdings card with land and structures, a parcel card with a sale action, a blocked-sale card, and a net-worth card in Guided Farm.
-- A sale sheet with estimated value, capital gain, closing costs, net, and a comparison with keeping the parcel's expected annual income.
-- A settlement ticket (parcel id, gross, costs, net, buyer) that reconciles to the preview.
-- An empty state when the farm owns no land beyond the home farm.
-- Manual: Holdings > Land, parcel detail, and Finance > Net worth. AI cockpit: a holdings view of the model's sale attempt, block reason and proceeds.
+- Parcel and structure lists by name and acreage, sale sheets, block cards, settlement tickets and an empty state.
+- Warnings for a crop on the parcel, a unique structure on it, and taxable capital gain.
+- In-dialog receipts that reconcile gross, costs, gain and net, with a link to the land bucket.
+- Keyboard completion, a map/list alternative, tabular values with acreage and currency units, reduced motion, and 360 px stacking.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Parcel list with acres, tenure, rent, owner, expiry | yes | partial | no | Parcels table `land-desk.tsx:366-442`; rows `land-plan.ts:140-164` |
-| Parcel detail with crop, structures and value | partial | partial | no | Record fields and hints only `land-desk.tsx:309-363`; no field/crop join into the parcel card |
-| Sale sheet: value, gain, closing costs, net | partial | partial | no | Generic preview `action-dialog.tsx:264-357`; grouped preview `preview-ticket.tsx:140-201`; quote fields `leases.ts:1296-1325` |
-| Growing-crop block with reason and way out | partial | partial | no | Engine `leases.ts:1108-1141`; banner shows code + enabling tool only `outcome-banner.tsx:179-231` |
-| Confirm the sale and print a settlement ticket | partial | partial | no | Journal details expander `journal-panel.tsx:199-227`; no persisted ticket surface |
-| Structure sale path | partial | yes | no | `sell_structure` `structures.ts:176-260`; only a generic specialist action `action-catalog.ts:1262-1277`, not a guided definition |
-| Structure held/unsellable state | no | partial | no | Storage structures show capacity/condition only `storage-desk.tsx:320-360` |
-| Net-worth effect of a sale | partial | partial | no | NAV buckets `finance-desk.tsx:773-800`; Manual shows only the current NAV badge `PlayScreen.tsx:461-465` |
-| Asset-sale quotes (parcel, structure, machine) | partial | partial | no | Slice `observe-views.ts:1412-1455`; rendered as collapsed facts `market-depth.tsx:594-611`; `market-desk.tsx:729` |
-| Warning that a parcel holds a needed structure | no | no | no | No grain-bin-on-parcel check in `leases.ts:1062-1330` or the parcel card |
-| Machine-versus-land teaching | no | no | no | Glossary has Fee simple and NAV `glossary.ts:223-231,353-359`; no capital-gain or appreciation term |
-| Model's sale attempt, block and proceeds | no | no | no | Transcript lists tool names only `protocol.ts:270-277`; `sell_` maps to market in `decision-trace.ts:20-97` |
+| Holdings overview of parcels and structures | partial | partial | partial | Parcel table with acres, tenure, soil, rent, owner and expiry (`land-desk.tsx:366-450`, `land-plan.ts:142-168`); structures only as records or the asset-sales slice (`observe-views.ts:1873-1882`); no map |
+| Parcel detail with crop, structures and value | partial | partial | no | Parcel rows carry tenure and rent but no crop stand, structures-on-parcel or market value (`land-plan.ts:142-168`) |
+| Sale preview: value, gain, costs, net | partial | partial | partial | `sell_land` returns all of them only after the call (`leases.ts:1283-1311`); the parcel asset slice carries quote, basis and net (`observe-views.ts:1840-1860`) but renders as a generic readout (`market-desk.tsx:1059-1063`); no summary case (`action-summary.ts:476-488`) |
+| Growing crop blocked with reason and options | partial | partial | partial | The refusal names the reason, field, stage, `terminate_crop` and `harvest_field` (`leases.ts:1108-1130`); both remedies are catalog actions (`action-catalog.ts:259-278`); no block card, and Sell is not disabled with the reason |
+| Structures honest - held asset, no dead button | partial | partial | partial | The structures slice publishes resale and condition with `get_structure_status` (`observe-views.ts:1873-1882`); `sell_structure` exists in the engine (`structures.ts:176-340`) and only as a generic specialist action in Guided Farm (`action-catalog.ts:2655-2680`); no held-asset card |
+| Settlement receipt reconciles the preview | partial | partial | partial | Receipt keeps four cents lines (`action-dialog.tsx:905-910`), cutting the gain and net returned at `leases.ts:1283-1311` |
+| NAV effect visible after the sale | partial | partial | partial | The header cash readout shows the delta (`cash-readout.tsx:9-33`); NAV is a KPI and a generic bucket table (`office-dialog.tsx:306-312`, `finance-desk.tsx:1297-1327`); no land-bucket statement |
+| Named parcel and buyer pickers, no raw id | partial | partial | no | The parcel field is prefilled from the selected record (`land-desk.tsx:43-52`) but the list leads with ids (`:294-298`); structures use a `structureId` picker (`entity-options.ts:376-384`); there is no buyer field |
+| Blocked sale mutates nothing and persists | yes | yes | partial | The refusal returns the state unchanged with the enabling tools (`leases.ts:1108-1130`); the block card does not persist because it is a one-shot outcome banner |
 
-Legend: yes = the mode supports it today; partial = a raw readout or one leg exists; no = nothing renders it. Guided Farm = `/game`, Manual = `/play`, AI cockpit = `/ai`.
+Legend: yes = the surface exists and is named; partial = the capability exists only as a generic tool form, receipt row or flat fact; no = nothing in the dashboard.
 
 ## Gaps
 
-- There is no Holdings surface for land. The Manual holdings card only covers machines, workers, housing and products (`holdings-card.tsx:39`); parcels live in the office Land desk and structures in Equipment/Storage, so the prompt's "Holdings > Land" journey has no single home.
-- The structure sale exists in the core but has no designed entry: `sell_structure` (`structures.ts:176-260`) is not one of the frontend action definitions (`action-catalog.ts:48-947`); it appears only as a generic specialist action (`action-catalog.ts:1262-1277`), so the player meets `Sell Structure` in the tool index with a raw schema form, no resale quote, no condition context and no held-asset state.
-- The block reason is computed but not shown. `sell_land` returns `reason: 'a growing crop stand occupies the parcel'`, `standStage`, and both `terminate_crop` and `harvest_field` options (`leases.ts:1119-1140`); the banner renders only `explainCode(PRECONDITION_FAILED)` and one enabling tool (`outcome-banner.tsx:179-231`), and `PRECONDITION_FAILED` has no plain sentence in `language.ts:3-30`.
-- The generic ticket check will cry wolf on an honest sale. `sell_land` reports `costBasisCents`, `capitalGainCents`, `mortgagePayoffCents` and `cashProceedsCents` beside `netCashCents` (`leases.ts:1296-1325`); `ticketCheck` signs every non-net cents key as a cash component (`settlement-preview.ts:221-310`), so basis, gain and payoff count as credits and the dialog warns "Ticket lines do not add up" (`action-dialog.tsx:304-339`).
-- The parcel row does not show what is growing on it. The table carries tenure, rent, owner and expiry only (`land-plan.ts:140-164`), while `cropStand` lives on fields keyed by `parcelId` (`leases.ts:1108-1116`); the Land desk never joins them (`land-desk.tsx:366-442`).
-- Sale proceeds are not shown against net worth. The NAV breakdown is a static bucket ledger (`finance-desk.tsx:773-800`), and the engine's asset-sale slice with parcel quote, basis and net cash (`observe-views.ts:1412-1439`) is flattened to "N rows" by the generic slice renderer (`market-depth.tsx:594-611`).
-- Structures have no sale status: the storage desk shows capacity, free space and condition (`storage-desk.tsx:320-360`), while the observation points structures at `get_structure_status`, not a sale (`observe-views.ts:1428-1437`).
-- The hint is wrong for land. The `sell` fallback hint ("Pick the product and quantity. The preview shows the haircut and net settlement.") matches `sell_land` by prefix (`hints.ts:25,34-49`).
-- No glossary entries explain capital gain, closing costs, appreciation or a parcel; only Fee simple, Easement and NAV exist (`glossary.ts:223-231,353-371`).
+- **No sale sheet.** The parcel card has no quote, basis, closing costs or net; the data exists in the asset-sales slice (`observe-views.ts:1840-1860`) and after the sale (`leases.ts:1283-1311`), but the only path is "select parcel -> Sell -> submit -> read receipt".
+- **The crop block is discovered after clicking Sell.** Parcel records do not carry the field crop stand, so "42 acres of corn, harvest day 240" cannot be shown before the attempt; the refusal arrives as a banner.
+- **Sell is not disabled with a visible reason.** The action stays enabled, so the block reads as a failed sale rather than a state.
+- **Receipt truncation.** `salePriceCents`, `costBasisCents`, `capitalGainCents`, `closingCostsCents`, `netCashCents`, `mortgagePayoffCents` and `cashProceedsCents` (`leases.ts:1283-1296`) cannot all survive a four-line cap (`action-dialog.tsx:905-910`).
+- **Structures have only a generic sale form and no held-asset copy.** `sell_structure` is reachable solely through the specialist fallback (`action-catalog.ts:2655-2680`); the market asset slice prints raw fields, and nothing says "held asset - contributes to net worth, no sale available".
+- **No net-worth statement.** Cash moves, but the land bucket change is not shown or linked.
+- **No capital-gain honesty for a missing basis.** The engine refuses with `VALIDATION_ERROR` ("no engine cost basis") (`leases.ts:1160-1170`) rather than a labelled "gain not available - basis missing" line.
+- **No keep-versus-sell comparison.** The parcel's expected annual income is not on the sheet, so the trade is invisible.
+- **Raw ids on the parcel board.** Rows lead with the record id in mono (`land-desk.tsx:294-298`), and the parcel table uses ids as row headers (`:406-414`).
 
 ## Proposed UX
 
-- **Holdings card** in Guided Farm (and a Manual twin): a two-tab card, `Land (n)` and `Structures (n)`, each row carrying an icon, id, acres or condition, a value chip, and a state chip (`growing corn`, `leased`, `held asset`, `saleable`). It replaces the prompt's separate "Holdings" and "Net worth" cards as one place with a NAV strip at the bottom.
-- **Parcel sheet** (right rail, opened from a row): header with parcel id, tenure badge and acres; a map tile with a list alternative; soil class; a crop strip joined from fields (`42 ac corn · harvest day 240`); structures on the parcel as chips; engine value, book basis and annual rent; and one primary verb, `Sell parcel`, disabled with a visible reason - not only a tooltip - when blocked.
-- **Sale sheet** (Review step of the sell dialog): a receipt-style stack led by **Net to cash**, then gross value, basis, capital gain as a clearly memo line (`taxable at settlement`), closing costs, mortgage payoff and net cash; a quiet comparison line, `Keeping it: ~$X rent/year`, labeled as an estimate; and a `What you lose` line naming the parcel's income and any structures on it.
-- **Growing-crop block card**: a full-width warning above the sale sheet - `This parcel has 42 ac of corn growing (harvest day 240). Land cannot be sold until it is harvested or the crop is terminated.` - with three verbs: `Harvest` (opens the harvest action prefilled), `Abandon the crop` (danger, requires a typed or held confirm, shows the yield loss), and `Wait` (closes and keeps the block card pinned on the parcel until it clears).
-- **Structure card**: when sale is possible, show `Resale $X · condition Y% · commission 3% + transport` and a `Sell structure` verb; when a lien or occupancy blocks it, show the same reason pattern as land with the enabling tool as a button; when no path exists, `Held asset - contributes $X to net worth` with a `What is this worth?` expander, and no button at all.
-- **Settlement ticket** after commit: parcel id, acres, buyer (if any), gross, costs, payoff, net, and a `posted to cash` stamp with the cash delta; a footer link `Open parcel record` that becomes a tombstone row in Holdings (`Sold · day 180 · net $N`) so the loss is legible.
-- **NAV strip**: before → after with the land bucket falling and cash rising, both as settled numbers, plus the capital-gain line posted to other income; a one-sentence explanation, `You traded $X of land equity for $Y of cash`.
-- **Primary flow**: Office > Land > parcel row > parcel sheet > Sell > Review sale sheet > resolve block if any > Confirm > settlement ticket > NAV strip > Holdings tombstone.
-- **Teaching card** on the first sale: a three-row comparison, `Land: holds value, slow to sell, carries rent`, `Machine: wears out, quick to sell`, `Structure: tied to the farm, may not sell` - with the glossary chips inline.
+- **Holdings board** in the Land desk: parcel cards (label first, id as small mono), each with acreage, tenure chip, soil, a crop chip ("corn - harvest day 240") or "fallow", a structures count and an estimated value; below it a structures strip with type, condition and value, each card marked "sellable" or "held".
+- **Parcel sheet** opened from a card: acreage, soil, tenure, current crop with stage and harvest day, structures on the parcel, estimated value, basis, capital gain, closing costs and net in a labelled money block; a keep line with expected annual income; a comparison sentence "Selling nets $X; keeping earned $Y last year".
+- **Sell control** disabled while a crop stands, with the reason directly under it and `aria-describedby`, and three buttons beside it: Harvest, Abandon the crop (with a yield-loss estimate and a confirmation) and Wait.
+- **Review step** before the deed moves: net proceeds, lost annual income, structures lost warning ("This parcel holds your only grain bin"), capital gain tax note and cash after.
+- **Settlement receipt** inside the dialog: gross, basis, gain, closing costs, mortgage payoff if any, net cash and cash after, with "View the land bucket" and "Done".
+- **Structure card**: "Held asset - contributes to net worth, no sale available" with its value and a "What is this worth?" disclosure; if `sell_structure` is exposed, the same sale-sheet shape with its condition-scaled quote.
+- **Empty state:** "You own no land beyond your home farm. Parcels for rent are on the auction board."
+- **Primary flow:** Holdings -> parcel card -> sheet -> resolve block -> review -> settle -> receipt -> land bucket.
+- Keep it to two layers on screen: the holdings board and one parcel sheet.
 
 ## Data and server needs
 
-- Type and render the existing `sales.assetSales` slice (`observe-views.ts:1412-1455`): parcels already carry `quoteCents`, `basisCents`, `netCashCents` and `enablingTool: 'sell_land'`; structures carry `resaleValueCents`, `condition` and `enablingTool: 'get_structure_status'`. `protocol.ts:813-815` types these as `unknown`, which is why the UI can only dump them.
-- Project per-parcel crop occupancy (`fieldId`, crop, acres, stage, harvest day) into the parcel record or a new `land` desk view, so the parcel card and the disabled sale button can explain the block before a click.
-- Give `sell_land` a structured `ticket` object with typed lines and mark `capitalGainCents` as memo, not cash; or teach `ticketCheck` to ignore basis/gain/payoff keys (`settlement-preview.ts:286-310`).
-- Surface `standStage`, `harvestDay` and both `enablingTool` and `alternativeEnablingTool` in the block outcome, and add `PRECONDITION_FAILED` / `CROP_STAND_BLOCKS_SALE` sentences to `language.ts`.
-- Add `sell_structure` (and `get_structure_status`) to the guided action definitions with a resale-quote preview, or intentionally mark structures as held-only and remove the core sale from player reach.
-- Add `navCents` before/after (or reuse the carryover delta at `finance-desk.tsx:267-273`) to the turn result so the NAV strip is a real delta, not a re-read.
-- Add a `capitalGainCents`, `closingCostsCents` and `parcel` glossary set and a `land` hint for the sale action (`hints.ts:3-32`).
+- Surface the existing `assetSales.parcels` rows (`quoteCents`, `basisCents`, `netCashCents`, `enablingTool`) on the parcel sheet instead of a generic EngineSlice (`observe-views.ts:1840-1860`, `market-desk.tsx:1059-1063`).
+- Add the parcel's crop stand (fieldId, crop, stage, harvest day) and structures-on-parcel to the parcel projection, or join from `context.fields` and the structures slice client-side.
+- `sell_land` already returns every settlement line (`leases.ts:1283-1311`); keep them all in the receipt (`action-dialog.tsx:905-910`).
+- Add a `sell_structure` catalog action or an explicit product decision that structures are not sellable in Guided Farm; the engine verb already exists (`structures.ts:176`).
+- Structures slice: add name, use and a `saleable` flag beside resale and condition (`observe-views.ts:1873-1882`).
+- Return or derive a NAV before/after pair for the sale so the receipt can state the land-bucket change.
+- Parcel picker labels should lead with name and acreage; the records projector currently yields id-first rows.
 
 ## Accessibility
 
-- Keyboard path: Office > Land tab > parcel row > Sell > Review > resolve block > Confirm; focus lands on the sale sheet's net line and returns to the parcel row on cancel.
-- The block is prose with the harvest date - never a greyed button alone - and the same sentence appears in the outcome banner and the journal.
-- Parcel and ticket tables use real table semantics with captions, right-aligned tabular figures, acreage and currency units on every number.
-- The map tile is decorative; the crop, soil and structure facts are repeated in a list for screen readers.
-- Capital gain is visually distinct (memo style, italic label) from cash lines so color is not the only signal.
-- Reduced motion removes the parcel fly-out and the cash count-up ends on the settled value; a `Skip` reveals it immediately.
-- Mode stays legible: `Guided Farm` on the card, `Manual · Human` on the form, `AI` on the cockpit.
+- Keyboard path: holdings list -> parcel card -> sheet -> block buttons -> review -> receipt -> land-bucket link; Escape closes the sheet and returns focus to the parcel card.
+- The block is text with the crop, acreage and date, not a greyed button alone; the reason is bound to the disabled control with `aria-describedby`.
+- Values are tabular with acreage and `$` units; capital gain and net are signed and worded ("gain", "loss").
+- The map, if added, has a list alternative; the current table is the alternative.
+- Reduced motion removes the parcel fly-out; the settlement appears instantly.
+- At 360 px the sale sheet's line items and the map/list toggle stack in one column with no horizontal overflow, and the block buttons keep 44 px targets.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows a parcel is land with acreage, that a crop can be growing on it, that a structure is a building tied to the farm, and can read a NAV bucket.
-- **Likely misconception:** land sells like a machine - click, confirm, cash. Land carries a growing-crop block, closing costs, mortgage payoff and capital gain, so the parcel sheet must state the block and the net before the button.
-- **First success:** open a small unencumbered parcel, read a sale sheet whose lines sum to net, sell it, and watch the land bucket fall while cash rises.
-- **Teaching order:** read holdings > read the parcel sheet > hit the block once and resolve it by harvesting > sell and read the ticket > compare NAV before and after > meet a held structure.
-- **Safe practice:** the first parcel is small and crop-free, the sale sheet is a dry-run preview, and `Add to plan` lets the student stage the sale and inspect it before committing.
+- **Prerequisites:** the student knows a parcel is land with acreage, that a crop can be growing on it, and that a structure is a building tied to the farm.
+- **Likely misconception:** land sells like a machine. Land carries a growing-crop block, capital gain and closing costs, so the sheet must state "cannot sell while a crop is growing" before the Sell button.
+- **First success:** open a small crop-free parcel, read value, gain, closing costs and net, and complete a sale that shows cash and the land bucket change.
+- **Teaching order:** read holdings -> read the sheet -> hit the growing-crop block once -> resolve it by harvesting -> sell -> check net worth.
+- **Safe practice:** the first sale is a small parcel with a simple net breakdown, and the block appears only after the sale basics are understood.
 
 ## Usability risks
 
-- **Discovering the growing-crop block only after clicking Sell** - prevention: the parcel row and sheet show `42 ac corn · harvest day 240` and the disabled button carries the reason; recovery: the block card offers Harvest, Abandon and Wait.
-- **Reading gross value as the cheque** - prevention: the sale sheet leads with net after costs and payoff, with gross below; recovery: the settlement ticket reconciles gross, costs, payoff and net against the preview.
-- **Expecting structures to sell like land** - prevention: the structure card states `Held asset` with no button when no path exists, and a real `Sell structure` sheet when it does; recovery: a `What is this worth?` expander explains its net-worth role.
-- **Missing that a parcel holds a needed structure** - prevention: a named warning (`This parcel contains grain bin B-3`) before confirmation; recovery: cancel keeps the parcel and the bin.
+- **Discovering the crop block only after pressing Sell** - prevention: the crop chip and the disabled Sell with its reason; recovery: the same card offers Harvest, Abandon and Wait.
+- **Expecting structures to sell like land** - prevention: the held-asset state with no dead button; recovery: a "what is this worth" disclosure explains the net-worth role.
+- **Reading gross value as the cheque** - prevention: the sheet leads with net after closing costs and gain; recovery: the receipt reconciles gross, costs and net against the preview.
+- **Missing that the parcel holds a needed structure** - prevention: a named warning before confirmation; recovery: cancel keeps the parcel.
+- **Trust risk - a missing gain read as zero** - prevention: "gain not available - basis missing" instead of $0; recovery: the receipt shows the figure actually used.
+- **A blocked sale that looks like a failed one** - prevention: the block is a card state, not an error toast, and nothing posts; recovery: it persists until resolved.
 
 ## Emotional experience and pacing
 
 - **Before:** attachment to the land and a little greed at the estimated value.
-- **During:** the tension of the block - harvest now, abandon, or wait - then the closing-cost arithmetic.
-- **After:** the clean sense of a trade well made, tempered by losing the parcel's future income.
-- **Peak and ending:** resolving the block is the peak; the settlement ticket and the changed NAV bucket are the ending. Remove the feeling of a hidden fee or a mystery block.
+- **During:** the tension of the block - harvest now, abandon, or wait - and the closing-cost arithmetic.
+- **After:** a clean sense of a trade well made, tempered by losing the parcel's future income.
+- **Peak and ending:** resolving the block is the peak; the settlement ticket and the changed land bucket are the ending. Remove the feeling of a hidden fee.
 
 ## Juice and feedback moments
 
-- **Sale sheet preview** (level 1): the net line settles as the parcel is selected and closing costs itemize; reduced motion: same; sound: none.
-- **Blocked sale card** (level 1): the acreage and harvest day appear once beside the three options; reduced motion: static text with the date; sound: none.
-- **Settlement** (level 2): the parcel row greys to a tombstone while cash counts to the settled net; reduced motion: final cash and tombstone appear together; sound: paper tear, opt-in.
-- **Structure held note** (level 0): the value sits quietly in the net-worth line with no animation; reduced motion: same; sound: none.
+- **Sale sheet preview** (level 1): the net line updates as the parcel is selected, with closing costs itemized; reduced motion: same; sound: none.
+- **Blocked-sale card** (level 1): the crop acreage and harvest day pulse once beside the three options; reduced motion: static text with the date; sound: none.
+- **Settlement** (level 2): the parcel tile leaves the holdings list while cash counts up; reduced motion: the tile greys out and the final cash appears; sound: paper tear, opt-in.
+- **Structure held note** (level 0): the structure value sits quietly in the net-worth line with no animation; reduced motion: same; sound: none.
 
 ## Open questions
 
@@ -120,35 +117,21 @@ Legend: yes = the mode supports it today; partial = a raw readout or one leg exi
 ## Acceptance criteria
 
 - [ ] A student can open a parcel and see its value, gain, costs and net before selling.
-- [ ] A parcel under a growing crop is blocked with the reason, the harvest date and at least one way forward.
-- [ ] Selling posts cash, removes the parcel and updates net worth in one visible step.
+- [ ] A parcel under a growing crop is blocked with the reason and at least one way forward, visible before Sell.
+- [ ] Selling posts cash, removes the parcel and updates net worth.
 - [ ] No button is offered for an action that cannot happen; unsellable structures say so.
-- [ ] The settlement ticket reconciles to the preview, and capital gain is never counted as cash.
-- [ ] The capital gain and closing costs are visible line items with units.
-- [ ] A blocked sale leaves the farm unchanged and keeps the block card visible.
-- [ ] The parcel card names any structure on the parcel before the sale is confirmed.
-- [ ] The student can see land as an appreciating asset next to a depreciating machine.
+- [ ] The settlement receipt reconciles to the preview.
+- [ ] Capital gain and closing costs are visible line items.
+- [ ] A blocked sale leaves the farm unchanged and persists until resolved.
+- [ ] No parcel id, tool name or JSON appears as the player-facing label; parcel and buyer are chosen from pickers.
+- [ ] The disabled Sell carries its reason in visible text, and a missing gain or value is labelled, never zero.
+- [ ] The sheet shows net proceeds, lost annual income and any structures lost before confirmation.
+- [ ] The receipt is in-dialog and reconciles gross, costs, gain and net.
+- [ ] The parcel-to-sale path is keyboard-complete, axe-clean and free of horizontal overflow at 360 px.
 
 ## Core dependencies (out of scope)
 
-- Land values, capital gain and closing-cost formulas are engine values (`leases.ts:1160-1185`); the UI displays them.
-- Structure sale pricing, commission and transport are engine values (`structures.ts:176-260`); the UI can only quote them.
+- Land values, capital gain and closing-cost formulas are engine values (`leases.ts:1130-1180`); the UI displays them.
+- A dedicated structure-sale path exists as an engine tool (`structures.ts:176`) but its product exposure is a catalog decision.
 - Parcel ownership, leases and transfers come from the land/lease engine.
-- NAV buckets for land and structures come from scoring and the ledger (`finance-plan.ts:397-471`).
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: in-progress.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
-- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - There is no Holdings surface for land. The Manual holdings card only covers machines, workers, housing and products (`holdings-card.tsx:39`); parcels live in the office Land desk and structures in Equipment/Storage, so the prompt's "Holdings > Land" journey has no single home.
-  - The structure sale exists in the core but has no designed entry: `sell_structure` (`structures.ts:176-260`) is not one of the frontend action definitions (`action-catalog.ts:48-947`); it appears only as a generic specialist action (`action-catalog.ts:1262-1277`), so the player meets `Sell Structure` in the tool index with a raw schema form, no resale quote, no condition context and no held-asset state.
-  - The block reason is computed but not shown. `sell_land` returns `reason: 'a growing crop stand occupies the parcel'`, `standStage`, and both `terminate_crop` and `harvest_field` options (`leases.ts:1119-1140`); the banner renders only `explainCode(PRECONDITION_FAILED)` and one enabling tool (`outcome-banner.tsx:179-231`), and `PRECONDITION_FAILED` has no plain sentence in `language.ts:3-30`.
-  - The generic ticket check will cry wolf on an honest sale. `sell_land` reports `costBasisCents`, `capitalGainCents`, `mortgagePayoffCents` and `cashProceedsCents` beside `netCashCents` (`leases.ts:1296-1325`); `ticketCheck` signs every non-net cents key as a cash component (`settlement-preview.ts:221-310`), so basis, gain and payoff count as credits and the dialog warns "Ticket lines do not add up" (`action-dialog.tsx:304-339`).
-  - The parcel row does not show what is growing on it. The table carries tenure, rent, owner and expiry only (`land-plan.ts:140-164`), while `cropStand` lives on fields keyed by `parcelId` (`leases.ts:1108-1116`); the Land desk never joins them (`land-desk.tsx:366-442`).
-  - Sale proceeds are not shown against net worth. The NAV breakdown is a static bucket ledger (`finance-desk.tsx:773-800`), and the engine's asset-sale slice with parcel quote, basis and net cash (`observe-views.ts:1412-1439`) is flattened to "N rows" by the generic slice renderer (`market-depth.tsx:594-611`).
-  - Structures have no sale status: the storage desk shows capacity, free space and condition (`storage-desk.tsx:320-360`), while the observation points structures at `get_structure_status`, not a sale (`observe-views.ts:1428-1437`).
-  - The hint is wrong for land. The `sell` fallback hint ("Pick the product and quantity. The preview shows the haircut and net settlement.") matches `sell_land` by prefix (`hints.ts:25,34-49`).
-  - No glossary entries explain capital gain, closing costs, appreciation or a parcel; only Fee simple, Easement and NAV exist (`glossary.ts:223-231,353-371`).
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.
+- NAV buckets for land and structures come from the scoring engine.

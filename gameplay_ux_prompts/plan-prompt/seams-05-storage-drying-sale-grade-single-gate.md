@@ -42,6 +42,7 @@
 | Sell lot | Sale screen | Outlet, quantity | Settlement at persisted grade and moisture |
 | View ticket | Sale receipt | None | Price, moisture dockage, grade discount, net |
 | View NAV | Holdings → NAV | None | Stored lot and equipment values counted once |
+| Set drying target | Drying dialog | Target moisture in %, bounded between the achievable minimum and the lot's current moisture, defaulted to the safe-storage value, with a live fuel and cost readout | Projected grade and cost update before confirm |
 
 ## Screens and panels
 
@@ -61,6 +62,8 @@
 - **After each action:** a journal line, a lot update and a badge refresh.
 - **Warnings:** lot heating (blocked everywhere), bin full, no dryer fuel, target below achievable, sample lot cannot be relabelled, lot already dried this pass.
 - **Consistency guarantee:** if two outlets disagree about grade or price basis, that is a visible bug card, not something the player has to discover by selling twice.
+- **Deal visible before commitment:** the drying dialog shows moisture now → after, fuel, time and cash after before it charges; the sale screen shows the persisted grade, the dockage and the net estimate before the sell button is enabled.
+- **In-dialog receipt:** the drying run and the sale keep their receipt on the same surface - fuel, time, moisture delta, or price, dockage, discount and net - with the journal line and a "Do another", instead of a toast after the dialog closes.
 
 ## Progression and unlocks
 
@@ -93,6 +96,8 @@
 - Charts of temperature have text summaries.
 - Dialogs trap focus and return it; the sale receipt is announced.
 - Reduced motion disables bin-fill animations; the percentages remain.
+- **Keyboard and width:** the bin grid, lot table and settlement ticket are reachable in order by Tab; Escape closes the drying dialog with a discard guard and returns focus to the lot card; at 360 px the ticket columns stack without horizontal overflow and every control is a 44 px target.
+- **Axe and names:** the storage hub and sale screen are axe-clean for serious/critical violations, and each grade badge's accessible name matches its visible text ("Grade 2, 18.2% moisture").
 
 ## Player mental model and learnability
 
@@ -108,6 +113,8 @@
 - **Mixing a wet lot into a dry bin blind** - prevention: the weighted moisture preview before commit; recovery: cancel and keep both lots untouched.
 - **Expecting one drying pass to hit any target** - prevention: the bounded-reduction note with the second-pass cost; recovery: choose an achievable target or dry twice.
 - **Trusting an outlet's optimistic price** - prevention: the shared persisted-grade badge and ticket; recovery: a visible bug card if two outlets disagree.
+- **A missing temperature reading read as safe** - prevention: "no reading" is shown as unknown, not a cool 0°; recovery: aeration is suggested until a reading exists.
+- **A drying estimate shown as the settled cost** - prevention: the preview labels fuel and cost "(estimate)"; recovery: the receipt shows the settled charge and any difference.
 
 ## Emotional experience and pacing
 
@@ -139,6 +146,11 @@
 - [ ] A sample or low-grade lot cannot be relabelled to a better price.
 - [ ] The settlement ticket itemises how the net price was reached.
 - [ ] Lot value, drying cost and NAV reconcile and survive the year boundary.
+- [ ] No raw tool name, JSON or internal lot id appears on the storage, drying or sale surface; the lot is named by crop and bin.
+- [ ] Target moisture is bounded, unit-labelled and defaulted, and the preview shows the one-pass limit before confirm.
+- [ ] The same persisted grade and moisture appear on every outlet and in the ticket; any estimate is labelled.
+- [ ] The drying and sale receipts stay on their dialog with the ledger line visible there.
+- [ ] A test names the single-gate behaviour: a heating lot is refused at every outlet with the same message, and a second drying pass cannot double-charge.
 
 ## Core dependencies (out of scope)
 

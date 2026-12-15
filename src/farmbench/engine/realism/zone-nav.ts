@@ -1,12 +1,9 @@
 /** Realism spatial crop truth: per-zone stands value the growing book.
  *
- * Purpose: zone stands are the finer truth when present — summed per zone
- * with no double count against the field stand. Standard fields without
- * zones never reach this module's non-null path, which is what keeps
- * `standard` NAV bit-identical with the realism code present or absent.
- * Owner: engine/realism/. Sync: scoring.ts cropAssetValues delegates here
- * first and falls back to field stands on null; change the branch contract
- * only with a legacy-identical standard test.
+ * Zone stands are the finer truth when present, summed per zone with no double
+ * count against the field stand; standard fields without zones never reach the
+ * non-null path, keeping `standard` NAV bit-identical with realism present or
+ * absent. `scoring.ts` delegates here first, falling back to field stands on null.
  */
 import {
   growingCropValueCents,

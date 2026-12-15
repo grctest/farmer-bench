@@ -41,6 +41,8 @@ You are the crew boss who knows the difference between "we have twelve crew hour
 | Check truck slots | Truck pips | - | Bound and free truck capacity this phase |
 | Open the overload queue | Board > Queue | - | Orders waiting because a bound was reached |
 
+- The order dialog footer is the control that matters: it names the free hours, the order's need and the bind-or-queue outcome with the number that decided it, and the crew picker lists real people rather than ids.
+
 ## Screens and panels
 
 - **Crew-hour bar:** one bar with two segments, "work" and "reserve", and a caption "12 h total - 3 h reserve = 9 h schedulable".
@@ -57,6 +59,8 @@ You are the crew boss who knows the difference between "we have twelve crew hour
 - **After commitment:** the bar and pips update; a queued order shows its place, not a false success.
 - **Overload:** "No schedulable crew hours left this phase - your order is queued. The reserve is kept for chores."
 - **Never hide:** the reserve amount, a bound truck slot, or a capacity number the engine cannot compute - "not available" rather than a default dressed as live.
+- **In-dialog receipt:** placing an order ends in the dialog with either "Bound - 2 h used, 2 h free left" or "Queued - position 2, waiting for hours", with the board's new numbers beside it and a "Place another" action.
+- **Deal visible before commitment:** the footer's bind-or-queue line is the deal - free hours, needed hours, truck slots - shown before the confirm, and repeated in the receipt so the two never disagree.
 
 ## Progression and unlocks
 
@@ -85,6 +89,8 @@ The board is the crew's day: each operator slot is a real person, and a bound or
 - The phase selector is keyboard-operable with the current phase announced.
 - Reduced motion: bars and pips update instantly; no filling animation is required.
 - Sound is opt-in: a soft notch when a slot binds and a calm queue tone.
+- Keyboard: the phase selector is a tablist with arrow keys, the crew-hour bar has a text equivalent reachable with Tab, and the order footer is announced when the dialog opens so a screen-reader user hears bind-or-queue first.
+- At 360 px the crew-hour bar stacks above the pips and the reserve popover opens as a bottom sheet, with no horizontal overflow and 44 px targets on the pips and phase tabs.
 
 ## Player mental model and learnability
 
@@ -100,6 +106,8 @@ The board is the crew's day: each operator slot is a real person, and a bound or
 - **The reserve is invisible** - prevention: it is a labeled segment with a popover; recovery: the order footer repeats the schedulable number.
 - **Over-ordering silently over-binds** - prevention: the scheduler queues and the dialog says so; recovery: the overload queue lists every waiting order.
 - **Trust risk - a stale default is shown as live capacity** - prevention: live state overrides defaults and the source is labeled; recovery: "Refresh" re-reads the state.
+- **An order silently queues while the player believes it bound** - prevention: the footer says "will queue" before confirm and the receipt repeats the queue position; recovery: the overload queue lists it with the phase it waits for.
+- **A missing capacity number reads as zero free hours** - prevention: an uncomputable value shows "not available", not 0 h, and the footer says the schedule cannot be judged; recovery: Refresh or the AI cockpit view shows the raw state.
 
 ## Emotional experience and pacing
 
@@ -130,6 +138,10 @@ The board is the crew's day: each operator slot is a real person, and a bound or
 - [ ] Extra orders queue rather than over-bind.
 - [ ] Live state overrides capacity defaults, and the source of each number is labeled.
 - [ ] Unavailable capacity numbers show an honest state, never a stale default.
+- [ ] No raw tool name, phase code or JSON appears on a player surface; the phase reads "Morning / Afternoon / Evening / Night", and crew members are named people, not ids.
+- [ ] Every number on the board carries a unit ("h", "slots") and its source ("live" or "baseline"), and the reserve is labelled where it is deducted.
+- [ ] The order footer states bind or queue with the deciding number before confirm, and the receipt repeats it after.
+- [ ] A test names the reserve deduction: schedulable hours equal total minus reserve, and a hire raises the total without raising the reserve-adjusted free hours beyond the true gain.
 
 ## Core dependencies (out of scope)
 

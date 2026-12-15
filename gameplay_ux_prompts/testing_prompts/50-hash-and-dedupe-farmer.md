@@ -40,6 +40,8 @@ You are the archivist-farmer who suspects the save file is telling a small lie. 
 | Re-commit identical state | Phase end | - | Deduplicated; no second row |
 | Verify the manifest chain | Integrity desk | - | Each seal valid or the first broken one |
 | Replay the run | Replay view | tick range | Per-tick hashes to compare |
+| Choose the field to mutate | Archive desk | field picker of persisted fields, each with its current value and type | Only that field changes in the scratch copy |
+| Set the replay range | Replay view | start tick and end tick, bounded to the recorded ticks and defaulted to the full run | Per-tick hashes ready to compare |
 
 ## Screens and panels
 
@@ -56,6 +58,8 @@ You are the archivist-farmer who suspects the save file is telling a small lie. 
 - **After commitment:** "committed once" or "deduplicated - identical state already recorded at tick N".
 - **Warnings:** a cached hash that matches the old state after a mutation is amber with "cache not invalidated".
 - **Never hide:** a duplicate row, a broken chain link, or a replay divergence - each keeps its tick and hash.
+- **The deal before commitment, as one sentence:** "This commit will write one row at tick T with hash H, or nothing if that row already exists - it never edits an earlier row", shown beside the button so the dedupe outcome is predictable rather than a surprise.
+- **Receipt in place:** a commit or a dedupe leaves a receipt card with its seal ("committed" or "already recorded"), the tick, the written hash or the original row's tick, the chain verdict and a "Do another" that returns to the same scratch field; the timeline stays behind it.
 
 ## Progression and unlocks
 
@@ -82,6 +86,8 @@ An automation that commits at phase end uses the same dedupe key as a player. Th
 - Match, stale and duplicate are icon + word + color, never color alone.
 - The timeline is a real table with row headers, reachable by keyboard, and the replay strip exposes "same" or "different" as words.
 - Reduced motion: rows appear without sliding; sound is opt-in.
+- **Keyboard path:** Archive desk -> field picker -> mutate -> read both hashes -> Commit -> receipt -> the timeline row; Escape leaves the drill with the scratch copy intact and focus returns to the field that was mutated, not to the page top.
+- **Small screen and names:** at 360 px the hash pair stacks above the timeline and a long hash wraps inside its monospaced block instead of widening the page; copy and verify controls stay 44 px, the "stale" and "deduplicated" badges are announced by the same words they show, and axe stays serious/critical clean with the commit preview and a finding row open.
 
 ## Player mental model and learnability
 
@@ -97,6 +103,8 @@ An automation that commits at phase end uses the same dedupe key as a player. Th
 - **A duplicate row hides in a long timeline** - prevention: duplicates are labelled and sorted to the top; recovery: open the row's source.
 - **Trust risk - the chain verifies while a row is duplicated** - prevention: chain verification and dedupe are reported separately; recovery: the timeline shows both facts.
 - **A replay divergence is blamed on the student** - prevention: the first divergent tick and both hashes are shown; recovery: compare against the recorded artifact.
+- **An absent cached hash is read as zero or as "matches"** - prevention: an empty cache renders "not cached", never `0` or a blank that looks equal; recovery: the cache inspector offers a rebuild.
+- **A deduplicated commit is read as a failed commit** - prevention: the receipt says "already recorded at tick N" and links that row; recovery: the retry returns to the same preview with the original row in view.
 
 ## Emotional experience and pacing
 
@@ -127,6 +135,11 @@ An automation that commits at phase end uses the same dedupe key as a player. Th
 - [ ] The manifest chain still verifies after a deduplicated commit.
 - [ ] The observation cache is invalidated when the state version changes.
 - [ ] Replaying the run reproduces the recorded hashes at every tick.
+- [ ] The mutated field is named by its player label with its current value, never by a raw storage key on the desk.
+- [ ] The commit preview shows tick, recomputed hash, cached hash and row-exists before the write, and the receipt stays on the desk afterwards.
+- [ ] An absent cached hash reads "not cached", never zero or an empty string that looks like a match.
+- [ ] At 360 px the hash pair and timeline do not overflow horizontally; every control is keyboard reachable and focus returns after Escape.
+- [ ] Axe reports no serious/critical violations with the commit preview and a finding row open.
 
 ## Core dependencies (out of scope)
 

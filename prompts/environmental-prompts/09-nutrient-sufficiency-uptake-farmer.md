@@ -54,5 +54,5 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 - New or renamed symbols: `src/farmbench/engine/fertilizer.ts#nitrogenRetentionForApplication`, `src/farmbench/engine/soil.ts#nitrateLeachingKgHa`.
 - Relevant changed files: `src/farmbench/engine/fertilizer.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/crop-nutrients.ts`, `src/farmbench/tools/registry/observability.ts`.
 - Resolved since the matching audit: old H-1 (uptake hidden), M-2 (pH live only) and M-3 (no physiology proof) are resolved: uptake profile with `phQuality` is published and a paired lens exists.
-- Remaining high-priority caveat: [Medium-High] retention is still dropped at completion and OM mineralization is credited without a pool debit.
+- Remaining high-priority caveat: [Medium-High] urea rain-before-incorporation is unreachable at completion (`rainMmBeforeIncorporation: 0`) and the cell uptake path still credits OM mineralization without a pool debit.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/nutrient-sufficiency-uptake-farmer/findings-and-fixes.md`.

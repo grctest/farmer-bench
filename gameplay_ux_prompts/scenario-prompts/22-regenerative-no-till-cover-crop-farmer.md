@@ -45,6 +45,9 @@ You farm the soil, not just the crop. Every field is a long conversation: cover 
 | Harvest | Field > Harvest | Field, date | Creates a lot with grade and quantity |
 | Sell | Market > Lots | Lot, outlet | Posts cash for the lot |
 
+- Field and lot are pickers from the farm's own list; amendment rate is bounded by the cap remaining and shows its unit (kg/ha or lb/ac) with the cap as its maximum; cover seeding rate defaults from the species' published rate.
+- The tillage picker lists the three systems with their current setting marked, so a policy change is a choice against the current state, not a blank dropdown.
+
 ## Screens and panels
 
 - **Field header (always visible):** rotation strip, pH, N-P-K, soil water, tillage chip, cover chip and active amendment chips.
@@ -62,6 +65,8 @@ You farm the soil, not just the crop. Every field is a long conversation: cover 
 - **After commitment:** ledger lines, the cover or amendment record, the termination credit, the grade and the sale net.
 - **Warnings:** a cover younger than the minimum termination age, an amendment cap reached, a no-till refusal for a till order, cover competition for water, and a rotation penalty.
 - **Never hide:** the gap between plan assumptions and actuals, or whether a nitrogen credit is an estimate or a settled value.
+- **In-dialog receipt:** terminating or applying an amendment ends on a receipt inside the dialog - the credit settled from its range, residue, cost and cap left, the field's soil line - staying until dismissed, with "Do the next field".
+- **Deal visible before commitment:** the preview shows seed or amendment cost, cap remaining after this, the credit range as an estimate, and the tillage effect on residue and compaction beside the confirm button.
 
 ## Progression and unlocks
 
@@ -93,6 +98,8 @@ You farm the soil, not just the crop. Every field is a long conversation: cover 
 - The soil trend and rotation strip have text summaries and table toggles.
 - Reduced motion removes the cover-spread and count-up animations; the final numbers remain.
 - 8th-grade copy; "nitrogen credit", "residue", "inoculant" and "termination" are explained on first use.
+- At 360 px the Plan-versus-actual two columns stack assumption above actual with the variance under both, and the amendment chips wrap rather than scroll; every tab and chip is at least 44 px tall.
+- Axe is clean on the Soil desk and with an amendment dialog open; the rotation strip and cover chip read as text with their icons, and control names match the visible crop and species names.
 
 ## Player mental model and learnability
 
@@ -108,6 +115,8 @@ You farm the soil, not just the crop. Every field is a long conversation: cover 
 - **The plan budget is read as actual money** - prevention: "your assumptions" and "ledger actual" are separate columns with different styling; recovery: the variance line, or an honest unavailable state.
 - **A tillage refusal reads as a bug** - prevention: the refusal names the policy and offers the two valid paths; recovery: change the policy with a preview, or terminate the cover.
 - **Trust risk: an amendment's effect is too vague to verify** - prevention: each amendment says when its effect will appear and where to see it; recovery: the soil history table.
+- **The nitrogen-credit range is read as a promise** - prevention: the range is labelled "(estimate)" and styled apart from settled harvest numbers; recovery: the termination receipt shows the settled credit.
+- **The terminate action is disabled with no reason** - prevention: an under-age cover's Terminate button says "18 of 25 days" on its face; recovery: the countdown card waits and offers nothing else.
 
 ## Emotional experience and pacing
 
@@ -142,6 +151,11 @@ You farm the soil, not just the crop. Every field is a long conversation: cover 
 - [ ] Rotation history is visible and its quality effect is explained at planting.
 - [ ] Harvest effects from cover and amendments are attributed in the lot passport.
 - [ ] The season view reconciles cover seed, amendments, field work and sale.
+- [ ] No raw species, amendment or tool id is shown on the Soil desk; names are the catalog's player labels.
+- [ ] Every amendment rate is bounded by the cap remaining, unit-labelled and defaulted from the species or product.
+- [ ] The termination and amendment dialogs show cost, cap after and the credit range as an estimate, and end on an in-dialog receipt.
+- [ ] The Soil desk is axe-clean, has no horizontal overflow at 360 px, and Escape returns focus to the field card.
+- [ ] A test names the behaviour: a nitrogen credit is always rendered as a range labelled estimate until termination settles it.
 
 ## Core dependencies (out of scope)
 

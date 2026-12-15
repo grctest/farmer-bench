@@ -29,6 +29,8 @@ import {
   resumeWorkOrder,
   WORK_ORDER_MASK_CELL_CAP,
   WORK_ORDER_MASK_FALLBACK_NOTE,
+  WORK_ORDER_MASK_RUN_CAP,
+  workOrderCoverageNote,
   workOrderCoverageView,
 } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import {
@@ -366,6 +368,46 @@ describe('work-order zones & coverage (Agent C)', () => {
   });
 });
 
+describe('work-order coverage note', () => {
+  test('a drawable mask publishes full detail', () => {
+    const order = zonedOrder('WO-NOTE-FULL', [20, 20]);
+    const advanced = advanceWorkOrder(order, 5 / order.areaRateAcH, 1);
+    expect(advanced.coverage?.maskDetail).toBe('full');
+    expect(workOrderCoverageNote(advanced)).toEqual({ mapState: 'full' });
+  });
+
+  test('run-cap, legacy and absent coverage map to honest bounded notes', () => {
+    const order = zonedOrder('WO-NOTE-RUN', [20, 20]);
+    const advanced = advanceWorkOrder(order, 5 / order.areaRateAcH, 1);
+    const coverage = advanced.coverage as NonNullable<typeof advanced.coverage>;
+    expect(
+      workOrderCoverageNote({
+        ...advanced,
+        coverage: { ...coverage, maskDetail: 'run-cap' },
+      }),
+    ).toEqual({
+      mapState: 'simplified',
+      reason: 'run-cap',
+      capValue: WORK_ORDER_MASK_RUN_CAP,
+    });
+    expect(
+      workOrderCoverageNote({
+        ...advanced,
+        coverage: { cellM: 10, doneRuns: [], doneAcres: 0 },
+      }),
+    ).toEqual({ mapState: 'unknown' });
+    const legacy = createWorkOrder({
+      id: 'WO-NOTE-LEGACY',
+      operation: 'till',
+      fieldId: 'F-001',
+      acres: 40,
+      plan: legacyPlan,
+      createdTick: 0,
+    });
+    expect(workOrderCoverageNote(legacy)).toBeUndefined();
+  });
+});
+
 const catalog = await loadCatalogBundle();
 
 /** Build starting state for zones. */
@@ -677,6 +719,12 @@ describe('work-order cell masks (Phase 2 §C)', () => {
         advanced.zoneProgress ?? {},
       ),
     );
+    expect(advanced.coverage?.maskDetail).toBe('cell-cap');
+    expect(workOrderCoverageNote(advanced)).toEqual({
+      mapState: 'unavailable',
+      reason: 'cell-cap',
+      capValue: WORK_ORDER_MASK_CELL_CAP,
+    });
     expect(doneAcresOf(advanced)).toBeCloseTo(20, 9);
     expect(advanced.zoneProgress).toEqual({ 'Z-1': 100, 'Z-2': 0 });
     expect(() => assertCoverageInvariants(advanced)).not.toThrow();

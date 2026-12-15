@@ -39,6 +39,8 @@ The student feels like the farmer who bets on the hot, dry field everyone else w
 | Harvest | Field card → Harvest | Header, combine, speed, moisture target | Header-compatibility check and loss preview |
 | Store | Storage tab → Bin | Bin, target moisture | Safe-storage band and spoilage clock |
 | Sell | Market desk → Sorghum | Channel, lot | Grade, shrink and net check |
+| Pick the field | Comparison → Field | Field picker with acreage, soil and this season's water history | The comparison re-reads for that field; no comparison ever runs on a generic default |
+| Set population and depth | Planting dialog → Population / Depth | Bounded seeds/ac with the sorghum default, depth in inches with a soil-moisture hint | Review lists the exact values before the work order is queued |
 
 ## Screens and panels
 
@@ -56,6 +58,8 @@ The student feels like the farmer who bets on the hot, dry field everyone else w
 - The corn comparison is repeated after harvest in the season review: which crop actually won on this field and why.
 - Header compatibility is confirmed before booking, and a mismatch never charges the player twice.
 - Price settlement always shows the sorghum reference, never corn's.
+- The planting dialog ends in a receipt: field, acres, population, cost, the warm-soil window and the round spent, with "Plant another field" beside "Done".
+- The comparison card shows current state beside each choice (this field's soil, water stress so far, corn and sorghum projected yield bands), and an estimated band is drawn as a range labelled "estimated", never as a single settled number.
 
 ## Progression and unlocks
 
@@ -84,6 +88,8 @@ The student feels like the farmer who bets on the hot, dry field everyone else w
 - "Estimated" and confidence labels are plain words, not just faded styling.
 - Heat and drought chips use icon + text + color.
 - Numbers always carry their unit (bu/ac, lb/ac, °C, $/bu).
+- The comparison chart's table alternative is reachable by keyboard, and each projected band announces "estimated" as a word, not just a faded style.
+- The comparison and planting dialog stack to one column at 360 px with no horizontal overflow, and the header picker options are at least 44 px tall.
 
 ## Player mental model and learnability
 
@@ -98,6 +104,8 @@ The student feels like the farmer who bets on the hot, dry field everyone else w
 - **Trusting the drought chart as sorghum-specific** - prevention: the chart is annotated "estimated" wherever the curve is generic; recovery: the stress chip repeats the confidence note in plain words.
 - **Ignoring the header scope** - prevention: the harvest panel confirms "Corn header covers sorghum: OK" before booking; recovery: a refused work order names the correct header and charges nothing.
 - **Comparing on a generic field** - prevention: the comparison uses this field's soil and weather; recovery: the season review repeats the result with the actual yield.
+- **An estimated drought response rendered as a settled curve** - prevention: the band is a range with "estimated" in words plus a confidence note; recovery: the season review replaces the estimate with the actual outcome and says which was right.
+- **A header that looks compatible until the work order** - prevention: the harvest panel checks crop scope in the picker and disables incompatible headers with the reason visible; recovery: the refusal names the correct header and charges nothing.
 
 ## Emotional experience and pacing
 
@@ -127,6 +135,12 @@ The student feels like the farmer who bets on the hot, dry field everyone else w
 - [ ] The corn header is accepted for sorghum harvest without a mismatch penalty.
 - [ ] Sorghum settles at its own reference price, not corn's.
 - [ ] Every irreversible action has a preview and a confirmation.
+- [ ] No raw tool name, JSON or field/header id appears on a player surface; the header check reads in words ("Corn header covers sorghum").
+- [ ] Population and depth are bounded, unit-labelled and defaulted, and an invalid value is explained at the field.
+- [ ] Every projected yield band is a labelled range marked "estimated" in words, never a single settled number.
+- [ ] The comparison is run against a chosen field, and the planting ends in a receipt with the window and round.
+- [ ] The comparison chart is axe-clean, keyboard readable, and has a table alternative that fits 360 px without overflow.
+- [ ] A test names the behaviour: a generic drought curve renders with an "estimated" label and a sorghum-specific one does not.
 
 ## Core dependencies (out of scope)
 

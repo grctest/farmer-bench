@@ -44,6 +44,10 @@ You seed a cover mix for the soil, not the market. The reward is quiet and real 
 | Re-seed | Cover card > Re-seed | Seed | Recovery after a failed stand, at a cost |
 | View follower | Cover card > Follower | - | Shows the N, quality and weed effects queued for the next crop |
 
+- **Control specificity:** Terminate is a day action - a bounded day picker defaulted to today, clamped to the open window, with the projected credit and seed-set risk recomputed beside it as the day moves; there is no free-text timing field.
+- **Picker over id:** Graze offers the farm's herds by name with head count beside the biomass gate, never a herd id; `cover_mix` and `terminate_intercrop` stay in a title, not on the chip.
+- **Bounds, units and defaults:** Biomass in lb/ac against the grazing gate, GDD toward 750, seed rate in lb/ac with the 70/16/7 rye/clover/radish split as the labelled default, and the service credit in ¢/ac - each read-only or bounded.
+
 ## Screens and panels
 
 - **Cover header:** species mix, biomass, GDD out of 750, seeded day, termination deadline, frost risk, seed-set flag.
@@ -59,6 +63,8 @@ You seed a cover mix for the soil, not the market. The reward is quiet and real 
 - **After commitment:** the seedbank change, the credit posting, and the follower-field effects.
 - **Warnings:** seeding window closing, low biomass, termination deadline near, rye heading, frost, grazing denied for lack of biomass.
 - **Never hide:** a reduced or lost credit, a rising seedbank, or the planting delay carried to the next crop.
+- **Receipt in the dialog:** after termination, the same card keeps the result - credit earned or reduced, seed-set yes/no, seedbank delta, follower effects - with a "Do another" back to the cover card; it never collapses into a toast alone.
+- **The deal before commitment:** seed and labour cost, the projected credit, and the follower effect at risk sit beside the Terminate button, with the estimate labelled as an estimate until the posting.
 
 ## Progression and unlocks
 
@@ -88,6 +94,8 @@ You seed a cover mix for the soil, not the market. The reward is quiet and real 
 - Seed-set risk is icon plus text, never colour alone.
 - Reduced motion for the biomass bar; no flashing on a frost warning.
 - Plain copy for intercrop, termination and seedbank, with first-use tooltips.
+- Names match visible content: the card's accessible name reads "Cover mix - terminate" with the same words on screen, and the seed-set flag carries its text into the name, not only an icon.
+- At 360 px the cover card stacks header, service card and follower preview in one column with no horizontal overflow; the biomass bar and the deadline chip stay 44 px tall targets.
 
 ## Player mental model and learnability
 
@@ -103,6 +111,9 @@ You seed a cover mix for the soil, not the market. The reward is quiet and real 
 - **Seed set is discovered too late** - prevention: the termination deadline and a heading indicator are always visible; recovery: terminate late with the seedbank cost shown.
 - **Grazing is expected to pay cash** - prevention: the graze action shows the biomass gate and the credit effect, not a price; recovery: the denial names the requirement.
 - **The service credit is double-counted mentally** - prevention: the watermark shows it is once per field-year; recovery: the ledger line shows the single posting.
+- **Grazing is disabled with no visible reason** - prevention: the Graze control keeps its place with "needs a herd and biomass" written under it and the gate value beside it; recovery: the denial names the missing herd or the biomass shortfall and offers mow instead.
+- **The projected credit reads as settled** - prevention: the service card marks it "projected - posts at termination" with a dotted underline until the watermark stamps; recovery: the receipt repeats the posted figure.
+- **The follower preview overflows on a phone** - prevention: the +38 lb/ac N, +2% quality and -0.05 weed lines wrap as one stacked list with units; recovery: the panel is reachable from the cover card without horizontal scrolling.
 
 ## Emotional experience and pacing
 
@@ -134,6 +145,11 @@ You seed a cover mix for the soil, not the market. The reward is quiet and real 
 - [ ] The follower preview shows the N, quality and weed effects at stake.
 - [ ] The service credit posts once per field-year and never as buyer cash.
 - [ ] An unterminated stand and the seedbank survive the year boundary.
+- [ ] No raw tool name, JSON or id appears on a player surface; `plant_intercrop` and `terminate_intercrop` live only in a title.
+- [ ] The termination day is bounded to the window, unit-labelled, and defaulted to today; biomass, GDD and credit show units and a basis.
+- [ ] The projected credit is labelled as an estimate until it posts, and the receipt stage shows the posted value and the seedbank delta.
+- [ ] The Graze control, when disabled, shows its reason in text; a test names that the reason is visible.
+- [ ] At 360 px the cover card and follower preview have no horizontal overflow, and axe reports no serious or critical violations with the termination dialog open.
 
 ## Core dependencies (out of scope)
 

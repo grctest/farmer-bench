@@ -135,7 +135,11 @@ import {
   ipBackedContractFactor,
   shatterLossFactor,
 } from './timing-curves.ts';
-import { dailyWeather, fieldWeatherProfileForField } from './weather.ts';
+import {
+  dailyWeather,
+  type DailyWeather,
+  fieldWeatherProfileForField,
+} from './weather.ts';
 import {
   birdDamagePctForExposure,
   wildlifeDamageRemainingForSpecies,
@@ -147,6 +151,233 @@ import {
   harvestedYield,
   lodgingPercentFromWeather,
 } from './yield.ts';
+
+// @lat: [[crop-operations#Harvest losses and field history]]
+/** One completed spray inside a stand's season, as harvest settlement reads it. */
+export interface HarvestSprayRecord {
+  readonly productId: string;
+  readonly growthStageAtApplication?: string;
+  readonly completedOrdinal: number;
+}
+
+/**
+ * Completed sprays between stand planting and the harvest day.
+ * Purpose: disease timing, protectant windows and bloom bee-hazard all read the
+ * same spray list, so the zoned and whole-field paths can never disagree about
+ * which applications count. Owner: harvest settlement; Sync: the window is
+ * inclusive of the planting day and the harvest day.
+ */
+export function completedHarvestSprays(
+  state: FarmState,
+  fieldId: string,
+  stand: { readonly plantingYear: number; readonly plantingDay: number },
+  clock: SimClock,
+): HarvestSprayRecord[] {
+  const standStartOrdinal = stand.plantingYear * 365 + stand.plantingDay;
+  const harvestOrdinal = clock.yearIndex * 365 + clock.day;
+  return state.workOrders.flatMap((past) => {
+    const effectData = past.effectData;
+    const completedTick = past.lastProgressTick;
+    if (
+      past.fieldId !== fieldId ||
+      past.operation !== 'spray' ||
+      past.status !== 'complete' ||
+      effectData?.kind !== 'spray_field' ||
+      typeof completedTick !== 'number' ||
+      !Number.isSafeInteger(completedTick)
+    ) {
+      return [];
+    }
+    const applied = clockAtTick(completedTick);
+    const completedOrdinal = applied.yearIndex * 365 + applied.day;
+    if (
+      completedOrdinal < standStartOrdinal ||
+      completedOrdinal > harvestOrdinal
+    ) {
+      return [];
+    }
+    return [
+      {
+        productId: effectData.productId,
+        ...(effectData.growthStageAtApplication === undefined
+          ? {}
+          : {
+              growthStageAtApplication: effectData.growthStageAtApplication,
+            }),
+        completedOrdinal,
+      },
+    ];
+  });
+}
+
+/**
+ * Harvest pollination factor from the same hive and weather authority as the
+ * flowering tick. Root crops are capped at 1 because pollination cannot add
+ * size to a lifted root.
+ */
+export function harvestPollinationValueFactor(input: {
+  readonly state: FarmState;
+  readonly fieldId: string;
+  readonly cropId: string;
+  readonly acres: number;
+  readonly clock: SimClock;
+  readonly weather: DailyWeather;
+}): number {
+  const foragingColonyIds = activePollinationContractColonyIds(
+    input.state.apiaryContracts,
+    input.clock.yearIndex,
+    input.clock.day,
+  );
+  const raw = canonicalPollinationFactor({
+    cropId: input.cropId,
+    effectiveHives:
+      effectiveHives(input.state.apiary, foragingColonyIds) +
+      rentedHivesForField(
+        input.state,
+        input.fieldId,
+        input.clock.yearIndex,
+        input.clock.day,
+      ),
+    acres: input.acres,
+    tMinC: input.weather.tMinC,
+    tMaxC: input.weather.tMaxC,
+    windMs: input.weather.windMs,
+    precipMm: input.weather.precipMm,
+  });
+  return input.cropId === 'potato' || input.cropId === 'sugar_beet'
+    ? Math.min(1, raw)
+    : raw;
+}
+
+/**
+ * Bloom-spray bee hazard: an insecticide completed while the crop flowered
+ * with colonies foraging destroys part of the pollination the stand carries.
+ */
+export function harvestBeeHazardFactor(input: {
+  readonly state: FarmState;
+  readonly sprays: readonly HarvestSprayRecord[];
+  readonly clock: SimClock;
+}): { readonly factor: number; readonly beeHazardLoss: boolean } {
+  const bloomSpray = input.sprays.some(
+    (spray) =>
+      productMode(spray.productId) === 'insecticide' &&
+      spray.growthStageAtApplication?.toLowerCase() === 'flowering',
+  );
+  const foragingColonyIds = activePollinationContractColonyIds(
+    input.state.apiaryContracts,
+    input.clock.yearIndex,
+    input.clock.day,
+  );
+  const coloniesForaging = input.state.apiary.some(
+    (entry) =>
+      entry.colony.population > 0 &&
+      (foragingColonyIds.size === 0 || foragingColonyIds.has(entry.colony.id)),
+  );
+  return {
+    factor: beeHazardYieldFactor({
+      sprayedAtBloom: bloomSpray,
+      coloniesForaging,
+    }),
+    beeHazardLoss: bloomSpray,
+  };
+}
+
+/**
+ * Sclerotinia settlement for dry bean and sunflower: an unsprayed wet stand
+ * loses the profile band, a label-compliant fungicide inside the flowering
+ * window removes the published efficacy share, and a missed window caps grade.
+ * Other crops settle neutral so a caller can always fold the result.
+ */
+export function sclerotiniaHarvestSettlement(input: {
+  readonly cropId: string;
+  readonly stand: {
+    readonly predictedFloweringDay?: number;
+    readonly plantingYear: number;
+    readonly infectionPressure?: number;
+    readonly leafWetnessHours?: number;
+  };
+  readonly sprays: readonly HarvestSprayRecord[];
+}): {
+  readonly diseaseFactor: number;
+  readonly diseaseGrade: string | null;
+  readonly diseasePressure: number;
+  readonly sprayedProtectant: boolean;
+} {
+  if (input.cropId !== 'dry_bean' && input.cropId !== 'sunflower') {
+    return {
+      diseaseFactor: 1,
+      diseaseGrade: null,
+      diseasePressure: 0,
+      sprayedProtectant: false,
+    };
+  }
+  const floweringOrdinal =
+    input.stand.predictedFloweringDay === undefined
+      ? undefined
+      : input.stand.plantingYear * 365 + input.stand.predictedFloweringDay;
+  const sclerotiniaWindow = CROP_SPRAY_WINDOWS.dry_bean;
+  const sprayedProtectant =
+    floweringOrdinal !== undefined &&
+    input.sprays.some(
+      (spray) =>
+        productMode(spray.productId) === 'fungicide' &&
+        spray.completedOrdinal >=
+          floweringOrdinal - sclerotiniaWindow.startsBeforeFloweringDays &&
+        spray.completedOrdinal <=
+          floweringOrdinal + sclerotiniaWindow.endsAfterFloweringDays,
+    );
+  const diseasePressure = sclerotiniaDiseasePressure({
+    infectionPressure: input.stand.infectionPressure ?? null,
+    leafWetnessHours: input.stand.leafWetnessHours ?? null,
+  });
+  const profile = PEST_PROFILES['dry_bean_sclerotinia'];
+  const untreatedFactor = diseaseSeverityYieldFactor(
+    diseasePressure,
+    profile?.maxYieldLossPct,
+  );
+  const diseaseFactor = sprayedProtectant
+    ? 1 - (1 - untreatedFactor) * (1 - (profile?.treatmentEfficacy ?? 0))
+    : untreatedFactor;
+  let diseaseGrade: string | null = diseaseFactor < 0.92 ? 'US No. 2' : null;
+  const timing = sclerotiniaTimingGrade({
+    sprayedProtectant,
+    diseasePressure,
+  });
+  if (
+    timing.grade !== null &&
+    (diseaseGrade === null || timing.grade === 'sample')
+  ) {
+    diseaseGrade = timing.grade;
+  }
+  return { diseaseFactor, diseaseGrade, diseasePressure, sprayedProtectant };
+}
+
+/**
+ * Calibrated shatter factor at harvest. Soybean follows the calibrated
+ * moisture-shatter curve against the stand's own yield; every other grain uses
+ * the generic delay/dryness curve. Produce and unknown-moisture lots shatter
+ * nothing.
+ */
+export function harvestShatterFactor(input: {
+  readonly cropId: string;
+  readonly harvestMoisturePct: number | null;
+  readonly daysDelayed: number;
+  readonly biologicalYieldPerAcre: number;
+  readonly isProduceHarvest: boolean;
+}): number {
+  if (input.harvestMoisturePct === null || input.isProduceHarvest) return 1;
+  return input.cropId === 'soybean'
+    ? Math.max(
+        0.5,
+        1 -
+          Math.min(
+            0.5,
+            soybeanShatterBushelsPerAcre(input.harvestMoisturePct) /
+              Math.max(1, input.biologicalYieldPerAcre),
+          ),
+      )
+    : shatterLossFactor(input.harvestMoisturePct, input.daysDelayed);
+}
 
 function withHarvestHistoryOncePerCropYear<
   T extends {
@@ -446,12 +677,8 @@ export function applyHarvestCompletion(
     stand.yieldPotentialPerAcre,
     stand.cumulativeQuality,
   );
-  // BIN_FULL: a grain lot must have somewhere to go. Checked before any
-  // moisture/grading work, so a full bin leaves the stand, ledger and inventory
-  // untouched and returns the real work order to the resumable queue. Oilseed
-  // lots convert on the catalog test weight; non-bushel crops keep the legacy
-  // path. Owner: crop harvest settlement. Sync: occupancy comes from persisted
-  // inventory and the same capacity helper the store tool uses.
+  // BIN_FULL: a grain lot must have somewhere to go, checked before moisture/grading
+  // work: a full bin leaves stand, ledger and inventory untouched and requeues the order.
   const oilseedBushelWeight = oilseedLbPerBushel(crop.id);
   const expectedLotBushels =
     stand.yieldUnit === 'bu'
@@ -586,20 +813,13 @@ export function applyHarvestCompletion(
           daysDelayed,
           baseLossPct: HARVEST_BASE_LOSS_PCT,
         });
-  const calibratedShatterFactor =
-    harvestMoisturePct === null || isProduceHarvest
-      ? 1
-      : crop.id === 'soybean'
-        ? Math.max(
-            0.5,
-            1 -
-              Math.min(
-                0.5,
-                soybeanShatterBushelsPerAcre(harvestMoisturePct) /
-                  Math.max(1, biologicalYieldPerAcre),
-              ),
-          )
-        : shatterLossFactor(harvestMoisturePct, daysDelayed);
+  const calibratedShatterFactor = harvestShatterFactor({
+    cropId: crop.id,
+    harvestMoisturePct,
+    daysDelayed,
+    biologicalYieldPerAcre,
+    isProduceHarvest,
+  });
   const shatterLossPct = (1 - calibratedShatterFactor) * 100;
   const harvestedYieldPerAcre = harvestedYield(
     biologicalYieldPerAcre,
@@ -614,11 +834,9 @@ export function applyHarvestCompletion(
     harvestedYieldPerAcre,
     yieldUnit: stand.yieldUnit,
   });
-  // SB-01: a harvested soybean stand banks its published legume N credit in
-  // the field's own soil, where the following crop's fertility reads it.
-  // Catalog authority wins; the rotation helper is the fallback. A consecutive
-  // soybean never stacks a second credit, and the stand is cleared by this
-  // completion so replaying the same work order cannot credit twice.
+  // SB-01: a harvested soybean stand banks its published legume N credit in the
+  // field's soil for the next crop; catalog authority wins over the rotation helper.
+  // A consecutive soybean never stacks, and completion clears the stand so replay cannot credit twice.
   const legumeCreditLbAc =
     crop.id === 'soybean' && field.fieldHistory?.at(-1)?.cropId !== 'soybean'
       ? (crop.nitrogen_credit_lb_ac ?? legumeNCreditForCrop(crop.id))
@@ -792,12 +1010,8 @@ export function applyHarvestCompletion(
   const harvestMachine = state.machinery.machines.find(
     (machine) => machine.machineId === order.machineId,
   );
-  // The live settlement is the single authority for combine loss: the machine's
-  // calibration clock decides whether the published base rotor loss is owed,
-  // and bound settings layer over the persisted machine setup.
-  // A contractor combine is not an owned fleet machine, so its synthetic order
-  // declares the combine explicitly; otherwise a contractor lot would skip the
-  // same settings loss an owned combine pays at settlement.
+  // The live settlement is the single authority for combine loss: the calibration clock
+  // decides base rotor loss, and a contractor combine must declare itself or skip that loss.
   const contractorCombine =
     effectData.kind === 'harvest_crop' && effectData.contractorCombine === true;
   const isCombine =
@@ -883,41 +1097,12 @@ export function applyHarvestCompletion(
   let fusariumRejected = false;
   let beeHazardLoss = false;
   {
-    const standStartOrdinal = stand.plantingYear * 365 + stand.plantingDay;
-    const harvestOrdinal = completedClock.yearIndex * 365 + completedClock.day;
-    const completedSprays = state.workOrders.flatMap((past) => {
-      const effectData = past.effectData;
-      const completedTick = past.lastProgressTick;
-      if (
-        past.fieldId !== field.id ||
-        past.operation !== 'spray' ||
-        past.status !== 'complete' ||
-        effectData?.kind !== 'spray_field' ||
-        typeof completedTick !== 'number' ||
-        !Number.isSafeInteger(completedTick)
-      ) {
-        return [];
-      }
-      const applied = clockAtTick(completedTick);
-      const completedOrdinal = applied.yearIndex * 365 + applied.day;
-      if (
-        completedOrdinal < standStartOrdinal ||
-        completedOrdinal > harvestOrdinal
-      ) {
-        return [];
-      }
-      return [
-        {
-          productId: effectData.productId,
-          ...(effectData.growthStageAtApplication === undefined
-            ? {}
-            : {
-                growthStageAtApplication: effectData.growthStageAtApplication,
-              }),
-          completedOrdinal,
-        },
-      ];
-    });
+    const completedSprays = completedHarvestSprays(
+      state,
+      field.id,
+      stand,
+      completedClock,
+    );
     const blightPressure = Math.max(
       0,
       Math.min(
@@ -1027,82 +1212,30 @@ export function applyHarvestCompletion(
       );
       diseaseGrade = diseaseFactor < 0.92 ? 'US No. 2' : null;
     } else if (crop.id === 'dry_bean' || crop.id === 'sunflower') {
-      const floweringOrdinal =
-        stand.predictedFloweringDay === undefined
-          ? undefined
-          : stand.plantingYear * 365 + stand.predictedFloweringDay;
-      const sclerotiniaWindow = CROP_SPRAY_WINDOWS.dry_bean;
-      sprayedProtectant =
-        floweringOrdinal !== undefined &&
-        completedSprays.some(
-          (spray) =>
-            productMode(spray.productId) === 'fungicide' &&
-            spray.completedOrdinal >=
-              floweringOrdinal - sclerotiniaWindow.startsBeforeFloweringDays &&
-            spray.completedOrdinal <=
-              floweringOrdinal + sclerotiniaWindow.endsAfterFloweringDays,
-        );
-      // Sclerotinia is settled, not merely alerted: an unsprayed wet stand
-      // loses the profile band and drops a grade; a label-compliant fungicide
-      // inside the published flowering window removes the profile's efficacy
-      // share of that loss. Sunflower shares the dry-bean host profile/window.
-      diseasePressure = sclerotiniaDiseasePressure({
-        infectionPressure: stand.infectionPressure ?? null,
-        leafWetnessHours: stand.leafWetnessHours ?? null,
+      const sclerotinia = sclerotiniaHarvestSettlement({
+        cropId: crop.id,
+        stand,
+        sprays: completedSprays,
       });
-      const profile = PEST_PROFILES['dry_bean_sclerotinia'];
-      const untreatedFactor = diseaseSeverityYieldFactor(
-        diseasePressure,
-        profile?.maxYieldLossPct,
-      );
-      diseaseFactor = sprayedProtectant
-        ? 1 - (1 - untreatedFactor) * (1 - (profile?.treatmentEfficacy ?? 0))
-        : untreatedFactor;
-      diseaseGrade = diseaseFactor < 0.92 ? 'US No. 2' : null;
-      // Fungicide-timing gate: a missed window caps the bean/sunflower grade
-      // even when the severity factor alone would pass it.
-      const sclerotiniaTiming = sclerotiniaTimingGrade({
-        sprayedProtectant,
-        diseasePressure,
-      });
-      if (
-        sclerotiniaTiming.grade !== null &&
-        (diseaseGrade === null || sclerotiniaTiming.grade === 'sample')
-      ) {
-        diseaseGrade = sclerotiniaTiming.grade;
-      }
+      sprayedProtectant = sclerotinia.sprayedProtectant;
+      diseasePressure = sclerotinia.diseasePressure;
+      diseaseFactor = sclerotinia.diseaseFactor;
+      diseaseGrade = sclerotinia.diseaseGrade;
     }
     if (fusariumRejected) {
       maltingGrade = 'feed';
       maltingFactor = Math.min(maltingFactor, 0.7);
     }
-    const bloomSpray = completedSprays.some(
-      (spray) =>
-        productMode(spray.productId) === 'insecticide' &&
-        spray.growthStageAtApplication?.toLowerCase() === 'flowering',
-    );
-    beeHazardLoss = bloomSpray;
-    const foragingColonyIds = activePollinationContractColonyIds(
-      state.apiaryContracts,
-      completedClock.yearIndex,
-      completedClock.day,
-    );
-    const coloniesForaging = state.apiary.some(
-      (entry) =>
-        entry.colony.population > 0 &&
-        (foragingColonyIds.size === 0 ||
-          foragingColonyIds.has(entry.colony.id)),
-    );
-    diseaseFactor *= beeHazardYieldFactor({
-      sprayedAtBloom: bloomSpray,
-      coloniesForaging,
+    const beeHazard = harvestBeeHazardFactor({
+      state,
+      sprays: completedSprays,
+      clock: completedClock,
     });
+    beeHazardLoss = beeHazard.beeHazardLoss;
+    diseaseFactor *= beeHazard.factor;
   }
-  // Exposure-driven harvest losses, all state-derived and bounded. Bird damage
-  // (sunflower) accrues past maturity unless netting holds crow pressure;
-  // canola shatter accrues with delay and wet nights; dry-bean shatter settles
-  // integer pounds past Oct 20; bruise accrues on rough handling; a generic
-  // lifter on sugar beet prices ~6% tare/breakage. No caller label clears them.
+  // Exposure-driven harvest losses, all state-derived and bounded: bird damage,
+  // canola/dry-bean shatter, bruising and sugar-beet tare. No caller label clears them.
   const nettingRemaining =
     crop.id === 'sunflower'
       ? 1 - wildlifeDamageRemainingForSpecies(field, 'crow', completedClock)
@@ -1187,31 +1320,14 @@ export function applyHarvestCompletion(
       : 0;
   const frostFactor = 1 - frostQualityRisk;
   const harvestWeather = dailyWeather(seed ?? 'farmbench', completedClock.day);
-  const harvestForagingIds = activePollinationContractColonyIds(
-    state.apiaryContracts,
-    completedClock.yearIndex,
-    completedClock.day,
-  );
-  const rawHarvestPollination = canonicalPollinationFactor({
+  const harvestPollination = harvestPollinationValueFactor({
+    state,
+    fieldId: field.id,
     cropId: crop.id,
-    effectiveHives:
-      effectiveHives(state.apiary, harvestForagingIds) +
-      rentedHivesForField(
-        state,
-        field.id,
-        completedClock.yearIndex,
-        completedClock.day,
-      ),
     acres: field.acres,
-    tMinC: harvestWeather.tMinC,
-    tMaxC: harvestWeather.tMaxC,
-    windMs: harvestWeather.windMs,
-    precipMm: harvestWeather.precipMm,
+    clock: completedClock,
+    weather: harvestWeather,
   });
-  const harvestPollination =
-    crop.id === 'potato' || crop.id === 'sugar_beet'
-      ? Math.min(1, rawHarvestPollination)
-      : rawHarvestPollination;
   // Wet wheat germinates in the field: the damage is derived from realized
   // moisture, delay and rain at this harvest, never from a caller claim.
   const sproutDamagePct =
@@ -1262,12 +1378,8 @@ export function applyHarvestCompletion(
     pestValueFactor *
     workerSkillFactor(state, order.operatorId);
   const crackedDowngrade = combineLoss.crackedGrainPct > 0.08 ? 'sample' : null;
-  // One realized test-weight measurement drives both the grade bands and the
-  // value stored on the lot, so the graded price can be traced back to it.
-  // Root-weight lots (potato, sugar beet) have no bushel test weight: the
-  // handling profile publishes none, so the grain fallback is suppressed and
-  // `null` is persisted instead of a spurious 56 lb/bu. Grain grade math is
-  // unchanged because the root path never enters the moisture/test-weight band.
+  // One realized test-weight measurement drives both grade bands and the lot's value.
+  // Root lots publish no bushel weight, so `null` is persisted, not a spurious 56 lb/bu.
   const testWeightBand = grainTestWeightBand(crop.id, stand.cumulativeQuality);
   const realizedTestWeight = harvestTestWeightLbPerBu(
     crop.id,
@@ -1495,11 +1607,8 @@ export function applyHarvestCompletion(
         ? realizedQualityLot
         : { ...realizedQualityLot, storageQuality: grainStorageQuality },
     {
-      // Every wet grain lot leaves the field with a holding clock, not just
-      // storage-sensitive dry beans and pounds-denominated oilseeds. The
-      // profile-aware helper stamps only when the lot is wetter than the
-      // catalog safe ceiling and a positive short-term window is published,
-      // so dry or profile-less lots stay clean without a crop-id special case.
+      // Every wet grain lot leaves the field with a holding clock: stamped only above
+      // the catalog safe ceiling with a positive short-term window, so dry lots stay clean.
       moisturePct: settledHarvestMoisturePct,
       safeStorageMoisturePct:
         handlingProfile?.safe_storage_moisture_pct?.max ?? null,
@@ -1592,11 +1701,8 @@ export function applyHarvestCompletion(
       ),
     };
   }
-  // Harvest summary: one bounded row per field/crop-year, derived from the lot
-  // this completion actually minted. Revenue is the lot's harvest book value
-  // and cost is the stand's harvest cost terms plus the repairs this completion
-  // posted; the sale path remains the cash authority. A replayed order returns
-  // the same series reference, so the state patch is skipped.
+  // Harvest summary: one bounded row per field/crop-year from the minted lot; revenue is
+  // book value, cost stand terms plus repairs. The sale path is the cash authority; replay is skipped.
   const summaryBasis = state.harvestSummaries ?? [];
   const harvestSummaries = upsertHarvestSummary(summaryBasis, {
     fieldId: field.id,

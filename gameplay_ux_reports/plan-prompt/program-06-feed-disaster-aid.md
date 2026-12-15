@@ -4,110 +4,111 @@
 
 ## Verdict
 
-**Partially supported.** Document filing, event-linked claiming, pool and cap checks, duplicate refusal and the 45-day receivable all exist as engine tools, but no notice card, program page, checklist, pool bar or claim tracker reaches the player, so a storm produces an opaque tool call instead of a deadline they can see.
+**Partially supported** - the Disaster desk already shows the live event, notice deadline, document checklist, aid pool and a recovery ledger, but there is no notice card with a countdown, no claim form that picks a live event, no claim tracker, no pool bar and no payment receipt, so the filing is a raw specialist tool.
 
 ## What the prompt asks for
 
-- A disaster notice card in the inbox and plan queue when an event hits, with a countdown chip for the 30-day window.
-- A program page with the published rate, shared pool and remaining, recovery cap, required documents and my claims table.
-- A documents checklist naming each required document, where to get it, and its missing / attached / rejected status with reasons.
-- A claim form where the event is restricted to live events, the loss summary is read-only, the amount is state-calculated and never typed, and the pool remaining is shown.
-- A claim tracker: notice → filed → approved → payment due → paid, with today's marker and the exact due day.
-- A payment that posts once as other income, survives the year boundary, appears in NAV and is shown on a receipt with the pool after.
-- A pool bar with used and remaining, and an exhausted-pool note.
-- Empty states ("No disaster events right now", "No claims yet") and duplicate claims refused as `ALREADY_FILED` with a link, never a silent failure.
-- Warnings for no qualifying event, closed window, missing document, duplicate, pool exhaustion and recovery-cap reached, each leaving cash, feed and prior claims untouched.
-- An AI trace that shows the model reading the event, checking documents, filing and reading the pending receivable, or a specific rejection.
+- Make the loss event the authority: a feed-disaster claim exists only because a qualifying event hit the farm.
+- Teach the timeline: 30-day notice window, documents, filing, 45-day payment lag.
+- Show the published rate, the shared pool and the capped amount, and never let the player type an amount.
+- Prevent double-dipping: one claim per event, with `ALREADY_FILED` shown as a clear status, not a silent failure.
+- Let the payment land as other income once, survive the year boundary and appear in NAV.
+- Turn a stressful event into a fair, legible sequence with a visible next step at every stage.
+- Guided Farm: a disaster notice card in the inbox and plan queue, a countdown chip, a documents checklist, a claim tracker with payment due date and a pool-remaining bar.
+- Manual: Records -> Programs -> Disaster aid, the feed-disaster program page, document filing, the read-only status panel and the ledger receipt.
+- AI cockpit: a trace of the live event, filed documents, the claim and the pending receivable, or a specific rejection code.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Notice card with 30-day countdown | no | partial | no | Events live in `state.events`; `disasterAidStatus` lists an event only after a filing with all required documents exists (`engine/disaster-aid.ts:271-313`); `TurnContext` has no event field (`protocol.ts:1191-1219`) |
-| Program page with rate, pool, cap and documents | no | partial | no | Rates, pools, notice and lag are constants (`engine/disaster-aid.ts:21-58`); `get_disaster_aid_status` returns pool, documents and max acres (`quotes.ts:912-945`); `ProgramsDesk` cannot show claims because filings are string keys |
-| Documents checklist | no | partial | no | `file_disaster_aid_documents` validates and returns `MISSING_DOCUMENT` with the missing ids (`logistics.ts:2151-2238`); there is no checklist row UI or per-document status |
-| Claim form with calculated amount | no | partial | partial | `claim_disaster_aid` computes payment from acres, pool and remaining recovery (`tools/registry/disaster-aid.ts:87-342`); the form is the generated schema with dozens of unrelated fallback fields (`input-schema-fallbacks.json`) |
-| Claim tracker with due day | no | partial | partial | A filed claim appends a `grant_payment` scheduled item (`tools/registry/disaster-aid.ts:302-314`), which appears in deadlines with an amount but no enabling tool (`observe-alerts.ts:471-490`, `observe-views.ts:4467-4470`) |
-| Pool remaining visible | no | partial | no | `disasterAidPoolRemaining` (`engine/disaster-aid.ts:230-238`) is only reachable through the status tool; no bar exists |
-| Payment receipt as other income with NAV | no | partial | partial | The filing posts receivable + government payments (`tools/registry/disaster-aid.ts:264-280`); `grantReceiptsNight` settles cash on the due day (`transfers-night.ts:259-294`); the journal shows a code sentence and raw details (`journal-panel.tsx:159-224`) |
-| Duplicate refused as `ALREADY_FILED` with a link | no | partial | no | Dedupe key and refusal (`tools/registry/disaster-aid.ts:72-79`, `tools/registry/disaster-aid.ts:250-263`); `language.ts` has no `ALREADY_FILED` entry (`language.ts:3-30`) |
-| Recovery overlap with insurance | no | partial | no | Prior recovery sums aid plus settled insurance (`engine/disaster-aid.ts:171-217`) and caps payment (`:500-518`); no panel shows which source paid |
-| AI trace of the filing | no | no | partial | `DecisionTracePanel` aggregates tool counts and errors by domain (`decision-trace.ts:166-241`); the transcript lists calls, codes and summaries (`RunDetail.tsx:607-620`) |
+| Notice of a live feed-loss event with loss day and window | partial | partial | partial | Disaster desk event card shows severity, days active/remaining and affected systems (`disaster-desk.tsx:75-88`); the notice deadline appears only after a filing (`disaster-recovery-view.ts:222-230`); no inbox notice card |
+| Program terms: rate, pool, cap, documents | partial | partial | partial | Aid pools card lists pool remaining, acre cap and required documents (`disaster-desk.tsx:262-284`); the per-acre rate and recovery cap are not shown as terms |
+| Document checklist with source and status | partial | partial | partial | Documents render as mono ids with read-only checkboxes and missing flags (`disaster-desk.tsx:116-136`); no source link or rejection reason |
+| File a claim for a live event | partial | partial | partial | `claim_disaster_aid` is a specialist action in the quick-action row or More Tools (`office-dialog.tsx:609-620`, `action-catalog.ts:2664-2705`); the form is generic with raw `eventId`, `lossDay`, `filedDocuments` fields |
+| Estimated payment from state, never typed | no | no | partial | The engine computes `paymentCents` from acres x rate (`disaster-aid.ts:166-182`, `:328-335`); no UI shows the estimate before filing |
+| Pending receivable with due day (45-day lag) | no | no | partial | A `grant_payment` is scheduled with `dueDay`/`dueYearIndex` (`disaster-aid.ts:302-314`); no tracker or due-date surface exists |
+| Pool-remaining bar before and after filing | partial | partial | partial | Pool remaining is a text line (`disaster-desk.tsx:271-276`); no bar, no used/remaining pair and no post-filing decrement view |
+| Payment receipt with rate, pool after and NAV | partial | partial | partial | Generic receipt prints up to four cents fields (`action-dialog.tsx:883-975`); no pool-after or NAV delta for aid |
+| Duplicate claim shown as a status with a link | partial | partial | partial | Engine returns `ALREADY_FILED` (`disaster-aid.ts:257-263`); the code is explained in words (`language.ts:99-100`); no link to the existing claim |
+| Recovery overlap with insurance | partial | partial | partial | Recovery ledger shows ceiling, posted, remaining and aid/insurance sources (`disaster-desk.tsx:20-64`, `disaster-recovery-view.ts:176-205`); no remaining-eligible sentence |
+| Claim history inspectable after the event | no | partial | partial | Program records list applications (`programs-desk.tsx:622-669`); no per-event claim history or status table |
+| AI trace of documents, claim and receivable | no | no | partial | `claim_disaster_aid` and `get_disaster_aid_status` have no domain prefix in `decision-trace.ts` (`:3-95`) and group as `other` |
 
-Legend: yes = the mode has a working, feature-specific path; partial = reachable only through a generic desk, form or trace; no = no mode-specific support.
+Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- The notice the prompt centres on cannot exist yet: `get_disaster_aid_status` filters out any event without an already-filed, fully documented filing (`engine/disaster-aid.ts:271-284`), so the 30-day clock is invisible before the player files.
-- There is no event projection in `TurnContext` (`protocol.ts:1191-1219`), no notice in the journal (events appear only in the previous day's recap at `observe-alerts.ts:310-322`), and no countdown chip anywhere.
-- Filings are stored as string keys in `programsState.applications` (`tools/registry/disaster-aid.ts:288-299`); `collectEntityRecords` walks objects only (`records.ts:189-224`), so claims never appear in Programs, Records or the All-records list.
-- The pending receivable appears as a bare `grant_payment` deadline with an amount and no enabling tool or "other income" label (`observe-alerts.ts:471-490`).
-- The pool bar, recovery cap and prior recovery are only inside the tool result; `EngineSlice`-style rendering of `programHints` shows the raw application string (`market-desk.tsx:727`, `observe-views.ts:1253-1263`).
-- No document status model reaches the client: missing, attached and rejected documents exist only as error payloads (`logistics.ts:2208-2216`).
-- `language.ts` has no entries for `ALREADY_FILED`, `FUNDS_EXHAUSTED`, `MISSING_DOCUMENT`, `DEADLINE_PASSED`, `NO_LOSS_RECORD`, `DISASTER_PREREQUISITE_MISSING` or `RATES_PENDING`, so every refusal falls back to a humanized code (`language.ts:32-38`).
-- `hints.ts` has no disaster hint (`hints.ts:3-32`), `glossary.ts` has no disaster-aid, notice-window or pool entry, and `suggestions.ts` never proposes a claim (`suggestions.ts:97-341`).
-- The engine's own profit opportunity "Claim feed or grazing disaster aid" (`profit-opportunities.ts:266-271`) is not read by any frontend component.
-- The claim form cannot show an estimate before commitment; `paymentCents` is returned only after the ledger entry is posted.
+- **No notice card or countdown.** The event card shows days remaining for the event, but the 30-day notice clock is only projected after a filing (`disaster-recovery-view.ts:222-230`); there is no Inbox letter, plan-queue card or "Start claim" verb.
+- **No claim form.** `claim_disaster_aid` opens the generic dialog with raw field names (`action-catalog.ts:2664-2705`); the event picker does not list live events by kind and loss day, and there is no review block.
+- **No state-derived estimate on screen.** The engine's per-acre payment is computed at `disaster-aid.ts:328-335` but only appears in the tool result, not before the trigger.
+- **No tracker.** `notice -> filed -> approved -> payment due -> paid` has no component; the scheduled payment at `disaster-aid.ts:302-314` is invisible.
+- **No pool bar.** The aid pool is a sentence (`disaster-desk.tsx:271-276`); the prompt's used/remaining bar and exhaustion note do not exist.
+- **No receipt.** The generic receipt has no rate, no eligible amount and no pool-after line (`action-dialog.tsx:883-975`).
+- **Documents are raw ids.** `feed_inventory` and `loss_evidence` are printed in mono with disabled checkboxes (`disaster-desk.tsx:120`, `:132`); no plain-language name, source or "get it" path.
+- **Duplicate claim has no pointer.** `ALREADY_FILED` reads as a code-derived sentence (`language.ts:99-100`) without the existing claim's day or status.
+- **No teaching.** No disaster objective (`tutorial.ts:97-173`), no glossary entry for notice window or receivable, and no hint (`hints.ts:3-42`).
 
 ## Proposed UX
 
-- **Disaster notice card** in the inbox and the Guided plan queue: event name and kind, loss day, "Notice window closes day 118 (17 days)", affected feed summary and a primary `Start claim` button. A calm amber chip inside 7 days.
-- **Disaster aid page** (Office → Programs → Disaster aid): two tabs, Feed and Grazing; each shows the published rate per acre, a pool bar with used and remaining, the recovery cap, required documents and a claims table (event, filed day, status, amount, due day).
-- **Documents checklist:** one row per required document (`feed_inventory`, `loss_evidence`) with its source, a status chip and the rejection reason; `Get it` opens the source.
-- **Claim review:** event picker restricted to live events, read-only loss summary (loss day, acres, farm acreage cap), a calculated estimate labelled "Calculated by the program - not entered by you", the pool after the claim, the insurance-overlap line and a final confirmation.
-- **Claim tracker:** a text timeline notice → filed → approved → payment due (45 days) → paid, with today's marker and the exact due date.
-- **Receipt:** rate × eligible acres, capped amount, pool after, `Other income: $X` and the NAV delta.
-- **Primary flow:** (1) the notice lands with the countdown; (2) the document checklist names what is missing; (3) filing requires a filed acreage report and active insurance, each linked; (4) the claim is filed with a reference; (5) the tracker shows the due day; (6) the payment posts and the notice is marked paid; (7) the claim history keeps the event.
+- **Notice card (Inbox and plan queue):** "Feed loss event: winter storm, day 88. Notice window closes day 118 (11 days left)." with the affected feed summary and one primary "Start claim" button. A countdown chip turns amber inside 7 days and stays text-plus-number.
+- **Program page (Disaster -> Feed aid):** published rate `$120 / acre`, pool total and remaining as a bar plus figures, recovery cap, required documents with plain names, a "Before you file" prerequisite row (acreage report filed, insurance active) with links, and a claims table (event, filed day, status, amount, due day).
+- **Documents checklist:** each row `Loss evidence - from the event record - attached` or `Feed inventory - from the Feed desk - missing` with a "Get it" button; rejected rows carry the reason.
+- **Claim form (three steps):** Event (live, unclaimed events only, each with kind and loss day), Review (event, loss day, acres from state, documents attached, the state-calculated estimate labelled "calculated by the program", pool remaining), Confirm. No amount field exists.
+- **Claim tracker:** a horizontal `notice -> filed -> approved -> payment due -> paid` timeline with today's marker, the claim reference and the exact due day ("pending, due day 143"), never a vague "pending".
+- **Payment receipt:** rate x eligible amount, gross, pool after, other-income line and NAV delta, kept until dismissed.
+- **Failure states:** no qualifying event with the last event history; closed window with the closed date; missing document with source; duplicate with "already filed on day 95 - pending" and a link; pool exhausted with figures. Every rejection leaves cash, feed and prior claims untouched.
+- **AI cockpit:** one trace card showing the event read, documents actually filed, the claim result and the receivable, with a duplicate attempt showing `ALREADY_FILED` and no second ledger line.
 
 ## Data and server needs
 
-- Add a `disasterAid` projection: active events (eventId, kind, lossDay, noticeClosesDay, affected feed), filings, required and filed documents, pool remaining, recovery cap, prior recovery split by source, existing claim status, due day and year.
-- Change `disasterAidStatus` to include unfiled events (or add a separate notice view) so the countdown can render before a filing (`engine/disaster-aid.ts:271-313`).
-- Surface filings as structured desk rows or records instead of string keys (`tools/registry/disaster-aid.ts:288-299`).
-- Add `enablingTool` and a plain label to the `grant_payment` deadline (`observe-alerts.ts:471-490`).
-- Include insurance recovery per event from `insuredRecoveryCentsForEvent` (`engine/disaster-aid.ts:171-197`) so the overlap row can name the source.
-- Publish `DISASTER_AID_RATES_CENTS`, pool totals and `DISASTER_AID_LAG_DAYS` with an explicit "provisional" label (`engine/disaster-aid.ts:21-58`).
-- Feed the `risk_disaster_aid` opportunity (`profit-opportunities.ts:266-271`) into the client suggestions.
-- Keep the existing inbox `details` extraction (`manager.ts:172-192`); no new hidden data is required.
+- Project the aid filing and pool into the claim form: rate, acres, estimate, pool remaining and notice deadline (`disaster-aid.ts:112-182`, `:255-290`).
+- Expose `claim_disaster_aid` with curated inputs (event picker, document rows) instead of the generic schema; the tool already ignores caller amounts and days (`disaster-aid.ts:112-155`).
+- Publish the scheduled receivable (`dueDay`, `dueYearIndex`, amount) to the desk so the tracker can render (`disaster-aid.ts:302-314`).
+- Publish a per-event claim status list from `applications` and recovery keys (`disaster-recovery-view.ts:141-230`).
+- Add a pool-after and NAV-delta projection to the receipt.
+- Map `claim_disaster_aid`, `file_disaster_aid_documents` and `get_disaster_aid_status` into `decision-trace.ts` (`:3-95`).
 
 ## Accessibility
 
-- Countdowns are text plus a day number, never colour alone.
-- Money uses tabular figures with units; rates are labelled per acre or per head as published.
-- The claim timeline is a text list with statuses.
-- Document rows are keyboard operable and announce their status.
-- Errors are tied to the document or field that caused them.
+- Countdowns are text plus a number of days, never colour alone; the pool bar has a numeric label.
+- Money uses tabular figures with units; rates are labelled "per acre" as published.
+- The claim tracker is a text list with statuses; document rows are labelled buttons announcing attached / missing / rejected.
+- Errors attach to the document or field that caused them.
 - Reduced motion stops the countdown pulse; the number remains.
+- Keyboard path: notice card (event summary -> countdown -> Start claim) -> claim form (event -> each document row -> confirm); Escape closes with a discard guard and focus returns to the notice.
+- At 360 px the tracker, pool bar and document rows stack with no horizontal overflow; rows and buttons are 44 px; axe is clean on notice, claim form and receipt; visible labels match accessible names ("File feed-loss claim", "View pool").
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows a weather event can hit the farm and that a claim needs documents.
-- **Likely misconception:** the player can claim whatever amount they type. The claim form must show a state-calculated amount with "calculated by the program, not entered by you".
+- **Likely misconception:** the player can claim whatever amount they type. The form must show a state-calculated amount with "calculated by the program, not entered by you".
 - **First success:** open a notice, attach one document, and see the estimated payment calculated from the live event.
 - **Teaching order:** the notice window, the documents, filing, the 45-day wait, then settlement.
-- **Safe practice:** the claim tracker shows every stage before filing, and the review step restates the claim before the final confirm.
+- **Safe practice:** the tracker shows every stage before filing and the review step restates the claim before the final confirm.
 
 ## Usability risks
 
-- **Missing the 30-day notice window** - prevention: countdown chip on the notice card plus an inbox letter; recovery: a closed-window message that says what support, if any, remains.
-- **Filing twice for the same event** - prevention: the event picker excludes events already claimed; recovery: `ALREADY_FILED` with a link to the existing claim.
-- **Expecting cash on filing day** - prevention: the tracker shows the 45-day lag and the journal entry is a receivable, not cash; recovery: the exact due day on the tracker.
-- **Pool exhaustion as a surprise** - prevention: the pool bar is visible before filing; recovery: a capped or unpaid explanation with the pool figures.
-- **Trusting a provisional rate as final** - prevention: "provisional rate" beside every amount and the cap line on the receipt; recovery: the receipt shows the pool after and the cap that limited it.
+- **Missing the 30-day notice window** - prevention: a countdown chip on the notice plus an Inbox letter; recovery: a closed-window message saying what support, if any, remains.
+- **Filing twice for the same event** - prevention: the event picker excludes claimed events; recovery: `ALREADY_FILED` shown as "already filed on day 95 - pending" with a link.
+- **Expecting cash on filing day** - prevention: the tracker shows the 45-day lag and the journal entry is a receivable; recovery: the exact due day.
+- **Pool exhaustion as a surprise** - prevention: the pool bar is visible before filing; recovery: a capped or unpaid explanation with the figures.
+- **A missing document id with no reason** - prevention: each row names the document in plain words, its source and any rejection reason; recovery: "Get it" opens the source.
+- **A pending payment read as paid, or a missing estimate read as $0** - prevention: the tracker distinguishes "pending, due day 143" from "paid", and an uncalculated estimate says "not yet calculated"; recovery: the tracker explains the lag and the due day.
 
 ## Emotional experience and pacing
 
 - **Before:** stress and urgency - the storm already happened.
 - **During:** focused, procedural work; each document tick is progress.
-- **After:** relief at the receivable; patience for the lag.
+- **After:** relief at the receivable, then patience for the lag.
 - **Peak and ending:** the payment posting is the peak; the claim history is the ending. Remove helplessness by keeping a next step visible at every stage.
 
 ## Juice and feedback moments
 
-- **Notice arrives** (Guided Farm level 2, Manual 1, AI cockpit 0): the inbox card slides in with the countdown; reduced motion: instant card; sound: alert chime, opt-in.
-- **Claim filed** (Guided Farm level 2, Manual 1): the tracker advances to "filed" with a claim reference; reduced motion: instant; sound: stamp, opt-in.
-- **Payment posted** (Guided Farm level 3 as a rare milestone, Manual 1, evidence 0): the other-income line and receipt land with the pool after, ending on the settled value; reduced motion: final values; sound: cash, opt-in.
-- **Window warning** (Guided Farm level 1): the countdown turns amber inside 7 days; reduced motion: text only; sound: none.
+- **Notice arrives** (level 2): the Inbox card slides in with the countdown; reduced motion: instant card; sound: alert chime, opt-in.
+- **Claim filed** (level 2): the tracker advances to "filed" with a claim reference; reduced motion: instant; sound: stamp, opt-in.
+- **Payment posted** (level 3): the other-income line and receipt land with the pool after; reduced motion: final values; sound: cash, opt-in.
+- **Window warning** (level 1): the countdown turns amber inside 7 days; reduced motion: text only; sound: none.
 
 ## Open questions
 
@@ -120,7 +121,7 @@ Legend: yes = the mode has a working, feature-specific path; partial = reachable
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] A student can find a live event, see the deadline and file a claim without reading JSON or a tool name.
+- [ ] A student can find a live event, see the deadline and file a claim without JSON.
 - [ ] The claim amount is always shown as calculated, never entered by the player.
 - [ ] The 30-day notice window, required documents and 45-day lag are visible at the right moments.
 - [ ] A duplicate claim is refused with a link to the existing one.
@@ -128,27 +129,14 @@ Legend: yes = the mode has a working, feature-specific path; partial = reachable
 - [ ] One payment posts as other income, survives the year boundary and appears in the journal/NAV.
 - [ ] Every rejection has a specific reason and a next valid action.
 - [ ] Past claims remain inspectable after the event ends.
+- [ ] No raw tool name, JSON, event id or rejection code appears on a player surface; `ALREADY_FILED` reads as "already filed on day 95 - pending".
+- [ ] The review step shows the event, loss day, acres, documents, calculated estimate and pool remaining before the final confirm.
+- [ ] Filing and payment each end in a receipt stage with a next step, in one shell with the notice and tracker.
+- [ ] The tracker distinguishes pending from paid and an uncalculated estimate reads "not yet calculated", never $0.
+- [ ] At 360 px the claim form has no horizontal overflow, targets are 44 px, axe is clean, and a test names the duplicate-claim path.
 
 ## Core dependencies (out of scope)
 
-- Event generation, loss evaluation, rate and pool constants, acreage caps, the 45-day posting and recovery-stacking rules are engine-owned; the UI displays them and never computes an authoritative amount.
+- Event generation, loss evaluation, rate and pool constants, acreage caps, the 45-day posting and recovery-stacking rules are engine-owned (`disaster-aid.ts:8-56`, `:166-182`); the UI displays them and never computes an authoritative amount.
 - Insurance and other recovery overlap is settled by the finance/insurance systems; the UI shows the combined outcome but does not decide it.
 - Whether the pool is replenished is a core rule; the UI only reports the pool it is given.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
-  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
-- **Still open** (this report's own Gaps):
-  - The notice the prompt centres on cannot exist yet: `get_disaster_aid_status` filters out any event without an already-filed, fully documented filing (`engine/disaster-aid.ts:271-284`), so the 30-day clock is invisible before the player files. - still open
-  - There is no event projection in `TurnContext` (`protocol.ts:1191-1219`), no notice in the journal (events appear only in the previous day's recap at `observe-alerts.ts:310-322`), and no countdown chip anywhere. - still open
-  - Filings are stored as string keys in `programsState.applications` (`tools/registry/disaster-aid.ts:288-299`); `collectEntityRecords` walks objects only (`records.ts:189-224`), so claims never appear in Programs, Records or the All-records list. - still open
-  - The pending receivable appears as a bare `grant_payment` deadline with an amount and no enabling tool or "other income" label (`observe-alerts.ts:471-490`). - still open
-  - The pool bar, recovery cap and prior recovery are only inside the tool result; `EngineSlice`-style rendering of `programHints` shows the raw application string (`market-desk.tsx:727`, `observe-views.ts:1253-1263`). - still open
-  - No document status model reaches the client: missing, attached and rejected documents exist only as error payloads (`logistics.ts:2208-2216`). - still open
-  - `language.ts` has no entries for `ALREADY_FILED`, `FUNDS_EXHAUSTED`, `MISSING_DOCUMENT`, `DEADLINE_PASSED`, `NO_LOSS_RECORD`, `DISASTER_PREREQUISITE_MISSING` or `RATES_PENDING`, so every refusal falls back to a humanized code (`language.ts:32-38`). - still open
-  - `hints.ts` has no disaster hint (`hints.ts:3-32`), `glossary.ts` has no disaster-aid, notice-window or pool entry, and `suggestions.ts` never proposes a claim (`suggestions.ts:97-341`). - still open
-  - The engine's own profit opportunity "Claim feed or grazing disaster aid" (`profit-opportunities.ts:266-271`) is not read by any frontend component. - still open
-  - The claim form cannot show an estimate before commitment; `paymentCents` is returned only after the ledger entry is posted. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

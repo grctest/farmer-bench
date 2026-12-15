@@ -39,6 +39,8 @@ Make the big dairy investment: a robot that milks the herd while you sleep. The 
 | Milk manually | Dairy barn > Milking | - | The fallback that always works |
 | Report grid outage | Power card | - | Makes backup behavior honest during an outage |
 
+- **Control notes:** the herd picker lists lactating dairy herds only, with days in milk and head count; the rule is fixed to this machine's milking rule and is shown in the player's words ("Milking day"); price and service cost are catalog values with units, not typed by the player.
+
 ## Screens and panels
 
 - **Milker card:** condition bar with 10% service marker, 6 kW power chip, rule chip, bound herd, last run, labour saved (4 h/day) and still required (1.5 h/day).
@@ -54,6 +56,8 @@ Make the big dairy investment: a robot that milks the herd while you sleep. The 
 - **After commitment:** nightly stamps, condition change, labour line, and the milk check unaffected except by the milking schedule.
 - **Warnings:** no power, worn out, rule unbound, no lactating herd, herd not milked today.
 - **Honesty:** if the robot runs but the herd still has no milk lot, the UI says the milk comes from the milking path, not the robot.
+- **The deal before the button:** the purchase dialog shows cash before -> after, the 6 kW load against reserve, 4 h saved and 1.5 h kept, and the payback as an estimate with its assumptions.
+- **Receipt in the dialog:** purchase, binding and service each end on a receipt (asset, rule, herd, next night's expected stamp) with the manual-milking fallback one click away.
 
 ## Progression and unlocks
 
@@ -82,6 +86,8 @@ Make the big dairy investment: a robot that milks the herd while you sleep. The 
 - Status uses text + icon; the payback chart has a text summary.
 - Money uses tabular figures and a consistent currency format.
 - Reduced motion disables the robot animation.
+- At 360 px the investment panel and nightly log stack without horizontal overflow; the manual milking fallback is a 44 px target beside the robot card.
+- Axe is clean for serious/critical issues on the milker card and purchase dialog; the power chip's name includes the kW and the source ("6 kW - grid" / "6 kW - generator").
 
 ## Player mental model and learnability
 
@@ -97,6 +103,8 @@ Make the big dairy investment: a robot that milks the herd while you sleep. The 
 - **Being stranded by an unbound rule or outage** - prevention: the herd chip reads "Not milked - action needed" and the error names the fix; recovery: "Milk manually" always works.
 - **Skipping service on an 18,000,000¢ asset** - prevention: the 10% marker with a service alert; recovery: one-click 900,000¢ service.
 - **Trusting the payback estimate as certain** - prevention: the payback is labelled an estimate tied to current labour cost; recovery: the investment panel shows the assumptions.
+- **A payback shown as one certain number** - prevention: it reads "about N days at today's labour cost" with the assumptions visible; recovery: the panel lets the player see the estimate at a different labour cost.
+- **A "milked" stamp while the tank is empty** - prevention: the herd chip and tank widget are shown together, and the honesty line repeats that milk comes from the milking path; recovery: the milk check shows the actual litres.
 
 ## Emotional experience and pacing
 
@@ -128,6 +136,11 @@ Make the big dairy investment: a robot that milks the herd while you sleep. The 
 - [ ] Labour saved and residual labour appear in the crew panel.
 - [ ] Resale updates cash and NAV once.
 - [ ] The herd shows a clear "not milked" state when both paths fail.
+- [ ] The purchase dialog shows full price, upkeep, the 6 kW load, labour saved and kept, and a payback labelled estimate with its assumptions.
+- [ ] Every money and power figure is unit-labelled and formatted; no raw rule name or asset id appears on a player surface.
+- [ ] Buying, binding and servicing end on an in-dialog receipt; nightly outcomes post to the log and inbox.
+- [ ] The herd chip distinguishes "milked by robot", "milked manually" and "not milked", each with the next action.
+- [ ] A test would fail if the UI claimed the robot creates milk or if a power cut stopped offering manual milking.
 
 ## Core dependencies (out of scope)
 

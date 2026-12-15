@@ -183,12 +183,10 @@ export interface HarvestWorkEvidence {
 }
 
 /**
- * Finds a completed, machine-bound harvest work order as work evidence.
- * Purpose: a posted custom-work offer alone cannot pay; the harvester must
- * have left the yard. Owner: the finance tool domain reads work-order truth,
- * never caller hours. Sync: accepts the persisted `lastMachineId` retained at
- * completion and accepts completed progress or a recorded progress tick as
- * evidence; persisted `lastProgressHours` supplies the disclosed hour count.
+ * Finds a completed, machine-bound harvest work order as work evidence: a
+ * posted custom-work offer alone cannot pay, and the harvester must have left
+ * the yard. Reads work-order truth (persisted `lastMachineId`,
+ * `lastProgressHours`), never caller hours.
  */
 export function completedHarvestWorkEvidence(
   state: FarmState,

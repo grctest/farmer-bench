@@ -16,13 +16,18 @@ import {
   communityStandingBand,
   communityStandingMultiplier,
   communityTermsMultiplier,
+  complaintKindForNotice,
+  complaintRecordId,
   complaintStandingDelta,
+  consumeComplaintRecord,
   counterpartyKindForNeighbour,
   DONATION_COUNTERPARTY_KINDS,
   deriveDonationTransferId,
   driftComplaintRisk,
+  findComplaintRecord,
   findNeighbour,
   foodBankIntakeOf,
+  isComplaintNoticeCode,
   nearestSensitiveNeighbour,
   neighbourSaleBlock,
   neighboursForCrop,
@@ -1634,14 +1639,28 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
         const magnitude = clampComplaintMagnitude(rawMagnitude);
         const ignoredArgs =
           rawMagnitude !== magnitude ? { magnitude: rawMagnitude } : {};
+        const complaintKind = kind as (typeof COMMUNITY_COMPLAINT_KINDS)[number];
         const standingDelta = complaintStandingDelta(
-          kind as (typeof COMMUNITY_COMPLAINT_KINDS)[number],
+          complaintKind,
           magnitude,
         );
-        const next = recordNeighbourComplaint(state, neighbourId, state.clock, {
-          kind: kind as (typeof COMMUNITY_COMPLAINT_KINDS)[number],
+        const recordId = complaintRecordId({
+          neighbourId,
+          kind: complaintKind,
           magnitude,
+          day: state.clock.day,
+          yearIndex: state.clock.yearIndex,
+          source: 'filed',
         });
+        const replayed = findComplaintRecord(state, recordId) !== undefined;
+        const next = replayed
+          ? state
+          : recordNeighbourComplaint(state, neighbourId, state.clock, {
+              kind: complaintKind,
+              magnitude,
+              source: 'filed',
+              recordKey: recordId,
+            });
         return {
           state: next,
           code: 'OK',
@@ -1649,9 +1668,13 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
             neighbourId,
             kind,
             standingDelta,
+            appliedStandingDelta: replayed ? 0 : standingDelta,
             magnitude,
             ignoredArgs,
             direction: 'farm_to_neighbour',
+            recordId,
+            complaintId: recordId,
+            replayed,
           },
         };
       },
@@ -1756,34 +1779,35 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
         const complaintId =
           stringArgAny(input, 'complaintId', 'complaint_id') ||
           stringArg(input, 'noticeId');
+        const record = findComplaintRecord(state, complaintId);
         const notice = state.notices.find(
           (candidate) =>
             candidate.id === complaintId &&
-            (candidate.code === 'COMMUNITY_COMPLAINT' ||
-              candidate.code === 'SPRAY_DRIFT_COMPLAINT' ||
-              candidate.code.startsWith('COMPLAINT_')),
+            isComplaintNoticeCode(candidate.code),
         );
-        if (notice === undefined) {
+        if (record === undefined && notice === undefined) {
           return { state, code: 'UNKNOWN_NOTICE', data: { complaintId } };
         }
         const kindArg = stringArg(input, 'kind');
+        const persistedKind =
+          record?.kind ??
+          (notice === undefined ? null : complaintKindForNotice(notice));
         const kind =
-          COMMUNITY_COMPLAINT_KINDS.find(
-            (candidate) => candidate === kindArg,
-          ) ??
-          COMMUNITY_COMPLAINT_KINDS.find((candidate) =>
-            notice.code.includes(candidate.toUpperCase()),
-          ) ??
+          persistedKind ??
+          COMMUNITY_COMPLAINT_KINDS.find((candidate) => candidate === kindArg) ??
           'drift';
+        const ignoredArgs =
+          kindArg.length > 0 && kindArg !== kind ? { kind: kindArg } : {};
         const requestedNeighbourId = stringArgAny(
           input,
           'neighbourId',
           'neighbour_id',
         );
+        const persistedNeighbourId = record?.neighbourId ?? notice?.neighbourId;
         if (
           requestedNeighbourId.length > 0 &&
-          notice.neighbourId !== undefined &&
-          requestedNeighbourId !== notice.neighbourId
+          persistedNeighbourId !== undefined &&
+          requestedNeighbourId !== persistedNeighbourId
         ) {
           return {
             state,
@@ -1791,12 +1815,12 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
             data: {
               complaintId,
               neighbourId: requestedNeighbourId,
-              noticeNeighbourId: notice.neighbourId,
+              noticeNeighbourId: persistedNeighbourId,
             },
           };
         }
         const neighbourId =
-          notice.neighbourId ??
+          persistedNeighbourId ??
           (requestedNeighbourId.length > 0
             ? requestedNeighbourId
             : undefined) ??
@@ -1808,7 +1832,8 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
         ) {
           return { state, code: 'UNKNOWN_NEIGHBOUR', data: { neighbourId } };
         }
-        const debit = Math.abs(complaintStandingDelta(kind));
+        const magnitude = record?.magnitude ?? 1;
+        const debit = Math.abs(complaintStandingDelta(kind, magnitude));
         const costCents = Math.max(100, debit * 100);
         if (state.finance.cashCents < costCents) {
           return {
@@ -1834,16 +1859,20 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
           standingRestored,
           `complaint mitigated: ${kind}`,
         );
-        const notices = restored.notices.filter(
-          (candidate) => candidate.id !== notice.id,
+        const consumed =
+          record === undefined
+            ? restored
+            : consumeComplaintRecord(restored, record.id);
+        const notices = consumed.notices.filter(
+          (candidate) => candidate.id !== complaintId,
         );
         return {
           state: {
-            ...restored,
+            ...consumed,
             notices: [
               ...notices,
               {
-                id: `NOTICE-COMPLAINT-RESPONDED-${notice.id}`,
+                id: `NOTICE-COMPLAINT-RESPONDED-${complaintId}`,
                 day: state.clock.day,
                 yearIndex: state.clock.yearIndex,
                 phase: state.clock.phase,
@@ -1853,7 +1882,17 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
             ],
           },
           code: 'OK',
-          data: { complaintId, neighbourId, kind, costCents, standingRestored },
+          data: {
+            complaintId,
+            recordId: record?.id ?? null,
+            neighbourId,
+            kind,
+            magnitude,
+            costCents,
+            standingDebit: debit,
+            standingRestored,
+            ignoredArgs,
+          },
         };
       },
     },
@@ -1866,7 +1905,7 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_drift_risk',
       phase: '*',
       description:
-        'Return the continuous wind/direction/distance drift-complaint risk for neighbouring fields. Pass cropId for the crop about to be sprayed to include crop-specific adjacency exposure; caller wind values are advisory only.',
+        'Return the continuous wind/direction/distance drift-complaint risk for neighbouring fields. Pass cropId for the crop about to be sprayed to include crop-specific adjacency exposure and bufferM for the planned spray setback to price that mitigation into the advisory risk; caller wind values are advisory only and buffer compliance itself remains the label gate.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const seed = context?.seed ?? 'farmbench';
@@ -1879,11 +1918,16 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
           'windDirectionDeg',
           Number.NaN,
         );
+        const rawBufferM = numberArg(input, 'bufferM', 0);
+        const bufferM = Number.isFinite(rawBufferM)
+          ? Math.max(0, rawBufferM)
+          : 0;
         const ignoredArgs = {
           ...(Number.isFinite(callerWindMs) ? { windMs: callerWindMs } : {}),
           ...(Number.isFinite(callerWindDirectionDeg)
             ? { windDirectionDeg: callerWindDirectionDeg }
             : {}),
+          ...(rawBufferM !== bufferM ? { bufferM: rawBufferM } : {}),
         };
         const windMs = weather.windMs;
         const windDirectionDeg = weather.windDirectionDeg;
@@ -1891,6 +1935,7 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
           state,
           { windMs, windDirectionDeg },
           sprayedCropId.length > 0 ? sprayedCropId : undefined,
+          bufferM,
         );
         return {
           state,
@@ -1899,6 +1944,9 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
             day: state.clock.day,
             windMs,
             windDirectionDeg,
+            bufferM,
+            bufferApplied: bufferM > 0,
+            bufferCompliance: 'label gate (application-constraints#bufferMet)',
             ...(Object.keys(ignoredArgs).length > 0 ? { ignoredArgs } : {}),
             driftComplaintRisk: risk,
             sprayDriftDecision: sprayDriftDecision(risk),

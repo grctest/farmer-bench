@@ -39,6 +39,8 @@ The student feels the real hybrid trade-off in their hands: paying a little more
 | Harvest | Field card → Harvest | Header, combine, speed, moisture target | Expected loss and drydown preview for the earlier window |
 | Store or sell | Storage tab / Market desk | Bin or channel, lot | Spoilage risk and settlement preview |
 | Review hybrid value | Season review | Season | Did the frost escape save more than the premium cost? |
+| Pick a hybrid | Planting dialog → Variety | Searchable picker of corn hybrids, each option showing maturity, yield, disease rating and seed price | One variety per field; the field never accepts a typed hybrid id |
+| Set population and depth | Planting dialog → Population / Depth | Population in seeds/ac (bounded, defaulted from the hybrid's recommendation), depth in inches with a step and a soil-moisture hint | Review lists the exact values that will be planted, not the last keystrokes |
 
 ## Screens and panels
 
@@ -56,6 +58,8 @@ The student feels the real hybrid trade-off in their hands: paying a little more
 - A late frost on the early hybrid still hurts; the UI must not imply the hybrid is frost-proof.
 - Disease events show the hybrid's higher susceptibility as a factor in the loss explanation.
 - The non-RMA final planting day is presented as a coverage caveat with a link to how prevented planting is handled.
+- The planting dialog ends in a receipt: the hybrid chosen, the seed premium line, the planted acres, the round spent and the harvest window, with "Plant another field" beside "Done".
+- The deal strip sits above the Review button and shows seed cost, premium delta versus full-season, cash after and the earlier harvest date together, so the premium is visible before commitment rather than only after harvest.
 
 ## Progression and unlocks
 
@@ -83,6 +87,8 @@ The student feels the real hybrid trade-off in their hands: paying a little more
 - The frost strip has a text alternative ("First frost likely Oct 2; early harvest window ends Oct 15").
 - Color-coded risk is always paired with a label and a number.
 - Units (days, bu/ac, °C, $) are consistent with the rest of the crop screens.
+- The planting dialog keeps its keyboard path complete: Tab reaches the variety picker, population, depth and Review in visual order, Escape closes with a discard guard on unsaved input, and focus returns to the Plant button on the Field card.
+- At 360 px the comparison card stacks into two labelled rows (trait, then full-season value, then early-hybrid value) instead of a two-column table that scrolls sideways, and all targets are at least 44 px.
 
 ## Player mental model and learnability
 
@@ -98,6 +104,8 @@ The student feels the real hybrid trade-off in their hands: paying a little more
 - **Missing the non-RMA final planting day** - prevention: the planting dialog words the caveat plainly with a coverage link; recovery: a panel explains what applies and offers the next step.
 - **Burying the seed premium in a generic seed total** - prevention: the premium is its own line in the cost preview and ledger; recovery: the season review reconciles it against frost loss avoided.
 - **Planting past the early window** - prevention: the window ribbon shows the lost GDD; recovery: the card offers full-season planting or prevented planting when eligible.
+- **A frost-risk estimate read as a guarantee** - prevention: the strip labels the first-frost figure as an estimate with its source and shows the window as a range; recovery: when frost arrives earlier than estimated, the field card says the forecast was wrong, not that the player ignored a warning.
+- **A missing maturity figure read as zero days** - prevention: if a hybrid trait is not published, the comparison cell says "not published" rather than 0 or a blank; recovery: the guide links to what the trait means and which hybrids do publish it.
 
 ## Emotional experience and pacing
 
@@ -127,6 +135,11 @@ The student feels the real hybrid trade-off in their hands: paying a little more
 - [ ] The season review reconciles frost loss avoided, yield difference and seed cost.
 - [ ] The hybrid's disease susceptibility visibly affects at least one scouting or loss message.
 - [ ] Every irreversible action has a preview and a confirmation.
+- [ ] The planting dialog never shows a raw hybrid id, a tool name or JSON; the picker offers named varieties and the chosen one reads back in words on Review.
+- [ ] Population and depth are bounded, unit-labelled and defaulted from the hybrid, and an out-of-band value is explained at the field instead of silently clamped.
+- [ ] Before Review, the dialog shows the seed premium delta, cash after planting and the earlier harvest window side by side; after planting, a receipt repeats them.
+- [ ] The frost-risk strip labels its probability as an estimate and a missing hybrid trait reads "not published", never zero.
+- [ ] A test names the behaviour: choosing the early hybrid moves the harvest window forward in the preview and the receipt.
 
 ## Core dependencies (out of scope)
 

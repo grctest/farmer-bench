@@ -339,6 +339,9 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
                 ? {}
                 : { includeYesterday: context.includeYesterday }),
               ...(context?.seed === undefined ? {} : { seed: context.seed }),
+              ...(context?.systemNames === undefined
+                ? {}
+                : { systemNames: context.systemNames }),
             }),
             evidenceStatusSummary: evidenceStatusReport(),
             ...(includeProvenanceGapReport

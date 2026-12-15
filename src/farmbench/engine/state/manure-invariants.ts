@@ -321,8 +321,22 @@ export function assertManureManagementPlanState(
 
 export function assertManureStorageMassConservation(state: FarmState): void {
   const storage = state.extendedSystems?.manureStorage;
-  const ledger = storage?.massLedger;
-  if (storage === undefined || ledger === undefined) return;
+  if (storage === undefined) return;
+  for (const facility of storage.facilities) {
+    if (
+      !Number.isFinite(facility.capacityKg) ||
+      facility.capacityKg < 1 ||
+      !Number.isFinite(facility.levelKg) ||
+      facility.levelKg < 0 ||
+      !Number.isFinite(facility.conditionPct) ||
+      facility.conditionPct < 0 ||
+      facility.conditionPct > 100
+    ) {
+      throw new TypeError('manure storage facility is invalid');
+    }
+  }
+  const ledger = storage.massLedger;
+  if (ledger === undefined) return;
   const expected =
     ledger.filledKg -
     ledger.appliedKg -

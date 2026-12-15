@@ -39,6 +39,10 @@ You hold the right on paper, the field is at flowering, and the pump is running 
 | Read a refusal | Wizard or inbox | - | The shortfall, the capacity at the time, and the enabling action |
 | Review the season | Water desk > Season | - | Delivered ML, energy paid, refused or clamped passes, and the harvest attribution |
 
+- **Control specificity:** the irrigation wizard is a field picker (name, crop, stage, acres, remaining right) plus a depth number input with a stepper and quick chips (5 / 10 / 25 mm); the right picker in the Acquire form lists each right with its priority year and remaining ML, never a right id.
+- **Bounds, units, defaults:** depth is bounded by the shortfall the wizard computes - the input clamps to the deliverable litres with the reason at the field - and defaults to the last depth on that field or the crop stage's need, whichever is smaller; mm for depth, ML for volume, LPM for flow.
+- **Picker over id:** the field picker shows each field's well capacity beside it, so the player chooses a field, not a well identifier.
+
 ## Screens and panels
 
 - **Water card:** the drought severity as a named band with the capacity discount beside it ("Severe drought - well capacity 75% of normal"), the well's LPM and condition, the annual limit as used/left with a bar, and the pumping energy as kWh/ML and cents.
@@ -54,6 +58,8 @@ You hold the right on paper, the field is at flowering, and the pump is running 
 - **After commitment:** the delivered depth, the energy charged, the limit consumed, and the field moisture delta; a clamped pass posts a notice that names the drought, not a generic error.
 - **Warnings:** a peak-stage window open with low remaining capacity, the annual limit nearly used, and days since the last pass during a dry stretch.
 - **Never hide:** that severity discounts capacity rather than the right itself, that pumping energy is charged per delivered megalitre, and that the season's profit comparison is against a non-drought counterfactual which the player only sees as a summary, not a fantasy alternate run.
+- **In-dialog receipt:** the pass settles on a receipt in the wizard - field, depth requested and applied, ML delivered and charged, energy in cents, annual limit left - with "Irrigate another field" before Done.
+- **The deal is visible before commitment:** the three-line preview (ML needed, ML deliverable, shortfall) sits above the energy and limit lines, so the clamp is known before Confirm, not discovered in the notice.
 
 ## Progression and unlocks
 
@@ -81,6 +87,9 @@ You hold the right on paper, the field is at flowering, and the pump is running 
 - Units are consistent: mm for depth, ML for volume, LPM for flow, kWh and cents for energy; tabular figures throughout.
 - Reduced motion: the capacity bar snaps and the field moisture gauge settles without animation.
 - "Megalitre", "priority year" and "curtailment" are explained in one-time tooltips.
+- Keyboard: Water card -> Plan a pass -> field picker -> depth stepper -> Review -> Confirm, with Escape closing the wizard and focus returning to the Water card; the capacity bar is announced as "well capacity 31 of 41 megalitres needed".
+- 360 px: the Water card's rows (severity, capacity, used/left bar, energy) stack with wrapping labels and the wizard preview lines wrap instead of scrolling sideways; the depth chips and Confirm are 44 px targets.
+- The severity band is a word, the capacity bar carries its number, and the bar's accessible name contains the visible band word; axe is clean with the wizard open.
 
 ## Player mental model and learnability
 
@@ -96,6 +105,9 @@ You hold the right on paper, the field is at flowering, and the pump is running 
 - **Capacity mm is confused with annual limit ML** - prevention: two separate rows with different units and a one-line "what this means"; recovery: the wizard shows both checks separately.
 - **Trust risk: the well capacity is read as exact** - prevention: show it as derived from LPM x condition x drought severity, with the severity band and the input values visible on hover or expand; recovery: the rights panel lists the inputs.
 - **A clamped pass is mistaken for theft or a bug** - prevention: the clamp notice quotes the applied and intended volumes and the charge; recovery: the journal entry links to the drought notice.
+- **The depth input is disabled past the shortfall with no reason** - prevention: the input clamps on blur and writes "the drought-discounted well can deliver 31 ML today - 25 mm would need 41 ML" under it, with the reduce-depth chip as the enabled path; recovery: the refusal card repeats the shortfall and the annual limit left.
+- **Well capacity is read as a settled measurement** - prevention: the card labels it "estimated from flow x condition x drought severity" with the severity band and input values one expand away; recovery: the rights panel lists the inputs and the season summary reconciles delivered ML.
+- **A zero remaining right is read as unlimited** - prevention: a right with 0 ML left shows "annual limit used" and disables further passes on that field; recovery: the wizard offers another right or the next year.
 
 ## Emotional experience and pacing
 
@@ -127,6 +139,12 @@ You hold the right on paper, the field is at flowering, and the pump is running 
 - [ ] Severity is derived from the active event, and the UI labels the capacity an estimate derived from its inputs.
 - [ ] The energy actually charged matches the receipt, and a mismatch would be visibly reconciled in the season summary.
 - [ ] A field left dry in drought shows water stress and the yield consequence at harvest.
+- [ ] The field and right are chosen from pickers that show crop, stage, capacity and remaining ML; no id is typed.
+- [ ] Depth is bounded to the deliverable volume with the shortfall written at the input, and defaults from the field's last pass or the stage need.
+- [ ] The wizard previews the deal (needed / deliverable / shortfall, energy, limit after) before Confirm, and the receipt repeats the applied depth and charge.
+- [ ] The capacity number is labelled an estimate derived from its inputs wherever it appears; a 0 ML right is not shown as unlimited.
+- [ ] At 360 px the Water card and preview do not overflow horizontally, controls are 44 px, and axe is clean with the wizard open.
+- [ ] A test names the behaviour: a pass over capacity is clamped at the well, the notice names the drought, and the energy charged equals the receipt.
 
 ## Core dependencies (out of scope)
 

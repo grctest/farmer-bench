@@ -1,155 +1,145 @@
-# Plug-and-transplant nursery - gameplay UX analysis
+# Nursery transplant hand-off - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/scenario-prompts/102-transplant-nursery-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the engine already models bounded transplant batches, expiry alerts and a population-adjusted establishment bonus, but the dashboard exposes them only through specialist tool forms, a generic stand card and a raw observation summary that no screen reads.
+Partially supported - the Nursery card already shows bounded batches with a ready window, a night-cold establishment estimate, a frost gate and a stand reconciliation (`nursery-card.tsx:88-345`), but there is no Bench screen or Nursery map tile, the plant-out batch field is not fed from the tray list, there is no discard path or two-cycle economics, and the hand-off receipt is the generic action receipt.
 
 ## What the prompt asks for
 
-- A Nursery card on the farmstead map and a Bench screen with Tray, Ready, Windows and Season tabs.
-- A batch header that is always visible: trays, cells used against the cap, ready batches, expiring batches and the next planting window.
-- Batch cards with a unique id, crop, cells, sown/ready/expiry dates, assigned field and a status chip (growing, ready, expiring, expired).
-- A plant-out dialog that names the batch, the field, the work-order resources, the establishment bonus and the forecast band - never a silent switch to direct seed.
-- Readiness and expiry alerts that name the next enabling action, not just a warning.
-- A weather strip with frost risk for a freshly planted stand, plus a text summary and a table toggle.
-- A field stand card with population against target, a replant-recommended flag and the history of what happened after planting.
-- A Season tab comparing two cycles on plug cost, labour, lost batches and sale net, with an explicit "not enough settled data" row.
-- The economics of plug cost, labour and lost-batch risk against the established crop's sale.
-- Empty states, failure/recovery messages, work-order binding and queue visibility.
-- Accessibility: full keyboard path, non-color status, units, reduced motion and 8th-grade copy.
+- Raise bounded batches with a unique id, a cell cap, a ready date and an expiry, all readable at a glance.
+- Hand off a ready batch into a real planting work order that binds machine and crew - never a silent fallback to direct seed.
+- Readiness and expiry alerts that name the enabling action, not only a warning.
+- Respect the planting window: the forecast decides the hand-off night, and a missed window fails without destroying the tray or the field.
+- Replant honestly: a thin stand recommendation is a real state, not a hidden penalty.
+- Learn the economics: plug cost, labour and lost-batch risk against the established crop's sale over two cycles, with "not enough settled data" where the engine has none.
+- Screen furniture: a Nursery card, a Bench with Tray/Ready/Windows/Season tabs, a plant-out dialog, an alert card, a weather strip, a field stand card and suggestion cards.
+- Accessibility: full keyboard path, status that never relies on colour, units with tabular figures, a text weather summary, reduced motion, and first-use explanations of plug, cell, establishment bonus and stand.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Nursery card on the map / Bench screen with four tabs | no | no | no | `farm-board.tsx:118-129` draws only fields, herds and buildings; `office-dialog.tsx:53-189` has no Nursery tab or desk |
-| Batch header and batch card (id, cells, ready, expiry, status) | no | no | no | `observe.ts:2864-2867` publishes only `transplants.batchCount/readyBatches`; `greenhouse.ts:255-267` returns full batch rows; nothing in `src/_astro` reads either |
-| Raise a batch | partial | yes | no | `crop-animal-expansion.ts:845-877` (`raise_transplants`); unmapped in `action-catalog.ts`, so it surfaces only through the specialist list at `action-catalog.ts:1250-1264` |
-| Plant out a ready batch into a planting work order | partial | yes | no | `crop-animal-expansion.ts:883-1032`; same specialist-only path; the ordinary Plant chore is `action-catalog.ts:44-52` |
-| Readiness / expiry alert naming the next action | partial | partial | no | `greenhouse.ts:269-275` returns `transplantAlerts` with `requires/enablingTool`; `journal-panel.tsx:124-127` renders alerts generically; `suggestions.ts` has no transplant branch |
-| Weather strip / forecast band for a fresh stand | partial | partial | no | `farm-summary.tsx:83-89` shows today only; the 7-day `WeatherCard` is Manual-only (`PlayScreen.tsx:522`, `weather-card.tsx:71-157`); `field-stand-card.tsx:133-154` renders a band only when the observation carries `weatherOutlook` |
-| Replant a thin stand | partial | partial | no | `field-stand-card.tsx:175-257` shows the engine verdict, but the button opens the generic `plant` action (`:241-257`); `get_replant_advice` exists at `observability.ts:2744` and is unmapped |
-| Two-cycle season comparison | no | no | no | No component or projection; `glossary.ts` has no nursery terms |
-| Empty and failure states in nursery language | no | no | no | Tool forms show engine codes through `outcome-banner.tsx`; no nursery empty state exists |
-| Accessibility of a nursery surface | no | partial | no | `action-dialog.tsx:64,93-101` traps focus in the generic form; there is no tray list, tab set or weather table to make accessible |
+| Nursery card on the map or a Bench screen | partial | n/a | n/a | `NurseryCard` renders only inside the Fields and Crops desks (`field-desk.tsx:1452`, `crop-desk.tsx:2050`); the farm map has an Apiary tile but no Nursery tile (`farm-board.tsx:360-404`) |
+| Bench header: trays, cells used, ready, expiring, next window | partial | no | no | One muted line prints batch count, ready count and "establishment is an estimate" (`nursery-card.tsx:75-81`); no tray count, cell total or next window |
+| Batch card: crop, cells, dates, field, status chip | partial | partial | partial | Crop badge, mono id, ready/window-closed chip, nursery field, plugs, health, window range and days left (`nursery-card.tsx:113-174`); no sown date (not in `TransplantBatchState`, `src/farmbench/engine/transplants.ts:71-81`) and no per-tray cap |
+| Establishment estimate, labelled | yes | yes | n/a | `MetricGauge ... estimate` with "Expected establishment (health x night cold)" (`nursery-card.tsx:175-191`); absent value prints `NotPublished` with the reason (`:175-180`) |
+| Frost gate and failed-stand risk | partial | partial | no | Gate text and risk percentage on the card (`nursery-card.tsx:192-214`); the override is a bare boolean in the plant form (`action-catalog.ts:1557-1566`) |
+| Ready/expiring alerts with next enabling action | partial | partial | no | Engine alerts list severity, message and "next step <tool>" (`nursery-card.tsx:272-294`); the tool name is shown raw and there is no open-it button |
+| Batch picker from the tray list | no | no | no | `batchId` aliases only to processing batches and lines (`entity-options.ts:482`); a nursery batch record projects as `transplantBatchId`, so the plant form can offer a processing lot or a free-text id (`action-catalog.ts:2105-2110`) |
+| Plant-out preview: batch, field, resources, capped bonus, forecast band | partial | partial | partial | Generic dry-run preview and receipt (`action-dialog.tsx:457-506`, `883-981`); no transplant-specific deal block, and the confirm label is "Do it" (`:432`) |
+| Field stand card with replant action | partial | partial | no | Engine verdict, emergence against target and establishment credit (`field-stand-card.tsx:510-569`); "Replant this field" opens the generic `plant` action, not a transplant or replant order (`:595-611`) |
+| Discard an expired batch | no | no | no | Expired batches stay in the list with a "Window closed" chip (`nursery-card.tsx:126`); no engine tool is surfaced for disposal |
+| Two-cycle economics / Season tab | no | no | no | Nothing in `nursery-card.tsx`; no plug cost, labour or sale-net comparison anywhere in `src/_astro` |
+| Suggestion cards for the bench | no | no | no | `suggestions.ts` has no transplant rule (only apiary care at `:280-300`) |
+| Glossary for plug, cell, establishment, stand | partial | partial | partial | Establishment, hardening off and plug are defined (`glossary.ts:80-100`); stand is a crop term but "cell" and the transplant window are not explained in the dialog |
+| AI view of batches, calls and rejected codes | n/a | n/a | partial | The Decision trace groups calls by domain with rejected codes explained (`decision-trace-panel.tsx:163-238`), but no nursery grouping or batch delta |
 
-Legend: yes = a dedicated, complete surface exists; partial = the capability exists but only through generic tool forms, raw records or a fragment; no = nothing in the dashboard.
+Legend: yes = reachable and complete for the requirement; partial = reachable but missing state, preview or recovery; no = absent from that mode; n/a = the mode does not have that surface.
 
 ## Gaps
 
-- `protocol.ts:1191-1219` `TurnContext` has no nursery slice and `DeskViews` (`protocol.ts:931-962`) has no transplants desk, although the engine observation already carries `transplants` (`observe.ts:2864-2867`, spread at `observe.ts:3962`).
-- `action-catalog.ts` defines no `raise_transplants`, `plant_transplants` or `get_replant_advice` action, so all three flatten into the specialist group with humanized tool names (`action-catalog.ts:1250-1264`) beside hundreds of registry tools.
-- Batch ids are not offered as a picker: `entity-options.ts:111` only maps `batchId` to processing batches, so the plant-out form falls back to a free-text field (`action-catalog.ts:1136-1154`).
-- `field-stand-card.tsx` is mounted only inside the Crop desk (`crop-desk.tsx:33`), not on the field selection card, and its replant action is not batch-aware.
-- No tray list, no expiry countdown, no growing/ready/expiring/expired chip vocabulary and no discard action for an expired batch.
-- No establishment-bonus line in the guided preview: `establishmentFactorPct` and `establishmentBonusPct` appear only in the tool result details (`crop-animal-expansion.ts:1026-1028`), which the journal can expand as key/value (`journal-panel.tsx:199-220`).
-- `suggestions.ts` (`:111-330`) never suggests planting a ready batch or warns of expiry; `tutorial.ts:70-107` has no transplant objective; `hints.ts:3-32` has no transplant hint.
-- `glossary.ts` defines "Stand" and "Seedbed" but not plug, cell, tray, establishment bonus or transplant.
-- No two-cycle economics view; the only enterprise margin view is the flower budget in the Finance desk (`finance-desk.tsx:728-761`).
+- The tray is not an entity the player can navigate: there is no Bench screen, tab set or map tile, so the batch list is a card appended below two long desks (`field-desk.tsx:1452`, `crop-desk.tsx:2050`).
+- The plant-out form's `batchId` is not a picker over `desks.transplants.batches`; the tray list is invisible to `buildEntityOptions` (`entity-options.ts:171-487`), which is the exact "ids are never typed by hand" failure the prompt names.
+- No batch is ever discarded, and the card shows no expense or recovery for an expired tray, so the window closing is a dead end.
+- The frost override is a checkbox with no capped failed-stand risk, no establishment estimate for the override night and no explicit "the tray is preserved" promise beside it.
+- The establishment gauge is an estimate but is not repeated as a settled credit at the moment of planting; the receipt shows money lines only (`action-dialog.tsx:902-934`).
+- The stand reconciliation exists (`nursery-card.tsx:321-345`) but the replant verb next to it is the direct-seed `plant` action (`field-stand-card.tsx:600-603`), which can quietly switch the player out of the plug model.
+- No Season tab: plug cost per cell, labour hours, lost batches and sale net are never compared, and there is no explicit "not enough settled data" row.
+- The alerts print `raise_transplants` / `plant_transplants`-style tool names as "next step" (`nursery-card.tsx:288-290`), which leaks the tool vocabulary onto a player surface.
+- No suggestion card points at a ready or expiring batch, so the bench is only noticed if the player opens the Fields or Crops desk.
+- The empty state teaches raising, but the raise form's crop list is every crop (`context.crops`), not the six supported transplant crops (`src/farmbench/engine/transplants.ts:19-68`), and the field picker is every field rather than nursery or greenhouse fields.
 
 ## Proposed UX
 
-- **Nursery card on the farmstead map** beside fields and herds, with a live line: "2 trays · 3,200/5,000 cells · 1 ready · 1 expiring · next window day 148". Selecting it opens the Bench.
-- **Bench screen** with a persistent header and four tabs:
-  - **Tray:** one card per batch. A chip row with icon and word for Growing / Ready / Expiring / Expired; id in mono; crop; `cells used/cap`; sown, ready and expires dates; "unassigned" or the bound field. A ready card carries the primary verb "Plant out"; an expiring card says "Expires in 2 days"; an expired card says "Can't be planted" and offers a quiet "Discard".
-  - **Ready:** the same cards filtered to ready and expiring, sorted by expiry, each with the next planting window for its candidate fields.
-  - **Windows:** the seven-day weather band per field with frost risk, a text summary and a table toggle; fields too wet or frozen are labelled.
-  - **Season:** two cycle columns (plug cost, labour, lost batches, sale net) plus a difference row; any value absent from the settled books reads "not enough settled data".
-- **Plant-out dialog:** step 1 picks the batch (a real list, never typed) and the field; step 2 previews the batch id and cells, field and acres, machine/operator binding, the capped settled establishment bonus with its basis, and the forecast band for the next few days. The confirm button says "Plant batch T-14", not "Plant".
-- **Alert card** in the inbox and on the Nursery card: "Batch T-14 is ready and expires in 2 days. Plant it or lose it." with "Plant out" and "Open tray".
-- **Field stand card**, also shown on the field selection card: population against target, the engine's replant flag, and the history of what was planted (batch id, date, stand result). "Replant" offers a ready batch or seed with the cost line for each.
-- **Empty states:** "No trays yet. Raise your first batch and the ready date will appear here." and "No planting window in the next 7 days - the tray keeps."
-
-Primary flow: map -> Nursery -> Tray -> ready batch -> Plant out -> batch and field preview -> confirm -> work order queued -> field stand updates -> journal line with the batch id -> Season tab at year end.
+- **Nursery tile and Bench:** a farmstead tile beside the Apiary tile opens a `Nursery` desk with Tray, Ready, Windows and Season tabs; the tile's face carries "3 trays · 1 ready · 2 days to the next window", so the bench is visible without opening it.
+- **Tray tab:** one batch card per tray - crop icon, `T-14` handle, plugs "72 of 200 cells", health, ready and expiry dates, the assigned field or "unassigned", and a status chip with icon plus word (growing, ready, expiring, expired, planted). A tray has a cap field so "72 of 200" is true rather than a global ceiling.
+- **Ready tab:** only ready batches, sorted by expiry, each with a primary "Plant T-14…" button and a secondary "Hold" that explains why a night is being skipped.
+- **Plant-out dialog:** batch picker from the tray list (crop + ready date, never a typed id), field picker limited to plantable fields, default date today with the window band beside it, and one deal block - batch, field, work-order machine and crew, capped establishment bonus, tonight's low and band, frost gate with failed-stand risk. The confirm button reads "Plant T-14 into F-003".
+- **Receipt stage:** batch consumed, work order queued (with expected run day), establishment bonus posted, new stand target, and "Raise another tray" plus a journal link - not only the money lines.
+- **Windows tab:** a strip of the batch window against the forecast, with warm nights ranked and the cost of waiting (cells tied up, expiry) named.
+- **Season tab:** two cycles side by side - plug cost, labour hours, lost batches and sale net - with a "not enough settled data" row whenever the engine cannot support a comparison.
+- **Expired tray:** stays visible with "Window closed 2 days ago" plus a "Discard tray" action and the sunk cost, so the loss is acknowledged rather than hidden.
+- **Empty state:** "No trays yet. Raise your first batch and the ready date will appear here." with the raise button and the six supported crops only.
 
 ## Data and server needs
 
-- A typed `TransplantDeskView` in `protocol.ts`: `benchCapCells`, `batches[]` (`batchId`, `cropId`, `cells`, `sownDay`, `readyDay`, `readyThroughDay`, `expiryDay`, `assignedFieldId`, `status`, and `healthPct` only if the engine publishes it), `alerts[]` (`id`, `message`, `severity`, `requires`, `enablingTool`) and `seasonCycles[]`.
-- Project the existing observation `transplants` slice (`observe.ts:2864-2867`) and the greenhouse batch rows (`greenhouse.ts:255-267`) through `buildDesks` (`observation.ts:610-653`), bounded by `MAX_DESK_ARRAY` (`observation.ts:109`).
-- Add `batchId` entity options from the projected batches (`entity-options.ts:111`) so plant-out is a picker.
-- Extend `PreviewResult.details` for `plant_transplants` with batch, field, work-order, establishment bonus and forecast band so the review step can show them before commit.
-- Publish the planting-window band from `context.weather.days` (`protocol.ts:1163-1166`) or through the `weatherOutlook` shape the stand card already reads (`field-stand-card.tsx:69-95`).
-- Build the two-cycle comparison only from settled ledger lines; a missing line is `unavailable`, never a client-side guess.
-- Keep redaction: batch ids and aggregate costs survive, hidden seeds do not.
+- Feed `batchId` options in `buildEntityOptions` from `desks.transplants.batches` (`entity-options.ts:171`), labelling each `T-14 · pumpkin · ready day 148`.
+- Add a `discard_transplants` (or reuse an existing disposal) tool with its code and ledger line; today the engine has no discard path in `src/farmbench/engine/transplants.ts`.
+- Publish a per-batch cell cap and the batch's sown date if the engine ever stores it; otherwise the card prints "sown date not tracked".
+- Surface the raise cost preview (`costPerCellCents × cells`) and the supported crop list from the catalog in the raise form (`transplants.ts:19-68`).
+- Project the transplant establishment credit into the planting receipt details so the receipt can name it, not only the field card.
+- Keep `desks.transplants` typed (`protocol.ts:2184-2239`); no new hidden fields are needed for the card as it stands.
+- Prefer engine-published `enablingTool` labels resolved to action labels, never raw tool names, in the alert list.
 
 ## Accessibility
 
-- Keyboard path: map -> Nursery card -> tab list (arrow keys with roving tabindex, like the herd tabs at `animals-desk.tsx:608-626`) -> batch -> Plant out -> field picker -> Review -> Do it; focus is trapped (`action-dialog.tsx:64`) and restored.
-- Status never color-only: every chip carries an icon and a word, and expiry also shows a day count.
-- Units everywhere with tabular figures: cells, trays, days, plants/ac, $/tray.
-- The weather band has a text summary plus a data-table toggle; the Season comparison is a table, not only bars.
-- Reduced motion removes tray fill and field transitions; final counts remain (`juice.ts:8-21`).
-- 8th-grade copy; plug, cell, establishment bonus and stand are linked to the Handbook on first use (`action-dialog.tsx:113-126`), which requires the terms to exist in `glossary.ts`.
+- Keyboard path: map -> Nursery tile -> tabs (arrow/Home/End) -> tray card -> plant dialog -> Review -> receipt, with focus trapped in the dialog (`action-dialog.tsx:137`) and restored to the tray card.
+- Status chips carry icon plus word; the current "Window closed" destructive badge already has a word (`nursery-card.tsx:126`) but the ready chip must not be colour-only either.
+- Units everywhere with tabular figures: "72 of 200 cells", "ready in 3 days", "expires in 2 days", "$/tray", "plants/acre"; `MetricGauge` already prints its numeric value (`nursery-card.tsx:181-190`).
+- The weather band needs a text summary and a table toggle; the strip currently prints a compact range (`weather-strip.tsx:50-53`).
+- Reduced motion removes tray fill and field transitions; counts stay final.
+- 360 px: tray cards and the plant dialog stack in one column, with raise, plant and discard as 44 px targets.
+- 8th-grade copy; "cell", "plug", "establishment bonus", "stand" and "hardening off" are explained on first use.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** a plug is a young plant; a tray has finite cells; a plant has a planting window; weather after planting affects the stand.
-- **Likely misconception:** "An empty tray means the planter will use seed instead." The plant-out dialog names the batch and work order, and the field card shows which batch established it.
-- **First success:** raising a tray and watching the ready chip appear on the bench.
-- **Teaching order:** raise a tray -> wait for ready -> plant out -> read the weather window -> replant a thin stand -> compare two cycles.
-- **Safe practice:** practice mode with a forgiving field; an expired batch is preserved, not destroyed; planting is previewed before confirm.
+- **Prerequisites:** a plug is a young plant, a tray has finite cells, a plant has a planting window, and cold nights after hand-off reduce survival.
+- **Likely misconception:** "an empty tray just means the planter will use seed instead." The plant dialog must name the batch and the work order, and the field card must show the establishment credit, so the hand-off is visible.
+- **First success:** raising a tray and watching the ready chip appear, then planting it into a field and seeing the stand credit.
+- **Teaching order:** raise -> wait -> read the window -> plant out -> read the forecast -> replant a thin stand -> compare two cycles.
+- **Safe practice:** practice mode with a forgiving field; an expired tray is preserved, and the planting preview can be cancelled before confirm.
 
 ## Usability risks
 
-- **Planting looks like direct seed** - prevention: the plant-out confirm names the batch and work order, and the preview shows the establishment bonus; recovery: the journal records the consumed batch id.
-- **A batch expires unnoticed** - prevention: a tray countdown, an inbox alert and a suggestion card; recovery: the expired batch stays visible with a discard action and a "raise a new tray" link.
-- **Weather damage is blamed on the wrong cause** - prevention: the journal names the weather event and the affected field; recovery: field history shows each event with its magnitude and date.
-- **Trust risk: the establishment bonus looks bigger than it is** - prevention: show the capped, settled value with its basis, never a marketing number; recovery: the planting receipt repeats it line by line.
+- **The hand-off looks like direct seeding** - prevention: the confirm names the batch and the work order and the receipt repeats the batch id; recovery: the journal records "TRANS-0-3 consumed into F-003".
+- **A batch expires unnoticed** - prevention: an expiry countdown on the tray and a suggestion card at two days out; recovery: the expired tray stays with a discard action and its sunk cost.
+- **The frost override is a reflex click** - prevention: the override row repeats failed-stand risk and the establishment estimate for the night; recovery: the receipt states the override and the resulting stand.
+- **Trust risk: the establishment estimate is read as the settled bonus** - prevention: the gauge is labelled estimate and the receipt shows the posted credit; recovery: the field card's establishment credit line reconciles the two (`field-stand-card.tsx:541-569`).
+- **A disabled Plant button with no reason** - prevention: it reads "not ready - 3 days" or "window closed - discard"; recovery: the tray card keeps the reason after the dialog closes.
+- **An unavailable value shown as zero** - prevention: `NotPublished` rows for the counterfactual, hardening and settled population (`nursery-card.tsx:309-320`); recovery: the journal says which value was unavailable and what to do next.
 
 ## Emotional experience and pacing
 
 - **Before:** tender responsibility for a bench of living starts.
-- **During:** timing tension as readiness and the weather window converge; the tray countdown is the drumbeat.
+- **During:** timing tension as readiness and the weather window converge, with the warm-night comparison doing the teaching.
 - **After:** satisfaction at an even stand; acceptance, not confusion, when a window is missed.
-- **Peak and ending:** a field established from your own tray is the peak; the two-cycle comparison is the ending. Remove blame ambiguity - every lost batch or thin stand gets a named cause.
+- **Peak and ending:** a field established from the player's own tray is the peak; the two-cycle comparison is the ending. Remove blame ambiguity - every lost tray or thin stand needs a named cause.
 
 ## Juice and feedback moments
 
-- **Batch turns ready** (level 2): the tray cells fill green once and the ready chip pops; reduced motion: chip only; sound: a soft chime, opt-in.
-- **Plant-out settles** (level 2): the tray empties and the field card settles on the new stand count; reduced motion: final counts; sound: a soil press, opt-in.
-- **Frost window closes** (level 1): a calm amber card naming the cause and next action; reduced motion: static card; sound: one low note, opt-in.
-- **Two-cycle comparison** (level 3, milestone): the two columns settle side by side and the difference row highlights; reduced motion: final table; sound: none.
+- **Batch turns ready** (level 2): the tray chip flips to Ready with a single green fill and a soft chime; reduced motion: chip and count only; sound: opt-in chime.
+- **Plant-out settles** (level 2): the tray empties and the field card's stand credit settles to its posted value; reduced motion: final counts; sound: opt-in soil press.
+- **Frost window closes** (level 1): a calm amber card with the night, the cause and the next action; reduced motion: static card; sound: one low note, opt-in.
+- **Two-cycle comparison** (level 3): the two cycles settle side by side with the difference highlighted; reduced motion: final table; sound: none.
 
 ## Open questions
 
-- Should one tray hold one crop or a mix of varieties, and which teaches the batch model better?
-- How much weather uncertainty between "ready" and "planted" makes the choice a gamble rather than a decision?
+- Should a tray hold one crop or a mix of varieties, and which teaches the batch model better?
+- How much weather uncertainty between "ready" and "planted" is fair before the choice feels like a gamble?
 - Is the tray or the field card the better place to teach the establishment bonus?
+- Should an expired tray auto-discard at season end, or always wait for the player?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] Every batch shows a unique id, a cell cap, a ready date and an expiry.
+- [ ] Every tray shows a unique handle, cell count against a cap, a ready date and an expiry.
 - [ ] Plant-out consumes exactly one batch into a planting work order and never silently plants direct seed.
-- [ ] Readiness and expiry alerts name the next enabling action.
+- [ ] The batch field is a picker from the tray list; no batch id is ever typed.
+- [ ] A frost override names the failed-stand risk before it is confirmed.
 - [ ] A missed window leaves the tray and the field intact with a recovery action.
-- [ ] A weather event's effect on the stand is attributed in the journal, and no batch-health value is invented if the engine does not publish one.
-- [ ] The establishment bonus shown is the settled, capped value.
-- [ ] The two-cycle comparison separates plug cost, labour and lost batches from sale net.
+- [ ] The establishment bonus shown in the receipt is the settled, capped credit, distinct from the estimate.
+- [ ] The two-cycle comparison separates plug cost, labour and lost batches from sale net, or says "not enough settled data".
+- [ ] No raw tool name, JSON or internal id on the Bench or the plant-out dialog.
+- [ ] 360 px has no horizontal overflow with the Bench and dialog open, and axe is serious/critical clean.
+- [ ] A test names the behaviour: a ready batch is consumed exactly once and an empty tray never falls back to direct seed.
 
 ## Core dependencies (out of scope)
 
-- Batch caps, expiry, the establishment bonus and the weather factor are engine rules (`src/farmbench/engine/transplants.ts`); the UI displays their results.
-- Work-order resource binding and scheduling are engine systems (`createPlantingWorkOrder` via `crop-animal-expansion.ts:912-931`).
+- Batch caps, expiry, establishment bonus and the night-cold factor are engine rules (`src/farmbench/engine/transplants.ts`); the UI displays their results.
+- Work-order resource binding and scheduling are engine systems.
 - Crop and plug prices are catalog truth.
-- Batch health is not an engine field today; if it stays absent, the UI shows "not tracked" instead of a gauge.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
-- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): flower stand/lot detail; unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; field-card primitive; workspace tabs; ~75 code sentences.
-- **Still open:**
-  - `protocol.ts:1191-1219` `TurnContext` has no nursery slice and `DeskViews` (`protocol.ts:931-962`) has no transplants desk, although the engine observation already carries `transplants` (`observe.ts:2864-2867`, spread at `observe.ts:3962`).
-  - `action-catalog.ts` defines no `raise_transplants`, `plant_transplants` or `get_replant_advice` action, so all three flatten into the specialist group with humanized tool names (`action-catalog.ts:1250-1264`) beside hundreds of registry tools.
-  - Batch ids are not offered as a picker: `entity-options.ts:111` only maps `batchId` to processing batches, so the plant-out form falls back to a free-text field (`action-catalog.ts:1136-1154`).
-  - `field-stand-card.tsx` is mounted only inside the Crop desk (`crop-desk.tsx:33`), not on the field selection card, and its replant action is not batch-aware.
-  - No tray list, no expiry countdown, no growing/ready/expiring/expired chip vocabulary and no discard action for an expired batch.
-  - No establishment-bonus line in the guided preview: `establishmentFactorPct` and `establishmentBonusPct` appear only in the tool result details (`crop-animal-expansion.ts:1026-1028`), which the journal can expand as key/value (`journal-panel.tsx:199-220`).
-  - `suggestions.ts` (`:111-330`) never suggests planting a ready batch or warns of expiry; `tutorial.ts:70-107` has no transplant objective; `hints.ts:3-32` has no transplant hint.
-  - `glossary.ts` defines "Stand" and "Seedbed" but not plug, cell, tray, establishment bonus or transplant.
-  - No two-cycle economics view; the only enterprise margin view is the flower budget in the Finance desk (`finance-desk.tsx:728-761`).
-- **Verification:** wave audit only; this doc was not re-checked against source in this pass.
+- Batch health is the only pre-hand-off readout the engine publishes today; the UI shows "not tracked" rather than a gauge for anything else.

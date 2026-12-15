@@ -42,6 +42,8 @@ You are the guardian of the cold chain. The tank hums, the temperature graph sta
 | Winter lay-up | Tank card > Winter | Confirm | Fee posts; tank unavailable until reactivated |
 | Sell / auction | Holdings > Tank | Private or auction | Proceeds or receivable |
 
+- Control specificity: the pickup date comes from the truck-availability calendar, volume is defaulted to the current tank contents and bounded by them, and the buyer is a named picker; a dump's volume is bounded by tank contents with reason chips and a required acknowledgement of the money lost.
+
 ## Screens and panels
 
 - **Tank asset page:** a big volume gauge with fill marks, a temperature line chart with the 3/4/9 °C bands, headroom, condition ring, hours, service due, cooler status and pickup ETA.
@@ -59,6 +61,8 @@ You are the guardian of the cold chain. The tank hums, the temperature graph sta
 - **Quality dock:** milk above 4 °C shows a lower expected grade and a warning; reaching 9 °C dumps automatically with a clear notice and a loss line.
 - **Full tank:** blocks further milking with "Schedule pickup or dump" as the next step.
 - **Condition matters:** a worn tank cools more slowly in the preview; repair restores it.
+- **Deal before commitment:** the pickup preview shows volume, expected grade band, estimated payment and pickup date; the dump confirm shows volume and money lost; the repair quote shows cost and downtime - each with the estimate label where it is one.
+- **Receipt in the dialog:** a pickup ends on its settlement stage (grade, volume, payment) and a dump on its loss stage (litres, money, reason), each with a next action; both persist until dismissed.
 
 ## Progression and unlocks
 
@@ -89,6 +93,8 @@ You are the guardian of the cold chain. The tank hums, the temperature graph sta
 - Reduced motion: the graph updates without animation; the "hum" indicator is static.
 - Numbers show L, °C, h and money; the time-to-dump estimate is spelled out ("about 2 ticks").
 - Screen-reader labels for the gauge and each chart band.
+- Keyboard: the alert card is a real dialog - focus lands on Repair, Tab cycles Repair, Dump, Find pickup, Escape returns to the dairy card, and the dump confirm needs its acknowledgement checked before Dump enables.
+- At 360 px the gauge, temperature chart and alert actions stack without horizontal overflow; 44 px targets on the three alert actions; axe clean for serious/critical violations with the alert card open; the temperature value is always text, not only a chart point.
 
 ## Player mental model and learnability
 
@@ -104,6 +110,9 @@ You are the guardian of the cold chain. The tank hums, the temperature graph sta
 - **Dumping a load that a pickup could have saved** - prevention: the dump confirmation shows the money lost and the pickup calendar shortcut; recovery: the pickup scheduler is one click away from the alert.
 - **Trusting the grade estimate as final** - prevention: the pickup preview shows an expected grade band, labeled as a forecast; recovery: the settlement ticket shows actual grade and payment.
 - **Letting the tank fill while milking continues** - prevention: a full tank blocks further milking; recovery: "Schedule pickup or dump" as the next step.
+- **A stale temperature reading looking cool** - prevention: the reading carries its age ("3.4 °C, 2 h ago") and a stale one turns the gauge to "unknown", not to a cool value; recovery: the alert card asks for a fresh check or a repair.
+- **Dumping without seeing a pickup was impossible** - prevention: the dump confirm shows the next possible pickup date beside the loss, so a dump that a pickup could have saved is visibly a choice; recovery: the pickup scheduler is one click from the confirm.
+- **The alert modal trapping the player** - prevention: Escape returns to the dairy card and focus is restored; recovery: the warming banner remains, so closing does not lose the problem.
 
 ## Emotional experience and pacing
 
@@ -135,6 +144,12 @@ You are the guardian of the cold chain. The tank hums, the temperature graph sta
 - [ ] Every pickup, dump and repair appears in the journal and records.
 - [ ] Retrying a failed pickup/repair does not double-post money.
 - [ ] Tank condition is shown to affect cooling in the preview, not only in a hidden formula.
+- [ ] No raw tool name, JSON or buyer id appears on the tank card; the pickup buyer is a named picker.
+- [ ] Pickup volume is bounded by tank contents and defaulted to them; the date comes from the availability calendar, not free text.
+- [ ] The pickup deal - volume, grade band, payment estimate, date - is visible before booking, with the grade labelled a forecast.
+- [ ] A stale temperature reading is shown as unknown, never as a cool value, and a test names that behaviour.
+- [ ] Dump previews volume and money lost, shows the next possible pickup, and requires an acknowledgement.
+- [ ] At 360 px the gauge, chart and alert actions have no horizontal overflow and axe is clean with the alert open.
 
 ## Core dependencies (out of scope)
 

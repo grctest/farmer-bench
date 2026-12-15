@@ -42,6 +42,8 @@ Your harvested grain is sitting in storage doing nothing. A warehouse receipt tu
 | View lender status | Money desk | None | Borrowing base, pledged lots, next payment |
 | Print or export receipt | Receipt detail | None | A student-readable receipt card |
 
+- The lot picker lists stored lots by bin and crop, quantity defaults to the full lot, and receipt fields become read-only once recorded; the payoff amount defaults to the exact balance from the chosen cash source.
+
 ## Screens and panels
 
 - **Stored lot row:** crop, quantity, location, estimated value, status pill, receipt id (short), and one primary action.
@@ -63,6 +65,8 @@ Your harvested grain is sitting in storage doing nothing. A warehouse receipt tu
 - **On sale:** the ticket shows proceeds, any loan-related deduction, and net; NAV counts the asset once and then removes it on sale.
 - **Warnings:** duplicate pledge, stale receipt, ineligible lot, insufficient payoff cash and a sale attempted before release.
 - **No hidden locks:** the pledge preview is the consent moment, and the badge stays everywhere the lot appears.
+- **Receipt, in the dialog:** receipt, pledge, payoff, release and sale each stamp a receipt on the lot card - id, amount, new status - and the release receipt keeps `Sell now` visible; the journal link is secondary.
+- **Deal visible before commitment:** the pledge preview states eligible value × 70% = advance, interest if any, and the sale lock, and the payoff sheet shows balance, cash source and cash after before confirm.
 
 ## Progression and unlocks
 
@@ -96,6 +100,8 @@ Your harvested grain is sitting in storage doing nothing. A warehouse receipt tu
 - Keyboard path from lot to action to preview to confirm.
 - Money has separators, units and a sign where relevant.
 - Reduced motion removes card transitions only.
+- At 360 px the lot card's status chain, pledge row and release receipt stack in one column with 44 px actions and no horizontal overflow; the receipt id wraps instead of truncating.
+- Axe serious/critical clean on the lot card and blocked-sale card; the status step list, not the badge colour, carries the accessible name.
 
 ## Player mental model and learnability
 
@@ -111,6 +117,8 @@ Your harvested grain is sitting in storage doing nothing. A warehouse receipt tu
 - **Confusing receipt status with sale status** - prevention: the status pill reads `In storage`, `Receipted`, `Pledged` or `Released` and never "sold"; recovery: the detail shows the chain as steps.
 - **Paying off without enough cash** - prevention: the payoff sheet shows the amount and cash after; recovery: the shortfall offers `Sell another lot` or `Emergency microloan`.
 - **Double-counting NAV** - prevention: the NAV label appears once on the lot; recovery: the reconcile note shows the asset removed on sale.
+- **A disabled `Release lien` with no reason** - prevention: the button states the block (payoff unpaid, wrong pledge, pending settlement); recovery: it links to `Pay off` or the existing receipt.
+- **A missing lot value read as zero** - prevention: an unvalued lot says "value pending" and cannot be pledged; recovery: the receipt or appraisal action is offered.
 
 ## Emotional experience and pacing
 
@@ -143,6 +151,11 @@ Your harvested grain is sitting in storage doing nothing. A warehouse receipt tu
 - [ ] Payoff and release post once, and the sale reopens visibly.
 - [ ] NAV counts the stored grain once and removes it on sale.
 - [ ] The AI cockpit can follow one lot from receipt to sale.
+- [ ] No raw tool name, JSON or receipt id appears on the lot card or blocked-sale card; the lot is named by crop, bin and quantity.
+- [ ] Every number is bounded and unit-labelled (bu, $, %, day), the receipt quantity defaults to the lot, and advance figures are read-only.
+- [ ] The chain storage → receipt → pledge → release → sale stays on one lot card with one status at a time, and each step ends in a receipt.
+- [ ] At 360 px there is no horizontal overflow, targets are 44 px, axe is serious/critical clean, and status is word + step.
+- [ ] A test names the single advance/payoff/release posting and the blocked-sale enabling action.
 
 ## Core dependencies (out of scope)
 

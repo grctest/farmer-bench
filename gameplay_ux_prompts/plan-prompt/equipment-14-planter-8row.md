@@ -43,6 +43,8 @@ The seedbed is ready, the window is short, and your 8-row planter is hitched and
 | Winter lay-up | Planter card > Winter | Confirm | Fee posts; implement unavailable until reactivated |
 | Sell / auction | Holdings > Planter | Private or auction | Proceeds or receivable |
 
+- Control specificity: population (seeds/ac, thousands separators) and depth (in, 0.25 steps) are bounded steppers defaulted to the crop recommendation; field and tractor are searchable selects, seed a named picker with on-hand shown, and the preview updates live.
+
 ## Screens and panels
 
 - **Planting Wizard:** field picker (with window and trafficability badges), crop and seed picker, population and depth steppers with recommended ranges, factory-option toggles with weight and price, tractor picker with hp match, seed-on-hand chip, and a right-hand preview.
@@ -59,6 +61,8 @@ The seedbed is ready, the window is short, and your 8-row planter is hitched and
 - **Calibration matters:** an overdue planter produces a visibly worse stand with uneven emergence; the stand check names the cause and links to calibration.
 - **Compaction:** the options' weight shows a compaction note for the field; a heavier setup is a trade-off, not a free upgrade.
 - **Trafficability:** a wet or frozen field is refused with a reason and the next window estimate.
+- **Deal before commitment:** the wizard's right-hand preview shows acres, seed units, hours, diesel, cost and expected stand, with the stand labelled a forecast and the calibration penalty as its own line when overdue.
+- **Receipt in the dialog:** the pass ends on a planted receipt - acres, seed used, hours, cost, stand forecast - with a "Plant another field" action; the stand check later links back to this receipt.
 
 ## Progression and unlocks
 
@@ -90,6 +94,8 @@ The seedbed is ready, the window is short, and your 8-row planter is hitched and
 - Reduced motion disables the field-map sweep and number tweening.
 - Units always shown (ac, seeds/ac, in, hp, m, ac/h); population numbers use thousands separators.
 - The stand map has a table alternative with per-zone values.
+- Keyboard: pickers are searchable selects, steppers take arrows and typed entry, Tab runs field, crop/seed, population, depth, options, tractor, preview, Plant; Escape closes the wizard with a discard guard when settings changed and returns focus to the Plant card.
+- At 360 px the wizard stacks form and preview into one column with no horizontal overflow; 44 px targets on steppers and Plant; axe clean for serious/critical violations with the wizard open; checklist badges read the same words as their visible text.
 
 ## Player mental model and learnability
 
@@ -105,6 +111,9 @@ The seedbed is ready, the window is short, and your 8-row planter is hitched and
 - **Skipping calibration** - prevention: the warning names the population error and the one-hour fix; recovery: the stand check links the cause to Calibrate.
 - **Reading a heavier option set as a free upgrade** - prevention: each factory option shows price, weight and a compaction note; recovery: the preview compares expected stand with and without.
 - **Trusting the stand forecast as the final stand** - prevention: it is labeled a forecast until the stand check; recovery: the stand check shows emerged versus target with a cause note.
+- **A zero or blank seed-on-hand chip read as plenty** - prevention: unknown stock says "stock unknown" and a zero says "0 seeds - buy", never a quiet blank; recovery: "Buy seed" is the queued next step.
+- **A readiness row that is amber with no action** - prevention: every amber row is an action link that names its fix ("Attach a 75 hp+ tractor"); recovery: the link opens the matching picker in place.
+- **Reading the window badge as a guarantee** - prevention: the badge shows days left and a stale-window state when the date moved; recovery: the preview re-checks trafficability at confirm.
 
 ## Emotional experience and pacing
 
@@ -136,6 +145,12 @@ The seedbed is ready, the window is short, and your 8-row planter is hitched and
 - [ ] Factory options show their price, weight and field effect.
 - [ ] Every planted acre is inspectable in the field map and records.
 - [ ] Retrying a rejected pass does not double-plant or double-charge.
+- [ ] No raw tool name, JSON or field/seed id appears in the wizard; fields, seeds and tractors are named pickers.
+- [ ] Population and depth are bounded to their ranges, unit-labelled (seeds/ac, in) and defaulted to the crop recommendation.
+- [ ] The preview shows acres, seed, hours, diesel, cost and expected stand (labelled a forecast) before Plant.
+- [ ] Unknown seed stock reads "stock unknown", never as plenty, and every amber readiness row is an action link.
+- [ ] The pass ends in a planted receipt with a plant-another action.
+- [ ] At 360 px the wizard has no horizontal overflow and axe is clean with it open.
 
 ## Core dependencies (out of scope)
 

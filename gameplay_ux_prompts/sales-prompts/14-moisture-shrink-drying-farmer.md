@@ -42,6 +42,7 @@ The student feels the wet-harvest scramble: the combine is running, the grain is
 | Store with aeration | Bin card → Aerate | bin, hours | Temperature and moisture action |
 | Set a spoilage alert | Bin card → Alert | moisture or temperature | Inbox/Deadline alert |
 | Read grain-handling history | Records → Crops → Handling | date range | Tests, batches, sales and costs |
+- **Control specificity:** the drying dialog picks the lot from wet lots (each with moisture and bushels), the target moisture is a bounded number (13-15% safe band, step 0.5, default 15), priority is a plain-word select, and the queue position and ETA sit beside the target before Start - no typed lot id, no free-text unit.
 
 ## Screens and panels
 
@@ -59,6 +60,8 @@ The student feels the wet-harvest scramble: the combine is running, the grain is
 - After: the ticket and a journal line with the chosen route and why it was better or worse in hindsight.
 - A hot bin turns red with the clock, the "sell now at a discount" option and the "dry now" option side by side.
 - The moisture discount, if shown, must be one number consistent with the ticket; never a second conflicting discount.
+- The deal is visible before commitment: the dry-or-sell dialog shows expected dry bushels, fuel cost, queue wait and spoilage avoided for both routes before Review, with every projected figure marked "(estimate)".
+- The drying and wet-sale dialogs end in a receipt (final moisture, dry bushels out, fuel used, cost, and the ticket's shrink and drying lines) with "Dry another lot"; the batch card, not a toast, is the running record.
 
 ## Progression and unlocks
 
@@ -88,6 +91,8 @@ The student feels the wet-harvest scramble: the combine is running, the grain is
 - Tables use headers and a keyboard path.
 - Units are labeled (°C, %, bu, $/bu) and a metric toggle exists for moisture display if the setting exists.
 - Reduced motion disables the gauge sweep.
+- Keyboard path: bin card → Dry → target moisture → Review → receipt; Escape cancels a batch that has not started and focus returns to the bin card.
+- At 360 px the two-column dry-or-sell comparison stacks to one column with no horizontal overflow, stepper buttons are 44 px, and axe reports no serious/critical violations with the drying dialog open; the gauge's accessible name is the value plus band ("22%, above safe storage"), not the colour.
 
 ## Player mental model and learnability
 
@@ -103,6 +108,8 @@ The student feels the wet-harvest scramble: the combine is running, the grain is
 - **Selling wet without seeing the shrink** - prevention: the wet-sale preview itemizes shrink and drying deductions; recovery: the ticket keeps the same moisture number used in the preview.
 - **Queueing behind a busy dryer unknowingly** - prevention: the dryer card shows queue position and ETA before starting; recovery: sell wet or wait, each with its cost shown.
 - **Two conflicting moisture discounts** - prevention: one discount number consistent with the ticket; recovery: a discrepancy is treated as a defect, not a second line.
+- **An untested lot read as dry** - prevention: a lot with no test shows "not tested" and no dry-bushels figure; recovery: the Test action sits on the lot card with its cost and method.
+- **A drying projection dressed as settled** - prevention: final moisture and weight carry "(estimate)" and a range until the batch finishes; recovery: the batch card replaces them with measured values and states the difference.
 
 ## Emotional experience and pacing
 
@@ -133,6 +140,11 @@ The student feels the wet-harvest scramble: the combine is running, the grain is
 - [ ] A wet lot shows a spoilage clock and a next action.
 - [ ] The moisture number shown on the lot matches the one used in the sale preview.
 - [ ] The same seed produces the same moisture, dryer capacity and settlement.
+- [ ] The dry-or-sell comparison states both nets with their assumptions labelled as estimates before Review, and the receipt repeats the ticket's shrink and drying lines.
+- [ ] Moisture is shown in % with the safe and market bands, bushels and °C carry units, the target defaults into the safe band, and every stepper is bounded.
+- [ ] A lot with no moisture test reads "not tested", never 0%, and offers the test beside it.
+- [ ] At 360 px the comparison stacks to one column with no horizontal overflow, steppers are 44 px, and axe is clean with the drying dialog open.
+- [ ] A test names that the moisture on the lot card equals the moisture used in the sale preview.
 
 ## Core dependencies (out of scope)
 

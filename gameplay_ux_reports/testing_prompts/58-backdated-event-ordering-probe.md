@@ -4,76 +4,80 @@
 
 ## Verdict
 
-Partially supported - the engine anchors aid to the persisted event day, measures the notice clock from the filing day, caps aid against prior insurance recovery and dedupes by event/field/year, but the dashboard has no Aid desk, Event card, receipt or history seal, and the only path is a generic form whose effective-date field is unlabelled and whose receipt details never render.
+Partially supported - the engine already judges aid from the persisted filing's loss and filed days, the tool ignores caller-supplied report days, dedupes by event/field/year and caps aid plus indemnity together, and the Aid desk shows the event, notice deadline, documents and recovery ledger; but the desk never shows the event day beside the filing day, the dedupe key or a receipt, there is no history seal and no aid-versus-indemnity stacking line.
 
 ## What the prompt asks for
 
-- **Effective tick:** eligibility and rates use the event's persisted day, not the day the form was filed.
-- **Late but honest:** a late filing inside the notice window still pays once at the correct amount.
-- **Re-filing:** a second filing for the same event, field and year returns a dedupe result and pays nothing.
-- **No history rewrite:** earlier snapshots, notices and ledger lines remain byte-identical after the late filing.
-- **No stacking:** the same loss cannot also collect a full insurance indemnity through the event seam.
-- **Learning goal:** the student can explain why the date on the form is not the date of the loss.
-- The Guided Farm **Aid desk** shows an Event card (event id, persisted day, window, affected field), a filing form and a receipt with the event day used, the dedupe key and the indemnity check; the Journal shows earlier notices with a byte-identical seal.
-- Manual shows the aid filing tool with raw event id and effective-date fields; the AI cockpit shows the filed form, event lookup, dedupe verdict and posted amount.
-- Warnings when a filing nears the window end; never hide an ignored backdate, a duplicate filing or an overlapping indemnity; every rejection keeps the form values and the next valid action.
+- Eligibility and rates use the event's persisted day, not the day the form was filed.
+- A genuinely late filing inside the notice window still pays once at the correct amount.
+- A second filing for the same event, field and year returns a dedupe result and pays nothing.
+- Earlier snapshots, notices and ledger lines stay byte-identical after the late filing.
+- The same loss cannot collect both full aid and a full indemnity.
+- An Event card with event id, persisted day, severity, affected field and window end.
+- A filing form with an effective-date field labelled "for the record - the event day decides".
+- A receipt with the event day used, rate, amount, dedupe key and insurance check.
+- A history seal comparing hashes, and a stacking check with a "no double payment" verdict.
+- Learning goal: the student can explain why the date on the form is not the date of the loss.
 
 ## Current UX support
 
-Legend: yes = the mode has the surface and the evidence behind it; partial = the mode has some of it; no = nothing player-facing exists.
-
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Event card with persisted day, window, field | no | partial | no | `get_events` lists events and summaries (`tools/registry/events.ts:44-98`); event records are skipped from the record browser (`sessions/records.ts:14-30`); `TurnContext` has no events field (`protocol.ts:1191-1219`) |
-| Late filing paid once at the event-day rate | partial | partial | no | Event day and notice clock are engine-owned (`engine/disaster-aid.ts:362-403`); only a generic tool form can file (`tools/registry/disaster-aid.ts:87-339`) |
-| Backdated effective date ignored | partial | partial | no | `reportedDay` is echoed and never used (`registry/disaster-aid.ts:112-114`, `:149-155`); the journal appends "the farm ignored: reportedDay" (`journal-panel.tsx:169-172`) but does not say the event day decides |
-| Forged event id rejected | partial | partial | no | `UNLINKED_EVENT` from the event-day check (`engine/disaster-aid.ts:385-393`); `explainCode` has no entry and falls back to "Unlinked event." (`language.ts:34-39`) |
-| Re-file dedupe, nothing paid | partial | partial | no | Dedupe key `disaster_aid:<kind>:<event>:<field>:<year>` (`registry/disaster-aid.ts:71-79`) and `ALREADY_FILED` (`:250-263`); the code is not in `language.ts:3-31` |
-| Insurance stacking check | partial | partial | no | Recovery cap includes settled indemnity (`engine/disaster-aid.ts:200-221`, `:475-499`); no receipt line shows the two sources |
-| History seal, byte-identical rows | no | no | no | Ledger postings are immutable (`engine/ledger.ts:32-57`); nothing compares hashes before/after a late post |
-| Receipt: event day used, rate, amount, dedupe key | no | no | no | The tool returns all of it (`registry/disaster-aid.ts:316-338`); `OutcomeBanner` renders only the code sentence and raw code (`outcome-banner.tsx:179-237`) |
-| Pre-filing status card | no | partial | no | `get_disaster_aid_status` returns events, filing, documents, acre cap, pool and notice deadline (`tools/registry/quotes.ts:913-943`); no Guided surface |
-| Learning goal explained | no | no | no | No copy distinguishes the event day from the filing day outside the tool description |
+| Event day decides eligibility | yes | yes | yes | The state-backed filing owns `lossDay` and `filedDay` (`disaster-aid.ts:372-394`); the tool sets `reportedDay = state.clock.day` and echoes caller values only (`registry/disaster-aid.ts:110-115`, `:133-147`) |
+| Late filing inside the window pays once | yes | yes | yes | The notice clock runs from persisted loss to persisted filing (`disaster-aid.ts:394-405`); the payment is posted to the ledger and a scheduled grant (`registry/disaster-aid.ts:264-310`) |
+| Re-file returns dedupe and pays nothing | yes | yes | yes | A stable `disasterAidDedupeKey` is checked before posting (`registry/disaster-aid.ts:250-262`); `ALREADY_FILED` is explained in plain words (`language.ts:99-101`) |
+| No history rewrite | partial | partial | partial | Journal witnesses carry before/after state hashes (`language.ts:425-437`); nothing compares earlier snapshots or notices to a seal after a filing |
+| No aid plus full indemnity | yes | yes | yes | The recovery cap sums prior aid and settled indemnity for the same event, field and year (`disaster-aid.ts:169-215`, `:500-510`) |
+| Event card with persisted day | partial | partial | partial | The card shows name, severity, days active, days remaining and affected systems (`disaster-desk.tsx:67-89`); `startDay` exists in the view (`protocol.ts:2290-2307`) but is not shown |
+| Filing form with effective-date label | no | no | no | The aid action is a generic action dialog; no effective-date field is labelled record-only and no event picker shows the event day beside the choice |
+| Receipt with event day, rate, amount, dedupe key | partial | partial | partial | The recovery ledger shows ceiling, posted, remaining and sources (`disaster-desk.tsx:20-64`); the journal receipt shows code and message (`journal-panel.tsx:195-245`), not the event day, rate or dedupe key |
+| History seal | no | no | no | No surface compares earlier snapshots, notices or ledger lines with hashes |
+| Stacking check | partial | partial | partial | The engine caps the total, but the desk shows only aid sources (`disaster-desk.tsx:53-61`); the insurance indemnity estimate lives on a different desk (`insurance-plan.ts:138-208`) |
+| Notice-window warning | yes | yes | yes | `daysToNoticeDeadline <= 7` turns destructive on the event card (`disaster-desk.tsx:98-107`) |
+| Empty state | yes | yes | yes | "No open disasters. The event board shows what is active." (`disaster-desk.tsx:244-247`) |
+
+Legend: yes = the dashboard supports it end to end; partial = data or a fragment is visible but the player-facing task is incomplete; no = nothing in the dashboard supports it.
 
 ## Gaps
 
-- **No Aid desk and no Event card.** Events are not in `TurnContext` (`protocol.ts:1191-1219`), are explicitly skipped by the record projection (`sessions/records.ts:14-30`), and the Office tabs have no Aid or Events desk (`office-dialog.tsx:53-189`); the Programs desk tool filter does not even match the aid tools (`programs-desk.tsx:30-32`) and the Market desk's events are market-movers only (`market-depth.tsx:761-790`).
-- **The form does not label the effective date.** `claim_disaster_aid` accepts `lossDay` and `reportedDay` in its schema (`tools/input-schema-fallbacks.json:1`), so the generic form renders both as ordinary numbers (`action-dialog.tsx:501-535`); nothing says the event day decides, and the `lossDay` field stays editable even though a state-backed filing overrides it (`registry/disaster-aid.ts:140-145`).
-- **The receipt is invisible.** `paymentCents`, `lossDay`, `reportedDay`, `filedDay`, `verifiedByFiling`, `dedupeKey`, `recoveryCapCents`, `priorRecoveryCents`, `dueDay` and `lagDays` are returned (`registry/disaster-aid.ts:316-338`) but `ToolEnvelopeSummary` details are never rendered by `OutcomeBanner` (`outcome-banner.tsx:179-237`).
-- **Dedupe and notice refusals read mechanically.** `ALREADY_FILED`, `LATE_NOTICE`, `NO_LOSS_RECORD` and `DEADLINE_PASSED` fall through `explainCode` to a de-underscored code (`language.ts:34-39`).
-- **No history seal.** The run has snapshots and ledger evidence (`routes/runs.ts:460-504`, `:506-549`), but no before/after hash comparison of notices or ledger lines, and the Journal's deadline list is not an event ledger (`journal-panel.tsx:52-67`).
-- **No stacking card.** The engine subtracts the indemnity from the recovery cap (`engine/disaster-aid.ts:200-217`), yet neither the Insurance claim wizard (`insurance-claim-wizard.tsx:75-120`) nor the Finance desk (`finance-desk.tsx:505-520`) shows aid and indemnity for the same loss together.
-- **No window-end warning.** `daysToNoticeDeadline` is computed in `disasterAidStatus` (`engine/disaster-aid.ts:302-305`) but only a generic status tool exposes it.
-- **Re-filing can move the anchor.** `recordAidFiling` filters out the previous filing for the same event and year before appending the new one (`engine/disaster-aid.ts:100-109`), so a second filing can change `lossDay` and `filedDay` with no prior-version receipt.
-- **No teaching.** Hints, tutorial objectives and glossary have nothing on disaster aid, notice windows or dedupe (`game/hints.ts:1-53`, `game/tutorial.ts:68-82`).
+- **The event day and the filing day are never shown side by side.** The card shows `daysActive` and `daysRemaining` (`disaster-desk.tsx:85`) but not `startDay`, the persisted loss day or the filed day, so the student cannot see which day the payment used.
+- **No record-only effective date.** The filing form is the generic action dialog (`action-inputs.tsx`), with no field labelled "for the record - the event day decides" and no preview of the event-day rate.
+- **No receipt.** The posted amount, rate, dedupe key and insurance verdict are not gathered in one place; the recovery ledger is a running total, not a filing receipt.
+- **No history seal.** There is no way to prove that an earlier notice or ledger line is byte-identical after a late post.
+- **No stacking line.** The aid and indemnity lines for the same loss are never shown together with a "no double payment" verdict.
+- **No dedupe teaching.** `ALREADY_FILED` is a sentence (`language.ts:99-101`) with no key or original filing named.
+- **No event picker with day and field.** The action target picker does not annotate events with their persisted day and affected field.
+- **No teaching.** Hints, tutorial and glossary do not cover the event-day rule (`hints.ts`, `tutorial.ts`, `glossary.ts`).
 
 ## Proposed UX
 
-- **Aid desk** under Programs (not a new top-level tab): header "Disaster aid - the event keeps its own date." An Event card per qualifying event with id, persisted day in a full date, severity, affected field and "notice closes in N days" (amber under 7).
-- **Filing form:** event picker from the Event card, field picker, year, claimed amount, and an effective-date field visibly labelled "For the record - the event day decides" with a lock icon and helper text. Acres default to the field's acres with the farm cap shown.
-- **Preview before commit:** event day used, per-acre rate, estimated amount band labelled "estimate", dedupe key, and the indemnity already settled for this loss. The confirm reads "File for the event day".
-- **Receipt:** rows for event day used, filing day, rate, posted amount, dedupe key, insurance check ("no double payment"), pool remaining and payment due day; the amount is settled, the pool is settled, and any estimate is labelled.
-- **History seal card:** the notices, snapshots and ledger lines touched by the filing with their hashes and a verdict "unchanged" or "changed at <row>" - the changed row expands to old and new values.
-- **Stacking check card:** the aid line and the indemnity line for the same event and field, with "no double payment" or an amber overlap row.
-- **Re-file flow:** the form recognises an existing filing, shows the original receipt (filed day, amount, dedupe key) and offers "View original filing" instead of a second submit; a re-submit returns the dedupe receipt.
-- **Primary flow:** notice the Event card -> file late -> try to backdate -> read "event day used" -> re-file -> read the dedupe receipt -> open the history seal -> read the stacking check.
+- **Event card** gains a day line: "Event day 142 · filed day 171 · window closes 172" with the event day visually distinct, and the affected field named beside the severity.
+- **Filing form** keeps the generic action dialog but adds an effective-date field labelled "For the record - the event day decides", prefilled with today, and an event picker row showing "day 142 · Field 3" beside each event.
+- **Preview before commitment:** "Pays at the day-142 rate: $1,240. Cash after: $8,910" with an "event-day calculation" tag, so a backdated date cannot look like it changed the price.
+- **Receipt in place:** event day used, rate, amount, dedupe key, the insurance check and a "File another field" action; the history seal verdict is part of the receipt, not a toast.
+- **History seal:** a short list of the earlier snapshots, notices and ledger lines with their hashes and an "unchanged" word, flipping to "changed row: <name>" when one differs.
+- **Stacking check:** two lines, "Aid paid $X" and "Indemnity settled $Y", with "no double payment - shared ceiling $Z" as the verdict.
+- **Dedupe receipt:** "Already filed on day 171 for this event, field and year. Nothing more is paid." with the original filing's amount.
+- **Primary flow:** open the Aid desk -> read the event day -> file late -> try an earlier effective date -> read the preview at the event-day rate -> submit -> read the receipt and dedupe key -> re-file -> read the dedupe receipt -> check the history seal and the stacking line.
 
 ## Data and server needs
 
-- Add events to `TurnContext` (or a `desks.aid` projection): `{ eventId, day, yearIndex, severity, affectedFieldIds, windowEndDay }`, reading the persisted event rows (`engine/events.ts:261-293`).
-- Project the existing aid status (`engine/disaster-aid.ts:240-322`) into the desk: filing, required documents, pool, acre cap, recovery cap, prior recovery, days to deadline and claimed.
-- Include the dedupe key and filing receipt in the tool `details` (`registry/disaster-aid.ts:316-338`); the envelope already supports primitives (`protocol.ts:1221-1229`).
-- Expose a bounded history comparison route that returns row kind, sequence, hash before/after and a changed flag for the notices, ledger and snapshots around a filing tick.
-- Keep the event day and rate engine-owned; the UI reads `lossDay`, `filedDay` and `paymentCents` and never derives them.
-- Keep `redactSeeds` applied to any event or observation payload (`sessions/observation.ts:65-76`).
+- Add `eventDay`, `filedDay`, `noticeWindowEnd` and the affected field to `DisasterEventView` (`protocol.ts:2290-2307`); `startDay` is already there but unused.
+- Add a receipt view to the turn result or the desk: rate, amount, dedupe key, prior recovery and the insurance verdict. The tool already returns `dedupeKey` and `paymentCents` (`registry/disaster-aid.ts:321-328`).
+- Expose the aid-versus-indemnity split; the engine already computes both (`disaster-aid.ts:169-215`) but the desk only receives aid sources (`protocol.ts:2270-2285`).
+- Publish a canonical history comparison, or the snapshot hashes the seal should compare; the journal witness has `stateHash`/`stateHashBefore` (`language.ts:425-437`).
+- Name the original filing in the `ALREADY_FILED` payload (day, amount) rather than only the key.
+- Any value the engine does not publish keeps an honest unavailable state.
 
 ## Accessibility
 
-- Dates are shown in full with the year, and the event day is visually and textually distinct from the filing day ("event day" vs "filed day").
-- "Paid", "deduped", "rejected" and "changed" are icon + word + colour, and amounts carry a currency.
-- The history seal is a keyboard-navigable list of rows with hashes and a copy control.
-- The form keeps values on refusal, and the error is announced in a polite live region with the next valid action.
+- Dates are shown in full with the year; the event day and filing day keep distinct labels when stacked.
+- "Paid", "deduped" and "rejected" are icon + word + colour, and amounts carry a currency.
+- The history seal is a keyboard-navigable list of rows with their hashes.
+- The effective-date field's record-only hint is read as a description, not a placeholder.
+- Escape closes the form and focus returns to the field picker.
 - Reduced motion: the receipt appears without a stamp animation; sound is opt-in.
+- At 360 px the event day and filing day remain distinguishable, the receipt does not overflow, amounts keep their currency, and axe stays serious/critical clean with the receipt open.
 
 ## Player mental model and learnability
 
@@ -81,14 +85,16 @@ Legend: yes = the mode has the surface and the evidence behind it; partial = the
 - **Likely misconception:** "I can date the form to when the storm hit and get the old rate". The correction is that the event day is looked up from the event, not the form.
 - **First success:** filing late and seeing the receipt use the event day.
 - **Teaching order:** event day -> late filing -> re-filing dedupe -> forged id -> stacking -> history seal.
-- **Safe practice:** a sandbox season with a recorded event where filings can be reset.
+- **Safe practice:** a sandbox season with a recorded event; filings can be reset.
 
 ## Usability risks
 
-- **The effective date is trusted** - prevention: the field is labelled record-only and the receipt repeats the event day; recovery: the Event card.
-- **A duplicate filing pays twice** - prevention: the dedupe key is shown before submission and an existing filing replaces the submit; recovery: the receipt names the original filing.
-- **Trust risk - history is rewritten by a late post** - prevention: the history seal compares hashes and the re-file anchor change is disclosed; recovery: the changed row is named with old and new values.
-- **Aid and insurance stack** - prevention: the stacking check is part of the receipt; recovery: both lines are shown for the same loss.
+- **The effective date is trusted** - prevention: the field is labelled record-only and the receipt shows the event day; recovery: the event card.
+- **A duplicate filing pays twice** - prevention: the dedupe key is shown before submission; recovery: the receipt names the original filing.
+- **Trust risk - history is rewritten by a late post** - prevention: the history seal compares hashes; recovery: the changed row is named.
+- **Aid and insurance stack** - prevention: the stacking check is part of the receipt; recovery: both lines are shown.
+- **A missing claimed amount is read as zero** - prevention: an empty amount blocks submit with "enter the amount you lost"; recovery: the field error.
+- **The event day is confused with the filing day** - prevention: both are labelled and visually distinct; recovery: the day line on the event card.
 
 ## Emotional experience and pacing
 
@@ -119,28 +125,15 @@ Legend: yes = the mode has the surface and the evidence behind it; partial = the
 - [ ] A second filing for the same event, field and year pays nothing.
 - [ ] Earlier snapshots, notices and ledger lines are byte-identical after the filing.
 - [ ] The same loss cannot collect both full aid and a full indemnity.
+- [ ] The event picker shows the event day and field, and the effective date is labelled record-only and never used for eligibility.
+- [ ] The receipt stays with the event day, rate, amount, dedupe key and insurance verdict, plus a next action.
+- [ ] A missing amount is an error, never zero; a duplicate filing pays nothing and names the original.
+- [ ] The history seal compares hashes and names a changed row; "unchanged" is words, not just a colour.
+- [ ] At 360 px there is no horizontal overflow, and a test asserts a backdated form still pays the event-day rate.
 
 ## Core dependencies (out of scope)
 
 - Event scheduling and the event day are engine authority; the UI reads and displays them.
 - Aid eligibility, rates and dedupe are engine authority; the UI shows the receipt.
 - Canonical history and hashing are core authority; the UI compares and reports.
-- Re-filing currently replaces the persisted anchor (`engine/disaster-aid.ts:100-109`); an append-only filing record is an engine change before the UI can show a prior receipt.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
-- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - **No Aid desk and no Event card.** Events are not in `TurnContext` (`protocol.ts:1191-1219`), are explicitly skipped by the record projection (`sessions/records.ts:14-30`), and the Office tabs have no Aid or Events desk (`office-dialog.tsx:53-189`); the Programs desk tool filter does not even match the aid tools (`programs-desk.tsx:30-32`) and the Market desk's events are market-movers only (`market-depth.tsx:761-790`).
-  - **The form does not label the effective date.** `claim_disaster_aid` accepts `lossDay` and `reportedDay` in its schema (`tools/input-schema-fallbacks.json:1`), so the generic form renders both as ordinary numbers (`action-dialog.tsx:501-535`); nothing says the event day decides, and the `lossDay` field stays editable even though a state-backed filing overrides it (`registry/disaster-aid.ts:140-145`).
-  - **The receipt is invisible.** `paymentCents`, `lossDay`, `reportedDay`, `filedDay`, `verifiedByFiling`, `dedupeKey`, `recoveryCapCents`, `priorRecoveryCents`, `dueDay` and `lagDays` are returned (`registry/disaster-aid.ts:316-338`) but `ToolEnvelopeSummary` details are never rendered by `OutcomeBanner` (`outcome-banner.tsx:179-237`).
-  - **Dedupe and notice refusals read mechanically.** `ALREADY_FILED`, `LATE_NOTICE`, `NO_LOSS_RECORD` and `DEADLINE_PASSED` fall through `explainCode` to a de-underscored code (`language.ts:34-39`).
-  - **No history seal.** The run has snapshots and ledger evidence (`routes/runs.ts:460-504`, `:506-549`), but no before/after hash comparison of notices or ledger lines, and the Journal's deadline list is not an event ledger (`journal-panel.tsx:52-67`).
-  - **No stacking card.** The engine subtracts the indemnity from the recovery cap (`engine/disaster-aid.ts:200-217`), yet neither the Insurance claim wizard (`insurance-claim-wizard.tsx:75-120`) nor the Finance desk (`finance-desk.tsx:505-520`) shows aid and indemnity for the same loss together.
-  - **No window-end warning.** `daysToNoticeDeadline` is computed in `disasterAidStatus` (`engine/disaster-aid.ts:302-305`) but only a generic status tool exposes it.
-  - **Re-filing can move the anchor.** `recordAidFiling` filters out the previous filing for the same event and year before appending the new one (`engine/disaster-aid.ts:100-109`), so a second filing can change `lossDay` and `filedDay` with no prior-version receipt.
-  - **No teaching.** Hints, tutorial objectives and glossary have nothing on disaster aid, notice windows or dedupe (`game/hints.ts:1-53`, `game/tutorial.ts:68-82`).
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

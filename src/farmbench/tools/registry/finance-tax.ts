@@ -388,7 +388,11 @@ export const financeTaxToolEntries: readonly OrderedToolDefinition[] = [
         const yearIndex = state.clock.yearIndex;
         const marker = `period_closed:${yearIndex}`;
         const applications = state.programsState?.applications ?? [];
-        if (state.ledger.closed === true || applications.includes(marker)) {
+        const watermarkSealed =
+          state.ledger.closed === true &&
+          (state.ledger.closedAtTick === undefined ||
+            state.clock.ticks <= state.ledger.closedAtTick);
+        if (applications.includes(marker) || watermarkSealed) {
           return {
             state,
             code: 'ALREADY_CLOSED',
@@ -400,11 +404,10 @@ export const financeTaxToolEntries: readonly OrderedToolDefinition[] = [
           state.clock,
           `Period close ${yearIndex}`,
         );
-        const postableLedger = { ...ledger, closed: false };
         return {
           state: {
             ...state,
-            ledger: postableLedger,
+            ledger,
             programsState: {
               applications: [...applications, marker],
               funds: state.programsState?.funds ?? {},
@@ -455,10 +458,14 @@ export const financeTaxToolEntries: readonly OrderedToolDefinition[] = [
             trialBalance: trialBalanceCents(state.ledger),
             periodStatus: {
               yearIndex: state.clock.yearIndex,
-              // The ledger stays postable after a close by design, so this is
-              // the live flag; closedPeriods is the persisted close record.
-              closed: state.ledger.closed === true,
+              // The close is a per-year record plus a tick watermark: postings
+              // after the closed tick belong to the next period.
+              closed: closedPeriods.includes(state.clock.yearIndex),
               closedAtTick: state.ledger.closedAtTick ?? null,
+              postable:
+                state.ledger.closed !== true ||
+                state.ledger.closedAtTick === undefined ||
+                state.clock.ticks > state.ledger.closedAtTick,
               closedPeriods,
             },
           },

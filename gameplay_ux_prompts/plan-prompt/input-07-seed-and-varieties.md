@@ -42,6 +42,8 @@ Two seed bags look almost the same, but one of them was bred for your field and 
 | View variety report | Harvest report | Season | Yield and grade versus field history |
 | Reorder seed | Seed shelf row | Quantity | Creates a purchase order |
 
+- Population is a bounded stepper/slider (whole seeds/acre, default at the recommended band midpoint, unit chip) that clamps and warns outside the band; the lot picker shows crop, quantity left and price with disabled rows carrying their reason, and the variety is chosen by name rather than an id.
+
 ## Screens and panels
 
 - **Seed shelf:** cards grouped by crop, each with variety name, price per unit, days to maturity, the catalog's trait chips and `Compare`.
@@ -59,6 +61,8 @@ Two seed bags look almost the same, but one of them was bred for your field and 
 - **During the season:** the stand card shows the emerged population and the variety's maturity progress.
 - **At harvest:** the variety report compares yield and grade with the field's own history and offers `Plant again`.
 - **Warnings:** `Population below the recommended band - thin stand risk`, `This lot is sunflower, not sunflower flowers`, `This variety is late for the planting window`.
+- **In-dialog receipt:** planting ends on a receipt with the field, variety, population, the exact lot, seed used, cost and the stand expected, with `Plant another field` beside `Done`.
+- **The deal before the commitment:** the review shows seed needed against lot quantity, seed cost, expected stand, the variety's maturity fit and any band warning in one block; the expected stand is labelled an estimate until emergence.
 
 ## Progression and unlocks
 
@@ -88,6 +92,8 @@ Two seed bags look almost the same, but one of them was bred for your field and 
 - The comparison table is keyboard-navigable with row headers.
 - Reduced motion keeps the stand-count updates instant.
 - Long seed lists are searchable by crop and variety.
+- At 360 px the comparison table becomes stacked per-variety cards, the population dial and review fit one column with no horizontal overflow, and the dial's ends keep 44 px targets.
+- Axe is clean with the planting wizard open (no serious/critical); the lot picker's disabled rows keep their reason in text, and `Plant` matches its visible label.
 
 ## Player mental model and learnability
 
@@ -102,6 +108,8 @@ Two seed bags look almost the same, but one of them was bred for your field and 
 - **Planting the wrong lot** - prevention: only matching lots are enabled and disabled rows say why; recovery: the review names crop, variety and lot before confirmation.
 - **Buying seed the chosen lot cannot cover** - prevention: the population dial shows units needed against lot quantity; recovery: the error offers another lot or an order.
 - **Reading a population outside the band as fine** - prevention: the dial labels the `thin stand risk` and `more seed cost` ends and warns outside the band; recovery: the review repeats the warning with the cost.
+- **A ranking score read as a guarantee** - prevention: the ranking is labelled a suitability rank from this field's soil and history, with the traits that drove it; recovery: the variety report judges it against actual yield and grade.
+- **A greyed-out lot with no visible reason** - prevention: disabled lots stay listed with `wrong crop` or `no quantity` and the matching lots sort first; recovery: the row offers the seed shop filtered to the crop.
 
 ## Emotional experience and pacing
 
@@ -130,6 +138,11 @@ Two seed bags look almost the same, but one of them was bred for your field and 
 - [ ] The planting order names the exact lot it consumed.
 - [ ] The variety report compares the result with the field's history.
 - [ ] Cash and seed inventory move exactly once per order and per planting.
+- [ ] No raw tool name, JSON or lot id appears as the only identity; lots show crop, quantity and price, and the review names the exact lot in words.
+- [ ] Population is bounded, unit-labelled (`seeds/ac`) and defaulted to the band, and the expected stand is labelled an estimate.
+- [ ] The review shows seed needed vs lot quantity, cost, expected stand, maturity fit and band warnings together, and planting ends in a receipt.
+- [ ] A wrong-crop lot is disabled with its reason in text; a test names that behaviour.
+- [ ] At 360 px the comparison table and wizard have no horizontal overflow and axe is clean with the wizard open.
 
 ## Core dependencies (out of scope)
 

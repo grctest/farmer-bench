@@ -41,6 +41,9 @@ You are trusted with crop protection, which means you are trusted with a hundred
 | Notify a neighbour | Neighbour card → Notify | neighbour, window | Notification recorded before spraying near sensitive ground |
 | Treat a complaint | Neighbour card → Complaint | response | Standing can be repaired or further lost |
 
+- **Planner controls:** field, product and hand are searchable pickers with the reason on unavailable rows (uncertified, fatigued, busy); `rate` is a bounded number defaulting to the label rate with the allowed max shown, and `buffer` carries the player's distance unit with the metric value beside it.
+- **Defaults and bounds:** the window defaults to the next open one, PPE rows are explicit required checkboxes (44 px) and `Confirm` stays disabled until each is confirmed, with the unchecked item named.
+
 ## Screens and panels
 
 - **Spray day planner:** a three-column layout: field and target on the left, product and label card in the middle, conditions and gate summary on the right.
@@ -58,6 +61,8 @@ You are trusted with crop protection, which means you are trusted with a hundred
 - **Warnings:** "Wind is toward Orchard Ridge (1.2 km). Notify them or wait." "This crop is flowering and hives are within range." "Sprayer is out of calibration: the rate will be wrong." "Both certificates are required."
 - **After commitment:** a journal line with field, product, rate and hand; a crop pressure delta; a re-entry chip on the field ("Re-entry in 8 h"); and, if it happens, a drift complaint with its standing loss and a Repair path.
 - Exam attempts always show the fee, the chance, the attempts left and the cooldown afterwards, win or lose.
+- **Deal visible before commitment:** the confirm block keeps the label gate result, wind and buffer check, re-entry time, cost and expected benefit together; benefit is labelled `estimate` until the crop pressure settles.
+- **In-dialog receipt:** a confirmed spray stays on screen - field, product, rate, hand, cost, re-entry until - with `Spray another` and `Done`; the journal line duplicates it, and an exam shows its result, fee and cooldown in the same place.
 
 ## Progression and unlocks
 
@@ -92,6 +97,8 @@ You are trusted with crop protection, which means you are trusted with a hundred
 - Timers (re-entry, window countdown) are readable as text and announced at meaningful thresholds.
 - Reduced motion disables the wind arrow animation; the direction label remains.
 - Dialogs trap focus and return it; the confirm button is reachable before any destructive step.
+- At 360 px the three-column planner becomes one column with no horizontal overflow, and the PPE checkboxes meet 44 px.
+- Axe serious/critical clean on the planner; each gate row and badge's accessible name is its visible text ("Applicator certificate", "Wind toward Orchard Ridge"), not a code.
 
 ## Player mental model and learnability
 
@@ -107,6 +114,8 @@ You are trusted with crop protection, which means you are trusted with a hundred
 - **Ignoring wind toward a neighbour** - prevention: the conditions card shows the arrow and the downwind neighbour with distance; recovery: `Notify` or wait for the window.
 - **Spraying out of calibration** - prevention: the sprayer readiness card warns that the rate will be wrong; recovery: calibrate before confirm.
 - **Losing a drift complaint in a log** - prevention: the complaint appears on the neighbour card with the standing loss; recovery: Respond or Donate as repair.
+- **A disabled `Spray` whose only reason is in a title tooltip** - prevention: the gate summary states the first blocker in text with its fix link; recovery: the fix link jumps to the failing card.
+- **The expected quality benefit dressed as settled** - prevention: benefit is labelled `estimate` and kept separate from the settled post-spray delta; recovery: the receipt shows the settled pressure change.
 
 ## Emotional experience and pacing
 
@@ -136,6 +145,11 @@ You are trusted with crop protection, which means you are trusted with a hundred
 - [ ] A drift event produces a visible complaint and a repair path, not a log line.
 - [ ] A refused spray consumes no chemical and mints no crop quality.
 - [ ] Exam cost, attempts, cooldown and result are all shown.
+- [ ] Rate and buffer are bounded, unit-labelled and defaulted from the label; PPE must be confirmed before `Confirm`, with the unchecked item named.
+- [ ] The expected benefit is labelled `estimate`, and the spray receipt shows the settled pressure delta and the re-entry chip.
+- [ ] A blocked spray never sits behind a disabled button without its reason and fix link on the face.
+- [ ] The planner is axe clean, keyboard-complete with focus trapped and returned, and overflow-free at 360 px.
+- [ ] A test names the behaviour: one certificate blocks the order, wind toward a neighbour requires notify or wait, and a refused spray consumes no chemical.
 
 ## Core dependencies (out of scope)
 

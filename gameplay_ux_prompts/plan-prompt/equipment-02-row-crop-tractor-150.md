@@ -41,6 +41,9 @@ The utility tractor got you started; this is the workhorse that lets you plant a
 | Repair / service | Machine card | Option | Condition restored, downtime |
 | Sell / auction | Holdings | Direct or auction | Net proceeds and NAV update |
 
+- **Order form:** the acquisition option is a radio group with price, condition and the 7-day delivery date on each; refuel litres default to the 250 L tank fill and are bounded by it with an L unit chip; the implement picker lists T2 items first and marks over-tier ones with the reason.
+- **Delivery and sale:** the on-order card shows delivery date, deposit and cancel terms as read-only facts behind one confirming Cancel action, and the auction relist fee is a bounded number defaulting to none.
+
 ## Screens and panels
 
 - **Shop card:** "T2 - 150 hp", transport operation, $70,000 new / $36,750 used / $1,575 lease, 7-day lead, "powers 150/200-hp implements".
@@ -59,6 +62,8 @@ The utility tractor got you started; this is the workhorse that lets you plant a
 - **After a job:** fuel, hours, wear and the work outcome.
 - **Breakdown:** out-of-service banner, readiness days, repair action, contractor fallback.
 - **Sale:** net proceeds and NAV delta shown before listing.
+- **Deal before commitment:** the order confirm shows the delivery date against the crop windows it overlaps, plus total cost and NAV impact, before the deposit is paid.
+- **Receipt stage:** order, delivery, refuel and auction each end on a receipt inside the dialog - deposit, balance, NAV delta or net proceeds - with "Back to Holdings".
 
 ## Progression and unlocks
 
@@ -84,6 +89,8 @@ The utility tractor got you started; this is the workhorse that lets you plant a
 - All gauges have text values; warnings are icon + text.
 - Keyboard route from Shop to compare to confirm, and from machine card to job preview.
 - Tabular numbers, AA contrast, reduced-motion support.
+- The upgrade compare and order planner fit 360 px with no horizontal overflow; the option radios and confirm buttons are at least 44 px targets.
+- Axe reports no serious or critical violations in the order dialog; the delivery line's accessible name includes the date ("arrives 12 April, 7 days"), matching the visible text.
 
 ## Player mental model and learnability
 
@@ -99,6 +106,8 @@ The utility tractor got you started; this is the workhorse that lets you plant a
 - **Pairing an over-tier implement** - prevention: the machine card lists the T2 ceiling; recovery: the refusal names "needs a T3 tractor" with a Shop link.
 - **Running a muddy or frosty field** - prevention: mud/frost warnings precede the job with the wear multiplier; recovery: a rejected job rolls back without consuming fuel, hours or cash.
 - **Trusting an auction estimate** - prevention: the auction card itemizes commission, transport, relist fee and lien; recovery: net estimate is shown before listing and the NAV delta after.
+- **The 7-day lead read as instant** - prevention: the delivery date sits beside the price on every option and the order confirm repeats it; recovery: the on-order card counts down and cancel terms are shown.
+- **A refuel field that accepts more than the tank** - prevention: litres are bounded to 250 L and clamp on blur with a message; recovery: the value resets to tank capacity.
 
 ## Emotional experience and pacing
 
@@ -128,6 +137,11 @@ The utility tractor got you started; this is the workhorse that lets you plant a
 - [ ] Mud and frost warnings precede field work.
 - [ ] Repair and sale previews show net cash and NAV.
 - [ ] State persists across save and year boundary.
+- [ ] The acquisition options each show price, condition and delivery date, and the 7-day lead is repeated in Holdings.
+- [ ] Refuel litres are bounded by the 250 L tank, unit-labelled and default to a full tank.
+- [ ] The order confirm shows the season-overlap warning before the deposit is paid.
+- [ ] The order and auction receipts stay in the dialog with NAV deltas.
+- [ ] The order planner at 360 px has no horizontal overflow and no serious or critical axe violations.
 
 ## Core dependencies (out of scope)
 

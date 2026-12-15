@@ -138,6 +138,16 @@ The solo developer is an AI coding agent. It can own design, implementation, ana
 - [ ] No playtests or unavailable hardware are promised.
 - [ ] Open questions are genuinely open.
 
+## UI standards (UI1 and UI2)
+
+The prompt library is also bound by the dashboard's own UI standards: [`theories/UI1.md`](../theories/UI1.md) (hierarchy, language, choice economy, honesty, verification) and [`theories/UI2.md`](../theories/UI2.md) (the tool-dialog constitution: controls, defaults, deal preview, receipt, accessibility). Apply them in three places:
+
+- **Accessibility and comfort:** keyboard path, 360 px width with no horizontal overflow, 44 px touch targets, axe-clean (no serious/critical violations), names that match visible content, colour never the only carrier, 12 px minimum in play.
+- **Usability risks:** a disabled option with an invisible reason; an estimate dressed as settled; a missing value read as zero; a dialog that traps the player with no Escape and no focus return.
+- **Acceptance criteria:** no raw tool name, JSON or id on a player surface; every number bounded, unit-labelled and defaulted where safe; current state next to the choice; the deal visible before commitment; a receipt stage; one shell; a test that would fail if the behaviour regressed.
+
+Prefer subtraction. The standard improves a prompt by making it demand less clutter, not more panels.
+
 ## References
 
 - [`theories/game-ux-theory.md`](../theories/game-ux-theory.md)

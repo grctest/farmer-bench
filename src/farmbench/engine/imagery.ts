@@ -373,7 +373,8 @@ export function imageryAlerts(state: FarmState): readonly ImageryAlert[] {
         days < 0
           ? `Imagery reading for ${order.fieldId} is stale`
           : `Imagery reading for ${order.fieldId} expires in ${days} day(s)`,
-      severity: days < 0 ? ('low' as const) : ('medium' as const),
+      // Expired is worse than expiring: the reading is already unusable.
+      severity: days < 0 ? ('medium' as const) : ('low' as const),
       enablingTool: 'order_imagery' as const,
       daysToExpiry: days,
     }));

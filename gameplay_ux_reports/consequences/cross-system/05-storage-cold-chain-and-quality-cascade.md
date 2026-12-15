@@ -4,104 +4,108 @@
 
 ## Verdict
 
-Partially supported - the Storage desk already shows a lot passport, bin capacity and quality gauges, but there is no dryer queue, cooler room panel, shelf-life meter, outlet matrix, drying receipt or honey/fish card, and the storage alert line prints raw codes with no enabling action.
+Partially supported - the Storage desk already gives each lot a passport, structure capacity gauges and heating/wet/hold flags, and the market path quotes the lot with an itemized estimate and a shared sale gate; but the clock is a number without a horizon, and there is no dryer queue, cooler-room panel, shelf-life meter, outlet matrix, drying receipt or year memory for a lot.
 
 ## What the prompt asks for
 
 - One lot truth: product, unit, quantity, grade, moisture, temperature, hold, source and age on one card.
 - The clock visible as it grows: wet holding hours, shelf life and temperature drift shown before the loss, not after.
-- An honest grade: the displayed grade and expected discount match what the buyer will use.
-- Real capacity: a full bin, cooler or tank blocks intake with a reason instead of silently spoiling the overflow.
-- Every outlet (spot, elevator, direct, specialty, processing, feed, donation) consumes the same grade, hold and unit.
+- Honest grade: the card's grade and expected discount match what the buyer will apply.
+- Real capacity: a full bin, cooler or tank blocks intake with a reason and a number instead of spoiling the overflow.
+- Every outlet agrees: spot, elevator, direct, specialty, processing, feed and donation consume the same grade, hold and unit.
 - Priced recovery: drying, aeration, cooling, cleaning and processing show cost, time and expected gain.
-- Once-only drying and settlement: a repeated run neither double-charges nor double-heals.
+- Once-only: a repeated drying or settlement neither double-charges nor double-heals.
 - Year memory: grade, hold and residue follow a lot split across the boundary.
-- Screens: lot card, bin gauge with a safe band, dryer queue, cooler panel, shelf-life meter, outlet matrix, drying receipt, honey and fish cards, a teaching empty state.
-- Feedback: pre-commit cost/time/expected grade, post-commit settled grade and journal line, never hiding regrade, mycotoxin risk, hold, capacity block or applied discount; unit-aware warnings; duplicate and unavailable-number honesty.
-- Progression from one bin and one drying decision to routing by expected grade; recovery copy that keeps the lot selected.
+- Screens: lot card, bin gauge with safe band, dryer queue, cooler panel, shelf-life meter, outlet matrix, drying receipt, honey and fish cards, a teaching empty state.
+- Feedback: pre-commit cost, time and expected grade; post-commit settled grade and journal line; never hide a regrade, mycotoxin risk, hold, capacity block or applied discount; unit-aware warnings; duplicate and unavailable-number honesty.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Lot card with quality fields | partial | partial | no | `LotPassportPanel` renders `storageLotPassport` rows (`storage-desk.tsx:82`, `lot-quality.ts:354`); no source, age or hold-until day |
-| Wet clock / shelf life visible | partial | partial | no | `wetHoldingHours` chip (`market-depth.tsx:126`) and passport row (`lot-quality.ts:435`); no countdown, no shelf life |
-| Grade and expected discount agree | partial | partial | no | Grade discount line in `lotQuality` (`lot-quality.ts:55`); no elevator-side ladder to compare against |
-| Capacity blocks intake with a reason | partial | no | no | Structure card shows free units and a used gauge (`storage-desk.tsx:320`); nothing blocks or explains overflow |
-| Every outlet agrees | no | no | no | Only one sale path is shown at a time; no outlet matrix anywhere |
-| Recovery priced (dry, aerate, cool) | no | partial | no | `manage_storage` exposes `target_moisture` as a generic form (`action-catalog.ts:582`); no cost/time/gain preview |
-| Once-only drying | no | no | no | No duplicate warning in the UI; the journal only repeats the tool result |
-| Year memory for a lot | no | no | no | `desks.carryover` is untyped (`protocol.ts:954`) and carries only paused work orders |
-| Bin gauge with safe band | partial | no | no | Passport moisture/temp rows; the safe band is a hardcoded 15.5% in `storage-desk.tsx:23` |
-| Cooler / tank / dairy cold chain | partial | no | no | Bulk-tank gauge and teaching bands (`dairy-desk.tsx:143`); no cooler rooms or capacity |
-| Honey and fish cards | no | no | no | Apiary slice is `unknown` (`protocol.ts:936`); honey grade sits inside the untyped `credentials` slice |
-| Drying receipt / regrade journal | no | no | no | Only the generic turn receipt (`journal-panel.tsx:159`) |
+| One lot truth (product, qty, grade, moisture, temp, hold, source, age) | partial | partial | no | `LotPassportPanel` renders `storageLotPassport` rows (`storage-desk.tsx:200-213`, `lot-quality.ts:375-530`); `StorageLotView` has `fieldId`/`zoneId`/`cutNumber` but no herd source, stored day or hold reason (`protocol.ts:1441-1487`) |
+| Wet clock and shelf life as they grow | partial | partial | no | wet hours/limit flag (`storage-desk.tsx:306-309`), risk table (`storage-desk.tsx:814-885`), wet chip (`market-depth.tsx:129-133`); vase life only for flowers (`lot-quality.ts:496-513`), no discount ladder, no temperature drift |
+| Grade honest against the buyer | partial | partial | no | grade and haircut column (`market-depth.tsx:107-152`), inspection discount (`market-depth.tsx:245-250`), buyer net estimate (`market-depth.tsx:269-381`); no elevator-side ladder to compare |
+| Capacity blocks intake | partial | no | no | used/capacity/free plus gauge (`storage-desk.tsx:389-396`, `:404-412`, `:658-707`); intake is never refused or mapped lot-to-bin |
+| Every outlet agrees | partial | partial | no | one sale family at a time with a shared `SaleGateBanner` (`grain-sale-wizard.tsx:17`, `:156-163`, `sale-gate-banner.tsx:35-99`); no outlet matrix |
+| Recovery priced (dry, aerate, cool) | no | partial | no | `dry-grain` exists (`action-catalog.ts:830`) but opens a generic form; the action dialog previews a dry run (`action-dialog.tsx:457-539`) with no cost/time/expected-grade block |
+| Once-only drying | partial | partial | no | the action dialog has a receipt stage (`action-dialog.tsx:443-456`); no duplicate-drying message anywhere |
+| Year memory for a lot | no | no | no | `desks.carryover` is `unknown` and flattened generically (`protocol.ts:2430`, `finance-desk.tsx:1332-1437`) |
+| Cooler / milk cold chain | partial | no | no | bulk-tank gauge with teaching bands (`dairy-desk.tsx:148-170`, `dairy-plan.ts:23-91`); no cooler rooms or capacity |
+| Honey and fish cards | no | no | no | `desks.apiary` is `unknown` (`protocol.ts:2360`); no fish lot card |
+| Drying receipt / regrade journal | no | partial | no | generic action receipt only (`action-dialog.tsx:883-982`); journal groups by day (`journal-panel.tsx:187`) with no moisture before -> after |
+| Teaching empty state | partial | no | no | "No grain lots are in storage." (`storage-desk.tsx:175`) while the panel lists milk, honey, forage and roots too |
 
 Legend: **yes** = a player-facing surface exists with the requirement's content; **partial** = some fields appear but not the decision or the honest framing; **no** = nothing reaches the player.
 
 ## Gaps
 
-- `src/_astro/src/components/game/storage-desk.tsx:369` prints each storage alert as `{alert.code}: {alert.message}`, even though `StorageAlertView` carries `enablingTool` (`protocol.ts:860`). The player sees a raw code and no way to act.
-- `storage-desk.tsx:89` says "No grain lots are in storage" while `storage.lots` may hold milk, honey, forage or roots; the empty state teaches the wrong mental model.
-- `STORAGE_LOT_KEYS` (`src/_elysia/app/src/sessions/observation.ts:292`) drops `curingDays` and `enablingTool` that `StorageObservation` already publishes (`observe.ts:1604`, `observe.ts:1616`).
-- Capacity is a structure-level gauge with no lot-to-structure mapping: `StorageStructureView` (`protocol.ts:819`) has no lot ids, so the player cannot see which bin holds which lot or what blocks intake.
-- `storage-desk.tsx:23` uses one 15.5% moisture threshold while `lot-quality.ts:648` has per-crop safe bands; the same lot can read "wet" in hints and "within band" in guidance.
-- There is no dryer queue, no drying receipt and no cooldown panel. `desks.postharvest` is an `unknown` slice (`protocol.ts:950`) and `context.desks.storage` exposes no dryer.
-- `market-depth.tsx:252` `BuyerBoard` can show a per-buyer net comparison, but `market-desk.tsx:700` calls it without a `lot`, so the estimate table never renders.
-- The risk table (`storage-desk.tsx:383`) is capped at 20 rows and the passport list at `max-h-64` (`storage-desk.tsx:93`) with no filter, so a multi-product farm loses lots below the fold.
-- No cool-chain card exists for milk beyond the bulk tank gauge, and no shelf-life meter exists for graded produce or flowers; `processing-desk.tsx:95` lists shelf life only as a hint line.
+- The lot passport's empty state says "No grain lots are in storage." (`storage-desk.tsx:175`) although `storage.lots` carries seven product classes (`storage-desk.tsx:229-237`) including milk, honey, forage and roots; it teaches grain-only.
+- `StorageLotView` publishes `mycotoxinRiskIndex` and `storageLossPct` (`protocol.ts:1457-1461`) but the risk table only lists a lot when it also has wet hours, a heating risk, a sample grade or an exceeded window (`storage-desk.tsx:814-819`, `:840-848`); a high-mycotoxin lot with no wet clock is invisible at the desk level.
+- "Hold" is not a projection field: the desk prints it only when a record's ad-hoc `fields` carry `hold`/`onHold`/`held`/`holdReason` (`storage-desk.tsx:264`, `:314-317`), and a hold is otherwise guessed by a regex on the grade string (`:315`).
+- The moisture judgement is UI-side: a flat 15% grain band in `lotQuality` (`lot-quality.ts:426-433`) and hardcoded produce bands (`lot-quality.ts:586-591`), never the engine's per-lot safe band; the same lot can be amber on the card and fine in `storageGuidance` (`storage-desk.tsx:267-276`, `lot-quality.ts:1035`).
+- Capacity is structure-level only. `StorageStructureView` has no lot ids (`protocol.ts:1422-1439`), so a full bin cannot show which lots are inside, cannot block intake and cannot offer another bin.
+- No dryer queue and no drying receipt: dryer records are just storage records (`storage-desk.tsx:20`) and the `equipment.dryer` slice has only asset fields (`protocol.ts:2841-2852`, `equipment-desk.tsx:2500`).
+- No cooler-room panel and no lot-to-room picker; the cooler is a single dairy tank gauge (`dairy-desk.tsx:161-170`).
+- No outlet matrix: `BuyerBoard` compares counterparties for one lot (`market-depth.tsx:255-449`), but spot/elevator/specialty/processing/feed/donation are never shown together for the same lot.
+- `SaleableLots` has no hold column and no shelf-life column (`market-depth.tsx:84-101`); only grade, haircut, moisture and a wet chip.
+- The risk table caps at 20 rows and the passport list at `max-h-64` with no filter (`storage-desk.tsx:179`, `:848`); a multi-product farm loses lots below the fold.
+- The structure drawer's only verbs are prep, protect and repair (`storage-desk.tsx:611-625`, `:447-451`); there is no "move lot", "dry lot" or "sell lot" on the same card as the capacity.
+- The sale wizard's estimate and the elevator ticket are different line sets (`sale-estimate.ts:35-145` vs `settlement-preview.ts:53-60`), so the player cannot compare line for line.
 
 ## Proposed UX
 
-- **Storage desk layout:** top row is three compact cards - Capacity (structures with free units, condition and a heating/wet badge), Clock (lots ranked by wet hours or days held against their window), and Value at risk (labelled estimate, sum of the lots inside their last safe band). One list below, one detail drawer.
-- **Lot card (drawer):** header chips for product, unit, quantity, grade, structure and source herd/field. A two-column body: "Condition" (moisture with the crop's safe band, temperature with the class band, storability, storage loss) and "Clock" (wet holding `h / limit`, held `d / window`, shelf life days left). A footer lists the outlets this lot can reach and the one action that helps now.
-- **Bin gauge:** horizontal band with three zones - safe, caution, over - drawn from the engine limit when one exists and labelled "display scale" when not. The current reading is a printed number with unit, and the spoilage or mycotoxin risk is a labelled estimate, never a second unlabelled bar.
-- **Dryer queue:** rows of lots waiting, each with energy price, estimated hours, expected moisture after, expected grade after and a "still reach premium?" yes/no. A running dryer shows its position and finish time. The queue is a table, not a form.
-- **Cooler panel:** one row per room with capacity used, temperature, and the lots at risk sorted by hours over band. A full cooler shows the blocking number and a "move or process" action, not a silent overflow.
-- **Shelf-life meter:** for graded produce and flowers, days left with the discount expected at each step ("sell by day 214: -4%; day 220: -11%") read from the engine's discount ladder.
-- **Outlet matrix:** the same lot as rows (spot, elevator, specialty, processing, feed, donation) and columns (unit gate, grade, hold, net). Refused outlets are dimmed with the reason and the enabling action; no outlet ever shows a better number because it checked less.
-- **Drying receipt:** energy, labour, moisture before/after, grade that actually settled, and one line: "The remaining loss is heat damage, not moisture."
-- **Honey and fish cards:** honey shows grade, moisture, hold until day, bottling state and the sale block; fish shows pond, size class, mortality and the cold-chain state.
-- **Primary flow:** open Storage -> the Clock card ranks the wet bin first -> open the lot -> read condition and clock together -> choose Dry (or Cool/Sell) -> the preview shows cost, hours and expected grade -> confirm -> the receipt settles the numbers and the journal line carries the lot id -> the lot returns to the list with its new rank.
-- **Empty states:** "No stored lots yet. Harvest, milk or bottle something and it appears here with its condition." and for a filtered list "No lots match this filter; clear it to see all N."
+- **Storage desk header:** replace the four count badges (`storage-desk.tsx:640-645`) with three live chips - Capacity (structures at or over 90%, with unit), Clock (lots inside their last safe band), Value at risk (labelled estimate) - and one "All lots" count.
+- **Lot list:** grouped by product class with a class filter and a risk filter; default sort is Clock (wet hours / days held over window / vase life left), so the lot that needs a decision is first. Each row keeps product, qty+unit, grade chip and one clock word.
+- **Lot drawer:** header chips (lot id, product, unit, grade, structure, source field or herd, age). Body in two labelled columns - Condition (moisture against the engine band, temperature against the class band, RH, storability, storage loss, mycotoxin risk as a labelled estimate) and Clock (wet h `x / limit`, held `d / window`, shelf life days left). The footer is the outlet row: every outlet with its unit gate and net, refused ones dimmed with the reason on their face.
+- **Bin gauge:** one horizontal band with safe, caution and over zones from the engine limit; the reading is printed as a number with its unit; spoilage is a separate labelled estimate, never an unlabelled second bar. When the engine publishes no band, the gauge says "display scale" instead of implying one.
+- **Dryer queue:** a table of waiting lots with energy price, estimated hours, moisture before -> after, expected grade after and "still reach premium? yes/no". A running dryer shows its queue position and finish day. The dry dialog freezes the target moisture to the product's safe band by default and shows the cost, hours, expected grade and the discount if sold now instead.
+- **Dryer receipt:** stays in the action dialog after settlement: energy, labour, moisture before -> after, grade that actually settled, residual loss and "The remaining loss is heat damage, not moisture." Buttons "Do another lot" and "Done".
+- **Cooler panel:** one row per room with capacity used, temperature and the lots at risk sorted by hours over band; a full room shows the blocking number and a "move or process" action.
+- **Shelf-life meter:** for flowers and graded produce, days left with the discount at each step ("sell by day 214: -4%; day 220: -11%"), labelled as the engine's ladder when one is published and as an estimate otherwise.
+- **Outlet matrix:** one lot, rows for spot, elevator, direct, specialty, processing, feed and donation, columns for unit gate, grade, hold, net. A refused row is dimmed with the code in plain words and the enabling action; no row ever looks better because it checked less.
+- **Milk, honey and fish:** the dairy card keeps its tank gauge and adds "cooler room, capacity, dump threshold"; honey shows grade, moisture, hold-until and bottling state; fish shows pond, size class, mortality and cold-chain state.
+- **Primary flow:** open Storage -> the Clock chip ranks a wet bin first -> open the lot -> read Condition and Clock together -> press Dry (or Cool/Sell) -> the dialog shows target moisture pre-filled to the safe band, cost, hours, expected grade and the sell-now discount -> confirm -> the receipt settles before/after -> the journal line carries the lot id -> the lot returns to the list with its new rank.
+- **Empty states:** "No stored lots yet. Harvest, milk or bottle something and it appears here with its condition." and, when filtered, "No lots match this filter; clear it to see all N."
 
 ## Data and server needs
 
-- Extend `StorageLotView` (`protocol.ts:838`) with `curingDays`, `enablingTool`, `shelfLifeDaysRemaining`, `holdUntilDay`, `holdReason`, `sourceId`, `storedDay`, and the engine's safe moisture band so the UI never invents 15.5%.
-- Add `structure.lotIds` or a lot-to-structure index so capacity can be read per bin, per cooler room and per tank.
-- Type `desks.postharvest` (`protocol.ts:950`) with the dryer queue, running job, energy price, expected grade and the drying receipt fields; keep it bounded.
-- Project `desks.sales.disposal` (`protocol.ts:810`) into a typed deadstock/waste view with `herdId`, `deathDay`, `deadlineHours`, `daysSinceDeath` and `enablingTool` instead of the generic `EngineSlice` (`market-desk.tsx:726`).
-- Add a per-outlet `saleGate` block (outlet, code, plain reason, enabling tool) reading the engine gate, so the matrix is truth rather than UI guesses.
-- Project the apiary honey lot (grade, moisture, hold, withdrawal, bottling) and the pond fish lot into their own views instead of `unknown` (`protocol.ts:936`, `protocol.ts:952`).
-- Add a year-boundary note per lot (grade, hold, residue carried, source year) to the storage projection.
-- Keep `redactSeeds` (`observation.ts:69`); holds, grades and gate codes must survive redaction.
+- Extend `StorageLotView` (`protocol.ts:1441-1487`) with `holdReason`, `holdUntilDay`, `sourceHerdId`, `storedDay`, `safeMoistureBand`, `safeTempBand`, `shelfLifeDaysRemaining` (generalise the flower vase life), `discountLadder`, and a per-lot `enablingTool`.
+- Add `lotIds` (or a lot index) to `StorageStructureView` (`protocol.ts:1422-1439`) so capacity, intake blocks and structure actions can name lots.
+- Type `desks.postharvest` as a bounded dryer view: queue rows, running job, energy price, expected grade, receipts; today it is an engine-shaped slice (`market-desk.tsx:1049-1053` shows only the generic `EngineSlice`).
+- Add typed cooler rooms (id, temperature, capacity, used) to the storage or dairy slice, and type `desks.apiary` (`protocol.ts:2360`) enough to show honey grade, moisture, hold and bottling state.
+- Add a per-outlet gate block (outlet, code, plain reason, enabling tool) to the sales projection so the matrix is engine truth, not UI inference.
+- Project a lot's year-boundary memory (grade, hold, residue, source year) into the typed carryover view rather than the `unknown` record (`protocol.ts:2430`).
+- Keep `redactSeeds` in force (`observation.ts`): holds, grades and gate codes must survive redaction.
 
 ## Accessibility
 
-- Keyboard path: Office -> Storage -> lot list (arrow keys keep order) -> Enter opens the drawer -> action buttons -> confirm; Escape returns focus to the lot row.
-- Wet, held, over-window and blocked states are icon plus text plus number, never colour alone; the gauge bands are also expressed as words.
-- Units always shown (bu, kg, L, %, °C, h, days) with tabular figures; gauge readings are printed next to the bar.
-- Reduced motion: gauges render as numbers; no flicker when a temperature changes; the dryer countdown appears at its final value.
-- Plain words for dockage, mycotoxin, shelf life and hold with first-use tooltips from the glossary (`glossary.ts:106`, `glossary.ts:134`, `glossary.ts:394`).
+- Keyboard path: Office -> Storage -> lot list (order is stable) -> Enter opens the drawer -> action buttons -> confirm; Escape returns focus to the lot row (`storage-desk.tsx:184-199` is already a button per lot).
+- Wet, held, over-window and blocked states are icon plus text plus number, never colour alone; the gauge bands are also words ("safe", "caution", "over").
+- Units are always shown (bu, kg, L, %, °C, h, days) with tabular figures; every gauge prints its number beside the bar (`MetricGauge` in `common/game-ui.tsx:136-186`).
+- Reduced motion: gauges render as numbers, a temperature change does not flicker, and the dryer countdown appears at its final value (the existing `prefers-reduced-motion` block in `global.css:216-221` covers the seeded animations).
+- Plain words for dockage, mycotoxin, shelf life and hold with first-use tooltips from the glossary (`glossary.ts:131-166`, `:573-586`, `:855-878`).
+- At 360 px the lot card stacks its gauges as labelled rows and the outlet matrix becomes one outlet per row with no horizontal scroll; dry, cool and sell are at least 44 px targets.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** harvested products keep changing after harvest, and buyers pay by condition, not by quantity.
-- **Likely misconception:** "I can dry it later and get the same price." The lot card must show wet hours and heat damage together so drying is visibly partial.
+- **Likely misconception:** "I can dry it later and get the same price." The card must show wet hours and heat damage together so drying is visibly partial.
 - **First success:** saving one bin from a regrade by drying at the right moment and seeing the receipt grade hold.
 - **Teaching order:** one bin -> wet clock -> drying -> milk tank -> cooler -> shelf life -> holds -> unit-aware outlets -> year carryover.
 - **Safe practice:** practice mode with a small wet lot, a visible grade ladder and a capped drying cost.
 
 ## Usability risks
 
-- **A wet lot is believed dry** - prevention: moisture and wet clock side by side on the card, with the safe band named; recovery: the drying receipt shows before and after and the remaining heat-damage line.
-- **Drying cost surprises** - prevention: the queue previews energy, hours and the expected grade; recovery: the receipt reconciles the estimate line by line.
-- **A cooler is filled past capacity** - prevention: intake blocks with the capacity number and the units; recovery: the overflow lots stay selected with "move or process".
-- **Trust risk: the lot card grade differs from the elevator ticket** - prevention: both use the same grade ladder and basis, and the card names the source (`priceSourceId`); recovery: the ticket links back to the lot record and any delta is shown as a delta, not silently replaced.
+- **A wet lot is believed dry** - prevention: measured moisture, wet hours and the safe band sit together on the card; recovery: the dryer receipt shows before -> after and the remaining heat-damage line.
+- **Drying cost surprises, or a second run double-heals** - prevention: the queue previews energy, hours and expected grade, and the dialog states what a second run cannot restore; recovery: the receipt reconciles the estimate line by line against the frozen preview.
+- **A cooler or bin is filled past capacity** - prevention: intake blocks with the capacity number and the unit; recovery: the overflow lots stay selected with "move or process" and another room or bin is offered.
+- **Trust risk: the lot card grade differs from the elevator ticket** - prevention: both read the same grade ladder and the card names its quote source; recovery: the ticket links to the lot record and any difference is shown as a delta with its record id.
+- **The shelf-life meter is read as a guarantee** - prevention: days left are a band with the discount at each step, labelled estimate; recovery: the buyer ticket shows the settled grade and the discount actually applied.
 
 ## Emotional experience and pacing
 
-- **Before:** quiet custodial attention - the farm is safe, but the Clock card says something is moving.
+- **Before:** quiet custodial attention - the farm is safe, but the Clock chip says something is moving.
 - **During:** tension while a gauge climbs and the decision narrows to dry, cool or sell.
 - **After:** relief when a load is saved; sober acceptance when the honest grade is lower and the receipt explains why.
 - **Peak and ending:** the peak is the dryer finishing with the grade holding; the ending is the elevator ticket that matches the card. Remove the feeling of being cheated by hidden spoilage.
@@ -109,14 +113,14 @@ Legend: **yes** = a player-facing surface exists with the requirement's content;
 ## Juice and feedback moments
 
 - **Wet clock turns amber** (level 1): the clock number changes tone and the expected discount line appears; reduced motion: static number and text; sound: none.
-- **Dryer runs** (level 2): the moisture number counts down to the settled value and the queue row advances; reduced motion: final numbers only; sound: a low mechanical hum, opt-in.
+- **Dryer runs** (level 2): the moisture number counts down to the settled value and the queue row advances; reduced motion: final numbers; sound: a low mechanical hum, opt-in.
 - **Grade settles** (level 2): the grade chip locks with its discount; reduced motion: static chip; sound: one soft stamp, opt-in.
-- **Cold chain saves a load** (level 3, milestone): the cooler row returns to the safe band and the shelf life extends; reduced motion: final gauge; sound: a cool, quiet chime, opt-in.
+- **Cold chain saves a load** (level 3, milestone): the cooler row returns to the safe band and shelf life extends; reduced motion: final gauge; sound: a cool, quiet chime, opt-in.
 
 ## Open questions
 
-- Should a lot show spoilage as an exact estimate or as a risk band, and does that answer change when the engine's model is uncertain?
-- How many product types can the Storage desk list before it must be filter-first rather than scroll-first?
+- Should spoilage be an exact estimate or a risk band, and does that answer differ between grain (heat/moisture) and produce (chill/rot)?
+- How many product classes can the Storage desk show before it must be filter-first rather than scroll-first?
 - Is the grade ladder better taught on the lot card or at the elevator ticket, and which one should own the first regrade?
 
 ## Acceptance criteria
@@ -124,13 +128,16 @@ Legend: **yes** = a player-facing surface exists with the requirement's content;
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] Every lot shows grade, moisture or temperature, hold, source and age on one card.
-- [ ] The wet clock never resets without a real drying action, and a second drying run says what it cannot restore.
+- [ ] Every lot card shows grade, moisture or temperature, hold or "none published", source and age.
+- [ ] The wet clock never resets without a real drying action, and a second run states what it cannot restore.
 - [ ] Every outlet row applies the same grade, hold and unit truth.
 - [ ] A non-bushel lot cannot be sold through a bushel outlet, and the refusal names the valid outlet.
 - [ ] Drying and settlement are once-only under retry.
 - [ ] Grade, hold and residue follow lot splits across the year boundary.
-- [ ] A full bin, cooler or tank blocks intake with a stated capacity and an action.
+- [ ] A full bin, cooler room or tank blocks intake with a stated capacity and an offered alternative.
+- [ ] The moisture target defaults to the product's safe band and the current moisture sits beside it.
+- [ ] The lot drawer and outlet matrix fit 360 px without horizontal overflow, and dry, cool and sell are 44 px targets.
+- [ ] Axe reports no serious or critical violations with the lot drawer and outlet matrix open.
 
 ## Core dependencies (out of scope)
 
@@ -138,21 +145,4 @@ Legend: **yes** = a player-facing surface exists with the requirement's content;
 - Grade discounts, dockage and elevator tickets are engine and catalog truth.
 - Cooler, bin and tank capacity are engine storage limits; the UI displays the capacity and the block.
 - Holds, residue results and food-safety grades come from the engine; the market gate consumes them.
-- Drying energy pricing and the dryer's throughput are engine rules; the queue only displays them.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
-- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
-- **Still open:**
-  - `src/_astro/src/components/game/storage-desk.tsx:369` prints each storage alert as `{alert.code}: {alert.message}`, even though `StorageAlertView` carries `enablingTool` (`protocol.ts:860`). The player sees a raw code and no way to act.
-  - `storage-desk.tsx:89` says "No grain lots are in storage" while `storage.lots` may hold milk, honey, forage or roots; the empty state teaches the wrong mental model.
-  - `STORAGE_LOT_KEYS` (`src/_elysia/app/src/sessions/observation.ts:292`) drops `curingDays` and `enablingTool` that `StorageObservation` already publishes (`observe.ts:1604`, `observe.ts:1616`).
-  - Capacity is a structure-level gauge with no lot-to-structure mapping: `StorageStructureView` (`protocol.ts:819`) has no lot ids, so the player cannot see which bin holds which lot or what blocks intake.
-  - `storage-desk.tsx:23` uses one 15.5% moisture threshold while `lot-quality.ts:648` has per-crop safe bands; the same lot can read "wet" in hints and "within band" in guidance.
-  - There is no dryer queue, no drying receipt and no cooldown panel. `desks.postharvest` is an `unknown` slice (`protocol.ts:950`) and `context.desks.storage` exposes no dryer.
-  - `market-depth.tsx:252` `BuyerBoard` can show a per-buyer net comparison, but `market-desk.tsx:700` calls it without a `lot`, so the estimate table never renders.
-  - The risk table (`storage-desk.tsx:383`) is capped at 20 rows and the passport list at `max-h-64` (`storage-desk.tsx:93`) with no filter, so a multi-product farm loses lots below the fold.
-  - No cool-chain card exists for milk beyond the bulk tank gauge, and no shelf-life meter exists for graded produce or flowers; `processing-desk.tsx:95` lists shelf life only as a hint line.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.
+- Dryer energy pricing and throughput are engine rules; the queue only displays them.

@@ -40,6 +40,8 @@ You are watching a storm cell cross the map. Hail does not fall evenly: the swat
 | Harvest | Crop desk > Harvest | Field, machine | Final bushels with hail attributed |
 | Review the map | Swath map | - | Fields inside and outside with intensity each |
 
+- Replant dialog controls: the field is preselected from its damage card and shown as `Elm field · 40 ac · stand 78%`, seed is a picker with on-hand stock, and the seed rate is a bounded stepper (unit "lb/ac") defaulted to the field's original rate; the claim dialog lists policies by coverage and deductible, never by policy id.
+
 ## Screens and panels
 
 - **Hail threat panel:** wind arrow, the likely swath cone with a "possible path" hatch, and the list of fields under it with their exposure multipliers.
@@ -55,6 +57,8 @@ You are watching a storm cell cross the map. Hail does not fall evenly: the swat
 - **After commitment:** the swath event posts with the map and one journal line per struck field; claims settle with a receipt.
 - **Warnings:** hail forecast with the wind direction, fields in the path, a struck field not yet scouted.
 - **Never hide:** that the threat cone is a probability, that fields outside the swath are genuinely undamaged (not a hidden floor), and that a claim payout is an estimate until the insurer settles.
+
+- **In-dialog receipt:** a replant or a claim ends on a receipt inside the dialog - the field, the seed and labour posted (or the claim number and estimated payout) and the stand before -> after - with "Do another field" and "Done"; no response vanishes into a toast.
 
 ## Progression and unlocks
 
@@ -86,6 +90,9 @@ You are watching a storm cell cross the map. Hail does not fall evenly: the swat
 - Reduced motion: the swath draw appears complete; the damage count snaps.
 - Plain copy for "swath", "intensity" and "exposure multiplier", each explained on first use.
 
+- At 360 px the swath map collapses to its field list with no horizontal overflow, and the damage cards' three verbs keep 44 px targets.
+- Axe serious/critical clean with the replant dialog open; the map overlay's text list is the accessible equivalent, and each field tile's accessible name is its visible label ("Elm field - heavy"), while intensity is never carried by colour alone.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows hail damages crops and that storms move.
@@ -100,6 +107,9 @@ You are watching a storm cell cross the map. Hail does not fall evenly: the swat
 - **The claim payout is read as certain** - prevention: label it an estimate with the deductible; recovery: the settlement receipt.
 - **Replant is chosen on the worst-looking field rather than the worst number** - prevention: the damage card sorts by loss; recovery: the replant preview shows the break-even.
 - **Fields outside the swath are suspected of hidden damage** - prevention: show zero with the reason ("outside the swath"), and allow a scout to confirm.
+
+- **A field with a missing intensity read as undamaged** - prevention: "not measured" renders distinctly from "none - outside the swath", with the last scouted figure if any; recovery: the scout verb confirms.
+- **The replant dialog's seed stock read as unlimited** - prevention: on-hand seed sits beside the field picker and an over-draw blocks Review with the shortfall named; recovery: the buy path opens from the same dialog.
 
 ## Emotional experience and pacing
 
@@ -132,6 +142,13 @@ You are watching a storm cell cross the map. Hail does not fall evenly: the swat
 - [ ] The response verbs are available per field and the severity drives the recommendation.
 - [ ] Claim payout is labeled an estimate until the settlement receipt appears.
 - [ ] The harvest summary attributes hail loss field by field.
+
+- [ ] A replant or claim ends in an in-dialog receipt with the field, the cost or estimated payout and the stand before -> after, and "Do another field".
+- [ ] The replant dialog preselects the struck field, shows seed on hand, and uses a bounded unit-labelled seed-rate stepper defaulted to the field's original rate.
+- [ ] The claim dialog lists policies by coverage and deductible, never by policy id.
+- [ ] A field whose intensity was not measured reads "not measured", distinct from "none - outside the swath".
+- [ ] The swath map's text list is the accessible equivalent, the surface at 360 px has no horizontal overflow, and the replant dialog is axe serious/critical clean.
+- [ ] A test names the behaviour: a field outside the swath shows zero damage with its reason and a scout can confirm it.
 
 ## Core dependencies (out of scope)
 

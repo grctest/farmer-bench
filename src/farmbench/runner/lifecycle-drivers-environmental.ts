@@ -1637,14 +1637,7 @@ const V6_FUEL_TIER_LOT = lotTransform((arm) => ({
   grade: 'A',
 }));
 
-/**
- * Prices a field-care decision against its control with a named proxy lot.
- * Purpose: advisory weed, carryover and resistance mechanics have no direct
- * settlement credit, so the lane prices the avoided loss rather than claiming
- * a state write the engine never books. Owner: runner counterfactual harness.
- * Sync: the field seam mirrors the persisted weed/carryover bands; the lot is
- * the priced proxy consumed by `lensMetric`.
- */
+/** Prices a field-care decision against its control with a named proxy lot: advisory weed, carryover and resistance mechanics have no direct settlement credit, so the lane prices the avoided loss rather than claiming a state write the engine never books. The field seam mirrors the persisted weed/carryover bands; the lot is the priced proxy consumed by `lensMetric`. */
 function weedCareLens(
   id: string,
   seam: string,

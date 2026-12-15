@@ -39,6 +39,7 @@ You farm two layers at once. On top, the cash crop; underneath, a companion - cl
 | Graze | Fields > Companion > Graze | Field, herd, days 1-30 | Credits feed reserves, returns manure, costs labor; rest and residual apply |
 | Rest | Fields > Companion | Paddock | Rebuilds forage and lowers parasite load |
 | Terminate | Fields > Companion > Terminate | Field | Removes forage, credits N and residue if eligible |
+| Review a graze | Grazing dialog > Review | Field, herd, days 1-30 | Reads back expected intake, residual before and after, labor cost, rest days consumed and herd reserve after; days are a whole-number stepper bounded by the paddock's forage floor and the herd's intake, and the herd is a picker filtered to ruminants with a reason on each excluded one |
 
 ## Screens and panels
 
@@ -56,6 +57,8 @@ You farm two layers at once. On top, the cash crop; underneath, a companion - cl
 - **After commitment:** journal in plain language ("Grazed 18 days on Field 3 clover; 640 kg feed credited; 12 kg N returned as manure"), inbox with a link to the field, cash and reserve deltas.
 - **Warnings:** overgrazing, residual below floor, paddock not rested, parasite load high, termination too early, immobilization risk.
 - **Never hide:** that the N credit is an estimate until termination, whether the companion or the standard cover path consumed the credit, or the rest days remaining.
+- **Receipt in the dialog:** after a graze or termination, the dialog keeps the result - field, days grazed, kg feed credited, manure N returned, labor or seed cost, and the reserve or N-credit line - until dismissed, with "rest this paddock" as the next step.
+- **The deal before the commitment:** residual after, rest days owed, labor cost and the estimate-labelled N credit sit together above Confirm; termination shows the refusal reason in the same block when it is not eligible.
 
 ## Progression and unlocks
 
@@ -88,6 +91,8 @@ You farm two layers at once. On top, the cash crop; underneath, a companion - cl
 - The forage and rest charts have text summaries and table toggles.
 - Reduced motion removes the field and herd animations; the numbers are final.
 - 8th-grade copy; companion, residual, N credit, immobilization, AU/ha and parasite load are explained on first use.
+- At 360 px the grazing dialog stacks herd, days and residual as full-width rows with no horizontal scroll, and the day stepper meets 44 px.
+- Axe serious/critical clean on the companion panel and the grazing dialog; readiness badges read "ready - residual 9 cm", matching the visible badge text.
 
 ## Player mental model and learnability
 
@@ -103,6 +108,8 @@ You farm two layers at once. On top, the cash crop; underneath, a companion - cl
 - **The N credit is assumed paid at planting** - prevention: the credit is labeled estimate until termination and shown on the termination card; recovery: the soil nutrient panel after termination.
 - **The companion credit is assumed to stack with a standard cover crop** - prevention: the interplay card shows which path consumed the credit; recovery: the field nutrient ledger lists one line, not two.
 - **Trust risk - the herd reserve jumps without explanation** - prevention: the reserve card separates grazed feed from purchased feed; recovery: the reserve history shows the grazing entry.
+- **A disabled Terminate with no visible reason** - prevention: the exact reason (minimum age not reached, no companion, already terminated) is written on the control with the eligibility date; recovery: the card offers the next action (view eligibility date, plant first).
+- **A missing forage count read as zero** - prevention: when the engine has not measured forage, the ribbon says "forage not measured" with the last reading's date, never 0 kg; recovery: the next field read updates it.
 
 ## Emotional experience and pacing
 
@@ -138,6 +145,11 @@ You farm two layers at once. On top, the cash crop; underneath, a companion - cl
 - [ ] Herd reserve changes from grazing are separated from purchased feed.
 - [ ] Termination is one-time and year-boundary safe.
 - [ ] An unavailable termination states its reason and next action.
+- [ ] Grazing days are a bounded whole-number stepper (1-30) with the forage floor and rest shown next to it; the herd is a picker of ruminants with a reason on each excluded herd.
+- [ ] The grazing dialog keeps its receipt - days, kg credited, N returned, cost - until dismissed.
+- [ ] An unmeasured forage value shows "not measured", never zero.
+- [ ] At 360 px the grazing dialog has no horizontal overflow and the day stepper is a 44 px target.
+- [ ] Axe reports no serious or critical violation on the companion panel or the grazing dialog.
 
 ## Core dependencies (out of scope)
 

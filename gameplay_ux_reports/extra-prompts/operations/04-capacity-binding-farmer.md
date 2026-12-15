@@ -4,7 +4,7 @@
 
 ## Verdict
 
-Partially supported - the engine already treats an order as a reservation: seed is charged only when a machine and operator bind, a capacity read exists, and queueing is a normal outcome - but the planting flow shows no capacity line, no Intent/Slot/Seed strip, no queue position and no binding receipt.
+Partially supported - the engine already treats an order as a reservation and charges seed only at binding, and the Crew tab publishes a capacity board plus a fairness-aware queue, but the Planting desk has no capacity line, no Intent/Slot/Seed strip, no order card with held versus spent seed, no queue position and no binding receipt.
 
 ## What the prompt asks for
 
@@ -15,75 +15,82 @@ Partially supported - the engine already treats an order as a reservation: seed 
 - Seed is deducted exactly once, at binding, with a receipt.
 - No seed is stranded in a queued order, and no order works without a slot.
 - The student learns the difference between "ordered" and "planted".
-- A three-step Intent -> Slot -> Seed strip, a live capacity line, and an order card that moves Queued -> Bound -> Working.
-- A Capacity board with free slots per phase, and a seed-hold inspector.
+- A three-step Intent → Slot → Seed strip, a live capacity line and an order card that moves Queued → Bound → Working.
+- A Capacity board with free slots per phase and a seed-hold inspector.
+- Both outcomes end in a receipt: "queued - no seed spent" with a position, or a one-line binding receipt with the order id.
+- The order button states whether it will queue or bind, and the seed consequence, before it is pressed.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Capacity visible before ordering | partial | partial | no | `get_action_capacity` returns window/crew hours, machines, trucks, queue depth and paused orders (`registry/scheduler.ts:192-330`), but it is a "specialist" tool hidden under More chores (`action-catalog.ts:1250-1275`) and the planting wizard shows no capacity line (`crop-season-wizard.tsx:12-80`) |
-| Intent is free, seed waits for binding | yes | yes | n/a | `isBoundWorkOrder` gates the seed charge on `active`/`reserved` (`registry-work-order-planting.ts:95-110`); the seed settlement runs in the dispatch loop (`scheduler/index.ts:1419-1470`) |
-| Slots are real | yes | yes | partial | `CapacityResources` and `phaseCapacity` derive machine/crew/truck slots from state (`capacity.ts:30-80,476-520`); bindings are counted at `scheduler/index.ts:794-830` |
-| Queue keeps place, priority and seed | partial | partial | no | `queueWorkOrder` releases bindings and sets `queued` (`work-orders.ts:774-798`); `priority` is stored (`work-orders.ts:471`) and ordered by `sortWorkOrders` (`1512-1530`), but no queue rank is projected to the player |
-| Spend seed exactly once | partial | partial | no | Seed is settled once and stamped `seedSettled` (`scheduler/index.ts:1419-1470`); the player sees only primitive envelope details in the journal (`journal-panel.tsx:200-225`) |
-| Cancel a queued order without loss | partial | partial | no | `cancel_work_order` exists (`registry/scheduler.ts:486-533`); no copy states "no seed was spent", and the specialist form asks for an id |
-| Three-step Intent/Slot/Seed strip | no | no | no | No strip component exists; `season-plan.ts:30-109` builds a field/operation preview only |
-| Order card Queued -> Bound -> Working | no | no | no | Work orders are `unknown[]` (`protocol.ts:1201`); no card tracks status changes |
-| Capacity board per phase | partial | no | no | The equipment desk has a machine booking strip (`equipment-desk.tsx:1146-1160`; `machine-dossier.ts:847-900`), but no crew-hour bar or truck-slot pips |
-| Seed hold vs spent inspector | no | no | no | `effectData.seedSettled` exists on the order but no component reads it |
-| Reorder the queue | partial | partial | no | `reorder_work_order` sets priority (`registry/scheduler.ts:534-575`); no queue UI consumes it |
-| Binding receipt | no | no | no | No receipt surface; the tool envelope carries status fields that the journal flattens |
+| Capacity visible before ordering | partial | partial | no | `work-orders-desk.tsx:152-219` shows crew slots, machine slots, serviceable trucks and active/queued/paused on the Crew tab, and says crew-hour bar and overhead reserve are not published (`:203-206`); `get_action_capacity` exists (`registry/scheduler.ts:192-330`) but the Planting desk (`crop-desk.tsx:1599-1603`) shows no capacity line |
+| Intent is free, seed waits for binding | yes | yes | partial | Engine: `seedSettlementRequired`/`seedInventoryRequired` are booked when a queued planting dispatches (`registry-work-order-planting.ts:1509-1513,2077-2080`); no player-facing copy states it |
+| Slots are real | yes | partial | partial | `CapacityView` (`protocol.ts:3870-3878`) and `capacity` counts (`observe-views.ts:5343-5345`); the board shows bound counts but no per-phase free list |
+| Queue keeps place, priority and seed | partial | partial | no | `queueRows` sorts by priority, due day, id (`work-orders-desk.tsx:77-90`) and says the scheduler comparator is not published (`:330-351`); fairness rows (`:358-382`); no engine queue position is shown |
+| Spend seed exactly once, with receipt | partial | partial | no | `seedSettled` is engine state; the only receipt is the generic turn receipt (`journal-panel.tsx:194-252`), with no seed line per order |
+| Cancel a queued order without loss | partial | partial | no | `cancel_work_order` exists (`registry/scheduler.ts:500`); no copy says no seed was spent and the barn count is unchanged |
+| Three-step Intent/Slot/Seed strip | no | no | no | No such component exists under `components/game/` |
+| Order card Queued → Bound → Working | partial | no | no | Orders appear only in the status-grouped desk list (`work-orders-desk.tsx:279-291`); no card tracks a single order's binding stages |
+| Capacity board per phase | partial | no | no | The board shows the current phase only; no per-phase picker, no truck-slot pips per phase, no crew-hour bar |
+| Seed hold vs spent inspector | no | no | no | `seedSettled`/`seedExpenseCents` exist on the engine order but no component reads them |
+| Reorder the queue | no | partial | no | `reorder_work_order` sets priority (`registry/scheduler.ts:534-575`); no UI reorders the engine queue (the Plan tray reorders staged calls only, `plan-tray.tsx:51-97`) |
+| Field/crop/machine pickers | yes | yes | partial | Crop cards prefill the plant action (`crop-desk.tsx:395-421`); entity options come from served records (`entity-options.ts`); machine inputs are schema-driven |
+| Bounded seed amount in bags with barn count | partial | partial | no | Number inputs are validated by `action-catalog.ts:2428-2504`; seed lots are listed in the crop desk (`crop-desk.tsx:1014-1038`) but the barn count is not beside the seed field |
+| Binding receipt with order id | no | no | no | No receipt surface for a binding event |
 
 Legend: yes = present and complete; partial = present but incomplete, generic, or only on another surface; no = absent.
 
 ## Gaps
 
-- `src/_astro/src/components/game/crop-season-wizard.tsx:12-80` leads with field and operation but never shows seeders, crew hours or truck slots, so the player cannot see capacity before committing.
-- `src/_astro/src/game/season-plan.ts:30-109` has no seed-hold line; a planting order can queue and the player is not told that the barn count is unchanged.
-- `src/_astro/src/components/game/field-desk.tsx` shows soil and crop facts but no order card, no queue position and no bound-slot chips.
-- `get_action_capacity` is available but its nested result (`pausedOrders`, `ownerStatus`, `livestockChoreCapacity`) is dropped by the primitive-only envelope summary (`manager.ts:273-286`); only scalar keys reach the journal.
-- No frontend code sends or reads a queue position, because no such field is projected - the state stores `priority` and array order only (`work-orders.ts:471,1512-1530`).
-- The scheduler tools do not accept `dry_run` (`registry/scheduler.ts:340-575`), so the planting confirmation cannot preview "will bind now" versus "will queue" with the engine's own numbers.
-- `src/_astro/src/islands/PlayScreen.tsx:558-563` lists orders as generic entity records; the equipment desk (`equipment-desk.tsx:1146-1160`) is the only place a binding is visible, and only per machine.
-- No cancellation copy reassures that seed stays in the barn; `language.ts:5-30` has no work-order or capacity entries at all.
+- `src/_astro/src/components/game/crop-desk.tsx:1599-1603` is the whole planting entry: a Plant button on a crop card that opens the generic action dialog; there is no field preview, no live capacity footer, no "this will queue" or "this will bind" statement and no seed consequence.
+- `src/_astro/src/components/game/crop-desk.tsx:513` shows "Slot capacity not published" for amendment slots - the same desk already assumes the player can read slot capacity, so the planting path's silence stands out.
+- `src/_elysia/app/src/protocol.ts:3870-3878` `CapacityView` carries only slot counts; there is no free crew hours, truck slots per phase, queue depth by phase or bound-to-free pair, so the board cannot promise what binding will find.
+- `src/_astro/src/components/game/work-orders-desk.tsx:330-351` explicitly states the scheduler's comparator is not published; the queue list is a client-side sort, so a "position 2 of 4" shown to the player could disagree with the scheduler.
+- `src/_astro/src/game/action-intents.ts:108-120` says the engine publishes no flat cash price per action, so the order button cannot state "12 bags" from the catalog - it says "1 round · priced in preview". The prompt's button copy needs preview data at the button, not a new invented number.
+- No surface reads `seedSettled`, `seedExpenseCents` or the bag count per order, so held versus spent seed is invisible; a queued order looks the same as a bound one in the list.
+- `src/_astro/src/components/game/work-orders-desk.tsx:384-456` is the only place an order's waiting cost is visible (paused TTL, bumps), and it is framed as an overdue problem rather than as a reservation.
+- `cancel_work_order` and `activate_work_order` exist (`registry/scheduler.ts:386,500`) but arrive as generic form tools with a typed id, not as card verbs.
+- No binding receipt is projected; the journal flattens primitive envelope details (`journal-panel.tsx:194-252`).
+- The equipment desk's machine dossier (`machine-dossier.ts:447-590`) knows queue-ahead counts per machine, so a queue position exists locally per machine but is never joined to the order card.
 
 ## Proposed UX
 
-- **Planting desk footer:** "This phase: 2 seeders free, 6 crew hours, 1 truck slot" - a live line read from `get_action_capacity`, with the binding phase named.
-- **Three-step strip:** Intent (done), Slot (waiting or bound), Seed (held or spent), each with an icon and a word; the strip is the mental model of the whole feature.
-- **Order dialog:** "This order will queue - no seeder is free this phase. Seed stays in the barn." or "This order can bind now and will spend 12 bags of corn seed." with the queued/bound outcome stated before the button.
-- **Order card:** status chip, queue position ("position 2 of 4"), "Seed in the barn: 60 bags" while queued, "Seed spent: 12 bags on day 40" when bound, and the machine/operator chips once bound.
-- **Seed receipt:** one line per deduction with order id, crop, amount and the binding event; the same receipt is re-shown on a retry instead of a second deduction.
-- **Capacity board (Equipment tab):** machine cards, a crew-hour bar and truck-slot pips per phase, with bound and free counts side by side.
+- **Planting desk (Field/Crop tab):** a three-step strip at the top - Intent (done), Slot (waiting or bound), Seed (held or spent) - each with an icon and a word; a footer line "This phase: 2 seeders free · 6 crew hours · 1 truck slot" read from capacity; a field preview and crop picker with seed available.
+- **Order dialog:** after the field, crop and operation are chosen, the summary states the outcome before the button: "This order will queue - no seeder is free this phase. Seed stays in the barn." or "This order can bind now and will spend 12 bags of corn seed." The button reads "Queue - seed stays in the barn" or "Place and bind - 12 bags".
+- **Order card:** status chip (Queued/Bound/Working), queue position with "position 2 of 4" when the engine publishes it, "Seed in the barn: 60 bags" while queued, "Seed spent: 12 bags on day 40" when bound, machine and operator chips once bound, and the next legal verb (Activate when offered, Cancel).
 - **Cancel:** "Cancel this order? No seed has been spent - the 60 bags stay in the barn." with the queue position released.
-- **Queue reorder:** move up/down with announced positions, leaving the seed step outlined.
+- **Seed receipt:** one line per deduction with the order id, crop, bags and binding day, re-shown on retry instead of a second deduction.
+- **Capacity board:** per-phase picker (Morning/Afternoon/Evening/Night), machine cards, a crew-hour bar and truck-slot pips with bound and free side by side, and a link from each order to its bound slot.
+- **Queue reorder:** move up/down on the order card with an announced position; the seed step stays outlined while queued.
 - **Empty state:** "No orders this season. Place one from a field and it will queue until a slot is free."
-- Primary flow: read capacity -> place intent -> see Queued or Bound -> inspect the seed hold -> plan or cancel without loss.
+- **Primary flow:** read capacity → place intent → see the queue or bind outcome → confirm → read the one-line receipt → plan the next order against the queue.
 
 ## Data and server needs
 
-- Type `workOrders` (`protocol.ts:1201`) as `WorkOrderView` with `status`, `priority`, derived `queueRank`, `machineId`, `operatorId`, `progressPct`, `effectData.seedSettled` and the seed amount.
-- Add a `CapacityView` projection to `TurnContext` from `get_action_capacity` (`registry/scheduler.ts:192-330`): free machines, crew hours after reserve, truck slots, queue depth and per-order paused reasons.
-- Expose the seed hold as `{ heldUnits, spentUnits, spentDay, receiptId }` sourced from engine inventory, never from UI arithmetic.
-- Add `acceptsDryRun` to the planting/activation tools (engine work) so the dialog can preview bind-versus-queue; until then, the app can call `get_action_capacity` before submitting and label the outcome as an estimate.
-- Add a binding receipt to `TurnResultView` from the settlement line already posted at `scheduler/index.ts:1419-1470`.
-- Route activation, cancellation and reorder through the existing tools (`registry/scheduler.ts:372-575`) with an order-scoped request body.
+- Extend `CapacityView` (`protocol.ts:3870-3878`) with free crew hours, truck slots, overhead reserve and per-phase capacity, or expose the `get_action_capacity` payload as a typed desk projection instead of a primitive envelope.
+- Add engine queue position (and expected wait when the scheduler can estimate it) to `WorkOrderView` (`protocol.ts:4105-4154`); `priority` and array order exist but are not the scheduler's rank.
+- Publish held versus spent seed per order (`seedSettled`, `seedExpenseCents`, bags) and a binding event with its receipt id.
+- Make the plant action's preview return `willQueue` or `willBind`, the seed amount, and the phase capacity it checked, so the button copy comes from the engine.
+- Surface the barn count for the chosen crop beside the seed input.
+- Keep `redactSeeds` unchanged: order and inventory amounts are not the run seed.
 
 ## Accessibility
 
 - The three-step strip is text plus icon, never colour alone; "waiting" and "bound" are written out.
-- Seed counts carry units and tabular figures; held and spent use different shapes as well as different words.
+- Seed counts carry units and tabular figures; held and spent differ by shape and word, not just tone.
 - The queue is keyboard-reorderable with announced positions ("Corn #12, position 2 of 4").
-- Reduced motion: the strip changes state in place; the receipt appears without counting.
+- Reduced motion: the strip changes state in place and the receipt appears without counting (`fb-rise` is suppressed by `global.css:263-269`).
 - Sound is opt-in: a soft click on queueing and a warmer chime on binding.
+- At 360 px the Planting desk stacks preview, pickers and the capacity line with no horizontal overflow, and the primary button keeps a 44 px target.
+- Axe is clean on the desk; the strip's accessible name reads "Intent done, Slot waiting, Seed held" and matches the visible words.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** seed is a finite resource and machines do the planting.
 - **Likely misconception:** "Placing an order plants the field and spends seed." The three-step strip and the queued card's "seed in the barn" correct it immediately.
 - **First success:** placing an order, seeing it queue, and confirming the barn count is unchanged.
-- **Teaching order:** capacity line -> intent -> queue -> binding receipt -> cancellation without loss.
+- **Teaching order:** capacity line → intent → queue → binding receipt → cancellation without loss.
 - **Safe practice:** Practice mode; cancelling a queued order costs nothing, so the student can experiment with the queue.
 
 ## Usability risks
@@ -92,6 +99,7 @@ Legend: yes = present and complete; partial = present but incomplete, generic, o
 - **The capacity line disagrees with what binds** - prevention: the line reads the scheduler's own slot count; recovery: a mismatch is reportable with phase and order id.
 - **Two bindings spend twice** - prevention: one receipt per order and the button becomes "Bound"; recovery: the barn ledger shows each deduction with its order id.
 - **Trust risk - the UI subtracts seed itself** - prevention: every seed number comes from engine inventory, never local arithmetic; recovery: "Refresh" re-reads the barn.
+- **A queued order looks like it will plant soon** - prevention: the card says "queued - no machine or crew held" with its position, not a spinner; recovery: the capacity board shows what is free and when.
 
 ## Emotional experience and pacing
 
@@ -103,7 +111,7 @@ Legend: yes = present and complete; partial = present but incomplete, generic, o
 ## Juice and feedback moments
 
 - **Order queued** (level 1): the card slides into the queue with its position and the seed step stays outlined; reduced motion: card appears in place; sound: one soft click, opt-in.
-- **Slot binds** (level 2): the machine and crew chips connect to the order and the seed receipts once; reduced motion: chips appear joined; sound: a two-note chime, opt-in.
+- **Slot binds** (level 2): the machine and crew chips join the order and the seed receipts once; reduced motion: chips appear joined; sound: a two-note chime, opt-in.
 - **First crop of a bound order** (level 3): the field card sprouts and the order card turns Working; reduced motion: static state change; sound: a short growing flourish, opt-in.
 
 ## Open questions
@@ -121,25 +129,15 @@ Legend: yes = present and complete; partial = present but incomplete, generic, o
 - [ ] An active order is bound to a real scheduler slot, and the capacity shown matches what can bind.
 - [ ] Binding spends seed exactly once and produces a receipt with the order id.
 - [ ] A queued order keeps its place and can be cancelled without losing seed.
+- [ ] Field, crop and machine are pickers, and the seed amount is bounded in bags with a default and the barn count beside it.
+- [ ] The order button states whether it will queue or bind, and the seed consequence, before it is pressed.
+- [ ] Both outcomes end in a receipt: "queued - no seed spent" with a position, or a one-line binding receipt with the order id.
+- [ ] At 360 px the Planting desk has no horizontal overflow and the primary button keeps a 44 px target.
+- [ ] Axe reports no serious or critical violations; the three-step strip is readable as text, not colour alone.
 
 ## Core dependencies (out of scope)
 
-- The engine owns capacity derivation, phase limits and the binding decision (`capacity.ts`, `scheduler/index.ts`); the UI displays slots and never grants one itself.
-- Seed inventory and deduction are engine authority (`scheduler/index.ts:1419-1470`); the receipt reports the engine's number.
-- Queue ordering and activation policy belong to the scheduler (`work-orders.ts:1512-1530`); the UI can only show and request.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
-- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
-- **Still open:**
-  - `src/_astro/src/components/game/crop-season-wizard.tsx:12-80` leads with field and operation but never shows seeders, crew hours or truck slots, so the player cannot see capacity before committing.
-  - `src/_astro/src/game/season-plan.ts:30-109` has no seed-hold line; a planting order can queue and the player is not told that the barn count is unchanged.
-  - `src/_astro/src/components/game/field-desk.tsx` shows soil and crop facts but no order card, no queue position and no bound-slot chips.
-  - `get_action_capacity` is available but its nested result (`pausedOrders`, `ownerStatus`, `livestockChoreCapacity`) is dropped by the primitive-only envelope summary (`manager.ts:273-286`); only scalar keys reach the journal.
-  - No frontend code sends or reads a queue position, because no such field is projected - the state stores `priority` and array order only (`work-orders.ts:471,1512-1530`).
-  - The scheduler tools do not accept `dry_run` (`registry/scheduler.ts:340-575`), so the planting confirmation cannot preview "will bind now" versus "will queue" with the engine's own numbers.
-  - `src/_astro/src/islands/PlayScreen.tsx:558-563` lists orders as generic entity records; the equipment desk (`equipment-desk.tsx:1146-1160`) is the only place a binding is visible, and only per machine.
-  - No cancellation copy reassures that seed stays in the barn; `language.ts:5-30` has no work-order or capacity entries at all.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.
+- The engine owns capacity derivation, phase limits and the binding decision; the UI displays slots and never grants one itself.
+- Seed inventory and deduction are engine authority; the receipt reports the engine's number.
+- Queue ordering and activation policy belong to the scheduler; the UI can only show and request.
+- An expected-wait estimate needs scheduler support before the UI can show it.

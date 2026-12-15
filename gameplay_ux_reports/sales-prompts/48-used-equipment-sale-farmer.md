@@ -4,140 +4,134 @@
 
 ## Verdict
 
-**Partially supported.** The Equipment desk already shows a condition gauge, engine hours, resale value and book value per machine, and `sell_machine` settles an engine quote net of commission and transport with a real gain/loss; but there is no sell sheet, no gain/loss receipt, no binding warning with a way out, and the machine-in-use refusal is a bare red failure.
+**Partially supported** - the Equipment desk already shows condition, hours, book and resale value, work-order bindings and an auction-dependency check, and `sell_machine` settles an engine quote with commission and transport, but the guided sale is a bare machine picker with no condition-scaled quote block, no channel comparison, no finish-or-reassign path, and a receipt that truncates before the gain or loss.
 
 ## What the prompt asks for
 
 - Condition made tangible: a meter, hours and a resale estimate that move together.
-- Book value versus resale value versus cash in hand, including the gain or loss.
-- Machines bound to work orders: a machine in use cannot be listed, with a clear way out.
-- Depreciation and repair economics taught: repairs only pay if resale rises more.
-- An honest sale: the quote comes from the engine, never from a number the player types.
-- A Machinery-shed card with condition badges, a Sell action, suggestion cards and inbox results.
-- A machine card (silhouette, name, year, hours, condition bar with label, book, resale, status chip).
-- A machine detail with Overview / Work orders / Valuation / History tabs.
-- A sell sheet: quote, channel, fees, net cash, book value, gain/loss with sign, confirm.
-- A binding warning: "Selling now cancels the job" with Finish / Reassign / Sell anyway.
-- A gain/loss receipt: "Sold tractor #12 for $18,400 (book $21,000): loss $2,600".
-- Repair preview: cost versus resale gain, and the reverse warning when a sale realizes a loss.
+- Book value, resale value and cash in hand shown together, with the gain or loss.
+- Machines bound to work orders: a machine in use cannot be listed without a clear way out.
+- Repair economics taught: spending on repairs pays only if the resale rises more.
+- An honest quote from the engine, never a number the player types.
+- A machine card, a valuation tab and a sell sheet with quote, channel, fees, net, book and gain/loss.
+- A binding warning with `Finish the job`, `Reassign` and `Sell anyway` (with the penalty).
+- A receipt that states the gain or loss and the net-worth change.
+- Accessible condition (bar plus word plus percentage), signed gain/loss with a word, tabular money and units.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Condition meter with label | yes | yes | no | `MetricGauge` on machine rows and dossier (`equipment-desk.tsx:263-271`, `768-774`); no word band beside the % |
-| Hours, resale, book shown | yes | yes | no | Dossier entries (`equipment-desk.tsx:506-553`, `775-806`) from `machineDossier` (`machine-dossier.ts:210-257`) |
-| Book versus resale versus cash with gain/loss | no | no | no | Both values shown, but no gain/loss line and no net cash preview |
-| Work-order binding blocks the sale | yes | yes | n/a | `MACHINE_IN_USE` returned with no `enablingTool` (`machinery.ts:1523-1528`) |
-| Binding warning with a way out | partial | partial | no | Auction check lists dependent orders and fields (`equipment-desk.tsx:1281-1322`, `machine-dossier.ts:639-696`); no Finish/Reassign buttons |
-| Repair cost versus resale gain | no | no | no | Repair quote lists parts, labour, total and downtime only (`equipment-desk.tsx:554-570`, `1041-1049`) |
-| Shop comparison | partial | partial | no | Vendor quote table (`equipment-desk.tsx:1193-1261`, `machine-dossier.ts:363-395`) |
-| Sell sheet preview | no | no | no | Sell is a generic dialog (`action-catalog.ts:527-535`); preview from engine details (`action-dialog.tsx:249-381`) |
-| Gain/loss receipt | no | no | no | Data carries `gainCents`/`lossCents` (`machinery.ts:1592-1607`); `OutcomeBanner` shows headline and code only (`outcome-banner.tsx:207-237`) |
-| Machine card with status chip | partial | partial | no | Rows carry Down and Repair badges (`equipment-desk.tsx:256-262`); no idle/in-use chip |
-| Valuation and work-order tabs | partial | partial | no | One long dossier column (`equipment-desk.tsx:758-1264`); no tabs |
+| Machine card with condition, hours, book, resale, status | yes | partial | partial | Dossier entries include resale and book (`equipment-desk.tsx:673-720`); rows show condition, down and repair badges (`:239-280`); the AI side is only a grouped decision trace (`decision-trace.ts:55-60`) |
+| Condition as bar + word + percentage | partial | partial | no | Condition is a numeric metric with a tone (`equipment-desk.tsx:118-120`, `:271-278`, `:1202-1207`); no word such as `good` and no bar |
+| Sell sheet with quote, channel, fees, net, book, gain/loss | partial | partial | partial | `sell_machine` returns every line (`machinery.ts:1605-1620`), but only after Review; the form summary has no case for it (`action-summary.ts:449-488`) and no sell sheet component exists |
+| Channel comparison (direct vs auction) | partial | partial | no | Two separate catalog verbs (`action-catalog.ts:767-773`, `:1221-1227`); no side-by-side net estimate, and the auction reserve field is in the form (`action-fields.ts:890-893`) |
+| In-use binding with finish/reassign | partial | partial | no | `Auction check` lists dependent orders and fields (`equipment-desk.tsx:1805-1846`, `machine-dossier.ts:691-748`); `sell_machine` refuses with `MACHINE_IN_USE` and `enablingTool: cancel_work_order` (`machinery.ts:1514-1528`) - no finish or reassign verb |
+| Repair preview cost versus resale gain | partial | partial | no | Repair quote rows show parts, labour, total and downtime (`equipment-desk.tsx:721-737`); no resale gain or pay-off warning |
+| Receipt states gain/loss and net worth | partial | partial | partial | The receipt keeps only four cents rows (`action-dialog.tsx:905-910`), so book value and gain/loss are cut; no NAV line is returned by `sell_machine` (`machinery.ts:1605-1620`) |
+| Machine picker by name, year, hours, condition | partial | partial | no | Options are `name (machineId)` (`entity-options.ts:454-458`); hours and condition are not in the option |
+| Auction listing view with reserve and hammer estimate | partial | partial | partial | The `Auctions` slice has reserve, book, gross estimate and reserve-met (`observe-views.ts:1479-1515`, `market-desk.tsx:1039-1043`); its `settle_machine_auction` verb has no catalog action to open |
+| Failed sale leaves the shed unchanged and explains | yes | yes | partial | Every refusal returns the original state with a code and enabling tool (`machinery.ts:1490-1528`) |
+| In-use badge and booking board | yes | partial | no | `MachineRow` badges (`equipment-desk.tsx:239-280`) and the booking board with days left (`:1669-1715`) |
 
-Legend: yes = the mode supports it today; partial = a raw readout or one leg exists; no = nothing renders it. Guided Farm = `/game`, Manual = `/play`, AI cockpit = `/ai`.
+Legend: yes = the surface exists and is named; partial = the capability exists only as a generic tool form, receipt row or flat fact; no = nothing in the dashboard.
 
 ## Gaps
 
-- No sell sheet: `sell_machine` returns `proceedsCents`, `grossCents`, `commissionCents`, `transportCents`, `bookValueCents`, `fullConditionValueCents`, `conditionAppliedCents`, `ageYears`, `gainCents` and `lossCents` (`machinery.ts:1592-1607`), but the dialog shows only the outcome headline and code; the details expander in the journal prints raw keys (`journal-panel.tsx:203-225`).
-- The binding block is a dead end: `MACHINE_IN_USE` carries only `machineId` (`machinery.ts:1523-1528`), so `OutcomeBanner` offers no enabling action (`outcome-banner.tsx:91-98`, `221-231`), and the auction check warning has no `Finish the job` or `Reassign` control (`equipment-desk.tsx:1296-1300`).
-- Condition is not scaled visibly: the dossier shows resale and book side by side (`equipment-desk.tsx:542-553`) without the condition factor that produced the resale, so the player cannot see "condition costs you $X".
-- Repair economics are absent: the repair quote has cost and downtime (`equipment-desk.tsx:554-570`) but no condition gain, no resale before/after and no recommendation; `machinePlan` only warns "Condition is already high" (`machine-plan.ts:91-98`).
-- Thresholds disagree between surfaces: the gauge turns amber below 70 and red below 40 (`equipment-desk.tsx:112-114`), while the care plan warns below 60 and calls it critical below 30 (`machine-plan.ts:56-62`, `79-81`), so one screen says fair while another says critical.
-- The asset-sale slice is not readable: `assetSales.machines` publishes `quoteCents` and `bookCents` per machine (`observe-views.ts:1443-1455`), but the Market desk renders it as an engine slice count (`market-desk.tsx:729`, `market-depth.tsx:594-611`).
-- No net-worth linkage: the sale's effect is only a cash change; the machinery bucket in the NAV panel is a merged label list with no per-machine detail (`finance-desk.tsx:773-811`, `finance-plan.ts:441-477`).
+- No sell sheet. `Sell equipment` opens the generic action dialog with one machine picker (`action-fields.ts:697-699`); the quote, fees, book and gain/loss appear only after Review, and the live summary never shows them (`action-summary.ts:449-488`).
+- The receipt truncates the story. `moneyLines` keeps the first four cents keys (`action-dialog.tsx:905-910`), so `bookValueCents`, `gainCents` and `lossCents` from `machinery.ts:1605-1620` are dropped exactly when they matter.
+- No net-worth statement on the receipt, and `sell_machine` does not return a NAV delta (`machinery.ts:1605-1620`), so the prompt's "net-worth change is stated" cannot be met yet.
+- No channel comparison. Direct sale and auction listing are different verbs with different fields; nothing shows both net estimates side by side.
+- The binding path is a refusal, not a resolution: `MACHINE_IN_USE` names the orders and points at `cancel_work_order` (`machinery.ts:1514-1528`); there is no `Finish the job` or `Reassign to` picker, even though the booking board and machine list are already in context (`equipment-desk.tsx:1669-1715`).
+- Repair economics are half-shown: the repair quote has cost and downtime (`:721-737`) but no post-repair resale, so `Repairing would raise resale by more than it costs` cannot be said.
+- Condition has no word, only a percentage and a tone colour (`:118-120`); the accessible name standard wants `good, 72%`.
+- The machine picker exposes the raw `machineId` (`entity-options.ts:454-458`).
+- The auction slice can dead-end: it offers `settle_machine_auction` (`observe-views.ts:1514`), but `openTool` only finds catalog actions (`market-desk.tsx:693-702`) and no `settle_machine_auction` action exists (`action-catalog.ts`, none).
 
 ## Proposed UX
 
-- **Machine card** in the Fleet list: name, id, year if derived, hours, condition bar with `72% - good`, book value, resale estimate and a status chip `Idle` / `In use` / `In repair`; clicking opens the machine sheet.
-- **Machine sheet with tabs**: `Overview` (condition, hours, fuel, service), `Work orders` (bound jobs with days left), `Valuation` (book, full-condition value, condition-scaled resale, the condition factor, last repair) and `History` (repairs, quotes, sales).
-- **Sell sheet** as the primary action: quote, channel (direct/auction), commission, transport, net cash, book value and a signed `Gain $1,400` / `Loss $2,600` line; a `Confirm sale` button and a `Compare channels` table.
-- **Binding warning** replacing the bare refusal: "This combine is on work order #231 (harvest field 7, 2 days left). Selling now cancels the job." with `Finish the job`, `Reassign` and `Sell anyway (penalty $X)` - the first two only when the engine can support them.
-- **Repair compare table** in the Valuation tab: option, cost, condition before/after, resale before/after, net gain or loss, and a recommendation chip (`Worth it`, `Not worth it`); the confirm shows both numbers before cash is spent.
-- **Gain/loss receipt** after the sale: "Sold tractor #12 for $18,400 (book $21,000): loss $2,600", with the machinery bucket and cash both updated and linked.
-- **Primary flow**: Office -> Equipment -> machine -> Valuation -> Sell -> sell sheet -> (bound? warning with path) -> confirm -> receipt -> NAV.
+- **Machine header** in the Equipment desk: silhouette, name, year, hours, a condition bar with the word and percentage (`good · 72%`), a status chip (idle, in use, in repair), and three money facts - book value, resale at this condition and `If sold today: +$1,200 / -$2,600`.
+- **Sell sheet** opened by `Sell this machine`: a channel radio group (`Direct sale` / `Auction`) with each channel's net estimate, then one read-only block - condition-scaled quote, commission, transport, net cash, book value and the signed gain or loss. A repair preview sits beside it: `Repair $1,800 -> resale +$2,400 (net +$600)` or the reverse warning.
+- **Binding warning** when the machine is on a work order: `This combine is on work order #231 (harvest field 7, 2 days left). Selling now cancels the job.` with `Finish the job`, `Reassign` (a picker of eligible machines with days left) and `Sell anyway` showing the penalty.
+- **Auction channel**: a reserve field with the hammer band and `At this reserve, roughly 1 in 5 listings go unsold`, the listing fee and the relist fee; after listing, a listing card with status, reserve-met state and a `Settle` verb.
+- **Receipt** inside the dialog: machine, channel, quote, fees, net cash, book value, the gain or loss with its sign and word, and `Net worth $X -> $Y`; then `Sell another` and `Done`.
+- **Machine picker** shows name, year, hours, condition and status; never the raw id.
+- **Empty state**: `No machines yet. Visit the dealership.`
+- Primary flow: shed -> machine -> sell sheet -> channel -> resolve binding -> review -> confirm -> receipt -> NAV update.
 
 ## Data and server needs
 
-- Add `ageYears`, `conditionAppliedCents` and `fullConditionValueCents` to `MachineView` so the Valuation tab is engine-derived (`protocol.ts:1018-1053`, `machinery.ts:1937-2016`).
-- Include `enablingTool` and the blocking work-order ids in `MACHINE_IN_USE` data (`machinery.ts:1523-1528`), and map those orders into the machine's work-order section.
-- Publish the sale quote for each machine in the client context (the asset-sales slice already computes it, `observe-views.ts:1443-1455`) as a typed `desks.sales.assetSales.machines` with `quoteCents`, `bookCents`, `netCents` and `gainCents`.
-- Expose the repair quote's condition gain and resulting resale, not just cost, from `dealerRepairQuoteCents` and the machinery valuation helpers (`machinery.ts:1979-2016`).
-- Project the machinery NAV bucket per machine (id, book, resale) so the NAV panel can expand it (`finance-plan.ts:441-477`).
+- `sell_machine` already returns `grossCents`, `commissionCents`, `transportCents`, `proceedsCents`, `bookValueCents`, `fullConditionValueCents`, `conditionAppliedCents`, `ageYears`, `gainCents` and `lossCents` (`machinery.ts:1605-1620`); add `navDeltaCents` or a before/after NAV pair so the receipt can state the net-worth change.
+- The auction listing result already carries `dealerQuote` (`machinery-auction.ts:118-123`); publish the hammer band and reserve odds as a typed slice so the reserve field is guided.
+- Add catalog actions for `settle_machine_auction` and `relist_machine_auction` (`machinery-auction.ts:131`, `:359`), or drop the enabling button from the slice.
+- A `reassign` path needs the eligible-machine list and work-order days left, both already in `TurnContext` (`context.workOrders`, `context.machines`).
+- Keep price-like caller args ignored and echoed (`machinery.ts:1494-1497`); the UI shows only engine values.
 
 ## Accessibility
 
-- Condition is a bar plus a word plus a percentage, never colour alone; the status chip is a word.
-- Gain and loss show a sign and a word (`Gain`, `Loss`), not only green/red.
-- Money is tabular with currency; hours, acres and engine hours carry units.
-- Keyboard path: Equipment -> machine row -> tab -> Sell -> confirm; focus returns to the machine row after the receipt.
-- Reduced motion removes the shed-door and gauge transitions; the final numbers render immediately.
+- Keyboard path: shed list -> machine tabs -> Valuation -> Sell this machine -> channel group -> binding buttons -> Confirm -> receipt; Escape closes with a discard guard and returns focus to the machine card.
+- The condition bar's accessible name is the word plus percentage (`good, 72%`); gain or loss is announced with its sign and word, not only colour.
+- At 360 px the sell sheet stacks quote, fees, net and gain/loss above a sticky footer; the machine tabs become a scrollable row with no page overflow; every button is at least 44 px.
+- Money is tabular; hours and acres carry units.
+- Reduced motion removes the shed-door animation and the receipt rise.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student owns a machine, can read its condition and knows machines do field work.
-- **Likely misconception:** a machine is worth its book value, and it can be sold whenever; resale is condition-scaled and a machine in use is bound to its job.
+- **Prerequisites:** the student owns a machine, can read its condition, and knows machines do field work.
+- **Likely misconception:** a machine is worth its book value. Resale is condition-scaled, and a machine in use cannot simply be sold.
 - **First success:** inspect an idle machine, read the sell sheet with book versus resale, and complete a direct sale with the gain or loss journaled.
 - **Teaching order:** machine card -> condition and hours -> book versus resale -> sell sheet -> work-order binding -> repair economics.
 - **Safe practice:** one machine and a simple direct sale with gain/loss shown; the sell sheet previews everything before confirm.
 
 ## Usability risks
 
-- **Selling a machine that is in use** - prevention: the `In use` chip and the binding warning name the work order and days left; recovery: Finish, Reassign or Sell anyway with the penalty.
-- **Expecting book value as cash** - prevention: the sell sheet shows book, resale, fees and net together; recovery: the receipt explains the difference line by line.
-- **Repairing without checking the payoff** - prevention: the repair table shows cost against resale gain and marks `Not worth it`; recovery: the reverse warning appears on the sale sheet too.
-- **Leaving harvest without a working combine** - prevention: the capability warning before sale (`machine-dossier.ts:617-631`); recovery: `Sell anyway` and `Keep` both offered.
+- **Selling a machine that is in use** - prevention: the `in use` badge and the binding warning with the work order and days left; recovery: Finish, Reassign or Sell anyway with the penalty.
+- **Expecting book value as cash** - prevention: the sell sheet shows book, resale, fees and net together; recovery: the receipt explains the difference.
+- **Repairing without checking the pay-off** - prevention: the repair preview shows cost versus resale gain; recovery: the reverse case is warned in words.
+- **Leaving harvest without a working combine** - prevention: the dependency warning before sale; recovery: `Sell anyway` and `Keep` are both offered.
+- **Trust risk - resale read as cash** - prevention: quote, fees and net together, with an estimate tag until settled; recovery: the receipt reconciles the quote to the net paid.
+- **Trust risk - the gain/loss line read as cash** - prevention: label it as an accounting line beside net cash; recovery: the NAV line separates the machinery bucket from cash.
 
 ## Emotional experience and pacing
 
 - **Before:** pride in the shed and curiosity about what a machine is worth.
 - **During:** analytical haggling with yourself - repair, keep or sell.
 - **After:** satisfaction if the sale beat book value; a clean lesson if it realized a loss.
-- **Peak and ending:** the sell-sheet quote is the peak; the gain/loss receipt and NAV update are the ending. Remove regret: every number was visible before confirm.
+- **Peak and ending:** the sell-sheet quote is the peak; the gain/loss receipt and net-worth update are the ending. Remove regret: every number was visible before Confirm.
 
 ## Juice and feedback moments
 
-- **Condition bar** (level 1): bar, word and percentage move together after a repair; reduced motion: instant update; sound: none.
+- **Condition bar** (level 1): the bar, word and percentage move together after a repair; reduced motion: instant update; sound: none.
 - **Sell-sheet quote** (level 1): the engine quote appears with book value and gain/loss beside it; reduced motion: same; sound: none.
-- **Sale confirm** (level 3): cash posts, the machine leaves the shed and the NAV bucket shifts; reduced motion: static receipt; sound: an engine fading, opt-in.
-- **Binding warning** (level 1): the work-order row highlights with the days left; reduced motion: same; sound: none.
+- **Sale confirm** (level 3, milestone): cash posts, the machine leaves the shed and the net-worth bucket shifts; reduced motion: static receipt; sound: an engine fading, opt-in.
+- **Binding warning** (level 1): the work-order card highlights with the days left; reduced motion: same; sound: none.
 
 ## Open questions
 
-- Do students weigh repair cost against resale gain before repairing, or do they repair on principle?
-- Is the work-order binding better learned by a blocked sale or by a penalty sale?
-- Does a signed gain/loss line make depreciation intuitive, or does it read as a random number?
+- Do students weigh repair cost against resale gain before repairing?
+- Is the work-order binding better learned by a blocked sale or a penalty sale?
+- Does the gain/loss line make depreciation intuitive?
 
 ## Acceptance criteria
 
 - [ ] A student can inspect a machine, see its resale value and sell it without JSON.
+- [ ] A student can complete the core task without reading a raw tool name.
+- [ ] Every expensive or irreversible action has a preview and a confirmation.
+- [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] Condition visibly changes the resale quote.
-- [ ] The sell sheet shows book, resale, fees, net and gain/loss before confirmation.
+- [ ] The sell sheet shows book value, resale, fees, net and gain/loss before confirmation.
 - [ ] A machine in use is blocked with a clear path to free it, or an explicit penalty if sold anyway.
 - [ ] Cash and net worth both reflect the sale, and the journal shows the gain/loss.
 - [ ] Repair previews show cost versus resale gain.
 - [ ] A failed sale leaves the shed unchanged and explains why.
+- [ ] The quote, fees, book value, net and gain or loss are read-only and shown together before Confirm.
+- [ ] The condition is a word plus percentage plus bar, and it visibly scales the resale quote.
+- [ ] The sale ends on an in-dialog receipt that reconciles the quote to net cash and states the gain or loss and the net-worth change.
+- [ ] A test names the binding rule: a machine on an active work order cannot be sold without finishing, reassigning or acknowledging the penalty.
 
 ## Core dependencies (out of scope)
 
-- Condition, hours, book value and resale formulas are engine values (`machinery.ts:1979-2016`); the UI displays them.
-- Work-order binding and machine state come from the machinery/work-order system (`machinery.ts:1523-1528`).
+- Condition, hours, book value and resale formulas are engine values (`machinery.ts:1992-2020`); the UI displays them.
+- Work-order binding and machine state come from the machinery/work-order system (`machinery.ts:1514-1528`).
 - Gain/loss accounting and the machinery NAV bucket come from the finance/scoring engines.
-- Auction versus direct channel pricing depends on the market engine (`machinery-auction.ts:30-140`).
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: in-progress.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
-- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - No sell sheet: `sell_machine` returns `proceedsCents`, `grossCents`, `commissionCents`, `transportCents`, `bookValueCents`, `fullConditionValueCents`, `conditionAppliedCents`, `ageYears`, `gainCents` and `lossCents` (`machinery.ts:1592-1607`), but the dialog shows only the outcome headline and code; the details expander in the journal prints raw keys (`journal-panel.tsx:203-225`).
-  - The binding block is a dead end: `MACHINE_IN_USE` carries only `machineId` (`machinery.ts:1523-1528`), so `OutcomeBanner` offers no enabling action (`outcome-banner.tsx:91-98`, `221-231`), and the auction check warning has no `Finish the job` or `Reassign` control (`equipment-desk.tsx:1296-1300`).
-  - Condition is not scaled visibly: the dossier shows resale and book side by side (`equipment-desk.tsx:542-553`) without the condition factor that produced the resale, so the player cannot see "condition costs you $X".
-  - Repair economics are absent: the repair quote has cost and downtime (`equipment-desk.tsx:554-570`) but no condition gain, no resale before/after and no recommendation; `machinePlan` only warns "Condition is already high" (`machine-plan.ts:91-98`).
-  - Thresholds disagree between surfaces: the gauge turns amber below 70 and red below 40 (`equipment-desk.tsx:112-114`), while the care plan warns below 60 and calls it critical below 30 (`machine-plan.ts:56-62`, `79-81`), so one screen says fair while another says critical.
-  - The asset-sale slice is not readable: `assetSales.machines` publishes `quoteCents` and `bookCents` per machine (`observe-views.ts:1443-1455`), but the Market desk renders it as an engine slice count (`market-desk.tsx:729`, `market-depth.tsx:594-611`).
-  - No net-worth linkage: the sale's effect is only a cash change; the machinery bucket in the NAV panel is a merged label list with no per-machine detail (`finance-desk.tsx:773-811`, `finance-plan.ts:441-477`).
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.
+- Auction versus direct channel pricing depends on the market engine (`machinery-auction.ts:27-130`).

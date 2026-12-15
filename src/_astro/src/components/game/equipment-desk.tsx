@@ -119,6 +119,13 @@ function conditionTone(value: number): 'success' | 'warning' | 'danger' {
   return value < 40 ? 'danger' : value < 70 ? 'warning' : 'success';
 }
 
+export type ColdWatchBand = 'cold' | 'watch' | 'warm';
+
+export function coldWatchBand(riskPct: number): ColdWatchBand {
+  if (!Number.isFinite(riskPct) || riskPct <= 0) return 'warm';
+  return riskPct >= 25 ? 'cold' : 'watch';
+}
+
 function planValue(plan: AutomationPlan, label: string): string | undefined {
   return plan.lines.find((line) => line.label === label)?.value;
 }
@@ -360,6 +367,44 @@ export function EquipmentDesk({ context, actions, onOpenAction }: DeskProps) {
   ).length;
   const automations = automationChoices(context.records);
   const infrastructureRecord = asRecord(context.desks?.infrastructure);
+  const infrastructureMachines = Array.isArray(
+    infrastructureRecord['machines'],
+  )
+    ? infrastructureRecord['machines'].map(asRecord)
+    : [];
+  const winterDieselMachineIds = new Set(
+    context.records
+      .filter((record) => record.fields?.['winterDiesel'] === true)
+      .map((record) => record.id),
+  );
+  const coldWatchMachines = infrastructureMachines.flatMap((machine) => {
+    const machineId =
+      typeof machine['machineId'] === 'string'
+        ? machine['machineId']
+        : undefined;
+    const riskPct =
+      typeof machine['coldStartRiskPct'] === 'number'
+        ? machine['coldStartRiskPct']
+        : undefined;
+    if (machineId === undefined || riskPct === undefined || riskPct <= 0) {
+      return [];
+    }
+    return [
+      {
+        machineId,
+        riskPct,
+        band: coldWatchBand(riskPct),
+        freezing: machine['freezing'] === true,
+        laidUp: machine['laidUp'] === true,
+        winterDiesel: winterDieselMachineIds.has(machineId),
+      },
+    ];
+  });
+  const freezingWatch =
+    coldWatchMachines.some((machine) => machine.freezing) || freezeRisk;
+  const layUpAction = actions.find(
+    (action) => action.toolName === 'lay_up_machine',
+  );
   const automationSlice = automationStatusSlice(
     infrastructureRecord['automation'],
   );
@@ -1077,6 +1122,154 @@ export function EquipmentDesk({ context, actions, onOpenAction }: DeskProps) {
           </span>
         </div>
       )}
+
+      <Card size="sm">
+        <CardHeader>
+          <CardTitle>Cold watch</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            {freezingWatch ? (
+              <Badge variant="secondary">Freezing</Badge>
+            ) : (
+              <Badge variant="outline">Not freezing</Badge>
+            )}
+            <span className={MUTED}>
+              Cold-start risk is the engine&apos;s published figure; its alert
+              fires at 25% or more.
+            </span>
+            {winterMinC === undefined ? null : (
+              <span className="tabular-nums">
+                Tonight&apos;s low {winterMinC} °C
+              </span>
+            )}
+          </div>
+          {coldWatchMachines.length === 0 ? (
+            <p className={MUTED}>
+              No machines at risk tonight. The cold watch still shows the low
+              when the engine publishes it.
+            </p>
+          ) : (
+            <ul className="space-y-1.5">
+              {coldWatchMachines.map((machine) => {
+                const refuelKey = refuelAction?.propertyKeys.find((entry) =>
+                  /^machine(_id|Id)?$/i.test(entry),
+                );
+                const layUpKey = layUpAction?.propertyKeys.find((entry) =>
+                  /^machine(_id|Id)?$/i.test(entry),
+                );
+                const bandLabel =
+                  machine.band === 'cold'
+                    ? 'Cold'
+                    : machine.band === 'watch'
+                      ? 'Watch'
+                      : 'Warm';
+                return (
+                  <li
+                    key={machine.machineId}
+                    className="space-y-1 rounded border px-2 py-1.5"
+                  >
+                    <div className="flex flex-wrap items-baseline gap-2">
+                      <span className="font-mono">{machine.machineId}</span>
+                      <Badge
+                        variant={
+                          machine.band === 'cold'
+                            ? 'destructive'
+                            : machine.band === 'watch'
+                              ? 'secondary'
+                              : 'outline'
+                        }
+                      >
+                        {bandLabel}
+                      </Badge>
+                      <span className="tabular-nums">
+                        {Math.round(machine.riskPct)}%
+                      </span>
+                      {machine.freezing ? (
+                        <Badge variant="outline">Freezing</Badge>
+                      ) : null}
+                      {machine.laidUp ? (
+                        <Badge variant="secondary">Laid up</Badge>
+                      ) : null}
+                      {machine.winterDiesel ? (
+                        <Badge variant="outline">Winter diesel</Badge>
+                      ) : (
+                        <span className={`text-[10px] ${MUTED}`}>
+                          Winter diesel not published
+                        </span>
+                      )}
+                      <span className="ml-auto flex gap-1.5">
+                        {refuelAction === undefined ? null : (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={!refuelAction.available}
+                            title={
+                              refuelAction.reason ?? refuelAction.description
+                            }
+                            onClick={() =>
+                              onOpenAction(
+                                refuelAction.id,
+                                refuelKey === undefined
+                                  ? {}
+                                  : { [refuelKey]: machine.machineId },
+                              )
+                            }
+                          >
+                            Refuel
+                          </Button>
+                        )}
+                        {layUpAction === undefined || machine.laidUp ? null : (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={!layUpAction.available}
+                            title={
+                              layUpAction.reason ?? layUpAction.description
+                            }
+                            onClick={() =>
+                              onOpenAction(
+                                layUpAction.id,
+                                layUpKey === undefined
+                                  ? {}
+                                  : { [layUpKey]: machine.machineId },
+                              )
+                            }
+                          >
+                            Lay up
+                          </Button>
+                        )}
+                      </span>
+                    </div>
+                    <MetricGauge
+                      label={`Engine cold-start risk ${machine.machineId}`}
+                      value={Math.round(machine.riskPct)}
+                      tone={
+                        machine.band === 'cold'
+                          ? 'danger'
+                          : machine.band === 'watch'
+                            ? 'warning'
+                            : 'success'
+                      }
+                    />
+                    <p className={`text-[10px] ${MUTED}`}>
+                      {machine.band === 'cold'
+                        ? "At or above the engine's 25% alert threshold; a cold start may fail."
+                        : machine.band === 'watch'
+                          ? "Below the engine's 25% alert threshold, but above zero."
+                          : 'Warm: the engine publishes no cold-start risk.'}
+                    </p>
+                    <ul className={`space-y-0.5 text-[10px] ${MUTED}`}>
+                      <li>Wear explanation: not published.</li>
+                      <li>Breakdown receipt: not published.</li>
+                    </ul>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
 
       <div className="grid gap-3 lg:grid-cols-2">
         <Card size="sm">

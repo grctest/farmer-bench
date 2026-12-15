@@ -42,6 +42,8 @@ You want the new year to feel like a season opening, not a save file wiping. The
 | Pay obligation | Finance desk | Amount | Reduces the payable once; interest stops on the paid part |
 | Renew or renegotiate | Buyer card | Contract | Updates terms from standing; no reset of the history |
 | Review advisory | Field card | Projection | Shows the labelled projection without changing state |
+| Filter briefing | New Year briefing | Section picker, source year, carried / advisory | Narrows the list without hiding a carried hold or payable |
+| Pay toward a payable | Payable wall | Payable picker, amount in dollars bounded to the outstanding principal and defaulted to the full balance | Shows the interest saved and the remainder before confirm; posts once |
 
 ## Screens and panels
 
@@ -63,6 +65,8 @@ You want the new year to feel like a season opening, not a save file wiping. The
 - **Prior-year notices:** a notice from last year is archived, not shown as a current deadline.
 - **Duplicate postings:** "This obligation was already charged at the boundary. Paying again would only reduce principal."
 - **Unavailable numbers:** a legacy with no published value shows "not reported this year" rather than a number.
+- **The deal before you commit:** the rip, prune, treat, pay or renew dialog shows the carried value today, the cost now, the expected reduction and the part that will still carry - line for line against the briefing row that sent you there.
+- **Receipt in the dialog:** the year-end card and the New Year briefing share one itemized ledger; after a fix is paid, the row shows what was removed, what remains and the year stamp, and the briefing repeats the same numbers.
 
 ## Progression and unlocks
 
@@ -94,6 +98,8 @@ You want the new year to feel like a season opening, not a save file wiping. The
 - Numbers carry units and their basis; NAV buckets are listed, not implied.
 - Reduced motion: the year transition is a static summary; no sweeping animation is required.
 - Plain words for "carryover", "seedbank", "compaction", "standing" and "payable" with first-use tooltips.
+- The briefing reads as headed sections at 360 px, one section at a time, and the NAV bucket table never scrolls sideways.
+- A carryover row's accessible name is its visible sentence ("Carried from year 2: weed seedbank - projection"), and axe reports no serious or critical violations on the briefing and the payable wall.
 
 ## Player mental model and learnability
 
@@ -109,6 +115,8 @@ You want the new year to feel like a season opening, not a save file wiping. The
 - **A projection is read as a debt** - prevention: a distinct projection chip and "does not change your farm" copy; recovery: the field record separates persisted and advisory values.
 - **Carried items are buried in a long briefing** - prevention: sections ranked by money and deadline with a one-line summary at the top; recovery: the Records carryover filter.
 - **Trust risk: NAV changes at rollover with no explanation** - prevention: the year-end and opening NAV show the same buckets and a delta line; recovery: each delta links to its record.
+- **A fixed item still shows as carried** - prevention: the row state comes from the same year-stamped record the engine reads, never a local cleared flag; recovery: reopening the briefing shows the resolved row with its receipt.
+- **A partial payment is read as settled** - prevention: the payable row keeps the remaining principal and interest marker after a part payment; recovery: the finance desk shows the posting and the balance.
 
 ## Emotional experience and pacing
 
@@ -140,6 +148,11 @@ You want the new year to feel like a season opening, not a save file wiping. The
 - [ ] The closing and opening NAV reconcile on one basis.
 - [ ] A carried obligation posts once, with no duplicate charge.
 - [ ] A carried hold or quarantine still refuses a sale in the new year.
+- [ ] The briefing filters by section, source year and carried versus advisory without hiding a hold or a payable.
+- [ ] A payment amount is bounded to the outstanding principal, defaults to the full balance and shows the interest saved before confirm.
+- [ ] Every pre-boundary fix dialog shows current value, cost, expected reduction and residual carry before confirm, and its receipt repeats them.
+- [ ] The New Year briefing has no horizontal overflow at 360 px and every row action is a 44 px target.
+- [ ] Axe reports no serious or critical violations on the briefing and the payable wall.
 
 ## Core dependencies (out of scope)
 

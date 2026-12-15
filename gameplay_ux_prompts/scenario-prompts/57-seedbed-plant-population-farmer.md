@@ -40,6 +40,7 @@ You are the person who gives the crop its start. The planter is your instrument:
 | Set tyre pressure | Planter setup > Tyres | kPa | Shows the compaction effect estimate |
 | Read replant advice | Emergence monitor > Replant | Field | Failed-stand verdict, remaining GDD, seed needed |
 | Terminate a crop | Field card > Terminate | Field, reason | Ends the stand so a replant can proceed |
+| Review the pass | Field card > Plant > Review | Field, crop, target population or seed units, depth, downforce, plate, meter, machine, operator | Reads back seeds/ac and expected plants/ac as separate lines, total seed and cost, establishment band, hours, and the saturation note; population is a stepper bounded by the guide's band in seeds/ac, depth in inches on a 0.25 step, downforce in psi presets, and field, machine and operator are pickers with their available/off-shift reasons |
 
 ## Screens and panels
 
@@ -58,6 +59,8 @@ You are the person who gives the crop its start. The planter is your instrument:
 - **Warnings:** field too wet, population out of band, plate or meter mismatch, cleanout not verified, frost risk after planting, crusting after rain.
 - **Honest gaps:** establishment is an estimate until the stand emerges; the monitor shows estimate versus actual.
 - **Never hide:** a trafficability override and its extra wear, or a queued order that has not run.
+- **Receipt in the dialog:** after the pass binds, the dialog keeps the stand receipt - seeds/ac and expected plants/ac, seed debited once, depth, downforce, machine and operator, and the saturation note - until dismissed, with "another field" as the next step; a queued pass's receipt says "queued for day X", never "planted".
+- **The deal before the commitment:** seed cost, establishment band, machine and operator hours and the trafficability override (if any) are all in the Review pane, so Confirm introduces no new number.
 
 ## Progression and unlocks
 
@@ -88,6 +91,8 @@ You are the person who gives the crop its start. The planter is your instrument:
 - The emergence chart has a text summary and a table toggle.
 - Reduced motion stops the emergence counter; final numbers appear at once.
 - 8th-grade copy; "population", "downforce", "WFPS", "GDD" and "crusting" are explained on first use.
+- At 360 px the setup sheet stacks one row per setting with its word and value, no horizontal scroll, and the steppers meet 44 px.
+- Axe serious/critical clean on the planting dialog; each setting row's accessible name includes its state word (ok, warning, mismatch), matching the visible row.
 
 ## Player mental model and learnability
 
@@ -103,6 +108,8 @@ You are the person who gives the crop its start. The planter is your instrument:
 - **A queued pass is read as planted** - prevention: the field card distinguishes queued, active and completed; recovery: the work-order row links to the queue.
 - **A plate/meter mismatch only warns** - prevention: the setup sheet marks the pass as blocked until matched in the guided flow; recovery: the plate chart and a one-tap swap.
 - **Field value is trusted before the stand exists** - prevention: NAV shows the queued order as an order, not a stand; recovery: the value card names its basis.
+- **A disabled Plant button with no visible reason** - prevention: a blocked pass (wet field, plate mismatch, unverified cleanout) writes the reason and the enabling action on the button; recovery: the button links straight to the fix (open the plate chart, mark cleanout).
+- **A missing emergence value read as zero** - prevention: before emergence the monitor shows "not emerged yet - estimate 28,000 plants/ac" with the estimate label; recovery: the estimate-versus-actual line appears as soon as the first count lands.
 
 ## Emotional experience and pacing
 
@@ -135,6 +142,11 @@ You are the person who gives the crop its start. The planter is your instrument:
 - [ ] Plate/meter mismatch and unverified cleanout are surfaced as warnings with an enabling action.
 - [ ] Replant advice shows the failed-stand verdict and remaining GDD before terminate.
 - [ ] The planting preview names the machine and operator, or states the pass will queue and when it can run.
+- [ ] The plant form uses pickers for field, machine and operator, and bounded steppers for population, depth and downforce with their units.
+- [ ] Seeds per acre and expected plants per acre appear together in the preview and in the stand receipt.
+- [ ] A blocked pass writes its reason on the Plant control, and the control offers the enabling action.
+- [ ] At 360 px the setup sheet has no horizontal overflow and every control meets 44 px.
+- [ ] The emergence monitor labels its band as an estimate until a count lands, and axe reports no serious or critical violation on the dialog.
 
 ## Core dependencies (out of scope)
 

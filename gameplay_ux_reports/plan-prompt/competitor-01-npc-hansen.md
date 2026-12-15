@@ -4,96 +4,107 @@
 
 ## Verdict
 
-Partially supported: the arena exists and the Neighbours desk already shows an unofficial relative-NAV table and a shared-capacity ledger, but Hansen's booked capacity is attributed to a single round-robin owner, the player's own share is never shown beside it, and the tight-week tip that is supposed to explain a contested week can never fire.
+Partially supported - the Neighbours desk already renders an unofficial relative-NAV table, shared-capacity drawers with the player's booked units and share, a declared NPC contractor-share breakdown with honest caveats, and tight-week tips, and the arena is seeded and deterministic, but the table has no operation-size or performance band, the slot "rotation holder" is not an attribution of booked units, the projected NPC contractor demand is never drawn, the neighbour rows spread private cash, and the Guided Farm has no "meet your neighbours" card.
 
 ## What the prompt asks for
 
-- Make Hansen a visible market force: a named neighbour with a published operating band and a relative NAV row, not a hidden multiplier.
-- Show where Hansen takes capacity - elevator slots and contractor crew-days - with the player's remaining share beside it.
-- Preserve fairness: the NPC is seeded and scripted, never reads the player's farm, and its pressure is bounded.
-- Keep neighbour reporting separate from the official leaderboard: context, not the player's scored board.
-- Give the player levers: book earlier, use another elevator, hire owned equipment, or choose another service week.
-- Guided Farm: a "Meet your neighbours" card and a tip when an elevator queue or contractor week is tight.
-- Manual: Market → Neighbours panel, Elevator screen with slot owners, Contractor Market with regional demand, More Tools competitor view.
-- AI cockpit: competitor rows in the observation, the model's response, and the resulting capacity line.
-- Failure is non-destructive: queue full, no arena, stale capacity and unavailable view each keep the player's cash and work orders intact.
+- Hansen as a visible, comprehensible market force: a named neighbour with a published operating band and a relative NAV row, not a hidden multiplier.
+- Where Hansen actually takes capacity - elevator slots and contractor crew-days - with the player's remaining share beside it.
+- Fairness: the NPC is seeded and scripted, never reads the player's live farm, and its pressure is bounded so the player can still act.
+- Reporting kept separate from the official leaderboard: neighbours are context, not competitors on the player's scored board.
+- Player levers: book earlier, use another elevator, hire owned equipment, or choose a different service week.
+- Guided Farm: a "Meet your neighbours" card on the farm map or market, and a tip when an elevator queue or contractor week is tight ("Hansen has booked part of this week").
+- Manual: Market -> Neighbours panel with the competitor table; Elevator screen with slot owners; Contractor Market with regional demand; a More Tools entry.
+- AI cockpit: competitor rows in the model's observation, the model's response (rebooking, alternate outlet) and the resulting capacity line.
+- A Neighbours table with name, one-line description, operation-size band, enterprises, published performance band and relative NAV; Hansen is a normal row, not a boss card.
+- Capacity detail as a stacked bar by owner (you, Hansen, other neighbours, unbooked) plus a table of the same numbers.
+- A relative NAV strip captioned "Unofficial neighbour view", with no rank mixing.
+- An empty state "No neighbours in this run" instead of fabricated rows, and an explanation popover: neighbours are seeded actors, never see the player's farm, and the published band is a range, not private numbers.
+- A tight-booking dialog that shows who holds capacity and what alternatives remain; no hidden reservation shown as available and then denied.
+- Determinism: the same seed reproduces the same neighbour behaviour in a replay.
+- Accessibility: bands as labelled ranges with a numeric tooltip, keyboard-navigable sortable tables, labelled stacked-bar segments, reduced motion removing bar transitions, and 360 px layouts with no horizontal overflow.
 
 ## Current UX support
 
-Legend: yes = a dedicated, legible path in that mode; partial = raw data or a generic form exists; no = nothing player-facing.
-
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Neighbours table: name, description, size band, enterprises, performance band | partial | partial | no | `competitorRows` reads only NAV, standing and band from record fields (`competitor-plan.ts:49-69`); the table prints `band ?? 'not reported'` and never shows crop ids (`neighbours-desk.tsx:437-466`) |
-| Relative NAV strip, clearly unofficial | yes | yes | no | `relativeNav` labels every row "unofficial neighbour estimate" (`competitor-plan.ts:71-116`) and the panel repeats the caption (`neighbours-desk.tsx:398-410`) |
-| Capacity attribution by owner | partial | partial | no | The capacity table shows one `Holder` per slot (`neighbours-desk.tsx:521-538`), but each slot's `bookedUnits` is the sum of every NPC while `ownerId` is assigned round-robin (`competitor-arena.ts:130-160`) |
-| Player's remaining share beside NPC bookings | no | no | no | `farmBookedUnits` exists on the slot (`advanced-systems-state.ts:174-189`) but no table column renders it (`neighbours-desk.tsx:493-545`) |
-| Stacked bar of booked units with a table equivalent | no | no | no | No bar component; `capacityDrawers` keeps only flat scalars (`competitor-plan.ts:145-176`) |
-| Tight-week tip naming Hansen | no | no | no | The tip requires `row.available <= 2` (`neighbours-desk.tsx:273-279`), and slot records never carry `available`, so the panel always says "No tight weeks" (`:596-610`) |
-| Contractor regional demand | no | partial | no | The contractor week list shows capacity and "next week with capacity" (`contractor-desk.tsx:440-470`), while `npcContractorCapacityPct` is published (`observe-views.ts:5019-5021`) and never read |
-| Elevator slot owners in the queue | partial | partial | no | `BuyerBoard` shows queue days and free units per slot but not `ownerId` or `farmBookedUnits` (`market-depth.tsx:337-360`) |
-| Alternative week or outlet from a refusal | no | partial | no | `SLOT_FULL` returns `nextAvailableDay`, `npcBookedBu` and `farmBookedBu` (`logistics.ts:1388-1401`), shown only as raw detail rows (`journal-panel.tsx:231-244`); contractor booking has a real week picker (`contractor-booking-wizard.tsx:200-230`) |
-| Explanation that neighbours are seeded actors | no | no | no | The fairness comment lives in `competitor-arena.ts:1-7`; no popover or copy repeats it |
-| Sort and filter competitors | partial | partial | no | The relationship board has a search (`neighbours-desk.tsx:310-320`) but table headers are not sortable |
-| Empty state when no arena exists | yes | yes | no | "No neighbours in this run." (`neighbours-desk.tsx:402-404`) and "No elevator, contractor or broker capacity records." (`:479-483`) |
-| Determinism note (same seed, same neighbours) | no | no | no | Not stated in any screen |
-| AI rows, response and capacity line | no | no | partial | Timeline is filtered log text (`AIScreen.tsx:170-208`); trace shows tool names only (`decision-trace-panel.tsx:98-130`) |
+| Neighbours table with name, kind, standing, band, relative NAV | partial | partial | no | table `neighbours-desk.tsx:406-482`; rows built `competitor-plan.ts:55-74`; `NpcCompetitorState` has no band (`advanced-systems-state.ts:158-171`) |
+| Relative NAV strip captioned unofficial | no | yes | no | panel and caption `neighbours-desk.tsx:406-409`; delta and ratio `competitor-plan.ts:107-120`; `UNOFFICIAL_NAV_NOTE` `:76-77` |
+| One-line description and enterprises | no | partial | no | `kind` shown, crops and description absent from the table (`neighbours-desk.tsx:416-475`) |
+| Capacity detail by owner with player share | partial | partial | no | capacity table `neighbours-desk.tsx:487-575`; `capacityDrawers` `competitor-plan.ts:150-201`; `playerSharePct` `:176-181` |
+| Stacked bar of You / Hansen / Others / Unbooked | no | no | no | only text tables; no bar component in the desk |
+| Real attribution of booked units to an owner | no | no | no | slot `ownerId` is a round-robin holder (`competitor-arena.ts:140-147`); caveat text `neighbours-desk.tsx:621-623` |
+| NPC contractor demand shown | no | no | no | `npcContractorCapacityPct` projected `observe-views.ts:5834` and typed `protocol.ts:1565`, never rendered in `_astro` |
+| Tight-week tip with owner and alternatives | partial | partial | no | tight rows keyed on `available <= 2` (`neighbours-desk.tsx:274-280`, `:677-699`); no Guided tip; `suggestions.ts` has no neighbour entry |
+| Booking refusal names the full week and next alternative | partial | partial | no | destination board full badge `destination-board.tsx:38-43`, `:96-124`; contractor "next week with capacity" `contractor-desk.tsx:503-508` |
+| Guided "Meet your neighbours" card | no | no | no | no suggestion or tutorial step for neighbours/competitors |
+| Market -> Neighbours panel | no | partial | no | Neighbours is its own office desk (`office-dialog.tsx:187`, `:268`); the Market desk has no neighbour panel |
+| Explanation: seeded actors, never see the farm, band is a range | no | partial | no | determinism note `neighbours-desk.tsx:621-623`; no "never sees your farm" copy and no band tooltip |
+| Empty state | yes | yes | no | `neighbours-desk.tsx:410-412` |
+| Determinism for replay | no | yes | no | note `neighbours-desk.tsx:621-623`; seeded openings and daily advance `competitor-arena.ts:54-100`, `:266-300` |
+| Private state not exposed | no | no | no | `publicCompetitorRows` spreads the whole row (`competitor-arena.ts:185-192`); `cashCents` is a competitor field (`advanced-systems-state.ts:163`) |
+| AI cockpit: neighbour rows, response, capacity line | no | no | partial | decision trace groups tool calls and errors (`decision-trace-panel.tsx:120-230`); no capacity line or competitor view |
+
+Legend: yes = a dedicated working surface; partial = a generic or read-only surface covers part of it; no = nothing in the dashboard presents it.
 
 ## Gaps
 
-- The holder column misleads: one owner label is shown for a slot whose booked units are pooled from all four NPCs (`competitor-arena.ts:130-160`), and the per-owner summary that would correct it (`competitor-arena.ts:229-235`) is not in the elevator slice (`observe-views.ts:1513-1523`).
-- The player's own reservation is invisible: `farmBookedUnits` is mirrored onto the shared slot for exactly this reason (`advanced-systems-state.ts:180-189`) but no panel shows it.
-- The tight-week tip is dead code in practice because elevator slot records have no `available` field (`neighbours-desk.tsx:273-279`).
-- A refusal explains nothing actionable: `nextAvailableDay` and the NPC/player breakdown are buried in a collapsible raw-details list (`journal-panel.tsx:231-244`).
-- Regional contractor demand is published but never attributed to Hansen in the contractor desk (`observe-views.ts:5019-5021`, `contractor-desk.tsx:440-520`).
-- The "published operating band" is always "not reported"; size and enterprise data that does exist (640 ac, corn/soybean/wheat) is not shown because arrays are dropped from record fields (`records.ts:149-170`).
-- No fairness explanation and no determinism note, even though both are design-critical in a benchmark.
-- Guided Farm has no neighbours card, and the competitor view is not in the action catalog - only `get_elevator_matrix` is (`action-catalog.ts:763-766`).
+- No operation-size or performance band: the table's Band column falls back to `not reported` because `NpcCompetitorState` has no band (`advanced-systems-state.ts:158-171`) and the competitor catalog has no band (`competitors.json:1-70`), even though acres and starting NAV exist for every competitor.
+- Booked-unit attribution is not real: every shared slot carries the same aggregate `bookedUnits`, and the owner rotates by index (`competitor-arena.ts:140-147`); the table's "Rotation holder" column (`neighbours-desk.tsx:509-512`) can read as ownership, with only a small note correcting it (`:621-623`).
+- The NPC share panel is declared percentages, not a booking ledger: `bookedUnitsByOwner` derives from each competitor's `contractorCapacityPct` and normalises to 100% (`competitor-arena.ts:219-235`), and although the heading is now "NPC contractor shares (declared)" (`neighbours-desk.tsx:581`) with a caveat (`ownerCapacityAttribution`, `competitor-plan.ts:219-260`), there is no stacked bar and no path to see a specific neighbour's actual units.
+- Private state is spread: `publicCompetitorRows` copies the whole competitor including `cashCents` (`competitor-arena.ts:185-192`, `advanced-systems-state.ts:163`), contradicting the "no hidden state is exposed" comment at `competitor-arena.ts:180-184`.
+- Two Hansens share one display name: `neighbour-hansen` (`neighbours.json:5-6`) and `npc-hansen` (`competitors.json:6-7`) both read "Hansen Family Farm", so the relative table can show two rows that look like duplicates.
+- Tight-week detection is a cliff: it requires `available <= 2` units (`neighbours-desk.tsx:274-280`), so a week that is 95% booked never triggers a tip.
+- NPC contractor demand is projected but never drawn: `npcContractorCapacityPct` sits in the contractor view (`observe-views.ts:5834`, `protocol.ts:1565`) and the Contractor desk renders only the player's allocation factor (`contractor-desk.tsx:528-535`).
+- No Guided card, no Market neighbour panel and no explanation popover; the desk is discoverable only through the office.
 
 ## Proposed UX
 
-- **Neighbours overview** in Market: Hansen's row with name, one-line description, size band derived from acres ("640 ac · large"), enterprise chips (corn, soybean, wheat), performance band from standing, NAV, and "vs my NAV" with a `+/-` amount and ratio. A caption "Unofficial neighbour view - never part of your score".
-- **Fairness popover**: "Neighbours are seeded actors. They never see your farm, and their published band is a range, not their private numbers. The same seed reproduces the same behaviour."
-- **Capacity detail** for a selected day: a stacked bar with segments You / Hansen / Orchard Ridge / Prairie / Willow Creek / Unbooked, each labelled with units and share; a table with the same numbers; a line "You booked 1,200 bu of 5,000; neighbours 3,500; open 300".
-- **Tight-week banner** on the market and contractor screens: "Hansen holds 1,750 bu on day 87; 300 bu left" with "Show alternatives".
-- **Refusal panel**: "Day 87 is full - you 500, Hansen 1,750, others 1,750, open 0. Next day with room: 88" plus a "Book day 88" button that opens the delivery form prefilled.
-- **Contractor quote**: a regional-demand line "NPC crews book 35% of regional capacity; this week has 60% open" beside the player's own crew.
-- **Sortable competitor table** by name, size and standing, with a channel filter.
-- **Guided "Meet your neighbours" card** on first market open: one sentence per neighbour, the band, and a button into the capacity view.
-- **AI cockpit**: each competitor read as `get_competitors → Hansen NAV $420k (rank 2/4)`, then the model's alternative booking, then the resulting capacity line.
-- **Stale-capacity warning** in the booking dialog when the slot changed since the view loaded, with a refresh before confirm.
+- **Neighbours panel in the Market desk** (a compact card with `Open the Neighbours desk`) so the prompt's Market -> Neighbours path exists without duplicating the full desk.
+- **Competitor table** with columns `Neighbour`, `One-line description`, `Size band`, `Enterprises`, `Standing band`, `NAV`, `vs my NAV`, `Note`; Hansen is a normal row. The size band is a chip such as `Mid-size (300-800 ac)` with the numeric range in a tooltip and an `estimate` marker when derived; enterprises list `Corn · Soybean · Winter wheat`.
+- **Relative NAV strip** keeps the current table and caption, adds a text summary (`Hansen 1.4x your NAV`), and never shares a rank number with the leaderboard.
+- **Capacity detail** as a stacked horizontal bar per week with segments `You`, `Hansen`, `Other neighbours`, `Unbooked`, each labelled with units and share, plus the existing table underneath. If the engine cannot attribute booked units per owner, the bar shows `NPC pool (attribution not reported)` and says so instead of painting one competitor.
+- **Explanation popover** (`?`) on the panel title: "Neighbours are seeded actors. They never see your farm, and their published band is a range, not their private numbers." A second line on the rotation holder: "The steward shown is this week's rotation holder, not the owner of every booked unit."
+- **Tight-week tip in the booking dialog**: `Hansen has booked part of this week · 420 bu left of 5,000`, with `Show alternatives` listing the next weeks with capacity and the other outlet; the Guided card "Meet your neighbours" opens the panel when the market first opens.
+- **Empty state** stays "No neighbours in this run" and links to the shared market view.
+- **Private state**: neighbour rows show name, description, band, enterprises and NAV only - never cash or last action - and the note says so.
+- **Primary flow:** open the market -> meet the neighbours card -> read the table and the unofficial NAV strip -> open a contested week -> read the stacked bar -> choose an alternative week or outlet -> confirm and see your share in the calendar.
 
 ## Data and server needs
 
-- `TurnContext.desks.sales.elevator.slots[]`: add `ownerBreakdown[]` (ownerId, bookedUnits, sharePct) from `competitorArenaSummary` (`competitor-arena.ts:200-245`), plus `farmBookedUnits` and `availableUnits`.
-- `TurnContext.competitors[]`: id, name, description, acres, sizeBand, standing, performanceBand, navCents, cropIds, contractorCapacityPct, lastActionDay.
-- `TurnContext.desks.contractor.npcContractorCapacityPct` surfaced from `observe-views.ts:5019-5021`, with the contractor source label (`npc_arena` vs `seeded_regional_market`).
-- Structured booking-refusal fields (`nextAvailableDay`, `npcBookedBu`, `farmBookedBu`, `capacityBu`) promoted from tool details into a typed action result so the UI can offer the alternative.
-- Counterparty reputation keeps `lastReason` and `lastUpdateDay` (`community-state.ts:37-44`) to explain neighbour standing changes.
-- Never expose competitor private NAV beyond the published row or the arena seed.
+- Add a published `size_band` and `performance_band` to the competitor catalog or project a labelled range from `acres` and `starting_nav_cents`; today neither `NpcCompetitorState` (`advanced-systems-state.ts:158-171`) nor `competitors.json` carries one.
+- Redact `cashCents` from public competitor rows (`competitor-arena.ts:185-192`) or publish it deliberately with a label - not as an accidental spread of state.
+- Attribute shared-slot booked units per owner, or expose an explicit `attribution: 'not_reported'` plus a `stewardId` separate from `ownerId` (`competitor-arena.ts:140-160`).
+- Derive the owner breakdown from the slot ledger or keep the `(declared)` label and never render it as booked units (`competitor-arena.ts:219-235`).
+- Project `npcContractorCapacityPct` and the farm contractor share into the Contractor desk (`observe-views.ts:5834`; `protocol.ts:1565`).
+- Unify the Hansen identity: one display name per actor, or a qualifier (`Hansen Family Farm · neighbour` vs `· competitor`) in the record label.
+- Publish a tight-week threshold as a percentage of capacity, not a hard `<= 2` units, from the same slot projection (`neighbours-desk.tsx:274-280`).
 
 ## Accessibility
 
-- The stacked capacity bar has a table equivalent with owner, units and share; every segment is labelled, not colour-only.
-- Bands are labelled ranges ("mid-size") with a tooltip for the numeric range, and the NAV strip has a text summary.
-- Tables are keyboard navigable with sortable headers and visible focus (`fb-focus` in `global.css`).
-- Colour distinguishes owners, but each segment also carries text.
-- Reduced motion removes bar transitions only (`juice.ts:12-22`, `global.css:216-230`).
+- The stacked capacity bar has a table equivalent with owner, units and share; each segment is announced as "Hansen: 12 crew-days, 40 percent".
+- Bands are labelled ranges ("mid-size") with the numeric range in a tooltip and text, never a colour.
+- Tables are keyboard navigable with sortable headers and readable focus states; colour distinguishes owners but every segment is also labelled.
+- At 360 px the Neighbours table becomes one card per neighbour (name, band, NAV) with the capacity table stacked beneath it and no horizontal overflow; row actions stay 44 px targets.
+- Reduced motion removes bar transitions; the NAV strip is named "Unofficial neighbour comparison".
+- Axe is clean with the booking dialog open.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student has booked something - a contractor week or an elevator slot - and knows capacity is finite.
-- **Likely misconception:** "Hansen is the game cheating me" or "Hansen's NAV is my ranking." The panel states that neighbours are seeded actors who never see the player's farm, and the NAV strip carries an unofficial caption.
+- **Likely misconception:** "Hansen is the game cheating me" or "Hansen's NAV is my ranking." The panel states that neighbours are seeded actors who never see the player's farm, and the relative NAV strip carries an unofficial caption.
 - **First success:** open the capacity view for a contested week, see Hansen's share in the stacked bar, and find an alternative week with room.
-- **Teaching order:** who the neighbours are → what they take (capacity) → how to read attribution → how to plan around peak weeks.
-- **Safe practice:** the capacity detail is read-only, so a student can explore booked shares and alternatives before committing a booking.
+- **Teaching order:** who the neighbours are, what they take (capacity), how to read attribution, then how to plan around peak weeks.
+- **Safe practice:** capacity detail is read-only, so a student can explore booked shares and alternatives before committing a booking.
 
 ## Usability risks
 
 - **Mixing relative NAV with the official score** - prevention: the strip is labelled "Unofficial neighbour view" and never appears on the result card; recovery: the leaderboard and the strip live on separate screens with no shared rank number.
 - **Booking on stale availability** - prevention: the booking dialog shows who holds capacity and remaining units; recovery: a capacity-changed warning asks the player to refresh before confirming.
-- **Reading a band as exact numbers** - prevention: the band is a labelled range with a tooltip; recovery: the popover says the published band is not private state.
-- **Trust risk: reading one holder as all booked units** - prevention: the segment table lists every owner and the unbooked remainder; recovery: the detail line reconciles the total.
+- **Reading a band as exact numbers** - prevention: the band is a labelled range with a tooltip; recovery: the explanation popover says the published band is not private state.
+- **Assuming an empty neighbours panel means a bug** - prevention: the empty state reads "No neighbours in this run"; recovery: it links to the shared market view.
+- **Relative NAV looks like a rank when a neighbour is ahead** - prevention: the strip carries no ordering number and the caption stays beside the values; recovery: the result card never repeats it and the official board is a separate screen.
+- **A fully booked week is disabled with no visible reason** - prevention: the week row reads "0 crew-days left - Hansen and 2 others booked it" with the owner breakdown; recovery: the next available week is one click from the row.
 
 ## Emotional experience and pacing
 
@@ -105,7 +116,7 @@ Legend: yes = a dedicated, legible path in that mode; partial = raw data or a ge
 ## Juice and feedback moments
 
 - **Capacity bar segments** (level 1): each owner segment is labelled, and focusing one shows owner, units and share; reduced motion: no bar transition, same labels; sound: none.
-- **Tight-week tip** (level 1): the Guided tip names Hansen and the week; reduced motion: same; sound: none.
+- **Tight-week tip** (level 1): the Guided Farm tip names Hansen and the week; reduced motion: same; sound: none.
 - **Booking confirmed** (level 2): the player's share appears in the calendar with a brief highlight; reduced motion: static marker; sound: stamp click, opt-in.
 - **Refusal with alternatives** (level 1): the refusal panel lists the next weeks with capacity; reduced motion: same; sound: none.
 
@@ -117,33 +128,22 @@ Legend: yes = a dedicated, legible path in that mode; partial = raw data or a ge
 
 ## Acceptance criteria
 
+- [ ] A student can complete the core task without reading JSON or a tool name.
+- [ ] Every expensive or irreversible action has a preview and a confirmation.
+- [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] A student can see who the neighbours are and what they compete for.
-- [ ] NPC-held capacity is attributed in the elevator and contractor views.
+- [ ] NPC-held capacity is attributed in the elevator and contractor views, or explicitly marked not reported.
 - [ ] The player can always find an alternative week or outlet from a capacity refusal.
 - [ ] Relative NAV is clearly separate from the official score and never mixed into the leaderboard.
-- [ ] Published bands are ranges and hidden state is not leaked.
+- [ ] Published bands are ranges and hidden state - cash, last action - is not leaked.
 - [ ] The same seed produces the same neighbour behaviour in a replay.
 - [ ] The arena's absence is shown honestly rather than faked.
-- [ ] A student can complete the core task without reading JSON or a tool name.
+- [ ] Capacity attribution and alternatives are reachable without typing an outlet or NPC id, and weeks are shown with dates.
+- [ ] A confirmed booking ends in a receipt with the player's share and locked cost, and the Neighbours table updates only on arena advance.
+- [ ] A full week is disabled with the owner breakdown and a visible reason, never a bare "busy".
+- [ ] At 360 px the Neighbours table and capacity detail do not overflow, and axe is clean with the booking dialog open.
 
 ## Core dependencies (out of scope)
 
-- Seeded NPC economics, arena advancement and shared-capacity math live in the core/runner (`competitor-arena.ts:1-334`); the UI reads and explains them.
+- Seeded NPC economics, arena advancement and shared-capacity math live in the core/runner (`competitor-arena.ts:54-100`, `:266-334`); the UI reads and explains them.
 - Official versus neighbour leaderboard separation is a server-side scoring concern; the UI must not offer a control that mixes them.
-- A true "published operating band" range would be a catalog/core field; until then the UI may derive a clearly labelled size band from acres.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
-  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
-- **Still open** (this report's own Gaps):
-  - The holder column misleads: one owner label is shown for a slot whose booked units are pooled from all four NPCs (`competitor-arena.ts:130-160`), and the per-owner summary that would correct it (`competitor-arena.ts:229-235`) is not in the elevator slice (`observe-views.ts:1513-1523`). - still open
-  - The player's own reservation is invisible: `farmBookedUnits` is mirrored onto the shared slot for exactly this reason (`advanced-systems-state.ts:180-189`) but no panel shows it. - still open
-  - The tight-week tip is dead code in practice because elevator slot records have no `available` field (`neighbours-desk.tsx:273-279`). - still open
-  - A refusal explains nothing actionable: `nextAvailableDay` and the NPC/player breakdown are buried in a collapsible raw-details list (`journal-panel.tsx:231-244`). - still open
-  - Regional contractor demand is published but never attributed to Hansen in the contractor desk (`observe-views.ts:5019-5021`, `contractor-desk.tsx:440-520`). - still open
-  - The "published operating band" is always "not reported"; size and enterprise data that does exist (640 ac, corn/soybean/wheat) is not shown because arrays are dropped from record fields (`records.ts:149-170`). - still open
-  - No fairness explanation and no determinism note, even though both are design-critical in a benchmark. - still open
-  - Guided Farm has no neighbours card, and the competitor view is not in the action catalog - only `get_elevator_matrix` is (`action-catalog.ts:763-766`). - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

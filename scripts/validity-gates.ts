@@ -7,6 +7,7 @@ import {
   parseBaselineGateInput,
 } from '../src/farmbench/validity/baselines.ts';
 import type { CapabilityEnforcementReport } from '../src/farmbench/validity/capabilities.ts';
+import { buildCoverageContract } from '../src/farmbench/validity/coverage-contract.ts';
 import { collectEngineExploitEvidence } from '../src/farmbench/validity/engine-exploits.ts';
 import {
   collectArchiveEvidence,
@@ -36,6 +37,7 @@ import {
   runNightlyHarness,
 } from '../src/farmbench/validity/nightly-harness.ts';
 import {
+  checkRulesetParity,
   comparePerformanceProfile,
   comparePerformanceProfileStrict,
   PERFORMANCE_BASELINE,
@@ -68,10 +70,10 @@ Every missing section fails closed. Exit 0 means all gates passed; exit 1 means
 publication is blocked or the evidence file is invalid.
 
 --self-check runs the reproducible harnesses (metamorphic coverage, exploit
-bots, capability enforcement and performance budgets) without model calls and
-also reports the automatically collected gate evidence. --secret supplies real
-credential values and --public-payload supplies published artifacts (inline JSON
-or raw text) for the V9 disclosure scan.
+bots, capability enforcement, performance budgets and ruleset parity) without
+model calls and also reports the automatically collected gate evidence.
+--secret supplies real credential values and --public-payload supplies
+published artifacts (inline JSON or raw text) for the V9 disclosure scan.
 
 --nightly runs the M9-06 nightly gate (${NIGHTLY_EXAMPLE_COUNT} randomized
 invariant examples plus driver determinism/band samples by default) and reports
@@ -346,6 +348,7 @@ async function runSelfCheck(
     ReturnType<typeof runPerformanceProfile>
   >;
   readonly performanceParity: ReturnType<typeof comparePerformanceProfile>;
+  readonly rulesetParity: Awaited<ReturnType<typeof checkRulesetParity>>;
   readonly evidence: Awaited<
     ReturnType<typeof collectAutomatedValidityEvidence>
   >;
@@ -367,6 +370,7 @@ async function runSelfCheck(
   const performance = await runPerformanceSuite();
   const performanceProfile = await runPerformanceProfile();
   const performanceParity = comparePerformanceProfile(performanceProfile);
+  const rulesetParity = await checkRulesetParity();
   const evidence = collectAutomatedValidityEvidence({
     ...(scanInput.secrets.length === 0 ? {} : { secrets: scanInput.secrets }),
     ...(scanInput.publicPayloads.length === 0
@@ -395,7 +399,8 @@ async function runSelfCheck(
     !dominance.obviousRiskFreeDominant &&
     capabilities.pass &&
     performance.pass &&
-    performanceParity.pass;
+    performanceParity.pass &&
+    rulesetParity.pass;
   const baselineGate = options.baseline
     ? await evaluateRecomputedBaselineReleaseGate(COMMITTED_BASELINE_GATE_INPUT)
     : undefined;
@@ -409,6 +414,7 @@ async function runSelfCheck(
     performance,
     performanceProfile,
     performanceParity,
+    rulesetParity,
     evidence,
     release,
     harnessPass,
@@ -654,6 +660,7 @@ async function runCollection(
       engineExploits.confirmedScoreBreaking,
   };
   const scanInput = secretScanInputFromArgs(args);
+  const coverageContract = buildCoverageContract();
   const evidence = {
     ...collectAutomatedValidityEvidence({
       ...base.input,
@@ -679,7 +686,8 @@ async function runCollection(
   const output = {
     kind: 'validity_evidence_collection',
     evidence,
-    coveragePass: true,
+    coveragePass: coverageContract.complete,
+    coverageContract,
     performanceProfile,
     performanceParity,
     report,

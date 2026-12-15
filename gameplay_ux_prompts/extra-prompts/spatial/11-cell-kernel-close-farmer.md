@@ -40,6 +40,8 @@ Dusk comes and the field's day is folded into one quality number per cell. You c
 | View channel weights | Receipt | - | Each channel's weight and contribution |
 | Compare two days | Receipt > History | Two days | Side-by-side channels and quality |
 | Open Day close evidence | Season report > Day close evidence | Season | Pass, fail or unavailable per guarantee |
+| Inspect a channel | Receipt | Channel | The channel's mean, weight and contribution with units, and the combination in words |
+| Pick two days | Receipt > History | Day picker | Two day pickers listing closed days by date, defaulting to today and yesterday |
 
 ## Screens and panels
 
@@ -56,6 +58,8 @@ Dusk comes and the field's day is folded into one quality number per cell. You c
 - **After commitment:** "Day 88 closed: quality 0.71. Moisture 0.8, nutrients 0.6, ... Thermal fallback used (0 GDD)."
 - **Warnings:** "Some cells have no crop; they are not closed."
 - **Never hide:** a diagnostic value or a fallback; both are labelled where they appear.
+- **Deal before commitment:** the dusk preview names the cropped cells that will settle, the last closed day and the checksum to be written, before the phase ends.
+- **In-dialog receipt:** the day-close card is the receipt - channel means, weights, quality, checksum and the zero-GDD note - and it stays until dismissed.
 
 ## Progression and unlocks
 
@@ -81,6 +85,8 @@ Crew actions during the day feed the channels, and the day-close receipt shows w
 - Keyboard: expand the channels, move between cells, copy the checksum.
 - Reduced motion: numbers settle without a count-up.
 - "Sensitivity" is explained as "how much a channel matters" on first use.
+- At 360 px the channel table stacks into one block per channel with no horizontal overflow; the expand and copy controls are 44 px targets.
+- Axe is clean with the receipt open, and the quality ring's accessible name reads "Quality 0.71, fair" to match the visible number and word.
 
 ## Player mental model and learnability
 
@@ -96,6 +102,8 @@ Crew actions during the day feed the channels, and the day-close receipt shows w
 - **A zero-GDD day looks broken** - prevention: the explicit fallback note; recovery: the explainer.
 - **Trust risk: the displayed value comes from a diagnostic while settlement uses another** - prevention: a "live" label on settled values; recovery: the evidence card.
 - **The next day double-counts** - prevention: the "closed once" checksum and a reset note; recovery: the next receipt shows fresh totals.
+- **A channel with no reading shows as zero and drags quality down** - prevention: "unavailable" per channel, excluded with a note; recovery: the last closed value with its date.
+- **The checksum is copied but never shown, so two closes look identical** - prevention: the short checksum sits beside "closed once"; recovery: the details view shows the full value.
 
 ## Emotional experience and pacing
 
@@ -128,6 +136,11 @@ Crew actions during the day feed the channels, and the day-close receipt shows w
 - [ ] Settlement uses the live closed value, labelled, never a diagnostic.
 - [ ] The closed quality appears in zone means, field quality and NAV.
 - [ ] A missing close is listed per cell.
+- [ ] Every channel mean and weight is a bounded number with units, and the day pickers list closed days by date with a default.
+- [ ] The close's deal (cells to settle, checksum, last closed day) is visible before the phase ends, and the day-close card is the receipt.
+- [ ] No channel key, raw accumulator name or checksum field name appears on the card; the combination is written in words.
+- [ ] At 360 px there is no horizontal overflow, the controls are 44 px, and axe is clean with the receipt open.
+- [ ] A test names the behaviour: a zero-GDD day closes to a finite quality and the receipt shows the thermal fallback note.
 
 ## Core dependencies (out of scope)
 

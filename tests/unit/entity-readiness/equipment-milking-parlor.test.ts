@@ -135,7 +135,8 @@ describe('MP-01 parlor-bound milking', () => {
     const machine = result.state.machinery.machines.find(
       (candidate) => candidate.machineId === 'M-PARLOR',
     );
-    expect(machine?.parlorOperatorHoursToday).toBe(1.25);
+    // One collect is one milking session, not the whole day's schedule.
+    expect(machine?.parlorOperatorHoursToday).toBe(0.63);
   });
 
   test('negative: a grounded parlor rejects without changing herd, lots or cash', () => {
@@ -170,7 +171,7 @@ describe('MP-02 milking wears and can break the parlor', () => {
     const machine = result.state.machinery.machines.find(
       (candidate) => candidate.machineId === 'M-PARLOR',
     );
-    expect(machine?.engineHours).toBe(1.25);
+    expect(machine?.engineHours).toBe(0.63);
     expect(machine?.condition).toBeLessThan(100);
     expect(machine?.resaleValueCents).toBeLessThan(9_000_000);
     expect(machineHoursUntilService(machine ?? parlor())).toBeLessThan(100);

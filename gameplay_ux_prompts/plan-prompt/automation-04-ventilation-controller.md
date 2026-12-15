@@ -38,6 +38,8 @@ Keep the animals breathing easy through cold snaps and heat spells with a contro
 | Sell asset | Automation card > More | Confirm | Resale to cash, removed from NAV |
 | Adjust ventilation manually | Barn climate card | Fan setting | Immediate climate change, costs labour |
 
+- Buy, Bind rule and Service share one form grammar: Buy confirms capital, the 4 kW draw against supply, the 40-head check and what the frost-night support does and does not cover; Bind `frost_heater` is a picker of barn and herd (never typed), and Service shows the 120,000¢ fee and the condition it restores.
+
 ## Screens and panels
 
 - **Controller card:** condition bar with 10% marker, 4 kW chip, rule chip, target barn/herd, last run, labour saved.
@@ -52,6 +54,8 @@ Keep the animals breathing easy through cold snaps and heat spells with a contro
 - **After commitment:** nightly log, herd health meter change, condition updates.
 - **Warnings:** heat or frost incoming, no power, worn out, rule unbound, no barn assigned.
 - **Honesty:** the health support applies only when the rule and asset actually run; the UI shows the condition.
+- **In-dialog receipt:** Buy and Service end with a receipt - cash settled once, the 4 kW load, the condition restored and the next frost night the controller is ready for - and Sell shows the resale line plus the rule it unbound.
+- **Deal visible before commitment:** the buy preview reads "capital X¢ + 4 kW of Y kW supply - supports herd health on frost nights when bound and powered" and the service preview reads "120,000¢ - condition 8% -> 100%", so the promise and its limits are on screen before the button.
 
 ## Progression and unlocks
 
@@ -79,6 +83,8 @@ Keep the animals breathing easy through cold snaps and heat spells with a contro
 - Temperature and status use text + icon, not color alone.
 - °C, humidity and kW use tabular figures with units.
 - Reduced motion disables fan animation.
+- Escape closes the purchase, service and rule dialogs with a discard guard, and focus returns to the controller card.
+- At 360 px the climate widget's temperature, humidity, heat index and frost chip stack in one column with no horizontal overflow; the fan setting and dialog buttons keep 44 px targets, and axe is clean with the purchase dialog open.
 
 ## Player mental model and learnability
 
@@ -94,6 +100,9 @@ Keep the animals breathing easy through cold snaps and heat spells with a contro
 - **Ignoring an incoming frost** - prevention: the frost-tonight chip and alert; recovery: manual ventilation plus a service or bind fix.
 - **Overlooking service** - prevention: the 10% service marker; recovery: one-click service.
 - **Misreading the health change** - prevention: the +0.5 support is described as herd health support, not a promise; recovery: the herd chip shows the actual meter.
+- **A disabled Buy with no visible reason** - prevention: under 40 head or at the cap the button states "Needs 40 head - you have 26" and the same check appears in the preview; recovery: the reason links to the barn or the asset list.
+- **A missing health reading dressed as a gain** - prevention: when the herd meter is unpublished the card says "health not available", never +0.5, and the support figure is labelled an estimate; recovery: the herd chip links to the live meter.
+- **A rule dialog that traps the player** - prevention: Escape closes it, the unbound chip is the visible reason, and focus returns to the card; recovery: "Bind rule" reopens with the barn preselected.
 
 ## Emotional experience and pacing
 
@@ -125,6 +134,11 @@ Keep the animals breathing easy through cold snaps and heat spells with a contro
 - [ ] The 40-head minimum and cap are enforced clearly.
 - [ ] Labour saved and remaining appear in the crew panel.
 - [ ] Resale updates cash and NAV once.
+- [ ] The controller card shows the bound barn and herd, the `frost_heater` rule as bound or unbound in player words, the 4 kW load and the condition with the 10% marker.
+- [ ] Buy and Service preview the cash line, the power change and the exact frost-night effect before confirmation, and the receipt settles each once.
+- [ ] An unbound, unpowered or worn controller is shown as idle with the reason, and the night log never claims a health gain it did not apply.
+- [ ] The climate widget reads temperature, humidity and heat index with units, and a missing reading says "not available" rather than 0.
+- [ ] At 360 px the widget and dialogs do not overflow horizontally, and axe is clean with the rule picker open.
 
 ## Core dependencies (out of scope)
 

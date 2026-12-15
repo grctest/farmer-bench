@@ -37,6 +37,8 @@ Run two sunflower businesses on one farm and never mix them up: pounds of oilsee
 | Sell ornamental bunches | Markets > Florist > "Sell" | Bunch lot, quantity | Posts the per-bunch quote, debits the lot |
 | Compare outlets | Markets > "Compare" | Lot | Shows only outlets that accept the lot's product and unit |
 | Plant for seed or flowers | Field planner | Crop variant, acres | Sets the intended product and informs the harvest |
+| Pick outlet | Markets > outlet list | Only outlets that accept the lot's product and unit are enabled; the rest are disabled with "takes bunches, this lot is in pounds" | Preselects the matching outlet |
+| Set quantity | Sale dialog > Quantity | Whole units in the lot's own unit (lb or bunches), 1 to the lot, default the lot | Net recomputes from the per-unit quote |
 
 ## Screens and panels
 
@@ -53,6 +55,8 @@ Run two sunflower businesses on one farm and never mix them up: pounds of oilsee
 2. **After commitment:** journal line ("Sold 1,200 lb oilseed sunflower at $0.25/lb - $300.00"), the lot debit and the updated buyer.
 3. **Warnings:** "This outlet doesn't take your lot's unit", "The per-pound quote is not the per-bunch quote", "Storage weight may have changed the lot quantity".
 4. **Never hide:** the unit, the price basis or the reason an outlet refused the lot.
+5. **In-dialog receipt:** the sale dialog keeps the settlement - "1,200 lb at $0.25/lb = $300.00" - plus the outlet and the lot's remaining balance, with "Sell another" and "Done".
+6. **The deal before commitment:** Review names the unit twice (header and money line), the per-unit quote and the net; the other outlet's price appears only as a labelled comparison ("not comparable - different unit").
 
 ## Progression and unlocks
 
@@ -80,6 +84,8 @@ Run two sunflower businesses on one farm and never mix them up: pounds of oilsee
 - Unit mismatch uses an icon and text, not color alone.
 - Numbers use tabular figures and thousands separators.
 - A short glossary explains "oilseed", "bunch" and "test weight" in plain language.
+- At 360 px the lot row keeps its unit chip on the first line and the sale dialog stacks quote and net; no horizontal overflow, and outlet rows and the quantity stepper keep 44 px targets.
+- Axe is clean of serious/critical findings on the lot view and sale dialog, and the accessible name of each quote includes its unit ("$0.25 per pound"), matching the visible text.
 
 ## Player mental model and learnability
 
@@ -95,6 +101,8 @@ Run two sunflower businesses on one farm and never mix them up: pounds of oilsee
 - **Comparing a per-pound price with a per-bunch price** - prevention: the price basis note sits beside every quote; recovery: each sale header names its unit.
 - **Double-paying a lot through two outlets** - prevention: a sold lot is marked and removed from both channels; recovery: a refused attempt shows the existing settlement.
 - **Forgetting which product the field grew** - prevention: the lot row's product name and unit chip; recovery: the field card shows the intended cut plan.
+- **A per-bunch quote shown next to a per-pound lot without its unit** - prevention: every quote carries its basis ($/lb or $/bunch) and the mismatch card shows both units side by side; recovery: the redirect button reopens the sale at the matching outlet.
+- **The lot's pounds read as bushels after storage** - prevention: the lot row shows the unit chip and "weight may have changed in storage" when it applies; recovery: the sale preview re-reads the lot quantity before commitment.
 
 ## Emotional experience and pacing
 
@@ -125,6 +133,11 @@ Run two sunflower businesses on one farm and never mix them up: pounds of oilsee
 - [ ] Each product card shows inventory, quote and the matching buyer.
 - [ ] The settlement appears in the journal/inbox and can be inspected from the lot.
 - [ ] A failed sale leaves the lot unchanged.
+- [ ] No raw tool name, JSON or product id appears on the lot row or sale dialog; the product and unit are words.
+- [ ] Every quote is unit-labelled ($/lb or $/bunch) and the quantity is bounded by the lot in its own unit.
+- [ ] The matching outlet is preselected from the lot's product and unit, and mismatched outlets are disabled with a visible reason.
+- [ ] The sale ends in an in-dialog receipt naming the unit, the quote basis and the net, with the remaining lot balance.
+- [ ] A 360 px render of the lot view and sale dialog has no horizontal overflow and passes axe with no serious/critical findings.
 
 ## Core dependencies (out of scope)
 

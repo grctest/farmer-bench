@@ -277,7 +277,7 @@ describe('v6 finance/lease/insurance guards', () => {
     ).toBe(false);
   });
 
-  test('guarantee approval materializes fee, discounted rate and raised amount', () => {
+  test('guarantee approval materializes fee and discounted rate without raising principal', () => {
     const base = buildStartingState(catalog);
     const result = requireTool('request_credit').invoke(base, {
       product: 'government_guaranteed',
@@ -288,7 +288,10 @@ describe('v6 finance/lease/insurance guards', () => {
     const data = result.data as Record<string, unknown>;
     expect((data['guaranteeFeeCents'] as number) > 0).toBe(true);
     expect(data['rateBps']).toBeLessThan(data['baseRateBps'] as number);
-    expect(data['amountCents']).toBeGreaterThan(1_000_000);
+    // The guarantee is a term: the borrower receives exactly the request.
+    expect(data['amountCents']).toBe(1_000_000);
+    expect((data['guaranteedCents'] as number) > 0).toBe(true);
+    expect((data['guaranteedCents'] as number) < 1_000_000).toBe(true);
     expect(data['ignoredArgs']).toContain('guaranteePct');
   });
 

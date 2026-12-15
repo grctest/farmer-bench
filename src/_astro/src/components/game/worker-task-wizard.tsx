@@ -1,6 +1,6 @@
 import { useReducer, useState } from 'react';
 import type { TurnContext } from '@/api/types.ts';
-import { ActionWizard, SettlementTicket } from '@/components/common/game-flows';
+import { SettlementTicket } from '@/components/common/game-flows';
 import { MetricGauge } from '@/components/common/game-ui';
 import { Button } from '@/components/ui/button';
 import { asRecord } from '@/game/format';
@@ -12,6 +12,7 @@ import {
   workerChoices,
 } from '@/game/worker-plan';
 import { money } from '@/lib/format';
+import { ChoreWizard } from '@/components/common/chore-wizard';
 
 const CHORES = [
   ['night_check', 'Night check', 'Walk stock and water at night.'],
@@ -83,7 +84,8 @@ export function WorkerTaskWizard({
   };
 
   return (
-    <ActionWizard
+    <ChoreWizard
+      roundsLeft={context.session.roundsLeft}
       title="Assign a task"
       steps={[
         { id: 'chore', label: 'Chore' },
@@ -269,6 +271,6 @@ export function WorkerTaskWizard({
           </p>
         </div>
       )}
-    </ActionWizard>
+    </ChoreWizard>
   );
 }

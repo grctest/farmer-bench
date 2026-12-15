@@ -4,22 +4,24 @@
 
 ## Verdict
 
-Partially supported - the Equipment desk lists baled forage lots with moisture, quality and combustion badges, and storage guidance classifies hay correctly, but there is no forage planner, no cut-window strip, no moisture verdict, no herd feed-cover card and no storage isolation flow.
+Partially supported - the Equipment desk already has a genuinely good forage planner with a cut-window line, curing windrows, moisture-versus-safe-band gauges and graded lots with heating and combustion badges, but there is no bale deal preview, no moisture verdict that blocks storage, no herd feed-cover card beside it, and no test, move or isolate actions.
 
 ## What the prompt asks for
 
-- Forage tiles for `baler_hay_equipment`, `forage_cutter`, `roller` and `mulcher` with condition, hours, service, calibration chip and tractor pairing.
-- Named limits: 75 hp for all four implements, 1.5 m baler, 4.6 m cutter at 5.5 ac/h, 6.1 m roller, 4.6 m mulcher at 8 ac/h, and the `alfalfa` / `cover_mix` scopes.
-- A cut-window strip with optimal, late and rain-risk bands, today marked and the crop stage shown.
-- A moisture card with the bale moisture estimate, the severe threshold and a plain verdict - "safe to store" or "will heat".
-- A forage lot list with kg, moisture, grade, storage kind, days stored, combustion risk band and a blocked-sale reason.
-- A herd feed-cover card: days of feed on hand against the herd and the purchased-feed fallback with cost.
-- A storage risk card per structure: lots inside, highest risk and an isolation option.
-- Actions: mow, rake, bale, mulch, roll, store bales, test lot, dry or move, feed forage and repair implement.
-- Warnings for a closing window, imminent rain, moisture above the severe threshold, combustion risk, full storage, feed cover below a week, a broken implement and unterminated cover.
-- Disclosures that a wet bale is blocked rather than merely risky, that rot continues in storage, and that rain-lost grade cannot be re-earned by drying.
-- Accessibility: keyboard path, icon-plus-text states, kg/bales/acres/%/°C, reduced motion and tooltips for wither, severe moisture, combustion, co-storage and cover termination.
-- An AI cockpit job view with the forage call, lot kg and grade deltas, and any refused bale or scope with its code.
+- Forage tiles for `baler_hay_equipment`, `forage_cutter`, `roller` and `mulcher`: condition, hours, service, calibration, tractor pairing.
+- The limits named: 75 hp, 1.5 m baler, 4.6 m cutter at 5.5 ac/h, 6.1 m roller, 4.6 m mulcher at 8 ac/h, and the `alfalfa` / `cover_mix` scopes.
+- First effects: a wet bale blocked from storage, a rain-damaged grade, an unterminated cover, a broken knotter.
+- Compounding: wither, rain grade loss, heating and combustion loss, monthly rot, feed-quality decline, wear and fuel.
+- The spread: a failed cut window starving the herd into purchased feed; a heated bale threatening the barn; weeds escaping into next season.
+- At the year boundary: lot moisture and grade, combustion and rot loss, cover and weed legacy, repair debt.
+- First warnings: window closing, moisture above the severe threshold, combustion risk, storage full, feed cover low, breakdown - cause, ids, deadline, action.
+- Recovery at a real cost: re-cut, re-rake, re-bale, dry or move, test, supplement feed, repair, hire - once and bounded.
+- A buyer view: mouldy or heated forage refused for feed and at market; a damaged implement sells low.
+- Mow, rake, bale, mulch and roll actions with pickers and bounded defaults; store, test, dry/move, feed and repair actions.
+- A moisture card with the severe threshold and a plain verdict ("safe to store" / "will heat").
+- A herd feed-cover card with days on hand and the purchased-feed fallback.
+- A storage risk card per structure with lots inside, highest risk and an isolation option.
+- A deal block before Confirm, an in-dialog receipt with "Do another", and accessibility: keyboard path, icon-plus-text, kg/bales/acres/%, reduced motion, tooltips, 360 px fit.
 
 ## Current UX support
 
@@ -27,74 +29,84 @@ Legend: yes = the dashboard does this today; partial = some of it exists; no = n
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Forage implement tiles | partial | partial | partial | Generic `MachineRow` (`equipment-desk.tsx:233-274`) and dossier; no forage-specific tile or calibration chip |
-| Cut-window strip | no | no | no | `forageCutWindow` exists (`forage.ts:1208-1221`); no frontend reader |
-| Moisture verdict card | partial | partial | no | Moisture shown per lot (`equipment-desk.tsx:1503-1507`); no severe-threshold verdict; threshold `forage.ts:157` |
-| Forage lot list | partial | partial | partial | `equipment-desk.tsx:1488-1524` shows id, crop, kg, moisture, Q, heating/combustion badges and value; no storage kind, days stored or blocked-sale reason |
-| Herd feed-cover card | partial | partial | no | Reserve meters only (`herd-plan.ts:352-421`; `animals-desk.tsx:701-708`); `forageCoverDays` (`forage.ts:1462`) is not shown |
-| Storage risk card with isolation | partial | partial | no | Structure risk badges (`storage-desk.tsx:349-358`); no per-forage isolation action |
-| Forage planner (mow/rake/bale/mulch/roll) | no | partial | no | `manage_forage` (`registry-work-order-forage.ts:38-43`) is reachable only from All tools; no action-catalog entry |
-| Store bales / test lot / move | no | partial | no | Generic tools; no guided store, test or move flow in the dashboard |
-| Winter feed budget | no | partial | no | `setForageBudget` (`forage.ts:1385`) and `forageBudgetClosure` (`:1511`); no UI |
-| Sell forage | yes | yes | partial | `sell-forage` action (`action-catalog.ts:880-885`) -> `sell_forage` (`markets.ts:688-693`) |
-| Warnings with ids and action | partial | partial | partial | Heating/combustion badges only (`equipment-desk.tsx:1508-1516`); `forageAlerts` (`forage.ts:1595`) not surfaced |
-| Manual implement/field/bale pickers | n/a | partial | n/a | Generic prefill only; no forage-specific choices in `entity-choices.ts` |
+| Forage tiles with condition and service | partial | partial | no | Generic `MachineRow` condition and Down badge (`equipment-desk.tsx:239-282`); machine dossier service and calibration (`equipment-desk.tsx:1423-1563`) |
+| Mow / rake / bale actions | yes | yes | partial | Buttons from `action-catalog.ts:279-312` at `equipment-desk.tsx:2540-2558`; per-windrow Rake and Bale (`:2631-2660`) |
+| Cut-window strip | partial | partial | no | One sentence, open or closed, from `forageCutWindow` (`equipment-desk.tsx:2559-2568`; `protocol.ts:2881-2884`); no optimal/late/rain bands or today marker |
+| Moisture card with severe threshold and verdict | partial | partial | no | Windrow moisture gauge against `safeMoistureMaxPct` (`equipment-desk.tsx:2614-2623`) plus `moistureBandReason` and `cureAdvice` (`:2625-2630`); no "safe to store / will heat" verdict on the lot |
+| Forage lot list with grade and storage | yes | yes | partial | Lot rows with kg, moisture, quality, heating and combustion badges, unsaleable (`equipment-desk.tsx:2676-2712`); `ForageLotView` (`protocol.ts:3167-3181`) |
+| Herd feed-cover card | partial | partial | no | `coverDaysRemaining` rendered on the herd page (`animals-desk.tsx:1687-1701`); reserve meters (`herd-plan.ts:497-533`); no purchased-feed fallback card |
+| Storage risk per structure with isolation | partial | partial | no | Storage desk risk table (`storage-desk.tsx:814-885`); forage lots are a separate Equipment slice and are not grouped by structure |
+| Test lot | no | no | no | No test action in `action-catalog.ts` or the forage planner |
+| Dry or move a lot | partial | partial | no | `move` is a storage option (`action-fields.ts:192`); no forage-specific dry or ventilate action |
+| Store bales with a capacity picker | no | partial | no | No storage step in the planner; `store_grain` (`action-catalog.ts:744-750`) does not target forage |
+| Feed forage to a herd | partial | partial | no | `feed` action (`action-catalog.ts:388-397`) and herd feed reserve meters; no link from a forage lot |
+| Sell forage | yes | yes | partial | `sell-forage` (`action-catalog.ts:1315-1320`) |
+| Rain damage visible and permanent | partial | partial | no | `rainHits` badge and `rainRiskDays` (`equipment-desk.tsx:2590-2597`); no history or "cannot be restored" statement |
+| Combustion warning with an action | partial | partial | no | Risk badges (`equipment-desk.tsx:2696-2704`); no lot ids, no move action, no isolation |
+| Deal block and receipt | partial | partial | partial | Shared action dialog deal section (`action-dialog.tsx:694-730`) and receipt (`:883-981`); the bale dialog has no moisture-versus-threshold block |
 
 ## Gaps
 
-- No forage planner: `manage_forage` (`registry-work-order-forage.ts:38-43`) schedules mow/rake/bale work orders but is absent from the action catalog and from both the Equipment and Field desk filters (`equipment-desk.tsx:49-50`, `field-desk.tsx:13-14`), so it is All-tools-only.
-- No cut-window strip even though `forageCutWindow` (`forage.ts:1208-1221`) returns a `canCut` verdict and a plain detail string from the three-day forecast.
-- The moisture card is a raw number in a lot row (`equipment-desk.tsx:1505-1506`); the severe threshold (`forage.ts:157`) and the "will heat" verdict are never computed in the UI.
-- Forage lots omit storage kind, days stored and the sale block: `ForageLotView` (`protocol.ts:1138-1150`) carries none of them, and `forageLotSaleBlockReason` (`forage.ts:325`) is not projected.
-- No feed-cover card: `forageCoverDays` (`forage.ts:1462`) and the winter budget closure (`:1511-1590`) exist in the engine, while the UI shows only a kg reserve meter with a per-head estimate (`herd-plan.ts:371-421`).
-- No storage risk card with isolation: the structure badge says "heating" but there is no list of lots inside, no highest-risk value and no isolate action; `coStorageIsolationOnceKey` (`drying.ts:1496`) has no UI.
-- No empty state for forage: the equipment section simply says "No baled forage on hand" (`equipment-desk.tsx:1493`).
-- No forage-specific warnings: `forageAlerts` (`forage.ts:1595`) and the bale-blocked notice (`forage.ts:1169`) never reach the alert lane.
-- The four forage implements are just machine rows; their calibration stamps and tractor pairing are available in the dossier but not summarised on a tile.
+- The bale action opens a generic form. There is no deal block with acres, expected bales, moisture against the severe threshold, fuel, round cost and cash before -> after, and no receipt with settled kg, bales, moisture, grade and feed-cover delta.
+- The moisture verdict is only a gauge tone (`equipment-desk.tsx:2614-2623`); the lot list shows no "blocked from storage - will heat" reason even though wet bales are blocked by the engine (`registry-work-orders.ts:732-743`).
+- No storage step or capacity picker in the bale flow: `ForageLotView` has no `storageStructureId`, so the player cannot see where a bale will go or whether the barn is full before baling.
+- The cut window is one line (`equipment-desk.tsx:2559-2568`), not the optimal / late / rain-risk bands with today marked that the prompt asks for, even though the windrow row already has `rainRiskDays` and `horizonDays` (`protocol.ts:3202-3209`).
+- Rain damage has no memory: `rainHits` is a badge (`equipment-desk.tsx:2590-2597`) with no history tab explaining that the grade loss came from the window and cannot be re-earned by drying.
+- There is no test-lot action in the catalog or the planner, so the estimated moisture can never be replaced by a measured value in the UI.
+- Combustion risk is a badge without an isolation action, a per-structure grouping or the affected lot ids.
+- Feed cover is buried in the Herd page (`animals-desk.tsx:1687-1701`), not beside the forage work that changes it, and the purchased-feed fallback with its cost is not shown.
+- Cover termination through the mulcher is not linked to a weed-legacy readout, even though `mulch` is a catalog verb (`action-catalog.ts` mow/terminate family) and the prompt makes the legacy a consequence.
+- The `ForageLotView` projection omits grade, storage kind, days stored and a blocked-sale reason (`protocol.ts:3167-3181`), so the lot list is thinner than the engine's lot.
 
 ## Proposed UX
 
-- **Forage strip on the Equipment desk**, above the fleet list: four small tiles (baler, cutter, roller, mulcher) with condition, hours, service chip, calibration chip and the paired tractor. An unpaired or out-of-service implement shows the blocking reason.
-- **Cut-window strip:** a three-day ribbon with today marked, a sun or rain icon per day, the crop stage, and one sentence - "Next three days are dry enough to cut" or "2 wet days; defer mowing." The strip is read-only and links to the mow action.
-- **Moisture card** after baling: bale moisture, the severe threshold, a verdict chip ("Safe to store" / "Will heat - blocked"), and the next action (ventilate, re-bale, move to the barn).
-- **Forage lot list** grouped by storage kind (under roof, field stack, wrapped bag, silage bunker) with kg, moisture, quality, days stored, value, a combustion band and a blocked-sale reason with the enabling action.
-- **Herd feed-cover card** on the Animals desk: days of cover, head count, kg on hand, a bar against a one-week line, and the purchased-feed fallback with cost per day. A shortfall shows the engine's own emergency-feed notice.
-- **Storage risk card** per structure: lots inside, highest risk, and an Isolate action with its cost.
-- **Forage planner** as a three-step wizard: operation (mow / rake / bale / mulch / roll) -> field -> review (acres, expected bales or kg, moisture estimate, storage destination, fuel). Every projection labelled.
-- **Test-lot sheet:** lot picker, fee and three-day turnaround, and the result as a quality line with its confidence.
+- **Forage desk card** at the top of the Equipment desk: cut-window strip with Optimal / Late / Rain-risk bands and a today marker, the rain forecast, and one primary verb ("Mow alfalfa on Field 3").
+- **Windrow card**: field, crop, moisture gauge against the safe band, quality, curing days, rain hits, cure advice, and one button that changes with state - Rake, Bale, or "Wait ~2 d (est.)".
+- **Bale dialog deal block**: acres defaulted to the field, expected bales and kg (derived, read-only), moisture estimate labelled, the severe threshold, a plain verdict ("safe to store" or "will heat - blocked"), fuel, round cost and cash before -> after.
+- **Storage picker** inside the bale dialog: structures with free kg, wrong-kind or full structures disabled with the reason in text ("full - 0 kg free") and a move-to suggestion.
+- **Lot receipt** after baling: settled kg, bales, moisture, grade, storage destination, feed-cover delta, and "Do another".
+- **Forage lot card**: kg, moisture, grade, storage, days stored, combustion band with the lot id, blocked-sale reason, and actions Test, Move, Dry, Sell, Feed.
+- **Herd feed-cover card** beside the forage work: days of feed on hand against the herd, a one-week warning line, and the purchased-feed fallback with its daily cost.
+- **Combustion card** per structure: lots inside, highest risk, and an Isolate action; the card is amber with words, not a flame icon alone.
+- **Primary flow**: notice the window -> mow -> watch the windrow cure -> bale when the moisture band is safe -> store where there is room -> see feed cover rise -> test or move if the barn heats.
+- **Progressive disclosure**: the planner shows the window and one windrow list; lot detail opens on demand; the test and move dialogs are one field each.
 
 ## Data and server needs
 
-- Project the cut-window verdict (`forageCutWindow`) and the crop stage into the equipment or field desk view.
-- Add `storageKind`, `daysStored`, `saleBlockedReason`, `enablingTool` and `testResult` to `ForageLotView` (`protocol.ts:1138-1150`); the projection is `forageLotsView` (`observation.ts:785-795`).
-- Expose `forageCoverDays`, the winter budget closure and the purchased-feed cost as a herd or desk projection.
-- Surface `forageAlerts` and the bale-blocked notice in `context.alerts` with ids, so the shared alert lane can carry them.
-- Add mow/rake/bale/mulch/roll and bale/test/move actions to `action-catalog.ts` so they appear outside the All tools dialog.
-- Add forage field, lot and storage-kind pickers to `entity-choices.ts`.
+- Add `grade`, `storageStructureId`, `daysStored`, `blockedSaleReason` and `combustionBand` words to `ForageLotView` (`protocol.ts:3167-3181`).
+- Expose the bale window bands (optimal/late/rain) and the severe moisture threshold as typed fields on the cut-window projection (`protocol.ts:2881-2884`); the windrow already carries `safeMoistureMaxPct` and `targetMoisturePct` (`protocol.ts:3192-3198`).
+- Surface the storage structures' forage capacity in the bale flow, reusing `StorageStructureView` (`protocol.ts:1455-1472`).
+- Add feed cover days and the purchased-feed fallback cost as a typed herd or forage slice; `coverDaysRemaining` exists on the herd row (`herd-plan.ts:61`).
+- Add a test-lot engine action with fee and turnaround, or state "testing not published" instead of implying a measurement.
+- Carry a bale receipt identity so the settled kg, bales, moisture and grade can post once (`registry-work-orders.ts:732-743`).
+- Publish weed-legacy state after cover termination, or mark it "not published" on the mulch receipt.
 
 ## Accessibility
 
-- Keyboard path: forage card -> planner -> operation -> field -> review -> confirm.
-- Moisture, combustion and blocked states are icon plus text with numbers; a red badge is never the only signal.
-- kg, bales, acres, moisture % and temperature °C with tabular figures and explicit units.
-- Reduced motion: the bale counter settles instantly; no flicker on a combustion warning.
-- Wither, severe moisture, combustion, co-storage and cover termination have plain-language tooltips.
-- The cut-window ribbon has a text summary for screen readers, not colour alone.
+- Keyboard path: forage card -> planner -> operation -> field -> confirm -> receipt; per-windrow Rake and Bale are in the same tab order as the card.
+- Moisture, combustion and blocked states are icon plus text with numbers ("21% - will heat", "combustion risk 12%").
+- kg, bales, acres, moisture %, temperature °C and money with tabular figures.
+- Reduced motion: the bale counter settles instantly; a combustion warning does not flicker (`juice.ts:14-22`).
+- Tooltips for wither, severe moisture, combustion, co-storage and cover termination from `glossary.ts` where the terms exist; otherwise the card explains in one line.
+- The forage planner and moisture card fit 360 px with no horizontal overflow; the operation picker and Confirm are 44 px targets.
+- The moisture verdict's accessible name carries its words and numbers, never a red icon alone.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** forage must be dry enough to store; animals eat it through the winter; rain damages quality; some residue should be left or removed for the next crop.
 - **Likely misconception:** "if it is baled, it is stored." The moisture card must show that a wet bale is blocked and dangerous, not just lower quality.
-- **First success:** putting a dry, well-graded lot in the barn and watching feed-cover days rise.
+- **First success:** putting a dry, well-graded lot in the barn and watching feed cover days rise.
 - **Teaching order:** mow and window -> moisture and baling -> storage and rot -> feed cover -> rain and grade -> cover termination -> combustion.
 - **Safe practice:** practice mode; lots can be tested before feeding; storage moves are reversible before combustion.
 
 ## Usability risks
 
-- **A wet bale is stored because the barn had space** - prevention: the moisture verdict blocks the store action and explains why; recovery: dry or ventilate with the next action named.
+- **A wet bale is stored because the barn had space** - prevention: the moisture verdict blocks the store action and explains why; recovery: dry or ventilate.
 - **Feed cover runs out with no early signal** - prevention: the herd card shows days of cover and the purchased-feed cost from day one; recovery: buy feed or cut more.
 - **Rain damage is blamed on the bale rather than the window** - prevention: the lot card records the weather during the window; recovery: the history tab shows the cause.
-- **A combustion warning is ignored as a colour** - prevention: the card says "Heating - move this lot" with the action; recovery: isolate and cool.
+- **A combustion warning is ignored as a colour** - prevention: the card says "heating - move this lot" with the action; recovery: isolate and cool.
+- **The storage picker offers a full or wrong-kind structure and the bale is refused after the trip** - prevention: full or wrong-kind storage is disabled with the reason in text beside a move-to option; recovery: the refusal keeps the lot selected and names the nearest structure with room.
+- **The moisture estimate is taken as the settled grade** - prevention: bale moisture is labelled an estimate until tested; recovery: the test receipt shows the measured value and any block it triggers.
 
 ## Emotional experience and pacing
 
@@ -126,26 +138,13 @@ Legend: yes = the dashboard does this today; partial = some of it exists; no = n
 - [ ] Combustion risk and co-storage spread are shown per structure with an isolation action.
 - [ ] Failed cover termination is recorded and persists into the next season.
 - [ ] Lot kg, testing, repair and feed reconcile once in the ledger.
+- [ ] No raw lot id, tool name or JSON appears on a player surface; a lot is named by crop, moisture and grade with its id only in a disclosure.
+- [ ] Acres, moisture and storage choices are bounded, unit-labelled and defaulted; a missing figure reads "not published", not 0.
+- [ ] The bale dialog shows the deal (expected bales, moisture against the threshold, fuel, cash before -> after) before Confirm and ends in a receipt with "Do another".
+- [ ] The bale dialog is 360 px overflow-free and axe serious/critical clean, and the moisture verdict reads without colour.
 
 ## Core dependencies (out of scope)
 
-- Moisture, heating, combustion, rot, feed quality and cover termination are engine models (`forage.ts:680-1595`); the UI displays them.
-- Forage price factors, testing cost and turnaround, storage capacity and settlement are engine/catalog truth (`forage-constants.ts:7-35`).
+- Moisture, heating, combustion, rot, feed quality and cover termination are engine models; the UI displays them.
+- Forage price factors, testing cost and turnaround, storage capacity and settlement are engine/catalog truth.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
-- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
-- **Still open:**
-  - No forage planner: `manage_forage` (`registry-work-order-forage.ts:38-43`) schedules mow/rake/bale work orders but is absent from the action catalog and from both the Equipment and Field desk filters (`equipment-desk.tsx:49-50`, `field-desk.tsx:13-14`), so it is All-tools-only.
-  - No cut-window strip even though `forageCutWindow` (`forage.ts:1208-1221`) returns a `canCut` verdict and a plain detail string from the three-day forecast.
-  - The moisture card is a raw number in a lot row (`equipment-desk.tsx:1505-1506`); the severe threshold (`forage.ts:157`) and the "will heat" verdict are never computed in the UI.
-  - Forage lots omit storage kind, days stored and the sale block: `ForageLotView` (`protocol.ts:1138-1150`) carries none of them, and `forageLotSaleBlockReason` (`forage.ts:325`) is not projected.
-  - No feed-cover card: `forageCoverDays` (`forage.ts:1462`) and the winter budget closure (`:1511-1590`) exist in the engine, while the UI shows only a kg reserve meter with a per-head estimate (`herd-plan.ts:371-421`).
-  - No storage risk card with isolation: the structure badge says "heating" but there is no list of lots inside, no highest-risk value and no isolate action; `coStorageIsolationOnceKey` (`drying.ts:1496`) has no UI.
-  - No empty state for forage: the equipment section simply says "No baled forage on hand" (`equipment-desk.tsx:1493`).
-  - No forage-specific warnings: `forageAlerts` (`forage.ts:1595`) and the bale-blocked notice (`forage.ts:1169`) never reach the alert lane.
-  - The four forage implements are just machine rows; their calibration stamps and tractor pairing are available in the dossier but not summarised on a tile.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

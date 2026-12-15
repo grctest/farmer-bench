@@ -27,14 +27,9 @@ export const EQUIPMENT_ACQUISITION_OWNER_HOURS: Readonly<
   lease: 0.25,
 };
 
-/**
- * Persisted operator/machinery qualification for a catalog equipment tier.
- * Purpose: specialist (T2/T3) kit must not be acquirable by an unqualified
- * operator, so the gate reads only saved operator state, never caller args.
- * Owner: equipment-acquisition. Sync: `equipment_training` is the workforce
- * certificate granted by `manage_workforce(action='certify')`; the explicit
- * `operatorQualifiedTiers` stamp is the saved import/legacy equivalent.
- */
+/** Persisted operator/machinery qualification for a catalog equipment tier:
+ * specialist (T2/T3) kit must not be acquirable by an unqualified operator, so
+ * the gate reads only saved operator state, never caller args. */
 export function machineTierAllowedFor(state: FarmState, tier: string): boolean {
   if (tier !== 'T2' && tier !== 'T3') return true;
   if (state.machinery.operatorQualifiedTiers?.includes(tier) === true) {

@@ -43,6 +43,8 @@
 | View payment | Receipt | None | Units, rate, fee, net dollars, NAV effect |
 | Exit early | Contract detail → Exit | Confirmation | Clawback preview, then a ledger line if confirmed |
 
+- The soil-test order form is a field picker plus a composite-count stepper (1-15, default from the lab's minimum), a read-only "cost" and "result by" date line with the unit chip "$" and a business-day label; the enrollment wizard uses an eligible-field picker, a term select and a fee total that updates as acres change; there is no nitrate input anywhere.
+
 ## Screens and panels
 
 - **Water-quality card:** practice badge, eligible-crop list, measurement badge ("soil test"), unit ("lb-N-reduced / acre-year"), published rate, three-year term note, per-acre fee, my acres and my credits.
@@ -59,6 +61,8 @@
 - **Before verify:** "Evidence ready: soil test from day 132 (fresh). Practice recorded: yes." or the exact missing item.
 - **After payment:** a receipt and a NAV delta; the credit is shown in both units and dollars.
 - **Warnings:** no nutrient-management practice, soil test missing/stale, test sampled under bad conditions, duplicate enrollment, stacking conflict, contract expired.
+- **The deal before the trigger:** the wizard's final step repeats acres, per-acre fee total, term, expected `lb-N-reduced` with the "depends on measured soil nitrate and freshness" caveat, stacking result and clawback rule in one block before confirm, with the credit labelled "estimate until verified".
+- **In-dialog receipt:** enrollment ends in a receipt stage (dated contract, fee posted, soil-test expiry reminder, "Do another" / "Done"); the verify result is a receipt in both units and dollars with gross, registry fee, net and the NAV delta, announced as a live region.
 
 ## Progression and unlocks
 
@@ -90,6 +94,8 @@
 - The contract timeline is a text list with year labels.
 - Dialogs trap focus and return it; the payment receipt is announced.
 - Reduced motion removes progress animations but not the status changes.
+- The wizard and soil-test panel are keyboard-complete in order field -> composite count -> order/enroll, the freshness chip's bar has a text equivalent ("fresh, sampled 12 days ago") readable by a screen reader, and Escape closes with a discard guard and focus returned to the opening card.
+- At 360 px the freshness chip, unit lines and receipt stack with no horizontal overflow, chips and rows are 44 px, and axe is clean on the card, the wizard and the receipt; visible labels and accessible names match ("Order soil test", "Verify credits").
 
 ## Player mental model and learnability
 
@@ -105,6 +111,8 @@
 - **Using a stale test** - prevention: the freshness chip decays visibly (fresh, aging, stale) with the sample date; recovery: order a new test from the chip.
 - **Confusing pounds of N with dollars** - prevention: both units appear side by side on the receipt; recovery: the receipt reconciles `lb-N-reduced` x rate into net dollars.
 - **Enrolling an acre-year that already earns a carbon or biodiversity credit** - prevention: the stacking panel checks at enrollment; recovery: the other contract is shown so the player can choose.
+- **Verify disabled with no visible reason** - prevention: the readiness line names the exact missing item ("soil test missing - order one") beside the button; recovery: the chip links to the soil-test panel.
+- **A missing nitrate reading read as zero credit** - prevention: the receipt shows "no usable test" rather than 0 lb-N-reduced when the test is void or absent; recovery: the panel offers resampling with the 28-day and rain rules.
 
 ## Emotional experience and pacing
 
@@ -135,6 +143,11 @@
 - [ ] Payment posts once per acre-year and the NAV change is visible.
 - [ ] A stale or invalid test is shown as such, and the next action is offered.
 - [ ] Contract, evidence and payments survive the year boundary and are inspectable.
+- [ ] No raw tool name, JSON or field id appears on the card, wizard or receipt; every number carries its unit (`lb-N-reduced`, acres, $).
+- [ ] The wizard previews acres, fee total, term, expected credit with its caveat, stacking result and clawback rule before confirm.
+- [ ] Ordering a test and verifying credits each end in a receipt stage with a next step, and the NAV delta is announced.
+- [ ] There is no nitrate input field; the freshness chip's bar has a text equivalent and a void test reads "no usable test", not zero.
+- [ ] At 360 px the card and wizard have no horizontal overflow, targets are 44 px, axe is clean, and a test names the 28-day sampling rule path.
 
 ## Core dependencies (out of scope)
 

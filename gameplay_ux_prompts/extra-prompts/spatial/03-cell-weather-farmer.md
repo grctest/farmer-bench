@@ -41,6 +41,8 @@ You stand at the field edge with the sky moving: a rain cell crossing three rows
 | Plan a spray around drift | Spray dialog | Product, time | A drift estimate and the cells it may reach |
 | Compare two days | Weather layer > History | Two days | Side-by-side values with the same seed and day check |
 | Open Weather evidence | Season report > Weather evidence | Season | Pass, fail or unavailable per guarantee |
+| Set map detail | Weather layer > Detail | 1 m / 5 m / 10 m | A labelled selector with the current rung and the cell size each rung shows |
+| Pick the spray product | Spray dialog | Product | A picker of products on hand; no free-text id |
 
 ## Screens and panels
 
@@ -59,6 +61,8 @@ You stand at the field edge with the sky moving: a rain cell crossing three rows
 - **After commitment:** "Day 143: 6 mm rain on 42 cells; hail hit 9 cells; quality -1.4."
 - **Warnings:** the LOD downgrade is announced before the day runs, and a forecast is always styled differently from an observation.
 - **Never hide:** a value that comes from an unwired helper is marked unavailable; the map never fills it with a plausible number.
+- **Deal before commitment:** the spray dialog shows the drift estimate, the cells it may reach, the hail risk and the cost together before Confirm.
+- **In-dialog receipt:** after the spray the dialog keeps the weather receipt - cells wetted, hail cells, quality delta - beside the forecast it replaces, instead of a toast.
 
 ## Progression and unlocks
 
@@ -84,6 +88,8 @@ A crew will not spray in high wind unless the player overrides, and the override
 - Units are mm, degrees and acres; forecasts are visually distinct from observations.
 - Reduced motion removes falling rain and marching hail; the static layer carries the same meaning.
 - "Drift" is explained as "spray carried by the wind" on first use.
+- At 360 px the weather legend, cell inspector and drift card stack with no horizontal overflow, and the layer and detail controls are 44 px targets.
+- Axe is clean with the Weather layer and the cell inspector open, and each overlay's accessible name matches its legend word ("hail", "rain", "warm"), never a raw layer id.
 
 ## Player mental model and learnability
 
@@ -99,6 +105,8 @@ A crew will not spray in high wind unless the player overrides, and the override
 - **An LOD downgrade hides a cell** - prevention: a downgrade banner and a "smoothed" label on the layer; recovery: raise detail.
 - **Trust risk: the layer shows values from a helper the tick never uses** - prevention: every value names its source; recovery: unwired sources are marked unavailable in the evidence card.
 - **The hail band is read as a single row** - prevention: the band card shows affected acres and cells; recovery: the cell inspector.
+- **A dry-looking cell is actually wet because the layer is smoothed** - prevention: the "smoothed" label rides on every value at reduced detail; recovery: raise detail or open the cell inspector.
+- **The detail selector silently changes the numbers** - prevention: the selected rung and its cell size stay visible beside the layer; recovery: the history comparison re-reads both days at the same detail.
 
 ## Emotional experience and pacing
 
@@ -130,6 +138,11 @@ A crew will not spray in high wind unless the player overrides, and the override
 - [ ] Under Standard the grid weather layer is unavailable with a reason, never a fake grid.
 - [ ] Every weather value names its source, and an unwired source is marked unavailable.
 - [ ] A map-detail downgrade is visible before the player acts.
+- [ ] Every weather number is bounded and unit-labelled (mm, degrees, acres), and the detail selector shows its current value and default.
+- [ ] The deal (drift cells, hail risk, cost) is visible before the spray commits, and the result ends in a receipt that keeps the forecast beside the actual.
+- [ ] No layer id, helper name or raw enum appears on the map; "unavailable" replaces any value the live tick does not publish.
+- [ ] At 360 px there is no horizontal overflow, the overlay controls are 44 px, and axe is clean with the layer open.
+- [ ] A test names the behaviour: two reads at the same seed and day produce identical layer values and the determinism chip shows a match.
 
 ## Core dependencies (out of scope)
 

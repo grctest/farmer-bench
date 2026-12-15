@@ -43,6 +43,8 @@ You are running the curing shed: slow air, careful timing, small lots. At 90 kg 
 | Hold | Lot -> Hold | - | Ages |
 | Status | Line card | - | Capacity, batches, next action |
 
+- The batch dialog's raw-lot picker shows crop, kg, quality and age per row (no lot ids) and sorts by quality; the kg field is a whole-number input with a slider bounded to the lesser of the lot's kg and today's remaining 90 kg/day, unit chip "kg", defaulted to that maximum; the $30/kg price is read-only.
+
 ## Screens and panels
 
 - **Shop card:** "$68,000. 90 kg/day. Keeps about 72%. 90-day shelf. Sells near $30/kg - a small-batch premium line."
@@ -62,6 +64,8 @@ You are running the curing shed: slow air, careful timing, small lots. At 90 kg 
 - **Spoilage:** kg and value lost, never silent.
 - **Sale:** $30/kg read-only; gate explained.
 - **NAV:** once.
+- **The deal before the trigger:** the batch dialog shows raw lot quality, kg in, 72% kg out, shelf date, estimated gross and the premium delta against a commodity lot in one block before confirm, with the gross labelled "estimate".
+- **In-dialog receipt:** the batch result stays in the dialog (kg cured, shelf date, quality carried) with "Start another" and "Done"; the sale receipt reconciles the estimated gross with the settled $30/kg proceeds.
 
 ## Progression and unlocks
 
@@ -96,6 +100,8 @@ You are running the curing shed: slow air, careful timing, small lots. At 90 kg 
 - Units: kg, kg/day, $/kg, $, days.
 - Numeric field plus slider.
 - Reduced motion; screen-reader labels.
+- The batch dialog's controls follow the Tab order lot picker -> kg field -> Review, the kg field is a labelled spinbutton ("Batch size, kg") with arrow-key stepping, and Escape closes with focus returned to the line card's "Process" button.
+- At 360 px the batch dialog stacks its picker, quality note, slider and deal block with no horizontal overflow, targets are 44 px, and axe is clean with the dialog open; visible labels and accessible names match ("Start batch", "Sell").
 
 ## Player mental model and learnability
 
@@ -111,6 +117,8 @@ You are running the curing shed: slow air, careful timing, small lots. At 90 kg 
 - **Missing the 90-day shelf** - prevention: days-to-expiry on every lot card, amber at 20 days and red at 5; recovery: a salvage sale that reports the kg and value lost, never a silent disappearance.
 - **Expecting the $68,000 line to pay back fast** - prevention: the build confirm states the payback caution from 90 kg/day x $30/kg; recovery: the line card keeps cumulative margin beside the capital spent.
 - **Trusting the estimated gross as final** - prevention: label the batch preview "estimate"; recovery: the sale ticket reconciles estimate and actual.
+- **A low-quality lot looking identical to a premium one** - prevention: the picker shows quality per row and a "suits curing" tag, with an unavailable row explaining why ("no capacity today", "still aging") instead of vanishing; recovery: the row links to the lot inspector.
+- **An unknown grade or shelf date reading as zero** - prevention: an ungraded lot shows "not graded" and a lot with no shelf date shows "unknown", never 0 kg or $0; recovery: the inspector offers grading or salvage.
 
 ## Emotional experience and pacing
 
@@ -141,6 +149,11 @@ You are running the curing shed: slow air, careful timing, small lots. At 90 kg 
 - [ ] Quality carries through.
 - [ ] NAV counts line and stock once.
 - [ ] Failures are specific and recoverable.
+- [ ] The batch dialog previews kg in, 72% kg out, shelf date, estimated gross and premium delta before confirm, and the gross is labelled "estimate".
+- [ ] The batch kg is whole, bounded by the lot and 90 kg/day, unit-labelled and defaulted; the $30/kg price and the quality are read-only, never typed.
+- [ ] The build confirm, batch dialog and sale receipt share one shell and end in an in-dialog receipt with a next step.
+- [ ] At 360 px the batch dialog has no horizontal overflow, targets are 44 px, axe is clean, and a test names the 500 kg -> 360 kg preview.
+- [ ] The picker never hides a lot silently: an unavailable row states its reason, and unknown grade or shelf date reads "not graded" / "unknown", never zero.
 
 ## Core dependencies (out of scope)
 

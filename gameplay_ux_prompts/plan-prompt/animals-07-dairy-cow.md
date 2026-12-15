@@ -44,6 +44,8 @@ Be the milker: a herd in the parlor every day, a bulk tank you keep cold, and a 
 | Ship milk | Tank widget / Sell tab | Buyer | Graded settlement with components and SCC dock |
 | Sell cull cow / calf | Herd > Sell tab | Animal, buyer | Separate beef-calf and cull-cow prices |
 
+- **Control notes:** the TMR is four required pickers with stock on hand per component; milking frequency is a two-option control that states labour hours and mastitis hazard beside each option; ship litres are bounded by the tank's contents with a live net-check readout.
+
 ## Screens and panels
 
 - **Herd header:** cows in milk, average days in milk, tank °C, SCC, milk today, health.
@@ -62,6 +64,8 @@ Be the milker: a herd in the parlor every day, a bulk tank you keep cold, and a 
 - **After commitment:** the milk check inbox card ("Grade A, 3.8% fat, 3.1% protein, SCC 180k, net X"), tank reset, cash line, and SCC trend update.
 - **Warnings:** tank warming, tank at dump threshold, SCC rising, mastitis detected, HPAI hold, dry-off overdue, TMR component missing, heat stress.
 - **A blocked shipment says why:** OK / WITHDRAWAL / TEMPERATURE / SCC, each with a plain sentence and the enabling action.
+- **The deal before the button:** the ship dialog shows litres, grade band, component estimates, the SCC dock and the net check before -> after as an estimate, with the temperature and withdrawal state in the same block.
+- **Receipt in the dialog:** the milk check stays on screen as a receipt (grade, fat/protein, SCC, base price, each dock, net) with the tank reset line, not only in the inbox.
 
 ## Progression and unlocks
 
@@ -91,6 +95,8 @@ Be the milker: a herd in the parlor every day, a bulk tank you keep cold, and a 
 - Components, prices and SCC use tabular figures with units.
 - The lactation chart has a text summary and a data table.
 - Reduced motion disables the milk-flow animation.
+- At 360 px the tank widget and milk-check lines wrap without horizontal overflow; Cool and Ship are 44 px targets and never hover-only.
+- Axe is clean for serious/critical issues on the dairy screen and ship dialog; the tank gauge's accessible name states "3.2°C - good" rather than a colour.
 
 ## Player mental model and learnability
 
@@ -106,6 +112,8 @@ Be the milker: a herd in the parlor every day, a bulk tank you keep cold, and a 
 - **Shipping under withdrawal** - prevention: the ship dialog names WITHDRAWAL with the milk-discard hours left; recovery: the withdrawal card shows all three clocks.
 - **Mixing up withdrawal clocks** - prevention: injectable, feed and milk-discard clocks are separate rows; recovery: each row states its own remaining time.
 - **Trusting SCC as a vague number** - prevention: the SCC band with a plain label sits beside the price effect; recovery: the milk check shows the dock as a line item.
+- **Three withdrawal clocks collapsed into one number** - prevention: injectable, feed and milk discard are separate rows with their own end times, and the ship dialog names which one blocks; recovery: each row expands to the treatment that started it.
+- **A tank temperature that rounds to "4°C" while past the safe maximum** - prevention: the gauge shows one decimal and a band label ("good" / "at limit" / "dump risk"), never only a rounded integer; recovery: the dump event names the temperature reached.
 
 ## Emotional experience and pacing
 
@@ -140,6 +148,11 @@ Be the milker: a herd in the parlor every day, a bulk tank you keep cold, and a 
 - [ ] Dry-off at the right day is prompted and its consequence is explained.
 - [ ] Milk, calf and cull-cow sales are distinct.
 - [ ] Manure is visible and usable.
+- [ ] Every number (litres, °C, SCC, ¢) is bounded, unit-labelled and formatted; the milk-check net is an estimate until the settlement posts.
+- [ ] The ship dialog shows current tank state, withdrawal and SCC beside the choice, plus cash before -> after, before commitment.
+- [ ] The milk check ends on an in-dialog receipt listing every dock, and also lands in the inbox.
+- [ ] A blocked shipment names WITHDRAWAL, TEMPERATURE or SCC in plain words with the enabling action.
+- [ ] A test would fail if the tank stopped warning before 9°C or if a withdrawal clock stopped blocking the ship action.
 
 ## Core dependencies (out of scope)
 

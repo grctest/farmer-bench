@@ -1,10 +1,7 @@
 /**
- * Single authoritative buyer-standing read for every priced sale outlet.
- *
- * Reputation, delivery-window standing and the published blacklist are blended
- * here so spot, direct, elevator, forward, auction, custom, co-op and finished
- * good outlets cannot price or admit a buyer differently. Callers never supply
- * a score, band, multiplier or blacklist flag.
+ * Single authoritative buyer-standing read for every priced sale outlet: reputation,
+ * delivery standing and the blacklist are blended once, and callers never supply a
+ * score, band, multiplier or blacklist flag.
  */
 import { clampStanding } from './direct-channels.ts';
 import { DELIVERY_MISS_PENALTY_CENTS_PER_BU } from './market-system.ts';
@@ -22,13 +19,9 @@ import {
 import type { FarmState } from './state/types.ts';
 
 /**
- * Canonical standing authority for a buyer id.
- * Purpose: the catalog's named elevator-staff contact is the same buyer the
- * elevator sale path records under `COUNTERPARTY.elevator`. Negotiation
- * sessions address the contact, so reads and writes must share one authority
- * or a negotiation stays neutral after real elevator sales move standing.
- * Owner: buyer-standing. Sync: keep in step with `COUNTERPARTY.elevatorStaff`
- * and `buyer_contact_id` on the `spot_elevator` market channel.
+ * Stateless standing authority for a buyer id: the named elevator-staff contact and
+ * `COUNTERPARTY.elevator` are one buyer, so negotiation reads and elevator sales
+ * writes share an authority.
  */
 export function buyerStandingKey(buyerId: string): string {
   return buyerId === COUNTERPARTY.elevatorStaff
@@ -36,11 +29,41 @@ export function buyerStandingKey(buyerId: string): string {
     : buyerId;
 }
 
-export function resolveBuyerStandingKey(
+/**
+ * Ranked receiving channel for the shared local elevator.
+ * Purpose: naming the one channel the standing authority folds avoids a
+ * literal duplicated across ranking, booking and settlement.
+ * Owner: buyer-standing. Sync: `spot_elevator` in the market catalog.
+ */
+export const SPOT_ELEVATOR_CHANNEL_ID = 'spot_elevator';
+
+/**
+ * Buyer ids whose standing is stored under one canonical key. A persisted
+ * record written under any alias still reads back through the canonical key.
+ * Owner: buyer-standing. Sync: mirrors `buyerStandingKey`.
+ */
+const BUYER_STANDING_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  [COUNTERPARTY.elevator]: [
+    COUNTERPARTY.elevatorStaff,
+    SPOT_ELEVATOR_CHANNEL_ID,
+  ],
+};
+
+/** Every key an existing record for this buyer may have been written under. */
+function buyerStandingAliases(standingKey: string): readonly string[] {
+  return [standingKey, ...(BUYER_STANDING_ALIASES[standingKey] ?? [])];
+}
+
+/**
+ * One standing key per buyer for miss, ranking, quote, block, record and negotiation:
+ * the ranked channel, staff contact and plain elevator id resolve to the same buyer.
+ */
+export function standingKeyForBuyer(
   state: FarmState,
   buyerId: string,
 ): string {
   const key = buyerStandingKey(buyerId);
+  if (key === SPOT_ELEVATOR_CHANNEL_ID) return COUNTERPARTY.elevator;
   const processorPrefix = `${COUNTERPARTY.processor}:`;
   if (key === COUNTERPARTY.processor) {
     return resolveProcessorReputationKey(state);
@@ -52,6 +75,14 @@ export function resolveBuyerStandingKey(
     );
   }
   return key;
+}
+
+/** Compatibility alias for the single state-aware standing resolver. */
+export function resolveBuyerStandingKey(
+  state: FarmState,
+  buyerId: string,
+): string {
+  return standingKeyForBuyer(state, buyerId);
 }
 
 /** One resolved buyer standing snapshot, derived only from persisted state. */
@@ -99,38 +130,66 @@ function deliveryMissFundsKey(buyerId: string): string {
   return `delivery_miss:${buyerId}`;
 }
 
+/**
+ * First finite value recorded under any alias of one standing key.
+ * Purpose: a delivery standing or miss marker written before the aliases were
+ * folded must still be read by the canonical key, or a sale prices against
+ * standing it never moved. Owner: buyer-standing. Sync: alias order is
+ * canonical first, then `BUYER_STANDING_ALIASES`.
+ */
+function standingValueAcrossAliases<T>(
+  standingKey: string,
+  read: (key: string) => T,
+): T | undefined {
+  for (const alias of buyerStandingAliases(standingKey)) {
+    const value = read(alias);
+    if (value !== undefined) return value;
+  }
+  return undefined;
+}
+
 // @lat: [[scoring#Settlement trust boundaries]]
 /** Resolves one buyer's standing from reputation, delivery history and blacklist. */
 export function getBuyerStanding(
   state: FarmState,
   buyerId: string,
 ): BuyerStanding {
-  const standingKey = resolveBuyerStandingKey(state, buyerId);
+  const standingKey = standingKeyForBuyer(state, buyerId);
   const reputationScore = counterpartyReputationMultipliers(
     state,
     standingKey,
   ).score;
-  const rawDelivery =
-    state.extendedSystems?.marketSalePaths?.counterpartyStanding?.[standingKey];
+  const rawDelivery = standingValueAcrossAliases(
+    standingKey,
+    (key) => {
+      const value =
+        state.extendedSystems?.marketSalePaths?.counterpartyStanding?.[key];
+      return typeof value === 'number' && Number.isFinite(value)
+        ? value
+        : undefined;
+    },
+  );
   const deliveryStanding =
-    typeof rawDelivery === 'number' && Number.isFinite(rawDelivery)
-      ? clampStanding(rawDelivery)
-      : null;
+    rawDelivery === undefined ? null : clampStanding(rawDelivery);
   const score =
     deliveryStanding === null
       ? reputationScore
       : Math.round((reputationScore + deliveryStanding) / 2);
   const complianceFactor = regulatorComplianceFactor(state);
   const missBu =
-    state.programsState?.funds?.[deliveryMissFundsKey(standingKey)] ?? 0;
-  const penalty =
-    Number.isFinite(missBu) && missBu > 0
-      ? Math.round(missBu * DELIVERY_MISS_PENALTY_CENTS_PER_BU)
-      : 0;
+    standingValueAcrossAliases(standingKey, (key) => {
+      const value = state.programsState?.funds?.[deliveryMissFundsKey(key)];
+      return typeof value === 'number' && Number.isFinite(value) && value > 0
+        ? value
+        : undefined;
+    }) ?? 0;
+  const penalty = Math.round(missBu * DELIVERY_MISS_PENALTY_CENTS_PER_BU);
   const band = reputationBand(score);
-  const listed = (
-    state.extendedSystems?.marketSalePaths?.blacklistedBuyers ?? []
-  ).includes(standingKey);
+  const blacklistedBuyers =
+    state.extendedSystems?.marketSalePaths?.blacklistedBuyers ?? [];
+  const listed = buyerStandingAliases(standingKey).some((key) =>
+    blacklistedBuyers.includes(key),
+  );
   const blacklistCause: BuyerStanding['blacklistCause'] = listed
     ? 'list'
     : band === 'blacklisted'
@@ -175,11 +234,20 @@ export function buyerStandingBlock(
   };
 }
 
-/** Records a paid sale at the one priced counterparty used by standing reads. */
+/**
+ * Records a paid sale at the one priced counterparty used by standing reads.
+ * Purpose: the write must land on the same key `getBuyerStanding` reads, so a
+ * sale through `spot_elevator`, the staff contact or `elevator` is one buyer.
+ * Owner: buyer-standing. Sync: always the `standingKeyForBuyer` result.
+ */
 export function recordBuyerSale(
   state: FarmState,
   buyerId: string,
   revenueCents: number,
 ): FarmState {
-  return recordSaleReputation(state, buyerStandingKey(buyerId), revenueCents);
+  return recordSaleReputation(
+    state,
+    standingKeyForBuyer(state, buyerId),
+    revenueCents,
+  );
 }

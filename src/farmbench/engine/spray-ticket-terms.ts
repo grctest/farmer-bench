@@ -1,11 +1,8 @@
 /**
- * T10 spray-ticket terms: precision pays, vagueness costs, stop rules bite.
- *
- * Lives beside `crop-interventions.ts` and consumes (never rewrites) the
- * drift core: `applySprayDriftComplaints` is called, not edited. Wording/ID
- * checks reuse `scoreTaskInstruction` (the chore mirror) instead of a second
- * text grader. All seeded draws use `rngPhaseCoordinate` on the registered
- * `spray.coverage` stream.
+ * Spray-ticket terms: precision pays, vagueness costs, stop rules bite.
+ * Consumes (never rewrites) the drift core via `applySprayDriftComplaints`;
+ * wording/ID checks reuse `scoreTaskInstruction`, and seeded draws use
+ * `rngPhaseCoordinate` on the registered `spray.coverage` stream.
  */
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';

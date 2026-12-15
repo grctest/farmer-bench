@@ -265,13 +265,10 @@ export function applySprayLabelChecks(input: {
 /* ---------------- Zone-scoped gates (Phase 2 §E) ------------------------ */
 
 /**
- * Legal-mirror blocks: the only label cuts that refuse a zoned spray order.
- * Off-label rates (MAX_RATE/ANNUAL_RATE/under-rate), wind,
- * drift, inversion, rainfast, temperature, pollinator, stage cut-off and RUP
- * certification BOOK (violation + warning, priced per zone at commit) but
- * never block — per the Clarkson-law constraint. Drift geometry stays
- * provisional: this gate reuses the label thresholds untouched (`zoneLabelCheck`
- * warns on the same cuts in-module) and retunes nothing.
+ * Legal-mirror blocks: the only label cuts that refuse a zoned spray order. Off-label
+ * rates, wind, drift, inversion, rainfast, temperature, pollinator, stage and RUP
+ * certification BOOK (violation plus priced warning) but never block, per the
+ * Clarkson-law constraint. Thresholds are reused untouched.
  */
 export const BLOCKING_LABEL_REASONS: ReadonlySet<LabelViolationReason> =
   new Set<LabelViolationReason>([
@@ -348,17 +345,9 @@ function strictLabelPolicy(
 }
 
 /**
- * Per-zone label gate for a spray create: same thresholds as the whole-field
- * checker (full `applicationViolationReasons` scan over the same
- * `checkApplicationLabel` cuts `zoneLabelCheck` delegates to), evaluated
- * independently per target zone. Returns the legal-mirror blocks only; every
- * other cut stays on the legacy BOOK path (`applySprayLabelChecks`, unchanged)
- * so off-label rates keep pricing damage per zone instead of refusing.
- *
- * Plant-back uses the field's persisted application stamp and required days
- * when the caller supplies no elapsed-days override, so an active interval no
- * longer self-skips. A field with no stamp still skips the unevaluable cut.
- * Drift geometry is the provisional kernel — no retune here.
+ * Per-zone label gate for a spray create: the whole-field thresholds evaluated per
+ * zone, returning legal-mirror blocks only while other cuts stay on the BOOK path.
+ * Plant-back reads the persisted application stamp when no override is supplied.
  */
 export function checkZoneSprayBlocks(input: {
   readonly state: FarmState;

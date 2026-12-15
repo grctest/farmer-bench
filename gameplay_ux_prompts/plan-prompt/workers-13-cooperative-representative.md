@@ -39,6 +39,7 @@ You are a member-owner of the local co-op, not just a customer. You deliver grai
 | Leave the co-op | Membership panel → Leave | reason | Standing penalty and rejoin cooldown disclosed |
 | Check standing | Co-op card | none | Standing band and history |
 | Recover a default | Notice → Repair | payment or delivery | Penalty shown and standing path explained |
+| Choose a delivery lot | Delivery tracker → Deliver | lot, quantity bounded by the bushels left on contract | Premium versus spot and grade eligibility previewed before confirm |
 
 ## Screens and panels
 
@@ -56,6 +57,8 @@ You are a member-owner of the local co-op, not just a customer. You deliver grai
 - **Warnings:** "Capital call due in 3 days." "You've delivered 60% of your contract with 2 weeks left." "Leaving costs 5 standing and a 30-day rejoin wait."
 - **After commitment:** journal lines, updated equity and cash, a standing delta with a reason, and a statement entry.
 - A missed call shows a penalty and an equity write-down, never a silent reset.
+- **The deal, visible before commitment:** the delivery and call dialogs restate lot, bushels, premium above spot, equity change and cash after before confirm.
+- **In-dialog receipt:** each delivery, call payment or patronage read ends in the panel with the settled lines and "Do another", not only a journal entry.
 
 ## Progression and unlocks
 
@@ -88,6 +91,8 @@ You are a member-owner of the local co-op, not just a customer. You deliver grai
 - Delivery progress is a bar plus "1,200 of 2,000 bu".
 - Reduced motion disables bar animation; the value stays.
 - Leaving the co-op is a two-step confirmation with the penalties spelled out.
+- Join, deliver, pay a call and the patronage statement are reachable by keyboard, the membership panel and tracker stack at 360 px with no horizontal overflow, and Deliver, Pay and Join keep 44 px targets.
+- Axe is clean of serious/critical violations on the membership panel, and the capital call banner's accessible name states the amount and due date rather than "Call #3".
 
 ## Player mental model and learnability
 
@@ -103,6 +108,8 @@ You are a member-owner of the local co-op, not just a customer. You deliver grai
 - **Delivering non-conforming grain for the premium** - prevention: the contract grade is on the tracker; recovery: `Regrade` or `Deliver elsewhere`.
 - **Confusing the co-op with the competing farm** - prevention: the competitor card is separate with its own label; recovery: each delivery names its counterparty.
 - **Reading patronage as cash** - prevention: the statement splits cash share and retained equity; recovery: the membership panel shows both.
+- **Treating equity as spendable money** - prevention: the equity row carries a "not spendable" note beside the haircut; recovery: the membership panel shows what a capital call would draw from cash instead.
+- **A capital call payment defaulting to a funding source the player did not choose** - prevention: the source picker shows cash and reserve with balances and defaults only when one is sufficient; recovery: the banner keeps the call unpaid and says why.
 
 ## Emotional experience and pacing
 
@@ -131,6 +138,11 @@ You are a member-owner of the local co-op, not just a customer. You deliver grai
 - [ ] Missing a call or a delivery has a visible penalty and a recovery path.
 - [ ] Equity is visible in the membership panel and reflected in the farm's value.
 - [ ] A non-conforming lot cannot collect the premium.
+- [ ] No raw tool name, JSON or co-op id appears on the membership panel; equity rows say what they are and whether they are spendable.
+- [ ] Capital call amount, due date, funding source and consequence are all visible before Pay, and the cash after paying is previewed.
+- [ ] Every delivery, call payment or patronage read ends in an in-dialog receipt with the settled lines and a "Do another" action.
+- [ ] Missing values (unposted patronage, pending equity) read "not published yet", never zero.
+- [ ] At 360 px the panel and tracker do not overflow horizontally, axe is clean of serious/critical violations, and a test names the premium-only-on-conforming-grade behaviour.
 
 ## Core dependencies (out of scope)
 

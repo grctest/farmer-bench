@@ -77,14 +77,7 @@ declare module './state/land-state.ts' {
     readonly lastColdExposureYearIndex?: number;
     readonly lastColdExposureDay?: number;
     readonly coldExposureCount?: number;
-    /**
-     * Milking-parlor operating seams. Purpose: carry the catalog stall count,
-     * the current session's cow count and the day's operator-hours so milking
-     * is a bounded, state-derived operation rather than an instant flag check.
-     * Owner: the dairy/machinery domain; stamps come from acquisition and the
-     * collect handler. Sync: session counters reset when the day changes and
-     * never exceed `parlorStalls` from the catalog row.
-     */
+    /** Milking-parlor operating seams: catalog stalls, session cows and operator hours today. */
     readonly parlorStalls?: number;
     readonly parlorSessionCows?: number;
     readonly parlorSessionYearIndex?: number;
@@ -96,52 +89,17 @@ declare module './state/land-state.ts' {
     /** Bulk-tank litres available/used, derived from the catalog milk capacity. */
     readonly milkCapacityL?: number;
     readonly milkUsedL?: number;
-    /**
-     * Persisted calendar acquisition date for auction/resale age. Purpose: a
-     * milk tank that sat idle still ages, so hours alone cannot understate its
-     * age at sale. Owner: the machinery domain; stamped by milk-tank buy/lease
-     * from the run clock. Sync: both fields must be present or age falls back
-     * to the hours proxy; other machines stay on the hours basis.
-     */
+    /** Acquisition date for auction/resale age; both absent falls back to the hours proxy. */
     readonly acquisitionYearIndex?: number;
     readonly acquisitionDay?: number;
-    /**
-     * Persisted fuel contamination stamp (0..100 share) for the machine's
-     * on-board tank. Purpose: bad fuel moves burn, wear and fuel quotes, so
-     * the tank's quality must be state rather than a caller argument. Owner:
-     * the machinery domain; stamped by refuel/fuel-quality handlers. Sync: the
-     * 0..100 scale matches lot `qualityPct` conventions so the lot-side stamp
-     * stays compatible; `fuelGrade` itself is stamped by scenario/acquisition.
-     */
+    /** On-board tank contamination share (0..100) that moves burn, wear and fuel quotes. */
     readonly fuelContaminationPct?: number;
-    /**
-     * Idempotency marker for a completed paid repair. Purpose: scheduler, shop,
-     * reflection and replay paths must not re-post cash or re-heal condition
-     * for the same repair. Owner: machinery; stamped by `applyIdempotentRepair`.
-     * Sync: the key binds machine, tick and gain; the check runs before any
-     * ledger post or condition write.
-     */
+    /** Idempotency marker for a completed paid repair, binding machine, tick and gain. */
     readonly lastRepairKey?: string;
     readonly lastRepairTick?: number;
-    /**
-     * Resume-on-repair list persisted with the repair job (B489).
-     *
-     * Purpose: the paused operator-held work-order ids captured when the
-     * repair was booked are stored on the machine that owns the job, and the
-     * machinery completion pass resumes exactly these ids. Owner: the
-     * `repair_machine` tool writes it from persisted scheduler state;
-     * `completeReadyRepairs` consumes and clears it. Sync: absent or empty
-     * means nothing resumes; the browser never infers the list.
-     */
+    /** Resume-on-repair list: paused operator-held order ids the completion pass resumes. */
     readonly repairResumeWorkOrderIds?: readonly string[];
-    /**
-     * Bounded spill-release state for this machine (fuel, hydraulic or
-     * implement-break). Purpose: a leak is contained then cleaned as two
-     * priced steps, not silently erased. Owner: machinery; writers are
-     * `recordMachineSpill`, `containMachineSpill` and `cleanMachineSpill`.
-     * Sync: at most one active spill per machine; cleanup settles through the
-     * ledger separately from `repairMachine`.
-     */
+    /** At most one active spill (fuel, hydraulic or implement-break), contained then cleaned. */
     readonly spill?: MachineSpillState;
     /**
      * Catalog fire event that last damaged this machine. Purpose: the fire
@@ -275,8 +233,6 @@ export interface MachineWearInput {
 // @lat: [[machinery-labor#Machinery, labor, and stores#Machinery wear]]
 /** Shared machine service interval hours constant used across machinery calculations. */
 export const MACHINE_SERVICE_INTERVAL_HOURS = 100;
-const PROVISIONAL_SERVICE_PARTS_RATE = 0.02;
-const PROVISIONAL_SERVICE_FEE_CENTS = 12_000;
 
 /** Returns the remaining operating hours before routine service is due. */
 export function machineHoursUntilService(machine: MachineState): number {
@@ -288,13 +244,19 @@ export function machineHoursUntilService(machine: MachineState): number {
   );
 }
 
-/** Estimates parts and service-fee costs for routine machine maintenance. */
+/**
+ * Routine-service price: the repair quote for the condition Night service restores,
+ * floored at the NAV uplift that write records, so servicing cannot mint NAV.
+ */
 export function machineMaintenanceCostCents(machine: MachineState): number {
-  const machineValue = machine.purchaseCostCents ?? machine.resaleValueCents;
-  return (
-    Math.round(machineValue * PROVISIONAL_SERVICE_PARTS_RATE) +
-    PROVISIONAL_SERVICE_FEE_CENTS
+  const conditionGain = Math.max(0, 100 - machine.condition);
+  const quote = dealerRepairQuoteCents(machine, conditionGain, false);
+  const navGain = Math.max(
+    0,
+    withRecomputedResale(machine, 100).resaleValueCents -
+      machine.resaleValueCents,
   );
+  return Math.max(quote, navGain);
 }
 
 /** Applies distance/time-based wear to a machine. */
@@ -331,13 +293,8 @@ export function applyMachineWear(
 }
 
 /**
- * Returns breakdown probability for the supplied operating hours.
- *
- * Purpose: the condition/hours hazard layer consumed by the Night failure roll.
- * Owner: machinery domain; the engine adds neglect and cold uplift afterwards
- * and applies its own combined cap. Sync: this helper's standalone cap is 0.25
- * while `machineBreakdownProbability` caps the uplifted combined probability at
- * 0.6 — the two limits are distinct layers and are not interchangeable.
+ * Breakdown probability for the supplied operating hours (standalone cap 0.25;
+ * `machineBreakdownProbability` caps the uplifted total at 0.6).
  */
 export function breakdownHazard(machine: MachineState, hours: number): number {
   if (!Number.isFinite(hours) || hours < 0) {
@@ -352,12 +309,8 @@ export function breakdownHazard(machine: MachineState, hours: number): number {
 }
 
 /**
- * Layers the neglect and cold-start uplifts onto a base breakdown hazard.
- * Purpose: one place decides which uplifts apply, so a tractor-fed implement
- * with no fuel tank still takes the cold-start uplift it computed, while the
- * neglect uplift stays gated on the fuel/calibration regime. Owner: machinery
- * domain. Sync: `createMachinerySystem` is the only caller; the combined cap is
- * 0.6 and a zero cold risk leaves the base (and legacy behaviour) untouched.
+ * Layers neglect and cold-start uplifts onto a base breakdown hazard, capped at 0.6;
+ * a zero cold risk leaves the base untouched.
  */
 export function machineBreakdownProbability(
   baseProbability: number,
@@ -388,13 +341,8 @@ export function isHeaderMachine(machine: { readonly equipmentId?: string }): boo
 }
 
 /**
- * Header-only breakage probability for the supplied cutting hours.
- * Purpose: headers fail from cutterbar fatigue and foreign-object strikes
- * proportional to hours spent cutting at full load, not to the power
- * unit's engine hours — so a header kept past service carries its own
- * hazard even behind a fresh combine. The steeper ramp (full load by 6 h
- * vs 10 h) and the higher base rate are provisional (estimate/low) until
- * rock-strike logs calibrate them. Standalone cap 0.25 like breakdownHazard.
+ * Header-only breakage probability from cutting hours at load (cap 0.25);
+ * the steeper ramp and base rate are provisional until rock-strike logs calibrate them.
  */
 export function headerBreakageHazard(
   header: { readonly condition: number },
@@ -417,12 +365,8 @@ export function headerBreakageHazard(
 }
 
 /**
- * Returns the work-rate modifier for a machine's condition band.
- * Purpose: converts persisted condition into slower progress for 40-69 and a
- * flat 1.0 at 70+. Owner: engine/machinery. Sync: a machine below
- * `GROUNDED_CONDITION` has rate 0 — it cannot progress at all. `machineGrounded`
- * remains the binding gate that refuses the grounded baler at activation, but
- * any caller reading the rate directly now sees the same refusal.
+ * Work-rate modifier by condition band: slower progress for 40-69, flat 1.0 at 70+,
+ * and 0 below `GROUNDED_CONDITION`.
  */
 export function machineWorkRateFactor(condition: number): number {
   if (!Number.isFinite(condition) || condition < 0 || condition > 100) {
@@ -607,13 +551,8 @@ export function withRecomputedResale(
 }
 
 /**
- * Realistic cash resale basis: condition once, then hours/age depreciation and
- * the published resale haircut. NAV and sale quote share this basis so a paper
- * value can never exceed what the machine actually fetches. Leased kit owns no
- * equity, so it is deliberately worth zero here even though its full-condition
- * basis still prices repairs; keeping this one write zero also holds NAV at zero.
- * Owner: the machinery domain. Sync: every condition write routes through
- * `withRecomputedResale`, so this guard alone prevents a leased-asset NAV mint.
+ * Realistic cash resale basis shared by NAV and sale quotes: condition once, then
+ * hours/age depreciation and the published haircut. Leased kit is worth zero.
  */
 export function realisticResaleValueCents(
   machine: MachineState,
@@ -1108,13 +1047,8 @@ export function dealerRepairQuoteCents(
 }
 
 /**
- * Increase in machinery NAV when a repair restores condition.
- *
- * Purpose: the repair readout must match the scored machinery bucket, which
- * uses the haircut/hours basis in `realisticResaleValueCents`. Owner: machinery
- * valuation; `withRecomputedResale` is the only condition-write site. Sync:
- * scoring and the repair tool both consume this helper, so switching basis
- * here moves both figures together.
+ * Increase in machinery NAV when a repair restores condition, on the same
+ * haircut/hours basis `realisticResaleValueCents` uses so the readout matches scoring.
  */
 export function repairValueGainCents(
   machine: MachineState,
@@ -1143,18 +1077,8 @@ export function repairNetNavCents(
 }
 
 /**
- * One priced repair record: the single quote authority shared by the
- * `repair_machine` tool's published quote and its ledger posting.
- *
- * Purpose: the tool used to publish a full-condition audit quote and charge a
- * different resale-basis quote, so "the quote shown" and "the posting after"
- * were two computations. This record is the one computation: `partsCents` is
- * the stocked-parts leg credited to inventory (yard only; a dealer quote is
- * all-in cash), `labourCents` is the cash service charge, and
- * `partsCents + labourCents` is exactly the repairs-account debit the tool
- * posts. Owner: machinery valuation. Sync: `resumeWorkOrderIds` is the
- * persisted resume-on-repair list stored with the repair job on the machine,
- * so the browser never infers which paused orders come back.
+ * One priced repair record: the single quote authority behind both the published
+ * `repair_machine` quote and its ledger posting (`partsCents + labourCents`).
  */
 export interface MachineRepairQuoteRecord {
   readonly machineId: string;
@@ -1229,12 +1153,8 @@ export function machineRepairQuote(input: {
 }
 
 /**
- * Paused operator-held work-order ids bound to one machine.
- *
- * Purpose: the resume-on-repair list is read from persisted scheduler state at
- * repair time, never inferred by the caller. Only `paused_operator` orders are
- * collected: a weather or zone pause is not caused by the machine and keeps its
- * own resume gates.
+ * Paused operator-held work-order ids bound to one machine, read from persisted
+ * scheduler state; weather and zone pauses are excluded and keep their own gates.
  */
 export function pausedWorkOrderIdsForMachine(
   workOrders: readonly {
@@ -1478,16 +1398,8 @@ export interface DieselQuoteInput {
 }
 
 /**
- * The single diesel quote shared by input orders and yard-fuel/refuel paths:
- * catalog base when published (120c/L otherwise), then the fuel/supply-shock
- * price multiplier and the same macro coupling `placeInputOrder` applies.
- *
- * Purpose: canonical price authority for every diesel purchase, so a catalog
- * diesel base moves `refuel` quotes without a second price table. Owner: the
- * machinery domain (this symbol lives here; `fuel-pricing.ts` owns the constant
- * `DIESEL_PRICE_CENTS_PER_L` and `fuelDeliveryCostCents`, not this function).
- * Sync: 120c/L is the published fallback, not a fixed price; delivery adds
- * `FUEL_DELIVERY_FEE_CENTS_PER_L` on the yard-fuel path.
+ * The single diesel quote for input orders and yard-fuel/refuel paths: catalog base
+ * (120c/L fallback), then supply-shock multiplier and the macro coupling `placeInputOrder` applies.
  */
 export function dieselQuoteCentsPerL(input: DieselQuoteInput): number {
   const catalogCents = input.catalogProduct?.base_price?.amount_cents;
@@ -1674,16 +1586,8 @@ export function sprayerWaterFreezeRisk(freezing: boolean): number {
 }
 
 /**
- * Overnight cold-soak condition loss for an unstored machine. The loss scales
- * with how far the night is below freezing and the fuel-driven start risk; a
- * machine laid up for the year takes none of it.
- *
- * Laid-up cold-exposure comparator: compare an exposed machine
- * (`machineColdExposureLossPct(tMinC, coldStartFailureRisk(...))` > 0) against
- * the same machine with `laidUp`/`layUpYearIndex` set (loss 0 by the Night
- * lay-up gate). `coldStartFailureRisk` supplies the fuel half of the
- * comparator (summer fuel below freezing = 0.25, winter fuel = 0); the
- * temperature severity supplies the weather half.
+ * Overnight cold-soak condition loss for an unstored machine, scaling with degrees
+ * below freezing and the fuel-driven start risk; a laid-up machine takes none.
  */
 export function machineColdExposureLossPct(
   temperatureC: number,
@@ -1854,13 +1758,8 @@ export interface GrainLotUnloadSplit {
 }
 
 /**
- * Splits one onboard grain lot so exactly `moveBu` leaves the combine tank.
- * Purpose: a partial `unload_grain` must bind only the bushels it removes from
- * the tank; transferring a whole lot on a partial request duplicates grain
- * between the bin and the tank counter. Owner: machinery grain-tank unload.
- * Sync: the moved share keeps the lot id (the work order names it), the
- * remainder gets a unique sibling id stamped with the root lot id, quality
- * fields are copied intact, and moved + remainder value equals the input.
+ * Splits one onboard grain lot so exactly `moveBu` leaves the combine tank: the moved
+ * share keeps the lot id, the remainder gets a sibling id, and values sum to the input.
  */
 export function splitGrainLotForUnload(
   lot: InventoryLotState,
@@ -2686,12 +2585,8 @@ export interface RepairQuoteBreakdown {
 }
 
 /**
- * Pre-work/repair quote with weight, option and factory lines surfaced.
- * Purpose: pre-work fuel quotes and repair quotes must show the configured
- * weight uplift and the fitted factory-option price instead of burying them.
- * Owner: machinery. Sync: the total prices from the stable full-condition
- * basis (options already capitalized there), so the option line is
- * informational and never double-counted.
+ * Pre-work/repair quote surfacing weight and factory-option lines; the total prices
+ * from the full-condition basis, so option lines are informational only.
  */
 export function repairQuoteBreakdown(
   machine: MachineState,

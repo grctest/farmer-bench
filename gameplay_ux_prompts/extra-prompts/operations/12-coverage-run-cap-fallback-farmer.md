@@ -39,6 +39,8 @@ You are reading the farm's field notebook. When a field gets too intricate to sk
 | Inspect counts | Manual > Scheduler inspector | Order | Runs, cells, caps and resolution |
 | Report a bad map | Detail drawer > Report | - | Keeps the order id, pass and the invariant result |
 
+- The detail drawer is read-only by design: the only controls are the map-layer toggle, the report action and a link to the inspector, and each states what it will and will not change.
+
 ## Screens and panels
 
 - **Coverage note:** "Map simplified - over 512 coverage runs. Progress 62% is exact." or "Map unavailable - over 100,000 cells. Progress 62%."
@@ -54,6 +56,8 @@ You are reading the farm's field notebook. When a field gets too intricate to sk
 - **After each advance:** the note updates only when the state changes; the percentage always reflects the settled value.
 - **Reason honesty:** the note never says "low resolution" when a cap caused the fallback; resolution changes alone do not trigger it.
 - **Never hide:** the exact percentage, the cap that was crossed, or an invariant failure - each has its own state.
+- **In-dialog receipt:** this surface is a view, so its receipt is the stable note itself - "Map simplified - over 512 coverage runs. Progress 62% is exact." stays on the order card after the drawer closes, and the report action answers with its own confirmation ("Reported - order #31, pass 4").
+- **Deal visible before commitment:** when a large order is created, the dialog preview names the expected detail state ("this order will likely show percent only") so the fallback is anticipated, not a surprise later.
 
 ## Progression and unlocks
 
@@ -82,6 +86,8 @@ Coverage comes from the crew's worked cells, so the detail drawer names the crew
 - The inspector table is keyboard-navigable with headers.
 - Reduced motion: the map swaps to the fallback instantly; no redraw animation.
 - Sound is opt-in: none for fallback; a soft alert only on an invariant report.
+- Keyboard: the order card's coverage note is reachable, Enter opens the drawer, Tab reaches the reason chip, layer toggle and report, Escape closes the drawer and returns focus to the card.
+- At 360 px the reason chip and percentage band wrap under the note text, the inspector table scrolls within its own container (never the page), and every control meets the 44 px target.
 
 ## Player mental model and learnability
 
@@ -97,6 +103,8 @@ Coverage comes from the crew's worked cells, so the detail drawer names the crew
 - **The cell cap returns a silent blank** - prevention: the unavailable placeholder is mandatory; recovery: the percentage and a report action remain.
 - **A corrupt mask is drawn** - prevention: invariants gate rendering; recovery: the invariant banner replaces the map and keeps the pass number.
 - **Trust risk - the percentage disagrees with the map** - prevention: the percentage is the engine value and the map is labeled a view; recovery: "Report a mismatch" keeps both.
+- **A missing percentage reads as zero** - prevention: the unavailable state says "Progress not available", never 0%, and the placeholder explains the cap; recovery: the manual inspector shows the raw counts.
+- **The detail toggle looks like it changes the number** - prevention: toggling the layer only swaps map for percentage band at the same value, and the note says so; recovery: the value is identical in both views by construction.
 
 ## Emotional experience and pacing
 
@@ -126,6 +134,10 @@ Coverage comes from the crew's worked cells, so the detail drawer names the crew
 - [ ] Crossing the cell cap produces an honest unavailable state, never a silent blank.
 - [ ] The fallback note is resolution-independent - changing cell size alone does not trigger it.
 - [ ] Coverage invariants hold after each commit, and a failure is visible and reportable.
+- [ ] No raw tool name, cap constant name or JSON appears on a player surface; caps read in plain words ("over 512 coverage runs") with the raw counts only in the inspector.
+- [ ] The percentage is unit-labelled ("62% worked") and identical whether the map, the band or the unavailable placeholder is shown.
+- [ ] The reason chip distinguishes run cap, cell cap and full detail, and never blames resolution.
+- [ ] A test names the fallback honesty: crossing the cell cap renders the unavailable placeholder, not an empty box, and the percentage remains visible.
 
 ## Core dependencies (out of scope)
 

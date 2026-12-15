@@ -38,6 +38,9 @@ Choose your payday: take cash now, or take a better price later and wait for it 
 | View receivable | Records > Receivables | - | Shows buyer, amount, due day and standing |
 | Collect / track | Collection calendar | - | Shows the due day and the posted cash |
 | Check buyer | Buyer card > Standing | Buyer | Shows reliability and default history |
+| Pick lot and outlet | Grain Offers card > Lot | Picker of stored lots with bushels and the buyer's standing; lots without a deferred offer are disabled with the reason | Shows the cash and deferred columns |
+| Set term | Offer sheet > Term | Select of published terms (15, 30, 45 or 60 days), default the shortest | Recomputes the fee and the net |
+| Set quantity | Offer sheet > Quantity | Whole bushels, 1 to the lot, default the lot | Recomputes gross, fee and net |
 
 ## Screens and panels
 
@@ -54,6 +57,8 @@ Choose your payday: take cash now, or take a better price later and wait for it 
 - **After commitment:** journal line ("Deferred grain sale: 18,000 gross, storage fee 180, receivable 17,820 due day 320"), the recalibrated cash forecast and the receivables entry.
 - **Warnings:** "This buyer has a poor payment history - a default would cost you 20%", "The storage fee grows every day after the term", "Collection day is in 3 days".
 - **Never hide:** the fee, the default risk or the due day.
+- **In-dialog receipt:** accepting a deferred offer keeps the result in the dialog - gross, the fee itemized, net receivable, due day and buyer risk - with "View receivable" and "Done".
+- **The deal before commitment:** Review sets cash today beside deferred net after fee, names the exact days and the per-bushel rate, and shows the due day and the haircut if the buyer defaults; the deferred net is exact from the published schedule, while the default haircut stays a labelled risk.
 
 ## Progression and unlocks
 
@@ -81,6 +86,8 @@ Choose your payday: take cash now, or take a better price later and wait for it 
 - Money uses tabular figures with currency and thousands separators.
 - Dates are shown as day numbers and human labels.
 - Keyboard path from Grain Offers -> offer -> fee details -> accept -> confirm.
+- At 360 px the two comparison columns stack as labelled rows (Cash today above Deferred) and the offer sheet becomes a bottom sheet; no horizontal overflow, and the term select, quantity field and accept button keep 44 px targets.
+- Axe is clean of serious/critical findings on the offers card and offer sheet, and the risk chip's accessible name matches its visible text ("Weak payment history", not a risk code).
 
 ## Player mental model and learnability
 
@@ -96,6 +103,8 @@ Choose your payday: take cash now, or take a better price later and wait for it 
 - **Ignoring buyer default risk** - prevention: the buyer risk card shows standing and a plain warning; recovery: the default haircut is explained with its amount on the receivable.
 - **Typing a fee or price** - prevention: the fee field is read-only from the schedule; recovery: the tooltip says the schedule is fixed.
 - **Losing track of the due day** - prevention: the collection calendar groups expected cash by buyer; recovery: the receivables monitor alerts before the day.
+- **The deferred gross mistaken for the payout** - prevention: the net line is the emphasized number and the fee sentence sits directly under it; recovery: the receipt repeats net and the ledger row shows the same figure.
+- **A missing due day read as zero** - prevention: a receivable without a due day shows "not scheduled" rather than day 0; recovery: the receivables monitor links to the buyer and the calendar entry.
 
 ## Emotional experience and pacing
 
@@ -127,6 +136,11 @@ Choose your payday: take cash now, or take a better price later and wait for it 
 - [ ] Collection posts cash exactly once on the due day and is visible in the journal.
 - [ ] A withdrawn or rebooked sale fails closed and is explained.
 - [ ] The receivables ledger and collection calendar agree.
+- [ ] No raw tool name, JSON or buyer id appears on the offer sheet; the offer is described by outlet, term and net.
+- [ ] Every number is bounded and unit-labelled: quantity caps at the lot, the fee shows $/bu-day and total, and the net carries $.
+- [ ] Current state sits beside the choice: buyer standing, due day and the cash-versus-deferred difference are visible before acceptance.
+- [ ] Accepting a deferred offer ends in an in-dialog receipt with gross, fee and net, and collection closes the same row.
+- [ ] A 360 px render of the offers card and offer sheet has no horizontal overflow and passes axe with no serious/critical findings.
 
 ## Core dependencies (out of scope)
 

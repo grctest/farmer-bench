@@ -355,14 +355,7 @@ export function transplantWeatherFactor(
   );
 }
 
-/**
- * Establishment inputs for one batch before hand-off: batch health, the
- * seeded night-cold factor and the night minimum they were read from.
- * Purpose: a batch card and the hand-off settlement show one number from one
- * formula, so the preview can never disagree with what is banked.
- * Owner: engine/transplants.ts. Sync: `useTransplantBatch` consumes this
- * preview; the UI only renders its published fields.
- */
+/** Establishment inputs for one batch before hand-off: batch health, the seeded night-cold factor and the night minimum they were read from. A batch card and the hand-off settlement show one number from one formula, so the preview can never disagree with what is banked; the UI only renders its published fields. */
 export interface TransplantEstablishmentPreview {
   readonly healthFactor: number;
   readonly weatherFactor: number;

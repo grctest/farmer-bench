@@ -1,21 +1,7 @@
-/** Rotational grazing: paddocks, rotation checks, degradation/recovery, winter switchover, per-pen manure, housing-pair economics.
- *
- * Agent G (W2-G2) scope: `engine/grazing.ts` is owned exclusively by the
- * grazing workstream. The `HousingState` structure section lives in
- * `engine/housing.ts` (Agent G1) and is intentionally NOT defined here;
- * housing is referenced only through the frozen `HerdState.housing`
- * (`'confined' | 'range'`) seam plus string pen/housing ids.
- *
- * All multiplier bands below are provisional `estimate` provenance pending
- * M13-10 external review (flagged in `catalog/data/realism/calibration.json`
- * alongside the sibling housing estimates). Thresholds stay locked: any
- * retune goes through `calibration.json` + provenance + M13-10 flag.
- *
- * Frozen-signature consumption (never redefined here):
- * - E's `applyManureToZones` (`spatial-nutrients-spray-health.ts`) is
- *   consumed via `penManureZoneSpread()`, which builds that exact input.
- * - Intake/freeze helpers reuse `waterFreezeFraction` (`livestock-reserves.ts`)
- *   and `pastureGrowthKgHa` shapes (`housing-grazing.ts`).
+/**
+ * Rotational grazing: paddocks, rotation checks, degradation/recovery, winter
+ * switchover, per-pen manure and housing-pair economics. Multiplier bands are
+ * provisional estimates; retunes go through `calibration.json` and provenance.
  */
 
 import { eggPremiumMultiplierFor } from './housing.ts';
@@ -112,6 +98,32 @@ export function recoverForageCeilingKgHa(input: {
 export const PARASITE_GAIN_PER_GRAZE_DAY = 0.05;
 /** Parasite decay per rest day (multiplicative). */
 export const PARASITE_DECAY_PER_REST_DAY = 0.95;
+/**
+ * Clean parasite floor a resting paddock decays toward. Sync: the paddock
+ * readout (`observe-views.ts#PARASITE_CLEAN_FLOOR`) publishes the same floor
+ * and prices `daysToClean` from this decay.
+ */
+export const PARASITE_LOAD_FLOOR = 0.01;
+
+/**
+ * Parasite burden after `days` rest days: geometric decay toward the clean
+ * floor. A load already at or below the floor is returned unchanged, so the
+ * floor never raises a clean paddock. Owner: grazing; every rest path and the
+ * readout share this one decay.
+ */
+export function decayParasiteLoad(load: number, days: number): number {
+  if (!Number.isFinite(load) || load < 0) {
+    throw new RangeError('parasite load must be finite and non-negative');
+  }
+  if (!Number.isSafeInteger(days) || days < 0) {
+    throw new RangeError('rest days must be a non-negative integer');
+  }
+  if (load <= PARASITE_LOAD_FLOOR) return load;
+  return Math.max(
+    PARASITE_LOAD_FLOOR,
+    load * PARASITE_DECAY_PER_REST_DAY ** days,
+  );
+}
 /** Cold uplift on ruminant ration below 0 C (plan 05: +8–15%; midpoint). */
 export const RUMINANT_COLD_UPLIFT = 0.12;
 /** Cold uplift on poultry/pig ration below 0 C (plan 05: +15–25%; midpoint). */
@@ -358,10 +370,7 @@ export function restPaddockGrowth(
       forageCeilingKgHa,
       restDays,
       residualCm: Math.min(14, paddock.residualCm + input.days * 0.3),
-      parasiteLoad: Math.max(
-        0,
-        paddock.parasiteLoad * PARASITE_DECAY_PER_REST_DAY ** input.days,
-      ),
+      parasiteLoad: decayParasiteLoad(paddock.parasiteLoad, input.days),
     },
     recovered,
   };
@@ -371,10 +380,9 @@ export function restPaddockGrowth(
 export const restPaddock = restPaddockGrowth;
 
 /**
- * Nightly rest clock and regrowth for persisted paddocks. Every paddock gains
- * one rest day whether or not pasture is growing; standing forage regrows
- * toward the ceiling only in season, and a degraded ceiling recovers after the
- * required rest. Works on the housing-shaped record without importing it.
+ * Nightly rest clock and regrowth for persisted paddocks: every paddock gains a
+ * rest day, forage regrows in season toward a ceiling that recovers after required
+ * rest, and empty paddocks shed parasite load. Works on the record without importing it.
  */
 export function advancePaddocksNight<
   T extends {
@@ -383,6 +391,7 @@ export function advancePaddocksNight<
     readonly restDays: number;
     readonly forageCeilingKgHa?: number;
     readonly forageCeilingMaxKgHa?: number;
+    readonly parasiteLoad?: number;
   },
 >(
   paddocks: readonly T[],
@@ -433,6 +442,11 @@ export function advancePaddocksNight<
         Math.round(
           Math.min(recoveredCeiling, paddock.forageKgHa + growth) * 1000,
         ) / 1000,
+      // One rest day of parasite decay; absent stays absent so a paddock
+      // without the field is byte-identical.
+      ...(paddock.parasiteLoad === undefined
+        ? {}
+        : { parasiteLoad: decayParasiteLoad(paddock.parasiteLoad, 1) }),
       forageCeilingKgHa: Math.round(recoveredCeiling * 1000) / 1000,
       forageCeilingMaxKgHa: ceilingMax,
     } as T;
@@ -572,12 +586,9 @@ const WINTER_SILAGE_KG: Readonly<Record<string, number>> = {
 };
 
 /**
- * Winter switchover per housing: when pasture stalls, herds move to
- * hay/silage rations, bedding demand peaks, and unheated water freezes
- * (heaters vs ice-breaking labor). Layers/broilers always eat ration;
- * their winter signal is the cold uplift plus bedding peak. Poor silage
- * quality (0–100 score, when measured) forces more silage kilograms for
- * the same energy; absent quality keeps the legacy ration exactly.
+ * Winter switchover per housing: herds move to hay/silage, bedding demand peaks and
+ * unheated water freezes. Poor silage quality forces more kilograms for the same
+ * energy; absent quality keeps the legacy ration exactly.
  */
 export function winterRationForHousing(input: {
   readonly speciesId: string;
@@ -917,12 +928,9 @@ export interface PairFixtureResult {
 }
 
 /**
- * The acceptance-gate pair: 60 free-range + 60 indoor layers on the same
- * feed for `days`. Uses the engine's own rates (fox take share, confined
- * outbreak mortality, range health bonus) so the fixture mirrors tick
- * behavior: range loses heads on raid nights but earns the egg premium and
- * vet bonus; indoor pays ventilation and takes outbreak mortality.
- * Combined NAV is the exact sum of the legs (additivity gate).
+ * The acceptance-gate pair: free-range plus indoor layers on the same feed, using
+ * the engine's own rates so the fixture mirrors tick behavior. Combined NAV is the
+ * exact sum of the legs (additivity gate).
  */
 export function runHousingPairFixture(input: {
   readonly days: number;
@@ -1069,13 +1077,10 @@ export function runHousingPairFixture(input: {
 
 /* ---------------- Herd fire/spill incident consumption (explicit only) ----------------
  *
- * Engine-owned persisted damage/contamination is consumed here in the tick:
- * health, condition score, feed reserves and lot grade write down from the
- * persisted severity, with a bounded residual history carried forward. The
- * severity itself is written only by the incident seam
- * (`species-husbandry.ts`); never infer spill or fire damage from manure
- * accrual, litter decay, grazePaddock output, mineral ticks, predation
- * events or a smoke index.
+ * Engine-owned persisted damage/contamination writes down health, condition
+ * score, feed reserves and lot grade each tick, with a bounded residual history
+ * carried forward. Severity comes only from the incident seam (`species-husbandry.ts`):
+ * never infer it from manure, litter, grazing, minerals, predation or smoke.
  */
 
 /** Health points debited per persisted incident severity point per tick. */

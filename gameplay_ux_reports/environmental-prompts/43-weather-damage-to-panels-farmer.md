@@ -1,112 +1,116 @@
-# Weather damage to panels - gameplay UX analysis
+# Weather damage to panels, buildings and the cold store - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/environmental-prompts/43-weather-damage-to-panels-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - hail, derecho and blizzard really damage structures, infrastructure assets and uncovered machines with a NAV write-down, and condition is visible on the Storage and Water desks, but there is no Structures desk, damage report, repair dialog, storm outlook strip or hail swath list, and the write-down is legible only through the general NAV breakdown.
+Partially supported. Storm damage is settled on structures and published as condition, storm-damage percent and resale value with a repair tool, but there is no Structures desk, no per-event damage report, no hail swath, no NAV write-down attribution and no repair-or-replace dialog - and solar panels are not modelled as assets at all.
 
 ## What the prompt asks for
 
-- See the estate at a glance: panel and building condition, energy capacity and asset value.
-- Believe the storm: hail, derecho and blizzard occur with real intensity and are named when they hit.
-- Trace the damage: a damaging event names the structure, the cause and what it lost.
-- Feel the NAV consequence: the ledger shows the write-down instead of hiding it in a total.
-- Make a real decision: repair quote against remaining value and capacity, with the replacement alternative beside it.
-- Recover visibly: a repair restores capacity and value and the receipt reconciles the quote.
-- Learn resilience: the season recap compares repaired, replaced and neglected assets.
-- Guided Farm: Structures desk with asset list, storm outlook strip, hail swath overlay, damage report card, repair dialog and NAV ledger.
+- An estate view: every panel array, building and cold store with condition, capacity and asset value.
+- Named storms - hail, derecho, blizzard - with intensity, so the event feels real when it lands.
+- A damage report that names the structure, the cause and what it lost in capacity and value.
+- The NAV consequence shown as its own write-down line, not folded into a total.
+- A genuine repair-or-replace decision: quote against remaining value and capacity, with the replacement price beside it.
+- Visible recovery: a repair restores capacity and value, and the receipt reconciles the quote.
+- Resilience learning: the season recap compares repaired, replaced and neglected assets.
+- An honest empty state and honest unavailable values ("Value unavailable", never a guessed NAV).
+- A hail swath readable as a list, not only a map, and no dent drawn on an asset the engine did not damage.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Estate condition, capacity and value at a glance | partial | partial | partial | Condition reaches the UI for storage structures (`src/_astro/src/components/game/storage-desk.tsx:320-355`) and water/infrastructure assets (`src/_astro/src/components/game/water-desk.tsx:366-372`); no Structures desk exists (`src/_astro/src/components/game/office-dialog.tsx:69-183`) |
-| Named storm with real intensity | partial | partial | partial | Weather events drive structure damage (`src/farmbench/engine/events.ts:1183-1205`); the journal shows an event notice, not an estate-level storm card |
-| Damage trace per asset and cause | partial | yes | partial | `applyStructureWeatherDamage` stamps `stormDamagePct`, `lastStormDamageDay` and `cause` (`src/farmbench/engine/infrastructure-assets.ts:1308-1418`); projected in the observation (`src/farmbench/engine/observe-views.ts:2276-2290`) and read by `get_structure_status` (`src/farmbench/tools/registry/infrastructure.ts:759-790`) |
-| NAV write-down attributed to the storm | partial | partial | partial | Condition writes drive resale and NAV (`infrastructure-assets.ts:1349-1358`); NAV is shown as a bucket breakdown (`src/_astro/src/components/game/finance-desk.tsx:773-795`) with no event attribution |
-| Repair versus replace decision with quote | no | partial | partial | `repair_structure` prices from the full-condition basis (`src/farmbench/tools/registry/machinery-repair.ts:500-620`) but requires a completed construct work order; it is not in the guided catalog (`src/_astro/src/game/action-catalog.ts` has only `repair_machine` at `:520-524`) |
-| Repair receipt reconciles the quote | no | partial | partial | The tool posts the ledger entry and returns the gain (`machinery-repair.ts:617-650`); no receipt surface renders it |
-| Season recap resilience | no | no | no | `buildSeasonRecap` has no asset-resilience section (`src/_astro/src/game/season-recap.ts`) |
-| Hail swath overlay plus text list | no | no | no | Hail swath exists for crops (`src/farmbench/engine/weather.ts:1550-1618`; `src/farmbench/engine/observe-alerts.ts:1244-1252`) and for infrastructure assets inside `applyStructureWeatherDamage` (`infrastructure-assets.ts:1371-1385`); no overlay or list is rendered |
-| Honest "no structural damage" statement | no | partial | no | The notice is only posted when something was damaged (`infrastructure-assets.ts:1430-1447`); a hail event with crop loss alone leaves no player-facing line |
-| Accessibility: icon plus text, units, list equivalent, reduced motion | no | no | no | No estate-damage surface owns these |
-| Empty state | no | n/a | n/a | No estate-damage surface owns one |
+| Asset list with condition and value | partial | partial | partial | Structures are projected with condition, resale value, storm damage and cold-store flag (`observe-views.ts:2840-2860`; `protocol.ts:2127-2140`), but only grain-storage structures render them (`storage-desk.tsx:700-745`) and the Security desk shows flood-path structures only (`security-desk.tsx:343-377`) |
+| Named storm event with cause | partial | partial | partial | Storm kinds are catalogued (`infrastructure-assets.ts:115-118`) and the structure keeps `cause` (`observe-views.ts:2856`); the Disaster desk lists the event by name and severity (`disaster-desk.tsx:66-155`), with no storm outlook strip |
+| Damage attribution per event | no | partial | partial | Hail swath intensity is applied to assets (`infrastructure-assets.ts:1394-1398`) into a bounded cumulative stamp (`:1273,1416-1417`); no per-event card names asset, cause, capacity lost and value lost |
+| Capacity and value shown separately | partial | partial | no | Structure resale value and condition are published; storage capacity lives on the storage slice (`observe-views-slices.ts:122-139`); no panel capacity figure exists |
+| NAV write-down as its own line | no | partial | partial | NAV is an aggregate KPI (`office-dialog.tsx:deskKpis`) and a Finance breakdown (`finance-desk.tsx:754-782,1297-1318`); journal postings are listed in the Money tab (`integrity-desk.tsx:544-561`) with no storm attribution |
+| Repair quote before commit | partial | partial | partial | `repair_structure` prices the gain from the full-condition basis (`machinery-repair.ts:501-620`), but the generic dialog has no preview unless the tool supports a dry run (`action-dialog.tsx:467-473`) |
+| Repair receipt reconciling the quote | partial | partial | partial | The action dialog ends in a receipt stage (`action-dialog.tsx:443-455`); no capacity-before/after or NAV line specific to a structure repair |
+| Hail swath as map and list | no | no | no | The farm board draws field blocks only, with no weather overlay (`farm-board.tsx:479-556`) |
+| Season resilience comparison | no | no | no | The recap's weather block is rain, regime and heat dome only (`season-recap.ts:355-415`) |
+| Empty state | no | no | no | No structures surface exists to carry one |
 
-Legend: yes = dedicated player-facing surface; partial = reachable through a generic form, list or log; no = absent.
+Legend: yes = the surface exists and covers the requirement; partial = something is shown but a named part is missing; no = nothing player-facing exists.
 
 ## Gaps
 
-- **No Structures desk.** Structures appear piecemeal on Storage (`storage-desk.tsx:320`), Water (`water-desk.tsx:366`) and Equipment, and the Office tabs have no structures section (`office-dialog.tsx:69-183`).
-- **The damage stamp is projected but not attributed.** `stormDamagePct` and `cause` are in the observation (`observe-views.ts:2276-2290`), yet the only surfaces that read structures do not show the cause or the lost value.
-- **The storm outlook strip does not exist.** Weather is a forecast in the field stand card (`field-stand-card.tsx:69-150`) and the info desk; nothing maps the hazard band onto the estate.
-- **The hail swath is engine-only.** Crop hail damage reaches a field alert (`observe-alerts.ts:1244`); structures and assets inside the swath are invisible on the map.
-- **Repair is buried and gated.** `repair_structure` needs a completed loader construct order (`machinery-repair.ts:530-570`), and the Guided catalog offers only `repair_machine` (`action-catalog.ts:520-524`).
-- **No damage report card.** The engine posts one notice line (`infrastructure-assets.ts:1440-1447`); nothing renders per-event what was and was not damaged.
-- **NAV attribution is absent.** The write-down lands in a bucket total (`finance-desk.tsx:773-795`), so a storm drop looks like a market move.
-- **Energy capacity loss is hidden.** A damaged solar structure derates metered kWh (`src/farmbench/engine/diversified-enterprises.ts:895-906`) and no card shows the capacity factor.
-- **No season resilience summary.** Repaired, replaced and neglected assets are never compared (`season-recap.ts`).
+- The Structures desk does not exist. Equipment shows a storage-structure count chip (`equipment-desk.tsx:355-357,771`) and the Security desk shows structures only when they are cold stores or flood-protected (`security-desk.tsx:143-156`), so a barn dented by hail has no home screen.
+- `stormDamagePct` is rendered as a badge only on storage structures (`storage-desk.tsx:723-735`) and on Security when `cause === 'flood'` (`security-desk.tsx:371-375`); a hail or derecho write-down on a shed is invisible.
+- No damage report card exists: the event id, cause, capacity lost and value lost are printable from the structure record but never assembled into one player sentence.
+- No repair dialog: `repair_structure` opens the generic action form with a structure picker (`entity-options.ts:376-384`) and no quote, downtime, restored capacity or replacement comparison on screen.
+- The NAV movement from a storm is not attributable: the write-down hides inside the NAV total and the posting memo, with no per-asset line linking ledger to structure.
+- No hail swath overlay or its text equivalent, so the "which assets were in the footprint" question has no answer on screen.
+- The season recap prices no resilience: repaired, replaced and neglected assets look identical in the weather block (`season-recap.ts:355-415`).
+- Solar panels are not an asset kind: the infrastructure inventory kinds are ditch, culvert, lane, entrance, fence, gate, barn, silo, bin, well, pump, generator and flower cooler (`observe-views.ts:2421-2437`); "solar" survives only as a display regex (`power-plan.ts:16`; `office-dialog.tsx:147`). The UI must not imply a panel array exists.
+- The cold store's produce value is explicitly not itemised (`security-desk.tsx:404-407`), and the empty state has no structure surface to teach from.
 
 ## Proposed UX
 
-- **Structures desk** (under Equipment or its own Office tab): one card per panel array, building or cold store with a condition bar, capacity, value and a damage pin. Sort by "most damaged" and "most valuable".
-- **Storm outlook strip** at the top: the hazard band with its uncertainty, and a count of assets inside the swath. Selecting it filters the list.
-- **Hail swath overlay** on the farm map with the assets inside it highlighted, plus a text list of the same assets for anyone who cannot read the map.
-- **Damage report card** per event: the named event, each asset, the cause, capacity lost and value lost, and a plain line for what was and was not damaged.
-- **Repair dialog:** quote, downtime, capacity restored, value restored, the crew that will do it, and the replacement price beside it. The confirm step repeats the cost.
-- **NAV ledger tab:** each write-down and repair posting as its own line, tagged with the event and linked back to the asset.
-- **Empty state:** "No structural damage this season. The next storm's outlook is on the weather strip - check the assets inside the swath first."
-- **Primary flow:** read the outlook -> inspect the swath list -> open a damage report -> compare repair and replace -> confirm the repair -> read the receipt and the NAV line -> review the season.
+- Add a **Structures** section to the Equipment desk (one desk, one mental model), headed by three chips: `Structures 6 · Damaged 2 · Cold store 1`, with a filter select (all, damaged, in storm footprint, most valuable) and a `Sort: most damaged` toggle.
+- **Asset row** (collapsed): icon by kind (barn, bin, cold store, shed), name, `Condition 62%` bar with numeric readout, `Value $18,400`, `Storm -12%`, and a one-word status (`Healthy`, `Watch`, `Damaged`, `Failed`) whose reason is visible on expand. Every figure carries its unit; `Value unavailable` replaces a missing resale quote with the reason.
+- **Damage report card** (on expand): `Hail · day 143` as the heading, then `Shed 2 lost 12% condition · $2,210 value`, a plain line `No capacity figure is published for this structure`, and two verbs: `Repair` and `Compare replace`.
+- **Repair dialog** as a three-line deal before Confirm: `Quote $840 · 2 days downtime`, `Restores 20% condition`, `Replacement $6,100 for a new shed`; the crew line shows availability with a disabled reason; Confirm names the structure. Quote expiry disables Confirm with `Quote expired` and a `Re-quote` button.
+- **Receipt stage** in the same dialog: quote versus posted, condition before -> after, value before -> after, the NAV line, and a link to the journal notice.
+- **Storm outlook strip** above the list: `Storm season · next system 3 days` with an uncertainty band, and `2 assets in the likely footprint` linking to the filter.
+- **Hail swath**: a hatched footprint on the farm board with each structure tile labelled, and directly beneath it the same assets as a text list (`Shed 2 - in swath`, `Bin 1 - outside`) so the map is never the only route.
+- **NAV ledger line**: each storm write-down and repair posting appears in the Money tab with the event tag and an `Open asset` link (`integrity-desk.tsx:544-561` already lists postings; add the attribution).
+- **Empty state**: `No structural damage this season. Check the storm outlook - the assets inside the footprint are listed first.`
+- **Progressive disclosure**: condition and value first; the damage card after the first storm; repair comparison once a structure drops below 70%; resilience summary in the recap later.
 
 ## Data and server needs
 
-- Type the infrastructure desk view; the asset list and winterisation are read as `unknown` records (`src/_elysia/app/src/protocol.ts` `DeskViews.infrastructure?: unknown`; `src/_astro/src/components/game/water-desk.tsx:350-372`).
-- Expose the damage attribution already stamped on assets and structures: `stormDamagePct`, `cause`, `lastStormDamageDay` (`infrastructure-assets.ts:1308-1418`; `observe-views.ts:2276-2290`).
-- Publish the write-down as a ledger line with the event id; `applyStructureWeatherDamage` already returns `writeDownCents` (`infrastructure-assets.ts:1315-1325`) but the event path discards it (`src/farmbench/engine/events.ts:1192-1199`).
-- Add `repair_structure` and `get_structure_status` to the guided catalog, and provide the construct-order prerequisite in the same flow (`src/farmbench/tools/registry/infrastructure.ts:453-472`; `machinery-repair.ts:500-570`).
-- Expose `energyCapacityFactor` per energy structure for the panel card (`src/farmbench/engine/diversified-enterprises.ts:121-127, 895-906`).
-- A season recap needs asset condition history; the engine keeps only current condition and the accumulated storm stamp, so history is engine work.
+- The structures slice (`protocol.ts:2127-2140`) is close: it needs the asset's display name (not only id), a capacity figure where one exists with its unit, and a per-event damage record (`eventId`, cause, condition lost, value lost, day).
+- Publish the storm footprint as asset membership plus intensity band, from `hailSwathIntensity` (`weather.ts:1550`) and the asset stamp in `infrastructure-assets.ts:1394-1398`; never a client-side geometry.
+- Publish a repair quote for structures as structured fields (cost, downtime, condition restored, value restored) beside the replacement price - `repair_structure` currently returns cost inside a tool result (`machinery-repair.ts:501-620`).
+- Expose the NAV delta of a structure write-down and repair on the structure row or the posting, so the ledger link is data, not inference.
+- The panel-array gap is engine work: there is no solar asset kind (`observe-views.ts:2421-2437`), so panel capacity and panel damage stay a core dependency until one exists.
 
 ## Accessibility
 
-- Keyboard path: Structures desk -> asset list -> damage card -> repair dialog -> confirm, with focus restored to the asset on close.
-- Damage is icon, text and number, never a red pin alone; the map has a list equivalent.
-- Currency and capacity carry units and tabular figures; quotes and posted values are styled differently.
-- Reduced motion: the storm overlay appears statically with a short highlight; no screen shake.
-- Plain copy explains `capacity`, `NAV` and `write-down` on first use; NAV is in the glossary (`src/_astro/src/game/glossary.ts:224-231`) but the other two are not.
+- Keyboard path: Equipment desk -> Structures filter -> asset row -> damage card -> Repair -> Confirm, with Escape closing the dialog before Confirm and focus returning to the asset row.
+- Damage is icon, word and number (`Damaged · storm -12%`), never a red pin alone; the swath has its text list equivalent.
+- Currency uses tabular figures with the farm currency; condition is percent with a numeric readout, not a bar alone; estimates (quote, outlook) are styled distinctly from posted values.
+- Reduced motion: the swath appears statically with one short highlight; no screen shake for a storm.
+- Plain copy on first use: `capacity`, `NAV`, `write-down`, `condition`.
+- At 360 px each asset stacks name / condition / value under the icon, the table collapses to cards, and no row overflows horizontally; axe serious/critical clean.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** structures produce capacity and hold value, and storms can damage both.
-- **Likely misconception:** "NAV only changes when I buy or sell" - the damage card exists to show that a storm quietly lowers value, and the ledger shows the write-down as its own line.
-- **First success:** repairing one hail-dented array and watching both the capacity bar and the NAV line recover.
-- **Teaching order:** condition -> storm -> damage -> capacity -> NAV -> repair, introduced with a single small asset.
-- **Safe practice:** a practice storm on a small asset; the repair is previewed and cancelable.
+- **Prerequisites:** structures hold value and produce capacity, and weather can lower both.
+- **Likely misconception:** "NAV only changes when I buy or sell." The damage card exists to show a storm quietly lowering value, and the ledger line proves it.
+- **First success:** repairing one hail-dented shed and watching both the condition bar and the NAV line recover.
+- **Teaching order:** condition -> storm -> damage card -> capacity -> NAV -> repair versus replace.
+- **Safe practice:** a practice storm on a small shed; the repair is previewed and cancelable before the fee posts.
 
 ## Usability risks
 
-- **Trust risk: a NAV drop is mistaken for a market move** - prevention: each write-down is attributed to an event on the ledger; recovery: the recap separates storm losses from price changes.
-- **The repair quote is trusted but the posting differs** - prevention: quote before and receipt after with the same line items; recovery: open the receipt from the journal.
-- **The hail swath is unreadable on the map** - prevention: a text list of affected assets beside the overlay; recovery: the asset list filter "in swath".
-- **Capacity and value are confused** - prevention: two labelled figures with units on every asset card; recovery: the repair dialog shows what each fix restores.
+- **A NAV drop is mistaken for a market move** - prevention: each write-down carries its event tag on the ledger; recovery: the recap separates storm losses from price changes.
+- **The repair quote is trusted but the posting differs** - prevention: quote before, receipt after, the same line items; recovery: open the receipt from the journal.
+- **The hail swath is unreadable on the map** - prevention: the text list beside the overlay; recovery: the "in footprint" filter.
+- **Capacity and value are confused** - prevention: two labelled figures with units on every row; recovery: the repair dialog says what each fix restores.
+- **An absent value reads as zero** - prevention: `Value unavailable` with the reason, and NAV totals mark the asset excluded; recovery: the condition figure still stands.
+- **Storm-damaged crops are assumed to mean a hit estate** - prevention: the card lists only structures with a registered loss and says plainly when none was recorded; recovery: the filter confirms what is actually damaged.
 
 ## Emotional experience and pacing
 
 - **Before:** pride in a built estate and mild storm-season watchfulness.
 - **During:** the storm passes, then focused inspection - sorting, reading, comparing.
 - **After:** resolve: repaired, replaced, or accepted with the risk named.
-- **Peak and ending:** the peak is the repair receipt restoring capacity and NAV together; the ending is the season resilience summary. Remove mystery deductions - every loss names its storm.
+- **Peak and ending:** the peak is the repair receipt restoring condition and NAV together; the ending is the resilience summary. Remove mystery deductions - every loss names its storm.
 
 ## Juice and feedback moments
 
-- **Storm hits the estate** (level 2): damage pins appear with a single grounded rumble and the asset list re-sorts; reduced motion: static pins and list; sound: a distant storm bed, opt-in.
-- **Repair completes** (level 3): the condition bar fills to the settled value and the NAV line ticks up; reduced motion: final values; sound: one warm mechanical finish, opt-in.
-- **NAV write-down posts** (level 2): the ledger line lands with the event tag and the total counts down; reduced motion: final total; sound: none.
+- **Storm hits the estate** (level 2): damage pins appear with one grounded rumble and the list re-sorts by damage; reduced motion: static pins and list; sound: a distant storm bed, opt-in.
+- **Repair completes** (level 3, earned milestone): the condition bar fills to the settled value and the NAV line ticks up; reduced motion: final values; sound: one warm mechanical finish, opt-in.
+- **NAV write-down posts** (level 2): the ledger line lands with the event tag and the total settles; reduced motion: final total; sound: none.
 
 ## Open questions
 
-- Is insurance a player-facing choice, and if so how is a claim shown without implying the engine has one?
-- How granular should asset condition be before the estate becomes a spreadsheet?
+- Is insurance a player-facing choice for structures, and how is a claim shown without implying the engine has one?
+- How granular should structure condition be before the estate becomes a spreadsheet?
 - Should a storm ever be survivable with zero damage, to keep hope in the loop?
 
 ## Acceptance criteria
@@ -114,33 +118,21 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] Asset condition, capacity and value are visible before the next storm.
-- [ ] A damage event names its cause, asset, capacity lost and value lost.
+- [ ] Every structure is listed with condition, value and storm damage before the next storm.
+- [ ] A damage event names its cause, asset, condition lost and value lost.
 - [ ] A repair previews cost, downtime and what it restores, and its receipt reconciles.
 - [ ] The hail swath can be read as a list, not only a map.
 - [ ] An event with no registered structural damage says so plainly.
+- [ ] No raw tool name, JSON or asset id appears on a player surface; the repair dialog shows quote, downtime and restored condition/value before commitment and ends in a reconciling receipt.
+- [ ] Condition, value and currency are unit-labelled with tabular figures, the outlook carries its uncertainty, and an unpublished value is "unavailable", never a guess.
+- [ ] The asset and crew pickers carry context and disabled reasons, and an expired quote is explained with a re-quote path.
+- [ ] The asset list and repair dialog have no horizontal overflow at 360 px and pass axe with no serious/critical violations.
+- [ ] A test names the behaviour: a repair raises condition and NAV by the posted amounts, and the swath's text list matches the highlighted map assets.
 
 ## Core dependencies (out of scope)
 
-- Extreme calibration and storm event generation are engine-owned (`src/farmbench/engine/weather.ts`; `src/farmbench/engine/events.ts:432-445`); the UI shows the band and the named event.
-- Hail damage, event settlement, structure condition and NAV write-downs are engine authority (`src/farmbench/engine/infrastructure-assets.ts:1308-1540`); the UI attributes and displays them.
-- Whether a hail swath reaches panels as well as crops is engine work; until it does, the UI must not imply a panel was hit.
-- Repair pricing and posting are engine-owned (`machinery-repair.ts:500-650`); the UI reconciles the quote against the receipt.
+- Storm generation and extreme calibration are engine-owned; the UI shows the band and the named event.
+- Hail damage, structure condition and NAV write-downs are engine authority; the UI attributes and displays them.
+- Whether a hail swath reaches panel arrays as well as crops is engine work, since no solar asset kind exists (`observe-views.ts:2421-2437`); until it does, the UI must not imply a panel was hit.
+- Repair pricing and posting are engine-owned; the UI reconciles the quote against the receipt.
 - Any value the engine does not publish keeps an honest unavailable state with a reason.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
-- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - **No Structures desk.** Structures appear piecemeal on Storage (`storage-desk.tsx:320`), Water (`water-desk.tsx:366`) and Equipment, and the Office tabs have no structures section (`office-dialog.tsx:69-183`).
-  - **The damage stamp is projected but not attributed.** `stormDamagePct` and `cause` are in the observation (`observe-views.ts:2276-2290`), yet the only surfaces that read structures do not show the cause or the lost value.
-  - **The storm outlook strip does not exist.** Weather is a forecast in the field stand card (`field-stand-card.tsx:69-150`) and the info desk; nothing maps the hazard band onto the estate.
-  - **The hail swath is engine-only.** Crop hail damage reaches a field alert (`observe-alerts.ts:1244`); structures and assets inside the swath are invisible on the map.
-  - **Repair is buried and gated.** `repair_structure` needs a completed loader construct order (`machinery-repair.ts:530-570`), and the Guided catalog offers only `repair_machine` (`action-catalog.ts:520-524`).
-  - **No damage report card.** The engine posts one notice line (`infrastructure-assets.ts:1440-1447`); nothing renders per-event what was and was not damaged.
-  - **NAV attribution is absent.** The write-down lands in a bucket total (`finance-desk.tsx:773-795`), so a storm drop looks like a market move.
-  - **Energy capacity loss is hidden.** A damaged solar structure derates metered kWh (`src/farmbench/engine/diversified-enterprises.ts:895-906`) and no card shows the capacity factor.
-  - **No season resilience summary.** Repaired, replaced and neglected assets are never compared (`season-recap.ts`).
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

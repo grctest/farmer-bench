@@ -43,6 +43,10 @@ You are bringing in the corn and sorghum with an 8-row header, feeling the machi
 | Repair / service | Header detail | Option | Restored condition; cost |
 | Lay up / sell | Header detail | Shed / sale type | Stored or disposed |
 
+- **Control specificity:** snap rolls, head height, gathering chains, concave and fan are sliders with their windows marked; the mismatch confirm names the field's crop and puts "Switch header" first as the default, with "Cut anyway" secondary.
+- **Bounds, units, defaults:** every setting defaults to the middle of its window, clamps on blur and shows its unit; test weight appears only as a labelled 56 lb/bu conversion beside bushels, never as an editable input.
+- **Picker over id:** field, combine, header and operator come from the farm's lists with current state (mounted header, acres, hours); no combine or header id is typed.
+
 ## Screens and panels
 
 - **Shop card:** 8-row badge, 6.1 m, crop chips "Corn, Early corn, Sorghum, Sunflower", three labelled prices, 7-day delivery, starting condition 60.
@@ -62,6 +66,8 @@ You are bringing in the corn and sorghum with an 8-row header, feeling the machi
 - **Wet corn:** "Moisture 22% - dry before storage" with a shortcut.
 - **Full bin:** blocked with alternatives.
 - **Wear:** condition chip; low condition raises loss and breakdown risk.
+- **In-dialog receipt:** after the pass the dialog keeps a receipt - field, acres, bushels, moisture, grade and header-attributed loss in bu and $ - with "Cut another field" and "Store or dry".
+- **The deal is visible before commitment:** the harvest dialog shows switch time, tank room, the moisture gate and the loss preview in bu and $ before Start; a forced mismatch repeats the 18% figure in the confirm and again in the receipt.
 
 ## Progression and unlocks
 
@@ -94,6 +100,8 @@ You are bringing in the corn and sorghum with an 8-row header, feeling the machi
 - Units: bu, %, ac, kph, lb/bu.
 - Reduced motion for pass animation.
 - Focus trapped in the mismatch modal; Escape returns without cutting.
+- At 360 px the mismatch modal keeps the crop name, the loss figure and both buttons in view with no horizontal overflow; the buttons sit in a labelled group with "Switch header" first.
+- The coverage chips carry a word ("covers" / "does not cover") as well as green/red, accessible names match visible content, and axe reports no serious or critical violations with the modal open; slider thumbs are 44 px targets.
 
 ## Player mental model and learnability
 
@@ -109,6 +117,8 @@ You are bringing in the corn and sorghum with an 8-row header, feeling the machi
 - **Treating the three prices as interchangeable** - prevention: the new, used and lease tabs each show their number with a label and the lease's monthly unit; recovery: the purchase receipt repeats the chosen figure.
 - **Cutting soybeans to clear a field fast** - prevention: the 18% estimate is shown in bushels and dollars and the default button is "Switch header"; recovery: the lot card shows the lost bushels and dollars, and the pass can be stopped.
 - **Confusing test weight with yield** - prevention: the lot card labels 56 lb/bu as a conversion for bushels, not a bonus; recovery: the journal explains the grade and moisture effect.
+- **The lease tab read as a purchase price** - prevention: the lease shows "$495/month" with the monthly unit and a term line; recovery: the receipt repeats the chosen option and its billing rhythm.
+- **A wet-field warning dismissed while the bin refuses the lot** - prevention: the moisture gate and destination check are shown in the harvest dialog before Start; recovery: the storage handoff offers the dryer shortcut and keeps the lot.
 
 ## Emotional experience and pacing
 
@@ -140,6 +150,11 @@ You are bringing in the corn and sorghum with an 8-row header, feeling the machi
 - [ ] Wet grain and full bins are gated with next steps.
 - [ ] Wear/repair/lay-up/sale are reachable and settle once.
 - [ ] The AI cockpit can replay the mismatch decision and its cost.
+- [ ] Early corn reads as "Early corn" on chips and tooltips and never appears as a snake-case key.
+- [ ] New, used and lease figures each carry a label and unit, and the lease is shown per month with its term.
+- [ ] The mismatch estimate is shown in bu and $ for this field, and the resulting lot and sale value show the booked loss.
+- [ ] Every setting is bounded to its window with a unit and a mid-window default.
+- [ ] A test asserts the coverage strip marks all corn as covered and soybeans as not covered.
 
 ## Core dependencies (out of scope)
 

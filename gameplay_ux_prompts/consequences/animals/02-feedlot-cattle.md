@@ -49,6 +49,10 @@ You run a pen of feeder cattle from purchase to the processing plant. You want t
 | Sell / deliver | Pen > Sell | Head, slot | Quote from weight, grade, health and withdrawal |
 | Dispose of carcass | Disposal card | Method | Stops the nightly compounding charge |
 
+- The ration builder is component inputs in kg per head per day with the phase's need beside each, bounded at 0 and the phase maximum and defaulted to the current mix; a ration is never entered as an id or a text blob.
+- Pen, sick ids and processor slot are pickers: pens by name and head, sick animals from the health board, and slots from the open capacity of the chosen plant and day - a booked slot stays listed, disabled, with its booking on the option.
+- Book-slot fields are bounded: day inside the open window, head between 1 and the smaller of pen head and remaining slot capacity, defaulting to the pen's head.
+
 ## Screens and panels
 
 - **Pen header:** head, average weight, days on feed, phase, condition, health, feed reserve, water, pen condition, withdrawal chip, quarantine chip.
@@ -68,6 +72,9 @@ You run a pen of feeder cattle from purchase to the processing plant. You want t
 - **After commitment:** the changed state, the journal line with the cause, and the updated alert list.
 - **Warnings:** ration short of the phase, trough frozen, pen over the cap, heat or cold band, respiratory disease spreading, withdrawal active, slot already booked, carcass uncollected, buyer will condemn or discount.
 - **Never hide:** a downgraded carcass, a compounding disposal fee, a refused load, or the fact that recovery is partial.
+- **Receipt:** a ration switch, a treatment and a delivery each end on a receipt with the cost, the withdrawal started and the pen's state after; a refused slot or load receipt keeps the coded reason and the next valid slot on screen until dismissed.
+- **The deal before commitment:** the ration card shows the gain penalty of an abrupt switch beside the switch button; the processor card shows head × price, commission, yardage and cash after before the delivery confirms.
+- **Estimates stay estimates:** the carcass grade quote is labelled "estimate" until the settlement ticket replaces it, and an unpublished bunk or water reading says "not measured", not zero.
 
 ## Progression and unlocks
 
@@ -99,6 +106,8 @@ You run a pen of feeder cattle from purchase to the processing plant. You want t
 - Numbers in kg, litres, centimetres, days and dollars, tabular and with units.
 - Reduced motion for the condition gauge and the spread panel; no flashing on a disease event.
 - Plain copy for respiratory disease, withdrawal, quarantine, condemn and yardage, with a tooltip on first use.
+- At 360 px the pen header wraps to a one-column summary and the ration table becomes stacked rows per component, with no horizontal scroll; the quantity steppers are 44 px.
+- Axe clean with the ration and processor dialogs open; the "Thin pen" button's accessible name includes its head count and matches the visible text.
 
 ## Player mental model and learnability
 
@@ -115,6 +124,8 @@ You run a pen of feeder cattle from purchase to the processing plant. You want t
 - **A double-booked processor slot silently overwrites** - prevention: the slot card shows the existing booking and the coded refusal; recovery: choose another slot or wait; the refusal stays in the journal.
 - **Disposal fees surprise** - prevention: the carcass card shows tonight's charge and the next compounding step; recovery: disposal options with costs.
 - **Trust risk: the carcass grade is an estimate until settlement** - prevention: label the quote as an estimate and show the factors; recovery: the settlement ticket shows the final grade and deductions.
+- **The head stepper accepts more than the pen holds** - prevention: bounded to the pen's head and disabled past it with the reason; recovery: clamp on blur and keep the last valid value visible.
+- **A refused load looks like nothing happened** - prevention: the receipt holds the refusal code and the release path until dismissed; recovery: the pen stays selected and the next valid slot is one tap away.
 
 ## Emotional experience and pacing
 
@@ -148,6 +159,11 @@ You run a pen of feeder cattle from purchase to the processing plant. You want t
 - [ ] A double-booked processor slot refuses the second booking instead of overwriting it.
 - [ ] Disposal charges are visible nightly and do not silently compound.
 - [ ] Recovery is charged once and residual damage stays on the pen record.
+- [ ] The ration dialog uses component inputs with the phase need beside each, bounded and defaulted to the current mix; no ration is entered as an id or JSON.
+- [ ] A delivery receipt shows head, price, commission, yardage and cash after, and a refusal receipt names the code and the release path.
+- [ ] The processor slot picker disables an already-booked slot and shows its booking.
+- [ ] The pen page at 360 px has no horizontal overflow and 44 px steppers.
+- [ ] Axe reports no serious/critical violations with the ration, health and processor dialogs open.
 
 ## Core dependencies (out of scope)
 

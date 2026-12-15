@@ -43,6 +43,9 @@ Raise a small laying flock from chicks to a steady egg business, keeping the hen
 | Force molt | Flock > Lifecycle tab | - | Starts a timed molt with a visible production dip and recovery |
 | Sell spent hens | Flock > Sell tab | Head count, buyer | Posts a per-head quote based on age, condition and health |
 | Spread manure | Holdings > Manure, or field action | Field, amount | Applies nutrients within setback and capacity rules |
+| Sell egg lots | Flock > Eggs tab | Lot, buyer | Posts the graded egg price with the range premium; blocked while a withdrawal is active |
+
+- **Control notes:** head count is a bounded whole number (1-1,500, default 60, step 1) with the per-head price and running total beside it; housing is a coop/range choice list rather than a free-text value; flock, field and buyer inputs are labelled pickers showing the farm's own options.
 
 ## Screens and panels
 
@@ -62,6 +65,8 @@ Raise a small laying flock from chicks to a steady egg business, keeping the hen
 - **After commitment:** journal lines ("Collected 51 eggs (4.25 dozen), range premium applied"), inbox results with a link to the flock, cash and inventory deltas, and updated gauges.
 - **Warnings:** heat wave incoming, bedding stale in 2 days, egg withdrawal active, coop near capacity, HPAI/control-zone notice.
 - **Never hide:** the egg premium difference between range and caged, and the reason a sale is blocked (withdrawal, disease, depopulation).
+- **The deal before the button:** the confirm dialog shows cash before -> after, the round cost, and the one consequence that matters for this action - the 21-day incubator countdown, the withdrawal window, or the changed range premium - above the confirm button.
+- **Receipt in the dialog:** confirming stays on a receipt with the outcome line, the money lines (cost paid, premium earned), the lesson ("range housing lifted the egg price by N¢/dozen") and "Do another", instead of closing into a toast.
 
 ## Progression and unlocks
 
@@ -93,6 +98,8 @@ Raise a small laying flock from chicks to a steady egg business, keeping the hen
 - Charts have a text summary and a data table alternative.
 - Reduced-motion setting disables the egg-count animation; the day advance never plays a long animation.
 - Dialog copy is plain language, 8th-grade reading level; domain jargon is explained in a tooltip.
+- At 360 px the flock tabs and action rows stack to one column with no horizontal overflow; every egg, housing and cull control is at least 44 px tall on touch.
+- Axe reports no serious/critical violations with the flock screen and the sell dialog open; each control's accessible name matches its visible label ("Collect eggs"), never a tool id.
 
 ## Player mental model and learnability
 
@@ -108,6 +115,8 @@ Raise a small laying flock from chicks to a steady egg business, keeping the hen
 - **Stale bedding is discovered only after health falls** - prevention: a bedding-age chip with a threshold and a refresh action; recovery: the refresh preview shows cost and expected recovery.
 - **Range premium is hidden until after housing** - prevention: show the premium beside both housing options; recovery: allow a housing change with its cost and transition effects.
 - **Egg counts are trusted as exact while production is still a range** - prevention: label today's count as observed and the forecast as an estimate; recovery: history shows daily actuals.
+- **A disabled Sell button with no visible reason** - prevention: the block chip names the cause (withdrawal, disease, depopulation) and the days left directly beside the button; recovery: the chip opens the Health tab's countdown.
+- **A missing egg or price value read as zero** - prevention: today's eggs, price and premium each show "not published" rather than 0 when unknown; recovery: the Eggs history marks which days are missing.
 
 ## Emotional experience and pacing
 
@@ -142,6 +151,11 @@ Raise a small laying flock from chicks to a steady egg business, keeping the hen
 - [ ] Spent-hen cull recommendations state age/condition/health reasons and a quote.
 - [ ] The manure the flock produces is visible in holdings and can be applied or sold.
 - [ ] A failed purchase or sale leaves the farm unchanged and explains the next valid action.
+- [ ] No raw tool name, JSON or engine id appears on the flock screen; flock, field and buyer pickers show human labels.
+- [ ] Every number in the buy, treat and sell dialogs is bounded, unit-labelled ("hens", "dozen", "¢/dozen") and defaulted where safe; estimates are labelled.
+- [ ] The confirm dialog shows cash before -> after and the one consequence that matters before the player commits.
+- [ ] Confirming ends on an in-dialog receipt with the outcome, money lines and "Do another".
+- [ ] A test would fail if the withdrawal stopped blocking the Sell button or if the range premium disappeared from the housing choice.
 
 ## Core dependencies (out of scope)
 

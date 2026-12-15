@@ -40,6 +40,8 @@ You are the farmer with a paper bag of soil on the truck seat. You know the lab 
 | Check availability | Report drawer | Sample | Shows pending or available, never a partial value |
 | Apply nitrate credit | Fertilise dialog | Field | Adjusts the nitrogen rate with the credit cited |
 | Compare with a scout | Report drawer | Field | Shows the scout reading beside the lab reading |
+| Choose a field to sample | Soil lab card | Field | Picker of fields without a recent test, each with its last test date and acres - never free-text field id |
+| Set the sampling plan | Sample dialog | Depth, points | Bounded whole-number probes with a unit and a default; the composite cost updates live |
 
 ## Screens and panels
 
@@ -57,6 +59,8 @@ You are the farmer with a paper bag of soil on the truck seat. You know the lab 
 - **At availability:** the inbox card flips to "ready" and the fertilise dialog gains the credit line.
 - **Warnings:** "This report is old for the crop stage you are fertilising" and "The sample conditions are poor - the reading may be noisy".
 - **Never hide:** the cost, the expected day, the sampling conditions, the confidence or the age.
+- **Deal visible before commitment:** the sample dialog shows the composite cost, the field and the exact conditions that will be recorded before the order is sent; nothing is charged until the player confirms.
+- **In-dialog receipt:** after ordering, the dialog keeps a receipt with the sample in words, the cash line, the day taken, the expected business-day count and the available day; it stays until dismissed and links the pending card.
 
 ## Progression and unlocks
 
@@ -87,6 +91,8 @@ You are the farmer with a paper bag of soil on the truck seat. You know the lab 
 - Reduced motion: the progress line updates in place; no pulsing.
 - The report drawer is keyboard navigable and returns focus to the inbox card.
 - "Composite cost" is explained once as "one price for the whole sample, not per probe".
+- Keyboard path: the fertilise credit line is focusable with its report link, Escape closes the report drawer and focus returns to the inbox card.
+- 360 px: the pending progress line and the confidence band wrap without horizontal scroll, the order and resample buttons are 44 px targets, and axe reports no serious/critical violations; the credit line's accessible name includes the amount, unit and source report day, matching the visible text.
 
 ## Player mental model and learnability
 
@@ -102,6 +108,10 @@ You are the farmer with a paper bag of soil on the truck seat. You know the lab 
 - **A noisy reading is treated as exact** - prevention: conditions and confidence are on the report; recovery: the scout comparison shows the spread.
 - **A stale report is used for a later crop** - prevention: age is beside the value and the fertilise dialog warns; recovery: one click resamples.
 - **Trust risk: a pending sample looks like a finished report** - prevention: the pending card shows no value and a clear status; recovery: the availability check is one click away.
+- **A missing value read as zero** - prevention: a pending sample shows "no value yet", never "0 kg N/ha"; recovery: the credit line stays greyed with the available day.
+- **A disabled credit line with an invisible reason** - prevention: the greyed line says "available when the day-14 report arrives" and links it; recovery: one click opens the pending card.
+- **Dialog trap in the report drawer** - prevention: Escape closes it and focus returns to the inbox card, plus a visible close button; recovery: reopen from the pending card.
+- **Mobile overflow in the conditions table** - prevention: conditions become stacked labelled rows at 360 px.
 
 ## Emotional experience and pacing
 
@@ -131,6 +141,11 @@ You are the farmer with a paper bag of soil on the truck seat. You know the lab 
 - [ ] The report shows the sampling conditions, confidence and age.
 - [ ] The nitrate credit appears only after the report is available and cites it.
 - [ ] Different sampling conditions visibly change the reported reading.
+- [ ] No raw sample id, tool name or JSON appears on the lab card, pending card or report drawer.
+- [ ] The pending card shows a day count and no numeric value before the available day; it says "day unknown" when the lab publishes no turnaround.
+- [ ] The nitrate credit line carries its unit, its source report day and a link, and the fertilise rate previews the nitrogen rate before and after the credit.
+- [ ] The report drawer works at 360 px with no horizontal overflow and closes on Escape with focus returned to the inbox card.
+- [ ] A test names the latency rule: the credit is absent before the available day and present after it.
 
 ## Core dependencies (out of scope)
 

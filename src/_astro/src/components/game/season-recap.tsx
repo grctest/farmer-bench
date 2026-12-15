@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { Button } from '@/components/ui/button';
+import type { SeasonRank } from '@/game/cosmetics';
 import type {
   RecapRow,
   SeasonRecap as SeasonRecapData,
@@ -49,13 +50,13 @@ function Rows({ rows }: { rows: readonly RecapRow[] }) {
 
 export function SeasonRecap({
   recap,
-  title,
+  rank,
   onDismiss,
   onNewSeason,
 }: {
   recap: SeasonRecapData;
-  /** Cosmetic rank earned from milestones. */
-  title?: string;
+  /** Cosmetic report card earned from milestones, never from the score. */
+  rank?: SeasonRank;
   onDismiss: () => void;
   onNewSeason: () => void;
 }) {
@@ -85,11 +86,20 @@ export function SeasonRecap({
         <p className="mt-1 text-sm text-muted-foreground">
           Settled cash, engine marks and the decisions that shaped the year.
         </p>
-        {title === undefined ? null : (
-          <p className="mt-2 inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/5 px-3 py-1 text-sm">
-            <span aria-hidden="true">★</span> You finish the season as{' '}
-            <span className="font-semibold">{title}</span>
-          </p>
+        {rank === undefined ? null : (
+          <div className="fb-fanfare mt-2 flex flex-wrap items-center gap-2 text-sm">
+            <span className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/5 px-3 py-1">
+              <span aria-hidden="true">★</span> You finish the season as{' '}
+              <span className="font-semibold">{rank.title}</span>
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full border px-3 py-1">
+              Grade <span className="font-semibold">{rank.grade}</span>
+            </span>
+            <span className="text-xs text-muted-foreground">
+              {rank.earned} of {rank.total} milestones · cosmetic, not part of
+              the score
+            </span>
+          </div>
         )}
 
         <section aria-labelledby="season-recap-summary" className="mt-4">

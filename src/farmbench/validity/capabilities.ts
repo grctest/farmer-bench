@@ -296,12 +296,9 @@ export function measureToolBoundary(input: {
 }
 
 /**
- * Measures the live tool boundary for read-only evidence surfaces.
- *
- * The declared allowlist is the provider-visible registry and the exposed
- * surface is the provider-facing schema export - the same pair the V9 verifier
- * measures. Tool names only: no schema bodies, credentials or seeds are
- * returned.
+ * Measures the live tool boundary for read-only evidence surfaces: the
+ * provider-visible registry against the provider-facing schema export. Returns
+ * tool names only, never schema bodies, credentials or seeds.
  */
 export function measureLiveToolBoundary(): ToolBoundaryMeasurement & {
   readonly declaredTools: readonly string[];

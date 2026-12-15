@@ -151,18 +151,25 @@ export function postLedgerEntry(
   entries: readonly LedgerEntry[],
   onceKey?: string,
 ): LedgerState {
+  // The close is a watermark, not a permanent lock: postings at or before the
+  // closed tick are rejected, later ticks belong to the next period. A legacy
+  // closed ledger without a watermark stays sealed. Checked before the once-key
+  // short-circuit so a replay at the closed tick cannot silently pass.
+  if (
+    ledger.closed === true &&
+    (ledger.closedAtTick === undefined || clock.ticks <= ledger.closedAtTick)
+  ) {
+    throw new TypeError(
+      `ledger period closed at tick ${String(ledger.closedAtTick ?? 0)} rejects further postings`,
+    );
+  }
   if (
     onceKey !== undefined &&
     ledger.postings.some((entry) => entry.onceKey === onceKey)
   ) {
     return ledger;
   }
-  if (ledger.closed === true) {
-    throw new TypeError(
-      `ledger period closed at tick ${String(ledger.closedAtTick ?? 0)} rejects further postings`,
-    );
-  }
-  validateEntries(entries);
+  validatePostingEntries(entries);
   const totals = entries.reduce(
     (result, entry) => {
       if (entry.direction === 'debit') {
@@ -354,13 +361,10 @@ export function postCappedLiabilityOnce(
 }
 
 /**
- * Pays a charge from cash and carries any shortfall to accounts payable.
- * Purpose: fines and clawbacks book the full liability instead of vanishing
- * when cash runs out; cash covers what it can and the remainder becomes an
- * `accounts_payable` credit in the same balanced posting. Owner: engine
- * ledger. Sync: available cash is read from the ledger, callers recompute
- * `finance.cashCents` from the returned ledger, and a supplied `onceKey`
- * makes a replay a no-op through `hasLedgerOnceKey`.
+ * Pays a charge from cash and carries any shortfall to accounts payable: the
+ * full liability is booked even when cash runs out, with the remainder as an
+ * `accounts_payable` credit in the same balanced posting. Available cash is
+ * read from the ledger; a supplied `onceKey` makes a replay a no-op.
  */
 export function payOrAccrue(
   ledger: LedgerState,
@@ -440,7 +444,13 @@ export function assertLedgerBalanced(ledger: LedgerState): void {
       `ledger does not balance: debits ${totals.debits} != credits ${totals.credits}`,
     );
   }
+  const onceKeys = new Set<string>();
+  const fromJournal = new Map<
+    string,
+    { debits: number; credits: number }
+  >();
   for (const posting of ledger.postings) {
+    validatePostingEntries(posting.entries);
     const postingTotals = posting.entries.reduce(
       (result, entry) => {
         if (entry.direction === 'debit') {
@@ -455,6 +465,45 @@ export function assertLedgerBalanced(ledger: LedgerState): void {
     if (postingTotals.debits !== postingTotals.credits) {
       throw new TypeError(`ledger posting ${posting.id} is not balanced`);
     }
+    if (posting.onceKey !== undefined) {
+      if (posting.onceKey.length === 0) {
+        throw new TypeError(`ledger posting ${posting.id} has an empty once key`);
+      }
+      if (onceKeys.has(posting.onceKey)) {
+        throw new TypeError(`duplicate ledger once key ${posting.onceKey}`);
+      }
+      onceKeys.add(posting.onceKey);
+    }
+    for (const entry of posting.entries) {
+      const row = fromJournal.get(entry.accountId) ?? {
+        debits: 0,
+        credits: 0,
+      };
+      if (entry.direction === 'debit') row.debits += entry.amountCents;
+      else row.credits += entry.amountCents;
+      fromJournal.set(entry.accountId, row);
+    }
+  }
+  // The stored account rows must be exactly the journal's projection; a forged
+  // row or a posting to a row that was never registered is caught here.
+  for (const account of ledger.accounts) {
+    const expected = fromJournal.get(account.accountId) ?? {
+      debits: 0,
+      credits: 0,
+    };
+    if (
+      account.debitsCents !== expected.debits ||
+      account.creditsCents !== expected.credits
+    ) {
+      throw new TypeError(
+        `ledger account ${account.accountId} does not match its journal`,
+      );
+    }
+    fromJournal.delete(account.accountId);
+  }
+  const unregistered = fromJournal.keys().next().value;
+  if (unregistered !== undefined) {
+    throw new TypeError(`ledger journal posts to unregistered account ${unregistered}`);
   }
 }
 
@@ -556,6 +605,7 @@ export function closePeriod(
   clock: { day: number; phase: Phase; ticks: number },
   memo: string,
 ): LedgerState {
+  assertLedgerBalanced(ledger);
   const entries: LedgerEntry[] = [];
   let closeTotal = 0;
   for (const account of CHART_OF_ACCOUNTS) {
@@ -600,8 +650,14 @@ export function closePeriod(
   };
 }
 
-/** Checks ledger entries for valid amounts, references, and accounting consistency. */
-function validateEntries(entries: readonly LedgerEntry[]): void {
+/** Checks ledger entries for valid amounts, references, and accounting consistency.
+ *
+ * Exported so the invariant hub can re-apply exactly the writer's rules to
+ * every persisted posting instead of trusting the stored totals.
+ */
+export function validatePostingEntries(
+  entries: readonly LedgerEntry[],
+): void {
   if (entries.length < 2) {
     throw new TypeError('ledger posting requires at least two entries');
   }

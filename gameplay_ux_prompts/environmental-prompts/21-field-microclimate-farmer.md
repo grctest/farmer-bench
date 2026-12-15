@@ -40,6 +40,8 @@ You know your fields are not the same place. The bottom field frosts while the h
 | Sequence harvest | Harvest planner | Field order | Per-field moisture, frost gate, expected grade |
 | Review field comparison | Season recap | - | Yield and moisture by field under the same regional weather |
 
+- Harvest planner controls: fields are a sortable list (by moisture, frost risk or expected grade) reachable by keyboard, and the order is changed with move up/down buttons that announce the new position; the confirm dialog shows the field order as numbered rows, each with moisture, gate state and expected grade, and the machine is a picker of available machines.
+
 ## Screens and panels
 
 - **Profile card:** four rows in plain words - "Frost pocket: 1.8 C colder on still nights", "Elevation: +12 m", "Hail risk: 1.4x the regional swath", "Drydown: 1.1%/day faster than the county" - each with an icon and an estimate tag where it is a model value.
@@ -55,6 +57,8 @@ You know your fields are not the same place. The bottom field frosts while the h
 - **After commitment:** a journal line such as "Harvested Riverbend: 18.2% moisture. Home still 22.4% and frost-pocketed - gate closed." and the planner updating.
 - **Warnings:** a frost night forecast with a field's pocket below the crop's threshold, a hail swath crossing a field with a high multiplier, and a field drying past the safe band - each with the field and the number.
 - **Never hide:** the multiplier used, the offset behind a temperature, or the fact that drydown is a projection.
+
+- **In-dialog receipt:** the harvest order ends on a receipt inside the dialog - the field, the moisture at harvest, the grade, the dockage and the gate state - with "Harvest another field" and "Done"; the planner row updates from the receipt, not from a toast.
 
 ## Progression and unlocks
 
@@ -82,6 +86,9 @@ You know your fields are not the same place. The bottom field frosts while the h
 - Reduced motion: the drydown lines appear in full; the hail swath does not shake.
 - Plain copy: "frost pocket" is explained as "low ground where cold air settles", and "drydown" as "how fast grain loses moisture after rain".
 
+- The Microclimate tab, compare strip and harvest planner reflow to one column at 360 px with no horizontal overflow, and the planner's sort and reorder controls are 44 px targets.
+- Axe serious/critical clean on the Field desk with the planner open; the drydown chart has a text table equivalent, and each profile row's accessible name is its visible sentence ("Frost pocket: 1.8 C colder on still nights").
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows fields differ in position and soil, and that frost and hail hit unevenly.
@@ -96,6 +103,9 @@ You know your fields are not the same place. The bottom field frosts while the h
 - **Hail damage seems random** - prevention: the swath card shows the multiplier and the path; recovery: the field history keeps each swath.
 - **Harvest order is chosen by habit** - prevention: the planner sorts by moisture and frost risk and shows the grade difference; recovery: the recap compares the order taken with the best possible.
 - **Trust risk:** profiles are model values - prevention: each is tagged estimate with its source; unavailable multipliers are stated.
+
+- **A frost-gated field's lock shown with no reason** - prevention: the lock carries the field's temperature, the threshold and the next safe estimate; recovery: the planner suggests the field that is safe now.
+- **A missing drydown rate read as "will not dry"** - prevention: "cannot be projected" renders distinctly from a slow rate, with the measured moisture kept; recovery: the chart keeps the last measured points.
 
 ## Emotional experience and pacing
 
@@ -127,6 +137,13 @@ You know your fields are not the same place. The bottom field frosts while the h
 - [ ] The drydown chart shows per-field moisture trajectories toward equilibrium.
 - [ ] The harvest planner sequences fields by moisture and frost risk, and the frost gate blocks with a reason.
 - [ ] Any profile value the engine does not publish shows an honest unavailable state.
+
+- [ ] The harvest order ends in an in-dialog receipt with the field, moisture, grade, dockage and gate state, and the planner row updates from it.
+- [ ] The planner is keyboard-sortable and reorderable with announced positions, and the confirm dialog lists the numbered field order with moisture, gate and grade plus a machine picker.
+- [ ] A frost-gated field's lock carries its temperature, threshold and next safe estimate.
+- [ ] A missing drydown rate reads "cannot be projected", distinct from a slow rate, with measured moisture kept.
+- [ ] The Field desk at 360 px has no horizontal overflow, the planner is axe serious/critical clean, and the drydown chart has a text table equivalent.
+- [ ] A test names the behaviour: reordering by frost risk changes the numbered confirm order.
 
 ## Core dependencies (out of scope)
 

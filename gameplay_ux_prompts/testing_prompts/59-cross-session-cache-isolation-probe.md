@@ -40,6 +40,8 @@ You are the farmer running two farms side by side on different seeds, switching 
 | Inspect the cache | Cache inspector | key | Owner session and state version |
 | Compare same-seed runs | Hash panel | seed | Identical state hashes |
 | Compare different seeds | Hash panel | seed A, seed B | Streams differ; no stale value |
+| Pick the zone to prime | Farm A map | zone picker on the strip map, with coordinates as a hint | One zone selected in A |
+| Choose a seed for a session | Two-session drill | seed field with a fresh-seed action and the current seed shown | Sessions keep their own seeded streams |
 
 ## Screens and panels
 
@@ -56,6 +58,8 @@ You are the farmer running two farms side by side on different seeds, switching 
 - **After commitment:** the value with its owner, or "cross-session hit" in amber.
 - **Warnings:** a cache entry whose state version is older than its session is amber.
 - **Never hide:** a shared mutable object, a stale rollup, or a hash difference between same-seed runs.
+- **The deal before commitment, as a comparison:** the preview puts A's cached value beside B's expected own value, so a leak is visible as two numbers that should differ before the read.
+- **Receipt in place:** each read keeps a receipt with the value, its owner, the state version, "cross-session hit" or "computed fresh", and a "Prime another zone" action; the hash panel verdict is part of the receipt.
 
 ## Progression and unlocks
 
@@ -82,6 +86,8 @@ Workers in each session run against that session's state only. The crew panel sh
 - Hash equality is written as "identical" or "different", not only shown as color.
 - The strip map is keyboard navigable by zone, and the cache table has row headers.
 - Reduced motion: values appear without a redraw animation; sound is opt-in.
+- **Keyboard path:** session pair -> strip map zone -> Prime -> read in B -> cache inspector -> hash panel; Escape leaves the inspector and focus returns to the zone that was read.
+- **Small screen and names:** at 360 px the two sessions stack with their names kept, the strip map does not force horizontal scroll, the owner label is part of each value's accessible name, and axe stays serious/critical clean with the cache inspector open.
 
 ## Player mental model and learnability
 
@@ -97,6 +103,8 @@ Workers in each session run against that session's state only. The crew panel sh
 - **A stale rollup survives a chunk edit** - prevention: the rollup status flips to invalidated; recovery: recompute the zone.
 - **Trust risk - same seed diverges and is blamed on randomness** - prevention: the hash panel compares same-seed runs explicitly; recovery: the first differing tick is named.
 - **Registry state is mutated by one farm** - prevention: registry entries are read-only or keyed per session; recovery: reopen the entry.
+- **A missing cached value reads as zero** - prevention: an absent entry renders "not cached" and the read recomputes, never `0`; recovery: the cache inspector.
+- **A hash comparison is read as proof of isolation** - prevention: the panel separates "same seed -> identical" from "different seed -> different streams" and names the first differing tick; recovery: the cache inspector shows what was reused.
 
 ## Emotional experience and pacing
 
@@ -127,6 +135,11 @@ Workers in each session run against that session's state only. The crew panel sh
 - [ ] Catalog and tool-schema memoization is immutable or keyed per session.
 - [ ] Two runs with the same seed produce identical state hashes.
 - [ ] Changing a seed changes only the seeded streams, with no stale cached value.
+- [ ] Every cached value names its owning session and state version in text, and an absent entry reads "not cached", never zero.
+- [ ] The read receipt stays with the value, owner, verdict ("computed fresh" or "cross-session hit") and a next action.
+- [ ] A cross-session hit is held amber with both sessions named until acknowledged; it is never styled as a normal value.
+- [ ] The hash panel writes "identical"/"different" and names the first differing tick on divergence.
+- [ ] At 360 px the session pair stacks without horizontal overflow, and a test asserts a zone mean from A never answers in B.
 
 ## Core dependencies (out of scope)
 

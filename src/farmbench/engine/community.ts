@@ -272,12 +272,8 @@ export function deriveDonationTransferId(
 }
 
 /**
- * Donation-outlet decision for one lot. Purpose: a held, condemned or
- * crop-refused lot is refused here through the same `refusedLotDisposal`
- * fallback as salvage, insurance and collateral; it earns no standing and
- * caller grade/price/buyer keys are ignored and echoed. Owner: engine/community.
- * Sync: no state mutation — the caller posts the one disposal cost through
- * `disposeRefusedLot` if it removes the lot.
+ * Donation-outlet decision for one lot: a held, condemned or crop-refused lot is
+ * refused through the same `refusedLotDisposal` fallback as salvage and insurance.
  */
 export function donationOutletDecision(
   state: FarmState,
@@ -312,12 +308,8 @@ export function resolveDonationLot(
   if (lotId !== undefined && lotId.length > 0) {
     return state.inventory.find((lot) => lot.id === lotId);
   }
-  // The product fallback prefers the first lot that already passes the
-  // shared donation gate, so a gift resolves sound inventory instead of a
-  // held lot. An explicit id still resolves verbatim so the gift-time gate
-  // reports its specific block. No seed here, so only persisted residue
-  // outcomes gate the fallback; parity with the gift-time
-  // `sharedOutletLotBlock` donation check.
+  // The product fallback prefers the first lot passing the shared donation gate; an
+  // explicit id resolves verbatim. No seed here, so only persisted residue outcomes gate it.
   const matches = state.inventory.filter((lot) => lot.productId === productId);
   return (
     matches.find((lot) => donationOutletDecision(state, lot).allowed) ??
@@ -326,17 +318,9 @@ export function resolveDonationLot(
 }
 
 /**
- * Opens or resets the daily food-bank intake window.
- * Purpose: a Night pass restores the published cap so the next crop day
- * gets a fresh allowance. The reset restores ONLY the daily window
- * (`dailyCapUnits`, `remainingUnits`, reset stamps): transfer-id history
- * (`donations`) and the donated-standing neutralizer survive, and lot hold
- * stamps (inventory `lotHoldUntilTick`, owned by the food-safety seam) are
- * never touched here. Gifts re-check the shared gate at resolution
- * (`resolveDonationLot`) and at gift time, so a reset can never launder a
- * held lot. Owner: engine/community. Sync: cap comes from the published
- * state constant; `assertFoodBankIntake` still bounds receipts and pins
- * `dailyCapUnits` to the cap.
+ * Opens or resets the daily food-bank intake window: only the daily allowance is
+ * restored, so transfer history and lot hold stamps survive and a reset cannot
+ * launder a held lot.
  */
 export function resetFoodBankIntake(
   state: FarmState,
@@ -410,15 +394,9 @@ export function neighbourSaleBlock(
           enablingTool: 'record_chain_audit',
         };
   }
-  // Finished dairy/livestock goods use the same authoritative withdrawal and
-  // traceability gate as every other finished-good outlet. Raw animal products
-  // stay sellable and are priced by the seeded residue test instead. Graded
-  // post-harvest lots also retain their dated shelf-life and withdrawal gate.
-  // Every resolved lot first reads the shared lot-level gates with neighbour
-  // parity (no bushel enforcement: gifts are not bushel-denominated), so a
-  // finished-good lot faces the same hold, residue, grade and traceability
-  // truth as a raw lot. The bushel unit gate cannot fire under this parity;
-  // the defensive branch keeps the mapping total if parity ever changes.
+  // Finished dairy/livestock goods face the same withdrawal and traceability gate as
+  // every finished-good outlet; raw animal products stay sellable, priced by the seeded
+  // residue test. Every lot reads the shared gates with neighbour parity (no bushel enforcement).
   if (lot !== undefined) {
     const outletBlock = sharedOutletLotBlock(
       lot,
@@ -508,6 +486,7 @@ export function communityReport(state: {
     readonly status: 'on_loan' | 'returned';
   }[];
   readonly band: CommunityStandingBand;
+  readonly complaintRecords: readonly ComplaintRecord[];
   readonly donationRules: {
     readonly kinds: readonly NeighbourKind[];
     readonly townMaxDistanceKm: number;
@@ -546,6 +525,7 @@ export function communityReport(state: {
             resetDay: intake.resetDay,
           },
     equipmentLoans: state.extendedSystems?.communityEquipmentLoans ?? [],
+    complaintRecords: complaintRecords(state),
     neighbours: (state.neighbours ?? []).map((neighbour) => {
       const donatedPoints = intake?.donationStandingPoints?.[neighbour.id] ?? 0;
       return {
@@ -592,10 +572,169 @@ export function adjustNeighbourStanding<
   };
 }
 
+/**
+ * Where a persisted complaint record came from.
+ * Purpose: lets `respond_to_complaint` and the observation chain tell a filed
+ * complaint apart from an event, causal, wildlife, security or spray complaint.
+ */
+export type ComplaintRecordSource =
+  | 'event'
+  | 'causal'
+  | 'wildlife'
+  | 'security'
+  | 'spray'
+  | 'filed';
+
+/**
+ * One durable, addressable complaint record: `id` is the caller's stable key or a
+ * deterministic function of the persisted facts, so a filing can be answered and replayed.
+ */
+export interface ComplaintRecord {
+  readonly id: string;
+  readonly neighbourId: string;
+  readonly kind: CommunityComplaintKind;
+  readonly magnitude: number;
+  readonly day: number;
+  readonly yearIndex: number;
+  readonly source: ComplaintRecordSource;
+}
+
+/** Bound on the per-neighbour complaint-record window kept in state. */
+export const MAX_COMPLAINT_RECORDS_PER_NEIGHBOUR = 64;
+
 /** Optional causal detail attached to a newly recorded complaint. */
 export interface ComplaintDetail {
   readonly kind: CommunityComplaintKind;
   readonly magnitude?: number;
+  /** Caller-owned stable key; a replay with the same key appends no record. */
+  readonly recordKey?: string;
+  /** Origin of the complaint; defaults to `causal`. */
+  readonly source?: ComplaintRecordSource;
+}
+
+/**
+ * Deterministic complaint-record id.
+ * Purpose: a replayed filing with the same source key resolves to the same id
+ * and is refused by `recordNeighbourComplaint`, while a different kind,
+ * magnitude, neighbour, day or year stays distinct.
+ */
+export function complaintRecordId(input: {
+  readonly neighbourId: string;
+  readonly kind: CommunityComplaintKind;
+  readonly magnitude: number;
+  readonly day: number;
+  readonly yearIndex: number;
+  readonly source: ComplaintRecordSource;
+  readonly recordKey?: string;
+}): string {
+  if (input.recordKey !== undefined && input.recordKey.length > 0) {
+    return input.recordKey;
+  }
+  return `COMPLAINT-${input.yearIndex}-${input.day}-${input.neighbourId}-${input.source}-${input.kind}-${input.magnitude}`;
+}
+
+/** Additive complaint log carried on a neighbour row. */
+interface NeighbourComplaintLog {
+  readonly complaintRecords?: readonly ComplaintRecord[];
+}
+
+/** Reads the bounded complaint log from one neighbour row. */
+export function neighbourComplaintRecords(
+  neighbour: NeighbourState,
+): readonly ComplaintRecord[] {
+  return (
+    (neighbour as NeighbourState & NeighbourComplaintLog).complaintRecords ?? []
+  );
+}
+
+/** All persisted complaint records across neighbours. */
+export function complaintRecords(state: {
+  readonly neighbours?: readonly NeighbourState[];
+}): readonly ComplaintRecord[] {
+  return (state.neighbours ?? []).flatMap(neighbourComplaintRecords);
+}
+
+/** Finds one persisted complaint record by its addressable id. */
+export function findComplaintRecord(
+  state: { readonly neighbours?: readonly NeighbourState[] },
+  recordId: string,
+): ComplaintRecord | undefined {
+  if (recordId.length === 0) return undefined;
+  return complaintRecords(state).find((record) => record.id === recordId);
+}
+
+/**
+ * Removes one answered complaint record from its neighbour row.
+ * Purpose: a responded record must not restore standing twice, exactly like a
+ * consumed notice. Owner: community engine.
+ */
+export function consumeComplaintRecord<
+  T extends { readonly neighbours?: readonly NeighbourState[] },
+>(state: T, recordId: string): T {
+  const neighbours = state.neighbours ?? [];
+  if (
+    !neighbours.some((neighbour) =>
+      neighbourComplaintRecords(neighbour).some(
+        (record) => record.id === recordId,
+      ),
+    )
+  ) {
+    return state;
+  }
+  return {
+    ...state,
+    neighbours: neighbours.map((neighbour) => {
+      const records = neighbourComplaintRecords(neighbour);
+      if (!records.some((record) => record.id === recordId)) return neighbour;
+      return {
+        ...neighbour,
+        complaintRecords: records.filter((record) => record.id !== recordId),
+      };
+    }),
+  };
+}
+
+/**
+ * Complaint kind a persisted notice code represents, or null when the code
+ * carries no kind (a generic `COMMUNITY_COMPLAINT` relies on its record).
+ */
+export function complaintKindForNoticeCode(
+  code: string,
+): CommunityComplaintKind | null {
+  if (code === 'SPRAY_DRIFT_COMPLAINT') return 'drift';
+  if (code === 'CROP_DAMAGE_COMPLAINT') return 'crop_damage';
+  if (code === 'SECURITY_ALARM_COMPLAINT') return 'trespass';
+  if (code === 'COMMUNITY_COMPLAINT') return null;
+  if (!code.startsWith('COMPLAINT_')) return null;
+  const name = code.slice('COMPLAINT_'.length).toLowerCase();
+  return COMMUNITY_COMPLAINT_KINDS.find((kind) => kind === name) ?? null;
+}
+
+/**
+ * Whether a persisted notice code is an outstanding complaint.
+ * Purpose: one predicate for the response tool, the observation chain and the
+ * alerts, so a `COMPLAINT_RESPONDED` notice is never offered for response again.
+ */
+export function isComplaintNoticeCode(code: string): boolean {
+  return code === 'COMMUNITY_COMPLAINT' || complaintKindForNoticeCode(code) !== null;
+}
+
+/**
+ * Complaint kind from a persisted notice: its code first, then the kind named
+ * in its message for generic `COMMUNITY_COMPLAINT` notices.
+ */
+export function complaintKindForNotice(notice: {
+  readonly code?: string;
+  readonly message?: string;
+}): CommunityComplaintKind | null {
+  const byCode = complaintKindForNoticeCode(notice.code ?? '');
+  if (byCode !== null) return byCode;
+  const message = notice.message ?? '';
+  return (
+    COMMUNITY_COMPLAINT_KINDS.find((kind) =>
+      message.includes(`${kind} complaint`),
+    ) ?? null
+  );
 }
 
 /** Records a complaint against the farm from one neighbour. */
@@ -623,12 +762,8 @@ export function postCustomWorkStanding(
 }
 
 /**
- * Mirrors an applied neighbour standing delta into the reputation graph.
- * Purpose: `get_community` reads the neighbour row while the observation
- * reputation list and `get_reputation` without an id read the graph, so a
- * complaint must move both by the same amount. Owner: community engine.
- * Sync: only mirrors when the caller's state actually carries a reputation
- * graph; the delta is the applied (post-clamp) row delta, never the nominal one.
+ * Mirrors an applied neighbour standing delta into the reputation graph so both
+ * reads move by the same post-clamp amount.
  */
 function mirrorNeighbourReputation<T>(
   state: T,
@@ -650,10 +785,44 @@ function mirrorNeighbourReputation<T>(
 export function recordNeighbourComplaint<
   T extends { readonly neighbours?: readonly NeighbourState[] },
 >(state: T, neighbourId: string, clock: SimClock, detail?: ComplaintDetail): T {
+  const magnitude = clampComplaintMagnitude(detail?.magnitude ?? 1);
+  const record: ComplaintRecord | undefined =
+    detail === undefined
+      ? undefined
+      : {
+          id: complaintRecordId({
+            neighbourId,
+            kind: detail.kind,
+            magnitude,
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            source: detail.source ?? 'causal',
+            ...(detail.recordKey === undefined
+              ? {}
+              : { recordKey: detail.recordKey }),
+          }),
+          neighbourId,
+          kind: detail.kind,
+          magnitude,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          source: detail.source ?? 'causal',
+        };
+  if (record !== undefined) {
+    const target = findNeighbour(state, neighbourId);
+    if (
+      target !== undefined &&
+      neighbourComplaintRecords(target).some(
+        (existing) => existing.id === record.id,
+      )
+    ) {
+      return state;
+    }
+  }
   const delta =
     detail === undefined
       ? -12
-      : complaintStandingDelta(detail.kind, detail.magnitude ?? 1);
+      : complaintStandingDelta(detail.kind, magnitude);
   const before = findNeighbour(state, neighbourId)?.standing;
   const adjusted = adjustNeighbourStanding(state, neighbourId, delta, clock);
   const after = findNeighbour(adjusted, neighbourId)?.standing;
@@ -669,11 +838,16 @@ export function recordNeighbourComplaint<
   const neighbours = mirrored.neighbours ?? [];
   return {
     ...mirrored,
-    neighbours: neighbours.map((neighbour) =>
-      neighbour.id === neighbourId
-        ? { ...neighbour, complaints: neighbour.complaints + 1 }
-        : neighbour,
-    ),
+    neighbours: neighbours.map((neighbour) => {
+      if (neighbour.id !== neighbourId) return neighbour;
+      const counted = { ...neighbour, complaints: neighbour.complaints + 1 };
+      if (record === undefined) return counted;
+      const records = [
+        ...neighbourComplaintRecords(counted),
+        record,
+      ].slice(-MAX_COMPLAINT_RECORDS_PER_NEIGHBOUR);
+      return { ...counted, complaintRecords: records };
+    }),
   };
 }
 
@@ -785,7 +959,25 @@ export function waterSetbackGate(
  */
 export const UNKNOWN_WIND_ALIGNMENT = 0.5;
 
-/** Continuous drift risk over wind speed, direction and neighbour geometry. */
+/**
+ * Fraction of drift risk left after a planned spray buffer, bounded at a 50%
+ * reduction; advisory only, as `bufferMet` remains the hard gate.
+ */
+export function driftBufferMitigationFactor(
+  bufferM: number,
+  distanceM: number,
+): number {
+  if (!Number.isFinite(bufferM) || bufferM <= 0) return 1;
+  const distance = Number.isFinite(distanceM) && distanceM > 0 ? distanceM : 1;
+  return 1 - 0.5 * Math.min(1, bufferM / distance);
+}
+
+/**
+ * Continuous drift risk over wind speed, direction, neighbour geometry and an
+ * optional planned spray buffer. Purpose: the risk readout must move with the
+ * mitigation the agent is planning; buffer compliance itself is still the
+ * label gate's decision, never this advisory number's. Owner: community engine.
+ */
 export function driftComplaintRisk(
   state: { readonly neighbours?: readonly NeighbourState[] },
   weather?: {
@@ -793,6 +985,7 @@ export function driftComplaintRisk(
     readonly windDirectionDeg?: number;
   },
   sprayedCropId?: string,
+  bufferM = 0,
 ): number {
   const neighbours = state.neighbours ?? [];
   if (neighbours.length === 0) return 0;
@@ -820,8 +1013,17 @@ export function driftComplaintRisk(
       const delta = ((bearingDeg - downwindDeg + 540) % 360) - 180;
       alignment = Math.max(0, Math.cos((delta * Math.PI) / 180));
     }
+    const bufferFactor = driftBufferMitigationFactor(
+      bufferM,
+      neighbour.distanceKm * 1000,
+    );
     risk +=
-      0.6 * sensitivity * proximity * (0.4 + 0.6 * windFactor) * alignment;
+      0.6 *
+      sensitivity *
+      proximity *
+      (0.4 + 0.6 * windFactor) *
+      alignment *
+      bufferFactor;
   }
   return Math.min(0.9, Math.round(risk * 1000) / 1000);
 }
@@ -859,16 +1061,9 @@ export interface DriftComplaintChain {
 }
 
 /**
- * Records a drift complaint as one persisted chain: drift risk in, bounded
- * standing debit persisted on the neighbour, buyer-terms multiplier out
- * from the persisted post-complaint standing. Purpose: the drift, complaint,
- * standing and price legs cannot diverge onto separate magnitudes — the
- * persisted debit equals the returned delta, and buyer terms read the same
- * standing through `communityStandingMultiplier`. Owner: community engine.
- * Sync: null when the neighbour is unknown or not drift-exposed; notices
- * stay with the filing call site so adoption cannot double-file. An explicit
- * magnitude is honoured so a caller that already derived one from geometry
- * keeps its published standing delta.
+ * Records a drift complaint as one persisted chain (risk in, standing debit
+ * persisted, buyer-terms multiplier out) so the legs cannot diverge; null when the
+ * neighbour is unknown or not drift-exposed.
  */
 export function recordDriftComplaint(
   state: FarmState,
@@ -922,9 +1117,15 @@ export function recordDriftComplaintAtMagnitude(
   );
   const effectiveMagnitude = clampComplaintMagnitude(magnitude);
   const standingDelta = complaintStandingDelta('drift', effectiveMagnitude);
+  const spraySequence =
+    neighbourComplaintRecords(neighbour).filter(
+      (record) => record.source === 'spray',
+    ).length + 1;
   const next = recordNeighbourComplaint(state, neighbourId, clock, {
     kind: 'drift',
     magnitude: effectiveMagnitude,
+    source: 'spray',
+    recordKey: `COMPLAINT-SPRAY-${neighbourId}-${clock.yearIndex}-${clock.day}-${spraySequence}`,
   });
   const standing =
     findNeighbour(next, neighbourId)?.standing ?? neighbour.standing;
@@ -1187,7 +1388,11 @@ function applySecurityAlarmCommunityEffect<
   T extends { readonly neighbours?: readonly NeighbourState[] },
 >(
   state: T,
-  signal: { readonly alarmId: string; readonly magnitude: number },
+  signal: {
+    readonly alarmId: string;
+    readonly magnitude: number;
+    readonly recordKey?: string;
+  },
   clock: SimClock,
 ): T {
   const target = complaintTargetForKind(state, 'trespass');
@@ -1195,6 +1400,8 @@ function applySecurityAlarmCommunityEffect<
   return recordNeighbourComplaint(state, target.id, clock, {
     kind: 'trespass',
     magnitude: signal.magnitude,
+    source: 'security',
+    ...(signal.recordKey === undefined ? {} : { recordKey: signal.recordKey }),
   });
 }
 
@@ -1233,20 +1440,17 @@ export function complaintChain(state: {
   readonly yearIndex: number;
   readonly standingDelta: number;
 }[] {
+  const recordsById = new Map(
+    (state.neighbours ?? [])
+      .flatMap(neighbourComplaintRecords)
+      .map((record) => [record.id, record] as const),
+  );
   return (state.notices ?? [])
-    .filter((notice) => {
-      const code = notice.code ?? '';
-      return (
-        code === 'COMMUNITY_COMPLAINT' ||
-        code.startsWith('COMPLAINT_') ||
-        code === 'CROP_DAMAGE_COMPLAINT' ||
-        code === 'SECURITY_ALARM_COMPLAINT' ||
-        code === 'SPRAY_DRIFT_COMPLAINT'
-      );
-    })
+    .filter((notice) => isComplaintNoticeCode(notice.code ?? ''))
     .map((notice) => {
       const code = notice.code ?? '';
-      const kind: CommunityComplaintKind =
+      const record = recordsById.get(notice.id);
+      const codeKind: CommunityComplaintKind =
         code === 'CROP_DAMAGE_COMPLAINT'
           ? 'crop_damage'
           : code === 'SECURITY_ALARM_COMPLAINT'
@@ -1256,8 +1460,10 @@ export function complaintChain(state: {
               : (COMMUNITY_COMPLAINT_KINDS.find((candidate) =>
                   code.includes(candidate.toUpperCase()),
                 ) ?? 'odour');
+      const kind = record?.kind ?? codeKind;
       const source =
-        code === 'CROP_DAMAGE_COMPLAINT'
+        record?.source ??
+        (code === 'CROP_DAMAGE_COMPLAINT'
           ? ('wildlife' as const)
           : code === 'SECURITY_ALARM_COMPLAINT'
             ? ('security' as const)
@@ -1265,18 +1471,21 @@ export function complaintChain(state: {
               ? ('spray' as const)
               : notice.id.includes('CAUSAL')
                 ? ('causal' as const)
-                : ('event' as const);
+                : ('event' as const));
       return {
         id: notice.id,
         code,
         kind,
-        source,
+        source:
+          source === 'filed'
+            ? ('event' as const)
+            : (source as 'event' | 'causal' | 'wildlife' | 'security' | 'spray'),
         ...(notice.neighbourId === undefined
           ? {}
           : { neighbourId: notice.neighbourId }),
         day: notice.day ?? 0,
         yearIndex: notice.yearIndex ?? 0,
-        standingDelta: complaintStandingDelta(kind),
+        standingDelta: complaintStandingDelta(kind, record?.magnitude ?? 1),
       };
     });
 }
@@ -1340,6 +1549,8 @@ function applyWildlifeNightComplaints<
     const complained = recordNeighbourComplaint(updated, target.id, clock, {
       kind: 'crop_damage',
       magnitude: Math.min(1.5, Math.max(0.5, signal.pressure)),
+      source: 'wildlife',
+      recordKey: noticeId,
     });
     updated = {
       ...complained,
@@ -1386,7 +1597,11 @@ function applySecurityNightComplaints<
     const target = complaintTargetForKind(updated, 'trespass');
     updated = signal.investigated
       ? applySecurityAlarmInvestigationEffect(updated, clock)
-      : applySecurityAlarmCommunityEffect(updated, signal, clock);
+      : applySecurityAlarmCommunityEffect(
+          updated,
+          { ...signal, recordKey: noticeId },
+          clock,
+        );
     updated = {
       ...updated,
       notices: [
@@ -1454,6 +1669,8 @@ export function applyCommunityComplaintEvents<
     const complained = recordNeighbourComplaint(next, target.id, clock, {
       kind,
       magnitude,
+      source: 'event',
+      recordKey: noticeId,
     });
     next = {
       ...complained,
@@ -1485,12 +1702,11 @@ export function applyCommunityComplaintEvents<
       }
       const target = complaintTargetForKind(next, signal.kind);
       if (target === undefined) continue;
-      const complained = recordNeighbourComplaint(
-        next,
-        target.id,
-        clock,
-        signal,
-      );
+      const complained = recordNeighbourComplaint(next, target.id, clock, {
+        ...signal,
+        source: 'causal',
+        recordKey: noticeId,
+      });
       next = {
         ...complained,
         notices: [
@@ -1530,14 +1746,7 @@ export function communityAlerts(state: {
   readonly enablingTool: string;
 }[] {
   return (state.notices ?? [])
-    .filter(
-      (notice) =>
-        notice.code === 'COMMUNITY_COMPLAINT' ||
-        notice.code.startsWith('COMPLAINT_') ||
-        notice.code === 'CROP_DAMAGE_COMPLAINT' ||
-        notice.code === 'SECURITY_ALARM_COMPLAINT' ||
-        notice.code === 'SPRAY_DRIFT_COMPLAINT',
-    )
+    .filter((notice) => isComplaintNoticeCode(notice.code))
     .map((notice) => ({
       id: `community:${notice.id}`,
       kind: 'event' as const,

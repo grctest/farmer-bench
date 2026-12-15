@@ -42,6 +42,9 @@ You learn the farm's flowering rhythm like a song - wildflower meadow first, the
 | Open a field | Field card | Field | Bloom stage, days in stage, nectar contribution |
 | Review the season | Season recap | - | Windows used, missed, and blacked out |
 
+- Hive placement takes hive and destination pickers (a field or meadow by name and bloom stage); the mow dialog takes field and machine pickers and shows the blackout days before confirm.
+- No hive, field or source id is typed; the placement map's bonus readout is the only number the drag changes.
+
 ## Screens and panels
 
 - **Bloom calendar strip:** a year band with wildflower and crop windows, a today marker and per-source labels; window edges read "estimate" when derived from month-granular data.
@@ -58,6 +61,8 @@ You learn the farm's flowering rhythm like a song - wildflower meadow first, the
 - **After commitment:** daily nectar posted, the source that supplied it, the blackout applied, and journal lines.
 - **Warnings:** a hive outside every window, mowing a field in bloom, a window closing within 3 days, overlapping windows that will split foragers.
 - **Never hide:** that the calendar uses month-granular dates (show an estimate label), or that a mowed window is gone until the next bloom.
+- **Receipt:** a placement receipt shows the source, the window and the bonus applied; a mow receipt shows the window lost, the blackout until day X and the hives affected, and stays until dismissed.
+- **The deal before commitment:** the mow dialog repeats the blackout length and affected hives before the confirm button, and the placement preview shows the window end date beside the bonus.
 
 ## Progression and unlocks
 
@@ -86,6 +91,8 @@ You learn the farm's flowering rhythm like a song - wildflower meadow first, the
 - Nectar figures are in kg with tabular numerals; estimates are marked.
 - Reduced motion: the calendar does not slide; the today marker snaps.
 - Keyboard: calendar cells are reachable and announce their window.
+- At 360 px the calendar strip and source list stack with no horizontal overflow; Mow, Place and Move are 44 px targets.
+- Axe clean on the Apiary desk with the mowing dialog open; window edges labelled "estimate" carry the word, not only a dashed style.
 
 ## Player mental model and learnability
 
@@ -101,6 +108,8 @@ You learn the farm's flowering rhythm like a song - wildflower meadow first, the
 - **Trust risk: the calendar looks precise while it is month-granular** - prevention: label window edges as estimates and show the flat-month note in the detail; recovery: the season recap compares estimate and actual.
 - **The placement bonus is assumed permanent** - prevention: the map shows the window end date; recovery: a move suggestion when it closes.
 - **Overlapping windows split foragers invisibly** - prevention: the source list shows hives in range of each window.
+- **A hive outside every window has no action beside it** - prevention: the stalled-flow state shows the next window and offers Move; recovery: the source list marks which hives each window will cover.
+- **A hive placed in range but outside bloom gets no feedback** - prevention: the placement preview says "outside every open window" before the move; recovery: the map shows the nearest window.
 
 ## Emotional experience and pacing
 
@@ -131,6 +140,10 @@ You learn the farm's flowering rhythm like a song - wildflower meadow first, the
 - [ ] Mowing a blooming field warns with the blackout duration and affected hives before confirm.
 - [ ] Daily honey flow responds to active bloom, and harvest reflects it.
 - [ ] Window dates derived from month-granular data are labelled estimates.
+- [ ] Hive, destination, field and machine are pickers; no source, field or hive id is a label.
+- [ ] The mowing dialog shows the bloom stage, blackout days and affected hives before confirm, defaults to Cancel, and the receipt repeats them.
+- [ ] At 360 px the calendar and source list have no horizontal overflow, and window cells are keyboard reachable.
+- [ ] Axe reports no serious or critical violations with the mowing dialog open.
 
 ## Core dependencies (out of scope)
 

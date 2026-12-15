@@ -44,6 +44,9 @@ Moisture is money. Grain comes off the field wet and alive; every point of moist
 | Sell | Sell | Lot, outlet, quantity | Ticket with moisture shrink, drying charge, grade and net |
 | Settle elevator | Elevator | Lot, delivery | Applies elevator drying and shrink charges |
 
+- Lot, bin, machine and operator are pickers with moisture, occupancy or shift shown inline; dryer batch size is bounded by the dryer's capacity and defaults to what fits, airflow and hours are bounded numbers with a unit and a per-hour fan cost shown live.
+- The dry and aerate forms show current state beside the choice: lot moisture now, target moisture, equilibrium moisture and outside humidity now (or "unavailable") - so a batch is planned against real readings.
+
 ## Screens and panels
 
 - **Grain header (always visible):** lots with moisture, temperature risk, wet-holding clock, safe-storage target and dryer status.
@@ -62,6 +65,8 @@ Moisture is money. Grain comes off the field wet and alive; every point of moist
 - **After commitment:** the lot's moisture and quantity, the fuel ledger line, the grade, the risk change, and cash on sale.
 - **Warnings:** the wet-holding clock, a rising mycotoxin index, silo heating, dryer overflow, moisture above safe storage, and an elevator rejection.
 - **Never hide:** shrink, drying charges, paid versus gross bushels, estimate versus settled, or whether aeration humidity is available at all.
+- **In-dialog receipt:** a dry batch ends on a receipt inside the dialog - accepted and overflow bushels, moisture before -> after, fuel, cost, grade change - staying until dismissed, with "Dry the next batch"; a sale reuses it with gross, shrink, drying charge and net.
+- **Deal visible before commitment:** the dryer preview shows capacity, accepted versus overflow, fuel and cost range, and expected shrink marked as an estimate beside the confirm button; aeration shows the safe/not verdict and fan cost before it runs.
 
 ## Progression and unlocks
 
@@ -94,6 +99,8 @@ Moisture is money. Grain comes off the field wet and alive; every point of moist
 - The moisture and equilibrium charts have text summaries and table toggles.
 - Reduced motion removes the gauge and count-up animations; the final numbers remain.
 - 8th-grade copy; "equilibrium", "shrink", "aeration" and "mycotoxin" are explained on first use.
+- At 360 px the Grain desk tabs scroll as a row and the dryer card stacks the fuel gauge under the bushel figures; batch inputs keep 44 px targets and no table forces horizontal overflow.
+- Axe is clean on the Grain desk and with the dryer dialog open; the moisture gauge carries its number as text, and lot controls are named by crop, moisture and quantity, matching the passport.
 
 ## Player mental model and learnability
 
@@ -109,6 +116,8 @@ Moisture is money. Grain comes off the field wet and alive; every point of moist
 - **The wet-holding clock is ignored** - prevention: a visible clock and a warning before risk rises; recovery: dry or sell.
 - **Aeration is run without knowing the humidity** - prevention: the humidity source is shown, or an honest unavailable state; recovery: a clear non-advice message.
 - **Trust risk: gross bushels are read as paid bushels** - prevention: the ticket shows gross, shrink, drying and net; recovery: the receipt keeps the same lines.
+- **A missing humidity reading is read as dry air** - prevention: aeration shows "humidity unavailable - cannot advise" instead of a verdict; recovery: the aeration card offers the next reading or a manual check.
+- **The wet-holding clock is a number with no urgency** - prevention: the clock turns into a warning card before risk rises, with the action; recovery: dry or sell from the card.
 
 ## Emotional experience and pacing
 
@@ -144,6 +153,11 @@ Moisture is money. Grain comes off the field wet and alive; every point of moist
 - [ ] The sale ticket separates gross bushels, moisture shrink, drying charge, grade and net.
 - [ ] All outlets enforce the same moisture and grade gates.
 - [ ] The season view reconciles fuel, shrink, dockage, spoilage and sales.
+- [ ] No raw lot, bin or tool id is shown on the Grain desk; ids live only in the lot passport disclosure.
+- [ ] Batch size, airflow, hours and target are bounded, unit-labelled and defaulted from the lot and dryer.
+- [ ] The dryer and aeration dialogs show the current moisture and humidity state, and end on an in-dialog receipt with a repeat action.
+- [ ] The Grain desk is axe-clean, has no horizontal overflow at 360 px, and Escape returns focus to the lot card.
+- [ ] A test names the behaviour: aeration with no humidity reading renders "cannot advise", never a safe verdict.
 
 ## Core dependencies (out of scope)
 

@@ -40,6 +40,10 @@ The fuel truck backs up to your tank and you do the maths in your head: a full l
 | View machine burn | Machine card | - | L/hour and the last operation's use |
 | View shock | Market ticker | - | Price change, rationing and expiry day |
 
+- **Litres field:** whole litres, min 1, max the tank headroom, with a stepper and quick chips (`100`, `400`, `Fill`); the tier, fee and total update on each change, not on submit.
+- **Units:** litres carry `L` (or `gal` per the setting) on the field, the gauge and the history; the money line carries `$` and cents, and the per-litre price keeps exactly the engine's precision rather than a rounded-up display price.
+- **Picker over id:** with more than one fuel point the tank is a picker labelled by location and capacity ("Yard tank - 1000 L"), and a delivery in history is opened from its row, never by typing an id.
+
 ## Screens and panels
 
 - **Tank gauge:** a vertical gauge with litre labels, the reserve line near the bottom, the current tier marked, and `Days of work at current pace`.
@@ -56,6 +60,10 @@ The fuel truck backs up to your tank and you do the maths in your head: a full l
 - **On operations:** each work order shows litres used and the remaining tank.
 - **On shock:** the banner and the new quote appear together; the old price is never used after expiry.
 - **Warnings:** `Tank near reserve - refill before the next operation`, `This delivery would overfill by 40 L`, `Shock price ends in 2 days - wait or fill now`.
+
+- **In-dialog receipt:** after a delivery the review stage stays on screen with the seal, `400 L delivered - $603 settled`, the tier and fee lines, the tank before -> after and cash before -> after, and `Do another`; the journal line is a pointer to it, not the only record.
+- **Deal before commitment:** the review always shows litres, tier, price per litre, fee, total, tank after and cash after, plus whether a shock is active and when it expires - the player never learns the fee only after paying.
+- **Shock honesty:** an active shock price is labelled with its expiry day wherever it appears, and once it ends the quote is refreshed with the old and new price shown together, never silently reused.
 
 ## Progression and unlocks
 
@@ -85,6 +93,9 @@ The fuel truck backs up to your tank and you do the maths in your head: a full l
 - Shock changes are announced as text, not only a ticker colour.
 - Reduced motion stops ticker scrolling and shows the banner statically.
 
+- Keyboard path: fuel card -> delivery form -> litres field -> review -> receipt -> `Done`, returning focus to the fuel card; Escape closes the form with a discard guard when litres are entered.
+- At 360 px the gauge, ladder and review stack in one column with no horizontal overflow, the stepper and quick chips keep 44 px targets, axe reports no serious/critical violations, and the accessible names match the visible labels (`Litres`, `Delivery fee`, `Tank after`).
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows machines burn fuel and that a tank can be refilled.
@@ -98,6 +109,9 @@ The fuel truck backs up to your tank and you do the maths in your head: a full l
 - **Overfilling the tank** - prevention: the review shows tank after and a `Max 360 L` button; recovery: the refusal offers the maximum and keeps the entry.
 - **Buying into an expiring shock price** - prevention: the shock banner carries the expiry day and the quote; recovery: the refreshed quote shows the old and new price.
 - **Running a machine dry mid-operation** - prevention: a low-fuel alert on the machine card and the reserve line on the gauge; recovery: `Refuel from tank` sits beside the paused operation.
+- **An overfill refusal with no next step** - the `Max 360 L` offer appears beside the refusal and the entered litres stay in the field; a refusal that cleared the form would read as "nothing happened".
+- **A shock price read as the standing price** - prevention: every quote during a shock carries `until Day 190`; recovery: the expired quote is replaced side by side with the old and new price.
+- **An empty tank read as zero cost** - prevention: the gauge shows `0 L` with the reserve line and `Days of work: 0` in words, never a blank; recovery: the delivery form opens with the last tier preselected.
 
 ## Emotional experience and pacing
 
@@ -126,6 +140,10 @@ The fuel truck backs up to your tank and you do the maths in your head: a full l
 - [ ] Machine operations draw from the tank and show their burn.
 - [ ] A shock changes the quote while active and stops changing it after its end date.
 - [ ] Litres and cash move exactly once per delivery.
+- [ ] No raw tool name, JSON or engine id appears on the fuel card, ladder or receipt; the delivery row is opened from history, not typed.
+- [ ] The litres field is bounded to the tank headroom, unit-labelled (`L`) and steppable, and the review shows tier, fee, total, tank after and cash after before `Confirm`.
+- [ ] Every delivery ends in an in-dialog receipt with the settled total and `Do another`, and the shock quote is labelled with its expiry day.
+- [ ] At 360 px the gauge, ladder and review do not overflow horizontally, axe reports no serious/critical violations, and a test names "overfill is refused with the maximum offered, never clamped".
 
 ## Core dependencies (out of scope)
 

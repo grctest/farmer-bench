@@ -23,6 +23,7 @@ import {
   type CalibrationDeviationReview,
 } from './calibration.ts';
 
+// @lat: [[validity-evidence#Coverage and methodology]]
 /**
  * Exclusive provenance tag for one constant, in precedence order
  * `sourced` > `decision` > `provisional` > `untagged`. A constant with no

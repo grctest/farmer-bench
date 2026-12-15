@@ -39,6 +39,9 @@ You walk the field edge at dusk and see the browse line: deer have been here. Yo
 | View damage | Field detail | Field | Estimated crop damage from this species |
 | View season | Wildlife card | Species | Season band and peak on a wheel |
 
+- **Control specificity:** the control type is a picker over the farm's available controls with cost, efficacy and duration on each row; the field is a labelled card, and the install button shows the running control count (`3 of 4`) beside it.
+- **Picker over id:** species, field and control are always chosen and labelled by name; the silhouette is decorative and never the only identifier.
+
 ## Screens and panels
 
 - **Deer card:** silhouette, `Present` band, pressure meter with a number, threshold marker, season wheel with the peak day marked, and the active-window band.
@@ -56,6 +59,8 @@ You walk the field edge at dusk and see the browse line: deer have been here. Yo
 - **Below threshold:** the install button says `Below break-even - controls cost more than they save` and needs an explicit override checkbox.
 - **Warnings:** pressure rising, observation stale, four controls already installed, control habituated, out-of-season sighting.
 - **Never hide:** the damage estimate, the cap, or the difference between a control that works and one the deer ignore.
+- **In-dialog receipt:** installing a control ends on a receipt - control, field, cost, expected efficacy and days - with `Install another` or `Done`; a refusal ends on the same card with the reason and the next action.
+- **Deal visible before commitment:** the install button states the deal (`Electro-fence on Field 3 - 12,000¢ - about 70% efficacy - 20 days`) and, below break-even, carries the override checkbox in the same line.
 
 ## Progression and unlocks
 
@@ -86,6 +91,8 @@ You walk the field edge at dusk and see the browse line: deer have been here. Yo
 - The season wheel has a textual season summary.
 - Units: ¢, acres, days; tabular figures.
 - Reduced motion: the wheel is static.
+- Full keyboard path: Tab walks the wildlife chip, the scout action, the threshold card, the control list and Install; Escape closes the detail card back to the field with focus restored.
+- At 360 px the deer card and control list stack into one column with no horizontal overflow; control rows and Install keep 44 px targets; axe is clean with the detail card and install dialog open.
 
 ## Player mental model and learnability
 
@@ -101,6 +108,7 @@ You walk the field edge at dusk and see the browse line: deer have been here. Yo
 - **Acting on a stale observation** - prevention: the age chip marks an observation stale at 30 days and the action is disabled; recovery: `Scout again` from the card.
 - **Stacking a fifth control** - prevention: the cap is shown as `3 of 4` and the install button explains the limit; recovery: `Remove one` or `Strengthen another`.
 - **Treating the damage estimate as exact** - prevention: the damage card labels it an estimate and states the 40% cap; recovery: the journal shows the actual loss after harvest.
+- **An installed control read as permanent** - prevention: each control row shows its days left and habituation label (`fresh`, `familiar`, `ignored`); recovery: `Replace it` when it reads ignored.
 
 ## Emotional experience and pacing
 
@@ -131,6 +139,11 @@ You walk the field edge at dusk and see the browse line: deer have been here. Yo
 - [ ] The four-control cap is enforced with a clear reason.
 - [ ] Stale observations are labelled and cannot be silently used.
 - [ ] The result appears in the journal/inbox and a rejected action changes nothing.
+- [ ] No raw tool name, JSON or control id appears on a player surface; species, field and control are labelled by name.
+- [ ] The install ends on a receipt with cost, efficacy and days; the deal line and the break-even verdict sit on the button before commitment.
+- [ ] A stale observation disables Install with a visible reason and `Scout again`; a test names the stale case.
+- [ ] The damage estimate is labelled an estimate with its cap, never a settled loss; a test names the label.
+- [ ] At 360 px the deer card has no horizontal overflow, 44 px targets and axe is clean.
 
 ## Core dependencies (out of scope)
 

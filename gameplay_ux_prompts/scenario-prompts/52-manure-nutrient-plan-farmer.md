@@ -43,6 +43,10 @@ You run a large herd, and the manure is not waste - it is a nutrient budget with
 | Turn compost | Compost card > Turn | Windrow | Advances curing |
 | Apply compost | Compost card > Apply | Windrow, field | Routes the finished compost through the soil-amendment path |
 
+- **Spread manure:** the field is a picker from the map with its nutrient need; kg is bounded by field need and storage stock, carries the lb converter and defaults to the recommended rate; method and incorporation are pickers.
+- **Register storage:** the facility type is a picker with a plain description, and capacity is a bounded number in the facility's unit with a sensible default.
+- **File a report:** the report type is a picker (initial, annual update), and its fee is shown from the engine - never typed.
+
 ## Screens and panels
 
 - **Storage card:** each facility as a tank graphic with fill %, capacity, daily inflow, days to full at current inflow, overflow risk, and haul/apply buttons.
@@ -60,6 +64,8 @@ You run a large herd, and the manure is not waste - it is a nutrient budget with
 - **Warnings:** storage near full, a spread in a banned period, a setback breach, an unfiled annual update, a soil test overdue for the plan.
 - **Honest limits:** labour, machinery and spreading costs are not modelled - the dialog says so rather than inventing a cost.
 - **Never hidden:** that a winter spread is a recorded violation with reduced efficacy rather than a hard block, and what inspection exposure means.
+- **In-dialog receipt:** each spread, filing and compost application ends on a receipt - nutrients delivered gross and available, the storage change, the field pool change and the fee or cash line - with a "Spread another".
+- **Deal visible before commitment:** the application dialog puts setback required versus available, winter-rule status, nutrients delivered and violation risk in one block, and the receipt repeats them.
 
 ## Progression and unlocks
 
@@ -90,6 +96,8 @@ You run a large herd, and the manure is not waste - it is a nutrient budget with
 - The storage tanks have a text alternative with the same numbers.
 - Reduced motion stops the fill animation; figures are final.
 - 8th-grade copy; "animal units", "setback", "incorporation", "P-index" and "MMP" are explained on first use.
+- At 360 px the storage cards, application map and deadline strip stack without horizontal overflow; the kg/lb converter and buttons keep 44 px targets, and axe reports no serious/critical violations with the application dialog open.
+- Each deadline row's accessible name carries the days remaining and amount in words ("MMP update, 12 days, $250"), matching the visible row.
 
 ## Player mental model and learnability
 
@@ -105,6 +113,8 @@ You run a large herd, and the manure is not waste - it is a nutrient budget with
 - **The AU threshold is read from the herd only** - prevention: the MMP card shows "applicability uses the greater of design capacity and live herd", with both numbers; recovery: the card explains which one governs.
 - **The synthetic N-plan readout is mistaken for the mandatory MMP** - prevention: two clearly separate cards with different names and a note on which is mandatory; recovery: the MMP card links to the filing action.
 - **A fee is trusted without its cap** - prevention: the fee row shows the amount and the cap; recovery: the ledger line is linked from the deadline strip.
+- **A winter spread is shown as blocked when it is a recorded violation** - prevention: the banner says it is allowed but a violation, with reduced efficacy and inspection risk; recovery: the journal record and the map history.
+- **The AU threshold is shown without both numbers** - prevention: the card shows design capacity and live herd with which one governs; recovery: a card note explains the rule.
 
 ## Emotional experience and pacing
 
@@ -137,6 +147,11 @@ You run a large herd, and the manure is not waste - it is a nutrient budget with
 - [ ] Nutrients delivered are shown gross and available, in kg and lb.
 - [ ] Compost can only be applied when cured, through the soil-amendment path.
 - [ ] Late penalties show their percentage and cap in words.
+- [ ] Fields, facilities and herds are pickers; no raw id or tool name appears on the Manure desk.
+- [ ] Manure kg is bounded by stock and field need with a lb converter, and defaults to the recommended rate.
+- [ ] The spread preview shows setback required versus available, winter-rule status and the violation banner before confirm.
+- [ ] Nutrients are shown gross and available with units, and the storage and field deltas appear on the receipt.
+- [ ] At 360 px there is no horizontal overflow, axe is clean for serious/critical, and a test names the winter-spread violation record.
 
 ## Core dependencies (out of scope)
 

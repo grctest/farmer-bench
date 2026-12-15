@@ -41,6 +41,10 @@ You are standing in the equipment shed with a catalogue in one hand and a muddy 
 | Apply irrigation advice | Field card | Field, day | Queues the advised irrigation work order |
 | Open the capital line | Balance sheet | - | Shows sensor value as an asset, not an expense |
 
+- **Control specificity:** "Buy sensor" is a sensor picker whose options show coverage, price and the noise band now -> owned, with the quantity fixed at one; the field filter defaults to fields with no owned coverage.
+- **Bounds, units, defaults:** the price is a display-only catalog value with a currency unit, the noise band is read-only with its unit and never an editable slider, and the dialog preselects the cheapest sensor covering the chosen field.
+- **Picker over id:** sensors are chosen from the shelf card's name and coverage map and fields from their names, so no sensor id or field id is typed; an already-owned sensor is filtered out with its reason.
+
 ## Screens and panels
 
 - **Sensor shelf:** available sensors as physical cards with a coverage map, a price tag and a "noise now -> noise owned" band.
@@ -57,6 +61,8 @@ You are standing in the equipment shed with a catalogue in one hand and a muddy 
 - **After commitment:** a journal line "Bought soil-moisture sensor for field 2: $1,200, reading band narrowed", and the rack updates.
 - **Warnings:** "This sensor overlaps one you already own" and "Cash after purchase would fall below the season reserve".
 - **Never hide:** the price, the capital treatment, the age of a reading, or the fact that a band is an estimate.
+- **In-dialog receipt:** the buy dialog keeps a receipt - sensor, field coverage, price, cash after and capital line before -> after - until dismissed, with a "View the rack" action.
+- **The deal is visible before commitment:** the buy preview shows the price, cash after, the capital line effect and the expected band narrowing (labelled expected) in one block above Review.
 
 ## Progression and unlocks
 
@@ -87,6 +93,8 @@ You are standing in the equipment shed with a catalogue in one hand and a muddy 
 - Reduced motion: the band animates open or closed only when the setting allows; otherwise it snaps.
 - The shelf and rack are keyboard navigable with focus visible on each card.
 - A tooltip explains "noise multiplier" once as "how much the reading wobbles around the true value".
+- Keyboard path: shop shelf -> sensor card -> Buy -> Review -> confirm, with focus returning to the sensor card; the owned rack is reachable by arrow keys.
+- At 360 px the sensor card and buy dialog stack in one column with no horizontal overflow; Buy and Compare are 44 px targets; axe reports no serious or critical violations with the dialog open.
 
 ## Player mental model and learnability
 
@@ -102,6 +110,8 @@ You are standing in the equipment shed with a catalogue in one hand and a muddy 
 - **The sensor is treated as a pure expense** - prevention: the buy dialog previews the capital line; recovery: the balance sheet shows the sensor value with a link back to the rack.
 - **An old reading is trusted as live** - prevention: age is on every reading and stale ones get a warning chip; recovery: one click requests a fresh read.
 - **Trust risk: a narrow band is read as certainty** - prevention: the band always shows its width and the word "estimate"; recovery: the detail compares it with a scout reading.
+- **A sensor is disabled for purchase with no reason** - prevention: an unaffordable or already-owned sensor stays on the shelf with the shortfall or "owned - covers field 2"; recovery: the dialog offers the owned sensor or a different field.
+- **A missing noise value is read as zero noise** - prevention: an unpublished band shows "band not published", not 0 or a flat line; recovery: the drawer explains what is unknown and links to a scout reading.
 
 ## Emotional experience and pacing
 
@@ -131,6 +141,11 @@ You are standing in the equipment shed with a catalogue in one hand and a muddy 
 - [ ] An owned sensor's narrower band is visible on the field card and the rack.
 - [ ] The purchase appears in the capital line at settlement, not as a pure loss.
 - [ ] If the sensor does not change the advice, the game says so instead of implying it did.
+- [ ] No sensor id, field id or raw tool name appears in the shop, rack or receipt; sensors are picked by name and coverage.
+- [ ] The price is unit-labelled and the noise band is display-only; the buy preview shows price, cash after and capital effect before commitment.
+- [ ] The receipt repeats the settled price and the capital line change, and the rack shows the sensor afterwards.
+- [ ] An unaffordable or overlapping sensor is visible with its reason rather than silently missing.
+- [ ] At 360 px the shelf and dialog have no horizontal overflow, targets are 44 px, and axe is clean with the dialog open.
 
 ## Core dependencies (out of scope)
 

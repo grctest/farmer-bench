@@ -43,6 +43,10 @@ You are the farmer with no shed and no iron: your capital is your cash, your rep
 | Trace a hired work order | Work orders | order | the same completion path as own machine work |
 | Report a dead end | Operation list | operation | an operation no contractor can perform |
 
+- **Control specificity:** booking picks an operation from the due list, a contractor from those who can perform it, and a window from the free slots on the calendar - the calendar is a real grid of days and phases, not a text field, and there is no JSON input.
+- **Bounds, units and defaults:** the window defaults to the first free slot, capacity is shown in crew-days used and left, and the deposit and penalty are dollar lines inside the preview, not footnotes.
+- **Picker over id:** contractors, fields and operations are chosen by name and capability, and a quote is selected from the quote list with its rate and staleness, never by a quote id.
+
 ## Screens and panels
 
 - **Contractor desk:** operations due with their quotes, a small calendar of booked and free windows, and a capacity meter in crew-days.
@@ -60,6 +64,8 @@ You are the farmer with no shed and no iron: your capital is your cash, your rep
 - **After commitment:** the calendar slot fills, the capacity meter drops, and the ledger posting is linked.
 - **Warnings:** a quote about to go stale, a window with one slot left, a cancellation penalty larger than the deposit.
 - **Never hide:** a partial booking, a penalty already charged, or a capacity number the engine does not publish - the last stays "unavailable", never a guess.
+- **In-dialog receipt:** a booking or cancellation keeps its receipt - slot, crew-days, posting, deposit or penalty - until dismissed, with a link to the ledger line and an "book the next operation" button.
+- **Deal visible before commitment:** the booking preview is the deal: rate, crew-days, window, deposit, cancellation penalty and the capacity left after, all on one block above the confirm button.
 
 ## Progression and unlocks
 
@@ -89,6 +95,8 @@ Crew-days are the currency: the desk shows how many crew-days a booking consumes
 - Rates in currency, capacity in crew-days, windows as date and phase words.
 - Reduced motion: the calendar slot fills instantly; no sliding animation.
 - The contract's terms are readable text, not only a table.
+- Keyboard path: quotes are a list, the calendar days are arrow-navigable with the phase as a second axis, Enter books the focused slot, and Escape closes the booking dialog returning focus to the quote.
+- At 360 px the calendar becomes a day list grouped by date instead of a 7-column grid, the preview lines wrap with their units, and no element crosses the viewport; axe reports no serious or critical violations.
 
 ## Player mental model and learnability
 
@@ -104,6 +112,8 @@ Crew-days are the currency: the desk shows how many crew-days a booking consumes
 - **A quote is trusted but the posting differs** - prevention: the rate is shown before and reconciled after; recovery: the ledger receipt is linked.
 - **A cancellation penalty is a surprise** - prevention: it appears in the booking preview; recovery: the receipt shows it once.
 - **A dead end is mistaken for bad luck** - prevention: the report says "no contractor can do this", not "try again"; recovery: it is flagged as a finding.
+- **A busy window is simply greyed out** - prevention: each unavailable slot carries its conflict in text ("booked: spraying, field 3") and the next free slot is named; recovery: one click moves the selection to it.
+- **A stale quote is booked as current** - prevention: a stale quote is dimmed with the word "stale - refresh" and its old rate struck through, never silently used; recovery: refreshing re-quotes in place.
 
 ## Emotional experience and pacing
 
@@ -137,6 +147,11 @@ Crew-days are the currency: the desk shows how many crew-days a booking consumes
 - [ ] Reputation changes are reflected in the capacity percentage with before and after.
 - [ ] A hired work order completes through the same crop path as an owned machine.
 - [ ] Any operation impossible for all contractors is reported as a finding, not routed around.
+- [ ] No contractor id, quote id or tool name appears on the desk; operations, contractors and windows are picked by name and capability.
+- [ ] Every rate and capacity number carries its unit (dollars, crew-days) and an unpublished capacity reads "unavailable", never zero.
+- [ ] The booking preview shows rate, crew-days, window, deposit, penalty and capacity after before confirm; the receipt repeats them.
+- [ ] An overlapping slot is disabled with its conflict in text and the next free slot offered, and the default window is never a conflicting one.
+- [ ] The booking dialog is keyboard-complete, 360 px overflow-free, and axe-clean.
 
 ## Core dependencies (out of scope)
 

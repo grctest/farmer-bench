@@ -39,6 +39,7 @@ You farm other people's dirt and you want to keep farming it. You know your land
 | Renegotiate rent | Lease card → Renegotiate | proposed rent | New round set against current terms |
 | Acknowledge conservation terms | Lease card → Restrictions | none | Terms are marked read and reminders start |
 | Respond to a clawback | Notice → Clawback | evidence or payment | Clawback is settled or disputed |
+| Enter a counteroffer | Negotiation room | rent or term, bounded by the current offer | The round previews rent and standing effect before it is sent |
 
 ## Screens and panels
 
@@ -56,6 +57,8 @@ You farm other people's dirt and you want to keep farming it. You know your land
 - **Warnings:** "This offer expires in 2 days." "Signing this form shares your downside with the landlord." "A conservation breach can trigger a clawback."
 - **After commitment:** a signed lease card, a journal line, a scheduled rent obligation and the next deadline on the calendar.
 - A missed deadline must produce a visible consequence, not a silent disappearance of the offer.
+- **The deal, visible before commitment:** the signing preview restates lease form, rent, worst case, standing effect and the next notice date in one block above Sign.
+- **In-dialog receipt:** a signed lease keeps its settlement in the room - form, rent, start date, first due date - with a link to the ledger, so signing is not a silent close.
 
 ## Progression and unlocks
 
@@ -88,6 +91,8 @@ You farm other people's dirt and you want to keep farming it. You know your land
 - Currency amounts use consistent formatting and the same unit everywhere.
 - Reduced motion disables the negotiation meter animation; the round number stays.
 - Dialogs trap focus and the destructive "sign" action is separated from "cancel".
+- At 360 px the offer drawer and negotiation room stack without horizontal overflow, and counter, accept and sign keep 44 px targets with Escape closing each dialog and returning focus to the offer card.
+- Axe reports no serious or critical violations in the negotiation room, and the round meter's accessible name reads "Round 3 of 5", matching what is visible.
 
 ## Player mental model and learnability
 
@@ -103,6 +108,8 @@ You farm other people's dirt and you want to keep farming it. You know your land
 - **Signing a share form without seeing the bad-year case** - prevention: the comparison shows worst and best case; recovery: the negotiation room lets the player counter before accepting.
 - **Missing a conservation restriction** - prevention: the restrictions list is shown before signing and reminders start after acknowledgement; recovery: `Review terms` and settle or dispute a clawback.
 - **Misreading the rounds meter** - prevention: "Round 3 of 5" as text; recovery: the landlord's last move and the concession indicator stay visible.
+- **Reading a flex or share rent as settled** - prevention: the offer card labels those figures as estimates with a worst case beside them; recovery: the signed lease keeps the estimate label until rent actually posts.
+- **The negotiation room trapping the player** - prevention: Escape closes with a discard guard and the Accept/Sign buttons are 44 px; recovery: focus returns to the offer card with the round count unchanged.
 
 ## Emotional experience and pacing
 
@@ -132,6 +139,11 @@ You farm other people's dirt and you want to keep farming it. You know your land
 - [ ] Negotiation shows rounds, concessions, relationship weight and expiry.
 - [ ] Crop-share, flex, cash and grazing leases visibly settle differently.
 - [ ] A rejected offer changes no cash, no NAV and no lease record.
+- [ ] No raw tool name, JSON or landlord key appears on a lease surface; the counterparty is "Landlord" and the named lessor keeps his own card.
+- [ ] Flex and share rent figures are labelled estimates with a worst case, and every round count and deadline is bounded text ("Round 3 of 5", "Act by Jun 3").
+- [ ] The signing preview restates rent, risk sharing, standing effect and next notice date, and signing ends in an in-dialog receipt.
+- [ ] The negotiation room closes on Escape with a discard guard and returns focus to the offer card.
+- [ ] At 360 px the comparison table stacks without horizontal overflow, axe is clean of serious/critical violations, and a test fails if a deadline can pass without a visible consequence.
 
 ## Core dependencies (out of scope)
 

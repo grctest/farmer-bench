@@ -1,13 +1,6 @@
 /**
- * Paused-order carry-over across ticks and days.
- *
- * A paused order is persistent state, not a daily plan: nothing is cleared at
- * the start of planning, the machine stays committed to it (for a limited
- * hold), the operator goes home each night, and every resume is re-validated
- * against the agronomic window and the order's own `resume_conditions`. Orders
- * that sit too long are released, and orders whose window has closed are
- * auto-cancelled with `WEATHER_WINDOW_CLOSED` so a paused order can never
- * execute a stale instruction.
+ * Paused-order carry-over across ticks and days: a paused order is persistent state,
+ * re-validated on every resume, and cancelled once its window closes.
  */
 import { absoluteRunDay, PHASES_PER_DAY } from '../../core/calendar.ts';
 import { uniqueNoticeId } from '../../core/ids.ts';
@@ -306,12 +299,8 @@ export function isPausedKind(value: unknown): value is PausedKind {
 }
 
 /**
- * Maps a caller's pause reason to a pause kind.
- *
- * Weather and zone terms select the auto-resumable pause classes; every other
- * reason (including `machine breakdown` and `machine refuel`) stays an
- * operator pause so existing recovery paths keep working. Pause tools use this
- * instead of passing the literal `'operator'`.
+ * Maps a pause reason to a pause kind: weather and zone terms are auto-resumable,
+ * every other reason stays an operator pause. Pause tools use this, never a literal.
  */
 export function pausedKindForReason(reason: string | undefined): PausedKind {
   const normalised = (reason ?? '').trim().toLowerCase();
@@ -427,12 +416,8 @@ export function releaseStaleMachine(
 }
 
 /**
- * Re-binds a stale paused order to a free compatible machine.
- *
- * `releaseStaleMachine` drops the binding once the hold expires; this is the
- * way back — a stale, machine-less pause claims a free machine so
- * `resumeWorkOrder` can proceed. Returns the order unchanged when it is not
- * a stale machine-less pause (nothing to hand over).
+ * Re-binds a stale paused order to a free compatible machine so `resumeWorkOrder`
+ * can proceed; returns it unchanged when there is nothing to hand over.
  */
 export function reassignStaleMachine(
   order: WorkOrderState,
@@ -648,19 +633,8 @@ export interface ResumeDecisionContext {
 }
 
 /**
- * Re-validates a paused order before any automatic or agent resume.
- *
- * Order matters: the 21-day cap and a closed window cancel the order (booking
- * the sunk cost), an operator pause is never auto-resumed, unmet gates and a
- * missing operator hold it, and only then does it resume.
- *
- * Late-start invariant: a replanted stand persists its late start in
- * `plantingDay`/`plantingYear`, and the yield/settlement scar flows through
- * the persisted `plantingFitness` and the remaining GDD window. No separate
- * day/GDD debit object is persisted or posted because canonical spec 24
- * section 7 prices lateness solely through `plantingFitness` (a second debit
- * would double-count), so the scar survives replay and rollover through
- * persisted state alone.
+ * Re-validates a paused order before any automatic or agent resume: the day cap and
+ * closed window cancel, an operator pause is never auto-resumed, then gates decide.
  */
 export function autoResumeDecision(
   order: WorkOrderState,
@@ -774,12 +748,9 @@ export function autoResumeDecision(
 }
 
 /**
- * Applies a `cancel` resume decision to state.
- *
- * The order is terminal-cancelled, the reason becomes an agent-visible notice,
- * and any priced sunk cost is booked (`losses` debit / `cash` credit) with a
- * deterministic notice id. Zero-cost decisions leave the ledger untouched so
- * standard/no-op runs stay bit-identical.
+ * Applies a `cancel` resume decision: terminal-cancels the order, emits the reason
+ * as a notice, and books any priced sunk cost. Zero-cost decisions leave the ledger
+ * untouched.
  */
 export function applyResumeCancel(
   state: FarmState,

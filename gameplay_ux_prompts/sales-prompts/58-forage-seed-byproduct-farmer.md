@@ -39,6 +39,10 @@ Run the hay-and-seed side of the farm: cut, bale and store forage, pay for a qua
 | Sell livestock byproduct | Holdings > Byproducts > "Sell" | Byproduct lot, buyer | Posts the quote if a buyer exists, otherwise explains why not |
 | Move hay to storage | Holdings > Storage | Lot, destination | Moves the lot; storage condition affects later price |
 
+- **Lot picker:** the hay lot is chosen from the holdings list by cut date, tonnes and quality badge, never by a lot id; a committed lot stays listed and disabled with "already committed to a sale" beneath it.
+- **Sale quantity:** a whole-ton field bounded by the lot, with a "max" shortcut and a unit chip; the per-ton quote and the settlement preview (gross, fees, net) update live beside it.
+- **Seed order form:** the seed product is a picker from the shop catalog and the quantity is a bounded whole-number field with the delivery day derived and shown, not typed.
+
 ## Screens and panels
 
 - **Forage & Seed card:** hay tonnes, lots held, average days in storage, seed on hand, and a one-line tip ("Tested hay sells for what it is worth").
@@ -55,6 +59,8 @@ Run the hay-and-seed side of the farm: cut, bale and store forage, pay for a qua
 - **After commitment:** journal lines ("Hay tested: RFV 142 (Prime) - quote rose from $90 to $118 per ton"), a settlement ticket, cash and inventory deltas, and an inbox receipt.
 - **Warnings:** "This hay has been in storage 40 days and is losing quality", "No byproduct buyer in town today", "This lot is already committed to a sale".
 - **Never hide:** that untested hay sells at the base quote, that seed has no sale value, and the reason a byproduct cannot be sold.
+- **In-dialog receipt:** the test and the sale both stay in place as receipts - the seal, RFV score and band or tonnes and net as lines, cash and inventory deltas - with "Sell another lot".
+- **Deal visible before commitment:** the test dialog shows the fee, the likely quality band and the quote before and after in one block; the sale dialog shows the exact quote, quantity, fees and net before Confirm.
 
 ## Progression and unlocks
 
@@ -84,6 +90,8 @@ Run the hay-and-seed side of the farm: cut, bale and store forage, pay for a qua
 - Numbers use units and tabular figures ("142 RFV", "8.4 tons", "$118 per ton").
 - The price chart has a text summary and a data-table alternative.
 - Reduced motion disables the settlement-ticket animation; dialog copy stays at an 8th-grade reading level with jargon explained in tooltips.
+- At 360px the buyer dialog's quantity row, preview and lot history stack in one column with no horizontal overflow; the quantity stepper and "max" shortcut keep 44px targets and the RFV/ton figures use tabular numerals.
+- Escape closes the test or sale dialog with a discard guard when a quantity was typed, and focus returns to the lot row that opened it.
 
 ## Player mental model and learnability
 
@@ -99,6 +107,9 @@ Run the hay-and-seed side of the farm: cut, bale and store forage, pay for a qua
 - **Looking for a seed buyer** - prevention: seed rows are styled as inputs, never as sale lots; recovery: "Seed is an input. There is no buyer for it - plant it instead" with a "Plant seed" button.
 - **Holding hay until it loses quality** - prevention: the Forage card shows days held and a decay warning at 40 days; recovery: the warning links to the sale dialog with the current quote.
 - **Trusting a byproduct row with no buyer** - prevention: each row badges "Buyer available" or "No buyer today"; recovery: "Check other buyers" or hold with a storage warning.
+- **A disabled lot with no visible reason** - prevention: a committed lot says "already committed to a sale" in text under its row; recovery: the row links to the pending sale or offers "Choose another lot".
+- **The base quote read as the tested price** - prevention: untested lots show "base quote - untested" beside the per-ton number; recovery: the test preview shows the band and the price effect before the fee is paid.
+- **A missing buyer quote read as zero dollars** - prevention: rows with no buyer show "no quote today", not $0.00; recovery: "Check other buyers" or hold the lot.
 
 ## Emotional experience and pacing
 
@@ -130,6 +141,11 @@ Run the hay-and-seed side of the farm: cut, bale and store forage, pay for a qua
 - [ ] The result is visible in the journal/inbox and can be inspected from the lot screen.
 - [ ] Stored hay shows age and a quality-decay warning before value is lost.
 - [ ] A failed test, sale or seed order leaves the farm unchanged and names the next valid action.
+- [ ] No lot id, product id or tool name appears on the Forage card, lot detail or buyer dialog; lots and products are picked from named lists.
+- [ ] The sale quantity is bounded by the lot and unit-labelled, and the quote and net are shown before Confirm.
+- [ ] An untested lot is labelled "base quote", and a row with no buyer says so instead of showing zero.
+- [ ] The test and sale end in in-dialog receipts that reconcile cash and inventory, with a way to do another.
+- [ ] The lot-to-sale flow is keyboard-complete, axe-clean and free of horizontal overflow at 360 px.
 
 ## Core dependencies (out of scope)
 

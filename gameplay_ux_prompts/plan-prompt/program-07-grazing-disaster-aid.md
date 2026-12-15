@@ -43,6 +43,8 @@
 | Check claim status | Grazing page | None | Filed/pending/paid/rejected, due day, pool |
 | View receipt | Ledger | None | Amount, rate, pool after, NAV effect |
 
+- The claim form's event picker lists only qualifying forage events with kind and loss day (never an event id), pasture acres and the loss summary come read-only from state with units, and the estimate is read-only text - the inputs are document rows and the final confirm, with no amount field.
+
 ## Screens and panels
 
 - **Grazing notice card:** event kind, loss day, window countdown, pasture affected, and "File grazing claim".
@@ -59,6 +61,8 @@
 - **On payment:** other-income ledger line, receipt, NAV delta, pool decrement.
 - **Warnings:** no active forage event, wrong program chosen, notice window closed, missing document, duplicate claim, pool exhausted, double-recovery cap reached.
 - **Never:** an editable amount. The player documents a real forage loss; the program calculates.
+- **The deal before the trigger:** the review step restates the event kind, loss day, pasture acres, documents, the state-calculated estimate and the remaining eligible amount after other recoveries in one block before confirm.
+- **In-dialog receipt:** filing ends in a receipt stage with the claim reference, the 45-day due day and "View tracker" / "Done"; the payment receipt keeps the amount, grazing rate, pool after and NAV delta until dismissed.
 
 ## Progression and unlocks
 
@@ -92,6 +96,8 @@
 - The recovery panel has a plain-language summary line above the table.
 - Form errors attach to their fields.
 - Reduced motion removes the pool-bar animation; the numbers remain.
+- The comparison strip and claim form are keyboard-complete: the strip's two columns are read as a table with row and column headers, the claim form walks event -> document rows -> confirm, and Escape closes with a discard guard and focus returned to the grazing notice.
+- At 360 px the comparison strip becomes two stacked labelled lists (not a squeezed table) with no horizontal overflow, rows and buttons are 44 px, and axe is clean on the program page, claim form and receipt; visible labels and accessible names match ("File grazing claim", "View recovery overlap").
 
 ## Player mental model and learnability
 
@@ -107,6 +113,8 @@
 - **Double recovery with insurance or feed aid** - prevention: the recovery panel lists every source before filing; recovery: "remaining eligible" shrinks to zero with an explicit explanation.
 - **Missing pasture evidence** - prevention: an evidence chip on the claim names what is required; recovery: a link to where the pasture record is kept.
 - **Filing a duplicate claim** - prevention: claimed events are excluded from the picker; recovery: a link to the existing claim and its status.
+- **The remaining-eligible figure read as a fresh payment** - prevention: the recovery panel shows each source and amount above the remaining figure, with a sentence "after $X insurance and $Y feed aid, $Z remains"; recovery: the receipt repeats the arithmetic.
+- **A missing pasture record read as no loss** - prevention: the evidence panel says "no pasture record" and "loss not measured", never 0 acres; recovery: a link to record pasture.
 
 ## Emotional experience and pacing
 
@@ -138,6 +146,11 @@
 - [ ] The recovery overlap panel prevents double payment with feed aid or insurance.
 - [ ] One payment posts from the grazing pool and survives the year boundary and NAV.
 - [ ] Past claims remain inspectable after the event ends.
+- [ ] No raw tool name, JSON, event id or rejection code appears on a player surface.
+- [ ] The review step shows the event kind, loss day, pasture acres, documents, calculated estimate and remaining eligible amount before confirm.
+- [ ] Filing and payment each end in a receipt stage with a next step, in one shell with the program page and tracker.
+- [ ] The comparison strip is a real table with headers and collapses to labelled lists at 360 px with no horizontal overflow; targets are 44 px, axe is clean, and a test names the double-recovery cap.
+- [ ] A missing pasture record reads "loss not measured", never 0 acres.
 
 ## Core dependencies (out of scope)
 

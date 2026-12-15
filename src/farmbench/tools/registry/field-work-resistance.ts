@@ -149,11 +149,8 @@ export function sprayThresholdBlock(
       guild === recordedGuild
     );
   };
-  // Scouting is a pest-threshold decision. On a crop with no published pest
-  // profile there is no economic threshold a scout read could decide, so the
-  // audit's "scout before spray" rule is not applicable: requiring it would
-  // block legitimate protective passes on those crops outright. The
-  // consultation and resistance gates below still apply to every crop.
+  // Scouting is a pest-threshold decision: with no published pest profile there is
+  // no threshold to decide, so scout-before-spray does not apply; the other gates still do.
   const scoutingApplicable =
     pestProfileForCrop(field.cropStand.cropId, {
       weeds: 1,

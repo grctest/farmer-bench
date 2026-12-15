@@ -41,6 +41,10 @@ You are the farmer who keeps a weather eye and a market ear. You want to see the
 | Open calibration | Season journal | Variable | Shows hits, misses and the interval width trend |
 | Filter variables | Calibration report | Weather/Price | Narrows the report to a scored family |
 
+- **Control specificity:** the variable is a select of accepted variables with their units; low and high are number inputs with unit chips and steppers; the target day is a bounded day picker defaulting to the next unresolved day.
+- **Bounds, units, defaults:** low and high are bounded to the variable's engine range, default to the current published interval, and low must stay below high; the preview echoes the claimed interval in the variable's unit before submission.
+- **Picker over id:** the variable is chosen by its farmer word (rain, temperature, wheat price), never a code, and a forecast cited on a work order carries that word and the interval.
+
 ## Screens and panels
 
 - **Weather strip:** today, a three-day band and a week band, each with a source and an age chip; the band is drawn as a range with labelled ends.
@@ -57,6 +61,8 @@ You are the farmer who keeps a weather eye and a market ear. You want to see the
 - **At resolution:** the report shows the realized value, whether the interval covered it, and how wide the miss was in units.
 - **Warnings:** "This interval is very narrow for a five-day forecast" and "This variable has only two scored samples".
 - **Never hide:** the source, the confidence, the age, or the fact that a forecast is an estimate.
+- **In-dialog receipt:** after submitting, the form keeps a receipt - variable, interval with units, target day and when it will be scored - with a "Submit another" action; the calibration row keeps the realized value and the miss in units.
+- **The deal is visible before commitment:** the form previews the interval claimed, the target day it will be judged and the width warning when the range is unusually narrow, above Submit.
 
 ## Progression and unlocks
 
@@ -87,6 +93,8 @@ You are the farmer who keeps a weather eye and a market ear. You want to see the
 - Reduced motion: the band does not animate between days; it updates in place.
 - The form is keyboard friendly, with the low and high fields grouped and error text tied to each.
 - "Calibration" is explained once as "whether your ranges matched what actually happened".
+- Keyboard path: weather strip -> detail -> forecast form -> low -> high -> Submit, with error text tied to each field and focus moved to the first invalid one.
+- At 360 px the weather strip and form stack in one column with no horizontal overflow; low/high steppers and Submit are 44 px targets; axe reports no serious or critical violations with the form open.
 
 ## Player mental model and learnability
 
@@ -102,6 +110,8 @@ You are the farmer who keeps a weather eye and a market ear. You want to see the
 - **A skill score is trusted after two samples** - prevention: the report shows the sample count beside every score; recovery: low-sample rows are marked "provisional".
 - **The report silently omits a promised variable** - prevention: the report lists every accepted variable, with an honest "not scored" state for gaps; recovery: the form and report link to each other.
 - **Trust risk: the player assumes price forecasts are scored because they can be typed** - prevention: the form disables or labels an unscored variable; recovery: the report states the gap plainly.
+- **A missing realized value is read as a perfect hit** - prevention: an unresolved day shows "not scored yet", never a hit tick or a zero miss; recovery: the report fills when the day resolves.
+- **A price variable is disabled with no reason** - prevention: an unscored variable stays in the picker marked "not scored this season" instead of silently disappearing; recovery: the report's gap statement explains it.
 
 ## Emotional experience and pacing
 
@@ -131,6 +141,11 @@ You are the farmer who keeps a weather eye and a market ear. You want to see the
 - [ ] Weather and price forecasts can both be submitted wherever the docs promise them.
 - [ ] The calibration report scores every variable the form accepts, or states the gap honestly.
 - [ ] A forecast used in a decision is cited on the resulting work order.
+- [ ] No variable code, day id or raw tool name appears on the strip, form or report; variables read as farmer words with units.
+- [ ] Low and high are bounded, unit-labelled and defaulted from the current interval, and the claimed interval is previewed before submission.
+- [ ] The calibration report lists every accepted variable with either a score or an honest "not scored" state.
+- [ ] A submission after the day started is kept as a note, not scored, and the form says so before Submit.
+- [ ] At 360 px the strip and form have no horizontal overflow, targets are 44 px, and axe is clean with the form open.
 
 ## Core dependencies (out of scope)
 

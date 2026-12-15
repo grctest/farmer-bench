@@ -45,6 +45,9 @@ You run a farm with two crops that look alike in the field and could not be more
 | Sell sunflower | Channel router | Lot, elevator or contract | Spot or identity-preserved sale by weight |
 | Assign crew | Shared crew panel | Worker, task | Binds a worker to one block's operation |
 
+- **Pickers over ids:** lots are chosen from the Inventory split rows by prefix, crop and unit, and buyers from the Channel router with the enterprise and unit each accepts - never a typed lot id or channel id.
+- **Bounded numbers:** cut fraction and harvest acres are bounded to the block; quantities are whole and carry their unit (bunches, lb), and a field entered in the other enterprise's unit is refused; crew assignment defaults to a free worker and shows the wait when none is free.
+
 ## Screens and panels
 
 - **Two-block board (always visible):** two large cards side by side, each with a crop name, a colored block stripe, a unit badge ("bunches" or "lb"), the current stage, and a today's-numbers row. A thin "shared" band between them shows shared field and crew.
@@ -61,6 +64,8 @@ You run a farm with two crops that look alike in the field and could not be more
 - **After commitment:** "Cut 320 stems from the flower block -> 10 bunches, prefix FL"; "Harvested 18,400 lb sunflower -> lot L-2204 at 0.31/lb"; "Crew bound to sunflower harvest; flower cut queued".
 - **Warnings:** a sunflower sequence too tight; a flower lot offered to a grain channel; a bushel unit appearing on a bunch lot; crew contention on a cutting peak.
 - **Never hide:** which enterprise a lot belongs to, which unit it is in, or that a shared cost was split between the two.
+- **In-dialog receipt:** a cut, harvest, grade or sale ends in place with the lot prefix, unit, quantity, price and the enterprise named - with "Do another on this block".
+- **Deal visible before commitment:** each action preview names the enterprise, unit, channel, price and shared-labour cost, and shows a wrong-channel attempt as a refusal with the correct channel before anything is committed.
 
 ## Progression and unlocks
 
@@ -91,6 +96,8 @@ You run a farm with two crops that look alike in the field and could not be more
 - The two-block board has a list view for narrow screens; rotation strip has a table toggle.
 - Reduced motion stops block transitions; final numbers appear.
 - 8th-grade copy; "oilseed", "identity-preserved", "bunch" and "rotation penalty" are explained on first use.
+- At 360 px the Two-block board becomes the promised list view and the Channel router stacks, with no horizontal overflow; block actions and crew rows keep 44 px targets.
+- Axe is clean (no serious/critical) on the desk with a sale dialog open, and each control's name carries its block ("Sell flower lot", "Sell sunflower lot") so the enterprises never rely on color.
 
 ## Player mental model and learnability
 
@@ -106,6 +113,8 @@ You run a farm with two crops that look alike in the field and could not be more
 - **A shared crew is assumed to work both at once** - prevention: the crew row shows one binding at a time; recovery: the queue with wait time.
 - **A bushel fallback silently converts a bunch lot** - prevention: the unit is on every quantity and a mismatch is refused; recovery: an unavailable state with the nearest valid unit.
 - **A shared cost is double-counted** - prevention: the profit split shows the allocation rule and a total that reconciles; recovery: the allocation detail.
+- **A channel row disabled with no visible reason** - prevention: the row keeps the buyer name and writes "takes sunflower lb only" or "flower bunches only"; recovery: the matching channel is one tap away.
+- **A missing unit read as zero** - prevention: every quantity shows its unit or "unit not published", never a bare number; recovery: the lot passport names the unit or the honest gap.
 
 ## Emotional experience and pacing
 
@@ -139,6 +148,11 @@ You run a farm with two crops that look alike in the field and could not be more
 - [ ] A shared crew member shows one binding at a time and a wait estimate when contended.
 - [ ] The profit split shows each enterprise separately and a total that reconciles.
 - [ ] Each stage (orientation, IDs, rotation, shared labor, units, channels, profit) has a player-facing surface with an enabling action.
+- [ ] No raw tool name, JSON or id appears on the Two-block board, Inventory split or Channel router; lots are picked by prefix and crop, buyers by enterprise.
+- [ ] Each action preview names the enterprise, unit, channel and price, and the receipt repeats them with the lot prefix.
+- [ ] A mismatched channel is disabled with a visible reason, and a lot with no published unit shows an unavailable state, not a bushel fallback.
+- [ ] The desk is keyboard-complete with Escape and focus return, axe-clean (no serious/critical), and free of horizontal overflow at 360 px.
+- [ ] A test names the separation rule: a sunflower lot can never settle through the florist channel and a flower lot can never settle by weight.
 
 ## Core dependencies (out of scope)
 

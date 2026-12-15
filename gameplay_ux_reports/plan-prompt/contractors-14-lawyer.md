@@ -4,77 +4,83 @@
 
 ## Verdict
 
-Partially supported. The lawyer consult, contract-review verdict and lien tools exist, but contracts are a flat records list, the verdict is a farm-wide gate with no verdict card, and a blocked sale appears as a generic tool error rather than a persistent lien banner.
+Partially supported: the lawyer consult, a state-derived contract-review verdict that really gates market settlements, and a lien release path all exist, but no dashboard surface shows the verdict, the contract inbox, the six-day deadline math or an honest "standing-neutral" note; the review is discovered only when a sale is refused.
 
 ## What the prompt asks for
 
 - Engage a lawyer for contract review, dispute support and negotiation help.
 - Make the six-day lag a planning problem: engage before signing, not on the eve of the deadline.
-- Turn returned advice into a real gate: a reviewed contract can be cleared or blocked, and a lien-release guard can stop a sale.
+- Turn the returned advice into a real gate: a reviewed contract can be cleared or blocked, and a lien-release guard can stop a sale.
 - Keep the no-conflict posture honest and the $300 fee posted once.
-- State the lawyer's standing effect explicitly rather than faking a reputation bar.
-- Provide a contracts inbox, pending-consult card, verdict card, negotiation card and sale-gate banner.
+- Make the lawyer's standing effect explicit: standing-neutral unless a real caller exists.
+- Guided Farm: a Contracts inbox with risk badges, "Ask a lawyer", a lawyer panel, a six-day pending card, a verdict card with clause flags, negotiation support and a lien sale-gate banner.
+- Manual: the consultation form, contract detail, negotiation panel, lien release flow and professional-fee ledger line.
+- AI cockpit: the contract read, deadline check, engagement, wait and verdict applied, with a timing decision line.
 
 ## Current UX support
 
+Legend: yes = a dedicated, legible path in that mode; partial = reachable through a generic desk, form or raw value but not taught, gated or reconciled; no = nothing player-facing.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Browse contracts with risk and deadline | partial | partial | partial | Contracts are generic records in `records-dialog.tsx:7` and in the Finance portfolio `finance-desk.tsx:41`; no risk chip or deadline grouping |
-| Ask a lawyer | partial | partial | partial | Generic specialist action `action-catalog.ts:1250`; consult records in `info-desk.tsx:33`; tool `registry/consultation.ts:39` |
-| Track the six-day reply | partial | partial | partial | Record fields plus `CONSULT_REPLY_READY` notice `consultation.ts:683`; no consult card |
-| Verdict that changes the sign action | no | no | no | `contractReview` is persisted `consultation.ts:248`; no contract detail view or gated sign button |
-| Negotiation support | no | partial | partial | Generic market negotiation tools; no negotiation card |
-| Lien blocks a sale with a banner | partial | partial | partial | Lien guards return `enablingTool: 'release_lien'` `diversification.ts:88`; `FinanceDesk` shows lien status `finance-desk.tsx:649`; no sale banner |
-| Release lien | no | partial | partial | `release_lien` `finance-credit.ts:895`; `pay_off_lien` `finance-credit.ts:995`; generic forms |
-| Honest standing note | no | no | no | The lawyer has no reputation effect, and no surface says so; `reputation` is skipped by `records.ts:19` |
-
-Legend: yes = the surface supports the requirement today; partial = a generic or indirect path exists; no = no player-facing path.
+| Contracts inbox with risk badges | no | partial | no | `ContractBook` lists signed forward/HTA contracts with status, quantity and price (`contract-book.tsx:113-250`); there is no risk chip or review state, and no inbox of unsigned offers. |
+| Ask a lawyer from a contract card | no | partial | partial | No contract-card verb; booking is the generic specialist form (`action-catalog.ts:2657-2688`) for `manage_consultation` (`registry/consultation.ts:142-143`). |
+| $300 fee, six-day reply, no-conflict note | partial | partial | partial | `SPECIALISTS.lawyer` is $300/6 days, no conflict (`consultation.ts:68-75`), described in `registry/consultation.ts:143`; the reply card shows the fee only after booking (`info-desk.tsx:304-309`) and never says the lawyer does not sell what she reviews. |
+| Six-day pending card with countdown | partial | partial | partial | A day countdown exists on the generic reply card (`info-desk.tsx:268-277`), with no contract attachment or signing-date comparison. |
+| Verdict card with clause flags | no | no | no | The engine derives a `clear` / `downgraded` / `blocked` verdict (`consultation.ts:115-133,714-716`) and `contractReviewFor` exposes it (`:1336-1362`), but nothing in the dashboard consumes it. |
+| Sale gate for an unreleased lien | partial | partial | partial | The lender shelf shows each pledged lot's lien state and a payoff action (`finance-desk.tsx:237-350`), `release_lien` is a raw tool (`finance-credit.ts:897-1000`), and the shared `SaleGateBanner` renders animal, milk, flower and grain gate blocks (`sale-gate-banner.tsx:35-120`). The sale gate does not include the contract-review block. |
+| Signing gated by the verdict | no | partial | no | `contractReviewBlock` refuses market settlements (`markets.ts:181,764,1004`; `market-channels.ts:501`) and pollination contracts (`bees.ts:2028-2113`), but the sign/settle button does not show the verdict or its remedy. |
+| Timing warning before paying | no | no | no | No surface compares the reply day with a signing or delivery date; the contract book shows a delivery day (`contract-book.tsx:150-156`) but the review is not linked to it. |
+| Negotiation support | partial | partial | no | The Contract book has a Negotiation tab with offers and responses (`contract-book.tsx:660-690`) and the lease-renewal wizard reads the negotiation desk (`lease-renewal-wizard.tsx:79`), but nothing links the lawyer's advice to a round. |
+| Duplicate request deduped | partial | partial | partial | The engine rejects a repeated `requestKey` or an identical brief (`consultation.ts:418-449`); `requestKey` is under More arguments in the form (`action-catalog.ts:2679-2683`). |
+| Standing stated honestly | no | no | no | `lawyer` is not a `COUNTERPARTY` key (`reputation.ts:17-44`), so she is effectively standing-neutral, but no panel says so. |
+| Professional-fee ledger line | partial | yes | partial | The $300 posts to `professional_fees` (`consultation.ts:524-540`), visible only in the generic journal/ledger (`integrity-desk.tsx:456`). |
+| AI decision line for timing | no | no | no | The trace humanizes tool names only (`decision-trace-panel.tsx:44-60`); `manage_consultation` maps to no domain (`decision-trace.ts:1-20`). |
 
 ## Gaps
 
-- `Guided Farm`: no Records -> Contracts inbox, no risk badges and no "Ask a lawyer" verb. The lawyer is a specialist line (`action-catalog.ts:1250`) whose record sits in `InfoDesk`.
-- No contract detail surface: parties, terms, termination, lien clauses, deadline and the sign action are not grouped anywhere; contracts are rows in `records-dialog.tsx:7` and `finance-desk.tsx:915`.
-- The contract-review gate is farm-wide, not per contract: `contractReviewBlock` reads the latest contract review (`consultation.ts:1284`) and holds any gated market call (`markets.ts:180`, `:763`, `:1003`; `market-channels.ts:501`). A player reviewing contract A can block a sale tied to contract B, and nothing explains that.
-- The verdict has no UI: `clear`, `downgraded` and `blocked` (`consultation.ts:115`) never appear as a headline or clause flags, and a stale review (`consultation.ts:1291`) silently changes behaviour after 90 days.
-- No second-opinion path for the lawyer: the engine only allows second opinions for agronomist and nutritionist (`consultation.ts:1019`), although the prompt expects one when confidence is low.
-- A blocked sale surfaces as a code from `sell_product` or a market tool with `enablingTool: 'manage_consultation'`; there is no banner naming the lien amount, holder or release path.
-- The pending consult has no six-day strip; a student cannot see "Day 3 of 6" or compare the reply day with the signing date before paying.
-- Cancelling forfeits the $300 fee (only accountant and union-rep consults refund, `consultation.ts:1424`), but the cancel action gives no fee-outcome confirmation.
-- `AIScreen`: no decision line recording the timing math or the verdict; the trace lists tool names only.
+- The contract-review verdict is a real gate with no face: `contractReviewFor` and `contractReviewBlock` (`consultation.ts:1336-1392`) are consumed only by the engine, never by a component.
+- A refused settlement shows the generic error path; nothing explains that a stale or blocked review is the cause or how to rebook.
+- There is no contract inbox of unsigned offers with counterparty, value and deadline; the existing book is signed contracts only (`contract-book.tsx:113-250`).
+- The six-day lag is never compared with a signing date, so the prompt's central planning lesson cannot be practised.
+- The no-conflict note and standing-neutral note do not exist anywhere, and no counterparty record can imply them (`reputation.ts:17-44`).
+- The lien flow is a lender-shelf table plus a raw `release_lien` tool (`finance-desk.tsx:237-350`; `finance-credit.ts:897-1000`); the sale-gate banner does not name the lien holder or the release path for market sales.
+- The lawyer has no information-source entry, unlike the vet or agronomist, so there is no second surface to reconcile.
+- The verdict is a single word with no clause-by-clause flags or severity, even though the record carries confidence and a suggestion (`consultation.ts:123-133`).
+- No review receipt persists on a contract; the state lives in the consultation record only.
+- The brief is a raw string field with no examples or contract picker (`registry/consultation.ts:55`).
 
 ## Proposed UX
 
-Add a **Contracts inbox** under Records and a lawyer panel beside it.
-
-- **Contract card:** counterparty, value, signing deadline and a risk chip (Standard / Unusual terms / High risk) derived from visible clauses, sorted by deadline urgency.
-- **Contract detail:** parties, terms, termination, lien clauses, deadline, attached documents, and a sign button that reflects the per-contract verdict.
-- **Lawyer panel:** "$300 · reply in 6 days · contract specialist", a no-conflict note ("Does not sell the contracts it reviews"), and a warning that six days is the longest lag of any specialist.
-- **Pending consult card:** six-day progress strip ("Day 3 of 6"), the attached contract, and "reply day X" with a warning when X is after the signing date.
-- **Verdict card:** headline (Cleared / Review these clauses / Do not sign), clause-by-clause flags with severity, confidence, and "advice is not a guarantee"; actions `Renegotiate`, `Accept anyway` (extra confirmation), `Walk away`.
-- **Negotiation card:** current versus proposed terms, leverage hints, and a round button that logs the round.
-- **Sale-gate banner:** "This asset has a lien. Release it before selling." with the lien amount, holder, and `Ask a lawyer` / `Release lien` actions; it persists until the lien is released, never disappears on a tick.
-- **Stale-review state:** when a verdict is older than 90 days, the contract card says "Review expired - rebook" and the gate reason is visible before the sale fails.
-
-Primary flow: contract arrives -> read risk and deadline -> engage before the deadline -> wait six days -> verdict -> renegotiate or sign/walk -> release any lien before the sale.
+- **Records -> Contracts inbox.** Cards with counterparty, value, signing deadline and a risk chip (Standard / Unusual terms / High risk) derived from visible clauses; a "Review with a lawyer" verb on each.
+- **Lawyer panel.** "$300 · replies in 6 days · contract specialist", the no-conflict line "Does not sell the contracts it reviews", "Standing-neutral: advice does not change buyer or lender standing", and the warning that six days is the longest wait.
+- **Review composer.** Contract picker by counterparty, value and deadline - never a typed id - a brief with a counter and examples, and the deal as one block before Confirm: fee, reply day, signing date, "arrives in time: yes/no".
+- **Pending card.** A six-day progress strip as text ("Day 3 of 6"), the attached contract and the reply day; the contract shows "Under review - do not sign yet" while it waits.
+- **Verdict card.** A headline (Cleared / Review these clauses / Do not sign), clause flags with severity, confidence, a "advice is not a guarantee" note and buttons "Renegotiate", "Accept with risk", "Walk away".
+- **Sign gate.** The sign button changes state after a verdict: blocked shows the reason and the renegotiation path; cleared shows the review id and its day.
+- **Lien banner.** "This asset has a lien of $X held by Y. Release it before selling." with "Release lien" and "Ask a lawyer" actions; the banner persists until the release posts.
+- **Receipt.** The consult receipt states the fee, reply day and "under review - do not sign yet"; a lien release ends with its own receipt (asset, amount, holder, cleared).
 
 ## Data and server needs
 
-- Add a `contracts` projection to `TurnContext`: id, counterparty, value, clauses with severity, signing deadline, per-contract review verdict and sign eligibility.
-- Scope `contractReviewBlock` per contract or asset in the projection; today the engine holds the latest review globally (`consultation.ts:1284`), so the UI cannot honestly say which contract is blocked.
-- Add `liens` per asset (amount, holder, release conditions) and a `saleGate` reason so outlets render a banner instead of an error.
-- Add `consultations` with lawyer fields (`contractReview`, confidence, arrival day, stale flag); add consultation ids to `entity-options.ts`.
-- Include an explicit `standingNeutral: true` marker for the lawyer rather than a hidden absence.
-- Add `ContractView` and `VerdictView` to `protocol.ts`, and persist the verdict across reload through the existing consultation record.
-- Map `CONTRACT_REVIEW_REQUIRED`, `CONSULT_STALE` and `release_lien` reasons to player copy with the enabling action.
+- Publish `contractReviewFor` and `contractReviewBlock` (`consultation.ts:1336-1392`) in the market/contracts desk projection and in the sale-gate view so the gate can name its remedy.
+- Add a contract-review row to the sale gate builders in `herd-plan.ts`, `sale-estimate.ts` and the market sale surfaces, alongside the existing blocks (`sale-gate-banner.tsx:35-120`).
+- Project the lien holder, amount and release state from `lender.ts:570-580,817` and `credit.ts:583-584` into the sale-gate banner.
+- Extend `ConsultationAlert` (`consultation.ts:1394-1434`) with `contractReview`, `confidence`, `adviceOnly` and `replyKind`.
+- Expose unsigned contract offers with counterparty, value and signing day, or state that the engine only has signed contracts (`contract-book.tsx:113-250`).
+- Surface the review's expiry (`consultationIsFresh`, `consultation.ts:1222-1239`) on the contract card so a stale review is visible before a sale.
+- Add an honest standing line from a lawyer-specific projection; if no key exists, say "standing-neutral" rather than inventing a bar.
 
 ## Accessibility
 
-- Risk chips use words plus icons; clause flags are a list with severity labels, not colour.
+- Risk chips use words plus icons; clause flags are a list with severity labels.
 - The six-day strip has text ("Day 3 of 6") and is keyboard-readable.
-- Money is dollars; deadlines are dates plus days remaining.
-- Verdict headlines and the sale-gate banner are announced in a live region when they change.
+- Money in dollars; deadlines as dates and days remaining.
+- Verdict headlines are announced in a live region when the reply lands.
 - Reduced motion removes paper-shuffle animations; the clause list carries the detail.
 - Long contracts collapse by section with a summary before the full text.
+- At 360 px the clause list, negotiation table and sale-gate banner stack with no horizontal overflow, and "Ask a lawyer"/"Release" keep 44 px targets.
+- Axe is clean for serious/critical; risk chips are named by their visible words ("High risk") and the verdict headline is the reply card's accessible name.
 
 ## Player mental model and learnability
 
@@ -86,11 +92,12 @@ Primary flow: contract arrives -> read risk and deadline -> engage before the de
 
 ## Usability risks
 
-- **Engaging with too little time before signing** - prevention: the panel compares the reply day with the signing date and warns; recovery: sign with the risk or ask the counterparty for an extension, both one click away.
+- **Engaging with too little time before signing** - prevention: the panel compares reply day to the signing date and warns; recovery: sign with the risk or ask for an extension, both one click away.
 - **Ignoring a do-not-sign verdict** - prevention: the sign button changes state after the verdict; recovery: the verdict explains the risk and opens renegotiation.
-- **Trust risk - a verdict read as legal certainty** - prevention: clause flags are findings from visible clauses, the $300 fee is settled and separate from contract value, and confidence is labelled an estimate; recovery: the do-not-sign state and the "advice is not a guarantee" note make the limit explicit before signing.
-- **Selling a pledged asset without releasing the lien** - prevention: the sale-gate banner shows the lien amount and holder; recovery: the release flow is linked from the banner and the banner persists until released.
-- **Assuming the lawyer changes reputation** - prevention: the panel states "no standing effect"; recovery: no fake reputation bar is shown.
+- **Selling a pledged asset without releasing the lien** - prevention: the sale-gate banner shows the lien amount and holder; recovery: the release flow is linked from the banner and persists until released.
+- **Trust risk: assuming the lawyer changes reputation** - prevention: the panel states there is no standing effect; recovery: no fake reputation bar is shown (`reputation.ts:17-44`).
+- **An unclassified clause read as standard** - prevention: unreviewed clauses show "not assessed", never a green Standard chip; recovery: the verdict lists what was and was not reviewed.
+- **A disabled "Release lien" with no reason** - prevention: the button states the missing proof ("needs the release document") beside it; recovery: the flow links to requesting it from the lien holder.
 
 ## Emotional experience and pacing
 
@@ -101,10 +108,10 @@ Primary flow: contract arrives -> read risk and deadline -> engage before the de
 
 ## Juice and feedback moments
 
-- **Pending consult strip** (level 1): the six-day strip shows "Day 3 of 6" as text; reduced motion: same; sound: none.
-- **Verdict arrives** (level 2): the headline is announced and the clause flags expand by severity; reduced motion: static list; sound: gavel tap, opt-in.
-- **Renegotiation round** (level 2): the terms table shows current versus proposed with leverage hints; reduced motion: same; sound: paper rustle, opt-in.
-- **Lien sale gate** (level 1): the banner holds the sale with the lien amount and release action; reduced motion: same; sound: none. Manual stays at level 1, the cockpit at 0-1, evidence at 0.
+- **Pending consult strip** (Guided Farm 1 / Manual 1 / AI 0): the six-day progress strip shows "Day 3 of 6" as text; reduced motion: same; sound: none.
+- **Verdict arrives** (Guided Farm 2 / Manual 1 / AI 0): the headline is announced and the clause flags list expands by severity; reduced motion: static list; sound: gavel tap, opt-in.
+- **Renegotiation round** (Guided Farm 2 / Manual 1 / AI 0): the terms table shows current versus proposed with leverage hints; reduced motion: same; sound: paper rustle, opt-in.
+- **Lien sale gate** (Guided Farm 1 / Manual 1 / AI 0): the banner holds the sale with the lien amount and release action; reduced motion: same; sound: none.
 
 ## Open questions
 
@@ -114,9 +121,6 @@ Primary flow: contract arrives -> read risk and deadline -> engage before the de
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] A student can send a contract for review and understand the verdict without legal training.
 - [ ] The six-day lag and the contract deadline are compared before paying.
 - [ ] A do-not-sign verdict actually changes what the player can do next.
@@ -125,28 +129,13 @@ Primary flow: contract arrives -> read risk and deadline -> engage before the de
 - [ ] A duplicate request does not double-charge.
 - [ ] The lawyer's standing effect is stated honestly, not faked.
 - [ ] Cancelled or failed reviews leave cash and NAV intact.
+- [ ] The review receipt stays in-dialog and the verdict persists on the contract card; signing is gated by the verdict state.
+- [ ] The contract is chosen from an inbox picker named by counterparty and deadline - no id is ever typed.
+- [ ] At 360 px there is no horizontal overflow, targets meet 44 px, and the inbox-to-verdict path is keyboard-complete with Escape and focus return.
+- [ ] Axe is clean for serious/critical, an unassessed clause reads "not assessed", and a test names the lien-blocks-sale and no-double-charge rules.
 
 ## Core dependencies (out of scope)
 
-- The full contract/legal model, dispute adjudication and negotiation mechanics are engine-owned; the UX surfaces their state and gates.
-- Whether legal advice should feed counterparty standing or a lien guard is a core rule; the UI reflects the gate that exists.
-- A per-contract review gate and a lawyer second-opinion path need engine support (`consultation.ts:1019`, `:1284`) before the UI can promise them.
+- The full contract/legal model, dispute adjudication and negotiation mechanics are engine-owned. The UX surfaces their state and gates.
+- Whether legal advice should feed `counterpartyKind` or a lien guard is a core rule; the UI reflects the gate that exists.
 - Named law-firm identity and portraits are catalog content, not gameplay logic.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
-  - counterparty standing
-  - consult reply card
-- **Still open** (this report's own Gaps):
-  - `Guided Farm`: no Records -> Contracts inbox, no risk badges and no "Ask a lawyer" verb. The lawyer is a specialist line (`action-catalog.ts:1250`) whose record sits in `InfoDesk`. - still open
-  - No contract detail surface: parties, terms, termination, lien clauses, deadline and the sign action are not grouped anywhere; contracts are rows in `records-dialog.tsx:7` and `finance-desk.tsx:915`. - still open
-  - The contract-review gate is farm-wide, not per contract: `contractReviewBlock` reads the latest contract review (`consultation.ts:1284`) and holds any gated market call (`markets.ts:180`, `:763`, `:1003`; `market-channels.ts:501`). A player reviewing contract A can block a sale tied to contract B, and nothing explains that. - _likely addressed - verify_ (wave: "consult reply card")
-  - The verdict has no UI: `clear`, `downgraded` and `blocked` (`consultation.ts:115`) never appear as a headline or clause flags, and a stale review (`consultation.ts:1291`) silently changes behaviour after 90 days. - _likely addressed - verify_ (wave: "consult reply card")
-  - No second-opinion path for the lawyer: the engine only allows second opinions for agronomist and nutritionist (`consultation.ts:1019`), although the prompt expects one when confidence is low. - _likely addressed - verify_ (wave: "consult reply card")
-  - A blocked sale surfaces as a code from `sell_product` or a market tool with `enablingTool: 'manage_consultation'`; there is no banner naming the lien amount, holder or release path. - _likely addressed - verify_ (wave: "consult reply card")
-  - The pending consult has no six-day strip; a student cannot see "Day 3 of 6" or compare the reply day with the signing date before paying. - _likely addressed - verify_ (wave: "consult reply card")
-  - Cancelling forfeits the $300 fee (only accountant and union-rep consults refund, `consultation.ts:1424`), but the cancel action gives no fee-outcome confirmation. - _likely addressed - verify_ (wave: "consult reply card")
-  - `AIScreen`: no decision line recording the timing math or the verdict; the trace lists tool names only. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

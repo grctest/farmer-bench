@@ -1,11 +1,7 @@
 /**
  * This-year profit enterprises: agritourism, field-to-energy conversion and
- * on-farm biogas.
- *
- * All state is additive and optional. Energy sites are recorded on the field
- * and as structures (so NAV and forced-liquidation haircuts already apply),
- * and energy revenue pays against a recorded contract rather than a hidden
- * oracle. Sales and revenue post through the ledger like other enterprises.
+ * on-farm biogas. All state is additive and optional, and revenue pays against a
+ * recorded contract through the ledger like other enterprises.
  */
 import { canonicalHash } from '../core/canonical.ts';
 import { AMES_ANCHOR } from './calibrated-weather.ts';
@@ -844,13 +840,9 @@ export interface EnergySettlementWeather {
 }
 
 /**
- * Settles one year of metered energy revenue per site.
- *
- * This is the single kWh authority for solar/wind generation: it meters each
- * site once per site-year and splits the generated kWh into the on-farm
- * contracted share (paid here) and the grid-export share (credited to the
- * power-export meter, cashed by `settlePowerExport`). The once key is ledger
- * truth, not the site stamp alone, so a replay cannot pay twice.
+ * Settles one year of metered energy revenue per site: the single kWh authority,
+ * splitting contracted on-farm share from grid export; the ledger once key stops
+ * a replay from paying twice.
  */
 export function settleEnergyContracts(
   state: FarmState,
@@ -1042,17 +1034,8 @@ export function digesterNavDeltaCents(): number {
 }
 
 /**
- * Energy shortfall / load-shedding order documentation hook.
- * Purpose: convert (field-to-energy) / meter (export meter, surplus) / settle
- * (energy, biogas, power export) seams already exist; what was missing is the
- * named shortfall policy orders cite. A weak resource year or degraded
- * structure settles at the contracted floor rather than zero, and grid
- * outages shed all automated load at once (`skip_all` — the canonical spec
- * defines no per-order shedding). Document-only: behavior is intentionally
- * skip-all, so this hook publishes the policy for order documentation.
- * Owner: diversified-enterprises (settlement part); Sync: the floor share is
- * `ENERGY_CONTRACTED_FLOOR_SHARE` and the mode mirrors
- * `POWER_LOAD_SHEDDING_MODE`.
+ * Energy shortfall / load-shedding documentation hook: a weak year settles at the
+ * contracted floor, and outages shed all automated load at once. Document-only.
  */
 export function energyShortfallLoadSheddingNote(state: FarmState): {
   readonly contractedFloorShare: typeof ENERGY_CONTRACTED_FLOOR_SHARE;
@@ -1354,17 +1337,10 @@ export type EnterpriseRetirementResult =
     };
 
 /**
- * Retires the energy or digester enterprise as one lifecycle.
- *
- * Purpose: pay condition-scaled disposal proceeds, discharge each asset's
- * booked decommission payable exactly once under a ledger once key, and remove
- * the sites, structures and field energy seams together. Owner:
- * diversified-enterprises. Sync: NAV reads the payable through
- * `accounts_payable`; this is its only discharge path.
- *
- * Behavior change: when cash (including proceeds) cannot cover the payable,
- * retirement is refused with INSUFFICIENT_FUNDS instead of paying part and
- * leaving an unattributed payable with no owning asset.
+ * Retires the energy or digester enterprise as one lifecycle: pays disposal
+ * proceeds, discharges the decommission payable once, and removes sites,
+ * structures and field seams together. Refused with INSUFFICIENT_FUNDS when cash
+ * plus proceeds cannot cover the payable.
  */
 export function retireDiversifiedEnterprise(
   state: FarmState,

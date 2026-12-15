@@ -567,12 +567,8 @@ export function mixingPadSpillRecordId(
 
 /**
  * Records a mixing-pad spill as a persisted release with containment state.
- * Purpose: connects the pure `mixingPadSpillOutcome` to a durable seam — the
- * release, its cleanup cost and its reportable flag survive on state instead
- * of vanishing with the tool call, and a replay of the same field/day/amount
- * returns the state unchanged so the cleanup posts once.
- * Owner: nutrient timing; Sync: the cleanup cost authority stays
- * `mixingPadSpillOutcome`; this writer only persists and posts it.
+ * A replay of the same field/day/amount returns the state unchanged so the
+ * cleanup posts once; `mixingPadSpillOutcome` remains the cost authority.
  */
 export function recordMixingPadSpill(
   state: FarmState,

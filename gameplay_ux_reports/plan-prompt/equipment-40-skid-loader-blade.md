@@ -4,158 +4,138 @@
 
 ## Verdict
 
-**Partially supported** - the blade is a real catalog asset that can be bought, leased, mounted, worked and sold through machinery tools, and the dossier shows condition, hours, service and fuel, but the dashboard gives it no identity of its own, no loader bay, no construct job card and no once-per-order receipt.
+**Partially supported** - the blade is a real catalog attachment with three labelled prices and a fixed slot in the Loader bay, and the engine can require it by id and grant +10 structure condition once per construct order; but Guided Farm has no construct chore, job preview or in-dialog receipt, the bay never shows the 0.5 h / 8 km/h switch, the attachment has no detail page for service, lay-up or sale, and no surface warns about wet-site wear or the 5 L reserve.
 
 ## What the prompt asks for
 
-- Treat the blade as a distinct, purchasable machine: new $1,800, used $900, lease $48/month, instant delivery.
-- Teach mount and switch (0.5 h, 8 kph) and that it is self-propelled with the loader.
-- Make construction concrete: a bound `construct` order adds 10% structure condition, once per order.
-- Show wear, 5 L/h fuel drawn from the loader's 70 L tank, service, lay-up and resale.
-- Expose condition, hours, attachment state and the next action.
-- Guided Farm: Shop card "Skid loader blade", Plan-queue "Grade the yard" / "Clear snow", structure quick action, Inbox job report, journal, Holdings.
-- Manual: machinery tools and attachment picker; construct work-order form.
-- AI cockpit: trace of the blade choice, job, condition gain and sale.
-- Before/after feedback (gain preview, switch time, fuel estimate, weather wear; then "+10% structure condition", fuel and wear lines).
-- Warnings for wrong attachment, wet/frozen site, grounded machine and reserve fuel.
-- Distinctness: the blade is its own Holdings row and NAV line.
-- Progression: appears with the skid loader; tutorial chain mount → grading → snow/weather → service → sell; later winter condition and lease-vs-buy objectives.
-- Failure recovery: no loader, wrong attachment, wet/grounded site, empty tank, breakdown, lien-blocked sale.
-- Operator required; batch mount/grade/snow/service; queued work resolves at Night.
-- Accessibility: keyboard pickers and confirms, text+icon status, units m/h/L/%/$, reduced motion, screen-reader labels.
+- The blade as a distinct purchasable machine: new $1,800, used $900, lease $48/month, instant delivery.
+- Mount/switch taught as 0.5 h at 8 km/h, self-propelled with the loader.
+- Construct work made concrete: a bound order adds 10% structure condition, once per order.
+- Wear, 5 L/h fuel from the loader's 70 L tank, service, lay-up and resale shown.
+- Condition, hours, attachment state and next action exposed.
+- Guided Farm: shop card, "Grade the yard" / "Clear snow" plan-queue chores, structure quick action, Inbox job report, journal, Holdings slot.
+- Manual: machinery tools, attachment picker, construct work-order form.
+- AI cockpit: a trace of the blade choice, job, condition gain and sale.
+- Before/after feedback, plus warnings for wrong attachment, wet or frozen site, grounded machine and reserve fuel.
+- A receipt that stays in the dialog with the seal, before → after condition, hours, litres drawn, wear and "Do another job".
+- Deal visible before commitment: condition before → after, switch time, fuel estimate against the 70 L tank with reserve, and repair cash.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Blade as its own buyable asset with three labelled prices | partial | partial | no | It is a catalog row with new/used/lease prices (`equipment.json:470-497`) but the shop only shows one "Buy machinery" button (`shop-dialog.tsx:124-133`); `buy_machine` accepts `used` and `financed` (`machinery.ts:848-930`) and `lease_machine` is separate (`machinery.ts:1689`) |
-| Mount / switch with 0.5 h and 8 kph shown | no | partial | no | `configure_machine` is reachable from the tool index (`machinery-configure.ts:37`) and charges `ATTACH_SWITCH_HOURS = 0.5` and `SWITCH_TRAVEL_KMH = 8` (`machinery.ts:814-819`, `machinery.ts:990-1012`), but no screen shows the binding or its cost |
-| Construct order adds 10% exactly once | no | partial | no | The engine stamps `CONSTRUCT_CONDITION_GAIN_PCT` per order (`registry-work-orders.ts:445-457`, `infrastructure-assets.ts:110`) and applies it capped (`infrastructure-assets.ts:1094`); the generic form offers no preview, receipt or repeat refusal |
-| Blade suitability is named before binding | no | no | no | Suitability is `skid_loader_blade: ['grade']` (`application-constraints.ts:1998-2003`) and refused with `WRONG_ATTACHMENT` (`application-constraints.ts:2033-2046`); no UI names it |
-| Wear and weather wear shown | no | partial | no | Wear comes from hours, conditions and cold/untrafficable multipliers (`machinery.ts:205-217`, `machinery.ts:300-330`); the desk only shows field-condition warnings when a field is linked (`equipment-desk.tsx:866-899`) |
-| Fuel from the loader's 70 L tank at 5 L/h, reserve respected | partial | partial | no | The loader has 70 L and 5 L/h (`equipment.json:411-438`), the 5 L reserve is `FUEL_TANK_RESERVE_L` (`machinery.ts:1461`), attachments are stamped with the loader tank at acquisition (`registry/machinery.ts:131-150`), and the dossier shows a fuel gauge (`equipment-desk.tsx:775-787`) without naming the source |
-| Condition, hours, service due, last job, next action | partial | partial | no | Machine dossier gauges and entries (`equipment-desk.tsx:758-977`), resume rows for bound orders (`equipment-desk.tsx:1041-1074`), but no per-attachment "last job / next action" line |
-| Blade distinct from the loader in Holdings and NAV | partial | partial | no | Separate catalog row and a parts-table row under the loader (`equipment-desk.tsx:1076-1143`); Holdings lists machines by name and condition only (`holdings-card.tsx:64-80`) |
-| AI trace of the blade job and sale | no | no | no | Decision trace groups tool calls by round and domain (`decision-trace.ts:166-241`); no job, condition gain or sale detail |
+| Blade as a distinct asset with its own record and condition | partial | partial | no | Attachment records are split out by label (`equipment-desk.tsx:654-661`) and listed as machines with a condition gauge (`equipment-desk.tsx:246-289`); catalog row `equipment.json:470-497` |
+| Three prices, new / used / lease, instant delivery | yes | yes | no | Dealer card shows new, used, lease and lead time (`shop-dialog.tsx:277-298`); catalog `equipment.json:484-496` |
+| Used condition 58% and 2,000 h before purchase | no | no | no | The shop shows only the used price (`shop-dialog.tsx:360-373`); the engine mints used units at 58% and 2,000 h (`machinery.ts:700-701`, `registry/machinery.ts:1179-1181`) |
+| 2.1 m width and its job named | partial | partial | no | Width renders from the catalog (`shop-dialog.tsx:272-276`); the card prints capability `construct` and no "grading / snow" words (`shop-dialog.tsx:299-303`) |
+| Mount/switch with 0.5 h and 8 km/h travel | partial | partial | no | Mount button per slot (`equipment-desk.tsx:2161-2183`); the bay only says the configure action quotes hours (`equipment-desk.tsx:2106-2111`); constants `machinery.ts:822-827`, switch math `machinery.ts:1004-1020` |
+| Construct order adds +10% once per order | partial | partial | no | Published gain `infrastructure-assets.ts:110`; idempotent guard on `lastConstructWorkOrderId` (`infrastructure-assets.ts:1584-1599`, `:1676-1679`); effect shape `work-orders.ts:346-365`; booking `registry-work-orders.ts:404-469` |
+| Required attachment named before binding | partial | partial | no | `requiredAttachmentId` / `attachmentKind` stamp the effect (`registry-work-orders.ts:450-458`) and are enforced at dispatch (`machine-capability.ts:384-424`); no UI shows the chip |
+| Blade suitability for grading vs dig/lift/carry | partial | partial | no | Suitability table `application-constraints.ts:1979-1986`; misuse is refused with a detail string (`application-constraints.ts:2014-2027`) that no surface renders |
+| Wet-site wear and fuel uplift | partial | partial | no | Mud multiplies wear by 2.5 (`machinery.ts:202`, `:234`); no construct form shows it |
+| Fuel from the loader tank with a 5 L reserve | partial | partial | no | Reserve constant `machinery.ts:1469`; fuel card shows usable litres and reserve (`equipment-desk.tsx:982-1015`); the bay badge shows only tank litres (`equipment-desk.tsx:2092-2099`) |
+| Service, repair, lay-up and sale of the attachment | partial | partial | no | Generic workshop groups and machine care wizard (`equipment-desk.tsx:801-810`, `:844-857`); the bay offers only Mount |
+| AI replay of the job | no | no | partial | The trace groups tool calls by domain (`decision-trace-panel.tsx:177-260`); `start_work_order` is grouped under workers (`decision-trace.ts:57`) and no condition gain is replayed |
 
-Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
+Legend: yes = the mode exposes the task end to end; partial = data or a generic form exists but the player-facing step is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- The blade has no identity in the interface: it appears as a catalog row and, at best, a line in the loader's parts table (`equipment-desk.tsx:1076-1143`), never as a titled asset with its 2.1 m width, its grade-only suitability and its own price history.
-- The `construct` verb is absent from the human action catalog (`action-catalog.ts` has plant, till, weed, spray, harvest and no construct entry), so the blade's defining job is reachable only through the all-tools index or a plan tray, not from a structure or the loader bay.
-- The loader bay is a fantasy: `attachmentId` is read as a raw machine field (`equipment-desk.tsx:432-442`) and there is no three-slot view, no mounted highlight and no `Switch: 0.5 h · 8 km/h` pill.
-- The shop teaches none of the three acquisition paths. New, used (condition 58, `machinery.ts:691-692`) and lease are all behind one generic equipment button (`shop-dialog.tsx:124-133`); prices exist only in catalog data and in a read-only status tool's output (`registry/machinery.ts:698-700`).
-- The wrong-attachment refusal arrives after submit. Suitability is an engine gate (`application-constraints.ts:2021-2046`) and the required attachment is checked at activation (`scheduler/machine-capability.ts:376-421`), but the form never shows which attachment the job needs.
-- The +10% gain has no receipt and no idempotency message: the engine applies it once per order (`infrastructure-assets.ts:1094`) but a player can repeat the form expecting another 10%.
-- Fuel is presented as the attachment's own gauge, not as the loader's tank: `loaderFuelStamp` gives every loader-family acquisition the loader capacity (`registry/machinery.ts:131-150`), so the UI cannot say "comes from the loader's 70 L tank" without a tank-source label.
-- Wet/frozen site wear is not surfaced for structures; only field warnings exist (`equipment-desk.tsx:866-899`), and the wear multipliers (`machinery.ts:205-217`) are invisible.
-- The machine-care wizard treats the blade and the loader as interchangeable "machines" (`machine-care-wizard.tsx:27-95`), losing the attachment-as-asset idea.
-- Snow clearing is not a modeled construct sub-task: the sub-tasks are grade/dig/lift/carry (`application-constraints.ts:1979`), so "Clear snow" is a fantasy the UI cannot yet back with a job.
+- **The blade is a slot chip, not a machine page.** The bay shows condition (`equipment-desk.tsx:2151-2160`) but not engine hours, service due, resale, last job or next action, all of which exist on `MachineView` (`protocol.ts:2973-3029`).
+- **No Guided construct entry.** `action-catalog.ts` has no construct definition; `start_work_order` falls through to the humanised specialist list (`action-catalog.ts:2674-2695`), so a student never sees "Grade the yard" or "Clear snow".
+- **No deal preview or receipt for the +10%.** The construct effect, the published gain and the once-per-order guard exist, but no card restates condition before → after, hours, litres or wear; the result lives only as an Inbox line with a raw tool badge (`journal-panel.tsx:409`).
+- **The switch cost is a sentence, not a number.** `ATTACH_SWITCH_HOURS = 0.5` and `SWITCH_TRAVEL_KMH = 8` (`machinery.ts:822-827`) never appear as a pill on the bay or in the Mount flow.
+- **Required attachment is invisible at booking.** A student can bind a construct order for a blade job with the bucket mounted and only discover the mismatch at dispatch, as a code (`machine-capability.ts:387-424`).
+- **No site or wear warning.** Mud wear x2.5 (`machinery.ts:202`) and the fuel estimate are absent from every construct surface.
+- **Used purchase hides what you get.** $900 buys a 58% / 2,000 h unit (`machinery.ts:700-701`), but the compare strip and the buy summary show price and delivery only (`shop-dialog.tsx:360-373`, `action-summary.ts:274-320`).
+- **The shop card omits the job and the parent.** It names no "grading / snow" use and no "fits your skid loader" relationship (`shop-dialog.tsx:245-317`).
+- **The work-orders desk leaks engine language.** Rows print `order.operation` and `order.pausedReason` verbatim (`work-orders-desk.tsx:119`, `:137-139`), so a student reads `construct` or a pause code.
+- **The AI trace files a construct job under workers.** `start_work_order` maps to the workers domain (`decision-trace.ts:57`), and no domain card shows the attachment, condition gain or fuel draw.
+- **No distinct NAV line in the bay.** Each attachment is its own machine record, but the bay never shows its resale beside the loader's, so the separation is invisible.
 
 ## Proposed UX
 
-- **Loader bay** in the Equipment desk: the skid loader card with three attachment slots (bucket, blade, forks). The mounted one is highlighted; each slot shows condition, hours and a suitability line ("Blade · grades · 2.1 m"), with a `Switch: 0.5 h · 8 km/h` pill beside the bay.
-- **Attachment detail** for the blade: condition gauge with number, engine hours, service due, "Fuel: loader tank 70 L · 5 L/h · 5 L reserve", last job and one next-action line ("Grade the yard" or "Service due in 12 h").
-- **Shop card**: width 2.1 m (widest), `Construction / grading`, `Delivers immediately`, and a three-way price control `New $1,800 / Used $900 · condition 58% / Lease $48/mo`, plus "Works with your skid loader".
-- **Construct job card**: a structure picker with condition before/after (`42% → 52%, +10%`), the required sub-task chip (`grade`), the fixed order id, hours, fuel, wear and a `Once per order` note. The refusal is inline and non-destructive: "The blade grades; this job needs the bucket for carry. Switch? (0.5 h)".
-- **Wet/frozen site warning**: "Site is wet - wear x2.5 and +Y L diesel" with `Wait`, `Work anyway` or `Repair first`, before the order binds.
-- **Completion receipt**: "Structure condition 42% → 52% (+10%, order WO-17)", "Diesel -18 L", "Blade condition -2", "Service due in 12 h"; repeating the order shows the existing receipt with no new 10%.
-- **Holdings row**: `Skid loader blade · mounted on SL-1 · condition 46% · value $1,240`, with the parent loader named and a separate NAV line, not folded into the loader.
-- **Primary flow:** notice a worn structure on the map or in the office → open the loader bay → mount the blade (see 0.5 h) → choose "Grade the yard" / the structure → read the preview → confirm → receipt → service or sell.
-- **Mode labels:** Guided Farm read `Guided Farm · Human`; a leased blade carries a `Lease $48/mo · expires day 214` chip; the cockpit replay read `AI`.
+- **Shop card**: "Skid loader blade · 2.1 m", chips `Grading`, `Snow clearing`, `Fits your skid loader`, the three prices as a compare strip, and "Delivers today". A used row reads "$900 · 58% condition · 2,000 h".
+- **Loader bay**: a header with the loader's tank gauge and `5 L reserve`, three slots with the mounted one highlighted, and a `Switch 0.5 h · 8 km/h` pill on the bay. Each slot links to its detail page.
+- **Attachment detail**: condition gauge with a text value, engine hours, service due, fuel share of the loader tank, last job, resale, and a next-action line with `Mount`, `Service`, `Repair`, `Lay up` and `Sell`.
+- **Structure job card**: structure picker with a required-attachment chip, a before → after condition bar showing `+10`, estimated hours, litres and wear, a wet-site warning at x2.5, and a "once per work order" note with the order id.
+- **Completion receipt**: the card stays open with the seal, `+10% structure condition (42% → 52%)`, hours, litres drawn, wear and `Do another job`; a repeat attempt shows the completed receipt and posts nothing.
+- **Primary flow:** notice a worn structure -> open it -> `Send loader` -> pick the blade -> preview gain, switch, fuel and wear -> confirm -> watch the order -> read the receipt -> service or sell the blade.
+- **Mode labels**: a manual construct reads `Human`; a Night-resolved order `AI-assisted`; a cockpit replay `AI`.
+- **Out of the way**: the yard/snow distinction is a filter chip on the job card, not a second panel.
 
 ## Data and server needs
 
-- Extend `MachineView` (`protocol.ts:1018-1050`) with attachment slots, current attachment, switch hours, switch km, tank source and each attachment's supported construct sub-tasks; `configure_machine` already validates and stamps the pairing (`machinery-configure.ts:37-260`).
-- Project the blade as its own asset with new/used/lease basis, condition and hours rather than folding it into the loader's parts table.
-- Add a typed construct preview from the `start_work_order` dry run (scheduler accepts `dry_run`, `registry.ts:218-230`): required attachment, sub-task, condition before/after, order id, hours, fuel, wear and site wetness. The dry run already returns the order with `effectData` (`registry-work-orders.ts:1136-1185`).
-- Surface `ATTACH_SWITCH_HOURS`, `SWITCH_TRAVEL_KMH`, `CONSTRUCT_CONDITION_GAIN_PCT`, `ATTACHMENT_CONSTRUCT_SUITABILITY` and `FUEL_TANK_RESERVE_L` from the server payload rather than hard-coding them in the client.
-- Include the loader tank level and the fuel share in the construct preview so "loader tank, not blade tank" is data-backed.
-- Keep the lien check on sale in the preview payload (`sell_machine`) so the refusal can name the lien.
-- No new route: the session context and machinery tools carry the data.
+- Return construct preview details on `start_work_order`: structure condition before/after, the capped 10-point gain, required attachment, estimated hours, fuel, wear multiplier and site trafficability.
+- Type the construct effect and its receipt on `WorkOrderView` so the job card can show status and the once-per-order result; today it carries operation, progress, machine and paused reason only (`protocol.ts:4104-4154`).
+- Return the `configure_machine` switch quote (hours and travel) in its preview details; the engine already computes `switchHours` and `switchKm` (`machinery.ts:1004-1020`).
+- Surface attachment hours, service due, fuel share and resale from `MachineView` (`protocol.ts:2973-3029`); no new fields are needed for those.
+- Publish the loader's `fuelCapacityL` and reserve beside the attachment, not only in the global fuel card.
+- Keep `DealerMachineView` as is; width, prices and lead time are already there (`protocol.ts:2895-2914`).
 
 ## Accessibility
 
-- Keyboard: the attachment picker is a radio group, the structure picker a searchable list and the price control a segmented radio, all with visible focus and Escape to close.
-- Condition and fuel are text plus gauge ("Condition 46%", "Fuel 34 L of 70 L"), never colour alone.
-- Units are explicit: m, h, L, L/h, %, $.
-- Status is icon plus word (`Mounted`, `Grounded`, `Service due`).
-- Reduced motion: the mount highlight and condition bar update instantly; no shake on snow clear.
-- The condition gauge exposes `role="meter"` with a label and value; the completion receipt is announced politely.
+- Keyboard: the structure picker, attachment picker and confirm are reachable in order; slot cards are buttons with `aria-pressed`.
+- Condition and fuel show text values beside every bar; no gauge is colour-only.
+- Units: m, h, L, %, $ attached to each number.
+- Status uses an icon plus a word (`Mounted`, `Available`, `At reserve`).
+- Reduced motion: the mount highlight and condition bar settle instantly.
+- The job receipt is a polite live region; the condition gauge carries `aria-valuetext`; at 360 px the three slots stack in one column with 44 px Mount buttons and no horizontal scroll.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows a skid loader is a machine and that attachments change what it can do.
-- **Likely misconception:** the widest attachment is best for every job, and an attachment is a free label on the loader. The blade grades only; it has its own price, condition, hours and holdings row.
-- **First success:** mount the blade with the 0.5 h switch and complete one grading job that raises a structure by 10%.
-- **Teaching order:** blade as an asset → three prices → mount and switch → grade versus snow → fuel and wear → service and sale.
-- **Safe practice:** one light grading job on a dry yard before a winter job; the preview shows the wear before the order binds.
+- **Prerequisites:** the student knows the skid loader can mount different attachments and that a wider blade is for grading and snow.
+- **Likely misconception:** the widest attachment is best for every job. The blade grades, but a structure job may still need the bucket; the job form must name the needed attachment.
+- **First success:** mount the blade, grade the yard once, and see the structure or ground result with fuel and wear lines.
+- **Teaching order:** blade as its own asset -> three prices -> mount and switch -> grading versus snow -> wear and service.
+- **Safe practice:** one light grading job on a dry yard before a winter snow job.
 
 ## Usability risks
 
-- **Taking the blade to a job that needs the bucket** - prevention: the work-order form shows the required sub-task chip and the blade's suitability line; recovery: "This job needs the bucket for carry" with a one-click switch.
-- **Expecting a second order to add another 10%** - prevention: the job card carries `Once per order` and the order id; recovery: a repeat attempt shows the completed receipt and posts nothing.
-- **Working a wet or frozen site for the extra pass** - prevention: the site warning shows the wear multiplier and extra fuel before binding; recovery: wait, repair first or accept with the visible cost.
-- **Trust risk: assuming the blade's fuel gauge is its own tank** - prevention: the detail says "Fuel from the loader's 70 L tank, 5 L reserve"; recovery: refuel the loader and re-queue.
+- **Taking the blade to a job that needs the bucket** - prevention: the work-order form shows the required attachment as a chip; recovery: the refusal names the bucket and links to the switch.
+- **Working a wet or frozen site** - prevention: the weather wear warning appears before the order binds; recovery: wait, force with the visible x2.5 wear, or repair first.
+- **Reading the blade as a separate vehicle** - prevention: the row names the loader as its base; recovery: the Holdings row and NAV line keep the parent link.
+- **Trust risk: reading the fuel estimate as settled litres** - prevention: the order card marks litres `(estimate)` and the receipt puts estimate and actual side by side; recovery: the job report replaces the estimate with actuals.
 
 ## Emotional experience and pacing
 
-- **Before:** the urge to tidy the whole farmstead, with a clear sense of which structure needs it.
-- **During:** broad, satisfying passes with a visible condition climb and a calm preview.
-- **After:** a clean yard, a stamped receipt and a worn edge that needs service.
-- **Peak and ending:** the first "+10% structure condition" receipt is the peak; the service-or-sell decision is the ending. Remove the feeling that the blade is a nameless button.
+- **Before:** the urge to tidy the whole farmstead.
+- **During:** broad, satisfying passes with visible ground change.
+- **After:** a clean yard and a worn edge that needs service.
+- **Peak and ending:** the first cleared yard is the peak; the service-or-sell choice is the ending. Remove the feeling that a pass might not have counted.
 
 ## Juice and feedback moments
 
-- **Mount confirm** (level 2): the blade drops into its bay and the other slots dim; reduced motion: instant highlight; sound: pin click, opt-in.
-- **Grading pass** (level 2): a level line settles on the structure strip; reduced motion: final line; sound: gravel, opt-in.
-- **Construct complete** (level 3, milestone): the structure bar rises one segment and the receipt stamps; reduced motion: final bar; sound: scrape-and-thud, opt-in.
-- **Wear chip** (level 1, decision surface): condition text and icon update after the job; reduced motion: same; sound: none.
+- **Snow clear** (level 3): the drift thins along the blade path and the yard brightens; reduced motion: cleared tiles appear instantly; sound: blade scrape, opt-in.
+- **Grading pass** (level 2): a level line settles on the ground strip; reduced motion: final line; sound: gravel, opt-in.
+- **Switch attachment** (level 2): the blade drops into the bay and the mount pill shows 0.5 h; reduced motion: instant swap; sound: pin click, opt-in.
+- **Wear chip** (level 1): the condition text updates after the job; reduced motion: same; sound: none.
 
 ## Open questions
 
-- Does a student understand that the widest blade is not the right attachment for a carry job?
-- Is 2.1 m felt on the map, or only read on the shop card?
-- Should grading and a future snow job share one juice budget, or is snow a separate, brighter event?
+- Should grading and snow clearing share one quiet pass or have separate juice budgets?
+- Does a student understand why the wider blade is not always the right attachment?
+- Is 2.1 m meaningful on the map, or just a number on the shop card?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] A student can buy, mount, work and sell the blade without JSON.
+- [ ] A student can buy, mount, work and sell the blade without JSON or a tool name.
 - [ ] The blade is distinct from the loader in Holdings and NAV.
-- [ ] New, used and lease prices are labelled with their differences.
-- [ ] The switch time and travel are visible.
-- [ ] A construct order changes structure condition by 10% exactly once.
-- [ ] Fuel is labelled as coming from the loader tank with the reserve respected.
-- [ ] Service, repair and lay-up settle once and show in the dossier.
+- [ ] New/used/lease prices are labelled, and used shows 58% and 2,000 h before purchase.
+- [ ] Switch time and travel are shown as 0.5 h and 8 km/h.
+- [ ] A construct order adds 10% exactly once, with an in-dialog receipt.
+- [ ] Fuel comes from the loader tank and the 5 L reserve is respected.
+- [ ] Service, repair, lay-up and sale settle once from the attachment detail.
 - [ ] Refusals are specific and non-destructive.
+- [ ] The AI cockpit can replay the blade choice, job and condition gain.
+- [ ] No raw tool name, JSON or attachment id appears on the shop card, job card or receipt.
+- [ ] Every number is bounded and unit-labelled (m, h, L, %, $).
+- [ ] At 360 px there is no horizontal overflow, slots and buttons are 44 px, and axe reports no serious/critical violations.
+- [ ] A test names the once-per-order condition gain and the reserve-fuel refusal.
 
 ## Core dependencies (out of scope)
 
-- Construction condition gain and wear math live in the engine (`infrastructure-assets.ts:110`, `machinery.ts:300-330`).
-- Snow clearing is not a construct sub-task; it needs engine work before the UI can promise it.
-- Configure-before-bind refusal is a core workflow dependency.
-- Per-attachment economics are not yet evidenced; show actuals, not promises.
-- Used-equipment condition and lease terms are catalog and engine facts.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
-  - machine identity page
-  - loader bay
-- **Still open** (this report's own Gaps):
-  - The blade has no identity in the interface: it appears as a catalog row and, at best, a line in the loader's parts table (`equipment-desk.tsx:1076-1143`), never as a titled asset with its 2.1 m width, its grade-only suitability and its own price history. - _likely addressed - verify_ (wave: "loader bay")
-  - The `construct` verb is absent from the human action catalog (`action-catalog.ts` has plant, till, weed, spray, harvest and no construct entry), so the blade's defining job is reachable only through the all-tools index or a plan tray, not from a structure or the loader bay. - _likely addressed - verify_ (wave: "loader bay")
-  - The loader bay is a fantasy: `attachmentId` is read as a raw machine field (`equipment-desk.tsx:432-442`) and there is no three-slot view, no mounted highlight and no `Switch: 0.5 h · 8 km/h` pill. - _likely addressed - verify_ (wave: "loader bay")
-  - The shop teaches none of the three acquisition paths. New, used (condition 58, `machinery.ts:691-692`) and lease are all behind one generic equipment button (`shop-dialog.tsx:124-133`); prices exist only in catalog data and in a read-only status tool's output (`registry/machinery.ts:698-700`). - still open
-  - The wrong-attachment refusal arrives after submit. Suitability is an engine gate (`application-constraints.ts:2021-2046`) and the required attachment is checked at activation (`scheduler/machine-capability.ts:376-421`), but the form never shows which attachment the job needs. - still open
-  - The +10% gain has no receipt and no idempotency message: the engine applies it once per order (`infrastructure-assets.ts:1094`) but a player can repeat the form expecting another 10%. - still open
-  - Fuel is presented as the attachment's own gauge, not as the loader's tank: `loaderFuelStamp` gives every loader-family acquisition the loader capacity (`registry/machinery.ts:131-150`), so the UI cannot say "comes from the loader's 70 L tank" without a tank-source label. - _likely addressed - verify_ (wave: "loader bay")
-  - Wet/frozen site wear is not surfaced for structures; only field warnings exist (`equipment-desk.tsx:866-899`), and the wear multipliers (`machinery.ts:205-217`) are invisible. - still open
-  - The machine-care wizard treats the blade and the loader as interchangeable "machines" (`machine-care-wizard.tsx:27-95`), losing the attachment-as-asset idea. - _likely addressed - verify_ (wave: "loader bay")
-  - Snow clearing is not a modeled construct sub-task: the sub-tasks are grade/dig/lift/carry (`application-constraints.ts:1979`), so "Clear snow" is a fantasy the UI cannot yet back with a job. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- Construction condition gain and wear math are engine-side (`infrastructure-assets.ts:110`, `machinery.ts:202`).
+- Configure-before-bind refusal is a core workflow dependency shared with the bucket and forks.
+- Per-attachment economics are not yet evidenced; the UI should show actuals, not promises.
+- How attachments enter the NAV breakdown is a scoring decision the UI cannot change.

@@ -139,13 +139,8 @@ export interface OwnerHoursStatus {
 }
 
 /**
- * Publishes the owner's day in hours against the scheduler capacity read.
- *
- * Purpose: the scheduler's `ownerHoursForState` is the one authority for hours
- * used today, the sustainable budget and the hard cap; this adds only the
- * remaining hours and the projection after binding one more order, so a
- * labour status can show them without recomputing the band. Owner:
- * labor-system; Sync: reads scheduler/capacity, never a caller figure.
+ * Publishes the owner's day in hours against the scheduler capacity read: remaining
+ * hours and the next-binding projection, never a caller figure.
  */
 export function ownerHoursStatusForState(state: FarmState): OwnerHoursStatus {
   const readout = ownerHoursForState(state);
@@ -161,13 +156,9 @@ export function ownerHoursStatusForState(state: FarmState): OwnerHoursStatus {
 }
 
 /**
- * Settles one whole operator day instead of pricing isolated phase ticks.
- * Purpose: the documented 8-hour fatigue threshold and 1.5x overtime band are
- * unreachable when a 12-hour day is split into 2-hour tick charges. Night uses
- * this single daily pass against the whole booked day; straight-time pay for
- * those hours was already accrued, so only the overtime premium is added here.
- * Owner: labor-system Night pass. Sync: `fatigueGainForHours` and
- * `OWNER_OPERATOR_BANDS` stay the published fatigue/overtime authorities.
+ * Settles one whole operator day instead of isolated phase ticks, so the 8-hour
+ * fatigue threshold and 1.5x overtime band are reachable; only the overtime premium
+ * is added, since straight-time pay was already accrued.
  */
 export function dailyLaborCycle(
   worker: WorkerState,
@@ -356,14 +347,9 @@ function rollWorkerIllness(
 }
 
 /**
- * Finance/event distress carried into the owner advance (0-100).
- *
- * Same-tick signals (cash, payroll counters, the owner seam, persistent
- * finance flags) read state directly so they cannot be missed by tick
- * ordering — the finance Night pass runs after labour, so finance-posted
- * notices of the same night are never visible here. Same-day notices are
- * only trusted for events this system posts itself earlier in its own run
- * (injury/quit/comp-claim), which are always visible.
+ * Finance/event distress carried into the owner advance (0-100): same-tick signals
+ * read state directly rather than same-night notices, which finance posts after
+ * labour.
  */
 function ownerDistress(state: FarmState, clock: FarmState['clock']): number {
   let distress = 0;
@@ -592,11 +578,9 @@ export function createLaborSystem(
         : undefined;
       const nightWorkAllowed =
         nightWorkGate === undefined || nightWorkGate.code === 'OK';
-      // Fatigue couples to real field hours: each active/paused order bound to
-      // the operator counts ~2h per phase tick (provisional). `hoursByOperator`
-      // is the whole-day view and also carries effective chore hours; pay
-      // accrual below uses the order-only map because `assign_task` already
-      // priced the chore at assignment time.
+      // Fatigue couples to real field hours: each active/paused order bound to the
+      // operator counts ~2h per phase tick (provisional). `hoursByOperator` is the
+      // whole-day view with chores; pay accrual uses the order-only map since `assign_task` priced the chore.
       const orderHoursByOperator = new Map<string, number>();
       for (const order of state.workOrders) {
         if (
@@ -817,11 +801,9 @@ export function createLaborSystem(
         );
         morale = Math.max(0, Math.min(100, morale));
 
-        // T11 injury hook: eligibility replays the day's worked hours from
-        // accrued pay (the Night snapshot settles after this roll), so
-        // heavily scheduled hands face the hazard here. The roll, the
-        // claim posting and the snapshot below all stay Night-only per
-        // 24 §2.2; the QUIT lottery underneath is untouched.
+        // T11 injury hook: eligibility replays the day's worked hours from accrued pay
+        // (the Night snapshot settles after this roll), so heavily scheduled hands face
+        // the hazard. Roll, claim posting and snapshot stay Night-only per 24 §2.2; the QUIT lottery is untouched.
         const accruedHours =
           updated.hourlyWageCents > 0
             ? Math.min(24, updated.payAccruedCents / updated.hourlyWageCents)
@@ -1021,11 +1003,9 @@ export function createLaborSystem(
             ) / 1000;
 
       const previousManagement = state.extendedSystems?.labourManagement;
-      // T11 Night snapshot (Night-only per 24 §2.2): payroll deadline aging
-      // plus the injury comp-claim hook. Wages accrue to wagesPayable above;
-      // the late penalty is quoted here and posted by finance; comp claims
-      // post here to insurance/cash as their own ledger line. The reserve
-      // bond is never touched: it funds overtime draws only.
+      // T11 Night snapshot (Night-only per 24 §2.2): payroll deadline aging plus the
+      // injury comp-claim hook. Wages accrue to wagesPayable; the late penalty is quoted
+      // here, posted by finance; comp claims post to insurance/cash. The reserve bond is never touched (overtime draws only).
       let ledger = state.ledger;
       let financeCashCents = state.finance.cashCents;
       let compClaimsCents = 0;
@@ -1123,10 +1103,8 @@ export function createLaborSystem(
         payrollOverdueDays,
       );
       // Payroll settles only through the pay_payroll tool
-      // (tools/registry/labor-payroll.ts): the Night tick ages the bill past
-      // the deadline and quotes (never posts) the compounding fine, so the
-      // T11 payroll-discipline acceptance stays reachable. Cash falls when
-      // the bill is actually paid.
+      // (tools/registry/labor-payroll.ts): the Night tick ages the bill past the
+      // deadline and quotes (never posts) the compounding fine; cash falls only when paid.
       const labourManagement =
         previousManagement === undefined
           ? undefined

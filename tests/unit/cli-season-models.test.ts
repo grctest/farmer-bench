@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expectTypeOf } from 'expect-type';
 import { runCli } from '../../src/farmbench/cli.ts';
+import { collectProviderModels } from '../../src/farmbench/providers/cli.ts';
 import { readSeasonManifest } from '../../src/farmbench/season/manifests.ts';
+import { loadSettings } from '../../src/farmbench/settings.ts';
 
 // @lat: [[unit#Unit test suite#models, season and play CLI entrypoints]]
 describe('models, season and play CLI entrypoints', () => {
@@ -59,6 +61,19 @@ describe('models, season and play CLI entrypoints', () => {
     });
   });
 
+  test('collects provider models programmatically', async () => {
+    const report = await collectProviderModels(
+      'mock',
+      loadSettings({}),
+      'mock-model',
+    );
+    expect(report.provider).toBe('mock');
+    expect(report.preflight.ok).toBe(true);
+    expect(report.models).toEqual([
+      { id: 'mock-model', contextTokens: 0, supportsTools: true },
+    ]);
+  });
+
   test('runs a scripted season and auto-writes the manifest and report', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'farmbench-season-cli-'));
     try {
@@ -77,6 +92,8 @@ describe('models, season and play CLI entrypoints', () => {
           '1',
           '--days',
           '1',
+          '--session-span',
+          '7',
           '--data-dir',
           dataDir,
           '--manifest-at',
@@ -100,6 +117,7 @@ describe('models, season and play CLI entrypoints', () => {
       });
       const stored = await readSeasonManifest(dataDir, 'cli-season');
       expect(stored.generatedAt).toBe('2026-01-01T00:00:00.000Z');
+      expect(stored.attempts[0]?.modelSettings?.sessionSpanDays).toBe(7);
       expect(await Bun.file(result.reportPath).exists()).toBe(true);
       expect(errors).toEqual([]);
     } finally {
@@ -145,6 +163,18 @@ describe('models, season and play CLI entrypoints', () => {
       ),
     ).toBe(1);
     expect(errors[1]).toContain('OPENROUTER_API_KEY');
+  });
+
+  test('rejects unpublished session spans', async () => {
+    const errors: string[] = [];
+    expect(
+      await runCli(
+        ['season', '--session-span', '3'],
+        () => {},
+        (text) => errors.push(text),
+      ),
+    ).toBe(2);
+    expect(errors[0]).toContain('--session-span');
   });
 
   test('rejects opencode seasons without a configured key', async () => {

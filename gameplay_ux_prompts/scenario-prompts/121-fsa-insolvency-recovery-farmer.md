@@ -43,6 +43,8 @@ You are the one who has to face the books. The season has gone against you, and 
 | Read the receipt | Settlement | - | Separates recovery, priority payments, discharge and ending cash |
 | Review the recap | Settlement > Recap | - | A timeline of the decisive days, in plain language |
 
+- Obligation and buyer fields are pickers with the amount and class beside the name ("Operating loan - secured - $48,000"), never typed ids; asset-sale quantities are bounded by the asset's holding, and every money display uses a $ unit with tabular figures and full cents. The settlement confirmation is a typed or held confirmation with no default value, and the recap year selector is bounded to the years this run has lived.
+
 ## Screens and panels
 
 - **Distress header (always visible):** cash, payables, secured, FSA and unsecured balances, runway in days, and a trigger status chip.
@@ -61,6 +63,8 @@ You are the one who has to face the books. The season has gone against you, and 
 - **After commitment:** a settlement receipt, the terminal banner, and the recap - each line sourced.
 - **Warnings:** a trigger condition approaching, a payment overdue, the FSA election day approaching, and the terminal state itself.
 - **Never hide:** that the settlement happens once, that nothing works afterwards, the difference between an estimate and the settled recovery, or the reason a step is unavailable.
+- **In-dialog receipt:** the terminal settlement ends on a receipt stage inside the dialog - recovery, priority payments, discharge, ending cash, and the terminal line "this run has ended" - that stays until dismissed and links to the recap, rather than closing into a toast.
+- **Deal visible before commitment:** the settlement preview shows the priority order, the estimated recovery range, which debts would be discharged and the ending-cash range, all labelled estimates, plus an explicit "this ends the run" line above the confirmation field.
 
 ## Progression and unlocks
 
@@ -92,6 +96,8 @@ You are the one who has to face the books. The season has gone against you, and 
 - Neutral language throughout - no flashing red, no shaming copy, no "you failed" framing.
 - Reduced motion removes the waterfall and count-up animation; the settled numbers remain.
 - 8th-grade copy; "secured", "unsecured", "discharge" and "liquidation priority" are explained on first use.
+- Keyboard path: Finance desk -> Distress card -> tab -> dialog -> confirmation field -> confirm, with Escape closing before the terminal step and focus returning to the card; after settlement, the terminal banner is the first thing focused on re-entry.
+- At 360 px the Priority, Recovery, Discharge and Recap tabs stay one column and the waterfall renders as a labelled list per creditor band with no horizontal overflow; the confirmation field and buttons are 44 px targets, and each tab is axe-clean (no serious/critical violations) with the trigger-status chip's accessible name matching its visible words.
 
 ## Player mental model and learnability
 
@@ -107,6 +113,8 @@ You are the one who has to face the books. The season has gone against you, and 
 - **The recovery is mistaken for cash in hand** - prevention: the receipt separates recovery, priority payments and ending cash; recovery: the waterfall shows where each dollar went.
 - **The ending feels like shame** - prevention: neutral copy and a recap that treats the outcome as a case study; recovery: "what would have changed it" is offered as learning.
 - **Trust risk: an estimated recovery is read as final** - prevention: the range is labelled as an estimate until the settlement posts; recovery: the receipt shows the settled figure beside it.
+- **A settlement step is disabled with an invisible reason** - prevention: the greyed step names the cause ("not available in this build", "election day passed") in the row itself; recovery: the FSA readout or Distress card carries the next possible action.
+- **The ending traps the player with no way out** - prevention: every dialog closes with Escape before the terminal step, and after settlement every path leads to the recap with a "start a fresh run" action; recovery: the terminal banner never blocks the recap from opening.
 
 ## Emotional experience and pacing
 
@@ -141,6 +149,11 @@ You are the one who has to face the books. The season has gone against you, and 
 - [ ] The receipt separates recovery, priority payments, discharge and ending cash.
 - [ ] The recap is plain-language, dated and non-judgemental.
 - [ ] Any settlement step with no engine tool shows an honest unavailable state.
+- [ ] No raw tool name, JSON or obligation id appears on a player surface; obligation pickers show human names with amount and class.
+- [ ] Every money figure is unit-labelled ($) with tabular figures, and the recovery range stays labelled an estimate until the settlement posts.
+- [ ] The settlement dialog shows current state (trigger checklist, priority pool) next to the choice, the deal before commitment, and ends in an in-dialog receipt.
+- [ ] The Settlement screen is reachable at 360 px with no horizontal overflow, axe-clean, and the confirmation field has no default value.
+- [ ] A test names the behaviour: a second settlement attempt is refused with a link to the receipt, and the waterfall orders secured, FSA and unsecured with amounts.
 
 ## Core dependencies (out of scope)
 

@@ -1,10 +1,7 @@
 /**
- * Applies partial-observability levels to agent-facing observations.
- *
- * The transform is deterministic, read-only and seed-addressed: the same
- * observation, level, seed and clock always produce the same result, and the
- * farm state is never included or mutated. Levels model noisy readings,
- * delayed records and missing records as separate reporting groups.
+ * Applies partial-observability levels to agent-facing observations: the
+ * transform is deterministic, read-only and seed-addressed, and farm state is
+ * never included or mutated. Levels model noisy, delayed and missing records.
  */
 import { canonicalHash } from '../core/canonical.ts';
 import type {

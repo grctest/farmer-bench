@@ -42,6 +42,7 @@ The student feels the quiet pressure of a full bin: grain is money, but every we
 | Aerate | Bin card → Aerate | hours | Temperature and moisture change |
 | Set a quality alert | Bin card → Alert | grade or moisture trigger | Inbox/Deadline alert |
 | Read quality history | Records → Storage → Quality | bin, date range | Nightly values and events |
+- **Control specificity:** the projector's horizon is a bounded stepper (1-90 days, default 30) while the price drift and storage rate are read-only assumptions the player can inspect but not type over; bin, buyer and drying target are pickers or bounded numbers with units (°C, %, bu), never free-text ids.
 
 ## Screens and panels
 
@@ -59,6 +60,8 @@ The student feels the quiet pressure of a full bin: grain is money, but every we
 - Before drying: the cost and the expected recovery, with a break-even line.
 - After: the ticket shows the grade applied and the difference from the original grade.
 - A hot or wet bin raises a red-flag card with a clock and emergency actions.
+- The deal is visible before commitment: Sell and Dry show the regraded value, the cost and the net - the same grade the ticket will apply - and the hold projection is stamped "estimate" in the same block, not in a footnote.
+- The Sell, Dry and Aerate dialogs end in a receipt (grade before → after, value change, cost) that matches the nightly journal line it will produce, with "Do another bin"; nothing settles silently into the journal.
 
 ## Progression and unlocks
 
@@ -88,6 +91,8 @@ The student feels the quiet pressure of a full bin: grain is money, but every we
 - Moisture and temperature always show units and time stamps.
 - Keyboard: bin list → bin detail → action → confirm.
 - Reduced motion disables chart animation.
+- At 360 px the quality chart reflows to its text summary and data table with no horizontal overflow, and action buttons are 44 px; axe reports no serious/critical violations with the bin detail and sell dialog open.
+- The chart's accessible name carries the same words as the visible grade change ("Grade 2 to Grade 3 on day 46"), and the projection band is announced as an estimate.
 
 ## Player mental model and learnability
 
@@ -102,6 +107,8 @@ The student feels the quiet pressure of a full bin: grain is money, but every we
 - **Selling on the harvest grade** - prevention: the sale preview uses the regraded value; recovery: the ticket shows the grade applied and the difference from the original.
 - **Ignoring a heating bin** - prevention: a hot or wet bin raises a red-flag card with a clock; recovery: aerate, dry or sell now side by side with costs.
 - **Trusting the hold projection as a promise** - prevention: the projector labels price drift and quality loss as estimates with assumptions; recovery: the nightly journal shows what actually happened.
+- **A night with no posted change read as zero loss** - prevention: the journal distinguishes "no change posted" from "$0"; recovery: the quality history shows the last measured value with its date.
+- **A disabled Sell with an invisible reason** - prevention: when the lot is under a contract band or the buyer is closed, the button states the reason; recovery: the dialog offers the alternate channel or the hold option.
 
 ## Emotional experience and pacing
 
@@ -133,6 +140,11 @@ The student feels the quiet pressure of a full bin: grain is money, but every we
 - [ ] Drying shows cost and expected grade recovery before commitment.
 - [ ] The settlement uses the regraded value, and the ticket shows it.
 - [ ] The same seed produces the same nightly quality path and the same settlement.
+- [ ] Every bin number is unit-labelled (°C, %, bu, $) and stamped with the day it was measured; a missing measurement reads "not tested".
+- [ ] The sell-or-hold projector labels price drift and quality loss as estimates with their assumptions, and the sale receipt shows the regraded value it applied.
+- [ ] A night with no change reads "no change posted", never −$0, and a bin that was never sampled shows no grade.
+- [ ] At 360 px the chart reflows to the text summary and table with no horizontal overflow, actions are 44 px, and axe is clean with the bin detail open.
+- [ ] A test names that settlement uses the regraded value, not the harvest grade.
 
 ## Core dependencies (out of scope)
 

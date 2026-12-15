@@ -790,14 +790,9 @@ export interface MachineFireRecoveryQuote {
   readonly totalCents: number;
 }
 
-/**
- * Quotes paid recovery for a fire-damaged machine: the flat cleanup charge
- * plus the dealer repair quote for healing the severity-band loss. Purpose:
- * gives agents and the repair tool one priced recovery figure instead of a
- * caller-supplied economics value. Owner: emergency response. Sync: the
- * repair leg prices from the machine's current resale basis, matching the
- * `repair_machine` cash charge.
- */
+/** Quotes paid recovery for a fire-damaged machine: the flat cleanup charge
+ * plus the dealer repair quote for the severity-band loss, priced from the
+ * machine's current resale basis to match the `repair_machine` cash charge. */
 export function machineFireRecoveryQuoteCents(
   machine: MachineState,
   severity: 'low' | 'medium' | 'high',

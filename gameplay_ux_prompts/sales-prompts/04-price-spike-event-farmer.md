@@ -41,6 +41,10 @@ The student feels the rush of a market moment: the board jumps, the phone starts
 | Compare with pre-spike | Event card → Chart | none | Pre-spike close, current close, band |
 | Read event history | Records → Markets → Events | filter | Past spikes, magnitudes, durations, outcomes |
 
+- **Sell into the spike:** quantity is a bounded number (0 < quantity ≤ lot, step by lot unit) with a percent shortcut, defaulted to half the lot, and the spike-adjusted net updates beside it.
+- **Limit order during the event:** target is a bounded price unit-labelled `$/bu`, defaulted to the current bumped close, with a stepper and "above/below the spike close" shown in words; expiry defaults to the typical end of the window and can be shortened.
+- **Hold:** a toggle with a one-line consequence ("You keep the full reversion risk; the card stays marked holding"), never a silent default.
+
 ## Screens and panels
 
 - **Event card.** A headline, a magnitude chip ("+9%"), a stage ladder (watch → warning → active → resolved), a duration bar with "day 2 of typically 3–6", and the affected lots with their spike-adjusted value.
@@ -56,6 +60,8 @@ The student feels the rush of a market moment: the board jumps, the phone starts
 - After the sale: the ticket separates the spike from the base price, so the player sees exactly what the event paid.
 - If the player sells after the spike, the journal says "The spike ended on day 5; you sold on day 7 at the reverted close" with no scolding.
 - The event resolution posts an Inbox line with the final magnitude and the player's outcome.
+- In-dialog receipt after acting: quantity, base price, spike line, fees and net, plus the stage of the event at the moment of sale ("sold on day 3 of 3-6"), with `Do another` disabled once the window closes.
+- Deal before commitment: the sell dialog shows base + spike = price, fees, net and the "if the spike ends first" net together - the caution is a number line in the deal block, not a separate warning hidden below it.
 
 ## Progression and unlocks
 
@@ -85,6 +91,8 @@ The student feels the rush of a market moment: the board jumps, the phone starts
 - Magnitude and direction are always text ("+9%", "up"), not color alone.
 - Screen readers announce the event once when it becomes active and once when it resolves.
 - The sell dialog's warning is part of the normal reading order, not a hidden tooltip.
+- Keyboard path: Alerts tab event card → chart → sell dialog → Review → receipt, with Escape closing the dialog and focus returning to the event card; the stage ladder is a text list, readable in order.
+- At 360 px the event card, duration bar and affected-lot list stack with no horizontal overflow, the sell steppers keep 44 px targets, and axe is clean for serious/critical; the magnitude chip's accessible name says "up 9 percent", not just the colour.
 
 ## Player mental model and learnability
 
@@ -99,6 +107,8 @@ The student feels the rush of a market moment: the board jumps, the phone starts
 - **Chasing the spike top** - prevention: the duration bar says "day 2 of typically 3-6" and the warning carries a number; recovery: the history shows the realized sale versus the post-event close.
 - **Confusing the spike with a permanent price change** - prevention: the event card shows the pre-spike close beside the current one; recovery: the resolved event posts the final magnitude and the player's outcome.
 - **Missing the window entirely** - prevention: a badge on the board and in Alerts; recovery: the history entry shows the missed delta and what a limit order would have done.
+- **An unholdable lot disabled without a reason** - prevention: a lot that is already in transit or committed stays in the list with the reason written under it ("in transit to elevator, arrives day 4") and the hold option preselected; recovery: the dialog links to the Orders panel for that lot.
+- **The bumped close treated as the new normal** - prevention: the event card prints pre-spike and current close together with the "typically 3-6 days" line; recovery: the resolution Inbox line shows the reverted close next to what the player got.
 
 ## Emotional experience and pacing
 
@@ -129,6 +139,11 @@ The student feels the rush of a market moment: the board jumps, the phone starts
 - [ ] The UI never claims a spike price is guaranteed to last.
 - [ ] The event appears and resolves without relying on color or motion.
 - [ ] The same seed produces the same event and the same bumped close.
+- [ ] No raw tool name, JSON or event id appears on the event card or sell dialog; the event reads by commodity and magnitude.
+- [ ] The sell dialog shows the base price, the spike line, the net and the reversion caution together before commitment.
+- [ ] Quantity and limit price are bounded and unit-labelled, and a lot that cannot be sold is disabled with its reason on the face.
+- [ ] A sale during a spike ends in an in-dialog receipt that separates the spike from the base price and records the event stage.
+- [ ] At 360 px the event card and dialog have no horizontal overflow and axe is clean for serious/critical.
 
 ## Core dependencies (out of scope)
 

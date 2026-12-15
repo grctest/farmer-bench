@@ -30,11 +30,6 @@ export const MAX_SOW_HEAD = 8;
  */
 /**
  * Published water-intervention economics (cents).
- *
- * Purpose: state-derived prices for water treatment, thawing and system repair
- * so a tool caller cannot zero or invert the posted cost. Owner: this
- * dependency-free constants module; Sync: treatment scale uses herd head, and
- * the legacy 1,200c treatment / 1,800c-per-hour thaw defaults stay reachable.
  */
 export const WATER_TREATMENT_CENTS_PER_HEAD = 12;
 export const WATER_TREATMENT_MIN_CENTS = 1_200;

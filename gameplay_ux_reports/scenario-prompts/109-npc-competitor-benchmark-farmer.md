@@ -4,156 +4,142 @@
 
 ## Verdict
 
-Partially supported - the Neighbours desk already publishes an unofficial neighbour NAV table, a shared-capacity panel and tight-week tips, and contractor booking shows remaining capacity, but there is no arena view of scripted competitors, no relative-rank card, no contention chip or route-around, and the engine's `get_competitors` payload never reaches the dashboard.
+Partially supported - the Neighbours desk already publishes an unofficial NAV table, pooled elevator capacity with NPC owner shares and tight-week prose, but nothing says the competitors are scripted, there is no rank, no contention on a booking form and no route-around, and the arena summary `get_competitors` already computes never reaches a Guided surface.
 
 ## What the prompt asks for
 
-- A Neighbour board that shows every scripted competitor with its published NAV, standing and booked elevator/contractor units.
+- A Neighbour board on the farmstead map: every scripted competitor with published NAV, standing and booked elevator units and contractor hours.
 - A shared-capacity strip: elevator slots used and free per day, contractor hours booked and free per week, with your share highlighted.
-- A rank card that says "You are 4 of 6 this season - relative rank, not an official score", with its basis and date.
-- A contention chip on booking forms: how many slots NPC farms hold and when the next one frees.
-- A route-around drawer listing another outlet, day or contractor with cost and wait for each.
-- A compare view that puts your NAV beside each competitor's on the same basis, with differences as text.
-- Competitor cards labelled "scripted", exposing only published figures - no hidden farm state.
-- Contention warnings on elevator and contractor forms, and journal lines when a slot is taken or a booking queues.
-- Manual: market, contractor and finance tool groups with outlet and competitor pickers instead of free-text ids.
+- A rank card reading "You are 4 of 6 this season - relative rank, not an official score", with its basis and date.
+- A contention chip on elevator and contractor forms: how many slots NPC farms hold and when the next one opens.
+- A route-around drawer listing another outlet, day or contractor, each with cost and wait.
+- Competitor cards labelled "scripted" that show published figures only - no hidden farm state.
+- A compare view of your NAV beside each competitor on the same basis, with the differences as text.
+- Before/after booking feedback, warnings for last slot / fully booked / rank moved, a journal line when a slot is taken, and a plain code plus next action on every refusal.
+- A fresh arena next season, with no competitor leaking into the official leaderboard or the fairness evidence.
+- An empty state that says the arena starts when the season opens with shared capacity.
+- Manual: market, contractor and finance groups with outlet and competitor pickers instead of free-text ids.
 - AI cockpit: an arena view of competitor bookings, the rank calculation and every rejected booking with its code.
-- A fresh arena next season, with no competitor leaking into the official leaderboard.
-- Accessibility: arena as a real table with a text summary, no color-only rank, units everywhere, a text equivalent for the shared strip, reduced-motion count-up removal, 8th-grade copy with arena terms explained.
+- Accessibility: a real table with a text summary, no colour-only rank, units and tabular figures everywhere, a text equivalent for the shared strip, reduced-motion removal of the rank count-up, 8th-grade copy.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| See competitors with NAV, standing, booked units | partial | no | partial | `neighbours-desk.tsx:398-477` renders NAV, standing, band per neighbour record; `competitor-plan.ts:50-69` reads only record fields |
-| "Scripted competitor" label, no private state | no | no | no | `competitor-plan.ts:40-47` has no scripted flag; only the NAV note at `competitor-plan.ts:71-72` |
-| Relative rank card ("4 of 6") | no | no | no | `relativeNav` computes delta and ratio only (`competitor-plan.ts:87-116`); no rank appears anywhere |
-| Shared-capacity strip with your share | partial | partial | partial | `capacityDrawers` (`competitor-plan.ts:145-176`) -> `neighbours-desk.tsx:479-555`; no "your share" column |
-| Contention chip on booking forms | no | no | no | `contractor-booking-wizard.tsx:220-227` shows `remainingCapacityPct` only; no NPC attribution |
-| NPC contractor capacity rendered | no | no | no | `npcContractorCapacityPct` is typed at `protocol.ts:923` and projected at `observation.ts:603-604` but never read by a component |
-| Elevator queue with slot holders | partial | partial | partial | `market-depth.tsx:337-354` shows queue days and booked/capacity units, no owner |
-| Route-around drawer | no | no | no | No component; tight-week tips at `neighbours-desk.tsx:595-613` only say "Book early or try another outlet" |
-| Compare NAV on the same basis | partial | no | partial | Standings table `neighbours-desk.tsx:437-467`; your NAV comes from `view-model.ts:261-263` |
-| Arena empty state | partial | no | no | "No neighbours in this run." `neighbours-desk.tsx:402-404` |
-| Journal line when a slot is taken | no | no | no | `appendJournal` exists (`language.ts:132-153`) but no competitor branch calls it |
-| Warnings: last slot, contractor full, rank moved | no | no | no | No competitor branch in `suggestions.ts:97-341` or `hints.ts:3-32` |
-| Arena explainer / glossary terms | no | no | no | `glossary.ts` has Elevator and NAV but no arena, scripted competitor or relative rank |
-| Rejected booking with its code | partial | partial | partial | `outcome-banner.tsx` classifies codes generically; no arena list of rejections |
-| Arena read from `get_competitors` | no | partial | no | Tool exists (`advanced-systems.ts:2756-2915`) but is an unmapped specialist row (`action-catalog.ts:1250-1264`) |
+| Competitor list with NAV, standing, band | partial | partial | no | `competitorRows` reads neighbour/competitor records (`competitor-plan.ts:55-74`); the table renders in `neighbours-desk.tsx:406-485` |
+| "Scripted competitor" label | no | no | no | No `scripted` string in `src/_astro/src/components/game` or `src/_astro/src/game`; `CompetitorRow` carries no provenance (`competitor-plan.ts:45-52`) |
+| Relative rank ordinal | no | no | no | `relativeNav` returns only `deltaCents` and `ratio` (`competitor-plan.ts:92-121`); the table shows "vs my NAV" (`neighbours-desk.tsx:466-471`) |
+| Unofficial versus official separation | partial | no | no | "Relative NAV is context only, never part of the official score" (`neighbours-desk.tsx:406-409`) and `UNOFFICIAL_NAV_NOTE` (`competitor-plan.ts:76-77`); no basis or date |
+| Shared capacity with your share | partial | no | no | Drawer tables (`neighbours-desk.tsx:487-634`) from `capacityDrawers` (`competitor-plan.ts:154-199`); "Your share" column at `:520-522` and `:555-561` |
+| NPC owner attribution | partial | no | no | Declared shares table (`neighbours-desk.tsx:581-618`) with `ownerCapacityAttribution` note (`competitor-plan.ts:249-269`) |
+| Contention chip on booking forms | no | no | no | The contractor wizard shows only `remainingCapacityPct` (`contractor-booking-wizard.tsx:44-130`); elevator capacity appears only in `market-depth.tsx:398-444` |
+| Route-around alternatives | no | no | no | Tight-week tips end in prose, "Book early or try another outlet." (`neighbours-desk.tsx:677-699`) |
+| Compare NAV on one basis | partial | no | no | Records' `navCents` beside `context.finance.navCents` (`neighbours-desk.tsx:269`, `:462-471`); the basis is never stated |
+| Arena empty state | partial | no | no | "No neighbours in this run." (`neighbours-desk.tsx:410-412`); no season or shared-capacity explanation |
+| Elevator queue and slot holder | partial | partial | no | Queue days and slots with rotation holder (`market-depth.tsx:398-444`); owner breakdown in `ElevatorView` (`protocol.ts:1181-1199`) |
+| Journal / refusal with holder and next step | partial | partial | partial | Generic slot-full sentence (`language.ts:218`); outcome codes classified in `outcome-banner.tsx`; no holder or next opening |
+| Arena read action in Guided | no | partial | no | `get_competitors` is registered (`advanced-systems.ts:2835-2870`) but has no card in `action-catalog.ts` |
+| AI cockpit arena view | no | no | no | The AI screen has only a job list and log (`src/_astro/src/components/ai/job-list.tsx`, `log-panel.tsx`) |
 
-Legend: yes = a dedicated, complete surface exists; partial = the capability exists but only through generic forms, records or a fragment; no = nothing in the dashboard.
+Legend: yes = a dedicated, complete surface exists; partial = the capability exists but only through generic records, forms or a fragment; no = nothing in the dashboard.
 
 ## Gaps
 
-- `DeskViews` has no competitor slice (`protocol.ts:931-962`), so the arena is invisible to every desk even though `get_competitors` returns competitors, `sharedCapacity`, `sharedMarketClearing`, `relativeNavRows` and per-service `contractorCapacity` (`advanced-systems.ts:2827-2915`).
-- No rank card: relative NAV rows carry `deltaCents` and `ratio` (`competitor-plan.ts:110-114`) but no ordinal, no "of N", no basis date.
-- No "scripted" badge or explainer: `CompetitorRow` carries kind, label, NAV, standing and band only (`competitor-plan.ts:40-47`), and `neighbours-desk.tsx:437-467` repeats them without provenance.
-- No contention chip: the contractor wizard lists week capacity (`contractor-booking-wizard.tsx:197-236`) but never names who holds the rest, and the delivery form (`action-catalog.ts:466-480`) has no arena context at all.
-- No route-around: tight-week tips (`neighbours-desk.tsx:595-613`) are prose; there is no outlet/day/contractor alternative list with cost and wait.
-- The elevator queue (`market-depth.tsx:337-354`) and delivery queue (`settlement-desk.tsx:362-400`) show booked units and status but no holder, so a taken slot cannot be attributed.
-- No competitor cards on the farmstead map; `farm-board.tsx:157-181` draws fields only.
-- No arena warnings or suggestion cards; `suggestions.ts` has no competitor branch and `hints.ts` has no competitor hint.
-- Arena empty-state copy does not explain that the arena starts with the season and shares capacity.
-- `npcContractorCapacityPct` is dead data in the UI (`protocol.ts:923`, `observation.ts:603-604`).
+- No competitor desk slice: `DeskViews` has no arena view, so `neighbours-desk.tsx:240-298` rebuilds everything from generic `EntityRecordView`s and drops the rank, market clearing and contractor-source fields that `get_competitors` returns (`advanced-systems.ts:2835-2870`).
+- No rank: nothing computes an ordinal, a field size or an as-of day, so the rank card cannot exist; the standings table is just record order.
+- No scripted provenance: the arena is scripted (`competitor-arena.ts:1-7`) but every row reads like an ordinary neighbour.
+- No contention on forms: `npcContractorCapacityPct` is projected (`observe-views.ts:5834`) and read by no component; the delivery and contractor wizards never see slot holders.
+- No route-around: a tight row cannot prefill another outlet, day or contractor.
+- No compare view: `competitorRows` keeps only NAV, standing and band, so the comparison cannot show what is inside each figure or say "same basis".
+- The broker gap is disclosed (`competitor-plan.ts:280-293`) but only as a footnote, not beside a disabled control.
+- No arena suggestion card; `buildSuggestions` (`suggestions.ts:100`) handles alerts, deadlines, weather and generic events only.
+- The empty state teaches nothing about the season or the shared capacity.
 
 ## Proposed UX
 
-- **Neighbour board** (`neighbours-desk.tsx`): promote the standings panel into an "Arena" card with a one-line text summary ("6 farms, you are 4th by NAV; 2 share your elevator"), then the table.
-- **Competitor card** per row: farm name, a `Scripted` outline badge, published NAV, standing band, booked elevator units and contractor hours, and an "Inspect" toggle that reveals only published figures.
-- **Shared-capacity strip** above the bookings: two compact rows - `Elevator: 3 of 4 slots used today · you hold 1` and `Contractor: 22 of 30 hours this week · you hold 6` - each with a static bar and the numbers as text.
-- **Rank card**: `You are 4 of 6 this season` as the headline, `Relative rank - not an official score` as a persistent subline, plus `Basis: published NAV, day 84` and a link to the compare view.
-- **Contention chip** inside the delivery and contractor forms: `2 of 4 slots held by NPC farms; next free tomorrow 07:00`, with an "Alternatives" button that opens the drawer.
-- **Route-around drawer**: three rows - another outlet, another day, another contractor - each with wait, cost and a "Use this" verb that prefills the form.
-- **Compare view**: your NAV as the first row, competitors sorted by NAV, each difference written as `+$12,400` / `-$3,050` and a short sentence, never a bare red/green.
-- **Arena explainer** (one collapsible): what scripted competitors are, that they cannot see your farm, and that relative rank is not the official score.
-- **Empty state**: `No competitors this season. The arena starts when the season opens with shared elevator and contractor capacity.`
-- Primary flow: Neighbours -> Arena -> read rank -> open a delivery booking -> see the contention chip -> Alternatives -> pick tomorrow at another outlet -> preview -> confirm -> the queue row now names your slot and the rank card updates.
+- **Arena header card** at the top of the Neighbours desk, above Counterparties: one sentence ("6 scripted farms this season; you are 4th by published NAV; elevator 3 of 4 slots used today"), a `Scripted competitors` badge and a glossary link. Keep the rest of the desk below it.
+- **Competitor card** replaces the raw standings row: farm name, `Scripted` outline badge, published NAV, standing as word plus number, booked elevator units, contractor hours, and an `Inspect` disclosure that repeats published fields only.
+- **Rank card** beside your NAV: "You are 4 of 6 this season - relative rank, not an official score. Basis: published NAV on day 128." with a `Why not my score?` link into the compare view. A sentence, not a chart.
+- **Shared-capacity strip**: two compact rows ("Elevator today 3/4 slots - you 1"; "Contractor W32 22/30 h - you 6") with free units and your share as text; selecting a row filters the drawer below.
+- **Contention chip** in the delivery and contractor forms: "2 of 4 slots held by NPC farms; next free tomorrow 07:00" plus `See alternatives`. It reads the same totals as the booking gate and refreshes before Confirm.
+- **Route-around drawer**: rows for another outlet/day (wait, fee), another contractor week (rate, crew-days) and your own machine (operator hours). Each row prefills the form; none auto-books.
+- **Compare view** opened from the rank card: one line per farm with your NAV, theirs, the difference as text, a `same basis` note and the date. No combined score.
+- **Booking receipt** keeps the slot or queue position, who holds the rest, and the rank line marked `relative, unofficial`.
+- **Empty state**: "No competitors this season. The arena opens with the season and shares the elevator and contractor capacity."
+- **Progressive disclosure**: board first, capacity drawer second, compare third - never one open panel per competitor.
+- Keep the basis panel and tight-week tips, but make each tight row the entry point to the route-around drawer.
 
 ## Data and server needs
 
-- A typed `CompetitorDeskView` in `protocol.ts` beside `ContractorDeskView` (`protocol.ts:912-924`): `competitors[] {id, name, navCents, standing, band, elevatorUnits, contractorHours, scripted: true}`, `sharedCapacity {elevator: {capacity, booked, mine}, contractor: {capacity, booked, mine}}`, `relativeRank {position, of, basisDay, official: false}`, `farmNavCents`.
-- Reuse the `get_competitors` projection (`advanced-systems.ts:2827-2915`) rather than recomputing; keep `publicCompetitorRows` redaction so hidden NAV and sale prices never cross the wire.
-- Map `get_competitors` into `action-catalog.ts` DEFINITIONS as a read action so Guided and Manual both reach it without the tool index.
-- Render `npcContractorCapacityPct` (`protocol.ts:923`) in `contractor-desk.tsx` and pass it into `contractor-booking-wizard.tsx` for the contention chip.
-- Elevator slot holder attribution from the engine's slot records; if the engine does not publish it, the chip must say `holder not published` rather than guess.
-- Journal/inbox entries on queued bookings and rank changes, written with `appendJournal` (`language.ts:132-153`) or server-side inbox.
-- Add arena, relative rank and scripted competitor to `glossary.ts`.
+- A `competitors` desk slice in `TurnContext`: rows (`id`, `name`, `navCents`, `standing`, `bookedElevatorUnits`, `contractorCapacityPct`), `myRank`, `fieldSize`, `basisDay`, `sharedMarketId`, `contractorSource`.
+- Expose `competitorArenaSummary` (`competitor-arena.ts:200-264`) through the elevator slice instead of re-deriving it in the client, and expose the rank `get_competitors` already computes.
+- Add `npcContractorCapacityPct` and the per-service `remainingCapacityPct` to the contractor desk rows so the chip and the gate share one number (`observe-views.ts:5834`).
+- Publish a `basis` object beside competitor NAV (what is included, as-of day) so the compare view can honestly say "same basis".
+- Keep relative rank out of the official report payload (`season/reports.ts:115`) and add a parity test that it never enters the official board.
+- If NPC capacity contention is published but not applied, publish `advisory: true` so the chip says "advisory" rather than implying a wait.
 
 ## Accessibility
 
-- The arena is a real `<table>` with a `<caption>` and a text summary above it, like `neighbours-desk.tsx:407-410`.
-- Rank is a number and a sentence; the band is a word, not a red/green dot (`neighbours-desk.tsx:447-451` already shows words).
-- Every figure carries a unit - bu, hours, $, slots - and uses `tabular-nums`.
-- The shared-capacity strip has a text equivalent line, and its bars are `aria-hidden` decoration.
-- Reduced motion: the rank count-up is removed and the final number appears immediately (`juice.ts:8-21`).
-- Keyboard: board rows are buttons, the drawer traps focus, Escape returns focus to the chip.
-- 8th-grade copy; "arena", "scripted competitor" and "relative rank" are defined on first use.
+- The standings and capacity tables already have captions and `th scope` (`neighbours-desk.tsx:414-443`, `:499-533`); keep them and add a one-line text summary above ("3 neighbours; you are 4th; elevator 3 of 4 used").
+- Rank is a number and a sentence, never a red/green dot; the existing standing tone (`counterparty-panel.tsx:90-96`) must not be the only carrier of rank.
+- Units and tabular figures everywhere - bushels, hours, dollars - and "not published" instead of a bare dash where a value is absent.
+- The shared strip needs a text equivalent and cannot depend on the highlighted "your share" column.
+- Reduced motion turns the rank step and NAV bar shift into final values; `prefers-reduced-motion` is already honoured in `global.css:193`.
+- At 360 px, stack competitor cards, turn the capacity table into one labelled row per record, and keep `Book`, `Alternatives` and `Compare` at 44 px.
+- Axe: button names match visible labels, and the scripted badge is text rather than colour.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** a queue is first come, first served, and neighbours also use the elevator and the contractor.
-- **Likely misconception:** that competitors are other live players who can see your farm, and that relative rank is your score. The `Scripted` badge, the "cannot see your farm" explainer and the rank subline correct both.
-- **First success:** booking around a taken slot and still delivering on time, with the queue row showing your slot.
-- **Teaching order:** delivery alone, then a competitor appears, then contention, then route-around, then the rank comparison.
-- **Safe practice:** practice mode with a two-farm arena; a queued booking can be cancelled before the slot runs, and the cancel is shown in the journal.
+- **Prerequisites:** a queue is first come, first served; neighbours also use the elevator; NAV is not cash.
+- **Likely misconception:** that competitors are other live players, or that relative rank is the score. The `Scripted` label, the "no private data" line and the rank basis correct both.
+- **First success:** noticing a taken slot, opening alternatives and still delivering on time.
+- **Teaching order:** deliver alone, then a competitor appears, then contention, then route-around, then rank, then compare.
+- **Safe practice:** practice mode with a two-farm arena; a queued booking can be cancelled before its slot runs.
 
 ## Usability risks
 
-- **A taken slot reads as a bug** - prevention: the chip names the holder and the next opening; recovery: route-around is one click from the chip.
-- **Relative rank is mistaken for the official score** - prevention: the rank card says "unofficial" in words and shows the basis; recovery: the compare view explains the difference and links the official board.
-- **Competitors are assumed to be live players** - prevention: the `Scripted` badge and no private data on their cards; recovery: the arena explainer.
-- **Trust risk: published contention may not match what the booking gate enforces** - prevention: the chip renders the gate's own numbers from `get_competitors`, not a UI estimate; recovery: a queued booking states the reason it did not run, with the code.
+- **A taken slot reads as a bug** - prevention: the chip names the holder and the next opening; recovery: `See alternatives` prefills another booking.
+- **Relative rank is read as the official score** - prevention: the card says "relative, unofficial" and shows the basis; recovery: the compare view explains the difference.
+- **Competitors are assumed to be live players** - prevention: the `Scripted` badge and published-only fields; recovery: the arena explainer.
+- **Trust risk: the chip and the booking gate disagree** - prevention: both read the same elevator and contractor totals, and the form refreshes before Confirm; recovery: a refusal names the holder and keeps the entered load.
+- **A booked contractor week looks selectable** - prevention: disabled weeks read "fully booked - next free W32"; recovery: the route-around names your own machine and operator hours.
 
 ## Emotional experience and pacing
 
-- **Before:** curiosity about the neighbours and a mild competitive itch.
-- **During:** competitive attention as slots fill, the chip explains each hold, and the rank moves.
+- **Before:** curiosity about the neighbours, with a little competitive itch.
+- **During:** attention as slots fill and the rank moves; calm forms with one loud moment at most.
 - **After:** satisfaction when a route-around works; humility when a competitor is ahead.
-- **Peak and ending:** the peak is passing a competitor's NAV late in the season (level 3, once); the ending is the comparison view, friendly and never humiliating. Remove unfairness by making every hold legible.
+- **Peak and ending:** the peak is passing a competitor's NAV late in the season (level 2, numbers settle once); the ending is the compare view, friendly rather than humiliating. Remove unfairness by making every contention legible.
 
 ## Juice and feedback moments
 
-- **Slot taken** (level 1): the contention chip appears with the holder and next opening; reduced motion: static chip; sound: none.
+- **Slot taken** (level 1): the chip appears with holder and next opening; reduced motion: static chip; sound: none.
 - **Rank moves** (level 2): the rank number steps once and the compare bar shifts; reduced motion: final numbers; sound: one soft tick, opt-in.
-- **Season comparison** (level 3): each competitor's NAV settles beside yours, then your line; reduced motion: final table; sound: a quiet crowd murmur, opt-in.
+- **Season comparison** (level 3): each competitor's NAV settles beside yours, then your line; reduced motion: final table; sound: a quiet murmur, opt-in.
 
 ## Open questions
 
-- How much of a competitor's numbers should be public before comparison becomes copying?
-- Should rank be shown from day one, or only after the first delivery?
-- Is contractor contention a good lesson if the engine only publishes it without applying it?
+- How much of a competitor's book should be public before comparison becomes copying?
+- Should rank appear from day one, or only after the first delivery?
+- Is contractor contention a good lesson if the engine publishes it without applying it?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
+- [ ] A student can read the arena and book around a taken slot without JSON or a tool name.
+- [ ] Every booking has a preview (slots left, holders, wait, cost, alternatives) and a confirmation.
+- [ ] The booking result stays in the dialog and in the journal with the holder and the next opening.
 - [ ] Competitors are labelled scripted and expose no private farm state.
-- [ ] Relative rank is labelled unofficial and is absent from the official board.
-- [ ] A contended slot names its holder (or says "holder not published") and offers a documented alternative.
-- [ ] The shared-capacity strip shows your share and a text equivalent.
+- [ ] Relative rank is labelled unofficial, shows its basis, and never enters the official board (test).
+- [ ] A contended slot shows who holds it and one documented alternative.
 - [ ] Arena state is deterministic under replay and resets for a new season.
+- [ ] If contractor contention is published but not applied, the UI says "advisory".
+- [ ] No competitor id or raw record kind appears on the board; competitors read as farm names.
+- [ ] Every number is bounded and unit-labelled (bushels, hours, dollars) with tabular figures.
+- [ ] 360 px has no horizontal overflow and axe is clean.
 
 ## Core dependencies (out of scope)
 
-- Competitor definitions, opening economics and arena advancement are engine authority; the UI displays the published arena state.
-- Elevator and contractor capacity rules are engine and catalog authority; the UI shows the same totals the booking gate uses.
+- Competitor definitions, opening economics and arena advancement are engine authority (`competitor-arena.ts:266-320`); the UI displays the published state.
+- Elevator and contractor capacity are engine and catalog rules; the UI must show the same totals the booking gate uses.
 - Relative NAV and the official score are separate scoring outputs; the UI never merges them.
-- Whether NPC capacity contention actually binds is an engine behavior; the UI reports what the engine does and marks the rest advisory.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
-- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; ~75 code sentences.
-- **Still open:**
-  - `DeskViews` has no competitor slice (`protocol.ts:931-962`), so the arena is invisible to every desk even though `get_competitors` returns competitors, `sharedCapacity`, `sharedMarketClearing`, `relativeNavRows` and per-service `contractorCapacity` (`advanced-systems.ts:2827-2915`).
-  - No rank card: relative NAV rows carry `deltaCents` and `ratio` (`competitor-plan.ts:110-114`) but no ordinal, no "of N", no basis date.
-  - No "scripted" badge or explainer: `CompetitorRow` carries kind, label, NAV, standing and band only (`competitor-plan.ts:40-47`), and `neighbours-desk.tsx:437-467` repeats them without provenance.
-  - No contention chip: the contractor wizard lists week capacity (`contractor-booking-wizard.tsx:197-236`) but never names who holds the rest, and the delivery form (`action-catalog.ts:466-480`) has no arena context at all.
-  - No route-around: tight-week tips (`neighbours-desk.tsx:595-613`) are prose; there is no outlet/day/contractor alternative list with cost and wait.
-  - The elevator queue (`market-depth.tsx:337-354`) and delivery queue (`settlement-desk.tsx:362-400`) show booked units and status but no holder, so a taken slot cannot be attributed.
-  - No competitor cards on the farmstead map; `farm-board.tsx:157-181` draws fields only.
-  - No arena warnings or suggestion cards; `suggestions.ts` has no competitor branch and `hints.ts` has no competitor hint.
-  - Arena empty-state copy does not explain that the arena starts with the season and shares capacity. - likely addressed - verify
-  - `npcContractorCapacityPct` is dead data in the UI (`protocol.ts:923`, `observation.ts:603-604`).
-- **Verification:** wave audit only; this doc was not re-checked against source in this pass.
+- Whether NPC capacity contention actually binds is an engine behaviour; the UI reports what happens and labels "advisory" where it does not.

@@ -1,6 +1,13 @@
 import type { TurnContext } from '@/api/types.ts';
 import { NotPublished } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  flowerCullActionPrefill,
+  flowerCullActions,
+  flowerCullRows,
+  flowerDisposalRecords,
+} from '@/game/flower-cull-tray';
 import { flowerSaleGate } from '@/game/flower-plan';
 import {
   compareStrip,
@@ -8,7 +15,7 @@ import {
   gradeLadder,
 } from '@/game/processing-plan';
 import type { GameActionView } from '@/game/types';
-import { money } from '@/lib/format';
+import { money, titleCase } from '@/lib/format';
 import { SaleGateBanner } from './sale-gate-banner';
 
 const MUTED = 'text-muted-foreground';
@@ -92,6 +99,29 @@ export function FloristBench({
             .map((lot) => lot.holdingRhPct)
             .filter((rh): rh is number => rh !== undefined),
         };
+  const minVaseLife = lots.reduce<number | undefined>((min, lot) => {
+    const days = lot.vaseLifeDaysRemaining;
+    if (days === undefined || days === null) return min;
+    return min === undefined ? days : Math.min(min, days);
+  }, undefined);
+  const coolerRecords = context.records.filter(
+    (record) =>
+      /structure|cooler/i.test(record.kind) &&
+      /cooler/i.test(`${record.id} ${record.label ?? ''}`),
+  );
+  const coolerAlert = storageAlerts.some((alert) =>
+    /cooler/i.test(`${alert.id} ${alert.message ?? ''}`),
+  );
+  const hasCooler =
+    coolerTemperatures !== undefined ||
+    coolerRecords.length > 0 ||
+    coolerAlert;
+  const coolerAction = actions.find((action) =>
+    /cooler/i.test(`${action.toolName} ${action.label} ${action.description}`),
+  );
+  const sellAction = actions.find(
+    (action) => /sell/i.test(action.toolName) && action.available,
+  );
   const shelfByGrade = GRADE_ORDER.flatMap((grade) => {
     const remaining = lots
       .filter((lot) => lot.flowerGrade === grade)
@@ -102,6 +132,12 @@ export function FloristBench({
       { grade, word: gradeWord(grade), daysLeft: Math.min(...remaining) },
     ];
   });
+  const cullRows = flowerCullRows(
+    lots,
+    context.marketPrices,
+    flowerDisposalRecords(context.desks?.ledger?.postings ?? []),
+  );
+  const cullActions = flowerCullActions(actions);
   return (
     <section
       aria-label="Florist bench"
@@ -280,6 +316,68 @@ export function FloristBench({
           })}
         </ul>
       )}
+      {cullRows.length === 0 ? null : (
+        <div className="rounded border p-1.5">
+          <h4 className={LABEL}>Cull tray</h4>
+          <p className={`text-[11px] ${MUTED}`}>
+            Cull - too damaged or old to sell as a fresh bunch.
+          </p>
+          <ul className="space-y-1">
+            {cullRows.map((row) => (
+              <li key={row.lotId} className="rounded border p-1.5">
+                <div className="flex flex-wrap items-baseline gap-2">
+                  <span>{titleCase(row.productId)}</span>
+                  <Badge variant="destructive">cull</Badge>
+                  <span className="tabular-nums">
+                    {row.bunches} {row.unit}
+                  </span>
+                  {row.valueCents === undefined ? null : (
+                    <span className="tabular-nums">
+                      value {money(row.valueCents)}
+                    </span>
+                  )}
+                  {row.disposalCostCents === undefined ? null : (
+                    <span className="tabular-nums text-warning">
+                      last disposal {money(row.disposalCostCents)}
+                    </span>
+                  )}
+                </div>
+                {cullActions.length === 0 ? (
+                  <p className={`text-[11px] ${MUTED}`}>
+                    No cull, disposal or sale action is open. Next: sell_direct
+                    (cull buyer) or collect_waste.
+                  </p>
+                ) : (
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {cullActions.map((action) => (
+                      <Button
+                        key={action.id}
+                        size="sm"
+                        variant="outline"
+                        disabled={!action.available}
+                        title={action.reason ?? action.description}
+                        onClick={() =>
+                          onOpenAction?.(
+                            action.id,
+                            flowerCullActionPrefill(action, row),
+                          )
+                        }
+                      >
+                        {action.label}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+          <p className={`text-[11px] ${MUTED}`}>
+            Compost is not open to flower cull: windrows are fed from manure
+            feedstock, so a cull lot can only go to the cull buyer or paid
+            disposal.
+          </p>
+        </div>
+      )}
       <div className="rounded border p-1.5">
         <h4 className={LABEL}>Cooler</h4>
         <p>Cooling preserves grade - it does not upgrade it.</p>
@@ -289,11 +387,7 @@ export function FloristBench({
             {wilting.length === 1 ? '' : 's'} at 2 days of vase life or less).
           </p>
         )}
-        {coolerTemperatures === undefined ? (
-          <p className={`${MUTED}`}>
-            No cooler reading is published for these lots.
-          </p>
-        ) : (
+        {coolerTemperatures !== undefined ? (
           <p className="tabular-nums">
             Holding {coolerTemperatures.minC}
             {coolerTemperatures.minC === coolerTemperatures.maxC
@@ -306,6 +400,44 @@ export function FloristBench({
                   ...coolerTemperatures.rh,
                 )}% RH`}
           </p>
+        ) : hasCooler ? (
+          <p className={`${MUTED}`}>
+            A cooler is recorded but no holding reading is published for these
+            lots.
+          </p>
+        ) : (
+          <div className="space-y-1">
+            <p className="text-warning">
+              No cooler: flowers hold at ambient
+              {minVaseLife === undefined
+                ? ''
+                : ` - ${minVaseLife} day${minVaseLife === 1 ? '' : 's'} of vase life left`}
+              . The florist sale needs a serviceable cooler.
+            </p>
+            <div className="flex flex-wrap gap-1">
+              {coolerAction === undefined ? null : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!coolerAction.available}
+                  title={coolerAction.reason ?? coolerAction.description}
+                  onClick={() => onOpenAction?.(coolerAction.id)}
+                >
+                  {coolerAction.label}
+                </Button>
+              )}
+              {sellAction === undefined ? null : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  title={sellAction.description}
+                  onClick={() => onOpenAction?.(sellAction.id)}
+                >
+                  {sellAction.label}
+                </Button>
+              )}
+            </div>
+          </div>
         )}
         <NotPublished
           field="Decay rate"

@@ -20,8 +20,10 @@ import {
   structureResaleValueAtCondition,
 } from '../../engine/machinery.ts';
 import { blockStructureId } from '../../engine/perennial-blocks.ts';
+import { postharvestLineForStructure } from '../../engine/postharvest.ts';
 import { clearProtectedStructureSeams } from '../../engine/protected-cultivation.ts';
 import type { FarmState } from '../../engine/state/types.ts';
+import { valueAddedLineForStructure } from '../../engine/value-added-processing.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
 import { asRecord, numberArg, stringArg } from '../registry-types.ts';
 
@@ -44,14 +46,10 @@ const IGNORED_STRUCTURE_TRANSPORT_ARGS: readonly string[] = [
 ];
 
 /**
- * Occupancy gate for a structure sale. Purpose: a structure still housing a
- * herd or sheltering a laid-up machine cannot be sold out from under it, a
- * structure carrying a live perennial block must be divested through
- * `remove_perennial_block` so the block and its NAV exit together, and a
- * structure backing a diversified enterprise must be divested through
- * `retire_enterprise` so its revenue stream and liability retire with it.
- * Owner: tools/registry/structures. Sync: the enabling tool names must resolve
- * to registered handlers; inventory and work-order checks are unchanged.
+ * Occupancy gate for a structure sale: an in-use structure cannot be sold.
+ * A perennial block must be divested via `remove_perennial_block`, a
+ * processing or post-harvest line must be decommissioned first, and a
+ * diversified enterprise must be retired via `retire_enterprise`.
  */
 function structureInUse(
   state: FarmState,
@@ -73,6 +71,26 @@ function structureInUse(
       inUse: true,
       reason: 'structure belongs to a perennial block',
       enablingTool: 'remove_perennial_block',
+    };
+  }
+  // A processing or post-harvest line and its NAV structure share one id.
+  // Selling the structure would recover the capital while the line keeps
+  // producing, and a rebuild would then be refused as ALREADY_INSTALLED; the
+  // supported exit is releasing the line first.
+  const processingLine = valueAddedLineForStructure(state, structureId);
+  if (processingLine !== undefined) {
+    return {
+      inUse: true,
+      reason: 'structure backs a live value-added processing line',
+      enablingTool: 'decommission_processing_line',
+    };
+  }
+  const postharvestLine = postharvestLineForStructure(state, structureId);
+  if (postharvestLine !== undefined) {
+    return {
+      inUse: true,
+      reason: 'structure backs a live post-harvest line',
+      enablingTool: 'decommission_postharvest_line',
     };
   }
   const occupancy = state.inventory.some(

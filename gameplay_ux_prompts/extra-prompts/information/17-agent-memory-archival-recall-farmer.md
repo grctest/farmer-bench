@@ -40,6 +40,8 @@ You are the farmer with a notebook that keeps rewriting itself. Every time the p
 | Restore an entry | Archive entry | Entry | Writes the old value back as a new entry |
 | Filter by reason | Archive browser | Reason | Narrows to overwrites, clears or promotions |
 | Export the archive | Archive browser | Section | Copies the visible entries as text |
+| Choose a section | Notebook card | Section | Picker of sections with entry counts and latest stamps, never a raw section key |
+| Set the page size | Archive browser | Page size | Bounded whole-number page size with a default; the browser states which entries of how many are shown |
 
 ## Screens and panels
 
@@ -57,6 +59,8 @@ You are the farmer with a notebook that keeps rewriting itself. Every time the p
 - **After commitment:** a journal line "Restored the day-12 plan note; the day-19 note is kept in the archive".
 - **Warnings:** "This entry was dropped from the archive by overflow" and "The scratchpad will clear at the end of today".
 - **Never hide:** an overflow, a cleared scratchpad, a dropped entry, or the difference between a patch and a full rewrite.
+- **Deal visible before commitment:** restoring an entry shows the exact value that will be written and the new entry it will create, with the current value beside it, before the player confirms.
+- **In-dialog receipt:** after a restore, the archive keeps a receipt naming the restored entry, the day it came from, the new entry stamp and the day; it stays until dismissed.
 
 ## Progression and unlocks
 
@@ -87,6 +91,8 @@ You are the farmer with a notebook that keeps rewriting itself. Every time the p
 - Reduced motion: pages change without sliding; the compare view highlights without flashing.
 - The browser is keyboard navigable, and closing an entry returns focus to its row.
 - "Patch" is explained once as "a small edit to a note rather than a full rewrite".
+- Keyboard path: the section tree, the entry list and the compare view are one Tab order with arrow keys inside each; Enter opens an entry and Escape closes the compare back to its row.
+- 360 px: the compare view stacks old and current vertically without horizontal overflow, the page controls are 44 px targets, and axe reports no serious/critical violations; the page control's accessible name says "page 2 of 7", matching the visible text.
 
 ## Player mental model and learnability
 
@@ -102,6 +108,9 @@ You are the farmer with a notebook that keeps rewriting itself. Every time the p
 - **Overflow is silent** - prevention: the banner appears as soon as entries drop and counts them; recovery: the remaining entries are filterable by day.
 - **A rewrite looks like a new fact** - prevention: identical rewrites create no archive churn and the entry says "unchanged"; recovery: the compare view shows the equality.
 - **Trust risk: a successful save is assumed for every entry** - prevention: the save receipt lists what persisted; recovery: an unsaved entry is shown in an error list after restore.
+- **A missing entry read as never existed** - prevention: a dropped entry says "dropped by overflow on day 60", never blank; recovery: the overflow banner counts it.
+- **A disabled restore with an invisible reason** - prevention: when an entry was dropped, the restore control says so and offers the export instead; recovery: export the visible entries.
+- **Dialog trap in the compare view** - prevention: Escape closes it and focus returns to the archived row, plus a visible close button.
 
 ## Emotional experience and pacing
 
@@ -131,6 +140,11 @@ You are the farmer with a notebook that keeps rewriting itself. Every time the p
 - [ ] Archive overflow is surfaced with a count, never silent.
 - [ ] The scratchpad clears only at the day boundary and a stamped copy is kept.
 - [ ] Sections, entries and the archive survive a persist and restore.
+- [ ] No raw section key, memory id, tool name or JSON appears on the notebook card, archive browser or compare view.
+- [ ] Every archive entry shows its value, its reason in plain words and its day stamp; a dropped entry says "dropped", never blank.
+- [ ] The overflow banner appears with a count as soon as entries drop, and the restore preview shows the value to be written before commitment.
+- [ ] The archive browser works at 360 px with no horizontal overflow and returns focus to the row when closed.
+- [ ] A test names the retention rule: paging back returns the previous value, and an overflow is counted, never silent.
 
 ## Core dependencies (out of scope)
 

@@ -38,6 +38,8 @@ You pay a lot for a load of black, crumbly char and work it into one field. It l
 | View duration | Field drawer | - | Two-season timeline with remaining days |
 | View stacking | Amendments section | - | Slots used and uptake factor headroom |
 
+- Acres is a bounded stepper defaulted to the whole field with a live `$98/acre` total, clamped to the field size; the field picker shows its active amendments, slots left and whether it is leased, and the amendment is chosen by name rather than an id.
+
 ## Screens and panels
 
 - **Biochar card:** `$98/acre`, `Lasts 730 days - two seasons`, effect rows (nutrient uptake, water holding), and a short note that the benefit stays with the field.
@@ -55,6 +57,8 @@ You pay a lot for a load of black, crumbly char and work it into one field. It l
 - **Across seasons:** the duration bar persists through the year boundary; an Inbox note warns 30 days before expiry with `Renew` or `Lapse`.
 - **At harvest:** the season report compares the field with its own history and shows whether the water-holding effect showed up in a dry year.
 - **Warning:** `This purchase is larger than this season's expected return - the value is in the second season`.
+- **In-dialog receipt:** applying ends on a receipt with acres, total cost, the slots after, the expiry day and the two-season strip, with `Amend another field` beside `Done`.
+- **The deal before the commitment:** the preview shows acres, per-acre and total cost, effect rows, duration, slots after, cap status and the lease note when the field is leased, all in one block.
 
 ## Progression and unlocks
 
@@ -83,6 +87,8 @@ You pay a lot for a load of black, crumbly char and work it into one field. It l
 - The timeline is keyboard-readable and the comparison table has headers.
 - Reduced motion keeps bars static per tick.
 - The lease note is plain text with a link, not a warning colour alone.
+- At 360 px the biochar card, the two-season timeline and the stacking meter stack in one column with no horizontal overflow, and the acres stepper keeps 44 px targets.
+- Axe is clean with the amendment dialog open (no serious/critical); the season strip segments are announced as text (`Season 1: 100%`) and the lease note reads as a sentence.
 
 ## Player mental model and learnability
 
@@ -97,6 +103,8 @@ You pay a lot for a load of black, crumbly char and work it into one field. It l
 - **Buying more than the cap allows** - prevention: the stacking meter shows slots and the uptake factor before purchase; recovery: the refusal shows the active list and next expiry.
 - **Regretting the spend in season one** - prevention: the warning says the value is in the second season and the timeline shows both; recovery: the history keeps the two-season harvest trend so the payoff is visible later.
 - **Improving leased land unknowingly** - prevention: a neutral lease note on the field with `Learn more`; recovery: the decision is made before applying, not after.
+- **Reading the two-season strip as guaranteed returns** - prevention: the strip shows duration, not dollars, and the warning separates the multi-season value from this season's return; recovery: the history keeps the two-season harvest trend so the payoff is judged on evidence.
+- **A capacity or slot figure read from stale state** - prevention: the preview recomputes slots and the cap when the dialog opens and says when the field changed since the card was drawn; recovery: the refusal shows the current active list and next expiry.
 
 ## Emotional experience and pacing
 
@@ -125,6 +133,11 @@ You pay a lot for a load of black, crumbly char and work it into one field. It l
 - [ ] The effect persists across the year boundary and the chip still shows the remaining days.
 - [ ] An expiry reminder appears before it lapses.
 - [ ] Rejections are specific and non-destructive.
+- [ ] No raw tool name, JSON or amendment id appears on the biochar surface; amendments are chosen by name with their profile.
+- [ ] Acres and cost are bounded, unit-labelled (`ac`, `$`) and defaulted to the whole field; the two-season strip is labelled as duration, not a dollar guarantee.
+- [ ] The preview shows acres, per-acre and total cost, duration, slots after, cap status and the lease note together, and applying ends in a receipt.
+- [ ] The chip survives the year boundary with its remaining days and the expiry reminder fires before it lapses; a test names that.
+- [ ] At 360 px the dialog has no horizontal overflow and axe is clean with it open.
 
 ## Core dependencies (out of scope)
 

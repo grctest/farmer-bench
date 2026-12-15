@@ -40,6 +40,9 @@ The student feels the race at the end of the season: a field of pumpkins that mu
 | Hand harvest | Field card → Harvest | Crew size, hours | Labour cost preview and expected pounds |
 | Hold | Holding panel → Cooler | Space, temperature, days | Chilling-injury risk and remaining shelf life |
 | Sell or deliver | Market desk → Pumpkins | Contract, lot | Grade, bruising, holding age and net check |
+| Pick a buyer | Contracts → Buyer | Buyer picker with volume left, price and delivery window per option | The contract gate clears for planting only when a buyer is signed |
+| Set crew and hours | Hand harvest → Crew | Crew picker grouped by availability, hours stepper bounded to the work day | Labour cost and expected pounds update live, with unavailable workers explained |
+| Set holding temperature | Holding panel → Cooler | Temperature dial bounded to the produce band with a chilling line, days stepper | Shelf life remaining and chilling-injury risk update before saving |
 
 ## Screens and panels
 
@@ -59,6 +62,8 @@ The student feels the race at the end of the season: a field of pumpkins that mu
 - Hand harvest shows the crew cost before commitment and the actual hours after.
 - Holding past the window shows a falling grade and a rotting risk; chilling below 10 °C shows injury, not preservation.
 - Bruised or immature fruit earns less, with the reason on the ticket.
+- The hand-harvest action ends in a receipt: crew, hours worked, labour cost, pounds picked and the round spent, with "Pick another field" beside "Done".
+- The hand-harvest dialog shows crew size, hours, cost per acre and expected pounds before commitment, and the holding panel shows current temperature, days already held and shelf life left beside any new setting, so the clock never restarts invisibly.
 
 ## Progression and unlocks
 
@@ -88,6 +93,8 @@ The student feels the race at the end of the season: a field of pumpkins that mu
 - The crew dialog uses a plain number input with steppers and clear units.
 - Temperature is shown in the player's chosen unit with the safety threshold named.
 - Hand-harvest animations respect reduced motion.
+- The crew picker is keyboard operable with arrow keys and disabled workers keep their reason in text; the hours field validates inline with `role="alert"`.
+- At 360 px the hand-harvest dialog and holding panel stack to one column with no horizontal overflow, the holding countdown reads as text plus bar, and all steppers are 44 px.
 
 ## Player mental model and learnability
 
@@ -103,6 +110,9 @@ The student feels the race at the end of the season: a field of pumpkins that mu
 - **Holding too long or too cold** - prevention: the shelf-life bar and a chilling warning below 10 °C; recovery: the panel recommends delivery and shows the grade loss.
 - **Underestimating hand harvest** - prevention: the dialog previews crew size, hours and cost per acre; recovery: actual hours are shown after, with the crew-queue option.
 - **Trusting a contract delivery** - prevention: grade, bruising and holding age are shown before the truck leaves; recovery: a rejection shows the reason and the direct-market fallback.
+- **A worker who looks available but is disabled at the crew step** - prevention: unavailable workers stay listed with the reason (injured, off shift, off today) and the default skips them; recovery: the dialog offers the next available worker or a queued start.
+- **Holding days read as reset when the temperature changes** - prevention: the panel shows days already held and the shelf life left beside any new setting; recovery: if the window is already lost, it says so and recommends immediate delivery rather than implying more time.
+- **A missing temperature reading treated as safe** - prevention: an unpublished sensor value reads "not published" with a warning, never a comfortable default.
 
 ## Emotional experience and pacing
 
@@ -132,6 +142,12 @@ The student feels the race at the end of the season: a field of pumpkins that mu
 - [ ] A bruised or immature lot earns less with the reason shown.
 - [ ] A contract rejection offers a direct-market fallback.
 - [ ] Every irreversible action has a preview and a confirmation.
+- [ ] No raw tool name, JSON or worker/buyer id appears on a player surface; crews and buyers are chosen by name.
+- [ ] Crew hours and hive counts are bounded, unit-labelled and defaulted, and unavailable workers carry a visible reason.
+- [ ] The holding panel shows the temperature in the player's unit, the chilling threshold by name, and days held beside shelf life left; a missing reading reads "not published".
+- [ ] Hand harvest shows cost and expected pounds before commitment and ends in a receipt.
+- [ ] The holding countdown carries text plus bar (never colour alone), is axe-clean, and the dialogs fit 360 px with 44 px targets.
+- [ ] A test names the behaviour: a holding temperature below 10 °C renders a chilling-injury warning, not a longer shelf life.
 
 ## Core dependencies (out of scope)
 

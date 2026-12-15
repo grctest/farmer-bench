@@ -43,6 +43,8 @@ You are the farmer who hands the day's plan to an AI advisor. Before you accept 
 | Approve / edit / reject | Review footer | Plan | Commits, edits or discards the proposed day |
 | Open transcript | Day recap | - | The run artifact with the final prompt evidence |
 
+- The advisor toggle is a labelled switch with its consequence, not an icon; the explicit budget is a bounded whole number in characters with the fallback value visible, and "edit" opens a bounded plan editor that cannot submit an empty plan.
+
 ## Screens and panels
 
 - **Advisor view sheet:** budget source ("model-derived", "explicit", or "fallback: 12k"), final size, and the trim list.
@@ -61,6 +63,8 @@ You are the farmer who hands the day's plan to an AI advisor. Before you accept 
 - **Deadline loss:** if the deadline or its tool is missing from the final text, the approve button is blocked with the reason and a "retry with a smaller day" action.
 - **Never hide:** a trimmed section, a degraded budget, a missing deadline, or a tool line that dropped the enabling tool.
 - **Trust:** the pin check reads the final prompt text, not the untrimmed observation.
+- **Deal above the buttons:** the footer summarizes "18.4k of 20k - 2 sections trimmed - deadline protected" directly above Approve, so the decision is made from the summary, not from scrolling the trim list.
+- **Receipt:** approving shows a receipt - the trim summary, the deadline and tool check, and the work orders created - so the day recap's trim note always has a matching receipt in the sheet.
 
 ## Progression and unlocks
 
@@ -88,6 +92,8 @@ The advisor is an automation the player directs: its plan becomes work orders on
 - Prompt sizes use readable units - "18.4k of 20k characters" - not raw byte counts.
 - Reduced motion removes the sheet transition.
 - "Prompt window", "trim" and "fallback" are explained in plain words on first use.
+- At 360 px the sheet is a single column, the trim list scrolls inside itself, and the approval footer is sticky; there is no horizontal overflow and the footer buttons keep 44 px targets.
+- Axe is clean (no serious/critical) with the sheet open; the pin check reads "Deadline present: lease rent, day 140, tool Pay lease" and matches the visible card.
 
 ## Player mental model and learnability
 
@@ -103,6 +109,7 @@ The advisor is an automation the player directs: its plan becomes work orders on
 - **The deadline is cut from a busy day** - prevention: the pin check blocks approval when it is missing; recovery: retry with a shorter day or handle it manually.
 - **A fallback window silently shrinks the view** - prevention: the budget source is labelled; recovery: an explicit budget setting.
 - **Trust risk: the summary says "kept" but the final text disagrees** - prevention: the pin check reads the final prompt text; recovery: the transcript is the evidence.
+- **A blocked approval has no visible way forward** - prevention: the blocked state names the missing item and shows "retry with a smaller day" beside it; recovery: the plan stays editable and the manual path is offered.
 
 ## Emotional experience and pacing
 
@@ -134,6 +141,11 @@ The advisor is an automation the player directs: its plan becomes work orders on
 - [ ] The tool named by that deadline still appears in the final available-tools line.
 - [ ] Approval is blocked with a plain reason when the deadline or its tool is missing.
 - [ ] The run's transcript artifact is inspectable from the day recap.
+- [ ] The footer summarizes final size, trimmed sections and the deadline check directly above the approve button.
+- [ ] Approving produces a receipt that matches the day recap's trim note, including the pinned deadline and its tool.
+- [ ] A blocked approval keeps the plan visible and offers a retry-with-smaller-day action.
+- [ ] At 360 px the sheet has no horizontal overflow, the trim list scrolls within itself, and the footer buttons keep 44 px targets.
+- [ ] Axe reports no serious or critical violations with the sheet open; the pin check's name matches the visible deadline card.
 
 ## Core dependencies (out of scope)
 

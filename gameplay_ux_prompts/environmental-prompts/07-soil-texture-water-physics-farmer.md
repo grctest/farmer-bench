@@ -40,6 +40,8 @@ You run your hand through the soil and you know what it is: sand that drinks fas
 | Check trafficability | Field card | Field | Workable or blocked with the moisture reason |
 | Review the water balance | Season recap | - | Rain in, irrigation in, ET out, drainage out, yield link |
 
+- **Irrigation planner controls:** field is a picker row; volume is a bounded number in mm, capped by the water right and the band gap, defaulting to a refill toward field capacity; the date defaults to today only when the field is trafficable, and the preview names mm, cost, right left and the expected band change as an estimate.
+
 ## Screens and panels
 
 - **Texture card:** the texture name with a sand-silt-clay ribbon, and four property rows - field capacity, wilting point, infiltration, conductivity - each with its unit and a one-line meaning.
@@ -55,6 +57,8 @@ You run your hand through the soil and you know what it is: sand that drinks fas
 - **After commitment:** a journal line such as "Irrigated Home 18 mm. Band 32% -> 71%. Right 120 mm left." and the gauge updating.
 - **Warnings:** stress line crossed, runoff above half the rain, and a field too wet to work - each with the field, the number and the texture reason.
 - **Never hide:** the runoff share, the stress onset day, or the fact that a band projection is an estimate.
+
+- **In-dialog receipt:** the irrigation confirmation ends with the mm applied, cost, right remaining, band before -> after - labelled an estimate - and the trafficability it leaves, the same numbers the planner previewed.
 
 ## Progression and unlocks
 
@@ -82,6 +86,9 @@ You run your hand through the soil and you know what it is: sand that drinks fas
 - Reduced motion: the gauge snaps to final values; the rain split animates once and can be skipped.
 - Plain copy: "field capacity" is explained as "full sponge", "wilting point" as "the crop can no longer drink", and "conductivity" as "how fast water moves down".
 
+- At 360 px each texture property row wraps under its name and the band gauge keeps its labelled scale; the planner's rows expand in place and its steppers are 44 px targets.
+- Axe clean with the planner open; the stress line's accessible name is "stress onset at 35 percent", matching the visible marker text, and runoff is named in words next to its colour.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows plants take water from soil and that soils differ.
@@ -96,6 +103,9 @@ You run your hand through the soil and you know what it is: sand that drinks fas
 - **The stress line is missed** - prevention: the band marks it and the card posts the crossing day; recovery: the recap shows the yield effect with its attribution.
 - **Runoff is mistaken for infiltration** - prevention: the split bar separates them with labels and mm; recovery: the field history keeps each rain event.
 - **Trust risk:** the band and the yield projection can look exact - prevention: both carry estimate labels and the inputs they use; unavailable properties are stated.
+
+- **A missing conductivity read as perfect drainage** - prevention: the row says "conductivity not published for this texture" and keeps the other properties; recovery: the infiltration card's measured split is the fallback.
+- **The post-irrigation band dressed as settled** - prevention: the projected band carries an "estimate" tag and its inputs; recovery: the gauge settles on the real value at the next day tick.
 
 ## Emotional experience and pacing
 
@@ -127,6 +137,12 @@ You run your hand through the soil and you know what it is: sand that drinks fas
 - [ ] Irrigation previews volume, cost, right and the expected band change.
 - [ ] The texture's yield effect is reconciled at harvest, not only described.
 - [ ] Any property, band or rate the engine does not publish shows an honest unavailable state.
+
+- [ ] No raw tool name, JSON or field id appears on the texture card or irrigation planner; fields are named with their texture.
+- [ ] Every water figure is mm or mm/h with a unit, the volume is bounded by the water right, and the default refills toward field capacity.
+- [ ] The planner previews mm, cost, right and band before Confirm, and the receipt repeats them after.
+- [ ] The stress line is text plus marker, and an unpublished property says so instead of showing zero.
+- [ ] A test names the behaviour: the same storm splits differently on two textures and the band follows infiltration, not rainfall.
 
 ## Core dependencies (out of scope)
 

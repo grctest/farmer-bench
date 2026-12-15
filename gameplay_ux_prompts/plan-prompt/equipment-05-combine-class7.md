@@ -40,6 +40,8 @@ Harvest is the payoff, and the combine is the star. This used class-7 machine is
 | Refuel / repair | Machine card | Option | Capacity restored |
 | Sell / auction | Holdings | Direct or auction | Proceeds and NAV update |
 
+- Control specificity: concave (4-20 mm), fan (600-1200 rpm) and speed are sliders/steppers with units, in-window bands and typed entry that clamps on blur with a reason; Unload's receiving truck or bin is a named picker showing free capacity, with bushels bounded by tank fill and receiver headroom and defaulted to that headroom.
+
 ## Screens and panels
 
 - **Combine card:** condition 60, 4,100 hours, 350 bu tank, header installed, service countdown, calibration chip, resale value.
@@ -57,6 +59,8 @@ Harvest is the payoff, and the combine is the star. This used class-7 machine is
 - **After harvest:** graded bushels, losses, fuel, hours, wear, and the storage destination.
 - **Breakdown:** out-of-service banner, readiness days, repair or contractor fallback.
 - **Rock ingestion:** a visible damage event with cost and downtime.
+- **Deal before commitment:** the harvest preview sits beside the header and settings and shows expected bushels at the current loss, the cracked-grain dock, fuel, hours, wear, and cash effect - with the loss figure labelled an estimate until the graded ticket.
+- **Receipt in the dialog:** after the pass, the loss report is the receipt stage - graded bushels, rotor/header/cracked rows, destination - with a "Harvest another field" action, not a toast.
 
 ## Progression and unlocks
 
@@ -86,6 +90,8 @@ Harvest is the payoff, and the combine is the star. This used class-7 machine is
 - The settings sliders are keyboard-operable with typed values allowed.
 - Warnings pair icon and text; charts have data tables.
 - Reduced motion keeps the tank bar updated without animation.
+- Sliders take arrow keys and typed entry; Tab reaches header, settings, tank and Unload in that order; Escape leaves the harvest preview without running the pass and returns focus to the Harvest button.
+- At 360 px the settings sliders and the tank card stack without horizontal overflow; 44 px targets on sliders and Unload; axe clean for serious/critical violations with the unload prompt open; each slider's name includes its unit and range.
 
 ## Player mental model and learnability
 
@@ -101,6 +107,8 @@ Harvest is the payoff, and the combine is the star. This used class-7 machine is
 - **Running settings outside their windows** - prevention: the green in-window band plus a live rotor-loss estimate that names "1 point per out-of-window setting, 1.5 per kph over 8"; recovery: the loss report attributes the loss and links back to the setting.
 - **Reading the loss percentage as a settled yield** - prevention: projections are marked estimate and the graded ticket is visually separate; recovery: the journal places estimate beside actual.
 - **Overflowing the grain tank mid-pass** - prevention: the fill bar plus an unload reminder at 90%; recovery: harvest pauses with an Unload action.
+- **Typing a speed the window hides as zero loss** - prevention: out-of-window values stay visible with their penalty ("9 kph: +1.5 loss") rather than snapping silently; recovery: the loss report attributes it and links back to the speed field.
+- **Unloading into a receiver with no headroom** - prevention: the receiver picker shows free capacity and disables a full one with the reason; recovery: an alternate bin or truck remains one click away and the grain stays in the tank.
 
 ## Emotional experience and pacing
 
@@ -132,6 +140,11 @@ Harvest is the payoff, and the combine is the star. This used class-7 machine is
 - [ ] Breakdown has a recovery path with contractor fallback.
 - [ ] Resale/auction shows net and NAV before commitment.
 - [ ] State persists across save and year boundary.
+- [ ] No raw tool name, JSON or machine id appears on the combine card; the header and receiver are named pickers.
+- [ ] Every setting is bounded, unit-labelled and defaulted inside its window, and out-of-window values show their loss instead of clamping silently.
+- [ ] The harvest preview shows expected bushels, loss, dock, fuel and hours before the pass, with loss labelled an estimate.
+- [ ] The pass ends in the loss-report receipt with a harvest-another action.
+- [ ] At 360 px the settings and tank cards have no horizontal overflow and axe is clean with the unload prompt open.
 
 ## Core dependencies (out of scope)
 

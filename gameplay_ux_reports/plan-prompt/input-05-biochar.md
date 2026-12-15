@@ -4,159 +4,137 @@
 
 ## Verdict
 
-**Partially supported** - the engine prices, applies, stacks and expires biochar as a 730-day field amendment with a $9/acre over-application penalty and a 30-day expiry alert, but the dashboard reduces it to a generic amendment row: the guided apply form has no amendment picker, and no surface shows the two-season span, the uptake cap or the lease trade-off.
+**Partially supported** - the amendment engine and the crop desk's Amendments drawer already publish biochar's real $98/acre profile, the 6-slot and 1.20 uptake caps, a running duration bar and a 30-day expiry alert, but the two-season story survives only as a day count, and there is no acres/cost preview, lease note, long-term-investment suggestion or harvest comparison to make the slow payoff legible.
 
 ## What the prompt asks for
 
-- Present biochar as a premium, long-lived amendment whose value is multi-season, not a per-crop input.
-- Make the $98/acre commitment deliberate: total and per-acre cost, effect summary, duration and slot use before purchase.
-- Show the two-season (730-day) duration plainly, with remaining days, and keep it attached to the field across crop changes and the year boundary.
-- Keep stacking honest: slots used and the uptake factor against its 1.20 cap, visible before committing.
-- Warn 30 days before expiry with `Renew` or `Lapse`, and keep an amendment history by field and season.
-- Teach the stewardship question: improving leased land is a different bet from improving owned land, stated neutrally.
-- Guided Farm: `Biochar` card in Shop > Inputs > Amendments, an `Amendments` section with a two-season timeline, and a `Long-term soil investment` suggestion on low-organic ground.
-- Manual: `More tools` -> `Nutrients` -> `Apply soil amendment`, a biochar profile and the active amendment list.
-- AI cockpit: an amendment timeline with the model's cost-versus-multi-season-payoff reasoning.
-- Screens: biochar card, two-season strip, active row (`Day 120 of 730`, `Expires Day 850`), stacking meter, lease decision helper, history and an empty state.
-- At harvest: compare the field with its own history and say whether the water-holding effect showed in a dry year.
-- Warnings: `This purchase is larger than this season's expected return - the value is in the second season`.
+- Present biochar as a premium, multi-season amendment: $98/acre, 730 days, better water holding than compost, and a benefit that belongs to the field, not the crop.
+- Make the commitment deliberate: per-acre and total cost, effect rows, slots after applying and uptake-cap headroom all visible before purchase.
+- Show the two-season duration plainly as a Season 1 / Season 2 strip that survives the year boundary and crop changes.
+- Teach the stewardship question: a leased field keeps the improvement with the land, so the lease note is part of the decision.
+- Guided Farm surfaces: a `Biochar` card in Shop > Inputs > Amendments, an `Amendments` section in the field drawer with a two-season timeline, and a `Long-term soil investment` suggestion on low-organic ground.
+- Manual surfaces: `More tools` -> `Nutrients` -> `Apply soil amendment`, a biochar profile, and the active amendment list.
+- AI cockpit: an amendment timeline with the model's cost-versus-multi-season reasoning.
+- Feedback: a pre-commit deal block, a receipt with acres/cost/slots-after/expiry, an expiry reminder with `Renew` or `Lapse`, a 30-day warning, and a harvest comparison against the field's own history.
+- Honest warnings: "this purchase is larger than this season's expected return", over-application waste, and a stale slot/cap figure.
+- Failure states: no slots, no inventory, not enough cash, frozen field - each specific, non-destructive and form-preserving.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Buy biochar from the shop | partial | partial | no | Inputs tab is a flat product list with an `Order` button and no price or quantity (`shop-dialog.tsx:149-190`); `order_input` accepts the product (`registry/inputs.ts:158-300`) |
-| Apply biochar to a field | no | partial | no | Engine tool `apply_soil_amendment` (`registry/soil-amendments.ts:46-80`) and guided `amend` action (`action-catalog.ts:181-188`), but the action declares no extra inputs and the fallback schema has no required keys, so the form renders only a field target (`action-dialog.tsx:71-83`) |
-| Price per acre and total before commit | partial | partial | no | Profile price $98/ac (`soil-amendments.ts:38-46`) and catalog price (`soil_amendment.json:32-40`); dry-run preview is supported (`registry.ts:790-840`) but cannot run without `amendmentId` |
-| Two-season duration and remaining days | no | partial | no | Amendment row prints only `until day {untilDay}` (`crop-desk.tsx:415-437`); `durationDays` and `untilYearIndex` are never rendered; `untilDay` is capped at 730 (`soil-amendments.ts:301-307`) |
-| Stacking slots and uptake cap | no | no | no | `amendmentSlots` needs a reported cap (`input-plan.ts:354-404`); field view carries only `amendmentCount` (`observe-views.ts:2838-2840`); cap 1.20 (`soil-amendments.ts:74, 478-491`) |
-| Over-application penalty visible | no | no | no | $9/ac penalty charged for a third active record (`soil-amendments.ts:215, 263-275`); no UI reads `overApplicationPenaltyCents` |
-| Expiry reminder with renew/lapse | partial | partial | no | 30-day alert (`soil-amendments.ts:379, 418-426`) flows to suggestions as `Handle apply_soil_amendment` (`suggestions.ts:291-305`); no renew prefill or lapse choice |
-| Lease versus owned decision helper | no | no | no | No field-to-lease note in the field or crop desks; Land desk already joins fields to leases by `parcelId` (`land-desk.tsx:151`, `land-plan.ts:244-248`) |
-| History by field and season | partial | partial | no | Field performance attributes harvest lots (`crop-desk.tsx:569-733`); amendment history is only the generic record page (`record-page.tsx:58-73`) |
-| Water-holding / uptake effect shown in play | no | no | no | Engine applies `amendmentWaterFactor` and `amendmentUptakeFactor` (`soil-amendments.ts:478-505`); no dashboard readout of either |
-| AI amendment timeline with reasoning | no | no | no | Trace groups calls by domain only (`decision-trace.ts:187-210`); cockpit has no amendment panel |
+| Biochar profile with effects, duration, price | yes | yes | no | `AMENDMENT_PROFILES.biochar` is $98/ac, uptake 1.07, water +12%, 730 d (`soil-amendments.ts:38-46`); the drawer table prints uptake, water, N, lasts, $/ac and `Best for` (`crop-desk.tsx:592-686`) |
+| Active amendment list with duration bar | yes | no | no | `<progress>` labelled `amendmentId elapsed of duration days` plus `Day X of Y - N left` (`crop-desk.tsx:551-562`) |
+| Two-season timeline / season strip | no | no | no | Only a linear day bar (`crop-desk.tsx:551-562`); no Season 1 / Season 2 segments anywhere |
+| Stacking meter (slots and uptake cap) | yes | no | no | `used of cap slots - uptake X of Y` (`crop-desk.tsx:512-524`) from the engine slice (`observe-alerts.ts:3702-3708`) |
+| Over-application penalty visible | yes | no | no | Warning line with the waste penalty (`crop-desk.tsx:563-568`); the engine charges $9/ac past two active records of one id (`soil-amendments.ts:215-218, 263-275`) |
+| Four-season history by field | partial | no | no | Season recap amendment evidence with average yield from field history (`season-recap.ts:465-509`) |
+| Harvest comparison beside the amendment | no | no | no | The recap shows factors and an average, and states the share of yield change they caused is not published (`season-recap.ts:508`) |
+| Expiry reminder with Renew / Lapse | partial | no | no | Engine emits a 30-day expiry alert (`soil-amendments.ts:379-430`, wired at `observe-views.ts:5102`); the drawer offers `Renew` but says no lapse action exists (`crop-desk.tsx:570-585`); the alert renders as a Journal row, not an actionable Inbox card (`journal-panel.tsx:488-540`) |
+| Apply with acres choice and live total | no | no | no | The tool always applies the whole field (`soil-amendments.ts:276-278`) and has no acres arg (`soil-amendments.ts:221-230`); the form prefills field + amendment only (`crop-desk.tsx:501-504`, `action-catalog.ts:344-353`) |
+| Pre-commit deal block (cost, slots after, cap) | partial | partial | no | The generic Review stage dry-runs and lists changed sections (`action-dialog.tsx:457-510`); it does not compute slots-after, cap status or a total |
+| Lease note on the field | no | no | no | Lease files exist in the land desk (`land-plan.ts:171`) but the amendment drawer and apply form never join ownership |
+| Long-term investment suggestion | no | no | no | `buildSuggestions` has harvest, plant, feed, pest, weather, sprayer and seed rules only (`suggestions.ts:100-462`) |
+| Amendment tutorial | no | no | no | Objectives are plant, tend, harvest, sell, chore, bees, scout, release, pond, day7 (`tutorial.ts:100-172`) |
+| AI amendment timeline / reasoning | no | no | partial | The AI screen is a job runner (`AIScreen.tsx:895`); the decision trace names tool calls and error codes (`decision-trace-panel.tsx:40-160`) but publishes no amendment cost, slots or multi-season reasoning |
 
-Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
+Legend: yes = the flow exists end to end in that mode; partial = some evidence or a generic form exists but the flow is incomplete; no = not present.
 
 ## Gaps
 
-- The guided apply form is effectively empty: `apply_soil_amendment` has no required-argument group (`registry.ts:446-569`), so `amendmentId` never reaches `action.inputs`; it can only be typed into the Expert JSON editor (`action-dialog.tsx:200-210`) or Manual's full schema form.
-- When amendment records exist, the `amendmentId` select is fed from amendment record ids by `buildEntityOptions` (`entity-options.ts:70-97`) instead of the four catalog profiles - a student would see `AM-0-120-1` as a product name.
-- The shop has no amendment section, no per-acre price and no quantity field: `Order` prefills only `productId` (`shop-dialog.tsx:170-181`) and `order_input` is not given a quantity input by the guided form either.
-- `untilDay` is a day-of-year stamp capped at 730 (`soil-amendments.ts:301-307`), so the crop desk can print `until day 730` for a biochar applied on day 100 - impossible in a 365-day calendar - while the true end (`durationDays` + `untilYearIndex`) is ignored (`crop-desk.tsx:431-433`).
-- There is no two-season strip, no year-boundary marker, no remaining-days countdown, and no active-investment chip anywhere for amendments.
-- `amendmentSlots` aggregates amendment records across the whole farm, not per field (`input-plan.ts:354-404`), and no cap is projected, so the "N of 6 slots" meter can be wrong and is usually `not reported` (`crop-desk.tsx:404-410`).
-- The uptake factor and 1.20 cap are engine-only; the over-application penalty is charged silently.
-- The 30-day expiry alert is generic and offers the apply tool, not a `Renew` action with the product and field already chosen; `Lapse` does not exist.
-- Lease tenure never reaches the field decision: fields carry `parcelId` (`field-state.ts:33`) and leases carry `parcelId` (`land-state.ts:18`), but only the Land desk joins them.
-- No suggestion targets a long-term soil investment; the only amendment-adjacent suggestion comes from the expiry alert (`suggestions.ts:291-305`).
-- The AI cockpit shows tool names, not the amendment chosen, the slots expected or any multi-season reasoning.
+- The two-season duration is a 730-day number in a table and a shrinking bar; nothing groups it into Season 1 and Season 2 or shows the second-season segment lighting at the year boundary (`crop-desk.tsx:551-562`).
+- Acres are not a player choice: the engine multiplies the whole field (`soil-amendments.ts:276-278`), so the prompt's bounded stepper, `$98/acre` live total and clamp-to-field-size have no surface.
+- Biochar is bought through the generic product list (name, category, `$/acre`, stock at `shop-dialog.tsx:541-575`); there is no card with uptake/water rows or the "benefit stays with the field" note.
+- The amendment picker labels the product `${name} (${id})` (`entity-options.ts:299-324`), so `Biochar (biochar)` exposes the raw id the acceptance criteria forbid.
+- The lease note is absent from both the drawer and the apply form even though the land desk already knows leases (`land-plan.ts:171`), so a player can improve rented ground unknowingly.
+- The expiry alert is a Journal row with the enabling tool name; it has no `Renew` or `Lapse` buttons and no field/expiry context beyond the message (`journal-panel.tsx:488-540`, `soil-amendments.ts:418-426`).
+- There is no `Long-term soil investment` suggestion, no `Invest in the land` objective, and no `Land steward` badge hook (`suggestions.ts:100-462`, `tutorial.ts:100-172`).
+- The apply dialog has no cost summary, cap status or slots-after line; the player must leave the form and read the drawer table behind it (`action-dialog.tsx:457-510`).
+- The harvest comparison is a farm-wide recap row, not a per-field "did the water-holding show up in a dry year" answer; the recap itself says the causal share is not published (`season-recap.ts:508`).
+- The glossary defines compost (`glossary.ts:598`) but has no biochar entry, so the premium product has no in-game explanation.
 
 ## Proposed UX
 
-- **Shop > Inputs > Amendments**: a small grouped section above the flat list with four amendment cards (`Compost $42/ac · 365 d`, `Biochar $98/ac · 730 d`, `Mycorrhizal inoculant $26/ac · 120 d`, `Seed treatment $15/ac · 60 d`), each showing effect sentences (`Nutrient uptake ×1.07`, `Water holding +12%`) and a `Buy` action that opens a quantity stepper with a live total (`40 ac × $98 = $3,920`). The generic product list stays below for everything else.
-- **Field drawer > Amendments**: replace the flat record list with a small stack - a summary line (`2 of 6 slots · uptake 1.11 of 1.20 · water +12%`), one row per active amendment with a duration bar, `Day 120 of 730`, `Ends Day 100, Year 2`, effect chips and `Renew` near expiry - and an empty state `No long-term amendments on this field` with `Add an amendment`.
-- **Two-season strip**: two labelled segments, `Season 1 - 365 d` and `Season 2 - 365 d`, with a `Today` marker and the remaining days in each; a year-boundary tick separates them so the persistence claim is visible, not asserted.
-- **Apply dialog**: field, acres (read-only, whole field - the engine applies to `field.acres`), product picker with the four profiles, per-acre and total cost, effect summary before/after, `Slots 3 → 4 of 6`, `Uptake 1.11 → 1.16 of 1.20` (with a flat-cap warning), duration and end date, and a neutral lease line when the field's parcel has a lease.
-- **Comparison table**: Compost vs Biochar columns for price/acre, duration, uptake, water holding, N credit and a `cost per season` row, so the premium is judged on the second season.
-- **Lease note**: `This field is leased. Soil improvements stay with the land, not with you.` with `Learn more` opening the lease record; neutral tone, never a red warning.
-- **Expiry notice**: `Biochar on F-2 expires in 30 days (Day 850)` with `Renew` (prefilled apply) and `Lapse`; both dismiss the alert.
-- **History**: a per-field table of amendment, applied day, cost, duration and the following harvest yield versus the field's own prior seasons, with an explicit `confounded by weather` note.
-- **Primary flow**: notice low organic matter or a dry-year hint -> open Amendments -> compare compost and biochar -> read slots, cap, duration, lease note and cost -> confirm -> see `Biochar active · 730 days` -> next season the chip still shows remaining days.
+- Keep the Amendments drawer as the single home. Split each record row into a two-season strip: two labelled segments (`Season 1 - 365 d`, `Season 2 - 365 d`) with the current segment filled by elapsed days and a caption `Day 120 of 730 - expires Day 850`. The day bar stays underneath for precision.
+- Add an intent header above the product table: `Hold water`, `Feed slowly`, `Last longest`, each a one-line gloss; selecting one reorders the same rows and marks the winner with a text badge, never colour alone.
+- Turn the Apply button into a two-step form inside the existing action dialog: step one is field + amendment (prefilled); step two adds `Acres` (default whole field, clamped), `Cost` (`$98/ac x N ac = $X`), `Slots after` (`4 of 6`), `Uptake after` (`1.08 of 1.20`) and the lease line when the field is leased. The Review stage then dry-runs the exact call.
+- Put a compact chip on the field card: `Biochar - 610 d left` with a two-segment mini-bar; clicking opens the drawer scrolled to that record (`crop-plan.ts:353-364` is the current generic `Amended N active` chip).
+- Make the expiry Journal row actionable through the existing `enablingTool: apply_soil_amendment`: `Biochar on Field 2 expires in 30 days` with `Renew` (prefilled apply) and `Let it lapse` (acknowledge; the chip stays until expiry). Do not invent a cancel tool.
+- Add a `Long-term soil investment` suggestion when a field has free slots and low water holding or a falling organic-matter trend; its action opens the drawer, not the raw form.
+- Add a lease line to the deal block, borrowed from the land desk: `This field is leased. Soil improvements stay with the land.` with a `Learn more` glossary link - neutral text, not a warning colour.
+- Surface the harvest trend inside the drawer: for the selected field, last seasons' yield beside each amendment's cost and remaining days, with the honest caption that the causal share is not published.
+- Give biochar a glossary entry beside compost with the "for the land, not the crop" sentence.
+- In the AI cockpit, extend amendment trace rows with the product, acres, cost and slots the model committed, read from the tool-call arguments.
 
 ## Data and server needs
 
-- Project amendment records into `FieldView` (or an `AmendmentView`) with `amendmentId`, `appliedYearIndex`, `appliedDay`, `durationDays`, `endYearIndex`, `endDay`, remaining days, per-record effect and `overApplicationPenaltyCents`; today `observe-views.ts:2838-2840` exposes only `amendmentCount`, and the raw records arrive through the generic walker (`records.ts:178-231`) with a 14-field cap (`records.ts:125`).
-- Add field-scoped slot use, active count per amendment id and the current `amendmentUptakeFactor` / `amendmentWaterFactor` / `amendmentNitrogenCredit` to the field projection (engine functions at `soil-amendments.ts:478-519`).
-- Project the amendment profiles (name, price/acre, duration, effects) into `TurnContext`, or expose them through `context.products` with a typed amendment category so the picker never falls back to record ids.
-- Extend the `apply_soil_amendment` dry-run `details` with `costCents`, `costPerAcreCents`, `acres`, `slotsBefore/After`, `uptakeBefore/After`, `capReached`, `durationDays` and `endDay/endYearIndex`; the tool is dry-runnable through the field_work domain (`registry.ts:790-840`).
-- Carry the lease identity for a field: `FieldState.parcelId` (`field-state.ts:33`) joined to `LeaseAgreement.parcelId` (`land-state.ts:18`) in the field context, or add `leaseId` to the field projection.
-- Keep the harvest comparison sourced from run reports and label it an association; the engine owns yield effects.
-- In the AI trace, expose the tool arguments and a one-line summary for `apply_soil_amendment` so the cockpit can name the amendment, acres and cost (`decision-trace.ts:97-138`).
+- `amendmentProfile` already carries records, slots, caps, uptake, water, N and the product catalog (`observe-alerts.ts:3664-3726`); the two-season strip needs only `appliedYearIndex`, `durationDays` and `elapsedDays`, all already present (`observe-alerts.ts:3670-3692`).
+- A preview path for `apply_soil_amendment` returning cost, slots after, uptake after and cap status before commit; today the dialog relies on the generic dry run (`action-dialog.tsx:457-510`).
+- An `acres` argument on the tool and a per-acre inventory lot if the prompt's separate buy/apply loop is wanted - engine work (below).
+- Field ownership (owned/leased) in the field slice the drawer reads, or a frontend join to the land desk lease rows (`land-plan.ts:171`).
+- A per-field, per-season yield series beside amendment cost for the harvest trend; the season recap already reads field history (`season-recap.ts:465-509`).
 
 ## Accessibility
 
-- Keyboard: amendment cards are a radio group, the quantity stepper is a spinbutton with `+`/`-` buttons, and the two-season strip is a labelled list, not a canvas.
-- Duration is always days plus a text segment (`Season 1, 365 days`), never a bar alone.
-- Cost is shown per acre and total with the `$` and `ac` units; effect rows are sentences, not icon-only chips.
-- The stacking meter carries `3 of 6 slots` and `1.11 of 1.20` as text; the cap is a labelled notch with an accessible name.
-- The lease note is plain text with a link, not colour or an icon alone.
-- Reduced motion: bars render final values instantly; no fill animation is required for meaning (`global.css:216-230`).
-- Contrast: the duration bar and the cap notch keep WCAG AA against the card, and the `Today` marker has a text label.
+- The product table keeps real `<th scope>` headers (`crop-desk.tsx:598-640`); intent buttons must reorder it, never replace it.
+- The duration bar is a native `<progress>` whose aria-label carries amendment, elapsed and total (`crop-desk.tsx:552-554`); the two-season strip needs the same text equivalent (`Season 1: complete, Season 2: 245 of 365 days`).
+- `active` and `expired` are text badges (`crop-desk.tsx:544-546`); an `expiring` state must stay a word.
+- Units stay on every number: `d`, `%`, `kg/ha`, `$` and `$/ac`; the acres stepper keeps a 44 px target at 360 px and the deal block stacks in one column.
+- The lease note is a sentence with a link, never colour alone; the expiry card is reachable by keyboard, traps focus, and returns it to the alert row.
+- Reduced motion: the season segments are static per tick; the value is legible with animation off.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student has seen one amendment and knows amendments are field-level records with a cost and a duration.
-- **Likely misconception:** biochar is just expensive compost, and the benefit follows the crop rather than the field; the comparison must show 730 versus 365 days and the strip must survive a crop change.
-- **First success:** apply biochar to a small field, see `Biochar active · 730 days`, then change crop and still find the chip with its remaining days.
-- **Teaching order:** compare compost and biochar -> read slots and the cap -> read the lease note -> apply -> check the chip after the year boundary -> read the harvest comparison.
-- **Safe practice:** the comparison drawer and the apply preview change nothing until confirmation, so a student can weigh $98/acre against $42/acre without spending.
+- **Prerequisites:** the student has seen one amendment, knows amendments occupy field slots, and has met compost's 365-day bar.
+- **Likely misconception:** biochar is just expensive compost. The compare table must keep the 730 d versus 365 d and `$98` versus `$42` columns adjacent, and the chip must survive a crop change to prove the field owns it.
+- **First success:** apply biochar to one field and find `Biochar - 730 d` on the field card the same day, then still there after replanting.
+- **Teaching order:** compare compost and biochar, read the two-season strip, apply, check the chip after the year boundary, renew from the expiry note.
+- **Safe practice:** the comparison table and the intent buttons change nothing; the Review stage is a dry run before any cash moves.
 
 ## Usability risks
 
-- **Buying more than the cap helps with** - prevention: the apply dialog shows slots and the uptake factor before and after, with a flat-cap warning; recovery: the result names the active list and next expiry instead of a bare refusal.
-- **Regretting the spend in season one** - prevention: the two-season strip and the `value is in the second season` warning appear before confirmation; recovery: the history keeps the following harvests so the payoff is visible later.
-- **Improving leased land unknowingly** - prevention: the neutral lease note sits beside the cost on the apply dialog; recovery: the lease record is one click away before, not after, the commitment.
-- **Trust risk: misreading the end date** - prevention: the UI uses `durationDays` plus the applied date and shows `Ends Day 100, Year 2`, never the capped `untilDay`; recovery: the record page still exposes the raw stamp for audit.
+- **Buying past the cap** - prevention: the deal block shows slots after and the uptake factor against 1.20; recovery: the refusal names the active list and next expiry.
+- **Regretting the spend in season one** - prevention: the warning "the value is in the second season" plus the two-season strip; recovery: the drawer's harvest trend keeps the payoff visible later.
+- **Improving leased land unknowingly** - prevention: the neutral lease line in the deal block; recovery: the decision is made before applying, since no compensation is modelled.
+- **Reading the season strip as guaranteed returns** - prevention: the strip is labelled duration, not dollars, and the warning separates multi-season value from this season's return; recovery: the harvest trend judges it on evidence.
+- **Trust risk: a stale slot or cap figure** - prevention: the preview recomputes slots and cap when the dialog opens and says the field changed since the card was drawn; recovery: the refusal shows the current active list and next expiry.
 
 ## Emotional experience and pacing
 
-- **Before:** the tension of a large, slow purchase on ground that may not be yours.
-- **During:** deliberate commitment - acres, product, cost, slots, duration, lease note.
-- **After:** patience rewarded - the dry spell tests the water-holding claim and the second season still shows the chip.
-- **Peak and ending:** the dry-spell moisture reading is the quiet peak; the surviving second-season chip with remaining days is the ending. Remove the buyer's remorse of season one.
+- **Before:** the tension of a large, slow purchase on a field that looks fine today.
+- **During:** deliberate commitment - acres, cost, slots, duration, lease - with nothing hidden.
+- **After:** patience rewarded when the dry spell comes and the chip is still there.
+- **Peak and ending:** the second-season segment lighting at the year boundary is the ending; the dry-spell water reading is the quiet peak.
+- **Feeling to remove:** the suspicion that the money vanished into a table.
 
 ## Juice and feedback moments
 
-- **Biochar applied** (level 2): the first segment of the two-season strip fills and the field chip appears with `730 days`; reduced motion: instant segments; sound: none.
-- **Year boundary survived** (level 3, milestone): the second segment lights and the chip keeps its remaining days; reduced motion: static segment highlight; sound: none.
-- **Cap reached** (level 1, decision surface): the uptake meter flattens at 1.20 with a `no further uptake` note; reduced motion: same; sound: none.
-- **Expiry reminder** (level 1): an Inbox row with `Renew` and `Lapse`; reduced motion: same; sound: none.
+- **Biochar applied** (level 2): the season strip fills its first segment and the field chip appears with the day count; reduced motion: instant segment and numbers; sound: none.
+- **Year boundary survived** (level 3, milestone): the chip keeps its remaining days and the second segment lights; reduced motion: static segment highlight; sound: none.
+- **Cap reached** (level 1): the uptake factor sits flat at 1.20 with the cap label; reduced motion: same; sound: none.
 
 ## Open questions
 
 - Should the game model any compensation for soil improvements on leased land, or only state them?
 - Is a two-season strip clear enough, or does the player need a dollar-per-season comparison?
 - What harvest evidence would convince a student that biochar helped in a dry year?
-- Does a 730-day bar read as an investment or as an impossibly long wait?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] A student can explain why biochar costs more than compost and why it might still be worth it.
-- [ ] The two-season duration is visible before purchase and after application, using the authored duration rather than the capped stamp.
-- [ ] Slots and the uptake cap are shown before the player commits.
-- [ ] The effect persists across the year boundary and the chip still shows remaining days.
-- [ ] An expiry reminder offers renew or lapse before it expires.
-- [ ] The lease note appears before application on leased ground.
-- [ ] Rejections are specific and non-destructive.
+- [ ] The two-season duration is visible before purchase and after application, as days and as labelled segments.
+- [ ] The stacking cap (slots and uptake) is shown before the player commits.
+- [ ] The effect persists across the year boundary and the chip still shows the remaining days.
+- [ ] An expiry reminder appears before it lapses and offers a real next step.
+- [ ] Rejections are specific and non-destructive, and the form keeps its values.
+- [ ] No raw amendment id appears on the biochar surface; products are chosen by name with their profile.
+- [ ] Acres and cost are bounded, unit-labelled and defaulted to the whole field, and the strip is labelled duration, not a dollar guarantee.
+- [ ] The deal block shows acres, per-acre and total cost, duration, slots after, cap status and the lease note together, and applying ends in a receipt.
+- [ ] At 360 px the dialog has no horizontal overflow, targets are 44 px, and axe is clean with it open.
 
 ## Core dependencies (out of scope)
 
-- Applying to part of a field: the engine applies to `field.acres` and charges the whole field (`soil-amendments.ts:276-278`); the prompt's acres input is not an engine capability.
-- The biochar profile, effect sizes, 730-day duration, stacking caps and nutrient effects are engine-owned (`soil-amendments.ts:28-74`).
-- Whether biochar is a catalog SKU or an engine profile is a catalog decision (`soil_amendment.json:32-40`).
+- The biochar profile, effect sizes, 730-day duration, stacking caps and uptake maths are engine-owned (`soil-amendments.ts`).
+- Whether biochar is a catalog SKU or an engine profile is a catalog decision.
+- An `acres` argument and a separate amendment inventory lot need an engine tool change.
 - Lease compensation for soil improvements is not modelled; the UI only states that improvements attach to the field.
-- Persistence across the year boundary and the 730-day invariant are engine state (`soil-amendments.ts:173-209`).
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-07-inputs-water-and-sensors.md`):
-  - amendment profile drawer/picker
-- **Still open** (this report's own Gaps):
-  - The guided apply form is effectively empty: `apply_soil_amendment` has no required-argument group (`registry.ts:446-569`), so `amendmentId` never reaches `action.inputs`; it can only be typed into the Expert JSON editor (`action-dialog.tsx:200-210`) or Manual's full schema form. - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
-  - When amendment records exist, the `amendmentId` select is fed from amendment record ids by `buildEntityOptions` (`entity-options.ts:70-97`) instead of the four catalog profiles - a student would see `AM-0-120-1` as a product name. - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
-  - The shop has no amendment section, no per-acre price and no quantity field: `Order` prefills only `productId` (`shop-dialog.tsx:170-181`) and `order_input` is not given a quantity input by the guided form either. - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
-  - `untilDay` is a day-of-year stamp capped at 730 (`soil-amendments.ts:301-307`), so the crop desk can print `until day 730` for a biochar applied on day 100 - impossible in a 365-day calendar - while the true end (`durationDays` + `untilYearIndex`) is ignored (`crop-desk.tsx:431-433`). - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
-  - There is no two-season strip, no year-boundary marker, no remaining-days countdown, and no active-investment chip anywhere for amendments. - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
-  - `amendmentSlots` aggregates amendment records across the whole farm, not per field (`input-plan.ts:354-404`), and no cap is projected, so the "N of 6 slots" meter can be wrong and is usually `not reported` (`crop-desk.tsx:404-410`). - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
-  - The uptake factor and 1.20 cap are engine-only; the over-application penalty is charged silently. - still open
-  - The 30-day expiry alert is generic and offers the apply tool, not a `Renew` action with the product and field already chosen; `Lapse` does not exist. - still open
-  - Lease tenure never reaches the field decision: fields carry `parcelId` (`field-state.ts:33`) and leases carry `parcelId` (`land-state.ts:18`), but only the Land desk joins them. - still open
-  - No suggestion targets a long-term soil investment; the only amendment-adjacent suggestion comes from the expiry alert (`suggestions.ts:291-305`). - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
-  - The AI cockpit shows tool names, not the amendment chosen, the slots expected or any multi-season reasoning. - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

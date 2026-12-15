@@ -43,6 +43,10 @@ Your flower field is not one field - it is a patchwork of zones that bloom at di
 | Record a zone skip | Cut board > Parity | Zone, reason | Documented skip; parity unblocked |
 | View zone history | Zone board > History | Zone | Past cuts, grades and crops |
 
+- **Cut and grade inputs:** stems are a bounded whole number from the cut result, the grade is a picker (`a`, `b`, `c`, `cull` with words), and the minted lot id is generated and shown read-only - never typed by the player.
+- **Buyer and quantity:** the sale form picks the buyer by name and takes a bounded quantity in bunches against the lot's stems, with the grade badge beside it.
+- **Zone picker:** cut orders pick zones by name and pips, multi-select, with the parity state shown per zone; the cutter and crew are pickers with availability reasons.
+
 ## Screens and panels
 
 - **Cut board:** one row per zone: zone name, acres, stage, cut counter as numbered pips (1-4), stems ready, weather gate (OK / rain / frozen / heat), last grade, next action.
@@ -60,6 +64,10 @@ Your flower field is not one field - it is a patchwork of zones that bloom at di
 - **Warnings:** zone not at bloom, cut counter already at 4, zone wet or frozen, cooler full, duplicate lot, parity paused.
 - **Grade honesty:** every bunch lot shows the zone and cut that produced it; a cull in one zone can never be relabelled as another zone's grade a.
 - **Units:** bunches and stems everywhere, with a hover explanation - the bushel cap and moisture test never appear on a flower lot.
+
+- **In-dialog receipt:** a cut and grade ends in a receipt - `Zone 3, cut 2: 1,240 stems, grade b - lot FLW-Z3-C2 minted` - with the cooler location and a `Sell now` or `Cut another zone` choice; a sale ends with the settled proceeds at the earned grade.
+- **Deal before commitment:** the cut preview shows expected stems, grade range, cooler space and labour, with the value labelled `estimate` until grading mints the lot.
+- **Parity honesty:** the parity banner states which zone is behind and what is paused, and `Record a skip` requires a reason before the later cuts unlock.
 
 ## Progression and unlocks
 
@@ -91,6 +99,9 @@ Your flower field is not one field - it is a patchwork of zones that bloom at di
 - Reduced motion stops the bloom pulse.
 - Bunch and stem counts use tabular figures.
 
+- At 360 px the cut board rows and the lot list stack as cards with no horizontal overflow, cut and sale buttons keep 44 px targets, and the parity banner stays above the fold rather than in a scrolled table header.
+- Axe reports no serious/critical violations on the cut board, the grade form and the lot list; the cut-counter pips expose `cut 2 of 4` as text in the accessible name, and the grade badge reads `b - good`, not the letter alone.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student can read a field card (zone, acres, stage) and knows flowers are cut repeatedly and sold in bunches and stems, not bushels.
@@ -105,6 +116,9 @@ Your flower field is not one field - it is a patchwork of zones that bloom at di
 - **Reading one zone's grade as the field's grade** - prevention: every lot card names its zone and cut; recovery: the heterogeneity strip shows each zone's last grade side by side.
 - **Forgetting the parity rule** - prevention: the parity banner names the lagging zone; recovery: "Record a skip" asks for a reason and unblocks the later cuts.
 - **Trusting a lot value before grading** - prevention: the cut result is labelled "estimate" until grading mints the lot; recovery: the lot list shows the settled grade and value.
+- **A sale of one zone's lot read as the field's grade** - prevention: every lot card names its zone and cut and the sale form repeats the grade badge; recovery: the heterogeneity strip shows each zone's last grade side by side.
+- **A cut refused with no visible reason** - prevention: the disabled cut says `not at bloom (GDD 640 of 900)`, `frozen` or `cooler full`; recovery: the row offers `View growth`, `Wait for the forecast`, `Sell now` or `Expand the cooler`.
+- **A duplicate lot id read as success** - prevention: minting is refused with `nothing was minted` and the list is unchanged; recovery: `View history` shows the existing lot.
 
 ## Emotional experience and pacing
 
@@ -135,6 +149,10 @@ Your flower field is not one field - it is a patchwork of zones that bloom at di
 - [ ] A lagging zone stays visible in the field view.
 - [ ] Rain, frost or heat refusal is specific and offers a next step.
 - [ ] Four cuts per zone can be completed and the season summary reconciles.
+- [ ] The cut board, grade form and sale form share one shell, and no lot id is typed by the player - it is generated and shown read-only.
+- [ ] Stems and bunches are bounded whole numbers with units, and a lot's value is labelled `estimate` until grading mints it.
+- [ ] Each cut and sale ends in a receipt, and a cull never carries another zone's grade.
+- [ ] 360 px has no horizontal overflow, axe is clean for serious/critical, and a test names "a zone's cull cannot be sold as another zone's grade a".
 
 ## Core dependencies (out of scope)
 

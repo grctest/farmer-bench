@@ -44,6 +44,7 @@ You run cattle and nothing else. Your days are milking and cooling, a calf on th
 | Schedule health | Herd > Health > Programme | Task kind, interval | Queues vaccines and diagnostics; the fridge must stay cold |
 | Handle manure | Herd > Manure or field action | Facility, field, amount | Registers storage, hauls or applies within setbacks and season bans |
 | Sell | Herd > Sell | Milk lot, cull cow, calf, carcass | Posts one quote with grade, condition and premiums itemized |
+| Mix and feed (detail) | Herd > Feed > New ration | Ration picker labelled by phase with its ingredient list; kg per head bounded by bunk space and reserve days, step 0.5 kg, defaulting to the phase's recommended rate; transition days defaulting to 7 | Draws real lots; an over-bunk entry shows "bunk allows 18 kg/head" inline before Review |
 
 ## Screens and panels
 
@@ -62,6 +63,8 @@ You run cattle and nothing else. Your days are milking and cooling, a calf on th
 - **After commitment:** journal in plain language ("Collected 1,240 kg milk at 4.1% fat, 3.3% protein; SCC 180k; tank 3.8 C"), inbox with a link to the herd, cash and inventory deltas, settled gauges.
 - **Warnings:** heat stress, mastitis, lameness, warm tank, manure storage near full, winter spreading ban, disease quarantine or standstill.
 - **Never hide:** why a tank was dumped, why a milk or meat sale is blocked, whether a value is an estimate or a settlement, or the difference between a base quote and a net ticket.
+- **The deal is visible before commitment:** the Review step restates the animals affected, milk or gain expected (labelled an estimate), ration or treatment cost, the tank or withdrawal consequence, and cash before -> after.
+- **In-dialog receipt:** a milk collection, treatment or sale ends with a receipt in the dialog - seal, settled kg or quote, component and SCC lines, the lesson, and "Do another" - not a toast after the dialog closes.
 
 ## Progression and unlocks
 
@@ -95,6 +98,8 @@ You run cattle and nothing else. Your days are milking and cooling, a calf on th
 - The lactation curve, tank-temperature log and manure gauge each have a text summary and a data-table toggle.
 - Reduced motion disables the count-ups and tank animations; numbers land on the settled value.
 - 8th-grade copy; SCC, dry-off, dystocia, colostrum and MMP are explained on first use.
+- 360 px width is the reference phone: the herd header chips wrap, the tank card stacks above the tab strip, and the TMR component table scrolls inside its own container instead of widening the page.
+- Every touch target is at least 44 px, axe reports no serious or critical violations with the Sell dialog open, and each control's accessible name matches its visible label ("Cool the tank", not "cooler_toggle").
 
 ## Player mental model and learnability
 
@@ -111,6 +116,8 @@ You run cattle and nothing else. Your days are milking and cooling, a calf on th
 - **A withdrawal block reads as a bug** - prevention: Sell states the drug, the days remaining and the affected cows; recovery: link to the Health countdown.
 - **A sale quote is read as net** - prevention: the quote is labeled "base, before grade, fees and transport"; recovery: open the full ticket preview.
 - **Trust risk - the milk price looks settled when it is an estimate** - prevention: components and SCC deductions are marked estimate until the tank settles; recovery: the settled ticket shows each adjustment with its source.
+- **A missing component test reads as a perfect tank** - prevention: "not tested" rows with the last test date, never 0% fat or 0 SCC; recovery: run the test from the Dairy tab before the tank is sold.
+- **An unread manure gauge reads as an empty pit** - prevention: "not published" when the engine has no reading, with a source link; recovery: open the Manure tab to see the last recorded haul.
 
 ## Emotional experience and pacing
 
@@ -145,6 +152,11 @@ You run cattle and nothing else. Your days are milking and cooling, a calf on th
 - [ ] Manure shows N/P/K units, storage level, setbacks and the winter ban before application.
 - [ ] Every outlet - milk, cull cow, calf, auction, carcass - shows the same sale gate and the same reason when refused.
 - [ ] The recap separates settled cash from estimated herd value, and says "not available" for any margin the engine does not publish.
+- [ ] No raw tool name, JSON or id appears on the herd surface; pen, cow and outlet choices are pickers labelled by stage, condition and buyer.
+- [ ] Every number (kg fed, milk kg, SCC, tank C, treatment days, manure tonnes) is bounded, unit-labelled and defaulted where safe; estimates are marked and a missing reading says "not published", never 0.
+- [ ] The milk or cull sale dialog shows components, SCC deduction, base quote and net - with each line's source - before confirm, and ends in an in-dialog receipt.
+- [ ] With the Sell dialog open: axe is clean for serious/critical violations, keyboard focus is trapped then returned, and 360 px shows no horizontal overflow.
+- [ ] A test names the tank dump path and the withdrawal block: warm milk and treated cows are refused with a reason and the next action.
 
 ## Core dependencies (out of scope)
 

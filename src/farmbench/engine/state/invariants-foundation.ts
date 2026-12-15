@@ -403,14 +403,7 @@ function assertWaterSeams(state: FarmState): void {
   }
 }
 
-/**
- * Validates persisted hired-worker records, not just their seams.
- * Purpose: corruption introduced outside `hire_worker` (duplicate ids or an
- * out-of-range wage/shift/skill/fatigue) must fail the next tick instead of
- * silently persisting. Owner: invariants-foundation.ts, called from the hub.
- * Sync: keep the ranges aligned with `hire_worker` validation and the
- * `WorkerState` pay/fatigue writers in engine/labor.ts.
- */
+/** Validates persisted hired-worker records, not just their seams: corruption introduced outside `hire_worker` (duplicate ids or an out-of-range wage/shift/skill/fatigue) must fail the next tick instead of silently persisting. Keep the ranges aligned with `hire_worker` validation and the `WorkerState` pay/fatigue writers in engine/labor.ts. */
 export function assertLabourWorkers(
   workers:
     | readonly {

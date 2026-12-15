@@ -4,89 +4,99 @@
 
 ## Verdict
 
-Partially supported - lots carry units and grade and the apiary desk is projected, but no surface teaches pounds-not-bushels, prices a hive against expected seed set, or warns about oilseed self-heating as a distinct storage danger.
+Partially supported - sunflowers plant, grow, store and sell in pounds, the engine applies a stricter oilseed heating gate and settles shared Sclerotinia with dry beans, and the Apiary desk can book pollination contracts, but the guide never shows ¢/lb, hive cost and expected pounds are never priced together, and the boost is displayed as a settled-looking percentage with no estimate band.
 
 ## What the prompt asks for
 
-- Teach that sunflowers are sold in pounds, not bushels, and keep that unit honest from yield estimate to settlement.
-- Make pollination a real decision: hives cost money and change seed set.
+- Teach that sunflowers are sold in pounds, not bushels, and keep the unit honest from yield estimate to settlement.
+- Make pollination a real, visible decision: hives cost money and change seed set.
 - Show the two-year rotation and the shared Sclerotinia risk with dry beans.
 - Make oilseed storage feel different: damp sunflower self-heats fast.
 - Cover the full loop from planting through a specialty oil contract.
-- Provide a sunflower guide, pollination card, Field card, harvest panel, bin card, lot card, market desk and empty state.
-- Show hive cost and pollination boost together before commitment, and check afterwards whether the boost paid for itself.
-- Warn before a bloom-time spray beside hives and explain the pollination loss afterwards.
-- Never show a silent bushel conversion; every quantity is in pounds with the unit visible.
+- Guided Farm: a frost-free-field plan suggestion, a flowering pollination card, a Harvest banner and the oil contract at the Market desk.
+- Manual: crop guide, hive arrangement action, Field drawer and plant/arrange-hive/scout/spray/harvest/store/sell.
+- An AI cockpit Sunflower job card with pollination status, pounds-based yield and hive/harvest decisions.
+- A hive receipt and a deal line that price hive count against expected extra pounds at the current ¢/lb, with the boost marked as an estimate until the season review settles it.
+- A bounded hive stepper and a dryer temperature slider with a safe band, a hard ceiling and a default.
+- Accessibility: pound and cent units always spoken, text alternatives for the pollination card, bee warnings with icon+text+color, and an escapable hive stepper.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Read the sunflower guide | partial | partial | no | The `Crop guide` card shows name, category, maturity, seed rate and stand life only (`crop-desk.tsx:864-913`, `crop-plan.ts:257-285`); no pound-based unit card or pollination explainer. |
-| Plant in the May 1 - Jun 15 window | partial | partial | no | `plant` is a generic form (`action-catalog.ts:44-52`) and the `Guided season` preview lists field, acres, stage, soil temp and water (`crop-season-wizard.tsx:34-82`); no crop window. |
-| Arrange a hive with cost and boost | partial | partial | no | The apiary desk is projected (`protocol.ts:936`, `observation.ts:628`), pollination contracts with `hivesRequired` render in the neighbours desk (`neighbours-desk.tsx:630-665`), and `manage_bees` exists in the tool browser; the action catalog has no hive action and no expected seed-set preview. |
-| Spray warning beside hives at bloom | partial | partial | no | The pest triage wizard adds a bloom/hive note (`pest-triage-wizard.tsx:186-202`) and the engine label check emits pollinator adjacency (`work-order-label-checks.ts:215-240`); the generic spray form carries no bloom warning. |
-| Rotation with shared Sclerotinia risk | partial | partial | no | Rotation hint and history verdict show generic continuous-crop/pathogen reasons (`crop-plan.ts:216-247`, `crop-desk.tsx:1039-1067`); no sunflower↔dry-bean shared-pathogen chip. |
-| Harvest pounds and moisture | partial | partial | no | Generic mature/GDD/15% readiness (`crop-plan.ts:292-351`); settled `qualitySplit` has moisture/test weight (`observe.ts:850-854`) but no pounds-based yield preview and no 8-10% band or 15% severe gate. |
-| Store damp oilseed safely | partial | partial | no | Structure risk summary (heating/wet holding/sample grade) and lot fields are typed (`protocol.ts:819-858`), the dryer asset is projected (`protocol.ts:996-1008`) and `storage-desk.tsx:157-208` prints hints; no oilseed-specific self-heating meter or drying action in the crop desk. |
-| Sell by the pound with oil gates | partial | partial | no | Price board and contracts (`market-desk.tsx:606-640`, `market-desk.tsx:707`), lot unit is typed (`protocol.ts:842`); no ¢/lb unit line or oil-contract quality gate card. |
-| Season review of the hive payoff | no | no | no | The season recap is money, score and decision counts (`season-recap.ts:295-304`); no pollination or hive payback line. |
+| Sunflower guide with pound-based unit card, pollination and rotation notes | partial | partial | no | The guide shows name, category, maturity, seed rate and stand life (`crop-desk.tsx:1698-1739`); the produce card returns null for oilseed handling (`crop-desk.tsx:283-382`); no price, unit or rotation note appears |
+| Hive arrangement with cost and expected seed-set boost | partial | partial | no | The Apiary desk has a Pollination tab (`apiary-desk.tsx:659-732`) and contract offers exist (`registry-apiary-contracts.ts:59-90`, `:236-330`); the field carries only a pollination chip (`crop-plan.ts:266-287`); the action catalog offers `manage_bees` but no hive action (`action-catalog.ts:1094-1099`) |
+| Boost shown as an estimate, settled in review | partial | partial | no | The chip prints a factor and labels its authority `settled` (`crop-plan.ts:278-283`); no range, no cost, and the season review has no pollination row (`season-recap.ts:290-350`) |
+| Bee-hazard spray warning | partial | partial | no | `bloomSprayHiveHazard` is modeled (`bees.ts:670-690`) and appears as a chip once the risk exists (`crop-plan.ts:268-287`); the spray form is generic, so nothing warns before confirmation |
+| Pounds, not bushels, from estimate to settlement | partial | partial | no | Price board carries the market unit (`market-desk.tsx:827-906`); lot and channel rows carry units (`grain-sale-wizard.tsx:119-166`); the engine converts oilseed lb to bu with the catalog test weight (`crop-quality.ts:2598-2612`) and the spot sale handles it (`markets-tool-sell-spot.ts:502`); the guide teaches none of this |
+| Two-year rotation and shared Sclerotinia with dry beans | partial | partial | no | Rotation verdict and reasons (`crop-desk.tsx:1889-1908`, `:2009-2020`); the harvest settles Sclerotinia for sunflower and dry bean (`crop-completion-harvest.ts:1219-1225`); the reference tool's shared-pathogen note exists only on dry bean (`observability.ts:1877-1881`) |
+| Damp oilseed self-heating | partial | partial | no | The heating gate is modeled with an oilseed branch (`drying.ts:1776-1839`); storage badges and hints show heating risk and "Oilseed lot: stricter heating gate" (`storage-desk.tsx:296-313`); the bin strip shows a heating badge (`crop-desk.tsx:2197-2225`) |
+| Dryer temperature safe band and ceiling | partial | partial | no | A dry action exists (`action-catalog.ts:834-840`); the engine publishes `maxDryingAirTempC` in details (`storage.ts:1459-1460`, `:2297-2307`); the form only shows a slider when the schema declares min/max (`action-inputs.tsx:597-610`), and no safe band is stated before commit |
+| Specialty oil contract with gates and premium | partial | partial | no | Contract book and buyer board (`market-desk.tsx:998-1019`); the sale gate names contract requirements (`sale-estimate.ts:188-230`); no sunflower-specific quality-gate card |
+| Harvest pounds and moisture | partial | partial | no | Handling bands 8-10% safe, 15% severe are read by the readiness card (`crop-plan.ts:758-914`, `grain-handling.json`); pounds come from the oilseed conversion (`crop-completion-harvest.ts:685-691`, `:1014`) |
+| Season review: did the boost pay for itself? | no | no | no | The recap reports decision counts and failure codes (`season-recap.ts:290-350`); variety performance is not reported (`:527-533`) |
+| AI job card with hive and harvest decisions | no | no | partial | The cockpit is a generic launcher plus log/timeline (`AIScreen.tsx:780-895`, `live-output.tsx:145-190`) |
+| Accessible hive stepper and pound units | partial | partial | no | Number control supports min/max/step and a slider (`action-inputs.tsx:509-638`); no hive-specific stepper or live region exists |
 
-Legend: yes = the surface supports the requirement end to end; partial = some projection or control exists but the decision is incomplete; no = absent.
+Legend: yes = the surface exists and shows the required information; partial = something exists but a required part is missing or generic; no = nothing player-facing exists; every evidence cell names the component, module or tool.
 
 ## Gaps
 
-- No pound-based unit story: seed rate units come from the catalog (`observation.ts:1150-1167`), lots carry `unit` (`protocol.ts:842`), but nothing says "yield in lb/ac, price in ¢/lb" or prevents a reader from assuming bushels.
-- Test weight is settled in the field explain block (`observe.ts:852-854`) but the lot card has no test-weight basis, so the pound basis is unverifiable at sale.
-- Hive cost and seed-set boost are never shown together; the apiary desk and pollination contracts are elsewhere and read-only.
-- The bloom-spray warning is trapped inside the pest triage wizard; spraying from the Field card or the Guided season flow skips it.
-- Shared Sclerotinia risk is not surfaced; the dry-bean pest profile exists in the pest desk projection (`protocol.ts:986-992`) but the rotation chip does not connect it to sunflower.
-- Storage risk is boolean: `siloHeatingRisk`/`heating` badges (`crop-plan.ts:391-425`) with no fast-rising oilseed meter, no temperature trend and no recommendation sentence.
-- Harvest readiness uses a generic 15% gate; sunflower's 8-10% safe band and 15% severe gate are absent.
-- No oil-contract gate card and no season-review hive payback.
+- The unit story is missing from the guide: no sunflower surface in the Crop desk shows ¢/lb or lb/ac; the only pound price is a row on the Market desk price board (`market-desk.tsx:827-906`).
+- Hive cost and expected pounds are never shown together: pollination contracts live in the Apiary desk (`apiary-desk.tsx:659-732`) while the sunflower field shows only a factor chip (`crop-plan.ts:266-287`), so the trade the prompt calls central cannot be seen.
+- The boost is presented as settled: the chip's authority is `settled` (`crop-plan.ts:278-283`) with no range and no "estimated" word, even though the season review is where it should become a real number.
+- Shared Sclerotinia is invisible from the sunflower side: the engine settles it for both crops (`crop-completion-harvest.ts:1219-1225`), but the guide's shared-pathogen note is dry-bean-only (`observability.ts:1877-1881`) and the field panel shows a generic rotation reason (`crop-desk.tsx:2009-2020`).
+- The bee hazard is post-hoc: it appears as a chip after a bloom spray, not as a warning before confirmation (`crop-plan.ts:268-287`).
+- The dryer's safe band and hard ceiling are only in the result details (`storage.ts:2297-2307`); the form has no labeled band or default before the player commits.
+- Sunflowers have no variety rows in `varieties.json`, so the varieties table is empty for them and there is no seed comparison.
+- Damp-oilseed danger is scattered across a storage hint, a badge and a bin strip (`storage-desk.tsx:296-313`, `crop-desk.tsx:2197-2225`) instead of one bin card that leads with self-heating.
+- The season review cannot say whether hives paid for themselves (`season-recap.ts:290-350`).
 
 ## Proposed UX
 
-- **Sunflower guide**: a pound-based unit card ("Yield is measured in lb/ac; price in ¢/lb"), a pollination explainer and a rotation card naming the shared Sclerotinia risk with dry beans.
-- **Pollination card** at flowering: hive availability from the apiary desk, hive count, placement advice, hive cost and expected seed-set change side by side, and a warning if a spray is planned during bloom.
-- **Field card**: head-development stages, pollination status, rotation-history chip, water/nitrogen stress and disease pressure.
-- **Harvest panel**: moisture against the 8-10% safe band, a 15% severe gate, expected pounds (never a bushel conversion) and a header check.
-- **Bin card**: oilseed self-heating warning first, then moisture, temperature, days held and aeration status with a plain recommendation (dry, aerate or sell now).
-- **Lot card**: pounds, test-weight basis, moisture, grade and a repeated "price is per pound" line.
-- **Market desk**: commodity channels beside the specialty oil contract with its quality gates and premium.
-- **Season review**: hive cost vs seed-set boost, with a paid-for-it verdict.
-- Primary flow: plan board → plant → flowering pollination card → bee-safe spray timing → harvest in pounds → bin self-heating check → oil or spot sale → hive payoff review.
+- **Guide unit card.** "Yield is measured in lb/ac; price in ¢/lb." A worked example with units - `2,200 lb/ac x 25¢/lb = $550/ac gross (estimate)` - and a note that an approximate bushel figure is a settings-only display, never the settlement unit.
+- **Pollination card at flowering.** On the Field card: hives needed per acre (0.5 for sunflower), provider picker with names and availability reasons, a hive-count stepper, cost per hive x count, expected extra pounds as a range, and that range valued at the current ¢/lb - all on one line, with the boost marked "estimated until harvest". Buttons: "Book hives" and "Not this year".
+- **Hive receipt.** Hives booked, provider, placement, cost, expected seed-set boost, and "Hire hives elsewhere" beside "Done".
+- **Bloom-spray warning.** A pre-confirmation bee-hazard note on any insecticide at bloom when hives are present, with the pollination-loss explanation available afterwards.
+- **Rotation card.** Sunflower after sunflower or after dry beans shows shared Sclerotinia pressure with the cause and a suggested break crop, using the same wording as the field rotation chip.
+- **Bin card.** Oilseed self-heating warning first, then moisture, temperature, days held and aeration status; a dryer temperature slider with a safe band, a hard ceiling and a default below it, updating drying time, fuel cost and heating risk live.
+- **Lot card.** Pounds, test-weight basis, moisture, grade and a "price is per pound" line, with a bushel equivalent only behind the settings toggle.
+- **Market desk.** The oil contract card lists its quality gates and premium, beside the spot channel and the feed fallback with the reason for each.
+- **Season review.** A hive card: hive cost, extra pounds settled, value at the settled price, and one line saying whether it paid for itself.
+- **AI cockpit card.** Read-only: pollination status, pounds-based yield, and each hive/harvest call with a tool name and one-sentence reason.
 
 ## Data and server needs
 
-- The lot unit and grade are already typed (`StorageLotView`, `protocol.ts:838-858`); add a test-weight basis and a per-pound price field to the sales projection (`protocol.ts:800-804`).
-- The apiary desk is bounded (`DeskViews.apiary`, `protocol.ts:936`); add a `PollinationView` (hives, cost, expected seed-set delta) and expose `manage_bees` through a Guided Farm action.
-- Project `qualitySplit.testWeight` and `pollinationPct` (`observe.ts:850-858`) into the lot and harvest surfaces.
-- Shared pathogen pressure needs a rotation reason from the engine (the `RotationAcceptanceView.reasons` already exists, `protocol.ts:1074-1084`); the UI can only display it.
-- A drying/aeration action is missing from `action-catalog.ts`; the storage risk flags exist but there is no verb to act on them.
-- Specialty oil contract gates need term fields in the sales projection (`protocol.ts:800-804`).
+- Project hive requirement and sensitivity per crop onto the field, and hive provider offers with availability reasons, instead of only inside the Apiary desk (`bees.ts:608-687`, `registry-apiary-contracts.ts:59-90`).
+- Publish the expected pollination boost as a range with its basis, and keep the settled factor a separate field so the chip cannot imply certainty (`crop-plan.ts:278-283`).
+- Publish the shared-pathogen note for both members of a pair, not only dry bean (`observability.ts:1877-1881`).
+- Publish the max drying air temperature and safe band as action-input metadata before commit (`storage.ts:2297-2307`).
+- Add sunflower's reference price and unit to the crop projection, which currently carries no base price (`observation.ts:4873-4905`).
+- Carry hive booking details into the turn receipt and the field's pollination record.
 
 ## Accessibility
 
-- Pound and cent units are always spoken and displayed; a settings toggle can show an approximate bushel equivalent for learners.
-- The pollination card and charts have text alternatives.
-- Bee-hazard warnings pair icon, text and color.
-- Tables sort by net dollars and announce units; the self-heating meter is readable without color.
+- The hive stepper is keyboard operable with arrow keys, cost and boost are a live region, and Escape returns focus to the Pollination card without booking.
+- Every price keeps `¢/lb` next to it at 360 px instead of wrapping it away, and the card stacks with no horizontal overflow.
+- The pollination card has a text alternative, and bee warnings pair icon, text and color.
+- Tables sort by net dollars and announce units.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student has grown an oilseed or a pollinated crop and knows a lot is sold by grade and moisture.
-- **Likely misconception:** sunflowers sell like grain by the bushel. The lot card and market desk keep "pounds × ¢/lb" visible from yield estimate to settlement.
-- **First success:** rent one hive at flowering, see the expected seed-set boost priced against the hive cost, then sell a lot by the pound.
-- **Teaching order:** pounds not bushels, pollination and hives, the two-year break and shared Sclerotinia risk with dry beans, drying and storage, then the oil contract.
-- **Safe practice:** the hive preview shows cost and expected pounds before commitment, and the season review checks whether the boost paid for itself.
+- **Likely misconception:** sunflowers sell like grain by the bushel. The lot card and market desk keep "pounds x ¢/lb" visible from estimate to settlement.
+- **First success:** rent one hive at flowering, see the expected boost priced against the hive cost, then sell a lot by the pound.
+- **Teaching order:** pounds not bushels, pollination and hives, the two-year break and shared Sclerotinia with dry beans, drying and storage, the oil contract.
+- **Safe practice:** the hive preview shows cost and expected pounds before commitment, and the season review checks whether the boost paid.
 
 ## Usability risks
 
-- **Spraying during bloom beside hives** - prevention: the bee-hazard warning appears before confirmation on every spray entry point; recovery: a pollination-impact journal line explains the loss.
+- **Spraying during bloom beside hives** - prevention: the bee warning appears before confirmation; recovery: a pollination-impact journal line explains the loss.
 - **Storing damp sunflower like grain** - prevention: the bin card leads with the oilseed self-heating warning; recovery: it recommends drying, aeration or immediate sale with discounts.
-- **Assuming the oil premium is banked** - prevention: the contract card lists its quality gates as met or unmet; recovery: a rejection shows the reason and the spot fallback together.
-- **Reading a bushel number that isn't there** - prevention: every quantity is in pounds, with a settings-only approximate equivalent; recovery: the lot card repeats "price is per pound".
+- **Assuming the oil premium is banked** - prevention: the contract card lists its quality gates; recovery: a rejection shows the reason and the spot fallback together.
+- **Reading a bushel number that is not there** - prevention: every quantity is in pounds, with the bushel equivalent settings-only; recovery: the lot card repeats "price is per pound".
+- **A hive provider shown as available but disabled at booking** - prevention: unavailable providers stay in the picker grouped with the reason and the default skips them; recovery: the card offers the next provider or a later date.
+- **The boost read as guaranteed pounds** - prevention: it is labeled an estimate with its range; recovery: the review says plainly whether it paid.
 
 ## Emotional experience and pacing
 
@@ -97,10 +107,9 @@ Legend: yes = the surface supports the requirement end to end; partial = some pr
 
 ## Juice and feedback moments
 
-- **Hives arrive** (level 2): bees drift across the head sprites and the expected seed-set number rises to its settled estimate; reduced motion: a hive icon and the number; sound: opt-in soft buzz.
-- **Harvest pounds count** (level 3, milestone): the lot counter rolls up in pounds and moisture settles exactly on the engine value; reduced motion: final values highlighted; sound: opt-in rustle.
+- **Hives arrive** (level 2): bees drift across the head sprites and the expected seed-set number rises to its band; reduced motion: a hive icon and the number; sound: opt-in soft buzz.
+- **Harvest pounds count** (level 3, milestone): the lot counter rolls up in pounds and the moisture settles on the exact values; reduced motion: final values highlighted; sound: opt-in rustle.
 - **Bin self-heating** (level 2): the temperature line climbs in amber; reduced motion: static number; sound: none.
-- **Manual and AI cockpit:** level 1 or 0 - hive and pound values appear as plain numbers in the form or log, with no buzz or celebration.
 
 ## Open questions
 
@@ -110,15 +119,19 @@ Legend: yes = the surface supports the requirement end to end; partial = some pr
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] A student can explain why sunflowers are priced by weight and not by bushel.
-- [ ] The hive cost and pollination boost appear together before commitment and in the season review.
+- [ ] Hive cost and pollination boost appear together before commitment and in the season review.
 - [ ] A bloom-time spray beside hives produces a clear warning and a consequence.
 - [ ] The shared Sclerotinia risk with dry beans appears in the rotation decision.
 - [ ] A damp sunflower lot visibly self-heats and loses value.
-- [ ] Specialty oil settlement only pays the premium when its quality gates are met.
+- [ ] Specialty oil settlement pays the premium only when its quality gates are met.
+- [ ] Every irreversible action has a preview and a confirmation.
+- [ ] No raw tool name, JSON or provider id appears on a player surface; hive providers are chosen by name.
+- [ ] Hive count is bounded and defaulted, and every price carries its unit in pounds and ¢/lb from preview to settlement.
+- [ ] Hive cost and the estimated boost are shown together before commitment, with the boost marked as an estimate.
+- [ ] Hive booking ends in a receipt, and a missing moisture or test-weight value reads "not published", never zero.
+- [ ] The pollination and lot cards are keyboard complete and overflow-free at 360 px.
+- [ ] A test names the behavior: the hive preview prices the expected boost against the hive cost and the receipt repeats both.
 
 ## Core dependencies (out of scope)
 
@@ -126,19 +139,3 @@ Legend: yes = the surface supports the requirement end to end; partial = some pr
 - The pound-based oilseed profile and self-heating storage model.
 - The shared pathogen pressure between sunflower and dry bean.
 - Specialty oil contract terms and market pricing.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
-  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: field risk chips, crop-protection drawer, handling profile, planting preview, perennial hub fixes, weed screen, rotation timeline.
-- **Still open** (this report's own Gaps):
-  - No pound-based unit story: seed rate units come from the catalog (`observation.ts:1150-1167`), lots carry `unit` (`protocol.ts:842`), but nothing says "yield in lb/ac, price in ¢/lb" or prevents a reader from assuming bushels. - still open
-  - Test weight is settled in the field explain block (`observe.ts:852-854`) but the lot card has no test-weight basis, so the pound basis is unverifiable at sale. - still open
-  - Hive cost and seed-set boost are never shown together; the apiary desk and pollination contracts are elsewhere and read-only. - still open
-  - The bloom-spray warning is trapped inside the pest triage wizard; spraying from the Field card or the Guided season flow skips it. - still open
-  - Shared Sclerotinia risk is not surfaced; the dry-bean pest profile exists in the pest desk projection (`protocol.ts:986-992`) but the rotation chip does not connect it to sunflower. - still open
-  - Storage risk is boolean: `siloHeatingRisk`/`heating` badges (`crop-plan.ts:391-425`) with no fast-rising oilseed meter, no temperature trend and no recommendation sentence. - still open
-  - Harvest readiness uses a generic 15% gate; sunflower's 8-10% safe band and 15% severe gate are absent. - still open
-  - No oil-contract gate card and no season-review hive payback. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

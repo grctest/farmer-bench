@@ -356,13 +356,69 @@ function ecosystemImageryEvidence(
   );
 }
 
-/** True when a record's verified credits have already been settled. */
-function ecosystemCreditsSettled(record: EcosystemMarketRecordState): boolean {
+/**
+ * True when a record's verified credits have already been settled. The typed
+ * year/day fields are the documented marker; the note is kept as a legacy and
+ * human-readable mirror so old snapshots still read as settled.
+ */
+export function ecosystemCreditsSettled(
+  record: EcosystemMarketRecordState,
+): boolean {
   return (
     (record.settledYearIndex !== undefined &&
       record.settledDay !== undefined) ||
     (record.note ?? '') === 'credits settled'
   );
+}
+
+/**
+ * One settlement price shared by the explicit tool and both Night passes. A
+ * supplied programme prices the issued credits; the programme-less Night sweep
+ * falls back to the quote fixed at verification. Both agree for a record
+ * verified under the current programme price.
+ */
+export function ecosystemSettlementCents(
+  record: EcosystemMarketRecordState,
+  program?: EcosystemProgram,
+): number {
+  if (program !== undefined) {
+    return ecosystemCreditPaymentCents(program, record.creditsIssued ?? 0);
+  }
+  const quote = record.settlementQuoteCents;
+  return quote !== undefined && Number.isSafeInteger(quote) && quote >= 0
+    ? quote
+    : 0;
+}
+
+/**
+ * One settlement marker written by every payment path: the typed year/day
+ * fields plus the note mirror. Purpose: the guard and the status NAV read the
+ * same marker no matter which path settled the record.
+ */
+export function ecosystemSettlementMarker(
+  record: EcosystemMarketRecordState,
+  clock: { readonly yearIndex: number; readonly day: number },
+): EcosystemMarketRecordState {
+  return {
+    ...record,
+    note: 'credits settled',
+    settledYearIndex: clock.yearIndex,
+    settledDay: clock.day,
+  };
+}
+
+/** One stable notice id for a record's settlement, shared by every path. */
+export function ecosystemSettlementNoticeId(
+  record: Pick<EcosystemMarketRecordState, 'id'>,
+): string {
+  return `NOTICE-ECOSYSTEM-SETTLED-${record.id}`;
+}
+
+/** Stable ledger completion key making a record's credit payment at-most-once. */
+export function ecosystemSettlementOnceKey(
+  record: Pick<EcosystemMarketRecordState, 'id'>,
+): string {
+  return `ecosystem:${record.id}`;
 }
 
 /** Verifies an enrolled record and issues credits, or rejects a failed practice. */
@@ -688,11 +744,7 @@ export function expireEcosystemRecordsForState(
     ) {
       return record;
     }
-    const quote = record.settlementQuoteCents;
-    const paymentCents =
-      quote !== undefined && Number.isSafeInteger(quote) && quote >= 0
-        ? quote
-        : 0;
+    const paymentCents = ecosystemSettlementCents(record);
     if (paymentCents <= 0) return record;
     ledger = postLedgerEntry(
       ledger,
@@ -706,26 +758,22 @@ export function expireEcosystemRecordsForState(
           amountCents: paymentCents,
         },
       ],
+      ecosystemSettlementOnceKey(record),
     );
     cashChanged = true;
     settledIds.push(record.id);
-    notices.push({
-      id: uniqueNoticeId(
-        `NOTICE-ECOSYSTEM-SETTLED-${record.id}-${clock.yearIndex}`,
-        state.notices,
-      ),
-      day: clock.day,
-      yearIndex: clock.yearIndex,
-      phase: clock.phase,
-      code: 'ECOSYSTEM_CREDITS_SETTLED',
-      message: `Ecosystem credits ${record.id} settled automatically for ${paymentCents} cents`,
-    });
-    return {
-      ...record,
-      note: 'credits settled',
-      settledYearIndex: clock.yearIndex,
-      settledDay: clock.day,
-    };
+    const noticeId = ecosystemSettlementNoticeId(record);
+    if (!notices.some((notice) => notice.id === noticeId)) {
+      notices.push({
+        id: noticeId,
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'ECOSYSTEM_CREDITS_SETTLED',
+        message: `Ecosystem credits ${record.id} settled automatically for ${paymentCents} cents`,
+      });
+    }
+    return ecosystemSettlementMarker(record, clock);
   });
   return {
     ...state,
@@ -769,12 +817,12 @@ export function ecosystemCreditPaymentCents(
   return Math.round(credits * program.credit_price_cents);
 }
 
-/** Net ecosystem value booked into NAV after the registry fee. */
+/** Net ecosystem value booked into NAV after the registry fee; settled records are cash, not NAV. */
 export function ecosystemNavCents(
   record: EcosystemMarketRecordState,
   program: EcosystemProgram,
 ): number {
-  if (record.status !== 'verified') return 0;
+  if (record.status !== 'verified' || ecosystemCreditsSettled(record)) return 0;
   return (
     ecosystemCreditPaymentCents(program, record.creditsIssued ?? 0) -
     (record.registryFeeCents ?? 0)
@@ -823,14 +871,9 @@ export function ecosystemPermanenceClawback(input: {
   };
 }
 
-/**
- * Whole permanence years held by a verified record on a given clock.
- * Purpose: one day-adjusted year count shared by the pending-clawback preview
- * and the cancel handler, so a record held one day short of its anniversary is
- * never treated as a full year by one path and not the other.
- * Owner: engine/ecosystem-markets.ts. Sync: every clawback caller passes the
- * same record and clock here instead of subtracting year indexes itself.
- */
+/** Whole permanence years held by a verified record on a given clock: one
+ * day-adjusted count shared by the pending-clawback preview and the cancel
+ * handler, so a record one day short of its anniversary is never a full year. */
 export function ecosystemYearsHeld(
   record: EcosystemMarketRecordState,
   clock: { readonly yearIndex: number; readonly day: number },

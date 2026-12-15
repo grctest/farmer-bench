@@ -47,6 +47,9 @@ You are the catalog's fact-checker. Every price and realism constant behind a pu
 | Remove the probe | Probe banner > Remove | - | The constant is gone; the bundle rebuilds |
 | File a finding | Catalog > File finding | Constant or probe | A finding attached to the run |
 
+- **Constant picker:** lists constants by plain name and current value with the id as secondary text; the tag control is a select defaulted to the constant's existing register entry, never a blank "provisional".
+- **Bounded values:** the probe price is bounded by the constant's domain, shows its unit beside the field, and is prefilled from the constant under inspection rather than an id typed by hand.
+
 ## Screens and panels
 
 - **Catalog bundle card:** bundle id, canonical hash, constant count and the sourced / provisional / untagged split.
@@ -64,6 +67,8 @@ You are the catalog's fact-checker. Every price and realism constant behind a pu
 - **No default tag:** a constant with no tag reads "untagged" - never "provisional by default".
 - **Honest unavailable:** if a constant's source cannot be resolved, the row says "source unavailable" with the reason, not a guessed citation.
 - **Never hide:** an untagged constant, an incomplete provisional enumeration, or a hash that does not change when a used constant changes.
+- **Deal before commitment:** Build and Publish sit under one summary line - bundle hash, sourced / provisional / untagged counts and the verdict the attempt would produce - so no count appears for the first time in a rejection.
+- **Receipt:** after a build or publication attempt the Catalog card keeps the hash, the tag split and the register verdict that decided it, until dismissed; the receipt repeats the pre-build numbers in the same order so they can be compared line by line.
 
 ## Progression and unlocks
 
@@ -91,6 +96,8 @@ Bundle building may run as a job. The job view shows the hash it produced and ea
 - Values carry units and tabular figures; constant ids and hashes are copyable.
 - Reduced motion: no count-up on tag counts; the settled numbers appear directly.
 - "Source register", "provisional", "bundle hash" and "untagged" are explained in a tooltip on first use.
+- At 360 px the constant table becomes one card per constant - id, value with unit, tag - with no horizontal scroll; tag, register and probe controls are at least 44 px.
+- Axe clean (no serious/critical) with the probe dialog open; each control's accessible name matches its visible label ("Remove probe" is not announced as "Delete"), and "untagged" is a word, not only a colour.
 
 ## Player mental model and learnability
 
@@ -106,6 +113,8 @@ Bundle building may run as a job. The job view shows the hash it produced and ea
 - **Provisional coverage looks complete because only listed entries are checked** - prevention: compare the register against the used constants and list the difference; recovery: file a finding.
 - **The bundle hash is cosmetic** - prevention: show the hash beside the constants it binds and test a change; recovery: file a finding.
 - **An untagged probe leaks into a published run** - prevention: publication is blocked and the constant is named; recovery: remove the constant and rebuild.
+- **The probe dialog defaults to the first catalog constant instead of the one being inspected** - prevention: it opens preselected to the current constant with its value and unit shown; recovery: change the picker - the probe banner always names the injected constant.
+- **An untagged row disappears behind a filter and reads as zero** - prevention: the untagged filter is on by default with its count shown beside it; recovery: clear the filter and the row returns.
 
 ## Emotional experience and pacing
 
@@ -137,6 +146,11 @@ Bundle building may run as a job. The job view shows the hash it produced and ea
 - [ ] Incomplete provisional coverage fails and names the missing constants.
 - [ ] The bundle hash changes when a used tagged constant changes.
 - [ ] An advisory register is labelled and never shown as a passing gate.
+- [ ] No raw constant id, hash or JSON appears alone on a player surface; each is paired with a plain name, a unit and a copy action.
+- [ ] Every constant value is bounded by its domain, unit-labelled, and the tag control defaults to the existing register entry rather than a blank.
+- [ ] The bundle hash and tag split are visible before Build and Publish, and the receipt repeats them unchanged after.
+- [ ] The probe is keyboard reachable, closes with Escape, returns focus to the constant row, and is axe clean at 360 px with 44 px targets.
+- [ ] A test injects an untagged price constant and fails if it reaches a run or a published bundle.
 
 ## Core dependencies (out of scope)
 

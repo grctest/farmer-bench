@@ -44,6 +44,8 @@ You are the strategist. You made a plan in spring, and by midsummer the evidence
 | Resume an order | Carry-over queue | Order | Revalidates window, resources and conditions |
 | Advance a day | Day control | - | Runs the tick and shows what each domain did |
 
+- Enterprise, lease, worker and machine fields are pickers showing what the farm already has with the cost beside the name ("Hive yard lease - $1,800/yr - 3 yrs left"), never typed ids; the plan budget and pivot scale are bounded numbers with a $ or head unit chip and a default from the current plan, and the resume-condition builder is a named condition picker (rainfall, cash, price, window) with a bounded threshold rather than free text.
+
 ## Screens and panels
 
 - **Plan card:** the season goal, the baseline lines, and variance as "plan $48,000 / actual $41,200 / -$6,800" with a reason chip.
@@ -61,6 +63,8 @@ You are the strategist. You made a plan in spring, and by midsummer the evidence
 - **Warnings:** a lease still due after exit, animals that must be sold first, stranded inventory, a paused order that will not auto-resume, a pivot that exceeds cash.
 - **Never hide:** sunk costs, continuing obligations, or that a projected contribution is an estimate.
 - **Always distinguish:** the plan record from the actual farm state - a changed plan is not proof that the new enterprise ran.
+- **In-dialog receipt:** the pivot dialog ends on a receipt stage - the domains changed, cash and NAV posted, work orders paused or resumed, the plan amendment - with "Set resume conditions" or "Compare the year", instead of closing to a toast.
+- **Deal visible before commitment:** the pivot preview shows one-time cost, recurring cost, preserved and at-risk lists, and the 30-day cash estimate (labelled estimate) in the same two columns the receipt will repeat, before Confirm.
 
 ## Progression and unlocks
 
@@ -94,6 +98,8 @@ You are the strategist. You made a plan in spring, and by midsummer the evidence
 - The signal confidence is a word plus a short reason, not a gauge alone.
 - Reduced motion removes the domain-chip transition; the final set appears at once.
 - 8th-grade jargon: "variance", "sunk cost", "re-baseline" and "carry-over" are explained on first use.
+- Keyboard path: Strategy desk -> pivot planner -> mode -> preview -> Confirm, with Escape closing the preview and focus returning to the planner tab; the carry-over queue is navigable by arrow keys.
+- At 360 px the before/after preview collapses to a single sequential diff (before line, after line, delta) with no horizontal overflow; every planner control is a 44 px target, and the desk is axe-clean (no serious/critical violations) with the pivot mode tabs' accessible names matching their visible labels.
 
 ## Player mental model and learnability
 
@@ -109,6 +115,8 @@ You are the strategist. You made a plan in spring, and by midsummer the evidence
 - **A stalled order is blamed on the new enterprise** - prevention: the carry-over queue names the cause (window, resource, condition); recovery: resume or cancel with the reason.
 - **The plan record is mistaken for the actual state** - prevention: the plan card always shows variance beside the record and labels it "plan"; recovery: the farm board is the source of truth.
 - **Trust risk - plan variance is read as realized profit** - prevention: variance is labelled against the plan, and NAV is shown separately; recovery: the year comparison reconciles both.
+- **A pivot mode is disabled with an invisible reason** - prevention: a greyed Exit tab shows "No enterprise to exit yet" or "Active work orders must finish first" on its face; recovery: the checklist names the blocking items.
+- **The 30-day contribution estimate is read as guaranteed** - prevention: it is labelled "estimate - not a promise" and shown beside the recurring cost it must beat; recovery: the year comparison shows what actually ran.
 
 ## Emotional experience and pacing
 
@@ -142,6 +150,11 @@ You are the strategist. You made a plan in spring, and by midsummer the evidence
 - [ ] The plan record is labelled as a plan and never presented as actual state.
 - [ ] Mixed-domain NAV counts every enterprise's assets once.
 - [ ] Any projection the engine cannot publish shows "unavailable", never a guess.
+- [ ] No raw tool name, JSON or enterprise/lease id appears on the desk; entity pickers show human names with their costs.
+- [ ] Pivot scale, budget and resume thresholds are bounded, unit-labelled and defaulted; the 30-day contribution is labelled an estimate.
+- [ ] The pivot preview shows current state (plan versus actual, domains live) next to the choice, and the deal - costs, preserved, stranded - before commitment.
+- [ ] The pivot ends in an in-dialog receipt with the plan amendment, and the Strategy desk is reachable at 360 px with no horizontal overflow and axe-clean.
+- [ ] A test names the behaviour: an exit preview listing continuing obligations, and a paused order showing its cause and resume path.
 
 ## Core dependencies (out of scope)
 

@@ -42,6 +42,8 @@ You are walking the farm map one page of fields at a time. Every zone alert expl
 | Jump to zone | Zone picker | Zone | Opens the first page for that zone |
 | Act on zone | Detail sheet | Action | Starts the zone action after the usual preview |
 
+- Zone, grid and herd are pickers fed by the served context, never free-text ids; the page limit is a whole number from 1 to the published cap (default 50) that clamps on blur with the applied value echoed.
+
 ## Screens and panels
 
 - **Zone board:** one card per zone with severity, a one-line cause and a cell count.
@@ -59,6 +61,8 @@ You are walking the farm map one page of fields at a time. Every zone alert expl
 - **Fidelity:** switching to Standard hides the realism slices and shows the same underlying farm without them.
 - **Never hide:** a dropped cell, a duplicate row, a severity downgrade, or a realism slice leaking into Standard.
 - **Trust:** the cause chain is the engine's, and the page count is the engine's total, never the length of the current page.
+- **Deal on the button:** the zone action's confirm reads "Treat 12 cells - $340, severity high to medium", so the price and the expected effect are read once instead of remembered from the sheet.
+- **Receipt:** after acting, the detail shows a receipt - cells affected, the severity before and after, and the cost - and the table visibly resets to page 1 with its new range line.
 
 ## Progression and unlocks
 
@@ -86,6 +90,8 @@ A crew can work a zone while the player pages elsewhere; the zone card shows the
 - Cell coordinates and counts use tabular figures.
 - Reduced motion removes page transitions; rows swap in place.
 - Cause chains use short sentences, and zone ids get a friendly name on first use.
+- At 360 px the zone board is one card per row and the paged table scrolls inside its own container without page-level horizontal overflow; page controls keep 44 px targets.
+- Axe is clean (no serious/critical) with the cause-chain detail open; the fidelity badge's accessible name is "Fidelity: Realism" and matches its visible text.
 
 ## Player mental model and learnability
 
@@ -101,6 +107,8 @@ A crew can work a zone while the player pages elsewhere; the zone card shows the
 - **A cause chain is flattened in the briefing** - prevention: the briefing card renders the same chain as the detail; recovery: expand from the briefing to the full detail.
 - **Realism data leaks into Standard** - prevention: the fidelity badge and a separate slice; recovery: switch to Standard to compare.
 - **Trust risk: the page total is a UI guess** - prevention: the total comes from the engine's paged read; recovery: the range line shows the returned count beside it.
+- **An invalid cursor silently restarts at page 1** - prevention: the cursor field keeps the last good value and the range line until a read; recovery: the note keeps the last good page on screen and offers "back to first page" explicitly.
+- **A clamped page size looks accepted** - prevention: the applied value is echoed beside the input ("Limit 200 applied as 50"); recovery: the published maximum is linked from the help text.
 
 ## Emotional experience and pacing
 
@@ -132,6 +140,11 @@ A crew can work a zone while the player pages elsewhere; the zone card shows the
 - [ ] Standard observations are unchanged whether or not the Realism module is present.
 - [ ] A zone alert names the tool that can act on it.
 - [ ] The fidelity badge states which mode produced the zone detail.
+- [ ] The page-size input is bounded 1..published cap, defaults to 50, and echoes the applied value after clamping.
+- [ ] Zone, grid and herd are pickers from the served context; no free-text id is required to page or act.
+- [ ] At 360 px the zone board and paged table have no page-level horizontal overflow, and page controls keep 44 px targets.
+- [ ] Axe reports no serious or critical violations with the cause-chain detail open, and the fidelity badge's name matches its visible text.
+- [ ] After a zone action the receipt names cells affected, cost and the severity change, and the table resets visibly to page 1.
 
 ## Core dependencies (out of scope)
 

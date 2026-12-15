@@ -46,6 +46,9 @@ You are the borrower every lender wants to keep: your books are clean, your coll
 | Clear a supplier hold | Distress tray | Supplier, evidence | Restores supplier terms if justified |
 | Record a credit denial | Distress tray | Application, reason | Keeps denial provenance for later decisions |
 
+- Loan, collateral asset, package document, supplier and application are pickers with context (loan with balance, asset with value and lien state, document with its due date), never typed ids; an asset that is already pledged is grouped under "Pledged" with its lien holder.
+- Draw and request amounts are bounded by the borrowing base headroom or the product cap, whole dollars with a $ unit chip and the headroom shown live under the field; the what-if guarantee percentage is a bounded slider (0 to 100%, step 5) that never mutates state.
+
 ## Screens and panels
 
 - **Lender header:** rating, borrowing base, eligible collateral, covenants with lights, next review date, pending disbursements, package completeness.
@@ -63,6 +66,8 @@ You are the borrower every lender wants to keep: your books are clean, your coll
 - **After commitment:** shelf and board updates, disbursement scheduled, ledger receipt, and a journal line ("Pledged the combine; borrowing base up $40,000").
 - **Warnings:** covenant watch or breach, package overdue, review window closing, lien on a sale attempt, disbursement pending, distress event.
 - **Never hide:** that a guarantee quote is not a credit, which asset backs the base, or that a breach has a fee and a rate step-up.
+- **In-dialog receipt:** a pledge, release, package filing or credit request ends on a receipt stage inside the dialog - the borrowing base change, the covenant headroom after, the fee and rate posted, and the journal line - with "Do another" rather than a separate toast.
+- **Deal visible before commitment:** the pledge dialog shows the engine value, advance rate and pledged value for the asset, the borrowing base before and after, and the covenant headroom after; the credit request shows the guarantee fee and rate - all before the confirm button.
 
 ## Progression and unlocks
 
@@ -93,6 +98,8 @@ You are the borrower every lender wants to keep: your books are clean, your coll
 - The covenant board has a table view; charts of base and debt have text summaries.
 - Reduced motion turns off warning pulses and count-ups; values appear final.
 - 8th-grade copy; "covenant", "borrowing base", "collateral", "guarantee" and "spread" are explained on first use.
+- Keyboard path is complete: Finance desk -> board or shelf row -> dialog -> confirm, with covenant rows focusable in order, focus trapped in the dialog and returned to the row on Escape.
+- At 360 px the Lender header, covenant board and collateral shelf stack in one column with no horizontal overflow; row actions and shelf verbs are 44px targets; axe is clean (no serious/critical) on the Lender desk and an open pledge dialog; each covenant row's accessible name matches its visible test, number and status, and clear/watch/breach carries a word, not colour alone.
 
 ## Player mental model and learnability
 
@@ -108,6 +115,9 @@ You are the borrower every lender wants to keep: your books are clean, your coll
 - **A covenant breach is discovered only at Night** - prevention: headroom is visible all day with a watch threshold; recovery: breach card with remedy and cost.
 - **A pledged asset is sold by mistake** - prevention: the sale outlet blocks and names the lien; recovery: release then sell.
 - **The package's missing document is unclear** - prevention: the checklist lists each document and its effect; recovery: a link to produce it.
+- **A covenant value that is not published reads as healthy** - prevention: an unavailable input shows "not published" with status "unknown", never clear; recovery: the board names which input the engine is missing.
+- **A release action is disabled with no visible reason** - prevention: a lien that cannot be released says why under the action ("loan balance not zero"); recovery: the loan row links the repayment.
+- **A quoted guarantee fee is read as the posted fee** - prevention: the quote card is labeled "quote only" and separated from the request receipt; recovery: the receipt shows the fee that actually posted.
 
 ## Emotional experience and pacing
 
@@ -141,6 +151,10 @@ You are the borrower every lender wants to keep: your books are clean, your coll
 - [ ] The package checklist shows each document's status and its effect on limits or spread.
 - [ ] A guarantee quote is labeled as a quote and the request is a separate action.
 - [ ] Credit access reconciles applications, disbursements, interest, fees, cash, debt and NAV for the season.
+- [ ] No raw tool name, engine id or JSON appears on the Lender header, board or shelf; loans, assets and documents are named as the player knows them.
+- [ ] Draw and request amounts are bounded by headroom or cap, unit-labelled and defaulted; an over-limit entry shows its error at the field.
+- [ ] Borrowing base, covenant headroom and lien state sit beside each choice, and what-if values are visually distinct from live values.
+- [ ] A pledge ends in an in-dialog receipt, and a test names it: pledging an asset raises the borrowing base and marks the asset liened everywhere it is listed.
 
 ## Core dependencies (out of scope)
 

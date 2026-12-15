@@ -4,7 +4,7 @@
 
 ## Verdict
 
-**Partially supported** - the engine really gates irrigation orders and stock water on a failed pump and emits named notices, but the dashboard has no pump card, pressure state, service list or blocked-order banner, and pump assets never appear in the Water desk.
+**Partially supported** - the engine already blocks irrigation and stock water through one paired pump/well gate, emits a once-per-day post-dispatch notice, and the Water desk shows per-field water service, a pump watch row with repair and the pass wizard's engine refusal; but there is no pump card with pressure and power state, no stock-water card, no banner that names the pump, and the 110-day clock is never taught.
 
 ## What the prompt asks for
 
@@ -13,112 +13,107 @@
 - Warn early when a pump-dependent order cannot deliver, including after dispatch.
 - Make repair a real work order and make the water come back visibly.
 - Keep power interaction understandable: a pump with no power does nothing.
-- Guided Farm: a `Water` group with condition, due day and `Irrigation` / `Stock water` chips, a blocked-order banner naming the pump, and water status on the field and herd cards.
-- Manual: `More tools` > `Infrastructure` / `Water` with inspect, repair, construct and a water service panel.
+- Guided Farm: `Water` group rows with condition, due day and `Irrigation`/`Stock water` chips, a blocked-order banner naming the pump, and water status on the field and herd cards.
+- Manual: `More tools` -> `Infrastructure`/`Water`, inspect/repair/construct and a water service panel with fields, herds and active orders.
 - AI cockpit: a `Water systems` panel with condition, due day, service headroom, blocked orders and the model's calls.
-- Screens: pump card, pressure gauge, blocked-order banner, water service panel, stock-water card, repair sheet, receipts and an empty state.
-- Feedback: a post-dispatch blocked notice emitted once; `No power - pump idle` with a link to generator or grid status; no silent no-water day.
+- Screens: pump card, pressure gauge (`normal`, `low`, `off`), blocked-order banner with `Repair pump`/`Cancel order`/`Queue`, water service panel, stock-water card, repair sheet, receipts and an empty state that teaches.
+- Feedback: service restored and orders unblocked before repair; a paused rather than skipped order on failure; a night notice emitted once; a power-outage line linking to generator or grid; in-dialog receipts and a deal visible before commitment.
+- Progression: unlock with the first irrigation or livestock water tutorial, with mastery badges for no lost irrigation day and stock water through a heat wave.
+- Failure paths: pump failed, no power, insufficient cash, overdue inspection, pledged asset, already-blocked-today; a rejected action changes nothing.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Pump condition, failed state and due day visible | no | partial | no | the pump asset is projected as `{id, kind, conditionPct, dueDay, failed}` (`observe-views.ts:2288-2296`) but the Drainage filter excludes it (`water-desk.tsx:369-373`); it appears only as a generic record (`records-dialog.tsx:79-108`) |
-| 110-day inspection clock | no | no | no | `infrastructureDueDay('pump')` is engine-only (`infrastructure-service.ts:69-70`); no countdown or deadline reaches the UI |
-| Irrigation order gated by a failed pump | partial | partial | no | order-time `IRRIGATION_ASSET_FAILED` with failed ids and `repair_infrastructure_asset` (`field-work-irrigation-gates.ts:46-66`); the paired gate is `pumpDependentOrdersGate` (`infrastructure-assets.ts:2711-2744`) |
-| Post-dispatch failure reported, not silent | partial | partial | no | the Night notice `PUMP_DEPENDENT_ORDER_BLOCKED` names failed pump/well counts (`infrastructure-assets.ts:2844-2882`), surfaced as a generic inbox/alert line (`journal-panel.tsx:346-362`) |
-| Stock water reflects a failed pump | partial | partial | no | `waterSystemStatus` returns `pumpServiceFactor`, `failedPumpAssetIds` and `failed` (`water-operations.ts:272-330`); the herd card shows only a raw reserve number (`animals-desk.tsx:798`, `herd-plan.ts:172`) |
-| Blocked-order banner with repair/cancel/queue | no | no | no | no pump-specific banner component exists; the order error text is the only signal |
-| Water service panel (fields, herds, orders) | no | no | no | `get_infrastructure_status` reports water service availability per pump/well (`registry/infrastructure.ts:419-425`) but no desk renders it |
-| Pressure gauge (`normal` / `low` / `off`) | no | no | no | no pressure state is modelled or projected anywhere in `src/_astro` or the observation view |
-| `Inspect` / `Repair` / `Construct` actions | no | no | no | the tools exist (`registry/infrastructure.ts:234-390`) but have no catalog entries (`action-catalog.ts`) |
-| Power dependency (`No power - pump idle`) | no | no | no | no pump code path reads `powerAvailable` (`water-operations.ts`, `water-rights.ts`, `infrastructure-assets.ts` have no match) |
-| Repair preview and recovered-service receipt | no | no | no | no pump preview or receipt exists; the NAV line is silent (`scoring-nav-helpers.ts:35-48`) |
-| Empty state teaching what a pump does | no | no | no | no pump section or empty state exists in the dashboard |
-| Water systems watchlist and model calls | no | no | partial | the AI cockpit is a job log/timeline (`AIScreen.tsx:167-213`); no water-systems panel exists |
+| Pump row with condition, due day and service chips | partial | partial | partial | the watch row prints `Pump`, id, condition, due day and an `Irrigation` affect chip (`water-desk.tsx:2031-2098`; `observe-views.ts:2422-2460`); there is no `Stock water` chip and no served-field list |
+| 110-day inspection clock and overdue | partial | partial | no | `infrastructure-service.ts:69-70` sets 110 days; the row countdown ignores the year index (`water-desk.tsx:2044-2048`) while the engine does not (`infrastructure-service.ts:103-115`); no teaching |
+| Pressure gauge (`normal`, `low`, `off`) | no | no | no | no pressure concept exists in the engine or the dashboard; `waterSystemStatus` publishes supply, freeze fraction and pump factor only (`water-operations.ts:272-330`) |
+| Blocked irrigation order names the pump and offers a fix | partial | partial | partial | order-time refusal `IRRIGATION_ASSET_FAILED` carries failed asset ids and `repair_infrastructure_asset` (`field-work-irrigation-gates.ts:58-77`); the Water desk blocked banner filters `field_access` only (`water-plan.ts:1253-1266`), so a pump block never appears there |
+| Post-dispatch block reported once, order paused | partial | partial | partial | `PUMP_DEPENDENT_ORDER_BLOCKED` is emitted at most once per field per day (`infrastructure-assets.ts:2845-2905`); the notice reaches the journal generically, with no pump card or resume action |
+| Water service per field (served/derated/blocked) | yes | yes | partial | `Water service` card prints source, flow, tariff, reliability, curtailment, status and the next refusal (`water-desk.tsx:1549-1640`; `water-plan.ts:954-1010`) |
+| Stock-water status: trough, freeze exposure, heater | partial | partial | partial | `waterSystemStatus` computes supply, freeze fraction, heater and failed pump ids (`water-operations.ts:272-330`); the pasture board shows `Water heated/unheated` and `Fence ok/down` (`animals-desk.tsx:2356-2362`); no trough level or freeze-exposure figure |
+| Power interaction (`No power - pump idle`) | partial | partial | partial | power outage pauses automation and the Power panel lists paused assets (`automation.ts:599-605`; `power-panel.tsx:230-249`); the pump asset and `waterSystemStatus` never read `powerAvailable` (`water-operations.ts:272-330`) |
+| Repair with preview of unblocked orders | partial | partial | partial | the watch row opens `repair_infrastructure_asset` (`water-desk.tsx:2105-2115`; `registry/infrastructure.ts:303-414`); the generic dry-run (`action-dialog.tsx:427-520`) does not list resumed orders |
+| Inspect with risk result, in context | no | partial | partial | `inspect_infrastructure_asset` exists (`registry/infrastructure.ts:263-297`) but has no row or banner button |
+| Empty state that teaches | partial | partial | no | the general empty is `Not published - this observation carries no asset watch list.` (`water-desk.tsx:2033`); no pump-specific state |
+| Teaching: tutorial, objective, glossary | partial | partial | no | a glossary entry explains a failed pump (`glossary.ts:517-523`); no tutorial step or objective covers water assets (`tutorial.ts:104-167`) |
+| Receipts (inspection, failure, night notice, repair, NAV) | partial | partial | no | the failure notice names the repair tool (`infrastructure-service.ts:291-295`); no pump receipt keeps pressure or service before → after |
 
 Legend: yes = the mode has a working surface today; partial = reachable but missing the decision-critical piece; no = absent.
 
 ## Gaps
 
-- Pump assets are invisible in the Water desk: the Drainage card's filter excludes `pump` (`water-desk.tsx:369-373`) and the record list keys on record kind, while infrastructure assets project as kind `asset` (`records.ts:78-83`).
-- The blocked irrigation order has no dedicated surface: the tool returns `IRRIGATION_ASSET_FAILED` (`field-work-irrigation-gates.ts:56-66`), but no banner names the pump, lists the field, or offers `Repair pump` / `Cancel order` / `Queue`.
-- A post-dispatch failure is one notice line (`infrastructure-assets.ts:2861-2878`) buried in the generic Inbox; the order is not visibly paused with a next action in the plan.
-- Stock water on the herd card is a bare `waterReserveL` read (`animals-desk.tsx:798`), not the engine's `waterSystemStatus` (`water-operations.ts:272-330`); a failed pump shows as zero reserve with no cause.
-- No pressure state exists: there is nothing between the pump asset's condition and the irrigation order, so `normal` / `low` / `off` cannot be shown honestly without new derived state.
-- Power and pump are not connected: the prompt's `No power - pump idle` has no engine backing, because no pump path reads the power seam.
-- `desks.infrastructure.assetWatch` pairs well and pump rows (`observe-views.ts:1959-1960`, `observe-views.ts:1980`) and is projected every turn (`observe-views.ts:2253`), but nothing renders it.
-- No pump deadline, low-condition warning, drought-window warning or stock-tank warning is pushed to the deadline list (`observe-alerts.ts:860-900`).
-- `explainCode` has no `PUMP_DEPENDENT_ORDER_BLOCKED`, `IRRIGATION_ASSET_FAILED` or `NO_POWER` copy (`language.ts:3-30`), and `GLOSSARY` has no `pump`, `stock water`, `pressure` or `derated` term (`glossary.ts:18-430`).
-- NAV and storm effects are silent: the write-down is folded into the aggregate (`scoring-nav-helpers.ts:35-48`) with no pump receipt.
+- The blocked-order banner cannot show a pump block: `blockedAccessRows` keeps only rows whose affects include `field_access` (`water-plan.ts:1253-1266`), while a pump row affects `irrigation` (`observe-views.ts:2453`).
+- No pressure state exists, so the gauge the prompt centres on would be invented UI unless the engine publishes it (`water-operations.ts:272-330`).
+- The pump card is the generic watch row: it never shows the fields and herds served, last inspected, repair price or power state, though the asset carries `fieldId` and `lastInspectedDay` (`infrastructure-assets.ts:181-216`) and the desk slice drops them (`protocol.ts:2175-2187`).
+- `waterSystemStatus` is used by livestock tools and the night tick (`livestock-tick.ts:400`; `registry-livestock.ts:2117`; `animal-care.ts:403`) but is not a desk projection, so the freeze exposure and supply figure never reach the herd card.
+- Power and water are not joined: a grid outage pauses automation (`automation.ts:599-605`) but a failed generator does not idle the pump in `waterSystemStatus`, so `No power - pump idle` cannot be shown truthfully yet.
+- The post-dispatch notice is a journal line with counts and a tool name (`infrastructure-assets.ts:2884-2890`); there is no `Repair pump` / `Cancel order` / `Queue` strip and no resume action.
+- Nothing stages a construct work order for a pump from Guided Farm; `registry-work-orders.ts:407-430` accepts the asset but the entry point is the tool index.
+- No receipt keeps pressure or service before → after, and no NAV line shows the pump's write-down or recovery (`infrastructure-service.ts:353-359`).
 
 ## Proposed UX
 
-- **Buildings & works > Water (Guided Farm):** `Pump P-1` row with a condition bar, `Condition 64%`, `Inspect in 8 days`, `Irrigation` / `Stock water` chips, `Serves: Field 2, Field 3, Herd 1` and a power chip (`Grid` or `Generator`).
-- **Pump card:** id, condition, due day and countdown, status word, served list, power state, last inspected, and `Inspect` / `Repair` buttons.
-- **Pressure strip:** a three-state meter (`normal`, `low`, `off`) with one plain sentence - "Pressure is low: Field 2 gets about half water until the pump is repaired." No hydraulics lesson.
-- **Blocked-order banner (field card and plan):** `Field 2 irrigation blocked - pump P-1 has failed.` with `Repair pump`, `Cancel order` and `Queue`. A post-dispatch block reuses the same banner once per field per day.
-- **Water service panel:** each field and herd with `served`, `derated` or `blocked`, plus active and queued orders and the shared pump.
-- **Stock-water card:** trough level, freeze exposure, heater option and cost, and `Pump P-1 failed - stock water stopped` when applicable.
-- **Repair sheet (preview):** crew, machine, days, cost, condition after, and `Will resume: Irrigate Field 2, water Herd 1`.
-- **Receipts:** inspection, failure, blocked-order notice, repair recovered-service, NAV line.
-- **Empty state:** "No pump yet. Pumps move water for crops and animals. Add one from the Shop."
-- **Primary flow:** schedule irrigation -> blocked banner names the pump -> open the pump card -> inspect -> repair preview -> confirm -> order resumes and the tank refills -> recovered-service receipt.
-- **Manual:** a pump table with condition, due day, service factor, served fields and herds, power state and `Inspect` / `Repair` / `Construct` / `Schedule inspection`.
-- **AI cockpit:** a Water systems panel with pump id, condition, due day, service factor, blocked order ids, power state, the model's calls and the recovered service after repair - quiet, read-only.
+- **`Water` group in the Water & infrastructure desk:** one row per pump/well pair with a condition ring, status word (`Normal`, `Inspect in 9 days`, `Overdue`, `Failed`), chips `Irrigation`, `Stock water`, `No power`, and `Serves Field 2, Field 3, Herd 1`.
+- **Pump card (side sheet):** id, condition, due day and word countdown, last inspected, power state (`Grid`, `Generator`, `No power`), a **pressure strip** (`normal`, `low`, `off`, `unknown` with a plain sentence), the service list (`Field 2 served · Field 3 derated · Herd 1 blocked`) and the repair price.
+- **Blocked-order strip:** `Irrigation on Field 2 is blocked - pump P-1 failed` with `Repair pump`, `Queue` and `Cancel order`; a post-dispatch notice says `The order did not deliver water today` and offers the same verbs.
+- **Stock-water card on the herd card:** trough level in litres, freeze exposure in plain words, heater state and cost, `Water supply N L/day` from the engine.
+- **Repair sheet:** crew, machine, days, cost, condition before → after, `Will unblock: Irrigation Field 2`, `Cash after`; confirm posts one cost line.
+- **Power link:** when the grid is down and no generator is running, the pump card shows `No power - pump idle` and links to the Power panel; when power is unknown it says `Power not published`, never `off`.
+- **Primary flow:** schedule irrigation → the preview checks the pump and power → refusal names the pump → the card shows condition, due day, service and pressure → `Inspect` returns a risk band → `Repair` previews the unblocked order → confirm → the water service row flips to `served` and the stock tank refills → the receipt keeps both.
+- **Empty state:** "No pump yet. Pumps move water for crops and animals. Register one from the Infrastructure tools."
 
 ## Data and server needs
 
-- Render pump/well rows from `desks.infrastructure.assetWatch` (`observe-views.ts:1959-1980`, `observe-views.ts:2253`).
-- Expose `waterServiceAvailable`, `serviceFactor`, `daysUntilDue` and `overdueDays` from `get_infrastructure_status` (`registry/infrastructure.ts:391-443`).
-- Project `waterSystemStatus` (`water-operations.ts:272-330`) onto the herd card and the water service panel instead of raw reserve.
-- Distinguish an irrigation pause from a weather pause and keep `PUMP_DEPENDENT` orders paused with a resume action (`infrastructure-assets.ts:2844-2882`, `scheduler/index.ts:977-984`).
-- Derive and publish one pressure state (`normal` / `low` / `off`) from pump service and installed capacity rather than inventing it in the browser.
-- Connect the pump to the power seam if `No power` is to be promised (`power-system.ts:786-794`).
-- Push pump due days, drought windows and stock-tank lows into the deadline list (`observe-alerts.ts:860-900`); add catalog actions `pump-inspect`, `pump-repair`, `pump-construct`, `schedule-inspection`.
+- Project `waterSystemStatus` per pump and herd (supply L, freeze fraction, heater effective, failed pump ids) into the desk view (`water-operations.ts:272-330`).
+- Publish a pressure state per pump (`normal`, `low`, `off`, `unknown`) with its basis; without it the gauge must be withheld, not faked.
+- Add `fieldId`, `lastInspectedDay`, `repairCostCents`, `serviceFactor`, `powerState` and the served field/herd ids to the asset slice (`protocol.ts:2175-2187`).
+- Include `irrigation` rows in the blocked-order strip, or add a second strip keyed on affects (`water-plan.ts:1253-1266`).
+- Join the power seam to the pump card so `powerAvailable` and the generator state are one read (`power-system.ts:236-246`).
+- Return the unblocked order ids from the repair preview so the sheet can list them (`registry/infrastructure.ts:303-414`).
+- Keep pump gating, the paired well rule and the once-per-day notice in the engine (`infrastructure-assets.ts:2722-2905`).
 
 ## Accessibility
 
-- Pressure is a word and a number, never a colour alone; `low` and `off` carry a plain sentence.
-- The blocked banner is announced politely and keyboard reachable; focus returns to the blocked order after repair.
-- The service list is a text table alternative to any chip row.
-- Volumes, depths and money carry units and separators; no raw `PUMP_DEPENDENT_BLOCKED` reaches the player.
-- Reduced motion keeps the gauge and tank updates instant and readable.
+- Pressure is a word, a number and a shape, never colour alone; `unknown` is distinct from `off` and both are in the gauge's accessible name.
+- Blocked orders are announced and keyboard reachable; the strip is a list, not a toast.
+- Water service lists are text alternatives to chips, with units (`L/h`, `mm`, `%`).
+- Amounts, depths and volumes carry units and separators; estimates are labelled.
+- Reduced motion keeps the gauge update instant and removes only the needle easing (`juice.ts:14-22`).
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows irrigation delivers water to a field and animals drink from a stock tank.
-- **Likely misconception:** a pump that runs delivers water everywhere. The pump card must show the service list and pressure state so a derated or blocked field is visible.
-- **First success:** repair pump P-1 and see the blocked irrigation order resume and `Water system normal` return.
-- **Teaching order:** read the pressure state, what the pump serves, blocked orders, power dependency, then stock water and freeze exposure.
+- **Prerequisites:** the student knows irrigation delivers water to a field and that animals drink from a stock tank.
+- **Likely misconception:** a running pump delivers water everywhere. The card must show the service list and the pressure state so a derated or blocked field is visible.
+- **First success:** repair pump P-1 and see the blocked irrigation order resume and the water service row return to `served`.
+- **Teaching order:** read the pressure state, what a pump serves, blocked orders, power dependency, then stock water and freeze exposure.
 - **Safe practice:** a low-condition pump that warns before it fails, so the first repair happens under no time pressure.
 
 ## Usability risks
 
-- **Scheduling irrigation without noticing the pump is failed or unpowered** - prevention: the order preview checks pump and power state; recovery: the banner offers `Repair pump`, `Cancel order` and `Queue`.
-- **Assuming a dispatched order delivered water** - prevention: a post-dispatch blocked notice emitted once; recovery: the notice links to the pump and pauses the order instead of skipping the day.
-- **Panicking at the pressure meter** - prevention: `low` and `off` carry a sentence, not just a colour; recovery: the card links to repair or to the generator when power is out.
-- **Trust risk: a herd losing water with no cause shown** - prevention: the herd card reads `Pump P-1 failed`; recovery: one `Repair` action and a recovered-service receipt.
+- **Scheduling irrigation without noticing a failed or unpowered pump** - prevention: the order preview checks the pump and power; recovery: the blocked-order strip offers `Repair pump`, `Queue` and `Cancel order`.
+- **Assuming a dispatched order delivered water** - prevention: a post-dispatch notice emitted once; recovery: it pauses the order and links to the pump instead of skipping the day.
+- **Panicking at the gauge** - prevention: `low`, `off` and `unknown` carry a plain sentence; recovery: the card links to repair, or to the generator when power is out.
+- **Trust risk: a missing pressure reading drawn as `off`** - prevention: `unknown` is a fourth state with `Not published`; recovery: the card links to the power state to disambiguate.
 
 ## Emotional experience and pacing
 
 - **Before:** a hot week and a field or herd that needs water - a low hum of urgency.
-- **During:** diagnostic focus on the pump card, the pressure state and the service list.
+- **During:** diagnostic focus on the pump card, the pressure and the service list.
 - **After:** relief as the tank fills and the irrigation runs again.
 - **Peak and ending:** water returning after the repair is the peak; the recovered-service receipt is the ending, showing exactly what came back.
 
 ## Juice and feedback moments
 
-- **Pressure recovers** (level 2): the meter eases from `low` to `normal` and the field chip clears; reduced motion: instant value with the word; sound: a soft pump hum, opt-in.
-- **Blocked-order banner** (level 1): a compact strip naming the field, pump and reason; reduced motion: same; sound: none.
+- **Pressure recovers** (level 2): the strip eases from `low` to `normal` and the field chip clears; reduced motion: instant value with the word; sound: a soft pump hum, opt-in.
+- **Blocked-order strip** (level 1): a compact strip naming the field, pump and reason; reduced motion: same; sound: none.
 - **Stock tank refills** (level 2): the trough level rises and the freeze chip fades; reduced motion: final level shown; sound: none.
-- **Repair resumes irrigation** (level 3, milestone): the order starts and the field card clears; reduced motion: instant state; sound: none.
 
 ## Open questions
 
 - Should a failed pump block new irrigation orders, or let them queue with a clear pause?
 - Is stock water more urgent than irrigation to a student, and should the herd card rank it first?
-- What pressure vocabulary (`low`, `derated`, `off`) is clearest without teaching hydraulics?
+- What pressure vocabulary (`low`, `derated`, `off`, `unknown`) is clearest without teaching hydraulics?
 
 ## Acceptance criteria
 
@@ -131,29 +126,14 @@ Legend: yes = the mode has a working surface today; partial = reachable but miss
 - [ ] A post-dispatch failure is reported rather than silently delivering no water.
 - [ ] The 110-day inspection clock and condition are visible.
 - [ ] A rejected action changes nothing.
+- [ ] Pressure is a word and a number, with `unknown` distinct from `off`; a missing value is never shown as `off`.
+- [ ] A test names the behaviour: a failed pump pauses an active irrigation order and the repair resumes it.
 
 ## Core dependencies (out of scope)
 
-- Pump-dependent order gating before and after dispatch is engine-owned (`infrastructure-assets.ts:2711-2744`, `infrastructure-assets.ts:2844-2882`).
+- Pump-dependent order gating before and after dispatch is engine-owned (`field-work-irrigation-gates.ts:58-77`; `infrastructure-assets.ts:2722-2905`).
 - Water service effects on irrigation and stock water must be exposed as structured status (`water-operations.ts:272-330`).
-- Power availability and its interaction with the pump come from the power seam (`power-system.ts:177-190`).
-- Storm damage and NAV pricing come from the engine (`scoring-nav-helpers.ts:35-48`).
-- The 110-day clock and inspection risk are engine rules (`infrastructure-service.ts:69-70`).
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-09-automation-infrastructure-energy.md`):
-  - power & backup card
-- **Still open** (this report's own Gaps):
-  - Pump assets are invisible in the Water desk: the Drainage card's filter excludes `pump` (`water-desk.tsx:369-373`) and the record list keys on record kind, while infrastructure assets project as kind `asset` (`records.ts:78-83`). - still open
-  - The blocked irrigation order has no dedicated surface: the tool returns `IRRIGATION_ASSET_FAILED` (`field-work-irrigation-gates.ts:56-66`), but no banner names the pump, lists the field, or offers `Repair pump` / `Cancel order` / `Queue`. - still open
-  - A post-dispatch failure is one notice line (`infrastructure-assets.ts:2861-2878`) buried in the generic Inbox; the order is not visibly paused with a next action in the plan. - still open
-  - Stock water on the herd card is a bare `waterReserveL` read (`animals-desk.tsx:798`), not the engine's `waterSystemStatus` (`water-operations.ts:272-330`); a failed pump shows as zero reserve with no cause. - still open
-  - No pressure state exists: there is nothing between the pump asset's condition and the irrigation order, so `normal` / `low` / `off` cannot be shown honestly without new derived state. - still open
-  - Power and pump are not connected: the prompt's `No power - pump idle` has no engine backing, because no pump path reads the power seam. - _likely addressed - verify_ (wave: "power & backup card")
-  - `desks.infrastructure.assetWatch` pairs well and pump rows (`observe-views.ts:1959-1960`, `observe-views.ts:1980`) and is projected every turn (`observe-views.ts:2253`), but nothing renders it. - still open
-  - No pump deadline, low-condition warning, drought-window warning or stock-tank warning is pushed to the deadline list (`observe-alerts.ts:860-900`). - still open
-  - `explainCode` has no `PUMP_DEPENDENT_ORDER_BLOCKED`, `IRRIGATION_ASSET_FAILED` or `NO_POWER` copy (`language.ts:3-30`), and `GLOSSARY` has no `pump`, `stock water`, `pressure` or `derated` term (`glossary.ts:18-430`). - still open
-  - NAV and storm effects are silent: the write-down is folded into the aggregate (`scoring-nav-helpers.ts:35-48`) with no pump receipt. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- Power availability and its interaction with the pump come from the power seam (`power-system.ts:186-246`).
+- Storm damage and NAV pricing come from the engine (`infrastructure-assets.ts:1392-1421`; `infrastructure-service.ts:353-359`).
+- The 110-day clock and inspection risk are engine rules (`infrastructure-service.ts:47-76`).
+- A pressure model is engine work; the UI must not invent one.

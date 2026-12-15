@@ -1,9 +1,101 @@
 /** Conversation accumulation, rendering and budget trimming for provider days. */
 
 import type { ToolEnvelope } from '../runner/dispatcher.ts';
+import { canonicalHash } from '../core/canonical.ts';
 import { boundToolResultData } from '../runner/dispatcher-transcript.ts';
 import { MAX_TOOL_RESULT_PREVIEW_CHARS } from '../runner/limits.ts';
-import type { ProviderMessage, ProviderToolCall } from './types.ts';
+import {
+  type ProviderMessage,
+  type ProviderToolCall,
+  redactProviderText,
+} from './types.ts';
+
+// @lat: [[providers#Prompt module]]
+/**
+ * Conversation state carried across the simulated days of one session span.
+ * Trimming mutates the arrays in place, so a span shares one object.
+ */
+export interface ProviderConversation {
+  readonly messages: ProviderMessage[];
+  /** Index in `messages` where each round starts, in round order. */
+  readonly roundStarts: number[];
+  /** Old rounds folded or dropped so far across the whole span. */
+  collapsedRounds: number;
+  /** Absolute run day the conversation opened on. */
+  readonly startAbsoluteDay: number;
+}
+
+/** Opens an empty conversation for a span starting at `startAbsoluteDay`. */
+export function createProviderConversation(
+  startAbsoluteDay: number,
+): ProviderConversation {
+  return {
+    messages: [],
+    roundStarts: [],
+    collapsedRounds: 0,
+    startAbsoluteDay,
+  };
+}
+
+/**
+ * Fixed span bucket for a day: buckets advance every `spanDays` from the span
+ * start, so a multi-day sleep that crosses a boundary resumes in a new bucket.
+ */
+export function spanBucketFor(
+  startAbsoluteDay: number,
+  absoluteDay: number,
+  spanDays: number,
+): number {
+  const span = Math.max(1, Math.floor(spanDays));
+  return Math.floor((absoluteDay - startAbsoluteDay) / span);
+}
+
+/** Evidence label for the configured session span; 1 day stays `per-day`. */
+export function conversationModeFor(
+  spanDays: number,
+): 'per-day' | `span:${number}` {
+  const span = Math.max(1, Math.floor(spanDays));
+  return span === 1 ? 'per-day' : `span:${span}`;
+}
+
+/** Bounded, redacted summary of one dispatched batch for the next prompt. */
+export function summarizeBatchResults(
+  calls: readonly { readonly name: string }[],
+  results: readonly ToolEnvelope[],
+): string {
+  const lines: string[] = [];
+  const total = Math.max(calls.length, results.length);
+  for (let index = 0; index < total; index += 1) {
+    const name = calls[index]?.name ?? 'tool';
+    const result = results[index];
+    if (result === undefined) {
+      lines.push(`${name}: no result`);
+      continue;
+    }
+    const data =
+      typeof result.data === 'object' && result.data !== null
+        ? (result.data as Record<string, unknown>)
+        : {};
+    const message =
+      typeof data['message'] === 'string'
+        ? data['message']
+        : typeof data['reason'] === 'string'
+          ? data['reason']
+          : undefined;
+    const enabling =
+      typeof data['enablingTool'] === 'string'
+        ? data['enablingTool']
+        : undefined;
+    lines.push(
+      `${name}: ${result.code}${
+        message === undefined
+          ? ''
+          : ` - ${redactProviderText(message).slice(0, 240)}`
+      }${enabling === undefined ? '' : ` (next: ${enabling})`}`,
+    );
+  }
+  return lines.join('\n').slice(0, 2_000);
+}
 
 /** Appends the assistant turn, assigning deterministic ids to native calls. */
 export function appendAssistantTurn(
@@ -137,13 +229,10 @@ function summarizeRound(messages: readonly ProviderMessage[]): string {
 }
 
 /**
- * Fits the day conversation into the prompt budget.
- *
- * Older tool results shrink first, then whole old rounds fold into one summary
- * message each, then those fold away, and finally only the newest round (a
- * self-contained prompt) remains. Round boundaries stay aligned so assistant
- * tool calls are never separated from their results. Returns the number of
- * rounds collapsed or dropped.
+ * Fits the day conversation into the prompt budget: older tool results shrink
+ * first, then old rounds fold into one summary each, then those fold away,
+ * leaving only the newest round. Round boundaries stay aligned so assistant
+ * tool calls are never separated from their results. Returns rounds collapsed.
  */
 export function trimConversation(
   messages: ProviderMessage[],
@@ -221,10 +310,12 @@ export function conversationEvidence(
   readonly conversationMessages: number;
   readonly conversationChars: number;
   readonly conversationCollapsedRounds?: number;
+  readonly conversationHash: string;
 } {
   return {
     conversationMessages: messages.length,
     conversationChars: conversationChars(messages),
+    conversationHash: canonicalHash(messages),
     ...(collapsedRounds === 0
       ? {}
       : { conversationCollapsedRounds: collapsedRounds }),

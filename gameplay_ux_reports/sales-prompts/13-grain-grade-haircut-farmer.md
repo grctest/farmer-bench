@@ -4,148 +4,149 @@
 
 ## Verdict
 
-**Partially supported** - saleable lots project a grade, a flat quality list and a combined grade/standing haircut, and the engine builds an itemized elevator ticket, but no screen shows factor bands, the discount ladder or a working buyer comparison, and nothing reconciles the lot-card grade with the grade that settles.
+**Partially supported** - grade and the rate behind the haircut are already on every saleable lot and inside the sale estimate, but the discount is never shown as bushels and dollars per grade, there is no discount ladder or grade guide, buyer comparison only varies standing rather than grade standards, and the elevator's own grade-and-dockage matrix is explicitly not projected into the dashboard.
 
 ## What the prompt asks for
 
-- Grade visible on every lot and every quote, with the discount expressed in bushels and dollars.
-- Teach what moves grade: moisture, test weight, damage, foreign matter, sample grade, contamination.
-- Pre-sale levers: clean, dry, blend only where legal, route to a different buyer, or hold.
-- A settlement ticket with its own grade line, never just a smaller total.
-- Fair buyer comparison: the same lot, the same grade, the same deductions.
-- One authoritative grade per lot - never two contradictory grades in two panels.
-- A grade badge, grade panel, discount ladder, buyer comparison, grade guide and an empty state.
-- Post-sale attribution: the actual buyer grade and the difference from the estimate.
+- Grade visible on every lot and every quote, with the discount it causes shown as bushels and dollars.
+- A short lesson on what moves grade: moisture, test weight, damage, foreign matter, sample grade, contamination.
+- Levers before the sale: clean, dry, blend only where legal, route to a buyer with different standards, or hold.
+- A settlement ticket with the grade as its own line item, never just a lower total.
+- A fair buyer comparison: same lot, same grade, same deductions, side by side.
+- One authoritative grade per lot, never two contradictory grades in two panels.
+- Guided Farm: a Grade badge on the lot card, the elevator offer card, an "improve before you sell" suggestion, and the ticket.
+- Manual: the spot sale form, buyer matrix, grain handling tools and Records → Crops → Grade guide.
+- AI cockpit: a decision card that reads grade, compares buyers and chooses clean, dry, hold or sell.
+- Sell dialog: rows carry grade and net (never a bare id), quantity is a bounded whole-bushel stepper defaulted to the lot, and the sample request states cost and wait on its button.
+- Screens: grade badge, grade panel, discount ladder, buyer comparison, settlement ticket, grade guide, and an unsampled empty state.
+- Feedback: expected grade with uncertainty, actual grade attributed after the sale, before/after grade on cleaning or drying, every deduction named, defects flagged rather than duplicated.
+- An in-dialog receipt with the estimate-to-actual difference attributed there, not in a toast.
+- Progression, failure and recovery, worker/automation hooks, accessibility, and the five lens sections.
 
 ## Current UX support
 
+Legend: **yes** = the mode shows or can do it today; **partial** = reachable but generic, incomplete or buried; **no** = absent. Modes: Guided Farm (`/game` desks and wizards), Manual (`/play` tool index and forms), AI cockpit (`/ai` transcript and the RunDetail decision trace).
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Grade shown per lot | partial | partial | partial | Market desk `SaleableLots` Grade column (`components/game/market-depth.tsx:87,119`); haul wizard lot list (`haul-settle-wizard.tsx:156-160`); tool previews only in Manual. |
-| Grade badge with a cause | no | no | no | Grade cell is the bare string or `ungraded` (`market-depth.tsx:119`); PHI and wet-holding get separate markers (`:123-130`). |
-| Grade panel with factor values and bands | partial | no | no | Collapsed "Quality detail" list (`market-depth.tsx:169-197`) fed by `lotQuality` (`game/lot-quality.ts:37-244`); values are unbanded lines. |
-| Discount as $/bu and as a total | partial | partial | no | Haircut column base-minus-net (`market-depth.tsx:135-148`); one combined "Grade / standing haircut" row (`game/sale-estimate.ts:22-30`); grade rate only as `-x%` (`lot-quality.ts:55-62`). |
-| Discount ladder by grade | no | no | no | No component reads `GRADE_DISCOUNTS` (`engine/grade-discounts.ts`); `get_quality_schedule` returns it but has no screen (`tools/registry/quotes.ts:371-430`). |
-| Buyer comparison on one lot | no | partial | no | `get_elevator_matrix` ranks haul destinations with dockage lines but is a tool output only (`tools/registry/logistics.ts:801-806`); `buyerComparison` exists (`lot-quality.ts:321-343`) but `BuyerBoard` is rendered without a lot (`components/game/market-desk.tsx:700-703`), so the table never appears. |
-| Clean/dry improvement levers | partial | partial | no | `manage_storage action=dry_batch` (`tools/registry/storage.ts:2340-2400`); no grain-cleaning tool in the registry; no cost-versus-grade comparison. |
-| Settlement ticket with a grade line | partial | partial | no | `ActionDialog` derives a ticket from preview details (`action-dialog.tsx:264-303`) with a `Grade discount` label (`settlement-preview.ts:54-70`); `SettlementTicketBoard` is never mounted (`market-depth.tsx:397-457`, `market-desk.tsx:705-710`). |
-| Grade guide | partial | partial | no | Glossary entries for grade, sample grade, dockage, test weight, protein (`game/glossary.ts:92-132`); no guide page. |
-| One authoritative grade | no | no | no | Lot card shows the projected grade (`observe-views.ts:876-883,918-924`) while settlement re-grades with bin mixing and inspection (`logistics.ts:1728-1739`); no reconciliation. |
-| Post-sale attribution | partial | partial | no | Settle result details carry `grade`, `gradeDiscountCents`, `moistureSpreadPts` (`logistics.ts:2100-2106`), shown as a grouped details list (`preview-ticket.tsx:104-123`). |
-
-Legend: yes = a first-class path exists in that mode; partial = a generic form, preview or transcript covers part of it; no = nothing in that mode.
+| Grade on every lot | yes | yes | no | Grade cell in `SaleableLots` (`market-depth.tsx:121-134`) and lot rows in the sale wizard (`grain-sale-wizard.tsx:196-198`); the AI trace names tools, not grades (`decision-trace.ts:99-117`). |
+| Grade on every quote | partial | partial | no | Buyer rows show the buyer's band and score, not the lot grade (`market-depth.tsx:339-361`); the net quote line carries no grade (`market-depth.tsx:135-137`). |
+| Grade badge with a short cause | partial | partial | no | Reason lines live inside Quality detail (`market-depth.tsx:172-200`; `lot-quality.ts:55-62`); the lot cell is a bare value. |
+| Grade drivers with values and bands | partial | partial | no | `lotQuality` lists moisture, test weight, protein, dockage, mycotoxin, wet holding, PHI and sample grade (`lot-quality.ts:37-252`); gauges cover wet holding, moisture, test weight, mycotoxin and dockage (`lot-quality.ts:274-334`); no per-factor band or ceiling. |
+| Discount as bushels and dollars | partial | partial | no | Rate as a percent (`sale-estimate.ts:47-55`) and one `Haircut (engine quote)` line in $/unit (`sale-estimate.ts:105-113`); no total and no bushel figure. |
+| Discount ladder Grade 1 to sample grade | no | no | no | Only Base / Grade / Standing / Net (`sale-estimate.ts:121-135`). |
+| Improve levers (clean, dry, blend, route, hold) | partial | partial | no | Dry is a catalog action (`action-catalog.ts:829-836`); no grain-cleaning or blending tool (`action-fields.ts:181-193`); routing is not projected (`haul-plan.ts:129-141`). |
+| Buyer comparison on the same lot | partial | partial | no | Net-by-buyer table (`market-depth.tsx:316-381`) scales standing only (`lot-quality.ts:342-364`; `market-depth.tsx:376-380`). |
+| Settlement ticket grade line | partial | partial | no | `settlementPreview` maps `gradeDiscountCents` (`settlement-preview.ts:62-92`); the desk receipt collapses it into `Discount` (`settlement-desk.tsx:55-61`, `settlement-desk.tsx:110-134`). |
+| Ticket reconciliation | yes | yes | no | `reconcileTicket` compares net with posted (`ticket-reconcile.ts:36-72`) and the mismatch is shown with advice (`settlement-desk.tsx:550-601`). |
+| Sample request | partial | partial | no | `sample_lot` action (`action-catalog.ts:911-916`); no elevator-card sample, and no cost or wait on the button. |
+| Grade guide in Records | no | no | no | Glossary term only (`glossary.ts:144-149`); the Records dialog is an id list (`records-dialog.tsx:20-30`). |
+| One authoritative grade | partial | partial | no | `SaleableLotView.grade` (`protocol.ts:1060-1092`) and `StorageLotView.grade` (`protocol.ts:1441-1481`) are separate projections; a sample or elevator inspection adds more. |
+| Unsampled lot never reads as a zero discount | partial | partial | no | `lot.grade ?? 'ungraded'` (`market-depth.tsx:122`) and a haircut is computed regardless (`sale-estimate.ts:38-40`). |
+| Empty state for unsampled grain | no | no | no | Only `No saleable lots in storage` (`market-depth.tsx:78-80`); no unsampled-lot state. |
 
 ## Gaps
 
-- Per-lot grade exists only in the Market desk table; `HoldingsCard` aggregates inventory by product (`components/play/holdings-card.tsx:119-138`), so two lots of one product at different grades collapse into one row and a grade disagreement cannot even be seen.
-- `lotQuality` mixes engine values with display heuristics (test weight gauge max 60, moisture max 25) without naming which is a band and which is a limit (`game/lot-quality.ts:259-313`); only wet holding is labelled "engine limit".
-- The discount is never shown as a grade-specific dollar figure: the lot card shows base-minus-net, and `estimateSale` folds grade and buyer standing into a single debit row (`sale-estimate.ts:22-30`).
-- The per-buyer comparison table is dead code in practice (the elevator matrix tool above is the only buyer ranking, and it lives in tool output): `BuyerBoard` accepts an optional `lot` (`market-depth.tsx:252-264`) but `MarketDesk` never passes it (`market-desk.tsx:700-703`), and it models only the standing multiplier, not buyer grade standards.
-- `SettlementTicketBoard` (`market-depth.tsx:397-457`) is only reachable through `MarketingSignals` with a `settlementDetails` prop (`market-depth.tsx:459-464,586-589`), and the Market desk passes none (`market-desk.tsx:705-710`).
-- The grade that settles can differ from the lot card with no warning: bin mixing steps the grade down (`logistics.ts:1728-1739`), a revealed inspection defect downgrades it, and a PHI breach stamps sample grade at harvest (`crop-completion-harvest.ts:643-668`).
-- `priceSourceId` is projected (`observe-views.ts:939`) but rendered as a raw id with no plain sentence (`lot-quality.ts:236-242`).
-- No improvement comparison: drying cost and expected output exist in the estimate (`storage.ts:2150-2320`) but are never weighed against the grade discount.
-- `sample_lot` is an identity-evidence sample (`markets-specialty.ts:625-706`), not a grade sample, and `quote_elevator_inspection` is read-only defect pricing (`logistics.ts:2242-2306`); neither closes the loop to a grade estimate.
+- No compact grade badge with a cause: the grade is one cell and the reasons sit two disclosures down (`market-depth.tsx:121-134`, `market-depth.tsx:172-200`).
+- The haircut is not decomposed: the player sees a percent and a single `Haircut (engine quote)` line, never `$0.18/bu × 1,000 bu = $180` (`sale-estimate.ts:47-55`, `sale-estimate.ts:105-113`).
+- No discount ladder: the engine owns the per-grade table (`grade-discounts.ts:21-73`) but only the applied rate reaches the lot (`observe-views.ts:1272-1283`).
+- Buyer comparison is a standing ranking, not a grade comparison; every buyer is assumed to apply the same grade and deductions (`market-depth.tsx:376-380`).
+- The real ranked matrix (basis, premium, drying, freight, queue, grade and moisture discounts) lives in `get_elevator_matrix` but is not projected, and the board says so (`haul-plan.ts:129-141`; `destination-board.tsx:150-156`).
+- No grain cleaning or legal blending action; storage offers dry, store, move, aerate and prep only (`action-fields.ts:181-193`).
+- The settlement receipt merges grade into a generic Discount row and never shows $/bu and the total deduction together (`settlement-desk.tsx:55-61`).
+- `sample_lot` is a generic form with no linked result: a second grade can appear with no authority label (`action-catalog.ts:911-916`; `action-fields.ts:770-777`).
+- There is no Records → Crops → Grade guide; the Records dialog lists ids for forms (`records-dialog.tsx:20-30`).
+- An ungraded lot still shows a net quote and a haircut, so "no sample" reads as a discount of some size (`sale-estimate.ts:38-40`).
 
 ## Proposed UX
 
-- **Lot grade chip** on each `SaleableLots` row and haul-wizard row: `Grade 2 · low test weight`, tone from the worst factor, with the `$/bu` haircut beside it. Clicking opens a Grade drawer; the row keeps `Sell` as a separate verb.
-- **Grade drawer** (right-side sheet, one lot): authoritative grade header with source and as-of day (`Grade 2 · elevator sample · day 42`), then a factors table `Factor | Value | Band | Effect` built from the same list `lotQuality` already assembles, then the ladder, then "Improve before you sell".
-- **Discount ladder**: a real table, `Grade 1..sample`, with the crop's rate, `$/bu`, and `$` on this lot's quantity; one worked example on 1,000 bu below the table; the lot's row highlighted. Fed by the canonical table the `get_quality_schedule` tool already returns.
-- **Buyer comparison**: pass the selected lot to `BuyerBoard`; columns `Buyer | Headline bid | Grade adjustment | Other deductions | Net/bu | Net total`, sorted by net, with the note "grade standards are shared today; standing is the only modelled difference" until buyer standards exist.
-- **Sale preview**: keep base, grade, moisture, standing and fees as separate lines, each with `$/bu` and total, an `estimate` tag on every projected line, and a "what could change my grade" link back to the drawer.
-- **Settlement ticket**: mount `SettlementTicketBoard` on the Market and Settlement desks; grade appears as its own adjustment with per-bushel and total; after settlement, a reconciliation row `Lot card Grade 1 -> settled Grade 2 (bin mixing +1 step)` with a `Report a disagreement` button that copies lot id and both values.
-- **Grade guide** tab in the Market desk (or Records): what each grade means, the common causes, and what a farmer can do - prose first, ladder second.
-- **Empty state**: "No grain sampled yet. Harvest or open a stored lot to see its grade." with a link to the Storage desk.
-
-Primary flow: Market -> Saleable lots -> pick a lot -> Grade drawer (factors, ladder) -> compare buyers -> open dry or sell preview -> confirm -> settlement ticket with the grade line -> reconciliation row.
+- **Grade chip** on every lot row and in the sell dialog lot list: `Grade 2 · low test weight` with a small probe icon. Clicking opens one **Grade drawer** instead of a new desk.
+- **Grade drawer**, in order: (1) the governing grade with source, sample id and day (`Elevator sample · day 146`); (2) a factor table; (3) the discount ladder; (4) improve; (5) buyers; (6) a short guide.
+- **Factor table** columns: Factor | Value | Band | Effect | Source. Rows for moisture, test weight, damage/cracked, foreign matter/dockage, sample grade, mycotoxin, wet holding and PHI, each with a unit and a word (`within`, `above`, `reject`); colour is secondary.
+- **Discount ladder** as a real table: Grade | Haircut | $/bu on this lot | Total on N bu, with the player's rung marked and a worked example `1,000 bu × -$0.18 = -$180`. Rows are bounded to published grades; unpublished rungs read `not published`.
+- **Improve section**, one row per lever with cost, expected grade and break-even: `Dry to 15% · about $95 fuel · likely Grade 1 · break-even 380 bu`. `Clean` and `Blend` appear only when the engine has the action; otherwise they are greyed with the reason.
+- **Buyer comparison** inside the drawer: Buyer | Grade basis | Headline | Grade adj. | Other deductions | Net/bu | Net total, with a footnote separating engine-computed columns from estimates.
+- **Sell dialog deal block** before Review, in ticket order: Grade | Gross at grade | Discount line | Fees | Net. Each lot row shows grade and net, and the quantity is a whole-bushel stepper bounded 1 to the lot with the lot total as default.
+- **Unsampled state:** `Not sampled - no grade or discount yet`, an empty discount cell (never 0), and `Sample · $X · Y days` on the row.
+- **Post-sale receipt** keeps the deal lines and adds `Estimated $X → settled $Y`, with the difference attributed (`grade 2 vs expected 1`, `-2 bu dockage`). It stays until dismissed.
+- **Grade guide** as the drawer's last expandable section: what each grade means, common causes, what a farmer can do, and what the buyer's standard is.
+- **Primary flow:** harvest → lot chip → open the drawer → read factors and ladder → sample or dry → compare buyers → Sell → deal block → ticket → receipt with estimate versus actual.
 
 ## Data and server needs
 
-- Extend `SaleableLotView` (`_elysia/app/src/protocol.ts:644-676`) with `gradeFactors` (name, value, band, source), `gradeDiscountCentsPerUnit`, `gradeDiscountTotalCents` and `settledGradePreview` from the same effective-grade path settlement uses.
-- Project the crop discount ladder and test-weight bands into a Market desk slice; `get_quality_schedule` already reads them from the canonical tables (`quotes.ts:371-430`).
-- Add buyer grade standards to `CounterpartyStandingView` (`protocol.ts:711-717`) when the engine has them; until then the comparison must say it does not.
-- Pass the most recent settlement ticket lines (already in `settle_elevator` result details) into `MarketDesk` so `SettlementTicketBoard` can render, or add a bounded `recentSettlements` slice to `SalesDeskView`.
-- Add a drying/cleaning estimate record with cost, expected grade and break-even, reusing `estimateDrying` (`engine/drying.ts:455`).
-- Add a disagreement record or route so a reported mismatch has a destination rather than a dead button.
-- Keep grade formation and all discount tables server-side; the client only formats.
+- Project `get_elevator_matrix` into `TurnContext` (rank, per-buyer grade standards, drying, grade and moisture discounts, freight, queue) instead of only declaring it not published (`haul-plan.ts:129-141`).
+- Publish the grade haircut table and the crop's grade bands so the ladder renders without re-deriving economics (engine source today: `grade-discounts.ts:21-73`).
+- Add a grade authority field to `SaleableLotView` (source, sample id, sampled day) so one grade can be labelled as governing (`protocol.ts:1060-1092`).
+- Project the sample result (grade, factors, lab, day, cost) and link it to the lot so a retest replaces rather than duplicates a grade.
+- Split the settlement details into `gradeDiscountCents` per bushel and total (the key is already recognised, `settlement-preview.ts:62-92`).
+- Provide a bushel-based discount total for the estimate, or the quantity on the discount row.
+- Provide cleaning and legal blending tools, or an explicit unavailable reason for each.
 
 ## Accessibility
 
-- Grade is always text plus letter (`Grade 2`), with tone colour secondary, matching `TONE_CLASS` (`market-depth.tsx:44-50`); never a colour-only chip.
-- The ladder is a table with `scope="col"` headers and a caption naming the crop and the quantity basis; the drawer is reachable by keyboard and returns focus to the lot row.
-- Every money line shows `$/bu` and the total for a stated quantity; units are spelled (`bu`, `lb/bu`, `%`, `$`).
-- Ticket lines are a description list read line by line; the estimate marker is text (`estimate`), not italics alone (`preview-ticket.tsx:125-137`).
-- Plain-language mode links test weight, foreign matter and sample grade to the existing glossary entries (`glossary.ts:92-132`).
-- No animation is required to read the grade; reduced motion changes nothing.
+- Grade is a letter or number plus a word, never colour alone; the chip's accessible name is the visible cause (`Grade 2, low test weight`).
+- The ladder is a `<table>` with `<th scope>` headers and a caption naming the lot and quantity; every row is keyboard reachable.
+- Every discount gives `$` and `¢/bu` with a unit and the bushel count it applies to.
+- The ticket is announced line by line through the existing labelled `SettlementTicket` region (`game-flows.tsx:103-137`).
+- Plain-language mode links test weight, foreign matter and sample grade to the existing glossary entries (`glossary.ts:120`, `glossary.ts:134`, `glossary.ts:151`).
+- Keyboard path: lot row → Grade → Sample/Dry → Compare buyers → Sell → Review → receipt; focus starts on the lot picker and returns to the lot row on close.
+- At 360 px the ladder and buyer table stack into labelled cards with no horizontal overflow; chips and rows are at least 44 px; axe has no serious or critical violations with the drawer and sale dialog open.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student has harvested grain and seen a moisture or test-weight number; grade is the name for the combination of those factors.
-- **Likely misconception:** grade is fixed and the buyer's lower total is arbitrary - and, second, that the lot card's `net quote` is what the check will pay. The drawer must show each factor, its band and the exact discount line, and the preview must say it is an estimate until the buyer's sample settles.
-- **First success:** open one lot's grade, compare two buyers on that lot, and see the grade discount as its own line on the ticket.
-- **Teaching order:** grade chip -> factors -> ladder -> buyer comparison -> drying or cleaning to improve. Improvement levers appear after the first downgrade has been seen, not before.
-- **Safe practice:** the drawer and ladder are read-only, drying previews cost and expected grade before commitment, and a `Practice, unranked` run lets the student sample and route a lot without a ranked consequence.
+- **Prerequisites:** the student has harvested grain and has seen a moisture or test-weight number.
+- **Likely misconception:** grade is fixed and the buyer's lower total is arbitrary. The factor table must show each driver, its band and the exact discount line.
+- **First success:** read one lot's grade and drivers, compare two buyers on the same lot, and see the discount as its own ticket line.
+- **Teaching order:** grade chip, factor table, discount ladder, buyer comparison, then sample or dry to improve.
+- **Safe practice:** the drawer and buyer table are read-only; sampling and drying show cost and expected grade before commitment.
 
 ## Usability risks
 
-- **Seeing two grades for one lot** - prevention: one authoritative grade source is labelled with its origin and as-of day, and no panel prints a second number; recovery: the reconciliation row explains a settled difference and the `Report a disagreement` action flags the rest.
-- **Blending away a premium lot** - prevention: the bin-mixing warning already names the dockage (`lot-quality.ts:246-249`); add the value lost before the merge; recovery: split lots next time, with the note kept on the panel.
-- **Ignoring the discount until the ticket** - prevention: the grade-specific discount appears on the lot row, not just the combined haircut; recovery: the ticket itemizes every deduction.
-- **Trust risk - the estimate read as the settled grade** - prevention: the pre-sale grade is labelled an estimate ("likely Grade 2; a sample may come back Grade 3") with `$/bu` and total `$` for a stated quantity; recovery: the ticket shows the buyer's actual grade and the delta, attributed.
+- **Two grades for one lot** - prevention: one grade is labelled `Governing grade` with its source and day, and other views show it as a reference, never a second headline; recovery: a `Report a disagreement` action files the difference instead of displaying both.
+- **Blending away a premium lot** - prevention: any blend shows the grade and value lost before confirmation; recovery: the note explains how to split lots next time.
+- **Ignoring the discount until the ticket** - prevention: the estimated discount appears on the lot row and in the deal block; recovery: the ticket itemizes every deduction and the receipt attributes the difference.
+- **An unsampled lot read as a zero discount** - prevention: `Not sampled`, no discount figure and no band price; recovery: the sample button sits on the same row with cost and wait.
+- **A disabled Sell with an invisible reason** - prevention: the gate names the check in text (`sale-gate-banner.tsx:57-90`); recovery: the dialog offers sample, another buyer or hold.
+- **Trust risk - a grade with no source** - prevention: every grade names its source and day; recovery: missing data reads `not published`, never `Grade 1`.
 
 ## Emotional experience and pacing
 
-- **Before:** optimism about the crop, a little pride in the sample.
-- **During:** the probe result lands - a small deflation if the grade is lower than hoped, delivered as arithmetic rather than judgement; factors fill in calmly.
-- **After:** agency - clean, dry, route or hold are real levers, and each has a visible cost.
-- **Peak and ending:** the buyer comparison on one lot is the peak; the settlement ticket with the grade line and its reconciliation is the ending. Remove the feeling that the buyer can invent a number.
+- **Before:** optimism about the crop.
+- **During:** the sample lands; a lower grade should deflate a little, not feel random, because each factor is visible.
+- **After:** agency - dry, sample, route or hold are real levers with costs.
+- **Peak and ending:** comparing buyers on one lot is the peak; the settlement ticket with the grade line is the ending. Remove the feeling that the buyer can invent a number.
 
 ## Juice and feedback moments
 
-- **Grade chip** (level 1): the grade and cause appear with a single soft emphasis; reduced motion: same; sound: none.
-- **Factor reveal** (level 2): factors fill one by one with values and bands, ending on the authoritative grade; reduced motion: all at once; sound: none.
-- **Settlement ticket** (level 3 at the first elevator sale, level 2 thereafter): the grade line reveals before the net, and the reconciliation row lands last; reduced motion: full ticket; sound: none.
-- **AI cockpit grade decision** (level 0-1): the model reading grade, comparing buyers and choosing dry, hold or sell appears as static chips with the `AI` autonomy label; no celebration; sound: none.
+- **Grade chip** (level 1): the chip appears with the cause and a small probe icon; reduced motion: same; sound: none.
+- **Sample result** (level 2): factors fill in one by one with value and band, then the ladder marks the rung; reduced motion: all at once; sound: none.
+- **Settlement ticket** (level 3, milestone only, once per first downgrade): the grade discount line reveals before the net; reduced motion: full ticket; sound: none.
 
 ## Open questions
 
 - Do students act on the discount ladder, or only on the final price?
-- Is cleaning or drying usually worth it in the first season, and does the break-even line teach that?
-- When two engine views disagree on grade, is a defect flag enough, or does the player need a support path?
+- Is drying or cleaning usually worth it in the first season, and does the break-even line teach that?
+- Does a per-buyer grade standard teach "route the lot" better than a single standing multiplier?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] Every lot shows a grade and the factors behind it.
-- [ ] The discount appears as its own line on the settlement ticket.
-- [ ] Buyer comparison uses the same lot and shows every deduction.
+- [ ] The result is visible in the journal/inbox and can be inspected.
+- [ ] Every lot shows a grade, its source and the factors behind it.
+- [ ] The discount appears as its own line on the settlement ticket with $/bu and total.
+- [ ] Buyer comparison uses the same lot and shows every deduction, marking which are estimates.
 - [ ] The same lot never displays two conflicting grades in different panels.
 - [ ] Improvement actions show cost, expected grade and break-even before commitment.
-- [ ] The same seed produces the same buyer grade and the same settlement.
+- [ ] An unsampled lot shows no discount and cannot be sold as if it had one.
+- [ ] No raw tool name, JSON or lot id appears on the grade panel, buyer comparison or ticket; an id appears only in a hover title where it disambiguates two lots.
+- [ ] The sell dialog shows grade, discount, fees and net before Review and ends in a receipt that stays until dismissed.
+- [ ] Every ladder number is bounded, labelled ($/bu and total for a stated bushel count), and the worked example states its quantity.
+- [ ] At 360 px the ladder and comparison have no horizontal overflow, targets are 44 px, and axe is clean with the sale dialog open.
 
 ## Core dependencies (out of scope)
 
-- How grade is formed on the lot and which grade helper actually reaches settlement.
-- The elevator settlement ticket and the discount schedule data.
-- Buyer standards and the spot sale path.
+- How grade is formed on the lot and which grade helper reaches settlement (`crop-completion-harvest.ts:1462-1482`; `grade-discounts.ts:99-113`).
+- The elevator settlement ticket and the discount schedule data (`grade-discounts.ts:21-73`).
+- Per-buyer standards, the spot sale path and the elevator matrix ranking (`haul-plan.ts:129-141`).
 - Any recalibration of grade discounts.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: in-progress.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
-- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - Per-lot grade exists only in the Market desk table; `HoldingsCard` aggregates inventory by product (`components/play/holdings-card.tsx:119-138`), so two lots of one product at different grades collapse into one row and a grade disagreement cannot even be seen.
-  - `lotQuality` mixes engine values with display heuristics (test weight gauge max 60, moisture max 25) without naming which is a band and which is a limit (`game/lot-quality.ts:259-313`); only wet holding is labelled "engine limit".
-  - The discount is never shown as a grade-specific dollar figure: the lot card shows base-minus-net, and `estimateSale` folds grade and buyer standing into a single debit row (`sale-estimate.ts:22-30`).
-  - The per-buyer comparison table is dead code in practice (the elevator matrix tool above is the only buyer ranking, and it lives in tool output): `BuyerBoard` accepts an optional `lot` (`market-depth.tsx:252-264`) but `MarketDesk` never passes it (`market-desk.tsx:700-703`), and it models only the standing multiplier, not buyer grade standards.
-  - `SettlementTicketBoard` (`market-depth.tsx:397-457`) is only reachable through `MarketingSignals` with a `settlementDetails` prop (`market-depth.tsx:459-464,586-589`), and the Market desk passes none (`market-desk.tsx:705-710`).
-  - The grade that settles can differ from the lot card with no warning: bin mixing steps the grade down (`logistics.ts:1728-1739`), a revealed inspection defect downgrades it, and a PHI breach stamps sample grade at harvest (`crop-completion-harvest.ts:643-668`).
-  - `priceSourceId` is projected (`observe-views.ts:939`) but rendered as a raw id with no plain sentence (`lot-quality.ts:236-242`).
-  - No improvement comparison: drying cost and expected output exist in the estimate (`storage.ts:2150-2320`) but are never weighed against the grade discount.
-  - `sample_lot` is an identity-evidence sample (`markets-specialty.ts:625-706`), not a grade sample, and `quote_elevator_inspection` is read-only defect pricing (`logistics.ts:2242-2306`); neither closes the loop to a grade estimate.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

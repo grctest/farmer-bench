@@ -40,6 +40,9 @@ Diesel is the farm's blood, and you want to feel that: the tank draining as the 
 | Resume a paused order | Pause card | Order | Refuel action or resume when gated |
 | End a phase | Season controls | - | Burn applied to tanks |
 
+- Litres is a bounded number: minimum 1, maximum the yard tank's free capacity, step 1 L, defaulting to filling the tank to its usual level, with a "L" unit and the tier boundary printed under the field ("1000 L for 5%").
+- The refuel dialog is the only input surface - product is fixed by the tank, the delivery day is read-only from the schedule, and the tier ladder is a radio group (a picker for a known set), so no tank or lot id is ever typed.
+
 ## Screens and panels
 
 - **Fuel card:** yard tank gauge with capacity, machine tank list, reserve line drawn on each gauge, burn forecast for the day, and the current delivered price per litre with its tier.
@@ -55,6 +58,9 @@ Diesel is the farm's blood, and you want to feel that: the tank draining as the 
 - **Burn:** after each phase, the machine tank drops by the litres burned and the ledger shows the expense tied to those litres.
 - **Gating:** "Held: out of fuel. Refuel this machine or wait for a delivery on day 52." with the action.
 - **Never hide:** a backordered delivery, the reserve floor, or a contamination stamp on a fuel lot.
+
+- **In-dialog receipt:** the refuel dialog ends on a receipt - litres ordered, delivered price per litre, delivery fee, total posted, delivery day and tank - with "Order more" / "Done"; a paused order resumes with a receipt line showing the litres drawn and the tank after.
+- **The deal is visible before commitment:** the review step shows litres, price per litre, tier and saving, delivery fee, total, cash after and the delivery day, so a bulk buy is compared with a small one on the same screen before confirming.
 
 ## Progression and unlocks
 
@@ -86,6 +92,9 @@ Diesel is the farm's blood, and you want to feel that: the tank draining as the 
 - Reduced motion: gauges snap; no sloshing animation.
 - Plain copy: the reserve is explained as "the safety floor you shouldn't burn past".
 
+- Keyboard path: the litres field is first focus, the tier ladder is arrow-navigable radios, the quote updates as typed, and Escape closes with focus returning to the refuel chip.
+- 360 px: the gauge list and tier ladder stack in one column with no horizontal overflow; the stepper buttons and tier radios are 44 px; axe is clean for serious/critical issues with the refuel dialog open; the gauge's accessible name includes the same litres and word ("420 L, Low") a sighted player reads.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows machines need fuel and fuel costs money.
@@ -100,6 +109,9 @@ Diesel is the farm's blood, and you want to feel that: the tank draining as the 
 - **The reserve is a dead number** - prevention: it is drawn on the gauge and explained; if the engine does not enforce it, the UI must label it as a recommended floor, not a rule.
 - **Cost does not match litres** - prevention: the reconciliation strip with the price used; recovery: open the ledger line and the delivery receipt.
 - **Trust risk: the quote at order time differs from the charged amount** - prevention: the receipt cites the same quote; recovery: a compare view showing quote vs posting.
+
+- **An empty tank reads as zero litres available without a reason** - prevention: the gauge says "Empty" and the pause card names the delivery ETA, never a bare 0; recovery: the refuel action and the scheduled delivery.
+- **The reserve line looks enforced when the engine only recommends it** - prevention: the gauge labels the reserve as a rule or a recommended floor depending on what the engine enforces; recovery: an explanation in the Fuel card's help and no gating claim the engine does not make.
 
 ## Emotional experience and pacing
 
@@ -130,6 +142,10 @@ Diesel is the farm's blood, and you want to feel that: the tank draining as the 
 - [ ] A refuel order posts its quoted delivered cost and lands the litres on the stated day and tank.
 - [ ] The scheduler's posted fuel cost reconciles with litres burned and the delivered price, or the mismatch is shown.
 - [ ] The reserve is either enforced by gating or clearly labelled as a recommended floor.
+- [ ] The litres input is bounded by the tank's free capacity, unit-labelled and defaulted; the tier is a radio group and the delivery day is read-only.
+- [ ] The review shows litres, price, tier saving, delivery fee, total, cash after and delivery day; the receipt stage appears in-dialog after ordering.
+- [ ] At 360 px the dialog stacks without overflow, targets are 44 px, and axe is clean for serious/critical issues with it open.
+- [ ] A test names the gate: a dry tank pauses the order instead of dispatching it, and it resumes only after litres land.
 
 ## Core dependencies (out of scope)
 

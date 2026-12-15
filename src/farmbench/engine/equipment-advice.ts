@@ -30,11 +30,6 @@ export interface DealerEquipmentAdviceInput {
 /**
  * Builds a dealer-stocked new/used recommendation from published source bias
  * and the realized fidelity of the read.
- *
- * Purpose: `get_advice(topic:'equipment')` can point at a real catalog machine
- * without minting one; `buy_machine` consumes the persisted recommendation id.
- * Owner: equipment-advice domain. Sync: equipment ids must come from the loaded
- * catalog, and `enablingTool` must stay the registered purchase tool.
  */
 export function dealerEquipmentRecommendation(
   input: DealerEquipmentAdviceInput,

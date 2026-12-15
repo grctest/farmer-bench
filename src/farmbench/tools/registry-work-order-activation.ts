@@ -527,14 +527,9 @@ export function activateOperationWorkOrder(
       },
     };
   }
-  // CDL/roadside gate: hauling past the farm exemption distance needs a CDL
-  // driver. Enforced through the shared safety gate for hired hands and the
-  // owner alike; short elevator runs stay inside the exemption and pass.
-  // Purpose: the regulatory distance is derived from the persisted order
-  // destination, never from a caller-supplied `distanceKm`, so the exemption
-  // cannot be forged by the agent. Owner: the activation/compliance seam; the
-  // echoed `ignoredArgs` only reports what was discarded. Sync: must use the
-  // same destination table as fuel burn and freight.
+  // CDL/roadside gate: hauling past the farm exemption distance needs a CDL driver,
+  // enforced for hires and owner alike. Distance derives from the persisted order
+  // destination, never caller `distanceKm`, so the exemption cannot be forged.
   if (order.operation === 'haul' || order.operation === 'transport_machine') {
     const worker =
       operatorId === 'W-owner'
@@ -631,12 +626,9 @@ export function activateOperationWorkOrder(
       };
     }
   }
-  // SKU-licence gate (contract side owned by chunk 25, enforced here at
-  // activation): planting saved patented-trait seed is licence-blocked.
-  // The flag form mirrors the specialty-settlement PLANTING_BLOCKED
-  // refusal; a named seed lot whose trait licence lapsed mirrors the
-  // planting creation-time LICENSE_REQUIRED refusal. Refusal shape mirrors
-  // NOT_CERTIFIED above (code + identifying data).
+  // SKU-licence gate: planting saved patented-trait seed is licence-blocked (flag
+  // form mirrors PLANTING_BLOCKED, lapsed named lot LICENSE_REQUIRED; refusal shape
+  // mirrors NOT_CERTIFIED with code + identifying data).
   if (order.operation === 'plant') {
     if (
       plantingBlocked(
@@ -694,11 +686,8 @@ export function activateOperationWorkOrder(
     }
   }
   // Farm roads never close: width, weight and frost-law moves always proceed.
-  // REI gate: a field inside its re-entry interval is closed to people.
-  // Dispatch that binds a worker inside the window needs supervisor override
-  // with logged consent; otherwise the entry is blocked as a safety cut.
-  // An override still logs the testable illness/WPS consequence on the
-  // worker/day record instead of passing silently.
+  // REI gate: a field inside its re-entry interval is closed to people; binding a
+  // worker inside needs a logged supervisor override (else a safety cut) that still logs the illness/WPS consequence.
   const targetField = state.fields.find(
     (candidate) => candidate.id === order.fieldId,
   );
@@ -1052,11 +1041,9 @@ export function activateOperationWorkOrder(
   if (boundOperatorIds(otherOrders).includes(operatorId)) {
     return { state: gatedState, code: 'OPERATOR_BUSY', data: { operatorId } };
   }
-  // A zero productive-hours budget must not turn "no operator is bound" into
-  // a saturated crew: `0 >= 0` would queue every order even when the machine
-  // and its operator are free. Only an actually positive crew budget can be
-  // saturated; the reserve gate is enforced by the hour math, not by a phantom
-  // slot claim that strands otherwise runnable harvest orders.
+  // A zero productive-hours budget must not turn "no operator is bound" into a
+  // saturated crew: `0 >= 0` would queue every order even when machine and operator
+  // are free. Only a positive budget saturates; the reserve gate is hour math.
   if (
     boundMachineIds(otherOrders).length >= effectiveResources.machines ||
     (schedulableCrew > 0 &&
@@ -1273,11 +1260,9 @@ function resolveMachineBinding(
       ? stampedAttachmentId
       : undefined) ||
     undefined;
-  // Till and roll need a tractor-mounted implement. The catalog publishes
-  // `mount: 'tractor'` with the operation's capability on those rows, so a
-  // bare power unit cannot claim deep-tillage or crust-breaking effects by
-  // omitting `attachmentId`. The power-unit check below then reads the
-  // roller's published 75 hp requirement from the same catalog row.
+  // Till and roll need a tractor-mounted implement: `mount: 'tractor'` plus the
+  // operation capability means a bare power unit cannot claim deep-tillage or
+  // crust-breaking by omitting `attachmentId`; the roller's 75 hp comes from the same row.
   const tractorImplement =
     order.operation === 'till' || order.operation === 'roll'
       ? machines?.find(

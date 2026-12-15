@@ -46,6 +46,10 @@ You planted 33,500 seeds an acre and the field is your year: green rows at V6, t
 | Sell / contract | Market > Sell | Lot, outlet | Quotes from grade, moisture and mycotoxin; gates enforced |
 | Dispose / feed | Bin > Disposal | Lot, method | Removes unsaleable grain with a posted liability |
 
+- Planting takes a hybrid picker (not a seed id), a field picker, acres bounded by the field and a date bounded to the open window with the optimum marked; the preview shows the date factor, the frost band and the seed debit.
+- Spray takes a product picker with its label window and target pressure; side-dress N is a lb/ac amount bounded and defaulted to the deficit against the 148 reference; irrigation is bounded by water and fuel.
+- Harvest takes field, header picker and a date inside Sep 20-Nov 10; drying target moisture is bounded and defaults to the safe-storage line; bin blending uses lot pickers, never lot ids.
+
 ## Screens and panels
 
 - **Field header:** crop, stage, GDD to the 1,425 total, stand fraction near 0.955, soil moisture, N sufficiency, weed pressure, compaction.
@@ -64,6 +68,9 @@ You planted 33,500 seeds an acre and the field is your year: green rows at V6, t
 - **Warnings:** frost at a late stand, N below target, water stress at tassel, disease pressure rising, harvest window closing, bin above safe moisture, mycotoxin risk.
 - **Never hide:** a downward-adjusted stand, a compounding bin loss, a refused lot, or the fact that a recovery was partial.
 - **Estimates:** projected yield, drydown date and moisture are labelled estimates; settled bushels, grade and cash are not.
+- **Receipt:** plant, spray, harvest and dry each end on a receipt with the delta (stand, pressure, bushels, moisture points removed) and the cost; a refused lot receipt keeps the moisture or mycotoxin reason and the next valid outlet.
+- **The deal before commitment:** the planting preview shows the date factor and frost band; the sale preview shows bushels × price, the moisture discount, dockage and cash after; the bin card shows the drying cost before the dry runs.
+- **Missing is not zero:** a bin without a moisture or test reading says "not measured" or "not tested", never dry or clean.
 
 ## Progression and unlocks
 
@@ -94,6 +101,8 @@ You planted 33,500 seeds an acre and the field is your year: green rows at V6, t
 - Numbers carry units (bu/ac, %, lb/ac, ¢/bu, bu) in tabular figures; estimates are visually distinct from settled values.
 - Reduced motion freezes the stage ribbon and gauge animations; sound is opt-in and never the only channel.
 - Plain-language copy for tassel, silking, shatter, lodging and mycotoxin, with a first-use tooltip.
+- At 360 px the stage ribbon and the bin table stack without horizontal scroll; estimates carry a text label, not only a dotted style; plant and harvest are 44 px targets.
+- Axe clean on the field page with the planting and sale dialogs open; the "Sell lot" name includes the bushels it will sell.
 
 ## Player mental model and learnability
 
@@ -109,6 +118,8 @@ You planted 33,500 seeds an acre and the field is your year: green rows at V6, t
 - **Wet grain is binned as if dry** - prevention: the bin entry check reads safe-storage moisture and shows the gap; recovery: dry or aerate, and keep the spoiled share visible.
 - **A mycotoxin refusal is read as a UI bug** - prevention: the sale gate names the test, the threshold and the release path; recovery: the history tab shows the lot's whole chain.
 - **A projected yield is trusted as final** - prevention: estimates carry a label and a distinct style; recovery: the settled harvest value replaces it with a visible "settled" stamp.
+- **A date past the optimum is accepted without a visible cost** - prevention: the date control marks the optimum and shows the date factor at the chosen date; recovery: the preview prices the loss and replant stays an option.
+- **A bin at unknown moisture is treated as dry** - prevention: "not measured" is distinct from a low reading and the bin entry check blocks without one; recovery: measure, then dry or aerate.
 
 ## Emotional experience and pacing
 
@@ -140,6 +151,11 @@ You planted 33,500 seeds an acre and the field is your year: green rows at V6, t
 - [ ] Every outlet consumes the same grade, moisture and mycotoxin truth.
 - [ ] A recovery is charged once and leaves residual damage on the record.
 - [ ] Weed seedbank, compaction and the continuous-corn penalty survive the year boundary.
+- [ ] Hybrid, field, header, lot and outlet are pickers; no seed SKU, lot id or outlet id is typed or shown as a label.
+- [ ] Plant date is bounded to the window with the optimum marked and the date factor shown before commit.
+- [ ] Drying target moisture is bounded and defaults to the safe-storage line; the drying receipt shows the points removed and the shrink.
+- [ ] The sale preview shows bushels, price, moisture discount, dockage and cash after; estimates are labelled and settled values stamped.
+- [ ] The field page and bin table at 360 px have no horizontal overflow; axe is serious/critical clean with the planting and sale dialogs open.
 
 ## Core dependencies (out of scope)
 

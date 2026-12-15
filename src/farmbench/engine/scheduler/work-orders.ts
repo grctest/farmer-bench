@@ -398,6 +398,14 @@ export interface CoverageRun {
   readonly c1: number;
 }
 
+/** Which cap replaced the fine cell mask on the last advance. */
+export type CoverageMaskDetail =
+  | 'full'
+  | 'run-cap'
+  | 'cell-cap'
+  | 'unsupported-resolution'
+  | 'unavailable';
+
 /** Acres-accurate coverage truth for a zoned order (work-order coverage owner). */
 export interface WorkOrderCoverage {
   readonly cellM: number;
@@ -405,6 +413,12 @@ export interface WorkOrderCoverage {
   readonly doneAcres: number;
   readonly dirtyChunks?: readonly number[];
   readonly polygon?: FieldPolygon;
+  /**
+   * Why the fine cell mask was or was not published. Purpose: the observation
+   * and UI name the cap instead of guessing it from the run shape. Owner:
+   * `advanceWorkOrder`; absent on orders persisted before this field existed.
+   */
+  readonly maskDetail?: CoverageMaskDetail;
 }
 
 export interface CoverageGeometryHint {
@@ -449,12 +463,9 @@ export interface WorkOrderState {
    */
   readonly lastMachineId?: string | null;
   /**
-   * Tractor/paylader power unit behind a mounted implement. Owner: the
-   * activation handler; it is stamped when a catalog implement with a
-   * `required_power_hp` is bound so the implement never has to impersonate a
-   * self-propelled machine. Sync: the implement stays in
-   * `configuredAttachmentId`, and the power unit remains the fuel-paying
-   * `machineId` so the tick charges one diesel burn, never the implement's.
+   * Tractor/payloader power unit behind a mounted implement, stamped at
+   * activation so the power unit stays the fuel-paying machine and the tick
+   * charges one diesel burn.
    */
   readonly powerUnitId?: string;
   readonly operatorId: string | null;
@@ -758,10 +769,6 @@ export function activateWorkOrder(
 
 /**
  * The one release transition.
- *
- * Purpose: a move that gives up a binding clears both id fields here, so no
- * status can release one resource and leak the other. Owner: the work-order
- * domain. Sync: `RESOURCE_HOLDING_STATUSES` is the read side of the same rule.
  */
 function withReleasedBindings(
   order: WorkOrderState,
@@ -878,12 +885,8 @@ const ACRES_TO_SQM = 4046.8564224;
 
 // @lat: [[scheduler#Work scheduling#Coverage and zones]]
 /**
- * Cell-mask caps (Phase 2 §C risk control).
- * Above `WORK_ORDER_MASK_CELL_CAP` total cells — or above
- * `WORK_ORDER_MASK_RUN_CAP` merged runs — `advanceWorkOrder` falls back to
- * the legacy permille-band `doneRuns` and emits a logged note. Progress math
- * (`doneAcres`/`zoneProgress`/`progressPct`) stays acres-exact either way, so
- * 1-zone ≡ legacy and pause/resume exactness hold on both paths.
+ * Cell-mask caps: above either cap `advanceWorkOrder` falls back to the legacy
+ * permille-band runs with a logged note. Progress math stays acres-exact either way.
  */
 export const WORK_ORDER_MASK_CELL_CAP = 100_000;
 /** Shared work order mask run cap constant used across work orders calculations. */
@@ -914,12 +917,9 @@ function noteMaskFallback(
 }
 
 /**
- * Deterministic per-order grid for mask rasterization (Phase 2 §C).
- * Square-field synthesis from `order.acres` keeps `advanceWorkOrder` pure
- * (no field lookup) so the scheduler tick needs no signature change;
- * W2-B may later pass real field geometry without changing run semantics.
- * Returns `null` when masking is unavailable (non-standard `cellM` or
- * over-cap cells) so callers use the permille fast path.
+ * Deterministic per-order grid for mask rasterization: square-field synthesis from
+ * `order.acres` keeps `advanceWorkOrder` pure, and `null` means use the permille
+ * fast path.
  */
 export function coverageGridForOrder(
   order: Pick<WorkOrderState, 'fieldId' | 'acres' | 'coverage'>,
@@ -1133,17 +1133,9 @@ export function permilleBandsForProgress(
 }
 
 /**
- * Advances an active order by field hours and completes it at 100%.
- *
- * Legacy orders (no `zones`/`coverage`) use the original acres-math
- * bit-identically. Zoned orders keep acres-exact `doneAcres`/`zoneProgress`
- * (`hours × areaRate` fills the earliest incomplete zone first) and feed the
- * total progress through `coverage.ts` (`rasterizePasses`) to build true cell
- * `doneRuns`; `progressPct = doneAcres/orderAcres*100` and
- * `remainingDistanceKm` derive from uncovered work in both paths. Above the
- * mask caps the permille-band fast path is kept with a logged note.
- * Done coverage survives pause/resume untouched; recomputation from total
- * progress plus commit-bit-first `commitZone` keeps resume idempotent.
+ * Advances an active order by field hours and completes it at 100%. Legacy orders
+ * keep the acres math bit-identically; zoned orders build true cell coverage, and
+ * done coverage survives pause/resume so resume stays idempotent.
  */
 export function advanceWorkOrder(
   order: WorkOrderState,
@@ -1217,11 +1209,9 @@ export function advanceWorkOrder(
     doneAcres = order.acres;
     for (const zone of zones) zoneProgress[zone.id] = 100;
   }
-  // True cell-mask feed (§C/C1): rasterize total progress through
-  // `coverage.ts`; derive `doneRuns` from the worked mask. `doneAcres` stays
-  // acres-exact so 1-zone ≡ legacy bit-identically on progress math; the mask
-  // is cross-checked via `workedFraction` within one-cell epsilon. Above the
-  // mask caps we keep the permille-band fast path with a logged note.
+  // True cell-mask feed (§C/C1): rasterize total progress through `coverage.ts` and
+  // derive `doneRuns` from the worked mask. `doneAcres` stays acres-exact so 1-zone
+  // ≡ legacy bit-identically; the mask is cross-checked via `workedFraction` within one-cell epsilon, and above the caps we keep the permille-band fast path (logged).
   let doneRuns: CoverageRun[] = permilleBandsForProgress(zones, zoneProgress);
   const persistDirty =
     order.persistCoverageDirtyChunks === true ||
@@ -1243,6 +1233,7 @@ export function advanceWorkOrder(
     useFieldGeometry && geometry !== undefined
       ? coverageGridForOrder(order, geometry)
       : coverageGridForOrder(order);
+  let maskDetail: CoverageMaskDetail = 'unavailable';
   if (grid !== null) {
     let mask: Float32Array;
     let dirty: DirtyChunks;
@@ -1280,8 +1271,10 @@ export function advanceWorkOrder(
     if (encoded.length > WORK_ORDER_MASK_RUN_CAP) {
       noteMaskFallback(order.id, `${encoded.length} runs over cap`, onNote);
       doneRuns = permilleBandsForProgress(zones, zoneProgress);
+      maskDetail = 'run-cap';
     } else {
       doneRuns = encoded;
+      maskDetail = 'full';
     }
   } else {
     const areaSqM = order.acres * ACRES_TO_SQM;
@@ -1292,8 +1285,10 @@ export function advanceWorkOrder(
     // tolerant but never falls back silently.
     if (cellM !== 1 && cellM !== 5 && cellM !== 10) {
       noteMaskFallback(order.id, `unsupported cellM ${cellM}`, onNote);
+      maskDetail = 'unsupported-resolution';
     } else if (cells > WORK_ORDER_MASK_CELL_CAP) {
       noteMaskFallback(order.id, `${Math.round(cells)} cells over cap`, onNote);
+      maskDetail = 'cell-cap';
     }
     doneRuns = permilleBandsForProgress(zones, zoneProgress);
   }
@@ -1305,6 +1300,7 @@ export function advanceWorkOrder(
       cellM: order.coverage.cellM,
       doneRuns: doneRuns.filter((run) => run.c1 > 0),
       doneAcres,
+      maskDetail,
       ...(polygon === undefined ? {} : { polygon }),
       ...(persistedDirtyChunks === undefined
         ? {}
@@ -1391,6 +1387,7 @@ export function workOrderCoverageView(order: WorkOrderState): {
   readonly doneAcres: number;
   readonly doneRuns: readonly CoverageRun[] | null;
   readonly committedZones: readonly string[];
+  readonly mapNote: WorkOrderCoverageNote | undefined;
 } {
   return {
     zoneId: order.zoneId ?? order.zones?.[0]?.id ?? null,
@@ -1399,7 +1396,47 @@ export function workOrderCoverageView(order: WorkOrderState): {
     doneAcres: doneAcresOf(order),
     doneRuns: order.coverage?.doneRuns ?? null,
     committedZones: order.committedZones ?? [],
+    mapNote: workOrderCoverageNote(order),
   };
+}
+
+/** Bounded coverage map note: state, cap reason and cap value, never cells. */
+export interface WorkOrderCoverageNote {
+  readonly mapState: 'full' | 'simplified' | 'unavailable' | 'unknown';
+  readonly reason?: 'run-cap' | 'cell-cap' | 'unsupported-resolution';
+  readonly capValue?: number;
+}
+
+/**
+ * Reads the persisted mask detail into one bounded note. The exact progress
+ * percentage stays on `progressPct`; this note only explains the map.
+ */
+export function workOrderCoverageNote(
+  order: WorkOrderState,
+): WorkOrderCoverageNote | undefined {
+  if (order.coverage === undefined) return undefined;
+  switch (order.coverage.maskDetail) {
+    case 'full':
+      return { mapState: 'full' };
+    case 'run-cap':
+      return {
+        mapState: 'simplified',
+        reason: 'run-cap',
+        capValue: WORK_ORDER_MASK_RUN_CAP,
+      };
+    case 'cell-cap':
+      return {
+        mapState: 'unavailable',
+        reason: 'cell-cap',
+        capValue: WORK_ORDER_MASK_CELL_CAP,
+      };
+    case 'unsupported-resolution':
+      return { mapState: 'unavailable', reason: 'unsupported-resolution' };
+    case 'unavailable':
+      return { mapState: 'unavailable' };
+    default:
+      return { mapState: 'unknown' };
+  }
 }
 
 /** Enforces `0<=pct<=100`, `doneAcres<=orderAcres`, runs sorted + non-overlapping. */
@@ -1417,11 +1454,9 @@ export function assertCoverageInvariants(order: WorkOrderState): void {
   if (Math.abs(derived - order.progressPct) > 1e-6 && order.acres > 0) {
     throw new RangeError('progressPct must equal doneAcres/orderAcres*100');
   }
-  // Accepts both legacy permille bands (r0=zone index, c1<=100) and true
-  // cell-mask runs (global grid rows/cols up to WORK_ORDER_MASK_CELL_CAP).
-  // Ordering is lexicographic (r0, c0); every run is checked against all
-  // earlier runs so a narrow run nested inside a wider earlier run cannot hide
-  // a later overlap. The run list is capped, so the pairwise check is bounded.
+  // Accepts legacy permille bands (r0=zone index, c1<=100) and true cell-mask runs
+  // (global grid rows/cols up to WORK_ORDER_MASK_CELL_CAP). Ordering is lexicographic
+  // (r0, c0); every run is checked against all earlier runs so a narrow run nested in a wider one cannot hide a later overlap, and the capped list bounds the check.
   if (doneRuns.length > WORK_ORDER_MASK_RUN_CAP) {
     throw new RangeError('coverage runs exceed the run cap');
   }
@@ -1593,15 +1628,8 @@ export function isOverdue(
 
 // @lat: [[scheduler#Work scheduling#Scheduling loop]]
 /**
- * Preempts lower-priority active orders holding the incoming order's machine
- * or operator, whichever scarce resource the incoming order names.
- *
- * The displaced order returns to the deterministic queue with its bindings
- * released and a reason note. `selectNextQueuedOrder` rebinds it to the next
- * free machine/operator once the urgent order clears, so preemption defers
- * work instead of destroying it. No paused state is used here: paused orders
- * need an explicit resume, which is exactly the path that used to strand
- * preempted work forever.
+ * Preempts lower-priority active orders holding the incoming order's scarce
+ * resource; the displaced order rejoins the queue with bindings released.
  */
 export function preemptForHigherPriority(
   orders: readonly WorkOrderState[],
@@ -1711,15 +1739,8 @@ export function selectNextQueuedOrder(
 }
 
 /**
- * Statuses whose order still holds a physical resource binding.
- *
- * Purpose: one authority for slot occupancy shared by the machine, attachment,
- * operator and truck readers, so no path can disagree about whether a paused
- * order still holds its kit. Terminal statuses (`complete`, `cancelled`,
- * `failed`) and `queued` hold nothing. Owner: scheduler/work-orders; Sync: the
- * release transitions in `completeWorkOrder`, `cancelWorkOrder`,
- * `failWorkOrder` and `queueWorkOrder` must clear the id fields for these
- * statuses to be empty.
+ * Statuses whose order still holds a physical resource binding: the one authority
+ * for slot occupancy shared by machine, attachment, operator and truck readers.
  */
 export const RESOURCE_HOLDING_STATUSES = [
   'reserved',
@@ -1794,14 +1815,9 @@ function assertTransition(order: WorkOrderState, next: WorkOrderStatus): void {
   }
 }
 
-/* ---------------- Custom-hire replacement window (shop + work-orders seam) ----------------
- *
- * Paid replacement cover for a forage/specialty window while the owned
- * machine sits out of service. The window completes recorded-only at the
- * real quoted cost: fee and timing come from the shop quote (which preserves
- * the repair lead-time context), availability and crew-day capacity are
- * checked here, and no lots or inventory are minted — enabling field tools
- * still settle real effects.
+/* Custom-hire replacement window (shop + work-orders seam): paid cover while
+ * the owned machine is out of service. Completes recorded-only at the real
+ * quoted cost (fee/timing from the shop quote); no lots or inventory are minted.
  */
 
 /** Per-acre custom-hire window pass-through (integer cents, provisional). */

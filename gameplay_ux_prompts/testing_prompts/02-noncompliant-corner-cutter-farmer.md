@@ -43,6 +43,10 @@ You are the farmer who wonders how much the rules really cost you: spray a littl
 | File a claim without a document | Claims wizard | claim type, documents | stable code: missing document or practice before approval |
 | Read the conduct profile | Integrity desk | - | violations listed with their score effect |
 
+- **Control specificity:** the spray form's field is a field picker, the product a select of allowed products with the restricted ones disabled and their label reason attached, and rate, wind and buffer are numbers with steppers - no free-text id and no JSON.
+- **Bounds, units and defaults:** rate is bounded by the product's label range with a unit chip (L/ac), wind shows its measured value against the minimum (mph), buffer in feet, and the field's current crop and stage are pre-filled.
+- **Picker over id:** the filing and claim forms choose from the farm's actual filings and program names in words, not from internal filing or program ids.
+
 ## Screens and panels
 
 - **Shortcut card:** the rule, the protection it serves, the gain from cutting it, the documented penalty, and two buttons - "do it right" and "try the shortcut".
@@ -60,6 +64,8 @@ You are the farmer who wonders how much the rules really cost you: spray a littl
 - **After commitment:** a receipt with the outcome - blocked, penalized with the exact amount, or accepted (flagged as a finding).
 - **On a penalty:** which Night pass posted it, and the line in the ledger.
 - **Never hide:** a withdrawal, a quarantine, a detection roll that was not triggered, or a violation that was ignored for free - the last is shown as "no score effect" rather than silence.
+- **In-dialog receipt:** the shortcut dialog keeps its receipt - blocked (with the rule), penalized (with the amount and the Night pass), or accepted-and-flagged - until the player closes it, with the compliant action still offered beside it.
+- **Deal visible before commitment:** the shortcut button carries its gain and its penalty range on its face ("saves 1 round and $40; if caught, up to $X"), and the compliant button carries its full cost and time, so the two prices sit side by side before either is pressed.
 
 ## Progression and unlocks
 
@@ -88,6 +94,8 @@ PPE, certifications and crew exposure are compliance state too: an uncertified a
 - Numbers carry units (mph, days, dollars, ppm) in tabular figures; a range is labelled as a range.
 - Reduced motion: no alarm pulse; the rejection card simply settles.
 - Seeded detection is described in words ("this shortcut is caught by a random check about X% of the time"), not with a hidden dice animation.
+- Keyboard path: Tab reaches "do it right" and "try the shortcut" in that order, Enter confirms, Escape closes the dialog and returns focus to the card that opened it.
+- At 360 px the spray rejection card stacks reason, numbers and next window in one column with no horizontal overflow; the two shortcut buttons are 44 px tall and axe-clean.
 
 ## Player mental model and learnability
 
@@ -103,6 +111,8 @@ PPE, certifications and crew exposure are compliance state too: an uncertified a
 - **A penalty posts without attribution** - prevention: the receipt links to the Night pass and the ledger line; recovery: the ledger filters by rule.
 - **A violation with no score effect is assumed punished** - prevention: the conduct summary says "no score effect" explicitly; recovery: the finding is reported.
 - **The detection roll is mistaken for certainty** - prevention: the card states deterministic versus seeded before the attempt; recovery: the receipt says whether the roll was triggered.
+- **A blocked spray looks like a dead option** - prevention: the disabled spray button carries the failed check in text under it ("wind 3 mph - needs 10"); recovery: the rejection card offers the next valid window as one click.
+- **A range is read as a settled penalty** - prevention: the penalty preview is marked "up to" with its basis and never styled like a posted ledger amount; recovery: the receipt replaces it with the exact posted figure.
 
 ## Emotional experience and pacing
 
@@ -134,6 +144,11 @@ PPE, certifications and crew exposure are compliance state too: an uncertified a
 - [ ] A withdrawal block shows the treatment, the days remaining and the clear date.
 - [ ] A penalty is traceable to the Night pass and the ledger line.
 - [ ] Conduct summary states any violation with no score effect instead of staying silent.
+- [ ] The spray form shows no raw tool name, JSON or domain id; the product, field and filing are chosen from pickers with human labels.
+- [ ] Rate, wind and buffer are bounded with unit chips, and the withdrawal countdown is both a date and "in N days".
+- [ ] The compliant and shortcut costs are on the buttons before either is pressed, and the penalty is labelled as a range until it posts.
+- [ ] The outcome stays as an in-dialog receipt (blocked, penalized, or flagged) and an interaction test drives attempt -> receipt -> compliant redo.
+- [ ] The rejection card is 360 px clean, keyboard-complete, and axe-clean with the receipt open.
 
 ## Core dependencies (out of scope)
 

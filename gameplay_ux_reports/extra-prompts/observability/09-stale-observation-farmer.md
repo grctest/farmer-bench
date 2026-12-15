@@ -1,103 +1,106 @@
-# Stale observation - gameplay UX analysis
+# Field imagery freshness and confidence - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/extra-prompts/observability/09-stale-observation-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the engine dates every imagery reading, applies the exact expiry boundary, derives confidence from sensor noise and raises stale alerts that name `order_imagery`, but the dashboard has no Field Imagery card, freshness badge, valid-until line, prescription action, imagery confidence meter, sensor picker or map overlay; a flat alert string is the only trace.
+Needs core work - the engine already dates every imagery reading, computes freshness on the correct boundary and raises alerts that name the refresh tool, but the dashboard has no imagery surface at all; only sensor expiry rows on the field desk approximate the experience.
 
 ## What the prompt asks for
 
 - Every imagery reading shows when it was taken and the day it stops being valid.
-- A reading is stale only after its valid-until day - never before and never only on the exact day.
+- A reading is stale only after its valid-until day - never before and never only on that exact day.
 - A stale or unusable reading names the tool that refreshes it or applies its prescription.
 - An installed sensor's noise level is reflected in the reading's confidence, not hidden.
 - A fresh reading still supports the prescription action it was bought for.
 - A field with no reading says so instead of showing an empty chart.
-- The Field Imagery card, freshness badge, valid-until line, prescription button, confidence meter and the inbox alert exist on the field drawer.
+- The Field Imagery card lives on the field drawer with a freshness badge, valid-until line, prescription button, sensor confidence meter and an inbox alert.
 - A field-map overlay dims fields whose latest reading is stale.
-- Manual has the imagery order form with a field picker and revisit band, the prescription form and a sensor picker of installed sensors.
-- The AI job view lists each reading with ordered day, valid-until day, freshness, sensor, confidence and the tool named for refresh or application.
-- Expiry flips the badge after the valid-until day, fires the alert, and keeps the reading visible as stale.
-- A low-confidence reading warns before a prescription is applied and suggests a better sensor.
-- Every failed order stays in the journal with its reason.
+- Manual has an imagery order form with field picker and revisit band, a prescription form, and a sensor picker of installed sensors.
+- The AI job view lists each reading's ordered day, valid-until day, freshness, sensor, confidence and the named refresh or apply tool.
+- The order preview shows cost, days to capture and the implied valid-until day; the order button reads "Order scan - $85, valid to day 134".
+- A receipt keeps the old dates visible until the new reading lands.
+- Dismissing the alert hides it until the next expiry, never the reading.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Ordered day and valid-until day shown | partial | partial | no | `ImageryOrder` stores `orderedYearIndex`, `orderedDay`, `validUntilDay` and `validUntilYearIndex` (`imagery.ts:70-83`); `get_imagery_status` publishes `expiresAt`, `daysToExpiry` and `fresh` (`registry/imagery.ts:88-99`); no imagery card renders them, only generic record fields (`record-page.tsx:19-90`) |
-| Stale only after the valid-until day | no | no | no | The engine boundary is `current <= expires` (`info-state.ts:324-332` via `imageryFresh`, `imagery.ts:95-102`), so the badge would flip the day after; no UI shows it |
-| Stale reading names the next tool | partial | partial | no | The alert names `order_imagery` (`imagery.ts:364-390`); Manual's `ToolChip` can open it (`evidence-lists.tsx:124-141`); a failed prescription names `order_imagery` too (`imagery.ts:273-280`) but no UI surfaces that reason |
-| Sensor noise reaches confidence | partial | partial | no | Confidence is `1 - noiseScale*2` where noise includes `weatherSensorMultiplier` (`imagery.ts:169-197`); the water desk shows generic sensor confidence rows (`water-desk.tsx:1085-1140`, `water-plan.ts:770-800`); nothing ties a sensor to an imagery reading |
-| Fresh reading supports its prescription | partial | partial | no | `apply_imagery_prescription` applies per-zone irrigation multipliers for $450 (`imagery.ts:264-330`, `registry/imagery.ts:56-71`); no Guided card offers it and the tool is only reachable through the generic tool form |
-| Honest empty state for no reading | no | no | no | No imagery surface exists, so there is neither an empty chart nor an order action |
-| Freshness badge | no | no | no | No Fresh / Expiring today / Stale badge anywhere |
-| Field-map overlay for stale fields | no | no | no | The map draws fields by acres with no imagery state (`farm-board.tsx:118-330`) |
-| Order form with revisit band and sensor picker | no | partial | no | The generic generated tool form can send `fieldId` and `productId`; the revisit band (14/7/7 days, `imagery.ts:24-47`) and installed sensors are not shown |
-| Inbox imagery alert | partial | partial | no | The alert is merged into `allAlerts` (`observe-views.ts:4409`) and appears as flat text in the journal tab (`journal-panel.tsx:346-360`) and `AlertList` (`evidence-lists.tsx:143-231`) |
-| Dismiss the alert without hiding the reading | no | no | no | No dismiss concept; there is no reading surface to keep |
-| Low-confidence warning before applying | no | no | no | The tool applies without a confidence gate (`imagery.ts:264-330`); no UI could warn |
-| AI job view of readings | no | no | no | The AI screen has logs and a timeline only (`AIScreen.tsx:806-838`) |
+| Reading shows ordered and valid-until day | no | partial | no | The engine stores `orderedDay`, `validUntilDay` and `validUntilYearIndex` (`src/farmbench/engine/imagery.ts:68-81`) and `get_imagery_status` publishes `expiresAt`/`daysToExpiry` (`src/farmbench/tools/registry/imagery.ts:88-96`); the dashboard renders none of it - no imagery component exists outside a sensor regex (`water-plan.ts:841`) |
+| Stale only after valid-until | partial | partial | no | The engine is correct: fresh is `<=` the expiry day (`info-state.ts:329-339`, `imageryFresh` `imagery.ts:95-101`) while the alert marks stale only at `days < 0` (`imagery.ts:370-381`); sensor rows follow the same arithmetic (`sensor-plan.ts:134-141,153`) |
+| Stale reading names the next tool | partial | partial | no | `imageryAlerts` always sets `enablingTool: 'order_imagery'` (`imagery.ts:348-381`); a stale alert appears in the journal with that chip (`journal-panel.tsx:485-542`) but not beside the reading |
+| Sensor noise reaches confidence | partial | partial | no | Sensor rows show `noise ×N` (`field-desk.tsx:1611-1615`, `selected-entity.tsx:155-158`); water desk has a confidence panel (`water-desk.tsx:1712-1763`); no imagery confidence exists |
+| Fresh reading supports prescription | no | partial | no | `apply_imagery_prescription` rejects an expired reading with a reason (`imagery.ts:279`); the tool is reachable only through the generic tool index (`tool-index-dialog.tsx:20-60`), with no card or preview |
+| No-reading empty state | no | no | no | No imagery card exists to hold one |
+| Imagery card on the field drawer | no | no | no | Field desk shows sensors only (`field-desk.tsx:1583-1671`) |
+| Field-map stale overlay | no | no | no | The board has no imagery or stale signal (`farm-board.tsx:126-195,481-585`) |
+| Order form with revisit band | no | no | no | No imagery action is in the action catalog; the tool is only in the generic list |
+| Confidence meter | no | no | no | No meter component bound to imagery |
+| AI job view of readings | no | no | no | The AI screen has no imagery view |
+| Preview and receipt | no | no | no | No imagery preview or receipt exists |
 
 Legend: yes = the mode has a working surface for this; partial = raw data or a generic form exists but not the described experience; no = nothing renders it.
 
 ## Gaps
 
-- `src/_astro/src` has no imagery component: no card, badge, meter or overlay; the only mentions are a sensor regex in `water-plan.ts:763` and the merged alert.
-- `src/_astro/src/components/game/field-desk.tsx:305-350` is a record browser for fields; it never shows imagery even though `FieldObservation` carries the field id the orders key on.
-- The imagery alert is rendered as one string with no valid-until day, confidence or action (`journal-panel.tsx:346-360`).
-- There is no sensor picker: `sensorRows` exists (`sensor-plan.ts:69-109`) and the info desk lists sensors (`info-desk.tsx:471-534`), but neither is connected to an imagery order.
-- The revisit band is engine data only (`imagery.ts:24-47`); no copy explains how long a scan stays useful.
-- The prescription's failure reasons - expired, no management zones, insufficient funds (`imagery.ts:270-285`) - are raw codes in the Manual result and never explained in player language (`language.ts:1-60` has no imagery codes).
-- The 12-order cap (`imagery.ts:52`) is invisible; a 13th order fails with `RECORD_CAP_EXCEEDED` and no guidance.
-- Confidence is stored per reading but no surface compares it across readings or sensors (`imagery.ts:191-197`).
+- No imagery card, badge, prescription panel, confidence meter or order form exists in `src/_astro/src`; the only mention is the `imagery` alternative inside a sensor-kind regex (`water-plan.ts:841`).
+- `src/_astro/src/components/game/field-desk.tsx:1583-1671` shows sensor status, last read, noise and expiry, but never an imagery reading's dates, confidence or prescription.
+- `src/_astro/src/components/game/farm-board.tsx:126-195` says "expired" for a field sensor but has no imagery staleness overlay.
+- `src/farmbench/tools/registry/imagery.ts:75-105` returns a rich status (orders, expiry, days, fresh, advice, stale and expiring alerts) that no screen consumes.
+- Sensor expiry is computed client-side from record fields (`sensor-plan.ts:82-160`); imagery would need the same discipline or an engine-published view.
+- No revisit band or order preview is exposed anywhere; the tool's own inputs are the only source.
+- The stale alert is a generic alert row: dismiss hides nothing persistently and there is no "until next expiry" state.
 
 ## Proposed UX
 
-- **Field Imagery card** on the field drawer: crop and field name, a thumbnail placeholder, "Taken day 120 - valid until day 127" with tabular figures, a freshness badge (Fresh / Expiring today / Stale) as icon plus word plus day count, and a confidence meter labelled High / Medium / Low with the sensor's noise in plain words.
-- **Prescription panel:** what the reading supports ("irrigation multipliers for 4 zones"), the expected effect, the $450 cost, and an Apply button that is disabled with a plain reason and a refresh shortcut when stale; a low-confidence reading shows a warning and a better-sensor suggestion before applying.
-- **Refresh action:** opens the order form with the field preselected, the three products with cost, revisit band ("stays useful 7-14 days") and their noise, and the installed sensors for this field with cost per scan; the preview states cost, expected capture days and the valid-until day the band implies.
-- **Expiry behaviour:** after the valid-until day the card stays, turns stale with an amber note, the prescription disables, and the inbox alert appears; dismissing the alert hides it until the next expiry, never the reading.
-- **Field-map overlay:** stale fields get a dimmed hatch and a small badge; hovering names the valid-until day.
+- **Field Imagery card** on the field drawer, above Sensors: thumbnail strip (procedural CSS like the map, no art dependency), field and crop, "Taken day 120 - valid until day 127", a freshness badge (Fresh / Expiring today / Stale with day count), and a confidence chip.
+- **Freshness badge:** icon plus word plus day count. On the exact valid-until day it reads "Expires today", not "Stale"; the day after it reads "Stale - 2 days past valid-until".
+- **Prescription panel:** what the reading supports ("Variable-rate irrigation: 3 zones"), expected effect, cost and the apply button; disabled with a plain reason and a refresh shortcut when the reading is stale.
+- **Confidence meter:** a labelled bar - High / Medium / Low - with the sensor's noise in words ("probe noise ×1.8 - readings can swing 8%") and a link to a better sensor.
+- **Sensor picker** in the order form: installed sensors with noise and cost per scan, never free text.
+- **Revisit band:** bounded options ("3 days - $60, valid to day 130", "7 days - $85, valid to day 134") that default to the shortest useful band.
+- **Order button:** "Order scan - $85, valid to day 134" so price and expiry are read together.
+- **Receipt:** after ordering, the new taken and valid-until days, sensor, confidence and cost, with the old reading's dates still visible until the new one lands.
+- **Stale overlay:** a field on the map with a stale latest reading gets a dimmed hatch and a "stale scan" chip, tapping through to the card.
 - **Empty state:** "No imagery for this field. Order a scan to see crop stress and prescriptions." with the order action.
-- **Primary flow:** field -> imagery card -> read dates and confidence -> apply or refresh with preview -> new dates appear, the old alert clears, the meter updates.
-- **Manual:** a labelled imagery section with field picker, product and revisit band, sensor picker and the prescription action beside the raw tool form.
-- **AI cockpit:** job view lists each reading with ordered day, valid-until day, freshness state, sensor, confidence and the named tool.
+- **Primary flow:** badge -> card -> dates and confidence -> apply or refresh -> preview -> receipt -> alert clears.
+- **Manual:** the imagery order form with field picker, revisit band, sensor picker, and the prescription form; raw tool output stays behind a details disclosure.
+- **AI cockpit:** a readings table - field, ordered day, valid-until, freshness, sensor, confidence, named tool - and the alert state.
 
 ## Data and server needs
 
-- Expose imagery orders in `TurnContext` - either a `desks.imagery` view or typed records - with `fieldId`, `productId`, ordered day, valid-until day, values, confidence and advice (`imagery.ts:70-83`, `246-262`); today they live only in `FarmState.extendedSystems.imagery` and in tool output.
-- Expose the installed-sensor list for a field with its noise contribution so the picker and the confidence explanation are honest (`info-sensors.ts` via `sensor-plan.ts:69-109`).
-- Keep the freshness comparison in the engine: the UI must display `fresh`/`daysToExpiry` from `get_imagery_status` rather than recompute the boundary (`info-state.ts:324-332`).
-- Carry the revisit band and per-product cost/noise from `IMAGERY_PRODUCTS` (`imagery.ts:24-47`) into the order form's tool view or a desk projection.
-- Type the prescription failure reason and its `enablingTool` into the result details so the UI can offer refresh (`imagery.ts:273-280`).
-- Add the reading id to the alert data (`imagery.ts:364-390`) so the inbox alert can deep-link to the card.
-- The AI job view needs the reading fields in the job event stream, not scraped from logs.
+- Publish a typed imagery view from `get_imagery_status` (`imagery.ts:75-105`) - orders with field, product, ordered date, valid-until date, freshness, confidence, advice and alerts - rather than only in the tool result.
+- Keep the date arithmetic in the engine (`imageryExpiry`, `imageryFresh`, `imageryDaysToExpiry` - `imagery.ts:86-108`); the UI must not re-derive the boundary.
+- Expose the revisit bands and their cost/valid-until implications from the catalog.
+- Expose installed sensors with noise and cost for the sensor picker.
+- Carry the imagery alert's enabling tool and expiry through the inbox so dismiss can be scoped to the next expiry.
 
 ## Accessibility
 
 - The card and its actions are keyboard reachable; the field picker supports typed search.
 - Freshness and confidence use icon plus text plus number, never colour alone.
-- Dates, day counts and money use tabular figures with units.
-- Reduced motion removes the thumbnail cross-fade; the new reading simply appears (`global.css:216-226`).
-- "Revisit band" is explained as "how long this scan stays useful" on first use, with a glossary link.
-- A disabled prescription states its reason in text next to the button, not only in a tooltip.
+- Dates and day counts use tabular figures.
+- Reduced motion removes the thumbnail cross-fade; the new reading simply appears.
+- "Revisit band" is explained as "how long this scan stays useful" on first use.
+- At 360 px the card stacks thumbnail, dates, badge and actions in one column with no horizontal overflow, and the prescription and refresh buttons keep 44 px targets.
+- With the confidence meter present, axe should be clean and the badge's accessible name should read "Stale - 2 days past valid-until", matching its visible text.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows a reading can go out of date and that sensors vary in quality.
+- **Prerequisites:** the player knows a reading can go out of date and that sensors vary in quality.
 - **Likely misconception:** "A scan is good forever." The valid-until line and the stale badge teach that imagery has a short life, and the revisit band explains why.
 - **First success:** refreshing an expired scan and applying the prescription it unlocks.
 - **Teaching order:** fresh reading -> valid-until date -> stale alert -> refresh -> confidence -> sensor choice.
-- **Safe practice:** practice exists only on the Manual session setup (`PlayScreen.tsx:136`, `400`); ordering a scan costs in-game money but never changes the field, so the card can be rehearsed there.
+- **Safe practice:** practice mode; ordering a scan costs in-game money but never changes the field.
 
 ## Usability risks
 
-- **A stale reading is used as if fresh** - prevention: the badge, the valid-until line and the disabled prescription with a reason; recovery: refresh from the card.
-- **The stale alert fires too late or too early** - prevention: the valid-until day is always visible and the warning window is labelled; recovery: the alert history shows when it fired and why.
-- **Low confidence looks like a precise number** - prevention: the meter is qualitative plus a plain explanation, and the raw value sits behind an inspect control; recovery: inspect the sensor and rescan.
+- **A stale reading is used as if fresh** - prevention: the badge and a disabled prescription explain the expiry; recovery: refresh from the card.
+- **The stale alert fires too late or too early** - prevention: the valid-until day is always visible and the boundary is the engine's; recovery: the alert history shows when it fired and why.
+- **Low confidence looks like a precise number** - prevention: the meter is qualitative plus a plain explanation; recovery: inspect the sensor and rescan.
 - **Trust risk: a prescription is applied from a noisy reading** - prevention: a warning and a better-sensor suggestion before applying; recovery: the field history shows the outcome.
+- **A missing sensor reads as low confidence** - prevention: the meter says "sensor not installed", never "Low", and links the sensor shop; recovery: install and rescan.
+- **Dismissing the alert hides the reading** - prevention: dismiss hides only the alert until the next expiry while the card keeps its stale badge; recovery: the inbox history re-shows it.
 
 ## Emotional experience and pacing
 
@@ -109,13 +112,13 @@ Legend: yes = the mode has a working surface for this; partial = raw data or a g
 ## Juice and feedback moments
 
 - **Fresh scan arrives** (level 2): the thumbnail settles in and the dates tick to their final values; reduced motion: instant values; sound: soft shutter, opt-in.
-- **Stale alert** (level 2): the badge flips with a calm amber note - no flash; reduced motion: static badge; sound: none.
+- **Stale alert** (level 2): the badge flips with a calm amber note; reduced motion: static badge; sound: none.
 - **Prescription applied** (level 3): the field overlay updates and the reading stamps "used"; reduced motion: static stamp; sound: quiet chime, opt-in.
 
 ## Open questions
 
 - How long should imagery stay valid for a student to still remember why they ordered it?
-- Should confidence be a word, a number, or both - and is the sensor's noise better shown at order time or on the reading?
+- Should confidence be a word, a number, or both?
 - Is a dimmed map overlay enough to notice staleness, or does every field need an inbox alert?
 
 ## Acceptance criteria
@@ -124,33 +127,20 @@ Legend: yes = the mode has a working surface for this; partial = raw data or a g
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and can be inspected.
 - [ ] Every reading shows its ordered day and valid-until day.
-- [ ] A reading is flagged stale only after its valid-until day, never before and not only on that day.
-- [ ] A stale or unusable reading names the refresh or prescription tool and opens it.
-- [ ] Sensor noise reaches the reading's confidence for an installed sensor, and the meter explains it in words.
+- [ ] A reading is flagged stale only after its valid-until day, never before or only on that day.
+- [ ] A stale or unusable reading names the refresh or prescription tool.
+- [ ] Sensor noise reaches the reading's confidence for an installed sensor.
 - [ ] A field with no reading shows an order action instead of an empty chart.
-- [ ] Applying a prescription from a low-confidence reading warns first and suggests a better sensor.
-- [ ] A failed order or prescription stays in the journal with a plain reason.
+- [ ] Applying a prescription from a low-confidence reading warns first.
+- [ ] Field and sensor are pickers from the served context; the revisit band is bounded, defaulted, and previews its cost and valid-until day.
+- [ ] After ordering, a receipt shows the new taken and valid-until days, the sensor, the confidence and the cost.
+- [ ] A missing sensor reads "sensor not installed", not "low confidence", and links to the sensor shop.
+- [ ] At 360 px the imagery card has no horizontal overflow and its actions keep 44 px targets.
+- [ ] Axe reports no serious or critical violations; freshness and confidence are readable as text, not colour alone.
 
 ## Core dependencies (out of scope)
 
 - Validity arithmetic and the comparison boundary are engine-owned.
 - Imagery order bands, revisit timing and the alert filter are engine simulation.
 - Sensor noise and confidence are engine model outputs.
-- The prescription's effect on variable irrigation is engine state.
 - If a stale alert never names an enabling tool, that is an engine observation fix, not a UI guess.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
-- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
-- **Still open:**
-  - `src/_astro/src` has no imagery component: no card, badge, meter or overlay; the only mentions are a sensor regex in `water-plan.ts:763` and the merged alert.
-  - `src/_astro/src/components/game/field-desk.tsx:305-350` is a record browser for fields; it never shows imagery even though `FieldObservation` carries the field id the orders key on.
-  - The imagery alert is rendered as one string with no valid-until day, confidence or action (`journal-panel.tsx:346-360`).
-  - There is no sensor picker: `sensorRows` exists (`sensor-plan.ts:69-109`) and the info desk lists sensors (`info-desk.tsx:471-534`), but neither is connected to an imagery order.
-  - The revisit band is engine data only (`imagery.ts:24-47`); no copy explains how long a scan stays useful.
-  - The prescription's failure reasons - expired, no management zones, insufficient funds (`imagery.ts:270-285`) - are raw codes in the Manual result and never explained in player language (`language.ts:1-60` has no imagery codes).
-  - The 12-order cap (`imagery.ts:52`) is invisible; a 13th order fails with `RECORD_CAP_EXCEEDED` and no guidance.
-  - Confidence is stored per reading but no surface compares it across readings or sensors (`imagery.ts:191-197`).
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

@@ -1,17 +1,8 @@
 /**
- * Pure SoA tick kernels (parallel execution — realism/).
- *
- * These are the parallelizable hot kernels spatial simulation (grid) and livestock
- * (herd) own semantically; H provides the worker-ready pure form:
- *
- * - SoA + typed arrays everywhere; no per-cell/per-head objects.
- * - No allocation in the tick loop: callers pass scratch/out buffers.
- * - No RNG inside except addressed draws via explicit `(seed, stream,
- * day, phase, index)` args — never `Math.random`, never iteration order.
- * - Float reduction order is the caller's responsibility (sorted merge).
- *
- * Mirrors the PRE `tick-bench` synthetic Night-close so bench numbers are
- * comparable: weighted 3-layer cell sum + herd mean.
+ * Pure SoA tick kernels for grid and herd simulation: typed arrays, no
+ * per-cell/per-head objects, no tick-loop allocation (callers pass scratch
+ * buffers), no RNG except addressed draws via `(seed, stream, day, phase,
+ * index)` - never `Math.random` or iteration order; float reduction is caller's.
  */
 
 export interface GridKernelArgs {

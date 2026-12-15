@@ -45,6 +45,17 @@ export function canonicalStringifyCached(value: unknown): string {
   );
 }
 
+/** Hashes one canonical JSON body under the versioned canonical format domain.
+ *
+ * The single place that builds the domain prefix, so every canonical digest
+ * (cached or not) shares one formula.
+ */
+function hashCanonicalBody(body: string): string {
+  return sha256HexUtf8(
+    `farmbench-canonical-json-v${CANONICAL_VERSION}\0${body}`,
+  );
+}
+
 // @lat: [[design-decisions#Design decisions#Determinism first]]
 // @lat: [[provenance-integrity#Provenance and integrity#Canonical hashing]]
 // @lat: [[simulation#Simulation core#Determinism]]
@@ -54,13 +65,7 @@ export function canonicalStringifyCached(value: unknown): string {
  * byte-identical to the former Bun.CryptoHasher computation.
  */
 export function canonicalHash(value: unknown): string {
-  return bytesToHex(
-    sha256(
-      UTF8.encode(
-        `farmbench-canonical-json-v${CANONICAL_VERSION}\0${canonicalStringify(value)}`,
-      ),
-    ),
-  );
+  return hashCanonicalBody(canonicalStringify(value));
 }
 
 /** Hashes canonical bytes with an identity-keyed subtree cache.
@@ -70,9 +75,7 @@ export function canonicalHash(value: unknown): string {
  * cached objects as immutable, as the engine does.
  */
 export function canonicalHashCached(value: unknown): string {
-  return sha256HexUtf8(
-    `farmbench-canonical-json-v${CANONICAL_VERSION}\0${canonicalStringifyCached(value)}`,
-  );
+  return hashCanonicalBody(canonicalStringifyCached(value));
 }
 
 /** Hashes a UTF-8 string with SHA-256 and returns lowercase hex. */
@@ -203,12 +206,9 @@ function compareStrings(left: string, right: string): number {
 
 // @lat: [[design-decisions#Design decisions#Hash order]]
 /**
- * Compares strings by UTF-16 code units (never locale-sensitive).
- *
- * Use this — never `localeCompare` — for any ordering that can reach hashes,
- * prompts, transcripts, bundles, or leaderboards. `localeCompare` varies with
- * ICU/locale configuration, so identical state can hash differently across
- * machines. Reserve `localeCompare` for human-facing display strings only.
+ * Compares strings by UTF-16 code units (never locale-sensitive). Use this — never
+ * `localeCompare` — for any ordering that can reach hashes, prompts, transcripts,
+ * bundles, or leaderboards; reserve `localeCompare` for human-facing display only.
  */
 export function compareCodeUnits(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;

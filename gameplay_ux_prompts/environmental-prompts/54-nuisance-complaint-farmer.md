@@ -40,6 +40,9 @@ You are a newcomer in a small farming town, and every smell has a neighbour atta
 | Book a fix | Complaint > Fix | Work order | Queues the mitigation; standing changes on completion |
 | Donate or sponsor | Town card > Donate | Cause, amount | Bounded goodwill effect, shown |
 | Review terms | Market card | - | Which buyers and terms shift with standing |
+| Confirm a response | Respond dialog > Review | Response choice, amount (bounded), reason note | Previews cost, standing change and market effect; posts once |
+
+- Respond controls: the response is a labelled choice list (fix, acknowledge, compensate, dispute), each with its one-line effect; the amount is bounded to the neighbour's remaining cap with the cap shown; the neighbour is a picker from the roster, never an id.
 
 ## Screens and panels
 
@@ -56,6 +59,8 @@ You are a newcomer in a small farming town, and every smell has a neighbour atta
 - **After commitment:** the standing delta, the neighbour's reaction line and the journal entry.
 - **Warnings:** a complaint repeated within the dedup window, a sensitive neighbour downwind or downstream, a term about to change.
 - **Never hide:** the evidence band, the standing multiplier, or the fact that compensation can be less effective than a fix.
+- **In-dialog receipt:** the response ends with a receipt - neighbour, response, cost paid, standing before -> after and the market term touched - and a "Next complaint" action.
+- **Deal visible before commitment:** every response option shows its cost and standing effect on its face, and the review restates the market consequence before it posts.
 
 ## Progression and unlocks
 
@@ -83,6 +88,8 @@ You are a newcomer in a small farming town, and every smell has a neighbour atta
 - Money and standing use tabular figures.
 - Reduced motion: the map pins appear without bouncing.
 - Plain language for "standing", "setback" and "nuisance" with tooltips.
+- At 360 px the roster collapses to one row per neighbour with the standing word and bar, and the response dialog has no horizontal overflow; the option rows are 44 px.
+- Axe reports no serious or critical violations on the neighbours desk; each map pin has an equivalent named roster row and the standing bar's name includes its band word.
 
 ## Player mental model and learnability
 
@@ -98,6 +105,8 @@ You are a newcomer in a small farming town, and every smell has a neighbour atta
 - **Standing is assumed to be cosmetic** - prevention: the terms card links standing to a buyer line; recovery: the market shows the change.
 - **Donations are assumed to buy standing forever** - prevention: the cap and diminishing returns are shown; recovery: the ledger shows the effect curve.
 - **Trust risk:** a neighbour complains about something the farm did not do - prevention: the evidence band is honest; recovery: dispute with a reason and keep the record.
+- **A response is posted twice** - prevention: the dialog disables after posting and the complaint shows its response; recovery: the standing ledger shows one delta.
+- **The donation amount is unbounded and overspends** - prevention: the remaining cap is the field's maximum with diminishing returns under it; recovery: the ledger shows the effect curve.
 
 ## Emotional experience and pacing
 
@@ -129,6 +138,11 @@ You are a newcomer in a small farming town, and every smell has a neighbour atta
 - [ ] Complaint sources are spatially plausible on the map or roster.
 - [ ] Responses preview cost and standing effect before commit.
 - [ ] Unpublished neighbour details stay unavailable rather than invented.
+- [ ] No raw neighbour or complaint id appears; the neighbour is a picker and the amount is bounded to the cap.
+- [ ] Each response option shows cost and standing effect before commit, and the market term is named.
+- [ ] The response ends in an in-dialog receipt with the standing delta, and the same complaint cannot be answered twice.
+- [ ] The map has a list equivalent and standing is a word plus a bar, never colour alone.
+- [ ] A test names the "money does not solve a water complaint" path and asserts the fix is offered instead.
 
 ## Core dependencies (out of scope)
 

@@ -44,6 +44,9 @@ You are farming through a hot, dry summer and the bees tell you the truth first.
 | Inspect a contract | Contract card | Contract | Bloom stage, heat risk, expected settlement |
 | Review the season | Season recap | - | Held vs hedged outcomes |
 
+- Hive move and feed take hive and site pickers with the destination's heat and bloom exposure shown; feed amount is bounded by days of cover and defaults to the store gap, and harvest frames are bounded by the hive.
+- The regime control is a select with a one-line effect preview; the dome counter is read-only text ("3 of 5 hot days"), never an input.
+
 ## Screens and panels
 
 - **Regime banner:** name, a drought gauge, and one line of "what this means for nectar".
@@ -61,6 +64,8 @@ You are farming through a hot, dry summer and the bees tell you the truth first.
 - **After commitment:** the day's nectar result, heat kill confirmation with the crop and stage, the contract delta, and journal lines.
 - **Warnings:** dome about to arm, a crop entering anthesis above its heat threshold, a contract whose settlement is at risk, low stores.
 - **Never hide:** that the forecast is a band, that the desiccation floor is an engine value, or that a below-threshold day did not cause heat kill.
+- **Receipt:** a move receipt shows the heat exposure before → after at the destination and the settle day; a harvest receipt keeps the drought-depressed estimate, grade and settled kg; a hot-day receipt names the day count and any bloom result.
+- **The deal before commitment:** the hedge preview shows the desiccation estimate, contract risk and cost together before the move, feed or early harvest commits.
 
 ## Progression and unlocks
 
@@ -89,6 +94,8 @@ You are farming through a hot, dry summer and the bees tell you the truth first.
 - The dome counter is readable as text: "3 of 5 hot days".
 - Reduced motion: the dome card does not pulse; heat shimmer is optional and off by default.
 - Keyboard path: regime -> dome -> hive -> action dialog -> confirm.
+- At 360 px the regime banner, dome card and hive cards stack with no horizontal overflow; Feed, Move and Harvest are 44 px targets.
+- Axe clean on the Weather strip and hive card with the harvest dialog open; the dome counter reads as text and the bloom heat row's name includes the crop and threshold.
 
 ## Player mental model and learnability
 
@@ -104,6 +111,8 @@ You are farming through a hot, dry summer and the bees tell you the truth first.
 - **Trust risk: a below-threshold day is blamed for bloom loss** - prevention: the row says "below threshold - no heat kill"; recovery: the journal records the actual cause.
 - **Drought is mistaken for no nectar at all** - prevention: show the desiccation floor and the remaining flow.
 - **Moving hives during extreme heat** - prevention: the move preview shows heat stress at the destination and the time of day.
+- **A move is disabled in extreme heat with no reason** - prevention: the disabled option says "heat stress 14:00-18:00 at the destination"; recovery: the queue offers the next cool window.
+- **The desiccation floor is read as zero nectar** - prevention: show the floor value with "lowest flow", never 0 kg; recovery: the season chart separates floor days from no-bloom days.
 
 ## Emotional experience and pacing
 
@@ -135,6 +144,11 @@ You are farming through a hot, dry summer and the bees tell you the truth first.
 - [ ] Each flowering crop shows its heat threshold and whether heat kill occurred.
 - [ ] Heat-scaled pollination appears on contracts only where the engine publishes it; otherwise an honest unavailable state.
 - [ ] Harvest reflects drought-depressed nectar.
+- [ ] Hive, site, feed amount, frames and regime are bounded controls with units; the dome counter is text, not an input.
+- [ ] The bloom heat row shows each crop's threshold and result, with a reason on below-threshold days.
+- [ ] The hedge preview shows the desiccation estimate, contract risk and cost before commitment, and receipts keep the settled values.
+- [ ] At 360 px the banner, dome card and hive cards have no horizontal overflow, with 44 px action targets.
+- [ ] Axe reports no serious or critical violations with the harvest dialog open.
 
 ## Core dependencies (out of scope)
 

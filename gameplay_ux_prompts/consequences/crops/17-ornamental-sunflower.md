@@ -46,6 +46,10 @@ You grow ornamental sunflowers for cut stems - tall, straight and heavy-headed -
 | Dispose | Cooler > Dispose | Lot | Clears a cull lot once, with a cost |
 | Build / repair cooler | Buildings > Cooler | Spec | Adds capacity or restores cooling |
 
+- **Control specificity:** Plant's date is a bounded day picker clamped to days 121-166, showing which of the three windows a late date eats into; the hive is a select of available booking days, not a text field.
+- **Picker over id:** Cut and Hold pick the stand and the stem lot by name and grade from the farm's list; `fs25_boosted`, `flower_cooler` and `hold_flowers` never appear as visible labels.
+- **Bounds, units and defaults:** Water and nitrogen are bounded with lb N/ac units against the 95 reference; the cooler shows occupancy/capacity, °C and % RH; the crew picker shows qualified hands available before the cut.
+
 ## Screens and panels
 
 - **Sunflower header:** crop, stage, GDD, cuts this year out of three, hive chip, water and nitrogen, heat and frost risk, next window.
@@ -61,6 +65,8 @@ You grow ornamental sunflowers for cut stems - tall, straight and heavy-headed -
 - **After commitment:** the stem bunch count, its florist grade, the vase-life countdown, and the cash posting.
 - **Warnings:** window closing, bloom not ready, hive missing, water or nitrogen stress, heat or hail, cooler full, hold too warm, vase life low, demand nearly used.
 - **Never hide:** the three-cut counter, a lodged or unpollinated downgrade, a cull, a refused stem lot, or the fact that re-cooling cannot restore lost vase life.
+- **Receipt in the dialog:** the florist settlement keeps its ticket on screen - stem bunches, grade, excluded culls and cash - with "Do another" to the next lot.
+- **The deal before commitment:** hive cost, crew hours, cooler space and demand headroom sit beside the cut and sale confirm buttons, with the price labelled an estimate until it settles.
 
 ## Progression and unlocks
 
@@ -91,6 +97,8 @@ You grow ornamental sunflowers for cut stems - tall, straight and heavy-headed -
 - Heat, frost and warm-hold states are never colour alone.
 - Reduced motion for the vase-life bar; no flashing when the florist cap is reached.
 - Plain copy for pollination, lodging and cull, with first-use tooltips.
+- Keyboard: hive -> cut -> cooler -> sale is tabbable end to end, Escape closes each dialog and focus returns to the sunflower card; the hive chip is reachable without a pointer.
+- At 360 px the cooler board and hive card stack in one column with no horizontal overflow, 44 px targets on Cut, Hold, Sell and Dispose, and axe reports no serious or critical violations with the sale gate open.
 
 ## Player mental model and learnability
 
@@ -106,6 +114,8 @@ You grow ornamental sunflowers for cut stems - tall, straight and heavy-headed -
 - **A missed hive looks like a cosmetic loss** - prevention: the hive card shows the expected grade gap before cutting; recovery: hire a hive and see the next cut's grade improve.
 - **A warm hold looks like storage** - prevention: the cooler board shows temperature and vase life continuously; recovery: re-cool or sell at the true grade.
 - **A cull stem is expected to pass as a short-stemmed A** - prevention: the persisted stem grade follows the lot from cut to sale; recovery: disposal clears the lot with its cost shown.
+- **Hire hive is disabled with an invisible reason** - prevention: the Hive control explains "no hive booked for this window" with its cost and next booking day; recovery: the offer names the hive action and the grade gap it would close.
+- **The grade estimate is read as the sale price** - prevention: the estimate carries an "(estimate)" label and a dotted underline distinct from the settled ticket; recovery: the ticket shows the settled grade and cash after `settledLotPriceCents`.
 
 ## Emotional experience and pacing
 
@@ -137,6 +147,11 @@ You grow ornamental sunflowers for cut stems - tall, straight and heavy-headed -
 - [ ] No screen shows a bushel, test weight or oilseed price for this crop.
 - [ ] A cull stem lot is refused at every outlet and disposes once.
 - [ ] The three-cut counter, sclerotinia history, cull grades and demand settlements survive the year boundary.
+- [ ] No raw tool name, JSON or id appears on a player surface; `fs25_boosted` and `hold_flowers` stay in a title.
+- [ ] Plant's date is bounded to days 121-166 with a default inside a window; water, nitrogen, temperature and vase life carry units, and the price is an estimate until settled.
+- [ ] The cut and sale dialogs show window state, cooler space and demand headroom beside the choice, and end in an in-dialog receipt.
+- [ ] The hive control, when disabled, states why in text; a test names the visible reason.
+- [ ] At 360 px there is no horizontal overflow, and axe is clean of serious or critical violations with the sale gate open.
 
 ## Core dependencies (out of scope)
 

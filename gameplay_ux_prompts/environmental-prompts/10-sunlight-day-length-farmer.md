@@ -40,6 +40,8 @@ You are the grower who reads the light calendar. Latitude and date set the day l
 | Open a gate reason | Stage ladder > locked stage | - | The photoperiod or vernalization reason with hours accrued and requirement |
 | Review the season | Season recap | - | Settled outcomes and the planting windows that produced them |
 
+- **Seed-rate control:** the plant dialog's seed rate is a bounded number (seeds/ac, min-max-step, unit chip) defaulted to the crop's recommended rate, and the projected stand and its effect on GDD accrual are shown before Confirm.
+
 ## Screens and panels
 
 - **Light & thermal time card:** day length as `14 h 32 min`, solar radiation today as `18.4 MJ/m²` with a 7-day band, and a GDD thermometer showing accumulated degree-days against the next stage threshold, with base temperature and upper cutoff printed on the scale.
@@ -57,6 +59,8 @@ You are the grower who reads the light calendar. Latitude and date set the day l
 - **Stage transitions:** a journal line names the stage, the GDD that triggered it, and any gate satisfied that day.
 - **Gate waits:** when a stage stalls, the card names the gate, the accrued amount and the requirement - and says that a warm week may add nothing to chilling.
 - **Never hide:** that projected dates are estimates, that solar radiation is a forecast with a band, that day length is exact, and that a chilling shortfall is not fixed by more heat.
+
+- **In-dialog receipt:** planting ends with a receipt that repeats the sowing date as the GDD origin, the projected stage dates with their estimate marks, and the gates expected at flowering - so the estimate the player accepted is the one they can revisit.
 
 ## Progression and unlocks
 
@@ -89,6 +93,9 @@ You are the grower who reads the light calendar. Latitude and date set the day l
 - Reduced motion: the ribbon sweep and the GDD count-up snap to their final values.
 - Plain 8th-grade copy; "photoperiod" is explained on first use as "day length decides whether some crops flower".
 
+- At 360 px the day-length ribbon becomes a labelled month list and the stage ladder scrolls vertically with 44 px stage rows; no horizontal overflow.
+- Axe clean with the plant dialog open; the gate badge's accessible name is the full sentence ("locked, needs 640 of 900 chilling hours"), and the radiation band is named as an estimate.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows plants need warmth and light, that seasons change, and that different crops grow at different speeds.
@@ -103,6 +110,9 @@ You are the grower who reads the light calendar. Latitude and date set the day l
 - **The radiation forecast is read as exact** - prevention: every radiation number in the planning view carries a band and an "estimate" label; recovery: the 7-day table.
 - **A stalled stage is blamed on bugs or bad seed** - prevention: the gate badge names the reason and the requirement; recovery: the gate detail links the crop requirement and the accrued hours.
 - **A chilling shortfall is treated as a heat problem** - prevention: the vernalization bank counts only days in the cold band and says so; recovery: the warm-winter warning offers the replant or switch decision.
+
+- **A missing radiation day read as zero energy** - prevention: "radiation not recorded for this day" in the row; recovery: the 7-day band shows the neighbouring days.
+- **A disabled Confirm with no reason** - prevention: when the date cannot mature, Confirm stays visible with "cannot reach maturity by season end - latest viable date June 3"; recovery: the date picker opens with that date highlighted.
 
 ## Emotional experience and pacing
 
@@ -135,6 +145,12 @@ You are the grower who reads the light calendar. Latitude and date set the day l
 - [ ] Changing the planting date updates the projected stage dates before the player confirms.
 - [ ] An unavailable radiation forecast or stage projection shows an honest unavailable state, never a zero or a guess.
 - [ ] The season recap reports settled outcomes and does not claim a counterfactual the engine did not run.
+
+- [ ] No raw tool name, JSON or field id appears on the light card or plant dialog; fields and crops are named.
+- [ ] Day length is hours and minutes, radiation MJ/m² with a band, GDD degree-days - each unit-labelled, estimates distinct from settled.
+- [ ] The planting preview updates before Confirm and the receipt keeps the accepted estimates and gate expectations.
+- [ ] A locked stage states its gate and requirement in text, and an unavailable projection says so rather than showing a date.
+- [ ] A test names the behaviour: moving the planting date moves the projected anthesis off a short-day window and the gate badge updates.
 
 ## Core dependencies (out of scope)
 

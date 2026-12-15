@@ -1,13 +1,6 @@
 /**
  * Shared chilling and photoperiod constants used by both the whole-field
  * agronomy path and the zoned-stand path.
- *
- * Purpose: one authority for the vernalization chill band and winter-wheat
- * photoperiod values, so a zone and its whole field can never drift apart on
- * a copied constant. Owner: engine chill-photoperiod. Sync: agronomy.ts
- * re-exports these names for its existing consumers; crop-zones.ts imports
- * them directly (a leaf module with no engine imports keeps both paths
- * cycle-free).
  */
 
 /** Soil temperature below which a Night earns full chilling credit (°C). */
@@ -28,6 +21,7 @@ export function nightChillHoursForSoilTemp(soilTempC: number): number {
 }
 
 /** Day length in hours from day of year at a latitude. */
+// @lat: [[crops#Crop development]]
 export function dayLengthHours(dayOfYear: number, latitudeDeg: number): number {
   if (!Number.isInteger(dayOfYear) || dayOfYear < 1 || dayOfYear > 365) {
     throw new RangeError('day of year must be an integer within 1-365');

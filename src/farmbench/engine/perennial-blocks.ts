@@ -813,14 +813,9 @@ export function recordBlockDiseasePressure(
 }
 
 /**
- * Successor consumer for a field coming out of an orchard/vineyard/berry
- * block. Purpose: `ROTATION_PATHOGEN_HOST_GROUPS` names the shared
- * `orchard_replant` inoculum group, but the canonical rotation pressure counts
- * host seasons without knowing whether the predecessor was diseased. Scaling
- * by the persisted block pressure keeps a clean succession exactly neutral
- * while a diseased predecessor carries pressure into the replant. Owner:
- * perennial-blocks. Sync: the base pressure comes from crop-quality's
- * `rotationPathogenPressure`; do not fork the host group here.
+ * Successor consumer for a field coming out of a block: scales base rotation pressure
+ * by persisted block disease, so a clean succession stays neutral and a diseased one
+ * carries pressure into the replant. Do not fork the host group here.
  */
 export function orchardReplantSuccessorPressure(
   history: readonly FieldHistoryEntry[] | undefined,
@@ -1124,13 +1119,9 @@ export function harvestBlock(
 }
 
 /**
- * Settles a harvested fruit lot for cash at its recorded book value. Fruit ids
- * are block-level and have no catalog quote, so the lot's own quality-adjusted
- * value is the authoritative price; no caller-supplied mark enters settlement.
- * Fruit settles as an instant sale: no holding-time or cooler seam applies, so
- * no cooler stamp is read here (unlike bunch lots, which settle through the
- * cooler-held florist path). A refused grade never settles: it returns
- * `QUALITY_REFUSED` and only the paid `disposePerennialFruitLot` clears it.
+ * Settles a harvested fruit lot at recorded book value as an instant sale (no cooler
+ * seam, no caller mark). A refused grade never settles: `QUALITY_REFUSED` until the
+ * paid disposal clears it.
  */
 export function sellPerennialFruitLot(
   state: FarmState,
@@ -1328,13 +1319,9 @@ export function disposePerennialFruitLot(
 }
 
 /**
- * Removes a block together with its NAV structure. Purpose: the supported
- * capital exit for a block; the structure is never independently sellable
- * while the block is live. A pledged structure is refused, a missing structure
- * is refused instead of posting zero, and a block harvested in its
- * establishment year settles with no salvage so removal cannot refund the
- * establishment capital. Owner: perennial-blocks. Sync: the `sell_structure`
- * occupancy gate names this function as the enabling tool.
+ * Removes a block together with its NAV structure, the supported capital exit: a
+ * pledged or missing structure is refused, and an establishment-year harvest
+ * settles with no salvage so removal cannot refund its capital.
  */
 export function removeBlock(
   state: FarmState,

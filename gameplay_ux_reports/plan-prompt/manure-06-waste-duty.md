@@ -4,156 +4,152 @@
 
 ## Verdict
 
-Partially supported. The waste engine is deep - eleven duty kinds, a weekly collection interval, a 24-72 hour dead-stock clock, a 14-day notice with a daily fine, spill liability and pollution-rider math - but the dashboard reduces all of it to an "Open waste duties" count and a read-only deadline list, so there is no duty board, countdown, notice card, rider card or penalty history.
+**Partially supported** - the Manure hub's Waste duties board already sorts overdue, due-soon and clear rows out of the generic deadline and alert stream, shows rider cover, groups penalties by year and puts a Respond button on notices; but the eleven duty kinds, their intervals and their published costs never reach the board (it says so inline), the dead-stock 24-72 hour clock is a generic "Disposal" slice on the Market desk, the notice countdown and per-day fine are not shown, and the rider opens a raw whole-cents form with no premium quote.
 
 ## What the prompt asks for
 
-- The duty wheel made legible: eleven duty kinds, each with a due date and a consequence.
-- The recurring rhythm taught: weekly collection, the 24-72 hour dead-stock window, the 14-day notice to comply.
+- A legible duty wheel: eleven duty kinds, each with a due date and a consequence.
+- The recurring rhythm taught: weekly collection, a 24-72 hour dead-stock window, a 14-day notice to comply.
 - The cost of a miss in plain money, plus the recovery step.
-- The pollution rider made understandable: coverage, premium, when to activate.
+- The pollution rider made understandable: what it covers, what it costs, when to activate it.
 - A real urgency ladder - calm board, amber due-soon, red overdue - without panic.
 - Full recoverability: a missed pickup is a fee and a reschedule, never a lost season.
-- A Guided Farm Waste card in the Manure hub, an urgent dead-stock banner, an inbox notice for a compliance letter.
-- Manual access through the tool index and a Compliance > Waste records directory.
-- An AI trace of what the model scheduled, missed or paid.
+- Guided Farm: a Waste duties card in the Manure hub with a weekly board, an urgent dead-stock banner and an inbox notice for a compliance letter.
+- Manual: More Tools > Manure > Waste (view duties, schedule collection, dispose of stock, activate rider); Records > Compliance > Waste.
+- AI cockpit: what the model scheduled, missed or paid, in the trace.
+- A duty-board grid - name, next due, status chip, penalty if missed, next action - and a dead-stock card with an hours countdown, animal list, disposal options and pickup request that is the loudest card when active.
+- A notice-to-comply card (type, issue date, 14-day countdown, what is asked, Respond), a rider card (coverage, premium quote, status) and a penalty history (each miss, fine and resolution).
+- An empty state: `No waste duties yet. They start when you have animals or stored manure.`
+- Before/after feedback: pickup or disposal cost and penalty avoided; a receipt line and the duty reset to Clear.
+- Warnings: due within 24 hours, dead-stock window closing, notice deadline, spill reported; one red banner for a closing dead-stock window and no red for routine pickups.
+- In-dialog receipts for scheduling, disposal, notice response and rider activation, with Done rather than a toast, and the deal visible before commitment.
+- Accessibility: text countdowns with an hours value, words plus icon for status, a keyboard-navigable captioned table, the dead-stock banner announced once politely, reduced motion stopping the countdown pulse, 360 px one-card-per-row reflow and 44 px targets.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Duty board with eleven duties, due dates, status and penalty | partial | partial | partial | `manure-desk.tsx:209-211` only counts matching deadlines/alerts into a badge; no per-duty rows exist; the eleven kinds are defined in `waste-system.ts:91-102` |
-| Schedule a weekly collection and see a receipt | partial | partial | no | `collect_waste` (`operations.ts:193-240`) stamps `lastCollectionDay` and charges the `container_return` duty; `get_waste_status` (`operations.ts:40-160`) is a raw tool form; no date picker, no receipt card |
-| Dead-stock countdown, animal list, disposal options | no | partial | partial | disposal only through `manage_predation action=dispose` or an animal-care task (`animal-care.ts:643-740`); overdue notice at `predation.ts:1045`; no countdown card anywhere |
-| Notice-to-comply countdown and response | no | no | partial | notices arrive as raw alert text (`journal-panel.tsx:346-361`, `observe-views.ts:4527-4580`); no response tool is mapped for a `NOTICE_TO_COMPLY` notice (`observe-alerts.ts:3905-3915`); the 14-day window is `waste-system.ts:47` |
-| Pollution rider quote, coverage and activation | partial | partial | no | a quick-action button at `manure-desk.tsx:445-466` or the tool form (`manure.ts:856-928`); premium is 10% of cap (`waste-system.ts:883-893`); no status, coverage or premium card |
-| Penalty history per miss with fine and resolution | no | partial | partial | fines post to the ledger (`waste-system.ts:532-546`, `597-610`); journal turn entries show codes (`journal-panel.tsx:290-310`); no waste-specific history |
-| Urgency ladder (calm / amber / red) | no | no | no | waste alerts render as plain text with no severity (`journal-panel.tsx:352-360`) |
-| Spill report, containment and liability | partial | partial | partial | `get_spill_status` and `contain_spill` (`operations.ts:150-190`, `323-380`); reportability math `waste-system.ts:199-266`; no spill card or "report" verb |
+| Duty board with rows and next due | partial | partial | no | Rows are deadlines plus alerts filtered by regex (`manure-desk.tsx:870-873`), each a `<details>` with days left (`1041-1080`) |
+| All eleven duty kinds listed | no | no | no | Kinds live only in the engine (`waste-system.ts:77-103`); the board shows whatever matches `WASTE_DUTY` (`manure-desk.tsx:31-32`) |
+| Per-duty interval, last done, cost, penalty | no | no | no | `Interval, last done, cost and penalty: not published for this duty` (`manure-desk.tsx:1063-1066`); cost bands exist (`waste-system.ts:109-121`) |
+| Urgency ladder (clear / due soon / overdue) | partial | partial | no | Count badges (`manure-desk.tsx:920-928`) and an Urgent/Routine split by keyword (`885-889`, `1020-1085`); no per-row amber chip and no 24-hour rule |
+| Dead-stock hours window as loudest card | no | partial | partial | Window is 24-72 h (`waste-system.ts:71-74`); deadline slice is published (`observe-views.ts:1575-1605`) but rendered as a generic Disposal slice on the Market desk (`market-desk.tsx:1136`); trace has no outcome |
+| Notice to comply with 14-day countdown | partial | partial | no | Notices list code, message, day/year and Respond (`manure-desk.tsx:979-1014`); `Days left and fine per day: not published` (`995-997`); 14 days and 500c/day exist (`waste-system.ts:47,56`) |
+| Pollution rider coverage and premium | partial | partial | no | Cover badge and premium line (`manure-desk.tsx:929-966`) from `pollutionRider` (`observe.ts:3671-3675`, `3888-3895`); premium is 10% of cover (`waste-system.ts:887`) |
+| Rider quote before activation | no | no | no | `Add pollution rider` opens a generic form with a raw `capCents` field and no quote (`manure-desk.tsx:954-964`; `manure.ts:856-924`) |
+| Weekly collection rhythm | partial | yes | no | `get_waste_status`/`collect_waste` are tools (`operations.ts:72-161`, `194-243`); the board never shows the next pickup day |
+| Cost of a miss and recovery step | partial | partial | no | Penalty notices and journal fines (`manure-desk.tsx:1087-1139`); no fine-per-day, no recovery action on the history |
+| Penalty history with resolution | partial | partial | no | Notices grouped by year (`manure-desk.tsx:1095-1117`; `manure-plan.ts:310-334`); ledger rows ungrouped (`1120-1143`); no resolution column |
+| Empty state that teaches | no | no | no | `No waste deadlines or alerts right now` (`manure-desk.tsx:1015-1018`) conflates "no duties" with "no open alerts" |
+| In-dialog receipt and deal before commit | partial | partial | no | Shared action dialog has preview and receipt stages (`action-dialog.tsx:86`, `428-530`, `930-1005`); cost details print as raw strings (`outcome-banner.tsx:596-607`) |
+| Tutorial chain for waste duty | no | no | no | Objectives cover plant, tend, harvest, sell, species chores, bees, wildlife, pond (`tutorial.ts:97-172`); none for a duty board |
+| Accessibility of the board | partial | partial | no | Details rows and text badges are keyboard-reachable (`manure-desk.tsx:920-1080`); no captioned table, no live region for the countdown, no per-row 360 px card |
 
-Legend: `yes` = shipped and legible in that mode; `partial` = data or a control exists but the player cannot see or complete the loop; `no` = nothing in that mode.
+Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- **The duty wheel is a number.** The Manure desk's only waste signal is `Open waste duties: N` (`manure-desk.tsx:257-278`); the player cannot see which duty is due, when, or what a miss costs.
-- **Dead stock has no card.** The 24-72 hour deadline (`waste-system.ts:71-74`, `358-373`) surfaces only inside an overdue notice sentence (`predation.ts:1045`); there is no countdown, animal list or disposal chooser.
-- **Notices are unactionable text.** `AlertsTab` prints the first ten alert summaries as plain lines (`journal-panel.tsx:346-361`) even though actionable notices carry `enablingTool` (`observe-views.ts:4527-4552`).
-- **No notice-to-comply surface.** The notice, its issue day, the 14-day countdown and the $5/day fine (`waste-system.ts:47-56`, `395-425`) never appear as a card with a Respond verb.
-- **The rider is invisible.** The persisted rider (`extendedSystems.pollutionRider`, `waste-system.ts:919-947`) has no id, so it never becomes a record for the desk; the only player verb is an unlabeled quick action.
-- **Penalty history is not kept as waste history.** Fines are ledger lines and generic turn entries; there is no list of miss → cause → fine → resolution.
-- **The collection schedule is derived, not shown.** `get_waste_status` explains `collectionDaySource` in tool JSON (`operations.ts:97-135`), but the desk shows only a days-to-full badge.
-- **Related duties read as tool ids.** `dutyLine` appends `titleCase(enablingTool)` (`manure-desk.tsx:161-169`), producing text like "Notice to comply · in 9d · Get waste status".
-- **The urgency ladder does not exist.** Dead-stock, notice and routine pickup all arrive through the same alert channel at the same volume.
-- **Nothing is capped or aged.** Alerts and deadlines are sliced to ten in the journal (`journal-panel.tsx:352`, `370`) and notices cap at 100 (`observe-views.ts:31`), so an old notice can silently drop.
-- **No teaching.** The tutorial chain stops at plant, tend, harvest, sell and day 7 (`tutorial.ts:74-107`); no waste objective exists.
+- **No waste projection.** The board stringifies untyped deadlines and alerts (`manure-desk.tsx:163-169`) so it can only show what matched a regex this turn; there is no per-duty status, interval or next-due list even though `WASTE_DUTY_KINDS` is the engine's wheel (`waste-system.ts:91-103`).
+- **The dead-stock clock is in the wrong room.** The engine publishes `deadlineHours`, `daysSinceDeath` and `disposed` (`observe-views.ts:1581-1603`), but the player meets them as an untyped `EngineSlice` titled Disposal on the Market desk (`market-desk.tsx:1136`), not as an hours countdown in the Manure hub.
+- **Dispose means two different things.** The guided `dispose` action is labelled "Dispose or compost waste" but calls `collect_waste` (`action-catalog.ts:822-826`), whose handler only reads `collected` (`operations.ts:199-207`); the `method` field the catalog adds is silently ignored, while real dead-stock disposal is the animal-care `dispose` task (`animal-care.ts:657-690`).
+- **No 24-hour warning and no amber chip.** Grouping is by keyword, not time (`manure-desk.tsx:884-889`), so a duty due in six hours and one due in six weeks can share the Urgent group with the same outline badge.
+- **Notices have no countdown or fine.** The notice card prints the issue date and admits it does not know the days left (`manure-desk.tsx:991-997`), though `noticeToComplyDeadline` and `noticeFineCents` are published (`waste-system.ts:398-421`).
+- **The rider is a cap input, not a decision.** The form takes whole cents with no tiers, no coverage summary in words and no premium before commitment (`manure.ts:862-924`); the premium is only revealed after activation (`manure-desk.tsx:944-948`).
+- **Collection has no home on the board.** `collect_waste` is one of fourteen quick-action buttons (`manure-desk.tsx:1206-1215`) and the next pickup day from `get_waste_status` (`operations.ts:95-159`) is never surfaced.
+- **Inspection and standing hits are invisible.** Three of eleven duties are sampled per Night (`waste-system.ts:106`) and a miss costs 5 standing points each (`447-453`), posted as a `WASTE_INSPECTION` notice (`684-734`) that the board renders as plain text.
+- **The MMP deadline warning never fires.** `mmpStatus` can read a deadline day (`manure-plan.ts:93-118`) but the hub publishes none, so the "within 14 days" warning (`543-549`) has no data path in the Manure desk.
+- **Records has no directory.** `Records > Compliance > Waste` does not exist; the records dialog is a flat list with a kind `<select>` (`records-dialog.tsx:24-80`).
+- **Manual is a flat tool list with raw names.** The tool index filters by domain only and prints `action.toolName` on every row (`tool-index-dialog.tsx:97-116`).
+- **The AI trace says the call, not the duty.** `collect_waste` maps to manure (`decision-trace.ts:24`) but rider, spill and notice tools fall to `other` (`20-90`), and the panel shows only counts and error codes (`decision-trace-panel.tsx:163-238`).
+- **No glossary, hint or suggestion for waste.** The glossary has AU and compost (`glossary.ts:243`, `594-598`) but no duty, rider or notice-to-comply term; no waste hint exists (`hints.ts:3-36`); the generic alert fallback adds no action id (`suggestions.ts:384-399`).
 
 ## Proposed UX
 
-- **Waste duties card** at the top of the Manure hub, above the structures list: a week header ("Waste duty board - week 31"), three summary chips (`Overdue 1`, `Due soon 2`, `Clear 8`), and a rider pill (`Rider active · $5,000 cap` or `No rider`).
-- **Urgent banner**, rendered only when a dead-stock clock, a notice deadline or an uncontained spill is live: one red-bordered card with the duty name, an hours or days countdown, the affected ids, and two buttons (`Dispose now`, `View notice`). It is announced once and does not follow the player.
-- **Duty board table**: columns Duty, Next due, Status, If missed, Action. Rows for the eleven kinds, grouped `Routine` (collection, containers, oil, tyres, twine, dust) and `Urgent` (dead stock, spill cleanup, manure storage, well decommission, noxious weeds). A row expands into a drawer with interval, last done, cost, penalty and one primary verb.
-- **Collection flow**: `Schedule collection` → date field defaulting to the next weekly slot derived from the last pickup → preview (`Pickup fee $40`, `Missed-pickup penalty avoided $5 + rebooking`) → confirm → receipt line and the row resets to Clear with the next date.
-- **Dead-stock flow**: card → disposal method (`Renderer $50`, `Compost $15 - needs a hot pile`) → animal list → preview → receipt. `Dispose now` stays enabled after the deadline and shows the late fine instead of hiding.
-- **Notice card**: notice type, issue day, "9 of 14 days left", what is asked, and `Respond` opening the mapped report form prefilled.
-- **Rider card**: status, cap, premium quote (`10% of cap`), a one-sentence coverage summary, and `Activate` with a cap input and a confirm that states the premium.
-- **Penalty history**: a year-grouped list of each miss with fine, cause and how it was resolved.
-- **Empty state**: "No waste duties yet. They start when you have animals or stored manure." with a link to the animals desk.
-- **Progressive disclosure**: summary chips → board row → drawer → the underlying tool form. The board never opens more than one drawer.
+- **Waste duties card (Guided Farm, top of the Manure hub):** one calm header line `Waste duties · next pickup in 3 days · rider none` with three counters (Overdue, Due soon, Clear) as words plus icon, never red for routine rows (`manure-desk.tsx:1287-1292` is the anchor).
+- **Duty rows:** eleven fixed rows in the engine's order, each `Container return · next due day 214 · $40 handling · Clear`, with a status chip `Clear / Due soon (≤7 d) / Overdue 3 d` and one next-action button; rows with no data say `not started` rather than 0 (`waste-system.ts:91-103`).
+- **Dead-stock banner:** when a carcass is outstanding, a single red banner `Dead stock: 41 h of 72 h left · Herd H-2` with `Dispose now` and `View notice`; it repeats the countdown as text and retracts once, not a pulse (`waste-system.ts:71-74`).
+- **Notice-to-comply card:** `Notice to comply · issued day 198 · 9 of 14 days left · $5.00/day after` with what is asked, a `Respond` primary and a `What happens if late` disclosure (`waste-system.ts:47-56`, `398-421`).
+- **Rider card:** `No pollution rider · a spill penalty is carried in full` with three labelled offers - e.g. `$10,000 cover - $1,000 premium`, `$25,000 - $2,500`, `$50,000 - $5,000` - each showing what it absorbs before the player confirms (`waste-system.ts:887`).
+- **Collection sheet:** a bounded date picker (tomorrow to +7 days, default the next slot), the hauling cost and the missed-pickup penalty avoided, then a receipt `Pickup booked day 214 · $40 · next due day 221`.
+- **Penalty history:** one row per miss `day 201 · container_return · $40 · resolved by pickup on day 203` or `unresolved - Reschedule`; the year grouping stays (`manure-desk.tsx:1095-1117`) but gains the amount and the resolution.
+- **Empty state:** `No waste duties yet. They start when you have animals or stored manure.` plus `The wheel turns nightly: 3 duties are inspected each night.` (`waste-system.ts:106`).
+- **Primary flow:** read the board -> open the due row -> see cost and penalty avoided -> confirm -> read the receipt -> the row resets with the next date; when a carcass appears, the banner takes over the top of the card and the board dims behind it.
+- **Manual:** a Waste section in the tool index grouping `get_waste_status`, `collect_waste`, `get_spill_status`, `record_spill`, `contain_spill`, `activate_pollution_rider` and `file_report` under human names (`operations.ts:72-380`; `manure.ts:856-924`).
 
 ## Data and server needs
 
-- A typed `desks.waste` projection (or a dedicated waste record family) carrying: duties (`kind`, `dueDay`, `daysUntil`, `status`, `penaltyCents`, `costCents`, `enablingTool`, `lastDoneDay`), dead stock (`herdId`, `head`, `oldestAgeHours`, `deadlineHours`, `methods[]` with cost), notices (`id`, `code`, `day`, `deadlineDay`, `fineCents`, `enablingTool`), spills (`id`, `quantity`, `reportable`, `containedAt`, `liabilityCents`), rider (`active`, `capCents`, `premiumCents`), and `lastCollection` (`day`, `yearIndex`, `nextDueDay`).
-- `get_waste_status` and `get_spill_status` already return most of the collection and spill facts (`operations.ts:40-190`); fold them into the desk projection instead of leaving them as raw tool output.
-- `pollutionRiderFor` and `pollutionRiderPremiumCents` (`waste-system.ts:889-947`) need a read path; only `activate_pollution_rider` returns them today (`manure.ts:856-928`).
-- Spill and fine notices already carry `enablingTool` (`observe-alerts.ts:3908-3915`); render it as a button rather than a title-cased word, and map a response tool for a notice to comply.
-- `records.ts` deliberately skips `notices` (`records.ts:17-30`); project them explicitly in the waste desk instead of relying on the record walk.
-- Keep cents in the payload and format dollars in the view; do not round the rider cap or the fines.
+- A `wasteReadiness` projection on the turn context: per duty `{ kind, label, dueYearIndex, dueDay, daysUntil, handlingCostCents, status, lastDoneYearIndex, enablingTool }`, sourced from `WASTE_DUTY_KINDS` and the persisted duty stamps (`waste-system.ts:91-121`, `684-734`).
+- Publish the next collection day, last pickup and missed-pickup notice id from the state the `get_waste_status` tool already reads (`operations.ts:95-159`).
+- Publish the notice-to-comply deadline and accrued fine using `noticeToComplyDeadline` and `noticeFineCents` (`waste-system.ts:398-421`) on the notices the inbox already carries (`observe.ts:2162`).
+- Publish a rider quote list (cap tiers and `pollutionRiderPremiumCents` per tier, `waste-system.ts:887`) and keep the active cover/premium on `pollutionRider` (`observe.ts:3671-3675`).
+- Publish dead-stock entries into the Manure readiness projection - `herdId`, `deathDay`, `deadlineHours`, `hoursLeft`, `disposed`, `enablingTool` - instead of only the sales disposal slice (`observe-views.ts:1575-1605`).
+- Keep the standing-hit and sampled-duty counts in the `WASTE_INSPECTION` notice payload so the banner can say `2 of 3 sampled duties missed` (`waste-system.ts:684-734`).
+- Add perennial/waste tool prefixes to the decision-trace domain map so one duty workflow is not split across `manure`, `crops` and `other` (`decision-trace.ts:20-90`).
+- Ensure the rider action's `capCents` input carries option labels and a cents-to-money display in the protocol, not a bare number (`manure.ts:864-871`).
 
 ## Accessibility
 
-- The countdown is text first ("about 41 h left, due day 214 at 06:00") with a static bar; no ticking seconds, no pulse-only urgency.
-- Status chips carry a word, an icon and a shape, never colour alone.
-- The board is a real table with a caption, column headers and row headers; each row is keyboard-expandable and the drawer receives focus.
-- The dead-stock banner uses `role="status"` with polite announcement once, and never steals focus.
-- Money is tabular with units (`$5.00`, not `500c`), and the rider premium is labelled as an estimate of 10% of the chosen cap.
-- `prefers-reduced-motion` removes the overdue pulse (`global.css:216-224`); the information stays in text.
-- Row actions keep a visible focus ring and a hit target of at least 24 px.
+- Countdowns are text first - `41 h left` - with a polite live region that announces once per state change (`manure-desk.tsx:967-977` is the only current alert).
+- Status chips pair word and icon; colour is never the only carrier (`manure-desk.tsx:922-928` uses badge variants only).
+- The board is a real table with a caption and scoped headers, or a list of labelled rows at 360 px, one duty per card, with no horizontal overflow.
+- Every duty row's action is at least 44 px and keeps its disabled reason visible as text, not a `title` only (`manure-desk.tsx:1067-1078`).
+- The dead-stock banner is `role="alert"` once, then static; reduced motion stops any pulse.
+- Money is shown as `$40.00` with the unit, and the rider premium is labelled a quote until activation.
+- Focus returns to the duty row after the schedule sheet closes, and Escape triggers a discard guard (`action-dialog.tsx:215-221` is the shared pattern).
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student has animals or stored manure and can read a due date on a task board.
-- **Likely misconception:** "waste duty" means the weekly trash pickup. The board separates the weekly wheel from the hour-scale dead stock and the day-scale notice, and the urgent banner is the only red thing.
-- **First success:** schedule one weekly collection, see the row return to Clear and a receipt post.
-- **Teaching order:** board and summary chips → collection → dead-stock window → notice to comply → pollution rider.
-- **Safe practice:** every miss leaves a priced history entry and a next step, so the week can be replayed in practice mode without score pressure.
+- **Prerequisites:** the player has animals or stored manure, can read a due date, and has met a storage gauge (`manure-desk.tsx:262-272`).
+- **Likely misconception:** all eleven duties are one chore. The board must show each duty's own interval, cost band and penalty so dead stock (hours) reads differently from container return (weekly) (`waste-system.ts:109-121`).
+- **First success:** book one weekly pickup and watch the row reset to Clear with a receipt.
+- **Teaching order:** read the board -> schedule a pickup -> meet the dead-stock window -> answer a notice -> weigh the rider.
+- **Safe practice:** every miss leaves a history entry with a fine and a next step, and the inspection only charges published costs (`waste-system.ts:172-197`).
 
 ## Usability risks
 
-- **Treating the dead-stock window like a weekly chore** - prevention: the hours countdown lives in a single red banner and the dead-stock row is sorted first; recovery: `Dispose now` remains available after the deadline with the fine shown.
-- **Ignoring a notice to comply** - prevention: the notice card shows "9 of 14 days left" and a Respond action; recovery: a late response explains the escalation and the accruing daily fine.
-- **Activating the rider without understanding coverage** - prevention: the confirm step shows cap, premium and what is absorbed before it is bought; recovery: the spill card shows either rider cover used or liability due.
-- **Trusting a calm board while a duty is due soon** - prevention: amber Due soon chips appear before red Overdue; recovery: the penalty history shows each miss and how it was cleared.
-- **Reading a cents-denominated notice as dollars** - prevention: every notice card formats money with units; recovery: the ledger line is linked from the card.
+- **Treating the dead-stock window as a weekly chore** - prevention: an hours countdown and the single red banner; recovery: `Dispose now` stays available after the deadline with the fine shown (`livestock-husbandry.ts:1502-1513`).
+- **Ignoring a notice to comply** - prevention: the card shows the 14-day countdown and the daily fine; recovery: responding late explains the escalation and the accrued total (`waste-system.ts:588-650`).
+- **Buying the rider without understanding cover (trust risk)** - prevention: tiered offers with premium and absorbed-penalty examples; recovery: the receipt states the cap and premium charged.
+- **Trusting a calm board while a duty is due soon** - prevention: amber Due soon chips appear before red Overdue; recovery: the history shows each miss and how it resolved.
+- **Reading a missing value as zero** - prevention: `not started` and `not published` replace 0 for the window and the fine; recovery: once a duty is recorded the row fills in and announces.
 
 ## Emotional experience and pacing
 
-- **Before:** a mild weekly hum - the wheel turns whether the player looks or not.
-- **During:** triage. Routine rows are quiet; the dead-stock timer is sharp, narrow focus.
+- **Before:** mild weekly pressure - the wheel turns whether or not the player looks.
+- **During:** triage - routine pickups are calm, the dead-stock timer is sharp focus with one loud surface.
 - **After:** relief when the board is calm and the rider is in place.
-- **Peak and ending:** clearing a closing dead-stock window is the peak; a clean-year streak and an untouched rider cap is the ending. Remove panic from routine pickups.
+- **Peak and ending:** clearing a closing dead-stock window is the peak; a clean-year streak is the ending. Remove panic from routine work - red is reserved for the hours window.
 
 ## Juice and feedback moments
 
-- **Collection scheduled** (level 1): the row's date settles into place and the status chip returns to Clear after pickup; reduced motion: instant row update; sound: none.
-- **Dead-stock resolved** (level 2): the countdown collapses into one receipt line and the banner retracts once; reduced motion: static banner removal; sound: none.
-- **Notice responded** (level 1): the countdown stops and the card seals with a receipt id; reduced motion: same; sound: none.
-- **Rider activated** (level 2): the card flips to Active with the premium and cap; reduced motion: static state; sound: a soft stamp, opt-in only.
-- **Overdue chip** (level 1 maximum): one pulse on arrival, never a loop; reduced motion: no pulse; sound: none.
+- **Collection scheduled** (level 1): the row shows the booked date and returns to Clear after pickup; reduced motion: instant row update; sound: none.
+- **Dead-stock resolved** (level 2): the countdown clears and the banner retracts once; reduced motion: static banner removal; sound: none.
+- **Rider activated** (level 2): the card turns Active with cap and premium; reduced motion: static state; sound: soft stamp, opt-in.
+- **Inspection notice posted** (level 1): the notice card appears with the sampled/missed counts; reduced motion: same; sound: none.
 
 ## Open questions
 
-- Is one red banner enough for the dead-stock window, or does it need to persist across screens until resolved?
-- Do students learn the rider's value before a spill, or only after an uninsured one teaches it expensively?
-- Eleven duties: should the board start with three and unlock the rest, or show all from day one?
-- Do players read "waste duty" as environmental compliance, as trash pickup, or as both?
+- Is one red banner enough for the dead-stock window, or must it follow the player across screens?
+- Do students learn the rider's value before a spill, or only after an uninsured one?
+- Should the board start with three duties and unlock the rest, or show all eleven from day one?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] All duties, their due dates and their consequences are visible in one board.
-- [ ] A weekly collection can be scheduled and its receipt appears in the ledger.
-- [ ] The dead-stock window is urgent, visible and recoverable.
-- [ ] A notice to comply shows the countdown and a response action.
+- [ ] A student can see every duty, its due date, its handling cost and its consequence.
+- [ ] A weekly collection can be scheduled, and its receipt appears in the ledger.
+- [ ] The dead-stock window is urgent, text-readable, recoverable and announced once.
+- [ ] A notice to comply shows the countdown, the fine per day and a Respond action.
 - [ ] Missing a duty posts a specific penalty and a recovery step, never a silent failure.
-- [ ] The pollution rider can be quoted, activated and understood.
-- [ ] The board is readable by keyboard and screen reader.
+- [ ] The pollution rider can be quoted, compared by cover tier, activated and understood.
+- [ ] The board is a captioned table or labelled list, keyboard-readable and axe-clean.
+- [ ] No raw tool name, duty code or contractor id appears on the board or in the sheets; duties are named in words.
+- [ ] Dates and animal counts are bounded, unit-labelled and defaulted; the premium is labelled a quote until activation.
+- [ ] Each pickup, disposal, notice response and rider activation ends in an in-dialog receipt with cost and next due date.
+- [ ] The board reflows to one card per duty at 360 px with no horizontal overflow and 44 px targets.
 
 ## Core dependencies (out of scope)
 
-- A per-duty schedule with due dates for all eleven kinds is engine work; today only collection, spills, notices and the rider persist.
-- The eleven duty kinds, the weekly interval, the dead-stock hour window, the notice days and the fine amounts are engine constants (`waste-system.ts:41-117`).
-- The pollution rider premium rate, cap and liability math are engine pricing (`waste-system.ts:883-947`).
-- Whether disposal compounding applies under a ruleset is engine configuration.
-- The Night tick that advances waste deadlines and posts fines is server-side; the UI reflects settled state.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-12-processing-manure-and-logistics.md`):
-  - typed manure/value-added/postharvest slices
-  - Manure hub
-- **Still open** (this report's own Gaps):
-  - **The duty wheel is a number.** The Manure desk's only waste signal is `Open waste duties: N` (`manure-desk.tsx:257-278`); the player cannot see which duty is due, when, or what a miss costs. - still open
-  - **Dead stock has no card.** The 24-72 hour deadline (`waste-system.ts:71-74`, `358-373`) surfaces only inside an overdue notice sentence (`predation.ts:1045`); there is no countdown, animal list or disposal chooser. - still open
-  - **Notices are unactionable text.** `AlertsTab` prints the first ten alert summaries as plain lines (`journal-panel.tsx:346-361`) even though actionable notices carry `enablingTool` (`observe-views.ts:4527-4552`). - still open
-  - **No notice-to-comply surface.** The notice, its issue day, the 14-day countdown and the $5/day fine (`waste-system.ts:47-56`, `395-425`) never appear as a card with a Respond verb. - still open
-  - **The rider is invisible.** The persisted rider (`extendedSystems.pollutionRider`, `waste-system.ts:919-947`) has no id, so it never becomes a record for the desk; the only player verb is an unlabeled quick action. - still open
-  - **Penalty history is not kept as waste history.** Fines are ledger lines and generic turn entries; there is no list of miss → cause → fine → resolution. - still open
-  - **The collection schedule is derived, not shown.** `get_waste_status` explains `collectionDaySource` in tool JSON (`operations.ts:97-135`), but the desk shows only a days-to-full badge. - still open
-  - **Related duties read as tool ids.** `dutyLine` appends `titleCase(enablingTool)` (`manure-desk.tsx:161-169`), producing text like "Notice to comply · in 9d · Get waste status". - still open
-  - **The urgency ladder does not exist.** Dead-stock, notice and routine pickup all arrive through the same alert channel at the same volume. - still open
-  - **Nothing is capped or aged.** Alerts and deadlines are sliced to ten in the journal (`journal-panel.tsx:352`, `370`) and notices cap at 100 (`observe-views.ts:31`), so an old notice can silently drop. - _likely addressed - verify_ (wave: "typed manure/value-added/postharvest slices")
-  - **No teaching.** The tutorial chain stops at plant, tend, harvest, sell and day 7 (`tutorial.ts:74-107`); no waste objective exists. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- The eleven duty kinds, weekly interval, dead-stock hour window, notice days and penalty amounts are engine constants (`waste-system.ts:41-121`).
+- The pollution rider premium and liability math are server-side pricing (`waste-system.ts:887-940`).
+- The Night tick that charges duties and runs the seeded inspection is server-side (`waste-system.ts:466-760`); the UI only reflects settled state.
+- Disposal compounding under a ruleset is engine configuration (`livestock-husbandry.ts:1490-1520`).

@@ -40,6 +40,10 @@ The rain stopped two hours ago and the field looks ready. You want to feel the g
 | Harvest | Crop desk > Harvest | Field, machine | The yield reflects compaction and the summary reconciles the attributed loss |
 | Review the field history | Field card > History | - | Compaction over days and seasons, with the pass or relief that moved it |
 
+- **Control specificity:** the heavy-pass order is a field picker plus an implement picker (each machine labelled with its weight in t) and an order-type select; the pass depth is a number input with a stepper, bounded to the field's area and unit-chipped in mm.
+- **Bounds, units, defaults:** the depth defaults to the last pass on that field and is whole-number only; the relief depth in cm is bounded with the tillage system's own min/max; the freeze-thaw row is a read-only day count, never an editable slider.
+- **Picker over id:** the field picker speaks the field card's words (name, acres, crop, current compaction word) so no field id is ever typed; the compaction bar is display-only and cannot be dragged to a wished-for value.
+
 ## Screens and panels
 
 - **Field card Soil block:** moisture in mm and as a % of field capacity, water-filled pore space with the 0.85 line marked where compaction uplift begins, trafficability as a pill with the engine's reason, and compaction as a bar 0-1 with a word label and the yield factor.
@@ -54,6 +58,8 @@ The rain stopped two hours ago and the field looks ready. You want to feel the g
 - **After commitment:** the settled compaction, the infiltration change, and a journal line that names the field, the implement, the moisture at the time and the direction of change.
 - **Warnings:** trafficability blocked, compaction above a heavy band, and a harvest approaching with a low yield factor.
 - **Never hide:** that the yield factor floors at 0.75 so the drag is bounded, that relief takes real passes or real seasons, and that a projection is not the settled value.
+- **In-dialog receipt:** after the pass settles, the order dialog keeps a receipt - field, implement and its weight, moisture at the time, compaction before -> after, yield factor before -> after - until the player dismisses it, with a "Do another field" action.
+- **The deal is visible before commitment:** the order preview shows the implement weight, the compaction debit and the yield-factor change in one block above Review, so the wet pass is never a surprise debit.
 
 ## Progression and unlocks
 
@@ -81,6 +87,9 @@ The rain stopped two hours ago and the field looks ready. You want to feel the g
 - Numbers carry units and tabular figures; mm, % and the 0-1 factor are consistent everywhere.
 - Reduced motion: the bar snaps to its new value and the history chart does not animate its points.
 - Plain copy: "water-filled pore space" is explained once as "how full the soil's pores are with water - above 85% the soil is squishy enough to smear".
+- Keyboard: Tab reaches the field picker, the implement picker, the depth stepper and Review in order; Escape closes the order dialog with a discard guard when the depth changed, and focus returns to the field card.
+- 360 px: the Soil block stacks its rows (moisture, trafficability pill, compaction bar) vertically with wrapped text, no horizontal overflow; the trafficability pill and the confirm button are at least 44 px tall.
+- The compaction bar, the wetness icon and the trafficability pill each carry a visible text name that matches their accessible name; axe reports no serious or critical violations with the order dialog open.
 
 ## Player mental model and learnability
 
@@ -96,6 +105,9 @@ The rain stopped two hours ago and the field looks ready. You want to feel the g
 - **The compaction warning is dismissed as noise** - prevention: the warning carries the projected yield factor, not just "wet"; recovery: the harvest summary attributes the loss back to the pass.
 - **Trust risk: the yield factor is read as exact** - prevention: label the factor a modeled estimate and show the settled value only at harvest; recovery: the season recap compares the field's actual yield with the projection.
 - **Relief is assumed to be free or instant** - prevention: the relief card lists fuel, hours and the wait for freeze-thaw; recovery: each relief is a work order with a receipt.
+- **A blocked pass shows a disabled button with no reason** - prevention: the trafficability gate writes the reason and the next workable window on the face of the disabled Review, and offers a lighter implement or another field as enabled alternatives; recovery: the refusal is journaled with the moisture at the time.
+- **The compaction preview is read as the settled scar** - prevention: the preview's factor carries an "estimate" label and a dotted underline distinct from the posted value; recovery: the pass post replaces it with the settled number and the history marks the difference.
+- **A missing moisture read is read as dry soil** - prevention: an unread sensor shows "moisture not read" and blocks the heavy-pass recommendation rather than showing 0%; recovery: the field read retries and the gate stays closed until a value arrives.
 
 ## Emotional experience and pacing
 
@@ -127,6 +139,11 @@ The rain stopped two hours ago and the field looks ready. You want to feel the g
 - [ ] The same compaction value is shown everywhere it is read: field card, operation preview, harvest summary.
 - [ ] The yield factor is labelled an estimate until harvest and the harvest summary attributes the loss.
 - [ ] A blocked pass names the next workable window or a valid alternative.
+- [ ] No raw tool name, JSON or field id appears in the order dialog; the field is chosen from a picker that shows name, acres and crop.
+- [ ] The pass depth is bounded, unit-labelled and defaulted; the compaction bar is never an editable control.
+- [ ] The order preview shows the deal - implement weight, compaction debit, yield factor before -> after - before Review, and the receipt repeats the settled values afterwards.
+- [ ] The compaction bar and trafficability pill at 360 px have no horizontal overflow, 44 px targets, and names that match their visible text; axe is clean with the dialog open.
+- [ ] A test names the behaviour: a wet-soil pass previews a debit, the settled post differs from the estimate only by settlement, and the history records the pass.
 
 ## Core dependencies (out of scope)
 

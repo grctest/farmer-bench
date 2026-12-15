@@ -1,117 +1,115 @@
-# Safe-integer quantity - gameplay UX analysis
+# Safe-integer quantities - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/extra-prompts/integrity/04-safe-integer-quantity-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the engine owns exact safe-integer money and quantity arithmetic (`core/money.ts:22-113`, `core/units.ts:8-203`) and holdings show `${quantity} ${unit}` (`storage-desk.tsx:416`), but the dashboard has no exact-versus-stored conversion preview, no rounding note, no unit picker, no whole-number audit and no fractional probe.
+Partially supported - the engine validates money and quantities as safe non-negative integers and many surfaces attach units, but no surface previews exact versus stored values, names a rounding, or offers the season audit the prompt asks for.
 
 ## What the prompt asks for
 
-- Every quantity and money field carrying its unit, never a bare number.
-- A conversion preview (tonnes, hundredweight, kilograms) showing the exact and rounded result before anything is stored.
-- A per-acre rate application that produces a whole-unit quantity with the rounding and remainder shown.
-- Impossible values refused with a whole-unit suggestion: over-sale, over-application, fractional input.
-- Money staying a non-negative integer after every posting.
-- A seeded year recording min, max and every rounding event per field.
-- A quantity chip, conversion preview, rate card, money row with a safe/unsafe badge, an audit chart, a labelled probe and an export.
+- Every quantity and money field carries its unit, never a bare number.
+- Conversions between tonnes, hundredweight and kilograms preview the exact result and the rounded stored value before anything is stored.
+- A per-acre rate produces a whole-unit quantity with the rounding shown.
+- Over-sale, over-application and fractional input are refused with a whole-unit suggestion.
+- Cash and price fields stay non-negative integers after every posting.
+- A seeded year records min, max and every rounding event so drift has nowhere to hide.
+- A quantity chip with a whole/non-negative badge and a tooltip.
+- A conversion preview, a rate card and a money row with an unavailable state.
+- A season audit chart with rounding events pinned to their day, plus a labelled probe and an export.
+- An in-dialog receipt that repeats the stored value, rounding line and money delta.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Unit on every quantity and money field | partial | partial | partial | Lots render `${quantity} ${unit}` (`storage-desk.tsx:416`) and sale rows too (`sale-estimate.ts:22-25`); number inputs carry only a label and hint (`action-dialog.tsx:501-529`) |
-| Exact versus stored conversion preview | no | no | no | No conversion surface; `tonnesToKilograms` etc. exist only in the engine (`units.ts:123-131`) |
-| Rate card with rounding and remainder | no | no | no | Application forms take raw acres (`program-application-wizard.tsx:210-212`, `manure-spread-wizard.tsx:167`) and show no rate product |
-| Fractional or negative input refused with a suggestion | partial | partial | partial | The engine throws on unsafe values (`money.ts:22-43`, `finance.ts:278-279`); the dialog shows the server message with no whole-unit suggestion (`action-dialog.tsx:391-413`) |
-| Money stays a non-negative integer | partial | partial | partial | Cents are formatted by `money()` (`lib/format.ts:1-8`); `MoneyValue` marks estimates with `~` and "est." (`game-ui.tsx:89-111`), but no safe/unsafe badge exists |
-| Quantity chip with whole/non-negative badge | no | no | no | No chip component anywhere in `src/_astro/src/components/game/` |
-| Season audit of min/max/rounding | no | no | no | No audit component, route or action |
-| Labelled fractional probe | no | no | no | No probe entry in `action-catalog.ts` |
-| Stored-value column beside the input | no | no | no | `ActionDialog` renders one input value (`action-dialog.tsx:501-529`); `PreviewResult.details` is a flat scalar record (`protocol.ts:1240-1248`) |
-| Rounding event pinned to its day | no | no | no | The day recap lists `describeFarmDelta` lines only (`day-recap-dialog.tsx:23-40`) |
+| Unit on every quantity and money field | partial | partial | partial | `format.ts:69-82` appends a unit only when one is passed; `integrity-desk.tsx:100-114` and `programs-desk.tsx:38-50` pass none for plain numbers |
+| Whole / non-negative badge | no | no | no | validation lives in `money.ts:34-42`; no player surface shows it |
+| Exact vs stored conversion preview | no | no | no | `units.ts:122-149` owns t/kg/bu factors; no UI imports them |
+| Rate application preview with remainder | no | partial | no | `action-inputs.tsx:509-518` rounds integer inputs; the remainder is never named |
+| Fractional input refused with suggestion | partial | partial | no | `action-inputs.tsx:558-582` clamps on blur; `schema-form.tsx:425-445` sets step 1 for integers but shows no suggestion |
+| Money stays non-negative after posting | partial | partial | no | `markets.ts:1164` refuses a negative sale quantity; the UI shows the refusal, not a safe/unsafe state |
+| Season audit of min, max, rounding events | no | no | no | the Integrity desk Money tab shows ledger balances only (`integrity-desk.tsx:1399-1699`) |
+| Unit picker from published units | no | no | no | `InputLabel` prints the unit in parentheses (`action-inputs.tsx:23-27`) but there is no picker |
+| Read-only stored-value column | partial | partial | partial | record details list raw fields (`programs-desk.tsx:706-708`); lots show `quantity unit` (`storage-desk.tsx:530`, `854`) |
+| Empty state | no | no | no | no audit surface exists to be empty |
 
-Legend: yes = fully served; partial = some published data or a generic surface exists; no = no player-facing affordance.
+Legend: yes = the surface exists and reads the real value; partial = something is shown but not the required evidence; no = absent.
 
 ## Gaps
 
-- The engine has the exact primitives - `assertSafeInteger`, `assertNonNegativeInteger`, `roundHalfEvenRatio`, `applyRatioHalfEven` and `allocateMoney` (`money.ts:22-113`), plus `toScaledInteger`/`fromScaledInteger` (`units.ts:185-203`) - but no dashboard component calls any of them.
-- `GameInput` has `min`, `max` and `step` but no `unit` field (`game/types.ts:30-42`), so a number input can never say what it is counting, and `action-dialog.tsx:501-529` renders no unit picker.
-- Preview details are flat scalars (`protocol.ts:1240-1248`) and `previewDetails` truncates strings and drops non-finite numbers (`preview-details.ts:17-80`); exact and stored values cannot be carried side by side today.
-- Inventory is aggregated by product and rounded to two decimals before display (`observation.ts:1082-1110`), even though stored quantities are safe integers; the screen implies fractions are normal while the engine forbids them.
-- `money()` returns an em dash for an undefined or non-finite value (`lib/format.ts:1-8`), which is a blank, not the labelled "unavailable" state the prompt asks for and never distinguishes "not published" from zero.
-- Sale previews are labelled estimates in money only (`sale-estimate.ts:13-40`, `game-ui.tsx:96-108`); the quantity side has no exact/stored split and no rounding note.
-- There is no quantity chip, rate card, audit chart, probe or export in the UI.
-- Trust trap: a whole-looking number can be a rounded display (`observation.ts:1110`) while the stored value is an integer - the player cannot tell which number is authoritative.
+- `NumberControl` silently rounds a fractional entry when the field blurs (`action-inputs.tsx:576-581`); the player's typed value changes with no message, which is the exact misconception the prompt targets.
+- Money formatting is honest about non-finite values (`format.ts:60-67`), but quantities are formatted with `undefined` units in two desks (`integrity-desk.tsx:110`, `programs-desk.tsx:46`), so the UI itself drops units.
+- The engine's canonical unit table and converters (`units.ts:13-20`, `122-149`, `184-209`) are never surfaced; the storage desk does one display-only cwt/tonne conversion (`storage-desk.tsx:69-82`) without the stored value beside it.
+- There is no quantity audit card in the Integrity desk, no min/max per field, no rounding events, no labelled probe and no export.
+- The per-acre rate path shows rate and acres as separate inputs but never the exact product, the rounded product or the remainder in grams.
+- The cents money line appears only when the key matches `/cents/i` or the unit contains "cents" (`action-inputs.tsx:537-539`, `594-596`); a price in dollars or a bare amount has no such line.
 
 ## Proposed UX
 
-- **Quantity chip** beside every inventory and money figure: value, unit, and an icon-plus-word badge "whole · not negative"; unsafe values switch to "not whole" or "negative" in words, with a one-line explanation. Unavailable data reads "unavailable", never 0.
-- **Conversion preview** in market and application dialogs: value in, unit picker, factor, exact result, rounded result, and the stored value in bold - "2 t = 2,000 kg - stored as 2,000 kg" or "0.4 t/acre × 37 ac = 14.8 t - stored as 14,800 kg (rounded down 12.5 kg)".
-- **Rate card** on application forms: rate, acres, exact product, rounded product and the remainder in grams, with the field's acres prefilled (`program-application-wizard.tsx:186-198` pattern).
-- **Money row** in posting previews: field name, amount with currency and cents, and a safe/unsafe badge; an unpublished account reads "unavailable" instead of $0.
-- **Refusal copy** at field level, not a toast: "This would store 0.4 kg. Choose a whole-unit amount, for example 400 g or 1 kg." with the suggestion as a button that fills the input.
-- **Whole-number audit** on the Integrity desk: one row per field with unit, min, max, current stored value, rounding-event count and the last rounding day; a row opens the posting or action that caused each rounding.
-- **Audit chart** with a text summary and a table toggle; rounding events are pinned to their day.
-- **Fractional probe** (labelled test) in the audit drawer: enter a fraction, see the refusal and the suggestion, with "nothing will be stored" stated before and after.
-- **Primary flow:** notice a unit chip → convert a unit → see exact versus stored → confirm → read the stored value and the money delta → open the audit → inspect a rounding event.
-- **Mode nuance:** Manual keeps a one-line exact/stored preview; the AI cockpit shows the model's tool arguments and the stored value with unit beside each result, no juice beyond a status word.
-- **Empty state**: "No quantities yet. Your first purchase or harvest will start the audit."
+- **Quantity chip** (inventory rows, lot headers, money rows): value + unit, then an icon + word badge `whole · not negative` with a tooltip that spells out "a whole number, never below zero".
+- **Conversion preview** in the unit picker: value in, factor, exact result, rounded result and the stored value in bold; when they differ, a plain line "rounded down by 12.5 kg".
+- **Rate card** in the application dialog: rate with a per-acre unit, whole-number acres, exact product, rounded product and the remainder in grams.
+- **Money row**: field name, amount with a sign and account label, and a `safe` / `unsafe` / `unavailable` badge; unavailable is its own row, never `$0`.
+- **Refusal, field-level:** "Quantity must be a whole number. Try 1,250 kg or 1.25 t." and "You cannot sell 3 t; only 2,400 kg is stored. Use 2,400 kg."
+- **Receipt:** "Stored 14,800 kg (rounded from 14,812.5 kg) · cash +$X · day 212", kept until dismissed and linked to its audit row.
+- **Season audit** in Integrity > Money: a list or chart of min and max per field with rounding events pinned to their day, a `Probe a fraction` control labelled as a test, and Export.
+- Primary flow: notice the chip -> choose a conversion or rate -> read exact and stored -> confirm -> read the receipt -> open the audit row.
 
 ## Data and server needs
 
-- Extend `PreviewResult.details` (`protocol.ts:1240-1248`) with a structured quantity block `{ key, unit, exact, stored, rounding, remainder }` so the UI never re-derives rounding.
-- Add a typed `QuantityEvidenceView` to `DeskViews` (`protocol.ts:931-956`): `{ field, unit, min, max, lastStored, roundingEvents: { day, actionId, exact, stored }[], checked }`.
-- The engine already owns conversion and rounding (`units.ts`, `money.ts`); the protocol should carry both exact and stored values only when the engine publishes both.
-- Per-lot stored quantity and unit must reach the UI unrounded; today inventory is aggregated and rounded (`observation.ts:1082-1110`).
-- The money-row "unavailable" state needs an explicit null from the engine, not a zero default.
-- Reuse the session detail route (`protocol.ts:1250-1256`) for the audit projection; a season export may need a server job.
-- `redactSeeds` (`observation.ts:72-90`) must keep money and quantity fields; none of them is a seed.
+- The engine already owns safe-integer validation (`money.ts:21-42`), half-even rounding (`money.ts:55-99`, `numerics.ts:11-28`) and unit factors (`units.ts`); the UI needs both the exact and the stored value in the same payload.
+- `GameInput` already carries `min`, `max`, `step`, `integer` and `unit` (`action-inputs.tsx:32-59`); the conversion factor and the canonical unit for the chosen product are the missing pieces.
+- A rounding event must reach the player as a bounded primitive in the journal witness (`language.ts:425-438`) or as a desk slice, since `details` drops arrays and objects.
+- A season audit route over committed snapshots returning per-field min, max and rounding days, and a probe route that runs on a practice snapshot.
+- If a conversion factor is not published, the preview says "unavailable" rather than approximating.
 
 ## Accessibility
 
-- Units are always spoken and written; the unit is part of the input's accessible name, and no field shows a bare number.
+- Units are always written and spoken; no field shows a bare number.
 - Figures are tabular and right-aligned for money; the decimal separator follows the player's locale.
-- Whole/unsafe state is icon + word, never colour alone; "unavailable" is its own word and shape.
-- The audit table is keyboard navigable; the chart has a table alternative.
-- Reduced motion: the preview updates without a counting animation; sound is opt-in.
-- Plain words - "whole number", "not negative" - come before the term "safe integer".
-- Refusals are associated with their input via `aria-describedby`, and focus stays on the field so the suggestion can be applied.
+- Whole/unsafe state is icon + word, never colour alone.
+- Reduced motion: the preview updates without a count animation; sound is opt-in.
+- Plain words ("whole number", "not negative") come before the term "safe integer".
+- Keyboard: steppers respond to arrows and PageUp/PageDown, the unit chip is focusable and the audit row opens with Enter.
+- 360 px: exact / rounded / stored stack as labelled lines with no horizontal overflow; steppers are 44 px targets; each input's accessible name includes its unit.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows tonnes, kilograms and per-acre rates, and that a scale has a smallest unit.
-- **Likely misconception:** the decimal shown on screen is exactly what is stored. The preview puts exact and stored side by side and labels the stored value.
+- **Likely misconception:** the decimal on screen is exactly what is stored. The preview puts exact and stored side by side before commitment.
 - **First success:** one conversion that lands on a whole unit and shows the same number in inventory.
-- **Teaching order:** unit chip → conversion → rate → money → audit.
-- **Safe practice:** the fractional probe runs on a practice run (`PlayScreen.tsx:400-403`); the live farm is never charged for it.
+- **Teaching order:** unit chip -> conversion -> rate -> money -> audit.
+- **Safe practice:** the fractional probe runs on a practice snapshot; the live farm is never charged for it.
 
 ## Usability risks
 
-- **A fraction is silently rounded** - prevention: the preview always shows both values and names the rounding; recovery: the audit row for that day.
-- **Tonnes and kilograms are mixed up** - prevention: the unit is attached to every number and repeated in the stored value; recovery: the conversion preview.
+- **A fraction is silently rounded** - prevention: the preview always shows both values and the rounding line; recovery: the audit row for that day.
+- **Tonnes and kilograms are mixed up** - prevention: the unit is attached to every number; recovery: the conversion preview.
 - **A negative pile appears after an over-sale** - prevention: the maximum is shown and the sale is refused; recovery: reduce the lot.
-- **Trust risk: a green "whole" badge that only checks the display** - prevention: the audit reads stored values and says so; recovery: open the audit row.
+- **A green "whole" badge that only checks the display** - prevention: the audit reads stored values; recovery: open the audit row.
+- **A missing stored value read as zero** - prevention: "unavailable" is its own row; recovery: the audit shows whether it was ever stored.
+- **A disabled Sell with an invisible reason** - prevention: the control says "only 2,400 kg stored" and offers the maximum; recovery: reduce the lot.
+- **An estimate dressed as settled** - prevention: exact and stored carry distinct labels; recovery: the audit reads the stored value.
 
 ## Emotional experience and pacing
 
 - **Before:** wary - numbers that look fine can hide a fraction.
-- **During:** precise, almost clerical attention to exact and stored values.
+- **During:** precise, almost clerical attention to exact versus stored.
 - **After:** clean satisfaction when the stored value is exactly the rounded value shown.
-- **Peak and ending:** the peak is the first rounding that reconciles; the ending is an audit with no unsafe field. Remove the vague distrust of every decimal.
+- **Peak and ending:** the peak is the first rounding that reconciles; the ending is an audit with no unsafe field.
 
 ## Juice and feedback moments
 
 - **Conversion lands whole** (level 1): the stored value settles with a check; reduced motion: instant; sound: none.
-- **Rounding occurred** (level 2): an amber note holds exact and stored values; reduced motion: static note; sound: one low note, opt-in.
-- **Season audit clean** (level 3, milestone): the audit stamps a whole-number line for every field; reduced motion: static stamp; sound: quiet completion, opt-in.
+- **Rounding occurred** (level 2): an amber note holds exact and stored; reduced motion: static note; sound: one low note, opt-in.
+- **Season audit clean** (level 3): the audit stamps a whole-number line for every field; reduced motion: static stamp; sound: quiet completion, opt-in.
 
 ## Open questions
 
 - How much rounding detail is useful before the preview becomes noise?
 - Should the player choose the rounding rule, or does the engine own it?
 - Which unit is canonical for each commodity, and when is the other unit shown first?
-- Does the whole-number audit belong on the Integrity desk or beside the inventory it describes?
 
 ## Acceptance criteria
 
@@ -123,26 +121,13 @@ Legend: yes = fully served; partial = some published data or a generic surface e
 - [ ] A fractional or negative value is refused with a whole-unit suggestion.
 - [ ] The audit reads stored values, not display values.
 - [ ] An unavailable money field says "unavailable", never zero.
+- [ ] Every numeric input has a minimum, maximum, step and whole-number rule.
+- [ ] The preview shows exact and stored before commitment, and the receipt repeats the stored value with its rounding line.
+- [ ] The conversion and audit surfaces work at 360 px without horizontal overflow.
+- [ ] A test names the storage rule: a fractional conversion stores the rounded whole unit and the audit reads the stored value.
 
 ## Core dependencies (out of scope)
 
-- Money and quantity representation, rounding and unit-conversion helpers are engine authority (`core/money.ts`, `core/units.ts`); the UI displays exact and stored values only when the engine publishes both.
+- Money and quantity representation, rounding and unit-conversion helpers are engine authority; the UI displays exact and stored values only when the engine publishes both.
 - Inventory caps and application limits are engine-owned; the UI shows the refusal rather than inventing a maximum.
 - If a conversion factor is not published, the preview shows "unavailable" instead of an approximate factor.
-- A persisted audit of min/max and rounding events needs engine or store support before the chart can be honest.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
-- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
-- **Still open:**
-  - The engine has the exact primitives - `assertSafeInteger`, `assertNonNegativeInteger`, `roundHalfEvenRatio`, `applyRatioHalfEven` and `allocateMoney` (`money.ts:22-113`), plus `toScaledInteger`/`fromScaledInteger` (`units.ts:185-203`) - but no dashboard component calls any of them.
-  - `GameInput` has `min`, `max` and `step` but no `unit` field (`game/types.ts:30-42`), so a number input can never say what it is counting, and `action-dialog.tsx:501-529` renders no unit picker.
-  - Preview details are flat scalars (`protocol.ts:1240-1248`) and `previewDetails` truncates strings and drops non-finite numbers (`preview-details.ts:17-80`); exact and stored values cannot be carried side by side today.
-  - Inventory is aggregated by product and rounded to two decimals before display (`observation.ts:1082-1110`), even though stored quantities are safe integers; the screen implies fractions are normal while the engine forbids them.
-  - `money()` returns an em dash for an undefined or non-finite value (`lib/format.ts:1-8`), which is a blank, not the labelled "unavailable" state the prompt asks for and never distinguishes "not published" from zero.
-  - Sale previews are labelled estimates in money only (`sale-estimate.ts:13-40`, `game-ui.tsx:96-108`); the quantity side has no exact/stored split and no rounding note.
-  - There is no quantity chip, rate card, audit chart, probe or export in the UI.
-  - Trust trap: a whole-looking number can be a rounded display (`observation.ts:1110`) while the stored value is an integer - the player cannot tell which number is authoritative.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

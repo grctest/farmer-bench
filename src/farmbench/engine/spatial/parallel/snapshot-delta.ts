@@ -1,11 +1,4 @@
-/**
- * Snapshot delta + compression for grids (parallel execution — realism/).
- *
- * Stores only dirty chunks per tick; clean/fallow chunks are skipped by
- * reference. Encoding is deterministic: chunks sorted ascending, raw
- * little-endian Float32 bytes, base64 payload, FNV-1a checksum. No
- * timestamps, no wall-clock.
- */
+/** Snapshot delta + compression for grids: stores only dirty chunks per tick; clean/fallow chunks are skipped by reference. Encoding is deterministic (chunks sorted ascending, raw little-endian Float32 bytes, base64 payload, FNV-1a checksum), with no timestamps or wall-clock. */
 
 export interface GridDelta {
   readonly kind: 'grid-delta-v1';

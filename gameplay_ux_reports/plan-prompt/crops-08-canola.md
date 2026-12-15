@@ -1,145 +1,137 @@
-# Canola / rapeseed (spring) - gameplay UX analysis
+# Canola/rapeseed (spring) - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/plan-prompt/crops-08-canola.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - canola plants, stresses, harvests and sells through the generic Crop, Storage and Market desks, but the small-seed calibration lesson, the normal-low stand explanation, the explicit "no legume credit" panel, the self-heating bin meter and the oil-contract gates are missing, and the rotation hint actively suggests a legume credit after soybean.
+Partially supported - canola plants, grows, stores and sells in bushels, the engine prices its 0.65 stand, models crusting, applies a stricter oilseed heating gate and denies it the legume quality credit, and the Apiary desk can read pollination overlap, but the guide never tells the tiny-seed story, the pollination badge is hidden because it lives in the produce-only card, the rotation hint can still promise a legume credit canola is excluded from, and hive cost and expected gain are never shown together.
 
 ## What the prompt asks for
 
-- Teach that a tiny seed changes everything: calibration, crusting risk, a low expected stand (5.5 lb/ac, 0.65 final stand) and careful harvest settings.
-- Make pollination dependence visible at flowering, and show hive cost beside the expected boost.
-- Teach the negative rotation lesson: canola is an oilseed and gets no legume nitrogen credit and no legume rotation bonus.
-- Show small-seed self-heating in storage, with a concrete recommendation rather than a boolean badge.
-- Cover the specialty oil channel and its quality gates, with a commodity fallback.
-- Provide a canola guide, rotation-credit panel, planting dialog, Field card, Harvest panel, bin card, Market desk and an empty state.
-- Show low stand as normal, crusting loss separately, and a replant option with the adjusted window.
-- Keep 8-9% ideal, 8-10% safe and the 13% severe moisture gate honest through harvest, storage and sale.
-- In Guided Farm teach and delight, in Manual stay precise and quiet, and in the AI cockpit stay trustworthy and observable.
+- Teach that tiny seed changes everything: 5.5 lb/ac calibration, crusting risk, a normal 0.65 stand, and careful small-seed harvest settings.
+- Make pollination dependence visible at flowering, with hive cost and the expected boost shown as one decision.
+- Teach the negative rotation lesson clearly: canola is an oilseed, so it earns no legume N credit and no legume rotation bonus even after soybean, alfalfa or a cover mix.
+- Show small-seed self-heating in storage, with drying and aeration advice.
+- Cover the specialty oil channel and its quality gates.
+- Guided Farm: an early-spring plan entry, a planting calibration card, a flowering pollination card, a Harvest banner and the Market desk.
+- Manual: the crop guide, seed calculator, rotation-credit explainer, Field drawer and plant/hive/scout/spray/harvest/store/sell actions.
+- AI cockpit: a Canola job card with stand fraction, pollination status and the model's rotation reasoning.
+- A planting dialog with a bounded rate around 5.5 lb/ac, shallow depth, bags, expected stand and cost updating live, ending in a receipt.
+- A harvest settings preset for small seed with a small-seed loss estimate beside each setting.
+- Accessibility: a text equivalent for the rotation diagram, unit-labelled decimals, icon + text + colour warnings, and a 360 px planting dialog with a 44 px hive stepper.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Read the canola guide | partial | partial | no | The Crop guide card prints name, category, maturity, seed rate and stand life only (`crop-desk.tsx:864-913`, `crop-plan.ts:257-285`); Records is an id browser, not a crop book (`records-dialog.tsx:43-45`). |
-| Plant in the Mar 15 - Apr 15 window | partial | partial | no | `plant` is a generic form (`action-catalog.ts:44-52`); the Guided season preview shows field, acres, stage, soil temp and water, never the crop window (`crop-season-wizard.tsx:34-82`, `season-plan.ts:30-109`). |
-| Tiny-seed rate and expected stand | partial | no | no | The catalog holds 5.5 lb/ac and the 0.65 stand fraction (`crops/canola.json:33,39`), but the guide card prints the rate without the stand; the stand card only reports emerged plants after the fact (`field-stand-card.tsx:18-31`). |
-| Rotation: no legume credit | partial | partial | no | `rotationHint` labels soybean, alfalfa, dry bean and cover mix as "legume N credit possible" regardless of the crop being planted (`crop-plan.ts:190,240-245`); the engine excludes canola from the +2% legume quality credit (`crop-quality.ts:623-636`) yet no surface says so. |
-| Pollination at flowering | partial | no | no | A pollination observation exists (`observe.ts:1132-1139`) but is absent from the wire contract; the apiary desk is read-only in the neighbours desk (`neighbours-desk.tsx:285-290,630-665`); the bloom/hive caution lives only inside pest triage (`pest-triage-wizard.tsx:185-202`). |
-| Harvest moisture band | partial | partial | no | `harvestReadiness` applies one generic 15% rule to every crop (`crop-plan.ts:292-351`, `crop-desk.tsx:1095-1142`); the 8-9% ideal, 8-10% safe and 13% severe bands are in `grain-handling.json:145-147` and unread. |
-| Store small oily seed | partial | partial | no | The Bins & dryer strip shows moisture and boolean heating badges (`crop-plan.ts:391-425`, `crop-desk.tsx:1180-1222`); storage hints use a 10% canola band (`lot-quality.ts:648-657`) while the same panel flags "wet" above 15.5% (`storage-desk.tsx:23,193`). |
-| Sell commodity or specialty oil | partial | partial | no | Saleable lots show grade, moisture and quote (`market-depth.tsx:52-250`); the wizard is titled "Sell grain" for every lot (`grain-sale-wizard.tsx:13,57`); canola reaches spot, coop, CSA and food hub (`markets.json:20-32,48-53,80-88,151-178`), the engine defines a specialty oil canola programme (`specialty-contracts.ts:916-937`), but no card exposes it and markets.json has no canola oil channel (`markets.json:134-137`). |
-| Empty state and season review | no | no | no | The catalog empty text is generic (`crop-desk.tsx:845-848`); the recap is money, score and decision counts with no hive or rotation line (`season-recap.ts:295-304`). |
+| Canola guide with tiny-seed card, window and rotation-credit note | partial | partial | no | `CropCard` shows only name, category, seed rate, maturity and stand life (`crop-desk.tsx:385-450`); the guide list repeats those (`crop-desk.tsx:1686-1740`); windows exist in the crop projection (`observation.ts:4891-4900`) but only the Guided season wizard renders them (`season-plan.ts:106-126`) |
+| Pollination-dependent badge and hive decision | partial | partial | no | The badge is built inside `ProduceGuideCard`, which returns null unless handling is `produce` (`crop-desk.tsx:297`, `:317-322`), so oilseed canola shows nothing; the field risk chip shows set % and shortfall at flowering (`crop-plan.ts:266-287`); the Apiary Pollination tab shows overlap and settlement risk but no hive cost (`apiary-desk.tsx:659-731`) |
+| Hive need, cost and expected gain priced together | no | partial | no | Hive need and effective hives are published (`observability.ts:790-827`); `manage_bees` exposes offers and accept but only action/colony fields are curated (`action-fields.ts:849-855`); booking fee per hive is computed in `registry-apiary-contracts.ts:172-200` and no screen shows it |
+| No-legume-credit explainer with a before/after view | partial | partial | no | `rotationHint` appends "fixes no nitrogen of its own" only when the previous crop is soybean (`crop-plan.ts:523-527`); it says "legume N credit possible" after any other legume (`:528-530`); the engine excludes canola from the +2% legume quality credit (`crop-quality.ts:623-634`) |
+| Thin stand explained as normal | partial | no | no | Stand & replant shows emerged vs target, crust loss and the engine replant call (`field-stand-card.tsx:424-620`); no canola-normal context is shown; the 0.65 fraction is priced in yield (`crop-completion.ts:1005-1011`) |
+| Crusting loss and replant path | partial | partial | no | Crust loss is a field stress chip (`crop-plan.ts:90-97`) and a stand-card row (`field-stand-card.tsx:482-528`); "Replant this field" opens plant (`:601-610`); the crusting model is `agronomy.ts:1612-1625` |
+| Harvest moisture band 8-9 ideal, 8-10 safe, 13 severe | partial | partial | no | The harvest readiness card renders bands from the catalog handling profile (`crop-plan.ts:758-914`, `crop-desk.tsx:2057-2149`); canola's numbers are in `grain-handling.json` (oilseed profile) |
+| Oilseed self-heating risk | partial | partial | no | Storage hints name the stricter oilseed gate (`storage-desk.tsx:296-313`); the bin strip shows only heating and holding-window badges (`crop-plan.ts:963-988`, `crop-desk.tsx:2217-2222`); the gate is 15% / 15 °C / 12 h vs grain 20 / 20 / 24 (`storage-logistics.ts:1031-1071`) |
+| Specialty oil contract with gates and premium | partial | partial | no | `canola_oil` terms exist with a 120 ¢/bu provisional premium and five documents (`specialty-contracts.ts:916-944`); the Contract book shows signed contracts and max moisture only (`contract-book.tsx:113-251`, `:199-206`); no programme card appears in the crop guide |
+| Market channels and price unit | partial | partial | no | The price board carries the unit (`market-desk.tsx:830-906`, `:899-905`); crop market outlets are projected (`observation.ts:4832-4893`) but only the produce card renders them (`crop-desk.tsx:348-354`) |
+| Season review: did hives and the oil premium pay? | no | no | no | Recap rows cover decision counts, nutrition, amendments and irrigation (`season-recap.ts:289-353`, `:423-540`); variety performance is explicitly not published (`:528-533`); no hive or premium row exists |
+| AI job card with stand, pollination and rotation reasoning | no | no | partial | The AI cockpit is a generic job launcher with a strategy brief and log/timeline (`AIScreen.tsx:455-500`, `:812-860`) |
 
-Legend: yes = the surface supports the requirement end to end; partial = some projection or control exists but the decision is incomplete; no = absent.
+Legend: yes = the surface exists and shows the required information; partial = something exists but a required part is missing or generic; no = nothing player-facing exists; every evidence cell names the component, module or tool.
 
 ## Gaps
 
-- No canola-specific guide: no "tiny seed" card, no oilseed badge, no pollination note, and the `pollination_dependent` and `storage_sensitive` flags (`crops/canola.json:72`) are never rendered.
-- The rotation hint is actively misleading: after soybean it prints "legume N credit possible" for the next crop, which for canola contradicts `crop-quality.ts:623-636` and the predecessor rule in `field-history.ts:71-91`.
-- The expected 0.65 stand is nowhere; a thin emergence reads as damage, and `crustLossPct` chips (`crop-plan.ts:90-97`) are not separated from normal thin establishment.
-- Hive cost and seed-set boost never appear together: apiary contracts with `hivesRequired` are read-only in the neighbours desk (`neighbours-desk.tsx:630-665`) and there is no hive action in `action-catalog.ts`.
-- Harvest readiness uses the 15% grain gate for an oilseed whose severe gate is 13% (`grain-handling.json:147`), and no shatter or small-seed loss warning is shown.
-- The bin strip is boolean (`heating` badge, `crop-desk.tsx:1213-1215`): no self-heating trend, no temperature, no aeration advice, and two conflicting moisture thresholds in one panel.
-- No canola oil card: the engine defines a specialty oil canola programme with isolation distance, an oil/FFA band, cleanout hours and a 2% off-type tolerance (`specialty-contracts.ts:916-937`), but no surface lists its gates or premium, and the settlement action (`action-catalog.ts:534-540`) has no canola channel to feed it.
-- No hive payoff in the season review, and no empty state that teaches "small seed, big care".
+- The pollination badge is unreachable for canola: it is only rendered by the produce holding card (`crop-desk.tsx:297`, `:317-322`), although the crop is flagged `pollination_dependent` with an `fs25_boosted` effect (`catalog/data/crops/canola.json:71-72`).
+- The rotation hint contradicts the engine for canola after alfalfa or a cover mix: it prints "legume N credit possible" (`crop-plan.ts:528-530`) while canola is the one successor explicitly excluded from the legume quality credit (`crop-quality.ts:623-634`).
+- Hive cost, hive count and expected extra bushels never meet: booking terms and fees live in the apiary contract tools, the factor chip lives on the field (`crop-plan.ts:266-287`), and the pollination tab shows neither (`apiary-desk.tsx:659-731`).
+- The pollination chip labels its authority `settled` (`crop-plan.ts:279`) although the factor is a modelled estimate until the lot is harvested.
+- The guide never shows 5.5 lb/ac as a calibration story, the 0.65 expected stand, or the 8-9% harvest target; the seed-rate row is a bare number (`crop-desk.tsx:429-436`).
+- The oilseed heating gate is a sentence in a storage hint (`storage-desk.tsx:311-313`), not a bin card that leads with it; the bin strip shows only the generic heating badge (`crop-desk.tsx:2220-2222`).
+- The dryer form defaults target moisture to 15% (`action-fields.ts:724-737`), which is above canola's 13% severe gate and far above its 8-10% safe band; air temperature is engine-owned and a caller value is echoed as ignored (`tools/registry/storage.ts:1217-1226`).
+- Canola has no dedicated guide page at all: the Crop guide is one flat grid of every crop (`crop-desk.tsx:1686-1740`), so nothing is specific to canola.
 
 ## Proposed UX
 
-- **Canola guide drawer:** a "tiny seed" strip (5.5 lb/ac ≈ a handful per acre, expected stand 0.65 is normal), a pollination note, and an "Oilseed is not a legume" explainer with a before/after rotation diagram; all three open from the Crop guide card.
-- **Rotation-credit panel:** when the previous crop is soybean, alfalfa, dry bean or cover mix, state "No legume N credit and no legume rotation bonus for canola" and show what the next crop would get instead; never print a phantom credit line.
-- **Planting dialog:** fine-seedbed check, crusting risk with the rain forecast, seed-rate conversion to pounds and bags, expected stand, and total cost before commit.
-- **Field card:** stage timeline, stand count tagged "low stand is normal for canola" with the expected fraction, pollination status, water/nitrogen stress, disease pressure, and a crusting-vs-normal emergence split in the scout report.
-- **Harvest panel:** moisture against the 8-9% ideal and 8-10% safe band, a 13% severe gate, shatter and small-seed loss warnings, and header/combine setting guidance.
-- **Bin card:** self-heating warning first (small seed packs tightly), then moisture, temperature, days held and aeration, with a plain recommendation: dry, aerate or sell now.
-- **Market desk:** commodity channels beside a canola oil contract card with its gates shown as met or unmet, plus the commodity fallback; repeat the lot unit on every price.
-- **Empty state and season review:** "No canola yet - small seed, big care" with a plant link, and a recap line for hive cost versus seed-set boost.
-- Primary flow: plan board → plant with a fine seedbed → thin, normal emergence → flowering pollination card → hive decision → careful harvest → bin self-heating check → oil or spot sale → rotation-credit review.
+- **Guide card, per crop.** Turn the flat grid into a selectable crop guide: header with name, category badge and the planting/harvest window; a "tiny seed" strip with `5.5 lb/ac`, `expected stand 65%`, and a line "a thin stand is normal - 65 of 100 seeds is the plan, not a failure".
+- **Rotation card.** Draw the previous crop on the left and canola on the right, with the credit line as an explained gap: "Canola is an oilseed. It earns no legume N credit and no legume rotation bonus", plus "what the next crop would get instead". A text equivalent sits directly under the diagram.
+- **Planting dialog.** Field and prefill first; then rate (bounded around 5.5 lb/ac with a step and `lb/ac`), depth (shallow, with a fine-seedbed hint), bags needed, expected stand, crusting risk from the 48 h rain forecast, and cost. A live deal block shows seed on hand, cash before/after, expected stand versus canola's normal fraction. Confirm ends in a receipt with "Plant another field" and "Done".
+- **Flowering pollination card.** Hives needed (`0.5/ac`), provider picker with availability reasons, hive stepper, cost per hive x count, expected extra bushels as a range, and that range valued at the current ¢/bu - all in one block, with "estimated until harvest" beside it and "Book hives" / "Not this year".
+- **Field card.** Stand line: emerged of expected with a "normal for canola" tag; crust loss as a separate named cause; pollination status; disease pressure. If replant is recommended, show why and the adjusted window.
+- **Harvest panel.** Moisture against 8-9 ideal and 8-10 safe, a 13% severe gate, shatter/small-seed loss notes and a combine settings preset; each setting shows its loss estimate.
+- **Bin card.** Lead with "Oilseed: heats sooner than grain - 15% moisture, 15 °C, 12 h", then moisture, temperature, days held, aeration and a "dry before storing" recommendation.
+- **Market desk.** A canola oil programme card listing its five gates (approved seed SKU, isolation, cleanout, oil spec, off-type sample) with each gate's state, the commodity spot channel beside it, and the premium shown as potential, never banked.
+- **Season review.** A canola row: hive cost, extra bushels settled, value at the settled price, and one sentence on whether the hives paid.
 
 ## Data and server needs
 
-- Project `FieldExplainObservation.qualitySplit` and `pollinationPct` (`observe.ts:843-862`) into the field and harvest surfaces; the pollination block (`observe.ts:1132-1139`) is not in `protocol.ts` at all.
-- Carry the legume-credit exclusion into `RotationAcceptanceView.reasons` (`protocol.ts:1074-1084`) from the existing engine predicate (`crop-quality.ts:623-636`), and stop the frontend from inferring credit from `LEGUMES` (`crop-plan.ts:190`).
-- Extend `StorageLotView` (`protocol.ts:838-858`) with the oilseed temperature trend and a heating level rather than only `siloHeatingRisk`; the engine already computes it in `drying.ts:1798-1836`.
-- Expose the handling profile's ideal/safe/severe moisture bands from `grain-handling.json:138-157` instead of hard-coded 15% in `crop-plan.ts:338-344`.
-- Type the apiary desk (`DeskViews.apiary` is `unknown`, `protocol.ts:936`) with hive count, cost and expected seed-set delta, and expose a hive action.
-- Expose the existing canola oil programme (`specialty-contracts.ts:916-937`) as a contract card in `SalesDeskView` (`protocol.ts:797-817`) with its gates; `ContractTermsView` (`protocol.ts:779-788`) currently carries only fees, receipts and blacklist.
-- Reconcile the lot's sale unit: the catalog prices canola per bushel (`crops/canola.json:64-67`) while the prompt's mental model is pounds.
+- Add hive cost and a yield-gain range to the pollination readout; today `pollination` carries factor, shortfall, hivesRequired and hivesEffective only (`observability.ts:808-827`), and the fee is `feeCentsPerHive` on the contract (`registry-apiary-contracts.ts:39`, `:172-200`).
+- Publish the legume-credit exclusion for canola as a field/rotation value rather than leaving the frontend to infer it from category; the authoritative rule is `rotationQualityCreditEligibleSuccessor` (`crop-quality.ts:632-634`).
+- Project specialty programme terms and gate states to the crop guide; `canola_oil` is defined server-side (`specialty-contracts.ts:916-944`) but only reachable as tool text.
+- Carry market outlets to every crop surface; the crop projection already has `marketOutlets` (`observation.ts:4832-4893`).
+- Keep the field array typed: `fields` is `readonly unknown[]` (`protocol.ts:4214`), so a canola-specific stand or pollination readout has no typed contract.
+- Expose the persisted dryer air temperature and its crop ceiling beside the target-moisture input; the engine derives one from state and ignores caller values (`tools/registry/storage.ts:1248`, `:1459-1461`).
 
 ## Accessibility
 
-- The rotation diagram needs a text equivalent, and the exclusion sentence must be readable without color.
-- Pollination and self-heating warnings use icon + text + color; the heating meter has a numeric value and a text status.
-- Tiny-seed numbers keep units and decimals (lb/ac, seeds/ac, bags), right-aligned and tabular.
-- Emergence and hive feedback honor reduced motion, falling back to the tag, stand count and estimate only.
-- The guide drawer keeps focus trapped and returns focus to its trigger; the rotation table is keyboard sortable.
+- The rotation diagram has a paragraph text equivalent; the exclusion is announced as a sentence, never by strikethrough or colour alone.
+- Decimals in `lb/ac`, `seeds/ac` and bags stay aligned, unit-labelled and non-wrapping at 360 px; the planting card stacks to one column.
+- The hive stepper is keyboard operable with arrow keys and a 44 px target, and its cost/boost preview is a polite live region.
+- Pollination and heating warnings pair icon, text and colour; charts have table alternatives and respect reduced motion.
+- The planting dialog keeps focus in the dialog, Escape returns to the field card without planting, and a failed submit preserves every entered value.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** one managed pollinated crop or oilseed, and the ability to read a stand count and a seed-rate conversion.
-- **Likely misconception:** any crop after a legume inherits the legume credit. The rotation panel must say no for canola, with the before/after diagram, and the planting dialog must never show a phantom credit line.
-- **First success:** plant 5.5 lb/ac, see a thin stand marked normal, and harvest a small-seed lot that dries down cleanly.
-- **Teaching order:** tiny seed and calibration, expected stand and crusting, pollination at flowering, no legume credit, harvest settings, storage self-heating, then the oil contract.
-- **Safe practice:** the seed calculator and rotation explainer rehearse the numbers before planting, and the hive preview shows cost and boost together.
+- **Prerequisites:** the student has managed one pollinated crop or oilseed, can read a stand count, and can convert a seed rate to bags.
+- **Likely misconception:** any crop in a legume rotation earns the legume credit; and a thin stand means a mistake. The rotation card and the stand tag must correct both in plain words.
+- **First success:** plant at 5.5 lb/ac, see a thin stand tagged normal, and harvest a small-seed lot that dries down clean.
+- **Teaching order:** tiny seed and calibration, expected stand and crusting, pollination at flowering, no legume credit, harvest settings, storage self-heating, the oil contract.
+- **Safe practice:** the seed calculator and rotation explainer rehearse the numbers before planting, and the hives preview shows cost and boost together so the decision can be tried without booking.
 
 ## Usability risks
 
-- **Reading a normal thin stand as failure** - prevention: the Field card says "low stand is normal for canola" with the expected fraction; recovery: the scout report separates crusting loss from normal emergence.
-- **Expecting a legume credit after soybean or alfalfa** - prevention: the rotation panel shows the exclusion and what the next crop would get; recovery: the planting dialog never shows a phantom credit.
-- **Harvesting with grain settings** - prevention: the harvest panel names shatter and small-seed loss and gives setting guidance; recovery: the lot explains the loss in bushels and dollars.
-- **Storing damp canola** - prevention: the bin card leads with the self-heating warning and one moisture ceiling; recovery: it offers drying, aeration or immediate sale with discounts.
+- **Reading a normal thin stand as a failure** - prevention: "65% is normal for canola" with the expected fraction beside emerged; recovery: the scout report separates crust loss from normal emergence.
+- **Expecting a legume credit after soybean, alfalfa or a cover mix** - prevention: the rotation card states the exclusion and what the next crop would get; recovery: the planting dialog never draws a phantom credit line.
+- **Harvesting a small-seed lot with grain settings** - prevention: the harvest panel names shatter and small-seed loss with a preset; recovery: the lot explains the loss in bushels and dollars.
+- **Storing damp canola like corn** - prevention: the bin card leads with the oilseed gate; recovery: it offers drying, aeration or immediate sale with discounts.
+- **Trusting a 15% dryer default** - prevention: the target field is bounded to canola's band with its severe gate named; recovery: an unsafe target warns before the batch runs.
 
 ## Emotional experience and pacing
 
-- **Before:** careful, detail-oriented curiosity - a handful of seed per acre.
+- **Before:** careful curiosity - a handful of seed per acre, a fine seedbed, a big commitment.
 - **During:** watchful tension over emergence and bloom, then a careful harvest.
 - **After:** pride in a delicate crop brought in, or an honest lesson about crusting.
-- **Peak and ending:** the flowering pollination card is the peak and the oil settlement is the ending; remove the feeling that a thin stand means a mistake.
+- **Peak and ending:** the flowering pollination card is the peak; the oil-contract settlement is the ending. Remove the feeling that a thin stand means a mistake.
 
 ## Juice and feedback moments
 
-- **Emergence** (level 2): a sparse seedling row appears with a "normal for canola" tag; reduced motion: tag and stand count only; sound: none.
-- **Hives pollinate** (level 2): bee glyphs cross the bloom and the fruit-set estimate rises to the settled factor; reduced motion: static hive icon with the estimate; sound: opt-in buzz.
-- **Oil contract settles** (level 3, milestone): the premium line fills and the grade stamp lands on the exact settled check; reduced motion: stamp and premium highlighted; sound: opt-in stamp thunk.
+- **Emergence** (level 2): a sparse row of seedlings appears with a "normal for canola" tag; reduced motion: tag and stand count only; sound: none.
+- **Hives pollinate** (level 2): bee glyphs cross the bloom and the fruit-set estimate rises; reduced motion: a static hive icon with the estimate; sound: opt-in soft buzz.
+- **Oil contract settles** (level 3): the premium line fills and the grade stamp lands; reduced motion: stamp and premium highlighted; sound: opt-in stamp thunk.
 
 ## Open questions
 
-- Will a student who has only grown grains be alarmed by a 0.65 stand no matter how it is labeled?
-- Is "no legume credit" best taught by contrast with soybean in the same rotation view?
-- Does the tiny-seed story need a calibration mini-step, or is the calculator enough?
+- Will a student who has only grown grains be alarmed by a 0.65 stand no matter how it is labelled?
+- Is "no legume credit" best taught by contrast with soybean in the same rotation view, or by a standalone explainer?
+- Does canola's tiny-seed story need a calibration mini-step, or is the seed calculator enough?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] A student can explain why canola gets no legume credit.
-- [ ] The planting dialog shows the low expected stand as normal, not as failure.
-- [ ] The hive decision shows cost and benefit before commitment.
+- [ ] The planting dialog shows the low expected stand as normal, not as a failure.
+- [ ] The hive decision shows cost and benefit together before commitment.
 - [ ] A damp canola bin visibly self-heats and loses value.
-- [ ] The oil premium is only paid when its gates are met.
-- [ ] Harvest guidance uses the canola 8-9 / 8-10 / 13% bands, not the 15% grain gate.
+- [ ] The specialty oil premium is paid only when its gates are met.
+- [ ] Every irreversible action has a preview and a confirmation.
+- [ ] No raw tool name, JSON or lot id appears on a player surface; the stand reads as a fraction with a plain-words explanation.
+- [ ] The seed rate is bounded with a step, and every small-seed number carries its unit from preview to settlement.
+- [ ] The absent legume credit is an explained gap with the reason, never a silent zero, and the planting dialog has no phantom credit line.
+- [ ] Planting and hive booking both end in receipts with cost and cash after.
+- [ ] The rotation and bin cards are axe-clean and keyboard readable, and the planting dialog has no overflow at 360 px.
+- [ ] A test names the behaviour: planting canola after a legume renders the exclusion sentence and no credit line.
 
 ## Core dependencies (out of scope)
 
-- The actual legume-credit predicate in rotation logic.
+- The legume-credit predicate and the canola quality-credit exclusion in rotation logic.
 - The tiny-seed stand, crusting and shatter models.
 - The small-seed storage self-heating model.
-- Pollination and specialty oil terms.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
-  - handling profile
-- **Still open** (this report's own Gaps):
-  - No canola-specific guide: no "tiny seed" card, no oilseed badge, no pollination note, and the `pollination_dependent` and `storage_sensitive` flags (`crops/canola.json:72`) are never rendered. - still open
-  - The rotation hint is actively misleading: after soybean it prints "legume N credit possible" for the next crop, which for canola contradicts `crop-quality.ts:623-636` and the predecessor rule in `field-history.ts:71-91`. - still open
-  - The expected 0.65 stand is nowhere; a thin emergence reads as damage, and `crustLossPct` chips (`crop-plan.ts:90-97`) are not separated from normal thin establishment. - still open
-  - Hive cost and seed-set boost never appear together: apiary contracts with `hivesRequired` are read-only in the neighbours desk (`neighbours-desk.tsx:630-665`) and there is no hive action in `action-catalog.ts`. - still open
-  - Harvest readiness uses the 15% grain gate for an oilseed whose severe gate is 13% (`grain-handling.json:147`), and no shatter or small-seed loss warning is shown. - still open
-  - The bin strip is boolean (`heating` badge, `crop-desk.tsx:1213-1215`): no self-heating trend, no temperature, no aeration advice, and two conflicting moisture thresholds in one panel. - still open
-  - No canola oil card: the engine defines a specialty oil canola programme with isolation distance, an oil/FFA band, cleanout hours and a 2% off-type tolerance (`specialty-contracts.ts:916-937`), but no surface lists its gates or premium, and the settlement action (`action-catalog.ts:534-540`) has no canola channel to feed it. - still open
-  - No hive payoff in the season review, and no empty state that teaches "small seed, big care". - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- Pollination response and specialty oil contract terms and pricing.

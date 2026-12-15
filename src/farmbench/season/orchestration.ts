@@ -91,6 +91,8 @@ export interface AttemptManifest {
     readonly temperature?: number;
     readonly timeoutMs?: number;
     readonly toolMode: 'session' | 'explicit';
+    /** Days sharing one conversation; absent means the 1-day default. */
+    readonly sessionSpanDays?: number;
   };
   /**
    * Per-attempt content binding: canonical hash over the scored manifest
@@ -208,6 +210,20 @@ export async function orchestrateSeason(
           ordered[0]?.seasonId ?? 'unknown-season',
         )
       : new Map<string, AttemptManifest>();
+  // A resumed attempt keeps its recorded span; mixing spans in one season
+  // would compare different tasks under one median.
+  const requestedSpan = Math.max(1, Math.floor(options.sessionSpanDays ?? 1));
+  for (const manifest of resumed.values()) {
+    // Harness-failure manifests carry no model settings and never rank, so
+    // only scored attempts constrain the resumed span.
+    if (manifest.modelSettings === undefined) continue;
+    const resumedSpan = manifest.modelSettings.sessionSpanDays ?? 1;
+    if (resumedSpan !== requestedSpan) {
+      throw new RangeError(
+        `Cannot resume season with session span ${requestedSpan}: ${manifest.runId} ran with ${resumedSpan}`,
+      );
+    }
+  }
   const working = ordered.filter((attempt) => !resumed.has(attempt.runId));
   // Hard cap: an operator value can never spawn unbounded work.
   const effectiveParallel = Math.max(
@@ -643,6 +659,8 @@ export interface ModelCostReport {
   readonly transcriptRounds: number;
   readonly estimatedCostCents: number | null;
   readonly medianNavCents: number;
+  /** Days sharing one conversation; absent means the 1-day default. */
+  readonly sessionSpanDays?: number;
 }
 
 /**
@@ -693,6 +711,9 @@ export function buildModelCostReports(
             : Math.round(totalTokens * priceCentsPerToken),
         medianNavCents:
           medians[JSON.stringify([first.provider, modelKey])] ?? 0,
+        ...(first.modelSettings?.sessionSpanDays === undefined
+          ? {}
+          : { sessionSpanDays: first.modelSettings.sessionSpanDays }),
       };
     })
     .sort((left, right) =>

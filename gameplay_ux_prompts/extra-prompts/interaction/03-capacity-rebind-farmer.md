@@ -39,6 +39,7 @@ You bought the second tractor, and tomorrow you expect the farm to do more. You 
 | Hire crew | Crew panel > Hire | Role, wage | New hand in the roster; crew slot once available |
 | Inspect a slot | Capacity table row | - | Which unit provides it and its condition |
 | Compare before/after | Capacity card > History | Two days | Slot and throughput deltas |
+| Hire crew details | Crew panel > Hire | Role (picker), wage (bounded by the role band, default midpoint) | Candidate with qualifications, availability and crew-slot impact |
 
 ## Screens and panels
 
@@ -55,6 +56,8 @@ You bought the second tractor, and tomorrow you expect the farm to do more. You 
 - **On delivery:** a journal line "Tractor delivered - morning slots 4 -> 5" and the contributor list updates.
 - **Idle warning:** if a purchase adds capacity that nothing uses, an amber note suggests what work it would unlock.
 - **Never hide:** a machine that is out of service, a hand who is injured, or a slot held back as an overhead reserve.
+- **Deal before commitment:** the purchase preview shows price, cash after, delivery day, slot delta and whether the new slot has waiting work, before Buy is enabled.
+- **Receipt:** the receipt stays: price, delivery day, "+N slots when delivered", upkeep and a link to the pending chip, until dismissed.
 
 ## Progression and unlocks
 
@@ -85,6 +88,8 @@ You bought the second tractor, and tomorrow you expect the farm to do more. You 
 - Keyboard: the contributor list is a table with row actions; the purchase preview is reachable before the Buy button.
 - Reduced motion: bars resize instantly with a short outline on the changed segment.
 - Plain copy: "rebind" never appears; the player reads "the new machine adds a slot".
+- 360 px: the per-phase bars stack with their text totals, contributor chips wrap, and Preview and Buy are 44 px targets.
+- Axe: no serious/critical violations with the purchase preview open; the idle and reserve segments are described in text, and the bar is never the only carrier.
 
 ## Player mental model and learnability
 
@@ -100,6 +105,8 @@ You bought the second tractor, and tomorrow you expect the farm to do more. You 
 - **Displayed slots exceed real dispatches** - prevention: the card always pairs slots with used and settled counts; recovery: the throughput compare exposes the gap.
 - **A broken machine is counted as a slot** - prevention: serviceability badge on every contributor; recovery: a repair card link.
 - **Trust risk: capacity numbers differ between the card and the tool output** - prevention: one shared engine readout feeds both; recovery: a "where does this number come from" tooltip citing the last tick.
+- **Buy is disabled with no reason** (no financing, undelivered model) - prevention: the reason under the button; recovery: an alternate financing option.
+- **Idle capacity is read as zero used** - prevention: used, idle and reserve each labelled with numbers; recovery: open the contributor list.
 
 ## Emotional experience and pacing
 
@@ -129,6 +136,11 @@ You bought the second tractor, and tomorrow you expect the farm to do more. You 
 - [ ] A machine bought mid-run raises slots after delivery without restarting the run, and a hire raises crew slots when available.
 - [ ] Any unit excluded from capacity (broken, undelivered, laid up, injured hand) is listed with a reason.
 - [ ] The throughput compare shows dispatched and settled counts before and after a purchase from engine values.
+- [ ] The purchase preview names the delivery day and that no slot exists before it, before the player pays.
+- [ ] Every contributor chip shows the unit, its condition and the slots it provides, and an excluded unit shows why.
+- [ ] The capacity bar's used, idle and reserve segments are each labelled in text.
+- [ ] The receipt's slot delta matches the Capacity card once the machine is delivered.
+- [ ] A test would fail if a purchase raised slots before delivery.
 
 ## Core dependencies (out of scope)
 

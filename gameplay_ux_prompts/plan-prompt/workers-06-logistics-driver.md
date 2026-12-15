@@ -40,6 +40,9 @@ You are the dispatcher of a real grain run. Your driver, truck and load all have
 | Wait or rebook the queue | Queue board → Slot | slot or "next available" | Queue position and ETA update |
 | Book a contractor instead | Haul planner → Need more capacity | service, window | A contractor haul is created as a separate, clearly labeled job |
 
+- **Planner controls:** `load` is a bounded number in the player's unit (default: the bin's ready amount, max: payload), `destination` is a buyer picker with distance, hours and queue, and `driver` is a picker grouped by licence, fatigue and availability with reasons; distance and weight fields carry units and a unit switch.
+- **Defaults and bounds:** the truck defaults to the least-loaded available one, the driver to the first licensed-and-rested one (never a blocked default), and every gate row links to its fix step.
+
 ## Screens and panels
 
 - **Haul run planner:** a stepper (Load → Destination → Driver & truck → Review). Each step is a card with editable values and a persistent right-hand summary.
@@ -55,6 +58,8 @@ You are the dispatcher of a real grain run. Your driver, truck and load all have
 - **Warnings:** "Frost season: axle limit is lower until April." "This run would use the last of the reserve." "The elevator closes in 2 hours; the queue is 90 minutes."
 - **After commitment:** a live load card, a journal line per stage ("Truck queued at Milltown elevator, position 3"), a settlement ticket, and a cash entry. A rejected haul rolls back the load and any fuel or queue time it consumed.
 - Never show a legal limit as decoration; if a limit blocks the run, the button is disabled with the reason.
+- **Deal visible before commitment:** the Review step keeps every gate's state, expected queue wait, fuel used versus reserve, freight and net labelled `estimate` together, with the load and buyer named.
+- **In-dialog receipt:** after `Send haul`, Review becomes the run ticket - load, buyer, driver, freight, net, queue position - and stays until dismissed; the tracker and records hold the same ticket, not a second summary, and the settled figures replace the estimates with the difference shown.
 
 ## Progression and unlocks
 
@@ -87,6 +92,8 @@ You are the dispatcher of a real grain run. Your driver, truck and load all have
 - Long queue waits are shown as both a time and a range ("45-70 min").
 - Reduced motion removes the truck animation from the load tracker; the timeline remains.
 - The queue board can be read as a table as well as a visual lane.
+- At 360 px the stepper collapses to one column with no horizontal overflow, and the gate fix links keep 44 px targets.
+- Axe serious/critical clean on the planner; each gate row's accessible name is its visible requirement and pass/warn/blocked state, and the summary is a polite live region.
 
 ## Player mental model and learnability
 
@@ -102,6 +109,8 @@ You are the dispatcher of a real grain run. Your driver, truck and load all have
 - **Overloading the truck** - prevention: the load step shows weight, axle and GVW updating live; recovery: `Adjust load` keeps the destination.
 - **Ignoring frost axle limits** - prevention: the frost warning names the months; recovery: reduce the axle load on the same run.
 - **Confusing a contractor haul with a hired driver** - prevention: contractor jobs are labelled "Custom haul" with their own cost; recovery: the planner shows both side by side, never merged.
+- **A blocked gate behind a disabled button with no face reason** - prevention: the primary button states the first blocker and the gate row keeps its fix link; recovery: the fix link opens that exact step.
+- **A missing queue estimate read as zero wait** - prevention: the queue shows a labelled range or `No estimate yet` with its timestamp, never `0 min`; recovery: the queue board refreshes.
 
 ## Emotional experience and pacing
 
@@ -130,6 +139,11 @@ You are the dispatcher of a real grain run. Your driver, truck and load all have
 - [ ] A rejected haul never loses the load or mints freight revenue.
 - [ ] Hired driving and contractor hauling are never visually or economically conflated.
 - [ ] The settlement ticket is reachable from the load tracker and from the records list.
+- [ ] Load, destination and driver are pickers or bounded unit-labelled inputs with safe defaults; no id is typed as text.
+- [ ] Every blocked gate names its reason on the row and on the button, with a fix link that opens the right step.
+- [ ] The pre-run net is labelled `estimate`, and the settlement ticket replaces it with settled figures and the difference.
+- [ ] The planner is axe clean, keyboard-complete (Enter advances, Escape leaves), and overflow-free at 360 px.
+- [ ] A test names the behaviour: an unlicensed out-of-radius run is blocked, and a rejected haul rolls back the load and fuel.
 
 ## Core dependencies (out of scope)
 

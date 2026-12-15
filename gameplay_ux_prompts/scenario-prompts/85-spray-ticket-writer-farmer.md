@@ -46,6 +46,9 @@ The ticket is the contract between the office and the field. You write it so the
 | Verify coverage | Field desk | Check kind | Compares planned against applied coverage |
 | Harvest and sell | Harvest and sale cards | Lot, outlet | Tests residue and quality against the gates |
 
+- **Ticket composer controls:** field and product are pickers; rate is a bounded number with the unit chip and a default from the label midpoint; acres are read-only from the field; buffer metres default from the map with the source shown; stop-rule thresholds are bounded numbers with units (km/h wind, mm rain, km visibility) and sensible defaults; the read-back is a typed confirmation of the ticket line, not a free-text essay.
+- **Activation controls:** machine and operator are pickers where unavailable choices stay listed with the reason (serviced, off shift, unqualified).
+
 ## Screens and panels
 
 - **Ticket composer:** grouped fields - What, Where, How much, Safety - with a completeness meter and each missing field named in place.
@@ -63,6 +66,9 @@ The ticket is the contract between the office and the field. You write it so the
 - **After commitment:** journal lines, coverage and cash deltas, the stop-rule state, and any breach charge.
 - **Warnings:** missing required field, read-back mismatch, stop condition near, buffer short, no qualified operator.
 - **Never hide:** a breach charge, a vague-ticket drift penalty, or that instruction text is advisory if the engine does not consume it.
+
+- **In-dialog receipt:** booking ends with a receipt summarizing the ticket (field, product, rate x acres, buffer, stop rule, completeness) and the queued order number; execution ends with a coverage receipt; a breach ends with its own receipt and `Do another`.
+- **Deal before commitment:** the preview shows rate x acres = cost, the buffer with its source, the estimated drift band and operator qualification together before Book; a vague ticket shows the higher priced drift band next to the complete-ticket band so the penalty is a visible choice, not a surprise.
 
 ## Progression and unlocks
 
@@ -93,6 +99,7 @@ The ticket is the contract between the office and the field. You write it so the
 - The composer is keyboard-complete with field-level errors announced.
 - The read-back comparison is a two-column text table.
 - Reduced motion removes coverage animations; the numbers settle immediately.
+- 360 px: the composer's grouped fields, stop-rule card and read-back table stack to one column with no horizontal overflow; 44 px targets on Book, Activate and the pause/resume controls; axe has no serious/critical violations on the Spray desk and with the composer open; the completeness meter's accessible name lists the same missing fields it shows.
 
 ## Player mental model and learnability
 
@@ -109,6 +116,9 @@ The ticket is the contract between the office and the field. You write it so the
 - **The instruction grade is assumed to matter** - prevention: "advisory" is labelled when it is, and the drift term is shown when it changes.
 - **The buffer is copied wrong** - prevention: a map-derived default with the source shown; recovery: recompute from the map.
 - **A breach charge is read as a fine for the worker** - prevention: the receipt attributes it to the pass, not the person.
+- **A missing optional field reads as zero** (e.g. no buffer typed showing 0 m) - prevention: blank fields say "not set" and the map default is offered, never assumed; recovery: the field names its source once filled.
+- **The Book button is disabled with no visible reason** - prevention: the missing required field is named beside the button; recovery: the link focuses that field.
+- **The estimated drift band is read as a settled exposure** - prevention: the band carries the word "estimate" and the range, and the receipt shows the settled term when the pass runs.
 
 ## Emotional experience and pacing
 
@@ -140,6 +150,13 @@ The ticket is the contract between the office and the field. You write it so the
 - [ ] The read-back is compared to the ticket identity and day.
 - [ ] If instruction text is advisory, the UI says so instead of showing a fake grade.
 - [ ] Coverage verification compares planned and applied values.
+- [ ] No raw tool name, JSON, ticket id or machine id appears on the composer; the ticket is referenced by field, product and day, and the id is secondary text in the receipt.
+- [ ] Rate, buffer, stop thresholds and acres are bounded, unit-labelled and defaulted from the label and the map with the source shown.
+- [ ] The composer shows the field, product, qualification and current conditions beside each choice, and the deal - rate x acres, drift band, cost - before booking.
+- [ ] Booking and execution each end in an in-dialog receipt with `Do another`; a breach receipt carries the reading, time and charge.
+- [ ] A blank optional field reads "not set", never 0; the drift band is labelled estimate with its range.
+- [ ] The composer renders at 360 px without horizontal overflow and passes axe with no serious/critical violations.
+- [ ] A test names the behaviour: booking with a missing buffer names the field, prices the higher drift band and never shows it as zero metres.
 
 ## Core dependencies (out of scope)
 

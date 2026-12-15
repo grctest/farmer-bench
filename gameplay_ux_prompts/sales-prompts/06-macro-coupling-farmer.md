@@ -43,6 +43,10 @@ The student feels like a farmer who understands that the whole economy is connec
 | Set a link alert | Quote drawer → Alert | product, threshold | Inbox alert when the adjusted price crosses |
 | Compare enterprises | Margin card → Compare | 2–3 enterprises | Margin under the current coupling |
 
+- **Order quantity:** a bounded number in the product's unit (1 to available stock, step 1), defaulted to the plan's need, with the adjusted unit price and total updating live.
+- **Product:** a picker listing each input with its unit, reference commodity and beta in words ("Fertilizer - linked to corn, moves 0.18% per 1% corn"); the "hide coupling" toggle is a display switch that visibly leaves the final price unchanged.
+- **Link alert:** threshold is a bounded price unit-labelled by the product, defaulted to the current adjusted quote, with the direction as two words.
+
 ## Screens and panels
 
 - **Linked-price chip.** On a Shop card: "Linked to corn · beta 0.18" with an info action.
@@ -59,6 +63,8 @@ The student feels like a farmer who understands that the whole economy is connec
 - Margin changes are attributed: "Corn +5% raised revenue by $X and fertilizer cost by $Y, net +$Z".
 - If a commodity move is large, a caution line says the link is historical tendency, not a rule.
 - Nothing is adjusted silently: the unadjusted base is always one tap away.
+- In-dialog receipt after an order: base price, reference move, beta line, adjusted unit price, total and cash after, with the as-of day, plus `Do another`; the link history gains the row immediately.
+- Deal before commitment: the order preview repeats the adjustment lines that produced the final price, and the Why card's sentence sits beside the quantity, so the player sees why the number is what it is before paying it.
 
 ## Progression and unlocks
 
@@ -88,6 +94,8 @@ The student feels like a farmer who understands that the whole economy is connec
 - Tables have a card view on narrow screens and a full keyboard path.
 - The Why card can be read in plain-language mode with jargon defined.
 - Reduced motion disables any chart tween.
+- Keyboard path: Shop card → quote drawer → Why card → order form → Review → receipt, with Escape closing the drawer and focus returning to the card; the margin compass is a list reachable by arrow keys.
+- At 360 px the quote breakdown and link history render as a card list with no horizontal overflow, steppers keep 44 px targets, and axe is clean for serious/critical; beta is read aloud as its sentence, not only the decimal.
 
 ## Player mental model and learnability
 
@@ -102,6 +110,8 @@ The student feels like a farmer who understands that the whole economy is connec
 - **Reading beta as a guarantee** - prevention: beta is phrased with an example ("moves 0.18% for each 1% corn move") and a caution for large moves; recovery: the link history shows what actually happened.
 - **Assuming diesel is linked to energy** - prevention: the unlinked state says so plainly; recovery: it uses the base price and offers no fake explanation.
 - **Losing the base price under the adjustment** - prevention: the unadjusted base stays one tap away in the breakdown; recovery: the receipt keeps every line used.
+- **An unlinked input shown with a 0% adjustment** - prevention: the diesel card says "not linked to an energy index in this version" as a neutral note and shows only the base price, never a fake "0.0%"; recovery: the Why card explains the absence instead of inventing a source.
+- **Hiding coupling mistaken for a discount** - prevention: the toggle is labelled "hide explanation only - price unchanged" and the final price stays pinned beside it; recovery: the receipt always lists the adjustment actually applied.
 
 ## Emotional experience and pacing
 
@@ -132,6 +142,11 @@ The student feels like a farmer who understands that the whole economy is connec
 - [ ] The margin card shows the two-sided effect of a commodity move.
 - [ ] Hiding the coupling explanation never changes the price the player pays.
 - [ ] The same seed produces the same reference moves and the same adjusted quotes.
+- [ ] No raw tool id, JSON or product id appears on the Shop card or dialog; each input reads by its name and unit.
+- [ ] The order preview shows base, reference move, beta and final price together, and the receipt repeats the exact lines.
+- [ ] An unlinked input is labeled honestly with no fabricated zero move, and hiding the coupling visibly leaves the price unchanged.
+- [ ] Quantity and alert thresholds are bounded and unit-labelled, and the Why card is reachable from the order dialog.
+- [ ] At 360 px the quote breakdown and margin list have no horizontal overflow and axe is clean for serious/critical.
 
 ## Core dependencies (out of scope)
 

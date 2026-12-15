@@ -124,6 +124,7 @@ import {
   contractorAdjustedRemainingPct,
   contractorAllocationFactor,
   contractorAvailableCrewDays,
+  contractorServiceEnablingTool,
   PEAK_WEEK,
   contractorQuotedRateCents,
   contractorWeekQuote,
@@ -350,6 +351,7 @@ import {
   noticeEnablingTool,
   obligationDeadline,
   perennialPaybackAlerts,
+  beneficialExpiryAlerts,
   pestForecastAlerts,
   postharvestAlerts,
   previousDayResult,
@@ -423,6 +425,7 @@ import {
   queueWaitTicks,
   STARVATION_WAIT_TICKS,
   WORK_ORDER_OPERATIONS,
+  workOrderCoverageNote,
 } from './scheduler/work-orders.ts';
 import { environmentalQualityBreakdown } from './scoring.ts';
 import { shopAlerts } from './shop.ts';
@@ -1142,12 +1145,9 @@ export function welfareCertificationView(
 const GRASS_FED_RECORD_SLICE_LIMIT = 12;
 
 /**
- * Grass-fed certification card from the same catalog definition, grazing
- * state and enrolment gate every sale path reads. Purpose: the certification
- * desk gets program terms, covered ruminant products, the enrolled
- * application's dated records, pasture herds and acreage without
- * re-deriving coverage or eligibility. Absent when the farm has no grazing
- * herds, no pasture and no enrolled application.
+ * Grass-fed certification card from the same catalog definition, grazing state and
+ * enrolment gate every sale path reads; absent with no grazing herds, pasture or
+ * enrolled application.
  */
 export function grassFedCertificationView(
   state: FarmState,
@@ -2058,6 +2058,13 @@ function winterisationFreezeForecast(input: {
   };
 }
 
+function workOrderCoverageSlice(
+  order: WorkOrderState,
+): Partial<WorkOrderObservation> {
+  const coverageNote = workOrderCoverageNote(order);
+  return coverageNote === undefined ? {} : { coverageNote };
+}
+
 function workOrderGateView(
   state: FarmState,
   order: WorkOrderState,
@@ -2396,16 +2403,12 @@ export const ASSET_WATCH_AFFECT_ORDER: readonly AssetWatchAffect[] = [
   'drainage',
   'irrigation',
   'theft',
+  'power',
 ];
 
 /**
- * Watch kind for each infrastructure inventory kind.
- *
- * Purpose: one table groups the inventory into the proposal's closed watch
- * kinds. Fence shares the gate row because both are perimeter access-control
- * assets under `THEFT_UPLIFT_BY_ASSET`; a well shares the pump row because
- * `pumpDependentOrdersGate` gates them as one paired water unit. Owner:
- * engine/observe-views; Sync: every inventory kind must have a row.
+ * Watch kind for each infrastructure inventory kind: fences share the gate row,
+ * wells share the pump row, and every inventory kind must have a row.
  */
 export const ASSET_WATCH_KIND_BY_INFRASTRUCTURE_KIND: Readonly<
   Record<InfrastructureAssetKind, AssetWatchKind>
@@ -2421,19 +2424,13 @@ export const ASSET_WATCH_KIND_BY_INFRASTRUCTURE_KIND: Readonly<
   grain_bin: 'structure',
   well: 'pump',
   pump: 'pump',
-  generator: 'structure',
+  generator: 'power',
   flower_cooler: 'structure',
 };
 
 /**
- * Baseline engine surface each watch kind feeds when no order is paused.
- *
- * Purpose: the watch list names the service a row exists for, not a UI label.
- * Access kinds mirror `DRAINAGE_ASSET_KINDS` through `infrastructureFieldGate`;
- * the ditch row also carries the drainage service those assets derate. Pump
- * rows mirror `pumpDependentOrdersGate`/`waterSystemStatus`, and perimeter
- * rows mirror `THEFT_UPLIFT_BY_ASSET`. Owner: engine/observe-views; Sync: the
- * test asserts this table covers those engine tables.
+ * Baseline engine surface each watch kind feeds when no order is paused; the test
+ * asserts it covers the engine tables it mirrors.
  */
 export const ASSET_WATCH_AFFECTS_BY_KIND: Readonly<
   Record<AssetWatchKind, readonly AssetWatchAffect[]>
@@ -2445,16 +2442,13 @@ export const ASSET_WATCH_AFFECTS_BY_KIND: Readonly<
   lane: ['field_access'],
   entrance: ['field_access'],
   ditch: ['field_access', 'drainage'],
+  power: ['power'],
 };
 
 /**
- * Persisted pause-reason prefixes mapped to the engine surface they gate.
- *
- * Purpose: a paused order's own record says what it was blocked on, so the
- * watch row can expose the same affect without re-running the gate. Only
- * prefixes the engine writes are listed; an unrecognised caller reason maps to
- * no affect and keeps the kind baseline. Owner: engine/observe-views; Sync:
- * the scheduler pause reasons in `scheduler/index.ts` and `machinery-system.ts`.
+ * Persisted pause-reason prefixes mapped to the engine surface they gate, so the
+ * watch row exposes the affect without re-running the gate. Only engine-written
+ * prefixes are listed.
  */
 export const ASSET_WATCH_AFFECTS_BY_PAUSE_REASON: readonly {
   readonly prefix: string;
@@ -2506,6 +2500,8 @@ function okToolForWatchKind(kind: AssetWatchKind): string {
       return 'get_water_status';
     case 'gate':
       return 'get_security_status';
+    case 'power':
+      return 'get_power_status';
     case 'lane':
     case 'entrance':
     case 'ditch':
@@ -2528,16 +2524,8 @@ function toolForPauseReason(reason: string): string | undefined {
 }
 
 /**
- * Unified bounded asset watch list (P-05-1).
- *
- * Purpose: one read for every durable asset that can gate work - machines,
- * structures, infrastructure inventory and their water/perimeter services -
- * with the persisted work-order ids each one holds. It reads the same records
- * the gates read (`infrastructureKindFactor`, `machineGrounded`, pause
- * statuses and `pausedReason`) and never recomputes a gate. Rows are ordered
- * blocked first, then by paused-order count, and capped by
- * `MAX_ASSET_WATCH_ROWS`; each row's paused ids are capped by
- * `MAX_ASSET_WATCH_PAUSED_ORDERS`. Observation-only: nothing is written.
+ * Unified bounded asset watch list: one read for every durable asset that can gate
+ * work, from the same records the gates read, capped and observation-only.
  */
 export function projectAssetWatch(state: FarmState): readonly AssetWatchView[] {
   const structures = state.structures ?? [];
@@ -2697,13 +2685,9 @@ export function projectAssetWatch(state: FarmState): readonly AssetWatchView[] {
 export const MAX_AUTOMATION_RULE_ROWS = 50;
 
 /**
- * Installed automation as one bounded desk slice: per-asset condition,
- * service, rule binding, rated load, labour effect and last Night outcome,
- * plus the fleet totals. Sourced from the same automation-assets helpers the
- * status tool reads, so the card and the tool cannot disagree. Standing rules
- * and the schedulable rule kinds come from the same state authority the
- * `set_automation` tool validates against, so the catalogue can never offer a
- * kind the Night tick cannot execute.
+ * Installed automation as one bounded desk slice from the same helpers the status
+ * tool reads, so card and tool cannot disagree and no kind is offered that the
+ * Night tick cannot execute.
  */
 export function projectAutomationView(state: FarmState) {
   const service = automationServiceObservation(state);
@@ -2967,15 +2951,8 @@ const GRAIN_HANDLING_PROFILES: GrainHandlingCatalog['profiles'] = (
 ).profiles;
 
 /**
- * Bounded settlement-derived explain block for one field (P-02-1).
- *
- * Purpose: publish the harvest inputs - yield limiters, moisture/test-weight/
- * damage split and pollination - without exposing the whole biological model.
- * Every number is produced by the same helper harvest completion calls with
- * the same state inputs; nothing here is a second model. Combine loss and
- * operator skill are machine/assignment specific and are deliberately not
- * projected, so `damagePct` is the field-side loss only. Observation-only:
- * the block is read from state and never written back.
+ * Bounded settlement-derived explain block for one field: the harvest inputs from
+ * the same helper harvest completion calls, observation-only.
  */
 export function harvestExplainView(
   field: FarmState['fields'][number],
@@ -3938,12 +3915,8 @@ function projectFieldBlocks(
 export { withdrawalDaysRemaining };
 
 /**
- * Active treatment withdrawal clocks for one herd, longest remainder first.
- *
- * Purpose: the animals desk needs the clock together with the treatment that
- * caused it. This enumerates persisted treatment records with the published
- * `withdrawalTicksRemaining` helper; it never decides whether a sale is
- * allowed (the sale gate remains that authority).
+ * Active treatment withdrawal clocks for one herd, longest first, with the causing
+ * treatment. It never decides whether a sale is allowed; the sale gate does.
  */
 export function herdWithdrawalClocks(
   herd: HerdState,
@@ -4862,6 +4835,7 @@ export function buildObservationContext(
         operatorId: order.operatorId,
         acres: order.acres,
         ...workOrderGateView(state, order),
+        ...workOrderCoverageSlice(order),
         ...(order.domain === undefined ? {} : { domain: order.domain }),
         ...(order.enterpriseId === undefined
           ? {}
@@ -5056,6 +5030,7 @@ export function buildObservationTail(
     ...incidentAlerts(state),
     ...perennialBlockAlerts(state),
     ...perennialPaybackAlerts(state),
+    ...beneficialExpiryAlerts(state),
     ...securityAlerts(state),
     ...intercropAlerts(state),
     ...speciesChoreAlerts(state),
@@ -5183,7 +5158,7 @@ export function buildObservationTail(
     });
   const allNotices = [
     ...state.notices.map((notice): NoticeObservation => {
-      const enablingTool = noticeEnablingTool(notice.code);
+      const enablingTool = noticeEnablingTool(notice).enablingTool;
       return {
         id: notice.id,
         code: notice.code,
@@ -5448,7 +5423,9 @@ export function buildObservationTail(
           (service === 'baling' ||
             service === 'hauling' ||
             service === 'trucking'));
-      const nextEnablingTool = recordedOnly ? 'haul_load' : enablingTool;
+      const nextEnablingTool = recordedOnly
+        ? (contractorServiceEnablingTool(service) ?? 'haul_load')
+        : enablingTool;
       const remainingCapacityPct = CONTRACTOR_SERVICE_IDS.includes(
         service as ContractorService,
       )

@@ -959,14 +959,7 @@ export function coverCropNitrogenCredit(
 /** Residue fate for terminated cover biomass. */
 export type ResidueFate = 'returned' | 'removed';
 
-/**
- * Nitrogen credit honoring residue fate. Purpose: removing rather than
- * returning biomass forfeits the N credit and its weed/organic legacy instead
- * of silently granting it. Owner: soil (pure rule); Sync: no termination
- * caller threads fate yet, so this helper is ADVISORY until one does — the
- * live settlement path stays `coverCropNitrogenCredit` alone. Do not post
- * both; that would double-count the N credit.
- */
+/** Nitrogen credit honoring residue fate: removing rather than returning biomass forfeits the N credit and its weed/organic legacy instead of silently granting it. ADVISORY until a termination caller threads fate; the live settlement path stays `coverCropNitrogenCredit` alone. Do not post both, which would double-count the N credit. */
 export function residueFateNitrogenCreditKgHa(
   biomassKgHa: number,
   fate: ResidueFate,

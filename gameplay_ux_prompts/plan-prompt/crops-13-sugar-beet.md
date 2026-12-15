@@ -40,6 +40,10 @@ The student feels the cooperative rhythm of a beet farm: a long season, a crop-s
 | Lift | Field card → Harvest | Lifter, speed | Root breakage/tare preview and expected tonnes |
 | Clamp | Clamp panel → Store | Location, cover, frost protection | Holding days, rot risk and sugar/tare trend |
 | Deliver | Coop delivery screen | Lot, delivery slot | Sugar, tare, value factor and settlement |
+| Sign the coop contract | Market desk → Contracts | Volume bounded to the field's expected tonnes, delivery window picker | Obligations and the fixed terms shown before signing |
+| Pick the lifter | Lift panel → Lifter | Crop-scoped lifter picker with incompatible machines grouped and explained, plus a hire option | The lift clears only for the beet defoliator-lifter or a hire |
+| Set defoliation date | Defoliation scheduler → Date | Date picker bounded to the harvest window with a frost overlay | Sugar-build trade-off and expected lift date update live |
+| Clamp with cover | Clamp panel → Store | Location, cover on/off with cost, frost-protection choice | Holding days, rot risk and projected sugar/tare change before storing |
 
 ## Screens and panels
 
@@ -60,6 +64,8 @@ The student feels the cooperative rhythm of a beet farm: a long season, a crop-s
 - Clamp days show sugar falling and tare rising; frost protection is a visible choice with a cost.
 - The value factor is explained, and the settlement shows the capped price honestly if it caps.
 - Root breakage and stones raise tare, with the cause named.
+- The delivery ends in a receipt: tonnes delivered, sugar %, tare %, value factor, the settled check and "why this value factor" beside "Deliver another lot".
+- The delivery screen shows current state beside the choice - days in the clamp, sugar and tare now, projected at the chosen slot - and the settlement line is shown as an estimate until the coop settles it, then as the settled number.
 
 ## Progression and unlocks
 
@@ -90,6 +96,8 @@ The student feels the cooperative rhythm of a beet farm: a long season, a crop-s
 - The clamp countdown is text plus bar, not color alone.
 - Machine gates explain themselves.
 - Charts have table alternatives and respect reduced motion.
+- The delivery ticket's sugar, tare and value factor are announced as one sentence with units, and the "why this value factor" expander is keyboard reachable and returns focus when closed.
+- At 360 px the clamp dashboard and delivery ticket stack as labelled rows with no horizontal overflow, the clamp countdown reads as text plus bar, and the lifter picker targets are 44 px.
 
 ## Player mental model and learnability
 
@@ -105,6 +113,9 @@ The student feels the cooperative rhythm of a beet farm: a long season, a crop-s
 - **Frost in the clamp** - prevention: frost protection is a visible, costed choice; recovery: the dashboard shows damage and offers a salvage delivery with the discounted ticket.
 - **Assuming a high value factor lifts cash** - prevention: the ticket's "why this value factor" expander shows the cap; recovery: the settlement line shows the capped price honestly.
 - **Booking the wrong lifter** - prevention: the lift panel checks for beet_defoliator_lifter; recovery: the order is refused with the correct machine and a hire option.
+- **The value-factor cap read as a payout promise** - prevention: the ticket shows the value factor beside the coop cap and marks the expected check as an estimate; recovery: the settlement line shows the capped price with the expander explaining why.
+- **A missing sugar or tare sample treated as zero** - prevention: an unmeasured value reads "not published" and the ticket holds delivery until it is sampled; recovery: the coop screen says how to get the sample and what it costs.
+- **Frost damage discovered only after the clamp is opened** - prevention: the frost alert and cover choice are costed before storing; recovery: the salvage delivery shows the discounted ticket.
 
 ## Emotional experience and pacing
 
@@ -134,6 +145,12 @@ The student feels the cooperative rhythm of a beet farm: a long season, a crop-s
 - [ ] The crop-scoped lifter is enforced with a clear reason and a hire option.
 - [ ] The next-season plow is a real obligation.
 - [ ] Every irreversible action has a preview and a confirmation.
+- [ ] No raw tool name, JSON or machine id appears on a player surface; the lifter reads by name with the crop requirement in words.
+- [ ] Contract volume is bounded to the expected tonnes, and sugar, tare and value factor are unit-labelled; the check is marked an estimate until settled.
+- [ ] The delivery screen shows days in clamp, sugar and tare now and projected at the chosen slot beside the choice, and the delivery ends in a receipt.
+- [ ] A missing sugar or tare sample reads "not published" and holds delivery with an explanation, never a zero.
+- [ ] The clamp dashboard and delivery ticket are axe-clean, keyboard complete, and fit 360 px with 44 px targets.
+- [ ] A test names the behaviour: a high value factor above the coop cap renders the capped settlement, not an uncapped check.
 
 ## Core dependencies (out of scope)
 

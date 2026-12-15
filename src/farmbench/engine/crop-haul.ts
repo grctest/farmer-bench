@@ -380,13 +380,9 @@ export interface HaulLoadGateVerdict {
 }
 
 /**
- * Gate a haul load against the bound truck's own catalog entry and the
- * published weight limits. Purpose: stop an arbitrary machine or an overloaded
- * load from consuming a truck slot before a work order exists. Owner: the
- * haul/logistics domain; payload, GVW and spring axle figures come from the
- * equipment catalog and calibrated constants, never from caller economics.
- * Sync: the axle count and bushel weight must match the freight and payload
- * math in `engine/elevator.ts` and the activation-time axle check.
+ * Gate a haul load against the bound truck's catalog entry and the published weight
+ * limits, so an arbitrary machine or overloaded load cannot consume a slot before an
+ * order exists. Axle count and bushel weight must match the freight math.
  */
 export function haulLoadGate(
   machine: MachineState | undefined,
@@ -460,13 +456,9 @@ export function haulLoadGate(
 
 // @lat: [[crop-operations#Crop operations#Hauling and storage]]
 /**
- * Moves a grain lot into elevator storage, posting the handling fee.
- * Purpose: keep a completed haul settlement single-shot. The scheduler runs
- * haul completion through both the field-operation and crop-work-order hooks,
- * so the deterministic received-lot id is the persisted idempotency key.
- * Owner: the haul/settlement domain; no second fee, ticket or lot may mint for
- * the same order even when both completion paths fire in one tick.
- * Sync: the id suffix must match the received lot built below.
+ * Moves a grain lot into elevator storage, posting the handling fee. The
+ * deterministic received-lot id is the idempotency key, because haul completion
+ * fires through two hooks in one tick; no second fee, ticket or lot may mint.
  */
 export function applyHaulWorkOrder(
   state: FarmState,

@@ -45,6 +45,9 @@ Nothing you sell ever comes back. You know what each animal received, when the w
 | File a log entry | Records drawer | Actor, action, target | Adds human-filed evidence |
 | Review the season | Season summary | - | Reconciles rejected sales, fines, inventory and NAV |
 
+- Herd, animal, lot, outlet, product and vet script are pickers with context (herd with head count, lot with withdrawal state, outlet with the gates it enforces), never typed ids; a product not cleared for the species is grouped under "Not for this species" with the reason.
+- Dose is a bounded number against the label (min, max, step, unit mL per head) with the route as a select; quantity at sale is bounded by the lot's usable head; the scope toggle (head or herd) states how many animals each choice affects before it is set.
+
 ## Screens and panels
 
 - **Safety board:** one row per herd or lot with a withdrawal countdown, quarantine chip, origin completeness and the next enabling action.
@@ -60,6 +63,8 @@ Nothing you sell ever comes back. You know what each animal received, when the w
 - **After commitment:** journal lines, the updated countdown, the lot passport, cash and inventory deltas.
 - **Warnings:** overdose extension, withdrawal active, quarantine, standstill, missing origin, movement certificate needed.
 - **Never hide:** the exact reason a sale is blocked, the days remaining, or the treatment that caused it - and never preview the seeded buyer-test outcome.
+- **In-dialog receipt:** a treatment or sale ends on a receipt stage inside the dialog - the withdrawal length started, which lots it affects, the gate rows that passed or refused, and cash or inventory deltas - with "Do another" for the next animal.
+- **Deal visible before commitment:** the sale form shows every gate row in execution order with pass, fail and remedy, the outlet that takes the lot, and the net after fees, before the sell button; the treatment dialog shows the computed withdrawal and any overdose extension before confirm.
 
 ## Progression and unlocks
 
@@ -90,6 +95,8 @@ Nothing you sell ever comes back. You know what each animal received, when the w
 - Units (head, dozen, lb, mL) are always shown with tabular figures.
 - The gate panel is keyboard-reachable from the sale form.
 - Reduced motion removes the countdown tick; the number remains.
+- Keyboard path is complete: Food safety desk -> herd or lot row -> action -> dialog -> confirm, with the sale gate rows focusable in order, focus trapped in the dialog and returned to the row on Escape.
+- At 360 px the safety board rows, the passport lineage and the gate panel stack in one column with no horizontal overflow; row actions and gate remedies are 44px targets; axe is clean (no serious/critical) on the sale gate and treatment dialog; countdown and pass/fail states carry a word, and names match visible content.
 
 ## Player mental model and learnability
 
@@ -106,6 +113,9 @@ Nothing you sell ever comes back. You know what each animal received, when the w
 - **A processed lot loses its withdrawal** - prevention: inherited withdrawal appears on the finished good; recovery: block the sale until it clears.
 - **A rejected lot is retried forever** - prevention: the quarantine state and the next step; recovery: review, process further, or dispose.
 - **A test result is assumed changeable by retrying** - prevention: "per lot, stable" copy; recovery: a different outlet or lot.
+- **A gate row is disabled with an invisible reason** - prevention: a gate that fails stays visible with its remedy ("movement certificate required - request it") rather than greyed silently; recovery: the remedy action is on the row.
+- **A missing withdrawal value reads as clear** - prevention: an unpublished withdrawal shows "not published - treat as active", never 0 days; recovery: the treatment record and product label are linked.
+- **A pending sale is read as settled** - prevention: until the gate completes, the amount is "pending"; recovery: the ticket shows the posted amount and the outlet.
 
 ## Emotional experience and pacing
 
@@ -137,6 +147,10 @@ Nothing you sell ever comes back. You know what each animal received, when the w
 - [ ] The buyer's test is never previewed as a guaranteed outcome.
 - [ ] Missing evidence is priced or surfaced with a rework path.
 - [ ] A rejected lot stays visible with its quarantine state and the next step.
+- [ ] No raw tool name, engine id or JSON appears on the safety board, passport or gate; herds, lots and outlets are named as the player knows them.
+- [ ] Dose and quantity are bounded by the label and the lot, unit-labelled and defaulted; the scope choice states the head count it affects.
+- [ ] The withdrawal countdown, quarantine and origin state sit beside every choice, and the seeded buyer test is never previewed as a number.
+- [ ] A sale ends in an in-dialog receipt, and a test names it: a lot under withdrawal cannot pass the gate and the refusal links to its treatment.
 
 ## Core dependencies (out of scope)
 

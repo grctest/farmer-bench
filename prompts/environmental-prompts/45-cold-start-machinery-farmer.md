@@ -35,7 +35,7 @@ Go beyond the docs into the codebase. Check whether tools, dispatcher routes, st
 
 - `src/farmbench/engine/machinery.ts#` (`isFreezingSeason`, `coldStartFailureRisk`) — is cold detected and risky?
 - `src/farmbench/engine/machinery.ts#` (`breakdownHazard`, `applyMachineWear`) — do failures and doubled wear actually apply?
-- `src/farmbench/engine/machinery-system.ts#COLD_START_UPSET_PCT` — is the upset magnitude calibrated?
+- `src/farmbench/engine/machinery.ts#COLD_START_UPSET_PCT` — is the upset magnitude calibrated?
 - `src/farmbench/engine/machinery-system.ts#createMachinerySystem` — is the cold-start path wired into the season?
 - `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/tools/input-schema-fallbacks.*` — do freeze and breakdown risks surface with enabling tools?
 

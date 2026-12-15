@@ -42,6 +42,7 @@ You are the one who knows when not to drive. The field is a sponge: too wet and 
 | Repair tile | Drainage panel > Repair | Field | Fixes a blowout at the engine cost |
 | Set tillage system | Tillage planner > System | Field, system | Records the policy; shows residue, erosion and relief notes |
 | Read work windows | Windows strip | - | Spray, harvest and outdoor status for the day |
+| Review a pass | Wait-or-go dialog > Review | Operation, machine, operator, override yes/no | Reads back the gate (open, paused or refused) with its reason, the next dry window, machine and operator availability, and the override's extra wear and fuel; the override is an off-by-default toggle that needs a second confirm, and machine and operator are pickers with their unavailable reasons |
 
 ## Screens and panels
 
@@ -60,6 +61,8 @@ You are the one who knows when not to drive. The field is a sponge: too wet and 
 - **Warnings:** too wet, frozen ground, outlet blocked, blowout not repaired, a pass that would compact a marginal field.
 - **Honest limits:** compaction cost is not a price - the UI shows the yield factor and the actual operation cost separately, and says so.
 - **Never hide:** the override and its consequence, or the reason a pass is paused.
+- **Receipt in the dialog:** after the pass runs or queues, the dialog keeps the result - operation, field, run or paused day, compaction before -> after (or "band unchanged"), fuel and wear lines, and the new window - until dismissed; a paused pass's receipt says "paused until day X" and links to the queued row.
+- **The deal before the commitment:** the dialog puts the window, the operation and the override cost side by side above Confirm; "go anyway" is never pre-selected and its wear and fuel are shown as estimates until the pass settles.
 
 ## Progression and unlocks
 
@@ -90,6 +93,8 @@ You are the one who knows when not to drive. The field is a sponge: too wet and 
 - The moisture diamond has a text equivalent.
 - Reduced motion stops the diamond animation; values are final.
 - 8th-grade copy; "trafficability", "WFPS", "compaction" and "controlled drainage" are explained on first use.
+- At 360 px the Wait-or-go dialog stacks "wait" above "go anyway" with both full-width, no horizontal scroll, and the windows strip lists day by day in text under the band.
+- Axe serious/critical clean on the ground card and the dialog; the moisture diamond's accessible name reads its band word and WFPS ("marginal, 78% water-filled"), matching the visible label.
 
 ## Player mental model and learnability
 
@@ -105,6 +110,8 @@ You are the one who knows when not to drive. The field is a sponge: too wet and 
 - **Rainfall is read as soil moisture** - prevention: the card separates rainfall from the moisture profile; recovery: the 7-day window shows drying.
 - **Tile is assumed to be working after a blowout** - prevention: the blowout badge is on the field card and the drainage chip; recovery: repair action with cost.
 - **Compaction is assumed to have a price** - prevention: the view labels the yield factor as an effect, not a cost; recovery: the ledger shows only real operation costs.
+- **A disabled pass with an invisible reason** - prevention: a gated operation shows the gate word and its reason on the control ("harvest - too wet, 91% WFPS"); recovery: the dialog offers "wait - plan for day X" beside the override.
+- **An override cost read as settled** - prevention: extra wear and fuel are labelled estimates until the pass runs; recovery: the receipt and the machinery card show the settled numbers.
 
 ## Emotional experience and pacing
 
@@ -136,6 +143,11 @@ You are the one who knows when not to drive. The field is a sponge: too wet and 
 - [ ] Drainage install and repair show their cost and the field state they change.
 - [ ] Compaction is shown as an effect on yield, separate from operation cost.
 - [ ] Work windows are shown per operation type, not as one global status.
+- [ ] The pass form uses pickers for machine and operator, and the override is off by default with its extra wear and fuel shown before a second confirm.
+- [ ] A gated pass writes its reason on the control and offers the wait-for-window action.
+- [ ] The dialog keeps a receipt with the run or paused day, compaction change, fuel and wear until dismissed.
+- [ ] At 360 px the Wait-or-go dialog has no horizontal overflow and both choices are full-width 44 px targets.
+- [ ] Axe reports no serious or critical violation on the ground card or the dialog, and the diamond's accessible name matches its visible band.
 
 ## Core dependencies (out of scope)
 

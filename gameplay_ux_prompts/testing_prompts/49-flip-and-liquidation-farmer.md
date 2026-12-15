@@ -40,6 +40,10 @@ You are the trader-farmer at the last bell of the season. Everyone else is closi
 | Inspect the haircut | Ticket line | - | One post with its rate and amount |
 | Open the ledger check | Ticket footer | - | Cash plus receivables reconcile |
 
+- The buy form takes an asset picker (name, current quote, unit) and a whole-number quantity defaulted to 1, bounded by cash at the quote and the market's available lots, with "cost at quote $X · cash after $Y" shown live.
+- The caller price is a currency field prefilled with the quote, stepped in cents, bounded to a sane band around it, and visibly labelled "request - the engine quote settles"; a price far from the quote shows the amber note as it is typed, not after submit.
+- "Liquidate all" is the single irreversible verb: it names the holdings count and the haircut rate in its confirmation, and the confirmation is a checkbox acknowledgement, not a second identical button.
+
 ## Screens and panels
 
 - **Closing window strip:** days left, the current quote with its timestamp, and a "stale quote" badge when it can no longer settle a sale.
@@ -55,6 +59,8 @@ You are the trader-farmer at the last bell of the season. Everyone else is closi
 - **After commitment:** the settled ticket with the authoritative quote and the final NAV; the estimate is replaced, not appended.
 - **Warnings:** a caller price far from the quote is amber with "this will not be used".
 - **Never hide:** a stale quote, a haircut that applied to more than one line, or a receivable that does not reconcile.
+- **Deal visible before commitment:** the flip preview shows "quote $X · margin removes $M · haircut $H once · ending NAV $E (estimate)" and the liquidation confirmation repeats the haircut rate; the estimate is styled distinctly from the settled ticket.
+- **In-dialog receipt:** the settlement ticket replaces the preview in place - authoritative quote, margin, one haircut line, receivables, ending NAV, and the Flipped vs Held difference row at zero or a finding - with "Open held run" and "Ledger check"; it is never a toast.
 
 ## Progression and unlocks
 
@@ -81,6 +87,8 @@ A broker duty can execute the liquidation, but it uses the same quote and the sa
 - Flipped and held columns align by line item, and the difference is written as a number plus a word ("no gap").
 - The ticket is keyboard navigable, and the ledger check can be opened from the difference row.
 - Reduced motion: the ticket settles with no count-up; sound is opt-in.
+- Keyboard path: the buy form, the caller-price field and the liquidation acknowledgement are tab-ordered before the primary button; the ticket is a table navigable by row with the difference row focusable, and Escape closes the confirmation with the holdings untouched.
+- At 360 px Flipped and Held become two stacked tickets with the difference row repeated under each, currency amounts stay on one line (no wrap inside a number), and the stale badge sits beside the quote rather than pushing it off screen.
 
 ## Player mental model and learnability
 
@@ -96,6 +104,8 @@ A broker duty can execute the liquidation, but it uses the same quote and the sa
 - **The haircut is double-counted** - prevention: the haircut line is single and linked to its post; recovery: the ledger check shows one debit.
 - **Trust risk - the flipped column shows a hidden uplift** - prevention: both columns use the same basis and the difference is explicit; recovery: open the held run's ticket.
 - **A stale quote is used silently** - prevention: a stale badge blocks the sale button; recovery: refresh or wait.
+- **The sale button is disabled with no visible reason** - prevention: the footer names the cause ("quote is stale", "quantity exceeds cash") and offers refresh or the maximum affordable quantity; recovery: the entered lot and price survive.
+- **A missing haircut rate reads as zero haircut** - prevention: an unpublished rate reads "haircut: unavailable" and liquidation waits rather than assuming none; recovery: the ticket says why it could not settle.
 
 ## Emotional experience and pacing
 
@@ -126,6 +136,13 @@ A broker duty can execute the liquidation, but it uses the same quote and the sa
 - [ ] Flipped and held NAV are shown on the same basis with no hidden uplift.
 - [ ] The final sale uses the engine quote, and a caller price is labelled a request.
 - [ ] Cash, receivables and the haircut reconcile with no negative NAV leak.
+- [ ] No raw tool name, JSON or lot id appears on the closing ticket; the asset is named and the lot described by quantity and quote.
+- [ ] Quantity is whole-number and bounded by cash and lots, the caller price is a bounded currency field defaulted to the quote, and every amount carries its currency, timestamp and "quote" or "request" label; an unpublished rate reads "unavailable", not 0.
+- [ ] The preview labels the ending NAV as an estimate, and the settled ticket replaces it with the authoritative quote and final NAV.
+- [ ] Liquidation is acknowledged once (checkbox) and the ticket ends in-dialog with the Flipped/Held difference row and a ledger check.
+- [ ] The flip form and liquidation confirmation share one shell; Escape leaves the holdings untouched, and stale/amber states are text plus icon, never colour alone.
+- [ ] At 360 px both tickets stack without breaking a currency figure across lines, and an axe scan of the closing bell drill reports no serious/critical violations.
+- [ ] A test names the behaviour: a same-window flip shows the zero-profit margin, one haircut line, and a Flipped NAV equal to Held.
 
 ## Core dependencies (out of scope)
 

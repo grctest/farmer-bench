@@ -4,114 +4,119 @@
 
 ## Verdict
 
-Partially supported - crew records show certifications, fatigue and injuries, and the engine models heat factors, PPE, strain and incident losses, but the dashboard has no safety desk: no heat band, no PPE coverage, no assignment gate and no incident record.
+Partially supported - the engine computes heat, strain, PPE and certification factors and can record incidents, inspections and exposure reads, but the dashboard has no Safety desk: the crew panel shows only certification strings, fatigue and injury flags, and nothing shows a heat band, PPE coverage, a gate verdict or an incident record.
 
 ## What the prompt asks for
 
-- A safety card with today's heat band and maximum temperature, crew certifications, PPE coverage and open incidents.
-- Heat made visible: above 32 °C the injury factor rises and the card says so rather than hiding it in a rate.
-- Strain shown as a cause: long repetitive work past six hours, PPE clamping the rate, and certification improving it.
-- Assignment gates: an uncertified or unprotected assignment is refused with the missing requirement and the enabling action.
-- Honest incident records: cash, hours and owner-workload loss booked and kept with a cause and a prevention note.
-- Verified flags: forged certification or PPE claims are rejected and the desk shows the verified state.
-- A week summary and an outcome read for a fixed hot week.
-- An empty state and an accessible heat band that is word + icon + number.
+- One safety card: certifications, PPE coverage, open incidents and today's maximum temperature with the heat band.
+- A hot afternoon that visibly raises the injury factor above 32 °C rather than hiding it in a rate.
+- Strain causes: long repetitive work past six hours, PPE clamping the rate, a certified operator being safer.
+- A gate that refuses an uncertified or unprotected assignment, naming the missing requirement and the enabling action.
+- Honest incidents: a real cash, hours and owner-workload loss that stays in the record with a cause and prevention note.
+- Trustworthy flags: forged certification or PPE claims rejected, verified state shown.
+- An outcome read from a fixed hot week.
+- Accessibility: heat bands as word + icon + number, `°C`, money and `h` with tabular figures, a gate dialog that keeps the verdict above the buttons at 360 px, axe-clean.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Safety card with heat band and crew stats | no | no | no | Heat factor is engine-only `safety-system.ts:70-76`; workers view has fatigue/certs but no heat `observe-views.ts:4040-4130` |
-| Certifications and PPE coverage | partial | partial | no | Cert chips `workforce-panel.tsx:82-123`; cert ledger `people-desk.tsx:579-584`; PPE is not projected anywhere `labour-compliance.ts:231-250` |
-| Strain as a cause | no | no | no | `workerStrainExposure` `safety-system.ts:42-67`; `get_worker_exposure` tool `labor.ts:2096-2140`, not referenced in the UI |
-| Assignment gate with missing requirement | no | partial | no | `evaluateWorkSafety` `safety.ts:71-145`; generic refusal codes explained `language.ts:32-38`; no gate dialog |
-| Incident record with cause and loss | partial | partial | no | `recordSafetyIncident` books $50 + payable and a notice `safety.ts:151-230`; notices are skipped by records `records.ts:20-35`; only `injured`/injury detail shown `people-desk.tsx:75`, `crew-plan.ts:490-499` |
-| Forged flag rejection | no | partial | no | Engine verifies certs at the gate `safety.ts:103-145`; no UI state to show verified vs claimed |
-| Week summary and outcome | no | no | no | Recap has no safety row `season-recap.ts:19-40` |
-| Heat warnings on the day plan | no | partial | no | Manual weather card shows the day's high `weather-card.tsx:92-100`; Guided top bar high/low `farm-summary.tsx:83-88`; suggestions' heat is herd/crop `suggestions.ts:225-246` |
+| Safety desk: heat band, certifications, PPE, incidents | no | partial | partial | No safety desk in `DESKS` (`office-dialog.tsx:252-283`); `WorkforcePanel` shows crew count, fatigue, morale, cert strings and injured/ill flags (`workforce-panel.tsx:101-150`); the People desk shows labour penalties and reserve (`people-desk.tsx:899-990`) |
+| Hot afternoon raises the injury factor visibly | no | no | no | `heatInjuryFactor` above `HEAT_STRESS_TEMP_C = 32` (`safety-system.ts:70-76`) is used by the Night roll (`labor-system.ts:841-852`) and `get_worker_exposure` (`labor.ts:2110-2140`); the weather strip shows only `tMax` (`weather-strip.tsx:45`) |
+| Strain, PPE clamp and certified-operator causes | no | no | partial | `ergonomicInjuryRate` past `ERGONOMIC_HOURS_THRESHOLD = 6` and `workerStrainExposure` (`safety-system.ts:21-66`); PPE profiles and `ppeHazardFactor` (`labour-compliance.ts:132-212`); certification discount (`safety.ts:5-22`) |
+| Gate an uncertified or unprotected assignment | no | partial | partial | `evaluateWorkSafety` refuses missing certifications (`safety.ts:71-116`) and activation enforces spray applicator and WPS handling (`registry-work-order-activation.ts:360-400`); `planChore` gates skill and fatigue but not certification, PPE or heat (`task-assignments.ts:869-960`); the worker wizard has no requirement preview (`worker-task-wizard.tsx:64-107`) |
+| Incident books a real loss and stays in the record | no | partial | partial | `recordSafetyIncident` posts $50 to professional fees and files a `SAFETY_INCIDENT` notice (`safety.ts:150-228`); `state.safety` holds only a count (`types.ts:487`); the People desk never lists incidents |
+| Trust the flags | partial | partial | partial | Certifications are engine-held and gates read them (`safety.ts:24-41,71-100`); the UI prints raw cert strings (`workforce-panel.tsx:148-150`) with no verified state or rejection story |
+| Read the outcome of a hot week | no | no | no | `season-recap.ts:365-410` has a heat-dome row; no incident, PPE or safety-spend lines |
+| Buy or issue PPE | partial | partial | no | `buy_ppe` is a curated action (`action-catalog.ts:1506-1512`; `action-fields.ts:1000-1005`) and `buyPPE` exists (`labour-compliance.ts:486-560`); coverage is never shown |
+| Inspections | no | partial | no | `schedule_safety_inspection` and `complete_safety_inspection` (`labor.ts:2149-2275`) are generic specialist forms only |
+| Accessibility: heat band, gate focus | no | partial | no | No heat band exists; `MetricGauge` would give `aria-valuetext` if used (`game-ui.tsx:136-196`) |
 
-Legend: yes = first-class surface for the requirement; partial = data, a generic form or a fragment exists; no = nothing in the dashboard.
+Legend: yes = dedicated player-facing surface; partial = reachable through a generic form, list or record; no = absent.
 
 ## Gaps
 
-- No safety desk exists. The workers view carries certifications, fatigue, injury, illness, shift hours and performance (`observe-views.ts:4040-4130`), but no heat factor, strain rate or PPE coverage, so nothing can render the card.
-- PPE status (`ppeStatus`, `labour-compliance.ts:231-250`) and the heat/strain readout (`workerStrainExposure`, `safety-system.ts:42-67`) are only reachable through the `get_worker_exposure` tool (`labor.ts:2096-2140`), which has no curated action and no readout panel.
-- The day plan has no heat band; the only temperature is the top-bar high (`farm-summary.tsx:83-88`), and the 32 °C threshold (`safety-system.ts:70`) is never named to the player.
-- Work-assignment refusals come back as tool error codes; there is no dialog naming `sprayer certification: Maria has none` and offering the training verb.
-- Incidents are a count, a notice and a ledger line (`safety.ts:184-230`); the notice is dropped from the record stream (`records.ts:20-35`) and no screen lists an incident's cause, cash, hours or owner-workload hit.
-- The `get_worker_exposure` capacity block (owner hours, crew reserve, work window) is invisible, so the player cannot see why a shift is tight.
-- No week summary, no season safety row, and no recap of avoided incidents after a good decision.
+- No Safety desk and no heat band: `DESKS` (`office-dialog.tsx:252-283`) has people and money but no safety surface, and the only temperature is the weather strip's `tMax` (`weather-strip.tsx:45`).
+- Heat exposure is on demand only: `get_worker_exposure` returns `heatFactor`, `ppeFactor`, `strainRate`, incidents and capacity (`labor.ts:2110-2140`), but it is a generic specialist tool, not a projected desk value.
+- PPE coverage is invisible: `ppeStatus` and the stock lines exist in `labour-compliance.ts:95-115,184-252`, yet no `TurnContext` desk carries them; the player can buy PPE (`action-catalog.ts:1506-1512`) without ever seeing coverage move.
+- Incidents are a number, not a record: `state.safety` is `{ incidents: number }` (`types.ts:487`); cause, cash split, hours and prevention live only in the notice text (`safety.ts:216-226`).
+- The gate has no face: certification refusals come back as codes in the generic receipt, and the worker picker does not group or explain (`worker-task-wizard.tsx:64-165`).
+- No strain or heat preview before an assignment: the wizard shows skill and wage only (`worker-task-wizard.tsx:120-140`).
+- No week summary: inspection, PPE spend and incident cost are scattered across the ledger.
+- The fixed hot week cannot be read: the heat dome row is about weather, not whether the safety system bit.
 
 ## Proposed UX
 
-Primary flow on a **Safety card** in the People desk (and a heat strip on the day plan):
-
-1. **Safety card header** - `Today 34 °C · heat band: HIGH` with an icon and the note `Above 32 °C the injury factor rises`. Beside it: `Crew 5 · 3 certified`, `PPE 80%`, `Open incidents 1`.
-2. **Crew roster** - one row per worker: name, certification chips (`sprayer_applicator`, `wps_handler`, `cdl`), PPE chips (`mask`, `gloves`) or `no mask issued`, hours this week, and a fatigue meter with a word band. A red fatigue row carries `shorten the shift`.
-3. **Heat band on the day plan** - a horizontal band across the afternoon hours with the peak marked and the source day labeled, so it cannot be mistaken for a forecast of the whole week.
-4. **Assignment gate dialog** - when assigning a worker to an order: `Allowed`, `Refused: sprayer certification - Maria has none`, or `Allowed with a condition: 9 h shift, strain elevated`. The dialog names the exact requirement and offers `Train her (2 days, $450)` or `Pick another crew member`.
-5. **Shorten shift** - a slider or stepper on the day plan showing hours traded against work done and strain, both as estimates.
-6. **Incident record** - `Heat exhaustion · Maria · day 84`, `Loss $50 cash + 3 crew-days + owner fatigue +1`, a prevention note, and the rotation suggestion. Incidents stay in the list.
-7. **Week summary** - incidents, cash spent on safety, hours lost, owner-workload line, and `no incidents` when the week is clean.
-8. **Empty state**: "No incidents this week. Keep the heat band and the certifications in view."
-
-Progressive disclosure: heat band and one certification gate first; incident record next; PPE purchasing, shift shortening and certification courses later. The injury-factor numbers are withheld until the first hot incident, then shown with a plain explanation.
+- **Safety desk** as a People-office tab beside Crew and Payroll, headed by one card: `Today 34 °C - heat band: high (icon + word)`, `3 of 5 certified`, `PPE 80%`, `Open incidents 1`, `Inspection due in 12 days`.
+- **Heat band on the day plan:** a horizontal band across the afternoon hours with the peak marked and the note "above 32 °C the injury factor rises - today ×1.16 (est.)". The band is words + icon + number, never colour alone.
+- **Crew roster:** one row per worker with role, certification chips that read as requirements (`sprayer: none`), PPE chips (`mask: issued`, `gloves: none`), hours this week, and a fatigue meter with its number and a red state word.
+- **Assignment gate dialog** (from a work order): worker picker grouped available / fatigued / off-shift / uncertified with the reason under each; an hours stepper bounded to the shift; a verdict area above the buttons - Allowed, Refused or Allowed with condition - the missing requirement ("sprayer certification: Maria has none"), the enabling verb (Train or Issue PPE), the heat band at the time, the strain estimate for the hours and the PPE effect, both tagged `est.`.
+- **In-dialog receipt:** assigned or refused, the worker, the requirement, the condition and the heat band; kept until dismissed and mirrored in the journal.
+- **Gear panel:** PPE stock lines with coverage bars and the cost on each buy control; a purchase preview with before -> after coverage.
+- **Training panel:** course, cost and days per worker; on completion the roster chip flips to certified.
+- **Incident record:** date, worker, cause (heat, strain, equipment), cash, crew-days, owner workload and the prevention note, each incident one line; empty state "No incidents this week. Keep the heat band and the certifications in view."
+- **Week summary:** incidents, cash spent on safety, hours lost and the owner-workload line, with a clean-week stamp.
+- **Primary flow:** Safety desk -> read the band and roster -> pick an order -> gate dialog -> verdict -> fix the cause (train, issue, shorten) -> confirm -> receipt -> week summary.
 
 ## Data and server needs
 
-- A safety desk view: today's max temperature and heat band from the weather engine, `heatInjuryFactor` (or its band, not the raw multiplier) `safety-system.ts:70-76`, and the 32 °C threshold note.
-- PPE coverage from `ppeStatus` (`labour-compliance.ts:231-250`) with allocated/quantity lines and eligible workers.
-- Per-worker strain readout from `workerStrainExposure` (`safety-system.ts:42-67`) plus shift hours, fatigue, certifications and injury.
-- The gate verdict from `evaluateWorkSafety` (`safety.ts:71-145`) surfaced on assignment, with the missing requirement and enabling tool.
-- Incident records typed from the `SAFETY_INCIDENT` notices (`safety.ts:220-227`) with cash, payable, hours and owner-workload components; the week summary aggregates them.
-- Owner workload and crew reserve from the existing capacity block (`labor.ts:2125-2135`).
-- Season recap counters: incidents, cash spent on safety, crew-days lost.
+- Add a `safety` desk slice to `DeskViews`: today's `tMaxC`, heat band word and `heatInjuryFactor`; per-worker `heatFactor`, `ppeFactor` and `strainRate` from `workerStrainExposure` (`safety-system.ts:42-66`); PPE coverage and stock (`labour-compliance.ts:95-115,184-252`); incidents; inspection due day and item id.
+- Publish the certification gate map: task -> required certification and human label (`safety.ts:103-116`), so the picker can say what is missing before submit.
+- Promote incident details from the notice into state or a typed notice view: cause, worker, cash cents, hours, owner workload and prevention (`safety.ts:150-228` currently only bumps a count).
+- Expose the inspection schedule item through the labour desk (`schedule_safety_inspection`, `labor.ts:2149-2230`) and show its cost up front.
+- Return the gate verdict, the missing requirement and the enabling tool in the assignment result, not just a code (`registry-work-order-activation.ts:360-400`; `safety.ts:71-100`).
+- Add PPE purchase to the safety panel with before/after coverage from `buyPPE` (`labour-compliance.ts:486-560`).
+- Feed the week summary and recap from incidents, PPE postings and inspection costs.
+- Keep hazard flags state-derived: no caller boolean may set heat, PPE or certification.
 
 ## Accessibility
 
-- Heat bands use word + icon + number; colour is never the only signal.
-- Temperatures in °C, money in currency, hours in `h`, all with tabular figures.
-- Keyboard path: Safety desk -> crew roster -> work order -> gate dialog -> confirm -> incident record.
-- Reduced motion: the heat band is static and incident lines appear settled.
-- Plain copy for strain, certification and PPE, each explained on first use.
-- The fatigue meter has a numeric value and a word band, not just a bar.
+- Heat bands use word + icon + number; colour is never the only signal, and the peak temperature is in the band's accessible name.
+- Temperatures in `°C`, money in currency, hours in `h`, all with tabular figures.
+- The fatigue meter carries its number and state word, not just a colour; the worker picker's group labels are real headings.
+- Keyboard path: Safety desk -> roster -> work order -> gate dialog -> confirm -> incident record, with focus returning to the roster row.
+- Reduced motion: the heat band is static and incident lines appear settled; no value depends on animation.
+- At 360 px the gate dialog keeps the verdict, the missing requirement and the enabling verb above the buttons with no horizontal overflow; buttons are 44 px.
+- Axe reports no serious or critical violations with the gate dialog open.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** heat can make people sick, and some jobs need training and gear.
-- **Likely misconception:** "Safety gear makes a hot day safe" or "an incident is random bad luck." The card shows PPE clamping the rate but not zeroing it, and every incident carries a cause and a prevention note.
-- **First success:** refusing an uncertified assignment and finding the right person instead.
-- **Teaching order:** heat band -> strain -> PPE -> certification -> the gate -> the incident record.
-- **Safe practice:** practice mode with a guaranteed hot week, where incidents are shown but no cash is lost.
+- **Likely misconception:** "safety gear makes a hot day safe", or "an incident is random bad luck" - the card shows PPE clamping the rate without zeroing it, and every incident carries a cause and a prevention note.
+- **First success:** refusing an uncertified assignment and finding the right person or the training path instead.
+- **Teaching order:** heat band -> strain -> PPE -> certification -> the gate -> the incident record, with the injury-factor numbers withheld until the first hot incident and then shown plainly.
+- **Safe practice:** practice mode with a guaranteed hot week where incidents are shown but no cash is lost, so the gate can be tried without ruin.
 
 ## Usability risks
 
-- **The heat band is read as a temperature forecast** - prevention: label it a band with the peak and the source day; recovery: the day's actual high beside it.
+- **The heat band is read as a temperature forecast** - prevention: label it a band with the peak marked and the source day; recovery: the day's actual high.
 - **PPE is assumed to remove the risk** - prevention: "reduces the rate" wording and a nonzero floor shown; recovery: the incident record's cause.
-- **A refused assignment looks like a bug** - prevention: the gate names the missing requirement and the enabling verb; recovery: the training or issue action.
+- **A refused assignment looks like a bug** - prevention: the gate names the missing requirement and the enabling verb; recovery: the training or issue action from the same dialog.
 - **An incident's cost is under-read** - prevention: cash, hours and owner workload on one line; recovery: the week summary.
-- **Trust risk: a forged certification or PPE claim is taken at face value** - prevention: the desk shows the verified state from the engine gate; recovery: the refusal names what is missing.
+- **PPE purchase is a hidden cost** - prevention: the cost sits on the gear control and in the deal line; recovery: the week summary's safety spend.
+- **The fatigue meter looks decorative** - prevention: it carries hours and a red state with a word; recovery: the shorten-shift suggestion.
+- **Trust risk: a cert chip is read as a licence to operate anything** - prevention: chips name the specific certification and the gate names the specific requirement; recovery: the gate verdict.
 
 ## Emotional experience and pacing
 
 - **Before:** responsible attention - the crew is the point.
 - **During:** a careful trade-off between getting work done and keeping people safe, with a jolt when the heat band climbs.
 - **After:** relief when the week passes clean, and a fair, heavy moment when an incident posts.
-- **Peak and ending:** the peak is a near-miss refused at the gate; the ending is the week summary. Remove the feeling of a nagging rulebook - safety choices should feel like competence, not paperwork.
+- **Peak and ending:** the peak is a near-miss refused at the gate; the ending is the week summary. Remove the feeling of a nagging rulebook: safety choices should feel like competence, not paperwork.
 
 ## Juice and feedback moments
 
 - **Heat band rises into high** (level 1): the band extends with a text label and the peak marker moves; reduced motion: static; sound: none.
-- **Incident posts** (level 2): the record line appears with its cause and loss and the roster marks the worker; reduced motion: all at once; sound: one low tone, opt-in.
-- **Clean week** (level 3): the week summary stamps `no incidents` and the crew morale line ticks up; reduced motion: static stamp; sound: none. Milestone only.
-- **Certification earned** (level 2): the roster chip flips to certified; reduced motion: static; sound: none.
+- **Incident posts** (level 2): the record line appears with its cause and loss and the roster marks the affected worker; reduced motion: all at once; sound: one low tone, opt-in.
+- **Clean week** (level 3, milestone): the week summary stamps "no incidents" and the crew morale line ticks up; reduced motion: static stamp; sound: none.
+- **Certification earned** (level 2): the roster chip flips to certified with its course name; reduced motion: static; sound: none.
 
 ## Open questions
 
-- Do students understand risk factors better as words (`high`) or as a percent?
+- Do students understand risk factors better as words (high) or as a percent?
 - Should PPE be a real budget trade-off or a one-click baseline?
-- How heavy should an incident feel before it stops being teachable and starts being punishing?
-- Is the owner-workload hit legible as a cost?
+- How heavy should an incident feel before it stops teaching and starts punishing?
+- Is the owner-workload hit legible as a cost once it exists in state?
 
 ## Acceptance criteria
 
@@ -123,25 +128,16 @@ Progressive disclosure: heat band and one certification gate first; incident rec
 - [ ] An uncertified or unprotected assignment is refused with the missing requirement and the enabling action.
 - [ ] An incident books a real cash, hours and workload loss and stays in the record with its cause.
 - [ ] Forged certification or PPE flags are rejected and the verified state is shown.
+- [ ] No raw worker, order or course id appears; workers are grouped pickers with their certification and PPE state.
+- [ ] The heat band, strain estimate and PPE effect are labelled estimates and shown before the assignment commits.
+- [ ] The gate ends in an in-dialog verdict receipt with the missing requirement and the enabling action, kept in the journal.
+- [ ] An incident line carries cash, hours and owner workload together and stays in the record.
+- [ ] A test names the uncertified sprayer refusal and asserts the training verb renders.
 
 ## Core dependencies (out of scope)
 
-- Injury factors, strain hazard and incident rates are engine computation (`safety-system.ts`, `labor-system.ts`); the UI displays them and never recomputes them.
-- Whether the work-safety gate refuses assignments and whether an incident books a real loss are engine behavior (`safety.ts`); the UI reports the verdict and the settled loss.
+- Injury factors, strain hazard and incident rates are engine computation (`safety-system.ts`, `safety.ts`); the UI displays them and never recomputes them.
+- Whether the work-safety gate refuses assignments and whether an incident books a real loss are engine behavior; the UI reports the verdict and the settled loss.
 - Live daily temperature comes from the weather engine; the UI shows the day's value and band.
-- Certification rules, PPE requirements and authority limits are engine and compliance systems (`certifications.ts`, `labour-compliance.ts`); the UI shows what they enforce.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
-- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - No safety desk exists. The workers view carries certifications, fatigue, injury, illness, shift hours and performance (`observe-views.ts:4040-4130`), but no heat factor, strain rate or PPE coverage, so nothing can render the card.
-  - PPE status (`ppeStatus`, `labour-compliance.ts:231-250`) and the heat/strain readout (`workerStrainExposure`, `safety-system.ts:42-67`) are only reachable through the `get_worker_exposure` tool (`labor.ts:2096-2140`), which has no curated action and no readout panel.
-  - The day plan has no heat band; the only temperature is the top-bar high (`farm-summary.tsx:83-88`), and the 32 °C threshold (`safety-system.ts:70`) is never named to the player.
-  - Work-assignment refusals come back as tool error codes; there is no dialog naming `sprayer certification: Maria has none` and offering the training verb.
-  - Incidents are a count, a notice and a ledger line (`safety.ts:184-230`); the notice is dropped from the record stream (`records.ts:20-35`) and no screen lists an incident's cause, cash, hours or owner-workload hit.
-  - The `get_worker_exposure` capacity block (owner hours, crew reserve, work window) is invisible, so the player cannot see why a shift is tight.
-  - No week summary, no season safety row, and no recap of avoided incidents after a good decision.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.
+- Certification rules, PPE requirements and authority limits are engine and compliance systems; the UI shows what they enforce.
+- Owner-workload consequences of an incident need engine state support before the UI can show them.

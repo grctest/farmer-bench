@@ -40,6 +40,8 @@ You are the night watch. The yard lights come on, the alarm wakes you, and the p
 | Investigate an alarm | Alarm inbox > Investigate | Alarm | A paid response that resolves the alarm once |
 | Review losses | Security desk > Theft log | Season | Each theft with its severity, deterrence and posted loss |
 | Compare seasons | Season desk > Security comparison | Season | Protected and unprotected outcomes with costs |
+| Pick a control | Control palette | Site, control | One card per control with coverage, cost, power need and condition; an owned or invalid control is disabled with its reason |
+| Set the patrol site | Patrol card | Site | A site picker showing each site's patrol age and cost, defaulting to the oldest patrol |
 
 ## Screens and panels
 
@@ -59,6 +61,8 @@ You are the night watch. The yard lights come on, the alarm wakes you, and the p
 - **After commitment:** cash posts, the control appears on the site, the patrol clock resets, the alarm resolves, and the journal records it.
 - **Warnings:** coverage gap, open alarm, patrol about to lapse, power outage, and a theft that occurred at an unprotected site.
 - **Never hide:** that deterrence lowers risk rather than guaranteeing safety, the response cost of an alarm, or the loss that was actually posted.
+- **In-dialog receipt:** an install, patrol or alarm response keeps its receipt in the dialog - seal, site, control or alarm, cost, the coverage or deterrence change and the clock reset - until the player dismisses it.
+- **Deal before commitment:** the review repeats cost, coverage gained, power need, response cost and the deterrence change on one screen, marked estimate or engine value, and Back keeps the site and control.
 
 ## Progression and unlocks
 
@@ -88,6 +92,8 @@ You are the night watch. The yard lights come on, the alarm wakes you, and the p
 - The deterrence breakdown is a table with a text summary; no chart is required to understand it.
 - Reduced motion removes the alarm pulse; the alarm remains in text. Sound is opt-in.
 - 8th-grade copy; "deterrence", "coverage" and "GPS tracker" are explained on first use.
+- At 360 px the security overview rows stack with no horizontal overflow, and control cards, alarm rows and the patrol button keep 44 px targets.
+- Axe reports no serious or critical violations on the security desk and alarm inbox; the deterrence band's accessible name states the band word and each factor row its value.
 
 ## Player mental model and learnability
 
@@ -103,6 +109,8 @@ You are the night watch. The yard lights come on, the alarm wakes you, and the p
 - **An alarm is left unanswered** - prevention: the inbox is in the daily view with severity and waiting time; recovery: the response action is one click.
 - **The patrol clock is forgotten** - prevention: days remaining and a warning at the end of the week; recovery: a one-click patrol.
 - **The deterrence number is read as a guarantee** - prevention: label it a factor that lowers risk, not a shield; recovery: the theft log shows losses at high deterrence.
+- **A control is disabled with no visible reason** - prevention: an owned control says "installed" and an unpowered site says "no power" on the card; recovery: the power panel link shows the fix.
+- **A missing deterrence factor reads as zero** - prevention: an unpublished factor shows "not published", never 0%; recovery: the deterrence breakdown lists what is actually measured.
 
 ## Emotional experience and pacing
 
@@ -136,6 +144,11 @@ You are the night watch. The yard lights come on, the alarm wakes you, and the p
 - [ ] A theft posts once with its severity, deterrence and loss.
 - [ ] The season comparison separates control cost, response cost and avoided loss.
 - [ ] Any value the engine does not publish - a future theft chance, a hidden thief - shows an honest unavailable state.
+- [ ] No raw tool name, JSON or control id appears on the security desk; sites and controls are labelled choices.
+- [ ] Each control card shows coverage, cost, power need and condition, and a disabled control carries its reason.
+- [ ] The deterrence breakdown lists each factor separately, and an unpublished factor reads "not published", never 0.
+- [ ] The review shows cost, coverage, power, response cost and deterrence change before commitment, and ends in an in-dialog receipt.
+- [ ] At 360 px the desk has no horizontal overflow and 44 px targets, axe is serious/critical clean, and Escape closes with focus returned to the site row.
 
 ## Core dependencies (out of scope)
 

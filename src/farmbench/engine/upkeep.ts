@@ -1,11 +1,7 @@
 /**
- * Upkeep ledger and overhead reserve.
- *
- * Real farms lose 15-30% of available hours to work that is not field work, so
- * the reserve is deducted from worker capacity before anything is scheduled.
- * Deferring buys field hours today and books deferred-upkeep debt that later
- * lifts breakdown, escape and inspection-failure rates, plus an asset
- * valuation haircut.
+ * Upkeep ledger and overhead reserve: non-field work is reserved before
+ * scheduling, and deferral books debt that later lifts failure rates and
+ * haircuts asset value.
  */
 import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
@@ -176,12 +172,9 @@ export interface ChoreUpkeepInput {
 }
 
 /**
- * Records a completed facility/fence/chore upkeep item on the upkeep ledger.
- * Purpose: parts, mowing, fence and culvert chores stop accruing deferred-upkeep
- * debt instead of being ticket-only. A named existing item is completed; a
- * bounded `done` row is created when the chore opens new work.
- * Owner: engine/upkeep.ts. Sync: uses `completeUpkeepItem` for existing rows and
- * posts no cash, since the chore's wages are already accrued by assign_task.
+ * Records a completed facility/fence/chore upkeep item: a named item is
+ * completed, a bounded `done` row is created for new work, and no cash posts
+ * because assign_task already accrued the wages.
  */
 export function recordChoreUpkeep(
   state: FarmState,
@@ -351,12 +344,9 @@ function assertInteger(value: number, name: string): void {
 export const UPKEEP_ACCRUAL_CENTS_PER_POINT_WEEK = 100;
 
 /**
- * Time-weighted deferred debt for the finance upkeep accrual.
- *
- * Each deferred item accrues via `deferredDebtPoints` against the days since
- * it was deferred, so an item deferred for weeks costs more than one deferred
- * yesterday. Done items and items still inside their due window never accrue.
- * Pure; the finance night hook posts the incremental observer leg.
+ * Time-weighted deferred debt: each deferred item accrues by days deferred, so
+ * weeks-old deferral costs more than yesterday's. Done and in-window items never
+ * accrue. Pure; the finance night hook posts the increment.
  */
 export function upkeepTimeWeightedDebtPoints(
   items: readonly UpkeepItem[],
@@ -376,14 +366,8 @@ export function upkeepTimeWeightedDebtPoints(
 }
 
 /**
- * Posts the incremental time-weighted upkeep accrual (realism-only observer).
- *
- * The base finance accrual books the flat per-point weekly rate; this leg
- * books only the *incremental* time-weighted top-up
- * (`timeWeighted - base`, prorated daily) so the two postings never
- * double-count. Returns the state unchanged when nothing is deferred, when
- * the ledger carries no upkeep items, or when the increment rounds to zero —
- * the standard-ruleset and no-op paths are untouched.
+ * Posts only the incremental time-weighted upkeep top-up over the flat base rate,
+ * so the two postings never double-count; no-ops leave the state unchanged.
  */
 export function postUpkeepTimeWeightedAccrual(
   state: FarmState,

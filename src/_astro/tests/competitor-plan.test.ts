@@ -1,8 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  BASIS_ATTRIBUTION_NOTE,
   basisPanel,
+  brokerCapacityStatus,
   capacityDrawers,
   competitorRows,
+  ownerCapacityAttribution,
   relativeNav,
   UNOFFICIAL_NAV_NOTE,
 } from '../src/game/competitor-plan.ts';
@@ -192,5 +195,43 @@ describe('basis panel', () => {
       },
       { id: 'BQ-2', buyer: 'Co-op' },
     ]);
+  });
+
+  test('never credits one neighbour with a basis move', () => {
+    expect(BASIS_ATTRIBUTION_NOTE).toContain('Attribution not reported');
+    expect(BASIS_ATTRIBUTION_NOTE).toContain('aggregate');
+  });
+});
+
+describe('capacity attribution', () => {
+  test('flags owner shares declared above the pooled booked total', () => {
+    const attribution = ownerCapacityAttribution(
+      [
+        { bookedUnits: 1750 },
+        { bookedUnits: 1000 },
+        { bookedUnits: 2750 },
+        { bookedUnits: 500 },
+      ],
+      5000,
+    );
+    expect(attribution.declaredUnits).toBe(6000);
+    expect(attribution.pooledUnits).toBe(5000);
+    expect(attribution.oversubscribed).toBe(true);
+    expect(attribution.note).toContain('fully claimed');
+  });
+
+  test('labels owner shares as declared percentages when the pool covers them', () => {
+    const attribution = ownerCapacityAttribution([{ bookedUnits: 1000 }], 5000);
+    expect(attribution.oversubscribed).toBe(false);
+    expect(attribution.note).toContain('not booked units');
+  });
+
+  test('reports broker capacity as not modelled without broker records', () => {
+    expect(brokerCapacityStatus([]).modelled).toBe(false);
+    expect(brokerCapacityStatus([]).label).toContain('not modelled');
+    const drawers = capacityDrawers([
+      { kind: 'broker', id: 'BRK-1', fields: { availableUnits: 12 } },
+    ]);
+    expect(brokerCapacityStatus(drawers).modelled).toBe(true);
   });
 });

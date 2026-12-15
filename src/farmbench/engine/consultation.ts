@@ -291,6 +291,21 @@ export function consultationsFor(
   return state.extendedSystems?.consultations?.requests ?? [];
 }
 
+/**
+ * Requests booked in one farm year, the basis of the shared annual budget.
+ * Purpose: the global consultation cap resets each year while records are
+ * retained across years, so booking and readouts must count one window.
+ * Owner: consultation domain. Sync: requestConsultation and the status readout.
+ */
+export function consultationsForYear(
+  state: FarmState,
+  yearIndex: number,
+): readonly ConsultationRecord[] {
+  return consultationsFor(state).filter(
+    (request) => request.requestedYearIndex === yearIndex,
+  );
+}
+
 /** Replaces the consultation seam while keeping all other extended seams. */
 function withConsultations(
   state: FarmState,
@@ -300,6 +315,50 @@ function withConsultations(
     ...state,
     extendedSystems: { ...state.extendedSystems, consultations: { requests } },
   };
+}
+
+/**
+ * Frees retention slots by retiring the least useful resolved requests: never an
+ * unresolved one, preferring stale and consumed advice, keeping second-opinion
+ * targets and delivered artifacts last.
+ */
+function pruneResolvedForRetention(
+  requests: readonly ConsultationRecord[],
+  clock: SimClock,
+): readonly ConsultationRecord[] {
+  const overflow = requests.length - MAX_CONSULTATIONS + 1;
+  if (overflow <= 0) return requests;
+  const priority = (record: ConsultationRecord): number => {
+    let score = consultationIsFresh(record, clock) ? 2 : 0;
+    if (
+      record.deliverable !== undefined ||
+      (record.taxDeliverables?.length ?? 0) > 0
+    ) {
+      score += 1;
+    }
+    if (
+      record.suggestion === 'seek_second_opinion' &&
+      record.secondOpinion === undefined
+    ) {
+      score += 2;
+    }
+    return score;
+  };
+  const candidates = requests
+    .filter((record) => record.suggestion !== undefined)
+    .sort((left, right) => {
+      const byPriority = priority(left) - priority(right);
+      if (byPriority !== 0) return byPriority;
+      const leftDay = left.requestedYearIndex * 365 + left.requestedDay;
+      const rightDay = right.requestedYearIndex * 365 + right.requestedDay;
+      if (leftDay !== rightDay) return leftDay - rightDay;
+      return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+    });
+  if (candidates.length < overflow) return requests;
+  const retired = new Set(
+    candidates.slice(0, overflow).map((record) => record.id),
+  );
+  return requests.filter((record) => !retired.has(record.id));
 }
 
 /** Books a paid consult; the reply arrives after the specialist's lag. */
@@ -385,15 +444,17 @@ export function requestConsultation(
       data: { id: duplicate.id, specialistId, topic },
     };
   }
-  if (requests.length >= MAX_CONSULTATIONS) {
+  // The shared cap is an annual budget: records retained from earlier years
+  // must not consume this year's allowance.
+  const yearRequests = requests.filter(
+    (item) => item.requestedYearIndex === clock.yearIndex,
+  );
+  if (yearRequests.length >= MAX_CONSULTATIONS) {
     return { ok: false, state, code: 'RECORD_CAP_EXCEEDED' };
   }
   if (
-    requests.filter(
-      (item) =>
-        item.specialistId === specialistId &&
-        item.requestedYearIndex === clock.yearIndex,
-    ).length >= MAX_CONSULTS_PER_SPECIALIST
+    yearRequests.filter((item) => item.specialistId === specialistId).length >=
+    MAX_CONSULTS_PER_SPECIALIST
   ) {
     return { ok: false, state, code: 'RECORD_CAP_EXCEEDED' };
   }
@@ -433,8 +494,16 @@ export function requestConsultation(
   // accuracy * briefQuality, so a longer brief never exceeds published accuracy.
   const briefQuality = Math.min(1, Math.max(0.5, 0.6 + trimmed.length / 200));
   const expiry = addInfoDays(arrival, STALE_ADVICE_DAYS);
+  const retained = pruneResolvedForRetention(requests, clock);
+  if (retained.length >= MAX_CONSULTATIONS) {
+    return { ok: false, state, code: 'RECORD_CAP_EXCEEDED' };
+  }
+  const idPrefix = `CONSULT-${clock.yearIndex}-${clock.day}-`;
+  const usedIds = new Set(retained.map((item) => item.id));
+  let idSuffix = retained.length;
+  while (usedIds.has(`${idPrefix}${idSuffix}`)) idSuffix += 1;
   const record: ConsultationRecord = {
-    id: `CONSULT-${clock.yearIndex}-${clock.day}-${requests.length}`,
+    id: `${idPrefix}${idSuffix}`,
     specialistId,
     topic: topic as ConsultTopic,
     brief: trimmed.slice(0, 500),
@@ -445,7 +514,7 @@ export function requestConsultation(
     arrivalDay: arrival.day,
     briefQuality,
     conflictOfInterest: specialist.conflict,
-    requestKey,
+    ...(requestKey === undefined ? {} : { requestKey }),
     expiresYearIndex: expiry.yearIndex,
     expiresDay: expiry.day,
   };
@@ -467,7 +536,7 @@ export function requestConsultation(
     ],
   );
   let booked: FarmState = {
-    ...withConsultations(state, [...requests, record]),
+    ...withConsultations(state, [...retained, record]),
     ledger,
     finance: {
       ...state.finance,
@@ -515,14 +584,9 @@ export function requestConsultation(
 }
 
 /**
- * Resolves due replies on the `consult.reliability` stream. Accuracy, bias and
- * brief quality govern confidence and the choice of `seek_second_opinion`; they
- * are advisory and are never checked against hidden herd truth. The suggestion
- * is bounded and derived from the brief and the published reliability model, so
- * a paid reply cannot publish ground truth. Persisted vet standing scales the
- * confidence of vet replies and moves on settlement. Accountant finance replies
- * additionally derive a quality-graded projection from recorded basis, ledger
- * and inventory, writing a verified lender document key when quality suffices.
+ * Resolves due replies on the `consult.reliability` stream: confidence and
+ * second-opinion choice are advisory, never checked against hidden herd truth,
+ * and a paid reply cannot publish ground truth. Vet standing scales confidence.
  */
 export function advanceConsultationNight(
   state: FarmState,
@@ -766,12 +830,9 @@ const RATION_FEED_PRODUCT_IDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Applies one resolved nutritionist nutrition reply to a real herd ration.
- * Purpose: connects the paid advice to feed inventory, mineral and ration state
- * so the fee buys an executable decision instead of a stored string. Owner:
- * consultation domain. Sync: components, ration id and feed cost are derived
- * from the persisted reply and backed lots, never from tool arguments; a
- * copper-bearing component is gated by `assessCopperRisk` before any write.
+ * Applies one resolved nutritionist reply to a real herd ration: components, ration
+ * id and feed cost come from the persisted reply and backed lots, never tool
+ * arguments, and copper is gated before any write.
  */
 export function applyNutritionistAdvice(
   state: FarmState,
@@ -996,13 +1057,26 @@ export function applyNutritionistAdvice(
 }
 
 /**
- * Resolves a consult's second opinion, reconciling two persisted paid replies
- * when a second reply id is supplied and using the legacy extension source
- * otherwise. Purpose: gives a conflict-verification hold a bounded,
- * state-derived recovery instead of a permanent spray or ration lockout.
- * Owner: consultation domain. Sync: confidence and clearance come only from
- * persisted replies, the published source table and the seeded stream, never
- * from caller arguments.
+ * Topic each specialist's second opinion can review.
+ * Purpose: keeps `resolve_second_opinion` a working recovery path for every
+ * specialist that can emit `seek_second_opinion`, not only crop and nutrition.
+ * Owner: consultation domain. Sync: mirrors SPECIALIST_TOPICS.
+ */
+const SECOND_OPINION_TOPICS: Readonly<
+  Partial<Record<SpecialistId, ConsultTopic>>
+> = {
+  vet: 'health',
+  agronomist: 'crop',
+  nutritionist: 'nutrition',
+  accountant: 'finance',
+  lawyer: 'contract',
+  union_rep: 'labour',
+};
+
+/**
+ * Resolves a consult's second opinion from persisted paid replies, giving a
+ * conflict-verification hold a bounded recovery instead of a permanent lockout.
+ * Confidence and clearance never come from caller arguments.
  */
 export function resolveSecondOpinion(
   state: FarmState,
@@ -1017,10 +1091,7 @@ export function resolveSecondOpinion(
     return { ok: false, state, code: 'NOT_FOUND', data: { id } };
   }
   if (
-    !(
-      (target.specialistId === 'agronomist' && target.topic === 'crop') ||
-      (target.specialistId === 'nutritionist' && target.topic === 'nutrition')
-    ) ||
+    SECOND_OPINION_TOPICS[target.specialistId] !== target.topic ||
     target.suggestion === undefined ||
     target.secondOpinion !== undefined
   ) {
@@ -1324,10 +1395,14 @@ export interface ConsultationAlert {
   readonly briefQuality: number;
   readonly conflictOfInterest: boolean;
   readonly costCents: number;
+  /** Requests booked in the current year against the shared annual budget. */
   readonly used: number;
   readonly max: number;
+  /** Current-year requests from this specialist. */
   readonly perSpecialist: number;
   readonly maxPerSpecialist: number;
+  /** All retained requests, published separately from the annual budget. */
+  readonly lifetimeUsed: number;
   readonly suggestion?: string | undefined;
   readonly confidence?: number | undefined;
   /** First stale day for a resolved reply, when the engine stamps one. */
@@ -1349,8 +1424,11 @@ export function consultationAlerts(
 ): readonly ConsultationAlert[] {
   const now = state.clock.yearIndex * 365 + state.clock.day;
   const requests = consultationsFor(state);
+  const yearRequests = requests.filter(
+    (request) => request.requestedYearIndex === state.clock.yearIndex,
+  );
   const perSpecialist = (id: string): number =>
-    requests.filter((request) => request.specialistId === id).length;
+    yearRequests.filter((request) => request.specialistId === id).length;
   const shared = (request: ConsultationRecord) => ({
     specialistId: request.specialistId,
     specialistLabel: SPECIALISTS[request.specialistId].label,
@@ -1360,10 +1438,11 @@ export function consultationAlerts(
     briefQuality: request.briefQuality,
     conflictOfInterest: request.conflictOfInterest,
     costCents: request.costCents,
-    used: requests.length,
+    used: yearRequests.length,
     max: MAX_CONSULTATIONS,
     perSpecialist: perSpecialist(request.specialistId),
     maxPerSpecialist: MAX_CONSULTS_PER_SPECIALIST,
+    lifetimeUsed: requests.length,
     deadlineDay: request.arrivalDay,
     ...(request.expiresDay === undefined
       ? {}
@@ -1444,8 +1523,8 @@ export function consultationAlerts(
 /**
  * Cancels one unreplied consult by id.
  * Purpose: gives a booked-but-unused engagement a recovery path before arrival.
- * Owner: consultation domain. Sync: every cancel posts a balanced fee outcome
- * (refund or cash-neutral forfeiture) and reverses standing in one pass.
+ * Owner: consultation domain. Sync: a cancel before the reply arrives refunds
+ * the fee for every specialist; once the reply is due the work is forfeited.
  */
 export function cancelConsultation(
   state: FarmState,
@@ -1459,10 +1538,10 @@ export function cancelConsultation(
   if (target.suggestion !== undefined) {
     return { ok: false, state, code: 'PRECONDITION_FAILED', data: { id } };
   }
-  const refundable =
-    (target.specialistId === 'accountant' ||
-      target.specialistId === 'union_rep') &&
-    target.costCents > 0;
+  const now = state.clock.yearIndex * 365 + state.clock.day;
+  const arrived =
+    now >= target.arrivalYearIndex * 365 + target.arrivalDay;
+  const refundable = !arrived && target.costCents > 0;
   const feeCents = target.costCents;
   const label = SPECIALISTS[target.specialistId].label;
   const ledger =

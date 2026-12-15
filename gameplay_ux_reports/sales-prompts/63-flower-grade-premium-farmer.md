@@ -4,152 +4,142 @@
 
 ## Verdict
 
-**Partially supported.** The engine already stamps a persisted florist grade on every flower lot, prices it through the same haircut table as grain, blends a buyer-standing multiplier into the quote, and has a per-buyer comparison helper; but the dashboard shows the grade as one plain string, never shows the ladder or the flower dimensions behind it, never renders the buyer comparison in the market desk, and has no standing history, suspension block or cull-buyer routing.
+**Partially supported** - the Florist bench already shows the grade mix, the cull-to-A ladder, per-lot stem length, bloom, turgor and damage facts, and the Market desk compares buyers by standing-scaled net; but the flower grade never reaches the saleable-lot row, so the market board and sale ladder print a flower lot as ungraded while quoting it with the elevator's standing multiplier, buyer cards show raw ids with no history, and there is no inspection surface that explains why a lot graded as it did or what would raise the next one.
 
 ## What the prompt asks for
 
-- A tangible grade ladder (A, B, C, cull) with the haircut at each rung and the reasons behind the current grade.
-- Buyer standing as a visible relationship: a trust score that scales price and moves with delivery behaviour.
-- Teaching that the grade is earned at harvest and cannot be relabelled at the sale screen.
-- A "what would improve this grade" hint over stem length, bloom count, turgor, damage and vase life.
-- The combined grade x standing breakdown inspectable before and after the sale.
-- Guided Farm: a Flower Quality card, a Grade Inspector per bunch lot, standing badges on the Market board.
+- The grade ladder made tangible: A, B, C and cull with a visible haircut at each step and the reasons behind the grade.
+- Standing as a visible relationship: a trust score that scales the price and moves with delivery behaviour.
+- Teaches that grades are earned at harvest and cannot be relabelled at the sale screen.
+- A "what would improve this grade" hint: stem length, bloom count, turgor, damage, vase life.
+- The combined grade x standing price breakdown inspectable before and after a sale.
+- Guided Farm: a Flower Quality card, a Grade Inspector on each bunch lot, and standing badges on the Market board.
 - Manual: Holdings > Bunch lot > Grade tab, and Markets > Buyers for standing detail.
-- AI cockpit: the grade read, the standing input and the final settled price.
-- A read-only grade field with a tooltip, a suspended-buyer block with an alternative buyer, and cull-only routing for cull lots.
-- Warnings for a low/suspended buyer, an unfulfilled-order standing drop, and cull lots.
-- Empty state, keyboard path, letter+label+shape grade encoding, numeric dimension bars, a table-readable price ladder and reduced-motion behaviour.
+- A price ladder card that updates live as the buyer changes.
+- A buyer standing widget: score out of 100, band name, sparkline and the last five outcomes.
+- A lot badge with the same icon and colour everywhere.
+- Warnings for a low-standing or suspended buyer, a cull-only lot, and a standing drop after an unfulfilled order.
+- An in-dialog sale receipt with base, grade adjustment, standing multiplier, net and the standing change.
+- A Review that labels the standing multiplier the buyer's current rate, not a promise for tomorrow.
+- Failure recovery: a C-grade lot with a "See buyers for C" route, a suspended buyer with "View standing", and a read-only grade field with a tooltip.
+- Accessibility: keyboard path, letter plus label plus shape, numeric dimension bars, a table-readable ladder, reduced motion, 360 px stacked rows, and an axe-clean inspector and dialog.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Lot grade visible with haircut | partial | partial | no | Grade and haircut columns in `market-depth.tsx:118-148`; grade discount line in `lot-quality.ts:55-61`; ladder haircuts in `grade-discounts.ts:59-63` |
-| Grade ladder with reasons | no | partial | no | Only a flat quality detail list `market-depth.tsx:169-197`; no A/B/C/cull ladder anywhere |
-| Flower dimension scores (stem, blooms, turgor, damage, vase life) | no | no | no | Computed in `flower-quality.ts:103-129` but never projected: `SaleableLotView` `protocol.ts:647-677` and `StorageLotView` `protocol.ts:843-865` carry no flower fields |
-| Buyer standing score, band and multiplier | partial | partial | partial | `BuyerBoard` rows `market-depth.tsx:272-281`; wire shape `protocol.ts:711-716`; multiplier line `lot-quality.ts:63-73` |
-| Compare buyers for one lot | no | no | no | `buyerComparison` exists `lot-quality.ts:321-336`, but `BuyerBoard` is called without a lot `market-desk.tsx:700-703` while it needs one `market-depth.tsx:252-264` |
-| Standing history and band changes | no | no | no | `CounterpartyStandingView` is a snapshot only `protocol.ts:711-716`; engine standing `buyer-standing.ts:104-147` |
-| Grade read-only at sale with provenance | partial | partial | no | Grade is lot state `flower-quality.ts:240-260`; no sell tool takes a grade, but no copy explains it in the sale form `grain-sale-wizard.tsx:55-88` |
-| Suspended buyer blocks the sale | no | no | no | Band text only `market-depth.tsx:272-281`; blacklist is engine-side `buyer-standing.ts:57-75,133-147` |
-| Cull buyer routing | partial | no | no | Cull grade `direct-channels.ts:50-60`; rendered only as a generic slice `market-desk.tsx:725` |
-| Journal line with multipliers | partial | partial | no | Settlement ticket `market-depth.tsx:397-457`; journal entries `journal-panel.tsx` |
-| Grade read, standing input, final price for the model | no | no | no | `sell_` maps to `market` `decision-trace.ts:77`; no quality view in the AI transcript |
+| Grade ladder with haircuts | yes | yes | no | Bench ladder marks the current rung (`florist-bench.tsx:275-291`) and the enterprise grade ladder table prints each haircut when projected (`:425-456`); ladder helper at `processing-plan.ts:330-353`. |
+| Grade reasons and dimensions | partial | partial | no | Stem length, blooms, turgor and damage print as a text line per lot (`florist-bench.tsx:213-226`); no bars, no plain-language reason for the grade itself; storage guidance adds a temperature-band and storability note (`lot-quality.ts:923-960`). |
+| Grade chip on the lot everywhere | partial | partial | no | Bench shows a grade badge (`florist-bench.tsx:231`), storage passport prints `Flower grade` (`lot-quality.ts:504-506`), but the saleable-lot row shows `lot.grade` which is null for flower lots (`harvest.ts:996-1012` vs `flower-quality.ts:240-255`), so the market board prints `ungraded` (`market-depth.tsx:121-133`). |
+| Standing score and band | yes | yes | no | Buyer card prints band, score, price terms, payment terms, delivery standing and penalty (`buyer-card.tsx:65-90`); buyer board at `market-depth.tsx:255-320`. |
+| Standing history and last-five outcomes | no | no | no | The engine keeps a delivery-standing score, not per-delivery outcomes (`buyer-card.tsx:105-116`); no chart or history view exists. |
+| Compare buyers for a lot | yes | yes | no | Buyer comparison table with relative multiplier and net estimate (`market-depth.tsx:318-386`; `lot-quality.ts:342-364`), sorted with suspended buyers last. |
+| Grade-and-standing price preview | partial | partial | no | The sale ladder prints Base, Grade, Standing, Net (`sale-estimate.ts:117-135`) and the receipt itemizes them (`grain-sale-wizard.tsx:120-160`); the grade is the unknown one for flower lots and the standing is the elevator's (`observe-views.ts:1240-1245, 1265-1280`). |
+| Read-only grade at sale | yes | yes | no | `settle_florist_demand` takes only crop and quantity (`action-fields.ts:907-910`); caller grade and price keys are ignored (`markets-specialty` and value-added tools return `ignoredArgs`). |
+| Cull routing and refusal | partial | partial | no | Bench states the buyer rule (`florist-bench.tsx:457-461`), the gate warns at `flower-plan.ts:76-95`, and settlement refuses cull-only lots with `QUALITY_REFUSED` and `sell_direct` (`flower-enterprise.ts:520-536`); no cull-buyer card or compost action exists. |
+| Suspended buyer blocks the sale | partial | partial | no | Suspension is shown on cards and rows (`buyer-card.tsx:24-31`; `market-depth.tsx:270-320`), but the sale channel buttons come from available actions, not the chosen buyer (`grain-sale-wizard.tsx:220-260`), so no sale is blocked by a buyer's suspension. |
+| Improvement hints toward the next grade | partial | partial | no | The bench says cooling preserves grade and never upgrades it (`florist-bench.tsx:308-310`); storage guidance names the 2-5 °C band and storability risks (`lot-quality.ts:923-960`); nothing names stem length, blooms, turgor or damage targets. |
+| Standing change on the receipt | no | no | no | The receipt prints up to four `*Cents` keys from the result (`action-dialog.tsx:920-940`) and no standing delta; the standing fact exists engine-side (`direct-channels.ts:147-160`). |
+| AI cockpit quality job view | no | no | partial | Decision trace groups market calls with rejections (`decision-trace-panel.tsx:120-278`); no grade read, standing input or final price summary. |
 
-Legend: yes = the mode supports it today; partial = a raw readout or one leg exists; no = nothing renders it. Guided Farm = `/game`, Manual = `/play`, AI cockpit = `/ai`.
+Legend: yes = the surface exists and is named for this feature; partial = reachable only through a generic tool form, a flat fact or a raw slice; no = nothing in the dashboard.
 
 ## Gaps
 
-- The grade is a bare string. `SaleableLots` prints `lot.grade ?? 'ungraded'` (`market-depth.tsx:118-131`) and the quality detail prints the discount and its reason (`lot-quality.ts:55-61`), but there is no ladder, no rung highlight, no per-rung haircut and no plain-language cause ("heat at flowering", "frost damage").
-- The flower dimensions are computed and then dropped. `evaluateFlowerQuality` produces grade, turgor, stem length, bloom count, damage and vase life (`flower-quality.ts:103-129`), yet neither the saleable-lot nor the storage-lot wire view carries them (`protocol.ts:647-677,843-865`), so the "why" is unrenderable today.
-- The inspection panel is grain-shaped. `inspectionGauges` only builds wet-holding, moisture, test weight, mycotoxin and dockage gauges (`lot-quality.ts:259-320`); a flower lot opens an empty inspection section (`market-depth.tsx:217-249`).
-- The buyer comparison is dead in the market desk. `market-desk.tsx:700-703` renders `<BuyerBoard standing elevator />` with no lot, and the comparison block returns `[]` without one (`market-depth.tsx:261-264`), so the one screen that could compare buyers never does.
-- Standing is a snapshot with no memory. There is a score, band and multiplier (`protocol.ts:711-716`) but no last-five outcomes, no sparkline and no delta, so a player cannot see why the band moved.
-- Suspension is only a word in a badge. A blacklisted buyer still renders as an ordinary row (`market-depth.tsx:272-281`); nothing blocks the sale button or offers an alternative buyer.
-- The cull buyer is invisible. Culls arrive as an untyped slice rendered as a key count (`market-desk.tsx:725`; `EngineSlice` `market-depth.tsx:614-638`).
-- The sale wizard calls every lot "grain". The title is hard-coded `Sell grain` (`grain-sale-wizard.tsx:57`) and the lot list shows grade without explaining it (`grain-sale-wizard.tsx:109-120`).
-- The Flower enterprise panel is buried in the Money desk (`finance-desk.tsx:727-771`), not on the farmstead map as a Quality card.
-- No glossary entry covers florist grades; the glossary has generic Grade and Cull only (`glossary.ts:121-127,179-185`).
+- The flower grade is missing from the one row that prices a sale: `SaleableLotView.grade` is read from `lot.grade` (`harvest.ts:996-1012`) while ornamental grades live in `storageQuality.flowerQuality.grade` (`flower-quality.ts:240-255`), so the board, ladder and receipt all treat an A-grade bunch as ungraded at par.
+- The quote on the board applies the elevator's standing to every lot (`observe-views.ts:1240-1245, 1265-1280`), not the florist's, so the standing line a student reads for a bunch sale belongs to a different buyer.
+- Buyer names are raw ids: `counterpartyId` in mono type on the card and every comparison row (`buyer-card.tsx:135`; `market-depth.tsx:340-347`), with no shop name or band-first label.
+- There is no Grade Inspector: the bench lists numbers but no "why this grade" sentence, no dimension bars with a text summary, and no agronomy hint that says `longer stems and fewer damaged blooms would lift this lot to A`.
+- No standing widget with a sparkline or recent outcomes, and no per-delivery event list; the standing delta that a sale causes is invisible in the receipt.
+- No buyer selection exists, so "a suspended buyer is disabled with the reason" and "compare buyers updates the ladder for that buyer" cannot happen: the comparison is a static table, not a chooser (`market-depth.tsx:318-386`).
+- Cull has no dedicated outlet card: the only route is a generic `sell_direct` refusal hint (`flower-enterprise.ts:520-536`) or disposal, and no compost verb is presented.
+- The bench's packing-line strip prices a hypothetical 100 kg, not the selected lot (`florist-bench.tsx:383-418`), so the grade haircut and the lot price never meet in one row.
+- The AI cockpit shows tool calls, not quality: it cannot say which grade the model saw, which buyer it chose, or how standing moved.
 
 ## Proposed UX
 
-- **Flower Quality card** on the farmstead map: today's bunch lots grouped by grade with a small ladder strip (`A 3 · B 5 · C 1 · cull 0`), the average grade, and a standing-change chip (`Maple Florist +2`). One click opens the Grade Inspector; it never expands into a wall of lots.
-- **Grade Inspector** sheet, opened from a lot row or the card: the four rungs as a vertical ladder with the current rung filled, each rung showing its haircut (`A 0% · B 8% · C 22% · cull 65%`) and a one-line reason; below it five dimension bars (stem length cm, blooms, turgor %, damage %, vase days) with numeric values and a text summary; a footer `Grade is set at harvest from this lot - it cannot be changed at sale.` with the persisted source.
-- **Improve hints**: each dimension row carries one concrete hint (`Stem length 42 cm - cool within 2 h of cutting`, `Damage 18% - hail at flowering`), ordered by the largest haircut contribution.
-- **Price ladder card** in the sale wizard under the lot: a four-column table `Base | Grade | Standing | Net`, updating live as the buyer changes, with the multiplier as `x0.92` and the net in money. It is an estimate and says so.
-- **Buyer strip**: one row per buyer with band, score, multiplier and estimated net for the selected lot; suspended buyers are sorted last, greyed, and their Sell button is replaced by `Blocked - view standing`.
-- **Buyer standing widget** (Buyers section): score out of 100, band name, multiplier, a sparkline of the last closes and the last five delivery outcomes with their deltas and links to the causing sale.
-- **Lot grade chip**: `A` in a leaf-shaped badge with letter plus full label (`A - premium`), reused in the sale wizard, storage and journal so the same grade always looks the same.
-- **Primary flow**: Quality card > lot > Grade Inspector > compare buyers > Sell > price ladder preview > settlement ticket > standing update.
-- **Empty state**: `No graded flower lots yet. Harvest your stand to see quality.` with a `What grades mean` link, and a separate `No buyers for cull lots - the cull buyer appears after your first cull lot.` state.
+- **Flower Quality card** on the Farmstead board: today's lots by grade, `avg grade B`, the standing band of the florist, and a one-line `next lot to sell` - compact, one card, not a desk.
+- **Grade Inspector** opened from a bunch lot: four rungs `A / B / C / cull` with the current one marked and each rung's haircut; five dimension rows (`stem 45 cm`, `blooms 6`, `turgor 82%`, `damage 3%`, `vase 7 d`) each with a bar and a numeric value; then one plain sentence per weak dimension (`Vase life is the limiting factor - cool within the hour`).
+- **Price ladder card** attached to the inspector: `Base $6.50/bunch x 120`, `Grade A +0%`, `Standing 78 (Trusted) x1.14`, `Net $889.20`, with the standing row labelled `the buyer's current rate, not a promise for tomorrow` and the whole ladder tagged `(estimate)`.
+- **Buyer chooser** replacing the static comparison: rows named `Florist - Trusted 78` with band, score, multiplier and estimated net; a suspended buyer is disabled with `Suspended - deliveries blocked` and a `View standing` link.
+- **Sale receipt** keeps the settled ladder and adds `Standing 78 -> 80 (+2, on-time delivery)` with a link to the delivery that caused it.
+- **Lot badge**: one grade chip (letter + word + shape) reused on the bench, the storage passport, the market row and the inspector.
+- **Cull route**: a `Cull buyer` card and a `Route to compost` action beside `Sell direct`.
+- **Warnings**: `This buyer is suspended - sales are blocked`, `Standing fell 8 points after an unfulfilled order`, `Cull grade sells only to the cull buyer`.
+- **AI cockpit strip**: `grade read A · buyer Florist (78) · settled $889.20 · standing +2`, each figure linking to its call.
 
 ## Data and server needs
 
-- Add the flower-quality snapshot to `SaleableLotView` and `StorageLotView` (`protocol.ts:647-677,843-865`): grade, turgor, stem length, bloom count, damage and remaining vase days, read from the persisted lot (`flower-quality.ts:240-260`).
-- Project the grade ladder and haircuts as a typed view (`flower-contract.ts:33-39`; `grade-discounts.ts:59-63`) so the UI never hard-codes numbers.
-- Persist and project per-buyer delivery outcomes (day, lot, delta, resulting score) so the last-five list and sparkline have real data (`buyer-standing.ts:104-147`); do not derive it in the client.
-- Pass the selected lot into `BuyerBoard` (`market-desk.tsx:700-703`) or move the comparison into the `SaleableLots` row so it is actually reachable.
-- Project the cull channel and cull buyer as a typed record instead of an `unknown` slice (`protocol.ts:813`; `market-desk.tsx:725`).
-- Add a standing/suspension flag to the buyer projection and an enabling-tool path for the block dialog.
+- Add `flowerGrade`, `vaseLifeDaysRemaining`, `stemLengthCm`, `bloomCount`, `turgorPct` and `damagePct` to `SaleableLotView` (`protocol.ts:1093-1125`) from the persisted flower quality, so the sale row carries the same grade the settlement uses.
+- Quote each saleable lot with the standing of the buyer that will settle it, or publish both multipliers with their owner ids instead of the elevator's alone (`observe-views.ts:1240-1245`).
+- Publish a buyer display name beside `counterpartyId` in `CounterpartyStandingView` (`protocol.ts:1172-1188`).
+- Project the standing delta and its reason from `directStandingDelta` and `directDeliveryOutcome` (`direct-channels.ts:147-205`) into the settlement result and the buyer card.
+- Expose the per-grade haircut source beside the lot ladder (already in `FlowerGradeLadderView`, `protocol.ts:3087-3100`) and the accepted grades per buyer when the channel catalog is projected.
+- Keep grade derivation, standing bounds and the haircut table in the engine; the UI only reads them.
 
 ## Accessibility
 
-- Keyboard path: Quality card > lot row > Grade Inspector > buyer radio row > Sell > ladder > confirm; Escape returns focus to the lot row.
-- The ladder rung is text plus icon plus shape, never color alone; the current rung is announced as `Grade B, 8 percent haircut`.
-- Dimension bars are `role="meter"` with `aria-valuenow`, unit and a text summary; the price ladder is a real table with headers and is announced row by row.
-- Standing deltas are spoken as words (`up 2 points`) as well as signed numbers; the sparkline has a text alternative.
-- Reduced motion removes the ladder fill and count-up and shows the final net and multipliers together.
+- Keyboard path: Quality card -> lot -> Grade Inspector -> buyer chooser -> sale dialog -> receipt, with focus trapped and returned.
+- Grades use letter, word and a shape icon (`A`, `A grade`, triangle), never colour alone.
+- Dimension bars carry their numeric value and a text summary; the ladder is a real table with row headers and is announced row by row.
+- Money and units use tabular figures (`$6.50/bunch`, `120 bunches`, `7 d`); estimates are marked in words.
+- Reduced motion disables the ladder fill animation; a 360 px render stacks each ladder row label above value, and buyer rows keep 44 px targets.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows a bunch lot has a grade and that a buyer's price differs from the base market price.
-- **Likely misconception:** the grade can be improved at the sale screen. It is earned at harvest, so the sale form shows the grade as read-only with `comes from the lot` and a link to the inspector.
+- **Likely misconception:** the grade can be improved at the sale screen. It is earned at harvest, so the sale form shows the grade as read-only text with its source (`graded at harvest, day 88`).
 - **First success:** inspect an A-grade lot, compare two buyers' standing-adjusted quotes and sell at the better one.
 - **Teaching order:** read the ladder, inspect the dimensions, compare buyers, sell, then watch standing move.
-- **Safe practice:** the first sale is one lot against two buyers, with no suspension and no standing loss possible.
+- **Safe practice:** the first sale is one lot against two buyers, with no suspension and no possible standing loss.
 
 ## Usability risks
 
-- **Trying to relabel a lot at sale** - prevention: the grade is read-only with a tooltip and the inspector shows the harvest hints; recovery: the hints say what would raise the next lot.
-- **Selling to a suspended buyer** - prevention: the buyer row is greyed, labeled `Suspended` and its Sell is replaced; recovery: the block offers `View standing` and the next-best buyer's net.
-- **Misreading the haircut ladder** - prevention: each rung shows its haircut as a number and a reason; recovery: the price ladder updates live when the buyer changes.
-- **Losing standing without a cause** - prevention: the widget lists the last five outcomes with deltas; recovery: each delta links to the delivery that caused it.
+- **Trying to relabel a lot at sale** - prevention: the grade is read-only text with a source line; recovery: the inspector's hints point at agronomy, not the form.
+- **Selling to a suspended buyer** - prevention: the buyer row is disabled with the suspended band and the reason; recovery: `View standing` and an alternative buyer.
+- **Misreading the haircut ladder** - prevention: each rung prints its haircut and a reason; recovery: the ladder updates live with the chosen buyer.
+- **Losing standing without a cause** - prevention: the receipt prints the delta and the delivery outcome; recovery: each delta links to the delivery.
+- **Trust risk: a missing standing read as zero** - prevention: a new or unpublished standing prints `No standing yet - first sale sets it`; recovery: the multiplier is labelled `(default)` until a score exists.
+- **Trust risk: the board quote differing from the payout** - prevention: one shared ladder for board and settlement, with the flower grade included; recovery: the receipt compares estimate and settled net.
 
 ## Emotional experience and pacing
 
 - **Before:** curiosity about why a bunch graded as it did.
-- **During:** analytical engagement with the dimension bars and the buyer comparison.
+- **During:** analytical engagement with the dimension rows and the buyer comparison.
 - **After:** pride when an A-grade earns a premium; motivation, not shame, at a C.
-- **Peak and ending:** the combined grade-and-standing ticket settling is the peak; the journal line with both multipliers is the ending. Remove the feeling that the grade was a black box.
+- **Peak and ending:** the combined grade-and-standing ladder settling is the peak; the receipt line with both multipliers and the standing delta is the ending. Remove the feeling that the grade was a black box.
 
 ## Juice and feedback moments
 
-- **Grade Inspector open** (level 1): the current rung fills with its haircut and reasons; reduced motion: same; sound: none.
-- **Buyer comparison** (level 1): the ladder table updates per buyer as the selection changes; reduced motion: same; sound: none.
-- **Sale settled** (level 2): the net counts up as the grade and standing multipliers apply, ending exactly on the settled value; reduced motion: final net with both multipliers shown; sound: coin drop, opt-in.
-- **Standing band change** (level 2): the band name and sparkline step up or down with the outcome; reduced motion: instant band; sound: none.
+- **Inspector open** (level 1): the current rung highlights with its haircut and reason; reduced motion: same; sound: none.
+- **Buyer comparison** (level 1): the ladder recomputes per buyer as the selection changes; reduced motion: same; sound: none.
+- **Sale settled** (level 2): the net counts up as the grade and standing multipliers apply, then the standing chip steps; reduced motion: final net and chip; sound: coin drop, opt-in.
+- **Standing band change** (level 2): the band name steps up or down with the outcome; reduced motion: instant band; sound: none.
 
 ## Open questions
 
-- Is a letter grade enough, or do students need each dimension score explained one by one?
-- Should the cull buyer be introduced with the first cull lot or earlier as a warning?
+- Is a letter grade enough, or do students need the dimension scores explained one by one?
+- Should the cull buyer appear with the first cull lot or earlier as a warning?
 - Does showing the standing multiplier build trust or invite gaming?
-- Do students read the ladder haircuts as cumulative or as alternatives to the base price?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] A student can inspect a grade, compare buyers and sell without reading JSON or a tool name.
 - [ ] Every grade shows its haircut and the reasons behind it.
 - [ ] The grade cannot be edited at sale time, and the UI says where it came from.
 - [ ] Standing is shown with its band, score and the events that moved it.
-- [ ] The combined grade-and-standing price is previewed before settlement.
+- [ ] The combined grade-and-standing price is previewed before settlement and matches the receipt.
 - [ ] A suspended buyer blocks the sale with an explanation and an alternative.
+- [ ] The result is visible in the journal/inbox and can be inspected from the lot.
 - [ ] A failed sale leaves the lot, cash and standing unchanged.
+- [ ] No raw tool name, JSON or buyer id appears on the market board; buyers are named and banded.
+- [ ] Every number is bounded and unit-labelled: quantity is whole and capped by the lot, haircut and multiplier carry %, and net carries $ and the bunch unit.
+- [ ] Current state sits beside the choice: the lot's grade and the buyer's standing band stay visible while the quantity changes.
+- [ ] The 360 px inspector and sale dialog have no horizontal overflow and pass axe with no serious/critical findings.
 
 ## Core dependencies (out of scope)
 
-- The exact grade haircuts, dimension thresholds and standing-to-price formula are engine calibration; the UI only displays them.
-- Which grades a buyer accepts and the buyer catalog records are catalog truth.
+- The exact grade haircuts, dimension thresholds and standing-to-price formula are engine calibration; the UI displays stable values.
+- Which grades a buyer accepts and buyer catalog records are catalog truth.
 - Grade derivation from stand health and post-harvest decay is engine truth.
 - Standing bounds and the events that move standing are engine rules; the UI explains the outcome.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: in-progress.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
-- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - The grade is a bare string. `SaleableLots` prints `lot.grade ?? 'ungraded'` (`market-depth.tsx:118-131`) and the quality detail prints the discount and its reason (`lot-quality.ts:55-61`), but there is no ladder, no rung highlight, no per-rung haircut and no plain-language cause ("heat at flowering", "frost damage").
-  - The flower dimensions are computed and then dropped. `evaluateFlowerQuality` produces grade, turgor, stem length, bloom count, damage and vase life (`flower-quality.ts:103-129`), yet neither the saleable-lot nor the storage-lot wire view carries them (`protocol.ts:647-677,843-865`), so the "why" is unrenderable today.
-  - The inspection panel is grain-shaped. `inspectionGauges` only builds wet-holding, moisture, test weight, mycotoxin and dockage gauges (`lot-quality.ts:259-320`); a flower lot opens an empty inspection section (`market-depth.tsx:217-249`).
-  - The buyer comparison is dead in the market desk. `market-desk.tsx:700-703` renders `<BuyerBoard standing elevator />` with no lot, and the comparison block returns `[]` without one (`market-depth.tsx:261-264`), so the one screen that could compare buyers never does.
-  - Standing is a snapshot with no memory. There is a score, band and multiplier (`protocol.ts:711-716`) but no last-five outcomes, no sparkline and no delta, so a player cannot see why the band moved.
-  - Suspension is only a word in a badge. A blacklisted buyer still renders as an ordinary row (`market-depth.tsx:272-281`); nothing blocks the sale button or offers an alternative buyer.
-  - The cull buyer is invisible. Culls arrive as an untyped slice rendered as a key count (`market-desk.tsx:725`; `EngineSlice` `market-depth.tsx:614-638`).
-  - The sale wizard calls every lot "grain". The title is hard-coded `Sell grain` (`grain-sale-wizard.tsx:57`) and the lot list shows grade without explaining it (`grain-sale-wizard.tsx:109-120`).
-  - The Flower enterprise panel is buried in the Money desk (`finance-desk.tsx:727-771`), not on the farmstead map as a Quality card.
-  - No glossary entry covers florist grades; the glossary has generic Grade and Cull only (`glossary.ts:121-127,179-185`).
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

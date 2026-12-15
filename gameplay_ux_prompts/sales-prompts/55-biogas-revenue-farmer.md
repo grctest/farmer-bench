@@ -41,6 +41,10 @@ Your manure pile stops being a smell and starts being a cheque. Build a digester
 | View settlement | Inbox | - | Annual revenue ticket |
 | Dispose / sell digester | Project detail | - | Resale share applied if the asset is sold |
 
+- **Site and capacity controls:** the site is picked from the farm's structures by name and footprint, and capacity is a bounded option list (small / medium / large) with capital and estimated revenue on each row - never a free-text id or an unbounded number.
+- **Manure routing form:** manure source is a select over the herd's manure stores with the amount on hand beside each, and the amount field is bounded by what is available and by daily need, with tonnes as a unit chip.
+- **Digestate planner form:** the field is chosen from the farm's fields by name and acreage, the rate is a bounded number (lbs/acre) with the nutrient preview updating live, and the remaining capacity is shown next to the input.
+
 ## Screens and panels
 
 - **Requirements checklist:** herd size with current/target, power availability, manure supply, capital needed - each with a green check or a reason and a link to fix it.
@@ -56,6 +60,8 @@ Your manure pile stops being a smell and starts being a cheque. Build a digester
 - **After build:** journal line ("Digester built: -$250,000; annual biogas revenue $38,000"), feedstock updates.
 - **Warnings:** "Herd too small to feed the digester", "Power is unavailable - the digester is idle", "Digestate storage is full".
 - **Never hide:** the dependency on herd size or the fact that digestate has nutrient value.
+- **In-dialog receipt:** the build and the annual settlement both end in a receipt in place - the seal, capital or revenue as money lines, cumulative total and payback - with "View project" or "Do another", instead of closing to a toast.
+- **Deal visible before commitment:** the build Review shows capital, annual revenue estimate, payback, feedstock assumption, digestate nutrient value and cash after together, so the project is legible before it is built.
 
 ## Progression and unlocks
 
@@ -83,6 +89,8 @@ Your manure pile stops being a smell and starts being a cheque. Build a digester
 - The feedstock gauge also shows a number ("68% full, 12 days of feedstock").
 - Revenue and nutrient values are tabular with units.
 - Reduced motion removes the gas-flame animation.
+- Keyboard: the requirements checklist links, the build form, the feedstock gauge's routing control and the digestate planner are reachable in order; Escape closes the planner and returns focus to the digester card.
+- At 360 px the requirements checklist and nutrient preview stack in one column with no horizontal overflow; the feedstock gauge keeps its numeric label and the planner's apply button stays 44 px.
 
 ## Player mental model and learnability
 
@@ -98,6 +106,9 @@ Your manure pile stops being a smell and starts being a cheque. Build a digester
 - **Letting digestate storage fill and lose nutrients** - prevention: the digester card warns at 80% storage; recovery: "Open digestate planner" applies it to a field.
 - **Ignoring the power dependency** - prevention: the checklist shows power availability with a reason; recovery: "Start generator" or wait for the grid.
 - **Treating biogas revenue as profit** - prevention: the project card shows cumulative revenue against capital; recovery: payback is restated on the revenue ticket.
+- **A gated Build button with no visible reason** - prevention: each unmet gate shows "90 of 150 cows" with a link beside it, tied to the button by `aria-describedby`; recovery: the link opens the herd or power screen and the checklist updates on return.
+- **Digestate storage silently overflowing** - prevention: the card warns at 80% with "storage full loses nutrients"; recovery: "Open digestate planner" is one click from the warning.
+- **An estimated annual revenue read as settled** - prevention: the revenue on the build form is labelled "estimate" until the first ticket; recovery: the ticket reconciles actual revenue to the estimate.
 
 ## Emotional experience and pacing
 
@@ -128,6 +139,11 @@ Your manure pile stops being a smell and starts being a cheque. Build a digester
 - [ ] The project card tracks cumulative revenue against capital.
 - [ ] A locked or failed build leaves the farm unchanged and names the blocker.
 - [ ] The herd-size dependency is visible, not hidden.
+- [ ] No site, field or tool id appears on the biogas card or planner; sites and fields are picked from named lists.
+- [ ] Manure amount and digestate rate are bounded, unit-labelled and show the available capacity beside them.
+- [ ] The build Review shows capital, revenue estimate, payback, feedstock assumption and cash after before confirmation.
+- [ ] The build and each annual settlement end in an in-dialog receipt that reconciles to the project card.
+- [ ] The planner is keyboard-complete, axe-clean and free of horizontal overflow at 360 px.
 
 ## Core dependencies (out of scope)
 

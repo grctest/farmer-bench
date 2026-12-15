@@ -51,6 +51,8 @@ export interface ToolInvocationContext {
   readonly gridWorld?: import('../engine/spatial/grid-tick.ts').GridWorld;
   /** Run-scoped roll-up memo paired with gridWorld. */
   readonly rollupCache?: import('../engine/spatial/parallel/rollup-cache.ts').RollupCache;
+  /** Exact tick set the session was built with; the observation publishes it. */
+  readonly systemNames?: readonly import('../engine/tick.ts').TickSystemName[];
 }
 
 /** Structured tool definition exchanged between registry types callers. */
@@ -141,13 +143,10 @@ export const PHASE_CODES: Readonly<Record<string, string>> = {
 
 // @lat: [[tool-domains#Tool domains#Schema fallbacks]]
 /**
- * Checks whether a tool's phase declaration includes the current phase.
- * Purpose: one gate for dispatcher calls and the registry's phase index, so a
- * tool declared with either the published code (`E`) or the full phase name
- * (`evening`) is available in the same windows. Owner: tools/registry-types.ts.
- * Sync: normalize both the requested phase (which may come from clock state)
- * and each declared segment through PHASE_CODES; a name/code mismatch here is
- * what surfaces as a spurious PHASE_NOT_ALLOWED on otherwise valid calls.
+ * Checks whether a tool's phase declaration includes the current phase; one
+ * gate for dispatcher calls and the registry phase index. Both the requested
+ * phase and each declared segment are normalized through PHASE_CODES, so a
+ * name/code mismatch surfaces as PHASE_NOT_ALLOWED on valid calls.
  */
 export function isToolAvailableInPhase(
   tool: ToolDefinition,
@@ -261,15 +260,11 @@ const GENERATED_TOOL_ARG_ALIASES: Readonly<Record<string, string>> =
       .filter(([snake]) => snake !== 'dry_run'),
   );
 
-/** Snake-case tool-arg aliases mirrored to their canonical camelCase keys.
- *
- * Canonical tool JSON is camelCase. Agents sending snake_case ids keep
- * working because the invoke boundary mirrors them — without overwriting an
- * explicitly supplied camelCase value, and without deleting the original key.
- * dry_run is deliberately absent: it is the public preview flag read by
- * dry-run.ts and exportToolSchemas, not an id alias. Owner:
- * tools/registry-types.ts. Sync: adding a domain means extending this table
- * and replacing the matching stringArgAny alias reads with stringArg.
+/**
+ * Snake-case tool-arg aliases mirrored to their canonical camelCase keys at
+ * the invoke boundary, without overwriting an explicit camelCase value or
+ * deleting the original key. `dry_run` is deliberately absent: it is the
+ * public preview flag, not an id alias.
  */
 export const TOOL_ARG_ALIASES: Readonly<Record<string, string>> = {
   ...GENERATED_TOOL_ARG_ALIASES,

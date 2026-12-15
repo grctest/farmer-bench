@@ -48,6 +48,9 @@ You planted potatoes and now the whole chain is yours: seed pieces in cold groun
 | Sell | Cellar or field > Sell | Buyer, lot | Quote from grade and storability; contract-gated outlets apply |
 | Divert / plow | Cellar or field > Dispose | Method | Clears the lot or stand and keeps the liability honest |
 
+- **Control specifics:** cure days are a bounded number (10-14, default 12) with the 13-16 °C band shown; cellar temperature is bounded to 4-10 °C and humidity to 90-95% with in-band defaults; seed lot, machine, lot and buyer are pickers.
+- **Bounds, units and defaults:** crew hours are bounded by availability; the harvest date defaults inside the window; every control shows its unit (days, °C, %, cwt, $) and the safe band where one exists.
+
 ## Screens and panels
 
 - **Field header:** crop, stage, GDD out of 1,350, planted day, final planting day 140, blight pressure, frost risk, bound machines, plow obligation.
@@ -63,6 +66,8 @@ You planted potatoes and now the whole chain is yours: seed pieces in cold groun
 - **After commitment:** the journal line naming the cause, the changed grade or pressure, and updated cash or inventory.
 - **Warnings:** soil too cold, final planting day near, blight rising, frost on bulking tubers, harvest window closing, wrong machine bound, cellar warm, storability falling, buyer will dock.
 - **Never hide:** a downgraded lot, a compounding cellar loss, a refused sample lot, or the fact that sorting cannot restore what was lost.
+- **Deal before commitment:** the harvest dialog shows crew hours, the round cost, cash before → after, the bruise-risk band and the grade estimate; the sale dialog shows grade, storability and each dock before Confirm.
+- **In-dialog receipt:** the cure, sort and sale dialogs keep a receipt - cure outcome, grades split, storability, the buyer's dock lines - with "Do another".
 
 ## Progression and unlocks
 
@@ -93,6 +98,7 @@ You planted potatoes and now the whole chain is yours: seed pieces in cold groun
 - GDD, hundredweight, percent loss and dollars use tabular figures with units.
 - Reduced motion for the pressure gauge; no flashing on a blight jump.
 - Plain copy for cure, storability and sample grade, with a first-use tooltip.
+- **Mobile and a11y gates:** the field card, cellar board and sale gate fit 360 px without horizontal overflow; the temperature and humidity controls are 44 px targets; axe reports no serious or critical violations with the cellar dialog open; the loss projection's accessible name states the band ("Cellar loss, 1 to 12 percent per 30 days").
 
 ## Player mental model and learnability
 
@@ -108,6 +114,8 @@ You planted potatoes and now the whole chain is yours: seed pieces in cold groun
 - **Blight pressure is mistaken for a cosmetic number** - prevention: the panel shows the predecessor source and the expected grade loss; recovery: spray and watch pressure fall, not reset.
 - **A poor cure is assumed to be fixed by time** - prevention: the cure card shows the outcome and residual rot; recovery: re-cure or sort with the cost shown.
 - **The contract quote is read as a guaranteed price** - prevention: the sale gate labels the quote an estimate until the ticket settles; recovery: the settlement ticket shows the dock line by line.
+- **A cellar control outside the band looks merely broken** - prevention: it shows the 4-10 °C band and why a value is refused; recovery: a one-tap "cool to band" offers the nearest legal target.
+- **A machine the field cannot use is disabled with no reason** - prevention: the row names the crop-scope mismatch; recovery: the bind action explains which machine fits.
 
 ## Emotional experience and pacing
 
@@ -139,6 +147,11 @@ You planted potatoes and now the whole chain is yours: seed pieces in cold groun
 - [ ] A sample or bruised lot earns less at processor, food hub and CSA alike.
 - [ ] Cure, sort and cool-cellar recovery are charged once and leave residual damage visible.
 - [ ] Rotation pressure, cellar state and the plow obligation survive the year boundary.
+- [ ] Cure days are bounded to 10-14 with the 13-16 °C band visible and a default.
+- [ ] Cellar temperature and humidity are bounded with in-band defaults and unit-labelled controls.
+- [ ] A machine the field cannot use is disabled with its scope reason in text.
+- [ ] The 30-day loss projection is labelled an estimate and the sale ticket shows the settled grade.
+- [ ] The cellar board has no horizontal overflow at 360 px and no serious or critical axe violations.
 
 ## Core dependencies (out of scope)
 

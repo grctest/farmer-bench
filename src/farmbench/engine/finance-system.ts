@@ -1,11 +1,6 @@
-/** Settles recurring farm financial obligations and updates balances during simulation.
- *
- * Purpose: composition root for the Night finance subsystems in ./finance/ —
- * lifecycle openers, insurance, payroll, tax audit, obligations,
- * transfers, compliance, and lending run in the exact historical order below.
- * Owner: engine/finance/ (subsystems) + this composer. Sync: subsystem order
- * here is ledger-posting order and therefore hash order; do not reorder without
- * a golden-hash review.
+/** Settles recurring farm financial obligations and updates balances nightly.
+ * Subsystem order is ledger-posting order and therefore hash order; never
+ * reorder without a golden-hash review.
  */
 
 import type { EcosystemProgram } from '../catalog/schemas.ts';
@@ -131,13 +126,6 @@ export interface FinanceSystemOptions {
 /**
  * Night finance composer — structure wear, lending, insurance, leases, tax and
  * upkeep subsystems in fixed historical order.
- *
- * Purpose: the only place Night-close obligations are sequenced into ledger
- * postings; callers rely on that order for reproducible balances, NAV and
- * state hashes. Owner: engine/finance/ subsystems plus this composer.
- * Sync: subsystem order here is ledger-posting order and therefore hash
- * order; do not reorder without a golden-hash review, and keep the finance/
- * night modules in step.
  */
 export function createFinanceSystem(
   options: FinanceSystemOptions = {},

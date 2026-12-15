@@ -44,6 +44,9 @@ You are the person who reads the label before the tank is filled. Every product 
 | Harvest after PHI | Harvest card | Field | Enforces the pre-harvest interval |
 | Review the season | Season summary | - | Reconciles yield, cost, standing and resistance |
 
+- **Spray form controls:** field and zone are pickers (zone select disabled until a field with zones is chosen, with the reason in text); product is a picker listing only inventory on hand with units; rate is a bounded number inside the label range with the unit chip the product uses and a default at the label midpoint; the boom width is a select that changes the buffer figure live.
+- **Label card:** the rule table is real text with each row's label line cited; long sections collapse behind "More", and no rule is shown as an image the player must read by eye.
+
 ## Screens and panels
 
 - **Label card:** product name, crops, allowed stages, rate range and units, buffer, pollinator note, REI, PHI, plant-back, resistance group - with a "source: label" chip.
@@ -60,6 +63,9 @@ You are the person who reads the label before the tank is filled. Every product 
 - **After commitment:** journal lines, the coverage and cash delta, the started re-entry clock, and any complaint or resistance change.
 - **Warnings:** bloom and pollinators, wind, buffer shortfall, PHI near harvest, resistance pressure.
 - **Never hide:** which rule is enforced and which is advisory - do not imply a rule bites when it does not.
+
+- **In-dialog receipt:** booking ends with a receipt: field, zone, product, rate with unit, acres treated, cost, the re-entry clock start and the PHI date - plus `Do another`; a refusal ends in a card naming the single blocking rule, its label line, and the fix, keeping the typed values.
+- **Deal before commitment:** the gate summary is the deal - every check row with status, the cost, the re-entry and PHI clocks - shown in full before Book; the receipt quotes the same rows, so a warned check cannot become a pass after the fact.
 
 ## Progression and unlocks
 
@@ -90,6 +96,7 @@ You are the person who reads the label before the tank is filled. Every product 
 - Status words accompany every color: Blocked, Warned, Priced, Not enforced.
 - The buffer map has a text list of distances; the wind arrow has a direction and speed.
 - Reduced motion removes map transitions; the distances and gates remain.
+- 360 px: the label card, gate summary and buffer list fit one column with no horizontal overflow, the label table scrolling inside itself; 44 px targets on Book and on each gate row's detail toggle; axe has no serious/critical violations on the Spray desk and with the spray form open; each gate row's accessible name includes the status word it visibly shows.
 
 ## Player mental model and learnability
 
@@ -106,6 +113,9 @@ You are the person who reads the label before the tank is filled. Every product 
 - **The PHI is forgotten at harvest** - prevention: the harvest card carries the PHI clock; recovery: the gate refuses early harvest.
 - **A rule is assumed enforced when it isn't** - prevention: "not enforced in this run" is stated; recovery: no false confidence.
 - **A refusal is read as a product ban** - prevention: the refusal names the single condition; recovery: fix it and rebook.
+- **The Book button is disabled with no visible reason** - prevention: the blocking gate row is named beside the button; recovery: the row links to the field or clock that fixes it.
+- **A missing buffer distance reads as zero metres** - prevention: the map says "distance not measured" rather than 0 m; recovery: the buffer check recomputes from the field geometry.
+- **The re-entry clock is read as a suggestion** - prevention: it is shown as a closure with the crew blocked until it ends; recovery: the gate links the clock and the crew schedule.
 
 ## Emotional experience and pacing
 
@@ -137,6 +147,13 @@ You are the person who reads the label before the tank is filled. Every product 
 - [ ] A zone pass and a whole-field pass receive the same legal checks.
 - [ ] Harvest refuses inside the PHI and says how long remains.
 - [ ] A resistance warning names the mode of action and an alternative.
+- [ ] No raw tool name, JSON, product id or field id appears on the Spray desk or in the gate summary; the label reads as rules with their label lines.
+- [ ] Rate is bounded by the label maximum with its unit and a default; zone is a picker; the boom width change updates the buffer figure live.
+- [ ] The gate summary shows every check's status and current value (wind, buffer, stage, clocks) beside the choice, and the deal - cost, re-entry, PHI - before booking.
+- [ ] Booking ends in an in-dialog receipt with the re-entry clock and PHI date; a refusal keeps the typed values and names one rule to fix.
+- [ ] A missing measurement is worded as "not measured", never shown as 0.
+- [ ] The desk and form render at 360 px without horizontal overflow and pass axe with no serious/critical violations.
+- [ ] A test names the behaviour: a short buffer blocks the booking with the required and actual distance shown, and a warned bloom gate is still recorded as warned on the receipt.
 
 ## Core dependencies (out of scope)
 

@@ -41,6 +41,9 @@ The storm passed and the field has a wet patch that was not there yesterday. You
 | Read the waterway | Waterway card | Field | Sediment loss and what it affects |
 | Review the night log | Journal | Night | Blowout checks and repairs from the night |
 | Compare the season | Season recap | - | Early, late and skipped repairs |
+| Queue a repair | Repair dialog > Queue | Field picker (name, acres, capacity), crew picker (available only) | A work order whose quote stays an estimate until it posts |
+
+- Repair dialog controls: the field is a picker showing name, acres and current capacity - never a field id - and the blown-out field is preselected; the crew picker groups available, busy and off-shift with a reason under each; the quote and downtime are read-only fields with their currency and day units.
 
 ## Screens and panels
 
@@ -58,6 +61,8 @@ The storm passed and the field has a wet patch that was not there yesterday. You
 - **After commitment:** the repair receipt, the capacity change and the waterway line; a journal entry naming field, storm and capacity.
 - **Warnings:** a storm approaching a field with low capacity, a repair that cannot start while the soil is saturated, a waterway sediment threshold.
 - **Never hide:** that the blowout probability is a band, that a tile repair does not restore the waterway, or that a quote is an estimate until it posts.
+- **In-dialog receipt:** a queued repair ends on a receipt stage inside the dialog - field, storm, capacity before -> after, the settled quote and downtime - with "Do another field" and "Done"; it does not close into a toast.
+- **Deal visible before commitment:** the review step shows capacity now, capacity restored, the quote tagged estimate until settled, the downtime and the next-rain estimate in one block before Queue.
 
 ## Progression and unlocks
 
@@ -85,6 +90,8 @@ The storm passed and the field has a wet patch that was not there yesterday. You
 - The map has a list equivalent of affected fields and the waterway.
 - Reduced motion: the capacity bar snaps to its new value with a short highlight.
 - Plain copy: "tile", "blowout", "capacity" and "sediment" are explained on first use.
+- At 360 px the repair dialog stacks its deal block above a sticky footer with no horizontal overflow, and every control is at least 44 px tall.
+- Axe reports no serious or critical violations with the repair dialog open; each control's accessible name matches its visible label ("Crew", "Queue repair"), and the capacity change is announced in words, not only as a bar.
 
 ## Player mental model and learnability
 
@@ -100,6 +107,8 @@ The storm passed and the field has a wet patch that was not there yesterday. You
 - **A repaired field is assumed fully healed** - prevention: the waterway line stays visible after the tile repair; recovery: the waterway card explains what remains.
 - **The blowout probability is read as certainty** - prevention: band styling and an estimate tag; recovery: the storm alert explains the drivers.
 - **A night event is missed** - prevention: the morning journal groups it with a badge; recovery: the night log shows every check.
+- **The repair quote is read as final** - prevention: it carries an estimate tag until the receipt reconciles it; recovery: the receipt shows the settled charge and any difference.
+- **Queue is disabled with no visible reason** - prevention: a saturated field says "soil saturated - next dry window day 12" on the card; recovery: the queue option and the waterway link stay available.
 
 ## Emotional experience and pacing
 
@@ -130,6 +139,11 @@ The storm passed and the field has a wet patch that was not there yesterday. You
 - [ ] A repair previews cost, downtime and capacity restored, and posts once.
 - [ ] The waterway sediment line stays visible after a tile repair.
 - [ ] A nightly blowout appears in the morning journal with its cause.
+- [ ] No raw field id, tool name or JSON appears in the blowout card or repair dialog; fields are named with acres and capacity.
+- [ ] The repair dialog shows capacity now and restored, the quote's estimate status, downtime and the next rain before Queue.
+- [ ] Every number on the drainage card carries a unit (mm/day, days, currency) and an unavailable state instead of a guess.
+- [ ] The repair ends in an in-dialog receipt that reconciles the quote, and the same repair cannot be queued twice.
+- [ ] A test names the saturated-repair block and asserts its visible reason.
 
 ## Core dependencies (out of scope)
 

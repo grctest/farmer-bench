@@ -4,114 +4,122 @@
 
 ## Verdict
 
-Partially supported - the Finance desk reads loan-like records into credit-line, borrowing-base, collateral, covenant and policy panels, but the lender relationship itself (six-document package, day 1-30/275/306 timeline, standing bands, line limit and spread, guarantee quote, lien release path and action cards) exists only in engine tool output, and `desks.lender` is never rendered.
+Partially supported: the lender is the deepest finance system in the engine - review-window package terms, seven covenants, liens, standing bands and guarantee pricing - and the Finance desk already shows a lender shelf, credit line, borrowing base, collateral, covenants and obligations, but there is no package checklist, review timeline, standing badge, guarantee quote or action cards, so the six documents and the 80% limit / +1 point spread consequence are invisible before filing.
 
 ## What the prompt asks for
 
 - Build a credit relationship: request credit, file a complete six-document package inside the day 1-30 review window, and keep the operating line healthy.
-- Make the day 306 covenant check a real event: seven covenants and five key thresholds shown as gauges with plain-language results.
-- Teach the cost of gaps: incomplete package = 80% limit and +1 point spread; breach = $250 waiver fee and +1 point step-up, with a cure path.
-- Protect the borrower from silent mistakes: a pledged asset blocks its sale until the lien is released, never silently netted.
-- Show the four standing bands (STRONG / STABLE / WATCH / RESTRICTED) and how behaviour moves terms.
-- Desks: credit health header with stat chips and threshold markers, package checklist with sources and a progress ring, review-window timeline, covenant dashboard, collateral ledger, guarantee quote, denial/returned-payment/supplier-hold cards.
-- Manual: credit tool set (`request credit`, `file lender package`, `pledge collateral`, `release lien`, `record credit denial`, `record returned payment`, `clear supplier hold`), package status, covenant results, guarantee quote, lender detail.
-- AI cockpit: a trace of reading working capital, D/NAV and current ratio, filing inside the window, pledging collateral and facing the check, with a decision line recording the terms before and after.
-- Failures are specific and leave cash and NAV intact; deadlines remind at 10 and 3 days; a covenant gauge turns amber before it fails.
+- Make the day-306 covenant check a real, legible event with seven covenants and five thresholds shown as gauges.
+- Teach the cost of gaps: an incomplete package means a lower limit and a higher spread; a breach means a waiver fee and a step-up.
+- Protect the borrower: a pledged asset blocks its sale until the lien is released, never silently netted.
+- Show the four standing bands and how real behaviour moves terms.
+- Guided Farm: Finance -> Lender desk with a credit-health header, package checklist, review-window timeline, covenant dashboard, pledge and lien-release flows, standing badge, and denial / returned-payment / supplier-hold cards.
+- Manual: the credit tool set (`request credit`, `file lender package`, `pledge collateral`, `release lien`, `record credit denial`, `record returned payment`, `clear supplier hold`), package status, covenant results, guarantee quote and lender detail.
+- AI cockpit: a trace of reading working capital, D/NAV and current ratio, filing inside the window, pledging collateral and facing the day-306 check, with a decision line recording the terms before and after.
 
 ## Current UX support
 
-Legend: yes = a dedicated surface exists today; partial = reachable through a generic form, record dump or tool index; no = nothing in the dashboard reads it.
+Legend: yes = a dedicated, legible path in that mode; partial = reachable through a generic desk, form or raw value but not taught, gated or reconciled; no = nothing player-facing.
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Credit-line limit, drawn and utilisation | partial | partial | partial | `finance-desk.tsx:538-578`; derivation `finance-plan.ts:212-236`; `finance.operatingLineCents` `protocol.ts:631-635` |
-| Debt/NAV and collateral-coverage gauges with thresholds | partial | no | no | `finance-desk.tsx:523-536` derives only two gauges; no threshold markers or words |
-| Six-document package checklist with sources | no | partial | no | Documents `lender.ts:62-71`; completeness `lender.ts:102-120`; `get_lender_status` returns `package` (`finance.ts:1379-1620`); no checklist UI |
-| Review-window timeline (day 1-30, 275, 306) | no | no | no | Constants `lender.ts:38-44,98`; the finance calendar marks only loan/policy/capital-call days (`finance-plan.ts:765-793`) |
-| Covenant dashboard, seven rows with explanation | partial | partial | no | `finance-desk.tsx:1248-1312` reads generic records; `finance-plan.ts:320-355` derives status; no plain-language row, no threshold summary |
-| Standing band badge | no | partial | no | `lenderStandingBand` `lender.ts:1264-1276`; returned by `get_lender_status` (`finance.ts:1540-1620`); no UI |
-| Collateral ledger with sale-blocked badge | partial | partial | no | `finance-desk.tsx:1172-1246`; `finance-plan.ts:239-267`; pledge action `action-catalog.ts:929-935`; no sale-blocked badge or release path in the desk |
-| Lien release / payoff flow | no | partial | no | Tools `release_lien`/`pay_off_lien` (`finance-credit.ts:895,995`); `desks.lender` payoff/release ids (`observe.ts:3271-3320`) never rendered |
-| Guarantee quote with fee and rate discount | no | partial | no | `guaranteePricingCents` `lender.ts:1299-1326`; returned as `guarantee` by `get_lender_status`; no UI |
-| Denial / returned payment / supplier hold cards | no | partial | no | Tools `finance-credit.ts:735,1125,1207`; journal shows only inbox text (`journal-panel.tsx:290-347`) |
-| Deadline reminders at 10 and 3 days | partial | partial | no | Journal deadlines tab `journal-panel.tsx:356-388`; no lender-specific reminder |
-| AI decision line with terms before/after | no | no | partial | `AIScreen.tsx:754-835` shows raw log/timeline text only |
+| Deadlines visible | partial | partial | partial | Obligations panel from `obligationRows` (`finance-desk.tsx:720,1544-1560`; `finance-plan.ts:928-1019`); finance calendar (`finance-desk.tsx:749,1647`); covenant check chip (`finance-desk.tsx:987-990`). |
+| Credit metrics against thresholds | partial | partial | partial | Credit-line panel (`finance-desk.tsx:1043-1083`); borrowing base (`finance-desk.tsx:1104-1135`); `COVENANT_THRESHOLDS` (`lender.ts:90-98`) is not rendered as threshold markers. |
+| Six-document package checklist | no | no | no | `LENDER_PACKAGE_DOCUMENTS` (`lender.ts:63-73`) and `lenderPackageStatus` (`lender.ts:113-120`); no package surface in `finance-desk.tsx`. |
+| Review-window timeline (1-30 / 275 / 306) | no | no | no | Window rule (`lender.ts:120-160`); only generic deadline rows exist. |
+| File the package | no | partial | partial | `file_lender_package` (`finance-credit.ts:601-736`); it is not a curated action in `action-catalog.ts`, so it is only a raw form. |
+| Standing band | no | no | no | `lenderStandingBand` (`lender.ts:1264-1277`) and band haircuts (`lender.ts:363-370`); `LenderDeskView` carries no band (`protocol.ts:1726-1737`). |
+| Covenant dashboard | partial | partial | partial | Covenants table (`finance-desk.tsx:1815-1878`); `covenantRows` (`finance-plan.ts:319-360`); breach math and cure (`lender.ts:485-505,557`). |
+| Collateral pledge and lien | partial | partial | partial | Pledged-lot shelf (`finance-desk.tsx:278-345`); collateral table (`finance-desk.tsx:1739-1813`); `pledge` / `release_lien` actions (`action-catalog.ts:1364-1378`). |
+| Guarantee quote | no | no | no | `guaranteePricingCents` (`lender.ts:1303-1330`), fee 150 bps and discount 200 bps (`lender.ts:1279-1282`); not shown anywhere. |
+| Denial / returned payment / supplier hold | no | no | no | Tools exist in `finance-credit.ts`; no card or copy in `_astro`. |
+| Terms before -> after filing | no | no | no | The engine re-prices the line (`lender.ts:375-402`); the receipt stage shows only generic money lines (`action-dialog.tsx:883-957`). |
+| AI decision line on terms | no | no | partial | Generic trace rows (`decision-trace-panel.tsx:44-60`); no lender-specific delta line. |
 
 ## Gaps
 
-- The lender projection exists but is unread: `desks.lender` (`protocol.ts:952`, `observation.ts:633`) carries pledged lots, payoff-ready and released lien ids, enforcement, next covenant check day and the enabling tools (`observe.ts:3271-3320`), yet no `_astro` component references it.
-- `get_lender_status` already returns `package`, `standingBand`, `lineLimit`, `persistedSpreadPts`, `guarantee`, `rollover`, `covenants`, `covenantInputs` and `lenderIdentity` (`finance.ts:1540-1620`), but the Finance desk never calls it or displays its result.
-- The six documents, seven covenants, published thresholds and 80%/+1 spread rule are not visible anywhere; the desk only derives covenant status from whatever generic records happen to exist (`finance-desk.tsx:1248-1312`, `finance-plan.ts:320-355`).
-- There is no review-window timeline or deadline banner for day 30, 275 and 306; the calendar is limited to loan payments, policy expiry and capital calls (`finance-plan.ts:742-803`).
-- The standing band and the 80% limit / spread penalty exist only after the fact in tool output; a player cannot see the terms before filing.
-- The collateral table shows value and lien but no "sale blocked" state and no Release lien button; the pledge action is buried in the quick-action list (`finance-desk.tsx:1047-1070`).
-- No guarantee quote, no rollover refusal explanation, and no card for denial, returned payment or supplier hold.
-- The only lender glossary entries are Operating line, Collateral and Covenant (`glossary.ts:231-252`); there is no package, spread, standing or guarantee term.
+- No package checklist: the six documents (`lender.ts:63-73`) and the computed missing list (`lender.ts:113-120`) are never shown, so a student cannot see what to produce, where, or how many are attached.
+- The filing form is a raw specialist tool: `file_lender_package` demands year-stamped document keys and a verified projection artifact id (`finance-credit.ts:601-736`), yet it has no curated action, no source links and no "why this document" copy.
+- No pre-filing terms comparison: the engine prices complete versus incomplete packages at 80% limit and +1 point spread (`lender.ts:51-54`) plus the band haircut (`lender.ts:363-370`), but nothing shows both options side by side before commitment.
+- The standing band is invisible: `LenderDeskView` projects pledged lots, advance, covenant day and enabling tools only (`protocol.ts:1726-1737`; `observation.ts:1440-1462`), so STRONG / STABLE / WATCH / RESTRICTED never appears as a badge or a change announcement.
+- No guarantee quote: the fee, the 2.00% rate discount and the break-even are never offered as a decision.
+- Covenant comprehension is thin: the table shows id, threshold, actual, derived status and days left (`finance-desk.tsx:1815-1878`), but status is inferred client-side (`finance-plan.ts:269-360`), with no plain-language explanation, no summary of the five key thresholds, no waiver fee, no step-up and no day-306 results sheet.
+- The review window is not drawn: days 1-30, the line due at 275 and the check at 306 live in scattered deadlines, not in one season strip.
+- Collateral protection is implicit: `payoffReady` and `lienReleased` appear in the shelf (`finance-desk.tsx:311-345`), but a sale outlet shows no "sale blocked - lien active" badge with the release path, so a blocked sale can look like a bug.
+- Denial, returned payment and supplier hold are records only, with no explanation of cause, fee or next valid move.
+- Enforcement is a bare badge: "Enforcement active" (`finance-desk.tsx:255-257`) carries no explanation of what the lender can do or how to exit.
+- The lender shelf shows raw lot ids in mono (`finance-desk.tsx:311-314`) rather than asset names and lien status as the picker label.
+- `AIScreen`: the trace lists `file_lender_package` and `pledge_collateral` as tool names with no terms-before/after or metric checks.
 
 ## Proposed UX
 
-- **Lender desk header** (Finance -> Money tab, above the portfolio): standing badge (STRONG / STABLE / WATCH / RESTRICTED) with a one-line reason, line limit, spread, next deadline ("Review window closes in 6 days"), and four metric chips - working capital, debt/NAV, current ratio, capex headroom - each showing value, threshold and a word, not just a colour.
-- **Package checklist panel**: six rows (balance sheet, cash-flow projection, prior-year tax return, insurance proof, lease copies, crop plan), each with source and status (missing / ready / attached / stale), a deep link to where it is produced, and a "4 of 6" progress ring. A footer compares "File complete: 100% limit, 6.5% spread" with "File incomplete: 80% limit, 7.5% spread" side by side.
-- **Review-window timeline**: a season bar with day 1-30 review, day 275 operating-line due, day 306 covenant check, a today marker and a text list of the same dates beneath it for screen readers.
-- **Covenant dashboard**: seven rows (min working capital, max debt/NAV, min current ratio, capex cap, no new debt, insurance maintained, no collateral sale without consent) with threshold, actual, pass/fail and a plain sentence; the four numeric thresholds are summarised as gauges at the top. A row turns amber when within 10% of failing.
-- **Collateral tab**: pledged assets with value, lien holder, ratio, release conditions and a "Sale blocked" badge; a Release lien button prefilled from the record, and a short explanation that a sale is refused until the lender consents.
-- **Guarantee quote card**: "Pay $X to reduce your rate by 2.00%" with the break-even in months and the guaranteed portion.
-- **Action cards**: denial, returned payment and supplier hold each explain what happened, what it blocks and the next valid move, with the prefilled tool button.
-- Primary flow: cash-flow warning -> lender desk -> package checklist -> file (preview terms) -> terms update in header -> watch day 275/306 -> read covenant sheet -> cure, pledge or release.
-- Progressive disclosure: the header carries the decision; the package, covenant and collateral detail live in tabs one click down.
+- **Lender desk (Finance -> Lender):** a header with the standing badge, line limit, spread, next deadline and four metric chips - working capital, debt/NAV, current ratio, capex headroom - each with its threshold and a pass / watch / breach word.
+- **Package checklist:** six rows with document name, source ("Accountant projection", "Insurance office"), status (missing / ready / attached / stale), a deep link to produce it, and a progress ring counting attached documents; a stale row names why it expired.
+- **Review-window timeline:** a season bar shaded for days 1-30, the line due at 275 and the covenant check at 306, with today's marker and a text deadline list beside it.
+- **File preview:** two aligned term cards - `Complete package: limit $X, spread Y%` versus `Incomplete: 80% limit, +1.0 point spread, $Z limit` - with the missing documents listed under the second and the cash and collateral involved.
+- **Filing receipt:** the settled limit and spread before -> after, the band used, the package status and the next deadline, staying until dismissed.
+- **Covenant dashboard:** seven rows with name, threshold, current value, status word and a one-sentence explanation; the five key thresholds summarised on top as gauges. A breached row shows the $250 waiver fee, the +1 point step-up, the cure deadline and what cures it.
+- **Collateral ledger:** pledged assets with lien holder, value, release conditions and a sale-blocked badge; the sale outlet repeats the block with a `Release lien` path.
+- **Guarantee quote:** "Pay $X to reduce your rate by 2.00% - break-even in N months" with a confirm, sourced from `guaranteePricingCents`.
+- **Action cards:** denial (reason, effect, next eligible application), returned payment (fee, cause, supplier hold) and supplier hold (cause, proof, clearance).
+- **Request-credit form:** a bounded whole-dollar amount defaulted to the cash shortfall, a purpose select, unit labels and a live cash-after readout.
+- Primary flow: cash warning -> lender desk -> read metrics -> assemble documents -> file in the window -> read the terms receipt -> manage covenants -> day-306 results.
 
 ## Data and server needs
 
-- Type and render `desks.lender` (`protocol.ts:952`, `observation.ts:633`): `pledgedLots`, `payoffReadyIds`, `releasedLienIds`, `enforcementActive`, `nextCovenantCheckDay`, `enablingTool`, `payoffEnablingTool` (`observe.ts:3271-3320`).
-- Call `get_lender_status` for the desk readout, or project the same fields into `TurnContext`: `package`, `standingBand`, `lineLimit`, `persistedSpreadPts`, `guarantee`, `rollover`, `covenants`, `covenantInputs` (`finance.ts:1540-1620`).
-- Publish the document list, covenant list, thresholds, review days, check day and cure window (`lender.ts:38-101`) to the client so the checklist and timeline are not hardcoded.
-- Surface the persisted line limit and spread funds (`lender.ts:407-438`) so the header shows the terms actually applied.
-- Lender alerts already exist (`observe-alerts.ts:988-1004`); route them into the journal with the deadline math.
-- The waiver fee and step-up are engine constants (`lender.ts:57-60`); the results sheet should read them from the tool result, not recompute.
+- Extend `LenderDeskView` (`protocol.ts:1726-1737`; built at `observation.ts:1440-1462`) with `standingBand`, `rating`, `lineLimitCents`, `spreadPts`, package `{complete, missing, filedKeys}`, review-window dates, covenant rows with threshold / actual / status / explanation, the guarantee quote and per-lot sale-block state. Values must come from `lender.ts` and `get_lender_status` (`finance.ts:1492`), never recomputed in the browser.
+- Publish the covenant thresholds and the 80% / +1 spread constants through the existing exports (`lender.ts:51-54,90-98`) so copy and numbers cannot drift.
+- Add a package-document source map (document -> producing tool and record) so each checklist row can deep-link.
+- Map lender error codes (`language.ts:222-226`) plus package and covenant codes to player copy with the next action.
+- Carry the waiver fee and step-up into the journal as typed lines so the day-306 sheet and the ledger agree.
+- Project the guarantee quote (`lender.ts:1303-1330`) rather than pricing it in the UI.
 
 ## Accessibility
 
-- Keyboard path: Money tab -> Lender desk -> package row -> file -> review; the filing dialog traps focus and returns it to the checklist.
-- Every gauge pairs a number, a threshold and a word; red/amber/green is never the only signal (`MetricGauge` labels must include the status word).
-- The season timeline has a text deadline list beside the bar; reduced motion removes the sliding marker and keeps the dates.
-- Ratios read as "0.6 (limit 0.6)"; percentages are labelled "spread"; money is dollars; all figures use tabular numerals.
-- Checklist statuses are text in a real list, announced by a screen reader; the filing receipt is an `aria-live="polite"` region.
-- Pledge and lien-release dialogs state the blocked sale in words before the confirm button.
+- Covenant gauges pair a number, a threshold and a word; red/amber/green is never the only signal.
+- The season timeline has a text list of deadlines beside the bar, and today's marker is written out.
+- Money in dollars with grouped digits; ratios as "0.6 (limit 0.6)" with a hint; percentages labelled "spread".
+- The package checklist is a real list with statuses read by screen readers; the progress ring has a text count.
+- Dialogs trap focus and return it; the filing receipt is announced in a polite live region.
+- Reduced motion removes sliding timeline markers; the date text remains.
+- At 360 px the metric chips, checklist and covenant rows stack in one column with no horizontal overflow, and row-level actions are 44 px targets.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student understands cash, debt and a simple ratio, and knows the lender runs an annual review.
-- **Likely misconception:** "an incomplete package just delays the loan." The desk must show the two term outcomes side by side before filing, because the package still files at 80% limit and +1 point.
-- **First success:** assemble all six documents, file inside days 1-30 and watch the header terms update.
-- **Teaching order:** the credit metrics -> the package -> the review timeline -> covenants -> collateral and liens.
-- **Safe practice:** the package status and covenant dashboard are read-only until filing, so a student can study thresholds and the what-if terms first.
+- **Prerequisites:** the student understands cash, debt and a simple ratio, and knows the lender has a review window.
+- **Likely misconception:** "an incomplete package just delays the loan." It still files, at the 80% limit and +1 point spread; the preview shows both options side by side.
+- **First success:** assemble all six documents and file a complete package inside days 1-30, then see the terms update on the header.
+- **Teaching order:** the credit metrics, the package checklist, the review timeline, covenants, then collateral and liens.
+- **Safe practice:** the package status and covenant dashboard are read-only until filing, so a student can study the thresholds first.
 
 ## Usability risks
 
-- **Filing incomplete without realising the cost** - prevention: the review shows full terms beside 80% limit and +1 spread; recovery: the filing receipt lists exactly which documents were missing.
-- **Selling pledged collateral** - prevention: the collateral ledger shows the lien holder and the sale-blocked badge; recovery: the sale is refused with the lien amount and a Release lien path, never silently netted.
-- **Missing the day 306 covenant check** - prevention: gauges turn amber before failing and reminders fire at 10 and 3 days; recovery: the results sheet lists the waiver fee, step-up and cure deadline.
-- **Treating red/amber/green as the only signal** - prevention: each chip pairs a number, a threshold and a word; recovery: the covenant row explains each result in plain language.
+- **Filing incomplete without realising the cost** - prevention: the preview shows full terms versus 80% limit and +1 spread; recovery: the filing receipt lists exactly what was missing.
+- **Selling pledged collateral** - prevention: the ledger shows the sale-blocked badge and lien holder; recovery: the sale is blocked with the lien amount and a release path, never silently netted.
+- **Missing the day-306 covenant check** - prevention: gauges turn amber before failing and reminders fire at 10 and 3 days; recovery: the results sheet lists the waiver fee, the step-up and the cure path.
+- **Trust risk - a derived covenant status presented as engine truth** - prevention: the table says status is derived unless the record states one (`finance-desk.tsx:1821-1824`); recovery: the day-306 sheet shows the engine result beside the derived one.
+- **Trust risk - spread read as a percentage of nothing** - prevention: a dollar example on the header ("+1.0 point on a $40,000 line is about $400 a year"); recovery: the journal shows the settled interest.
+- **A missing metric read as zero** - prevention: a covenant with no value says "not measured yet" with its source, never "0"; recovery: the row links to where the value comes from.
 
 ## Emotional experience and pacing
 
 - **Before:** financial anxiety - the season is expensive and cash is thin.
-- **During:** responsible stewardship while assembling documents and watching deadlines.
+- **During:** responsible stewardship - assembling documents and watching deadlines.
 - **After:** relief at a healthy line, or accountability at a breach with a cure plan.
-- **Peak and ending:** filing the complete package is the peak; the day 306 covenant sheet is the ending. Remove the feeling that the lender is an opponent rather than a relationship, and never let a fee appear without its cause line.
+- **Peak and ending:** filing the complete package is the peak; the day-306 covenant sheet is the ending. Remove the feeling that the lender is an opponent instead of a relationship.
 
 ## Juice and feedback moments
 
-- **Package progress ring** (level 1): the ring counts documents as each attaches; reduced motion: same count; sound: none.
-- **Terms update after filing** (level 2): the line limit and spread settle on the header with a journal line; reduced motion: final values; sound: stamp click, opt-in.
-- **Covenant check** (level 3): each gauge resolves to pass or fail with its sentence; reduced motion: final states; sound: none.
-- **Lien block on sale** (level 1): the sale stops with the lien amount and the release button; reduced motion: same; sound: none.
+- **Package progress ring** (level 1): the ring counts documents as each is attached; reduced motion: same count; sound: none.
+- **Terms update after filing** (level 2): the limit and spread settle on the header with a journal line; reduced motion: final values; sound: stamp click, opt-in.
+- **Covenant check** (level 3, milestone): each gauge resolves to pass or fail with its explanation; reduced motion: final states; sound: none.
+- **Lien block on sale** (level 1): the sale stops with the lien amount and a release button; reduced motion: same; sound: none.
 
 ## Open questions
 
-- Do students understand spread and limit as money, or do the terms need a dollar example beside the percentages?
-- Is the day 306 check far enough away to feel like a planning horizon rather than a sudden tax?
-- Should a breach be recoverable in-year, or is next-year planning the honest lesson?
+- Do students understand spread and limit as money, or do the terms need a worked dollar example?
+- Is the day-306 check far enough away to feel like a planning horizon rather than a surprise?
+- Should a breach be recoverable within the year, or is next-year planning the honest lesson?
 
 ## Acceptance criteria
 
@@ -121,31 +129,19 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - [ ] A student can file a lender package inside the window and see their terms change.
 - [ ] The six documents and their sources are visible, with missing items clearly marked.
 - [ ] An incomplete package shows the 80% limit and +1 point spread before and after filing.
-- [ ] The day 306 check lists each covenant's result and any waiver fee.
+- [ ] The day-306 check lists each covenant's result and any waiver fee.
 - [ ] A pledged asset cannot be sold until the lien is released, and the path is clear.
 - [ ] The guarantee quote shows both the fee and the rate discount with a break-even.
 - [ ] Standing bands move on real events and are visible.
 - [ ] Fees and spreads post once and survive the year boundary.
 - [ ] Denial, returned payment and supplier hold each have a specific recovery path.
+- [ ] No raw tool name, package id or JSON appears on the desk; documents and covenants are named in the lender's words.
+- [ ] The filing receipt states the line limit and spread before -> after and remains on screen until dismissed.
+- [ ] At 360 px the desk has no horizontal overflow, and axe reports no serious or critical violations with the filing dialog open.
 
 ## Core dependencies (out of scope)
 
-- Credit pricing, covenant math, collateral valuation and guarantee economics are engine-owned; the UX presents them faithfully.
-- The lender catalog is a stub with no named counterparty wired in; a named provider identity is catalog/content work.
+- Credit pricing, covenant math, collateral valuation and guarantee economics are engine-owned (`lender.ts`; the lending night pass); the UX presents them faithfully.
+- The lender catalog is a stub with no named lender; a named provider identity is catalog/content work.
 - Full tax and accounting depth belongs to the accountant engagement; the lender desk only consumes the projection it produces.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
-  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
-- **Still open** (this report's own Gaps):
-  - The lender projection exists but is unread: `desks.lender` (`protocol.ts:952`, `observation.ts:633`) carries pledged lots, payoff-ready and released lien ids, enforcement, next covenant check day and the enabling tools (`observe.ts:3271-3320`), yet no `_astro` component references it. - still open
-  - `get_lender_status` already returns `package`, `standingBand`, `lineLimit`, `persistedSpreadPts`, `guarantee`, `rollover`, `covenants`, `covenantInputs` and `lenderIdentity` (`finance.ts:1540-1620`), but the Finance desk never calls it or displays its result. - still open
-  - The six documents, seven covenants, published thresholds and 80%/+1 spread rule are not visible anywhere; the desk only derives covenant status from whatever generic records happen to exist (`finance-desk.tsx:1248-1312`, `finance-plan.ts:320-355`). - still open
-  - There is no review-window timeline or deadline banner for day 30, 275 and 306; the calendar is limited to loan payments, policy expiry and capital calls (`finance-plan.ts:742-803`). - still open
-  - The standing band and the 80% limit / spread penalty exist only after the fact in tool output; a player cannot see the terms before filing. - still open
-  - The collateral table shows value and lien but no "sale blocked" state and no Release lien button; the pledge action is buried in the quick-action list (`finance-desk.tsx:1047-1070`). - still open
-  - No guarantee quote, no rollover refusal explanation, and no card for denial, returned payment or supplier hold. - still open
-  - The only lender glossary entries are Operating line, Collateral and Covenant (`glossary.ts:231-252`); there is no package, spread, standing or guarantee term. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- Enforcement and default consequences are engine rules; the UI can only explain the state.

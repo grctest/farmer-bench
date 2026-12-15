@@ -41,6 +41,9 @@ You are the one who keeps the farm from rotting. Every week the collection truck
 | Activate pollution rider | Rider card | Coverage | Rider active with a premium |
 | View penalties | Waste card > History | - | Each miss, fine and recovery |
 
+- **Control specificity:** the collection date is a bounded date picker (minimum tomorrow, maximum the duty's interval horizon, default the next open slot); dead-stock disposal takes a bounded whole-number animal count (maximum the animals on hand) and a method from a short list.
+- **Picker over id:** the animal list, the collection contractor and the rider coverage tier are picked from the farm's lists with a label ("Poultry incinerator - $X per pickup"), never typed as an id.
+
 ## Screens and panels
 
 - **Duty board:** a weekly grid with each duty as a row - duty name, next due, status chip (Clear / Due soon / Overdue), penalty if missed, and a next action.
@@ -56,6 +59,8 @@ You are the one who keeps the farm from rotting. Every week the collection truck
 - **After:** a receipt line in the ledger and the duty reset to Clear with the next date.
 - **Warnings:** due within 24 hours, dead-stock window closing, notice deadline, spill reported.
 - **Urgency ladder:** a single red banner for a closing dead-stock window; no red for routine pickups.
+- **In-dialog receipt:** scheduling, disposal, notice response and rider activation each keep a receipt - what was done, the cost or premium, the next due date - with "Done" rather than closing into a toast.
+- **Deal visible before commitment:** a pickup shows the cost and the penalty avoided; rider activation shows the premium and what it covers before the player confirms.
 
 ## Progression and unlocks
 
@@ -76,6 +81,8 @@ You are the one who keeps the farm from rotting. Every week the collection truck
 - The board is a keyboard-navigable table with a caption.
 - The dead-stock banner is announced once as a polite alert, with a link, not repeatedly.
 - Reduced motion stops the countdown pulse.
+- Keyboard path: the duty board is arrow-navigable by row, the dead-stock card's Dispose action is reachable without leaving the board, Escape closes the schedule sheet with a discard guard, and focus returns to the duty row.
+- At 360 px the board becomes one row card per duty (name, due, status word, next action) with no horizontal overflow, and Schedule/Dispose/Respond targets stay at least 44 px; the hours countdown is a live region announced politely once, and the status chips pass axe with names matching their words.
 
 ## Failure and recovery
 
@@ -99,6 +106,9 @@ You are the one who keeps the farm from rotting. Every week the collection truck
 - **Ignoring a notice to comply** - prevention: the notice card shows the 14-day countdown and the "Respond" action; recovery: responding late explains what the escalation is.
 - **Activating the rider without understanding coverage** - prevention: the rider card summarizes coverage and premium before activation; recovery: the spill path shows rider active or liability due.
 - **Trusting a calm board when a duty is due soon** - prevention: amber Due soon chips appear before red Overdue; recovery: penalty history shows each miss and its resolution.
+- **A dead-stock window read as zero when the clock is unknown** - prevention: if the window has not started to be published, the card says "window not started" rather than 0 hours; recovery: once an animal is recorded the countdown begins and is announced.
+- **A rider premium read as settled before quoting** - prevention: the premium is labelled a quote until activation, and coverage is summarized in words; recovery: the receipt shows the premium charged.
+- **A schedule sheet that traps the player** - prevention: Escape closes it and returns focus to the duty row; recovery: an unscheduled duty keeps its Due soon chip.
 
 ## Emotional experience and pacing
 
@@ -129,6 +139,10 @@ You are the one who keeps the farm from rotting. Every week the collection truck
 - [ ] Missing a duty posts a specific penalty and a recovery step, never a silent failure.
 - [ ] The pollution rider can be quoted, activated and understood.
 - [ ] The board is readable by keyboard and screen reader.
+- [ ] No raw tool name, duty code or contractor id appears on the board or in the sheets; duties are named in words.
+- [ ] Dates and animal counts are bounded, unit-labelled and defaulted, and the rider premium is labelled a quote until activation.
+- [ ] Each pickup, disposal, notice response and rider activation ends in an in-dialog receipt with its cost and next due date.
+- [ ] The board reflows to one card per duty at 360 px with no horizontal overflow, and the dead-stock countdown is announced politely.
 
 ## Core dependencies (out of scope)
 

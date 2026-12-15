@@ -39,6 +39,8 @@ You are the beekeeper who thinks a hive is a number. You split a struggling colo
 | Inspect split readiness | Hive card | Colony | Readiness derived from persisted health |
 | Inspect pollination value | Pollination card | Apiary | Value tied to real colonies present |
 | Read the winter loss recap | Day recap | - | Lost colonies and the ids that survived |
+| Attempt a split | Split dialog | Source colony picker (hive name, health, withdrawal badge), target hive picker | Gate result, recovery date and the next id shown before Confirm |
+| Read the id ledger | Apiary card | - | Read-only list; a filter by hive name, never an id text box |
 
 ## Screens and panels
 
@@ -56,6 +58,8 @@ You are the beekeeper who thinks a hive is a number. You split a struggling colo
 - **After commitment:** the split resolves with a new colony card, or the refusal leaves the hive unchanged.
 - **Warnings:** health falling toward the threshold, withdrawal active, recovery window open, winter approaching.
 - **Never hide:** a refused split, an allocated id, a colony loss, or a hive that is no longer backed by a colony.
+- **Deal visible before commitment:** the split dialog shows the source colony's health against the threshold, withdrawal status, recovery days and the id the new hive would receive, plus the high-water mark before and after - all before Confirm; a gate value the engine has not settled reads "not yet known".
+- **In-dialog receipt:** a successful split ends in a receipt with the new id, the health carried and the recovery date; a refusal ends in a card that names the failed gate (health, withdrawal or recovery) and what would clear it.
 
 ## Progression and unlocks
 
@@ -86,6 +90,8 @@ You are the beekeeper who thinks a hive is a number. You split a struggling colo
 - Ids, percentages and day counts are written plainly; the ledger aligns id, colony and date.
 - Reduced motion: the new colony card simply appears; no swarm animation is required.
 - Plain language: "split" is explained as "starting a new colony from a strong one", and "high-water mark" as "the highest id ever used".
+- The hive grid, split dialog and ledger reflow to one column at 360 px with no horizontal scroll; the ledger's id column never pushes the date off screen.
+- The split dialog is keyboard-complete (colony picker, Confirm, Cancel), targets are 44 px, and the refusal card is a live region so a screen reader hears the gate reason without hunting.
 
 ## Player mental model and learnability
 
@@ -101,6 +107,8 @@ You are the beekeeper who thinks a hive is a number. You split a struggling colo
 - **A weak colony is split** - prevention: the gate shows health against the threshold before confirm; recovery: the refusal names the recovery actions.
 - **A phantom hive earns a fee** - prevention: the pollination card counts only colonies present; recovery: the honey lot names its colony.
 - **Trust risk: two hives share one id** - prevention: the ledger is read-only and unique; recovery: the apiary invariant card flags it.
+- **The split button is disabled with no visible reason** - prevention: the gate chip beside the button names health, withdrawal or recovery with the numbers; recovery: the hive card links to the recovery actions.
+- **A skipped inspection reads as healthy** - prevention: the health field shows "health unknown" instead of a percentage or zero; recovery: schedule an inspection from the hive card.
 
 ## Emotional experience and pacing
 
@@ -131,6 +139,11 @@ You are the beekeeper who thinks a hive is a number. You split a struggling colo
 - [ ] Colony ids are never reused or lowered below the persisted high-water mark.
 - [ ] Split readiness is derived from persisted colony state, not caller flags.
 - [ ] A phantom hive earns no pollination fee and no honey lot.
+- [ ] Colony ids appear only as read-only text in the ledger and receipt, never as an input or a primary card label; hives are chosen by name and health.
+- [ ] The split dialog shows health against the threshold, withdrawal, recovery days and the next id before Confirm, and the deal (colonies before and after) is visible first.
+- [ ] Health is a bounded percentage with its threshold shown, days are whole numbers with a unit, and an unknown value says "health unknown", never 0%.
+- [ ] The split dialog renders at 360 px without horizontal overflow, passes axe with no serious or critical violations, and Escape returns focus to the hive card.
+- [ ] A test names the behaviour: a split on a withdrawn colony is refused and the apiary and high-water mark are unchanged.
 
 ## Core dependencies (out of scope)
 

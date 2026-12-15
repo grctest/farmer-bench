@@ -41,6 +41,7 @@
 | Export power | Power card → "Settle" | None | Metered kWh × state tariff posted once |
 | Release lien | Power card → blocked state | Collateral record | Opens the lender release flow |
 | View NAV | Holdings → NAV breakdown | None | Digester, digestate and power assets counted once |
+| Set spread quantity | Inventory lot → "Apply" | Quantity in kg, bounded to the lot's remaining kg, defaulted to the lot's full weight, with a unit chip and the per-field suggested rate | N/P/K preview and handling cost update before confirm |
 
 ## Screens and panels
 
@@ -59,6 +60,8 @@
 - **After each step:** a journal line and a receipt; the chain view ticks off completed links.
 - **Warnings:** herd below minimum, digester already built, settlement already paid this year, no digestate lot, lot empty, energy site pledged, no meter/tariff, capital or cash short.
 - **Lien block copy:** "Power export is blocked because the energy site is pledged as collateral. Release the lien at the lender desk to sell this power." - always with the enabling action.
+- **Deal visible before commitment:** the build confirmation shows capital and cash after; the spread dialog shows N/P/K applied, handling cost and cash after; the export card shows kWh × tariff and the lien state before either button is enabled.
+- **In-dialog receipt:** the annual settlement, the spread and the export each keep their receipt in the dialog that started them - biogas amount, digestate kg and value, N/P/K and handling cost, or kWh, tariff and dollars - with the journal line and a "Do another" path instead of a toast after the dialog closes.
 
 ## Progression and unlocks
 
@@ -92,6 +95,8 @@
 - Lien status is text plus icon plus colour.
 - Dialogs trap focus and return it; receipts are announced.
 - Reduced motion stops the digester animation; the status text remains.
+- **Keyboard and width:** Tab reaches the field picker, the quantity stepper and the confirm button in order; Escape closes the spread dialog with a discard guard and focus returns to the lot card; at 360 px the N/P/K table and the chain checklist wrap without horizontal overflow and every control is a 44 px target.
+- **Axe and names:** the spread and export dialogs are axe-clean for serious/critical violations, and each button's accessible name matches its visible words ("Spread digestate"), never a tool id.
 
 ## Player mental model and learnability
 
@@ -107,6 +112,8 @@
 - **Trying to sell digestate as grain** - prevention: the lot card says "not a grain lot - cannot be sold as grain"; recovery: the refusal offers apply-to-field or store.
 - **Spreading without seeing the nutrient effect** - prevention: the application preview shows N/P/K applied, handling cost and the field's before/after levels; recovery: cancel, nothing applied.
 - **Exporting power while the energy site is pledged** - prevention: the lien badge on the power card; recovery: a one-click "Release lien" path to the lender desk.
+- **An unread power meter read as $0 due** - prevention: the export card says "not metered" with the reason instead of a zero amount; recovery: a link to the metering tool while the lien state stays visible.
+- **A disabled Export button with no visible reason** - prevention: the disabled state carries the lien or no-tariff sentence inline; recovery: the release or meter action sits one click away.
 
 ## Emotional experience and pacing
 
@@ -138,6 +145,11 @@
 - [ ] Spreading digestate applies N/P/K through the normal nutrient system with no double credit.
 - [ ] Power export is blocked while pledged and the release path is one click away.
 - [ ] The whole chain repeats in a second year without double counting.
+- [ ] The digester, digestate and power surfaces show no raw tool name, JSON or domain id; the lot is named "Digestate", not its internal id.
+- [ ] The spread quantity is bounded by the lot, unit-labelled in kg and defaulted, and the field is chosen from a picker of eligible fields.
+- [ ] The build, spread and export dialogs show the deal (capital, N/P/K, handling cost, kWh × tariff, lien) before the confirm button is enabled.
+- [ ] Each settlement ends in an in-dialog receipt with its journal line, and a second settlement attempt is refused there.
+- [ ] A test names the no-double-count behaviour: digestate reaches NAV once and a second annual settlement adds nothing.
 
 ## Core dependencies (out of scope)
 

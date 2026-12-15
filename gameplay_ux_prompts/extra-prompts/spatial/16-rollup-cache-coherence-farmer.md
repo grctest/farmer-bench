@@ -42,6 +42,9 @@ You change something in a zone and watch the farm notice: the zone mean recomput
 | Compare field quality and NAV | Holdings | - | Both values with their deltas |
 | Open Rollup cache evidence | Season report > Rollup cache evidence | Season | Pass, fail or unavailable per guarantee |
 
+- **Control notes:** the zone is a picker over the field's zones, never a typed zone id; Refresh names the version it is reading from in its label.
+- **Bounds and defaults:** values use one fixed decimal format with units, the version is a plain integer, and the stale chip carries the day of the last settled value.
+
 ## Screens and panels
 
 - **Zone card:** mean, acres, version chip and last-updated day.
@@ -57,6 +60,8 @@ You change something in a zone and watch the farm notice: the zone mean recomput
 - **After commitment:** "Zone B 64.2 (was 71.0). Cache v13. Field quality -0.6. NAV -$420."
 - **Warnings:** "Showing the last settled value from Day 88; the new day has not closed."
 - **Never hide:** a stale value or a version mismatch between the card and the cache stats.
+- **Deal before commitment:** the action preview names the zone, the direction of the mean change and the field-quality and NAV consequences before the player commits.
+- **Receipt in place:** the zone card keeps "Zone B 64.2 (was 71.0) - cache v13 - field quality -0.6 - NAV -$420" after the action, with the stale badge cleared, instead of a toast.
 
 ## Progression and unlocks
 
@@ -82,6 +87,8 @@ Crew work changes cells, and the receipt shows the zone mean recomputing. Automa
 - Keyboard moves through zones and the refresh action.
 - Reduced motion skips the count-up and shows the settled value.
 - "Cache" is explained as "a remembered average" on first use.
+- 360 px: zone cards stack and the version chip and updated-day label wrap under the mean instead of forcing a wide row.
+- Axe: the Stale badge is icon plus word and is part of the card's accessible name; under reduced motion the settled value is announced once, without a count-up.
 
 ## Player mental model and learnability
 
@@ -97,6 +104,8 @@ Crew work changes cells, and the receipt shows the zone mean recomputing. Automa
 - **The player blames the crop for an old number** - prevention: the updated-day chip; recovery: refresh.
 - **Trust risk: field quality updates but NAV does not** - prevention: the two are shown together; recovery: file a finding.
 - **A cache hit hides a change** - prevention: a version bump on every dirty tick; recovery: label the direct aggregate.
+- **A stale mean styled as current** - prevention: the stale chip keeps its date until a recompute lands; recovery: Refresh re-reads and clears it.
+- **A disabled Refresh with no reason** - prevention: while a tick is in flight the button reads "Refreshing..." instead of going silently disabled; recovery: the version chip shows when it last changed.
 
 ## Emotional experience and pacing
 
@@ -129,6 +138,11 @@ Crew work changes cells, and the receipt shows the zone mean recomputing. Automa
 - [ ] Field quality is acreage-weighted and NAV reflects the change.
 - [ ] A reader that bypasses the cache is labelled.
 - [ ] Evidence rows are pass, fail or unavailable.
+- [ ] The zone card shows the mean with a unit, the version as a plain integer and the last-updated day; no raw zone id is used as the label.
+- [ ] A stale value is never styled as current and always carries its date.
+- [ ] The post-action receipt keeps the recomputed mean, version, field-quality delta and NAV delta in place.
+- [ ] At 360 px there is no horizontal overflow, and axe is clean with the cache stats drawer open.
+- [ ] A test names the behaviour: change a cell, assert the version bumps and the next read is not the old mean.
 
 ## Core dependencies (out of scope)
 

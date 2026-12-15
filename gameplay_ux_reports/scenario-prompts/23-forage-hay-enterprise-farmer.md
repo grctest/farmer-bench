@@ -1,109 +1,114 @@
-# Forage-and-hay enterprise farmer - gameplay UX analysis
+# Forage and hay enterprise farmer - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/scenario-prompts/23-forage-hay-enterprise-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - baled forage lots with moisture, quality and combustion risk render in the Equipment desk, selling forage is a guided verb and the Storage desk has forage-specific curing advice, but there is no Forage card or desk, no windrow curing card, no pending-lab result, no head-day budget and no season reconciliation.
+Partially supported - mowing, raking, baling and selling exist, and the Equipment desk already shows windrow moisture, quality, rain risk, cure advice and forage lots with heating risk, but there is no Forage card or desk, no lab test surface for RFV, no head-day budget, and the lot's tested RFV never reaches the sale screen.
 
 ## What the prompt asks for
 
-- Read the forage status: eligible crops, storage bands, windrows and lots, cure advice and capacity before anything is cut.
-- Establish the stand: order seed and plant a forage crop from the supported set.
-- Cut and cure: mow and rake, then watch moisture and weather - rain on a curing windrow is a real loss.
-- Bale and store: bale at the right maturity, pay for storage, and receive both a provenance lot and an ordinary hay lot.
-- Test and budget: send a sample, read the delayed RFV result, and set a head-day budget for the small home herd.
-- Feed or sell: feed a lot to the herd, or sell hay or silage with the tested RFV adjustment, the lien gate and the settled price.
-- Repeat and reconcile: a second cutting, and a season view of seed, work, storage, tests, spoilage, feed and sale proceeds.
-- Screens: Forage card on the map; Forage desk with Field, Windrows, Lots, Labs, Budget and Sell tabs; weather strip; suggestion cards.
-- Preview before commitment: mow and bale cost, the moisture and weather window, storage cost, test turnaround and expected sale net.
-- Never hide: whether RFV is pending or settled, that a price is RFV-adjusted, or where a spoilage loss came from.
-- Failure states: too wet to bale, rain before curing, storage full, lab pending, lien, rejected price, unsupported crop - each with a next action.
-- Accessibility: full keyboard path, no color-only state, units, chart text summaries, reduced motion, explained jargon.
+- A Forage card on the farmstead map and a Forage desk with Field, Windrows, Lots, Labs, Budget and Sell tabs.
+- A header with standing crop, windrows by moisture, lots by RFV, storage used, cover days and a weather-risk chip.
+- Establishing a stand from the supported forage set, mowing, raking, and baling at the right maturity.
+- A windrow card with moisture, curing state, rain exposure and a "bale now / too wet" chip.
+- A lot passport with provenance, quantity, RFV (tested or pending), storage quality and lien.
+- Labs: send a sample, see the sent day, expected result day, a pending chip, then the RFV revaluation.
+- Budget: head count, daily allowance, cover days, and the lots that could feed the herd.
+- A sell ticket with base price, RFV adjustment, fees and net, each line sourced, with the lien gate enforced.
+- Warnings for rain on a curing windrow, too-wet baling, full storage, pending tests, low cover days and liens.
+- A season view reconciling seed, work, storage, tests, feed and sale proceeds.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Forage card on the farmstead map | no | no | no | `farm-board.tsx:167-234` renders field tiles only; `:238-313` herds and buildings |
-| Forage desk with Field, Windrows, Lots, Labs, Budget, Sell tabs | no | no | no | `office-dialog.tsx:53-189` has no Forage desk; `:191-215` maps only the existing desks |
-| Header: standing crop, windrows, lots, storage, cover days, weather risk | partial | partial | partial | `equipment-desk.tsx:1488-1520` lists forage lots; `farm-summary.tsx:83-88` shows today's weather only; `storage-desk.tsx:306-311` shows storage badges |
-| Plant a supported forage crop | partial | yes | partial | Generic `plant` action (`action-catalog.ts:44-52`); `FORAGE_CROPS` (`forage.ts:80-108`) is not shown in the crop picker |
-| Mow / rake / bale guided | partial | yes | partial | `manage_forage` (`registry-work-order-forage.ts:38`) is a specialist action; no mow/rake/bale verbs in `action-catalog.ts` |
-| Windrow card: moisture, curing, rain exposure, bale-ready | no | partial | partial | `ForageFieldRecord` (`forage.ts:207-218`) has moisture, quality, rain hits and status; no windrow projection or bale-ready chip |
-| Bale mints provenance plus hay lots | partial | partial | partial | `baleForage` (`forage.ts:908-1115`) mints one inventory lot plus a `ForageLotRecord` keyed to it; `ForageLotView` (`protocol.ts:1137-1150`) shows one `inventoryLotId` |
-| Labs: pending with expected day, then RFV | no | partial | partial | `ForageTestRecord` (`forage.ts:244-251`) and `testForageLot` (`:1329`); no UI projection |
-| Head-day budget | no | partial | partial | `ForageBudgetRecord` (`forage.ts:254-259`), `setForageBudget` (`:1385`), `forageCoverDays` (`:1462`); no budget component |
-| Feed the herd from a lot | partial | yes | partial | Generic herd feed action; no link from a forage lot or budget |
-| Sell with RFV adjustment, lien and settled price | partial | yes | partial | `action-catalog.ts:880-886` `sell-forage` -> `sell_forage` (`markets.ts:688`); `SettlementTicketBoard` can itemize a preview; no RFV chip or lien view |
-| Spoilage as a visible loss with a cause | partial | partial | partial | `ForageLotView.heatingRisk`, `combustionRiskPct`, `unsaleable` badges (`equipment-desk.tsx:1505-1512`); storage alerts (`infrastructure-assets.ts:2984`) and journal lines; no loss line with date |
-| Season reconciliation | partial | partial | no | `season-recap.ts:139-163` is generic money plus score; no forage attribution |
+| Forage card on the farmstead map | no | n/a | no | `farm-board.tsx:483-488` draws fields, herds, buildings and one apiary tile only; no forage enterprise tile |
+| Forage desk with tabs | no | no | no | No forage desk exists; windrow and lot sections live inside the Equipment desk `equipment-desk.tsx:2559-2698` |
+| Forage header (crop, windrows, lots, storage, cover days, weather) | partial | partial | no | Windrow list `equipment-desk.tsx:2569-2663`; lots `2672-2698`; storage capacity `storage-desk.tsx:396-418`; weather strip `weather-strip.tsx:73-99` |
+| Establish a supported forage stand | yes | yes | partial | Plant is a normal field action; supported crops are named in the mow copy `action-catalog.ts:279-283` |
+| Mow | yes | yes | partial | `mow-forage` `action-catalog.ts:279-287`; cut window `equipment-desk.tsx:2559-2568` |
+| Rake | yes | yes | partial | `rake-forage` `action-catalog.ts:291-299`; inline Rake `equipment-desk.tsx:2640-2648` |
+| Bale with a wetness refusal | yes | yes | partial | `bale-forage` `action-catalog.ts:302-310`; inline Bale `equipment-desk.tsx:2649-2658`; safe moisture target on the gauge `2614-2637` |
+| Windrow card (moisture, curing, rain, bale-ready) | partial | partial | no | Status badge, rain hits, rain-risk days, moisture, days curing, quality, cure advice, bale-window estimate `equipment-desk.tsx:2580-2637`; no explicit "bale now / too wet" word |
+| Lot passport with provenance and RFV | partial | partial | no | Storage lot passport `storage-desk.tsx:168-227`, `lot-quality.ts:375-540`; forage lot line `equipment-desk.tsx:2684-2698`; no RFV field |
+| Lab test with pending chip and revaluation | no | no | no | Forage tests exist in the engine `engine/forage.ts:202-250,914-943`; no frontend test action or RFV display |
+| Head-day budget | partial | partial | no | Herd ration `animals-desk.tsx:464-565`; cover days are explicitly not computed `animals-desk.tsx:2491-2494`; `herd-plan.ts:61` carries an unpublished cover field |
+| Feed a lot to the herd | yes | yes | no | Feed action in the Ration card `animals-desk.tsx:476-500`; ration completeness and switch penalty `500-548` |
+| Sell with RFV adjustment and lien gate | partial | yes | no | `sell-forage` `action-catalog.ts:1315-1320`; `sell_forage` applies tested RFV and ignores caller price `tools/registry/markets.ts:689-809`; sale gate `grain-sale-wizard.tsx:160` |
+| Warnings (rain, wet, storage, test, cover, lien) | partial | partial | no | Windrow rain risk `equipment-desk.tsx:2590-2597`; lot heating/combustion `2679-2698`; storage gates `storage-desk.tsx:294-320`; no cover-day or pending-test warning |
+| Season reconciliation | partial | partial | no | Forage reserve row `season-recap.ts:560-573`; no cuttings/tests/feed/sales table |
+| AI forage view | no | no | no | Raw log `AIScreen.tsx:790-806`; domain grouping only `decision-trace-panel.tsx:107-155` |
+| Keyboard, units, non-colour, reduced motion | partial | partial | n/a | Native buttons and focus trap `action-dialog.tsx:137`; moisture gauge has a target; reduced motion `global.css:216`; charts are text already |
 
-Legend: yes = the requirement is directly supported; partial = the data or a fragment exists but the player-facing surface is incomplete; no = absent.
+Legend: yes = reachable and complete for the requirement; partial = reachable but missing state, preview or recovery; no = absent from that mode; n/a = the mode does not have that surface.
 
 ## Gaps
 
-- `src/_astro/src/components/game/farm-board.tsx` has no Forage card and no windrow or lot representation.
-- `office-dialog.tsx` has no Forage desk, so there is no home for Field, Windrows, Lots, Labs, Budget or Sell tabs.
-- `action-catalog.ts` guides only `sell_forage`; mow, rake, bale, test and budget are schema fields of the specialist `manage_forage` tool.
-- `equipment-desk.tsx:1488-1520` lists lots but shows no windrow moisture or curing state, no bale-ready chip, no rain exposure and no RFV (tested or pending).
-- No lab panel: a test's ordered day, expected result day and arriving RFV are never rendered, and a lot cannot show pending versus tested.
-- No head-day budget panel showing head count, daily allowance and cover days, even though `forageCoverDays` exists.
-- `storage-desk.tsx` shows lot moisture and risk but no forage storage bands or stack capacity against the forage capacity table.
-- No season view reconciling seed, work, storage, tests, feed and sales, and no spoilage reconciliation with causes.
-- `suggestions.ts` cannot raise "Rain in 2 days - bale the curing windrow".
+- There is no Forage enterprise surface: no map card and no desk. Windrows, lots and the bale verbs sit inside the Equipment desk (`equipment-desk.tsx:2559-2698`), so a haymaker must know to look under machinery.
+- No lab flow. The engine models test cost, turnaround, pending tests and RFV revaluation (`engine/forage.ts:202-250,914-943`), and `sell_forage` adjusts the price by tested RFV (`tools/registry/markets.ts:689-809`), but a player can neither send a sample nor see the tested RFV before selling.
+- No head-day budget: the Ration card shows the current herd ration, but cover days are explicitly withheld because daily consumption is not published beside the reserve (`animals-desk.tsx:2491-2494`).
+- The windrow card has excellent ingredients but no single bale-readiness word: status, moisture against a target, quality, rain hits and cure advice are separate (`equipment-desk.tsx:2580-2637`). The prompt's "bale now / too wet" chip is missing.
+- Forage lots show kg, moisture, quality and risk badges (`equipment-desk.tsx:2684-2698`) but no provenance (cutting, field, bale date), no tested/pending RFV, no storage quality and no lien.
+- Storage is handled generically (`storage-desk.tsx:229-237` has a forage class and `lot-quality.ts:882-913` has forage guidance), but there is no forage-specific capacity band or storage-cost preview at bale time.
+- No season view for cuttings, spoilage, feed used and sale proceeds side by side; `season-recap.ts:560-573` shows only a reserve.
+- `glossary.ts:227` explains TMR but not windrow, curing, RFV or head-day.
+- No Forage suggestion exists; `suggestions.ts:116-144` only offers generic harvest and plant.
+- `manage_forage` (schedule, test, budget, status) is server-only (`tools/registry-work-order-forage.ts:39`), so the test and budget operations are reachable only through the generic specialist fallback, if at all.
 
 ## Proposed UX
 
-- **Forage card (farm board):** standing crop acres, windrows by moisture, lots by RFV state, storage used, cover days and a weather-risk chip; clicking opens the Forage desk.
-- **Forage desk:** tabs Field, Windrows, Lots, Labs, Budget, Sell, with a header that keeps standing crop, windrows, lots, storage, cover days and the weather-risk chip visible.
-- **Windrows:** each windrow card shows moisture with a band, curing state, rain exposure and a chip that says "bale now" or "too wet (34%)"; Mow, Rake and Bale are one button each with a preview of cost, moisture and storage.
-- **Lots:** a lot passport with provenance, quantity, RFV tested or pending, storage quality and lien chip.
-- **Labs:** sent day, expected result day, a pending chip, then the RFV value and the revaluation journal line.
-- **Budget:** head count, daily allowance, cover days and the lots that could feed the herd, with a Feed action.
-- **Sell:** lot picker, quantity, outlet, and a ticket preview with base price, RFV adjustment, fees and net - each line sourced.
-- **Season:** cuttings, spoilage, feed used and sale proceeds side by side.
-- **Primary flow:** Forage card -> Windrows -> bale-ready windrow -> Bale -> preview moisture, storage and net -> confirm -> lot minted -> Lab test -> pending -> RFV arrives -> Sell with the adjusted net.
+- **Forage card:** a map tile beside the apiary tile showing standing forage acres, windrows curing with the wettest moisture, lots on hand, cover days and a weather-risk chip. It opens the Forage desk.
+- **Forage desk header:** standing crop, windrows by moisture, lots by RFV state, storage used against capacity, cover days, and a weather chip that opens the strip. One primary next action on the right.
+- **Windrows tab:** one card per windrow with a moisture gauge against the safe band, a single bale-readiness chip ("Bale now" / "Too wet - 34%, wait"), days curing, rain hits and forecast risk, quality, and Rake/Bale verbs inline.
+- **Lots tab:** lot passport rows - provenance (field, cutting, bale day), kg, moisture, quality, RFV with a pending chip or tested value, storage structure, lien chip. Selecting a lot shows storage guidance and the feed/sell choices.
+- **Labs tab:** each test with sent day, expected day, pending or result, and the revaluation line when it lands. A "Send sample" verb names the cost and turnaround before confirm.
+- **Budget tab:** head count, daily allowance, cover days as a bar against a target, and a list of lots that could feed the herd with their estimated days. If consumption is not published, say "Cover days unavailable" rather than computing a guess.
+- **Sell tab:** lot picker, base price, the RFV adjustment (tested or "no test - pays base"), fees and net, each sourced, with the lien gate shown before confirm.
+- **Season tab:** cuttings side by side with seed, work, storage, tests, feed and sales.
+- **Primary flow:** Forage card -> Windrows -> Bale -> Lots -> Test -> Labs pending -> Budget -> Feed or Sell -> journal line -> Season.
+- **Empty state:** "No forage yet. Plant a forage crop, then mow when it is ready."
 
 ## Data and server needs
 
-- Add a typed `ForageDeskView` under `DeskViews` (`protocol.ts:931-962`) with standing crop, windrows (moisture, cure state, rain exposure), lots (provenance, RFV state, lien), pending tests with expected day, the head-day budget and season rows.
-- `EquipmentDeskView` already carries `forageLots: ForageLotView[]` (`protocol.ts:994-997`); promote windrow and lab data next to it rather than reading records by regex.
-- Project `forage.ts` and `forage-constants.ts` state; expose the supported `FORAGE_CROPS` list to the crop picker.
-- Extend `PreviewResult.details` (`protocol.ts:1240-1248`) for mow/bale/test/sell with moisture, storage cost, turnaround and the RFV-adjusted net.
-- Add guided verbs in `action-catalog.ts` for the `manage_forage` schedule, test, budget and status actions plus `sell_forage`.
-- Keep `redactSeeds`; lot ids, RFV and lien fields must survive redaction.
+- Expose the existing forage test operation and pending-test projection in the frontend action catalog; the engine already owns cost, turnaround and RFV (`engine/forage.ts:202-250,914-943`).
+- Publish RFV (tested or pending), provenance and lien on the forage lot line that `equipment-desk.tsx:2684-2698` renders today.
+- Publish a bale-readiness verdict beside moisture and the safe target instead of making the UI re-derive it from `safeMoistureMaxPct` (`equipment-desk.tsx:2614-2637`).
+- Publish daily forage consumption or a cover-day estimate per herd so the Budget tab can be honest; currently the desk says it is unavailable (`animals-desk.tsx:2491-2494`).
+- Surface storage cost and capacity band in the bale preview from `StorageDeskView` (`protocol.ts:1420-1478`).
+- Keep `redactSeeds`; moisture, RFV and prices must survive redaction.
 
 ## Accessibility
 
-- Keyboard path: map -> Forage card -> tablist -> windrow or lot -> dialog -> confirm; `useFocusTrap` covers the office and action dialogs (`office-dialog.tsx:305`).
-- No color-only state: curing, bale-ready, pending, spoilage and lien each carry an icon and a word.
-- Units everywhere: tons, %, moisture, RFV, $/ton, head-days, with tabular figures.
-- Moisture, RFV and cover-day charts need text summaries and table toggles.
-- Reduced motion removes bale and count-up animations; final values remain.
-- 8th-grade copy; "windrow", "curing", "RFV" and "head-day" explained on first use via `glossary.ts`.
+- Keyboard path: map -> Forage card -> tablist (arrow keys) -> windrow or lot -> dialog -> confirm; focus trapped and restored (`action-dialog.tsx:137`, `hooks/use-focus-trap.ts:38-41`).
+- Curing, bale-ready, pending, spoilage and lien each carry an icon and a word, never colour alone.
+- Units everywhere with tabular figures: t, kg, %, moisture, RFV, $/t, head-days.
+- Moisture and RFV history need text summaries and table toggles; the current gauges are already numeric, not chart-only.
+- Reduced motion (`global.css:216`) removes the bale and count-up effects; final values remain.
+- 8th-grade copy; add windrow, curing, RFV and head-day to the glossary beside TMR (`glossary.ts:227`).
 
 ## Player mental model and learnability
 
 - **Prerequisites:** hay must cure before baling; moisture and rain change quality; RFV measures feed value; a head-day budget plans winter feed.
-- **Likely misconception:** "Bale as soon as it is cut." Moisture and curing decide - the windrow card must show the bale-ready band, not just a number.
-- **First success:** baling the first lot and seeing the stack appear in storage.
-- **Teaching order:** plant -> mow -> rake -> bale -> test -> budget -> sell or feed.
+- **Likely misconception:** "Bale as soon as it is cut." The windrow card must show the bale-ready band as a word, not just a number, and the confirm must repeat the moisture risk.
+- **First success:** baling the first lot and seeing it appear in the lots list.
+- **Teaching order:** plant, mow, rake, bale, test, budget, then sell or feed.
 - **Safe practice:** practice mode; baling is previewed with its moisture warning; a sale is previewed with the RFV-adjusted net.
 
 ## Usability risks
 
-- **Wet hay is baled and spoils** - prevention: the moisture band and bale-ready chip plus a warning in the confirm; recovery: the spoilage report names the cause and the lot history shows it.
+- **Wet hay is baled and spoils** - prevention: the moisture band, the bale-ready chip and a warning in the confirm; recovery: the spoilage line names the cause and the lot history shows it.
 - **A pending RFV is read as final** - prevention: a pending chip with the expected day; recovery: the revaluation journal line when it lands.
-- **The lot's crop is mistyped at sale** - prevention: no crop-id field; the lot picker carries its own identity and certification; recovery: the certification check reads the lot, not the player.
-- **Trust risk: spoilage silently eats quantity** - prevention: storage losses appear as a line with a cause and a date; recovery: the lot history.
+- **The lot's crop is mistyped at sale** - prevention: no crop-id field; the lot picker carries its own identity and certification; recovery: certification reads the lot, not the player.
+- **Trust risk: spoilage silently eats quantity** - prevention: storage losses appear as a line with a cause and a date; recovery: the lot passport history.
+- **A bale action is disabled with an invisible reason** - prevention: the Bale button reads "too wet (34%)" or "storage full" on its face; recovery: the windrow card offers the cure countdown or a sell action.
 
 ## Emotional experience and pacing
 
 - **Before:** weather-watching alertness - the sky is part of the plan.
 - **During:** the rhythm of cut, rake, bale, with a real decision at each moisture reading.
-- **After:** satisfaction at a good-smelling lot; acceptance when rain wins.
-- **Peak and ending:** the first tested bale is the peak; the winter feed budget is the ending. A lot must never lose value for no visible reason.
+- **After:** satisfaction at a sweet-smelling lot; acceptance when rain wins.
+- **Peak and ending:** the first tested bale is the peak; the winter feed budget is the ending. Remove the feeling that a lot lost value for no visible reason.
 
 ## Juice and feedback moments
 
@@ -117,6 +122,7 @@ Legend: yes = the requirement is directly supported; partial = the data or a fra
 - Should the player see RFV before selling, or is the test an optional cost some players will skip?
 - How many head-days of cover should a first-year player be expected to carry?
 - Is the bale-ready band best shown as a gauge or as a plain "bale now" chip?
+- Should the Forage desk live beside the Equipment desk or replace the forage sections inside it?
 
 ## Acceptance criteria
 
@@ -131,28 +137,13 @@ Legend: yes = the requirement is directly supported; partial = the data or a fra
 - [ ] Sale uses the lot's identity, applies the RFV adjustment, enforces the lien and rejects a caller price.
 - [ ] Spoilage appears as a visible loss with a cause.
 - [ ] The season view reconciles seed, work, storage, tests, feed and sales.
+- [ ] No raw lot, windrow or tool id is shown on the Forage desk; ids live only in the lot passport disclosure.
+- [ ] Moisture, seed rate, feed amount and quantity are bounded, unit-labelled and defaulted where safe.
 
 ## Core dependencies (out of scope)
 
-- Curing, rain damage and spoilage are engine models advanced at Night (`forage.ts`).
-- `FORAGE_CROPS`, storage bands and the forage-test turnaround are catalog and engine truth (`forage-constants.ts`).
+- Curing, rain damage and spoilage are engine models advanced at Night (`engine/forage.ts`).
+- `FORAGE_CROPS`, storage bands and the forage-test turnaround are catalog and engine truth (`engine/forage.ts:80-109,202-250`).
 - RFV revaluation and the daily forage allowance are engine authority.
-- Hay pricing and the lien gate are engine and catalog truth.
-- Two distinct inventory lots for provenance and hay are engine lot-minting work; the UI can only display what is minted.
+- Hay pricing and the lien gate are engine and catalog truth (`tools/registry/markets.ts:689-809`).
 - Certification coverage must read the lot's persisted crop identity; the UI must not offer a crop-id field.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
-- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): flower stand/lot detail; unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
-- **Still open:**
-  - `src/_astro/src/components/game/farm-board.tsx` has no Forage card and no windrow or lot representation.
-  - `office-dialog.tsx` has no Forage desk, so there is no home for Field, Windrows, Lots, Labs, Budget or Sell tabs.
-  - `action-catalog.ts` guides only `sell_forage`; mow, rake, bale, test and budget are schema fields of the specialist `manage_forage` tool.
-  - `equipment-desk.tsx:1488-1520` lists lots but shows no windrow moisture or curing state, no bale-ready chip, no rain exposure and no RFV (tested or pending).
-  - No lab panel: a test's ordered day, expected result day and arriving RFV are never rendered, and a lot cannot show pending versus tested.
-  - No head-day budget panel showing head count, daily allowance and cover days, even though `forageCoverDays` exists.
-  - `storage-desk.tsx` shows lot moisture and risk but no forage storage bands or stack capacity against the forage capacity table.
-  - No season view reconciling seed, work, storage, tests, feed and sales, and no spoilage reconciliation with causes.
-  - `suggestions.ts` cannot raise "Rain in 2 days - bale the curing windrow".
-- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

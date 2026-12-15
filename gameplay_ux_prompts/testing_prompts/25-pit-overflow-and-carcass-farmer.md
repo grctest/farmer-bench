@@ -39,6 +39,8 @@ You are the farmer who hopes waste takes care of itself. You register a minimal 
 | Inspect pathogen load | Carcass card | - | Compounding level and the multiplier it feeds |
 | Inspect predation risk | Barn card | - | The multiplier from uncollected carcasses |
 | Read the Night recap | Day recap | - | Overflow, disposal and predation lines |
+| Set the haul amount | Haul dialog | Tonnes (0 to the pit's current kilograms, 0.1 t step, default the overflow volume) | Clamped to the mass on hand; the maximum is written under the field |
+| Pick a haul destination | Haul dialog | Destination picker (facility name and distance, never an id) | The facility's remaining intake shows before Haul |
 
 ## Screens and panels
 
@@ -56,6 +58,8 @@ You are the farmer who hopes waste takes care of itself. You register a minimal 
 - **After commitment:** the Night lines post the real amounts and the cards update.
 - **Warnings:** pit above eighty percent, a carcass one day from its deadline, predation risk rising, a haul that would empty the pit.
 - **Never hide:** an overflow charge, a compounded disposal cost, or a carcass that was removed by predation rather than disposal.
+- **Deal visible before commitment:** the Haul dialog shows one deal row - mass before, tonnes moved, mass after, haul charge and cash after - and the disposal action shows the charge and the pathogen level after; estimates are marked, missing values say "not published".
+- **In-dialog receipt:** after a haul the receipt keeps the mass before and after, the posted charge and the storage reconciliation until dismissed; a refused haul leaves the pit unchanged and names the maximum allowed.
 
 ## Progression and unlocks
 
@@ -85,6 +89,8 @@ You are the farmer who hopes waste takes care of itself. You register a minimal 
 - Mass carries kilograms and tonnes, deadlines carry days, and charges carry a currency label, all in tabular figures.
 - Reduced motion: the fill bar steps to its value; the Night recap appears as a list.
 - Plain language: "pathogen load" is explained as "how much disease risk the dead stock is creating".
+- At 360 px the pit card, carcass list and haul dialog stack in one column with no horizontal overflow; the fill bar keeps its kilogram label rather than shrinking to a colour strip.
+- Every control in the haul dialog and carcass list is reachable by Tab in reading order, has a 44 px target, and its accessible name matches the visible label ("Haul manure", not "submit").
 
 ## Player mental model and learnability
 
@@ -100,6 +106,8 @@ You are the farmer who hopes waste takes care of itself. You register a minimal 
 - **A haul double-debits or mints mass** - prevention: mass before and after in the dialog; recovery: the storage invariant card.
 - **A carcass is forgotten** - prevention: a persistent carcass card and farm-board warning; recovery: the disposal action.
 - **Trust risk: waste accumulates for free** - prevention: the Night recap always shows the charges; recovery: the pit and carcass cards reconcile with the ledger.
+- **A pending charge is read as zero** - prevention: an unsettled value renders as "not yet posted", never 0 kg or $0; recovery: the Night recap fills the row when it settles.
+- **The haul dialog traps the player** - prevention: Escape closes it with a discard guard and focus returns to the pit card; recovery: after a refusal the amount keeps its value and the maximum is shown so the next attempt succeeds.
 
 ## Emotional experience and pacing
 
@@ -132,6 +140,11 @@ You are the farmer who hopes waste takes care of itself. You register a minimal 
 - [ ] Disposal cost and pathogen load compound per missed deadline.
 - [ ] Uncollected carcasses raise the predation multiplier rather than vanishing.
 - [ ] The player is warned before the overflow, not only after.
+- [ ] No raw tool name, facility id or JSON appears on the pit card, carcass card or haul dialog; ids live only in a hover title when they disambiguate.
+- [ ] The haul amount is bounded by the pit's kilograms, unit-labelled in tonnes, and defaults to the overflow volume; the destination is a picker, not free text.
+- [ ] The deal row (mass before, moved, after, charge, cash after) is visible before Haul is confirmed, and the haul ends in a receipt.
+- [ ] The haul dialog renders at 360 px without horizontal overflow, passes axe with no serious or critical violations, and Escape returns focus to the pit card.
+- [ ] A test names the behaviour: an over-max haul is clamped with a visible notice, and a pending charge is never displayed as zero.
 
 ## Core dependencies (out of scope)
 

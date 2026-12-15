@@ -40,6 +40,8 @@ You are steering a wheat crop through its most fragile fortnight. Flowering is a
 | Harvest | Crop desk > Harvest | Field, machine | Final bushels with the heat and shatter attribution |
 | Sell | Granary > Sale | Lot | Sale ticket at the settled grade |
 
+- **Sale ticket controls:** the lot is a picker showing grade and bushels, the sale window is a bounded choice, and the quote is shown as settled - never a typed id or an editable price.
+
 ## Screens and panels
 
 - **Flowering watch card:** anthesis estimate with a date range, not a single date; a heat outlook strip for the next 7 days with each day's band; the dryness index; and a shatter risk meter that only appears once the crop is drying.
@@ -56,6 +58,8 @@ You are steering a wheat crop through its most fragile fortnight. Flowering is a
 - **After commitment:** the event journal line names the field, the date, the maximum temperature and the factor applied; the harvest summary repeats it.
 - **Warnings:** heat forecast across anthesis, shatter risk rising, and harvest window closing before the crop is fully dry.
 - **Never hide:** that the heat loss factor is stage-specific, that anthesis is an estimate, that shatter depends on dryness rather than heat, and that a plant date change next season is a different decision from this season's.
+
+- **In-dialog receipt:** irrigation and harvest priority each end with a receipt pairing cost with the expected effect ("$140 and 40 mm for an estimated 9% less heat exposure"), kept beside the accepted estimate until dismissed; the harvest summary is the final receipt.
 
 ## Progression and unlocks
 
@@ -87,6 +91,9 @@ You are steering a wheat crop through its most fragile fortnight. Flowering is a
 - Reduced motion: the grain-set loss count snaps to its value; the heat strip does not animate.
 - Plain 8th-grade copy; "anthesis" is explained as "flowering" on first use.
 
+- At 360 px the flowering watch card keeps the anthesis range and heat strip in one column, and the two-loss harvest lines stack with no horizontal overflow; irrigate and harvest buttons are 44 px targets.
+- Axe clean with the flowering card and the irrigate dialog open; the anthesis range's accessible name includes "estimated", and the heat strip has a text line per day rather than colour alone.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows weather can hurt a crop at different times and that harvest timing matters.
@@ -101,6 +108,9 @@ You are steering a wheat crop through its most fragile fortnight. Flowering is a
 - **Heat loss and shatter loss are conflated** - prevention: separate cards, separate receipt lines at harvest; recovery: the harvest summary attributes each.
 - **A planting-date fix is expected to rescue this season** - prevention: the preview says "next season" when the crop is already emerged; recovery: this season's cards offer irrigate or harvest.
 - **Irrigation is assumed free** - prevention: the dialog shows cost and water charge before confirming; recovery: the ledger receipt.
+
+- **A disabled Irrigate with no visible reason** - prevention: with no water right left the button stays with "no water left - next allocation day 5"; recovery: the harvest-priority path remains offered.
+- **A missing shatter figure read as no risk** - prevention: "shatter estimate unavailable" on the meter; recovery: the harvest summary reports what settled.
 
 ## Emotional experience and pacing
 
@@ -133,6 +143,12 @@ You are steering a wheat crop through its most fragile fortnight. Flowering is a
 - [ ] The harvest summary attributes each loss to its event and reconciles against final bushels and grade.
 - [ ] Irrigation and harvest priority show cost and expected effect before confirmation.
 - [ ] Forecast heat is presented with uncertainty, and an unavailable stage projection shows an honest unavailable state.
+
+- [ ] No raw tool name, JSON or field id appears on the flowering card, harvest summary or sale ticket; fields, machines and lots are named.
+- [ ] Anthesis is a labelled range, temperatures °C, losses percent and bushels, and every estimate is visually distinct from settled values.
+- [ ] Irrigation and harvest priority show cost and expected effect before Confirm, and each ends in a receipt.
+- [ ] A disabled action states its reason, and Escape closes each dialog back to the card.
+- [ ] A test names the behaviour: a hot day at flowering posts grain-set loss and late dryness posts shatter, each attributed separately at harvest.
 
 ## Core dependencies (out of scope)
 

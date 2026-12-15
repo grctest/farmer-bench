@@ -1,111 +1,116 @@
-# Sorting-rasterization - gameplay UX analysis
+# Sorting and rasterization - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/extra-prompts/operations/05-sorting-rasterization-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the farm map and a per-machine resume list exist, and the engine already sorts the queue deterministically and rasterizes coverage with an honest permille fallback, but no queue board, why-this-order popover, pause banner or coverage overlay reaches the player.
+Partially supported - the ranked queue, the why-this-order disclosure, the fairness summary and an exact-percentage coverage receipt exist, but there is no preemption banner, no priority or pause verb on the queue surface, and no worked-cell map to trust or to fall back from.
 
 ## What the prompt asks for
 
-- A Queue board of ranked job rows - priority chip, enterprise tag, created day, status - with the active row pinned first.
-- A "Why this order?" popover that answers in plain language ("Priority 5. Created day 12 - earlier than #44 on day 13. Same priority, so older wins.").
-- Priority set at order creation, with a preview of the new rank before a change commits.
-- Pausing an active order with a reason: the machine is released, and the job keeps its place and progress, with a "Resume when free" path.
-- A field map whose worked overlay equals the worked prefix after every advance - recomputed, never appended or double-counted - with worked versus passed-over visible.
-- A coverage legend and an exact percentage beside the drawing, plus a "Map simplified - over 512 coverage runs. Progress 62% is exact." note when the cap forces the permille fallback.
-- Honest unavailable states: "not available" rather than a guessed percentage or a blank map.
-- A Manual scheduler inspector (queue list, priorities, mask statistics, cell-resolution control) and a brief AI dispatch log.
-- Teaching the idea that a queue is a rule, not a mood: every rank has a stated tie-break.
+- An explainable order: any player can ask "why is this job next?" and read priority, then age, then id.
+- A fair preemption: a paused job keeps its place, its progress and its reason, and the machine is visibly released.
+- A truthful field map: worked cells equal the worked prefix, recomputed each advance, never appended twice.
+- Bounded detail: when coverage is too large to draw, the map falls back with a plain note while the percentage stays exact.
+- Stewardship: the player can tell a field that was worked from one that was only passed over.
+- Learning: the queue is taught as a rule, not a mood.
+- Priority at creation is bounded, defaulted and previewed as a rank; pause uses a reason picker, not free text.
+- Previews and receipts: rank move, machine released, progress kept, before a jump is committed.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Queue board with ranked rows | no | partial | partial | `workOrders` is untyped on the wire (`protocol.ts:1201`); Manual lists raw items (`PlayScreen.tsx:561-563`); ranking exists only inside the machine dossier (`machine-dossier.ts:471,500-506`) |
-| Explain an order's rank | no | no | no | `resumeStep` prints only "queued behind N orders" (`machine-dossier.ts:512-544`); no priority/age/id comparison is ever shown |
-| Priority at creation | no | no | partial | `start_work_order` schema carries no priority (`registry/scheduler.ts:340-370`); `reorder_work_order` is a specialist tool (`registry/scheduler.ts:534-580`) |
-| Pause keeps place, progress, reason | partial | partial | partial | `pause_work_order` exists (`registry/scheduler.ts:440-485`); paused rows appear only in a machine's "Repair & resume" list (`equipment-desk.tsx:1040-1078`) |
-| Machine released on pause | no | no | no | No UI shows a released binding; `resumeStep` describes the status but not the hold |
-| Worked-prefix overlay on the map | no | no | no | `FarmBoard` fills by crop and labels acres only (`farm-board.tsx:216-299`), legend "area = acres · colour = crop" (`farm-board.tsx:316-319`); layout is an acres treemap (`map-layout.ts:103`) |
-| Exact percentage beside the map | no | no | no | `progressPct` is on the wire (`observe.ts:1651-1689`) but no component renders it |
-| Bounded detail with a fallback note | no | no | no | Caps live engine-side (`work-orders.ts:881-901`); the note goes to the effect stream, not the player |
-| Manual inspector / cell resolution | no | partial | partial | `get_action_capacity` is a specialist read (`registry/scheduler.ts:192-330`), reachable via "More tools"; no mask stats or resolution control |
-| Dispatch log for the cockpit | no | no | no | No UI reads `pausedOrders`, `boundMachines` or `resumeTelemetry` from the capacity readout |
-| Honest unavailable state | partial | partial | partial | `explainCode` explains only a fixed code list and otherwise title-cases the code (`language.ts:32-38`) |
+| Ranked queue rows | partial | partial | no | `work-orders-desk.tsx:293-356` renders the queued orders with a rank number, priority chip and wait ticks |
+| Explain an order's rank | yes | yes | no | "Why this order?" disclosure, `work-orders-desk.tsx:330-351` |
+| Fairness / starvation explainer | partial | partial | no | `work-orders-desk.tsx:320-329` and `:358-382`; threshold falls back to the words "the published threshold" |
+| Pin the active order on top | no | no | no | `queueRows` filters to `status === 'queued'`, `work-orders-desk.tsx:77-90` |
+| Pause / resume from the row | no | partial | no | Generic specialist forms only; no row verb in `work-orders-desk.tsx:384-456` |
+| Preemption banner with reason | no | no | no | No paused-by-preemption banner exists; `pausedReason` is a bare warning span, `work-orders-desk.tsx:137-139` |
+| Priority at creation | partial | partial | no | Not a curated field on the start actions, `action-catalog.ts:169-307`; `reorder_work_order` exists as a tool |
+| Exact coverage percentage | yes | yes | no | `coverage-receipt.tsx:270-283` labels the engine value "exact" |
+| Map detail / fallback note | yes | yes | no | `coverage-receipt.tsx:89-116`, `:129-149`, `:294-316`; `WORK_ORDER_MASK_FALLBACK` notices are listed |
+| Worked-cell field map | no | no | no | Only a text strip band overlay, `field-desk.tsx:867-953`; no worked-versus-unworked mask |
+| Zone / strip distribution | yes | yes | no | Zone board and strip overlay, `field-desk.tsx:725-1031` |
+| Cell-resolution control | no | no | no | Grid LOD is engine-owned and read-only in `grid-telemetry.tsx:315-360` |
+| Dispatch log with sorted order and preemptions | no | no | partial | Journal witness rows only, `GameScreen.tsx:545-570` |
 
-Legend: yes = a player-facing surface exists; partial = only raw data or a specialist tool; no = nothing in the UI.
+Legend: yes = the surface exists and reads engine values; partial = the surface exists but omits a required fact or control; no = nothing player-facing exists.
 
 ## Gaps
 
-- `src/_astro/src/components/game/` has no queue component at all. The only ordering logic in the client is `compareQueue` inside `machine-dossier.ts:500-506`, and it is scoped to one selected machine in the Equipment desk.
-- The scheduler's real order is `compareWorkOrderUrgency` - priority desc, due day, created tick, id (`scheduler/work-orders.ts:1494-1510`) - and `sortWorkOrders` adds enterprise round-robin inside a priority bucket (`scheduler/work-orders.ts:1512-1560`). The UI never shows either rule, so a jump in the line looks arbitrary.
-- The pause reason, held machine and resume step exist in `WorkOrderState` (`scheduler/work-orders.ts:422-510`) but there is no pause banner and no "Resume when free" verb anywhere in Guided Farm.
-- The map is a crop-colored treemap: no zone outline, no worked texture, no percentage, no text alternative like "62% worked, 3 zones, detail simplified".
-- Coverage rasterization (`rasterizeOrderCoverage`, `scheduler/work-orders.ts:1012-1045`) and the permille fallback (`permilleBandsForProgress`, `:1121`) are engine-only. The player cannot see which path produced a number, and the fallback note is never surfaced.
-- `get_zone_detail` paginates 25 cells at a time (`registry/observability.ts:1226-1300`) and is buried in the tool index; it is not a map.
+- **Queue rank does not match the documented rule.** `queueRows` sorts by priority, then due day, then id (`work-orders-desk.tsx:77-90`), while the paused/resume ranking is priority, then age, then id (`carry-over.ts:507-515`). The why-popover honestly says the scheduler comparator is not published (`work-orders-desk.tsx:334-341`), which admits the list is a mirror, not the answer.
+- **The active row is missing.** The queue excludes active and paused work orders, so the player cannot see the job holding the machine, let alone a preemption that displaced it.
+- **A pause is a dead end on the desk.** The paused/overdue rail shows id, status, bumps, window and TTL (`work-orders-desk.tsx:384-456`) but no Resume, Cancel, History or condition control; those exist only as generic tool forms.
+- **No preemption receipt.** Nothing states "order #31 paused - the harvest needed the combine; progress kept; machine released". The engine records a paused reason (`scheduler/index.ts:1713-1735`) but the UI does not pair it with the machine.
+- **The map is not a map.** The strip overlay is a proportional bar with band text (`field-desk.tsx:901-943`); worked cells, unworked texture and a legend are absent, so the player cannot audit the worked prefix.
+- **Fallback is shown, resolution is not.** `coverage-receipt.tsx:294-298` correctly says cell size is not a fallback cause, but there is no detail drawer showing runs, cells and resolution side by side, and no resolution control.
+- **Unavailable coverage can read as a blank.** `progressPct` is required by `WorkOrderView` (`protocol.ts:4110`), so a missing engine percentage has no honest "not available" path in the receipt.
 
 ## Proposed UX
 
-- **Queue board (Guided Farm, one panel above the chores):** numbered rows "#1 WO-31 · harvest · Field F-12 · priority 5 · day 12 · working", active row pinned and marked with a hammer icon plus the word "Working". Each row is a button opening a row drawer.
-- **Why this order? popover:** "Priority 5 beats #44's priority 3. If priorities tie, the older order goes first; if age ties, the lower id wins." The compared order ids are shown side by side, and the phrasing matches `compareWorkOrderUrgency` exactly.
-- **Priority control:** a stepper on the new-order dialog ("Priority 3 - runs after #31 and #44") with a preview of the resulting rank; a row-level "Change priority" verb uses `reorder_work_order` and previews "moves from #3 to #1".
-- **Pause banner:** "Order #31 paused - the harvest needed the combine. Progress 62% kept, combine released." with "Resume when free" and "Change condition" buttons; the banner persists until the order resumes or is cancelled.
-- **Field map overlay:** on the existing farm map, worked cells in a hatched texture, unworked in the field's crop tint, zone boundaries outlined; a legend row "hatched = worked · tint = crop · outline = zone" and "62% worked (exact)" beside it.
-- **Coverage detail note:** on the order card, "Map simplified - over 512 coverage runs. Progress 62% is exact." with a "Details" disclosure showing runs, cells and cell size.
-- **Empty states:** "The queue is empty. Create an order from a field to start the line." and "This field has no coverage yet."
-- Primary flow: notice the ranked line and the map -> open a row -> read why it ranks there -> pause or reprioritize after a preview -> watch the row move and the map redraw -> read the settled percentage.
-- **Manual inspector:** a compact Queue section in the Equipment desk with the full list, priority column, mask statistics (runs, cells, cell size, fallback flag) and a cell-size select; no new page.
-- **AI cockpit:** a one-line dispatch log per pass: "Pass 2: sorted 7 orders; #31 preempted #44 (priority 5 > 3); mask cells 12 480 (band fallback)". No motion.
+- **Queue board header.** "Line · 4 waiting · next dispatch: harvest field 3" plus a legend chip "rank = priority, then wait, then id". The active order is pinned in a separate "On the machine" row above the queue, with its machine and crew chips.
+- **Ranked row.** `#3` in tabular text, operation, enterprise tag, priority chip, "waiting 6 ticks", due day and status. A single row action menu holds "Why this order?", "Pause", "Change priority" and "Details".
+- **Why this order? popover.** A sentence plus a small comparison table: this order versus the one directly ahead, each row priority, created day, wait ticks, id, and the winning reason highlighted.
+- **Pause flow.** Reason picker from the engine's paused kinds (`weather`, `operator`, `zone_blocked`, `carry-over.ts:275-333`), then a confirm block: "Machine combine 1 released · progress 62% kept · rank #3 held". The receipt stays in the dialog with "Resume when free" and "Done".
+- **Field map.** A cell-free but honest zone map: one row per zone, worked share as a filled bar, a texture hatch for the unworked remainder and a legend. The exact percentage sits beside it as the authoritative number.
+- **Fallback state.** "Map simplified - 1,204 coverage runs over the 512 run cap. Progress 62% is exact." with a Details disclosure listing runs, cells, resolution and the cap that fired.
+- **Unavailable state.** "The map isn't available for this order. Progress 62% is the engine's worked share and the order keeps working." Never an empty bar.
+- **Manual inspector.** A compact table of queue position, priority, wait, due day, coverage runs, cells and resolution, with a resolution select only if the grid exposes it; otherwise a read-only "resolution is set by the engine at 5 m".
 
 ## Data and server needs
 
-- Type `workOrders` in `protocol.ts:1201` with the published `WorkOrderObservation` fields (`observe.ts:1651-1689`) plus `queuePosition`, `pausedDays`, `overdueDays`, `machineHoldDaysLeft` if the engine can publish them.
-- Project a `capacity` block into `TurnContext` from `get_action_capacity`'s existing data (`registry/scheduler.ts:192-330`) so the desk does not need a raw tool call; include `queued`, `active`, `boundMachines`, `schedulableMachines`, `pausedOrders[].predictedClearTick`.
-- Publish a coverage summary per order: `{progressPct, zones, runs, cells, cellM, fallbackReason}`. The engine already computes all of it in `rasterizeOrderCoverage`/`advanceWorkOrder`; this is a projection, not new math.
-- Route `WORK_ORDER_MASK_FALLBACK` (`scheduler/work-orders.ts:901`) and `WORK_ORDER_MASK_FALLBACK_NOTE` into a notice or `yesterday` activity entry so the note has a real source.
-- Keep the scheduler authoritative: the UI must render the server's order and never re-sort locally; `redactSeeds` stays as is.
+- `WorkOrderView` already carries `progressPct`, `pausedReason`, `createdTick`, `fairness`, `zoneProgress`, `committedZones`, `doneAcres`, `coverageRuns` and `coverageNote` (`protocol.ts:4110-4152`); reuse them rather than re-deriving.
+- Add a server-computed `queuePosition` and `queueExplanation` from the scheduler's own comparator, so the UI never re-sorts (`work-orders-desk.tsx:72-76` admits it cannot).
+- Add `preemptedByOrderId`, `machineId`, `machineReleased` and `rankHeld` to the paused projection so the banner and receipt can name the deal.
+- `coverageNote` already publishes `mapState`, `reason` and `capValue`; add `cellM`, `cells` and `runs` to the same bounded note for the detail drawer.
+- Expose the coverage cell mask, or a bounded per-zone worked share, in `spatial.fields`; the engine rasterizes exactly the worked prefix (`scheduler/work-orders.ts:1020-1043`).
+- Keep the raw mask out of the player wire; the Elysia redaction should send counts and bounded strips only.
 
 ## Accessibility
 
-- Queue rank is text ("#3"), not position alone; the active row uses an icon plus the word "Working".
-- The map gets a text alternative: "62% worked, 3 zones, detail simplified", and the percentage is readable without the SVG.
-- Worked versus unworked uses texture plus outline plus legend, never hue alone; the crop tint stays distinguishable in grayscale.
-- Keyboard: the queue is an ordered list, arrow keys move, Enter opens the row, Escape closes the popover and returns focus to the row.
-- Numbers use tabular figures with units ("62%", "512 runs", "10 m cells"); reduced motion makes the overlay jump to its final state and the banner appear without sliding.
+- Rank is text (`#3`), not position alone; the active row carries an icon and the words "on the machine".
+- The map legend and percentage are reachable without the graphic; the percentage is plain text, never a bar-only value.
+- Worked versus unworked uses hatch plus outline, not hue alone.
+- The queue is a list with arrow-key navigation, Enter for details and Escape returning focus to the same row.
+- Pause and priority dialogs trap focus, announce the receipt with `aria-live`, and return focus to the row.
+- Reduced motion: the rank reorder and the pause banner appear in place; no slide, no count-up that changes the settled number.
+- At 360 px the rank, enterprise and status share one line and the age wraps below; the queue and detail note never scroll horizontally; every row action is a 44 px target.
+- Numbers use tabular figures with units: "6 ticks", "62%", "day 12".
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows jobs compete for the same machines and that a machine can only do one job at a time.
-- **Likely misconception:** "The map looks coarser, so my progress is wrong." The legend separates the exact percentage from the simplified drawing, and the note names the run cap.
-- **First success:** asking why an order is next and getting an answer that matches the row data (priority, age, id).
-- **Teaching order:** queue rank -> why this order -> pause banner -> map legend -> coverage note -> manual inspector.
-- **Safe practice:** Practice mode; pausing and reprioritizing are reversible, and the map is a read-only view.
+- **Prerequisites:** the student knows jobs compete for the same machines and crew hours.
+- **Likely misconception:** "A lower rank means the game forgot me." The why-popover and the fairness note explain that a starvation threshold can dispatch an order ahead of priority.
+- **First success:** asking why an order is next and getting an answer that matches the row's own chips.
+- **Teaching order:** rank number -> why this order -> active-order pin -> pause banner -> map legend -> fallback note.
+- **Safe practice:** Practice mode; pause and priority changes are reversible on the queue, and the receipt says so.
 
 ## Usability risks
 
-- **An order jumps the line with no explanation** - prevention: every row has a why-popover and the tie-break is stated; recovery: the popover shows the two compared orders and their fields.
-- **Preemption loses progress or the machine** - prevention: the banner states what was kept and what was released; recovery: resume keeps the same order id and progress.
-- **The map doubles a cell or appends instead of recomputing** - prevention: the overlay is redrawn from total progress each advance (engine guarantee, `work-orders.ts:1008-1011`); recovery: "Report this map" keeps the order id and pass number.
-- **Trust risk - the fallback looks resolution-driven** - prevention: the note names the cap that caused it; recovery: the detail drawer shows runs, cells and resolution side by side.
+- **An order jumps the line with no explanation** - prevention: every rank has a why-popover and a stable published tie-break; recovery: the popover compares the two orders.
+- **Preemption loses progress or the machine** - prevention: the pause preview states machine released, progress kept and rank held; recovery: resume keeps the same order id and percentage.
+- **Trust risk - the map looks coarser so the progress looks wrong** - prevention: the legend separates the exact percentage from the simplified drawing and names the cap; recovery: the detail drawer shows runs, cells and resolution side by side.
+- **A missing percentage reads as zero** - prevention: unavailable coverage renders "not available", never 0% or an empty bar; recovery: the work log still states the completed acres.
+- **A paused row looks disabled for no reason** - prevention: the row carries the pause reason and the resume window; recovery: "Resume when free" restores the row with the same id.
 
 ## Emotional experience and pacing
 
 - **Before:** curiosity - the line is busy and the day is moving.
 - **During:** clarity while reading ranks and watching the map fill; no suspicion that the queue is arbitrary.
-- **After:** fairness - even the paused job feels treated well.
-- **Peak and ending:** the peak is a well-explained jump or a fully worked map; the ending is the day's dispatch summary in the recap. Remove the feeling of "the game is cheating my queue".
+- **After:** fairness - even the paused job feels treated well, and the day's dispatch summary closes the loop.
+- **Peak and ending:** the peak is a well-explained jump or a zone filling to its settled percentage; the ending is a quiet dispatch receipt. Remove the feeling of "the game is cheating my queue".
 
 ## Juice and feedback moments
 
-- **Dispatch pass** (level 1): the active row advances one step and the machine chip moves to it; reduced motion: instant row update; sound: none.
-- **Map fills a zone** (level 2): the worked texture sweeps to the zone edge and the percentage ticks to its settled value; reduced motion: final texture and number; sound: a soft brush, opt-in.
-- **Preemption** (level 2): the paused row keeps its badge while the machine chip visibly reattaches to the urgent job; reduced motion: chips swap in place; sound: a short priority blip, opt-in.
+- **Dispatch pass** (level 1): the active row advances one step and the machine chip reattaches; reduced motion: instant row update; sound: none.
+- **Map fills a zone** (level 2): the worked share sweeps to the zone edge and the percentage ticks to its settled value; reduced motion: final fill and number; sound: a soft brush, opt-in.
+- **Preemption** (level 2): the paused row keeps its rank badge while the machine chip visibly moves to the urgent job; reduced motion: chips swap in place; sound: a short priority blip, opt-in.
 
 ## Open questions
 
-- Should students be able to edit priority after creation, or only at creation?
-- What is the right default cell resolution for a readable map on a classroom screen?
+- Should priority be editable after creation, or only at creation and through a deliberate reorder?
+- Is the right map for a classroom a zone-share bar, a strip row map, or a full cell mask with LOD?
 - Should the why-popover compare two orders side by side, or explain one rank at a time?
 
 ## Acceptance criteria
@@ -113,28 +118,17 @@ Legend: yes = a player-facing surface exists; partial = only raw data or a speci
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] Queue order is deterministic and explainable: priority first, then due day, then created tick, then id - matching the engine.
-- [ ] A preempted order is paused with its reason shown, keeps its progress, and releases the machine.
-- [ ] The coverage overlay equals the worked prefix after every advance - no appended or doubled cells.
-- [ ] When a coverage cap forces the permille fallback, the note names the cap and the percentage stays exact.
-- [ ] When the grid is unavailable, the map shows an honest unavailable state instead of a blank or corrupt drawing.
+- [ ] Queue order is deterministic and explainable: priority first, then wait/age, then id, computed server-side.
+- [ ] The active order is visible with its machine and crew, and a preemption shows a banner naming the reason, machine released and progress kept.
+- [ ] A paused order can be resumed, cancelled or reprioritized from its row, and each ends in a receipt inside the dialog.
+- [ ] The coverage percentage is exact and labelled; a simplified or unavailable map never changes it and never renders as 0%.
+- [ ] A fallback note names the cap that fired, and the detail drawer shows runs, cells and resolution.
+- [ ] No raw order id, tool name or JSON appears on a player surface; ids live in hover titles or the details disclosure.
+- [ ] Priority is bounded, whole-numbered, defaulted, and the resulting rank is previewed beside the field.
+- [ ] The queue, map legend and detail note are axe-clean (no serious/critical) and have no horizontal overflow at 360 px.
 
 ## Core dependencies (out of scope)
 
-- The scheduler owns sort order, preemption and the coverage caps (`scheduler/index.ts`, `scheduler/work-orders.ts`); the UI displays its decisions and never re-sorts locally.
-- Rasterization and the run/cell limits are engine authority; the map is a rendering of engine coverage, not a second computation.
-- Cell addressing and hashing belong to the spatial engine (`engine/spatial/coverage.ts`); the UI consumes cell ids and does not invent coordinates.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
-- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
-- **Still open:**
-  - `src/_astro/src/components/game/` has no queue component at all. The only ordering logic in the client is `compareQueue` inside `machine-dossier.ts:500-506`, and it is scoped to one selected machine in the Equipment desk.
-  - The scheduler's real order is `compareWorkOrderUrgency` - priority desc, due day, created tick, id (`scheduler/work-orders.ts:1494-1510`) - and `sortWorkOrders` adds enterprise round-robin inside a priority bucket (`scheduler/work-orders.ts:1512-1560`). The UI never shows either rule, so a jump in the line looks arbitrary.
-  - The pause reason, held machine and resume step exist in `WorkOrderState` (`scheduler/work-orders.ts:422-510`) but there is no pause banner and no "Resume when free" verb anywhere in Guided Farm.
-  - The map is a crop-colored treemap: no zone outline, no worked texture, no percentage, no text alternative like "62% worked, 3 zones, detail simplified".
-  - Coverage rasterization (`rasterizeOrderCoverage`, `scheduler/work-orders.ts:1012-1045`) and the permille fallback (`permilleBandsForProgress`, `:1121`) are engine-only. The player cannot see which path produced a number, and the fallback note is never surfaced.
-  - `get_zone_detail` paginates 25 cells at a time (`registry/observability.ts:1226-1300`) and is buried in the tool index; it is not a map.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.
+- The scheduler owns sort order, preemption and coverage caps; the UI must display its decisions and never re-sort locally.
+- Rasterization, run/cell limits and cell addressing are engine authority; the map is a rendering of engine coverage.
+- The grid LOD ladder and the coverage mask resolution are engine properties, not a UI setting.

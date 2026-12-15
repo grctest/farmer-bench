@@ -1,86 +1,94 @@
-# Input and fuel bulk buying - gameplay UX analysis
+# Input bulk buying and fuel logistics - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/scenario-prompts/65-input-bulk-buyer-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Market desk lists input prices with stock and the Equipment desk shows machine fuel levels, and the engine ships yard-tank refuelling with bulk tiers, pump premium, supplier shocks and rationing, but there is no yard gauge, machine burn list, tiered order dialog, delivery queue, shock banner, cash strip with payables or four-strategy season comparison.
+Partially supported - the Equipment desk's Fuel card is a genuine depot readout (yard gauge, 2,000 L capacity, bulk-tier ladder, delivery estimate, machine tanks with reserve floors) and the Market desk lists input prices and shock windows, but the refuel deal shows no price, the yard cannot be restocked from the Guided form, there is no delivery queue, cash/payables strip or season comparison.
 
 ## What the prompt asks for
 
-- **Read the market:** current quotes, their base price, macro coupling, supplier tier and active shock in one honest number.
-- **Fill the yard:** stock the diesel tank within its 2,000 L capacity, understand bulk tiers and the delivery fee, and keep machines above reserve.
+- **Read the market:** current quotes, base price, macro coupling, supplier tier and active shock in one honest number.
+- **Fill the yard:** stock the diesel tank within its 2,000 L capacity, understand bulk tiers and the delivery fee, keep machines above reserve.
 - **Stock the shed:** order fertilizer and chemicals in bulk within stock caps, with partial fills and prepaid terms shown.
 - **Bridge shocks:** use inventory when prices spike or supply is rationed, without double-ordering.
 - **Respect cash:** see what a purchase does to cash, payables and carrying cost before confirming.
 - **Learn the strategy:** compare bulk, just-in-time, shocked and overbought years on one screen.
-- Screens: Inputs tab, fuel board, yard tank gauge, machine tank list, input catalog, order dialog, delivery queue, shock banner, cash strip with payables, season comparison.
-- Never hide the delivery fee inside the per-litre price, a partial fill, quote versus settled purchase, or a shock that changed the price since the board was read.
-- Accessibility: keyboard path, arrow plus word for price moves, units (L, $/L, t, $/t, %), table toggle, reduced motion and explained jargon.
+- Screens: Inputs tab, fuel board, yard gauge, machine tank list, input catalog, order dialog, delivery queue, shock banner, cash strip, season comparison, suggestions.
+- Every fuel price names its basis and reconciles across gauge, order and work-order cost.
+- A missing burn rate shows "not published", never zero use.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Market board with quote components, trend, tier and shock | partial | partial | no | Input price rows (`market-desk.tsx:560-602`) from quotes and inventory; derivation exists (`market-input-quote.ts:66-180`); no components, tier or shock per row |
-| Yard tank gauge: litres, 2,000 L capacity, incoming, fill-to | no | partial | no | Yard state only appears in the `refuel` result (`machinery-logistics.ts:1032-1046`, `:1441`); no gauge component |
-| Machine tank list: litres, capacity, burn rate, hours to empty | partial | partial | no | Equipment desk fuel percentage gauge (`equipment-desk.tsx:775-783`); no burn rate or hours; the no-tank reason is in `refuel` (`machinery-logistics.ts:916-928`) |
-| Tiered order dialog: steps, discount, delivery fee, stock after, cap | no | partial | no | Generic `ActionDialog` over `order_input` (`action-dialog.tsx:133-198`); tiers in engine (`input-market.ts:259-272`; `machinery-logistics.ts:836`) |
-| Delivery queue: ETA, partial fill, cash posted, duplicate merge | no | partial | no | Scheduled input deliveries exist (`input-market.ts:1048-1140`; `observe.ts:294-296`); no queue view |
-| Shock banner: kind, multiplier, rationing limit, window, cover | partial | partial | no | Market events board with spike multiplier (`market-depth.tsx:762-806`); supply-shock engine; no inventory cover |
-| Cash strip: cash, payables, interest, carrying cost | partial | partial | no | `FinanceView` carries cash, debt, operating line and NAV only (`protocol.ts:629-634`); Finance desk |
-| Four-strategy season comparison | no | no | no | Generic season recap (`season-recap.tsx:50`) |
-| Preview with components, discount, fee, stock after, cash after | partial | yes | no | `ActionDialog` renders engine preview details (`action-dialog.tsx:249-382`); ticket helpers (`settlement-preview.ts`) |
-| Units, tabular money, trend text | partial | partial | no | Money formatting in price rows (`market-desk.tsx:581-596`); no table toggle for the trend view |
+| Market board with quote, trend, tier, shock per input | partial | partial | partial | Input prices `market-desk.tsx:726-782`; shock rows `:783-824`; `get_input_market` `markets.ts:2028-2105`; quote derivation `market-input-quote.ts:69-190` |
+| Diesel quote with components and basis | partial | partial | partial | Yard quote and change note `equipment-desk.tsx:865-919`; the desk says the shock/macro split is not published (`:917-918`) |
+| Yard tank gauge with capacity, incoming litres, fill-to control | partial | partial | no | Gauge and 2,000 L `equipment-desk.tsx:886-901`; capacity from `observe.ts:267-285`; incoming litres only in the refuel result (`machinery-logistics.ts:1224-1232`); no fill control |
+| Yard restock verb | no | partial | no | `refuel` accepts an empty machine id for a next-morning delivery (`machinery-logistics.ts:889-896`), but the Guided form requires a machine (`action-fields.ts:459`, `:1033-1040`) |
+| Bulk tier ladder with the active tier | yes | partial | no | `equipment-desk.tsx:921-943`; tiers `fuel-pricing.ts:15-19`; `refuel` description repeats them (`machinery-logistics.ts:836-840`) |
+| Delivery fee and delivered estimate | yes | partial | no | `equipment-desk.tsx:944-981`; fee constant `fuel-pricing.ts:20-21`; cost helper `:42-55` |
+| Machine tank list with capacity, usable, burn rate, hours to empty | partial | partial | no | `equipment-desk.tsx:986-1015`; capacity map `:440-448`; rated L/h `:487-502`; no hours-to-empty and no "no fuel tank" row |
+| Machine reserve floor visible | partial | partial | no | Low-reserve badge and count `equipment-desk.tsx:880-884`, `:1006-1010`; `FuelMachineView` `protocol.ts:2935-2946` |
+| Fuel-paused work orders with a refuel path | yes | partial | partial | `equipment-desk.tsx:1016-1070`; refuel prefill `:1029-1061` |
+| Order dialog with tier steps, unit price, discount, fee, stock after, prepaid/cash, cap | partial | partial | no | `orderLines` shows list price, on hand, cost, cash after, delivery, shocks (`action-summary.ts:75-195`); engine result has deposit, discount, rationing (`input-market.ts:982-1018`) |
+| Delivery queue with ETA, partial fill, cash posted, duplicates merged | no | partial | no | Pending stock only inside the order summary (`action-summary.ts:105-140`); no queue surface |
+| Shock banner with kind, multiplier, rationing, window, inventory cover | partial | partial | partial | `market-desk.tsx:787-817`; `SupplyShockView` `protocol.ts:2809-2823`; no inventory cover |
+| Cash strip: cash, payables, operating line, carrying cost | partial | partial | no | Cash header `cash-readout.tsx:9-20`; operating line `finance-desk.tsx:985`, `:1045`; no payables or carrying cost |
+| Season comparison of four strategies | no | no | no | No input comparison in `season-recap.tsx:105-195` |
+| Refuel deal block: per-litre, fee, total, cash after | partial | partial | no | `refuelLines` shows only tank and litres (`action-summary.ts:375-412`); the committed result reports cost and effective cents (`machinery-logistics.ts:1040-1055`) |
+| Suggestions for a tier break or shock | partial | n/a | n/a | Market-event card `suggestions.ts:386`; no tier-break suggestion |
+| First-use explanations for macro, tier, rationing, carrying cost | no | no | n/a | None of the four is in `glossary.ts` |
 
-Legend: yes = the requirement is fully available in that surface; partial = a named piece is available but the core of the requirement is missing; no = nothing in that surface supports it.
+Legend: yes = a named dashboard surface fully covers it; partial = a named piece covers part of it; no = nothing in the dashboard covers it.
 
 ## Gaps
 
-- There is no Inputs tab with a fuel board. The Market desk has one flat "Input prices" card (`market-desk.tsx:560-602`), and the yard tank is never displayed.
-- `fuelLadder` (`input-plan.ts:610-678`) is written and unused, so the climb of fuel prices is not shown anywhere.
-- The yard gauge is absent even though `refuel` returns `yardOnHandL` and `yardCapacityL` (`machinery-logistics.ts:1430-1445`) and enforces the 2,000 L tank with next-morning delivery on shortfall (`:1032-1046`).
-- Machine tanks show a percentage but not capacity, burn rate or hours to empty; implements with no tank are only explained after a failed refuel (`machinery-logistics.ts:916-928`).
-- No order dialog that names tier steps (500 L, 1,000 L), the 2% and 5% discounts, the delivery fee, stock after and the cap remaining.
-- No delivery queue: scheduled deliveries are state (`input-market.ts:1048-1140`) but never listed, so a duplicate order is not visibly merged.
-- The shock banner is a generic market-event list; it does not say the price multiplier, rationing limit, remaining window or which inventory covers it.
-- No cash strip with payables or carrying cost: `FinanceView` is four numbers (`protocol.ts:629-634`).
-- No season comparison of strategies, so overbuying cannot be shown to lose to carrying cost.
-- Price basis is not named: pump, delivered and work-order per-litre prices are all just "money" in different places.
-- Glossary has no macro, tier, rationing or carrying-cost entries.
+- There is no Market desk Inputs tab with a quote board: the input list is a flat price list inside the commodity market desk (`market-desk.tsx:726-782`), and the footnote defers live quotes, discounts and stock to a tool (`:773-780`).
+- The yard tank has a gauge but no verb: the Guided `refuel` form requires a machine, so "fill the yard" is unreachable even though the engine supports it with an empty machine id (`machinery-logistics.ts:889-896`).
+- The refuel dialog has no price at all - no per-litre quote, no delivery fee, no total, no cash after (`action-summary.ts:375-412`) - while the depot card beside it shows all three.
+- No incoming-litres readout on the gauge; `pendingFuelLitres` exists in the engine (`machinery-logistics.ts:1224-1232`) but is not projected.
+- No machine hours-to-empty even though capacity and rated burn are both on screen (`equipment-desk.tsx:986-1015`); a machine with no tank is silently missing rather than labelled.
+- No delivery queue: scheduled fuel and input deliveries are invisible except as a due day inside another dialog.
+- No payables or carrying-cost strip; the operating line lives on a different desk (`finance-desk.tsx:985`).
+- The shock card shows category, severity, multiplier, rationing and end day (`market-desk.tsx:787-817`) but not the inventory that covers it, and no substitution path.
+- Stock caps are engine-only (`input-market.ts:274`, `:675`); the order dialog cannot show what remains.
+- No season comparison of bulk, just-in-time, shocked and overbought outcomes.
+- The diesel price basis is not reconciled across the gauge, the order dialog and the work-order cost; only the gauge names its source.
 
 ## Proposed UX
 
-- **Market desk > Inputs tab** with a compact cash strip on top: cash, payables due with dates, operating-line interest and carrying cost, each a chip that opens the Finance drawer.
-- **Fuel board**: today's diesel quote with a basis label ("pump", "delivered", "in a work order"), the tier break shown as a step line, and a change arrow with a word.
-- **Yard tank gauge**: a horizontal tank with litres, capacity (2,000 L), incoming litres and a fill-to slider that stops at the safe maximum; a yard reserve floor appears only if the engine enforces one.
-- **Machine tank list**: one row per machine with litres, capacity, burn rate and hours to empty; a machine with no tank is labelled "no fuel tank" rather than silently exempt; a fill button opens the refuel action preselected.
-- **Input catalog**: rows per fertilizer and chemical with quote, stock on hand, cap remaining, a shock badge if any, and an Order button.
-- **Order dialog**: quantity with tier steps, unit price, tier discount, delivery fee, total, stock after, prepaid or cash, cap remaining and the cash after; the confirm restates the effective per-unit cost including the fee.
-- **Delivery queue**: rows with ETA, quantity, partial-fill state and cash already posted; a duplicate order is merged with a link, not doubled.
-- **Shock banner**: the shock kind, price multiplier, rationing limit, remaining window and the inventory that covers it, with a "use inventory" shortcut.
-- **Season comparison**: four columns (bulk, just-in-time, shocked, overbought) with input cost, work completed, cash and NAV.
-- **Primary flow:** map -> office -> Market -> Inputs -> read the quote -> fill the yard within capacity -> order a bulk input at a tier -> preview -> confirm -> delivery queue -> stock arrives -> use it in a work order -> shock banner -> compare strategies at season end.
-- Empty state: "No inputs on hand. The catalog shows today's quote - buy a small lot or wait for a tier break." with both verbs.
+- **Market desk > Inputs tab:** one board with a row per input: today's quote, trend arrow, base and macro term on expand, supplier tier, stock band, shock badge with window. A filter chip row (seed, fuel, fertilizer, chemical) keeps it to a single scroll.
+- **Fuel depot card (move the Fuel card here, keep a compact strip on Equipment):** yard gauge with litres, capacity, incoming and a "fill to" control that stops at the safe maximum; the tier ladder with the active tier highlighted; delivery fee and delivered estimate that update as litres change.
+- **Machine tanks:** every machine, including a "no fuel tank" row for implements; litres, capacity, usable, rated L/h and hours to empty (or "burn rate not published").
+- **Order dialog:** a quantity stepper bounded by tank headroom or stock cap and cash; the deal block above Confirm shows per-litre quote, tier discount, delivery fee, total, stock after and cash after, all on one basis with the gauge.
+- **Delivery queue:** rows with ETA, quantity, partial-fill state and cash already posted; a duplicate order merges visibly instead of doubling.
+- **Shock banner:** kind, multiplier, rationing limit, remaining days and the inventory that covers it, with a "use inventory instead" link.
+- **Cash strip:** cash, payables due, operating-line interest and carrying cost, each with a date.
+- **Season comparison:** four strategy columns (bulk, just-in-time, shocked, overbought) with input cost, work completed, cash and NAV.
+- **Primary flow:** map -> Market -> Inputs -> read quote -> refuel yard (gauge updates, quote basis shown) -> machine low reserve -> refuel machine -> shock banner -> decide to draw inventory -> season comparison.
+- **Empty state:** "No inputs on hand. The catalog shows today's quote - buy a small lot or wait for a tier break." with the Order verb inline.
 
 ## Data and server needs
 
-- An inputs/fuel slice in `DeskViews` (`protocol.ts:929-963`) for the yard tank (on hand, capacity, incoming), machine tanks and the input catalog with quotes, stock and caps.
-- Quote components (base, macro, supplier tier, shock, rationing) from `inputMarketQuote` (`market-input-quote.ts:66-180`), each labelled with its price basis.
-- Payables, operating-line interest and carrying cost from the finance observation, or an extended `FinanceView` (`protocol.ts:629-634`).
-- Delivery queue rows from `state.scheduled` input and fuel deliveries (`input-market.ts:1048-1140`) with ETA, quantity, fill state and posted cash.
-- Shock window, multiplier, rationing limit and substitutes from `supply-shocks.ts`.
-- Four-strategy comparison aggregates from engine scoring; the UI must not reconstruct them from a single season.
-- Extend `PreviewResult.details` for refuel and input orders with yard after, stock after, tier discount, delivery fee and cash after.
+- Project pending fuel and input deliveries (`pendingFuelLitres`, `state.scheduled`) into the desk so the gauge shows incoming.
+- Project stock caps (`INPUT_STOCK_CAPS`, `input-market.ts:274`) and per-product quote components from `inputMarketQuote`.
+- Add a `hoursToEmpty` basis (or publish burn rate per machine) through the equipment desk view; today only dealer catalogue rates are joined in the client (`equipment-desk.tsx:487-502`).
+- Carry the diesel quote basis into `refuel` previews so the dialog and the gauge agree (`action-summary.ts:375-412`).
+- Project payables and carrying cost from the finance view (`finance-desk.tsx:985` shows only the operating line).
+- Project season aggregates for the four strategies from engine scoring.
+- Keep future quotes and the shock's internal draw out of the UI; show the published window and multiplier only.
 
 ## Accessibility
 
-- Keyboard path: office dialog -> Market -> Inputs -> row -> dialog -> review -> confirm; focus trapped and restored (`office-dialog.tsx:305`; `action-dialog.tsx:64`).
-- Price moves carry an arrow and a word, never colour alone; shock and cap states have icons.
-- Units always: L, $/L, t, $/t, %, with tabular figures for money and quantities.
-- The trend chart has a text summary and a data-table toggle.
+- Keyboard path: map -> Market desk -> input row -> order dialog -> confirm; the action dialog traps and restores focus (`action-dialog.tsx:137`, `:225-228`).
+- Price moves carry an arrow and a word, never colour alone (`market-desk.tsx:854-858`); shock and reserve states have badges with text (`equipment-desk.tsx:880-884`).
+- Units always: L, $/L, t, $/t and %, with tabular figures for money and quantities (`equipment-desk.tsx:866-878`).
+- The trend chart needs a text summary and a data-table toggle; the tier ladder is already a list.
 - Reduced motion removes the ticker animation; the settled quote remains. Sound is opt-in.
-- 8th-grade copy with first-use explanations for macro, tier, rationing and carrying cost.
+- 8th-grade copy; macro, tier, rationing and carrying cost explained on first use - none is in the glossary yet.
+- At 360 px the order dialog stacks quantity, tier and total without horizontal scroll, the fill slider keeps a text field beside it, and Confirm is a 44 px sticky target.
+- Axe serious/critical clean on the Inputs tab and the order dialog; the yard gauge's accessible name reads "yard tank 1,400 of 2,000 L, 40 L arriving", matching the visible numbers.
 
 ## Player mental model and learnability
 
@@ -88,14 +96,16 @@ Legend: yes = the requirement is fully available in that surface; partial = a na
 - **Likely misconception:** buying cheap is always winning. Overbuying ties up cash, hits caps and can lose to carrying cost; the season comparison must show it.
 - **First success:** buying across a tier break and seeing the per-litre price drop on the receipt.
 - **Teaching order:** read a quote -> fill the yard -> order a bulk input -> survive a shock -> read the cash strip -> compare strategies.
-- **Safe practice:** practice mode with a small tank and cap; every order is previewed; nothing is irreversible once delivered, but the preview is the safeguard.
+- **Safe practice:** practice mode with a small tank and cap; every order is previewed; no purchase is irreversible once delivered, but the preview is the safeguard.
 
 ## Usability risks
 
-- **The pump price is compared with a delivered price** - prevention: every price names its basis and the same basis reconciles across gauge, dialog and cost; recovery: a basis toggle on the board.
+- **The pump price is compared with a delivered price** - prevention: every price names its basis (pump, delivered, per-litre in a work order) and the same basis reconciles across gauge, dialog and cost (`equipment-desk.tsx:872-878`); recovery: a basis toggle on the board.
 - **A stale quote is used to buy** - prevention: the board marks a quote's age and refreshes before an order; recovery: the dialog shows the current quote.
-- **A partial fill is read as a full order** - prevention: the delivery row states "60% filled" and the cash posted; recovery: reorder the remainder at the current price.
-- **Trust risk: a shock is assumed permanent** - prevention: the banner shows the remaining window and the inventory cover; recovery: the trend view shows the reversion.
+- **A partial fill is read as a full order** - prevention: the delivery row states "60% filled" and the cash posted (`input-market.ts:969-980`); recovery: reorder the remainder at the current price.
+- **Trust risk - a shock is assumed permanent** - prevention: the banner shows the remaining window and the inventory cover (`market-desk.tsx:813-815`); recovery: the trend view shows the reversion.
+- **A disabled Order with no visible reason** - prevention: when the cap, cash or a duplicate delivery blocks it, the button says the number that blocks it; recovery: the button links to the existing delivery or the cap remaining.
+- **A missing machine burn rate is read as no fuel use** - prevention: a machine without a published rate shows "burn rate not published", never 0 hours to empty; recovery: the machine log lists its last fill.
 
 ## Emotional experience and pacing
 
@@ -129,28 +139,14 @@ Legend: yes = the requirement is fully available in that surface; partial = a na
 - [ ] A delivery posts once and the stock matches the order.
 - [ ] A shock shows its window, multiplier and the inventory that covers it.
 - [ ] Any value the engine does not publish - a future quote, a shock end date - shows an honest unavailable state.
+- [ ] The order form uses a whole-unit stepper bounded by stock cap and cash, with the input chosen from the catalog picker.
+- [ ] The order receipt - quantity, unit price, fee, total, cash line, delivery date - stays in the dialog until dismissed.
+- [ ] A missing burn rate shows "not published", never zero use.
+- [ ] At 360 px the order dialog has no horizontal overflow, and axe reports no serious or critical violation on the desk or dialog.
 
 ## Core dependencies (out of scope)
 
-- Macro price coupling, supplier tiers, shock generation, rationing and fuel discount tiers are engine models; the UI displays their outputs.
-- Tank capacity, reserve, stock caps, delivery scheduling and prepaid conversion are engine rules.
+- Macro price coupling, supplier tiers, shock generation, rationing and fuel discount tiers are engine models (`market-input-quote.ts:69-190`, `fuel-pricing.ts:15-55`); the UI displays their outputs.
+- Tank capacity, reserve, stock caps, delivery scheduling and prepaid conversion are engine rules (`machinery.ts:1464`, `input-market.ts:274`, `:899-930`).
 - Cash, payables, credit interest, carrying cost and NAV are engine authority.
 - If the engine does not publish a future input quote or the remaining shock window, the UI shows an honest unavailable state rather than a UI forecast.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
-- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): workspace tabs; ~75 code sentences.
-- **Still open:**
-  - There is no Inputs tab with a fuel board. The Market desk has one flat "Input prices" card (`market-desk.tsx:560-602`), and the yard tank is never displayed.
-  - `fuelLadder` (`input-plan.ts:610-678`) is written and unused, so the climb of fuel prices is not shown anywhere.
-  - The yard gauge is absent even though `refuel` returns `yardOnHandL` and `yardCapacityL` (`machinery-logistics.ts:1430-1445`) and enforces the 2,000 L tank with next-morning delivery on shortfall (`:1032-1046`).
-  - Machine tanks show a percentage but not capacity, burn rate or hours to empty; implements with no tank are only explained after a failed refuel (`machinery-logistics.ts:916-928`).
-  - No order dialog that names tier steps (500 L, 1,000 L), the 2% and 5% discounts, the delivery fee, stock after and the cap remaining.
-  - No delivery queue: scheduled deliveries are state (`input-market.ts:1048-1140`) but never listed, so a duplicate order is not visibly merged.
-  - The shock banner is a generic market-event list; it does not say the price multiplier, rationing limit, remaining window or which inventory covers it.
-  - No cash strip with payables or carrying cost: `FinanceView` is four numbers (`protocol.ts:629-634`).
-  - No season comparison of strategies, so overbuying cannot be shown to lose to carrying cost.
-  - Price basis is not named: pump, delivered and work-order per-litre prices are all just "money" in different places.
-  - Glossary has no macro, tier, rationing or carrying-cost entries.
-- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

@@ -53,6 +53,6 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 
 - New or renamed symbols: `src/farmbench/engine/events.ts#activeHazardCount`, `src/farmbench/engine/events.ts#compoundLossFactor`, `src/farmbench/engine/events-breadth.ts#eventMagnitude`, `src/farmbench/engine/emergency-response.ts#REPLANT_SEED_UNITS`.
 - Relevant changed files: `src/farmbench/engine/events.ts`, `src/farmbench/engine/events-breadth.ts`, `src/farmbench/engine/weather-compound-disasters.ts`, `src/farmbench/engine/emergency-response.ts`.
-- Resolved since the matching audit: M5 and M6 are resolved via band interpolation and de-duplicated hazard counting; M2 replant pricing now has named seed/yield constants.
-- Remaining high-priority caveat: [High] the prompted wind→hail→flood→replant campaign still does not ship and `applyReplantFieldCompletion` has no caller.
+- Resolved since the matching audit: M2 replant pricing now has named seed/yield constants; `eventMagnitude` interpolates a supplied band and `activeHazardCount` de-duplicates campaign steps.
+- Remaining high-priority caveat: [High] arming a campaign with a past start day charges the retainer and silently skips elapsed steps; the loss caller never passes raw severity, compound readers take the first active event rather than the maximum, and no campaign is armed by default.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/compound-disaster-campaign-farmer/findings-and-fixes.md`.

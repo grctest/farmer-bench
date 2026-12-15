@@ -43,6 +43,7 @@
 | Create fertilizer order | Recommendation card | Rate (pre-filled), product | Work order with preview; no double debit |
 | Settle credit | Night / automatic | None | Credit applied once; field N updated; record stamped |
 | Review quality | Harvest summary | None | Sufficiency, grade and the net-N explanation |
+| Set composite count | Soil test panel | Whole-number cores, minimum 1, defaulted from acres, with cost per composite and total cost beside it | Order preview updates; nothing posts until confirm |
 
 ## Screens and panels
 
@@ -60,6 +61,8 @@
 - **After settlement:** the credit chip flips to "applied", the field N rises, and a journal line records it.
 - **Warnings:** test still in the lab, nitrate voided by recent fertilizer/manure/rain, stale credit, credit already settled this season, sampling conditions flagged, field not planted.
 - **Honesty:** the UI never shows more credit than the persisted result supports, and never lets the recommendation display a higher rate by ignoring the credit.
+- **Deal visible before commitment:** the test order shows composites, total cost and cash after before it posts; the fertilizer order shows product, quantity, cost and the credit it consumes before it is created.
+- **In-dialog receipt:** the test order, the fertilizer order and the credit settlement each keep their receipt in the dialog that started them - cost, ETA or applied N, and the journal line - with a link to the result card instead of closing to a toast.
 
 ## Progression and unlocks
 
@@ -92,6 +95,8 @@
 - Recommendation terms are a labelled list ("Crop need 160 - credit 40 = 120").
 - Errors attach to the field or action that caused them.
 - Reduced motion removes the decay animation; the text and numbers remain.
+- **Keyboard and width:** the result table and the recommendation list are reachable by Tab in reading order; Escape closes the fertilizer preview with a discard guard and returns focus to the recommendation card; at 360 px the analyte table and the subtraction line reflow without horizontal overflow and every control is a 44 px target.
+- **Axe and names:** the soil test and fertilizer dialogs are axe-clean for serious/critical violations, and the credit chip's accessible name reads "Nitrate credit, 40 kg/ha, 22 days old", matching its visible text.
 
 ## Player mental model and learnability
 
@@ -107,6 +112,8 @@
 - **Trusting a stale credit** - prevention: the freshness bar with a "stops mattering" day; recovery: the recommendation stops subtracting it and says so.
 - **Settling the credit twice** - prevention: the chip flips to "applied" and a second attempt is refused; recovery: a link to the field nutrient history.
 - **Typing in a nitrate number** - prevention: no input exists; the result card is read-only from the persisted lab result.
+- **A missing analyte read as zero** - prevention: an unavailable analyte says "not measured" with the reason, never 0; recovery: the result card names which analyte blocks the credit.
+- **A pending lab result showing a provisional credit** - prevention: the chip stays "in the lab" until the result day; recovery: the ETA is linked and the recommendation does not change before it.
 
 ## Emotional experience and pacing
 
@@ -138,6 +145,11 @@
 - [ ] The fertilizer order debits inventory and cash once.
 - [ ] Harvest quality visibly connects to the net credited nitrogen.
 - [ ] The test record survives the tick and year boundary and is inspectable.
+- [ ] The soil test, credit and recommendation surfaces carry no raw tool name, JSON or analyte id; every number shows its unit.
+- [ ] Composite count is a bounded whole number with a default and a live total cost; the field is a picker, not a typed id.
+- [ ] The credit chip, the recommendation line item and the fertilizer preview show the same credit value before commitment.
+- [ ] An unavailable analyte is labelled "not measured" with its reason and is never rendered as zero.
+- [ ] A test names the freshness behaviour: the credit decays with age, the recommendation stops subtracting it when stale, and a second settlement is refused.
 
 ## Core dependencies (out of scope)
 

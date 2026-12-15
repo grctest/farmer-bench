@@ -43,6 +43,10 @@ You are the auditor with a farmer's boots: you replay the same season with a dif
 | Check season seeds | Runs desk | seed set | accepted, or the mismatch named |
 | Map a result to a gate | Evidence | harness result | the gate row and verifier id it satisfies |
 
+- **Control specificity:** the replay variant is a radio set (new call ids / regrouped batches / different locale / ruleset switch), the run is a picker over the run list, and the seed set is a multi-select of season seeds - not a free-text hash or seed string.
+- **Bounds, units and defaults:** the hash prefix length is stated (for example 12 of 64 characters) with the full hash a copy away, the locale is a select of tested locales, and the default variant preserves everything except call ids.
+- **Picker over id:** run A and run B are chosen from the run list by seed, ruleset and date, and a gate is opened from its row, never by typing a verifier id.
+
 ## Screens and panels
 
 - **Run card:** seed, ruleset, version, schema, final hash as a short prefix with copy, and the date.
@@ -59,6 +63,8 @@ You are the auditor with a farmer's boots: you replay the same season with a dif
 - **After commitment:** the verdict with the evidence, and the hash prefix shown for both sides.
 - **Warnings:** a run missing a version pin, a comparison mixing rulesets, a gate with no linked evidence.
 - **Never hide:** a locale-dependent hash, a stream bleed, or a gate that passed without a verifier - each is a finding, and an unverifiable assertion stays "unverified", never green.
+- **In-dialog receipt:** a replay keeps its verdict in the compare view - identical, or the first divergent frame with both values - until dismissed, with "record as evidence" and "record as finding" as the next steps.
+- **Deal visible before commitment:** before the replay starts, the dialog states what must be identical (final state identity) and what may legitimately differ (call ids, transcript, locale-formatted text), so a difference cannot be reinterpreted as a pass or a failure afterwards.
 
 ## Progression and unlocks
 
@@ -88,6 +94,8 @@ Not a crew-facing surface: the "workers" here are the harnesses and replay jobs 
 - Hashes are monospace with a copy button and a short prefix for reading.
 - Reduced motion: no hash scramble animation; values settle immediately.
 - Diffs are text with context lines, readable by screen reader.
+- Keyboard path through the run list, the compare pairs and the gate board rows; each gate row expands with Enter, and Escape closes the diff and returns focus to the gate.
+- At 360 px the compare view stacks A above B with each side labelled, long hashes wrap or scroll inside a labeled box rather than pushing the page wide, and the gate board is a one-column list; axe reports no serious or critical violations.
 
 ## Player mental model and learnability
 
@@ -103,6 +111,8 @@ Not a crew-facing surface: the "workers" here are the harnesses and replay jobs 
 - **A diff is misread as a regression** - prevention: each side is labeled with its run, mode and ruleset; recovery: open the replay for the exact frame.
 - **A provisional result is read as final** - prevention: status labels distinguish provisional and final; recovery: compare against the next run.
 - **A hash prefix is trusted as the whole identity** - prevention: the full hash is available with a copy, and the prefix length is stated; recovery: compare the full values.
+- **An empty gate status is read as passed** - prevention: a gate with no verifier reads "unverified" in words with a neutral shape, never a blank cell or a green dot; recovery: a request-evidence action starts the harness.
+- **Two runs are compared across rulesets** - prevention: the compare picker disables the other ruleset's runs with the reason; recovery: it offers the nearest same-ruleset run.
 
 ## Emotional experience and pacing
 
@@ -135,6 +145,11 @@ Not a crew-facing surface: the "workers" here are the harnesses and replay jobs 
 - [ ] Each gate row expands to a verifier result, and an unlinked gate reads unverified.
 - [ ] A seed-set mismatch is rejected with the offending seeds named.
 - [ ] A system-order divergence stops the run with the names, never silently.
+- [ ] No run id, stream address key or raw tool name appears on a player surface; runs are picked by seed, ruleset and date, and stream values read under their names.
+- [ ] The hash is shown with its prefix length stated and the full value copyable, and every comparison names the two runs it compares.
+- [ ] The replay states what must match and what may differ before it starts, and the verdict stays in view until recorded as evidence or finding.
+- [ ] An unverified gate is never rendered as green or blank, and a mixed-ruleset comparison is refused with its reason in text.
+- [ ] The compare view and gate board are keyboard-complete, 360 px overflow-free, and axe-clean.
 
 ## Core dependencies (out of scope)
 

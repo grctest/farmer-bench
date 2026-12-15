@@ -41,6 +41,9 @@ You are the farmer with the clipboard at the elevator gate: six buyers, one truc
 | Inspect standing | Market desk > Standing | Buyer | Shows reputation and its effect on price and terms |
 | Recover a missed window | Missed-window tray | Delivery | Explains penalty, standing effect and the rebooking action |
 
+- Elevator, lot and delivery are pickers from the matrix and lot strip, each with its capacity or bushels inline; bushels are bounded by the lot's remaining quantity and the slot's capacity, and default to the lot's full quantity, and the day defaults to the next open slot.
+- The booking form shows current state beside the choice: capacity left at the elevator now, queue hours now, freight per load now - before the player commits.
+
 ## Screens and panels
 
 - **Haul day header:** cash, NAV, lots ready with moisture and grade, wet-holding clock, open slots today, next delivery window, standing chip.
@@ -58,6 +61,8 @@ You are the farmer with the clipboard at the elevator gate: six buyers, one truc
 - **After commitment:** slot reserved, haul work order, freight posted, queue position, and on settlement the full ticket plus cash posted once.
 - **Warnings:** moisture above the dry target, wet-holding clock, queue longer than the window, slot nearly full, buyer capacity low, missed window.
 - **Never hide:** a discount, a dockage, a fee, the difference between posted bid and net, or the reason a lot was rejected at the scale.
+- **In-dialog receipt:** a settlement ends on a receipt inside the dialog - each deduction and premium with its source, paid bushels, net dollars, cash posted once, and the lot's remaining bushels - staying until dismissed, with "Haul another load".
+- **Deal visible before commitment:** the booking preview shows freight, expected queue wait as a range, capacity left, paid bushels estimate, and net at best and worst destination beside the confirm button.
 
 ## Progression and unlocks
 
@@ -88,6 +93,9 @@ You are the farmer with the clipboard at the elevator gate: six buyers, one truc
 - The matrix has a card view for narrow screens; the ticket lines are readable one per row.
 - Reduced motion turns off queue and count-up animations; values are final.
 - 8th-grade copy; "basis", "moisture disposition", "shrink", "dockage" and "test weight" are explained on first use.
+- Keyboard: the matrix is a table reachable by arrow keys with Enter opening a buyer's booking, Escape closes with a discard guard, and focus returns to the row; column headers are announced with each cell.
+- At 360 px the matrix switches to the card view - one buyer per card with net first, then bid and adjustments - and the ticket lines wrap one per row; no horizontal overflow, and every row action is at least 44 px tall.
+- Axe is clean on the Market desk and with the booking card open; rank badges carry a word ("Best net"), and lot controls are named by crop, bushels and moisture, matching the visible strip.
 
 ## Player mental model and learnability
 
@@ -103,6 +111,8 @@ You are the farmer with the clipboard at the elevator gate: six buyers, one truc
 - **The queue estimate is read as a promise** - prevention: label it an estimate with a range and update it on arrival; recovery: the ticket shows actual waiting time if any.
 - **A missed window is only a toast** - prevention: the missed-window tray persists with penalty and standing; recovery: a rebook action.
 - **A partially settled lot disappears** - prevention: the lot shows remaining bushels after each settlement; recovery: the lot passport lists all deliveries against it.
+- **A rejection code is shown raw** - prevention: `SLOT_FULL`, `NOT_AT_ELEVATOR` and `DELIVERY_REQUIRED` render as plain sentences with the next action, never as codes on a player surface; recovery: the refusal keeps the load details.
+- **The queue estimate is read as settled** - prevention: queue hours are labelled an estimate with a range and refreshed on arrival; recovery: the ticket shows actual waiting time.
 
 ## Emotional experience and pacing
 
@@ -136,6 +146,11 @@ You are the farmer with the clipboard at the elevator gate: six buyers, one truc
 - [ ] Remaining lot bushels are visible after a partial settlement.
 - [ ] A missed delivery window shows the penalty and standing effect, and a rebook path.
 - [ ] Rejection codes (`SLOT_FULL`, `NOT_AT_ELEVATOR`, `DELIVERY_REQUIRED`) appear as plain-language refusals with the next action.
+- [ ] No raw elevator, lot or tool id is shown on the Market desk or the ticket; ids live only in the ticket disclosure.
+- [ ] Bushels, day and quantity are bounded, unit-labelled (bu, ¢/bu, $/bu) and defaulted from the lot and slot.
+- [ ] The booking card shows freight, queue range and capacity, and settlement ends on an in-dialog receipt with a repeat action.
+- [ ] The Market desk is axe-clean, has no horizontal overflow at 360 px, and Escape returns focus to the matrix row.
+- [ ] A test names the behaviour: the best-net row always explains its rank against the highest posted bid.
 
 ## Core dependencies (out of scope)
 

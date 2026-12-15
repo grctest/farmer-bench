@@ -40,6 +40,9 @@ The satisfying moment of irrigation is when everything lines up: the pivot is he
 | Confirm pass | Dialog | - | Applies water, consumes right, posts energy |
 | Replant field | Failed-pass card | Field, seed | Replaces a failed stand |
 
+- **Control specificity:** the amount is a slider bounded by the pass's deliverable millimetres with the unit beside it and the binding limit named under the track; zone factors are bounded number inputs per zone (min/max from the cap, unitless factor shown with the resulting mm), and the total is shown capped rather than silently truncated.
+- **Picker over id:** the right being renewed and the pivot being serviced are chosen from the farm's own rights and machines by their labels, not typed in.
+
 ## Screens and panels
 
 - **Pass dialog:** header with field and crop stage; three check cards stacked:
@@ -60,6 +63,8 @@ The satisfying moment of irrigation is when everything lines up: the pivot is he
 - **On failure:** no water, no energy, no right consumed; a persistent card with the reason and next step.
 - **Warnings:** uniformity below 85%, right expiring, annual limit nearly used, saturated, below wilting, burst active, zone factors capped.
 - **Never hide:** which of the three checks is blocking, or that the budget strip cannot be edited here.
+- **In-dialog receipt:** the pass ends on a receipt stage - mm, litres, kWh, cents, per-zone applied and field water after - with `Irrigate again` or `Done`; the receipt repeats the preview's numbers with a settled label.
+- **Deal visible before commitment:** the confirm button states the deal (`14 mm - 52,400 L - 88 kWh - 1,102¢ - right 11.2 ML left after`) so the machine, right and field costs are read as one line.
 
 ## Progression and unlocks
 
@@ -91,6 +96,8 @@ The satisfying moment of irrigation is when everything lines up: the pivot is he
 - Zone tables are real tables with headers; numbers use units and tabular figures.
 - Reduced motion: no sprinkler animation; the receipt appears at once.
 - Plain language for "uniformity", "wilting point" and "zone factor".
+- Full keyboard path: Tab walks the three check cards in order, then the slider (arrows adjust), the zone table, and Confirm; each check card's `Service` / `Renew` is a reachable button; Escape closes back to the field card with focus restored.
+- At 360 px the three check cards and the zone table stack into one column with no horizontal overflow; the slider thumb and Confirm keep 44 px targets; axe is clean with the dialog open.
 
 ## Player mental model and learnability
 
@@ -106,6 +113,8 @@ The satisfying moment of irrigation is when everything lines up: the pivot is he
 - **Confirming with a zone total capped silently** - prevention: the preview shows the capped total and which zones were reduced; recovery: adjust the factors before confirming.
 - **Retrying a failed pass without fixing the blocker** - prevention: the failed-pass card names the exact blocker and confirm stays disabled; recovery: one button per blocker (`Service pivot`, `Renew right`, `Wait`, `Repair burst`).
 - **Reading the receipt as an estimate** - prevention: the receipt repeats the preview numbers with a settled label; recovery: the journal link holds the same values.
+- **A red check card with an invisible reason** - prevention: each blocked card says why in a sentence and keeps its action button (`Service pivot`, `Renew right`, `Wait`) enabled only when that action can help; recovery: the failed-pass card repeats the blocker and one button per fix.
+- **A missing soil or right reading read as fine** - prevention: an unavailable value shows "not measured" on its card and turns it amber rather than green; recovery: `Inspect pivot` or renewing the right refreshes it.
 
 ## Emotional experience and pacing
 
@@ -137,6 +146,11 @@ The satisfying moment of irrigation is when everything lines up: the pivot is he
 - [ ] A failed pass leaves a persistent card with the recovery action.
 - [ ] The pass appears in the journal/inbox and can be inspected.
 - [ ] A refused pass changes nothing.
+- [ ] No raw tool name, JSON or pivot/right id appears on a player surface; the budget strip shows human labels and raw ids live only in hover titles.
+- [ ] The amount and zone factors are bounded, unit-labelled and defaulted; a test names that a capped zone total is stated, not silently truncated.
+- [ ] The pass ends on a receipt stage with the settled numbers and per-zone applied; the deal line is on the confirm button.
+- [ ] Each blocked check card states its reason in text and offers its enabling action; a test names the broken-pivot case.
+- [ ] At 360 px the dialog has no horizontal overflow, 44 px targets and axe is clean.
 
 ## Core dependencies (out of scope)
 

@@ -39,6 +39,9 @@ That field is a bog every spring and you know it. You want to watch a drainage c
 | Pay annual maintenance | Drainage card, Night notice | Field | Keeps the grid and waterway in shape |
 | View drainage status | Drainage tab | - | Condition, effective coefficient, outlet, maintenance |
 
+- **Control specificity:** spacing, depth and coefficient are number inputs with the catalog's min/max/step shown beside each label and a unit chip (`m`, `m`, `mm/day`); each defaults to the validated design for the field's soil, and the price per acre readout updates as they change.
+- **Picker over id:** the field is chosen from the farm's fields by name with acres and wetness band, never by a field id typed into the form.
+
 ## Screens and panels
 
 - **Drainage card:** `Installed` yes/no, grid summary (`15 m spacing, 1.1 m depth, 12 mm/day`), condition %, effective coefficient, last inspection, outlet state (`open`, `blocked`), annual maintenance due.
@@ -57,6 +60,8 @@ That field is a bog every spring and you know it. You want to watch a drainage c
 - **Blocked outlet:** `Drainage reduced 75% - outlet blocked` with an `Unblock` action.
 - **Warnings:** storm forecast on a high-risk field, condition below 50%, maintenance overdue, outlet blocked, soil temperature too low for the field to reopen.
 - **Never hide:** that irrigation and drainage share the same soil water; over-watering a field with a blocked outlet is a double hit.
+- **In-dialog receipt:** the install wizard ends on a receipt stage - acres, spacing, depth, coefficient, price per acre, total and days - with `View the system` or `Done`; a maintenance payment ends on its own receipt with the year and the amount posted.
+- **Deal visible before commitment:** the confirm button states the deal (`40 acres - 95,000¢/acre - 3,800,000¢ - 6 days`) so the per-acre price and the total are read together.
 
 ## Progression and unlocks
 
@@ -87,6 +92,8 @@ That field is a bog every spring and you know it. You want to watch a drainage c
 - Units on every number (`mm/day`, `¢/acre`, `acres`); tables for the grid summary.
 - Reduced motion: the field drying is a value change, not an animation.
 - Tooltips for "spacing", "coefficient", "blowout" and "trafficability".
+- Full keyboard path: Tab walks the field list, the Drainage tab, the three wizard inputs (typed entry and steppers), the price readout and Confirm; Escape closes the wizard back to the Drainage tab with focus restored.
+- At 360 px the wizard and drainage card are one column with no horizontal overflow; inputs and the `Repair now` button keep 44 px targets; axe is clean with the install wizard and blowout banner open.
 
 ## Player mental model and learnability
 
@@ -102,6 +109,8 @@ That field is a bog every spring and you know it. You want to watch a drainage c
 - **Expecting the field to dry instantly after install** - prevention: the preview states that the field dries over the next days; recovery: the drainage card shows the effective coefficient and the daily progress.
 - **Deferring annual maintenance without understanding the risk** - prevention: the Defer button shows the condition decline and the blowout risk; recovery: pay later from the maintenance card.
 - **Trusting a blowout repair when the waterway is silted** - prevention: the repair receipt checks the waterway; recovery: it offers `Schedule waterway maintenance`.
+- **A blocked outlet or cold-soil refusal with an invisible reason** - prevention: the `Unblock` and `Wait for spring` states stay on the card with their reasons in text (`outlet blocked - drainage reduced 75%`, `soil below 2 °C`); recovery: the offered action is one press away.
+- **The expected relief dressed as settled** - prevention: the install preview says "expected" waterlogging relief and the post-install card shows the measured drop each day; recovery: the days-remaining line explains a slower dry-down.
 
 ## Emotional experience and pacing
 
@@ -135,6 +144,11 @@ That field is a bog every spring and you know it. You want to watch a drainage c
 - [ ] A blocked outlet is visible with an unblock action.
 - [ ] Irrigation plus blocked drainage compounds, and the UI says so.
 - [ ] The result appears in the journal/inbox and a rejected action changes nothing.
+- [ ] No raw tool name, JSON or field id appears on a player surface; the field is a labelled picker and ids live only in hover titles.
+- [ ] Spacing, depth and coefficient are bounded with the valid range visible, unit-labelled and defaulted; a test names that an out-of-range value is refused inline without losing the other inputs.
+- [ ] The install wizard ends on a receipt with the per-acre price, total and days; the deal line is on the confirm button.
+- [ ] A blocked outlet or cold soil is refused with a visible reason and a next action; a test names the blocked-outlet case.
+- [ ] At 360 px the wizard has no horizontal overflow, 44 px targets and axe is clean with the wizard and blowout banner open.
 
 ## Core dependencies (out of scope)
 

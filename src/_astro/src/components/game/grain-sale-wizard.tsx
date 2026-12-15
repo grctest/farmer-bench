@@ -1,5 +1,5 @@
 import { useReducer, useState } from 'react';
-import { ActionWizard, SettlementTicket } from '@/components/common/game-flows';
+import { SettlementTicket } from '@/components/common/game-flows';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import type { SaleableLotView } from '@/game/desk-views';
@@ -12,6 +12,7 @@ import type { GameActionView } from '@/game/types';
 import { initialWizard, wizardReducer } from '@/game/wizard';
 import { money } from '@/lib/format';
 import { SaleGateBanner } from './sale-gate-banner';
+import { ChoreWizard } from '@/components/common/chore-wizard';
 
 const CHANNEL = /^sell_(spot|direct|product)$/;
 
@@ -96,7 +97,7 @@ export function GrainSaleWizard({
   };
 
   return (
-    <ActionWizard
+    <ChoreWizard
       title={`Sell ${saleFamily(lot)}`}
       steps={[
         { id: 'lot', label: 'Lot' },
@@ -280,6 +281,6 @@ export function GrainSaleWizard({
           )}
         </div>
       )}
-    </ActionWizard>
+    </ChoreWizard>
   );
 }

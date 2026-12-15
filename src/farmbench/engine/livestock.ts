@@ -405,11 +405,8 @@ export function createLivestockSystem(
       });
       const night = context.completedClock.phase === 'night';
       let ledger = state.ledger;
-      // Bedding draw for every housed species. The winter peak comes from
-      // winterRationForHousing().beddingKgPerHeadDay (1.5x the 0.5 kg/day
-      // baseline), so buying extra straw in winter changes a real demand.
-      // Lots are consumed farm-wide once per tick; a nightly shortfall costs
-      // health and raises a notice instead of blocking.
+      // Bedding draw for every housed species, peaking in winter at 1.5x the 0.5 kg/day
+      // baseline. Consumed farm-wide once per tick; a shortfall costs health, never blocks.
       const beddingNeedKg = state.livestock.reduce((total, herd) => {
         if (herd.head <= 0) return total;
         const ration = winterRationForHousing({

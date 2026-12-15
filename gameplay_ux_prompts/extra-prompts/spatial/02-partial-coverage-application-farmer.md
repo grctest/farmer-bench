@@ -41,6 +41,7 @@ You are the careful farmer who feeds only the weak rows, keeps the product out o
 | Confirm the pass | Application dialog > Apply | Crew, time | A committed work order and a cost line |
 | Read the application receipt | Journal or field card | - | Worked acres, blocked acres, burned cells and pest movement |
 | Open Partial-coverage evidence | Season report > Partial-coverage evidence | Season | Pass, fail or unavailable per guarantee |
+| Pick the product and rate | Application dialog | Product, rate | A product picker with on-hand stock and unit labels; the rate is a bounded stepper with a per-acre default and a "same total" readout |
 
 ## Screens and panels
 
@@ -59,6 +60,8 @@ You are the careful farmer who feeds only the weak rows, keeps the product out o
 - **After commitment:** a journal line such as "Fed 10 of 20 acres at 2x. Buffer blocked 1.2 acres. 4 cells burned. Pests moved to Zone B: +12."
 - **Warnings:** "Wind is toward Zone C - drift may reach two rows" and "This mask includes cells inside the creek buffer."
 - **Never hide:** blocked buffer cells or unworked cells; a whole-field average is never substituted for the local result.
+- **Deal before commitment:** the Apply footer shows cost, cash after, worked and blocked acres, and the burn and pest estimates in one block; the pass cannot commit with an empty mask.
+- **In-dialog receipt:** after Apply the dialog keeps the receipt - worked acres, blocked acres, burned cells, pest movement and cost - with "Do another" and "Close", instead of a toast.
 
 ## Progression and unlocks
 
@@ -84,6 +87,8 @@ A crew walks the painted mask, and the crew card shows the mask preview and any 
 - Units are acres, product units and ppm; the worked fraction is a percentage with the underlying acres available.
 - Reduced motion freezes the drift arrow and turns spray particles into a static outline; sound is opt-in.
 - "Buffer" is explained as "the protected strip near water" on first use.
+- At 360 px the mask tools, rate card and receipt stack in one column with no horizontal overflow, and the brush, buffer toggle and rate buttons meet 44 px targets.
+- Axe is clean with the application dialog open, and the brush's accessible name includes the worked fraction and rate ("Brush, 10 of 20 acres, 2x").
 
 ## Player mental model and learnability
 
@@ -99,6 +104,8 @@ A crew walks the painted mask, and the crew card shows the mask preview and any 
 - **The player assumes the buffer was spread** - prevention: blocked acres appear before and after; recovery: re-read the receipt.
 - **Trust risk: the pest badge drops without a source** - prevention: the pest movement card names both zones and the count; recovery: inspect the zones.
 - **Drift is a surprise** - prevention: the drift forecast is labelled as an estimate; recovery: the receipt lists the actual cells.
+- **The rate stepper accepts a value past the safe band** - prevention: the field clamps on blur and shows the allowed range with units; recovery: "Reset rate" restores the default.
+- **A blocked buffer cell is invisible until commit** - prevention: blocked acres are counted beside Apply; recovery: the dialog clips the mask or offers a redraw.
 
 ## Emotional experience and pacing
 
@@ -131,6 +138,11 @@ A crew walks the painted mask, and the crew card shows the mask preview and any 
 - [ ] Pest pressure moves to a named neighbour zone rather than disappearing.
 - [ ] Weather drift is labelled an estimate before the pass and listed as actual cells after it.
 - [ ] The evidence card has pass, fail or unavailable rows for coverage, deposits, buffers, spray and pests, and weather.
+- [ ] The product comes from a picker of what is on hand, and the rate is clamped to its band with the unit ("per acre") always visible.
+- [ ] The deal (cost, cash after, worked and blocked acres, burn and pest estimates) is visible before Apply, and the dialog ends in a receipt.
+- [ ] No mask id, zone id or product id appears on the map, the rate card or the receipt; ids live in a details disclosure.
+- [ ] At 360 px there is no horizontal overflow, every control is a 44 px target, and axe is clean with the dialog open.
+- [ ] A test names the behaviour: keyboard painting updates the worked fraction, and a mask that touches the creek buffer still applies product only to worked cells.
 
 ## Core dependencies (out of scope)
 

@@ -42,6 +42,10 @@ You built the array and the cold store with money you earned, and now the sky se
 | Read the NAV ledger | Ledger tab | - | Damage write-downs and repair postings |
 | Review the season | Season recap | - | Resilience of the estate over the year |
 
+- The asset field is a picker listing each structure with condition, capacity and value, grouped Repairable / At full condition, and the crew field shows shifts and availability with disabled reasons.
+- The repair dialog shows quote, downtime, capacity restored and value restored as one bounded summary; a quote that has expired disables Confirm with the reason and a Re-quote button instead of a silent failure.
+- The asset filter is a select (all, damaged, in swath, most valuable), so eight or more structures never become a wall of cards.
+
 ## Screens and panels
 
 - **Asset list:** one card per panel array, building or cold store with condition, capacity, value and a damage pin; sortable by "most damaged" and "most valuable".
@@ -57,6 +61,8 @@ You built the array and the cold store with money you earned, and now the sky se
 - **After commitment:** the repair receipt, the capacity change and the NAV line; a journal entry naming asset and cause.
 - **Warnings:** an asset below a condition threshold, a storm swath crossing a high-value structure, a repair quote that has expired.
 - **Never hide:** that the outlook is uncertain, that a hail event may have damaged crops without registering structural damage, or that a repair quote is an estimate until it posts.
+- **The deal is visible before commitment:** the repair dialog lines up the quote, the downtime, the capacity and value it restores, and the replacement price side by side before Confirm.
+- **In-dialog receipt:** the repair receipt is a stage in the same dialog - quote versus posted, capacity and NAV lines - with a link to the journal entry, so the reconciliation happens where the decision was made.
 
 ## Progression and unlocks
 
@@ -84,6 +90,8 @@ You built the array and the cold store with money you earned, and now the sky se
 - Currency and capacity carry units and tabular figures; estimates are styled differently from posted values.
 - Reduced motion: the storm overlay appears statically with a short highlight; no screen shake.
 - Plain copy: "capacity", "NAV" and "write-down" are explained on first use.
+- Escape closes the repair dialog before Confirm, focus returns to the asset card, and the receipt is announced as a live region after posting.
+- At 360 px the asset list is one column with the condition, capacity and value stacked under the name, no horizontal overflow, and each asset's accessible name includes its condition word matching the visible badge (axe serious/critical clean).
 
 ## Player mental model and learnability
 
@@ -99,6 +107,8 @@ You built the array and the cold store with money you earned, and now the sky se
 - **The repair quote is trusted but the posting differs** - prevention: quote before, receipt after, same line items; recovery: open the receipt from the journal.
 - **The hail swath is unreadable on the map** - prevention: a text list of affected assets beside the overlay; recovery: the asset list filter "in swath".
 - **Capacity and value are confused** - prevention: two labelled figures with units on every asset card; recovery: the repair dialog shows what each fix restores.
+- **An absent value reads as zero** - prevention: "Value unavailable" with the reason is shown where the engine has no resale value, and NAV totals mark the asset as excluded; recovery: the capacity figure still stands.
+- **A storm damages crops and the estate is assumed hit** - prevention: the damage card lists only structures with a registered loss and says plainly when none was recorded; recovery: the asset list filter confirms what is actually damaged.
 
 ## Emotional experience and pacing
 
@@ -129,6 +139,11 @@ You built the array and the cold store with money you earned, and now the sky se
 - [ ] A repair previews cost, downtime and what it restores, and its receipt reconciles.
 - [ ] The hail swath can be read as a list, not only a map.
 - [ ] An event with no registered structural damage says so plainly.
+- [ ] No raw tool name, JSON or asset id appears on a player surface; the repair dialog shows quote, downtime and restored capacity/value before commitment and ends in a reconciling receipt.
+- [ ] Capacity, value and currency are unit-labelled with tabular figures, the storm outlook carries its uncertainty, and an unpublished value is "unavailable", never a guess.
+- [ ] The asset and crew pickers carry context and disabled reasons, and an expired quote is explained with a re-quote path.
+- [ ] The asset list and repair dialog have no horizontal overflow at 360 px and pass axe with no serious/critical violations.
+- [ ] A test names the behaviour: a repair raises capacity and NAV by the posted amounts, and the hail swath's text list matches the highlighted map assets.
 
 ## Core dependencies (out of scope)
 

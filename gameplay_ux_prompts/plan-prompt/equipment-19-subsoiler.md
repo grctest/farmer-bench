@@ -41,6 +41,8 @@ There is a hard layer under this field and you are the only tool that can reach 
 | Winter lay-up | Subsoiler card > Winter | Confirm | Fee posts; unavailable until reactivated |
 | Sell / auction | Holdings > Subsoiler | Private or auction | Proceeds or receivable |
 
+- Depth is a slider snapped to the compaction layer, drawn on the track (cm/in); shank spacing is a select of the catalog's spacings with the recommended one defaulted; field, tractor and operator are pickers; the fuel compare updates live beside them.
+
 ## Screens and panels
 
 - **Deep Tillage Planner:** field picker with compaction depth, moisture, trafficability and no-till badges; depth slider aligned to the compacted layer; shank-spacing selector; preview of relief, fuel, hours, cost and a "too wet / too shallow" verdict.
@@ -57,6 +59,8 @@ There is a hard layer under this field and you are the only tool that can reach 
 - **Cost honesty:** the preview always shows the high fuel line next to the benefit; the player can cancel with no loss.
 - **Too shallow:** "This depth stops above the hardpan - no relief" instead of a fake success.
 - **Wear:** a worn subsoiler relieves less compaction in the preview.
+- **The deal before the trigger:** the preview puts the relief estimate, litres, hours, dollars and the shallow-pass compare in one block with the "too wet / too shallow" verdicts on the same screen, so the expensive pass is never a surprise.
+- **In-dialog receipt:** the result stage seals the pass and keeps the settled depth, spacing, litres, hours, cost and the opened compaction profile with "Done" - and a note on when to re-check the layer.
 
 ## Progression and unlocks
 
@@ -88,6 +92,8 @@ There is a hard layer under this field and you are the only tool that can reach 
 - Warning states use icon + text, not color alone.
 - Reduced motion removes profile animation.
 - Units shown (cm/in, L, h, hp, m, ac); money with separators.
+- At 360 px the compaction strip, depth slider and fuel compare stack with no horizontal overflow, targets are 44 px, and axe is clean with the planner open.
+- "Deep till" is the visible and accessible name; the fuel compare announces both numbers with their units ("84 litres this pass; 22 litres shallow") rather than bar lengths alone.
 
 ## Player mental model and learnability
 
@@ -103,6 +109,9 @@ There is a hard layer under this field and you are the only tool that can reach 
 - **Subsoiling wet soil** - prevention: a moisture warning "Wet soil smears - wait" with a next-window estimate; recovery: the queue holds the job until conditions are right.
 - **Being surprised by the fuel bill** - prevention: the fuel compare ("84 L vs 22 L shallow, but shallow would not reach the layer") sits beside the relief estimate; recovery: cancel costs nothing.
 - **Trusting relief as guaranteed yield** - prevention: the preview calls relief an estimate and the crop card carries a rooting note, not a promise; recovery: next season's crop card compares.
+- **A field with no compaction profile greyed out with no reason** - prevention: the row says "no compaction survey"; recovery: the row offers the survey action instead of a silent disable.
+- **Reading a missing moisture reading as dry ground** - prevention: no reading shows "moisture unknown - check before deep work", never an implied dry badge; recovery: the planner requires a reading or a probe action.
+- **The fuel compare being read after the commit** - prevention: the compare sits above the primary button and is repeated in the confirm line; recovery: cancelling after reading costs nothing.
 
 ## Emotional experience and pacing
 
@@ -133,6 +142,11 @@ There is a hard layer under this field and you are the only tool that can reach 
 - [ ] The compaction profile and the crop response are inspectable afterwards.
 - [ ] Fuel, hours, condition and cash change exactly once per pass.
 - [ ] Retrying a rejected pass does not double-charge or double-rip.
+- [ ] No raw tool name, JSON or id appears on the deep-tillage surface; depth, spacing and field are chosen from labelled controls.
+- [ ] Depth and shank spacing are bounded, unit-labelled and defaulted to the compaction layer and the catalog recommendation.
+- [ ] The fuel compare is visible above the primary button, and compaction relief is labelled an estimate.
+- [ ] A depth that stops above the hardpan shows "no relief", and an unmeasured moisture reading shows "unknown", never dry.
+- [ ] At 360 px the planner has no horizontal overflow and axe is clean; a test names the too-shallow verdict.
 
 ## Core dependencies (out of scope)
 

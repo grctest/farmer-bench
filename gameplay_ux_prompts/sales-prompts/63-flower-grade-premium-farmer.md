@@ -37,6 +37,8 @@ Become the grower whose A-grade flowers are known by name: understand exactly wh
 | Sell bunches | Market board > buyer > "Sell" | Lot, quantity | Posts the combined price and moves standing |
 | View standing | Buyer card > Standing | Buyer | Shows score, band and recent delivery history |
 | Compare buyers | Market board > "Compare" | Lot | Side-by-side grade and standing adjusted quotes |
+| Pick buyer | Market board > buyer list | Buyers with standing band and accepted grades; a suspended buyer is disabled with the reason | Price ladder updates for that buyer |
+| Set quantity | Sale dialog > Quantity | Whole bunches, 1 to the lot's bunches, default the whole lot | Net at the chosen buyer updates |
 
 ## Screens and panels
 
@@ -52,6 +54,8 @@ Become the grower whose A-grade flowers are known by name: understand exactly wh
 - **After commitment:** journal line ("Sold 80 A-grade bunches at standing 78: base $90, grade +0%, standing +14% - net $82.08"), updated standing and the lot debit.
 - **Warnings:** "This buyer is suspended - sales are blocked", "Standing fell 8 points after an unfulfilled order", "Cull grade sells only to the cull buyer".
 - **Never hide:** the haircut at each grade, the standing multiplier, or the fact that the grade cannot be changed at sale time.
+- **In-dialog receipt:** the sale dialog keeps the settled breakdown on screen - base, grade adjustment, standing multiplier, net - plus the standing change, with "Sell another" and "Done".
+- **The deal before commitment:** Review restates the ladder (base x grade x standing = net) with the buyer's band and a warning when standing is low; the standing multiplier is labelled the buyer's current rate, not a promise for tomorrow.
 
 ## Progression and unlocks
 
@@ -79,6 +83,8 @@ Become the grower whose A-grade flowers are known by name: understand exactly wh
 - Dimension bars have numeric values and a text summary.
 - The price ladder is readable as a table and announced row by row.
 - Reduced motion disables the ladder fill animation.
+- At 360 px the ladder table collapses to stacked rows (label above value) and the sale dialog becomes a bottom sheet; no horizontal overflow, and buyer rows and the compare toggle keep 44 px targets.
+- Axe is clean of serious/critical findings on the inspector and sale dialog, and the buyer's accessible name matches its visible text ("Trusted, 78 of 100", not a buyer id).
 
 ## Player mental model and learnability
 
@@ -94,6 +100,8 @@ Become the grower whose A-grade flowers are known by name: understand exactly wh
 - **Selling to a suspended buyer** - prevention: the buyer card shows the suspended band and the sale button is blocked; recovery: the block offers "View standing" and an alternative buyer.
 - **Misreading the haircut ladder** - prevention: each rung shows its haircut as a number and a reason; recovery: the price ladder updates live when the buyer changes.
 - **Losing standing without a cause** - prevention: the standing widget lists the last five outcomes; recovery: each delta links to the delivery that caused it.
+- **A grade chip that looks editable** - prevention: the sale form renders the grade as read-only text with its source ("graded at harvest, day 88"); recovery: the inspector's improvement hints are the only suggested change, and they point at agronomy, not the form.
+- **A missing standing score read as zero** - prevention: a new or unpublished standing shows "No standing yet - first sale sets it" instead of 0; recovery: the price card labels the multiplier "(default)" until the score exists.
 
 ## Emotional experience and pacing
 
@@ -125,6 +133,11 @@ Become the grower whose A-grade flowers are known by name: understand exactly wh
 - [ ] A suspended buyer blocks the sale with an explanation and an alternative.
 - [ ] The result is visible in the journal/inbox and can be inspected from the lot.
 - [ ] A failed sale leaves the lot, cash and standing unchanged.
+- [ ] No raw tool name, JSON or buyer id appears on the market board; buyers are named and banded.
+- [ ] Every number is bounded and unit-labelled: quantity is whole and capped by the lot, the haircut and multiplier carry %, and the net carries $.
+- [ ] Current state sits beside the choice: the lot's grade and the buyer's standing band stay visible while the quantity changes.
+- [ ] The sale ends in an in-dialog receipt with the full ladder and the standing change, and the journal line keeps both multipliers.
+- [ ] A 360 px render of the inspector and sale dialog has no horizontal overflow and passes axe with no serious/critical findings.
 
 ## Core dependencies (out of scope)
 

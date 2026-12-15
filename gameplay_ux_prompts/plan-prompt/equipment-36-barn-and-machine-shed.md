@@ -41,6 +41,10 @@ You are the builder and caretaker of the farmstead: a barn full of animals and a
 | Repair | Structure card → Repair | Full or partial quote | Condition restored; storm damage cleared only at full |
 | Sell | Structure card → Sell | Sale type | Proceeds after fees |
 
+- **Control specificity:** House animals is a herd picker plus a head stepper capped at remaining capacity; Lay up machine is a machine picker showing each machine's cover state and condition; Repair offers "Partial" and "Full" as labelled options with the storm-damage consequence on each.
+- **Bounds, units, defaults:** head defaults to the herd's full count and clamps to free capacity with the overflow shown; repair days and cost appear per option; sq ft, head, % and $ are read-only with units.
+- **Picker over id:** herd, machine, structure and sale type are chosen from the farm's lists with names and state; no structure or machine id is typed.
+
 ## Screens and panels
 
 - **Farmstead structures list:** two cards with name, square footage, condition, storm damage %, flood exposure, capacity used, resale value and status chip.
@@ -59,6 +63,8 @@ You are the builder and caretaker of the farmstead: a barn full of animals and a
 - **Uncovered machine:** "This machine is outside - extra winter wear."
 - **Partial repair:** "Condition 68% - storm damage remains until full repair."
 - **Protection:** "Flood protection installed - exposure reduced."
+- **In-dialog receipt:** after a repair or sale the dialog keeps a receipt - structure, condition before/after, storm damage remaining, days, cost and NAV change - with "Protect" and "Sell" as next steps.
+- **The deal is visible before commitment:** the repair dialog shows both quotes with the condition after each and whether storm damage will clear; the sale dialog shows the condition-based price, fees and what happens to stored contents.
 
 ## Progression and unlocks
 
@@ -91,6 +97,8 @@ You are the builder and caretaker of the farmstead: a barn full of animals and a
 - Alerts are sentences, not colour-only.
 - Reduced motion on storm effects.
 - Screen-reader labels on capacity and damage bars.
+- At 360 px the farmstead cards and the repair and sale dialogs stack with no horizontal overflow; capacity and damage bars keep numeric text beside the colour.
+- Accessible names match visible content ("Barn: 40 of 40 head, condition 68%") and axe reports no serious or critical violations with the repair dialog open; steppers and the sale confirm are 44 px targets.
 
 ## Player mental model and learnability
 
@@ -106,6 +114,8 @@ You are the builder and caretaker of the farmstead: a barn full of animals and a
 - **Assuming a partial repair clears storm damage** - prevention: the repair dialog separates condition repair from storm-damage clearing; recovery: the card keeps the storm damage % until a full repair, and the receipt says why.
 - **Leaving machines outside for winter** - prevention: an uncovered machine chip shows the extra winter wear; recovery: lay up from the shed card and watch the condition trend while stored.
 - **Reading the 40% storm cap as a guarantee** - prevention: the storm panel shows expected damage up to the cap, not always the cap; recovery: the receipt states the damage, the cap and the NAV change.
+- **A full barn read as a healthy barn** - prevention: capacity used, condition and storm damage are three separate chips, never one status; recovery: the consequence note says what a failure would cost in head.
+- **Stored machines assumed safe from a storm** - prevention: the shed detail shows shed condition beside the stored list and promises no protection the engine does not give; recovery: after a storm the machine condition trend and repair are shown.
 
 ## Emotional experience and pacing
 
@@ -137,6 +147,11 @@ You are the builder and caretaker of the farmstead: a barn full of animals and a
 - [ ] Partial repair is honest; storm damage clears only at full condition.
 - [ ] Resale prices actual condition and removes the asset.
 - [ ] The AI cockpit can replay a storm/repair year.
+- [ ] No raw structure or machine id appears; herds, machines and structures are picked with names and current state.
+- [ ] Head count is bounded by capacity and the exact overflow is shown before confirming.
+- [ ] The repair dialog prices partial and full separately and says on each whether storm damage clears.
+- [ ] The repair and sale dialogs end in a receipt with condition before/after, cost and NAV change.
+- [ ] A test asserts a barn at capacity refuses one more head and the message names the exact count.
 
 ## Core dependencies (out of scope)
 

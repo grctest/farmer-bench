@@ -42,6 +42,9 @@ Your name is your credit line. The elevator takes your grain on better terms bec
 | View a default | Standing ledger > Defaults | Record | Shows season, amount, status and what retires it |
 | Plan a recovery | Counterparty card > Plan | - | Lists the actions that would raise the band |
 
+- Counterparty fields on the board, the grain sale wizard and the fee quote are pickers listing the farm's known elevator, supplier, vet, nutritionist, contractor and buyer with their band beside the name - no typed names or ids; the history window is bounded to seasons the farm has actually traded (default: this season), and every money field carries its unit ($ or $/bu) with tabular figures.
+- The sale wizard's lot picker shows each lot's quantity and unit beside its name, and the payment field on a counterparty card is bounded to the outstanding balance (default: the full amount, step $1) with "cash after" live under it; the terms window is a date range picker defaulted to the current season.
+
 ## Screens and panels
 
 - **Counterparty board:** cards for elevator, input supplier, vet, nutritionist, contractor and buyer, each with a band, a short source list ("3 settled contracts, 0 late payments") and a multiplier chip.
@@ -58,6 +61,8 @@ Your name is your credit line. The elevator takes your grain on better terms bec
 - **After commitment:** the ticket line with the standing effect named, the cash delta, and the updated band.
 - **Warnings:** a buyer suspended, a default at risk, a multiplier that changed, a payment due that protects a band.
 - **Never hide:** when a multiplier is published but not applied to a particular fee, or that a default cannot be cleared by asking.
+- **In-dialog receipt:** after a sale, a payment or a fee settlement, the dialog itself keeps the outcome on screen - your terms versus posted terms, the standing delta with its cause, the cash line, and the new band - with a "Do another" path, instead of closing to a toast.
+- **Deal visible before commitment:** the sale wizard and the fee quote show your price/terms, the posted price/terms, the multiplier applied, and cash before -> after in one block before the confirm button is reachable.
 
 ## Progression and unlocks
 
@@ -88,6 +93,8 @@ Your name is your credit line. The elevator takes your grain on better terms bec
 - The terms preview reads as a two-column table in text, not just a chart.
 - The default banner is dismissible but returns at the next season start.
 - Reduced motion removes the band-change animation; the new band is announced in text.
+- Keyboard path: Finance desk -> Counterparties -> card -> terms preview or fee quote -> confirm with Escape closing and focus returning to the card that opened it.
+- At 360 px the counterparty board stacks to one column per card and the posted-versus-your-terms table wraps to labelled rows rather than scrolling sideways; every card action is a 44 px target, and the board is axe-clean (no serious/critical violations) with each card's accessible name reading the counterparty and band exactly as shown.
 
 ## Player mental model and learnability
 
@@ -104,6 +111,8 @@ Your name is your credit line. The elevator takes your grain on better terms bec
 - **A default is forgotten between seasons** - prevention: a persistent banner at season start; recovery: the payment plan.
 - **The score is read as exact** - prevention: show the band and the source rows; recovery: the history timeline.
 - **A UI number is assumed to be engine math** - prevention: label each multiplier as engine value; recovery: the source list.
+- **A counterparty action is disabled with no visible reason** - prevention: a greyed "Sell at this buyer" carries the band threshold and what would raise it on its face, never a tooltip only; recovery: the buyer card links the remedy (settle the balance, use the alternative outlet).
+- **The season default hides an old default** - prevention: the history window says which seasons it is showing and offers the older ones; recovery: the default record is always reachable from the standing ledger, not only from the filtered timeline.
 
 ## Emotional experience and pacing
 
@@ -135,6 +144,11 @@ Your name is your credit line. The elevator takes your grain on better terms bec
 - [ ] A suspended buyer names the reason and the alternative outlet.
 - [ ] A default persists across seasons and shows what retires it.
 - [ ] Standing effects are reflected in NAV and the history explains each move.
+- [ ] No raw tool name, JSON or counterparty id appears on the board, the terms preview or the fee quote; ids live only in a hover title or disclosure when they disambiguate two counterparties.
+- [ ] Every counterparty field is a picker and every money and multiplier value is bounded, unit-labelled ($, $/bu, signed %) and keeps tabular figures; an unpublished multiplier shows "not published" rather than a blank or a zero.
+- [ ] The terms preview and the fee quote show current state (band, source summary) next to the choice, and the full deal - posted versus your terms, cash after - before commitment.
+- [ ] The sale, payment and fee dialogs end in an in-dialog receipt with the standing delta and the new band, and the board is reachable at 360 px with no horizontal overflow and axe-clean.
+- [ ] A test names the behaviour: posted-versus-your-terms rendering, the applied/not-offered fee label, and the suspended-buyer remedy link.
 
 ## Core dependencies (out of scope)
 

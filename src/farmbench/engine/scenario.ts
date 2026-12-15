@@ -15,7 +15,10 @@ import {
 import { createLeaseAgreement } from './lease-engine.ts';
 import { NAMED_LANDLORD_ID } from './lease-shared.ts';
 import { createLedgerState, postLedgerEntry } from './ledger.ts';
-import { applyStructureConditionWrite } from './machinery.ts';
+import {
+  applyStructureConditionWrite,
+  withRecomputedResale,
+} from './machinery.ts';
 import { fuelCapacityFor } from './machinery-system.ts';
 import { createMarketState, marketCrop } from './markets.ts';
 import { COUNTERPARTY, createReputationState } from './reputation.ts';
@@ -54,12 +57,8 @@ declare module './state/storage-state.ts' {
 }
 
 /**
- * Opening diesel lot carrying its persisted grade/quality stamp. Purpose: the
- * lot-side fuel grade/contamination/quality truth lives on L-001 from day 1
- * (quantity/value unchanged) so every exit gate reads state, never a caller
- * label. Owner: engine/scenario; Sync: the `declare module` above merges the
- * stamp into `InventoryLotState` when the module graph is stable; the local
- * extension below keeps the literal valid regardless.
+ * Opening diesel lot carrying its persisted grade/quality stamp, so every exit
+ * gate reads state from day 1 rather than a caller label.
  */
 interface OpeningDieselLot extends InventoryLotState {
   readonly fuelGrade: 'summer' | 'winter';
@@ -83,21 +82,16 @@ const OPENING_DIESEL_LOT: OpeningDieselLot = {
 const STARTING_CASH_CENTS = 10_000_000;
 const OPERATING_LINE_CENTS = 5_000_000;
 /**
- * Contracted-share of the catalog list rent charged on the opening lease.
- * Purpose: makes the previously implicit 0.12 multiplier a published,
- * inspectable factor rather than a magic number in `buildStartingState`.
- * Owner: engine/scenario; provisional (estimate/low) until a calibrated
- * contracted-vs-list rent ratio replaces it (M2-14/M2-20).
- * Sync: the catalog per-acre list rent stays authoritative; this factor only
- * scales the annual contracted total and must keep the two-installment split
- * integral.
+ * Contracted share (0.12, provisional) of the catalog list rent charged on the
+ * opening lease; the catalog per-acre rent stays authoritative.
  */
 export const STARTING_LEASE_ANNUAL_RENT_FACTOR = 0.12;
 /**
- * Opening-fleet `resale_value_cents` rows are already condition-adjusted
- * anchors: they carry the current value, not a full-condition list price. The
- * full-condition basis is derived back from the stamped condition so resale
- * quotes and NAV start from the published anchor.
+ * Opening-fleet `resale_value_cents` rows are condition-adjusted anchors: they
+ * carry the current value, not a full-condition list price. The full-condition
+ * basis is derived back from the stamped condition, and the persisted resale is
+ * the engine's appraisal quote for that basis, so NAV never opens above the
+ * same-day sale quote.
  */
 
 /** Well-managed starting ground: the benchmark opens on a fertile, limed loam. */
@@ -590,33 +584,41 @@ export function buildStartingState(
   const machines: MachineState[] = catalog.equipment.starting_fleet.map(
     (machine) => {
       const capacity = fuelCapacityFor(machine.machine_id, equipmentView);
-      return {
-        machineId: machine.machine_id,
-        equipmentId: machine.machine_id,
-        condition: machine.condition,
-        engineHours: machine.engine_hours,
-        lastServiceEngineHours: machine.engine_hours ?? 0,
-        maintenanceScheduled: false,
-        winterExposureEligible: true,
-        resaleValueCents: machine.resale_value_cents,
-        fullConditionValueCents:
-          machine.condition > 0
-            ? Math.round((machine.resale_value_cents * 100) / machine.condition)
-            : machine.resale_value_cents,
-        ...(capacity === null
-          ? {}
-          : {
-              fuelTankL: capacity,
-              fuelCapacityL: capacity,
-              fuelGrade: 'summer' as const,
-            }),
-      };
+      // The catalog resale anchor is condition-adjusted, so divide the
+      // condition back out for the full-condition basis; the persisted resale
+      // is then the engine's same-day cash quote for that basis, never the
+      // anchor itself (which would mark the fleet above what it fetches).
+      const fullConditionValueCents =
+        machine.condition > 0
+          ? Math.round((machine.resale_value_cents * 100) / machine.condition)
+          : machine.resale_value_cents;
+      return withRecomputedResale(
+        {
+          machineId: machine.machine_id,
+          equipmentId: machine.machine_id,
+          condition: machine.condition,
+          engineHours: machine.engine_hours,
+          lastServiceEngineHours: machine.engine_hours ?? 0,
+          maintenanceScheduled: false,
+          winterExposureEligible: true,
+          resaleValueCents: 0,
+          fullConditionValueCents,
+          ...(capacity === null
+            ? {}
+            : {
+                fuelTankL: capacity,
+                fuelCapacityL: capacity,
+                fuelGrade: 'summer' as const,
+              }),
+        },
+        machine.condition,
+      );
     },
   );
 
-  // Opening-fleet value invariant: the persisted resale is the catalog anchor
-  // applied once, and the full-condition basis is derived by dividing out the
-  // stamped condition. NAV/quote readers must not re-apply either adjustment.
+  // Opening-fleet value invariant: the full-condition basis is exactly the
+  // catalog anchor with its stamped condition divided out, and the persisted
+  // resale (the appraisal quote) never exceeds that condition-adjusted anchor.
   machines.forEach((machine, index) => {
     const row = catalog.equipment.starting_fleet[index];
     if (row === undefined || row.machine_id !== machine.machineId) return;
@@ -625,8 +627,8 @@ export function buildStartingState(
         ? Math.round((row.resale_value_cents * 100) / row.condition)
         : row.resale_value_cents;
     if (
-      machine.resaleValueCents !== row.resale_value_cents ||
-      machine.fullConditionValueCents !== expectedFull
+      machine.fullConditionValueCents !== expectedFull ||
+      machine.resaleValueCents > row.resale_value_cents
     ) {
       throw new Error(
         `starting fleet ${machine.machineId} resale basis drifted from its catalog anchor`,

@@ -40,6 +40,8 @@ You shake hands on a price before the grain is even in the bin. That should feel
 | View terms | Contract row | None | Full terms sheet with every status and date |
 | Request force majeure | Contract row > `Manage` | Reason from a list | Shows whether it is accepted; never a free pass |
 
+- Quantity is bounded by expected production and shows the over-contract percentage live; buyer, grain lot and delivery day are named pickers, and the price field is read-only once the buyer's quote is chosen.
+
 ## Screens and panels
 
 - **Contract row:** crop, type (`Forward`, `HTA`, `Basis`, `Min price`), buyer, quantity, price or basis, status (`open`, `partly delivered`, `pending payment`, `settled`, `defaulted`), next deadline.
@@ -61,6 +63,8 @@ You shake hands on a price before the grain is even in the bin. That should feel
 - **On default:** the fallback price is shown as a named rule ("80% of the market"), the difference is posted, and the buyer's reputation is updated with a visible note. If the player defaults, the player's standing and next-season terms change.
 - **Warnings:** final delivery week, buyer standing below `neutral`, contract quantity above expected production, and a lien that would block the sale.
 - **No hidden terms:** any fee, basis adjustment or force-majeure limit is on the review step.
+- **Receipt, in the dialog:** signing and delivering each keep the wizard open on a receipt - contract number, quantity, locked price, next deadline - with `View contract` and `Do another`; payment settles into an Inbox receipt, never only a toast.
+- **Deal visible before commitment:** the review step restates quantity, price, estimated revenue, default terms and the delivery window in one block, and the deliver ticket shows bushels × price − deductions = net before confirm.
 
 ## Progression and unlocks
 
@@ -93,6 +97,8 @@ You shake hands on a price before the grain is even in the bin. That should feel
 - Keyboard path through the wizard with focus on the step heading; the review step is reachable in one action.
 - Numbers carry units and separators; basis is explained with an example.
 - Reduced motion removes card transitions but keeps state changes readable.
+- At 360 px the signing wizard steps, scenario strip and delivery ticket stack in one column with 44 px controls and no horizontal overflow.
+- Axe serious/critical clean in the signing wizard and contract detail; the status timeline has a text-list alternative whose items match the visible dates.
 
 ## Player mental model and learnability
 
@@ -108,6 +114,8 @@ You shake hands on a price before the grain is even in the bin. That should feel
 - **Delivering a pledged lot** - prevention: the lot picker marks pledged grain; recovery: the block names the lien and links to release.
 - **Expecting the market price after signing** - prevention: the detail shows the locked price and a scenario strip for up, flat and down; recovery: the terms sheet shows what was locked and when.
 - **Reading a default as a wipe** - prevention: the default terms and the 80%-of-market fallback are on the review step; recovery: the default receipt shows the difference, the reputation note and next-season terms.
+- **A disabled `Sign` with no reason** - prevention: the button names the block (no buyer, hard over-contract cap, pledged lot, window closed); recovery: each block links to the fix.
+- **A missing basis or premium read as zero** - prevention: an unpublished basis prints "not published" and the price line says which component is missing; recovery: the terms sheet splits price into futures + basis once quoted.
 
 ## Emotional experience and pacing
 
@@ -140,6 +148,11 @@ You shake hands on a price before the grain is even in the bin. That should feel
 - [ ] A buyer default is explained, priced and remembered, and the player has a recovery path.
 - [ ] A pledged lot is blocked with the reason and the release path.
 - [ ] The AI cockpit can follow one contract from signing to settlement.
+- [ ] No raw tool name, JSON or contract id appears on the desk, wizard or receipt; the contract is named by crop, buyer and window.
+- [ ] Every number is bounded and unit-labelled (bu, $/bu, days), the quantity defaults below expected production, and the price is read-only.
+- [ ] The signing review shows the delivery obligation and default consequence, and delivery ends in a ticket receipt with every deduction.
+- [ ] At 360 px there is no horizontal overflow, targets are 44 px, axe is serious/critical clean, and status is word + icon + colour.
+- [ ] A test names the over-contract warning and the pledged-lot block with its release path.
 
 ## Core dependencies (out of scope)
 

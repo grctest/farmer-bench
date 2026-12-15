@@ -4,20 +4,20 @@
 
 ## Verdict
 
-Partially supported - a sheep flock gets the generic herd page, reserve meters, condition, reproduction, withdrawal clocks and a guided shearing action, but the copper-risk card, parasite and grazing card, wool clip card, predation and guardian card and lameness path are all missing or Manual-only.
+Partially supported - the sheep herd page has a fleece and copper panel, a rotation board, stocking and reserves cards and a mineral safety card with withdrawal and sale-gate rows, but shearing, wool sale, predation, lameness, parasite score and the copper dry run have no complete player flow.
 
 ## What the prompt asks for
 
-- See the baseline: herd ids, head, health, care ages, grazing and rest state, mineral stamps, shear year, diagnostics, quarantine and withdrawal, guardian assignments, predation controls and opening NAV.
-- Name the trigger: overgrazing or skipped rest, a skipped hoof or parasite check, cattle mineral-mix fed to sheep, overcrowding, dirty fleece, an unshorn year, or predator pressure.
+- See the baseline: herd ids, head, health, care ages, grazing and rest state, mineral stamps, shear year, diagnostics, quarantine and withdrawal, guardian assignments, predation controls, opening NAV.
+- Name the trigger: overgrazing or skipped rest, a skipped hoof or parasite check, cattle mineral-mix fed to sheep, overcrowding, dirty fleece, an unshorn year, predator pressure.
 - Feel the first effect: health, welfare, parasite score, copper dose stamps, fleece condition and mortality debt change visibly.
 - Watch it compound: parasite gain, foot lameness, copper dose accumulation toward the per-head cap, health and survival decline, fleece degradation and debt under clear bounds.
-- See spread: the lamb crop, neighbouring paddocks and herds, guardian dogs, water and fence, shared labour, buyers and processors all pay for one bad paddock.
-- Find records after the year boundary: unshorn years, copper stamps and withdrawal, disease, quarantine, parasite score, wool lot grade and debt.
-- Act on the first warning: cause, severity, affected ids, deadline and the enabling action before the loss is irreversible.
-- Recover at a real cost: graze and rest, run the hoof and parasite checks, switch to sheep-mineral, treat, cull, shear, dispose - charged once and bounded, residual damage kept.
+- See it spread: the lamb crop, neighbouring paddocks and herds, guardian dogs, water and fence, shared labour, buyers and processors all pay for one bad paddock.
+- Find it again after the year boundary: unshorn years, copper stamps and withdrawal, disease, quarantine, parasite score, wool lot grade and debt.
+- Act on the first warning: a flock card naming cause, severity, affected ids, deadline and the enabling action before the loss is irreversible.
+- Recover at a real cost: graze and rest, hoof and parasite checks, switch to sheep-mineral, treat, cull, shear, dispose - charged once and bounded, residual damage kept.
 - Face the buyer: sick, copper-withdrawn or out-of-condition stock is refused or downgraded, and a dirty clip grades down at every wool outlet.
-- Reconcile exactly once: inventory removal, cash, receivables, liabilities and NAV.
+- Reconcile: inventory removal, cash, receivables, liabilities and NAV exactly once.
 
 ## Current UX support
 
@@ -25,63 +25,65 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Flock header: head, condition, health, parasite, lameness, shear year | partial | partial | no | `HerdPage` `animals-desk.tsx:552-756`; `herdSections` `herd-plan.ts:128-235`; `herdConditionBand` `herd-plan.ts:486-522`; no parasite, lameness or shear year |
-| Grazing and rotation card: residual, rest days, parasite load, next paddock | partial | partial | no | `manage_pasture` guided action `action-catalog.ts:200-206`; paddock `parasiteLoad` and rest maths live in the grazing tool `housing.ts:197-243`, not in `TurnContext` |
-| Mineral card: sheep-mineral vs cattle mix, copper stamps, withdrawal | no | partial | no | `mineral.copperBand` is observed `observe.ts:1317-1320` and unread; `copperDoseStamps` is herd state `herd-state.ts:304` and unpublished; `assess_copper_risk` is Manual-only `w3-read-tools.ts:544` |
-| Hoof and parasite checks | no | partial | no | `perform_species_chore` supports `hoof_check` and `parasite_check` `species-husbandry.ts:48`; neither is in the guided catalog; `dip_footbath` is Manual-only `animal-care.ts:1853-1858` |
-| Wool clip card: clip id, grade, kg, buyer multipliers | partial | partial | no | `husbandry-shear` guided action `action-catalog.ts:374-382`; the clip engine mints a graded lot `livestock-husbandry.ts:2022-2063`, `animal-enterprises.ts:267-293`; no clip card |
-| Predation card: risk, guardian cover, carcasses | no | partial | no | `predationRiskBand` and protection are published `observe-views.ts:3654-3664` and unread; guardian assignment is Manual-only `predation.ts:32-72` |
-| Health board: lameness, parasites, quarantine, treatment log | partial | partial | no | Withdrawal clocks `herd-plan.ts:281-329`; `flagList` reduces disease to "sick" `entity-choices.ts:97-109`; no lameness grade |
-| Sale gate: carcass grade, refusal code, release path | partial | partial | no | `saleBlock` reads withdrawal only `herd-plan.ts:625-652`; copper withdrawal is engine-side `livestock-nutrition.ts:97-103`; `livestock-sale-gate.ts:72-93` |
-| Care-due card | no | no | no | `readiness.herdCare` `observe.ts:3929` is unread |
-| Year-boundary carry-over | no | no | no | No frontend reads prior-year shear, copper, disease or wool lot history |
-| Reconcile the clip and cull once | partial | partial | no | Shared settlement ticket `action-dialog.tsx:3`; no flock-level wool reconciliation |
+| Flock header: head, condition, health, parasite score, lameness, shear year | partial | partial | no | `SpeciesHeader` sheep facts `herd-plan.ts:1879-1888`; `herdSections` `herd-plan.ts:227-334`; `WoolPanel` `animals-desk.tsx:1156-1238` |
+| Grazing card: residual height, rest days, parasite load, next paddock | yes | partial | no | `RotationBoard` `animals-desk.tsx:2241-2387`; `StockingCard` `animals-desk.tsx:2389-2460`; `ReservesCard` `animals-desk.tsx:2462-2497`; `parasiteLoadForHerd` `livestock-husbandry.ts:999-1035` |
+| Mineral card: sheep vs cattle mineral, copper stamps, withdrawal | partial | partial | no | `MineralsPanel` `animals-desk.tsx:704-860`; copper projection `herd-plan.ts:1353-1426`; `COPPER_DOSING_PER_HEAD_CAP` `livestock-nutrition.ts:111` |
+| Copper risk dry run before commit | partial | partial | no | `assess-copper` verb `action-catalog.ts:538-549`; panel is read-only and consumes no lot `animals-desk.tsx:854-857` |
+| Health board: lameness, parasites, quarantine, treatment | partial | partial | no | Disease chip `animals-desk.tsx:2149-2154`; `lamenessScoreForHerd` `livestock-husbandry.ts:2136-2160`; `footbathOrdinalFor` `livestock-husbandry.ts:129-157`; no lameness or parasite row in the desk |
+| Wool clip card: clip id, grade, kg, buyer multipliers | partial | partial | no | `WoolPanel` grade, fleece age and annual clip `animals-desk.tsx:1160-1184`; `woolReadout` `herd-plan.ts:1290-1300`; `fleeceConditionGrade` `livestock-husbandry.ts:1966-2005`; `applyWoolClip` `livestock-husbandry.ts:2037` |
+| Shear action and receipt | partial | partial | no | `husbandry-shear` verb `action-catalog.ts:612-621`; `shearingYield` `livestock-husbandry.ts:1827-1842`; `WOOL_CENTS_PER_LB` `animal-enterprises.ts:31`; no action in the Wool tab |
+| Predation card: risk, guardian cover, uncollected carcasses | no | partial | no | `ProtectionPanel` `animals-desk.tsx:1331-1377` is not in the sheep tab set `herd-plan.ts:1072-1088`; `assignGuardian` `predation.ts:308`, `predationProtectionEffect` `predation.ts:481-534`; no guardian verb in the catalog |
+| Sale gate: carcass grade, refusal, release | partial | partial | partial | `saleGate` `herd-plan.ts:853-916`; copper sale gate `animals-desk.tsx:829-846`; `SaleGateBanner` `sale-gate-banner.tsx:35-99`; `sheepCarcassGrade` `livestock-processing.ts:402` |
+| Year-boundary carry-over | no | no | no | History tab is current-session records only `animals-desk.tsx:2022-2028` |
+| Empty state and purchase path | partial | n/a | n/a | Generic "No herds on the farm yet." `animals-desk.tsx:2945-2946` |
+| Receipt and reconciliation | partial | partial | no | Preview/receipt stages `action-dialog.tsx:86`, `action-dialog.tsx:427-443` |
 
 ## Gaps
 
-- Sheep copper is the prompt's signature hazard, and the UI never shows it: the copper band is observed (`observe.ts:1317-1320`), the dose stamps live on herd state (`herd-state.ts:304`), and the risk dry-run is a Manual tool (`w3-read-tools.ts:544`). Cattle mineral-mix carries about 160 mg Cu/kg (`livestock-nutrition.ts:84-86`) and a sheep dose starts a withdrawal (`livestock-nutrition.ts:97-103`), but no guided screen warns before the wrong bag is fed.
-- Paddock parasite load and rest days exist only inside the grazing tool response (`housing.ts:197-243`), so the grazing card has no data in `TurnContext`.
-- `perform_species_chore` already implements `hoof_check`, `parasite_check`, `walk_guardian_dogs` and `mortality_pickup` (`species-husbandry.ts:48`), but none of them appears in the guided catalog (`action-catalog.ts:207-409`).
-- Predation risk, protection percent and recovery steps are published per herd (`observe-views.ts:3654-3664`) and nothing reads them; assigning a guardian is a Manual action (`predation.ts:32-72`).
-- The wool clip is fully modelled - clip id, grade, pounds, price and one-clip-per-year guard (`livestock-husbandry.ts:2022-2063`) - but the player only sees a generic "Shear a flock" form and the resulting lot elsewhere.
-- `woolLastShearYearIndex` is herd state and never observed, so an unshorn year has no due badge.
-- Lameness is not graded in the observation; the only footbath is a Manual action with a 21-day stamp (`animal-care.ts:1853-1858`).
-- The empty state is generic (`animals-desk.tsx:934-935`) instead of naming ewes, pasture and sheep mineral.
-- Global-only journal deltas (`feedback.ts:13-21`) cannot show a parasite rise, a copper stamp or a clip grade.
+- The Wool tab is read-only. It shows grade, fleece age and whether the annual clip was taken (`animals-desk.tsx:1160-1184`) but offers no Shear button, no wool lot picker and no clip receipt, even though `husbandry-shear` is a catalog verb (`action-catalog.ts:612-621`) and `applyWoolClip` mints exactly one `WOOL-<year>-<herd>` lot (`livestock-husbandry.ts:2037-2110`).
+- The fleece grade is shown without its factors. `fleeceConditionGrade` takes the minimum of the health band and the fleece age band (`livestock-husbandry.ts:1966-2005`), so a player cannot tell whether health or a late shear cost the grade.
+- Copper safety is split across the Health and Sell tabs (`animals-desk.tsx:1977`, `animals-desk.tsx:2015`), not the Wool tab where the fleece lives; the card is explicitly read-only (`animals-desk.tsx:854-857`) and the `assess-copper` dry run is only a generic form (`action-catalog.ts:538-549`).
+- Parasite score and lameness are absent from the flock page. The paddock board shows a parasite band (`animals-desk.tsx:2345-2348`), but `lamenessScoreForHerd` (`livestock-husbandry.ts:2136-2160`) and the flock's own parasite score have no row; the panel says FAMACHA is not published (`animals-desk.tsx:1232-1235`).
+- Predation has no sheep surface. `ProtectionPanel` (`animals-desk.tsx:1331-1377`) is not among the sheep tabs (`herd-plan.ts:1072-1088`), and no catalog verb assigns a guardian or installs predator control even though the engine has `assignGuardian` (`predation.ts:308`) and a protection effect (`predation.ts:481-534`).
+- The hoof and parasite check actions do not exist as care verbs; `husbandry-deworm` is the closest (`action-catalog.ts:602-611`), and `footbathOrdinalFor` has no button (`livestock-husbandry.ts:129-157`).
+- The copper risk readout is passive: dose, toxic threshold and margin are listed (`animals-desk.tsx:719-743`), but there is no dry run showing the dose against the cap before a mineral commit.
+- The wool quote is not previewed; the sale multiplies `WOOL_CENTS_PER_LB` by the grade (`animal-enterprises.ts:31`) and settles later, with no estimate label in the desk.
+- The empty state is generic (`animals-desk.tsx:2945-2946`) instead of naming pasture and sheep mineral as prerequisites.
 
 ## Proposed UX
 
-- **Entry:** Animals desk -> Herd board -> the ewe flock card -> Flock page. The card shows the ewe glyph, head, condition chip, a mineral chip and a care badge.
-- **Flock header:** head, condition, health, parasite score, lameness grade and shear year, each icon + text.
-- **Grazing card (Pasture):** residual height, rest days, parasite load with a small trend, and the next paddock. Rotate and Rest are the two verbs, and the card states what each does to the parasite load.
-- **Mineral card:** sheep-mineral is the default picker; cattle mineral-mix is filtered out with a warning row. Copper dose stamps, the per-head cap, the withdrawal countdown and an Assess copper risk dry-run sit together. A risky choice requires the dry run before confirm.
-- **Hoof and parasite card:** lameness grade, parasite score, last check dates, and Hoof check / Parasite check / Footbath actions with costs.
-- **Wool clip card:** the clip id (`WOOL-<year>-<herdId>`), fleece grade, kilograms, buyer multipliers and the settle action. A dirty or late clip shows its downgrade before shearing.
-- **Predation card:** risk band by herd, guardian cover, uncollected carcasses, and Assign guardian / Walk dog / Dispose actions.
-- **Health board and sale gate:** copper withdrawal and quarantine join the withdrawal clocks, and the gate names the refusal code and release action.
-- **Primary flow:** Flock page -> mineral chip -> see copper stamps near the cap -> assess risk -> switch to sheep mineral -> watch the stamps age out and the sale block clear.
+- **Entry:** Animals desk -> Herd board -> the ewe flock card -> Herd page. The card shows head, condition chip, parasite chip and one care badge.
+- **Flock header:** head, condition, health, parasite score with its band, lameness grade, shear year and a "clip due" badge.
+- **Grazing card (first tab):** residual height, rest days, parasite load, the next paddock with the reason, and rotate/rest buttons with a receipt.
+- **Mineral card:** sheep-mineral first and cattle mineral-mix shown as copper-risky with its per-head dose; copper stamps "3 of 5", the cap remaining and the withdrawal countdown; an Assess copper risk dry run that shows the dose against the cap before any commit.
+- **Health board:** lameness grade with the footbath history, parasite score with the last check, quarantine, and treatment with withdrawal.
+- **Wool card:** the clip year, the grade estimate with its health and fleece-age factors, kilograms estimate, and a Shear button that previews the clip and ends on a receipt with clip id, grade and kg; then the wool lot with buyer multipliers and a sale estimate.
+- **Predation card:** risk band, guardian cover (dog name, fitness, walk freshness), uncollected carcasses, and an Assign guardian picker plus a Dispose action.
+- **Sale gate:** carcass grade estimate, copper withdrawal in words, refusal code and the release action as a button.
+- **Receipt:** mineral application shows stamps added and cap remaining; shear shows clip id, grade and kg; a wool sale shows grade, kg and settled price; a refused carcass keeps the withdrawal and release path.
 
 ## Data and server needs
 
-- Publish `mineral.copperBand`, `copperDoseStamps`, the per-head cap and the copper withdrawal into the herd detail (`observe.ts:1317-1320`, `herd-state.ts:304`).
-- Add a paddock grazing projection - residual, rest days, parasite load, next paddock - from the grazing state (`housing.ts:197-243`).
-- Surface parasite score, lameness grade and shear year on the herd observation.
-- Add the wool clip (id, grade, kg, price factors) to a products projection and keep the settled ticket authoritative (`livestock-husbandry.ts:2022-2063`).
-- Render predation risk and guardian assignment from `observe-views.ts:3654-3664` and the predation state.
-- Project `readiness.herdCare` (`observe.ts:3929`) and the sale-gate codes (`livestock-sale-gate.ts:72-93`) into the flock page.
+- Add a wool-clip action to the herd page (not just the tool catalog) and return the clip lot id, grade and kilograms on the receipt; `applyWoolClip` already owns one-clip-one-lot (`livestock-husbandry.ts:2037`).
+- Publish the fleece grade factors (health band and fleece-age band) beside the grade (`livestock-husbandry.ts:1966-2005`).
+- Carry parasite score and lameness grade from `parasiteLoadForHerd` (`livestock-husbandry.ts:999`) and `lamenessScoreForHerd` (`livestock-husbandry.ts:2136`) into the flock observation.
+- Project predation risk, guardian cover and uncollected carcasses for sheep, not only the guardian dog's own page (`observe-views.ts` predation view).
+- Add the copper dry-run result to the mineral panel before commit, using the same projection as the `assess_copper_risk` tool (`action-catalog.ts:538-549`).
+- Keep the autonomy label; `farm-summary.tsx:305` renders `Guided Farm · <autonomy>`.
 
 ## Accessibility
 
-- Keyboard: flock list -> Flock page -> tablist (Arrow/Home/End in `animals-desk.tsx:608-626`) -> action -> confirm; focus is trapped in the dialog (`action-dialog.tsx:64`).
-- Parasite, lameness, copper, withdrawal and standstill are icon + text, never colour alone (`animals-desk.tsx:55-61`).
-- Units in head, kg, cm, days and dollars with `tabular-nums` (`animals-desk.tsx:89-98`).
-- Reduced motion: the fleece and condition gauges settle instantly; no flashing on a predator event.
-- The copper dry run and the shearing preview are readable with sound off and at 200% text zoom.
+- Keyboard: flock board -> Herd page -> tablist (Arrow/Home/End, `animals-desk.tsx:1853-1871`) -> action -> confirm; the dialog traps focus and Escape backs out (`action-dialog.tsx:217-224`).
+- Parasite, lameness, copper and withdrawal stay icon + text; copper stamps read as text ("3 of 5"), not a colour band (`animals-desk.tsx:180-186`).
+- Numbers carry head, kg, cm, days and dollars with `tabular-nums` (`animals-desk.tsx:214-223`).
+- Action buttons are `size="sm"` at 28 px (`button.tsx:25`), below the 44 px target for shear and mineral.
+- At 360 px the mineral and wool cards stack with no horizontal scroll; the shared `LineTable` is two columns (`animals-desk.tsx:326-367`) and needs a one-column fallback.
+- Reduced motion: fleece and condition gauges settle instantly; no flashing on a predator event.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** sheep graze and need rest, sheep are copper-sensitive, and wool is graded.
-- **Likely misconception:** "any mineral is fine." The mineral card separates sheep-mineral from cattle mineral-mix and shows the copper stamps before you commit.
+- **Likely misconception:** "any mineral is fine." The mineral card must separate sheep-mineral from cattle mineral-mix and show the copper stamps before commit.
 - **First success:** a rest rotation that lowers the parasite score and a clean hoof check.
 - **Teaching order:** graze and rest -> hoof and parasite -> mineral and copper -> lameness -> disease -> shear and wool -> predation -> sale.
 - **Safe practice:** practice mode; the copper risk check is a dry run; a sale is previewed.
@@ -92,6 +94,8 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - **A dirty clip is relabeled premium** - prevention: the wool card shows the fleece grade and the buyer multiplier; recovery: shear clean and accept the downgrade.
 - **An unshorn year is forgotten** - prevention: the flock header shows the shear year and a due badge; recovery: shear late and accept the lower grade.
 - **Trust risk: wool and cull quotes are estimates until settlement** - prevention: label the estimate and the factors; recovery: the ticket shows the final grade.
+- **The copper dry run is skipped and the wrong mineral commits** - prevention: the mineral confirm repeats the dose stamps and the withdrawal consequence until acknowledged; recovery: switch back, run the assessment, wait out the withdrawal.
+- **A dirty clip is mistaken for a premium clip** - prevention: the wool card shows the grade estimate with its factors before the shear; recovery: the wool ticket shows the final grade and multiplier.
 
 ## Emotional experience and pacing
 
@@ -125,26 +129,14 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - [ ] A dirty or late clip grades down at every wool outlet and cannot be relabeled.
 - [ ] Predation losses reduce the saleable lamb count and the guardian assignment is visible.
 - [ ] Records survive the year boundary.
+- [ ] The mineral control separates sheep-mineral from cattle mineral-mix, and the copper risk dry run shows the dose against the cap before commit.
+- [ ] Paddock, dog, wool lot and buyer fields are pickers with context; no id is typed.
+- [ ] The shear receipt carries the clip id, grade and kg, and the wool sale receipt the settled price.
+- [ ] The sheep page at 360 px has no horizontal overflow and 44 px action targets.
+- [ ] Axe reports no serious/critical violations with the mineral and wool dialogs open.
 
 ## Core dependencies (out of scope)
 
 - Grazing, parasite, copper and lameness models are engine calibration; the UI displays them.
 - Wool and carcass grades, copper thresholds and buyer gates are engine/catalog truth.
 - Settlement and NAV are engine settlement; the UI reconciles but never recomputes.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
-- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
-- **Still open:**
-  - Sheep copper is the prompt's signature hazard, and the UI never shows it: the copper band is observed (`observe.ts:1317-1320`), the dose stamps live on herd state (`herd-state.ts:304`), and the risk dry-run is a Manual tool (`w3-read-tools.ts:544`). Cattle mineral-mix carries about 160 mg Cu/kg (`livestock-nutrition.ts:84-86`) and a sheep dose starts a withdrawal (`livestock-nutrition.ts:97-103`), but no guided screen warns before the wrong bag is fed.
-  - Paddock parasite load and rest days exist only inside the grazing tool response (`housing.ts:197-243`), so the grazing card has no data in `TurnContext`.
-  - `perform_species_chore` already implements `hoof_check`, `parasite_check`, `walk_guardian_dogs` and `mortality_pickup` (`species-husbandry.ts:48`), but none of them appears in the guided catalog (`action-catalog.ts:207-409`).
-  - Predation risk, protection percent and recovery steps are published per herd (`observe-views.ts:3654-3664`) and nothing reads them; assigning a guardian is a Manual action (`predation.ts:32-72`).
-  - The wool clip is fully modelled - clip id, grade, pounds, price and one-clip-per-year guard (`livestock-husbandry.ts:2022-2063`) - but the player only sees a generic "Shear a flock" form and the resulting lot elsewhere.
-  - `woolLastShearYearIndex` is herd state and never observed, so an unshorn year has no due badge.
-  - Lameness is not graded in the observation; the only footbath is a Manual action with a 21-day stamp (`animal-care.ts:1853-1858`).
-  - The empty state is generic (`animals-desk.tsx:934-935`) instead of naming ewes, pasture and sheep mineral.
-  - Global-only journal deltas (`feedback.ts:13-21`) cannot show a parasite rise, a copper stamp or a clip grade.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

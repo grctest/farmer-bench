@@ -41,6 +41,10 @@ You are the farmer who likes the labels peeled off the jars now and then - can y
 | Rerun the day | Practice Lab | Seed | Repeats the same day under another profile |
 | Report a mismatch | Mismatch banner | Call id | Files the translation defect |
 
+- **Control specificity:** the profile select lists each profile with a plain description and a sample rename; the day rerun keeps a seed field with a "same seed" lock; the comparison filters by fields, work orders or cash.
+- **Bounds, units, defaults:** the seed is an integer field with a dice button defaulting to the current run's seed, cash carries a currency unit and row counts are whole numbers, and the toggle defaults to off and is enabled only in Practice.
+- **Picker over id:** a translated call is opened from its log row (alias -> canonical) rather than by call id, and the mismatch field is picked from the comparison's differing rows, never typed.
+
 ## Screens and panels
 
 - **Practice Lab toggle:** a switch with a sentence and a small example ("'inspect paddock' means 'get_field_status'").
@@ -57,6 +61,8 @@ You are the farmer who likes the labels peeled off the jars now and then - can y
 - **At comparison:** a single verdict row, "same state", or the specific differing rows.
 - **Warnings:** "This profile renames labels only; prices, rules and results are unchanged."
 - **Never hide:** the canonical name behind an alias, any argument that was rewritten, or a state difference.
+- **In-dialog receipt:** the comparison card keeps a receipt - seed, profile pair, rows compared, verdict "same state" or the differing rows - with a "Rerun under another profile" action; a mismatch report returns a receipt id.
+- **The deal is visible before commitment:** the toggle and profile preview state exactly what will be renamed and what will not before the day starts, and the baseline / renamed / verdict columns are labelled before any verdict is read.
 
 ## Progression and unlocks
 
@@ -87,6 +93,8 @@ You are the farmer who likes the labels peeled off the jars now and then - can y
 - Reduced motion: the arrow between names does not animate; the row appears.
 - The toggle is a labelled switch with its state in text.
 - "Perturbation" is explained once as "renaming the labels without changing the actions".
+- Keyboard path: Practice Lab -> toggle -> play day -> translation log -> comparison -> field status, with Escape closing the log back to the run drawer.
+- At 360 px the comparison card stacks baseline / renamed / verdict per row with no horizontal overflow; the toggle, Rerun and Report controls are 44 px targets; axe reports no serious or critical violations with the comparison open.
 
 ## Player mental model and learnability
 
@@ -102,6 +110,8 @@ You are the farmer who likes the labels peeled off the jars now and then - can y
 - **An alias is mistaken for a new unlock** - prevention: every alias is paired with its canonical name in the log; recovery: the tool drawer lists canonical actions only.
 - **A real mismatch is dismissed as cosmetic** - prevention: the mismatch banner names the call and the state field; recovery: one report files it with both runs.
 - **Trust risk: the comparison says "same" without evidence** - prevention: the verdict expands to the compared rows; recovery: each row links to the canonical record.
+- **A missing row is read as a match** - prevention: a field absent from one side shows "missing in renamed run", never blank or skipped; recovery: the mismatch banner names the row and files it.
+- **The renamed toggle is disabled with no reason** - prevention: outside Practice the toggle stays visible with "Practice only" and a link to the Practice Lab; recovery: the profile select names where it is supported.
 
 ## Emotional experience and pacing
 
@@ -131,6 +141,11 @@ You are the farmer who likes the labels peeled off the jars now and then - can y
 - [ ] The same seed and calls produce the same fields, orders and cash under every profile.
 - [ ] A renamed label never appears in farm state, work orders or alerts.
 - [ ] Any state difference between profiles is surfaced with the call and the field.
+- [ ] No call id, alias or raw JSON appears as the primary label; each log row shows alias -> canonical farmer name with arguments in named fields.
+- [ ] The seed is bounded and defaulted to the current run, and the profile picker describes each profile in words.
+- [ ] The comparison verdict names the seed, the profiles and the row counts, and expands to row-level same/differs.
+- [ ] A differing or missing row is surfaced with its field and amount, never averaged into "same".
+- [ ] At 360 px the comparison has no horizontal overflow, targets are 44 px, and axe is clean with it open.
 
 ## Core dependencies (out of scope)
 

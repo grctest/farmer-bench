@@ -42,14 +42,8 @@ import {
 
 // @lat: [[scheduler#Work scheduling#Capacity]]
 /**
- * Loads-math canonical (cross-chunk agreement, 23 ↔ 25): bushels→loads
- * conversion lives in exactly one place — `truckLoadsForBushels` in
- * engine/elevator.ts (chunk 25 owns hauling math; `truckLoads`,
- * `haulLoads` and `grainHaulLoads` in engine/storage-logistics.ts are
- * deprecated aliases that must not gain new callers). The scheduler side
- * never converts bushels: slot integration counts bound orders only
- * (`boundTruckSlots` in scheduler/index.ts) against the `trucks` fleet
- * size below, so the two layers meet at a single integer.
+ * Capacity inputs. Bushels→loads conversion lives only in
+ * `truckLoadsForBushels`; the scheduler counts bound orders against the truck fleet.
  */
 export interface CapacityResources {
   readonly crew: number;
@@ -239,12 +233,8 @@ export function isTruckMachine(
 }
 
 /**
- * Operations that occupy a truck from the grain-truck fleet.
- *
- * Purpose: haul, machine transport and grain-tank unloading all bind the same
- * physical truck, so truck-slot accounting and double-booking refusal must use
- * one list. Road-haul compliance (`isHaulOperation` in scheduler/index) stays a
- * narrower predicate: unloading into a bin is not a road haul with a GVW.
+ * Operations that occupy a truck from the grain-truck fleet: one list for slot
+ * accounting and double-booking refusal. Road-haul compliance stays a narrower predicate.
  */
 export const TRUCK_OPERATIONS = [
   'haul',
@@ -333,13 +323,8 @@ export function isYardOnlyMachine(
 }
 
 /**
- * Whether the farm has working lights for night field work.
- *
- * The installed `lighting` security control is the published illumination
- * asset: it is bought, powered and maintained, and it lights the yard the
- * fleet stages from. Night dispatch reads this state, so `nightLights` is no
- * longer a knob no caller sets. A control worn to zero condition gives no
- * light. Owner: scheduler/capacity; Sync: SECURITY_CONTROLS in farm-security.
+ * Whether the farm has working lights for night field work, read from the installed
+ * `lighting` security control; a control worn to zero condition gives no light.
  */
 export function nightLightsForState(state: FarmState): boolean {
   const controls = state.extendedSystems?.security?.controls ?? [];
@@ -349,15 +334,8 @@ export function nightLightsForState(state: FarmState): boolean {
 }
 
 /**
- * Derives live field capacity from farm state and a base resource set.
- *
- * Crew follows headcount (owner plus employed hands) and machines/trucks
- * follow the delivered, serviceable fleet, so buying kit or hiring crew
- * actually raises the slots both reporting and dispatch see. `base` is a
- * fallback only when a farm owns no machines; a grounded fleet binds zero
- * slots. A supplied catalog excludes yard-only specialists from the generic
- * field-machine count. Night lights come from installed state, never a caller
- * flag, so a caller cannot open a free night shift.
+ * Derives live field capacity from farm state: crew from headcount, machines and
+ * trucks from the serviceable fleet, night lights from installed state.
  */
 export function capacityResourcesForState(
   state: FarmState,
@@ -657,13 +635,8 @@ export interface CrewAfterReserves {
 }
 
 /**
- * Free crew/machine slots after existing bindings and the reserve.
- *
- * Purpose: the one dispatch-slot formula. The scheduler binds queued orders
- * with it and the capacity truth view reports it, so a published slot can
- * never disagree with what dispatch will actually bind. The machine bound and
- * the crew bound are both applied; a reserve that leaves no productive hours
- * yields zero slots.
+ * Free crew/machine slots after existing bindings and the reserve: the one
+ * dispatch-slot formula shared by binding and the capacity truth view.
  */
 export function availableSlotsFor(
   resources: CapacityResources,
@@ -675,6 +648,88 @@ export function availableSlotsFor(
     0,
     Math.min(resources.machines - usedMachines, crewSlots - usedOperators),
   );
+}
+
+/** One order competing for a shared crew slot, tagged with its squad. */
+export interface SquadSlotClaim {
+  /** Real foreman/squad id the competing operator belongs to. */
+  readonly squadId: string;
+  /** Higher priorities win when two squads are equally starved. */
+  readonly priority: number;
+  /** Tick the squad last worked, or null when it has never had a slot. */
+  readonly lastRunTick: number | null;
+  /** Deterministic tie-break inside a squad (usually the order id). */
+  readonly tieBreak: string;
+}
+
+/** Priority first, then least-recently-run, then the stable tie-break. */
+function compareSquadSlotClaims(
+  left: SquadSlotClaim,
+  right: SquadSlotClaim,
+): number {
+  if (left.priority !== right.priority) return right.priority - left.priority;
+  const leftRun = left.lastRunTick ?? Number.NEGATIVE_INFINITY;
+  const rightRun = right.lastRunTick ?? Number.NEGATIVE_INFINITY;
+  if (leftRun !== rightRun) return leftRun - rightRun;
+  return left.tieBreak < right.tieBreak
+    ? -1
+    : left.tieBreak > right.tieBreak
+      ? 1
+      : 0;
+}
+
+/**
+ * Orders crew-slot claims so every squad gets a floor (least-recently-run first)
+ * before any squad gets a second slot; past the floor, strict priority applies.
+ */
+export function orderSquadSlotClaims<T extends SquadSlotClaim>(
+  claims: readonly T[],
+  slots: number,
+): T[] {
+  if (!Number.isSafeInteger(slots) || slots < 0) {
+    throw new RangeError('squad slots must be a non-negative integer');
+  }
+  const byPriority = [...claims].sort(compareSquadSlotClaims);
+  if (claims.length <= 1 || slots === 0) return byPriority;
+  const bySquad = new Map<string, T[]>();
+  for (const claim of byPriority) {
+    const queue = bySquad.get(claim.squadId);
+    if (queue === undefined) bySquad.set(claim.squadId, [claim]);
+    else queue.push(claim);
+  }
+  const squadIds = [...bySquad.keys()].sort((left, right) => {
+    const a = bySquad.get(left)?.[0];
+    const b = bySquad.get(right)?.[0];
+    if (a === undefined || b === undefined) return 0;
+    // Starvation first across squads, priority only to break a tie: this is
+    // what rotates the scarce floor instead of pinning it to one squad.
+    const aRun = a.lastRunTick ?? Number.NEGATIVE_INFINITY;
+    const bRun = b.lastRunTick ?? Number.NEGATIVE_INFINITY;
+    if (aRun !== bRun) return aRun - bRun;
+    if (a.priority !== b.priority) return b.priority - a.priority;
+    return left < right ? -1 : left > right ? 1 : 0;
+  });
+  const result: T[] = [];
+  const cursors = new Map(squadIds.map((id) => [id, 0]));
+  let remaining = Math.min(slots, claims.length);
+  while (remaining > 0) {
+    let dealt = false;
+    for (const squadId of squadIds) {
+      if (remaining === 0) break;
+      const queue = bySquad.get(squadId) ?? [];
+      const cursor = cursors.get(squadId) ?? 0;
+      const claim = queue[cursor];
+      if (claim === undefined) continue;
+      result.push(claim);
+      cursors.set(squadId, cursor + 1);
+      remaining -= 1;
+      dealt = true;
+    }
+    if (!dealt) break;
+  }
+  const taken = new Set<T>(result);
+  result.push(...byPriority.filter((claim) => !taken.has(claim)));
+  return result;
 }
 
 /**
@@ -774,12 +829,8 @@ export type GoverningConstraintKind =
   | 'machine';
 
 /**
- * One engine-resolved governing constraint for a work order.
- *
- * Purpose: explain *why* a job is paced or held instead of only publishing a
- * number. Every value comes from the same resolution dispatch runs - the
- * machine-capability verdict, `availableSlotsFor` and the crew-slot budget -
- * never from a caller label or a UI guess.
+ * One engine-resolved governing constraint for a work order, explaining why a job is
+ * paced or held; every value comes from the resolution dispatch runs.
  */
 export interface GoverningConstraint {
   readonly kind: GoverningConstraintKind;
@@ -899,17 +950,8 @@ function slotConstraint(
 }
 
 /**
- * Returns the one engine factor governing a work order right now.
- *
- * Purpose: the capacity resolution already decides what limits a job; this
- * readout names it so an equipment card can explain the decision instead of
- * only showing numbers. Owner: scheduler/capacity; Sync: `verdict` must be the
- * `machineCapabilityVerdict` output for this order and machine (the same gate
- * activation and dispatch use), and the slot branch calls `availableSlotsFor`
- * with the same bound counts and crew budget dispatch books against. A healthy
- * order with free slots reports implement-governed pace from the order's
- * persisted `areaRateAcH`; a self-propelled order with no implement reports its
- * slot bound.
+ * Returns the one engine factor governing a work order right now, naming what the
+ * capacity resolution already decided so an equipment card can explain it.
  */
 export function governingConstraintForWorkOrder(
   state: FarmState,

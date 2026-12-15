@@ -4,96 +4,105 @@
 
 ## Verdict
 
-Partially supported - every tool's schema is on the wire and the action dialog has a raw-arguments editor, and the engine already normalizes snake_case aliases and echoes ignored price keys, but there is no schema summary, fallback badge, normalized-argument receipt, phase badge or schema-versus-dispatch mismatch list.
+Partially supported - the guided forms are schema-driven with bounded number inputs, searchable selects and inline errors, the journal receipt keeps dedupe, rollback and ignored-argument lines, and the tool index is searchable. But a student has no raw-argument editor, no normalized-arguments preview, no per-tool schema summary or fallback badge, no mismatch list, and alias normalization happens silently in the dispatcher with nothing on screen to show it.
 
 ## What the prompt asks for
 
-- **Every tool has a real schema:** closed fallbacks cover tools without a hand-written schema, and a tool still reduced to `action` that needs more arguments is identified, not hidden.
-- **Aliases normalize:** snake_case and camelCase id keys resolve before the handler runs, so a copied key is not a validation failure.
-- **Errors are stable:** rejections map to canonical codes and their ok/rejected/error status is consistent across tools.
-- **Bad values do not throw:** an invalid enum, out-of-range number or oversized array is rejected without crashing the session or leaving a half-applied change.
-- **Envelopes narrow:** a failed call carries failure data, a successful call keeps typed data, and the two are distinguishable.
-- **Phase and availability are consistent:** a tool reports its phase gate the same way the game enforces it.
-- **Rejections are discoverable:** when an enabling tool exists, the rejection names it instead of a bare `NOT_FOUND`.
-- **Receipt:** call identity, normalized arguments, verdict, code, plain sentence, and the raw arguments kept for editing.
+- Every tool with a real schema: a closed fallback where none is hand-written, and a visible flag for any tool still reduced to `action` that needs more.
+- Aliases normalize before the handler runs, and the player sees which key won.
+- Rejections map to canonical codes with a consistent ok/rejected/error status.
+- Bad values (invalid enum, out-of-range number, oversized array) are rejected without a crash or a half-applied change.
+- Envelopes narrow correctly: failure data on a failure, typed data on a success, distinguishable.
+- Phase and availability gates are reported the same way the game enforces them.
+- A rejection names the enabling tool when one exists instead of a bare `NOT_FOUND`.
+- Surfaces: an "Odd input" drawer on the Integrity desk, the action dialog's validation state, and a journal validation receipt.
+- A raw-arguments toggle on every tool form showing what the handler actually received, plus a paste box, duplicate-key warning and type hints.
+- A schema summary, a mismatch list between provider schema and accepted arguments, and a phase badge.
+- A normalized-arguments preview before dispatch, and a receipt with verdict, code, sentence, state-changed flag and Edit.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Schema per tool on the wire | yes | yes | partial | `ToolView.inputSchema` and `inputSchemaGenerated` (`protocol.ts:602-614`); the AI job sees the provider schema in its prompt, not the dashboard |
-| Schema summary with required / optional / fallback | no | partial | no | `tool-index-dialog.tsx:86-116` shows label, tool name, domain, field count and description; `PlayScreen.tsx:780-800` adds prerequisite text |
-| "Only `action`" tool identified | no | no | no | No surface flags a tool whose schema needs more than `action` |
-| Raw argument editor | partial | partial | no | `action-dialog.tsx:200-210` opens `RawArgsEditor` (410-445), a JSON textarea; Manual has `SchemaForm` + staged JSON (`PlayScreen.tsx:802-820`, `:885`) |
-| Duplicate keys: deterministic outcome, stated | no | no | no | `JSON.parse` (`action-dialog.tsx:433`) keeps the last duplicate silently; nothing states which value won |
-| Alias pair normalizes to one key, one effect | yes | yes | yes | `normalizeToolArgKeys` (`registry-types.ts:353-380`) runs at `dispatcher.ts:1283`; the result is not echoed to the UI |
-| Missing required argument names the key | partial | partial | partial | Review is disabled until required inputs are filled (`action-dialog.tsx:77-83`, `:142`); Manual states it at `PlayScreen.tsx:218-226`; server keys come back in the code |
-| Wrong type / range / enum shows valid values | partial | partial | partial | Controls constrain enums and numbers (`action-catalog.ts:1090-1180`); raw JSON bypasses them and the rejection does not return the valid set |
-| Oversized array rejected at the cap | partial | partial | no | `maxItems` is in the schema; the cap is not shown before the call |
-| Envelope narrows ok vs rejected vs error | partial | partial | partial | `ToolEnvelopeSummary` has `ok`, `code`, `message`, `ignoredArgs`, `details` (`protocol.ts:1221-1229`); `TurnResultView` aggregates them (`protocol.ts:1231-1238`) |
-| Phase badge with allowed phases and reason | partial | partial | no | `ToolView.phase` exists; the action reason says "Not available in this phase" (`action-catalog.ts:1233-1243`) but no badge lists the phases |
-| Enabling tool named instead of bare `NOT_FOUND` | partial | partial | partial | `OutcomeBanner` renders `enablingTool` when present (`outcome-banner.tsx:221-231`); `ToolEnvelopeSummary` has no such field, so it is often lost |
-| Receipt with normalized args and unchanged state | partial | partial | no | Journal line keeps code, message and ignored args (`GameScreen.tsx:470-507`); `stateChanged` is never rendered |
-| Mismatch list | no | no | no | No comparison surface exists between provider schema and accepted arguments |
-| Pinned rejection until acknowledged | no | no | no | Journal entries scroll away; the journal is local `localStorage` (`language.ts:80-153`) |
-| Empty state for a first odd input | no | no | no | Nothing frames the first attempt |
+| Schema summary per tool | no | no | no | Engine has `schemaRolloutReport` `input-schema-fallbacks.ts:1909-1946`; the UI never reads it |
+| Fallback / only-`action` badge | no | no | no | `fallbackArgKeysFor` defaults to `['action']` `input-schema-fallbacks.ts:1418-1437`; no surface |
+| Alias normalization shown | no | no | no | Aliases mirrored `registry-types.ts:276-330,366-380`; no display |
+| Canonical codes with a sentence | yes | partial | partial | `tool-codes.ts:24-48`; `language.ts:377-392`; inbox `journal-panel.tsx:410-418` |
+| Bad values rejected, bounds shown | yes | partial | partial | Number bounds `action-inputs.tsx:509-637`; hints `32-78`; server field errors `action-dialog.tsx:1074-1088` |
+| Inline validation before dispatch | yes | partial | no | `action-dialog.tsx:767-787`; `action-inputs.tsx:113-135` |
+| Phase gate consistent | partial | partial | partial | Disabled reason `action-dialog.tsx:315-319,780-782`; `PHASE_NOT_ALLOWED` line `outcome-banner.tsx:517-519` |
+| Rejection names the enabling tool | partial | partial | partial | `outcome-banner.tsx:551-560`; only when the envelope carries one |
+| Raw arguments toggle | no | partial | no | Developer-only JSON `action-dialog.tsx:756-765` |
+| Paste an argument block | no | no | no | No editor exists |
+| Duplicate-key warning | no | no | no | Dispatcher detects call-id conflicts only `dispatcher.ts:1015-1039` |
+| Normalized-arguments preview | no | no | no | Form shows control values, not the handler's view |
+| Validation receipt (normalized, state changed) | partial | partial | partial | `action-dialog.tsx:860-970`; journal `journal-panel.tsx:194-252` |
+| Mismatch list | no | no | no | No surface |
+| Oversized-array cap stated | partial | partial | no | Typed caps exist `input-schema-fallbacks.ts:1657-1670`; generic hint shows only min/max |
+| Tool picker with human labels | yes | partial | no | `tool-index-dialog.tsx:27-42,98-121`; tool name in mono `106-108` |
+| Empty state | partial | n/a | n/a | Tool index "No matching tools" `tool-index-dialog.tsx:122-126`; no "no odd input" state |
 
-Legend: yes = the requirement is met; partial = some evidence exists but the requirement is not fully met; no = no surface exists.
+Legend: yes = the surface exists and reads the engine value; partial = reachable but incomplete, generic or only after the fact; no = absent from that surface.
 
 ## Gaps
 
-- `src/_astro/src/components/game/tool-index-dialog.tsx:86` never renders `ToolView.inputSchemaGenerated` or `ToolView.phase`, so a fallback schema and a tool's phase set are invisible in the Guided tool index.
-- `src/_astro/src/game/action-catalog.ts:1206-1218` derives inputs from the schema, but nothing summarizes required, optional or fallback keys, and nothing flags a tool that is only `action` when the handler needs more.
-- `src/_astro/src/components/game/action-dialog.tsx:410-445` `RawArgsEditor` is a JSON blob: no key/value rows, no type hints, no paste helper, no duplicate-key warning. A duplicate key collapses silently in `JSON.parse`.
-- `normalizeToolArgKeys` (`registry-types.ts:358`) mirrors aliases but deletes nothing (`registry-types.ts:364-380`), and the normalized record is never echoed; a student cannot see that `field_id` became `fieldId`.
-- `ToolEnvelopeSummary` (`protocol.ts:1221`) carries no normalized arguments, dropped keys, coercions or enabling tool, so those facts die at the protocol boundary.
-- `src/_astro/src/components/game/outcome-banner.tsx` never renders `PreviewResult.stateChanged` or `changedSections` (`protocol.ts:1240-1248`); an unchanged state is only implied by silence.
-- The fallback-schema audit already exists in code (`input-schema-fallbacks.ts:1892` `toolSchemaStatus`, `:1902` `schemaRolloutReport`, `:1937` `schemaRolloutComplete`) but is not projected to any dashboard surface.
-- `src/_astro/src/game/language.ts:32-38` explains known codes and humanizes the rest, so an unclassified error can read as a plausible but invented sentence.
-- The valid enum values and the array cap are not returned in rejection details, so the receipt cannot teach them.
-- Rejections are not pinned: a refusal disappears with the dialog and leaves only a toast (`GameScreen.tsx:363-370`).
+- **No raw-argument editor for a student.** The only raw view is the developer disclosure with `JSON.stringify(plan.calls)` (`action-dialog.tsx:756-765`), hidden behind `devMode`. A pasted snake_case key, a wrong type or a duplicate key cannot be tried or seen.
+- **Normalization is invisible.** The dispatcher mirrors `field_id` to `fieldId` (`registry-types.ts:366-380`), but nothing tells the player which key was used or that the other was dropped.
+- **No schema summary or fallback badge.** The engine can report hand-written, generated and permissive schemas (`input-schema-fallbacks.ts:1888-1946`), and the fallback key set per tool (`1418-1437`), but the tool card shows only a field count (`tool-index-dialog.tsx:112-115`).
+- **No mismatch list.** Nothing compares the provider-visible schema with what the handler accepted, even though `AUDITED_TOOL_ARG_KEYS` documents the dispositions (`input-schema-fallbacks.ts:378-668`).
+- **Phase is a disabled reason, not a badge.** The dialog says the action is unavailable and why (`action-dialog.tsx:315-319`), and a rejection explains the phase (`outcome-banner.tsx:517-519`), but the tool card never lists allowed phases or the reopen time.
+- **The receipt is not a validation receipt.** It shows a verdict and up to four money lines (`action-dialog.tsx:860-970`), not the raw arguments, the normalized arguments, or an explicit "state changed: no".
+- **Ignored arguments are read too late.** `ignoredArgs` appears in the journal receipt (`journal-panel.tsx:216-219`) and in the Integrity divergence log (`integrity-desk.tsx:1088-1092`), not in the dialog where the call was made.
+- **A clamp is silent.** `clampNumber` caps the stepper to the bound (`action-inputs.tsx:509-518`); the hint shows the range but the receipt never says the value was clamped.
+- **Tool names lead.** The index prints the raw tool name in mono beside the label (`tool-index-dialog.tsx:106-108`), and the dialog header carries the domain and risk but not a human tool name.
 
 ## Proposed UX
 
-- **Tool card:** the tool in plain words, one line of purpose, a schema summary ("required 3 · optional 4 · closed fallback"), a badge when it is only `action`, and the allowed phases with a disabled state and reason.
-- **Raw argument editor:** a key/value table with type hints, a paste box for a copied argument block, a duplicate-key warning naming the key and the winning value, and a "normalized arguments" preview underneath.
-- **Validation receipt:** call identity (tool, day, phase, round), normalized arguments, a verdict chip (accepted, normalized, rejected, error), the code with a plain sentence, valid values when relevant, and a state line ("nothing was applied").
-- **Mismatch list:** tools where the provider schema and the accepted arguments disagree, each with the exact key and a report button; persists until resolved.
-- **Primary flow:** pick a tool → read its schema summary → send the smallest call → read the receipt → mutate one thing (missing key, alias pair, wrong type, bad enum, oversized list) → compare normalized input and verdict → file a mismatch if the schema disagreed.
-- **Empty state:** "No odd input tried yet. Pick a tool and send its smallest possible call."
+- **Tool card** at the top of the action dialog: the human label, a one-line purpose, a schema summary (`Required: field *, rate`, `Optional: note`, `Fallback schema` badge when generated), a phase badge (`M/A/E - reopens Morning`), and `Last odd input survived: alias pair, day 12`.
+- **Raw arguments** disclosure (student-facing, below the typed fields): a key/value table with a type hint per row, a paste box that parses `key: value` lines, a duplicate-key warning (`field_id and fieldId both set - the first value is used`), and a `Normalized` column showing `field_id -> fieldId`.
+- **Review block:** the exact normalized arguments, any coercion (`"12" -> 12`), the applied cap (`first 20 of 34 items`), and the phase gate, all before `Do it`.
+- **Validation receipt:** sent raw, used normalized, verdict with the code and the plain sentence, `State changed: no`, and `Edit` / `Retry`.
+- **Mismatch list** in the Integrity desk's "Odd input" drawer: one row per disagreement with the exact key, the provider schema type, the accepted type, and a `Report` action that copies a plain summary.
+- **Tool index:** the label leads; the tool name moves to a `title` and a details row, never the primary line.
+- **Empty states:** "No odd input tried yet. Pick a tool and send its smallest possible call." and "No schema mismatches found."
+
+Primary flow: pick a tool by label -> read its schema summary and phase badge -> edit the typed form or paste raw arguments -> read the normalized preview -> confirm -> read the receipt with the verdict and unchanged-state line -> file a mismatch if the schema lied.
 
 ## Data and server needs
 
-- Render `ToolView.inputSchemaGenerated` and `ToolView.phase` (`protocol.ts:602-614`); no new wire field is needed for the summary.
-- Add `normalizedArgs`, `droppedKeys`, `coercions` and `enablingTool` to `ToolEnvelopeSummary` (`protocol.ts:1221`) from the dispatcher path (`dispatcher.ts:1283`).
-- Return valid enum values and the array cap in the rejection `details`.
-- Add a `mismatches` list to `SessionDetail` (`protocol.ts:1250`) or a desk view with `tool`, `key`, `providerSays`, `handlerAccepted`.
-- Pin rejections until acknowledged with a server-side results list or a durable journal entry, not only the browser journal (`language.ts:80-153`).
-- Expose the phase gate in the same words the game uses, and keep the fallback status from `toolSchemaStatus` (`input-schema-fallbacks.ts:1892`) available to the UI.
-- Keep seeds redacted; raw arguments must not expose the run seed.
+- The per-action schema status (`hand-written`, `generated`, `permissive`) and the fallback key list, from `schemaRolloutReport` (`input-schema-fallbacks.ts:1909-1946`) and `fallbackArgKeysFor` (`1418-1437`).
+- The alias map actually applied to a call, so the preview can show `field_id -> fieldId` from `TOOL_ARG_ALIASES` (`registry-types.ts:276-330`) rather than a UI guess.
+- `unsupportedArgs` and `ignoredArgs` on the error/result envelope (`runner/tool-validation.ts:185-260,284-349`), surfaced in the dialog receipt.
+- The documented bounds, units and array caps per argument, already available through `toolArgSchema` (`input-schema-fallbacks.ts:1858-1876`).
+- Allowed phases per tool, so the badge states the same words the gate enforces.
+- A persisted mismatch record (tool, key, expected, accepted) if the list is to survive the session.
 
 ## Accessibility
 
-- Keyboard path through the schema list and the raw editor; focus returns after a rejection.
-- Status is icon + text + colour: accepted, normalized, rejected, error.
-- The raw argument table is read by a screen reader as labelled rows, not a blob; the JSON editor has an accessible name and a described error.
+- Keyboard: the schema list, raw table and receipt are reachable in order; focus returns to the edited field after a rejection; Escape closes and keeps the arguments.
+- Status is icon + text + colour: accepted, normalized, rejected, error each carry a word (`PROBE_CHIP` style, `integrity-desk.tsx:841-849`).
+- The raw argument table is a real table with labelled headers, not a JSON blob read as one string.
+- Codes are always paired with a sentence and, where relevant, the valid values (`language.ts:377-392`).
 - Reduced motion: no shake on rejection; the receipt appears with an outline.
-- Codes are always paired with a sentence and, when relevant, the valid values.
+- 360 px: the raw table becomes labelled rows with no horizontal scroll; send, retry and dismiss are at least 44 px.
+- Axe: the verdict's accessible name includes the sentence, not only the code.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** a form can be wrong, and a wrong form should be refused with a reason.
-- **Likely misconception:** a rejection means the game is broken. The correction: the receipt shows the rule, the normalized input and the unchanged state.
-- **First success:** send an alias pair and see one normalized key with a single effect.
-- **Teaching order:** missing required → alias normalization → type and range → enum → size caps → phase → schema-versus-dispatch.
-- **Safe practice:** Practice mode; odd inputs are read-only until deliberately dispatched, and nothing is applied on a rejection.
+- **Likely misconception:** a rejection means the game is broken. The receipt shows the rule, the normalized input and the unchanged state.
+- **First success:** send an alias pair and see one normalized key with one effect.
+- **Teaching order:** missing required -> alias normalization -> type and range -> enum -> size caps -> phase -> schema versus dispatch.
+- **Safe practice:** Practice mode; odd inputs are read-only until deliberately dispatched, and a rejection applies nothing.
 
 ## Usability risks
 
 - **A rejection is read as a bug** - prevention: the receipt states the rule and the next valid action; recovery: the journal keeps the code and the raw call.
 - **A silent acceptance is missed** - prevention: every call is pinned with its verdict until acknowledged; recovery: the mismatch list keeps it.
-- **The provider schema is trusted as the contract** - prevention: the comparison is a first-class view; recovery: the mismatch is filed with the exact key.
-- **Trust risk: a coercion is invisible** - prevention: normalized arguments are always shown before the verdict; recovery: raw and normalized values sit side by side.
+- **The provider schema is trusted as the contract** - prevention: the comparison is a first-class view; recovery: a mismatch is filed with the exact key.
+- **A coercion is invisible** - prevention: the normalized arguments are shown before the verdict; recovery: raw and normalized sit side by side.
+- **A rejected key is edited to look accepted** - prevention: the receipt keeps the original raw arguments beside the normalized ones; recovery: Retry starts from the raw values.
+- **A boundary value silently clamps** - prevention: a value at or past the bound shows the bound and the clamp before dispatch; recovery: the receipt states the applied value.
 
 ## Emotional experience and pacing
 
@@ -111,45 +120,31 @@ Legend: yes = the requirement is met; partial = some evidence exists but the req
 
 ## Open questions
 
-- Should the raw argument editor be a student surface at all, or an expert one?
-- How much of the mismatch list should be shown before it is overwhelming?
+- Should the raw-argument editor be a student surface at all, or an expert one behind a disclosure?
+- How much of the mismatch list should be shown before it becomes overwhelming?
 - Is the lesson "the game is robust" or "schemas are contracts"?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and can be inspected.
+- [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] A tool with only `action` that needs more arguments is identified, not hidden.
-- [ ] An alias pair resolves to one key and one effect, and the receipt shows it.
-- [ ] Every rejection has a canonical code, a sentence and unchanged state.
+- [ ] An alias pair resolves to one key and one effect, and the winning key is shown.
+- [ ] Every rejection has a canonical code, a sentence, and an unchanged-state line.
 - [ ] No malformed input crashes the session or applies half a change.
-- [ ] A coercion or dropped duplicate key is shown, never silent.
-- [ ] A schema-versus-dispatch mismatch is filed with the exact key.
+- [ ] A coercion, a clamp or a dropped duplicate key is shown, never silent.
+- [ ] A schema-versus-dispatch mismatch can be filed with the exact key.
 - [ ] A phase-gated tool states its allowed phases in the same words the game uses.
+- [ ] The schema list, raw editor and receipt never show a JSON blob as the only view of an argument; keys are labelled and tool names are humanised.
+- [ ] Every numeric argument shows its documented bound and unit, and a coercion or clamp is stated before dispatch.
+- [ ] Each call ends in an in-dialog receipt with the normalized arguments and an Edit action.
+- [ ] At 360 px the raw table has no horizontal overflow, and axe reports no serious or critical violations with the receipt open.
 
 ## Core dependencies (out of scope)
 
-- Argument schemas, fallback schemas and alias tables are tool-layer authority; the UI displays them and never invents keys.
-- Validation and canonical error codes are dispatcher authority; the UI shows the verdict.
+- Argument schemas, fallback schemas and alias tables are tool-layer authority (`input-schema-fallbacks.ts`, `registry-types.ts`); the UI displays them and never invents keys.
+- Validation and canonical error codes are dispatcher authority (`tool-validation.ts`, `tool-codes.ts`); the UI shows the verdict.
 - Phase and availability gating is engine clock and registry behaviour; the UI reflects it.
 - Envelope shapes are dispatcher authority; the UI narrows them as given.
 - Any unclassifiable error stays an honest "unclassified" state rather than a UI guess.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
-- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - `src/_astro/src/components/game/tool-index-dialog.tsx:86` never renders `ToolView.inputSchemaGenerated` or `ToolView.phase`, so a fallback schema and a tool's phase set are invisible in the Guided tool index.
-  - `src/_astro/src/game/action-catalog.ts:1206-1218` derives inputs from the schema, but nothing summarizes required, optional or fallback keys, and nothing flags a tool that is only `action` when the handler needs more.
-  - `src/_astro/src/components/game/action-dialog.tsx:410-445` `RawArgsEditor` is a JSON blob: no key/value rows, no type hints, no paste helper, no duplicate-key warning. A duplicate key collapses silently in `JSON.parse`.
-  - `normalizeToolArgKeys` (`registry-types.ts:358`) mirrors aliases but deletes nothing (`registry-types.ts:364-380`), and the normalized record is never echoed; a student cannot see that `field_id` became `fieldId`.
-  - `ToolEnvelopeSummary` (`protocol.ts:1221`) carries no normalized arguments, dropped keys, coercions or enabling tool, so those facts die at the protocol boundary.
-  - `src/_astro/src/components/game/outcome-banner.tsx` never renders `PreviewResult.stateChanged` or `changedSections` (`protocol.ts:1240-1248`); an unchanged state is only implied by silence.
-  - The fallback-schema audit already exists in code (`input-schema-fallbacks.ts:1892` `toolSchemaStatus`, `:1902` `schemaRolloutReport`, `:1937` `schemaRolloutComplete`) but is not projected to any dashboard surface.
-  - `src/_astro/src/game/language.ts:32-38` explains known codes and humanizes the rest, so an unclassified error can read as a plausible but invented sentence.
-  - The valid enum values and the array cap are not returned in rejection details, so the receipt cannot teach them.
-  - Rejections are not pinned: a refusal disappears with the dialog and leaves only a toast (`GameScreen.tsx:363-370`).
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

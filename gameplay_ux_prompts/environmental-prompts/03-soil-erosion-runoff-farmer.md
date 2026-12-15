@@ -40,6 +40,8 @@ You farm a slope and you can see what the rain takes. Every hard storm writes a 
 | Read the soil report | Field card > Soil | Field | Topsoil depth, nutrient pools, erosion history |
 | Review the ledger | Season recap | - | Soil kept vs lost, nutrients kept, cover cost, standing |
 
+- **Tillage picker controls:** field is a named label; the policy is picked from cards, never typed as an id, each card showing residue cover in percent, cost, work window and whether it can run today; the selected card previews the delta against the current policy, and a wet-blocked policy is disabled with the next workable day in text.
+
 ## Screens and panels
 
 - **Erosion card:** a slope badge (percent and arrow), a cover ring, and two tabular readouts - soil loss and P/K runoff - each with units and a "last storm" or "season-to-date" tag.
@@ -55,6 +57,8 @@ You farm a slope and you can see what the rain takes. Every hard storm writes a 
 - **After commitment:** a journal line such as "Storm 31 mm on Riverbend: 1.8 t/ha soil, 2.1 kg/ha P lost to Mill Creek. Neighbour complaint opened." and the soil report's pool delta.
 - **Warnings:** a storm forecast on a low-cover sloped field, a waterway sediment trend rising, and a standing threshold close to a complaint - each with the field and the number.
 - **Never hide:** the nutrient loss behind a yield number, the identity of the waterway, or the standing delta from a complaint response.
+
+- **In-dialog receipt:** the tillage confirmation ends with the policy chosen, residue cover before -> after, cost, work window and the expected erosion trend - labelled an estimate - plus "Do another field"; the complaint reply receipt names the standing change and the due day.
 
 ## Progression and unlocks
 
@@ -82,6 +86,9 @@ You farm a slope and you can see what the rain takes. Every hard storm writes a 
 - Reduced motion: the storm card's soil particle animation is replaced by a static loss bar; sound is opt-in.
 - Jargon - residue cover, runoff, waterway, dockage - gets a one-line tooltip on first use.
 
+- At 360 px the tillage policy cards stack one per row and each erosion readout wraps under its unit with no horizontal scroll; every card and the confirm button are 44 px targets.
+- Axe clean with the tillage picker and the complaint inbox open; the trend arrow's accessible name is "erosion rising" or "erosion falling", matching the visible word, and the waterway is a named link, not an icon.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows soil can wash away, that slopes shed water, and that nutrients travel with sediment.
@@ -96,6 +103,9 @@ You farm a slope and you can see what the rain takes. Every hard storm writes a 
 - **A complaint feels like a random fine** - prevention: the inbox names the waterway, the storm and the field that fed it; recovery: the reply dialog shows how remediation changes the outcome.
 - **Nutrient loss is confused with fertilizer applied** - prevention: the soil report shows pools as "in the soil", runoff as "leaving the field", with separate units and colours; recovery: the season ledger reconciles both.
 - **Trust risk:** the erosion figure can look exact when it is a model estimate - prevention: label it "engine estimate" and show the inputs (slope, cover, rain) it is based on.
+
+- **A disabled tillage policy with no visible reason** - prevention: a wet-blocked policy stays in the list with "too wet for this implement - next workable day Tuesday"; recovery: the picker offers to reschedule it.
+- **A missing runoff figure read as no runoff** - prevention: "runoff detail not published for this field" sits beside the kept soil-loss figure; recovery: the soil report's history shows what was recorded.
 
 ## Emotional experience and pacing
 
@@ -126,6 +136,12 @@ You farm a slope and you can see what the rain takes. Every hard storm writes a 
 - [ ] A water-quality complaint shows its standing consequence and a way to answer it.
 - [ ] Lost topsoil and nutrients are reflected in the soil report and reconciled in the recap.
 - [ ] Any erosion or runoff value the engine does not publish shows an honest unavailable state.
+
+- [ ] No raw tool name, JSON or field id appears on the erosion card, tillage picker or complaint inbox; fields and waterways are named.
+- [ ] Every erosion figure carries its unit (t/ha or kg/ha), an "engine estimate" tag where it is modelled, and the inputs it used.
+- [ ] The tillage picker shows cover before/after, cost and window before Confirm, and ends in a receipt.
+- [ ] A disabled policy states its reason and next workable day; Escape closes the picker with focus back on the erosion card.
+- [ ] A test names the behaviour: a storm posts soil and P/K loss attributed to field and waterway, and a cover change lowers the next storm's loss.
 
 ## Core dependencies (out of scope)
 

@@ -4,11 +4,11 @@
 
 ## Verdict
 
-**Partially supported** - a harvest action and a generic machine dossier exist, but header matching, settings windows with live loss, grain-tank fill and unload, and the post-pass loss report are all absent, so the used-combine harvest day cannot be played or learned from the interface.
+**Partially supported** - the used combine has a real machine dossier (condition, fuel, service, header width and loss rows, calibration with a named consequence, auction dependants) and harvest runs through the staged action dialog, but header matching, settings windows, grain-tank/unload and the loss report never reach the player in Guided Farm, so the harvest-day loop the prompt describes is not playable end to end.
 
 ## What the prompt asks for
 
-- Run a used class-7 combine profitably: acquisition, header matching, settings, unload and storage.
+- Run a used combine profitably: acquisition, header matching, settings, unload and storage.
 - Make harvest quality visible: rotor loss, cracked grain and header mismatch losses.
 - Teach maintenance under pressure: a breakdown during harvest hurts.
 - Keep the grain-handling chain honest: tank, truck, bin, wet holding.
@@ -16,139 +16,131 @@
 - Guided Farm: a Harvest card on ready fields, a Combine card in Holdings, and a "Harvest day" sequence (configure -> harvest -> unload -> store).
 - Manual: combine detail, header configuration, concave/fan/speed panel, grain tank and unload, refuel, repair, auction.
 - AI cockpit: header choice, settings, unload timing and losses per pass.
-- Core loop: notice readiness, choose header/settings/calibration, confirm a pass preview, watch the tank fill and loss, unload, then keep harvesting or stop for weather.
-- Failure handling: mismatched header refused with crop scope, full tank pauses harvest with Unload, out-of-window settings warned not blocked, overdue calibration explained, and a rejected harvest rolls back without minting grain.
-- Accessibility: loss and dock as text with units, keyboard sliders with typed values, icon+text warnings, reduced motion on the tank bar.
+- Preview before the pass: expected bushels, loss %, cracked-grain dock %, fuel, hours, tank fills before unload, with loss labelled an estimate until the graded ticket.
+- Receipt in the dialog: the loss report stage - graded bushels, rotor/header/cracked rows, destination - with a `Harvest another field` action.
+- Failure recovery: mismatched header refused with a suggestion, full tank pauses with Unload, empty tank offers Refuel, out-of-window settings warned with the loss, overdue calibration explained, breakdown/parts/lien each with a next tool, rejected harvest rolls back without minting grain.
+- Accessibility: loss and dock as text with units, keyboard sliders with typed values, icon + text warnings, data tables, reduced-motion tank bar, 360 px stacking.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Harvest action bound to a machine and operator | partial | partial | partial | `harvest_field` takes `machine_id` and `operator` (`action-catalog.ts:135-144`); generic form only |
-| Harvest suggestion on a ready field | partial | no | no | One suggestion when a stage looks mature (`suggestions.ts:39-40,111-125`) |
-| Header selector with crop-scope check | no | partial | no | `configure_machine` validates header `crop_scope` (`machinery-configure.ts:37-45`); the UI shows only a raw `headerId` (`protocol.ts:1035`) |
-| Settings windows and live rotor-loss estimate | no | partial | no | `headerLoss` prints whatever concave/fan/speed keys are reported (`machine-dossier.ts:1117-1145`); no window or estimate |
-| Grain-tank fill and unload | no | partial | partial | `grainTankBu`/`grainTankCapacityBu` exist (`protocol.ts:1047-1048`; `observation.ts:958-963`); `unload_grain` is a specialist tool (`machinery-logistics.ts:648`) with no tank card |
-| Calibration chip with overdue state | no | partial | no | Stamp table only (`equipment-desk.tsx:979-1039`; `machine-dossier.ts:730-767`); combine interval is engine-owned (`calibration.ts:55-110`) |
-| Loss report after the pass | no | partial | no | Engine computes rotor, cracked-grain and dockage (`crop-completion-harvest.ts:790-846,1630-1642`); the UI shows a generic notice at most |
-| Storage destination and wet holding | no | partial | no | Storage structures and wet-holding badges (`storage-desk.tsx:312-450`); not linked to the harvest pass |
-| Breakdown recovery | partial | partial | no | Down badge and repair days (`equipment-desk.tsx:233-274,1041-1074`); no harvest-context banner |
-| Contractor combine fallback | partial | partial | no | Combine quote and service label (`contractor-desk.tsx:38-55`; `crew-plan.ts:10`) |
-| Machine card: condition, hours, tank, header, service, resale | no | partial | no | Dossier sections (`equipment-desk.tsx:758-1264`; `machine-dossier.ts:210-257`) |
-| Auction shows net and NAV before listing | no | partial | no | Dependents only (`equipment-desk.tsx:1281-1322`; `machine-dossier.ts:639-696`) |
+| Buy/lease a used combine from the dealer | partial | partial | no | Dealer row with tier, width, new/used/lease and lead (`shop-dialog.tsx:246-311`); compare table with delivery and cash after (`shop-dialog.tsx:324-391`); no condition or hours on the used unit |
+| Header matching with crop scope and mismatch loss | partial | partial | no | `configure_machine` validates header crop_scope and refuses a mismatch (`machinery-configure.ts:172-243`); the dossier lists header width and loss rows (`equipment-desk.tsx:1533-1547` via `machine-dossier.ts:1223-1251`); no scope checkmark or 18% consequence on the card |
+| Settings windows with a live loss estimate | no | partial | no | Settings are `configure_machine` args (`machinery-configure.ts:428-481`); the engine prices rotor loss and cracked grain from them (`harvest.ts:342-395`); the form shows no in-window band or estimate |
+| Grain tank fill and unload | partial | partial | no | Tank and capacity are projected (`protocol.ts:3015-3016`; `observation.ts:3760-3765`); the equipment desk never renders them (grep finds only the dryer at `equipment-desk.tsx:2684`); `unload_grain` exists only as a tool (`machinery-logistics.ts:645-820`) with no catalog entry |
+| Harvest preview with bushels, loss, dock, fuel, hours | partial | partial | no | Details -> Review with dry-run preview (`action-dialog.tsx:421-511`); harvest inputs are field, machine and operator only (`action-catalog.ts:260-268`) |
+| Loss report as the receipt | partial | partial | no | Receipt stage with do-another (`action-dialog.tsx:443-456,883-982`); the engine returns rotor loss, cracked grain and dockage (`crop-completion-harvest.ts:1069-1080,1498-1503`) but no harvested-loss table is rendered |
+| Calibration chip, due day and consequence | yes | partial | no | Calibration board with consequence and CTA (`equipment-desk.tsx:1662-1756`; `machine-dossier.ts:436-453,795-873`); combine interval is 365 days (`calibration.ts:83-99`) |
+| Breakdown, repair and contractor fallback | partial | partial | no | Out-of-service badge and repair days (`equipment-desk.tsx:1471-1481`), booking/resume rows (`:1758-1791`), contractor desk in the office (`office-dialog.tsx:170-175`); no fallback offered from a stalled harvest |
+| Resale, auction and NAV before commitment | partial | partial | no | Resale and book value in the dossier (`equipment-desk.tsx:1428-1490`), auction dependants (`:1998-2039`); no hammer, commission or net |
+| Wet holding and storage destination | partial | partial | no | Lot wet hours (`market-depth.tsx:129-133`), bin wet-holding limit in the engine (`bin-entry.ts:213-214,315-316`); no storage choice in the harvest dialog |
+| State persists across save and year boundary | yes | yes | yes | Session state is the engine's own persisted state; machine fields are projected from it (`observation.ts:3639-3786`) |
 
-Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
+Legend: yes = the mode exposes the task end to end; partial = an action or readout exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- There is no header-matching surface. `configure_machine` enforces `crop_scope` and raises `IMPLEMENT_INCOMPATIBLE` (`machinery-configure.ts:37-45`), but the dashboard never lists compatible headers, never shows a crop-scope checkmark and never states the mismatch loss, so the refusal arrives after the form.
-- No settings panel with windows or a live loss estimate. `headerLoss` merely prints reported concave/fan/rotor keys (`machine-dossier.ts:1117-1145`), while the engine derives real rotor loss and cracked-grain dockage from settings and calibration (`crop-completion-harvest.ts:790-846,1630-1642`).
-- The grain tank is data without a surface: `grainTankBu` and capacity are projected (`protocol.ts:1047-1048`), but no fill bar, no 90% unload reminder and no receiving truck/bin capacity exist, and `unload_grain` is buried in the tool list (`machinery-logistics.ts:648`).
-- Harvest preview is absent: no expected bushels, loss, dock, fuel, hours or "tank fills before unload" before committing a pass.
-- The post-pass loss report is absent: the engine posts a `COMBINE_SETTINGS_LOSS` notice (`crop-completion-harvest.ts:1636-1642`) but nothing attributes rotor, header or cracked-grain rows back to the setting that caused them.
-- No "Harvest day" sequence and no Combine card in Holdings with 350 bu, 32 L/h, header installed and calibration chip; the Equipment desk is a fleet table plus a long dossier (`equipment-desk.tsx:640-1264`).
-- Breakdown during harvest has no harvest-context recovery: the Down badge is generic (`equipment-desk.tsx:258-261`) and there is no "harvest is waiting" banner, contractor shortcut or readiness-days line.
-- Auction is blind to hammer, commission, transport, lien and NAV delta (`equipment-desk.tsx:1281-1322`), which matters most on a used asset this large.
-- Hints and tutorial do not cover header, settings, tank or unload: the harvest hint is one sentence (`hints.ts:13-14`) and objectives stop at "Harvest a crop" (`tutorial.ts:70-107`).
+- The guided harvest form has field, machine and operator only (`action-catalog.ts:260-268`); header and combine settings are not rendered, even though the tool accepts them (`field-work.ts:650-678`).
+- Header crop scope is enforced in Manual but invisible in Guided: the dossier shows width and loss (`equipment-desk.tsx:1533-1547`) but never "does not cover corn" or the mismatch penalty.
+- Settings have no windows and no live loss: the engine's rotor/cracked-grain curves (`harvest.ts:342-395`) are not projected into any form control.
+- The grain tank is published but not shown: `grainTankBu`/`grainTankCapacityBu` (`protocol.ts:3015-3016`) are absent from the equipment desk and from the harvest dialog, and `unload_grain` has no Guided entry.
+- No harvest deal: expected bushels, loss, dock, fuel, hours and tank fills are missing from the Review step, which shows only generic changed sections and hashes (`action-dialog.tsx:457-511`).
+- No loss report: the receipt (`action-dialog.tsx:883-982`) renders the outcome banner, not rotor/header/cracked rows with net graded bushels.
+- Wet holding is only a lot badge after the fact (`market-depth.tsx:129-133`); the harvest dialog never shows the destination's headroom or wet clock.
+- Auction is blind: dependants and fields are listed (`equipment-desk.tsx:1998-2039`) without a net estimate or NAV impact.
+- Overdue combine calibration is shown with its consequence (`machine-dossier.ts:436-453`) but the harvest form does not restate the base-loss debit before the pass.
+- Breakdown recovery is desk-local; a stalled harvest does not offer the contractor fallback the prompt requires.
 
 ## Proposed UX
 
-- **Harvest card** on a harvest-ready field: crop, acres, moisture with the 15% window, expected bushels band, header chip (`Corn header - fits` / `Wheat header - does not cover corn`), tank fills before unload and a primary `Start harvest day` button.
-- **Harvest day sequence** (guided stepper, skippable): `Configure header` -> `Set the machine` -> `Harvest` -> `Unload` -> `Store`. Each step is one panel, not a wall; the next step is disabled with a reason until the current one is valid.
-- **Header selector**: compatible headers with a crop-scope checkmark, an explicit red row for an incompatible one ("does not cover corn - 18% header loss"), switch time and installed state; the mismatch is blocked with a one-click suggestion.
-- **Settings panel**: concave (4-20 mm), fan (600-1200 rpm) and speed (<= 8 kph) sliders with the green in-window band, typed entry, a live rotor-loss estimate and the plain rule "1 point per out-of-window setting, 1.5 per kph over 8".
-- **Harvest preview sheet**: expected bushels, loss %, cracked-grain dock %, fuel litres, engine hours, tank fills before unload and the storage destination; estimates are labeled and separated from the settled ticket.
-- **Grain tank card** in the harvest view: fill bar with bushels/capacity, receiving truck or bin with free capacity, an `Unload` action at 90% and a pause state when the tank is full.
-- **Loss report** after the pass: rotor, header and cracked-grain rows settling separately, net graded bushels, and a link from each row back to the setting that drove it; the journal keeps estimate beside actual.
-- **Combine card** in Holdings: condition ring, 4,100 h, 350 bu tank, 32 L/h, header installed, service countdown, calibration chip and resale/book value, with `Repair`, `Refuel`, `Auction` verbs.
-- **Primary flow:** field ready -> Harvest card -> header -> settings -> preview -> harvest -> tank/unload -> loss report -> store or next field.
-- **Auction card**: hammer estimate, commission, transport, lien state, net estimate and NAV delta before listing, reconciled after settlement.
+- **Harvest card** on a ready field: crop, acres, moisture, estimated bushels with a band, the combine's condition/tank/header chips, and one primary `Start harvest day`; secondary `Adjust settings` and `Unload first` when the tank is above 90%.
+- **Harvest day sequence** as a three-step wizard: Configure (header + settings) -> Harvest (pass preview) -> Unload/store (tank, receiver, destination). Each step keeps the same field context and can be revisited before the final confirm.
+- **Header selector**: compatible headers with a crop-scope checkmark or a red "does not cover corn" warning and the mismatch loss consequence; a one-click suggested header.
+- **Settings panel**: concave (4-20 mm), fan (600-1200 rpm) and speed (<=8 kph) sliders with units, a green in-window band and a live rotor-loss estimate; an out-of-window value stays visible with its penalty ("9 kph: +1.5 loss") instead of snapping silently.
+- **Harvest preview**: expected bushels at the current loss, loss % labelled an estimate, cracked-grain dock %, fuel, hours, wear, tank fills before unload, wet-holding risk and cash effect, beside the header and settings.
+- **Grain tank card**: fill bar with bushels, an unload reminder at 90%, and a receiving truck/bin picker showing free capacity, bushels bounded by tank fill and receiver headroom, defaulted to that headroom.
+- **Loss report receipt**: graded bushels, rotor/header/cracked rows, dockage, fuel, hours, wear and destination, with `Harvest another field`; estimates sit beside actuals.
+- **Machine card**: condition ring, hours, tank, installed header, service countdown, calibration chips, bound orders, resale and book value, and a `Harvest history` expander.
+- **Auction card**: hammer estimate, commission, transport, lien state and net before listing; the settlement reconciles each line.
+- Primary flow: Holdings -> Combine card -> header + settings -> Harvest card on a ready field -> preview -> confirm -> tank/unload -> loss report -> store/sell -> service or auction.
 
 ## Data and server needs
 
-- Extend `MachineView` (`protocol.ts:1018-1053`) with header and settings detail: installed header id and name, crop scope, concave/fan/speed values, their windows, loss coefficients, calibration interval/overdue and service interval.
-- Add a typed `HarvestPlanView` (or `EquipmentDeskView` slice, `protocol.ts:994-997`): expected bushels, rotor/header/cracked-grain loss, dockage, fuel, hours, tank fills, receiving destination and free capacity, derived from the same engine settlement path (`crop-completion-harvest.ts:790-846`).
-- Project header compatibility from the catalog plus `configure_machine` validation so the UI can name the matching header before the form (`machinery-configure.ts:37-45`).
-- Carry the settled loss fields (`rotorLossPct`, `crackedGrainPct`, `dockageCentsPerBu`, header loss) into the `TurnResult` details and journal so the loss report is a settled ticket, not a guess.
-- Expose grain tank level/capacity and unload receiving options from `unload_grain` (`machinery-logistics.ts:648`) in the context.
-- Add named preview details for `harvest_field`, `configure_machine` and `unload_grain`; keep seed redaction in `observation.ts`.
-- No new route: the session context and specialist tools already carry the data (`sessions.ts:40-178`).
+- Project header crop scope and the current header's covered crops into `MachineView`, so the selector can warn before the engine refuses (`machinery-configure.ts:207-216`).
+- Add a typed harvest projection to the dry run: expected bushels with band, rotor/header/cracked loss estimates, dock, fuel, hours, wear, tank fill and receiver headroom.
+- Publish combine settings windows and the loss per point so the band and live estimate are engine numbers, not UI guesses.
+- Render the already-projected grain tank (`protocol.ts:3015-3016`) and the receiver's free capacity in the unload card.
+- Add `unload_grain` to the guided catalog with a receiver picker, bounded bushels and a receipt; today it is tool-only (`machinery-logistics.ts:645-820`).
+- Project wet-holding limit and hours per destination lot, and the storage structure headroom, into the harvest/unload flow.
+- Project the dealer auction quote (hammer, commission, transport, lien, net) into the listing preview.
+- No new route: harvest, unload, storage and auction data already flow through the session context; keep seed redaction in `observation.ts`.
 
 ## Accessibility
 
-- Loss and dock percentages are text with units beside any gauge; the tank bar carries `aria-valuetext` in bushels.
-- Settings sliders are keyboard-operable with arrow increments and typed values; each has its window as a described range.
-- Warnings pair icon and text; the header mismatch is a labeled row, not red alone.
-- Reduced motion keeps the tank bar and loss rows updating numerically without animation.
-- Tabular numbers and AA contrast; the sequence stepper is a real list with `aria-current` and Escape closes without losing settings.
+- Sliders take arrow keys and typed entry, with each slider's name including its unit and range (`action-inputs.tsx:483-607`).
+- Tab order reaches header, settings, tank and Unload in that order; Escape leaves the preview without running the pass and returns focus to the Harvest button, mirroring `action-dialog.tsx:215-235`.
+- Loss and dock are text with units, never gauge-only; warnings pair an icon and text.
+- The tank bar keeps its numeric value under reduced motion (`global.css:216`), and charts carry data tables.
+- At 360 px settings and tank cards stack with no horizontal overflow; 44 px targets on sliders and Unload.
+- Axe-clean for serious/critical violations with the unload prompt open.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student reads a field as harvest-ready and knows a combine needs a crop-matched header and somewhere for the grain to go.
-- **Likely misconception:** any header fits any crop and faster is always better. The header selector carries the 18% mismatch and the speed band carries 1.5 points per kph.
-- **First success:** fit the right header, harvest a small field with settings inside their windows, and unload before 350 bu fills.
-- **Teaching order:** header match -> tank and unload -> settings windows -> calibration -> loss report -> storage and sale.
-- **Safe practice:** the guided sequence lets the student change settings before running the pass, and a rejected harvest rolls back without minting grain.
+- **Prerequisites:** the student can read a field as harvest-ready and knows a combine needs a header matched to the crop and somewhere for the grain to go.
+- **Likely misconception:** any header fits any crop and faster is always better. The crop-scope mismatch costs heavily and every kph above 8 adds loss, so the header selector and speed band must carry the numbers.
+- **First success:** fit the right header, harvest a small field with settings inside their windows, and unload before the 350 bu tank fills.
+- **Teaching order:** header match, tank and unload, settings windows, calibration, the loss report, storage and sale.
+- **Safe practice:** the guided harvest-day sequence on a small field lets the student change settings before running the pass, and a rejected harvest rolls back without minting grain.
 
 ## Usability risks
 
-- **Ignoring the header mismatch warning** - prevention: a red row with "does not cover corn" and the 18% loss consequence; recovery: a one-click header suggestion.
-- **Running settings outside their windows** - prevention: the green band plus a live loss estimate that names the per-point and per-kph rules; recovery: the loss report attributes the loss and links back to the setting.
+- **Ignoring the header mismatch warning** - prevention: a red "does not cover corn" notice with the loss consequence; recovery: a one-click header suggestion.
+- **Running settings outside their windows** - prevention: the green band plus a live estimate naming the penalty; recovery: the loss report attributes the loss and links back to the setting.
 - **Reading the loss percentage as settled yield** - prevention: projections are marked estimate and the graded ticket is visually separate; recovery: the journal places estimate beside actual.
-- **Overflowing the grain tank mid-pass** - prevention: the fill bar and a 90% unload reminder; recovery: harvest pauses with an `Unload` action.
+- **Overflowing the grain tank mid-pass** - prevention: the fill bar and a 90% reminder; recovery: harvest pauses with an Unload action and the grain stays in the tank.
+- **Unloading into a receiver with no headroom** - prevention: the picker shows free capacity and disables a full one with the reason; recovery: an alternate bin or truck is one click away.
 
 ## Emotional experience and pacing
 
 - **Before:** anticipation with a little worry about an old, high-hours machine.
-- **During:** absorbed focus and rhythm as the tank fills, with tension at the unload reminder.
+- **During:** absorbed focus and a rhythm as the tank fills, with a spike of tension at the unload reminder.
 - **After:** pride in graded bushels; honest disappointment, not shame, when cracked grain docks the lot.
-- **Peak and ending:** the tank filling and unloading is the peak; the loss report and storage destination is the ending. Remove the fear that a breakdown appears without warning.
+- **Peak and ending:** the tank filling and the unload is the peak; the loss report and storage destination is the ending. Remove the fear that a breakdown will appear without warning.
 
 ## Juice and feedback moments
 
-- **Grain tank fills** (level 2): the level rises and the unload prompt slides in at 90%; reduced motion: numeric fill updates; sound: grain pour, opt-in.
-- **Unload** (level 2): bushels count down to the truck as the truck fills; reduced motion: final values; sound: auger, opt-in.
+- **Grain tank fills** (level 2): the grain level rises and the unload prompt slides in at 90%; reduced motion: numeric fill updates; sound: grain pour, opt-in.
+- **Unload** (level 2): bushels count down to the truck as the truck fills, ending on the settled values; reduced motion: final values; sound: auger, opt-in.
 - **Setting leaves its window** (level 1): an amber tick appears on the band and the loss number bumps; reduced motion: static tick; sound: none.
-- **Loss report** (level 1): rotor, header and cracked-grain rows settle in separately; reduced motion: same; sound: none.
+- **Loss report** (level 1): rotor, header and cracked-grain rows settle in separately using `fb-rise`; reduced motion: same order, no motion; sound: none.
 
 ## Open questions
 
-- Which loss cause - rotor, header, cracked grain - is most common for a new student, and does the report explain that one best?
-- Does the 350 bu tank force a useful unload rhythm, or does it interrupt the pass too often?
-- Is the used-machine condition penalty legible without a number on every field operation?
+- Which loss cause - rotor, header or cracked grain - is most common for a new student, and is it the one the report explains best?
+- Does the 350 bu tank force an unload decision at a useful rhythm, or does it interrupt the pass too often?
+- Is the used-machine condition penalty legible enough without a number on every field operation?
 
 ## Acceptance criteria
 
-- [ ] A student can configure a header and harvest a field without reading JSON.
+- [ ] A student can complete the core task without reading JSON or a tool name.
+- [ ] Every expensive or irreversible action has a preview and a confirmation.
+- [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] Header crop scope is checked with the mismatch loss explained.
-- [ ] Settings show a live loss estimate within the published windows.
-- [ ] Grain-tank fill and unload are visible and gated.
-- [ ] Losses and cracked-grain dock appear on the lot, not just in a log.
+- [ ] Settings show a live loss estimate within published windows.
+- [ ] Grain tank fill and unload are visible and gated.
+- [ ] Losses and cracked-grain dock appear on the lot receipt, not just in a log.
 - [ ] Breakdown has a recovery path with a contractor fallback.
 - [ ] Resale/auction shows net and NAV before commitment.
-- [ ] State persists across save and year boundary.
+- [ ] No raw tool name, JSON or machine id appears on the combine card; header and receiver are named pickers.
+- [ ] Every setting is bounded, unit-labelled and defaulted inside its window, and out-of-window values show their loss instead of clamping silently.
+- [ ] The harvest preview shows expected bushels, loss, dock, fuel and hours before the pass, with loss labelled an estimate.
+- [ ] The pass ends in the loss-report receipt with a harvest-another action.
+- [ ] At 360 px settings and tank cards have no horizontal overflow and axe is clean with the unload prompt open.
 
 ## Core dependencies (out of scope)
 
-- Header crop scope, settings windows and loss math are engine rules the UI can only reflect (`crop-completion-harvest.ts:790-846`).
-- The 365-day calibration effect on base rotor loss is a core mechanic (`calibration.ts:55-110`).
-- Grain tank capacity, storage receiving and wet-holding clocks are server-side.
-- Starting-fleet condition, resale values and lead times are catalog facts (`equipment.json:196-222`).
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
-  - machine identity page
-  - calibration state
-- **Still open** (this report's own Gaps):
-  - There is no header-matching surface. `configure_machine` enforces `crop_scope` and raises `IMPLEMENT_INCOMPATIBLE` (`machinery-configure.ts:37-45`), but the dashboard never lists compatible headers, never shows a crop-scope checkmark and never states the mismatch loss, so the refusal arrives after the form. - still open
-  - No settings panel with windows or a live loss estimate. `headerLoss` merely prints reported concave/fan/rotor keys (`machine-dossier.ts:1117-1145`), while the engine derives real rotor loss and cracked-grain dockage from settings and calibration (`crop-completion-harvest.ts:790-846,1630-1642`). - _likely addressed - verify_ (wave: "calibration state")
-  - The grain tank is data without a surface: `grainTankBu` and capacity are projected (`protocol.ts:1047-1048`), but no fill bar, no 90% unload reminder and no receiving truck/bin capacity exist, and `unload_grain` is buried in the tool list (`machinery-logistics.ts:648`). - still open
-  - Harvest preview is absent: no expected bushels, loss, dock, fuel, hours or "tank fills before unload" before committing a pass. - still open
-  - The post-pass loss report is absent: the engine posts a `COMBINE_SETTINGS_LOSS` notice (`crop-completion-harvest.ts:1636-1642`) but nothing attributes rotor, header or cracked-grain rows back to the setting that caused them. - still open
-  - No "Harvest day" sequence and no Combine card in Holdings with 350 bu, 32 L/h, header installed and calibration chip; the Equipment desk is a fleet table plus a long dossier (`equipment-desk.tsx:640-1264`). - _likely addressed - verify_ (wave: "calibration state")
-  - Breakdown during harvest has no harvest-context recovery: the Down badge is generic (`equipment-desk.tsx:258-261`) and there is no "harvest is waiting" banner, contractor shortcut or readiness-days line. - still open
-  - Auction is blind to hammer, commission, transport, lien and NAV delta (`equipment-desk.tsx:1281-1322`), which matters most on a used asset this large. - still open
-  - Hints and tutorial do not cover header, settings, tank or unload: the harvest hint is one sentence (`hints.ts:13-14`) and objectives stop at "Harvest a crop" (`tutorial.ts:70-107`). - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- Header crop scope, settings windows and loss math must be engine-exposed to be shown (`machinery-configure.ts:172-243`; `harvest.ts:342-395`).
+- The 365-day combine calibration effect on base loss is a core mechanic (`calibration.ts:83-99`).
+- Grain tank capacity, storage receiving and wet-holding clocks are server-side (`bin-entry.ts:213-214`).
+- Starting-fleet condition, resale values and lead times are catalog facts (`equipment.json`).

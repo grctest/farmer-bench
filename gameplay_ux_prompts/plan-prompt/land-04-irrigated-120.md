@@ -41,6 +41,10 @@ This is the ground that can make corn in a drought: 120 acres of A+ soil under a
 | Buy or lease | Parcel card | Down payment / term | Secures the parcel |
 | Sell parcel | Parcel card | Confirm | Net cash, lien, capital gain |
 
+- **Irrigation depth:** a bounded number in `mm` (or the setting's unit), defaulted to the stage's recommended depth, with the acres fixed to the field and the water use computed live; a slider is offered because the range is small and bounded.
+- **Stage picker:** the growth stage is chosen from the strip of stages the engine knows, with the recommended depth per stage beside each; no free-text stage.
+- **Winterize and repair:** both are confirms that state the cost and what they protect before they post; the water right is chosen by parcel, not by right id.
+
 ## Screens and panels
 
 - **Parcel card:** acres, `A+ soil`, `Irrigation pivot`, market value, rent, mortgage and tenure.
@@ -60,6 +64,10 @@ This is the ground that can make corn in a drought: 120 acres of A+ soil under a
 - **Burst pipe:** `Pivot pipe burst on 20 acres - repair $X` with a repair action and a stress warning if ignored.
 - **Warnings:** `Water right pending - irrigation unavailable`, `Winterize within 5 days`, `Working the field may damage the pivot`.
 - **At sale:** price paid, improvements, revenue and the capital gain.
+
+- **In-dialog receipt:** an irrigation run ends in a receipt with the stage, depth, acres, water used and the stress indicator before -> after; winterisation and repair end in receipts with cost and protected state.
+- **Deal before commitment:** the irrigation confirm shows water use, stage need, rain forecast and wind before the pivot runs, and the purchase quote shows the premium's reasons (A+ soil, pivot, water) beside the price.
+- **Water honesty:** the water-right card states `Active`, `Pending` or `Needs renewal` in words with the next step, and water used is shown against the right's allowance rather than as an unqualified total.
 
 ## Progression and unlocks
 
@@ -89,6 +97,9 @@ This is the ground that can make corn in a drought: 120 acres of A+ soil under a
 - The coverage map has a table equivalent with acres and depth.
 - Reduced motion keeps the pivot map static.
 
+- Keyboard path: parcel card -> irrigation card -> depth field and stage picker -> confirm -> receipt, returning focus to the irrigation card; the freeze countdown is readable text in the tab order.
+- At 360 px the stage strip scrolls as a labelled list (not a clipped bar) with no page overflow, the depth slider keeps a 44 px thumb and a numeric twin, axe is clean for serious/critical, and the coverage map's table equivalent is reachable without the map.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows crops need water and that irrigation equipment exists.
@@ -102,6 +113,9 @@ This is the ground that can make corn in a drought: 120 acres of A+ soil under a
 - **Irrigating with a pending right** - prevention: the water-right status gates the action and explains the next step; recovery: the card offers to secure or renew the right.
 - **Missing the winterisation deadline** - prevention: the freeze countdown is text plus a date with a red state after Day 280; recovery: an emergency winterise is offered at a cost and burst-pipe repair stays available.
 - **Trusting the pivot condition bar as enough** - prevention: pressure and last service sit beside condition; recovery: a burst pipe alert names the acres and the repair cost with a stress warning if ignored.
+- **A pending water right that looks active** - prevention: the status is a word plus a chip, and `Irrigate` is disabled with `Secure the water right first` and a link; recovery: the card offers to secure or renew it.
+- **Water used read against nothing** - prevention: water used is shown against the right's allowance and the stage need, with the unit (`mm`, `acre-ft`); recovery: the season line reconciles the total.
+- **The freeze countdown mistaken for a forecast certainty** - prevention: the date is labelled fixed or forecast (`expected`) with the uncertainty stated; recovery: emergency winterisation is offered at a cost after the deadline.
 
 ## Emotional experience and pacing
 
@@ -131,6 +145,10 @@ This is the ground that can make corn in a drought: 120 acres of A+ soil under a
 - [ ] A burst pipe is an actionable repair, not a silent loss.
 - [ ] Purchase, sale and water costs settle exactly once.
 - [ ] Rejections are specific and non-destructive.
+- [ ] The irrigation and parcel dialogs share one shell, and no water-right id, stage code or tool name appears on a player surface.
+- [ ] Depth is bounded, unit-labelled and defaulted to the stage recommendation, and water used is shown against the right's allowance.
+- [ ] An irrigation run ends in a receipt with water used and stress before -> after; the freeze date is labelled fixed or forecast.
+- [ ] 360 px has no horizontal overflow with the stage strip as a list, axe is clean for serious/critical, and a test names "irrigation is unavailable while the water right is pending".
 
 ## Core dependencies (out of scope)
 

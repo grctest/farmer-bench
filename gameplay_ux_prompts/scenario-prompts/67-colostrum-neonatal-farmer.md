@@ -41,6 +41,7 @@ Everything is decided in the first two days. You are the person who finds the ne
 | Assist a birth | Calving card | Herd, jack/vet/section | Posts a fee, resolves dam and calf outcomes |
 | Review withdrawals | Health board | Herd | Active copper/treatment withdrawal and release day |
 | Check survival | Season summary | Herd | Births, fed, missed, dead, weaned |
+| Review a colostrum feed | Feed sheet > Review | Herd, litres, calves | Reads back litres per calf, calves covered and by name, reserve after, cost or "no cash posted", and the window hours left; litres are a bounded stepper (0.5 L step, reserve as max) and calves are a multi-select from the newborn tray, never typed ids |
 
 ## Screens and panels
 
@@ -57,6 +58,8 @@ Everything is decided in the first two days. You are the person who finds the ne
 - **After commitment:** fed or missed counts, flag changes, health and head deltas, a fee line, and a withdrawal chip when it applies.
 - **Warnings:** window closing in twelve hours, calf born but no colostrum recorded, copper risk caution, dam condition low, withdrawal active on a sale.
 - **Never hide:** the reserve consumed, the calves not covered, the cost of a colostrum feeding, or the withdrawal day. If the engine has no cash trace for colostrum (CN-D), the card must say "no cash posted for colostrum" rather than show an invented cost.
+- **Receipt in the sheet:** after feeding, the sheet keeps the receipt - calf names, litres each, reserve before -> after, fed versus missed counts, and the window state - until dismissed, with "feed the next calf" as the next step.
+- **The deal before the commitment:** litres per calf, calves covered, reserve after and hours left share one block above Confirm; a partial feed is labelled partial before it is confirmed, not after.
 
 ## Progression and unlocks
 
@@ -86,6 +89,8 @@ Everything is decided in the first two days. You are the person who finds the ne
 - The countdown is text first ("31 h left"), with a bar second.
 - Reduced motion removes the countdown pulse; sound is opt-in.
 - 8th-grade copy; colostrum, passive transfer, dystocia and copper toxicity explained on first use.
+- At 360 px the feed sheet stacks litres, calves and reserve without horizontal scroll, the confirm meets 44 px, and the tray keeps one newborn per row with the hours-left text visible.
+- Axe serious/critical clean on the newborn tray and the feed sheet; the copper risk band's accessible name reads its band word and reason ("caution - cattle mineral to sheep"), matching the visible band.
 
 ## Player mental model and learnability
 
@@ -101,6 +106,8 @@ Everything is decided in the first two days. You are the person who finds the ne
 - **Colostrum is fed to the wrong calves or herd** - prevention: the feed sheet names each calf and dam; recovery: counts are per calf, not a single total.
 - **Sheep are dosed with cattle mineral** - prevention: the product selector filters by species and the risk band appears before confirm; recovery: the copper card explains the outcome and the withdrawal.
 - **Trust risk: minerals clear a flag the engine did not actually correct** - prevention: flags show only engine state changes with a Night timestamp; recovery: the flag history shows who changed it and when.
+- **A disabled Feed with no visible reason** - prevention: when the reserve is empty or the window has closed, the reason and the alternative (buy replacer, feed another dam's reserve) sit on the button; recovery: the button opens the reserve source.
+- **A missing reserve value read as zero litres** - prevention: when the engine has not published the reserve, the gauge says "reserve not published" with the last reading's time, never 0 L; recovery: the next milking updates it.
 
 ## Emotional experience and pacing
 
@@ -135,6 +142,11 @@ Everything is decided in the first two days. You are the person who finds the ne
 - [ ] Treated newborns and copper outcomes block the correct sale outlets with the release day named.
 - [ ] If colostrum has no cash trace, the card says so instead of inventing a cost.
 - [ ] The season summary separates technical support from economic viability.
+- [ ] Litres are a bounded stepper with a unit and the reserve as max, and calves are picked by name from the tray, never typed ids.
+- [ ] The feed sheet keeps its receipt - calf names, litres, reserve before -> after - until dismissed.
+- [ ] A partial feed is labelled partial before confirmation, and a closed window states its alternative.
+- [ ] A missing reserve shows "not published", never zero litres.
+- [ ] At 360 px the tray and feed sheet have no horizontal overflow, and axe reports no serious or critical violation on either.
 
 ## Core dependencies (out of scope)
 

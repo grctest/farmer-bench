@@ -42,6 +42,8 @@ You farm land you do not own, and the term sheet is your edge. You want to feel 
 | Settle crop share | Share sheet > Settle | Lease, structure inputs | Posts the share math and the settlement |
 | Lease pasture | Pasture panel > Lease | Acres or AUM, rate | Binds pasture with one basis only |
 
+- **Lease forms:** parcel and lease are pickers showing the parcel name, its acres and the current structure; acres are bounded to the parcel's available acres and unit-labelled `ac`; rent is a bounded dollar field with an installment-frequency select and a live $/ac equivalent; the filing day defaults to today and is clamped inside the notice window; the pasture basis is a radio pair where the inactive basis is disabled with the reason written ("AUM basis is active").
+
 ## Screens and panels
 
 - **Lease list:** rows with parcel, structure (fixed, flex, 50/50), annual rent, next installment, notice countdown, share schedule chip.
@@ -59,6 +61,9 @@ You farm land you do not own, and the term sheet is your edge. You want to feel 
 - **Warnings:** notice window closing, missed notice, installment shortfall, a flex trigger near its threshold, pasture with both bases typed.
 - **Estimate versus settled:** a share settlement is an estimate until the crop is priced; the sheet marks which lines are settled.
 - **Never hide:** the difference between fixed rent and a share's variable cost, or the improvement compensation terms.
+
+- **In-dialog receipt:** every lease action ends on a receipt sheet - structure, parcel, the posted amount or the notice filing day, the obligation calendar rows it created or cleared, and `Do another`; a notice receipt repeats the deadline that was met and the renewal date it now sets.
+- **Deal before commitment:** the confirm step shows rent rhythm (installments with dates), the notice consequence (renewal date if filed, recurrence if missed), and for a share settlement the bushels x price x share minus input cost with each line's source - the same numbers the receipt will quote, never a summary that the receipt then changes.
 
 ## Progression and unlocks
 
@@ -89,6 +94,8 @@ You farm land you do not own, and the term sheet is your edge. You want to feel 
 - The calendar has a list view; the share sheet has a text export.
 - Reduced motion stops the countdown pulse; the number remains.
 - 8th-grade copy; "flex lease", "crop share", "AUM", "notice" and "improvement" are explained on first use.
+- 360 px: the lease list, parcel card and share sheet stack to one column with no horizontal overflow; the terms-comparison columns become stacked sections rather than a sideways scroll.
+- 44 px targets on the notice, settle and renew buttons and on every calendar day cell; axe has no serious/critical violations on the Land desk and with the notice dialog open; each action's accessible name matches its visible label ("Give notice", not "submit_lease_notice").
 
 ## Player mental model and learnability
 
@@ -104,6 +111,8 @@ You farm land you do not own, and the term sheet is your edge. You want to feel 
 - **A flexible-rent trigger is read as guaranteed bonus** - prevention: the trigger line shows the threshold and the current price; recovery: the share sheet shows the actual amount.
 - **A crop-share settlement is trusted without its inputs** - prevention: bushels, price, share and input cost each carry a source; recovery: the line can be opened on the crop lot.
 - **Pasture is leased on two bases at once** - prevention: the panel switches modes and the form refuses the second basis; recovery: clear one field.
+- **A share settlement estimate is read as settled money** - prevention: each share line is tagged settled or estimate with the pricing day, and the total carries the weakest tag among its lines; recovery: the sheet lists which lines will settle and when.
+- **The notice action is disabled with no visible reason** (outside the window, parcel in auction) - prevention: the button carries the reason beside it and the calendar says when it re-opens; recovery: the calendar cell links to the next valid window.
 
 ## Emotional experience and pacing
 
@@ -135,6 +144,13 @@ You farm land you do not own, and the term sheet is your edge. You want to feel 
 - [ ] A share settlement itemizes bushels, price, share and input cost with estimate/settled markers.
 - [ ] Pasture leasing refuses two bases at once and shows the AUM conversion.
 - [ ] A notice preview states the consequence of filing and of missing it.
+- [ ] No raw tool name, JSON, parcel id or lease id appears on the Land desk, the parcel card or the share sheet; the lease is named by parcel and structure, and an id is only secondary text.
+- [ ] Acres, rent, rate and filing day are bounded, unit-labelled and defaulted (acres from the parcel, filing day today inside the window).
+- [ ] The confirm step shows current lease state (next installment, notice window, share schedule) beside the new choice, and the deal - rent rhythm, notice consequence, share math - before commitment.
+- [ ] Every lease action ends in an in-dialog receipt naming the posted amount or cleared obligation, with `Do another`.
+- [ ] A share settlement total is never labelled settled while any line is an estimate; the weakest line's status wins.
+- [ ] The Land desk and notice dialog render at 360 px without horizontal overflow and pass axe with no serious/critical violations.
+- [ ] A test names the behaviour: filing notice inside the window sets the renewal date, and a share line priced on an estimate keeps the total labelled estimate.
 
 ## Core dependencies (out of scope)
 

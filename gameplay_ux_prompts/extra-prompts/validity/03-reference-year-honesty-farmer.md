@@ -45,6 +45,9 @@ You are the auditor with last year's ledger and the original seed. Instead of tr
 | Copy a field diff | Field row | - | Recorded and recomputed values with field name |
 | File a finding | Reference year > File finding | Field or probe | A finding attached to the run |
 
+- **Control notes:** the field table is keyed by field name (finalHash, outcome, NAV, profit, harvested lots), each with a unit and a state; Recompute reads the committed artifact from a picker, never a typed path or hash.
+- **Bounds and defaults:** both probes are separate labelled buttons with their expectation beside them ("must fail" / "must not be rejected"), and currency, counts and hashes use tabular figures.
+
 ## Screens and panels
 
 - **Artifact field table:** field, recorded value, recomputed value, delta, unit, and state (match / drift / not recorded).
@@ -62,6 +65,8 @@ You are the auditor with last year's ledger and the original seed. Instead of tr
 - **Honest unavailable:** a field absent from the artifact shows "not recorded in artifact" with the reason - never zero or an inferred value.
 - **No floor:** an unprofitable result is shown as neutral evidence, not a failure or a warning.
 - **Never hide:** a boolean-only comparison, a console-only verdict, or a profitability floor if one ever appears.
+- **Deal before commitment:** the fields to be compared and the artifact id are listed before Recompute runs, and each probe states what a pass would mean ("a finding").
+- **Receipt in place:** the drift check keeps "5 of 5 recorded fields compared - finalHash, outcome, NAV, profit, harvested lots" with per-field match or drift and the gate status in the same card.
 
 ## Progression and unlocks
 
@@ -89,6 +94,8 @@ Recomputation can run as a job. The job view shows the seed it used, the fields 
 - Currency (NAV, profit), counts (lots) and hashes use tabular figures with units; hashes are copyable in full.
 - Reduced motion: no count-up on recomputed values; the settled number appears directly.
 - "Reference year", "drift", "floor" and "boolean" are explained in a tooltip on first use.
+- 360 px: the field table becomes one card per field (recorded, recomputed, delta, state), with long hashes wrapping instead of scrolling sideways.
+- Axe: match and drift are words in each row's accessible name; the no-floor notice is plain text, not a colour-only badge.
 
 ## Player mental model and learnability
 
@@ -104,6 +111,8 @@ Recomputation can run as a job. The job view shows the seed it used, the fields 
 - **A console-only verdict is mistaken for a gate** - prevention: the gate status row says "gating" or "console output only"; recovery: open the release workflow and file the gap.
 - **A missing field is read as zero** - prevention: a distinct "not recorded" state; recovery: regenerate the artifact from the committed seed.
 - **An unprofitable reference year is treated as a failure** - prevention: the no-floor notice sits beside the result; recovery: continue - the evidence is valid.
+- **A missing field read as zero** - prevention: "not recorded in artifact" occupies the value cell; recovery: regenerate from the committed seed.
+- **A disabled Recompute with no reason** - prevention: with no artifact the button says "no artifact - generate one" and links the step; recovery: the empty state's path.
 
 ## Emotional experience and pacing
 
@@ -135,6 +144,11 @@ Recomputation can run as a job. The job view shows the seed it used, the fields 
 - [ ] An unprofitable reference year is shown as valid evidence, with no profitability floor.
 - [ ] The drift verdict's gate status - gating or console-only - is visible on the release panel.
 - [ ] A missing artifact field shows "not recorded", never zero or an inferred value.
+- [ ] The field table compares finalHash, outcome, NAV, profit and harvested lots with recorded and recomputed values and units.
+- [ ] The profitability boolean is shown separately and labelled "not the comparison".
+- [ ] An unprofitable reference year is rendered as neutral valid evidence, with no warning styling.
+- [ ] The gate status row reads "gating at release" or "console output only", never an ambiguous check.
+- [ ] At 360 px no horizontal overflow, and axe is clean with the boolean-only probe card open.
 
 ## Core dependencies (out of scope)
 

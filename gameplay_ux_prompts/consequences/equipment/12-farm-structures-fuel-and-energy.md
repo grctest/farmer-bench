@@ -48,6 +48,9 @@ You are the steward of the farm's fixed things: the barn that shelters animals, 
 | Service greenhouse climate | Climate card | Structure | Posts cost; restores climate |
 | Sell structure | Auction house | Structure | Quote from condition |
 
+- **Control specificity:** structure, tank and energy assets are pickers (each shows condition, capacity and linked contents), the automation load is a set of groups with checkboxes, and fuel grade is a select, not free text.
+- **Bounds, units and defaults:** fuel litres are bounded by the 2,000 L tank and defaulted to fill the reserve line; repair parts are bounded by the structure's need; the generator starts only if it is usable, and the power panel shows load versus backup before the button is pressed.
+
 ## Screens and panels
 
 - **Structure cards:** barn, shed, bin, tank, water system, fence - condition, resale, storm and flood stamps, linked assets, contents summary.
@@ -64,6 +67,8 @@ You are the steward of the farm's fixed things: the barn that shelters animals, 
 - **After commitment:** settled condition, reserve, power state, contents saved or lost, journal.
 - **Warnings:** storm forecast, condition below a threshold, bin spoilage, tank below reserve, wrong fuel grade, outage active, automation load above backup, greenhouse fault, fence gap.
 - **Never hide:** a spoilage loss inside a bin, a leak's spread, an outage that will last past the generator reserve, or a decommission liability.
+- **Deal before commitment:** the repair, protect and fuel dialogs show cost, parts, condition gain or exposure reduction, litres x price, the round cost and cash before → after in one block before Confirm; an unknown figure says "not published", never 0.
+- **In-dialog receipt:** the repair, refuel, outage and climate dialogs keep a receipt - settled condition, reserve, power state, contents saved or lost - with "Do another" until dismissed, rather than clearing into the outage banner.
 
 ## Progression and unlocks
 
@@ -94,6 +99,8 @@ You are the steward of the farm's fixed things: the barn that shelters animals, 
 - sq ft, bu, L, kW, % and $ with tabular figures.
 - Reduced motion: outage banner appears without flashing; gauges settle instantly.
 - Sandbagging, load shedding, generator reserve, co-storage and fuel grade have plain-language tooltips.
+- The fuel board and power panel fit 360 px with no horizontal overflow; the delivery, shed-load and generator controls are 44 px targets; axe reports no serious or critical violations in the outage dialog.
+- Storm, outage, leak, spoilage and grade states are icon plus words with numbers ("reserve 8%, outage day 2, load 14 kW of 18 kW backup"), never a colour or a gauge alone.
 
 ## Player mental model and learnability
 
@@ -109,6 +116,8 @@ You are the steward of the farm's fixed things: the barn that shelters animals, 
 - **Fuel contamination is spread by refuelling** - prevention: the grade is shown on the fuel board and at each machine; recovery: quarantine the lot and clean the machines.
 - **An outage is handled by starting the generator without checking reserve** - prevention: the power panel shows reserve against expected outage length; recovery: shed load and refuel.
 - **Stored grain loss is hidden inside a bin** - prevention: the bin card shows lots inside with spoilage risk; recovery: the loss is itemised when the bin is opened.
+- **The generator is disabled during an outage with no reason shown** - prevention: the button carries its reason in text ("generator failed - service it" or "reserve for 3 h, outage estimate 6 h") beside the service action; recovery: the power panel keeps the shed-load plan one click away.
+- **The fuel tank level is missing and reads as empty or full** - prevention: a missing gauge shows "not published - no reading" with the reserve line drawn, never 0 L; recovery: an inspection fills it in and the delivery dialog refuses to guess.
 
 ## Emotional experience and pacing
 
@@ -140,6 +149,10 @@ You are the steward of the farm's fixed things: the barn that shelters animals, 
 - [ ] A failed structure's contents are itemised as saved or lost.
 - [ ] A fence failure reaches livestock escape and predation through the asset state.
 - [ ] Repair, cleanup, fuel and energy entries reconcile once in the ledger.
+- [ ] No raw structure id (`grain_bin_hopper`, `fuel_tank`), tool name or JSON appears on a player surface; the structure is named in words.
+- [ ] Fuel litres, parts and repair cost are bounded, unit-labelled and defaulted; an unpublished value reads "not published", not 0.
+- [ ] The repair and fuel dialogs show the deal (cost, condition gain or exposure reduction, cash before → after) before Confirm and end in a receipt with "Do another".
+- [ ] The outage dialog is 360 px overflow-free and axe serious/critical clean, and reserve versus load reads without the gauge.
 
 ## Core dependencies (out of scope)
 

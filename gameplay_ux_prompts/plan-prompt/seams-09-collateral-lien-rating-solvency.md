@@ -45,6 +45,7 @@
 | Draw emergency credit | Distress tab | Amount | Capped loan; interest terms shown |
 | View insolvency status | Distress tab / More Tools | None | Reason, liquidation order, recovery, remaining debt |
 | Sell pledged asset | Any sale outlet | Asset | Blocked with the lien and release path |
+| Set pay-down amount | Distress tab | Dollars, bounded by cash and the overdraft balance, defaulted to the smallest cure, with a max link | Balance and fees after are previewed; the payment posts once |
 
 ## Screens and panels
 
@@ -65,6 +66,8 @@
 - **Before terminal failure:** the gauge warns before the threshold, with the exact numbers and the days remaining.
 - **Warnings:** asset already pledged, sale blocked, over-pledged, downgrade limiting a draw, overdraft, repeated default, stale pledge.
 - **Consistency:** if the distress panel and the NAV insolvency view disagree, that is a visible discrepancy card, not a silent choice.
+- **Deal visible before commitment:** the pledge dialog shows asset value, advance rate and the resulting borrowing base before consent; the pay-down and emergency-credit forms show cash before → after and the remaining overdraft before posting.
+- **In-dialog receipt:** the pledge, release, draw and pay-down keep their receipt in the lender desk - amount, rate, lien state and the ledger line - with the credit header updated in place, instead of closing to a toast.
 
 ## Progression and unlocks
 
@@ -97,6 +100,8 @@
 - The distress timeline has a text list of nights and fees.
 - Dialogs trap focus; the rating change is announced to screen readers.
 - Reduced motion stops the gauge needle animation; the numeric marker stays.
+- **Keyboard and width:** the collateral ledger rows, the distress cure menu and the pledge consent are reachable by Tab in order; Escape closes the pledge dialog with a discard guard and returns focus to the lot; at 360 px the ledger table and rating card stack without horizontal overflow and every target is 44 px.
+- **Axe and names:** the lender desk and distress panel are axe-clean for serious/critical violations, and the band chip's accessible name matches its visible text ("Watch - rate 9.1%").
 
 ## Player mental model and learnability
 
@@ -112,6 +117,8 @@
 - **Ignoring a downgrade** - prevention: a persistent rating-event card, not a toast; recovery: the next draw preview uses the new band and rate.
 - **Overdraft compounding unseen** - prevention: a nightly fee line plus "fees so far"; recovery: a cure menu with pay down, emergency credit and selling unpledged assets.
 - **The insolvency preview disagreeing with scoring** - prevention: one shared basis, stated on the panel; recovery: a visible discrepancy card instead of a silent choice.
+- **A zero lien read as no lien** - prevention: the sale banner distinguishes "no lien" from "lien amount not published"; recovery: the collateral ledger is one click away.
+- **A projected distress fee read as the settled charge** - prevention: nightly fees are labelled posted versus projected; recovery: the ledger shows one line per night.
 
 ## Emotional experience and pacing
 
@@ -143,6 +150,11 @@
 - [ ] Fees and cash movements post once and balance in the ledger.
 - [ ] Every block or failure has a specific reason and a next action.
 - [ ] Pledge, rating and distress state survive the tick and year boundary and remain inspectable.
+- [ ] No raw tool name, JSON or internal asset id appears on the lender desk or the sale block; the block names the lender and amount in words.
+- [ ] The pay-down amount is bounded by cash and the balance, defaulted to a cure, and shows the after state before posting.
+- [ ] The pledge dialog shows the asset value, advance rate and new borrowing base before consent, and the asset is a picker.
+- [ ] Band changes, fees and the insolvency preview are labelled by epistemic status; a missing value is not shown as zero.
+- [ ] A test names the one-authority behaviour: a pledged asset is refused at every outlet, an unpledged one sells, and the release path is visible from the block.
 
 ## Core dependencies (out of scope)
 

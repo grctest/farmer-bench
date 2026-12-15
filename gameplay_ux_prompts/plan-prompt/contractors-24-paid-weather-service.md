@@ -40,6 +40,10 @@ The student feels the morning ritual of a farmer checking the sky before committ
 | Check alerts | Inbox / weather strip | none | Frost, storm, heat and cold alerts |
 | Review forecast accuracy | Weather journal | Past days | Forecast versus what happened |
 
+- **Subscribe control:** a period picker (season or shorter period) with the $20 fee shown on the button itself, no owner-hours, and a cancel path that states what happens to the remaining days.
+- **Pickers over ids:** fields and tasks are chosen by name from the farm's own list; no field id or task code is shown as a label.
+- **Units:** temperature in °C, rain in mm, wind in km/h, indices as a labelled 0-10 scale - every number carries its unit and the forecast strip shows the unit header once per column.
+
 ## Screens and panels
 
 - **Weather sources tray.** Paid ($20, instant, usually right), Extension bulletin (free, three-day lag, solid), Neighbour coffee (free, one-day lag, hit or miss), with a plain "what you get" line on each.
@@ -57,6 +61,8 @@ The student feels the morning ritual of a farmer checking the sky before committ
 - A forecast that misses is shown honestly in the journal, with a reminder that a forecast is a probability.
 - A stale forecast is visually distinct and cannot be used for a work-window recommendation.
 - The free alternatives remain available when the paid service is not subscribed.
+- **Subscription receipt:** subscribing ends in an in-dialog receipt - fee charged, period covered, first fresh day, and the freshness date the forecast goes stale - with "View forecast" and "Done".
+- **Deal before commitment:** the subscribe dialog shows the $20 fee, zero lag, no owner-hours, the three-day useful window and the comparison with the free sources before the player pays.
 
 ## Progression and unlocks
 
@@ -85,6 +91,9 @@ The student feels the morning ritual of a farmer checking the sky before committ
 - Alerts pair icon, text and color; the color is never the only signal.
 - The work-window table sorts by task and day with labeled columns.
 - Reduced motion keeps the weather animation static and readable.
+- The forecast strip and work-window table are keyboard navigable: each day is a focusable cell with its full reading in the accessible name, and the subscribe dialog traps focus and returns it to the "Go pro?" card on close.
+- At 360 px the day strip scrolls as a labelled region with no page-wide horizontal overflow, and the work-window table becomes one card per task; subscribe and dismiss controls are 44 px targets.
+- Axe reports no serious or critical violations on the weather strip with the subscribe dialog open; "Subscribe" reads exactly as the button's visible text.
 
 ## Player mental model and learnability
 
@@ -99,6 +108,8 @@ The student feels the morning ritual of a farmer checking the sky before committ
 - **Spraying on a stale forecast** - prevention: the freshness chip reads "stale, subscribe again" and the planner refuses the window; recovery: renew in one click and re-plan.
 - **Reading a green window as no risk** - prevention: the window states its reason and remaining risk; recovery: the alert card links to the affected fields.
 - **Paying twice** - prevention: the subscribe button shows the active period; recovery: a duplicate attempt opens the existing subscription with no charge.
+- **A missing value read as "no risk"** - prevention: a day with no reading says "not forecast yet", never a blank or a zero; recovery: the strip explains when the forecast will arrive.
+- **Alert fatigue from repeated banners** - prevention: one loud alert at a time with a snooze, and the alert list keeps the rest; recovery: snoozing never removes the alert from the planner.
 
 ## Emotional experience and pacing
 
@@ -129,6 +140,11 @@ The student feels the morning ritual of a farmer checking the sky before committ
 - [ ] The journal shows forecast versus observed so reliability can be judged.
 - [ ] Free sources remain usable without the subscription.
 - [ ] Every irreversible action has a preview and a confirmation.
+- [ ] No raw tool name, task code or JSON appears on the weather strip or planner.
+- [ ] Every reading carries its unit, and a day with no forecast says so instead of showing zero.
+- [ ] The $20 fee, zero lag and three-day freshness are visible in the subscribe dialog before payment.
+- [ ] A stale forecast is refused by the planner and offers a one-click renewal.
+- [ ] A 360 px render of the planner has no page-wide horizontal overflow, and axe reports no serious or critical violations with the subscribe dialog open.
 
 ## Core dependencies (out of scope)
 

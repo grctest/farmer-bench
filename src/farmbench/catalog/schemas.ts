@@ -314,11 +314,6 @@ const AnimalSourceSchema = ProvenanceSchema;
 
 /**
  * Canonical animal catalog ids.
- *
- * Purpose: the public anchor joining catalog JSON animal rows, buy-tool species
- * arguments and livestock engine lookups. Owner: catalog/schemas.ts; Sync: must
- * cover every id in catalog/data/animals/animals.json and stay aligned with the
- * species caps in the livestock buy handler.
  */
 export const ANIMAL_IDS = [
   'layer',

@@ -39,6 +39,9 @@ You plant a turbine on a windy rise and let the prairie do the work. The appeal 
 | Sell export | Export meter card | - | Exports the metered share |
 | Inspect generation | Site card "Breakdown" | - | Capacity x performance x 8,760 h x wind multiplier |
 
+- **Compare and convert:** the compare sheet uses identical rows for solar and wind (capital, revenue, land use, weather dependence); the conversion field is a picker that keeps ineligible fields listed with their reason, and technology is a choice - never a typed id.
+- **Settle and export:** both are one-click with the due date, "already settled" state and the metered share on the face of the button; no kWh or price field exists to type into.
+
 ## Screens and panels
 
 - **Shop energy card:** wind icon, 6 kW/acre, 35% PR, $14,000/acre capital, $1,600/acre expected annual revenue, decommission note.
@@ -56,6 +59,8 @@ You plant a turbine on a windy rise and let the prairie do the work. The appeal 
 - **Settlement:** the receipt explains the contracted floor in plain words.
 - **Storm:** condition drops, an alert appears, and repair has a path. A storm must never pay out as if nothing happened.
 - **Export:** the quote is always derived from the meter; the player cannot type a kWh or a price.
+- **Deal before commitment:** the build preview shows capital, decommission, the expected kWh band and payback, with the wind-resource note labelled a long-run assumption, before the field is converted.
+- **Receipt stage:** settlement ends inside the dialog with metered kWh, the multiplier applied, whether the floor applied, the payment and the ledger line; the export receipt resolves the quote into cash.
 
 ## Progression and unlocks
 
@@ -79,6 +84,8 @@ You plant a turbine on a windy rise and let the prairie do the work. The appeal 
 - The wind multiplier is announced with units and regime name.
 - Charts provide a data table and a text summary.
 - Keyboard path from map to site to settlement; condition uses text plus color; reduced motion keeps the wind rose static.
+- The compare sheet stacks to one column at 360 px with no horizontal overflow, and the wind rose keeps its data table and text summary.
+- Axe reports no serious or critical violations in the site card; the multiplier's accessible name includes its regime ("1.05 wind multiplier, cool season").
 
 ## Player mental model and learnability
 
@@ -94,6 +101,8 @@ You plant a turbine on a windy rise and let the prairie do the work. The appeal 
 - **Reading the multiplier as a price** - prevention: the breakdown reads "6 kW/ac x 0.35 x 8,760 h x 1.05 wind = X kWh"; recovery: the settlement receipt reconciles metered kWh to payment.
 - **Missing storm damage** - prevention: condition drops and an alert appears; recovery: the repair action is offered, and the site never pays as if nothing happened.
 - **Settling twice** - prevention: the due date and "already settled" state; recovery: the receipt opens with a specific sentence.
+- **The expected kWh band read as a promise** - prevention: every pre-settlement figure is labelled a band and the receipt shows the settled kWh; recovery: the receipt names the wind regime that made the difference.
+- **A missing wind reading shown as zero** - prevention: the multiplier chip says "no reading" instead of 0.00 and the breakdown explains it; recovery: the site card retries at the next phase.
 
 ## Emotional experience and pacing
 
@@ -123,6 +132,11 @@ You plant a turbine on a windy rise and let the prairie do the work. The appeal 
 - [ ] Duplicate settlement is refused with a friendly explanation.
 - [ ] Storm damage is visible and repairable, never silently ignored.
 - [ ] Site NAV, cash and meter survive save and year boundary.
+- [ ] The compare sheet shows solar and wind on identical rows and stacks without overflow at 360 px.
+- [ ] Capital, decommission and the expected kWh band are labelled estimates before conversion.
+- [ ] The site card at 360 px is axe clean and the generation formula is unit-labelled end to end.
+- [ ] Settlement and export receipts stay in the dialog and reconcile to the meter.
+- [ ] No player surface accepts a typed kWh, price or technology id.
 
 ## Core dependencies (out of scope)
 

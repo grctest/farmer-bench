@@ -175,3 +175,23 @@ describe('pasture terms', () => {
     }
   });
 });
+
+describe('terms in hints - short aliases', () => {
+  test('a one-letter alias does not match every sentence', async () => {
+    const { glossaryTermsIn } = await import('../src/game/glossary.ts');
+    expect(
+      glossaryTermsIn('Hire a worker. New hires ramp up for 14 days.'),
+    ).toEqual([]);
+    expect(glossaryTermsIn('Nitrogen loss after rain.')).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: 'nitrogen' })]),
+    );
+  });
+
+  test('two-letter aliases need word boundaries', async () => {
+    const { glossaryTermsIn } = await import('../src/game/glossary.ts');
+    expect(glossaryTermsIn('Because the fence broke.')).toEqual([]);
+    expect(glossaryTermsIn('Stocking 2 au per acre.')).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: 'animal-unit' })]),
+    );
+  });
+});

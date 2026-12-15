@@ -42,6 +42,8 @@ When the input market tightens, you are the farmer who still gets what you need 
 | Clear a hold | Hold card | Payment | Restores ordering after the balance posts |
 | Review expiry | Supplier history | - | Shows that the old shock no longer affects quotes |
 
+- Supplier, product and substitute fields are pickers showing the supplier's band and the product's unit beside each name ("Maple Ag - Watch - fertilizer, L"); the order quantity is a bounded number or slider from 1 to the delivered cap (step 1, unit chip L or kg, default: the planned planting need or the cap, whichever is smaller), and the hold payment is pre-filled with the overdue balance.
+
 ## Screens and panels
 
 - **Supplier board:** one card per supplier with a standing band, a hold chip, payment terms and the products it carries.
@@ -59,6 +61,8 @@ When the input market tightens, you are the farmer who still gets what you need 
 - **After commitment:** a receipt with ordered, delivered and back-ordered lines; the cash delta; the shock or hold state.
 - **Warnings:** shock ending, hold active, stock low, planted-window pressure, standing band falling.
 - **Never hide:** that the quote's headline availability is not the delivered quantity, or that a substitution does not increase the order.
+- **In-dialog receipt:** the order dialog ends on a receipt stage - ordered, delivered, back-ordered, the cash line, the shock or hold state - with "Order again" or "Accept the substitution", instead of closing to a toast.
+- **Deal visible before commitment:** the order dialog shows list price versus shock price, advertised versus capped versus delivered with the one-line reason, stock on hand and cash before -> after in one block above Confirm.
 
 ## Progression and unlocks
 
@@ -89,6 +93,8 @@ When the input market tightens, you are the farmer who still gets what you need 
 - Standing is a word band with an icon, never color alone.
 - The order dialog supports keyboard entry and announces the delivered cap when the quantity changes.
 - Reduced motion removes the banner pulse; the text stays.
+- Keyboard path: Input market desk -> supplier card -> order dialog -> quantity -> Confirm, with arrow keys adjusting the slider, Escape closing with a discard guard and focus returning to the supplier card.
+- At 360 px the supplier board stacks one card per column and the quote card's three quantities (advertised, capped, delivered) wrap as labelled lines rather than a sideways table; every control is a 44 px target and the order dialog is axe-clean (no serious/critical violations) with the delivered quantity's accessible name matching its bold visible label.
 
 ## Player mental model and learnability
 
@@ -105,6 +111,8 @@ When the input market tightens, you are the farmer who still gets what you need 
 - **A substitution is assumed to mint inventory** - prevention: the preview says it fills only the shortfall; recovery: the receipt reconciles.
 - **An expired shock still scares the player** - prevention: the banner clears with a dated note; recovery: the history.
 - **The standing band is read as an exact score** - prevention: band plus source summary; recovery: the settlement history.
+- **The Order button is disabled with no visible reason** - prevention: the greyed button says "On hold - $2,400 overdue" or "No stock this week" on its face, not only in a tooltip; recovery: the hold card's pay action or the substitution card.
+- **A missing shock multiplier reads as zero** - prevention: with no active shock the quote shows "list price - no shock active" rather than a blank multiplier; when the engine has no stock figure, the cap line says "not published", never 0 L.
 
 ## Emotional experience and pacing
 
@@ -136,6 +144,11 @@ When the input market tightens, you are the farmer who still gets what you need 
 - [ ] An expired shock no longer changes the quote, and the history says when it ended.
 - [ ] Supplier standing persists and affects the next order.
 - [ ] Input cost and substitutions reconcile to cash and inventory.
+- [ ] No raw tool name, JSON or supplier/product id appears on the desk or the order dialog; supplier and product pickers show human names with band and unit.
+- [ ] Order quantity is bounded by the delivered cap, unit-labelled (L, kg) and defaulted to a defensible need; price lines are per unit with tabular figures.
+- [ ] The order dialog shows current state (stock, hold, shock) next to the quantity choice and the full deal before Confirm.
+- [ ] The order ends in an in-dialog receipt with ordered, delivered and back-ordered lines, and the dialog is axe-clean at 360 px with no horizontal overflow.
+- [ ] A test names the behaviour: the advertised/capped/delivered separation and the substitution-fills-only-the-shortfall reconciliation.
 
 ## Core dependencies (out of scope)
 

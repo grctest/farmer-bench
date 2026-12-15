@@ -1,10 +1,7 @@
 /**
- * Reconsidered land enterprises with this-year cash flows.
- *
- * Conservation easements pay annual rent but take a field out of crop
- * production; hunting leases pay a smaller fee with a safety obligation.
- * Both are optional and bounded. Exchange brokerage, water-quality trading
- * and multi-decade forestry remain out of scope.
+ * Land enterprises with this-year cash flows: conservation easements pay
+ * annual rent but take a field out of crop production; hunting leases pay a
+ * smaller fee with a safety obligation. Both are optional and bounded.
  */
 import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
@@ -338,12 +335,10 @@ export function sweepExpiredLandEnterprises(
 }
 
 /**
- * Ends an enrollment early, clawing back part of the annual payment.
- * Purpose: frees the field while booking the full clawback to the enterprise
- * account; cash pays what it can and the remainder becomes an
- * `accounts_payable` liability instead of being forgiven or blocking the exit.
- * Owner: engine/land-enterprises.ts. Sync: mirrors the other fine paths
- * (certification fraud, lease clawback) that never drive cash below zero.
+ * Ends an enrollment early, clawing back part of the annual payment: the field
+ * is freed while the full clawback hits the enterprise account - cash pays
+ * what it can and the remainder becomes an `accounts_payable` liability rather
+ * than being forgiven or blocking the exit. Cash never goes below zero.
  */
 export function terminateLandEnterprise(
   state: FarmState,

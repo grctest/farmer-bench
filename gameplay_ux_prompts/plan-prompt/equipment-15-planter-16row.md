@@ -44,6 +44,8 @@ You are running the big acreage now. The 16-row planter eats ground twice as fas
 | Winter lay-up | Planter card > Winter | Confirm | Fee posts; unavailable until reactivated |
 | Sell / auction | Holdings > Planter | Private or auction | Proceeds or receivable |
 
+- Control specificity: block order is a list with move-up/down buttons as well as drag; population and depth are bounded steppers defaulted per crop with the per-field split shown; the tractor picker filters to 150 hp+ and each field row shows seed on hand.
+
 ## Screens and panels
 
 - **Multi-field planting board:** a list of ready fields with acres, window days left, trafficability and a "plant next" order the player can drag.
@@ -62,6 +64,8 @@ You are running the big acreage now. The 16-row planter eats ground twice as fas
 - **T2 gate:** if the player is not qualified, the shop card explains the requirement and what unlocks it instead of disabling silently.
 - **Delayed delivery:** the window card warns when the lead time will eat the window, with the contractor or 8-row alternative.
 - **Uncalibrated:** population error is applied across every acre the big planter covers, and the stand check says so.
+- **Deal before commitment:** the block preview totals acres, seed, hours, diesel, cost, expected stand and window days consumed, with the coverage verdict and breakdown-exposure note beside it; acres/day is labelled with its condition and weather assumptions.
+- **Receipt in the dialog:** the block ends on a receipt that lists each field's acres and stand, the window days left, and any field that stopped with its reason - plus a "Continue the block" action.
 
 ## Progression and unlocks
 
@@ -92,6 +96,8 @@ You are running the big acreage now. The 16-row planter eats ground twice as fas
 - Reduced motion disables map sweep and chart tweening.
 - Long block tables are real tables with sticky headers and readable row heights.
 - Units always shown (ac, ac/h, hp, m, days); money uses thousands separators.
+- Keyboard: the block board reorders with move-up/down buttons as well as drag, Tab runs board, wizard fields, preview, Plant; Escape closes the wizard with a discard guard and returns focus to the block row it came from.
+- At 360 px the block board and coverage forecast stack without horizontal overflow; 44 px targets on reorder buttons and Plant; axe clean for serious/critical violations with the wizard open; the coverage verdict is spoken as words, not only as an icon.
 
 ## Player mental model and learnability
 
@@ -108,6 +114,9 @@ You are running the big acreage now. The 16-row planter eats ground twice as fas
 - **Hitting the T2 gate at the shop** - prevention: the shop card explains the requirement instead of disabling silently; recovery: it names what unlocks T2.
 - **Losing seed mid-block** - prevention: the block preview shows seed on hand per field; recovery: the current field stops, the queue offers "buy seed", and the remaining fields wait.
 - **Treating 72 ac/day as the same economics as the 8-row** - prevention: the compare shows cost per acre and window days saved; recovery: the records compare both machines.
+- **A coverage forecast read as settled pace** - prevention: the verdict is labelled with its assumptions and a range ("on pace, ±1 day"), not a single number; recovery: the post-season log shows actual acres/day and the board re-plans from it.
+- **A T2 gate that silently disables the shop card** - prevention: the card stays visible with the requirement and what unlocks it; recovery: the requirement links to the qualifying path.
+- **Losing track of a skipped field** - prevention: an untrafficable field stays in the block marked skipped with its reason, not dropped; recovery: it moves to the end of the queue with the next-window estimate.
 
 ## Emotional experience and pacing
 
@@ -139,6 +148,11 @@ You are running the big acreage now. The 16-row planter eats ground twice as fas
 - [ ] Stands are inspectable per field and per zone after planting.
 - [ ] The preview always shows seed, hours, diesel, cost and expected stand.
 - [ ] Retrying a rejected pass does not double-plant or double-charge.
+- [ ] No raw tool name, JSON or field id appears on the board or in the wizard; fields, tractor and seed are named pickers.
+- [ ] Population and depth are bounded, unit-labelled and defaulted, with the per-field split shown before Plant.
+- [ ] The coverage verdict is labelled with its assumptions, and the block preview shows acres, seed, hours, diesel, cost, stand and window days consumed before commitment.
+- [ ] A skipped field stays visible with its reason, and the block ends in a per-field receipt.
+- [ ] At 360 px the block board has no horizontal overflow and axe is clean with the wizard open.
 
 ## Core dependencies (out of scope)
 

@@ -46,6 +46,9 @@ You are the logistics half of harvest: the combine is only as fast as the truck 
 | Wait for thaw | Load-gate card | Route | Removes the frost restriction after the date |
 | Sell grain | Market | Received lot, buyer | Settles grade, fee and net once |
 
+- **Control specificity:** the destination is a picker of booked elevators (never a free-text id), the source lot is a picker showing moisture, grade and tonnes on hand, and the truck is a picker showing fuel, condition and current booking.
+- **Bounds, units and defaults:** tonnes is a bounded number (short tons, step 0.5, default the truck's legal remaining payload, maximum the smaller of the 25-short-ton payload and the elevator's booked slot); litres and distance carry their units and clamp on blur with a plain reason.
+
 ## Screens and panels
 
 - **Truck tile:** condition, hours, service, fuel, trailer state, driver, and the current booking.
@@ -62,6 +65,8 @@ You are the logistics half of harvest: the combine is only as fast as the truck 
 - **After commitment:** the board move, the receipt, the source and received lot deltas, the journal line.
 - **Warnings:** overweight, axle over limit, no booking, no CDL, truck grounded, low fuel, wet grain, contaminated trailer, elevator capacity full.
 - **Never hide:** that a lot was mixed, that a delay costs wet holding, that a receipt grade differs from the source grade and why.
+- **Deal before commitment:** the load dialog shows tonnes x distance, fuel cost, the round cost, cash before → after, over-limit margin per axle and the expected receipt grade in one block before Confirm; a missing number says "not published", never 0.
+- **In-dialog receipt:** the load, refuel and sale dialogs keep a receipt - source and received lot ids, tonnes, moisture, grade, handling fee and net - with "Do another" until dismissed, instead of closing into the delivery board.
 
 ## Progression and unlocks
 
@@ -92,6 +97,8 @@ You are the logistics half of harvest: the combine is only as fast as the truck 
 - Tonnes, short tons, bushels, km or miles, and litres or gallons with toggles.
 - Reduced motion: the delivery board updates in place; no truck animation required.
 - GVW, axle, spring frost, wet holding and provenance have plain-language tooltips.
+- The load-gate and booking dialogs fit 360 px with no horizontal overflow; the split-load steppers and Confirm are 44 px targets, and axe reports no serious or critical violations in the hauling planner.
+- The load-gate verdict's accessible name reads its visible content ("27 short tons, limit 25, refused") rather than a colour or an icon alone.
 
 ## Player mental model and learnability
 
@@ -107,6 +114,8 @@ You are the logistics half of harvest: the combine is only as fast as the truck 
 - **A truck is double-booked** - prevention: the board shows one slot per truck and refuses a second bind; recovery: the refusal names the existing booking.
 - **A wet lot is blended into a dry receipt** - prevention: the receipt shows source moisture per lot and the destination's acceptance; recovery: dry first or accept the dockage.
 - **A delayed load is believed fine because it will arrive** - prevention: the board shows the wet-holding clock and the heating risk while in transit; recovery: divert to a dryer or a buyer that dries.
+- **The destination picker lists an elevator with no booked slot, greyed or not** - prevention: unbooked elevators are disabled with the reason in text ("no slot today - book first") and the booking action beside them; recovery: book, then the same picker keeps the lot and truck selected.
+- **The receipt grade estimate is read as the settled grade** - prevention: the estimate is labelled and dotted-underlined until the receipt posts; recovery: the receipt shows the settled grade with its dockage lines and the difference explained.
 
 ## Emotional experience and pacing
 
@@ -137,6 +146,10 @@ You are the logistics half of harvest: the combine is only as fast as the truck 
 - [ ] The elevator receipt links the source lot to the received lot and posts the handling fee once.
 - [ ] Wet holding and contamination follow the lot into every buyer.
 - [ ] One truck's breakdown visibly pauses the combine.
+- [ ] No raw lot id, tool name or JSON appears on a player surface; the source and received lot ids show only where they disambiguate, with a human label beside them.
+- [ ] Load tonnes, fuel litres and distance are bounded, unit-labelled and defaulted to the legal payload; an unpublished value reads "not published", not 0.
+- [ ] The load dialog shows the deal (tonnes, fuel, round cost, cash before → after, axle margin) before Confirm, and ends in a receipt with "Do another".
+- [ ] The hauling planner is 360 px overflow-free and axe serious/critical clean, with the refusal verdict named in words.
 
 ## Core dependencies (out of scope)
 

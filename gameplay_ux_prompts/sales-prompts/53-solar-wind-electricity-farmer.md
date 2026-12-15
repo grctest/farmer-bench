@@ -41,11 +41,16 @@ Turn a quiet corner of the farm into a small power station: a solar array or a w
 | Collect payment | Inbox | - | Cash posted on the payment day |
 | Decommission | Project card at end of life | - | Debits the decommission liability, removes the asset |
 
+- **Field picker:** fields are chosen from the farm's list by name, acreage and current crop with soil quality, never by a field id; a field under a growing crop stays listed and disabled with "growing crop - harvest first" beneath it.
+- **Project choice:** solar and wind are a select or radio pair with capacity (kW), capital cost, annual payment and payback years on each option, so the comparison is on the choice itself.
+- **Bounded numbers:** the conversion form is read-only engine figures with dollar and kW units; the only input is the field and the project type, and the payback is a derived, labelled figure ("6.4 years - estimate").
+
 ## Screens and panels
 
 - **Energy hub:** project cards for each asset with type, capacity, contract term, annual payment, payback years and condition.
 - **Conversion dialog:** field picker with soil and current crop, capital cost, annual payment, simple payback, decommission estimate, and a comparison row ("Cropping this field earned $X last year").
 - **Project detail:** a timeline from build to contract end, payment history, cumulative revenue, remaining payback, and a decommission reserve card.
+- **Payback meter:** a bar with a text label ("$48,000 of $120,000 recovered, 6.4 years to go") - never a bare progress bar without numbers.
 - **Payment ticket:** annual payment, contract id, period covered and cash delta.
 - **Weather note:** a small card showing today's sun or wind - with an honest label "Weather is shown for planning; this contract pays a flat annual amount" unless weather-linked pricing exists.
 - **Empty state:** "No energy projects. A solar array can fit on a spare field."
@@ -56,6 +61,8 @@ Turn a quiet corner of the farm into a small power station: a solar array or a w
 - **After commitment:** journal line ("Solar array built on field 6: -$120,000 capital, $14,000/year for 20 years"), the field leaving crop rotation, and the payback meter.
 - **Warnings:** "The decommission liability exceeds the remaining contract payments", "This field is your best corn ground".
 - **Never hide:** the decommission liability or the flat nature of the payment.
+- **In-dialog receipt:** the build confirmation keeps its result in the dialog - the seal, capital spent, annual payment, contract term, decommission liability and payback as money lines - with "View project" and "Build another".
+- **Deal visible before commitment:** capital, annual payment, payback, contract term, decommission liability, cash after and the lost crop income are together on the Review step, so the commitment is legible before the field is converted.
 
 ## Progression and unlocks
 
@@ -83,6 +90,8 @@ Turn a quiet corner of the farm into a small power station: a solar array or a w
 - The weather note is labeled as planning information, not a revenue driver.
 - Money is tabular; capacity shows kW and acres.
 - Reduced motion removes the turbine spin.
+- Keyboard: the field picker, project options, Review and the project card's decommission action are reachable in order; Escape closes the conversion dialog and returns focus to the Diversify card.
+- At 360 px the comparison row and the contract terms stack in one column with no horizontal overflow; kW and dollar figures use tabular numerals and the timeline scrolls vertically only.
 
 ## Player mental model and learnability
 
@@ -98,6 +107,9 @@ Turn a quiet corner of the farm into a small power station: a solar array or a w
 - **Forgetting the decommission liability** - prevention: the liability is on the conversion dialog and the project detail's reserve card; recovery: the end-of-life card names the amount and the cash position.
 - **Expecting weather to move revenue** - prevention: the weather note is labeled planning-only; recovery: the contract card restates the flat payment whenever it is opened.
 - **Thinking payback is profit** - prevention: the payback meter is labeled as capital recovery, not net income; recovery: the project detail shows cumulative revenue against capital.
+- **A disabled field with no visible reason** - prevention: a field under a crop shows "growing crop - harvest first" under its row, tied by `aria-describedby`; recovery: the row links to the field's harvest action.
+- **The decommission liability read as zero until the end** - prevention: the reserve card is on the conversion form and the project detail from day one, with the amount and "not yet due"; recovery: the end-of-life card sets it against cash.
+- **An estimate dressed as settled** - prevention: payback and annual payment are marked as estimates until the first payment posts; recovery: the payment ticket reconciles the actual amount to the estimate.
 
 ## Emotional experience and pacing
 
@@ -128,6 +140,11 @@ Turn a quiet corner of the farm into a small power station: a solar array or a w
 - [ ] The UI does not imply weather changes revenue when the contract is flat.
 - [ ] The project card tracks cumulative revenue against capital.
 - [ ] A failed build leaves the farm unchanged.
+- [ ] No field id, contract id, tool name or JSON appears on the energy hub, the conversion dialog or the payment ticket.
+- [ ] Capital, annual payment, payback and decommission are dollar/kW-labelled, bounded by the catalog, and marked as estimates until settled.
+- [ ] The conversion Review shows cash after and the lost crop income beside the energy income.
+- [ ] The build ends in an in-dialog receipt that reconciles capital, contract and liability, with "View project".
+- [ ] The conversion flow is keyboard-complete, axe-clean and free of horizontal overflow at 360 px.
 
 ## Core dependencies (out of scope)
 

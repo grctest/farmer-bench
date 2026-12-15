@@ -1,15 +1,8 @@
 /**
- * Zone request parsing + planning for work-order creates (work-order coverage, 03).
- *
- * Accepts `zoneId | zones[] | acres` on any operation-work-order create:
- * - `zoneId: string` (+ optional `zoneAcres | zone_acres`) scopes one zone.
- * - `zones: Array<string | { id, acres? }>` scopes an ordered multi-zone plan.
- * - otherwise the legacy `acres` (default whole field) path is untouched.
- *
- * Zone acres resolve from explicit input first, then `field.zones`
- * (field zones, realism) or `field.managementZones` (legacy). Sums over
- * `field.acres` are rejected with CAPACITY_EXCEEDED, matching the legacy
- * over-acres rule; unknown ids report UNKNOWN_ZONE.
+ * Zone request parsing and planning for work-order creates: accepts
+ * `zoneId | zones[] | acres`. Zone acres resolve from explicit input, then
+ * `field.zones` or `field.managementZones`; sums over `field.acres` are
+ * rejected with CAPACITY_EXCEEDED and unknown ids report UNKNOWN_ZONE.
  */
 import { compareCodeUnits } from '../core/canonical.ts';
 import { machineDelivered, machineGrounded } from '../engine/machinery.ts';

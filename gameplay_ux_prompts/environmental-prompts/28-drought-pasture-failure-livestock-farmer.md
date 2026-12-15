@@ -40,6 +40,9 @@ The rain stops and the grass stops growing, and the herd keeps eating. You want 
 | Move stock | Pasture card > Move | Herd, paddock | Grazing growth checked; the herd moves |
 | Review the drought | Season recap > Drought | - | Cost, aid received and herd change |
 
+- Reserve allocation takes feed and herd pickers and an amount bounded by the reserve on hand, defaulting to the cover gap; the aid application is a program picker with its deadline, and stock reduction takes a herd picker, a count bounded by the herd and a channel select.
+- Every dialog shows the current cover in days beside the amount, and the paddock move lists only paddocks above the growth threshold.
+
 ## Screens and panels
 
 - **Drought banner:** "Drought declared - day 12" with the event flag, the per-head water multiplier as a line, and the end condition if known.
@@ -56,6 +59,8 @@ The rain stops and the grass stops growing, and the herd keeps eating. You want 
 - **After commitment**: journal lines naming the day, the action and the settled result; cash and inventory deltas; aid status changes.
 - **Warnings**: cover below seven days, pasture growth near zero, a drought multiplier not yet reflected in the water notice, and an aid deadline within three days.
 - **Never hide**: the multiplier, the aid pending state, or a death caused by feed or water shortage - it is named with its cause.
+- **Receipt:** a reserve draw receipt shows cover before → after in days and restates the daily draw; an aid receipt keeps the program, the submitted date, the pending state and the expected settlement date; a sale receipt shows head sold, cash and the new water demand.
+- **The deal before commitment:** the sell preview shows head, cash and the resulting cover days, and the aid estimate is labelled an estimate with its pending state before applying.
 
 ## Progression and unlocks
 
@@ -82,6 +87,8 @@ The rain stops and the grass stops growing, and the herd keeps eating. You want 
 - mm, kg, L, days and currency with tabular figures; estimates are marked.
 - Reduced motion: sparklines snap to their latest value; dust and heat haze are decorative and can be off.
 - Plain words: "growing season", "cover days", "per-head demand" and "disaster aid" are explained once.
+- At 360 px the drought banner, pasture card and aid panel stack in one column with no horizontal overflow; Apply, Draw and Sell are 44 px targets.
+- Axe clean on the Animals desk with the aid panel open; status names ("drought", "aid pending") match their visible text and never rely on colour alone.
 
 ## Player mental model and learnability
 
@@ -97,6 +104,8 @@ The rain stops and the grass stops growing, and the herd keeps eating. You want 
 - **The herd status uses a regime-only drought reading** - prevention: one drought status with a source label; recovery: the summary explains any difference from the observed pasture state.
 - **Aid is assumed to save the herd** - prevention: payout is labeled an estimate and the pending state is explicit; recovery: the panel shows what happens if it is rejected.
 - **A drought death is blamed on disease** - prevention: the mortality line names feed or water shortage; recovery: the history attributes each loss.
+- **The aid button is disabled with no reason** - prevention: an ineligible program says "deadline passed" or "documents missing" on its row; recovery: the panel points to the next open program and its window.
+- **A pending payout is read as paid** - prevention: the settlement state is a word ("pending") beside the estimate, never a settled amount; recovery: the status row keeps the expected date and the path if it is rejected.
 
 ## Emotional experience and pacing
 
@@ -128,6 +137,11 @@ The rain stops and the grass stops growing, and the herd keeps eating. You want 
 - [ ] Aid eligibility, deadline and payout state (estimate, pending, paid, rejected) are shown distinctly.
 - [ ] A drought-driven death names feed or water shortage as its cause.
 - [ ] The water-shortfall notice reflects the drought multiplier or states that it is not applied.
+- [ ] Feed, herd, paddock and aid program are pickers; the draw amount is bounded by the reserve and defaults to the cover gap.
+- [ ] Cover days before → after appear in every draw, move and sale preview, and on the receipt.
+- [ ] Aid shows estimate, pending, paid and rejected as distinct states with dates - never a payout that has not settled.
+- [ ] The Animals desk at 360 px has no horizontal overflow, and the aid, draw and sale actions are 44 px targets.
+- [ ] Axe reports no serious or critical violations with the aid panel open.
 
 ## Core dependencies (out of scope)
 

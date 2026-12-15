@@ -43,6 +43,10 @@ Farm well and get paid twice: once for the crop, once for the carbon, water and 
 | Review clawback | Clawback alert | - | Amount owed, reason, due date |
 | Apply digestate / practice | Field action | Field, practice | Eligible practice state for next year |
 
+- **Enrollment form:** the field is a picker over eligible fields by name and acreage, and the programme practice is a select; a field-year already claimed elsewhere stays listed and disabled with "claimed in another program" written beneath it.
+- **Evidence rows:** each evidence item shows its source, date and freshness, with a "Collect" action; a stale item is marked in text ("stale - needs this year's soil test"), not by colour alone.
+- **Sale form:** credits to sell is a whole-number field bounded by the verified balance, with the program and buyer on the same card and the pending value and expected cash shown live; the price is read-only engine truth, never typed.
+
 ## Screens and panels
 
 - **Programme board:** cards for carbon, water quality, biodiversity and nitrogen with rate per acre-year, contract term and open status.
@@ -60,6 +64,8 @@ Farm well and get paid twice: once for the crop, once for the carbon, water and 
 - **After commitment:** journal lines ("Verified 42 carbon credits on field 7: $X pending"), sale receipts and clawback debits.
 - **Warnings:** "Evidence is stale - a current-year soil test is required", "These credits expire in 20 days", "This credit is already scheduled for auto-settlement".
 - **Never hide:** clawback risk, expiry dates or which path will pay a credit.
+- **In-dialog receipt:** the sale stays in place as a receipt - the seal, units sold, unit value, gross and net as money lines, and the ledger row's new status - with "Sell another" or "View ledger".
+- **Deal visible before commitment:** before enrolling, the expected units, expected value, evidence still needed, contract term and clawback terms are together on the Review step; before selling, pending versus paid and which path owns the credit are together on the sale card.
 
 ## Progression and unlocks
 
@@ -88,6 +94,8 @@ Farm well and get paid twice: once for the crop, once for the carbon, water and 
 - Units are named (carbon credits, lb CO2e, acre-years) and values tabular.
 - The expiry calendar has a list alternative.
 - Reduced motion removes the leaf animation.
+- Keyboard: the programme board, enrollment form, evidence checklist, ledger rows and sale form are reachable in order; Escape closes the sale dialog and returns focus to the ledger row that opened it.
+- At 360 px the ledger turns into stacked rows with labelled values and the expiry calendar falls back to its list with no horizontal overflow; units keep their names instead of being abbreviated.
 
 ## Player mental model and learnability
 
@@ -103,6 +111,9 @@ Farm well and get paid twice: once for the crop, once for the carbon, water and 
 - **Verifying on stale evidence** - prevention: the checklist shows source, date and freshness, and stale items are marked; recovery: a "collect" action points to the field operation to file.
 - **Being surprised by clawback** - prevention: clawback terms appear before enrollment and the alert shows amount, reason and due date; recovery: "Pay clawback" with the balance shown.
 - **Expired credits silently disappearing** - prevention: the expiry calendar warns at 20 days; recovery: the ledger row stays visible with the amount lost.
+- **A pending credit read as paid** - prevention: status is a word plus icon ("pending - not yet paid") and pending value is styled differently from paid; recovery: the ledger row names the path and date that will settle it.
+- **A stale evidence item read as fresh** - prevention: each row shows its date and a "stale" word, and Verify is disabled with the stale item named; recovery: "Collect" points at the field operation to file.
+- **A clawback read as an arbitrary charge** - prevention: the alert shows the reason, the multiplier and the due date before any debit; recovery: "Pay clawback" shows the balance after, and the ledger keeps the debit line.
 
 ## Emotional experience and pacing
 
@@ -133,6 +144,11 @@ Farm well and get paid twice: once for the crop, once for the carbon, water and 
 - [ ] Expired credits are retired visibly and do not pay.
 - [ ] The pending value, paid value and NAV treatment are distinguishable.
 - [ ] Stacking or duplicate claims are blocked with a reason.
+- [ ] No program id, credit id or tool name appears on the board, ledger or sale receipt; fields are picked from named lists.
+- [ ] Units are always named (carbon credits, lb CO2e, acre-years), the sale quantity is bounded by the verified balance, and the price is engine-derived and read-only.
+- [ ] Pending, paid, expired and clawed-back values are visually and textually distinct; a pending credit is never styled as paid.
+- [ ] The sale ends in an in-dialog receipt that reconciles to the ledger row, with "Sell another".
+- [ ] The enrollment and sale flows are keyboard-complete, axe-clean and free of horizontal overflow at 360 px.
 
 ## Core dependencies (out of scope)
 

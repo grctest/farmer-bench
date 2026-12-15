@@ -41,6 +41,8 @@ You are the grower who takes the first cold night of autumn seriously. Frost is 
 | Harvest | Crop desk > Harvest | Field, machine | Grade set with the frost gate applied |
 | Sell the lot | Granary > Sale | Lot | Sale ticket showing the grade and price effect |
 
+- Arming dialog controls: the field is a picker showing crop, acreage and hardiness (`North 40 · soybeans · 96 ac · hardiness -2 °C`), the method is a picker with its cost per field, and the capacity consumed is a bounded read-only figure with the remaining capacity beside it; no field id is typed.
+
 ## Screens and panels
 
 - **Frost watch card:** the next three nights as `-2 °C (-4 to 0)` with a band, the tender crops listed with their hardiness, and a capacity gauge ("2 of 4 fields can be protected tonight").
@@ -56,6 +58,8 @@ You are the grower who takes the first cold night of autumn seriously. Frost is 
 - **After commitment:** the night receipt per field, the stand or grade outcome, and a journal line for each field.
 - **Warnings:** frost forecast with the band, capacity exhausted, a tender crop planted against the gate, a crop at harvestable stage with frost coming.
 - **Never hide:** that forecast lows are ranges, that the buffer is capped, that armed protection may still fail if the night is colder than the band, and that a downgraded grade is a cash loss.
+
+- **In-dialog receipt:** arming ends on a receipt inside the dialog - the fields armed, capacity before -> after and the cost posted - with "Arm another field" and "Done"; the night receipt is separate and settled, never merged with this one.
 
 ## Progression and unlocks
 
@@ -87,6 +91,9 @@ You are the grower who takes the first cold night of autumn seriously. Frost is 
 - Reduced motion: the night receipt appears settled; the capacity gauge does not animate.
 - Plain 8th-grade copy; "hardiness" is explained as "how cold a crop can take".
 
+- The arming dialog and capacity gauge reflow to one column at 360 px with no horizontal scroll, and field rows keep 44 px targets.
+- Axe serious/critical clean with the arming dialog open; each field option's accessible name includes the crop and hardiness its visible row shows, and the capacity figure is announced as "2 of 4 fields protected" rather than as a bar value only.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows cold can hurt plants and that forecasts are uncertain.
@@ -101,6 +108,9 @@ You are the grower who takes the first cold night of autumn seriously. Frost is 
 - **Protection is assumed unlimited** - prevention: the capacity gauge is always on the card and the arming dialog names the fields left out; recovery: the priority choice.
 - **The buffer is assumed to be a shield** - prevention: show its cap and its effect on the receipt; recovery: the receipt states what the buffer did.
 - **A downgraded grade is blamed on the market** - prevention: the sale ticket names the frost grade gate; recovery: the harvest summary attributes it.
+
+- **A protection method disabled with no visible reason** - prevention: a method out of stock or a field already armed stays in the picker with the reason ("covers already armed here", "no wind machine available") and the default skips it; recovery: the dialog links to the blocker.
+- **A missing hardiness value read as zero** - prevention: render "not published" distinctly and never as "-0 °C"; recovery: the crop's stage and the forecast band still inform the arming choice.
 
 ## Emotional experience and pacing
 
@@ -133,6 +143,13 @@ You are the grower who takes the first cold night of autumn seriously. Frost is 
 - [ ] Arming shows cost and capacity, and capacity exhaustion forces an explicit priority choice.
 - [ ] The harvest preview shows grade and price with and without frost before the player commits.
 - [ ] The structural buffer's effect is bounded and stated on the receipt.
+
+- [ ] Arming ends in an in-dialog receipt with the fields armed, capacity before -> after and the cost posted, separate from the settled night receipt.
+- [ ] The arming dialog uses a field picker showing crop, acreage and hardiness, and a method picker with its cost, with no id typed.
+- [ ] A field or method that cannot be armed is a disabled option with its reason written out.
+- [ ] A missing hardiness value reads "not published", never as zero.
+- [ ] The arming dialog at 360 px has no horizontal overflow, is axe serious/critical clean, and Escape returns focus to the Frost watch card.
+- [ ] A test names the behaviour: capacity exhaustion forces an explicit priority choice before Review.
 
 ## Core dependencies (out of scope)
 

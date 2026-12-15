@@ -39,6 +39,8 @@
 | Preview eligible buyers | Sale screen → Certification column | Buyer | Premium shown only where the outlet is eligible |
 | Open the 3-year timeline | Organic card | None | Year-by-year progress with the current year highlighted |
 
+- Apply is a wizard, not a form: acres come from the farm record (read-only, with the per-acre fee computed live), the record form is a picker of field or herd plus a record kind and a day, and Log record refuses blank evidence with the reason at the field - every number carries its unit (¢, acres, %, days) and the audit chance reads "25% per audit window", not a bare 25.
+
 ## Screens and panels
 
 - **Certification Hub table:** name, status chip (Not applied / Transition / Certified / Suspended), transition progress as "Year 1 of 3", premium percentage, fee per acre, records complete count, audit chance and next deadline.
@@ -55,6 +57,8 @@
 - A missing record blocks the premium at the sale and shows the exact record kind and field needed.
 - An audit event shows its result, any suspension and the path back to good standing; a suspension banner is persistent, not a toast.
 - Duplicate applications or payments are refused with a link to the existing record.
+- **In-dialog receipt:** the application ends with a receipt - the fee settled once, the dated status recorded and the year-one timeline entry - and logging a record ends with a receipt naming the record kind, the evidence and the completeness meter's new value.
+- **Deal visible before commitment:** the application preview reads "3,000¢/acre x 120 ac = 360,000¢ - Year 1 of 3 - not certified this season", and the sale preview reads "buyer pays organic +18% - records complete" or "no premium - missing: field record", so the fee and the eligibility are on screen before the button.
 
 ## Progression and unlocks
 
@@ -82,6 +86,8 @@
 - Forms group fields with clear labels, and errors are tied to fields.
 - Audit events and deadlines are announced in the event rail and can be reviewed later.
 - Reduced motion disables timeline animations.
+- Escape closes the application wizard and record drawer with a discard guard, and focus returns to the organic card.
+- At 360 px the hub table becomes labelled rows and the timeline stacks into a text list with no horizontal overflow; the Apply, Add record and audit controls keep 44 px targets, and axe is clean with the wizard open.
 
 ## Player mental model and learnability
 
@@ -97,6 +103,9 @@
 - **Missing a record** - prevention: a reminder before the deadline and a completeness meter; recovery: the blocked sale shows the exact record kind and field with a pre-filled form.
 - **Duplicate application or payment** - prevention: an existing status disables Apply; recovery: the refusal links to the existing record with no second charge.
 - **Audit surprise** - prevention: the 25% chance and countdown are visible; recovery: a suspension banner explains what remains valid and how to recover.
+- **A missing record read as complete** - prevention: the completeness meter counts only records with evidence and names the missing kind; recovery: the blocked sale opens the pre-filled record form.
+- **The 18% premium dressed as settled** - prevention: the premium is shown only beside an eligible buyer and a complete record set, labelled "Projected" on the timeline; recovery: the sale screen shows the actual premium applied.
+- **A duplicate application with no visible reason** - prevention: an existing status disables Apply with "already in transition since day 40"; recovery: the refusal links to the existing record with no second charge.
 
 ## Emotional experience and pacing
 
@@ -126,6 +135,11 @@
 - [ ] Audit and suspension states are visible, persistent and recoverable.
 - [ ] Duplicate applications or payments never charge twice.
 - [ ] The timeline persists across year boundaries and is inspectable.
+- [ ] The application shows the per-acre fee, the total, the acres and "not certified this season" before confirmation, and the receipt records it once.
+- [ ] A record cannot be logged without evidence, and the error sits at the field with the missing kind named.
+- [ ] The premium appears only for an eligible buyer with complete records, and a projected figure is labelled "Projected".
+- [ ] A duplicate application is disabled with its visible reason and links to the existing status.
+- [ ] At 360 px the hub table, timeline and dialogs do not overflow horizontally, and axe is clean with the wizard open.
 
 ## Core dependencies (out of scope)
 

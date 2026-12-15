@@ -43,6 +43,10 @@ You are the farmer who tries to do everything in one day: every order, every des
 | Advance a phase | Day strip | - | the next phase, with a snapshot and transcript |
 | Sleep to a day | Day strip | target day | clamped to the maximum transitions, then advance |
 
+- **Control specificity:** the sleep control is a day number bounded by the maximum reachable day with the limit stated under it, the batch rows are reorderable rows each holding a tool select and its named arguments, and the call-id field in a replay is a picker from the call log - no JSON composer.
+- **Bounds, units and defaults:** the sleep field defaults to the next phase, the batch is bounded by the rounds remaining, and every call row shows its round cost before it can be queued.
+- **Picker over id:** reusing a call id starts from the call log's plain-word row, not from typing an id.
+
 ## Screens and panels
 
 - **Day strip:** four phase chips (Morning, Midday, Evening, Night) with the current one lit, a rounds-remaining meter, and a lock icon with the clearing phase.
@@ -60,6 +64,8 @@ You are the farmer who tries to do everything in one day: every order, every des
 - **After commitment:** the row settles with its status and code, and the rounds meter drops once.
 - **Warnings:** budget running low, a phase about to end, an idempotency key already used.
 - **Never hide:** a clamped sleep, a partial result, a deferred order, or a call that consumed a round but was rejected - each is in the log, and an unknown budget stays "unavailable", never zero.
+- **In-dialog receipt:** a call or batch keeps its outcome in the dialog - each row's status, the one failing reason, the net effect, and the rounds spent - until dismissed, with the next valid action offered inside it.
+- **Deal visible before commitment:** the confirm area shows the round cost, the rounds left after, and for a batch the all-or-nothing warning with each row's predicted outcome, so the budget picture is visible before the spend.
 
 ## Progression and unlocks
 
@@ -89,6 +95,8 @@ The crew and the queue share this budget: when rounds run out, assigned work is 
 - The rounds meter is numeric, not just a bar; phases are named, not just colored.
 - Reduced motion: the phase chip changes instantly; no clock sweep.
 - Codes are always paired with a plain sentence.
+- Keyboard path through the day strip (phase chips are buttons), the call log rows and the batch composer's reorder controls; Escape closes the lock banner and the batch dialog and returns focus to the strip.
+- At 360 px the day strip shows the phase name, rounds and lock on two lines rather than one, the batch composer rows stack their predicted outcome under the tool, and the batch ticket scrolls vertically only; axe reports no serious or critical violations.
 
 ## Player mental model and learnability
 
@@ -104,6 +112,8 @@ The crew and the queue share this budget: when rounds run out, assigned work is 
 - **A batch's partial state is assumed** - prevention: the ticket always shows every row and the net zero; recovery: the log links to each row.
 - **The lock is read as a bug** - prevention: the banner names the phase and what still works; recovery: the advance button is right there.
 - **A clamped sleep surprises the planner** - prevention: the maximum day is shown before the confirm; recovery: the recap states where it stopped.
+- **The Night lock hides which actions are still allowed** - prevention: the banner lists the still-working reads and previews and keeps them enabled in the shortlist, never disabled without a reason; recovery: the advance button sits inside the banner.
+- **A rejected call reads as a refunded round** - prevention: the row states "1 round spent, rejected" explicitly, and an unknown budget reads "unavailable"; recovery: the recap reconciles rounds used against the log.
 
 ## Emotional experience and pacing
 
@@ -136,6 +146,11 @@ The crew and the queue share this budget: when rounds run out, assigned work is 
 - [ ] A failed batch leaves no applied row and its ticket shows each row.
 - [ ] A sleep request is clamped with the limit shown and the stop day reported.
 - [ ] Every phase commits a snapshot and transcript even under heavy call volume.
+- [ ] No raw tool name, JSON or bare call id appears in the call log or batch composer; each row reads in farm words with its arguments named.
+- [ ] The rounds meter is a number, the sleep bound is stated before confirm, and an unpublished budget reads "unavailable", never zero.
+- [ ] The round cost and post-call rounds are visible before the send, and the receipt shows the rounds spent with the outcome.
+- [ ] A rejected row keeps its place in the log with its code and plain sentence, and an interaction test drives Night refusal -> advance -> completion.
+- [ ] The day strip and batch dialog are keyboard-complete, 360 px overflow-free, and axe-clean.
 
 ## Core dependencies (out of scope)
 

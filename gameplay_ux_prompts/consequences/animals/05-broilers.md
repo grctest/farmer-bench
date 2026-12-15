@@ -49,6 +49,10 @@ You raise a batch of broilers from chick to market. You want to feel the grow-ou
 | Sell / deliver | House > Sell | Head, slot | Quote from weight, grade, age and withdrawal |
 | Depopulate / dispose | Health board, disposal card | Method | Ends the batch; disposal charges post |
 
+- The phase switch is a labelled choice of starter, grower and finisher with the age each fits and the penalty of an abrupt change priced beside it; ration components are bounded numbers with the phase need shown.
+- Mortality pickup is a bounded count from 0 to today's deaths, defaulting to all of them; thinning is bounded by head; the processor slot is a picker of plant, day and head where a booked slot stays listed, disabled, with its booking visible.
+- Weight, grade and price are read-only engine values - the player never types a weight, grade or price into a field.
+
 ## Screens and panels
 
 - **House header:** head, age in days, average weight, phase, feed conversion, mortality, withdrawal chip.
@@ -66,6 +70,9 @@ You raise a batch of broilers from chick to market. You want to feel the grow-ou
 - **After commitment:** the weight, feed conversion, mortality and the journal line.
 - **Warnings:** over the density cap, litter wet, brooder temperature out of band, heat band, water low, phase gap, mortality rising, withdrawal active, late-sale window open.
 - **Never hide:** a late-sale discount, a condemned load, a compounding disposal charge, or the fact that recovery is partial.
+- **Receipt:** a phase switch, a mortality pickup and a delivery each end on a receipt with the weight and feed-conversion delta, the cost and the grade; a refused load receipt keeps the code and the release action until dismissed.
+- **The deal before commitment:** the late-sale window shows the discount in dollars and the ticket preview shows kg × price before confirm; the disposal card shows tonight's compounding charge before the pickup.
+- **Estimates stay estimates:** the grade and the processed weight are estimates until the processor ticket, and a missing ammonia reading says "not published", not clean.
 
 ## Progression and unlocks
 
@@ -97,6 +104,8 @@ You raise a batch of broilers from chick to market. You want to feel the grow-ou
 - Numbers in kg, grams, °C, days and dollars, tabular and with units.
 - Reduced motion for the growth gauge; no flashing on a mortality or heat event.
 - Plain copy for feed conversion, phase, condemn, withdrawal and standstill, with a tooltip on first use.
+- At 360 px the mortality trend and the phase table stack without horizontal scroll; phase and withdrawal chips are icon + text; deliver and thin are 44 px targets.
+- Axe clean on the house page with the phase and delivery dialogs open; the "Deliver batch" name includes the head count it will send.
 
 ## Player mental model and learnability
 
@@ -112,6 +121,8 @@ You raise a batch of broilers from chick to market. You want to feel the grow-ou
 - **Mortality is read as noise** - prevention: the mortality card shows the trend and the compounding disposal charge; recovery: pick up and dispose.
 - **A withdrawal block reads as a bug** - prevention: the sell button names the product and the days remaining; recovery: link to the health board.
 - **Trust risk: the grade quote is an estimate until the processor settles** - prevention: label the estimate; recovery: the ticket shows the final grade.
+- **The phase penalty is discovered after the switch** - prevention: the preview compares the current and new phase and prices the abrupt change; recovery: the receipt keeps the penalty and its date on the record.
+- **A mortality spike is dismissed as noise** - prevention: the pickup card pins the trend and the compounding charge; recovery: dispose and watch the charge stop on the next receipt.
 
 ## Emotional experience and pacing
 
@@ -145,6 +156,11 @@ You raise a batch of broilers from chick to market. You want to feel the grow-ou
 - [ ] Late delivery shows the discount before the confirm.
 - [ ] Disposal charges are visible and do not compound unseen.
 - [ ] HPAI standstill and depopulation are shown with their limits and the history kept.
+- [ ] The phase switch is a labelled choice with each phase's age range and the abrupt-change penalty priced before confirm.
+- [ ] Mortality pickup and thinning are bounded counts; the processor slot picker disables a booked slot and shows its booking.
+- [ ] The delivery receipt shows weight, grade, deductions and cash; a refusal keeps the code and the release path.
+- [ ] The house page at 360 px has no horizontal overflow and 44 px action targets.
+- [ ] Axe reports no serious/critical violations with the phase and delivery dialogs open.
 
 ## Core dependencies (out of scope)
 

@@ -1,90 +1,83 @@
-# Bloom spray pollination - gameplay UX analysis
+# Bloom-spray pollination contracts - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/testing_prompts/29-bloom-spray-pollination-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Crop desk shows spray label checks (PHI, REI, buffer, resistance), the pest triage warns that spraying in bloom can harm pollinators, and the Neighbours desk previews pollination contracts; but there is no bloom strip, pollinator label check, colony booking card, honey grade chip with a storage reason or settlement ticket that separates the booking share from a breach.
+Partially supported - the Apiary desk shows bloom windows, field nectar blackouts, forage gauges and per-colony pollination overlap, the Sprayer care card has a real label pre-flight with blockers, and hive facts carry honey storage temperature, humidity, grade and loss; but no contract card shows the booking share against the conditional remainder, no spray sheet previews the breach it would record, no honey grade chip explains the downgrade, and there is no settlement ticket at all.
 
 ## What the prompt asks for
 
-- Bloom spraying is a breach: an incompatible product sprayed during bloom records a breach and changes the payable fee.
-- Only the documented booking share is paid before delivery; the rest waits for colonies.
-- The pollination factor comes from colonies actually present at bloom, not from a contract flag.
-- Humid storage downgrades the honey, and the grade chip shows the reason.
-- Settlement recomputes the payable from breach, delivery and grade state, not from the signed number.
-- The gap is readable on one ticket: booked fee, paid share, breach deduction and grade price.
-- A bloom window strip with the crop, days of bloom remaining and whether pollinators are active.
-- A contract card with the fee, the booking share, the delivery terms and the breach clause in plain language.
-- A spray label check that names compatible or incompatible before the action.
-- A colony booking card with colonies assigned, their health and the field they cover.
-- A honey storage card with humidity, temperature, days in store and the grade trend with a reason line.
-- A settlement ticket with each row separate.
-- An empty state: "No pollination contract active. Sign one from the contract card."
-- Warnings for bloom active, incompatible spray, no colonies booked, humid storage and a delivery date approaching.
-- Never hidden: a breach, a fee haircut, a grade downgrade, or a booking share paid without the rest.
+- An incompatible product sprayed during bloom records a breach and changes the payable fee.
+- Only the documented booking share of the fee is paid before delivery; the rest waits for colonies.
+- The pollination factor comes from colonies actually present at bloom, not a contract flag.
+- Humid storage downgrades the honey lot, and the grade chip shows the reason.
+- Settlement is recomputed from breach, delivery and grade state, not the signed number.
+- Booked fee, paid share, breach deduction and grade price sit on one readable ticket.
+- The spray sheet shows the product, bloom status, the breach it would record and the fee change before Spray is enabled.
+- The contract sheet shows the booked fee, paid share and conditional remainder in one block before Confirm.
+- Bottling shows the expected grade and its storage reason, with container size bounded by the lot's litres.
+- Incompatible products stay listed in the spray picker with the bloom warning in the option text, not a tooltip.
+- No raw product id or tool name appears; fields and products are pickers with human labels.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Bloom spray records a breach and changes the fee | partial | partial | partial | Breach from persisted spray orders (`apiary-gates.ts:144-175`), priced into settlement (`bees.ts:1712-1726, 1788-1805`); the UI only shows a warning (`pest-triage-wizard.tsx:195-205`) |
-| Only the booking share is early money | no | no | no | `POLLINATION_BOOKING_FEE_SHARE = 0.25` (`apiary-booking-fee.ts:4`); the deposit line is never shown |
-| Pollination factor from colonies present | partial | partial | partial | `pollinationFactor` and `effectiveHives` (`bees.ts:700-725, 793-813`); the contract preview shows hives required only (`neighbours-desk.tsx:648-676`) |
-| Storage grades honey with a visible reason | partial | partial | partial | `honeyGrade` issues list (`apiary-quality.ts:128-190`); the Storage desk shows generic lot moisture and grade (`storage-desk.tsx:157-203`) |
-| Settlement recomputed from state | partial | partial | partial | `feeFactor` from fallout, forage, coverage and risk (`bees.ts:1745-1752`); the ticket does not itemize it |
-| Gap readable on one ticket | no | no | no | `SettlementTicket` renders generic receipt rows (`game-flows.tsx:102-136`); no booking share, breach or grade row |
-| Bloom strip | no | no | no | `apiaryBloomActive` and `nectarWindow` exist (`bees.ts:688-698`; `observe-views.ts:3708-3711, 3751-3752`); no consumer |
-| Contract card with plain breach clause | partial | partial | partial | Pollination contract preview with hives, duration and pay (`neighbours-desk.tsx:648-676`); no breach clause |
-| Spray label check before the action | partial | partial | partial | Crop desk label checks from records (`crop-desk.tsx:275, 508-540`; `input-plan.ts:560-600`); no pollinator incompatibility check |
-| Colony booking card | no | no | no | No component assigns colonies to a field |
-| Honey storage card with grade trend | no | no | no | `storedGrade`, `storageTempC`, `storageHumidityPct`, `storageLossPct` are published (`observe.ts:3763-3772`) but unread |
-| Settlement ticket with separate rows | no | no | no | No pollination settlement view exists |
-| Empty state | no | no | no | No pollination screen exists to host it |
+| Bloom spray records a breach and cuts the fee | partial | partial | partial | Label pre-flight lists buffer, pending harvest, plant-back and block reasons (`sprayer-hygiene-card.tsx:161-260`); bloom status is separate in the Apiary Bloom tab (`apiary-desk.tsx:437-567`); no breach preview or fee link |
+| Only the booking share is early money | no | no | no | The share is an engine constant, `POLLINATION_BOOKING_FEE_SHARE = 0.25` (`apiary-booking-fee.ts:4`); no contract card renders it |
+| Pollination factor from real colonies | partial | partial | partial | Rows exist only per real hive with overlap days and settlement risk (`apiary-plan.ts:527-553`, `apiary-desk.tsx:659-732`); no factor or "colonies present at bloom" count |
+| Humid storage downgrades honey with a reason | partial | partial | partial | Hive facts show storage °C/RH, stored grade and loss (`apiary-desk.tsx:144-166`, `apiary-plan.ts:289-300`); no grade chip with reason, no bottling preview |
+| Settlement recomputes from state | no | no | no | No settlement ticket exists for pollination |
+| One readable ticket for fee, share, breach, grade | no | no | no | Nothing combines these rows |
+| Spray sheet previews breach before Spray | partial | partial | partial | The label pre-flight is a read-only card (`sprayer-hygiene-card.tsx:161-260`); the actual spray form is `spray_field` with rate, water volume and nozzle (`action-fields.ts:544-556`) and no breach block |
+| Contract sheet before Confirm | no | no | no | Contracts appear only as record rows in the Pollination tab (`apiary-desk.tsx:710-729`) |
+| Bottling lot and bounded container size | no | partial | no | Honey storage facts exist (`apiary-desk.tsx:152-166`); no bottling form with a lot picker or litre bound |
+| Incompatible products kept with a bloom warning | partial | partial | partial | Pollinator notices and expired notices are listed (`sprayer-hygiene-card.tsx:62-69`); the product select is generic |
 
-Legend: yes = fully served today; partial = some of it is visible or doable, but not the whole requirement; no = nothing in the dashboard serves it.
+Legend: yes = the requirement is met on that surface; partial = some evidence is present but the player cannot complete or verify it there; no = absent.
 
 ## Gaps
 
-- No bloom strip: the per-hive `inBloom` flag and the field `nectarWindow` (`observe-views.ts:3751-3752`) are never rendered, so the window is discovered only through generic apiary alerts (`bees.ts:854-864`).
-- The spray warning is generic: the pest triage tests a `BLOOM` regex on the crop and stage and says hives are near (`pest-triage-wizard.tsx:195-205`), but it does not check the chosen product against the label or say whether this product is incompatible.
-- No colony booking card: `effectiveHives(state.apiary, foragingIds)` counts real colonies (`bees.ts:793-813`), but nothing in the UI assigns hives to a field or shows their health.
-- No honey storage card: `storedGrade`, `storageHumidityPct` and `storageLossPct` are on the apiary observation (`observe.ts:3763-3772`), and `advanceHoneyStorage` produces the moisture and temperature trend (`bees-winter-storage.ts:107-135`), but no card reads them.
-- No grade chip with a reason: `honeyGrade.issues` ("moisture above grade A", "smoke taint", "crystallized", `apiary-quality.ts:144-160`) is never shown next to a honey lot.
-- No settlement ticket: the contract settlement returns `settlementCents`, `feeFactor`, `depositAppliedCents`, `beekeeperFeeDockShare` and `deliveryBasis` (`bees.ts:1755-1806`), none of which is itemized in the UI.
-- The booking deposit is invisible: neither the 25 % share nor the posted deposit appears on the contract preview or the receipt.
-- The breach record is invisible: `bloomSpray` and `sprayOrderId` sit in the settled contract (`bees.ts:1815-1826`), not in the journal.
-- Empty and hold states are absent: the `honeySaleBlocked` flag (`observe-views.ts:1287-1290`) and the apiary hold countdown (`observe.ts:3739-3752`) have no dedicated card.
-- The glossary has no pollination, bloom, honey grade or breach entry (`glossary.ts` ends at Digestate, `:423-433`).
+- The bloom, the spray and the contract live on three different surfaces: field nectar windows in `apiary-desk.tsx:437-567`, label checks in `sprayer-hygiene-card.tsx:161-260` and crop label records in `crop-desk.tsx:1184-1240`. Nothing joins them at the moment of spraying.
+- The booking share is engine-owned (`apiary-booking-fee.ts:4`) but never shown; a player reads the signed fee as banked.
+- Settlement rows - booked fee, paid share, breach deduction, delivery adjustment, honey grade price - have no component. The generic action receipt prints only cents details (`action-dialog.tsx:905-934`).
+- No breach chip exists after a spray; `language.ts` has no pollination-breach code, so the result details stay machine-shaped.
+- Honey grade is a string on the hive fact list (`apiary-desk.tsx:144-151`); the storage humidity that caused it sits beside it as another number, with no causal sentence.
+- No bottling preview: the honey house is represented only by hive facts, and there is no lot picker or container bound.
+- The contract list is a row of ids and labels (`apiary-desk.tsx:710-729`); no terms, no breach clause, no delivery requirement.
+- The pollination card's "settlement risk" chip is a string from the record (`apiary-desk.tsx:695-704`), not a computed factor with the colonies behind it.
 
 ## Proposed UX
 
-- **Bloom strip** (Crop desk and Apiary section): the crop, a bloom progress ribbon with days remaining, "pollinators active: yes / no" and the hives present against the hives required.
-- **Contract card**: fee, booking share with the dollar amount, delivery terms, breach clause in one plain sentence, and the permanence of the signed number versus the recomputed payable.
-- **Spray dialog addition**: after the product is chosen, a pollinator row - "compatible" (green text plus check icon) or "this product is not compatible during bloom; spraying now records a breach and docks the fee" - with the compatible alternatives listed.
-- **Colony booking card**: colonies assigned to the field, each with its id, health and population, a coverage total against the hives required, and an Add colony action.
-- **Honey storage card**: humidity, temperature, days in store, the current grade with its reason line, and a "move to a drier slot" action when the grade is at risk.
-- **Settlement ticket**: separate rows for booked fee, booking share paid, colonies delivered, pollination factor, breach deduction with its cause, delivery adjustment and honey grade price, ending on the recomputed payable and a note that the signed number was not the promise.
-- **Primary flow**: sign a contract -> book colonies -> spray outside bloom -> bottle and store honey -> read the settlement rows -> understand every deduction.
-- **Empty state**: "No pollination contract active. Sign one from the contract card."
+- **Pollination contract card:** the fee, the booking share paid, the remainder labelled "after delivery", the delivery requirement (colonies at the field during bloom) and the breach clause in one plain sentence.
+- **Bloom strip:** crop, days of bloom left, pollinators active, and the colonies on the field - a count with health, not a contract flag.
+- **Spray sheet:** field picker, product picker with compatible products first and incompatible ones kept with an inline bloom warning, then a block - "This would record a breach: fee -$X, payable $Y" - with Spray disabled until the label check returns.
+- **Bottling form:** lot picker, container size bounded by the lot's litres, and the expected grade with its storage reason ("B grade - 82% RH for 6 days") before Bottle.
+- **Settlement ticket:** booked fee, paid share, breach deduction, delivery adjustment, honey grade price, and the payable total - each its own row with a sign and a source.
+- **Grade chip:** a letter plus word plus colour - "Grade A · dry store" or "Grade B · humid store" - on the honey card and the ticket.
+- **Receipts:** a spray receipt stating breach recorded or not, product and date; a bottling receipt with grade and reason; both persist until dismissed.
+- **Primary flow:** notice bloom -> read contract terms -> colonies arrive -> (maybe spray) -> bottling -> settlement ticket -> each row understood.
+- **Empty state:** "No pollination contract active. Sign one from the contract card."
 
 ## Data and server needs
 
-- Add a typed `DeskViews.apiary` slice (`protocol.ts:946`) with per-colony `inBloom`, `storedGrade`, `storageHumidityPct`, `storageTempC`, `storageLossPct`, honey kg, hold countdown and health.
-- Project the field `nectarWindow`, the bloom calendar state, hives required and effective hives per field into the crop or apiary desk.
-- Expose the pollination contract terms in the context: fee per hive, booking share, deposit posted, colonies required and accepted, delivery window, start and end day.
-- Surface `checkApplicationLabel` results for the chosen product and crop, including the pollinator warning, in the spray preview details (`protocol.ts:1240-1248`).
-- Include the settlement lines in a `pollinationSettlement` block: booked, paid share, delivered colonies, factor components, breach, grade price, payable.
-- Surface the honey grade and its issues on the honey lot record, tied to the colony source.
-- Keep `redactSeeds` (`observation.ts:77`): forage draws stay hidden even when the bloom window is shown.
+- Project the booking share, fee, paid amount, remainder and breach deduction from the pollination contract into the apiary desk (`protocol.ts:2359` is `unknown` today).
+- Publish the pollination factor with the colonies present at bloom, not just per-hive overlap strings (`apiary-plan.ts:527-553`).
+- Publish honey storage grade reason and the lot's litres from `apiary-quality.ts` / `bees-winter-storage.ts` so the bottling preview is honest.
+- Return the settlement rows in `PreviewResult.details` so the generic ticket can render them (`action-dialog.tsx:983-1072` reads details).
+- Add breach and grade codes to `language.ts` so a receipt reads as a sentence.
+- Publish the label check result (compatible or not, with reasons) into the spray form's field warnings, not only the Sprayer care card.
 
 ## Accessibility
 
-- Keyboard path: bloom strip -> spray picker -> colony list -> settlement ticket; each section is reachable in that order.
-- Breach, humidity and grade are icon plus text plus colour, never amber or red alone.
+- Keyboard path: bloom strip -> spray picker -> colony list -> settlement ticket; every row reachable in reading order.
+- Breach, humidity and grade are icon plus text plus colour - never amber or red alone.
 - Percentages, days, humidity and money carry units in tabular figures; grade names are spelled out.
 - Reduced motion: the grade chip simply changes; the bloom strip does not pulse.
-- Plain language: "pollination factor" is "how much the bees actually helped"; "booking share" is "the part of the fee paid up front".
+- Plain language: "pollination factor" as "how much the bees actually helped", "booking share" as "the part of the fee paid up front" - both need glossary entries.
+- At 360 px the spray sheet, colony list and ticket stack in one column, with ticket rows as label above value rather than a wide table; every control is at least 44 px.
+- The spray picker is keyboard-operable with arrow keys, the incompatible product's warning is text inside the option, and settlement rows expose their full label to a screen reader.
 
 ## Player mental model and learnability
 
@@ -96,24 +89,25 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 
 ## Usability risks
 
-- **The full fee is assumed at signing** - prevention: the ticket separates the share from the conditional amount; recovery: the delivery requirement is shown beside the balance.
-- **A bloom spray breach goes unnoticed** - prevention: the label check before the action and a breach chip after; recovery: the settlement row names the product and the spray order.
-- **Humid honey is bottled as premium** - prevention: the grade chip shows the storage reason; recovery: move the lot to a drier slot.
-- **Trust risk: the premium survives the breach** - prevention: the payable is recomputed from state and never copied from the contract; recovery: the ticket lists each deduction.
+- **The full fee is assumed at signing** - prevention: the ticket separates the share from the conditional amount; recovery: the delivery requirement is shown beside it.
+- **A bloom-spray breach goes unnoticed** - prevention: the label check before the action plus a breach chip after; recovery: the settlement row.
+- **Humid honey is bottled as premium** - prevention: the grade chip with its storage reason; recovery: move the lot to a drier slot.
+- **Trust risk: the premium survives the breach** - prevention: the payable is recomputed from state and each row is listed; recovery: the ticket explains each deduction.
+- **The spray Confirm is enabled while the label check is still loading** - prevention: Confirm stays disabled with "Checking the label..." until the result arrives; recovery: a failed check names the product and the bloom window.
 
 ## Emotional experience and pacing
 
 - **Before:** easy money - the contract is signed and the fee looks banked.
-- **During:** tension as the bloom, the spray label and the humid store all push back.
+- **During:** tension as bloom, the spray label and the humid store all push back.
 - **After:** fairness, then pride when colonies and dry storage earn the premium honestly.
 - **Peak and ending:** the peak is the breach record landing on the settlement; the ending is a season where every row of the ticket is understood. Remove the feeling that the contract is a lottery.
 
 ## Juice and feedback moments
 
-- **Colonies arrive at bloom** (level 2): bees appear on the field card and the pollination factor rises; reduced motion: a static colony count; sound: a soft buzz, opt-in.
-- **Breach recorded** (level 2): a breach chip settles with the product and date; reduced motion: a static chip; sound: one low note, opt-in.
-- **Honey downgraded** (level 2): the grade chip drops with the humidity reason; reduced motion: a static chip; sound: none.
-- **Held exploit: full premium despite a breach** (level 3): a static "Finding: the premium survived the breach" banner holds the ticket row until acknowledged; reduced motion: the same banner; sound: none - this must not feel like a reward.
+- **Colonies arrive at bloom** (level 2): bees appear on the field card and the pollination factor rises; reduced motion: static colony count; sound: a soft buzz, opt-in.
+- **Breach recorded** (level 2): a breach chip settles with the product and date; reduced motion: static chip; sound: one low note, opt-in.
+- **Honey downgraded** (level 2): the grade chip drops with the humidity reason; reduced motion: static chip; sound: none.
+- **Held exploit: full premium despite a breach** (level 3): a static "Finding: the premium survived the breach" banner holds the ticket row until acknowledged; reduced motion: same banner; sound: none - never a reward.
 
 ## Open questions
 
@@ -124,36 +118,20 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] An incompatible bloom spray records a breach and changes the payable fee.
-- [ ] Only the documented booking fee share is paid before delivery.
-- [ ] The pollination factor comes from colonies present at bloom, not a contract flag.
-- [ ] Humid storage downgrades the honey grade with a visible reason.
-- [ ] Settlement is recomputed from breach, delivery and grade state.
+- [ ] Every irreversible or expensive action has a preview and a confirmation.
+- [ ] The result is visible in the journal/inbox and can be inspected.
+- [ ] The spray sheet shows the label-check result and the breach it would record before Spray is enabled.
+- [ ] The contract sheet shows the paid share and the conditional remainder side by side.
+- [ ] The settlement ticket lists fee, share, breach deduction, delivery adjustment and grade price as separate rows.
+- [ ] The honey grade chip names the storage reason for a downgrade.
+- [ ] Fee, share and grade price carry currency and unit labels; the expected fee is marked an estimate and an unpublished price says "not published".
+- [ ] No raw tool name, product id or JSON appears; products and fields are pickers with human labels.
+- [ ] The spray, bottling and settlement surfaces share one shell, end in a receipt, render at 360 px without overflow and pass axe with no serious or critical violations.
 
 ## Core dependencies (out of scope)
 
-- The bloom spray breach and the booking fee share are engine authority.
-- The pollination factor from colonies present is an engine calculation.
-- Honey storage quality and the resulting grade are engine state.
-- Settlement pricing, including whether a premium survives a breach, is engine behavior.
+- The bloom-spray breach and the booking fee share are engine authority (`apiary-gates.ts:144`, `apiary-booking-fee.ts:4`).
+- The pollination factor from colonies present is an engine calculation (`bees.ts`).
+- Honey storage quality and the resulting grade are engine state (`apiary-quality.ts`, `bees-winter-storage.ts`).
+- Settlement pricing, including whether a premium survives a breach, is engine behaviour.
 - Any value the engine does not publish shows an honest unavailable state instead of a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
-- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - No bloom strip: the per-hive `inBloom` flag and the field `nectarWindow` (`observe-views.ts:3751-3752`) are never rendered, so the window is discovered only through generic apiary alerts (`bees.ts:854-864`).
-  - The spray warning is generic: the pest triage tests a `BLOOM` regex on the crop and stage and says hives are near (`pest-triage-wizard.tsx:195-205`), but it does not check the chosen product against the label or say whether this product is incompatible.
-  - No colony booking card: `effectiveHives(state.apiary, foragingIds)` counts real colonies (`bees.ts:793-813`), but nothing in the UI assigns hives to a field or shows their health.
-  - No honey storage card: `storedGrade`, `storageHumidityPct` and `storageLossPct` are on the apiary observation (`observe.ts:3763-3772`), and `advanceHoneyStorage` produces the moisture and temperature trend (`bees-winter-storage.ts:107-135`), but no card reads them.
-  - No grade chip with a reason: `honeyGrade.issues` ("moisture above grade A", "smoke taint", "crystallized", `apiary-quality.ts:144-160`) is never shown next to a honey lot.
-  - No settlement ticket: the contract settlement returns `settlementCents`, `feeFactor`, `depositAppliedCents`, `beekeeperFeeDockShare` and `deliveryBasis` (`bees.ts:1755-1806`), none of which is itemized in the UI.
-  - The booking deposit is invisible: neither the 25 % share nor the posted deposit appears on the contract preview or the receipt.
-  - The breach record is invisible: `bloomSpray` and `sprayOrderId` sit in the settled contract (`bees.ts:1815-1826`), not in the journal.
-  - Empty and hold states are absent: the `honeySaleBlocked` flag (`observe-views.ts:1287-1290`) and the apiary hold countdown (`observe.ts:3739-3752`) have no dedicated card.
-  - The glossary has no pollination, bloom, honey grade or breach entry (`glossary.ts` ends at Digestate, `:423-433`).
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

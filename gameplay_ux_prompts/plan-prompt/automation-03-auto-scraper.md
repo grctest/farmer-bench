@@ -38,6 +38,8 @@ Put a tireless cleaner in the barn aisle so the pen stays workable and the manur
 | Sell asset | Automation card > More | Confirm | Resale to cash, removed from NAV |
 | Clean pen manually | Pen screen | - | The fallback chore |
 
+- Buy, Bind rule and Service are the three dialogs: Buy confirms capital, the 2 kW draw against supply, the 60-head check and the expected manure reduction; Service states the 240,000¢ fee and the condition it restores; Bind rule is a picker of the bound pen's night rule (shown as "Night work" with the pen named), never a free-text rule id.
+
 ## Screens and panels
 
 - **Scraper card:** condition bar with 10% marker, 2 kW chip, rule chip, last run, manure avoided this week.
@@ -52,6 +54,8 @@ Put a tireless cleaner in the barn aisle so the pen stays workable and the manur
 - **After commitment:** manure trend, nightly lines, condition updates.
 - **Warnings:** scale not met, no rule, no power, worn out, cap reached.
 - **Honesty:** a night where nothing changed is reported as "no change", not "applied".
+- **In-dialog receipt:** Buy and Service end on the card with a receipt - cash settled once, the power load added or the condition restored to 100%, and the first night the scraper will run - and Sell shows the resale line plus the rule it unbound.
+- **Deal visible before commitment:** the buy preview reads "capital X¢ + 2 kW of Y kW supply - cuts manure build-up ~40% in this pen" and the service preview reads "240,000¢ - condition 12% -> 100%", so the trade is on screen before the button.
 
 ## Progression and unlocks
 
@@ -79,6 +83,8 @@ Put a tireless cleaner in the barn aisle so the pen stays workable and the manur
 - Condition and power are text + bar + icon.
 - Manure quantities use tabular figures with units.
 - Reduced motion disables the scraper animation.
+- Escape closes the purchase and service dialogs with a discard guard, and focus returns to the scraper card.
+- At 360 px the condition bar, power chip and last-run line stack under the card title with no horizontal overflow; Buy, Service and the rule picker keep 44 px targets, and axe reports no serious or critical violations with the purchase dialog open.
 
 ## Player mental model and learnability
 
@@ -94,6 +100,8 @@ Put a tireless cleaner in the barn aisle so the pen stays workable and the manur
 - **Forgetting the rule** - prevention: the card shows the rule chip as unbound and the log says nothing ran; recovery: "Bind rule" one click away.
 - **Ignoring condition wear** - prevention: the 10% marker plus service alert; recovery: service restores it.
 - **Misreading a quiet night** - prevention: the log says "no change" rather than "applied"; recovery: the log links to power and rule state.
+- **A disabled Buy with no visible reason** - prevention: under 60 head or at the cap the button carries its reason ("Needs 60 head - you have 42") and the check is repeated in the preview; recovery: the reason links to the pen or the asset list.
+- **A missing manure delta read as zero** - prevention: a night that did not run shows "no change" with the cause and never plots as an avoided-manure bar; recovery: the log entry links to power and rule state.
 
 ## Emotional experience and pacing
 
@@ -124,6 +132,11 @@ Put a tireless cleaner in the barn aisle so the pen stays workable and the manur
 - [ ] The 60-head minimum and cap are enforced clearly.
 - [ ] Labour saved and remaining appear in the crew panel.
 - [ ] Resale updates cash and NAV once.
+- [ ] The scraper card states condition as a percentage with a text state, the 2 kW load against supply, the bound rule and the last run in player words.
+- [ ] Buy and Service preview the cash line, the power change and the effect before confirmation, and the receipt settles each once.
+- [ ] A night that did not scrape reads "no change - no power / no rule / worn out", never an avoided-manure figure.
+- [ ] The 40% reduction is labelled an estimate until the weekly settled delta, and a missing delta is not shown as zero.
+- [ ] At 360 px the card and dialogs do not overflow horizontally, and axe is clean with the purchase dialog open.
 
 ## Core dependencies (out of scope)
 

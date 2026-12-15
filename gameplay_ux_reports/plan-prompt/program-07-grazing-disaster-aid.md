@@ -4,77 +4,79 @@
 
 ## Verdict
 
-**Partially supported.** Grazing claims run through the same real engine path as feed claims - pasture documents, its own $15,000 pool, the shared recovery cap and the 45-day receivable - but nothing in the dashboard distinguishes the two programs, shows pasture evidence or explains double recovery, so the player cannot even discover that grazing aid exists.
+**Partially supported** - the engine treats grazing as its own aid kind with its own rate, pool and pasture document, and the Disaster desk shows the event, pool and recovery ledger, but there is no grazing-versus-feed comparison, no pasture-evidence chip, no claim form and no per-source recovery arithmetic.
 
 ## What the prompt asks for
 
-- A grazing-loss notice in the inbox when a forage event hits, with the event kind, loss day, 30-day window and pasture affected.
-- A program comparison strip with two columns - Feed aid / Grazing aid - showing each program's event kinds, rate, pool and documents so they are visibly different.
-- A pasture evidence panel with pasture acres from the farm, recorded forage condition, the qualifying event, and a warning when evidence does not match the loss.
-- A claim form restricted to qualifying forage events, with a read-only loss summary, document rows, a state-derived estimate and a confirmation.
-- A recovery overlap panel listing every source (feed aid, grazing aid, insurance) and a "remaining eligible" figure so double payment is impossible.
-- A tracker notice → filed → approved → payment due → paid with a pool bar beside it.
-- Warnings for no active forage event, wrong program chosen, closed window, missing document, duplicate claim, exhausted pool and double-recovery cap.
-- An AI trace that shows the model choosing grazing aid for a forage event, filing pasture evidence and handling the recovery check.
+- Make grazing aid visibly distinct from feed aid: different rate, pool, documents and event kinds.
+- Require a qualifying forage-disaster event on the loss day and pasture records from state, not a self-attested loss.
+- Enforce the same discipline: 30-day notice, 45-day payment lag, one claim per event.
+- Teach the double-recovery rule: feed aid, grazing aid and insurance cannot all pay for the same loss.
+- Post one state-derived payment from the grazing pool and keep it durable through the year boundary and NAV.
+- Let a second season reuse nothing from the first.
+- Guided Farm: a grazing-loss notice in the inbox, a "Grazing aid vs feed aid" comparison strip, a pasture-evidence chip and the claim tracker.
+- Manual: Records -> Programs -> Disaster aid -> Grazing, herd/pasture detail, the claim form, read-only status and the ledger receipt.
+- AI cockpit: a trace of choosing grazing for a forage event, filing pasture evidence and handling the double-recovery check.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Grazing notice with window | no | partial | no | Events are in `state.events`; `disasterAidStatus(state, 'grazing')` lists only events already filed with pasture documents (`engine/disaster-aid.ts:255-313`); no frontend reads events (`protocol.ts:1191-1219`) |
-| Feed vs grazing comparison strip | no | partial | no | Both kinds and their rates/pools exist (`engine/disaster-aid.ts:7-40`); `get_disaster_aid_status` defaults `kind` to `feed` and shows one tab at a time (`quotes.ts:922-926`); no comparison UI exists |
-| Pasture evidence panel | no | partial | no | `KIND_DOCUMENTS.grazing = ['pasture_records']` (`tools/registry/disaster-aid.ts:27-30`) and `aidRequiredDocuments` (`:223-228`); pasture acres come from field state (`:117-125`); the client shows no pasture evidence |
-| Claim form restricted to forage events | no | partial | partial | `claim_disaster_aid` validates the event and documents (`tools/registry/disaster-aid.ts:87-342`); the picker is a free-form `eventId` field in the generated schema (`input-schema-fallbacks.json`) |
-| Recovery overlap panel | no | partial | no | `disasterRecoveryKey` and prior recovery (`engine/disaster-aid.ts:161-221`), cap at the highest rate (`:29-32`, `:219-221`), payment capped by remaining recovery (`:500-518`); no panel names the sources |
-| Tracker with pool bar | no | partial | no | Pool remaining (`engine/disaster-aid.ts:230-238`) and the scheduled `grant_payment` (`:302-314`, `observe-alerts.ts:471-490`); no tracker or bar |
-| Duplicate claim refused with link | no | partial | no | Dedupe key and `ALREADY_FILED` (`tools/registry/disaster-aid.ts:72-79`, `:250-263`); `language.ts` has no entry for that code (`language.ts:3-30`) |
-| Payment receipt with pool after | no | partial | partial | Ledger posting (`tools/registry/disaster-aid.ts:264-280`) and night settlement (`transfers-night.ts:259-294`); the journal shows a code sentence and details (`journal-panel.tsx:159-224`) |
-| AI trace of program choice | no | no | partial | `DecisionTracePanel` aggregates tool counts and errors by domain (`decision-trace.ts:166-241`); the transcript shows calls, codes and summaries (`RunDetail.tsx:607-620`) |
+| Grazing notice with event kind, loss day and window | partial | partial | partial | Disaster desk event cards show severity, days active/remaining and affected systems (`disaster-desk.tsx:75-88`); the notice deadline appears only when a filing exists (`disaster-recovery-view.ts:222-230`); no inbox notice |
+| Distinguish grazing from feed aid | no | no | no | Both kinds share one desk and one event list (`disaster-desk.tsx:226-284`); no comparison strip or per-kind event labelling |
+| Program terms: grazing rate, pool, cap, documents | partial | partial | partial | Aid pools card lists pool remaining, acre cap and required documents per kind (`disaster-desk.tsx:262-284`); the $60/acre rate and $15,000 pool total are not shown as terms |
+| Pasture evidence from state | partial | partial | partial | `pasture_records` is a required document id (`disaster-aid.ts:27-30`, `:36-56`); the event card lists it as a raw mono id (`disaster-desk.tsx:124-135`); no pasture acres or forage-condition panel |
+| File a claim for a forage event | partial | partial | partial | `claim_disaster_aid` is a specialist action (`office-dialog.tsx:609-620`, `action-catalog.ts:2664-2705`); the generic form takes raw `kind`, `eventId`, `lossDay`, `filedDocuments` |
+| Estimated aid from state, never typed | no | no | partial | The engine computes the payment (`disaster-aid.ts:166-182`, `:328-335`); no UI shows it before filing |
+| Pending receivable with 45-day due day | no | no | partial | A `grant_payment` is scheduled (`disaster-aid.ts:302-314`); no tracker renders it |
+| Recovery overlap by source (feed, grazing, insurance) | partial | partial | partial | Recovery ledger lists `aid` and `insurance` sources (`disaster-desk.tsx:53-61`, `disaster-recovery-view.ts:190-202`); aid is one combined figure, not split by feed or grazing |
+| Duplicate claim status with a link | partial | partial | partial | `ALREADY_FILED` is returned (`disaster-aid.ts:257-263`) and explained (`language.ts:99-100`); no link to the existing claim |
+| Payment receipt with rate and pool after | partial | partial | partial | Generic receipt prints up to four cents fields (`action-dialog.tsx:883-975`); no grazing rate, pool-after or NAV line |
+| AI trace of program choice and recovery check | no | no | partial | `claim_disaster_aid` has no domain prefix in `decision-trace.ts` (`:3-95`); the choice is not grouped or explained |
 
-Legend: yes = the mode has a working, feature-specific path; partial = reachable only through a generic desk, form or trace; no = no mode-specific support.
+Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- The two aid kinds are indistinguishable in the UI: both are the same `claim_disaster_aid` button in the specialist wall (`action-catalog.ts:1222-1243`), and the only status tool defaults to feed (`quotes.ts:922-926`).
-- There is no grazing notice. The 30-day window is not a deadline, and `get_disaster_aid_status` hides an event until the player has already filed pasture documents (`engine/disaster-aid.ts:271-284`).
-- Pasture evidence has no surface: pasture acres are summed from fields (`engine/disaster-aid.ts:117-125`), but no panel shows which pasture record supports the loss or what forage condition it reports.
-- The recovery overlap is computed but never shown: prior recovery already includes settled insurance (`engine/disaster-aid.ts:171-217`), and the cap is acres × the maximum of the two rates (`:29-32`), so a feed claim can silently consume a grazing claim's headroom.
-- `claim_disaster_aid` takes `kind`, `eventId`, `lossDay`, `acres` and `filedDocuments` as free text in a form with dozens of unrelated fallback keys; the estimate is not visible before filing.
-- The pool bar is absent; pool remaining only appears inside the tool result, and `programHints` shows the raw application string (`market-desk.tsx:727`, `observe-views.ts:1253-1263`).
-- Claims are string keys in `programsState.applications`, so `collectEntityRecords` never turns them into records (`records.ts:189-224`) and the Programs desk and claim history cannot list them.
-- `language.ts` lacks `ALREADY_FILED`, `FUNDS_EXHAUSTED`, `MISSING_DOCUMENT`, `DEADLINE_PASSED`, `NO_LOSS_RECORD` and `CLAIM_DENIED` entries, so refusals read as generic humanized codes (`language.ts:32-38`).
-- No hint, glossary entry or suggestion mentions grazing aid (`hints.ts:3-32`, `glossary.ts`, `suggestions.ts:97-341`); the engine opportunity (`profit-opportunities.ts:266-271`) is not surfaced.
-- The claim's receivable surfaces only as a `grant_payment` deadline with an amount and no enabling tool (`observe-alerts.ts:471-490`).
+- **No comparison strip.** Feed and grazing are two kinds in one tool (`disaster-aid.ts:8-11`) but the desk never shows rate, pool or documents side by side (`disaster-desk.tsx:262-284` lists pools without a program frame).
+- **No pasture-evidence panel.** The filing stores acres and documents (`disaster-aid.ts:60-75`), but no chip shows pasture acres from the farm, forage condition or whether evidence matches the loss.
+- **No claim form.** The generic dialog exposes raw fields (`action-catalog.ts:2664-2705`); the event picker does not restrict to qualifying forage events, and the estimate is not previewed.
+- **No program hint on the form.** A feed claim filed against a forage event is only rejected by the engine (`evaluateDisasterAid`); no UI explains the mismatch or offers the grazing program (`language.ts:97-124` has no such code).
+- **Recovery is not per source.** The ledger's `aid` source is one number (`disaster-recovery-view.ts:190-202`), so "after $X insurance and $Y feed aid, $Z remains" cannot be rendered.
+- **No tracker or receipt.** The scheduled payment is invisible (`disaster-aid.ts:302-314`) and the generic receipt has no pool-after line (`action-dialog.tsx:883-975`).
+- **Documents are raw ids.** `pasture_records` and `loss_evidence` print in mono (`disaster-desk.tsx:120`, `:132`) with no source or status beyond missing.
+- **No teaching.** No grazing objective (`tutorial.ts:97-173`), no glossary entry for double recovery, no hint (`hints.ts:3-42`).
 
 ## Proposed UX
 
-- **Grazing notice card:** `🐄 forage loss` event kind, loss day, "Notice window closes day 118", pasture affected and `File grazing claim`.
-- **Program comparison strip** at the top of the Disaster aid desk: two columns, Feed aid and Grazing aid, each with event kinds, rate per acre, pool with remaining, required documents and a "this one applies when…" line. The strip stays open during the first claim.
-- **Pasture evidence panel:** pasture acres from the farm, recorded forage condition, the qualifying event and a warning chip when the evidence does not match the loss.
-- **Claim review:** event restricted to qualifying forage events, read-only loss summary, document rows, a calculated estimate, the recovery overlap line and a confirmation.
-- **Recovery overlap panel:** a small table - Insurance settled $X, Feed aid $Y, Grazing aid $Z - and a bold "Remaining eligible $R" with the cap that produced it.
-- **Tracker:** notice → filed → approved → payment due → paid, with the pool bar beside it and the exact due day.
-- **Primary flow:** (1) the forage notice arrives; (2) the comparison strip explains why this is grazing aid; (3) the pasture evidence panel names what is missing; (4) filing shows the estimate and the overlap; (5) the tracker shows the 45-day due day; (6) the payment posts and the pool drops.
+- **Grazing notice card (Inbox and plan queue):** "Forage loss event: drought, day 96. Grazing notice window closes day 126." with pasture affected and one "File grazing claim" verb.
+- **Program comparison strip:** a real two-column table with row and column headers - Feed aid / Grazing aid - showing event kinds, rate per acre, pool total and remaining, documents and the unit each pays on. On the first claim it stays open beside the form.
+- **Pasture evidence panel:** pasture acres from the farm, recorded forage condition, the qualifying event, and a warning when the evidence does not match the loss; missing pasture reads "no pasture record - loss not measured", never 0 acres.
+- **Claim form:** Event (qualifying forage events only, kind and loss day, never an event id), Evidence (read-only pasture acres and loss summary with units), Documents (rows with plain names, source and status), Review (event kind, loss day, pasture acres, documents, state-calculated estimate, remaining eligible after other recoveries), Confirm. No amount field.
+- **Recovery overlap panel:** a small table with one row per source (grazing aid, feed aid, insurance) and the amount already paid, a plain summary "after $X insurance and $Y feed aid, $Z remains", and the remaining-eligible figure repeated on the receipt.
+- **Claim tracker:** `notice -> filed -> approved -> payment due -> paid` with the claim reference, due day and the pool bar beside it.
+- **Payment receipt:** grazing rate x acres, pool after, NAV delta and the recovery arithmetic, kept until dismissed.
+- **Manual path:** Records -> Programs -> Disaster aid -> Grazing, herd/pasture detail, the claim form, read-only status and the ledger receipt.
+- **AI cockpit:** a trace card that shows the program chosen for the event kind, the pasture evidence read and the recovery check; a second filing on the same event shows the rejection and no ledger change.
 
 ## Data and server needs
 
-- Add a `disasterAid` projection for both kinds: active events, filings, documents, pool remaining, recovery cap and prior recovery split into insurance, feed aid and grazing aid, claim status and due day.
-- Extend `disasterAidStatus` to include unfiled events and to return both kinds in one payload so the comparison strip needs one call (`engine/disaster-aid.ts:255-313`).
-- Expose `insuredRecoveryCentsForEvent` (`engine/disaster-aid.ts:171-197`) and the recovery key value (`:199-221`) as named rows rather than summing them invisibly.
-- Project pasture acres, forage condition and the pasture record reference from field/herd state next to the claim.
-- Turn filings into structured records or desk rows instead of string keys (`tools/registry/disaster-aid.ts:288-299`).
-- Add `enablingTool` and a plain label to the `grant_payment` deadline (`observe-alerts.ts:471-490`).
-- Surface the `risk_disaster_aid` opportunity (`profit-opportunities.ts:266-271`) and keep the provisional-rate label from `DISASTER_AID_RATES_CENTS` (`engine/disaster-aid.ts:21-27`).
-- No new hidden data is needed; the existing tool outputs already carry rates, caps and pool figures.
+- Split the recovery ledger by aid kind: the farm-scoped recovery key currently aggregates aid (`disaster-recovery-view.ts:190-202`, `disaster-aid.ts:183-205`); expose feed aid and grazing aid separately alongside insurance.
+- Project `get_disaster_aid_status` (`quotes.ts:915`) per kind with rate, pool, acre cap, documents, notice deadline and filed events.
+- Publish pasture acres and forage-condition evidence on the event record (`disaster-aid.ts:60-75`).
+- Curate `claim_disaster_aid` inputs (event picker, document rows) instead of the generic schema (`action-catalog.ts:2664-2705`).
+- Publish the scheduled receivable to the desk (`disaster-aid.ts:302-314`).
+- Map `claim_disaster_aid`, `file_disaster_aid_documents` and `get_disaster_aid_status` into `decision-trace.ts` (`:3-95`).
 
 ## Accessibility
 
-- The comparison strip is a real table with headers, not colour-coded columns.
-- Countdowns read as text ("11 days left").
-- Money and acres use tabular figures with units.
-- The recovery panel has a plain-language summary line above the table.
-- Form errors attach to their fields.
+- The comparison strip is a real table with headers, collapsing to two labelled lists at 360 px rather than a squeezed table.
+- Countdowns read as text ("11 days left"); money and acres use tabular figures with units.
+- The recovery panel leads with a plain-language summary line above the table.
+- Form errors attach to their fields; documents are labelled buttons announcing status.
 - Reduced motion removes the pool-bar animation; the numbers remain.
+- Keyboard path: comparison strip (read as a table) -> claim form (event -> document rows -> confirm); Escape closes with a discard guard and focus returns to the grazing notice.
+- At 360 px rows and buttons are 44 px; axe is clean on program page, claim form and receipt; visible labels match accessible names ("File grazing claim", "View recovery overlap").
 
 ## Player mental model and learnability
 
@@ -88,23 +90,24 @@ Legend: yes = the mode has a working, feature-specific path; partial = reachable
 
 - **Choosing feed aid for a forage event** - prevention: the event kind drives a program hint on the claim form; recovery: the form explains the mismatch and offers the grazing program.
 - **Double recovery with insurance or feed aid** - prevention: the recovery panel lists every source before filing; recovery: "remaining eligible" shrinks to zero with an explicit explanation.
-- **Missing pasture evidence** - prevention: an evidence chip on the claim names what is required; recovery: a link to where the pasture record is kept.
+- **Missing pasture evidence** - prevention: an evidence chip names what is required; recovery: a link to where the pasture record is kept.
 - **Filing a duplicate claim** - prevention: claimed events are excluded from the picker; recovery: a link to the existing claim and its status.
-- **Trusting a pool number that is only in a tool response** - prevention: the pool bar is on the page with a "provisional" label; recovery: the receipt shows the pool after the payment (`tools/registry/disaster-aid.ts:324-329`).
+- **The remaining-eligible figure read as a fresh payment** - prevention: each source and amount is shown above the figure with the sentence "after $X insurance and $Y feed aid, $Z remains"; recovery: the receipt repeats the arithmetic.
+- **A missing pasture record read as no loss** - prevention: the panel says "no pasture record" and "loss not measured", never 0 acres; recovery: a link to record pasture.
 
 ## Emotional experience and pacing
 
 - **Before:** worry about the herd and the burned pasture.
 - **During:** comparison and evidence gathering; a sense of doing it properly.
-- **After:** relief at the payment; trust because the overlap was shown, not hidden.
-- **Peak and ending:** the grazing-pool payment is the peak; the recovery-overlap panel is the ending. Remove the suspicion that insurance already ate the aid silently.
+- **After:** relief at the payment and trust because the overlap was shown, not hidden.
+- **Peak and ending:** the grazing-pool payment is the peak; the recovery-overlap panel is the ending. Remove the suspicion that insurance silently ate the aid.
 
 ## Juice and feedback moments
 
-- **Comparison strip opens** (Guided Farm level 1, Manual 1, AI cockpit 0): two columns fill with each program's own rate, pool and documents; reduced motion: same; sound: none.
-- **Claim filed** (Guided Farm level 2, Manual 1): the tracker advances with the claim reference; reduced motion: instant; sound: stamp, opt-in.
-- **Recovery overlap settles** (Guided Farm level 2, Manual 1): the remaining-eligible figure resolves in plain arithmetic beside each source; reduced motion: final number; sound: none.
-- **Payment posted** (Guided Farm level 3 as a rare milestone, Manual 1, evidence 0): the receipt posts and the pool bar drops by the amount; reduced motion: final values; sound: cash, opt-in.
+- **Comparison strip opens** (level 1): two columns fill with each program's own rate, pool and documents; reduced motion: same; sound: none.
+- **Claim filed** (level 2): the tracker advances with the claim reference; reduced motion: instant; sound: stamp, opt-in.
+- **Recovery overlap settles** (level 2): the remaining-eligible figure resolves in plain arithmetic beside each source; reduced motion: final number; sound: none.
+- **Payment posted** (level 3): the receipt posts and the pool bar drops by the amount; reduced motion: final values; sound: cash, opt-in.
 
 ## Open questions
 
@@ -125,27 +128,14 @@ Legend: yes = the mode has a working, feature-specific path; partial = reachable
 - [ ] The recovery overlap panel prevents double payment with feed aid or insurance.
 - [ ] One payment posts from the grazing pool and survives the year boundary and NAV.
 - [ ] Past claims remain inspectable after the event ends.
+- [ ] No raw tool name, JSON, event id or rejection code appears on a player surface.
+- [ ] The review step shows the event kind, loss day, pasture acres, documents, calculated estimate and remaining eligible amount before confirm.
+- [ ] Filing and payment each end in a receipt stage with a next step, in one shell with the program page and tracker.
+- [ ] The comparison strip is a real table with headers and collapses to labelled lists at 360 px with no horizontal overflow; targets are 44 px, axe is clean, and a test names the double-recovery cap.
+- [ ] A missing pasture record reads "loss not measured", never 0 acres.
 
 ## Core dependencies (out of scope)
 
-- Forage event generation, loss evaluation, rates, pools, acreage caps, posting and recovery-stacking rules are engine-owned.
+- Forage event generation, loss evaluation, rates, pools, acreage caps, posting and recovery-stacking rules are engine-owned (`disaster-aid.ts:8-56`, `:166-205`).
 - Insurance overlap is settled by the insurance system; the UI reports the combined outcome but does not decide it.
 - Pasture condition is derived from the environmental systems; the UI shows what they publish.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
-  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
-- **Still open** (this report's own Gaps):
-  - The two aid kinds are indistinguishable in the UI: both are the same `claim_disaster_aid` button in the specialist wall (`action-catalog.ts:1222-1243`), and the only status tool defaults to feed (`quotes.ts:922-926`). - still open
-  - There is no grazing notice. The 30-day window is not a deadline, and `get_disaster_aid_status` hides an event until the player has already filed pasture documents (`engine/disaster-aid.ts:271-284`). - still open
-  - Pasture evidence has no surface: pasture acres are summed from fields (`engine/disaster-aid.ts:117-125`), but no panel shows which pasture record supports the loss or what forage condition it reports. - still open
-  - The recovery overlap is computed but never shown: prior recovery already includes settled insurance (`engine/disaster-aid.ts:171-217`), and the cap is acres × the maximum of the two rates (`:29-32`), so a feed claim can silently consume a grazing claim's headroom. - still open
-  - `claim_disaster_aid` takes `kind`, `eventId`, `lossDay`, `acres` and `filedDocuments` as free text in a form with dozens of unrelated fallback keys; the estimate is not visible before filing. - still open
-  - The pool bar is absent; pool remaining only appears inside the tool result, and `programHints` shows the raw application string (`market-desk.tsx:727`, `observe-views.ts:1253-1263`). - still open
-  - Claims are string keys in `programsState.applications`, so `collectEntityRecords` never turns them into records (`records.ts:189-224`) and the Programs desk and claim history cannot list them. - still open
-  - `language.ts` lacks `ALREADY_FILED`, `FUNDS_EXHAUSTED`, `MISSING_DOCUMENT`, `DEADLINE_PASSED`, `NO_LOSS_RECORD` and `CLAIM_DENIED` entries, so refusals read as generic humanized codes (`language.ts:32-38`). - still open
-  - No hint, glossary entry or suggestion mentions grazing aid (`hints.ts:3-32`, `glossary.ts`, `suggestions.ts:97-341`); the engine opportunity (`profit-opportunities.ts:266-271`) is not surfaced. - still open
-  - The claim's receivable surfaces only as a `grant_payment` deadline with an amount and no enabling tool (`observe-alerts.ts:471-490`). - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

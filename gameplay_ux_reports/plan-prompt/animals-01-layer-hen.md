@@ -4,161 +4,147 @@
 
 ## Verdict
 
-Partially supported - a flock already has a map tile, a Herd page with six tabs and the layer lifecycle verbs in the catalog, but nothing in the dashboard shows eggs/hen/day, the range premium, bedding age before harm, incubator countdowns or batch timelines.
+Partially supported - a layer flock gets Poultry tabs, an egg-lay readout and a batch timeline, but the screen never shows eggs per hen per day, the range premium, a collect or sell verb, or a cull recommendation.
 
 ## What the prompt asks for
 
-- Buy a 60-hen starter flock at a published per-head price, choosing coop or coop + range, with the range egg premium visible before commitment.
-- A Poultry card on the farmstead map (hens, age, health, eggs today, bedding age, alert) and a Flock detail screen.
-- A flock header that always shows hens, age, condition/health, eggs/hen/day, range premium, bedding age and withdrawal.
-- Home, Feed, Health, Eggs, Lifecycle, Sell and History tabs, each with a one-line hint; housing capacity bar; siting-risk badges; bedding days-since-change with a refresh preview.
-- Ration and water with an adequacy meter, seasonality note and a transition-penalty warning on ration switch.
-- Egg collection into inventory with dozens, grade, premium, price preview and a lot-sale flow.
-- Treatment/vet with a withdrawal countdown that visibly blocks sales.
-- Lifecycle: incubator eggs with a 21-day countdown, chick placement, forced molt with a production dip, spent-hen cull with an age/condition/health quote.
+- Buy a starter flock at a published per-head price, choose coop or coop + range, and see the range egg premium before committing.
+- A Poultry card on the farmstead map carrying hens, age, health, eggs today, bedding age and an alert, opening a Flock detail screen.
+- A flock header with hens, age, condition/health, eggs/hen/day, a range-premium badge, a bedding-age chip and a withdrawal chip.
+- Home, Feed, Health, Eggs, Lifecycle, Sell and History tabs, each with a one-line hint, plus a capacity bar, siting-risk badges and bedding days-since-change with a refresh preview.
+- A ration card with adequacy, water demand, a seasonality note and a transition-penalty warning on switch.
+- Egg collection into inventory with dozens, grade, premium, a price preview and a lot sale.
+- Treatment and vet with a withdrawal countdown that visibly blocks the Sell button.
+- Incubator eggs with a 21-day countdown, chick placement, a forced molt with a visible production dip, and a spent-hen cull card quoting age, condition and health.
 - Flock manure visible in holdings and applicable to a field.
-- Pre-harm warnings (heat, stale bedding, withdrawal, near capacity, HPAI/control zone), a persistent depopulation card, and plain-language rejections with the next valid action.
-- Chores as assignable work orders, an egg-collector machine card that never hides manual collection, and an AI cockpit flock view with tool calls, reasoning summary, state deltas and rejected-call codes.
-- Tutorial chain, full keyboard path, non-color-only status, units, chart alternatives and reduced motion.
+- Pre-harm warnings (heat, stale bedding, withdrawal, near capacity, HPAI/control zone), a persistent depopulation card and plain-language rejections with the next valid action.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Buy a starter flock with price and housing premium | partial | partial | partial | `shop-dialog.tsx:114-123` offers one "Buy livestock" button; `action-catalog.ts:207-213`; `livestock.ts:115-160` has species/head/housing but no price shown |
-| Poultry card with eggs today, age, bedding age | partial | no | no | `farm-board.tsx:237-288` shows glyph HEN, head, health band and alert words; `view-model.ts:148-225` carries the data but not eggs or age |
-| Flock header with eggs/hen/day, premium, bedding, withdrawal | partial | partial | no | `animals-desk.tsx:630-644` header is id + species; reserves `315-353`; sale block `299-313` |
-| Tabbed flock screen with hints | partial | partial | no | `animals-desk.tsx:517-548` has Home/Feed/Health/Breeding/Sell/History; hints rendered `675-679` |
-| Range-vs-confinement premium before housing | no | no | no | No premium copy or figure under `src/_astro/src`; housing is only a form enum |
-| Ration/water adequacy and switch penalty | partial | partial | partial | Feed tab `animals-desk.tsx:701-710`; reserve meters `herd-plan.ts:371-420`; warning only in `season-plan.ts:175-177` |
-| Egg collection and graded lot sale | partial | partial | partial | Collect action `action-catalog.ts:244-253`; generic sale `445-451`; no dozens, grade or premium |
-| Incubator, chick placement, molt, cull quote | partial | partial | partial | Poultry verbs `action-catalog.ts:653-724`; lifecycle rows only breeding/calving/lactation `herd-plan.ts:433-467` |
-| Health gauges, disease cards, vet, withdrawal countdown | partial | partial | partial | Condition gauge `animals-desk.tsx:355-382`; clocks `herd-plan.ts:281-329`; Health tab `711-721` |
-| Manure visible and applicable | partial | partial | no | `manure-desk.tsx:187-469` with guided spread, no flock link |
-| Pre-harm warnings and persistent HPAI card | partial | partial | no | Herd-risk suggestion `suggestions.ts:222-258`; map alert words `farm-board.tsx:101-116`; journal alerts `journal-panel.tsx:55-60` |
-| Chores, crew coverage, collector machine | partial | partial | no | `workforce-panel.tsx:36-147` lists workers only; no automation assets in `TurnContext` |
-| AI flock view with reasoning and rejection codes | no | partial | partial | Domain grouping `decision-trace.ts:25-41`; raw log `AIScreen.tsx:808-830` |
-| Tutorial chain for the flock loop | partial | no | no | `tutorial.ts:70-107` has only "Tend an animal" |
+| Buy hens with price preview | partial | yes | yes | `buy-livestock` action; price, cost, cash-after lines in `action-summary.ts:227-272` |
+| Poultry card on the map | partial | n/a | n/a | generic Herd card with species label, head, health band, alerts in `farm-board.tsx:205-291` |
+| Flock detail screen | yes | yes | partial | `HerdPage` in `animals-desk.tsx:1780-2033` |
+| Header with eggs/hen/day and premium | no | no | no | `EggPanel` states it is not published, `animals-desk.tsx:928-931`; species header only shows eggs ready, laying head, multiplier, `herd-plan.ts:1826-1852` |
+| Tabs with one-line hints | yes | yes | partial | tab library `herd-plan.ts:955-1026`; hint rendered at `animals-desk.tsx:1926-1930` |
+| Capacity bar and siting badges | partial | partial | no | housing used/capacity `herd-plan.ts:317-325`; housing gauges `animals-desk.tsx:3070-3105`; no siting badges |
+| Bedding age and refresh | partial | partial | no | bedding badge `animals-desk.tsx:2155-2159`; `husbandry-bedding` `action-catalog.ts:621-630`; no preview |
+| Ration adequacy and switch penalty | yes | yes | partial | `RationCard` `animals-desk.tsx:464-563`; switch clock 544-556 |
+| Egg collection and lot sale | partial | yes | partial | `EggPanel` read-only with raw "Collect with" string, `animals-desk.tsx:887-889`; collect action `action-catalog.ts:418-426` |
+| Withdrawal blocks Sell | yes | yes | yes | `SaleGateBanner`, `sale-gate-banner.tsx:35-99`; gate order `herd-plan.ts:853-916` |
+| Incubator, placement, lighting, molt | partial | yes | partial | read-only timeline `animals-desk.tsx:936-976`; verbs `action-catalog.ts:926-999`; engine `tools/registry/poultry.ts:33-48` |
+| Molt production dip | partial | partial | no | days-to-molt and recovery rows `animals-desk.tsx:901-911`; molt verb `action-catalog.ts:970-979`; no dip display |
+| Spent-hen cull recommendation | no | partial | partial | Sell tab lists sale records only `animals-desk.tsx:2016-2020`; `cullQuote` `herd-plan.ts:692-698` |
+| Manure visible and spreadable | partial | yes | no | Manure desk exists; no link from the flock page; manure is a catalog product `catalog/data/animals/animals.json:12` |
+| Heat, bedding, HPAI warnings | partial | partial | partial | herd alerts `animals-desk.tsx:1723-1743`; risky-herd suggestion `suggestions.ts:227-263`; no HPAI card |
+| Persistent depopulation card | no | no | no | only the standstill/quarantine banner, `sale-gate-banner.tsx:53-97` |
+| Rejection with next valid action | yes | yes | yes | `OutcomeBanner` + `explainCode` `outcome-banner.tsx:76-110`, `language.ts:380-392` |
 
-Legend: yes = the flow exists and is legible end to end; partial = a generic or incomplete affordance exists; no = nothing in the dashboard.
+Legend: yes = the dashboard renders it end to end; partial = a value or shell exists but the player loop is incomplete; no = nothing reaches the screen.
 
 ## Gaps
 
-- The Herd page reads only `herdSections` (`herd-plan.ts:128-235`) plus a few direct keys, so `poultryBatches`, `eggLay`, `flock.photoperiodHours/daysToMolt`, `standstill` and `mineral.copperBand` from `HerdObservation` (`observe.ts:1254-1355`) and `herdDecisionProjection` (`observe-alerts.ts:3681-3700`) never reach a screen.
-- `HerdDetailView` (`observe.ts:1367-1382`) publishes a subset but still drops `eggLay`, `flock`, `standstill`, `mineral`, `nutrition` and `withdrawalClocks`, so the desk cannot name the treatment behind a block.
-- No Eggs or Lifecycle tab: `HERD_TABS` (`animals-desk.tsx:517-548`) keeps Breeding instead; collecting is a generic quick action (`animals-desk.tsx:1101-1127`) and each herd card shows at most three actions (`animals-desk.tsx:802-805`).
-- The shop's Animals tab is a single button (`shop-dialog.tsx:114-123`); there are no species cards, per-head prices or housing comparisons.
-- Bedding surfaces only as an alert word after the fact (`farm-board.tsx:105`; `suggestions.ts:238-248`); no days-since chip, threshold or refresh preview even though `husbandry-bedding` exists (`action-catalog.ts:383-392`).
-- Layer lifecycle actions are flat quick-action buttons with tool-shaped inputs (`eggs`, `batch_id`) and no batch timeline (`action-catalog.ts:663-724`).
-- No HPAI/control-zone card: `standstill` is unread, and disease alerts live only in the journal Alerts tab (`journal-panel.tsx:55-60`).
-- AI animal visibility stops at a domain group of tool names with error counts (`decision-trace.ts:25-41`); there is no flock view, reasoning summary or state delta.
+- Eggs per hen per day and the range premium never reach the screen: `EggPanel` prints "Eggs per hen per day is not published" (`animals-desk.tsx:928-931`) even though laying head and the lay multiplier are published (`herd-plan.ts:1173-1192`).
+- The Eggs tab is read-only. There is no Collect button, and the only pointer to the verb is the raw string `perform_species_chore action=collect_eggs` (`animals-desk.tsx:887-889`, source `observe-alerts.ts:4259`).
+- The Lifecycle tab renders batches but none of the poultry verbs (register, incubate, place, light, molt) that the catalog already defines (`action-catalog.ts:926-999`); `poultryNextActions` is on the wire (`protocol.ts:4183`, `observation.ts:4996-4998`) and no frontend file reads it.
+- Housing is chosen only at purchase (`action-fields.ts:586-591`); there is no move/assign action for an existing flock, and neither option shows the 1.12 range egg premium the engine applies (`housing.ts:201,207`, `grazing.ts:148`).
+- The Sell tab shows only linked sale records (`animals-desk.tsx:2016-2020`); there is no cull recommendation built from age, condition or health, though the cull verb exists (`action-catalog.ts:1213`).
+- The flock header shows the raw herd id in monospace (`animals-desk.tsx:1877`); the plain species label exists (`species-label.ts:35-42`) but is used only on the farm board (`farm-board.tsx:217`).
+- Bedding age is a destructive badge past 7 days (`animals-desk.tsx:2155-2159`) with no threshold explanation, no cost preview and no refresh action beside it.
+- Manure the flock produces has no path from the flock page to the Manure desk.
+- There is no HPAI/control-zone or depopulation card; the sale gate carries standstill, quarantine and withdrawal only (`herd-plan.ts:859-911`).
 
 ## Proposed UX
 
-- **Poultry card (farm board herd row):** species portrait `HEN`, hen count, age, eggs today, a bedding-age chip (green <= 7 d, amber 8-13, red 14+), a range-premium badge and an alert line with icon + text. Selecting it opens the Animals desk with the flock focused.
-- **Flock header (Herd page):** a sticky strip of six always-visible facts - hens, age, eggs/hen/day with an estimate marker when derived, range premium, bedding chip, withdrawal chip - plus the mode/autonomy badge. A standstill banner sits directly beneath it.
-- **Tabs:** Home, Feed, Eggs, Health, Lifecycle, Sell, History. Breeding stays for mammals only; each tab keeps its one-line hint (the `animals-desk.tsx:675-679` pattern).
-- **Home:** housing option cards "Coop" and "Coop + range", each stating capacity, egg price and the premium delta before confirm; siting-risk badges (predation, contamination, overcrowding); a bedding row "9 days since change" with a Refresh button whose preview shows cost, labour and expected recovery.
-- **Eggs:** today's collected count labelled settled, tomorrow's band labelled estimate, grade, premium and price per dozen; Collect is primary; Sell lots opens a quantity-price-net dialog; a history table shows daily actuals against the estimate.
-- **Feed:** current ration card with adequacy meter, water days remaining, seasonality note; "Switch ration" warns about the transition penalty before it applies.
-- **Health:** condition gauge, disease cards with cause, withdrawal clocks each naming the treatment and days, treatment history and a "Call vet" primary.
-- **Lifecycle:** a horizontal batch timeline built from `poultryBatches` (incubating -> rearing -> laying -> molt -> finish) with hatch dates, bird counts and days remaining; actions Set incubator eggs, Place chicks, Set lighting, Force molt, Retire birds each open the pre-filled form with preview.
-- **Sell:** a cull-recommendation card ("day 405 · health 68% · spent hen · quote 150¢/head") above the quote table; when blocked the button stays visible but disabled with days remaining.
-- **Flow after any action:** the dialog closes to a result strip (cash/inventory delta), a journal line and an inbox entry; the flock card and header update; "Add to plan" keeps multi-step chores.
-- **Empty state:** "No flock yet. The shop sells a starter flock; a coop with range earns a better egg price."
+- Keep the herd board but give a poultry herd a richer tile: species label ("Laying hens"), head, eggs ready, bedding age and the worst alert, each with an icon and a word. One tile, no new panel.
+- Flock header: species label first, then chips for hens, health band, eggs ready, bedding days, withdrawal days and a premium chip once the premium is published. The raw id moves to a copy control, not the title.
+- Home tab: capacity bar, bedding card ("9 days since change - refresh costs X and restores Y") and a housing card that compares "Coop" against "Coop + range (+N% egg price)" before either is chosen.
+- Eggs tab, primary flow: a big Collect button carrying the ready count -> receipt with dozens, grade, premium and money -> "Sell lots" from the same receipt -> the sale gate chip sits beside the button, never on another tab.
+- Lifecycle tab: a horizontal stage rail (incubator -> chick -> pullet -> laying -> molt -> spent) fed by `poultryBatches`, with the next engine action as one inline button from `poultryNextActions` and a countdown per stage.
+- Health tab: disease card, withdrawal countdown with the treatment name, and a vet button. Sell stays disabled with the cause on its face.
+- Sell tab: a cull recommendation card ("405 days, condition 2, health 68 - quote 150¢/head") with a confirm dialog, and the sale gate above it.
+- Warnings arrive as inbox cards with a cause and one action; a depopulation order is a persistent premises card, not a toast.
+- Empty state: "No flock yet. The Shop sells a 60-hen starter flock; a coop with range earns a better egg price."
+- Receipt ends on the lesson line ("range housing lifted the egg price by N¢/dozen") and "Do another".
 
 ## Data and server needs
 
-- `TurnContext.herds` is `readonly unknown[]` (`protocol.ts:1200`) passed through as `asArray` (`observation.ts:1190`): type it as a herd view so the desk stops sniffing keys.
-- Extend `HerdDetailView` (`observe.ts:1367-1382`) with `eggLay`, `flock`, `standstill`, `mineral`, `nutrition`, `withdrawalClocks` and `poultryBatches`; all already exist on `HerdObservation`.
-- Publish `poultryNextActions` (`observe.ts:2397`) in `SessionDetail` so "next step" chips do not re-derive engine logic.
-- Add `GET /api/sessions/:sessionId/herds/:herdId` (routes are session-level today) or embed a `herdDetail` map in `SessionDetail` (`protocol.ts:1250-1254`).
-- Ensure collected eggs become saleable lots with grade and premium in `desks.sales.saleableLots` (`desk-views.ts:21-25`).
-- Extend `PreviewResult.details` (`protocol.ts:1240-1248`) for buy/poultry/care calls with cost, expected eggs, premium, withdrawal days and housing headroom.
-- Replace the localStorage-only journal (`language.ts:78-152`) as the only result record: add herd-linked results to `SessionDetail.inbox`.
-- Keep `redactSeeds` (`observation.ts:1028`): health, withdrawal and sale fields are not seed keys and survive redaction.
+- Publish an eggs-per-hen-per-day rate (or a bounded estimate with its basis) on the herd observation; today only `uncollectedEggs`, `layingHead` and `layMultiplier` are in `eggLay` (`observe-alerts.ts:4255-4262`).
+- Publish the range egg premium multiplier per housing kind, or on the herd, so the housing choice can show it before purchase; it is currently engine-only (`housing.ts:304-306`) and applied at sale (`registry-livestock-sales.ts:310-324`).
+- Add a housing assign/move verb (or a prefillable housing field) so an existing flock can change housing.
+- Project `poultryNextActions` into the flock screen view (`protocol.ts:4183`).
+- Publish spent-hen cull quote inputs and price beside the cull action, and the egg grade on the collected lot.
+- Publish a premises-level depopulation/control-zone state and the standstill radius the engine already computes (`livestock-reportable.ts:105-118`).
+- Expose a per-herd manure balance so the flock can link to the Manure desk.
 
 ## Accessibility
 
-- Keyboard: farm board herd button -> Animals desk -> Herd tablist already supports Arrow/Home/End (`animals-desk.tsx:608-626`); dialogs trap focus (`action-dialog.tsx:64`) and must restore it to the invoking button.
-- Never color-only: premium, bedding and withdrawal each carry icon + text; the health band already pairs a word with the percent (`farm-board.tsx:265-274`).
-- Units and tabular figures in every new table (existing `tabular-nums` at `animals-desk.tsx:179,231`): "51 eggs / 4.25 dozen / 320¢ per dozen".
-- Charts (lay curve, egg history) need a text summary and a data-table toggle.
-- Reduced motion: the egg count settles on the final value with no count-up; the day advance stays under 250 ms.
-- Plain 8th-grade copy; HPAI, molt and withdrawal get glossary chips (`glossary.ts:149-158`; `action-dialog.tsx:113-126`).
+- The tab strip already uses roving focus with arrow/Home/End keys (`animals-desk.tsx:1853-1871`); keep it and give Collect a documented shortcut.
+- The action dialog traps focus and restores nothing today (`action-dialog.tsx:137`); the receipt must return focus to the Eggs tab.
+- Premium, withdrawal and bedding each need an icon plus a word, never tone alone (the tone map is colour classes, `animals-desk.tsx:180-186`).
+- Numbers already use `tabular-nums` (`animals-desk.tsx:304,528`); every egg, dozen and ¢/dozen value must carry a unit, and a missing rate must read "not published", never 0.
+- At 360 px the header badges and tabs wrap (`animals-desk.tsx:683-693,1896-1925`); the egg table must stack and Collect stays 44 px tall.
+- Reduced motion already disables `fb-rise` under the media query and the data attribute (`global.css:216-236,263-281`); the egg count-up must end on the settled value and be skippable.
+- Name the control "Collect eggs", never the enabling tool id; axe-clean with the Sell dialog open.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** a flock eats, drinks and needs housing, and eggs come from hens over days.
-- **Likely misconception:** eggs appear automatically and a hen lays forever. The Eggs tab and Lifecycle timeline must show hens -> care -> eggs -> sale and the lay decline at molt and age.
-- **First success:** house the starter flock and collect the first egg lot.
-- **Teaching order:** housing and the range premium, daily feed and water, collect and sell, bedding and health, withdrawal, then incubator, molt and culling.
-- **Safe practice:** practice mode with a small starter flock, a reversible first egg sale, tab hints, and Lifecycle locked until the first cycle completes.
+- **Prerequisites:** the student knows a flock produces eggs daily and that animals need feed, water and housing.
+- **Likely misconception:** eggs appear in inventory by themselves. The Eggs tab must show the chain hens -> feed and care -> eggs ready -> collect -> sell, with the premium step visible.
+- **First success:** collect the first egg lot and watch the dozens and the cash line post on one receipt.
+- **Teaching order:** housing and premium, feed and water, collection, sale, bedding and health, withdrawal, lifecycle and molt.
+- **Safe practice:** the starter flock is small, the first sale runs in practice mode, and each tab hint states what the tab does in one line.
 
 ## Usability risks
 
-- **The withdrawal block looks like a bug** - prevention: keep the Sell action visible but disabled with "5 days remaining - <treatment>"; recovery: the Health tab shows each clock. Today sale actions simply disappear from the herd card (`animals-desk.tsx:804`).
-- **The range premium is discovered after housing** - prevention: both housing cards show price and premium delta before confirm; recovery: a housing-change dialog previews cost and transition effects.
-- **Today's egg count is read as a forecast** - prevention: settle vs estimate labels and units; recovery: the history table shows daily actuals beside the estimate.
-- **Stale bedding is noticed only after health falls** - prevention: bedding-age chip with threshold and a Refresh action; recovery: the refresh preview states the expected recovery.
+- **The withdrawal block looks like a bug** - prevention: the Sell button carries "5 days remaining" and the treatment that caused it; recovery: the chip opens the Health countdown.
+- **Stale bedding is discovered only after health falls** - prevention: bedding-age chip with the 7-day threshold and a refresh action; recovery: the refresh preview shows cost and expected recovery.
+- **Range premium is hidden until after housing** - prevention: show the premium beside both housing options; recovery: allow a housing change with its cost and transition effects.
+- **Egg counts are trusted as exact while production is a rate** - prevention: label today's count observed and any forecast an estimate; recovery: history shows daily actuals.
+- **A raw tool id appears on the Eggs tab** - prevention: render the action label; recovery: keep the id in a developer-only title.
 
 ## Emotional experience and pacing
 
 - **Before:** tenderness and ownership of a small flock.
-- **During:** a calm daily rhythm of feeding, collecting and bedding, punctured by a heat or disease card that demands a decision.
-- **After:** pride when the egg money posts; gravity, not glee, when the flock is culled.
-- **Peak and ending:** the first full egg sale is the peak; retiring the flock is the ending. Both should show the flock's cumulative eggs and the money it earned.
+- **During:** routine care with small daily rewards, and a spike of concern at a heat wave or disease card.
+- **After:** pride when eggs and money arrive; gravity, not glee, when culling.
+- **Peak and ending:** the first full egg sale is the peak; retiring the flock is the ending. Both should acknowledge the flock's history, and the cull should stay quiet.
 
 ## Juice and feedback moments
 
-- **Egg collection** (level 2): dozens tick into inventory and the flock card settles on the collected count; reduced motion: final count with a 150 ms highlight; sound: a soft cluck, opt-in.
-- **Range premium applied** (level 2): the premium badge lights once on the sell ticket; reduced motion: static badge; sound: none.
-- **Heat or disease card** (level 2): a calm amber card scales once with the cause and the enabling action; reduced motion: static card with icon and text; sound: one low note, opt-in.
-- **Flock retirement** (level 3): the cull ticket and a short recap (eggs, money, best day) appear together; reduced motion: static recap; sound: quiet, no fanfare.
+- **Egg collection** (level 2): dozens tick into inventory and the flock card's egg count settles; reduced motion: final count with a highlight; sound: soft cluck, opt-in.
+- **Range premium applied** (level 2): a small premium badge lights on the sell ticket; reduced motion: static badge; sound: none.
+- **Cull sale** (level 3, quiet): the quote card shows age, condition and health before confirmation and the receipt posts without fanfare; reduced motion: all values visible; sound: none.
 
 ## Open questions
 
-- Is 60 hens the right starter size, or does daily collection become a grind before the first sale?
-- Should hens be named individuals or stay an aggregate, given that naming builds attachment but complicates culling?
-- How much of the range-premium difference should be explained before housing versus discovered at the first sale?
+- Is 60 hens the right starter size, or does the daily chore become a grind before the first sale?
+- Should hens be named individually or stay an aggregate? Naming builds attachment but complicates culling.
+- How much of the premium difference should be explained before housing versus discovered at the first sale?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] Range premium and the confinement alternative are shown before housing is chosen.
+- [ ] A student can buy, house, feed, collect and sell eggs without reading JSON or a tool name.
+- [ ] Buying hens, selling eggs or hens, and any treatment show a preview and a confirmation.
+- [ ] Every result appears in the journal/inbox and can be inspected from the flock screen.
+- [ ] The range egg premium and the confinement alternative are shown before housing is chosen.
 - [ ] Stale bedding is visible with days elapsed and an enabling action before health falls.
-- [ ] Treatment withdrawal keeps Sell visible but blocked and states the days remaining.
-- [ ] A heat warning with an action appears before mortality rises.
-- [ ] The lifecycle timeline shows the current stage, the next stage and days remaining.
-- [ ] Spent-hen cull recommendations state age/condition/health and a quote.
-- [ ] Flock manure is visible in holdings and can be applied or sold.
-- [ ] A failed purchase or sale leaves the farm unchanged and names the next valid action.
+- [ ] A treatment withdrawal visibly blocks the Sell button and states the days remaining.
+- [ ] A heat warning appears before mortality rises, with an action the player can take.
+- [ ] The lifecycle rail shows the current stage, the next stage and days remaining.
+- [ ] A spent-hen cull recommendation states age/condition/health reasons and a quote.
+- [ ] The manure the flock produces is visible in holdings and can be applied or sold.
+- [ ] A failed purchase or sale leaves the farm unchanged and explains the next valid action.
+- [ ] No raw tool name, JSON or engine id appears on the flock screen; pickers show human labels.
+- [ ] Every number in the buy, treat and sell dialogs is bounded, unit-labelled and defaulted where safe; estimates are labelled.
+- [ ] The confirm dialog shows cash before -> after and the one consequence that matters before the player commits.
+- [ ] Confirming ends on an in-dialog receipt with the outcome, money lines and "Do another".
+- [ ] A test would fail if the withdrawal stopped blocking Sell or if the range premium disappeared from the housing choice.
 
 ## Core dependencies (out of scope)
 
 - Lay, mortality and molt curves, heat-stress coefficients and the egg-premium math are engine calibration; the UI only needs stable numbers.
-- Natural HPAI draws and control-zone enforcement are engine rules surfaced as events with indemnity and a blocked-sale state.
-- Egg and spent-hen prices and outlet grading rules are catalog/engine truth.
-- Predation modelling and pasture state come from the environmental systems.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-05-livestock-and-wildlife.md`):
-  - complete herd projection
-  - species module registry
-  - species verbs
-  - shop species cards
-  - herd standstill/withdrawal
-- **Still open** (this report's own Gaps):
-  - The Herd page reads only `herdSections` (`herd-plan.ts:128-235`) plus a few direct keys, so `poultryBatches`, `eggLay`, `flock.photoperiodHours/daysToMolt`, `standstill` and `mineral.copperBand` from `HerdObservation` (`observe.ts:1254-1355`) and `herdDecisionProjection` (`observe-alerts.ts:3681-3700`) never reach a screen. - _likely addressed - verify_ (wave: "complete herd projection")
-  - `HerdDetailView` (`observe.ts:1367-1382`) publishes a subset but still drops `eggLay`, `flock`, `standstill`, `mineral`, `nutrition` and `withdrawalClocks`, so the desk cannot name the treatment behind a block. - _likely addressed - verify_ (wave: "complete herd projection")
-  - No Eggs or Lifecycle tab: `HERD_TABS` (`animals-desk.tsx:517-548`) keeps Breeding instead; collecting is a generic quick action (`animals-desk.tsx:1101-1127`) and each herd card shows at most three actions (`animals-desk.tsx:802-805`). - _likely addressed - verify_ (wave: "species module registry")
-  - The shop's Animals tab is a single button (`shop-dialog.tsx:114-123`); there are no species cards, per-head prices or housing comparisons. - _likely addressed - verify_ (wave: "shop species cards")
-  - Bedding surfaces only as an alert word after the fact (`farm-board.tsx:105`; `suggestions.ts:238-248`); no days-since chip, threshold or refresh preview even though `husbandry-bedding` exists (`action-catalog.ts:383-392`). - still open
-  - Layer lifecycle actions are flat quick-action buttons with tool-shaped inputs (`eggs`, `batch_id`) and no batch timeline (`action-catalog.ts:663-724`). - still open
-  - No HPAI/control-zone card: `standstill` is unread, and disease alerts live only in the journal Alerts tab (`journal-panel.tsx:55-60`). - _likely addressed - verify_ (wave: "complete herd projection")
-  - AI animal visibility stops at a domain group of tool names with error counts (`decision-trace.ts:25-41`); there is no flock view, reasoning summary or state delta. - still open
-- **Verification:** 2026-12-13 wave audit; spot-checked in source: `speciesModule`/`herdTabsFor` now give poultry Eggs+Lifecycle tabs (`herd-plan.ts:1045-1157`) and `eggLayReadout`/`flockReadout`/`withdrawalClocks` are rendered in `animals-desk.tsx:878-901,1818`; the shop Animals tab is now species cards with per-head price and a bees redirect (`shop-dialog.tsx:124-200`); `HerdDetailView` now includes `eggLay`, `flock`, `standstill`, `mineral`, `nutrition`, `withdrawalClocks` (`observe.ts:1646-1672`).
+- Natural HPAI draw and control-zone enforcement are engine rules; the UX assumes the engine reports them as events with an indemnity and a blocked-sale state.
+- Egg and spent-hen prices and outlet grading are catalog/engine truth.
+- Predation modelling and pasture state come from the environmental systems; the UI shows risk and outcome.

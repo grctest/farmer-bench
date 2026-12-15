@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { TurnContext } from '../src/api/types.ts';
 import {
+  apiaryChannel,
   apiaryHives,
   apiarySummary,
   bloomWindows,
@@ -248,5 +249,57 @@ describe('forage weather and pollination', () => {
         settlementRisk: 'medium',
       },
     ]);
+  });
+});
+
+describe('apiary channel', () => {
+  test('reads published colony data and never invents supply pressure', () => {
+    const channel = apiaryChannel(
+      context({
+        desks: { apiary: [HIVE_A] },
+        products: [
+          {
+            productId: 'honey_extracted',
+            basePriceCents: 500,
+            unit: 'lb',
+          },
+        ],
+        marketPrices: [],
+      }),
+    );
+    expect(channel.summary.hives).toBe(1);
+    expect(channel.price).toMatchObject({
+      productId: 'honey_extracted',
+      catalogBaseCents: 500,
+      unit: 'lb',
+      basis: 'catalog_base',
+    });
+    expect(channel.price.quoteCents).toBeUndefined();
+    expect(channel.supplyPressure.modelled).toBe(false);
+    expect(channel.supplyPressure.label).toContain(
+      'No modelled supply pressure',
+    );
+  });
+
+  test('uses the exchange quote when the market publishes one', () => {
+    const channel = apiaryChannel(
+      context({
+        marketPrices: [
+          { productId: 'honey_extracted', priceCents: 640, changeCents: -12 },
+        ],
+      }),
+    );
+    expect(channel.price).toMatchObject({
+      quoteCents: 640,
+      changeCents: -12,
+      basis: 'exchange_quote',
+    });
+  });
+
+  test('reports an unpublished price honestly', () => {
+    const channel = apiaryChannel(context());
+    expect(channel.price.basis).toBe('unpublished');
+    expect(channel.price.quoteCents).toBeUndefined();
+    expect(channel.price.catalogBaseCents).toBeUndefined();
   });
 });

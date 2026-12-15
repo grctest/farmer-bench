@@ -39,6 +39,8 @@ You are a member of the local co-op. Membership pays patronage and builds equity
 | Repay defaulted debt | Debt row | Amount | Reduces the outstanding call debt |
 | View membership | Co-op card | None | Equity, patronage history, standing, past calls |
 | Compare options | Call card | None | Side-by-side cash after pay, after defer, after default |
+| Payment amount | Payment sheet | Whole dollars, $1 to the outstanding call; default the full call | Clamps to the balance and shows cash after |
+| Deferral reason | Deferral sheet | Short reason list, one preselected | Records the reason on the call history with the new due day |
 
 ## Screens and panels
 
@@ -60,6 +62,8 @@ You are a member of the local co-op. Membership pays patronage and builds equity
 - **Duplicate actions:** paying a closed call or deferring past the cap is refused with a specific message and no state change.
 - **Year boundary:** a call near day 365 shows a `Settles in the new year` note and is never silently stranded.
 - **No shadow path:** there is one call card and one pay action; a second, cheaper-looking call button must not exist.
+- **In-dialog receipt:** pay and defer keep the outcome on screen - call id in a disclosure, cash after, `Paid` or the new due day, equity after - with a link to the next obligation.
+- **Deal visible before commitment:** the options sheet's three columns are the deal; the `Pay` and `Defer` confirms restate the chosen column's cash, due day, equity and standing figures.
 
 ## Progression and unlocks
 
@@ -93,6 +97,8 @@ You are a member of the local co-op. Membership pays patronage and builds equity
 - Keyboard path from card to options to confirm; focus returns to the call card.
 - Money uses separators and units; `equity` and `write-down` have one-sentence tooltips.
 - Reduced motion removes the card transition but keeps the state change.
+- At 360 px the three-way comparison stacks as three labelled sections instead of a horizontally scrolling table; `Pay` and `Defer` keep 44 px targets.
+- Axe reports no serious or critical violations on the call card and the options sheet; each confirm button's name includes its column (`Pay $1,200`).
 
 ## Player mental model and learnability
 
@@ -108,6 +114,8 @@ You are a member of the local co-op. Membership pays patronage and builds equity
 - **Deferring without noticing the new date** - prevention: the deferral sheet shows the new due day and the count left; recovery: the card updates and warns near the year boundary.
 - **Paying twice** - prevention: a paid call id is closed; recovery: the read-only receipt is linked.
 - **Reading default as a shortcut** - prevention: the options sheet styles Default as a consequence with equity after and standing after; recovery: the receipt lists the debt and the repayment options.
+- **A missing equity or deferral count read as zero** - prevention: an absent figure shows `Not published` and the deferral count is always a word (`3 left`); recovery: `View membership` shows the last settled values.
+- **The options sheet closing without a choice** - prevention: Escape returns to the call card and focus lands on `Pay`; recovery: nothing changes until a confirm, so reopening shows the same call.
 
 ## Emotional experience and pacing
 
@@ -141,6 +149,11 @@ You are a member of the local co-op. Membership pays patronage and builds equity
 - [ ] Only one call exists per year and a call cannot be paid or deferred twice.
 - [ ] A year-end call has a safe settlement path.
 - [ ] The AI cockpit can follow the call from issue to settlement.
+- [ ] The payment amount is bounded to the outstanding call, defaults to full, and shows cash after.
+- [ ] The three-way comparison - pay, defer, default - is shown before any commitment with equity and standing after each.
+- [ ] Pay and defer end in an in-dialog receipt; a default produces one receipt with the write-down, standing and debt.
+- [ ] After a deferral the remaining count and the new due day are visible on the sheet and on the card.
+- [ ] A test names the behaviour: paying a closed call is refused and the read-only receipt is shown.
 
 ## Core dependencies (out of scope)
 - The call percentage, deferral cap, write-down share and standing penalties are engine-owned.

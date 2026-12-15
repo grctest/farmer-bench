@@ -40,6 +40,7 @@ You are the buyer with the long view. While other farmers pay whatever the pump 
 | Review deliveries | Market desk > Deliveries | - | Scheduled, in transit and delivered orders with their cash state |
 | Review cash | Market desk > Cash strip | - | Cash, payables, operating line and any carrying cost |
 | Compare strategies | Season desk > Input comparison | Season | Bulk, just-in-time, shocked and overbought outcomes in cash and NAV |
+| Review an order | Order dialog > Review | Input, quantity, prepaid or cash | Reads back tier steps (500 L, 1,000 L), unit price with its components, discount, delivery fee, stock after, cap remaining, total and cash after; quantity is a whole-unit stepper bounded by the cap and cash, and the input is a picker from the catalog |
 
 ## Screens and panels
 
@@ -59,6 +60,8 @@ You are the buyer with the long view. While other farmers pay whatever the pump 
 - **After commitment:** the cash or prepaid line posts, the delivery enters the queue, and the stock appears on arrival with a journal line.
 - **Warnings:** yard below its floor (if one is enforced), a machine below reserve, stock at cap, shock active, rationing, a delivery already scheduled, and a cash shortfall.
 - **Never hide:** the delivery fee inside the per-litre price, a partial fill, the difference between a quote and a settled purchase, or a shock that changed the price since the board was read.
+- **Receipt in the dialog:** after confirming, the dialog keeps the order receipt - input, quantity, unit price and tier, delivery fee, total, cash or prepaid line, delivery date - until dismissed, with "view delivery" as the next step; a rationed order's receipt states the accepted percentage.
+- **The deal before the commitment:** the per-litre price with its components, delivery fee, total and cash after share one block above Confirm, on the same basis as the gauge and the work-order cost.
 
 ## Progression and unlocks
 
@@ -89,6 +92,8 @@ You are the buyer with the long view. While other farmers pay whatever the pump 
 - The trend chart has a text summary and a data-table toggle.
 - Reduced motion removes the ticker animation; the settled quote remains. Sound is opt-in.
 - 8th-grade copy; "macro", "tier", "rationing" and "carrying cost" are explained on first use.
+- At 360 px the order dialog stacks quantity, tier and total without horizontal scroll, the fill slider keeps a text field beside it, and Confirm is a 44 px sticky target.
+- Axe serious/critical clean on the Market desk and the order dialog; the yard gauge's accessible name reads "yard tank 1,400 of 2,000 L, 40 L arriving", matching the visible numbers.
 
 ## Player mental model and learnability
 
@@ -104,6 +109,8 @@ You are the buyer with the long view. While other farmers pay whatever the pump 
 - **A stale quote is used to buy** - prevention: the board marks a quote's age and refreshes before an order; recovery: the dialog shows the current quote.
 - **A partial fill is read as a full order** - prevention: the delivery row states "60% filled" and the cash posted; recovery: reorder the remainder at the current price.
 - **A shock is assumed permanent** - prevention: the banner shows the remaining window and the inventory cover; recovery: the trend view shows the reversion.
+- **A disabled Order with no visible reason** - prevention: when the cap, cash or a duplicate delivery blocks the order, the reason is written on the button with the number that blocks it; recovery: the button links to the existing delivery or the cap remaining.
+- **A missing machine burn rate read as no fuel use** - prevention: a machine without a published burn rate shows "burn rate not published", not 0 hours to empty; recovery: the machine log lists its last fill.
 
 ## Emotional experience and pacing
 
@@ -137,6 +144,10 @@ You are the buyer with the long view. While other farmers pay whatever the pump 
 - [ ] A delivery posts once and the stock matches the order.
 - [ ] A shock shows its window, multiplier and the inventory that covers it.
 - [ ] Any value the engine does not publish - a future quote, a shock end date - shows an honest unavailable state.
+- [ ] The order form uses a whole-unit stepper bounded by stock cap and cash, with the input chosen from the catalog picker.
+- [ ] The order receipt - quantity, unit price, fee, total, cash line, delivery date - stays in the dialog until dismissed.
+- [ ] A missing burn rate shows "not published", never zero use.
+- [ ] At 360 px the order dialog has no horizontal overflow, and axe reports no serious or critical violation on the desk or dialog.
 
 ## Core dependencies (out of scope)
 

@@ -46,6 +46,9 @@ Your field is a living stand of blooms, not a one-shot harvest. You plant, tend,
 | Sell bunches | Florist channel | Lot, quantity, buyer | Settles at the engine price; posts cash or receivable |
 | Cull | Stand or lot | Lot | Removes unsellable stems with a reason and a loss line |
 
+- **Pickers over ids:** the stand, raw lot, graded lot, cooler slot and florist are chosen from named rows with context on each option (crop, stems, grade, days of shelf life, standing) - never a typed stand or lot id.
+- **Bounded numbers:** the cut fraction is a percentage with a step and a live "stems expected" readout; bunch quantity is a whole number capped by the lot and by what the buyer will still take; every field carries its unit (stems, bunches, $/bunch, days) and opens on a safe default (the ready stand, the oldest sellable lot, the florist with an open window).
+
 ## Screens and panels
 
 - **Stand card (always visible):** crop name, bloom stage with a small growth bar, cuts taken this season, next cut window, current grade average, and chips for heat stress, pest pressure and moisture.
@@ -61,6 +64,8 @@ Your field is a living stand of blooms, not a one-shot harvest. You plant, tend,
 - **After commitment:** "Cut 1,240 stems (grade 72% A) from block 3; stand remains open - next cut in 9 days"; "Graded 40 bunches; cooler shelf 6 days"; "Sold 28 bunches to Rosewood Florist at 4.10/bunch".
 - **Warnings:** bloom window closing; heat stress during flowering; spray within the bloom window with pollinator or grade risk; cooler near capacity; shelf life under two days.
 - **Never hide:** that a price is the engine's settled price, that a grade is a band rather than a promise, or that a stand is exhausted after its final cut.
+- **In-dialog receipt:** every cut, grade, cool, sale and cull ends in place - the minted lot id, the stems-to-bunches conversion, the grade band, the money lines and the shelf-life date - with "Cut another" or "Sell another", instead of a toast while the panel silently updates.
+- **Deal visible before commitment:** one block before the cut and the sale shows the stand fraction, expected stems, grade band, crew hours and energy, cooler space before -> after, and the buyer's price band labelled as an estimate.
 
 ## Progression and unlocks
 
@@ -91,6 +96,8 @@ Your field is a living stand of blooms, not a one-shot harvest. You plant, tend,
 - The bloom timeline has a text summary; the grade distribution has a table toggle.
 - Reduced motion stops the bloom and count-up animations; final numbers appear.
 - 8th-grade copy; "bloom window", "grade", "vase life" and "standing" are explained on first use.
+- At 360 px the Stand card, Cut panel and florist ticket stack in one column with no horizontal overflow; cut, grade and sell controls keep 44 px targets and the grade bar keeps its text ("72% grade A").
+- Axe reports no serious or critical violations with the Cut or Sale dialog open, and each control's accessible name matches its visible label ("Cut the stand", not the engine tool name).
 
 ## Player mental model and learnability
 
@@ -106,6 +113,8 @@ Your field is a living stand of blooms, not a one-shot harvest. You plant, tend,
 - **Stems are read as bunches** - prevention: every number names its unit and the grading step shows the conversion ("1,240 stems -> 40 bunches"); recovery: the lot passport shows both.
 - **Shelf life is forgotten in the cooler** - prevention: days remaining are always on the bunch row and turn amber under two; recovery: a sell-now or cull action.
 - **A typed price is assumed to settle** - prevention: the price field is read-only with "set by the market"; recovery: the ticket shows the settled price and the grade behind it.
+- **A florist option disabled with no visible reason** - prevention: the buyer stays in the list with its reason in text ("standing too low", "no order window", "accepts grade A only"); recovery: the reason links to the standing line or the next window.
+- **An ungraded lot read as zero grade** - prevention: an ungraded lot shows "not graded yet" with no price band, never "0% A"; recovery: the grade action sits on the same row.
 
 ## Emotional experience and pacing
 
@@ -139,6 +148,11 @@ Your field is a living stand of blooms, not a one-shot harvest. You plant, tend,
 - [ ] Graded bunches show days of shelf life remaining, and spoilage happens once with a notice.
 - [ ] A sale ticket shows grade, quantity, buyer standing and the engine-settled price; a typed price never settles.
 - [ ] Each stage (orientation, establishment, bloom, first cut, repeat cuts, grading, sale) has a player-facing surface with an enabling action.
+- [ ] No raw tool name, JSON or lot id appears on the Stand card, Cut panel or florist ticket; stands, lots and buyers are picked from named lists.
+- [ ] The cut and sale dialogs show the deal before commitment (expected stems, grade band, cost, cooler space, price band labelled as an estimate) and end in a receipt with "Do another".
+- [ ] A disabled buyer or cooler slot carries its reason in visible text, and a missing grade is labelled, not shown as zero.
+- [ ] The Cut and Sale dialogs are keyboard-complete with Escape and focus return, axe-clean (no serious/critical), and free of horizontal overflow at 360 px.
+- [ ] A test names the repeat-cut behaviour: a second cut keeps the stand open, increments the cut number and mints a new lot.
 
 ## Core dependencies (out of scope)
 

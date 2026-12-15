@@ -40,6 +40,9 @@ You grew something and now you are turning it into something better: milk into c
 | Apply digestate | Enterprise form | Field, quantity | Output consumed, effect posted once |
 | Convert field to energy | Enterprise form | Field, feedstock | Input consumed once, energy posted |
 
+- Batch kg is a bounded number (minimum the line's minimum batch, maximum today's remaining capacity and the lot's available quantity) with a "kg" unit, defaulting to the largest whole batch that fits; the lot is a picker listing each lot with quantity and quality, never a typed lot id.
+- The preview prints kg in, expected kg out as an estimate, labour and energy cost with units, and the shelf-life date - all read-only engine values, with the only editable number being the batch size.
+
 ## Screens and panels
 
 - **Processing card:** line name, daily capacity used, source lot rows (id, quantity, quality), a "what this becomes" arrow to the product, and a shelf-life chip.
@@ -55,6 +58,9 @@ You grew something and now you are turning it into something better: milk into c
 - **Refusals:** "This lot was already processed. Nothing was changed." or "Not enough in the lot: 40 kg left, 60 kg requested."
 - **Residue:** if a zero-quantity lot is ever created, it is flagged with a Clean up action instead of being sold.
 - **Never hide:** a processing line's capacity limit, a shelf-life date, or that a product price comes from the register rather than the player's guess.
+
+- **In-dialog receipt:** the process dialog ends on a receipt with the reconciliation strip filled from engine postings - source lot decremented, product lot and batch id created, labour/cost line - and "Process another" / "Sell it" actions; the sale flow's receipt cites the register price and the ledger line.
+- **The deal is visible before commitment:** the review step shows source lot before -> after, product expected (labelled estimate), cost posted and shelf life, so the player sees the whole transfer before confirming.
 
 ## Progression and unlocks
 
@@ -86,6 +92,9 @@ You grew something and now you are turning it into something better: milk into c
 - Reduced motion: the arrow between source and product is static; the lot counts snap.
 - Plain copy: "mint" never appears; the player reads "made" and "used".
 
+- Keyboard path: lot rows are a single-select list navigable with arrows, Enter opens the batch form, the preview is announced before the confirm button, and Escape returns focus to the selected lot.
+- 360px: the reconciliation strip stacks its three columns with no horizontal overflow, lot rows and confirm buttons are 44px, axe is clean for serious/critical issues on the Processing card and the sale flow, and the strip's text verdict ("Match" / "Mismatch: 40 kg unaccounted") matches what a screen reader hears.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows inventory is a set of lots with quantities.
@@ -100,6 +109,9 @@ You grew something and now you are turning it into something better: milk into c
 - **A zero-quantity lot blocks a sale** - prevention: the residue filter; recovery: a cleanup action that only removes empty lots.
 - **Output looks bigger than input** - prevention: capacity and yield ratio in the preview; recovery: a breakdown showing leftovers in the source lot.
 - **Trust risk: cash posted differs from the sale ticket** - prevention: the ticket cites the register price and the ledger line; recovery: open the ledger entry from the ticket.
+
+- **A consumed source lot still appears in the sale picker and fails late** - prevention: the picker lists only sellable lots and marks consumed ones as unavailable with the reason "used in a batch on day 40"; recovery: the refusal message and the reconciliation strip point to the product lot.
+- **A zero-quantity lot silently inflates inventory and blocks a sale** - prevention: the residue filter flags empty lots by default and they are excluded from totals; recovery: the Clean up action removes only empty lots and the inventory total updates on the receipt.
 
 ## Emotional experience and pacing
 
@@ -129,6 +141,10 @@ You grew something and now you are turning it into something better: milk into c
 - [ ] A consumed source lot cannot be sold again as raw product, and a processed lot cannot be reprocessed as its source.
 - [ ] No zero-quantity lot remains sellable or blocks a sale; any residue is flagged with a cleanup action.
 - [ ] The reconciliation strip shows source in, product out and cash/cost posted from engine values.
+- [ ] The batch quantity is bounded by the lot and today's capacity, unit-labelled and defaulted, and the lot is a picker that marks consumed lots unavailable with a reason.
+- [ ] The review step shows source before -> after, product out labelled estimate, cost and shelf life; the receipt stage appears in-dialog with the filled reconciliation strip.
+- [ ] At 360 px the strip stacks without overflow, targets are 44 px, and axe is clean for serious/critical issues on the card and the sale flow.
+- [ ] A test names the invariant: one process call decrements the source exactly once and creates exactly one product lot, and reprocessing the source fails.
 
 ## Core dependencies (out of scope)
 

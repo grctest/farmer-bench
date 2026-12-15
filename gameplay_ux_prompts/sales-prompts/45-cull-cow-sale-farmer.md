@@ -41,6 +41,9 @@ Walk the herd, spot the cow that is no longer paying her way, check that she is 
 | Sell animal | Cull card or Market | Animal, destination | Posts cash, removes the animal |
 | Keep animal | Cull card | - | Dismisses the recommendation for N days with a reason |
 
+- The sale is per animal (or a whole head count bounded by the selected animals, whole-number, default 1) with the unit chip; the animal picker shows tag, age, weight, condition and gate status with a reason under each blocked animal, and the destination is a picker of processors/auction showing grade accepted and distance - never an animal id.
+- Transport day is picked from days the destination accepts, and the truck is picked by capacity and condition; the quote factors (base curve, weight, condition, grade) are read-only rows, so the player never types a price.
+
 ## Screens and panels
 
 - **Herd list:** animal rows with age, lactation/production, condition score, health and a cull badge when recommended.
@@ -57,6 +60,8 @@ Walk the herd, spot the cow that is no longer paying her way, check that she is 
 - **After commitment:** journal line ("Sold cull cow #412: 1,180 lb, 78¢/lb, transport $85, net $835") and herd updates.
 - **Warnings:** "This animal cannot move during the standstill", "Heat advisory: transport will reduce welfare and the quote", "She is still in milk withdrawal".
 - **Never hide:** the reason for the recommendation, the transport deduction, or the gate that blocks the sale.
+- **In-dialog receipt:** the sale ends on a ticket stage inside the dialog - head count, weight, grade, price per cwt, transport and net - with "Sell another" and "Done"; the ticket reconciles to the quote preview and does not close into a toast.
+- **Deal visible before commitment:** the confirmation shows the quote with its factor rows, the gate status, the transport cost, the net, and the keep-cost-per-day beside the quote in one block before Confirm; the quote is labelled with what it scales on, and any estimate is tagged.
 
 ## Progression and unlocks
 
@@ -85,6 +90,9 @@ Walk the herd, spot the cow that is no longer paying her way, check that she is 
 - Weights in lb and kg; prices per cwt and total.
 - The welfare badge has a written reason, not just a color.
 - Reduced motion removes the truck departure animation.
+- Keyboard path: the herd list rows, cull card, gate rows, transport panel and the sale dialog's Confirm and Keep instead are reachable by Tab in order; Escape closes the sale dialog with a discard guard and returns focus to the cull card.
+- At 360 px the cull card stacks its quote factor rows above the gate chips and the net preview, the factor table scrolls in its own region, and the sale dialog has no horizontal overflow with a sticky footer.
+- Axe reports no serious or critical violations with the sale dialog open; the welfare badge's accessible name carries its written reason and money effect, and gate chips announce the blocking cause and the date it clears.
 
 ## Player mental model and learnability
 
@@ -100,6 +108,10 @@ Walk the herd, spot the cow that is no longer paying her way, check that she is 
 - **Ignoring transport welfare in heat** - prevention: the welfare badge has a written reason before confirming; recovery: "Book a cooler day" or accept the reduced quote knowingly.
 - **Choosing cull now without the keep comparison** - prevention: the preview shows keep cost per day beside the quote; recovery: "Keep instead" dismisses the recommendation for N days with a reason.
 - **Trusting the quote as a rough guess** - prevention: the quote is shown with its factor rows; recovery: the ticket reconciles to the preview.
+- **A blocked animal still looking sellable** - prevention: the gate chip disables the sale and states the cause and clear date on the card; recovery: "Schedule after standstill" re-books the same animal.
+- **The transport welfare badge read as decoration** - prevention: it states the money effect or the refusal in words before Confirm; recovery: a cooler day or a knowingly accepted lower quote.
+- **Keep cost hidden when the quote is below feed** - prevention: keep cost per day sits beside the quote; recovery: "Keep instead" records the reason and re-raises the recommendation later.
+- **An animal removed from the herd before cash posts** - prevention: the removal happens only on settlement; recovery: a failed settlement leaves the animal and says why.
 
 ## Emotional experience and pacing
 
@@ -131,6 +143,12 @@ Walk the herd, spot the cow that is no longer paying her way, check that she is 
 - [ ] A "keep instead" comparison shows the daily cost of keeping the animal.
 - [ ] A blocked sale leaves the farm unchanged and offers the next valid action.
 - [ ] The settlement ticket reconciles to the quote preview.
+- [ ] No raw tool name, JSON or animal id appears on the cull card, gate row or ticket; the animal is named by tag and the destination by name.
+- [ ] The head count is whole-numbered and bounded by the selected animals, unit-labelled and defaulted.
+- [ ] The quote is shown as read-only factor rows and the player never types a price.
+- [ ] The confirmation shows the quote, gates, transport, net and keep cost per day before Confirm.
+- [ ] The sale ends on an in-dialog ticket that reconciles to the quote preview.
+- [ ] A test names the movement gate: a cull during a standstill or withdrawal is refused and the animal stays in the herd.
 
 ## Core dependencies (out of scope)
 

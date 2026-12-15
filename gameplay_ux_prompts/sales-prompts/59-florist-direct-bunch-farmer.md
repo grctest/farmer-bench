@@ -40,6 +40,10 @@ Become the florist's favourite grower: cut fresh stems, bunch them neatly, deliv
 | Book a delivery slot | Florist card > "Book slot" | Day, slot | Reserves a morning or afternoon delivery window |
 | Compare buyers | Market board > "Compare" | Lot | Side-by-side quotes from the florist and other outlets |
 
+- **Lot picker:** the bunch lot is chosen from the Bunch Lot list by crop, grade badge and stems left, never by a lot id; a cull lot stays listed and disabled with "grade not accepted" beneath it.
+- **Quantity field:** a whole-bunch field bounded by the smaller of the lot and the remaining daily capacity, with a "max" shortcut that fills to that bound and the net updating live.
+- **Delivery slot picker:** a select over the open morning/afternoon slots with the date on each option, defaulted to the next slot; the price is read-only with the note "The florist's price comes from the market".
+
 ## Screens and panels
 
 - **Florist buyer card:** shop name and portrait, standing stars with a band label, headline premium, today's capacity bar (sold / limit), accepted grade chips (A, B, C), labour rate per bunch, and the next delivery slot.
@@ -55,6 +59,8 @@ Become the florist's favourite grower: cut fresh stems, bunch them neatly, deliv
 - **After commitment:** journal line ("Sold 120 A-grade bunches to Bloom & Co: 18% premium at standing 72, labour $36.00, net $214.80"), a receipt in the inbox, and the standing delta with its reason.
 - **Warnings:** "Only A, B and C grades are accepted - this lot is cull", "The florist has 40 bunches of capacity left today", "Deliveries have been late twice - standing is falling".
 - **Never hide:** that a price typed in by the player is ignored, that labour is deducted, and why a delivery was marked late or missed.
+- **In-dialog receipt:** the sale ends in place - the seal, base, grade, standing premium, labour and net as money lines, the standing delta and the capacity after - with "Sell another lot".
+- **Deal visible before commitment:** the full breakdown (base, grade adjustment, standing premium, labour, net), the capacity remaining and the grade-warning are together above Confirm, so the florist's deal is legible before it is accepted.
 
 ## Progression and unlocks
 
@@ -84,6 +90,8 @@ Become the florist's favourite grower: cut fresh stems, bunch them neatly, deliv
 - Capacity is given as both a bar and a number ("1,240 / 2,400 bunches").
 - The standing chart has a text summary and a table option.
 - Reduced motion stops the flower-bunch animation; amounts use tabular figures and clear currency formatting.
+- Keyboard: the Florist card, sale dialog fields, slot picker and Confirm are reachable in order; Escape closes the sale dialog with a discard guard once a quantity is typed and returns focus to the lot row.
+- At 360 px the breakdown and standing tab stack in one column with no horizontal overflow; the capacity bar keeps its "1,240 / 2,400 bunches" label and the stepper and Confirm keep 44 px targets.
 
 ## Player mental model and learnability
 
@@ -99,6 +107,9 @@ Become the florist's favourite grower: cut fresh stems, bunch them neatly, deliv
 - **Blowing past the daily bunch capacity** - prevention: the quantity field is capped at the smaller of the lot and remaining capacity; recovery: "See other buyers" for the overflow.
 - **Typing a price and expecting it to stick** - prevention: the price field is read-only with a note "The florist's price comes from the market"; recovery: the receipt shows the engine quote that settled.
 - **Losing standing without knowing why** - prevention: the standing tab lists on-time, late and missed deliveries; recovery: the delta line links to the delivery history.
+- **A disabled lot with no visible reason** - prevention: a cull lot says "grade not accepted - A, B or C only" in text under its row; recovery: the row offers "Route to compost" or another buyer.
+- **The capacity bar read as infinite** - prevention: the quantity field is capped and the bar shows "1,240 / 2,400 bunches" with the reset day; recovery: "See other buyers" for the overflow.
+- **The premium read as guaranteed** - prevention: the standing premium is labelled with the current score and band; recovery: the receipt shows the premium actually applied and the standing delta that caused it.
 
 ## Emotional experience and pacing
 
@@ -130,6 +141,11 @@ Become the florist's favourite grower: cut fresh stems, bunch them neatly, deliv
 - [ ] A price typed in by the player has no effect, and the UI says so.
 - [ ] The result is visible in the journal/inbox and can be inspected from the buyer card.
 - [ ] A failed delivery leaves cash, inventory and standing unchanged and explains why.
+- [ ] No lot id, buyer id or tool name appears on the buyer card or sale dialog; lots are picked from a named list.
+- [ ] The quantity is bounded by lot and capacity, unit-labelled in bunches, and the price is read-only with the note that it comes from the market.
+- [ ] The full breakdown and remaining capacity are visible before Confirm, and an off-grade lot shows its reason.
+- [ ] The sale ends in an in-dialog receipt that reconciles to the capacity bar and standing tab, with "Sell another lot".
+- [ ] The sale flow is keyboard-complete, axe-clean and free of horizontal overflow at 360 px.
 
 ## Core dependencies (out of scope)
 

@@ -41,6 +41,9 @@ There is a road over the water, and under it a culvert you cannot see. When it s
 | Schedule inspection | Asset card | Day, crew | Queues the inspection |
 | Assign crew | Work order | Worker, machine | Binds capacity |
 
+- Money clamps at cash on hand; inspection days are bounded with the due day as default; the storm window is a game-day countdown, not a timestamp.
+- Asset, crew and machine fields are pickers from the farm's own crossings, workers and machines; an unavailable entry keeps its reason instead of disappearing.
+
 ## Screens and panels
 
 - **Culvert card:** id, condition ring, `Due day`, `Overdue`, status, `Serves: Lane north, Field 3`, last inspected, and a flood-exposure chip.
@@ -60,6 +63,8 @@ There is a road over the water, and under it a culvert you cannot see. When it s
 - **On repair:** cost once, condition restored, lane chip clears, field drainage improves.
 - **Warnings:** `Storm coming`, `Overdue`, `Lane blocked`, `Condition low`.
 - **No silent writes:** NAV changes appear in the journal with the reason.
+- **In-dialog receipt:** inspection and repair keep condition before → after, new due day, cost and the service restored on screen; storm protection returns `Protected - damage reduced` with the covered ids.
+- **Deal visible before commitment:** the storm card shows the protection price, exposed assets and damage cap before the event; the repair sheet shows machine, crew, days and cost before confirm.
 
 ## Progression and unlocks
 
@@ -92,6 +97,8 @@ There is a road over the water, and under it a culvert you cannot see. When it s
 - Keyboard path and focus return.
 - Amounts use separators and units; `culvert` is explained in one sentence.
 - Reduced motion keeps the card update readable.
+- At 360 px the culvert card and the storm warning stack with no horizontal scroll; `Protect`, `Inspect` and `Repair` keep 44 px targets.
+- Axe is clean (no serious/critical) on the culvert card and the storm warning; the protection button names its price (`Protect assets - $X`).
 
 ## Player mental model and learnability
 
@@ -107,6 +114,8 @@ There is a road over the water, and under it a culvert you cannot see. When it s
 - **Ignoring the flood warning** - prevention: the storm card lists exposed assets, the protection price and the damage cap before the event; recovery: unprotected damage is applied up to the cap and explained.
 - **Blocked lane with no route** - prevention: the failure banner names the lane and field; recovery: `Repair` or `Use another route` if one exists.
 - **Duplicate storm damage** - prevention: the damage receipt is read-only once applied; recovery: the journal shows the single NAV change.
+- **A disabled `Protect` with no visible reason** - prevention: when cash is short the button says `Not enough cash ($X short)` instead of going silent; recovery: the card offers `Sell grain` or protecting only the highest-exposure asset.
+- **A missing flood cap read as unlimited** - prevention: an absent cap shows `Not published` and the receipt never invents one; recovery: the journal shows the single NAV change with its source line.
 
 ## Emotional experience and pacing
 
@@ -139,6 +148,11 @@ There is a road over the water, and under it a culvert you cannot see. When it s
 - [ ] Damage is capped and explained, and NAV moves once.
 - [ ] Repair reopens the lane and restores service.
 - [ ] A failed asset never silently blocks work.
+- [ ] The storm card lists exposed assets, the protection price and the damage cap before the event.
+- [ ] Inspection and repair show cost, days and condition after before confirm.
+- [ ] A missing cap, price or condition reads `Not published`, never zero or unlimited.
+- [ ] Protected and unprotected damage both produce one receipt with the cap applied.
+- [ ] A test names the behaviour: protection recorded before a storm reduces the damage and the NAV moves once.
 
 ## Core dependencies (out of scope)
 

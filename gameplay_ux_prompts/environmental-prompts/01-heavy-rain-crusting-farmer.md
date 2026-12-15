@@ -41,6 +41,8 @@ You planted into a dry week and then the sky opened. The soil baked into a crust
 | Harvest | Crop desk > Harvest | Field, machine, operator | Shows final population feeding yield and reconciles the crust loss |
 | Review the season | Season recap | - | Compares avoid, keep and replant outcomes |
 
+- **Replant dialog controls:** the field is a named label, never a typed id; seed rate is a bounded number - seeds/ac with min, max, step - defaulted to the field's original planting rate; the planting window is a date picker bounded to the crop's remaining season and defaulted to the next dry, trafficable day; machine and operator are pickers grouped Available / Busy / Off shift, with a busy option disabled and its reason in text.
+
 ## Screens and panels
 
 - **Field card rain block:** 7-day rain band, last significant rain, soil temperature, trafficability with its reason.
@@ -56,6 +58,8 @@ You planted into a dry week and then the sky opened. The soil baked into a crust
 - **After commitment:** the rain event with emergence loss, the updated stand, and the journal line naming rain, field and loss.
 - **Warnings:** heavy rain forecast in the next 2 days, soil below the temperature gate, trafficability blocked, replant trigger near.
 - **Never hide:** the emergence loss number, the replant cost, or the fact that waiting has a cost too (window, frost).
+
+- **In-dialog receipt:** the replant confirmation ends on a receipt - seed spent, labour and fuel lines, cash after, the new window and the expected stand - with "Do another field" and "Done"; keeping the stand gets a short receipt too, naming the cost it avoided and the loss carried to harvest.
 
 ## Progression and unlocks
 
@@ -83,6 +87,9 @@ You planted into a dry week and then the sky opened. The soil baked into a crust
 - Reduced motion: the emergence loss number snaps to its value.
 - Plain copy for crust, emergence and population.
 
+- At 360 px the replant dialog stacks each cost line under its label and the crust card's severity band wraps, with no horizontal overflow; Confirm and Cancel stay 44 px targets in the footer.
+- Axe clean with the crust card and the replant dialog open; the severity band's accessible name is the word ("severe"), and the population meter is announced as "emerged 18,400 of 26,000 plants", matching the visible figures.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** seeds need soil contact and warmth to emerge; heavy rain can cap the soil.
@@ -97,6 +104,9 @@ You planted into a dry week and then the sky opened. The soil baked into a crust
 - **The replant trigger is taken as an order** - prevention: the card presents the comparison (cost versus expected gain), never "you must replant"; recovery: keep the stand and see the result.
 - **Replant cost is underestimated** - prevention: seed, fuel and labour lines in the dialog; recovery: the receipt reconciles.
 - **Rain band read as certain** - prevention: the forecast shows a band and an estimate label; recovery: the 7-day table.
+
+- **A disabled Replant with no visible reason** - prevention: when the field is too wet or the window has closed, the button stays in place with the reason and the next dry day written beside it; recovery: the dialog offers "plan the replant for the next window" instead of a dead end.
+- **A missing emergence assessment read as zero stand** - prevention: the card says "assessment pending - no count yet" in words, never a 0; recovery: it names the next assessment day.
 
 ## Emotional experience and pacing
 
@@ -127,6 +137,12 @@ You planted into a dry week and then the sky opened. The soil baked into a crust
 - [ ] The replant trigger is visible with its reason when it fires.
 - [ ] Replanting previews second seed, labour and the new window.
 - [ ] The crust loss is reconciled in the harvest summary, not silently dropped.
+
+- [ ] No raw tool name, JSON or field id appears on the crust card or the replant dialog; the field is named, not numbered.
+- [ ] The replant seed rate is bounded (seeds/ac, min-max-step) and defaulted from the original planting; every cost line carries its unit.
+- [ ] The replant dialog shows seed, labour, fuel, window and expected stand before Confirm, and ends in a receipt.
+- [ ] A disabled Replant states its reason in text; Escape closes the dialog and focus returns to the crust card.
+- [ ] A test names the behaviour: a heavy-rain day lowers the emerged stand, and the harvest summary still reconciles the crust loss.
 
 ## Core dependencies (out of scope)
 

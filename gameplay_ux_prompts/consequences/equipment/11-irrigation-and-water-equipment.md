@@ -46,6 +46,9 @@ You are the one who watches the sky and the soil: the pivot running in a dry Jul
 | Heat trough / break ice | Trough card | Trough | Posts cost; restores stock water |
 | Acquire / renew right | Water rights | Parcel, right | Posts cost; clears the expired code |
 
+- **Control specificity:** the field, pivot and water right are pickers (the field shows soil moisture against target, the pivot its uniformity and readiness, the right its status and covered parcels), and rate and depth are bounded numbers, not free text.
+- **Bounds, units and defaults:** rate is bounded by the well capacity in L/h, depth is bounded in mm with a default from the field's deficit, and acres default to the full field; a run is previewed with litres and energy cost updating as the depth changes.
+
 ## Screens and panels
 
 - **Pivot tile:** condition, hours, fuel, service ring, uniformity factor, winterisation status.
@@ -63,6 +66,8 @@ You are the one who watches the sky and the soil: the pivot running in a dry Jul
 - **After commitment:** settled field water and soil moisture, energy and water lines, journal.
 - **Warnings:** drought window, well capacity near limit, no or expired right, pivot uniformity low, freeze imminent, burst active, trough frozen, pump down.
 - **Never hide:** that a burst blocks the field, that a right has expired, or that over-watering is as damaging as under-watering.
+- **Deal before commitment:** the run dialog shows mm applied, litres, energy cost, expected yield benefit, well and right margin, the round cost and cash before → after in one block before Confirm; an unknown figure says "not published", never 0.
+- **In-dialog receipt:** the run, winterise, burst-repair and right-renewal dialogs keep a receipt - settled mm, litres, energy lines, the fields unblocked or the new right status - with "Do another" until dismissed.
 
 ## Progression and unlocks
 
@@ -93,6 +98,8 @@ You are the one who watches the sky and the soil: the pivot running in a dry Jul
 - mm, L, kWh, $/ML, °C and acres with tabular figures and unit toggles.
 - Reduced motion: the pivot does not animate; soil moisture gauges settle instantly.
 - Deficit, wilt point, uniformity, water right and winterisation have plain-language tooltips.
+- The irrigation plan and burst card fit 360 px with no horizontal overflow; the rate and depth steppers and Confirm are 44 px targets; axe reports no serious or critical violations in the run dialog.
+- Drought, burst, right and freeze states are words in the accessible name ("right expired", "burst - 2 fields blocked"), not only a coloured icon.
 
 ## Player mental model and learnability
 
@@ -108,6 +115,8 @@ You are the one who watches the sky and the soil: the pivot running in a dry Jul
 - **A burst is repaired but the fields stay believed blocked** - prevention: the repair receipt lists the fields it unblocks; recovery: the field card refreshes from the repaired pipe state.
 - **Over-watering is done to be safe** - prevention: the plan shows the target band with the excess cost and the saturation risk, not just the deficit; recovery: the field card shows waterlogged soil and its crop effect.
 - **Winterisation is postponed past the deadline** - prevention: the countdown appears on day one of autumn with the burst risk and repair cost; recovery: the burst card gives the window and the fields affected.
+- **The run button is disabled by the right gate with no visible cause** - prevention: the reason sits beside the button in text ("right expired - renew to run") with the renewal action inline; recovery: after renewal the field and pivot stay selected.
+- **The soil-moisture gauge has no reading and is read as saturated or dry** - prevention: an absent probe value shows "not published - no reading" with the target band still drawn; recovery: an inspection fills it in and the plan refuses to guess.
 
 ## Emotional experience and pacing
 
@@ -139,6 +148,10 @@ You are the one who watches the sky and the soil: the pivot running in a dry Jul
 - [ ] A burst blocks the affected fields and its repair window and cost are shown.
 - [ ] Pump failure visibly cascades to crop, livestock and dairy water.
 - [ ] Water, energy, repair and crop sale entries reconcile once in the ledger.
+- [ ] No raw right id, tool name or JSON appears on a player surface; the water right is named by volume and status in words.
+- [ ] Rate, depth and acres are bounded by well capacity, unit-labelled and defaulted from the field's deficit; an unpublished value reads "not published", not 0.
+- [ ] The run dialog shows the deal (mm, litres, energy cost, right margin, cash before → after) before Confirm and ends in a receipt with "Do another".
+- [ ] The run dialog is 360 px overflow-free and axe serious/critical clean, and the right, burst and freeze states read without colour.
 
 ## Core dependencies (out of scope)
 

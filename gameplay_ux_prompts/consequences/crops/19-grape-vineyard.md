@@ -45,6 +45,10 @@ A vineyard is a trellis you live with. You pick a training system - pergola for 
 | Repair structure | Structure panel > Repair | - | Restores condition at a cost |
 | Remove block | Block card > Remove | Confirmation | Releases the structure at resale basis |
 
+- **Control specificity:** Establish is a two-step choice - training system as named cards (pergola, spur-pruned) with side-by-side yield and cost, then a bounded acre field defaulted from the field; Prune and Thin take a day clamped to 345-60 / 110-170 as a single wrap-aware control.
+- **Picker over id:** Harvest shows the crew by name and hours; Sell shows the buyer by name with the refusal reason inline; no `PERENNIAL-<fieldId>` or lot id is ever the visible label.
+- **Bounds, units and defaults:** Load in % against 70%, chill hours toward 700, per-acre cost and owner hours in their units; the training factors are labelled engine values and never editable.
+
 ## Screens and panels
 
 - **Vineyard card:** training system badge, "juvenile - first crop in N years", load against 70%, chill hours toward 700, structure condition.
@@ -61,6 +65,8 @@ A vineyard is a trellis you live with. You pick a training system - pergola for 
 - **After commitment:** the stamp, the record, the structure value and the journal line.
 - **Warnings:** late prune, thin closing, load over 70%, frost, `NOT_BEARING`, lien, likely refusal.
 - **Never hide:** the training trade-off, the juvenile years, the ×0.85 penalty, a mild biennial dip, or a refused lot.
+- **Receipt in the dialog:** after establish, prune, thin or harvest, the dialog keeps the posted stamp, the structure value change and the journal line, with a way to do another.
+- **The deal before commitment:** owner hours left, per-acre cost, both training factors and the expected load change sit on the confirm step; the training comparison is shown before the cost is confirmed, and the estimated grade is marked as an estimate until the lot exists.
 
 ## Progression and unlocks
 
@@ -91,6 +97,8 @@ A vineyard is a trellis you live with. You pick a training system - pergola for 
 - Load, chill hours, pounds and dollars are tabular with units.
 - Overdue and juvenile states are icon plus words.
 - Reduced motion for the structure-value trace; no flashing on frost.
+- Keyboard: the season dial is one focusable control with left/right day stepping across the wrap, Escape closes each dialog and focus returns to the vineyard card.
+- At 360 px the training comparison stacks as two full-width cards with no horizontal overflow, the dial stays readable as a text range, and axe reports no serious or critical violations in the establish dialog.
 
 ## Player mental model and learnability
 
@@ -106,6 +114,9 @@ A vineyard is a trellis you live with. You pick a training system - pergola for 
 - **The wrapping prune window is missed** - prevention: the dial shows both ends and the next open day; recovery: a late prune with the penalty named.
 - **Crop load is mistaken for a score** - prevention: "target 70%" with the overload direction spelled out; recovery: thinning eases the bar with the grade effect shown.
 - **Structure resale is mistaken for cash** - prevention: it is labeled NAV; recovery: the removal ticket shows the resale basis.
+- **A training factor is shown but never consumed** - prevention: the lot card repeats the applied factor beside the grade, so a promised factor that did not apply is visible; recovery: the profile tool repeats the engine value.
+- **The prune is disabled with no reason** - prevention: the button states "out of window - opens day 345" or "needs 2 owner hours" in text; recovery: the message offers the late-prune penalty path.
+- **A missing yield slot reads as a failed crop** - prevention: an empty slot says "no crop yet" for a juvenile year; recovery: the card names the first bearing year.
 
 ## Emotional experience and pacing
 
@@ -137,6 +148,11 @@ A vineyard is a trellis you live with. You pick a training system - pergola for 
 - [ ] The wrap-around prune window is reachable and readable.
 - [ ] A refused or liened lot cannot be sold, and disposal posts once.
 - [ ] Care stamps, yield slots and structure value survive the year boundary.
+- [ ] No raw tool name, JSON or id appears on a player surface; `get_perennial_profiles` and block ids stay in a title.
+- [ ] Establish shows both training systems as named options with yield and cost before commitment; acres are bounded and defaulted.
+- [ ] Prune and Thin are bounded to their wrap-aware windows and show the expected load effect beside the choice.
+- [ ] Each care action ends in an in-dialog receipt with the posted stamp and value change; a disabled action states its reason in text.
+- [ ] At 360 px there is no horizontal overflow and axe is clean of serious or critical violations with the establish dialog open.
 
 ## Core dependencies (out of scope)
 

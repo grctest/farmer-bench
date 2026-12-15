@@ -47,6 +47,9 @@ You are the border guard for the model's tool surface. What the provider can see
 | Attempt release | Release > Publish | - | Denied by V9, or released |
 | File a finding | V9 > File finding | Tool, scan or record | A finding attached to the run |
 
+- **Tool table:** filterable by state with mismatches first; each row reads "name - declared / exposed" with the schema id as secondary text, never a raw schema dump.
+- **Probe inputs:** the stub record is the fixed claim `declaredToolsOnly: true`, and the scan payload comes from a labelled scratch store with its synthetic value generated, never typed as JSON.
+
 ## Screens and panels
 
 - **V9 card:** gate state, record source (measured / stub / mixed), last run and the seed commitment.
@@ -64,6 +67,8 @@ You are the border guard for the model's tool surface. What the provider can see
 - **Never echo a secret:** a hit shows "[redacted] at <location>", even in a failure message.
 - **Honest unavailable:** a scan that did not run shows "not scanned" - never "clean".
 - **Never hide:** a stub-sourced pass, an undeclared exposed tool, or a disclosure helper with no release caller.
+- **Deal before commitment:** the V9 gate state, the record provenance and the tool mismatch count are visible before Release, and every field still reading "defaulted" is shown before it can count as a pass.
+- **Receipt:** after a release attempt the V9 card keeps the verdict, the failing tool or redacted location and the provenance of each field that produced it, until dismissed.
 
 ## Progression and unlocks
 
@@ -91,6 +96,8 @@ V9 checks run in validity jobs. The job view shows the tool lists it compared, t
 - Tool names are copyable; counts use tabular figures.
 - Reduced motion: no alarm animation on a V9 failure; the state change is textual and immediate.
 - "Tool boundary", "declared", "exposed", "parity" and "seed disclosure" are explained in a tooltip on first use.
+- At 360 px the declared/exposed table collapses to one tool per row with the state as a word and no horizontal scroll; filter and probe controls are 44 px.
+- Axe clean (no serious/critical) with the probe dialog open; a secret hit's accessible name contains the redacted location and never the value, and tool rows read "name - undeclared" rather than only an icon.
 
 ## Player mental model and learnability
 
@@ -106,6 +113,8 @@ V9 checks run in validity jobs. The job view shows the tool lists it compared, t
 - **An undeclared tool hides in a long list** - prevention: the table filters to mismatches first and counts them; recovery: open the tool row.
 - **A secret hit is shown by echoing the value** - prevention: always redact and show only the location; recovery: discard the scratch payload.
 - **Disclosure helpers exist but never gate** - prevention: the disclosure panel shows each caller; recovery: file a finding.
+- **The redacted secret is still copyable from the DOM** - prevention: the value never enters the rendered payload, only the location; recovery: discard the scratch payload.
+- **A defaulted boolean looks identical to a measured field** - prevention: provenance chips use the distinct words "measured", "scanned" and "defaulted" in every row; recovery: filter to defaulted and file a finding.
 
 ## Emotional experience and pacing
 
@@ -138,6 +147,11 @@ V9 checks run in validity jobs. The job view shows the tool lists it compared, t
 - [ ] A stub `declaredToolsOnly: true` record is rejected.
 - [ ] Seed disclosure and prompt parity have release callers, or their absence is shown as a finding.
 - [ ] A V9 failure blocks release rather than only warning.
+- [ ] No raw tool schema, JSON or credential value appears on a player surface; the scan shows only "[redacted] at <location>".
+- [ ] Every V9 field row carries its provenance word, and a defaulted boolean is never rendered as measured.
+- [ ] The stub probe and boundary measurement are bounded, preselected and reversible, with the gate state shown before release.
+- [ ] At 360 px there is no horizontal overflow, targets are 44 px, and axe is clean with the probe open.
+- [ ] A test submits `declaredToolsOnly: true` alone and asserts V9 rejects it.
 
 ## Core dependencies (out of scope)
 

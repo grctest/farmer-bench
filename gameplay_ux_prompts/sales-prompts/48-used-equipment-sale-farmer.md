@@ -41,6 +41,9 @@ Buy a tired tractor, fix it up, and sell it for more than you have in it - or le
 | Confirm sale | Sale dialog | - | Machine removed, cash posted, gain/loss journaled |
 | Compare channels | Sale dialog | Direct / auction | Side-by-side net estimates |
 
+- The sale channel is a radio group showing each channel's net estimate, and the machine is chosen from the shed list by name, year, hours and condition - never a machine id.
+- If the machine is bound to a work order, the resolution is a picker of "finish the job" or "reassign to" another eligible machine, with the days left shown; the quote, fees, book value and gain/loss are read-only rows, so the player never types a price.
+
 ## Screens and panels
 
 - **Machine card:** silhouette, name, year, hours, condition bar with label ("72% - good"), book value, resale estimate and a status chip (idle, in use, in repair).
@@ -56,6 +59,8 @@ Buy a tired tractor, fix it up, and sell it for more than you have in it - or le
 - **After commitment:** cash delta, gain/loss journal line, net-worth change and a link to the shed.
 - **Warnings:** "This machine is in use", "Selling at this condition realizes a loss", "Repairing would raise resale by more than it costs" (or the reverse).
 - **Never hide:** the gain or loss, the binding to a job, or the condition scaling.
+- **In-dialog receipt:** the sale ends on a receipt stage inside the dialog - machine, channel, quote, fees, net cash, book value and the gain or loss with its sign - with "Sell another" and "Done"; the net-worth change is stated on the same receipt.
+- **Deal visible before commitment:** the sell sheet shows the condition-scaled quote, the channel fees, the net, the book value and the gain or loss in one block before Confirm; the repair preview beside it shows repair cost versus the resale increase, labelled estimate until the repair posts.
 
 ## Progression and unlocks
 
@@ -83,6 +88,9 @@ Buy a tired tractor, fix it up, and sell it for more than you have in it - or le
 - Gain and loss show a sign and a word, not only color.
 - Money is tabular; hours and acres carry units.
 - Reduced motion removes the shed-door animation.
+- Keyboard path: the shed list, machine tabs, Valuation tab, sell sheet and Confirm are reachable by Tab in order; Escape closes the sale dialog with a discard guard and returns focus to the machine card; the binding warning's three buttons are in a logical order.
+- At 360 px the sell sheet stacks quote, fees, net and gain/loss above a sticky footer, the machine tabs become a scrollable row with no page overflow, and every button is at least 44 px.
+- Axe reports no serious or critical violations with the sale dialog open; the condition bar's accessible name is the word plus percentage ("good, 72%"), and gain or loss is announced with its sign and word, not only color.
 
 ## Player mental model and learnability
 
@@ -98,6 +106,10 @@ Buy a tired tractor, fix it up, and sell it for more than you have in it - or le
 - **Expecting book value as cash** - prevention: the sell sheet shows book value, resale, fees and net together; recovery: the gain/loss receipt explains the difference.
 - **Repairing without checking the payoff** - prevention: the repair preview shows cost versus resale gain; recovery: the reverse case is warned too ("Selling at this condition realizes a loss").
 - **Leaving harvest without a working combine** - prevention: the dependency warning before sale; recovery: "Sell anyway" and "Keep" are both offered.
+- **The resale estimate read as the cash you get** - prevention: the sell sheet shows quote, fees and net together, with the estimate tag until settled; recovery: the receipt reconciles the quote to the net paid.
+- **A machine in a work order shown as sellable with no reason** - prevention: the "in use" badge and the binding warning name the work order and days left on the card; recovery: finish, reassign or sell with the penalty shown.
+- **Repair cost hidden behind the repair button** - prevention: the repair preview shows cost versus resale gain before confirming, and warns when it does not pay; recovery: the reverse case is stated in words.
+- **The gain/loss line read as cash** - prevention: it is labelled as an accounting line beside net cash; recovery: the net-worth screen shows the machinery bucket and cash separately.
 
 ## Emotional experience and pacing
 
@@ -128,6 +140,12 @@ Buy a tired tractor, fix it up, and sell it for more than you have in it - or le
 - [ ] Cash and net worth both reflect the sale, and the journal shows the gain/loss.
 - [ ] Repair previews show cost versus resale gain.
 - [ ] A failed sale leaves the shed unchanged and explains why.
+- [ ] No raw tool name, JSON or machine id appears on the shed, sell sheet or receipt; machines are named by name, year and hours.
+- [ ] The quote, fees, book value, net and gain or loss are read-only and shown together before Confirm.
+- [ ] The condition is a word plus percentage plus bar, and it visibly scales the resale quote.
+- [ ] A machine in use is blocked with a reason and a finish/reassign path, or an explicit penalty before selling anyway.
+- [ ] The sale ends on an in-dialog receipt that reconciles the quote to net cash and states the gain or loss and net-worth change.
+- [ ] A test names the binding rule: a machine on an active work order cannot be sold without finishing, reassigning or acknowledging the penalty.
 
 ## Core dependencies (out of scope)
 

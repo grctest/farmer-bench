@@ -46,7 +46,7 @@ import {
 } from '../runner/stance.ts';
 import {
   exportToolSchemas,
-  PLACEHOLDER_TOOL_NAMES,
+  INFORMATION_DOMAIN_TOOL_NAMES,
 } from '../tools/registry.ts';
 import type { TranscriptEntry } from './session.ts';
 import type { ProviderTool } from './types.ts';
@@ -328,9 +328,9 @@ function visibleToolNames(
   observation: Observation,
   maxNames = MAX_PROMPT_TOOL_NAMES,
 ): readonly string[] {
-  const available = availableTools(session).filter(
-    (name) => !PLACEHOLDER_TOOL_NAMES.has(name),
-  );
+  // `availableTools` is already filtered by the registry's admission
+  // authority (placeholder/agentSafe), so no second visibility filter here.
+  const available = availableTools(session);
   const availableSet = new Set(available);
   const actionable: string[] = [];
   const pushActionable = (name: string | undefined): void => {
@@ -355,7 +355,13 @@ function visibleToolNames(
   for (const herd of observation.readiness.herdCare) {
     if (herd.due.length > 0) pushActionable('manage_livestock');
   }
-  const priority = new Set<string>(EXPANSION_TOOL_NAMES);
+  // Information tools are discovery levers: losing them past the 200-name
+  // text slice makes the farm's own readouts unreachable for text-only
+  // callers even though native schemas still carry them.
+  const priority = new Set<string>([
+    ...EXPANSION_TOOL_NAMES,
+    ...INFORMATION_DOMAIN_TOOL_NAMES,
+  ]);
   for (const lever of visibleProfitOpportunities(session.run.state)) {
     priority.add(lever.tool);
   }
@@ -523,6 +529,11 @@ export function buildDayPrompt(
     ...(options.transcript === undefined
       ? {}
       : { transcript: options.transcript }),
+    // The prompt must see the same world as get_observation: the run seed
+    // drives weather/forecast/seed-derived alerts, and the asserted tick set
+    // is the real system list rather than a state-derived guess.
+    seed: session.run.seed,
+    systemNames: session.expectedSystems,
     navCents: navSnapshot(session.run).navCents,
     rounds: {
       used: roundsUsed,

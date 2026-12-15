@@ -4,109 +4,115 @@
 
 ## Verdict
 
-**Partially supported** - the deep-till settings (`deepDepthCm`, `shankSpacingCm`) and a real relief model exist in the engine, and deep compaction is published as a field value with a carryover alert, but the dashboard never shows the compaction profile, the layer depth, the fuel comparison or a "too shallow / too wet" verdict: the settings are raw JSON, the only visible compaction is the shallow chip, and the hardpan is a number without a picture.
+**Partially supported** - the engine has a real deep-rip seam (depth must reach below 25 cm, shank spacing changes relief, deep passes raise draft fuel), but the dashboard hides it: the deep arguments sit under "More options", there is no compaction profile, no moisture-window verdict and no shallow-pass fuel compare, so the expensive, high-stakes pass is the least explained one.
 
 ## What the prompt asks for
 
-- A "Break the hardpan" card when deep compaction is detected, and a Deep Tillage Planner.
-- A compaction profile: a vertical soil strip with layers, the hardpan highlighted, and a before/after outline.
-- A fuel compare: `This pass: 84 L. A shallow cultivator would use 22 L but would not reach the layer.`
-- Depth aligned to the layer, shank spacing matched to it, and a verdict for `too shallow` and `too wet`.
-- Cost honesty: the high fuel line sits next to the benefit, and cancelling costs nothing.
-- A rooting benefit that carries into the next crop season without promising yield.
-- Wear, service, breakdown, repair and lay-up on one asset page.
-- Every pass traceable to compaction and crop response.
-- Guided Farm teaches the first layer-preselected pass; Manual exposes the `till` deep arguments; the AI cockpit shows the model's depth/spacing choice, fuel and resulting profile.
+- Make deep compaction a visible, diagnosable problem with a satisfying deep fix.
+- Teach the high-draft trade-off: deeper relief costs much more fuel and time.
+- Make the moisture window central: deep work in wet soil is worse than not doing it.
+- Make depth and shank spacing consequential and explainable.
+- Keep wear, service, breakdown, repair and lay-up on the same asset page.
+- Trace every pass to compaction and crop response.
+- Guided Farm: a "Break the hardpan" card when deep compaction is detected, a Deep Tillage Planner, a fuel-cost warning and a root-zone benefit card next season.
+- Manual: the subsoiler in the roster, a `till` form with depth, shank spacing, tractor and operator, repair and lay-up forms, and the field compaction profile.
+- AI cockpit: a deep-tillage job view with compaction before/after, fuel, hours and the crop-uptake consequence.
+- Failure recovery: underpowered tractor, no-till refusal, wet/frozen refusal, missing operator, grounded subsoiler, an uneconomic-fuel warning that does not block, and a retry without double fuel or double relief.
+- Accessibility: arrow-key depth and spacing, fuel compare read before the primary action, a text alternative for the compaction strip, icon+text warnings, and announced litre values.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Hardpan detection card | no | no | no | Deep compaction is published (`observe-views.ts:2817-2828`) and a carryover alert exists (`observe-alerts.ts:2575-2612`), but the frontend never reads `deepCompaction`; suggestions only render the generic alert row (`suggestions.ts:291-305`) |
-| Deep Tillage Planner | no | partial | partial | `till` fixes the operation and exposes no deep inputs (`action-catalog.ts:54-63`); `deepDepthCm`/`shankSpacingCm` are accepted by the engine (`registry-work-orders.ts:794-855`) but sit in the expert JSON editor (`action-dialog.tsx:200-210`) |
-| Compaction profile with layers | no | no | no | `deepCompaction` and `rootingDepthCm` exist (`observe-views.ts:2818-2828`); no vertical strip component anywhere |
-| Fuel compare vs shallow tillage | no | partial | no | Generic preview ticket (`action-dialog.tsx:249-357`); no shallow comparison line |
-| Depth-vs-layer verdict | no | no | no | Engine computes `deepReach` from depth above 25 cm (`crop-operations.ts:1921-1924`); the UI never shows the layer depth or the reach |
-| Too-wet verdict and moisture warning | partial | partial | partial | Moisture and field-capacity warning in the Equipment dossier (`machine-dossier.ts:1160-1185`); trafficability chip (`crop-plan.ts:99-109`); no smearing warning in the dialog |
-| Shank-spacing selector | no | partial | partial | Accepted by the engine with bounds 15-120 cm (`foundation-seams.ts:162`; `registry-work-orders.ts:825-855`); no control |
-| Relief and fuel preview before commit | no | partial | partial | Generic preview; `deepRelief`, `deepCompaction`, `rootingDepthCm` are computed at settlement (`crop-operations.ts:1925-1940`) |
-| Rooting note into next season | partial | partial | partial | `rootingDepthCm` is persisted (`observe-views.ts:2826-2828`) but not rendered; crop desk has no next-season card |
-| Asset page (wear, service, repair, lay-up) | partial | partial | partial | `equipment-desk.tsx:758-1074`; `repair_machine` (`action-catalog.ts:520`); lay-up specialist form |
-| Deep-tillage log | no | partial | partial | Field history seasons only (`protocol.ts:1062-1080`); journal capped at 100 (`language.ts:78,141`) |
+| Subsoiler as a distinct machine with power, width and lead | partial | partial | no | Catalog row: 150 hp, 3 m, 5 km/h, $9,000 new, 7-day lead (`equipment.json:358-384`); dealer list and buy buttons (`shop-dialog.tsx:245-311,400-423`); power check inside the machine desk only (`machine-dossier.ts:1163-1222`) |
+| Deep-till settings (depth, shank spacing) on the form | partial | partial | no | Not in the action's `extraInputs` (`action-catalog.ts:165-175`); only reachable as schema fields under "More options" (`action-dialog.tsx:180-215`), though the engine validates them (`registry-work-orders.ts:792-860`) |
+| Relief math that rewards reaching the layer | partial | partial | no | `deepReach = (depth-25)/20`, spacing factor, `deepRelief`, compaction and rooting depth updates (`crop-operations.ts:1903-1948`); invisible in the UI |
+| Fuel uplift shown for a deep pass | partial | partial | no | Deep draft uplift capped at 15% (`machinery-system.ts:975-1005`); the preview shows the engine cost but no shallow-pass compare (`action-dialog.tsx:427-530`) |
+| Moisture window and wet-soil warning | partial | partial | no | Soil-water gauge with field capacity and wilting point, trafficability reason on the environment board (`field-desk.tsx:1204-1317`); moisture warning in `fieldConditions` (`machine-dossier.ts:1260-1285`) |
+| Compaction profile before/after | no | no | no | Only a compaction warning string in `fieldConditions` (`machine-dossier.ts:1300-1310`); no vertical profile or layer view |
+| No-till / policy refusal | no | partial | no | `TILLAGE_SYSTEM_CONFLICT` from the engine (`registry-work-orders.ts:531-545`); policy table (`tillage-policy.ts:74-110`); shown after the fact in the banner (`outcome-banner.tsx:487-511`) |
+| Calibration with consequence | partial | partial | no | Depth gauge is `cultivator_depth` with a stale-depth consequence (`machine-dossier.ts:442-443,795-873`; `equipment-desk.tsx:1662-1745`) |
+| Wear, service, repair, lay-up, auction | partial | partial | no | Dossier, repair quote, resume plan, service marker, auction impact (`equipment-desk.tsx:560-760,1755-1830`); condition warnings in the machine plan (`machine-plan.ts:76-112`) |
+| Deep-tillage log per field | no | no | no | Work orders listed generically (`work-orders-desk.tsx:240-360`); no log with depth, spacing, fuel and relief |
+| Retry guard (no double fuel or relief) | no | partial | no | Engine settles once; the plan tray shows the staged entry but no retry state (`plan-tray.tsx:22-127`) |
 
-Legend: yes = the mode exposes the task end to end; partial = an action exists but the information, preview or recovery is incomplete; no = absent from that mode.
+Legend: yes = the mode exposes the task end to end; partial = an action or readout exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- The diagnostic is invisible. `deepCompaction` and `rootingDepthCm` are published per field (`observe-views.ts:2818-2828`) and carried forward with a disclosure alert (`observe-alerts.ts:2575-2612`), yet the crop desk's only compaction chip reads the shallow `compaction` value with a 0.5 warning threshold (`crop-plan.ts:149-159`). A student cannot see that a hardpan exists or where it sits.
-- The deep settings are a JSON secret. The prompt's two central controls - depth to reach the layer and shank spacing - are only reachable through `Expert: extra arguments` (`action-dialog.tsx:200-210`) while the engine validates them against 5-60 cm and 15-120 cm (`foundation-seams.ts:162`; `registry-work-orders.ts:820-840`). The generic `till` action does not even say it is a deep pass.
-- No honesty verdicts. The engine computes `deepReach` from `(depth - 25) / 20` (`crop-operations.ts:1921-1924`), so a 20 cm pass earns zero relief, but nothing in the UI says `This depth stops above the hardpan - no relief`.
-- Fuel is the emotional core and it is hidden: the deep pass uses the tractor and the 5 kph subsoiler working speed (`equipment.json` subsoiler row), but the preview does not contrast it with a shallow pass, so the trade-off cannot land.
-- Wet-soil smearing is a real settlement input (`wetBase` in `crop-operations.ts:1941-1943`) but appears only as a generic moisture warning in another desk.
-- No profile, no before/after, no rooting note: the player cannot connect the expensive pass to a changed root zone in the next crop.
-- Calibration and wear are silent again: condition scales relief (`crop-operations.ts:1887-1893`) and the depth routine is the same `cultivator_depth` interval (`calibration.ts:84-98`).
-- The carryover alert arrives as a generic `Handle get_soil_report` suggestion, not as `Break the hardpan`.
+- The deep-rip controls are hidden. `deepDepthCm`, `shankSpacingCm` and their aliases are validated and priced (`registry-work-orders.ts:792-860`) but are not first-class inputs of the `till` action (`action-catalog.ts:165-175`), so a student would have to open "More options" and type raw argument names to use the subsoiler as intended.
+- No compaction diagnosis. The engine keeps `deepCompaction` and a rooting depth (`crop-operations.ts:1930-1948`) and `fieldConditions` can warn "Compaction recorded" (`machine-dossier.ts:1300-1310`), but the field desk shows water and microclimate only (`field-desk.tsx:1204-1317`) - there is no layer strip, hardpan depth or "roots restricted" line.
+- The too-shallow case is silent in the UI. At a depth that stops above the layer the engine simply gets small `deepReach` (`crop-operations.ts:1907-1916`); nothing says "no relief" before commit.
+- No fuel compare. The deep pass costs more draft fuel (`machinery-system.ts:975-1005`) and the preview shows the dry-run cost, but there is no "this pass 84 L vs 22 L shallow, but shallow would not reach the layer" line (`action-dialog.tsx:427-530`).
+- Moisture is shown as a soil-water gauge, not as a deep-work window. There is no "Wet soil smears - wait" verdict tied to the till action, and the trafficability reason only appears on the environment board (`field-desk.tsx:1204-1317`).
+- Shank spacing has no visible source. The engine accepts a spacing with bounds (`registry-work-orders.ts:830-850`), but there is no catalog-backed select or recommendation in the UI.
+- The field picker has no reason on disabled rows (`entity-options.ts:141-157,175-180`), so no-till and wet fields are refused after submit.
+- No deep-tillage log or next-season rooting note; the crop response is not carried anywhere the player can compare it.
+- The subsoiler's wear and structural-break risk are engine-side (`machinery-system.ts:440-520`) but no surface connects a low-condition subsoiler to less relief in the preview.
 
 ## Proposed UX
 
-- **Break the hardpan card** on the field when `deepCompaction` crosses a band: `Hardpan at 28-36 cm · roots restricted · yield risk`, with `Break it` and `Review the profile`.
-- **Compaction profile**: a vertical strip for the field with topsoil, the hardpan band (highlighted with hatch, labelled `28-36 cm · moderate`), and the rooting depth line; the right half is the forecast after the pass. A text alternative reads the same (`hardpan 28-36 cm, moderate; forecast rooting 78 cm`).
-- **Deep Tillage Planner**, three steps:
-  1. **Field** - rows show deep compaction, rooting depth, moisture, trafficability, tillage policy and last deep pass.
-  2. **Settings** - a depth slider whose ticks include the hardpan band (a shaded zone), a shank-spacing selector with the recommendation tied to the layer, and a live verdict (`Reaches the layer` / `Stops above the hardpan - no relief`).
-  3. **Review** - the profile before/after, the fuel compare, hours, cost, and `Deep till`.
-- **Fuel compare card**: two bars, `This pass 84 L` against `Shallow cultivator 22 L`, with the sentence `The shallow pass would not reach the layer.` and the cost in dollars. It is labelled estimate and is the dominant number on the review step.
-- **Moisture verdict**: amber `Wet soil smears - wait`, the moisture reading against field capacity, and `Next dry window: 2 days (forecast)`; `Queue for the window` holds the job.
-- **Rooting note** on the next season's crop card: `Rooting depth 78 cm after the deep pass` with a comparison to the previous season - never a promised yield.
-- **Subsoiler asset page**: condition ring, hours, service marker, depth-calibration chip, attached tractor, repair quote and lay-up in one card.
-- **Deep-tillage log**: day, depth, spacing, acres, litres, relief before/after, rooting depth before/after, and the next-season crop note.
-- **AI cockpit deep-till row**: the model's depth and spacing choice, the layer depth it was aiming at, fuel spent, and the profile delta - enough to judge whether the model was wasteful or under-reaching.
+- **Break the hardpan card (Guided Farm, field-scoped)**: when deep compaction is detected: "Hardpan at 28-36 cm · roots restricted · yield risk", one verb `Deep till`, one quiet `Survey first` when the profile is missing.
+- **Deep Tillage Planner sheet**: field header with crop, stage, acres, policy badge, compaction layer, moisture, trafficability; depth control with the layer drawn on the track and a marker when the chosen depth sits above it; shank-spacing select with the catalog recommendation defaulted; moisture verdict attached to the same block.
+- **Compaction profile strip**: a vertical soil strip with layers, the hardpan highlighted, a forecast outline and a text alternative ("hardpan at 28-36 cm, moderate; forecast light after this pass").
+- **Fuel compare**: two labelled bars - "This pass: 84 L" and "Shallow cultivator: 22 L, would not reach the layer" - placed above the primary button and repeated in the confirm line.
+- **Deal block before Deep till**: relief estimate (labelled), litres, hours, dollars, shallow compare, and the "too wet / too shallow / no-till" verdicts in the same block.
+- **Uneconomic warning**: when cost per relief unit is high, a non-blocking amber line "This pass costs $X for an estimated Y relief - worth it only if the layer limits this crop", never a block.
+- **No-till card**: "This field is managed no-till" with `Plant directly` and `Change tillage policy`.
+- **Wet-soil card**: "Wet soil smears - wait" with the next window; the queue can hold the job.
+- **Receipt stage**: seal, settled depth, spacing, litres, hours, cost, the opened compaction profile and `Done`, plus "re-check in N seasons" guidance (a reminder, not an engine promise).
+- **Next-season rooting note**: on the crop card, "Rooting depth raised to X cm by last season's deep pass" with the actual field value.
+- **Subsoiler asset page**: condition ring, hours, service due, attached tractor with hp check, structural-break history if published, repair and lay-up.
+- Primary flow: compaction notice -> planner -> depth to layer -> spacing -> moisture check -> fuel compare -> Deep till -> receipt -> profile -> next-season note.
 
 ## Data and server needs
 
-- Project `deepCompaction` and `rootingDepthCm` into the field view (already in `observe-views.ts:2818-2828`) and render them; today no frontend file reads them.
-- Name the deep-till dry-run lines: `acres`, `hours`, `dieselL`, `costCents`, `deepReach`, `reliefEstimate`, `rootingDepthAfter`, `tooShallow`, `tooWet`, `calibrationOverdue`.
-- Expose `deepDepthCm` and `shankSpacingCm` as first-class controls on the `till` action with the engine bounds (`foundation-seams.ts:162`).
-- Surface the moisture/trafficability refusal with `day`, `restartDelayHours` and `enablingTool` from `workWindowGateForOrder` (`registry-work-orders.ts:651-663`).
-- Render the carryover alert as a named card with its disclosure and `get_soil_report` action instead of a generic suggestion (`observe-alerts.ts:2600-2612`).
-- Persist a deep-tillage log or extend field history (`protocol.ts:1062-1080`).
+- Project `deepCompaction`, `compaction` by layer (or a bounded layer list), `rootingDepthCm` and the survey state into `TurnContext.fields`; the profile cannot be drawn from a warning string.
+- Expose `deepDepthCm` and `shankSpacingCm` as first-class inputs with engine bounds, defaults and the catalog spacing list.
+- Add a typed till preview payload: deep relief estimate, fuel litres, hours, cost, shallow-pass compare, moisture verdict and no-till verdict.
+- Return moisture/no-till refusals as structured dry-run data with the next window and the alternative.
+- Publish the subsoiler's condition effect on relief and fuel in the preview so a worn implement is honest.
+- Project a deep-tillage history slice (field, day, depth, spacing, litres, relief) and the next-season rooting note.
+- Disable field rows with a reason instead of accepting and rejecting.
 
 ## Accessibility
 
-- The depth and spacing controls are native sliders with arrow keys and `aria-valuetext` (`30 cm depth, reaches the 28-36 cm hardpan`); the fuel compare is read before the primary action.
-- The compaction strip has a text alternative; warning states use icon + text, not color alone; the hardpan hatch survives grayscale.
-- Units are shown (`cm`, `L`, `h`, `hp`, `m`, `ac`), money uses separators, and litres are tabular.
-- Reduced motion removes the profile animation and keeps the final outline; sound is opt-in.
+- Depth and spacing are arrow-key operable; the layer marker has a text value, not just a tick on the track.
+- The compaction strip has a text alternative and does not rely on colour; warning states use icon + text.
+- The fuel compare sits above the primary button in DOM order and announces both numbers with units ("84 litres this pass; 22 litres shallow").
+- Reduced motion removes profile animation; the final outline and numbers remain.
+- Units shown (cm, L, h, hp, m, ac); money with separators.
+- At 360 px the strip, depth control and fuel compare stack without horizontal overflow; targets are 44 px; axe is clean with the planner open.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows a field can be compacted below the surface and that roots need depth.
-- **Likely misconception:** any deep pass helps and wet soil is easier to work. A pass that stops above the hardpan gives no relief, and wet soil smears - the planner must call both out.
+- **Likely misconception:** any deep pass helps and wet soil is easier to work. A pass that stops above the hardpan gives no relief and wet soil smears, so the planner must call out both on the same screen as the depth control.
 - **First success:** relieve a detected hardpan with the guided layer-preselected pass and see the profile open.
-- **Teaching order:** read the profile, set depth to the layer, set spacing, check moisture, then weigh the fuel.
-- **Safe practice:** the player can cancel with no loss after reading the fuel line, and a rejected pass does not double-rip or double-charge.
+- **Teaching order:** read the profile -> set depth to the layer -> set spacing -> check moisture -> weigh the fuel cost.
+- **Safe practice:** the player can cancel with no loss after reading the fuel line, and a refused pass does not double-rip or double-charge.
 
 ## Usability risks
 
-- **Running too shallow to reach the layer** - prevention: the verdict says `stops above the hardpan`; recovery: the slider snaps to the layer band.
-- **Subsoiling wet soil** - prevention: the smearing warning with a next window; recovery: `Queue for the window`.
-- **Being surprised by the fuel bill** - prevention: the fuel compare sits beside the relief estimate; recovery: cancel costs nothing.
-- **Trusting relief as guaranteed yield** - prevention: relief is labelled estimate and the crop card carries a rooting note, not a promise; recovery: next season's card compares.
-- **Assuming the pass is permanent** - prevention: the carryover disclosure says the layer returns over years; recovery: the alert returns with the profile.
+- **Running too shallow to reach the layer** - prevention: the verdict says "This depth stops above the hardpan - no relief" and the layer marker sits below the chosen depth; recovery: the depth control aligns to the layer.
+- **Subsoiling wet soil** - prevention: the moisture verdict "Wet soil smears - wait" with a next window; recovery: the queue holds the job until conditions are right.
+- **Being surprised by the fuel bill** - prevention: the fuel compare sits beside the relief estimate and repeats in the confirm line; recovery: cancelling costs nothing.
+- **Trusting relief as guaranteed yield** - prevention: relief is labelled an estimate and the crop card carries a rooting note, not a promise; recovery: next season's crop card compares.
+- **A field with no compaction survey greyed out with no reason** - prevention: the row says "no compaction survey"; recovery: the row offers the survey action.
 
 ## Emotional experience and pacing
 
 - **Before:** diagnosis - there is a hidden problem under the field.
 - **During:** heavy, deliberate, expensive-feeling work.
-- **After:** satisfaction of a freed root zone, tempered by the fuel line.
-- **Peak and ending:** the profile opening is the peak; the next-season rooting note is the ending. Remove the waste of a wet, smearing pass by making the window a visible decision.
+- **After:** the satisfaction of a freed root zone, tempered by the fuel line.
+- **Peak and ending:** the compaction profile opening is the peak; the next-season rooting note is the ending. Remove the waste of a wet, smearing pass.
 
 ## Juice and feedback moments
 
-- **Compaction profile opens** (level 2): the hardpan band thins in the before/after outline; reduced motion: final outline; sound: low rumble, opt-in.
-- **Fuel compare** (level 1): the two bars settle side by side with litres; reduced motion: same; sound: none.
+- **Compaction profile opens** (level 2): the hardpan thins in the before/after outline; reduced motion: final outline; sound: low rumble, opt-in.
+- **Fuel compare settles** (level 1): two bars land side by side with litres; reduced motion: same; sound: none.
 - **Too-shallow verdict** (level 1): the depth marker sits above the layer in amber; reduced motion: static; sound: none.
-- **Moisture warning** (level 1): the moisture badge turns amber with the wait text; reduced motion: same; sound: none.
+- **Moisture warning** (level 1): the moisture badge turns amber with wait text; reduced motion: same; sound: none.
 
 ## Open questions
 
@@ -117,33 +123,21 @@ Legend: yes = the mode exposes the task end to end; partial = an action exists b
 ## Acceptance criteria
 
 - [ ] A student can relieve deep compaction without reading JSON or a tool name.
-- [ ] The fuel cost and the expected benefit are both shown before confirming.
+- [ ] Fuel cost and expected benefit are both shown before confirming.
 - [ ] A pass too shallow to reach the layer is called out.
 - [ ] Wet or frozen ground is refused with a next window.
-- [ ] The compaction profile and the crop response are inspectable afterwards.
-- [ ] Fuel, hours, condition and cash change exactly once per pass.
+- [ ] The compaction profile and crop response are inspectable afterwards.
+- [ ] Fuel, hours, condition and cash each change exactly once per pass.
 - [ ] Retrying a rejected pass does not double-charge or double-rip.
+- [ ] No raw tool name, JSON or id appears; depth, spacing and field are labelled controls.
+- [ ] Depth and spacing are bounded, unit-labelled and defaulted to the layer and the catalog recommendation.
+- [ ] The fuel compare is above the primary button, and relief is labelled an estimate.
+- [ ] A depth above the hardpan shows "no relief", and an unmeasured moisture reading shows "unknown", never dry.
+- [ ] At 360 px the planner has no horizontal overflow, axe is clean, and a test names the too-shallow verdict.
 
 ## Core dependencies (out of scope)
 
 - The exact compaction-relief, root-uptake and yield response, fuel uplift and draft math are engine-owned.
-- Tractor horsepower requirement and working width come from the catalog (150 hp, 3 m, 5 kph).
-- Depth/tyre calibration exists only if the engine consumes it.
+- Tractor horsepower requirement and working width come from the catalog.
+- Depth calibration exists only if the engine consumes it.
 - Repair quotes, downtime and auction economics are engine numbers.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
-  - dealer browser/compare
-  - calibration state
-- **Still open** (this report's own Gaps):
-  - The diagnostic is invisible. `deepCompaction` and `rootingDepthCm` are published per field (`observe-views.ts:2818-2828`) and carried forward with a disclosure alert (`observe-alerts.ts:2575-2612`), yet the crop desk's only compaction chip reads the shallow `compaction` value with a 0.5 warning threshold (`crop-plan.ts:149-159`). A student cannot see that a hardpan exists or where it sits. - still open
-  - The deep settings are a JSON secret. The prompt's two central controls - depth to reach the layer and shank spacing - are only reachable through `Expert: extra arguments` (`action-dialog.tsx:200-210`) while the engine validates them against 5-60 cm and 15-120 cm (`foundation-seams.ts:162`; `registry-work-orders.ts:820-840`). The generic `till` action does not even say it is a deep pass. - still open
-  - No honesty verdicts. The engine computes `deepReach` from `(depth - 25) / 20` (`crop-operations.ts:1921-1924`), so a 20 cm pass earns zero relief, but nothing in the UI says `This depth stops above the hardpan - no relief`. - still open
-  - Fuel is the emotional core and it is hidden: the deep pass uses the tractor and the 5 kph subsoiler working speed (`equipment.json` subsoiler row), but the preview does not contrast it with a shallow pass, so the trade-off cannot land. - still open
-  - Wet-soil smearing is a real settlement input (`wetBase` in `crop-operations.ts:1941-1943`) but appears only as a generic moisture warning in another desk. - still open
-  - No profile, no before/after, no rooting note: the player cannot connect the expensive pass to a changed root zone in the next crop. - still open
-  - Calibration and wear are silent again: condition scales relief (`crop-operations.ts:1887-1893`) and the depth routine is the same `cultivator_depth` interval (`calibration.ts:84-98`). - _likely addressed - verify_ (wave: "calibration state")
-  - The carryover alert arrives as a generic `Handle get_soil_report` suggestion, not as `Break the hardpan`. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

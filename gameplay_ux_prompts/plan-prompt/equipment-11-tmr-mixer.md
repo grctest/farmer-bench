@@ -43,6 +43,8 @@ You are the one person on the farm who knows what the cows actually want for bre
 | Lay up / activate | Wagon card > Winter | Confirm | Lay-up fee posts; wagon unavailable until reactivated |
 | Sell / auction | Holdings > Mixer | Private or auction | Proceeds or receivable; NAV updates once |
 
+- Control specificity: each component is a kg stepper bounded by feed inventory and batch capacity and defaulted to the balanced recipe amount; rows are named feeds, never feed ids, and the mix order is a list with move-up/move-down buttons as well as drag.
+
 ## Screens and panels
 
 - **Ration Builder:** four component rows with inventory chips ("hay 42 t", "mineral-mix 3 days"), kg steppers, a stacked proportion bar, a mix-order drag list, and a balance verdict ("Complete - balanced" / "Missing mineral-mix - milk and health will drop").
@@ -59,6 +61,8 @@ You are the one person on the farm who knows what the cows actually want for bre
 - **Omissions are visible:** "No mineral-mix - expect lower milk and more health flags", not a silent yield haircut.
 - **Wet bales / frozen silage / caked feed:** a condition warning with a "mix anyway" choice that records the penalty in the log.
 - **Short component:** the order queues with "Buy 2 t of mineral-mix" as the next action; it never produces a partial ration silently or burns fuel for nothing.
+- **Deal before commitment:** the Mix preview shows batch weight, per-cow cost and batch total side by side, diesel, mixing hours and expected milk/health delta - with the delta labelled a forecast until the next-day card compares it.
+- **Receipt in the dialog:** a mix ends on a stage with the ration composition, cost, hours and the scheduled milk-response follow-up, plus a "Mix another batch" action; the records log holds the same receipt.
 
 ## Progression and unlocks
 
@@ -91,6 +95,8 @@ You are the one person on the farm who knows what the cows actually want for bre
 - Reduced motion disables wagon animation and number tweening.
 - Quantities always show units (kg, t, L, h) and per-cow cost is labeled as such.
 - Long ration names wrap rather than truncate; the mix log is a real table with headers.
+- Keyboard: steppers take arrows and typed entry, the mix-order list has move-up/down buttons as well as drag, Tab runs components, order, preview, Mix; Escape closes the builder with a discard guard when the draft is dirty and returns focus to the Feed card.
+- At 360 px the four component rows and the proportion bar stack without horizontal overflow; 44 px targets on steppers and Mix; axe clean for serious/critical violations with the builder open; the balance meter's accessible name reads the same "3 of 4 components" text as the visible verdict.
 
 ## Player mental model and learnability
 
@@ -106,6 +112,8 @@ You are the one person on the farm who knows what the cows actually want for bre
 - **Forcing a mix on a muddy or frozen pad** - prevention: a condition warning with the expected penalty and a wait option; recovery: the penalty is recorded in the log and shown afterwards if mixed anyway.
 - **Trusting per-cow cost as the batch total** - prevention: per-cow cost is labeled and the batch weight and total sit beside it; recovery: the records log reconciles cost per mix.
 - **Laying the wagon up and forgetting to reactivate** - prevention: the wagon shows unavailable until reactivated; recovery: the Feed card flags the herd unfed and links to activation.
+- **A feed with no inventory reading shown as plenty** - prevention: each component chip states tons on hand or "stock unknown", never a blank that reads as full; recovery: the restock action is beside the chip.
+- **A mix button enabled while the ration is incomplete** - prevention: Mix stays disabled with the missing-component verdict as its reason, not a silent grey; recovery: the restock shortcut or an explicit "mix anyway" that records the penalty.
 
 ## Emotional experience and pacing
 
@@ -137,6 +145,12 @@ You are the one person on the farm who knows what the cows actually want for bre
 - [ ] A forced mix in mud/frozen conditions records the penalty and shows it afterwards.
 - [ ] Feed, cash, hours and condition each change exactly once per mix.
 - [ ] The wagon's service, repair, lay-up and resale states are reachable from the same asset page.
+- [ ] No raw tool name, JSON or feed id appears in the builder; components are named feeds.
+- [ ] Each kg stepper is bounded by inventory and batch capacity, unit-labelled, and defaults to the balanced amount.
+- [ ] Per-cow cost and batch total are shown together, and the milk/health delta is labelled a forecast before Mix.
+- [ ] A component with unknown stock reads "stock unknown", never as full, and a test names that behaviour.
+- [ ] Mix is disabled with the missing-component reason visible, and the mix ends in a receipt with a do-another action.
+- [ ] At 360 px the builder has no horizontal overflow and axe is clean with it open.
 
 ## Core dependencies (out of scope)
 

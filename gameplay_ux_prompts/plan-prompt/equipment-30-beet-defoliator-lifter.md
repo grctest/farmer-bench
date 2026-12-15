@@ -44,6 +44,10 @@ You are bringing in the sugar beet crop with a specialist set that tops the leav
 | Service / repair | Machine detail | Option | Cost, downtime, restored condition |
 | Lay up / sell | Machine detail | Shed / sale type | Stored or disposed state |
 
+- **Control specificity:** Deliver roots is a clamp picker plus a delivery-date picker bounded to the contract's delivery window, with the expected sugar and tare band beside each date; Protect clamp is a method select (fleece / straw / active heat) that shows each method's cost and the frost band it covers.
+- **Bounds, units, defaults:** clamp days default to the current day count and are shown against the 10-30 day window; tonnes, sugar % and tare % are read-only displays with units, never editable fields.
+- **Picker over id:** the co-op contract, clamp and machine are chosen by name from the farm's lists; no contract, clamp or machine id is typed.
+
 ## Screens and panels
 
 - **Shop card:** "Specialist T3", 3 m, 2.5 ac/h, "Sugar beet only", 200 hp, "Buy $85,000", "Resale $44,625", "Lease $1,912.50/month", "42-day delivery".
@@ -61,6 +65,8 @@ You are bringing in the sugar beet crop with a specialist set that tops the leav
 - **Warnings:** "No co-op contract: delivery may be refused", "Clamp day 31 - sugar loss accelerating", "Frost tonight - unprotected beets lose sugar", "Tare is high - roots are dirty", "Lifting window closes in N days".
 - **After delivery:** sugar and tare are shown as bands plus a dollars breakdown, so the player connects field/hold decisions to pay.
 - **Condition:** a worn set lowers pace and raises breakdown chance, shown in the pass estimate.
+- **In-dialog receipt:** after delivery settles, the settlement sheet stays in the dialog - tonnes, sugar %, tare %, deductions and net payment - with "Hold another clamp" and "Service the set" as next steps.
+- **The deal is visible before commitment:** before Lift the dialog shows the arrival/window line, clamp free space and fuel + labour + wear as a total; before Deliver it shows the projected sugar and tare bands and the dollars they imply, labelled estimates.
 
 ## Progression and unlocks
 
@@ -96,6 +102,8 @@ You are bringing in the sugar beet crop with a specialist set that tops the leav
 - Frost status uses icon + text.
 - Reduced motion for pass animation.
 - Tables of settlement lines have headers and captions.
+- At 360 px the clamp panel and settlement table stack with no horizontal overflow, keeping each row's label beside its number; frost status is an icon plus a word.
+- Accessible names match visible content ("Clamp day 22", "Sugar 16.4%") and axe reports no serious or critical violations with the settlement sheet open; protect and deliver controls are 44 px targets.
 
 ## Player mental model and learnability
 
@@ -111,6 +119,8 @@ You are bringing in the sugar beet crop with a specialist set that tops the leav
 - **Holding the clamp past 30 days** - prevention: "Clamp day 31 - sugar loss accelerating" with a projected change; recovery: Deliver now.
 - **Ignoring frost on an unprotected clamp** - prevention: a nightly "frost risk tonight - protect?" line with the effect of each choice; recovery: one-click frost protection.
 - **Treating the price figures as one number** - prevention: Buy, Resale and Lease are distinct labeled figures with the 42-day delivery pill; recovery: the shop compare shows the lead against the lifting window.
+- **A delivery date outside the contract window silently accepted** - prevention: the date picker is bounded to the window and out-of-window days are disabled with the reason; recovery: the nearest valid date is offered.
+- **Sugar and tare bands read as exact grades** - prevention: both are labelled bands with "settles at the co-op" beside them; recovery: the settlement sheet shows the settled value next to the band.
 
 ## Emotional experience and pacing
 
@@ -143,6 +153,11 @@ You are bringing in the sugar beet crop with a specialist set that tops the leav
 - [ ] Refusals are specific and non-destructive.
 - [ ] Service/repair/lay-up/resale are reachable and settle once.
 - [ ] The AI cockpit can replay the same chain and show refusals.
+- [ ] No raw clamp, contract or machine id appears on a player surface; the clamp and contract are picked with human labels.
+- [ ] Delivery dates are bounded to the contract window, and a disabled day states why.
+- [ ] Sugar %, tare % and clamp days are unit-labelled and shown against their bands before delivery.
+- [ ] The settlement sheet is an in-dialog receipt that shows how sugar and tare became dollars.
+- [ ] A test asserts an unprotected frost night changes the clamp's sugar line while a protected one does not.
 
 ## Core dependencies (out of scope)
 

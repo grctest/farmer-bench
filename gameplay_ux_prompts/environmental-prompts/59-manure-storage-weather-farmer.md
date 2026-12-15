@@ -42,6 +42,9 @@ The farm's other crop is the manure you cannot see, and you are the manager of a
 | Sell the lot | Export flow | Lot, buyer | Retires the lot; cash posts once |
 | Turn compost | Compost card > Turn | Crew | Consumes labour; advances cure |
 | Apply compost | Compost card > Apply | Field, date | Requires a state variance for winter or setback |
+| Confirm an application | Planner > Review | Field picker, rate (bounded), date, variance status | Draws volume once after the gate passes |
+
+- Planner controls: the field is a picker with acres and setback distance, the rate is bounded with a unit (t or mm) and defaults to the agronomic rate, the date is bounded to open days, and the facility is chosen from a list, never typed.
 
 ## Screens and panels
 
@@ -59,6 +62,8 @@ The farm's other crop is the manure you cannot see, and you are the manager of a
 - **After commitment:** the gauge drop, the field nutrient line and the journal record.
 - **Warnings:** freeboard below the margin, a winter ban, a turn overdue, a lot already settled.
 - **Never hide:** the overflow charge, a variance requirement, or the fact that a haul is already priced.
+- **In-dialog receipt:** the application ends with a receipt - volume drawn, nutrients N-P-K delivered, cost, setback, and the gauge before -> after - in the planner, not a toast.
+- **Deal visible before commitment:** the review shows the weather gate, setback, variance status, nutrients and the gauge drop before Apply.
 
 ## Progression and unlocks
 
@@ -86,6 +91,8 @@ The farm's other crop is the manure you cannot see, and you are the manager of a
 - Volume, nutrients and cash use units and tabular figures.
 - Reduced motion: the gauge settles without sloshing.
 - Plain language for "freeboard", "variance" and "MMP" with tooltips.
+- At 360 px the planner stacks the gate, setback and nutrient lines with no horizontal overflow; the Apply and Cancel buttons are 44 px.
+- Axe reports no serious or critical violations on the manure desk with the planner open; the fill gauge's accessible name includes the percentage and the status word.
 
 ## Player mental model and learnability
 
@@ -101,6 +108,8 @@ The farm's other crop is the manure you cannot see, and you are the manager of a
 - **The winter gate feels arbitrary** - prevention: the reason and the next opening are shown; recovery: the variance path.
 - **Overflow arrives unannounced** - prevention: the watch state and freeboard warning; recovery: the banner and the haul option.
 - **Trust risk:** a fill number that jumps without a source - prevention: the card lists daily accrual and applications; recovery: the history tab.
+- **Apply on a frozen day silently does nothing** - prevention: the gate row disables Apply with "ground frozen - next open day 3 days"; recovery: the planner offers to queue for that day.
+- **The variance is assumed granted** - prevention: the variance status is a labelled row (none, requested, granted) beside the field; recovery: the request link.
 
 ## Emotional experience and pacing
 
@@ -132,6 +141,11 @@ The farm's other crop is the manure you cannot see, and you are the manager of a
 - [ ] A hauled lot settles once and cannot be re-credited.
 - [ ] Overflow charges appear with a cause and an amount.
 - [ ] A winter or setback application requires a state variance, not a caller flag.
+- [ ] No raw facility or field id appears; both are pickers and the rate is bounded, unit-labelled and defaulted.
+- [ ] The weather gate, setback and variance status sit next to the Apply control before commitment.
+- [ ] An application ends in a receipt with volume drawn, N-P-K and the gauge before -> after, and the gauge moves once.
+- [ ] A hauled lot shows settled and cannot be sold twice; overflow charges carry a cause and amount.
+- [ ] A test names the frozen-ground block and asserts the reason and next opening render.
 
 ## Core dependencies (out of scope)
 

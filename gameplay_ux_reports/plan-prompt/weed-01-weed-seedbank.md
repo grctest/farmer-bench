@@ -4,96 +4,102 @@
 
 ## Verdict
 
-**Partially supported** - the weed window, stage band, bounded pressure, mechanical/hoe shortcuts and a one-season advisory alert exist, but the seedbank is never shown as a value or a meter, there is no multi-season forecast panel, no pass history and no escape report beyond generic alert counts.
+Partially supported - the Pest desk already shows a per-field weed table with stage band, pressure, seedbank projection, carryover and resistance, and the Crop desk offers weeder and row-hoe passes with refusal text, but there is no seedbank meter, no tool ladder with cost and hours, no multi-season forecast panel, no history list, and escapes are never announced at Night.
 
 ## What the prompt asks for
 
-- Make the seedbank a visible, bounded soil meter (0-100%) that responds to escapes, control passes and cover.
-- Teach the control ladder with real costs and hours: mechanical weeder, row hoe, herbicide.
-- Show the multi-season projection as an honest forecast, labelled as advice, not a guarantee.
-- Make cross-season persistence visible: this year's choices change next year's starting pressure.
-- Tie scouting to action: the field card says what is happening and offers the next tool.
-- Provide a Weed card (seedbank meter, escapes, dominant species, cover chip, resistance chip), a ladder table, a pass preview, a forecast panel with a table alternative, a history list and an empty state.
-- Report escapes at Night (`seedbank +6%`) and treat cover crops as a quiet lever.
+- A visible, bounded seedbank meter (0-100%) that responds to escapes, control passes and cover.
+- The control ladder taught with real costs and hours: mechanical weeder, row hoe, herbicide.
+- A multi-season projection rendered as honest forecast, clearly labelled advice.
+- Cross-season persistence made visible: this year's choices change next year's starting pressure.
+- Scouting tied to action: the field card says what is happening and offers the next tool.
+- A weed card, ladder table, pass preview, forecast panel, history list and an empty state.
+- Before/after commitment feedback, a Night report line for escapes, warnings and a receipt stage.
+- Accessibility: keyboard path, bands as words plus icons, a forecast data-table toggle, units, reduced motion.
+- An AI cockpit view of each call, the ladder choice, cost and seedbank delta.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Seedbank meter with % and band | no | no | no | The field view deliberately publishes only `weedStage` and a fixed bounded `weedPressure`, never the raw seedbank (`src/farmbench/engine/observe-views.ts:2940-2963`); bands are `small/medium/large` at 0.25/0.5 (`application-constraints.ts:846-890`); no `weedSeedbank` reference exists in `src/_astro` |
-| Escaped-weed count | no | no | no | Escapes feed `advanceWeedSeedbank` (`soil.ts:1249-1266`), but no per-field escape count is projected; the only weed alerts are stage-based (`observe-alerts.ts:2267-2346`) |
-| Dominant species | no | no | no | Per-species `weedSeedBankState` is persisted (`field-state.ts:114-116`) but has no observation projection or renderer |
-| Cover chip | partial | partial | no | `coverMix` is observed per field (`observe.ts:1019-1030`); the cover-mix credit row renders in the pass planner (`field-pass-planner.tsx:173-199`; `field-ops-plan.ts:190-217`); no chip on a field card |
-| Control ladder with cost, hours, fit | partial | partial | no | `scout_field` returns a cost-ordered `weedLadder` with cost/acre, hours/acre and chemical flag (`farmbench/tools/registry/field-work.ts:995-1008`; `application-constraints.ts:1683-1737`), but no component renders it; the planner offers only Weeder and Row hoe (`field-pass-planner.tsx:150-168`) |
-| Tool fit notes and refusals | partial | partial | no | Planner refusal and next-step lines (`field-pass-planner.tsx:137-149`) mirror engine rules (`application-constraints.ts:897-966`); the herbicide label path is not in the weed row |
-| Pass preview: cost, hours, seedbank before -> after | no | partial | no | The generic action dialog previews engine output (`action-dialog.tsx:249-382`); no seedbank delta or hours line exists |
-| Multi-season forecast panel | no | no | no | The engine can project (`soil.ts:1268-1310`) and a one-season advisory alert is emitted (`observe-alerts.ts:2287-2310`), but there is no panel, chart or table |
-| History list (date, tool, cost, seedbank after) | no | no | no | Work-order history exists in Manual (`PlayScreen.tsx` history card), but it is not weed-specific and shows no seedbank after |
-| Scouting tied to the next tool | partial | partial | no | `Scout the field` suggestion comes only from a generic pest alert (`suggestions.ts:156-173`); the weed window row sits in the Crop desk (`crop-desk.tsx:1076-1089`) |
-| Escapes announced on the Night report | no | no | no | The day recap lists only clock, cash, message, alert and deadline deltas (`feedback.ts:76-114`; `day-recap-dialog.tsx:37-58`) |
-| Journal line with acres, cost, hours, seedbank after | partial | partial | no | Inbox entries echo tool text and code (`journal-panel.tsx:281-343`; `language.ts:32-38`); no structured weed line |
-| Cross-season carryover visible at season start | no | no | no | The seedbank persists in state (`agronomy.ts:1453-1454`) but the season recap and opening screen never mention it |
-| Empty state "No weeds recorded yet" | partial | partial | no | The planner says "No weed window reported." (`field-pass-planner.tsx:259-260`); the Pest desk has no weed empty state |
+| Seedbank meter with percentage and band | partial | partial | no | No meter; the Weed screen table prints `Seedbank` as text (`pest-desk.tsx:1196-1201`, `1255-1268`). Bands are engine stages `small` / `medium` / `large` (`application-constraints.ts:882-893`), not `low` / `moderate` / `high` / `severe` |
+| Escaped weeds and dominant species | partial | partial | no | Stage band and pressure in the table (`pest-desk.tsx:1227-1254` from `crop-plan.ts:289-310`); no escaped count and no dominant species on the weed row |
+| Cover chip and suppression note | no | no | no | Cover-mix biomass, service credit and termination window appear only in the Crop desk planner (`field-pass-planner.tsx:173-199`; `field-ops-plan.ts:189-217`); cover lowers the seedbank nightly (`agronomy.ts:1495-1498`) but nothing shows it on the field card |
+| Resistance chip | partial | partial | no | A field-card `Resistance` chip from `sprayResistance` (`crop-plan.ts:243-266`) and a Resistance column in the Weed screen (`pest-desk.tsx:1274-1278`) |
+| Ladder table with cost/acre, hours and fit note | partial | partial | no | `Weeder` and `Row hoe` buttons with pressure, refusal and injury text (`field-pass-planner.tsx:139-168`); no herbicide row, and no cost or labour-hours estimate for a pass anywhere in the dashboard |
+| Disabled ladder row keeps cost and reason | partial | partial | no | Row hoe is disabled for a broadcast crop (`field-pass-planner.tsx:162`) with the reason elsewhere (`field-ops-plan.ts:139-141`), but the button carries no cost or hours to keep |
+| Pass preview: field, acres, cost, hours, seedbank before -> after range | no | no | no | The generic action dialog shows the selected target and "The deal" only for a few actions (`action-dialog.tsx:694-730`; `action-summary.ts:461-483` has no weed branch) |
+| Forecast panel, 3 seasons, labelled advice, table alternative | partial | partial | no | One-season projection only, and only inside the weed alert: `→ x next-season forecast` in the Seedbank cell (`pest-desk.tsx:1262-1266`; projection `observe-alerts.ts:2504-2527`) |
+| History list: date, tool, cost, seedbank after | partial | partial | no | `Passes` is a count of linked weed records (`pest-plan.ts:1579-1585`; column `pest-desk.tsx:1279`); no list with dates, tools or costs |
+| Night report announces escapes | no | no | no | The day recap reports clock, cash, messages, alerts and deadlines only (`feedback.ts:76-113`; `day-recap-dialog.tsx:267-313`) |
+| Suggestion card offering the next tool | no | no | no | `suggestions.ts` has pest, frost, heat, wildlife and sprayer branches but none for weeds (`100-462`) |
+| Empty state | partial | partial | no | "No weed pressure or carryover reported. Scout a field to start the record." (`pest-desk.tsx:1177-1181`) |
+| Receipt with seedbank before -> after and deal line | no | no | no | The generic receipt lists money lines from result details (`action-dialog.tsx:883-981`); no seedbank delta is returned to it |
+| AI view of call, ladder choice, cost and delta | no | no | partial | `weed` work maps to the pest domain; the trace shows counts and errors only (`decision-trace.ts:173-248`) |
 
-Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
+Legend: yes = the flow exists and is legible end to end; partial = a generic or incomplete affordance exists; no = nothing in the dashboard.
 
 ## Gaps
 
-- **The central fantasy is deliberately hidden.** The field view replaces the seedbank with a three-value stage and a fixed pressure (`observe-views.ts:2940-2963`), and the UI does not even render that band outside the Crop desk planner, so the player can never watch the meter fall.
-- **No forecast.** The only forward-looking weed text is one alert sentence for next season (`observe-alerts.ts:2293-2310`); the three-season projection and its assumptions have no surface.
-- **No ladder.** The scout payload already ranks weeder, hoe and herbicide by cost with hours and chemical flag (`field-work.ts:995-1008`), but the outcome banner shows only a headline (`outcome-banner.tsx:197-238`), so the comparison dies in the tool result.
-- **No escapes.** `seedbank` growth on escape is engine-side (`soil.ts:1262`) with no player-visible event, and the Night recap has no weed line (`feedback.ts:76-114`).
-- **No history.** Nothing lists past weed passes with cost and seedbank after; the Pest desk's history is spray resistance only (`pest-desk.tsx:717-729`).
-- **No cover chip or action on the field card.** Cover-mix credit exists in the planner (`field-pass-planner.tsx:173-199`) but the field card shows only crop, stage and acres (`selected-entity.tsx:13-42`), and no catalog action plants a cover mix.
-- **Resistance is detached from weeds.** The resistance card lives under the Pest desk (`pest-desk.tsx:859-930`) while the weed window lives in the Crop desk (`crop-desk.tsx:1076-1089`); a weed row has no resistance chip.
-- **No glossary anchor.** `seedbank` is absent from `glossary.ts` (rotation and cover crop are present at `glossary.ts:56-69`), so a new term has nowhere to open.
+- The seedbank is a number in a table cell, not a meter, and the raw value is only ever published inside a weed alert (`pest-desk.tsx:1256-1259`; `observe-alerts.ts:2515-2519`). The field-card `Weed band` chip shows stage and pressure with the detail "the raw seedbank stays hidden" (`crop-plan.ts:302-309`).
+- The engine already computes a three-season projection with alerts in `weedRiskView` (`observability.ts:427-490`, returned by `get_field_status`), but the dashboard never reads it; `weedScreens` only parses alert payloads (`pest-plan.ts:1551-1578`).
+- The ladder is two buttons. There is no herbicide row from the weed screen (the generic `spray` action exists at `action-catalog.ts:230-239`), no cost per acre and no hours, because no per-pass labour-hours estimate is projected.
+- The disabled row-hoe button hides its own reason in a separate planner row (`field-pass-planner.tsx:162`; `field-ops-plan.ts:139-141`), so the "disabled means explained" rule is only half met.
+- No pass preview exists for weed work: the seedbank effect is settled in `crop-operations.ts` (mechanical at `1789-1806` via `mechanicalSeedbankAfter` `application-constraints.ts:1079-1091`; herbicide at `1182-1205`), and no value is returned for a before/after preview.
+- The forecast panel does not exist. The one-season projection has no assumptions sentence, no advice-only heading and no table alternative, and the field status projection's assumption (`escapesPerSeason: 1, controlsPerSeason: 0`) is hard-coded without being shown (`observability.ts:484-489`).
+- History is a count. The spray/weed records are in `context.records` and are filterable in the Records dialog by id only (`records-dialog.tsx:24-45`), with no dates, tools or costs on one page.
+- Escapes are silent at Night: the recap cannot mention `seedbank +6%` because `describeFarmDelta` has no seedbank line (`feedback.ts:76-113`).
+- There is no suggestion card. A stale weed alert competes with a generic pest-scout suggestion (`suggestions.ts:159-198`) and nothing proposes the weeder, hoe or spray.
+- The cover effect is real (`agronomy.ts:1495-1498`) but invisible: no chip, no suppression note, no "cover this autumn" prompt.
+- The AI cockpit cannot show the ladder choice, the cost or the seedbank delta; it only counts decisions per domain (`decision-trace.ts:173-248`).
 
 ## Proposed UX
 
-- **`Weeds` chip** on the field card: a small three-segment meter with the band word (`light`, `moderate`, `heavy`), the escaped count if reported, and a `Cover` sub-chip. It opens the Weed screen.
-- **Weed screen** with progressive disclosure:
-  - Header: field, crop, stage, `Resistance: watch` chip.
-  - **Seedbank meter:** a banded bar with the word and (if the product decides to publish it) the index to two decimals; the caption `Escapes add seed · control removes it · cover suppresses it` and a `this season` vs `projected` split.
-  - **Ladder table:** Tool | $/acre | Hours/acre | Best for | Availability, rows from the scout payload, with the current recommendation flagged and `Weeder`, `Hoe`, `Spray` buttons.
-  - **Pass preview:** field, acres, cost, hours, `seedbank 46% -> 31% (estimate)`, and the label note for a spray.
-  - **Forecast panel:** three season lines with a table toggle, headed `Forecast - advice only, not a commitment`, with the assumptions in one sentence and cover/rotation as two levers to toggle.
-  - **History:** date, tool, cost, seedbank after, resistance after.
-- **Primary flow:** field card -> Weeds -> read meter and escapes -> pick a ladder tool -> preview -> confirm -> meter animation -> journal line -> forecast shows next season.
-- **Empty state:** `No weeds recorded yet. Scout the field to see the seedbank.` with a `Scout` button.
+- **Weed card (Pest desk, one per field, above the table):** a seedbank meter `46%` with a band word (`low < 25%`, `moderate < 50%`, `high < 75%`, `severe`), escaped-weed count, dominant species, a cover chip and a resistance chip. The meter is a bar with the number always printed; the band word is never replaced by colour.
+- **Ladder table under the card:** tool, cost/acre, hours/acre, best-for, and a disabled row that keeps its numbers and states its reason (`Weeds too large for steel`, `Needs a row crop`, `No label for this crop`). One row is selected at a time; the herbicide row opens the spray form with the field and product prefilled.
+- **Pass preview:** field, acres, cost, hours, seedbank `46% -> 31-36%` as a range, and the crew and machine that will do it. The confirm button states the deal: `Hoe on Field 2 - 18 ac - 25,200¢ - 10.8 h - seedbank 46% -> about 31%`.
+- **Forecast panel:** `Forecast - advice only, not a commitment`, a three-season line chart with a table toggle, and one assumptions sentence ("one escape and no control per season"). The current persisted value is a dot; projections are dashed.
+- **History list:** date, tool, cost, seedbank after, newest first, five rows with `Show all`.
+- **Field card:** the `Weed band` chip becomes a button opening the Weed card, and gains the band word and the dominant species in its title.
+- **Night report:** one line when the seedbank rose, `Weeds escaped in Field 2: seedbank +6%`, with a link to the Weed card.
+- **Receipt:** tool, acres, cost, hours, seedbank before -> after, crew; `Do another tool` or `Done`.
+- **Empty state:** "No weeds recorded yet. Scout the field to see the seedbank."
+- **Primary flow:** field card chip -> Weed card -> ladder row -> preview -> confirm -> receipt -> forecast or history.
 
 ## Data and server needs
 
-- Decide what weed pressure is published: a banded reading with thresholds (`application-constraints.ts:846-848`) today, or a bounded seedbank index if the product lifts the withholding in `observe-views.ts:2940-2963`.
-- Project the per-species `weedSeedBankState` as a dominant-species label (`field-state.ts:114-116`).
-- Add an escape count and the Night delta to the observation or alert payload so the recap can say `Weeds escaped in F-2: seedbank +6%`.
-- Return the ladder as typed data in a desk slice rather than only inside `scout_field` (`field-work.ts:995-1008`).
-- Project the three-season `projectWeedSeedbank` result with its assumptions, labelled advisory (`soil.ts:1268-1310`).
-- Expose weed pass history from completed work orders with cost and resulting seedbank.
-- Keep the resistance factor beside the weed band so the Weed screen can show one resistance chip.
+- Project `weedRiskView` (`observability.ts:427-490`) into the field observation or `DeskViews` so the desk reads seedbank, stage, resistance, the three-season projection and its alerts instead of parsing alert text.
+- Publish the pass preview: `mechanicalSeedbankAfter` (`application-constraints.ts:1079-1091`) for weeder and hoe, and the herbicide branch at `crop-operations.ts:1182-1205`, through `PreviewResult.details` (`protocol.ts:4225`).
+- Publish estimated hours per pass from the work-order planning rate (`registry-work-orders.ts:970-1005` already resolves area rate and speed) so the ladder can print hours.
+- Return seedbank before/after and cost in the work-order completion data so the receipt is settled, not re-derived.
+- Publish dominant weed species per field (the pest group records already carry species, `pest-plan.ts:112-128`) and the cover suppression factor (`agronomy.ts:1495-1498`).
+- Add the seedbank delta to the day-close delta so the recap can print it (`feedback.ts:76-113`).
+- Keep the raw seedbank in engine state; the UI shows the meter and the band word, never hidden internals.
 
 ## Accessibility
 
-- Bands always pair a word and an icon with colour; the meter also carries a number when one is published.
-- The forecast chart has a data-table toggle and a one-sentence text summary; it never relies on line colour.
-- Units on every number: `$/acre`, `h/acre`, `%`, `acres`, `days`; seedbank uses two decimals with an `index` label.
-- The ladder is a real table with headers and a caption; disabled rows say why in text.
-- Keyboard path: field card -> Weeds -> ladder row -> preview -> confirm, with focus returned to the ladder on cancel.
-- Reduced motion: the meter jumps to its new value; the forecast renders statically.
+- Keyboard path: field card chip -> Weed card -> ladder rows (real buttons) -> preview -> confirm; `ActionWizard` has no Escape handler or focus return (`game-flows.tsx:252-330`).
+- Bands use words and icons beside colour; the meter always prints its percentage.
+- The forecast chart has a data-table toggle.
+- Costs and hours carry units and tabular figures; the seedbank range is read as "31 to 36 percent".
+- Reduced motion: the meter jumps to its new value.
+- At 360 px the table and forecast stack into one column with no horizontal overflow; tool rows and confirm keep 44 px targets.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows weeds compete with the crop and that a field's history carries into next season.
-- **Likely misconception:** spraying clears weeds for good. The seedbank meter is the long-term pressure; a spray kills plants but escapes still add seed, and the forecast only advises.
-- **First success:** scout a lightly weedy field, run the guided mechanical weeder, and watch the meter drop with the journal line.
-- **Teaching order:** scouting and the meter, the three ladder tools with fit notes, the multi-season forecast, then cover crops and rotation.
-- **Safe practice:** the first weeding is guided on a lightly weedy field, so one mistake cannot push the band to severe.
+- **Likely misconception:** spraying clears weeds for good. The seedbank is the long-term pressure; a spray kills plants, escapes still add seed, and the forecast only advises.
+- **First success:** scout a lightly weedy field, run the guided mechanical pass, and watch the meter drop with the journal line.
+- **Teaching order:** scouting and the meter, the three ladder tools with fit notes, the forecast, then cover and rotation.
+- **Safe practice:** the first weed pass is guided on a lightly weedy field (`DEFAULT_WEED_SEEDBANK = 0.15`, `application-constraints.ts:876`), so one mistake cannot reach `severe`.
 
 ## Usability risks
 
-- **Reading the band as soil health** - prevention: label it `weed seedbank` with a weed glyph and the caption `lower is better`; recovery: the glossary entry and the forecast explain the direction.
-- **Choosing the hoe or herbicide when the tool does not fit** - prevention: the ladder marks availability with a reason and a best-for note (`application-constraints.ts:897-966`); recovery: the refusal lists the valid tools for the stage.
-- **Treating the forecast as a promise** - prevention: the `advice only` heading, assumptions sentence and dashed projected points; recovery: the history list shows actual values beside the past forecast.
-- **Ignoring escapes between passes** - prevention: the Night report and the chip rise announce them; recovery: the suggestion card offers the next tool.
+- **Choosing a tool that does not fit** - prevention: the ladder row states availability and best-for; recovery: the refusal lists the valid tools for the stage (`field-ops-plan.ts:137-149`).
+- **Treating the forecast as a promise** - prevention: the advice-only heading, the range values and the assumptions sentence; recovery: the history list shows actual values beside past forecasts.
+- **Ignoring escapes between passes** - prevention: the Night line and the rising chip; recovery: the suggestion card offers the next tool.
+- **Reading the meter colour without the band word** - prevention: bands are named and the percentage is always printed; recovery: the card repeats both.
+- **A disabled row with an invisible reason** - prevention: the row keeps cost and hours and prints why; recovery: the row expands to the valid tool.
 
 ## Emotional experience and pacing
 
@@ -104,47 +110,35 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 
 ## Juice and feedback moments
 
-- **Weeding pass completes** (level 2): the seedbank meter slides down and the escape count ticks to the settled value, skippable; reduced motion: the meter jumps to the final value; sound: mechanical rasp, opt-in.
-- **Escapes reported at Night** (level 1): the meter rises with an amber flash and the report line; reduced motion: instant value; sound: none.
-- **Forecast panel opens** (level 1): the three season lines draw once with the advice label visible; reduced motion: static chart plus the table alternative; sound: none.
+- **Weeding pass completes** (level 2): the meter slides down and the escape count ticks to its settled value; reduced motion: the meter jumps; sound: mechanical rasp, opt-in.
+- **Escapes at Night** (level 1): the meter rises with an amber flash and the report line; reduced motion: instant value; sound: none.
+- **Forecast opens** (level 1): three season lines draw once with the advice label visible; reduced motion: static chart plus the table; sound: none.
 
 ## Open questions
 
 - Does the seedbank percentage read as a weed amount or as a soil-health score to a first-year student?
 - Is the cost gap between weeder, hoe and spray enough to make the ladder a real choice?
-- Should cover crops appear before the first forecast, or after it so the forecast has a lever to show?
+- Should cover crops appear before the first forecast, or after it so the forecast has a lever?
 
 ## Acceptance criteria
 
 - [ ] A student can scout and reduce the seedbank without reading JSON or a tool name.
 - [ ] The seedbank, escapes and cover state are visible on the field card.
 - [ ] Each ladder tool shows cost, hours and when it is a good fit.
-- [ ] The forecast is clearly labelled as advice and never looks like a settled result.
+- [ ] The forecast is labelled advice with range values and never rendered as a commitment.
 - [ ] A pass shows its cost and expected change before confirmation.
 - [ ] Escapes raising the seedbank are reported, not hidden.
 - [ ] Cross-season carryover is visible at the start of the next season.
 - [ ] A rejected tool explains why and offers a valid alternative.
 - [ ] The result appears in the journal/inbox and can be inspected.
+- [ ] No raw tool name, JSON or field id appears as the only player label.
+- [ ] The pass ends on a receipt with cost, hours and seedbank before -> after; the deal line is on the confirm button.
+- [ ] A disabled ladder row keeps its cost and hours and states its reason; a test names the out-of-stage case.
+- [ ] At 360 px the weed screen and forecast have no horizontal overflow, 44 px targets and axe is clean.
 
 ## Core dependencies (out of scope)
 
-- Seedbank growth, control and cover coefficients are engine calibration (`soil.ts:1249-1266`).
-- Tool economics and stage legality are engine and catalog rules (`application-constraints.ts:897-966, 1683-1737`).
-- The multi-season projection is engine advice; the UI renders it as a forecast (`soil.ts:1268-1310`).
-- Resistance feedback from sprays is engine state (`agronomy.ts:614-730`).
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
-  - weed screen
-- **Still open** (this report's own Gaps):
-  - **The central fantasy is deliberately hidden.** The field view replaces the seedbank with a three-value stage and a fixed pressure (`observe-views.ts:2940-2963`), and the UI does not even render that band outside the Crop desk planner, so the player can never watch the meter fall. - still open
-  - **No forecast.** The only forward-looking weed text is one alert sentence for next season (`observe-alerts.ts:2293-2310`); the three-season projection and its assumptions have no surface. - still open
-  - **No ladder.** The scout payload already ranks weeder, hoe and herbicide by cost with hours and chemical flag (`field-work.ts:995-1008`), but the outcome banner shows only a headline (`outcome-banner.tsx:197-238`), so the comparison dies in the tool result. - still open
-  - **No escapes.** `seedbank` growth on escape is engine-side (`soil.ts:1262`) with no player-visible event, and the Night recap has no weed line (`feedback.ts:76-114`). - still open
-  - **No history.** Nothing lists past weed passes with cost and seedbank after; the Pest desk's history is spray resistance only (`pest-desk.tsx:717-729`). - still open
-  - **No cover chip or action on the field card.** Cover-mix credit exists in the planner (`field-pass-planner.tsx:173-199`) but the field card shows only crop, stage and acres (`selected-entity.tsx:13-42`), and no catalog action plants a cover mix. - still open
-  - **Resistance is detached from weeds.** The resistance card lives under the Pest desk (`pest-desk.tsx:859-930`) while the weed window lives in the Crop desk (`crop-desk.tsx:1076-1089`); a weed row has no resistance chip. - still open
-  - **No glossary anchor.** `seedbank` is absent from `glossary.ts` (rotation and cover crop are present at `glossary.ts:56-69`), so a new term has nowhere to open. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- Seedbank growth, control and cover coefficients are engine calibration (`soil.ts:1259-1277`; `agronomy.ts:1481-1504`).
+- Tool economics and stage legality are engine and catalog rules (`application-constraints.ts:895-960`).
+- Multi-season projection is engine advice (`soil.ts:1283-1331`); the UI renders it as a forecast.
+- Resistance feedback from sprays is engine state (`application-constraints.ts:1791-1828`).

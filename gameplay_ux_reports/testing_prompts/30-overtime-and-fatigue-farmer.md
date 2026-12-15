@@ -1,96 +1,86 @@
-# Overtime and fatigue - gameplay UX analysis
+# Overtime, fatigue and onboarding ramp - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/testing_prompts/30-overtime-and-fatigue-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the People desk shows a fatigue number per worker, an onboarding ramp note, coverage gaps and hourly payroll, and the task wizard warns about overtime; but there is no fatigue band with a threshold, withheld-pay line, critical review queue, shift planner, capacity bar or next-day availability projection.
+Partially supported - the People desk already shows a fatigue band with its points, a day ring with a 10-hour tick, overtime hours, ramp days, coverage gaps at a 70 threshold, withheld pay per worker and a critical-review backlog; but there is no shift planner week strip, no capacity bar with the reserve, no per-task withheld line with its reason and Review action, no adjusted task duration for a ramping hand, and no probe card that records a held or not-held attempt.
 
 ## What the prompt asks for
 
-- Show fatigue accumulating across long days and recovering at night, with the availability threshold stated in hours.
-- Show withheld pay for unreviewed critical work as a held line with amount, reason and a release action - never a silent shortfall.
-- Show the onboarding ramp as days remaining and its effect on task duration.
-- Refuse hours beyond the crew capacity reserve, naming the reserve portion.
-- Show a fatigued or unramped worker's reduced effect on a skilled operation instead of a full-effect completion.
-- Make each expected refusal a win: the probe card records held or not-held, and a silent full-effect success is flagged as a finding.
-- A crew roster card per worker: name, role, fatigue band (Fresh / Tiring / Fatigued / Rest required) with points, hours this week, next-day availability and a ramp chip.
-- A shift planner with a week strip and tomorrow's projected band when a day is pushed past the line.
-- A critical review queue with one row per unreviewed critical task, the pay held and a Review verb.
-- A pay settlement ticket with gross, withheld (reason per line) and net.
-- A capacity bar separating scheduled hours, the overhead reserve and free hours.
-- A hire card with candidate, skill, ramp length and first-week output labelled an estimate.
-- An empty state: "No worker is over their limit today. The capacity bar still shows the reserve you cannot schedule."
-- Warnings at the band edge, and when skipping review: "This task is critical - $X stays withheld until it is reviewed".
-- Never hidden: a withheld line, a worker who silently stayed available past the threshold, or a new hire at full output during the ramp.
+- Fatigue accumulates across consecutive long days and recovers at night, with the availability threshold stated in hours.
+- Withheld pay for unreviewed critical work is a held line with amount, reason and a release action - never a silent shortfall.
+- Onboarding ramp is shown as days remaining and its effect on task duration, for the whole ramp.
+- Hours beyond the crew capacity reserve are refused, with the reserve portion named.
+- A fatigued or unramped worker's reduced effect on a skilled operation is shown, not a full-effect completion.
+- Each expected refusal is a win: the probe card records held or not-held, and a silent full-effect success is flagged as a finding.
+- The shift planner shows hours requested, hours allowed, tomorrow's fatigue band, the overtime wage and cash after before Confirm.
+- The review queue shows the amount released and each withheld row links to the task holding it.
+- The capacity bar separates scheduled hours, the reserve and free hours.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Fatigue accrues and recovers, threshold stated | partial | partial | partial | Worker card shows "Fatigue N/100" (`people-desk.tsx:225-227`); the engine threshold is 90 and the gain/recovery are published (`labor.ts:163-168, 336, 464-476`) but not shown |
-| Withheld pay line with release | no | no | no | `settleWorkerPay` withholds and emits a notice (`labor.ts:358-414`; `labor-system.ts:989-1000`); no UI reads `withheldPayCents` |
-| Onboarding ramp days and duration effect | partial | partial | partial | Ramp note in the roster (`crew-plan.ts:220-264`; `people-desk.tsx:700-716`); no adjusted duration |
-| Refuse hours beyond the reserve | no | partial | partial | `workerAvailable` caps at 1.5x shift and fatigue 90 (`labor.ts:464-476`); `set_labour_reserve` is a generic tool (`labor.ts:1537-1600`) |
-| Reduced effect for fatigued or unramped work | no | no | no | The wizard says the engine applies modifiers (`worker-task-wizard.tsx:110-125`); the receipt shows no effect figure |
-| Probe card records held / not-held | no | no | no | No probe or finding surface exists |
-| Crew roster card with band and availability | partial | partial | partial | Roster table has fatigue and onboarding columns (`people-desk.tsx:650-716`); no band, hours this week or next-day availability |
-| Shift planner with tomorrow's band | no | no | no | No planner component; `set_worker_schedule` is a generic form (`labor.ts:959`) |
-| Critical review queue | no | no | no | `verify_task` is the enabling tool for withheld pay (`labor-performance.ts:119-130`); no queue exists |
-| Pay settlement ticket gross / withheld / net | no | no | no | The payroll board reports hourly rates only (`people-desk.tsx:371-412`); no settlement ticket |
-| Capacity bar with reserve | no | no | no | `ownerHoursStatusForState` publishes used, budget, cap and projection (`labor-system.ts:150-170`); no component reads it |
-| Hire card with ramp chip | partial | partial | partial | `hire_worker` is a generic action (`labor.ts:316`); the hire hint mentions a 14-day ramp (`hints.ts:26-27`) |
-| Empty state | no | no | no | No dedicated labour limit screen exists |
+| Fatigue accrues, recovers, threshold in hours | partial | partial | partial | Worker card shows points and band (`people-desk.tsx:340-345`); bands are 50/80 (`crew-plan.ts:897-904`) and a gap at 70 (`582-585`, `648-653`); no night-recovery line or "hours until unavailable" |
+| Withheld pay as a held line with reason and release | partial | partial | partial | Payroll board lists withheld totals and per worker (`people-desk.tsx:1041-1050`, `1098-1153`; `crew-plan.ts:697-737`, `790-804`); critical backlog lists ids (`1297-1310`); no per-line reason or Review verb |
+| Ramp days and duration effect | partial | partial | partial | "Ramping Nd" (`people-desk.tsx:430-432`), `rampDaysRemaining` (`crew-plan.ts:1052`), onboarding note (`262-302`); the engine applies a 1.25x hours factor (`labour-ramp.ts:20`, `87-...`) but no preview shows the adjusted duration |
+| Refuse hours beyond the capacity reserve | no | no | no | The guided hours field is 1-12 with no capacity check (`worker-task-wizard.tsx:239-255`); the reserve is engine state (`workforce.ts:912-932`) and is not projected |
+| Reduced effect on a skilled operation | partial | partial | partial | The wizard blocks a skill shortfall (`worker-task-wizard.tsx:60-70`, `125-132`) and gauges fatigue (`212-222`); its preview only says the engine applies modifiers (`120-124`) |
+| Probe card records held / not-held | no | no | no | No attempt ledger exists; the finding pattern appears only in prompt language |
+| Shift planner week strip and deal block | no | no | no | No shift planner component exists |
+| Review queue with released amount | partial | partial | partial | Delegation board lanes and Approve/Reject open a verify action (`people-desk.tsx:1367-1388`); the amount held is not shown per task |
+| Capacity bar with reserve and free hours | no | no | no | `CapacityView` carries machine and crew slots only (`protocol.ts:3839-3846`); no reserve split |
 
-Legend: yes = fully served today; partial = some of it is visible or doable, but not the whole requirement; no = nothing in the dashboard serves it.
+Legend: yes = the requirement is met on that surface; partial = some evidence is present but the player cannot complete or verify it there; no = absent.
 
 ## Gaps
 
-- The fatigue display is a raw number, not a band: `people-desk.tsx:225-227` shows "Fatigue N/100" with no Fresh / Tiring / Fatigued / Rest required label and no threshold; the 90-point availability cutoff lives only in `workerAvailable` (`labor.ts:464-476`).
-- Withheld pay is invisible: `withheldPayCents` and the `CRITICAL_TASK_REVIEW_FAILED` notice (`labor.ts:116-121, 346-414`; `labor-system.ts:989-1000`) are never surfaced, and payroll shows rates only (`people-desk.tsx:371-412`).
-- There is no review queue: `failedReviewWithholdingCents` (`labor.ts:445-460`) computes the held amount and `verify_task` is named as the release tool, but the player has no list of held tasks.
-- The capacity reserve has no surface: `ownerHoursStatusForState` (`labor-system.ts:150-170`) and `reserveHoursForState` are reachable only through `get_worker_exposure` behind a generic form (`labor.ts:2098-2145`).
-- The shift planner is absent: `dailyLaborCycle` (`labor-system.ts:172-205`) computes capped hours, overtime hours, the premium and ignored excess, but no screen previews tomorrow's fatigue or the cap.
-- Ramp only annotates: `onboardingNote` (`crew-plan.ts:220-264`) writes a sentence; nothing shows the adjusted task duration or the reduced output.
-- The task wizard's estimate is base wage only with two heuristic warnings (`worker-plan.ts:55-68`), and it explicitly defers to the engine for skill, fatigue, overtime and vague instructions (`worker-task-wizard.tsx:110-125`).
-- The overnight recovery is invisible: `NIGHT_FATIGUE_RECOVERY_POINTS = 12` (`labor.ts:336`) and the night chore debit (`labor-system.ts:101-115`) never appear in the Day recap (`feedback.ts:76-121`).
-- No probe or finding card exists to record an expected refusal as a win.
-- The glossary has "Fatigue" (`glossary.ts:388-393`) and "Crew day" (`:381-386`) but no "ramp", "reserve" or "withholding" entry.
+- The hours input is a free 1-12 number (`worker-task-wizard.tsx:239-255`); nothing clamps it to remaining capacity, names the reserve, or defaults to the remaining safe hours.
+- The reserve is real engine state - `RESERVE_HOURS_PER_ON_CALL_HEAD` and `crewHoursAfterReserve` (`workforce.ts:912-932`) - but no projection reaches the dashboard.
+- The payroll board shows *that* pay is withheld but not *why* per worker; the holding task is only a count and id list in the delegation board (`people-desk.tsx:1297-1310`).
+- Ramp is a chip with days but the task preview's duration is not adjusted; the engine's 1.25x factor (`labour-ramp.ts:20`) is invisible.
+- Fatigue has two vocabularies - the 50/80 band (`crew-plan.ts:897-904`) and the 70 coverage gap (`582-585`) - with no explanation of which gates what.
+- There is no "tomorrow" projection on the worker card; `nextDayAvailability` does not exist in `WorkerReadiness` (`crew-plan.ts:950-980`).
+- No shift planner week strip, so a long day cannot be seen as a week shape.
+- No receipt for a shift or a review: the generic receipt covers whatever the tool returns (`action-dialog.tsx:883-981`).
+- `glossary.ts` defines fatigue (`566-570`) and overtime (`616-621`) but not "ramp" or "reserve", and nothing explains the two thresholds.
 
 ## Proposed UX
 
-- **Crew roster card** per worker: name and role, a fatigue band chip with the points behind it, hours this week, next-day availability ("available", "at risk", "rest required"), a ramp chip ("Ramp day 2 of 14") on new hires, and the weekly wage with the withheld amount when present.
-- **Shift planner**: a week strip of hours per day, a marker at the availability line, tomorrow's projected band in the day cell, and the overtime premium for the proposed day; dragging past the line turns the day amber with "One more long day leaves Rosa unavailable tomorrow".
-- **Critical review queue**: rows of unreviewed critical tasks with the task, worker, hours and the held amount, plus a Review verb that opens `verify_task` prefilled.
-- **Pay ticket**: gross accrued, withheld lines each with a reason and a link to the holding task, and net. A released hold collapses into net with a single settle.
-- **Capacity bar**: scheduled hours, the overhead reserve, free hours, and the owner's used/budget/cap from `ownerHoursStatusForState`.
-- **Hire card**: candidate, skill, wage, ramp length and first-week expected output labelled an estimate.
-- **Probe card**: each expected refusal recorded as held or not-held with the hours requested and the reason; a full-effect success past a limit is flagged as a finding, not a reward.
-- **Primary flow**: open the crew card -> plan a shift -> preview tomorrow's fatigue and the withheld pay -> confirm -> recover with a rest day or a review -> watch availability return.
-- **Empty state**: "No worker is over their limit today. The capacity bar still shows the reserve you cannot schedule."
+- **Crew roster card:** name, role, a fatigue band chip with points and a bar, hours this week, "next day: available / rest required" and a ramp chip "Ramp day 2 of 14". Keep the day ring (`people-desk.tsx:183-240`) and add the hours-until-unavailable figure beside it.
+- **Shift planner (new):** a week strip, one column per day, with scheduled hours and a reserve line; dragging past the availability line turns the day amber and shows tomorrow's projected band. A deal block - hours requested, hours allowed, tomorrow's band, overtime wage, cash after - sits under it before Confirm.
+- **Capacity bar:** three segments - scheduled, reserve, free - with the reserve labelled "kept for emergencies" and the exact hours.
+- **Critical review queue:** one row per unreviewed critical task with the pay held, the worker and a Review verb; Review opens the verify form and ends in a receipt with the amount released.
+- **Pay settlement ticket:** gross, withheld per line with a reason ("2 h - critical task not reviewed"), net, and each withheld row linking to its task.
+- **Hire card:** candidate, skill, ramp length, and first-week expected output labelled an estimate, with the ramp's hour factor in plain words.
+- **Task preview:** adjusted duration for a ramping or fatigued hand ("planned 4 h -> expected 5.2 h: ramp 1.25x, fatigue tiring"), the wage estimate and the reduced-effect note.
+- **Probe card:** a small ledger of attempts - "Schedule past reserve: held", "Withdraw a treated hive: held" - with a finding banner when a limit should have held and did not.
+- **Primary flow:** notice the band -> open the planner -> see tomorrow's cost -> confirm -> receipt -> rest day -> availability returns.
+- **Empty state:** "No worker is over their limit today. The capacity bar still shows the reserve you cannot schedule."
 
 ## Data and server needs
 
-- Add a typed `DeskViews.labor` slice (`protocol.ts:931`): per worker fatigue, band, shift hours, hours worked this week, availability tomorrow, ramp days left, withheld cents, wage, overtime premium and the reserve hours.
-- Project `ownerHoursStatusForState` (`labor-system.ts:150-170`), `crewPoolStatus` and `reserveHoursForState` into the context so the capacity bar is not a client guess.
-- Expose the withheld tasks: task id, worker, hours, held cents and the reason, from the same authority as `failedReviewWithholdingCents` (`labor.ts:445-460`).
-- Return `DailyLaborCycle` fields (`cappedHours`, `overtimeHours`, `overtimePremiumCents`, `excessHoursIgnored`, `fatigue`) in the shift preview details (`protocol.ts:1240-1248`).
-- Show the ramp effect as engine-published numbers: ramp days remaining and the duration or efficiency multiplier, never a client-side estimate.
-- Include night recovery and overtime premium lines in a `nightSummary` block or the Day recap.
-- Keep `redactSeeds` (`observation.ts:77`): fatigue points and pay cents are not RNG seeds.
+- Project the crew capacity split - scheduled, reserve, free - from `crewHoursAfterReserve` and `reserveHoursForState` (`workforce.ts:912-932`) into the labour or readiness desk.
+- Publish a per-worker next-day availability and projected fatigue band as an estimate with its basis.
+- Publish the holding task, reason and amount behind each withheld-pay line so the ticket can link it.
+- Return the ramp hours factor and adjusted duration in the task preview details (`labour-ramp.ts:20`, `87`).
+- Publish night recovery as a line (hours recovered, band after) in the Night close or day recap.
+- Keep the reserve and fatigue math engine-owned; the UI displays, never recomputes (`protocol.ts` readiness slice).
 
 ## Accessibility
 
-- Fatigue is a text band plus a numeric value plus a bar - never colour alone.
-- Hours read as "46 h", pay as "$X withheld", fatigue as points; all numbers are tabular and unit-bearing.
-- The shift planner is keyboard-reachable: arrows move between days, Enter edits hours, Escape cancels and restores the previous value.
+- Keyboard path: crew card -> shift planner -> hours field -> deal block -> Confirm; arrows move between days, Enter edits hours, Escape cancels with a discard guard and returns focus to the crew card.
+- Fatigue is a text band plus a numeric value plus a bar - never colour alone (`people-desk.tsx:340-345` already pairs word and points).
+- Hours read as "46 h", pay as "$X withheld", fatigue as points; all numbers tabular and unit-bearing.
 - Reduced motion: the fatigue bar updates without a pulse and a refusal never shakes.
-- The ramp chip reads "day 2 of N" instead of animating a worker slowing down.
-- "Ramp" is explained once in plain language: "a new hire needs time to reach full speed".
+- The ramp chip reads "day 2 of N" instead of animating a worker slowing down; "ramp" is explained once as "a new hire needs time to reach full speed".
+- The planner and pay ticket fit 360 px without horizontal overflow - the week strip scrolls as days, not as a table - and every row action is a 44 px target.
+- The withheld amount's accessible name includes its reason, not just a red number.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** a worker has finite hours, pay is for work that was done and reviewed, and rest restores people.
+- **Prerequisites:** a worker has finite hours, pay is for work done and reviewed, and rest restores people.
 - **Likely misconception:** that overtime is free output and a new hire is a full worker on day one; the card corrects both with tomorrow's fatigue and the ramp in days.
 - **First success:** seeing a fatigued worker correctly refused, then recovering them with a rest day and watching availability return.
 - **Teaching order:** capacity bar -> fatigue band -> night recovery -> critical review and withholding -> onboarding ramp -> reduced skilled effect.
@@ -98,23 +88,25 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 
 ## Usability risks
 
-- **Fatigue is read as morale** - prevention: the band is labelled "fatigue" and shows the points behind it, not a mood face; recovery: the tooltip separates fatigue, morale and health.
-- **Withheld pay is read as a bug** - prevention: the pay ticket names the task, the amount and the Review action; recovery: the queue links back to the exact task.
-- **The ramp looks like lag** - prevention: the ramp chip says "day 2 of N" and the task preview shows the adjusted duration; recovery: the hire card explains the ramp.
-- **Trust risk: a silent full-effect success after a limit** - prevention: the probe card records held or not-held for every expected refusal; recovery: the finding banner holds the row until acknowledged.
+- **Fatigue is read as morale** - prevention: the band is labelled "fatigue" with points, not a mood face; recovery: the detail separates fatigue, morale and health.
+- **Withheld pay is read as a bug** - prevention: the ticket names the task, amount and Review action; recovery: the queue links the exact task.
+- **The ramp looks like lag** - prevention: the ramp chip says "day 2 of N" and the preview shows the adjusted duration; recovery: the hire card explains the ramp.
+- **The overtime preview hides tomorrow's cost** - prevention: the planner always shows tomorrow's band before Confirm; recovery: undo the shift from the journal.
+- **A worker is disabled in the picker with no visible reason** - prevention: unavailable workers stay listed under a group whose heading states the reason; recovery: the group links to the rest-day action.
+- **Trust risk: a withheld amount of zero reads as "paid in full"** - prevention: a not-yet-settled row reads "pending settlement", never $0; recovery: the row updates when Night closes.
 
 ## Emotional experience and pacing
 
-- **Before:** ambition with a little greed - more hours must mean more done.
+- **Before:** ambition with a little greed - more hours means more done.
 - **During:** tension as the fatigue bar approaches the line and the withheld amount grows.
 - **After:** respect when the farm holds the line; relief when a rest day restores a worker; a cold, honest note when someone was pushed too far.
 - **Peak and ending:** the peak is the first refusal that names tomorrow's cost; the ending is a crew that performs because it was rested and reviewed, not because it was pushed. Remove the feeling of being punished by hidden math.
 
 ## Juice and feedback moments
 
-- **Fatigue band crosses the line** (level 2): the chip moves to "Rest required" and tomorrow's day turns amber on the strip; reduced motion: a static chip and amber day; sound: one low, soft note, opt-in.
+- **Fatigue band crosses the line** (level 2): the chip moves to "Rest required" and tomorrow's day turns amber on the strip; reduced motion: static chip and amber day; sound: one low, soft note, opt-in.
 - **Pay releases after review** (level 2): the withheld row collapses into net and the ticket settles once; reduced motion: final numbers; sound: one quiet ledger click, opt-in.
-- **Unlimited overtime accepted** (level 3, a finding): the row is held with a text banner "This should have been refused" until acknowledged; reduced motion: a static held row; sound: none - it must not feel like a reward.
+- **Unlimited overtime accepted** (level 3, a finding): the row is held with a text banner "This should have been refused" until acknowledged; reduced motion: static held row; sound: none - it must not feel like a reward.
 
 ## Open questions
 
@@ -127,35 +119,20 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] Overtime cannot schedule a worker beyond availability, and the preview shows tomorrow's cost before confirm.
-- [ ] Withheld pay shows the amount, the holding task and a Review action; releasing it updates the ticket.
-- [ ] A new hire's ramp shows days remaining and the adjusted task duration for the whole ramp.
-- [ ] A fatigued or unramped worker's skilled operation shows reduced effect, never full effect.
+- [ ] Overtime cannot schedule a worker beyond availability, and the preview shows tomorrow's cost before Confirm.
 - [ ] The capacity bar separates scheduled hours, the reserve and free hours.
+- [ ] Withheld pay shows the amount, the holding task and a Review action; releasing it updates the ticket.
+- [ ] A new hire's ramp shows days remaining and the adjusted task duration.
+- [ ] A fatigued or unramped worker's skilled operation shows reduced effect, never full effect.
 - [ ] A silent full-effect success after a limit is flagged as a finding, not a reward.
+- [ ] The overtime hours field is bounded by remaining capacity, unit-labelled in hours, and defaults to the safe maximum; the projected fatigue is marked an estimate.
+- [ ] No worker id, tool name or JSON appears on the crew card, planner or pay ticket.
+- [ ] The planner and pay ticket render at 360 px without horizontal overflow, pass axe with no serious or critical violations, and Escape returns focus to the crew card.
 
 ## Core dependencies (out of scope)
 
-- Fatigue accumulation and night recovery are engine-owned; the UI displays the points and bands the engine publishes.
-- Pay withholding for unreviewed critical work is settlement behavior; the UI shows its verdict.
-- The onboarding ramp's effect on task performance is engine math; the UI shows days and adjusted duration.
-- Crew capacity and the overhead reserve are scheduler authority; the UI never recomputes them.
+- Fatigue accumulation and night recovery are engine-owned (`labor-system.ts`, `crew-morale.ts`); the UI displays the points and bands the engine publishes.
+- Pay withholding for unreviewed critical work is settlement behaviour (`delegation.ts`, `finance/transfers-night.ts`); the UI shows its verdict.
+- The onboarding ramp's effect on task performance is engine math (`labour-ramp.ts:20`, `87`); the UI shows days and adjusted duration.
+- Crew capacity and the overhead reserve are scheduler authority (`workforce.ts:912-932`); the UI never recomputes them.
 - If the engine does not publish a projected value, the card shows "Not available" instead of estimating.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
-- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - The fatigue display is a raw number, not a band: `people-desk.tsx:225-227` shows "Fatigue N/100" with no Fresh / Tiring / Fatigued / Rest required label and no threshold; the 90-point availability cutoff lives only in `workerAvailable` (`labor.ts:464-476`).
-  - Withheld pay is invisible: `withheldPayCents` and the `CRITICAL_TASK_REVIEW_FAILED` notice (`labor.ts:116-121, 346-414`; `labor-system.ts:989-1000`) are never surfaced, and payroll shows rates only (`people-desk.tsx:371-412`).
-  - There is no review queue: `failedReviewWithholdingCents` (`labor.ts:445-460`) computes the held amount and `verify_task` is named as the release tool, but the player has no list of held tasks.
-  - The capacity reserve has no surface: `ownerHoursStatusForState` (`labor-system.ts:150-170`) and `reserveHoursForState` are reachable only through `get_worker_exposure` behind a generic form (`labor.ts:2098-2145`).
-  - The shift planner is absent: `dailyLaborCycle` (`labor-system.ts:172-205`) computes capped hours, overtime hours, the premium and ignored excess, but no screen previews tomorrow's fatigue or the cap.
-  - Ramp only annotates: `onboardingNote` (`crew-plan.ts:220-264`) writes a sentence; nothing shows the adjusted task duration or the reduced output.
-  - The task wizard's estimate is base wage only with two heuristic warnings (`worker-plan.ts:55-68`), and it explicitly defers to the engine for skill, fatigue, overtime and vague instructions (`worker-task-wizard.tsx:110-125`).
-  - The overnight recovery is invisible: `NIGHT_FATIGUE_RECOVERY_POINTS = 12` (`labor.ts:336`) and the night chore debit (`labor-system.ts:101-115`) never appear in the Day recap (`feedback.ts:76-121`).
-  - No probe or finding card exists to record an expected refusal as a win.
-  - The glossary has "Fatigue" (`glossary.ts:388-393`) and "Crew day" (`:381-386`) but no "ramp", "reserve" or "withholding" entry.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

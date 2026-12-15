@@ -69,12 +69,8 @@ export interface MachineState {
   readonly grainTankBu?: number;
   readonly grainTankCapacityBu?: number;
   /**
-   * Installed-field seam for self-propelled irrigation kit.
-   * Purpose: binds a pivot to one field so a configure step is required before
-   * it can irrigate another field; read by the shared work-order capability gate.
-   * Owner: tools/registry/machinery-configure.ts stamps it from a real field id;
-   * the field rate is a bounded, state-derived mm/hour setting, never a caller
-   * price. Sync: `installedFieldId` must match an existing field id in state.
+   * Installed-field seam for self-propelled irrigation kit: binds a pivot to one
+   * field, stamped from a real field id. `installedFieldId` must exist in state.
    */
   readonly installedFieldId?: string;
   readonly applicationRateMmPerHour?: number;
@@ -92,23 +88,16 @@ export interface MachineState {
    */
   readonly calibrationDays?: Readonly<Record<string, number>>;
   /**
-   * T8 upkeep observer seams (additive only, absent in standard opens).
-   * `odometerKm` accumulates field-work distance in every ruleset at the
-   * published 10 km/h seam and resets to 0 when a service clears the clock, so
-   * the 500 km interval is reachable. `laidUp` marks a machine winter-stored
-   * by the Night lay-up event; `layUpThroughYearIndex` keeps that protection
-   * across the crop-year boundary so a spring freeze cannot charge a second
-   * storage fee on the same physical lay-up.
+   * Upkeep observer seams (additive, absent in standard opens): `odometerKm`
+   * accumulates field-work distance and resets on service, and `laidUp` plus
+   * `layUpThroughYearIndex` keep winter storage across the crop-year boundary.
    */
   readonly odometerKm?: number;
   readonly laidUp?: boolean;
   /**
-   * Covered-storage structure holding this machine. Purpose: a laid-up
-   * implement must occupy a real `machine_shed` so cover condition and floor
-   * area gate winter protection and lay-up capacity. Owner: machinery logistics
-   * writes it from a live structure id; the sale handler clears it. Sync:
-   * `applyMachineColdExposure` reads the referenced structure's condition, and
-   * the invariant hub rejects a dangling id.
+   * Covered-storage structure holding this machine: a laid-up implement must
+   * occupy a real `machine_shed`, whose condition gates winter protection. The sale
+   * handler clears it and the invariant hub rejects a dangling id.
    */
   readonly layUpStructureId?: string;
   readonly layUpYearIndex?: number;

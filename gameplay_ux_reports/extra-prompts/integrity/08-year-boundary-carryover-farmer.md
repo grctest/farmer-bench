@@ -4,114 +4,118 @@
 
 ## Verdict
 
-Partially supported - the engine already computes year-safe paused TTL, machine hold, bump caps and lifecycle sweeps (`carry-over.ts:376-395`, `financial-lifecycle.ts:55-64`) and ships them as `carryover` (`observe.ts:3055-3078`), and the Finance desk renders a generic "Year boundary" panel from it (`finance-desk.tsx:808-910`), but no surface labels a countdown's day basis, shows the cap as "capped", or shows the day value a resume decision used.
+Partially supported - the engine carries paused TTL, overdue bumps, machine holds and resume windows across day 365 on absolute run days, and the desk shows a carry-over table, but no countdown states its own basis, cap or auto-cancel day, and the lifecycle diff is absent.
 
 ## What the prompt asks for
 
-- Every countdown labelled with its basis: absolute run days versus the resetting crop-year day.
-- A paused order's TTL continuing across day 365.
-- An overdue order's priority bump stopping at its cap, never exceeding it after the boundary.
-- A machine hold surviving the year boundary.
-- Calendar-keyed lifecycle records continuing to age at Night.
-- A field-by-field diff of persisted work-order and lifecycle state before and after the boundary.
-- A day counter showing both "Day 363" and "crop year 1, day 363".
-- Resume decisions showing the day value they used.
+- Every countdown names whether it runs on absolute run days or the resetting crop-year day.
+- A paused order keeps using its TTL across the boundary.
+- An overdue order's priority bump stops at its cap and never exceeds it after day 365.
+- A machine hold survives the boundary.
+- Calendar-keyed records keep aging at Night.
+- A field-by-field diff of persisted work-order and lifecycle state before and after.
+- A day counter with both labels, a carry-over card, a machine card, a finance lifecycle card.
+- Pause and hold previews showing remaining TTL, the cap that applies and the auto-cancel day.
+- A boundary receipt ("TTL 18 of 30, hold 9 of 14, bump capped at 3") and a per-field diff verdict.
+- A bounded sleep span with a preview of the day after the step.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Day counter with both labels | partial | no | no | `FarmSummary` shows "Day X · Year Y" (`farm-summary.tsx:57`); `SeasonJourney` shows Y{year+1} month/day-of-month (`season-journey.tsx:35-38`); no crop-year day or absolute run day |
-| Paused TTL card | partial | no | no | `pausedDays` rows are flattened into the Year boundary panel (`finance-desk.tsx:808-910`, `carryover-plan.ts:166-172`); no used/remaining pair, no auto-cancel day |
-| Overdue bump cap | partial | no | no | `overdueBumps` and `bumpCap` are published (`observe.ts:3146-3155`) but render as two unrelated key/value rows; no "capped" state |
-| Machine hold card | partial | no | no | `machineHoldRemainingDays` is published (`observe.ts:3149-3152`); it is one flattened row, with no machine, crew or release day |
-| Lifecycle aging card | no | no | no | `lifecycleAges` is declared on `CarryoverObservation` (`observe.ts:3069-3077`) but never populated by `carryoverObservation` (`:3130-3165`) |
-| Basis label per countdown | no | no | no | No row says absolute or crop-year; keys are just path labels (`carryover-plan.ts:112-123`) |
-| Boundary diff and export | partial | no | no | "Opening change" compares cash/debt/NAV only (`finance-desk.tsx:259-272`, `:848-910`); no work-order or lifecycle diff, no verdict, no export |
-| Resume decision day value | no | no | no | The resume tools exist (`scheduler.ts:1161`, `:1297`) but no surface shows the day used |
-| Pause and hold controls | no | no | no | The tools exist (`scheduler.ts:440`, `:1297`) but no pause/hold verb is in `action-catalog.ts` |
-| Honest "unavailable" age | no | no | no | A missing lifecycle age is simply absent from the flattened record (`carryover-plan.ts:90-97`) |
+| Day counter with absolute day and crop-year day | partial | partial | no | `farm-summary.tsx:221` reads "Day N · Year Y+1"; `contract-book.tsx:27-28` uses `Y{yearIndex} day N`, a different convention |
+| Per-countdown basis label | partial | no | no | `integrity-desk.tsx:721-726` prints one desk-level basis, not one per row |
+| Paused TTL across the boundary | partial | no | no | `work-orders-desk.tsx:384-455` shows a TTL bar and "auto-cancels in Xd"; `carry-over.ts:376-400` ages on absolute days |
+| Bump cap never exceeded | partial | no | no | `work-orders-desk.tsx:410-415` shows `bumps x/cap` only when bumps > 0; no `capped` word or excess |
+| Machine hold survives | partial | no | no | `work-orders-desk.tsx:445-450` says "machine held for Xd more"; no machine card names the crew or release day |
+| Lifecycle aging card | no | no | no | `CarryoverObservation.lifecycleAges` is declared (`observe.ts:3648-3655`) but never filled (`3762-3800`) |
+| Boundary diff before/after | no | no | no | no component compares persisted state across the boundary |
+| Pause/hold preview with TTL, cap, auto-cancel | no | no | no | pause and resume are registry tools (`scheduler.ts:454`, `1311`); the dialog preview is generic |
+| Bounded sleep with next-day preview | partial | partial | no | `day-clock.tsx:57-77` clamps 1-30 days and shows a wake day; it does not preview both day bases |
+| Empty state | partial | no | no | the carry-over card says "No paused or overdue work orders at this clock" (`integrity-desk.tsx:728-731`) |
 
-Legend: yes = fully served; partial = some published data or a generic surface exists; no = no player-facing affordance.
+Legend: yes = the surface exists and reads the real value; partial = something is shown but not the required evidence; no = absent.
 
 ## Gaps
 
-- The Year boundary panel is a generic recursive dump: `carryoverRows` flattens the record into at most 40 path-labelled rows (`carryover-plan.ts:34`, `:161-172`) and groups them only as money/count/state/other (`:174-186`). An order's TTL, hold and bump become separate lines with no shared card.
-- `carryoverObservation` returns `yearIndex`, `day` and the per-order numbers (`observe.ts:3160-3165`) but never fills `lifecycleAges`, so the interface promises a lifecycle view the projection cannot show (`:3069-3077`).
-- The basis is invisible even though the engine is explicit: `pausedDays` computes with `absoluteRunDay` across years (`carry-over.ts:376-395`) and `overdueDays` likewise (`:557`); the UI never says so.
-- Caps are published constants - `MACHINE_HOLD_DAYS = 5`, `AUTO_CANCEL_PAUSED_DAYS = 21`, `OVERDUE_BUMP_CAP = 7`, `OVERDUE_AUTO_CANCEL_DAYS = 21` (`carry-over.ts:93-123`) - but the panel shows the numbers without the comparison that would make "capped" meaningful.
-- The day counter is split: `FarmSummary` shows absolute day and year (`farm-summary.tsx:57`), `SeasonJourney` shows calendar month/day (`season-journey.tsx:35-38`), and the HUD shows `day` and `phase` from the session (`GameScreen.tsx:761`). No single place pairs "Day 363" with "crop year 1, day 363".
-- Work orders reach the player only as generic records and bound orders in the equipment desk; there is no Work Orders desk, no pause/hold button and no resume-decision card.
-- The "Opening change" table compares `desks.finance` closing values to live finance values (`finance-desk.tsx:259-272`) - it is a money delta, not a boundary diff of work-order or lifecycle state.
-- No verdict field (carried / reset / capped) exists in the projection, and no export exists.
-- Trust trap: a flattened row like "Paused days: 18" cannot be told apart from a crop-year-keyed count that silently reset.
+- The day stamp mixes conventions: `Day N · Year Y+1` (`farm-summary.tsx:221`) versus `Y{yearIndex} day N` (`contract-book.tsx:27-28`); neither shows the absolute run day and the crop-year day side by side.
+- The carry-over card prints one basis line for the whole desk (`integrity-desk.tsx:721-726`) instead of a basis chip on each countdown, so a crop-year-keyed value would look identical to a carried one.
+- The card's bump column reads `x / cap` (`integrity-desk.tsx:788-790`) with no `capped` state and no excess; the cap-reached moment is invisible.
+- `autoCancelDays` is published (`observe.ts:3785`) but the desk table does not show the auto-cancel day, and no pause preview states it.
+- Machine holds appear only as a sentence in the paused rail; no machine card names the machine, crew, days held and release day.
+- Lifecycle ages are declared in the observation type but not produced, and no finance lifecycle card exists.
+- There is no boundary diff, no cross-boundary probe, no export and no before/after receipt.
+- The sleep dialog previews "wake on day N" in one basis only (`day-clock.tsx:218-220`); a sleep that crosses the crop-year boundary does not warn that crop-year-keyed countdowns will reset.
+- The emergency-credit card derives its due day as `day + periodDays` and subtracts 365 once (`finance-desk.tsx:450-451`), dropping the year index; the shown day cannot tell crop year 1 from crop year 2, and a multi-boundary span wraps wrong.
 
 ## Proposed UX
 
-- **Day counter** in the HUD: "Day 363 · crop year 1, day 363", and after the boundary "Day 366 · crop year 2, day 1", both labels always visible with the basis in small text.
-- **Carry-over card** on the Finance desk (replacing the raw dump above it, not adding a second panel): one section per order with days used of the TTL, days remaining, the auto-cancel day, the bump level and cap ("3 of 7 - capped" when it stops) and the machine hold ("9 of 14 days"), each labelled "absolute days" or "crop-year day".
-- **Machine hold card**: machine, crew, days held and release day, plus what the crew cannot do while held.
-- **Lifecycle card**: record, age, basis (calendar day or crop year) and next payment; a record without a published age reads "unavailable".
-- **Resume decision card**: "Resumed using day 366 (absolute), not crop-year day 1", with the order's own resume conditions.
-- **Boundary diff view**: field, before, after, expected, and a verdict of carried, reset or capped. A reset is a finding row, not a neutral one.
-- **Primary flow:** read the day counter → pause an order (from the order record's action) → sleep across day 365 → read the carry-over card → resume and see the day value → export the diff.
-- **Empty state**: "Nothing is pending across the boundary yet. Pause an order to watch it carry."
+- **Day counter**: "Day 363 - crop year 1, day 363", then after the boundary "Day 366 - crop year 2, day 1". Both labels are always written; the absolute day never resets.
+- **Carry-over card** with one row per countdown: what it is, used of total, remaining, a basis chip (`run days` / `crop-year days`), the cap and the auto-cancel or release day.
+- **Pause preview**: "Pausing uses 0 of 30 days. Auto-cancel on day 393." **Hold preview**: "Machine M-7 held for 14 days, releases day 379."
+- **Boundary diff**: field, before, after, expected, and a verdict of `carried`, `reset` or `capped`; a reset is a finding, not a neutral note.
+- **Machine hold card** on the machine detail: machine, crew, days held, release day and what the crew cannot do while held.
+- **Lifecycle card**: record, age, basis (calendar day or crop year) and next payment; "unavailable" when the age is not published.
+- **Sleep dialog**: bounded whole days, the day after the step in both bases, and a warning when a crop-year-keyed countdown will reset inside the span.
+- **Export boundary diff** and keep the per-field verdict in the journal.
+- Primary flow: notice the day counter -> pause an order -> cross the boundary -> read the receipt -> hold a machine -> inspect the bump cap -> open the lifecycle card -> export the diff.
 
 ## Data and server needs
 
-- Type `desks.carryover` as `CarryoverObservation` instead of `unknown` (`protocol.ts:954`) so the UI can render it safely; it is already bounded into the desk (`observation.ts:615-637`).
-- Add the day basis to each countdown: `{ basis: 'absolute' | 'crop_year', capDays, usedDays }`. The observation has the numbers but no explicit basis field (`observe.ts:3055-3078`).
-- Populate `lifecycleAges` in `carryoverObservation` from the Night sweep results (`financial-lifecycle.ts:55-64`, `:406`) or remove the field from the interface.
-- A `BoundaryDiffView` needs persisted before/after snapshots around the rollover; the store keeps phase snapshots (`run-store.ts:97-102`), so a diff route is feasible.
-- The resume decision needs the exact day value used; it is computed inside `pausedDays`/`absoluteRunDay` (`carry-over.ts:376-395`) but not published as a decision record.
-- `SessionView` already exposes `day` and `yearIndex` (`protocol.ts:596-597`, `:620`); the crop-year day should come from the engine calendar helper, not be re-derived in the UI.
-- `redactSeeds` (`observation.ts:72-90`) leaves these counters intact.
+- `CalendarView` (`protocol.ts:3207-3215`) needs the absolute run day and the crop-year day; `absoluteRunDay` already exists (`core/calendar.ts:94-101`).
+- Each carry-over row needs its own `basis`, plus `bumpCap`, `bumpCapped`, `bumpExcess`, `autoCancelDay` and `releaseDay`; the constants are published in `carry-over.ts:93`, `96`, `123`.
+- `CarryoverObservation.lifecycleAges` must be populated (`observe.ts:3648-3655`), or the desk must say it is unavailable.
+- A boundary-diff route over persisted snapshots before and after day 365, and an export route.
+- A sleep preview helper that converts the wake day into both bases and flags a crop-year reset; the arithmetic is `absoluteRunDay`, not a UI guess.
 
 ## Accessibility
 
-- Day numbers use tabular figures; "day 365" and "crop year 2, day 1" are both spelled out, never only one.
-- Countdowns show used and remaining as text, not just a bar; the bar is decorative and `aria-hidden`.
+- Day numbers are tabular; "day 365" and "crop year 2, day 1" are both spelled out, never only one.
+- Countdowns show used and remaining as text; the bar is decorative.
 - Carried, reset and capped are icon + word, never colour alone.
-- The carry-over table is keyboard navigable; Enter opens an order detail and Escape returns.
-- Reduced motion: the boundary roll is an instant swap, no rolling digits.
-- Sound is opt-in; the boundary tick never carries meaning by itself.
-- "Capped" and "reset" findings are announced in an `aria-live` region when the boundary crosses, not only by a colour change.
-- The machine-hold card names the crew in text, and the day basis is spelled out inside each countdown's accessible name.
+- Reduced motion: the boundary roll is instant; sound is opt-in.
+- Plain words - "days left", "held" - before "TTL" and "carry-over".
+- Keyboard: the day counter and each card share one Tab order; the diff table uses arrows and Enter to expand a field; Escape returns to the card.
+- 360 px: the day counter stacks both labels and the diff table becomes labelled rows with no horizontal overflow; Sleep and Pause are 44 px targets.
+- Each countdown's accessible name reads "18 of 30 days used, crop-year basis" and matches the visible text.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows a crop year is 365 days and that some records age by calendar.
 - **Likely misconception:** everything resets at year end. The day counter shows both bases and each card labels its own.
 - **First success:** a paused order crossing day 365 with its TTL intact.
-- **Teaching order:** day counter → pause → cross the boundary → hold → bump cap → lifecycle.
-- **Safe practice:** the cross-boundary probe runs on a practice run (`PlayScreen.tsx:400-403`), and the diff is read-only.
+- **Teaching order:** day counter -> pause -> cross the boundary -> hold -> bump cap -> lifecycle.
+- **Safe practice:** the cross-boundary probe runs on a practice season.
 
 ## Usability risks
 
-- **A crop-year reset is mistaken for TTL expiry** - prevention: the basis label on every countdown; recovery: the boundary diff.
-- **The bump cap is exceeded silently** - prevention: the cap is always shown beside the current bump; recovery: the overdue card finding.
-- **A machine hold is lost** - prevention: the hold card persists across the boundary; recovery: re-hold from the card.
-- **Trust risk: a countdown that looks continuous but is keyed to the resetting day** - prevention: the resume row shows the exact day value used; recovery: report the basis.
+- **A crop-year reset mistaken for TTL expiry** - prevention: the basis label on every countdown; recovery: the boundary diff.
+- **The bump cap exceeded silently** - prevention: the cap is always shown with a `capped` word; recovery: the overdue finding.
+- **A machine hold lost** - prevention: the hold card persists across the boundary; recovery: re-hold from the card.
+- **A countdown that looks continuous but is keyed to the resetting day** - prevention: the resume row shows the exact day value used; recovery: report the basis.
+- **A missing lifecycle age read as zero** - prevention: "unavailable" is its own state; recovery: open the record's basis.
+- **A disabled Resume with an invisible reason** - prevention: an auto-cancelled order says "restore from the diff" on the control; recovery: restore and re-pause.
+- **The bar read as the count** - prevention: used and remaining are always text; recovery: the diff shows both values.
+- **Mobile overflow in the boundary diff** - prevention: the diff stacks field / before / after / verdict at 360 px.
 
 ## Emotional experience and pacing
 
 - **Before:** wary - year ends are where quiet resets happen.
 - **During:** attentive comparison of before and after.
 - **After:** reassured when every count carries, and specifically concerned when one does not.
-- **Peak and ending:** the peak is crossing day 365 with counts intact; the ending is a clean boundary diff. Remove the silent dread of an invisible reset.
+- **Peak and ending:** the peak is crossing day 365 with counts intact; the ending is a clean boundary diff.
 
 ## Juice and feedback moments
 
 - **Crossing day 365** (level 2): the day counter rolls with a single boundary tick; reduced motion: instant swap; sound: one soft chime, opt-in.
-- **Paused TTL continues** (level 1): the used bar keeps its fill and the number does not jump; reduced motion: same; sound: none.
-- **Cap reached** (level 2): the bump stops with a "capped" label; reduced motion: static; sound: none.
+- **Paused TTL continues** (level 1): the used bar keeps its fill; reduced motion: same; sound: none.
+- **Cap reached** (level 2): the bump stops with a `capped` label; reduced motion: static; sound: none.
 
 ## Open questions
 
 - Should the year boundary be a celebration or a quiet checkpoint?
 - Should TTL be visible on every order card, or only when paused?
 - Which lifecycle records matter enough for a student to track?
-- Is the crop-year day in the HUD useful, or does it belong only in the carry-over card?
 
 ## Acceptance criteria
 
@@ -123,27 +127,14 @@ Legend: yes = fully served; partial = some published data or a generic surface e
 - [ ] The overdue bump never exceeds its cap after the boundary.
 - [ ] A machine hold survives the boundary.
 - [ ] A reset at the boundary is shown as a finding, not as normal expiry.
+- [ ] No raw order id, scheduler key or JSON appears on the carry-over card; each countdown states used and remaining in words.
+- [ ] The day counter shows the absolute day and the crop-year day together, before and after the boundary.
+- [ ] The pause preview shows TTL remaining, the cap and the auto-cancel day before commitment, and the boundary receipt repeats them after.
+- [ ] An exceeded cap shows both values, and an unavailable age says "unavailable", never zero.
+- [ ] A test names the carryover rule: a paused TTL, a hold and a capped bump are unchanged across day 365.
 
 ## Core dependencies (out of scope)
 
-- Scheduler carry-over, calendar day helpers and Night lifecycle aging are engine authority (`scheduler/carry-over.ts`, `financial-lifecycle.ts`); the UI displays their counters and the day value each decision used.
+- Scheduler carry-over, calendar day helpers and Night lifecycle aging are engine authority; the UI displays their counters and the day value each decision used.
 - The TTL, bump cap and hold limits are engine constants; the UI shows them but never invents its own.
 - If a record's age is not published, the lifecycle card keeps an honest unavailable state.
-- A persisted boundary diff needs snapshot access around the rollover, which the dashboard does not have as a diff route today.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
-- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
-- **Still open:**
-  - The Year boundary panel is a generic recursive dump: `carryoverRows` flattens the record into at most 40 path-labelled rows (`carryover-plan.ts:34`, `:161-172`) and groups them only as money/count/state/other (`:174-186`). An order's TTL, hold and bump become separate lines with no shared card.
-  - `carryoverObservation` returns `yearIndex`, `day` and the per-order numbers (`observe.ts:3160-3165`) but never fills `lifecycleAges`, so the interface promises a lifecycle view the projection cannot show (`:3069-3077`).
-  - The basis is invisible even though the engine is explicit: `pausedDays` computes with `absoluteRunDay` across years (`carry-over.ts:376-395`) and `overdueDays` likewise (`:557`); the UI never says so.
-  - Caps are published constants - `MACHINE_HOLD_DAYS = 5`, `AUTO_CANCEL_PAUSED_DAYS = 21`, `OVERDUE_BUMP_CAP = 7`, `OVERDUE_AUTO_CANCEL_DAYS = 21` (`carry-over.ts:93-123`) - but the panel shows the numbers without the comparison that would make "capped" meaningful.
-  - The day counter is split: `FarmSummary` shows absolute day and year (`farm-summary.tsx:57`), `SeasonJourney` shows calendar month/day (`season-journey.tsx:35-38`), and the HUD shows `day` and `phase` from the session (`GameScreen.tsx:761`). No single place pairs "Day 363" with "crop year 1, day 363".
-  - Work orders reach the player only as generic records and bound orders in the equipment desk; there is no Work Orders desk, no pause/hold button and no resume-decision card.
-  - The "Opening change" table compares `desks.finance` closing values to live finance values (`finance-desk.tsx:259-272`) - it is a money delta, not a boundary diff of work-order or lifecycle state.
-  - No verdict field (carried / reset / capped) exists in the projection, and no export exists.
-  - Trust trap: a flattened row like "Paused days: 18" cannot be told apart from a crop-year-keyed count that silently reset.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

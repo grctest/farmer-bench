@@ -43,6 +43,9 @@ You are the keeper of the pile. A root crop is alive in storage - it breathes, i
 | Cure and store | Storage > Store | Lot, bin | Applies curing and storability, and records occupancy |
 | Sell | Market > Lots | Lot, outlet, quantity | Grade and storage-adjusted ticket with freight and gates |
 
+- Lot and bin are pickers showing each lot's grade and cwt and each bin's free capacity inline; sell quantity is bounded by the lot's stored cwt and defaults to it.
+- Build size is a bounded number of bins or cwt with the catalog's sizes offered, and the capital preview shows the NAV change before the build is confirmed.
+
 ## Screens and panels
 
 - **Root header (always visible):** fields, lots, storage occupancy and capacity, average days stored, grade trend and current price.
@@ -59,6 +62,8 @@ You are the keeper of the pile. A root crop is alive in storage - it breathes, i
 - **After commitment:** the lot is stored, occupancy updates, a Night shrink line posts, a grade change appears, cash posts on sale.
 - **Warnings:** blight pressure, frost risk, storage full, shrink trending up, a grade slipping, a lien and a withdrawal.
 - **Never hide:** shrink, a grade downgrade, that a price is storage-adjusted, or whether a value is an estimate rather than a settled number.
+- **In-dialog receipt:** storing and selling end on a receipt inside the dialog - bin, occupancy after, grade seal, shrink range as an estimate; on sale the base, grade and storage adjustments, freight and net - staying until dismissed, with "Sell another lot".
+- **Deal visible before commitment:** the store and sell dialogs show capacity before -> after, grade now, and cash before -> after beside the confirm button, with the shrink range marked as an estimate.
 
 ## Progression and unlocks
 
@@ -91,6 +96,8 @@ You are the keeper of the pile. A root crop is alive in storage - it breathes, i
 - The storage and grade charts have text summaries and table toggles.
 - Reduced motion removes the fill and count-down animations; the settled values remain.
 - 8th-grade copy; "cure", "tare", "cwt" and "storability" are explained on first use.
+- At 360 px the Storage tab shows one bin card at a time with its capacity bar full width, and the lot passport stacks harvest grade above grade now; no horizontal overflow and every tab is at least 44 px tall.
+- Axe is clean on the Root desk and with the sell dialog open; the capacity bar carries its numbers as text, and lot controls are named by lot and grade, matching what is visible.
 
 ## Player mental model and learnability
 
@@ -106,6 +113,8 @@ You are the keeper of the pile. A root crop is alive in storage - it breathes, i
 - **The player is asked to type storage conditions** - prevention: clamp condition and frost protection are shown as properties of the structure, never editable fields; recovery: build or upgrade storage.
 - **Shrink is mistaken for a bug** - prevention: a nightly shrink line with its cause and rate; recovery: the lot history.
 - **Trust risk: a storage-adjusted price is shown without the grade** - prevention: the ticket shows grade at harvest and grade now before the price; recovery: the receipt repeats both.
+- **A missing shrink value reads as zero shrink** - prevention: a bin with no reading says "shrink not yet measured", never 0%; recovery: the next Night line fills it.
+- **The sell dialog traps the player** - prevention: Escape closes with a discard guard and focus returns to the lot row; recovery: the draft quantity is preserved.
 
 ## Emotional experience and pacing
 
@@ -139,6 +148,11 @@ You are the keeper of the pile. A root crop is alive in storage - it breathes, i
 - [ ] Night shrink and grade change appear with a cause.
 - [ ] Sale applies the grade and storage adjustment, freight, lien and withdrawal gates, and rejects a caller price.
 - [ ] The season view reconciles storage capital, shrink, freight and sales.
+- [ ] No raw lot, bin or tool id is shown on the Root desk; ids live only in the lot passport disclosure.
+- [ ] Quantity, build size and sell amount are bounded, unit-labelled (cwt, t, $/cwt) and defaulted from the lot or bin.
+- [ ] The store and sell dialogs show capacity and grade state next to the choice, and end on an in-dialog receipt.
+- [ ] The Root desk is axe-clean, has no horizontal overflow at 360 px, and Escape returns focus to the lot row.
+- [ ] A test names the behaviour: a bin without a shrink reading renders "not measured", never 0%.
 
 ## Core dependencies (out of scope)
 

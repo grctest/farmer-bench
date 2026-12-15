@@ -40,6 +40,8 @@ You stand at the dispatch board with a fair, legible line of work. When a job ju
 | Inspect coverage | Field map > Legend | - | Worked cells, percentage and detail state |
 | Change map detail | Manual > Scheduler inspector | Cell resolution | Map redraws at the chosen resolution |
 
+- Priority at creation is a bounded whole number with its engine range, a sensible default and the resulting rank previewed beside it; the pause reason is a picker of the engine's reasons, never free text the brief cannot group.
+
 ## Screens and panels
 
 - **Queue board:** numbered rows, each with a priority chip, enterprise tag, created day and status; the active row is pinned at the top.
@@ -55,6 +57,8 @@ You stand at the dispatch board with a fair, legible line of work. When a job ju
 - **After commitment:** the row moves, the banner appears and the map redraws from the new state.
 - **Map honesty:** after each advance the overlay equals the worked prefix; the player never sees a cell counted twice.
 - **Never hide:** a preemption reason, a fallback note, or a percentage the engine cannot compute - "not available" rather than a guess.
+- **In-dialog receipt:** a priority change or pause ends with a short receipt in the order dialog - the old rank and the new one, the machine released, progress kept - with "Do another" and "Done" before it closes.
+- **Deal visible before commitment:** the confirm step restates the rank move, the machine that will be released and the progress that will be kept, so a jump in the line is agreed to, not discovered.
 
 ## Progression and unlocks
 
@@ -82,6 +86,8 @@ The queue is the crew's assignment order: each active row names the machine and 
 - Worked versus unworked uses texture and outline, not only hue.
 - Keyboard: the queue is a list with arrow navigation and Enter for details; the map legend is focusable.
 - Reduced motion: the overlay jumps to the new state; the pause banner appears without sliding.
+- The queue and the order dialog work with keyboard alone - Tab reaches priority, reason and confirm, Enter opens a row's details - and every control is a 44 px target.
+- At 360 px the ranked rows stack (rank, enterprise and status on one line, the age below) with no horizontal overflow of the queue, the map legend or the detail note.
 
 ## Player mental model and learnability
 
@@ -97,6 +103,8 @@ The queue is the crew's assignment order: each active row names the machine and 
 - **Preemption loses progress or the machine** - prevention: the banner states what was kept and released; recovery: resume keeps the same order id and progress.
 - **The map doubles a cell or appends instead of recomputing** - prevention: the overlay is redrawn from total progress each advance; recovery: "Report this map" keeps the pass number.
 - **Trust risk - the fallback looks resolution-driven** - prevention: the note names the cap that caused it; recovery: the detail drawer shows runs, cells and resolution side by side.
+- **A paused row is disabled with no visible reason** - prevention: the pause controls stay enabled and the preemption banner carries the reason; recovery: "Resume when free" restores the row with the same id and progress.
+- **A missing percentage reads as zero** - prevention: an unavailable coverage value shows "not available", never 0% or an empty bar; recovery: the work log still states what was done.
 
 ## Emotional experience and pacing
 
@@ -127,6 +135,11 @@ The queue is the crew's assignment order: each active row names the machine and 
 - [ ] The coverage overlay equals the worked prefix after every advance - no appended or doubled cells.
 - [ ] When a coverage cap forces the permille fallback, the note names the cap and the percentage stays exact.
 - [ ] When the grid is unavailable, the map shows an honest unavailable state instead of a blank or corrupt drawing.
+- [ ] No raw order id, tool name or JSON appears on a player surface; ids stay in hover titles or the details disclosure, and the rank reads "#3 - priority 5, created day 12".
+- [ ] Priority is bounded to the engine's range, unit-free but whole-numbered, defaulted, and the resulting rank is previewed next to the field.
+- [ ] The pause confirm shows the deal first - machine released, progress kept, rank held - and the result ends in a receipt inside the dialog.
+- [ ] A test names the fallback behaviour: crossing the run cap keeps the exact percentage and the note names the cap, not the resolution.
+- [ ] The queue, map legend and detail note are axe-clean (no serious/critical) and have no horizontal overflow at 360 px.
 
 ## Core dependencies (out of scope)
 

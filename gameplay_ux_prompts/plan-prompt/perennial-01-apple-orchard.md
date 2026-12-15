@@ -44,6 +44,9 @@ You plant trees you will not harvest this year - and that is the point. The appl
 | Sell fruit | Lot card > Sell | Lot, buyer | Fruit lot sold at grade price |
 | Remove block | Orchard card > Remove | - | Structure removed; salvage credited |
 
+- **Control specificity:** acres are a bounded whole number (minimum 1, maximum the field's free acres, step 1, default the field's free acres); the crop load is a bounded percent (step 1, default the band midpoint) and the training system is a small labelled set with its cost and yield effect shown beside each option.
+- **Picker over id:** the field and the block are chosen from the farm's lists with context ("Hill Quarter - 40 ac empty - well-drained"); no block id or field id is typed.
+
 ## Screens and panels
 
 - **Profile card:** "Apple orchard - 900 chill hours - bears in year 4 - $18,000/acre to establish - 20,000 lb/acre at 45¢/lb - dormant window 350-70 - thin to 100-160% crop load".
@@ -60,6 +63,8 @@ You plant trees you will not harvest this year - and that is the point. The appl
 - **After:** the ledger line, the block state change and a journal note.
 - **Warnings:** window closed, already done this year, crop load out of band, cash low, chill hours behind.
 - **Honest outcome:** a harvest attempt before bearing age returns an explanation, not a failure sound.
+- **In-dialog receipt:** establishing keeps a receipt - acres, training system, cash posted, NAV added and year 1 of 4 - with "View block" and "Done"; pruning and thinning receipts state the cost and the penalty avoided.
+- **Deal visible before commitment:** the establish dialog shows total cost, cash after, NAV added, years to bearing and the training trade-off before the player confirms; prune and thin show the window status and the cost.
 
 ## Progression and unlocks
 
@@ -89,6 +94,8 @@ You plant trees you will not harvest this year - and that is the point. The appl
 - Chill hours are a number with a progress bar and a sentence.
 - The age tracker is a simple "Year N of M" with a timeline.
 - Reduced motion stops the leaf animation.
+- Keyboard path: the block card's Establish/Prune/Thin/Harvest/Remove buttons are Tab-reachable in order, the crop-load dial is also a numeric field so arrow keys work, Escape closes the establish dialog with a discard guard, and focus returns to the card.
+- At 360px the profile card's long spec sentence wraps into labelled lines (chill, bearing age, cost, yield, price, windows) with no horizontal overflow, every action target is at least 44 px, and the chilling meter's accessible name includes the hour count and requirement.
 
 ## Player mental model and learnability
 
@@ -104,6 +111,9 @@ You plant trees you will not harvest this year - and that is the point. The appl
 - **Pruning outside the dormant window** - prevention: the prune action shows the window band and is disabled outside it; recovery: "Schedule for the window" queues the task.
 - **Thinning outside the crop-load band** - prevention: the dial shows 100-160% with the band in words; recovery: the block card explains the overload penalty.
 - **Mistaking NAV for cash** - prevention: the NAV card separates book value from what removal would pay; recovery: the difference is explained in a sentence.
+- **A disabled Prune with an invisible reason** - prevention: outside the dormant window the button keeps the window dates beside it ("Opens day 350, closes day 70") and the action stays discoverable; recovery: "Schedule for the window" queues it.
+- **Chill hours read as zero when not yet measured**: prevention: the meter says "0 of 900 hours so far" with the season progress, never a bare zero that looks broken; recovery: the weather rail explains a warm winter.
+- **A harvest button read as a promise**: prevention: the harvest action carries "Year N of 4" on its face and the not-bearing panel is one click away; recovery: the timeline shows when it can bear.
 
 ## Emotional experience and pacing
 
@@ -134,6 +144,10 @@ You plant trees you will not harvest this year - and that is the point. The appl
 - [ ] Crop load inside the band changes the outcome; an overloaded block shows the penalty.
 - [ ] Alerts for window opening and closing are actionable.
 - [ ] Removal credits salvage once and removes the NAV structure.
+- [ ] No raw tool name, block id or field id appears on the orchard card or the establish dialog; entities are pickers with labels.
+- [ ] Acres, crop load and training options are bounded, unit-labelled and defaulted, and the chilled-hour meter states hours of requirement.
+- [ ] The establish dialog shows cost, cash after, NAV added and years to bearing before commitment, and establishing ends in an in-dialog receipt.
+- [ ] The block card and dialogs are usable at 360 px with no horizontal overflow and every action target at least 44 px.
 
 ## Core dependencies (out of scope)
 

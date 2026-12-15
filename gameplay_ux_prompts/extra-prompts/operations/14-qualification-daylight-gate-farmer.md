@@ -41,6 +41,8 @@ You are the foreman who knows the crew. Each worker has skills, authority, a fat
 | Wait for daylight | Order card > Wait | - | Order stays queued with an honest reason |
 | Rest a worker | Worker card > Rest | - | Fatigue recovers; availability updates |
 
+- The Assign dialog's operator control is a grouped picker - eligible first, then ineligible with reasons - that defaults to the first eligible worker, never to a disabled one; hours are bounded to the worker's remaining daylight and shift.
+
 ## Screens and panels
 
 - **Worker card:** name, skill badges, authority level, fatigue meter with a word ("rested", "tired", "exhausted"), and "available until dusk".
@@ -56,6 +58,8 @@ You are the foreman who knows the crew. Each worker has skills, authority, a fat
 - **After commitment:** the order binds, the worker card updates and the receipt appears.
 - **Negative result:** "This order stays queued - no qualified operator is free." with the reason per worker.
 - **Never hide:** a fatigue block, a daylight block, or a missing authority - each is a named reason, not a greyed-out name.
+- **In-dialog receipt:** assignment ends in the dialog with the binding receipt - worker, hours, operation, daylight window used and fatigue after - plus a "Swap" action, rather than a toast and a closed dialog.
+- **Deal visible before commitment:** the preview names the worker, their qualifiers for this operation, fatigue before -> after and the daylight left, so the gates that will be applied are the gates the player saw.
 
 ## Progression and unlocks
 
@@ -84,6 +88,8 @@ The crew is the heart of this surface: assignment, fatigue, rest and daylight ar
 - The Assign dialog is keyboard-navigable with eligible and ineligible groups announced.
 - Reduced motion: the fatigue meter updates without animation.
 - Sound is opt-in: a soft confirmation on assignment and a gentle warning at exhaustion.
+- Keyboard: the Assign dialog opens with focus on the operator picker, arrow keys move through eligible then ineligible groups (each group announced), Enter assigns, Escape cancels and returns focus to the order card.
+- At 360 px the worker card stacks its badges and meter, the Assign dialog's reason text wraps under each name, and no horizontal overflow appears; worker rows and Rest are 44 px targets.
 
 ## Player mental model and learnability
 
@@ -99,6 +105,8 @@ The crew is the heart of this surface: assignment, fatigue, rest and daylight ar
 - **A fatigued operator is overworked** - prevention: the fatigue gate blocks and offers rest; recovery: the worker card shows the recovery.
 - **The next eligible order is skipped** - prevention: the next-up indicator explains the choice; recovery: the queue order is reportable.
 - **Trust risk - the bound operator's reasons are hidden** - prevention: the binding receipt lists qualification, fatigue and daylight; recovery: the worker card is one click away.
+- **An ineligible worker is dimmed without a reason** - prevention: every dimmed name carries its reason in text ("needs spraying certificate", "too tired", "off shift after dusk"); recovery: the reason links to the certificate, rest or shift it names.
+- **A missing fatigue value reads as rested** - prevention: an unpublished meter says "fatigue not available" and the gate is treated as unknown, never as rested; recovery: the worker card shows the last known value.
 
 ## Emotional experience and pacing
 
@@ -129,6 +137,10 @@ The crew is the heart of this surface: assignment, fatigue, rest and daylight ar
 - [ ] The next eligible queued order is selected, and skipped orders show why they wait.
 - [ ] The bound operator's qualification, fatigue and daylight window are inspectable.
 - [ ] An order with no eligible operator stays queued with a named reason.
+- [ ] No raw worker id, skill code or JSON appears on a player surface; workers read by name and skills by their plain names.
+- [ ] Every gate reason is visible text (skill, authority, fatigue, daylight) and the default operator is never a disabled one.
+- [ ] The preview shows hours, fatigue after and daylight left before confirm, and the receipt repeats them after.
+- [ ] A test names the gate: an exhausted or unqualified operator cannot bind, and the next eligible queued order is the one that binds.
 
 ## Core dependencies (out of scope)
 

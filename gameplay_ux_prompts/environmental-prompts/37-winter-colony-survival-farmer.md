@@ -43,6 +43,10 @@ The last warm days are for getting your house in order. You walk the apiary in a
 | Inspect the timeline | Winter card | - | Days to spring, expected losses, checkpoints |
 | Plan splits | Spring report | Hive | Split candidates and timing |
 
+- Feed amount is a bounded number in kg with its unit chip, a stepper and a default (the shortfall to target stores, rounded), with kg on hand and kg after on the same row.
+- Hive and queen fields are pickers listing each hive with its strength and queen state, never a free-text hive id; queenright hives are grouped and disabled with the reason ("has a laying queen").
+- Treat product is a select of allowed products, each showing withdrawal days and mite reduction as an estimate before it is chosen; requeen and treat carry a round-cost chip.
+
 ## Screens and panels
 
 - **Winter prep checklist:** four rows - stores, queen, mites, strength - each with a status, the reason and a primary action.
@@ -59,6 +63,8 @@ The last warm days are for getting your house in order. You walk the apiary in a
 - **After commitment:** each winter event (a colony starving, a queen failing, a treatment working), and the spring report reconciling losses.
 - **Warnings:** 14 days of cover left, queenless for over a week, mite load above the treatment guide, a cold snap.
 - **Never hide:** that the survivor curve is a calibrated estimate, that a loss had a cause, or that a requeen can fail.
+- **The deal is visible before commitment:** the feed or requeen confirmation shows cost, days of cover before and after, the acceptance estimate as a range, and the survivor estimate only as it changes - one summary block, not a second panel.
+- **In-dialog receipt:** after confirm, the same dialog shows a receipt stage - stores after, cost posted, acceptance or rejection with its reason, and the next check date - instead of closing and pushing the outcome to a toast.
 
 ## Progression and unlocks
 
@@ -87,6 +93,8 @@ The last warm days are for getting your house in order. You walk the apiary in a
 - Day 60 is shown as both "day 60" and a date.
 - Reduced motion: no falling-snow animation by default; the timeline updates statically.
 - Keyboard path from a checklist row to its action dialog.
+- The feed and requeen dialogs are fully keyboard reachable: the amount stepper takes arrow keys, Escape closes with a discard guard when the amount changed, and focus returns to the checklist row.
+- At 360 px the checklist rows stack with no horizontal overflow, each action button is at least 44 px tall, and surviving/lost labels match the visible text for screen readers (axe serious/critical clean).
 
 ## Player mental model and learnability
 
@@ -102,6 +110,8 @@ The last warm days are for getting your house in order. You walk the apiary in a
 - **Starvation is mistaken for weather** - prevention: each loss names its cause; recovery: the report links to the stores chart.
 - **Requeening a hive with a healthy queen** - prevention: the queen chip shows status and the confirm explains; recovery: the card says no change was made.
 - **The day-60 checkpoint arrives unseen** - prevention: it is marked on the timeline and warned 14 days ahead.
+- **A hive with no stores reading is treated as zero stores** - prevention: the gauge says "not measured" rather than 0 kg and blocks the "low stores" alarm; recovery: a Sample action from the hive card.
+- **The requeen dialog traps the player on a failed acceptance** - prevention: the rejection state keeps Escape and a Back-to-hives button with focus return; recovery: the card offers requeen again or merge.
 
 ## Emotional experience and pacing
 
@@ -133,6 +143,11 @@ The last warm days are for getting your house in order. You walk the apiary in a
 - [ ] Requeening a queenless hive shows recovery, and acceptance can fail.
 - [ ] Mite load entering winter contributes to expected loss.
 - [ ] Survivors appear in spring with honey and contract consequences.
+- [ ] No raw tool name, JSON or hive id appears on a player surface; the feed dialog shows the deal - cost, days of cover after, acceptance estimate - before commitment and ends in a receipt.
+- [ ] Feed amount is bounded in kg with a unit chip and a default, and a missing stores reading reads "not measured", never 0 kg.
+- [ ] The queen picker disables queenright hives with a visible reason rather than hiding them.
+- [ ] The prep checklist and feed dialog have no horizontal overflow at 360 px and pass axe with no serious/critical violations.
+- [ ] An interaction test names the behaviour: feeding raises days of cover, and a failed requeen returns the player to the hive card with its reason.
 
 ## Core dependencies (out of scope)
 

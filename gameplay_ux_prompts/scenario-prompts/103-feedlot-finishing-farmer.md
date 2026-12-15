@@ -41,6 +41,8 @@ You buy cattle, not raise them. Your skill is the pen: a good ration, a clean bu
 | Weigh | Feedlot > Pens > Weigh | Pen | Updates average weight from the engine's reading |
 | Sell | Feedlot > Sell | Head, outlet, weight | Posts one quote after the sale gate; refusal states the reason |
 
+- **Ration and sale controls:** ration components are pickers from the lots on hand with kg fields bounded to what is available, the phase is a select defaulting to the pen's current phase, and transition days default to the minimum; the sale is a stepper bounded to the head in the pen with liveweight from the last weigh, the grade a select, and no animal id is ever typed - a held animal is chosen from the gate list.
+
 ## Screens and panels
 
 - **Pen header:** head, average weight, days on feed, daily gain, feed conversion, bunk score, health flags, withdrawal chip, target weight.
@@ -56,6 +58,9 @@ You buy cattle, not raise them. Your skill is the pen: a good ration, a clean bu
 - **After commitment:** journal in plain language ("480 head placed in Pen 2; average 380 kg; 14-day ration transition"), inbox with a link to the pen, cash and inventory deltas.
 - **Warnings:** bunk short, heat stress, lameness, respiratory signs, withdrawal active, pen near capacity, target weight reached.
 - **Never hide:** a withdrawal or standstill that blocks sale, the difference between liveweight and carcass weight, or the fact that a ration change costs gain before it pays.
+
+- **Deal before commitment:** the sale dialog puts head, liveweight, dressing percentage, grade, fees, each gate item and the net before and after on one block; the confirm button names the deal ("Sell 120 head at 612 kg live") instead of a generic "Confirm".
+- **In-dialog receipt:** the close-out receipt stays in the dialog - head sold, kg, grade, gross, fees, net, feed cost and margin per head - with "Start the next batch" and a link to the pen history.
 
 ## Progression and unlocks
 
@@ -89,6 +94,9 @@ You buy cattle, not raise them. Your skill is the pen: a good ration, a clean bu
 - Reduced motion removes the scale count-up; the settled weight is shown at once.
 - 8th-grade copy; FCR, bunk, step-up, grid and carcass yield are explained on first use.
 
+- At 360 px the pen passport and the sale dialog collapse to one column with no horizontal overflow; the gate checklist scrolls in place, and steppers, gate rows and the confirm button are 44 px targets.
+- Axe reports no serious or critical violations with the Pens grid and the sale dialog open; the capacity bar and the weight gauge carry a text value, and button names match their visible labels ("Sell pen", not "Submit").
+
 ## Player mental model and learnability
 
 - **Prerequisites:** cattle gain weight from feed; a ration needs more than one ingredient; a sick or stressed animal gains less; sale weight and price decide the margin.
@@ -104,6 +112,9 @@ You buy cattle, not raise them. Your skill is the pen: a good ration, a clean bu
 - **A pen is sold while one animal is under withdrawal** - prevention: the gate lists every animal with a hold and blocks the whole pen; recovery: the list links to the treated animals and the days remaining.
 - **Trust risk - the average weight looks precise with few animals weighed** - prevention: the pen card shows the sample size and labels the average as an estimate until the pen is weighed; recovery: weigh the pen.
 - **A calving event in a finishing pen is silently absorbed** - prevention: the pen card and recap surface it with its cause; recovery: support link and the batch ledger line.
+
+- **The sale button is disabled with no visible reason** - prevention: it reads "held: withdrawal 4 days" or "no movement certificate" and links to the gate row; recovery: the pen passport keeps the hold list after the dialog closes.
+- **A bunk, gain or weight reading that was never measured shows as zero** - prevention: "not measured - last weighed day 12" instead of 0 kg or 0% bunk; recovery: the card offers a weigh or a bunk check as the next action.
 
 ## Emotional experience and pacing
 
@@ -138,6 +149,12 @@ You buy cattle, not raise them. Your skill is the pen: a good ration, a clean bu
 - [ ] Liveweight, dressing percentage and carcass weight are separate on the ticket.
 - [ ] A calving event in a finishing pen is surfaced as an anomaly, never hidden.
 - [ ] A second batch can be started and its invariants and NAV hold.
+
+- [ ] No tool name, JSON or raw animal id on the pen card, the ration builder or the sale dialog; a treated animal reads "Ear tag 4121 - lame" from a picker.
+- [ ] Every number is bounded and unit-labelled: head within pen capacity, kg/head/day within the ration band, kg, $/cwt and days, with the current phase defaulted.
+- [ ] The deal is visible before commitment: ration cost and expected gain dip, or head, grade, fees, gate and net, before confirming.
+- [ ] The sale ends in an in-dialog receipt and the pen close-out, and every tool uses one shell.
+- [ ] 360 px has no horizontal overflow and axe is serious/critical clean on the Feedlot tabs and their dialogs; a test names that an incomplete ration cannot reach Review.
 
 ## Core dependencies (out of scope)
 

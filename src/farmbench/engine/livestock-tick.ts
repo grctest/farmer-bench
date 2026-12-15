@@ -480,6 +480,8 @@ function finalizeHerdTick(input: {
   readonly tankCapacityL?: number | undefined;
 
   readonly nextDaysSinceBirth: number | undefined;
+  /** Days since the persisted calving stamp, when the herd carries one. */
+  readonly daysSinceCalving: number | undefined;
   readonly notices: NoticeState[];
   readonly ledger: FarmState['ledger'];
   readonly tick: LivestockHerdTickContext;
@@ -513,6 +515,7 @@ function finalizeHerdTick(input: {
     tankTempC,
     tankCapacityL,
     nextDaysSinceBirth,
+    daysSinceCalving,
     notices,
     tick,
     feedHeadCount,
@@ -653,7 +656,9 @@ function finalizeHerdTick(input: {
     const window = BREEDING_WINDOWS[breedingTag];
     const status = rebreedingStatus({
       species: breedingTag,
-      daysSinceBirth: nextDaysSinceBirth ?? 9_999,
+      // Rebreeding measures from the last calving, not the dam's lifetime
+      // age; the age fallback keeps legacy herds without a birth stamp.
+      daysSinceBirth: daysSinceCalving ?? nextDaysSinceBirth ?? 9_999,
       gestationDays: window?.gestationDays ?? 283,
     });
     if (status.overdueDays === 60) {
@@ -755,11 +760,9 @@ export function advanceHerdForTick(
       throw new TypeError(`unknown livestock species: ${herd.speciesId}`);
     }
     // Single authority for within-herd prevalence: once a detail seam exists,
-    // the persisted per-head table (the result of `advanceAnimalsSeir` on the
-    // registered `herd.individual` stream) owns it. The aggregate incidence
-    // rolled by `advanceHerdDisease` is discarded in that case — never layered
-    // on top. A clean table reports 0 and leaves the aggregate path unchanged,
-    // so legacy clean herds stay bit-identical.
+    // the persisted per-head table owns it and the aggregate incidence from
+    // `advanceHerdDisease` is discarded, never layered on top. A clean table
+    // reports 0 and leaves the aggregate path unchanged (bit-identical).
     const hasDetailSeam =
       (herd.cohorts !== undefined && herd.cohorts.length > 0) ||
       (herd.individuals !== undefined && herd.individuals.length > 0);
@@ -783,6 +786,38 @@ export function advanceHerdForTick(
       rhPct: runWx.relativeHumidityPct,
     });
     const calved = gestation.head !== undefined;
+    // Persisted calving clock: the colostrum/farrowing stamp is the birth date
+    // the herd actually carries, so the dam's `daysSinceBirth` can stay her own
+    // age while newborn and rebreeding windows still measure from the calf.
+    // Legacy herds with no stamp fall back to the age field they always used.
+    const lastCalvingOrdinal = (() => {
+      const stamps: number[] = [];
+      const colostrum = herd.colostrum;
+      if (
+        colostrum?.lastBirthYearIndex !== undefined &&
+        colostrum.lastBirthDay !== undefined
+      ) {
+        stamps.push(
+          colostrum.lastBirthYearIndex * 365 + colostrum.lastBirthDay,
+        );
+      }
+      if (
+        herd.lastFarrowingYearIndex !== undefined &&
+        herd.lastFarrowingDay !== undefined
+      ) {
+        stamps.push(
+          herd.lastFarrowingYearIndex * 365 + herd.lastFarrowingDay,
+        );
+      }
+      return stamps.length === 0 ? undefined : Math.max(...stamps);
+    })();
+    const todayOrdinal =
+      context.completedClock.yearIndex * 365 + context.completedClock.day;
+    const daysSinceCalving =
+      lastCalvingOrdinal === undefined
+        ? undefined
+        : Math.max(0, todayOrdinal - lastCalvingOrdinal);
+    const newbornAgeDays = daysSinceCalving ?? herd.daysSinceBirth;
     // Birth gain stacks on same-tick losses (fox, smothering, chill)
     // instead of erasing them; without losses this equals the legacy
     // calving head exactly.
@@ -806,10 +841,16 @@ export function advanceHerdForTick(
       context.completedClock,
       herd.waterQuality?.heated === true || heatedTroughs.includes(herd.id),
     );
-    // Chunk-E husbandry discipline: rations, parasites, micro-climates.
-    // Every penalty is gated on a management handle, so unmanaged herds
-    // keep the legacy dynamics exactly.
-    const discipline = herdDiscipline(herd, {
+    // Husbandry discipline: rations, parasites, micro-climates. Every penalty
+    // is gated on a management handle, so unmanaged herds keep the legacy
+    // dynamics exactly. Newborn head is read at the newborn's age this pass.
+    const disciplineHerd =
+      herd.newbornHead !== undefined &&
+      newbornAgeDays !== undefined &&
+      newbornAgeDays <= 7
+        ? { ...herd, daysSinceBirth: newbornAgeDays }
+        : herd;
+    const discipline = herdDiscipline(disciplineHerd, {
       seed,
       day: context.completedClock.day,
       yearIndex: context.completedClock.yearIndex,
@@ -996,10 +1037,9 @@ export function advanceHerdForTick(
         ? Math.min(10_000, herd.daysSinceBirth + 1)
         : herd.daysSinceBirth;
     // Dairy lactation clock resets at calving; mastitis incidence and SCC
-    // decay run at Night (provisional seeded rates). Third daily milking
-    // lifts yield but doubles mastitis pressure; missed days cut yield
-    // via the missed-milking factor; at day 305 the cow enters the dry
-    // period, stops milking and needs less feed until the next calving.
+    // decay run at Night (provisional seeded rates). Third daily milking lifts
+    // yield but doubles mastitis pressure; missed days cut yield; at day 305
+    // the cow dries off, stops milking and needs less feed until next calving.
     let lactationDay = herd.lactationDay ?? 0;
     let scc = herd.scc ?? 100;
     let mastitis = herd.mastitis ?? 0;
@@ -1089,11 +1129,10 @@ export function advanceHerdForTick(
     const densityRatio = headAfterFox / Math.max(1, housingCap);
     const overstock =
       densityRatio > 0.85 ? Math.min(2, ((densityRatio - 0.85) / 0.15) * 2) : 0;
-    // `advanceHerdDisease` still rolls new infections and ages quarantines on
-    // the `livestock` stream, but its aggregate within-herd incidence is only
-    // authority for legacy states without a detail seam. With a per-head table
-    // the pen SEIR result above is the one prevalence (documented at the
-    // `activeDisease` resolution below).
+    // `advanceHerdDisease` still rolls infections and ages quarantines on the
+    // `livestock` stream, but its aggregate incidence is authority only for
+    // legacy states without a detail seam; with a per-head table the pen SEIR
+    // result above is the one prevalence.
     const withinHerdSpread = hasDetailSeam || livestockDetail === 'herd';
     const diseaseAdvance = night
       ? advanceHerdDisease(
@@ -1143,10 +1182,9 @@ export function advanceHerdForTick(
     let activeDisease = diseaseAdvance.herd.disease;
     if (headSeirPrevalencePct > 0) {
       // The per-head SEIR table is authoritative: replace (never add to) the
-      // aggregate prevalence. When the aggregate roll found no disease yet, a
-      // bounded prevalence-only disease lets the single existing health/mortality
-      // path price an exposed bird; `quarantined:false` avoids inventing a sale
-      // block that the per-head gate did not establish.
+      // aggregate prevalence. With no aggregate disease yet, a bounded
+      // prevalence-only disease lets the single health/mortality path price an
+      // exposed bird; `quarantined:false` invents no sale block.
       const prevalencePct = Math.max(
         0,
         Math.min(100, headSeirPrevalencePct),
@@ -1215,12 +1253,10 @@ export function advanceHerdForTick(
           Math.min(2, densityRatio) *
           0.0002
         : 0;
-    // A5: diseased/treated-cow SCC contribution — an active udder-relevant
-    // infection seeds one clinical case, and each outstanding withdrawal
-    // course lifts herd SCC (capped), before components are derived. The
-    // uplift persists on the herd, so the collected lot's `deriveMilkComponents`
-    // grade and settlement multiplier price the exposure (`collect` reads herd
-    // SCC/mastitis). Dump-gate thresholds downstream apply unchanged.
+    // Diseased/treated-cow SCC contribution: an active udder-relevant infection
+    // seeds one clinical case and each outstanding withdrawal course lifts herd
+    // SCC (capped) before components are derived, so the collected lot's grade
+    // and settlement multiplier price the exposure. Dump gates unchanged.
     if (night && herd.speciesId === 'dairy_cow' && activeDisease !== undefined) {
       if (
         activeDisease.pathogen === 'mastitis' ||
@@ -1302,11 +1338,11 @@ export function advanceHerdForTick(
         : 0;
     const baselineNeedPerHead =
       (animal.daily_feed_kg_per_head / 4) * (dryCow ? 0.65 : 1);
-    // Winter switchover: outside the pasture growing season, ruminant
-    // herds move to stored hay/silage rations (debited from inventory
-    // into the reserve below) instead of the baseline ration; the stored
-    // amounts already embed the cold uplift. Other species keep the
-    // baseline ration with a cold uplift below 0 C.
+    // Winter switchover: outside the pasture growing season, ruminants move to
+    // stored hay/silage rations (debited from inventory into the reserve below)
+    // instead of the baseline ration; the stored amounts already embed the cold
+    // uplift. Other species keep the baseline ration with a cold uplift below
+    // 0 C.
     const cropYearDay = context.completedClock.day;
     const winterActive =
       Number.isSafeInteger(cropYearDay) &&
@@ -1637,6 +1673,7 @@ export function advanceHerdForTick(
         ? {}
         : { tankCapacityL: BULK_TANK_CAPACITY_L }),
       nextDaysSinceBirth,
+      daysSinceCalving,
       notices,
       ledger,
       tick,
@@ -1721,6 +1758,19 @@ export function advanceHerdForTick(
       clinicalSick === (herd.clinicalSick === true) && !hasHealthHistory
         ? {}
         : { clinicalSick };
+    // Days open is one derived clock from persisted dates: bred is 0, open
+    // counts from last calving/farrowing. The cull classifier reads it, so open
+    // status alone does not force an `open_cow` cull. Limitation: no calving
+    // stamp keeps the stored value.
+    const breedingNow = gestation.breeding?.status ?? herd.breeding?.status;
+    const derivedDaysOpen =
+      herdBreedingSpecies(herd.speciesId) === null
+        ? undefined
+        : calved || breedingNow === 'bred'
+          ? 0
+          : daysSinceCalving !== undefined
+            ? Math.min(3650, daysSinceCalving)
+            : herd.daysOpen;
     const finalHerd = {
       ...herd,
       ...thermallyStressed,
@@ -1760,6 +1810,7 @@ export function advanceHerdForTick(
           }
         : {}),
       ...gestation,
+      ...(derivedDaysOpen === undefined ? {} : { daysOpen: derivedDaysOpen }),
       // A walk stamp on an empty guard is invalid; daily mortality must clear
       // it just as the predation kill path does, or a dead dog keeps deterring.
       ...(updated.head === 0 &&
@@ -1779,10 +1830,14 @@ export function advanceHerdForTick(
         ? { newbornHead: Math.max(1, birthGain) }
         : {}),
     };
+    // The newborn flag expires on the newborn's own clock (the persisted birth
+    // stamp), not the dam's age, which no longer resets at calving. A legacy
+    // herd without a stamp keeps the old post-increment age rule.
+    const newbornExpiryAgeDays = daysSinceCalving ?? nextDaysSinceBirth;
     const expireNewborn =
       !(calved && dystocia?.calfLost !== true) &&
-      nextDaysSinceBirth !== undefined &&
-      nextDaysSinceBirth > 3 &&
+      newbornExpiryAgeDays !== undefined &&
+      newbornExpiryAgeDays > 3 &&
       herd.newbornHead !== undefined;
     const base = { ...finalHerd } as typeof finalHerd & {
       newbornHead?: number;
@@ -1899,11 +1954,10 @@ export function advanceHerdForTick(
         currentTick: state.clock.ticks,
       })
     : { herd: result, applied: false };
-  // X-A11: equipment/material-vector exposure — the tick detects a hazardous
-  // active feed lot from persisted state and stamps the idempotency-keyed
-  // episode id on the herd (bounded, deduped). The farm-level episode is
-  // materialized via `appendMaterialVectorEpisode`; both the marker and the
-  // episode block the sale gate until cleared.
+  // Equipment/material-vector exposure: a hazardous active feed lot is
+  // detected from persisted state and stamps an idempotency-keyed episode id
+  // (bounded, deduped); marker and episode both block the sale gate until
+  // cleared.
   let exposed = copperDose.herd;
   if (night) {
     const exposure = resolveMaterialVectorExposure({

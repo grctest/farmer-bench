@@ -155,13 +155,10 @@ export interface FuelLotOutletGate extends FuelLotGate {
 }
 
 /**
- * Fuel exit gate for every diesel outlet in `FUEL_LOT_EXIT_OUTLETS`. Purpose:
- * contamination refuses sale, burn, collateral, custom hire, feed diversion and
- * insurance through the single `refusedLotDisposal` fallback; a summer grade
- * still refuses a winter burn. Caller grade/price/buyer keys are ignored and
- * echoed, never applied. Owner: fuel pricing. Sync: integer cents, no state
- * mutation here — the caller posts the one disposal cost through
- * `disposeRefusedLot` when it actually removes the lot.
+ * Fuel exit gate for every diesel outlet: contamination refuses sale, burn,
+ * collateral, custom hire, feed diversion and insurance through one
+ * `refusedLotDisposal` fallback, and a summer grade refuses a winter burn. Caller
+ * grade/price/buyer keys are ignored and echoed, never applied.
  */
 export function fuelLotOutletGate(
   lot: FuelLotQualityView,
@@ -258,15 +255,9 @@ export function fuelTankLeakOnceKey(
 }
 
 /**
- * Posts both priced legs of a yard-tank leak — 850c/L containment and 1,200c/L
- * cleanup — as one balanced ledger posting, keyed by tank id + year + day. The
- * key makes the posting exactly once per tank per day across replay and retry.
- * Purpose: F-12-12 traces the priced leak to cash and expense; the cleanup
- * restores litres but never stamps a clean lot, so any contamination mark
- * persists until a separate paid remediation clears it. Owner: fuel pricing;
- * Sync: all amounts are integer cents and no inventory state is mutated here.
- * The Night caller (`machinery-system#applyYardTankLeak`) must invoke this
- * helper; wiring that caller belongs to the machinery-system owner.
+ * Posts both priced legs of a yard-tank leak (850c/L containment, 1,200c/L cleanup)
+ * as one balanced posting keyed by tank, year and day, so replay and retry post once.
+ * The cleanup restores litres but never clears a contamination mark.
  */
 export function postFuelTankLeakCostOnce(
   ledger: LedgerState,

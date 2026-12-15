@@ -41,6 +41,7 @@ Your herd is eating you out of house and home and the feed conversion numbers ar
 | Run copper check | Ration sheet | Ration | Blocks unsafe copper levels |
 | Dismiss advice | Reply card | Reason (optional) | Records the decision |
 | Cancel consult | Consult card | Confirmation | Standing adjustment; fee outcome stated |
+| Preview and apply a ration | Ration preview | Ingredient rows with amounts in kg bounded by feed stock; species/phase pickers; copper computed per kg | Before/after columns update live; Apply is disabled only when the copper gate or feed stock blocks it, with the reason on the row |
 
 ## Screens and panels
 
@@ -59,6 +60,8 @@ Your herd is eating you out of house and home and the feed conversion numbers ar
 - **After applying:** ration and feed inventory update, cost posts, and the herd card shows the expected production response over time.
 - **Conflict:** a product-pushing suggestion with low confidence defaults to "Second opinion", and a copper-unsafe suggestion is blocked even if the reply recommends it.
 - The $120 fee never improves production on its own.
+- **In-dialog receipt:** the consult receipt states the $120 fee, reply day and "advice only"; applying a ration ends with its own receipt (feed cost delta, copper level, expected FCR direction, inventory after). Each stays until dismissed, and the herd card shows a response only after the ration is applied.
+- The ration preview is the deal: before/after feed cost, copper, protein/energy and expected FCR direction sit beside Apply, and a copper-unsafe plan cannot be signed.
 
 ## Progression and unlocks
 
@@ -92,6 +95,8 @@ Your herd is eating you out of house and home and the feed conversion numbers ar
 - Reply arrival is announced in a live region.
 - Reduced motion removes chevron animations; the FCR trend has a table alternative.
 - Forms keep species/phase first and collapse advanced mineral rows.
+- At 360 px the before/after table collapses to paired rows per ingredient with no horizontal overflow, and the ingredient steppers keep 44 px targets.
+- Axe is clean for serious/critical; the copper gauge's text alternative reads the same level as the visible band ("Copper 42 mg/kg - Toxic above 40"), and Apply is named by its visible label.
 
 ## Player mental model and learnability
 
@@ -107,6 +112,8 @@ Your herd is eating you out of house and home and the feed conversion numbers ar
 - **Applying a copper-unsafe ration** - prevention: the preview shows a hard red block with the safe limit; recovery: the block names the excess and suggests lowering the supplement.
 - **Assuming the $120 fee improved production** - prevention: the reply carries an advice-only banner; recovery: the herd card shows the production response only after a ration is applied.
 - **Running out of feed after applying** - prevention: the preview checks feed inventory; recovery: the shortage message links to the Shop and the ration can be reduced.
+- **A missing FCR or copper value shown as safe/zero** - prevention: an unmeasured value reads "not available" and the copper band says "cannot assess", never Safe; recovery: the ration can be previewed but not applied until the check runs.
+- **A blocked Apply with no visible reason** - prevention: the block is a row-level message with the safe limit and the excess; recovery: the suggested fix (lower the supplement) is one click away.
 
 ## Emotional experience and pacing
 
@@ -138,6 +145,11 @@ Your herd is eating you out of house and home and the feed conversion numbers ar
 - [ ] The pending consult, due day and reply notice are inspectable.
 - [ ] Budget and out-of-scope rejections charge nothing.
 - [ ] Cancellation shows standing and fee consequences first.
+- [ ] The consult and the ration application each end in an in-dialog receipt, and the fee alone changes no herd or feed state.
+- [ ] Ration amounts are bounded by feed stock and unit-labelled in kg, and the copper level is computed and shown before Apply.
+- [ ] An unsafe copper plan is blocked with the limit and excess, even when the reply recommends it.
+- [ ] An unavailable FCR or copper value reads "not available", never 0 or Safe.
+- [ ] At 360 px there is no overflow, targets meet 44 px, the flow is keyboard-complete with Escape and focus return, axe is clean for serious/critical, and a test names the copper gate.
 
 ## Core dependencies (out of scope)
 

@@ -249,7 +249,7 @@ describe('biofixes: beneficial releases', () => {
         id: 'B-VIEW',
         beneficialId: 'lady_beetle',
         targetPestIds: ['soybean_aphid'],
-        daysRemaining: 20,
+        daysRemaining: 21,
         suppression: 0.65,
         enablingTool: 'release_beneficials',
       },

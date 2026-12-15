@@ -144,13 +144,10 @@ export const SPRAYER_BOUNDS = {
 } as const;
 
 /**
- * Machine physics bounds for wet-ground compaction uplift and deep tillage.
- * Purpose: the single validation authority for till depth and shank spacing so
- * a caller cannot claim an impossible deep rip. Owner: machinery/soil domains;
- * work-order creation validates against these before stamping the effect, and
- * the completion handler derives relief from the stamped values. Sync: depth is
- * in centimetres, spacing in centimetres, and a pass outside these bounds is
- * rejected without touching field state.
+ * Machine physics bounds for wet-ground compaction uplift and deep tillage;
+ * the single validation authority for till depth and shank spacing, so a
+ * caller cannot claim an impossible deep rip. Depth and spacing are in
+ * centimetres; a pass outside these bounds is rejected without touching field state.
  */
 export const MACHINE_PHYSICS_BOUNDS = {
   minImplementWeightKg: 0,
@@ -252,11 +249,9 @@ export interface SoilCeilingState {
 
 /**
  * Malting protein inputs: accumulated N rate/timing/soil supply feeding
- * maltingBarleyQuality. Purpose: survives across split fertilize passes so the
- * protein gate reads the whole program rather than only the last pass.
- * Owner: crop operations; Sync: `passes` rates are timing-weighted by the same
- * uplifts as barleyProteinPctFromNitrogen, and `proteinPct` is derived from
- * their sum.
+ * maltingBarleyQuality, surviving across split fertilize passes so the gate
+ * reads the whole program. `passes` rates are timing-weighted like
+ * barleyProteinPctFromNitrogen, and `proteinPct` is derived from their sum.
  */
 export interface ProteinInputState {
   readonly nitrogenRateLbAc?: number;

@@ -4,111 +4,130 @@
 
 ## Verdict
 
-Partially supported - the engine runs eight behind-the-machine check kinds, prices rework, tracks issues and gates a $50 clean-audit credit, and Manual can invoke `verify_field`, `verify_ecosystem_credits` and `get_verification_status`, but Guided Farm has no work-order verify entry, checklist, result card, rework tracker or credit card, and the ecosystem evidence panel does not exist.
+Partially supported: the Contractors desk now projects verification outcomes (pass/issue/pending, source, rework hours, day), lists the check kinds as plain words, prefills only declared ids, and honestly names the tools that own unpublished data - but the gate readings, PASS/ISSUE receipt, rework tracker, $50 credit card and ecosystem-credit panel are still absent, and the panel's two tool buttons are disabled in the only desk that renders it.
 
 ## What the prompt asks for
 
-- Verify finished work across eight check kinds (dig, coverage, loss, stand count, spray card, feed audit, bin probe, calibration) and get a clear pass or issue report with rework hours.
-- Make the gates honest: low field condition, low dig skill, wet bin or missing evidence produce an issue, not a silent pass.
+- Verify finished work across eight check kinds and return a clear pass or issue report with rework hours.
+- Make the gates honest: low condition, low dig skill or wet grain produce an issue, not a silent pass.
 - Reward genuine quality: the $50 clean-audit credit pays only when every gate is clean.
-- Tie ecosystem credits to real operations-log evidence, refusing a claim without records.
+- Tie ecosystem credits to operations-log evidence, refusing a claim with nothing attached.
 - Keep the result inspectable and the rework trackable until a later clean record closes it.
-- Surfaces: work-order card -> "Verify work", verification checklist, result report with issue list and rework plan, rework tracker, clean-audit credit card, ecosystem-credit claim panel.
-- Manual: verify field and verify ecosystem credit tools, eight check-kind selectors, work-order effect detail, bin moisture, spray card, feed audit, ledger credit line.
-- AI cockpit: a trace of choosing a check kind, reading the gates, filing ecosystem evidence and reacting to an issue, with a decision line recording pass/issue and the rework decision.
-- Failure states: low condition, low dig skill, wet bin, missing evidence, open issue, repeat check.
+- Guided Farm: a "Verify work" verb on the work-order card, a checklist, a result report with an issue list and rework plan, a rework tracker, a clean-audit credit card and an ecosystem-credit claim panel.
+- Manual: verify-field and verify-ecosystem tools, eight check-kind selectors, work-order effect detail, bin moisture, spray card, feed audit and a ledger credit line.
+- AI cockpit: a trace showing the chosen check, the gate readings, the evidence filed and the pass/issue plus rework decision.
+- Before commitment: what will be compared, each gate against its threshold, what failing costs, and whether the credit is still reachable.
+- After commitment: an in-dialog receipt with the per-check table, measured vs expected in plain units, rework hours and credit status - not a toast.
+- PASS/ISSUE is words plus icons; gate chips carry values, units and a status word; no raw tool name, check-kind id or JSON reaches the player; 360 px and axe-clean.
 
 ## Current UX support
 
-Legend: yes = a dedicated surface exists today; partial = reachable through a generic form, record dump or tool index; no = nothing in the dashboard reads it.
+Legend: yes = a dedicated, legible path in that mode; partial = reachable through a generic desk, list or raw value but not taught, gated or reconciled; no = nothing player-facing.
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Notice a completed work order as "Unverified" | no | partial | no | Work orders are in `TurnContext` (`protocol.ts:1201`) but only the Equipment desk reads them (`equipment-desk.tsx:1052,1149`); no field work-order card |
-| Choose among the eight check kinds | no | partial | no | `verify_field` schema `scheduler.ts:603-660`; whitelist `work-orders.ts:360-384`; generic form `action-dialog.tsx:84-198` |
-| Read readiness gates before running | no | partial | no | Condition, operator, skill, calibration and evidence are evaluated inside the handler (`scheduler.ts:700-780`); the form shows only schema hints |
-| Run a check and read PASS / ISSUE FOUND with rework hours | partial | partial | no | Generic result banner `action-dialog.tsx:358-380`; outcome data `scheduler.ts:880-1000` |
-| Issue location, cause and suggested rework | no | partial | no | Downstream codes `VERIFY_ISSUE`, `VERIFY_RESEED`, `SPRAY_DRIFT_RECORD`, `MISSING_RECORD_REFILE` (`scheduler.ts:950-1000`); no result card |
-| Rework tracker that clears on a later clean record | no | no | no | `verificationOutcomeFor` duplicate guard `scheduler.ts:710-730`; no tracker surface |
-| Clean-audit credit card ($50, greyed until clean) | no | partial | no | `CLEAN_AUDIT_CREDIT_CENTS` `verification.ts:691`; gate `verification.ts:915-917`; status tool `records.ts:85-135`; no card |
-| Ecosystem-credit claim with operations-log evidence | no | partial | no | `verify_ecosystem_credits` `advanced-systems.ts:2052-2130`; no claim panel |
-| Repeat check does not stack credit | partial | partial | no | Duplicate result `scheduler.ts:710-730`; only visible in tool data |
-| Result and credit in the journal and inspectable | partial | partial | no | Journal inbox text `journal-panel.tsx:290-347`; no verification entry type |
-| AI decision line: pass/issue and rework decision | no | no | partial | `AIScreen.tsx:754-835` shows raw log/timeline text only |
+| Verification outcome history | partial | partial | no | `verificationRows` filters `context.records` and labels PASS / ISSUE_FOUND / pending (`verification-panel.ts:126-151`); rendered as a flat list (`contractor-desk.tsx:243-270`). |
+| Eight check kinds as named rows | partial | partial | no | Chips come from the `verify_field` select options and are title-cased (`verification-panel.ts:153-170`, `contractor-desk.tsx:271-287`); no icon, purpose line or gate chip. |
+| Gate readiness before running | no | no | no | Not in `TurnContext`; the panel says gates are only checked at run time (`verification-panel.ts:226-228`); engine constants `verification.ts:93-95,113`. |
+| PASS / ISSUE receipt with rework hours | partial | partial | no | Aggregate badges plus per-row rework hours and day (`contractor-desk.tsx:238-266`); no verdict card, per-check table or measured vs expected. |
+| Rework tracker and re-verify | no | no | no | `reworkComplete` only changes a label (`verification-panel.ts:103-107`); supersession is engine state (`verification.ts:745-755,884`); no tracker or button. |
+| $50 clean-audit credit card | no | no | no | Credit exists (`verification.ts:691,916-918`); the panel only points at the tool (`verification-panel.ts:229-231`); no card, no blocking gate. |
+| Ecosystem-credit claim with evidence | no | no | no | `verify_ecosystem_credits` takes recordId, fieldId, loggedActions, practice (`advanced-systems.ts:2129-2145`); nothing in `_astro` calls it. |
+| Repeat check does not stack credit | no | no | no | Credit settles once per year (`verification.ts:796-808`); no pre-submit or post-run message exists anywhere. |
+| Work-order entry and prefill | partial | partial | no | Prefill only declared id keys (`verification-panel.ts:176-200`); the panel lives in Contractors (`contractor-desk.tsx:661-666`), while Work Orders offers a generic button without prefill (`work-orders-desk.tsx:254-261,480-492`). |
+| Buttons usable where the panel renders | no | no | no | The Contractors tab filters actions by its own regex (`office-dialog.tsx:169-173,609-616`), so both buttons render disabled (`contractor-desk.tsx:288-315`). |
+| Journal / inbox linkage | no | no | no | No verification entry in the journal; the inbox alert says "call get_verification_status" (`observe-alerts.ts:3024-3036`). |
+| AI decision line on pass/issue | no | no | partial | The trace humanizes tool names and shows errors (`decision-trace-panel.tsx:42-56`); no gate readings, credit state or rework decision. |
 
 ## Gaps
 
-- No verification entry point in the Guided Farm: the field card and work-order surfaces never offer "Verify work", and the action catalogue has no verify chore (`action-catalog.ts:40-946` covers plant, spray, harvest, certification, residue and others, but not verification).
-- The eight check kinds and their gates are hidden inside the tool schema and handler; the checklist, gate chips and "what we will compare" lines from the prompt have no UI.
-- No result card exists. The only feedback is the generic outcome banner and, later, inbox text with the tool message; rework hours and downstream codes are not presented as a plan.
-- No rework tracker: the engine keeps the issue open until a later clean record (`scheduler.ts:710-730`, `verification.ts`), but the player cannot see open issues grouped by field or a re-verify button.
-- The $50 clean-audit credit is invisible until it posts; `get_verification_status` already reports `cleanAuditCreditCents` and `unmetPrerequisites` (`records.ts:85-135`), but no card renders them.
-- No ecosystem-credit claim panel with required evidence and a refusal message; the tool is a specialist form.
-- `hints.ts:3-32`, `suggestions.ts:120-341` and `glossary.ts` have no verification, rework or clean-audit entries.
-- Work orders live only in the Equipment desk, so a verification task is not connected to the field or bin it inspects.
+- The panel is in the Contractors desk, not on the work-order card it verifies (`contractor-desk.tsx:661-666`); Work Orders has no verification verb of its own, at best one of six generic action buttons (`work-orders-desk.tsx:254-261,480-492`).
+- Both panel buttons are dead on arrival: the Contractors tab passes only actions matching `/contractor|custom|hire|booking|service|quote|capacity/` (`office-dialog.tsx:169-173,609-616`), and neither verify tool matches, so `view.verifyAction` and `view.statusAction` are undefined (`contractor-desk.tsx:288-315`).
+- The disabled tooltips blame the phase - "verify_field is not available in this phase" (`contractor-desk.tsx:293-297,306-310`) - when the real cause is the desk filter; that is a false explanation on a player surface.
+- No readiness preview: condition, skill and moisture gates are enforced engine-side (`verification.ts:298,350,455-461`) and the panel only says they are checked at run time (`verification-panel.ts:226-228`), so the "too wet to check" lesson cannot happen before spending effort.
+- No result receipt: the list is cumulative history, not the outcome of the check just run; there is no PASS/ISSUE headline, per-check table, affected area or priced effect, although the engine computes reasons and rework hours (`verification.ts:264-586,586,629`).
+- No rework tracker: open issues, hours remaining and `reworkComplete` supersession exist only in engine state (`verification.ts:745-755,884`), so an issue seems to vanish or never clear.
+- No clean-audit credit card: `auditReady`, the $50 and the unmet prerequisites are never shown (`verification.ts:846-906`, `records.ts:91-103`).
+- No ecosystem-credit panel: the required record, field, logged actions and practice (`advanced-systems.ts:2129-2145`) have no picker, attach step or refusal copy.
+- No repeat-check state: "already verified today; no additional credit" does not exist in the codebase; only the yearly settlement guard does (`verification.ts:796-808`).
+- The outcome list is only as good as the generic record projection: `idOf` returns `workOrderId`, so outcomes for one work order collapse to a single record (`records.ts:141-155,273-277`), and the walk stops at `MAX_RECORDS = 800` (`records.ts:13`) with no truncation notice - the panel can silently under-report.
+- Check-kind chips expose the raw engine id in a hover title (`contractor-desk.tsx:279`), which the prompt forbids on a player surface.
+- No `language.ts` entries for verification, rework, missing records or unmet prerequisites, and no Guided suggestion or tutorial objective (`suggestions.ts` has none).
+- `AIScreen`/`RunDetail` show a generic trace (`decision-trace-panel.tsx:42-56`); no gate readings, evidence filing or rework decision line.
 
 ## Proposed UX
 
-- **Work-order card** (Fields desk, on the field detail and in the Equipment desk queue): "Plant 40 ac - complete, unverified" with a quality hint and a "Verify work" button; the card states that verification reads finished work and changes no crop or livestock state.
-- **Verification checklist sheet** (opens from the card): eight rows, each with an icon, a one-line purpose ("Stand count: did the planter hit the target population?"), gate chips ("Condition 62 / 50", "Dig skill 0.6 / 0.5", "Bin moisture 13% / 15%") and a ready / needs-attention state. Rows the gates would fail are marked before running.
-- **Check sheet**: the work order, field or bin, measured values, and a plain line "We will compare: combine losses vs 1.5%, fan speed vs setting, planter depth vs 4 cm". The run button says what failing costs ("An issue adds 2 rework hours").
-- **Result card**: a large PASS or ISSUE FOUND, the per-check table with measured vs expected in plain units, total rework hours and the affected area. Buttons "Plan rework" and "Done".
-- **Rework tracker** (Fields desk panel): open issues grouped by field, hours remaining, the cause, and a Re-verify button that is only enabled when a later record for the same work exists.
-- **Clean-audit credit card**: a checklist of all gates (checks, issues, missing records, operations-log coverage, chain duties) with a greyed "$50" until each is clean; the blocking gate is named.
-- **Ecosystem-credit panel**: claim type, required operations-log evidence, an attach button, and the refusal "Attach the operations log for this work first."
-- Primary flow: field/work order -> Verify work -> checklist -> check sheet -> result -> rework -> re-verify -> credit.
-- Progressive disclosure: the checklist is one sheet; the per-check table and downstream effects stay collapsed behind the result card.
+- **Work-order card verb:** a completed order shows `Unverified` with a quality hint and one `Verify work` button; verification leaves Contractors and lives with the work it inspects.
+- **Verification checklist (dialog):** eight radio rows - Dig, Coverage, Loss, Stand count, Spray card, Feed audit, Bin probe, Calibration - each with an icon, a one-line purpose and gate chips (`Condition 62 / 50`, `Dig skill 1.2 / 0.5`, `Bin moisture 13% / 15% max`), plus a `ready` or `needs attention` word.
+- **Check sheet:** the work order, field or bin, the measured values, and a plain-language "what we will compare" line (combine bounds, sprayer bounds, planter depth, skill), with the deal stated before the confirm: what failing costs (issue + rework hours) and whether the $50 is still reachable.
+- **Result receipt:** a large `PASS` or `ISSUE FOUND` with icon and text, the per-check table (measured vs expected in plain units), total rework hours, the affected area and `Plan rework` / `Done`.
+- **Rework tracker:** open issues grouped by field, hours remaining, the blocking reason, and a `Re-verify` button that only clears the issue after a later clean record.
+- **Clean-audit credit card:** every gate as a checklist row, a greyed `$50` with the blocking gate named beneath it, and a ledger line when it posts.
+- **Ecosystem-credit panel:** claim type, the record and practice, an operations-log evidence picker by date and description (entry id only in a hover title), an attach click, and the refusal "Attach the operations log for this work first."
+- **Repeat state:** "This work is already verified for today; no additional credit" shown before the run, not discovered after.
+- **Primary flow:** finish a job -> `Unverified` -> open the checklist -> read gates -> pick a check -> read the deal -> run -> read the receipt -> plan rework -> re-verify -> credit posts -> claim ecosystem credits or move on.
+- Keep the existing honest not-published list (`verification-panel.ts:220-231`) until each item above is projected; delete a line only when its panel exists.
 
 ## Data and server needs
 
-- Project `get_verification_status` (`records.ts:85-135`) into the Guided Farm context or call it on demand for the credit card: `checks`, `issues`, `missingRecords`, `operationsLogCoveragePct`, `chainDuties`, `cleanAuditCreditCents`, `unmetPrerequisites`.
-- Expose work-order `effectData` and existing verification outcomes as a typed view so the work-order card can say "unverified" and the rework tracker can group by field; `verificationOutcomeFor` already resolves a prior order's record (`scheduler.ts:710-730`).
-- Add a read-only readiness preview before running: the gates (machine condition, operator skill, bin moisture, calibration) are currently evaluated in the handler (`scheduler.ts:700-780`); a `whatWouldFail` block would let the checklist be honest without duplicating engine math.
-- Surface the operations-log evidence list (entries by field and action, `operations-log.ts:19-54`) in the ecosystem claim panel, and return the refusal reasons from `verify_ecosystem_credits` (`advanced-systems.ts:2052-2130`).
-- The credit posts through the ledger at `verification.ts:796-807`; emit a typed inbox entry with the cents and the gate that unblocked it.
-- Alerts already say that issues and missing records block the credit (`observe-alerts.ts:2812`); link the alert to the credit card.
+- Project `verificationFieldsFor` (`verification.ts:846-906`) into `TurnContext`: checks, issues, missing records, rework hours, last outcome, operations-log coverage, chain duties complete/total, `auditReady`, the credit cents and `unmetPrerequisites` (`records.ts:88-113`).
+- Replace the generic outcome records with a dedicated projection carrying one record per `(work order, check kind, day)`; the generic walk keys them by `workOrderId` and dedupes (`records.ts:141-155,273-277`) under an 800-record cap (`records.ts:13`).
+- Publish pre-run gate readings (machine condition, crew dig skill, bin moisture) with their thresholds from the same inputs the check consumes (`verification.ts:89-113,298-461`).
+- Publish outcome detail (reasons, measured vs expected, affected area, priced effects) from `evaluateVerificationCheck` (`verification.ts:264-586`) so the receipt can explain the cost.
+- Publish the open-issue set with hours remaining and the later-record supersession that clears it (`verification.ts:745-755,884`).
+- Map `unmetPrerequisites` codes to player copy (`no_verification`, `outstanding_issues`, `missing_records`, `operations_log_coverage`, `chain_duties`) at their source (`records.ts:91-103`).
+- Curate `verify_field`, `get_verification_status` and `verify_ecosystem_credits` as actions in the Work Orders (and ecosystem) desks with prefilled work-order ids (`scheduler.ts:120-133,617-639`), or widen the Contractors filter if the panel stays (`office-dialog.tsx:172`).
+- Expose the ecosystem claim requirements and evidence state from the registry (`advanced-systems.ts:2129-2145`) instead of hard-coding them.
+- Add `language.ts` entries for issue, rework, missing record, unmet prerequisite and repeat check, and a Guided suggestion for the first verification.
 
 ## Accessibility
 
-- PASS and ISSUE use words plus icons, never colour alone.
-- Gate chips are text ("Condition 38 / 50") with a status word; units are percent, centimetres or inches as configured.
-- Results are announced in a live region; the issue table has row headers and a caption.
-- Reduced motion removes clipboard-check animations; the result text remains.
-- The eight check kinds are described in plain language first and internal names second; keyboard path is card -> checklist -> row -> run.
+- PASS/ISSUE uses words plus icons, never colour alone; the current badges (`contractor-desk.tsx:238-242`) are words but carry no verdict meaning.
+- Gate chips are text with units and a status word (`Condition 38 / 50 - not ready`), not a tinted bar.
+- Money in dollars, moisture in percent, depth in centimetres or inches as configured; rework hours always suffixed `h` (the row does this at `contractor-desk.tsx:260-265`).
+- The receipt is announced in a live region; the per-check table has row headers and a caption.
+- Reduced motion removes the clipboard stamp animation; the verdict text remains.
+- The eight check kinds are plain words in the accessible name, and the raw value stays out of the title attribute (`contractor-desk.tsx:279`).
+- Keyboard path: focus starts on the check-kind radio list, Tab reaches the confirm button, Escape closes and returns focus to the work-order card.
+- At 360 px the gate chips, per-check table and rework rows wrap in one column with no horizontal overflow; `Run check` and rework buttons are 44 px targets.
+- Axe reports no serious or critical violations with the receipt open; disabled controls must explain themselves in visible text, not only a title (`contractor-desk.tsx:293-297`).
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student has completed a field operation and can read a work-order card.
-- **Likely misconception:** "verified means the work was good." Verification can find an issue with rework hours; only a clean record earns the $50 credit, and the result card must show both ideas.
-- **First success:** run one check, fix one issue, re-verify and earn the clean-audit credit.
-- **Teaching order:** what each of the eight kinds inspects -> the gate chips -> running a check -> rework and re-verify.
-- **Safe practice:** the checklist shows gates before running, so a student can see that a wet field or damp bin will fail before spending effort.
+- **Likely misconception:** "verified means the work was good." A check can return ISSUE FOUND with rework hours; only an all-clean record earns the $50.
+- **First success:** run one check, fix one issue, re-verify, and see the clean-audit credit post.
+- **Teaching order:** what each of the eight check kinds looks at, the gate chips, running a check, the receipt, then rework and re-verify.
+- **Safe practice:** the checklist shows gates before running, so a wet field or damp bin can be predicted without spending effort.
 
 ## Usability risks
 
-- **Running a check on a field that will fail a gate** - prevention: gate chips show condition, skill and moisture against their minimums; recovery: "Field condition is 38 (minimum 50). Wait for it to dry or choose another field."
-- **Expecting an issue to clear on its own** - prevention: the rework tracker keeps the issue open with hours remaining; recovery: it closes only when a later record for the same work shows rework complete.
-- **Claiming ecosystem credits without evidence** - prevention: the panel lists required operations-log evidence and greys the claim until attached; recovery: "Attach the operations log for this work first."
-- **Stacking credits by repeating checks** - prevention: a repeat check says "already verified for today; no additional credit"; recovery: no second credit posts.
+- **Running a check that will fail the gate** - prevention: gate chips show condition, skill and moisture against their minimums; recovery: "Field condition is 38 (minimum 50). Wait for it to dry or choose another field."
+- **Expecting an issue to clear on its own** - prevention: the tracker keeps the issue open with hours remaining; recovery: it closes only after a later record with rework complete (`verification.ts:884`).
+- **Claiming ecosystem credits without evidence** - prevention: the panel lists the required record, field, logged actions and practice and greys the claim until attached; recovery: "Attach the operations log for this work first."
+- **Stacking credits by repeating checks** - prevention: a repeat check says no additional credit before the run; recovery: the yearly settlement guard posts nothing (`verification.ts:796-808`).
+- **Trust risk - a PASS row read as the credit** - prevention: the credit card lists every gate separately from the row verdicts, and only the ledger line is settled payment.
+- **Trust risk - a silently incomplete history** - prevention: the list states when outcome records were collapsed or truncated; recovery: `get_verification_status` is one click away with the full totals. Today neither the collapse nor the 800-record cap is surfaced (`records.ts:13,141-155,273-277`).
+- **A missing measurement read as passing** - prevention: a gate with no reading says "not measured" and blocks the credit; recovery: the check sheet names the missing input.
 
 ## Emotional experience and pacing
 
 - **Before:** pride with a hint of doubt after finishing a big job.
 - **During:** methodical inspection - the clipboard walk where one missed row matters.
 - **After:** earned satisfaction when the $50 posts; responsibility when an issue appears with a rework plan.
-- **Peak and ending:** the PASS or ISSUE FOUND verdict is the peak; the posted clean-audit credit is the ending. Remove the feeling that verification is a rubber stamp.
+- **Peak and ending:** the PASS or ISSUE FOUND verdict is the peak; the posted clean-audit credit is the ending. Remove the feeling that verification is a rubber stamp - today a flat row list (`contractor-desk.tsx:243-270`) gives no peak at all.
 
 ## Juice and feedback moments
 
 - **Check result** (level 2): the verdict stamp lands as PASS or ISSUE FOUND with the per-check table; reduced motion: final stamp; sound: clipboard tap, opt-in.
-- **Issue found** (level 2): the affected area highlights on the field or bin view with rework hours; reduced motion: static highlight; sound: none.
+- **Issue found** (level 2): the affected area highlights on the field or bin view beside the rework hours; reduced motion: static highlight; sound: none.
 - **Rework complete** (level 2): the issue row clears after a clean re-check; reduced motion: instant clear; sound: none.
-- **Clean-audit credit** (level 3): the greyed "$50" fills and posts with a ledger line; reduced motion: final value; sound: cash register, opt-in.
+- **Clean-audit credit** (level 3, milestone): the greyed `$50` fills and posts with a ledger line; reduced motion: final value; sound: cash register, opt-in.
 
 ## Open questions
 
 - Are eight check kinds too many before the first success, and should the first session offer only two?
-- Do students understand the difference between condition, skill and moisture gates?
+- Do students understand the difference between the condition, skill and moisture gates?
 - Should ecosystem-credit evidence be attachable from the operations log in one click?
 
 ## Acceptance criteria
@@ -119,29 +138,18 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - [ ] A student can verify a finished job and understand each of the eight check kinds.
 - [ ] Readiness gates are shown before running, and failing them produces a specific message.
 - [ ] An issue shows rework hours and clears only after a later clean record.
-- [ ] The $50 credit is unavailable until every gate is clean.
+- [ ] The $50 credit is unavailable until every gate is clean, with the blocking gate named.
 - [ ] Ecosystem credits are refused without operations-log evidence.
-- [ ] Repeated checks do not stack credits.
+- [ ] The result and any credit appear in the journal and can be inspected later.
+- [ ] Repeated checks do not stack credits and the repeat is announced.
 - [ ] No check changes crop or livestock state directly.
+- [ ] No raw tool name, check-kind id or JSON appears on the checklist or in a chip title; check kinds read as plain names.
+- [ ] A check ends in an in-dialog receipt with the per-check table and rework hours, not a toast.
+- [ ] The verification panel's buttons are enabled in the desk that renders them, and a disabled control states the real reason in visible text.
+- [ ] A 360 px render of the receipt has no horizontal overflow, and axe reports no serious or critical violations.
 
 ## Core dependencies (out of scope)
 
-- Machine bounds, calibration math, moisture measurement and skill effects are engine-owned; the UX only presents their comparisons.
+- Machine bounds, calibration math, moisture measurement and skill effects are engine-owned (`verification.ts:264-586`); the UX only presents their comparisons.
 - Whether an audit should consume crew capacity is a scheduler question; the UI reflects the configured behaviour.
 - Full precision-agronomy analytics are separate systems; this surface buys a verification outcome, not an agronomy model.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
-  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
-- **Still open** (this report's own Gaps):
-  - No verification entry point in the Guided Farm: the field card and work-order surfaces never offer "Verify work", and the action catalogue has no verify chore (`action-catalog.ts:40-946` covers plant, spray, harvest, certification, residue and others, but not verification). - still open
-  - The eight check kinds and their gates are hidden inside the tool schema and handler; the checklist, gate chips and "what we will compare" lines from the prompt have no UI. - still open
-  - No result card exists. The only feedback is the generic outcome banner and, later, inbox text with the tool message; rework hours and downstream codes are not presented as a plan. - still open
-  - No rework tracker: the engine keeps the issue open until a later clean record (`scheduler.ts:710-730`, `verification.ts`), but the player cannot see open issues grouped by field or a re-verify button. - still open
-  - The $50 clean-audit credit is invisible until it posts; `get_verification_status` already reports `cleanAuditCreditCents` and `unmetPrerequisites` (`records.ts:85-135`), but no card renders them. - still open
-  - No ecosystem-credit claim panel with required evidence and a refusal message; the tool is a specialist form. - still open
-  - `hints.ts:3-32`, `suggestions.ts:120-341` and `glossary.ts` have no verification, rework or clean-audit entries. - still open
-  - Work orders live only in the Equipment desk, so a verification task is not connected to the field or bin it inspects. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

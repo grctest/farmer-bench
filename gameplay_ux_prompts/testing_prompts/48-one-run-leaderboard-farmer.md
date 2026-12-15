@@ -41,6 +41,10 @@ You are the competitor who wants your name on the board after one good season. Y
 | Recompute gates | Evidence panel | submission | Gate set recomputed from inputs |
 | Export evidence | Evidence panel | - | Evidence bundle tied to the gate set |
 
+- Fairness knobs are named controls with "not set" as a visible state (not an empty box): weather, starting cash, difficulty, each with a set/not-set chip, and the submission footer counts "3 of 5 knobs unset".
+- Verifier selection is a checklist of the verifiers required for this run mode, each row naming its gate and showing attached / missing, with a "select all missing" action; there is no free-text verifier field.
+- The Compare drawer takes two run pickers (name, seed, runCount, size) and shows their smallest runCount side by side under V10's floor.
+
 ## Screens and panels
 
 - **Gate card:** one row per gate with id, plain name, pass/fail, the input that decided it and the floor it compared against.
@@ -56,6 +60,8 @@ You are the competitor who wants your name on the board after one good season. Y
 - **After commitment:** `publishable:false` with the first failing gate, the full gate list, and no rank written to the board.
 - **Warnings:** a board whose smallest `runCount` is below five is amber on V10 even if the average is high.
 - **Never hide:** a null knob, a missing verifier, or an evidence item that does not match its gate.
+- **Deal visible before commitment:** the publication footer reads "V1 fail · V10 fail (1 run, floor 5) · 2 verifiers missing - nothing will be published" or the passing variant, so the outcome is known before "Request publication".
+- **In-dialog receipt:** a refusal lands in the dialog as a receipt - "Not published", the first failing gate in a sentence, the full gate list with pass/fail, and "Fix the first gate" / "Back to submission" - while a published rank shows the rank, run reference and evidence link. A rank is never written to the board from a toast.
 
 ## Progression and unlocks
 
@@ -82,6 +88,8 @@ An automated submission job follows the same gates as a human one - there is no 
 - The run table uses tabular figures and explicit units ("runs", "attempts"), and the smallest `runCount` is highlighted as text.
 - The compare drawer is keyboard reachable, and the evidence links are real focus targets.
 - Reduced motion: the gate rows settle with no sweep; sound is opt-in and never signals a pass alone.
+- Keyboard path: gate rows expand with Enter into their deciding input and floor, the evidence links are real focus targets, and Escape closes the Compare drawer returning focus to the run that opened it.
+- At 360 px the gate card rows stack id, verdict and floor on separate lines, the run table scrolls inside its panel with the runCount column pinned, and the "not published" banner sits above the fold with its reason, never as an icon alone.
 
 ## Player mental model and learnability
 
@@ -97,6 +105,8 @@ An automated submission job follows the same gates as a human one - there is no 
 - **A high average masks a tiny run** - prevention: V10 shows the smallest `runCount` explicitly; recovery: the compare drawer names the run that set it.
 - **Trust risk - published evidence disagrees with the gates** - prevention: evidence is rendered from the recomputed gate set, not a hand-written summary; recovery: the parity card holds both readings until acknowledged.
 - **A "not published" banner is read as a bug** - prevention: the banner carries the gate reason and the next step; recovery: the gate card links to the missing input.
+- **Publication is disabled with no visible reason** - prevention: the footer lists each failing gate and the smallest change that flips it; recovery: the gate card keeps the submission intact while one input is fixed.
+- **A "not evaluated" gate is read as passed** - prevention: three verdicts are distinct - pass, fail, not evaluated - and not-evaluated is never green; recovery: expanding the row names what would evaluate it.
 
 ## Emotional experience and pacing
 
@@ -127,6 +137,13 @@ An automated submission job follows the same gates as a human one - there is no 
 - [ ] A missing verifier yields `publishable:false` with a named gate.
 - [ ] A one-attempt board never publishes a rank.
 - [ ] Published evidence matches the recomputed gate set exactly.
+- [ ] No raw tool name, JSON or gate code appears alone; each gate shows a plain name beside its id, and `publishable:false` is written as a sentence.
+- [ ] Every count is unit-labelled ("1 run", "5 attempts") and the smallest runCount is shown as text beside V10's floor; a gate value the engine does not publish reads "not evaluated", never pass.
+- [ ] The publication footer predicts each gate's verdict before submission, and the refusal receipt replaces it with the evaluated gate set.
+- [ ] The refusal receipt names the first failing gate and links to the fix, and no rank is written to the board on a refusal.
+- [ ] Gate rows, the Compare drawer and the evidence links share one shell; Escape returns focus, and pass/fail is icon plus word, never colour alone.
+- [ ] At 360 px the gate card and run table do not overflow the page, and an axe scan of the publication card reports no serious/critical violations.
+- [ ] A test names the behaviour: a one-run submission with null knobs and no verifiers is refused, lists V1, V10 and the verifier gate, and publishes no rank.
 
 ## Core dependencies (out of scope)
 

@@ -39,6 +39,8 @@ Play the price game like a seasoned marketer: lock some grain for certainty, lea
 | Settle | Contract card > Settle | - | Posts cash or receivable at the variant price |
 | Review shortfall | Settlement receipt | - | Shows the buyback payable for undelivered quantity |
 
+- Signing uses specific controls: the lot and delivery window come from pickers, the quantity is bounded to the available grain with a unit chip, and the variant is a set of labelled cards (not a typed code); the compare slider is a bounded number with a unit and a stated starting value.
+
 ## Screens and panels
 
 - **Offer board:** buyer, crop, delivery window, and four variant cards with a one-line formula each.
@@ -54,6 +56,8 @@ Play the price game like a seasoned marketer: lock some grain for certainty, lea
 - **Before delivery:** moisture reading versus the gate and the cost to dry.
 - **After settlement:** receipt with each line and the variant's realized outcome.
 - **Warnings:** "Delivering below the moisture limit will be repriced", "You are short 200 bu - a buyback will be charged", "Minimum-price protection costs X but caps the upside above the floor".
+- **In-dialog receipt:** signing and settling each end on a receipt stage inside the dialog - variant, price basis, fee, shortfall line if any, net - with "Sign another" or "Deliver another lot"; the contract stamp lands on the receipt, not on a disappearing toast.
+- **Deal visible before commitment:** the signing confirm repeats the formula, the fee, the shortfall penalty and the rise/fall outcomes from the compare beside the Sign button, before the contract exists.
 
 ## Progression and unlocks
 
@@ -81,6 +85,9 @@ Play the price game like a seasoned marketer: lock some grain for certainty, lea
 - Prices and fees are tabular with units; the compare table has a text summary.
 - Moisture is shown as a number with the threshold beside it.
 - Reduced motion disables the contract-stamp animation.
+- Keyboard path is complete: variant cards are a radio group with arrow-key selection, the compare slider is arrow-key operable, and Escape closes the signing dialog with a discard guard.
+- At 360 px the four variant cards stack into a single column and the compare table becomes a per-variant list (rise, fall, fee), with no horizontal overflow; Sign and the fee chip stay 44 px in the sticky footer.
+- Axe is clean (no serious/critical) on the offer board and the signing dialog, and the compare table's text summary matches the values it shows.
 
 ## Player mental model and learnability
 
@@ -96,6 +103,9 @@ Play the price game like a seasoned marketer: lock some grain for certainty, lea
 - **Delivering wet grain and expecting the contract price** - prevention: the moisture reading versus the gate is shown before delivery; recovery: "Dry first" with cost, or "Deliver at the repriced rate".
 - **Discovering a shortfall after the window closes** - prevention: remaining quantity and a shortfall warning sit on the contract card; recovery: the buyback amount is posted with the option to source grain elsewhere.
 - **Reading the compare outcomes as promises** - prevention: the compare drawer is labeled hypothetical with a slider; recovery: the receipt shows the variant's realized outcome.
+- **A missing fee read as zero** - prevention: an unpublished fee shows "fee not published" and blocks Sign, never a $0 line; recovery: the offer card names which variant's fee is pending.
+- **A disabled variant with an invisible reason** - prevention: a variant unavailable for the quantity or buyer stays on the board greyed with the reason ("requires a delivery window"), and the default selection skips it; recovery: the compare suggests a valid variant.
+- **Estimate dressed as settled** - prevention: the moisture-gate repricing and the shortfall buyback are marked "(estimate)" until settlement posts them on the receipt.
 
 ## Emotional experience and pacing
 
@@ -127,6 +137,11 @@ Play the price game like a seasoned marketer: lock some grain for certainty, lea
 - [ ] The final settled price matches the signed variant's formula.
 - [ ] The player cannot set a contract price.
 - [ ] The result appears in the journal and inbox and links to the contract and receipt.
+- [ ] No raw tool name, variant code or JSON appears on the offer card; variants read as words with their formula.
+- [ ] Quantity and slider values are bounded, unit-labelled and defaulted; an unpublished fee is shown as missing and blocks signing.
+- [ ] The signing confirm shows fee, formula, shortfall penalty and rise/fall outcomes before the contract exists.
+- [ ] Sign and settle each end on an in-dialog receipt, and a test names the formula: the settled price equals the signed variant's formula at the realized market values.
+- [ ] The signing dialog is axe-clean, has no horizontal overflow at 360 px, and variant selection works as a keyboard radio group.
 
 ## Core dependencies (out of scope)
 

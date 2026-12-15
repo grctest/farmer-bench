@@ -41,6 +41,8 @@ A cool, foggy stretch settles over your soybeans while the canopy closes. Weeks 
 | Inspect at harvest | Harvest card -> Inspect | Lot | Reveals harvest-time disease level |
 | Set alert | Drawer -> Bell | Wetness or stage | Inbox alert |
 | Sell | Market -> Sell | Lot, quantity | Settled grade priced at every outlet |
+| Set acres | Spray form -> Acres | Whole-number stepper, 1 to field acres, default the whole field | $28 x acres and the resistance delta preview live |
+- **Picker over id:** the field and mode come from labelled pickers with the last-used date and resistance level beside each; the harvest lot is picked in the inspection, never typed.
 
 ## Screens and panels
 
@@ -59,6 +61,8 @@ A cool, foggy stretch settles over your soybeans while the canopy closes. Weeks 
 - **No overclaim:** the UI never says "treated, so safe"; it says "treated - residual risk remains".
 - **Advisory band** never rendered as dollars.
 - **Sale:** loss follows the lot to every buyer.
+- **Receipt:** the spray ends in-dialog with the honesty line first - "Treated - about 55 of 100 pressure points controlled; residual risk remains" - then $28 x acres, pressure delta and resistance, with "Do another field" and "Done".
+- **Deal line:** Review repeats the efficacy caveat beside the price - "Spray 40 acres - $1,120 - expect about half of the pressure controlled" - so the player commits to a range, not a promise.
 
 ## Progression and unlocks
 
@@ -92,6 +96,8 @@ A cool, foggy stretch settles over your soybeans while the canopy closes. Weeks 
 - Units: hours, $, acres, bu, days.
 - Reduced motion; screen-reader summaries for charts.
 - The harvest inspection result is announced as text, not color alone.
+- At 360 px the compare, honesty panel and harvest inspection stack with no horizontal overflow; the efficacy panel stays a sentence, not a chart.
+- 44 px targets on the mode chips and confirm; axe clean with the drawer open; the harvest result's accessible name says "found" or "not found" in words.
 
 ## Player mental model and learnability
 
@@ -107,6 +113,8 @@ A cool, foggy stretch settles over your soybeans while the canopy closes. Weeks 
 - **Being surprised by disease at harvest** - prevention: the harvest card announces "White mould found at harvest"; recovery: the settled grade deduction is explained beside the scouting history.
 - **Treating the advisory band as a loss estimate** - prevention: the ghost forecast is tagged Advisory and never money; recovery: only the settled harvest attribution shows dollars.
 - **Repeating one mode** - prevention: the resistance meter with mode history; recovery: the rotate-mode option is in the treatment compare.
+- **An uninspected harvest lot read as clean** - prevention: it reads "not inspected" with the grade marked provisional, never a green check; recovery: Inspect at harvest runs before the sale control enables.
+- **A disabled Rotate mode with no reason** - prevention: each mode chip shows its block ("PHI - 9 days to harvest") in text; recovery: the compare keeps Wait and Harvest visible.
 
 ## Emotional experience and pacing
 
@@ -137,6 +145,11 @@ A cool, foggy stretch settles over your soybeans while the canopy closes. Weeks 
 - [ ] Resistance is visible.
 - [ ] Rejections are specific and recoverable.
 - [ ] The AI cockpit attributes loss to white mould at harvest.
+- [ ] No tool name, JSON or raw resistance value appears on the canopy card, honesty panel or receipt; efficacy is stated in words ("about 55 of 100").
+- [ ] Acres is bounded and defaults to the field; cost, PHI and day units are labelled at every step.
+- [ ] The Review step shows the price beside the honest control range, and the receipt repeats it rather than claiming safety.
+- [ ] An uninspected lot is "not inspected", not clean; a disabled mode names its block in text.
+- [ ] At 360 px no horizontal overflow, axe clean with the drawer open; a test names the "treated - residual risk remains" copy.
 
 ## Core dependencies (out of scope)
 

@@ -42,6 +42,10 @@ A contract offer lands and you get to play matchmaker between your hives and a f
 | Read settlement | Settlement ticket | - | Full fee or booking fee, line by line |
 | Review the season | Season ledger | - | Contracts by outcome |
 
+- Hive assignment is a picker list of hives with strength, distance and current contract, grouped Available / On another contract / Too weak, each disabled group carrying its reason.
+- The Accept dialog shows assigned versus required hives as a bounded meter, and Accept stays disabled with the visible gap ("3 of 5 hives") until it is met - never silently.
+- The offer list caps at eight cards per page with a search by field or crop, so the inbox never becomes a wall of offers.
+
 ## Screens and panels
 
 - **Offer inbox:** cards sorted by closing date, each with the fee, booking fee, hive requirement and an alignment badge ("likely overlap", "uncertain", "likely miss").
@@ -57,6 +61,8 @@ A contract offer lands and you get to play matchmaker between your hives and a f
 - **After commitment:** the settlement with its reason - "Full fee: rental covered anthesis" or "Booking fee: bloom ended before the rental began".
 - **Warnings:** projected bloom drifting out of the window, too few hives assigned, a contract ending within 3 days.
 - **Never hide:** that the bloom projection is an estimate, or that the booking fee is the floor on misalignment.
+- **The deal is visible before commitment:** the Accept dialog repeats the rental window, the projected overlap as a range, the fee with the booking-fee floor, and the relocation stress before the button is pressed.
+- **In-dialog receipt:** settlement opens as a receipt stage on the contract card - full fee or booking fee, the reason line, and projected versus actual bloom - with no jump to a toast.
 
 ## Progression and unlocks
 
@@ -85,6 +91,8 @@ A contract offer lands and you get to play matchmaker between your hives and a f
 - The overlap is described in words as well as shaded.
 - Reduced motion: the timelines do not animate; they render complete.
 - Keyboard: offers are a list, the detail reads in order, Accept is a single confirm.
+- The Accept dialog returns focus to the offer card on close, Escape cancels before commit, and the settlement receipt is announced as a live region.
+- At 360 px the two timelines stack vertically (rental on top, bloom under it, same day scale) with no horizontal overflow, and the overlap label is text matching the visible description.
 
 ## Player mental model and learnability
 
@@ -100,6 +108,8 @@ A contract offer lands and you get to play matchmaker between your hives and a f
 - **Signing without enough hives** - prevention: the accept dialog shows assigned vs required; recovery: assign before the window ends.
 - **Hives are relocated without noticing the stress** - prevention: the accept preview shows move stress and arrival day; recovery: the contract card tracks recovery.
 - **The booking fee is a surprise** - prevention: it is on the offer card and in the settlement preview.
+- **An uncertain overlap is dressed as certain** - prevention: the alignment badge always pairs its word with the range and the estimate label; recovery: the settlement ticket shows projected versus actual bloom.
+- **Accept is disabled with no reason** - prevention: the gap ("3 of 5 hives assigned") is written beside the disabled button; recovery: Assign more opens the hive picker from the same dialog.
 
 ## Emotional experience and pacing
 
@@ -131,6 +141,11 @@ A contract offer lands and you get to play matchmaker between your hives and a f
 - [ ] Accepting assigns hives and previews the relocation.
 - [ ] Settlement pays the full fee on overlap and the booking fee otherwise, with the reason.
 - [ ] The season ledger reconciles contracts.
+- [ ] No raw tool name, JSON or contract id appears on a player surface; the Accept dialog shows the deal - window, overlap range, fee, booking-fee floor, relocation stress - before commitment and settlement ends in a receipt.
+- [ ] Every number is bounded and unit-labelled: the hive meter shows assigned of required, the booking fee is labelled as a share of the fee, and the bloom days carry the estimate label.
+- [ ] Hive options are grouped with disabled reasons, and no default assignment is a hive on another contract.
+- [ ] The offer inbox and Accept dialog have no horizontal overflow at 360 px and are axe clean for serious/critical violations.
+- [ ] A test names the behaviour: accepting with a hive shortfall is blocked with the gap shown, and a booking-fee settlement states its reason.
 
 ## Core dependencies (out of scope)
 

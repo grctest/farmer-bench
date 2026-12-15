@@ -4,20 +4,20 @@
 
 ## Verdict
 
-Partially supported - the apiary is fully modelled and projected, and the Manual tools can run every action, but no Guided Farm surface reads the colonies: there is no apiary desk, colony card, mite card, contract card or honey sale gate beyond the neighbours channel.
+Partially supported - the five-tab Apiary desk now reads the colony projection (hives, needs, bloom, forage weather, pollination overlap, siting and drift) and `manage_bees` reaches every apiary verb, but the desk has no harvest gate, honey card or contract detail, colony ids are the primary labels and typed into the form, and one mega-form is the only action surface.
 
 ## What the prompt asks for
 
 - See the baseline: colony ids, population, health, mite level, syrup and winter feed, queen status, withdrawal, siting and forage, contracts, honey lots and the colony high-water mark.
-- Name the trigger: a skipped feed, a late or skipped mite treatment, ignored queen failure, a hive moved near a spray, smoke or wet storage, or no winter ration.
+- Name the trigger: a skipped feed, a late or skipped mite treatment, an ignored queen failure, a hive moved near a spray, smoke or wet storage, or no winter ration.
 - Feel the first effect: health, population, mite load, feed, queen status, taint, contract state and liability change visibly.
-- Watch it compound: mite damage above the threshold, dearth and starvation, queenless decline, population loss and winter debt accrue under clear bounds.
+- Watch it compound: mite damage above the threshold, dearth and starvation, queenless decline, population loss and winter debt under clear bounds.
 - See it spread: nearby colonies, pollination crops, neighbour beekeepers, honey buyers, spray work orders and shared labour.
-- Find it after the year boundary: mite load, taint, grade, winter survival, high-water ids, contract history and buyer standing survive the rollover.
-- Act on the first warning: an apiary card naming cause, severity, affected colony ids, deadline and enabling action before the colony is lost.
-- Recover at a real cost: feed, treat, requeen, split, reposition, clean storage, harvest after withdrawal - charged once and bounded, residual damage kept.
+- Find it after the year boundary: mite load, taint, grade, winter survival, high-water ids, contract history and buyer standing.
+- Act on the first warning: cause, severity, colony ids, deadline and the enabling action before the colony is lost.
+- Recover at a real cost: feed, treat, requeen, split, reposition, clean storage, harvest after withdrawal - once and bounded, residual damage kept.
 - Face the buyer: tainted, grade C or processing honey and weak stocks are discounted or refused at every outlet.
-- Reconcile pollination fees, honey sales, feed and treatment costs, liabilities and NAV exactly once.
+- Reconcile: pollination fees, honey sales, feed and treatment costs, liabilities and NAV exactly once.
 
 ## Current UX support
 
@@ -25,129 +25,120 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Apiary header: colonies, avg health, honey stored, winter risk | no | no | no | `apiary` is projected into the observation `observe-views.ts:3722-3885` and bounded into `desks.apiary` `sessions/observation.ts:628,638`; no component renders it |
-| Colony card: population, health, mite band, queen, feed, high-water id | no | partial | no | `desks.apiary` typed `unknown` `protocol.ts:936`; only `neighbours-desk.tsx:285-290` reads apiary scalars |
-| Mite card: load vs threshold, season curve, treatment, withdrawal | no | partial | no | Varroa curve and thresholds `apiary-quality.ts:54-59,93`; `miteDynamics` projected `observe-views.ts:3826-3835`; treatment is a `manage_bees` action `apiary.ts:46` |
-| Siting card: forage factor, drift exposure, bloom plan, constraints | no | partial | no | `driftGeometry`, `forageIndex`, `bloomCalendar` `observe-views.ts:3728-3820`; `HIVE_SITE_CONSTRAINTS` `apiary-quality.ts:655`; no UI |
-| Pollination card: offers, accepted, delivered, booking-fee share | partial | partial | no | Apiary channel and contract list `neighbours-desk.tsx:630-665`; booking fee share `apiary-booking-fee.ts:4`; contract actions in `manage_bees` |
-| Honey card: lots, grade, storage quality, taint, buyer standing | partial | partial | no | Honey price in the apiary channel `neighbours-desk.tsx:287`; storage lots and `lot-quality.ts:543`; no honey-specific card |
-| Sale gate: grade, oversupply discount, refusal code, release path | no | partial | no | `honeyTradeBlocked` and `apiarySaleBlocked` enforce it `apiary.ts:19-33`; `HONEY_OVERSUPPLY_DISCOUNT_SHARE` `bees.ts:470`; no UI shows the gate |
-| Warnings: mites, feed low, queenless, dearth, spray, smoke, winter | partial | partial | no | Generic alerts tab `journal-panel.tsx:120-128`; `apiaryAlerts` `bees.ts:854`; no apiary grouping or card |
-| Recovery actions: feed, treat, requeen, split, move, contract, harvest | no | yes | no | All are `manage_bees` actions `apiary.ts:46`; none is in the guided catalog `action-catalog.ts:208-410` |
-| Empty state naming a colony, syrup and a hive | no | no | no | Generic record search only `animals-desk.tsx:1059-1062` |
-| Year-boundary persistence visible | no | no | no | No frontend reads winter loss, taint, grade or contract history |
-| Reconcile the harvest and contract once | partial | partial | no | Shared settlement ticket `action-dialog.tsx:249-360`; no apiary reconciliation |
+| Apiary header: colonies, average health, honey stored, winter risk | partial | partial | no | Summary badges and stat strip `apiary-desk.tsx:863-887`; average health is not shown |
+| Colony card: population, health, mite band, queen, feed, high-water id | partial | partial | no | `HiveCard` `apiary-desk.tsx:197-267` reads health, population, honey, forage and queen; high-water id is unprojected |
+| Mite card: load vs threshold and season curve, treatment, withdrawal countdown | partial | partial | no | Mite facts `apiary-desk.tsx:109-116`; treatment window via `hiveNeeds` `apiary-plan.ts:353-408`; no release date |
+| Siting card: forage, drift exposure, bloom plan, site constraints | partial | partial | no | `SitingTab` `apiary-desk.tsx:734-821`; drift basis `apiary-desk.tsx:799-805` |
+| Pollination card: offers, accepted contracts, delivered colonies, fee share | partial | partial | no | Overlap rows `apiary-desk.tsx:678-708`; contracts listed as id plus label only `apiary-desk.tsx:710-728` |
+| Honey card: lots, grade, storage quality, taint risk, buyer standing | partial | partial | no | Storage and taint facts `apiary-desk.tsx:144-193`; no lot list or harvest receipt |
+| Sale gate: grade, oversupply discount, refusal code, release path | partial | partial | no | Generic `GrainSaleWizard` `grain-sale-wizard.tsx:99-166` and `grainSaleGate` `sale-estimate.ts:188-298`; no honey-specific terms |
+| Feed, treat, requeen, split, move, contract, harvest actions | partial | yes | no | One `manage_bees` form `action-fields.ts:840-846`; the action select `action-fields.ts:245-259` |
+| Treatment picker with withdrawal days and harvest lockout | no | partial | no | No product field or withdrawal preview; the select only says "Treat" `action-fields.ts:251` |
+| Colony, site and contract pickers; `B-<n>` only in technical detail | no | partial | no | Colony is a free-text id field `action-fields.ts:842-845`; the id is the hive title `apiary-desk.tsx:218` |
+| First warning: cause, severity, ids, deadline, action | partial | partial | partial | Needs chips `apiary-plan.ts:353-408`; apiary suggestion `suggestions.ts:280-300`; Needs-you board `farm-desk.tsx:40-160` |
+| Year-boundary persistence visible | no | no | no | `winterLossAppliedYearIndex` and `springSurvivors` are projected `observe-views.ts:4440-4446` and unread |
+| Reconcile honey and hive sales once | partial | partial | no | Shared `SettlementTicket` in `action-dialog.tsx`; no apiary card |
 
 ## Gaps
 
-- The apiary has no home. `desks.apiary` is on the wire but the Office tab map has no apiary or bee desk (`office-dialog.tsx:191-215`); the Animals desk only matches apiary records through a generic regex (`animals-desk.tsx:45-48`).
-- The data is there and unread: health, population, mite level, queen status, feed ETA, withdrawal, buyer standing, placement, drift geometry, smoke taint, stored grade, storage temperature and humidity, winter risk, split readiness, forage index and water stress are all projected (`observe-views.ts:3722-3885`).
-- Mites are the signature failure and have no card. The season curve, the winter-risk threshold of 0.25 (`bees.ts:337`) and the withdrawal clock exist, but a student sees only a raw `miteLevel` number if they open the record.
-- Contracts are shown only as a neighbour-side list. The booking-fee-only outcome (`POLLINATION_BOOKING_FEE_SHARE = 0.25`, `apiary-booking-fee.ts:4`) and the settlement-risk factors (`bees.ts:476-495`) are not explained where the player accepts an offer.
-- Honey sale has a gate the UI does not name. Grade, oversupply discount, buyer standing and the hold are enforced in the tool (`apiary.ts:19-33`; `apiary-quality.ts:963`), so a refusal reads as a broken button.
-- Winter preparation has no surface: syrup reserve, winter-feed deficit, spring survivors and winter risk are projected (`observe-views.ts:3794-3810`) but not shown.
-- Split readiness and blockers (`apiary-gates.ts:22-44`) are projected and unread, so the split action has no readiness explanation.
-- Spray danger is only a one-line note inside the pest triage wizard ("hives are on or near this farm", `pest-triage-wizard.tsx:190-200`); the apiary itself never shows drift exposure or a spray night.
-- There is no guided feed, treat, requeen, split, move or harvest verb (`action-catalog.ts:208-410`), and the glossary has no Varroa, colony, super, dearth or taint term (`glossary.ts:18-430`).
+- The hive card's title is the raw `colonyId` (`apiary-desk.tsx:218`, `apiary-desk.tsx:327-329`), while the prompt requires a label by health and hive with ids only in technical detail.
+- `manage_bees` takes a free-text colony id (`action-fields.ts:842-845`); only the HiveDetail quick actions prefill it (`apiary-desk.tsx:290-305`), so a typed id is the default path from the action dock.
+- `hiveNeeds` computes hold days (`apiary-plan.ts:372-385`) but no release date; the harvest action sits in the same form with no lockout, so a harvest during withdrawal is only stopped by the engine afterwards.
+- There is no honey lot card: honey is a colony `honeyKg` (`observe-views.ts:4382-4460`) and the sale runs through the generic lot wizard (`grain-sale-wizard.tsx:99-166`); grade, oversupply and refusal are never previewed beside the apiary.
+- The Pollination tab lists contract records by id and label only (`apiary-desk.tsx:719-724`): no required colonies, deadline, fee or booking-fee-only outcome.
+- Bee jargon has no glossary entries - `glossary.ts` has no Varroa, dearth, brood, super or taint term, and the glossary hook only runs in the action dialog (`action-dialog.tsx:342`).
+- `nectarWindow` is parsed (`apiary-plan.ts`) but the Bloom tab reads field rows instead (`apiary-desk.tsx:445-446`, `fieldBloomRows`), and `miteDynamics.predictedThresholdDay` is hard-coded null (`observe-views.ts:4490-4497`).
+- `varroaSeasonFactor` is a "season ×N" suffix in the detail table (`apiary-desk.tsx:109-116`), not the season curve the prompt asks for.
+- The apiary tabs have no arrow-key handler and each inactive tab's `aria-controls` points at a panel that is not rendered (`apiary-desk.tsx:903-933`), unlike the herd tabs (`animals-desk.tsx:1853-1878`).
+- The empty Hives tab says "Place a hive near bloom to start a forage record" (`apiary-desk.tsx:388-391`) but the prompt's empty state names the required sugar syrup and hive.
 
 ## Proposed UX
 
-- **Entry:** Animals desk -> species rail -> Apiary, or Office -> Animals -> Apiary. The farm map's `BEE` tile opens the same page. The page is one screen with a colony list and a selected-colony detail, not a wall of cards.
-- **Apiary header:** colonies, average health, honey kilograms stored, winter-risk chip and a `Harvest` button that is enabled only when something is ready.
-- **Colony list:** one card per colony (`B-<n>`), sorted by risk: health band, mite band against the threshold, queen status chip, feed days, and a high-water id when the colony was split from another. A dead colony is shown as a settled card, never silently removed.
-- **Colony detail tabs:** Overview, Mites, Queen, Siting, Contracts, Honey, History. The tab set is the same pattern as the herd page (`animals-desk.tsx:645-674`), so it is learned once.
-- **Mites card:** current load against the damage threshold and the varroa season curve as a small sparkline, with the withdrawal countdown beside it. `Treat mites` previews the product cost, the expected drop and the withdrawal days.
-- **Queen card:** queen status, recovery window, and `Requeen` (disabled with the reason during the window) or `Split` with its blockers listed.
-- **Siting card:** placement, forage index, drift exposure factor, nearest sensitive neighbour and the bloom calendar. `Move hives` shows the cost and the stress it causes, and warns on a daytime move.
-- **Contracts card:** open offers with hives required, duration, pay and the booking-fee-only warning; accepted contracts show delivered colonies. `Accept` and `Cancel` are explicit.
-- **Honey card:** lots with grade, moisture, taint risk, storage temperature/humidity, buyer standing and `Clean storage` / `Harvest honey`.
-- **Sale gate:** the grade, the oversupply discount and any refusal code with a release path; a C-grade lot is labelled, not hidden.
-- **Primary flow:** Apiary -> mite chip amber -> Mites tab -> Treat -> withdrawal chip on Honey -> wait -> Harvest -> grade B -> Sell -> ticket and journal line.
+- **Entry:** farm board apiary marker (`farm-board.tsx:23`, `GameScreen.tsx:976-978`) or Office -> Apiary -> Hives (`office-dialog.tsx:92-97`).
+- **Hive card:** title "Hive 3 · 74% health · south fence", then chips for queen, mite band, feed days and winter risk; the `B-<n>` id moves into a technical detail row. Sort stays "needs attention" first (`apiary-desk.tsx:373-382`).
+- **Mite card:** load as a number against the threshold, the season curve as a sparkline with today marked, then a Treat button opening a product picker that shows withdrawal days and the release date; Harvest is disabled until then with the date on the button.
+- **Honey card:** lots by grade (A/B/C), kg, taint risk, storage temperature and humidity against their bands, buyer standing, and a Harvest button that opens `manage_bees` prefilled with harvest.
+- **Pollination card:** each offer or contract as a card with colonies required, delivery deadline, fee and the booking-fee-only outcome if not delivered; Accept stays disabled until the requirement is read.
+- **Siting card:** a move preview with the destination's forage factor and drift exposure before and after, plus the nearest sensitive target in kilometres.
+- **Verb row:** Feed, Treat, Requeen, Split, Move, Harvest, Contract as seven buttons on the desk, each opening the existing form prefilled; the raw form remains the fallback under More.
+- **Primary flow:** hive card shows "mites above threshold" -> Treat -> picker shows product, withdrawal and release date -> confirm -> receipt shows the mite band after and the countdown -> Harvest stays locked with the date until it clears.
+- **Empty state:** "No colonies yet. Establish a colony in the apiary; sugar syrup and a hive are required."
 
 ## Data and server needs
 
-- Replace `apiary?: unknown` with a typed `ApiaryDeskView` in `protocol.ts:936`, mirroring the fields already produced by `projectApiaryBlocks` (`observe-views.ts:3722-3885`).
-- Render the apiary slice in a dedicated desk component registered in `office-dialog.tsx:191-215`, with the colony list and the detail tabs.
-- Surface the honey sale gate and buyer standing from `apiary-quality.ts:963` and the storage quality from `apiary-quality.ts:339`.
-- Project the pollination contract terms, booking-fee share and settlement risk factors (`bees.ts:476-495`) beside the offer.
-- Add guided catalog entries for feed, treat, requeen, split, move, harvest and contract accept, backed by the existing `manage_bees` actions (`apiary.ts:46`).
-- Keep settled honey revenue and contract pay engine-owned; the UI reconciles the ticket and never mints a price.
+- Publish a hive display label (or enough placement and health to build one) so `B-<n>` can be demoted to technical detail (`observe-views.ts:4382-4460`).
+- Add a honey-lot view (lot id, grade, kg, taint, storage) or link the apiary to the existing storage lots (`protocol.ts:1060-1092`).
+- Project contract detail - colonies required, deadline, fee, delivered - from `state.apiaryContracts` (`observe-views.ts:4496-4520`).
+- Publish the treatment product list with withdrawal days and the harvest release date; the engine already tracks `honeyWithdrawalUntilTick` (`observe-views.ts:4462-4470`).
+- Read `springSurvivors` and `winterLossAppliedYearIndex` (`observe-views.ts:4440-4446`) into a winter card.
+- Keep grade, buyer standing and settlement engine-owned (`registry-livestock-sales.ts:548-560`, `1093-1165`).
 
 ## Accessibility
 
-- Keyboard path: colony list -> colony card -> tablist (Arrow/Home/End) -> action -> Review -> Do it.
-- Mite band, queen, taint, withdrawal, winter risk and drift are icon + text, never colour alone.
-- Numbers in kilograms, pounds, percent, days and dollars, tabular and with units; estimates (forage, drift, grade before settlement) are labelled.
-- Reduced motion: the colony population chart and hive-move transition settle instantly; no flashing on a swarm or spray event.
-- Plain copy for Varroa, dearth, brood, super, taint and requeen, each with a first-use glossary entry.
+- Keyboard path: Apiary desk -> tablist (add Arrow/Home/End as the herd tabs do, `animals-desk.tsx:1853-1878`) -> hive card -> action -> confirm.
+- Mite band, queen, taint and withdrawal are icon plus text; the tone chip map `apiary-desk.tsx:49-55` is the only colour source.
+- Numbers in kg, percent, days, °C and dollars, tabular (`apiary-desk.tsx:84-91`).
+- Reduced motion: the population chart and forage gauge settle instantly; no flashing on a swarm or spray event.
+- At 360 px the hive cards and the honey card stack with no horizontal scroll; the mite band is a number with the threshold in words; Treat and Harvest are 44 px targets.
+- Axe clean on the apiary desk with the treatment and contract dialogs open; "Treat mites" includes the product in its accessible name.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** bees need forage, feed and mite control; a queen drives the colony; honey is graded.
-- **Likely misconception:** "bees look after themselves." The colony card shows mite load, feed and queen status declining before collapse, so the slope is visible.
+- **Likely misconception:** "bees look after themselves." The colony card must show mite load, feed and queen status declining before collapse.
 - **First success:** a first honey harvest at B grade or better.
 - **Teaching order:** feed -> mites -> queen -> siting and forage -> pollination -> harvest and storage -> winter -> hive sale and disposal.
-- **Safe practice:** Practice mode; a treatment is previewed with its withdrawal, and contract terms are shown before accepting.
+- **Safe practice:** practice mode; a treatment is previewed with its withdrawal; contract terms are shown before accepting.
 
 ## Usability risks
 
-- **A mite count below the alert is trusted** - prevention: the mite card shows the season curve as well as the threshold, and the projected crossing day; recovery: treat early, accept the withdrawal.
-- **A pollination contract is accepted without delivery** - prevention: the contract card shows the hives required and the booking-fee-only outcome; recovery: deliver or cancel with the penalty.
-- **Smoke-tainted honey is sold as premium** - prevention: the storage card shows taint risk and grade before the sale; recovery: clean the storage and accept the downgrade.
-- **Trust risk: the honey grade is an estimate until the buyer settles** - prevention: label it `Estimate` with the factors; recovery: the ticket shows the final grade and standing.
+- **A mite count below the alert is trusted** - prevention: show the season curve beside the threshold; recovery: treat early.
+- **A pollination contract is accepted without delivery** - prevention: the card shows required colonies and the booking-fee-only outcome; recovery: deliver or renegotiate.
+- **Smoke-tainted honey is sold as premium** - prevention: the honey card shows taint risk and grade; recovery: clean storage and accept the downgrade.
+- **Trust risk: the honey grade is an estimate until the buyer settles** - prevention: label it; recovery: the ticket shows the final grade and standing.
+- **Harvesting during withdrawal taints the lot** - prevention: Harvest is disabled with the withdrawal days and release date; recovery: the honey card shows the locked lots and their grade risk.
+- **A queenless colony reads as merely quiet** - prevention: queen status on the colony card with the population trend; recovery: Requeen one tap away.
 
 ## Emotional experience and pacing
 
-- **Before:** curiosity and calm - the hum of a healthy yard.
-- **During:** the season's work, then a mite or spray card that raises the stakes while the screen stays quiet.
+- **Before:** curiosity and calm.
+- **During:** the season's work, then a mite or spray card that raises the stakes.
 - **After:** sweetness at a good harvest, or the quiet loss of a colony.
 - **Peak and ending:** the first supers coming off is the peak; the winter check is the ending. Remove idleness, keep patience.
 
 ## Juice and feedback moments
 
-- **Honey harvest** (level 3): the supers come off and the honey weight settles exactly on the reported kilograms; reduced motion: static weight; sound: bees and a soft lid thud, opt-in.
-- **Mite treatment** (level 1): the mite band drops and the withdrawal starts; reduced motion: static band; sound: none.
+- **Honey harvest** (level 3): the supers come off and the honey weight settles; reduced motion: static weight; sound: bees, opt-in.
+- **Mite treatment** (level 1): the mite band drops and the withdrawal countdown starts; reduced motion: static band; sound: none.
 - **Requeen** (level 2): the queen marker returns and the population trend turns; reduced motion: static marker; sound: none.
-- **Hive sale** (level 3): the colony and its history settle on one ticket; reduced motion: final ticket; sound: a quiet paper sound, opt-in.
+- **Hive sale** (level 3): the colony and its history settle on one ticket; reduced motion: final ticket; sound: quiet.
 
 ## Open questions
 
 - Should colonies be inspected individually or only as an apiary aggregate?
 - How much of the spray and drift chain belongs to neighbours versus the player's own crops?
-- Should winter loss be shown as a forecast in autumn or discovered in spring?
+- Should winter loss be shown as a forecast or discovered in spring?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] Mite load above the threshold drains health, and the treatment withdrawal is shown on the honey card and the sale gate.
-- [ ] A queenless colony declines, and the requeen action is discoverable with its recovery window.
+- [ ] The result is visible in the journal/inbox and inspectable.
+- [ ] Mite load above the threshold drains health and the treatment withdrawal is shown with a release date.
+- [ ] A queenless colony declines and Requeen is discoverable from its card.
 - [ ] Dearth and the winter ration are visible before starvation.
 - [ ] A spray event near the apiary raises drift exposure and taints honey.
-- [ ] Grade C, tainted or oversupplied honey is discounted at every buyer, with the refusal code named.
+- [ ] Grade C, tainted or oversupplied honey is discounted at every buyer, and the discount is previewed.
 - [ ] A pollination contract with no delivered colonies settles at the booking fee, not the full fee.
 - [ ] A sold hive settles once and a dead colony id is never reused.
+- [ ] The treatment picker shows the product, withdrawal and harvest lockout, and Harvest is disabled with the release date.
+- [ ] Colony, site and contract fields are pickers; `B-<n>` appears only in technical detail.
+- [ ] The harvest receipt shows supers, kg and grade, and the hive sale settles the colony and its history once.
+- [ ] The apiary desk at 360 px has no horizontal overflow and 44 px action targets.
+- [ ] Axe reports no serious/critical violations with the treatment and contract dialogs open.
 
 ## Core dependencies (out of scope)
 
 - Mite growth, colony population and winter survival are engine calibration; the UI displays them.
 - Honey grade, buyer standing, contract terms and hive value are engine/catalog truth.
 - Settlement and NAV are engine settlement; the UI reconciles but never recomputes.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
-- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
-- **Still open:**
-  - The apiary has no home. `desks.apiary` is on the wire but the Office tab map has no apiary or bee desk (`office-dialog.tsx:191-215`); the Animals desk only matches apiary records through a generic regex (`animals-desk.tsx:45-48`).
-  - The data is there and unread: health, population, mite level, queen status, feed ETA, withdrawal, buyer standing, placement, drift geometry, smoke taint, stored grade, storage temperature and humidity, winter risk, split readiness, forage index and water stress are all projected (`observe-views.ts:3722-3885`).
-  - Mites are the signature failure and have no card. The season curve, the winter-risk threshold of 0.25 (`bees.ts:337`) and the withdrawal clock exist, but a student sees only a raw `miteLevel` number if they open the record.
-  - Contracts are shown only as a neighbour-side list. The booking-fee-only outcome (`POLLINATION_BOOKING_FEE_SHARE = 0.25`, `apiary-booking-fee.ts:4`) and the settlement-risk factors (`bees.ts:476-495`) are not explained where the player accepts an offer.
-  - Honey sale has a gate the UI does not name. Grade, oversupply discount, buyer standing and the hold are enforced in the tool (`apiary.ts:19-33`; `apiary-quality.ts:963`), so a refusal reads as a broken button.
-  - Winter preparation has no surface: syrup reserve, winter-feed deficit, spring survivors and winter risk are projected (`observe-views.ts:3794-3810`) but not shown.
-  - Split readiness and blockers (`apiary-gates.ts:22-44`) are projected and unread, so the split action has no readiness explanation.
-  - Spray danger is only a one-line note inside the pest triage wizard ("hives are on or near this farm", `pest-triage-wizard.tsx:190-200`); the apiary itself never shows drift exposure or a spray night.
-  - There is no guided feed, treat, requeen, split, move or harvest verb (`action-catalog.ts:208-410`), and the glossary has no Varroa, colony, super, dearth or taint term (`glossary.ts:18-430`).
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

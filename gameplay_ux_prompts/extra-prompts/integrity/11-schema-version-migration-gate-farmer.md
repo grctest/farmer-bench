@@ -39,6 +39,7 @@ You are the operator opening an old save. You want the farm to walk forward thro
 | Open a future save | Open dialog > Read-only | Save | Refused for play, readable for inspection |
 | Commit a phase | Save Stream > Commit | Phase | Gate verdict before the commit |
 | Export version report | Schema Gate > Export | Season | Version path and rows read after each step |
+| Inspect a step | Migration log > step | Step (list) | From, to, rows touched, duration and result |
 
 ## Screens and panels
 
@@ -55,6 +56,8 @@ You are the operator opening an old save. You want the farm to walk forward thro
 - **After commitment:** "Migrated 4 -> 5. 1,204 rows read after migration."
 - **Warnings:** "A row was read before migration." is a red finding, not a note.
 - **Never hide:** a skipped step, a future version accepted, or a failed step that still opened the farm.
+- **Deal before commitment:** the Open dialog lists the version path (4 -> 5), the backup location and the rows expected, before Continue is enabled.
+- **Receipt:** the migration log stays on screen after open: each step, rows touched, final version and where the backup is, until dismissed.
 
 ## Progression and unlocks
 
@@ -80,6 +83,8 @@ None directly. Migration runs automatically on open, but every step is listed an
 - Current, legacy, future and failed are icon + word, never colour alone.
 - Reduced motion: steps check off without a progress animation; sound is opt-in.
 - Plain words - "updating your save" - before "migration".
+- Keyboard path: the version badge opens the gate card, Tab reaches Read-only and Continue, Escape closes the dialog and returns focus to the save row.
+- 360 px: the migration log stacks step name over row count with no horizontal scroll; Read-only and Continue are 44 px targets whose names include the save version.
 
 ## Player mental model and learnability
 
@@ -95,6 +100,8 @@ None directly. Migration runs automatically on open, but every step is listed an
 - **A row is read before migration** - prevention: the log shows read counts per step; recovery: file the finding.
 - **Migration is silent** - prevention: the preview and the step log; recovery: the version report.
 - **Trust risk:** a version badge that does not reflect the store - prevention: the value is read from the store and shown with its source; recovery: report the mismatch.
+- **Continue is disabled with no visible reason** - prevention: the reason sits under the button ("waiting for the version check"); recovery: a retry action.
+- **A missing version reads as current** - prevention: "unavailable" occupies the version slot, never a blank; recovery: re-read from the store and show the last update time.
 
 ## Emotional experience and pacing
 
@@ -125,6 +132,11 @@ None directly. Migration runs automatically on open, but every step is listed an
 - [ ] A future store is refused or opened read-only, never silently accepted.
 - [ ] Every read and commit shows a version-gate verdict.
 - [ ] A failed migration leaves the original save unchanged.
+- [ ] The Open dialog shows the save version, the supported version and the migration path before Continue.
+- [ ] Continue is disabled with a visible reason until the version check returns.
+- [ ] A future save offers read-only inspection and never a play button.
+- [ ] Every read and commit row shows the gate verdict and the row range it guarded.
+- [ ] A test would fail if a row were read before its migration step.
 
 ## Core dependencies (out of scope)
 

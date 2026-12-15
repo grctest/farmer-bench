@@ -41,6 +41,9 @@ You run a barn that feels cared for. You set the daily chores once, see who actu
 | Coach or warn | Worker card → Performance | note | Morale and future reliability move |
 | Reassign a missed chore | Alert → Cover chore | new hand | The gap closes and the alert clears |
 
+- **Roster controls:** `Add duty` uses a chore picker grouped by animal group, a hand picker with availability reasons, weekday multi-select chips (default today) and a bounded start time; the preview shows days, hours, cost and night-work count before `Save`.
+- **Defaults and bounds:** night chores default to the next rested hand and carry the rest hint; no form asks for a worker or chore id as text, and wage figures carry `¢/h`.
+
 ## Screens and panels
 
 - **Crew panel → Livestock hands:** cards with skill, specialty badges (milker, stockperson), today's chores, fatigue and status.
@@ -56,6 +59,8 @@ You run a barn that feels cared for. You set the daily chores once, see who actu
 - **Warnings:** "Bedding is 9 days old. Welfare starts dropping after 7." "This is night work; the hand will need rest tomorrow."
 - **After commitment:** journal lines ("Jesse fed and watered the dairy herd, 2 h"), status pills that change during the day, a welfare delta on the barn card and an alert when a chore is missed.
 - Missed critical chores must show the welfare and money consequence afterwards, not only a red dot.
+- **Deal visible before commitment:** the roster preview keeps chore hours, wage cost, night-work exposure and the affected days together, and a night duty names tomorrow's rest need in the same block.
+- **In-dialog receipt:** saving a duty keeps the sheet open with the saved rows, weekly hours and cost, plus `Add another` and `Done`; a covered missed chore shows the welfare and money result in its own receipt.
 
 ## Progression and unlocks
 
@@ -86,6 +91,8 @@ You run a barn that feels cared for. You set the daily chores once, see who actu
 - Reduced motion disables the day-timeline animation; the timeline is also readable as a list.
 - Long chore names wrap rather than truncate, and the roster scrolls both ways with sticky headers.
 - Night work is always labeled in text, not only by a moon icon.
+- At 360 px the week grid becomes a per-day list with no horizontal overflow, and hand chips and status pills keep 44 px targets.
+- Axe serious/critical clean on the roster sheet; each grid cell's accessible name is the visible chore, day and hand, not a coordinate.
 
 ## Player mental model and learnability
 
@@ -101,6 +108,8 @@ You run a barn that feels cared for. You set the daily chores once, see who actu
 - **Stacking night watches** - prevention: the night-work chip and next-day rest hint appear at assignment; recovery: `Rest tomorrow` or `Assign someone else`.
 - **Reading a status pill as done when the chore was missed** - prevention: pills pair colour with text and an icon; recovery: the missed chore alert stays open with a cover button.
 - **Assuming a no-show completed the chore** - prevention: the chore card stays open with "No one showed up"; recovery: `Cover chore`.
+- **An empty cell read as "no chore" instead of unattempted** - prevention: unattempted chores show `No one showed up`, never a blank or a done-style pill; recovery: `Cover chore` from the cell.
+- **Bedding age missing read as fresh** - prevention: a barn with no bedding record says `No bedding record - inspect`, never 0 days; recovery: `Refresh bedding` creates the record.
 
 ## Emotional experience and pacing
 
@@ -129,6 +138,11 @@ You run a barn that feels cared for. You set the daily chores once, see who actu
 - [ ] Night work is disclosed at assignment time and followed by a rest recommendation.
 - [ ] Missed chores stay on screen with a one-click path to cover them.
 - [ ] The player never sees a chore marked done that did not happen.
+- [ ] Night work is a text tag with the rest hint at assignment, and the roster preview shows days, hours, cost and night-work count before saving.
+- [ ] A barn with no bedding record reads `No bedding record`, never 0 days, and an unattempted chore is never a blank or done cell.
+- [ ] Saving a duty ends in a receipt with the saved rows, weekly hours and cost.
+- [ ] Roster sheet and barn card are axe clean, keyboard-complete (arrow keys, Escape), and overflow-free at 360 px.
+- [ ] A test names the behaviour: a missed chore keeps its alert and consequence, and a no-show never marks done.
 
 ## Core dependencies (out of scope)
 

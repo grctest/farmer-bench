@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { GameActionGroup } from '../src/game/action-catalog.ts';
 import {
+  capActions,
   consequenceLine,
   costLine,
   groupActionsByIntent,
@@ -99,5 +100,29 @@ describe('chip text', () => {
   test('tags a verb for the chip sub-label', () => {
     expect(verbTag('crops')).toBe('Crops');
     expect(verbTag('market')).toBe('Market');
+  });
+});
+
+describe('action cap', () => {
+  const items = Array.from({ length: 12 }, (_, index) => `a${index}`);
+
+  test('stages the first eight by default', () => {
+    const staged = capActions(items, false);
+    expect(staged.shown).toHaveLength(8);
+    expect(staged.hidden).toBe(4);
+  });
+
+  test('shows everything once expanded', () => {
+    const staged = capActions(items, true);
+    expect(staged.shown).toHaveLength(12);
+    expect(staged.hidden).toBe(0);
+  });
+
+  test('leaves a short list untouched and honours a custom cap', () => {
+    expect(capActions(['a', 'b'], false)).toEqual({
+      shown: ['a', 'b'],
+      hidden: 0,
+    });
+    expect(capActions(items, false, 3).hidden).toBe(9);
   });
 });

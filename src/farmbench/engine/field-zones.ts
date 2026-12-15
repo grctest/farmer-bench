@@ -454,14 +454,10 @@ export function mergeZonedHistoryToField(
     }));
 }
 
-/**
- * Atomically commits sampled or planned zones to one field. Purpose: the
- * single writer for `zones`, `zoneSoils` and `zoneHistories`, so a caller cannot
- * leave a half-updated field when a builder or validation rejects the plan.
- * Owner: engine/field-zones. Sync: both builders and the reader roll-up use the
- * frozen `ZoneState` contract; acres must fit the field and every zone soil
- * starts as a copy of the field mean (per-zone truth diverges in later passes).
- */
+/** Atomically commits sampled or planned zones to one field: the single writer
+ * for `zones`, `zoneSoils` and `zoneHistories`, so a rejected plan cannot leave
+ * a half-updated field. Acres must fit the field; each zone soil starts as a
+ * copy of the field mean. */
 export function createFieldZones(
   state: FarmState,
   fieldId: string,

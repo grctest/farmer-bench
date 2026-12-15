@@ -41,6 +41,8 @@ Your field is a patchwork: beans here, fallow there, a zone still holding last s
 | Review skipped zones | Mixed-field notice | - | Each skip with its reason and next step |
 | Read a settlement receipt | Zone card | Zone | Amount, quality and a settle-once id |
 | Open Zone lifecycle evidence | Season report > Zone lifecycle evidence | Season | Pass, fail or unavailable per guarantee |
+| Pick the seed | Fanout plan dialog | Seed | A seed picker with crop, stock and unit labels; the same seed applies to every planted zone |
+| Filter the zone plan | Fanout plan | Filter | "All", "will act", "skipped" as a select with counts, so a skip cannot hide in a long list |
 
 ## Screens and panels
 
@@ -57,6 +59,8 @@ Your field is a patchwork: beans here, fallow there, a zone still holding last s
 - **After commitment:** "Harvested A and C. Skipped B (already settled), D (different crop)."
 - **Warnings:** "Mixed field - some zones will be skipped" appears before confirm, not after.
 - **Never hide:** a skipped zone or a settlement id; both stay in the notice and the journal.
+- **Deal before commitment:** the plan footer totals the zones to plant or harvest, the seed units and the crew cost, and repeats every skip reason before Confirm.
+- **In-dialog receipt:** after the fanout the dialog keeps the per-zone receipts with their settle-once ids and the mixed-field notice, plus "Do the skipped zones" and "Close".
 
 ## Progression and unlocks
 
@@ -82,6 +86,8 @@ A crew works zone by zone, and the crew card lists the zone assignments. Automat
 - Receipt amounts carry units and tabular figures.
 - Reduced motion: no field-wide sweep; zones update individually.
 - "Fanout" is explained as "do the same job in every zone" on first use.
+- At 360 px the zone plan table becomes one stacked card per zone with no horizontal overflow; the plant and harvest buttons are 44 px targets.
+- Axe is clean with the fanout dialog open, and each zone row's accessible name includes the zone name, the crop and the action or skip reason.
 
 ## Player mental model and learnability
 
@@ -97,6 +103,8 @@ A crew works zone by zone, and the crew card lists the zone assignments. Automat
 - **Settlement double-counts** - prevention: a settled badge and an idempotent receipt; recovery: show the existing receipt.
 - **Trust risk: the total harvest count disagrees with the zone receipts** - prevention: totals are derived from receipts; recovery: the evidence card.
 - **A different-crop zone is mistaken for ready** - prevention: the crop chip appears in the plan; recovery: filter by ready state.
+- **The total harvest count includes a zone that was skipped** - prevention: the total is the sum of receipts and the skip list sits beside it; recovery: the evidence card reconciles both.
+- **A settlement id reads as a raw engine id** - prevention: it appears as "settled once, receipt #... on day 88"; recovery: the id opens the existing receipt.
 
 ## Emotional experience and pacing
 
@@ -130,6 +138,11 @@ A crew works zone by zone, and the crew card lists the zone assignments. Automat
 - [ ] Zone crop state is shown per zone, not only as a field total.
 - [ ] Unavailable zone state is labelled, never shown as fallow.
 - [ ] Evidence rows are pass, fail or unavailable.
+- [ ] The seed is chosen from a picker with crop, stock and units, and the plan filter shows counts for acted and skipped zones.
+- [ ] The plan's deal (zones, seed units, crew cost, skip reasons) is visible before Confirm, and the fanout ends in per-zone receipts.
+- [ ] No zone id, settlement id or tool name appears as a bare label on the field card; ids live in the receipt's detail line.
+- [ ] At 360 px the plan has no horizontal overflow, the action buttons are 44 px, and axe is clean with the dialog open.
+- [ ] A test names the behaviour: harvesting a mixed field settles each ready zone once and a repeat shows the existing receipt.
 
 ## Core dependencies (out of scope)
 

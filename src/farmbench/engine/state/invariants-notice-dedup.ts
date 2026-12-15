@@ -1,13 +1,8 @@
 /**
  * Notice dedup stable-id validity (12-F2).
- *
- * Purpose: pin the convention that a notice id is derived only from its event
- * key, so re-emitting the same settlement event resolves to one id and a
- * dedupe-by-id caller keeps exactly one notice. Owner: state invariants;
- * Sync: mirrors core ids `stableNoticeId` / `uniqueNoticeId`; no registry is
- * invented and no notice is written.
  */
 import { stableNoticeId, uniqueNoticeId } from '../../core/ids.ts';
+// @lat: [[invariants#Invariant hub]]
 
 export interface NoticeDedupFinding {
   readonly eventKey: string;
@@ -52,13 +47,10 @@ export function noticeDedupReport(
 }
 
 /**
- * Asserts that re-emitting one event key yields the same notice id.
- *
- * Pure read check: the first emission must resolve to the key-derived stable
- * id, a second emission against a list already holding that id must resolve to
- * the same id (never a `-2` twin), and the supplied list must not already hold
- * a duplicate of it. Throws `TypeError` on the first drift, returns void when
- * the stable-id convention holds.
+ * Asserts re-emitting one event key yields the same notice id. Pure read check:
+ * the first emission must resolve to the key-derived stable id, a second against
+ * a list already holding it must resolve to the same id (never a `-2` twin), and
+ * the supplied list must not already hold a duplicate. Throws `TypeError` on drift.
  */
 export function assertNoticeStableIdReemission(
   eventKey: string,

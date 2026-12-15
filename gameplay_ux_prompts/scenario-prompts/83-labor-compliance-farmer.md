@@ -44,6 +44,10 @@ You are the employer whose paperwork is boring because it is done. The minimum-w
 | View a penalty | Penalty ledger | Line | Shows the source and whether it has been charged twice |
 | Review the season | Season summary | - | Reconciles penalties, injuries and compliance costs to NAV |
 
+- **Filing form controls:** the year is a select of open years (defaulted to the current one, with the due date shown beside it); each filing is its own form, so there is no free-text form name; the penalty if late is a read-only line in the form, not a hidden consequence.
+- **Payroll controls:** the amount is a bounded number defaulted to the full balance, with a stepper and a "pay part" toggle that shows the remaining balance live; comp coverage is a select with the premium beside each option; withholding and premium are labelled line items, never folded into one total.
+- **PPE store:** item is a picker with stock on hand, unit cost and what it covers; quantity is bounded by cash and shows the total before buy.
+
 ## Screens and panels
 
 - **Obligations list:** one card per form with year, due date, countdown, status and the penalty if late - never a combined "compliance" blob.
@@ -59,6 +63,9 @@ You are the employer whose paperwork is boring because it is done. The minimum-w
 - **After commitment:** a receipt with each line, the cleared due date, and the journal entry.
 - **Warnings:** due in 3 days, unfiled, penalty posted, comp claim, PPE empty.
 - **Never hide:** a penalty, a duplicate charge, or the fact that paying late costs more than the wage itself.
+
+- **In-dialog receipt:** a filing, PPE purchase or payroll payment ends with a receipt: the year filed, the cleared due date, wages, withholding, premium and penalty as separate lines, and the cash after - plus `Do another`; the penalty ledger gains the row on the same screen.
+- **Deal before commitment:** the payroll preview shows amount owed, cash on hand, the seven-day deadline countdown and the late penalty rule together, before the Pay button - a partial payment shows the remainder that stays due.
 
 ## Progression and unlocks
 
@@ -89,6 +96,7 @@ You are the employer whose paperwork is boring because it is done. The minimum-w
 - Forms are keyboard-complete with inline validation.
 - The penalty ledger is a table with a source column, readable by screen reader.
 - Reduced motion removes the receipt count-up; final values remain.
+- 360 px: the obligations list, payroll card and penalty ledger stack to one column with no horizontal overflow; 44 px targets on File, Buy and Pay; axe has no serious/critical violations on the Employer desk and in the payroll dialog; the due chips' accessible names include the day count they visibly show ("Minimum-wage report, due in 3 days").
 
 ## Player mental model and learnability
 
@@ -105,6 +113,9 @@ You are the employer whose paperwork is boring because it is done. The minimum-w
 - **PPE is bought but not used** - prevention: coverage shows stocked versus assigned; recovery: assign it.
 - **One filing is assumed to cover another** - prevention: each form has its own card and year.
 - **An estimate is read as a posted penalty** - prevention: "estimated" versus "posted" labels; recovery: the ledger receipt.
+- **The Pay button is disabled with no visible reason** (insufficient cash, nothing owed) - prevention: the reason is written under the button; recovery: the line links to the fix (sell a lot, adjust the amount).
+- **A partial payment disappears from view** - prevention: the remainder stays on the payroll card with its own due countdown; recovery: pay the rest from the same card.
+- **A due date with no year is read as this year** - prevention: every due date shows its year and source; recovery: the card repeats the annual reset date.
 
 ## Emotional experience and pacing
 
@@ -136,6 +147,13 @@ You are the employer whose paperwork is boring because it is done. The minimum-w
 - [ ] Payroll shows the seven-day deadline, withholding and comp premium before payment.
 - [ ] If a penalty is charged by two passes, both lines are visible with their sources.
 - [ ] The season summary reconciles penalties, injuries and compliance costs to cash and NAV.
+- [ ] No raw tool name, JSON or worker id appears on the Employer desk; forms read by their name and year and workers by name.
+- [ ] Filing year, payroll amount and PPE quantity are bounded, unit-labelled and defaulted (full balance, current year, one item).
+- [ ] The payroll preview shows owed, cash on hand, deadline countdown and the late penalty beside the amount field, and wages, withholding and premium as separate lines.
+- [ ] Every filing, purchase and payment ends in an in-dialog receipt with `Do another`, and the penalty ledger gains the row on the same screen.
+- [ ] A partial payment leaves a visible remainder with its due date; nothing is charged twice without both lines shown.
+- [ ] The desk and payroll dialog render at 360 px without horizontal overflow and pass axe with no serious/critical violations.
+- [ ] A test names the behaviour: a late filing posts one capped penalty, and a payroll paid in two parts posts two receipts summing to the balance.
 
 ## Core dependencies (out of scope)
 

@@ -38,6 +38,9 @@ You close the loop on your own farm: manure becomes power, and the leftover dige
 | Apply digestate | Digestate card "Apply" | Field, rate | Moves digestate into soil nutrients |
 | Inspect NAV | Holdings | - | Digester value on the books |
 
+- **Build gate:** the head-gate dialog states your count against the requirement as one line ("64 of 100 head, 36 short"), keeps Build disabled until it passes, and puts "Grow your herd" beside it; capital is shown with the NAV line it will create.
+- **Digestate application:** the field is a picker of eligible fields, the rate is a bounded number (kg/ac, defaulting to the agronomic rate) with N/P/K updating live, and the handling cost is shown before Apply.
+
 ## Screens and panels
 
 - **Shop card:** 100-head minimum, $20,000 capital, $10,000/year expected revenue, digestate note, "requires a herd of 100+" chip.
@@ -54,6 +57,8 @@ You close the loop on your own farm: manure becomes power, and the leftover dige
 - **Settlement:** the receipt shows the flat payment; a second attempt explains it is already settled.
 - **Digestate:** accumulation is visible over the season, and applying it changes the field's nutrient card.
 - **Failure:** a blocked application explains why (no field, field not trafficable, rate too high).
+- **Deal before commitment:** the application preview lists kg applied, N/P/K contribution, field and handling cost on one card, and the build preview lists capital, expected annual revenue and digestate estimate before the first dollar posts.
+- **Receipt stage:** settlement and application each end on a receipt inside the dialog - payment or kg spread, the ledger line, and "Spread on another field" - with a repeat settlement explained in a sentence.
 
 ## Progression and unlocks
 
@@ -80,6 +85,8 @@ You close the loop on your own farm: manure becomes power, and the leftover dige
 - The head-gate state uses text + icon, not color alone.
 - Keyboard path through build, settle and apply.
 - Reduced motion keeps the map marker static.
+- The head-gate dialog and digestate card fit 360 px with no horizontal overflow; Apply and Settle are at least 44 px targets.
+- Axe reports no serious or critical violations in the head-gate dialog; the gate line's accessible name reads "64 of 100 head, 36 short", matching the visible counts.
 
 ## Player mental model and learnability
 
@@ -95,6 +102,8 @@ You close the loop on your own farm: manure becomes power, and the leftover dige
 - **Counting the digester twice on the books** - prevention: the NAV record lists the digester once with its value; recovery: Holdings reconciles cash and NAV after the build.
 - **Applying digestate at too high a rate** - prevention: the preview shows kg, N/P/K and handling cost against the field; recovery: a blocked application names the reason and the next valid field or rate.
 - **Settling twice** - prevention: the due date and settled state; recovery: the receipt explains the repeat in a sentence.
+- **The flat payment read as monthly** - prevention: the shop and card say "flat $10,000 per year" and the receipt repeats the period; recovery: the card shows the due date and last payment.
+- **An Apply button disabled by an invisible field reason** - prevention: the field picker lists fields with "not trafficable" or "rate too high" beside them; recovery: the preview names the next valid field or rate.
 
 ## Emotional experience and pacing
 
@@ -123,6 +132,11 @@ You close the loop on your own farm: manure becomes power, and the leftover dige
 - [ ] Digestate is a visible inventory with a field application path.
 - [ ] Every rejection is specific and offers a next action.
 - [ ] The digester, its NAV and its cash survive save and year boundary.
+- [ ] The head gate shows current and required head counts with a herd link, and Build stays disabled until it passes.
+- [ ] Capital, NAV and the flat annual payment are labelled and reconciled in a receipt.
+- [ ] Digestate kg, N/P/K and handling cost are bounded, unit-labelled and previewed before Apply.
+- [ ] The head-gate and digestate dialogs at 360 px have no horizontal overflow and no serious or critical axe violations.
+- [ ] The field picker marks ineligible fields with reasons; no player surface accepts a typed field id.
 
 ## Core dependencies (out of scope)
 

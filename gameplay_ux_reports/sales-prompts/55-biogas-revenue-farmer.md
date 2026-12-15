@@ -4,148 +4,136 @@
 
 ## Verdict
 
-**Partially supported.** The core has a real digester with herd, power and cash gates, a flat annual biogas settlement that also books a valued digestate coproduct, and an application tool that returns nutrients to a field; but the dashboard offers only a bare `Build a digester` button - no requirements checklist, no feedstock or digestate gauge, no revenue ticket, no digestate planner - and the settlement and application tools are only generic specialist entries, so the loop has no designed surface.
+Partially supported - a "Build a digester" chore, the engine's requirement gates and a buried annual-revenue readout exist, but there is no digester card, feedstock gauge, digestate planner or revenue ticket, and the digester credit is invisible unless the farm also exports power.
 
 ## What the prompt asks for
 
-- A digester project with requirements: herd size, power, manure supply and capital.
-- Feedstock flowing: manure in, gas and digestate out, on a readable gauge.
-- Revenue posted as a clear annual settlement tied to the digester, not a mystery credit.
-- Digestate returned to fields as a real nutrient benefit the player can apply and see.
-- The trade-off taught: capital tied up and dependence on the herd you keep.
-- A Biogas card under Diversify with a requirements checklist when locked, a digester card and a digestate planner.
-- Warnings for a herd too small to feed it, unavailable power and full digestate storage.
-- Manual: Diversify > Biogas and Nutrients > Digestate. AI cockpit: the model's build, feedstock routing and revenue.
-- A failed build leaves cash and the farm unchanged with the unmet requirement named.
-- A resale/dispose card when the digester can be sold, and an empty state that frames the locked project as an aspiration.
+- A Biogas project under Diversify with a locked requirements checklist (herd size, power, manure supply, capital), each unmet gate naming a reason and a fix link.
+- A digester card showing feedstock in storage versus daily need, gas output estimate, annual revenue, days since last payment and condition.
+- A build flow whose Review shows capital, annual revenue estimate, payback, feedstock assumption, digestate nutrient value and cash after together.
+- An annual settlement posted to cash as a ticket tied to the digester (period, revenue, cash delta, cumulative total), never a mystery credit.
+- A digestate planner: field, bounded rate (lbs/acre), live N-P-K preview, remaining capacity and a "versus raw manure" comparison.
+- A resale card if the digester can be disposed of, with resale share and resulting cash.
+- Warnings for a herd too small to feed it, power unavailable and digestate storage full.
+- A project card tracking cumulative revenue against capital; a locked or failed build leaves the farm unchanged and names the blocker.
+- Guided Farm card under Diversify, Manual Diversify > Biogas and Nutrients > Digestate, and an AI cockpit digester view.
+- Keyboard-complete at 360 px, numeric gauge labels, tabular revenue and nutrient values, reduced motion removing the gas-flame animation.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Requirements checklist with current/target | no | partial | no | Gates in `diversified-enterprises.ts:1075-1130`; gate numbers surface only through the dry-run preview `action-dialog.tsx:249-357` |
-| Digester card: feedstock gauge, revenue, days since payment | no | no | no | Only a count badge `water-desk.tsx:446`; no digester reference in `manure-desk.tsx:187-469` |
-| Build with capital, revenue and payback preview | partial | partial | no | Action `action-catalog.ts:859-863`; generic preview `action-dialog.tsx:264-357`; data `diversified-enterprises.ts:1190-1210` |
-| Annual revenue ticket tied to the digester | partial | partial | no | `settle_biogas_revenue` `diversification.ts:347-380` is only a generic specialist action `action-catalog.ts:1262-1277`; generic journal `journal-panel.tsx:199-227` |
-| Digestate planner with nutrient preview and apply | partial | partial | no | `apply_digestate` `diversification.ts:381-420` is only a specialist action; manure wizard handles manure only `manure-spread-wizard.tsx:59-88` |
-| Digestate storage/capacity warning | no | no | no | Digestate lots accumulate in inventory; no storage gauge or warning in `manure-plan.ts:45-152` |
-| Power dependency visible | no | partial | no | Build refuses `power_unavailable` `diversified-enterprises.ts:1094-1104`; banner shows code only `outcome-banner.tsx:179-231` |
-| Cumulative revenue against capital | no | no | no | `annualRevenueCents` and capital exist in state `diversified-enterprises.ts:1118-1130`; never compared in UI |
-| Resale/retire card | partial | partial | no | `retire_enterprise` `diversification.ts:641-726` is only a specialist action `action-catalog.ts:1262-1277`; resale share `diversified-enterprises.ts:270` |
-| Empty state as an aspiration | no | no | no | No Biogas card exists |
-| Model's build, feedstock routing and revenue | no | no | no | Transcript tool names only `protocol.ts:270-277`; `build_digester` maps to `other` `decision-trace.ts:85-97` |
+| Biogas project entry with locked checklist | no | partial | no | Only a chore chip "Build a digester" (`action-catalog.ts:1275-1280`); the digesting content sits inside Office > Water & Energy (`office-dialog.tsx:141-147`) |
+| Build gates with names and fixes | partial | yes | partial | Engine gates herd, power, already-built and cash (`diversified-enterprises.ts:1078-1121`); details render as plain receipt rows (`outcome-banner.tsx:206-214`); `SCALE_NOT_MET` has no sentence in `language.ts` |
+| Capital, revenue and payback before commitment | no | partial | no | Constants exist (`diversified-enterprises.ts:287-288`); no curated summary for the digester in `action-summary.ts`; the generic Review shows only a dry-run envelope (`action-dialog.tsx:471-478`) |
+| Digester card with feedstock gauge | no | no | no | No digester entity is projected; only a count (`observe.ts:4618`) |
+| Annual revenue settlement and ticket | partial | partial | no | `settle_biogas_revenue` exists (`diversification.ts:350-379`) but has no catalog entry; the receipt shows at most four cents lines (`action-dialog.tsx:929-959`) |
+| Digestate application | no | partial | no | `apply_digestate` (`diversification.ts:384`, engine `diversified-enterprises.ts:1513-1669`) has no catalog entry; Manure > Land return lists manure applications only (`manure-desk.tsx:625-720`) |
+| Digestate is explained as a nutrient | partial | partial | no | Glossary term only (`glossary.ts:601-606`) |
+| Digester revenue readout | partial | partial | no | Annual revenue appears only inside the export-meter block (`water-desk.tsx:1370-1399`) |
+| Power dependency is visible | partial | partial | no | Power & backup card (`power-panel.tsx:268-310`); no link from a build checklist |
+| Resale / disposal card | no | no | no | Asset-sale quotes cover land, structures and machines, not the digester |
+| Cumulative revenue versus capital | no | no | no | Nothing tracks it; the record carries only last-settled markers (`diversified-enterprises.ts:18-31`) |
+| AI cockpit digester view | no | no | no | The cockpit shows a job log and timeline, not a digester surface (`AIScreen.tsx:810-880`) |
 
 Legend: yes = the mode supports it today; partial = a raw readout or one leg exists; no = nothing renders it. Guided Farm = `/game`, Manual = `/play`, AI cockpit = `/ai`.
 
 ## Gaps
 
-- There is no Biogas card and no Diversify hub. The only frontend trace of a digester is the catalog action (`action-catalog.ts:859-863`), the digestate glossary entry (`glossary.ts:422-427`) and a generic count badge on the Water & Energy desk (`water-desk.tsx:446`).
-- The build button is not gated in the UI. Availability is phase-level, so the player can open the form with no herd; the herd, power and cash checks only appear after the dry run (`diversified-enterprises.ts:1083-1110`), and the banner then shows `Precondition failed.` or `Scale not met.` via the fallback (`language.ts:32-37`) without `requiredHead`/`currentHead`.
-- The conversion preview mis-signs the project. `capitalCents`, `annualRevenueCents`, `navDeltaCents` and `decommissionLiabilityCents` are all positive cents, so the waterfall lists capital and liability as credits (`settlement-preview.ts:224-229,262-279`) and there is no net key, so no ticket is produced at all (`settlement-preview.ts:148-190`).
-- Settlement has no designed entry: `settle_biogas_revenue` (`diversification.ts:347-380`) is not a guided definition (`action-catalog.ts:48-947`), only a generic specialist action (`action-catalog.ts:1262-1277`), so the annual payment, the digestate lot and the handling cost arrive with no ticket or project context.
-- The digestate loop has no designed entry: `apply_digestate` (`diversification.ts:381-420`) is a specialist action, the manure wizard only spreads manure (`manure-spread-wizard.tsx:59-88`), and `nutrientPreview` (`manure-plan.ts:160-179`) is never fed digestate values.
-- Digestate looks sellable but is not. Every inventory lot appears in `saleableLots` (`observe-views.ts:868-872`), including digestate, while `byproductSaleGate` refuses it with `digestate is applied to fields rather than sold` (`diversified-enterprises.ts:305-320`) - a dead end discovered after opening a sale.
-- The feedstock story is missing: the engine derives digestate from herd head at settlement (`diversified-enterprises.ts:1234-1235`) and the revenue is a declared flat contract (`BIOGAS_REVENUE_IS_FLAT` `diversified-enterprises.ts:288-301`), but no card shows `head fed`, a gauge, or the flat-vs-coproduct split.
-- Power is a gate but not a state: the failure names `buy_automation` and `refuel_generator` (`diversified-enterprises.ts:1094-1104`), yet only the first enabling tool survives in the banner (`outcome-banner.tsx:91-98,221-231`).
-- No glossary entry for biogas, feedstock or payback; Digestate exists but is defined only as "residual material" (`glossary.ts:422-427`).
+- The digester is not a projected entity: the observation publishes only `digesters: diversified.digesters.length` (`observe.ts:4618`) and a constant annual revenue (`observe-views.ts:1783-1785`), so no card can show installed day, condition, last payment or cumulative revenue.
+- The digester credit is hidden by a projection condition: `energyExport` is only published when `exportableKwh > 0 || digesterNavDeltaCents() > 0` (`observe-views.ts:1778`), and `digesterNavDeltaCents()` is a constants-only helper that nets to exactly zero (`diversified-enterprises.ts:1035-1042` with the shares at `268-270`). A player with a digester and no power export sees nothing.
+- `settle_biogas_revenue` and `apply_digestate` are engine tools with no catalog definition or curated fields, so they surface at best as specialist tools with schema-derived inputs; `apply_digestate` takes a free `fieldId` instead of a named field picker.
+- The build chip has no project context: no herd count versus the 100-head gate, no power state, no capital or payback line before the dialog opens.
+- `SCALE_NOT_MET` and `NO_DIGESTATE_INPUT` have no player-facing sentences in `language.ts`, so the headline falls back to "Scale not met." or "No digestate input." and the useful numbers live only in the detail rows.
+- There is no digestate capacity or storage surface: the digestate lot is one row among all inventory lots in Storage, with no "apply or lose it" warning.
+- Manure > Land return does not distinguish digestate from raw manure, so the "better than raw manure" teaching has nowhere to land.
+- No annual ticket history and no cumulative-versus-capital ledger, so the project cannot be evaluated after the first payment.
+- No resale path for the digester even though it is a NAV asset with a resale share and a decommission liability.
+- The AI cockpit records tool calls in a timeline (`AIScreen.tsx:89`) but has no digester view of feedstock routing, revenue or digestate.
 
 ## Proposed UX
 
-- **Biogas card** (Water & Energy, beside Energy; mirrored under Manure): when locked, a requirements checklist - `Herd 90 / 100 head`, `Power available`, `Capital $20,000`, each with a check or a reason and a fix link (`View herd`, `Refuel generator`, `Borrow on the operating line`). When built, a digester chip with `$10,000/yr flat`, `next settlement day 365`, condition and a `Digestate 1.2 t` chip.
-- **Build sheet** (Review): capital as a debit, `Annual biogas $10,000`, `Payback 2.0 years`, `Decommission reserve $2,000`, `Digestate value ~$X/yr (estimate)`, and a `NAV effect` line; a footer note `Revenue is flat; digestate scales with your herd`.
-- **Digester card**: feedstock gauge showing `head fed` against the gate and a `days of manure` estimate, gas output as an estimate, `days since last payment`, a digestate storage gauge with kg and value, and the two verbs `Settle revenue` (when due) and `Plan digestate`.
-- **Revenue ticket**: period, `Biogas (flat) $10,000`, `Digestate booked 1,200 kg · $24`, `Handling -$12`, `Cash +$9,988`, cumulative to date, and a footer `Paid once per year - already settled for year 2` when re-opened.
-- **Digestate planner**: field picker with soil and crop, application rate in tonnes, an N-P-K preview (`N 34 · P2O5 12 · K2O 30` with `estimate`), a capacity limit, a `versus raw manure` comparison row, and `Apply digestate` with the field card updating afterward.
-- **Project detail**: cumulative revenue against capital, resale value and retire action with the decommission discharge shown.
-- **Primary flow**: Water & Energy > Biogas > checklist > fix herd/power > Build > preview > project card > settle > ticket > digestate planner > field.
-- **Empty state**: `No digester. A herd of 100 head and available power make one pay.` with the two requirement chips inline.
+- **Biogas card** at the end of the Home tray's farm summary (one card, not a new tab): a compact state line - herd 74/100, power on, digestate 120 kg, last payment day 210 - with one primary verb that changes by state: `Plan`, `Build`, `Settle`, `Apply digestate`.
+- **Locked state**: the card expands into the requirements checklist - Herd size (74 of 100), Power (available / unavailable with a reason), Manure supply (stored tonnes versus daily need), Capital ($20,000 with cash beside it). Each row is text plus icon; each unmet row has one fix link (`Open herd`, `Open power`) tied to the disabled Build button by `aria-describedby`.
+- **Build flow**: `Build` opens the standard action dialog with a Review block above Confirm - capital $20,000, annual biogas revenue $10,000 (est.), simple payback 2 years, digestate value at 2¢/kg with the 1¢/kg handling cost named, and cash after. Confirm ends in the in-dialog receipt: the seal, capital as a money line, annual revenue, payback and cash after, with `View project` and `Do another`.
+- **Running card**: a feedstock gauge with a numeric label ("68% of daily need covered, 12 days of feedstock"), gas-output estimate, condition, days since last payment, and a small cumulative bar - revenue to date against capital - so profit is never confused with the contract amount.
+- **Annual revenue ticket**: on `Settle`, the receipt posts the year, the contracted revenue, the digestate coproduct value, the cash delta and the new cumulative total, and restates "payback after N years"; the card's "days since payment" resets.
+- **Digestate planner** (a sheet from the card, not a separate desk): field picker with name and acreage, rate bounded by digestate on hand and field acres, a live N-P-K preview, the remaining digestate, and one comparison line "digestate carries 7.5 kg N per 100 kg versus raw manure's published N". Apply ends in a receipt that names the field and the nitrogen credited.
+- **Resale card** inside the project's overflow menu: resale share, cash after, decommission liability, and a hold-to-confirm because it is irreversible.
+- **Empty state**: "No digester yet. A herd of 100 and available power make the biogas contract pay; the gas is flat per year and the digestate scales with your herd."
+- Primary flow: Home card -> checklist -> Build Review -> receipt -> card in running state -> Settle at the year tick -> Apply digestate -> field card shows the N credit.
 
 ## Data and server needs
 
-- Surface `get_enterprise_status`'s `digesterStatus` (`diversification.ts:505-543`) as a typed `biogas` view: installed, head and shortfall, gate, flat revenue, decommission, condition, settlement day, digestate lots.
-- Add `settle_biogas_revenue`, `apply_digestate` and `retire_enterprise` to the guided action definitions with previews (`action-catalog.ts:48-947`).
-- Type the settlement breakdown (flat revenue, digestate kg/value, handling cost, coproduct inventory) that `settleBiogasRevenue` already returns (`diversified-enterprises.ts:1300-1335`).
-- Exclude digestate from the saleable-lots list, or mark it `not sellable - apply to a field` with the enabling action, instead of letting a sale form open (`observe-views.ts:868-872`; `diversified-enterprises.ts:305-320`).
-- Feed digestate nutrient content into `nutrientPreview` and the manure planner so the field preview is real (`manure-plan.ts:160-179`).
-- Show the herd and power requirement sources (`context.herds`, `power` observation) on the checklist rather than only in the tool response.
-- Add glossary entries for biogas, feedstock and payback beside Digestate (`glossary.ts:422-427`).
+- Project a `DigesterView` into `TurnContext` (water/energy or infrastructure desk): id, installed year and day, capitalCents, annualRevenueCents, decommissionLiabilityCents, lastSettledYearIndex, cumulativeRevenueCents, resaleQuoteCents, conditionPct, digestateKg and feedstock capacity.
+- Fix the `energyExport` projection so the digester credit is published independently of metered export kWh (`observe-views.ts:1778`), and stop deriving it from a constants-only helper.
+- Type `energyExport` and `ecosystem` in the app protocol instead of leaving them `unknown` (`protocol.ts:1450-1451`).
+- Add catalog definitions with curated fields for `settle_biogas_revenue` and `apply_digestate` (field picker from `context.fields`, bounded rate, unit chip) and summary lines in `action-summary.ts`.
+- Publish the digestate nutrient content and the field delta in the `apply_digestate` preview details (the engine already returns `nitrogenKgHa`, `digestateKg` and `consumedValueCents` at `diversified-enterprises.ts:1652-1661`).
+- Project the digester resale quote and decommission liability alongside the other asset-sale quotes.
 
 ## Accessibility
 
-- Keyboard path: Water & Energy > Biogas > checklist row > fix link > Build > Review > project card > settle > planner.
-- The requirements checklist uses text plus icon (`met` / `needs 10 more head`), never color alone.
-- The feedstock and storage gauges carry a number (`68% full, 12 days`), and nutrient values are tabular with units (`kg`, `N-P-K`).
-- The revenue ticket is a real table with a text summary; the flat and coproduct lines are separately labeled.
-- Reduced motion removes the flame and the spreader animation; the field's final nutrient values appear in the same pass.
-- Mode labels stay visible: `Guided Farm` on the card, `Manual · Human` on the form, `AI` on the cockpit.
+- The requirements checklist uses text plus icon, never a green check alone; the herd row reads "74 of 100 cows".
+- The feedstock gauge carries its numeric label in the DOM ("68%, 12 days"), not only a bar.
+- Revenue, capital and nutrient values are tabular with units ($, kg, lb N/acre) and a consistent sign.
+- Keyboard: card -> checklist links -> Build -> Review -> Confirm -> receipt `View project`; Escape closes the planner and returns focus to the digester card.
+- At 360 px the checklist and the nutrient preview stack in one column with no horizontal overflow, and the Apply button keeps a 44 px target.
+- Reduced motion removes the dome rise and gas-flame animation and shows the final gauge and totals.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows the herd size, that manure is produced, and that a digester is a capital asset with an annual return.
-- **Likely misconception:** the digester runs itself once built and the payment is profit. It needs power, it pays a flat amount, and the digestate is a separate valued coproduct; the card must show all three.
-- **First success:** meet the herd and power gates, build, collect the first settlement, and apply digestate to one field.
-- **Teaching order:** read the locked checklist > grow the herd > preview capital and revenue > build > settle > plan digestate > see the field change.
-- **Safe practice:** the card is visible but locked as an aspiration, so the student studies the requirements without spending anything, and the build preview is a dry run.
+- **Prerequisites:** the student knows the herd produces manure, that a digester is a capital asset with a yearly contract, and that digestate is a nutrient source.
+- **Likely misconception:** the digester runs itself once built. It needs a herd to feed it and power to run, so the card must keep the herd and power rows visible after the build, not just before it.
+- **First success:** meet the herd and power requirements, build the digester and collect the first annual payment.
+- **Teaching order:** see the locked checklist, grow the herd, preview capital and payback, build, settle the first year, then apply the digestate and watch the field's N credit.
+- **Safe practice:** the locked card is free to inspect, and the build Review shows the whole deal before any cash moves.
 
 ## Usability risks
 
-- **Building a digester the herd cannot feed** - prevention: the checklist shows `90 of 100 head` and the build button stays gated; recovery: `View herd` or a smaller requirement explanation.
-- **Letting digestate storage fill and losing nutrients** - prevention: the digester card warns at high storage with kg and value; recovery: `Plan digestate` applies it to a field.
-- **Ignoring the power dependency** - prevention: the checklist shows power state with a reason; recovery: `Refuel generator` or wait for the grid.
-- **Treating biogas revenue as profit** - prevention: the project card shows cumulative revenue against capital and a labeled payback; recovery: the ticket restates payback.
-- **Opening a digestate sale that cannot complete** - prevention: the lot row says `not sellable - apply to a field`; recovery: the row links to the planner.
+- **Building a digester the herd cannot feed** - prevention: the checklist shows "74 of 100 cows" and the Build button stays disabled with the reason attached; recovery: `Open herd` or a smaller digester option when the catalog offers one.
+- **Treating the annual contract as profit** - prevention: the running card shows cumulative revenue against capital and the ticket restates payback; recovery: the project ledger explains the remaining gap.
+- **Believing there is no digester revenue (trust risk)** - prevention: the card shows the annual revenue and last-payment day from the digester's own view, not from the export slice; recovery: the ticket reconciles the payment when it settles.
+- **A digestate lot that silently piles up** - prevention: a storage row warns at 80% and says what is lost; recovery: `Apply digestate` is one click from the warning.
 
 ## Emotional experience and pacing
 
-- **Before:** aspiration while the requirements are still out of reach.
-- **During:** the satisfaction of watching the checklist flip and the feedstock gauge respond to the herd.
-- **After:** pride in a closed loop - waste in, gas and fertilizer out.
-- **Peak and ending:** the first revenue ticket is the peak; the digestate application closing the nutrient loop is the ending. Remove any feeling that the revenue is a mystery credit.
+- **Before:** aspiration while the checklist is still red and the herd is short.
+- **During:** the small satisfaction of watching the herd row flip to a check, then reading a legible build deal.
+- **After:** pride at the first contracted payment and at putting digestate back on the field - waste in, gas and fertilizer out.
+- **Peak and ending:** the first revenue ticket is the peak; the digestate application closing the loop on a field is the ending. Remove any feeling that the payment is a mystery credit.
 
 ## Juice and feedback moments
 
-- **Requirements check** (level 1): each gate flips to a check with current and target; reduced motion: instant check; sound: none.
-- **Build complete** (level 3, first digester only): the dome rises and the feedstock gauge fills; reduced motion: final dome and gauge values; sound: low thrum, opt-in.
-- **Revenue ticket** (level 2): the ticket posts and cash counts to the settled amount, with digestate and handling lines visible; reduced motion: final amount with cumulative total; sound: none.
-- **Digestate application** (level 2): the field's nutrient bars rise as the spreader passes; reduced motion: bars jump to final values; sound: none.
+- **Requirements check flips** (level 1): the herd row turns from "74 of 100" to a checked "100 of 100" with the number staying visible; reduced motion: instant swap; sound: none.
+- **Build complete** (level 3): the digester dome rises on its site and the feedstock gauge fills; reduced motion: final dome and gauge values with a brief highlight; sound: a low thrum, opt-in.
+- **Annual revenue** (level 2): the ticket slides in and the cash figure counts up to the contracted amount, ending exactly on it; reduced motion: final amount with the cumulative total; sound: none.
+- **Digestate application** (level 2): the field's nutrient bar rises as the spreader passes; reduced motion: bars jump to final values; sound: none.
 
 ## Open questions
 
-- Should the digester's revenue scale with herd size, or stay flat once built?
-- Is the "versus raw manure" comparison enough to teach digestate's value?
-- What herd gate makes the digester feel earned without making it unreachable in a first season?
+- The engine declares the biogas payment flat (`BIOGAS_REVENUE_IS_FLAT = true`, `diversified-enterprises.ts:298-300`): does a flat contract teach the herd dependency better than per-head revenue would?
+- The engine gate is 100 head while the prompt's example copy says 150 (`diversified-enterprises.ts:262`): which number should the player-facing copy use so the first season is reachable?
+- Does a "versus raw manure" comparison teach digestate's value, or is one N-credit line on the field enough?
 
 ## Acceptance criteria
 
-- [ ] A student can see why the digester is locked and what unlocks it, with current and target numbers.
-- [ ] Building requires the gates and shows capital, revenue, payback and decommission before confirmation.
-- [ ] Revenue lands in cash with a ticket tied to the digester, separating the flat biogas and the digestate coproduct.
-- [ ] Digestate application changes field nutrients and is visible afterward.
+- [ ] A student can see why the digester is locked and what unlocks it without reading JSON.
+- [ ] Building shows capital, annual revenue, payback, digestate value and cash after before confirmation.
+- [ ] The annual revenue lands in cash with a ticket tied to the digester and a cumulative total.
+- [ ] The digester credit is visible with no power export.
+- [ ] Digestate application changes field nutrients and is visible on the field card afterward.
 - [ ] The project card tracks cumulative revenue against capital.
-- [ ] A locked or failed build leaves the farm unchanged and names the blocker.
-- [ ] The herd-size and power dependencies are visible, not hidden.
-- [ ] Digestate is never offered as a sellable product.
+- [ ] A locked or failed build leaves the farm unchanged and names the blocker and its fix.
+- [ ] The herd-size and power dependencies stay visible after the build.
+- [ ] No site or tool id appears on the card or planner; fields come from a named list.
+- [ ] Manure and digestate amounts are bounded, unit-labelled and show remaining capacity.
+- [ ] The build and each annual settlement end in an in-dialog receipt that reconciles to the project card.
+- [ ] The planner is keyboard-complete, axe-clean and free of horizontal overflow at 360 px.
 
 ## Core dependencies (out of scope)
 
-- Digester capital, annual revenue, gate thresholds and resale share are engine/catalog values (`diversified-enterprises.ts:262-301`).
-- Manure production and digestate nutrient content come from the herd/environmental systems.
-- Power availability comes from the power system (`power-system.ts:236-246`).
-- NAV treatment of the digester asset and its decommission payable comes from scoring.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: in-progress.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
-- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - There is no Biogas card and no Diversify hub. The only frontend trace of a digester is the catalog action (`action-catalog.ts:859-863`), the digestate glossary entry (`glossary.ts:422-427`) and a generic count badge on the Water & Energy desk (`water-desk.tsx:446`).
-  - The build button is not gated in the UI. Availability is phase-level, so the player can open the form with no herd; the herd, power and cash checks only appear after the dry run (`diversified-enterprises.ts:1083-1110`), and the banner then shows `Precondition failed.` or `Scale not met.` via the fallback (`language.ts:32-37`) without `requiredHead`/`currentHead`.
-  - The conversion preview mis-signs the project. `capitalCents`, `annualRevenueCents`, `navDeltaCents` and `decommissionLiabilityCents` are all positive cents, so the waterfall lists capital and liability as credits (`settlement-preview.ts:224-229,262-279`) and there is no net key, so no ticket is produced at all (`settlement-preview.ts:148-190`).
-  - Settlement has no designed entry: `settle_biogas_revenue` (`diversification.ts:347-380`) is not a guided definition (`action-catalog.ts:48-947`), only a generic specialist action (`action-catalog.ts:1262-1277`), so the annual payment, the digestate lot and the handling cost arrive with no ticket or project context.
-  - The digestate loop has no designed entry: `apply_digestate` (`diversification.ts:381-420`) is a specialist action, the manure wizard only spreads manure (`manure-spread-wizard.tsx:59-88`), and `nutrientPreview` (`manure-plan.ts:160-179`) is never fed digestate values.
-  - Digestate looks sellable but is not. Every inventory lot appears in `saleableLots` (`observe-views.ts:868-872`), including digestate, while `byproductSaleGate` refuses it with `digestate is applied to fields rather than sold` (`diversified-enterprises.ts:305-320`) - a dead end discovered after opening a sale.
-  - The feedstock story is missing: the engine derives digestate from herd head at settlement (`diversified-enterprises.ts:1234-1235`) and the revenue is a declared flat contract (`BIOGAS_REVENUE_IS_FLAT` `diversified-enterprises.ts:288-301`), but no card shows `head fed`, a gauge, or the flat-vs-coproduct split.
-  - Power is a gate but not a state: the failure names `buy_automation` and `refuel_generator` (`diversified-enterprises.ts:1094-1104`), yet only the first enabling tool survives in the banner (`outcome-banner.tsx:91-98,221-231`).
-  - No glossary entry for biogas, feedstock or payback; Digestate exists but is defined only as "residual material" (`glossary.ts:422-427`).
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.
+- Digester capital, annual revenue, herd gate, resale share and decommission share are engine constants (`diversified-enterprises.ts:262`, `268-270`, `287-288`).
+- Digestate yield per head, value and handling cost, and the nutrient credited on application, are herd/digester engine rules (`diversified-enterprises.ts:291-294`, `1214-1330`, `1513-1669`).
+- Power availability and export metering come from the power system (`power-system.ts`).
+- NAV treatment of the digester asset and its decommission liability comes from scoring.

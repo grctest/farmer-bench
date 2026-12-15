@@ -42,6 +42,10 @@ You treated a sick cow and she's better - but her milk isn't safe to sell yet. T
 | View apiary block | Apiary card | - | Why honey sales are blocked and the fix |
 | Record fine | Result card | - | Posts the fine to the ledger |
 
+- **Test form:** the sample/lot is a picker labelled with product and lot ("Milk - Lot 12, tank 2"), the test kind is a select, and the fee is shown as a dollar amount with a "cash after" line; the run button states the fee it will charge.
+- **Pickers over ids:** lot ids never stand alone - they are always paired with a product name; animals and tanks are chosen by tag and name, not by internal id.
+- **Units everywhere:** withdrawal in days, milk discard in hours, moisture-style values in percent, money in dollars; a countdown always shows the unit ("72 hours", "6 days").
+
 ## Screens and panels
 
 - **Treatment card:** drug, date, route, withdrawal days and a countdown; a milk-discard bar with hours.
@@ -60,6 +64,8 @@ You treated a sick cow and she's better - but her milk isn't safe to sell yet. T
 - **Positive screen:** milk rejected, the tank is not sold, the lot is quarantined, and the fine posts. The UI explains rather than shaming.
 - **Traceability gap:** the sale is blocked and the missing link is named.
 - No outlet bypasses the gate; a caller-supplied "negative" label cannot self-certify.
+- **Test receipt:** a test ends in an in-dialog receipt - result, fee charged, the clearance expiry (or the fine and disposal action), and the next legal action - with "View traceability" and "Done".
+- **Deal before commitment:** before running a test the panel shows the fee, cash after, the lot and its lineage status, and what a positive would cost (fine plus disposal) - the whole deal before the charge.
 
 ## Progression and unlocks
 
@@ -92,6 +98,9 @@ You treated a sick cow and she's better - but her milk isn't safe to sell yet. T
 - Positive-screen and block messages are announced, and the disposal dialog is focus-trapped.
 - Reduced motion removes tank-fill animations; the status text remains.
 - The traceability chain is a list for screen readers, not only a graphic.
+- The test form and disposal dialog are keyboard operable: focus lands on the lot picker, the disposal choice is a radio group, Escape closes with a discard guard, and focus returns to the result card.
+- At 360 px the tank card, countdown bars and traceability list stack in one column with no horizontal overflow; "Run test" and the disposal actions are 44 px targets.
+- Axe reports no serious or critical violations with the result card and disposal dialog open; the sale-gate badge's accessible name uses the same words as its visible label.
 
 ## Player mental model and learnability
 
@@ -107,6 +116,8 @@ You treated a sick cow and she's better - but her milk isn't safe to sell yet. T
 - **Ignoring the milk-discard timer** - prevention: the discard bar shows hours left beside the withdrawal days; recovery: the tank status holds the load with the reason.
 - **Selling a lot with a broken traceability chain** - prevention: the chain shows a tick or gap on each link; recovery: "Traceability incomplete: Lot 12 has no treatment record. Add the record or discard the lot."
 - **Double-testing the same lot** - prevention: a duplicate test shows the earlier result; recovery: no second fee posts.
+- **A countdown read as zero when it is unknown** - prevention: a missing or not-yet-computed clock says "not measured yet" with its source, never "0 days"; recovery: the treatment card links to the herd record that drives it.
+- **A sale-gate badge that looks different per outlet** - prevention: one shared component and vocabulary across grain, milk, meat, honey and market; recovery: the badge opens the same reason panel wherever it appears.
 
 ## Emotional experience and pacing
 
@@ -138,6 +149,11 @@ You treated a sick cow and she's better - but her milk isn't safe to sell yet. T
 - [ ] The apiary block prevents honey sales until resolved.
 - [ ] Every sale outlet enforces the same gate.
 - [ ] Test fees and fines post once and are inspectable in the journal.
+- [ ] No raw tool name, status code or JSON appears on the lab; lot ids are always paired with a product name.
+- [ ] The test form shows the fee and cash after before the charge, and the result lands in an in-dialog receipt.
+- [ ] Withdrawal days and discard hours carry their units and are never shown as a bare number.
+- [ ] The sale gate is one shared badge with one vocabulary at every outlet.
+- [ ] A 360 px render of the result card has no horizontal overflow, and axe reports no serious or critical violations with the disposal dialog open.
 
 ## Core dependencies (out of scope)
 

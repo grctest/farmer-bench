@@ -41,13 +41,8 @@ export const GREENHOUSE_SERVICE_COST_CENTS = 2_500;
 export const GREENHOUSE_BENEFICIAL_PERSISTENCE_DAYS = 28;
 
 /**
- * Bounded residual debit posted when a controller fault self-clears
- * unrepaired. Purpose: waiting out a fault must stay strictly worse than
- * servicing it — the fault nights already cost degraded climate (no control,
- * humidity +6) and this residual books the unrepaired wear on top, so a
- * serviced fault always settles cheaper than an ignored one. Owner: engine
- * greenhouse climate; Sync: below the service quote, posted only when the
- * fault actually expires unrepaired and cash covers it.
+ * Bounded residual debit when a controller fault self-clears unrepaired, keeping
+ * waiting strictly worse than servicing; below the service quote and cash-covered only.
  */
 export const GREENHOUSE_FAULT_RESIDUAL_DEBIT_CENTS = 1_500;
 
@@ -137,12 +132,9 @@ export function enableGreenhouseClimate(
 }
 
 /**
- * Disposes of the protected cover and its climate seam on one field.
- * Purpose: gives the agent and `sell_structure` one shared helper so a removed
- * asset cannot keep yielding protected quality, suppressing disease or drawing
- * nightly energy. Owner: engine greenhouse climate, delegating the three
- * representations to `clearProtectedStructureSeams`. Sync: matches the
- * installed structure by field id; a field without one is left untouched.
+ * Disposes of the protected cover and its climate seam on one field, so a removed
+ * asset cannot keep yielding protected quality or drawing nightly energy. Matched by
+ * field id; a field without one is untouched.
  */
 export function disableGreenhouseClimate(
   state: FarmState,
@@ -254,13 +246,9 @@ export function greenhouseDiseaseFactorForDay(
 }
 
 /**
- * Settlement-time disease pressure for a protected field. Purpose: carries the
- * nightly weather blend and accumulated warm degree-hours into crop quality so
- * a cold heating night is not observation-only. Owner: engine greenhouse
- * climate; settlement calls this helper while the published stored-curve
- * `greenhouseDiseaseFactor` stays unchanged. Sync: the cold-night term is
- * bounded and only applies to heat mode, so a ventilated low-degree-hour seam
- * never pays it; keep the cap aligned with `DEGREE_HOUR_PRESSURE_SCALE`.
+ * Settlement-time disease pressure for a protected field, carrying the nightly
+ * weather blend and warm degree-hours into crop quality; the cold-night term is
+ * bounded, heat-mode only, and capped by `DEGREE_HOUR_PRESSURE_SCALE`.
  */
 export function greenhouseSettlementDiseaseFactor(
   seed: string,

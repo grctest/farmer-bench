@@ -4,115 +4,110 @@
 
 ## Verdict
 
-Partially supported - the Animals desk shows a broiler herd's head, health and average weight and the catalog exposes care and sale verbs, but there is no batch strip, phase stepper, growth curve, FCR readout or market-weight sale view, and no surface enforces the "value is realized at sale" rule.
+Partially supported - a broiler flock lives on the shared herd page with a ration switch warning and a sale gate, but the batch has no phase stepper, no FCR or growth curve, no sale verb on its own tab, and a generic empty state.
 
 ## What the prompt asks for
 
-- A batch that reads as one living unit: day of grow-out, average weight, phase, feed conversion, mortality and health in one strip.
-- Phase feeding taught as a concept: starter/grower/finisher matched to age, with a 7-day transition penalty previewed on a mid-phase switch.
-- Brooder warmth, bedding, water and ventilation with visible consequences for neglect.
-- A hard UI rule: the batch is `live_sale_only`; no rising daily asset value, and any "worth today" figure is labelled an estimate.
-- A growth view: weight curve, the batch dot, a ~3.5 kg target band and a "days to target" estimate.
-- Health: disease cards, withdrawal countdown, treatment log.
-- A sale view with a "value is realized at sale" explainer, a grade quote table and a sell-now-versus-wait comparison of feed cost per day against gain per day.
-- An empty-state card that states per-chick cost and the nine-week timeline, and a two-click restart after sale.
-- Pre-harm warnings (heat, cold brooder, empty water, wrong phase, withdrawal, past nine weeks), persistent depopulation card, and rejections that never destroy the batch.
-- Chores as work orders with crew coverage, automation cards that say what they cover, and AI cockpit phase/sale reasoning.
-- Keyboard path, phase names in text, units on weight and FCR, growth-chart text summary and reduced motion.
+- Make the batch feel like one living unit with a clear age, weight, feed-conversion and health story.
+- Teach phase feeding: the right ration at the right age, and why an abrupt switch costs gain.
+- Make the one-shot sale legible: no value accrues daily; the batch is worth money only when sold at the right weight.
+- Reward brooder warmth, water, bedding and biosecurity; punish neglect visibly.
+- Keep the cycle repeatable: a second batch starts right after the first.
+- A Poultry card with a batch strip (age, weight, phase, FCR), a Batch detail screen and a market-weight suggestion.
+- Phase stepper, growth chart with a target band, health and withdrawal, and a sell tab with a "value is realized at sale" explainer and a compare-now-vs-wait card.
+- Placement and sale previews with cash before -> after, a graded sale receipt and a "Start the next batch" action.
+- Accessibility: phase names in text, tabular kg and FCR, a chart text summary, reduced motion, 360 px wrap and axe-clean dialogs.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Batch strip: day, weight, phase, FCR, mortality | partial | partial | no | Herd card `animals-desk.tsx:937-994`; weight only in the Production card `695-699` via `herd-plan.ts:332-341`; no FCR or mortality in `HerdChoice` (`entity-choices.ts:83-95`) |
-| Brooder warmth, bedding, pen move | partial | partial | partial | `husbandry-bedding` `action-catalog.ts:383-392`; microclimate inputs documented in `livestock.ts:92` but no guided verb |
-| Phase stepper and wrong-phase warning | no | no | no | Phase helpers exist only in the engine (`livestock-ration.ts:120-143`); nothing renders a phase |
-| Water refill and gap penalty | partial | partial | partial | `action-catalog.ts:224-233`; no intake or FCR consequence shown |
-| Treat/vet with withdrawal block | partial | partial | partial | `action-catalog.ts:234-243`; sale block `herd-plan.ts:625-651`; `animals-desk.tsx:299-313` |
-| Sell batch at graded weight | partial | partial | partial | Generic sell `action-catalog.ts:282-291`; grade engine `livestock-processing.ts:893-934`; no grade/price preview |
-| Manure visible and usable | partial | partial | no | `manure-desk.tsx:187-469` |
-| "Value is realized at sale" / live_sale_only | no | no | no | The enterprise unit `live_sale_only` exists (`livestock-depth.ts:416,460`) but is not surfaced |
-| Growth curve with target band | no | no | no | `avgWeightKg` is one number; no curve or target in the UI |
-| Empty state with cost and timeline, restart | partial | no | no | The herd board only says "No herds on the farm yet." (`animals-desk.tsx:935`) |
-| Pre-harm warnings and persistent depopulation card | partial | partial | no | `suggestions.ts:222-258`; `farm-board.tsx:101-116`; journal alerts `journal-panel.tsx:55-60` |
-| Chores, crew coverage, automation coverage | partial | partial | no | `workforce-panel.tsx:36-147`; no automation assets in `TurnContext` |
-| AI phase and sale reasoning | no | partial | partial | Domain groups and tool names only `decision-trace.ts:25-41`; `AIScreen.tsx:808-830` |
-| Tutorial: place -> warm brooder -> sell at weight | partial | no | no | `tutorial.ts:70-107` has only "Tend an animal" |
+| Place a batch with a bounded head count and price | partial | yes | yes | `buy-livestock` `action-catalog.ts:380-386`; head min 1 default 1 `action-fields.ts:577-585`; price/cost/cash lines `action-summary.ts:227-272` |
+| Batch strip on the map | no | n/a | n/a | herd tile shows head, health band, species only `farm-board.tsx:205-291` |
+| Batch detail screen | partial | partial | partial | `HerdPage` `animals-desk.tsx:1780-2033`; the Batch tab is wired to feedlot only `herd-plan.ts:1089-1096` |
+| Header: day N, kg, phase, FCR, mortality | no | no | no | avg weight only in the production card `herd-plan.ts:458-467`; no phase, FCR or mortality anywhere in `src/_astro/src` |
+| Brooder warmth and bedding | partial | partial | partial | bedding badge `animals-desk.tsx:2155-2159`; heat/cold flags `entity-choices.ts:106-107`; no warmth gauge |
+| Phase stepper and wrong-phase warning | no | no | no | `ration.phase` parsed `herd-plan.ts:1514` and never rendered; switch warning shown only after the fact `animals-desk.tsx:544-556` |
+| Growth curve, target band, days to target | no | no | no | explicitly not published `animals-desk.tsx:1279-1282` |
+| Sell batch at graded live weight | partial | yes | partial | sale gate `herd-plan.ts:853-916`; no Sell button on the tab `animals-desk.tsx:2008-2021` |
+| Compare sell now vs wait | no | no | no | no line for it in the batch panel `animals-desk.tsx:1240-1285` |
+| Withdrawal blocks sale | yes | yes | yes | `SaleGateBanner` `sale-gate-banner.tsx:35-99`; treatment clocks `animals-desk.tsx:862-875` |
+| Never show a rising daily asset value | yes | yes | yes | the herd page shows product units and weight only, no "worth today" (`herd-plan.ts:150-154,458-467`) |
+| Heat, water, wrong-phase warnings | partial | partial | partial | alerts block `animals-desk.tsx:1723-1743`; reserve meters `animals-desk.tsx:424-462` |
+| Empty state with per-chick cost and timeline | no | no | no | generic "No herds on the farm yet." `animals-desk.tsx:2945-2946` |
+| Start the next batch | partial | yes | partial | `Do another` on the receipt `action-dialog.tsx:974-978`; no batch empty state |
+| Manure visible and usable | partial | yes | no | Manure desk exists; no link from the batch page |
 
-Legend: yes = the flow exists and is legible end to end; partial = a generic or incomplete affordance exists; no = nothing in the dashboard.
+Legend: yes = the dashboard renders it end to end; partial = a value or shell exists but the player loop is incomplete; no = nothing reaches the screen.
 
 ## Gaps
 
-- No batch view: `poultryBatches` (`PoultryBatchView`, `observe.ts:1234-1251`, kind `broilers`, phase `rearing`/`finish`) is in the observation but `HerdDetailView` (`observe.ts:1367-1382`) and the Herd page (`animals-desk.tsx:552-756`) never read it.
-- No phase surface: `broilerPhaseForAge`, `broilerPhaseReadout` and `cattlePhaseGainFactor` (`livestock-ration.ts:120-162`) are engine-only; the ration form shows raw fields from `manage_livestock` (`livestock.ts:92`).
-- No growth curve or target: `weightAtAgeKg` and `SPECIES_GROWTH_CURVES` (`livestock-growth.ts:28-83,153`) never reach the client; only `avgWeightKg` is printed.
-- No FCR readout: FCR exists at grading (`livestock-processing.ts:897`) and in calibrated baselines (`calibrated-livestock.ts:150-159`) but is not observed.
-- No live_sale_only rule in the UI: nothing on the herd card distinguishes a growing batch from a cash asset, and NAV/cash are the only value numbers on screen (`view-model.ts:284-291`).
-- No market-ready state: `cullClassForHerd` yields `ready`/`not_ready` from the market weight (`livestock-cohorts.ts:1495-1515`) and `nutrition.readyForMarket` exists in the projection (`observe-alerts.ts:3670-3675`), but neither is shown.
-- The empty herd board has no brooder empty state, cost or restart path (`animals-desk.tsx:934-935`).
-- Brooder assessment (`livestock-husbandry.ts:454-467`) and `perform_species_chore` chores `check_brooder`, `manage_litter`, `mortality_pickup` (`species-husbandry.ts:43-52`) have no guided entries in `action-catalog.ts`.
-- The AI cockpit shows tool names and error codes only (`TranscriptEntryView`, `protocol.ts:270-277`); no batch phase, sale decision or grade outcome.
+- Phase is invisible: `RationReadout.phase` is read (`herd-plan.ts:1514`) but `RationCard` renders no phase chip and no age boundary (`animals-desk.tsx:464-563`). The only feedback is the post-commit "production dips for N more day(s)" card (`animals-desk.tsx:544-556`).
+- No FCR, daily gain or days-on-feed readout exists in the frontend, though the engine owns a broiler curve with 3.5 kg market weight, 63 days to market and 1.8 FCR (`livestock-growth.ts:51-62`).
+- The Batch tab is a feedlot-only tab (`herd-plan.ts:1089-1096`), so a broiler never sees `BatchPanel` even though `avgWeightKg` and `readyForMarket` are published for every herd (`observe-alerts.ts:4234-4240`).
+- Placement uses head min 1 default 1 (`action-fields.ts:577-585`) instead of the species band ("300-2,500/batch", `animals.json:26`); the per-chick price appears only in "The deal" summary, not beside the count.
+- The Sell tab has no Sell batch button (`animals-desk.tsx:2008-2021`); sale verbs are sliced to three on the board card (`animals-desk.tsx:2082-2088`).
+- The empty state is generic, with no per-chick cost or nine-week timeline.
+- No mortality count, no market-weight target band and no "value is realized at sale" explainer; the batch panel only lists weight, readiness, feed days and water days (`animals-desk.tsx:1240-1285`).
 
 ## Proposed UX
 
-- **Batch card (farm board and herd board):** "Broilers · day 34 of 63 · 1.8 kg average · Grower · FCR 1.72 · 12 lost", with a heat/cold/water alert line and a phase chip whose text is the phase name.
-- **Batch header:** chicks remaining, day N of ~63, average kg, phase chip with age boundary, FCR, mortality, health meter, and a `Live sale only` chip that opens a one-paragraph explainer.
-- **Home:** brooder card (warmth gauge in °C with a cold/ok/warm band and the recommended band, bedding condition, capacity bar, stocking density, ventilation note) and a pen card with a Move birds action.
-- **Feed:** a three-step stepper Starter (<= 21 d) -> Grower (<= 42 d) -> Finisher with the active step filled, daily kg and water demand, and a warning when the fed ration is not the age-appropriate phase; switching mid-phase opens a dialog that states the 7-day transition penalty before confirm.
-- **Growth:** a weight curve with the batch dot, a shaded ~3.5 kg target band, "days to target" labelled estimate, and a text summary line.
-- **Health:** disease cards, withdrawal countdown with the treatment name, treatment log, and a vet action.
-- **Sell:** a "Value is realized at sale" explainer, a grade quote table (A/B/C/processing with live weight, price per lb and the factors that move grade), and a compare card "Sell now vs hold one week" showing feed cost per day against expected gain per day. No control may override grade or price.
-- **After sale:** a settlement ticket (carcass weight, grade, price per lb, net) and an empty brooder card: "No batch in the brooder. Placing a batch costs X¢/chick and takes about nine weeks to market." with "Place a batch" as the primary two-click restart.
-- **Flow step by step:** notice the batch card -> open the batch -> adjust the brooder/ration with the phase stepper -> watch the growth dot at week boundaries -> at market weight open Sell -> review the estimate and the now-vs-wait compare -> confirm -> read the settlement ticket -> restart from the empty card.
+- Batch tile on the map: "Broilers · 300 head · day 21 · 0.9 kg · starter" with a heat or water alert; one tile, one line, no new panel.
+- Batch header: species label, day N of ~63, average kg, phase chip, FCR, mortality count and health band, each with a unit and a text label.
+- Feed tab: a three-step phase stepper (Starter <= 21 d, Grower <= 42 d, Finisher) with the active step filled, the age boundary printed, and the ration kg and water demand under it. Switching shows the 7-day transition penalty and its expected gain loss before the button.
+- Growth tab (reuse the Batch tab): a weight curve with the batch dot, the 3.5 kg target band and a "days to target" estimate labelled as an estimate. Text summary always present ("day 45: 2.4 kg, on track for day 63").
+- Sell tab: the "value is realized at sale" explainer, the sale gate, a grade/weight/price quote marked "estimate until graded", and a compare card ("sell now" vs "wait 7 days: +kg feed cost, +kg weight value").
+- Sale dialog: cash before -> after, the weight and grade it assumes, then a receipt with the settlement line and "Start the next batch".
+- Empty state: "No batch in the brooder. Placing a batch costs X¢/chick and takes about nine weeks to market."
+- Withdrawal and heat are chips on the header and cards in the inbox, never toasts.
 
 ## Data and server needs
 
-- Type `TurnContext.herds` (`protocol.ts:1200`) and extend `HerdDetailView` (`observe.ts:1367-1382`) with `poultryBatches`, `avgWeightKg`, `daysSinceBirth`, `nutrition.readyForMarket`, `welfare` and `withdrawalClocks`.
-- Expose a batch projection with phase, age, market weight target, days to target, FCR and mortality (engine-owned values; the UI must not recompute phase boundaries).
-- Surface the grade quote before sale: `meatChickenGrade` inputs (`livestock-processing.ts:893-934`) and `get_cull_quote` (`quotes.ts:427`) as a read-only estimate with an explicit "estimate until settlement" label.
-- Add the pen/brooder facility state (capacity, bedding, brooder temperature) to the herd view; `capacityHead` already exists on `HerdObservation` (`observe.ts:1339-1341`).
-- Provide saleable broiler lots in `desks.sales.saleableLots` (`desk-views.ts:21-25`) so the settlement can be inspected.
-- Add a `GET /api/sessions/:sessionId/herds/:herdId` route or embed a herd detail map in `SessionDetail` (`protocol.ts:1250-1254`).
-- Extend `PreviewResult.details` (`protocol.ts:1240-1248`) with placement cost, feed per day, projected finish date and grade band for broiler calls.
-- Write results into `SessionDetail.inbox` instead of relying on the localStorage journal (`language.ts:78-152`).
-- Keep `redactSeeds` (`observation.ts:1028`): weight, grade, mortality and withdrawal fields are not seed keys.
+- Publish phase, days on feed, average weight, FCR, daily gain, mortality and days to market on the herd observation; the curve and FCR already exist engine-side (`livestock-growth.ts:48-135`).
+- Wire the Batch tab for broiler (and swine) in `speciesModule`, not only feedlot (`herd-plan.ts:1045-1147`).
+- Carry the species head band and per-head price into the placement form from `LivestockSpeciesView` (`protocol.ts:3461-3473`, populated at `observation.ts:4977-4995`).
+- Publish a graded sale quote for poultry meat with the weight it assumes, and keep the settlement on the receipt.
+- Publish the ration phase boundary or age band so the stepper can warn before a switch.
+- Keep `poultryNextActions` visible in the batch header (`protocol.ts:4183`).
 
 ## Accessibility
 
-- Keyboard path: herd card -> batch tabs -> action dialog; the tablist pattern already supports arrows/Home/End (`animals-desk.tsx:608-626`) and `ActionDialog` traps focus (`action-dialog.tsx:64`).
-- Phase and grade use text + icon, never color alone; "Grower" is always spelled out.
-- Weight and FCR use tabular figures with units: "1.8 kg", "FCR 1.72 kg feed/kg gain".
-- The growth chart has a text summary ("day 45: 2.4 kg, on track for day 63") and a data-table toggle.
-- Reduced motion disables the weight ticker; mortality events never flash.
-- Plain-language phase boundaries and withdrawal copy, with glossary chips (`glossary.ts:149-158`).
+- Phase names are text plus icon, never colour alone; the stepper uses `aria-current="step"`.
+- kg, FCR and price per lb use tabular figures with units; a missing weight reads "no check-in today", never 0 kg.
+- The growth chart needs a text summary and a data-table alternative, and the summary is the primary read at 360 px.
+- The sale dialog already traps focus (`action-dialog.tsx:137`); the receipt returns focus to Sell and the next-batch button.
+- Reduced motion disables `fb-rise` (`global.css:216-236`); the weight ticker ends on the settled value.
+- 360 px: the stepper and quote table wrap to one column; steppers and sliders stay 44 px tall.
+- The sale control is named "Sell batch", matching the visible label, never a tool id.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** a batch has a head count, an age and a weight, and animals are sold rather than continuously cashed out.
-- **Likely misconception:** the batch is worth more every day it grows. The header must show weight and feed cost without a rising "worth today" figure, and the `Live sale only` chip must explain it.
-- **First success:** place one small batch, keep the brooder warm for a week, and watch average weight climb along the curve.
-- **Teaching order:** placing and brooder care, phase feeding, health and withdrawal, then the market-weight sale and restart.
-- **Safe practice:** the empty-state card states per-chick cost and the nine-week timeline, and a small starter batch is the tutorial.
+- **Prerequisites:** the student knows a batch has a head count, an age and a weight, and that animals are sold rather than continuously cashed out.
+- **Likely misconception:** the batch is worth more every day it grows. The header must show weight and feed cost without a rising "worth today" figure, and the Sell tab must say value is realized at sale.
+- **First success:** place one 300-bird batch, keep the brooder warm for a week, and watch average weight climb on the curve.
+- **Teaching order:** placing and brooder care, phase feeding, health and withdrawal, then the market-weight sale.
+- **Safe practice:** the empty-state card states the per-chick cost and the nine-week timeline before the first placement; the starter batch is the low-stakes tutorial.
 
 ## Usability risks
 
 - **Switching ration phase late** - prevention: the stepper shows the active phase and its age boundary; recovery: the 7-day transition penalty is previewed and the switch can be deferred.
-- **Selling under withdrawal** - prevention: the Sell action stays visible but disabled with days remaining; recovery: the withdrawal card links to the treatment log.
+- **Selling under withdrawal** - prevention: the Sell tab is disabled with days remaining on its face; recovery: the withdrawal card links to the treatment log.
 - **Reading the sale quote as a promise** - prevention: the quote is labelled an estimate until the graded settlement posts; recovery: the journal places estimate beside actual.
-- **Capacity refusal losing the placement form** - prevention: pen capacity is checked inline from `housingHeadroom` (`entity-choices.ts:178-195`); recovery: every entry is kept and the error names the pen.
+- **A missing weight on a no-check-in day read as 0 kg** - prevention: keep the last observed weight with its date and say "no check-in today"; recovery: a weekly weigh action is one click away.
+- **The phase boundary arriving overnight** - prevention: the header says "starter until day 21, 3 days left"; recovery: the feed tab offers the switch with the penalty preview.
 
 ## Emotional experience and pacing
 
-- **Before:** ownership and a little anxiety about hundreds of tiny chicks.
-- **During:** a steady caretaking rhythm - warmth, water, bedding, weekly weight check-ins.
+- **Before:** ownership and a little anxiety about 300 tiny chicks.
+- **During:** a steady caretaking rhythm - warmth, water, bedding, weekly weight check-ins - with multi-day sleep available (`day-clock.tsx:122-150`) and a critical-event interrupt.
 - **After:** satisfaction at a graded sale, or a sober lesson when heat or disease cut the batch.
-- **Peak and ending:** the final weighing and settlement is both peak and ending; the empty brooder with "Place a batch" is the closing beat.
+- **Peak and ending:** the final weighing and settlement is both peak and ending; the empty brooder with "Start the next batch" is the closing beat, and mortality gets a quiet acknowledgment, not a celebration.
 
 ## Juice and feedback moments
 
-- **Phase change** (level 2): the stepper advances and the ration chip swaps while daily kg updates; reduced motion: instant chip swap with the new totals; sound: none.
+- **Phase change** (level 2): the stepper advances and the ration icon swaps with the daily kg updated; reduced motion: instant chip swap with the new totals; sound: none.
 - **Weight check-in** (level 1): the growth dot nudges along the curve inside the target band; reduced motion: numeric update only; sound: none.
-- **Batch sale** (level 3): the payout counts to the exact cents, the grade stamp lands and the cash line posts; reduced motion: final values with a highlight; sound: a soft stamp, opt-in.
+- **Batch sale** (level 3): the payout counts up to the exact cents, the grade stamp lands and the cash line posts; reduced motion: final values with a highlight; sound: soft stamp, opt-in.
 
 ## Open questions
 
@@ -122,39 +117,26 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
+- [ ] A student can place, feed, care for and sell a batch without reading JSON or a tool name.
+- [ ] Placement, ration switches and sale have a preview and confirmation.
+- [ ] The sale and payout appear in the journal/inbox and are inspectable.
 - [ ] The UI never shows unrealized daily value for a growing batch as if it were cash or NAV.
 - [ ] The active ration phase and its boundaries are visible, with a wrong-phase warning.
-- [ ] A mid-cycle ration switch previews the transition penalty.
+- [ ] A mid-cycle ration switch shows the transition penalty before it is applied.
 - [ ] Heat, water and bedding problems surface before the batch is lost.
-- [ ] Withdrawal keeps Sell visible but blocked and states the days remaining.
-- [ ] The sale quote shows grade, live weight and price per lb, and no control can override them.
-- [ ] Batch manure is visible and usable.
+- [ ] Withdrawal blocks the Sell action and gives the days remaining.
+- [ ] The sale quote shows grade, live weight and price per lb, and no control overrides them.
+- [ ] Manure from the batch is visible and usable.
 - [ ] After sale, the next batch starts from the empty state in two clicks.
+- [ ] Every number (head, kg, FCR, price per lb) is bounded, unit-labelled and defaulted where safe; the sale estimate is marked estimate until settlement.
+- [ ] The sale dialog shows cash before -> after and the grade/weight it is based on before the player commits.
+- [ ] Confirming a sale ends on an in-dialog receipt with the settlement line and "Start next batch".
+- [ ] No engine id, JSON or raw tool name appears on the batch screen; pen and buyer are pickers with human labels.
+- [ ] A test would fail if a rising "worth today" figure appeared for the live batch or if withdrawal stopped blocking the sale.
 
 ## Core dependencies (out of scope)
 
-- Growth curves, FCR, mortality, heat coefficients and exact phase boundaries are engine calibration.
-- Carcass grading and live/processing buyer gates are engine/catalog truth; the UI displays settled grade and price.
-- HPAI draws and control-zone rules are engine rules surfaced as events.
-- Meat-chicken and feed prices are catalog values.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-05-livestock-and-wildlife.md`):
-  - complete herd projection
-  - herd standstill/withdrawal
-- **Still open** (this report's own Gaps):
-  - No batch view: `poultryBatches` (`PoultryBatchView`, `observe.ts:1234-1251`, kind `broilers`, phase `rearing`/`finish`) is in the observation but `HerdDetailView` (`observe.ts:1367-1382`) and the Herd page (`animals-desk.tsx:552-756`) never read it. - _likely addressed - verify_ (wave: "complete herd projection")
-  - No phase surface: `broilerPhaseForAge`, `broilerPhaseReadout` and `cattlePhaseGainFactor` (`livestock-ration.ts:120-162`) are engine-only; the ration form shows raw fields from `manage_livestock` (`livestock.ts:92`). - still open
-  - No growth curve or target: `weightAtAgeKg` and `SPECIES_GROWTH_CURVES` (`livestock-growth.ts:28-83,153`) never reach the client; only `avgWeightKg` is printed. - still open
-  - No FCR readout: FCR exists at grading (`livestock-processing.ts:897`) and in calibrated baselines (`calibrated-livestock.ts:150-159`) but is not observed. - still open
-  - No live_sale_only rule in the UI: nothing on the herd card distinguishes a growing batch from a cash asset, and NAV/cash are the only value numbers on screen (`view-model.ts:284-291`). - still open
-  - No market-ready state: `cullClassForHerd` yields `ready`/`not_ready` from the market weight (`livestock-cohorts.ts:1495-1515`) and `nutrition.readyForMarket` exists in the projection (`observe-alerts.ts:3670-3675`), but neither is shown. - _likely addressed - verify_ (wave: "complete herd projection")
-  - The empty herd board has no brooder empty state, cost or restart path (`animals-desk.tsx:934-935`). - still open
-  - Brooder assessment (`livestock-husbandry.ts:454-467`) and `perform_species_chore` chores `check_brooder`, `manage_litter`, `mortality_pickup` (`species-husbandry.ts:43-52`) have no guided entries in `action-catalog.ts`. - still open
-  - The AI cockpit shows tool names and error codes only (`TranscriptEntryView`, `protocol.ts:270-277`); no batch phase, sale decision or grade outcome. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- Growth curves, FCR, mortality, heat coefficients and exact phase boundaries are engine calibration (`livestock-growth.ts`).
+- Carcass grading and live/processing buyer gates are engine/catalog truth; the UI displays the settled grade and price.
+- HPAI natural draw and control-zone rules are engine rules surfaced as events.
+- Meat-chicken and feed prices are catalog values; the UI renders them.

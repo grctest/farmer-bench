@@ -47,6 +47,22 @@ export function createJobRoutes(context: ServerContext) {
         throw badRequest('The ai driver requires provider and model');
       }
       if (
+        jobRequest.kind === 'run' &&
+        jobRequest.driver === 'ai' &&
+        jobRequest.provider === 'openrouter' &&
+        context.settings.openRouterApiKey === undefined
+      ) {
+        throw badRequest('openrouter requires a configured provider key');
+      }
+      if (
+        jobRequest.kind === 'run' &&
+        jobRequest.driver === 'ai' &&
+        jobRequest.provider === 'opencode' &&
+        context.settings.opencodeApiKey === undefined
+      ) {
+        throw badRequest('opencode requires a configured provider key');
+      }
+      if (
         jobRequest.kind === 'season' &&
         jobRequest.provider === 'openrouter' &&
         context.settings.openRouterApiKey === undefined

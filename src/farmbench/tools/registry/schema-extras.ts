@@ -1,10 +1,7 @@
 /**
  * Hand-written provider schemas for registry tools whose handlers read keys
- * outside the shared generated vocabulary.
- * Purpose: keep provider-facing `inputSchema` in parity with handler args
- * without editing the generated fallback vocabulary. Owner: tool registry.
- * Sync: includes every generated fallback key plus each tool's declared extras;
- * `dry_run` mirrors the registry's dry-run domain allowlist.
+ * outside the shared generated vocabulary. Each schema includes every fallback
+ * key plus the tool's declared extras; `dry_run` mirrors the dry-run allowlist.
  */
 import {
   DRY_RUN_DOMAINS,

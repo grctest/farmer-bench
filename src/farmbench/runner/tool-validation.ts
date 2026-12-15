@@ -105,13 +105,9 @@ export function callerAttestationIgnoredArgs(args: unknown): readonly string[] {
 }
 
 /**
- * Source-derived argument keys that may be supplied even though no handler
- * reads them. Policy: acceptance is valid only because the discarded value is
- * returned to the caller in the result data (`ignoredArgs` /
- * `ignoredCallerArgs`): price keys are auto-echoed by
- * `assertSourceDerivedArgs` in the dispatcher, and the sale/input handlers
- * echo the attestation and read-only keys they declare. A key here is never
- * treated as authoritative.
+ * Source-derived argument keys that may be supplied even though no handler reads
+ * them, accepted only because the discarded value is echoed back to the caller. A
+ * key here is never authoritative.
  */
 export const ECHOED_SOURCE_ARG_KEYS: ReadonlySet<string> = new Set([
   ...CALLER_ATTESTATION_ARG_KEYS,
@@ -129,30 +125,11 @@ interface UnsupportedToolArgIssue {
 }
 
 /**
- * Classifies every supplied argument of a tool against the root-caller-trust
- * policy:
- *
- * A declared argument is either honoured by the handler or explicitly
- * rejected with a structured `unsupportedArgs` issue. Explicit `ignoredArgs`
- * echo is allowed only when the value is returned in the result data.
- *
- * Concretely, after schema validation a supplied key that the provider-facing
- * `inputSchema` declares is accepted when (in order):
- * 1. it is audited as `unsupported` for the tool - never accepted;
- * 2. it is a source-derived echo key (attestation/price/read-only) or an
- *    audited `echoed` key - accepted because the result data reports it;
- * 3. the key (alias-expanded) is part of the handler surface -
- *    [[src/farmbench/tools/input-schema-fallbacks.ts#handlerArgSurfaceFor]].
- * Any other declared key is rejected. The default surface also treats the
- * shared migration vocabulary as provisionally honoured so the staged rollout
- * can continue; `FARMBENCH_STRICT_SCHEMAS=1` narrows it to the recorded
- * handler surface, so a tool with no recorded surface rejects every
- * non-echoed argument. Keys only the dispatch-only `validationInputSchema`
- * tolerates are outside the policy: that schema exists to keep legacy aliases
- * expressible during the migration, so it stays permissive. Keys the schema
- * does not declare are left to the schema itself, so schemaless/permissive
- * tools keep their current boundary. Pure over its inputs plus the
- * environment flag.
+ * Classifies every supplied argument against the root-caller-trust policy: a
+ * declared key is honoured by the handler, echoed in result data, or rejected
+ * with a structured `unsupportedArgs` issue. Audited `unsupported` keys are never
+ * accepted; `FARMBENCH_STRICT_SCHEMAS=1` narrows the migration vocabulary to the
+ * recorded handler surface. See [[tool-domains#Tool domains#Schema fallbacks]].
  */
 export function unsupportedToolArgs(
   tool: ToolDefinition,
@@ -208,13 +185,8 @@ export interface IgnoredArgPolicyRow {
 }
 
 /**
- * Lists every tool whose declared schema carries an argument that is not
- * plainly honoured, with the policy classification of each key. Purpose: the
- * policy report and check script read the same table the boundary enforces,
- * so a newly declared but unread argument shows up before it can be silently
- * ignored. Owner: runner/tool-validation.ts. Sync: classifications come from
- * [[src/farmbench/tools/input-schema-fallbacks.ts#AUDITED_TOOL_ARG_KEYS]] and
- * [[src/farmbench/runner/tool-validation.ts#ECHOED_SOURCE_ARG_KEYS]].
+ * Lists every tool whose schema carries an argument that is not plainly honoured,
+ * with each key's policy classification, from the same table the boundary enforces.
  */
 export function ignoredArgPolicyReport(
   tools: readonly ToolDefinition[] = TOOL_REGISTRY,
@@ -272,16 +244,10 @@ export function ignoredArgPolicyViolations(
 // @lat: [[error-model#Error model#Validation boundaries]]
 // @lat: [[runner-internals#Runner internals#Guards, limits, and validation]]
 /**
- * Validates agent arguments at the boundary, before any handler runs.
- *
- * Tools without a declared `inputSchema` stay permissive during the staged
- * rollout; declared schemas are enforced with the shared Ajv instance (same
- * strict options as catalog validation), and failures return structured
- * issues instead of reaching a handler that might throw or silently default.
- * A schema-valid call is then checked by the ignored-argument policy
- * ([[src/farmbench/runner/tool-validation.ts#unsupportedToolArgs]]), so a
- * declared argument can never be silently ignored: it is honoured, echoed in
- * the result, or rejected with `unsupportedArgs`.
+ * Validates agent arguments at the boundary before any handler runs: declared
+ * schemas are enforced with the shared Ajv instance and failures return structured
+ * issues. A schema-valid call then passes the ignored-argument policy, so a declared
+ * argument is honoured, echoed, or rejected with `unsupportedArgs`.
  */
 export function validateToolArgs(
   tool: ToolDefinition,

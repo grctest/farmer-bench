@@ -12,12 +12,8 @@ import type { FarmState } from './state/types.ts';
 const NEUTRAL_STORAGE_HUMIDITY_PCT = 65;
 
 /**
- * Residual value haircut retained after a dry-bean overheat, as a share of
- * the lot value. Purpose: a bean lot dried too hot can be re-dried safe, but
- * the seed-coat damage never fully reverses; the grade discount persists at
- * settlement. Owner: storage-logistics; Sync: applied by the drying path via
- * `clampDryBeanHeatRecovery` so recovery is one bounded step, never a full
- * restoration.
+ * Residual value haircut after a dry-bean overheat: recovery is one bounded step
+ * through `clampDryBeanHeatRecovery`, never a full restoration.
  */
 export const DRY_BEAN_RESIDUAL_HEAT_DOCK_SHARE = 0.1;
 
@@ -437,12 +433,8 @@ export function storagePestNightGrowth(
 }
 
 /**
- * Night spread of pest infestation across co-stored lots.
- * Purpose: pests are a bounded structure-level population that grows at Night
- * and contaminates every co-stored lot once it crosses the published spread
- * threshold; a fresh paid bait keeps the structure and its lots clean. Owner:
- * storage-logistics; Sync: only infested structures get a population stamp,
- * so farms with no stored grain produce no state or notice changes.
+ * Night spread of pest infestation across co-stored lots: a bounded structure-level
+ * population that contaminates lots past the spread threshold; fresh bait clears it.
  */
 export function advanceStoragePestsNight(
   state: FarmState,
@@ -515,12 +507,8 @@ export function advanceStoragePestsNight(
 }
 
 /**
- * Paid bait/clean recovery for one infested structure: one integer-cent
- * posting, zero pest population, a fresh bait stamp and cleared lot stamps.
- * Purpose: contamination must have a priced path back to a saleable lot, and
- * a clean/baited bin keeps its existing prep spoilage multiplier. Owner:
- * storage-logistics; Sync: the price is the published constant and a farm
- * without cash cannot buy a free reset.
+ * Paid bait/clean recovery for one infested structure: one integer-cent posting,
+ * zero pest population, fresh bait and cleared lot stamps. No cash, no reset.
  */
 export function baitStoragePests(
   state: FarmState,
@@ -1105,20 +1093,9 @@ export function siloHeatingRiskLots(
 }
 
 /**
- * Proposed `silo_heating` EVENT catalog row + roll rule (chunk 25 proposal;
- * chunk 26 reviews determinism impact before anything is added to events.ts).
- *
- * The notice path (SILO_HEATING in the Night tick) already prices the loss;
- * the event is the flare: "silo heating detected — aerate now", staged as a
- * low/medium storage event on the affected lot. Trigger is lot-conditional:
- * the seeded schedule draw fires only when at least one lot satisfies the
- * siloHeatingRisk predicate above, so calm farms never roll it.
- *
- * Determinism note for 26: no new RNG stream. Either reuse the `events`
- * stream with a per-lot phase coordinate (`silo_heating:<lotId>`, same
- * addressing as seededBriefingRumours) or gate fully deterministically on
- * the predicate (no draw at all). The predicate thresholds below must stay
- * identical to siloHeatingRisk or the notice and the event disagree.
+ * Proposed `silo_heating` EVENT catalog row and roll rule, not yet wired into
+ * events.ts. The predicate thresholds must stay identical to `siloHeatingRisk`
+ * or the notice and the event would disagree; no new RNG stream is planned.
  */
 export const SILO_HEATING_EVENT_PROPOSAL = {
   catalogRow: {

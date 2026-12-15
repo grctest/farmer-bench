@@ -40,6 +40,8 @@ You are the operator standing at the only door into the farm's state. Every orde
 | Reload a saved farm | Gate > Reload check | Snapshot | Validates before the farm becomes playable |
 | Run a seeded audit | Integrity desk > New audit | Seed, length | 365-day evidence bundle |
 | Export the bundle | Gate > Export | - | Readable report of boundaries, checks and rejections |
+| Choose a boundary | Mutation Gate card | Boundary | Picker of the three boundaries by plain name, never a raw boundary id |
+| Set the audit seed and length | New audit dialog | Seed, days | Bounded whole-number seed and a day count defaulting to 365 with a maximum; the dialog states the span before starting |
 
 ## Screens and panels
 
@@ -55,6 +57,8 @@ You are the operator standing at the only door into the farm's state. Every orde
 - **After commitment:** the journal shows the rejection, the boundary, and a before/after line for every touched balance - the after values identical to before.
 - **Warnings:** a boundary that only logs is amber and labelled "advisory - does not block", never green.
 - **Never hide:** a boundary that was skipped, a check with no live caller, or a rejection that was swallowed.
+- **Deal visible before commitment:** the probe dialog names the boundary, the field and the rule and states "nothing will change" before the probe runs; the audit dialog shows its seed and length before starting.
+- **In-dialog receipt:** after a probe, the drawer keeps a receipt with the code, the field, the attempted value, the kept value and the unchanged balance; after an audit, a stamped count of boundaries checked with any "not checked" gap - until dismissed.
 
 ## Progression and unlocks
 
@@ -80,6 +84,8 @@ None directly. The audit is an operator task; a scheduled job may re-run the evi
 - Codes and ids use tabular figures with a copy button and grouped characters; long hashes wrap at separators.
 - Reduced motion: verdict changes swap instantly with no pulse; sound is opt-in and never carries the only signal.
 - Plain-language check names come first, with the internal id one layer down.
+- 360 px: the boundary table becomes stacked rows led by the verdict, with no horizontal overflow; the Replay and Probe buttons are 44 px targets.
+- Axe reports no serious/critical violations, and the verdict's accessible name includes the word (enforced or advisory) and the check count, matching the visible text.
 
 ## Player mental model and learnability
 
@@ -95,6 +101,9 @@ None directly. The audit is an operator task; a scheduled job may re-run the evi
 - **A rejection looks like a crash** - prevention: the message names the boundary, field and next action; recovery: edit and resubmit.
 - **A reload silently trusts a stale save** - prevention: the reload check runs before play resumes and names the snapshot; recovery: restore the previous snapshot.
 - **Trust risk:** a check with no live caller is shown as passing - prevention: the drawer shows the caller chain or "no caller found"; recovery: mark it a finding, not a pass.
+- **A disabled Replay with an invisible reason** - prevention: with no committed snapshot, Replay says "no snapshot to replay" on its face; recovery: commit one first.
+- **An estimate dressed as settled: the check count is read as a pass count** - prevention: it is labelled "checks run", never "checks passed"; recovery: the evidence row lists each check.
+- **Mobile overflow in the evidence viewer** - prevention: long hashes wrap at separators at 360 px.
 
 ## Emotional experience and pacing
 
@@ -124,6 +133,11 @@ None directly. The audit is an operator task; a scheduled job may re-run the evi
 - [ ] An invalid probe is rejected with the field named and the balances unchanged.
 - [ ] A boundary with no live caller is shown as a finding, never as a pass.
 - [ ] The seeded audit bundle marks any boundary that was not checked.
+- [ ] No raw boundary id, tool name or JSON appears on the Gate card; the plain check name comes first and the id is one layer down.
+- [ ] Every boundary row states enforced or advisory in words, and an advisory row is never green.
+- [ ] The probe dialog names the boundary, field and rule before running, and the rejection keeps the before/after balances identical.
+- [ ] The Gate card and evidence viewer work at 360 px without horizontal overflow.
+- [ ] A test names the fail-fast rule: an invalid mutation is refused with the field named and no state delta.
 
 ## Core dependencies (out of scope)
 

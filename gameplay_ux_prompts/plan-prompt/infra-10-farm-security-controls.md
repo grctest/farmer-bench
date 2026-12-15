@@ -41,6 +41,9 @@ Somebody is casing the farm. You want to make the yard a harder target: string l
 | Remove or expire | Control row | Confirm | Removes an expired control with a receipt |
 | Set patrol reminder | Security card | Day | Inbox reminder when the patrol clock is stale |
 
+- Install is one confirm that names the control and price (`Install lighting - $1,800`); a powered control checks power before the cost posts.
+- Worker, site and control fields are pickers; worker options are grouped by availability, a disabled worker keeps the reason (`off shift until day 4`), and patrol hours are bounded to the shift.
+
 ## Screens and panels
 
 - **Deterrence meter:** a labelled bar from `Low` to `High` with the numeric factor and a `Why?` breakdown: cameras, controls (coverage × condition), patrol recency, exposure (fences/gates), cap.
@@ -61,6 +64,8 @@ Somebody is casing the farm. You want to make the yard a harder target: string l
 - **Theft night:** one loss line capped at available cash, with the deterrence factors listed. No unexplained debit.
 - **Warnings:** patrol stale, control expiring, alarm unresolved, power missing for a powered control.
 - **Fairness:** the player can inspect the breakdown at any time, before and after a loss.
+- **In-dialog receipt:** install, patrol and investigation keep their outcome on screen - control id in a disclosure, cash after, meter before → after - with a link to Records > Security.
+- **Deal visible before commitment:** the install sheet and the patrol panel restate cost, meter after and the expiry or active days above the confirm.
 
 ## Progression and unlocks
 
@@ -94,6 +99,8 @@ Somebody is casing the farm. You want to make the yard a harder target: string l
 - The catalogue is a table with headers and readable prices.
 - Sound alarms are optional with a visual equivalent.
 - Reduced motion keeps the meter update instant.
+- At 360 px the control catalogue rows stack as cards without horizontal scroll; `Install`, `Patrol` and `Investigate` keep 44 px targets.
+- Axe is clean (no serious/critical) on the Security card and the alarm inbox; `Investigate` names the alarm site and time.
 
 ## Player mental model and learnability
 
@@ -109,6 +116,8 @@ Somebody is casing the farm. You want to make the yard a harder target: string l
 - **Letting the patrol clock lapse unnoticed** - prevention: the patrol panel counts down the seven active days and the Inbox warns when it is stale; recovery: `Run patrol` sits on the warning itself.
 - **Dismissing an alarm by accident** - prevention: `Dismiss` warns that the alarm stays unresolved; recovery: Records > Security reopens it read-only.
 - **Distrusting the theft line** - prevention: every loss lists the deterrence contributions and the cash cap; recovery: the receipt can be reopened any time from the ledger.
+- **A coverage figure read as guaranteed protection** - prevention: the meter is labelled a deterrence factor with a cap, never `% safe`; recovery: the theft receipt credits each factor and states the cap.
+- **A powered control installed with no power and no warning** - prevention: the catalogue row says `needs power` and the confirm blocks with `No power at the yard`; recovery: the confirm links the generator or a non-powered control.
 
 ## Emotional experience and pacing
 
@@ -141,6 +150,11 @@ Somebody is casing the farm. You want to make the yard a harder target: string l
 - [ ] A theft receipt credits the controls that reduced the loss.
 - [ ] The same control cannot be installed twice or stack beyond the published cap.
 - [ ] A rejected action changes nothing.
+- [ ] The install confirm names the control and price and shows the meter after before the cost posts.
+- [ ] The patrol panel shows active days, cost and worker hours, and renews the meter segment for seven days.
+- [ ] The deterrence meter is labelled a capped factor, never a safety percentage.
+- [ ] The theft receipt lists each contribution and the cap, and can be reopened from Records > Security.
+- [ ] A test names the behaviour: a second install of the same control is refused and the existing control is shown.
 
 ## Core dependencies (out of scope)
 

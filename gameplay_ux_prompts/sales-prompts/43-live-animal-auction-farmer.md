@@ -42,6 +42,9 @@ Stand in the ring on sale day: consign your best animals, set a reserve that fee
 | Accept / settle | Results screen | - | Cash posted net of deductions |
 | Re-consign unsold | Unsold card | Next auction | New listing with another fee |
 
+- The reserve is a bounded currency-per-head (or per-lot) field: minimum a floor, maximum a ceiling, default the middle of the suggested band, with the unit chip and the slider and the number field kept in sync; the animal picker shows tag, species, weight and grade with the transport estimate under each, and the auction is chosen from a dated list - never a lot or auction id.
+- The lot grouping and reserve mode (per head or per lot) are explicit controls, and switching mode restates the effective per-head number so the same money is never shown two ways at once.
+
 ## Screens and panels
 
 - **Auction sheet:** a market-board header (auction house, date, species, buyer demand), lot list with photos/silhouettes, estimated weight and grade.
@@ -57,6 +60,8 @@ Stand in the ring on sale day: consign your best animals, set a reserve that fee
 - **After commitment:** journal lines ("Auction: 2 heifers cleared at 195¢/lb, gross $X, commission $Y, shrink $Z, yardage $W, net $V") or ("Reserve not met; animal returned, $N in fees").
 - **Warnings:** "Your reserve is above every comparable sale this month", "Transport in heat will increase shrink".
 - **Never hide:** deductions or the fact that an unsold auction still costs money.
+- **In-dialog receipt:** the results settle on a receipt stage inside the dialog - hammer price, commission, shrink, yardage, trucking and net to you, or "UNSOLD - reserve not met" with the fees already spent - with "Consign another" and "Done"; the deductions are itemized, never collapsed into one net.
+- **Deal visible before commitment:** the consignment review shows the reserve, the suggested band, the estimated gross, every deduction as an estimate, the net if sold, and the loss if unsold (listing fee, yardage, transport, feed until resale) in one block before Confirm; each deduction is tagged estimate until the hammer settles it.
 
 ## Progression and unlocks
 
@@ -84,6 +89,9 @@ Stand in the ring on sale day: consign your best animals, set a reserve that fee
 - Deductions are listed as a table with a total, readable by screen readers in order.
 - Prices show ¢/lb and total dollars; weights show lb and kg.
 - Reserve guidance is a table with a text summary, not only a chart.
+- Keyboard path: the auction sheet, animal picks, reserve field and slider, Confirm and the results panel are reachable by Tab in order; Escape closes the consignment dialog with a discard guard and returns focus to the animal card; the bid reveal has a Skip control that is keyboard-reachable and does not steal focus.
+- At 360 px the deductions table stays readable (amounts right-aligned, labels wrapping), the bid reveal rows stack bidder above price, and there is no horizontal overflow.
+- Axe reports no serious or critical violations with the consignment dialog and the results panel open; the reserve slider has a text alternative naming its value and the band, and the deduction table rows pair each label with its amount for screen readers.
 
 ## Player mental model and learnability
 
@@ -99,6 +107,10 @@ Stand in the ring on sale day: consign your best animals, set a reserve that fee
 - **Expecting hammer price as net** - prevention: deductions are itemized in the results panel, not a single number; recovery: the journal repeats gross, commission, shrink, yardage and net.
 - **Forgetting the animal still costs feed if unsold** - prevention: the reserve dialog shows the downside if unsold, including feed cost until resale; recovery: the unsold card stays in the inbox with those numbers.
 - **Reading the bid reveal as rigged** - prevention: the same seed reproduces the same bids on replay; recovery: bids are shown in order with the reserve line.
+- **The reserve slider and the number field disagreeing** - prevention: one value backs both controls, and switching per-head/per-lot restates the number; recovery: the review block shows the reserve once, in the mode it will be recorded.
+- **Deductions estimated in the preview read as final** - prevention: each line carries an estimate tag until the hammer; recovery: the results panel replaces them with settled amounts and the journal repeats them.
+- **An unsold animal looking free to re-consign** - prevention: the unsold card shows the fees already spent and the feed cost; recovery: "Re-consign at a lower reserve" or "Sell privately" are both offered.
+- **The reserve band read as the buyer's limit** - prevention: guidance is labelled "recent similar lots", never a reservation price; recovery: the note on odds ("roughly 1 in 5 go unsold") sets the expectation.
 
 ## Emotional experience and pacing
 
@@ -130,6 +142,12 @@ Stand in the ring on sale day: consign your best animals, set a reserve that fee
 - [ ] The animal is removed from the herd only when the sale actually settles.
 - [ ] The same seed produces the same bids on a replay, so a student can retry a decision fairly.
 - [ ] No caller-supplied price is ever editable in the UI.
+- [ ] No raw tool name, JSON, lot id or auction id appears on the auction sheet, consignment dialog or results; animals are named by tag and lots by species and head count.
+- [ ] The reserve is bounded, unit-labelled and defaulted to the middle of the suggested band, and one value backs both the slider and the field.
+- [ ] The consignment review shows the estimated gross, each deduction tagged estimate, the net if sold and the loss if unsold before Confirm.
+- [ ] The results settle on an in-dialog receipt that itemizes every deduction and reconciles to the net posted.
+- [ ] An unsold outcome is a recorded loss with the fees shown, not a silent return.
+- [ ] A test names the reserve gate: a bid below the reserve cannot settle a sale, and the unsold fees are still charged.
 
 ## Core dependencies (out of scope)
 

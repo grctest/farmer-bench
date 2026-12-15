@@ -41,6 +41,9 @@ You are the stockperson who reads the calendar and the weather together. The hot
 | Read the penalty | Health event card | - | Which penalty fired, its size and the pressure behind it |
 | Review the season | Season recap > Health | - | Managed versus unmanaged pressure and condition |
 
+- Shear takes a herd picker and a crew picker with cost and hours previewed; the footbath solution is a select with its cost per dip, and herd membership is a multi-select that defaults to none and marks each herd already in the programme.
+- Scheduling takes the maintenance action and a day picker bounded to the next 30 days; relief is stated as days remaining, never as a bare date.
+
 ## Screens and panels
 
 - **Health card:** month and its heat/wet profile in words, fly pressure and lameness pressure as two meters with threshold ticks, and the condition trend arrow.
@@ -57,6 +60,8 @@ You are the stockperson who reads the calendar and the weather together. The hot
 - **After commitment**: journal lines naming the herd, the action, the relief and the settled penalty change; cash deltas.
 - **Warnings**: pressure near its threshold, relief expiring within three days, a wet month with no footbath scheduled, and condition falling.
 - **Never hide**: a penalty's cause, the footbath programme membership, or that relief is temporary.
+- **Receipt:** a shearing receipt shows the fleece cleared, the fly relief and its expiry day; a footbath receipt lists every herd opted in and the relief each gained, and a hygiene receipt shows the band before → after.
+- **The deal before commitment:** the footbath confirm repeats the exact herd list and the programme warning before it starts, and shearing shows relief in days beside its cost.
 
 ## Progression and unlocks
 
@@ -83,6 +88,8 @@ You are the stockperson who reads the calendar and the weather together. The hot
 - Body condition score, cost and hours with tabular figures; estimates are labeled.
 - Reduced motion: meters snap to their values; the fly and dust particles are decorative and can be off.
 - Plain words: "fly-strike", "footbath", "hygiene band" and "body condition" are explained once.
+- At 360 px the husbandry rows and their dialogs stack in one column with no horizontal overflow; Shear, Footbath and Clean are 44 px targets.
+- Axe clean on the health card with the footbath dialog open; each meter's accessible name includes its pressure word and threshold, not just a number.
 
 ## Player mental model and learnability
 
@@ -98,6 +105,8 @@ You are the stockperson who reads the calendar and the weather together. The hot
 - **The penalty is blamed on the wrong pressure** - prevention: separate fly and lameness lines with their sources; recovery: the event card shows each and links to the herd record.
 - **Relief expiry is missed** - prevention: a countdown and a warning three days before; recovery: the schedule action is on the card.
 - **A condition drop is read as random** - prevention: the condition strip names its driver; recovery: the history shows managed versus unmanaged periods.
+- **A herd already in the footbath programme is offered again with no explanation** - prevention: it appears disabled with "already opted in - another dip adds no relief"; recovery: the dialog offers to review membership instead of repeating.
+- **A scheduled maintenance looks done** - prevention: the plan chip says "queued" and the husbandry row keeps its "now" status until the work order runs; recovery: the queue shows the day and a cancel.
 
 ## Emotional experience and pacing
 
@@ -129,6 +138,11 @@ You are the stockperson who reads the calendar and the weather together. The hot
 - [ ] Barn hygiene shows its band and the effect of cleaning.
 - [ ] A penalty event names its pressure, its size and the herd.
 - [ ] Condition drift is attributed to managed or unmanaged pressure.
+- [ ] Herd, crew, solution and day are pickers; the footbath herd membership is a multi-select that lists every herd it will opt in before confirm.
+- [ ] Shearing shows relief duration in days and its cost on the preview, and the receipt records the expiry day.
+- [ ] A disabled footbath or shearing option states its reason and links to the enabling action.
+- [ ] At 360 px the health card and dialogs have no horizontal overflow, and the pressure meters' names include their values and thresholds.
+- [ ] Axe reports no serious or critical violations with the footbath dialog open.
 
 ## Core dependencies (out of scope)
 

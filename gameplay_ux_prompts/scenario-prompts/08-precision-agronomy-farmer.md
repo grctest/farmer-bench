@@ -46,6 +46,7 @@ You farm with your eyes, your samples and your data - and you make better decisi
 | Schedule fertigation | Water > Fertigation | Field, rate, date | Creates a work order that still needs activation |
 | Release beneficials / install wildlife control | Interventions | Species or device, field | Posts cost and changes live damage and yield factors |
 | Run a strip trial | Trials > New | Two varieties, replicates (2-6), years (1-3) | Registers the trial and books cost and owner hours; yearly results carry confidence intervals |
+| Run a strip trial (detail) | Trials > New | Variety pickers limited to registered varieties with seed availability; replicates bounded 2-6 and defaulting to 3; years bounded 1-3 and defaulting to 2; field picker shows zones and the age of the last soil test | Registers the trial; cost and owner hours are previewed, and an unavailable variety is shown disabled with its reason |
 
 ## Screens and panels
 
@@ -64,6 +65,8 @@ You farm with your eyes, your samples and your data - and you make better decisi
 - **After commitment:** a journal line ("Soil test results: nitrate 14 ppm in zone 3; 3 zones rebuilt"), an inbox entry, cash and owner-hour deltas, and updated freshness.
 - **Warnings:** a prescription built on a stale reading, a subscription about to expire, a trial year not ready, pest pressure above threshold, a label or re-entry block, a sensor that is no longer reporting.
 - **Never hide:** the age of the information, the width of a confidence interval, whether a number is an estimate or a settled value, and the fact that a trial has no usable estimate yet.
+- **The deal is visible before commitment:** the Review step restates cash and owner hours, duration, the decision the information serves, the per-zone rate changes a prescription would apply, and which figures are ranges rather than promises.
+- **In-dialog receipt:** a soil test, imagery order or prescription ends with a receipt in the dialog - seal, zone or source lines, cash and hours posted, the lesson, and "Do another" - rather than an inbox entry alone.
 
 ## Progression and unlocks
 
@@ -96,6 +99,8 @@ You farm with your eyes, your samples and your data - and you make better decisi
 - Confidence intervals are stated in words as well as a bar ("likely 4-7 bu/ac better").
 - Reduced motion removes map and contour transitions; the numbers are final.
 - 8th-grade copy; "composite", "precision grid", "prescription" and "confidence interval" are explained on first use.
+- 360 px width is the reference phone: the zone map defaults to its list alternative, the source cards stack, and the rate table scrolls inside itself without page overflow.
+- Every touch target is at least 44 px, axe reports no serious or critical violations with the apply-prescription dialog open, and each control's accessible name matches its visible label ("Apply prescription", not "var_rate_apply").
 
 ## Player mental model and learnability
 
@@ -111,6 +116,8 @@ You farm with your eyes, your samples and your data - and you make better decisi
 - **A confidence interval is read as a guarantee** - prevention: show the interval, the years elapsed and a plain sentence; recovery: the trial detail explains what would narrow it.
 - **A sensor is assumed to remove all uncertainty** - prevention: show the noise reduction as a range and keep scouting on the checklist; recovery: pair the sensor with a field visit.
 - **Trust risk: information spend is shown as if it had already paid for itself** - prevention: no ROI claim, only settled spend and harvest revenue; recovery: the season reconciliation says "attribution not yet provable".
+- **A trial with no estimate yet renders as a zero-effect bar** - prevention: an explicit "no estimate yet" state with the years elapsed and the reason, never 0 ± 0; recovery: the card says what the next year will add.
+- **The soil-test depth is free text** - prevention: a depth picker in inches with the allowed range and a default; recovery: an invalid depth is rejected inline, not at dispatch.
 
 ## Emotional experience and pacing
 
@@ -144,6 +151,11 @@ You farm with your eyes, your samples and your data - and you make better decisi
 - [ ] Sensor and subscription cards show cost, owner hours, expiry and latency.
 - [ ] Beneficial and wildlife control show a live effect, and a label or re-entry rejection is non-destructive with a retry path.
 - [ ] The season reconciliation shows information spend and harvest revenue without claiming ROI.
+- [ ] No raw tool name, JSON or id appears on the Precision desk; fields, zones and sources are pickers labelled by crop, zone and date.
+- [ ] Every number (ppm, %, bu/ac, $/ac, replicates, years, days of age) is bounded, unit-labelled and defaulted where safe; a confidence interval is always rendered as a range, never a point.
+- [ ] The trial and prescription dialogs show the deal - cost, hours, duration, per-zone rates, source age - before confirm, and end in an in-dialog receipt.
+- [ ] With the prescription dialog open: axe is clean for serious/critical violations, the zone map has a keyboard-reachable table alternative, and 360 px has no horizontal overflow.
+- [ ] A test names the honesty rule: a 1-year trial shows "no estimate yet", and a stale reading warns before a prescription is applied.
 
 ## Core dependencies (out of scope)
 

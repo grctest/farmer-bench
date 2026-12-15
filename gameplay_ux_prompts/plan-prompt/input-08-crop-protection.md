@@ -43,6 +43,8 @@ Scouting turns up aphids on the second leaf, and you have a decision: spray now,
 | Confirm spray | Review step | - | Queues the work order and debits inventory |
 | View residues | Harvest lot | - | Residue level and the resulting sale gate |
 
+- Rate is a bounded stepper (label minimum-maximum, step, unit chip from the product, default at the label's mid or lowest effective rate) that hard-caps at the maximum; the product is a picker filtered to the target and crop label showing PHI, REI and buffer, and the hour is a picker bounded to the day showing wind and rain per hour.
+
 ## Screens and panels
 
 - **Product shelf:** cards with product name, target chips, rate range, PHI, REI, buffer and `View label`.
@@ -60,6 +62,8 @@ Scouting turns up aphids on the second leaf, and you have a decision: spray now,
 - **After:** the pest pressure drops on the crop card, a residue badge appears, and the PHI countdown is visible until harvest.
 - **At harvest:** the sale dialog shows residues and any certification consequence.
 - **Warnings:** `Rate above the label maximum - blocked`, `Wind 18 km/h above the 15 km/h limit`, `Within the 24-hour re-entry interval`, `Third Group 11 spray - resistance risk`.
+- **In-dialog receipt:** the spray ends on a receipt with the field, product, rate, acres, total product, cost, the conditions recorded (wind, temperature), the PHI harvest date and the resistance group used, with `Spray another field` beside `Done`.
+- **The deal before the commitment:** the review shows rate and total product, cost, wind at the planned hour, buffer check, PHI harvest date, pollinator warning and resistance status in one block, with the residue preview labelled a projection until the lab settles it.
 
 ## Progression and unlocks
 
@@ -91,6 +95,8 @@ Scouting turns up aphids on the second leaf, and you have a decision: spray now,
 - The buffer map has a list equivalent (creek at 22 m, neighbour at 90 m, pollinator habitat at 40 m).
 - The wizard is keyboard-complete; a blocked condition links directly to the failing field.
 - Reduced motion removes the wind animation and keeps the arrow static.
+- At 360 px the checklist, the map (as its list equivalent) and the review stack in one column with no horizontal overflow, and the rate stepper keeps 44 px targets.
+- Axe is clean with the spray wizard open (no serious/critical); each checklist row's pass / caution / fail is text plus icon in its accessible name, and `Confirm spray` matches its visible label.
 
 ## Player mental model and learnability
 
@@ -105,6 +111,8 @@ Scouting turns up aphids on the second leaf, and you have a decision: spray now,
 - **Spraying past the label rate** - prevention: the rate input hard-caps at the maximum with `Use maximum` offered; recovery: the block explains the cap and keeps the rest of the plan.
 - **Ignoring the wind or buffer row** - prevention: each row is pass, caution or fail with a value and a limit; recovery: the blocked row links to the next valid hour on the field.
 - **Forgetting residues at harvest** - prevention: a residue badge on the lot and a PHI countdown on the field; recovery: the sale dialog shows residues and any certification consequence before the sale.
+- **A caution row read as a pass** - prevention: pass, caution and fail are distinct words with values and limits, and a caution blocks by default unless the product allows it; recovery: the row links to the next valid hour.
+- **The residue projection read as a lab result** - prevention: the pre-harvest figure is labelled a projection from rate and PHI, and only the settled lab value clears or gates the lot; recovery: the sale dialog shows the settled residue and the gate.
 
 ## Emotional experience and pacing
 
@@ -135,6 +143,11 @@ Scouting turns up aphids on the second leaf, and you have a decision: spray now,
 - [ ] Residues and the plant-back date are visible after spraying and at harvest.
 - [ ] Inventory and cash move exactly once.
 - [ ] Every spray is recorded with conditions and can be reviewed later.
+- [ ] No raw tool name, JSON or product id appears on the spray surface; products are chosen by name and resistance groups read `Group 4A` with a plain-word gloss.
+- [ ] Rate, wind, temperature, buffer and PHI are bounded, unit-labelled and defaulted, and the rate hard-caps at the label maximum.
+- [ ] The review shows rate, total product, cost, wind, buffer, PHI date, pollinator warning and resistance status together, and the spray ends in a receipt.
+- [ ] A residue figure is labelled a projection until the lab settles it; a test names that behaviour.
+- [ ] At 360 px the wizard has no horizontal overflow, targets are 44 px, and axe is clean with it open.
 
 ## Core dependencies (out of scope)
 

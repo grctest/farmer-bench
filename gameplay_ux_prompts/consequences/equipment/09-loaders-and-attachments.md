@@ -46,6 +46,9 @@ You are the farm's handyman with a skid loader and a rack of attachments. You wa
 | Refuel | Fuel board | Litres | Posts fuel cost |
 | Install predator control / fix fence | Infra card | Asset | Lowers escape risk |
 
+- **Control specificity:** the attachment, task and target asset are pickers (each attachment shows its suitable tasks, each asset its condition and the field access it gates), and the task list is filtered to what the attached implement can do.
+- **Bounds, units and defaults:** load is a bounded number in t against the rated load with the default the task's expected load; fuel litres clamp to the 70 L tank; the attachment defaults to the last suitable one and an unsuitable pairing is shown as disabled, never hidden.
+
 ## Screens and panels
 
 - **Loader tile:** condition, hours, service, fuel versus reserve, attachment stamp, rated load.
@@ -63,6 +66,8 @@ You are the farm's handyman with a skid loader and a rack of attachments. You wa
 - **After commitment:** settled asset condition, defect if any, field access, fuel and hours, journal line.
 - **Warnings:** wrong attachment, overload, tip hazard, low fuel, service overdue, defect, storm damage, blocked drainage, livestock escape risk.
 - **Never hide:** a construct defect, a compaction effect on the field, a neighbour liability from flooding, or the difference between inspecting and repairing.
+- **Deal before commitment:** the construct dialog shows task, asset, condition gain, load versus rated load, tip hazard, fuel, hours, the round cost and cash before → after in one block before Confirm; an unknown figure says "not published", never 0.
+- **In-dialog receipt:** the construct, repair and refuel dialogs keep a receipt - settled condition, defect if any, field access, fuel and hours - with "Do another" until dismissed, rather than closing into a toast.
 
 ## Progression and unlocks
 
@@ -93,6 +98,8 @@ You are the farm's handyman with a skid loader and a rack of attachments. You wa
 - Load in t, fuel in L, condition in %, distance in m, $ with tabular figures.
 - Reduced motion: the loader does not animate across the map; asset cards update in place.
 - Rated load, tip hazard, defect, culvert and drainage have plain-language tooltips.
+- The construct planner and attachment rack fit 360 px with no horizontal overflow; the attachment cards and Confirm are 44 px targets; axe reports no serious or critical violations in the construct dialog.
+- Overload, defect and drainage states are icon plus words ("over rated load by 0.4 t", "suspected defect"), so the tip band's tilt is never the only signal.
 
 ## Player mental model and learnability
 
@@ -108,6 +115,8 @@ You are the farm's handyman with a skid loader and a rack of attachments. You wa
 - **An overloaded job is completed as if fine** - prevention: the overload card shows wear uplift and tip hazard before commit; recovery: split the job.
 - **A defect is invisible until a storm** - prevention: the asset card shows a suspected defect right after construction and an inspection action; recovery: inspect and repair before the weather event.
 - **A flooded neighbour is a surprise** - prevention: the drainage card shows upstream and downstream fields; recovery: the liability is posted with the asset that caused it.
+- **An unsuitable attachment is greyed with no reason a player can act on** - prevention: the disabled card carries the reason in text ("forks - not for digging") and a one-click "use the bucket instead"; recovery: the switch keeps the task and asset selected.
+- **The condition-gain estimate is read as the settled gain** - prevention: the estimate is labelled until the construct settles; recovery: the receipt shows the settled condition and any defect, with the difference explained.
 
 ## Emotional experience and pacing
 
@@ -139,6 +148,10 @@ You are the farm's handyman with a skid loader and a rack of attachments. You wa
 - [ ] Drainage failure reaches field access and neighbour liability through the asset's state.
 - [ ] Storm damage posts once per event and the protection comparison is shown.
 - [ ] Fuel, repair, labour and violations reconcile once in the ledger.
+- [ ] No raw attachment id, task code or JSON appears on a player surface; the attachment and task are named in words.
+- [ ] Load, fuel and hours are bounded, unit-labelled and defaulted; an unpublished value reads "not published", not 0.
+- [ ] The construct dialog shows the deal (condition gain, load versus rating, tip hazard, fuel, cash before → after) before Confirm and ends in a receipt with "Do another".
+- [ ] The construct dialog is 360 px overflow-free and axe serious/critical clean, and overload and defect read without the tip band's tilt.
 
 ## Core dependencies (out of scope)
 

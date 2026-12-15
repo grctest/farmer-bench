@@ -1,11 +1,7 @@
 /**
- * Genetics and herd-structure helpers (B-12).
- *
- * The engine stores population-level herds, not individual pedigrees. These
- * helpers add the decision layer: EPD-based sire/dam selection, inbreeding
- * avoidance, replacement rate and age-structured herd projection. They are
- * pure so they can be used by tools and by calibration checks without adding
- * large per-animal state.
+ * Genetics and herd-structure helpers over population-level herds (no pedigrees):
+ * EPD-based selection, inbreeding avoidance, replacement rate and age-structured
+ * projection. Pure, so tools and calibration can share them without per-animal state.
  */
 
 /** Calibrated maximum acceptable inbreeding coefficient (percent). */
@@ -775,13 +771,9 @@ export function geneticsBookValueAdjustment(
 }
 
 /**
- * Catalog milk-EPD reference (lb) used to normalise dairy genetic merit.
- * Purpose: gives the tick a state-derived production authority without an
- * engine -> tools/catalog-loader dependency; the value is the midpoint of the
- * catalog's dairy reference animals (sire 1200 lb, dam 900 lb).
- * Owner: livestock genetics. Sync: keep in step with genetics.json
- * `reference_animals` for `dairy_cow`; callers with the loaded catalog pass it
- * explicitly so a catalog edit wins over this fallback.
+ * Catalog milk-EPD reference (lb) normalising dairy genetic merit, the midpoint
+ * of the catalog's dairy reference animals. Keep in step with genetics.json; a
+ * loaded catalog passed explicitly wins over this fallback.
  */
 export const DAIRY_MILK_EPD_REFERENCE_LB = 1050;
 
@@ -826,12 +818,9 @@ export function dairyMilkEpdReferenceLb(
 }
 
 /**
- * Per-herd peak lactation yield from active dairy genetics EPDs.
- * Purpose: genetic merit must reach production, not only book value; the tick
- * passes this in place of the fixed calibrated peak so a purchased high-merit
- * herd actually yields more milk. Owner: livestock genetics. Sync: the
- * multiplier is bounded by `DAIRY_MILK_EPD_YIELD_CAP_SHARE` and derives only
- * from persisted ledger state (never from a caller argument).
+ * Per-herd peak lactation yield from active dairy EPDs, bounded by
+ * `DAIRY_MILK_EPD_YIELD_CAP_SHARE` and derived only from persisted state, so a
+ * high-merit herd actually yields more milk.
  */
 export function dairyPeakYieldKgForHerd(input: {
   readonly records: readonly GeneticsRecordState[];

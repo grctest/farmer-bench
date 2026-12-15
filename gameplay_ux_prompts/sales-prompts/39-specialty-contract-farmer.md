@@ -43,6 +43,10 @@ Sign a crop into a premium programme, do the paperwork and cleanout properly, an
 | Deliver to programme | Programme detail > Deliver | Lot, quantity, delivery day | Settlement preview, then ticket |
 | Sell as commodity instead | Lot passport > Sell | Lot, quantity | Standard spot sale with no programme premium |
 
+- Delivery quantity is a bounded number (minimum the buyer's lot minimum, maximum the lot quantity, default the whole lot) with the bushel unit chip and the remaining lot shown beside it; the lot and programme are pickers showing crop, variety, quantity and premium, never a programme or lot id.
+- Cleanout hours are entered per machine and bin with a whole-hour bound and a running total against the requirement; the lab and sample size are pickers with the published turnaround shown.
+- Every gate measure (off-type %, isolation metres, cleanout hours) is read-only on the passport - the player takes actions to change it, never types the measured value.
+
 ## Screens and panels
 
 - **Programme board:** programme cards with crop icon, premium range, open/closed state, deadline countdown, and a "you are eligible / not yet" badge.
@@ -59,6 +63,8 @@ Sign a crop into a premium programme, do the paperwork and cleanout properly, an
 - **After commitment:** a journal line ("Delivered 4,200 bu to the malting programme: premium 35¢/bu, discount 8¢/bu, net $X"), an inbox ticket and updated cash.
 - **Warnings:** "Your cleanout evidence covers 1 of 3 bins", "This lot is 40 m from another wheat lot; 50 m is required", "Off-type share is 2.6% - the tolerance is 2%".
 - **Never hide:** the difference between the programme price and the commodity price, the reason a lot was downgraded, or the fact that a failed lot pays less than commodity.
+- **In-dialog receipt:** the delivery ends on a settlement ticket stage inside the dialog - programme, lot, quantity, premium, clamped discount and net, with the commodity comparison alongside - and "Deliver another lot" and "Done"; the ticket stays until dismissed instead of arriving only in the inbox.
+- **Deal visible before commitment:** the settlement preview lists every gate with its measured value against the requirement, the premium capped at the ceiling, the discount clamped at its maximum, and both the programme net and the commodity net before Confirm; a gate predicted to fail is named in the same block, not discovered at the scale house.
 
 ## Progression and unlocks
 
@@ -90,6 +96,9 @@ Sign a crop into a premium programme, do the paperwork and cleanout properly, an
 - The settlement comparison is a table with a text summary; no chart is required to understand it.
 - Reduced motion removes the ticket-stamp animation; the day advance is instant.
 - Programme jargon (identity preserved, off-type, cleanout) has a tooltip glossary entry.
+- At 360 px the lot passport's four gate rows stack with the measured value, the requirement and the fix button on their own lines, the settlement comparison scrolls inside its own table region, and there is no horizontal overflow.
+- Axe reports no serious or critical violations with the settlement preview open; each gate's accessible name states the outcome and the numbers ("Documents: missing - identity declaration not filed"), and the "Deliver anyway" button names its consequence in its accessible name.
+- The discount ceiling note and the gate states are announced in text, not only carried by a green/amber/red chip.
 
 ## Player mental model and learnability
 
@@ -105,6 +114,10 @@ Sign a crop into a premium programme, do the paperwork and cleanout properly, an
 - **Delivering with a red gate** - prevention: the passport predicts which gates would fail on delivery day; recovery: the downgraded ticket pays commodity less a discount and never shows the programme premium.
 - **Missing the premium ceiling** - prevention: the premium is always shown capped at the published ceiling; recovery: the ticket notes when the cap applied.
 - **Editing stamped identity** - prevention: the passport identity is read-only; recovery: there is no control to edit it, so the rule is learned by absence.
+- **An unevidenced gate chip that looks disabled with no reason** - prevention: a missing gate shows its reason and its fix button in the same row; recovery: the row keeps the measured value and the enabling action after a refusal.
+- **The premium preview read as settled before the lot is sampled** - prevention: the premium carries an estimate tag until the formal sample result exists; recovery: the ticket shows the spec result that decided the final premium.
+- **A downgraded ticket's discount read as zero** - prevention: the discount line always appears, even at 0¢, with "capped at" noted when it hits the ceiling; recovery: the ticket repeats the reason and the commodity comparison.
+- **The delivery quantity silently clamped to the contract** - prevention: the field's maximum is the contract remainder and an over-entry names it; recovery: the quick pick fills the legal maximum.
 
 ## Emotional experience and pacing
 
@@ -136,6 +149,12 @@ Sign a crop into a premium programme, do the paperwork and cleanout properly, an
 - [ ] The settlement ticket and journal line reconcile exactly to the preview.
 - [ ] The lot passport's identity is read-only: no control lets the player edit stamped identity or caller marks.
 - [ ] A failed delivery leaves the lot saleable elsewhere and explains the next valid action.
+- [ ] No raw tool name, JSON, lot id or programme id appears on the programme board, passport or ticket; the programme is named and the lot is shown by crop, variety and quantity.
+- [ ] The delivery quantity is bounded by the contract remainder and the lot quantity, unit-labelled and defaulted, with an over-entry naming the remainder.
+- [ ] Every gate measure on the passport is read-only and changes only through a named action (file, cleanout, resample, move bin).
+- [ ] The settlement preview names each gate's measured value against its requirement, the capped premium, the clamped discount and both nets before Confirm.
+- [ ] The settlement ends on an in-dialog ticket stage that reconciles exactly to the preview, including the discount ceiling note.
+- [ ] A test names the downgrade behaviour: an out-of-spec lot's ticket shows commodity less the clamped discount and never the programme premium.
 
 ## Core dependencies (out of scope)
 

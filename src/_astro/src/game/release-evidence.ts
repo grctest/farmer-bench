@@ -97,8 +97,9 @@ export const NOT_PUBLISHED_RELEASE_EVIDENCE: readonly NotPublishedEvidence[] = [
   {
     id: 'V11-nightly',
     gate: 'V11',
-    what: 'Nightly samples, failure groups, artifact consumers and the regression probe',
-    reason: 'the nightly report is written to dist/, not stored with a run',
+    what: 'Nightly samples, failure groups, the hashed artifact (reportHash and seed-set hash) and whether the release consumed it',
+    reason:
+      'V11 is conditional: the nightly gate is a release-workflow step whose report is written to dist/nightly-report.json, and only blocked/reportHash reach dist/release.json - neither artifact is stored with a run or served by a dashboard route',
   },
   {
     id: 'V12-disclosure',

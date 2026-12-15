@@ -217,11 +217,15 @@ html[data-event-rail='off'] [data-event-rail] {
   .fb-rise,
   .fb-pulse-dot,
   .fb-stamp,
+  .fb-burst,
+  .fb-fanfare,
+  .fb-sweep,
   [class*="animate-"] {
     animation: none !important;
   }
 
   .fb-press,
+  .fb-pip,
   [class*="transition"] {
     transition: none !important;
   }
@@ -261,6 +265,7 @@ html[data-motion='reduced'] .fb-pulse-dot,
 html[data-motion='reduced'] .fb-stamp,
 html[data-motion='reduced'] .fb-burst,
 html[data-motion='reduced'] .fb-fanfare,
+html[data-motion='reduced'] .fb-sweep,
 html[data-motion='reduced'] [class*="animate-"] {
   animation: none !important;
 }
@@ -273,4 +278,21 @@ html[data-motion='reduced'] [class*="transition"] {
 
 html[data-motion='reduced'] .fb-press:active {
   transform: none !important;
+}
+
+.fb-crop-rows {
+  background-image: repeating-linear-gradient(
+    0deg,
+    currentColor 0 2px,
+    transparent 2px 7px
+  );
+}
+
+@keyframes fb-sweep {
+  from { transform: translateX(0); }
+  to { transform: translateX(420%); }
+}
+
+.fb-sweep {
+  animation: fb-sweep 1.1s ease-out both;
 }

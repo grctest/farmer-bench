@@ -43,6 +43,10 @@ You are the farmer who wants the field to be a real field: a corner that drains 
 | Compare a standard run | Runs | two runs | identical hash when realism is off, or the mismatch highlighted |
 | Read a tick refusal | Integrity desk | - | the system-set divergence in plain words |
 
+- **Control specificity:** the zone work order's zones are a multi-select over the field's zones with a "select all covered" toggle, the operation is a select, and the herd pager is a numbered control with a page-size select - never a comma-separated zone-id text box.
+- **Bounds, units and defaults:** the zone selection is bounded by the coverage mask, the pager page size is 25 / 50 / 100 with 50 default, and every figure carries its unit chip (m resolution, ha area, % factor).
+- **Picker over id:** zones are chosen by their map label and area ("Zone B - 6.2 ac - sandy loam"), and an animal by its visible tag in the herd page, not by a grid cell or animal id.
+
 ## Screens and panels
 
 - **Run header:** ruleset, grid resolution, livestock detail, and a note that a standard run is comparable only to another standard run.
@@ -59,6 +63,8 @@ You are the farmer who wants the field to be a real field: a corner that drains 
 - **After commitment:** the grid delta and the whole-field effect are shown together so the player can check the composition.
 - **Warnings:** a zone order that would exceed the mask cap is flagged with the largest expressible order.
 - **Never hide:** a legacy fallback (coverage was approximated), a truncated herd page, or a realism-only number that has no standard equivalent - each is labeled, and a missing value is "not available under this ruleset", never a zero.
+- **In-dialog receipt:** the zone order keeps its receipt - zones covered, per-zone factors, the whole-field total with a reconciliation check - until dismissed, so the agreement can be inspected rather than trusted from a toast.
+- **Deal visible before commitment:** the order preview shows the covered and uncovered areas and the expected per-zone effect beside the total before the confirm, and the herd request states its page cap before any animal is fetched.
 
 ## Progression and unlocks
 
@@ -88,6 +94,8 @@ Zone work orders still bind to crew and machines, and the zone preview shows who
 - Units are always shown: metres for resolution, hectares for area, percent for factors.
 - Reduced motion: the zone overlay fades in once; no sweeping grid animations.
 - Large tables are paged and summarized rather than dumped.
+- Keyboard path: the zone view has a list alternative where each zone is a row, Tab reaches the zone inspector and the order button in order, and the herd pager responds to Page Up/Down and arrow keys at its ends.
+- At 360 px the zone map falls back to the list with no horizontal overflow, the individual herd rows collapse to tag plus one key trait, and touch targets are 44 px; axe reports no serious or critical violations on the zone order dialog.
 
 ## Player mental model and learnability
 
@@ -103,6 +111,8 @@ Zone work orders still bind to crew and machines, and the zone preview shows who
 - **The grid is read as infinite detail** - prevention: the resolution and the shard count are always visible; recovery: the zone summary explains aggregation.
 - **A herd page is read as the whole herd** - prevention: the cap and the total are in the footer; recovery: filters and export.
 - **A legacy fallback is invisible** - prevention: approximated coverage is labeled; recovery: the exact zones are listed.
+- **A zone outside the mask is disabled with no reason** - prevention: each unavailable zone is listed with "outside the coverage mask" or "over the run cap"; recovery: the largest expressible order button narrows the selection for you.
+- **A paged herd is read as the whole herd** - prevention: the footer reads "showing 50 of 312 - capped", and the last page never shows a bare zero; recovery: filters and export are beside the pager.
 
 ## Emotional experience and pacing
 
@@ -136,6 +146,11 @@ Zone work orders still bind to crew and machines, and the zone preview shows who
 - [ ] A herd page always states its cap and total.
 - [ ] A system-set divergence stops the run with the names, never changes physics silently.
 - [ ] A comparison across rulesets is refused with a reason.
+- [ ] No zone id, animal id, grid key or raw tool name appears on a player surface; zones are picked by label and area, animals by tag.
+- [ ] Every number carries its unit (m, ha, %) and every list is bounded: the herd footer states cap and total, and the zone selection states how many of how many zones are chosen.
+- [ ] The per-zone factors and the whole-field total are shown together before the confirm and again on the receipt with a reconciliation check.
+- [ ] A missing value under realism reads "not available under this ruleset", and a standard run's figures are never shown beside realism's as if comparable.
+- [ ] The zone order dialog and herd page are keyboard-complete, 360 px overflow-free, and axe-clean.
 
 ## Core dependencies (out of scope)
 

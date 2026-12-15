@@ -4,106 +4,105 @@
 
 ## Verdict
 
-Partially supported - the engine's `observationDelta` reconciles finance and record changes by id and deliberately returns the full view on a new day, but the only player-facing summary is the client's count-based "Since last turn" card, which has no ids, no debt or net worth, no reconcile view, no unknown handling, and can silently undercount once the 50-entry inbox is full.
+Partially supported - a "Since last turn" card and the day recap already summarize cash, notices, alerts and deadlines, and the engine has a real delta observation with id-level changes, but the card expands to nothing, reconciles against nothing, never shows before/after debt or net worth, and the engine's delta mode is not reachable from the dashboard.
 
 ## What the prompt asks for
 
 - A delta appears only when a notice, work order or cash figure actually moved.
-- The notice and work-order deltas match the added and removed ids in the visible change list.
+- Notice and work-order deltas match the added and removed ids in the visible change list.
 - The finance delta equals the before and after fields exactly - cash, debt and net worth.
-- An undefined value on one side never fabricates a delta; it reads "unknown - not zero".
+- An undefined value on one side never fabricates a delta.
 - An unchanged view yields no deltas, and a new day yields the full view instead of a stale diff.
-- Every delta expands to the rows behind it.
-- The "Since you last looked" card, the journal change summary, and finance, work-order and notice delta chips exist on the farm desk.
-- The day boundary replaces the summary with the full morning view and a "New day - full view" note.
-- Manual has a "compare with previous read" toggle and raw before/after panels.
-- The AI job view lists each delta field with before and after, ids added and removed, and whether the summary reconciled with the full observation.
-- Acting from a delta opens the same preview as acting from the full view - the delta is a shortcut, not a bypass.
-- A count delta always lists the ids that explain it; an unexplained count says "not reconciled".
+- Every delta expands to the rows behind it and can be reconciled against the full observation.
+- The change card is three lines - notices, work orders, cash - each with an expand affordance.
+- Added ids read as green-plus text and removed ids as red-minus text, with before/after amounts for money.
+- A reconcile view shows the summary beside the full observation with mismatches highlighted.
+- The no-change state is timestamped; the new-day state replaces the card with a one-line note; a fresh run says there is no previous look.
+- Acting from a delta uses the same preview and confirmation as the full view.
 - A capped notice list behind a count is disclosed.
-- A stale summary from yesterday is stamped and replaced.
+- An unreconciled count shows "not reconciled" rather than a confident number.
+- The receipt from a delta action reconciles with the updated card, and a disagreement is marked "not reconciled".
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Only real changes reported | partial | partial | no | The client compares before/after snapshots by count and cash (`feedback.ts:39-73`); a new inbox entry at the cap pops the oldest, so the length is unchanged and the new message is lost (`manager.ts:874-883`); the engine delta compares ids instead (`observe.ts:4057-4066`) |
-| Count deltas reconcile to ids | no | no | no | No ids are shown anywhere; the card is one text line per kind (`feedback.ts:76-98`) |
-| Finance delta equals cash, debt and net worth | partial | partial | no | Only cash is compared (`feedback.ts:44`); the engine publishes cash, debt, operating line and NAV deltas when both sides are defined (`observe.ts:4020-4055`), and nothing renders them |
-| Undefined never fabricates movement | partial | partial | no | The engine omits NAV unless both are numbers (`observe.ts:4047-4054`); the client snapshot has no undefined path, so no "unknown" copy exists |
-| No-change yields no deltas | partial | partial | no | `GameScreen` only sets the card when `delta.changed` (`GameScreen.tsx:220-230`), so a previous card stays visible after a quiet refresh instead of clearing |
-| New day yields the full view | partial | partial | no | The engine returns the whole observation on a day change (`observe.ts:4012-4018`); the client shows only the count recap dialog (`GameScreen.tsx:227-229`, `day-recap-dialog.tsx:23-51`) |
-| Every delta expands to its rows | no | no | no | No expand affordance |
-| Change card on the farm desk | yes | no | no | "Since last turn" card with a Dismiss button (`GameScreen.tsx:919-936`) |
-| Journal change summary | no | no | no | The journal records actions only (`language.ts:132-160`) |
-| Finance / work-order / notice chips | partial | no | no | Cash, new messages, alerts and deadlines lines exist (`feedback.ts:80-98`); no work-order line |
-| Reconcile against the full view | no | no | no | No reconcile view or toggle |
-| Manual raw before/after panels | no | no | no | The delta mode is a raw argument of `get_observation` (`dispatcher-transcript.ts:49-97`) and no form or panel exposes it as a comparison |
-| AI job view of delta fields | no | no | no | The AI screen streams logs and a timeline (`AIScreen.tsx:806-838`) |
-| Capped notice list disclosed | no | no | no | The engine publishes `noticesDropped` and its delta (`observe-views.ts:4571-4573`, `5142`; `observe.ts:4092-4002`), and no UI reads it |
-| Stale summary stamped | no | no | no | The card has no timestamp of the last look |
+| Report real changes only | yes | partial | no | `computeFarmDelta` compares before/after snapshots and only sets `changed` when something moved (`feedback.ts:48-74`); the card renders only when `delta.changed` (`GameScreen.tsx:264-265,941-959`); the engine delta does the same per record (`observe.ts:4744-4829`) |
+| Notice and work-order counts match ids | partial | partial | no | Notices are shown as a count only in the card (`feedback.ts:88-92`); the Journal's Notices tab reconciles total, visible and dropped (`journal-panel.tsx:671-726`) but is a separate surface; work-order changes are not in `FarmDelta` at all |
+| Finance delta equals before/after | partial | partial | no | Only cash is compared (`feedback.ts:53`); debt and net worth are displayed but never diffed (`farm-summary.tsx:229-234`); the engine's delta covers cash, debt, operating line and NAV (`observe.ts:4757-4781`) |
+| Undefined never fabricates a delta | partial | partial | no | The engine only diffs NAV when both sides are numbers (`observe.ts:4776-4780`); the client delta has no "unknown" state to display |
+| No-change and new-day handling | partial | partial | no | No delta is shown when nothing changed, but there is no timestamped no-change state; a day change opens the recap modal (`GameScreen.tsx:266-268`) rather than replacing the card with the full view |
+| Expand to rows and reconcile | no | no | no | The card is a description line plus Dismiss (`GameScreen.tsx:941-959`); no ids, no before/after, no reconcile view |
+| Three-line change card | partial | no | no | One sentence joins cash/messages/alerts/deadlines (`GameScreen.tsx:947`, `feedback.ts:76-114`); no per-line expand |
+| Plus/minus id detail | no | no | no | No added/removed id list is rendered anywhere in the client |
+| Reconcile view | no | no | no | Nothing shows the summary beside the full observation |
+| No-change / new-day / empty states | no | no | no | No timestamped no-change, no "New day - full view" note, no first-look state |
+| Act from a delta with the same preview | partial | partial | no | Alerts and deadlines in the card can only be read; the journal and Farm desk open tools with the normal preview (`farm-desk.tsx:531-545`), but not from the delta card |
+| Cap disclosure | partial | partial | no | The client card never touches notices; the Journal Notices tab discloses the engine cap and total (`journal-panel.tsx:673-685`) |
+| Receipt reconciles with the card | no | no | no | Receipts exist (`journal-panel.tsx:194-252`) but no comparison with the card is shown |
 
 Legend: yes = the mode has a working surface for this; partial = raw data or a generic form exists but not the described experience; no = nothing renders it.
 
 ## Gaps
 
-- `src/_astro/src/game/feedback.ts:39-73` derives the summary from counts and cash rather than ids, so it cannot distinguish a replaced record from a new one; `:44` clamps new messages with `Math.max(0, after - before)`, hiding a net-zero churn.
-- `src/_elysia/app/src/sessions/manager.ts:874-883` caps the inbox at 50 and pops the oldest, which is exactly the case where a count comparison lies.
-- `src/_astro/src/islands/GameScreen.tsx:220-230` never clears `farmDelta` when a later refresh changes nothing, so the card can describe a stale interval.
-- `src/_astro/src/components/game/day-recap-dialog.tsx:23-51` repeats the same lines and adds suggestions; it is not the full morning view the engine returns on a new day.
-- The engine's `ObservationDelta` (`src/farmbench/engine/observe.ts:2911-2949`) with `financeDelta`, `changes`, `workOrderCountDelta`, `noticeCountDelta` and `noticesDroppedDelta` is reachable only through `get_observation` with `mode: 'delta'` (`dispatcher-transcript.ts:49-97`); no dashboard component consumes it.
-- No UI shows before/after amounts, added or removed ids, or a reconcile check.
-- `src/_astro/src/api/types.ts` does not type the observation or the delta; `TurnContext.observation` is `unknown` (`protocol.ts:1194`).
-- Manual has no "compare with previous read" toggle even though the session already keeps the last projected observation (`dispatcher-transcript.ts:44-46`).
-- The AI job view has no per-delta accounting or reconciliation flag.
+- `src/_astro/src/game/feedback.ts:13-21` has no debt, NAV, work-order or id fields, so the card cannot reconcile finance or work orders even in principle.
+- `src/_astro/src/islands/GameScreen.tsx:941-959` is a single sentence with a Dismiss; there is no expansion, no id list and no link to the full observation.
+- `src/_astro/src/components/game/day-recap-dialog.tsx:248-337` repeats the sentence and the Night close, with no reconcile and no "New day - full view" framing.
+- `src/_astro/src/components/game/day-clock.tsx:84-120` boundary receipt is closer in spirit (cash, alerts, deadlines) but still count-only and never reconciles.
+- `src/farmbench/engine/observe.ts:4744-4829` already returns per-record `recordChanges` with `added`, `changed` and `removedIds` (`observe-alerts.ts:2828-2860`), but the client delta is a separate, poorer computation in `feedback.ts`.
+- `src/farmbench/runner/dispatcher-transcript.ts:45-98` exposes `get_observation` `mode: 'delta'`, but `get_observation` declares no `mode` input (`tools/registry/observe.ts:315-359`), and no dashboard screen requests it.
+- A notice count can come from the engine total while the visible list is capped, and the card does not say so.
 
 ## Proposed UX
 
-- **"Since you last looked" card** on the farm desk, replacing "Since last turn": three expandable lines - "Notices +3 / Work orders -1 / Cash +$420" - each with a chevron, plus a "Debt -$0 · Net worth +$1,120" second row.
-- **Delta detail:** added ids listed with a green-plus text marker, removed ids with a red-minus marker, and money as "before -> after (+/- amount)" with the farm's unit and tabular figures.
-- **Reconcile view:** the summary on the left, the full observation on the right, mismatched fields highlighted; one button "Check against the full view" that proves or disproves every line.
-- **Unknown handling:** a line whose one side is missing reads "unknown - not zero" with the before/after panel naming which side is absent.
-- **No-change state:** "Nothing changed since your last look at evening, day 118." with the timestamp; the card clears rather than lingering.
-- **New-day state:** the card folds into the morning view with a one-line "New day - full view" note, so yesterday's diff never poses as today's.
-- **Cap disclosure:** when the notice list is capped, the count line says "3 from the full count; 2 listed here" and links to the inbox.
-- **Primary flow:** return -> card -> scan three lines -> expand one -> reconcile -> jump to the notice or order -> act with the normal preview -> card updates -> dismiss or new day.
-- **Manual:** a "compare with previous read" toggle beside the observation result and raw before/after panels with ids and amounts.
-- **AI cockpit:** job view table of delta field, before, after, ids added/removed and a reconciled check.
+- **"Since you last looked" card** replaces "Since last turn": three lines - "Notices +3", "Work orders -1", "Cash +$420" - each a button with a disclosure chevron and a sign in text, not colour.
+- **Expanded line:** added ids in "plus" text and removed ids in "minus" text, each row a button that opens the notice or work order; money shows before -> after for cash, debt and net worth, with the currency unit and an explicit sign.
+- **Reconcile view:** a two-column sheet, summary on the left and the full observation on the right, mismatched fields highlighted and stamped "not reconciled" with a report action.
+- **No-change state:** "Nothing changed since your last look at day 128, evening." with the timestamp; dismiss collapses it and it returns on the next real movement.
+- **New-day state:** at a day boundary the card is replaced, not appended, by the morning view with a one-line "New day - full view" note; the previous summary stays reachable from the journal timeline.
+- **First-look state:** "No previous look yet. This is your first full view."
+- **Unknown values:** "Debt: unknown - not zero" when one side is undefined, never a fabricated movement.
+- **Capped notices:** the count line says it comes from the engine total while ids come from the visible slice, and links to the inbox cap.
+- **Acting from a delta** opens the same preview as the full view; the delta saves navigation only. The receipt that follows is compared with the updated card and a mismatch is marked, not shown as balanced.
+- **Primary flow:** return to the farm -> scan three lines -> expand one -> jump to the item or reconcile -> act -> the card re-reads the movement -> dismiss into the full view.
+- **Manual:** an observation form with "compare with previous read", raw before/after panels, and a picker of any earlier observation from the run.
+- **AI cockpit:** a table of each delta field, before/after, ids added/removed, and a reconciled yes/no with the reason.
 
 ## Data and server needs
 
-- Surface the engine delta instead of recomputing it: expose `get_observation`'s `mode: 'delta'` result through a typed `TurnContext` field or a `desks.changes` projection.
-- Type the delta: `{ fromTick, toTick, day, financeDelta?: { cashCents?, debtCents?, operatingLineCents?, navCents? }, workOrderCountDelta?, noticeCountDelta?, noticesDroppedDelta?, changes?: { notices?, workOrders?, alerts?, deadlines?: RecordChanges<{ id }> } }` (`observe.ts:2911-2949`, `4008-4110`).
-- Keep the new-day rule in the engine: the UI must render the returned full observation, not diff a diff (`observe.ts:4012-4018`).
-- Publish the notice cap and dropped count beside the count so the card can disclose it (`observe.ts:4092-4002`).
-- Keep the last-look baseline: the session already holds `LAST_PROJECTED_OBSERVATION` (`dispatcher-transcript.ts:44-46`); a reloaded session needs a persisted baseline or a "first look" state.
-- If undefined finance sides are possible, keep them absent in the payload so the UI can distinguish unknown from zero (`observe.ts:4020-4055`).
-- Reuse `POST /api/sessions/:sessionId/preview` and `/turn` (`routes/sessions.ts:94-133`) when acting from a delta.
-- The AI job view needs the delta fields in the job event stream, not scraped from logs.
+- Project the engine's `ObservationDelta` (`observe.ts:3490-3518`) into `TurnContext` or the turn result instead of recomputing a weaker delta in `feedback.ts`.
+- Publish per-field finance before/after (cash, debt, operating line, NAV) with explicit nullability so the UI can say "unknown".
+- Publish `added`, `changed` and `removedIds` per record family, plus the notice cap and total.
+- Declare `mode` in `get_observation`'s input schema (`tools/registry/observe.ts:315-359`) so the delta mode is a documented contract.
+- Keep the baseline per session on the server (it is already a `WeakMap`, `dispatcher-transcript.ts:46`) and return the baseline timestamp for the no-change state.
+- Return a day-boundary flag so the client replaces the card instead of stacking a diff.
 
 ## Accessibility
 
-- The card is keyboard readable; each delta row expands with Enter and Space and keeps its expanded state.
+- The card is keyboard readable; each delta row expands with Enter and Space, and the expanded region is associated by `aria-expanded`/`aria-controls`.
 - Additions and removals use plus/minus text, not colour alone.
-- Money uses tabular figures, the farm's currency unit and an explicit sign; ids are mono and copyable.
-- Reduced motion removes the count-up; the settled number appears directly (`global.css:216-226`).
-- "Delta" is explained as "what changed" on first use, with a glossary link.
-- An unreconciled count is announced politely, not assertively.
+- Money uses tabular figures, the farm's currency unit and an explicit sign; a before/after pair reads "Cash $12,400 -> $12,820 (+$420)".
+- Reduced motion removes any count-up; the settled number appears directly.
+- "Delta" is explained as "what changed" on first use.
+- At 360 px the card and reconcile view stack (summary above full view) with no horizontal overflow, and each delta row keeps a 44 px target.
+- With the reconcile view open, axe should be clean and a row's accessible name should read "Notices, up 3", matching its visible text plus sign.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student understands that a summary of changes is not the same as the full farm.
+- **Prerequisites:** the player understands that a summary of changes is not the same as the full farm.
 - **Likely misconception:** "No delta means nothing happened." The timestamped no-change state and the new-day full view teach that the summary only covers since the last look.
 - **First success:** expanding a cash delta and matching it to the journal entries that caused it.
 - **Teaching order:** cash -> notices -> work orders -> reconcile -> no-change -> new day.
-- **Safe practice:** practice exists only on the Manual session setup (`PlayScreen.tsx:136`, `400`); dismissing the card changes nothing, and the full view is always one tap away.
+- **Safe practice:** practice mode; dismissing the card changes nothing and the full view is one tap away.
 
 ## Usability risks
 
 - **A phantom delta drives an action** - prevention: every delta expands to its rows and the reconcile view proves the source; recovery: the mismatch is highlighted and reported.
-- **A real change is suppressed** - prevention: counts derive from ids in the full observation, not array lengths; recovery: the reconcile view compares both and the full view shows the change.
-- **A capped notice list hides an id behind the count** - prevention: the count line says it comes from the total while ids come from the visible slice; recovery: the notice inbox shows the cap.
+- **A real change is suppressed** - prevention: counts derive from the full observation and the reconcile compares both; recovery: the full view shows the change.
+- **A capped notice list hides an id behind the count** - prevention: the count line says it comes from the total while ids come from the visible slice; recovery: the inbox cap is shown.
 - **Trust risk: an unknown value is displayed as zero** - prevention: "unknown - not zero" copy and no fabricated movement; recovery: the before/after panel shows which side is missing.
+- **The new-day full view looks like another delta** - prevention: the card is replaced, not appended, and carries the "New day - full view" note; recovery: the previous summary stays in the journal timeline.
+- **A receipt disagrees with the card** - prevention: the card re-reads after the action; recovery: the disagreement is stamped "not reconciled", never shown as balanced.
 
 ## Emotional experience and pacing
 
@@ -130,34 +129,20 @@ Legend: yes = the mode has a working surface for this; partial = raw data or a g
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and can be inspected.
 - [ ] Notice and work-order count deltas match the added and removed ids in the change list.
-- [ ] The finance delta equals the before and after fields exactly, including cash, debt and net worth.
+- [ ] The finance delta equals the before and after finance fields exactly, including cash, debt and net worth.
 - [ ] An undefined value on one side shows "unknown", never a fabricated zero movement.
-- [ ] An unchanged observation yields no deltas and clears any old card, and a new day yields the full view.
+- [ ] An unchanged observation yields no deltas, and a new day yields the full view.
 - [ ] Every delta expands to the rows behind it and can be reconciled against the full observation.
 - [ ] Acting from a delta uses the same preview and confirmation as acting from the full view.
-- [ ] A capped notice list is disclosed beside its count.
+- [ ] The change card is replaced by the full morning view at a day boundary, never stacked as another diff.
+- [ ] Each delta row is a button over a real id and expands with Enter; no id is typed by the player.
+- [ ] Acting from a delta shows the same preview and receipt as the full view, and the receipt reconciles with the updated card.
+- [ ] At 360 px the card and reconcile view have no horizontal overflow and rows keep 44 px targets.
+- [ ] Axe reports no serious or critical violations with the reconcile view open; up/down signs are text, not colour alone.
 
 ## Core dependencies (out of scope)
 
 - The delta computation, its field set and the notice/work-order count semantics are engine-owned.
 - The notice cap and the full-count asymmetry are engine contract.
 - Finance fields and settlement are engine outputs; the UI displays them and never recomputes a delta.
-- The inbox cap in the session manager is server-owned; the UI can only disclose it.
-- If the delta helper has no live caller outside tests, that is an engine wiring fix, not a UI feature - here it is wired into the tool path (`dispatcher-transcript.ts:97`) but never surfaced to the player.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
-- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
-- **Still open:**
-  - `src/_astro/src/game/feedback.ts:39-73` derives the summary from counts and cash rather than ids, so it cannot distinguish a replaced record from a new one; `:44` clamps new messages with `Math.max(0, after - before)`, hiding a net-zero churn.
-  - `src/_elysia/app/src/sessions/manager.ts:874-883` caps the inbox at 50 and pops the oldest, which is exactly the case where a count comparison lies.
-  - `src/_astro/src/islands/GameScreen.tsx:220-230` never clears `farmDelta` when a later refresh changes nothing, so the card can describe a stale interval.
-  - `src/_astro/src/components/game/day-recap-dialog.tsx:23-51` repeats the same lines and adds suggestions; it is not the full morning view the engine returns on a new day.
-  - The engine's `ObservationDelta` (`src/farmbench/engine/observe.ts:2911-2949`) with `financeDelta`, `changes`, `workOrderCountDelta`, `noticeCountDelta` and `noticesDroppedDelta` is reachable only through `get_observation` with `mode: 'delta'` (`dispatcher-transcript.ts:49-97`); no dashboard component consumes it.
-  - No UI shows before/after amounts, added or removed ids, or a reconcile check.
-  - `src/_astro/src/api/types.ts` does not type the observation or the delta; `TurnContext.observation` is `unknown` (`protocol.ts:1194`).
-  - Manual has no "compare with previous read" toggle even though the session already keeps the last projected observation (`dispatcher-transcript.ts:44-46`).
-  - The AI job view has no per-delta accounting or reconciliation flag.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.
+- If the delta helper has no live caller outside tests, that is an engine wiring fix, not a UI feature.

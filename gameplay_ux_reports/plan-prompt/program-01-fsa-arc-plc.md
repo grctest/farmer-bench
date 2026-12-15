@@ -4,104 +4,110 @@
 
 ## Verdict
 
-**Partially supported** - ARC/PLC is a real engine program with $900,000 AGI and $125,000 payment limits, an 85% base-acre factor, day 30/137/215 deadlines and a 5% spot check, and the Programs desk shows financial, timeline and spot-check sections - but there are no eligibility meters, no payment calculator, no ARC-versus-PLC choice, no document checklist state and no payment statement, so the "savvy operator" arc is unreadable.
+**Partially supported** - the Programs desk has a searchable program file with financials, a timeline, a spot-check card and a NAV delta, the Money desk pins FSA deadlines once an ARC/PLC application exists, and a three-step Guided application wizard can open the grant form (`programs-desk.tsx:428-451`, `program-plan.ts:256-459`, `program-application-wizard.tsx:88-137`, `observe-alerts.ts:984-998`), but there is no eligibility meter, no payment-range calculator, no document checklist, no day-30/137/215 rail before enrolment, and the ARC-vs-PLC election is never explained in the UI.
 
 ## What the prompt asks for
 
-- Make the program understandable: what ARC/PLC is, who qualifies, and how the payment is calculated.
-- Show eligibility clearly: the $900,000 AGI ceiling and the $125,000 payment limit.
-- Make the deadline sequence impossible to miss: enrol by day 30, report acreage by day 137, payment day 215.
-- Make the 85% base-acre factor and the payment computation legible without a spreadsheet.
-- Explain the acreage spot check (5% tolerance) and what happens if it fails.
-- Show that documents must be closed before any payment.
-- Make the payment post exactly once and be visible in the ledger and Inbox.
-- Make a missed deadline or rejected enrolment recoverable and clearly explained.
-- Provide the surfaces: Finance -> Government programs card, Inbox letters, calendar/deadline rail, plan-queue chores and journal; Manual More Tools -> Government programs with program file, enrolment form, acreage report, checklist and payment history; and an AI-cockpit eligibility trace, computation, timeline, spot-check status and once-only settlement record.
+- Make ARC/PLC understandable: what it is, who qualifies, how the payment is calculated.
+- Show eligibility: the $900,000 AGI ceiling, the $125,000 payment limit and the 85% base-acre factor.
+- Make the deadline sequence impossible to miss: enrol by day 30, report acreage by day 137, payment day 215, each with its consequence.
+- Explain the 5% acreage spot check and what a failure does.
+- Show that documents must be closed before payment, and that the payment posts exactly once into the ledger and Inbox.
+- Enrolment form: election as a radio with a one-sentence meaning, not a code; acreage rows bounded by planted acres, unit chip "acres", live total against base acres.
+- Payment calculator: base acres x 85% x guarantee factors, plain-language formula, a range labelled "estimate".
+- Programs card: name, status, next deadline, estimated payment; spot-check card with tolerance, variance and status.
+- In-dialog receipts with stamped status and next deadline; the payment statement is the final receipt with gross, deductions, net and ledger link.
+- Make a missed deadline or rejected enrolment recoverable and explained; never a second payment.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Programs card: name, status, next deadline in days, estimated payment | partial | partial | no | Records are grouped on the Programs desk (`programs-desk.tsx:444-476,537-591`) and the Timeline section reads dated fields (`154-206`); there is no one-line status card with next deadline and estimate |
-| Eligibility panel: AGI meter vs $900,000, limit meter vs $125,000, base acres at 85% | no | no | no | Ceilings are engine constants (`programs.ts:294-296`) and the 85% factor is `programs.ts:302`; `programFinancials` can list AGI/limit rows only if a record already reports them (`program-plan.ts:220-304`), with no meter or ceiling |
-| Deadline timeline day 30 / 137 / 215 with consequences | partial | partial | no | `TimelineSection` renders any dated field (`programs-desk.tsx:154-206`); canonical days exist (`programs.ts:122-127`; `calibrated-finance.ts:323`) but are not injected, and a consequence appears only when a penalty key shares the stem (`program-plan.ts:346-356`) |
-| Payment calculator: base acres x 85% x factors, plain sentence, estimate range | no | no | no | `fsaPaymentReadout` computes base/planted/filed acres, reference and payment (`fsa.ts:44-140`); nothing renders it |
-| ARC versus PLC election with meaning explained | partial | partial | no | `apply_grant` takes `answers.election ARC|PLC`, `answers.crop` (`programs.ts:503-540`); the wizard has no election step or comparison (`program-application-wizard.tsx:87-232`) |
-| Enrol by day 30 | partial | partial | partial | The tool exists (`programs.ts:503`; alias `finance.ts:258`); the generic form shows no deadline or signup window (`action-dialog.tsx:133-211`), though a warning could come from `program-plan.ts:143-162` |
-| Report acreage by day 137 with the 5% tolerance | partial | partial | partial | `file_acreage_report` (`finance.ts:1810-1860`); tolerance is `programs.ts:896` and `acreageSpotCheck` `1730-1770`; the form shows no live variance against base acres |
-| Spot-check card: tolerance, variance, status, meaning | partial | partial | no | `SpotCheckSection` shows due day, days left, note and pass/fail (`programs-desk.tsx:208-264`); tolerance and variance are not shown and the failure path is not explained |
-| Document checklist with "close before payment" | partial | partial | no | The wizard shows a generic checklist from evidence keys or defaults (`program-plan.ts:184-191`; `program-application-wizard.tsx:124-131`); `close_program_documents` exists (`programs.ts:1818`) but the UI shows no per-document status |
-| Payment statement: gross, deductions, net, posted date, ledger link | partial | partial | no | Financials rows render payment/AGI/limit/premium/clawback and an estimate remaining (`programs-desk.tsx:106-152`; `program-plan.ts:255-304`); there is no statement or ledger link |
-| Payment posts exactly once | partial | partial | partial | Engine guards with `fsa_paid:` keys and `FSA_ALREADY_PAID` (`programs.ts:1172,1520`) and once-keyed ledger posting (`transfers-night.ts:218`); the UI has no once-only receipt |
-| Payment history across years | partial | partial | no | Records are grouped by kind (`programs-desk.tsx:471-476`); no per-year history view |
-| Missed deadline / rejected enrolment explained and recoverable | partial | partial | partial | Deadline rows and `enablingTool` appear in results (`finance-desk.tsx:220-224`; `outcome-banner.tsx`); program codes are missing from `language.ts:3-38` and no late-filing path is offered |
-| Inbox letters and deadline rail | partial | partial | no | Journal tabs include inbox and deadlines (`journal-panel.tsx:30,79`); Finance lists deadlines (`finance-desk.tsx:220-224,1021-1022`); no program-letter grouping |
-| AI cockpit: eligibility trace, computation, once-only record | no | no | no | The cockpit renders job logs and a decision timeline only (`AIScreen.tsx:759-818`); program tools fall to `other` in `decision-trace.ts:20-94` |
-| Tutorial: read terms -> enrol -> report -> close -> collect | no | no | no | Objectives stop at plant, tend, harvest, sell, day 7 (`tutorial.ts:70-107`) |
-| Reminder 10 days before each deadline | no | no | no | No program reminder duty or alert preference exists in the UI |
+| Program file: terms, deadlines, eligibility | partial | partial | no | `programs-desk.tsx:604-760`; generic record fields |
+| Status vocabulary (Not enrolled/Enrolled/Reported/Paid/Rejected) | no | no | no | raw `status` field only, if reported |
+| Eligibility panel: AGI meter, payment limit, base acres | partial | partial | no | `program-plan.ts:221-305` reads only fields the record reports; ceilings `programs.ts:294-296` are never projected |
+| AGI/limit meter as labelled progressbar | no | no | no | no meter component for programs; `MetricGauge` exists `common/game-ui.tsx:136` |
+| 85% base-acre factor explained | no | no | no | engine-side only `programs.ts` |
+| Deadline timeline day 30/137/215 with consequences | partial | partial | no | `TimelineSection` `programs-desk.tsx:163-215`; rail only after an application `observe-alerts.ts:984-998` |
+| Deadline rail before enrolment | no | no | no | no FSA pin until `arc_plc:` exists |
+| Election choice with meaning | no | no | no | no `apply_grant` entry in `action-fields.ts` or `action-catalog.ts`; meaning only in tool prose `programs.ts:508` |
+| Acreage rows bounded by planted acres, live total | partial | partial | no | wizard acres is a free number input `program-application-wizard.tsx:207-220`; `file_acreage_report` field has acres unit `action-fields.ts:1038-1041` |
+| Payment estimate range with formula | no | no | no | readout is a tool `finance.ts:1817-1905`; no desk renders it |
+| Spot-check card: 5% tolerance, variance, status | partial | partial | no | due day/days left/note/status `programs-desk.tsx:217-273`; no tolerance or variance |
+| Document checklist with blocking reasons | no | no | no | no required-documents list in the file; `close_program_documents` not in `action-catalog.ts` |
+| Payment statement: gross, deductions, net, posted date, ledger link | partial | partial | no | financial rows `programs-desk.tsx:115-161`; no net statement or link |
+| Duplicate payment prevented and explained | partial | partial | no | engine once-only guard; no UI message or history |
+| Missed deadline explained with next valid action | partial | partial | no | late deadlines sort first `deadline-pin.ts:60-80`; no late-filing path card |
+| Spot-check failure explained, non-destructive | partial | partial | no | `ACREAGE_SPOT_CHECK_FAILED` text `language.ts:111-113` |
+| Guided hooks: Inbox letters, plan-queue chores, journal | partial | n/a | n/a | program hints `programs-desk.tsx:561-602`; no program suggestion in `suggestions.ts` |
+| AI cockpit replays eligibility and payment | no | no | no | `decision-trace.ts` groups calls by domain only |
 
-Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
+Legend: **yes** = the surface exposes the requirement with real state end to end; **partial** = reachable but generic, incomplete or buried; **no** = absent.
 
 ## Gaps
 
-- The eligibility story is scattered: ceilings live in `programs.ts:294-296`, the factor in `302`, the reasons in `fsaEligibilityForState` (`323-360`), and the desk can only show whatever a record happens to report (`program-plan.ts:255-304`). Nothing compares the farm's AGI with $900,000 or its payment with $125,000 as meters.
-- The 85% base-acre factor is never explained or applied on screen; a student sees a payment row without knowing where it came from (`programs.ts:302,367`).
-- There is no payment calculator or plain-language formula, though the readout already returns reference, benchmark validation, spot cents, gross, sequestration and net (`fsa.ts:44-140`).
-- The election is a hidden enum: `apply_grant` accepts ARC or PLC (`programs.ts:503-540`), but the wizard's program picker treats `arc_plc` as one row and never asks which election or which crop (`program-application-wizard.tsx:137-173`).
-- The three deadlines are not injected into the timeline; it only shows dated fields a record already carries (`programs-desk.tsx:154-206`). Day 30, 137 and 215 exist as constants (`programs.ts:122-127`).
-- The 5% tolerance and the failure consequence are not on the spot-check card (`programs-desk.tsx:208-264`), and `ACREAGE_SPOT_CHECK_FAILED` has no plain-language entry (`language.ts:3-38`).
-- Documents have no visible state; `close_program_documents` resolves the transitive closure (`programs.ts:1818`), but the checklist is a static list of names.
-- Payment reconciliation is missing: the estimate and the posted amount are never shown side by side, and the ledger line is not linked from the program record.
-- Deadline pressure only reaches the player through the Finance deadline list and the journal; there is no day-30 countdown on the card and no late-filing action.
+- No eligibility meters: the desk prints AGI or a limit only when the record happens to carry such a field (`program-plan.ts:221-305`), and a missing value simply disappears instead of reading "not on file"; the $900,000 and $125,000 constants live only in the engine (`programs.ts:294-296`).
+- No payment calculator or range: the state-backed readout is a non-payable tool (`finance.ts:1817-1905`) and no panel on the Programs file invokes it, so the player sees no estimate before committing.
+- No election explanation: `apply_grant` has no field metadata at all, so ARC vs PLC would appear as a bare input key even though the tool description explains it in one line (`programs.ts:508`).
+- The deadline rail is reactive: FSA election, acreage and payment pins appear only after an `arc_plc:` application exists (`observe-alerts.ts:984-998`), so the day-30 decision has no countdown beforehand.
+- The spot-check card shows a due day and a pass/fail but never the 5% tolerance or the current variance, so "at risk" cannot be judged (`programs-desk.tsx:217-273`; tolerance in `fsa.ts:118-128`).
+- Documents are abstract: the file lists no required documents and no per-document status, and `close_program_documents` has no guided entry (`programs.ts:1818-1930`).
+- The payment is not a statement: no gross, sequestration deduction, net, posted date or ledger link; the financial rows are whatever cents fields the record carries (`programs-desk.tsx:115-161`).
+- The acreage form is a free number: no bound against the field's planted acres, no live total against base acres, no per-crop rows (`program-application-wizard.tsx:207-220`; `action-fields.ts:1038-1041`).
+- Nothing in Guided Farm teaches programs: no program suggestion branch (`suggestions.ts:100-461`), no program objective (`tutorial.ts:120-173`), and the Inbox surfaces only background deadline alerts.
+- The wizard's program picker is a raw record list with ids leading (`program-application-wizard.tsx:149-174`), and its action choice can prefill an unrelated program action.
+- The AI cockpit cannot replay the eligibility or payment computation.
 
 ## Proposed UX
 
-- **Finance -> Government programs card**: `ARC/PLC · Enrolled day 12 · next: acreage report in 54 d · est. payment $8,000-$9,200` with a status chip and a `Open file` button.
-- **Program file page** with five stacked sections:
-  - **Eligibility**: two meters - `AGI $420,000 of $900,000` and `Payment $12,000 of $125,000` - plus `Base acres 320 ac x 85% = 272 payment acres` and one sentence explaining each.
-  - **Deadline timeline**: day 30 enrol, day 137 report, day 215 payment, each with an icon, days left, and `what happens if missed` in plain words.
-  - **Election**: `ARC or PLC for corn` as two cards with a one-line difference and a recommended default labelled `not a guarantee`.
-  - **Payment calculator**: `272 acres x 85% base x guarantee factors = $8,420`, a plain sentence and a range tagged `estimate`.
-  - **Spot check**: `tolerance 5% · reported 300 ac · planted 320 ac · variance 6.3% · at risk`, and what failure withholds.
-  - **Documents**: each required document with `filed / missing` and the rule `payment is on hold until all documents are closed`.
-- **Inbox + journal**: one letter per milestone (`Enrolment opens`, `Acreage report due in 10 days`, `ARC/PLC payment $8,420 posted`) and one journal line per completed step with the stamped status.
-- **Payment statement**: gross, sequestration deduction, net, posted day, and a link to the ledger row; `paid once for crop year 3`.
-- **Primary flow:** read the card -> open the file -> check eligibility -> elect ARC or PLC -> enrol -> report acreage -> close documents -> read the statement -> reconcile.
-- **Empty state:** `No base acres yet - the program opens after your first eligible crop year.`
+- **Programs card per program** (ARC/PLC, CRP, others) with name, a status word from a fixed vocabulary, `Next deadline: day 30 - enrol - 12 days`, and `Est. payment $X-$Y (estimate)`.
+- **Program file as one page**: a status header, the deadline timeline, then three sections - Eligibility, Payment estimate, Documents - sharing the same shell as the forms.
+- **Eligibility panel**: `AGI $412,000 of $900,000` and `Payments this year $18,000 of $125,000` as labelled progressbars with text values, `Base acres 240 x 85% = 204 payment acres` with a worked example in dollars, and `not on file` in place of any missing value.
+- **Deadline timeline**: three milestones (day 30 enrol, day 137 report acreage, day 215 payment) with icon + text + colour, days remaining, and the consequence of missing each; a table view lists them all.
+- **Payment calculator**: `204 payment acres x $4.30/acre guarantee factor x price ratio = $X-$Y` with the formula in plain words and the tag `estimate - not guaranteed`; the range is never a single settled figure.
+- **Election form**: two radio rows - `ARC - pays when county revenue falls` and `PLC - pays when the price falls` - with the one-year trade-off in a sentence and the current election marked.
+- **Acreage report form**: one row per eligible crop, `POTATOES - planted 120 ac - [120] acres - total 120 of 240 base`, whole acres bounded 0..planted, with a live variance chip `within 5%` or `12% over - spot check risk`.
+- **Spot-check card**: `Tolerance 5% · reported 120 ac · planted evidence 128 ac · variance 6.7% - at risk`, and a failure card `Payment withheld - correct the report or appeal` with the two verbs.
+- **Document checklist**: each document with `filed / missing / waiting on your signature`, the deadline it serves, and a link to the step that closes it; the payment is visibly on hold until all are closed.
+- **Payment statement**: `Gross $8,900 - sequestration $480 - net $8,420`, posted day 215, with a ledger link and `paid once this year`.
+- **In-dialog receipts**: each submitted form keeps its stamp (`Enrolled day 12`), reference and next deadline with **View file** and **Done**.
+- **Guided hooks**: Inbox letters at enrolment open, 10 days before each deadline and payment issued; a plan-queue chore can prepare documents, but the player signs and submits.
+- **AI cockpit** gets a program trace: eligibility inputs and reasons, payment factors, spot-check result and the once-only settlement record.
 
 ## Data and server needs
 
-- Project the FSA readout (`fsa.ts:44-140`) into `TurnContext` or a desk slice: eligibility reasons, base/planted/filed acres, reference and spot cents, benchmark validation, signup window, gross, sequestration and net.
-- Publish `FSA_AGI_CEILING_CENTS`, `FSA_PAYMENT_LIMIT_CENTS`, `FSA_BASE_ACRE_FACTOR_PCT`, `ARC_REVENUE_GUARANTEE_PCT` and `ARC_MAX_PAYMENT_PCT` (`programs.ts:294-306`) to the client.
-- Inject the three canonical deadlines into the record or timeline projection (`programs.ts:122-127`).
-- Expose document state per program (`programs.ts:1818` closure markers `PROGRAM_DOCS_CLOSED_PREFIX`).
-- Include the ledger row id in the payment result so the statement can link to it (`transfers-night.ts:218`).
-- Add FSA and program tools to `decision-trace.ts:20-94`; `get_fsa_payment`, `file_acreage_report` and `apply_grant` all fall through to `other`.
-- Add program codes to `language.ts:3-38` (`AGI_CEILING_EXCEEDED`, `MISSED_ENROLMENT`, `ACREAGE_SPOT_CHECK_FAILED`, `FSA_ALREADY_PAID`).
+- Project the FSA constants ($900,000 AGI ceiling, $125,000 limit, 85% factor, 5% tolerance) into the program view so meters can state them without the client hard-coding them.
+- Project the `get_fsa_payment` readout onto the program file: election, eligibility reasons, base/planted/filed acres, benchmark, gross, sequestration and net, already computed at `finance.ts:1817-1905`.
+- Add election options and acreage bounds to the action field metadata (`action-fields.ts`).
+- Give `close_program_documents` a guided entry and project the required-document closure status per program.
+- Add a ledger link and posted date to the payment row.
+- Add `not on file` semantics for absent AGI, limit or base-acre values instead of dropping the row.
+- Add a late-filing path action or an explicit `no late path this year` reason.
+- Add program suggestions and an Inbox letter vocabulary.
 
 ## Accessibility
 
-- Keyboard path through the program file and each form; the election cards are radio buttons, not click-only divs.
-- Deadlines use icon + text + colour, and a table view lists all three with day, days remaining and consequence.
-- Units: `$`, acres, days, percentages spelled with words (`85% of base acres`).
-- The payment calculator shows its formula in plain language and marks the range `estimate`.
-- AGI and payment-limit meters have accessible names and values (`AGI, 420,000 dollars of a 900,000 dollar limit`).
-- Reduced motion on the timeline removes the slide but keeps the day stamp (`juice.ts:7-23`).
+- The program file is one Tab path: status header -> deadline timeline -> each form field -> primary submit; Escape leaves any form with focus returned to the step that opened it.
+- The AGI and payment-limit meters are labelled progressbars with text values (`$412,000 of $900,000`), and colour is never the only carrier of a deadline or spot-check state.
+- Units are always written: $, acres, days, percentages with words; the payment formula is a sentence, not only an expression.
+- At 360 px the eligibility meters, timeline and acreage rows stack with no horizontal overflow; meters and document rows meet 44 px; axe is clean on the program file and each form; accessible names match visible status words and deadline labels.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows the farm has base acres and that a government program can pay after a bad price or revenue year.
-- **Likely misconception:** enrolling guarantees a payment. ARC/PLC is a safety net, so the eligibility panel and payment estimate must say `not guaranteed`.
+- **Likely misconception:** enrolling guarantees a payment. ARC/PLC is a safety net, so the eligibility panel and payment estimate always say `not guaranteed`.
 - **First success:** enrol by day 30 and see the stamped status `Enrolled day 12` with the estimated payment range on the program file.
-- **Teaching order:** what ARC/PLC is -> eligibility against the AGI ceiling and payment limit -> the three deadlines -> the payment calculation -> the spot check -> the documents.
-- **Safe practice:** a tutorial year walks the checklist with the deadline rail visible, and every projection is labelled `estimate` until the statement posts.
+- **Teaching order:** what ARC/PLC is, eligibility against the AGI ceiling and payment limit, the three deadlines, the payment calculation, then the spot check.
+- **Safe practice:** the tutorial year walks the checklist with the deadline rail visible, and every projection is labelled estimate until the statement posts.
 
 ## Usability risks
 
-- **Missing the day-30 enrolment** - prevention: card countdown plus Inbox letters 10 days out; recovery: the late-filing path and the next valid action from the FSA office.
-- **Reporting acreage beyond the 5% tolerance** - prevention: the report form shows variance against base acres live; recovery: correct the report before the spot check, or appeal after a failure.
-- **Treating the payment estimate as cash** - prevention: a range labelled `estimate` with the formula in plain language; recovery: the payment statement reconciles estimate and actual.
-- **Expecting a second payment** - prevention: the history shows the paid year; recovery: the duplicate message links to history.
+- **Missing the day-30 enrolment** - prevention: card countdown plus Inbox letters 10 days out; recovery: the late-filing path and next valid action from the office.
+- **Reporting acreage beyond the 5% tolerance** - prevention: the report form shows variance against planted evidence live; recovery: correct the report before the spot check, or appeal after a failure.
+- **Treating the payment estimate as cash** - prevention: a range labelled `estimate - not guaranteed` with the formula in plain language; recovery: the payment statement reconciles estimate and actual line by line.
+- **Expecting a second payment** - prevention: the history shows the paid year and the statement says `paid once`; recovery: the duplicate message links to history.
+- **A document or step disabled with no visible reason** - prevention: each checklist row states what it needs and the deadline it serves; recovery: the row links to the blocking step.
+- **A missing base-acre or AGI value read as zero** - prevention: unknown values read `not on file`, and the meters say so; recovery: the panel explains how the value gets recorded.
 
 ## Emotional experience and pacing
 
@@ -113,8 +119,8 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 ## Juice and feedback moments
 
 - **Status stamp** (level 1): a stamp lands on the program file at each step (`Enrolled day 12`); reduced motion: instant label; sound: none.
-- **Payment posted** (level 3): the amount rolls up on the Inbox statement and the ledger line lands; reduced motion: final amount highlighted; sound: mail chime, opt-in.
-- **Deadline warning** (level 1): the next milestone on the timeline glows amber with days remaining; reduced motion: text only; sound: none.
+- **Payment posted** (level 3): the amount rolls up on the statement and the ledger line lands; reduced motion: final amount highlighted; sound: mail chime, opt-in.
+- **Deadline warning** (level 1): the next milestone on the timeline turns amber with days remaining; reduced motion: text only; sound: none.
 
 ## Open questions
 
@@ -128,33 +134,21 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] A student can enrol, report acreage, close documents and collect a payment without JSON.
-- [ ] The AGI ceiling ($900,000), payment limit ($125,000) and 85% base-acre factor are visible and explained.
+- [ ] The AGI ceiling, payment limit and 85% factor are visible and explained.
 - [ ] The three deadlines are impossible to miss and each has a consequence.
-- [ ] The spot-check tolerance (5%) and failure path are understandable and recoverable.
+- [ ] The spot-check tolerance and failure path are understandable and recoverable.
 - [ ] Documents must be closed before payment, and the UI says so.
 - [ ] The payment posts exactly once with a statement.
 - [ ] A rejected or missed case is explained and suggests the next valid action.
-- [ ] The AI cockpit can replay eligibility and the payment calculation.
+- [ ] No raw tool name, JSON or status code appears on the program surface; statuses read `Enrolled`, `Reported`, `Paid`, `Rejected`.
+- [ ] The estimated payment is a labelled range with its formula, never a settled amount.
+- [ ] Each form ends in a stamped in-dialog receipt with the next deadline, and the file, forms and statement share one shell.
+- [ ] Acreage fields are whole acres, bounded and unit-labelled, with the total checked against base acres before submit.
+- [ ] At 360 px the program file has no horizontal overflow, targets are 44 px, axe is clean, and a test names the estimate-vs-statement reconciliation.
+- [ ] An unknown AGI, limit or base-acre value reads `not on file`, never zero.
 
 ## Core dependencies (out of scope)
 
 - Base-acre records, AGI and payment-limit values, and the ARC revenue guarantee and maximum-payment factors.
-- The spot-check mechanics and rejection code, Night payment posting and once-only guards.
+- Spot-check mechanics and rejection codes, Night payment posting and once-only guards.
 - Program election persistence across years and NAV/scoring treatment.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
-  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
-- **Still open** (this report's own Gaps):
-  - The eligibility story is scattered: ceilings live in `programs.ts:294-296`, the factor in `302`, the reasons in `fsaEligibilityForState` (`323-360`), and the desk can only show whatever a record happens to report (`program-plan.ts:255-304`). Nothing compares the farm's AGI with $900,000 or its payment with $125,000 as meters. - still open
-  - The 85% base-acre factor is never explained or applied on screen; a student sees a payment row without knowing where it came from (`programs.ts:302,367`). - still open
-  - There is no payment calculator or plain-language formula, though the readout already returns reference, benchmark validation, spot cents, gross, sequestration and net (`fsa.ts:44-140`). - still open
-  - The election is a hidden enum: `apply_grant` accepts ARC or PLC (`programs.ts:503-540`), but the wizard's program picker treats `arc_plc` as one row and never asks which election or which crop (`program-application-wizard.tsx:137-173`). - still open
-  - The three deadlines are not injected into the timeline; it only shows dated fields a record already carries (`programs-desk.tsx:154-206`). Day 30, 137 and 215 exist as constants (`programs.ts:122-127`). - still open
-  - The 5% tolerance and the failure consequence are not on the spot-check card (`programs-desk.tsx:208-264`), and `ACREAGE_SPOT_CHECK_FAILED` has no plain-language entry (`language.ts:3-38`). - still open
-  - Documents have no visible state; `close_program_documents` resolves the transitive closure (`programs.ts:1818`), but the checklist is a static list of names. - still open
-  - Payment reconciliation is missing: the estimate and the posted amount are never shown side by side, and the ledger line is not linked from the program record. - still open
-  - Deadline pressure only reaches the player through the Finance deadline list and the journal; there is no day-30 countdown on the card and no late-filing action. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

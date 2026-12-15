@@ -1,14 +1,9 @@
 /** Single shared schema validator for catalogs and records.
  *
- * Purpose: one Ajv instance (and one options set) for the whole project
- * instead of ~40 per-module instances compiled at import time. Use
- * `sharedAjv.compile<T>(Schema)` so the returned guard narrows `unknown`
- * to `T` — no `as` cast needed at the call site. Failures throw
- * FarmBenchValidationError so callers catch on the stable code, never on
- * message strings.
- * Owner: catalog/validate.ts (used by catalog/*, runner/conduct.ts,
- * runner/results.ts). Sync: keep `{ allErrors: true, strict: true }`;
- * loosening strict would silently accept unknown schema keywords.
+ * One Ajv instance: `sharedAjv.compile<T>(Schema)` narrows `unknown` to `T`,
+ * and failures throw FarmBenchValidationError (catch the code, never message
+ * strings). Keep `{ allErrors: true, strict: true }`; loosening strict would
+ * silently accept unknown schema keywords.
  */
 import Ajv, { type ValidateFunction } from 'ajv';
 import { errorMessage, FarmBenchValidationError } from '../core/errors.ts';

@@ -85,12 +85,8 @@ const COMMUNITY_COUNTERPARTY_ARG_KEYS: Readonly<
 };
 
 /**
- * Handler aliases that provider-facing closed schemas must admit even though
- * the generated per-tool table recorded only one spelling. Purpose: native
- * tool calls and dispatcher calls agree on the documented argument surface
- * (water source/well ids, certification aliases, wildlife noise). Owner: tools
- * input-schema fallbacks. Sync: every key here is read by a handler whose
- * schema would otherwise reject it with VALIDATION_ERROR before dispatch.
+ * Handler aliases that provider-facing closed schemas must admit even though the
+ * generated table recorded only one spelling; every key is read by a handler.
  */
 const CROSSFIX_HANDLER_ARG_KEYS: Readonly<Record<string, readonly string[]>> = {
   buy_water_right: ['sourceId', 'source_id', 'source'],
@@ -122,14 +118,8 @@ const CROSSFIX_HANDLER_ARG_KEYS: Readonly<Record<string, readonly string[]>> = {
 };
 
 /**
- * Cross-cutting handler aliases surfaced to providers. Purpose: finance,
- * infrastructure, land, advice, community and perennial handlers accept these
- * spellings, but the generated per-tool table only recorded a subset, so a
- * schema-driven provider could not express a valid call. Owner: tools input
- * schema fallbacks. Sync: mirror the `stringArg`/`numberArg`/`input[...]` reads
- * in `registry/finance*`, `registry/insurance`, `registry/infrastructure`,
- * `registry/leases`, `registry/info-advice`, `registry/community` and
- * `registry/perennial-blocks`.
+ * Cross-cutting handler aliases surfaced to providers, mirroring the
+ * `stringArg`/`numberArg`/`input[...]` reads across the registry modules.
  */
 const CROSS_CUTTING_HANDLER_ARG_KEYS: Readonly<
   Record<string, readonly string[]>
@@ -274,12 +264,8 @@ const MARKETING_CONTRACT_HANDLER_ARG_KEYS: Readonly<
 };
 
 /**
- * Enterprise-retirement target aliases read by the diversification handler.
- * Purpose: `retire_enterprise` accepts `target`, `enterpriseId`, `enterprise`
- * or `id`, but the generated table recorded no surface, so a declared schema
- * alone would still reject the documented `target` form as unsupported.
- * Owner: tools/input-schema-fallbacks. Sync: mirror the `stringArgAny` reads
- * in `registry/diversification.ts#retire_enterprise`.
+ * Enterprise-retirement target aliases read by the diversification handler; mirror
+ * the `stringArgAny` reads in `retire_enterprise`.
  */
 const DIVERSIFICATION_HANDLER_ARG_KEYS: Readonly<
   Record<string, readonly string[]>
@@ -346,12 +332,9 @@ export const DRY_RUN_DOMAINS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * How one audited argument key is treated at the validation boundary.
- * - `honoured`: the handler reads the key (recorded as part of its surface).
- * - `echoed`: the handler does not act on it but returns it in `ignoredArgs`
- *   in the result data, so the caller sees the value was discarded.
- * - `unsupported`: the handler neither reads nor echoes it; supplying it is a
- *   boundary rejection with a structured `unsupportedArgs` issue.
+ * How one audited argument key is treated at the validation boundary: `honoured`
+ * (read by the handler), `echoed` (returned in `ignoredArgs`) or `unsupported`
+ * (boundary rejection).
  */
 export type AuditedArgDisposition = 'honoured' | 'echoed' | 'unsupported';
 
@@ -364,16 +347,9 @@ export interface AuditedToolArg {
 }
 
 /**
- * Root-caller-trust audit (W4.1) of declared arguments outside the recorded
- * handler surface. Purpose: the schema a caller sees is broader than
- * [[TOOL_ARG_KEYS_BY_NAME]] for hand-written schemas, required-argument
- * aliases and shared work-order helpers; every such key must be classified
- * here so it is either accepted for a real reason or rejected with
- * `unsupportedArgs` instead of being silently ignored. Owner:
- * tools/input-schema-fallbacks.ts. Sync: each entry is source-verified against
- * the cited handler; `honoured` keys join the policy surface, `echoed` keys
- * must appear in the result data, and `unsupported` keys are rejected by
- * [[src/farmbench/runner/tool-validation.ts#validateToolArgs]].
+ * Root-caller-trust audit of declared arguments outside the recorded handler
+ * surface: every key is classified so it is accepted for a real reason or rejected
+ * with `unsupportedArgs`, never silently ignored. Each entry is source-verified.
  */
 export const AUDITED_TOOL_ARG_KEYS: Readonly<
   Record<string, readonly AuditedToolArg[]>
@@ -689,13 +665,8 @@ function aliasExpandedArgKeys(keys: readonly string[]): Set<string> {
 const SURFACE_CACHE = new Map<string, ReadonlySet<string>>();
 
 /**
- * Argument keys a tool's handler is recorded as reading, alias-expanded.
- * Purpose: the ignored-argument policy compares declared schema keys with this
- * surface. Owner: tools/input-schema-fallbacks.ts. Sync: `strict` selects the
- * recorded surface only (no shared migration vocabulary), which is what
- * `FARMBENCH_STRICT_SCHEMAS=1` enforces; the default surface also treats the
- * shared migration vocabulary of [[fallbackArgKeysFor]] as provisionally
- * honoured so the staged rollout can continue.
+ * Argument keys a tool's handler is recorded as reading, alias-expanded, for the
+ * ignored-argument policy; `strict` drops the shared migration vocabulary.
  */
 export function handlerArgSurfaceFor(
   name: string,

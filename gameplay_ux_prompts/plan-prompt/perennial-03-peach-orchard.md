@@ -42,6 +42,9 @@ Peaches are the tender bet: soft fruit, thin margins, a tree that wakes early an
 | Harvest | Block card > Harvest | Block | "Not bearing yet" until year three |
 | Remove | Block card > Remove | - | Structure removed; salvage credited |
 
+- **Control specificity:** acres are a bounded whole number (minimum 1, maximum the field's free acres, default the free acres); crop load is a bounded percent (step 1, default the 90-150 midpoint); the training system is a labelled option set with its cost and yield effect shown beside each.
+- **Picker over id:** field and block are picked from the farm's lists with context ("South Field - 25 ac empty - well-drained"), and no block or field id is typed.
+
 ## Screens and panels
 
 - **Profile card:** "Peach orchard - 800 chill hours - bears in year 3 - $15,000/acre - 15,000 lb/acre at 50¢/lb - dormant window 350-60 - thin to 90-150%".
@@ -58,6 +61,8 @@ Peaches are the tender bet: soft fruit, thin margins, a tree that wakes early an
 - **After:** ledger and block history entries.
 - **Warnings:** window missed, already done, load outside the band, chill hours behind, frost risk tonight.
 - **Off-year note:** after a heavy harvest in a later run, the card explains the lighter year to come.
+- **In-dialog receipt:** establishing keeps a receipt - acres, training, cash posted, NAV added, year 1 of 3 - with "View block" and "Done"; prune and thin receipts state the cost and the yield-factor effect.
+- **Deal visible before commitment:** the establish dialog shows cost, cash after, NAV, years to bearing and the frost caveat for the site; prune and thin show the window status, cost and expected yield factor.
 
 ## Progression and unlocks
 
@@ -87,6 +92,8 @@ Peaches are the tender bet: soft fruit, thin margins, a tree that wakes early an
 - The window is a calendar band with text.
 - Chill hours show a value and a progress bar.
 - Reduced motion stops the blossom animation.
+- Keyboard path: block-card actions are Tab-reachable in order, the crop-load dial accepts arrow keys through its numeric field, Escape closes the establish dialog with a discard guard, and focus returns to the card.
+- The frost-watch strip and the block card fit 360 px in one column with no horizontal overflow, action targets are at least 44 px, and the frost chip's accessible name is the risk word plus the note, so it passes axe without relying on color.
 
 ## Player mental model and learnability
 
@@ -102,6 +109,9 @@ Peaches are the tender bet: soft fruit, thin margins, a tree that wakes early an
 - **Missing the shorter thin window** - prevention: alerts arrive when the window opens and nears closing; recovery: "View block" shows what remains.
 - **Pruning outside the window** - prevention: the action is disabled with the window dates; recovery: "Schedule" queues it.
 - **Treating the off-year as a bug** - prevention: the biennial note explains the lighter year after a heavy one; recovery: planning is framed around it.
+- **A disabled Prune with an invisible reason** - prevention: outside the window the button carries the dates; recovery: "Schedule" queues it.
+- **Frost risk read as zero on a clear night** - prevention: the strip says "no frost expected" with the forecast source and time, never a bare blank; recovery: the harvest outlook shows the exposure if a cold night arrives.
+- **Chill hours behind read as broken** - prevention: the meter shows hours so far against the requirement with the weather context; recovery: the season-so-far explanation on the card.
 
 ## Emotional experience and pacing
 
@@ -131,6 +141,10 @@ Peaches are the tender bet: soft fruit, thin margins, a tree that wakes early an
 - [ ] Prune and thin obey window and once-per-year rules.
 - [ ] Alerts are actionable and history persists.
 - [ ] Removal is single-posting and clears NAV.
+- [ ] No raw tool name, block id or field id appears on the block card or dialogs; entities are pickers with labels.
+- [ ] Acres and crop load are bounded, unit-labelled and defaulted, and frost risk is carried by words and icons, not color alone.
+- [ ] The establish dialog shows cost, cash after, NAV and years to bearing before commitment, and establishing ends in an in-dialog receipt.
+- [ ] The frost strip and card fit 360 px without horizontal overflow, with 44 px action targets and an axe-clean frost chip.
 
 ## Core dependencies (out of scope)
 

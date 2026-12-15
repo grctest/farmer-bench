@@ -39,6 +39,8 @@ You own the gate between a wet field and the ditch. Over the wet season you hold
 | Set release reminder | Outlet card | Date | Inbox reminder with a `Release now` button |
 | View history | Outlet card -> History | - | Journal of mode changes with who did it and why |
 
+- The `What if?` block day and release day are day pickers bounded to the current season with today as the default; the reminder date defaults to the suggested release day and steps a day at a time; the field is a picker by name showing its outlet badge.
+
 ## Screens and panels
 
 - **Outlet card:** a small gate diagram (open / closed), the mode switch, `Retention 0% -> 62%`, `Effective drainage 12 -> 4.5 mm/day`, `Blocked since Day 12`, and a one-line consequence: `Field work needs the gate open for 3 dry days`.
@@ -55,6 +57,8 @@ You own the gate between a wet field and the ditch. Over the wet season you hold
 - **While blocked:** nightly retention updates, a warning when the field crosses the trafficability limit, and a reminder when planting or harvest approaches.
 - **On release:** the gauge drops, the ribbon re-opens, and a receipt says how much water and nutrient loss the hold avoided.
 - **Never:** present `blocked` as `protected` when the field is waterlogged; the card states both the benefit and the risk.
+- **In-dialog receipt:** blocking or releasing ends on a receipt with the field name, the mode before -> after, the retained millimetres or the avoided loss, the day, and `Hold another field` beside `Done`.
+- **The deal before the commitment:** the confirm step shows the current mode, the soil-water level and trafficability now, the expected retention and the next work-window loss on one block, so the player sees what the hold buys and what it costs before pressing.
 
 ## Progression and unlocks
 
@@ -83,6 +87,8 @@ You own the gate between a wet field and the ditch. Over the wet season you hold
 - The mode switch is a real toggle with a keyboard path and a focus ring; the confirmation dialog traps focus and returns it to the card.
 - Reduced motion keeps gauge changes instant; no essential information is carried by water animation.
 - Long field lists are filterable by name and sortable by `blocked days`.
+- At 360 px the outlet card, the work-window chips and the preview stack in one column with no horizontal overflow, and the mode switch and `Release` keep 44 px targets.
+- Axe is clean with the outlet dialog open (no serious/critical), and the switch's accessible name matches its visible label (`Hold water` / `Open gate`) rather than a raw mode code.
 
 ## Player mental model and learnability
 
@@ -97,6 +103,8 @@ You own the gate between a wet field and the ditch. Over the wet season you hold
 - **Leaving the outlet blocked into the planting window** - prevention: a `Release before planting` suggestion and an Inbox reminder with a `Release now` button; recovery: the blocked banner keeps `Release` as the primary action.
 - **Reading `Blocked` as `Protected`** - prevention: the badge and card state both the benefit (less runoff) and the risk (too wet to work); recovery: the trafficability warning explains the limit and the next dry window.
 - **Blocking during a flood warning** - prevention: the action checks the warning and refuses; recovery: the dialog offers to retry after the warning clears.
+- **A retention estimate read as a promise** - prevention: the preview labels retention as an estimate from the current soil profile and weather, and the gauge shows measured millimetres once nights pass; recovery: if retention comes in lower, the card explains which night drained it.
+- **A missing sensor reading treated as a dry field** - prevention: an unpublished soil-moisture value reads `not measured`, never 0 mm, and the trafficability line says when it is unknown; recovery: the card offers a manual field check before the gate is blocked.
 
 ## Emotional experience and pacing
 
@@ -126,6 +134,11 @@ You own the gate between a wet field and the ditch. Over the wet season you hold
 - [ ] Rejections are specific and non-destructive; nothing changes on a failed action.
 - [ ] Every change appears in the journal and can be inspected later.
 - [ ] The AI cockpit shows the model's outlet decisions and their stated reason.
+- [ ] No raw tool name, mode code or field id appears on the outlet surface; the field is chosen by name and the mode reads `Open` or `Blocked` in words.
+- [ ] Retention, effective drainage and blocked days are unit-labelled (mm, mm/day, days) and follow the player's unit setting; retention is labelled an estimate until measured.
+- [ ] The confirm step shows the current mode, soil water and trafficability beside the expected retention and work-window loss, and a block or release ends in a receipt with the mode before -> after.
+- [ ] An unmeasured soil-moisture reading renders as `not measured`, not 0 mm, and a test names that behaviour.
+- [ ] At 360 px the outlet card and preview have no horizontal overflow and axe reports no serious/critical violations with the dialog open.
 
 ## Core dependencies (out of scope)
 

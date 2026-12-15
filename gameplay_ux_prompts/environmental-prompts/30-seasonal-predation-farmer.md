@@ -40,6 +40,9 @@ Something is out there and the calendar says it is in season. You want to feel l
 | Answer an event | Predation event card | Choice | Guard, move or accept; the choice is journaled |
 | Review the year | Season recap > Predation | - | Losses by cause against the calendar bands |
 
+- Night shelter takes herd and barn pickers with the nights and nightly cost previewed; a barn at capacity appears disabled with its free spaces stated, and fence work takes a paddock picker and a fence-type select with cost and build days.
+- The event answer is a choice list (guard, move, accept) that shows the exposure after each choice, not a bare button.
+
 ## Screens and panels
 
 - **Predation card:** season and day, a predator band gauge with named levels, herd exposure in words, and the night-shelter status.
@@ -56,6 +59,8 @@ Something is out there and the calendar says it is in season. You want to feel l
 - **After commitment**: journal lines naming the night, the cause, the herd and the settled loss or protection; cash deltas for work orders.
 - **Warnings**: a band rising, an introduction event, a herd unsheltered in a high band, and hygiene falling.
 - **Never hide**: a loss's cause, the event multiplier, or the fact that shelter has a nightly cost.
+- **Receipt:** a shelter receipt shows the nights covered, the cost and the exposure before → after; a fence receipt shows the build days and the risk that remains until it completes; every morning loss line names its cause and the event behind it.
+- **The deal before commitment:** the shelter confirm repeats the nightly cost and the number of nights before booking, and the fence preview states that the raid risk stays until the build finishes.
 
 ## Progression and unlocks
 
@@ -82,6 +87,8 @@ Something is out there and the calendar says it is in season. You want to feel l
 - Animals, cost and loss counts with tabular figures; forecasts are labeled.
 - Reduced motion: the gauge snaps to its level; moving shadows and eyes in the dark are decorative and can be off.
 - Plain words: "predator band", "exposure", "introduction" and "hygiene band" are explained once.
+- At 360 px the predation card, housing panel and shelter dialog stack in one column with no horizontal overflow; Shelter, Clean and Fence are 44 px targets.
+- Axe clean on the Animals desk with the shelter dialog open; the band gauge's accessible name includes its level word, not only the gauge shape.
 
 ## Player mental model and learnability
 
@@ -97,6 +104,8 @@ Something is out there and the calendar says it is in season. You want to feel l
 - **A loss is unattributed** - prevention: every morning loss names its cause and event; recovery: the history links to the night's record.
 - **Shelter is assumed to be permanent** - prevention: nightly duration and cost in the confirmation; recovery: the card shows the nights covered.
 - **The band is read as certain** - prevention: the band is a seasonal likelihood, labeled as such; recovery: the calendar shows the seeded pattern and the actual outcomes so far.
+- **A full barn is disabled with no reason** - prevention: it shows "full - 0 of 12 spaces" and lists who occupies it; recovery: the dialog offers to move a herd, with its exposure shown.
+- **Shelter is booked for nights no crew covers** - prevention: crew coverage per night is shown before the booking; recovery: uncovered nights offer night-pen work or a reschedule.
 
 ## Emotional experience and pacing
 
@@ -128,6 +137,11 @@ Something is out there and the calendar says it is in season. You want to feel l
 - [ ] Night shelter shows cost and duration and changes the exposure value.
 - [ ] Every morning loss names its cause and the event behind it.
 - [ ] The recap compares losses against the calendar bands.
+- [ ] Herd, barn, paddock and fence type are pickers; shelter nights and cost are bounded and shown before booking.
+- [ ] A full or unavailable barn is disabled with its reason and occupants listed.
+- [ ] Night shelter's receipt shows nights covered, cost and exposure before → after, and every morning loss names its cause.
+- [ ] The predation card at 360 px has no horizontal overflow, and shelter, clean and fence are 44 px targets.
+- [ ] Axe reports no serious or critical violations with the shelter dialog open.
 
 ## Core dependencies (out of scope)
 

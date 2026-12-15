@@ -38,11 +38,17 @@ export type GameInputKind =
   | 'boolean'
   | 'text';
 
+export type ActionRisk = 'read' | 'spend' | 'irreversible';
+
 export interface GameInput {
   readonly key: string;
   readonly label: string;
   readonly kind: GameInputKind;
   readonly hint?: string;
+  /** A concrete example value the player can copy. */
+  readonly example?: string;
+  /** What the engine does when the field is left blank. */
+  readonly blankBehavior?: string;
   readonly placeholder?: string;
   readonly unit?: string;
   readonly options?: readonly GameOption[];
@@ -87,6 +93,8 @@ export interface GameActionView extends GameActionDefinition {
   readonly acceptsDryRun?: boolean;
   /** True for tools that only read the farm, so the dialog can say so. */
   readonly readOnly?: boolean;
+  /** How much the player has at stake: a read, cash/time, or no way back. */
+  readonly risk?: ActionRisk;
 }
 
 export interface GameChoice {

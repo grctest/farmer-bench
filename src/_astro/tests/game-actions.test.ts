@@ -236,7 +236,7 @@ describe('guided farm action catalog', () => {
     expect(product?.kind).toBe('select');
     expect(product?.options?.[0]).toEqual({
       value: 'fertilizer-n',
-      label: 'Nitrogen fertilizer (fertilizer-n)',
+      label: 'Nitrogen fertilizer',
     });
     if (order === undefined) return;
     expect(defaultChoice(order).values).toEqual({

@@ -115,13 +115,10 @@ export interface EnterpriseCapabilityRow {
 }
 
 /**
- * Per-enterprise capability rows covering every real enterprise domain.
- *
- * Active domains come from the same state-derived list the observation
- * publishes; optional enterprises the capability map can describe while
- * inactive are included too, so a matrix can show an inactive row honestly.
- * A domain with no capability row of its own is present exactly when it is
- * active, because activation is itself derived from state presence.
+ * Per-enterprise capability rows covering every real enterprise domain,
+ * including optional enterprises while inactive so a matrix can show an
+ * inactive row honestly. A domain with no capability row of its own is present
+ * exactly when it is active.
  */
 export function enterpriseCapabilityReport(
   state: FarmState,

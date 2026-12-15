@@ -436,6 +436,7 @@ describe('lens library', () => {
         carefulHash: hash('a'),
         controlHash: hash('b'),
         pass: true,
+        seedProfitable: false,
         pairId: 'aaaaaaaa-bbbbbbbb',
         duplicateLensIds: ['other-lens'],
         verdicts: [
@@ -514,6 +515,7 @@ describe('lens library', () => {
     expect(text).toContain('match');
     expect(text).toContain('unsupported');
     expect(text).toContain('not replayed');
+    expect(text).toContain('seed loss');
     expect(text).toContain('Replay');
     expect(text).toContain('Not published');
     expect(text).toContain('Live replay');

@@ -41,6 +41,9 @@ You are the long-game field keeper. Weeds are a bank account: every escape makes
 | Plant a crop | Season wizard > Plant | Field, crop | Writes rotation history that later changes weed pressure |
 | Read resistance | Resistance strip | - | Mode-of-action streak, resistance factor, products at risk |
 
+- Field, product, implement and tillage system are pickers with context (field with stage, product with its modes, implement with condition), never typed ids; a product the crop stage forbids is grouped under "Not allowed now" with the nearest allowed stage.
+- Rate is a bounded number against the label range with a unit chip and the label range under the field; the planner tabs (spray, weed, hoe, till) are one segmented control, not four separate panels, and each tab keeps its own entered values when the player switches.
+
 ## Screens and panels
 
 - **Weed header:** field, crop and stage, top three species, pressure band with threshold line, seedbank sparkline with "estimated" label, resistance risk chip, next enabling action.
@@ -58,6 +61,8 @@ You are the long-game field keeper. Weeds are a bank account: every escape makes
 - **Warnings:** same mode three passes running, pressure above threshold, a failed mechanical pass likely to spread seed, tillage that conflicts with a residue policy.
 - **Honest gaps:** when the seedbank projection or a control number is not published, the drawer says "seedbank projection unavailable this tick" rather than showing a guess.
 - **Never hide:** under-dosing, tank-mix effects on resistance, or the difference between advisory and enforced label reasons.
+- **In-dialog receipt:** a pass ends on a receipt stage inside the planner - pressure before and after, the mode recorded, the cost, the seedbank estimate change and the work-order state - with a journal line and "Plan another pass" rather than a toast.
+- **Deal visible before commitment:** the planner shows the rate and cost, the label row that blocks, the expected control band, the resistance streak after the pass and the seedbank estimate, before the pass can be activated.
 
 ## Progression and unlocks
 
@@ -88,6 +93,8 @@ You are the long-game field keeper. Weeds are a bank account: every escape makes
 - The seedbank sparkline has a text summary and a table toggle.
 - Reduced motion stops the pressure meter animation; the number is final.
 - 8th-grade copy; "seedbank", "mode of action", "resistance", "rainfast" and "PHI" are explained on first use.
+- Keyboard path is complete: map -> Pest desk -> field -> planner tab -> dialog -> confirm, with tabs reachable by arrow keys, focus trapped in the dialog and returned to the field card on Escape.
+- At 360 px the weed header, scouting table and planner tabs stack in one column with no horizontal overflow; tab buttons and table rows are 44px targets; axe is clean (no serious/critical) on the planner and scouting sheet; the pressure band's accessible name matches its visible word and number, and the sparkline has a text equivalent.
 
 ## Player mental model and learnability
 
@@ -103,6 +110,9 @@ You are the long-game field keeper. Weeds are a bank account: every escape makes
 - **Resistance builds silently** - prevention: the strip is always visible and names the streak; recovery: the warning lists at-risk products and alternative modes.
 - **A failed mechanical pass spreads seed** - prevention: the planner warns when weeds are mature; recovery: the seedbank drawer shows the increase and names the pass that caused it.
 - **The seedbank number is trusted as exact** - prevention: the estimate is labelled with its uncertainty; recovery: the drawer explains the projection's drivers.
+- **A missing seedbank value reads as zero weeds** - prevention: an unavailable projection says "seedbank projection unavailable this tick", never 0; recovery: the scouting sheet shows the observed species and pressure.
+- **A blocked pass names no reason** - prevention: the pass button is disabled with the blocking label row named under it; recovery: the planner suggests the nearest allowed stage or a mechanical alternative.
+- **The streak resets invisibly after a mechanical pass** - prevention: the resistance strip records every pass with its mode or "mechanical", so the streak history stays readable; recovery: the history row explains the reset.
 
 ## Emotional experience and pacing
 
@@ -134,6 +144,10 @@ You are the long-game field keeper. Weeds are a bank account: every escape makes
 - [ ] A mechanical pass shows its cost and its seedbank consequence before activation.
 - [ ] Label rows state pass, advisory or block with a reason before any spray.
 - [ ] The seedbank estimate is labelled as an estimate, with an honest unavailable state when it cannot be projected.
+- [ ] No raw tool name, engine id or JSON appears on the weed card or planner; fields, products and implements are named as the player knows them.
+- [ ] Rate is bounded by the label range, unit-labelled and defaulted; the crop stage and threshold are written beside the pass choice.
+- [ ] The resistance streak and seedbank trend sit beside every pass choice, and the projection is visibly distinct from the observed history.
+- [ ] A pass ends in an in-dialog receipt, and a test names it: a third same-mode spray shows the streak warning before the pass can be activated.
 
 ## Core dependencies (out of scope)
 

@@ -150,14 +150,10 @@ const FIRE_CROP_LOSS_SHARE: Readonly<Record<GameEvent['severity'], number>> = {
   high: 0.3,
 };
 
-/**
- * Adjacent loss for catalog fires: the ignition machine's bound order loses a
- * bounded share of standing biological yield (which flows to the harvested
- * lot), the bound operator takes exposure fatigue (availability follows
- * through the fatigue gate), and one observation per fire points at paid
- * `repair_machine` recovery. Purpose: the work-order/scheduler ignition
- * caller. Owner: events.
- */
+/** Adjacent loss for catalog fires: a bounded share of standing biological
+ * yield is lost (flowing to the harvested lot), the operator takes exposure
+ * fatigue, and one observation per fire points at paid `repair_machine`
+ * recovery. */
 function applyFireFieldAndCrewLoss(
   state: FarmState,
   fireDamaged: ReadonlyMap<string, EventState>,
@@ -1096,11 +1092,9 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
           })),
         ],
       };
-      // Adjacent loss for each catalog fire: the bound order's standing crop
-      // takes a bounded severity haircut (which flows to the harvested lot),
-      // the bound operator takes exposure fatigue (availability follows
-      // through the fatigue gate), and the machine write-down surfaces one
-      // observation pointing at paid `repair_machine` recovery.
+      // Adjacent loss for each catalog fire: the bound order's standing crop takes a
+      // bounded severity haircut (flowing to the harvested lot), the bound operator takes
+      // exposure fatigue (availability follows the fatigue gate), and the machine write-down surfaces one observation pointing at paid `repair_machine` recovery.
       base = applyFireFieldAndCrewLoss(base, fireDamaged, clock);
       for (const event of triggered) {
         const incidentKind =

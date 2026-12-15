@@ -41,6 +41,7 @@ You are the herd's early-warning system. You read a cow's condition as a story a
 | Inspect a shortfall | Shortage card | Herd | Tier, affected head and production loss, or "not published" |
 | Review mortality | Journal | Date range | Head lost, cause, movement record and value removed |
 | Compare herds | Season summary | Herds | Survival, production, cash and NAV side by side |
+| Review a top-up | Reserves screen > Top up > Review | Feed lot or water tank, kg or litres | Reads back kilograms drawn, cash or inventory cost, cover days gained, the quality discount on the lot, frozen share, and the projected tier if nothing is done (labelled an estimate); kg is a bounded stepper with the lot's available quantity as its max, and the lot is a picker from inventory |
 
 ## Screens and panels
 
@@ -57,6 +58,8 @@ You are the herd's early-warning system. You read a cow's condition as a story a
 - **After commitment:** a plain journal line ("Topped up 340 kg; feed cover 6 -> 11 days"), an inbox result linked to the herd, and settled reserve gauges.
 - **Warnings:** freeze front arriving, water under two days, a tier change, condition falling two scores in a week, forage cover under budget.
 - **Never hide:** the reserve quality discount, the frozen share of water, or the fact that a tier or affected-head readout is unavailable. A missing engine number is shown as unavailable with a reason, never filled in by the UI.
+- **Receipt in the dialog:** after the top-up, the sheet keeps the receipt - kg or litres drawn, cash or inventory line, cover days before -> after, quality discount, and the tier at the last Night - until dismissed, with "set a forage budget" as the next step; a top-up the Night has not yet run says "takes effect tonight".
+- **The deal before the commitment:** cover days after, cost, quality discount and the projected tier if nothing is done sit together above Confirm; the projection is labelled an estimate and the settled values arrive after the Night.
 
 ## Progression and unlocks
 
@@ -86,6 +89,8 @@ You are the herd's early-warning system. You read a cow's condition as a story a
 - The condition sparkline has a text summary and a table toggle.
 - Reduced motion removes ring and sparkline animation; the numbers are final.
 - 8th-grade copy; condition score, reserve cover and AUM-style jargon explained on first use.
+- At 360 px the reserves sheet stacks kg, cover days and cost as full-width rows with no horizontal scroll, and the top-up steppers meet 44 px.
+- Axe serious/critical clean on the herd card and the top-up sheet; the reserve ring's accessible name reads "feed cover 6 days, 340 kg", matching the visible ring.
 
 ## Player mental model and learnability
 
@@ -102,6 +107,8 @@ You are the herd's early-warning system. You read a cow's condition as a story a
 - **Frozen water looks like an empty tank** - prevention: a freeze chip with usable litres; recovery: heat or break ice, or move the herd.
 - **Trust risk: a tier readout is silently missing** - prevention: when the engine does not publish worst tier or affected heads, say "Tier detail unavailable" with the reason and link to reserves; never infer a tier from colour or condition.
 - **Cull value implies a condition adjustment it does not have** - prevention: label the cull quote as not condition-adjusted; recovery: link to the quote's line items.
+- **A disabled Top up with no visible reason** - prevention: when the lot is empty, cash is short or water is frozen, the reason is written on the button with the usable litres or the shortfall; recovery: the sheet offers another lot, heat water, or a smaller kg.
+- **A missing water value read as an empty tank** - prevention: when the engine has not published usable litres, the chip says "usable litres not published" and keeps the last reading with its date; recovery: the next Night's settled gauge.
 
 ## Emotional experience and pacing
 
@@ -136,6 +143,10 @@ You are the herd's early-warning system. You read a cow's condition as a story a
 - [ ] Condition rebound after intervention is visible in history.
 - [ ] Cull value never implies a condition adjustment the engine does not apply.
 - [ ] The season summary separates technical support from economic viability.
+- [ ] The top-up form uses a feed-lot picker and a kg stepper bounded by the lot's available quantity, with cover days shown beside it.
+- [ ] The top-up receipt - kg, cost, cover before -> after - stays in the sheet until dismissed, and the Night's settled result follows it.
+- [ ] A missing tier or usable-litres value shows "unavailable", never "full" or zero.
+- [ ] At 360 px the reserves sheet has no horizontal overflow, and axe reports no serious or critical violation on the herd card or sheet.
 
 ## Core dependencies (out of scope)
 

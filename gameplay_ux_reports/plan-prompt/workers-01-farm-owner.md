@@ -4,143 +4,154 @@
 
 ## Verdict
 
-**Partially supported** - the engine tracks the owner's hours, fatigue, span and unpaid labour, but the owner is absent from every crew surface, with no day ring, span read, payroll row or certification-exemption explanation.
+Partially supported - the owner is a real worker row with a 12 h day ring, a span badge, an unpaid payroll line and an owner-hours gate on work orders, but there is no top-bar day budget, no assign-yourself flow with an hours preview, no certification-exemption explanation, no owner wellbeing read beyond fatigue, and the span refusal has neither copy nor recovery.
 
 ## What the prompt asks for
 
-- Make the owner a real worker: always on the crew, never hired or fired, never paid a wage, with hours and fatigue that run out.
-- Teach the daily budget: a 12-hour cap, fatigue rising with hours, and overtime tracked but unpaid.
-- Make supervision first-class: the owner reviews and delegates, with a span of control that limits direct reports.
-- Show the owner's certification exemption clearly without leaking it to hired staff.
-- Keep the books honest on an owner-only farm: labour is real, its cash cost is zero.
-- Provide an owner card pinned first in the crew panel, a top-bar day ring, a day planner, a delegation board, a payroll table, an availability list, owner detail tabs and an empty state.
+- The owner as a real worker: always on the crew, never hired or fired, never paid, with hours and fatigue that run out; the daily budget is taught as a 12-hour cap, fatigue rising with hours, overtime tracked but unpaid.
+- Supervision first-class (a span of control that limits direct reports), the owner's certification exemption shown clearly without leaking to hired staff, and honest books on an owner-only farm where labour is real but its cash cost is zero.
+- Guided Farm: the owner card pinned first in the crew panel, a day-budget ring in the top bar, suggestion cards, journal and inbox; Manual: `Crew` panel -> Owner detail, `More Tools` -> `Labour` for hire, delegate, verify, autonomy, coach and warn, and a payroll view; AI cockpit: a `Crew` job view listing the owner's hours, assignments, delegations and reviews.
+- Core loop: read the card, take or delegate an assignment, confirm with an hours preview, run the day, review in the evening. Actions: assign yourself, delegate work, verify task, hire worker, set autonomy policy, coach/warn, view span.
+- Forms: worker picker grouped by availability with the reason on each disabled row, wage bounded by the posted band, shift a 1-12 h stepper defaulting to 8, hours preview bounded by the cap before confirm, never a typed worker id.
+- Owner card: avatar, `Owner - unpaid`, `7 / 12 h` ring, fatigue band, current task, span `4 / 10`, direct reports; day planner with `Take`, `Delegate`, `Queue`; delegation board; payroll table with an owner row reading `0¢ - owner's own labour is unpaid`; availability list with `Reassign`; owner detail tabs.
+- Warnings: over 8 hours, at 12 hours, span nearly full, unavailable worker, overtime band; never hide unpaid overtime or an injury that changed the plan.
+- Confirm block: hours this task, hours left after, fatigue before -> after, who else could take it, `No cash moves - your hours are unpaid`; in-dialog receipt with `Do another` and `Done`; failure recovery for cap, span, injured worker, self-supervision and missing certification, with a refusal changing no hours.
+- Accessibility: keyboard path, labelled ring, text + icons, units, span as a real list, reduced motion, tooltips for span/overtime/unpriced labour, 360 px reflow, axe clean.
 
 ## Current UX support
 
+Legend: yes = the flow exists and is legible end to end; partial = a generic or incomplete affordance exists; no = nothing in the dashboard.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Owner card pinned first in the crew panel | no | no | no | `WorkforcePanel` lists only employed hired workers from `context.workers` (`src/_astro/src/components/game/workforce-panel.tsx:44-128`); the owner is a synthetic org node, not a `WorkerState` (`src/farmbench/engine/delegation.ts:33, 112-115`) |
-| Owner hours, 12-hour cap and fatigue | no | partial | no | `ownerHoursForState` reads worked hours against the catalog band (`src/farmbench/engine/scheduler/capacity.ts:567-586`; `src/farmbench/engine/labor.ts:486-491`); the observation publishes `owner` with hours, fatigue, stress and sleep debt (`src/farmbench/engine/observe.ts:3942-3952`) and `get_owner_status` returns it (`src/farmbench/tools/registry/observe.ts:1695-1710`), but no UI renders it |
-| Span of control | no | partial | no | Owner span is 10 (`delegation.ts:36`), the org chart reports direct reports (`delegation.ts:89-137`) and `get_org_chart` returns them (`src/farmbench/tools/registry/delegation.ts:118-140`); the People desk hierarchy shows a static `Owner → Manager → ...` caption but no owner row (`src/_astro/src/components/game/people-desk.tsx:308-310`) |
-| Take / delegate work | partial | partial | no | Chores are assigned through generic forms (`src/_astro/src/game/action-catalog.ts:459-465`), `delegate_work_order` exists in More tools (`registry/delegation.ts:276-330`), and the worker wizard picks any chore and worker with no owner-hours preview (`src/_astro/src/components/game/worker-task-wizard.tsx:40-69, 118-139`) |
-| Verify delegated work | no | partial | no | `verify_task` is a tool (`registry/delegation.ts:69-115`); no review queue exists in the UI beyond the generic task table (`people-desk.tsx:887-955`) |
-| Hire worker | partial | partial | no | `Hire a worker` is a Guided chore (`action-catalog.ts:425-432`); the hire form is generic and the seeded market list is not shown (`src/farmbench/tools/registry/labor.ts:363-430`) |
-| Autonomy policy, coach, warn | no | partial | no | `set_autonomy_policy`, `coach_worker`, `warn_worker` exist as tools (`src/farmbench/tools/registry/labor-performance.ts:23-115`); no UI groups them |
-| Payroll table with an owner `0¢` row | no | partial | no | `PayrollBoardCard` shows hourly rates only (`people-desk.tsx:371-434`; `src/_astro/src/game/crew-plan.ts:577-605`); owner labour is unpriced (`labor.ts:478-479, 618-624`) and no owner row exists |
-| Certification exemption explained | no | no | no | The owner operator path bypasses hired-worker certificates (`src/farmbench/engine/scheduler/index.ts:287-310`) and `verification.ts:187, 246`; the UI never explains it |
-| Owner-only farm reads as a valid mode | partial | partial | no | The crew panel says `No workers employed.` (`workforce-panel.tsx:57-59`) and the People desk shows an empty hierarchy; neither says the owner is the crew |
-| AI cockpit view of owner hours vs hired hours | no | no | partial | The AI screen is a job log (`src/_astro/src/islands/AIScreen.tsx`); no hours split is summarised |
-
-Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
+| Owner always on the crew, never hired/fired | yes | yes | partial | The owner row is prepended to the workers array (`observation.ts:4607-4646`, `5150`); hiring the reserved id is refused (`labor.ts:326-333`); the org invariants require exactly one owner (`delegation.ts:145-152`) |
+| Owner card with ring, band, span and reports | partial | partial | no | `OwnerDayCard` shows used/cap/left, sustainable hours, workload band, ring, text equivalent and owner orders (`people-desk.tsx:708-795`); the worker card shows span `n / m` (`people-desk.tsx:353-357`) and the crew panel a compact owner line (`workforce-panel.tsx:67-80`); no current task and no report names |
+| Day-budget ring in the top bar | no | no | no | The ring renders only inside the People desk (`people-desk.tsx:344, 771`); the top bar has no owner hours slice |
+| 12-hour cap and overtime band enforced | partial | partial | no | `OWNER_OPERATOR_BANDS` reads the 12 h cap from `labour.json:25` (`labor.ts:514-517`); work-order activation refuses `OWNER_HOURS_EXCEEDED` (`registry-work-order-activation.ts:301-313`); the ring shows the cap and overtime as `unpaid` (`people-desk.tsx:347-352`) |
+| Fatigue rises with hours and is readable | partial | partial | no | Owner fatigue and workload band are shown (`people-desk.tsx:339-345, 747-751`); stress, sleep debt, wellbeing band and rest-day recommendation are published but never rendered (`observation.ts:4636-4646`) |
+| Span of control with cap and report list | partial | partial | no | `4 / 10` badge (`people-desk.tsx:353-357`; `workforce-panel.tsx:77-78`); owner span is 10 (`delegation.ts:35-36`); no direct-report names (the readiness row carries only a count, `observation.ts:4633-4635`); `SPAN_EXCEEDED` has no plain-language copy (`delegation.ts:251`; `language.ts` has no entry) |
+| Certification exemption explained, not leaked | no | no | no | The owner is exempt from hired-hand certs and specialties but not fatigue or road distance (`scheduler/index.ts:289-316`); a hire cannot declare certifications (`labor.ts:505-519`); nothing in the UI says either |
+| Assign yourself / delegate with preview | partial | partial | no | The owner appears in the worker picker with availability grouping (`entity-options.ts:70-120`); the guided task wizard offers every worker including the owner (`people-desk.tsx:1523-1536`; `worker-task-wizard.tsx:47-49`), yet `assign_task` only finds hired workers (`registry/labor.ts:1166-1181`); no hours-before/after preview |
+| Day planner with `Take` / `Delegate` / `Queue` | no | no | no | No planner exists; owner work is taken through work-order operator fields and the owner-orders list (`people-desk.tsx:780-791`) |
+| Owner detail tabs (Overview, Tasks, Delegation, Certs, Hours, History) | no | no | no | Cards only, no per-worker detail page (`people-desk.tsx:1425-1939`) |
+| Payroll row `0¢ - owner's own labour is unpaid` | yes | yes | - | `people-desk.tsx:1099-1115`; the payroll board sorts the owner first and flags `owner` (`crew-plan.ts:697-737`) |
+| Overtime tracked, unpaid, visible | partial | partial | no | Badge `Overtime N h · unpaid for the owner` (`people-desk.tsx:347-352`) and `h unpaid` in payroll (`people-desk.tsx:1117-1124`); no fatigue cost or hours-after preview |
+| Availability list with `Reassign` | partial | partial | no | Coverage gaps with a suggested response (`people-desk.tsx:679-706`) and reassignment hints for open tasks (`1851-1888`); the gap row has no `Reassign` verb |
+| Warnings (over 8 h, at 12 h, span full, worker unavailable) | partial | no | no | Overtime badge only; no cap or span warning, no "worker unavailable" notice on the owner card |
+| Refusals with recovery | partial | partial | no | `OWNER_HOURS_EXCEEDED` carries `enablingTool: end_day` (`registry-work-order-activation.ts:301-313`); the owner's `OPERATOR_EXHAUSTED` carries no enabling tool (`:288-300`) and `rest_worker` only targets hired hands (`registry/labor.ts:838-857`); no owner copy in `language.ts` |
+| Empty state | yes | yes | - | `No hired workers. You are the whole crew...` (`workforce-panel.tsx:81-85`); `No workers are employed yet.` (`people-desk.tsx:1598-1601`) |
+| Off-farm work shares the owner-hour budget | partial | partial | no | Side-income card with custom work (`people-desk.tsx:797-895`) and the note that off-farm wages, custom work and chores draw from one budget (`people-desk.tsx:772-777`); the ring does not include the off-farm split |
+| AI cockpit owner view | no | no | no | The owner slice is published (`observe.ts:4672-4685`) but `get_owner_status` falls into the `other` trace domain (`decision-trace.ts:91-100`), and the panel shows counts and errors only (`decision-trace-panel.tsx:295-380`) |
+| Keyboard path, labelled ring, units | partial | partial | no | The ring has a text equivalent (`people-desk.tsx:772-777`); spans and hours use text; tables sit in `overflow-auto` wrappers (`people-desk.tsx:1067, 1603`); no axe or 360 px evidence in source |
 
 ## Gaps
 
-- **The owner is invisible.** The crew projection maps `state.labour.workers` only (`src/_elysia/app/src/sessions/observation.ts:1049-1078`), and the owner is a synthesised node (`delegation.ts:112-115`), so no crew list, card, payroll or wizard ever names the player.
-- **Hours and fatigue are stranded.** `ownerHoursUsed`, `ownerHoursBudget`, `directReports`, fatigue, stress and sleep debt are in the observation (`observe.ts:3942-3952`) but not in `TurnContext` desks (`src/_elysia/app/src/protocol.ts:945-960, 1191-1218`), and nothing reads `context.observation`.
-- **The three hour bands are not told.** The sustainable budget is 10 h (`src/farmbench/engine/wellbeing-system.ts:12`), the hard cap is 12 h with a 1.5x overtime band (`labor.ts:486-491`; `capacity.ts:567-586`), and `ownerHoursAfterBinding` projects the next order (`capacity.ts:588-600`); the player sees none of it.
-- **Span is invisible.** `OWNER_SPAN_OF_CONTROL = 10` (`delegation.ts:36`) and `SPAN_EXCEEDED` (`delegation.ts:203-205`) are enforced, but the UI never shows `4 / 10` or blocks a delegation before it fails.
-- **The payroll story is missing.** Wages appear only as `¢/hr` per worker; there is no owner row `0¢ - owner's own labour is unpaid`, and the ledger explanation of why no cash moved is absent.
-- **No review queue.** `verify_task` and `reviewBacklog` (`observe.ts:2818-2823`) exist, but the People desk has no in-review lane and no approve/reject controls beyond generic buttons (`people-desk.tsx:476-530`).
-- **The owner's health is silently out of scope.** Fatigue and stress are tracked (`wellbeing-system.ts:335-349`) but a player could reasonably expect the owner to get injured like hands; the UI should say the owner's health is handled differently.
-- **The empty farm reads as broken.** `No workers employed.` is the first line a solo owner sees.
+- **The day budget lives on one card.** The 12 h ring exists only in `OwnerDayCard` (`people-desk.tsx:708-795`), so the player cannot see hours draining while working the map, fields or market.
+- **Owner wellbeing is mostly unpublished in the UI.** `stress`, `sleepDebt`, `wellbeingBand` and `restDayRecommended` reach the owner worker row (`observation.ts:4636-4646`) but no component reads them; only fatigue and the band show.
+- **The certification exemption is invisible.** The engine exempts the owner (`scheduler/index.ts:289-316`) and forbids declaring certs at hire (`labor.ts:505-519`), yet neither the owner card nor the hire form explains it.
+- **Span has a number but no story.** The badge shows `4 / 10`, but direct report names are dropped (`observation.ts:4633-4635`), and a full span refusal reads as a raw code because `SPAN_EXCEEDED` has no copy (`delegation.ts:251`; `language.ts:377-391`).
+- **The owner is offered where they cannot act.** The guided task wizard lists the owner as a worker (`worker-task-wizard.tsx:47-49`), but `assign_task` searches only hired workers (`registry/labor.ts:1166-1181`), so the choice ends in `UNKNOWN_WORKER`.
+- **No hours preview before taking work.** `ownerHoursAfterBinding` exists (`capacity.ts:588-599`) but the work-order form shows no projected hours or fatigue.
+- **The owner's exhaustion has no recovery path.** `OPERATOR_EXHAUSTED` for the owner returns no enabling tool (`registry-work-order-activation.ts:288-300`) and `rest_worker` cannot target the owner (`registry/labor.ts:838-857`); the only recovery is ending the day.
+- **No cap warning at 8 or 12 hours.** The overtime badge appears after the fact; there is no "2 h left" or "cap reached" message on the card.
+- **The overtime band has no cost preview.** `ownerOvertimeMultiplier` is published (`capacity.ts:567-585`) but the UI shows no projected fatigue or unpaid-hours line before commitment.
+- **No planner, no detail tabs, no owner task list** beyond owner-bound work orders (`people-desk.tsx:780-791`).
+- **The AI trace cannot show owner decisions** (`decision-trace.ts:91-100`).
 
 ## Proposed UX
 
-- **Owner card pinned first in the Crew panel:** avatar, `Owner - unpaid`, a day ring `7 / 12 h` with the number centred and a tick at 10 h (`sustainable`), a fatigue band (`Rested`, `Tired`, `Overloaded`), `Span 4 / 10`, the current task and up to five direct reports as chips.
-- **Top-bar day chip:** `Owner 7/12 h`, amber after 10 h and outlined in the overtime band after 12 h, with the tooltip `Overtime is tracked but not paid`.
-- **Take / Delegate / Queue buttons** on the owner card: take a queued chore, delegate it to a worker, or queue it for tomorrow, each with a preview `+2 h · 4 h left after`.
-- **Delegation board** in the People desk: four lanes `Queued`, `Assigned`, `In review`, `Done`, with the responsible worker and the owner as reviewer; `Review` opens approve/reject with the task's consequence.
-- **Payroll table:** hired workers with rate, hours and accrued pay, plus an owner row `0¢ - owner's own labour is unpaid`; the ledger note explains that only hired wages post.
-- **Availability list:** `available`, `injured`, `ill`, `on a machine`, `off today` with `Reassign`, reusing `coverageGaps` (`crew-plan.ts:518-552`) and `absenceHints` (`crew-plan.ts:359-394`).
-- **Owner detail tabs:** Overview, Tasks, Delegation, Certifications, Hours & fatigue, History; Hours shows the ring, the 10 h/12 h bands and the fatigue trend.
-- **Certification note:** `You may operate and spray without a hired-worker certificate; hired hands may not.` with a link to the crew exam list.
-- **Empty state:** `No hired workers. You are the whole crew - hire help when your hours run out.`
-- **Primary flow:** the day starts at `0/12 h`; the player takes a chore and sees `+2 h`; the ring fills; at 10 h a suggestion says `Delegate the evening chores`; the player delegates, reviews the result, and the day closes with an honest `0¢` owner labour line.
+- **Owner strip** pinned at the top of the People desk and mirrored as a compact top-bar chip: `You · 7/12 h ▓▓▓░ · Fatigue tired · Span 4/10`. It opens the owner card. The ring is the same `DayRingGauge` already used (`people-desk.tsx:220-257`), with the 12 h cap and the 10 h sustainable tick.
+- **Owner card** (first in the crew panel):
+  - Header `Owner (you) · unpaid · always on the crew`, with no Fire or Hire verb.
+  - **Day**: ring, `7 of 12 h`, `5 h left`, `sustainable 10 h`, overtime band `1 h tracked, unpaid` in a distinct tone.
+  - **Wellbeing**: fatigue number and band, stress, sleep debt and the wellbeing band with `A rest day is recommended` when the engine says so.
+  - **Supervision**: `Span 4 of 10` with the direct report names as a real list, each linking to that worker.
+  - **Certifications**: `You may drive and spray without hired-hand certificates. Hired workers may not.` with a glossary link.
+  - **Work**: the owner-bound orders and a `Take work` button that opens the work-order form with the owner preselected.
+- **Take-work preview**: `4 h this task · 11 h of 12 after · Fatigue tired -> overloaded · No cash moves - your hours are unpaid · Dana could take it instead` with `Take it`, `Delegate`, `Queue`.
+- **Overtime band** at the cap: `You are at 12 h. Overtime is tracked but unpaid and raises fatigue.` with `Stop for today` and `Delegate the rest`.
+- **Span-full state**: `Span full (10 of 10). Queue with a foreman or release a report.` beside a disabled Delegate button, with the report list one click away.
+- **Payroll row**: `0¢ - owner's own labour is unpaid` stays, with a `Why?` note that owner hours are real labour but no wage expense.
+- **Primary flow**: the top-bar chip shows hours draining -> open the owner card -> take a work order with an hours/fatigue preview -> the ring fills -> at 8 h a fatigue note, at 12 h the overtime band with `Delegate` -> the evening review clears verified tasks and payroll shows the unpaid owner row.
 
 ## Data and server needs
 
-- Project `owner` into `TurnContext` (a typed `desks.readiness.owner` slice or a new `owner` field): hours used, budget, cap, overtime hours, fatigue, stress, sleep debt, direct reports and span cap (`observe.ts:3942-3952`; `capacity.ts:567-586`).
-- Include the owner as a pseudo-worker in the crew projection with `role: 'owner'`, `wageCentsPerHour: 0`, `hoursToday`, `fatigue` and `managerId`, so one card component renders everyone (`observation.ts:1049-1078`).
-- Project the org chart and the task queue (or their typed summaries) instead of requiring `get_org_chart` and `get_task_queue` (`registry/delegation.ts:118-200`).
-- Project `reviewBacklog` and per-task `reviewState` for the review lane (`observe.ts:2818-2823`).
-- Add a payroll summary: per-worker accrued pay and an explicit owner `0`, with `wagesPayableCents` from labour state.
-- Return typed refusal data from `assign_task` and `delegate_work_order` (`SPAN_EXCEEDED`, `MANAGER_EXHAUSTED`, `OPERATOR_EXHAUSTED`) with the enabling action (`registry/delegation.ts:300-330`; `delegation.ts:203-205`).
+- Project the owner slice into the game shell so a top-bar ring can read hours, cap and span without opening the People desk (`observe.ts:4672-4685`; `observation.ts:4607-4646`).
+- Publish direct-report names for the owner, not only a count (`observe-views.ts:4594-4784` has the org chart; `observation.ts:4633-4635` carries only the count).
+- Project `ownerHoursAfterBinding` and the fatigue-after estimate as a preview (`capacity.ts:588-599`).
+- Add `stress`, `sleepDebt`, `wellbeingBand` and `restDayRecommended` to the owner card (already in `ownerWorker`, `observation.ts:4636-4646`).
+- Add plain copy for `SPAN_EXCEEDED`, `OWNER_HOURS_EXCEEDED`, `OPERATOR_EXHAUSTED` (owner) and `WORKER_ID_RESERVED` (`language.ts`).
+- Give the owner's exhaustion a recovery tool (end day or a scheduled rest) or state `End the day` as the next action (`registry-work-order-activation.ts:288-300`).
+- Add a `workers` domain for owner and delegation tools in the AI trace (`decision-trace.ts:91-100`).
+- Split the off-farm hours from farm hours in the ring's detail, or show both in the side-income card (`people-desk.tsx:772-777, 797-895`).
 
 ## Accessibility
 
-- Keyboard path from the crew panel to Take, Delegate, Queue and Review; the ring has a numeric `aria-label` (`7 of 12 owner hours used`).
-- Hours, fatigue and span use text plus icon, never colour alone.
-- Units: `h`, `¢/h`, `¢`; the span list is a real list with counts.
-- Reduced motion: the ring updates instantly.
-- Tooltips define `span of control`, `overtime band`, `sustainable hours` and `unpriced labour`.
-- The owner's unpaid row is announced as text, not only as a muted style.
+- The ring has an accessible name matching its visible value (`7 of 12 hours, 5 left`), never a bare percentage (`people-desk.tsx:220-257`).
+- Hours, fatigue and span use text and icons, not colour; the overtime band adds a word, not just a red ring.
+- Units everywhere: `h`, `¢/h`, `¢`; tabular figures on the ring text and payroll.
+- The span list is a real `<ul>` with a count in the heading.
+- Keyboard path: top-bar chip -> owner card -> Take/Delegate -> review -> confirm, with focus return and Escape plus discard guard (`action-dialog.tsx:215-235`).
+- Reduced motion: the ring jumps to its value with no sweep.
+- At 360 px the payroll and availability tables reflow to cards (today they scroll inside `overflow-auto`, `people-desk.tsx:1067, 1603`); `Take`, `Delegate` and `Queue` keep 44 px targets.
+- Tooltips explain span of control, overtime band and unpriced labour, and each has a glossary entry (`glossary.ts:608-621`).
+- Axe serious/critical clean on the owner strip and the take-work dialog.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows work takes hours and that the crew panel assigns tasks.
-- **Likely misconception:** the owner is free, so the owner should do everything. Every owner hour costs no cash but consumes a finite day, and fatigue and span limit what one person can carry.
-- **First success:** take one chore as the owner, watch the ring fill, then delegate the next chore and see a hired worker's hours move instead.
-- **Teaching order:** the day ring, taking a task, the 10 h/12 h bands and fatigue, the first hire, then delegation and span.
-- **Safe practice:** the tutorial day has small chores and no wage cost, so taking, queueing and delegating can be tried freely.
+- **Prerequisites:** work takes hours and the crew panel is where tasks are assigned.
+- **Likely misconception:** the owner is free, so the owner should do everything. Owner hours are free in cash but capped at 12, and fatigue plus the span limit what one person can carry.
+- **First success:** take one work order as the owner, watch the ring fill, then delegate the next and see a hired worker's hours move instead.
+- **Teaching order:** the day ring and hours, taking a task, the 12 h cap and fatigue, the first hire, delegation and span.
+- **Safe practice:** the tutorial day has a few small chores and no wage cost, so taking and delegating can be tried cheaply.
 
 ## Usability risks
 
-- **Overbooking the owner past 12 hours** - prevention: the ring shows hours left and the overtime band appears at the cap; recovery: `Delegate` or `Stop for today`.
-- **Expecting a wage expense for owner labour** - prevention: the payroll row reads `0¢ - owner's own labour is unpaid`; recovery: the ledger note explains why no cash moved.
-- **Delegating past the span** - prevention: `10 / 10` sits on the owner card and the button disables with a reason; recovery: `Queue with a foreman` or `Release a report`.
-- **Assuming a queued task will run for an injured worker** - prevention: the availability list marks injured workers and the queue lane shows the flag; recovery: `Reassign`.
-- **Reading fatigue as cash** - prevention: the fatigue tooltip says it caps hours and raises mistakes, not pay (`glossary.ts:386-393`); recovery: rest or delegate.
+- **Overbooking past 12 hours** - prevention: the ring shows hours left and the overtime band warns at the cap; recovery: `Delegate` or `Stop for today`.
+- **Expecting a wage expense for owner labour** - prevention: the payroll row says `0¢ - owner's own labour is unpaid`; recovery: the `Why?` note explains that no cash moved.
+- **Delegating past the span** - prevention: `10 / 10` on the owner card; recovery: `Queue with a foreman` or `Release a report`, with copy for `SPAN_EXCEEDED`.
+- **Choosing the owner in the guided task wizard and being refused** - prevention: the owner is marked `field work only` there or is removed; recovery: the refusal names the owner's real work path.
+- **Overtime hours read as settled pay** - prevention: the preview labels overtime `estimate - unpaid for the owner` and shows fatigue after; recovery: the evening ledger posts the settled hours.
+- **A missing wellbeing value read as fine** - prevention: absent values show `Not published`; recovery: the `get_owner_status` action reads the full status.
 
 ## Emotional experience and pacing
 
-- **Before:** ownership and energy at the start of a day, with a clean `0/12 h`.
-- **During:** the day ticking away and a real choice between hands-on work and supervision.
+- **Before:** ownership and energy at the start of a day.
+- **During:** the day ticking away, with a real choice between hands-on work and supervision.
 - **After:** satisfaction when the evening review clears; honesty when overtime cost fatigue.
-- **Peak and ending:** the evening review is the ending; the first delegation that pays for itself is the peak. Remove the feeling that the owner is a free worker.
+- **Peak and ending:** the evening review is the ending. Remove the feeling that the owner is a free worker.
 
 ## Juice and feedback moments
 
-- **Task completed** (level 1): the day ring advances and a journal line posts; reduced motion: instant ring; sound: none.
-- **Overtime band entered** (level 1): the ring passes 12 h and turns to the overtime style with a plain fatigue note; reduced motion: same; sound: none.
+- **Task completed** (level 1): the day ring advances and the journal line posts; reduced motion: instant ring; sound: none.
+- **12-hour cap reached** (level 1): the ring turns to the overtime band with a plain fatigue note; reduced motion: same; sound: none.
 - **First hire** (level 2): the worker card joins the crew list and the span count updates; reduced motion: instant card; sound: none.
 
 ## Open questions
 
-- Does the 12-hour cap feel like a fair day or an arbitrary wall without visible fatigue consequences?
-- Should fatigue be a band only, or also a projected hours penalty before the next chore?
+- Does the 12-hour cap feel like a fair day or an arbitrary wall?
+- Should fatigue be a band only, or also a projected hours penalty?
 - Is the unpaid-owner payroll row clear without an accounting lesson?
 
 ## Acceptance criteria
 
 - [ ] A student can run an owner-only day without reading JSON or a tool name.
-- [ ] The owner appears on the crew and cannot be hired, fired or promoted away.
-- [ ] The 12-hour cap, 10-hour sustainable budget and fatigue are visible and enforced.
+- [ ] The owner always appears on the crew and cannot be hired, fired or promoted away.
+- [ ] The 12-hour cap and fatigue are visible and enforced.
 - [ ] Owner labour appears as unpaid in payroll and mints no wage expense.
-- [ ] The certification exemption is explained and clearly scoped to the owner.
-- [ ] Span of control is visible and blocks delegation with a reason when full.
-- [ ] An injured worker's queued task can be reassigned from the UI.
+- [ ] The certification exemption is explained and does not apply to hired workers.
+- [ ] Span of control is visible and blocks further delegation when full, with a named next action.
+- [ ] An injured worker's queued task can be reassigned.
 - [ ] Every assignment and refusal appears in the journal.
+- [ ] The owner's ring and payroll row show `unpaid`, never a missing wage read as zero cost of labour.
+- [ ] The assignment preview shows hours before -> after and fatigue before -> after, labelled as an estimate until the day settles.
+- [ ] `Delegate` and `Hire` are never disabled without a written reason and a next action.
+- [ ] The owner panel and assignment dialog are axe clean, keyboard-complete with Escape and focus return, and overflow-free at 360 px.
+- [ ] A test names the behaviour: the owner cannot be hired or fired, the span blocks the 11th report, and a refusal changes no hours.
 
 ## Core dependencies (out of scope)
 
-- Wage bands, fatigue coefficients, span limits and the hour cap are engine rules (`labor.ts:478-491`; `delegation.ts:36-39`).
-- Qualification and certification logic is engine code; the UI shows the outcome (`scheduler/index.ts:287-310`).
-- Worker injury and illness are engine-seeded, and the owner's own health is out of scope by design (`wellbeing-system.ts:335-349`).
-- Off-farm income and NAV treatment are engine scoring.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
-  - crew readiness + worker cards
-  - delegation board
-- **Still open** (this report's own Gaps):
-  - **The owner is invisible.** The crew projection maps `state.labour.workers` only (`src/_elysia/app/src/sessions/observation.ts:1049-1078`), and the owner is a synthesised node (`delegation.ts:112-115`), so no crew list, card, payroll or wizard ever names the player. - _likely addressed - verify_ (wave: "delegation board")
-  - **Hours and fatigue are stranded.** `ownerHoursUsed`, `ownerHoursBudget`, `directReports`, fatigue, stress and sleep debt are in the observation (`observe.ts:3942-3952`) but not in `TurnContext` desks (`src/_elysia/app/src/protocol.ts:945-960, 1191-1218`), and nothing reads `context.observation`. - still open
-  - **The three hour bands are not told.** The sustainable budget is 10 h (`src/farmbench/engine/wellbeing-system.ts:12`), the hard cap is 12 h with a 1.5x overtime band (`labor.ts:486-491`; `capacity.ts:567-586`), and `ownerHoursAfterBinding` projects the next order (`capacity.ts:588-600`); the player sees none of it. - still open
-  - **Span is invisible.** `OWNER_SPAN_OF_CONTROL = 10` (`delegation.ts:36`) and `SPAN_EXCEEDED` (`delegation.ts:203-205`) are enforced, but the UI never shows `4 / 10` or blocks a delegation before it fails. - _likely addressed - verify_ (wave: "delegation board")
-  - **The payroll story is missing.** Wages appear only as `¢/hr` per worker; there is no owner row `0¢ - owner's own labour is unpaid`, and the ledger explanation of why no cash moved is absent. - still open
-  - **No review queue.** `verify_task` and `reviewBacklog` (`observe.ts:2818-2823`) exist, but the People desk has no in-review lane and no approve/reject controls beyond generic buttons (`people-desk.tsx:476-530`). - still open
-  - **The owner's health is silently out of scope.** Fatigue and stress are tracked (`wellbeing-system.ts:335-349`) but a player could reasonably expect the owner to get injured like hands; the UI should say the owner's health is handled differently. - still open
-  - **The empty farm reads as broken.** `No workers employed.` is the first line a solo owner sees. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- Wage bands, fatigue coefficients, span limits and the hour cap are engine rules (`labour.json:25`; `labor.ts:504-517`; `delegation.ts:35-39`).
+- Qualification and certification logic is engine code; the UI shows the outcome (`scheduler/index.ts:289-316`).
+- Worker injury and illness are seeded by the engine; the owner's own health is out of scope by design.
+- Off-farm income and NAV treatment are engine scoring (`people-desk.tsx:797-895` reads only the published offers).

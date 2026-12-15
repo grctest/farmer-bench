@@ -96,17 +96,22 @@ export async function runServeCommand(
   }
 
   const catalog = await loadCatalogBundle();
+  const providerSecrets = [
+    ...(settings.openRouterApiKey === undefined
+      ? []
+      : [settings.openRouterApiKey]),
+    ...(settings.opencodeApiKey === undefined ? [] : [settings.opencodeApiKey]),
+  ];
   const logger = createLogger({
     level: settings.logLevel,
-    ...(settings.openRouterApiKey === undefined
-      ? {}
-      : { secrets: [settings.openRouterApiKey] }),
+    ...(providerSecrets.length === 0 ? {} : { secrets: providerSecrets }),
   });
   const jobs = new JobRunner({
     dataDir: settings.dataDir,
     maxConcurrent: 2,
     maxQueued: 8,
   });
+  jobs.restore();
   const base: SessionContext = {
     settings,
     dataDir: settings.dataDir,

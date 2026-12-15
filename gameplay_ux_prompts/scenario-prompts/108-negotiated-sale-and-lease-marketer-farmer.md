@@ -42,6 +42,8 @@ You are the dealmaker. The price is not on a board - it is in the conversation. 
 | Renew a lease | Lease card > Renew | Term | Needs a fresh session; an expired quote cannot set rent |
 | Read a signed lease | Lease card | - | Term, rent, notices, id and next payment date |
 
+- **Offer controls:** the price or rent field is a stepper bounded by the published floor and ceiling (or the last counter plus or minus one step) with its unit ($/bu, $/acre/year) and a net-after-fees readout; lot, buyer, parcel and term are pickers, never typed ids, and the term defaults to the shortest renewable option.
+
 ## Screens and panels
 
 - **Negotiation table:** two tabs, a vertical round timeline (your offer, their counter, the gap), and a range bar with your last number and theirs - the reservation is never drawn.
@@ -59,6 +61,9 @@ You are the dealmaker. The price is not on a board - it is in the conversation. 
 - **Warnings:** session expiring in one round, an offer far below the last counter, a relationship that may not recover, a lease notice due.
 - **Never hide:** that the reservation is hidden, that a counterquote is bounded rather than a promise, or the fees that will be deducted.
 - **Always separate:** the negotiated headline number from the net after fees or the rent after notices.
+
+- **Deal before commitment:** before accepting a counter the footer shows the headline number, the fees, the net you receive (or the rent you pay plus the notices you take on) and what settles - one block, not a tooltip.
+- **In-dialog receipt:** acceptance keeps the sale receipt or the lease card in the dialog - lot, quantity, grade, price, fees, net and buyer, or parcel, term, rent, notices and lease id - with "Start another table".
 
 ## Progression and unlocks
 
@@ -91,6 +96,9 @@ You are the dealmaker. The price is not on a board - it is in the conversation. 
 - Reduced motion removes the counter bubble pop; the number appears immediately.
 - 8th-grade copy; "reservation price", "counterquote" and "notice" are explained on first use.
 
+- At 360 px the round timeline, counter bubbles and footer stack in one column with no horizontal overflow; Offer, Accept and Walk are 44 px targets and never icon-only.
+- Axe reports no serious or critical violations with the Negotiation table open; the range bar is decorative with the text list as its alternative, and the tone words match the visible labels.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows a sale has a price and a buyer, and a lease has rent and a term.
@@ -105,6 +113,9 @@ You are the dealmaker. The price is not on a board - it is in the conversation. 
 - **A stale quote is accepted into a lease** - prevention: expired sessions are locked and say so; recovery: a fresh session is one click.
 - **The relationship is assumed to keep improving** - prevention: the chip says "fixed for this session" when it will not update; recovery: the next session can show a new factor.
 - **Trust risk - the counterquote is read as a promise** - prevention: label it "indicative, subject to acceptance"; recovery: only the accepted receipt settles.
+
+- **Accept is disabled with no visible reason once the session expires** - prevention: the footer is replaced by "Session expired - start a fresh table" with the expiry time; recovery: one click reopens a session with the same counterparty.
+- **An offer is submitted against a counter that has already changed** - prevention: the counter's round and timestamp sit beside the field and a stale state locks the offer; recovery: the table refreshes and keeps the draft number.
 
 ## Emotional experience and pacing
 
@@ -137,6 +148,12 @@ You are the dealmaker. The price is not on a board - it is in the conversation. 
 - [ ] An accepted sale posts one receipt, and a signed lease has notices and a unique id.
 - [ ] Walking away is available at every round and its consequence is shown.
 - [ ] Any number the engine does not publish shows "unavailable", never a guess.
+
+- [ ] No tool name, JSON or session id on the table; a lease is identified by parcel and term.
+- [ ] Every number is bounded and unit-labelled: the offer within its published bounds, $/bu and $/acre/year, with fees and net separated from the headline.
+- [ ] The deal is visible before commitment: headline, fees, net - and for a lease the notices - before Accept.
+- [ ] Acceptance ends in the sale receipt or lease card in-dialog, and the hidden reservation is never displayed.
+- [ ] 360 px has no horizontal overflow and axe is clean; a test names that an expired session cannot settle.
 
 ## Core dependencies (out of scope)
 

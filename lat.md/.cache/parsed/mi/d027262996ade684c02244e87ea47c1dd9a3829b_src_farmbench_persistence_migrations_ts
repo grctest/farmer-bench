@@ -1,2 +1,2 @@
-v6:0ec5f31c39da8edc2e3e6af2417b8f7be11197c3
-{"path":"src/farmbench/persistence/migrations.ts","symbols":[{"name":"MIGRATIONS","kind":"const","startLine":12,"endLine":205,"signature":"const MIGRATIONS = ["}],"timings":{"readMs":2.326982999999018,"hashMs":0.050998999999137595,"cacheReadMs":1.469680000001972,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.3706469999960973}}
+v6:9da75df724f6b3511fb60642b5bbc7a111edd2d4
+{"path":"src/farmbench/persistence/migrations.ts","symbols":[{"name":"MIGRATIONS","kind":"const","startLine":9,"endLine":204,"signature":"const MIGRATIONS = ["},{"name":"assertMigrationSequence","kind":"function","startLine":212,"endLine":222,"signature":"function assertMigrationSequence("}],"timings":{"readMs":2.1315380000014557,"hashMs":0.04587000000174157,"cacheReadMs":2.638965999998618,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.9451279999993858}}

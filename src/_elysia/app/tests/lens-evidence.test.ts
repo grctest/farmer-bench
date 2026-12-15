@@ -31,6 +31,7 @@ describe('lens evidence', () => {
       expect(entry.verdicts[1]?.state).toBe('unsupported');
       expect(entry.verdicts[2]?.state).toBe('not-replayed');
       expect(entry.verdicts[3]?.state).toBe('unsupported');
+      expect(entry.seedProfitable).toBe(false);
     }
   });
 
@@ -65,6 +66,7 @@ describe('lens evidence', () => {
       recomputed: 'true',
       state: 'mismatch',
     });
+    expect(evidence?.entries[0]?.seedProfitable).toBeUndefined();
   });
 
   test('equal arms are a hash mismatch', () => {

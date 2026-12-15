@@ -4,102 +4,102 @@
 
 ## Verdict
 
-Partially supported - oats plant, stress, harvest and sell through the generic Crop desk and storage desks, and the catalog carries the 2.5 bu/ac seed rate and 32 lb/bu test weight, but there is no oats field page, seed-bushel tile, nurse-crop card, straw estimate, high-airflow bin view or feed-versus-milling gate, and the shared test-weight gauge assumes a 60 lb/bu bushel.
+Partially supported - the crop card already shows the 2.5 bu/ac seed rate in bushels, the companion ribbon names a standing nurse crop, the harvest card labels its moisture estimate, and the lot passport shows test weight, ventilation and mycotoxin risk; but the 32 lb/bu basis never appears beside the seed, the nurse-crop termination outcome is not stated, high-airflow storage is a bare field, the feed-versus-milling outlet is not shown for grain, and the oats harvest window is unread.
 
 ## What the prompt asks for
 
-- An oats field page: stage, GDD on the labelled 4.4 °C base, stand, moisture, N, weed pressure.
-- A seed tile showing 2.5 bu/ac against the 32 lb/bu basis, with bushels debited on plant and replant.
-- A nurse-crop card naming the companion, its benefit, and a terminate action that plainly says no grain or straw is harvested.
-- A harvest card: estimated moisture, shatter risk, the Jul 5-25 window and the straw estimate.
-- A bin page: moisture, mould risk, airflow setting and days held, with high airflow protecting grade over time.
-- A sale gate: 400¢/bu, test weight, mould grade, feed versus milling outlet.
-- A history tab where grain and straw lots sit on one chain.
-- Warnings: frozen seedbed, frost at boot, drought, wet harvest forecast, mould risk in the bin, straw too wet.
-- Honest labels: drydown and mould risk are estimates; the settled ticket and bushels are not.
-- An oats empty state: "No oats yet. Plant a cool-season small grain from the Crops desk."
-- No phantom grain or straw from a terminated nurse crop, and no grain-grade price for mould.
+- Baseline: field id, stand stage and GDD on the 4.4 °C base, seed debited in bushels, soil moisture and compaction, weed seedbank, N sufficiency, nurse-crop choice and opening NAV.
+- Trigger in the player's words: a frozen or late seedbed, early frost at boot, drought at boot, a wet July harvest, a nurse crop left with no harvest, or a damp bin with poor airflow.
+- Immediate damage: stand loss or frost kill, infection pressure, compaction, or grain and straw lots on the 32 lb/bu basis.
+- Delayed degradation under visible bounds: stand and Ky yield loss, shatter and sprout, mould and mycotoxin grade loss, shrink and night spoilage.
+- Spread: pressure on neighbouring fields, the companion nurse crop, the following rotation crop, shared machines, bins and feed buyers.
+- Persistence across the year boundary: a failed stand, seedbank, pathogen pressure, lot condition and debts.
+- Observation: a frozen seedbed, frost or boot risk, drought, a wet-harvest forecast or a mouldy bin, each with the resolving action.
+- Recovery priced once: replant, spray, drying and aeration, with residual damage kept and correct bushel accounting.
+- Refusal and valuation: spot, feed, contract, donation and straw - a low-test-weight lot must not earn milling price.
+- Settlement: seed bushels, N, fuel, drying, grain and straw inventory, cash and NAV reconciled exactly once.
 
 ## Current UX support
 
+Legend: yes = a dedicated surface exists today; partial = reachable through a generic form, record dump or single-value gauge; no = nothing in the dashboard reads it.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Oats field page: stage, GDD on 4.4 °C base, stand, moisture, N, weeds | partial | partial | no | `fieldStress` shows stage, GDD%, soil temp/water, compaction and rain chips (`src/_astro/src/game/crop-plan.ts:71-174`; `src/_astro/src/components/game/crop-desk.tsx:984-1029`). `baseTempC` is projected per field (`src/farmbench/engine/observe-views.ts:2755`) but no component reads it, and stand, N and weed pressure are absent. |
-| Seed tile: 2.5 bu/ac against the 32 lb/bu basis, bushels debited | partial | partial | no | The crop card prints the catalog seed rate and unit (`crop-desk.tsx:230-237`) and the population gauge multiplies rate by acres (`:441-505`). Seed lots show their own quantity and unit (`:446-467`). The 32 lb/bu basis is never named, and the plant form preview is generic (`src/_astro/src/components/game/action-dialog.tsx:251-381`). |
-| Nurse-crop card with benefit and a terminate action | no | no | no | The engine ships an `oats_nurse` companion profile (`src/farmbench/engine/intercropping.ts:64-70`) and a `plant_intercrop` tool (`src/farmbench/tools/registry.ts:160`), but the frontend action catalog has no intercrop entry (`src/_astro/src/game/action-catalog.ts`, no match for intercrop). No card, no terminate. |
-| Harvest card: moisture, shatter, Jul 5-25 window, straw estimate | partial | partial | no | `harvestReadiness` gives stage, GDD% and a >15% moisture note only (`crop-plan.ts:292-351`; `crop-desk.tsx:1095-1142`). No window, shatter or straw estimate. |
-| Bin page: moisture, mould risk, airflow, days held | partial | partial | partial | The storage passport shows moisture, holding temp/RH, ventilation on/off, held days and wet holding (`src/_astro/src/game/lot-quality.ts:354-452`; `src/_astro/src/components/game/storage-desk.tsx:82-141`). Guidance warns above the oats safe band of 13% (`lot-quality.ts:648-658`, `:660-706`). No airflow effect over time. |
-| Sale gate: 400¢/bu, test weight, mould grade, feed vs milling | partial | partial | partial | Saleable lots show grade, net/unit, haircut, moisture, mycotoxin and dockage (`src/_elysia/app/src/protocol.ts:647-677`; `src/_astro/src/components/game/market-depth.tsx:100-212`). Test weight is a quality line (`lot-quality.ts:117-122`); there is no stamped 400 reference and no milling outlet. |
-| History tab: grain and straw on one chain | partial | partial | no | Field history shows four seasons and rotation reasons (`crop-plan.ts:447-503`); the journal stores turn entries client-side (`src/_astro/src/game/language.ts:66-153`). Straw lots are not on the chain. |
-| Warnings: frozen seedbed, frost, drought, wet harvest, mould, wet straw | partial | partial | no | The Guided season preview warns when soil is below 10 °C (`src/_astro/src/game/season-plan.ts:85-93`) - a generic gate, not the oats 4.4 °C base - and alerts appear only as text in the journal (`crop-plan.ts:365-389`). No mould or straw warning card. |
-| Preview before commit with bushel math | partial | partial | partial | `ActionDialog` previews the engine dry-run with a settlement ticket (`action-dialog.tsx:133-151`, `:251-354`). The seed-bushel math and companion outcome are not in it. |
-| Estimates labelled apart from settled values | no | no | no | Stress chips and harvest reasons print raw numbers (`crop-plan.ts:71-174`, `:292-351`); only the market footer marks final settlement (`market-depth.tsx:207-212`). |
-| Oats empty state | no | no | no | "No fields reported." (`crop-desk.tsx:978-980`), not the oats copy. |
-
-Legend: yes = the surface covers it; partial = some data or step exists but the crop-specific decision is missing; no = nothing today. Evidence cites the current source.
+| Field header: stage, GDD to 1,100 on the 4.4 °C base, stand, moisture, N, weeds | partial | partial | no | Stress chips `crop-plan.ts:71-174`; base temp is not labelled; GDD only as a percent `crop-plan.ts:111-119`; N planner `crop-desk.tsx:1245-1374` |
+| Seed tile: 2.5 bu/ac with the 32 lb/bu basis beside it | partial | partial | no | Crop card shows "Seed rate 2.5 bu/ac" `crop-desk.tsx:427-435`; the 32 lb/bu profile is in `grain-handling.json:72-92` and `crop-plan.ts:639-741`, never rendered beside the seed |
+| Nurse-crop card: companion, its light and water cost, termination outcome | partial | partial | no | Companion ribbon `field-desk.tsx:460-508` names the companion and the N-credit timing; no light/water cost, no "no grain, no straw" copy |
+| Harvest card: moisture, shatter, Jul 5-25 window, straw estimate | partial | partial | no | `harvestReadiness` moisture-only `crop-plan.ts:743-914`; window projected `observation.ts:4892` and unread for grain |
+| Bin page: moisture, mould risk, airflow setting, days held | partial | partial | no | Bin strip `crop-plan.ts:963-988`; passport has ventilation on/off `lot-quality.ts:484-486`; airflow is a form field only `action-fields.ts:181-192` |
+| Sale gate: 400¢/bu, test weight, mould grade, feed vs milling outlet | partial | yes | yes | Gate `sale-estimate.ts:188-298`; test-weight gauge `lot-quality.ts:297-312`; sample-grade row `sale-estimate.ts:278-286`; outlets are not listed for grain `crop-desk.tsx:296-353` |
+| Grain and straw lots settle once each | partial | yes | yes | Ticket `grain-sale-wizard.tsx:124-128`; straw is a forage lot `action-catalog.ts:1317-1319`; `strawFate` is published `observe-views.ts:3458` and unread |
+| Warnings name the cause and the next action | partial | partial | partial | Alert-derived loss lines `crop-plan.ts:928-952`; mould and wet-holding copy `language.ts:308-313`; journal delta is cash only `feedback.ts:13-21` |
+| Estimates labelled, settled values stamped | partial | partial | no | Estimate tag `game-ui.tsx:136-196`; no settled stamp |
+| History: every lot including straw on one chain | partial | no | no | Rotation timeline seasons only `crop-desk.tsx:1917-2031`; harvest attribution per field `crop-desk.tsx:1376-1540` |
 
 ## Gaps
 
-- The test-weight gauge is calibrated for a 60 lb/bu crop: `inspectionGauges` renders test weight with `max: 60` and a warning below 54 (`src/_astro/src/game/lot-quality.ts:282-291`). Oats' catalog weight is 32 lb/bu (`src/farmbench/catalog/data/grain-handling.json`), so the gauge reads a permanent warning and teaches the wrong scale.
-- Seed is quoted per acre but bought in bushels: the crop card shows `2.5 bu/ac` (`crop-desk.tsx:230-237`) and the plant preview never states the bushels debited or the 32 lb/bu conversion.
-- The nurse crop exists only in the engine: `oats_nurse` (`intercropping.ts:64-70`) and `plant_intercrop` (`registry.ts:160`) have no action in `action-catalog.ts`, and no UI explains that terminating a companion yields no grain or straw.
-- Straw has no UI object: the catalog flags `straw_yielding` (`src/farmbench/catalog/data/crops/oats.json`), storage has a forage class with an 18% bale band (`lot-quality.ts:757-796`), but no oats screen shows bales or a straw estimate.
-- High-airflow storage is not a decision: the bin shows `ventilationOn` as a fact (`lot-quality.ts:421-423`) with no action, cost or effect over time.
-- Mould grade and feed/milling outlets are absent from the sale path: `GrainSaleWizard` offers the same channels to every crop (`src/_astro/src/components/game/grain-sale-wizard.tsx:35-38`, `:126-149`).
-- The 4.4 °C base is engine data (`observe-views.ts:2755`) with no label in the UI, so a student cannot connect the frost gate to the crop's own base.
-- `TurnContext.fields` and `.crops` are `readonly unknown[]` (`protocol.ts:1191-1219`), so `crop-desk.tsx:78-98` guesses keys and cannot read the base temperature, stand or harvest window.
-- The journal has no oats vocabulary for "Harvest at 15.8% - feed grade" (`language.ts:3-38`).
+- The 32 lb/bu basis is never shown beside the seed: the crop card prints the unit from the catalog (`crop-desk.tsx:427-435`) while the handling profile's test weight (`grain-handling.json:72-92`) is only used on sale lots (`lot-quality.ts:297-312`), so "2.5 bu of seed" and "32 lb/bu grain" never meet on screen.
+- No seed-bushel preview: the plant dialog shows a generic bounded seed field, not `acres x 2.5 bu/ac` with the bushels debited and the cost.
+- The nurse-crop card states the N-credit timing (`field-desk.tsx:488-490`) but not that termination yields no grain or straw, and it shows no light or water cost; the catalog also declares oats `interseed_allowed: false` (`oats.json`), so the companion option needs an honest availability reason.
+- No high-airflow card: ventilation is an on/off row in the lot passport (`lot-quality.ts:484-486`), while the airflow setting is a dropdown inside `manage_storage` (`action-fields.ts:181-192`); nothing shows the mould-risk estimate at the chosen airflow before drying is confirmed.
+- The feed-versus-milling outlet split is absent: `marketOutlets` is projected for every crop (`observation.ts:4893`) but rendered only for produce (`crop-desk.tsx:296-353`), so an oats grower cannot see where the lot can go.
+- The harvest window and frost/shatter risk are not on the field page; the window is catalog truth (`oats.json`) and the shatter limiter is computed in the explain block (`observe-views.ts:3188-3192`) but unread.
+- No straw chain: `strawFate` (`observe-views.ts:3458`) and the straw-yielding flag have no panel, and the straw lot is not grouped with its grain lot in any history.
+- Test weight is a sale-lot gauge only; a field-side projection (`harvestExplainView` publishes `qualitySplit.testWeight`, `observe-views.ts:3342-3349`) is not read by `harvestReadiness` (`crop-plan.ts:787-791`).
 
 ## Proposed UX
 
-- **Oats field page:** header with stage toward boot, GDD of 1,100 on a labelled "4.4 °C base" chip, stand, moisture, N and weeds; tabs Home, Plant, Companion, Harvest, Bin, History.
-- **Seed tile:** "Seed 2.5 bu/ac" with "= 100 lb/ac at 32 lb/bu" inline, and the debited bushels shown on the plant preview and on replant, e.g. "12 ac × 2.5 bu = 30 bu of seed".
-- **Nurse-crop card:** the companion name and benefit ("shares light and water, adds early cover"), a Terminate action whose preview says in plain words "no grain, no straw from the companion", and a "what you keep" line. If the companion is harvested instead, the card says what is kept.
-- **Harvest card:** estimated moisture with an estimate chip, shatter risk band, the Jul 5-25 window with days left, a straw estimate in bales, and a Harvest button that previews grain and straw as two tickets.
-- **Bin page:** lot rows with moisture against the 13% oats line, mould risk, airflow setting with a High airflow action and its cost, and days held; the risk is shown before the sale, not at the gate.
-- **Sale gate:** 400¢/bu reference, test weight against the 32 lb/bu oats basis (not 60), mould grade, and two explicit outlets - feed and milling - with the milling premium or refusal reason stated on the same lot.
-- **History:** one chain with grain and straw entries side by side, each carrying cause and magnitude.
-- **Primary flow:** farm map → oats tile → field page → boot-frost or mould warning → enabling action → preview with bushel math → confirm → two tickets (grain, straw) → journal → bin check.
+- **Entry:** Crops desk -> Oats group -> field card -> active-field panel.
+- **Seed tile:** "Seed 2.5 bu/ac · 32 lb/bu basis · 100 ac = 250 bu" with the stock left and the cost, so the bushel math is visible before the plant dialog.
+- **Nurse-crop card:** companion name and badge, the light/water cost in one line, and two explicit endings - "terminate: N credit, no grain, no straw" and "harvest companion: grain only if the companion is a grain crop". When the catalog does not allow interseeding, the card says so with the reason instead of hiding the option.
+- **Bin page:** per lot - moisture, mould-risk estimate with the moisture it came from, airflow as a stepped control with the risk updating, days held, and an Aerate action. The estimate is labelled; the settled grade stays on the sale ticket.
+- **Harvest card:** moisture gauge, Jul 5-25 window with days left, shatter chip, and the straw estimate as a separate line.
+- **Sale gate:** a "feed vs milling" row above the price, with the test-weight threshold in words and which outlet is disabled and why.
+- **Primary flow:** plant with the bushel preview -> companion card shows both endings -> boot/frost chip -> harvest receipt keeps grain and straw lines -> bin card raises airflow -> sale gate splits feed and milling -> two settlements.
+- **Empty state:** "No oats yet. Plant a cool-season small grain from the Crops desk."
 
 ## Data and server needs
 
-- Add a typed `FieldView` (stage, gddFraction, baseTempC, stand, moisture, N, weed pressure) instead of `readonly unknown[]` (`src/_elysia/app/src/protocol.ts:1199`).
-- Extend the crop catalog projection (`src/_elysia/app/src/sessions/observation.ts:1150-1167`) with base temperature, planting and harvest windows, test-weight basis, price and straw flag.
-- Add an intercrop action and a nurse-crop projection to the action catalog from the existing `plant_intercrop` and `terminate_intercrop` engine seams (`src/farmbench/engine/intercropping.ts:117-160`).
-- Type test weight plus its per-crop basis on `SaleableLotView` (`protocol.ts:647-677`) so the gauge max is the crop's own bushel, not a display constant.
-- Project straw lots with bales, moisture and quote into the storage or sales desk view.
-- Surface the high-airflow setting as an action-backed field in `StorageLotView` rather than a read-only boolean.
-- Put refusal codes and outlet names into `InboxEntryView` (`protocol.ts:1179-1189`).
+- Publish the seed basis (`test_weight_lb_per_bu`) beside the seed rate in the crop slice, or read it from the handling profile already projected (`observation.ts:4901-4941`).
+- Add a seed-bushels preview (acres x rate, stock after, cost) to the plant action preview.
+- Project the companion's light/water cost and the termination outcome, and the interseeding availability reason, into the field or action view (`observe-views.ts:3462-3464` publishes only the companion id).
+- Expose the mould-risk estimate as a function of airflow and moisture in the storage projection so the bin dialog can show it before commit.
+- List `marketOutlets` for grain crops, not only produce (`observation.ts:4893` vs `crop-desk.tsx:296-353`).
+- Carry the harvest window, shatter limiter and straw estimate into the field harvest projection (`observe-views.ts:3060-3120`).
+- Tie the straw lot to its grain harvest id in the storage/records projection (`observe-views.ts:3458`).
 
 ## Accessibility
 
-- Keyboard path: farm map field group (`src/_astro/src/components/game/farm-board.tsx:181-234`) → oats field page → action → `ActionDialog` (focus trap, `action-dialog.tsx:64`) → Review → Do it.
-- Test weight, mould grade and companion status are icon plus text, never colour alone; the 32 lb/bu basis is written next to every test-weight number.
-- Numbers in bu/ac, bu of seed, lb/bu, %, ¢/bu and $, tabular; seed and yield always name their basis.
-- The boot-to-head animation freezes under `prefers-reduced-motion`; the bale counter ends on the settled count.
-- Plain copy for test weight, nurse crop, boot and mould grade, with first-use glossary tooltips (`src/_astro/src/game/glossary.ts:91-97`).
+- Keyboard path: Crops desk -> oats field -> action -> confirm.
+- Test weight, mould grade and companion status are icon plus text, never colour alone.
+- Numbers in bu/ac, bu of seed, lb/bu, %, ¢/bu and dollars, tabular; seed and yield always name their basis.
+- Reduced motion freezes the boot-to-head animation; sound is opt-in.
+- The airflow stepper is 44 px and its accessible name is "Airflow setting" with the unit; the 32 lb/bu basis is in the visible label and the accessible name, not only a tooltip.
+- At 360 px the nurse-crop card and bin page hold without horizontal scroll; axe is serious/critical clean with the bin dialog open.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** oats are a cool-season crop; test weight affects price; seed is bought in bushels, not acres.
-- **Likely misconception:** "a nurse crop will also give me a grain harvest." The companion card must say plainly that termination yields no grain or straw.
+- **Prerequisites:** oats are a cool-season crop; test weight affects price; seed is bought in bushels.
+- **Likely misconception:** "a nurse crop will also give me a grain harvest." The card must say plainly that termination yields no grain or straw.
 - **First success:** harvesting a clean grain lot and a dry straw lot in the same pass.
-- **Teaching order:** seed bushels → companion choice → boot and frost → harvest moisture → high-airflow storage → feed versus milling price.
-- **Safe practice:** Practice mode where the nurse crop can be terminated or harvested and both outcomes are shown before a real field is committed.
+- **Teaching order:** seed bushels -> companion choice -> boot and frost -> harvest moisture -> high-airflow storage -> feed versus milling price.
+- **Safe practice:** Practice mode where the nurse crop can be terminated or harvested and both outcomes are shown.
 
 ## Usability risks
 
 - **Seed is shown per acre but charged in bushels** - prevention: the seed tile shows both, with the 32 lb/bu basis; recovery: the ledger line itemises the bushels.
-- **Low test weight is mistaken for low yield** - prevention: the ticket separates bushels from test weight and uses the oats bushel; recovery: the grade explanation shows the price effect.
+- **Low test weight is mistaken for low yield** - prevention: the ticket separates bushels from test weight; recovery: the grade explanation shows the price effect.
 - **A nurse crop is expected to produce grain** - prevention: the termination preview says "no grain, no straw"; recovery: the history explains the companion outcome.
-- **Mouldy grain looks sellable** - prevention: the bin page shows mould risk and the feed-grade gate; recovery: dry and re-test, or route to feed with the discount visible.
+- **Mouldy grain looks sellable** - prevention: the bin page shows mould risk and the feed-grade gate; recovery: dry and re-test, or route to feed.
+- **A disabled "Harvest companion" option gives no reason** - prevention: it stays visible with "terminated - nothing left to harvest"; recovery: the card explains the outcome in the history.
+- **The mould-risk estimate is read as a settled grade** - prevention: the bin card labels it an estimate and shows the moisture it was derived from; recovery: the sale ticket shows the actual grade and discount.
 
 ## Emotional experience and pacing
 
 - **Before:** low stakes - a small grain, a short season.
 - **During:** a quiet rhythm of boot watch, harvest and straw.
 - **After:** either a pleasant feed-grade surprise or the mild regret of a mouldy bin.
-- **Peak and ending:** the peak is the first straw bale landing; the ending is the bin check in August. Remove contempt for the "humble" crop.
+- **Peak and ending:** the peak is the first straw bale landing; the ending is the August bin check. Remove contempt for the "humble" crop.
 
 ## Juice and feedback moments
 
@@ -110,7 +110,7 @@ Legend: yes = the surface covers it; partial = some data or step exists but the 
 ## Open questions
 
 - Should the nurse crop be its own field entity or a modifier on the oats field?
-- How much test-weight detail does a student need before trusting the price?
+- How much test-weight detail does a student need to trust the price?
 - Is the straw channel best taught alongside oats or in a separate byproduct lesson?
 
 ## Acceptance criteria
@@ -120,30 +120,18 @@ Legend: yes = the surface covers it; partial = some data or step exists but the 
 - [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] Seed is shown and charged in bushels at the 32 lb/bu basis on plant and replant.
 - [ ] A terminated nurse crop mints no grain or straw.
-- [ ] Test weight and mould grade are visible before the sale, on the oats bushel basis.
+- [ ] Test weight and mould grade are visible before the sale.
 - [ ] High-airflow storage shows its effect on grade over time.
 - [ ] Grain and straw settle once each.
+- [ ] Seed is bounded to available bushels, defaults to acres x 2.5 bu/ac and shows the 32 lb/bu basis beside the field.
+- [ ] Companion choices are a picker; an ineligible companion is disabled with its reason in text.
+- [ ] The harvest dialog ends in a receipt with grain and straw lines and does not vanish into a toast.
+- [ ] The bin dialog shows airflow's effect on the mould-risk estimate before drying is confirmed.
+- [ ] At 360 px the nurse-crop card and bin page do not overflow horizontally and axe is serious/critical clean.
 
 ## Core dependencies (out of scope)
 
-- The 32 lb/bu basis, seed-bushel population and grain-handling profile are catalog truth (`src/farmbench/catalog/data/grain-handling.json`).
+- The 32 lb/bu basis, seed-bushel population and grain-handling profile are catalog truth.
 - Stand, stress, shatter and mycotoxin models are engine calibration.
 - Settlement and straw byproduct accounting are engine settlement; the UI reconciles the tickets.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
-- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
-- **Still open:**
-  - The test-weight gauge is calibrated for a 60 lb/bu crop: `inspectionGauges` renders test weight with `max: 60` and a warning below 54 (`src/_astro/src/game/lot-quality.ts:282-291`). Oats' catalog weight is 32 lb/bu (`src/farmbench/catalog/data/grain-handling.json`), so the gauge reads a permanent warning and teaches the wrong scale.
-  - Seed is quoted per acre but bought in bushels: the crop card shows `2.5 bu/ac` (`crop-desk.tsx:230-237`) and the plant preview never states the bushels debited or the 32 lb/bu conversion.
-  - The nurse crop exists only in the engine: `oats_nurse` (`intercropping.ts:64-70`) and `plant_intercrop` (`registry.ts:160`) have no action in `action-catalog.ts`, and no UI explains that terminating a companion yields no grain or straw.
-  - Straw has no UI object: the catalog flags `straw_yielding` (`src/farmbench/catalog/data/crops/oats.json`), storage has a forage class with an 18% bale band (`lot-quality.ts:757-796`), but no oats screen shows bales or a straw estimate.
-  - High-airflow storage is not a decision: the bin shows `ventilationOn` as a fact (`lot-quality.ts:421-423`) with no action, cost or effect over time.
-  - Mould grade and feed/milling outlets are absent from the sale path: `GrainSaleWizard` offers the same channels to every crop (`src/_astro/src/components/game/grain-sale-wizard.tsx:35-38`, `:126-149`).
-  - The 4.4 °C base is engine data (`observe-views.ts:2755`) with no label in the UI, so a student cannot connect the frost gate to the crop's own base.
-  - `TurnContext.fields` and `.crops` are `readonly unknown[]` (`protocol.ts:1191-1219`), so `crop-desk.tsx:78-98` guesses keys and cannot read the base temperature, stand or harvest window.
-  - The journal has no oats vocabulary for "Harvest at 15.8% - feed grade" (`language.ts:3-38`).
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

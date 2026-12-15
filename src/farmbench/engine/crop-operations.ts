@@ -378,14 +378,9 @@ export function cropOrdinal(yearIndex: number, day: number): number {
 
 /**
  * Machine physics for a work order: effect fields first, then the bound
- * implement's stamped configure, then the power unit's configure. Purpose:
- * factory-option weight bought on an implement must price compaction even
- * when the order binds the tractor, without depending on a caller-supplied
- * weight. Owner: engine/crop-operations. Sync: `configuredAttachmentId` is an
- * equipment id stamped at activation; the machine-id fallback covers direct
- * engine callers that stamp a fleet id instead. The optional `conditionFactor`
- * is the attached implement's own work-rate band, so a worn plow incorporates
- * less residue and relieves less compaction than a fresh one.
+ * implement's stamped configure, then the power unit's. Factory-option weight on
+ * an implement prices compaction even when the order binds the tractor, and the
+ * optional `conditionFactor` is the implement's own work-rate band.
  */
 export function machinePhysicsForOrder(
   state: FarmState,
@@ -616,12 +611,11 @@ export function applyFertilizerWorkOrder(
           ],
         );
   const fields = [...state.fields];
-  // N→protein link: accumulate the barley N program across passes so a
-  // recommended split application is scored on the whole cheque, not only
-  // its last pass. Purpose: the persisted protein is the malting gate read at
-  // harvest and projected on get_field_status. Owner: crop operations.
-  // Sync: timing uplifts must match barleyProteinPctFromNitrogen's response
-  // surface so a summed program equals the equivalent single application.
+  // N→protein link: accumulate the barley N program across passes so a split
+  // application is scored on the whole cheque (persisted protein is the
+  // malting gate at harvest). Timing uplifts must match
+  // barleyProteinPctFromNitrogen so a summed program equals a single
+  // application.
   const proteinInputs =
     isNitrogen && field.cropStand?.cropId === 'barley'
       ? (() => {
@@ -743,12 +737,10 @@ export function applyLimeWorkOrder(
       `lime work order ${order.id} exceeded reserved inventory by ${remaining} t`,
     );
   }
-  // lime incorporation order. Surface-applied lime without an
-  // incorporation pass sits on top: it earns only ~30% of the pH correction
-  // now and waits pending; the tillage incorporation pass takes full credit.
-  // The consumed tonnage is `tonsPerAcre * order.acres`, so the pH response
-  // must be scaled to the treated share of the field, not applied at the full
-  // per-acre rate across every acre.
+  // Lime incorporation: surface-applied lime without an incorporation pass
+  // earns only ~30% of the pH correction now and waits pending; the tillage
+  // pass takes full credit. Consumed tonnage is `tonsPerAcre * order.acres`,
+  // so the pH response scales to the treated share, not every acre.
   const treatedShare = order.acres / field.acres;
   const pendingIncorporation = effectData.incorporationPlanned === false;
   const appliedRate = effectData.tonsPerAcre * treatedShare;
@@ -2153,13 +2145,10 @@ export function applyFieldOperationCompletion(
     };
   }
   if (order.operation === 'roll') {
-    // the roller only handles small stones; the yield leg
-    // needs a post-sowing pass inside its window on fit soil. Rolling wet
-    // ground caps/crusts the surface and costs emergence.
-    // the roll leg is single-use per stand. The pass stamps
-    // lastRollYearIndex/Day unconditionally, so a leg is earned only when no
-    // roll has been recorded since this stand was planted; repeat passes
-    // still settle residue but cannot double-dip the yield leg.
+    // Rolling: the yield leg needs a post-sowing pass inside its window on fit
+    // soil (wet ground caps/crusts and costs emergence). The roll leg is
+    // single-use per stand: the pass stamps lastRollYearIndex/Day
+    // unconditionally, so repeat passes settle residue but never double-dip.
     const stand = field.cropStand;
     const tooWet = field.soil.saturation > 0.85;
     const inWindow =

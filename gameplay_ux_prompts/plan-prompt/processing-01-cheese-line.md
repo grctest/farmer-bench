@@ -42,6 +42,8 @@ You are turning the farm's milk into wheels of cheese. It is the big bet of your
 | Sell | Lot -> Sell, or Market | Lot, kg | Cash at the market price; gate checked |
 | Hold | Lot -> Hold | - | Lot ages; spoilage risk rises |
 | Read status | Line card | - | Capacity, batches, age, next action |
+| Set batch kg | Batch dialog -> kg | Whole kg, 1 to min(120 kg/day, raw lot kg), default the largest valid batch | In kg -> out kg, shelf life and estimated gross preview live |
+- **Picker over id:** the raw-lot picker lists only valid lots with kg, grade and age beside each; buyers come from the outlet list; no lot id or batch id is ever typed.
 
 ## Screens and panels
 
@@ -62,6 +64,8 @@ You are turning the farm's milk into wheels of cheese. It is the big bet of your
 - **Spoilage:** "18 kg of cheese passed its shelf life and lost most of its value." Never silent.
 - **Sale:** price is read-only; a lien-blocked sale explains how to release the lien.
 - **NAV:** the line and its stock appear once in net worth; no double counting.
+- **Receipt:** the batch ends in-dialog - "Batch settled: 1,200 kg milk -> 132 kg cheese, shelf 60 days", with the id in Details - and the sale receipt shows $85/kg x kg, net proceeds and the lien line, with "Run another batch" and "Done".
+- **Deal line:** Review restates the shop-card arithmetic at the point of spend - "$90,000 capital, 120 kg/day, payback about N days at $85/kg (estimate)" - so the estimate is labelled where the decision is made.
 
 ## Progression and unlocks
 
@@ -96,6 +100,8 @@ You are turning the farm's milk into wheels of cheese. It is the big bet of your
 - Units: kg, $/kg, total $, days.
 - The kg slider has a numeric field and step buttons.
 - Reduced motion on the aging animation; screen-reader labels on the capacity and shelf-life gauges.
+- At 360 px the shop card, batch dialog and sale panel stack without horizontal overflow, and the kg slider keeps its numeric field on one row with 44 px steps.
+- Axe clean with the batch dialog open; the shelf-life bar's accessible name matches its text ("12 days left"); the processed lot id sits in a disclosure, not in the card's accessible name.
 
 ## Player mental model and learnability
 
@@ -111,6 +117,8 @@ You are turning the farm's milk into wheels of cheese. It is the big bet of your
 - **Letting cheese age past 60 days** - prevention: amber at 15 days, red at 5, with kg at risk; recovery: a salvage sale is offered for a stale lot.
 - **Batching more than capacity** - prevention: the kg slider is capped at 120 kg/day and the preview validates; recovery: reduce kg or split into days.
 - **Typing a price that the market ignores** - prevention: $85/kg is read-only everywhere; recovery: the sale panel shows the enforced price and net proceeds.
+- **The payback estimate read as a promise** - prevention: "payback at current prices - estimate, not a quote" with the assumptions named; recovery: the line card shows the actual margin after the first sale.
+- **A batch dialog that traps after a capacity error** - prevention: the error sits on the kg field with the cap named, Escape closes with a discard guard and focus returns to the line card; recovery: the draft kg is kept.
 
 ## Emotional experience and pacing
 
@@ -142,6 +150,11 @@ You are turning the farm's milk into wheels of cheese. It is the big bet of your
 - [ ] Raw-lot quality carries into the finished lot.
 - [ ] The line and stock contribute to NAV exactly once.
 - [ ] Every failure is specific, non-destructive and recoverable.
+- [ ] No tool name, JSON or raw lot id appears on the shop card, batch dialog or receipt; the batch id lives in Details.
+- [ ] Batch kg is a bounded whole number (1 to 120 kg/day and the lot's available kg) defaulting to a valid batch, and every figure carries kg, $/kg or days.
+- [ ] The Review step shows in kg -> out kg, shelf life and estimated gross before the batch runs, and the receipt settles the actual lot.
+- [ ] The payback figure is labelled an estimate with its assumptions; a stale lot shows salvage value, not zero.
+- [ ] At 360 px no overflow, axe clean with the dialog open; a test names the capacity cap and the receipt stage.
 
 ## Core dependencies (out of scope)
 

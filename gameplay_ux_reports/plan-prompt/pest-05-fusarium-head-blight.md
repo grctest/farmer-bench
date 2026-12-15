@@ -4,164 +4,140 @@
 
 ## Verdict
 
-**Partially supported** - the flowering stage, a barley fungicide alert, settled grade and a lot mycotoxin index all exist in the engine and in scattered readouts, but the flowering-window decision and the buyer consequence are never presented as one timed choice.
+Partially supported - the fusarium profile, $24/acre cost, 60% efficacy, 30% maximum loss and a barley fungicide-window alert exist, and the harvest path really does downgrade grain and raise a mycotoxin index, but the flowering window is not drawn for wheat, the mycotoxin consequence is invisible until the lot exists, and the player is never warned that a high-DON lot can be rejected.
 
 ## What the prompt asks for
 
-- Make the flowering window the centre of the decision: treat in time or lose up to 30% of value.
-- Show that wet, warm weather at flowering drives infection pressure.
-- Make the consequence visible in grain grade and a mycotoxin risk readout, because a buyer can reject or heavily discount the load.
-- Respect PHI and the label window; a late spray must be shown honestly as late.
-- Let resistance accumulate.
-- Keep the 400 degree-day band advisory.
-- Provide a flowering-window strip, pressure gauge with advisory ghost, mycotoxin risk card, treatment compare, grain inspector and resistance meter.
-- Provide an Inbox "Flowering in 3 days - humid forecast" alert and a plan-queue "Spray at flowering".
-- Never let a late spray look like a success.
-- Enforce the same buyer rule at every outlet and explain it in plain language.
-- Let the AI cockpit replay the flowering decision.
+- The flowering window as the centre of the decision: treat in time or lose up to 30% of value.
+- Wet, warm weather at flowering shown as the driver of infection pressure.
+- The consequence visible in both grain grade and a mycotoxin risk readout, because a buyer can reject or heavily discount the load.
+- PHI and the label window respected, with a late spray honestly shown as late.
+- Resistance accumulating, visible before the next pass.
+- The 400-degree-day band advisory.
+- A flowering-window strip ("pre-flower / flowering / past") with a safe green zone and a late red zone.
+- A mycotoxin risk card (0-100, bands Low/Watch/Elevated/High) and a grain inspector listing each buyer's acceptance rule.
+- A receipt with the window verdict and the mycotoxin implication, and a Review line with flowering days, PHI and price together.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Head blight chip on the wheat/barley field card | no | no | no | Field tiles show id, crop and acres only (`farm-board.tsx:176-238`); one summary line in `selected-entity.tsx:13-42` |
-| Scout small grains, read stage and pressure | yes | yes | no | `Scout a field` chore (`action-catalog.ts:116-124`); `scout_field` returns stage, pressure and epidemiology (`field-work.ts:960-1022`); the cockpit cannot act (`AIScreen.tsx`) |
-| Profile: $24/acre, 60%, 30%, 400 DD, 15 h wetness, flowering only | partial | no | no | Name plus a `title` tooltip (`pest-desk.tsx:531-571`); the projection sends threshold and max loss only (`protocol.ts:986-998`) |
-| Flowering-window strip with days and forecast | no | no | no | `predictedFloweringDay` exists on the stand (`observability.ts:686-698`) and a barley window alert exists (`pests.ts:1262-1270`, `observe-alerts.ts:1312-1335`), but no strip is rendered for wheat or barley |
-| Spray with cost/window/PHI/resistance preview | partial | yes | no | `Spray a field` chore (`action-catalog.ts:106-115`); generic form and dry-run (`action-dialog.tsx:84-227`, `249-382`); PHI/REI gates (`application-constraints.ts:612-646`) |
-| Late spray shown as late | no | no | no | No window-met/missed badge exists; the outcome banner shows only code and message (`outcome-banner.tsx:242-258`) |
-| Mycotoxin risk card with bands | partial | no | no | Lot-level `mycotoxinRiskIndex` renders in storage and market depth (`lot-quality.ts:149-156`, `292-300`; `storage-desk.tsx:121`; `market-depth.tsx:104`) but not as a field risk card |
-| Treatment compare (spray / rotate / wait) | partial | no | no | Triage wizard lists three reported value groups (`pest-triage-wizard.tsx:278-337`) |
-| Grain inspector: grade, test weight, moisture, buyer rules | partial | no | no | Lot quality lines and gauges exist (`lot-quality.ts:130-170`, `280-310`); no buyer-acceptance rule is shown per outlet |
-| Resistance meter and mode history | partial | no | partial | `ResistanceHistory` (`pest-desk.tsx:717-729`, `859-930`); the cockpit groups only a `pest` tool domain (`decision-trace.ts:14-17`) |
-| Flowering alert and spray reminder | partial | no | no | The barley window alert is text-only (`journal-panel.tsx:346-360`); no "flowering in 3 days" letter and no plan-queue reminder |
-| Settled grade from head blight | partial | no | no | `fusariumTimingAdjustment` grades wheat/barley at harvest (`crop-quality.ts:1968-1994`); the lot shows a grade (`harvest-attribution.ts:104-162`) but never says head blight caused it |
-| AI replay of the flowering decision | no | no | partial | `DecisionTracePanel` shows tool names and error codes only (`decision-trace-panel.tsx:163-238`) |
+| Head blight pressure on wheat/barley | partial | partial | no | `crop-plan.ts:201`; only at flowering from `observation.ts:3600-3615` |
+| Flowering window strip | no | no | no | no component; `work-window-strip.tsx` is generic and unused here |
+| Barley window alert | yes | yes | partial | `pests.ts:1340-1373`, `:1384-1445`; `observe-alerts.ts:1406` |
+| Wheat window alert | no | no | no | `CROP_SPRAY_WINDOWS` has no winter_wheat key (`pests.ts:1340`) |
+| $24/acre, 60%, 30% max loss | yes | partial | no | `pest-desk.tsx:1348`; `pest-plan.ts:1387-1408`; profile `pests.ts:399-411` |
+| Mycotoxin risk readout in-season | no | no | no | nothing in `pest-desk.tsx`; no risk card |
+| Mycotoxin on the lot | partial | partial | partial | `lot-quality.ts:149-160`, `:501`; `protocol.ts:1112` |
+| Buyer acceptance rules | no | no | no | `buyer-card.tsx` has no rule text |
+| Harvest grade from timing | yes | yes | partial | `crop-quality.ts:2010-2040` fusariumTimingAdjustment |
+| High-DON rejection explained | no | no | no | `crop-quality.ts:1910`, `:2360-2372` reject to sample; no UI copy |
+| Resistance before a spray | partial | partial | no | `pest-desk.tsx:1595-1628`; `:1749` |
+| 400-degree-day advisory | partial | partial | no | `pest-desk.tsx:1548-1555`; `:444-461` |
+| Receipt with window verdict | no | no | partial | `action-dialog.tsx:883-990` |
+| Advisory band never money | yes | partial | no | `pest-desk.tsx:457-459` |
 
-Legend: **yes** = the surface exposes the requirement with real state; **partial** = reachable but generic, incomplete or buried; **no** = absent.
+Legend: yes = the surface exists and shows the value; partial = something is shown but it is incomplete, mislabelled or not the value the decision needs; no = nothing player-facing exists. Guided Farm = `/game` desks and cards; Manual = `/play` tool browser and forms; AI cockpit = `/ai` run log plus the RunDetail decision trace (`RunDetail.tsx:580`).
 
 ## Gaps
 
-- No head-blight chip or flowering countdown on the field card; the most time-critical disease in the game looks like every other field.
-- The flowering window exists only as engine data: `predictedFloweringDay` on the stand, a barley-only `CROP_SPRAY_WINDOWS` entry (`pests.ts:1262-1270`) and a text alert (`observe-alerts.ts:1312-1335`). Wheat, the prompt's primary host, has no window rule at all.
-- No window strip, so "pre-flower / flowering / past" with a green safe zone and a red late zone is missing; a late spray cannot be shown as late.
-- No mycotoxin risk card at the field level. The lot index exists in storage and market depth (`lot-quality.ts:149-156`), but the player meets it after harvest with no pre-season warning, and no band words (Low / Watch / Elevated / High) are attached to it.
-- No buyer-acceptance rule is shown anywhere. The malting acceptance path checks `fusariumRejected` and DON risk (`crop-quality.ts:1916-1921`) and market channels read the flag (`market-channels.ts:171-197`), but the UI only shows a price.
-- `fusariumTimingAdjustment` decides US No. 1 / 2 / 3 / sample from `sprayedAtHead` and disease pressure (`crop-quality.ts:1968-1994`), yet the harvest lot never explains that cause.
-- The treatment compare never shows $24/acre, 60% efficacy, 30% max loss or PHI; the profile tooltip omits efficacy and cost.
-- The pressure gauge usually lacks a threshold because the nested `treatment` object is dropped in record projection (`records.ts:149-165`); the advisory 400-degree-day ghost is absent.
-- Resistance modes stored in nested spray effect data never reach the resistance meter, and the tank-mix increment has no warning.
-- The bloom pollinator note in the triage wizard fires on any "flowering" stage (`pest-triage-wizard.tsx:185-207`), including wind-pollinated wheat and barley, diluting the warning that matters for canola and soybean.
-- No fusarium empty state, no alert subscription and no automation entry.
-- The AI cockpit cannot replay the flowering decision; there is no timeline of stage, forecast and spray day.
+- **The window exists for barley only.** `CROP_SPRAY_WINDOWS` defines dry bean, barley and potato (`pests.ts:1340-1373`), so a wheat crop - half the prompt's audience - never gets the flowering deadline, the alert or the strip. The generic `WorkWindowStrip` (`work-window-strip.tsx:14-70`) is not wired into the Pest desk.
+- **The mycotoxin consequence is split across surfaces.** The engine folds DON risk into the lot's mycotoxin index (`crop-quality.ts:1919-1932`, `:2359`) and barley lots at DON risk >= 50 are rejected to sample (`crop-quality.ts:1910`, `:2360-2372`), but the pest drawer shows no index, no band and no rejection sentence; only the lot card later shows "Mycotoxin risk" (`lot-quality.ts:149`).
+- **No grain inspector with buyer rules.** The sale wizard lists lots with grade and quote (`grain-sale-wizard.tsx:150-200`) but names no buyer acceptance rule, and `buyer-card.tsx` carries none.
+- **The flowering window is not drawn.** The stand card shows a stage string, not a pre-flower/flowering/past strip with a forecast overlay; the spray window alert carries `windowStartDay` and `deadlineDay` in its data (`pests.ts:1438-1444`) but `AlertsTab` renders only the message and enabling tool (`journal-panel.tsx:487-545`).
+- **The alert message leaks the tool name** ("book spray_field before the window closes", `pests.ts:1431`) and AlertRow renders an "Open spray_field" button (`game-ui.tsx:101-113`).
+- **Pressure units differ across surfaces** (`0.34 / 0.16` on the chip, `34%` in the drawer).
+- **Resistance has no delta preview**; the persisted factor appears only after the fact (`pest-desk.tsx:1595-1628`).
+- **The late-spray outcome has no surface.** `fusariumTimingAdjustment` distinguishes sprayed-at-head from missed, but the receipt never says "after flowering - protection is much lower".
+- **The 400-DD advisory is prose**, with no accrued-vs-threshold bar or projected date.
 
 ## Proposed UX
 
-- **Flowering banner** on the selected wheat/barley field card: "Flowering in 3 days · humid forecast", a small stage dot row (pre-flower / flowering / past), and a head-blight chip with status word. One line, high on the card, because this is the one decision with a hard deadline.
-- **Head blight drawer** zones:
-  - **Decide:** a **flowering window strip** with days and a forecast overlay; the safe spray window green and the late zone red; a pressure gauge with threshold notch and a hatched **Advisory** 400-degree-day ghost; a wetness line for flowering days; a stage sentence ("wheat is only vulnerable at flowering").
-  - **Protect:** Spray ("$24/ac × acres", 60%, resistance +, PHI, days to flowering, "apply at head"), Rotate, Wait ("up to 30% of value at risk"). The confirm shows the window day and refuses a silent late pass, offering "spray late for much lower protection" as an explicit choice.
-  - **Consequence:** a **mycotoxin risk card** with bands (Low / Watch / Elevated / High) and "Buyers may discount or reject at High", plus a grain-inspector summary: grade, test weight, moisture, mycotoxin band and each buyer's acceptance rule in plain words.
-- **Window-met / late badge** after the spray, repeated in the journal sentence ("Applied at flowering" or "Applied after flowering - protection much lower").
-- **Grain inspector** at the lot: grade, test weight, moisture, mycotoxin band, DON risk, and a list of outlets with accept / discount / reject beside each price.
-- Add a **Spray at flowering** plan-queue entry and an Inbox letter with Spray and Inspect buttons; add an alert subscription for "5 days before flowering".
-- Primary flow: field tile -> flowering banner -> head blight chip -> drawer -> protect compare -> spray -> window badge -> harvest grade and mycotoxin -> buyer acceptance at sale.
+- **Flowering banner.** On the wheat/barley field card: "Flowering in 3 days - humid forecast" with a head glyph, opening the head-blight drawer.
+- **Flowering window strip.** Three labelled zones (pre-flower / flowering / past) on a day axis, the safe spray band in green, the late zone in red with the word "late", a forecast overlay for wetness, and a text summary for screen readers.
+- **Mycotoxin risk card.** A 0-100 index with a word band (Low / Watch / Elevated / High), the sentence "Buyers may discount or reject at High", and the note that the index is an estimate until the lot is graded.
+- **Treatment compare.** Spray `$24/ac`, `60% efficacy`, `resistance +`; Rotate; Wait `risk of 30% loss`. Each card shows flowering days, PHI and the projected mycotoxin band.
+- **Grain inspector.** Before sale: grade, test weight, moisture, mycotoxin band and each buyer's rule in plain words, with Hold and Sell side by side.
+- **Primary flow:** banner -> drawer -> Compare -> Spray -> form (product, acres bounded, machine) -> Review `Spray 30 acres - $720 - flowering in 2 days, PHI 21` -> receipt `Window met - head protected; mycotoxin risk Elevated -> Watch`, then $24 x acres and resistance.
+- **Late outcome.** "Applied after flowering - protection is much lower" with the harvest-and-sort option.
+- **Rejection path.** "Buyer rejected the lot - mycotoxin above limit" with Hold and inspect, a lower outlet, or blending only if the buyer rule allows it.
+- **Empty state.** "No small grain at flowering yet - the window opens at heading."
 
 ## Data and server needs
 
-- `FloweringWindowView` per field: predicted flowering day, days to flowering, window start/end (when a rule exists), window state, forecast band for those days, and whether the crop has a published window at all.
-- `FieldDiseaseRiskView`: degree days and share, wetness hours, pressure, economic threshold, stage susceptibility, and the advisory basis for every number.
-- `MycotoxinRiskView` per field and lot: index 0-100, band, the inputs that raised it (don risk, fusarium rejection), and the buyer consequence words.
-- `BuyerRuleView` per outlet: accepted grades, mycotoxin limit, discount schedule, and a plain-language sentence.
-- `PestEconomicsView`: $24/acre, 60% efficacy, 30% max loss, preventable cents, net benefit as an estimate.
-- `HarvestCauseView`: the `fusariumTimingAdjustment` result (grade and value factor) attached to the lot with its cause.
-- Protocol: extend `PestDeskView`/`FieldPestView` (`protocol.ts:986-998`, `1127-1135`) and the lot/inventory view; keep nested economics through preview (`preview-details.ts`).
-- Routes: `GET /api/sessions/:id/fields/:fieldId/flowering-window`, `GET /api/sessions/:id/lots/:lotId/quality`, `GET /api/sessions/:id/market/buyer-rules`.
+- Add a winter-wheat spray-window rule (or state that wheat has none) beside the barley rule (`pests.ts:1340`), and render its start/deadline days.
+- Project the flowering day, window start/deadline, PHI and pressure into `PestDeskView` or the field observation so the strip is not reconstructed client-side.
+- Publish the in-season DON/mycotoxin risk estimate and band, or mark it "only at harvest" - today it is computed at harvest (`crop-quality.ts:2359`).
+- Publish buyer acceptance rules with the market/buyer projection, and the sample-grade rejection threshold in player words.
+- Publish the fusarium timing adjustment (grade, value factor) as a labelled estimate beside the settled lot grade at harvest.
+- Publish the economic threshold and preventable-loss range (`pestTreatmentDecision`, `pests.ts:1053-1110`).
+- Publish the resistance factor and projected delta for the chosen mode.
+- Map `spray_field` to a player verb in the alert copy.
 
 ## Accessibility
 
-- Keyboard path: field tile -> banner -> chip -> drawer -> compare -> spray -> confirm; focus is trapped and returns to the chip.
-- The window strip is an ordered list with words ("pre-flower", "flowering", "past") and day counts, not a colour-only bar; the late zone is also marked with an icon and text.
-- The gauge exposes `aria-valuetext` including pressure, threshold and status; the mycotoxin index is a gauge with a text band and its meaning.
-- The grain inspector is a real table with captions and column headers; buyer rules are a definition list.
-- Reduced motion turns strip highlighting and bar growth into static states; sound is opt-in and never carries meaning.
-- Units are labelled ($/acre, total $, %, bu, days); tabular figures; no raw cents.
+- Keyboard path: banner -> window strip (zones as buttons) -> compare -> form -> Review -> receipt; focus stays in the dialog and returns to the banner.
+- The window status uses icon + word + colour, with the late zone's accessible name "past flowering - late".
+- Mycotoxin band is announced as a word plus a number out of 100, never colour alone.
+- Units: `$`, `$/acre`, acres, bu, `%`, days.
+- Reduced motion: the forecast overlay and band transitions are static.
+- 360 px: strip, mycotoxin card and compare stack; day labels stay visible; 44 px targets.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows a wheat head flowers and can read a forecast strip; they have seen a lot's grade.
-- **Likely misconception:** "there is always time to spray". The window strip turns the late zone red, and a late application is reported with much lower protection, so timing becomes the lesson.
+- **Prerequisites:** the student knows wheat heads at flowering and can read a forecast strip.
+- **Likely misconception:** there is always time to spray. The strip turns the late zone red and the late outcome is shown as much lower protection.
 - **First success:** catch the flowering banner, spray inside the window, and see the window-met result.
-- **Teaching order:** flowering timing, wetness at flowering, the pressure gauge, cost and PHI, then mycotoxin and buyer rules.
-- **Safe practice:** a late application is reported honestly, the field is not destroyed, and the grain inspector lets the player inspect before selling.
+- **Teaching order:** flowering timing -> wetness at flowering -> pressure gauge -> cost and PHI -> mycotoxin and buyer rules.
+- **Safe practice:** a late application is reported honestly, and the grain inspector lets the player inspect before selling.
 
 ## Usability risks
 
-- **Missing the flowering window** - prevention: the Inbox alert and the plan-queue spray entry; recovery: a late spray explains reduced protection and the next option is harvest and sort.
-- **Treating mycotoxin as cosmetic** - prevention: the risk card says buyers may discount or reject at High; recovery: the inspector lists each buyer's rule before the sale.
-- **Trust risk: selling a high-risk lot without knowing** - prevention: the lot card shows the mycotoxin band and buyer acceptance before the confirm; recovery: hold-and-inspect is offered beside sell, and the settlement ticket explains any dock.
-- **Assuming the advisory degree-day ghost is a loss figure** - prevention: hatched styling and the Advisory tag; recovery: only grade and dockage show money.
-- **Misreading the pollinator note on a wind-pollinated grain** - prevention: the note names the crop and only shows for crops with pollinator value; recovery: the glossary explains pollination per crop.
+- **Missing the flowering window** - prevention: the Inbox alert and plan-queue spray; recovery: a late spray explains reduced protection and the next option is harvest and sort.
+- **Treating mycotoxin as cosmetic** - prevention: the risk card says buyers may discount or reject at High; recovery: the inspector lists each buyer's rule before sale.
+- **Selling a high-risk lot without knowing** - prevention: the lot card shows the band and the sale gates on it; recovery: Hold and inspect sits beside Sell.
+- **Assuming the advisory band is a loss figure** - prevention: the degree-day ghost is tagged advisory; recovery: only grade and dockage show money.
+- **A "High" band carried by colour alone** - prevention: the word and buyer rule appear beside it; recovery: the inspector explains the dock before sale.
+- **The spray form trapping focus after a PHI block** - prevention: the error appears at the field, Escape closes with a discard guard and focus returns to the banner; recovery: the draft is kept.
 
 ## Emotional experience and pacing
 
-- **Before:** urgency - heading wheat, a humid forecast, a narrow window.
-- **During:** timing pressure - spray now or accept the risk; the drawer stays calm at level 1 while the student weighs a $24/acre pass against 30%.
+- **Before:** urgency - heading wheat, humid forecast, a narrow window.
+- **During:** timing pressure - spray now or accept the risk.
 - **After:** relief if protected; a fair, explained dock if not.
-- **Peak and ending:** the flowering spray decision is the peak; the buyer acceptance check at sale is the ending. Remove the "gambler's regret" tone: a missed window is a lesson with a next step (sort, hold, inspect).
+- **Peak and ending:** the flowering spray decision is the peak; the buyer acceptance check at sale is the ending.
 
 ## Juice and feedback moments
 
 - **Flowering banner** (level 1): the strip highlights the flowering days with text and the forecast overlay; reduced motion: static highlight; sound: none.
 - **Spray at flowering** (level 2): ledger line and journal with the window-met badge; reduced motion: instant; sound: mist, opt-in.
-- **Mycotoxin band change** (level 1): the index moves bands with a sentence, in warm not alarm colours; reduced motion: static band; sound: none.
-- **Buyer rejection** (level 2): the ticket explains the refusal and offers hold or a lower outlet; reduced motion: static; sound: none.
+- **Mycotoxin band change** (level 1): the index moves bands with a sentence, warm not alarm colours; reduced motion: static band; sound: none.
+- **Buyer rejection** (level 2): the ticket explains the refusal and offers Hold or a lower outlet; reduced motion: static; sound: none.
 
 ## Open questions
 
 - Do students understand mycotoxin as a buyer rule rather than a yield problem?
 - Is one flowering window per season enough tension, or should weather shift it?
 - Should blending be offered at all if buyer rules vary?
-- Does a wheat window rule belong beside the barley one, or is barley the only crop the engine should gate?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] A student can time a spray to flowering and understands why timing matters.
-- [ ] The preview shows $24/acre, PHI, window and resistance.
+- [ ] The preview shows $24/acre, PHI, the window and resistance.
 - [ ] A late or missed spray has an honest, visible consequence.
 - [ ] Head blight changes grain grade and mycotoxin risk, not just a note.
 - [ ] Buyer rules are consistent at every outlet and explained in plain language.
 - [ ] The advisory band is never money.
 - [ ] Resistance is visible.
-- [ ] The AI cockpit can replay the flowering decision.
+- [ ] A High-mycotoxin lot cannot be sold without the buyer rule shown; a missing test weight reads "not reported", not zero.
+- [ ] No tool name, JSON or raw index value appears on the flowering strip, mycotoxin card or receipt; the band is a word plus a number out of 100.
+- [ ] Acres is bounded and defaults to the field; `$/acre`, `$`, days and `%` each carry units.
+- [ ] Flowering days, PHI and cost are visible together on Review, and the receipt repeats the window verdict with the settled grade.
+- [ ] At 360 px no overflow, axe clean with the drawer open; a test names the late-spray message.
 
 ## Core dependencies (out of scope)
 
-- Pressure math, flowering-stage gating and the 400-degree-day band (advisory-only today).
+- Pressure math, flowering-stage gating and the 400-degree-day band (advisory today).
 - The threshold formula and resistance constants.
 - The mycotoxin risk index model and how grade/dockage settle at each sale outlet.
-- Whether wheat should join barley in `CROP_SPRAY_WINDOWS` (`pests.ts:1250-1282`).
-- Season scoring and the price simulation behind the final sale.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
-  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: field risk chips, crop-protection drawer, handling profile, planting preview, perennial hub fixes, weed screen, rotation timeline.
-- **Still open** (this report's own Gaps):
-  - No head-blight chip or flowering countdown on the field card; the most time-critical disease in the game looks like every other field. - still open
-  - The flowering window exists only as engine data: `predictedFloweringDay` on the stand, a barley-only `CROP_SPRAY_WINDOWS` entry (`pests.ts:1262-1270`) and a text alert (`observe-alerts.ts:1312-1335`). Wheat, the prompt's primary host, has no window rule at all. - still open
-  - No window strip, so "pre-flower / flowering / past" with a green safe zone and a red late zone is missing; a late spray cannot be shown as late. - still open
-  - No mycotoxin risk card at the field level. The lot index exists in storage and market depth (`lot-quality.ts:149-156`), but the player meets it after harvest with no pre-season warning, and no band words (Low / Watch / Elevated / High) are attached to it. - still open
-  - No buyer-acceptance rule is shown anywhere. The malting acceptance path checks `fusariumRejected` and DON risk (`crop-quality.ts:1916-1921`) and market channels read the flag (`market-channels.ts:171-197`), but the UI only shows a price. - still open
-  - `fusariumTimingAdjustment` decides US No. 1 / 2 / 3 / sample from `sprayedAtHead` and disease pressure (`crop-quality.ts:1968-1994`), yet the harvest lot never explains that cause. - still open
-  - The treatment compare never shows $24/acre, 60% efficacy, 30% max loss or PHI; the profile tooltip omits efficacy and cost. - still open
-  - The pressure gauge usually lacks a threshold because the nested `treatment` object is dropped in record projection (`records.ts:149-165`); the advisory 400-degree-day ghost is absent. - still open
-  - Resistance modes stored in nested spray effect data never reach the resistance meter, and the tank-mix increment has no warning. - still open
-  - The bloom pollinator note in the triage wizard fires on any "flowering" stage (`pest-triage-wizard.tsx:185-207`), including wind-pollinated wheat and barley, diluting the warning that matters for canola and soybean. - still open
-  - No fusarium empty state, no alert subscription and no automation entry. - still open
-  - The AI cockpit cannot replay the flowering decision; there is no timeline of stage, forecast and spray day. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- A winter-wheat spray-window rule and buyer acceptance rules.

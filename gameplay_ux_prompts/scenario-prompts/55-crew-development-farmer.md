@@ -47,6 +47,11 @@ You build people, not just a payroll. A hand arrives raw; you give them a specia
 | Coach or warn | Worker record > Actions | Worker, note | Moves morale and conduct, never the quality score directly |
 | Set autonomy | Worker record > Autonomy | Policy | Decides what the worker can do without review |
 
+- **Spend authority:** a bounded dollar slider (0 to the owner's approval cap) with a default of the current limit and a worked example sentence, never a raw number field.
+- **Train and certify:** worker and course are pickers with fee, skill gain and the certificates they can grant on the row; exam odds are labelled published or unknown.
+- **Assign a specialty:** a closed picker grouped by skill floor, with below-floor options disabled and the gap written out ("needs 3, has 2").
+- **Delegate:** the task is picked from the queue and the worker from qualified hands; the limit check and qualification check are shown side by side before it queues.
+
 ## Screens and panels
 
 - **Worker record:** a header with name, role and skill, then tabs for Specialty, Certifications, Authority, Duties and Performance. Each tab shows the current state and the one enabling action.
@@ -63,6 +68,8 @@ You build people, not just a payroll. A hand arrives raw; you give them a specia
 - **After commitment:** the updated record, the journal line, the payroll accrual, and any withheld pay.
 - **Warnings:** unqualified worker, over the spend limit, overdue duty, low reliability, expiring certificate.
 - **Never hide:** a failed exam, a withheld payment, or a score that is provisional rather than settled.
+- **In-dialog receipt:** each training, certification, limit change and review ends on a receipt - the skill or score delta, the fee or withheld pay, the work unlocked and the next exam date - with a "Do another".
+- **Deal visible before commitment:** the training card shows fee, expected gain and exam odds; the delegation dialog names the task cost and the limit side by side before it queues.
 
 ## Progression and unlocks
 
@@ -93,6 +100,8 @@ You build people, not just a payroll. A hand arrives raw; you give them a specia
 - Tables are keyboard-navigable and sortable; the worker tabs support arrow keys.
 - Reduced motion removes score count-ups; the final values are shown.
 - Plain 8th-grade copy; "specialty", "autonomy" and "withholding" are explained on first use.
+- At 360 px the worker record tabs, training cards and roster board stack without horizontal overflow; the slider and tab rows keep 44 px targets, and axe reports no serious/critical violations with the training dialog open.
+- Each score's accessible name carries its value, sample size and trend word, never a sparkline alone.
 
 ## Player mental model and learnability
 
@@ -109,6 +118,9 @@ You build people, not just a payroll. A hand arrives raw; you give them a specia
 - **A low score is read as final** - prevention: the sample size and "provisional" label; recovery: more reviews and the trend.
 - **A failed exam is hidden** - prevention: a result card with the retry date; recovery: the training tab.
 - **A duty looks done because the roster says so** - prevention: last-completed and next-due are both shown; recovery: run the round.
+- **A specialty option is disabled with no reason** - prevention: below-floor options stay listed with the gap and a training link; recovery: the cheapest course that closes it.
+- **A low score is read as settled** - prevention: "provisional, 2 reviews" sits beside the value; recovery: more reviews and the trend.
+- **The spend limit is read as a budget rather than an authority** - prevention: dollars plus what it buys ("authorizes work up to $1,200") and the approval path above it; recovery: the delegation preview names both amounts.
 
 ## Emotional experience and pacing
 
@@ -140,6 +152,11 @@ You build people, not just a payroll. A hand arrives raw; you give them a specia
 - [ ] A standing duty shows its round, last completion and next due.
 - [ ] Quality, reliability and review discipline are shown separately with sample sizes.
 - [ ] Withheld pay from a failed review appears on the payroll line.
+- [ ] Workers, courses, specialties and duties are pickers; no raw id or tool name appears on the People desk.
+- [ ] Spend authority is a bounded dollar control with a worked example and a default from the current limit; delegation checks it and offers approval.
+- [ ] A below-floor specialty is disabled with the gap and a training link in words.
+- [ ] Scores show value, sample size and "provisional" when thin, and a failed review's withheld pay appears on the payroll line.
+- [ ] At 360 px there is no horizontal overflow, axe is clean for serious/critical, and a test names the spend-limit approval path.
 
 ## Core dependencies (out of scope)
 

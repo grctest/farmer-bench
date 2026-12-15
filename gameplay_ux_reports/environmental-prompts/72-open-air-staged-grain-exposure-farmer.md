@@ -1,85 +1,85 @@
-# Open-air staged grain exposure - gameplay UX analysis
+# Open-air staged-grain exposure - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/environmental-prompts/72-open-air-staged-grain-exposure-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Night pass already prices open-air exposure with uncovered and vermin multipliers plus wet-bin spoilage for unstored lots, and the storage desk shows wet hours for binned lots; but there is no staging board, no per-lot exposure or cover state, no wet-bin clock on intake, and staged lots disappear into a product-level inventory aggregate until they are binned.
+Partially supported. The engine already prices open-air exposure with the uncovered (x1.5) and vermin (x1.4) multipliers and wet-bin spoilage at Night, and the dashboard has haul, store, dry and settle flows with capacity and dockage; but staged grain has no board, no cover state, no staged-at clock, and its Night loss posts silently.
 
 ## What the prompt asks for
 
-- Every staged lot on one board with bushels, moisture, hours in the open, cover state and exposure risk.
-- The night priced: uncovered grain and vermin pressure post a real, itemised bushel loss, not a toothless warning.
-- Wet grain as a clock: a damp lot entering storage accrues spoilage per hour, and the card shows the clock and the drying that stops it.
-- Harvest as a queue decision: haul to the bin, dry first, or leave staged - each with a comparable cost.
-- The hand-off taught: grain is safe when it is dry, covered and binned, not when it is harvested.
-- Honest cover: where cover is not tracked, say so and offer hauling as the protective action instead of a faux badge.
-- Warnings for rain while staged, a lot staged past a day, vermin near the yard and a damp lot approaching the bin.
-- Accessibility: keyboard path, cover and vermin as icon plus word, labelled moisture bands, consistent bu/%/h/$ units, tabular figures, reduced motion, plain-language help.
+- A staging board listing every lot on the yard with bushels, moisture, hours in the open, cover state, vermin flag and tonight's exposure estimate.
+- A Night post that itemises bushels lost per lot with the multipliers that applied and the grade change - a real loss, not a warning.
+- A wet-bin clock on intake and in the bin, with the spoilage rate per hour and the drying action that clears it.
+- A queue decision: haul first, dry first, or leave staged, each with a comparable cost.
+- Haul, dry, move, sell and Night-alert actions with lot and bin pickers, unit-chipped inputs and clamp reasons.
+- Honest cover handling: where cover is not tracked, say so and never show a faux "covered" badge.
+- An in-dialog receipt for haul or drying, and a preview of bin fill, haul hours and the wet clock above Confirm.
+- A season summary of shrink against haul cost.
+- Accessibility: stacked cards at 360 px, icon plus word for cover and vermin, tabular units, reduced motion, axe clean.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Staging board: lot, crop, bu, moisture, hours, cover, vermin, projected loss | no | no | no | The storage slice lists only lots with a `storageStructureId` (`observe-views-slices.ts:159-160`); inventory is aggregated by product and unit with no lot detail (`observation.ts:1082-1117`); no cover state exists in storage state |
-| Night exposure loss itemised per lot | partial | partial | partial | Staged lots take `openAirExposureLossBu` with 1.5 uncovered and 1.4 vermin multipliers (`market-system.ts:653-682`, `drying.ts:506-515,554-589`); only a generic wet-holding notice is posted (`market-system.ts:858-880`) |
-| Wet-bin clock on intake and in the bin | partial | partial | partial | The storage desk lot table shows wet hours (`storage-desk.tsx:402-440`); `store_grain` posts no clock preview (`storage.ts:2402-2561`); the wet-limit notice is generic (`market-system.ts:531-548`) |
-| Harvest queue decision: haul, dry or stage with cost | no | partial | partial | Hauling and settlement wizard (`haul-settle-wizard.tsx:79-130`, `haul-plan.ts:25-73`); store and dry actions (`action-catalog.ts:492-508,582-588`); no comparison against leaving a lot staged |
-| Cover state shown honestly | no | no | no | Cover is not persisted anywhere in storage state; the engine applies the uncovered multiplier unconditionally (`market-system.ts:666-677`) |
-| Night alert with grade change | partial | partial | partial | Grade aging settles at `market-system.ts:714-728`; no per-lot staged alert names the lot, bushels or new grade |
-| Warnings: rain forecast, staged past a day, vermin, damp lot | no | no | no | Seven-day forecast exists in `TurnContext.weather.days` (`observation.ts:1118-1135`), but no staging surface reads it; no vermin state exists for lots |
-| Sale receipt with grade and moisture dockage | partial | partial | partial | Haul estimate ticket (`haul-plan.ts:31-73`); settlement preview explains moisture discount (`settlement-preview.ts:321-329`) |
-| Accessibility and plain-language help | partial | partial | no | Glossary explains shrink and holding window (`glossary.ts:113-119,394-406`); no staging terms, cover icons or board keyboard path |
+| Staging board with lots, hours, cover, vermin | no | no | partial | Staged grain has no structure, and the storage slice drops any lot without one (`observe-views-slices.ts:163-170`); the agent can still read all lots through `get_inventory`. |
+| Night loss itemised per staged lot | partial | partial | partial | `grainNightShrinkLoss` prices staged lots (`drying.ts:666-676`, `market-system.ts:656-683`) but no notice names them; only `WET_HOLDING_LIMIT` (`market-system.ts:544-552`), `SILO_HEATING` (`705-712`) and a bare-number `WET_HOLDING_SPOILAGE` (`868-880`) exist. |
+| Wet-bin clock on intake and bin | partial | partial | partial | Wet hours and limit appear in the storage hints and risk table (`storage-desk.tsx:241-317,810-875`), but no intake card shows the clock, rate or drying path. |
+| Haul to a bin with capacity and hours | partial | partial | yes | The Haul & settle wizard quotes a sale (`haul-settle-wizard.tsx:1-120`; `haul-plan.ts:50-95`); `store_grain` is lot plus structure only (`action-fields.ts:373`; `action-catalog.ts:744-749`). |
+| Dry a lot with capacity, fuel and moisture out | partial | partial | yes | `dry-grain` exposes only target moisture (`action-catalog.ts:830-836`; `action-fields.ts:726-732`); the engine has the dryer preview (`drying.ts:470-500`). |
+| Move a lot between locations | no | partial | yes | `manage_storage` action `move` exists in the form's action list (`action-fields.ts:180-193`) with lot and structure fields (`715-733`). |
+| Sell a downgraded lot with grade, dockage, price | partial | partial | yes | The haul wizard shows a ticket estimate (`haul-plan.ts:55-95`) and the lot passport flags grade risk (`lot-quality.ts:766-770`); the elevator dockage preview exists in the observation (`observe-views-slices.ts:318-370`). |
+| Cover or tarp action | no | no | no | No cover state is persisted for staged lots; the multipliers are engine constants (`drying.ts:514-518`). |
+| Season summary: shrink versus haul cost | no | no | no | The recap has no storage section (`season-recap.ts:347-450`). |
+| No raw ids or tool names | partial | partial | no | Lot ids head the tables (`storage-desk.tsx:845-850`), the structure detail prints `Enabling tool` (`storage-desk.tsx:445`), and the journal prints `enablingTool` verbatim (`journal-panel.tsx:690-720`). |
 
-Legend: yes = dedicated player-facing surface; partial = reachable through a generic form, list, record or alert; no = absent.
+Legend: yes = a dedicated, labelled surface exists for this mode; partial = the value exists but is raw, buried or unlabelled; no = absent from the mode.
 
 ## Gaps
 
-- Staged lots have no row anywhere. The storage desk filters them out (`observe-views-slices.ts:159-160`) and the inventory view sums them by product, so a lot sitting on the yard has no identity, no hours and no moisture in the UI.
-- No cover or vermin state is persisted, so the board cannot show an honest cover icon; the Night applies both multipliers regardless (`market-system.ts:666-677`). The prompt's honest fallback - say cover is not tracked and offer hauling - does not exist.
-- The projected exposure loss is never shown before the Night settles; the player sees only the aftermath in a generic notice.
-- The wet-bin clock is visible only after a lot is already in a bin, and the intake preview does not state that the clock will start on arrival or at what rate.
-- The Night's staged-lot loss does not produce a per-lot alert with bushels by reason and the grade change; the only notice is the aggregate wet-holding line.
-- There is no rain-while-staged warning tying the forecast to a lot on the yard.
-- The haul/dry/stage comparison is absent: the haul wizard is a delivery-and-settlement flow, not a staging triage.
-- Grade regrading after the Night is not announced on the lot, so a downgraded staged lot is discovered at sale.
-- No empty state explains what staging is or where grain appears.
+- The staging board has no data source: staged lots are filtered out of the storage slice (`observe-views-slices.ts:163-170`), so the Harvest desk cannot list what is on the yard.
+- No staged-at timestamp or cover/vermin state is persisted on the lot, so "hours in the open" and the cover column cannot be shown honestly; the multipliers are constants applied inside the Night pass (`drying.ts:514-518,666-676`).
+- The Night shrink for staged grain is silent: it changes quantity and posts a storage debit, but no per-lot notice names the bushels, the multipliers or the grade change; the one wet-holding notice is a bare number (`market-system.ts:868-880`).
+- The storage desk shows structures and binned lots only; a damp staged lot neither appears nor warns before it is binned.
+- Haul is a sale wizard, not a staging haul: there is no lot/bin picker with free bushels, no haul-hours estimate and no wet-clock preview (`haul-settle-wizard.tsx:40-120`).
+- Drying exposes one target-moisture field, so capacity, fuel, hours and moisture out are invisible before the batch (`action-fields.ts:726-732`).
+- Cover is a genuine engine gap; the UI must say `cover not tracked` rather than infer "covered" from the absence of a flag.
+- No season reconciliation of Night shrink against haul and drying cost.
 
 ## Proposed UX
 
-- **Staging board (Harvest desk or the top of the Crop desk):** one row per unstored lot - `Lot L-14 · corn · 900 bu · 16.2% · 14 h staged · cover: not tracked · tonight ~3.2 bu (estimate)`. Moisture uses a labelled band, and the exposure estimate names its multipliers in words: `uncovered x1.5, vermin x1.4`.
-- **Honest cover line:** when cover is untracked, the row says `Cover not tracked in this build - hauling is the protective action` and never shows a green tarp icon.
-- **Row expander (one at a time):** bin capacity and haul hours, the wet-bin clock that will start on arrival, the drying option with fuel and hours, and the sell option. The three verbs sit side by side with their costs so the queue decision is a comparison, not a guess.
-- **Haul preview:** `Hauling 900 bu takes 1.6 h and fills Bin 2 to 87%. The damp lot will begin its wet-bin clock on arrival: 16.2% at 0.1%/h.`
-- **Bin intake card:** free bushels, the wet clock for each damp lot, the spoilage rate per hour, and the drying batch that clears it.
-- **Night alert card:** one line per affected lot - `Lot L-14: 120 bu staged uncovered lost 2.4 bu to vermin and 1.1 bu to rain exposure. Grade No. 2 -> No. 3.` - with a link back to the lot.
-- **Rain marker:** the seven-day forecast over the board; a lot staged under a rain day gets an amber row edge and the word `rain in 2 days`.
-- **Empty state:** `Nothing is staged. Grain appears here when a haul is waiting or a bin is full.`
-- **Progressive disclosure:** the board shows the queue table; the row holds the verbs; the Night history and multipliers live in a drawer. Never more than one expanded row.
-- **Primary flow:** combine a field -> see two lots on the board, one damp, rain coming -> compare haul, dry and stage -> confirm a haul with the wet-clock consequence -> read the Night post -> plan the next field with the bin space left.
+- **Staging board** on the Harvest desk, one row per yard lot: `Lot A · Corn · 900 bu · 15.8% · 2 days in the open · cover not tracked · vermin seen` with `Tonight (est.): -3.5 bu · uncovered x1.5 · vermin x1.4` and a rain marker on the row when rain is forecast; the estimate is an outline number, the settled post replaces it at Night.
+- **Night alert** in the inbox, one line per lot: `Lot A: 900 bu staged uncovered lost 3.5 bu to exposure. Grade No. 2 -> No. 3.` linking back to the lot.
+- **Bin intake card** on the Storage desk: `Bin 2 · 1,200 bu free`, `Wet-bin clock 18 h · spoilage 0.1%/h`, `Dry this lot: 6 h, 42 gal fuel -> 14.2%`, and the dryer queue.
+- **Haul dialog**: lot picker (crop, bu, moisture, hours staged), bin picker that keeps full bins listed and disabled with `240 bu free - this lot needs 900`, a bushels stepper clamped by both with the clamp reason at the input, and a preview block `900 bu · 1.6 h haul · Bin 2 to 87% · wet-bin clock starts on arrival` above Confirm.
+- **Receipt in the dialog**: lot, bin, bushels moved, bin fill after, haul hours, wet clock started or cleared, then `Haul another lot`.
+- **Dry batch block**: batch size bounded by dryer capacity, fuel, hours, moisture in -> out, where the lot goes after.
+- **Sale preview** for a staged or downgraded lot: grade, moisture dockage, price per bu and net, with the hold option beside it.
+- **Season summary**: `Night shrink 120 bu ($1,440)` beside `Hauling + drying $980` with the sentence `Hauling one day earlier would have saved about 60 bu`.
+- **Empty state**: `Nothing is staged. Grain appears here when a haul is waiting or a bin is full.`
 
 ## Data and server needs
 
-- Add a `stagedLots` array to `StorageDeskView` (`protocol.ts:867-873`) or a new typed slice: `lotId`, `productId`, `quantity`, `unit`, `moisturePct`, `hoursStaged`, `coverTracked: false`, `projectedLossBu`, `multipliers {uncovered, vermin}`, `wetHoldingHours`, `wetHoldingLimitHours`, `grade`, `projectedGrade`, `storageStructureId: null`.
-- Stop dropping unstored lots from the storage projection (`observe-views-slices.ts:159`); keep the stored-lot rows as they are.
-- Publish per-lot Night results: today only aggregate notices exist (`market-system.ts:858-880`). Add a notice or a `yesterday` entry per lot with bushels by reason and the grade change from `market-system.ts:714-728`.
-- Return the wet-bin clock and spoilage rate in the `store_grain` preview and in the bin card; `grainStorageRiskReadout` already computes the rate and next-day spoilage (`drying.ts:1727-1847`).
-- Keep the exposure multipliers engine-owned (`drying.ts:512-515`); the UI shows them as words and never recomputes the loss.
-- Tie the rain marker to `TurnContext.weather.days` (`observation.ts:1118-1135`); no new server field is needed for the forecast.
-- Cover state and a covering tool do not exist; do not add a protocol field until the engine persists them.
+- Staged lots in the storage slice, with a staged-at day and a persisted cover state (`observe-views-slices.ts:163-170`; `storage-state.ts:40-120` has no staged timestamp).
+- A cover/tarp tool and the cover multiplier read from lot state instead of a constant (`drying.ts:509-518`).
+- A per-lot Night notice for open-air and wet-bin loss with bushels, multipliers and grade change (`market-system.ts:656-683,868-880`).
+- Bin free capacity and the wet-bin spoilage rate in the client form context (`tools/registry/storage.ts:1698-1740`).
+- Dryer capacity, fuel rate and the moisture in/out preview in the dry form (`drying.ts:470-500`).
+- Season counters for shrink bushels and haul/drying cost.
 
 ## Accessibility
 
+- Keyboard: staging row -> Haul -> lot -> bin -> bushels stepper -> Review -> Confirm; Escape closes and focus returns to the same row; the table is arrow-key navigable.
 - Cover and vermin are icon plus word, never colour alone; moisture bands are labelled.
-- Units are consistent and tabular: `bu`, `%`, `h`, `$`; the board does not reorder animatedly.
-- Keyboard path: staging board -> lot row -> Haul/Dry/Sell -> confirm, with focus restored.
-- Reduced motion: Night loss numbers snap to their values and rows do not slide (`global.css:216-219`).
-- One-time plain-language explanations for `staged`, `wet-bin spoilage` and `shrink`.
+- Units: bu, %, hours, $; tabular figures throughout the board.
+- 360 px: the table collapses to stacked lot cards (crop and bushels; moisture, hours, cover, vermin; tonight's estimate) with no horizontal overflow; row actions are 44 px.
+- Reduced motion: Night loss numbers snap; the board never reorders animatedly.
+- Plain language once for "wet-bin spoilage", "shrink" and "staged".
 
 ## Player mental model and learnability
 
-- **Prerequisites:** harvested grain can spoil, bins are limited, and rain wets what is outdoors.
-- **Likely misconception:** "grain is safe once it is out of the field." The correction: staged grain is exposed and damp grain spoils in the bin - the board shows hours and clocks.
+- **Prerequisites:** harvested grain can spoil, and bins are limited.
+- **Likely misconception:** "Grain is safe once it is out of the field." Staged grain is exposed to rain and vermin and damp grain spoils in the bin; the board shows the hours and the clocks.
 - **First success:** hauling a staged lot before the rain and seeing zero loss on the Night post.
 - **Teaching order:** stage -> hours -> exposure -> Night loss -> wet clock -> drying -> bin space.
 - **Safe practice:** practice mode with a small lot and a light rain night; the loss is bounded and the sale shows the grade.
@@ -87,21 +87,22 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 ## Usability risks
 
 - **The staged lot is forgotten behind a busy field** - prevention: a persistent board with hours and a rain marker; recovery: the Night alert names the lot and the loss.
-- **The multiplier icons are mistaken for a forecast** - prevention: label the exposure an estimate and name the multipliers in words; recovery: the Night alert shows the settled loss.
-- **Trust mismatch: the alert says covered but the loss still applies** - prevention: cover state comes only from persisted lot state; where it is not tracked, say so and never show a faux badge; recovery: the season summary reconciles posted losses.
-- **A damp lot is binned and forgotten** - prevention: the wet clock appears on intake and on the bin card with the drying option; recovery: the Night spoilage itemisation.
+- **The multiplier icons are read as a forecast** - prevention: label the row an estimate and name the multipliers in words; recovery: the Night alert posts the settled loss.
+- **Trust risk: "no cover flag" is read as covered** - prevention: say `cover not tracked` and never render a cover badge; recovery: hauling is offered as the protective action.
+- **A full bin is disabled with no reason** - prevention: keep it listed with free bushels and the shortfall; recovery: the journal records the refusal.
+- **A damp lot is binned and forgotten** - prevention: the wet clock sits on the intake card and the bin card with the drying option; recovery: the Night itemisation.
 
 ## Emotional experience and pacing
 
-- **Before:** harvest momentum with a nagging worry about the pile on the yard.
-- **During:** brisk, practical triage - which lot first, which bin, dry or haul.
-- **After:** the calm of a covered harvest, or an honest itemised sting when the weather won.
+- **Before:** harvest momentum and a nagging worry about the pile on the yard.
+- **During:** brisk triage - which lot first, which bin, dry or haul.
+- **After:** the calm of a covered harvest, or an honest, itemised sting when the weather won.
 - **Peak and ending:** the peak is beating the rain with a clean haul; the ending is the sale receipt that closes the season's shrink. Remove panic sirens and hidden decay.
 
 ## Juice and feedback moments
 
-- **Haul completes before the rain** (level 2): the staging row empties into the bin card and the rain marker rolls across the board; reduced motion: rows snap; sound: a short truck rumble, opt-in.
-- **Night loss posts** (level 2): the bushel count on the lot row drops to the settled value with the reason tag appearing; reduced motion: final number; sound: one muted low tone, opt-in.
+- **Haul completes before the rain** (level 2): the staging row empties into the bin card and the rain marker rolls past; reduced motion: rows snap; sound: a short truck rumble, opt-in.
+- **Night loss posts** (level 2): the lot's bushel count drops to the settled value with a reason tag; reduced motion: final number; sound: one muted low tone, opt-in.
 - **Lot leaves the yard** (level 1): the row fades with its final grade stamp; reduced motion: instant removal; sound: none.
 
 ## Open questions
@@ -114,34 +115,22 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every irreversible or expensive action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and can be inspected.
+- [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] The staging board shows cover state, moisture and hours for every staged lot before the Night pass.
-- [ ] Exposure is labelled an estimate that names its multipliers, and the Night post itemises settled bushels and the grade change.
+- [ ] Exposure is labelled an estimate that names its multipliers, and the Night post itemises the settled bushels and grade change.
 - [ ] A damp lot's wet-bin clock is visible on intake and in the bin, with the drying action that clears it.
 - [ ] The Night shrink is posted once per lot and the lot is regraded, not merely described.
-- [ ] Where cover state is not tracked by the engine, the board says so and offers hauling instead of a faux cover badge.
+- [ ] Where cover is not tracked, the board says so and offers hauling instead of a faux cover badge.
 - [ ] A sale of a downgraded lot shows grade, dockage and price in one receipt.
+- [ ] No raw tool name, JSON or lot id appears as the player's handle; lots and bins are pickers.
+- [ ] Bushels are bounded by the lot and the bin with the clamp reason at the input, and every number is unit-labelled.
+- [ ] The haul preview shows bin fill after, haul hours and the wet clock before Confirm, and the receipt repeats them.
+- [ ] At 360 px the board has no horizontal overflow, row actions are 44 px, and axe is clean with the haul dialog open.
+- [ ] A test names the behaviour: an uncovered staged lot posts an itemised Night loss once, the lot is regraded, and a damp lot starts its wet-bin clock on intake.
 
 ## Core dependencies (out of scope)
 
-- The uncovered and vermin multipliers, the wet-bin spoilage rate per hour and the Night shrink formula are engine calibration (`drying.ts`, `storage-logistics.ts`); the UI displays them.
+- The uncovered and vermin multipliers, the wet-bin spoilage rate per hour and the Night shrink formula are engine calibration (`drying.ts:509-604`); the UI displays them.
 - Staged-lot cover state and a covering tool do not exist yet; the UX can show them only after the engine persists them.
-- Night settlement and lot regrading are engine authority.
+- A staged-at timestamp and Night settlement regrading are engine authority.
 - Where the multipliers are not applied at runtime, the UI must show an honest estimate that says which factors the engine actually priced.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
-- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - Staged lots have no row anywhere. The storage desk filters them out (`observe-views-slices.ts:159-160`) and the inventory view sums them by product, so a lot sitting on the yard has no identity, no hours and no moisture in the UI.
-  - No cover or vermin state is persisted, so the board cannot show an honest cover icon; the Night applies both multipliers regardless (`market-system.ts:666-677`). The prompt's honest fallback - say cover is not tracked and offer hauling - does not exist.
-  - The projected exposure loss is never shown before the Night settles; the player sees only the aftermath in a generic notice.
-  - The wet-bin clock is visible only after a lot is already in a bin, and the intake preview does not state that the clock will start on arrival or at what rate.
-  - The Night's staged-lot loss does not produce a per-lot alert with bushels by reason and the grade change; the only notice is the aggregate wet-holding line.
-  - There is no rain-while-staged warning tying the forecast to a lot on the yard.
-  - The haul/dry/stage comparison is absent: the haul wizard is a delivery-and-settlement flow, not a staging triage.
-  - Grade regrading after the Night is not announced on the lot, so a downgraded staged lot is discovered at sale.
-  - No empty state explains what staging is or where grain appears.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

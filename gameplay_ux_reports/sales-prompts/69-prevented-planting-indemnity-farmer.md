@@ -4,156 +4,151 @@
 
 ## Verdict
 
-**Partially supported** - the engine already owns the whole story (`claim_prevented_planting`, APH basis, the prevented-planting factor, dedupe and Night settlement) and a Guided claim wizard exists, but the player never sees the guarantee formula, APH history, premium split, planting-window strip or a claim card, and the wizard's cause list has no prevented-planting cause at all.
+**Partially supported** - the engine already computes the APH-based guarantee from the farm's harvest history, prices the prevented-planting factor per crop, enforces the final-planting day, the Dec 10 cutoff, the filed acreage report and per-policy/per-year dedupe, and settles the indemnity once at Night, while the dashboard offers the claim as one generic form and shows an APH number in two places; but there is no planting-window strip, no APH history, no premium split, no indemnity preview, the event id is a free-text field nothing can fill, and the paid indemnity is invisible until a notice appears.
 
 ## What the prompt asks for
 
-- A Crop Insurance card and a spring Planting Window panel, plus a Prevented Planting claim card when weather blocks planting.
-- A coverage summary: guarantee per acre as a big number with the breakdown "APH 168 bu/ac x 75% coverage x $4.80 projected price".
-- An APH history chart: ten years of yields, the years in the average highlighted, short-history backfill explained.
-- A premium split: stacked bar of farmer-paid premium versus subsidy, in dollars.
-- A planting-window strip with final plant date, notice deadline and acreage-report deadline.
-- A claim card: status, filed day, acres, cause, document checklist, estimated indemnity.
-- Feedback: journal lines for filing and posting, deadline warnings, a duplicate-event refusal, and one indemnity reconciled to the guarantee.
-- An empty state that explains what insurance protects before the player enrolls.
+- The guarantee made understandable: APH history, coverage level, projected price and coverage per acre, shown together.
+- The premium split transparent: what the farmer pays and what the subsidy covers.
+- The prevented-planting notice window and the acreage report on the calendar, before they pass.
+- Dedupe taught: one indemnity per policy, event and year, even across a multi-day event.
+- Settlement visible: the indemnity posts once at Night and reconciles to the guarantee.
+- Guided Farm: a Crop Insurance card, a spring Planting Window panel and a Prevented Planting claim card.
+- Manual: Money & Risk > Insurance > Crop policy, and Records for filed acreage reports.
+- AI cockpit: a job view with the history basis, premium split, notice date and settlement.
+- A coverage summary such as "APH 168 bu/ac x 75% coverage x $4.80 projected price".
+- A ten-year APH chart that highlights the years used, with short-history backfill explained.
+- A stacked premium-split bar with dollars, a planting-window strip and a claim card with status, filed day, acres, cause, checklist and estimated indemnity.
+- A field-and-acres picker capped at the field's plantable acres, a cause select defaulting to the reported cause, and a coverage-level select defaulting to the middle level.
+- Warnings for a closing deadline, a missing acreage report and an existing claim; a receipt comparing the single indemnity with the premium paid.
+- A review that shows the guarantee formula with current inputs and an indemnity tagged `(estimate)` until Night.
+- Accessibility: APH chart with a table alternative, units and tabular figures, dates plus countdowns, persistent labels, keyboard path, 360 px fallback and an axe-clean coverage and claim card.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Crop Insurance card and Planting Window panel | no | no | no | No insurance desk exists; money maps to `FinanceDesk` only (`office-dialog.tsx:199-208`) |
-| Coverage summary with the guarantee formula | no | partial | no | Policy drawer shows Coverage / Premium / Deductible / APH (`finance-desk.tsx:389-460`); no APH x coverage x price line |
-| APH history chart and backfill note | no | no | no | Only one APH number (`integrity-desk.tsx:424-484`, `integrity-plan.ts:232-256`) |
-| Premium split, farmer versus subsidy | no | no | no | `subsidyPct` and producer premium exist in the engine (`insurance-engine.ts:209,506`) but are not projected |
-| Planting-window strip with both deadlines | partial | partial | no | Deadlines appear as a flat Obligations list (`finance-desk.tsx:1020-1045`) and alerts (`observe-alerts.ts:659-673`) |
-| Report prevented planting with a cause | partial | partial | no | `pp-claim` catalog entry (`action-catalog.ts:916-920`); wizard causes omit prevented planting (`insurance-plan.ts:47-56`) |
-| File the acreage report / document checklist | partial | partial | no | `file_acreage_report` tool (`finance.ts:1810`); no checklist in the claim flow |
-| Indemnity preview with its basis | partial | no | no | Plan lines summarize policy fields (`insurance-plan.ts:171-221`); note says "The engine prices any indemnity" (`insurance-claim-wizard.tsx:98`) |
-| Claim status, dedupe and single posting | partial | partial | partial | Records and journal envelope only; dedupe surfaces as a refusal after submit (`insurance.ts:843-889`) |
-| Insurance job view for the cockpit | no | no | no | `AIScreen.tsx` is a log/timeline stream with no domain view |
+| Crop Insurance card / entry point | partial | partial | no | The enroll action is in the catalog (`action-catalog.ts:1357-1363`) and policies appear as records in the Finance desk table (`finance-desk.tsx:2020-2070`); no insurance card exists. |
+| Coverage summary with formula | partial | partial | no | The policy carries `aph`, `coverageLevel` and `projectedPriceCents` (`insurance-engine.ts:197-210`), the drawer prints APH (`finance-desk.tsx:2105-2125`) and the Integrity desk prints APH and indemnity (`integrity-desk.tsx:1534-1610`); the formula lives only in `insurance-engine.ts:364-370`. |
+| APH history chart | no | no | no | `aphHistoryYears` is persisted on the policy (`insurance-engine.ts:255`), but policy records are truncated to fourteen scalar fields (`records.ts:217-233`) and no chart component exists. |
+| Premium split shown | no | partial | no | The policy stores `premiumCents` and `subsidyPct` (`insurance-engine.ts:205-210, 330-350`); the policy table shows premium only (`finance-desk.tsx:2020-2070`) and no bar splits farmer from subsidy. |
+| Planting-window strip | no | no | no | Final planting day is per crop (`calibrated-finance.ts:134-211`) and enforced in `insurance.ts:735-760`; no window surface exists. |
+| Notice and acreage-report deadlines | partial | partial | no | Named deadlines are published (`observe-alerts.ts:688-720`) and appear in Obligations (`finance-desk.tsx:1683-1770`) and the finance calendar (`:1779-1794`); the acreage report action exists (`action-catalog.ts:1529-1535`); no window or final-plant context is shown. |
+| File a PP notice | partial | partial | no | `pp-claim` exists (`action-catalog.ts:1350-1356`) with `policyId`, `eventId` and `acres` (`action-fields.ts:941-945`); `eventId` has no options because events are not in `TurnContext` (`protocol.ts:4177-4240`) and are skipped by the record walker (`records.ts:18-31`). |
+| Indemnity preview | no | no | no | The claim returns `indemnityCents` only on submit (`insurance.ts:828-840`); the scheduled payment is not projected (`insurance-engine.ts:680-710`; `scheduled` is skipped at `records.ts:24`). |
+| Claim status card | no | no | no | No component reads a claim's status, filed day or document checklist. |
+| Duplicate notice refused | partial | partial | no | The engine refuses with `ALREADY_FILED` (`insurance.ts:855-866`); the UI explains it only after submit (`language.ts:99-100`). |
+| A typed yield cannot raise the guarantee | yes | yes | no | The handler ignores caller `aph` and `guaranteeCentsPerAcre`/`factor` (`insurance.ts:937-940, 318-333`); no surface says so before the attempt. |
+| Indemnity posts once at Night | partial | partial | no | Settlement is engine-side (`insurance-engine.ts:680-830`); the player sees only the resulting notice. |
+| In-dialog receipt comparing indemnity and premium | partial | partial | no | The generic receipt prints up to four `*Cents` keys (`action-dialog.tsx:883-981`); no premium comparison line. |
+| AI cockpit insurance job view | no | no | partial | The decision trace groups the claim call with its rejection (`decision-trace-panel.tsx:120-278`); no basis, deadline or settlement summary. |
 
-Legend: yes = the flow exists end to end; partial = the data or a control exists but the flow is generic or incomplete; no = nothing surfaces it.
+Legend: yes = the surface exists and is named for this feature; partial = reachable only through a generic tool form, a flat fact or a raw slice; no = nothing in the dashboard.
 
 ## Gaps
 
-- Guided Farm has no insurance surface at all: the money desk is a portfolio ledger, not a policy card (`finance-desk.tsx:203-512`).
-- `claimCauses` lists hail, frost, drought, flood, disease, fire, wind and other, so a prevented-planting claim is filed as a generic loss (`insurance-plan.ts:47-56`).
-- The final plant date is calibrated (`calibrated-finance.ts:145,158,171`) and the notice is a compliance item (`compliance-system.ts:74-80`), but no UI reads either.
-- APH history is available to the engine (`aphYieldFromHistory`, `insurance-engine.ts:436`; `aphHistoryYears`, `insurance-engine.ts:246`) yet the player sees a single number in a table.
-- The premium split is unprojected: `subsidyPct` (`insurance-engine.ts:209`) never reaches a component, so the policy drawer shows gross premium only.
-- The acreage report is a separate tool with no link from the claim wizard; the wizard collects only policy, cause, acres and a free-text note (`insurance-claim-wizard.tsx:28-35,148-195`).
-- Dedupe and cumulative-acre rules are enforced in the handler (`insurance.ts:843-889`) but the UI cannot show an existing claim before the attempt.
-- The indemnity line is a best-effort field match with " · estimate" appended (`insurance-plan.ts:138-152,208-221`), not a reconciliation of guarantee, acres, factor and reduction.
-- The empty state stops at "No insurance policy is on file" (`insurance-claim-wizard.tsx:118-121`) with no next action, and the wizard is only reachable from the finance desk's "Guided claim" toggle (`finance-desk.tsx:503-511`).
-- Insurance is absent from `DRY_RUN_DOMAINS` (`registry.ts:218-230`), so the Review step can never be an engine preview; it is a client-side estimate.
-- No insurance hint, suggestion or tutorial objective exists (`hints.ts`, `suggestions.ts:260-270`, `tutorial.ts:72-105`), so nothing teaches when to buy or claim.
+- The guarantee is never shown as a formula: a student sees `APH` as one row in two desks (`finance-desk.tsx:2105-2125`; `integrity-desk.tsx:1534-1610`) but never `APH x coverage x price = $/acre`.
+- APH history is invisible; the years used and the short-history fallback to the catalog APH (`insurance.ts:325-333`) are not explained anywhere, so the number looks arbitrary.
+- The premium split is engine-only: `subsidyPct` sits on the policy record but past the fourteen-field projection cut (`insurance-engine.ts:207`; `records.ts:217-233`), and the table shows a single premium.
+- The planting window is absent: no final planting date, no "too wet / too cold / past final date" cause display, and no link between the window and the claim.
+- `eventId` is unanswerable from the UI. Active events are not in the context, and the only related ids a player can see are incident ids in the Disaster desk (`disaster-desk.tsx:179-211`) and the event ids inside notices.
+- `acres` defaults to nothing and caps at nothing in the form (`action-fields.ts:944`), while the engine caps at the filed acreage report and the insured acres (`insurance.ts:780-800`) - the player learns the cap only from `INVALID_ACRES`.
+- The acreage report the claim requires has no status line: the player cannot see whether it is filed, for which crop, or how many acres it covers (`file_acreage_report` is a separate raw form, `action-fields.ts:1038-1041`).
+- The indemnity is fixed at filing (`insurance.ts:828-840`) but no preview or pending-payment row exists; the scheduled item settles at Night and disappears (`insurance-engine.ts:680-710`).
+- The Dec 10 cutoff is an engine-only deadline in the PP path (`insurance-engine.ts:214-224`): it appears in Obligations as a generic date but is not tied to the claim being filed, and the final-planting gate is not shown at all.
+- The claim's dedupe keys are invisible: a second notice is refused with `ALREADY_FILED` and a `claimKey`, not with the existing claim.
+- The receipt prints `indemnityCents` beside raw cents keys but never the premium paid, so the "was it worth it" comparison is missing (`action-dialog.tsx:905-934`).
+- No empty state teaches the feature, and no suggestion or tutorial mentions prevented planting (`suggestions.ts`; `tutorial.ts`).
 
 ## Proposed UX
 
-- **Crop Insurance card** on the money desk: policy status chip, the guarantee per acre as the headline, the next deadline with a countdown, and a single primary verb ("Review policy" or "Report prevented planting"). One card, not a new desk.
-- **Coverage summary**: `APH 168 bu/ac x 75% coverage x $4.80/bu = $604.80/ac guarantee`; each factor is a labelled row with its unit and a "where this comes from" tooltip; the total is the only large number.
-- **APH history**: ten thin bars, the years used in the average in filled ink and the rest in a hatch, a caption "6 years averaged; 4 backfilled at the county yield", and a table toggle for screen readers.
-- **Premium split**: one stacked bar, farmer-paid in the accent and subsidy in muted, both with dollar labels, plus "You pay $4,200 of a $7,000 premium; the program covers $2,800".
-- **Planting Window strip** in spring: three markers (final plant date, notice deadline, acreage report deadline) on one line with day numbers, countdowns and an amber state when the window is blocked by wet, cold or date. It sits above the field list, not inside a dialog.
-- **PP claim card**: status timeline (Filed -> Documents -> Under review -> Paid or Denied), filed day, acres, cause, a document checklist (notice, acreage report, evidence), and the indemnity estimate labelled as such with the basis underneath.
-- **Duplicate card**: when an event already has a claim, the wizard replaces "file" with the existing claim's summary and a "View claim" button before the player can submit.
-- **Settlement receipt** on the Night the indemnity posts: acres x guarantee per acre x PP factor - reductions = indemnity, then premium paid for the year, so the player can compare.
-- **Primary flow**: blocked planting -> window strip -> policy summary -> report PP (field, acres, cause prefilled) -> document checklist -> review with basis -> confirm -> Night receipt.
-- **Manual**: the same policy record opens as a compact read-only header (APH, coverage, price, premium, subsidy, deadlines) above the schema form; no wizard, no card stack.
-- **AI cockpit**: an insurance job view listing the model's notice day, documents filed, acres, and the settled indemnity as static rows labelled `AI`, never as a celebration.
+- **Crop Insurance card** in the Finance desk header: `Corn policy - 75% coverage - guarantee $590/ac - premium $128/ac ($64 you pay) - sales close day 74`, with `Open policy`, `Prevented planting` and `Acreage report` buttons. One card, no new desk.
+- **Coverage summary** at the top of the policy sheet: the large number `$590.00/ac guarantee`, then the breakdown `APH 168 bu/ac x 75% x $4.68/bu projected price` with each input a labelled row and the source `from your harvest history` on the APH.
+- **APH history** as ten small bars with the years used highlighted, a table fallback and one sentence: `Your average uses 6 harvests; a short history falls back to the county reference.`
+- **Premium split** as a stacked bar with two dollar rows: `You pay $64.00/ac` and `Subsidy $64.00/ac`, and the coverage-level table showing each level's guarantee, premium and subsidy so the choice is a comparison.
+- **Planting-window strip** during spring: `Final plant day 151 - prevented-planting notice window open - Dec 10 cutoff day 344`, each with a countdown and a state word (`open`, `closing`, `passed`), not colour alone.
+- **Prevented-planting claim card**: field and acres (defaulting to the field's plantable acres, capped there), cause from the published list (`wet`, `cold`, `past final date`) with the window's cause preselected, the acreage report line (`filed day 120 - 40 ac` or `missing - file it first` with a button), and the indemnity formula `40 ac x $590/ac x 55% = $12,980.00 (estimate)`.
+- **Review step**: the guarantee formula with current inputs, the estimated indemnity and its reductions, the premium paid this year, and `cash $4,120 -> $17,100` where the indemnity is marked `(estimate) until it settles at Night`.
+- **Receipt** in the dialog: `PP notice filed day 132 - 40 ac - indemnity $12,980.00 (estimate) - premium paid $2,560.00`, with `View claim` and `Done`; at settlement the same receipt reads `paid $12,980.00` and closes the status.
+- **Duplicate card**: `A notice for this event already exists - filed day 132, pays once` with `View claim`, not a bare code.
+- **Status row** in the policy sheet: `filed`, `under review`, `paid`, `denied - reason`, each with the next action (`File report`, `Appeal`, `See policy options`).
+- **AI cockpit strip**: `PP claim corn 40 ac - event wet-spring - guarantee $590/ac - filed day 132 - indemnity $12,980` with the rejection code named if it failed.
 
 ## Data and server needs
 
-- Add `CropPolicyView` to `TurnContext`: `policyId`, `cropId`, `coverageLevel`, `aphBuPerAc`, `aphHistoryYears`, `projectedPriceCentsPerBu`, `guaranteeCentsPerAcre`, `farmerPremiumCents`, `subsidyCents`, `salesClosingDay`, `finalPlantingDay`, `acreageReportDay`, `status`, `claimStatus`.
-- Add `AphHistoryView` (`year`, `yieldBuPerAc`, `usedInAverage`, `source: farm|backfill`) derived from `aphYieldFromHistory` (`insurance-engine.ts:436`) rather than recomputed in React.
-- Add `PreventedPlantingView`: `eventId`, `eventName`, `blockedAcres`, `finalPlantingDay`, `noticeDeadlineDay`, `claimedAcres`, `dedupeKey`, `claimStatus`, `estimatedIndemnityCents`, `factor`, `documents: {id,label,complete}[]`, `reductions: {label,cents}[]`.
-- Type `DeskViews.finance`, `lender` and `insurance` in `protocol.ts:931-962` instead of `unknown`, and project them in `buildDesks` (`observation.ts:610-653`) where `lender` is already forwarded.
-- Enable dry-run for the insurance domain or hide the Preview button with a reason (`toolAcceptsDryRun`, `registry.ts:233-236`); a read-only `get_insurance_status` projection is the cheaper path.
-- Keep writes on the turn route (`sessions/tools.ts:37`) and let Night settlement remain the only place the indemnity posts; the UI shows the receipt, never computes the payout.
+- Project the policy's guarantee inputs (APH, APH years used, coverage level, projected price, guarantee per acre, premium, subsidy, final planting day, Dec 10 cutoff) into the insurance desk; they are already on the record (`insurance-engine.ts:197-255`).
+- Add active events (id, label, cause, start and expiry day) to `TurnContext` or to the PP action's options, so `eventId` can be a picker (`protocol.ts:4177-4240`; `insurance.ts:719-728`).
+- Project the filed acreage report (crop, filed acres, filed day) beside the PP form, from the applications seam the engine reads (`insurance.ts:780-800`).
+- Project pending prevented-planting payments (scheduled id, acres, amount, due day) and their settled notice, so the claim card can show `pending` and then `paid` (`insurance-engine.ts:680-830`).
+- Add `report_crop_loss` to the catalog if the Dec 10 path is to be guided; it is currently a raw tool (`insurance.ts:419`).
+- Keep the APH average, backfill, coverage levels, premium rates, subsidy shares and PP factor in the engine; the UI only displays them (`calibrated-finance.ts:134-260`).
 
 ## Accessibility
 
-- The APH chart needs a table alternative and a one-sentence summary; bars alone are not an encoding.
-- Every number carries a unit (`bu/ac`, `$/bu`, `$/ac`, `$`) and tabular figures, and the guarantee formula is text, not an image.
-- Deadlines show both a day number and a countdown, and never rely on amber alone: each has an icon and a word ("blocked: wet", "due in 4 days").
-- The document checklist is a real list with checkboxes and status text, not a colored dot.
-- Keyboard path: Insurance card -> policy -> claim -> documents -> review -> confirm; `ActionDialog` already traps focus (`useFocusTrap`) and must return it to the card on close.
-- Reduced motion: the window strip changes state instantly and the posted indemnity appears at its final value; sound is opt-in and never carries meaning.
+- The APH history is a table alternative to the bars, with the average row and the years used named in text.
+- Numbers carry units (`bu/ac`, `$/bu`, `$/ac`) and use tabular figures; the guarantee's accessible name reads its formula.
+- Deadlines always show a written date beside a countdown (`day 151 - in 18 days`).
+- The premium bar is two labelled dollar rows at 360 px, never colour alone.
+- Keyboard path: insurance card -> policy -> claim card -> review -> receipt.
+- At 360 px the coverage summary stacks, the APH chart falls back to the table and the claim fields stay full width; the acres field, cause select and confirm keep 44 px targets.
+- Reduced motion stops the indemnity count-up at the settled value.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows a planting window can close and that a yield history is a record of past harvests.
-- **Likely misconception:** a yield typed in by the player can raise the payout. The guarantee comes from APH history and the projected price, so the claim card shows the basis and states in words that a player-entered number is not used.
-- **First success:** read the guarantee formula, file a prevented-planting notice, complete the acreage report, and see one indemnity post at Night.
-- **Teaching order:** read APH and coverage -> notice the window and its deadlines -> file the notice -> file the acreage report -> preview the indemnity basis -> compare with the premium.
-- **Safe practice:** the first policy has one coverage level and a tutorial claim with a wide deadline, so the mechanics are learned before the season is at risk.
+- **Likely misconception:** a typed yield or a bigger acre number can raise the payout. The guarantee comes from APH history, coverage and projected price, so the claim must show the formula and `a number you type is not used` beside the APH (`insurance.ts:937-940`).
+- **First success:** read the coverage summary, file one prevented-planting notice, complete the acreage report and see the single indemnity post.
+- **Teaching order:** read APH and coverage, notice the final-plant and Dec 10 dates, file the notice and the acreage report, preview the indemnity, then compare it with the premium.
+- **Safe practice:** the first policy has one coverage level, a wide notice window and a tutorial claim that cannot be declined for late documents.
 
 ## Usability risks
 
-- **Missing the notice or acreage-report deadline** - prevention: the window strip shows both dates and countdowns beside the blocked fields; recovery: after a miss the claim card says why it cannot pay and offers next year's policy options.
-- **Filing a second notice for the same event** - prevention: the claim card marks the existing claim before the form opens; recovery: the duplicate refusal links to it and pays nothing.
-- **Expecting a full-coverage payout** - prevention: the preview shows the PP factor and each reduction; recovery: the settlement receipt itemizes guarantee x acres x factor - reductions.
-- **Trust risk - reading the estimate as the settled indemnity** - prevention: the estimate is labelled "estimate" and the Night receipt "settled", both showing acres, guarantee per acre and reductions; recovery: the receipt reconciles to the journal line.
-- **Believing insurance is a jackpot for not planting** - prevention: copy frames the payment as protection against a lost season and shows what was not covered; recovery: the season recap compares insured and uninsured outcomes.
+- **Missing the notice or acreage-report deadline** - prevention: the planting-window strip shows both dates and countdowns and the claim card lists the report's state; recovery: a missed deadline explains why it cannot pay and points to next year's options.
+- **Filing a second notice for the same event** - prevention: the claim card marks the existing claim before the form opens; recovery: the refusal links to it and pays nothing.
+- **Expecting full coverage** - prevention: the indemnity formula shows the 55% factor and any reduction; recovery: the settlement itemizes each cut.
+- **Typing an unguessable event id** - prevention: a picker of the active qualifying events with their causes; recovery: the `UNLINKED_EVENT` card lists the allowed event ids in words and the policy that covers them.
+- **Trust risk: the indemnity read as final at filing** - prevention: every pre-settlement number is tagged `(estimate)` and the pending row says `settles at Night`; recovery: the settlement receipt shows the posted amount.
+- **Not understanding the premium split** - prevention: the stacked bar in dollars; recovery: the policy sheet repeats the split at renewal.
 
 ## Emotional experience and pacing
 
-- **Before:** frustration at a stolen planting window; the strip names the reason so the loss feels like weather, not arbitrariness.
-- **During:** careful paperwork under a deadline; the claim card stays calm and the only urgency is the deadline chip.
-- **After:** relief that the season is not a total loss, then sober realism about what insurance did not cover.
+- **Before:** frustration at a stolen planting window and a closing calendar.
+- **During:** careful paperwork under a visible deadline, with the guarantee formula as the one thing that makes sense of it.
+- **After:** relief that the season is not a total loss, and sober realism about what was not covered.
 - **Peak and ending:** the indemnity preview is the peak; the posted indemnity beside the premium paid is the ending. Remove the feeling that the payout was arbitrary.
 
 ## Juice and feedback moments
 
-- **Planting window blocked** (level 1): the strip turns amber with the reason (wet, cold, past final date) and the notice deadline; reduced motion: same; sound: none.
-- **APH history** (level 1): the ten-year bars highlight the years used in the average; reduced motion: same; sound: none.
-- **Indemnity posted** (level 3): the single payout posts, the claim status closes, and the receipt lines settle; reduced motion: final amount; sound: document stamp, opt-in.
-- **Duplicate notice refused** (level 1): the existing claim is shown beside the new attempt; reduced motion: same; sound: none.
-- **Manual policy header** (level 1): read-only basis fields sit above the form and update with the selected policy; reduced motion: same; sound: none.
-- **AI insurance job view** (level 0-1): static rows for notice timing, documents and settlement, labelled `AI`; reduced motion: same; sound: none.
+- **Planting window blocked** (level 1): the strip turns amber with `too wet - final plant day 151` and the notice countdown; reduced motion: same; sound: none.
+- **APH years highlighted** (level 1): the bars used in the average light up with their values; reduced motion: the table row emphasis; sound: none.
+- **Indemnity posted** (level 3): the pending row resolves into `paid $12,980.00` and the status closes; reduced motion: final amount; sound: document stamp, opt-in.
+- **Duplicate notice refused** (level 1): the existing claim slides beside the attempt; reduced motion: same; sound: none.
 
 ## Open questions
 
-- Should short APH histories be backfilled visibly, or is that too much insurance jargon for a first policy?
+- Should short APH histories be backfilled visibly, or is that too much insurance jargon for the first season?
 - Is a prevented-planting event common enough to teach before a student gives up on the season?
-- How should the game make "reward for not planting" feel like protection rather than a jackpot?
+- How should the game make "paid for not planting" feel like protection rather than a jackpot?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] A student can see their coverage basis and file a prevented-planting claim without JSON or tool names.
+- [ ] A student can see the coverage basis and file a prevented-planting notice without JSON or tool names.
 - [ ] APH history, coverage level and price basis are shown together and explained.
 - [ ] The premium split between farmer and subsidy is visible.
 - [ ] The notice and acreage-report deadlines are visible before they pass.
-- [ ] A yield typed in by the player cannot inflate the guarantee.
+- [ ] A yield typed by the player cannot inflate the guarantee, and the UI says so.
 - [ ] A second notice for the same event shows the existing claim and pays nothing.
-- [ ] The indemnity posts once and is inspectable in the journal/inbox.
-- [ ] A late or incomplete claim is explained with the next action.
+- [ ] The indemnity posts once and is inspectable in the journal/inbox and on the claim card.
+- [ ] A late or incomplete claim is explained with its next action.
+- [ ] No raw tool name, JSON or policy id appears on the claim card; the claim is described by crop, acres and cause.
+- [ ] Every number is bounded and unit-labelled: acres cap at the field and insured acres, the guarantee carries bu/ac and $, and the indemnity is `(estimate)` until posted.
+- [ ] Current state sits beside the choice: APH basis, coverage level, premium split and acreage-report state are visible while filing.
+- [ ] The claim ends in an in-dialog receipt comparing the single indemnity with the premium paid.
+- [ ] A 360 px render of the coverage and claim cards has no horizontal overflow and passes axe with no serious/critical findings.
 
 ## Core dependencies (out of scope)
 
-- APH averaging, backfill for short histories, coverage levels, premium rates and subsidy shares are engine calibration.
+- APH averaging, short-history backfill, coverage levels, premium rates and subsidy shares are engine calibration.
 - The multi-day event and its loss determination come from the event system.
 - Dedupe keys and Night settlement are engine rules.
-- Acreage report requirements are compliance rules.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: in-progress.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
-- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - Guided Farm has no insurance surface at all: the money desk is a portfolio ledger, not a policy card (`finance-desk.tsx:203-512`).
-  - `claimCauses` lists hail, frost, drought, flood, disease, fire, wind and other, so a prevented-planting claim is filed as a generic loss (`insurance-plan.ts:47-56`).
-  - The final plant date is calibrated (`calibrated-finance.ts:145,158,171`) and the notice is a compliance item (`compliance-system.ts:74-80`), but no UI reads either.
-  - APH history is available to the engine (`aphYieldFromHistory`, `insurance-engine.ts:436`; `aphHistoryYears`, `insurance-engine.ts:246`) yet the player sees a single number in a table.
-  - The premium split is unprojected: `subsidyPct` (`insurance-engine.ts:209`) never reaches a component, so the policy drawer shows gross premium only.
-  - The acreage report is a separate tool with no link from the claim wizard; the wizard collects only policy, cause, acres and a free-text note (`insurance-claim-wizard.tsx:28-35,148-195`).
-  - Dedupe and cumulative-acre rules are enforced in the handler (`insurance.ts:843-889`) but the UI cannot show an existing claim before the attempt.
-  - The indemnity line is a best-effort field match with " · estimate" appended (`insurance-plan.ts:138-152,208-221`), not a reconciliation of guarantee, acres, factor and reduction.
-  - The empty state stops at "No insurance policy is on file" (`insurance-claim-wizard.tsx:118-121`) with no next action, and the wizard is only reachable from the finance desk's "Guided claim" toggle (`finance-desk.tsx:503-511`).
-  - Insurance is absent from `DRY_RUN_DOMAINS` (`registry.ts:218-230`), so the Review step can never be an engine preview; it is a client-side estimate.
-  - No insurance hint, suggestion or tutorial objective exists (`hints.ts`, `suggestions.ts:260-270`, `tutorial.ts:72-105`), so nothing teaches when to buy or claim.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.
+- Acreage-report requirements are compliance rules.

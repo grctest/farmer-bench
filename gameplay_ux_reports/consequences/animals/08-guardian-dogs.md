@@ -4,20 +4,20 @@
 
 ## Verdict
 
-Partially supported - a guardian dog is fed, treated and mapped like any herd, but every guardian-specific surface (walk freshness, yard checks, assignment, predation cover, bite liability and the no-product refusal) is missing from the dashboard.
+Partially supported - a guardian-dog herd gets a Protection tab with the predation band, protection share and recovery steps, a species-chore card for the walk, yard repair and yard water, and the herd page correctly withholds every sale verb, but the yard state, walk freshness, guardian assignment, predator controls and bite liability have no guided card, and `manage_predation` is Manual-only.
 
 ## What the prompt asks for
 
-- See the baseline: dog ids, head, health, care ages, last walk, yard siting, assigned protected herds, predator controls, owner fatigue and mortality debt.
+- See the baseline: dog ids, head, health, care ages, last walk stamp, yard siting, assigned protected herds, predator controls, owner fatigue and mortality debt.
 - Name the trigger: a skipped walk, feed, water or vet care, an unsecured yard, an unfit dog assigned, the working cap exceeded, a dog's death, or rising predators.
 - Feel the first effect: health, welfare, care age, walk stamp, yard state, assignment, predation risk and liability change visibly.
 - Watch it compound: fatigue, health decline, walk-freshness decay, lost deterrence and predation debt accrue under clear bounds.
 - See it spread: every protected herd, other livestock, neighbours, carcass disposal, shared workers, owner availability and liabilities.
-- Find it after the year boundary: health, yard, stale walks, assignments, predation history and debt survive the rollover.
-- Act on the first warning: a dog card naming cause, severity, affected ids, deadline and the enabling action before the flock is lost.
-- Recover at a real cost: feed, water, vet, walk, repair or water the yard, reassign, set controls, dispose, replace - charged once and bounded.
-- Face the truth that there is no product: a working dog cannot be sold, and any attempt is refused with a plain reason.
-- Reconcile disposal and replacement cash, liabilities and NAV exactly once.
+- Find it after the year boundary: health, yard, stale walks, assignments, predation history and debt.
+- Act on the first warning: cause, severity, affected ids, deadline and the enabling action before the flock is lost.
+- Recover at a real cost: feed, water, vet, walk, repair or water the yard, reassign, set predator controls, dispose, replace - once and bounded.
+- Face the truth that there is no product: a working dog cannot be sold and any attempt is refused with a plain reason.
+- Reconcile: disposal and replacement cash, liabilities and NAV exactly once.
 
 ## Current UX support
 
@@ -25,126 +25,113 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Dog header: ids, health, care ages, last walk, yard, assigned herds | partial | partial | no | Generic herd card and tabs `animals-desk.tsx:552-756,930-995`; `herdSections` `herd-plan.ts:128-235`; no walk, yard or assignment |
-| Yard card: secured, sheltered, watered as three checks | no | no | no | `yardSiting` is herd state written at purchase `registry-livestock-sales.ts:2259-2267`; no observation reads it |
-| Walk card: last walk, freshness, cover, protected herds | no | partial | no | Walk chore is a Manual tool `species-husbandry.ts:43-48`; stamp `species-husbandry.ts:463-475`; decay `livestock-tick.ts:1790-1793`; no card |
-| Guardian assignment: fitness, freshness, herd, cover preview | no | partial | no | `assign_guardian` is Manual-only `predation.ts:308-347`; no guided verb |
-| Predation card: risk by herd, cover, controls, carcasses | no | partial | no | Risk view published `observe-views.ts:3655-3667`; `predationRiskView` `predation.ts:668-699`; nothing reads it |
-| Liability card: bite risk, posted liability, incident | no | no | no | Bite probability and posted liability `wellbeing-system.ts:186-302`; no projection or UI |
-| Sale gate: deadstock refusal and the no-product reason | partial | partial | no | Generic sale block is withdrawal-only `herd-plan.ts:625-652`; guardian has no products `animals.json:133-149`; no dog copy |
-| Guided actions: walk, repair yard, assign, set controls, dispose, replace | partial | yes | no | Generic feed/water/treat/buy/sell `action-catalog.ts:208-300`; controls and assignment only via `manage_predation` `registry/predation.ts:27-72` |
-| Warning naming cause, severity, ids, deadline, action | partial | partial | no | Per-herd alert list `herd-plan.ts:572-600`; suggestions check only heat/bedding/withdrawal `suggestions.ts:222-258` |
-| Year-boundary persistence visible | no | no | no | No frontend reads prior-year walk, yard, assignment or predation history |
-| Empty state naming a dog, a yard and a flock | no | no | no | Generic "No herds on the farm yet" `animals-desk.tsx:934-935` |
-| Reconcile disposal and replacement once | partial | partial | no | Shared settlement ticket `action-dialog.tsx:249-360`; no dog-level reconciliation |
+| Dog header: head, health, care ages, last walk, yard, assigned herds | partial | partial | no | `SpeciesHeader` `animals-desk.tsx:678`; guardian facts `herd-plan.ts:1889-1903`; no walk stamp or yard state |
+| Yard card: secured, sheltered, watered as three checks with fixes | partial | partial | no | Yard chores exist `species-husbandry.ts:221-236`; `yardSiting` is persisted `herd-state.ts:242` and never projected; chore results only |
+| Walk card: last walk, freshness, cover, protected herds | partial | partial | no | Walk chore `species-husbandry.ts:213-219`; freshness math `species-husbandry.ts:590-620`; only the aggregate `predationProtectionPct` is shown |
+| Predation card: risk by herd, guardian cover, controls, carcasses | partial | yes | no | `ProtectionPanel` `animals-desk.tsx:1331-1377`; `manage_predation` exists as a tool but not in the guided catalog |
+| Assign guardian: dog picker with fitness reasons, herd picker | no | yes | no | `manage_predation action=assign_guardian` `predation.ts:32-72`; validation `predation.ts:301-340`; no guided action |
+| Liability card: bite risk, posted liability, the incident | partial | partial | no | Liability posts as a notice `species-husbandry.ts:1405-1436`; bounded amount `wellbeing-system.ts:198-280`; only `NoticesTab` shows it `journal-panel.tsx:654-729` |
+| Sale refusal: no product outlet, plain reason | yes | partial | no | `speciesSellable` hides sale verbs `herd-plan.ts:1157-1159`; note `herd-plan.ts:1127-1129` rendered `animals-desk.tsx:1368-1373` |
+| Recovery chores are priced and receipted | partial | yes | no | `perform_species_chore` `action-catalog.ts:1023-1031`; costs `species-husbandry.ts:213-236` |
+| First warning: cause, severity, ids, deadline, action | partial | partial | partial | `HerdAlert` `herd-plan.ts:701-728`; `SpeciesChores` `animals-desk.tsx:1579-1653`; Needs-you board `farm-desk.tsx:40-160` |
+| Year-boundary persistence visible | no | no | no | No frontend reads prior-year walks, yard or predation history |
+| Reconcile disposal and replacement once | partial | partial | no | Shared `SettlementTicket` in `action-dialog.tsx`; no guardian card |
 
 ## Gaps
 
-- There is no predation or guardian surface anywhere in `src/_astro`. A full-text search for `predation`, `guardian` or `working dog` finds only the generic livestock desk.
-- The observation already publishes `predationRiskBand`, `predationProtectionPct`, `predationRecoverySteps`, `daysToPeak` and `historicalEvents` per herd (`observe-views.ts:3655-3667`), and the protocol's herd entries are untyped (`protocol.ts:1200`), so the data arrives and is simply discarded.
-- A dog's walk stamp and yard siting decide real cover (`species-husbandry.ts:590-630`), but neither is projected, so a stale walk is indistinguishable from a fresh one.
-- The working-dog cap of four (`livestock-constants.ts:16`) is enforced at purchase (`registry-livestock-sales.ts:1927-1934`) but the shop and map never show "3 of 4 working dogs".
-- Bite liability is posted to the ledger (`wellbeing-system.ts:267-302`) and nothing shows the amount, the incident or that it persists after reassignment.
-- The farm map has no dog glyph: `SPECIES_GLYPHS` lists cow, sheep, goat, pig, poultry, horse, rabbit, bee, fish and worm (`farm-board.tsx:49-74`), so a guardian dog falls back to the initials `GUA`.
-- The guided catalog has no Walk dogs, Assign guardian or Repair yard verb (`action-catalog.ts:208-300`); all three require Manual tool names.
-- The herd page offers a Breeding tab and a cull quote for a working animal with no breeding or sale product, which invites the wrong action.
-- The empty state and the hints do not name a working dog; `actionHint` has no dog entry (`hints.ts:3-49`).
+- `yardSiting` (secured, sheltered, water) is written by the chores (`species-husbandry.ts:497-516`) and stored on the herd (`herd-state.ts:242`) but the herd observation does not publish it, so a student can never see a persistently unsecured yard - only the chore that failed.
+- The walk freshness that decides cover (`guardianWalkReduction`, `species-husbandry.ts:590-620`) is not projected; the player sees `predationProtectionPct` (`herd-plan.ts:1889-1903`) without the stamp or the days of cover left.
+- `assign_guardian` lives only in `manage_predation` (`predation.ts:32-72`), which has no entry in the guided action catalog (`action-catalog.ts`); a Guided Farm player cannot link a dog to a flock from the UI.
+- The assignment picker the prompt asks for (fit dogs enabled, the rest disabled with "unwell", "stale walk", "cap reached") does not exist; even the Manual form is schema-driven with no fitness metadata.
+- Bite liability is a journal notice (`species-husbandry.ts:1425-1436`) and never a card with the amount, the incident and its persistence; nothing on the dog page carries it.
+- The Protection tab is a table of three numbers (`animals-desk.tsx:1331-1377`); there is no per-herd cover readout, no predator-control list and no uncollected-carcass row.
+- The empty herd board is "No herds on the farm yet." (`animals-desk.tsx:2941-2944`); the dog-specific start ("buy a guardian dog and give it a secure, shaded yard with water") is missing.
+- The claim that a dog cannot be sold is a static note; no refusal receipt exists because the verb is hidden, so the lesson "there is no product" is never taught by an attempt.
 
 ## Proposed UX
 
-- **Entry:** Animals desk -> Working animals -> Dog card. The card shows a dog glyph, head, health chip, walk-freshness chip and a yard chip (3/3 checks). One page, opened from the map's dog tile.
-- **Dog header:** id (and an optional player name), health, care age, last walk with a freshness bar, yard status as three icon + text checks, and the protected herds as linked chips.
-- **Yard card:** Secured / Sheltered / Watered, each with a one-line fix and cost, plus a `Repair yard` or `Water yard` verb. A failed check shows what protection is lost, not just a red badge.
-- **Walk card:** last walk day, freshness, current cover percentage and the herds it protects. `Walk dogs` is one click with a time cost; a stale walk reads "Cover 0%" in words.
-- **Assignment card:** dog picker (fitness and freshness shown), herd picker, and a preview of before/after cover before `Assign`. An unfit or stale dog is disabled with the reason and the next valid action.
-- **Predation card:** per protected herd, the risk band, the controls and their efficacy, uncollected carcasses, and `Set control` / `Dispose` verbs. A risk is labelled an estimate with the factors behind it.
-- **Liability card:** the posted amount, the incident that caused it and the note that it stays on the record; no dismiss button.
-- **Sale gate:** Sell is disabled with "A working dog has no saleable product; keep it, or dispose with a posted charge." `Keep` and `Dispose` remain.
-- **Primary flow:** Dogs card -> walk chip is stale -> Walk dogs -> assignment preview shows cover 0% -> 38% -> Assign to Flock A -> predation risk drops -> a bite posts liability -> replace after a loss with the yard check shown again.
+- **Entry:** Animals desk -> Herd board -> the dog herd card -> Herd page, Protection tab, using the existing tab shell (`animals-desk.tsx:1780-2030`).
+- **Dog header:** dog glyph, head, health band, last walk ("day 12, 3 days of cover left"), yard chip (secured / unshaded / dry, one word each), assigned herd count and liability chip.
+- **Yard card:** three separate checks - Secured, Sheltered, Watered - each with its fix button and price; a failed check reads "protection fails closed" in words.
+- **Walk card:** last walk, freshness bar to zero cover, cover per protected herd and one Walk action. The dog picker lists every dog with fitness and freshness; unfit dogs stay listed but disabled with the reason under the control.
+- **Assign guardian card:** herd picker by name and head, dog picker as above, and a preview of the herd's predation risk before and after - one forecast band, labelled estimate with its cover inputs.
+- **Predation card:** risk by protected herd, guardian cover, priced predator-control checkboxes and the carcass row with Dispose.
+- **Liability card:** the posted amount, the incident that caused it, and the sentence that it survives reassignment; no dismiss button.
+- **No-product gate:** keep the sale verbs hidden, and add a read-only "Why no sale?" row that opens a plain explanation with the dispose path.
+- **Primary flow:** dog page -> walk card shows stale cover -> Walk -> receipt shows freshness and cover per herd -> assignment card previews risk before and after -> assign -> predation card risk band drops.
+- **Empty state:** "No working dogs yet. Buy a guardian dog and give it a secure, shaded yard with water."
 
 ## Data and server needs
 
-- Publish `yardSiting`, the guardian walk stamp and freshness, `guardianHerdIds` and the dog's working-animal flag in the herd projection (`species-husbandry.ts:463-475,617`; `predation.ts:276-299`).
-- Type the predation readout in `protocol.ts` instead of leaving herds as `unknown` (`protocol.ts:1200`), so the UI can show risk band, avoided-risk percent, recovery steps and days to peak.
-- Project posted guardian-dog liability (`wellbeing-system.ts:267-302`) into the records or finance slice.
-- Add a bounded `desks.workingAnimals` slice if the per-herd block grows beyond the herd projection.
-- Add Walk dogs and Assign guardian to the guided action catalog as first-class verbs backed by `perform_species_chore` and `manage_predation`.
+- Project `yardSiting` (secured, sheltered, water) and the guardian walk stamp plus days of cover from `species-husbandry.ts:590-620` into the herd observation (`observe.ts:1457-1462`).
+- Project the dog's working-cap state, assigned herd ids and predator controls from `predation.ts:269-340` beside the existing `predationRiskBand`.
+- Add a guided `assign-guardian` action wrapping `manage_predation action=assign_guardian` with dog and herd pickers (`action-catalog.ts`, entity options in `entity-options.ts`).
+- Carry the bite-liability record (amount, day, persisted flag) into a typed herd field instead of only a notice (`species-husbandry.ts:1405-1436`).
+- Keep risk, cover and liability engine-owned; the UI reads the band and never recomputes a probability (`predation.ts`).
 
 ## Accessibility
 
-- Keyboard path: Animals desk -> Working animals -> dog card -> tab (Home, Yard, Walk, Predation, Liability, History) -> action -> Review -> Do it.
-- Cover, health, yard checks and liability are icon + text, never colour alone.
-- Numbers in head, days, percent and dollars, in `tabular-nums`, with an `Estimate` badge on predation risk and a `Settled` badge on liability.
-- Reduced motion: the predation overlay and dog marker settle instantly; no flashing on a bite or predation event.
-- Plain copy for deterrence, cover, guardian, deadstock and disposal, each with a first-use glossary entry; the glossary has none of these today (`glossary.ts:18-430`).
+- Keyboard path: herd list -> dog herd -> Protection tab -> action -> confirm; focus returns to the invoking button.
+- Cover, yard checks and liability are icon plus text; no colour-only state (`animals-desk.tsx:180-186`).
+- Numbers in head, days and dollars, tabular and unit-labelled.
+- Reduced motion: the predation band updates without a pulse; the walk beat is skippable; no flashing on a bite event.
+- At 360 px the yard checks and the predation card stack with no horizontal scroll; Walk and Assign are 44 px targets.
+- Axe clean on the dog page with the assign and liability cards open; "Assign guardian" includes the dog and the herd it protects.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** dogs need food, water, vet care and work; a guardian protects only when it is fit and freshly walked.
-- **Likely misconception:** "a dog in the yard is protection." The assignment card shows fitness and walk freshness side by side, and a stale walk reads zero cover.
-- **First success:** a walked dog in a secure yard holding predators off one flock for a night.
-- **Teaching order:** feed and water -> walk -> yard checks -> assignment -> predation -> liability -> replacement.
-- **Safe practice:** Practice mode; an assignment is previewed before it links, and a sale attempt is refused with a plain reason rather than a hidden gate.
+- **Prerequisites:** dogs need food, water, vet care and work; a guardian protects only when fit and freshly walked.
+- **Likely misconception:** "a dog in the yard is protection." The walk card shows freshness and cover, and a stale walk means zero.
+- **First success:** a walked dog in a secure yard holding predators off one flock.
+- **Teaching order:** feed and water -> walk -> yard -> assignment -> predation -> liability -> replacement.
+- **Safe practice:** practice mode; an assignment is previewed before it links.
 
 ## Usability risks
 
-- **A stale walk looks like cover** - prevention: the dog card pairs the walk stamp with the cover percent and the assignment preview repeats it; recovery: walk and reassign in one guided sequence.
-- **Yard defects are invisible until predation** - prevention: the yard card lists secured, sheltered and watered as three separate checks with fixes; recovery: repair or water, with the cost previewed.
-- **A bite liability is treated as a notice** - prevention: the liability card shows the amount and says it persists; recovery: none - it stays on the record, and the card says so.
-- **Trust risk: predation risk is an estimate, not a guarantee** - prevention: label it and show the factors (predator peak, controls, guardians); recovery: add controls and freshly walked dogs.
+- **A stale walk looks like cover** - prevention: the walk card shows freshness and the cover it actually yields; recovery: walk and reassign.
+- **Yard defects are invisible until predation** - prevention: the three yard checks with their fixes; recovery: repair or water from the same card.
+- **A bite liability is treated as a one-off notice** - prevention: the liability card shows the amount and says it persists; recovery: none - it stays on the record.
+- **Trust risk: predation risk is an estimate, not a guarantee** - prevention: label it and show the cover inputs; recovery: add controls and guardians.
+- **An unfit dog is assigned because every option looks the same** - prevention: disabled options stay listed with the reason under the control; recovery: vet or walk in the same dialog and assign again.
 
 ## Emotional experience and pacing
 
-- **Before:** affection and responsibility - the pack depends on you.
-- **During:** routine work, then a predation card that raises the stakes while the screen stays calm.
+- **Before:** affection and responsibility.
+- **During:** routine work, then a predation card that raises the stakes.
 - **After:** relief when the flock is safe, grief at a dog's death.
 - **Peak and ending:** the first predation save is the peak; the replacement purchase is the ending. Remove blame, keep responsibility.
 
 ## Juice and feedback moments
 
 - **Walk** (level 1): the walk stamp refreshes and the cover chip rises; reduced motion: static chip; sound: none.
-- **Predator turned away** (level 2): a calm "flock safe" beat with the dog marker beside the protected herd; reduced motion: static card; sound: one bark, opt-in.
-- **Bite incident** (level 2): a sober card, never a celebration, with the posted amount; reduced motion: static card; sound: none.
-- **Replacement** (level 3): the new dog appears with its stats and the yard check, not a restored protection value for free; reduced motion: static card; sound: a quiet kennel sound, opt-in.
+- **Predator turned away** (level 2): a calm "flock safe" beat with the dog marker; reduced motion: static card; sound: one bark, opt-in.
+- **Bite incident** (level 2): a sober card, never a celebration; reduced motion: static card; sound: none.
+- **Replacement** (level 3): the new dog appears with its stats and the yard check; reduced motion: static card; sound: quiet.
 
 ## Open questions
 
-- Should dogs be named individuals with persistent identity, or anonymous working units with ids?
-- How visible should the night's predation results be - a morning card, or only the resulting loss in the herd history?
-- Should bite liability appear in the standard ruleset or only in a realism preset?
+- Should dogs be named individuals with visible histories?
+- How visible should the night's predation result be when nothing was lost?
+- Should bite liability appear in the standard ruleset or only `realism_v1`?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] A dog with a stale walk provides zero cover and the UI says so in words.
-- [ ] A bad yard fails closed, penalizes welfare, and names which of the three checks failed.
-- [ ] An unfit or dead dog cannot be assigned, and the reason and next action are shown.
-- [ ] The dog has no saleable product and every sale attempt is refused with a plain reason.
-- [ ] Predation losses reach the protected herds and their sale value.
-- [ ] A bite liability posts once, is visible, and survives reassignment.
+- [ ] The result is visible in the journal/inbox and inspectable.
+- [ ] A dog with a stale walk provides zero cover and the UI says so before the assignment.
+- [ ] A bad yard fails closed, is visible as three checks, and penalizes welfare.
+- [ ] An unfit or dead dog is listed but cannot be assigned, with the reason visible.
+- [ ] The dog has no saleable product and the reason plus the dispose path is reachable.
+- [ ] Predation losses reach the protected herd and its sale value.
+- [ ] A bite liability posts once, shows its amount, and survives reassignment.
 - [ ] A replacement does not restore a dead dog's protection for free.
+- [ ] The walk receipt shows freshness and the cover per herd.
+- [ ] The dog page at 360 px has no horizontal overflow and 44 px action targets.
+- [ ] Axe reports no serious/critical violations with the assign and liability cards open.
 
 ## Core dependencies (out of scope)
 
 - Predation, walk decay, welfare and bite probability are engine calibration; the UI displays them.
 - The working-dog cap and siting rules are engine/catalog truth.
 - Liability and NAV are engine settlement; the UI reconciles but never recomputes.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
-- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
-- **Still open:**
-  - There is no predation or guardian surface anywhere in `src/_astro`. A full-text search for `predation`, `guardian` or `working dog` finds only the generic livestock desk.
-  - The observation already publishes `predationRiskBand`, `predationProtectionPct`, `predationRecoverySteps`, `daysToPeak` and `historicalEvents` per herd (`observe-views.ts:3655-3667`), and the protocol's herd entries are untyped (`protocol.ts:1200`), so the data arrives and is simply discarded.
-  - A dog's walk stamp and yard siting decide real cover (`species-husbandry.ts:590-630`), but neither is projected, so a stale walk is indistinguishable from a fresh one.
-  - The working-dog cap of four (`livestock-constants.ts:16`) is enforced at purchase (`registry-livestock-sales.ts:1927-1934`) but the shop and map never show "3 of 4 working dogs".
-  - Bite liability is posted to the ledger (`wellbeing-system.ts:267-302`) and nothing shows the amount, the incident or that it persists after reassignment.
-  - The farm map has no dog glyph: `SPECIES_GLYPHS` lists cow, sheep, goat, pig, poultry, horse, rabbit, bee, fish and worm (`farm-board.tsx:49-74`), so a guardian dog falls back to the initials `GUA`.
-  - The guided catalog has no Walk dogs, Assign guardian or Repair yard verb (`action-catalog.ts:208-300`); all three require Manual tool names.
-  - The herd page offers a Breeding tab and a cull quote for a working animal with no breeding or sale product, which invites the wrong action.
-  - The empty state and the hints do not name a working dog; `actionHint` has no dog entry (`hints.ts:3-49`).
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

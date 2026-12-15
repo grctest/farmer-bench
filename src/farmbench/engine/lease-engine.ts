@@ -1715,12 +1715,10 @@ export function renewLeasesOnNoticeDay(
 }
 
 /**
- * Posts a conservation-breach clawback against a lease's persisted restriction.
- * Purpose: gives lease conservation duties the same balanced-ledger consequence
- * as land-enterprise duties, with a single notice code agents can recover from.
- * Owner: lease-engine.ts. Sync: bounded by the lease's `clawbackCents`; cash
- * pays what it can and the unpaid remainder is credited to `accounts_payable`
- * once per lease and year. The notice id is deduplicated through `uniqueNoticeId`.
+ * Posts a conservation-breach clawback against a lease's persisted
+ * restriction. Bounded by the lease's `clawbackCents`: cash pays what it can and
+ * the unpaid remainder is credited to `accounts_payable` once per lease and
+ * year; the notice id is deduplicated through `uniqueNoticeId`.
  */
 export function applyLeaseClawback(
   state: FarmState,

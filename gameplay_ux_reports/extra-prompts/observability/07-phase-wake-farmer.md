@@ -1,121 +1,126 @@
-# Phase wake - gameplay UX analysis
+# Phase-wake and multi-day sleep - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/extra-prompts/observability/07-phase-wake-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the engine and runner fully implement multi-day sleep with a critical-only interrupt, a wake preview, a wake reason and a quiet-day hint, but the dashboard has no Sleep dialog, wake card, morning briefing or quiet-day surface; the only way to send `wake_in_days` from Guided Farm is the expert JSON field, and the default Advance buttons bypass sleep entirely.
+Partially supported - multi-day sleep with a critical interrupt exists end to end and the engine stops early with a recorded reason, but the dashboard never previews what could wake the player, never shows a wake card or the quiet-day hint, and throws away the sleep outcome it receives.
 
 ## What the prompt asks for
 
-- A multi-day sleep with a safety net: it can be interrupted by genuinely critical alerts.
-- Only critical alerts wake: warn-level noise never shortens a sleep; a critical zone, pen or withdrawal alert does.
-- The interrupt setting is respected: `critical` wakes for critical alerts, `none` never wakes, and single-phase sleeps behave exactly as before.
-- The morning quiet-day hint is absent whenever a warning-or-worse alert or a near deadline exists - it never lies.
+- A multi-day sleep can be interrupted by genuinely critical alerts.
+- Warn-level noise never shortens a sleep; a critical zone, pen or withdrawal alert does.
+- Interrupt `critical` wakes for criticals, `none` never wakes, and single-phase sleeps behave exactly as before.
+- The morning quiet-day hint is absent whenever a warning-or-worse alert or a near deadline exists.
 - A wake card says what woke the player, from where, and what to do.
-- The player can act on the waking alert, settle it and return to sleep for the remaining days.
-- The Sleep dialog has a day stepper, an interrupt mode with a one-line explanation, and a "what could wake you" preview.
-- The sleep sequence ticks day by day with the current day and phase and a visible "watching for critical alerts" line.
-- The morning briefing shows date, weather, money, alerts by severity, and the quiet-day hint only when the day is quiet.
-- An interrupted-sleep recap reads like "Slept 2 of 5 days. Woke for: withdrawal, dairy pen 2."
-- A "slept through" summary appears when a multi-day sleep completes uninterrupted.
-- Warn-level alerts wait in the briefing with "2 warnings waited for you".
-- A suppressed critical wake, a quiet hint over a warning, a withdrawal or a passed deadline is never hidden.
-- A sleep that passes the horizon is clamped and the applied value is shown.
+- The player can act on the waking alert and settle it, then return to sleep for the remaining days.
+- The Sleep dialog previews the day count, the landing day and phase, and what would wake the player right now.
+- The sleep sequence shows each day and stops with a reason.
+- An interrupted-sleep recap reads "Slept 2 of 5 days. Woke for: withdrawal, dairy pen 2."
+- Warn-level alerts wait in the morning briefing with "2 warnings waited for you".
+- The confirm states days, phases committed and what could wake the player in one line.
+- The morning briefing opens with a receipt that reconciles the days slept.
+- Dismissing the quiet hint never hides the alerts behind it.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Multi-day sleep | partial | partial | no | `end_phase` accepts `wake_in_days` 1-30 (`clock.ts:36-60`) and the runner executes it (`dispatcher.ts:1560-1596`, `phase-advance.ts:294-384`); the Guided Advance buttons call `/advance` with no sleep args (`GameScreen.tsx:587-596`, `manager.ts:680-695`); the only Guided route is the expert JSON field (`action-dialog.tsx:207-220`) |
-| Interrupt mode picker | no | partial | no | `interrupt=critical|none` is validated in the tool (`clock.ts:48-60`); no labelled control exists anywhere - only a raw argument |
-| Wake-worthiness preview | no | partial | no | The engine returns `sleep.wouldWakeNow` and `wakeTriggers` after the call (`clock.ts:70-96`); nothing previews it before commitment, and `end_phase` has no dry-run |
-| Wake card naming alert, source and action | no | no | no | The runner records `wakeReason` with alert ids (`phase-advance.ts:301-380`, `dispatcher.ts:1580-1593`); no client reads `sleep`, `wakeReason` or `quietDay` |
-| Quiet-day hint, honestly suppressed | no | no | no | `quietDayHint` returns null for unfinished work orders, deadlines within 3 days or warn+ zone alerts (`zone-observation.ts:111-140`); its string is returned by `end_phase` at morning (`clock.ts:99-107`) but never rendered |
-| Morning briefing with alerts by severity | partial | partial | no | Hud shows day, phase, cash, debt and NAV (`farm-summary.tsx:45-89`); alerts are a flat journal tab (`journal-panel.tsx:346-360`) |
-| Act on the wake and return to sleep | no | no | no | No wake surface exists; resuming would need another raw sleep call |
-| Interrupted-sleep recap | partial | no | no | The tool envelope carries `simulatedDays`, `reflectionsSkipped`, `wakeReason`, `quietDay`, `clampedToDays` (`dispatcher.ts:1581-1593`); the Guided journal shows only generic result lines (`language.ts:132-160`) |
-| "Slept through" summary | no | no | no | No component reads `wakeReason.reason === 'completed'` |
-| Clamp to the run horizon | partial | partial | no | `clampSleepToHorizon` shortens the request and the envelope reports `clampedToDays` (`dispatcher.ts:838-850`, `1590-1592`); the player only sees it after the fact |
-| Suppressed critical wake never hidden | no | no | no | No surface shows the wake decision; the day recap counts only day/phase changes (`feedback.ts:76-98`) |
-| AI job view of the wake decision | no | no | no | The AI screen streams logs and a timeline (`AIScreen.tsx:806-838`); no sleep, wake or quiet-day accounting |
+| Multi-day sleep | yes | yes | no | Sleep dialog sends `end_phase` with `wake_in_days` and `interrupt` (`day-clock.tsx:127-266`, `GameScreen.tsx:694-722`); engine loop in `phase-advance.ts:294-382` |
+| Critical-only early wake | partial | partial | no | Engine filters to critical zone/pen and any withdrawal (`zone-observation.ts:75-104`) and stops in `phase-advance.ts:338-355`; the UI shows no preview of it |
+| Interrupt setting respected | yes | partial | no | Radios `critical` / `none` default to critical (`day-clock.tsx:145,228-250`); the description of `none` is only "Never interrupt - sleep the full span" with no consequence |
+| Single-phase sleep unchanged | yes | yes | no | Next phase / Next morning buttons use the normal advance path (`day-clock.tsx:168-185`, `GameScreen.tsx:684-692`) |
+| Truthful quiet-day hint | no | no | no | The engine computes `quiet_day_hint` in the morning (`clock.ts:99-104`, `zone-observation.ts:106-136`), but no dashboard surface renders it |
+| Wake card | no | no | no | The early-wake reason lives only in the tool envelope (`dispatcher.ts:1668-1674`); no card exists |
+| Act on the waking alert | partial | partial | no | The alert appears in the journal Alerts tab after refresh (`journal-panel.tsx:485-542`); nothing ties it to the wake |
+| Return to sleep | no | no | no | The dialog closes before the sleep and there is no "sleep the rest" action on a wake |
+| Wake-worthiness preview | no | no | no | `end_phase` returns `wouldWakeNow` and `wakeTriggers` (`clock.ts:71-98`) but the dialog never reads a preview |
+| Interrupted-sleep recap | no | no | no | The result is recorded as "Slept up to N days" (`GameScreen.tsx:714-718`); `simulatedDays` and `wakeReason` are dropped in `recordTurnResult` (`:519-601`) |
+| Warn alerts wait in briefing | no | no | no | No briefing groups alerts; the day recap has no alert section (`day-recap-dialog.tsx:248-337`) |
+| Confirm states the deal | partial | partial | no | The button reads only "Sleep N days" (`day-clock.tsx:251-257`); the phase count and wake risk are not on it |
+| Sleep receipt | partial | partial | no | The boundary receipt lists cash/alert/deadline deltas (`day-clock.tsx:84-120`, rendered `farm-summary.tsx:381-392`), not days slept versus requested |
+| Clamp is explained | yes | yes | no | "Pinned to the season end" with the remaining days (`day-clock.tsx:222-227`) |
+| Empty preview state | no | no | no | Nothing says "Nothing is wake-worthy right now" |
 
 Legend: yes = the mode has a working surface for this; partial = raw data or a generic form exists but not the described experience; no = nothing renders it.
 
 ## Gaps
 
-- `src/_astro/src/islands/GameScreen.tsx:587-596` advances directly through `/advance`, so the Guided player never chooses a day count or an interrupt mode; `manager.ts:688-694` builds `end_phase` with empty args.
-- `src/_astro/src/game/action-catalog.ts:936-948` defines the advance chores with no `extraInputs`, so `wake_in_days` and `interrupt` never appear as labelled inputs; only the raw JSON editor exposes them (`action-dialog.tsx:207-220`).
-- Nothing in `src/_astro/src` reads the runner's sleep outcome (`wakeReason`, `simulatedDays`, `quietDay`, `clampedToDays`) - a grep for `wake`, `sleep` and `quietDay` finds no consumer.
-- `quiet_day_hint` is emitted only in the `end_phase` tool result at morning (`clock.ts:99-107`), not in `TurnContext`; the Hud and briefing cannot show it without parsing an old result.
-- The wake card cannot name the alert in player language: `wakeReason.alertIds` are raw zone ids (`phase-advance.ts:372-379`), and the alert detail is only in the flat merged list.
-- Warn-level alerts never interrupt (correct) but nothing tells the player they waited: the "2 warnings waited for you" line does not exist.
-- There is no interrupted-sleep history beyond the generic journal entry; the season recap has no interrupted vs uninterrupted comparison.
-- Guided Farm has no practice entry (`PlayScreen.tsx:136`, `400` are the only practice toggle), so a seeded critical wake cannot be rehearsed safely in Guided.
+- `src/_astro/src/components/game/day-clock.tsx:127-266` never calls a preview: the dialog shows only the day stepper, the landing day (`:218-220`) and two radios. It cannot say "can wake you: 2 critical" because it never asks.
+- `src/_astro/src/islands/GameScreen.tsx:714-718` records the sleep as a generic turn and `recordTurnResult` (`:519-601`) keeps only name/code/message; the envelope's `simulatedDays`, `wakeReason`, `quietDay` and `clampedToDays` (`src/farmbench/runner/dispatcher.ts:1652-1680`) never reach the journal or a card.
+- `src/farmbench/runner/phase-advance.ts:338-355` wakes at the next morning only after the critical is detected; the immediate case (`:299-312`) returns zero simulated days, which the UI also discards.
+- `src/_astro/src/components/game/day-recap-dialog.tsx:248-337` shows Night close and suggestions but no "warnings waited for you", no quiet hint and no sleep receipt.
+- `src/_astro/src/components/game/farm-summary.tsx:224-249` shows the next-boundary sentence, but a quiet day is never asserted - the player cannot tell "nothing happened" from "not published".
+- No wake card, no return-to-sleep, and no link from a wake to the alert that caused it.
+- The AI cockpit has no view of the requested sleep, the interrupt mode, the alerts checked or the wake decision.
 
 ## Proposed UX
 
-- **Sleep verb** on the evening desk beside Advance: "Sleep until..." opens a dialog with a day stepper (1-30, arrow keys and typed numbers), an interrupt radio - "Wake me for critical alerts (recommended)" / "Never wake me early" - each with a one-line explanation, and a preview block.
-- **Preview block:** "5 days would pass. Right now this would wake you: withdrawal, dairy pen 2." or the empty state "Nothing is wake-worthy right now. You can sleep safely." It also labels what settles while sleeping and shows the horizon clamp before commitment ("Your run ends in 3 days - sleep will be 3 days").
-- **Sleep sequence:** a calm day-by-day tick with the current day and phase and a persistent line "Watching for critical alerts" when the interrupt is on; reduced motion renders it as a text list.
-- **Wake card** on an early wake: the alert in plain words, its source zone/pen, severity icon plus text, the day, the resolving verb, and "Sleep remaining: 3 days" with Act and Return to sleep buttons.
-- **Morning briefing:** date, weather, money, alerts by severity, and the quiet-day hint only when the engine returned one; when it did not, the briefing names the suppressing alert or deadline instead.
-- **Interrupted recap** in the journal and day recap: "Slept 2 of 5 days. Woke for: withdrawal, dairy pen 2." A completed sleep shows "Slept 5 days - nothing critical happened."
-- **Primary flow:** finish chores -> Sleep -> set days and interrupt -> read preview -> confirm -> tick -> wake card or clean morning -> resolve -> return to sleep.
-- **Manual:** the sleep fields become a labelled form section (days, interrupt, preview of wake-worthy ids) rather than optional raw JSON.
-- **AI cockpit:** job view records requested days, interrupt mode, alerts checked, wake decision and reason, and whether the quiet hint was suppressed.
+- **Sleep dialog** gains a preview block under the stepper: "Sleep 5 days: day 128 morning -> day 132 morning (20 phases). Would wake you now: 2 critical (withdrawal - dairy pen 2, zone stress - B4)." The line is engine-fed, not computed in the client.
+- **Interrupt radios** carry one plain sentence each: "Critical only - withdrawal, pen health or zone stress can wake you." and "Never - you will not wake early, even for a critical."
+- **Confirm button** becomes the deal: "Sleep 5 days (20 phases) - can wake you: 2 critical". With `none` it reads "Sleep 5 days - no early wake".
+- **Sleep sequence** is a calm day-by-day line ("Day 128 settled · Day 129 settled ..."), with a visible "watching for critical alerts" line when the interrupt is on; reduced motion shows the same text without a moving clock.
+- **Wake card** replaces the generic toast when `wakeReason.reason === 'critical_alert'`: the alert message, source (withdrawal / pen / zone), severity icon plus word, day, the enabling action, and "sleep remaining: 3 days" with Act now and Sleep the rest.
+- **Morning briefing** opens with the sleep receipt: "Slept 5 days: day 128 to 132, all phases settled" or "Woke on day 130 of 5 - withdrawal, dairy pen 2", linking to the wake card and the settled days, and ending with the quiet-day hint only when the engine published it.
+- **Warn queue** in the briefing: "2 warnings waited for you" with the rows, so the player learns that warnings never interrupt.
+- **Quiet hint** is a text line with a dismiss that collapses only the hint; the alert section keeps its heading and counts and a "show hint" restores it.
+- **Primary flow:** choose days -> read preview -> confirm the deal -> watch days settle or get the wake card -> resolve the alert -> sleep the rest -> read the receipt.
+- **Manual:** keep the form; add the preview payload, a typed day field and an interrupt explainer.
+- **AI cockpit:** the job view shows requested days, interrupt mode, wake-worthy ids checked, wake decision and reason, simulated days and whether the quiet hint was suppressed.
 
 ## Data and server needs
 
-- Expose the pre-sleep preview through `end_phase`'s existing data (`clock.ts:70-96`) in a read-only preview call, or add `sleepPreview` to `TurnContext` so the dialog never predicts on its own.
-- Type the sleep outcome in `TurnResultView.details` or a dedicated `sleep` field: `{ requestedDays, simulatedDays, reflectionsSkipped, wakeReason, quietDay, clampedToDays }` (`dispatcher.ts:1581-1593`).
-- Add the quiet-day hint and its suppression reason to the morning `TurnContext`, not only to a tool result.
-- Publish wake-trigger alerts with their message, source and enabling tool so the wake card needs no id parsing (`phase-advance.ts:372-379`).
-- Keep `interrupt` a two-value enum owned by the engine (`phase-controller.ts:53-70`); the UI must not infer wake-worthiness.
-- The AI job view needs the same fields in the job event stream (`protocol.ts` job events) rather than scraping logs.
+- Surface the `end_phase` preview (`wouldWakeNow`, `wakeTriggers` - `clock.ts:71-98`) through a read-only preview route or the existing preview endpoint before the sleep commits.
+- Return the executed sleep block (`requestedDays`, `simulatedDays`, `wakeReason`, `quietDay`, `clampedToDays` - `dispatcher.ts:1652-1680`) in a typed `TurnResultView` field rather than free-form data.
+- Type the wake reason: `{ reason: 'critical_alert', alertIds } | { reason: 'bankrupt' } | { reason: 'completed' }` (`phase-advance.ts:273-279`).
+- Publish the quiet-day hint with its suppression reason (which alert or deadline suppressed it) so the briefing can explain an absent hint.
+- Expose the interrupt default and the season horizon in the sleep dialog from the session, not a client constant.
 
 ## Accessibility
 
-- The Sleep dialog is keyboard operable; the stepper supports arrow keys and typed numbers, and the interrupt is a real radio group, not a mystery toggle.
-- The sleep sequence respects reduced motion: day-by-day text instead of a moving clock.
-- Severity on the wake card is icon plus text; the source is a written zone/pen name.
-- The quiet-day hint is text, never a sound-only cue.
-- The wake card focuses its heading politely, announces once via `aria-live`, and never steals focus mid-form.
-- Day counts and money use tabular figures with units.
+- The stepper is a real spinbutton with arrow keys, typed digits and an accessible name "Days to sleep, 3 of 5" matching the visible count.
+- Interrupt modes are a radio group with descriptions, not a mystery toggle; focus order is stepper -> radios -> confirm.
+- The wake card is `role="alertdialog"` or a focus-trapped dialog with Escape returning focus to the Rest button.
+- The sleep sequence uses text, not motion, for progress; reduced motion swaps the clock animation for a static day list.
+- Severity is icon plus word; the quiet hint is text, never a sound-only cue.
+- At 360 px the dialog and wake card stack in one column with no horizontal scroll, and stepper, radios and primary button keep 44 px targets.
+- With the dialog open, axe should be clean and no raw alert id, phase code or JSON should appear outside a technical-details disclosure.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows time advances in days and phases and that alerts have severity.
-- **Likely misconception:** "Sleeping is safe because I asked for it." The preview and the wake card teach that sleep is a filter, not a pause: critical alerts still reach the player.
-- **First success:** being woken by a real withdrawal alert, resolving it and returning to sleep.
-- **Teaching order:** single-phase advance -> multi-day sleep -> interrupt modes -> wake card -> quiet hint -> interrupted recap.
-- **Safe practice:** practice exists only on the Manual session setup (`PlayScreen.tsx:136`, `400`); a seeded critical event there lets the player rehearse the wake card, and the interrupt can be toggled freely before sleeping.
+- **Prerequisites:** the player knows time moves in days and phases and that alerts have severity.
+- **Likely misconception:** "Sleeping is safe because I asked for it." The preview and the wake card must teach that sleep is a filter, not a pause.
+- **First success:** being woken by a real withdrawal alert, resolving it, and sleeping the remaining days.
+- **Teaching order:** single phase -> next day -> multi-day sleep -> interrupt modes -> wake card -> quiet hint -> interrupted recap.
+- **Safe practice:** practice mode with a seeded critical event; the interrupt can be toggled freely before sleeping and a sleep in practice never changes standings.
 
 ## Usability risks
 
-- **The quiet hint claims quiet over a warning** - prevention: the hint is the engine's and is suppressed by any warn-or-worse alert or near deadline; recovery: the briefing shows what suppressed it.
-- **A critical wake is suppressed** - prevention: the preview lists wake-worthy alerts and the interrupt setting before sleeping; recovery: a retroactive wake card and a missed-alert report.
-- **Warn-level noise interrupts sleep** - prevention: only critical ids are wake-worthy (`zone-observation.ts:76-107`) and the preview says so; recovery: the alert waits in the morning briefing.
-- **Trust risk: the player believes `none` still protects them** - prevention: the option explains "no early wake" plainly; recovery: the recap names what passed while sleeping.
+- **The quiet hint claims quiet over a warning** - prevention: the hint is engine-computed and suppressed by any warn-or-worse alert or near deadline; recovery: the briefing names what suppressed it.
+- **A critical wake is suppressed** - prevention: the preview and interrupt setting are visible before sleeping; recovery: the retroactive wake card and a missed-alert report.
+- **Warn-level noise interrupts sleep** - prevention: only critical ids are wake-worthy and the preview says so; recovery: the alert waits in the briefing.
+- **Trust risk: the player believes `none` still protects them** - prevention: the setting says "no early wake"; recovery: the recap names what passed while sleeping.
+- **A deadline falls inside the sleep silently** - prevention: the preview pins every deadline and the season end the range would cross; recovery: the receipt names it and offers the resolving tool.
+- **Dismissing the quiet hint hides the alerts** - prevention: dismiss collapses only the hint; recovery: "show hint" restores it while alerts keep their own section.
 
 ## Emotional experience and pacing
 
 - **Before:** the relief of ending the day and the small trust fall of sleeping.
-- **During:** calm - the clock moves without demanding attention.
+- **During:** calm - the clock moves without demanding attention, but the "watching" line says someone is on guard.
 - **After:** either a clean morning or a focused jolt when the wake card appears.
-- **Peak and ending:** the peak is the early wake that saves a pen; the ending is the morning briefing. Remove the feeling of having missed something while away.
+- **Peak and ending:** the peak is the early wake that saves a pen; the ending is the morning briefing with its receipt. Remove the feeling of having missed something while away.
 
 ## Juice and feedback moments
 
 - **Sleep begins** (level 1): the day counter steps quietly and the "watching" line appears; reduced motion: static line; sound: none.
-- **Early wake** (level 2): the wake card slides in with the alert source and one pulse; reduced motion: static card; sound: one alert tone, opt-in.
-- **Quiet morning** (level 3): the briefing shows a calm hint and the day summary; reduced motion: static; sound: quiet chime, opt-in.
+- **Early wake** (level 2): the wake card slides in with the source and one pulse; reduced motion: static card; sound: one alert tone, opt-in.
+- **Quiet morning** (level 3): the briefing shows the calm hint and the day summary; reduced motion: static; sound: quiet chime, opt-in.
 
 ## Open questions
 
-- Should the player choose which alert types are wake-worthy, or is `critical` the only honest setting?
-- How long can a multi-day sleep be before the recap becomes a wall of events?
-- Does a quiet-day hint build trust or teach the player to stop reading the briefing?
+- Should the player choose which alert types are wake-worthy, or is critical the only honest setting?
+- How long can a multi-day sleep be before the receipt becomes a wall of events?
+- Does a quiet-day hint build trust or train the player to stop reading the briefing?
 
 ## Acceptance criteria
 
@@ -123,32 +128,20 @@ Legend: yes = the mode has a working surface for this; partial = raw data or a g
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and can be inspected.
 - [ ] A critical zone, pen or withdrawal alert shortens a seeded multi-day sleep when the interrupt is `critical`.
-- [ ] Interrupt mode `none` never wakes early, and single-phase advances are unchanged.
-- [ ] The quiet-day hint is absent whenever a warning-or-worse alert or a near deadline exists, and the briefing says why when it is absent.
+- [ ] Interrupt `none` never wakes early, and single-phase sleeps are unchanged.
+- [ ] The quiet-day hint is absent whenever a warning-or-worse alert or a near deadline exists.
 - [ ] The wake card names the alert, its source and the enabling action.
 - [ ] Handling the waking alert and returning to sleep continues the remaining days.
-- [ ] An interrupted sleep is recorded in the journal with its reason, and a completed sleep shows a slept-through summary.
-- [ ] A sleep past the run horizon is clamped and the applied day count is shown before commitment.
+- [ ] An interrupted sleep is recorded in the journal with its reason.
+- [ ] The day count is whole, bounded by the days left, defaulted, and a clamp is echoed with its reason.
+- [ ] The confirm button states the day count, the phases committed and what could wake the player.
+- [ ] The morning briefing opens with a receipt that reconciles the days slept, and a wake names the alert and source that cut it short.
+- [ ] At 360 px the sleep dialog and wake card have no horizontal overflow and controls keep 44 px targets.
+- [ ] Axe is clean with the sleep dialog open, and no raw alert id, phase code or JSON appears outside a technical-details disclosure.
 
 ## Core dependencies (out of scope)
 
 - Which alert ids are critical, and the wake filter for zones, pens and withdrawals, are engine-owned.
-- The sleep and clock advancement logic lives in the runner; the UI displays the decision.
+- Sleep and clock advancement live in the runner; the UI displays the decision.
 - Whether the quiet-day hint is suppressed is engine logic; the UI must not compute its own quiet state.
-- If the wake helper is never consulted by a sleep path, that is an engine wiring fix, not a UI toggle.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
-- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
-- **Still open:**
-  - `src/_astro/src/islands/GameScreen.tsx:587-596` advances directly through `/advance`, so the Guided player never chooses a day count or an interrupt mode; `manager.ts:688-694` builds `end_phase` with empty args.
-  - `src/_astro/src/game/action-catalog.ts:936-948` defines the advance chores with no `extraInputs`, so `wake_in_days` and `interrupt` never appear as labelled inputs; only the raw JSON editor exposes them (`action-dialog.tsx:207-220`).
-  - Nothing in `src/_astro/src` reads the runner's sleep outcome (`wakeReason`, `simulatedDays`, `quietDay`, `clampedToDays`) - a grep for `wake`, `sleep` and `quietDay` finds no consumer.
-  - `quiet_day_hint` is emitted only in the `end_phase` tool result at morning (`clock.ts:99-107`), not in `TurnContext`; the Hud and briefing cannot show it without parsing an old result.
-  - The wake card cannot name the alert in player language: `wakeReason.alertIds` are raw zone ids (`phase-advance.ts:372-379`), and the alert detail is only in the flat merged list.
-  - Warn-level alerts never interrupt (correct) but nothing tells the player they waited: the "2 warnings waited for you" line does not exist.
-  - There is no interrupted-sleep history beyond the generic journal entry; the season recap has no interrupted vs uninterrupted comparison.
-  - Guided Farm has no practice entry (`PlayScreen.tsx:136`, `400` are the only practice toggle), so a seeded critical wake cannot be rehearsed safely in Guided.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.
+- If the wake helper is never consulted by the sleep path, that is an engine wiring fix, not a UI toggle.

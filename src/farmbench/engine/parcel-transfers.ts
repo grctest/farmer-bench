@@ -1,12 +1,9 @@
 /**
- * Parcel buy/sell, rent/lease mechanics and grazing contracts (Plan 29 §F).
- * Buys close at market value plus closing costs; sales report capital gains;
- * flexible leases add a revenue/yield bonus above a trigger; crop-share
- * defaults to 50/50 yield and input splits; pasture and grazing leases price
- * per acre or per AUM. Drainage assessments, scenario-only seed-production
- * premiums and practice/grain-bank premiums complete the land-rights set.
- * Hunting leases, conservation/utility easements and water-quality trading
- * credits are excluded and have no representation here.
+ * Parcel buy/sell, rent/lease mechanics and grazing contracts. Buys close at
+ * market value plus closing costs; sales report capital gains; crop-share
+ * defaults to 50/50 yield and input splits. Hunting leases, conservation/utility
+ * easements and water-quality trading credits are excluded and have no
+ * representation here.
  */
 
 /** Closing costs on parcel purchases, percent of market price. */

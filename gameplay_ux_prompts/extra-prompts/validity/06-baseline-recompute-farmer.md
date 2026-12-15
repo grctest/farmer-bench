@@ -47,6 +47,9 @@ You are the auditor who refuses to take the bank's word for the balance. A suppl
 | Remove the probe | Probe banner > Remove | - | Supplied claims return to their real state |
 | File a finding | Baselines > File finding | Field or probe | A finding attached to the run |
 
+- **Control notes:** the baseline is a picker showing its committed seed, never a typed baseline id; Rerun is the one primary action, the trust probe is separate and labelled, and the comparison table is read-only.
+- **Bounds and defaults:** NAV is currency and finalHash is a hash, each in its own row with a unit; supplied values are prefilled but always labelled "supplied - unverified".
+
 ## Screens and panels
 
 - **Baseline card:** baseline id, committed seed, supplied NAV and finalHash, recomputed NAV and finalHash, and state (verified / mismatch / unverified / not recomputed).
@@ -63,6 +66,8 @@ You are the auditor who refuses to take the bank's word for the balance. A suppl
 - **Hash is not enough:** a matching finalHash with a mismatched NAV is still shown as blocked, with the NAV row highlighted.
 - **Honest unavailable:** no rerun artifact means "not recomputed" - never "matches" and never a zero.
 - **Never hide:** a supplied value with no artifact, a mismatched field, or a gate that accepts supplied values.
+- **Deal before commitment:** the supplied NAV and hash with their source, and the absence of a rerun artifact, are shown before Rerun starts; the probe states "release must stay blocked".
+- **Receipt in place:** the rerun keeps "seed 1 - NAV 48,300 (supplied 52,000) - finalHash 4c1e... (match)" in the card with the gate status.
 
 ## Progression and unlocks
 
@@ -90,6 +95,8 @@ The rerun can be a job. The job view shows the committed seed, the artifact it p
 - Currency and hashes use tabular figures with units; hashes are copyable in full and wrap visually without truncation.
 - Reduced motion: no count-up on recomputed values; the settled number appears directly.
 - "Baseline", "finalHash", "NAV" and "supplied claim" are explained in a tooltip on first use.
+- 360 px: the comparison table becomes two field cards (NAV, finalHash), each stacking supplied, recomputed and delta.
+- Axe: verified, mismatch and unverified are words in the accessible name; hashes wrap without truncation and stay copyable.
 
 ## Player mental model and learnability
 
@@ -105,6 +112,8 @@ The rerun can be a job. The job view shows the committed seed, the artifact it p
 - **A hash match is mistaken for a full match** - prevention: each field has its own row and the gate blocks on either; recovery: inspect the NAV row.
 - **A favorable number is trusted because it is convenient** - prevention: show its source and the missing artifact beside it; recovery: reject the claim and file the gap.
 - **A missing artifact reads as a match** - prevention: a distinct "not recomputed" state; recovery: run the baseline.
+- **A hash match mistaken for a full match** - prevention: the NAV row carries its own state and the gate blocks on either; recovery: inspect the NAV row.
+- **A disabled Rerun with no reason** - prevention: when the committed seed is unavailable the button says so and links the baseline detail; recovery: file the gap as a finding.
 
 ## Emotional experience and pacing
 
@@ -136,6 +145,11 @@ The rerun can be a job. The job view shows the committed seed, the artifact it p
 - [ ] Supplied values without a rerun artifact are rejected as unverified.
 - [ ] A missing rerun artifact shows "not recomputed", never a match.
 - [ ] A gate that accepts supplied values is labelled advisory and never shown as passing.
+- [ ] Supplied NAV and finalHash are labelled as claims beside the recomputed values, each in its own row with a unit.
+- [ ] A matching hash with a mismatched NAV is still shown as blocked, with the NAV row highlighted.
+- [ ] No rerun artifact reads "not recomputed", never "matches".
+- [ ] The trust probe's rejection is visible in place, and removing it restores the prior state.
+- [ ] At 360 px no horizontal overflow, and axe is clean with the probe dialog open.
 
 ## Core dependencies (out of scope)
 

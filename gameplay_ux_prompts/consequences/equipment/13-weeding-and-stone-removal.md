@@ -45,6 +45,9 @@ You are walking a field with an eye on the ground: stones that will bruise next 
 | Repair | Repair shop | Implement, parts | Posts downtime and cost |
 | Sell implement | Auction house | Implement | Quote from condition |
 
+- **Control specificity:** the field and implement are pickers (the field shows weed stage, stone load and moisture, the implement its condition, calibration and tractor pairing), and the pass is a select of what the attached implement can do.
+- **Bounds, units and defaults:** depth is a bounded number in cm defaulted to the calibrated setting; acres defaults to the full field; the tractor picker refuses an underpowered pairing in text rather than hiding it; every figure shows seeds/m², kg/ha, % or acres.
+
 ## Screens and panels
 
 - **Implement tiles:** condition, hours, service, depth calibration chip, tractor pairing.
@@ -60,6 +63,8 @@ You are walking a field with an eye on the ground: stones that will bruise next 
 - **After commitment:** settled seedbank, stone load, compaction, implement wear, journal.
 - **Warnings:** wrong stage, wet or frozen ground, stone load high, calibration overdue, tine strike, tractor missing.
 - **Never hide:** that weed seed return is multi-season, that a wet pass compacted the soil, or that a stone load will reach harvest.
+- **Deal before commitment:** the pass dialog shows acres, expected stone removed, expected weed control, compaction risk, fuel, the round cost and cash before → after in one block before Confirm; an unknown figure says "not published", never 0.
+- **In-dialog receipt:** the pass, calibration and treatment dialogs keep a receipt - settled seedbank, stone load, compaction, implement wear and the cost lines - with "Do another" until dismissed.
 
 ## Progression and unlocks
 
@@ -89,6 +94,8 @@ You are walking a field with an eye on the ground: stones that will bruise next 
 - Seeds/m², kg stones/ha, % compaction, acres and $ with tabular figures.
 - Reduced motion: field strips settle instantly; no shaking on a strike.
 - Seedbank, stone bruise, inter-row, resistance and compaction have plain-language tooltips.
+- The field ground card and pass planner fit 360 px with no horizontal overflow; depth steppers and Confirm are 44 px targets; axe reports no serious or critical violations in the pass dialog.
+- Stage, stone load and compaction are icon plus words with numbers ("stage 3 - seeding", "stones high - 2.1 t/ha"), so the band shading is never the only signal.
 
 ## Player mental model and learnability
 
@@ -104,6 +111,8 @@ You are walking a field with an eye on the ground: stones that will bruise next 
 - **The seedbank is mistaken for the visible weeds** - prevention: the card separates current weeds from the seedbank and the projected return; recovery: the multi-season projection shows when it pays down.
 - **A wet pass is completed as if dry** - prevention: moisture and compaction risk are shown before commit; recovery: the compaction stays on the field and the next dry pass is offered.
 - **Stone damage surprises at harvest** - prevention: the stone load band appears on the field from day one; recovery: the harvester dockage names it.
+- **The pass is blocked by a missing tractor and the reason is only a greyed row** - prevention: the planner writes the reason in text ("no 75 hp tractor free - 2 busy") beside the tractor list; recovery: the field and implement stay selected so the pass runs as soon as one frees.
+- **The expected weed control is read as a settled result** - prevention: the control and stone figures are labelled estimates until the pass settles; recovery: the receipt shows the settled seedbank and load with the difference explained.
 
 ## Emotional experience and pacing
 
@@ -134,6 +143,10 @@ You are walking a field with an eye on the ground: stones that will bruise next 
 - [ ] Seed return from a seeded weed persists into the next season.
 - [ ] A stone load is traceable to harvest bruise dockage.
 - [ ] Implement wear, repair and crop sales reconcile once in the ledger.
+- [ ] No raw implement id, tool name or JSON appears on a player surface; the implement and pass are named in words.
+- [ ] Depth and acres are bounded, unit-labelled and defaulted; an unpublished value reads "not published", not 0.
+- [ ] The pass dialog shows the deal (expected control, stone removed, compaction risk, fuel, cash before → after) before Confirm and ends in a receipt with "Do another".
+- [ ] The pass dialog is 360 px overflow-free and axe serious/critical clean, and stage and stone load read without the band shading.
 
 ## Core dependencies (out of scope)
 

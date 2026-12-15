@@ -4,100 +4,109 @@
 
 ## Verdict
 
-Partially supported - the Storage desk is one of the strongest desks in the dashboard (structure cards, lot passports, a risk table, alerts and quick actions) and the sale and haul wizards already produce itemized estimate tickets, but there is no bin strip with per-bin actions, no Aerate panel with an estimate, no Prep drawer and no side-by-side outlet comparison.
+Partially supported - the Storage desk lists structures with capacity and named risk states, opens lot passports with moisture, heating and wet-holding flags, shows storage guidance and offers prep/repair quick actions, the sale wizard gates moisture with an itemized estimate, and the Settlement desk reconciles tickets; but there is no bin strip with risk badges, no Aerate panel separating estimate from settled, no Safety card, no Prep drawer, and no delivery wizard comparing outlets line by line.
 
 ## What the prompt asks for
 
-- A Storage desk with a bin strip: each bin's lot, moisture, days held, risk badge and next enabling action.
-- A lot passport: quantity, moisture, grade, days held, value, handling history and a one-sentence risk explanation.
-- An Aerate panel: current and target moisture, fan hours needed (estimate), cost, expected value change and "this is an estimate until the night settles".
-- A Prep drawer: empty-bin check, bait toggle, owner hours, cost and the prep quality that will apply.
-- A Safety card: heating, mycotoxin suspicion and failed asset, each with its cause and enabling action - never a bare red badge.
-- A Delivery wizard comparing outlets with base price, estimated discounts, freight and net, every line marked estimate or settled.
-- Move, inspect and repair flows, with a single repair quote for a failed bin.
-- Warnings for a wet lot's clock crossing a band, rising heating risk, a failed bin, mixed moistures and near-full capacity.
-- Keyboard path, word-plus-icon risk badges, units, a table mode for the bin strip and reduced motion.
+- Know every lot: moisture, temperature risk, days held, grade and value in one place.
+- Prep before fill: clean and bait a bin, and see the prep multiplier and cost before it posts.
+- Move grain safely: store, transfer, and never mix wet with dry without a warning.
+- Aerate to equilibrium: run fans toward a target moisture and watch the value change honestly.
+- Watch wet-holding clocks: a wet lot has a countdown; act before it runs out.
+- Fix what fails: inspect and repair a failed bin or silo without paying twice.
+- Sell at the right time: read grade and dockage on the ticket and compare outlets.
+- Read the result: the passport updates, a journal line with moisture before -> after and the value or cost, and the ledger line.
+- Warn before harm: a wet clock crossing a band, heating risk rising, a failed bin, mixed moisture, capacity nearly full.
+- Keep estimate versus settled explicit: aeration targets are estimates; Night shrink and grade are settled and shown after the tick.
+- Never hide the reason a lot lost grade or why a sale was refused.
+- Keep it accessible: keyboard path, no color-only risk (word plus icon), units everywhere, a table view of the bin strip, reduced motion with settled numbers, and 8th-grade explanations of aerate, equilibrium moisture, dockage and mycotoxin.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Bin strip with fill, moisture, days, risk, grade | partial | partial | no | Structure cards capped at six (`storage-desk.tsx:320-361`); a compact lot list renders inside `CropDesk` (`:1188-1215`) from `binStrip` (`crop-plan.ts:400-425`) |
-| Lot passport with value and handling history | partial | partial | partial | `LotPassportPanel` (`storage-desk.tsx:82-141`) plus `storageLotPassport` (`lot-quality.ts:354-452`): moisture, grade, storability, loss, temp, RH, ventilation, held days, flags; no value or history |
-| Days held and wet-holding clock | partial | partial | no | Risk table shows `elapsedHoldingDays` / `holdingWindowDays` and `wetHoldingHours` (`storage-desk.tsx:376-447`); no band names or countdown |
-| Heating and mycotoxin suspicion | partial | partial | no | `siloHeatingRisk`, `mycotoxinRiskIndex`, `sampleGradeSuspected` on the lot (`protocol.ts:838-858`); badges and the risk table |
-| Aerate with target, cost and estimate | no | partial | no | `manage_storage` action `aerate` (`storage.ts:2089-2106`, `:2380`); the Guided catalog has only `dry-grain` (`action-catalog.ts:582-589`) |
-| Prep drawer | no | partial | no | `prepFreshDaysRemaining` is projected (`protocol.ts:834`) but never rendered; `prep_bin` / `bait` are `manage_storage` actions (`storage.ts:2380-2395`) |
-| Safety card with cause and action | partial | partial | no | Badges (`storage-desk.tsx:349-358`) and a flat alert list (`:367-375`); `StorageAlertView.enablingTool` is never shown |
-| Delivery and outlet comparison | partial | partial | no | `HaulSettleWizard` (`settlement-desk.tsx:307`) compares one elevator; `GrainSaleWizard` (`market-desk.tsx:672`) estimates the ticket; `ElevatorView` (`protocol.ts:738-746`) |
-| Estimate versus settled markers | partial | partial | no | Sale ticket is labelled an estimate (`grain-sale-wizard.tsx:81-84`; `sale-estimate.ts:12`); no aeration estimate or settled comparison |
-| Move and store grain | partial | partial | partial | `store-grain` action (`action-catalog.ts:503-509`); `manage_storage` `move` is Manual (`storage.ts:2395`) |
-| Repair a failed bin with one quote | no | partial | no | Condition is shown; `repair_structure` (`machinery-repair.ts:500`) is only a specialist tool |
-| Alerts with code and next action | partial | partial | no | `StorageAlertView` list (`storage-desk.tsx:367-375`); the enabling tool is not rendered |
+| Bin strip with lot, moisture, days held, risk badge, grade | partial | partial | no | Structure list with capacity and status (`storage-desk.tsx:550-700`); `structureStatus` (`:96`) names wet holding and expired prep; the lots table shows moisture, risk words and wet hours (`:817-877`) |
+| Lot passport: quantity, moisture, grade, days held, value, history | partial | partial | no | `LotPassportPanel` (`storage-desk.tsx:168`) renders `storageLotPassport` (`lot-quality.ts:375`) rows and flags |
+| Prep drawer with empty-bin check, bait toggle, cost, multiplier | partial | partial | no | `prepBin` (`storage.ts:814`) enforces an empty-ish bin and idempotence; the desk shows prep freshness (`storage-desk.tsx:437-443`) and a quick action (`:624`) but no multiplier preview |
+| Aerate panel with fan hours, cost, expected value change | partial | partial | no | `aerateStorage` (`storage.ts:1698`) with `AERATION_FAN_COST_CENTS_PER_HOUR` (`:271`); the action is a generic form (`action-fields.ts:715`) with target moisture only, no fan hours, no panel |
+| Safety card: heating, mycotoxin, failed asset, enabling action | partial | partial | no | `StorageHints` flags heating risk and wet holding (`storage-desk.tsx:296-320`); no dedicated card, no mycotoxin line in the card |
+| Wet-holding clock with bands | partial | partial | no | "Hold: {hours}h of {limit}h limit" (`storage-desk.tsx:309-313`); no band names or countdown bar |
+| Mixing warning: wet with dry | yes | yes | no | `mixingWarning` (`lot-quality.ts:261`) used in the haul-settle wizard (`haul-settle-wizard.tsx:55`) and market depth (`market-depth.tsx:112`) |
+| Inspect and repair a failed bin once | partial | partial | no | `inspect_infrastructure_asset` (`infrastructure.ts:234`), `repair_infrastructure_asset` (`:274`); quick action `storage-desk.tsx:624` |
+| Delivery wizard with outlet comparison, estimate/settled lines | partial | partial | no | `GrainSaleWizard` (`grain-sale-wizard.tsx`) shows `estimateSale` rows, a price ladder and `SaleGateBanner` (`:158`); `DestinationBoard` lists receiving slots (`destination-board.tsx:47`); `schedule_delivery` (`logistics.ts:966`) |
+| Settlement ticket reconciliation | partial | partial | no | `settlement` receipt and `reconcileTicket` (`settlement-desk.tsx:276-278`), `ticket-reconcile.ts:40` |
+| Suggestion card for a wet or heating lot | partial | partial | no | `bin-heating` suggestion (`suggestions.ts:218`) names the lot and reason; no wet-holding-days card |
+| Empty state for no grain | partial | partial | no | Empty lot passport text (`storage-desk.tsx:177`); no desk-level first-run state |
 
-Legend: yes = the requirement is fully available in that surface; partial = a named piece is available but the core of the requirement is missing; no = nothing in that surface supports it.
+Legend: yes = reachable and complete for the requirement; partial = reachable but missing state, preview or recovery; no = absent from that mode; n/a = the mode does not have that surface.
 
 ## Gaps
 
-- The structure grid is capped at six with no "show all" (`storage-desk.tsx:320`), so on a large farm most bins are invisible, and clicking a structure does not filter lots or offer actions.
-- There is no Aerate panel: fan hours, energy cost, expected moisture drop and expected value change are never computed or shown; `aerate` exists only inside the Manual `manage_storage` form.
-- `prepFreshDaysRemaining` is on the wire but unused, and there is no Prep drawer to consume it or to show the bait toggle, owner hours and multiplier.
-- The Safety card is missing: risks are badges and a table row, and `StorageAlertView.enablingTool` (`protocol.ts:860-865`) is dropped by the UI.
-- The wet-holding clock has no band names or countdown on the tile; it appears only as a number pair in a secondary table.
-- There is no repair quote or idempotent repair card for a failed bin.
-- Outlet comparison is absent: `HaulSettleWizard` estimates one elevator, `GrainSaleWizard` estimates one channel, and `MarketDesk` lists prices separately.
-- The passport omits value and handling history, so "holding value" cannot be reconciled against the settlement ticket.
-- `StorageHints` guidance is a UI heuristic that classifies a lot by product-name tokens and unit (`lot-quality.ts:598-633`, `:660-885`); a misnamed product gets the wrong curing or drying advice.
-- There is no table-mode toggle for the bin strip and no per-lot action in the risk table.
+- No bin strip: the Storage desk's structure list is a capacity list, not a row of tiles with lot moisture, days held, a risk badge and a grade tag per bin.
+- No Aerate panel. `manage_storage action=aerate` exists, but the desk offers it as one of up to 14 generic quick actions (`storage-desk.tsx:613-621`); the fan-hours estimate, energy cost and expected value change are never laid out as estimate versus settled, and the form does not even collect fan hours (`action-fields.ts:715-728`).
+- No Prep drawer. The prep action and a freshness chip exist (`storage-desk.tsx:437-443`, `:624`), but the bait toggle, owner hours, cost and the prep quality that will apply are not previewed together.
+- No Safety card: heating risk is a hint line inside a detail panel (`storage-desk.tsx:296-320`), not a card with cause and enabling action; mycotoxin suspicion has no row in the card.
+- The wet-holding clock is a text fraction, with no band names or countdown bar, and it lives in the hints panel rather than on the tile where the prompt wants it.
+- The repair flow does not prove idempotence: the quick action opens a generic repair form, and no receipt block links the asset state to one posted repair.
+- `GrainSaleWizard` is a sale estimate, not a delivery wizard: it has no outlet comparison table with base price, discounts, freight and net per outlet, and it labels the whole ticket "Estimate only" (`grain-sale-wizard.tsx:152-154`).
+- The suggestion engine raises `bin-heating` only (`suggestions.ts:218`); a wet lot inside its limit, an expired prep or a bin near capacity produces nothing.
+- No storage-first empty state: the desk-level empty is a line inside the passport panel (`storage-desk.tsx:177`).
 
 ## Proposed UX
 
-- **Bin strip**: horizontally scrollable tiles - name, fill bar, lot moisture, days held, risk badge (ok, watch, heating, failed) and a mini grade tag. Clicking a tile opens the passport; a table toggle shows the same fields.
-- **Lot passport panel**: keep `LotPassportPanel`, add the one-sentence risk explanation at the top, the holding value with its basis and a link to the source record.
-- **Aerate panel**: current moisture, target input, fan hours (estimate), energy cost, expected moisture drop and value change, with a footer: "Estimate until the night settles - the passport shows the settled result." Confirm runs the fan action.
-- **Prep drawer**: empty-bin check (blocked with "move the lot first"), bait toggle, owner hours, cost and the resulting prep quality. The move action is one tap away when blocked.
-- **Safety card**: one row per real risk - heating, mycotoxin suspicion, failed asset - with the cause, the enabling action and a link to the affected lot. No risk, no card.
-- **Delivery wizard**: a lot picker and an outlet table with base, estimated discounts, freight and net, each row marked estimate or settled, plus a reconcile note when the ticket arrives.
-- **Primary flow**: see a wet bin on the strip -> open the passport -> aerate with an estimate -> read the settled result -> prep an empty bin -> deliver with a net comparison -> read the ticket.
+- **Bin strip (top of the Storage desk):** one tile per bin - name, fill bar, lot moisture, days held, a named risk badge (ok, watch, heating, failed) with an icon, and a mini grade tag; selecting a tile opens the passport beside it, never a stack of open panels.
+- **Lot passport:** quantity, moisture, grade, days held, holding value, handling history and a one-sentence risk explanation; the value is labelled "holding value" and the sale ticket is the settlement.
+- **Aerate panel:** current and target moisture, fan hours needed (estimate), energy cost, expected value change and "this is an estimate until the night settles"; after the Night tick the settled moisture and value appear beside the estimate.
+- **Prep drawer:** empty-bin check with a one-tap Move if it is not empty, bait toggle, owner hours, cost and the prep quality that will apply.
+- **Safety card:** heating, mycotoxin suspicion and failed asset, each with the cause and the enabling action; never a bare red badge.
+- **Delivery wizard:** outlet comparison with base price, estimated discounts, freight and net; every line marked estimate or settled; a refused sale names the moisture limit or inspection defect and points at the aerate panel.
+- **Primary flow:** read the strip -> open a lot -> aerate once and watch the value settle -> prep the next bin -> move a lot -> watch a wet clock -> repair a failed bin -> compare outlets and sell.
+- **Empty state:** "No grain in storage yet. Store a harvested lot to start the bin strip."
 
 ## Data and server needs
 
-- `StorageDeskView` already carries most fields (`protocol.ts:867-873`). Add per-lot value, handling history and the risk explanation sentence if the engine keeps them.
-- Expose aeration estimate inputs (fan hours, kWh, equilibrium moisture) as a bounded estimate object with an explicit `basis: 'estimate'` marker, plus the settled result after the night.
-- Add prep cost and multiplier fields to the structure view and a repair quote to the failed-asset state.
-- Extend the sales desk projection for outlet comparison (base, discounts, freight, net), or reuse the existing elevator fields in one table (`protocol.ts:738-746`).
-- Keep the estimate-versus-settled distinction in `PreviewResult.details` so the ticket can tag every line.
+- Project a bin-level view (binId, lotId, moisture, daysHeld, risk state, grade, capacity used) instead of making the client scan records; `StorageDeskView` already publishes structures and lots (`protocol.ts:1523`).
+- Return the aeration estimate as structured fields (fanHours, costCents, expectedMoistureDrop, expectedValueDeltaCents) and the settled result after the Night tick, with a source marker for each.
+- Expose prep cost, owner hours, bait cost and the prep multiplier through the prep action preview (`storage.ts:814`).
+- Add a single repair quote keyed to the asset state so a repair is idempotent and the receipt can link to it (`infrastructure.ts:274`).
+- Add the mycotoxin suspicion state and its source to the safety slice if the engine holds it; otherwise show "not published".
+- Extend the delivery projection with per-outlet base, discount, freight and net lines and their estimate/settled marker (`logistics.ts:966`).
+- Emit wet-holding band transitions as alerts so the suggestion engine and the tile badge share one source.
 
 ## Accessibility
 
-- Keyboard path: map -> Storage desk -> bin tile -> passport -> action -> dialog -> confirm; `useFocusTrap` covers dialogs and focus must return to the tile.
-- Risk badges carry a word and an icon (thermometer, drop, wrench), never colour alone - the current badges already use text.
-- Units everywhere with tabular figures: %, bu, $/bu, days, kWh.
-- The bin strip table mode is an equal view for screen readers; the passport is a definition list.
-- Reduced motion disables the fill-bar animation; settled numbers appear at once (`global.css:216-219`).
-- 8th-grade copy with glossary entries for aerate, equilibrium moisture, dockage and mycotoxin.
+- Full keyboard path: map -> Storage desk -> bin tile -> passport -> action -> dialog -> confirm; focus is trapped and restored.
+- No color-only risk: each badge has a word and an icon (thermometer, drop, wrench).
+- Units everywhere: %, bu, $/bu, days, kWh; tabular figures.
+- The bin strip can switch to a table with the same fields for screen readers.
+- Reduced motion stops the fill-bar animation; settled numbers appear at once.
+- At 360 px the bin strip goes one tile per row, the passport and aerate panel stack, and no horizontal overflow appears; bin tiles and dialog buttons are 44 px targets; axe is clean (no serious/critical) on the passport and aerate dialog.
+- Each risk badge's accessible name matches its visible word, the moisture dial has a text value, and copy is 8th-grade with aerate, equilibrium moisture, dockage and mycotoxin explained on first use.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** grain can spoil, moisture and heat drive spoilage, air movement dries and cools, and selling depends on quality.
-- **Likely misconception:** grain in a bin is finished. The passport must show storage as active work - moisture changes, clocks advance, grade can fall.
-- **First success:** aerating one lot and seeing moisture and value settle in the right direction.
+- **Prerequisites:** grain can spoil; moisture and heat drive spoilage; air movement dries and cools; selling depends on quality.
+- **Likely misconception:** grain in a bin is finished. The passport must show that storage is active work - moisture changes, clocks advance, grade can fall.
+- **First success:** aerating one lot and seeing the moisture and value settle in the right direction.
 - **Teaching order:** read the passport, aerate, prep, move, watch a clock, repair, sell.
-- **Safe practice:** practice mode with one safe bin; aeration is reversible and a delivery can be previewed and cancelled before confirming.
+- **Safe practice:** practice mode with a single safe bin; aeration is reversible, and a delivery can be previewed and cancelled before confirming.
 
 ## Usability risks
 
-- **The aeration estimate is read as a promise** - prevention: label the target an estimate and show the night result separately; recovery: the passport history lists estimate versus settled.
-- **A wet lot's clock is ignored until grade falls** - prevention: days-held and band names live on the tile, not only in the passport; recovery: the safety card names the lot and the action.
+- **The aeration estimate is read as a promise** - prevention: the target is labelled an estimate and the Night result is shown separately; recovery: the passport history lists estimate versus settled.
+- **A wet lot's clock is ignored until grade falls** - prevention: the days-held counter and band names are on the tile, not hidden in the passport; recovery: the safety card names the lot and the enabling action.
 - **A failed bin is repaired twice** - prevention: the repair action is idempotent and the quote is shown against the asset state; recovery: the journal links the single repair receipt.
-- **Trust risk: bin value is trusted while the ticket disagrees** - prevention: the passport value is labelled "holding value" and the ticket is the settlement; recovery: the delivery wizard reconciles both lines.
+- **Trust risk: the bin value is trusted while the sale ticket disagrees** - prevention: the passport value is labelled "holding value" and the ticket is the settlement; recovery: the delivery wizard reconciles the two lines.
+- **A wet-holding clock that is not published reads as safe** - prevention: an unavailable clock says "not published" and the risk badge stays at watch, never ok; recovery: the safety card names the lot and the aerate action.
+- **A failed bin's repair is disabled with no reason** - prevention: the repair button states why it cannot run ("needs $X; you have $Y") instead of greying silently; recovery: the quote stays visible and the journal links the single receipt.
+- **Aeration cost is read as final before the night** - prevention: the energy cost is marked estimate and the settled line appears after the tick; recovery: the passport history shows estimate versus settled side by side.
 
 ## Emotional experience and pacing
 
 - **Before:** responsibility - the crop is in your hands now.
 - **During:** watchful, patient work - checking, airing, waiting for the clock.
 - **After:** relief when the bin is stable and the ticket matches expectations; a sting when a lot loses grade.
-- **Peak and ending:** the peak is a bin that stays sound through a hot week; the ending is the last lot sold with a storage recap. Every risk has a visible cause and an action.
+- **Peak and ending:** the peak is a bin that stays sound through a hot week; the ending is the last lot sold with the storage season recap. Remove the feeling of helplessness: every risk has a visible cause and an action.
 
 ## Juice and feedback moments
 
@@ -108,10 +117,10 @@ Legend: yes = the requirement is fully available in that surface; partial = a na
 
 ## Open questions
 
-- Should the wet-holding clock be a hard countdown or a risk gradient - does a countdown turn storage into a timer game?
+- Should the wet-holding clock be a hard countdown or a risk gradient - and does a countdown make storage feel like a timer game?
 - Is the bin strip the right place for grade, or should grade live only on the passport?
 - How much of the drying-versus-aerating choice belongs to this persona before it becomes the dryer's job?
-- Should the UI's product-class guidance defer entirely to an engine profile, and what does it show when the engine has none?
+- When a bin has two lots at different moisture, does the tile show the worst lot or a range?
 
 ## Acceptance criteria
 
@@ -123,30 +132,14 @@ Legend: yes = the requirement is fully available in that surface; partial = a na
 - [ ] Prep requires an empty bin and shows its cost and effect before posting.
 - [ ] A failed bin shows the spoilage consequence and one repair quote.
 - [ ] The delivery ticket itemizes grade, moisture, dockage and fees with estimate/settled markers.
-- [ ] The safety card names the cause and the enabling action for every risk it shows.
-- [ ] The bin strip has a table mode with the same fields for screen readers.
-- [ ] Mixing lots with different moistures warns before the move confirms.
+- [ ] No raw tool name, engine id or JSON appears on the bin strip, passport or ticket; bins, lots and outlets are named as the player knows them.
+- [ ] Fan hours, sale quantity and bait are bounded, unit-labelled and defaulted; an over-capacity or over-limit value explains itself at the field.
+- [ ] Moisture, days held, risk state and outlet limits sit beside the choice, and holding value is visually distinct from the settled ticket.
+- [ ] An action ends in an in-dialog receipt, and a test names it: aerating a lot moves the estimate, and the night posts a separate settled moisture and value line.
 
 ## Core dependencies (out of scope)
 
-- Grain shrink, heating and spoilage math is engine authority; the UI displays it.
-- Prep multipliers, aeration equilibrium, wet-holding clocks and failed-asset factors are engine models.
+- Grain shrink, heating and spoilage math is engine authority (`drying.ts`); the UI displays it.
+- Prep multipliers, aeration equilibrium, wet-holding clocks and failed-asset factors are engine models (`storage-logistics.ts`).
 - Elevator grading, dockage and settlement are engine truth; the UI never recomputes them.
 - Bin capacity and infrastructure condition are engine state.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
-- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; ~75 code sentences.
-- **Still open:**
-  - The structure grid is capped at six with no "show all" (`storage-desk.tsx:320`), so on a large farm most bins are invisible, and clicking a structure does not filter lots or offer actions.
-  - There is no Aerate panel: fan hours, energy cost, expected moisture drop and expected value change are never computed or shown; `aerate` exists only inside the Manual `manage_storage` form.
-  - `prepFreshDaysRemaining` is on the wire but unused, and there is no Prep drawer to consume it or to show the bait toggle, owner hours and multiplier.
-  - The Safety card is missing: risks are badges and a table row, and `StorageAlertView.enablingTool` (`protocol.ts:860-865`) is dropped by the UI.
-  - The wet-holding clock has no band names or countdown on the tile; it appears only as a number pair in a secondary table.
-  - There is no repair quote or idempotent repair card for a failed bin.
-  - Outlet comparison is absent: `HaulSettleWizard` estimates one elevator, `GrainSaleWizard` estimates one channel, and `MarketDesk` lists prices separately.
-  - The passport omits value and handling history, so "holding value" cannot be reconciled against the settlement ticket.
-  - `StorageHints` guidance is a UI heuristic that classifies a lot by product-name tokens and unit (`lot-quality.ts:598-633`, `:660-885`); a misnamed product gets the wrong curing or drying advice.
-  - There is no table-mode toggle for the bin strip and no per-lot action in the risk table.
-- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

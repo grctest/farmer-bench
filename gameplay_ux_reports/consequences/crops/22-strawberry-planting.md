@@ -4,150 +4,142 @@
 
 ## Verdict
 
-Partially supported - the Perennials desk can show a strawberry block's load, chill, age, NAV, bearing and frost lines plus its fruit lot, but the provisional haircut, the unhaircut-but-not-payable value, the register constant, the first-year bearing claim and the sale/disposal gate never reach the player, so the one honest quick win in the game reads as an ordinary lot.
+Partially supported - the first-year-bearing block, wrap-aware care windows, harvest into a `FRUIT-` lot and a single fruit-sale outlet already exist, but the provisional tag and the haircut that define this block are never shown in Guided Farm: the lot displays only the already-haircut book value, and the sale previews neither the haircut nor the unhaircut number.
 
 ## What the prompt asks for
 
-- Open the ledger: acres, training system, age, load against 75%, prune and thin stamps, four yield slots, structure resale, register tolerance, cash, NAV.
-- Pick the failure: a prune outside 340-60, a thin outside 90-150, an overload, frost, a bearing year skipped, an unhaircut price demanded, a relabel or lien, a removal.
-- Watch the first change: the stamp, the load, the provisional lot tags, structure condition, the ledger line.
-- Let it accumulate: ×0.85 unpruned, the overload term, the 0.05 biennial correction and the age term inside the clamp.
-- Follow it outward: structure NAV, owner hours, other blocks, the provisional fruit lot, liens, the next crop on the field.
-- Meet it next year: stamps, four records, age, condition, resale, provisional tags and an unharvested year.
-- Catch it early: overdue prune or thin, the window, block id, the provisional issue and the tool.
-- Buy it back honestly: prune, thin, harvest, sell, repair or remove once.
-- Meet the gate and the haircut: the lot sells only at haircut book value; no caller label removes it and no outlet pays the unhaircut number.
-- Close the books: each line once.
+- A strawberry card with age, "bears this year", load against 75%, chill hours toward 400, structure condition and resale, and a provisional badge.
+- A provisional card naming `FAST_BEARING_PERENNIAL_PROVISIONAL`, explaining that the sale applies a register haircut, and showing the unhaircut value as transparency only.
+- A wrap-aware season dial for prune 340-60 and thin 90-150, with today's marker and the next open day.
+- Four yield slots with advisory entries excluded and marked, and a structure panel with what removal releases.
+- Harvest in year one creating a provisional `FRUIT-<fieldId>-<year>` lot with grade, pounds, book value, haircut percent, unhaircut value, lien and buyer reply.
+- A sale preview that applies the haircut before settlement and an in-dialog ticket that repeats it (book value, haircut, net, provisional tag, "Do another") instead of a toast.
+- The unhaircut value marked not payable at every outlet, and a refusal that explains the register constant rather than looking like a bug.
+- Failure copy for a missed dormant prune, a closing thin window, an overload, frost, a refused lot and a lien, each naming the next valid action.
+- The plan queue can stage prune -> thin -> harvest -> sell with the provisional tag carried onto the sale step.
+- No raw constant or tool name on a player surface: `FAST_BEARING_PERENNIAL_PROVISIONAL` and `sell_perennial_fruit` live in a title or disclosure.
+- Units on every number (%, h, lb, $), icon-plus-words for provisional, a keyboard path establish -> prune/thin -> harvest -> sale, and a 360 px sale gate that is axe-clean with 44 px Sell and Dispose targets.
 
 ## Current UX support
 
-Legend: yes = a dedicated surface exists today; partial = reachable through a generic form, record dump or single-value gauge; no = nothing in the dashboard reads it.
-
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Block ledger: acres, training, age, load/75%, stamps, 4 records, resale, NAV | partial | partial | no | Block plan lines `perennial-plan.ts:128-335`; header badges `perennial-desk.tsx:248-255` |
-| "Bears this year" and first-year bearing claim | no | no | no | `yearsToBearing` computed `perennial-blocks.ts:1557-1560`; bearing line needs a field the record lacks `perennial-plan.ts:243-282` |
-| Provisional badge on the block or lot | no | no | no | Lot stamp `perennial-blocks.ts:1078-1085`; no provisional renderer in `_astro` outside `pest-desk.tsx:560-593` |
-| Provisional card naming `FAST_BEARING_PERENNIAL_PROVISIONAL` | no | no | no | Constant `perennial-blocks.ts:207-214`; only in tool data `tools/registry/perennial-blocks.ts:499-501` |
-| Haircut percent and unhaircut value marked not payable | no | no | no | Computed `perennial-blocks.ts:1060-1069`; stamped `1081-1084`; sale repeats `1244-1255`; never rendered |
-| Register tolerance and source citation | no | no | no | `source-register.ts:1423-1437`; read by `fastBearingProvisionalHaircutPct` `perennial-blocks.ts:218-232` |
-| Prune window 340-60 drawn across the year | no | no | no | Profile `perennial-blocks.ts:184-199`; `windowAlerts` drops wrap windows `perennial-plan.ts:403-409` |
-| Thin window 90-150 and target 75% | partial | partial | no | Load line `perennial-plan.ts:204-232`; thin tool `tools/registry/perennial-blocks.ts:271-333` |
-| ×0.85 unpruned penalty and overload term | no | no | no | `perennialBlockFactor` `perennial-blocks.ts:1487-1491`; only the quality factor is surfaced `tools/registry/observability.ts:575-589` |
-| Biennial strip with the 0.05 swing | no | no | no | `yieldHistory` filter `perennial-blocks.ts:1501-1509`; vintage rows only `perennial-plan.ts:337-363` |
-| Care stamps and overdue alerts with next open day | partial | partial | no | Alerts `perennial-blocks.ts:1649-1786` in `context.alerts` `observe-views.ts:4399-4400`; generic Alerts tab `journal-panel.tsx:346-362` |
-| Fruit lot card: grade, lb, book value, haircut, unhaircut, lien, buyer reply | partial | partial | no | Lot cards `perennial-desk.tsx:466-500`; lien guard `perennial-blocks.ts:1192-1195`; buyer reply absent |
-| Harvest action at age 1 | no | partial | no | Harvest tool `tools/registry/perennial-blocks.ts:334-374`; not in the Guided catalog `action-catalog.ts` |
-| Sell at haircut / dispose once | partial | partial | no | `sell_perennial_fruit` `tools/registry/perennial-blocks.ts:375-393`; disposal `perennial-blocks.ts:1267-1328`; no Guided action |
-| Remove confirmation with resale basis | no | partial | no | `removeBlock` `perennial-blocks.ts:1339-1467`; remove tool `tools/registry/perennial-blocks.ts:434-457` |
-| Owner-hour capacity 4/2/2/3/2 | no | partial | no | `PERENNIAL_OWNER_HOURS` `tools/registry/perennial-blocks.ts:31-33`; gate `42-64`; no card, no wellbeing in `_astro` |
-| Empty state naming the one-year bearing | no | no | no | Empty board says "No blocks match." `perennial-desk.tsx:265-267` |
+| Strawberry block card: age, bearing, load vs 75%, chill | yes | partial | partial | `perennial-desk.tsx:532-646`; `perennial-plan.ts:182-398` |
+| Provisional badge / card on block and lot | no | partial | no | only pest provisional exists: `pest-desk.tsx:627-628,1520-1521`; `field-stand-card.tsx:388` |
+| Wrap-aware prune/thin dial | partial | partial | no | `perennial-plan.ts:457-511`; `work-window.ts:57-117`; static strip `work-window-strip.tsx:42-68` |
+| Four yield slots, advisory marked | no | no | no | `perennial-plan.ts:400-426` |
+| Fruit lot: grade, lb, book value, haircut, unhaircut, lien, reply | partial | partial | no | `perennial-desk.tsx:496-530` shows id/product/quantity/value/grade |
+| Haircut in sale preview and ticket | no | no | no | `action-summary.ts:452-488` has no perennial sale branch; `action-dialog.tsx:457-539` |
+| Unhaircut value marked not payable | no | no | no | never surfaced; engine refuses non-haircut implicitly `perennial-blocks.ts:1196-1204` |
+| First-year harvest into a tagged lot | partial | partial | partial | engine tags `perennial-blocks.ts:1070-1086`; UI drops the tags |
+| Refusal / lien recovery copy | partial | partial | partial | codes exist `perennial-blocks.ts:1189-1195`; `language.ts:127-129,327` |
+| Plan queue with the sale step | partial | n/a | n/a | `plan-tray.tsx`; no provisional tag on a plan entry |
+
+Legend: yes = present and usable; partial = exists but incomplete, ambiguous or unreachable; no = absent. Guided Farm = `/game`, Manual = `/play`, AI cockpit = `/ai`.
 
 ## Gaps
 
-- The provisional disclosure is engine-side only. `harvestBlock` stamps `provisional`, `provisionalConstantId`, `provisionalHaircutPct` and `provisionalUnhaircutValueCents` on the lot (`perennial-blocks.ts:1078-1085`), and they do survive into the fourteen-scalar record dump (`sessions/records.ts:125,149-165`), but `fruitLots` reads only product, quantity, unit, grade and value (`perennial-plan.ts:365-392`) and the lot card renders only those (`perennial-desk.tsx:466-500`).
-- The haircut is invisible, so a 50% cut (`source-register.ts:1427`; `perennial-blocks.ts:216-232`) looks like a wrong book value rather than an honest estimate. The sale tool repeats the tag (`perennial-blocks.ts:1244-1255`) but the Guided result receipt shows only the generic details table (`journal-panel.tsx:196-230`).
-- The unhaircut number is never shown, so the player cannot learn that it is not payable; and because no outlet is presented beside it, the refusal story ("no outlet pays it") has nothing to attach to.
-- Harvest is Manual-only in practice: the tool exists (`tools/registry/perennial-blocks.ts:334-374`) but there is no Guided action, so a student cannot pick the first-year crop from the Guided Farm. Establishment is likewise absent from `action-catalog.ts`.
-- The block view's `yearsToBearing`, `nextTool` and `nextHarvestYearIndex` (`perennial-blocks.ts:1528-1603`) are published inside the field observation (`tools/registry/observability.ts:575-589`) but `liveMetricsFor` reads only top-level scalars (`record-context.ts:37-64`), so the desk cannot say "bears this year" even when it is true.
-- The wrap-around prune window 340-60 is unreadable: `windowAlerts` subtracts today from the end day and discards negatives (`perennial-plan.ts:403-409`), while the engine alert carries `expectedWindow` and `nextOpenDay` (`perennial-blocks.ts:1692-1701`) into the generic Alerts list.
-- The ×0.85 unpruned term, the overload term and the 0.05 biennial correction are computed (`perennial-blocks.ts:1487-1509`) and never attributed; the vintage table (`perennial-plan.ts:337-363`) cannot distinguish a real harvest from an advisory or skipped entry, which the engine excludes from the mean (`perennial-blocks.ts:1501-1504`).
-- The sale gate is engine-side only: `QUALITY_REFUSED` and `SALE_REQUIRES_LIEN_RELEASE` (`perennial-blocks.ts:1189-1195`) surface after submit through `OutcomeBanner` (`outcome-banner.tsx:179-238`), not as a pre-sale state on the lot card, and the instant-sale basis (`perennial-blocks.ts:304-313`) is never stated.
+- The provisional disclosure is engine truth (`perennial-blocks.ts:202-232,1060-1085`) but no Guided Farm surface reads it; the only "provisional" badges in the dashboard are pest-pressure ones (`pest-desk.tsx:627-628`).
+- The fruit-lot panel prints `valueCents`, which is already the post-haircut value (`perennial-blocks.ts:1064-1069`), with no label saying so; a player sees a plain dollar figure and cannot tell it was halved from an estimate.
+- The unhaircut value is never shown, so the prompt's "shown for transparency only" and the sale refusal for demanding it have no UI counterpart.
+- The sale is a specialist action (`tool:sell_perennial_fruit`), so the action summary's product/market-quote branch (`action-summary.ts:340-459`) does not apply and the "deal" section shows only the selected lot - no haircut, no net.
+- The engine re-discloses `provisionalHaircutPct` and `provisionalUnhaircutValueCents` in the sale result (`perennial-blocks.ts:1244-1254`), but `OutcomeBanner` prints detail values as raw key/value strings (`outcome-banner.tsx:595-607`), so a cents value appears as a bare integer, not money.
+- The harvest action is matched by the first global `/harvest/` action (`perennial-desk.tsx:552-554`), not `harvest_perennial_block`, so the first-year harvest can open the wrong tool.
+- The block-hub Harvest hint hard-codes "first fruit in year 4 or later" (`perennial-desk.tsx:638`) although strawberry bears in year 1 (`perennial-blocks.ts:191`) - the one block that can bear this year is told it cannot.
+- The window strip is a static `role="img"` bar (`work-window-strip.tsx:42-68`); the thin dialog does not show the 90-150 window, the 75% target or a load preview.
+- Fruit lots carry no lien, buyer reply, refusal code or dispose verb (`perennial-desk.tsx:496-530`), although the sale path refuses a lien and an unsound grade (`perennial-blocks.ts:1189-1195`).
+- The `get_perennial_profiles` disclosure, which already reports the provisional constant and horizon (`tools/registry/perennial-blocks.ts:554-606`), is only reachable as a specialist quick action, not from the block card.
+- The record page truncates at 14 fields (`sessions/records.ts:223`), so a fruit lot's provisional fields can fall off the record the player inspects.
 
 ## Proposed UX
 
-- **Entry:** Office -> Perennials -> Strawberry card. The header splits juvenile/bearing and shows a `Provisional` chip while any lot or block carries a provisional tag.
-- **Strawberry card:** age, "Bears this year" pennant, load `70% of 75% target`, chill hours toward 400, structure condition and resale, and a `Provisional estimate` chip that opens the provisional card.
-- **Provisional card:** the two numbers side by side - `Book value $X` (settles) and `Unhaircut estimate $Y` greyed with `not payable anywhere` - the constant id, the register tolerance and the one-line limitation copied from `FAST_BEARING_PERENNIAL_PROVISIONAL`.
-- **Window ribbon:** prune 340-60 drawn across the year, thin 90-150, today marker, next open day, and the words "open day 340 through day 60".
-- **Care panel:** prune and thin stamps, cost, owner hours, and the expected load or factor swing, labelled `Estimate` until the pass settles.
-- **Harvest preview:** pounds band, expected grade, book value, haircut and net, with the provisional tag repeated on the confirm and on the receipt.
-- **Fruit-lot drawer:** grade, pounds, book value, haircut, unhaircut value (not payable), lien chip, buyer reply, `Sell at book value` and `Dispose` (with its flat cost).
-- **Primary flow:** establish -> provisional disclosure -> prune -> thin -> harvest -> lot with the haircut chip -> sell (ticket repeats the tag) or hold -> second season compares the two.
+- **Strawberry card:** "Strawberry planting · PERENNIAL-F-07", chips `1 yr`, `Bears this year`, `Load 70% of 75%`, `Chill 320 of 400 h`, `Structure NAV $4,800`, and an amber `Provisional` chip (icon plus word) whose tooltip says the price is a cautious estimate.
+- **Provisional card directly under the header:** "First-year yield and price are provisional. The sale applies a 50% haircut from the source register. The estimate before the haircut is $X; you can sell for $Y." The register constant id appears only in a "Why?" disclosure.
+- **Establish dialog:** deal lines for acres, training system factors, establishment cost, owner hours, the first-year bearing fact and the haircut disclosure before confirm - not a post-purchase notice.
+- **Season dial:** two wrap-split rows (Prune 340-60, Thin 90-150) with today marker, next open day and keyboard stepping; each opens its care dialog prefilled.
+- **Thin dialog:** a load bar against 75%, a bounded percent input defaulted to the current load, per-acre cost and "above target costs berry size".
+- **Harvest receipt:** pounds, grade and the lot link, with the provisional badge carried into the lot title.
+- **Fruit lot card:** grade, pounds, `Book value $Y (after 50% haircut)`, `Estimate before haircut $X - not payable`, lien chip, buyer reply, and two verbs: Sell and Dispose.
+- **Sale gate:** a two-line ticket before confirm - "Estimate before haircut $X" struck through as not payable, then `Haircut 50% (-$Z)` and `You receive $Y` - and the same ticket after settlement with "Do another".
+- **Refusal recovery:** a refused grade keeps the lot selected and offers Dispose; a lien keeps it selected and names Release lien or wait.
+- **Plan queue:** the sale step carries a provisional chip, and running the plan shows the same haircut ticket per step.
+- **Empty state:** "No strawberries yet. This is the one block that can bear this year; the price is provisional until a variety trial exists."
 
 ## Data and server needs
 
-- Project the provisional lot fields (`perennial-blocks.ts:96-102,1078-1085`) into a typed `FruitLotView` with `bookValueCents`, `unhaircutValueCents`, `haircutPct`, `provisionalConstantId`, `lienHeld` and `buyerReply`.
-- Surface the register row (`source-register.ts:1423-1437`) through a read tool so the provisional card can cite source, tolerance and confidence without hard-coding 50%.
-- Project `perennialBlockView` (`perennial-blocks.ts:1528-1603`) as a first-class context field instead of a nested observation (`tools/registry/observability.ts:575-589`).
-- Expose `perennialBlockAlerts` with `expectedWindow`, `nextOpenDay`, `severity` and `enablingTool` on the block card (`perennial-blocks.ts:1649-1786`).
-- Publish the yield-history flags and a stable id per entry (`perennial-blocks.ts:648-689,912-965`).
-- Publish `workedHoursToday` and `maxHoursPerDay` for the capacity card (`tools/registry/perennial-blocks.ts:89-107`).
-- Keep the haircut, grade, lien and book value engine-owned; the UI repeats them and never recomputes.
+- The fruit-lot projection must publish `provisional`, `provisionalConstantId`, `provisionalHaircutPct` and `provisionalUnhaircutValueCents` (`perennial-blocks.ts:1078-1085`); today the record projection's field cap (`sessions/records.ts:223`) and the lot view (`perennial-plan.ts:429-455`) drop them.
+- Publish lien id and buyer reply on the lot, or a link to the program application that holds the lien (`perennial-blocks.ts:1192-1195`).
+- Add the register tolerance to the game context (or a read of the source register) so the haircut percent is a settled engine number, not a UI constant (`perennial-blocks.ts:216-232`; `catalog/source-register.ts:1426,1434`).
+- Give `sell_perennial_fruit` a curated action definition with a sale-gate summary, instead of the `tool:` specialist fallback (`action-catalog.ts:2650-2680`).
+- Add `NOT_BEARING`, `QUALITY_REFUSED` and `SALE_REQUIRES_LIEN_RELEASE` fruit-specific plain copy with the next action (`language.ts:3-371`).
+- Publish prune/thin window state in the block observation (`careWindowData`, `tools/registry/perennial-blocks.ts:120-134`).
+- Surface the existing `get_perennial_profiles` provisional entry on the block card rather than only as a tool (`tools/registry/perennial-blocks.ts:592-594`).
 
 ## Accessibility
 
-- Keyboard path: Perennials -> block list -> strawberry card -> care -> harvest -> lot -> sell; the ribbon is focusable and reads its window in words.
-- The haircut is a percent with both dollar amounts beside it; pounds and dollars use `tabular-nums` with units.
-- Provisional status is icon plus words, never colour alone; the unhaircut value is labelled in text, not only styled.
-- Reduced motion: the strip and load bar are static; existing `fb-rise`/`fb-stamp` fall back under `prefers-reduced-motion` (`global.css:216-219`); no flashing on frost.
-- Plain copy for provisional, haircut and lien with first-use glossary links (`glossary.ts:145-192`).
+- Keyboard path: field list -> strawberry card -> prune/thin/harvest -> fruit lot -> sale gate -> ticket, with Escape returning focus to the lot row.
+- Provisional is icon plus word plus the accessible name; the haircut ticket pairs percent and dollar amounts in a table with headers, never colour alone.
+- The load bar, chill hours, pounds and dollars stay tabular and unit-labelled; "not payable" is words, not a strike-through only.
+- The season dial is one focusable control with arrow stepping and Home/End.
+- Reduced motion: the berries-ripen card change and the count-up settle instantly; no flashing on frost.
+- At 360 px the provisional card pairs the two dollar amounts without horizontal overflow; Sell and Dispose are 44 px targets; the sale gate is axe-clean when open.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** perennials can be assets before they are crops; this one can fruit in year one; a price can be an estimate.
-- **Likely misconception:** "The lot is worth the unhaircut number shown." The provisional card pairs the two numbers and marks the unhaircut one as not payable, so the haircut reads as honesty rather than a bug.
-- **First success:** the first-year harvest and the sale ticket that shows the haircut clearly.
-- **Teaching order:** establish -> provisional disclosure -> prune and thin -> first-year harvest -> haircut sale -> second season.
-- **Safe practice:** practice planting; the sale is previewed with the haircut before it settles.
+- **Prerequisites:** perennials can be assets before they are crops, this one fruits in year one, and a shown price can be an estimate.
+- **Likely misconception:** "The lot is worth the number I see." The provisional card pairs the two numbers and marks the larger one not payable, so the haircut reads as honesty, not a bug.
+- **First success:** the first-year harvest and the sale ticket that explains the haircut in one glance.
+- **Teaching order:** establish with the provisional disclosure -> prune and thin -> first-year harvest -> haircut sale -> second season comparison.
+- **Safe practice:** a practice planting; the sale is previewed with the haircut before it settles.
 
 ## Usability risks
 
-- **The haircut is read as a bug** - prevention: the provisional card names the register constant and explains the estimate; recovery: the sale ticket repeats the haircut line.
-- **The unhaircut value is treated as reclaimable** - prevention: it is visually secondary and labelled not payable; recovery: the refusal at every outlet explains why.
-- **Load is read as a score** - prevention: "target 75%" with the overload direction; recovery: the thin moves the bar toward target.
-- **Trust risk: a liened lot is expected to pay** - prevention: the gate shows the lien on the lot; recovery: clear it or wait, with the next valid action named.
+- **The haircut is read as a bug or a fee that can be argued away** - prevention: the provisional card names the register constant and explains the estimate; recovery: the ticket repeats the line and the refusal names why no outlet pays it.
+- **The unhaircut value is treated as reclaimable** - prevention: it is visually secondary and labelled not payable; recovery: the sale gate explains the register constant.
+- **Load is read as a quality score** - prevention: "target 75% - above costs size"; recovery: the thin preview moves the bar toward target.
+- **Trust risk: the Harvest button opens an annual harvest tool** - prevention: bind by `harvest_perennial_block`; recovery: the receipt names the block and lot.
+- **A liened lot is expected to pay** - prevention: the lien chip on the lot; recovery: the refusal names release or wait.
 
 ## Emotional experience and pacing
 
-- **Before:** eager - finally something that bears this year.
+- **Before:** eager - finally a block that bears this year.
 - **During:** hands-on care with a hopeful eye on the lot.
 - **After:** satisfaction at a harvest, tempered by the honest haircut.
-- **Peak and ending:** the first-year harvest is the peak; the haircut sale ticket is the ending. Remove the feeling of being cheated by a discount.
+- **Peak and ending:** the first-year harvest is the peak; the haircut ticket is the ending. Remove the feeling of being cheated by a discount.
 
 ## Juice and feedback moments
 
-- **First berries colour** (level 2): the block card turns red-green and the provisional chip appears; reduced motion: static card; sound: none.
-- **Harvest into a lot** (level 2): the pound count settles and the haircut chip shows; reduced motion: final count; sound: a soft basket rustle, opt-in.
+- **First berries colour** (level 2): the block card shifts to its ripe state and the provisional badge appears; reduced motion: static card; sound: none.
+- **Harvest into a lot** (level 2): the pound count settles and the haircut chip appears; reduced motion: final count; sound: a soft basket rustle, opt-in.
 - **Haircut sale settles** (level 3): book value, haircut and net land on one ticket with the provisional tag; reduced motion: final ticket; sound: a quiet register chime, opt-in.
 - **Second season opens** (level 2): the card carries its history forward; reduced motion: static history; sound: none.
 
 ## Open questions
 
-- Is the haircut fixed, or does it vary with the register tolerance shown to the player?
-- Is a one-year bearing block better as a tutorial crop or as a real investment choice?
-- How much of the unhaircut value should be visible at all, if it can never be paid?
+- Is the haircut fixed for the block's life, or should it move with the register tolerance the player can see?
+- Is a one-year-bearing block better as a tutorial crop or as a real investment choice?
+- How much of the unhaircut value should be visible at all if no outlet can ever pay it?
+- Should the provisional tag follow the lot into processing or only until first sale?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] The provisional status and haircut are disclosed before establishment and again at sale.
+- [ ] The provisional status and haircut are disclosed before establishment and again before sale.
 - [ ] The unhaircut value is never presented as payable at any outlet.
-- [ ] The first-year bearing gate works and the lot carries its provisional tags.
-- [ ] Prune and thin windows, including the wrap, are reachable and shown.
+- [ ] The first-year bearing gate works and the lot carries its provisional tags into the card and the ticket.
+- [ ] Prune and thin windows, including the wrap, are readable and keyboard-operable.
 - [ ] A refused or liened lot cannot be sold, and disposal posts once.
 - [ ] Stamps, provisional tags and structure value survive the year boundary.
+- [ ] No raw tool name, JSON or id appears on a player surface; the register constant and `sell_perennial_fruit` stay in a title or disclosure.
+- [ ] The haircut is applied in the sale preview and repeated on the in-dialog ticket.
+- [ ] A missing haircut quote is stated in words, not shown as 0% or the full amount.
+- [ ] A disabled Sell states its reason in text; a test names the reason and the release action.
+- [ ] At 360 px there is no horizontal overflow and axe is clean of serious or critical violations with the sale gate open.
 
 ## Core dependencies (out of scope)
 
-- Block growth, biennial, age and quality factors are engine calibration; the UI displays them.
-- The provisional haircut comes from the source register, not the UI; the register tolerance is engine truth.
-- Owner-hour capacity and care windows are engine truth; buyer grades and lien rules are engine truth.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
-- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
-- **Still open:**
-  - The provisional disclosure is engine-side only. `harvestBlock` stamps `provisional`, `provisionalConstantId`, `provisionalHaircutPct` and `provisionalUnhaircutValueCents` on the lot (`perennial-blocks.ts:1078-1085`), and they do survive into the fourteen-scalar record dump (`sessions/records.ts:125,149-165`), but `fruitLots` reads only product, quantity, unit, grade and value (`perennial-plan.ts:365-392`) and the lot card renders only those (`perennial-desk.tsx:466-500`).
-  - The haircut is invisible, so a 50% cut (`source-register.ts:1427`; `perennial-blocks.ts:216-232`) looks like a wrong book value rather than an honest estimate. The sale tool repeats the tag (`perennial-blocks.ts:1244-1255`) but the Guided result receipt shows only the generic details table (`journal-panel.tsx:196-230`).
-  - The unhaircut number is never shown, so the player cannot learn that it is not payable; and because no outlet is presented beside it, the refusal story ("no outlet pays it") has nothing to attach to.
-  - Harvest is Manual-only in practice: the tool exists (`tools/registry/perennial-blocks.ts:334-374`) but there is no Guided action, so a student cannot pick the first-year crop from the Guided Farm. Establishment is likewise absent from `action-catalog.ts`.
-  - The block view's `yearsToBearing`, `nextTool` and `nextHarvestYearIndex` (`perennial-blocks.ts:1528-1603`) are published inside the field observation (`tools/registry/observability.ts:575-589`) but `liveMetricsFor` reads only top-level scalars (`record-context.ts:37-64`), so the desk cannot say "bears this year" even when it is true.
-  - The wrap-around prune window 340-60 is unreadable: `windowAlerts` subtracts today from the end day and discards negatives (`perennial-plan.ts:403-409`), while the engine alert carries `expectedWindow` and `nextOpenDay` (`perennial-blocks.ts:1692-1701`) into the generic Alerts list.
-  - The ×0.85 unpruned term, the overload term and the 0.05 biennial correction are computed (`perennial-blocks.ts:1487-1509`) and never attributed; the vintage table (`perennial-plan.ts:337-363`) cannot distinguish a real harvest from an advisory or skipped entry, which the engine excludes from the mean (`perennial-blocks.ts:1501-1504`).
-  - The sale gate is engine-side only: `QUALITY_REFUSED` and `SALE_REQUIRES_LIEN_RELEASE` (`perennial-blocks.ts:1189-1195`) surface after submit through `OutcomeBanner` (`outcome-banner.tsx:179-238`), not as a pre-sale state on the lot card, and the instant-sale basis (`perennial-blocks.ts:304-313`) is never stated.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.
+- Block growth, biennial, age and quality factors are engine calibration (`perennial-blocks.ts:1469-1518`); the UI displays them.
+- The provisional haircut and register tolerance are engine and source-register truth (`perennial-blocks.ts:216-232`; `catalog/source-register.ts:1426`); the UI never computes them.
+- Owner-hour capacity and care windows are engine truth; buyer grades and lien rules are engine truth (`perennial-blocks.ts:1189-1195`).

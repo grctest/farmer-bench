@@ -40,6 +40,8 @@ You are the operator who hates paying twice. An ecosystem credit is money for a 
 | Run dual-path probe | Integrity desk > Dual-path (labelled test) | Record | Both paths hit; counts of payments and postings |
 | Inspect related payouts | Ecosystem desk > Related | - | Insurance and energy one-offs shown separately |
 | Export credit evidence | Integrity desk > Credit evidence | Season | Record-by-record payment table |
+| Choose a record | Credit card or manual form | Record | Picker of eligible records by practice and verified date, never a raw record id |
+| Settle now | Credit card | - | One-click with a receipt preview; stays visible but disabled with "already settled - receipt #..." when done |
 
 ## Screens and panels
 
@@ -56,6 +58,8 @@ You are the operator who hates paying twice. An ecosystem credit is money for a 
 - **After commitment:** the journal reads "Ecosystem credit settled: $X to other income (posting #...)."
 - **At Night:** "1 record already settled - skipped, no payment."
 - **Never hide:** a second posting, a missing marker, or a skipped record with no reason.
+- **Deal visible before commitment:** the settle preview shows the amount, the `other_income` account in words and "Night will skip this record" before the player confirms.
+- **In-dialog receipt:** the receipt stays with the "paid once" seal, the cash delta, the `other_income` delta, the posting id and the marker text; the Night skip row keeps its own short receipt "already settled - receipt #..., no payment" until dismissed.
 
 ## Progression and unlocks
 
@@ -81,6 +85,8 @@ Night is the automation. Its summary is the only automated actor, and every row 
 - The Night summary is a keyboard table; Enter opens a row's receipt or skip reason.
 - Reduced motion: the receipt stamp appears without a flourish; sound is opt-in.
 - Plain words first - "already paid" before "idempotent".
+- Keyboard path: the credit card opens with Enter, the receipt returns to the card, and each Night summary row opens with Enter and closes with Escape back to its row.
+- 360 px: the Night summary stacks settled and skipped rows as labelled lines with no horizontal overflow, Settle is a 44 px target, axe reports no serious/critical violations, and the "paid once" seal's name reads "settled once", matching its visible text.
 
 ## Player mental model and learnability
 
@@ -96,6 +102,9 @@ Night is the automation. Its summary is the only automated actor, and every row 
 - **A Night skip looks like a lost payment** - prevention: "already settled" with a receipt link; recovery: open the receipt.
 - **Related payouts are conflated** - prevention: a separate strip with different labels; recovery: open each payout.
 - **Trust risk:** a receipt that does not match the ledger - prevention: the receipt shows its posting id and amount; recovery: compare the ledger line.
+- **A missing amount read as zero** - prevention: an "unavailable" card, never "$0"; recovery: open the record's eligibility evidence.
+- **A disabled Settle with an invisible reason** - prevention: a settled record keeps the control visible with its receipt link; recovery: open the receipt.
+- **A second posting hidden as a different line** - prevention: one receipt per record with the marker shown; recovery: search the ledger by record id.
 
 ## Emotional experience and pacing
 
@@ -125,6 +134,11 @@ Night is the automation. Its summary is the only automated actor, and every row 
 - [ ] The Night summary states why a settled record was skipped.
 - [ ] The completion marker is visible on the receipt.
 - [ ] A record with no amount shows "unavailable", never a guessed value.
+- [ ] No raw record id, account code or tool name appears on the credit card; the practice and verified date come first.
+- [ ] The settle preview names the amount, the account in words and the Night skip before commitment, and the receipt shows the marker and posting id after.
+- [ ] Every skipped Night row states "already settled - receipt #..." and never appears as paid.
+- [ ] The Night summary works at 360 px without horizontal overflow.
+- [ ] A test names the at-most-once rule: settling then advancing to Night yields exactly one cash credit and one posting.
 
 ## Core dependencies (out of scope)
 

@@ -40,6 +40,8 @@ The student feels the patience of a winter crop: sowing in autumn, watching the 
 | Harvest next summer | Field card → Harvest | Header, combine, speed, moisture target | Moisture and sprout-damage preview |
 | Handle straw | Harvest result → Straw lot | Bale or leave, channel | Separate straw lot with its own quantity and sale |
 | Store and sell | Storage tab / Market desk | Bin, lot, channel | Grade, DON and settlement preview |
+| Set the N split | Planting dialog → Nitrogen plan | Autumn/spring split with a total rate bounded to the crop's band and a default split | Review shows each top-dress amount, its date window and its cost |
+| Choose the harvest moisture target | Harvest panel → Moisture target | Slider bounded to the harvest band, defaulted to the market band | The dockage or drying cost for the chosen target appears beside the slider |
 
 ## Screens and panels
 
@@ -59,6 +61,8 @@ The student feels the patience of a winter crop: sowing in autumn, watching the 
 - If vernalization is not met: the field card explains the failure in plant terms ("the stand never got enough winter cold to head") and offers the salvage options.
 - At harvest: sprout damage, moisture and DON are shown as grade effects with dollars attached.
 - Straw income is never double-counted with grain; the two lots show separately in the ledger.
+- The planting dialog ends in a receipt that repeats the two-year cash-flow split: spent this autumn, expected next summer, plus the round, and "Plant another field" beside "Done".
+- The deal block before Review shows the total cash out this year against expected harvest cash next year, with the year boundary named, so the two-year commitment is visible before the seed is bought.
 
 ## Progression and unlocks
 
@@ -87,6 +91,8 @@ The student feels the patience of a winter crop: sowing in autumn, watching the 
 - The vernalization meter uses a label and a number, not only a color.
 - Year-boundary recaps are announced to screen readers and can be revisited from the journal.
 - Dormant-state visuals respect reduced motion and remain readable in high contrast.
+- The year-boundary recap card is a proper dialog: focus moves into it, Escape or "Keep farming" dismisses it, focus returns to where the player was, and the same content stays reachable from the journal afterwards.
+- The vernalization meter and the Feekes strip announce stage name plus number ("Feekes 10.5.1, heading") and fit 360 px as a stacked list, with no horizontal scroll and 44 px stage targets.
 
 ## Player mental model and learnability
 
@@ -102,6 +108,8 @@ The student feels the patience of a winter crop: sowing in autumn, watching the 
 - **Missing the heading spray window** - prevention: the Feekes strip highlights 10.5.1 and a spring reminder can be set; recovery: a Fusarium/DON explanation shows what the miss cost.
 - **Confusing straw and grain income** - prevention: the straw toggle sits in the harvest panel and the lots stay separate; recovery: the ledger shows two lines, never one blended number.
 - **Trusting a warm winter** - prevention: the vernalization meter warns early with three plain states; recovery: it explains poor heading and offers salvage forage, terminate or wait for a cold snap.
+- **The recap card trapping the player at the boundary** - prevention: it has a visible dismiss, Escape works and focus returns; recovery: the journal keeps a copy so nothing is lost if it is dismissed unread.
+- **The two-year cash flow read as this year's loss** - prevention: the commitment banner shows "costs now, revenue next year" with the year named on each side; recovery: the ledger's carried-cost line explains where the money sits until harvest.
 
 ## Emotional experience and pacing
 
@@ -132,6 +140,11 @@ The student feels the patience of a winter crop: sowing in autumn, watching the 
 - [ ] Straw and grain appear as separate lots and separate ledger lines.
 - [ ] A wet harvest shows sprout damage and DON as grade and dollar effects.
 - [ ] Every irreversible action has a preview and a confirmation.
+- [ ] The planting dialog shows the two-year cash-flow split with both years named, and ends in a receipt that repeats it; no raw tool name or id appears on any wheat surface.
+- [ ] The N split is bounded and defaulted, and each top-dress amount is unit-labelled (lb/ac) with its date window.
+- [ ] The boundary recap is escapable, returns focus, and a missing vernalization or DON value reads "not published", never zero.
+- [ ] The vernalization meter and Feekes strip pair colour with stage text and a number, are axe-clean, and stack without overflow at 360 px.
+- [ ] A test names the behaviour: a field planted in autumn survives the boundary with its carried cost and harvest window shown in the recap.
 
 ## Core dependencies (out of scope)
 

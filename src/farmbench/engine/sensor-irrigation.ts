@@ -7,8 +7,11 @@
  */
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
-import { publishedSensorNoiseMultiplier } from './info-sensors.ts';
-import type { InfoDate } from './info-state.ts';
+import {
+  publishedSensorNoiseMultiplier,
+  sensorCatalogExpiry,
+} from './info-sensors.ts';
+import { compareInfoDates, type InfoDate } from './info-state.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FieldState } from './state/field-state.ts';
 import type { SensorState } from './state/sensing-state.ts';
@@ -19,6 +22,9 @@ declare module './state/sensing-state.ts' {
     /** Last Night drift accrual, so repeated ticks in a day cannot stack. */
     readonly lastDriftYearIndex?: number;
     readonly lastDriftDay?: number;
+    /** Catalog lifetime expiry mirrored from the installed record. */
+    readonly expiresYearIndex?: number;
+    readonly expiresDay?: number;
   }
 }
 
@@ -86,12 +92,10 @@ export const SENSOR_DRIFT_NOTICE_CODE = 'SENSOR_DRIFT_DUE';
 export const SENSOR_RECALIBRATION_ENABLING_TOOL = 'recalibrate_sensor';
 
 /**
- * Live Night accrual for installed moisture sensors.
- * Purpose: `accrueSensorDrift` is only a rate; this is the once-per-night
- * caller that advances it from the persisted install/service date so advice
- * error widens until the agent pays for recalibration. Owner: sensor-irrigation;
- * Sync: elapsed days are clamped non-negative, drift is stamped once per day,
- * and accuracy is never touched here.
+ * Live Night accrual for installed moisture sensors: the once-per-night
+ * caller advancing `accrueSensorDrift` from the persisted install/service
+ * date, so advice error widens until paid recalibration. Elapsed days are
+ * clamped non-negative, drift is stamped once per day, accuracy is untouched.
  */
 export function advanceSensorDriftNight(
   state: FarmState,
@@ -158,6 +162,28 @@ export interface IrrigationAdvice {
   readonly confidencePct: number;
 }
 
+/** Clamps a bounded index to the unit interval. */
+function clampUnit(value: number): number {
+  return Math.max(0, Math.min(1, value));
+}
+
+/**
+ * Whether a sensor is past its service lifetime on the current date.
+ * Purpose: the sensing mirror never clears `active`, so expiry is judged from
+ * the mirrored expiry fields or, for legacy records, the catalog lifetime
+ * counted from the install date (the same authority NAV uses).
+ */
+function sensorExpired(sensor: SensorState, current: InfoDate): boolean {
+  const expiry =
+    sensor.expiresYearIndex !== undefined && sensor.expiresDay !== undefined
+      ? { yearIndex: sensor.expiresYearIndex, day: sensor.expiresDay }
+      : sensorCatalogExpiry(
+          { yearIndex: sensor.installedYearIndex, day: sensor.installedDay },
+          sensor.sensorId,
+        );
+  return expiry !== undefined && compareInfoDates(current, expiry) > 0;
+}
+
 /** Noise multiplier of the active field sensors relevant to moisture. */
 export function moistureNoiseMultiplier(
   sensors: readonly SensorState[] | undefined,
@@ -175,6 +201,7 @@ export function moistureNoiseMultiplier(
       continue;
     }
     if (sensor.fieldId !== undefined && sensor.fieldId !== fieldId) continue;
+    if (sensorExpired(sensor, current)) continue;
     if (
       sensor.outageUntilYearIndex !== undefined &&
       sensor.outageUntilDay !== undefined &&
@@ -185,9 +212,24 @@ export function moistureNoiseMultiplier(
       continue;
     }
     const published = publishedSensorNoiseMultiplier(sensor.sensorId);
-    const noise =
-      published ?? Math.max(0.15, Math.min(1, sensor.accuracy ?? 1));
-    multiplier *= Math.max(0.15, Math.min(1, noise));
+    // No published noise means no catalog authority: an unknown id is
+    // neutral rather than trusting a caller-visible accuracy claim.
+    if (published === undefined) continue;
+    const baselineNoise = clampUnit(published);
+    const drift = clampUnit(sensor.drift ?? 0);
+    // `accuracy` is a quality index (1 = perfect), never noise. Normalise it
+    // against the catalog's installed baseline so a fresh unit is exactly the
+    // catalog multiplier and recalibration only recovers toward that best case.
+    const accuracy = clampUnit(sensor.accuracy ?? 1 - baselineNoise);
+    const accuracyFactor =
+      baselineNoise <= 0
+        ? 1
+        : Math.max(0.15, Math.min(1, (1 - accuracy) / baselineNoise));
+    const serviceNoise = Math.max(
+      baselineNoise,
+      Math.min(1, baselineNoise * (1 + drift) * accuracyFactor),
+    );
+    multiplier *= serviceNoise;
   }
   return Math.max(0.15, Math.min(1, multiplier));
 }
@@ -272,16 +314,14 @@ export type SensorRecalibrationResult =
         | 'UNKNOWN_SENSOR'
         | 'NOT_ACTIVE'
         | 'UNSUPPORTED_KIND'
+        | 'EXPIRED'
         | 'INSUFFICIENT_FUNDS';
     };
 
 /**
- * Priced sensor recalibration writing drift toward zero.
- * Purpose: gives drifted moisture sensors a bounded paid recovery with one
- * named price instead of a free reset; the effect curve above decides the new
- * drift/accuracy, never the caller. Owner: sensor-irrigation; Sync: drift
- * generation/aging stays in the sensing seam — this only spends cash and
- * writes the recovered values the advice multiplier already reads.
+ * Priced sensor recalibration writing drift toward zero: a bounded paid
+ * recovery with one named price rather than a free reset. The effect curve
+ * decides the new drift/accuracy, never the caller.
  */
 export function recalibrateSensor(
   state: FarmState,
@@ -297,12 +337,21 @@ export function recalibrateSensor(
   if (!RECALIBRABLE_SENSOR_KINDS.includes(sensor.kind)) {
     return { ok: false, state, code: 'UNSUPPORTED_KIND' };
   }
+  // A device past its service lifetime is dead hardware: replacing it is the
+  // only recovery, so never charge a recalibration visit for it.
+  if (sensorExpired(sensor, { yearIndex: clock.yearIndex, day: clock.day })) {
+    return { ok: false, state, code: 'EXPIRED' };
+  }
   if (state.finance.cashCents < SENSOR_RECALIBRATION_COST_CENTS) {
     return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
   }
   const driftBefore = sensor.drift ?? 0;
   const effect = sensorRecalibrationEffect(driftBefore);
-  const accuracyBefore = sensor.accuracy ?? 1;
+  // Missing accuracy starts from the catalog baseline so a paid visit always
+  // has something to restore; 1 would make the gain a no-op.
+  const published = publishedSensorNoiseMultiplier(sensor.sensorId);
+  const accuracyBefore =
+    sensor.accuracy ?? (published === undefined ? 1 : 1 - published);
   const accuracy = Math.max(
     0,
     Math.min(1, accuracyBefore + effect.accuracyGain),

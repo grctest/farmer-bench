@@ -37,6 +37,7 @@ Pull golden frames, watch the lab grade your honey, and match each drum to the b
 | Compare buyers | Honey buyers card | Sort by net, capacity or standing | Buyer list reorders with a net-price column |
 | Read standing | Buyer card > standing badge | - | Band, progress to next band and what it unlocks |
 | Review grade | Honey lot card > grade badge | - | Grade, band and the moisture/purity reason |
+- **Control specificity:** the sell dialog's buyer is a picker showing band and remaining capacity, the quantity stepper is bounded by min(lot, buyer capacity) and defaults to the smaller, and there is deliberately no price field - the quote is read-only text.
 
 ## Screens and panels
 
@@ -52,6 +53,8 @@ Pull golden frames, watch the lab grade your honey, and match each drum to the b
 - **After commitment:** receipt lines, journal entry, inbox message, and the buyer card's capacity and standing update.
 - **Warnings:** "This buyer can only take 200 kg today", "Grade C honey earns no premium", "Your standing is Bronze - Silver buyers pay +2%", "Selling below your band lowers next week's offer".
 - **Never shown:** a premium chip that does not appear in the receipt, or a band label that does not change the price.
+- **The deal before commitment:** the sell dialog shows unit price, premium, fees and net beside the next-best buyer's net, so the choice is made on a visible comparison rather than a remembered one.
+- **The receipt stage stays in the dialog:** it holds the standing change and capacity used with "Sell another drum" - it is not a drawer that lands elsewhere.
 
 ## Progression and unlocks
 
@@ -80,6 +83,8 @@ Pull golden frames, watch the lab grade your honey, and match each drum to the b
 - Capacity meters carry a numeric label, not just fill.
 - Prices, kg and percentages use tabular figures with units; the buyer table has a text summary and a data-table view.
 - Reduced motion disables the honey-drip and pour animations.
+- At 360 px the buyer board and the split tab stack to one column with no horizontal overflow, and buyer rows and steppers are 44 px.
+- With the sell dialog open axe reports no serious/critical violations, and the capacity meter's accessible name is its numeric label ("200 of 800 kg left today"), matching the visible text.
 
 ## Player mental model and learnability
 
@@ -94,6 +99,8 @@ Pull golden frames, watch the lab grade your honey, and match each drum to the b
 - **Overfilling a buyer's capacity** - prevention: the capacity meter carries a numeric label and the sale is blocked; recovery: split the lot across buyers from the dialog's split tab.
 - **Trusting a premium chip that is not paid** - prevention: a premium appears on the buyer card only if the quote includes it; recovery: the receipt itemizes the premium or its absence.
 - **Assuming a typed price is accepted** - prevention: the price field is disabled with a reason ("the buyer's quote is the price"); recovery: the player chooses a buyer or quantity instead.
+- **A buyer at zero capacity staying enabled** - prevention: the row is disabled with "full today" written out, and the split tab is offered from the same row; recovery: split the lot or pick another buyer.
+- **A lot with no grade read as grade A** - prevention: the lot shows "not graded" and no premium until the lab result exists; recovery: grade it or sell at the base band with the reason shown.
 
 ## Emotional experience and pacing
 
@@ -125,6 +132,11 @@ Pull golden frames, watch the lab grade your honey, and match each drum to the b
 - [ ] Standing changes only from real sale outcomes and is visible on the buyer card.
 - [ ] The player cannot type a price anywhere in the honey sale flow.
 - [ ] The result appears in the journal and inbox and can be opened from the receipt back to the lot.
+- [ ] Every quantity is bounded by the lot and the buyer's remaining capacity, unit-labelled in kg, and defaults to the smaller of the two.
+- [ ] The deal block (unit price, premium, fees, net) is visible before Confirm, and the receipt stage stays in the dialog with the standing change and capacity used.
+- [ ] A buyer at zero capacity is disabled with "full today" in text, and the split tab is reachable from the same row.
+- [ ] At 360 px the buyer board and split tab have no horizontal overflow, targets are 44 px, and axe is clean with the sell dialog open.
+- [ ] A test names that the quoted net equals the posted cash for a split sale.
 
 ## Core dependencies (out of scope)
 

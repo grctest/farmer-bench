@@ -1310,9 +1310,11 @@ function collectLivestock(
           },
         };
       }
-      milkingHours = parlorMilkingHours(herd.head, herd.milkingsPerDay ?? 2);
       const requestedCows =
         milkedCowIds === undefined ? 1 : Math.max(1, milkedCowIds.length);
+      // One collect is one milking session: charge one session's hours for
+      // the herd, not every milking scheduled for the day.
+      milkingHours = parlorMilkingHours(herd.head, 1);
       const stalls = parlor.parlorStalls ?? 6;
       if (requestedCows > stalls) {
         return {
@@ -1414,28 +1416,9 @@ function collectLivestock(
         }
         chosenWorkerId = requestedWorkerId;
       } else if (employedWorkers.length > 0) {
-        chosenWorkerId = readyIds[0] ?? null;
-      }
-      if (chosenWorkerId === null && employedWorkers.length > 0) {
-        const noMilker = specialtyIds.length === 0;
-        return queuedMilkingRejection(
-          state,
-          herd,
-          index,
-          noMilker ? 'SPECIALTY_REQUIRED' : 'WORKER_UNAVAILABLE',
-          {
-            herdId,
-            machineId: parlor.machineId,
-            hours: milkingHours,
-            ...(noMilker ? {} : { qualifiedWorkerIds: specialtyIds }),
-            reason: noMilker
-              ? 'no milker has the required specialty'
-              : 'no qualified milker is available within the daily shift-hour limit or other availability gates',
-            enablingTool: noMilker
-              ? 'manage_workforce action=specialty'
-              : 'hire_worker',
-          },
-        );
+        // A hired crew is a preference: when no specialist is ready the owner
+        // still milks rather than the collection being refused outright.
+        chosenWorkerId = readyIds[0] ?? 'W-owner';
       }
       boundMilker =
         chosenWorkerId === null || chosenWorkerId === 'W-owner'
@@ -3430,10 +3413,8 @@ function remediatePenLivestock(
 
 /**
  * Buys livestock through the sales handler and settles the persisted dairy
- * state the flat catalog price omits. Purpose: a replacement joining a
- * lactating herd is a producing cow, not an open heifer, and a caller's
- * lactation claim can never write unpriced lactation onto a new herd.
- * Owner: livestock acquisition facade; Sync: the premium is one balanced
+ * state the flat catalog price omits: a caller's lactation claim can never
+ * write unpriced lactation onto a new herd, and the premium is one balanced
  * ledger entry booked to the same herd value, so cash and NAV agree.
  */
 export function buyLivestock(

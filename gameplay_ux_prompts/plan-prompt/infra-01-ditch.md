@@ -43,6 +43,9 @@ You walk the drainage before a storm, spot a soft bank before it becomes a flood
 | Assign crew | Work order | Worker, machine | Binds qualified resources and shows the schedule |
 | Dismiss or snooze notice | Inbox item | Days | Hides the reminder without hiding the underlying state |
 
+- Amount and day fields are bounded: money clamps at cash on hand, inspection days are 1-30 ahead with the due day as default.
+- Asset, crew and machine fields are pickers fed by the farm's own ditches, workers and machines; an unavailable entry stays visible with its reason (`machine in use until day 12`) instead of disappearing.
+
 ## Screens and panels
 
 - **Ditch card:** name and id, condition ring with the number, `Due day 42` or `Overdue by 3 days`, status (`healthy`, `due`, `overdue`, `failed`), service chips, last inspected, and a small season sparkline.
@@ -63,6 +66,8 @@ You walk the drainage before a storm, spot a soft bank before it becomes a flood
 - **On repair:** the cost is posted once, condition is restored, the field banner clears and the next due day is set.
 - **Warnings:** `Inspection overdue`, `Condition below 40%`, `Field work blocked`, `Storm coming - protect assets`.
 - **No hidden penalties:** every derate on a field or NAV has a source line and a link to the asset.
+- **In-dialog receipt:** inspect and repair keep their result on screen - condition before → after, new due day, cost - and the night failure posts its own receipt naming the asset and field, not just a red card.
+- **Deal visible before commitment:** the inspection and repair sheets show cost, crew hours, days and the condition after above the confirm; the storm protection sheet shows the price and covered assets first.
 
 ## Progression and unlocks
 
@@ -96,6 +101,8 @@ You walk the drainage before a storm, spot a soft bank before it becomes a flood
 - Keyboard path from card to inspect to confirm; focus returns to the card.
 - Money and condition use separators and units; `construct` is explained as "hire a crew and machine to do the work".
 - Reduced motion removes the ring animation but keeps the value.
+- At 360 px the ditch card and the service-effects list stack in one column with no horizontal scroll; `Inspect`, `Repair` and the snooze control keep 44 px targets.
+- Axe is clean (no serious/critical) on the ditch card and the blocked-field banner; `Repair ditch` includes the ditch name in its accessible name.
 
 ## Player mental model and learnability
 
@@ -111,6 +118,8 @@ You walk the drainage before a storm, spot a soft bank before it becomes a flood
 - **Repairing without a machine or crew** - prevention: the repair sheet shows the machine and crew before confirm; recovery: "No machine available" offers `Assign another machine` or `Queue the work order`.
 - **Reading a field block as a crop problem** - prevention: the blocked banner names `ditch D-2` and links to the card; recovery: the banner offers `Repair ditch`, `Inspect` and `Choose another field`.
 - **Treating storm damage as random** - prevention: the receipt states condition lost, the cap and the NAV change; recovery: the protection action is offered before the next storm.
+- **A missing condition or cost read as zero** - prevention: an absent value shows `Not published` with a `Why?` note; recovery: Records > Infrastructure shows the last settled value and the journal line.
+- **Two failure banners for one ditch** - prevention: one banner per blocked field that replaces rather than appends; recovery: dismissing it keeps the field's blocked chip and the repair path.
 
 ## Emotional experience and pacing
 
@@ -143,6 +152,11 @@ You walk the drainage before a storm, spot a soft bank before it becomes a flood
 - [ ] Repairing restores condition and visibly reopens the field.
 - [ ] Storm damage is capped, explained and reflected once in NAV.
 - [ ] A rejected action never changes condition, cash or access.
+- [ ] The inspection and repair sheets show cost, crew hours, days and condition after before confirm.
+- [ ] The blocked-field banner names the ditch and the field and offers `Repair ditch`, `Inspect` and `Choose another field`.
+- [ ] Condition reads as a number, a word and a shape; a missing value reads `Not published`, never zero.
+- [ ] Storm protection is priced per asset with the covered assets listed before the event.
+- [ ] A test names the behaviour: an overdue uninspected ditch can fail at night and the failure receipt names the field.
 
 ## Core dependencies (out of scope)
 

@@ -42,6 +42,9 @@ You are the farmer whose paperwork is exact. Every planted acre is on the report
 | Open a receivable | Receivables strip | Program, year | Shows pending balance, haircut, due year/day |
 | Read payment | FSA card | - | Cash at payment versus receivable, with the settled amount |
 
+- **Acreage wizard controls:** crop is a picker from planted crops; acres is a bounded number prefilled from planted history with the source shown beside it and a thousands separator; year is a select defaulted to the current program year; each step's Back is reversible and the review step restates every value.
+- **Document and election controls:** the document is a picker from the required list with filed, closed or missing shown; the reference is a bounded text field; the election is a radio pair where the conflicting program stays listed disabled with the conflict reason.
+
 ## Screens and panels
 
 - **FSA card (always visible):** base acres, APH band, a filed-versus-planted bar per crop, and three deadline chips (election, report, payment) that turn amber inside a week.
@@ -58,6 +61,9 @@ You are the farmer whose paperwork is exact. Every planted acre is on the report
 - **After commitment:** journal lines such as "Filed 180 acres of corn; planted history says 182; spot check at payment will compare against 182"; inbox entries link to the FSA card.
 - **Warnings:** report deadline in three days; filed acres outside tolerance; a document still open before payment; an election that conflicts with another program; a receivable past its due day.
 - **Never hide:** that the tolerance is a percentage of planted acres, that a payment is withheld rather than cancelled, or that a number is an estimate until payment settles.
+
+- **In-dialog receipt:** filing ends with a receipt: crop, acres filed, planted evidence, the tolerance comparison, the programs affected and the payment estimate or withholding - plus `Do another`; the FSA card and spot-check panel update on the same screen.
+- **Deal before commitment:** the wizard's review step shows filed versus planted per crop, the percentage difference with the acres behind it, and the payment estimate with its estimate marker, together - never the acres alone at the moment of confirm.
 
 ## Progression and unlocks
 
@@ -88,6 +94,9 @@ You are the farmer whose paperwork is exact. Every planted acre is on the report
 - The stacking map has a list view; the spot-check table is sortable and has a text summary.
 - Reduced motion removes the bar and map transitions; the numbers are final.
 - 8th-grade copy; "APH", "base acres", "tolerance", "sequestration" and "haircut" are explained on first use.
+- 360 px: the FSA card, wizard steps and spot-check table stack to one column with no horizontal overflow; 44 px targets on wizard navigation and the close-document action; axe has no serious/critical violations on the Programs desk and inside the wizard; the tolerance band's accessible name includes the percentage and the acres it shows.
+
+- **One date, one field:** where two deadline authorities disagree, both chips are keyboard-reachable and each carries its source in its name, so a screen-reader user hears "report deadline, day 259, per program calendar" and "day 262, per field office note" rather than one anonymous date.
 
 ## Player mental model and learnability
 
@@ -103,6 +112,10 @@ You are the farmer whose paperwork is exact. Every planted acre is on the report
 - **The tolerance is read as a hard pass** - prevention: the panel says "within tolerance today; the check uses payment-day evidence"; recovery: the evidence table.
 - **A withheld payment looks like a lost payment** - prevention: the notice says "withheld", the amount, and the recovery path; recovery: the FSA card's pending row.
 - **Two dates are trusted as one** - prevention: where the UI shows a deadline it names its source ("report deadline: day 259"), and if two authorities disagree it shows both with a "confirm with your office" note rather than picking one.
+- **A deadline with two disagreeing sources is acted on as one date** - prevention: the plan queue lists both dates until one is confirmed; recovery: the chip's source note says which office to confirm with.
+- **A missing planted figure is read as zero acres** - prevention: the wizard shows "planted history unavailable" and refuses to prefill rather than defaulting to 0; recovery: the field status read supplies the evidence.
+- **The Close documents button is disabled with no visible reason** - prevention: the missing document or reference is named beside it; recovery: the row links to the field that needs it.
+- **The haircut is read as a fee already charged** - prevention: the receivable strip labels it "applied at payment" with the pending balance it will reduce; recovery: the settled line shows the net after it posts.
 
 ## Emotional experience and pacing
 
@@ -137,6 +150,14 @@ You are the farmer whose paperwork is exact. Every planted acre is on the report
 - [ ] Payments distinguish cash-at-payment from receivables, and a haircut shows the balance it applies to.
 - [ ] Every deadline names its source, and conflicting deadline authorities are shown as both, never silently reconciled.
 - [ ] Each stage (orientation, filing, spot check, closure, stacking, receivables) has a player-facing surface with an enabling action.
+- [ ] No raw tool name, JSON, program id or document id appears on the Programs desk; programs read by name and year.
+- [ ] Crop, acres and year are bounded, unit-labelled and defaulted (planted history, current program year); the reference text is bounded.
+- [ ] The wizard review shows filed versus planted, the tolerance with acres, and the payment estimate marker together before confirm.
+- [ ] Filing ends in an in-dialog receipt with `Do another`, and the payment line distinguishes withheld from cancelled.
+- [ ] A conflicting election is disabled with its reason listed; a missing document refusal names the document.
+- [ ] An unavailable planted figure is worded, never shown as 0 acres.
+- [ ] The desk and wizard render at 360 px without horizontal overflow and pass axe with no serious/critical violations.
+- [ ] A test names the behaviour: filing 200 acres against 182 planted shows the tolerance difference before payment day, and a withheld payment keeps its recovery path.
 
 ## Core dependencies (out of scope)
 

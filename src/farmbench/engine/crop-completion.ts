@@ -72,6 +72,7 @@ import {
   flowerCutHoursValueFactor,
   postFlowerCutLabour,
 } from './labor.ts';
+import { flowerCutPPEStocked } from './labour-compliance.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { dayOrdinal } from './machinery.ts';
 import {
@@ -293,12 +294,9 @@ export function seedLotContaminationKind(
 }
 
 /**
- * Uniform exit gate for a contaminated seed lot. Purpose: a tainted lot is
- * refused or settled at max dockage on every exit (sale, processing, donation,
- * feed diversion, custom slaughter/work, insurance, salvage, collateral); the
- * lawful alternative is zero-value disposal at a posted cost. Cleared only by
- * a paid remediation/cleanout/flush. Owner: harvest settlement; Sync: pure,
- * integer cents, no state writes — side-outlet tools own postings.
+ * Uniform exit gate for a contaminated seed lot: refused or max dockage on every
+ * outlet, with zero-value disposal at a posted cost as the lawful alternative.
+ * Cleared only by paid remediation; pure, with no state writes.
  */
 export function seedLotExitGate(seedLot: SeedLotState | undefined): {
   readonly allowed: boolean;
@@ -878,12 +876,8 @@ function applyPlantCompletion(
           ),
         );
   // An overdue planter's emergence error is priced into the persisted stand
-  // (and therefore the graded lot) instead of being notice-only: population
-  // is thinned by the seed-error share and seed quality by the uneven-emergence
-  // penalty. The implement's own calibration stamp is authoritative when the
-  // planter is bound as an attachment; a calibrated planter, or a plant order
-  // with no bound machine, keeps base quality. The seed-units consistency
-  // check above stays on the raw order factor so compliance is not forgeable.
+  // (and graded lot): population thinned by seed-error share, quality by the
+  // uneven-emergence penalty (calibration stamp authoritative when attached).
   const plantMachine =
     order.machineId === null
       ? undefined
@@ -937,11 +931,10 @@ function applyPlantCompletion(
       Math.round(baseSeedQuality * (1 - emergencePenalty) * 10_000) / 10_000,
     ),
   );
-  // planter setup + executed down-force. Wrong plates cost
-  // emergence through the priced setup factor; down-force rides the
-  // seedbed factor (poor soil-fit + wrong setting loses the stand there).
-  // A factory-fitted precision meter supplies its own correctly scoped plate;
-  // a caller-named plate still wins so a wrong plate keeps its mismatch cost.
+  // Planter setup + executed down-force: wrong plates cost emergence through
+  // the priced setup factor; down-force rides the seedbed factor. A
+  // factory-fitted precision meter supplies its own correctly scoped plate; a
+  // caller-named plate still wins so a wrong plate keeps its mismatch cost.
   const planterConfigure = calibrationSource?.configure;
   const precisionMeterFitted =
     planterConfigure !== undefined &&
@@ -1080,11 +1073,10 @@ function applyPlantCompletion(
     scaledSensitivities[5] / weightTotal,
   ] as const;
   const isFlower = isFlowerCropId(crop.id);
-  // Purpose: ornamental flowers repeat-cut within one annual season, so they
-  // borrow the catalog cutting plan for cut count and windows but keep an
-  // annual stand valuation (no perennial establishment life). Alfalfa keeps
-  // its unchanged per-cut perennial path. Owner: planting settlement. Sync:
-  // expected cuts and windows come only from `crop.cutting`.
+  // Ornamental flowers repeat-cut within one annual season: they borrow the
+  // catalog cutting plan for cut count and windows but keep an annual stand
+  // valuation (no perennial establishment life). Alfalfa keeps its per-cut
+  // perennial path; expected cuts and windows come only from `crop.cutting`.
   if (isFlower && crop.cutting === undefined) {
     throw new TypeError(`flower crop ${crop.id} has no catalog cutting plan`);
   }
@@ -1355,12 +1347,9 @@ export function potatoBlightProtectantWindow(input: {
 }
 
 /**
- * Settles one repeat-cut ornamental harvest. Purpose: cut flowers are annual
- * bunch inventory, so grain moisture, test-weight, futures and combine logic
- * must never touch their lots, residue or nutrient settlement. Owner: harvest
- * settlement. Sync: readiness, grade and cut windows come from persisted stand
- * state and the quality overlay; bunch mass converts through the flower
- * net-weight contract before any mass-based subsystem runs.
+ * Settles one repeat-cut ornamental harvest: bunch inventory, so grain moisture,
+ * test weight, futures and combine logic never touch it. Readiness, grade and cut
+ * windows come from persisted stand state and the quality overlay.
  */
 export function applyFlowerHarvestCompletion(
   state: FarmState,
@@ -1409,6 +1398,8 @@ export function applyFlowerHarvestCompletion(
     completedClock.yearIndex,
     completedClock.day,
   );
+  const cutsThisYear = cutting.cutsThisYear + 1;
+  const finalCut = cutsThisYear >= cutting.expectedCutsPerYear;
   const gridFactor = gridQualityFactorFor(state, field.id);
   const stand =
     gridFactor === 1
@@ -1473,6 +1464,55 @@ export function applyFlowerHarvestCompletion(
       ],
     };
   }
+  // The cut crew/PPE gate runs before any settlement: a refused posting must
+  // not mint the bunch lot, advance the cut counter or post a cash labour
+  // fallback. The posting key is field-scoped so two fields cutting the same
+  // crop-year-cut book separately.
+  const cutLabour = postFlowerCutLabour(state, {
+    cropId: crop.id,
+    yearIndex: completedClock.yearIndex,
+    cut: cutsThisYear,
+    acres: field.acres,
+    workerId: order.operatorId ?? '',
+    scope: field.id,
+  });
+  // Completion releases the order's bindings, so an unnamed operator is the
+  // owner/crew path, not an unstaffed farm. The acreage cash fallback applies
+  // to that path only while a hired crew exists and cut gloves are stocked;
+  // any other refusal (no crew, no PPE, exhausted capacity, no rate) blocks.
+  const crewEmployed = (state.labour?.workers ?? []).some(
+    (worker) => worker.employed,
+  );
+  const ownerCrewFallback =
+    cutLabour.posting === undefined &&
+    cutLabour.code === 'WORKER_NOT_EMPLOYED' &&
+    (order.operatorId === null || order.operatorId === undefined) &&
+    crewEmployed &&
+    flowerCutPPEStocked(state);
+  if (cutLabour.posting === undefined && !ownerCrewFallback) {
+    const code = cutLabour.code ?? 'PREREQUISITE';
+    const reason = cutLabour.reason ?? 'flower cut labour is unavailable';
+    return {
+      ...state,
+      notices: [
+        ...state.notices,
+        {
+          id: uniqueNoticeId(
+            `NOTICE-${code}-${order.id}-${completedClock.yearIndex}-${completedClock.day}`,
+            state.notices,
+          ),
+          day: completedClock.day,
+          yearIndex: completedClock.yearIndex,
+          phase: completedClock.phase,
+          code,
+          message: `Harvest ${order.id} on ${field.id} was refused: ${reason}`,
+          ...(cutLabour.enablingTool === undefined
+            ? {}
+            : { enablingTool: cutLabour.enablingTool }),
+        },
+      ],
+    };
+  }
   const heldStorageQuality =
     storageQuality === undefined
       ? undefined
@@ -1512,15 +1552,6 @@ export function applyFlowerHarvestCompletion(
   });
   const residueKgHa = residueKgHaForHarvest(crop.id, harvestedPounds, 'lb');
   const carriedResidueKgHa = (field.residueKgHa ?? 0) * 0.2 + residueKgHa;
-  const cutsThisYear = cutting.cutsThisYear + 1;
-  const finalCut = cutsThisYear >= cutting.expectedCutsPerYear;
-  const cutLabour = postFlowerCutLabour(state, {
-    cropId: crop.id,
-    yearIndex: completedClock.yearIndex,
-    cut: cutsThisYear,
-    acres: field.acres,
-    workerId: order.operatorId ?? '',
-  });
   const bookedHours =
     cutLabour.posting?.hours ?? flowerCutHoursForAcres(crop.id, field.acres);
   const bookedHoursFactor = flowerCutHoursValueFactor(bookedHours);

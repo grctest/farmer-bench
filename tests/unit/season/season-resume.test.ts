@@ -56,6 +56,22 @@ describe('season resume', () => {
       expect(second.manifests).toHaveLength(1);
       expect(second.manifests[0]?.runId).toBe(first.manifests[0]?.runId);
       expect(second.progressErrors ?? []).toEqual([]);
+
+      await expect(
+        orchestrateSeason(
+          attempts,
+          () => new ScriptedProvider(() => ({ calls: [] })),
+          {
+            dataDir,
+            daysPerAttempt: 1,
+            maxRoundsPerPhase: 1,
+            preflight: false,
+            resume: true,
+            sessionSpanDays: 30,
+            manifestGeneratedAt: '2026-01-01T00:00:00.000Z',
+          },
+        ),
+      ).rejects.toThrow(/session span/);
     } finally {
       rmSync(dataDir, { recursive: true, force: true });
     }

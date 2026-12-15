@@ -436,13 +436,11 @@ export function createRunResultRecord(
   });
 }
 
-/** Presents a verified sealed record through the v1 score-card view.
- *
- * Purpose: the single audited assertion point for the disjoint `schemaVersion`
- * literal, used by both validation and publication paths.
- * Owner: result persistence. Sync: the runtime object stays version 2 — never
- * rebuild it here, because persisted bytes and canonical digests include the
- * version field. Do not remove the guard in `verifySealedRunResultRecord`.
+/**
+ * Presents a verified sealed record through the v1 score-card view: the single
+ * audited assertion point for the disjoint `schemaVersion` literal. The runtime
+ * object stays version 2 (persisted bytes and digests include the version
+ * field) and the `verifySealedRunResultRecord` guard must never be removed.
  */
 export function asRunResultRecordView(
   record: SealedRunResultRecord,

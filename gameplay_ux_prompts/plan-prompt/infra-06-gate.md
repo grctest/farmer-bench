@@ -40,6 +40,9 @@ A gate is a small thing with two jobs: it lets the right things in and keeps the
 | Protect from flood | Storm warning | Asset id | Records protection |
 | Schedule inspection | Asset card | Day, worker | Queues it |
 
+- Lock and unlock is one confirm whose button names the target state (`Lock yard gate`); the action is reversible from the same card.
+- Crew, machine and site fields are pickers; the day field is bounded with the due day as default, and money clamps at cash on hand.
+
 ## Screens and panels
 
 - **Gate card:** id, condition, due day, status, `Serves: Yard, Field 2, Pasture 1`, last inspected, security chip.
@@ -57,6 +60,8 @@ A gate is a small thing with two jobs: it lets the right things in and keeps the
 - **On repair:** access restored, exposure down, cost once.
 - **Warnings:** gate open at night, failed gate, storm, overdue.
 - **No unexplained theft:** every loss shows the deterrence factors that multiplied it.
+- **In-dialog receipt:** repair keeps condition before → after, access entries restored and exposure after on screen; inspection and storm receipts stay open until dismissed.
+- **Deal visible before commitment:** the repair sheet shows cost, days, condition after and the access entries restored above the confirm; lock/unlock restates what it opens or closes.
 
 ## Progression and unlocks
 
@@ -86,6 +91,8 @@ A gate is a small thing with two jobs: it lets the right things in and keeps the
 - Keyboard path and focus return.
 - Money and condition use units and separators.
 - Reduced motion keeps the state readable.
+- At 360 px the gate card and the access list stack without horizontal scroll; `Repair`, `Lock` and `Investigate` keep 44 px targets.
+- Axe is clean (no serious/critical) on the gate card and the access list; each entry's state word is part of its accessible name (`Field 2 - blocked`).
 
 ## Player mental model and learnability
 
@@ -100,6 +107,8 @@ A gate is a small thing with two jobs: it lets the right things in and keeps the
 - **Leaving a gate open at night without noticing** - prevention: a night warning and a gate row that shows the open state; recovery: the warning links to the gate card and a one-confirm lock action.
 - **Confusing `locked` with `blocked`** - prevention: each access entry carries a word plus the reason; recovery: the entry expands to show what is blocked and the `Fix gate` action.
 - **Doubting a theft line** - prevention: the theft warning names `Gate contributed +X%`; recovery: the receipt lists every deterrence factor so the gate's share can be checked.
+- **Lock pressed by mistake at night** - prevention: the confirm names the gate and the consequence (`locks Field 2 access`); recovery: unlock is one action from the same card and the banner says what reopened.
+- **A missing exposure figure read as zero risk** - prevention: `Not published` plus a `security unknown` state, never `0%`; recovery: the theft receipt lists the factors that were known.
 
 ## Emotional experience and pacing
 
@@ -131,6 +140,11 @@ A gate is a small thing with two jobs: it lets the right things in and keeps the
 - [ ] Theft losses show the gate's contribution rather than a bare number.
 - [ ] NAV reflects condition once and recovers.
 - [ ] A rejected action changes nothing.
+- [ ] The repair sheet shows cost, days, condition after and the access entries restored before confirm.
+- [ ] Every access entry carries a state word (`open`, `locked`, `blocked`) and a reason.
+- [ ] A missing exposure or condition reads `Not published`, never zero or `0%`.
+- [ ] Lock and unlock each require one confirm that names the gate and the affected access.
+- [ ] A test names the behaviour: a failed gate blocks the named field and the repair reopens it.
 
 ## Core dependencies (out of scope)
 

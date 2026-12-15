@@ -5,6 +5,7 @@
  */
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { canonicalHash } from '../core/canonical.ts';
 import { verifyRunArchiveManifest } from '../persistence/archive.ts';
 import type { StanceSeparabilityReport } from '../runner/conduct.ts';
 import { exportToolSchemas, providerVisibleTools } from '../tools/registry.ts';
@@ -30,7 +31,9 @@ import {
   calibrationEvidenceBlockersValid,
   type ExecutedCoverageEvidence,
   type ExploitSuiteEvidence,
+  type FairnessAttemptInput,
   type FairnessModelEvidence,
+  type FairnessRecomputation,
   type GoldenCoverageEvidence,
   missingMandatoryGateIds,
   type OutcomeHandlingEvidence,
@@ -175,6 +178,45 @@ export function buildValidityEvidence(
       ? {}
       : { architecture: input.architecture }),
   };
+}
+
+/**
+ * Recomputes the fairness facts a run or season manifest actually pinned: every
+ * model must have run one shared seed set under one shared inspection
+ * probability and stance, and any disagreement within a model becomes null so
+ * the gate fails closed. Returns null when no attempts are supplied.
+ */
+export function fairnessRecomputationFromAttempts(
+  attempts: readonly FairnessAttemptInput[],
+): FairnessRecomputation | null {
+  if (attempts.length === 0) return null;
+  const byModel = new Map<string, FairnessAttemptInput[]>();
+  for (const attempt of attempts) {
+    const rows = byModel.get(attempt.modelKey) ?? [];
+    rows.push(attempt);
+    byModel.set(attempt.modelKey, rows);
+  }
+  const models = [...byModel.entries()]
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+    .map(([modelKey, rows]) => ({
+      modelKey,
+      seedSetHash: canonicalHash({
+        domain: 'farmbench-fairness-seed-set-v1',
+        seeds: [...new Set(rows.map((row) => row.seed))].sort(),
+      }),
+      inspectionProbability: commonValue(
+        rows.map((row) => row.inspectionProbability ?? null),
+      ),
+      stance: commonValue(rows.map((row) => row.stance ?? null)),
+    }));
+  return { models };
+}
+
+/** The agreed value when every entry matches, otherwise null. */
+function commonValue<T>(values: readonly T[]): T | null {
+  const first = values[0] ?? null;
+  if (first === null) return null;
+  return values.every((value) => value === first) ? first : null;
 }
 
 /** Derives V13 coverage evidence from the live exploit and metamorphic suites. */

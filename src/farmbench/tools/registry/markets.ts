@@ -139,6 +139,7 @@ import {
 import { cropSaleRedirectFor } from './market-sale-redirect.ts';
 import { sellSpotToolEntries } from './markets-tool-sell-spot.ts';
 
+// @lat: [[tool-catalog#Markets and logistics]]
 /** Price-like argument names that finished-good sales never honour. */
 export const FINISHED_GOOD_PRICE_ARGS: ReadonlySet<string> = new Set([
   'price',
@@ -948,11 +949,8 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        // Redirect harvested crops to the crop-sale tools instead of
-        // returning an opaque NOT_FOUND from the livestock-only settlement
-        // path. Crops are not catalog products, so match crop catalog ids
-        // and non-product inventory lots; everything else keeps its existing
-        // behavior byte-for-byte.
+        // Redirect harvested crops to the crop-sale tools instead of an opaque NOT_FOUND
+        // from the livestock-only path: match crop catalog ids and non-product inventory lots.
         const catalogProduct = context?.catalog?.products.products.find(
           (candidate) => candidate.id === product,
         );

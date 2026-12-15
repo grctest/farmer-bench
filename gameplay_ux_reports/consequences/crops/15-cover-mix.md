@@ -4,20 +4,20 @@
 
 ## Verdict
 
-Partially supported - the Crops desk already carries a cover-mix credit row (biomass, projected service credit, spring termination window) and the journal carries the intercrop alerts, but the seeding window, seed mix, GDD progress, termination deadline and seed-set risk, seedbank trend, follower preview and the no-sale explanation that carry this prompt's stewardship story are absent from every mode.
+Partially supported - a single cover-mix credit row (biomass, projected service credit, spring termination window) and the standing-cover alert exist, and termination already posts the nitrogen and service credits, but the seed mix, GDD progress, seed-set risk, seedbank trend, follower preview and the no-sale explanation that carry the stewardship story are absent from every mode, and the interseed and graze paths live only in the raw tool index.
 
 ## What the prompt asks for
 
-- Baseline in one place: field and intercrop id, the 70/16/7 lb/ac rye-clover-radish mix, biomass and GDD toward 750 at 0/25 °C, seedbed state, follower field, service-credit watermark and opening NAV.
-- Name the trigger in the player's words: seeded before Sep 1 or after Oct 5, never terminated, terminated after seed set, grazed before biomass exists, residue removed, or an attempted sale.
-- Feel the first effect: the intercrop state, biomass, residue, `weedSeedbank`, soil nitrogen and the work order.
-- Watch it compound: lost nitrogen credit, rye seed set, weed pressure, a delayed follower planting and a lost service credit.
-- See it spread: weed escape through `advanceWeedSeedbank` into the follower field, lost nitrogen and quality into the next crop, shared labour and equipment contention.
-- Find it again after the year boundary: an unterminated stand, the seedbank, residue, lost credit and watermark.
-- Act on the first warning - biomass, termination deadline, seed-set risk, frost - with the enabling tool before the window closes.
-- Recover at a real cost: late termination, mowing, grazing, residue management or re-seed.
-- Honour the no-sale rule: no price, no lot, no donation cash; the only economics are the service credit, nitrogen credit, +2% quality and -0.05 weed pressure, posted once.
-- Reconcile seed, interseeding and termination labour, service credit, follower effects and NAV exactly once.
+- One cover header per field: species mix at 70/16/7 lb/ac rye-clover-radish, biomass, GDD toward 750 at 0/25 °C, seeded day, termination deadline, frost risk and seed-set flag.
+- A service card for the 5,000¢/ac credit with its field-year watermark and an earned/reduced/lost state, labelled a projection until it posts.
+- A seedbank panel with the weed-pressure trend and the rye seed-set contribution named.
+- A follower preview: +38 lb/ac N, +2% quality, -0.05 weed pressure, each marked at risk while the stand is unterminated.
+- A no-sale panel: no price, no lot, no donation cash - the value is the service credit and the next crop.
+- Bounded controls: a terminate day picker clamped to the window with the credit and seed-set risk recomputed as it moves; a graze herd picker with head count beside the biomass gate; the mix as a labelled default, never free text.
+- Warnings before the window closes - seeding window, low biomass, deadline near, rye heading, frost, grazing denied - each with the enabling tool.
+- Recovery at a real cost: late termination, mowing, grazing, residue management, re-seed.
+- A receipt in the dialog after termination (credit earned or reduced, seed-set yes/no, seedbank delta, follower effects) with "Do another".
+- An empty state that teaches the two-step interseed-then-terminate plan instead of a dead end.
 
 ## Current UX support
 
@@ -25,95 +25,97 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Cover card: species mix, biomass, GDD/750, seeded day, termination deadline, frost, seed-set | partial | no | no | Only the credit row `field-pass-planner.tsx:173-199` reading `field-ops-plan.ts:177-217`; `coverMix` projection `observe-views.ts:2844-2862` has no GDD or seed-set |
-| Seeding window Sep 1-Oct 5 and the 70/16/7 mix | no | no | no | Catalog only: `cover_mix.json` `planting.window`, `seed_rates`; no UI reads them |
-| Interseed action | no | yes | no | `plant_intercrop` exists as a tool `intercropping.ts:22-44` but has no entry in the Guided catalog `action-catalog.ts:42-949` |
-| Terminate action | partial | yes | no | Guided `terminate_crop` `action-catalog.ts:144-152`; `terminate_intercrop` tool `intercropping.ts:86-130` |
-| Graze action with biomass gate | no | partial | no | `graze_cover_crop` tool `intercropping.ts:46-84`, floor 800 kg/ha `intercropping.ts:102,329-338`; no Guided action |
-| Service credit card with watermark | partial | no | no | Projected credit `observe-views.ts:2851-2854`; posted watermark `crop-operations.ts:1508-1556` is never projected |
-| Seedbank panel and trend | no | no | no | Seedbank is persisted `crop-operations.ts:1500-1505`; the UI only gets a pressure band `observe-views.ts:2940-2971` read by `field-ops-plan.ts:104-175` |
-| Follower preview: N, quality, weed effects | no | no | no | No projection publishes follower effects; the N credit is `intercropping.ts:459` and `crop-operations.ts:1385-1470` |
-| No-sale panel with no price and no Sell | no | no | no | `cover_mix` has `base_price: null` (`cover_mix.json`), so the absence is implicit and unexplained |
-| Warnings before the window closes | partial | no | no | Intercrop alerts enter `context.alerts` `intercropping.ts:515-568`, `observe-views.ts:4402`; the Alerts tab shows ten generic lines `journal-panel.tsx:346-362` |
-| Rotation hint for the next crop | partial | no | no | `covermix` is a legume in the hint set `crop-plan.ts:190,216-247`; rendered `crop-desk.tsx:1031-1038` |
-| Reconcile the credit and ledger once | partial | no | no | Ledger lines exist (`crop-operations.ts:1520-1550`) but only in the Finance desk, not beside the cover |
+| Cover header: mix, biomass, GDD/750, seeded day, deadline, frost, seed-set | partial | no | no | `CoverMixRow` `field-pass-planner.tsx:173-199` shows biomass and the window text only; projection `observe-views.ts:3467-3480` has stage but no GDD, seeded day or seed-set |
+| 70/16/7 seed mix and the Sep 1-Oct 5 seeding window | no | no | no | Catalog only (`cover_mix.json` `planting.window`, `seed_rates`); no UI reads them |
+| Interseed action | no | partial | no | `plant_intercrop` `intercropping.ts:22-44` is a specialist tool, reachable only through the tool index (`action-catalog.ts:2656-2690`) |
+| Terminate with window and projected credit | partial | yes | no | Guided `terminate_crop` `action-catalog.ts:270-277`; the intercrop path is `terminate_intercrop` `intercropping.ts:86-130` |
+| Graze with the biomass gate | no | partial | no | `graze_cover_crop` `intercropping.ts:46-84`, floor `MIN_COVER_FORAGE_KG_HA = 800` `intercropping.ts:102`; no Guided entry |
+| Service credit with watermark | partial | no | no | Projected credit `observe-views.ts:3472-3475`; posted watermark `serviceCreditPostedYearIndex` `crop-operations.ts:1552` is never projected |
+| Seedbank trend | no | no | no | Seedbank persists `crop-operations.ts:1507-1509`; only a weed band is published `observe-views.ts:3564-3580` |
+| Follower preview (N, quality, weeds) | no | no | no | No projection exists; N credit is `intercropping.ts:459` and `crop-operations.ts:1393-1478` |
+| No-sale explanation | no | no | no | `cover_mix` has `base_price: null` (`cover_mix.json`), so the absence is silent |
+| Deadline and heading warnings | partial | no | no | Intercrop alert `observe-alerts.ts:1981-1990`; the Alerts tab shows priority-sorted lines (`journal-panel.tsx:346-362`) |
+| Rotation hint for the next crop | partial | no | no | `covermix` counts as a legume (`crop-plan.ts:190,216-247`), rendered `crop-desk.tsx:1031-1038` |
 
 ## Gaps
 
-- The cover-mix row is one line inside the stone and weed pass planner (`crop-desk.tsx:1076-1089`), not a cover card: it shows biomass and the credit but not the stage bands, GDD fraction, seeded day or the frost/seed-set state that `coverMixStageForStand` already computes (`phenology.ts:551-560`).
-- The termination window shown is the projection's spring day 60-151 (`observe-views.ts:2855-2859`), while the catalog's planting window is Sep 1-Oct 5 (`cover_mix.json`); the only hard gate in the engine is the 30-day minimum age on the companion intercrop path (`intercropping.ts:93,450-451`). A student sees a calendar window that no rule actually enforces.
-- No surface names the seed mix or its rates. The catalog's 70 lb/ac rye, 16 clover and 7 radish (`cover_mix.json`) and the engine's `INTERCROP_PROFILES.cover_mix` (`intercropping.ts:77-85`) are invisible.
-- The service credit appears as a number with no watermark, so the once-per-field-year rule (`crop-operations.ts:1484-1556`) is unreadable; a player cannot tell earned from already-posted from lost.
-- Intercrop alerts arrive only in the global Alerts tab, which shows the first ten priority-sorted alerts (`journal-panel.tsx:346-362`), with no cover-specific grouping, no deadline, and no enabling-tool button.
-- The graze floor (800 kg/ha, `intercropping.ts:102`) and the no-herd refusal are only visible after opening the Manual tool; no Guided sheet shows the gate before commitment.
-- Weed seedbank is deliberately published as a band, never the raw value (`observe-views.ts:2956-2958`), but no cover-specific panel reads it, so the rye seed-set contribution is never named.
-- The follower-field effect is the emotional payoff of the prompt and nothing in the dashboard shows it; `rotationHint` only says "legume N credit possible" (`crop-plan.ts:243-246`).
-- The no-sale rule is unstated: because `cover_mix` has no base price and no sell action, the player simply finds nothing and cannot tell whether that is a bug, a missing unlock, or the design.
-- There is no cover empty state: with no cover stand the planner prints "No cover-mix stand reported." (`field-pass-planner.tsx:245-255`) and offers nothing to do next.
+- The cover surface is one list item inside the stone and weed pass planner (`crop-desk.tsx:2041-2050`, `field-pass-planner.tsx:173-199`), not a card: no stage bands, GDD fraction, seeded day, frost chip or seed-set flag, even though `coverMixStageForStand` already computes the stage (`phenology.ts:551-560`).
+- Two different cover paths exist and never meet. The projected `coverMix` slice fires only for a whole-field `cropStand.cropId === 'cover_mix'` (`observe-views.ts:3467`), while the interseeded companion lives in `field.intercrop` and is read by `intercropAlerts` (`intercropping.ts:515-568`). A student sees one or the other depending on how the cover got into the ground, with different tools (`terminate_crop` vs `terminate_intercrop`).
+- The termination window on the row is the projection's fixed spring day 60-151 (`observe-views.ts:3476-3480`), not the Sep 1-Oct 5 seeding window in the catalog, and no surface explains the difference between planting late and terminating late.
+- The service credit is a bare dollar figure: the once-per-field-year watermark (`crop-operations.ts:1495-1557`) is unreadable, so earned, posted and lost look identical, and the figure is a projection even though it renders like settled cash.
+- The seedbank consequence is invisible. Termination multiplies `weedSeedbank` by 0.85 (`crop-operations.ts:1507-1509`), but no cover panel names the seed-set contribution, and the band-only publication (`observe-views.ts:3564-3580`) is not joined to the cover card.
+- The follower-field effect - the emotional payoff - has no surface; `rotationHint` only says "legume N credit possible" (`crop-plan.ts:528-530`).
+- The graze floor (800 kg/ha) and the no-herd refusal appear only inside the Manual tool dialog; no Guided sheet shows the gate beside the biomass.
+- The no-sale rule is implicit: with no base price and no sell action the player finds nothing and cannot tell a bug from a missing unlock from the design.
+- The empty state is "No cover-mix stand reported." (`field-pass-planner.tsx:245-255`) with nothing to do next - no interseed entry, no window.
 
 ## Proposed UX
 
-- **Entry:** Crops desk -> Cover mix row -> Cover sheet (one sheet per field with a cover stand or an intercrop). The desk keeps its one-line credit summary and gains a stage chip and a days-to-deadline countdown.
-- **Cover header:** species chips `rye 70 lb/ac`, `clover 16`, `radish 7`; biomass `1,850 kg/ha`; GDD `420 / 750`; seeded day; termination deadline with days left; frost chip; seed-set flag. All units shown, all values from the projection.
-- **Service card:** projected `$X,XXX` at this field's acres, a watermark line ("posted year 2 - not payable again this field-year"), and one of three states: earned, reduced (late or thin stand), lost. The credit is labelled as a projection until posted, then `Posted`.
-- **Seedbank panel:** the weed-pressure band plus a trend arrow and one sentence naming the contribution ("rye went to seed: pressure up"). No raw number, matching the engine's band-only publication.
-- **Follower preview:** the next crop's inherited N, the quality note and the weed-pressure direction, each marked `at risk` while the stand is unterminated. Values the engine does not publish stay "not reported" rather than estimated.
-- **No-sale panel:** "This crop is not sold. Its value is the soil service credit and the next crop." No price, no Sell button, no buyer.
-- **Decision sheet (Terminate):** timing line, biomass, expected N credit, residue, seedbank effect and the service-credit state, plus a `Estimate` badge on the unposted credit; the confirm button reads `Terminate cover`.
-- **Graze sheet:** biomass against the 800 kg/ha floor, herd picker, feed value, and a plain refusal ("below the graze floor - wait for regrowth") that keeps the field selected.
-- **Empty state:** "No cover yet. Interseed between Sep 1 and Oct 5; terminate before the rye sets seed." with the two enabling actions.
-- **Primary flow:** Crops desk shows "cover on F-3 · 55 days to deadline" -> open the sheet -> see the seedbank trend and follower preview -> terminate before heading -> service credit posts on the season summary -> the follower card shows the richer next crop.
+- **Entry:** Crops desk -> Cover mix card -> Cover sheet. The card keeps the credit line and adds a stage chip and "N days to terminate" countdown, one card per field with a cover stand or intercrop.
+- **Cover header:** mix chips `rye 70 lb/ac` · `clover 16` · `radish 7`; biomass `1,850 kg/ha`; GDD `420 / 750`; seeded day; deadline with days left; frost chip; a seed-set flag that is icon plus words.
+- **Service card:** projected `$X,XXX` for this field's acres with a dotted underline and "projected - posts at termination"; once posted, a watermark line "posted year 2 - once per field-year" and a solid figure.
+- **Seedbank panel:** the pressure band, a trend arrow and one sentence naming the cause ("rye went to seed: pressure up"). No raw number, matching the engine's band-only publication.
+- **Follower preview:** inherited N, quality note and weed direction, each greyed to "at risk" while the stand is unterminated; unpublished values read "not reported", never an estimate.
+- **No-sale panel:** "This crop is not sold. Its value is the soil service credit and the next crop." No price, no Sell button, no buyer chip.
+- **Terminate sheet:** a bounded day picker defaulted to today and clamped to the window, with biomass, expected N credit, residue fate, seedbank effect and the credit state recomputed as the day moves; confirm reads "Terminate cover".
+- **Graze sheet:** herd picker with head count, biomass against the 800 kg/ha gate, feed value, and a plain refusal that keeps the field selected ("below the graze floor - wait for regrowth").
+- **Empty state:** "No cover yet. Interseed between Sep 1 and Oct 5; terminate before the rye sets seed." with `Interseed` and `See the mix` actions.
+- **Primary flow:** the card reads "cover on F-3 · 55 days to deadline" -> open the sheet -> read seedbank trend and follower preview -> terminate before heading -> the credit posts on the season summary -> the follower card shows the richer next crop.
 
 ## Data and server needs
 
-- Extend the `coverMix` field projection (`observe-views.ts:2844-2862`) with `gddFraction`, seeded day, mix components, seed-set flag, and `serviceCreditPostedYearIndex`; the frontend reader (`field-ops-plan.ts:177-217`) already proves the shape is easy to consume.
-- Project the existing `get_intercrop_status` payload - `ageDays`, `forageKgHa`, `nitrogenCreditKgHa`, `restDays`, `parasiteLoad`, `minimumTerminationAgeDays`, `terminationEligible`, `qualityFactor` - into `TurnContext` (`intercropping.ts:132-192`); none of it reaches the desk today.
-- Add a follower-effect projection from the termination settlement (`crop-operations.ts:1484-1556`): N banked, residue, seedbank factor and the posted credit, so the preview is engine-derived rather than a UI estimate.
-- Expose the seed mix and the Sep 1-Oct 5 window from the catalog row (`cover_mix.json`) through the field projection, not a hard-coded frontend constant.
-- Reuse `weedStage`/`weedPressure` (`observe-views.ts:2940-2971`) for the seedbank band; do not expose the raw seedbank.
-- Keep the graze floor, termination rules and the no-sale guard engine/catalog truth; the UI only names them.
+- Extend the `coverMix` field projection (`observe-views.ts:3467-3480`) with `gddFraction`, seeded day, mix components and rates, `seedSetRisk`, and `serviceCreditPostedYearIndex`; the reader in `field-ops-plan.ts:189-217` already shows the shape is easy to consume.
+- Project the existing `get_intercrop_status` payload (`ageDays`, `forageKgHa`, `nitrogenCreditKgHa`, `restDays`, `minimumTerminationAgeDays`, `terminationEligible`, `qualityFactor`, `intercropFactor` from `intercropping.ts:132-192,439-513`) into `TurnContext`; none of it reaches the desk today.
+- Add a follower-effect projection derived from the termination settlement (`crop-operations.ts:1393-1478`): banked N, residue, seedbank factor and the posted credit, so the preview is engine-derived rather than a UI estimate.
+- Publish the catalog seeding window and seed rates through the field projection, not a hard-coded frontend constant.
+- Reuse the weed band (`observe-views.ts:3564-3580`) for the seedbank panel; keep the raw seedbank server-side.
+- Keep the graze floor, the 30-day termination age (`intercropping.ts:93,450-451`) and the no-sale guard as engine truth the UI only names.
 
 ## Accessibility
 
-- Keyboard path: Crops desk -> cover row -> sheet -> Terminate or Graze -> Review -> confirm; Escape returns to the row with the field still selected.
-- Biomass, GDD, lb/ac, kg/ha and cents are `tabular-nums` with units, and the seed mix reads as text, never as a colour-coded pie.
-- Seed-set risk and frost are icon plus words, never colour alone; the frost chip does not flash.
-- Reduced motion: the biomass bar jumps to its final width, and the service-credit line appears in full; sound is opt-in and never the only channel.
-- First-use tooltips for interseed, termination, seedbank and service credit, reusing the glossary's plain definitions (`glossary.ts:64-69`).
+- Keyboard path: Crops desk -> cover card -> sheet -> Terminate or Graze -> Review -> confirm; Escape returns to the card with the field still selected.
+- Biomass, GDD, lb/ac, kg/ha and cents render with `tabular-nums` and units; the seed mix reads as text, never a colour-coded pie.
+- Seed-set risk and frost are icon plus words; the frost chip does not flash.
+- Reduced motion: the biomass bar jumps to its final width and the credit line appears in full; sound is opt-in and never the only channel.
+- First-use tooltips for interseed, termination, seedbank and service credit reuse the glossary's plain definitions (`glossary.ts:65-70`).
+- At 360 px the cover card stacks header, service card and follower preview in one column with no horizontal overflow; the biomass bar and deadline chip stay 44 px targets.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** a cover crop feeds the soil and suppresses weeds, and it must be terminated before it competes with the next cash crop.
-- **Likely misconception:** "a cover crop is a free field." The card must show the seed, labour and termination cost, and that an unterminated cover delays the follower.
+- **Prerequisites:** a cover feeds the soil and suppresses weeds, and it must be terminated before it competes with the next cash crop.
+- **Likely misconception:** "a cover crop is a free field." The card shows the seed, labour and termination cost, and that an unterminated cover delays the follower.
 - **First success:** terminating at a healthy biomass and watching the follower preview gain nitrogen and a quality note.
 - **Teaching order:** interseed -> biomass -> terminate -> seedbank -> follower effects -> grazing.
-- **Safe practice:** the practice field; the seed-set consequence is previewed in the termination sheet before the late termination is confirmed.
+- **Safe practice:** the practice field; the seed-set consequence is previewed in the terminate sheet before a late termination is confirmed.
 
 ## Usability risks
 
-- **The player hunts for a Sell button** - prevention: the no-sale panel explains the service credit and no price appears; recovery: the follower preview shows where the value actually lands.
-- **Seed set is discovered too late** - prevention: the termination deadline and a heading indicator stay on the cover row; recovery: terminate late with the seedbank cost and lost credit shown.
-- **Grazing is expected to pay cash** - prevention: the graze sheet shows the biomass floor and feed value, not a price; recovery: the refusal names the herd or biomass requirement and keeps the field selected.
-- **Trust risk: the service credit is double-counted mentally** - prevention: the watermark states it posts once per field-year; recovery: the ledger line in Finance shows the single posting with its memo.
+- **The player hunts for a Sell button** - prevention: the no-sale panel explains the credit and no price appears anywhere; recovery: the follower preview shows where the value actually lands.
+- **Seed set is discovered too late** - prevention: the deadline and a heading indicator stay on the cover card; recovery: terminate late with the seedbank cost and the reduced credit shown.
+- **Grazing is expected to pay cash** - prevention: the graze sheet shows the biomass gate and feed value, not a price; recovery: the refusal names the missing herd or biomass and offers mow instead.
+- **Trust risk: the projected credit is read as settled** - prevention: dotted underline plus "projected - posts at termination" until the watermark stamps; recovery: the receipt repeats the posted figure with its ledger memo.
+- **The service credit is mentally double-counted** - prevention: the watermark states once per field-year; recovery: the Finance desk line shows the single posting (`SOIL_SERVICE_CREDIT_MEMO`).
+- **Grazing is disabled with no visible reason** - prevention: the Graze control keeps its place with "needs a herd and biomass" and the gate value beside it; recovery: the denial names the shortfall.
 
 ## Emotional experience and pacing
 
 - **Before:** a stewardship mood - doing right by the land, with a quiet cost.
 - **During:** attention to biomass and the calendar; the deadline countdown is the only urgency.
-- **After:** satisfaction at a clean termination and a richer follower field; regret at a seed-set mistake, framed as a lesson, not a scold.
+- **After:** satisfaction at a clean termination and a richer follower field; regret at a seed-set mistake, framed as a lesson.
 - **Peak and ending:** the termination pass is the peak; the follower preview is the ending. Remove the feeling that the work was pointless because nothing was sold.
 
 ## Juice and feedback moments
 
-- **Canopy closes over the rows** (level 2): the biomass bar fills to the settled value and the stage chip steps from vegetative to winter dormancy; reduced motion: final bar; sound: none.
-- **Termination pass** (level 2): the stand chip turns to terminated, the residue line updates and the seedbank band steps down; reduced motion: static state; sound: a soft rustle, opt-in.
-- **Service credit posts** (level 3): the credit lands on the season summary with the nitrogen and follower lines, ending exactly on the posted cents; reduced motion: final summary; sound: one warm chime, opt-in.
+- **Canopy closes over the rows** (level 2): the cover card greens up as biomass crosses the threshold and the stage chip steps; reduced motion: static bar; sound: none.
+- **Termination pass** (level 2): the stage chip turns terminated, the residue line updates and the seedbank band steps down; reduced motion: static state; sound: a soft rustle, opt-in.
+- **Service credit posts** (level 3): the credit lands on the season summary beside the nitrogen and follower lines, ending exactly on the posted cents; reduced motion: final summary; sound: one warm chime, opt-in.
+- **Seed-set warning** (level 2): the rye-head icon appears with the deadline; reduced motion: static amber card; sound: one low note, opt-in.
 
 ## Open questions
 
-- Should the seedbank ever be a number, or is the band the honest ceiling given the engine withholds the raw value?
+- Should the seedbank be a number, or is the band the honest ceiling given the engine withholds the raw value?
 - Is grazing a legitimate strategy here, or a trap that always loses the service credit?
-- How strong should the delayed-planting penalty feel before it teaches frustration instead of a lesson?
+- How strong should the delayed-planting penalty feel before it becomes frustrating rather than instructive?
 
 ## Acceptance criteria
 
@@ -123,29 +125,16 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - [ ] No screen offers a sale price or Sell action for cover mix.
 - [ ] The termination deadline and seed-set risk are visible before the window closes.
 - [ ] The follower preview shows the N, quality and weed effects at stake.
-- [ ] The service credit posts once per field-year, with a watermark, and never as buyer cash.
+- [ ] The service credit posts once per field-year with a watermark, and never as buyer cash.
 - [ ] An unterminated stand and the seedbank survive the year boundary and are findable again.
+- [ ] No raw tool name, JSON or id appears on a player surface; `plant_intercrop` and `terminate_intercrop` live only in a title.
+- [ ] The termination day is bounded to the window, unit-labelled and defaulted to today; biomass, GDD and the credit show units and a basis.
+- [ ] The projected credit is labelled an estimate until it posts, and the receipt shows the posted value and the seedbank delta.
+- [ ] The Graze control, when disabled, states its reason in text; a test names that the reason is visible.
+- [ ] At 360 px the cover card and follower preview have no horizontal overflow, and axe reports no serious or critical violations with the terminate dialog open.
 
 ## Core dependencies (out of scope)
 
 - Biomass, seedbank and service-credit models are engine calibration; the UI displays them.
 - The grazing biomass gate and the termination age rule are engine truth.
 - The no-sale guard for a null-price crop is catalog and engine truth; the UI never invents a buyer.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
-- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
-- **Still open:**
-  - The cover-mix row is one line inside the stone and weed pass planner (`crop-desk.tsx:1076-1089`), not a cover card: it shows biomass and the credit but not the stage bands, GDD fraction, seeded day or the frost/seed-set state that `coverMixStageForStand` already computes (`phenology.ts:551-560`).
-  - The termination window shown is the projection's spring day 60-151 (`observe-views.ts:2855-2859`), while the catalog's planting window is Sep 1-Oct 5 (`cover_mix.json`); the only hard gate in the engine is the 30-day minimum age on the companion intercrop path (`intercropping.ts:93,450-451`). A student sees a calendar window that no rule actually enforces.
-  - No surface names the seed mix or its rates. The catalog's 70 lb/ac rye, 16 clover and 7 radish (`cover_mix.json`) and the engine's `INTERCROP_PROFILES.cover_mix` (`intercropping.ts:77-85`) are invisible.
-  - The service credit appears as a number with no watermark, so the once-per-field-year rule (`crop-operations.ts:1484-1556`) is unreadable; a player cannot tell earned from already-posted from lost.
-  - Intercrop alerts arrive only in the global Alerts tab, which shows the first ten priority-sorted alerts (`journal-panel.tsx:346-362`), with no cover-specific grouping, no deadline, and no enabling-tool button.
-  - The graze floor (800 kg/ha, `intercropping.ts:102`) and the no-herd refusal are only visible after opening the Manual tool; no Guided sheet shows the gate before commitment.
-  - Weed seedbank is deliberately published as a band, never the raw value (`observe-views.ts:2956-2958`), but no cover-specific panel reads it, so the rye seed-set contribution is never named.
-  - The follower-field effect is the emotional payoff of the prompt and nothing in the dashboard shows it; `rotationHint` only says "legume N credit possible" (`crop-plan.ts:243-246`).
-  - The no-sale rule is unstated: because `cover_mix` has no base price and no sell action, the player simply finds nothing and cannot tell whether that is a bug, a missing unlock, or the design.
-  - There is no cover empty state: with no cover stand the planner prints "No cover-mix stand reported." (`field-pass-planner.tsx:245-255`) and offers nothing to do next.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

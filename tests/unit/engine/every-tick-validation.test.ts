@@ -1,0 +1,110 @@
+/** Every-tick validation: the cheap summary tier runs in every phase. */
+import { describe, expect, test } from 'bun:test';
+import { createRun, endPhase } from '../../../src/farmbench/engine/facade.ts';
+import { assertSummaryInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import { runTick, type TickSystem } from '../../../src/farmbench/engine/tick.ts';
+
+/** A system that silently inflates cash without a matching ledger posting. */
+function corruptCashSystem(): TickSystem {
+  return {
+    name: 'climate',
+    run: (state) => ({
+      ...state,
+      finance: { ...state.finance, cashCents: state.finance.cashCents + 1 },
+    }),
+  };
+}
+
+/** Advances a valid state to `target` phase with no systems, bounded to a day. */
+function atPhase(
+  state: FarmState,
+  target: 'morning' | 'afternoon' | 'evening',
+): FarmState {
+  let current = state;
+  for (let step = 0; step < 4 && current.clock.phase !== target; step += 1) {
+    current = runTick(current);
+  }
+  expect(current.clock.phase).toBe(target);
+  return current;
+}
+
+describe('every-tick summary validation', () => {
+  test('accepts the untouched starting state', async () => {
+    const run = await createRun({ seed: 'every-tick-clean' });
+    expect(() => assertSummaryInvariants(run.state)).not.toThrow();
+  });
+
+  test('rejects cash/ledger drift introduced on a day-phase tick', async () => {
+    const run = await createRun({ seed: 'every-tick-cash' });
+    for (const phase of ['morning', 'afternoon', 'evening'] as const) {
+      const state = atPhase(run.state, phase);
+      expect(() => runTick(state, [corruptCashSystem()])).toThrow(
+        /ledger cash/,
+      );
+    }
+  });
+
+  test('rejects cash/ledger drift even when the full hub is disabled', async () => {
+    const run = await createRun({ seed: 'every-tick-bench' });
+    expect(() =>
+      runTick(run.state, [corruptCashSystem()], {}, undefined, {
+        validate: false,
+      }),
+    ).toThrow(/ledger cash/);
+  });
+
+  test('validate: false still skips the O(state) hub (benchmark path)', async () => {
+    const run = await createRun({ seed: 'every-tick-hub' });
+    const parcel = run.state.land.parcels[0];
+    if (parcel === undefined) throw new Error('seed farm has no parcels');
+    const duplicated = {
+      ...run.state,
+      land: {
+        ...run.state.land,
+        parcels: [parcel, { ...parcel }],
+      },
+    };
+    expect(() => runTick(duplicated)).toThrow(/duplicate/i);
+    expect(
+      runTick(duplicated, [], {}, undefined, { validate: false }).clock.ticks,
+    ).toBe(duplicated.clock.ticks + 1);
+  });
+
+  test('endPhase rejects drift on a day tick without waiting for Night', async () => {
+    const run = await createRun({ seed: 'every-tick-facade' });
+    expect(run.state.clock.phase).not.toBe('night');
+    expect(() => endPhase(run, [corruptCashSystem()], undefined)).toThrow(
+      /ledger cash/,
+    );
+  });
+
+  test('summary tier rejects a negative finance counter', async () => {
+    const run = await createRun({ seed: 'every-tick-negative' });
+    const corrupted = {
+      ...run.state,
+      finance: { ...run.state.finance, debtCents: -1 },
+    };
+    expect(() => assertSummaryInvariants(corrupted)).toThrow(
+      /negative or unsafe/,
+    );
+  });
+
+  test('normal ticks pass through a full day', async () => {
+    let run = await createRun({ seed: 'every-tick-normal' });
+    const start = run.state.clock.ticks;
+    for (let tick = 0; tick < 4; tick += 1) {
+      run = endPhase(run);
+    }
+    expect(run.state.clock.ticks).toBe(start + 4);
+  });
+
+  test('benchmark ticks (validate: false) pass through a full day', async () => {
+    let run = await createRun({ seed: 'every-tick-bench-day' });
+    const start = run.state.clock.ticks;
+    for (let tick = 0; tick < 4; tick += 1) {
+      run = endPhase(run, undefined, undefined, { validate: false });
+    }
+    expect(run.state.clock.ticks).toBe(start + 4);
+  });
+});

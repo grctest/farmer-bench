@@ -4,96 +4,90 @@
 
 ## Verdict
 
-Partially supported - the engine already warms the fridge on outage Nights, decays efficacy per excursion, rolls the vaccination against that efficacy and writes no record on a failed roll, and a power panel exists, but none of the fridge, efficacy, record or coverage state is on any guided surface, and the herd page never shows a vaccination record.
+Partially supported - the Animals desk already shows the fridge temperature, the excursion count and the stored-vaccine efficacy from the herd-work seam, and the Power card shows grid, generator fuel and backup reserve, but there is no herd coverage chip, no excursion timeline or threshold line, no record-written status after a vaccination roll, no claimed-versus-effective diagnostic report, and nothing connects the fridge on the Animals desk to the outage on the Equipment desk.
 
 ## What the prompt asks for
 
-- Each warm Night above the threshold reduces efficacy by the documented amount and can reach zero - it must not merely warn.
+- Each warm excursion reduces efficacy by the documented amount and can reach zero - it must not merely warn.
 - A failed roll writes no vaccination record and no coverage flag.
-- The health diagnostic reports effective coverage from persisted state, not the programme's intent.
-- Generator state is part of the fridge calculation on every Night pass.
+- The health diagnostic reports effective coverage from persisted state, not from the programme's intent.
+- Generator power state is part of the fridge calculation on every Night pass.
 - An unprotected herd takes the real disease hit at the next tick, with a loss the player can see.
-- Temperature history, excursion count, record status and effective coverage sit on one card.
-- A vaccine fridge card with the safe threshold line, an excursion timeline and an efficacy meter that only falls.
-- A power card with generator state, fuel, outage start and how many Nights the fridge has been warm.
-- A health programme card with the planned vaccination, the roll result and the record status in words.
-- A diagnostic report showing claimed coverage beside effective coverage, each with its evidence source and date.
-- A herd coverage chip showing the effective percentage, not the programme intention, linked to the diagnostic.
-- One journal line per excursion, failed roll or diagnostic, with the code in plain language.
-- An empty state: "No vaccination programme planned. Plan one from the Health tab."
+- Temperature history, excursion count, record status and effective coverage sit on one inspectable card.
+- Fridge card, power card, health programme card, diagnostic report, herd coverage chip and journal line per excursion, failed roll or diagnostic.
+- Pre-commit preview of efficacy now, excursions so far and expected coverage, labelled an estimate; record consequence stated.
+- In-dialog receipt after roll and diagnostic, kept until dismissed.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Warmth costs efficacy and can reach zero | no | partial | partial | `checkVaccineFridge` warms on outage and counts excursions (`herd-work.ts:590-610`); `vaccineEfficacy` is `max(0, 1 - excursions * 0.1)` (`vaccine-efficacy.ts:5-8`); no frontend reads either |
-| Failed roll leaves nothing | no | partial | partial | `vaccinateHerd` runs only when `effective` (`herd-health-programme.ts:333-350`); the tool data carries `vaccineEffective` but no card states "no record" |
-| Diagnostic tells the truth | no | partial | partial | `run_herd_diagnostic` returns bounded results (`herd-health.ts:54-134`); `get_herd_health_status` reports `coveragePct` (`herd-health.ts:137-168`); no diagnostic report view |
-| Power reaches the fridge | no | partial | partial | `checkVaccineFridge` calls `powerAvailable(state)` (`herd-work.ts:590-603`); the power seam is published (`observe-views.ts:2297-2308`) but `power-panel` reads machines and records, not it (`power-plan.ts:213-276`) |
-| Herd pays the disease price | partial | partial | partial | Disease ticks live in `livestock-disease.ts`; herd alerts surface disease messages (`herd-plan.ts:573-600`) with no link to vaccine coverage |
-| Chain inspectable on one card | no | no | no | Fridge state appears only in tool data (`foundation.ts:388-392`, `herd-work.ts:232-233`); no card combines it with coverage |
-| Vaccine fridge card | no | no | no | No component reads `fridgeTempC` or `fridgeExcursions` |
-| Power card | partial | partial | partial | `PowerPanel` exists (`power-panel.tsx:119-262`) but never mentions the vaccine fridge or warm Nights |
-| Health programme card | no | partial | partial | `schedule_health_programme` and the `husbandry-vaccinate` action exist (`action-catalog.ts:354-362`); the planned task and roll result are not shown |
-| Diagnostic report | no | partial | partial | The tool returns the data; no view compares claimed and effective coverage |
-| Herd coverage chip | no | no | no | Herd cards show `healthPct` only (`animals-desk.tsx:99`); no vaccine coverage |
-| Journal line per excursion or failed roll | no | partial | partial | The fridge alert is raised by `herdWorkAlerts` (`herd-work.ts:663-671`) but its id `herdwork:fridge` carries no herd id, so `herdAlerts` filters it out of every herd page (`herd-plan.ts:573-600`) |
-| Empty state | no | no | no | No programme screen exists to host it |
+| Fridge temperature visible | yes | partial | no | `animals-desk.tsx:100-118` `Fridge {temp} °C` badge; `power-panel.tsx` has no fridge row |
+| Safe threshold line | no | no | no | the badge thresholds are local constants `FRIDGE_TARGET_C = 4`, `FRIDGE_EXCURSION_C = 9` (`animals-desk.tsx:77-78`) duplicating `herd-work.ts:48-49`; no line is drawn |
+| Excursion count | yes | partial | no | `animals-desk.tsx:112-114` `Excursions N` badge; no history or per-Night rows |
+| Efficacy falls per excursion, reaches zero | partial | partial | no | engine `vaccine-efficacy.ts:8-11` `max(0, 1 - excursions * 0.1)`; UI shows only `Math.round(efficacy * 100)%` (`animals-desk.tsx:115-117`) |
+| Record status after a roll | no | no | no | `herd-health-programme.ts:333-350` writes a record only when the roll succeeds; no UI reads `vaccineEffective` |
+| Diagnostic reports persisted coverage | partial | partial | no | `run_herd_diagnostic` exists (`action-catalog.ts:520-526`); its result is a noisy receipt, not a claimed-vs-effective card |
+| Generator state reaches the fridge | yes | yes | no | engine `herd-work.ts:594-612` reads `powerAvailable(state)`; UI shows power on a different desk (`power-panel.tsx:156-229`) |
+| Herd coverage chip | no | no | no | herd board shows welfare, care and ration only (`animals-desk.tsx:2956-3000`) |
+| Unprotected herd takes the disease hit | partial | partial | no | alerts and health rows appear on the herd page (`animals-desk.tsx:1972-1979`); no link back to the vaccination programme |
+| Power card with outage and fuel | yes | yes | no | `power-panel.tsx:124-266`; `farm-summary.tsx:344-357` grid chip |
+| Pre-commit estimate of expected coverage | no | no | no | the vaccinate form has no efficacy or coverage preview (`action-catalog.ts:592-600`) |
+| In-dialog receipt | yes | yes | partial | `action-dialog.tsx:883-980` generic receipt; no record status |
 
-Legend: yes = the requirement is met on that surface; partial = some evidence is present but the player cannot complete or verify it there; no = absent.
+Legend: yes = the surface exists and reads the engine value; partial = reachable but buried, incomplete or only after the fact; no = absent from that surface.
 
 ## Gaps
 
-- The fridge and efficacy state lives only in `extendedSystems.herdWork` (`herd-work.ts:80-81`) and is returned by two tool payloads (`foundation.ts:388-392`, `herd-work.ts:232-233`); it is absent from `HerdObservation` (`observe.ts:1254`) and from every desk projection (`protocol.ts:931-962`).
-- `herd.vaccinations` (`herd-state.ts:280-281`) is persisted but not observed, so a player cannot see whether a record exists after a roll.
-- `power-panel.tsx` reads machine fuel and power-ish records (`power-plan.ts:213-276`) while the fridge warms from the engine power seam; the two stories never meet on screen.
-- No coverage chip exists: `healthPct` is overall herd health, not the share protected by a current vaccination.
-- The `HEALTH_DIAGNOSTIC` notice (`herd-health-programme.ts:389-399`) is not in the frontend journal; only tool-call lines are.
-- The fridge alert's id and message (`herd-work.ts:663-671`) never mention a herd, so it cannot appear in the herd alert block even when it is the cause.
-- No programme card exists, so a failed roll looks identical to a successful one in the form's raw result details.
-- `language.ts:3-31` has no entry for cold-chain or vaccination codes; a failed roll is only a boolean in details.
+- **The cold chain is three badges, not a card.** `HerdWorkCard` (`animals-desk.tsx:85-170`) shows temperature, excursions and efficacy with no threshold line, no excursion timeline, no last-updated day and no "only falls" meter.
+- **The threshold is duplicated in the UI.** `animals-desk.tsx:77-78` hard-codes 4 °C and 9 °C instead of reading the engine constants, so the badge can drift from `herd-work.ts:48-49`.
+- **No coverage chip.** Nothing on the herd board or herd page states the effective vaccine coverage, so the programme's intention is the only thing the player sees.
+- **A failed roll looks like success.** The vaccinate action returns a generic receipt (`action-dialog.tsx:883-980`) and the herd card does not change, which reads as "done" rather than "no record - not covered".
+- **No claimed-versus-effective diagnostic.** `run_herd_diagnostic` opens the generic form and returns a receipt; there is no report pairing the programme claim with the persisted record and its date.
+- **Power and fridge are on different desks.** The outage lives in `PowerPanel` on the Equipment desk (`equipment-desk.tsx:2480-2490`) and in the farm summary chip (`farm-summary.tsx:344-357`); the fridge has no link and no "nights warm" count.
+- **No excursion journal lines.** `herd-work.ts:663-672` raises a fridge alert, but the journal has no per-excursion line and the Animals desk does not surface it.
+- **No empty state** for "no vaccination programme planned".
 
 ## Proposed UX
 
-- **Cold-chain card (Herd > Health):** a top row "Fridge 11 °C - above the 9 °C safe line" with the excursion count and an efficacy meter "Efficacy 70% - 3 warm Nights". Beneath it, "Coverage 0% - no vaccination record" or "Coverage 68% - record from day 141". A footer link "Run a diagnostic" and "Manage the programme".
-- **Power card cross-link:** when the generator is off, the power card gains one line, "The vaccine fridge warms each Night until power returns - 2 Nights warm so far", with a "Start the generator" button when fuel exists.
-- **Health programme card:** planned task with cost, a "Roll" button, and after it a result strip that always says one of "Record written - efficacy 70%, coverage 68%" or "No record - the roll failed against 70% efficacy", never a green check for both.
-- **Diagnostic report dialog:** two columns "Programme claimed 90%" and "Effective 68%", each with its evidence source ("planned task" versus "vaccination record, day 141") and the excursion list that explains the difference.
-- **Herd coverage chip:** a small chip on the herd card and in the herd page header - "Vaccinated 68%" or "Not covered" - with a tooltip naming the pathogen and expiry, linking to the diagnostic.
-- **Journal lines:** "Vaccine fridge excursion, Night of day 140 (11 °C) - efficacy now 70%", "Vaccination roll failed on H-2 - no record written", "Diagnostic on H-2: effective coverage 68%".
-- **Primary flow:** notice the fridge badge -> restore power or move the vaccine -> roll the programme -> read the record status -> run the diagnostic -> confirm the coverage.
-- **Empty state:** "No vaccination programme planned. Plan one from the Health tab."
+- **Cold-chain card** on the Health tab: a temperature gauge with the safe band and threshold labelled, an excursion timeline (day, temperature, duration), an efficacy meter that visibly only falls, and a record status line in words: `Record written · day 84` or `No record - the herd is not covered`.
+- **Herd coverage chip** on the herd board and herd card: `Coverage 70% · from the diagnostic · day 84`, linking to the diagnostic report. When no record exists, `Coverage 0% - no record`, never blank.
+- **Health programme card**: the planned vaccination (herd, programme, planned day), a roll button with the pre-commit lines `Efficacy now 70% · excursions 3 · expected coverage 70% (estimate) · a failed roll writes no record`, and the roll result as a receipt.
+- **Diagnostic report**: two columns - claimed coverage (from the programme) and effective coverage (from the persisted record) - each with source and date, and the excursions behind the difference listed.
+- **Power link**: the cold-chain card names the outage (`Grid down 2 days · generator reserve 6 h`) with a button to the power controls; the power card names the fridge as a consumer.
+- **Fridge empty state**: "No herd-work seam yet. Book a health session or vaccinate to start the cold chain."
 
 ## Data and server needs
 
-- Publish `fridgeTempC`, `fridgeExcursions` and `vaccineEfficacy` in `HerdObservation` or a `herdWork` desk view (`protocol.ts:931-962`); the engine values already exist (`herd-work.ts:80-81`, `vaccine-efficacy.ts:5`).
-- Publish the herd's vaccination records or a bounded coverage summary from `herd.vaccinations` (`herd-state.ts:280`).
-- Add a fridge/excursion line to `InboxEntryView` (`protocol.ts:1160`) from the `herdWorkAlerts` entry (`herd-work.ts:663`), including the herd id.
-- Surface `vaccineEfficacy` and `vaccineEffective` from `run_herd_diagnostic` (`herd-health-programme.ts:340-350`) in a structured `PreviewResult.details` (`protocol.ts:1219`).
-- Let the power card read the published power seam (`observe-views.ts:2297-2308`) rather than inferring power from machine records.
+- Publish the record status per herd (`vaccineEffective`, `recordedDay`, `coveragePct`) from `herd-health-programme.ts:333-350` into the herd observation, not only into the turn result.
+- Publish the excursion history (bounded list of day and temperature) beside `fridgeExcursions` (`observe.ts:684-694`), or accept that the timeline is a count only.
+- Read `VACCINE_FRIDGE_TARGET_C` and `VACCINE_FRIDGE_EXCURSION_C` from the engine constants in the desk view instead of local literals (`animals-desk.tsx:77-78`).
+- Join the power seam into the herd-work desk view so the cold-chain card can name the outage without a second desk (`power-plan.ts`, `desks.herdWork`).
+- Keep the disease outcome engine-owned; the card only links the alert back to the programme.
 
 ## Accessibility
 
-- Keyboard path: herd card -> Health tab -> cold-chain card -> programme card -> diagnostic dialog; focus returns to the coverage chip on close.
-- Temperature, efficacy and coverage are icon plus text plus colour; a warm fridge is never amber alone.
-- Numbers carry units - °C, percent efficacy, percent coverage, Nights - in tabular figures.
-- Reduced motion: the efficacy meter steps to its new value; the excursion banner is static.
-- Plain language: "efficacy" as "how well the vaccine still protects" and "excursion" as "a warm period above the safe line"; neither is in the glossary yet (`glossary.ts`).
+- Keyboard path: herd board -> Health tab -> cold-chain card -> power link -> programme -> diagnostic; focus returns to the coverage chip on close.
+- Temperature, efficacy and coverage are icon plus text plus colour; a warm fridge is never amber alone. Numbers carry °C, % efficacy, % coverage and days in tabular figures.
+- The efficacy meter exposes its percent as text, and the excursion timeline has a text list equivalent.
+- At 360 px the excursion timeline scrolls vertically only with the threshold pinned; controls at least 44 px.
+- Reduced motion: the efficacy meter steps to its new value; the alarm banner is static.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** vaccines need cold storage, a vaccination can fail, and a record is the proof of coverage.
-- **Likely misconception:** that vaccinating means covered, or that the fridge warning is cosmetic; the record status and the efficacy meter correct both.
-- **First success:** running a diagnostic after a warm Night and seeing coverage drop, then restoring power and watching efficacy hold.
+- **Likely misconception:** that vaccinating means covered, or that the fridge warning is cosmetic.
+- **First success:** running a diagnostic after a warm Night and seeing coverage drop, then restoring power and watching it hold.
 - **Teaching order:** fridge temperature -> generator power -> efficacy decay -> roll and record -> diagnostic -> disease consequence.
-- **Safe practice:** practice mode with a forgiving disease hit; the fridge and programme can be reset between attempts.
+- **Safe practice:** practice mode with a forgiving disease hit; the fridge and programme reset between attempts.
 
 ## Usability risks
 
-- **The coverage chip is read as guaranteed** - prevention: it shows the effective percentage with a date; recovery: the diagnostic report.
-- **An excursion is missed** - prevention: a persistent fridge banner and a journal line per warm period; recovery: the timeline lists each one.
-- **A failed roll looks like success** - prevention: the record status is written in words on the programme card; recovery: the Health tab shows "no record".
+- **The coverage chip is read as guaranteed** - prevention: it shows the effective percent with a date and its source; recovery: the diagnostic report.
+- **An excursion warning is missed** - prevention: a persistent fridge banner and one journal line per warm period; recovery: the timeline keeps each one.
+- **A failed roll looks like success** - prevention: the programme card writes `No record - the herd is not covered` in words; recovery: the re-run action sits beside it.
 - **Trust risk: claimed coverage without a record** - prevention: the chip moves only when a record exists; recovery: the diagnostic cross-checks the record.
+- **A disabled control hides the reason** - prevention: the roll button names the failing condition (fridge warm, no programme, no crew); recovery: the fix link is beside it.
 
 ## Emotional experience and pacing
 
@@ -106,7 +100,7 @@ Legend: yes = the requirement is met on that surface; partial = some evidence is
 
 - **Fridge crosses the threshold** (level 2): the temperature band turns amber with the number and an excursion counter; reduced motion: static band; sound: one low alarm note, opt-in.
 - **Vaccination record posts** (level 2): a record stamp appears with the date and effective coverage; reduced motion: static stamp; sound: a soft stamp, opt-in.
-- **Held exploit: coverage is claimed without a record** (level 3): a static "Finding: coverage without a vaccination record" banner holds the herd chip until acknowledged; reduced motion: same banner; sound: none - never a reward.
+- **Held exploit: coverage claimed without a record** (level 3): a static "Finding: coverage without a vaccination record" banner holds the herd chip until acknowledged; reduced motion: same banner; sound: none - never a reward.
 
 ## Open questions
 
@@ -117,34 +111,22 @@ Legend: yes = the requirement is met on that surface; partial = some evidence is
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every irreversible or expensive action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and can be inspected.
+- [ ] Every expensive or irreversible action has a preview and a confirmation.
+- [ ] The result is visible in the journal or receipt and can be inspected.
 - [ ] Efficacy falls per documented excursion and can reach zero, not merely warn.
-- [ ] A failed roll writes no vaccination record and no coverage flag.
-- [ ] The diagnostic reports coverage from persisted state.
-- [ ] Generator power state reaches the fridge calculation on Night.
-- [ ] An unprotected herd takes the real disease hit with an observable loss.
+- [ ] A failed roll writes no record, and the UI says `No record - not covered`.
+- [ ] The diagnostic reports coverage from persisted state, and claimed versus effective are shown side by side.
+- [ ] Generator power state reaches the fridge calculation on Night, and the card names the outage.
+- [ ] The fridge, programme and diagnostic cards show no raw tool name, JSON or herd id; efficacy and coverage are words with percents, not colour.
+- [ ] Temperature, efficacy and coverage carry units and bounds.
+- [ ] The programme preview shows efficacy now and expected coverage before the roll, and the record status in words afterwards.
+- [ ] Each roll and diagnostic ends in an in-dialog receipt, and a failed roll leaves the herd chip unchanged.
+- [ ] At 360 px the fridge timeline has no horizontal overflow, and axe reports no serious or critical violations with the diagnostic open.
 
 ## Core dependencies (out of scope)
 
-- Vaccine efficacy derived from excursion history is engine authority (`vaccine-efficacy.ts:5`); the UI only displays it.
-- The Night caller that applies the fridge excursion threshold is engine behaviour (`herd-work.ts:590-628`).
-- The health diagnostic and the vaccination record are engine state (`herd-health-programme.ts`, `livestock-disease.ts:361-389`).
+- Vaccine efficacy derived from excursion history is engine authority (`vaccine-efficacy.ts`); the UI only displays it.
+- The Night caller that applies the fridge excursion threshold is engine behaviour (`herd-work.ts:619-632`).
+- The health diagnostic and the vaccination record are engine state (`herd-health-programme.ts`).
 - Disease outcomes and their financial effects are engine settlement.
 - Any value the engine does not publish shows an honest unavailable state instead of a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
-- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - The fridge and efficacy state lives only in `extendedSystems.herdWork` (`herd-work.ts:80-81`) and is returned by two tool payloads (`foundation.ts:388-392`, `herd-work.ts:232-233`); it is absent from `HerdObservation` (`observe.ts:1254`) and from every desk projection (`protocol.ts:931-962`).
-  - `herd.vaccinations` (`herd-state.ts:280-281`) is persisted but not observed, so a player cannot see whether a record exists after a roll.
-  - `power-panel.tsx` reads machine fuel and power-ish records (`power-plan.ts:213-276`) while the fridge warms from the engine power seam; the two stories never meet on screen.
-  - No coverage chip exists: `healthPct` is overall herd health, not the share protected by a current vaccination.
-  - The `HEALTH_DIAGNOSTIC` notice (`herd-health-programme.ts:389-399`) is not in the frontend journal; only tool-call lines are.
-  - The fridge alert's id and message (`herd-work.ts:663-671`) never mention a herd, so it cannot appear in the herd alert block even when it is the cause.
-  - No programme card exists, so a failed roll looks identical to a successful one in the form's raw result details.
-  - `language.ts:3-31` has no entry for cold-chain or vaccination codes; a failed roll is only a boolean in details.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

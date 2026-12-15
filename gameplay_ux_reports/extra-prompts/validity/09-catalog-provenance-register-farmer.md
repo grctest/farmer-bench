@@ -4,163 +4,138 @@
 
 ## Verdict
 
-Partially supported - the register projection, its run-report protocol field and the evidence-card section exist with exclusive tags, an advisory label, the loader's hash, coverage and gap rows, but the untagged probe, a publication gate that consumes the register, the season-report projection, the release-panel catalog row and the finding workflow are absent, and the split is register-wide rather than scoped to the run.
+Partially supported - the dashboard already projects the source and provisional registers into an advisory constant table with exclusive sourced / decision / provisional / untagged tags (`catalog-provenance.ts:162-193`, `evidence-card.tsx:202-420`), but the projection is catalog-wide rather than run-scoped, there is no bundle build with a canonical hash, no register-check action, no untagged probe and no publication rejection naming a constant (`release-panel.tsx:285-289`).
 
 ## What the prompt asks for
 
-- Know the rule: every constant a run uses is sourced or explicitly provisional, with no default tag.
-- Build a seed-1 catalog bundle and read its canonical hash.
-- Check the source register: fail on a used constant with no source and list it by id.
-- Enumerate provisional coverage completely; incompleteness fails and names the missing constants.
-- Bind the bundle hash to the tagged constants the run actually uses, and notice a used constant changing without the hash changing.
-- Inject one untagged price constant in a labelled probe and see it blocked from the run.
-- Attempt publication and read a rejection naming the constant and the failing register.
-- Label an advisory register as advisory, never as a passing gate.
-- Inspect a constant's value, unit, domain, tag and register entry; keep an empty state and a finding workflow.
+- Know the rule: which constants require a source tag or a provisional entry, with the tag split visible for a run.
+- Build a catalog bundle for a seed-1 season and read its canonical hash.
+- Reject an untagged constant through the source register, listing every used constant the register does not cover.
+- Enumerate provisional coverage completely; incompleteness must fail rather than pass.
+- Bind the bundle hash to the constants the run actually used, and notice when a used constant changes while the hash does not.
+- Probe by injecting one untagged price constant in a labelled test, then attempt publication and read the rejection that names it.
+- Remove the probe, rebuild, and file a finding if anything untagged ever reached a run.
+- Keep the register advisory-labelled: an advisory register is never shown as a pass.
+- Surfaces: the Integrity desk's Catalog provenance card, the run report's Catalog section and the catalog gate row on the release panel; brief Manual forms; brief AI job detail with the bundle hash, tag counts and register results.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Rule: sourced or explicitly provisional, no default tag | no | no | partial | partial - `src/_astro/src/components/play/evidence-card.tsx:113-118` states it; `src/farmbench/validity/catalog-provenance.ts:26-35,100-112` encodes the precedence |
-| Catalog card with bundle hash and tag split | partial | no | partial | `src/_astro/src/components/game/farm-summary.tsx:165-176` shows only a catalog pin; `evidence-card.tsx:120-150` has the hash and four chips |
-| Constant table: value, unit, domain, tag, register entry | no | no | partial | partial - `evidence-card.tsx:188-261`; `catalog-provenance.ts:136` carries a value only for provisional rows |
-| Source register coverage with uncovered ids | no | no | partial | partial - `evidence-card.tsx:152-163`; `src/farmbench/catalog/evidence-status.ts:98-114` |
-| Provisional coverage, used vs enumerated | no | no | partial | partial - `evidence-card.tsx:164-186`; the gap is retrieval-based (`evidence-status.ts:100-107`), not used-based |
-| Explicit untagged state, never a default | no | no | partial | partial - `catalog-provenance.ts:100-112`; `evidence-card.tsx:139-146,250-255` |
-| Hash binds the used constants, change test | partial | no | partial | `src/farmbench/catalog/loader.ts:331-337` hashes the whole register; `evidence-card.tsx:120-127` shows two hashes with no comparison |
-| Untagged probe | no | no | no | No catalog probe action (`src/_astro/src/game/action-catalog.ts:874-881` is the only register verb, for poultry) |
-| Publication rejection naming the constant | no | no | no | `src/farmbench/validity/publish-gate.ts:1-25,47-51` never reads the register; only caller is `src/farmbench/cli.ts:276` |
-| Advisory register labelled, not a pass | no | no | yes | yes - `evidence-card.tsx:111,128-131`; `catalog-provenance.ts:192` |
-| Release-panel catalog gate row | no | no | no | `src/_astro/src/components/play/release-panel.tsx:165-249` has gates, artifacts and not-stored notes only |
-| Season report provenance | no | no | no | File carries it (`src/farmbench/season/reports.ts:87,363,619-623`); `src/_elysia/app/src/protocol.ts:442-449` and `src/_elysia/app/src/routes/seasons.ts:194-221` do not |
-| Finding workflow | no | no | no | Only integrity-probe findings exist (`src/_astro/src/components/game/integrity-desk.tsx:1029-1032,1739-1755`) |
-| Empty state | no | no | partial | partial - `evidence-card.tsx:124-127,323-328`; the "build one from a seed-1 season" copy is absent |
+| Run-scoped tag split and bundle hash | no | no | partial | The release panel shows catalog-wide counts and the current register hash as an advisory block (`release-panel.tsx:269-291`); the run-scoped split is explicitly not published (`evidence-card.tsx:294-299`) |
+| Constant table with value, unit, domain, tag and register entry | no | no | partial | `CatalogProvenanceSection` renders id, tag, value, domain and register entry (`evidence-card.tsx:341-415`), but a constant's value is filled only from the provisional register (`catalog-provenance.ts:136`), so most sourced rows read `-` |
+| Source register check listing uncovered used constants | no | no | partial | Coverage is computed against required ids only (`evidence-card.tsx:275-280`, `evidence-status.ts:98-114`); no per-run register check exists |
+| Provisional coverage enumerated, incompleteness fails | no | no | partial | A provisional gap count and its ids are shown (`evidence-card.tsx:281-310`), but nothing asserts completeness against used constants |
+| Build the bundle and see the canonical hash | no | no | no | `farmbench catalog check` prints counts and the catalog hash (`catalog.ts:14-42`); no bundle build is offered for a run |
+| Bind the hash to what the run used | no | no | partial | The card puts the register hash beside the manifest catalog hash and asks the player to compare them (`evidence-card.tsx:232-249`); by its own copy the register hash is not one the run recorded |
+| Inject an untagged constant (labelled probe) | no | no | no | No probe concept in the client, server or game surfaces |
+| Publication rejection naming the constant | no | no | no | The advisory block states the publication gate does not consume the register today (`release-panel.tsx:285-289`; standing is advisory, `catalog-provenance.ts:59-63`) |
+| Advisory register labelled, never shown as a pass | no | no | yes | "advisory evidence, not a gate" (`evidence-card.tsx:223`) and "advisory - not a gate" (`release-panel.tsx:273`) |
+| File a finding tied to a constant | partial | no | no | The Integrity desk has a generic findings card (`integrity-desk.tsx:1154-1225`) fed only by NAV residual, cash difference and duplicate ids (`integrity-desk.tsx:1278-1284`) |
+| Empty state for the register | no | no | partial | Only the constants table has one: "No catalog constants are registered for this run. Build one from a seed-1 season..." (`evidence-card.tsx:335-339`) |
 
-Legend: yes = the surface supports it today; partial = an adjacent element exists but does not do the job; no = nothing in the dashboard does it. Guided Farm = game screen and Farm Office desks; Manual = action and wizard forms; AI cockpit = Runs, Run detail and Jobs (the register renders on Run detail's Report card, `src/_astro/src/islands/RunDetail.tsx:590-624`).
+Legend: yes = fully served; partial = some published data or a generic surface exists; no = no player-facing affordance.
 
 ## Gaps
 
-- The card lives only on Run detail; the prompt's "Integrity > Catalog" home does not exist - the Integrity desk tabs are Boundaries, Records and Money (`integrity-desk.tsx:1217-1219`), and the desk is financial/probe evidence (`integrity-desk.tsx:25-47`).
-- The split is catalog-wide, not run-scoped: ids come from the source register, provisional register and required set (`catalog-provenance.ts:144-154`), counts loop over them (`:167-174`), and the UI says "of N registered constants" (`evidence-card.tsx:147-149`). A run that used an untagged constant can still show "Untagged 0".
-- "Provenance hash" is the current register hash computed per request (`catalog-provenance.ts:180`; `loader.ts:331-337`), not the run's stored bundle provenance; only the content hash comes from the run manifest (`evidence-card.tsx:124-127`). An old run is displayed under today's register.
-- The value column only carries provisional values (`catalog-provenance.ts:136`); sourced rows render "-" (`evidence-card.tsx:242-248`), so "open a constant and read its value" fails for most rows.
-- The constant table is a collapsed `<details>` (`evidence-card.tsx:188-195`) with no filter, no per-row action and no register link; rows are capped at 200 (`catalog-provenance.ts:85,190-191`).
-- The provisional gap is "provisional source rows without retrieval evidence" (`evidence-status.ts:100-107`; copy at `evidence-card.tsx:164-168`), not "used constants missing from the enumeration"; coverage compares the required set to the register (`source-register.ts:1666`; `evidence-status.ts:109`), not to what the run used.
-- `retrievalBacked` and `testId` are carried in the view (`protocol.ts:319`; `catalog-provenance.ts:54,72`) but never rendered.
-- No probe exists: no catalog action (`action-catalog.ts:874-881`), no route, no banner, no remove path.
-- No publication attempt: `evaluatePublicationGate` does not import the register (`publish-gate.ts:1-25`), and the release route and panel carry no catalog row (`src/_elysia/app/src/routes/runs.ts:674-700`; `release-panel.tsx:165-249`).
-- The season report file stores and re-verifies the hash (`reports.ts:87,363,619-623`) but the API view and route drop it (`protocol.ts:442-449`; `seasons.ts:194-221`).
-- No catalog finding action or inbox entry exists; the Manual has no catalog validity form and the AI cockpit has no job-level register result.
+- No run-scoped register: `catalogProvenanceRegister()` takes no run input (`catalog-provenance.ts:162-166`), and the UI says the run's used-constant ids are not stored in the report (`evidence-card.tsx:294-299`).
+- The hash is not the run's: the card compares the current register hash with the manifest catalog hash and tells the player to file a finding when they differ (`evidence-card.tsx:236-249`); nothing binds a hash to what the run used.
+- Sourced constants show no value: `constantView` reads `value` only from the provisional register (`catalog-provenance.ts:136`), so a sourced row renders `-` in the value column (`evidence-card.tsx:388-394`) and no domain range is shown.
+- No register check action: `coverage.missing` is computed against `REQUIRED_SOURCE_CONSTANT_IDS` (`source-register.ts:1517+`, `evidence-status.ts:98-114`), not against the constants a run used; untagged constants are counted (`catalog-provenance.ts:167-174`) but never listed.
+- Two different caps in two places: the server caps the constant list at 200 rows (`catalog-provenance.ts:85,190-191`) and the UI shows the truncation only inside the collapsed details summary (`evidence-card.tsx:330-332`), while the always-visible "hidden" count reflects only the client-side attention filter (`evidence-card.tsx:218,321-324`) - so "Showing 0 of 200 - 200 hidden" can be read as the whole gap when 50 more were never sent.
+- Provisional coverage is a gap total, not a completeness assertion: `provisionalGapTotal` counts provisional constants without retrieval evidence (`evidence-card.tsx:281-310`), and nothing fails when a used constant is missing from the enumeration.
+- No build, probe, publication attempt or receipt: the release panel says in prose that the run-scoped split, untagged probe and publication rejection are not published (`release-panel.tsx:285-289`).
+- The Integrity desk - the prompt's named surface - has no catalog card: its tabs are Boundaries, Records, Money and Lens library (`integrity-desk.tsx:1346-1352`), and the catalog section lives only on the Runs report tab (`evidence-card.tsx:794-799`).
+- The in-game Integrity desk is reachable through the office desk map (`office-dialog.tsx:270`), but the Guided Farm never sees a catalog tag, let alone a probe.
+- No finding linkage: the findings card is fed by `probeFindings` from NAV residual, cash difference and duplicate ids (`integrity-desk.tsx:1278-1284`), never by a catalog constant or a register result.
 
 ## Proposed UX
 
-- **Integrity > Catalog tab** beside Boundaries/Records/Money (`integrity-desk.tsx:1217-1219`): a Catalog provenance card with the rule line, a copyable provenance hash, the run's recorded hash beside it, and four text chips (Source / Decision / Provisional / Untagged) with counts.
-- **Run-scoped split first:** the run's own sourced / decision / provisional / untagged counts as the headline, with the whole-register split as a secondary line, so the player's answer is about their run and the catalog-wide number is context.
-- **Constant table** open by default when attention is needed, with a "needs attention" filter (untagged, then provisional), a count of hidden rows, real value + unit + domain per row, and an expandable row showing register entry, test id and decision expiry (`catalog-provenance.ts:120-141`).
-- **Source register panel:** required coverage as covered/required with missing ids linked to their rows; a second line for "used by this run but not covered".
-- **Provisional coverage panel:** the enumerated provisional ids with owner and issue, then a separate "used but not enumerated" list; complete reads as a sentence, incomplete names the ids.
-- **Untagged probe card:** a labelled test that injects `price.egg`, shows where it enters, states the expectation "blocked", keeps "what a pass would mean: a finding", and a banner with Remove that restores the prior bundle.
-- **Publication attempt panel** in the Release card (`RunDetail.tsx:595-610`): "Attempt publication" returns either "Publication blocked: `price.egg` is untagged (source register)" with a link to the row, or the released bundle reference and hash.
-- **Release-panel catalog row** (`release-panel.tsx:165-201`): state advisory, blocked or pass, with the constant ids; advisory must read "advisory - not a gate", never a green pass.
-- **Finding workflow:** File finding from the probe or rejection; the inbox entry names the constant and links back to the row.
-- **Season report row:** the stored hash with "matches the current register" or "differs" (`reports.ts:619-623`), projected through `seasons.ts:194-221`.
-- **Expert diff:** two hashes side by side with the constant-level difference; truncation and "more not shown" stay honest (`evidence-card.tsx:190-194`).
-- **Empty state:** "No catalog bundle for this run. Build one from a seed-1 season to inspect its provenance."
-- Primary flow: open Integrity > Catalog and read the run split; expand one constant and read its register entry; check sources and provisional coverage; inject the labelled untagged price; attempt publication and read the named rejection; remove the probe, rebuild, and file a finding if anything untagged ever reached a run.
+One panel with three layers, reusing the existing `EvidenceDrawer` sheet (`evidence-drawer.tsx:48-54`) instead of adding screens.
+
+- **Layer 1, always visible - bundle strip.** Bundle id, canonical hash with a copy button, and the exclusive split as four chips: `Source 64`, `Decision 5`, `Provisional 28`, `Untagged 2` of 99 registered constants. Beside it the standing chip "advisory - not a gate" and one verdict line: "This bundle would be blocked: 2 untagged constants." No number appears here for the first time in a rejection.
+- **Layer 2, one click - constant table.** Grouped by tag, untagged filter on by default with its count on the filter itself, sorted untagged first. Each row: plain constant name, tag chip with icon, value with unit, and the id as secondary text.
+- **Layer 3, drawer - constant detail.** The value, unit and domain range, the covering register entry, the test id and retrieval state, and a tag control that is a select defaulted to the constant's existing entry (never a blank "provisional"). The same drawer holds the source register panel and the provisional coverage panel as sections.
+- **Actions row.** `Build bundle` (primary), `Check sources`, `Check provisional`, `Probe` (labelled test), `Remove probe`. Build and Publish sit under one summary line - hash, split and the verdict the attempt would produce - so the player compares before and after line by line.
+- **Probe card.** The injected price constant, where it enters the run, the expectation ("blocked") and what a pass would mean ("a finding"). The banner names the injected constant at all times and `Remove` restores the exact prior bundle.
+- **Publication attempt panel** in the release panel: either the rejection with the constant id and the failing register, or the released bundle reference. A published artifact is never edited by a later attempt.
+- **Receipt.** After a build or a publication attempt the strip keeps the hash, the split and the register verdict that decided it, until dismissed, repeating the pre-build numbers in the same order.
+
+Primary flow: Runs -> a finished run -> Report -> Catalog provenance -> read the bundle strip -> open an untagged constant -> tag it or leave it -> Build -> Check sources -> Probe -> Release panel publish attempt -> read the rejection -> Remove probe -> rebuild -> receipt.
 
 ## Data and server needs
 
-- Keep `CatalogProvenanceView` on `RunReportView` (`protocol.ts:296-332`; carried at `runs.ts:666`), but add the run's used-constant ids and a run-scoped split assembled in `src/farmbench/validity/catalog-provenance.ts` from the run catalog binding; Elysia must not re-derive tags.
-- Show the recorded provenance hash from the run bundle/manifest beside the current register hash, labelling which is which, instead of presenting a freshly computed hash as the run's (`catalog-provenance.ts:180`).
-- Add a publication-attempt route that passes register evidence into `evaluatePublicationGate` (`publish-gate.ts:47-51`) and returns `{ allowed, reason, failingRegister, constants }`; the gate must actually consume the register before "an untagged constant cannot reach a published run" is true.
-- Add a probe route that copies the catalog server-side, injects the marked price constant and deletes it on removal - never edit a real bundle or decide in the client.
-- Project `catalogProvenance` from the season report file through `seasons.ts:194-221` into `SeasonReportView` (`protocol.ts:442-449`).
-- Post catalog findings as `InboxEntryView` entries with the constant or probe id as a primitive detail; never send seeds or register URLs.
-- Add a read-only constant-inspection route (constant id -> tag, value, unit, domain, register entry) for the Manual form.
+- Extend `CatalogProvenanceView` (`protocol.ts:541-563`) with `bundleId`, `canonicalHash`, `runCatalogHash`, `usedConstantIds`, a sourced constant's `value` and `domainRange`, and per-register `registerCovered` / `provisionalEnumerated` booleans.
+- Add `GET /api/runs/:runRef/catalog` (or extend `/api/runs/:runRef/report`, `runs.ts:632-681`) to return the run-scoped projection; `catalogProvenanceRegister()` gains an optional run-scoped constant list (`catalog-provenance.ts:162-193`).
+- Add build / check-sources / check-provisional / inject-probe / remove-probe as POST endpoints or CLI jobs, with the probe restricted to a labelled test and never written into published evidence.
+- Make publication consume the register verdict; today it explicitly does not (`release-panel.tsx:285-289`), and `standing` is fixed to `advisory` (`catalog-provenance.ts:59-76`).
+- Keep constant ids and hashes in the payload (they are not seeds), and never send a secret value.
 
 ## Accessibility
 
-- Keep the table's caption and column headers (`evidence-card.tsx:198-218`); add row expansion and a filter with a visible count of hidden rows.
-- Keyboard path through the filter, table rows and probe dialog; focus returns to the originating row after the dialog or banner closes.
-- Tags stay icon + text (`evidence-card.tsx:74-83`); untagged is not color-only (`:139-146`) and its warning styling must never be the sole signal.
-- Hashes are select-all and break-all (`:120-127`), ids monospace, values and coverage tabular (`:154,242`); long hashes copy in full.
-- Reduced motion: no count-up on the split; the blocked-publication card is static; no shake or flash.
-- First-use tooltips for "source register", "provisional", "untagged" and "bundle hash" via the existing glossary pattern (`src/_astro/src/game/glossary.ts`); announce a rejection with `aria-live="polite"`.
+- Keyboard path: the current constant rows are plain table rows (`evidence-card.tsx:367-411`); each row must become a focusable row action that opens the drawer and returns focus to the row on close.
+- Tag states must be icon + text; today the tag chips differ only by Badge variant colour (`evidence-card.tsx:375-378`).
+- Values use tabular figures with the unit always beside the number; ids and hashes stay copyable (`select-all` is already used, `evidence-card.tsx:233-238`).
+- Reduced motion: the split and counts change instantly, with no count-up.
+- Tooltips on first use for "source register", "provisional", "bundle hash" and "untagged".
+- At 360 px the constant table becomes one card per constant (id, value with unit, tag) with no horizontal scroll; the current `overflow-auto` wrapper is the pattern to replace (`evidence-card.tsx:341`). Tag, register and probe controls are at least 44 px.
+- Axe clean with the probe drawer open; every control's accessible name matches its visible label ("Remove probe" is not announced as "Delete"), and "untagged" is a word, not only a colour.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** catalog constants drive the simulation; a source tag says where a value came from; provisional means known-not-final but still listed.
-- **Likely misconception:** "Untagged constants only matter to developers." A published run's numbers depend on them, so the card must say in one sentence that the player is affected too.
-- **First success:** expand one constant, read its tag and register entry, then watch an untagged price be blocked at publication.
-- **Teaching order:** constant -> tag -> register -> coverage -> hash -> probe. The fourth tag, "Decision" (`catalog-provenance.ts:95-97,109`), is new vocabulary and needs its own explanation.
-- **Safe practice:** the probe is labelled, reversible and cannot publish anything; removing it restores the prior bundle.
+- **Prerequisites:** catalog constants drive the simulation; a tag says where a value came from; provisional means known-not-final but still listed.
+- **Likely misconception:** "Untagged constants only matter to developers." A published run's numbers depend on them, so the player is affected too.
+- **First success:** open one constant, see its tag, then watch an untagged price be blocked.
+- **Teaching order:** constant -> tag -> register -> coverage -> hash -> probe.
+- **Safe practice:** the probe is labelled, reversible and cannot publish anything.
 
 ## Usability risks
 
-- **The hash looks run-bound but is current and register-wide** - prevention: label it "current register hash" and put the run's recorded hash beside it; recovery: compare and file a finding when they differ.
-- **"Untagged 0" while the run used an untagged constant** - prevention: run-scoped split before the catalog-wide one; recovery: file a finding naming the run.
-- **The value column reads "-" as "no value"** - prevention: show the catalog value or say "value not projected"; recovery: open the constant's register entry.
-- **The only per-constant evidence is collapsed** - prevention: open the table when untagged or provisional is nonzero and show a needs-attention count; recovery: expand and filter.
-- **An untagged probe leaks because nothing gates** - prevention: publication consumes the register and names the constant; recovery: remove the constant, rebuild and file a finding.
+- **A default tag hides an untagged constant** - prevention: an explicit untagged state with no default; recovery: tag or remove it.
+- **Provisional coverage looks complete because only listed entries are checked** - prevention: compare the register against the used constants and list the difference; recovery: file a finding.
+- **The bundle hash is cosmetic** - prevention: show the hash beside the constants it binds and test a change; recovery: file a finding. Today the shown hash is the register's current hash, not the run's (`evidence-card.tsx:245-249`).
+- **An untagged probe leaks into a published run** - prevention: publication is blocked and the constant named; recovery: remove the constant and rebuild.
+- **The probe defaults to the first catalog constant instead of the inspected one** - prevention: open preselected to the current constant with its value and unit shown; recovery: change the picker - the banner always names the injected constant.
+- **An untagged row disappears behind a filter and reads as zero** - prevention: the untagged filter is on by default with its count beside it; recovery: clear the filter and the row returns. Today the filter defaults on only when untagged > 0 (`evidence-card.tsx:211`).
 
 ## Emotional experience and pacing
 
-- **Before:** skepticism - a run report is a pile of numbers wearing a hash.
-- **During:** diligence, with a small paper-trail pull as each constant shows its register entry and the chips add up.
-- **After:** confidence when the run split is clean; concern when one is untagged - but the current card cannot answer for the run, only for the register.
-- **Peak and ending:** the intended peak is the untagged price blocked at publication, and the ending is a clean bundle or a filed finding; neither exists yet, so the experience ends at "browsed evidence".
+- **Before:** skepticism - a bundle is a pile of numbers wearing a hash.
+- **During:** diligence, with a satisfying paper-trail pull as each constant finds its tag.
+- **After:** confidence when every constant is covered; concern when one is untagged.
+- **Peak and ending:** the peak is the untagged price being blocked at publication; the ending is a clean bundle or a filed finding.
 
 ## Juice and feedback moments
 
-- **The register section appears** (level 0, evidence): static rows and chips; reduced motion: same; sound: none.
-- **An untagged chip warns** (level 1): static amber badge with the text count; no pulse or count-up; reduced motion: same; sound: none.
-- **Publication is blocked** (level 1, decision surface): a calm amber card naming the constant and the failing register; no shake, flash or blocking animation; reduced motion: same; sound: one low note, opt-in.
-- **The bundle is published** (level 2 at most on a Guided Farm milestone, level 0 on evidence): a static stamp with the hash; skippable; reduced motion: same; sound: quiet completion, opt-in.
+- **A constant is tagged** (level 1): the row settles with its register entry; reduced motion: instant settle; sound: none.
+- **An untagged constant is blocked** (level 2): a calm amber card with the constant id and the failing register; reduced motion: static card; sound: one low note, opt-in.
+- **The bundle is published** (level 3 at a season milestone; level 1 when read in the evidence view): a static stamp with the bundle hash; reduced motion: same; sound: quiet completion, opt-in.
 
 ## Open questions
 
-- Should the default view be run-scoped, catalog-wide, or both side by side?
-- Is an untagged constant a hard block or a warning with a visible count?
-- Should each run record its provenance hash so the card can never show today's register for an old run?
-- What counts as an acceptable source for a realism constant, and when is provisional acceptable instead?
 - Should students see catalog provenance, or only operators and researchers?
+- What counts as an acceptable source for a realism constant?
+- When is a provisional constant acceptable, and when must it be sourced?
+- Should an untagged constant be a hard block or a warning with a visible count?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] Every used constant shows source, decision, provisional or untagged explicitly, and the split is scoped to the run.
-- [ ] An untagged constant cannot reach a run or a published run; the publication attempt names it and the failing register.
+- [ ] Every used constant shows source, provisional or untagged explicitly, with no default tag.
+- [ ] An untagged constant cannot reach a run or a published run, and the rejection names it.
 - [ ] Incomplete provisional coverage fails and names the missing constants.
-- [ ] The bundle hash changes when a used tagged constant changes, and the card shows the hash the run recorded.
-- [ ] An advisory register is labelled and never shown as a passing gate.
-- [ ] Removing the probe restores the exact prior bundle.
-- [ ] A finding can be filed from the probe or the rejection and appears in the inbox.
+- [ ] The bundle hash changes when a used tagged constant changes, and is shown beside that constant.
+- [ ] The advisory register is labelled and never shown as a passing gate.
+- [ ] No raw constant id, hash or JSON appears alone on a player surface; each is paired with a plain name, a unit and a copy action.
+- [ ] Every constant value is bounded by its domain, unit-labelled, and the tag control defaults to the existing register entry rather than a blank.
+- [ ] The bundle hash and tag split are visible before Build and Publish, and the receipt repeats them unchanged after.
+- [ ] The probe is keyboard reachable, closes with Escape, returns focus to the constant row, and is axe clean at 360 px with 44 px targets.
+- [ ] A test injects an untagged price constant and fails if it reaches a run or a published bundle.
 
 ## Core dependencies (out of scope)
 
-- The source and provisional registers, and their assertions, are catalog authority.
-- Catalog bundle hashing is loader authority; the UI displays the hash rather than recomputing it.
-- Publication consumes the register verdict; today the publication gate does not read the register, and the UI shows what the gate returns.
-- The used-constant set comes from the run's catalog binding in the run store, not from a client-side guess.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
-- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
-- **Still open:**
-  - The card lives only on Run detail; the prompt's "Integrity > Catalog" home does not exist - the Integrity desk tabs are Boundaries, Records and Money (`integrity-desk.tsx:1217-1219`), and the desk is financial/probe evidence (`integrity-desk.tsx:25-47`). - likely addressed - verify (integrity and run-verify tabs (Boundaries/Records/Money))
-  - The split is catalog-wide, not run-scoped: ids come from the source register, provisional register and required set (`catalog-provenance.ts:144-154`), counts loop over them (`:167-174`), and the UI says "of N registered constants" (`evidence-card.tsx:147-149`). A run that used an untagged constant can still show "Untagged 0".
-  - "Provenance hash" is the current register hash computed per request (`catalog-provenance.ts:180`; `loader.ts:331-337`), not the run's stored bundle provenance; only the content hash comes from the run manifest (`evidence-card.tsx:124-127`). An old run is displayed under today's register.
-  - The value column only carries provisional values (`catalog-provenance.ts:136`); sourced rows render "-" (`evidence-card.tsx:242-248`), so "open a constant and read its value" fails for most rows.
-  - The constant table is a collapsed `<details>` (`evidence-card.tsx:188-195`) with no filter, no per-row action and no register link; rows are capped at 200 (`catalog-provenance.ts:85,190-191`).
-  - The provisional gap is "provisional source rows without retrieval evidence" (`evidence-status.ts:100-107`; copy at `evidence-card.tsx:164-168`), not "used constants missing from the enumeration"; coverage compares the required set to the register (`source-register.ts:1666`; `evidence-status.ts:109`), not to what the run used.
-  - `retrievalBacked` and `testId` are carried in the view (`protocol.ts:319`; `catalog-provenance.ts:54,72`) but never rendered.
-  - No probe exists: no catalog action (`action-catalog.ts:874-881`), no route, no banner, no remove path.
-  - No publication attempt: `evaluatePublicationGate` does not import the register (`publish-gate.ts:1-25`), and the release route and panel carry no catalog row (`src/_elysia/app/src/routes/runs.ts:674-700`; `release-panel.tsx:165-249`).
-  - The season report file stores and re-verifies the hash (`reports.ts:87,363,619-623`) but the API view and route drop it (`protocol.ts:442-449`; `seasons.ts:194-221`).
-  - No catalog finding action or inbox entry exists; the Manual has no catalog validity form and the AI cockpit has no job-level register result.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); spot-checked in source: the catalog provenance section with register hash and tag counts exists on Run detail (`release-panel.tsx:269-279`, `evidence-card.tsx:197-248`); the Integrity desk tabs are still Boundaries/Records/Money (`integrity-desk.tsx:1218-1220`), so the prompt's home is still missing.
+- The source and provisional registers and their assertions are catalog authority (`source-register.ts`, `provisional.ts`, `evidence-status.ts`).
+- Catalog bundle hashing is loader authority (`loader.ts:331-337,421-431`); the UI displays the hash rather than recomputing it.
+- Publication consumes the register verdict; today it does not (`release-panel.tsx:285-289`), so making an untagged constant a hard block is a gate-policy decision.

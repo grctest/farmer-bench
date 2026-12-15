@@ -2,16 +2,21 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { cpus, loadavg, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadCatalogBundle } from '../catalog/loader.ts';
-import { createRun, endPhase } from '../engine/facade.ts';
+import {
+  type LoadedCatalogBundle,
+  loadCatalogBundle,
+} from '../catalog/loader.ts';
+import { createRun, endPhase, snapshot, stateHash } from '../engine/facade.ts';
 import { buildObservation } from '../engine/observe.ts';
 import { scoreFarmRun } from '../engine/scoring.ts';
+import { gridTickEnabled } from '../engine/spatial/grid-tick.ts';
 import { hashF32 } from '../engine/spatial/parallel/kernels.ts';
 import {
   type NightCloseInput,
   nightCloseShardedInline,
   nightCloseSync,
 } from '../engine/spatial/parallel/pool.ts';
+import type { FarmState } from '../engine/state/types.ts';
 import {
   verifyRunArchiveManifest,
   writeRunArchiveManifest,
@@ -367,6 +372,114 @@ export function liveGridTickReport(
     p50Ms: measured.p50,
     p95Ms: measured.p95,
     samplesMs,
+  };
+}
+
+/** Realism-owned field keys removed by the ruleset-parity projection. */
+const REALISM_OWNED_FIELD_KEYS = [
+  'zones',
+  'zoneSoils',
+  'zoneHistories',
+  'gridRef',
+] as const;
+
+/**
+ * Projects a state onto the standard farm truth: per-field realism data
+ * (zones, per-zone soils/history, grid refs) and the closed grid-quality seam
+ * are removed, leaving what a `standard` run would have carried. Every other
+ * key - including `runConfig` labels - is preserved so a reported difference
+ * names a real rules divergence rather than a label.
+ */
+export function standardParityProjection(state: FarmState): FarmState {
+  const fields = state.fields.map((field) => {
+    const copy: Record<string, unknown> = { ...field };
+    for (const key of REALISM_OWNED_FIELD_KEYS) delete copy[key];
+    return copy as unknown as FarmState['fields'][number];
+  });
+  const { gridQuality: _gridQuality, ...rest } = state as FarmState & {
+    readonly gridQuality?: unknown;
+  };
+  return { ...rest, fields } as FarmState;
+}
+
+/** Committed ruleset-parity verdict: realism truth present versus absent. */
+export interface RulesetParity {
+  readonly seed: string;
+  readonly ticks: number;
+  readonly realismDomainsActive: boolean;
+  readonly openingNavCents: number;
+  readonly standardOpeningNavCents: number;
+  readonly realismFinalNavCents: number;
+  readonly standardFinalNavCents: number;
+  readonly realismHash: string;
+  readonly standardHash: string;
+  readonly controlHash: string;
+  readonly hashIdentical: boolean;
+  readonly navIdentical: boolean;
+  readonly pass: boolean;
+}
+
+/** Default parity window: one full day (morning, afternoon, evening, night). */
+const RULESET_PARITY_DEFAULT_TICKS = 4;
+
+/**
+ * Runs one fixed-seed farm twice from the same opening - once with realism
+ * truth (zones + grid) and once with that truth projected away - then compares
+ * the projected canonical hash and the opening/final NAV over a bounded tick
+ * window. The check fails when realism changes the standard farm truth and
+ * refuses to pass vacuously when no realism domain is active.
+ */
+export async function checkRulesetParity(
+  options: {
+    readonly seed?: string;
+    readonly ticks?: number;
+    readonly catalog?: LoadedCatalogBundle;
+  } = {},
+): Promise<RulesetParity> {
+  const ticks = options.ticks ?? RULESET_PARITY_DEFAULT_TICKS;
+  if (!Number.isSafeInteger(ticks) || ticks < 0) {
+    throw new RangeError('ruleset parity ticks must be a non-negative integer');
+  }
+  const seed = options.seed ?? 'ruleset-parity';
+  const realismOpening = await createRun({
+    seed,
+    ...(options.catalog === undefined ? {} : { catalog: options.catalog }),
+  });
+  let realismRun = realismOpening;
+  let standardRun = {
+    ...realismOpening,
+    state: standardParityProjection(realismOpening.state),
+  };
+  const openingNavCents = snapshot(realismOpening).navCents;
+  const standardOpeningNavCents = snapshot(standardRun).navCents;
+  for (let index = 0; index < ticks; index += 1) {
+    realismRun = endPhase(realismRun);
+    standardRun = endPhase(standardRun);
+  }
+  const realismFinalNavCents = snapshot(realismRun).navCents;
+  const standardFinalNavCents = snapshot(standardRun).navCents;
+  const realismHash = stateHash(realismRun.state);
+  const standardHash = stateHash(standardParityProjection(realismRun.state));
+  const controlHash = stateHash(standardRun.state);
+  const realismDomainsActive = gridTickEnabled(realismOpening.state);
+  const hashIdentical = standardHash === controlHash;
+  const navIdentical =
+    openingNavCents === standardOpeningNavCents &&
+    realismFinalNavCents === standardFinalNavCents;
+  return {
+    seed,
+    ticks,
+    realismDomainsActive,
+    openingNavCents,
+    standardOpeningNavCents,
+    realismFinalNavCents,
+    standardFinalNavCents,
+    realismHash,
+    standardHash,
+    controlHash,
+    hashIdentical,
+    navIdentical,
+    pass: realismDomainsActive && hashIdentical && navIdentical,
   };
 }
 

@@ -1,155 +1,141 @@
-# Fail-fast invariant - gameplay UX analysis
+# Fail-fast invariant farmer - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/extra-prompts/integrity/01-failfast-invariant-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the engine funnels run creation, tool commits, Night ticks and reloads through one invariant hub (`invariants.ts:121`, `facade.ts:218`, `:278`, `:337`, `dispatcher.ts:1540-1550`), and the dashboard has NAV residual, link-chain, duplicate-id, collateral, insurance and futures cards plus a per-run verify view (`integrity-desk.tsx`, `RunDetail.tsx:188-200`), but there is no Mutation Gate card, boundary map, labelled probe, enforced/advisory split or seeded audit bundle.
+Partially supported - the Integrity desk already lists the three mutation boundaries, refuses to borrow a pass colour when the engine publishes no verdict, separates advisory chains from settlement, and derives probe families from the journal witness; but there is no boundary drawer, no live caller chain, no labelled probe, no per-boundary verdict or check count, and no seeded audit bundle, so the gate can only be inspected indirectly.
 
 ## What the prompt asks for
 
-- A boundary map listing Tool commit, Night tick and Reload, each with the check it runs and its last verdict.
-- A player-caused rejection stopped before anything changes, with a plain reason and the failing field.
-- Assurance that the Night settlement is checked after its mutations, not before.
-- Assurance that a reloaded save is validated before the player can act on it.
-- An advisory (log-only) boundary labelled in the same words as a finding, never shown as green.
-- A seeded 365-day audit producing a readable bundle with each boundary checked, each rejection recorded, and no silent pass.
-- Never hiding a skipped boundary, a check with no live caller, or a swallowed rejection.
-- A Mutation Gate card on the Integrity desk, a boundary drawer and a state-checks section in the run report.
-- Brief Manual boundary list and verdict form, and brief AI-cockpit rejected-call rows with boundary id, code and state delta.
+- A boundary map: tool commit, Night tick and persisted reload, each with the check it runs and its last verdict.
+- A rejection watched in the act: an invalid order stopped before it changes anything, with a plain reason and the failing field.
+- Trust that the Night settlement is checked after its mutations, not before.
+- Trust that a saved farm is validated before the player can act on it.
+- An advisory boundary stated in the same words a finding would use, never green.
+- Evidence: a seeded 365-day audit that produces a readable bundle with every boundary checked and every rejection recorded.
+- A boundary drawer: what it checks, when it last ran, what would make it refuse, live callers.
+- A labelled test probe with a preview ("this order will be rejected at Tool commit; nothing will change").
+- A rejection detail with code, field, attempted value, kept value and the next valid action, plus identical before/after balances.
+- An audit seed and length dialog with a stated span before starting.
+- An empty state that offers the audit, verdicts as icon plus word plus shape, and 360 px tables.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Boundary map with three rows and verdicts | no | no | no | `integrity-desk.tsx:210-273` shows five link-chain cards; no boundary list exists, and `assertStateInvariants` returns `void` (`invariants.ts:121`) so there is no structured verdict to show |
-| Watch a rejection before state changes | partial | partial | partial | `dispatcher.ts:1540-1550` validates the candidate state and returns a rejected envelope without committing; `action-dialog.tsx:264-357` renders preview results |
-| Plain reason and failing field | partial | partial | partial | The rejection carries `reason: 'INVARIANT_VIOLATION'` and the thrown message (`dispatcher.ts:1544-1550`); `language.ts:7` still shows "Some values were not accepted." for a validation error |
-| Night checked after mutations | no | partial | no | `endPhase` validates when `run.state.clock.phase === 'night'` (`facade.ts:330-340`); nothing in the UI reports a Night verdict |
-| Reload validated before play | no | no | no | `restoreRun` asserts invariants before returning (`facade.ts:260-281`) and persisted reads are shape-checked (`persisted-json.ts:106-198`); no reload verdict surface exists |
-| Advisory boundary labelled | no | no | no | No enforced/advisory concept exists in the dashboard or protocol |
-| Seeded 365-day audit and bundle | no | no | no | No audit action exists in `action-catalog.ts`; `authorized-probe.ts` is explicitly "proposal only" scaffolding (`authorized-probe.ts:1`) with no dashboard wiring |
-| Evidence viewer with gaps marked | partial | partial | partial | A run can be verified one at a time for manifest, archive and state hash (`RunDetail.tsx:188-200`, `validity-summary.ts`); there is no per-boundary evidence list or gap marker |
-| Empty state and export | no | no | no | No audit component exists, so neither the empty state nor an export control exists |
-| Caller chain or "no caller found" | no | no | no | No surface lists the callers of a check |
-| Rejection stays in the journal | partial | no | no | The decision trace shows rejected calls with codes (`decision-trace-panel.tsx:282-285`); the journal is per-browser localStorage (`language.ts:76-153`) and rows are not linked to a record |
+| Boundary map with verdicts and check counts | partial | no | no | Three rows exist, every verdict reads "not published", with no count or last run (`integrity-desk.tsx:286-325`) |
+| Boundary drawer: check, last run, callers, evidence | no | no | no | The rows are static text; no drawer exists (`integrity-desk.tsx:308-315`) |
+| Watch a rejection with field and plain reason | partial | partial | partial | Rejections are explained by code (`language.ts:3-371,377-392`); the dialog highlights server errors (`action-dialog.tsx:520-536`); the trace shows code plus explanation (`decision-trace-panel.tsx:273-292`) |
+| Night settlement checked after mutations | partial | partial | no | The hub runs after the tick's systems (`tick.ts:81,112-117`); no per-obligation verdict is published |
+| Reload validated before play | partial | partial | partial | Persisted reads assert the hub (`run-manifest.ts:79-92`; `run-store.ts:1058-1068`); `RunDetail` shows a snapshot-level pass/reject (`RunDetail.tsx:766-788`) |
+| Advisory boundary stated in words, never green | partial | no | no | The advisory ledger says no advisory slice is on the wire (`integrity-desk.tsx:947-1003`); chain cards are "link presence only" (`:1359`) |
+| Seeded 365-day audit and readable bundle | no | no | no | No audit surface in the desk; `verify-run` exists only as a CLI command (`src/farmbench/cli/commands/verify-run.ts:28`) |
+| Export the bundle | no | no | no | No export control in the desk |
+| Boundary picker by plain name | partial | no | no | Three plain names in the card (`integrity-desk.tsx:287-300`); no picker |
+| Labelled probe with a preview | no | no | no | The card says the invalid-order probe is unavailable (`integrity-desk.tsx:316-321`); the dry-run family is always not published (`integrity-plan.ts:567`) |
+| Probe families from wire evidence | partial | no | no | Six families (`integrity-plan.ts:330-371`), classified only from journal witness (`:429-...`); status chips (`integrity-desk.tsx:841-943`) |
+| Findings pinned, acknowledged and reported | yes | no | no | `FindingsCard` (`integrity-desk.tsx:1933-1943`); local records (`integrity-plan.ts:679-709`) |
+| Rejection stays in the journal with before/after balances | partial | partial | partial | State hashes are in the witness (`integrity-plan.ts:399-427`); no balance table |
 
-Legend: yes = fully served; partial = some published data or a generic surface exists; no = no player-facing affordance.
+Legend: yes = a designed surface exists; partial = raw or partial data is shown; no = nothing in the frontend. Guided Farm = `GameScreen`/`OfficeDialog`; Manual = `PlayScreen`; AI cockpit = `AIScreen`/`RunDetail`.
 
 ## Gaps
 
-- There is no Mutation Gate card: `integrity-desk.tsx` has no boundary rows, verdict icons, check counts or enforced/advisory footer.
-- There is no boundary drawer: no check description, last-run day, guarded fields, caller chain or evidence link.
-- The hub throws instead of publishing a verdict. `assertStateInvariants` returns `void` (`invariants.ts:121`), so nothing can report a per-boundary pass, count or skip.
-- A tool-commit rejection surfaces as a code plus a message; there is no offending field, attempted value, kept value or boundary id.
-- The Night check is invisible: it happens inside `endPhase` (`facade.ts:330-340`) and leaves no player-readable record.
-- The reload check is invisible: `restoreRun` validates (`facade.ts:278`) but a corrupt save surfaces only as a generic error, not as a named failing field with a read-only farm.
-- No UI separates enforced from advisory, and no advisory concept exists in the protocol.
-- There is no seeded-audit entry point, no export and no empty state.
-- `TurnContext` has no integrity projection (`protocol.ts:931-962`), and `records.ts:17-30` deliberately skips `ledger`, `events` and `evidence`, so the desk cannot inspect evidence rows.
-- The per-run verify view answers "is this run's manifest/archive intact", not "did each mutation boundary block" - a different question with a similar green badge.
-- The journal is per-browser localStorage (`language.ts:81`, `:149`), so a rejection disappears on another device or after storage is cleared; it is not part of the run's persisted evidence.
+- The boundary map is prose, not a map. `BoundaryCard` hard-codes three rows whose verdicts are all "not published" (`integrity-desk.tsx:286-325`), with no last-run day, no check count, no caller and no link to evidence.
+- No drawer and no probe. The card itself says the invalid-order probe is not available because no server-side dry run submits an intentionally invalid order without changing state (`integrity-desk.tsx:316-321`); `PROBE_FAMILIES`' dry-run is permanently `not-published` (`integrity-plan.ts:567`) and a finding records the gap (`:638-646`).
+- Advisory versus enforced is not a per-boundary verdict. Chain cards are "link presence only; no solvency or settlement claim" (`integrity-desk.tsx:1359`) and the advisory ledger says the engine publishes no advisory slice (`:964-968`).
+- No seeded audit and no export. The desk has no audit action; the only end-to-end verifier is the `verify-run` CLI command (`src/farmbench/cli/commands/verify-run.ts:28`).
+- The reload verdict is only snapshot-level. `RunDetail` prints pass or the rejection message at the latest snapshot (`RunDetail.tsx:766-788`), with no boundary name, snapshot id or restore path.
+- Rejections have no before/after balance line. The witness carries state hashes (`integrity-plan.ts:399-427`) and the trace carries code plus explanation (`decision-trace-panel.tsx:273-292`), but not the field, attempted value and kept value the prompt asks for.
+- The breadth of the hub is invisible. `assertStateInvariants` is the single gate (`invariants.ts:120-140`) called on every tick (`tick.ts:112-117`), after aggregate effects (`effects.ts:115`), through the facade (`facade.ts:218,278`) and on persisted reads (`run-manifest.ts:79-92`; `run-store.ts:1058-1068`); the desk shows none of that map.
+- Trust risk: a desk with no red could be read as every boundary enforced, while every boundary row is actually "not published".
+- No surface distinguishes "checks run" from "checks passed"; there is no count of either anywhere.
 
 ## Proposed UX
 
-- **Mutation Gate card** at the top of the Integrity desk: three rows - Tool commit, Night tick, Reload - each with a shape-and-icon verdict (blocking / advisory / not checked), a plain check name and a right-aligned check count. A footer says "2 boundaries block changes · 1 advisory - does not block" in words.
-- **Boundary drawer** opened by Enter or click: a one-line explanation ("Orders are checked before they are applied"), the state areas it guards, the live caller, the last run day and a link to the evidence row. Internal ids sit one layer down behind a disclosure.
-- **Probe flow**: a labelled "Probe (test only)" button opens the ordinary action dialog prefilled with an invalid order - a negative seed quantity, for example - under a banner: "This order will be rejected at Tool commit. Nothing will change." The confirm button says "Try the probe", not "Do it".
-- **Rejection detail**: boundary, code, field, value attempted, value kept, and "nothing was charged or changed", with the unchanged cash and inventory beside it. The same card is reachable from the journal line.
-- **Evidence viewer**: a chronological table of boundary checks with day, boundary, verdict, and a "not checked" row for any gap, filterable by all, rejections and gaps.
-- **Audit action**: "Run a seeded audit" with seed and length inputs; on completion it stamps "365 days · 3 boundaries · 4,380 checks · 0 gaps" and offers Export.
-- **Reload row**: names the snapshot it validated and opens the farm read-only when validation failed.
-- **Advisory treatment**: a distinct amber outline and the sentence "Advisory - logs only, does not block", with a "File a finding" action that writes a journal entry.
-- **Caller chain**: each drawer lists the live callers as plain links ("Order submission", "Day close", "Open farm") or says "No caller found - not a pass" in a warning row.
-- **Export**: a readable report with one section per boundary and a final "no silent pass" line; JSON behind a disclosure, never the default.
+- **Mutation Gate card**: three boundary rows (Tool commit, Night tick, Reload), each with an icon + word verdict (Enforced / Advisory / Not published), the last run day and phase, the check count when published, and the caller chain or "no caller found". A footer separates *Enforced* from *Advisory* in words, and a not-published row is never green.
+- **Boundary drawer**: what the boundary checks in plain language, the fields it guards, the live callers that invoke it, the last rejection, and a link to its evidence row.
+- **Rejection detail**: code, field, value attempted, value kept, next valid action, and a before/after line for every touched balance - the after values identical to before.
+- **Reload card**: snapshot id and day, the verdict, and "open read-only" / "restore an earlier snapshot" actions when it fails.
+- **Labelled probe**: shown only when a server dry run exists; until then, one honest "Probe unavailable" row with the reason and a link to the action-dialog preview that does exist.
+- **Seeded audit**: a seed and a length (default 365, with a maximum), a progress line, a stamped count of boundaries checked, any gap marked "not checked", and an export-to-text bundle.
 - **Empty state**: "No audit yet. Start a seeded season to check every boundary." with the start button.
+- **Primary flow**: see the map -> open a boundary -> read the check -> cause a rejection -> compare a clean order -> run the audit -> export the bundle.
 
 ## Data and server needs
 
-- A structured invariant result instead of a throw: a `BoundaryVerdictView` in `protocol.ts` with `boundary`, `enforced`, `checks`, `lastRunDay`, `lastRejection` (code, field, attempted, kept, message) and `callers`.
-- Project it into `TurnContext` as an `integrity` block, or under `desks`, so all three modes read one source; no such field exists today (`protocol.ts:931-962`).
-- The invariant hub stays authoritative (`invariants.ts:121`); the UI displays its verdicts and never re-derives them.
-- Publish a caller chain per boundary, or an explicit "no caller found" - the prompt treats an unproven caller as a finding.
-- An audit job or route that returns per-boundary counts and rejections; `RunReportView` (`protocol.ts:262-268`) has no state-checks section.
-- Rejections must survive into `InboxEntryView.details` (`protocol.ts:1179+`) or a dedicated results list, not only the client journal.
-- `redactSeeds` (`observation.ts:72-90`) must keep the verdict payload intact; none of these fields are RNG seeds.
-- If the engine cannot attribute a check to a boundary, carry `null` rather than a guessed boundary so the drawer can say "unavailable".
+- The engine must publish per-boundary verdict rows (id, check name, ran-at tick/day, outcome, caller chain, check count, rejection detail) or the desk can only keep saying "not published"; the hub today only throws (`invariants.ts:120-140`).
+- A read route for the current snapshot's invariant verdict with its snapshot id; `RunDetail` already reads `verify.stateInvariants` (`RunDetail.tsx:766-788`).
+- A probe endpoint that runs an invalid order on an isolated copy and returns the rejection with field and kept values - the desk names its absence (`integrity-desk.tsx:316-321`).
+- An audit route that runs a seeded season server-side and returns a bundle; `verify-run` already exercises the CLI path (`src/farmbench/cli/commands/verify-run.ts:28`).
+- Boundary metadata (plain name, description, caller chain) needs a manifest; the UI currently hard-codes it (`integrity-desk.tsx:287-300`).
 
 ## Accessibility
 
-- The boundary table is a real table: arrow keys move rows, Enter opens the drawer, Escape restores focus to the row.
-- Verdicts are icon + word + shape; "advisory" has its own shape and the words "does not block", so colour is never the only channel.
-- Boundary ids and codes use tabular figures, grouped characters and a copy button; the plain check name comes first and the internal id is one layer down.
-- The probe dialog is focus-trapped (`action-dialog.tsx`, `useFocusTrap`) and restores focus to the Probe button on close.
-- Reduced motion: verdict changes swap instantly with no pulse; sound is opt-in and never carries the only signal.
+- The boundary table is a real table: arrow keys move rows, Enter opens the drawer, Escape returns focus to the row.
+- Verdicts are icon + word + shape, never colour alone; "advisory" has its own shape.
+- Codes and ids use tabular figures with a copy button, and long hashes wrap at separators.
+- Reduced motion: verdict changes swap instantly with no pulse; sound is opt-in and never the only signal.
+- Plain check names come first, with the internal id one layer down.
+- At 360 px the boundary table becomes stacked rows led by the verdict with no horizontal overflow, and Replay/Probe are 44 px targets.
+- Axe-clean, and the verdict's accessible name includes enforced or advisory plus the check count.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows the farm changes when they act, at Night, and when a save loads.
-- **Likely misconception:** a green Integrity desk means every boundary is enforced. The enforced/advisory footer must contradict that in words, not colour.
-- **First success:** probing one invalid order and seeing it refused with the balance unchanged.
-- **Teaching order:** see the three boundaries → open one → cause one rejection → compare a clean order → run the audit.
-- **Safe practice:** probes are labelled test actions on a practice snapshot (`PlayScreen.tsx:136`, `:400-403`); they never touch the live farm, and the copy says so before and after.
+- **Prerequisites:** the farm changes when the player acts, at Night, and when a save loads.
+- **Likely misconception:** a green desk means every boundary is enforced. The card separates *enforced* from *advisory* in words.
+- **First success:** probing one invalid order and seeing it refused with an unchanged balance - currently impossible because the probe is unavailable.
+- **Teaching order:** see the three boundaries -> open one -> cause one rejection -> compare a clean order -> run the audit.
+- **Safe practice:** labelled test probes on a practice snapshot, never the live farm.
 
 ## Usability risks
 
-- **A logged notice is read as a block** - prevention: advisory rows are amber and say "does not block", never green; recovery: open the row and file the finding.
-- **A rejection looks like a crash** - prevention: the message names the boundary, field and next action, with the unchanged balance beside it; recovery: edit and resubmit.
-- **A reload silently trusts a stale save** - prevention: the reload row runs before play resumes and names the snapshot; recovery: open read-only and restore the previous snapshot.
+- **A logged notice is read as a block** - prevention: advisory rows are amber and say "does not block"; recovery: open the row and file the finding.
+- **A rejection looks like a crash** - prevention: the message names the boundary, field and next action; recovery: edit and resubmit.
+- **A reload silently trusts a stale save** - prevention: the reload check runs before play resumes and names the snapshot; recovery: restore the previous snapshot.
 - **Trust risk: a check with no live caller is shown as passing** - prevention: the drawer shows the caller chain or "no caller found"; recovery: mark it a finding, not a pass.
+- **A disabled Replay has an invisible reason** - prevention: with no committed snapshot, Replay says "no snapshot to replay" on its face; recovery: commit one first.
+- **An estimate dressed as settled: the check count is read as a pass count** - prevention: label it "checks run", never "checks passed"; recovery: the evidence row lists each check.
+- **Mobile overflow in the evidence viewer** - prevention: long hashes wrap at separators at 360 px.
 
 ## Emotional experience and pacing
 
-- **Before:** healthy skepticism - the player expects at least one door to be unlocked.
-- **During:** methodical attention as boundaries are opened and verdicts compared.
+- **Before:** healthy skepticism - you expect at least one door to be unlocked.
+- **During:** methodical attention as you open boundaries and compare verdicts.
 - **After:** relief when every boundary blocks, and a clean, specific concern when one does not.
-- **Peak and ending:** the peak is the first real rejection the player causes; the ending is an exported bundle they would sign. Remove the vague unease of a green badge that proves nothing.
+- **Peak and ending:** the peak is the first real rejection you cause; the ending is an exported bundle you would sign.
 
 ## Juice and feedback moments
 
-- **Boundary verdict settles** (level 1): the row swaps to its new icon and count with a 150 ms highlight at most; reduced motion: instant swap; sound: none.
+- **Boundary verdict settles** (level 1): the row swaps to its new icon and count; reduced motion: instant swap; sound: none.
 - **Invalid probe rejected** (level 2): a calm amber card holds the code and both values; reduced motion: static card; sound: one low note, opt-in.
-- **Seeded audit completes clean** (level 3): the Gate card closes with a stamped check count and the export button; reduced motion: static stamp; sound: quiet completion, opt-in.
+- **Seeded audit completes clean** (level 3): the Gate card closes with a stamped count of checks; reduced motion: static stamp; sound: quiet completion, opt-in.
 
 ## Open questions
 
-- Should a student ever see boundary ids, or only the operator view?
+- Should a student ever see the boundary ids, or only the operator?
 - How many checks can a row show before the count stops being meaningful?
-- Is an advisory boundary ever acceptable for a rated run, or should it always be a finding?
-- Does a probe belong on the Integrity desk, or inside the action it tests?
+- Is an advisory boundary ever acceptable for a rated run?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every irreversible or expensive action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] Every mutation boundary is listed with an enforced or advisory verdict in words.
+- [ ] Every mutation boundary is listed with an enforced or advisory verdict.
 - [ ] An invalid probe is rejected with the field named and the balances unchanged.
 - [ ] A boundary with no live caller is shown as a finding, never as a pass.
 - [ ] The seeded audit bundle marks any boundary that was not checked.
+- [ ] No raw boundary id, tool name or JSON appears on the Gate card; the plain check name comes first and the id is one layer down.
+- [ ] Every boundary row states enforced or advisory in words, and an advisory row is never green.
+- [ ] The probe dialog names the boundary, field and rule before running, and the rejection keeps the before/after balances identical.
+- [ ] The Gate card and evidence viewer work at 360 px without horizontal overflow.
+- [ ] A test names the fail-fast rule: an invalid mutation is refused with the field named and no state delta.
 
 ## Core dependencies (out of scope)
 
-- The invariant hub and its domain validators are engine authority (`invariants.ts`); the UI shows their verdicts and never re-derives them.
-- Canonical envelope construction and persisted-read validation belong to the engine (`persisted-json.ts`, `run-store.ts:858`); the desk can only display what they report.
-- If the engine does not publish a boundary's caller or check count, the drawer shows an honest unavailable state instead of an estimate.
-- A server-side audit job and its evidence export need engine/runner support before the UI can offer them.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
-- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
-- **Still open:**
-  - There is no Mutation Gate card: `integrity-desk.tsx` has no boundary rows, verdict icons, check counts or enforced/advisory footer.
-  - There is no boundary drawer: no check description, last-run day, guarded fields, caller chain or evidence link. - likely addressed - verify (evidence drawer)
-  - The hub throws instead of publishing a verdict. `assertStateInvariants` returns `void` (`invariants.ts:121`), so nothing can report a per-boundary pass, count or skip.
-  - A tool-commit rejection surfaces as a code plus a message; there is no offending field, attempted value, kept value or boundary id.
-  - The Night check is invisible: it happens inside `endPhase` (`facade.ts:330-340`) and leaves no player-readable record.
-  - The reload check is invisible: `restoreRun` validates (`facade.ts:278`) but a corrupt save surfaces only as a generic error, not as a named failing field with a read-only farm.
-  - No UI separates enforced from advisory, and no advisory concept exists in the protocol.
-  - There is no seeded-audit entry point, no export and no empty state.
-  - `TurnContext` has no integrity projection (`protocol.ts:931-962`), and `records.ts:17-30` deliberately skips `ledger`, `events` and `evidence`, so the desk cannot inspect evidence rows.
-  - The per-run verify view answers "is this run's manifest/archive intact", not "did each mutation boundary block" - a different question with a similar green badge.
-  - The journal is per-browser localStorage (`language.ts:81`, `:149`), so a rejection disappears on another device or after storage is cleared; it is not part of the run's persisted evidence.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); spot-checked in source: the Integrity desk now has a Boundaries tab with a Mutation Gate card that says 'not published' per row (`integrity-desk.tsx:285-330,1218`); the card is static, with no per-boundary drawer or caller chain.
+- The invariant hub and its domain validators are engine authority (`invariants.ts` and `invariants-*.ts`); the UI shows their verdicts and never re-derives them.
+- Canonical envelope construction and persisted-read validation belong to the engine (`run-manifest.ts`, `run-store.ts`); the desk can only display what they report.
+- Per-boundary verdict publication, the invalid-order probe and the seeded audit bundle need server/engine work; the UI can only render honest not-published states until they exist.
+- If the engine does not publish a boundary's caller or check count, the drawer keeps an honest unavailable state instead of an estimate.

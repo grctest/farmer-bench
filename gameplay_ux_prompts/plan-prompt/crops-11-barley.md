@@ -40,6 +40,8 @@ The student feels the malting premium on the line: every pound of nitrogen is a 
 | Harvest | Field card → Harvest | Header, combine, speed, moisture target | Moisture, germination and DON preview |
 | Store | Storage tab → Bin | Bin, target moisture | Premium-loss risk over time |
 | Sell or route | Market desk → Barley | Malting or feed channel, lot | Grade reason, premium and net check |
+| Set the N rate | Nitrogen planner → Rate | Slider and number field bounded to the crop's N band, defaulted to the mid-point, with a split-timing option | Projected protein, malting risk and cost update live |
+| Set harvest moisture target | Harvest panel → Moisture target | Slider bounded to the harvest band, defaulted to the malting storage band | Drying cost and germination risk for the chosen target appear beside it |
 
 ## Screens and panels
 
@@ -60,6 +62,8 @@ The student feels the malting premium on the line: every pound of nitrogen is a 
 - DON risk rises with humid heading weather; a fungicide decision shows the expected benefit.
 - Every lot shows why it graded malting or feed: protein, moisture, germination, quality or DON.
 - Storage time shows the premium melting away in days and dollars.
+- The nitrogen plan ends in a receipt: rate applied, projected protein band, cost and the round spent, with "Plan another field" beside "Done".
+- The planner shows current state beside the lever - protein so far, N already applied, cash after - and the malting band is drawn as a band with its edges labelled, so an overshoot is visible before the rate is committed rather than only as a red gauge afterwards.
 
 ## Progression and unlocks
 
@@ -88,6 +92,8 @@ The student feels the malting premium on the line: every pound of nitrogen is a 
 - Grade explanations are sentences with all four gates listed.
 - Charts have table alternatives and respect reduced motion.
 - Units are always shown (%, lb/bu, ¢/bu).
+- The protein gauge reads its state as words and a number ("11.2%: inside the malting band") and the N-rate slider is keyboard operable with the projected protein in a live region.
+- At 360 px the gauge, the four-gate checklist and the market split stack to one column with no horizontal overflow, and sliders/steppers meet 44 px.
 
 ## Player mental model and learnability
 
@@ -103,6 +109,9 @@ The student feels the malting premium on the line: every pound of nitrogen is a 
 - **Ignoring humid heading weather** - prevention: the DON risk chip rises with the weather and the spray card shows expected benefit; recovery: a DON rejection explains the grade and storage cleanup.
 - **Storing malting barley too long** - prevention: the bin card has a "premium at risk" meter in days and dollars; recovery: it recommends routing to malting before germination drops.
 - **Expecting malting without all four gates** - prevention: the guide's checklist lists protein, moisture, germination and quality; recovery: the market desk names the failing gate.
+- **The expected premium read as banked before the gates are checked** - prevention: the malting premium is shown as a potential with each failing gate marked, and the routing screen shows the feed price beside it; recovery: a feed grade explains which gate failed in a sentence.
+- **A projected protein number read as settled** - prevention: the gauge labels projections as estimates until the lot is graded; recovery: the lot card shows the measured protein beside the projected band.
+- **A missing germination test treated as passing** - prevention: an untested gate shows "not tested" rather than a green tick; recovery: the desk holds the malting route until the test is done and says so.
 
 ## Emotional experience and pacing
 
@@ -131,6 +140,12 @@ The student feels the malting premium on the line: every pound of nitrogen is a 
 - [ ] Storage time visibly threatens the malting premium.
 - [ ] Feed and malting channels show their grade reason and net price.
 - [ ] Every irreversible action has a preview and a confirmation.
+- [ ] No raw tool name, JSON or lot id appears on a player surface; grades read as words ("feed: protein 13.1% above the malting band").
+- [ ] The N rate is bounded, unit-labelled (lb/ac) and defaulted, and the protein outcome is marked as an estimate until graded.
+- [ ] The planner shows current protein, N applied and cash after beside the rate, and the N plan ends in a receipt.
+- [ ] The malting route is disabled with a visible reason when a gate fails or a test is missing ("not tested", never a pass).
+- [ ] The gauge and checklist are axe-clean, keyboard complete, and fit 360 px with 44 px controls.
+- [ ] A test names the behaviour: raising N past the band shows the overshoot warning and the feed fallback before commitment.
 
 ## Core dependencies (out of scope)
 

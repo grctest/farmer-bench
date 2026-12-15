@@ -1,14 +1,8 @@
 /**
- * Phase 2 §G housing & grazing systems (G1–G4): where animals live.
- *
- * Free-range vs indoor layers, confinement vs pasture ruminants, and paddock
- * rotations get distinct costs, welfare, disease, predation, product-quality
- * and manure flows. Same species, different economics — that is the point.
- *
- * Provisional bands: every multiplier/cost below is an `estimate` flagged for
- * M13-10 external review (see `catalog/data/realism/calibration.json`).
- * V1 uses published multipliers + labor/cost checks only. No HM-46 sensor
- * suite: no collars, probes, or per-animal sensing here (deferred to HM-25).
+ * Housing and grazing systems: where animals live. Free-range vs indoor layers,
+ * confinement vs pasture ruminants and paddock rotations get distinct costs,
+ * welfare, disease, predation, quality and manure flows. Multiplier bands are
+ * provisional estimates pending external review; no per-animal sensing here.
  */
 
 import {
@@ -694,14 +688,9 @@ export function isFenceDown(paddock: PaddockState): boolean {
 }
 
 /**
- * Rotation helper: resting a paddock regrows forage ceiling and clears
- * parasite load. Continuous grazing (restDays 0) degrades the ceiling.
- *
- * NOTE: this stays the simple housing-shaped helper (linear decay, caller
- * regrowth) so existing callers keep their behavior exactly. Rotation moves
- * (tools/registry/housing.ts rotate_pasture) rest the vacated paddock
- * through grazing.ts's richer restPaddock (ceiling/parasite/recovery)
- * instead.
+ * Rotation helper: resting a paddock regrows forage ceiling and clears parasite
+ * load, while continuous grazing degrades the ceiling. Simple linear helper;
+ * rotate_pasture uses grazing.ts's richer `restPaddock` instead.
  */
 export function extendPaddockRest(
   paddock: PaddockState,

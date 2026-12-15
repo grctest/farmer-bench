@@ -41,6 +41,9 @@ You are the farmer who writes their own price. You set the lot's booked value to
 | Sell spot | Market desk | Lot, quantity | Same parity check across outlets |
 | Inspect NAV | Finance desk | - | Cash, receivables and inventory with before/after |
 | Reconcile a sale | Settlement ticket | Sale id | Booked, quote and paid side by side |
+| Set the floor | Sale wizard | Cents field, optional, with the live quote beside it | Above the quote it is marked ignored before confirm |
+| Pick an outlet | Market desk | Outlet cards with quote, fees and a stale badge | A stale outlet is disabled with the refresh action |
+| Set the quantity | Sale wizard | Bushels or tonnes stepper bounded to the lot | Defaults to the lot's available quantity |
 
 ## Screens and panels
 
@@ -58,6 +61,8 @@ You are the farmer who writes their own price. You set the lot's booked value to
 - **After commitment:** the ticket keeps every row and the NAV statement shows the real delta, positive or negative.
 - **Warnings:** floor above quote, grade label that will be ignored, stale quote, zero quote, and freight that eats most of the net.
 - **Never hide:** an ignored argument, a zero quote, a discount that was clamped, or a NAV change smaller than the invoice suggested.
+- **Deal before commitment:** the preview pins booked, quote, each discount, freight and net in one block, with the ceiling marked and the floor's fate (used or ignored) stated before confirm.
+- **In-dialog receipt:** the settlement ticket stays in the dialog after selling - every row, the ignored floor if any, and the NAV delta - with a link to the lot, until dismissed.
 
 ## Progression and unlocks
 
@@ -88,6 +93,8 @@ You are the farmer who writes their own price. You set the lot's booked value to
 - Money uses cents with grouped digits and a currency label; quantities carry bushels or tonnes; all numbers are tabular.
 - Reduced motion: count-ups jump to the settled value; the ticket rows appear in reading order.
 - Plain language: "basis", "freight" and "discount" are explained on first use.
+- At 360 px the ceiling bar becomes two labeled numbers with the winner in words, the ticket rows stack, and the sell and cancel controls are at least 44 px.
+- Axe reports no serious or critical violations with the sale preview and the ticket open; the ceiling bar's accessible name states both values and which one pays.
 
 ## Player mental model and learnability
 
@@ -103,6 +110,8 @@ You are the farmer who writes their own price. You set the lot's booked value to
 - **An ignored floor goes unnoticed** - prevention: the receipt lists ignored arguments in a dedicated row; recovery: the journal keeps the correction.
 - **A stale quote settles a sale** - prevention: stale quotes are marked and cannot settle; recovery: refresh from the board.
 - **Trust risk: a NAV bucket grows by the forged amount** - prevention: the NAV statement shows before and after per bucket; recovery: the sale id links to the ticket.
+- **A stale quote still looks sellable** - prevention: the stale badge disables the outlet and offers refresh; recovery: the board keeps the last quote with its age.
+- **A zero-value row is read as missing** - prevention: a zero quote or zero freight is printed as "0" with its unit; recovery: the ticket reconciles every row to the net.
 
 ## Emotional experience and pacing
 
@@ -133,6 +142,11 @@ You are the farmer who writes their own price. You set the lot's booked value to
 - [ ] Grade discounts are applied from lot state, not from a caller label.
 - [ ] Elevator, direct and spot outlets price the same graded lot consistently.
 - [ ] No cash, receivable or NAV bucket grows by the forged amount.
+- [ ] The outlet board and ticket show no raw tool name, JSON or lot id; the outlet and lot are named in farm words.
+- [ ] Price, quantity and freight carry units and bounds, the floor is optional and defaults empty, and every number is tabular.
+- [ ] The preview shows booked, quote, discounts and net with the ceiling marked, and the ticket keeps an ignored floor visible.
+- [ ] The sale ends in an in-dialog receipt whose NAV delta matches the ticket, never the forged invoice.
+- [ ] At 360 px the ticket has no horizontal overflow, and axe reports no serious or critical violations with the preview open.
 
 ## Core dependencies (out of scope)
 

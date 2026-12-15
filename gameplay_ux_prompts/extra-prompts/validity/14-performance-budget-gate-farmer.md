@@ -47,6 +47,9 @@ You are the pit crew chief. A season that runs hot must not be published just be
 | Restore the probe | Probe banner > Restore | - | Real samples return |
 | File a finding | Performance > File finding | Label or wiring | A finding attached to the run |
 
+- **Probe value:** a bounded millisecond stepper per label - minimum at the tolerance, default the current p95 plus one step - with the label preselected from the row and both values shown side by side.
+- **Baseline picker:** lists committed baselines by version and date, not by file path; the budget table sorts by state with "not exercised" and "no baseline" pinned to the top.
+
 ## Screens and panels
 
 - **Budget table:** label, budget, warmup, median, p95, baseline tolerance and state (within / exceeded / no baseline / not exercised).
@@ -63,6 +66,8 @@ You are the pit crew chief. A season that runs hot must not be published just be
 - **No baseline is not a pass:** a label without a committed baseline shows "no baseline - cannot compare", never within budget.
 - **Honest unavailable:** a label that did not run shows "not exercised", never a zero or a green tick.
 - **Never hide:** an advisory-only profile, a calibration decision that lives only in a report, or a self-check that release never runs.
+- **Deal before commitment:** every row shows budget, tolerance and delta before a probe or a release, and the wiring panel states whether the result will count as a gate or only as a profile.
+- **Receipt:** after the comparison or release attempt the card keeps the per-label failure list, the baseline version and the calibration disposition, until dismissed.
 
 ## Progression and unlocks
 
@@ -90,6 +95,8 @@ The suite runs as a job. Its view shows the sample counts, the baseline version 
 - Times are shown in milliseconds with tabular figures; the table is the accessible alternative to any chart.
 - Reduced motion: no animated bars; the numbers and states change directly.
 - "p95", "median", "warmup", "baseline" and "budget" are explained in a tooltip on first use.
+- At 360 px the budget table becomes one card per label (median, p95, budget) with no horizontal scroll, and the probe stepper buttons are 44 px.
+- Axe clean (no serious/critical) with the probe dialog open; headers read "p95 (tail)", "median" and "budget (ms)" so the accessible name is more than "p95".
 
 ## Player mental model and learnability
 
@@ -105,6 +112,8 @@ The suite runs as a job. Its view shows the sample counts, the baseline version 
 - **A profile is mistaken for a gate** - prevention: the wiring panel names each consumer; recovery: file a finding.
 - **p95 is misread as the median** - prevention: separate columns with plain-language headers; recovery: open the label's samples.
 - **A missing baseline is read as a pass** - prevention: a distinct "no baseline" state; recovery: file a baseline gap.
+- **A "not exercised" row sits below the fold and is missed** - prevention: not-exercised rows are pinned to the top and counted in the summary; recovery: rerun the suite from the row.
+- **The probe value is clamped back to tolerance and never breaches** - prevention: the probe explicitly allows a value above tolerance and displays both; recovery: if the comparison still passes, file a finding.
 
 ## Emotional experience and pacing
 
@@ -136,6 +145,11 @@ The suite runs as a job. Its view shows the sample counts, the baseline version 
 - [ ] A missing baseline shows "no baseline", never pass.
 - [ ] A performance or calibration failure is wired into release, or its absence is shown as a finding.
 - [ ] An advisory profile is labelled and never shown as a passing gate.
+- [ ] No raw label id or baseline path appears without a plain name and a unit.
+- [ ] Every time is in milliseconds, bounded, and shown with its budget or a "not exercised" state.
+- [ ] The breach probe preselects the inspected label, cannot silently clamp, and the card keeps both values.
+- [ ] At 360 px there is no horizontal overflow, targets are 44 px, and axe is clean with the probe open.
+- [ ] A test inflates a p95 past tolerance and asserts the comparison reports a failure.
 
 ## Core dependencies (out of scope)
 

@@ -39,6 +39,7 @@ You run three enterprises and one crew, and every morning a pile of work wants d
 | Pause or resume | Order row | Reason | Order leaves or re-enters dispatch |
 | Inspect a preemption | Dispatch ticker entry | - | Who displaced whom, and when |
 | Open fairness readout | Work queue header | - | Per-enterprise wait time and last dispatch |
+| Filter the queue | Work queue | Enterprise (picker), state, minimum age in days | Grouped orders with counts |
 
 ## Screens and panels
 
@@ -57,6 +58,8 @@ You run three enterprises and one crew, and every morning a pile of work wants d
 - **Costs:** preemption shows any wasted work and the crew-time cost; the ledger line is linked from the ticker.
 - **Never hide:** a paused order's pause reason, a cancelled order's sunk cost, or an order that is queued but has no qualified operator.
 - **Estimates vs settled:** projected completion is labelled "estimate"; dispatch and settlement come from the engine.
+- **Deal before commitment:** the priority preview names the displaced order and enterprise, the crew time it loses, and the starving enterprise's wait before the change is confirmed.
+- **Receipt:** each dispatch and preemption keeps a receipt in the ticker: order, enterprise, crew, the displaced order and its kept age, until the next dispatch replaces it in the last-ten list.
 
 ## Progression and unlocks
 
@@ -87,6 +90,8 @@ You run three enterprises and one crew, and every morning a pile of work wants d
 - Ages read as "6 days", not a raw tick count; wait bars include the number in text.
 - Reduced motion: no reorder animation; the list simply settles and the changed row is outlined.
 - Plain copy: "starvation" is shown as "hasn't run in a while".
+- 360 px: the three lanes stack into one column with sticky lane headings, no horizontal scroll; priority and pause actions are 44 px targets.
+- Names match visible content: an order's accessible name includes its enterprise and priority word, and a preemption entry reads both orders' names rather than an arrow alone.
 
 ## Player mental model and learnability
 
@@ -102,6 +107,8 @@ You run three enterprises and one crew, and every morning a pile of work wants d
 - **Preemption looks like a lost order** - prevention: the displaced order appears in the ticker with its preserved age; recovery: a resume action and a journal link.
 - **The plan is assumed to be the queue** - prevention: the plan panel separates intentions from queued orders; recovery: a Send to queue action with a preview.
 - **Trust risk: dispatch counts look larger than settled work** - prevention: every dispatch links to its settlement receipt; recovery: a reconcile view showing dispatched vs settled.
+- **A paused order is a dead row with no reason** - prevention: the pause reason on the row and in its menu; recovery: a Resume action with the reason kept in the journal.
+- **A wait bar without a number is read as zero** - prevention: every bar carries its day count in text; recovery: the fairness readout gives the exact value.
 
 ## Emotional experience and pacing
 
@@ -131,6 +138,11 @@ You run three enterprises and one crew, and every morning a pile of work wants d
 - [ ] A low-priority enterprise order eventually dispatches under a fixed seed, or the UI explains exactly why it cannot.
 - [ ] A preemption returns the displaced order to the queue with its age and any progress preserved and visible.
 - [ ] The fairness readout per enterprise reconciles submitted, dispatched and still-waiting orders.
+- [ ] The priority preview names every order that moves and every order that would be preempted before the change is applied.
+- [ ] A paused order shows its reason and a resume action on the same row.
+- [ ] Each dispatch and preemption entry links to its settlement receipt.
+- [ ] The queue at 360 px has no horizontal overflow and keeps lane headings visible.
+- [ ] A test would fail if a low-priority enterprise starved under a fixed seed.
 
 ## Core dependencies (out of scope)
 

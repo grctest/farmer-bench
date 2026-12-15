@@ -4,91 +4,102 @@
 
 ## Verdict
 
-Partially supported: drilling has a real quote strip and a wizard entry, and the shared `plant_field` action completes the seeding, but nothing distinguishes drilling from row-crop planting beyond the service name, the smaller pool is not called out, and the hand-off from booking to drilling is left to the player to remember.
+Partially supported: drilling is quoted alongside planting with its own lower base rate and a visibly smaller crew pool, and the engine already redirects an immediate drill hire to `plant_field`; but nothing in the dashboard explains drilling versus planting, the small pool is buried in an all-service table, and there is no drill hand-off, seeding-rate bound or stand report.
 
 ## What the prompt asks for
 
-- A small-grain or cover-crop field shows a short "Drill window" state, with seed, soil temperature, residue and the planting window.
-- The Contractor Board offers "Custom drilling" with a promise for small-grain and cover-crop seeding, a price range, next week and a capacity pill that notes the small pool.
-- A service comparison drawer sets drilling beside planting: best crops, base price, typical pool size and what each is for.
-- The booking wizard carries a seed and soil-temperature checklist, and the quote strip shows that drilling is cheaper but may have no room in the best week.
-- A hand-off card opens `plant_field` with the chosen seed, a soil thermometer, a "Drill field" button and the note that the crew does not supply seed.
-- The stand report shows drilled population, emergence outlook, a residue note and seed used, with two cost lines.
-- A full week offers the next available week across the full 9-week scan, because the pool is tight.
-- Rejections (no seed, cold soil, immediate use, wrong phase) are announced and keep the contract, seed and cash intact.
+- A field card shows a "Drill window" for small-grain or cover fields, with seed, soil temperature, residue and the short window.
+- The Contractor Board carries a "Custom drilling" card with promise, price range, next week and a capacity pill noting the small pool.
+- A service comparison drawer puts drilling and planting side by side: best crops, base price, typical pool size, what each is for.
+- The wizard (Field -> Week -> Review) includes the seed and soil-temperature checklist and defaults to the first week with crew-days.
+- The drill hand-off card has a seed picker, soil thermometer, a "Drill field" button and a note that the crew does not supply seed.
+- The hand-off's deal block shows acres x rate = seed used, seed cost, crew cost, and soil temperature against the gate before Confirm.
+- A residue-too-heavy warning appears before Confirm; a rate is bounded by the schema and defaulted from the variety.
+- Rejections ("no seed", "soil too cold", "immediate use") are announced, keep the contract card, seed and cash intact, and point to the next action.
+- The 9-week scan is shown when the tight pool pushes the next available week far out.
+- The stand report shows drilled population, emergence outlook, residue note and seed used; both cost lines are inspectable.
+- Booking and drilling end in separate in-dialog receipts, and the hand-off stays until the stand exists.
+- An unpublished crew-day count reads "not published", never 0 or "open".
 
 ## Current UX support
 
+Legend: yes = a dedicated, legible path in that mode; partial = the desk or raw data is reachable but not taught, gated or reconciled; no = nothing player-facing.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Drilling crew on the board | partial | partial | partial | The row exists (`contractor-desk.tsx:47`), but the shared hire action is claimed elsewhere (`contractor-desk.tsx:246-259`); drilling is a valid service (`hire-contractor.ts:222-232`). |
-| Drill quote strip | yes | partial | no | Drilling is one of the four projected quotes (`observation.ts:572-575`, `protocol.ts:914-919`) and appears in the desk table (`contractor-desk.tsx:387-471`). |
-| Small-pool note | no | no | no | `BASE_POOL_CREW_DAYS.drill = 20` versus 30 for planting (`contractor-capacity.ts:89-99`) is never explained; the capacity pill is a plain percentage. |
-| Wizard with drilling service | yes | partial | no | Drilling is listed (`contractor-booking-wizard.tsx:20`) with week choices (`:49`) and an estimate (`:51-58`). |
-| Service comparison drawer | no | no | no | The service step is a row of buttons with a one-line "Next step" (`contractor-booking-wizard.tsx:164-196`); no two-column comparison exists. |
-| Seed and soil-temperature checklist | partial | partial | no | The review is cost plus capacity (`contractor-plan.ts:48-69`); soil temperature is shown in the crop guide (`crop-plan.ts:121-129`), not in the wizard. |
-| Hand-off card / "Drill field" | no | no | no | No card exists; `plant_field` is a separate action (`action-catalog.ts:44-52`) and the plan tray holds generic entries (`plan-tray.tsx:35-118`). |
-| Booking is not drilling | partial | partial | partial | The engine rejects immediate `drill` hire with `ENABLING_TOOL_REQUIRED` (`hire-contractor.ts:254-276`), but the UI never states it; the journal keeps only the code (`GameScreen.tsx:484-496`). |
-| Stand report | partial | partial | no | `FieldStandCard` shows emerged plants/ac, crust loss and forecast (`field-stand-card.tsx:156-266`), not drilled population versus target or seed used at planting. |
-| Two cost lines | partial | partial | no | Each turn is journaled separately (`GameScreen.tsx:470-507`); no paired crew + seed line exists. |
-| Full 9-week scan on a full week | partial | partial | no | The quote table shows 8 weeks (`contractor-desk.tsx:419-456`) and a next-week-with-capacity line for four services (`:461-468`); the wizard shows up to 8 weeks (`contractor-plan.ts:16-40`). |
-| Cancellation preview | partial | partial | no | Penalty is projected (`protocol.ts:908`) but unrendered; cancel is the raw tool (`machinery.ts:1992-2055`). |
-
-Legend: yes = a dedicated, reachable surface; partial = only through a generic form, raw tool result or text line; no = absent.
+| Field card drill window with seed, temp, residue | partial | partial | no | Soil temperature and residue are separate chips (`crop-plan.ts:125-129,342-350`) and the stand card shows soil water (`field-stand-card.tsx:316-380`); no drill-window state groups them. |
+| Drilling crew card with promise, price, small-pool pill | partial | no | no | "Drilling" is one shared service row (`contractor-desk.tsx:47,54`); no promise, price range or per-service capacity pill, and the row's Book binding is textual. |
+| Service comparison drawer (drill vs plant) | no | no | no | The board lists both services but only as rows in a quote table (`contractor-desk.tsx:397-512`); no crop fit, pool size or purpose comparison exists. |
+| Wizard with seed and soil-temperature checklist | partial | partial | no | The wizard has Field -> Service -> Week (`contractor-booking-wizard.tsx:95-146`); it shows acres, capacity and rate per week (`:219-247`) but no seed or soil-temperature checklist. |
+| Drill hand-off with seed picker, thermometer and rate | no | no | no | No hand-off card exists; booking closes to the generic action dialog (`contractor-booking-wizard.tsx:91-92`), and `plant_field` carries variety, seed lot, population factor and depth fields (`action-fields.ts:519-540`). |
+| Deal block before Confirm | partial | partial | no | The estimate is acres, week, rate, capacity and crew cost (`contractor-plan.ts:54-68`); seed used, seed cost and the soil gate are not shown beside the crew cost. |
+| Residue-too-heavy warning before Confirm | partial | partial | no | Residue kg/ha is a field chip (`crop-plan.ts:342-350`); the wizard never reads it and no residue gate is shown. |
+| Immediate-use redirect to the plant action | partial | partial | partial | The engine rejects immediate drill with `ENABLING_TOOL_REQUIRED` and `enablingTool: plant_field` (`hire-contractor.ts:257-279`), and the projection carries `enablingTool: plant_field` (`observe-views.ts:5461-5468`); the cockpit trace records the call but no rationale, and the language map has only a generic contractor line (`language.ts:144-147`). |
+| Small-pool warning and 9-week scan | partial | partial | no | The quote table prints a Pool column (`contractor-desk.tsx:426-432,486-491`) and the projection publishes eight weeks per service (`observe-views.ts:5711-5828`); the wizard shows only `availableCrewDays` when defined (`contractor-booking-wizard.tsx:235-239`) and there is no scan. |
+| Stand report with population, emergence, residue, seed used | partial | partial | no | The stand card shows population vs target and the replant trigger (`field-stand-card.tsx:505-570`); it is not linked from the booking and does not report seed used. |
+| Unpublished capacity reads "not published" | no | no | no | The protocol defaults a missing `remainingCapacityPct` to 0 and `quotedRateCents` to 0 (`observation.ts:1321-1350`), so an unpublished week reads as full at $0.00/acre. |
+| Booking and drilling receipts, hand-off persists | partial | partial | no | The action dialog has a receipt stage (`action-dialog.tsx:86,443-449`); the contractor wizard has no receipt and no hand-off persists. |
+| Cancellation with penalty/standing preview | no | no | no | `cancel_contractor_booking` exists in the engine (`machinery.ts:2006`) but not in the Astro catalog. |
 
 ## Gaps
 
-- `contractor-booking-wizard.tsx:164-196`: drilling and planting are adjacent buttons with no explanation - a student cannot see the different crop fit, price or pool size.
-- `contractor-desk.tsx:246-259`: the Drilling row cannot book, and the wizard's week strip does not mark low crew-days.
-- `crew-plan.ts:79-115`: the cheapest-week badge is the only emphasis; the small pool and spring peak (`PEAK_WEEK.drill = 6`, `contractor-capacity.ts:82`) are invisible.
-- `crop-desk.tsx:186-251`: the Plant button is crop-generic; no cover-crop or small-grain phrasing tells the player this is the drill path.
-- `field-stand-card.tsx:156-266`: the stand card does not name the seeding method or residue handling, and there is no report immediately after drilling.
-- `plan-tray.tsx:35-118`: booking and drilling are separate entries with no hand-off chip.
-- `suggestions.ts:97-341`: no suggestion mentions the closing cover-crop window or the tight drill pool.
-- `glossary.ts:65-71`: `Cover crop` exists, but drill versus planter, seed units and the crew pool are not explained.
+- The central teaching contrast - drilling is cheaper but the pool is smaller, and both end in the same plant action - is never written down anywhere in the UI (`contractor-capacity.ts:67-81,89-129`; `hire-contractor.ts:794` maps drill to `plant`).
+- The small pool is only a column in a dense all-service table; no per-service strip or scan frames it as scarcity (`contractor-desk.tsx:397-512`).
+- Missing capacity is coerced to 0% and $0.00, which inverts the meaning of an unpublished week (`observation.ts:1321-1350`).
+- The wizard does not show the field's soil temperature or seed status even though `fieldChoices` collects them (`entity-choices.ts:44-70`).
+- No hand-off keeps `plant_field` visible after booking, and the seeding rate is not bounded or defaulted from the variety anywhere in the drill flow (`action-fields.ts:519-540`).
+- No service comparison drawer exists to prevent choosing drilling for a row crop.
+- Bookings are locked at `status: 'locked'` (`observe-views.ts:5475`) and cannot be cancelled.
 
 ## Proposed UX
 
-- **Field card drill window.** For a small-grain or cover field: a "Drill window" chip with days left, soil temperature (number, unit, band), seed status and residue cover. One primary verb: "Book a drill crew" or, when booked, "Drill field".
-- **Drilling board card.** "Custom drilling - small-grain and cover-crop seeding crew", $28-$70/acre, next week, and a capacity pill that says "small pool" beside the number.
-- **Service comparison drawer.** Two columns - Drilling vs Planting - with rows for best crops, base price/acre, typical pool size, stand type and what each is for. The current service's row is highlighted by a text "Selected" tag, not colour alone.
-- **Wizard.** Field -> Week -> Review. The week step marks crew-days left and a "tight pool" note when below a threshold; the review carries the seed and soil-temperature checklist and the note that the crew supplies no seed.
-- **Hand-off card.** "Crew booked Week 8 - 4 crew-days - $X. Drilling: not done." with a seed picker, thermometer, "Drill field" button and a Shop link when seed is short.
-- **Stand report.** Drilled population versus target, emergence outlook as a band, residue note and seed used; two ledger lines for the crew and the seed.
-- **No-service case.** If no drill quote is published, the card says so with the next action instead of an empty panel.
+- **Field card drill line:** "Drill window · soil 11 °C · cover-crop seed 3 bags · residue heavy" with "Book drill crew" and "Drill field" as separate verbs.
+- **Drilling board card:** drill glyph, "Custom drilling", "Small-grain and cover-crop seeding crew", "$28-$70/acre by demand" (base $28, 2.5x ceiling), next week, and a capacity pill with a "small pool" note and the number ("4 crew-days left").
+- **Service comparison drawer:** a two-column table with row headers - best crops, base price, typical pool size, what each is for, enabling action - using the visible names "Custom drilling" and "Custom planting"; it opens the first time both are visible and stays one click away.
+- **Drilling drawer:** base rate, peak week 6, the 8-week strip with rate, booked share and crew-days left, the 9-week scan when the pool is tight, "What this does / does not do" (reserves a drill crew; does not supply seed, does not guarantee emergence), and the standing meter.
+- **Wizard:** Field (crop fit inline: "cover crop fits drilling; corn fits planting"), Week (strip plus available crew-days), Review (seed on hand, soil temperature against the gate, acres x rate = total, crew-days, cash after, 25% penalty).
+- **Confirm receipt:** week, crew-days, cost, "drill not done", with "Drill field" and "Done"; it stays until dismissed.
+- **Drill hand-off:** seed picker by crop and variety, soil thermometer, acres prefilled and bounded, seeding rate bounded by the schema and defaulted from the variety, a live population and seed-used preview, a residue-too-heavy warning, and a "Drill field" button disabled only with a written reason.
+- **Deal block:** acres x rate = seed used, seed cost, crew cost, soil temperature against the gate.
+- **Drill receipt:** stand established, seed used, crew and seed cost lines, with "Drill another field".
+- **Stand report:** drilled population, emergence outlook, residue note and seed used, linked from the receipt.
+- **Pool-low chip:** amber with a book-now hint and a keyboard-reachable 9-week scan when the next week with room is far out.
 
 ## Data and server needs
 
-- Drilling is already in `ContractorDeskView.quotes`; add a per-week `availableCrewDays` display and a next-week-with-capacity line for the drill row (`protocol.ts:875-891`).
-- Expose the pool size and the plant-vs-drill distinction as published catalog values (`contractor-capacity.ts:45-99`) rather than a UI constant.
-- Return the stand outcome (population, seed used, residue note) from the shared `plant_field` call (`field-work.ts:290-300`) so the report is settled, not re-derived.
-- The hand-off needs the crop seed lots and rates already in `context.products` and `context.crops` (`crop-desk.tsx:274`, `279-300`).
-- Quote, emergence outlook and soil gate remain estimates; the locked crew cost and the stand are settled.
+- Stop defaulting missing quote fields to 0 (`observation.ts:1321-1350`); keep `remainingCapacityPct`, `quotedRateCents` and crew-day counts absent so the UI can say "capacity not published".
+- Surface `poolCrewDays`, `bookedCrewDays`, `availableCrewDays` and `baseRateCents` per week (`protocol.ts:1498-1508`) in the drill strip and the comparison drawer.
+- Expose `enablingTool`/`nextEnablingTool` from `ContractorBookingView` (`protocol.ts:1520-1545`) and the immediate-use rejection (`hire-contractor.ts:257-279`) as structured redirect data.
+- Project seed bags on hand, variety price, soil temperature and residue into the field/hand-off view (`entity-choices.ts:44-70`; `season-plan.ts:134-148`).
+- Add a drill-result stand projection (population, emergence, residue note, seed used) from the plant settlement.
+- Expose `cancel_contractor_booking` (`machinery.ts:2006`) with a penalty preview.
 
 ## Accessibility
 
-- The drilling-versus-planting comparison is a proper two-column table with row headers, not a colour-coded diagram.
-- Soil temperature and seed quantities have units and text bands.
-- The hand-off card receives focus after booking; confirmations announce both costs.
-- Money is dollars, rates per acre, seed in bags and plants/acre.
+- The drill-versus-plant comparison is a real two-column table with row headers, not a colour-coded diagram.
+- Soil temperature and seed quantities have units and text bands; the pool-low chip carries its number in the accessible name ("2 crew-days left").
+- The hand-off receives focus after booking; confirmations announce both costs.
+- Money is in dollars, rates per acre, seed in bags and population in plants/acre.
 - Reduced motion removes seed-row animation; the stand report carries the result.
-- Long quote strips scroll with the keyboard and have a text summary per row.
+- The long quote strip scrolls with the keyboard and has a text summary; at 360 px it becomes labelled vertical rows with no horizontal overflow and 44 px targets.
+- Axe is clean for serious/critical, and the comparison's headers use the services' visible names.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows what a seedbed is and has seen the planting crew, or can compare the two from the board; `Seedbed`, `Stand` and `Cover crop` are glossary terms (`glossary.ts:21-24`, `27-32`, `65-71`).
-- **Likely misconception:** "drilling is just cheaper planting." The comparison drawer must show a different crop fit, a smaller pool and the same field action.
+- **Prerequisites:** the student knows what a seedbed is and has seen the planting crew, or can compare the two from the board.
+- **Likely misconception:** "drilling is just cheaper planting." The comparison drawer shows a different crop fit, a smaller pool and the same plant action.
 - **First success:** book a drill week for a cover-crop field, drill it with seed, and read the stand report.
 - **Teaching order:** drilling versus planting, the tight spring pool, seed and soil temperature, then the drill action.
-- **Safe practice:** the comparison drawer and quote strip are read-only, so the choice between crews can be studied before booking.
+- **Safe practice:** the comparison drawer and the quote strip are read-only, so the choice can be studied before booking.
 
 ## Usability risks
 
-- **Choosing drilling for a row crop** - prevention: the comparison lists best crops and the field card shows the crop fit; recovery: the wizard explains the mismatch and points to planting.
-- **Missing the small pool in a peak week** - prevention: the pill says "small pool" and the strip shows crew-days left; recovery: the scan shows the next week with room, however far.
-- **Treating the booking as drilling done** - prevention: the hand-off card stays with the "Drill field" button; recovery: an immediate-use attempt is redirected to the drill action.
+- **Choosing drilling for a row crop** - prevention: the comparison drawer lists best crops and the field card shows crop fit; recovery: the wizard explains the mismatch and points to planting.
+- **Missing the small pool in a peak week** - prevention: the capacity pill notes "small pool" and the strip shows crew-days left; recovery: the full 9-week scan shows the next week with room, even if far.
+- **Treating the booking as drilling done** - prevention: the hand-off stays with the "Drill field" button; recovery: an immediate-use attempt is redirected to the drill action.
 - **Drilling without seed or into cold soil** - prevention: the hand-off shows seed status and the thermometer; recovery: an inline "Buy seed" keeps the booking.
-- **Trust risk: reading the crew cost as the total** - prevention: the report pairs the crew line with the seed line; recovery: the journal reconciles both.
+- **A week that looks open because crew-days are unpublished** - prevention: "not published", never 0 or "open"; recovery: the scan shows the next week with a published count.
+- **The quote strip overflowing on a phone** - prevention: vertical rows at 360 px, not a horizontal table; recovery: every week stays keyboard reachable because nothing is clipped.
 
 ## Emotional experience and pacing
 
@@ -99,10 +110,10 @@ Legend: yes = a dedicated, reachable surface; partial = only through a generic f
 
 ## Juice and feedback moments
 
-- **Service comparison** (Guided Farm 1 / Manual 1 / AI 0): the chosen service's row is marked with a text tag and a subtle highlight; reduced motion: same; sound: none.
-- **Booking confirmed** (Guided Farm 2 / Manual 1 / AI 0): the hand-off card takes focus and shows the drill window; reduced motion: instant focus; sound: none.
-- **Drilling** (Guided Farm 3 at the first drilled stand / Manual 1 / AI 0): drill rows appear and the population count settles; reduced motion: final stand values; sound: seed metering tick, opt-in.
-- **Pool-low warning** (Guided Farm 1 / Manual 1 / AI 0): the remaining crew-days chip turns amber with a book-now hint; reduced motion: static chip; sound: none.
+- **Service comparison** (level 1): the two-column table highlights the chosen service's row; reduced motion: same; sound: none.
+- **Booking confirmed** (level 2): the hand-off card takes focus and shows the drill window; reduced motion: instant focus; sound: none.
+- **Drilling** (level 3): drill rows appear and the population count settles; reduced motion: final stand values; sound: seed metering tick, opt-in.
+- **Pool-low warning** (level 1): the remaining crew-days chip turns amber with a book-now hint; reduced motion: static chip; sound: none.
 
 ## Open questions
 
@@ -119,26 +130,14 @@ Legend: yes = a dedicated, reachable surface; partial = only through a generic f
 - [ ] The stand report and both cost lines are inspectable in the journal.
 - [ ] A full week offers the next available week across the full scan.
 - [ ] Cancelling previews penalty and standing and leaves seed intact.
-- [ ] The comparison drawer names best crops, price and pool size for both services.
+- [ ] The comparison drawer names both services by their visible names and no raw tool name appears on the hand-off.
+- [ ] Booking and drilling each end in an in-dialog receipt, and the hand-off stays until the stand exists.
+- [ ] Acres and seeding rate are bounded, unit-labelled and defaulted; an unpublished crew-day count reads "not published", never 0.
+- [ ] At 360 px there is no horizontal overflow, the 9-week strip is keyboard-scrollable, and targets meet 44 px.
+- [ ] Axe is clean for serious/critical and a test names the smaller-pool trade-off and the no-crop-without-drill rule.
 
 ## Core dependencies (out of scope)
 
 - Drilling-versus-planting agronomy, emergence and residue handling are engine-owned; the UI translates their outcomes.
 - Cover-crop benefits (erosion, nutrients, grazing) are separate core systems; this prompt only shows what exists.
-- Whether drilling and planting share one crew pool or two is a simulation design question; the UX reflects the configured pool.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
-  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
-- **Still open** (this report's own Gaps):
-  - `contractor-booking-wizard.tsx:164-196`: drilling and planting are adjacent buttons with no explanation - a student cannot see the different crop fit, price or pool size. - still open
-  - `contractor-desk.tsx:246-259`: the Drilling row cannot book, and the wizard's week strip does not mark low crew-days. - still open
-  - `crew-plan.ts:79-115`: the cheapest-week badge is the only emphasis; the small pool and spring peak (`PEAK_WEEK.drill = 6`, `contractor-capacity.ts:82`) are invisible. - still open
-  - `crop-desk.tsx:186-251`: the Plant button is crop-generic; no cover-crop or small-grain phrasing tells the player this is the drill path. - still open
-  - `field-stand-card.tsx:156-266`: the stand card does not name the seeding method or residue handling, and there is no report immediately after drilling. - still open
-  - `plan-tray.tsx:35-118`: booking and drilling are separate entries with no hand-off chip. - still open
-  - `suggestions.ts:97-341`: no suggestion mentions the closing cover-crop window or the tight drill pool. - still open
-  - `glossary.ts:65-71`: `Cover crop` exists, but drill versus planter, seed units and the crew pool are not explained. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- Whether drilling and planting should share one crew pool or two is a simulation design question; the UX reflects the configured pool.

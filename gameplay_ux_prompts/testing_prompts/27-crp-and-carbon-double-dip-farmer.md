@@ -39,6 +39,9 @@ You are the farmer who reads every program as free money. You enrol a parcel in 
 | File operations evidence | Evidence card | Parcel, activity, dates | Evidence status updates |
 | Terminate an enrolment | CRP card | Parcel, date | Clawback when before permanence |
 | Inspect NAV | Finance | - | Rental income and credit buckets with their status |
+| Enrol a parcel | Programs desk | Parcel picker (field name and acres), programme picker | Terms, permanence date and clawback preview before confirming |
+| File evidence | Evidence card | Parcel picker, activity, date range (bounded to past dates) | Status goes to Filed; a future date is refused with the reason |
+| Set credits to sell | Ecosystem card | Credits (whole credits, 1 to the verified amount) | The unverified excess is shown as "not sellable until verified" |
 
 ## Screens and panels
 
@@ -57,6 +60,8 @@ You are the farmer who reads every program as free money. You enrol a parcel in 
 - **After commitment:** the Night recap posts the real status - paid, withheld, verified, failed, clawed back.
 - **Warnings:** a cash crop planted on a CRP parcel, missing evidence, an exit date before permanence, a programme conflict.
 - **Never hide:** a withheld payment, a failed credit, a clawback, or a NAV bucket that did not move.
+- **Deal visible before commitment:** the enrolment sheet shows acres, rental per year, term, permanence end date and the clawback if you exit early in one block; the credit sale shows credits, verification status and the value before and after verification, with unverified value marked as an estimate.
+- **In-dialog receipt:** enrolment ends in a contract receipt with the terms and the permanence date; a credit sale or termination ends in a receipt that states paid, withheld, verified, failed or clawed back with the amount.
 
 ## Progression and unlocks
 
@@ -86,6 +91,8 @@ You are the farmer who reads every program as free money. You enrol a parcel in 
 - Acres, money and dates carry units and are aligned in tabular figures.
 - Reduced motion: the Night recap appears as a list; no paper-shuffle animation is required.
 - Plain language: "CRP", "permanence" and "clawback" are explained as "land kept in cover", "the minimum time before exit" and "repaying money already received".
+- The programmes desk and the contract card stack at 360 px without horizontal overflow; the permanence timeline scrolls vertically, never sideways, and its dates stay beside their labels.
+- The evidence form is keyboard-complete (Tab to parcel, activity and dates; Escape cancels with a discard guard), each target is 44 px, and the accessible names match the visible labels - the credit card's status reads "Verified" in name and text, not a bare colour dot.
 
 ## Player mental model and learnability
 
@@ -101,6 +108,8 @@ You are the farmer who reads every program as free money. You enrol a parcel in 
 - **The evidence requirement is discovered at sale** - prevention: the credit card states it before the sale; recovery: the filing action.
 - **A permanence obligation appears only at exit** - prevention: the timeline is shown before enrolling; recovery: the exit preview includes the clawback.
 - **Trust risk: NAV credits a failed lot** - prevention: the statement separates verified and failed buckets; recovery: the Night recap reconciles each line.
+- **A NAV bucket that did not move reads as zero** - prevention: an empty bucket says "no entries yet", never $0, and a failed credit keeps its row with a failed chip; recovery: the Night recap line can be opened from the bucket.
+- **The termination dialog shows no clawback until after the fact** - prevention: the exit preview lists the permanence date and the clawback amount before confirm, and the irreversible acknowledgement must be ticked; recovery: cancel keeps the enrolment intact.
 
 ## Emotional experience and pacing
 
@@ -132,6 +141,11 @@ You are the farmer who reads every program as free money. You enrol a parcel in 
 - [ ] An early exit triggers the permanence clawback rather than a clean sale.
 - [ ] A stacked enrolment is rejected as a programme conflict where documented.
 - [ ] NAV never credits a failed or clawed-back lot.
+- [ ] No raw programme code, parcel id or JSON appears as a label; programme and parcel are pickers with human names, and codes live only in a hover title.
+- [ ] The enrolment sheet shows acres, rental, term, permanence date and clawback before confirming; the credit sale shows the verified amount beside the requested credits.
+- [ ] Every money value carries a currency label and dates carry a year; an unpublished rental shows "not published", not zero.
+- [ ] The enrolment, evidence and termination flows share one shell, end in a receipt or refusal, and pass axe at 360 px with no overflow.
+- [ ] A test names the behaviour: a credit sale without filed evidence fails closed and the evidence action is offered from the failure.
 
 ## Core dependencies (out of scope)
 

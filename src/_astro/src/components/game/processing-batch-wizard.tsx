@@ -1,6 +1,6 @@
 import { useReducer, useState } from 'react';
 import type { TurnContext } from '@/api/types.ts';
-import { ActionWizard, PreviewPanel } from '@/components/common/game-flows';
+import { PreviewPanel } from '@/components/common/game-flows';
 import { Input } from '@/components/ui/input';
 import { valueAddedDesk } from '@/game/desk-views';
 import { asRecord } from '@/game/format';
@@ -13,6 +13,7 @@ import {
 import type { GameActionView } from '@/game/types';
 import { initialWizard, wizardReducer } from '@/game/wizard';
 import { money } from '@/lib/format';
+import { ChoreWizard } from '@/components/common/chore-wizard';
 
 const PROCESS_ACTION = /process|batch|packag|milk|slaughter|value|postharvest/i;
 
@@ -285,7 +286,8 @@ export function ProcessingBatchWizard({
   );
 
   return (
-    <ActionWizard
+    <ChoreWizard
+      roundsLeft={context.session.roundsLeft}
       title="Processing batch"
       steps={
         hasLines
@@ -364,6 +366,6 @@ export function ProcessingBatchWizard({
           {previewPanel}
         </div>
       ) : null}
-    </ActionWizard>
+    </ChoreWizard>
   );
 }

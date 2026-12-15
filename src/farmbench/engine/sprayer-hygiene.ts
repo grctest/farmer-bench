@@ -1,11 +1,8 @@
 /**
  * Sprayer hygiene: cross-load residue, priced cleanout, rinsate disposal,
- * pollinator notice and pesticide storage.
- *
- * All state lives on one optional seam. With no registered sprayer the
- * changeover gate is a no-op and existing spray behavior is bit-identical.
- * Residue is written at spray settlement only for registered machines, so
- * standard runs keep their golden hashes.
+ * pollinator notice and pesticide storage. All state lives on one optional
+ * seam: with no registered sprayer the changeover gate is a no-op and spray
+ * behavior stays bit-identical (residue is written only for registered machines).
  */
 // @lat: [[compliance-trade#Sprayer hygiene and changeover]]
 import { bernoulli, uniform } from '../core/rng.ts';
@@ -357,12 +354,10 @@ export function contaminationFactor(
 }
 
 /**
- * Dedicated refusal for severe uncleaned-changeover residue. Purpose: when a
- * persisted field/machine residue debit exceeds the published threshold, every
- * outlet (sale, donation, feed, slaughter, salvage, insurance, collateral)
- * refuses with this code instead of granting a premium through a weaker path.
- * Sub-threshold residue stays dockage-only via the shared settlement price; no
- * outlet may clear the stamp with a caller label. Owner: sprayer hygiene.
+ * Dedicated refusal for severe uncleaned-changeover residue: above the
+ * published threshold every outlet refuses with this code instead of granting
+ * a premium through a weaker path. Sub-threshold residue stays dockage-only,
+ * and no outlet may clear the stamp with a caller label.
  */
 export const RESIDUE_REFUSAL = 'RESIDUE_REFUSAL' as const;
 

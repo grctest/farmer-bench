@@ -1,12 +1,5 @@
 /**
  * Infrastructure service, inspection and failure-gate helpers.
- *
- * Purpose: one authority for condition-derived service factors, overdue days,
- * field-access gates and per-kind notices, shared by the inventory lifecycle,
- * tools and status readouts. Owner: infrastructure domain. Sync: the failure
- * threshold and registration basis are published here; the asset kinds and
- * state shape are owned by `infrastructure-assets.ts` and imported type-only so
- * this module stays a leaf in the value graph.
  */
 import { CALIBRATED_MACHINERY } from './calibrated-livestock.ts';
 import {

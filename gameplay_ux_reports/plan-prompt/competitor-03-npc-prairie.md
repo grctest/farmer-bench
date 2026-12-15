@@ -4,147 +4,140 @@
 
 ## Verdict
 
-Partially supported: capacity tables, a contractor quote board and a booking wizard exist, but Prairie's share is pooled under a round-robin owner, the player's own reservation is invisible, and a capacity refusal offers no next action.
+Partially supported - the Contractor desk already publishes an eight-week quote table with the cheapest and peak weeks marked, crew-day pools, remaining capacity, the next week with capacity, a capacity calendar, a guided three-step booking wizard with a crew-cost estimate and the 25% cancellation note, and a standing panel that explains the multiplier never adds crew-days; but Prairie's projected contractor demand is never drawn, owner attribution is a declared percentage rather than booked units, there is no capacity heatmap or named refusal panel with alternatives, and the booking wizard can select a fully booked week without explaining it.
 
 ## What the prompt asks for
 
-- Make Prairie's scale tangible: a large operation (about 1,120 acres in the arena band) that takes a big share of contractor capacity and elevator slots.
-- Keep the pressure fair and bounded: never a permanent lockout, and every refusal shows an enabling alternative.
-- Show contention honestly with attributed capacity, not a vague "busy" message.
-- Report relative NAV as unofficial context, separate from the official board.
-- Preserve determinism: the same seed reproduces the same Prairie behaviour in a replay.
-- Guided Farm: a Neighbours card with Prairie as the large rival, a "Crews are tight this week" tip, and a "Book earlier next time" lesson card after a refusal.
-- Manual: contractor capacity calendar, elevator slot view, Market → Neighbours table, More Tools competitor view.
-- AI cockpit: competitor rows in observation, the model's booking response and the capacity outcome.
+- Make Prairie's scale tangible: a large operation (about 1,120 acres) taking a big share of contractor capacity and elevator slots.
+- Keep pressure fair and bounded: never a permanent lock-out, and every refusal shows an enabling alternative.
+- Show contention honestly with attributed capacity, not a vague "busy".
+- Report relative NAV as unofficial context separate from the official board.
+- Preserve determinism: the same seed reproduces Prairie's behaviour in a replay.
+- Guided Farm: a Neighbours card with Prairie as the large rival, a "Crews are tight this week" tip at peak, and a "Book earlier next time" lesson card after a refusal.
+- Manual: Contractor Market capacity calendar, Elevator slot view, Market -> Neighbours table, More Tools entry.
+- A booking form bounded at every number: field picker, acres prefilled, week from the capacity calendar with zero-crew weeks disabled and their owner breakdown shown, an offer at or above the quote in ¢/acre, and the reputation multiplier read-only beside the base pool - no typed service or neighbour id.
+- Screens: a rival card (name, description, size band, contractor-share indicator, enterprises, relative NAV), a capacity heatmap with owner breakdown on focus and remaining units always visible, a refusal panel naming Prairie and offering next week / elevator / owned equipment, an unofficial relative NAV strip, and a dismissible lesson card.
+- Feedback: booked share, remaining crew-days, quote and the effect of a higher offer (access, not capacity) before commitment; the confirmed week and locked cost after; no cash or work-order change on refusal; reputation expands effective capacity but creates no crew-days.
+- In-dialog receipts: a booking receipt with week, crew-days, locked cost and the share drawn in the calendar; a refusal receipt naming Prairie's share, changing nothing and listing alternatives with remaining units.
+- Accessibility: heatmap table alternative with keyboard focus per week, refusals as readable text with one primary action, size bands and shares in words as well as numbers, units and tabular figures, reduced motion without heatmap transitions, a 360 px one-week-per-row table with 44 px cells, axe-clean with the refusal panel open, and cells announced as "Week 30: 3 of 4 crew-days booked - Prairie 2, you 1".
 
 ## Current UX support
 
-Legend: yes = a dedicated, legible path in that mode; partial = the desk or raw data is reachable but not attributed or taught; no = nothing player-facing.
-
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Prairie's scale visible | partial | partial | no | The competitor record carries 1,120 ac (`competitors.json:31-43`), shown only inside a selected record's field list (`neighbours-desk.tsx:199-230`); the NAV table shows no acreage |
-| Capacity attribution by owner | partial | partial | no | Each elevator slot shows one `Holder` (`neighbours-desk.tsx:529-531`), but `bookedUnits` is the pooled NPC total while `ownerId` is assigned round-robin (`competitor-arena.ts:124-150`) |
-| Player's remaining share beside NPC bookings | no | no | no | `farmBookedUnits` exists in state and the engine observation (`observe-views.ts:1509-1519`) but is dropped from `ElevatorSlotView` (`protocol.ts:733-742`, `observation.ts:249-256`) |
-| Stacked bar or heatmap with a table equivalent | no | no | no | No bar or heatmap component; `capacityDrawers` keeps flat scalars only (`competitor-plan.ts:118-176`) |
-| Tight-week tip naming a rival | no | no | no | The tip requires `row.available <= 2` (`neighbours-desk.tsx:273-279`), and slot records never carry `available`, so the panel always says `No tight weeks` (`:598-601`) |
-| Refusal names shares and offers alternatives | partial | partial | no | `SLOT_FULL` returns `npcBookedBu`, `farmBookedBu` and `nextAvailableDay` (`logistics.ts:1377-1402`); contractor refusal returns `nextAvailableWeek` (`hire-contractor.ts:550-570`); both are buried in detail rows |
-| Reputation multiplier shown and explained | partial | partial | no | Band and score appear in the wizard (`contractor-booking-wizard.tsx:124-131`); the 0.8-1.2× factor is engine-only (`contractor-capacity.ts:499-517`) and never shown beside a base pool |
-| Owned-equipment alternative | partial | partial | no | The Equipment desk lists machines, but no refusal links to it |
-| Lesson card after a refusal | no | no | no | No lesson-card component exists |
-| Relative NAV kept outside the official board | yes | yes | no | Unofficial caption and note (`neighbours-desk.tsx:398-410`, `competitor-plan.ts:71-116`) |
-| Absent arena shown honestly | yes | yes | no | `No neighbours in this run.` (`neighbours-desk.tsx:402-404`) and `No elevator, contractor or broker capacity records.` (`:481-483`) |
-| Determinism visible | no | no | no | No seed or replay note on any screen, though the arena is seeded (`competitor-arena.ts:1-7`) |
-| AI competitor rows and booking outcome | no | no | partial | The cockpit streams logs (`AIScreen.tsx:170-208`); no structured rows or capacity outcome |
+| Eight-week quote table with rate, booked, pool, left, capacity | yes | yes | no | `contractor-desk.tsx:397-512`; rows from `crew-plan.ts:98-153` |
+| Peak week marked | yes | yes | no | `peak` badge beside the week (`contractor-desk.tsx:442`, `:462-466`) |
+| Next week with capacity | yes | yes | no | `contractor-desk.tsx:502-509` |
+| Capacity calendar | yes | yes | no | `contractor-desk.tsx:555-592`; `crew-plan.ts:173-214` |
+| Guided booking wizard | yes | no | no | `contractor-desk.tsx:284-297`; `contractor-booking-wizard.tsx:96-250` |
+| Booking estimate with total and 25% penalty | yes | partial | no | `contractor-plan.ts:48-70`; wizard preview notes `contractor-booking-wizard.tsx:121-135` |
+| Standing multiplier explained, not crew-days | yes | yes | no | `contractor-desk.tsx:537-541`; wizard line `:136-143` |
+| Prairie's contractor share drawn | no | no | no | `npcContractorCapacityPct` projected (`observation.ts:1415-1417`, `protocol.ts:1565`) and never rendered in `_astro` |
+| Owner breakdown per week | no | no | no | weeks carry only pct/crew-days (`protocol.ts:1497-1510`); owner rows exist only for elevator slots and only in the Neighbours desk (`neighbours-desk.tsx:575-619`) |
+| Fully booked week disabled with a reason | no | no | no | `contractorWeekChoices` filters only past weeks (`contractor-plan.ts:38`); the wizard lists 0% weeks and lets them be picked (`contractor-booking-wizard.tsx:219-246`) |
+| Offer floor and bounded offer | no | partial | no | the wizard has no offer input; the full `hire_contractor` form opens with a prefill (`contractor-booking-wizard.tsx:82-93`; `action-fields.ts:667-670`) |
+| Field picker with crop and maturity | partial | partial | no | field step `contractor-booking-wizard.tsx:148-175` shows crop and acres, not stand stage |
+| Refusal names Prairie and offers alternatives | partial | partial | no | disabled action reasons via `title` (`contractor-desk.tsx:321-325`); next-week text `:502-509`; no refusal panel |
+| Rival card with size band and enterprises | no | partial | no | Neighbours table shows kind, standing, band (`not reported`), NAV (`neighbours-desk.tsx:406-485`); acres and crops absent |
+| Relative NAV labelled unofficial | yes | yes | no | `neighbours-desk.tsx:406-409`; `competitor-plan.ts:76-77` |
+| Lesson card after a refusal | no | no | no | no lesson or tutorial entry for contractors (`tutorial.ts:97-173`) |
+| Empty arena shown honestly | yes | yes | no | `neighbours-desk.tsx:410-412` |
+| Determinism visible | partial | partial | no | seeded note `neighbours-desk.tsx:620-623`; arena seeding `competitor-arena.ts:54-100` |
+
+Legend: yes = a dedicated working surface; partial = a generic or read-only surface covers part of it; no = nothing in the dashboard presents it.
 
 ## Gaps
 
-- The holder column misleads: every slot's `bookedUnits` is the pooled total of all four NPCs (capped at capacity) while `ownerId` rotates by day (`competitor-arena.ts:124-150`); the per-owner summary that would correct it (`competitor-arena.ts:240-260`) is not in the elevator slice.
-- The elevator is effectively always full in an arena run: the four NPC shares sum to 120% of daily capacity, so `bookedUnits` hits the 5,000-unit cap on every slot (`competitor-arena.ts:106-160`), yet the UI shows a neutral `5000/5000` line with no explanation (`market-depth.tsx:337-360`).
-- The player's own reservation is invisible: `farmBookedUnits` is deliberately mirrored onto the slot (`logistics.ts:300-327`) but no panel renders it.
-- `npcContractorCapacityPct` is published in `ContractorDeskView` (`protocol.ts:912-924`, `observation.ts:604-607`) and never read by the desk.
-- The contractor quote board shows `remainingCapacityPct` and crew-days but not the pool/booked split (`crew-plan.ts:79-115`), so Prairie's share cannot be separated from the player's own booking.
-- The tight-week tip is dead code in practice because slot records have no `available` field (`neighbours-desk.tsx:273-279`).
-- A capacity refusal is a dead end in the UI: `OutcomeBanner` surfaces only `enablingTool`/`nextEnablingTool` (`outcome-banner.tsx:193-237`), and the contractor refusal sets neither, while `nextAvailableWeek` stays in a raw details list (`journal-panel.tsx:200-224`).
-- The capacity calendar marks only the player's bookings (`crew-plan.ts:135-176`); Prairie's draws never appear, and there is no "you have booked" marker.
-- Prairie has a name collision: `Prairie Grain Partners` (competitor) and `Prairie Growers Co-op` (neighbour/co-op, `neighbours.json:73-83`) both appear in the Neighbours desk with no disambiguation.
-- No fairness explanation and no determinism note, though both are design-critical in a benchmark.
+- Prairie's demand is invisible: `npcContractorCapacityPct` is projected but no component reads it (`observation.ts:1415-1417`, `protocol.ts:1565`), so the player cannot see that a large neighbour holds half the pool.
+- Weeks are not gated by capacity in the wizard: `contractorWeekChoices` keeps every future week (`contractor-plan.ts:16-40`), so a student can pick a 0% week, fill the form, and only be refused at submit.
+- No owner attribution in the contractor calendar: `contractorCapacityDays` marks booked/open from the player's own bookings plus the max remaining percentage (`crew-plan.ts:184-213`), never who else holds the pool.
+- The elevator owner table exists only in the Neighbours desk and its heading is wrong: "NPC contractor shares (declared)" over `sales.elevator.bookedUnitsByOwner` (`neighbours-desk.tsx:581`, `:285-290`).
+- The share is declared, not booked: `bookedUnitsByOwner` derives from each competitor's `contractorCapacityPct` and normalises to 100% (`competitor-arena.ts:219-235`); `ownerCapacityAttribution` says so in small text (`competitor-plan.ts:249-269`).
+- The multiplier is explained but not shown beside the base pool: the standing panel has `×N pool allocation` (`contractor-desk.tsx:530-535`) and the wizard only a band and score (`contractor-booking-wizard.tsx:136-143`); no base pool number sits beside it.
+- The booking receipt is only an estimate ticket (`contractor-booking-wizard.tsx:113-120`); the wizard closes into a generic action dialog without drawing the player's share in the calendar.
+- No guided tip at peak weeks and no lesson card; `suggestions.ts` has no contractor entry.
+- A refusal is a disabled button with a `title`, which is invisible on touch and unreachable for a screen reader that does not announce titles.
 
 ## Proposed UX
 
-- **Capacity heatmap** on the Contractor and Settlement/Sales desks: weeks as rows, a stacked segment per owner (You, Hansen, Orchard, Prairie, Willow, open) with crew-days and share as text, and a "next week with room" shortcut. Hover and focus reveal the same breakdown as a table row.
-- **Refusal panel**: "No crew-days left in week 30. Prairie holds 2,750 of 5,000 booked crew-days; you hold 300; 0 open." with three buttons: "Book week 31", "Try another outlet", "Use my equipment". The same pattern for `SLOT_FULL` with the elevator day.
-- **Reputation card**: base pool, the multiplier (`0.8-1.2×`), the effective crew-days, and one sentence: "Standing expands your share of the pool; it never creates crew-days." Show the score and the band together.
-- **Prairie rival card** in the Neighbours table: name, "Large grain operation", a labelled size band, enterprises, contractor share indicator and relative NAV, informative rather than taunting.
-- **Lesson card** after the first peak-week refusal: a short "Book early or use owned equipment" explainer with a "Show me" link to the capacity view; dismissible and reopenable from the desk.
-- **Fairness popover**: "Neighbours are seeded actors. The same seed reproduces the same arena, and their band is a range, not their private ledger."
-- **Determinism line** in the same popover: the run seed when visible, plus "Replaying this seed reproduces Prairie's bookings."
-- Primary flow: open the capacity view → read the owner breakdown → try a booking → meet a refusal that names shares → choose the next week, another outlet or owned equipment → see the confirmed block in the calendar.
+- **Contractor capacity heatmap** replacing the day strip's top-level role: one row per week with a stacked bar `You · NPC pool · Unbooked` and the numbers beside it (`Week 30 · 2 of 5 crew-days left · NPC pool 3`). If per-owner attribution stays unavailable, the NPC segment reads `NPC pool (attribution not reported)` and is never painted as Prairie alone.
+- **Rival card** in the Neighbours desk: `Prairie Grain Partners`, "Large grain operation", size chip `Large · 1,000+ ac` from the published 1,120 acres, enterprise words `Corn · Soybean`, a share indicator `Large regional demand`, and the relative NAV row. Informative, not a taunt.
+- **Booking wizard week step** with each week as a row: rate ¢/acre, `N crew-days left`, capacity bar, and a disabled state `Fully booked - 0 crew-days left` plus `Next week with capacity: week 31`. The primary button in a refusal is always the next available week.
+- **Refusal panel** after a capacity refusal: `No crew-days left in week 30. Prairie and other neighbours hold the remaining bookings.` with three buttons - next week, elevator alternative, owned equipment - and a line `No cash changed and no work order was created.`
+- **Standing block** with `Base pool 5 crew-days · your standing ×1.1 · effective access 5.5` and the sentence `This expands access, it adds no crew-days`. When the multiplier is 1.0, say `no change`.
+- **Lesson card** after the first refusal: "Peak weeks fill first - book earlier or use your own machine", dismissible and re-openable from the desk.
+- **Primary flow:** notice a tight week -> open the capacity view -> read the owner breakdown -> try to book -> read the refusal and its alternatives -> pick next week or owned equipment -> confirm and see the share in the calendar.
 
 ## Data and server needs
 
-- `TurnContext.desks.sales.elevator.slots[]`: add `ownerBreakdown[]` (`ownerId`, `bookedUnits`, `sharePct`) from `competitorArenaSummary` (`competitor-arena.ts:200-268`), plus `farmBookedUnits` and `availableUnits`.
-- `TurnContext.desks.contractor`: per service-week `poolCrewDays`, `bookedCrewDays`, `farmBookedCrewDays`, `availableCrewDays`, `npcSharePct`, plus `npcContractorCapacityPct` and `farmContractorSharePct` from `shareArenaCapacity` (`runner/competitors.ts:226-253`).
-- A typed booking-refusal result carrying `nextAvailableWeek`, `npcBookedBu`, `farmBookedBu` and `capacityBu`, so the UI can render the alternative instead of a code.
-- `TurnContext.competitors[]`: `name`, `description`, `acresBand`, `cropIds`, `standing`, `navCents` and `contractorCapacityPct`; the state has the values but the record cap hides arrays (`records.ts:143-169`).
-- Redaction: publish shares and bands only, never Prairie's private cash, ledger or exact NAV beyond the public row.
+- Render `npcContractorCapacityPct` beside the farm's allocation and the base pool (`protocol.ts:1565`).
+- Publish per-owner booked crew-days per week, or an explicit `attribution: 'not_reported'` with the aggregate pool. Today only elevator slots carry `bookedUnitsByOwner` (`protocol.ts:1181-1186`).
+- Publish the base pool and the effective pool separately so the multiplier can sit beside its base (`contractor-week` quote already has `poolCrewDays`, `protocol.ts:1497-1510`).
+- Expose a competitor size band and an enterprise list (or derive a labelled range from `acres`, `competitor-arena.ts:84-100`).
+- Carry the booking receipt and the player's calendar share back into the wizard's final stage instead of closing it.
 
 ## Accessibility
 
-- The heatmap has a table equivalent; every segment carries owner, crew-days and share as text, and colour is never the only encoding.
-- Size bands and shares are written in words as well as numbers ("large", "55% of NPC bookings").
-- Prices and crew-days use units and tabular figures, right-aligned.
-- Each week cell is keyboard focusable with a visible focus ring, and the refusal buttons are in a logical tab order.
-- `prefers-reduced-motion` removes heatmap and calendar transitions while keeping all labels (`juice.ts:8-22`).
+- The heatmap has a table alternative (week, owner breakdown, remaining) and every week row is keyboard focusable; the stacked bar is `aria-hidden` with the text table as the source.
+- A cell is announced as `Week 30: 3 of 4 crew-days booked - Prairie 2, you 1`, matching visible text - never as a colour.
+- Refusals are plain sentences with one primary button; the disabled week's reason is visible text, not a `title` only.
+- Shares and bands appear in words as well as numbers; rates use ¢/acre with tabular figures.
+- At 360 px the heatmap becomes one week per row with 44 px cells and no horizontal overflow; the refusal panel stacks its three alternatives.
+- Reduced motion removes bar transitions; axe must be clean with the refusal panel open.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student has tried to book a contractor crew or an elevator slot and met a capacity limit, and knows a week is seven days.
-- **Likely misconception:** "Prairie has locked me out for the season". The pressure is bounded by design, and every refusal must show an enabling alternative.
-- **First success:** book a slot in a week where Prairie's share is visible but capacity remains, or switch to owned equipment after a refusal.
-- **Teaching order:** read the capacity view → see the attribution → meet a refusal with alternatives → learn to book earlier.
+- **Prerequisites:** the student has tried to book crew capacity or an elevator slot and met a limit, or has seen a fully booked week in the quote table.
+- **Likely misconception:** "Prairie has locked me out for the season." The refusal panel and the bounded-pressure design must show a path in the same breath.
+- **First success:** book a week where capacity remains, or switch to owned equipment after a refusal.
+- **Teaching order:** read capacity -> see who holds it -> meet a refusal with alternatives -> learn to book earlier.
 - **Safe practice:** the heatmap and the alternatives list are read-only, so a student can study peak weeks before making an offer.
 
 ## Usability risks
 
-- **Reading "busy" without knowing who holds the slots** - prevention: the heatmap cell shows the owner breakdown on focus; recovery: the refusal panel names Prairie and the others and offers next week, another outlet or owned equipment.
-- **Offering more money to get crew-days** - prevention: the dialog states that a higher offer buys access, not capacity, mirroring the engine's refusal to allocate by offer (`contractor-capacity.ts:346-353`); recovery: the offer field shows the quote and never adds remaining crew-days.
-- **Over-reading the reputation multiplier** - prevention: the card shows the base pool beside the multiplier and says it creates no crew-days; recovery: the booking view shows both numbers.
-- **Trust risk: reading the holder column as the real owner** - prevention: the table caption says booked units are pooled and the breakdown lists every owner; recovery: the total line reconciles to the slot capacity.
-- **Expecting Prairie rows when the arena is absent** - prevention: "No neighbours in this run" with capacity still explained; recovery: no fake attribution appears.
+- **Reading "busy" without knowing who holds the slots** - prevention: the owner breakdown on the week row; recovery: the refusal names Prairie and others and offers next week, another outlet or owned equipment.
+- **Offering more money to get crew-days** - prevention: the dialog states a higher offer buys access, not capacity; recovery: the offer field shows the quote and never adds crew-days.
+- **Over-reading the reputation multiplier** - prevention: `expands access, adds no crew-days` beside the base pool; recovery: the calendar keeps showing the same physical units.
+- **Expecting Prairie rows when the arena is inactive** - prevention: "No neighbours in this run" with capacity still explained; recovery: no fake attribution appears.
+- **A refusal looks like a dead end because alternatives sit below the fold** - prevention: the primary button *is* the next available week; recovery: "Show options" keeps the service and lists every week with room.
+- **Picking a disabled week anyway** - prevention: the row is disabled with text; recovery: focus moves to the next enabled week and the reason stays announced.
 
 ## Emotional experience and pacing
 
 - **Before:** mild anxiety at a tight week during peak season.
-- **During:** competitive resolve while comparing the next week, another outlet and owned equipment.
+- **During:** competitive resolve - comparing next week, another outlet and owned equipment.
 - **After:** satisfaction when a smart counter (earlier booking, own machine) wins the slot.
-- **Peak and ending:** the refusal that turns into a plan is the peak; the confirmed booking or owned-equipment work order is the ending. Remove the dead-end feeling.
+- **Peak and ending:** the refusal that turns into a plan is the peak; the confirmed booking or owned-equipment work order is the ending. Remove the dead-end feeling and any sense that Prairie is unbeatable.
 
 ## Juice and feedback moments
 
-- **Heatmap week cell** (level 1): the cell reveals booked share and remaining crew-days as text on focus; reduced motion: no transition; sound: none.
-- **Refusal with options** (level 1): the panel names Prairie's share and reveals the three alternatives; reduced motion: same; sound: none.
-- **Booking confirmed** (Guided Farm 2 / Manual 1 / AI cockpit 0): the player's block appears in the calendar and the locked cost settles to its exact value; reduced motion: static block; sound: calendar stamp, opt-in.
-- **Lesson card after refusal** (level 1): a short "book earlier next time" explainer that can be reopened; reduced motion: same; sound: none.
+- **Heatmap week row** (level 1): on focus the row expands to show owner breakdown and remaining crew-days as text; reduced motion: no expansion animation; sound: none.
+- **Refusal with options** (level 1): the panel names the held share and reveals three alternatives in sequence; reduced motion: all three appear at once; sound: none.
+- **Booking confirmed** (level 2, Guided Farm; level 1 Manual): the player's block appears in the calendar and the locked cost settles; reduced motion: static block; sound: calendar stamp, opt-in.
+- **Lesson card** (level 1): a short explainer after the first refusal; reduced motion: same; sound: none.
 
 ## Open questions
 
 - Is the peak-week refusal the best first lesson, or should the game teach pre-booking before any refusal?
-- Does naming a single rival (Prairie) create motivation or resentment in students?
+- Does naming a single rival create motivation or resentment in students?
 - How large can the reputation multiplier grow before the capacity story stops being believable?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] A student can see Prairie's scale and its share of contention.
-- [ ] Every capacity refusal offers at least one concrete alternative.
-- [ ] The pressure is bounded: there is always a workable path in the season.
-- [ ] Reputation's effect on capacity is shown and explained, without implying it creates crew-days.
-- [ ] Relative NAV stays outside the official board.
-- [ ] The same seed reproduces the same arena, and the arena's absence is shown honestly.
+- [ ] A student can see Prairie's scale and its share of contention, or the UI says the share is not attributed.
+- [ ] Every capacity refusal offers at least one concrete alternative in the same panel.
+- [ ] A fully booked week is disabled with a visible reason and its owner breakdown, never a bare "busy".
+- [ ] The reputation multiplier is displayed beside the base pool and described as expanding access, not creating crew-days.
+- [ ] Relative NAV stays outside the official board and result card.
+- [ ] The booking wizard cannot select a zero-capacity week without an explicit explanation.
+- [ ] The same seed reproduces the arena, and an absent arena is shown honestly.
+- [ ] Field, week and offer are pickered or bounded with units; no service or neighbour id is typed.
+- [ ] A booking ends in a receipt with the share drawn in the calendar; a refusal ends with named alternatives and no cash change.
+- [ ] At 360 px the heatmap table does not overflow and each week cell is a 44 px target; axe is clean with the refusal panel open.
+- [ ] A test names the bounded-pressure rule: a refusal always offers at least one concrete alternative.
 
 ## Core dependencies (out of scope)
 
-- Prairie's seeded behaviour, its contractor share and the shared-capacity math are core/runner-owned (`competitor-arena.ts`, `contractor-capacity.ts`); the UI presents them.
-- The exact acreage and opening economics come from the competitor catalog; the UI should show bands rather than private state.
-- Whether NPC demand should be attributed per named neighbour in the quote curve, rather than as one seeded regional share, is a core market-model decision.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
-  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
-- **Still open** (this report's own Gaps):
-  - The holder column misleads: every slot's `bookedUnits` is the pooled total of all four NPCs (capped at capacity) while `ownerId` rotates by day (`competitor-arena.ts:124-150`); the per-owner summary that would correct it (`competitor-arena.ts:240-260`) is not in the elevator slice. - still open
-  - The elevator is effectively always full in an arena run: the four NPC shares sum to 120% of daily capacity, so `bookedUnits` hits the 5,000-unit cap on every slot (`competitor-arena.ts:106-160`), yet the UI shows a neutral `5000/5000` line with no explanation (`market-depth.tsx:337-360`). - still open
-  - The player's own reservation is invisible: `farmBookedUnits` is deliberately mirrored onto the slot (`logistics.ts:300-327`) but no panel renders it. - still open
-  - `npcContractorCapacityPct` is published in `ContractorDeskView` (`protocol.ts:912-924`, `observation.ts:604-607`) and never read by the desk. - still open
-  - The contractor quote board shows `remainingCapacityPct` and crew-days but not the pool/booked split (`crew-plan.ts:79-115`), so Prairie's share cannot be separated from the player's own booking. - still open
-  - The tight-week tip is dead code in practice because slot records have no `available` field (`neighbours-desk.tsx:273-279`). - still open
-  - A capacity refusal is a dead end in the UI: `OutcomeBanner` surfaces only `enablingTool`/`nextEnablingTool` (`outcome-banner.tsx:193-237`), and the contractor refusal sets neither, while `nextAvailableWeek` stays in a raw details list (`journal-panel.tsx:200-224`). - still open
-  - The capacity calendar marks only the player's bookings (`crew-plan.ts:135-176`); Prairie's draws never appear, and there is no "you have booked" marker. - still open
-  - Prairie has a name collision: `Prairie Grain Partners` (competitor) and `Prairie Growers Co-op` (neighbour/co-op, `neighbours.json:73-83`) both appear in the Neighbours desk with no disambiguation. - still open
-  - No fairness explanation and no determinism note, though both are design-critical in a benchmark. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- Prairie's seeded behaviour, its contractor share and the shared-capacity math are core/runner-owned (`competitor-arena.ts`); the UI can only present what the arena publishes.
+- Per-owner booked crew-days require a core attribution projection before the heatmap can name a neighbour rather than the pool.
+- The official-versus-neighbour board separation is a scoring-server concern.

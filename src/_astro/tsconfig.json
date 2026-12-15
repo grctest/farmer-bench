@@ -1,11 +1,12 @@
 {
   "extends": "astro/tsconfigs/strict",
   "include": [".astro/types.d.ts", "**/*"],
-  "exclude": ["dist"],
+  "exclude": ["dist", "playwright-report", "playwright-report-dialogs", "test-results", "test-results-dialogs"],
   "compilerOptions": {
     "paths": {
       "@/*": ["./src/*"],
-      "@server/*": ["../_elysia/app/src/*"]
+      "@server/*": ["../_elysia/app/src/*"],
+      "@bench/*": ["../farmbench/*"]
     },
     "types": ["bun-types", "astro/client"]
   }

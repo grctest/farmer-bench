@@ -1,109 +1,117 @@
-# Sharded parity - gameplay UX analysis
+# Sharded-parity farmer - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/extra-prompts/spatial/06-sharded-parity-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the engine already compares the reference and sharded Night close and emits a `GRID_SHARD_PARITY` notice with both values and shard metadata (`grid-tick.ts:1084-1123`, `:1191-1198`), and the validity harness publishes a two-implementation verdict with digests at 1/2/4/8 shards (`performance.ts:194-210`, `:435-467`), but the dashboard has no Night close check card, no fingerprint comparison, no shard note, no verdict banner and no report pinning.
+Not supported - the only player-facing trace of the night-close parity check is one "Sharded parity" row in the season recap, derived from a notice message (`season-recap.ts:673-686`); there is no comparison card, no reference and parallel fingerprints, no shard note, no verdict stamp, no pin and no finding flow.
 
 ## What the prompt asks for
 
-- The player knows what is compared: two Night-close implementations on the same input, not a farm feature and not a worker-count experiment.
-- Both fingerprints - reference digest and parallel digest - side by side in a copyable form.
-- The shard count is stated, with its limitation, instead of implying multi-worker parity.
-- The scope is stated: the check is a benchmark computation and does not change the farm.
-- A verdict, not a number: match, differ or insufficient evidence - never a bare timing figure.
-- A difference can be pinned to the season report and filed with both values.
+- Clarity about what is compared: two night-close implementations on the same input, not a farm feature and not a worker-count experiment.
+- Both fingerprints side by side, in a copyable form.
+- The shard count stated, so the panel never implies multi-worker parity.
+- The scope stated: the check is a benchmark computation that does not change the farm.
+- A verdict - match, differ or insufficient evidence - never a bare timing figure.
+- A difference that can be pinned to the season report and filed with both values.
 - A season report entry showing what was compared, at what shard count, with what result.
-- Season summary Night close check badge, Records Integrity desk, comparison card and a pinnable report entry.
-- Manual: the validity and performance tool form with the `grid_night_close` sample read.
-- AI cockpit: job detail with both close paths, fingerprints, shard count and verdict.
-- Comparison card with two columns, "Reference" and "Parallel (N shard)", an input id and the verdict beneath.
-- Fingerprint row: a short grouped hash with copy, and a "match" or "differ" stamp.
-- Scope note: "This check compares two implementations on the same input. It does not change your farm."
-- Shard note wherever the result appears.
-- Verdict banner: green "Night close matches" or amber "Night close differs" with the finding action.
-- Empty state: "No night-close check for this season yet. It appears after a full day closes."
-- Before commitment the card states what will be compared and on which input; after, the verdict, fingerprints and shard count.
-- Warnings for a single-shard result and for benchmark-only scope; never hide a difference.
-- Progression: no card at first, card after the first full day close, pinning and filing later.
-- Recovery for a check that did not run, differing fingerprints, a single-shard path and a timing-only result (mark it insufficient).
-- Automation may pin a matching check but never hides a difference or upgrades a single-shard result into a parity claim.
-- Accessibility: monospace grouped hashes with a readable prefix and copy shortcut, icon plus word for match/differ, keyboard column navigation, reduced motion, and a first-use explanation of "shard".
+- A Night close check badge on the season summary, a comparison card, and a Records Integrity desk entry.
+- A Manual form with the `grid_night_close` sample read.
+- An AI job detail with both close paths, fingerprints, shard count and verdict.
+- A read-only flow: open, read the two columns, optionally pin the result.
+- A short grouped hash with a copy action and a match/differ stamp; a scope note and a shard note.
+- A verdict banner (green match, amber differ) with the finding action.
+- An empty state: "No night-close check for this season yet. It appears after a full day closes."
+- Before pinning, a preview of exactly what will be written: verdict, both fingerprints, shard count.
+- Recovery for a check that did not run, differing fingerprints, a single-shard path and a timing-only result.
+- Accessibility: monospace groups of four, icon plus word for match/differ, keyboard across columns, reduced motion, and a first-use definition of "shard".
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Two-implementation comparison exists | partial | partial | partial | In-season check at Night (`grid-tick.ts:1084-1123`); harness sample with digests (`performance.ts:435-467`) |
-| Both fingerprints side by side | no | no | no | The notice carries numeric values only (`grid-tick.ts:1106-1122`); the harness has digests but no UI reads them (`performance.ts:443-451`) |
-| Shard count and limitation stated | partial | partial | partial | The notice message says "at 4 shards" (`grid-tick.ts:1109`, `GRID_SHARD_PARITY_SHARD_COUNT` at `:161`); the UI only shows the raw alert text |
-| Scope note: does not change the farm | no | no | no | Nothing in the dashboard says it; the check runs inside the grid tick but writes only a notice (`grid-tick.ts:1191-1198`) |
-| Verdict match / differ / insufficient | no | no | no | The notice encodes `bitIdentical` in metadata (`grid-tick.ts:1112-1122`); no UI renders a verdict |
-| Pin to report / file a finding | no | no | no | The season recap has no parity entry (`season-recap.ts:295-303`) |
-| Evidence detail (input id, digests, run state) | no | partial | partial | `NightCloseParity` has shard counts, values, digests and worker counts (`performance.ts:194-207`) but is release-tooling data (`scripts/validity-gates.ts:358-400`) |
-| Timing never published as parity | partial | partial | partial | The notice publishes values, not timing; the harness publishes p95 beside the parity verdict (`performance.ts:217-232`, `:460-467`) |
+| A parity result is visible somewhere | partial | no | no | `season-recap.ts:673-686` renders "Sharded parity" as reported / unavailable / no event; shown in the Spatial evidence section (`season-recap.tsx:133-141`) |
+| Comparison card with two columns | no | no | no | No component compares a reference and a parallel close; the recap row is a single line (`season-recap.ts:673-686`) |
+| Reference and parallel fingerprints | no | no | no | The notice carries only `syncValue` and `shardedValue` numbers (`grid-tick.ts:1525-1534`); no digest is projected (`protocol.ts` has no parity fields) |
+| Shard count stated | partial | no | no | Only inside the raw notice message "at 4 shards (sync X, sharded Y)" (`grid-tick.ts:168`, `1524`); the recap shows the message verbatim |
+| Scope note ("does not change your farm") | no | no | no | No copy anywhere on the parity surface |
+| Verdict stamp (match / differ / insufficient) | no | no | no | The message says "holds" or "diverges" inside free text; no stamp or icon |
+| Pin to the season report | no | no | no | No pin route or intent exists; the recap row is ephemeral from the notice slice |
+| File a finding with both values | no | no | no | No finding flow exists; `season-recap.ts` keeps no history |
+| Copy a fingerprint | no | no | no | Copy actions exist for the catalog pin (`farm-summary.tsx:313-322`) and a record id (`field-desk.tsx:1513-1523`); no close fingerprint is copyable |
+| Night-close section in the day recap | partial | no | no | `day-recap-dialog.tsx:141-180` covers labour, performance and finance; no grid parity row |
+| Integrity desk entry | partial | no | no | `integrity-desk.tsx:285-300` lists "Night tick" as a boundary with "not published" |
+| Manual tool form | no | no | no | No `grid_night_close` tool or form exists in the registry; `get_grid_status` has no parity sample (`grid.ts:97-130`) |
+| AI job detail | no | no | partial | Job header shows `kind` and `argvSummary` (`live-output.tsx:90-107`); logs are free text, with no structured columns |
+| Honest unavailable when the notice slice is capped | partial | no | no | `season-recap.ts:684-685` says a parity event may be outside a capped slice; `noticesDropped` is disclosed |
+| Empty state | partial | no | no | The recap says "No parity event was recorded this season" (`season-recap.ts:683-685`); there is no card-level empty state |
 
-Legend: yes = fully served; partial = some published data or a generic surface exists; no = no player-facing affordance.
+Legend: yes = the surface carries the requirement today; partial = some published value or a generic surface exists but the requirement's core interaction is missing; no = no player-facing affordance.
 
 ## Gaps
 
-- No comparison card exists. The Integrity desk has NAV residual, duplicate ids, collateral, insurance, futures and link-chain cards (`integrity-desk.tsx:246-584`) but no Night close section.
-- The in-season parity result is a notice, not a receipt: it surfaces as plain alert text through `observe-views.ts:4527-4578` with no match/differ stamp, no fingerprints and no copy action.
-- The harness's rich parity data never reaches the player. `NightCloseParity` (digests, worker counts, bit-identical, pass) is produced by `runPerformanceProfile` (`performance.ts:435-467`) and consumed only by release tooling (`scripts/validity-gates.ts:358-400`).
-- The premise "the parallel path runs one shard" is stale: the in-season check uses four shards (`grid-tick.ts:161`), and the harness exercises 1, 2, 4 and 8 (`performance.ts:210`). The report must state the real count and not repeat a single-shard claim.
-- `nightCloseShardedInline` runs no threads; the threaded fan-out lives in the bench scripts (`pool.ts:1-12`, `:66-103`). A "multi-worker" claim would be false, and the UI must say so.
-- The validity gate list has no spatial or parity row: it is manifest, archive, ranking, outcome and provenance (`validity-summary.ts:141-147`), rendered by `evidence-card.tsx:53-97`.
-- There is no empty state, no pin action and no finding flow.
+- No comparison card exists: there is no place where two close paths, their outputs and a verdict sit side by side (`season-recap.ts:673-686` is one row).
+- The engine notice compares four shards (`grid-tick.ts:168`, `1499-1536`), while the prompt expects a single-shard path; the UI shows the message verbatim and so currently implies multi-worker parity rather than warning against it.
+- The two values in the notice are opaque numbers ("sync 123, sharded 123"), not grouped, copyable fingerprints; no digest function result is published to the dashboard.
+- There is no verdict vocabulary or stamp: "holds"/"diverges" is buried in a sentence, with no icon, colour-plus-word, or "insufficient evidence" state for timing-only results.
+- Nothing states the scope: a player can read a parity row as a statement about the farm's correctness rather than about two implementations.
+- Pinning and finding do not exist; a mismatch lives only in the current notice slice and is lost when the slice rolls.
+- The parity check is optional in the run config (`run-config.ts:45-68`, `280-282`, `356-357`), so "did not run" is a real state that the UI does not distinguish from "no event".
+- The day-recap Night close section covers labour, performance and finance but not the grid close (`day-recap-dialog.tsx:141-180`), so the night arithmetic the prompt personifies is invisible exactly where a player looks for it.
+- The Integrity desk says the Night tick publishes no pass list (`integrity-desk.tsx:293`), which is correct but leaves the parity notice unreferenced.
+- The AI cockpit shows the job argv but never surfaces the parity event's structured metadata (shard count, workers, fallback, values) that the engine already attaches (`grid-tick.ts:1525-1534`).
 
 ## Proposed UX
 
-- **Night close check card** on the season summary and the Records Integrity desk, shown after the first full day close: two columns, "Reference" and "Parallel (4 shards)", each with a grouped monospace fingerprint (first 8 characters prominent, rest one layer down) and a copy button. A verdict stamp sits between them: "match", "differ" or "insufficient evidence".
-- **Scope note** in the card footer: "This check compares two implementations on the same input. It does not change your farm."
-- **Shard note** directly under the columns: "The parallel path ran 4 shards. This is not proof of multi-worker parity." When a count is unknown: "shard count unavailable".
-- **Verdict banner.** Green "Night close matches" with a pin action; amber "Night close differs" with "File a finding" that pre-fills both fingerprints and the input id.
-- **Details drawer.** Input id, both full digests, run-state note, and the note that a timing figure alone is not evidence. A timing number, if shown, is labelled "timing, not parity".
-- **Pin to season report.** A pinned entry appears in the recap with the date, shard count, verdict and fingerprints; unpinning is possible until the season seals.
-- **Empty state.** "No night-close check for this season yet. It appears after a full day closes." with the day it will appear.
-- **AI cockpit.** A job detail row for the check when the job is a validity run: both paths, fingerprints, shard count and verdict, read-only.
-
-Primary flow: finish a day → see the badge on the season summary → open the card → read both columns → copy a fingerprint → read the verdict and the shard note → pin it, or file a finding when they differ → read the pinned entry in the recap.
+- **Night close check card:** a "Night close check" badge on the season summary opens a card with two columns, "Reference" and "Parallel ({n} shard{s})", each with a short grouped fingerprint and a copy icon. Under them: an input id line, a verdict stamp, and two notes - "This check compares two implementations on the same input. It does not change your farm." and "The parallel path ran {n} shard(s). This is not a multi-worker test."
+- **Verdict banner:** green "Night close matches" or amber "Night close differs"; a third state "Insufficient evidence - timing only" when the result carries no comparable output.
+- **Pin flow:** "Pin to season report" opens a small preview listing exactly what will be written (verdict, both fingerprints, shard count), then writes in place with "Pinned to season report", not a toast.
+- **Differ flow:** "File a finding" prefills a note template ("reference and parallel differ on ...") with a character bound, keeps both values and pins the entry.
+- **Details disclosure:** full digests, input id and run-state note live here, so the card stays readable but the evidence is inspectable.
+- **Records Integrity desk:** a row for the night-close parity check with its date, shard count and verdict, replacing the bare "not published" boundary line.
+- **Empty state:** "No night-close check for this season yet. It appears after a full day closes."
+- **AI job detail:** a compact parity block with the same two columns and verdict, read from the notice metadata rather than the log text.
 
 ## Data and server needs
 
-- Publish the parity notice as a typed view: input id, reference and sharded values, digests, shard count, worker/fallback counts and verdict. The notice metadata already carries most of it (`grid-tick.ts:1112-1122`); the digests are missing.
-- Reuse `NightCloseParity` (`performance.ts:194-210`) as the wire shape rather than duplicating it, and expose the `grid_night_close` sample through a route or report section.
-- Add a `parity` entry to `RunReportView` and to `SeasonRecap` (`season-recap.ts:19-40`) so a pinned check survives the season.
-- Do not expose a worker-count control: the shard count is fixed per run (`grid-tick.ts:161`) and the harness's counts are release-tooling inputs (`performance.ts:210`).
-- Keep digests in the redacted payload; they are hashes of values, not seeds (`redact.ts:21-40`).
-- If the engine cannot provide a digest for an in-season check, show "fingerprint unavailable" rather than a truncated number.
+- Publish the two night-close outputs as digests (or the values themselves) in a structured parity view; the notice metadata already has `syncValue`, `shardedValue`, `shardCount`, `syncWorkers`, `shardedWorkers`, `syncFallback` and `shardedFallback` (`grid-tick.ts:1525-1534`) but the protocol carries no parity type.
+- Publish the actual shard count and a "single shard" or "multi shard" label per run, so the UI states the truth instead of the prompt's fixed assumption.
+- Add a pin/finding route or intent (a season-report entry type) so a verdict can persist beyond the notice slice.
+- Distinguish "check disabled", "check not run", "no event in a capped slice" and "ran with a verdict"; today only the notice row exists.
+- Expose the input id and a run-state field for the details view.
+- Add a Manual `grid_night_close` sample read if the prompt's Manual form is to exist; no such tool exists in the registry today.
+- Carry the verdict into `TurnContext` or `NightCloseView` rather than deriving it from notice text in the client (`season-recap.ts:673-686`).
 
 ## Accessibility
 
-- Hashes are monospace, grouped in fours, with a short readable prefix and a copy shortcut; the full value is available without a pointer.
-- Match and differ carry an icon and a word, not only color.
-- Keyboard moves across columns and rows; the pin and finding actions are reachable in tab order.
+- Fingerprints must be monospace grouped text with a short prefix and the full value on demand; copy must work from the keyboard.
+- Match and differ need an icon and a word, not colour alone; the verdict stamp's accessible name is "Night close matches" or "Night close differs", never a status code.
+- Keyboard moves across columns and rows; the pin and file controls are reachable without a pointer.
 - Reduced motion keeps the stamps static; sound is opt-in.
-- The verdict is announced politely once per day, not on every re-render.
-- "Shard" is explained on first use as "a slice of the night computation".
+- At 360 px the two fingerprint columns stack with no horizontal overflow, and copy, pin and file targets are 44 px.
+- Axe: the card needs a labelled heading and the two columns need header cells; no card exists yet to violate this, so the criterion is a build requirement.
+- "Shard" needs a first-use explanation ("a slice of the night computation"); there is no glossary entry today.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows the same calculation can be done two ways and that a fingerprint identifies a result.
-- **Likely misconception:** "Parallel and reference are different math." The correction is the verdict: they must produce the same result, and this check is what proves it.
+- **Likely misconception:** "Parallel and reference are different math." The correction is the verdict: they must produce the same result, and the check is what proves it.
 - **First success:** seeing two fingerprints match.
-- **Teaching order:** what the Night close is → two implementations → the fingerprint → the shard limit → the verdict.
-- **Safe practice:** the check is read-only; there is nothing to break, and the card says so.
+- **Teaching order:** what the night close is, two implementations, the fingerprint, the shard limit, the verdict.
+- **Safe practice:** the check is read-only; there is nothing to break.
 
 ## Usability risks
 
-- **"Match" is read as "the farm is correct"** - prevention: the scope note says it compares two implementations only; recovery: link back to the season report and the other validity rows.
-- **A four-shard result is read as multi-worker proof** - prevention: the shard note appears wherever the result does; recovery: the details drawer states that threaded fan-out is a bench capability.
+- **"Match" is read as "the farm is correct"** - prevention: the scope note says it compares two implementations only; recovery: link back to the season report.
+- **A single shard is read as multi-worker proof** - prevention: the shard note appears wherever the result does; recovery: no claim is made.
 - **Trust risk: a timing number is published as parity** - prevention: only fingerprints and a verdict count as evidence; recovery: mark it insufficient.
+- **The hash is unreadable** - prevention: a short prefix plus copy; recovery: the details view with both full values.
+- **A "match" stamp appears while one digest failed to load** - prevention: a missing digest renders "unavailable", never an empty string that compares equal; recovery: re-run from the report.
+- **Pinning silently replaces an earlier pinned check** - prevention: the pin names the season entry it will replace; recovery: the report keeps both entries with their dates.
 
 ## Emotional experience and pacing
 
-- **Before:** skepticism about the invisible Night.
+- **Before:** skepticism about the invisible night.
 - **During:** comparing two columns and noticing the shard count.
 - **After:** confidence when they match; concern when they do not.
 - **Peak and ending:** the verdict stamp is the peak; the ending is a pinned check or a filed finding. Remove blind trust.
@@ -117,7 +125,7 @@ Primary flow: finish a day → see the badge on the season summary → open the 
 ## Open questions
 
 - Should players ever see hashes, or only the verdict?
-- Is a single-shard comparison worth showing at all once the harness covers 1/2/4/8?
+- Is a single-shard comparison worth showing at all?
 - Who acts on a mismatch in a single-player season?
 
 ## Acceptance criteria
@@ -127,29 +135,18 @@ Primary flow: finish a day → see the badge on the season summary → open the 
 - [ ] The result is visible in the journal/inbox and can be inspected.
 - [ ] The check compares two implementations on the same input and shows both fingerprints.
 - [ ] The verdict is match, differ or insufficient - never a bare timing number.
-- [ ] The shard count and its limitation are stated wherever the result appears.
+- [ ] The single-shard limitation is stated wherever the result appears.
 - [ ] The card states that the check does not change the farm.
 - [ ] A difference can be pinned and filed with both values.
 - [ ] No worker-count control is shown or implied.
+- [ ] Fingerprints are readable grouped text (short prefix, full value on demand), and the finding note is bounded and prefilled.
+- [ ] The pin preview (verdict, both digests, shard count) is visible before it is written, and the check card itself serves as the receipt.
+- [ ] No raw run-state code, shard key or tool name appears on the card; the verdict is a word plus an icon.
+- [ ] At 360 px the columns stack without horizontal overflow, the controls are 44 px, and axe is clean on the check card.
+- [ ] A test names the behaviour: a single-shard result always renders with the shard note, and a timing-only result renders "insufficient evidence".
 
 ## Core dependencies (out of scope)
 
-- The Night-close kernels, shard keys and the fingerprint function are engine-owned (`kernels.ts`, `shards.ts`, `pool.ts`).
-- The harness and the publication of its sample are validity-owned (`performance.ts`); the UI displays the result.
-- Multi-worker parity beyond the inline sharded path is an engine/bench capability, not a UI choice.
-- In-season digests need engine support if the card is to show more than numeric values.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
-- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
-- **Still open:**
-  - No comparison card exists. The Integrity desk has NAV residual, duplicate ids, collateral, insurance, futures and link-chain cards (`integrity-desk.tsx:246-584`) but no Night close section. - likely addressed - verify (Night desk)
-  - The in-season parity result is a notice, not a receipt: it surfaces as plain alert text through `observe-views.ts:4527-4578` with no match/differ stamp, no fingerprints and no copy action.
-  - The harness's rich parity data never reaches the player. `NightCloseParity` (digests, worker counts, bit-identical, pass) is produced by `runPerformanceProfile` (`performance.ts:435-467`) and consumed only by release tooling (`scripts/validity-gates.ts:358-400`).
-  - The premise "the parallel path runs one shard" is stale: the in-season check uses four shards (`grid-tick.ts:161`), and the harness exercises 1, 2, 4 and 8 (`performance.ts:210`). The report must state the real count and not repeat a single-shard claim.
-  - `nightCloseShardedInline` runs no threads; the threaded fan-out lives in the bench scripts (`pool.ts:1-12`, `:66-103`). A "multi-worker" claim would be false, and the UI must say so.
-  - The validity gate list has no spatial or parity row: it is manifest, archive, ranking, outcome and provenance (`validity-summary.ts:141-147`), rendered by `evidence-card.tsx:53-97`. - likely addressed - verify (spatial evidence card)
-  - There is no empty state, no pin action and no finding flow.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); spot-checked in source: the season recap now has a Spatial evidence section with strip reconcile pass/fail rows (`season-recap.tsx:114-121`, `season-recap.ts:700-737`) and the day recap has a Night close section (`day-recap-dialog.tsx:139`); the validity gate list still carries only manifest/archive/ranking/outcome/provenance (`validity-summary.ts`).
+- The night-close kernels, shard keys and the fingerprint function are engine-owned (`farmbench/engine/spatial/parallel/`).
+- The harness and the publication of its sample are validity-owned; the UI displays the result.
+- Multi-worker parity beyond one shard is an engine capability, not a UI choice. The current parity notice compares four shards (`grid-tick.ts:164-168`), so any "single shard" copy must follow the published count rather than a fixed label.

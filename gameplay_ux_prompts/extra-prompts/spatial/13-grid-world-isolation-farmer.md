@@ -42,6 +42,9 @@ You keep two farms open at once - maybe the same seed, maybe a what-if branch - 
 | Refresh both | Compare view | - | Current values for each season |
 | Close a season | Session menu | Confirm | The world is disposed; checkpoints remain |
 
+- **Control notes:** the open-season form prefills the current season's seed and offers the field as a picker, never a free-text field id; the seed validates as a whole number with its allowed range shown beside the field.
+- **Bounds and defaults:** closing a season requires an explicit confirm naming the checkpoints kept, and the compare refresh has no destructive default - it only re-reads both columns.
+
 ## Screens and panels
 
 - **Session chip:** season name, seed and a short world id.
@@ -58,6 +61,8 @@ You keep two farms open at once - maybe the same seed, maybe a what-if branch - 
 - **After commitment:** "Season A checksum 4c1e...; Season B 9a02... (unchanged)."
 - **Warnings:** "Closing a season disposes its world; checkpoints stay."
 - **Never hide:** a shared cache entry or a checksum change in the wrong season.
+- **Deal before commitment:** the open dialog shows both seasons' checksum prefixes before the second world is created, so "same seed, still independent" is visible before the click.
+- **Receipt in place:** opening keeps "Season B opened - world w-8f2a - cache v1 - checksum 9a02..." in the dialog with Open B and Close, instead of closing to a toast.
 
 ## Progression and unlocks
 
@@ -83,6 +88,8 @@ Crew belong to a season, and a crew action touches only its own world. The compa
 - Keyboard moves through season columns and rows.
 - Reduced motion removes the column swap animation.
 - "World" is explained as "this season's map data" on first use.
+- 360 px: the compare columns stack one season under the other with the changed marker kept on each row; no horizontal scroll at a checksum.
+- Axe: the session menu is a labelled dialog with Escape and focus return to the chip; the chip's accessible name matches its visible season name and checksum prefix.
 
 ## Player mental model and learnability
 
@@ -98,6 +105,8 @@ Crew belong to a season, and a crew action touches only its own world. The compa
 - **A shared cache leaks between worlds** - prevention: a per-session cache version; recovery: restart the season from a checkpoint.
 - **Trust risk: two seasons show the same checksum after one was edited** - prevention: both columns refresh together; recovery: file a finding.
 - **Disposal loses a season** - prevention: a confirmation that names the checkpoints kept; recovery: reopen from a checkpoint.
+- **A disabled Open button with no reason** - prevention: when the seed matches an open season the field explains "same seed - the new season is independent" instead of disabling; if the engine blocks it, the reason is written under the button; recovery: pick another field or close a season.
+- **The compare table overflows on a phone** - prevention: two columns collapse to stacked cards with the changed marker on each row; recovery: the checksum wraps and stays copyable.
 
 ## Emotional experience and pacing
 
@@ -130,6 +139,11 @@ Crew belong to a season, and a crew action touches only its own world. The compa
 - [ ] Closing one season leaves the other running.
 - [ ] A shared cache or cross-season checksum change is visible and reportable.
 - [ ] The Compare view states what is read-only.
+- [ ] The session chip and compare columns lead with season names; world ids appear only in the detail disclosure.
+- [ ] The seed field is prefilled, whole-number validated, and the field is a picker rather than free text.
+- [ ] Opening a second season ends with an in-place receipt naming both checksums and the new world.
+- [ ] At 360 px the compare view has no horizontal overflow, and axe reports no serious or critical violations with the session menu open.
+- [ ] A test names the behaviour: edit season A and assert season B's checksum is byte-identical.
 
 ## Core dependencies (out of scope)
 

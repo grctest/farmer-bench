@@ -288,15 +288,12 @@ export async function restoreRun(options: RestoreRunOptions): Promise<FarmRun> {
 }
 
 // @lat: [[architecture#Run lifecycle]]
-/** Advances one phase-end tick. Systems are added milestone by milestone.
- *
- * The default assembly is the standard system set for the run catalog; its exact
- * names are asserted on the tick so a silently incomplete physics can never claim
- * comparability. Explicitly supplied systems keep order-validation only.
- *
- * Validation runs on Night-close ticks (plus whenever FARMBENCH_VALIDATE=always):
- * invariant scans are O(state) per tick and dominate small standard ticks, while
- * the Night close already covers every subsystem exactly once per day.
+/**
+ * Advances one phase-end tick. The default system set's exact names are
+ * asserted, so a silently incomplete physics can never claim comparability.
+ * Full invariant validation runs on Night-close ticks (or
+ * FARMBENCH_VALIDATE=always); the cheap summary tier runs every tick
+ * (`validate: false` is benchmark-only).
  */
 export function endPhase(
   run: FarmRun,
@@ -352,11 +349,9 @@ export function endPhase(
 
 /**
  * Commits a sampled or planned zone layout to one field through the engine's
- * single atomic writer. Purpose: exposes the zone commit path outside the
- * engine without letting a caller write half-updated zone state. Owner:
- * engine/facade (public run API); the commit itself lives in field-zones.
- * Sync: use the run's field ids and zone-acre tolerance from field-zones; a
- * rejected plan leaves the supplied state untouched.
+ * single atomic writer, so a caller cannot write half-updated zone state.
+ * Field ids and zone-acre tolerance come from field-zones; a rejected plan
+ * leaves the supplied state untouched.
  */
 export function applyFieldZones(
   run: FarmRun,
@@ -382,10 +377,13 @@ export function applyFieldZones(
     readonly maxZones?: number;
   },
 ): FarmRun {
-  return {
-    ...run,
-    state: createFieldZones(run.state, fieldId, input),
-  };
+  const state = createFieldZones(run.state, fieldId, input);
+  // Same boundary as endPhase: a zone commit is a public state writer, so the
+  // hub and the catalog-reference ban both run before the run is returned.
+  assertStateInvariants(state);
+  assertNoCatalogReferences(state, run.catalog);
+  assertDomainCapabilities(state);
+  return { ...run, state };
 }
 
 // @lat: [[design-decisions#Design decisions#Immutable state]]

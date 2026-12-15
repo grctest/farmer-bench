@@ -34,13 +34,10 @@ export interface SpeciesGrowthCurve {
 
 // @lat: [[livestock-systems#Livestock systems#Nutrition and growth]]
 /**
- * Feeder-cattle placement weight (kg/head) at the start of the finishing
- * contract. Purpose: one shared purchase weight for the live tick, cohort
- * readout and buy handler (380 -> 650 kg in 180 days at 1.5 kg/day).
- * Owner: livestock growth. Sync: must match COHORT_START_WEIGHT_KG in
- * livestock-health.ts and the buyLivestock persisted avgWeightKg; the
- * weanWeightKg curve field is the earlier 250 kg wean weight, not this
- * backgrounded feeder placement weight.
+ * Feeder-cattle placement weight (kg/head) at finishing-contract start: one
+ * shared purchase weight for tick, cohort readout and buy handler (380 -> 650
+ * kg in 180 days at 1.5 kg/day). Must match COHORT_START_WEIGHT_KG in
+ * livestock-health.ts and persisted avgWeightKg; weanWeightKg is not this.
  */
 export const FEEDLOT_PURCHASE_WEIGHT_KG = 380;
 

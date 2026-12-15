@@ -41,6 +41,9 @@ A cow dies overnight. You handle it properly - dispose of her before the deadlin
 | Sell cull | Cull card | Animal, destination | Posts cash, removes animal |
 | Attempt to sell deadstock | Deadstock card | - | Explicit refusal; no quote is produced |
 
+- The disposal method is a radio/card group showing cost and turnaround per option (with the rendering contract's better cost when owned), and the disposal day is a picker of days the service is available - never a carcass id.
+- The cull sale uses the same bounded, unit-labelled controls as any livestock sale (head count, destination picker by name and grade); the player never types a price or a carcass id, and deadstock has no price field at all.
+
 ## Screens and panels
 
 - **Deadstock card:** animal tag and species, cause, "Dispose within 48 hours" countdown (hours remaining), compliance chip, disposal method cards with cost and turnaround, and a history of past events.
@@ -55,6 +58,8 @@ A cow dies overnight. You handle it properly - dispose of her before the deadlin
 - **After commitment:** journal lines ("Disposed of #412 by rendering: -$150", "Sold cull cow #388: +$835").
 - **Warnings:** "Disposal is due in 6 hours", "Overdue disposal has started a fine", "This animal is dead and cannot be sold".
 - **Never hide:** the cost of disposal or the fact that deadstock cannot produce revenue.
+- **In-dialog receipt:** the disposal ends on a receipt stage inside the dialog - animal, cause, method, cost posted and compliance state after - with "Done"; the cull sale ends on its own ticket with the net posted. Neither closes into a toast.
+- **Deal visible before commitment:** the disposal dialog shows the method, its cost, the deadline remaining and the fine if the deadline passes in one block before Confirm; the cull dialog shows the quote and net before selling. The two blocks are never merged - one moves money out, one brings it in.
 
 ## Progression and unlocks
 
@@ -83,6 +88,9 @@ A cow dies overnight. You handle it properly - dispose of her before the deadlin
 - Compliance states use icon + word + color.
 - Costs show the sign (-$150) and are repeated in the journal.
 - Reduced motion removes the alert pulse.
+- Keyboard path: the inbox card, deadstock card, method group, day picker and Dispose are reachable by Tab in order; Escape closes the disposal dialog with a discard guard and returns focus to the card; the cull path keeps its own separate dialog.
+- At 360 px the deadstock card stacks the countdown, compliance chip and method cards, the paired inbox card keeps cost and revenue on separate labelled lines, and there is no horizontal overflow.
+- Axe reports no serious or critical violations with the disposal dialog open; the countdown has a text alternative ("18 hours remaining"), and the compliance state's accessible name is the word plus the action, not the color.
 
 ## Player mental model and learnability
 
@@ -98,6 +106,10 @@ A cow dies overnight. You handle it properly - dispose of her before the deadlin
 - **Trying to sell deadstock** - prevention: disposal is the only action offered on a dead animal; recovery: an explicit refusal card stays in the inbox, never a silent failure.
 - **Confusing the two inbox results** - prevention: the paired card shows "Deadstock: -$150 disposal" and "Cull sale: +$835" side by side; recovery: each links to its own detail.
 - **Assuming the fine is avoidable once overdue** - prevention: the amber warning before the deadline; recovery: the fine stays in the journal even after disposal.
+- **A disposal method's cost hidden until after Confirm** - prevention: each method card shows its cost and turnaround before selection; recovery: the receipt repeats the settled cost.
+- **The overdue state read as disposed** - prevention: compliance says "Overdue - a fine applies" until disposal posts; recovery: "Dispose now" clears it and the fine remains in the journal.
+- **A dead animal appearing in the cull list** - prevention: the cull path filters to live animals only; recovery: the deadstock card explains where the animal went.
+- **The paired card's minus and plus confused** - prevention: each line carries its sign and a word ("disposal cost", "cull sale"); recovery: each line links to its own detail.
 
 ## Emotional experience and pacing
 
@@ -128,6 +140,11 @@ A cow dies overnight. You handle it properly - dispose of her before the deadlin
 - [ ] A healthy cull can be sold through the separate cull path and settles cash.
 - [ ] The deadstock path never posts revenue in any screen or journal line.
 - [ ] The two outcomes are distinguishable in the inbox at a glance.
+- [ ] No raw tool name, JSON or carcass id appears on the deadstock card, banner or cull card; the animal is named by tag and species.
+- [ ] The disposal method shows its cost and turnaround before selection, and the deadline and fine are visible before Confirm.
+- [ ] The countdown is text as well as a bar, and the compliance state is a word plus color.
+- [ ] Disposal and the cull sale each end on their own in-dialog receipt, and the cull ticket reconciles to its quote.
+- [ ] A test names the no-revenue rule: no deadstock path posts a positive cash line in any screen or journal entry.
 
 ## Core dependencies (out of scope)
 

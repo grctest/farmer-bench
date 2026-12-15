@@ -4,15 +4,15 @@
 
 ## Verdict
 
-Partially supported - the Animals desk Herd page already renders a condition gauge, feed and water reserve meters, reproduction and lifecycle rows, withdrawal clocks, a sale block and herd alerts, but the care-due card, calving assistant, disease spread, disposal economics, buyer refusal codes and any trend history are missing.
+Partially supported - the Animals desk renders a beef herd page with a condition gauge, feed and water reserve meters, a reproduction timeline, withdrawal clocks and an ordered sale gate, but the calving assistant, spread panel, disposal economics, buyer refusal reasons and any condition trend are missing.
 
 ## What the prompt asks for
 
-- See the baseline for a cow-calf pair: head, value, health, condition, weight, stage, feed and water reserves, bedding age, pasture rest, programme coverage, withdrawal and quarantine.
-- Name the trigger: skipped feed or water, overgrazing, stale bedding or shelter, skipped vet or pregnancy check, a late calving assist, a new animal mixed in.
+- See the baseline: head, value, health, condition, weight, stage, feed and water reserves, bedding age, pasture rest, programme coverage, withdrawal and quarantine.
+- Name the trigger: skipped feed or water, overgrazing, stale bedding or shelter, a skipped vet or pregnancy check, a late calving assist, a new animal mixed in.
 - Feel the first effect visibly: reserve share, hunger or thirst tier, condition, health, care stamp, dystocia or disease severity.
 - Watch damage compound: condition drift, weight loss, mastitis, lameness, parasites, missed colostrum, gestation loss and disposal charges under clear bounds.
-- See spread: from one sick cow to her calf, pen-mates, the shared water or mineral point, bedding, the crew and the neighbouring herd.
+- See spread from one sick cow to her calf, pen-mates, the shared water or mineral point, bedding, the crew and the neighbouring herd.
 - Find records after the year boundary: health, condition, withdrawal, quarantine, disease severity, disposal clock, calving records and cull history.
 - Act on the first warning: cause, severity, affected ids, deadline and the enabling action before the loss is irreversible.
 - Recover at a real cost: feed, water, rest, bedding, vet, assisted calving, colostrum, treatment with withdrawal, disposal - charged once and bounded, with residual damage kept.
@@ -25,77 +25,83 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Herd baseline (head, species, health, reserves, stage) | partial | partial | no | `animals-desk.tsx:517-548` herd tabs; `herdSections` `herd-plan.ts:128-235`; `HerdChoice` `entity-choices.ts:83-95` drops condition, welfare and standstill |
-| Condition, weight and trend | partial | partial | no | `herdConditionBand` `herd-plan.ts:486-522` reads health or welfare; `nutrition.conditionScore` is only a detail sentence; `productionCard` `herd-plan.ts:332-341` |
-| Feed and water days remaining | yes | partial | no | `herdReserveMeters` `herd-plan.ts:371-420`; `ReserveMeters` labels Estimate vs Reported `animals-desk.tsx:315-353` |
-| Care-due card with cause, deadline, enabling action | no | no | no | `HerdCareObservation` `observe.ts:1629-1648` is published in `readiness.herdCare` (`observe.ts:3929`) and no component reads it |
-| Bedding age, shelter, pasture rest | no | partial | no | `beddingDry`/`beddingStale` `observe-views.ts:3595-3628`; `husbandry-bedding` `action-catalog.ts:384-392`; `manage_pasture` `action-catalog.ts:200-206` |
-| Calving card: dystocia risk, assist, colostrum | partial | no | no | `reproTimeline` `herd-plan.ts:241-273` shows the due day only; `dystociaAtCalving` `livestock-husbandry.ts:634`; `give_colostrum` exists only as a tool `foundation.ts:181-185` |
-| Disease severity, quarantine, spread | partial | partial | no | `flagList` collapses disease to "sick" `entity-choices.ts:97-109`; severity and quarantine live in `HerdCareObservation.disease` `observe.ts:1634-1638`; `herdAlerts` `herd-plan.ts:573-600` |
-| Treatment, withdrawal, sale gate | partial | partial | partial | `withdrawalClocks` `herd-plan.ts:281-329`; `SaleBlockBanner` `animals-desk.tsx:299-313`; `saleBlock` reads withdrawal only `herd-plan.ts:625-652`; engine codes `livestock-sale-gate.ts:72-93` |
-| Disposal and cull economics | no | partial | no | `disposal` and `culls` slices `observe.ts:2003-2012` appear only as `EngineSlice` dumps in the Market desk `market-desk.tsx:725-726` |
-| Year-boundary carry-over | no | no | no | The History tab shows linked records for the current session `animals-desk.tsx:745-751`; nothing reads prior-year herd history |
-| Reconcile a sale once | partial | partial | no | The result settles into the shared settlement ticket `action-dialog.tsx:3`; no herd-specific reconciliation card |
+| Herd baseline (head, health, condition, weight, stage) | partial | partial | no | `SpeciesHeader` `animals-desk.tsx:678-702`; `herdSections` `herd-plan.ts:227-334`; `herdDetailView` `observe-views.ts:4068-4115` keeps breeding, calving, withdrawal, welfare but not water, lactation day, mineral or predation |
+| Feed and water reserve days | yes | partial | no | `herdReserveMeters` `herd-plan.ts:497-546`; `ReserveMeters` labels Estimate vs Reported `animals-desk.tsx:424-462`; engine days in `nutrition` `observe.ts:1490-1495` |
+| Bedding age, shelter, pasture rest | partial | partial | no | Bedding chip `animals-desk.tsx:2155-2159`; `beddingAgeDays` `livestock-husbandry.ts:794`; Rotation board `animals-desk.tsx:2241-2387`; Grazing panel `animals-desk.tsx:1655-1711` |
+| Care-due card with cause, lateness, enabling action | partial | no | no | `CareDueCard` `animals-desk.tsx:2135-2177` on the herd board only; engine rows `HerdCareObservation` `observe.ts:1945-1969`; due days `herdCareWithDueDay` `observe.ts:3808-3830` |
+| Calving card: dystocia risk, assist window, colostrum | partial | partial | no | `ReproTimeline` `animals-desk.tsx:594-626` shows the due day only; `assist-birth` and `colostrum` verbs exist `action-catalog.ts:456-475`; `dystociaAtCalving` `livestock-husbandry.ts:634-687`; `colostrumStatus` `livestock-nutrition.ts:388-420` |
+| Disease severity, quarantine and spread | partial | partial | no | Disease chip `animals-desk.tsx:2149-2154`; alerts `herdAlerts` `herd-plan.ts:701-728`; spread model `withinHerdContactFactor` `livestock-disease.ts:48-70`, `neighbourIntroductionMultiplier` `livestock-disease.ts:413` |
+| Treatment, withdrawal and sale gate | partial | partial | partial | Clocks `herd-plan.ts:407-455`; ordered gate `herd-plan.ts:853-916`; `SaleGateBanner` `sale-gate-banner.tsx:35-99`; engine codes `livestock-sale-gate.ts:73-90` |
+| Buyer refusal and release path | partial | partial | no | Gate remedy renders a raw `manage_livestock action:standstill_status` string when no matching action is loaded `sale-gate-banner.tsx:76-87` |
+| Disposal and cull economics | no | partial | no | `disposalClock` `livestock-husbandry.ts:1460-1530`; `disposalCompoundingPreview` `livestock-husbandry.ts:1601-1643`; rendered only as `EngineSlice` dumps `market-desk.tsx:1046-1054` |
+| Condition or health trend | no | no | no | `MetricGauge` draws one value and one progress bar `game-ui.tsx:136-183` |
+| Year-boundary carry-over | no | no | no | History tab lists linked records for the current session only `animals-desk.tsx:2022-2028` |
+| Receipt and one-time reconciliation | partial | partial | no | Three-stage dialog with preview and receipt `action-dialog.tsx:86`, `action-dialog.tsx:427-443`; settlement ticket in `SettlementTicket` |
 
 ## Gaps
 
-- `readiness.herdCare` is published with exactly the prompt's care-due vocabulary - due chores, neglect, disease severity, bedding age, housing headroom and enabling tool - and nothing in the dashboard reads it (`observe.ts:1629-1648`, `observe.ts:3929`).
-- `herdDetailView` keeps breeding, calving due, withdrawal and welfare but drops water reserve, lactation day, mineral band, standstill and predation risk (`observe-views.ts:3449-3474` against `observe.ts:1254-1356`).
-- `withdrawalClocks` walks the herd object for any key matching `withdraw` instead of reading the typed sale-gate codes, so a quarantine, standstill or clinical-sickness refusal has no banner (`herd-plan.ts:281-329`, `herd-plan.ts:625-652`).
-- The condition gauge is a single current reading: `MetricGauge` renders one `progress` element with no history, so "see the slope, not the cliff" cannot be taught (`game-ui.tsx:45-84`).
-- Calving is passive. `reproTimeline` lists the due day, but the Guided Farm catalog has no assist-calving or colostrum action (`action-catalog.ts:207-409`); `dystociaAtCalving` and `colostrumStatus` have no player verb (`livestock-husbandry.ts:634`, `livestock-nutrition.ts:351`).
-- Cull quotes come from generic sale records (`cullQuote` `herd-plan.ts:565-570`), while the engine's cull candidacy and deadstock deadlines sit in the Market desk's flattened `EngineSlice` dump (`market-desk.tsx:725-726`, `market-depth.tsx:614-638`).
-- The Animals desk empty state is "No herds on the farm yet." with no cow-calf purchase path or pasture and hay-barn prerequisite (`animals-desk.tsx:934-935`), against the catalog's "pasture + hay barn" housing (`animals.json:42-58`).
-- The journal only knows global deltas - cash, inbox, alerts, deadlines, day, phase - so a condition recovery or a disease spread is invisible unless it changed one of those (`feedback.ts:13-21`, `feedback.ts:76-114`).
+- The care-due card prints the engine's enabling tool as a monospace token (`manage_livestock action:feed`) instead of a player verb with a button (`animals-desk.tsx:2165-2169`); the same raw-string fallback appears in the sale gate (`sale-gate-banner.tsx:76-87`).
+- The care-due card sits only on the herd board; opening the herd page drops it, so the one warning that names neglect disappears exactly when the player goes to act on it (`animals-desk.tsx:2996-3001` against `animals-desk.tsx:1938-1951`).
+- Calving is passive. The Breeding tab shows only the due day (`animals-desk.tsx:1980-1987`), while the dystocia draw (`livestock-husbandry.ts:634-687`) and the colostrum window (`livestock-nutrition.ts:388-420`) have no card, no risk band and no countdown.
+- `calves` and `litres` are declared extra inputs for the colostrum verb (`action-catalog.ts:464`) but are absent from the `manage_livestock` field schema, so they render without bounds, units or defaults (`action-fields.ts:810-823`).
+- Spread is invisible: contact and neighbour multipliers are engine-side (`livestock-disease.ts:48-70`, `livestock-disease.ts:413`) and the Health tab shows only flat alert text (`animals-desk.tsx:1723-1743`).
+- The disposal clock and its compounding charge are published (`livestock-husbandry.ts:1601-1643`) but only appear as a raw engine slice in the Market desk (`market-desk.tsx:1046-1054`); nothing in the Animals desk shows an uncollected carcass or tonight's charge.
+- The condition gauge is a single current reading with no history, so the prompt's "see the slope, not the cliff" cannot be taught (`game-ui.tsx:136-183`).
+- The Sell tab offers the gate, minerals and a cull quote but no Sell verb; sale actions are capped to three chips on the herd board (`animals-desk.tsx:2008-2021`, `animals-desk.tsx:2082-2088`).
+- The journal knows only global deltas - cash, inbox, alerts, deadlines, day, phase - so a condition recovery or a disease spread is invisible unless it changed one of those (`feedback.ts:13-21`, `feedback.ts:76-114`).
 
 ## Proposed UX
 
-- **Entry:** Animals desk -> Herd board -> the cow-calf card -> Herd page. The card carries the species glyph from `farm-board.tsx:49-85`, head, a condition chip, a reserve chip in days and one care badge; no more than four hints, as today.
-- **Herd page header:** species glyph, head, condition band, health, average weight, stage chip, feed and water days, bedding age, withdrawal and quarantine chips. Each chip is icon + text + tone.
-- **Care-due card, first in the Home tab:** one row per due chore with how late it is, the plain consequence ("condition will fall tonight") and the enabling Guided button. Source it from `readiness.herdCare`; never recompute it in the client.
+- **Entry:** Animals desk -> Herd board -> the cow-calf card -> Herd page. The card keeps four hints at most (`animals-desk.tsx:2054`) and adds one care badge in plain words ("Water frozen"), never a tool id.
+- **Herd page header:** species glyph, head, condition band, health, average weight, stage chip, feed and water days, bedding age, withdrawal and quarantine chips - each as icon + text + tone.
+- **Care ribbon, first on Home:** one row per due chore with how late it is, the plain consequence ("condition will fall tonight") and a real button for the enabling verb. Source it from `readiness.herdCare`; never recompute it client-side.
 - **Season strip:** Calving window -> Colostrum window -> Weaning. The current stage is filled, the next shows days left, and a missed window stays visible in a muted "missed" state instead of disappearing.
-- **Calving card (Breeding tab):** due date, dystocia risk band, an Assist action with hours left, and a newborn row with colostrum reserve and a Give colostrum button. A clean calving shows the calf card at juice level 3; a lost calf is a sober, quiet notice.
-- **Condition trend:** a 14-day sparkline under the gauge, with an estimate band drawn as a band, not a line. The settled engine value is the last point and is labelled.
-- **Health board:** disease cards with severity and quarantine, the treatment log, withdrawal countdown, and a spread panel that names exposed cohorts, pens, water points and neighbouring herds with the path.
-- **Sale gate (Sell tab):** the engine refusal code in plain words, the release action, the quote with grade and discounts, and a "estimate until settlement" label. A blocked sale keeps the herd selected.
-- **Disposal card:** uncollected carcasses, tonight's charge and the next compounding step, with disposal methods and costs.
+- **Calving card (Breeding tab):** due date, dystocia risk band, an Assist action with the hours left in the window, and a newborn row with colostrum reserve and a Give colostrum button. A clean calving shows the calf card at level 3; a lost calf is a sober, quiet notice.
+- **Condition trend:** a 14-day sparkline under the gauge, with an estimate band drawn as a band and the last point labelled as the settled engine value.
+- **Health board:** disease cards with severity and quarantine, the treatment log, the withdrawal countdown, and a spread panel that names exposed cohorts, pens, water points and neighbouring herds with the path.
+- **Disposal card:** uncollected carcasses, tonight's charge, the next compounding step and the disposal options with their cost.
+- **Sale gate (Sell tab):** the engine refusal in plain words, the release action as a button, the quote with grade and discounts, and an "estimate until settlement" label. A blocked sale keeps the herd selected.
+- **Receipt:** every care action ends on a receipt with what was given, the cost posted, the reserve or condition after and any withdrawal started; "Do another" keeps the herd selected.
 
 ## Data and server needs
 
-- Project `readiness.herdCare` into `TurnContext` (or into the `herds` rows) so the care-due card is fed by engine truth, not a client heuristic.
-- Publish a bounded `conditionHistory` series per herd for the trend sparkline; today only the current value exists.
-- Add colostrum status (window open, reserve, newborns, fed and missed) and a dystocia risk band to the herd observation; both are already computed in the engine.
-- Surface sale-gate codes, the enabling tool and the refusal cause (`livestock-sale-gate.ts:72-93`) on the herd or in a `saleGate` projection, not only in the tool response.
-- Move `culls` and `disposal` from `SalesObservation` into an animals-desk slice, or render them in the Animals desk as well as the Market desk.
-- Keep the mode and autonomy label on every herd surface; `GameScreen.tsx:756-757` already renders `Guided Farm · <autonomy>`.
+- Project `readiness.herdCare` into `TurnContext` (or the `herds` rows) so the care ribbon is engine truth; the rows already exist at `observe.ts:3357-3360` and `observe.ts:4647-4655`.
+- Publish a bounded `conditionHistory` series per herd; today only the current value exists in `HerdObservation` (`observe.ts:1418-1460`).
+- Add a dystocia risk band and the colostrum status (window open, reserve, newborns, fed, missed) to the herd observation; both are computed by `livestock-husbandry.ts:634` and `livestock-nutrition.ts:388`.
+- Surface sale-gate codes, the enabling tool and the refusal cause (`livestock-sale-gate.ts:73-90`) on the herd, not only in a tool response.
+- Expose the disposal projection (`staleDisposalClock`, `disposalCompoundingPreview`) on the herd or animals desk slice instead of the Market engine dump.
+- Keep the mode and autonomy label on every herd surface; `farm-summary.tsx:305` already renders `Guided Farm · <autonomy>`.
 
 ## Accessibility
 
-- Keyboard: herd board -> Herd page -> tablist (Arrow keys and Home/End already implemented in `animals-desk.tsx:608-626`) -> action -> confirm; the dialog traps focus (`action-dialog.tsx:64`).
-- Condition, disease, withdrawal and quarantine stay icon + text; tone is never the only encoding (`animals-desk.tsx:55-61`).
-- Numbers carry units in kg, L, days and dollars and use `tabular-nums` (`animals-desk.tsx:89-98`); the reserve meter exposes `aria-valuetext` through `MetricGauge` (`game-ui.tsx:76-81`).
-- Reduced motion: the condition sparkline and calving card settle instantly; no flashing on a disease or loss event.
-- The calving card and the disposal card must be readable and operable with sound off and at 200% text zoom.
+- Keyboard: herd board -> Herd page -> tablist (Arrow/Home/End already handled, `animals-desk.tsx:1853-1871`) -> action -> confirm; the action dialog traps focus and Escape backs out (`action-dialog.tsx:217-224`).
+- Condition, disease, withdrawal and quarantine stay icon + text; tone is never the only encoding (`animals-desk.tsx:180-186`).
+- Numbers carry units (kg, L, days, dollars) and use `tabular-nums` (`animals-desk.tsx:214-223`); the reserve gauge exposes its value as text (`game-ui.tsx:171-183`).
+- Action buttons use `size="sm"`, which is 28 px tall (`button.tsx:25`) - below the 44 px touch target the prompt requires on the herd page.
+- Reduced motion: the condition sparkline and the calving card settle instantly; no flashing on a disease or loss event.
+- The calving and disposal cards must stay readable and operable at 200% text zoom with sound off.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** animals need food, water, shelter and care at calving; sick animals spread disease; a sale has gates.
-- **Likely misconception:** "the herd is fine until it is dead." Show condition and reserves declining before mortality, or the player only ever sees the cliff.
+- **Likely misconception:** "the herd is fine until it is dead." The condition gauge and reserve meters must show the slope before mortality, or the player only ever sees the cliff.
 - **First success:** getting the pair through one calving and one clean week.
 - **Teaching order:** feed and water -> bedding -> calving and colostrum -> disease -> treatment and withdrawal -> spread -> sale refusal -> disposal -> year boundary.
 - **Safe practice:** practice mode; care actions are reversible; a sale is previewed before confirm.
 
 ## Usability risks
 
-- **A withdrawn cow is sold by accident** - prevention: the Sell button is disabled with the product, the days left and the release date; recovery: the refusal stays in the journal and links to the Health tab.
+- **A withdrawn cow is sold by accident** - prevention: the Sell action is disabled with the product, the days left and the release date; recovery: the refusal stays in the journal and links to the Health tab.
 - **Spread is invisible until the herd is sick** - prevention: the spread panel names the path and the exposed ids on the first case; recovery: quarantine and treat from the same card.
 - **A recovered cow is assumed fully restored** - prevention: residual damage stays on the record and the value reflects it; recovery: the History tab shows the whole chain.
 - **Disposal fees surprise the player** - prevention: the carcass card shows tonight's charge and the next step; recovery: disposal options with costs.
+- **A missing reserve reading is read as an empty trough** - prevention: "not published" renders distinctly from 0 with the last reading; recovery: the meter links to the last known reading and the feed action stays available.
+- **The calving card traps focus behind the confirm** - prevention: Escape returns to the herd page and focus goes back to the card that opened it; recovery: the calving event stays in the journal and the card reopens.
 
 ## Emotional experience and pacing
 
 - **Before:** responsibility with a little dread - the pair depends on you through the winter.
-- **During:** tension during a calving or a disease, quiet satisfaction in routine care.
+- **During:** tension during a calving or a disease; quiet satisfaction in routine care.
 - **After:** relief after a clean calving, or sober acceptance when a cull is the honest choice.
 - **Peak and ending:** the calving outcome is the peak; the year-boundary record is the ending. Remove shame, keep weight: the UI teaches, it never scolds.
 
@@ -123,25 +129,14 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - [ ] Every outlet consumes the same withdrawal, quarantine and condition gate.
 - [ ] Disposal charges are visible and do not silently compound unseen.
 - [ ] Damage and records survive the year boundary.
+- [ ] Feed, water, vet and treatment dialogs end in a receipt with the posted cost, the state after and any withdrawal started; "Do another" keeps the herd selected.
+- [ ] Every quantity is bounded and unit-labelled (kg feed, L water, 0-24 h assist window) and defaults to the reserve gap or the day's need.
+- [ ] Herd, animal and buyer fields are pickers with readable labels; no raw id is typed on any care or sale surface.
+- [ ] The herd page at 360 px has no horizontal overflow and every action target is at least 44 px.
+- [ ] Axe reports no serious/critical violations on the herd page with the vet and calving dialogs open.
 
 ## Core dependencies (out of scope)
 
 - The disease, growth, dystocia and colostrum models are engine calibration; the UI displays them.
 - Carcass grading, cull prices and buyer gates are engine/catalog truth.
 - Settlement, disposal compounding and NAV are engine settlement; the UI reconciles but never recomputes.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
-- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
-- **Still open:**
-  - `readiness.herdCare` is published with exactly the prompt's care-due vocabulary - due chores, neglect, disease severity, bedding age, housing headroom and enabling tool - and nothing in the dashboard reads it (`observe.ts:1629-1648`, `observe.ts:3929`).
-  - `herdDetailView` keeps breeding, calving due, withdrawal and welfare but drops water reserve, lactation day, mineral band, standstill and predation risk (`observe-views.ts:3449-3474` against `observe.ts:1254-1356`).
-  - `withdrawalClocks` walks the herd object for any key matching `withdraw` instead of reading the typed sale-gate codes, so a quarantine, standstill or clinical-sickness refusal has no banner (`herd-plan.ts:281-329`, `herd-plan.ts:625-652`).
-  - The condition gauge is a single current reading: `MetricGauge` renders one `progress` element with no history, so "see the slope, not the cliff" cannot be taught (`game-ui.tsx:45-84`).
-  - Calving is passive. `reproTimeline` lists the due day, but the Guided Farm catalog has no assist-calving or colostrum action (`action-catalog.ts:207-409`); `dystociaAtCalving` and `colostrumStatus` have no player verb (`livestock-husbandry.ts:634`, `livestock-nutrition.ts:351`).
-  - Cull quotes come from generic sale records (`cullQuote` `herd-plan.ts:565-570`), while the engine's cull candidacy and deadstock deadlines sit in the Market desk's flattened `EngineSlice` dump (`market-desk.tsx:725-726`, `market-depth.tsx:614-638`).
-  - The Animals desk empty state is "No herds on the farm yet." with no cow-calf purchase path or pasture and hay-barn prerequisite (`animals-desk.tsx:934-935`), against the catalog's "pasture + hay barn" housing (`animals.json:42-58`).
-  - The journal only knows global deltas - cash, inbox, alerts, deadlines, day, phase - so a condition recovery or a disease spread is invisible unless it changed one of those (`feedback.ts:13-21`, `feedback.ts:76-114`).
-- **Verification:** 2026-12-13 wave audit (area plan wave status); spot-checked in source: `herdDetailView` now keeps standstill, mineral, ration, nutrition, eggLay, flock and milk (`observe.ts:1646-1684`, `observe-views.ts:4054-4084`), the care-due card reads `readiness.herdCare` (`animals-desk.tsx:2132,2999`) and species tabs come from `speciesModule` (`herd-plan.ts:1028-1045`); cull quotes, calving verbs and condition-gauge history were not found changed.

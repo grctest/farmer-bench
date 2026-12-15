@@ -42,6 +42,8 @@ You are the farmer holding yesterday's field scan. Some of it is still good, som
 | Choose sensor | Order form | Installed sensor | Sets the confidence for the new reading |
 | Dismiss alert | Inbox | - | Hides the alert until the next expiry, never the reading |
 
+- Field and sensor are pickers fed by the served context (installed sensors only), never free-text ids; the revisit band is a bounded set of options that defaults to the shortest useful band and previews its cost and valid-until day.
+
 ## Screens and panels
 
 - **Imagery card:** field, crop, reading thumbnail, "taken day 120 - valid until day 127", freshness badge and confidence.
@@ -59,6 +61,8 @@ You are the farmer holding yesterday's field scan. Some of it is still good, som
 - **Noise:** a low-confidence reading warns before a prescription is applied and suggests a better sensor.
 - **Never hide:** a stale reading, a low confidence, a missing sensor, or a prescription the reading no longer supports.
 - **Trust:** dates are the engine's, and confidence is the engine's noise model, never a UI flourish.
+- **Deal beside the button:** the order button reads "Order scan - $85, valid to day 134" so the price and the expiry are read together, not separated from the click.
+- **Receipt:** after an order or prescription, the card shows a receipt - the new taken and valid-until days, the sensor and confidence, the cost - and keeps the old reading's dates visible until the new one lands.
 
 ## Progression and unlocks
 
@@ -86,6 +90,8 @@ A crew or drone can carry a scan; the card shows who captured it, the sensor use
 - Dates and day counts use tabular figures.
 - Reduced motion removes the thumbnail cross-fade; the new reading simply appears.
 - "Revisit band" is explained as "how long this scan stays useful" on first use.
+- At 360 px the imagery card stacks thumbnail, dates, badge and actions in one column with no horizontal overflow, and the prescription and refresh buttons keep 44 px targets.
+- Axe is clean (no serious/critical) with the confidence meter present; the badge's accessible name reads "Stale - 2 days past valid-until" and matches its visible text, not only its color.
 
 ## Player mental model and learnability
 
@@ -101,6 +107,8 @@ A crew or drone can carry a scan; the card shows who captured it, the sensor use
 - **The stale alert fires too late or too early** - prevention: the valid-until day is always visible; recovery: the alert history shows when it fired and why.
 - **Low confidence looks like a precise number** - prevention: the confidence meter is qualitative plus a plain explanation; recovery: inspect the sensor and rescan.
 - **Trust risk: a prescription is applied from a noisy reading** - prevention: a warning and a better-sensor suggestion before applying; recovery: the field history shows the outcome.
+- **A missing sensor reads as low confidence** - prevention: the meter says "sensor not installed", never "Low", and the order form offers the sensor shop; recovery: install a sensor and rescan.
+- **Dismissing the alert hides the reading** - prevention: dismiss hides only the alert until the next expiry while the card keeps its stale badge; recovery: the inbox history re-shows it.
 
 ## Emotional experience and pacing
 
@@ -132,6 +140,11 @@ A crew or drone can carry a scan; the card shows who captured it, the sensor use
 - [ ] Sensor noise reaches the reading's confidence for an installed sensor.
 - [ ] A field with no reading shows an order action instead of an empty chart.
 - [ ] Applying a prescription from a low-confidence reading warns first.
+- [ ] Field and sensor are pickers from the served context; the revisit band is bounded, defaulted, and previews its cost and valid-until day.
+- [ ] After ordering, a receipt shows the new taken and valid-until days, the sensor, the confidence and the cost.
+- [ ] A missing sensor reads "sensor not installed", not "low confidence", and links to the sensor shop.
+- [ ] At 360 px the imagery card has no horizontal overflow and its actions keep 44 px targets.
+- [ ] Axe reports no serious or critical violations; freshness and confidence are readable as text, not color alone.
 
 ## Core dependencies (out of scope)
 

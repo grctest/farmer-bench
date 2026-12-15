@@ -1,147 +1,146 @@
-# Contractor-only capacity-guard farmer - gameplay UX analysis
+# Contractor-only capacity guard - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/testing_prompts/09-contractor-only-capacity-guard-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Contractor desk is one of the richer Guided surfaces, with a quote table, a capacity calendar, a guided booking wizard and a penalty note, and the engine already refuses overlapping windows and charges the 25% cancellation term once, but the desk never labels a stale quote, never shows the overlap before submit, never reconciles the quote against the posting, has no cancellation receipt, no before/after reputation, no contractor-only empty state on Equipment and no dead-end report.
+Partially supported - the Contractor desk already publishes weekly rates, crew-day capacity, a cheapest-week highlight, a capacity calendar, contractor standing and a booking wizard with an estimate and the 25% cancellation term, but the shared capacity board still speaks only of owned machines and crew, there is no contractor-only empty state, no conflict card with the next free slot, no stale-quote treatment, no dead-end report and no before/after reputation, so a hired season is quotable but not fully plannable.
 
 ## What the prompt asks for
 
-- A quote shows its rate and what it covers before booking, and a stale quote is labelled stale.
-- A booking for an already-committed crew is refused with the conflicting window, and the posting appears once in the ledger.
-- Capacity reflects booked contractor slots, and truck-slot bounds are still respected.
-- Cancelling charges the penalty exactly once and frees the slot, with a receipt showing both.
-- Reputation moves capacity, and the panel shows the percentage before and after.
-- A hired work order completes through the same crop path as owned-machine work, with the same quality rules.
-- Any operation that no contractor can perform is reported as a finding, not routed around by buying a machine.
+- Honest quotes: rate, what it covers (operation, crew-days, window) before booking, and a stale quote labelled stale.
+- Non-overlapping bookings: an overlapping crew window is refused with the conflict shown, and the posting appears once.
+- Capacity is contractor capacity: the capacity view reflects booked contractor slots and still respects truck-slot bounds.
+- Priced cancellation: the penalty is charged exactly once, the slot is freed, and the receipt shows both.
+- Reputation moves capacity: standing changes the adjusted capacity percentage, with before and after.
+- Hired work completes like own work through the same completion path and quality rules.
+- No impossible operation: a dead end is reported as a finding, not worked around by buying a machine.
+- Controls: operation from the due list, contractor from those who can perform it, window from a real calendar grid, capacity in crew-days, deposit and penalty as dollar lines - no JSON.
+- A booking preview that is the deal: rate, crew-days, window, deposit, penalty and capacity after, above the confirm.
+- A conflict card naming the overlapping booking and the next free slot; a cancellation receipt; a reputation card; a dead-end report; the two empty states.
 
 ## Current UX support
 
-Legend: yes = the mode has the surface and the evidence behind it; partial = the mode has some of it; no = nothing player-facing exists.
-
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Quote with rate and scope before booking | partial | partial | no | Quote table `contractor-desk.tsx:387-471`; wizard rate/acre and capacity `contractor-booking-wizard.tsx:106-134`; crew-days column `contractor-desk.tsx:413-416` |
-| Stale quote labelled | no | no | no | `ContractorServiceQuoteView` has `firstWeek` and `nextAction` (`protocol.ts:885-891`) but no staleness field; nothing dims or refreshes a quote |
-| Overlap refused with the conflicting window | partial | partial | no | Engine `WINDOW_OVERLAP` with `conflictingBookingId` `hire-contractor.ts:449-458`; the wizard has no conflict preview; the refusal appears only as a code in the OutcomeBanner after submit (`outcome-banner.tsx:207-237`) |
-| Capacity reflects booked slots | partial | partial | no | `contractorCapacityDays` maps bookings and weekly quotes `crew-plan.ts:135-175`; calendar `contractor-desk.tsx:504-513`; header chips show active bookings `:261-266` |
-| Truck-slot bounds shown | no | no | no | No truck-slot figure in `ContractorDeskView` (`protocol.ts:912-924`) or the desk |
-| Cancellation priced once with receipt | partial | partial | no | `cancel_contractor_booking` `registry/machinery.ts:1994`; `cancellationPenaltyCents` exists on the booking view (`protocol.ts:908`) but there is no cancel button, no receipt and no freed-slot readout in the desk |
-| Reputation moves capacity, before/after | partial | partial | no | Score and band in the wizard note `contractor-booking-wizard.tsx:124-131`; reputation panel `neighbours-desk.tsx:615-628`; no percentage and no before/after |
-| Hired work completes like own work | partial | partial | partial | Engine completes contractor orders `hire-contractor.ts:193-220`; work orders listed in Manual `PlayScreen.tsx:559-563`; nothing in the Guided UI traces a hired order to its crop result |
-| Dead end reported as a finding | no | no | no | No operation list or dead-end report anywhere in the frontend |
-| Empty equipment state | no | no | no | `equipment-desk.tsx:640-700` shows a generic "No fleet or equipment records match" only inside the Fleet search, with no "everything is hired" path |
+| Weekly quotes with rate and crew-days | yes | partial | partial | `contractor-desk.tsx:397-512`; `crew-plan.ts:98-137`; `contractor-plan.ts:5-13` |
+| What the rate covers and staleness | partial | partial | no | `contractor-booking-wizard.tsx:126-130` "Quote age: not published"; `protocol.ts:1547-1566` has no stale field |
+| Overlapping booking refused with the conflict | partial | partial | no | engine refusal via the generic form (`farmbench/tools/registry/machinery/hire-contractor.ts:559,727`); no conflict card in `contractor-desk.tsx` |
+| Capacity view reflects contractor slots | no | no | no | `protocol.ts:3839-3846` CapacityView has machineSlots/crewSlots/serviceableTrucks only; `work-orders-desk.tsx:180-220` renders them |
+| Truck-slot bound visible beside capacity | partial | partial | no | `work-orders-desk.tsx:193-196` serviceable trucks; no bound explained |
+| Cancellation penalty shown once with a freed slot | partial | partial | no | wizard note `contractor-booking-wizard.tsx:131-134`; ledger posting via the generic cancel form; no dedicated receipt |
+| Reputation before and after | partial | no | no | `contractor-desk.tsx:514-549` score, band, allocation factor and the 0.8-1.2x explanation; "Standing delta per booking: not published" |
+| Hired work completes like own work | partial | partial | partial | `work-orders-desk.tsx` order rows; `protocol.ts:4072-4104` WorkOrderView has no hired/owned source field |
+| Dead end reported as a finding | no | no | no | no surface in `contractor-desk.tsx`; the action list only shows unavailable reasons |
+| Picker over id | partial | partial | no | field ids in `contractor-booking-wizard.tsx:165`; week index `:228`; record ids `contractor-desk.tsx:380,188` |
+| Empty equipment state pointing at the desk | no | no | no | `equipment-desk.tsx` never mentions contractors; only a fuel-tank empty at `:941-942` |
+| Empty booking list | yes | n/a | n/a | `contractor-desk.tsx:360-363` "No contractor bookings or service records match." |
+| Booking preview as the deal | partial | partial | no | `contractor-booking-wizard.tsx:113-146` estimate ticket, rate/acre, capacity left, crew cost, penalty estimate, standing |
+
+Legend: yes = the surface exists and reads the engine value; partial = reachable but incomplete, generic or only after the fact; no = absent from that surface.
 
 ## Gaps
 
-- The desk is four tables and a calendar without a season frame: the player cannot see "which operation is due next and what will it cost me this week" in one line. `services` are static blurbs (`contractor-desk.tsx:39-49`, `:296-318`), not the actual due operations.
-- Staleness is a real engine concept (quotes move by week, `crew-plan.ts:16-40` filters past weeks) but the UI never says a quote is old; the wizard silently uses `weeks[0]` (`contractor-booking-wizard.tsx:50`).
-- The conflict is discovered late: `markerFor` can mark a week "Booked" (`contractor-desk.tsx:98-106`) yet the wizard's week list does not disable or tag booked weeks, so a student can complete a form that the engine will refuse.
-- The estimate is not reconciled: the wizard warns "the engine quotes at booking and settles on completion" (`contractor-booking-wizard.tsx:114-118`) but after submit nothing compares the quoted crew cost with the ledger posting.
-- Cancellation is invisible as a verb: the penalty is only a sentence in the wizard; there is no per-booking detail with "Cancel this booking (costs $X)" and no receipt afterwards.
-- Reputation is shown as a band and score in one place and raw fields in another; the capacity percentage it produces is never attributed.
-- Equipment has no contractor-only identity: a no-machinery farm sees empty machine chips (`equipment-desk.tsx:599-605`) rather than "You own no machines - work is hired from the Contractor desk."
-- A dead end (no contractor can perform an operation) has no surface; the player would infer it from repeated refusals.
+- **The capacity board is not contractor capacity.** `CapacityView` (`protocol.ts:3839-3846`) carries owned machine slots, crew slots and serviceable trucks; a contractor-only farm reads `0 machine slots` and never sees booked contractor crew-days, even though the desk knows them (`crew-plan.ts:173-200`).
+- **No contractor-only empty state.** The Equipment desk (`equipment-desk.tsx`) never says "You own no machines. Work is hired from the Contractor desk" and offers no first action into it.
+- **No conflict card and no next-free-slot offer.** The wizard lists weeks but does not mark a booked window or name the next free one; the refusal arrives only after submitting the generic form (`hire-contractor.ts:559,727`).
+- **No stale-quote state.** The desk view has no staleness field and the wizard admits the quote has no age (`contractor-booking-wizard.tsx:126-130`), so an old rate looks current.
+- **No dead-end report.** If no contractor can perform an operation there is no "this is a finding" surface; the player sees a disabled action and may buy a machine instead.
+- **No cancellation receipt.** The 25% term is an estimate in the wizard note, and the actual penalty lives in the ledger posting, not in a receipt that pairs penalty and freed slot.
+- **No reputation before/after.** The standing card shows the current factor and explains the range, but the prompt's before/after is explicitly unpublished (`contractor-desk.tsx:542-546`).
+- **The hired work order is not traceable as hired.** `WorkOrderView` (`protocol.ts:4072-4104`) has machine and operator ids but no source tag, so "same completion path as own work" cannot be verified from the UI.
+- **Ids lead.** Fields, weeks and booking records are shown as ids/indices (`contractor-booking-wizard.tsx:165,228`; `contractor-desk.tsx:380`).
+- **The booking preview is an estimate only.** It is labelled as such (`contractor-booking-wizard.tsx:122-125`) but does not carry the deposit line or the actual penalty formula beyond `25% of the estimate`.
 
 ## Proposed UX
 
-- **Contractor desk header:** three chips - "Next operation: combine harvest · field 3 · due day 18", "Booked this week: 2 · 6 crew-days", "Cash after quotes: $X" - and a single primary button, "Book the next operation".
-- **Quote list as operation rows:** each due operation with its service glyph, rate/acre, crew-days, the week window, and a state chip quoted / stale / booked / no capacity. A stale row is dimmed with a "Refresh quote" button and "quoted on day 9" in text.
-- **Booking preview before submit:** rate x acres = crew cost, crew-days consumed, the week window, the deposit line if any, and the 25% cancellation penalty in the same receipt; a red line appears if the window overlaps an existing booking: "This window overlaps a spraying booking on field 3. Next free slot: Midday, day 18."
-- **Capacity meter:** crew-days booked / available for the week, plus one line "truck slots: 2 of 4 used" when the bound is published; the calendar keeps the booked/open markers.
-- **Cancellation flow:** a booking detail panel with "Cancel (penalty $X, slot freed immediately)"; the receipt afterwards shows the penalty line once, the freed slot, and the new capacity.
-- **Reputation card with attribution:** "Standing 62 (Friendly) → capacity 104% of base" and, after a change, "was 98%".
-- **Hired work trace:** on a completed contractor order, a "What it did" row linking to the field's crop record and harvest lot through the same links used by the Journal (`office-links.ts`), so the player sees the same completion path as own machinery.
-- **Dead-end report:** when every contractor for an operation is exhausted or none exists, a card reads "This is a finding: no contractor can {operation} in this scenario" with the days tried, the contractors asked, and a copyable summary.
-- **Empty states:** Equipment - "You own no machines. Work is hired from the Contractor desk." with a button; Bookings - "No bookings yet. Quotes appear when an operation is due."
-- **Primary flow:** due operation → quote row → preview with conflict check → book → calendar and capacity settle → cancel deliberately when weather turns → read the season's hire cost.
+- **Contractor desk layout:** a header with `Services available`, `Active bookings`, `Acres / fields`, `Cash` (already at `contractor-desk.tsx:266-281`); then the guided booking button; then a two-column grid of Quotes, Bookings, Standing, Capacity. One desk, four panels, nothing else open.
+- **Quote list rows:** service name, next window, rate `$/ac`, crew-days left, a `cheapest` chip, and a `stale - refresh` chip when the quote's phase is older than the current one; clicking a row stages it.
+- **Booking wizard, redesign:** step 1 operation from the due list with field name and acres; step 2 contractor list showing capability and next free window; step 3 a real week grid where booked cells carry `booked: spraying, field 3` in text and the next free slot has a one-click `Use Midday day 18`; step 4 the deal block - rate, crew-days, window, deposit, cancellation penalty, capacity after - above Confirm.
+- **Conflict card** after a refusal: "This window overlaps a spraying booking on field 3. The next free slot is Midday, day 18." with `Move to it` and `Keep my window` (disabled, with the reason).
+- **Cancellation receipt** kept until dismissed: penalty amount, the freed slot, the new capacity and a ledger link.
+- **Standing card:** current band and score, the allocation factor, and `after this booking: x1.02 -> x1.01 (estimate)` when a delta is published; otherwise the honest "delta not published" stays.
+- **Dead-end report:** in the operation list, an unavailable operation reads "No contractor can perform this operation in this scenario. This has been flagged." with a `Report` action; never a nudge to buy a machine.
+- **Equipment desk empty state:** "You own no machines. Work is hired from the Contractor desk." with `Open the Contractor desk`.
+- **Capacity board:** add a `Contractor crew-days` row (booked / pool / left) beside owned crew and machine slots, and a `trucks: N serviceable of M` line.
+
+Primary flow: notice the due operation -> quote -> pick a contractor and a free window -> read the deal -> confirm -> the calendar fills, the meter drops and the posting links -> later, cancel deliberately and read the penalty receipt.
 
 ## Data and server needs
 
-- Add `stale`, `quotedDay` and `expiresDay` to `ContractorServiceQuoteView` (`protocol.ts:885-891`), or a `quoteState` enum, so the desk can dim and refresh.
-- Expose booked windows per service (`startDay`, `endDay`, `fieldId`, `bookingId`) in `ContractorDeskView` (`protocol.ts:912-924`) for pre-submit conflict checks; the engine remains the authority.
-- Return the truck-slot bound alongside `npcContractorCapacityPct` so the two capacity sources are shown together.
-- Return the cancellation result (`penaltyCents`, `freedSlot`, `capacityAfterPct`) as typed `details` on the tool envelope so the receipt is not parsed from raw text.
-- Project an operation-due list with the enabling service and field from the scheduler, rather than regex-matching service names in the desk.
-- Surface the reputation-to-capacity derivation (`contractorScore`, `contractorBand`, adjusted pct) from the engine; the UI must not compute it.
-- Keep `redactSeeds` (`observation.ts:77`) applied; contractor records never need the seed.
+- Contractor crew-days in the shared capacity projection (booked, pool, left) beside the scheduler's truck slots (`protocol.ts:3839-3846`).
+- Quote identity and phase in `ContractorServiceQuoteView` so staleness is computed, not guessed (`protocol.ts:1549-1558`).
+- A conflict payload from `hire_contractor`: conflicting booking id, field, service, window, and the next free slot (`hire-contractor.ts:559,727` currently names only the week).
+- A cancellation result with penalty cents, freed slot and capacity after, so the receipt is real.
+- A `source: 'hired' | 'owned'` tag on `WorkOrderView` and the completion path it took (`protocol.ts:4072-4104`).
+- Standing delta per booking, or an explicit "not published" carried into the type.
+- A dead-end finding channel (the integrity findings store already exists, `integrity-plan.ts:680-780`).
 
 ## Accessibility
 
-- Keyboard path through the operation rows, the week list and the cancel confirmation; focus returns to the operation row after a conflict.
-- Status is icon + text + colour: quoted, stale, booked, cancelled, no capacity.
-- Rates in currency with `/acre`, capacity in crew-days, windows as "day 18 · Midday".
-- Reduced motion: the calendar slot fills instantly; no sliding marker (`global.css:216-219`).
-- The contract terms are readable prose in the preview, not only a table row.
+- Quotes are a list; the week grid is arrow-navigable with day and phase as two axes, Enter books the focused slot, Escape closes the dialog and returns focus to the quote.
+- Status is icon + text + colour: quoted, booked, cancelled, stale, conflict.
+- Rates carry `$`, capacity carries `crew-days`, windows read as date and phase words.
+- Reduced motion: the calendar cell fills instantly; no sliding animation. The contract terms are readable prose above the table, not only table cells.
+- At 360 px the week grid becomes a day list grouped by date, the preview rows wrap with their units, and nothing crosses the viewport.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** work can be done by someone else for a price, and a booking reserves a time and a crew.
-- **Likely misconception:** that money is the only limit. The correction: capacity is crew-days and weeks, and the meter shows it.
-- **First success:** book one planting, watch the capacity meter drop, and see the crop planted through the normal completion path.
-- **Teaching order:** quote → book → conflict → capacity → cancel → reputation.
-- **Safe practice:** Practice mode with a small field and a forgiving calendar (Manual has the toggle at `PlayScreen.tsx:397-404`; Guided needs one), cancellations allowed with the cost previewed.
+- **Prerequisites:** work can be done by someone else for a price, and a booking reserves a time.
+- **Likely misconception:** that hiring is unlimited if you have money. The correction: capacity is crew-days, and the meter shows the limit.
+- **First success:** book a planting, watch the meter drop, and see the crop planted through the normal completion path.
+- **Teaching order:** quote -> book -> conflict -> capacity -> cancel -> reputation.
+- **Safe practice:** Practice mode with one small field and a forgiving calendar; a cancellation is allowed and its cost previewed.
 
 ## Usability risks
 
-- **A capacity is believed that the contractor cannot supply** - prevention: the meter and the truck-slot bound sit together; recovery: the conflict card names the limit.
-- **A quote is trusted but the posting differs** - prevention: the rate is shown before and reconciled after; recovery: the ledger receipt is linked.
-- **A cancellation penalty is a surprise** - prevention: it appears in the booking preview; recovery: the receipt shows it once.
-- **A dead end is mistaken for bad luck** - prevention: the report says "no contractor can do this", not "try again"; recovery: it is recorded as a finding.
+- **A capacity is believed that the contractor cannot supply** - prevention: the contractor crew-day meter and truck bound sit together; recovery: the conflict card names the limit.
+- **A quote is trusted but the posting differs** - prevention: the rate is shown before and reconciled in the receipt; recovery: the ledger receipt is linked.
+- **A cancellation penalty is a surprise** - prevention: it is a dollar line in the deal block; recovery: the receipt shows it once and the freed slot.
+- **A dead end is mistaken for bad luck** - prevention: the report says "no contractor can do this", not "try again"; recovery: it is flagged as a finding.
+- **A busy window is just greyed out** - prevention: each unavailable slot carries its conflict in text and the next free slot is named; recovery: one click moves the selection.
+- **A stale quote is booked as current** - prevention: dimmed with `stale - refresh` and the old rate struck through; recovery: refreshing re-quotes in place.
 
 ## Emotional experience and pacing
 
 - **Before:** lean, scrappy confidence - no iron, but a plan.
-- **During:** careful scheduling and a little tension as windows close.
+- **During:** careful scheduling with a little tension as windows close; the calendar should feel like a real constraint, not a form.
 - **After:** pride when the hired season completes; a fair sting when a cancellation costs money.
-- **Peak and ending:** the peak is a harvest completed entirely by hired crews; the ending is the season's books showing the true cost of hiring.
+- **Peak and ending:** the peak is a harvest completed entirely by hired crews; the ending is the season's books showing the true cost of hiring. Remove the feeling that money alone should have sufficed.
 
 ## Juice and feedback moments
 
-- **Booking confirmed** (level 2): the calendar slot fills and the capacity meter settles; reduced motion: instant fill; sound: one soft stamp, opt-in.
-- **Conflict refused** (level 1): the conflicting window is outlined with a text reason; reduced motion: static outline; sound: none.
+- **Booking confirmed** (level 2): the calendar cell fills and the crew-day meter settles with a soft stamp; reduced motion: instant fill; sound: one soft stamp, opt-in.
+- **Conflict refused** (level 1): the conflicting window is outlined with a text reason and the next free slot pulses once; reduced motion: static outline; sound: none.
 - **Cancellation posted** (level 2): the penalty line appears once and the slot clears; reduced motion: final state; sound: none.
-- **Season completed on hired work** (level 3, milestone): the summary settles with operations, spend and the reputation change; reduced motion: static summary; sound: quiet completion, opt-in.
+- **Hired season completes** (level 3, earned): the summary settles with operations, spend and the standing change; reduced motion: static summary; sound: quiet completion, opt-in.
 
 ## Open questions
 
-- Is a contractor-only season a viable mode or only a stress test?
+- Is a contractor-only season a viable mode or only a stress test - and should the UI say which?
 - Should reputation decay, and how fast?
-- How much of the calendar should be a real calendar versus a list of windows?
+- How much of the calendar should be a real grid versus a list of windows on a narrow screen?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and can be inspected.
+- [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] A quote shows its rate, scope and staleness before booking.
-- [ ] An overlapping booking is refused with the conflicting window.
-- [ ] Capacity reflects contractor slots and still honors truck-slot bounds.
-- [ ] A cancellation charges its penalty exactly once and frees the slot.
-- [ ] Reputation changes are reflected in the capacity percentage with before and after.
-- [ ] A hired work order completes through the same crop path as an owned machine.
-- [ ] Any operation impossible for all contractors is reported as a finding, not routed around.
+- [ ] An overlapping booking is refused with the conflicting window and the next free slot offered.
+- [ ] Capacity reflects contractor crew-days and still honours truck-slot bounds.
+- [ ] A cancellation charges its penalty exactly once, frees the slot, and the receipt shows both.
+- [ ] Reputation change is shown before and after, or explicitly marked unpublished.
+- [ ] A hired work order is visibly tagged as hired and completes through the same crop path as owned machinery.
+- [ ] An operation impossible for all contractors is reported as a finding, never routed around by buying a machine.
+- [ ] No contractor, quote or tool id is the primary label; operations, contractors and windows are picked by name and capability.
+- [ ] Every rate and capacity number carries its unit, and an unpublished capacity reads "unavailable", never zero.
+- [ ] The booking dialog is keyboard-complete, 360 px overflow-free and axe-clean.
 
 ## Core dependencies (out of scope)
 
-- Contractor pools, quoted rates, capacity and penalties are engine contractor authority (`hire-contractor.ts:193-220`); the UI displays them.
-- Scheduler capacity and truck-slot bounds are scheduler behavior; the UI shows the result.
-- Reputation and neighbour standing are engine authority (`community.ts`); the UI shows the adjusted percentage.
+- Contractor pools, quoted rates, capacity and penalties are engine contractor authority; the UI displays them.
+- Scheduler capacity and truck-slot bounds are scheduler behaviour; the UI shows the result.
+- Reputation and neighbour standing are engine authority; the UI shows the adjusted percentage.
 - Crop completion from a work order is engine crop authority; the UI never settles it itself.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
-- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - The desk is four tables and a calendar without a season frame: the player cannot see "which operation is due next and what will it cost me this week" in one line. `services` are static blurbs (`contractor-desk.tsx:39-49`, `:296-318`), not the actual due operations.
-  - Staleness is a real engine concept (quotes move by week, `crew-plan.ts:16-40` filters past weeks) but the UI never says a quote is old; the wizard silently uses `weeks[0]` (`contractor-booking-wizard.tsx:50`).
-  - The conflict is discovered late: `markerFor` can mark a week "Booked" (`contractor-desk.tsx:98-106`) yet the wizard's week list does not disable or tag booked weeks, so a student can complete a form that the engine will refuse.
-  - The estimate is not reconciled: the wizard warns "the engine quotes at booking and settles on completion" (`contractor-booking-wizard.tsx:114-118`) but after submit nothing compares the quoted crew cost with the ledger posting.
-  - Cancellation is invisible as a verb: the penalty is only a sentence in the wizard; there is no per-booking detail with "Cancel this booking (costs $X)" and no receipt afterwards.
-  - Reputation is shown as a band and score in one place and raw fields in another; the capacity percentage it produces is never attributed.
-  - Equipment has no contractor-only identity: a no-machinery farm sees empty machine chips (`equipment-desk.tsx:599-605`) rather than "You own no machines - work is hired from the Contractor desk."
-  - A dead end (no contractor can perform an operation) has no surface; the player would infer it from repeated refusals.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.
+- Quote staleness needs a quote timestamp or phase from the contractor market projection; the UI cannot invent it.

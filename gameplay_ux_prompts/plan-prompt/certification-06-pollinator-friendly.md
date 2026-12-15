@@ -39,6 +39,8 @@
 | Apply | Card → "Apply" | Acres, confirmation | Fee charged; dated status |
 | Preview sale | Sale screen | Crop, buyer | Premium line only when eligible |
 
+- Habitat and spray forms use farm pickers: field from the field list (crop and hive distance shown), work kind and drift class from fixed lists, area bounded by the field's acres with an acre unit, wind a bounded number with its unit defaulted from the weather, and buffer distance computed and shown read-only - the player never types a field id or a buffer number.
+
 ## Screens and panels
 
 - **Two-stream checklist:** Habitat rows (work kind, area, date, evidence) and Spray practice rows (ticket, drift class, wind, buffer, date), each with complete/missing status.
@@ -55,6 +57,8 @@
 - **After actions:** ledger lines, updated map layers, checklist rows and journal entries.
 - A missing habitat or spray record blocks the premium and names which stream is incomplete.
 - Audit and suspension are persistent and recoverable.
+- **In-dialog receipt:** Apply ends on the pollinator card with a receipt - fee posted once, dated status, the two stream counts and the audit chance - and each habitat or spray ticket receipt shows the stream it counted, the row it completed and the buffer status at that moment.
+- **Deal visible before commitment:** the spray safety card shows wind, drift class, product bee hazard and buffer distance together before the spray is confirmed, and the Apply summary repeats fee, both streams and the buffer rule in one block.
 
 ## Progression and unlocks
 
@@ -83,6 +87,8 @@
 - Checklists are real form tables with labels and error text.
 - Numbers carry units (metres, ¢, %).
 - Reduced motion disables map animations.
+- Keyboard: the two checklists are tabbed tables, the map layer has a text list with the same rows, and the spray warning's alternatives are reachable without the mouse; Escape closes the ticket form and returns focus to the spray planner. At 360 px the stream checklists stack and the buffer label wraps under the map with no horizontal overflow; Log ticket and Apply stay 44 px targets and axe reports no serious or critical violations with the ticket form open.
+- Names match visible content: buffer status is announced as "Buffer 42 metres, below the 60 metre minimum", and hazard warnings read icon plus words rather than colour alone.
 
 ## Player mental model and learnability
 
@@ -98,6 +104,8 @@
 - **Assuming one evidence stream is enough** - prevention: the checklist labels Habitat and Spray practice separately with their own counts; recovery: the apply step names the incomplete stream and links to it.
 - **Trusting a premium line on an ineligible outlet** - prevention: the sale preview shows the premium only when records and buyer eligibility both pass; recovery: the reason line names the missing stream or the ineligible outlet.
 - **Reading a suspension as permanent** - prevention: the suspension banner shows the reason and the recovery steps; recovery: the reinstatement path is one click from the banner.
+- **An unknown buffer reads as zero risk** - prevention: an unknown hive location shows "Buffer not checked - hive location unknown" and holds the spray at amber, never green; recovery: the card links to placing the hive or choosing another field.
+- **One stream's count is mistaken for the whole checklist** - prevention: each stream shows its own "X of Y" and the apply step names the incomplete one; recovery: the blocked apply links straight to the missing stream.
 
 ## Emotional experience and pacing
 
@@ -128,6 +136,11 @@
 - [ ] Audit and suspension are persistent and recoverable.
 - [ ] The fee and obligations are shown before applying.
 - [ ] Duplicate applications never charge twice.
+- [ ] Field, work kind, drift class and product are picked from lists; area and wind are bounded and unit-labelled; buffer distance is computed and read-only.
+- [ ] Apply and each ticket end in an in-dialog receipt that shows the stream counts and the buffer status at that moment.
+- [ ] An unknown buffer reads "not checked", never zero risk, and a risky spray is warned about before commitment with named alternatives.
+- [ ] Each stream shows its own count, and an incomplete apply names the stream it is missing.
+- [ ] At 360 px the checklists and map text list do not overflow horizontally, and axe is clean with the ticket form open.
 
 ## Core dependencies (out of scope)
 

@@ -38,6 +38,9 @@ Turn a field of stems into a gift shop: design bouquets and wreaths at the finis
 | Hold in cooler | Finished lot > "Store" | Lot, cooler slot | Slows shelf-life loss if a cooler is available |
 | Dispose expired | Finished lot > "Dispose" | Lot | Posts the disposal charge and clears the lot |
 | View recipe card | Finishing Bench > recipe | - | Shows inputs, yield, labour, shelf life and price |
+| Pick stem lot | New batch dialog > Stem lot | Picker of on-hand lots with grade, stems left and made-on day; a lot below the recipe's grade requirement is disabled with the reason | Caps the batch size at that lot's stems |
+| Set batch size | New batch dialog > Quantity | Stepper of whole batches, 1 to the cap set by stems and finishing labour, default 1 | Recomputes stems used, labour minutes and expected bouquets |
+| Choose wrap | Finished lot > Package | Select of published wrap styles, default "Standard" | Shows the price change within the published band |
 
 ## Screens and panels
 
@@ -54,6 +57,8 @@ Turn a field of stems into a gift shop: design bouquets and wreaths at the finis
 - **After commitment:** journal line ("Made 24 bouquets (A grade) - shelf life 10 days"), inventory delta and labour posting.
 - **Warnings:** "This finished lot expires in 2 days", "Made from cull stems - it will sell at a heavy discount", "No cooler space; shelf life is ticking faster".
 - **Never hide:** that shelf life is running, the grade inherited from the source stems, or why a sale was refused.
+- **In-dialog receipt:** after a batch or a sale the dialog stays on the result - outcome line, stems consumed, labour posted, finished pieces with their shelf-life date, and net proceeds - with "Do another" and "Done" instead of closing into a toast.
+- **The deal before commitment:** the Review step restates stems in, labour, expected output, shelf-life start, price range and cash before -> after, with each projection tagged "(estimate)"; one batch never starts from a single click.
 
 ## Progression and unlocks
 
@@ -81,6 +86,8 @@ Turn a field of stems into a gift shop: design bouquets and wreaths at the finis
 - Countdowns are written in days and hours, and are also available as a plain sentence for screen readers.
 - Recipe tiles have text descriptions, not image-only labels.
 - Reduced motion disables the wrapping animation; numbers use tabular figures with units.
+- At 360 px the recipe tiles stack in one column and the batch dialog becomes a bottom sheet with sticky actions; no horizontal overflow, and the quantity stepper, wrap picker and lot rows keep 44 px targets.
+- Axe stays free of serious/critical findings on the bench and both dialogs, and each control's name matches its visible label ("Stem lot, A grade, 120 stems left", not a lot id).
 
 ## Player mental model and learnability
 
@@ -96,6 +103,8 @@ Turn a field of stems into a gift shop: design bouquets and wreaths at the finis
 - **Selling a cull-stem bouquet as premium** - prevention: the inherited grade badge is on the finished lot and the warning names the heavy discount; recovery: the sale preview shows the actual price before confirmation.
 - **Starting a batch without enough A-grade stems** - prevention: the recipe tile shows the grade requirement and the stem picker caps at available; recovery: "Pick another recipe" suggests an alternative.
 - **Typing a price for finished goods** - prevention: the sale dialog states the price comes from the market; recovery: the receipt shows the settled engine price.
+- **A batch capped silently by labour or stems** - prevention: the quantity stepper shows "max 6 today" with the reason (stems left or crew hours) and stops there; recovery: the field explains the cap and offers "Queue for tomorrow" instead of accepting a number it will trim.
+- **The shelf-life countdown reading "0 days" on a lot that still has hours** - prevention: the countdown shows days and hours plus a plain sentence ("expires this afternoon"); recovery: the sale dialog re-checks the lot at confirm and either settles or explains the block.
 
 ## Emotional experience and pacing
 
@@ -127,6 +136,11 @@ Turn a field of stems into a gift shop: design bouquets and wreaths at the finis
 - [ ] The published price is used; a player-entered price has no effect and the UI says so.
 - [ ] Every batch and sale appears in the journal/inbox and can be inspected.
 - [ ] A failed batch or sale leaves stems, cash and inventory unchanged.
+- [ ] No raw tool name, JSON or lot id appears on the bench; stem lots and finished lots are chosen by name, grade and quantity.
+- [ ] Every number is bounded and unit-labelled: batch size is whole and capped by stems and labour, countdowns show days and hours, and a price range is tagged "(estimate)".
+- [ ] Current state sits beside the choice: stems by grade on hand, cooler slots free and cash before -> after in the batch dialog.
+- [ ] The batch dialog ends in an in-dialog receipt (stems consumed, labour posted, output with shelf-life date) with "Do another" and "Done".
+- [ ] A 360 px render of the bench and both dialogs has no horizontal overflow and passes axe with no serious/critical findings.
 
 ## Core dependencies (out of scope)
 

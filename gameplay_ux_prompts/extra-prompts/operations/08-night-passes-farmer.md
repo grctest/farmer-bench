@@ -41,6 +41,9 @@ You leave standing orders on the farmhouse table before bed. Overnight the rules
 | Open a proposed order | Brief entry | - | The work order the rule created |
 | Inspect an advisory rule | Brief entry | - | What it suggested and why nothing ran |
 
+- Adding a rule is a kind picker plus a target picker drawn from the farm's own entities, with the capability ("performs work", "advises only", "checks") shown in the form before it is saved - not only after the first night.
+- The night summary repeats the affected counts ("3 perform work, 2 advise only") with the enabled rule names, so starting the night is a bounded, reversible-looking decision.
+
 ## Screens and panels
 
 - **Rule card:** name, kind, capability label, target, enabled toggle and "last night: proposed / advised / quiet".
@@ -56,6 +59,8 @@ You leave standing orders on the farmhouse table before bed. Overnight the rules
 - **After commitment:** the brief shows the order and outcome; a proposed order is one click away.
 - **Advice is styled differently:** advisory entries are quieter, use "suggested", and never show a work-order id as if it were created.
 - **Never hide:** a rule that failed, a kind with no executor, or a pass that did not run - the brief names it and the reason.
+- **In-dialog receipt:** the night summary the player confirms is answered by the brief that follows - the same counts, now with each rule's outcome - and the brief stays on screen until dismissed, with "Plan the morning" as the next step.
+- **Deal visible before commitment:** before Night, the confirmation lists the rules that will run in order with their capability, so the player knows what can and cannot happen while they sleep.
 
 ## Progression and unlocks
 
@@ -83,6 +88,8 @@ Night rules act through crew and machines, and the brief attributes each effect 
 - Order numbers are tabular and copyable.
 - Reduced motion: entries appear in order without stagger; the night transition is a text change.
 - Sound is opt-in: a soft page-turn per brief section and a quiet morning chime.
+- Keyboard: the brief is one ordered list reachable with Tab, each entry expandable with Enter, and the rule form is completable without a mouse (kind, target, toggle, save).
+- At 360 px the timeline is a single column - sequence number, outcome chip and result line wrap under the rule name - with no horizontal overflow, and outcome chips meet the 44 px target.
 
 ## Player mental model and learnability
 
@@ -98,6 +105,8 @@ Night rules act through crew and machines, and the brief attributes each effect 
 - **The brief order is wrong or unlisted** - prevention: sections and sequence numbers come from the engine's execution order; recovery: the AI cockpit log shows the same order for comparison.
 - **A rule kind silently does nothing** - prevention: every kind has a capability label and a "last night" outcome; recovery: the brief marks it as advisory or unimplemented.
 - **Trust risk - capital automation appears to spend but only notices** - prevention: capital entries carry the same capability labels; recovery: the ledger shows no spend when none happened.
+- **An unimplemented rule looks disabled without a reason** - prevention: its card carries the capability label and "isn't automated yet" in text; recovery: the brief marks it as advisory or unimplemented.
+- **A rule that did not run reads as a quiet night** - prevention: "Couldn't run - reason" is a distinct chip, never folded into "Checked - nothing to do"; recovery: the rule card's "last night" line keeps the same reason.
 
 ## Emotional experience and pacing
 
@@ -128,6 +137,10 @@ Night rules act through crew and machines, and the brief attributes each effect 
 - [ ] A rule kind that only emits a notice is visibly advisory and never shows a created order.
 - [ ] Capital rules show real effects or an honest advisory label.
 - [ ] Scheduler passes appear after standing rules, in order.
+- [ ] No raw rule kind, pass name or JSON appears on a player surface; kinds read in plain words with the engine name only in a details disclosure.
+- [ ] The pre-night summary is bounded and complete (enabled rules by capability), and the post-night brief repeats it with outcomes so the player can compare.
+- [ ] Every brief entry is a receipt line - performed, proposed with its order link, advised, checked or failed with a reason - and the brief stays until dismissed.
+- [ ] A test names the advisory distinction: a rule that only emits a notice never renders a created order id or an "executed" chip.
 
 ## Core dependencies (out of scope)
 

@@ -181,7 +181,7 @@ export interface HerdState {
   lastPickupDay?: number;
   /** Rebreeding pressure 0..1; rises with days open. */
   rebreedingPressure?: number;
-  /** Days open since last calving/breeding eligibility. */
+  /** Days open since the last calving, written by the Night tick from persisted dates: 0 while a female is bred, otherwise the days since her colostrum or farrowing birth stamp. The cull classifier reads this field, so an `open` status alone must not imply an immediate `open_cow` cull; never written for non-breeding species, and a herd with no birth stamp keeps whatever value it already carries. */
   daysOpen?: number;
   /** Last recorded calving interval in days. */
   calvingIntervalDays?: number;

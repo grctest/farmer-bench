@@ -43,6 +43,8 @@ You are running the big freezer: the line that can take almost anything and keep
 | Hold | Lot -> Hold | - | Ages |
 | Status | Line card | - | Utilization, batches, next action |
 
+- The batch dialog uses a raw-lot picker (crop, kg, grade - never a lot id), a whole-kg number field with a slider bounded to the lesser of the lot's kg and today's remaining 300 kg/day, the unit chip "kg", and a default at that maximum; the $/kg line is read-only text, not an input.
+
 ## Screens and panels
 
 - **Shop card:** "$56,000. 300 kg/day. Keeps about 97%. 180-day shelf. Sells near $15/kg - the volume line."
@@ -62,6 +64,8 @@ You are running the big freezer: the line that can take almost anything and keep
 - **Spoilage:** reported with kg and value lost.
 - **Sale:** $15/kg read-only; gate explained.
 - **NAV:** once.
+- **The deal before the trigger:** the batch dialog states raw lot, kg in, kg out at 97%, shelf date, estimated gross and cash effect in one block before confirm - the est. $29,100 is labelled "estimate" and never styled as settled.
+- **In-dialog receipt:** after the batch, the dialog keeps the settled figures (kg frozen, shelf date, lot reference as a human label) with "Start another" and "Done"; the sale receipt repeats $15/kg read-only and the net cash line.
 
 ## Progression and unlocks
 
@@ -96,6 +100,8 @@ You are running the big freezer: the line that can take almost anything and keep
 - Units: kg, kg/day, $/kg, $, days.
 - Numeric field plus slider.
 - Reduced motion; screen-reader labels.
+- The kg slider and number field are one labelled control group ("Batch size, kg") reachable by Tab with arrow-key stepping; the lot picker opens with Enter and the selected lot is announced.
+- At 360 px the batch dialog stacks picker, slider, preview and footer with no horizontal overflow, the slider thumb and buttons are 44 px, and axe is clean with the dialog open; the accessible names match the visible labels ("Start batch", "Sell").
 
 ## Player mental model and learnability
 
@@ -111,6 +117,9 @@ You are running the big freezer: the line that can take almost anything and keep
 - **Ignoring the 180-day shelf** - prevention: amber at 30 days, red at 7, with kg at risk; recovery: spoilage is reported with kg and value.
 - **Over-capacity batches** - prevention: the slider is capped at 300 kg/day; recovery: reduce or split.
 - **Treating throughput as automatic** - prevention: the utilization gauge reads "used 45% today"; recovery: an optional duty can keep it fed with a preview and a minimum-stock guard.
+- **A lot greyed out in the picker with no reason** - prevention: each disabled lot row says why ("already frozen", "past shelf life", "reserved"); recovery: the row links to inspect or salvage.
+- **A missing shelf date or grade read as fine** - prevention: an unpriced or ungraded lot shows "not graded" / "shelf date unknown", never a blank or a zero; recovery: the lot inspector offers the salvage or grading step.
+- **The batch dialog trapping focus** - prevention: Escape closes with a discard guard and focus returns to the "Start batch" button; recovery: the draft survives and reopens with the same kg.
 
 ## Emotional experience and pacing
 
@@ -142,6 +151,11 @@ You are running the big freezer: the line that can take almost anything and keep
 - [ ] Quality carries through.
 - [ ] NAV counts line and stock once.
 - [ ] Failures are specific and recoverable.
+- [ ] The batch dialog shows raw lot, kg in, kg out, shelf date, estimated gross and cash effect before confirm, with the gross labelled "estimate".
+- [ ] The batch kg is whole, bounded by the lot and today's 300 kg/day, unit-labelled, and defaulted; the $15/kg price is read-only text.
+- [ ] The line card, batch dialog and sale receipt share one shell and end in an in-dialog receipt with a next step.
+- [ ] At 360 px the batch dialog has no horizontal overflow, targets are 44 px, axe is clean, and a test names the 97% in/out preview.
+- [ ] A disabled lot in the picker shows its reason and a missing grade or shelf date reads "not graded" / "unknown", never zero.
 
 ## Core dependencies (out of scope)
 

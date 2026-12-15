@@ -41,6 +41,8 @@ You are starving the weed seedbank instead of spraying it. The field is just at 
 | Winter lay-up | Weeder card > Winter | Confirm | Fee posts; unavailable until reactivated |
 | Sell / auction | Holdings > Weeder | Private or auction | Proceeds or receivable |
 
+- Depth is a bounded stepper (in/cm) with a default; the field picker shows weed stage and crop type and greys non-row crops with the reason on the row; the operator is a picker.
+
 ## Screens and panels
 
 - **Weeding Planner:** field picker with weed pressure, weed stage, crop type, soil moisture and trafficability; depth control; preview of weeds removed, crop safety, fuel, hours and cost.
@@ -59,6 +61,8 @@ You are starving the weed seedbank instead of spraying it. The field is just at 
 - **Oversized weeds:** refusal with "Mow or spray first" as the next action.
 - **Crop safety:** a non-row crop is refused; a marginal stage shows a crop-injury warning before confirming.
 - **Wear:** a low-condition weeder shows lower acres and a weaker weed reduction.
+- **The deal before the trigger:** the preview shows acres, hours, litres, dollars, weeds removed and crop safety beside the weed-stage window, so the pass is judged against the window before confirm.
+- **In-dialog receipt:** the result stage seals the pass and keeps the settled acres, fuel, hours, cost, weeds removed and the seedbank point with "Weed another field" and "Done".
 
 ## Progression and unlocks
 
@@ -91,6 +95,8 @@ You are starving the weed seedbank instead of spraying it. The field is just at 
 - Reduced motion removes field animation.
 - Units shown (ac, h, L, hp, m); the seedbank trend has a text summary.
 - Tables have headers and readable row heights.
+- At 360 px the weed-stage strip, field picker and preview stack with no horizontal overflow, targets are 44 px, and axe is clean with the planner open.
+- The weed-stage strip announces the stage and the crop-safe band as text, and "Weed" matches its visible label.
 
 ## Player mental model and learnability
 
@@ -106,6 +112,9 @@ You are starving the weed seedbank instead of spraying it. The field is just at 
 - **Weeding weeds too large** - prevention: "Too large to uproot - mow or spray first"; recovery: the next-step action is in the refusal.
 - **Running a non-row crop** - prevention: "This weeder works between rows; this crop is solid-seeded"; recovery: the alternative implement is named.
 - **Injuring the crop at a marginal stage** - prevention: an injury warning before confirm; recovery: the log records the stage and any injury.
+- **A field greyed out with no reason** - prevention: disabled fields say why ("solid-seeded crop", "weeds too large", "below threshold"); recovery: the row offers the next implement or the mow/spray step.
+- **A missing weed-pressure reading read as clean** - prevention: an unsurveyed field shows "not surveyed", not zero weeds; recovery: survey before planning.
+- **The seedbank trend implying more certainty than it has** - prevention: the trend is labelled historical with the current point marked as this season; recovery: the text summary states the direction and the data behind it.
 
 ## Emotional experience and pacing
 
@@ -136,6 +145,11 @@ You are starving the weed seedbank instead of spraying it. The field is just at 
 - [ ] Fuel, hours, condition and cash change exactly once.
 - [ ] The weeding log and seedbank trend persist and are inspectable.
 - [ ] Retrying a rejected pass does not double-charge or double-weed.
+- [ ] No raw tool name, JSON or id appears on the weeding surface; the weed stage is words plus a scale, and refusals are sentences with a next action.
+- [ ] An unsurveyed field shows "not surveyed", never an implied clean field.
+- [ ] The seedbank trend is labelled historical and has a text summary for screen readers.
+- [ ] The deal (acres, hours, litres, dollars, weeds removed, crop safety) is visible before Weed, and the receipt keeps the settled result and seedbank point.
+- [ ] At 360 px the planner has no horizontal overflow and axe is clean; a test names the clean-field skip (nothing is spent when the pass is skipped).
 
 ## Core dependencies (out of scope)
 

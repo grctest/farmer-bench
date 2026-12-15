@@ -208,9 +208,10 @@ function CapacityBoard({
         <Button
           size="sm"
           variant="outline"
+          title="get_action_capacity"
           onClick={() => onOpenTool('get_action_capacity')}
         >
-          Open get_action_capacity
+          Open capacity details
         </Button>
       ) : null}
     </div>

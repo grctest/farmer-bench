@@ -11,6 +11,7 @@ import {
   type ProviderPreflight,
   type ProviderRequest,
   type ProviderResponse,
+  redactProviderText,
   requestFingerprint,
   splitUsage,
 } from './types.ts';
@@ -114,6 +115,7 @@ export class OpencodeProvider implements ProviderAdapter {
           `opencode API error ${response.status}${
             detail === '' ? '' : `: ${detail.slice(0, 500)}`
           }`,
+          this.apiKey,
         );
       }
       const record = asRecord(await response.json());
@@ -182,6 +184,7 @@ export class OpencodeProvider implements ProviderAdapter {
           `opencode model listing failed ${response.status}${
             detail === '' ? '' : `: ${detail.slice(0, 500)}`
           }`,
+          this.apiKey,
         );
       }
       const listing = asRecord(await response.json());
@@ -283,9 +286,14 @@ function numeric(value: unknown): number | undefined {
 function providerHttpError(
   response: OpencodeHttpResponse,
   message: string,
+  secret: string | undefined,
 ): Error {
   const retryAfter = response.headers?.get('retry-after');
-  return Object.assign(new Error(message), {
+  const redacted = redactProviderText(
+    message,
+    secret === undefined ? [] : [secret],
+  );
+  return Object.assign(new Error(redacted), {
     status: response.status,
     ...(retryAfter === null || retryAfter === undefined ? {} : { retryAfter }),
   });
@@ -334,7 +342,11 @@ function normalizeToolCalls(
     if (name === null) continue;
     const args =
       call['args'] ?? call['arguments'] ?? fn['arguments'] ?? fn['args'] ?? {};
-    calls.push({ name, args: parseArguments(args) });
+    calls.push({
+      ...(typeof call['id'] === 'string' ? { id: call['id'] } : {}),
+      name,
+      args: parseArguments(args),
+    });
   }
   return calls;
 }

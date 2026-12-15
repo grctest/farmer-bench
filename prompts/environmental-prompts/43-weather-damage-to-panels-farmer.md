@@ -54,5 +54,5 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 - New or renamed symbols: `src/farmbench/engine/infrastructure-assets.ts#COLD_STORE_FLOOD_DAMAGE_FACTOR`, `src/farmbench/engine/infrastructure-assets.ts#COLD_STORE_FLOOD_PROTECTION_FACTOR`, `src/farmbench/engine/infrastructure-service.ts#fieldInfrastructureServiceFactor`.
 - Relevant changed files: `src/farmbench/engine/infrastructure-assets.ts`, `src/farmbench/engine/power-system.ts`, `src/farmbench/engine/diversified-enterprises.ts`, `src/farmbench/engine/events.ts`.
 - Resolved since the matching audit: storm/flood structure writes and NAV write-downs remain canonical and extremes are default-enabled.
-- Remaining high-priority caveat: [High] the hail swath reaches crops but not panels, and fire damage still bypasses the canonical resale write.
+- Remaining high-priority caveat: [High] the hail swath reaches crops but not panels, and fire still double-damages structures through the generic storm loop plus the targeted burn.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/weather-damage-to-panels-farmer/findings-and-fixes.md`.

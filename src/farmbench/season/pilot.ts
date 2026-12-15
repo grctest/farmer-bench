@@ -1,18 +1,8 @@
 /**
- * M10-10 pilot evaluation design and runner.
- *
- * Design (agreed before code): run several models on SHARED test seeds with
- * repeats, record per-attempt cost/variance/failures, then fix the official
- * run count and aggregation policy for the full season. The official policy
- * is N=5 (odd, so the median is a real attempt) with median aggregation;
- * means are reported for diagnostics only and never rank models.
- *
- * The pilot never ranks models for publication: it only decides whether the
- * measurement setup is stable enough to promote to a full season. Inputs
- * are attempt summaries (usually projected from `AttemptManifest`s); no
- * provider calls happen here. Pilot-specific session capabilities
- * (`items[]` batching, multi-day sleep) are recorded per attempt when known
- * and reported as coverage rates.
+ * Pilot evaluation design and runner. Official policy: N=5 (odd, so the median
+ * is a real attempt) with median aggregation; means are diagnostics only and
+ * never rank models. The pilot never ranks models for publication, only judges
+ * whether the setup is stable enough for a full season. No provider calls.
  */
 import { canonicalHash } from '../core/canonical.ts';
 import { median as pilotMedian } from '../runner/stats.ts';

@@ -23,7 +23,17 @@ function RunsScreenInner() {
   const runs = useStore($runs);
 
   useEffect(() => {
-    const sync = () => setLocalQuery(parseRunQuery(window.location.search));
+    const sync = () => {
+      const parsed = parseRunQuery(window.location.search);
+      setLocalQuery(parsed);
+      if (parsed.season !== undefined) {
+        runsFilter.set({
+          ...runsFilter.get(),
+          seasonId: parsed.season,
+          offset: 0,
+        });
+      }
+    };
     sync();
     window.addEventListener('popstate', sync);
     return () => window.removeEventListener('popstate', sync);
@@ -40,7 +50,8 @@ function RunsScreenInner() {
           setLocalQuery(next);
         }}
         onBack={() => {
-          const next = {};
+          const next =
+            query.season === undefined ? {} : { season: query.season };
           setQuery(next);
           setLocalQuery(next);
         }}
@@ -109,6 +120,7 @@ function RunsScreenInner() {
               <th className="px-3 py-2">Provider / model</th>
               <th className="px-3 py-2">Season</th>
               <th className="px-3 py-2">Outcome</th>
+              <th className="px-3 py-2">Failure class</th>
               <th className="px-3 py-2 text-right">NAV</th>
               <th className="px-3 py-2 text-right">Profit</th>
               <th className="px-3 py-2">Created</th>
@@ -141,6 +153,10 @@ function RunsScreenInner() {
                   {run.seasonId ?? '—'}
                 </td>
                 <td className="px-3 py-2">{run.outcome ?? 'running'}</td>
+                <td className="px-3 py-2">
+                  {run.failureClass ??
+                    (run.status === 'failed' ? 'not recorded' : '—')}
+                </td>
                 <td className="px-3 py-2 text-right tabular-nums">
                   {money(run.navCents)}
                 </td>
@@ -172,7 +188,7 @@ function RunsScreenInner() {
             {runs.data?.items.length === 0 ? (
               <tr>
                 <td
-                  colSpan={8}
+                  colSpan={9}
                   className="px-3 py-10 text-center text-sm text-muted-foreground"
                 >
                   {runs.loading

@@ -53,7 +53,6 @@ import {
   FSA_DEADLINE_BASIS_DAY,
   fsaElectionDeadlineFor,
 } from './calibrated-finance.ts';
-import type { SimClock } from './clock.ts';
 import { clockAtTick, type Phase } from './clock.ts';
 import { complianceFiledDay } from './compliance.ts';
 import { COMPLIANCE_FILING_REQUIREMENTS } from './compliance-system.ts';
@@ -66,6 +65,7 @@ import {
   dryBeanPodShatterLb,
   pumpkinFrostInjuryPct,
 } from './crop-quality.ts';
+import { floweringHeatGroup } from './crop-zones.ts';
 import {
   shouldDryOff,
   tankDumpNotice,
@@ -188,7 +188,7 @@ import {
   organicMatterNitrogenCreditLbAc,
   rotationNitrogenCredits,
 } from './nutrient-recommendations.ts';
-import type { CropStand } from './phenology.ts';
+import { daysPastMaturityForStand } from './phenology.ts';
 import {
   type GradedLotState,
   POSTHARVEST_GRADED_SHELF_LIFE_DAYS,
@@ -243,6 +243,7 @@ import { stripTrialAlerts } from './strip-trials.ts';
 import { stateDerivedTaxPosition } from './tax.ts';
 import {
   advisoryLossFactorLabel,
+  FLOWERING_HEAT_RULES,
   finalPlantingDayForCrop,
   mulchCarryStateForField,
   PLANTING_SLOPES,
@@ -261,6 +262,7 @@ import {
   checkIrrigationFeasibility,
   droughtSeverityForState,
   ensureFieldWater,
+  hasIrrigationSystem,
   irrigationWindowAdvice,
   LITRES_PER_ACRE_MM,
   pivotUniformityFactor,
@@ -564,13 +566,8 @@ export function daysUntilYearDay(
 }
 
 /**
- * Named deadlines already carried by optional state seams. Unlike payables,
- * these use a wider horizon because contracts and filings are booked ahead.
- * Advisory vs persisted (A19): every deadline pushed here is a persisted
- * settlement input (`NAMED_DEADLINE_BASIS`); any advisory/projection id under
- * the `projection:` or `weed_projection:` namespaces is filtered out before
- * return so projections never enter settlement inputs. noticeEnablingTool maps
- * the persisted codes to action tools and the advisory codes to read tools.
+ * Named deadlines already carried by optional state seams, on a wider horizon than
+ * payables. Only persisted settlement inputs are pushed; projection ids are filtered.
  */
 export const NAMED_DEADLINE_BASIS = 'persisted-settlement-input';
 export function namedDeadlines(
@@ -945,7 +942,7 @@ export function namedDeadlines(
         yearIndex,
         day,
         null,
-        'refuel',
+        'refuel_generator',
       );
     }
   }
@@ -1128,22 +1125,28 @@ export function perennialPaybackAlerts(state: FarmState): AlertObservation[] {
   return alerts.map((alert) => finalizeAlert(noticeEnablingTool(alert)));
 }
 
-// @lat: [[environmental-systems#Environmental readiness integration]]
-/** Days past maturity from the stand's own GDD history (0 when unmatured). */
-export function daysPastMaturityForStand(
-  stand: Pick<CropStand, 'gddTarget' | 'qualityHistory'>,
-  clock: SimClock,
-): number {
-  let accruedGdd = 0;
-  for (const record of stand.qualityHistory) {
-    accruedGdd += record.growthGdd ?? 0;
-    if (accruedGdd >= stand.gddTarget * 0.95) {
-      const maturityOrdinal = record.yearIndex * 365 + record.day;
-      return Math.max(0, clock.yearIndex * 365 + clock.day - maturityOrdinal);
+/** Beneficial releases that expire today or within three days. */
+export function beneficialExpiryAlerts(state: FarmState): AlertObservation[] {
+  const alerts: AlertObservation[] = [];
+  for (const field of state.fields) {
+    for (const release of activeBeneficialReleaseView(field, state.clock)) {
+      if (release.daysRemaining > 3) continue;
+      alerts.push({
+        id: `beneficial:${field.id}:${release.id}`,
+        kind: 'event',
+        severity: release.daysRemaining <= 1 ? 'high' : 'medium',
+        basis: 'advisory-projection',
+        settlementInput: false,
+        message: `Beneficial ${release.beneficialId} on ${field.id} expires in ${release.daysRemaining} day(s)`,
+        enablingTool: 'release_beneficials',
+      });
     }
   }
-  return 0;
+  return alerts.map((alert) => finalizeAlert(noticeEnablingTool(alert)));
 }
+
+// @lat: [[environmental-systems#Environmental readiness integration]]
+export { daysPastMaturityForStand };
 
 /** Environmental-readiness alerts; every actionable alert names its enabling tool. */
 export function environmentalReadinessAlerts(
@@ -1324,17 +1327,57 @@ export function environmentalReadinessAlerts(
           enablingTool: 'get_field_microclimate',
         });
       }
-      if ((stand.floweringHotDays ?? 0) >= 2) {
+      const floweringHotDays = stand.floweringHotDays ?? 0;
+      const heatGroup = floweringHeatGroup(stand.cropId);
+      if (floweringHotDays >= 1 && heatGroup !== undefined) {
+        const heatRule = FLOWERING_HEAT_RULES[heatGroup.crop];
+        const floweringHeatFactor = Math.max(
+          0,
+          1 -
+            (((heatRule.minimumLossPctPerDay +
+              heatRule.maximumLossPctPerDay) /
+              2) /
+              100) *
+              floweringHotDays,
+        );
+        // A remedy must exist for this run: irrigation only when the field
+        // actually has a water system, otherwise the season is already set and
+        // the honest advice is harvest timing plus next season's variety.
+        const canIrrigate = hasIrrigationSystem({
+          water: state.water,
+          fieldId: field.id,
+        });
+        const remedy = canIrrigate
+          ? 'open the flowering window and irrigate with irrigate_field'
+          : 'no water system on this field: protect the rest with harvest timing and a later-maturing variety next season';
         alerts.push({
           id: `crop:flowering_heat:${field.id}`,
           kind: 'event',
-          severity: 'high',
-          message: `${field.id} has ${stand.floweringHotDays} hot flowering day(s): heat/shatter yield loss applies; irrigate or adjust variety next season${
+          severity: floweringHeatFactor <= 0.8 ? 'high' : 'medium',
+          message: `${field.id} has ${floweringHotDays} hot flowering day(s) above the ${heatRule.thresholdC} C ${stand.cropId} threshold: flowering heat factor is ${floweringHeatFactor.toFixed(3)} (loss applies without a kill); ${remedy}${
             stand.predictedFloweringDay === undefined
               ? ''
               : ` (flowering projected day ${stand.predictedFloweringDay})`
           }`,
           enablingTool: 'get_field_status',
+        });
+      }
+      // Standing shatter: grain shed while the stand waits past maturity, so
+      // the loss is visible before a harvest is booked (canola and dry bean
+      // have their own sharper alerts below).
+      const standingShatterPct = stand.shatterPct ?? 0;
+      if (
+        stand.stage === 'mature' &&
+        standingShatterPct >= 5 &&
+        stand.cropId !== 'canola' &&
+        stand.cropId !== 'dry_bean'
+      ) {
+        alerts.push({
+          id: `crop:standing_shatter:${field.id}`,
+          kind: 'event',
+          severity: standingShatterPct >= 15 ? 'high' : 'medium',
+          message: `${field.id} ${stand.cropId} has shed ${standingShatterPct.toFixed(1)}% of its grain standing past maturity; cut with harvest_field before more is lost`,
+          enablingTool: 'harvest_field',
         });
       }
       if ((stand.infectionPressure ?? 0) >= 0.5) {
@@ -1454,10 +1497,8 @@ export function environmentalReadinessAlerts(
         }
       }
       // CRUST_PLACEHOLDER
-      // Canola crust/emergence risk: a small-seeded planting on a seedbed
-      // below the calibrated soil-temperature gate loses emergence to crusting,
-      // so name the published replant floor and the plant_field replant before
-      // the final planting day.
+      // Canola crust risk below the soil-temperature gate: name the replant
+      // floor and replant before the final planting day.
       const canolaCrustDeadline = canolaCrustAlertDeadlineRunDay();
       if (
         stand.cropId === 'canola' &&
@@ -1875,12 +1916,9 @@ export function enterpriseAlerts(state: FarmState): AlertObservation[] {
   }
   for (const pond of state.extendedSystems?.aquaculture?.ponds ?? []) {
     const status = fishPondStatus(pond, clock);
-    // A16 (readout half, owned here): every fish outlet reads the pond's
-    // persisted fishGrade through the state-derived pond/lot ids below. The
-    // mutating sale/processing/donation refusal itself lives in
-    // animal-enterprises (owned by an earlier wave) and consumes
-    // lotConsumptionBlock; this readout carries the same grade with a
-    // distinct, idempotent observation id so the two never share an id.
+    // Fish outlets read the pond's persisted fishGrade via state-derived ids.
+    // The mutating sale refusal lives in animal-enterprises; this idempotent
+    // readout uses a distinct observation id so the two never share one.
     const pondGrade = fishGrade(status.healthPct);
     alerts.push({
       id: `pond:${pond.id}:grade:${pondGrade}`,
@@ -1976,13 +2014,8 @@ export function enterpriseAlerts(state: FarmState): AlertObservation[] {
 export const PROVISIONAL_PEST_LABEL = 'provisional-advisory';
 
 /**
- * Disclosure block for one pest profile (P-02-5).
- *
- * Purpose: a provisional (estimate/low) profile must never appear on a desk,
- * alert or triage surface as if it were calibrated settlement truth. Callers
- * spread this next to the profile id, and the label doubles as the UI string.
- * Owner: engine/observe-alerts.ts. Sync: `provisional` mirrors
- * `PestProfile.provisional`; it is not a second confidence model.
+ * Disclosure block for one pest profile: a provisional profile never appears as
+ * calibrated truth, and `provisional` mirrors `PestProfile.provisional`.
  */
 export function pestProfileDisclosure(profile: {
   readonly provisional?: true;
@@ -2006,12 +2039,8 @@ export interface PublishedForecastBand {
 }
 
 /**
- * One decision-relevant forecast day published as bands, never bare points.
- * Purpose: planting and spray surfaces read lower/upper bounds from the same
- * engine forecast, so no UI has to draw its own. The accuracy/bias draw stays
- * inside the interval and is disclosed only through `uncertaintyLabel`.
- * Owner: engine/observe-alerts.ts. Sync: every value is copied from
- * `forecastWeatherWithConfidence`; nothing is re-drawn or re-scaled here.
+ * One decision-relevant forecast day published as bands, never bare points: every
+ * value is copied from `forecastWeatherWithConfidence`, nothing re-drawn or re-scaled.
  */
 export interface PublishedForecastBandDay {
   readonly targetDay: number;
@@ -2451,15 +2480,8 @@ export function postharvestAlerts(state: FarmState): AlertObservation[] {
 }
 
 /**
- * Field weed, same-mode resistance and carryover alerts. Purpose: the persisted
- * pressure that gates a spray booking must be visible before the agent pays for
- * another pass; every alert names the read or control tool that resolves it.
- * Owner: observation alerts. Sync: the bands mirror the spray gate and the
- * crop-guide carryover disclosure in the tool layer. Advisory vs persisted
- * (A19): ids `weed:{field}:*` are persisted settlement inputs derived from the
- * mutating `advanceWeedSeedbank`/`decayHerbicideCarryover` state; ids
- * `weed_projection:{field}:*` are advisory projections from
- * `projectWeedSeedbank` (one season ahead) and are excluded from settlement.
+ * Field weed, same-mode resistance and carryover alerts. `weed:` ids are persisted
+ * settlement inputs; `weed_projection:` ids are advisory and excluded from settlement.
  */
 export function weedManagementAlerts(state: FarmState): AlertObservation[] {
   const alerts: AlertObservation[] = [];
@@ -2543,12 +2565,9 @@ export function weedManagementAlerts(state: FarmState): AlertObservation[] {
 }
 
 /**
- * Fish-outlet refusal readouts keyed on pond/lot ids (A16, observation half).
- * Purpose: every fish sale/processing/donation outlet in animal-enterprises
- * (owned by an earlier wave) refuses through `lotConsumptionBlock`; this
- * readout surfaces the same gate for fish inventory lots plus the persisted
- * pond `fishGrade`, with idempotent refusal ids so repeated observations do
- * not duplicate. Consumes (never edits) animal-enterprises exports.
+ * Fish-outlet refusal readouts keyed on pond/lot ids, surfacing the same
+ * `lotConsumptionBlock` gate the fish outlets use plus the persisted pond grade,
+ * with idempotent ids. Consumes, never edits, animal-enterprises exports.
  */
 export function fishOutletRefusalAlerts(state: FarmState): AlertObservation[] {
   const alerts: AlertObservation[] = [];
@@ -2635,12 +2654,8 @@ export function forageFeedSafetyAlerts(state: FarmState): AlertObservation[] {
 }
 
 /**
- * Flower cooler/capacity/unit refusal readouts with distinct codes (A18).
- * Purpose: the cooler gate, the capacity gate and the bushel-only unit gate
- * are three different refusals and must not share an id or code. Cooler
- * (`COOLING_REQUIRED`), capacity (`COOLER_FULL`) and unit
- * (`NON_BUSHEL_LOT`) each carry their own id namespace, wording and enabling
- * tool; spoilage uses `flowerCoolerSpoilageFactor` as a readout only.
+ * Flower cooler/capacity/unit refusal readouts with distinct codes: the three
+ * refusals never share an id, wording or enabling tool; spoilage is readout only.
  */
 export function flowerCoolerAlerts(state: FarmState): AlertObservation[] {
   const alerts: AlertObservation[] = [];
@@ -2761,13 +2776,9 @@ export function apiaryStorageAlerts(state: FarmState): AlertObservation[] {
 }
 
 /**
- * Deep-compaction carryover readout with ids and enabling tool (A21,
- * observation half). Purpose: the persisted subsoil factor that survives the
- * 365-day boundary must be visible with the same absolute-ordinal math the
- * settlement path uses. Each compacted field discloses its persisted value
- * and the clamped factor carried one crop year forward via
- * `deepCompactionCarryover`; the advisory `compactionUplift` projection keeps
- * the separate `soil:compaction_projection` id and never enters settlement.
+ * Deep-compaction carryover readout: the persisted subsoil factor is disclosed
+ * with the same absolute-ordinal math settlement uses; the advisory projection
+ * keeps a separate id and never enters settlement.
  */
 export function deepCompactionCarryoverAlerts(
   state: FarmState,
@@ -3368,12 +3379,8 @@ export interface ResolvedForecastOutcome {
 }
 
 /**
- * Resolved engine forecast outcomes, id-sorted and bounded.
- * Purpose: the advice journal renders what actually happened from the
- * persisted records instead of letting a UI score the forecasts itself.
- * Owner: engine/observe-alerts.ts. Sync: values are copied from
- * `ForecastRecordState`; `intervalHit` is band containment, not an accuracy
- * statistic.
+ * Resolved engine forecast outcomes, id-sorted and bounded, copied from persisted
+ * records so a UI never scores forecasts itself; `intervalHit` is band containment.
  */
 export function resolvedForecastOutcomes(
   forecasts: FarmState['forecasts'],
@@ -3636,11 +3643,8 @@ export function fieldDecisionProjection(
         },
       };
     })(),
-    // Amendment drawer slice: one row per dated application with the
-    // catalog profile, authored duration and remaining days, plus the field
-    // caps the drawer and the compare picker read. `untilDay` is a capped
-    // day-of-year stamp, so the duration comes from the authored
-    // `durationDays` (legacy records fall back to the stamped window).
+    // Amendment drawer rows: catalog profile, authored duration, remaining
+    // days and field caps; `untilDay` is capped, so duration is `durationDays`.
     amendmentProfile: (() => {
       const records = field.amendments ?? [];
       const now = state.clock.yearIndex * 365 + state.clock.day;
@@ -4135,11 +4139,9 @@ export function herdDecisionProjection(
   herd: FarmState['livestock'][number],
   state: FarmState,
 ) {
-  // Advisory vs persisted (A19): ids below keep the two apart. Persisted
-  // welfare/nutrition/withdrawal/standstill/mineral read mutated state and
-  // may feed settlement; advisory dailyOutput/growth project the next cycle
-  // and are excluded from settlement inputs. buildObservation surfaces the
-  // same split via settlementBasis.
+  // Advisory vs persisted ids: welfare/nutrition/withdrawal/standstill/mineral
+  // read mutated state and may feed settlement; dailyOutput/growth are
+  // advisory projections and are never settlement inputs.
   const clock = state.clock;
   const welfare = herdWelfare(state, herd);
   const genetics = geneticsStatusForHerd(state.genetics, herd.id);
@@ -4396,7 +4398,7 @@ export function labourReserveObservation(state: FarmState) {
 const NOTICE_TOOL_BY_CODE: Readonly<Record<string, string>> = {
   ENABLING_TOOL_REQUIRED: 'spray_field',
   CONTRACTOR_UNAVAILABLE: 'get_contractor_market',
-  CONTRACTOR_BOOKING_FORFEITED: 'spray_field',
+  CONTRACTOR_BOOKING_FORFEITED: 'get_contractor_market',
   CONTRACTOR_BOOKING_AWAITING_ENABLEMENT: 'plant_field',
   CONTRACTOR_BOOKING_SETTLED: 'get_contractor_market',
   CONTRACTOR_TILLAGE_CONFLICT: 'set_tillage_system',

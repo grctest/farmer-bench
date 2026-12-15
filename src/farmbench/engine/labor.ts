@@ -230,6 +230,16 @@ export interface FlowerCutLabourResult {
   readonly state: FarmState;
   readonly posting?: FlowerCutLabourPosting;
   readonly reason?: string;
+  /**
+   * Domain rejection code when no posting was written. Purpose: the harvest
+   * completion surfaces the same code on its refusal notice instead of
+   * settling the cut without a crew. Owner: engine/labor.ts. Sync: codes stay
+   * in the tool result taxonomy (`WORKER_NOT_EMPLOYED`, `PPE_REQUIRED`,
+   * `OPERATOR_EXHAUSTED`, `PREREQUISITE`).
+   */
+  readonly code?: string;
+  /** Tool that resolves the refusal (hire a cutter, buy gloves). */
+  readonly enablingTool?: 'hire_worker' | 'buy_ppe';
 }
 
 export function postFlowerCutLabour(
@@ -260,17 +270,28 @@ export function postFlowerCutLabour(
     (candidate) => candidate.id === input.workerId,
   );
   if (worker === undefined || !worker.employed) {
-    return { state, reason: 'an employed worker is required for a flower cut' };
+    return {
+      state,
+      reason: 'an employed worker is required for a flower cut',
+      code: 'WORKER_NOT_EMPLOYED',
+      enablingTool: 'hire_worker',
+    };
   }
   if (!flowerCutPPEStocked(state)) {
     return {
       state,
       reason: 'cut_gloves PPE is required for a flower cut (buy_ppe)',
+      code: 'PPE_REQUIRED',
+      enablingTool: 'buy_ppe',
     };
   }
   const hours = flowerCutHoursForAcres(input.cropId, input.acres);
   if (hours <= 0) {
-    return { state, reason: 'no published cut rate for these acres' };
+    return {
+      state,
+      reason: 'no published cut rate for these acres',
+      code: 'PREREQUISITE',
+    };
   }
   if (
     !withinOperatorDailyShiftCap(
@@ -280,7 +301,12 @@ export function postFlowerCutLabour(
       absoluteRunDay(state.clock.yearIndex, state.clock.day),
     )
   ) {
-    return { state, reason: 'flower cut exceeds the daily shift cap' };
+    return {
+      state,
+      reason: 'flower cut exceeds the daily shift cap',
+      code: 'OPERATOR_EXHAUSTED',
+      enablingTool: 'hire_worker',
+    };
   }
   const updated = updateWorkerDay(worker, {
     hoursWorked: hours,
@@ -407,11 +433,9 @@ export function settleWorkerPay(
 
 /**
  * Withholding invariant for one worker: an escrowed wage must have an
- * unreviewed failed critical task behind it (a `reviewed_bad` outcome keeps
- * the hold by design). Purpose: verifyTask calls this after re-opening a
- * failed task so a released hold cannot silently remain on the worker seam.
- * Owner: engine/labor.ts. Sync: `withheldPayCents` is the only wage-escrow seam;
- * do not add a second withholding field without updating this check.
+ * unreviewed failed critical task behind it (a `reviewed_bad` outcome keeps the
+ * hold). `withheldPayCents` is the only wage-escrow seam; do not add a second
+ * withholding field without updating this check.
  */
 export function assertWithholdingReconciled(
   state: FarmState,

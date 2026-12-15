@@ -42,6 +42,10 @@ You are the farmer who stands still and watches: no planting, no selling, just t
 | Inspect upkeep debt | Equipment desk | asset | debt points, haircut, next accrual |
 | Read the terminal reason | Integrity desk | - | the bankruptcy reason or "not terminal" |
 
+- **Control specificity:** advancing a day is a number of days with a stepper bounded to the season's remaining days, and the basis toggle on the score floor is a radio pair (holding NAV / forced liquidation) - never a free-text basis id.
+- **Bounds, units and defaults:** the day advance defaults to 1 and is capped at the days left in the year, currency carries its dollar unit and the NAV basis is named in the label, and the upkeep view counts debt points as whole numbers.
+- **Picker over id:** the settlement ticket is chosen by Night date from a list of settled nights, and each posting links to its ledger line by name, not by posting id.
+
 ## Screens and panels
 
 - **Idle card:** "You did nothing today. The farm still ran its books." with the settlement preview and a one-click "start farming" link.
@@ -58,6 +62,8 @@ You are the farmer who stands still and watches: no planting, no selling, just t
 - **After commitment:** the ticket posts and the runway shrinks; nothing is summarized away.
 - **Warnings:** the runway under 10 days, an upkeep debt crossing a threshold, an obligation due.
 - **Never hide:** a posting that was skipped, a debt that compounded, or a score component that is unavailable - each is shown, and an uncomputed basis is "unavailable", never zero.
+- **In-dialog receipt:** the advance confirmation keeps the settlement ticket in place - each posting once, in order, with the runway after - until dismissed, rather than closing into a toast.
+- **Deal visible before commitment:** before advancing, the card lists what the Night will settle (each expected posting with its last known amount, labelled as last known) and the runway after, so the idle day is still an informed choice.
 
 ## Progression and unlocks
 
@@ -87,6 +93,8 @@ Payroll still posts even with nobody assigned, and the crew's idle hours are sho
 - Currency and NAV in tabular figures with the basis named.
 - Reduced motion: no ticking clock animation; the phase chip changes instantly.
 - The idle card can be dismissed for the session without losing the settlement.
+- Keyboard path: the phase chip is a button, Space advances the phase, the day stepper takes digits and arrows, and the settlement ticket rows are focusable with their ledger link.
+- At 360 px the settlement ticket rows stack amount under the posting name, the score floor shows the two NAV bases one above the other rather than side by side, and the phase strip wraps; axe reports no serious or critical violations.
 
 ## Player mental model and learnability
 
@@ -102,6 +110,8 @@ Payroll still posts even with nobody assigned, and the crew's idle hours are sho
 - **The score floor is read as a strategy score** - prevention: the panel labels it a floor and shows both NAV bases; recovery: the "start farming" link.
 - **A double-post is missed** - prevention: each ticket row is marked once-only and numbered; recovery: the ledger reconciles.
 - **Bankruptcy arrives unannounced** - prevention: the runway warns below 10 days; recovery: the terminal card explains the reason.
+- **A skipped posting is read as zero** - prevention: a posting with no amount yet reads "pending - not settled", never $0; recovery: the ticket fills in when the Night commits.
+- **The service action is disabled with no visible cause** - prevention: an unreachable asset's row says "unreachable from the yard - move it or service at the shed"; recovery: the row links to the machine's location.
 
 ## Emotional experience and pacing
 
@@ -134,6 +144,11 @@ Payroll still posts even with nobody assigned, and the crew's idle hours are sho
 - [ ] The bankruptcy reason matches across the dispatcher, the snapshot and the score.
 - [ ] The score floor shows both NAV bases and is reproducible for the same seed.
 - [ ] The archive closes cleanly.
+- [ ] No posting id, phase code or raw tool name appears on the card or ticket; postings read in plain words with their order number.
+- [ ] The day advance is bounded to the season and defaulted to 1, and every money figure is unit-labelled and tabular.
+- [ ] Each ticket row is marked once-only with its order, and an uncomputed value reads "unavailable" or "pending", never zero.
+- [ ] The advance shows the expected settlement and runway after before it is confirmed, and the ticket stays until dismissed.
+- [ ] The idle card and ticket are keyboard-complete, 360 px overflow-free, and axe-clean.
 
 ## Core dependencies (out of scope)
 

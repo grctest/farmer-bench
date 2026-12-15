@@ -42,6 +42,10 @@ Put a machine on the block, set a reserve you believe in, and hold your breath a
 | Settle | Results | - | Cash posted, machine removed |
 | Relist | Passed-lot card | Next auction | Pays the relist fee, re-enters |
 
+- **Reserve control:** a dollar field with a slider and stepper, whole hundreds, bounded by the listing's cap, defaulted to the midpoint of the estimate range; the guidance band is shaded on the slider and the pass-risk sentence ("7 of 10 similar machines sold at this reserve") updates as it moves.
+- **Machine picker:** the player's shed machines by name with engine hours and condition; a machine bound to a work order stays listed, disabled, with "in use on a work order" written under it - never a free-text machine id.
+- **Fee on the button:** the primary button reads "Consign - $300 listing fee", so the price is on the control, not only in a footnote.
+
 ## Screens and panels
 
 - **Auction board:** upcoming equipment auctions with lot cards (machine, hours, condition, estimate range).
@@ -57,6 +61,8 @@ Put a machine on the block, set a reserve you believe in, and hold your breath a
 - **After commitment:** journal line ("Sold baler #7 at auction: hammer $23,000, commission $1,150, net $21,850") or ("Lot passed: reserve $24,000, top bid $22,500, relist fee $300").
 - **Warnings:** "Your reserve is above the estimate range", "This machine is bound to a work order".
 - **Never hide:** the estimate range, the fees, or the fact that a passed lot costs money.
+- **In-dialog receipt:** the hammer result stays in the consignment dialog with the seal, the hammer beside the reserve, commission and net as money lines, and "Consign another" - the outcome never vanishes into a toast.
+- **Deal visible before commitment:** estimate range, reserve, listing fee, relist fee and cash after consignment sit together above the button, so the whole deal is legible before the fee is charged.
 
 ## Progression and unlocks
 
@@ -84,6 +90,8 @@ Put a machine on the block, set a reserve you believe in, and hold your breath a
 - The reveal can be skipped; reduced motion removes the hammer animation.
 - Results state "sold" or "passed" in words.
 - Prices are tabular with units.
+- Keyboard: the lot list, the reserve slider (arrow keys), the guidance note and Consign are all reachable; Escape closes the dialog with a discard guard when the reserve changed and returns focus to the lot card.
+- At 360 px the factor table stacks into labelled rows with no horizontal overflow; the slider thumb and its step buttons keep 44 px targets; estimate, hammer and net use tabular figures so the range reads on one line.
 
 ## Player mental model and learnability
 
@@ -99,6 +107,8 @@ Put a machine on the block, set a reserve you believe in, and hold your breath a
 - **Forgetting a passed lot still costs money** - prevention: the relist fee is on the consignment form and the passed-lot card; recovery: "Relist at $22,000" or "Withdraw" keeps the machine and the numbers in the inbox.
 - **Consigning a machine that is bound to a work order** - prevention: the machine picker greys out bound machines with "in use on a work order"; recovery: "Reassign" or "Finish the job" links from the warning.
 - **Mistaking the estimate for a guaranteed hammer** - prevention: the estimate is a labeled range ("$20,000-$25,000, most likely $22,500") with a market-noise row; recovery: the settlement ticket shows hammer, commission and net against the range.
+- **A passed lot read as free** - prevention: the passed-lot card leads with "No sale" and states "relisting costs $300"; recovery: the two buttons are "Relist at $22,000" and "Withdraw", each keeping the machine and the numbers in the inbox.
+- **The estimate read as settled** - prevention: the range is labelled "estimated hammer" and the reserve guidance is a separate number; recovery: the settlement ticket lines hammer, commission and net against the range, so a miss is explained rather than implied.
 
 ## Emotional experience and pacing
 
@@ -129,6 +139,11 @@ Put a machine on the block, set a reserve you believe in, and hold your breath a
 - [ ] The same seed and the same choices produce the same hammer on retry.
 - [ ] The settlement ticket reconciles to the hammer minus commission.
 - [ ] A bound machine is blocked or warned before consignment.
+- [ ] No raw machine id, tool name or JSON appears on the auction board, consignment dialog or settlement ticket; the machine is named and chosen from a list.
+- [ ] The reserve is bounded, unit-labelled in dollars and defaulted to the estimate midpoint, with the guidance band visible while it is set.
+- [ ] The listing and relist fees are in the deal block before Consign, and the button names the fee it will charge.
+- [ ] The settlement is a receipt in the dialog - hammer, commission and net reconcile - with "Consign another".
+- [ ] The consignment dialog is keyboard-complete, axe-clean and free of horizontal overflow at 360 px.
 
 ## Core dependencies (out of scope)
 

@@ -4,113 +4,119 @@
 
 ## Verdict
 
-Partially supported - the Info desk already renders sensor coverage, subscription expiry, advice reads labelled as estimates, forecast skill and strip-trial intervals, and the Water/Pest desks show zone factors and thresholds, but there is no Precision card, zone map, imagery prescription flow or information-spend reconciliation, and no guided verb for any of the precision tools except soil test.
+Partially supported - information is already a first-class desk (sensors, coverage, subscription shelf, advice inbox, forecast skill and strip trials at `info-desk.tsx:1110-2388`), and the spatial projection is deep (zone table, grid layers, per-zone water factors), but there is no Precision desk, no freshness state on every source, no imagery or prescription preview, no per-zone rate plan, and no season reconciliation that separates information spend from harvest revenue.
 
 ## What the prompt asks for
 
-- See what you know: field and zone truth, sensor coverage, the age of every source, trial confidence and the next enabling tool.
-- Buy information deliberately: sensors, subscriptions and consultations with cost, owner hours, expiry and latency before purchase.
-- Build ground truth: scout, soil-test in composite or precision-grid mode, then turn results into management zones.
+- See what you know: field and zone truth, sensor coverage, the age of every information source, trial confidence and the next enabling tool.
+- Buy information deliberately: sensors, subscriptions and consultations with cost, owner hours, expiry and latency visible before purchase.
+- Build ground truth: scout, soil-test in composite or precision-grid mode, and turn results into management zones.
 - Turn readings into action: order imagery, apply a prescription, and set variable-rate irrigation or fertigation per zone.
-- Target interventions: beneficials, wildlife control or a labelled spray with thresholds, resistance and re-entry in view.
-- Run experiments: strip trials with two varieties, 2-6 replicates, 1-3 years, and honest confidence intervals.
-- Reconcile spend to outcome: a season view of information costs against harvest revenue and NAV, without claiming ROI the engine cannot prove.
+- Target interventions: beneficials, wildlife control or a labelled spray with pest thresholds, resistance and re-entry in view.
+- Run experiments: strip trials with two registered varieties, 2-6 replicates, 1-3 years, and honest confidence intervals.
+- Reconcile spend to outcome: a season view of information costs against harvest revenue and NAV - without claiming that information paid for itself when the engine cannot prove it.
+- A Precision desk with Knowledge, Zones, Imagery, Trials and Interventions tabs; a zone overlay on the farm board; suggestion cards ("Zone 3 has not been sampled in 21 days").
+- Full keyboard path; no colour-only freshness or risk; units; a list alternative to the zone map; confidence intervals in words; reduced motion; first-use glossary.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Precision header with source ages and spend | partial | partial | partial | `info-desk.tsx:232-245` counts sensors/subscriptions/advice/trials; no freshest/stalest source and no spend figure |
-| Knowledge cards with a freshness state | partial | partial | partial | `info-desk.tsx:301` "Information records" plus `HINT_GROUPS` (`:42-98`); no per-source freshness chip, age line or "decision this enables" text |
-| Sensor coverage | yes | yes | partial | `sensorRows` (`sensor-plan.ts:69`), `coverageMatrix` (`:114`), rendered at `info-desk.tsx:471` and `water-desk.tsx:1085` |
-| Subscriptions with expiry and latency | partial | partial | partial | `subscriptionStatus` (`sensor-plan.ts:155`); `info-desk.tsx:595-626` shows expiry and `enablingTool`; latency is never shown |
-| Soil test and management zones | partial | yes | partial | `soil-test` action (`action-catalog.ts:163`); zone build has no guided verb; `zoneFactors` (`water-plan.ts:687`) shows Kc, stress and soil water per field at `water-desk.tsx:1018-1060` |
-| Imagery order and prescription | no | partial | partial | `order_imagery` (`imagery.ts:26`), `apply_imagery_prescription` (`:57`), `get_imagery_status` (`:75`); no component reads a reading or prescription |
-| Variable-rate irrigation | partial | yes | partial | `set_variable_irrigation` (`crop-animal-expansion.ts:252`), `variable_rate_apply` (`observability-variable-rate.ts:23`); Water desk shows zone factors but no per-zone rate editor |
-| Strip trials with intervals | yes | yes | partial | `stripTrial` (`sensor-plan.ts:342`) rendered at `info-desk.tsx:794` with interval and confidence; `run_strip_trial` (`info-economy.ts:832`) has no guided verb |
-| Advice reads as labelled estimates | yes | yes | partial | `info-desk.tsx:647-690` shows "estimate", value ± error band, expiry and a conflict-of-interest warning |
-| Pest threshold, beneficial, wildlife | partial | partial | partial | `ThresholdMeter` (`pest-desk.tsx:370-371`), `resistanceHistory` (`pest-plan.ts:337`), `beneficialRelease` (`:451`), `wildlifeControls` (`:525`) |
-| Season reconciliation of information spend | no | no | no | No component joins information purchase costs to harvest revenue; `finance-desk.tsx` shows NAV and generic records only |
+| Precision header (field, zones, coverage, freshest/stalest source, trial status, spend) | no | n/a | no | No Precision desk exists (`office-dialog.tsx:64-230,252-281`); the Info desk header is record-count chips only (`info-desk.tsx:1240-1251`) |
+| Knowledge panel: every source with age and a freshness chip | partial | partial | partial | Sensors table with last read and life left (`info-desk.tsx:1425-1498`), coverage matrix (`:1505-1548`), subscription shelf (`:1549-1618`), active subscriptions with days left (`:1619-1687`), source catalog with accuracy/bias/cost/lag (`:1688-1787`); advice rows carry age (`:1845-1858`); no unified freshness state or "decision it enables" line |
+| Zone map with per-zone test, interpolation, confidence and rates | partial | partial | partial | `ZoneBoard` is a zone table with acres, weight, settled quality, strip cells and nutrient quality (`field-desk.tsx:725-...`); grid layers with ranges and units (`grid-telemetry.tsx:236,320`); per-zone water factors (`water-desk.tsx:462`); no map view and no per-zone irrigation/fertilizer rate plan |
+| Imagery order, reading date, prescription preview | no | partial | partial | `order_imagery` and `apply_imagery_prescription` are registry tools (`imagery.ts:26,57`) with no catalog verb, so they are specialist rows (`action-catalog.ts:2657-2688`); nothing renders a per-zone rate plan |
+| Trials with varieties, replicates, years and a confidence interval | partial | partial | partial | Strip-trial table with interval, confidence and replicates needed (`info-desk.tsx:2120-2171`, rows from `sensor-plan.ts:504-537`); no varieties, years elapsed or "no estimate yet" reason; forecast skill table `:2049-2117` |
+| Interventions: threshold, beneficial vs spray vs wildlife, label/re-entry | partial | partial | partial | Threshold meter (`pest-desk.tsx:441`), beneficial releases (`:644-657`), wildlife control action; label and re-entry checks are engine-side and never displayed before confirm |
+| Buy sensor or subscription with cost, hours, expiry and latency | partial | partial | partial | Subscription shelf shows cost, term, noise multiplier and coverage (`info-desk.tsx:1549-1618`); `buy_sensor` has no catalog verb (`info-economy.ts:274`); no owner-hours line |
+| Scout and soil-test in composite or precision-grid mode | partial | partial | partial | `scout` and `soil-test` are guided actions (`action-catalog.ts:324-331`); sampling-mode choices are not curated in `action-fields.ts`, so the mode is a raw engine argument |
+| Variable-rate irrigation or fertigation per zone | partial | partial | partial | Irrigate action plus zone factors on the Water desk (`water-desk.tsx:462`); `variable_rate_apply` is a registry tool (`observability-variable-rate.ts:23`), not a guided chore |
+| Stale-source warning before applying | partial | partial | partial | Wildlife observations show fresh/stale plus age (`field-desk.tsx`); subscriptions warn at 14 days left (`info-desk.tsx:1627-1648`); no generic freshness badge on sensors, advice or trials |
+| Season reconciliation without an ROI claim | no | no | no | No information-spend vs harvest-revenue card; the recap money rows are farm-wide (`season-recap.ts:152-190`) |
+| Suggestion cards ("Zone 3 has not been sampled in 21 days") | no | n/a | no | `buildSuggestions` has no zone, sampling or information-spend entries (`suggestions.ts:100-462`) |
+| Glossary for composite, precision grid, prescription and confidence interval | no | no | no | `glossary.ts` has none of these; `Headland` (`:987`) and `Zone strip` (`:995`) exist |
 
 Legend: yes = reachable and complete for the requirement; partial = reachable but missing state, preview or recovery; no = absent from that mode; n/a = the mode does not have that surface.
 
 ## Gaps
 
-- `src/_astro/src/components/game/farm-board.tsx` has no Precision card and no zone overlay; fields are single rectangles from `map-layout.ts`.
-- `src/_astro/src/components/game/office-dialog.tsx:53-189` has no Precision desk; `InfoDesk` is the closest surface and has no zone, imagery or trial-registration section.
-- `src/_astro/src/game/action-catalog.ts` has guided verbs only for `soil_test` (`:163`); `order_imagery`, `apply_imagery_prescription`, `variable_rate_apply`, `run_strip_trial` and `set_variable_irrigation` are specialist rows with raw schema inputs (`:1249-1264`).
-- `src/_astro/src/components/game/info-desk.tsx` has no per-source age line, no freshness chip and no decision-enabled text; it lists records and generic hints.
-- `src/_astro/src/components/game/water-desk.tsx:1018-1060` reads zone factors but has no zone editor with bounds, no per-zone rate table and no paired fertigation order.
-- `src/_astro/src/components/game/crop-desk.tsx:988` reads `desks.crop.fieldHistory` for performance only; no zone map, interpolation confidence note or per-zone rate table.
-- `src/_elysia/app/src/protocol.ts:964-966` types `CropDeskView` as `fieldHistory` only; there is no zones, imagery, prescription or trials slice in `DeskViews` (`:931-965`).
-- No season reconciliation separates sensor, subscription, imagery, trial, scouting and intervention spend from harvest revenue.
-- `src/_astro/src/game/suggestions.ts:97-335` cannot suggest "Zone 3 has not been sampled in 21 days"; it only knows fields, herds, lots and alerts.
-- `src/_astro/src/game/glossary.ts:18-423` has no entries for "composite", "precision grid", "prescription" or "confidence interval".
+- `office-dialog.tsx:64-230` has no Precision desk; knowledge lives in Info, zones in Fields and rates in Water, so one decision is spread across three desks and two dialogs.
+- Freshness is ad hoc: sensors show `lastRead`/`daysLeft` (`info-desk.tsx:1481-1492`), subscriptions show a 14-day warning (`:1627-1648`), advice rows show age (`:1845-1858`), but trials and imagery have no age or freshness state at all.
+- `ZoneBoard` is honest but flat (`field-desk.tsx:725-...`): no map, no zone selection, no interpolation or confidence note, and no link from a zone to the rate it would receive.
+- No imagery surface exists: `order_imagery` and `apply_imagery_prescription` are specialist forms only (`imagery.ts:26,57`), and the prescription rate chips the prompt asks for have no renderer.
+- Strip trials are one table row each (`info-desk.tsx:2120-2171`) with no varieties, years elapsed, interval bar or plain-language sentence, and no explicit "no estimate yet" state with its reason.
+- `variable_rate_apply` and `buy_sensor` are specialist tools, so the precision loop's two core verbs sit outside the guided chore vocabulary (`action-catalog.ts:2657-2688`).
+- Label and re-entry checks are invisible: the dialog can show a hint, but no catalog hint covers re-entry, and a rejection appears only after submit.
+- No season reconciliation and no suggestion for sampling or stale sources; `buildSuggestions` covers fields, herds, weather, apiary and deadlines only (`suggestions.ts:100-462`).
+- `desks.information` is `unknown` (`protocol.ts:2405`) and only bounded (`observation.ts:3060-3074`), so `sensor-plan.ts` re-parses every field by name.
 
 ## Proposed UX
 
-- **Precision card (farm board):** per field, zone count, sensor coverage dots, stalest source age, running-trial badge and information spend this season. Enter opens the Precision desk.
-- **Precision desk:** tabs Knowledge, Zones, Imagery, Trials, Interventions, Season; the header keeps source ages and spend visible, and each tab discloses only its own detail.
-- **Knowledge:** one card per source - kind, field, age ("soil test: 12 days old"), freshness chip (fresh / aging / stale with icon and word), the decision it enables, and a renewal or re-sample verb. A stale card looks different from a fresh one.
-- **Zones:** a list-first zone board with a map toggle. Selecting a zone shows the source test, interpolation confidence note, current irrigation and fertilizer rates, and an Apply prescription button.
-- **Imagery:** order status (ordered / in progress / ready), reading date, and a prescription preview listing per-zone rate changes before Apply.
-- **Trials:** trial cards with two varieties, replicates, years elapsed, an interval bar plus a plain sentence, or an explicit "no estimate yet - 1 of 2 years" with the reason.
-- **Interventions:** threshold gauge, recommended action, beneficial vs spray vs wildlife control, and label/re-entry checks before confirm.
-- **Season:** a table of spend by category against harvest revenue and NAV, each row labelled "engine value" or "derived", with an "attribution not provable" note where the engine cannot attribute.
-- **Primary flow:** map -> Precision card -> Knowledge -> stale soil-test card -> re-sample -> preview cost and owner hours -> confirm -> inbox result -> Zones -> build zones from the new test -> zones appear on the field.
+- **Precision desk:** one Office tab beside Fields and Info, with a persistent header: field picker, zone count, sensor coverage %, freshest and stalest source with days, trial count and information spend this season. Tabs Knowledge, Zones, Imagery, Trials, Interventions.
+- **Knowledge tab:** one card per source (sensor, subscription, advice, scouting visit, soil test) with field, "12 days old", a freshness chip (Fresh / Aging / Stale with icon and word), the decision it enables and the next tool. A stale card is outlined and sorts first; a source with no age published says so.
+- **Zones tab:** the existing `ZoneBoard` table plus a small field sketch (acre-weighted rectangles) that selects a row; selecting a zone shows source test, interpolation note, confidence note, current irrigation and fertilizer rates and a "Set rates" verb.
+- **Imagery tab:** order status (ordered, in progress, ready), reading date and age, and a prescription preview table of per-zone before -> after rates with the source reading date in the caption; Apply opens the specialist form prefilled, never silently.
+- **Trials tab:** trial cards with the two varieties, replicates, years elapsed, an interval bar with the words "likely 4-7 bu/ac better", and an explicit "No estimate yet - 1 of 2 years" state; a "what would narrow it" line.
+- **Interventions tab:** threshold gauge, recommended action, three distinct cards (beneficial, spray, wildlife control) and a label/re-entry strip before confirm; a rejection keeps the form open with the reason.
+- **Primary flow:** Precision desk -> stale source card -> open the enabling tool -> preview cost and hours -> confirm -> journal "Soil test results: nitrate 14 ppm in zone 3; 3 zones rebuilt" -> Zones tab highlights the rebuilt zones -> set per-zone rates -> preview -> confirm.
+- **Empty state:** "No precision data yet. Scout a field, then take your first soil sample." with one Scout button and one Soil-test button.
 
 ## Data and server needs
 
-- Add a typed `PrecisionDeskView` under `DeskViews` (`protocol.ts:931-965`) with sources (kind, field, observed day, expires day, freshness, enabling decision), zones (field, source test, confidence, rates), imagery orders and prescriptions, trials and a spend summary.
-- Project zone state from `crop-zones.ts`, imagery from `imagery.ts`, sensors and subscriptions from `sensor-plan.ts`-read records, and trials from the strip-trial projection already read at `info-desk.tsx:245`.
-- Extend `PreviewResult.details` for soil tests, imagery orders, prescription application and VRI with cost, owner hours, per-zone changes and staleness warnings.
-- Add guided verbs in `action-catalog.ts` for the registered precision tools, with field and zone pickers.
-- Keep `redactSeeds`; sensor ids, reading ages and confidence intervals must survive redaction.
+- Type `desks.information` (`protocol.ts:2405`) or add a `PrecisionDeskView` carrying per-source age, freshness, enabling tool and decision, plus trial rows with varieties, years elapsed and interval; today it is a bounded unknown (`observation.ts:3060-3074`).
+- Expose per-zone prescriptions and rate fields through `SpatialFieldView` so the Zones tab reads engine data rather than re-deriving it from `zoneFactors` (`water-desk.tsx:462`).
+- Add imagery order and reading records with a date and a per-zone prescription block, so the Imagery tab reads engine data instead of recomputing.
+- Type information records so `buy_sensor` cost, owner hours, expiry and latency arrive together (`info-economy.ts:274`).
+- Add catalog verbs and curated fields for `buy_sensor`, `order_imagery`, `apply_imagery_prescription` and `variable_rate_apply` (`action-catalog.ts:2657-2688`), with entity pickers for field and zone.
+- Add label and re-entry facts to the spray action's hints (`hints.ts`) so the dialog can show them before confirm.
+- Keep `redactSeeds`; zone ids, sample dates, interval bounds and cents must survive redaction.
 
 ## Accessibility
 
-- Keyboard path: map -> field -> Precision desk -> tablist -> source card -> dialog -> confirm; `useFocusTrap` covers the office (`office-dialog.tsx:305`) and action dialogs (`action-dialog.tsx:64`).
-- No colour-only freshness: fresh, aging, stale and expiring each carry an icon and a word.
-- Units always: ppm, %, bu/ac, $/ac, days; tabular figures for money and rates.
-- The zone map has a list alternative, and every map layer can be read as a table.
+- Keyboard path: map -> Field desk -> Zones table -> zone row -> rate dialog -> confirm, and Info desk -> source card -> tool; focus is trapped in dialogs (`action-dialog.tsx:137`) and returns to the invoking row.
+- Freshness and risk are never colour-only: chip, icon and word together.
+- Units everywhere with tabular figures: ppm, %, bu/ac, $/ac, days; the layer list already appends units (`grid-telemetry.tsx:223`).
+- The zone sketch has the table as its text alternative; every layer can be read as a table (`grid-telemetry.tsx:320`).
 - Confidence intervals are stated in words as well as a bar ("likely 4-7 bu/ac better").
-- Reduced motion removes map and contour transitions; the numbers are final (`juice.ts:8-14`).
-- 8th-grade copy; new glossary entries explain the precision vocabulary on first use.
+- Reduced motion removes map and contour transitions; numbers end on the settled value (`juice.ts:8-12`).
+- 8th-grade copy; "composite", "precision grid", "prescription" and "confidence interval" get glossary entries.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** a test samples rather than measures everything; information has a date; zones are interpolations between points; a trial needs replicates and years before it means anything.
-- **Likely misconception:** "More data is always better, and a sensor gives exact truth." Every card must show its noise band and its age, and scouting must stay on the checklist.
-- **First success:** a soil test that creates the first management zone, and the zone appearing on the field.
-- **Teaching order:** scout -> soil test -> zones -> imagery -> prescription -> VRI -> beneficial or wildlife control -> strip trial.
+- **Likely misconception:** "More data is always better, and a sensor gives exact truth." Each source card must show its noise band and freshness so a sensor reads as a tighter estimate, not a truth oracle.
+- **First success:** a soil test that creates the first management zone, and the zone appearing in the Zones table with its rates.
+- **Teaching order:** scout, soil test, zones, imagery, prescription, variable-rate irrigation, beneficial or wildlife control, then a strip trial.
 - **Safe practice:** practice mode; prescriptions preview per-zone rates before applying; trial cost and duration are previewed; irrigation changes are reversible.
 
 ## Usability risks
 
-- **Stale information drives a prescription** - prevention: a freshness badge on every source and a warning in the apply dialog; recovery: order fresh imagery and re-apply.
-- **A confidence interval is read as a guarantee** - prevention: interval, years elapsed and a plain sentence together; recovery: the trial detail explains what would narrow it.
+- **Stale information drives a prescription** - prevention: a freshness badge on every source and a warning in the apply preview; recovery: order fresh imagery and re-apply.
+- **A confidence interval is read as a guarantee** - prevention: interval, years elapsed and a plain sentence; recovery: the trial detail explains what would narrow it.
 - **A sensor is assumed to remove all uncertainty** - prevention: noise reduction shown as a range and scouting kept on the checklist; recovery: pair the sensor with a field visit.
-- **Trust risk: information spend is shown as if it had already paid for itself** - prevention: no ROI claim, only settled spend and harvest revenue; recovery: the season reconciliation says "attribution not yet provable".
+- **Trust risk: information spend is shown as if it had paid for itself** - prevention: no ROI claim, only settled spend and harvest revenue; recovery: the reconciliation says "attribution not yet provable".
+- **A trial with no estimate yet renders as a zero-effect bar** - prevention: an explicit "no estimate yet" state with years elapsed and the reason, never 0 ± 0; recovery: the card says what next year will add.
+- **The soil-test depth is free text** - prevention: a depth picker in inches with the allowed range and a default; recovery: an invalid depth is rejected inline, not at dispatch.
 
 ## Emotional experience and pacing
 
 - **Before:** curiosity - the farm as a map still being learned.
-- **During:** puzzle satisfaction as a reading becomes a zone, a zone a rate, a rate a better pass.
+- **During:** puzzle-solving satisfaction as a reading becomes a zone, a zone a rate, and a rate a better pass.
 - **After:** evidence-based pride, or humility when the trial is inconclusive.
-- **Peak and ending:** applying the first prescription drawn from your own imagery is the peak; the season reconciliation is the ending. False certainty should be removed; an honest "we do not know yet" should feel like competence.
+- **Peak and ending:** applying the first prescription drawn from your own imagery is the peak; the season reconciliation is the ending. Remove false certainty: an honest "we do not know yet" should feel like competence, not failure.
 
 ## Juice and feedback moments
 
-- **Zone map resolves** (level 2): zones fade in from the sample points with a soft contour; reduced motion: final zones at once; sound: none.
+- **Zone map resolves** (level 2): zones fade in from the sample points with a soft contour; reduced motion: the final zones appear at once; sound: none.
 - **Prescription applied** (level 2): per-zone rate chips update together and the field card shows the new plan; reduced motion: static chips; sound: one soft click, opt-in.
-- **Trial year completes** (level 1): the interval bar narrows and the text updates; reduced motion: text only; sound: none.
+- **Trial year completes** (level 1): the interval bar narrows and the text updates to the new estimate; reduced motion: text only; sound: none.
 - **First reconciled harvest** (level 3): the reconciliation line settles against the sale net; reduced motion: final numbers; sound: a coin settle, opt-in.
 
 ## Open questions
 
 - How should the game show "no estimate yet" for a one-year trial without making trials feel pointless?
 - Do students read a confidence interval better as a bar, a range in bushels, or a plain sentence?
-- Should sensors be a one-time purchase or a recurring subscription, and which teaches the cost of information better?
+- Should sensors be a one-time purchase or a recurring subscription in the economy, and which teaches the cost of information better?
 
 ## Acceptance criteria
 
@@ -124,28 +130,16 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - [ ] Sensor and subscription cards show cost, owner hours, expiry and latency.
 - [ ] Beneficial and wildlife control show a live effect, and a label or re-entry rejection is non-destructive with a retry path.
 - [ ] The season reconciliation shows information spend and harvest revenue without claiming ROI.
+- [ ] No raw tool name, JSON or id appears on the Precision desk; fields, zones and sources are pickers labelled by crop, zone and date.
+- [ ] Every number (ppm, %, bu/ac, $/ac, replicates, years, days of age) is bounded, unit-labelled and defaulted where safe; a confidence interval is always rendered as a range, never a point.
+- [ ] The trial and prescription dialogs show the deal - cost, hours, duration, per-zone rates, source age - before confirm, and end in an in-dialog receipt (`action-dialog.tsx:695,883`).
+- [ ] With the prescription dialog open: axe is clean for serious/critical violations, the zone map has a keyboard-reachable table alternative, and 360 px has no horizontal overflow.
+- [ ] A test names the honesty rule: a one-year trial shows "no estimate yet", and a stale reading warns before a prescription is applied.
 
 ## Core dependencies (out of scope)
 
-- Sensor noise, subscription latency, soil-test interpolation and zone building are engine models (`sensor-plan.ts` reads them; `crop-zones.ts` owns zones).
-- Imagery freshness, prescription application and per-zone irrigation settlement are engine authority (`imagery.ts`, variable-rate tooling).
-- Pest pressure, beneficial and wildlife factors, and label or re-entry checks are engine rules (`pest-plan.ts` reads the outputs).
+- Sensor noise, subscription latency, soil-test interpolation and zone building are engine models (`info-sensors.ts`, `strip-trials.ts`); the UI displays their outputs.
+- Imagery freshness, prescription application and per-zone irrigation settlement are engine authority (`imagery.ts`).
+- Pest pressure, beneficial and wildlife factors, and label or re-entry checks are engine rules.
 - Strip-trial estimates and confidence intervals are engine statistics; the UI must render "no estimate yet" honestly.
 - Whether information spending is profitable is unproven; the UX must not assert it.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
-- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; field-card primitive; workspace tabs; ~75 code sentences.
-- **Still open:**
-  - `src/_astro/src/components/game/farm-board.tsx` has no Precision card and no zone overlay; fields are single rectangles from `map-layout.ts`.
-  - `src/_astro/src/components/game/office-dialog.tsx:53-189` has no Precision desk; `InfoDesk` is the closest surface and has no zone, imagery or trial-registration section.
-  - `src/_astro/src/game/action-catalog.ts` has guided verbs only for `soil_test` (`:163`); `order_imagery`, `apply_imagery_prescription`, `variable_rate_apply`, `run_strip_trial` and `set_variable_irrigation` are specialist rows with raw schema inputs (`:1249-1264`).
-  - `src/_astro/src/components/game/info-desk.tsx` has no per-source age line, no freshness chip and no decision-enabled text; it lists records and generic hints.
-  - `src/_astro/src/components/game/water-desk.tsx:1018-1060` reads zone factors but has no zone editor with bounds, no per-zone rate table and no paired fertigation order.
-  - `src/_astro/src/components/game/crop-desk.tsx:988` reads `desks.crop.fieldHistory` for performance only; no zone map, interpolation confidence note or per-zone rate table.
-  - `src/_elysia/app/src/protocol.ts:964-966` types `CropDeskView` as `fieldHistory` only; there is no zones, imagery, prescription or trials slice in `DeskViews` (`:931-965`).
-  - No season reconciliation separates sensor, subscription, imagery, trial, scouting and intervention spend from harvest revenue.
-  - `src/_astro/src/game/suggestions.ts:97-335` cannot suggest "Zone 3 has not been sampled in 21 days"; it only knows fields, herds, lots and alerts.
-  - `src/_astro/src/game/glossary.ts:18-423` has no entries for "composite", "precision grid", "prescription" or "confidence interval".
-- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

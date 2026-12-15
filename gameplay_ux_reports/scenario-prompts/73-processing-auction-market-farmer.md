@@ -4,99 +4,99 @@
 
 ## Verdict
 
-Partially supported - processor deliveries book finite slots and auction sales settle commission, yardage, shrink and reserve in the engine, and the animal actions are on the Animals desk, but there is no Sale line header, outlet comparison, movement drawer or settlement tray, and the livestock auction and cull data appears only as raw engine slices on the Market desk.
+Partially supported - livestock can be sent to processing, auctioned or culled through generic action forms, the Market desk carries bounded Culls, Auctions (machines and land) and Disposal slices, and receivables appear in the contract book; but there is no Sale line header, pen strip, processor-versus-auction comparison, processor day queue, auction sheet, movement certificate drawer or exit recap.
 
 ## What the prompt asks for
 
-- **See what is ready:** sale-ready head, withdrawal, quarantine and standstill clocks, remaining processor capacity, transport welfare limits and weight-class timing before committing stock.
-- **Choose the outlet on net:** processor slots versus auctions after commission, yardage and shrink, with species-appropriate pricing and no layer sold for cull-cow money.
-- **Respect every gate:** the same sale gates across auction, processor delivery, cull, on-farm processing and product sale, with clear rejection and rollback.
-- **Weight the decision:** weight advice that informs timing, clearly labelled advisory, and never invents a price or bypasses a gate.
-- **Settle once:** auction cash, processor receivables, pickup settlement, inventory lots and fees each post exactly once, and NAV counts surviving herds, inventory and receivables without double counting.
-- **Repeat the discipline:** a second sale cycle in the same season, and a clear view of how misrouting, blocked sales or missed pickups change net cash.
-- **Screens:** Sale line header, herd strip, outlet comparison card, processor queue, auction sheet, movement certificate drawer, settlement tray, exit recap, empty state.
-- **Warnings:** withdrawal, quarantine, arrival standstill, processor slot full, pickup at risk, auction unsold, weight outside the accepted band.
-- **Never hide** the fee breakdown, the receivable delay, the gap between expected bid and gavel, or a gate that blocks one outlet but not another.
-- **Accessibility:** keyboard path, icon plus word for gate status, units in head/kg/$/head/$/cwt with dates written out, table view, reduced motion, plain explanations of withdrawal, standstill, yardage, shrink, cull and receivable.
+- **See what is ready:** sale-ready head, withdrawal, quarantine and standstill clocks, remaining processor capacity, transport welfare limits and weight-class timing.
+- **Choose the outlet on net:** processor slots versus auctions after commission, yardage and shrink, with species-appropriate pricing.
+- **Respect every gate:** the same gates across auction, processor delivery, cull, on-farm processing and product sale, with clear rejection and rollback.
+- **Weight the decision:** weight advice that informs timing, labelled advisory, never inventing a price or bypassing a gate.
+- **Settle once:** auction cash, processor receivables, pickup settlement, inventory lots and fees each post once, and NAV does not double count.
+- **Repeat the discipline:** a second sale cycle and a clear view of how misrouting or missed pickups change net cash.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Sale line header with gate clocks and slots | no | partial | partial | No header; gate refusals carry days remaining (`registry-livestock-depth.ts:540-570`); raw slices only |
-| Herd strip with species, head, weight, gate badge | partial | partial | partial | Herd board (`animals-desk.tsx:930-997`); no gate badge |
-| Outlet comparison with net estimates | no | partial | partial | Auction bids and fees (`livestock-processing.ts:465-560`, `:677-760`); processor acceptance (`:964-1010`); separate generic actions (`action-catalog.ts:790-820`) |
-| Send to processor with finite slots | no | yes | partial | Slot ledger and capacity (`livestock-processing.ts:52-260`, `:806-877`); `send_to_processing` (`markets.ts:1390-1450`, `:1928`) |
-| Auction with commission, yardage, shrink, reserve | no | partial | partial | `auctionSale` (`livestock-processing.ts:677-760`); `manage_livestock action=auction` (`registry-livestock-depth.ts:188`, `:341`, `:783`) |
-| Cull outlet | partial | partial | partial | `cull` verb (`action-catalog.ts:813-820`); quote in Sell tab (`animals-desk.tsx:730-744`); raw `Culls` slice (`market-desk.tsx:725`) |
-| Process on farm into product lots | partial | partial | partial | Processing desk (`processing-desk.tsx:134-303`); batch wizard (`processing-batch-wizard.tsx:13-200`) |
-| Settlement tray and receivable | no | partial | partial | Receivable posts to the ledger (`registry-livestock-sales.ts:1449-1550`); `FinanceView` lacks receivables (`protocol.ts:629-634`); `SettlementTicketBoard` exists but only inside marketing (`market-depth.tsx:588`) |
-| Movement certificate drawer | no | partial | partial | `issueMovementCertificate` (`livestock-movements.ts:253-320`); herd `standstill` observation (`observe.ts:1338-1341`); no drawer |
-| Weight advice, labelled advisory | no | partial | no | `manage_markets action=weight` (`market-rhythm.ts:173-240`), cattle and hogs only |
-| Exit recap with blocked sales and NAV | no | no | no | Generic `SeasonRecap` (`season-recap.tsx:50`) |
+| Sale line header: ready head, gate clocks, capacity, auction day, cash/receivables | no | no | no | No header; only herd board cards (`animals-desk.tsx:2941-3068`) |
+| Herd strip with pens, weight, age, health and gate badge | partial | partial | no | Herd board cards and the herd page `SaleGateBanner` (`herd-plan.ts:853-914`); no pen-level weight/age strip |
+| Outlet comparison: processor vs auction net | no | no | no | No livestock comparison; the generic sale wizard offers channels but no side-by-side (`grain-sale-wizard.tsx:63-66`, `:99-118`) |
+| Send to processing with a pickup day | partial | partial | no | Verb (`action-catalog.ts:1188-1193`); fields herd, species, head, pickup day, transport (`action-fields.ts:883-893`); the day is a plain number with no capacity |
+| Auction with gavel, fees and net | partial | partial | no | Auction verb with head (`action-catalog.ts:1195-1204`); fees are engine-side (`livestock-processing.ts:44-52`, `:540-560`); the Auctions slice covers machines and land only (`observe-views.ts:1489-1540`); no auction sheet |
+| Cull at the engine price | partial | partial | no | Cull verb (`action-catalog.ts:1213-1220`); Culls slice (`observe-views.ts:1546-1574`) shown raw (`market-desk.tsx:1129-1133`) |
+| Process on farm into product | yes | yes | no | Processing desk for value-added lines (`processing-desk.tsx:691-940`), process-batch verb (`action-catalog.ts:798-804`); slaughter is `send_to_processing` (`:1188-1193`) |
+| Sell the finished product | yes | yes | no | Market desk lots plus the sale wizard (`market-desk.tsx:1036-1105`); settlement receipts (`protocol.ts:1382-1400`) |
+| The same gate blocks the same pen across outlets | partial | partial | no | Sale gate and sale block (`herd-plan.ts:784-914`); certificate and traceability are "not published" (`:890-903`); transport welfare is engine-side (`livestock-processing.ts:481-522`) and not shown |
+| Movement certificate drawer | no | no | no | No certificate readout; the gate says the observation carries none (`herd-plan.ts:890-896`) |
+| Settlement tray for auction cash, processor receivables and pickups | partial | partial | no | Settlement receipts (`market-desk.tsx:1105`), receivables (`contract-book.tsx:254-278`, `protocol.ts:1317-1324`), Culls/Disposal slices; pickup settlement is engine-side (`livestock-processing.ts:488-520`) |
+| Season exit recap by outlet with NAV | no | no | no | `season-recap.ts:163-177` has a herd-value row only |
 
-Legend: yes = the requirement is fully available in that surface; partial = a named piece is available but the core of the requirement is missing; no = nothing in that surface supports it.
+Legend: yes = a named dashboard surface fully covers it; partial = a named piece covers part of it; no = nothing in the dashboard covers it.
 
 ## Gaps
 
-- **No Sale line header.** Nothing gathers ready head, gate clocks, processor capacity left, the next auction day and at-risk pickups. The facts exist (`processorCapacityForState`, `livestock-processing.ts:146-260`; gate `registry-livestock-depth.ts:540-570`) but no frontend module reads them.
-- **The outlet comparison is absent.** Processor and auction are separate generic dialogs (`action-catalog.ts:790-820`), so the player cannot see both nets before routing a pen. Auction fees are a real schedule (`auctionFeeSchedule`, `livestock-processing.ts:540-560`) and the processor path applies a late-sale haircut (`:439-460`), but neither appears side by side.
-- **Livestock auctions are not in the `auctions` slice.** `sales.auctions` carries machine and land auction lots only (`observe-views.ts:1040-1110`), so the Market desk's "Auctions" row is not about livestock at all; livestock auction results appear only in the journal and tool result.
-- **The cull, auction and disposal slices are untyped.** `protocol.ts:806-810` declares them `unknown`, and `EngineSlice` renders them as at most twelve flattened facts (`market-depth.tsx:594-638`), with no labels, units or next action.
-- **No movement certificate drawer.** The standstill and certificate exist (`livestock-movements.ts:253-320`; `observe.ts:1338-1341`) but the herd page never shows them; a blocked move is a code.
-- **The receivable is invisible.** The processor pickup books a receivable collected on the pickup day (`markets.ts:1395`; `registry-livestock-sales.ts:1449-1550`), but `FinanceView` carries only cash, debt, operating line and NAV (`protocol.ts:629-634`). The NAV includes it; the player cannot see it.
-- **No settlement tray for livestock.** `SettlementTicketBoard` exists (`market-depth.tsx:397-458`) but is mounted only inside `MarketingSignals` (`:588`), not after a livestock sale.
-- **No processor queue.** Slots by day with remaining capacity and the player's bookings (`livestock-processing.ts:806-877`) are visible only through refusals.
-- **Weight advice is hidden.** `manage_markets action=weight` (`market-rhythm.ts:173-240`) is not in any desk filter and has no advisory label in the UI.
-- **Gate parity is asserted in the engine but not shown.** The same gate blocks the same pen across outlets, yet the UI never displays the flags on each outlet card, so a blocked outlet looks arbitrary.
-- **Glossary covers cull and biosecurity** (`glossary.ts:178-190`) but not yardage, shrink, receivable or the auction gavel.
+- No Sale line header or pen strip: ready head, gate clocks, processor capacity left, next auction day and cash versus receivables are never on one screen (`animals-desk.tsx:2941-3068`).
+- No outlet comparison: processor and auction nets, fees, shrink and welfare limits cannot be seen side by side, although the engine computes each (`livestock-processing.ts:44-165`, `:481-560`).
+- The processing form asks for a pickup day as a free number (`action-fields.ts:883-893`) while the engine has a finite daily slot ledger (`livestock-processing.ts:143-165`); a full day is discovered as `NO_DELIVERY_SLOT` (`registry-livestock-depth.ts:740`), a code with no plain-language entry in `language.ts`.
+- The processor queue verb exists (`registry-livestock.ts:302`, `:3570`) but is not curated, so slot capacity and bookings have no card.
+- The auction is a bare head-count form; no reserve, bid range, gavel sheet, commission, yardage or net is previewed, and an unsold pen only returns `AUCTION_UNSOLD` (`language.ts:341`, `registry-livestock-depth.ts:435`).
+- Transport welfare limits are engine-side (`livestock-processing.ts:481-522`) but the form does not show the maximum head for the chosen truck or the crowding penalty.
+- The movement certificate has no drawer; the gate reports "not published" (`herd-plan.ts:890-896`) and there is no certificate id, origin, destination or missing item.
+- Receivables are separated in the contract book (`contract-book.tsx:254-278`) but there is no settlement tray that clears an auction gavel, a processor pickup and a product sale together, and no "cash today vs coming on day N" lane.
+- Weight advice exists as `manage_markets action=weight` with a kg field (`action-fields.ts:709-713`, `:260-265`) but is buried in a generic dialog, not on the outlet card, and is not labelled advisory.
+- No exit recap of head and net by outlet, blocked sales, missed pickups or NAV.
 
 ## Proposed UX
 
-- **Sale line header on the Market desk** (and a compact version on the Animals desk): head ready by species, gate chips (withdrawal, quarantine, standstill) with days left, processor slots left today, next auction day, cash and "coming" receivables.
-- **Herd strip:** pens as rows with species glyph, head, average weight, age, health band and a gate badge; selecting a pen opens the outlet card.
-- **Outlet comparison card:** two columns - Processor (slots left, species price, transport welfare limit, receivable date, late-sale haircut if past the window) and Auction (expected bid range, commission, yardage, shrink, cash today) - each with a net estimate, an estimate/settled tag per line, and the same gate flags on both.
-- **Processor queue:** slots by day with remaining capacity, your bookings and pickups with status.
-- **Auction sheet:** pen offered, reserve, seeded bids revealed only after the gavel, final bid, fees and net.
-- **Movement certificate drawer:** certificate id, origin, destination, standstill days and any missing item, linked from the gate badge.
-- **Settlement tray:** auction cash, processor receivables, cleared pickups and product sales, each with its receipt and a cleared or scheduled state.
-- **Weight advice card:** the advisory band and reason with the words "advice, not a price", never a number that looks settled.
-- **Primary flow:** Market desk -> pen -> outlet comparison -> confirm -> receipt with net and herd reduced -> the certificate row records -> the settlement tray shows the receivable on its date -> the second cycle reuses the same discipline.
-- Empty state: "No animals ready for sale. The herd strip shows pens; a pen becomes sale-ready when its age or cull condition is met."
+- **Market desk, "Sale line" header:** head ready by species, gate clock chips (withdrawal, quarantine, standstill), processor slots left today, next auction day, cash and receivables.
+- **Herd strip:** pens with species, head, average weight, age, health band and a gate badge; selecting a pen opens the outlet card.
+- **Outlet comparison card:** two columns - processor (slot availability, price by species, transport limit, receivable date) and auction (expected bid range, commission, yardage, shrink, cash today); each column shows net and what is settled versus estimated.
+- **Processor queue:** days with remaining capacity, your bookings, and pickups with status; a full day is disabled with "full" and the next open day named.
+- **Auction sheet:** pen offered, reserve, seeded bids (or a range), final gavel, fees and net.
+- **Movement certificate drawer:** certificate id, origin, destination, standstill and any missing item.
+- **Settlement tray:** auction cash, processor receivables, pickups cleared and product sales, each with a receipt, in "cash today" and "coming on day N" lanes.
+- **Season exit recap:** head sold by outlet, net by outlet, blocked sales with reasons, missed pickups and NAV at the end.
+- **Empty state:** "No animals ready for sale. A pen becomes sale-ready when its age or cull condition is met."
+- **Primary flow:** pen -> outlet comparison -> head -> pickup or auction day -> review -> confirm -> receipt -> settlement tray.
 
 ## Data and server needs
 
-- Type the `culls`, `auctions` and `disposal` slices in `SalesDeskView` (`protocol.ts:806-810`) instead of `unknown`, starting with the existing observations (`observe.ts:1950-2012`; `observe-views.ts:1112-1186`).
-- Add a livestock-auction result slice (pen, head, reserve, winning bid, gross, commission, yardage, shrink, net, buyer) from `auctionSale` (`livestock-processing.ts:677-760`); today `sales.auctions` is machine and land only.
-- Project the processor slot plan (`processorDeliverySlots`, `:806-877`) and booked head into the processing action preview.
-- Add `receivablesCents` and scheduled pickup rows to `FinanceView` (`protocol.ts:629-634`) or a settlement slice, so the receivable is visible before it clears.
-- Carry the standstill, quarantine, withdrawal and certificate flags together in the outlet preview so every column can show them (`registry-livestock-depth.ts:540-570` already returns them for one outlet).
-- Expose the weight-class advice (`market-rhythm.ts:173-240`) with an `advisory: true` label.
-- Ensure NAV breakdowns count herds, inventory lots and receivables once (`observability.ts:1413` shows the receivables line exists server-side).
+- Type the `culls`, `disposal` and `auctions` slices (`protocol.ts:1441-1452`, `observe-views.ts:1489-1607`) and project a livestock-auction slice with gavel, fees and net instead of machines and land only.
+- Publish processor capacity per day, your bookings and the next open day from `processorCapacityForState` (`livestock-processing.ts:143-165`), not just a `NO_DELIVERY_SLOT` refusal.
+- Add a pickup-day select with capacity to `send_to_processing`, and a head bound from the pen and the transport welfare limit (`action-fields.ts:883-893`).
+- Return the auction preview (reference price, bid range, commission, yardage, shrink, net) from the auction handler (`registry-livestock-depth.ts:435`).
+- Project the movement certificate per herd (`herd-plan.ts:890-903`) and the transport welfare limit for the chosen truck.
+- Project `processor_queue` into a card and add `NO_DELIVERY_SLOT` to the plain-language code map (`language.ts`).
+- Keep processor capacity, species pricing, auction bids and reserves, commission, yardage, shrink, gates, welfare limits and settlement engine-owned; the UI shows a value only when the engine publishes it.
 
 ## Accessibility
 
-- Keyboard: Market desk -> pen -> outlet card -> confirm; focus trapped and restored (`action-dialog.tsx:64`).
-- No colour-only gate status: badge, icon and word with days remaining.
-- Units everywhere: head, kg, lb as secondary, $/head, $/cwt, and dates written out; tabular figures.
-- The outlet comparison has a table view and a text summary; charts have text equivalents.
+- Keyboard path: Market desk -> pen -> outlet card -> review -> confirm, with focus trapped and restored (`action-dialog.tsx:137`, `:225-228`).
+- No colour-only gate status: a badge, an icon and a word with the days remaining.
+- Units everywhere: head, kg, lb secondary, $/head, $/cwt, dates written out.
+- The outlet comparison has a table view; charts have text summaries.
 - Reduced motion turns off gavel and count-up effects; values appear final.
-- Copy: 8th-grade; withdrawal, standstill, yardage, shrink, cull and receivable explained on first use.
+- 8th-grade copy: withdrawal, standstill, yardage, shrink, cull and receivable explained on first use.
+- At 360 px the comparison stacks processor over auction with 44 px pen rows, steppers and day chips, and no horizontal overflow.
+- Axe serious/critical clean; each gate badge's accessible name includes the days remaining, and table headers match their cells.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** animals have value and condition; selling takes time; a buyer pays less when quality is worse; some animals must not be sold yet.
-- **Likely misconception:** that a layer can be sold at cull-cow price, or that the processor always pays more. The comparison card must show species-specific price and net after fees on both sides, and the gate badge must explain the clock; the settlement receipt is the correction.
+- **Prerequisites:** animals have value and condition; selling takes time; a worse animal pays less; some animals must not be sold yet.
+- **Likely misconception:** "A processor always pays more" or "the gavel is what I get." The comparison shows species-specific price and net after fees on both sides, and the settlement receipt is the correction.
 - **First success:** selling one pen at auction and reading the gavel and fees.
-- **Teaching order:** read a pen -> auction sale -> compare processor -> a withdrawal block -> weight advice -> a second cycle.
+- **Teaching order:** read a pen, auction sale, compare processor, a withdrawal block, weight advice, a second cycle.
 - **Safe practice:** practice mode with a small cull pen; every outlet has a preview; a blocked sale is non-destructive.
 
 ## Usability risks
 
 - **A pen is routed to the wrong outlet** - prevention: the comparison names species, head, weight and both nets before confirm; recovery: the receipt shows where it went.
 - **A withdrawal is missed** - prevention: the clock is on the pen badge and the outlet card; recovery: the block card names the treatment and days.
-- **The processor receivable is read as cash** - prevention: it sits in a separate "coming" lane with a date; recovery: the tray clears it when posted.
-- **Trust risk: the auction bid is read as the net** - prevention: the gavel receipt itemizes commission, yardage and shrink; recovery: the comparison explains the net.
+- **The processor receivable is read as cash** - prevention: a separate "coming" lane with a date; recovery: the tray clears it when posted.
+- **The auction bid is read as the net** - prevention: the gavel receipt itemizes commission, yardage and shrink; recovery: the comparison explains net.
+- **A processor day is disabled with no visible reason** - prevention: a full day shows "full" and the next open day; recovery: the auction alternative is one tap away.
+- **Trust risk: a blocked sale consumes the pen anyway** - prevention: the review shows gate status and the confirm is disabled until clear; recovery: the receipt says nothing moved.
 
 ## Emotional experience and pacing
 
@@ -109,8 +109,8 @@ Legend: yes = the requirement is fully available in that surface; partial = a na
 
 - **Gavel falls** (level 2): the auction sheet settles the final bid and the net counts; reduced motion: final numbers; sound: a short gavel knock, opt-in.
 - **Processor pickup booked** (level 1): the slot row fills and the pickup date locks; reduced motion: static row; sound: none.
-- **Receivable collected** (level 2): the tray row clears into cash; reduced motion: static cleared row; sound: a soft coin, opt-in.
-- **Withdrawal cleared** (level 3, milestone): the gate badge opens with a short "sale-ready" mark on the pen; reduced motion: static badge; sound: a quiet chime, opt-in.
+- **Receivable collected** (level 2): the tray row clears into cash; reduced motion: static cleared row; sound: soft coin, opt-in.
+- **Withdrawal cleared** (level 3): the gate badge opens with a short "sale-ready" mark on the pen; reduced motion: static badge; sound: quiet chime, opt-in.
 
 ## Open questions
 
@@ -130,29 +130,16 @@ Legend: yes = the requirement is fully available in that surface; partial = a na
 - [ ] Weight advice is labelled advisory and cannot create a price or bypass a gate.
 - [ ] Auction gavel, fees and net appear on one receipt, and processor receivables clear once on their date.
 - [ ] The exit recap counts head and net by outlet and shows NAV without double counting herds, lots and receivables.
+- [ ] No raw tool name, JSON, gate code or auction code appears on the outlet card or receipt; pens, outlets and days are labelled choices.
+- [ ] Head is a bounded whole number with its unit and default, capped by the transport welfare limit.
+- [ ] A full processor day is disabled with "full" and the next open day named.
+- [ ] The review shows both nets, the gates and the pickup or auction day before commitment, and ends in an in-dialog receipt.
+- [ ] At 360 px the comparison has no horizontal overflow and 44 px targets, axe is serious/critical clean, and Escape returns focus to the pen.
 
 ## Core dependencies (out of scope)
 
-- Processor capacity, slot scheduling, species pricing, auction bids, reserve, commission, yardage and shrink are engine authority (`livestock-processing.ts:44-260`, `:529-760`); the UI displays their results.
-- Sale gates (withdrawal, quarantine, standstill, certificate, deadstock) and welfare limits are engine rules shared across outlets (`livestock-sale-gate.ts`; `livestock-movements.ts:253-320`).
-- Weight-class advice and market timing come from engine market state (`market-rhythm.ts:173-240`); it is advisory only.
-- Pickup settlement, receivables, product lots and NAV valuation are engine settlement (`registry-livestock-sales.ts:1449-1550`; `observability.ts:1413`).
+- Processor capacity, slot scheduling, species pricing, auction bids, reserve, commission, yardage and shrink are engine authority (`livestock-processing.ts:44-560`).
+- Sale gates (withdrawal, quarantine, standstill, certificate, deadstock) and welfare limits are engine rules shared across outlets.
+- Weight-class advice and market timing come from engine market state; they are advisory only.
+- Pickup settlement, receivables, product lots and NAV valuation are engine settlement (`livestock-processing.ts:488-520`).
 - Any value the engine does not publish (for example tomorrow's auction bid) keeps an honest unavailable state instead of a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
-- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): typed infrastructure/farm-plan/negotiation/custom-hire/land-enterprise slices; desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
-- **Still open:**
-  - **No Sale line header.** Nothing gathers ready head, gate clocks, processor capacity left, the next auction day and at-risk pickups. The facts exist (`processorCapacityForState`, `livestock-processing.ts:146-260`; gate `registry-livestock-depth.ts:540-570`) but no frontend module reads them.
-  - **The outlet comparison is absent.** Processor and auction are separate generic dialogs (`action-catalog.ts:790-820`), so the player cannot see both nets before routing a pen. Auction fees are a real schedule (`auctionFeeSchedule`, `livestock-processing.ts:540-560`) and the processor path applies a late-sale haircut (`:439-460`), but neither appears side by side.
-  - **Livestock auctions are not in the `auctions` slice.** `sales.auctions` carries machine and land auction lots only (`observe-views.ts:1040-1110`), so the Market desk's "Auctions" row is not about livestock at all; livestock auction results appear only in the journal and tool result.
-  - **The cull, auction and disposal slices are untyped.** `protocol.ts:806-810` declares them `unknown`, and `EngineSlice` renders them as at most twelve flattened facts (`market-depth.tsx:594-638`), with no labels, units or next action.
-  - **No movement certificate drawer.** The standstill and certificate exist (`livestock-movements.ts:253-320`; `observe.ts:1338-1341`) but the herd page never shows them; a blocked move is a code.
-  - **The receivable is invisible.** The processor pickup books a receivable collected on the pickup day (`markets.ts:1395`; `registry-livestock-sales.ts:1449-1550`), but `FinanceView` carries only cash, debt, operating line and NAV (`protocol.ts:629-634`). The NAV includes it; the player cannot see it.
-  - **No settlement tray for livestock.** `SettlementTicketBoard` exists (`market-depth.tsx:397-458`) but is mounted only inside `MarketingSignals` (`:588`), not after a livestock sale.
-  - **No processor queue.** Slots by day with remaining capacity and the player's bookings (`livestock-processing.ts:806-877`) are visible only through refusals.
-  - **Weight advice is hidden.** `manage_markets action=weight` (`market-rhythm.ts:173-240`) is not in any desk filter and has no advisory label in the UI.
-  - **Gate parity is asserted in the engine but not shown.** The same gate blocks the same pen across outlets, yet the UI never displays the flags on each outlet card, so a blocked outlet looks arbitrary.
-  - **Glossary covers cull and biosecurity** (`glossary.ts:178-190`) but not yardage, shrink, receivable or the auction gavel.
-- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

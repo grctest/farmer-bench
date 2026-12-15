@@ -1,11 +1,5 @@
 /**
  * Read-only disaster recovery ledger and response recap.
- *
- * Purpose: one shared projection of the aid ceiling, prior recovery and
- * response evidence the engine already computes, so the Disaster desk never
- * re-derives a cap, a remaining room or a grade on the client.
- * Owner: engine observation. Sync: every cents value comes from
- * `disaster-aid.ts` or a persisted recovery key; the desk adds no estimate.
  */
 import { PHASES_PER_DAY } from '../core/calendar.ts';
 import {
@@ -30,6 +24,7 @@ import {
 } from './emergency-response.ts';
 import type { FarmState } from './state/types.ts';
 
+// @lat: [[environmental-systems#Fail-closed gates and recovery]]
 /** One recovery source and the cents it has actually posted. */
 export interface DisasterRecoverySourceView {
   readonly source: 'aid' | 'insurance';

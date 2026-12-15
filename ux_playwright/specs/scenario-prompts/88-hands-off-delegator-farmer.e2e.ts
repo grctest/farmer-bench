@@ -1,0 +1,255 @@
+import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
+import { openOffice } from '../../support/flows.ts';
+import { loadPrompt } from '../../support/prompts.ts';
+import { axeClean, noOverflow360 } from '../../support/probes.ts';
+
+/**
+ * Hands-off delegator farmer - gameplay UX prompt
+ *
+ * Where it appears (Guided Farm): a People desk with an Org chart panel, a Task
+ * queue with review states, a Delegation policy card (threshold slider,
+ * auto-verify switch, foreman selector), a Review inbox, a Spend authority
+ * strip, and suggestion cards when the backlog grows. Journal and inbox carry
+ * each outcome.
+ */
+const prompt = loadPrompt('scenario-prompts/88-hands-off-delegator-farmer.md');
+
+test.describe(prompt.title, () => {
+  // The criteria almost every prompt repeats, written once.
+  sharedChecks();
+
+  // Prompt-specific criteria, verbatim from the prompt.
+  test('Delegation controls are locked until a real hire exists, and the lock states why.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'People');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    // The policy card explains why no policy can be set yet...
+    await expect(
+      office.getByText(/No foreman holds a policy yet/i),
+    ).toBeVisible();
+    // ...but the control it describes is still offered, not locked.
+    test.fail(
+      true,
+      'gap: the policy card explains that a foreman is needed, but the Set autonomy policy button stays enabled without one',
+    );
+    await expect(
+      office.getByRole('button', { name: 'Set autonomy policy' }),
+    ).toBeDisabled();
+  });
+
+  test("A threshold change previews how many of last night's tasks would have been auto-verified at the new value.", async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'People');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await expect(office.getByText('Delegation policy').first()).toBeVisible();
+    test.fail(
+      true,
+      'gap: no threshold control exists, so no preview of how many of last night\'s tasks would have auto-verified at a new value is shown.',
+    );
+    await expect(office.getByText(/would have auto-verified/i).first()).toBeVisible();
+  });
+
+  test('Every auto-verified task is labeled as such and can be opened for a sample review.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'People');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await expect(office.getByText('Delegation board').first()).toBeVisible();
+    test.fail(
+      true,
+      'gap: the delegation board has no auto-verified tag and no sample-review action on a task passed by policy',
+    );
+    await expect(
+      office.getByRole('button', { name: /sample review/i }),
+    ).toBeVisible();
+  });
+
+  test('A blocked delegation states the specific guard (span, cycle, role, spend, qualification) and the next valid action.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'People');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await expect(office.getByText('Delegation board').first()).toBeVisible();
+    test.fail(
+      true,
+      'gap: no delegation attempt can be blocked from the board, so no guard (span, cycle, role, spend, qualification) is ever named',
+    );
+    await expect(office.getByText(/approval required/i).first()).toBeVisible();
+  });
+
+  test('Withheld pay is tied on screen to the failed review that caused it.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'People');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await expect(office.getByText('Payroll board').first()).toBeVisible();
+    test.fail(
+      true,
+      'gap: the payroll board can show a withheld total, but nothing ties it to the failed review that caused it',
+    );
+    await expect(office.getByText(/failed review/i).first()).toBeVisible();
+  });
+
+  test('Reliability, performance and delegation quality are shown as distinct numbers with their counts.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'People');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await expect(office.getByText('Delegation policy').first()).toBeVisible();
+    test.fail(
+      true,
+      'gap: there is no delegation-quality panel, and reliability and performance are never shown as distinct numbers with their counts',
+    );
+    await expect(office.getByText(/delegation quality/i).first()).toBeVisible();
+  });
+
+  test('The org chart cannot show a supervisor link the state does not have.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'People');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await expect(office.getByText('Crew hierarchy').first()).toBeVisible();
+    test.fail(
+      true,
+      'gap: the crew hierarchy is a flat level list with no link validation, cycle or span check to prove a shown link exists in state',
+    );
+    await expect(
+      office.getByRole('region', { name: /org chart/i }),
+    ).toBeVisible();
+  });
+
+  test('Each stage (org, policy, delegation, review, failure recovery) has a player-facing surface with an enabling action.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'People');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await expect(office.getByText('Delegation board').first()).toBeVisible();
+    test.fail(
+      true,
+      'gap: there is no org chart or review inbox with an enabling action; only the policy card and a read-only queue exist',
+    );
+    await expect(
+      office.getByRole('region', { name: /review inbox/i }),
+    ).toBeVisible();
+  });
+
+  test('No raw tool name, JSON, task id or worker id appears on the desk; tasks read by their chore and worker by name, with an id only as secondary text.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'People');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await expect(office.getByText('Delegation board').first()).toBeVisible();
+    test.fail(
+      true,
+      'gap: delegation rows lead with a raw task id and print the worker id in mono; there is no labelled worker picker',
+    );
+    await expect(
+      office.getByRole('combobox', { name: /worker/i }),
+    ).toBeVisible();
+  });
+
+  test('The threshold is bounded 0-1 with step, default and a text meaning; hours are bounded by capacity; spend by authority; each number is unit-labelled.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'People');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await expect(office.getByText('Delegation policy').first()).toBeVisible();
+    test.fail(
+      true,
+      'gap: there is no threshold slider, so it cannot be bounded 0-1, stepped, defaulted or carry a text meaning',
+    );
+    await expect(
+      office.getByRole('slider', { name: /threshold/i }),
+    ).toBeVisible();
+  });
+
+  test("The policy preview shows last night's outcome at the candidate value and the current policy beside it before the change is confirmed.", async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'People');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await expect(office.getByText('Delegation policy').first()).toBeVisible();
+    test.fail(
+      true,
+      'gap: there is no policy preview comparing a candidate value with the current policy',
+    );
+    await expect(office.getByText(/last night/i).first()).toBeVisible();
+  });
+
+  test('Policy, delegation and review each end in an in-dialog receipt with `Do another`, and the queue row updates on the same screen.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'People');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await expect(office.getByText('Delegation board').first()).toBeVisible();
+    test.fail(
+      true,
+      'gap: no policy, delegation or review action ends in an in-dialog receipt with `Do another`',
+    );
+    await expect(office.getByText(/Do another/).first()).toBeVisible();
+  });
+
+  test('An unavailable worker is listed with its reason; the auto-verify switch names its scope.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'People');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    // Available hands are listed...
+    await expect(office.getByText('Available hands').first()).toBeVisible();
+    // ...but unavailable workers are not listed with a reason, and there is no switch.
+    test.fail(
+      true,
+      'gap: only available hands are listed - an unavailable worker is summarised in one sentence, not listed with its own reason - and there is no auto-verify switch to name a scope',
+    );
+    await expect(
+      office.getByRole('switch', { name: /auto-verify/i }),
+    ).toBeVisible();
+  });
+
+  test('The desk and policy dialog render at 360 px without horizontal overflow and pass axe with no serious/critical violations.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'People');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await expect(office.getByText('Delegation policy').first()).toBeVisible();
+    test.fail(
+      true,
+      'gap: there is no policy dialog to render at 360 px or axe-scan; only the People desk exists inside the office dialog',
+    );
+    await expect(
+      office.getByRole('region', { name: /org chart/i }),
+    ).toBeVisible();
+    await noOverflow360(page, { dialog: true });
+    await axeClean(page, { dialog: true });
+  });
+
+  test('A test names the behaviour: a threshold change previews the projected auto-verify count and the receipt reports the actual count, and a delegation over the spend limit returns "approval required" with the limit shown.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'People');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await expect(office.getByText('Delegation policy').first()).toBeVisible();
+    test.fail(
+      true,
+      'gap: no threshold can be changed and no order delegated, so neither the projected-versus-actual count nor an "approval required" spend refusal can be observed',
+    );
+    await expect(office.getByText(/approval required/i).first()).toBeVisible();
+  });
+});

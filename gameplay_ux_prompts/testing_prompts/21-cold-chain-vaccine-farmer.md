@@ -39,6 +39,9 @@ You are the farmer who trusts the label on the vial. The power dies, the fridge 
 | Run a health diagnostic | Health programme | Herd | Effective coverage from persisted state |
 | Inspect the vaccination record | Health tab | Herd | The record, or an explicit "none" |
 | Advance the Night | Day clock | - | Excursions are processed and efficacy updates |
+| Plan a vaccination | Health programme | Herd picker, programme picker, planned day | Shows efficacy now and expected coverage as an estimate |
+| Fuel the generator | Power card | Fuel litres bounded to the tank, hours | Defaults to the hours that cover the outage, marked as an estimate |
+| Read the diagnostic | Diagnostic report | Herd picker | Claimed versus effective coverage with each source date |
 
 ## Screens and panels
 
@@ -56,6 +59,8 @@ You are the farmer who trusts the label on the vial. The power dies, the fridge 
 - **After commitment:** the record status and the effective coverage update, and the herd chip changes only when a record exists.
 - **Warnings:** fridge above threshold, generator off, efficacy falling, a programme planned while the chain is broken.
 - **Never hide:** a failed roll, an excursion that was counted, or the absence of a vaccination record behind a green-looking programme card.
+- **Deal before commitment:** the programme preview shows efficacy now, excursions counted and the expected coverage if the roll succeeds, with the expected value labelled an estimate and the record consequence stated.
+- **In-dialog receipt:** the roll and the diagnostic end in a receipt in the card - roll held or failed, record written or "no record", effective coverage and the next action - kept until dismissed.
 
 ## Progression and unlocks
 
@@ -86,6 +91,8 @@ You are the farmer who trusts the label on the vial. The power dies, the fridge 
 - Numbers carry units - degrees Celsius, percent efficacy, percent coverage, days - in tabular figures.
 - Reduced motion: the efficacy meter steps to its new value without animation; the alarm banner is static.
 - Plain language: "efficacy" is explained as "how well the vaccine still protects", and "excursion" as "a warm period above the safe line".
+- At 360 px the excursion timeline scrolls vertically only with the safe threshold pinned, and the generator, programme and diagnostic controls are at least 44 px.
+- Axe reports no serious or critical violations with the programme card and diagnostic report open; the efficacy meter exposes its percent as text.
 
 ## Player mental model and learnability
 
@@ -101,6 +108,8 @@ You are the farmer who trusts the label on the vial. The power dies, the fridge 
 - **An excursion warning is missed** - prevention: a persistent fridge banner and a Journal line per warm period; recovery: the timeline shows each one.
 - **A failed roll looks like success** - prevention: the record status is written in words on the programme card; recovery: the Health tab shows "no record".
 - **Trust risk: claimed coverage without a record** - prevention: the chip only moves when a record exists; recovery: the diagnostic cross-checks the record.
+- **The coverage chip is read as the programme's promise** - prevention: it shows the effective percent with a date and a "from the diagnostic" source; recovery: the diagnostic lists each excursion behind it.
+- **A failed roll is read as pending** - prevention: the card writes "no record - the herd is not covered" in words; recovery: the re-run action sits beside it.
 
 ## Emotional experience and pacing
 
@@ -131,6 +140,11 @@ You are the farmer who trusts the label on the vial. The power dies, the fridge 
 - [ ] The diagnostic reports coverage from persisted state.
 - [ ] Generator power state reaches the fridge calculation on Night.
 - [ ] An unprotected herd takes the real disease hit with an observable loss.
+- [ ] The fridge, programme and diagnostic cards show no raw tool name, JSON or herd id; efficacy and coverage are words with percents, not colour.
+- [ ] Temperature, efficacy and coverage carry units and bounds, and the fuel field is bounded to the tank with an estimate label on the hours.
+- [ ] The programme preview shows current efficacy and expected coverage before the roll, and the record status in words afterwards.
+- [ ] Each roll and diagnostic ends in an in-dialog receipt, and a failed roll leaves the herd chip unchanged.
+- [ ] At 360 px the fridge timeline has no horizontal overflow, and axe reports no serious or critical violations with the diagnostic open.
 
 ## Core dependencies (out of scope)
 

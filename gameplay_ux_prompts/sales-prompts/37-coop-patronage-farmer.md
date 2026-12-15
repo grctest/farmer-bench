@@ -38,6 +38,8 @@ Be part of something bigger than your farm: deliver to your co-op, share in its 
 | Pay capital call | Call notice > Pay | Amount | Cash leaves; equity balance adjusts |
 | View equity | Passbook | - | Balance, haircut value and history |
 
+- The capital-call amount is a bounded currency field (minimum one unit, maximum the unpaid call balance, default the full amount) with the balance remaining after payment shown beside it as it changes; the co-op and the call are chosen from pickers by name and due date, never a co-op id.
+
 ## Screens and panels
 
 - **Co-op card:** name, membership since, equity balance, health badge, next distribution and call due date.
@@ -52,6 +54,8 @@ Be part of something bigger than your farm: deliver to your co-op, share in its 
 - **Before commitment:** delivery value, projected patronage share, capital call amount and the after-net-worth.
 - **After commitment:** cash posting, equity posting, passbook entry, journal and inbox.
 - **Warnings:** "This call is due in 3 days", "Missing it may forfeit your equity", "The co-op is under financial stress - equity may be written down", "The cash half is taxable this year".
+- **In-dialog receipt:** collecting patronage or paying a call ends on a receipt stage inside the dialog - the cash posting, the equity posting after the haircut, the passbook balance before -> after - with "Do another delivery" and "Done"; it does not close into a toast.
+- **Deal visible before commitment:** the distribution review shows gross patronage, the cash half, the equity half at its net-worth value, and net worth before -> after in one block before Collect; the call dialog shows the amount, the due date and after-net-worth before Pay.
 
 ## Progression and unlocks
 
@@ -79,6 +83,8 @@ Be part of something bigger than your farm: deliver to your co-op, share in its 
 - Amounts are tabular with currency; the passbook is a real table.
 - The failure event is stated in plain sentences.
 - Reduced motion disables the equity bar animation.
+- At 360 px the distribution card and the passbook stack without horizontal overflow (the passbook scrolls its own table region, not the page), and the Pay and Collect buttons are at least 44 px.
+- Axe reports no serious or critical violations with the call dialog open; the cash half and equity half have accessible names that match their visible labels ("Cash half - taxable now", "Equity half - counts at 70% in net worth"), and the split is announced in words, not only as two colored figures.
 
 ## Player mental model and learnability
 
@@ -94,6 +100,9 @@ Be part of something bigger than your farm: deliver to your co-op, share in its 
 - **Missing a capital call** - prevention: the call notice shows the due date and the consequence of missing it; recovery: the failure path offers sell grain, take a loan or accept forfeiture with the consequence stated.
 - **Being surprised by a write-down** - prevention: the co-op health badge shows financial stress before the failure; recovery: the failure card shows the written-down amount and the NAV impact.
 - **Reading the cash half as tax-free** - prevention: "taxable now" note on the distribution card; recovery: the passbook and journal repeat the split.
+- **A Collect button disabled because nothing is distributed yet** - prevention: the card says "No distribution yet - next one day 240" instead of a greyed button with no reason; recovery: the button appears when a distribution posts.
+- **The equity half read as its full balance in net worth** - prevention: the passbook shows the balance and the haircut value side by side, each labelled; recovery: the distribution receipt repeats "counts at X% in net worth".
+- **The failure card's written-down amount read as zero equity** - prevention: it shows the remaining position, not only the loss; recovery: the passbook keeps the full pre- and post-write-down history.
 
 ## Emotional experience and pacing
 
@@ -125,6 +134,11 @@ Be part of something bigger than your farm: deliver to your co-op, share in its 
 - [ ] The player can see co-op health before delivering or paying.
 - [ ] Every posting appears in the passbook and the journal.
 - [ ] The result is inspectable from the co-op card.
+- [ ] No raw tool name, JSON or co-op id appears on the co-op card, distribution card or passbook; the co-op is named, and equity is labelled "equity - not cash" everywhere it appears.
+- [ ] The call amount is bounded by the unpaid balance, defaults to the full call, and shows the balance remaining after payment before Pay is enabled.
+- [ ] The distribution review shows the cash half, the equity half at its net-worth value, and net worth before -> after before Collect.
+- [ ] Collecting or paying ends on an in-dialog receipt that reconciles to the preview, and the same posting cannot be collected twice.
+- [ ] A test names the haircut behaviour: the net-worth contribution of equity equals balance x published haircut, never the full balance.
 
 ## Core dependencies (out of scope)
 

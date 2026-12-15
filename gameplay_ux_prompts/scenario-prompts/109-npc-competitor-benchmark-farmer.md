@@ -41,6 +41,8 @@ You are racing the neighbours. The elevator line is shared, the contractor is bo
 | Inspect a competitor | Competitor card | - | Published figures only - no hidden state |
 | Compare NAV | Neighbour board > Compare | - | Your NAV beside each competitor's, same basis |
 
+- **Booking controls:** outlet, day and load are pickers - the outlet from the serviced list, the day from the open calendar with free slots marked - and the load is bounded by stored bushels and truck capacity with a unit; a fully booked contractor week is disabled with "next free: W32" beside it.
+
 ## Screens and panels
 
 - **Competitor cards:** name, published NAV, standing, booked elevator units and contractor hours, with a "scripted" label and no private data.
@@ -58,6 +60,9 @@ You are racing the neighbours. The elevator line is shared, the contractor is bo
 - **Warnings:** last slot today, contractor fully booked, a competitor's delivery ahead of yours, rank moved.
 - **Never hide:** that competitors are scripted, that rank is relative, or why a booking queued.
 - **Always separate:** the friendly comparison from the official score - the rank card says so in words.
+
+- **Deal before commitment:** the booking preview shows slots left, who holds the rest, the wait, the cost and the alternative routes before Confirm; a queued booking states "position 3 - runs tomorrow 07:00".
+- **In-dialog receipt:** after booking the dialog keeps the slot or queue position, the arena tick and the rank change with its basis ("4 of 6 - relative, unofficial"), plus "Deliver another load".
 
 ## Progression and unlocks
 
@@ -90,6 +95,9 @@ You are racing the neighbours. The elevator line is shared, the contractor is bo
 - Reduced motion removes the rank count-up; the final number is immediate.
 - 8th-grade copy; "relative rank", "arena" and "scripted competitor" are explained on first use.
 
+- At 360 px the arena table becomes stacked competitor rows and the booking form is one column with no horizontal overflow; the rank card is a sentence, not a chart, and booking controls are 44 px targets.
+- Axe reports no serious or critical violations with the Neighbour board and the booking dialog open; the shared strip has a text equivalent and the booking button's name matches its visible label.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows a queue is first come, first served, and that neighbours also use the elevator.
@@ -104,6 +112,9 @@ You are racing the neighbours. The elevator line is shared, the contractor is bo
 - **Relative rank is mistaken for the official score** - prevention: the card says "unofficial" and shows the basis; recovery: the compare view explains the difference.
 - **Competitors are assumed to be live players** - prevention: a "scripted" label and no private data on their cards; recovery: the arena explainer.
 - **Trust risk - published contention may not match what the booking gate enforces** - prevention: the chip shows the gate's own numbers; recovery: a queued booking states the reason it did not run.
+
+- **The form offers a slot the booking gate then refuses** - prevention: the form reads the same totals as the gate and refreshes before Confirm; recovery: the refusal names the holder and the next opening and keeps the entered load.
+- **A booked contractor week looks selectable with no reason shown** - prevention: booked weeks are disabled with "fully booked - next free W32"; recovery: the route-around drawer names your own machine and the operator hours.
 
 ## Emotional experience and pacing
 
@@ -134,6 +145,12 @@ You are racing the neighbours. The elevator line is shared, the contractor is bo
 - [ ] A contended slot shows who holds it and a documented alternative.
 - [ ] Arena state is deterministic under replay and resets for a new season.
 - [ ] If contractor contention is published but not applied, the UI says so instead of implying a wait.
+
+- [ ] No tool name, JSON or competitor id on the arena; competitors are named with a "scripted" label.
+- [ ] Every number is bounded and unit-labelled: load within truck and stored bushels, slots, hours and dollars, with tabular figures.
+- [ ] The deal is visible before commitment: slots left, holders, wait, cost and alternatives before booking.
+- [ ] The booking ends in-dialog with the slot or queue position and the rank change labelled unofficial.
+- [ ] 360 px has no horizontal overflow and axe is clean; a test names that the relative rank never enters the official board.
 
 ## Core dependencies (out of scope)
 

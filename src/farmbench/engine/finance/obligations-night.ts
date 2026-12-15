@@ -1,11 +1,6 @@
-/** Night obligations subsystem: rents, property tax, and upkeep reserves.
- *
- * Purpose: the mandatory-payment legs that can seed the Night
- * payment-failure candidate (lease rent, property tax) plus the upkeep
- * reserve and the deferred-upkeep accrual.
- * Owner: engine/finance/. Sync: lease rent ninth, machinery leases sixteenth,
- * property tax seventeenth, upkeep eighteenth in the Night order.
- */
+/** Night obligations subsystem: the mandatory-payment legs that can seed the
+ * Night payment-failure candidate (lease rent, property tax), plus the upkeep
+ * reserve and deferred-upkeep accrual. */
 import { uniqueNoticeId } from '../../core/ids.ts';
 import { applyEffects } from '../effects.ts';
 import { applyUpkeepDeferredAccrual } from '../finance-upkeep.ts';

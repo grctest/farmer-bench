@@ -43,6 +43,10 @@ The student feels like a trader who can read the shape of the market across time
 | Read convergence | Position card → Detail | none | Days to convergence and expected price path |
 | Read contract fees | Curve → Fees | expiry | Fee band and what it covers |
 
+- **Expiry picker:** each row is a selectable option showing expiry name, date, days out, price and fee band ("Corn DEC - Dec 15 - 46 days - $4.94 - fee $12"), never a typed contract id; thin markets stay listed and disabled with their reason.
+- **Compare expiries:** two expiry pickers defaulted to the nearest and the next liquid one, quantity a bounded whole number of contracts with the carry and break-even days updating live.
+- **Roll:** from-expiry is fixed to the position's expiry, to-expiry is a picker of valid deferred contracts, quantity is bounded by open contracts with "all" as a chip, and the two-leg cost preview updates as either changes.
+
 ## Screens and panels
 
 - **Curve board.** A table: expiry name, date, days out, price, change, open interest proxy (if available), and fee band. Rows are selectable.
@@ -59,6 +63,8 @@ The student feels like a trader who can read the shape of the market across time
 - After a roll: a receipt with two legs (close near, open deferred) and the net cost or credit.
 - Expiry warnings appear at 30, 14 and 7 days with roll or close actions.
 - Convergence is shown as an estimate with its assumption, not a promise.
+- In-dialog receipt after a roll: both legs (close near at its mark, open deferred at its price), fees per leg and the net cost or credit, with the expiry named on each line, plus `Do another`.
+- Deal before commitment: the order dialog repeats the chosen expiry in the title, the summary and the review, and shows margin, fees and days to convergence together - the position card afterwards must match that review line for line.
 
 ## Progression and unlocks
 
@@ -88,6 +94,8 @@ The student feels like a trader who can read the shape of the market across time
 - Dates are shown as both season day and calendar-like label.
 - Keyboard: table row → detail → order → confirm.
 - Reduced motion disables chart morphing.
+- Keyboard path: Curve card → contract row → compare → order or roll dialog → Review → receipt, with rows selectable by arrow keys, Escape closing the dialog and focus returning to the row.
+- At 360 px the curve table renders as one labelled card per expiry with no horizontal overflow, steppers keep 44 px targets, and axe is clean for serious/critical; contango and backwardation are read as words in the row, not only from the chart's shape.
 
 ## Player mental model and learnability
 
@@ -102,6 +110,8 @@ The student feels like a trader who can read the shape of the market across time
 - **Trading the wrong expiry** - prevention: the expiry is in the title, the summary, the preview and the confirmation; recovery: the receipt names both contracts.
 - **Reading a term structure that does not exist** - prevention: if all expiries quote at spot, the board says so; recovery: no chart is drawn, only the spot state with an explainer.
 - **Rolling too late** - prevention: expiry warnings at 30, 14 and 7 days; recovery: the roll dialog offers to close instead when two days remain.
+- **An illiquid expiry disabled with no reason** - prevention: thin-market rows stay in the picker, greyed with "thin market - wider spread" and the spread shown; recovery: the next liquid expiry is suggested one row down.
+- **A missing deferred quote read as the same price** - prevention: an expiry with no quote says "not quoted yet" and the board states whether a term structure exists; recovery: the spot-only explainer with no chart drawn.
 
 ## Emotional experience and pacing
 
@@ -132,6 +142,11 @@ The student feels like a trader who can read the shape of the market across time
 - [ ] Carry is shown net of storage and fees with its assumptions.
 - [ ] Rolling previews both legs and the net cost or credit.
 - [ ] The same seed produces the same curve and the same convergence.
+- [ ] No raw tool name, JSON or contract id appears on the curve board or order dialog; each expiry reads by commodity, month and date.
+- [ ] The expiry is repeated in the order title, summary and review, and margin, fees and days to convergence appear together before commitment.
+- [ ] Contract quantity is bounded and whole-number, and a thin or unquoted expiry is disabled with its reason or labelled "not quoted yet".
+- [ ] A roll ends in an in-dialog receipt with both legs and the net cost or credit.
+- [ ] At 360 px the curve table has no horizontal overflow and axe is clean for serious/critical.
 
 ## Core dependencies (out of scope)
 

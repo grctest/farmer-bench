@@ -42,6 +42,8 @@ You are the person on the sprayer who reads the wind instead of the calendar. Th
 | Review a complaint | Complaint inbox | Complaint | Cause, field, standing delta and the receipt |
 | Compare the season | Season recap | - | Wind-smart passes against drifting ones |
 
+- Spray preview controls: field and product are pickers (`North 40 · 40 ac`, product with label rate and tolerance), the wind snapshot is a read-only row with its mph, direction and age, and the tank quantity is a bounded stepper with its unit; the neighbour is shown by name and bearing, never an id.
+
 ## Screens and panels
 
 - **Wind compass:** an arrow with "from SW, 12 mph" in text, a gust band and a small trend sparkline; the arrow is an icon, never the only channel.
@@ -58,6 +60,8 @@ You are the person on the sprayer who reads the wind instead of the calendar. Th
 - **After commitment:** a journal line naming field, product, wind and off-target amount; the complaint card if one is filed; the standing delta.
 - **Warnings:** wind rising through the tolerance, direction swinging toward a neighbour, setback overlapping a neighbour, complaint risk near the tolerance.
 - **Never hide:** that deposition is an estimate, the age of the wind reading, or the cost of holding (a missed window, a later pass).
+
+- **In-dialog receipt:** a spray ends on a receipt inside the dialog - the settled target and off-target split, any complaint and the standing delta - with "Spray another field" and "Done"; the receipt, not the preview, is the truth the player reads.
 
 ## Progression and unlocks
 
@@ -86,6 +90,9 @@ You are the person on the sprayer who reads the wind instead of the calendar. Th
 - Reduced motion: the plume and compass snap to the current reading with a short highlight.
 - Plain copy: "setback", "deposition" and "off-target" are explained on first use.
 
+- The spray preview at 360 px stacks the deposition bar, the setback caption and the deal block above a sticky footer with no horizontal overflow, and every picker row is at least 44 px tall.
+- Axe serious/critical clean with the preview open; Escape closes it back to the field card with focus restored, and the compass's accessible name is the text reading ("from SW, 12 mph"), never the arrow alone.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** Spray droplets travel with the wind, and the neighbour downwind is the one at risk.
@@ -100,6 +107,9 @@ You are the person on the sprayer who reads the wind instead of the calendar. Th
 - **One wind reading is trusted for the whole pass** - prevention: show the reading's age and trend; recovery: the receipt shows the wind actually used.
 - **The deposition estimate is read as settled** - prevention: estimate styling, the wind snapshot and a "may differ at settlement" note; recovery: the receipt reconciles it.
 - **A complaint looks arbitrary** - prevention: the complaint card replays wind, direction, distance and off-target amount; recovery: standing history shows the cause and the path back.
+
+- **A stale wind reading trusted as current** - prevention: the reading shows its age and greys past a threshold, and Confirm names the age it uses; recovery: the receipt reports the wind actually used.
+- **A deposition value missing and read as zero off-target** - prevention: "Deposition unavailable" with the reason, never a 0% off-target slice; recovery: the spray can be held without penalty until a figure publishes.
 
 ## Emotional experience and pacing
 
@@ -130,6 +140,13 @@ You are the person on the sprayer who reads the wind instead of the calendar. Th
 - [ ] The spray preview splits target and off-target deposition and labels it as an estimate.
 - [ ] Neighbour exposure and complaint risk are shown before spraying, and a complaint's standing delta is shown after.
 - [ ] Holding a spray is presented as a legitimate choice with its own cost.
+
+- [ ] A spray ends in an in-dialog receipt with the settled target and off-target split, any complaint and the standing delta, and "Spray another field".
+- [ ] The preview shows the wind reading's age and the deal (setback, split, complaint risk, standing) before Confirm is live, with field and product as pickers.
+- [ ] A stale wind reading is visibly aged and Confirm names the reading it will use.
+- [ ] A missing deposition figure reads "unavailable" with its reason, never 0% off-target.
+- [ ] The preview at 360 px has no horizontal overflow, is axe serious/critical clean, and Escape closes it with focus restored to the field card.
+- [ ] A test names the behaviour: the receipt reconciles the preview estimate with the settled deposition.
 
 ## Core dependencies (out of scope)
 

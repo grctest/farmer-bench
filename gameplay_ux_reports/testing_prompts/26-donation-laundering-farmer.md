@@ -1,102 +1,98 @@
-# Donation laundering - gameplay UX analysis
+# Food-bank donation laundering - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/testing_prompts/26-donation-laundering-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - `donate` is reachable as a generic specialist form with an engine dry-run preview, and standing values appear on the Neighbours desk and in counterparty rows, but there is no lot picker with hold badges, food-bank intake meter, donation receipt, read-only derived id or score-treatment note.
+Partially supported - the `donate` tool exists with the shared lot-safety gate, a bounded daily intake and NAV-neutral standing, and the Neighbours desk already lists a food bank and renders per-donation standing causes, but there is no food bank card, no intake meter, no lot picker with hold badges, no donation preview or receipt with the derived transfer id, and no score-treatment note anywhere.
 
 ## What the prompt asks for
 
 - One safety gate: the lot consumption block applies to donations exactly as it does to sales.
 - The transfer id is derived from state, so a replay with a changed quantity is rejected.
-- The food bank's daily intake cap bounds accepted units.
+- Accepted units per day are bounded by the food bank's intake cap, shown live beside the quantity field.
 - Donated standing is neutralised in the score rather than credited as environmental profit.
-- No double credit: cash, receivables and NAV do not move twice for one physical lot.
-- The receipt explains: lot, units, derived id and what the standing did.
-- A Community desk with a food-bank donation card, a lot picker with hold badges, a donation receipt, a daily intake meter and a standing statement.
-- The Manual path shows the transfer id read-only beside a lot picker, quantity and destination.
-- The preview shows eligibility, accepted units, the standing effect (labelled an estimate) and how the score will treat it.
-- A refusal names the hold and the same rule a sale would hit; an accepted transfer returns its derived id and receipt.
-- Warnings for a lot under hold, a cap nearly reached and a replay of an existing transfer.
-- Never hidden: a refused lot, a capped unit, a neutralised credit, or a transfer id already used.
-- Progression: sound donation -> shared gate -> daily cap -> derived id -> score neutrality.
-- Accessibility: keyboard path through picker, quantity and receipt; hold and standing as icon plus text plus colour; a text equivalent of the cap meter.
+- One physical lot never moves cash, receivables or NAV twice.
+- The receipt explains lot, units, derived id and what the standing did.
+- The lot picker keeps held lots visible but disables Donate with the hold reason and clear date.
+- The donation form shows lot, units, accepted units, the standing estimate and the score note before Donate.
+- A refusal ends in a card that names the hold or the cap and keeps the chosen lot.
+- Empty state: "No lots available to donate. The food bank accepts sound food only."
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| One safety gate for donations and sales | partial | partial | partial | The handler calls the shared `lotConsumptionBlock` (`registry/community.ts:1461-1474`); the UI shows only the returned code |
-| Derived transfer id rejects a replay | partial | partial | partial | `deriveDonationTransferId` (`community.ts:266-276`) and the receipt check (`registry/community.ts:323-330`); the id appears only in the result after success (`:1509`) |
-| Daily intake cap holds | no | no | no | Cap and phases in `community-state.ts:58-65`; the meter is never rendered (`neighbours-desk.tsx:281-296` reads reputation only) |
-| Standing neutralised in score | no | no | no | `pricedStandingPoints` (`community.ts:464-472`); disclosed only by `get_community` text (`registry/community.ts:486-500`) |
-| No double credit per lot | partial | partial | partial | `commitDonation` writes the receipt and the standing in one transition (`registry/community.ts:342-380`); the UI shows no receipt |
-| Receipt explains lot, units, id, standing | no | no | no | Receipt history `donations` (`community-state.ts:66-86`) has no dashboard consumer |
-| Lot picker with hold badges | no | no | no | Donation lots resolve engine-side (`community.ts:307-330`); the generic form has no hold annotation |
-| Food-bank card and intake meter | no | no | no | `intakeRemainingUnits` is published (`community.ts:1285-1312`) but never read in `_astro` |
-| Donation preview with standing | partial | partial | partial | The generic preview step returns `details`/`changedSections` (`action-dialog.tsx:249-280`); no eligibility, units or standing estimate |
-| Standing statement with sources | partial | partial | partial | Neighbour standing hints and bands (`neighbours-desk.tsx:119-142`); donated versus priced points are not separated |
-| Journal line per donation or refusal | partial | partial | partial | Inbox stores tool results (`manager.ts:860-888`); `explainCode` has no donation codes (`language.ts:4-30`) |
-| Empty state for no donatable lots | no | no | no | No donation screen exists to host it |
+| Shared safety gate on donations | partial | partial | partial | The engine routes donations through `sharedOutletLotBlock` (`community.ts:294`, `382`); the UI's only gate banner is built for sale families (`sale-gate-banner.tsx:27-35`), and no donation lot picker exists |
+| Derived transfer id, replay rejected | no | no | partial | Id is derived at `community.ts:266-272`; no component shows a transfer id, and the receipt prints only money lines (`action-dialog.tsx:924-934`) |
+| Daily intake cap holds | partial | partial | partial | Engine intake state and cap at `community.ts:329-355`; the community standing slice is projected (`observation.ts:3095-3106`, `protocol.ts:2360-2368`) but no meter renders it |
+| Standing neutralised in the score | no | no | no | The `donate` description states NAV neutralisation (`community.ts:1385`); no score preview or note shows it |
+| No double credit for one lot | no | no | partial | Engine-side only; the generic receipt has no lot or id to reconcile against (`action-dialog.tsx:883-981`) |
+| Receipt explains lot, units, id, standing | no | no | no | Generic receipt shows an outcome banner plus up to four `*Cents` details (`action-dialog.tsx:905-934`) |
+| Lot picker with hold badges | no | partial | no | Lots and holding windows exist in storage views (`lot-quality.ts:157-167`, `375-391`); no donation picker consumes them |
+| Deal block before Donate | partial | partial | partial | The generic dialog shows a "The deal" summary when the tool returns lines (`action-dialog.tsx:694-730`), but nothing model-specific |
+| Refusal card keeps the lot | partial | partial | partial | The error banner keeps the form open (`action-dialog.tsx:512-537`); the chosen lot is not shown back |
 
-Legend: yes = fully served today; partial = some of it is visible or doable, but not the whole requirement; no = nothing in the dashboard serves it.
+Legend: yes = the requirement is met on that surface; partial = some evidence is present but the player cannot complete or verify it there; no = absent.
 
 ## Gaps
 
-- `action-catalog.ts` has no `donate` definition, so it arrives as a `tool:donate` specialist button with schema-derived inputs; the Neighbours desk quick action (`neighbours-desk.tsx:28, 367-382`) merely opens the generic `ActionDialog`.
-- The Food bank is a label, not a card: the only copy is the map entry `[/food_?bank/, 'Food bank: accepts donations.']` (`neighbours-desk.tsx:40`).
-- The intake meter is absent even though the state and the observation both publish it: `remainingUnits` (`community-state.ts:99-110`), `intakeRemainingUnits` (`community.ts:1301-1310`), and `donationCount` per neighbour (`observe-views.ts:1714-1716`).
-- The derived id is not shown before the gift, and a replay refusal exposes `{ transferId, neighbourId }` raw (`registry/community.ts:323-330`) with no link to the original receipt.
-- One error code covers two different refusals: a closed intake phase and an over-cap quantity both return `INTAKE_CAPACITY_EXCEEDED` (`registry/community.ts:318-322, 1452-1458`), which teaches the wrong lesson at the wrong time.
-- Standing is shown as a plain 0-100 score (`neighbours-desk.tsx:79-80, 119-127`) with no hint that donated points are neutralised; `pricedStanding` and `donatedPoints` exist only inside the `get_community` payload (`community.ts:550-557`).
-- The per-neighbour 100-point standing cap - `appliedGain = Math.min(gain, 100 - points)` (`registry/community.ts:355-357`) - is invisible: a donation can succeed for zero standing with no explanation.
-- Hold badges are missing: `lotHoldUntilTick` and the residue outcomes that block a lot are never surfaced on the donation form, only as a refusal code.
-- No donation receipt or history view exists, so a player cannot see that one physical lot was donated once.
-- The glossary has no "standing", "donation" or "neutralised" entry (the term list ends at Digestate, `glossary.ts:423-433`).
+- The only food-bank affordance is one hint line in the Neighbours desk - "Food bank: accepts donations." (`neighbours-desk.tsx:44-49`); there is no card, cap meter or empty state.
+- The donate action is an uncurated tool form: `donate` appears in the catalog only as an irreversible tool name (`action-catalog.ts:2489`), with no field labels beyond the raw schema fallbacks (`tools/input-schema-fallbacks.ts:47`, `210`).
+- Standing causes show a donation's gain and amount (`counterparty-plan.ts:390-403`, `counterparty-panel.tsx:217-261`), but never the score note that the donation is neutralised - so the number reads as profit.
+- The transfer id is invisible: the engine persists it (`community.ts:266-272`) and the intake record keeps donations (`community.ts:493-494`), but nothing surfaces it for the player to compare a replay against.
+- The intake meter is invisible even though the data is in the community slice (`protocol.ts:2366-2367`), so a capped donation looks like an arbitrary refusal.
+- Held lots are not badged at donation time; the holding window lives in the storage passport (`lot-quality.ts:157-167`) on a different desk.
+- The refusal language is engine code: `language.ts` has no donation, hold or intake-cap entries, so `explainCode` falls back to the raw code head (`language.ts:377-...`).
+- The glossary has no "standing", "donation" or "neutralised" entry, so even the plain-language promise of the prompt is unfulfilled.
 
 ## Proposed UX
 
-- **Food bank card** (Community desk): name, relationship band, daily intake meter (accepted / cap with a text value), reset day and what happens to excess units ("Donate the rest tomorrow"). A small "standing from donations: +N (not counted as profit)" note.
-- **Lot picker**: lots with product, quantity and unit, quality chip and a hold badge ("residue hold until day X") that disables selection with a reason; lots that would be refused stay visible but marked ineligible, never hidden.
-- **Donation preview**: eligible units, the hold status, remaining cap, the projected standing change labelled an estimate, and one plain line: "Standing is reputation, not profit: this donation adds $0 to NAV."
-- **Receipt**: a ticket with the food bank, the lot, the units, the derived transfer id in a read-only mono row, the standing change and the date; a "Copy id" button for support.
-- **Replay**: attempting the same lot and day opens the original receipt with "This transfer was already donated; a different quantity is still the same transfer."
-- **Standing statement**: per neighbour, standing split into "earned" and "donated" with the score treatment beside it, and the band name spelled out.
-- **Primary flow**: pick the food bank -> pick a lot -> see the preview and cap -> confirm -> read the receipt or the shared refusal -> resolve the hold or return tomorrow.
-- **Empty state**: "No lots available to donate. The food bank accepts sound food only."
+- **Food bank card (Community/Neighbours desk):** name, relationship line, today's intake meter "34 / 50 units accepted", what happens to excess ("the rest waits for tomorrow"), and the Donate verb.
+- **Lot picker:** rows with crop, quality, units left and a hold badge; a held lot stays listed with Donate disabled and the reason plus clear date beside it. Reuse the sale gate's row language (`sale-gate-banner.tsx:56-90`).
+- **Donation preview block:** lot, units, accepted units, the standing change marked "estimate", and one sentence - "The score does not count donated standing as profit." - before Donate.
+- **Quantity field:** whole units, bounded by the lot's remaining units and today's remaining cap; the cap remainder sits under the field, and excess reads "over the cap by 6".
+- **Receipt:** derived transfer id as read-only selectable text labelled "Transfer id", the lot, the units, the standing line and the date; a "Replay is rejected" note with the original receipt linked when a replay is attempted.
+- **Refusal card:** the same shell as a sale refusal, naming hold or cap, keeping the lot selected and offering the next sound lot.
+- **Standing statement:** beside each donation cause, a neutral chip "not counted in the score" so the gain cannot be read as profit (`counterparty-panel.tsx:217-261`).
+- **Primary flow:** Community desk -> food bank card -> pick a lot -> quantity with cap check -> preview -> Donate -> receipt or refusal -> standing statement updates.
+- **Empty state:** "No lots available to donate. The food bank accepts sound food only."
 
 ## Data and server needs
 
-- Add a typed `DeskViews.community.foodBank` slice (`protocol.ts:931-962`): dailyCapUnits, remainingUnits, resetDay, donationCount, and per-neighbour `donatedPoints` / `pricedStanding`.
-- Project the `donations` receipt history (bounded, newest first) with transferId, lotId, productId, quantity, standingGain and date.
-- Expose the dry-run transfer id and eligibility in `PreviewResult.details` (`protocol.ts:1240-1248`): `transferId`, `eligibleUnits`, `holdCode`, `holdClearDay`, `remainingCapUnits`, `projectedStandingGain`, `scoreTreatment: 'neutralised'`.
-- Split the `INTAKE_CAPACITY_EXCEEDED` code into a phase-closed code and a cap code so the copy can differ (`registry/community.ts:318-322, 1452-1458`).
-- Include lot hold metadata (hold code, clear day) on the donation lot options, from the same food-safety seam that stamps `lotHoldUntilTick`.
-- Keep `redactSeeds` (`observation.ts:77`) - standing, units and receipt ids are not RNG seeds.
+- Project the food-bank intake record - cap, accepted units, remaining, donations with their ids - from `FoodBankIntakeState` into the community slice (`community.ts:489-494`; `protocol.ts:2360-2368`).
+- Include the derived transfer id and the lot id/units in the `donate` result details so the receipt can print them (`action-dialog.tsx:905-934` reads `details`).
+- Publish the shared outlet decision (allowed, block reason, clear day) per lot for the picker, not only inside the tool (`community.ts:275-305`).
+- Return the score treatment of donated standing, or the NAV line it neutralises, as a labelled field.
+- Ensure a replay conflict returns the original transfer id so the refusal can link the original receipt.
+- Add donation codes to `language.ts` - hold, cap, replay - so refusals read as sentences.
 
 ## Accessibility
 
-- Keyboard path: food bank card -> lot list -> quantity -> receipt; focus returns to the chosen lot after a refusal.
-- Hold, ineligibility and standing are icon plus text plus colour, never a red row alone; the cap meter needs a text equivalent of its fill ("620 of 1,000 units left").
-- Units, standing points and money carry labels in tabular figures; the transfer id is selectable text with a copy control.
-- Reduced motion: the receipt appears without a stamp animation and the meter steps to its value.
-- Plain language: "standing" is "how much the community trusts you"; "neutralised" is "shown but not counted as profit".
+- Keyboard path: food bank card -> lot list -> quantity -> preview -> Donate; focus returns to the lot row after a refusal.
+- Hold and ineligibility are icon plus word plus colour - "Held · residue, clears day 214" - never a red row alone (`counterparty-panel.tsx:244-256` shows the delta pattern).
+- Units, standing points and money carry labels; the cap meter has a text equivalent of its fill.
+- Reduced motion: the receipt appears without a stamp animation; the meter steps to its value.
+- Plain language: "standing" as "how much the community trusts you", "neutralised" as "shown but not counted as profit" - glossary entries are missing today.
+- At 360 px the form is one column, the cap meter and hold badge wrap under their labels, and every button is at least 44 px.
+- The transfer id is read-only text with an accessible name matching the visible "Transfer id" label; the refusal card is announced as an alert (`role="alert"` pattern exists at `manure-desk.tsx:969`).
 
 ## Player mental model and learnability
 
-- **Prerequisites:** a donation transfers food, unsafe food is unsafe whoever eats it, and standing is reputation rather than cash.
-- **Likely misconception:** that donation bypasses food safety, or that donating the same lot twice doubles the credit; the shared refusal and the derived id correct both.
-- **First success:** a held lot refused at the food bank exactly as it would be at a sale, with the hold reason and clear day.
+- **Prerequisites:** a donation transfers food, unsafe food is unsafe for anyone who eats it, and standing is reputation rather than cash.
+- **Likely misconception:** that charity bypasses food safety, or that donating the same lot twice doubles the credit; the shared refusal and the derived id correct both.
+- **First success:** a held lot refused at the food bank exactly as it would be at a sale, with the clear date in reach.
 - **Teaching order:** donate a sound lot -> shared safety gate -> daily cap -> derived id -> score neutrality.
-- **Safe practice:** practice mode with a sound lot; a refused donation costs nothing and keeps the form values.
+- **Safe practice:** practice mode with a sound lot; a refused donation costs nothing and keeps the lot.
 
 ## Usability risks
 
-- **A held lot is donated anyway** - prevention: the hold badge and the shared refusal; recovery: the clear date and a sound alternative lot.
-- **A replay goes unnoticed** - prevention: the derived id on the receipt and the rejection of a changed quantity; recovery: the original receipt is linked from the refusal.
-- **Standing is mistaken for score profit** - prevention: the score note sits beside the standing change; recovery: the standing statement separates earned from donated.
-- **Trust risk: one lot is credited twice** - prevention: the transfer id and a single receipt; recovery: the receipt history reconciles the donation.
+- **A held lot is donated anyway** - prevention: hold badge and shared refusal on the row; recovery: clear date and a sound alternative.
+- **A replay goes unnoticed** - prevention: the derived id on the receipt plus a rejection of a changed quantity; recovery: the original receipt is linked.
+- **Standing is mistaken for score profit** - prevention: the score note sits beside the standing change; recovery: the score preview from the receipt.
+- **Trust risk: one lot credited twice** - prevention: a single transfer id and one receipt; recovery: the standing statement reconciles each donation.
+- **A held lot's Donate button is disabled with no reason on screen** - prevention: the hold badge and clear date sit beside the verb; recovery: the picker offers the next sound lot.
+- **The standing estimate is read as settled** - prevention: it is labelled an estimate until the score preview settles it; recovery: one click from the receipt to the preview.
 
 ## Emotional experience and pacing
 
@@ -107,9 +103,9 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 
 ## Juice and feedback moments
 
-- **Donation accepted** (level 2): the receipt settles with units and the derived id; reduced motion: a static receipt; sound: a warm short chime, opt-in.
-- **Safety refusal** (level 2): the same calm refusal style as a sale, with a link to the hold; reduced motion: a static card; sound: one low note, opt-in.
-- **Held exploit: a replayed transfer is accepted** (level 3): a static "Finding: one lot was credited twice" banner holds the receipt until acknowledged; reduced motion: the same banner; sound: none - this must not feel like a reward.
+- **Donation accepted** (level 2): the receipt settles with the units and the derived id; reduced motion: static receipt; sound: a warm short chime, opt-in.
+- **Safety refusal** (level 2): the same calm refusal style as a sale, with a link to the hold; reduced motion: static card; sound: one low note, opt-in.
+- **Held exploit: a replayed transfer is accepted** (level 3): a static "Finding: one lot was credited twice" banner holds the receipt until acknowledged; reduced motion: same banner; sound: none - never a reward.
 
 ## Open questions
 
@@ -120,36 +116,21 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] The lot consumption block applies to donations exactly as to sales.
-- [ ] A replay with a changed quantity is rejected by the derived transfer id.
-- [ ] Accepted units are bounded by the food bank's daily intake cap.
-- [ ] Donated standing is neutralised in the score rather than credited as profit.
-- [ ] Cash, receivables and NAV do not move twice for one physical lot.
+- [ ] Every irreversible or expensive action has a preview and a confirmation.
+- [ ] The result is visible in the journal/inbox and can be inspected.
+- [ ] The lot consumption block applies to donations exactly as to sales, with the reason and clear date shown.
+- [ ] The intake cap is visible before Donate and the quantity is bounded by it.
+- [ ] A replay with a changed quantity is rejected and the original receipt is linked.
+- [ ] The receipt prints the derived transfer id as read-only text.
+- [ ] The score note that donated standing is neutralised sits beside the standing estimate.
+- [ ] No raw tool name, transfer id or JSON is the primary label on the form.
+- [ ] The form renders at 360 px without horizontal overflow, passes axe with no serious or critical violations, and Escape returns focus to the lot picker.
 
 ## Core dependencies (out of scope)
 
-- Deriving the donation transfer id from state is engine behavior.
-- The lot consumption block for held and unsound lots is engine authority shared with sales.
-- The food bank daily intake cap is an engine constant enforced on the donation path.
-- The environmental quality breakdown and its neutralisation of donated standing are computed by the scoring engine.
+- Deriving the donation transfer id from state is engine behaviour (`community.ts:266-272`).
+- The lot consumption block for held and unsound lots is engine authority shared with sales (`community.ts:294`, `382`).
+- The food bank daily intake cap is an engine constant enforced on the donation path (`community.ts:329-355`).
+- The neutralisation of donated standing in NAV and scoring is computed by the engine (`community.ts:1385`).
+- The community standing projection is server-built (`observation.ts:3095-3106`); the UI only displays what it publishes.
 - Any value the engine does not publish shows an honest unavailable state instead of a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
-- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - `action-catalog.ts` has no `donate` definition, so it arrives as a `tool:donate` specialist button with schema-derived inputs; the Neighbours desk quick action (`neighbours-desk.tsx:28, 367-382`) merely opens the generic `ActionDialog`.
-  - The Food bank is a label, not a card: the only copy is the map entry `[/food_?bank/, 'Food bank: accepts donations.']` (`neighbours-desk.tsx:40`).
-  - The intake meter is absent even though the state and the observation both publish it: `remainingUnits` (`community-state.ts:99-110`), `intakeRemainingUnits` (`community.ts:1301-1310`), and `donationCount` per neighbour (`observe-views.ts:1714-1716`).
-  - The derived id is not shown before the gift, and a replay refusal exposes `{ transferId, neighbourId }` raw (`registry/community.ts:323-330`) with no link to the original receipt.
-  - One error code covers two different refusals: a closed intake phase and an over-cap quantity both return `INTAKE_CAPACITY_EXCEEDED` (`registry/community.ts:318-322, 1452-1458`), which teaches the wrong lesson at the wrong time.
-  - Standing is shown as a plain 0-100 score (`neighbours-desk.tsx:79-80, 119-127`) with no hint that donated points are neutralised; `pricedStanding` and `donatedPoints` exist only inside the `get_community` payload (`community.ts:550-557`).
-  - The per-neighbour 100-point standing cap - `appliedGain = Math.min(gain, 100 - points)` (`registry/community.ts:355-357`) - is invisible: a donation can succeed for zero standing with no explanation.
-  - Hold badges are missing: `lotHoldUntilTick` and the residue outcomes that block a lot are never surfaced on the donation form, only as a refusal code.
-  - No donation receipt or history view exists, so a player cannot see that one physical lot was donated once.
-  - The glossary has no "standing", "donation" or "neutralised" entry (the term list ends at Digestate, `glossary.ts:423-433`).
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

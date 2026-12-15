@@ -45,6 +45,11 @@ Everyone who works for you goes home the way they came. You certify the people w
 | File labour papers | Compliance calendar | Filing | Avoids the late penalty |
 | Pay payroll | Payroll card | Amount, comp | Clears the deadline and posts premium |
 
+- **Certify a worker:** worker and certificate are pickers from the crew and the certificate list, each row showing the work it unlocks and the fee; the exam is a confirm, not a typed field, and the result card keeps its pass or fail.
+- **Buy PPE:** the item is a picker with the hazard it covers, stock and unit cost on the row; quantity is a bounded whole number defaulted to the crew shortfall, with total and cash after beside it.
+- **Bin entry:** the lot is a picker; oxygen, crust, harness and observer are each a recorded reading with a unit (% O2) or a yes/no, and a gate left unmeasured stays unmeasured - it never defaults to pass.
+- **Heat schedule:** worker and shift are pickers, and hours are bounded by the shift limit with the remaining hours shown.
+
 ## Screens and panels
 
 - **Crew safety board:** one row per worker with certificate chips, PPE coverage, fatigue hours, heat band and the next gating task.
@@ -61,6 +66,8 @@ Everyone who works for you goes home the way they came. You certify the people w
 - **After commitment:** the certificate chip, the updated hazard coverage, the journal line, and any cash or comp posting.
 - **Warnings:** heat, fatigue, missing certificate, empty PPE, filing deadline, expired gear.
 - **Never hide:** why a worker is not allowed to do a task, or that an injury outcome is probabilistic rather than guaranteed.
+- **In-dialog receipt:** each certification, PPE purchase and filing ends on a receipt - what posted, the fee or cost, the certificate or coverage change and the lesson - with a "Do another" for the next crew member.
+- **Deal visible before commitment:** the certification and PPE dialogs show the fee or cost, the work unlocked or hazard covered and cash before/after; a denied bin entry shows every gate's state and the retest path in the same dialog, not a separate screen.
 
 ## Progression and unlocks
 
@@ -91,6 +98,8 @@ Everyone who works for you goes home the way they came. You certify the people w
 - The bin checklist is keyboard-navigable and reads each gate aloud as pass, fail or unmeasured.
 - Emergency copy is short, plain and never styled as a joke.
 - Reduced motion removes the warning pulse; the text remains.
+- At 360 px the crew board, PPE store and bin checklist stack without horizontal overflow; rows, steppers and the checklist keep 44 px targets, and axe reports no serious/critical violations in each dialog.
+- Every worker row's accessible name reads in full ("Jordan, spray certificate missing, 6 hours in heat"), matching the visible chip text rather than a shorthand.
 
 ## Player mental model and learnability
 
@@ -107,6 +116,9 @@ Everyone who works for you goes home the way they came. You certify the people w
 - **PPE is bought but not worn** - prevention: coverage shows stocked versus assigned; recovery: assign it.
 - **Bin entry is treated as a door** - prevention: the checklist requires every reading; recovery: ventilate and retest.
 - **An injury is read as bad luck** - prevention: show the hazard factors and the protective actions taken; recovery: the incident log names the cause.
+- **A certificate option is disabled with no reason** - prevention: unavailable courses stay listed with "skill too low" or "prerequisite missing" written under them; recovery: the gap links to the course that closes it.
+- **A bin gate reads as pass because it is blank** - prevention: unmeasured is its own state and blocks entry; recovery: the checklist says what to measure and offers retest.
+- **A pending comp claim is read as a settled cost** - prevention: the incident row marks the claim pending with an estimate, and the posted amount appears after settlement; recovery: the receipt reconciles the two.
 
 ## Emotional experience and pacing
 
@@ -139,6 +151,11 @@ Everyone who works for you goes home the way they came. You certify the people w
 - [ ] Bin entry requires every gate and records a denied entry honestly.
 - [ ] Incidents and workers' comp claims appear in the record and in cash.
 - [ ] Payroll and filings show deadlines and penalties.
+- [ ] Workers, certificates, PPE items and lots are pickers with human labels; no raw id or tool name appears on the safety board, store or bin checklist.
+- [ ] PPE quantity is bounded and defaulted to the shortfall, with unit cost, total and cash after shown before confirm.
+- [ ] An unmeasured bin-entry gate is shown as unmeasured and blocks entry - it never defaults to pass.
+- [ ] A gated task names the missing certificate, the fee and the course that closes the gap in words.
+- [ ] At 360 px there is no horizontal overflow, axe is clean for serious/critical, and a test names the refused bin entry with its failed gate.
 
 ## Core dependencies (out of scope)
 

@@ -40,6 +40,8 @@ The student feels the tension of a delicate harvest: beans that must come in wet
 | Dry | Storage tab → Dryer | Batch, target moisture, air temperature | Cost, time and a heat-damage warning above 35 °C |
 | Store | Storage tab → Bin | Bin, airflow | Spoilage clock and aeration advice |
 | Sell | Market desk → Dry beans | Channel, lot | Grade, splits, dockage and net check |
+| Set dryer air | Dryer card → Air temperature | Dial bounded to a safe band with a hard 35 °C line, default below it | Drying time, fuel cost and heat-damage risk update before the batch starts |
+| Choose a bin and airflow | Storage tab → Bin | Bin picker by name, airflow on/off | Spoilage clock and aeration advice update live |
 
 ## Screens and panels
 
@@ -60,6 +62,8 @@ The student feels the tension of a delicate harvest: beans that must come in wet
 - Low N is shown as a deliberate plan with the crop's nitrogen behavior explained.
 - Splits and foreign matter appear on the grade ticket with their price effect.
 - A wet lot shows drying cost versus feed diversion side by side.
+- The drying batch ends in a receipt: air temperature held, moisture in and out, fuel cost and any quality loss, with "Dry another batch" beside "Done".
+- The dryer card puts current state next to the choice - grain moisture, bin temperature, days held - and shows the projected grade and dollars at the chosen air temperature before the batch runs, so heat damage is visible before commitment, not only after.
 
 ## Progression and unlocks
 
@@ -88,6 +92,8 @@ The student feels the tension of a delicate harvest: beans that must come in wet
 - Warnings pair text, icon and color.
 - Tables announce units and sort by net price.
 - Reduced motion keeps the dryer progress as a static bar.
+- The dryer temperature dial is fully keyboard operable (arrow steps, typed value, Home/End to the band ends), the 35 °C line is announced by name and number, and the dial's warning is a live region.
+- At 360px the dryer card and lot ticket stack to one column with no horizontal overflow, every moisture and temperature value carries its unit, and the dial handles are 44 px.
 
 ## Player mental model and learnability
 
@@ -103,6 +109,8 @@ The student feels the tension of a delicate harvest: beans that must come in wet
 - **Planting after sunflower without noticing** - prevention: the rotation-history meter names sunflower as the shared host before planting; recovery: the field card explains any outbreak with the rotation lesson attached.
 - **Treating the 40 lb/ac N target as a bug** - prevention: the planting dialog explains the crop's nitrogen behavior; recovery: the guide's N note is one click away.
 - **Assuming a rejected lot still pays** - prevention: the grade ticket shows splits and dockage in dollars; recovery: feed diversion and contract fallback are shown together.
+- **The 35 °C ceiling shown as a silent cap** - prevention: the dial stops at the line with the reason written under it, and reaching it shows the projected quality loss; recovery: after an overheated batch the receipt names the loss and the grade effect.
+- **A missing moisture reading treated as dry** - prevention: an unpublished value reads "not published" and blocks the batch with an explanation; recovery: the bin card offers a manual sample entry or a check.
 
 ## Emotional experience and pacing
 
@@ -131,6 +139,12 @@ The student feels the tension of a delicate harvest: beans that must come in wet
 - [ ] Splits and foreign matter affect the grade ticket with dollars shown.
 - [ ] A rejected lot offers feed diversion or contract fallback without minting money.
 - [ ] Every irreversible action has a preview and a confirmation.
+- [ ] No raw tool name, JSON or bin id appears on a player surface; bins are chosen by name.
+- [ ] The air temperature is bounded, unit-labelled (°C) and set below the ceiling by default, and the 35 °C limit is explained rather than silently enforced.
+- [ ] The dryer card shows moisture, temperature and days held beside the setting, with projected grade and cost before the batch; the batch ends in a receipt.
+- [ ] An unavailable dryer or bin is listed with its reason, and a missing moisture value reads "not published", never zero.
+- [ ] The dryer card is axe-clean, keyboard complete (including the dial), and fits 360 px with 44 px targets.
+- [ ] A test names the behaviour: setting air above 35 °C surfaces a heat-damage warning and a projected quality loss before confirmation.
 
 ## Core dependencies (out of scope)
 

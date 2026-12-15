@@ -4,87 +4,94 @@
 
 ## Verdict
 
-Partially supported - field soil-water and soil-temperature readings are visible, but there is no heat ceiling, no drought-response confidence label, no corn-versus-sorghum comparison and no header-compatibility check.
+Partially supported - sorghum grows through the same generic crop loop with its warm window, 56 lb/bu handling and corn-header scope already in the catalog, but the drought-hedge decision has no field-fit comparison, no heat-ceiling chip and no confidence note, and the engine's own generic-stage fallback flag (`kyStageFallback`) is projected and then never shown - which is exactly the honesty the prompt demands.
 
 ## What the prompt asks for
 
 - Teach sorghum as a drought hedge: a higher heat ceiling and a flatter stress response, honestly presented.
 - Make the corn comparison a first-class decision on a hot, dry field, not a catalog paragraph.
-- Be honest about confidence: if the drought response is a generic fallback, label it "estimated" rather than promising a precise advantage.
-- Cover the full loop: warm planting, N at 100 lb/ac, harvest at 56 lb/bu, storage and 450¢/bu sale.
-- Confirm the corn header works on sorghum without a mismatch penalty.
-- Provide a drought-hedge guide, field-fit comparison, Field card chips, harvest panel with header check, lot card and market desk.
-- Explain heat events differently inside and above the 38 °C ceiling, and mark non-specific drought responses as estimates.
-- Repeat the corn comparison after harvest in the season review with the actual winner.
-- Never charge twice for a header mismatch and never settle sorghum at corn's price.
+- Be honest about confidence: if the drought response is a generic fallback, the UI says "estimated" rather than promising a precise advantage.
+- Cover the full crop loop: warm planting, N at 100 lb/ac, harvest at 56 lb/bu, storage and the 450¢/bu sale.
+- Confirm the corn header really works on sorghum without a mismatch penalty.
+- Guided Farm: a hot-field plan board suggestion, Field-card heat/drought chips, a Harvest banner and the Market desk.
+- Manual: the corn comparison table, Field drawer, header picker and the full action palette.
+- An AI cockpit Sorghum job card with heat ceiling, drought-response estimate and crop-choice reasoning.
+- A comparison run against a chosen field, never a generic default, with estimated bands drawn as ranges.
+- Accessibility: a table alternative for the comparison chart, "estimated" as plain words, icon+text heat chips, units everywhere and 360 px stacking.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Read the sorghum guide | partial | partial | no | The `Crop guide` card shows name, category, maturity, seed rate and stand life only (`crop-desk.tsx:864-913`, `crop-plan.ts:257-285`); no heat ceiling, drought chart or corn comparison. |
-| Compare sorghum vs corn on this field | no | no | no | The Crop desk lists separate guide cards with no cross-crop view (`crop-desk.tsx:877-911`); field data is not joined to the comparison. |
-| Heat chip with a ceiling | no | no | no | `fieldStress` emits rain, crust, access, GDD, soil temp, soil water, compaction, tillage and stage - no heat chip (`crop-plan.ts:71-174`); the stand has `baseTempC`/`upperTempC` in the observation (`observe-views.ts:2755-2758`). |
-| Drought chip with a confidence note | partial | partial | no | `soilWaterMm` is shown with a low/high status against a band (`crop-plan.ts:133-147`); no confidence label or "estimated" marker exists anywhere. |
-| Plant in the May 15 - Jul 5 window | partial | partial | no | The `Guided season` preview lists field, acres, stage, soil temp and water (`crop-season-wizard.tsx:34-82`); no crop window or warm-soil guidance. |
-| Fertilize with N timing | partial | partial | no | `fertilize` is a generic form (`action-catalog.ts:97-104`); hints give spray/fertilizer safety text (`hints.ts:3-32`); no crop N target. |
-| Harvest with header check | partial | partial | no | `harvest` is a generic form with machine and operator (`action-catalog.ts:135-143`); `MachineView` carries a `headerId` (`protocol.ts:1035`) but nothing checks it against the crop. |
-| Store and sell at the sorghum reference | partial | partial | no | Bin strip and storage passport (`crop-desk.tsx:1180-1222`, `storage-desk.tsx:364-440`); the price board shows product quotes (`market-desk.tsx:606-640`) with no crop reference card. |
-| Season review repeats the corn comparison | no | no | no | The season recap is money, score and decision counts (`season-recap.ts:295-304`); it never names a crop. |
+| Sorghum guide with heat dial and water chart | partial | partial | no | The guide shows name, category, maturity, seed rate and stand life (`crop-desk.tsx:1698-1739`); no heat dial or response chart; the water-stage chip reads the irrigation advice (`crop-plan.ts:395-416`) |
+| Field-fit comparison: corn vs sorghum on a chosen field | no | no | no | No comparison component exists; `get_crop_guide` returns one requested crop at a time (`observability.ts:1677-1900`) |
+| Field card heat and drought chips with confidence | partial | partial | no | The risk strip carries pest, water, weed, residue and water-stage chips (`crop-plan.ts:201-433`); `floweringHotDays`, `waterStressKy` and `kyStageFallback` are projected (`observe-views.ts:3874-3902`) but no component renders them |
+| Warm planting window and 12 °C soil gate | partial | partial | no | The guided season prints the window and a hardcoded 10 °C gate for every spring crop (`season-plan.ts:110-160`); sorghum's calibrated minimum is 12 °C (`timing-curves.ts:375-380`) |
+| Header compatibility check | partial | partial | no | The equipment catalog scopes the corn header to sorghum (`equipment.json:828`); machine crop scope is projected (`observation.ts:3347`) and printed in the shop (`shop-dialog.tsx:304-306`); the harvest tool prices a mismatch (`field-work.ts:648-652`); no check appears in the harvest panel |
+| Heat event inside vs above the 38 °C ceiling | no | no | no | The 38 °C value exists only as the GDD upper cutoff (`sorghum.json`); `floweringHotDays` is projected but not rendered (`observe-views.ts:3874-3879`) |
+| Drought response labeled "estimated" when generic | partial | no | no | `waterStressKy` and `kyStageFallback` are computed per field (`observe-views.ts:3886-3902`, `agronomy.ts:205-216`); the water-stage chip carries no confidence note (`crop-plan.ts:395-416`) |
+| Cost, yield band and net comparison | partial | partial | no | The varieties table has the sorghum variety row (`crop-desk.tsx:1109-1170`); nutrient gauges, MRTN and N price (`crop-desk.tsx:802-966`, `:1245-1373`); no projected net or band |
+| Storage at 13-13.5% and 56 lb/bu | partial | partial | no | Handling bands are published (`grain-handling.json`) and read by the readiness card (`crop-plan.ts:758-914`); lot passport prints test weight (`lot-quality.ts:117-145`, `storage-desk.tsx:168-235`) |
+| Sale at the sorghum reference, not corn's | partial | partial | no | Price board and buyer board (`market-desk.tsx:827-906`, `:998-1009`); the sale wizard shows grade and net quote (`grain-sale-wizard.tsx:119-166`); no reference-price label or provenance line on the crop |
+| Season review: which crop won and why | no | no | no | Variety performance is not reported (`season-recap.ts:527-533`); field history shows crop and yield per season (`crop-desk.tsx:1959-1978`) |
+| Cold snap, late planting, header mismatch recovery | partial | no | no | `CROP_NOT_MATURE` copy (`language.ts:143`); window warnings (`registry-work-order-planting.ts:1360-1400`); the mismatch override is described in the tool text (`field-work.ts:648-652`); no recovery panel |
+| AI job card with heat ceiling and reasoning | no | no | partial | The cockpit is a generic launcher plus log/timeline (`AIScreen.tsx:780-895`, `live-output.tsx:145-190`) |
+| Accessible comparison chart | no | no | no | No chart exists, so no table alternative exists |
 
-Legend: yes = the surface supports the requirement end to end; partial = some projection or control exists but the decision is incomplete; no = absent.
+Legend: yes = the surface exists and shows the required information; partial = something exists but a required part is missing or generic; no = nothing player-facing exists; every evidence cell names the component, module or tool.
 
 ## Gaps
 
-- No heat-ceiling concept: the observation has temperature bounds per stand (`observe-views.ts:2755-2758`) and the weather has daily maxima (`protocol.ts:1152-1166`), but no surface joins them into "within sorghum's tolerance".
-- No confidence vocabulary: nothing in the dashboard distinguishes a crop-specific curve from a generic fallback, which the prompt treats as the central honesty requirement.
-- No field-fit comparison: the corn and sorghum guide cards are separate, unlinked, and carry only maturity/seed rate.
-- Header compatibility is unchecked: the harvest form accepts any machine and the header id is only a machine attribute.
-- Harvest readiness uses a generic 15% gate; sorghum's 13-14% market band, 13-13.5% storage band and 18% severe gate are absent.
-- The market desk never states which crop reference price a settlement used; the price board is product-id based.
-- No empty state or drought-hedge lesson, and no season-review comparison.
+- The heat ceiling is invisible: 38 °C is only a GDD upper cutoff in the catalog (`sorghum.json`), and `floweringHotDays` is projected but unrendered (`observe-views.ts:3874-3879`).
+- The drought response is invisible, and its confidence bit is dropped: `waterStressKy` and `kyStageFallback` are in every field observation (`observe-views.ts:3886-3902`) but the desk shows only a water-stage multiplier (`crop-plan.ts:395-416`). A generic stage curve and a sorghum-specific one look identical on screen.
+- The guided soil-temperature gauge hardcodes 10 °C (`season-plan.ts:126-150`) while sorghum's calibrated gate is 12 °C (`timing-curves.ts:375-380`), so the player is told the soil is warm enough four degrees too early.
+- No comparison exists, generic or per-field: the only cross-crop economics is a single-crop reference tool (`observability.ts:1677-1900`).
+- Header compatibility lives in the shop's crop-scope text (`shop-dialog.tsx:304-306`) and a tool description (`field-work.ts:648-652`), not at the harvest decision.
+- The season review cannot answer which crop won because variety and per-crop yields are not published (`season-recap.ts:527-533`).
+- No number on the sorghum surfaces is labelled "estimated"; projected values read settled.
 
 ## Proposed UX
 
-- **Drought-hedge hero card** in the sorghum guide: a heat-ceiling dial (38 °C) and a water-response chart plotting sorghum beside corn, with an `estimated` annotation wherever the response is not crop-specific and a one-line plain reason.
-- **Field-fit comparison** on the selected field: soil, expected water stress, corn vs sorghum projected yield bands, input cost and net comparison, using this field's soil class and weather.
-- **Field card chips**: heat chip (inside/above ceiling with the °C value), drought chip repeating the confidence note, N/water stress and disease pressure - with agronomy ordered ahead of routine rain.
-- **Harvest panel**: moisture against the market and storage bands, an 18% severe gate, and a header check ("Corn header covers sorghum: OK") before booking; a mismatch is refused with the correct header named and no charge.
-- **Lot card and market desk**: 56 lb/bu test weight, grade, dockage, the sorghum reference price and a channel comparison that never shows corn's quote for a sorghum lot.
-- **Season review**: a corn-vs-sorghum card with the two actual yields and a reason line, phrased neutrally when corn wins.
-- Primary flow: hot/dry field summary → sorghum suggestion → comparison → plant → heat/drought chips → fertilize → harvest with header check → store → sell → season comparison.
-- Empty state: "No sorghum yet" offers a "try the drought hedge" lesson.
+- **Field-fit comparison (Crop desk, Sorghum, field selected).** One card with this field's soil, season rain against normal and water stress so far at the top, then two columns (corn, sorghum): projected yield band drawn as a range, input cost, reference price, projected net. A band that comes from a generic curve is drawn wider and captioned "estimated - generic stage response". A verdict line: "On hot, dry ground sorghum is the lower-risk bet; on a wet year corn's ceiling wins." The field picker is required; no comparison runs on a default.
+- **Heat and drought chips on the Field card.** "Heat 34 °C of 38 °C ceiling · 3 hot days" with a tone that changes only above the ceiling, and "Water stress Ky 0.85 · estimated (generic stage curve)" when `kyStageFallback` is true. Both pair icon, text and color.
+- **Plant sheet.** The 12 °C gate sourced from the crop, the May 15 - Jul 5 window with the optimal band, the frost risk in the harvest tail, and the cost line. The receipt repeats the window and the round.
+- **Harvest panel.** A header check in words: "Corn header covers sorghum: OK", with incompatible headers disabled and the reason visible in the picker.
+- **Market desk.** A sorghum card that names its reference price and unit, then compares channels and marks a stale quote stale.
+- **Season review.** A corn-versus-sorghum card with the projected band the player saw, the actual yields and one reason line; estimates are replaced by outcomes, not hidden.
+- **Recovery panels.** Cold snap after planting (stand loss, replant), late planting (compressed season, frost tail) and a refused work order that names the correct header and charges nothing.
+- **AI cockpit card.** Read-only: heat ceiling, drought-response estimate with its confidence, and each crop-choice call with a tool name and one-sentence reason.
 
 ## Data and server needs
 
-- The field projection already exposes soil water, soil temperature and per-stand temperature bounds (`observe-views.ts:2739-2758`); add a typed `HeatToleranceView` and a confidence flag on stress responses.
-- Add a `CropComparisonView` to `CropDeskView` (`protocol.ts:964-966`) fed by the crop catalog's heat/water traits; today only id/name/category/seed rate/maturity/stand life are projected (`observation.ts:1150-1167`).
-- Header crop-scope needs to be readable from the equipment catalog in `MachineView` (`protocol.ts:1018-1053`); the header id exists but not its crop scope.
-- Project `qualitySplit.testWeight` (`observe.ts:850-854`) into the lot card; `StorageLotView` has grade but no test weight (`protocol.ts:838-858`).
-- The market reference price needs a per-crop field in the market projection (`MarketPriceView`, `protocol.ts:1011-1015`) or in the sales desk terms (`protocol.ts:800-804`).
-- Season review needs a per-field settled yield line; field history already carries `yieldPerAcre` (`protocol.ts:1063-1067`).
+- Project the heat ceiling, `floweringHotDays`, `waterStressKy` and `kyStageFallback` into the rendered field card (`observe-views.ts:3874-3902`).
+- Publish per-field corn-versus-sorghum yield bands with their basis and a confidence flag, from the same water-stress model the engine uses (`agronomy.ts:205-216`); the reference tool currently returns one crop (`observability.ts:1677-1900`).
+- Use the crop's calibrated minimum soil temperature in the guided plan (`timing-curves.ts:375-380`) instead of the hardcoded 10 °C (`season-plan.ts:126-150`).
+- Publish header crop scope per machine with a harvest eligibility verdict (`observation.ts:3347`, `equipment.json:828`).
+- Publish the sorghum reference-price identity and provenance on the market price row.
+- Publish per-crop season yields so the review can compare crops (`crop-desk.tsx:1959-1978` already reads season yields).
 
 ## Accessibility
 
-- The comparison chart has a table alternative and a text summary.
-- `estimated` and confidence labels are plain words, not just faded styling.
-- Heat and drought chips use icon + text + color.
-- Numbers always carry their unit (bu/ac, lb/ac, °C, $/bu), and the header check is announced as text.
+- The comparison chart has a table alternative reachable by keyboard and a text summary; each projected band announces "estimated" as a word, not a faded style.
+- Heat and drought chips use icon + text + color, and the ceiling is read as "34 of 38 °C", never color alone.
+- Every number carries its unit: bu/ac, lb/ac, °C, $/bu.
+- The comparison and plant dialog stack to one column at 360 px with no horizontal overflow, and header options are at least 44 px tall.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student has grown corn and can read a stress chip, a yield projection and a $/bu price.
-- **Likely misconception:** sorghum is simply drought-proof. The heat-ceiling dial and the `estimated` labels must show a tolerance advantage, not immunity.
-- **First success:** compare corn and sorghum on the same hot field, plant in the window, and see the field stay green through a heat wave at 38 °C.
-- **Teaching order:** what sorghum is, the heat ceiling, the drought hedge with its confidence note, header compatibility, 56 lb/bu storage, then the reference price.
-- **Safe practice:** the split-field trial lets the student plant both crops and compare at the season review, and the field-fit card previews the trade before any seed is bought.
+- **Likely misconception:** sorghum is drought-proof. The heat-ceiling dial and the "estimated" labels show a tolerance advantage, not immunity.
+- **First success:** compare corn and sorghum on the same hot field, plant in the May 15 - Jul 5 window, and watch the field stay green through a heat wave at the ceiling.
+- **Teaching order:** what sorghum is, the heat ceiling, the drought hedge with its confidence note, header compatibility, 56 lb/bu storage, the 450¢/bu reference.
+- **Safe practice:** the split-field trial lets the student plant both crops and compare at the season review, and the field-fit card previews the trade before seed is bought.
 
 ## Usability risks
 
-- **Trusting the drought chart as sorghum-specific** - prevention: the chart is annotated `estimated` wherever the curve is generic; recovery: the stress chip repeats the confidence note in plain words.
-- **Ignoring the header scope** - prevention: the harvest panel confirms "Corn header covers sorghum: OK" before booking; recovery: a refused work order names the correct header and charges nothing.
-- **Comparing on a generic field** - prevention: the comparison uses this field's soil and weather; recovery: the season review repeats the result with the actual yield.
-- **Reading the lower price as a penalty** - prevention: the reference price is shown beside corn's with the yield advantage that can offset it; recovery: the season-review net line reconciles both.
+- **Trusting the drought chart as sorghum-specific** - prevention: the band is marked "estimated" wherever the curve is generic; recovery: the stress chip repeats the confidence note in plain words.
+- **Ignoring the header scope** - prevention: the harvest panel confirms the crop scope before booking; recovery: a refused work order names the correct header and charges nothing.
+- **Comparing on a generic field** - prevention: the comparison requires this field's soil and weather; recovery: the season review repeats the result with the actual yield.
+- **An estimated response rendered as a settled curve** - prevention: a range with the word "estimated" plus a confidence note; recovery: the review replaces the estimate with the outcome and says which was right.
+- **A header that looks compatible until the work order** - prevention: the picker checks crop scope and disables incompatible headers with the reason; recovery: the refusal names the correct header and charges nothing.
 
 ## Emotional experience and pacing
 
@@ -95,10 +102,9 @@ Legend: yes = the surface supports the requirement end to end; partial = some pr
 
 ## Juice and feedback moments
 
-- **Heat wave passes** (level 2): the heat chip holds green while the corn field beside it wilts; reduced motion: static chip text with the °C value; sound: none.
+- **Heat wave passes** (level 2): the heat chip holds its tone while a neighbouring corn tile wilts; reduced motion: static chip text with the °C value; sound: none.
 - **Header check passes** (level 1): the harvest panel ticks "Corn header covers sorghum: OK"; reduced motion: same; sound: none.
-- **Season review compares crops** (level 2): the two yield bars settle and the reason line appears, ending on the settled yields; reduced motion: numbers with the reason; sound: none.
-- **Manual and AI cockpit:** level 1 or 0 - the header check and heat tolerance appear as plain status text; no comparison animation.
+- **Season review compares crops** (level 2): the two yield bars settle and the reason line appears, ending on the settled numbers; reduced motion: numbers with the reason; sound: none.
 
 ## Open questions
 
@@ -108,15 +114,19 @@ Legend: yes = the surface supports the requirement end to end; partial = some pr
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] A student can explain the sorghum drought hedge and when it should beat corn.
 - [ ] The comparison screen uses this field's soil and weather, not a generic claim.
 - [ ] Any non-crop-specific drought response is visibly labeled as an estimate.
 - [ ] A heat event inside the ceiling is explained differently from one above it.
 - [ ] The corn header is accepted for sorghum harvest without a mismatch penalty.
 - [ ] Sorghum settles at its own reference price, not corn's.
+- [ ] Every irreversible action has a preview and a confirmation.
+- [ ] No raw tool name, JSON or field/header id appears on a player surface; the header check reads in words.
+- [ ] Population and depth are bounded, unit-labeled and defaulted, and an invalid value is explained at the field.
+- [ ] Every projected yield band is a labelled range marked "estimated" in words, never a single settled number.
+- [ ] The comparison runs against a chosen field, and the planting ends in a receipt with the window and round.
+- [ ] The comparison chart is keyboard readable and has a table alternative that fits 360 px without overflow.
+- [ ] A test names the behavior: a generic drought curve renders with an "estimated" label and a sorghum-specific one does not.
 
 ## Core dependencies (out of scope)
 
@@ -124,18 +134,3 @@ Legend: yes = the surface supports the requirement end to end; partial = some pr
 - The 56 lb/bu grain-handling profile and the storage spoilage model.
 - Market pricing for sorghum and the corn comparison.
 - Header crop-scope data in the equipment catalog.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
-  - handling profile
-- **Still open** (this report's own Gaps):
-  - No heat-ceiling concept: the observation has temperature bounds per stand (`observe-views.ts:2755-2758`) and the weather has daily maxima (`protocol.ts:1152-1166`), but no surface joins them into "within sorghum's tolerance". - still open
-  - No confidence vocabulary: nothing in the dashboard distinguishes a crop-specific curve from a generic fallback, which the prompt treats as the central honesty requirement. - still open
-  - No field-fit comparison: the corn and sorghum guide cards are separate, unlinked, and carry only maturity/seed rate. - still open
-  - Header compatibility is unchecked: the harvest form accepts any machine and the header id is only a machine attribute. - still open
-  - Harvest readiness uses a generic 15% gate; sorghum's 13-14% market band, 13-13.5% storage band and 18% severe gate are absent. - still open
-  - The market desk never states which crop reference price a settlement used; the price board is product-id based. - still open
-  - No empty state or drought-hedge lesson, and no season-review comparison. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

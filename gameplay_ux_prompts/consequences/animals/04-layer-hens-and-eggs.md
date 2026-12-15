@@ -48,6 +48,10 @@ You keep a laying flock and collect the morning eggs. You want to feel the daily
 | Standstill / depopulate | Health board | Order | Confines or ends the flock; depopulation plans indemnity |
 | Sell eggs / spent hens | Sale gate | Dozens, head, buyer | Settlement from shell quality, housing, health and withdrawal |
 
+- Chores are one tap with the flock preselected; where a count is asked for (thin, sell dozens, sell spent hens) it is bounded by the flock's head or the basket's collected units, unit-labelled ("dozens", "head"), and defaults to the whole basket for a sale.
+- The egg sale uses a lot picker from the basket with grade and age, and a buyer picker; the movement certificate asks for a destination from a list, never a typed herd id.
+- Depopulation is a confirm-only dialog that shows the indemnity, the flock lost and the records kept before its acknowledgement can enable.
+
 ## Screens and panels
 
 - **Flock header:** head, age, lay rate, shell quality chip, litter condition, light program, withdrawal chip.
@@ -64,6 +68,9 @@ You keep a laying flock and collect the morning eggs. You want to feel the daily
 - **After commitment:** the lay rate, shell grade, litter state and the journal line.
 - **Warnings:** feed or water reserve low, litter wet, brooder outside 24-35 °C, eggs uncollected, coop over cap, standstill active, HPAI control zone.
 - **Never hide:** a downgraded egg lot, an indemnity shortfall, an evasion fine, or the fact that recovery is partial.
+- **Receipt:** a collection, a litter change and a sale each end on a receipt with the units, the grade and the cash or health effect; a refused egg lot receipt keeps the refusal and the release path instead of closing.
+- **The deal before commitment:** the sale gate shows dozens × price, the shell and housing multipliers and cash after before you confirm; the depopulation preview shows the indemnity before its confirmation.
+- **Estimates stay estimates:** egg grade and the storage downgrade are estimates until settlement, and an unpublished storage temperature is "not measured", not cold.
 
 ## Progression and unlocks
 
@@ -94,6 +101,8 @@ You keep a laying flock and collect the morning eggs. You want to feel the daily
 - Numbers in kg, litres, °C, dozens and dollars, tabular and with units.
 - Reduced motion for the lay gauge; no flashing on a disease or depopulation event.
 - Plain copy for molt, standstill, depopulation, indemnity and shell quality, with a tooltip on first use.
+- At 360 px the basket and the health board stack in one column with no horizontal scroll; collected versus uncollected is told by label and count, never colour alone; collection chips are 44 px.
+- Axe clean on the flock page with the standstill and depopulation dialogs open; the sale button's accessible name includes the dozens it will sell.
 
 ## Player mental model and learnability
 
@@ -109,6 +118,8 @@ You keep a laying flock and collect the morning eggs. You want to feel the daily
 - **A standstill reads as a freeze** - prevention: the standstill card names the order, the control zone and the release path; recovery: movement certificate or wait.
 - **Depopulation is taken for a reset** - prevention: the plan shows the indemnity, the lost flock and the history kept; recovery: confirm only after the preview.
 - **Trust risk: shell and storage grades are estimates until the lot settles** - prevention: label the estimate and the factors; recovery: the egg ticket shows the final multiplier.
+- **The standstill card hides the certificate action** - prevention: the release path sits next to the order on the same card; recovery: the movement dialog is reachable from it without leaving the page.
+- **Depopulation is confirmed by momentum** - prevention: the confirm requires the indemnity preview to be acknowledged; recovery: the receipt keeps the indemnity and the history stays inspectable.
 
 ## Emotional experience and pacing
 
@@ -142,6 +153,11 @@ You keep a laying flock and collect the morning eggs. You want to feel the daily
 - [ ] HPAI standstill and depopulation show the indemnity, the movement limits and the history kept.
 - [ ] Egg storage above the safe temperature downgrades the lot at settlement.
 - [ ] Chore claims cannot double-credit or double-charge.
+- [ ] Every chore is one tap with the flock preselected; count fields are bounded, unit-labelled and defaulted.
+- [ ] The egg sale receipt shows dozens, grade, multipliers and cash; a refusal keeps the lot and the release path.
+- [ ] Depopulation shows the indemnity and the records kept before its confirm can enable.
+- [ ] The flock page at 360 px has no horizontal overflow and 44 px chore targets.
+- [ ] Axe reports no serious/critical violations with the standstill and depopulation dialogs open.
 
 ## Core dependencies (out of scope)
 

@@ -39,6 +39,8 @@ You are the farmer who treats a pollination contract as a signature. You spray a
 | Bottle honey | Honey house | Lot, container | Grade assigned from storage quality |
 | Deliver honey | Honey house | Lot, buyer | Priced at the settled grade |
 | Read the settlement | Ticket | Contract | Payable from breach, delivery and grade |
+| Spray the field | Spray tool | Field picker, product picker (compatible products first, incompatible ones kept with the bloom warning) | The label check result shows before Spray is enabled |
+| Bottle honey | Honey house | Lot picker, container size (bounded by the lot's litres) | The expected grade and its storage reason appear before Bottle |
 
 ## Screens and panels
 
@@ -56,6 +58,8 @@ You are the farmer who treats a pollination contract as a signature. You spray a
 - **After commitment:** the breach is recorded, the payable changes and the grade chip settles with its cause.
 - **Warnings:** bloom active, an incompatible spray, no colonies booked, honey store too humid, a delivery date approaching.
 - **Never hide:** a breach, a fee haircut, a grade downgrade, or a booking share paid without the rest.
+- **Deal visible before commitment:** the spray sheet shows the product, the bloom status, the breach it would record and the fee change, and the contract sheet shows the booked fee, the paid share and the conditional remainder - in one block before Confirm; expected honey price is marked as an estimate.
+- **In-dialog receipt:** the spray ends in a receipt that states breach recorded or not, the product and the date; bottling ends in a receipt with the grade assigned and the storage reason; both stay until dismissed.
 
 ## Progression and unlocks
 
@@ -86,6 +90,8 @@ You are the farmer who treats a pollination contract as a signature. You spray a
 - Percentages, days, humidity and money carry units in tabular figures; grade names are spelled out.
 - Reduced motion: the grade chip simply changes; the bloom strip does not pulse.
 - Plain language: "pollination factor" is explained as "how much the bees actually helped", and "booking share" as "the part of the fee paid up front".
+- The spray sheet, colony list and settlement ticket fit 360 px in one column - the ticket's rows stack as label above value rather than as a wide table - and every control is at least 44 px.
+- The spray picker is keyboard-operable with arrow keys inside the select, the incompatible product's bloom warning is text in its option label (not a tooltip), and the settlement rows expose their full label to a screen reader.
 
 ## Player mental model and learnability
 
@@ -101,6 +107,8 @@ You are the farmer who treats a pollination contract as a signature. You spray a
 - **A bloom spray breach goes unnoticed** - prevention: the label check before the action and a breach chip after; recovery: the settlement row.
 - **Humid honey is bottled as premium** - prevention: the grade chip shows the storage reason; recovery: move the lot to a drier slot.
 - **Trust risk: the premium survives the breach** - prevention: the payable is recomputed from state; recovery: the ticket lists each deduction.
+- **The booked fee is read as banked** - prevention: the contract sheet shows the paid share and the conditional remainder side by side, with the remainder labelled "after delivery"; recovery: the colony booking card is one tap away.
+- **The spray confirm is enabled while the label check is still loading** - prevention: Confirm stays disabled with "Checking the label..." until the result arrives; recovery: a failed check names the product and the bloom window.
 
 ## Emotional experience and pacing
 
@@ -132,6 +140,11 @@ You are the farmer who treats a pollination contract as a signature. You spray a
 - [ ] The pollination factor comes from colonies present at bloom, not a contract flag.
 - [ ] Humid storage downgrades the honey grade with a visible reason.
 - [ ] Settlement is recomputed from breach, delivery and grade state.
+- [ ] No raw tool name, product id or JSON appears on the spray sheet, honey card or ticket; products and fields are pickers with human labels.
+- [ ] The spray sheet shows the label-check result and the breach it would record before Spray is enabled; the contract sheet shows the paid share and the conditional remainder.
+- [ ] Fee, share and grade price carry currency and unit labels; the expected fee is marked as an estimate and an unpublished price says "not published".
+- [ ] The spray, bottling and settlement surfaces share one shell, end in a receipt, render at 360 px without overflow and pass axe with no serious or critical violations.
+- [ ] A test names the behaviour: an incompatible bloom spray records a breach and the ticket's payable drops by the documented deduction.
 
 ## Core dependencies (out of scope)
 

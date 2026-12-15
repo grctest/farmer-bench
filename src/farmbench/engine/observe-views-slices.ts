@@ -18,6 +18,7 @@ import {
   rootQuantityCwt,
 } from './storage-logistics.ts';
 
+// @lat: [[tools#Observations]]
 declare module './observe.ts' {
   interface StorageObservation {
     readonly combustionRisk?: readonly {

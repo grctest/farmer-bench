@@ -4,140 +4,134 @@
 
 ## Verdict
 
-Partially supported: the engine has real hay curing, moisture and bale-quality math plus a `manage_forage` tool and stored forage lots, and a `baling` crew can be booked, but the dashboard has no swath panel, no baling quote, no bale-quality report and no visible link between a booked crew and usable feed.
+Partially supported: baling capacity is priced and the equipment desk already shows windrow bale windows, moisture bands and stored-lot quality, but the contractor hire is recorded-only (it moves no hay), the booking flow never shows moisture, curing risk or the follow-up bale action, and there is no bale-quality report tying the hire to stored feed.
 
 ## What the prompt asks for
 
-- A cut field shows a swath, moisture reading and curing progress; the field card carries a "Hay ready to bale?" state with a moisture badge.
-- The baling crew appears on the Contractor Board with a promise that curing stays with the farmer, a price range and capacity.
-- The quote strip compares 8 weeks with rate, booked share, crew-days and weather; a peak week is expensive because many farms are baling, never because the player paid more.
-- The wizard books field and week, previews rate, total, crew-days, moisture risk and the cancellation penalty, and warns plainly that the crew bales what is there.
-- Delay is a first-class choice: waiting warns about rain and over-curing.
-- A bale-quality report shows bales stored, average moisture, grade, estimated herd value and what moved the grade.
-- Stored bales appear in Holdings with quality and location, and a cancelled hire leaves no phantom bales.
-- Rain during curing flips the field to "Rain-damaged swath" with re-curing or bale-anyway choices and an honest value estimate.
+- A cut field is legible: swath, moisture reading, "Curing: 70% - 2 more dry days", rain risk and the herd's feed gap.
+- A "Hay ready to bale?" field card with a moisture badge and curing estimate, plus a Holdings link to stored forage.
+- The Contractor Board carries a "Custom baling" card with a one-line promise, price range, next available week and capacity pill.
+- A booking wizard (Field -> Week -> Review) prefilled with a cut field, a weather icon per week, and a Review that repeats the moisture band and "the crew bales what's there".
+- The preview shows rate, total, crew-days, week, forecast, moisture band, the curing-risk warning and the 25% cancellation penalty.
+- A bale-quality report: bales stored, average moisture, grade (good / feed / mouldy), estimated herd value and a line explaining what moved the grade; the bale report opens as a settlement receipt, never a toast.
+- The stored bales appear in Holdings with quality and location, and the feed lot is reachable from the report.
+- A wet-swath booking is allowed but warned, produces an explained quality outcome, and never perfect dry hay for free.
+- A "Bale now" vs "Wait" comparison on the swath panel makes the curing gamble legible.
+- Cancelling previews the 25% penalty and -3 standing, then leaves no phantom bales or charge.
+- A full peak week offers the next week; a rain-damaged swath offers re-curing or bale-anyway with an honest value estimate.
 
 ## Current UX support
 
+Legend: yes = a dedicated, legible path in that mode; partial = the desk or raw data is reachable but not taught, gated or reconciled; no = nothing player-facing.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Swath and curing on the field card | no | no | no | The field card summarises crop, stage and acres only (`selected-entity.tsx:13-27`); curing data lives in the engine (`forage.ts` curing/quality math) and is exposed only by `manage_forage action:status` (`registry-work-order-forage.ts:261-330`). |
-| Baling crew on the board | partial | partial | partial | The row exists (`contractor-desk.tsx:44`), but Book is disabled because the shared hire action is claimed by the first service match (`contractor-desk.tsx:246-259`); `baling` is valid for `hire_contractor` (`hire-contractor.ts:222-232`). |
-| Baling quote strip | no | partial | no | The desk projection has no baling quote (`observation.ts:572-575`, `protocol.ts:914-919`); only the raw `get_contractor_market` result carries it (`machinery.ts:1957-1987`). |
-| Peak-week scarcity explained | no | no | no | The quote table shows rate and capacity for four services only (`crew-plan.ts:8-13`); `PEAK_WEEK.baling = 24` (`contractor-capacity.ts:73-83`) is never surfaced. |
-| Booking wizard with moisture risk | partial | partial | no | The wizard offers only quoted services (`contractor-booking-wizard.tsx:37-40`) and its preview has cost and capacity but no moisture risk or rain forecast (`:106-134`). |
-| "Crew bales what's there" warning | no | no | no | No copy anywhere distinguishes the crew's work from hay quality; the tool description says baling is recorded-only (`hire-contractor.ts:60-64`). |
-| Bale work order (mow/rake/bale) | partial | partial | partial | `manage_forage` schedules the real operation (`registry-work-order-forage.ts:38-50`, `52-200`) but appears only as a specialist action in the tool index (`action-catalog.ts:1250-1263`). |
-| Bale-quality report | no | no | partial | Forage lots show moisture, quality and heating risk in the Equipment desk (`equipment-desk.tsx:1488-1520`; `ForageLotView` at `protocol.ts:1138-1146`), but there is no report tied to a booking or a grade word. |
-| Feed link from bales | partial | partial | no | Forage lots are listed with value in Equipment (`equipment-desk.tsx:1488-1520`); there is no herd feed-gap or ration link in the same view. |
-| Rain-damaged swath choices | no | no | no | Weather is visible only as a forecast line (`farm-summary.tsx:83-89`); no field state flips to rain-damaged and no re-cure/bale-anyway choice exists. |
-| Cancellation preview and no phantom bales | partial | partial | no | Penalty is projected (`protocol.ts:908`) but unrendered; cancel is the raw tool (`machinery.ts:1992-2055`); bales only exist after a real forage work order, so the engine cannot leave phantom bales - the UI never says so. |
-| Wet-swath warning with the moisture value | no | no | no | The wizard has no moisture row (`contractor-plan.ts:55-68`); the safe band text exists only in the raw `manage_forage status` payload (`registry-work-order-forage.ts:280-320`). |
-
-Legend: yes = a dedicated, reachable surface; partial = only through a generic form, raw tool result or text line; no = absent.
+| Cut-field swath card with moisture, curing estimate and rain risk | partial | partial | no | The equipment desk renders windrows with a bale-window estimate and a Bale button (`equipment-desk.tsx:2600-2660`); lot quality carries moisture-band copy (`lot-quality.ts:892-918`), but the field card has no swath/moisture block and no curing progress. |
+| Baling crew card with promise, price, capacity pill | partial | no | no | "Baling" is one row in a shared list (`contractor-desk.tsx:44,58`); no promise, price range or per-service capacity pill, and the row's Book button binds by word match, not to `hire_contractor service=baling`. |
+| Wizard prefilled with a cut field, week weather icons, moisture band on Review | partial | partial | no | The wizard lists all fields with crop and acres (`contractor-booking-wizard.tsx:146-172`) and weeks show only capacity and rate (`:219-247`); there is no weather icon, moisture band or "the crew bales what's there" line. |
+| Preview of rate, total, crew-days, forecast and curing risk | partial | partial | no | The estimate has acres, week, rate, capacity and crew cost (`contractor-plan.ts:54-68`); crew-days are computed server-side (`hire-contractor.ts:497`), and the preview notes are generic (`contractor-booking-wizard.tsx:121-144`). |
+| The hire does not pretend to bale | no | no | no | Baling is recorded-only in the engine (`hire-contractor.ts:61-65,624-647,785-796`; next tool `manage_forage`, `contractor-capacity.ts:75`), but the board's recorded-only warning tests the catalog description and never renders (`contractor-desk.tsx:311-315`). |
+| Bale-quality report as a settlement receipt | partial | partial | no | Bales become graded lots with quality copy in Holdings (`lot-quality.ts:892-918`) and the journal notices the settlement; no report card shows bales, moisture, grade, herd value and cause. |
+| Feed link from the bale result to Holdings | partial | partial | no | Stored lots are in the Storage desk and Holdings; no link exists from a bale result or contract card to the lot. |
+| Wet-swath warning and explained outcome | partial | partial | no | The `bale forage` action says wet or unfinished windrows are refused (`action-catalog.ts:302-306`) and the engine caps grade for mustiness (`forage.ts:305-343`); the contractor wizard says nothing about moisture. |
+| "Bale now" vs "Wait" comparison | partial | no | no | The windrow row shows a bale-window estimate (`equipment-desk.tsx:2628-2629`) but no side-by-side value comparison for waiting. |
+| Contract card and cancellation | partial | partial | no | Bookings show `status · cap · day/week` (`contractor-desk.tsx:113-121,353-395`) with status hard-coded `locked` (`observe-views.ts:5475`); `cancel_contractor_booking` exists in the engine (`machinery.ts:2006`) but not in the Astro catalog. |
+| Rain-damaged swath recovery | partial | partial | no | Moisture and rain adjustments live in the forage engine (`forage.ts:585-586`); no field-card "rain-damaged" state or re-cure/bale-anyway choice is rendered. |
 
 ## Gaps
 
-- `contractor-booking-wizard.tsx:16-21`: the service list is hard-coded to combine, spraying, tillage and drilling - baling is not even a disabled option, so the guided path silently omits it.
-- `contractor-desk.tsx:246-259`: the baling row has no bookable action, and the shared hire form never prefills `service: baling`.
-- `registry-work-order-forage.ts:261-330`: the richest curing readout (moisture, quality, rain hits, target band, cure advice, cut window) exists but has no visual home; a player must know the tool and parse its result.
-- `equipment-desk.tsx:1488-1520`: bale lots show a quality percentage without a grade word, origin field, storage location or "what moved it" explanation.
-- `farm-summary.tsx:83-89`: weather is one line for today; the swath panel's rain-risk ribbon over the drying window is missing.
-- `contractor-plan.ts:48-69`: the estimate is pure acres x rate; it cannot show a moisture-risk line because the wizard never reads the swath.
-- `suggestions.ts:97-341`: nothing suggests "hay ready in 2 days, peak week filling" or "rain coming, bale now or re-cure".
-- `onboarding.ts:6-23` and `glossary.ts`: no hay, silage, bale or curing term is taught; the glossary's only forage mention is inside the TMR entry (`glossary.ts:200-205`).
+- The contractor baling row is decorative: the service match is textual against a generic hire action, so the Book button is disabled and never opens `hire_contractor` with `service: baling` (`contractor-desk.tsx:251-264,317-326`).
+- The one warning that matters - the hire moves no hay - is dead code because it checks `/recorded[- ]only/i` against the catalog description rather than the engine `recordedOnly`/`nextEnablingTool` fields (`contractor-desk.tsx:311-315`; `protocol.ts:1530-1545`).
+- Nothing in the booking flow shows swath moisture, a forecast per week or the grade risk, so the central "the crew bales what's there" lesson is absent (`contractor-booking-wizard.tsx:111-144`).
+- The windrow bale-window UI lives in the equipment desk, disconnected from the crew board; a player who books baling is never handed off to `bale_forage`.
+- There is no bale-quality report and no link from a contract or journal line to the stored lot, so the cost and the feed never reconcile.
+- Bookings freeze at `status: 'locked'`, and `recordedOnly`/`nextEnablingTool` never reach the card (`observe-views.ts:5475`).
+- No cancellation surface exists despite a real engine tool.
 
 ## Proposed UX
 
-- **Swath panel on the field card.** A slim field strip with windrow rows, a moisture dial (number + safe-band label), a curing bar with "2 more dry days", a rain-risk ribbon over that window, and a two-column "Bale now" / "Wait" comparison with an honest value range for each. A "Rain-damaged" state replaces it with "Re-cure (2 dry days)" and "Bale anyway - estimated feed value $X".
-- **Baling board card.** "Custom baling - bales your cut hay, curing stays with you", the $14-$35/acre range, the next available week and a crew-day pill. Its drawer carries the quote strip with a weather glyph per week, and a plain line: "The crew bales what's there. If the swath is wet, the bales will be wet."
-- **Booking wizard.** Field (prefilled with cut fields, annotated "swath 24% - curing"), Week (quote strip, crew-days, rain risk), Review (acres, crew-days, rate, total, moisture band, "curing risk: yours" and the 25% penalty). The offer is optional and never adds crew-days.
-- **Bale-quality report.** After the bale work order completes: bales stored, average moisture, grade as a word (good / feed / mouldy), estimated herd value as a labelled range, and one sentence naming what moved the grade ("rained 9 mm while curing, moisture 12% -> 31%").
-- **Feed hand-off.** The report links to the bale lots in Equipment and to the herd's feed gap, so the player sees where the bales went and what they are worth.
-- **Delay as a verb.** "Delay baling" keeps the swath and shows the over-curing and rain warnings; the field card keeps the decision visible until it is made.
-- **Contract card.** "Crew booked Week 24 - 3 crew-days - $X. Bales: none yet. Curing risk: yours." with a cancel action that previews the penalty and standing.
+- **Field card hay line:** "Swath: 26% moisture · curing 2 dry days · rain 40% Tue" with one verb, "Bale or wait"; it opens the swath panel, not a generic form.
+- **Swath panel:** a field strip with swath rows, a moisture dial with a text band ("26% - too wet for safe bales"), a curing bar and a rain ribbon; side-by-side "Bale now" (value estimate, grade risk) vs "Wait" (dry days, rain risk, over-curing risk).
+- **Baling board card:** baler glyph, "Custom baling", "Bales your cut hay - curing stays with you", "$14-$35/acre by demand" (base $14, 2.5x ceiling), next week and a capacity pill with crew-days.
+- **Baling drawer:** base rate, peak week 24, the 8-week strip with rate, booked share, crew-days left and a weather icon, the 9-week scan, "What this does / does not do" (books crew and cost; does not bale, does not guarantee dry hay), and the standing meter with the access-not-price line.
+- **Wizard:** Field (cut fields only, with acres and moisture), Week (strip plus forecast), Review (acres x rate = total, crew-days, cash after, 25% penalty, the moisture band or "moisture not measured", and "The crew bales what's there. If the swath is wet, the bales will be wet").
+- **Confirm receipt:** stays in the dialog with week, acres, crew-days, rate, total, penalty and "curing risk stays with you", plus "Next: bale the field" (deep link) and "Done".
+- **Bale-quality report as the second receipt:** bales stored, average moisture, grade stamp (good / feed / mouldy), estimated herd value with a range, and one plain sentence on what moved the grade ("wet swath at 26% capped the grade"); a link opens the feed lot in Holdings.
+- **Contract card:** field, week, acres, crew-days, locked cost, status, the "curing risk: yours" reminder and a Cancel verb with the penalty preview.
+- **Rain-damaged state:** the field card flips to amber "Rain-damaged swath" with "Wait to re-cure" and "Bale anyway" each carrying an honest value estimate.
 
 ## Data and server needs
 
-- Project the forage windrow state into `TurnContext`: field id, crop, moisture %, quality %, rain hits, status (curing / ready / baled), safe band, target moisture and cure advice - the exact values `manage_forage status` already returns (`registry-work-order-forage.ts:261-330`).
-- Add `baling` to `ContractorDeskView.quotes` or a shared contractor-market projection (`protocol.ts:914-919`; `machinery.ts:459-509`).
-- Include the weather forecast band for the drying window as a labelled estimate, not a point promise; the context already carries daily weather (`farm-summary.tsx:83-89`).
-- The bale report needs the settled lot fields already in `ForageLotView` (`protocol.ts:1138-1146`) plus a grade word and the cause line from the engine, rather than a UI-invented grade.
-- Keep the quote and moisture risk labelled estimate; only the locked cost and the lot's settled moisture/quality are settled values.
+- Surface `recordedOnly` and `nextEnablingTool` from `ContractorBookingView` (`protocol.ts:1530-1545`) and from the hire response (`hire-contractor.ts:1174-1180`) on the contract card and the wizard.
+- Project swath moisture, curing progress, rain risk and the safe-storage band from the forage engine (`forage.ts:73-99,156-166,517-527,585-586`) into the field observation used by the card.
+- Project the bale grade cap and heating risk (`forage.ts:305-343`) into the bale report so the grade is explained from moisture and weather the player could see.
+- Expose a bale-result projection (bales, average moisture, grade, herd value range, lot id) from `bale_forage`/`manage_forage` settlement, and link it to the stored lot.
+- Expose `cancel_contractor_booking` (`machinery.ts:2006`) through the action catalog with a penalty and standing preview.
+- Keep unmeasured moisture absent and labelled "not measured"; never default it to a dry band.
 
 ## Accessibility
 
-- Moisture and grade are a label plus number plus band word, never colour alone; the dial has a text alternative.
-- The quote strip is a keyboard table with per-week text summaries; weather glyphs have labels.
-- Confirmation announces total and penalty through a live region.
-- Money is dollars with cents, bale counts and acres integers, moisture a percentage with a unit.
-- Reduced motion removes drifting clouds and shimmer; the curing bar stays readable as text.
-- The bale report is reachable from both the journal and the Equipment lot, so nobody has to hunt.
+- Moisture and quality always show a label and number, never only a colour band; the dial's accessible name carries the same value as the visible text ("Moisture 28% - may spoil").
+- The quote strip is a keyboard-navigable table with a text summary per week; at 360 px it becomes per-week cards with no horizontal overflow and 44 px targets.
+- Confirmation announces total cost and penalty through a polite live region.
+- Money shows dollars and cents; bale counts and acres are integers with units.
+- Reduced motion removes drifting clouds and shimmer; the forecast stays readable as text.
+- The bale report opens from the journal and Holdings alike, so no one has to hunt for it.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student has cut hay (a swath exists) and knows stored bales feed the herd; `Seedbed` and `Moisture` are glossary terms (`glossary.ts:21-24`, `86-91`).
-- **Likely misconception:** "paying the crew guarantees good hay." The crew bales what is there; moisture and weather decide the grade, and the wizard must say so before booking.
-- **First success:** bale one field inside the safe moisture band and find the bales in Equipment with a quality grade and a value.
-- **Teaching order:** curing and moisture, rain risk, the crew quote, then reading the bale report.
-- **Safe practice:** the "Bale now vs Wait" comparison lets a student weigh a wet swath before committing, and the wizard previews the penalty.
+- **Prerequisites:** the student has cut hay (a swath on the field) and knows stored bales feed the herd.
+- **Likely misconception:** "paying the crew guarantees good hay." The crew bales what is there; moisture and weather decide the grade, and the wizard says so before booking.
+- **First success:** bale one field in a good curing window and find the stored bales in Holdings with a quality grade.
+- **Teaching order:** curing and moisture, weather risk, the crew quote, then reading the bale-quality report.
+- **Safe practice:** the "Bale now" vs "Wait" comparison lets a student weigh a wet swath before committing.
 
 ## Usability risks
 
-- **Booking on a wet swath** - prevention: the wizard shows the moisture value and band ("28% - above the 14-20% safe band; bales may spoil"); recovery: the choice is explicit - wait, book anyway or cancel - and the report later explains the grade.
-- **Assuming rain-damaged hay is ruined** - prevention: the field card offers re-curing or baling anyway with value estimates; recovery: the honest range keeps the decision in the player's hands.
-- **Raising the offer to conjure crew-days** - prevention: the strip says popular weeks are expensive, not more available; recovery: the capacity column shows remaining crew-days.
-- **Trust risk: expecting a cancelled hire to leave bales** - prevention: the cancel dialog states the penalty and that no bales exist yet; recovery: the contract card and Equipment lots agree after cancellation.
+- **Booking on a wet swath** - prevention: the wizard warns with the moisture value and the safe band; recovery: wait, book anyway or cancel, and the report later explains the grade.
+- **Assuming rain-damaged hay is ruined** - prevention: the field card turns to "Rain-damaged swath" with re-curing or bale-anyway choices; recovery: each option carries an honest value estimate.
+- **Raising the offer to conjure crew-days** - prevention: the strip explains popular weeks are expensive, not more available; recovery: the capacity scan shows remaining crew-days.
+- **Trusting a cancelled hire to leave bales** - prevention: the cancel dialog states the penalty and that no bales exist yet; recovery: the contract card and Holdings agree afterwards.
+- **A missing moisture reading shown as a dry band** - prevention: "moisture not measured" in a neutral state; recovery: the wizard offers to wait for the next reading and keeps the warning on the receipt.
+- **The hire read as the baling** - prevention: the receipt says "hay not baled yet" with the next action; recovery: the hand-off chip deep-links to the bale action.
 
 ## Emotional experience and pacing
 
 - **Before:** weather-watch tension - the hay is down and the sky is deciding.
-- **During:** a real gamble made legible by the moisture dial, curing bar and rain ribbon, not a blind wait.
+- **During:** a real gamble made legible by the moisture dial and the rain ribbon.
 - **After:** satisfaction with good bales, or an honest explanation when the grade drops.
-- **Peak and ending:** the bale-quality report is the peak; the feed lot in Equipment with its value is the ending. Remove any false comfort that a paid crew equals perfect feed.
+- **Peak and ending:** the bale-quality report is the peak; the feed lot in Holdings is the ending. Remove the false comfort that a paid crew equals perfect feed.
 
 ## Juice and feedback moments
 
-- **Curing bar advances** (Guided Farm 2 / Manual 1 / AI 0): the moisture dial and "dry days remaining" update; reduced motion: static bar; sound: none.
-- **Booking confirmed** (Guided Farm 2 / Manual 1 / AI 0): the contract card shows the week and the "curing risk: yours" reminder; reduced motion: static card; sound: calendar stamp, opt-in.
-- **Bale report** (Guided Farm 3 at the first successful baling / Manual 1 / AI 0): the bale count counts up and the grade stamp settles with the value range; reduced motion: final values with a highlight; sound: twine snap, opt-in.
-- **Rain during curing** (Guided Farm 2 / Manual 1 / AI 0): the field card flips to rain-damaged in amber, not alarm red; reduced motion: instant flip; sound: none.
+- **Curing bar advances** (level 1): the dial and bar update with a "dry days remaining" label; reduced motion: static bar; sound: none.
+- **Booking confirmed** (level 2): the contract card shows the week and "curing risk: yours"; reduced motion: static card; sound: calendar stamp, opt-in.
+- **Bale report** (level 3): the bale count counts up and the grade stamp settles with the herd value; reduced motion: final values with a highlight; sound: twine snap, opt-in.
+- **Rain during curing** (level 2): the field card flips to amber, not alarm red; reduced motion: instant flip; sound: none.
 
 ## Open questions
 
-- Does the moisture band mean anything to a student before they have seen a spoiled bale, or only after?
+- Does the moisture band make sense to a student before they see a spoiled bale, or only after?
 - Should the wizard block a clearly wet swath or always allow the mistake with a warning?
-- Is the feed-value estimate in the bale report trustworthy enough to show as a number, or should it stay a range?
+- Is the feed-value estimate trustworthy enough to show, or should it stay a range?
 
 ## Acceptance criteria
 
 - [ ] A student can bale a cut field and find the stored bales without reading a tool name.
 - [ ] The booking preview states that curing and hay quality remain the farmer's risk.
 - [ ] A wet-swath booking produces an explained quality outcome, never perfect feed for free.
-- [ ] The result appears in the journal, the bale report and Equipment, and can be inspected.
+- [ ] The result appears in the journal, the bale report and Holdings, and can be inspected.
 - [ ] A full week offers the next available week instead of a dead end.
 - [ ] Cancelling previews penalty and standing, then leaves no phantom bales or charge.
 - [ ] The crew quote cannot be raised to manufacture crew-days.
-- [ ] Rain during curing offers re-curing or baling anyway with an honest value estimate.
+- [ ] Booking and the bale report each end in an in-dialog receipt; the report is reachable from the receipt, not only a toast.
+- [ ] Acres are bounded to the cut field and prefilled; the week defaults to the first with crew-days; the moisture band or "not measured" is shown before Confirm.
+- [ ] A wet-swath booking keeps the warning on the receipt and the report explains the grade from moisture and weather the player could see.
+- [ ] At 360 px the quote strip has no horizontal overflow, controls meet 44 px, and the wizard is keyboard-complete with Escape and focus return.
+- [ ] Axe is clean for serious/critical, and a test names the no-phantom-bales rule after a cancelled hire.
 
 ## Core dependencies (out of scope)
 
-- Hay-curing, moisture and spoilage math, and whether a baling hire produces real feed inventory, are engine-owned (`forage.ts`); the UX can only promise that whatever happens is shown honestly.
+- Hay-curing, moisture and spoilage math, and whether a baling hire produces real feed inventory, are engine-owned; the UX can only promise that whatever happens is shown honestly.
 - Detailed hay-quality grading and its effect on livestock performance need core forage work; this prompt asks for a readable report, not a new nutrition model.
 - Weather forecast precision is a simulation dependency; the UI must show uncertainty rather than pretend to certainty.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
-  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
-- **Still open** (this report's own Gaps):
-  - `contractor-booking-wizard.tsx:16-21`: the service list is hard-coded to combine, spraying, tillage and drilling - baling is not even a disabled option, so the guided path silently omits it. - still open
-  - `contractor-desk.tsx:246-259`: the baling row has no bookable action, and the shared hire form never prefills `service: baling`. - still open
-  - `registry-work-order-forage.ts:261-330`: the richest curing readout (moisture, quality, rain hits, target band, cure advice, cut window) exists but has no visual home; a player must know the tool and parse its result. - still open
-  - `equipment-desk.tsx:1488-1520`: bale lots show a quality percentage without a grade word, origin field, storage location or "what moved it" explanation. - still open
-  - `farm-summary.tsx:83-89`: weather is one line for today; the swath panel's rain-risk ribbon over the drying window is missing. - still open
-  - `contractor-plan.ts:48-69`: the estimate is pure acres x rate; it cannot show a moisture-risk line because the wizard never reads the swath. - still open
-  - `suggestions.ts:97-341`: nothing suggests "hay ready in 2 days, peak week filling" or "rain coming, bale now or re-cure". - still open
-  - `onboarding.ts:6-23` and `glossary.ts`: no hay, silage, bale or curing term is taught; the glossary's only forage mention is inside the TMR entry (`glossary.ts:200-205`). - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

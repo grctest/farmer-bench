@@ -54,5 +54,5 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 - New or renamed symbols: `src/farmbench/engine/soil.ts#nitrateLeachingKgHa`, `src/farmbench/engine/fertilizer.ts#nitrogenRetentionForApplication`.
 - Relevant changed files: `src/farmbench/engine/soil.ts`, `src/farmbench/engine/fertilizer.ts`, `src/farmbench/engine/observe-views.ts`, `src/farmbench/tools/registry/observability.ts`.
 - Resolved since the matching audit: mass-balance assertion is now called inside `updateSoilWithFlux`; non-nitrate pools and leaching are published, and quarter-day flux passes `hours: 6`.
-- Remaining high-priority caveat: [High] wet-spring retention is still stored but not passed as the fourth argument at fertiliser completion.
+- Remaining high-priority caveat: [High] daily N process rates still run on every quarter-day tick, wet-spring retention is caller-asserted with its warning dropped, and tile drainage ignores the quarter-day hours.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/wet-soil-nitrogen-loss-farmer/findings-and-fixes.md`.

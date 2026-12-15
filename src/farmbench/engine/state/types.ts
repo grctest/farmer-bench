@@ -1,18 +1,7 @@
-/** Declares the aggregate farm-state data model shared across engine systems.
- *
- * Purpose: compatibility hub for the state model. Every symbol that used to
- * live here now lives in an owned module (land/field/herd/finance/record/
- * manure/compliance/sensing/water/land-auction/community-state.ts, plus
- * herd-care-state.ts and storage-state.ts) and is re-exported below, so
- * existing importers keep working while ownership sits with the module that
- * maintains each shape. FarmState itself is FarmCore (always present) plus
- * Partial<ExtendedFarmSystems> (absent keys canonical-omit, which is what
- * keeps `standard` hashes stable).
- * Owner: engine/state/types.ts (hub + FarmCore/FarmState) — do not add new
- * domain shapes here; add them to the owning module and re-export.
- * Sync: the re-export list must name every moved symbol; adding a required
- * FarmCore field is a breaking change, prefer an optional ExtendedFarmSystems
- * entry instead.
+/**
+ * Compatibility hub for the aggregate farm-state data model: domain shapes live in
+ * their owning modules and are re-exported here. Add new shapes to the owning module,
+ * never here; prefer an optional ExtendedFarmSystems entry over a required FarmCore field.
  */
 
 import type { ApiaryPollinationContract, ApiaryState } from '../bees.ts';
@@ -426,16 +415,9 @@ export interface ElevatorSettlementRecord {
 }
 
 /**
- * One derived harvest summary per field/crop-year, retained across the year
- * boundary so a December harvest still appears in the next year's recap.
- *
- * Purpose: a persisted, bounded record of what a harvest actually settled -
- * acres, quantity, moisture, grade and the value/cost split - without becoming
- * a second authority for price or cash. Owner: engine/harvest-summary.ts writes
- * and validates it; ExtendedFarmSystems carries it as additive optional state,
- * so a save without the key loads with an empty series. Sync: the idempotency
- * key is `fieldId:cropId:yearIndex`, the series keeps the most recent four crop
- * years, and `netCents` is always `revenueCents - costCents`.
+ * One derived harvest summary per field/crop-year, retained across the year boundary:
+ * a persisted, bounded record without price or cash authority. Idempotent on
+ * `fieldId:cropId:yearIndex`, keeping the most recent four crop years.
  */
 export interface HarvestSummaryRecord {
   readonly fieldId: string;
@@ -576,14 +558,7 @@ export interface ExtendedFarmSystems {
   readonly upkeep?: UpkeepLedgerState;
 }
 
-/** Persisted on-farm grain dryer fixed asset.
- *
- * Purpose: the dryer that `dry_batch` and the night controller depend on is a
- * state-derived asset rather than a caller label. Owner: engine/state/types.ts;
- * Sync: `fuelLitresPerBu` is per bushel per moisture point, `conditionPct` and
- * `fuelGallonsAvailable` gate service, and an absent asset keeps the published
- * provisional profile for legacy openers.
- */
+/** Persisted on-farm grain dryer fixed asset; `fuelLitresPerBu` is per bushel per moisture point. */
 export interface DryerAssetState {
   readonly id: string;
   readonly capacityBuPerHour: number;

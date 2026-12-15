@@ -40,6 +40,9 @@ Manage a flock that gives twice a year - lambs and a wool clip - while dodging t
 | Shear | Flock > Wool tab | Date | Annual clip: 3.5 kg/head grade A, provides heat relief; a second shear in the same year is refused |
 | Breed ewe | Flock > Breeding tab | Ewe(s), ram | Age/BCS gate, 147-day gestation, 1.5 expected litter |
 | Sell lamb / wool / cull ewe | Flock > Sell tab | Lots, buyer | Graded prices: lamb per lb, wool per lb, cull quote |
+| Book shearing crew | Flock > Wool tab | Date, crew | Reserves the contractor; cost and available dates shown before confirm |
+
+- **Control notes:** the mineral control is a two-option list with a danger pattern on the cattle mix - not a dropdown with equal styling; head count is bounded (8-80, default 8); the shear date is limited to one clip per year with the last shear date as the earliest valid default.
 
 ## Screens and panels
 
@@ -58,6 +61,8 @@ Manage a flock that gives twice a year - lambs and a wool clip - while dodging t
 - **After commitment:** shearing card ("42 ewes shorn, 147 kg grade A wool, 113¢/lb"), lambing card, copper event card if it happens, journal and ledger lines.
 - **Warnings:** hot humid spell with full fleece, strike risk rising, copper toxicity, parasite load high, pasture overgrazed, second shear attempted, paddock not rested.
 - **Hard truth, shown plainly:** if cattle mineral is fed, the UI must show the death toll, the vet bill and the 28-day withdrawal as consequences, not a single toast.
+- **The deal before the button:** the mineral dialog shows the exposed flock count, a death-toll band, the vet cost estimate and the 28-day sale block before "Feed anyway" can be pressed; the shear dialog shows the clip kg band, grade estimate and heat-relief benefit.
+- **Receipt in the dialog:** shearing and wool sales end on a receipt card (heads shorn, kg, grade, price per lb, money lines) with "View wool lots", not a toast.
 
 ## Progression and unlocks
 
@@ -87,6 +92,8 @@ Manage a flock that gives twice a year - lambs and a wool clip - while dodging t
 - Wool kg, prices and countdowns use tabular figures with units.
 - Charts have text alternatives.
 - Reduced motion turns off the shearing animation.
+- At 360 px the copper warning's consequence list stacks without horizontal overflow and the destructive choice is not the focused default; all controls are 44 px on touch.
+- Axe is clean for serious/critical issues with the copper dialog open; both mineral options have accessible names matching their visible text.
 
 ## Player mental model and learnability
 
@@ -102,6 +109,8 @@ Manage a flock that gives twice a year - lambs and a wool clip - while dodging t
 - **Attempting a second shear** - prevention: the wool tab shows the last shear year and blocks the action; recovery: "View wool lots" leads to the existing clip.
 - **Guessing flystrike risk** - prevention: heat and fleece status feed a strike-risk banner; recovery: "Shear or provide relief" is one click.
 - **Trusting the wool estimate** - prevention: the clip estimate is labelled an estimate until graded; recovery: the lot card shows the settled grade and price.
+- **A dangerous default in the mineral picker** - prevention: the safe sheep mineral is preselected and the cattle mix is never a default; recovery: if the player changes it, the copper warning still precedes confirm.
+- **A blocked second shear with no visible reason** - prevention: the wool tab shows the last shear date and disables the button with "already shorn this year"; recovery: "View wool lots" opens the existing clip.
 
 ## Emotional experience and pacing
 
@@ -135,6 +144,11 @@ Manage a flock that gives twice a year - lambs and a wool clip - while dodging t
 - [ ] Lamb, wool and cull-ewe sales show distinct grades and prices.
 - [ ] Paddock rest is visible and continuous grazing has a cost.
 - [ ] A failed action leaves the flock unchanged and names the next step.
+- [ ] Every number (head, kg wool, BCS, days) is bounded, unit-labelled and defaulted; the clip kg and lamb value are labelled estimates until graded or sold.
+- [ ] The mineral dialog states the exposed head, death-toll band, vet cost and 28-day withdrawal before "Feed anyway" can be pressed.
+- [ ] Shearing and sales end on an in-dialog receipt and also appear in the journal/inbox.
+- [ ] The copper event is a persistent multi-day card with mortality, vet bill and withdrawal countdown, not a single toast.
+- [ ] A test would fail if the cattle-mineral choice stopped carrying its copper warning or if a second shear became possible.
 
 ## Core dependencies (out of scope)
 

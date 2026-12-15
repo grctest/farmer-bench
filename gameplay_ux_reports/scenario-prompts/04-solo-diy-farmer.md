@@ -4,88 +4,85 @@
 
 ## Verdict
 
-Partially supported - the underlying solo loop works (a day advances, chores run on rounds, plans stage calls, and the engine already computes owner hours, fatigue, stress and sleep debt), but no Day desk, owner card, no-hire rule, resume drawer, rest planner or solo year ledger is surfaced in the dashboard.
+Partially supported - owner hours, a sustainable-versus-hard budget, a fatigue band and an unpaid-owner payroll row are real, and paused orders already carry a resume window and auto-cancel clock, but there is no Day desk, no rest planner, no resume-condition drawer, no Solo badge or no-hire rule, and the season recap never puts hours worked beside profit.
 
 ## What the prompt asks for
 
-- See your day before it starts: hours available, fatigue band, rest debt, the payable wall and every order that wants you in one card, with no crew view.
-- Spend hours like money: choose which job gets the good hours and see what slips if you decline.
+- See your day before it starts: hours available, fatigue band, rest debt, the payable wall and every order that wants you - in one card, with no crew view.
+- Spend hours like money: pick which job gets the good hours and see what slips if you say no.
 - Finish what you start: orders that survive a rest day, resume on named conditions, or cancel with an honest sunk cost.
-- Keep the body in the business: rest before a mistake, and feel the difference between tired and unsafe.
-- Sell something: follow one lot from field to sale to cash without a hired hand.
-- Close the year honestly: a solo ledger separating "the farm supported itself" from "it survived because I worked fourteen-hour days".
-- A Day desk on the farmstead map with an owner card, work-order stack, payable strip, resume drawer, rest planner and year ledger.
-- Suggestion cards that respect the no-hire rule; journal and inbox lines for every pause and settlement.
-- A visible Solo badge; hiring stays off unless the player changes a setting.
-- Full keyboard path, icon-plus-word fatigue, "3 h 30 m" hours, a text week summary, reduced motion and 8th-grade copy.
+- Rest before a mistake, not after, and feel the difference between tired and unsafe.
+- Sell one lot from field to cash without a hired hand.
+- Close the year with a solo ledger that separates "the farm supported itself" from "the farm survived on fourteen-hour days".
+- A Day desk with an owner card, work-order stack, payable strip, resume drawer, rest planner and year ledger.
+- A solo-fit preview naming hours, fatigue after, cost, completion day and the jobs that slip.
+- A receipt after starting, resuming or cancelling an order.
+- Never nag: any crew hint is explained and dismissible; hiring stays off by default.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Day desk with owner card (hours, fatigue, rest debt, payable wall, queue) | no | no | no | No Day desk exists; `TurnContext` (`protocol.ts:1195-1237`) carries `roundBudget` but no owner slice; the engine readout exists at `labor-system.ts:129-159` and is observed at `observe.ts:2825-2837` |
-| No crew view; owner panel replaces the crew panel | no | no | no | `workforce-panel.tsx:36-146` always renders the Crew card with hire/manage/train/fire shortcuts (`:12-17,130-142`) |
-| Spend hours like money; see what slips | partial | partial | no | Round budget and action availability gate work (`protocol.ts:1233-1237`); no hours-per-job or slip projection in the game UI |
-| Start or activate a work order for yourself | partial | yes | partial | `PlayScreen.tsx:561` lists work orders in Manual; the Guided Farm has no work-order stack; the machine dossier reads them (`machine-dossier.ts:548`) |
-| Resume on named conditions, cancel with sunk cost | no | no | no | No resume drawer or condition editor anywhere in the dashboard |
-| Rest and fatigue bands | no | no | no | Engine wellbeing (`wellbeing-system.ts:12-145`) and the glossary entry (`glossary.ts:388`) exist; nothing renders fatigue, stress or sleep debt for the owner |
-| Advance one day | yes | yes | partial | `GameScreen.tsx:805-820` Finish phase / Next day buttons |
-| Sell a lot end to end | yes | yes | partial | `grain-sale-wizard.tsx:13-173`, market desk, `sell` actions (`action-catalog.ts:446`) |
-| Close the year with a solo ledger | partial | partial | no | `season-recap.ts:139-163` shows cash, debt, NAV and estimated assets; no owner hours or days rested |
-| Buy or lease a machine with install hours | partial | partial | no | Equipment desk and `buy-machine` (`action-catalog.ts:411-418`); no install-hour preview |
-| Automation assets with a manual fallback | partial | partial | no | Equipment desk machine records and actions; no explicit "manual alternative" label per asset |
-| Suggestions that respect no-hire | partial | n/a | n/a | `suggestions.ts` has no hire nudge (good), but its only rest suggestion is `crew-rest` for a fatigued hired worker (`:276-289`), never the owner |
-| Solo badge and no-hire default | no | no | no | No "solo" string in the Astro source; the shop still offers hiring (`shop-dialog.tsx:134-150`) |
-| AI owner-day view (calls, hours, paused orders, rejected codes) | no | no | no | `AIScreen.tsx:806-825` streams raw log lines; `decision-trace-panel.tsx` groups by tool only |
+| One card with hours, fatigue, rest debt, payables, queue | partial | partial | no | `OwnerDayCard` shows hours used/cap, sustainable budget, fatigue band, day ring and owner-bound orders (`people-desk.tsx:708-795`); payables live on the Home cash strip, not beside it (`farm-desk.tsx:208-266`); no rest debt anywhere |
+| Spend hours like money with slippage preview | partial | partial | no | Day ring with used fraction and a 10 h long-day tick (`crew-plan.ts:906-948`); the action dialog shows cost but never "what slips if you take this" (`action-dialog.tsx:86-185`) |
+| Orders that survive a rest day / resume on conditions | partial | partial | no | Paused rail with paused days, overdue bumps, auto-cancel TTL and resume window (`work-orders-desk.tsx:12-57`, `384-456`); the needs-you rail links `activate_work_order` (`farm-desk.tsx:44-84`); no condition picker (weather, cash, day, field state) exists in `_astro` |
+| Honest sunk cost on cancel | no | no | no | The paused rail shows auto-cancel but no sunk inputs or cost (`work-orders-desk.tsx:384-456`); the receipt is generic (`action-dialog.tsx:883-...`) |
+| Rest planner and fatigue forecast | partial | partial | no | Fatigue bands Rested/Tired/Overloaded (`crew-plan.ts:897-904`); multi-day sleep with critical-alert interrupt (`day-clock.tsx:127-267`); no week strip and no forecast |
+| Sell a lot without a hand | yes | yes | no | Grain sale wizard (`grain-sale-wizard.tsx:38-286`); market desk (`market-desk.tsx:577-...`); sale gate banner |
+| Solo year ledger separating profit from hours | partial | partial | no | Season recap has money settled/estimated and decision categories (`season-recap.tsx:105-184`); no owner-hours or days-rested section in `season-recap.ts` |
+| Owner panel instead of a crew panel | partial | partial | no | Owner row is unpaid in payroll (`crew-plan.ts:697-737`; `people-desk.tsx:1653-1656`) and on the worker card (`people-desk.tsx:330-337`); the Crew tab still renders the full workforce panel with hire actions (`GameScreen.tsx:1090-1130`) |
+| No-hire rule with a Solo badge | no | no | no | `hire-worker` remains a first-class action with a hint (`hints.ts:26-27`); the only mode text is the autonomy label (`farm-summary.tsx:305`) |
+| Queue visibility with paused reasons | yes | partial | no | Status groups, priority queue with fairness, paused rail (`work-orders-desk.tsx:226-456`); capacity board shows crew and machine slots (`152-218`) |
+| Deal visible and in-dialog receipt | yes | yes | partial | Preview and receipt stages (`action-dialog.tsx:86-164`); plan preview (`plan-tray.tsx:98-123`) |
 
 Legend: yes = reachable and complete for the requirement; partial = reachable but missing state, preview or recovery; no = absent from that mode; n/a = the mode does not have that surface.
 
 ## Gaps
 
-- The owner projection stops at the observation boundary: `observe.ts:2825-2837` publishes `ownerHoursUsed`, `ownerHoursBudget`, fatigue, stress and sleep debt, but `buildDesks` (`observation.ts:610-650`) never puts `owner` on `TurnContext` and `protocol.ts:1195-1237` has no field for it.
-- `workforce-panel.tsx:130-142` offers hire, manage, train and fire in every run; there is no run modifier the UI reads, even though `labour-management.ts:164-168` already distinguishes a run with external labour disabled.
-- Work orders are visible only in Manual (`PlayScreen.tsx:561`) and in machine dossiers (`machine-dossier.ts:548`); a Guided Farm solo player cannot see the queue that is binding their hours.
-- No surface shows hours per job, `projectedHoursAfterBinding` (`labor-system.ts:139`) or which queued job would slip - the exact decision the prompt calls "spend hours like money".
-- No pause/resume surface: scheduler carry-over and auto-resume exist as engine authority, but the player sees only the resulting state.
-- No rest planner; day advance is an immediate button, with no "what waits if I rest" preview.
-- The payable strip is missing; deadlines live in the journal (`journal-panel.tsx:127`) and the Finance desk, not beside the day.
-- `season-recap.ts` never reports owner hours worked or days rested, so the "supported itself vs survived on fourteen-hour days" distinction cannot be made.
-- No Solo badge or owner panel means the mode reads identically to a crewed run - a direct violation of the mode-clarity heuristic.
+- There is no Day desk: the owner card lives inside the People desk (`people-desk.tsx:708-795`), which is an office dialog, not a day-planning surface on the farmstead map.
+- No rest debt is projected: `workerReadiness` carries hours, budget, overtime and fatigue (`crew-plan.ts:950-1057`) but no recovery or debt field, and the UI invents nothing.
+- No rest planner: `SleepDialog` sleeps phases or days (`day-clock.tsx:127-267`), but there is no week strip where rest days are marked with a fatigue forecast.
+- No resume conditions: paused orders keep `windowOpen` and auto-cancel days (`work-orders-desk.tsx:12-57`), yet the student can only activate, not say "resume when dry" or "when cash is above X".
+- No solo-fit preview: starting an order opens the generic form with cost and rounds left (`action-dialog.tsx:294-298`), but not hours needed versus left, fatigue after, completion day or slipped jobs.
+- No Solo badge or no-hire rule: `hire-worker` is offered like any other action (`hints.ts:26-27`), and the Crew tab shows the full workforce panel (`GameScreen.tsx:1090-1130`).
+- Payables are an estimate row on the Home cash strip (`farm-desk.tsx:229-262`), not a strip of the next three bills with dates beside the day's hours.
+- The season recap has no owner-hours section, so the prompt's central comparison - cash profit beside hours worked - cannot be made (`season-recap.tsx:143-173`).
+- Multi-day orders cannot be split across days from the UI; the queue shows progress percent only (`work-orders-desk.tsx:110-149`).
+- The hours figures are not marked estimate-versus-settled; only the sustainable/hard badges distinguish budget from cap (`people-desk.tsx:742-746`).
 
 ## Proposed UX
 
-- **Day desk:** the first stop on the farmstead map, with an owner header - "6 h 30 m of 10 h used · Tired (fatigue 62) · Rest due in 2 days · Next bill $4,200 in 5 d" - and a Solo badge. It replaces the Crew card for solo runs.
-- **Work-order stack:** one row per order with entity, operation, hours needed, a fit chip ("fits today", "finishes tomorrow", "won't fit this week"), machine readiness and a Start button that is disabled with a reason when hours are short.
-- **Solo-fit preview:** a dialog comparing the order's hours with what is left, the fatigue carried into tomorrow, the cost, and the jobs that would slip; every future-day figure marked estimate.
-- **Resume drawer:** paused orders with the reason, the conditions they wait on, and one-click "set conditions", "activate" or "cancel - $X sunk".
-- **Rest planner:** a seven-day strip where rest days are marked and the fatigue forecast is written as text ("5 work days, 2 rest days, fatigue low by Friday").
-- **Payable strip:** the next three bills with dates and cash runway in days, each opening the Finance ledger.
-- **Year ledger:** revenue by enterprise, costs, owner hours, days rested and final NAV; the Solo badge in the header.
-- **No-hire affordance:** a one-line dismissible note explaining that hiring is off in this run and where to change it - never a hire button beside it.
-- **Empty state:** "Nothing queued. You are the crew - pick a job from a field, animal or machine card, or rest and advance the day."
+- **Day desk:** a card on the farmstead map with the owner header - hours used/max, fatigue band as words plus a meter, rest debt in days, cash and days to the next payable.
+- **Work-order stack:** urgency-sorted cards, each sized in hours with a chip "fits today / finishes tomorrow / won't fit this week", computed from hours left and the order's remaining estimate.
+- **Solo-fit preview:** a dialog comparing order hours with hours left, fatigue carried into tomorrow, cash effect, expected completion day and the orders that slip; Start stays disabled until the student sees it.
+- **Payable strip:** the next three bills with due dates and runway in days, clicking opens the ledger.
+- **Resume drawer:** every paused order with its reason, the conditions it waits on, and one-click "set conditions" or "cancel"; cancelling states the sunk inputs in plain words.
+- **Rest planner:** a week strip where rest days are marked, with the forecast as text ("5 work days, 2 rest days, fatigue low by Friday").
+- **Year ledger:** revenue by enterprise, costs, owner hours worked, days rested and final NAV, with a Solo badge in the header and a dismissible "you could hire" note that explains the trade-off instead of pushing it.
+- **Primary flow:** open the Day desk -> read hours and bills -> pick an order -> solo-fit preview -> Start -> receipt in the dialog -> advance the day -> tomorrow's fatigue and the ledger update.
 
 ## Data and server needs
 
-- Add a typed `OwnerDayView` to `DeskViews`: `ownerHoursUsed`, `ownerHoursBudget`, `ownerHoursCap`, `ownerOvertimeHours`, `projectedHoursAfterBinding` and `remainingSustainableHours` from `OwnerHoursStatus` (`labor-system.ts:130-140`), plus fatigue, stress, sleepDebt and band from `ownerStatusPayload` (`wellbeing-system.ts:389-426`).
-- Expose the run's external-labour flag (the same read as `labour-management.ts:164-168`) so the UI can show the Solo badge and suppress hiring honestly.
-- Project work orders into `TurnContext` with status, paused reason, resume conditions, hours, operator, machine and expected completion day; the observation already carries a gate view (`observe-views.ts:1627-1666`).
-- Reuse `deadlines` (`protocol.ts:1202-1203`) and `finance` (`:1219`) for the payable strip - no new engine data.
-- Add owner hours worked and days rested to the session recap input (`season-recap.ts:42-51`) from engine session stats.
-- No new engine math: hours, fatigue and carry-over are engine authority; this is projection plus presentation.
+- Publish owner rest debt, recovery per rest day and a fatigue forecast on the readiness projection (`protocol.ts:1731-1749` is the labour desk shape); the UI must not compute fatigue.
+- Publish per-order remaining hours and the operator's hours left in `WorkOrderView` (`protocol.ts:4100-4130`) so the stack can size each card.
+- Add resume-condition fields (condition kind, value, earliest resume day) to the carry-over projection (`work-orders-desk.tsx:12-57` reads it today).
+- Return sunk cost in the cancel preview details (`PreviewResult.details`, `protocol.ts:4245-4258`).
+- Add owner hours worked and days rested to the season recap projection (`season-recap.ts:1-80`).
+- Add a run setting "no external labour" surfaced as a Solo badge; the engine already has `EXTERNAL_LABOR_DISABLED` (`language.ts:20`).
 
 ## Accessibility
 
-- Keyboard path: Day desk -> order -> preview -> confirm, with focus trapped in the dialog and restored to the order card.
-- Fatigue, rest debt and payable pressure carry an icon and words, never colour alone.
-- Hours read as "3 h 30 m" with tabular figures; money always carries a currency unit.
-- The week strip has a text summary, and every forecast is labelled estimate.
-- Reduced motion turns off the day-advance sweep; the journal appears immediately.
-- 8th-grade copy; "payable wall", "sunk cost" and "rest debt" explained on first use - only Fatigue exists in the glossary today (`glossary.ts:388`).
+- Keyboard path: Day desk -> order card -> preview -> confirm, with focus trapped in the dialog (`action-dialog.tsx:86-137`) and restored to the card.
+- Fatigue, rest debt and payable pressure each carry an icon and words, never colour alone (`people-desk.tsx:339-345` is the badge pattern).
+- Hours read as "3 h 30 m" with tabular figures; money always carries a currency unit (`crew-plan.ts:906-948` formats hours, `money` formats cash).
+- The week strip has a text summary, and the day-advance animation is removed under reduced motion (`global.css:216-263`).
+- 8th-grade copy; "payable wall", "sunk cost" and "rest debt" are explained on first use through the glossary.
+- 360 px: the order stack is one column, the hours bar and payable strip wrap, and the week strip scrolls inside itself.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows a day has limited hours and that a person gets tired; work takes time.
-- **Likely misconception:** solo only means fewer workers, so the same plan just runs slower. In fact your hours gate every job, and a plan that ignores fatigue produces mistakes and missed windows.
+- **Prerequisites:** a day has limited hours and a person gets tired; work takes time.
+- **Likely misconception:** that running solo only means fewer workers, so the same plan just runs slower. In fact the player's hours gate every job, and a plan that ignores fatigue produces mistakes and missed windows.
 - **First success:** finishing a full day of field work alone and seeing the field change and the hours bar empty.
 - **Teaching order:** read your day, one short job, advance the day, rest and resume, split a multi-day order, then sell.
 - **Safe practice:** practice mode with the starter field; the first order is short, and cancelling a queued order before activation refunds its unspent inputs.
@@ -94,9 +91,10 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 
 - **Owner hours are treated as a soft suggestion** - prevention: Start is disabled with "needs 4 h, you have 2" instead of letting the order stall; recovery: the preview offers "start tomorrow" or "split".
 - **A paused order reads as a bug** - prevention: the card names the reason, conditions and resume tool; recovery: one click opens the resume drawer.
-- **The payable wall is read as a monthly budget** - prevention: label it "bills due" with dates and cash runway; recovery: the ledger lists each obligation.
-- **Trust risk - an hours estimate is mistaken for a measurement** - prevention: "estimated" tags on future-day hours, settled hours after the day; recovery: the journal records actual hours per order.
-- **The no-hire rule feels like a missing feature** - prevention: a dismissible explained note plus the Solo badge; recovery: a setting link, never a silent absence.
+- **The payable wall is read as a monthly budget** - prevention: label it "bills due" with dates and runway (`farm-desk.tsx:229-262` already labels it estimate); recovery: the ledger lists each obligation.
+- **An hours estimate is mistaken for a measurement** - prevention: "estimated" tags on future-day hours, settled hours after the day; recovery: the journal records actual hours per order.
+- **A rest day silently drops a time-critical order** - prevention: the rest dialog lists the orders whose window closes before you return; recovery: resume or re-sequence from the drawer after resting.
+- **The fatigue meter shows empty when the engine has no reading** - prevention: "not measured" instead of an empty bar; recovery: the journal's last fatigue entry explains the state.
 
 ## Emotional experience and pacing
 
@@ -110,14 +108,13 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - **Order completes** (level 2): the order card folds into a journal line and the field tile updates; reduced motion: tile and line appear at once; sound: one soft tool thud, opt-in.
 - **Day closes** (level 1): the hours bar settles and the fatigue band moves one step with a text reason; reduced motion: final values only; sound: none.
 - **Year ledger** (level 3, milestone): revenue and hours count to their final values, then NAV settles; reduced motion: final table; sound: a quiet page turn, opt-in.
-- **Rest day** (level 1): the rest chip fills and tomorrow's fatigue forecast drops; reduced motion: static chip; sound: none.
+- **Rest day** (level 1): the rest chip fills and tomorrow's fatigue forecast drops; reduced motion: static chip; sound: none. Levels follow `juice.ts:8-12`.
 
 ## Open questions
 
 - Is one owner enough at peak season, or does the game need a designed "you cannot do everything" moment before the player feels it?
 - Should fatigue be a hard gate or a soft risk with a mistake penalty - and does the answer differ for students?
 - Does the no-hire rule need a visible run modifier, or is the Solo badge enough?
-- Do contractors count as hiring for the no-hire rule? The Contractor desk sells custom crew capacity today.
 
 ## Acceptance criteria
 
@@ -131,27 +128,16 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - [ ] Advancing a day never silently skips queued work; skipped work is listed with a reason.
 - [ ] The year ledger separates cash profit from owner hours worked.
 - [ ] Any hours figure the engine does not publish shows "unavailable", never a guess.
+- [ ] No raw tool name, JSON or id appears on the Day desk; orders, fields and machines are pickers labelled by task, crop and condition.
+- [ ] Every hours, cash and rest figure is bounded, unit-labelled and defaulted where safe; future-day hours are marked as estimates and actual hours appear afterward.
+- [ ] The solo-fit preview shows the full deal - hours, fatigue after, cost, completion day, slipped jobs - before Start, and the action ends in an in-dialog receipt.
+- [ ] With the preview open: axe is clean for serious/critical violations, the keyboard completes the flow, and 360 px has no horizontal overflow.
+- [ ] A test names the no-hire rule: a solo run never renders a hire button, and any crew hint is dismissible and explained.
 
 ## Core dependencies (out of scope)
 
-- The four-phase clock, day advance and horizon locks are engine rules; the UI shows phase and days remaining.
+- The four-phase clock, day advance and horizon locks are engine rules; the UI shows phase and days remaining (`day-clock.tsx:8-51`).
 - Owner work-hour bands, fatigue accrual and rest recovery are engine rules; the UI displays the resulting status.
 - Scheduler capacity, work-order binding, carry-over and auto-resume decisions are engine authority; the UI explains them and never recomputes them.
 - Night settlement, the ledger and NAV are engine authority; the UI shows posted values.
 - Whether a no-hire year is profitable is an economic question the UI reports honestly; it never promises a margin.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
-- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; ~75 code sentences.
-- **Still open:**
-  - The owner projection stops at the observation boundary: `observe.ts:2825-2837` publishes `ownerHoursUsed`, `ownerHoursBudget`, fatigue, stress and sleep debt, but `buildDesks` (`observation.ts:610-650`) never puts `owner` on `TurnContext` and `protocol.ts:1195-1237` has no field for it.
-  - `workforce-panel.tsx:130-142` offers hire, manage, train and fire in every run; there is no run modifier the UI reads, even though `labour-management.ts:164-168` already distinguishes a run with external labour disabled.
-  - Work orders are visible only in Manual (`PlayScreen.tsx:561`) and in machine dossiers (`machine-dossier.ts:548`); a Guided Farm solo player cannot see the queue that is binding their hours.
-  - No surface shows hours per job, `projectedHoursAfterBinding` (`labor-system.ts:139`) or which queued job would slip - the exact decision the prompt calls "spend hours like money".
-  - No pause/resume surface: scheduler carry-over and auto-resume exist as engine authority, but the player sees only the resulting state.
-  - No rest planner; day advance is an immediate button, with no "what waits if I rest" preview.
-  - The payable strip is missing; deadlines live in the journal (`journal-panel.tsx:127`) and the Finance desk, not beside the day.
-  - `season-recap.ts` never reports owner hours worked or days rested, so the "supported itself vs survived on fourteen-hour days" distinction cannot be made.
-  - No Solo badge or owner panel means the mode reads identically to a crewed run - a direct violation of the mode-clarity heuristic.
-- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

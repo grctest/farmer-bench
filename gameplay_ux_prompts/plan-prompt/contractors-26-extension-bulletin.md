@@ -39,6 +39,10 @@ The student feels the trusted, slightly old-fashioned rhythm of the extension of
 | Act on it | Brief → Open task | Task | Pre-filled action dialog with the brief pinned |
 | Review outcomes | Advice journal | Season | Source, advice, decision and result |
 
+- **Ask control:** topic and field/enterprise are pickers, and the ask button states the real cost and wait ("Free in cash - 0.25 owner-hours - answer in three days") with the decision date beside it when one is known.
+- **Pickers over ids:** bulletins open by topic and date from the inbox; no bulletin id or tool name is shown as a label.
+- **Units and dates:** owner-hours in the shared format, dates written out ("June 12"), and any agronomic figure in the brief keeps its unit.
+
 ## Screens and panels
 
 - **Advisor tray card.** "Extension bulletin: free, careful, slow." Accuracy band, three-day lag, 0.25 owner-hours and a no-conflict badge.
@@ -56,6 +60,8 @@ The student feels the trusted, slightly old-fashioned rhythm of the extension of
 - The brief clearly separates evidence from recommendation.
 - Reading a bulletin never silently changes the farm state.
 - The journal judges the source over time.
+- **Request receipt:** asking ends in an in-dialog confirmation - question, owner-hours spent, the answer day and the decision deadline it must beat - so the lag is acknowledged at the moment of the ask.
+- **Deal before commitment:** the ask dialog shows the zero cash cost, the owner-hours, the three-day lag and the answer date before the player spends the morning.
 
 ## Progression and unlocks
 
@@ -83,6 +89,9 @@ The student feels the trusted, slightly old-fashioned rhythm of the extension of
 - The lag timeline has a text alternative.
 - Cost, lag and accuracy are always presented in a consistent order.
 - The bulletin supports larger text without layout loss.
+- The bulletin reader and ask dialog are keyboard navigable: the brief uses a heading outline for screen readers, the ask dialog traps focus and returns it to the advisor card, and Escape closes the compare tray.
+- At 360 px the advisor tray, lag timeline and brief stack in one column with no horizontal overflow; the Ask and Compare controls are 44 px targets.
+- Axe reports no serious or critical violations with the brief open; the lag timeline's text alternative names the request day, answer day and deadline.
 
 ## Player mental model and learnability
 
@@ -97,6 +106,8 @@ The student feels the trusted, slightly old-fashioned rhythm of the extension of
 - **Asking too late for the decision** - prevention: the timeline warns before the owner-hours are spent; recovery: it suggests an earlier ask or a faster paid source.
 - **Acting from the summary and skipping the evidence** - prevention: recommendation and evidence sit in separate labeled blocks; recovery: the journal links the outcome back to the brief.
 - **Trusting a stale bulletin** - prevention: the footer date and age are always visible; recovery: "ask again" re-queues with the lag shown.
+- **The answer arriving after the deadline** - prevention: the timeline marks the answer day against the decision deadline before the owner-hours are spent; recovery: it offers an earlier ask or a faster paid source.
+- **Reading the recommendation as the whole brief** - prevention: recommendation and evidence are separate labelled blocks with their own headings; recovery: the journal links each outcome back to the section it came from.
 
 ## Emotional experience and pacing
 
@@ -126,6 +137,11 @@ The student feels the trusted, slightly old-fashioned rhythm of the extension of
 - [ ] The compare tray shows the trade-off against faster and noisier sources.
 - [ ] Duplicate requests never charge twice.
 - [ ] Every irreversible action has a preview and a confirmation.
+- [ ] No raw tool name, bulletin id or JSON appears on the tray or the brief.
+- [ ] The ask dialog shows the owner-hours, the three-day lag and the answer date before the request.
+- [ ] The brief has a heading outline, and recommendation and evidence are separate labelled sections.
+- [ ] The lag timeline warns on screen when the answer will arrive after the deadline.
+- [ ] A 360 px render of the brief has no horizontal overflow, and axe reports no serious or critical violations.
 
 ## Core dependencies (out of scope)
 

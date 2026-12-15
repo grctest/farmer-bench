@@ -42,12 +42,8 @@ const ROUTINE_POSTING_PREFIXES = [
 const MAX_REFLECTION_CONTENT_REVISIONS = 1_024;
 
 /**
- * Monotonic revision for an object's canonical content within one session.
- *
- * Engine state is immutable, so identity alone would be safe, but equal
- * content can arrive as new objects. A bounded per-session content cache keeps
- * the original equal-content semantics without the old process-global map that
- * grew for every state fragment.
+ * Monotonic revision for an object's canonical content within one session;
+ * equal content maps to the same revision via a bounded per-session cache.
  */
 function collectionRevision(
   tracker: ReflectionTracker,

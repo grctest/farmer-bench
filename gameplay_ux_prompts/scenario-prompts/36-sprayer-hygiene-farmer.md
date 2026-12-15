@@ -42,6 +42,9 @@ You are the person who keeps the sprayer spotless and every jug accounted for. Y
 | Spray a field | Field card > Spray | Product, rate, field, operator, ticket terms | Runs label checks, then posts the application and its ticket |
 | Read standing | Equipment desk > Neighbours | - | Drift events, complaints, standing trend |
 
+- Product, sprayer, field, apiary and operator are pickers with context (product with label crops, sprayer with residue state, field with REI/PHI, apiary with distance), never typed ids; a product not labelled for the field's crop is grouped under "Not labelled" with the reason.
+- Rate is a bounded number against the label range (min, max, step, default from the label) with a L/ac unit chip and the label range written under the field; rinsate litres is bounded by the litres on hand; notice date defaults to today and is capped at the bloom window.
+
 ## Screens and panels
 
 - **Sprayer header:** machine name, residue chips by mode of action, stored product, notice badges, field REI/PHI, next legal action.
@@ -59,6 +62,8 @@ You are the person who keeps the sprayer spotless and every jug accounted for. Y
 - **Warnings:** incompatible residue in the tank, expired notice, REI still active, PHI crossing harvest, storage past shelf life, wind below the drift minimum.
 - **Advisory versus blocking:** a priced advisory cut is shown as a number the player accepts or declines; a blocking reason cannot be overridden silently.
 - **Never hide:** the difference between legal and illegal rinsate disposal, or a contamination penalty that posts after an unclean overridden spray.
+- **In-dialog receipt:** a spray ends on a receipt stage inside the dialog - the application ticket with field, product, rate, acres, cost, efficacy note, residue after and standing note, each line labelled settled or estimate - with "Spray another field" rather than a toast.
+- **Deal visible before commitment:** the spray dialog shows the cleanout cost if residue is incompatible, the notice coverage and days remaining, every label block or priced advisory cut, and the expected efficacy, before the spray button is enabled.
 
 ## Progression and unlocks
 
@@ -89,6 +94,8 @@ You are the person who keeps the sprayer spotless and every jug accounted for. Y
 - The label sheet is a table with a text-only mode; the ticket can be copied as plain text.
 - Reduced motion disables the tank-drain animation; the count is final.
 - 8th-grade copy; "buffer", "REI", "PHI", "rinsate" and "mode of action" are explained on first use.
+- Keyboard path is complete: map -> Equipment desk -> sprayer card -> wizard step -> dialog -> confirm, with the label sheet rows focusable in order, focus trapped in the wizard and dialog, and Escape returning focus to the sprayer card.
+- At 360 px the changeover wizard, the label sheet and the rinsate drawer stack in one column with no horizontal overflow; wizard buttons and drawer choices are 44 px targets; axe is clean (no serious/critical) on the wizard and the spray dialog; the label rows' accessible names match their visible text ("Buffer: pass - 30 ft from water, 50 ft required"), and pass/advisory/block is never colour alone.
 
 ## Player mental model and learnability
 
@@ -104,6 +111,9 @@ You are the person who keeps the sprayer spotless and every jug accounted for. Y
 - **An expired pollinator notice is trusted** - prevention: notices show days remaining and cannot be counted for coverage after expiry; recovery: a renotify button on the same panel.
 - **A label block is read as a bug** - prevention: each block row states the rule in plain words and the product or stage involved; recovery: the sheet suggests the nearest legal alternative.
 - **A storage quantity is trusted though it is not real inventory** - prevention: stored product is labelled as storage records and the source is shown; recovery: purchasing is the only way to add stock, and the discrepancy is reported.
+- **The illegal rinsate path is taken by default** - prevention: the legal paid path is the default and the illegal option is visually distinct, states its detection risk and requires a second confirm; recovery: the legal record stays pending and can be paid later.
+- **A blocked spray hides which row blocked it** - prevention: the spray button is disabled with the blocking row named under it ("Blocked: wind below drift minimum"); recovery: the sheet suggests the nearest legal alternative or the next open window.
+- **A pending disposal is read as done** - prevention: a rinsate record that cannot be paid is shown as "pending", never as disposed; recovery: the pending list keeps it until payment posts.
 
 ## Emotional experience and pacing
 
@@ -135,6 +145,10 @@ You are the person who keeps the sprayer spotless and every jug accounted for. Y
 - [ ] Pollinator notices show validity and cannot cover a bloom spray after expiry.
 - [ ] Rinsate disposal clearly separates the legal paid path from the illegal one and keeps pending records.
 - [ ] Stored product shows quantity, shelf life and efficacy, and never pretends to be purchased inventory when it is not.
+- [ ] No raw tool name, engine id or JSON appears on the sprayer card, wizard or ticket; the sprayer, field, product and apiary are named as the player knows them.
+- [ ] The rate and litres fields are bounded by the label range and the stock on hand, unit-labelled, and defaulted; an out-of-range entry explains itself at the field.
+- [ ] The tank residue, notice validity and REI/PHI sit beside each choice, and an estimated efficacy is visibly distinct from a settled ticket line.
+- [ ] A spray ends in an in-dialog receipt, and a test names it: a spray with incompatible residue cannot reach confirm until the cleanout is paid.
 
 ## Core dependencies (out of scope)
 

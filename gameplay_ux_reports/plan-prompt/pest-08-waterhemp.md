@@ -4,144 +4,135 @@
 
 ## Verdict
 
-**Partially supported** - waterhemp has a real profile, scout pressure and resistance alerts, a resistance-history panel and a plant-back chip, but there is no weed map with patches, no seedbank chart, no browsable tool ladder, no treatment preview with a resistance delta, and no plant-back dialog in the planting path.
+Partially supported - the engine already carries waterhemp cost, efficacy, seedbank, resistance, carryover and plant-back, and the Weed screen exposes most of them as a table, but there is no tool ladder, no patch map, no plant-back dialog at planting time, and no player-facing receipt that joins this year's spend to next year's constraint.
 
 ## What the prompt asks for
 
-- Make weed pressure visible in the field and in the seedbank trend.
-- Let the player choose a tool from a published ladder (herbicide, cultivation, mechanical) with honest cost and 85% efficacy.
-- Make resistance a first-class, visible consequence of repeated same-mode choices.
-- Warn about carryover and plant-back restrictions before committing to next season's crop.
-- Make competition cost up to 30% of corn, early corn and soybean yield.
-- Keep the 250 degree-day band advisory, never a guarantee and never money.
-- Provide a weed map with patch intensity, a seedbank line with deposits and removals, a tool ladder table, a resistance panel, a plant-back dialog and a treatment preview.
-- Teach rotation through the first tool choice and let mastery be a falling seedbank over three seasons.
+- Weed pressure visible in the field and in a seedbank trend, not only as a number.
+- A published tool ladder (herbicide, cultivation, mechanical) with honest cost and 85% efficacy.
+- Resistance as a first-class, visible consequence of repeating one mode.
+- Carryover / plant-back restrictions warned before committing next season's crop.
+- Up to 30% competition loss on corn, early corn and soybean reaching the harvested lot.
+- The 250 degree-day band kept advisory, never a guarantee and never money.
+- A scout -> inspect -> choose -> confirm -> observe deltas -> harvest -> rotate loop.
+- A bounded acres stepper defaulting to the whole field, with live $/acre x acres, resistance delta and plant-back preview.
+- A settled receipt and a Review deal line, labelled ladder rows instead of product ids.
+- Specific recoverable failures (wrong stage, no cash, plant-back blocked, resistant escapes, duplicate, forged values).
+- Crew duties and guarded automation (no auto-application).
+- Accessibility: pattern + text patches, units, chart text summaries, 360 px stacking, 44 px rows, axe-clean with the drawer open.
+- An AI cockpit with pressure/seedbank chart, tool decision trace, resistance trajectory and yield-loss attribution.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Waterhemp profile with cost, efficacy, max loss | partial | partial | no | Profile is one object with $18/acre, 85%, 30% (`pests.ts:473-489`); the desk renders a name chip with threshold/loss in a tooltip (`pest-desk.tsx:548-565`) and cost/efficacy only inside the triage preview when fields exist (`pest-triage-wizard.tsx:139-156`) |
-| Weed pressure in the field | partial | partial | no | Field view publishes a bounded `weedStage` and `weedPressure` band (`observe-views.ts:2936-2963`); the desk shows a threshold meter (`pest-desk.tsx:759-812`) |
-| Weed map with patches | no | no | no | The farm map draws whole-field rectangles only, coloured by crop (`farm-board.tsx:153-235`); no in-field patch layer |
-| Seedbank trend chart | no | no | no | Only alert text: a persisted stage alert and a one-season advisory projection (`observe-alerts.ts:2267-2310`); no deposits/removals line, no multi-year history |
-| Tool ladder table | partial | partial | no | The scout returns cost-ordered `weedLadder` rows with cost, labour and chemical (`field-work.ts:995-1007`), but it lives in the tool payload and no component renders it; the only weed verbs are two mechanical passes (`action-catalog.ts:74-93`) |
-| Resistance panel | partial | partial | no | `Resistance history` groups spray records by target/mode with a band and a meter (`pest-desk.tsx:717-729, 859-930`; `pest-plan.ts:337-413`); resistance alerts exist (`observe-alerts.ts:2312-2327`) but no per-tool resistance effect |
-| Plant-back warning before planting | partial | partial | no | Pest desk shows `Plant-back <field> day N` only when a field record carries it (`pest-desk.tsx:980-984`; `pest-plan.ts:595-630`); the crop-season wizard has no plant-back step (`crop-season-wizard.tsx:26-41`) and the engine refuses later (`application-constraints.ts:612-616`) |
-| Carryover visible | partial | partial | no | Carryover alert above 0.4 with a `get_crop_guide` pointer (`observe-alerts.ts:2328-2343`); no plan-time warning in the planting flow |
-| Treatment preview (cost x acres, pressure drop, resistance delta) | no | no | no | The generic action dialog previews the engine result (`action-dialog.tsx:120-340`); nothing combines the ladder cost, expected pressure drop and resistance change |
-| Yield loss reaches the lot | partial | partial | no | Seedbank penalty in pest quality (`agronomy.ts:1032`) and attribution lots/factors in the desk (`pest-desk.tsx:396-524`); no 30% cap line on the harvest card |
-| Advisory band never money | yes | yes | no | GDD box is labelled `Advisory forecast - not a loss estimate` (`pest-desk.tsx:377-394`); the seedbank projection alert is marked `advisory-projection` (`observe-alerts.ts:2287-2310`) |
+| Weed pressure and stage visible | partial | partial | partial | Weed screen table has stage band, pressure, passes per field (`src/_astro/src/components/game/pest-desk.tsx:1165-1296`); crop risk strip has a weed band (`src/_astro/src/game/crop-plan.ts:289-305`) |
+| Seedbank trend | partial | partial | no | One row cell shows persisted now -> one-season projection (`pest-desk.tsx:1255-1267`); projection is advisory and excluded from settlement (`:1285-1290`; `src/farmbench/engine/observe-alerts.ts:2474-2555`); no multi-year chart |
+| Tool ladder with cost / efficacy / mode | partial | yes | partial | Scout returns the cost-ordered ladder with $/acre and labour (`src/farmbench/tools/registry/field-work.ts:788`, `:990-1000`); no ladder table in the dashboard |
+| Resistance visible and consequential | partial | partial | partial | Persisted same-mode factor table and mode history (`pest-desk.tsx:1749-1942`); spray gate refuses extreme resistance (`field-work.ts:374`); resistance alert at >= 0.5 (`observe-alerts.ts:2529-2545`) |
+| Plant-back before next crop | partial | partial | no | Review tab shows a plant-back sentence (`pest-desk.tsx:1630-1636`; `src/_astro/src/game/pest-plan.ts:1464-1489`); label catalog lists plant-back days (`pest-desk.tsx:1980-1982`); `plant_field` refuses after the wait (`field-work.ts:295`) but no pre-plant dialog offers an allowed crop |
+| 30% competition loss reaches the lot | yes | yes | partial | Profile `maxYieldLossPct: 0.3` (`src/farmbench/engine/pests.ts:464-477`); settlement is engine-side; Pest desk harvest attribution names causes, not a final number (`pest-desk.tsx:463-591`) |
+| Degree-day band advisory | partial | partial | no | Degree-day block says "Advisory forecast - not a loss estimate" (`pest-desk.tsx:444-461`); no waterhemp-specific 250 DD explainer |
+| Acres bounded, default field, live preview | partial | partial | no | The spray form is the generic action dialog with schema fields (`src/_astro/src/components/game/action-dialog.tsx:340-520`); no weed-specific stepper or resistance/plant-back preview |
+| Receipt with settled deltas | partial | partial | partial | Action dialog has preview -> receipt with dry-run hash (`action-dialog.tsx:428-520`); no "cultivated 40 acres - $720 - pressure 70 -> 18 - seedbank -8%" line |
+| Patch map with legend | no | no | no | `farm-board.tsx` is a field-level treemap; no weed patch layer |
+| Specific failures in plain language | partial | partial | partial | Tool refusals carry codes and reasons (`field-work.ts:295`, `:374`); the desk surfaces disabled reasons on buttons (`pest-desk.tsx:1145-1147`) |
+| Crew duties / guarded automation | partial | partial | no | Pest-related tasks exist in the workforce surface; no "block planting when plant-back is not met" guard card |
 
-Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
+Legend: yes = the current surface carries the full requirement; partial = a related surface exists but a named piece is missing; no = nothing in the current dashboard carries it.
 
 ## Gaps
 
-- The seedbank is the heart of the fantasy but the UI hides its value: the field view deliberately publishes only a stage band and a fixed pressure (`observe-views.ts:2940-2943`), while the engine carries the raw fraction (`agronomy.ts:1453-1454`) and uses it in yield (`agronomy.ts:1032`).
-- There is no multi-year seedbank trend and no deposits-versus-removals split; the only forward view is a single alert sentence (`observe-alerts.ts:2288-2310`).
-- The tool ladder is invisible: `weedLadder` rows with cost, labour hours and chemical flag (`field-work.ts:995-1007`) are returned by `scout_field` but the outcome banner renders only a headline and explanation (`outcome-banner.tsx:197-238`), so the player never sees the table.
-- Resistance is presented as spray-record history (`pest-desk.tsx:859-930`), not as a per-tool property; the ladder rows do not carry a resistance effect and the drawer does not say what a tool would do to resistance.
-- The resistance meter is driven by distinct mode count, not by the engine's resistance factor (`pests.ts:1230-1290`), so the panel can read `low` while the engine's resistance is limiting control.
-- Plant-back is a passive chip (`pest-desk.tsx:980-984`) with no allowed/blocked crop list, no wait period, and no gate in the planting wizard; the refusal arrives only when the engine rejects the plant order (`application-constraints.ts:612-616`).
-- There is no weed map with patch intensity and no legend for light/moderate/heavy; the map is crop-coloured fields only (`farm-board.tsx:153-235`).
-- No treatment preview: the player cannot see cost x acres, expected pressure drop or the resistance delta before applying (`action-dialog.tsx:120-340` is generic).
-- The 250 degree-day band is shown only as a generic GDD advisory for whatever record is selected (`pest-desk.tsx:377-394`), not tied to waterhemp or to its growth stage.
-- No waterhemp-specific suggestion: the only pest suggestion is the generic `Scout the field` from a pest alert (`suggestions.ts:154-174`).
+- `weedScreens` builds a table row, not a weed map: there is no per-field patch intensity or light/moderate/heavy legend anywhere (`src/_astro/src/game/pest-plan.ts:1526-1610`).
+- The seedbank display is a single table cell with a one-season advisory projection; there is no multi-year line chart with "this season's deposits" and "removed by control" (`pest-desk.tsx:1255-1267`).
+- The tool ladder exists only in the `scout_field` result payload (`field-work.ts:990-1000`); the dashboard has no ladder rows with mode, efficacy, resistance effect and plant-back beside each tool.
+- The plant-back check happens inside `plant_field` as a refusal (`field-work.ts:295`) or as a sentence in the pest drawer (`pest-desk.tsx:1630-1636`), never as a pre-plant dialog that lists allowed crops first and blocked crops with their wait.
+- The Review deal line is generic: `describeChoice` plus the dry-run state hash (`action-dialog.tsx:450-520`), not "Herbicide A - 40 acres - $720 - resistance +1, soybean plant-back 10 months".
+- Waterhemp is a blocking species that banks heavily (`src/farmbench/engine/application-constraints.ts:1732-1740`), but no copy tells the player that escapes set seed faster than cosmetic weeds.
+- The AI cockpit has a pest domain group (`src/_astro/src/game/decision-trace.ts:61-64`) but no pressure/seedbank chart, resistance trajectory or yield-loss attribution.
 
 ## Proposed UX
 
-- **Weed drawer** on the field card: `Waterhemp · pressure 62% · stage vegetative · seedbank falling (0.31 -> 0.28)`, with a small leaf glyph and a `Resistance: watch` chip.
-- **Weed map**: the selected field expands into a grid of patches with hatch patterns for light / moderate / heavy plus a text legend; clicking a patch scopes the scout (`zoneId` already supported, `field-work.ts:712-720`).
-- **Seedbank chart**: a multi-year line with two labelled series, `this season's deposits` and `removed by control`, plus a text summary `Seedbank fell 12% - fewer escapes next year`; the current season point is settled, future points are dashed and labelled `projection`.
-- **Tool ladder table**: columns Tool, Mode, $/acre, Efficacy, Resistance effect, Plant-back, Note, sorted by cost with the current recommendation flagged; rows come from the scout payload rather than a hardcoded frontend list.
-- **Resistance panel**: mode history with counts, the engine resistance band, and one plain sentence `The same mode is failing - rotate or cultivate`.
-- **Plant-back dialog**: before a plant order, `This herbicide can restrict next season's crop`, with allowed crops, blocked crops and the wait period, and buttons `Choose another crop` / `Wait` / `Cancel`.
-- **Treatment preview**: `Apply herbicide · 40 ac · $720 · expected pressure -18 pts · resistance +1 step · plant-back 14 d` with a compare row for `Cultivate` (different resistance profile) and `Wait`.
-- **Primary flow:** scout patchy field -> read pressure and stage -> open ladder -> compare two tools -> confirm with the preview -> map patches fade -> seedbank/resistance deltas post -> next season's plant is checked against plant-back.
+- Add a "Waterhemp" section at the top of the Weed screen: a small field grid per selected field with three patch tones (hatched light, cross-hatched moderate, solid heavy), a legend with words, and a chip "Waterhemp escapes spotted" when stage is medium or large.
+- Put a two-line seedbank sparkline beside the grid: persisted seedbank over seasons and a dashed advisory projection, with the caption "projection - excluded from settlement". A missing first season reads "no seedbank history yet", never zero.
+- Below it, the tool ladder as cards on mobile and a table on desktop: Tool, Mode, $/acre, Efficacy 85%, Resistance effect, Plant-back, Notes. Each row is a labelled button; no product id appears.
+- The apply flow is a drawer with three steps: Acres (stepper 1..field acres, default whole field), Review (cost x acres, expected pressure drop, resistance delta, plant-back months for the next crop), Apply. The Review footer repeats "This is a spend and a future constraint, not just this year's cost".
+- Plant-back dialog: when the plan includes a next crop, show allowed crops first, then blocked crops with "wait N months" and a "Choose an allowed crop" action that writes the choice back to the plan.
+- Receipt: "Cultivated 40 acres - $720 - pressure 70 -> 18, seedbank -8%, resistance unchanged. Soybean plant-back: 10 months." with "Apply another tool" and "Done".
+- Resistance rise gets a one-line causal sentence in the panel: "You have used mode X three times; the same tool now controls far less."
+- AI trace: add a Waterhemp card that names the chosen tool, why, the resistance bet, and the seedbank delta, with errors linked to their code in words.
 
 ## Data and server needs
 
-- Publish the persisted seedbank and a bounded multi-year trend per field instead of only a stage band (`observe-views.ts:2936-2963`); the engine already advances it (`agronomy.ts:1453-1454`).
-- Project the tool ladder as a typed desk slice (`field-work.ts:995-1007` currently returns it inside a tool result) with mode, cost, efficacy, resistance effect and plant-back per tool.
-- Surface the engine resistance factor per field alongside the spray-record history (`pests.ts:1230-1290`).
-- Publish plant-back windows with allowed and blocked crops, not just a safe day (`pest-plan.ts:595-630` reads whatever the field record carries).
-- Add a preview route or dry-run fields for the treatment: cost, expected pressure drop, resistance delta and carryover.
-- Attribute waterhemp yield loss on the harvest lot view so the 30% ceiling can be shown as a settled number (`pest-desk.tsx:396-524` shows factors, not a cap).
+- The scout result already carries `weedLadder`, `resistance`, `weedSeedbank` and `sprayLabelPolicy` (`field-work.ts:788`, `:990-1000`); the frontend needs this projected into the desk rather than only the action result.
+- Multi-year seedbank history needs a persisted series (currently only the alert's one-season projection exists, `observe-alerts.ts:2501-2520`).
+- Patch intensity needs a per-field or per-zone weed layer in the field observation; `weedStage` and `weedPressure` are field-level today (`pest-plan.ts:1539-1544`).
+- Plant-back needs structured `allowedCrops` / `blockedCrops: { crop, monthsRemaining }` rather than a single elapsed/required day pair (`pest-plan.ts:1452-1489`).
 
 ## Accessibility
 
-- Patch intensity must be pattern + text + value, never colour alone; the legend spells `light / moderate / heavy`.
-- Units everywhere: `$/acre`, `%`, `acres`, `days`, and seedbank as an index with two decimals rather than a bare fraction.
-- The seedbank chart needs a text summary and a table fallback, and must honour reduced motion for line transitions.
-- The ladder is a real table with row and column headers; the plant-back dialog reads as two lists, `Allowed crops` and `Blocked crops`.
-- Keyboard path: field card -> weed drawer -> ladder row -> preview -> confirm, with focus returned to the drawer on cancel.
+- Patch intensity uses hatch pattern + word + tone, so grayscale still separates light, moderate and heavy.
+- Every figure carries its unit: `$18/acre`, `85%`, `30%`, `250 degree-days`, `acres`, `months`.
+- The seedbank chart has a text summary ("seedbank 1.20 now, 1.06 projected next season") and a reduced-motion static variant.
+- The ladder row is a 44 px target; the apply footer keeps its buttons at 44 px; at 360 px the table becomes one card per tool with each column as a labelled line.
+- The plant-back dialog reads as two labelled lists, not colour-coded chips; axe-clean with the drawer open.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student has scouted a field, knows weeds compete with the crop, and has read one harvest grade.
-- **Likely misconception:** one good herbicide solves weeds; the ladder beside the seedbank line shows that the same mode selects for resistance and leaves a multi-year bill.
-- **First success:** scout a patchy field, pick one tool from the ladder and see pressure fall with the resistance and seedbank deltas reported.
-- **Teaching order:** the weed map, the ladder, the resistance panel, the seedbank line, then plant-back when the first rotation decision arrives.
-- **Safe practice:** browsing the ladder and previewing costs nothing; a refused application is specific and leaves the plan intact.
+- **Prerequisites:** the student has scouted a field and knows weeds compete with the crop.
+- **Likely misconception:** one good herbicide solves weeds. The ladder shows efficacy, resistance effect and plant-back on every row, and the seedbank line shows the multi-year bill.
+- **First success:** scout a patchy field, pick one ladder row, and see pressure fall with the seedbank and resistance deltas reported.
+- **Teaching order:** the weed map, the ladder, resistance, the seedbank, then plant-back.
+- **Safe practice:** a refused application changes nothing, and the ladder can be browsed before committing.
 
 ## Usability risks
 
-- **Repeating one mode until it fails** - prevention: the resistance panel warns and the ladder flags the mode history; recovery: cultivation offers a different resistance profile.
-- **Planting behind a carryover herbicide** - prevention: the plant-back dialog runs first with allowed crops and a wait period; recovery: `Choose another crop or wait` keeps the plan.
-- **Judging control by this season only** - prevention: the seedbank line shows deposits and removals; recovery: the multi-year trend explains fewer escapes next year.
-- **Treating the advisory band as a guarantee** - prevention: the band is tagged advisory and never money; recovery: the settled pressure is the only decision input.
+- **Repeating one mode until it fails** - prevention: resistance panel warning plus mode history on each ladder row; recovery: cultivation offers a different resistance profile.
+- **Planting behind a carryover herbicide** - prevention: the plant-back dialog runs before the plan is committed; recovery: "Choose an allowed crop or wait" keeps the plan.
+- **Judging control by this season only** - prevention: the seedbank line separates deposits from removals; recovery: the multi-year trend explains fewer escapes.
+- **Reading the degree-day band as a guarantee** - prevention: the band is tagged advisory; recovery: settled pressure is the decision input.
+- **A tool disabled without a visible reason** - prevention: the row says "Blocked: soybean plant-back 4 months"; recovery: an allowed crop or cultivation is offered in the row.
+- **A missing seedbank read as an empty bank** - prevention: "no seedbank history yet"; recovery: the chart explains the first data point instead of drawing zero.
 
 ## Emotional experience and pacing
 
 - **Before:** annoyance at escapes above the canopy.
-- **During:** strategic thinking - this year's cost against next year's resistance and seedbank.
+- **During:** strategic calculation - this year's spend against next year's resistance and seedbank.
 - **After:** satisfaction when the seedbank falls, or a clear lesson when resistance rises.
-- **Peak and ending:** the first season the seedbank visibly drops is the peak; the plant-back-aware rotation plan is the ending.
+- **Peak and ending:** the first season the seedbank visibly drops is the peak; a plant-back-aware rotation plan is the ending.
 
 ## Juice and feedback moments
 
-- **Tool applied** (level 2): the weed map patches fade and the ledger line posts; reduced motion: static patch change; sound: sprayer or cultivator, opt-in.
-- **Seedbank chart** (level 1): the line updates with deposits and removals labelled; reduced motion: static values; sound: none.
+- **Tool applied** (level 2): the patch tones lighten and the ledger line posts; reduced motion: static patch change; sound: sprayer or cultivator, opt-in.
+- **Seedbank line** (level 1): the projected segment updates with deposits and removals labelled; reduced motion: static values; sound: none.
 - **Resistance rise** (level 1): the panel sentence explains what is reduced; reduced motion: same; sound: none.
-- **Plant-back refusal** (level 1): the dialog lists allowed and blocked crops clearly; reduced motion: same; sound: none.
+- **Plant-back refusal** (level 1): the dialog lists allowed and blocked crops; reduced motion: same; sound: none.
 
 ## Open questions
 
 - Do students plan across three seasons well enough for a seedbank chart to pay off?
-- Is plant-back understood as a future constraint, or only as an error when it fires?
+- Is plant-back understood as a future constraint or only as an error at planting?
 - Which tool should be the tutorial default so the first choice teaches rotation?
 
 ## Acceptance criteria
 
 - [ ] A student can scout waterhemp, pick a tool and understand the cost without JSON.
-- [ ] The ladder shows efficacy (85%), resistance effect and plant-back restriction.
+- [ ] The ladder shows 85% efficacy, resistance effect and plant-back restriction.
 - [ ] Resistance visibly rises with repeated same-mode use and reduces control.
-- [ ] The seedbank trend responds to control choices and is visible as a trend.
-- [ ] Plant-back is refused with a specific, recoverable message before commitment.
-- [ ] Yield loss up to 30% reaches the harvested lot and sale.
-- [ ] The advisory band is never money.
+- [ ] The seedbank trend responds to control choices and is labelled advisory.
+- [ ] Plant-back is refused with a specific, recoverable message listing allowed crops.
+- [ ] Up to 30% yield loss reaches the harvested lot and the sale.
+- [ ] The advisory band is never shown as money.
 - [ ] The AI cockpit explains the tool choice and the resistance bet.
+- [ ] No tool id, mode code or JSON appears on the ladder or receipt.
+- [ ] Acres is bounded and defaults to the field; $/acre, %, months and days carry units.
+- [ ] Review shows cost, resistance delta and plant-back together before Apply; the receipt settles the same lines.
+- [ ] A missing seedbank history reads "no history yet", not zero; a blocked tool names its plant-back reason in text.
+- [ ] At 360 px there is no overflow and axe is clean with the drawer open; a test names the plant-back refusal.
 
 ## Core dependencies (out of scope)
 
 - Weed species charge economics, ladder contents and efficacy values.
-- Seedbank and resistance models, carryover plant-back windows.
+- Seedbank and resistance models, and carryover plant-back windows.
 - Degree-day band (advisory-only today), threshold and settlement wiring.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
-  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: field risk chips, crop-protection drawer, handling profile, planting preview, perennial hub fixes, weed screen, rotation timeline.
-- **Still open** (this report's own Gaps):
-  - The seedbank is the heart of the fantasy but the UI hides its value: the field view deliberately publishes only a stage band and a fixed pressure (`observe-views.ts:2940-2943`), while the engine carries the raw fraction (`agronomy.ts:1453-1454`) and uses it in yield (`agronomy.ts:1032`). - still open
-  - There is no multi-year seedbank trend and no deposits-versus-removals split; the only forward view is a single alert sentence (`observe-alerts.ts:2288-2310`). - still open
-  - The tool ladder is invisible: `weedLadder` rows with cost, labour hours and chemical flag (`field-work.ts:995-1007`) are returned by `scout_field` but the outcome banner renders only a headline and explanation (`outcome-banner.tsx:197-238`), so the player never sees the table. - still open
-  - Resistance is presented as spray-record history (`pest-desk.tsx:859-930`), not as a per-tool property; the ladder rows do not carry a resistance effect and the drawer does not say what a tool would do to resistance. - still open
-  - The resistance meter is driven by distinct mode count, not by the engine's resistance factor (`pests.ts:1230-1290`), so the panel can read `low` while the engine's resistance is limiting control. - still open
-  - Plant-back is a passive chip (`pest-desk.tsx:980-984`) with no allowed/blocked crop list, no wait period, and no gate in the planting wizard; the refusal arrives only when the engine rejects the plant order (`application-constraints.ts:612-616`). - still open
-  - There is no weed map with patch intensity and no legend for light/moderate/heavy; the map is crop-coloured fields only (`farm-board.tsx:153-235`). - still open
-  - No treatment preview: the player cannot see cost x acres, expected pressure drop or the resistance delta before applying (`action-dialog.tsx:120-340` is generic). - still open
-  - The 250 degree-day band is shown only as a generic GDD advisory for whatever record is selected (`pest-desk.tsx:377-394`), not tied to waterhemp or to its growth stage. - still open
-  - No waterhemp-specific suggestion: the only pest suggestion is the generic `Scout the field` from a pest alert (`suggestions.ts:154-174`). - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- Per-zone weed patch data and a multi-year seedbank series.

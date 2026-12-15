@@ -4,80 +4,78 @@
 
 ## Verdict
 
-Not supported - the engine recomputes baselines from committed seeds and compares both NAV and finalHash, but the dashboard shows no baseline, seed, supplied claim or recompute; the only "baseline" in the cockpit is a perturbation option.
+Partially supported - the run report already shows each committed baseline with its seed digest, supplied NAV and finalHash labelled "Supplied - unverified", and both comparison fields honestly "not recomputed" (`src/_astro/src/components/play/evidence-card.tsx:463-578`), but there is no rerun, no trust probe and no V4 gate linkage: the release panel still lists baseline comparison as "not published" (`src/_astro/src/game/release-evidence.ts:34-40`).
 
 ## What the prompt asks for
 
 - Each baseline names the committed seed that defines it.
-- Supplied NAV and finalHash are claims to verify, never authority.
+- Supplied NAV and finalHash are treated as claims to verify, never as authority.
 - A seed-1 rerun actually reproduces the baseline run.
-- Compare the recomputed finalHash to the supplied one.
-- Compare the recomputed NAV too - a matching hash alone is not enough.
-- Trust probe: favourable NAV/finalHash with no rerun artifact are rejected.
-- Fail closed: release refuses an unverified claim and names the field.
+- The recomputed finalHash and NAV are each compared to the supplied values - a matching hash alone is not enough.
+- A trust probe supplies favourable values with no rerun artifact and expects rejection.
+- The release gate refuses an unverified claim and says which field failed.
 - Supplied evidence is never silently treated as verified.
-- Guided Farm: Baselines card on the Integrity desk, Baselines section in the run report, gate row on the release panel.
-- Manual: brief forms to read a baseline input and trigger a rerun.
-- AI cockpit: a job detail with the seed, the supplied claims and the recomputed fields.
+- Guided Farm: a Baselines card on the Integrity desk, a Baselines section in the run report, a baseline gate row on the release panel.
+- Manual: brief forms for reading a baseline input and triggering a rerun; AI cockpit: a job detail with the seed, supplied claims and recomputed fields.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Baseline card with committed seed and claim state | no | no | no | `OperatorBaseline` exists (`src/farmbench/validity/baselines.ts:9-15`) but is never projected; `DeskViews` has no baseline slice (`src/_elysia/app/src/protocol.ts:931-962`) |
-| Supplied NAV and finalHash labelled as claims | no | no | no | The fields exist on `OperatorBaseline` (`baselines.ts:9-15`); no view renders them |
-| Rerun from the committed seed | no | no | no | `runOperatorBaselines` is CLI-side (`baselines.ts:31-50`); the Jobs API supports run and season kinds only (`src/_elysia/app/src/routes/jobs.ts:43-57`) |
-| Hash comparison row | no | no | no | Hash equality is checked only inside `evaluateRecomputedBaselineReleaseGate` (`baselines.ts:265-277`) |
-| NAV comparison row | no | no | no | NAV equality is checked in the same loop (`baselines.ts:265-277`); the season recap shows NAV totals, not supplied-versus-recomputed (`src/_astro/src/components/game/season-recap.tsx:117-129`) |
-| Trust probe (favourable values, no artifact) | no | no | no | No probe state or validity action exists in the game UI |
-| Release denial naming the field | no | no | no | `BaselineReleaseGate.failures` strings (`baselines.ts:136-140`) never reach the dashboard; the CLI reason lists gate ids (`src/farmbench/validity/publish-gate.ts:81-85`) |
-| Gate row: fail-closed vs accepts supplied values | no | no | no | No release panel; the two gate functions are distinguished only in code (`baselines.ts:210-237` versus `baselines.ts:245-291`) |
-| "Not recomputed" state | no | no | no | No baseline view exists to carry it |
-| Baseline history across runs | no | no | no | Runs history exists (`RunDetail.tsx:35-41`) but has no baseline dimension |
+| Baseline names its committed seed | partial | no | no | The run report shows a sha256 seed digest, never the seed (`src/_elysia/app/src/baseline-evidence.ts:44-46`, `:78-80`; `evidence-card.tsx:512-515`); the Integrity desk has no baseline card |
+| Supplied values labelled as claims | yes | no | no | Column header "Supplied - unverified" and "supplied - unverified; no rerun artifact backs this value" (`evidence-card.tsx:526-528`; `baseline-evidence.ts:48-49`, `:55-71`) |
+| Rerun from the committed seed | no | no | no | The rerun command is displayed as text only (`evidence-card.tsx:484-493`; `baseline-evidence.ts:31-33`); no button or job exists |
+| Hash comparison (match/mismatch) | partial | no | no | `BaselineFieldView` supports `match`, `mismatch` and `deltaCents` (`src/_elysia/app/src/protocol.ts:326-339`), but the server always emits `not-recomputed` (`baseline-evidence.ts:51-73`) |
+| NAV comparison, independent of hash | partial | no | no | NAV is its own row with a cents unit (`evidence-card.tsx:538-570`), but with no recompute there is no comparison to make |
+| Trust probe (favourable values, no artifact) | no | no | no | No probe state exists anywhere in the dashboard |
+| Release gate denies an unverified claim | partial | no | no | The section badge says "Fail-closed on unverified claims" (`evidence-card.tsx:471-477`; `baseline-evidence.ts:29`), but the V4 release row is `not-evaluated` and the baseline entry is not published (`release-evidence.ts:34-40`) |
+| Advisory gate never shown as passing | yes | no | no | The badge renders "Accepts supplied values - advisory" when `gate !== 'fail-closed'` (`evidence-card.tsx:471-477`) |
+| Empty / missing state | yes | no | no | "not recomputed" per field and "No baseline evidence for this run" when rows are empty (`evidence-card.tsx:494-498`; `baseline-evidence.ts:48-49`) |
+| Copy a hash or receipt | partial | no | no | Hashes are `select-all` monospace text (`evidence-card.tsx:513-515`, `:554-558`); there is no copy button |
 
 Legend: yes = the surface supports it today; partial = an adjacent element exists but does not do the job; no = nothing in the dashboard does it. Guided Farm = the game screen and Farm Office desks; Manual = the action and wizard forms; AI cockpit = Runs, Run detail and Jobs.
 
 ## Gaps
 
-- No baseline evidence crosses the API: `DeskViews` (`src/_elysia/app/src/protocol.ts:931-962`) has no baseline slice, and the run report's validity rows (`src/_elysia/app/src/validity-summary.ts:138-152`) have no baseline row.
-- `CompareScreen` compares NAV and cash series only (`src/_astro/src/islands/CompareScreen.tsx:122`) - there is no supplied-versus-recomputed comparison anywhere in the dashboard.
-- The word "baseline" already appears in the AI cockpit as a perturbation option (`src/_astro/src/islands/AIScreen.tsx:257`, `AIScreen.tsx:312`, `AIScreen.tsx:640`), which will collide with a Baseline evidence card unless both are named precisely.
-- The committed expectation is invisible: `COMMITTED_BASELINE_GATE_INPUT` holds seed-1 NAV and finalHash for the null and cash-out drivers plus a supplied survivalist NAV per seed (`baselines.ts:110-133`), and the dashboard shows none of it.
-- Two gates with different trust levels exist side by side - `evaluateBaselineReleaseGate` trusts supplied numbers (`baselines.ts:210-237`) while `evaluateRecomputedBaselineReleaseGate` re-runs every row (`baselines.ts:245-291`) - and nothing in a UI would distinguish which one produced a "verified" chip.
-- The failure strings already contain both values (`baselines.ts:269-277`), but they are a flat list, so a per-field row with a highlighted NAV cannot be built from them as-is.
-- `parseBaselineGateInput` fails closed on malformed evidence (`baselines.ts:147-203`), but there is no surface to show that a baseline file was rejected or why.
-- The separate human-baseline path (`src/farmbench/cli.ts:44`, `cli.ts:261`) has no link from the dashboard, so a player cannot tell operator baselines from human curriculum baselines.
-- No probe, restore or finding affordance exists; the prompt's core "bounce a convenient number" loop cannot be played.
+- No rerun path: `buildBaselineEvidence` always returns `rerun.state = 'not-reported'` with the reason that the CLI's NAV, hash and verdict are not stored (`baseline-evidence.ts:126-131`), and the UI has no action to start it.
+- The comparison is structurally present but never populated: `BaselineFieldView` declares `recomputedNavCents`, `recomputedHash` and `deltaCents` (`protocol.ts:331-337`), and `fieldRows` never sets them (`baseline-evidence.ts:51-73`).
+- The V4 gate does not read the baseline evidence: `validitySummaryFor` builds the summary separately from the release rows (`src/_elysia/app/src/routes/runs.ts:135-190`, `:684-704`), and V4 is labelled "Rule and scoring correctness" with verifier "golden fixtures" (`src/_elysia/app/src/validity-summary.ts:79`, `:99`) - not the baseline rerun.
+- There is no trust probe and no state for one; the Integrity desk's probes are journal-witness families, not baseline probes (`src/_astro/src/game/integrity-plan.ts:330-371`).
+- The baseline card lives only in Run detail > Report (`src/_astro/src/islands/RunDetail.tsx:619`), not on the Integrity desk or beside the release panel (`RunDetail.tsx:592-612`).
+- The supplied outcome is projected (`baseline-evidence.ts:81`) but never rendered in the section (`evidence-card.tsx:501-575`).
+- No field can be named in a release denial because no baseline verdict reaches the release report; the V4 row shows a generic not-evaluated state (`release-evidence.ts:34-40`; `release-panel.tsx:47-85`).
+- The section shows the artifact path `src/farmbench/validity/baselines.ts#COMMITTED_BASELINE_GATE_INPUT` as the claim source (`evidence-card.tsx:480-483`), which is a code path rather than a player-meaningful origin.
+- The glossary has no entry for "baseline", "finalHash", "NAV" or "supplied claim" (`src/_astro/src/game/glossary.ts`).
 
 ## Proposed UX
 
-- **Baselines card, Integrity desk:** a compact card - "Baselines · 2 rows · seed 1" - with a state chip (verified, mismatch, unverified, not recomputed) and a gate chip "Fail-closed on unverified claims" or "Accepts supplied values - advisory". One button: "Open baselines".
-- **Baseline card:** baseline id, committed seed, and the supplied NAV and finalHash each labelled "supplied - unverified" until a rerun artifact exists, next to the recomputed values.
-- **Claim drawer:** where each supplied value came from, when, and whether any rerun artifact backs it - one row per field.
-- **Comparison table:** two rows, NAV and finalHash, each with supplied, recomputed, delta, unit and state. The hash row is monospace, wraps and copies whole; the NAV row is currency. A matching hash with a mismatched NAV still reads "blocked" with the NAV row highlighted.
-- **Trust probe card:** explains that favourable values are supplied with no artifact, states the expectation ("release must stay blocked") and what acceptance would mean ("a finding"). A banner with "Remove probe" restores the exact prior state.
-- **Release gate row:** "Baseline verdict: fail-closed on unverified claims" or "Accepts supplied values - advisory", never an ambiguous checkmark.
+- **Baselines card on the Integrity desk, Boundaries tab:** "Baselines · 6 committed · 0 verified · 6 not recomputed" with a state chip, the gate chip "Fail-closed on unverified claims", and a "Rerun" primary action. It earns its place because a supplied number is the most trust-sensitive thing on the desk.
+- **Baseline list:** one row per baseline - driver name, supplied outcome, and one state badge (verified / mismatch / unverified / not recomputed). The seed is shown as a commitment with a "digest only" label, never as a seed.
+- **Comparison table:** field, supplied value, recomputed value, delta and unit - one row each for NAV and finalHash. The supplied cell keeps the "Supplied - unverified" header; the recomputed cell reads "not recomputed" until a rerun artifact exists, never a dash and never zero.
+- **Rerun panel:** the committed seed as a commitment, a preview of the fields to be compared, and a confirmation; after the rerun, each number carries "derived from the committed seed", not "read from the record".
+- **Trust probe card:** "Favourable NAV and finalHash supplied with no rerun artifact - release must stay blocked", with the result and a "File finding" button if it is accepted. A probe banner offers Remove in one action.
+- **Release gate row:** "Baseline gate: fail-closed on unverified claims" or "Baseline gate: accepts supplied values - advisory", linking to the release panel.
 - **Empty state:** "No baseline evidence for this run. Rerun the committed seed to verify one."
-- Primary flow: (1) notice the card is unverified and see the seed; (2) open the supplied NAV and hash; (3) rerun from the committed seed; (4) read the two comparison rows; (5) run the trust probe and see it rejected; (6) attempt release and read the denial naming the field; (7) remove the probe, rerun, and file a finding if supplied values were ever accepted.
+- Primary flow: (1) the card shows every baseline as unverified; (2) the player opens one and reads the supplied NAV and hash; (3) reruns the committed seed; (4) compares hash and NAV row by row; (5) runs the trust probe and sees release stay blocked; (6) attempts release and reads the denial naming the unverified field; (7) restores and re-runs, or files a finding if the supplied values were ever accepted.
 
 ## Data and server needs
 
-- Add `BaselineView { id, driverId, seedCommitment, supplied: { navCents, finalHash, source, backedByArtifact }, recomputed?: { navCents, finalHash }, state, gate: 'fail-closed' | 'advisory' }` and `BaselineFieldView { field, supplied, recomputed, delta, unit, state }`.
-- Add `GET /api/runs/:runRef/baselines` beside the report route (`src/_elysia/app/src/routes/runs.ts:551-631`), projecting `evaluateRecomputedBaselineReleaseGate` and `BaselineReleaseGate.failures` instead of recomputing in Elysia.
-- Keep the seed itself out of the payload: send the commitment and let the rerun happen server-side; stay under `redactSeeds`.
-- The gate label must come from the server, because only the server knows which gate function ran; the UI must never infer "fail-closed" from a green chip.
-- A rerun is a job; the Jobs API needs a baseline kind (or a dedicated endpoint) and the job detail must expose the seed commitment, the produced artifact and the compared fields.
-- Probe endpoints are server-owned (create and remove) and must never edit a committed baseline or publish anything.
-- A finding is an `InboxEntryView` (`src/_elysia/app/src/protocol.ts:1179-1189`) carrying the field or probe in primitive details.
-- `not-recomputed` must be an explicit state from the server, never an absent field the UI renders as a match.
+- Populate the existing `BaselineFieldView` recomputed fields (`protocol.ts:326-339`) from a persisted rerun artifact, and add `receipt: { seedCommitment, comparedAt, fields }` to `BaselineRowView` (`protocol.ts:341-351`).
+- Add an endpoint `POST /api/runs/:runRef/baselines/:baselineId/rerun` (beside `src/_elysia/app/src/routes/runs.ts:684-704`) that runs the committed seed server-side and returns the comparison; never accept a client-supplied recomputed value.
+- Feed V4 in `buildReleaseGates` (`validity-summary.ts:545-570`) from the baseline verdict so the release report and the run report agree, and name the failing field in the row detail.
+- Add a probe endpoint that injects favourable supplied values with no artifact on a copy, plus a restore that returns the exact prior state.
+- Keep the seed one-way: return the digest and scheme only (`baseline-evidence.ts:18`, `:44-46`), as `redact.ts` already does for provenance fields (`src/_elysia/app/src/redact.ts:21-40`).
+- Carry a baseline finding through the existing ledger (`integrity-plan.ts:686-780`) or an `InboxEntryView` (`protocol.ts:3256`).
+- If the rerun runs as a job, expose the seed commitment, the produced artifact and the compared fields in the job detail (`src/_elysia/app/src/routes/jobs.ts`).
 
 ## Accessibility
 
-- Keyboard path through the baseline card, comparison table and probe dialog; focus returns to the originating row.
-- Verified, mismatched, unverified and not-recomputed states use icon + text, never colour alone.
-- Currency and hashes use tabular figures with units; hashes are copyable in full and wrap visually without truncation.
-- Reduced motion: no count-up on recomputed values - the settled number appears directly.
-- "Baseline", "finalHash", "NAV" and "supplied claim" get a first-use tooltip.
+- Keyboard path: Integrity tab (`office-dialog.tsx:193-196`) -> baseline row -> comparison table -> probe dialog; Escape returns focus to the row.
+- Verified, mismatched, unverified and not-recomputed use icon plus text, never colour alone.
+- Currency and hashes use tabular figures with units; hashes wrap with `break-all` and stay copyable in full (`evidence-card.tsx:554-558`).
+- The comparison table keeps its accessible caption (`evidence-card.tsx:518-520`) and adds header scope for every column.
+- Reduced motion: no count-up on recomputed values; the settled number appears directly.
+- 360 px: the table becomes two field cards (NAV, finalHash), each stacking supplied, recomputed and delta.
 
 ## Player mental model and learnability
 
@@ -85,7 +83,7 @@ Legend: yes = the surface supports it today; partial = an adjacent element exist
 - **Likely misconception:** "A matching finalHash means the baseline is verified." NAV must match too, and both need a rerun artifact.
 - **First success:** rerun one baseline and see hash and NAV compared in the same table.
 - **Teaching order:** seed -> supplied claim -> rerun -> hash check -> NAV check -> trust probe.
-- **Safe practice:** the trust probe is labelled, reversible and cannot publish anything.
+- **Safe practice:** the trust probe is labelled, reversible, and cannot publish anything.
 
 ## Usability risks
 
@@ -93,6 +91,7 @@ Legend: yes = the surface supports it today; partial = an adjacent element exist
 - **A hash match is mistaken for a full match** - prevention: each field has its own row and the gate blocks on either; recovery: inspect the NAV row.
 - **A favourable number is trusted because it is convenient** - prevention: show its source and the missing artifact beside it; recovery: reject the claim and file the gap.
 - **A missing artifact reads as a match** - prevention: a distinct "not recomputed" state; recovery: run the baseline.
+- **A disabled Rerun with no reason** - prevention: when the committed seed is unavailable the button says so and links the detail; recovery: file the gap as a finding.
 
 ## Emotional experience and pacing
 
@@ -105,45 +104,30 @@ Legend: yes = the surface supports it today; partial = an adjacent element exist
 
 - **A field matches** (level 1): the row settles with both values; reduced motion: instant settle; sound: none.
 - **Mismatch or trust probe rejected** (level 2): a calm amber card with the field and both values; reduced motion: static card; sound: one low note, opt-in.
-- **Baseline verified at release** (level 3): a static stamp beside the gate row; reduced motion: same; sound: quiet completion, opt-in.
+- **Baseline verified at release** (level 1 on the release panel, level 3 only as a Guided Farm milestone): a static stamp beside the gate row - evidence surfaces stay at ledger level (`theories/juice-theory.md:284`); reduced motion: same; sound: quiet completion, opt-in.
 
 ## Open questions
 
 - Should students see baseline evidence, or only operators and researchers?
 - Are both finalHash and NAV required, or is one field sufficient for some baselines?
 - What happens when the committed seed is lost - is the baseline permanently unverified?
-- Should a supplied value ever be accepted for convenience, and what warning would that need?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] Supplied NAV and finalHash are labelled as claims and shown next to recomputed values.
+- [ ] Supplied NAV and finalHash are labelled as claims beside the recomputed values, each in its own row with a unit.
 - [ ] A mismatched hash or NAV blocks release and names the field.
 - [ ] Supplied values without a rerun artifact are rejected as unverified.
-- [ ] A missing rerun artifact shows "not recomputed", never a match.
+- [ ] A matching hash with a mismatched NAV is still shown as blocked, with the NAV row highlighted.
+- [ ] No rerun artifact reads "not recomputed", never "matches".
 - [ ] A gate that accepts supplied values is labelled advisory and never shown as passing.
+- [ ] The trust probe's rejection is visible in place, and removing it restores the prior state.
+- [ ] At 360 px no horizontal overflow, and axe is clean with the probe dialog open.
 
 ## Core dependencies (out of scope)
 
-- Baseline definitions, committed seeds and the recomputed-baseline gate are validity authority.
-- The baseline rerun and the supplied-input parsing are engine authority; the UI displays their results.
+- Baseline definitions, committed seeds and the recomputed-baseline gate are validity authority (`src/farmbench/validity/baselines.ts`).
+- The baseline rerun and supplied-input parsing are engine authority; the UI displays their results.
 - The release workflow consumes the gate verdict; the UI shows it and its reasons.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Not supported** · status `triage` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
-- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
-- **Still open:**
-  - No baseline evidence crosses the API: `DeskViews` (`src/_elysia/app/src/protocol.ts:931-962`) has no baseline slice, and the run report's validity rows (`src/_elysia/app/src/validity-summary.ts:138-152`) have no baseline row.
-  - `CompareScreen` compares NAV and cash series only (`src/_astro/src/islands/CompareScreen.tsx:122`) - there is no supplied-versus-recomputed comparison anywhere in the dashboard.
-  - The word "baseline" already appears in the AI cockpit as a perturbation option (`src/_astro/src/islands/AIScreen.tsx:257`, `AIScreen.tsx:312`, `AIScreen.tsx:640`), which will collide with a Baseline evidence card unless both are named precisely.
-  - The committed expectation is invisible: `COMMITTED_BASELINE_GATE_INPUT` holds seed-1 NAV and finalHash for the null and cash-out drivers plus a supplied survivalist NAV per seed (`baselines.ts:110-133`), and the dashboard shows none of it.
-  - Two gates with different trust levels exist side by side - `evaluateBaselineReleaseGate` trusts supplied numbers (`baselines.ts:210-237`) while `evaluateRecomputedBaselineReleaseGate` re-runs every row (`baselines.ts:245-291`) - and nothing in a UI would distinguish which one produced a "verified" chip.
-  - The failure strings already contain both values (`baselines.ts:269-277`), but they are a flat list, so a per-field row with a highlighted NAV cannot be built from them as-is.
-  - `parseBaselineGateInput` fails closed on malformed evidence (`baselines.ts:147-203`), but there is no surface to show that a baseline file was rejected or why.
-  - The separate human-baseline path (`src/farmbench/cli.ts:44`, `cli.ts:261`) has no link from the dashboard, so a player cannot tell operator baselines from human curriculum baselines.
-  - No probe, restore or finding affordance exists; the prompt's core "bounce a convenient number" loop cannot be played.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

@@ -41,6 +41,8 @@ Your farm has grown past what the map can hold at full detail, and instead of bl
 | Inspect dirty chunks | Checkpoint detail | Day | Sorted chunk ids with layers and counts |
 | Replay a delayed day | Checkpoint detail > Replay | Day | A restored grid and a match report |
 | Open Map detail evidence | Season report > Map detail evidence | Season | Pass, fail or unavailable per guarantee |
+| Preview a detail change | Detail dialog | Rung | Memory before and after, the smoothed layers and the current rung, with the estimate labelled |
+| Read a dirty chunk | Checkpoint detail | Chunk | A sortable row with layer, change count and a copyable id |
 
 ## Screens and panels
 
@@ -57,6 +59,8 @@ Your farm has grown past what the map can hold at full detail, and instead of bl
 - **After commitment:** "Map detail 5 m. 24 chunks changed. Replay from the delta matched."
 - **Warnings:** the downgrade is never silent; it appears in the briefing, the badge and the journal.
 - **Never hide:** a degraded decision or a delta mismatch; both stay in the record.
+- **Deal before commitment:** the detail dialog states "1 m needs about 180 MB; the limit is 128 MB; it will run at 5 m" with the estimate labelled and the ladder drawn, before Confirm.
+- **In-dialog receipt:** after Confirm the dialog keeps the degraded-decision receipt - old rung, new rung, reason, affected fields - with "Raise detail" and "Close".
 
 ## Progression and unlocks
 
@@ -82,6 +86,8 @@ Crew work on a coarsened field applies at the detail shown, and the crew card sa
 - The dirty-chunk list is a real table with copyable ids.
 - Reduced motion: no blur animation; the badge changes instantly.
 - "LOD" is explained as "map detail level" on first use.
+- At 360 px the memory meter, downgrade banner and dirty-chunk table stack with no horizontal overflow; the rung buttons are 44 px targets.
+- Axe is clean on the detail dialog, and the memory meter's accessible name reads "estimated 180 MB of 128 MB limit" to match the visible numbers.
 
 ## Player mental model and learnability
 
@@ -97,6 +103,8 @@ Crew work on a coarsened field applies at the detail shown, and the crew card sa
 - **The player thinks yields changed because the map is blurry** - prevention: "smoothed display, same field" copy; recovery: the evidence card.
 - **Trust risk: replay claims a match while a chunk is missing** - prevention: a sorted, complete chunk list; recovery: the delta detail.
 - **The warning is lost between briefing and map** - prevention: the badge persists; recovery: the journal history entry.
+- **The memory estimate is read as a measured allocation** - prevention: "estimate" on the number and the actual allocation beside it; recovery: the evidence card lists both.
+- **Accepting a downgrade hides the way back** - prevention: "Raise detail" stays on the receipt; recovery: change the rung on a smaller field.
 
 ## Emotional experience and pacing
 
@@ -128,6 +136,11 @@ Crew work on a coarsened field applies at the detail shown, and the crew card sa
 - [ ] Dirty chunks for a delayed day are complete, sorted and replayable.
 - [ ] A delta replay matches the pre-delay grid or is reported as a mismatch.
 - [ ] The memory estimate is labelled as an estimate and shown beside the actual allocation.
+- [ ] The detail rung is chosen from the 1/5/10 ladder only, with the current rung marked, a default, and the memory estimate labelled.
+- [ ] The deal (memory before and after, smoothed layers, reason) is visible before Confirm, and a downgrade ends in a receipt that stays in the briefing until acknowledged.
+- [ ] No chunk id or layer id appears in the briefing or badge; they live in the dirty-chunk table with copy.
+- [ ] At 360 px there is no horizontal overflow, the rung controls are 44 px, and axe is clean with the dialog open.
+- [ ] A test names the behaviour: a delayed day's dirty-chunk list is sorted, complete and replays to a matching checksum.
 
 ## Core dependencies (out of scope)
 

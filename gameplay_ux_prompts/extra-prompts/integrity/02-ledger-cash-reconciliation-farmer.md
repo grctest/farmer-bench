@@ -41,6 +41,8 @@ You are the operator with one hand on the cash box and one on the ledger. Every 
 | Advance to Night | Day card > Advance | - | Batched settlement; the strip re-checks at day close |
 | Probe an unbalanced entry | Reconciliation > Probe (labelled test) | Amount | Refused with the account pair and the difference |
 | Export cash evidence | Integrity desk > Cash evidence | Season | Posting-by-posting table of cash and ledger |
+| Choose a posting | Reconciliation strip | Posting | Picker of recent postings by plain description and day, never a raw posting id |
+| Set a sale price | Market > Sell | Lot, price | Bounded whole-cent amount with a currency unit; the ticket previews both deltas before commit |
 
 ## Screens and panels
 
@@ -57,6 +59,8 @@ You are the operator with one hand on the cash box and one on the ledger. Every 
 - **After commitment:** the ticket stamps "reconciled" or "difference $X" with the posting id; the journal line is plain language.
 - **Warnings:** a receivable is marked "cash unchanged until Night", never "paid".
 - **Never hide:** a difference, a posting checked only at Night, or a fee that moved cash but not the ledger.
+- **Deal visible before commitment:** the ticket shows cash before → after, ledger before → after, the difference and "checked at: posting or Night" before the player confirms; estimated amounts are labelled.
+- **In-dialog receipt:** after posting, the ticket keeps a receipt with the posting in words, both deltas, the difference, the posting id and the day; it stays until dismissed and links the difference drawer.
 
 ## Progression and unlocks
 
@@ -82,6 +86,8 @@ None directly. The Night settlement is the only automated actor; its batch card 
 - The posting table is keyboard navigable; Enter opens the ticket and Escape returns to the row.
 - Reduced motion: the lock settles instantly; sound is opt-in and never the only channel.
 - Plain words first - "cash on hand", "ledger cash" - with the field name one layer down.
+- Keyboard path: the strip and posting table share one Tab order, Enter opens a ticket, Escape returns focus to its row.
+- 360 px: the three numbers stack as labelled lines with the difference kept beside them and no horizontal overflow; Advance and Probe are 44 px targets, axe reports no serious/critical violations, and the lock's accessible name is "cash equals ledger", matching the visible word.
 
 ## Player mental model and learnability
 
@@ -97,6 +103,10 @@ None directly. The Night settlement is the only automated actor; its batch card 
 - **A rounding difference is dismissed** - prevention: cents always shown and the difference pinned until zero or explained; recovery: the difference drawer.
 - **A Night-only check is read as reconciled all day** - prevention: the strip states when it last checked; recovery: advance to Night.
 - **Trust risk:** a green strip that only checks at Night - prevention: the "checked at" label and an amber state between checks; recovery: inspect the Night batch.
+- **A missing ledger balance read as zero** - prevention: the row says "unavailable - not zero"; recovery: open the account.
+- **A disabled Settle with an invisible reason** - prevention: a receivable's Settle stays visible with "settles at Night" on its face; recovery: advance to Night.
+- **Dialog trap in the posting ticket** - prevention: Escape closes it and focus returns to the posting row, plus a visible close button.
+- **Mobile overflow in the posting table** - prevention: the table stacks to labelled rows at 360 px.
 
 ## Emotional experience and pacing
 
@@ -127,6 +137,11 @@ None directly. The Night settlement is the only automated actor; its batch card 
 - [ ] A difference names its posting and both values and cannot be rounded away.
 - [ ] A posting checked only at Night is labelled as such.
 - [ ] An unpublished ledger balance shows "unavailable", never zero.
+- [ ] No raw posting id, account code, tool name or JSON appears on the strip or ticket; ids live only in the drawer and hover titles.
+- [ ] Cash, ledger and the difference always share a row (or a stacked labelled group at 360 px), with cents shown.
+- [ ] The ticket shows both deltas and the check timing before commitment, and a receipt with both deltas after.
+- [ ] A receivable's cash row is explicitly unchanged until Night, and its Settle control says why it is disabled.
+- [ ] A test names the reconciliation rule: one balanced posting leaves the difference at zero, and a receivable changes cash only at night close.
 
 ## Core dependencies (out of scope)
 

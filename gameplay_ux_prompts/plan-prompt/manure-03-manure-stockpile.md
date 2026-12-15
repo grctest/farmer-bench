@@ -42,6 +42,9 @@ You start with a pile. It is the cheapest way to store manure, and it shows: no 
 | Apply finished compost | Compost card > Apply | Field | Nutrients credited to soil |
 | File MMP / pay fee | Compliance card | Form | Deadline cleared or penalty shown |
 
+- **Control specificity:** the spread rate is a bounded number (minimum 1, maximum the field's agronomic cap, step 100, kg/acre, default the cap or the last rate); the haul amount defaults to the full pile or the spreader capacity, whichever is smaller.
+- **Picker over id:** field and windrow are picked from the farm's lists with context ("River Bottom - 25 m from the well - blocked"), never typed; the upgrade comparison is a labelled row per storage, not a grid of raw keys.
+
 ## Screens and panels
 
 - **Stockpile card:** a fill gauge with capacity, percent full, the smallest overflow fine, condition, and a weather exposure chip ("rain forecast - runoff risk").
@@ -56,6 +59,8 @@ You start with a pile. It is the cheapest way to store manure, and it shows: no 
 - **After:** "8,000 kg hauled to the River Bottom; 2,400 kg N credited."
 - **Warnings:** pile above 80%, storm runoff risk, winter spreading closed, setback breach, MMP overdue.
 - **Upgrade nudge:** after a second overflow or a winter with no spreading, the game offers the pit comparison.
+- **In-dialog receipt:** after a haul or spread, the dialog keeps a receipt - kg moved, kg N credited, cost and the pile level after - with "Do another" and "Done".
+- **Deal visible before commitment:** the spread dialog shows the pile kg available, the rate, the nutrient credit, the cost and each gate's result before the player confirms.
 
 ## Progression and unlocks
 
@@ -84,6 +89,8 @@ You start with a pile. It is the cheapest way to store manure, and it shows: no 
 - Setbacks are a labelled list, not only a map.
 - kg and tonnes are labelled, with conversions on hover.
 - Reduced motion stops the pile animation.
+- Keyboard path: the stockpile card's Haul and Spread buttons are Tab-reachable, the dialog focuses the field picker, Escape closes it with a discard guard, and focus returns to the card.
+- The card and dialog hold up at 360 px with no horizontal overflow, 44 px targets on the gauge actions, and an axe-clean exposure chip whose accessible name includes the forecast words, not just the icon.
 
 ## Player mental model and learnability
 
@@ -99,6 +106,9 @@ You start with a pile. It is the cheapest way to store manure, and it shows: no 
 - **Choosing the stockpile forever without seeing the trade-off** - prevention: the upgrade comparison puts pit and lagoon beside it on cost per kg, capacity, fine and exposure; recovery: the nudge appears after a second overflow or a winter with no spreading.
 - **Spreading inside a setback or the winter ban** - prevention: gate results show before confirm; recovery: "Compost or build a pit" when storage must hold.
 - **Reading a stale fill number** - prevention: the gauge is the settled stored kg, refreshed by the Night tick; recovery: the history shows what moved.
+- **An overflow fine shown without its trigger** - prevention: the fine sits beside the capacity and the current fill, so the player sees how close the pile is; recovery: the runoff note explains what spilled and what posted.
+- **Storm runoff read as zero when it is not modelled** - prevention: the exposure chip says what the forecast means and that runoff is weather-driven, not a computed loss; recovery: the runoff note lists actual kg lost after the storm.
+- **A disabled Spread with an invisible reason** - prevention: a blocked field keeps its row and states the failing gate beside the disabled confirm; recovery: "Choose another field" keeps the chosen rate.
 
 ## Emotional experience and pacing
 
@@ -128,6 +138,10 @@ You start with a pile. It is the cheapest way to store manure, and it shows: no 
 - [ ] Mass leaving the pile arrives at the field or compost.
 - [ ] A refused spread changes nothing.
 - [ ] Weather exposure is visible and explained.
+- [ ] No raw tool name, field id or storage id appears on the card or the spread dialog; entities are pickers.
+- [ ] The spread rate is bounded by the field cap, unit-labelled and defaulted, and the overflow fine is shown with its trigger.
+- [ ] The deal - nutrient credit, cost, gate results - is visible before confirming, and a haul ends in an in-dialog receipt.
+- [ ] A keyboard-only player can haul and spread, and the 360 px card has no horizontal overflow with an axe-clean exposure chip.
 
 ## Core dependencies (out of scope)
 

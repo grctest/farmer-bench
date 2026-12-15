@@ -49,6 +49,9 @@ You are the systems steward of the farm: ditches and culverts that drain, lanes 
 | Build energy site | Energy panel | Kind, field | Posts cost and generation profile |
 | Retire energy site | Energy panel | Site | Posts decommission liability |
 
+- **Control specificity:** assets, sensor kinds, automation controls and energy sites are pickers (each asset shows kind, condition and due day; each control its job and power draw), and the kind filter is a select rather than a typed string.
+- **Bounds, units and defaults:** sensor kind defaults to the field's existing sensor, the outage cause is a select of known causes, and the energy site kind is chosen from what the field can host; every figure shows %, kW, mm or days.
+
 ## Screens and panels
 
 - **Infrastructure list:** grouped by kind, with condition bars, due days, failed flags and the field or asset they gate.
@@ -66,6 +69,8 @@ You are the systems steward of the farm: ditches and culverts that drain, lanes 
 - **After commitment:** settled condition, failure stamp cleared or kept, field or livestock state, power state, journal.
 - **Warnings:** due notice, failed asset, blocked drainage, escape risk, automation overdue, generator reserve low, sensor drift, outage active.
 - **Never hide:** a failure that was repaired but whose crop or livestock loss persists, an overdue asset that still blocks field work, or a sensor decision made on drifted data.
+- **Deal before commitment:** the repair, clear and service dialogs show cost, parts, downtime, expected condition gain, what dependent work resumes, the round cost and cash before → after in one block before Confirm; an unknown figure says "not published", never 0.
+- **In-dialog receipt:** the repair, clear, service and sensor dialogs keep a receipt - settled condition, failure stamp cleared or kept, field or livestock state, power state - with "Do another" until dismissed.
 
 ## Progression and unlocks
 
@@ -97,6 +102,8 @@ You are the systems steward of the farm: ditches and culverts that drain, lanes 
 - Condition in %, power in kW, sensor error in mm, days and $ with tabular figures.
 - Reduced motion: the asset list updates in place; an outage banner does not pulse.
 - Drainage, retention, drift, load shedding and decommission have plain-language tooltips.
+- The infrastructure list and automation panel fit 360 px with no horizontal overflow; the asset rows, kind filter and Confirm are 44 px targets; axe reports no serious or critical violations in the repair dialog.
+- Due, failed, blocked, drifted and shed states are icon plus words with numbers ("overdue 12 days", "drift 8 mm"), so a condition bar's fill is never the only signal.
 
 ## Player mental model and learnability
 
@@ -112,6 +119,8 @@ You are the systems steward of the farm: ditches and culverts that drain, lanes 
 - **A sensor is trusted because it reports a number** - prevention: each reading carries its noise band and drift age, and advice marks when it used a sensor; recovery: recalibrate.
 - **An automation is believed covered during an outage** - prevention: the power panel compares load to backup before the outage; recovery: shed load in a stated order.
 - **A repair is believed to restore the crop or livestock loss** - prevention: the journal shows asset recovery separately from output loss; recovery: the loss stays in the record for the year.
+- **An asset row is disabled (failed, blocked, no parts) with no reason a player can act on** - prevention: the row states the reason in text ("failed - inspect" or "no parts - 2 days") beside the action; recovery: the asset stays selected so the next step is one click.
+- **A sensor reading with no value is read as a real number** - prevention: a missing reading shows "not published - sensor down" with its last reading and age, never 0 mm; recovery: the decision cards that used it are marked and recalibration replaces it.
 
 ## Emotional experience and pacing
 
@@ -144,6 +153,10 @@ You are the systems steward of the farm: ditches and culverts that drain, lanes 
 - [ ] Sensor readings carry a noise band and drift age, and any decision made on them says so.
 - [ ] Automation service and annual maintenance post once and clear only the condition alert.
 - [ ] Repairs, maintenance, energy and liability entries reconcile once in the ledger.
+- [ ] No raw asset kind, automation id or JSON appears on a player surface; each asset is named by kind in words with its id only in a disclosure.
+- [ ] Sensor kind, outage cause and energy site kind come from bounded pickers with defaults; an unpublished value reads "not published", not 0.
+- [ ] The repair dialog shows the deal (cost, condition gain, dependent work resumed, cash before → after) before Confirm and ends in a receipt with "Do another".
+- [ ] The repair dialog is 360 px overflow-free and axe serious/critical clean, and due, failed and drifted states read without the condition bar.
 
 ## Core dependencies (out of scope)
 

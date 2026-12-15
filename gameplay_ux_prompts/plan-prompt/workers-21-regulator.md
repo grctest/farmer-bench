@@ -38,6 +38,7 @@ You run a farm the inspector is happy to visit. You keep your filings straight, 
 | Respond to a violation | Violation card → Respond | evidence or payment | Violation marked resolved or disputed |
 | Review insurance rider | Regulator card → Liability | none | Pollution rider premium and its basis |
 | Check deadlines | Compliance calendar | none | Upcoming filings and inspections |
+| Choose a filing period | Compliance center → Filings | period from the allowed list | Due date, cost and late penalty previewed |
 
 ## Screens and panels
 
@@ -54,6 +55,8 @@ You run a farm the inspector is happy to visit. You keep your filings straight, 
 - **Warnings:** "Filing is late; a penalty will apply." "A severe violation hits standing harder."
 - **After commitment:** standing moves with a signed delta and a reason, the calendar clears, and the rider premium updates.
 - A violation is never just a toast; it stays on the card until resolved.
+- **The deal, visible before commitment:** the filing and violation dialogs restate cost, standing delta, fine avoided or paid, and due date above the action.
+- **In-dialog receipt:** a filed report or resolved violation stays on screen with the posted delta and "File another" / "Done", and the card updates in place.
 
 ## Progression and unlocks
 
@@ -84,6 +87,8 @@ You run a farm the inspector is happy to visit. You keep your filings straight, 
 - Money formatting is consistent.
 - Reduced motion disables the progress-ring animation.
 - Long regulator text is summarized first, with the full text expandable.
+- The compliance tabs, checklist and violation card are keyboard-complete, the center stacks at 360 px with no horizontal overflow, and File, Prepare and Respond keep 44 px targets.
+- Axe is clean of serious/critical violations in the violation card, and severity's accessible name is the word ("severe"), paired with the fine and the fix.
 
 ## Player mental model and learnability
 
@@ -98,6 +103,8 @@ You run a farm the inspector is happy to visit. You keep your filings straight, 
 - **Missing a deadline in a busy season** - prevention: the Deadline tab carries filings and inspections with countdowns; recovery: File now accepts a late filing and shows the penalty that was posted.
 - **Not connecting standing to money** - prevention: the standing panel shows the price and rider effect beside the band; recovery: the history lists what a recovery would restore.
 - **Responding to a violation without the facts** - prevention: the violation card names cause, severity, fine and fix before the response; recovery: Dispute keeps the item open and never double-counts it.
+- **A late-filing penalty applied invisibly** - prevention: the filing preview shows the late penalty before confirm and the calendar row keeps its overdue state; recovery: the posted penalty appears on the standing panel with its cause.
+- **A fine read as optional because the fix is not named** - prevention: the violation card pairs the fine with the exact fix and its cost; recovery: `Fix` lists what it will do before it charges.
 
 ## Emotional experience and pacing
 
@@ -126,6 +133,11 @@ You run a farm the inspector is happy to visit. You keep your filings straight, 
 - [ ] Late filings and inspections have visible consequences and recovery actions.
 - [ ] A resolved violation is not double-counted.
 - [ ] The regulator is presented as a working counterparty with no persona.
+- [ ] No raw tool name, JSON or filing id appears on the compliance center; filings are named by kind and period.
+- [ ] Filing cost, standing delta, penalty and due date are previewed before filing, and every penalty posted is traceable to a cause on the standing panel.
+- [ ] A filed report or resolved violation ends in an in-dialog receipt and the card updates in place, with no double-counting.
+- [ ] Missing data (no rider quote yet) reads "not published", never a zero premium.
+- [ ] At 360 px the center stacks without horizontal overflow, axe is clean of serious/critical violations, and a test names the late-filing penalty.
 
 ## Core dependencies (out of scope)
 

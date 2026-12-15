@@ -42,6 +42,9 @@ You come back from harvest to a bin that is running warm and a probe that says t
 | Transfer grain | Bin card > Transfer | Source bin, destination bin, bu | Co-storage risk stamps clear on both bins; the wet-holding clock continues |
 | Sell or grade a lot | Bin card > Sell | Lot, buyer | Grade including smoke_damaged, dockage, price and cash |
 | Review entry history | Bin safety panel > History | - | The last 40 entry records, with an "older records trimmed" notice beyond that |
+| Confirm an entry | Enter dialog > Review | Gate list, PPE, observer, acknowledgement | Previews the worst case; Confirm stays disabled until every fail is cleared or explicitly acknowledged |
+
+- Enter dialog controls: the bin and lot are pickers (name, crop, bushels), the observer is a worker picker grouped free/busy, PPE is a multi-select from stock, and "why" is a short labelled choice (inspection, sampling, cleaning) - no free-text id anywhere.
 
 ## Screens and panels
 
@@ -59,6 +62,8 @@ You come back from harvest to a bin that is running warm and a probe that says t
 - **After commitment:** a ticket for the entry or a Night line for the loss, with bushels, grade and value itemised; the journal links back to the bin.
 - **Warnings:** the index approaching 60; ambient RH above 70% (the index climbs faster there) or below 40% (it climbs more slowly); wet-holding hours piling up; a lot whose probe has gone stale.
 - **Never hide:** that a player-typed "oxygen is fine" or "not crusted" claim is ignored - the game trusts recorded checks and the bin's own state - and that spoilage before the Night post is an estimate, not a settlement.
+- **In-dialog receipt:** an allowed entry ends on a ticket stage inside the dialog - seal, bin, who entered, gate results, settled index, bushels/grade/value deltas - with "Enter another bin" and "Done"; a refusal stays as a stage listing the failed gate and its enabling action.
+- **Deal visible before commitment:** Review shows the index against the 60 line, every gate row, and the worst-case loss (bushels, value, regrade) in one block before Confirm.
 
 ## Progression and unlocks
 
@@ -88,6 +93,8 @@ You come back from harvest to a bin that is running warm and a probe that says t
 - All quantities carry units and tabular figures; the index, moisture and bushels are readable at a glance and copied as text without formatting.
 - Reduced motion: the index gauge snaps to its value and the card's amber pulse becomes a static border.
 - Plain 8th-grade copy; "mycotoxin", "dust-fire index" and "wet-holding hours" get a one-time tooltip in the player's own words.
+- At 360 px the enter dialog's two-column gate/worst-case preview stacks to one column with no horizontal overflow; Confirm and Cancel are at least 44 px.
+- Axe reports no serious or critical violations with the entry dialog open; each gate row's accessible name includes its state and reason, and the assumed-oxygen row is distinguishable without colour.
 
 ## Player mental model and learnability
 
@@ -103,6 +110,8 @@ You come back from harvest to a bin that is running warm and a probe that says t
 - **A denied entry looks like a bug** - prevention: every gate row names the missing item and the enabling action; recovery: links straight to assign observer, shop for the harness, or aeration.
 - **Trust risk: the index looks like an exact measurement** - prevention: label it an advisory index computed from persisted probes, show the probe timestamp, and say "last reading 2 days ago" when stale; recovery: the bin history shows how the value moved.
 - **The smoke-damage loss surprises the player at sale** - prevention: the lot card keeps the grade and the applied loss visible after entry; recovery: the sale preview reconciles the grade, dockage and price in one ticket.
+- **The aeration projection is read as the settled index** - prevention: the projected value carries an estimate tag and a distinct style; recovery: the card posts the settled index after the pass.
+- **The entry button looks safe because it is enabled** - prevention: above the threshold it reads "Enter - high risk" with the loss line on the button; recovery: the worst-case preview and the acknowledgement.
 
 ## Emotional experience and pacing
 
@@ -136,6 +145,11 @@ You come back from harvest to a bin that is running warm and a probe that says t
 - [ ] An entry above the threshold previews the 10% value and 2% bushel loss and the smoke_damaged regrade, and the ticket reconciles afterward.
 - [ ] Denied entries stay in the journal with the enabling action.
 - [ ] Where the engine publishes a separate oilseed threshold, the card shows it; where it does not, the card shows an honest "not available for this lot" instead of a guess.
+- [ ] No raw bin, lot or worker id appears; bins, lots, observers and PPE are pickers with human labels.
+- [ ] Every number on the bin card and entry dialog is unit-labelled and bounded, projections are tagged estimates, and a stale probe says so.
+- [ ] The entry dialog is one shell with a Review step and an in-dialog ticket or refusal stage, and Confirm is impossible without the acknowledgement above the threshold.
+- [ ] At 360 px the dialog has no horizontal overflow and the gate rows are 44 px targets.
+- [ ] A test names the assumed-oxygen case and asserts it never renders as "safe".
 
 ## Core dependencies (out of scope)
 

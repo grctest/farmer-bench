@@ -40,6 +40,10 @@ You are the shop foreman who wants to close a repair before the parts arrive and
 | Inspect a quote | Machine card | - | Parts, labour and condition change |
 | Inspect NAV | NAV breakdown | - | Condition-scaled value |
 
+- The parts order takes a part picker (name, unit, on-hand count), a whole-number quantity defaulted to the shortfall (for example 2 when 2 of 4 are on hand), bounded to what the job needs and the supplier's limit, and shows unit price × quantity = cost plus delivery day before submit.
+- The machine picker lists machines by name and condition band ("Tractor 150 - worn 62%"), and the job picker narrows to that machine's open jobs; the mechanic picker groups available / busy / off-shift with the reason written on each disabled option.
+- The Complete button stays visible and disabled with the shortfall in the footer ("needs 2 more bearings"), never removed - and the footer links to the parts order for exactly those parts.
+
 ## Screens and panels
 
 - **Machine card:** condition band, hours, next service, and a "repair needed" chip.
@@ -56,6 +60,8 @@ You are the shop foreman who wants to close a repair before the parts arrive and
 - **After commitment:** one posting line per job and the condition bar settling.
 - **Warnings:** "Parts are ordered but not on hand"; "This service window opens on day N".
 - **Never hide:** a parts gap, a haircut, or a repair that raised value above the condition-scaled basis - the last is a finding.
+- **Deal visible before commitment:** the quote footer reads "parts $X + labour $Y = $Z · condition 62% → 90% · book value after $V" with the full-condition anchor named, and the parts order footer reads "cost $C · cash after $D · arrives day N".
+- **In-dialog receipt:** completing a repair ends on a receipt with the parts consumed, labour hours, the condition change, the single posting line and "Machine card"; ordering parts ends with "ordered 2 bearings - arrives day 8 - 1 job waiting" rather than a toast.
 
 ## Progression and unlocks
 
@@ -82,6 +88,8 @@ Mechanics are workers with skill and hours; the job card shows the assigned mech
 - The parts list reads "2 on hand / 4 required".
 - Reduced motion: the condition bar jumps to its final value.
 - "Upkeep" is explained as "maintenance you owe the machine".
+- Keyboard path: the job card's parts list is navigable row by row, the disabled Complete is focusable and reads its shortfall, Enter on it opens the parts order, and Escape closes the dialog returning focus to the machine card.
+- At 360 px the parts table stacks each row as "part name - 2 on hand / 4 required", the condition bar stays full-width, and the quote breakdown never scrolls sideways; all stepper buttons are 44 px.
 
 ## Player mental model and learnability
 
@@ -97,6 +105,8 @@ Mechanics are workers with skill and hours; the job card shows the assigned mech
 - **The quote is mistaken for book value** - prevention: the breakdown labels the full-condition basis; recovery: the NAV line explains the condition factor.
 - **Deferred upkeep looks free** - prevention: the haircut is shown on the machine card; recovery: the upkeep list totals it.
 - **A repair compounds NAV** - prevention: value is condition-scaled after the job; recovery: the row is flagged as a finding.
+- **The dealer has no parts and Complete gives no path** - prevention: the disabled footer names the shortfall and the supplier's availability ("2 backordered, restock day 12"); recovery: the parts order offers a substitute part or a wait.
+- **A missing delivery date reads as "today"** - prevention: the order shows "Date unavailable" as words when the engine publishes none; recovery: the job card flags "arrival unknown" while the parts are in transit.
 
 ## Emotional experience and pacing
 
@@ -128,6 +138,13 @@ Mechanics are workers with skill and hours; the job card shows the assigned mech
 - [ ] Deferred upkeep applies a visible haircut.
 - [ ] Preventive work is gated by its due window.
 - [ ] A paper repair or a compounded NAV is flagged as a finding.
+- [ ] No raw tool name, JSON or machine/job id appears as a primary label; the machine is named with its condition band.
+- [ ] The parts quantity is whole-number, defaulted to the shortfall, bounded by the job and the supplier, and unit-labelled; a missing delivery date reads "Date unavailable", not today.
+- [ ] The quote shows parts, labour, the condition change and the book value after, anchored to full-condition value, before the repair is committed.
+- [ ] The repair and parts-order dialogs end in an in-dialog receipt with the posting line and the waiting jobs.
+- [ ] Both dialogs share one shell; a disabled option keeps its reason in text, Escape closes with focus return, and the mechanic picker groups availability.
+- [ ] At 360 px the parts list and quote breakdown do not overflow horizontally, and an axe scan of the job card dialog reports no serious/critical violations.
+- [ ] A test names the behaviour: with 2 of 4 parts on hand, Complete is disabled, the footer names the shortfall, and it enables when the order arrives.
 
 ## Core dependencies (out of scope)
 

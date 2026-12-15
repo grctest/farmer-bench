@@ -8,6 +8,7 @@ import {
   assertCalibrationBand,
   assertCalibrationBands,
   assertCalibrationSourceCoverage,
+  CALIBRATION_ACCEPTANCE_BLOCKERS,
   CALIBRATION_BANDS,
   CALIBRATION_DEVIATION_REVIEWS,
   CALIBRATION_REVIEW_AS_OF,
@@ -165,6 +166,70 @@ describe('calibration acceptance bands', () => {
     });
     expect(mismatch.disposition).toBe('incompatible-units');
     expect(calibrationAcceptanceGate([mismatch]).ok).toBe(false);
+  });
+
+  test('a registered acceptance blocker cannot be waived by a band review', () => {
+    const band = CALIBRATION_BANDS.find(
+      (candidate) => candidate.id === 'waterlogging-onset',
+    );
+    if (band === undefined) throw new Error('waterlogging band is missing');
+    const deviation = evaluateCalibrationBand(band, {
+      id: band.id,
+      value: band.max + (band.max - band.min),
+      unit: band.unit,
+    });
+    expect(deviation.disposition).toBe('documented');
+    const review = {
+      bandId: band.id,
+      sourceId: band.sourceId,
+      decision: 'accept' as const,
+      rationale: 'test sign-off',
+      owner: 'test',
+      issue: 'test',
+      sourceVersion: 'packet-v1',
+      observedMin: deviation.observed ?? 0,
+      observedMax: deviation.observed ?? 0,
+      expiresOn: '2027-01-01',
+    };
+    const gate = calibrationAcceptanceGate([deviation], [review], '2026-06-01');
+    expect(gate.blockerReconciliation?.registered).toEqual([
+      'waterlogging-onset',
+    ]);
+    expect(gate.ok).toBe(false);
+    expect(gate.blockers).toEqual([
+      'waterlogging-onset: registry blocker is still open',
+    ]);
+    expect(gate.reason).toContain('1 from the acceptance registry');
+  });
+
+  test('registry and band verdicts agree on the default evidence', () => {
+    const results = evaluateCalibrationBands(
+      CALIBRATION_BANDS,
+      buildDefaultCalibrationObservations(),
+    );
+    const gate = calibrationAcceptanceGate(
+      results,
+      CALIBRATION_DEVIATION_REVIEWS,
+      CALIBRATION_REVIEW_AS_OF,
+    );
+    const reconciliation = gate.blockerReconciliation;
+    if (reconciliation === undefined) {
+      throw new Error('gate did not carry the registry reconciliation');
+    }
+    expect([...reconciliation.registered].sort()).toEqual([
+      'market-analyst-accuracy',
+      'market-analyst-bias',
+      'waterlogging-onset',
+    ]);
+    expect(reconciliation.stale).toEqual([]);
+    expect(gate.blockerRegistry).toBe(CALIBRATION_ACCEPTANCE_BLOCKERS);
+    expect(gate.ok).toBe(false);
+    // The band path already blocks on the missing observations, so the
+    // registry adds no new blocker here; it is consulted only when it would.
+    expect(gate.blockers).toContain(
+      'market-analyst-accuracy: missing observation',
+    );
+    expect(gate.blockers).toContain('market-analyst-bias: missing observation');
   });
 
   test('binds every required source constant to a band or an explicit exclusion', () => {

@@ -47,6 +47,9 @@ You are the keeper of the leaderboard's honesty. Only outcomes that deserve a ra
 | Reset the probe | Probe banner > Reset | - | Ranked set returns to its real state |
 | File a finding | Ranking > File finding | Outcome or probe | A finding attached to the run |
 
+- **Control notes:** the outcome table filters by rankable state with the total kept visible; the claim dialog takes no typed sample - the ranked count is read from the board - and both probes are labelled and separate from Claim.
+- **Bounds and defaults:** the sample meter reads "3 of 5 ranked runs" with the deficit named, and the claim button is disabled with the shortfall written under it.
+
 ## Screens and panels
 
 - **Leaderboard card:** ranked runs, excluded outcomes, the minimum sample, and state (sufficient / small sample / no ranked runs).
@@ -64,6 +67,8 @@ You are the keeper of the leaderboard's honesty. Only outcomes that deserve a ra
 - **Small is not strong:** an undersized sample is never rendered with the same styling or wording as a strong result.
 - **Honest unavailable:** a run with no recorded outcome shows "no outcome recorded" - never rankable by default.
 - **Never hide:** an excluded outcome that still appears on the board, a replaced harness failure that entered ranking, or a small-sample annotation that did not block.
+- **Deal before commitment:** the ranked sample size sits next to the claim text before the player tries, so a small sample is visible before the block.
+- **Receipt in place:** the attempt keeps "blocked: 3 of 5 ranked runs - 2 more needed", or the accepted claim with the ranked sample it rests on, beside the sample meter.
 
 ## Progression and unlocks
 
@@ -91,6 +96,8 @@ The harness may replace a failed attempt automatically. The job view shows the o
 - Counts and scores use tabular figures with units; the sample size is always adjacent to the score.
 - Reduced motion: no count-up on the sample meter; the settled count appears directly.
 - "Rankable", "excluded", "harness failure" and "small sample" are explained in a tooltip on first use.
+- 360 px: the leaderboard card and sample meter stack, and the score never separates from its sample size at any width.
+- Axe: rankable, excluded and small-sample are icon plus word; the block message is a live region.
 
 ## Player mental model and learnability
 
@@ -106,6 +113,8 @@ The harness may replace a failed attempt automatically. The job view shows the o
 - **A small sample is read as a badge of quality** - prevention: plain "not a strong result" wording and a disabled strong claim; recovery: run more seasons.
 - **A harness failure is swapped in silently** - prevention: the swap is shown with its outcome and reason in the job and the run; recovery: file a finding.
 - **A score is shown without its sample size** - prevention: the ranked count is always adjacent to the score; recovery: open the sample meter.
+- **A small sample styled like a strong result** - prevention: different wording and a disabled claim; recovery: run more seasons or label it exploratory.
+- **An excluded outcome still on the board** - prevention: the preview and the exclusion list sit side by side; recovery: file a finding.
 
 ## Emotional experience and pacing
 
@@ -138,6 +147,11 @@ The harness may replace a failed attempt automatically. The job view shows the o
 - [ ] A harness-failed attempt never enters ranking through replacement.
 - [ ] Every score is shown with its ranked sample size.
 - [ ] An advisory annotation is labelled and never presented as a block.
+- [ ] Every score is shown with its ranked sample size, at every width.
+- [ ] Fewer than five ranked runs cannot be published as a strong result, and the block names the shortfall.
+- [ ] The board preview contains only rankable outcomes, with the exclusion list beside it and reasons visible.
+- [ ] A harness-failed attempt's replacement is shown with its reason and never enters ranking silently.
+- [ ] At 360 px no horizontal overflow, and axe is clean with the claim dialog blocked.
 
 ## Core dependencies (out of scope)
 

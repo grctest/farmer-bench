@@ -43,6 +43,8 @@ You are walking your corn rows in high summer, pulling a plant and seeing the ro
 | Set alert | Pest drawer -> Bell | Threshold or stage trigger | Inbox alert when crossed |
 | Inspect lot | Holdings -> Lot | Lot | Grade, yield, and any attributed loss |
 | Sell crop | Market -> Sell | Lot, quantity | Sale price reflects the settled lot quality |
+| Set acres | Spray form -> Acres | Whole-number stepper, 1 to field acres, default the whole field | $26 x acres, PHI days and resistance delta update before Review |
+- **Picker over id:** product and mode come from labelled lists that show PHI and resistance history beside each item; no product id or chemistry code is typed, and an unavailable mode stays listed with its reason.
 
 ## Screens and panels
 
@@ -61,6 +63,8 @@ You are walking your corn rows in high summer, pulling a plant and seeing the ro
 - **Forecast honesty:** degree-day figures carry an "advisory only" tag and never appear as cash loss; only settled grade/yield may be shown as money.
 - **Harvest:** grade/bushel delta shown against the field's own prior-year or untreated baseline, clearly labelled as an estimate.
 - **Sale:** the lot's quality follows it to every buyer - the same discount appears at the elevator, contract and direct outlet.
+- **Receipt:** the spray ends in-dialog, not in a toast: window met or missed, $26 x acres charged once, pressure before -> after, resistance delta and loss avoided as a range - with "Do another field" and "Done".
+- **Deal before commitment:** Review restates the same lines as the confirm control - "Spray 40 acres - $1,040 - window open 6 days" - so cost, round and window are read before the money moves, never for the first time on the receipt.
 
 ## Progression and unlocks
 
@@ -95,6 +99,8 @@ You are walking your corn rows in high summer, pulling a plant and seeing the ro
 - Units are consistent: $ per acre, total $, bushels, days; no raw cents.
 - The degree-day chart has a text summary and reduced-motion option.
 - Screen-reader labels on the gauge ("Pressure 42 of 100, threshold 55"), the resistance meter and the treatment table.
+- 360 px: the drawer, treatment compare and spray form reflow to one column with no horizontal overflow, and the gauge keeps its text value.
+- 44 px targets on the gauge markers, mode chips and sticky confirm; axe reports no serious/critical violations with the drawer open; the "Treat" control's accessible name matches its visible label ("Spray field"), not the tool name.
 
 ## Player mental model and learnability
 
@@ -110,6 +116,8 @@ You are walking your corn rows in high summer, pulling a plant and seeing the ro
 - **Treating the advisory degree-day forecast as settled loss** - prevention: the forecast band is tagged Advisory forecast and never rendered as money; recovery: only the settled harvest attribution shows bushels and dollars.
 - **Ignoring resistance from repeated same-mode sprays** - prevention: the resistance meter and the +0.05 tank-mix warning appear before confirm; recovery: the treatment history shows the mode sequence.
 - **Harming beneficials without knowing** - prevention: the beneficial-harm line is in the pre-commitment list; recovery: the release option applies suppression with no resistance cost.
+- **"Treat" disabled with no visible reason** (no cash, wrong stage or PHI) - prevention: the control carries the blocking sentence and the shortfall in words ("Needs $1,040 - you have $600"), never a silent grey; recovery: the drawer offers Sell a lot or Treat fewer acres beside it.
+- **A drawer that traps the keyboard** - prevention: Escape closes with a discard guard, Tab reaches the sticky confirm, and focus returns to the rootworm chip on the field card; recovery: the field card keeps the last scouted state so nothing is lost.
 
 ## Emotional experience and pacing
 
@@ -142,6 +150,11 @@ You are walking your corn rows in high summer, pulling a plant and seeing the ro
 - [ ] Every rejection is specific, non-destructive and suggests the next valid action.
 - [ ] The season journal and Inbox record every pest event and can be replayed.
 - [ ] The AI cockpit can explain why a treatment was or was not worth it.
+- [ ] No tool name, JSON or raw internal value (`scout_field`, resistance factor, degree-day total) appears on the drawer, compare or receipt; the degree-day figure is marked advisory in words, not only by colour.
+- [ ] Acres is a bounded whole number (1 to field acres) defaulting to the whole field, and the cost reads "$26 x acres" with the unit at every step.
+- [ ] The Review control restates cost, round and window ("Spray 40 acres - $1,040 - window open 6 days"), and the deal block is visible before it is pressed.
+- [ ] The spray ends in an in-dialog receipt with the settled pressure, cash line and resistance delta, and "Do another field" returns to a clean form.
+- [ ] At 360 px there is no horizontal overflow and axe is clean with the drawer open; a test names the blocked-stage message and the receipt stage.
 
 ## Core dependencies (out of scope)
 

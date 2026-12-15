@@ -39,6 +39,8 @@ You are the potato grower who has heard about PVY and blackleg and wants to know
 | Read late-blight card | Field card | - | Active problem, pressure, treatment |
 | Set watch | Provisional entry -> Bell | Entry | Inbox note if a real event occurs (no fake loss) |
 | Report a problem | Entry -> Feedback | Text | Player feedback stored for the team |
+| Send feedback | Entry -> Feedback | Textarea bounded to a stated maximum, with a live character counter and the entry's name prefilled | Confirmation stays on screen until dismissed |
+- **Read-only by design:** every cost, efficacy and loss figure on a provisional card is plain text with its unit and "reference only - not charged" beside it; there is no price, efficacy or acres input to type into.
 
 ## Screens and panels
 
@@ -55,6 +57,8 @@ You are the potato grower who has heard about PVY and blackleg and wants to know
 - **No silent collapse:** opening either entry shows its own distinct numbers and name.
 - **If a real path appears later:** the entry upgrades from Provisional to Active with a journal note and a clear explanation.
 - **Late blight precedence:** "Late blight takes precedence on potatoes this week."
+- **Receipt:** sending feedback keeps its confirmation on screen - "Thanks - your note was recorded", with the text that was sent - until dismissed; the provisional card repeats "Active: late blight. No charge for PVY or blackleg" after every potato action.
+- **Deal before commitment:** the potato spray receipt names the active disease and shows $0 for PVY and blackleg before any confirm, so the player never wonders whether the $38/acre figure was charged.
 
 ## Progression and unlocks
 
@@ -83,6 +87,8 @@ You are the potato grower who has heard about PVY and blackleg and wants to know
 - Keyboard path into each encyclopedia card.
 - Units and numbers read as words; screen-reader labels "provisional, reference only".
 - No motion required.
+- At 360 px the two encyclopedia cards and the reference figures stack with no horizontal overflow, and the Provisional ribbon stays first in reading order.
+- 44 px targets on the entry cards and the feedback controls; axe clean with an entry open; each card's accessible name starts with "Provisional -" so the status is never colour-only.
 
 ## Player mental model and learnability
 
@@ -98,6 +104,8 @@ You are the potato grower who has heard about PVY and blackleg and wants to know
 - **Seeing the two diseases collapsed into one** - prevention: each has its own card and name; recovery: reopening from the list shows the distinct profiles.
 - **Reading reference figures as real losses** - prevention: $38/acre, $32/acre, 55% and 50% are labelled reference only - not charged; recovery: the no-settlement badge on the AI trace.
 - **Wondering why late blight dominates** - prevention: the card states "Late blight takes precedence on potatoes this week"; recovery: the explanation is repeated in the drawer.
+- **A reference cost read as a charge** - prevention: every figure carries "reference only - not charged" inline and never sits where a charged total normally sits; recovery: the potato receipt shows $0 for provisional entries.
+- **A missing loss shown as zero** - prevention: the entry says "not yet simulated" rather than "loss 0%"; recovery: the provisional notice explains what a future promotion would change.
 
 ## Emotional experience and pacing
 
@@ -127,6 +135,11 @@ You are the potato grower who has heard about PVY and blackleg and wants to know
 - [ ] The UI explains the difference between documented and simulated risk.
 - [ ] Any future promotion of a disease is announced and explained.
 - [ ] Rejections and no-ops are specific and non-destructive.
+- [ ] No disease id, internal code or JSON appears on the cards; each reference figure is labelled "reference only - not charged" in text.
+- [ ] The feedback field is bounded to a stated maximum with a live counter, and its confirmation stays on screen until dismissed.
+- [ ] The potato receipt names late blight as the active problem and shows $0 for PVY and blackleg.
+- [ ] "Not yet simulated" is used instead of 0% loss; the Provisional ribbon is text, not colour.
+- [ ] At 360 px no overflow, axe clean with an entry open; a test names the no-settlement badge.
 
 ## Core dependencies (out of scope)
 

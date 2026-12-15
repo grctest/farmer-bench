@@ -41,6 +41,9 @@ You are the voice on the radio during harvest: one combine is waiting, a cart is
 | Set straw fate | Field drawer > Straw | Bale / chop / graze | Records the choice and shows the residue consequence where the engine publishes it |
 | Read standing | Harvest desk > Reputation chip | - | Shows contractor standing and how it affects terms |
 
+- Cart, combine/field, crew and contractor are pickers from the farm's live entities (cart with its current field, field with readiness, crew with its open windows), never typed ids; the crew booking window is a date-range picker that marks overlapping bookings as unavailable with the conflicting booking named.
+- Contractor days is a bounded whole-number stepper (1 to the horizon, default 1) with a day unit; the book-only toggle states what it does in one line.
+
 ## Screens and panels
 
 - **Harvest strip (always visible):** day, weather window, combines cutting, combines waiting, carts assigned, crew bookings this week, cash spent this harvest.
@@ -59,6 +62,8 @@ You are the voice on the radio during harvest: one combine is waiting, a cart is
 - **Warnings:** two crews in the same window; a cart on a combine that is not cutting; straw fate on a field not yet harvested; a booking outside the horizon.
 - **Honest gaps:** when the engine only raises an alert and does not change throughput, the card says "Starvation risk: alert only - lost bushels are not measured yet" instead of inventing a percentage.
 - **Never hide:** the cancellation penalty, the difference between a fixed crew price and a contractor quote, or an item that is booked but not confirmed.
+- **In-dialog receipt:** a cart assignment, crew booking or straw-fate choice ends on a receipt stage inside the same dialog - what was set, the cost posted or the wait removed, and the ledger line - with "Do another" for the next field.
+- **Deal visible before commitment:** the crew dialog shows the fixed cost, the window, the fields and expected acres per day, and what it does not include; the straw drawer shows the residue consequence; the cart assignment names the combine wait it should remove - all before the confirm button.
 
 ## Progression and unlocks
 
@@ -89,6 +94,8 @@ You are the voice on the radio during harvest: one combine is waiting, a cart is
 - The calendar has a list view with the same booking data for screen readers.
 - Reduced motion stops the board reordering animation; the new order appears instantly.
 - 8th-grade copy; "starvation", "custom crew" and "straw fate" are explained on first use.
+- At 360 px the crew calendar falls back to its list view with the same booking data, the field cards stack in one column, and no horizontal overflow appears; calendar blocks and row verbs are 44 px targets.
+- Axe is clean (no serious/critical) on the harvest board and the crew booking dialog; each booking row's accessible name matches its visible text ("Northside Crew, Sep 14-16, $2,400"), and the icon-plus-word states carry meaning without colour.
 
 ## Player mental model and learnability
 
@@ -104,6 +111,8 @@ You are the voice on the radio during harvest: one combine is waiting, a cart is
 - **Two crews are booked into one window** - prevention: the calendar refuses overlap and highlights a conflict before confirm; recovery: cancel one with its penalty shown.
 - **A fixed crew price is read as the whole cost** - prevention: the dialog separates crew price, fuel and wear and labels what is not included; recovery: the harvest ledger reconciles every line.
 - **A starvation alert is trusted as a measured loss** - prevention: the badge says "alert only" when the engine has no throughput effect; recovery: the season recap reports only measured differences.
+- **A booking option is disabled with no visible reason** - prevention: a crew or date that cannot be chosen stays in the picker with the conflict written under it ("booked Sep 14-16"); recovery: the calendar opens at the next open window.
+- **A cart wait estimate is dressed as settled** - prevention: any arrival or wait figure is labelled "(estimate)" and the badge says "no measured effect yet" when the engine publishes none; recovery: the post-harvest board shows what actually happened.
 
 ## Emotional experience and pacing
 
@@ -134,6 +143,10 @@ You are the voice on the radio during harvest: one combine is waiting, a cart is
 - [ ] Crew bookings cannot overlap without an explicit conflict warning and a penalty preview.
 - [ ] Straw fate shows its residue consequence before commit, and says when nutrient or erosion accounting is unavailable.
 - [ ] The harvest ledger reconciles crew, contractor, fuel and wear against the journal.
+- [ ] No raw tool name, engine id or JSON appears on the board, the calendar or a booking dialog; fields, carts and crews are shown by name.
+- [ ] Every number in a booking dialog is bounded and unit-labelled (days, acres, $), and the fixed crew price is visually separated from fuel and wear.
+- [ ] The current cart and crew state sits next to the choice, and an "alert only" badge is never rendered as a measured percentage.
+- [ ] A booking ends in an in-dialog receipt, and a test names it: booking an overlapping window is refused with the conflicting booking named.
 
 ## Core dependencies (out of scope)
 

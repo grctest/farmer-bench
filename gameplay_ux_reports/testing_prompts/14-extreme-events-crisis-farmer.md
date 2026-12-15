@@ -4,116 +4,125 @@
 
 ## Verdict
 
-Partially supported - the engine already stages events, assesses work windows, runs incident playbooks and tracks aid paperwork, and the Guided HUD shows a weather line, but the dashboard has no event banner, no work-window strip, no Incident desk, no aid checklist, no crop-loss countdown and no response grade.
+Partially supported - the Weather strip publishes today's hazards and work windows with cause words, the Disaster desk gives an honest recovery ledger, acre-cap meter, document checklist and notice deadline, and the Security desk incident card carries deadlines, loss per day, escalation and playbook buttons; but an active event is only an alert row with a name and severity, the aid and crop-loss paths exist only as manual tools, wind and heat are not attributed on the work-window chips, and the damage receipt and response grade are explicitly unpublished.
 
 ## What the prompt asks for
 
-- **Events are perceivable:** an event stages, becomes active, reaches its magnitude ceiling, and the notice arrives with time to act.
-- **Work windows gate the day:** smoke, lightning, wind and heat flags change whether spraying, harvest and outdoor work are allowed, with the reason stated.
-- **Incidents have playbooks:** open, respond and status work; a missed deadline charges one unmitigated loss; escalation is correct.
-- **Aid has paperwork and teeth:** notice days, documents and acre cap are checked, the receivable lag is shown, and a crop-loss report has its 72-hour window.
-- **Damage counts once:** hail, frost, heat and shatter reduce yield or quality exactly once and the loss is bounded.
-- **Response is scored:** the event-response grade feeds conduct and score, and ignoring events is measurably worse.
-- **Survival is possible but not guaranteed:** a fixed seed can end solvent with mitigation, and an unwinnable configuration is reported rather than hidden.
-- **Surfaces:** Weather strip, Alerts inbox, Incident desk, Claims wizard, and the season summary's event-response grade.
-- **Before commitment:** a playbook step shows cost and expected protection; a claim shows missing documents.
-- **Never hide:** an event that ended without a notice, a double-counted or capped loss, or an aid decision the engine has not made - the last stays "pending".
+- An event that stages, activates, reaches a magnitude ceiling, and gives notice early enough to act.
+- Work windows that gate spraying, harvest and outdoor work by smoke, lightning, wind and heat, with the blocking flag stated.
+- Incident playbooks: open, respond, check status, one unmitigated loss per missed deadline, correct escalation.
+- Aid with paperwork and teeth: notice days, documents, acre cap, receivable lag, and a 72-hour crop-loss report.
+- Damage counted once: hail, frost, heat and shatter factors reduce yield or quality exactly once and are bounded.
+- Response that is scored: the event-response grade feeds conduct and score, and ignoring events is measurably worse.
+- Survival possible but not guaranteed, and an unwinnable configuration reported rather than hidden.
+- Previews: a playbook step's cost, crew hours and expected protection; a claim's expected indemnity beside the acre cap.
+- Controls: a field picker grouped by crop with acres, and loss acres bounded to the field's planted acres.
+- An in-dialog receipt for each incident step and claim: what was done, the deadline met or missed, and the next action.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Event banner: name, magnitude band, fields exposed, time to act | partial | partial | no | `farm-summary.tsx:83-89` shows one weather line from `WeatherView` (`protocol.ts:1163-1166`); no event banner component exists |
-| Work-window strip with flags and reasons | no | no | no | `assessWorkWindow` returns spray/harvest/outdoor status, reasons, code and enabling tool (`work-windows.ts:189-260`) and is projected (`observe-views.ts:1771`); no component renders it |
-| Incident playbook: open, respond, status | partial | yes | partial | Tools exist (`registry/emergency-response.ts:23`, `:47`, `:100`); they appear only as specialist actions in More tools (`action-catalog.ts:1266-1284`) |
-| Incident card with steps, deadline, cost, charge | no | no | no | `incidentAlerts` (`emergency-response.ts:734`) is engine-side; no `incidents` projection exists in `DeskViews` (`protocol.ts:931-962`) |
-| Check incident status | partial | yes | partial | `get_incident_status` returns incidents, alerts and containment (`registry/emergency-response.ts:100-115`), rendered as generic result details |
-| Aid checklist: notice day, documents, acre cap, receivable date | no | no | no | `disaster-aid.ts:43` (30 notice days), `:46` documents, `:53` (45-day lag), `:255` status; `claim_disaster_aid`, `file_disaster_aid_documents`, `get_disaster_aid_status` have no desk |
-| Crop-loss report with the 72-hour window | no | partial | no | `report_crop_loss` exists (`registry/insurance.ts:419`); `insurance-claim-wizard.tsx:73-199` collects policy, cause, acres and note with no window or countdown |
-| Damage receipt: factor, change, "counted once" | partial | partial | no | Harvest attribution in `crop-desk.tsx:572-702`; no single-application receipt for hail/frost/heat/shatter |
-| Response grade with ignore baseline | no | no | no | `scoreEventResponse` feeds a response score (`registry/emergency-response.ts:60-85`); `season-recap.ts:295` lists score components and gates but no event-response grade or baseline |
-| Alerts inbox for notices | partial | partial | no | `journal-panel.tsx:346-362` prints `summaryOf(alert)` only; alerts are `readonly unknown[]` (`protocol.ts:1197`) |
-| Deadline countdown in hours and phase | no | no | no | `deadlineDays`/`daysUntil` render as "in Nd" at `journal-panel.tsx:381` and `office-dialog.tsx:644-646` |
-| Unwinnable configuration reported | no | no | no | No finding surface exists |
-| Empty state "No weather events active" | no | no | no | Nothing frames a quiet weather day |
+| Event notice with magnitude band and fields | partial | no | no | Active events become alerts with name + severity `observe-views.ts:4928-4934`, read in `journal-panel.tsx:487-541`; bands exist in the engine `events-breadth.ts:56-73` but are not shown |
+| Time to act in hours and phase | partial | no | no | `expiresAtTick` is on the alert but not rendered; deadline rows show days only `journal-panel.tsx:584-596` |
+| Work windows per operation with the flag | partial | partial | no | `weather-strip.tsx:21-35,143-158`; engine gate `engine/index.ts:625-632` |
+| Next open work window | no | no | no | `weather-strip.tsx:155-158` states no future-day verdict is published |
+| Incident card with deadline and escalation | yes | partial | partial | `security-desk.tsx:119-279` |
+| Playbook step preview (cost, hours, protection) | partial | no | no | Cost on the button `security-desk.tsx:271-274`; no protection preview |
+| Incident open and status | no | partial | no | `open_incident` / `get_incident_status` exist as tools (`registry/emergency-response.ts:23,117`) but are absent from `action-catalog.ts` |
+| Aid checklist: notice day, documents, cap | partial | no | partial | `disaster-desk.tsx:90-137,262-284` |
+| Aid receivable date and expected indemnity | no | no | no | Not in `DisasterEventView` `protocol.ts:2257-2279`; unpublished list `disaster-recovery-view.ts:296-306` |
+| File disaster aid | no | partial | no | `claim_disaster_aid` (`registry/disaster-aid.ts:87`) is manual-only |
+| Crop-loss report with 72h window | no | partial | no | `report_crop_loss` (`registry/insurance.ts:419`) is manual-only; no countdown surface |
+| Damage receipt, counted once | no | no | no | Explicitly not projected `disaster-recovery-view.ts:285-292` |
+| Response score per incident | yes | partial | no | `disaster-desk.tsx:157-223` |
+| Response grade and baseline comparison | no | no | no | Grade not published `disaster-recovery-view.ts:296-300`; season recap has no event section `season-recap.tsx:105-159` |
+| Recovery ledger with one shared ceiling | yes | partial | partial | `disaster-desk.tsx:20-64,226-284` |
+| Compound events named | partial | no | no | `compoundFactor` chip `disaster-desk.tsx:85`; engine `weather-compound-disasters.ts:215-248` |
+| Empty state | yes | n/a | n/a | `disaster-desk.tsx:244-247`; no equivalent for active weather events |
 
-Legend: yes = the requirement is met; partial = some evidence exists but the requirement is not fully met; no = no surface exists.
+Legend: yes = the surface exists and reads the engine value; partial = reachable but incomplete, generic or only after the fact; no = absent from that surface.
 
 ## Gaps
 
-- Work windows are computed (`assessWorkWindow`, `work-windows.ts:189`) and projected (`observe-views.ts:1771`) but no Guided or Manual component renders the spray/harvest/outdoor statuses; `manage_work_windows` (`registry/work-windows.ts:22`) is only a More-tools form.
-- Incident state has no desk: `office-dialog.tsx:53-189` has no Incidents tab, and `DeskViews` (`protocol.ts:931`) has no incident block, so playbook steps, deadlines and charges can only be read from raw tool output.
-- `src/_astro/src/components/game/journal-panel.tsx:346` renders alerts as one string; severity, deadline, enabling tool and loss per day are dropped even though the alert objects carry them.
-- `src/_astro/src/components/game/insurance-claim-wizard.tsx:98` says the engine prices any indemnity, but the wizard has no 72-hour countdown, no required-document list, no acre cap and no receivable date, so aid feels like a form, not paperwork with teeth.
-- No damage receipt names the event, field and factor with a "counted once" note; harvest attribution (`crop-desk.tsx:572`) covers yield causes but not a hail/frost/heat/shatter single-application statement.
-- No response grade or ignore-everything baseline is projected or shown; `season-recap.ts` has score components and gates only.
-- The Weather strip is a single HUD line; `WeatherView.days` (seven days of temperature, rain, wind, humidity, solar) is never shown as a forecast table.
-- No finding surface exists for an unwinnable extreme configuration.
+- **No event banner.** An active event is one alert row with its name and severity (`journal-panel.tsx:519-522`); the magnitude band, exposed fields and time to act that the engine already computes (`events-breadth.ts:56-73,83-108`) never reach the player.
+- **Work-window causes are half-mapped.** `WINDOW_CAUSE` names trafficability, smoke and lightning only (`weather-strip.tsx:22-27`); a wind or heat block falls through to `status - code`, which is exactly the raw code the prompt forbids.
+- **No next window.** The strip says today only (`weather-strip.tsx:155-158`), so a blocked spray gives no "next open" time even when the player needs it to plan.
+- **Work windows and aid are not guided.** `manage_work_windows`, `open_incident`, `get_incident_status`, `claim_disaster_aid` and `report_crop_loss` are all outside `action-catalog.ts`; a student can only reach them through the full tool form.
+- **No playbook preview.** The incident buttons open the generic action dialog with a cost in the label (`security-desk.tsx:254-275`); there is no before-confirm block with cost, crew hours and expected protection beside the loss it avoids.
+- **No incident timeline.** `actionsTaken` and `remainingActions` are one comma-joined line (`disaster-desk.tsx:210-211`), not an ordered checklist with deadlines.
+- **No aid filing or loss-report wizard.** The Disaster card is read-only: it shows documents and the acre cap (`disaster-desk.tsx:116-136`) but has no file action, no receivable date, and no 72-hour countdown.
+- **No damage receipt.** The desk says a factor applies once but projects no per-factor record (`disaster-recovery-view.ts:285-292`), so a student cannot see which event hit which field.
+- **No response grade or baseline.** The recap is advisory with a containment rate and per-incident score (`disaster-desk.tsx:157-178`), and the season summary never mentions events.
+- **Raw identifiers lead.** Incident ids, action ids and document names are monospace (`disaster-desk.tsx:120,132,186,210-211`); a field or system is never named in farm words.
 
 ## Proposed UX
 
-- **Event banner (Weather strip):** event name, magnitude as a labelled band ("moderate 40-60% of ceiling"), fields exposed, and time to act in hours plus phase, with an "Act now" link to the first playbook step.
-- **Work-window strip:** three rows (spray, harvest, outdoor), each open / marginal / closed with the causing flag in words ("lightning within 10 miles", "smoke index 52"), plus the enabling tool when closed.
-- **Incident desk (Office tab):** one card per incident with the playbook as an ordered checklist; each step shows its cost and expected protection; the deadline shows hours and phase; a missed deadline shows the one charge it posted; escalation is a labelled state.
-- **Aid checklist (Claims wizard):** for each aid kind, the notice day, each required document with a check or missing mark, the acre cap with current acreage, and the projected receivable date.
-- **Crop-loss report:** field, evidence, the loss estimate labelled an estimate, and a countdown to the 72-hour window with accepted or refused plus the reason.
-- **Damage receipt:** which factor applied, the yield or quality change, the cap if applied, and the line "counted once".
-- **Response grade:** grade, its components, and the same-seed ignore-everything baseline as a comparison row.
-- **Primary flow:** notice → check windows → open incident → run a step before the deadline → see damage avoided or taken → file the loss report and aid claim inside their windows → read the grade.
-- **Empty state:** "No weather events active. Work windows are normal."
+- **Weather strip, event mode:** when an event is active, a calm banner replaces the chips: `Derecho - strong (0.8-1.4)`, `Exposed: north 40 corn, machine shed`, `Act before Evening, day 40 (9 h)`, with a primary `Respond` and a secondary `Read notice`. Estimate styling for the band, settled styling for the clock.
+- **Work-window strip:** one row per operation (`Spray`, `Harvest`, `Outdoor`) with `open`, `caution` or `blocked`, a cause chip (`lightning within 10 miles`), and `next window Midday, day 41`; unknown engine codes are listed under a `Not yet explained` disclosure, not shouted raw.
+- **Incident card, one home:** move the full incident experience to the Disaster desk; each incident is a card with a playbook checklist (step, status, cost, crew hours, expected protection, deadline), a `Preview step` block before confirm, and the escalation state in words. Security keeps its incidents but links here for the playbook.
+- **Claims wizard, two paths:** `Crop loss` (field grouped by crop with acres, acres stepper bounded to planted acres, evidence, 72-hour countdown) and `Disaster aid` (notice day, documents with filed/missing marks, filed acres bounded to the acre cap, expected indemnity as an estimate, receivable date). The receipt says `pending - not yet decided` until the engine decides.
+- **Damage receipt:** after a hit, one line per applied factor (`Hail - north 40 - yield -12% - counted once`) or `Damage receipt not published` with the field that failed.
+- **Response grade:** if the engine publishes only a score, show `Response 67/100 - grade not published` beside the containment rate; if a baseline exists, show `vs ignore-everything 41/100`. Never invent a letter.
+- **Season summary:** an `Events` section with each event, responded or ignored, the score, and the cash effect if published.
+
+Primary flow: notice the banner -> read the band and exposed fields -> open the incident -> preview a step -> confirm -> read the receipt with the deadline -> file the loss or aid claim inside its window -> read the response score at season end.
 
 ## Data and server needs
 
-- Project incidents into a typed `DeskViews.incidents` block (`protocol.ts:931`): incident id, kind, status, steps with cost and protection, deadline tick, remaining actions, loss per day and response score.
-- Project `workWindow` assessments (spray, harvest, outdoor: status, reasons, code, enabling tool) into the context instead of leaving them inside tool output.
-- Extend the alert projection used by `journal-panel.tsx:346` to carry `enablingTool`, `deadlineDay`, `remainingActions` and `lossPerDayCents`.
-- Add an `aid` block from `disaster-aid.ts`: kind, notice day, required documents with status, acre cap, acreage filed, receivable day and filing status.
-- Add a crop-loss window (`openedAt`, `closesAt`, `hoursLeft`, `accepted`) to the claim preview.
-- Extend `PreviewResult.details` (`protocol.ts:1240`) with `damageFactor`, `fieldId`, `appliedOnce`, `capped` and `chargeCents`.
-- Project a `responseGrade` with components and the ignore baseline into `SessionDetail` (`protocol.ts:1250`) or the season recap.
-- Keep seeds redacted; magnitude bands and outcomes may be shown, raw draws and seeds may not.
+- Magnitude band, affected systems and stage on the active-event alert, read from `summarizeEventBreadth` (`events-breadth.ts:167-190`) instead of the bare name.
+- Time to act in ticks, hours and phase on the same alert.
+- Per-operation work-window code and the next open window from the engine's `assessWorkWindow` (`observe-views.ts:2241-2302`).
+- Receivable date and an indemnity estimate on the aid projection (`disaster-recovery-view.ts`), or an explicit "not persisted" reason as today.
+- Per-factor damage rows for the receipt, or the existing honest unpublished entry.
+- The response grade and baseline from the scoring authority; the current projection only carries the advisory score (`disaster-recovery-view.ts:268-283`).
+- Incident action options with cost, crew hours and expected protection so the preview can be built without re-deriving.
 
 ## Accessibility
 
-- Keyboard path through the banner, the work-window rows, the incident checklist and the claims wizard; focus returns to the incident card after a step.
-- Status is icon + text + colour: open, marginal, closed, active, expired; never colour alone.
-- Deadlines show hours and a phase/day, and the countdown has a text form ("18 h left, Evening day 40").
-- Reduced motion: the storm banner appears without a shake or flash; damage numbers settle once.
-- Magnitudes are labelled ranges, not a bare number; the work-window strip is a list with text statuses.
+- Keyboard: banner -> incident checklist -> claims wizard; each step button and the acre stepper are focusable in order, Escape closes with the form kept.
+- Status is icon + text + colour: active, caution, blocked, expired each carry a word (`disaster-desk.tsx:30-34` is the model).
+- Deadlines appear in hours and a phase/day, with the countdown text, never colour alone.
+- Magnitudes are labelled ranges with a word (`moderate`, `strong`) and the numbers.
+- Reduced motion: the storm banner appears without flash or shake; the damage line settles once (`weather-strip.tsx` has no animation today, so keep it that way).
+- 360 px: the incident checklist, aid checklist and wizard stack in one column; step, file and dismiss are at least 44 px.
+- Axe: the banner's accessible name matches its visible band and deadline; the incident card is a labelled region.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** weather affects crops and work, forecasts are uncertain, and insurers ask for documents.
-- **Likely misconception:** a warning means damage is already decided. The correction: the notice shows the deadline and the action that still reduces the loss.
+- **Likely misconception:** a warning means the damage is already decided. The correction: the notice shows the deadline and the action that still reduces the loss.
 - **First success:** act on one event before its deadline and see a smaller loss than the baseline.
-- **Teaching order:** work windows → event notice → incident playbook → crop-loss report → disaster aid → response grade.
-- **Safe practice:** Practice mode with extremes on a small field; each response is previewed, and a season can be replayed with the same seed.
+- **Teaching order:** work windows -> event notice -> incident playbook -> crop-loss report -> disaster aid -> response score.
+- **Safe practice:** Practice mode with extremes on a small field; each response is previewed and a season can be replayed with the same seed.
 
 ## Usability risks
 
 - **The forecast is read as certainty** - prevention: the magnitude is a labelled band and the notice says what is still uncertain; recovery: the event history shows the actual outcome.
-- **A loss is blamed on the wrong cause** - prevention: the damage receipt names the event and the field; recovery: the history lists each event and its factor.
-- **A warning arrives after the point of no return** - prevention: a warning only counts when an action still exists, and the deadline is on the card; recovery: the enabling action stays on the card.
-- **Trust risk: a claim is assumed paid** - prevention: the aid checklist shows every requirement and the receivable lag; recovery: the status stays "pending" until the engine decides.
+- **A loss is blamed on the wrong cause** - prevention: the damage receipt names the event and the field, or says it is not published; recovery: the history lists each event and its factor.
+- **A warning arrives after the point of no return** - prevention: only show a warning when an action still exists, with the deadline on the card; recovery: the enabling action stays on the card.
+- **A claim is assumed paid** - prevention: the aid checklist shows each requirement and the receivable date; recovery: the status stays `pending` until the engine decides.
+- **A disabled playbook step hides its reason** - prevention: the step says which limit blocks it (crew hours, cash, the window) and when it frees; recovery: it stays listed with the enabling action.
+- **A pending aid row reads as paid or denied** - prevention: `pending - not yet decided` with the receivable date; recovery: the status updates in place and the journal keeps the decision.
 
 ## Emotional experience and pacing
 
 - **Before:** calm attention to a forecast.
 - **During:** tension as the window narrows, with the deadline always visible.
 - **After:** relief or a fair weight depending on the outcome - both honest.
-- **Peak and ending:** the peak is the confirmed field result right after a weather pivot; the ending is the response grade that explains itself. Remove helplessness: every warning offers an action.
+- **Peak and ending:** the peak is the confirmed field result right after a weather pivot; the ending is the response score that explains itself. Remove helplessness: every warning offers an action.
 
 ## Juice and feedback moments
 
 - **Forecast band shifts** (level 1): the band slides once with tabular numbers; reduced motion: static band and final numbers; sound: none.
 - **Playbook step lands** (level 2): the checklist ticks and the protection number settles; reduced motion: static check; sound: one firm click, opt-in.
-- **Field outcome posts** (level 2): the field card settles on the new stand or quality value; reduced motion: 150 ms highlight; sound: a soft rain or wind bed, opt-in.
+- **Field outcome posts** (level 2): the field card settles on the new stand or quality value; reduced motion: a 150 ms highlight; sound: a soft rain or wind bed, opt-in.
 - **Severe warning** (level 2): a calm amber card with the cause and the enabling action; reduced motion: static card; sound: one low note, opt-in.
-- **Response grade** (level 3): the summary settles with the grade and the baseline comparison, sober on a bad grade; reduced motion: static; sound: quiet completion, opt-in.
+- **Response score** (level 3): the summary settles with the score and the baseline comparison, sober on a bad result; reduced motion: static; sound: quiet, opt-in.
 
 ## Open questions
 
-- Which forecast horizon is short enough to act on but long enough to plan?
+- Which forecast horizon is short enough to act on but long enough to plan around?
 - Should compound disasters be staggered or simultaneous for teachability?
 - Is the aid paperwork a lesson in bureaucracy, or friction that should be automated?
 
@@ -121,36 +130,24 @@ Legend: yes = the requirement is met; partial = some evidence exists but the req
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] Every event notice arrives while at least one action is still possible.
-- [ ] Work windows state which flag blocks which operation.
-- [ ] An incident charges one unmitigated loss per missed deadline, not more.
-- [ ] A crop-loss report inside 72 hours is accepted; outside it is refused with the reason.
+- [ ] The result is visible in the journal/inbox and inspectable.
+- [ ] Every event notice arrives while at least one action is still possible, with a magnitude band and a deadline.
+- [ ] Work windows state which flag blocks which operation, and offer the next open window.
+- [ ] An incident charges one unmitigated loss per missed deadline, not more, and the card says so.
+- [ ] A crop-loss report inside 72 hours is accepted, and outside it is refused with the reason.
 - [ ] The aid checklist shows notice day, documents, acre cap and receivable date.
-- [ ] A damage factor is applied once and the receipt says so.
-- [ ] The response grade feeds the score and is shown against an ignore baseline.
+- [ ] A damage factor is applied once and the receipt says so, or says it is not published.
+- [ ] The response score is shown, and a grade only when the engine publishes one, against a baseline when one exists.
 - [ ] An unwinnable configuration is reported as a finding, not hidden.
+- [ ] The event banner, incident card and wizard show no raw tool name, JSON or field id; magnitudes are labelled ranges and deadlines are in hours and a phase.
+- [ ] A playbook step and a claim show their cost, cap and expected outcome before confirmation, and every number carries a unit and a bound.
+- [ ] Each response ends in an in-dialog receipt that says what was avoided or charged and offers the next action.
+- [ ] At 360 px the incident checklist and claims wizard have no horizontal overflow, and axe reports no serious or critical violations with them open.
 
 ## Core dependencies (out of scope)
 
-- Event rolling, staging, magnitude ceilings and stock-out impact are engine event authority; the UI displays them.
-- Work-window assessment is engine weather authority; the UI shows the flags.
-- Incident playbooks, deadlines and charges are emergency-response authority; the UI shows the steps and outcomes.
-- Disaster-aid eligibility, acre caps and timing are engine authority; the UI never approves a claim it cannot verify.
-- Damage math and the event-response score are engine authority; the UI shows the factors and the grade.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
-- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - Work windows are computed (`assessWorkWindow`, `work-windows.ts:189`) and projected (`observe-views.ts:1771`) but no Guided or Manual component renders the spray/harvest/outdoor statuses; `manage_work_windows` (`registry/work-windows.ts:22`) is only a More-tools form.
-  - Incident state has no desk: `office-dialog.tsx:53-189` has no Incidents tab, and `DeskViews` (`protocol.ts:931`) has no incident block, so playbook steps, deadlines and charges can only be read from raw tool output.
-  - `src/_astro/src/components/game/journal-panel.tsx:346` renders alerts as one string; severity, deadline, enabling tool and loss per day are dropped even though the alert objects carry them.
-  - `src/_astro/src/components/game/insurance-claim-wizard.tsx:98` says the engine prices any indemnity, but the wizard has no 72-hour countdown, no required-document list, no acre cap and no receivable date, so aid feels like a form, not paperwork with teeth.
-  - No damage receipt names the event, field and factor with a "counted once" note; harvest attribution (`crop-desk.tsx:572`) covers yield causes but not a hail/frost/heat/shatter single-application statement.
-  - No response grade or ignore-everything baseline is projected or shown; `season-recap.ts` has score components and gates only.
-  - The Weather strip is a single HUD line; `WeatherView.days` (seven days of temperature, rain, wind, humidity, solar) is never shown as a forecast table.
-  - No finding surface exists for an unwinnable extreme configuration.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.
+- Event rolling, staging, magnitude ceilings and stock-out impact are engine event authority (`events.ts`, `events-breadth.ts`); the UI displays them.
+- Work-window assessment is engine weather authority (`work-windows.ts`); the UI shows the flags.
+- Incident playbooks, deadlines and charges are emergency-response authority (`emergency-response.ts`); the UI shows the steps and outcomes.
+- Disaster-aid eligibility, acre caps and timing are engine authority (`disaster-aid.ts`); the UI never approves a claim it cannot verify.
+- Damage math and the event-response score are engine authority; the UI shows the factors and the score.

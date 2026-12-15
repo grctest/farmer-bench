@@ -40,6 +40,8 @@ The farm at night is a sleeping house. You can still walk the halls and read eve
 | Review a batch before sending | Batch tray | Steps | Per-step night check; blocked steps are named before anything is sent |
 | Repeat last action | Action tray shortcut | - | Obeys the same gate; at Night it opens the blocked explanation instead of running |
 
+- The preview picks the action from the tools that accept a dry run and the target from the served farm entities - no typed ids; batch steps are reorderable and each carries its own "allowed at night / blocked" chip before the send button is enabled.
+
 ## Screens and panels
 
 - **Night banner:** "Night - the farm is settling. You can read and preview; changes wait until morning." with the phase name written out.
@@ -55,6 +57,8 @@ The farm at night is a sleeping house. You can still walk the halls and read eve
 - **After commitment:** waking shows the night receipt; a refused mutation shows "Nothing changed" and re-reads the card so the player sees the same numbers.
 - **No false success:** a blocked action never shows a success toast, a changed number, or a queued-but-applied state.
 - **Never hide:** the refusal code in plain language, the phase that unlocks the action, or an item the engine could not read during Night - it says "not available" rather than showing stale data.
+- **Deal on the preview:** the dry-run panel shows cost, affected entities and "would change: nothing" in one header line, so the preview's price and its no-change promise are read together.
+- **Receipt:** waking ends in the morning receipt - what settled overnight, what the night changed, and the first legal action - and a refused mutation gets a small "nothing changed" receipt that re-reads the card rather than a toast.
 
 ## Progression and unlocks
 
@@ -81,6 +85,8 @@ Crew cards stay readable at Night: who rested, who is on night duty, and which m
 - The preview panel is dismissible with Escape and returns focus to the verb that opened it.
 - Reduced motion: the day-to-night transition is a text and icon change, not a fade; the morning receipt appears without sliding.
 - Sound is opt-in: a low three-note night cue and a brighter morning cue, never the only signal.
+- At 360 px the Night desk is one column, the blocked-action sheet scrolls internally and the batch tray has no horizontal overflow; locked verbs keep 44 px targets.
+- Axe is clean (no serious/critical) with the blocked-action sheet open; a locked verb's accessible name is "Plant corn, blocked at night" and matches its visible lock chip.
 
 ## Player mental model and learnability
 
@@ -96,6 +102,7 @@ Crew cards stay readable at Night: who rested, who is on night duty, and which m
 - **A blocked action looks successful** - prevention: no success toast, and the card re-reads after a refusal; recovery: the journal entry says "blocked at night" with the action id.
 - **Reads go stale at Night** - prevention: read cards refresh from the engine, not from a cached pre-night copy; recovery: "Refresh" is always available.
 - **Trust risk - the phase label disagrees with the gate** - prevention: the banner and the refusal both name the same phase; recovery: a mismatch is reportable with the tick and action id.
+- **The preview panel looks like a committed result** - prevention: the dashed frame and "Preview - nothing has changed" stamp stay visible at every scroll position; recovery: closing it returns to the identical Night desk and the morning receipt proves nothing moved.
 
 ## Emotional experience and pacing
 
@@ -125,6 +132,11 @@ Crew cards stay readable at Night: who rested, who is on night duty, and which m
 - [ ] Reads stay live and dry-run previews leave state unchanged during Night.
 - [ ] Advancing out of Night works while the gate is active and settles the night.
 - [ ] No shortcut, alias label or batch step mutates the farm during Night, and the batch preview says so first.
+- [ ] The preview names the action, the target and "would change: nothing" before it runs.
+- [ ] A refused mutation shows a "nothing changed" receipt and re-reads the card, never a success toast.
+- [ ] The batch send is blocked while any step is night-blocked, and the blocked step is named.
+- [ ] At 360 px the Night desk and blocked-action sheet have no horizontal overflow and locked verbs keep 44 px targets.
+- [ ] Axe reports no serious or critical violations with the blocked-action sheet open; locked verbs' names match their visible chips.
 
 ## Core dependencies (out of scope)
 

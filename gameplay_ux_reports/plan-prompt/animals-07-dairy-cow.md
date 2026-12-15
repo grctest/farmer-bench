@@ -4,159 +4,157 @@
 
 ## Verdict
 
-Partially supported - the Milk room, tank gauge, cooler/withdrawal badges and dairy verbs are live in the Farm Office, but the tank is farm-wide and unmarked, SCC and mastitis cases are dropped, and there is no milking-schedule, TMR-slot, dry-off, milk-check or component surface in any mode.
+Partially supported - the Dairy desk already exposes the bulk-tank gauge with engine marks, the milk-sale gate, SCC/mastitis/components and the dairy verbs, and the herd page adds a milking tab, but the daily milking rhythm, the four-part TMR, the 2x/3x trade-off, the 305/60 lactation calendar, the graded milk check and the HPAI banner have no player surface.
 
 ## What the prompt asks for
 
-- Buy 6-40 dairy cows and assign a parlor/freestall, with capacity guidance.
-- A Dairy barn card on the map, a Herd detail screen, and a bulk-tank HUD widget with a thermometer marked at 3/4/9 °C, dump risk, litres and one-click Cool/Ship.
-- Milk on a 2x or 3x schedule with the labour and mastitis-hazard difference shown; the tank warms each tick without cooling.
-- A four-slot TMR (hay, silage, grain, mineral) with stock and missing states, intake, water demand and a heat note.
-- Mastitis treatment showing cost, discard and three separate withdrawal clocks (injectable, feed, milk discard).
-- A lactation calendar: days in milk, dry-off due at day 245, 60-day dry period, rebreed, calving history and a lactation chart.
-- An honest milk check: grade, fat %, protein %, SCC band, base price, every dock and net.
-- Blocked shipments named OK / WITHDRAWAL / TEMPERATURE / SCC in plain words with the enabling action.
-- Persistent warnings for tank warming, dump threshold, SCC rising, mastitis, HPAI hold, dry-off overdue, missing TMR component and heat stress.
-- The daily milking rhythm as the core loop; tank as a real object; the milk check as the daily peak.
-- Chores and crew coverage of 2x vs 3x; a robotic-milker machine card that never hides manual milking; an AI decision view.
-- Keyboard path, text temperature plus gauge, tabular figures, a lactation-chart alternative and reduced motion.
+- A Dairy barn card on the map, a herd detail screen, a bulk-tank HUD widget, a daily milking suggestion and a milk-check inbox card.
+- The daily rhythm: milk, cool, ship, watch SCC.
+- The tank as a real object: about 3 °C is good, 4 °C the safe maximum, 9 °C a full dump, and it warms each tick without cooling.
+- A complete TMR (hay, silage, grain, mineral) where a missing component cuts yield and health.
+- The 3x-versus-2x trade: more labour and mastitis hazard versus a gentler routine.
+- The lactation calendar: 305-day lactation, dry-off at day 245, a 60-day dry period, then rebreed.
+- An honest milk check: grade, components, SCC band and every dock.
+- Manual livestock, facility and tank tools; AI milking, dry-off, breeding and treatment calls with the milk-check outcome.
+- Notices of cows in milk, tank temperature, SCC band, days in milk, dry-off countdown and health.
+- A ship confirmation showing litres, grade band, component estimates, SCC dock and net check before -> after.
+- A tank gauge with 3/4/9 marks and a dump-risk state plus one-click Cool or Ship.
+- Four-slot TMR pickers with stock per component; a two-option milking frequency stating labour and mastitis hazard; bounded ship litres.
+- Tabs: Home, Feed, Milking, Breeding, Health, Calf, Sell, History.
+- The Wood-curve lactation chart with the current point and peak band; withdrawal clocks split into injectable, feed and milk discard.
+- A sell preview (grade, fat, protein, SCC band, base price, docks, net), a calf card and a cull-cow quote.
+- An empty state that names the freestall, parlor and working bulk tank.
+- Blocked-shipment reasons (WITHDRAWAL / TEMPERATURE / SCC) in plain language with the enabling action, as a persistent banner with a countdown.
+- An in-dialog milk-check receipt with every dock and the tank reset line, plus the inbox card.
 
 ## Current UX support
 
-Legend: yes = a dedicated surface exists today; partial = reachable through a generic form, record dump or single-value gauge; no = nothing in the dashboard reads it.
-
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Buy dairy cows and assign parlor/freestall | partial | partial | partial | `buy-livestock` opens the generic `buy_livestock` form (`action-catalog.ts:208-213`); `dairy_cow` is one schema literal (`livestock.ts:115`); the housing field is generic and capacity shows only as a bar in the animals desk (`animals-desk.tsx:999-1034`) |
-| Dairy barn card and herd detail | partial | no | no | Milk room per herd (`dairy-desk.tsx:84-230`); the map herd tile is generic (`farm-board.tsx:237-288`) and `selected-entity.tsx:28-37` reduces a dairy herd to "species · head" |
-| Bulk-tank HUD widget with 3/4/9 °C marks | no | no | no | The HUD shows only day/phase, season progress, cash and weather (`farm-summary.tsx:25-93`); the desk gauge is an unmarked progress bar (`dairy-desk.tsx:143-161`, `MetricGauge` `game-ui.tsx:45-85`) |
-| Tank temperature visible at all | yes | partial | no | `DairyHerdRow.tankTempC` (`dairy-plan.ts:74-88`, `:175`); it comes from one farm-wide `bulkTankObservation(dairyHerds)` (`observe-views.ts:3487`, `:3670`) |
-| Milk on a 2x/3x schedule with labour and hazard | no | no | no | No schedule control in `dairy-desk.tsx`; `DAIRY_KEY` matches `milkingsPerDay` (`dairy-plan.ts:102-103`) but no row carries it; `parlourCrew` publishes due/done/missed (`observe-views.ts:4687-4709`) and nothing reads it |
-| Four-slot TMR with missing-component warning | partial | partial | partial | "Feed a herd" is the generic `manage_livestock` feed action (`action-catalog.ts:214-223`); the Feed tab shows ration records and reserve meters only (`animals-desk.tsx:701-710`, `herd-plan.ts:371-420`) |
-| Mastitis treatment and three withdrawal clocks | partial | partial | partial | `dairy-treat-mastitis` (`action-catalog.ts:334-342`); clocks are merged generic rows (`animals-desk.tsx:715-719`, `herd-plan.ts:281-329`), not injectable/feed/milk-discard |
-| Dry-off prompt, lactation calendar, breed | partial | partial | partial | Dry-off is a `manage_livestock` engine action (`registry-livestock-husbandry.ts:1580`) with an alert that tells the player to "call manage_livestock" (`observe-alerts.ts:1762-1768`); the herd page has a reproduction timeline (`animals-desk.tsx:722-729`, `herd-plan.ts:241-273`) but no lactation curve |
-| Milk-check inbox card with grade and docks | no | no | no | The Inbox renders generic tool text and codes (`journal-panel.tsx:281-344`); no grade, fat, protein or dock is projected; `milkSummary` totals units only (`dairy-plan.ts:211-237`) |
-| Blocked shipment reason in plain words | partial | partial | partial | Withdrawal banner and `WITHDRAWAL_ACTIVE` copy (`animals-desk.tsx:299-313`, `language.ts:25`); no TEMPERATURE/SCC reason and no per-reason enabling action |
-| Warnings with countdown | partial | partial | no | Engine alerts exist for tank warming, dump and dry-off (`observe-alerts.ts:1694-1768`); the Alerts tab is a plain text list (`journal-panel.tsx:346-362`) with no countdown or persistence |
-| Chores/crew coverage and robotic-milker card | partial | partial | no | `workforce-panel.tsx` lists workers; automation records render in the Equipment desk rule drawer (`equipment-desk.tsx:1334-1438`) with no dairy machine slot or herd link |
-| Manure visible and usable | yes | yes | partial | Manure tab (`office-dialog.tsx:158-162`) and `manure-desk.tsx`; the Milk room does not link to a herd's manure |
-| AI milking/dry-off/breeding decisions | no | no | no | The AI screen lists runs and links to transcripts (`AIScreen.tsx:969-1007`); no per-decision view |
+| Dairy herd surface with tank, SCC, mastitis, components, hold | yes | partial | no | `DairyDesk` (`dairy-desk.tsx:304-414`); dairy tabs (`herd-plan.ts:1055-1068`); `MilkingPanel` (`animals-desk.tsx:1032-1120`) |
+| Bulk-tank temperature with 3/4/9 marks | partial | partial | no | `dairy-desk.tsx:154-176`; `dairy-plan.ts:16-28,49-82`; the gauge is a 0-20 bar with no min/target markers (`game-ui.tsx:136-203`) |
+| Tank widget in the HUD and a dairy card on the map | no | no | no | the HUD carries cash, weather and power only (`farm-summary.tsx:196-262`); `FarmBoard` herds are generic tiles (`farm-board.tsx:205-260`) |
+| Milking rhythm and 2x/3x choice with labour and mastitis hazard | no | partial | no | `set_milking` exists (`registry-livestock-husbandry.ts:933-975`); no catalog chore (`action-catalog.ts:540-590`) |
+| TMR as four required components | partial | partial | no | `RationCard` (`animals-desk.tsx:464-520`); the engine requires four components (`livestock-ration.ts:92-110`); no four-slot picker |
+| Mastitis/SCC and withdrawal clocks | yes | partial | partial | `dairy-desk.tsx:209-220,269-275`; `TreatmentClockList` (`animals-desk.tsx:862-878`); parlour crew (`observe-views.ts:5360-5400`) |
+| Milk sale gate in engine order | yes | partial | no | `milkSaleGate` (`dairy-plan.ts:398-499`); `SaleGateBanner` (`dairy-desk.tsx:147-152`) |
+| Graded milk check preview and receipt | no | partial | no | the receipt is generic (`action-dialog.tsx:895-975`); `milkGrade` and component pricing are engine-only (`dairy-operations.ts:750-780,1420-1450`) |
+| Lactation calendar (305/245/60) and dry-off prompt | partial | partial | no | lactation day and calving due (`dairy-desk.tsx:189-204`); dry-off verb (`action-catalog.ts:1001-1010`); no calendar or curve |
+| Breeding and calving timeline | partial | partial | no | `ReproTimeline` (`herd-plan.ts:365-405`); dairy tab list (`herd-plan.ts:1055-1068`) |
+| Calf, cull and manure as distinct paths | partial | partial | no | cull quote (`animals-desk.tsx:1816,2016-2020`); manure desk; no Calf tab |
+| Empty state and first-run teaching | partial | no | no | `dairy-desk.tsx:21-22`; no dairy objective in `tutorial.ts:97-172` |
+| Daily suggestion | partial | no | no | only a generic withdrawal herd-risk card (`suggestions.ts:250-262`) |
+| AI milking, dry-off and breeding decisions with outcomes | no | no | partial | the trace humanizes tool names and rejection codes only (`decision-trace-panel.tsx:70-90,135`) |
+
+Legend: yes = a dedicated working surface; partial = a generic or read-only surface covers part of it; no = nothing in the dashboard presents it.
 
 ## Gaps
 
-- `DairyHerdRow` deliberately matches `scc`, `mastitisCases` and `milkingsPerDay` in `DAIRY_KEY` (`dairy-plan.ts:102-103`) but has none of those fields (`dairy-plan.ts:74-88`), so the desk filters on data it then discards.
-- `parlourCrew` (due/done/missed milkings, qualified crew, withdrawal ticks, SCC, tank °C) is observed (`observe-views.ts:4687-4709`) but is not in any typed `TurnContext` field and no `_astro` file reads it.
-- The tank is farm-level, not herd-level: `bulkTankObservation(dairyHerds)` (`observe-views.ts:3487`) means every Milk room repeats one temperature and a student cannot tell which cow contaminated the load.
-- The gauge is a current reading with no 3/4/9 °C marks, no trend and no dump threshold (`dairy-desk.tsx:143-161`); heat-leak is invisible until critical.
-- There is no dry-off guided verb: the engine action exists (`registry-livestock-husbandry.ts:1580`) but the catalog has no entry and the alert names a tool, not a button (`observe-alerts.ts:1765`).
-- No milk-check settlement card and no grade/component projection; the sale is a generic product form and `milkSummary` carries no price (`dairy-plan.ts:205-237`).
-- The Animals desk's herd page has no dedicated milking tab (`animals-desk.tsx:517-548`); milking lives only in tool forms.
-- `suggestions.ts:97-341` never nudges "cool the tank" or "ship milk"; `tutorial.ts:70-107` has no dairy objective.
-- No autonomy label distinguishes a model-chosen milking or dry-off from a player one; the Milk room buttons are unlabelled (`dairy-desk.tsx:205-227`).
+- The tank gauge contradicts the engine at 9-10 °C: `tankBand` calls anything at or below 10 °C "warm" (`dairy-plan.ts:16-28`) while the engine's full dump is 9 °C (`dairy-plan.ts:4-12`), so a 9.5 °C tank reads "Warm" though it may already be dumping. The teaching bands are deliberately wider, but the dump-risk state must come from the engine marks.
+- The gauge shows no 3/4/9 ticks: `MetricGauge` is called with `max={20}` and no `min`/`target` (`dairy-desk.tsx:160-166`), so the thresholds live in a paragraph (`dairy-desk.tsx:167-174`), not on the instrument.
+- There is no ship-milk deal: no litres picker, no grade band, no component estimate, no SCC dock, no net before -> after. `milkGrade`/`milkComponentPricing` (`dairy-operations.ts:750-780,1420-1450`) are computed at settlement, and the action receipt prints only generic `*Cents` details (`action-dialog.tsx:913-930`).
+- No milk-check inbox card: the inbox is a generic journal tab (`journal-panel.tsx:31,56,125-127`) and there is no dairy-specific message shape.
+- The Dairy desk shows one withdrawal line (`dairy-desk.tsx:269-275`), and the sale gate has one withdrawal row (`dairy-plan.ts:420-429`); the three clocks the prompt asks for appear only partly, in the herd Health tab via `TreatmentClockList` (`animals-desk.tsx:862-878`).
+- No HPAI banner: the engine has HPAI events and insurance (`insurance-engine.ts:144-158`; `calibrated-livestock.ts:480-484`) but nothing in `dairy-desk.tsx` or `herd-plan.ts` surfaces an HPAI hold; only standstill and quarantine are in the gate (`dairy-plan.ts:400-419`).
+- No dry-off due chip or lactation curve: `lactationDay` and `calvingDue` are printed (`dairy-desk.tsx:189-204`) but there is no 305/245/60 calendar, and the Wood curve exists only in the engine (`dairy-operations.ts:144-170`).
+- The milking-frequency control is not a control: `set_milking` is a `manage_livestock` sub-action (`registry-livestock-husbandry.ts:944-975`) with no catalog entry and no 2x/3x comparison of labour or mastitis hazard.
+- The TMR is a generic ration card; the four required components are not four pickers with stock and missing states, and the heat-intake note is absent.
+- The tank cooler verbs are buried in the generic dairy action list (`dairy-desk.tsx:386-414`) rather than in a tank widget; `cool_tank` and `service_cooler` exist (`action-catalog.ts:552-571`).
+- The Dairy desk empty state names only the tank gate, not the parlor and freestall (`dairy-desk.tsx:21-22`), and no dairy tutorial step exists (`tutorial.ts:97-172`).
+- The parlour crew's next step is printed as an engine phrase (`dairy-desk.tsx:263-267`), often a tool name, rather than a player verb.
 
 ## Proposed UX
 
-- **Keep the Milk room as home** (`dairy-desk.tsx:232-344`) and add depth rather than a second page: a header strip with cows in milk, average days in milk, tank °C, SCC band, milk today and health.
-- **Tank card:** a thermometer with fixed 3/4/9 °C ticks, a state sentence ("3.2 °C - good", "4.4 °C - warming, cooling late", "8.6 °C - dump risk"), spoilage share, cooler capacity and one primary action chosen by state (Bind tank, Emergency cool, Service cooler, Dump load).
-- **Milking card:** today's sessions due/done/missed from `parlourCrew`, a 2x/3x choice with hours and mastitis-hazard delta, and a "missed session: yield lost, not recoverable" row.
-- **TMR card:** four slots (hay, silage, grain, mineral) each with stock, required amount and a missing state; intake and water demand beneath; a heat-intake note when the weather is hot.
-- **Breeding card:** days in milk, dry-off-due chip at day 245, 60-day dry period, gestation countdown, calving history and a 305-day lactation curve with the current point and peak band.
-- **Health card:** mastitis cases with severity, an SCC trend, the antibiotic screen, and three separate clock rows (injectable, feed, milk discard) each with its own remaining time.
-- **Milk-check card:** grade, fat %, protein %, SCC band, base price, each dock as a line, and net - with a preview/settled label pair so the estimate is never mistaken for the settlement.
-- **Ship flow:** Ship -> confirm dialog repeating net and every dock -> blocked state showing "WITHDRAWAL: milk discard 72 h remaining" with "View withdrawal" -> on success the tank resets and the milk check lands in the inbox and journal.
-- **HUD tank widget:** a compact thermometer plus litres and a Cool/Ship button pair; clicking opens the Milk room. It appears only once a dairy herd exists, so the HUD does not grow for non-dairy farms.
-- **Primary flow:** Milk room -> read the tank band and milking row -> act (milk/cool/feed/treat) -> preview -> confirm -> watch the tank settle -> ship -> milk-check card -> repeat tomorrow.
+- Keep the Dairy desk as one page with a sticky milk-room strip and three zones: Today (tank, milkings, SCC), Herd calendar, Actions.
+- Tank widget: a vertical thermometer with engine ticks at 3 °C (target), 4 °C (safe max) and 9 °C (dump), a band label ("Good" / "At limit" / "Dump risk"), litres, and one primary verb that changes with state: "Cool now" when warming, "Ship milk" when cool, "View dump" when dumped. Show "0.6 °C per tick warming" as a rate when the cooler is off.
+- Milking card: "Milked 2 of 2 today · next at Evening", a 2x/3x segmented control with "2x - 1.4 h labour, lower mastitis" and "3x - +15% milk, 2.1 h labour, higher mastitis" beside it, and a link to the parlour crew.
+- TMR card: four rows (hay, silage, grain, mineral), each with stock on hand, a kg input, a missing chip and the expected intake/water; a completeness ring reading "3 of 4 - milk and health pay for the missing silage".
+- Milk check dialog: grade band and multiplier as an estimate, fat/protein from the last test or "not tested", SCC band, base price, each dock as a line, net before -> after cash, and a final receipt that stays in the dialog with "Ship" and "Stored".
+- Lactation strip: a compact 305-day curve with the current point, the peak band, a dry-off chip at day 245 ("Dry off in 12 days") and a calving countdown; text summary and table below.
+- Withdrawal card: three rows - injectable, feed, milk discard - each with its own end time, the treatment that started it, and a marker for which one blocks this ship.
+- Blocked states: a persistent banner over the desk with one sentence and one button per block: "Milk cannot ship: antibiotic withdrawal, 2 days left -> View treatment" / "Tank at 9.4 °C - dump risk -> Turn on cooling" / "SCC over the buyer limit -> Review milking routine".
+- Inbox card: "Milk check - Grade B, 3.6% fat, 3.0% protein, SCC 240k, base X, SCC dock -Y, net Z" with an expander to the tank and herd.
+- HPAI hold: a banner with the cause, days remaining and blocked outlets, reusing the standstill row.
+- Empty state: "No dairy herd yet. Cows need a freestall, a parlor and a working bulk tank" plus three buttons.
 
 ## Data and server needs
 
-- Carry `scc`, `mastitisCases` and `milkingsPerDay` (or `parlourCrew` due/done/missed) into `DairyHerdRow` from the herd observation (`dairy-plan.ts:74-88`, `observe-views.ts:4687-4709`).
-- Add a typed `dairy` desk slice with the tank (temperature, threshold, spoilage, capacity, bound machine, contributing herd ids) so the HUD widget is server-authoritative.
-- Project milk grade, fat, protein, SCC band, base price and each dock with estimate/settled labels from the dairy operations model (`dairy-operations.ts`).
-- Expose the dry-off date and rebreed window as persisted clocks, and the HPAI/milk-hold state with days remaining.
-- Add a blocked-shipment reason enum (WITHDRAWAL / TEMPERATURE / SCC / HPAI) with a plain sentence and enabling action per reason.
-- Return milking, treatment and shipping preview details (net check, three clocks, dry-off consequence) in `PreviewResult.details`.
+- `milkGrade` and `milkComponentPricing` output in the dairy herd view (grade, multiplier, component multiplier, SCC discount, docks) so the ship dialog can show an estimate without inventing a price.
+- A `dumpRisk` field, or the published engine marks plus a threshold-crossing flag; the UI must not derive dump from its own bands.
+- `withdrawalClocks` on `DairyHerdRow` (the projection exists at `observe-views.ts:4140-4160` but is not read by `dairy-plan.ts:115-161`).
+- `dryOffDueDay` / `daysInMilk` and a `lactationPeakDay` to draw the calendar and curve.
+- HPAI hold as a standstill/quarantine cause in the herd view.
+- TMR completeness per component (`ration.missing`) on the dairy row, already in the ration readout.
+- A milk-lot product row with grade and settlement multiplier for the sell preview.
+- A ship-milk preview route or action that returns the graded settlement before commitment.
+- The robot's `milkingEffect` and `missedMilkings` in the automation slice (engine data in `operations.ts:846-897`, absent from `AutomationAssetDeskView`, `protocol.ts:1967-1990`).
 
 ## Accessibility
 
-- Keyboard path: Farm Office -> Dairy tab -> Milk room -> tank card -> action -> confirm; the action dialog already traps focus (`action-dialog.tsx:64`).
-- Tank temperature is always text plus gauge ("3.2 °C - good"), never colour alone; the gauge exposes `aria-valuetext` (`game-ui.tsx:76-81`).
-- Components, prices and SCC use tabular figures with units (°C, L, %, ¢/lb, $).
-- The lactation chart needs a text summary and a data table, as the herd page tables already do (`animals-desk.tsx:201-242`).
-- Reduced motion disables the milk-flow animation; a dump is a static notice, never a flashing alarm.
-- A persistent blocked banner is announced politely, not assertively, and keeps focus where the player was.
+- Keyboard path: map -> herd tile -> Dairy desk -> tank -> ship dialog; the ship dialog must trap focus and return it to the tank button (`useFocusTrap`, `action-dialog.tsx:137`).
+- Tank temperature must be text plus gauge, never colour alone; `MetricGauge` names the label in `aria-valuetext` (`game-ui.tsx:188-196`), so the label must include the band, one decimal and the 3/4/9 marks rather than leaving them as visual ticks.
+- Components, prices and SCC must use tabular figures and units; the current rows already use `tabular-nums` (`dairy-desk.tsx:180-253`).
+- The lactation chart needs a text summary and a data table; there is no chart component today.
+- Reduced motion: no milk-flow animation; the tank value updates instantly.
+- At 360 px the tank gauge, badges and milk-check lines must wrap without horizontal overflow; the header uses `flex-wrap` (`dairy-desk.tsx:116,313`) but the 0-20 bar and long mark paragraph will dominate a narrow column.
+- Axe: the tank gauge name must state "3.2 °C - Good", not a colour; the dump-risk state needs `role="alert"` only when it changes, not a live region on every tick.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows milk is produced daily, must be kept cold and is sold on quality.
-- **Likely misconception:** the tank stays cold on its own, and the milk check is litres times price. The tank card must show warming between actions, and the check must itemize every dock.
-- **First success:** milk the herd, ship one milk check and see the tank reset with grade, components and net pay.
+- **Prerequisites:** milk is produced daily, must be kept cold, and is sold on quality.
+- **Likely misconception:** the tank stays cold on its own; it warms every tick without a working cooler (`dairy-desk.tsx:167-174`; `dairy-operations.ts:178`).
+- **First success:** milk the herd, ship one graded milk check, see the tank reset and the cash line.
 - **Teaching order:** milking rhythm -> tank temperature -> TMR components -> SCC and mastitis -> dry-off and the lactation calendar.
-- **Safe practice:** the "Buy cows -> Ship first milk check -> Keep the tank cold" chain in practice mode before 3x milking and dry-off decisions unlock.
+- **Safe practice:** the "Buy cows -> ship first milk check -> keep the tank cold" chain before 3x milking and dry-off unlock.
 
 ## Usability risks
 
-- **Letting the tank reach 9 °C** - prevention: the gauge turns to a dump-risk state with the consequence stated before the threshold; recovery: "Turn on cooling" plus the dumped-milk line in the journal.
-- **Shipping under withdrawal** - prevention: the ship dialog names WITHDRAWAL with the milk-discard hours left; recovery: the withdrawal card shows all three clocks.
-- **Mixing up withdrawal clocks** - prevention: injectable, feed and milk-discard are separate rows with separate units; recovery: each row states its own remaining time.
-- **Trusting SCC as a vague number** - prevention: the SCC band with a plain label sits beside its price effect; recovery: the milk check shows the dock as a line item.
-- **Reading the preview as the settlement** - prevention: the preview is labelled an estimate and the milk check is the settled value, both with units; recovery: the inbox card pairs the two.
+- **Letting the tank reach dump temperature** - prevention: engine-tick gauge with a dump-risk label and a warming rate; recovery: "Turn on cooling" plus the dumped-milk journal line.
+- **Shipping under withdrawal** - prevention: the ship dialog names WITHDRAWAL with hours left and the clock that blocks it; recovery: the withdrawal card lists all three clocks.
+- **Trusting a rounded tank integer** - prevention: one decimal and a band label; recovery: the dump event names the temperature reached.
+- **Reading SCC as a vague number** - prevention: SCC band with a plain label beside its price effect; recovery: the milk check shows the dock line.
+- **Assuming the milk check equals litres x price** - prevention: the preview shows each dock and the net; recovery: the receipt keeps the lines.
+- **Missing a dry-off date** - prevention: a due chip on the herd and the desk; recovery: the dry-off action with its milk-forgone/feed-saved note (`action-catalog.ts:1001-1010`).
 
 ## Emotional experience and pacing
 
 - **Before:** rhythm and responsibility - animals that need you twice a day.
-- **During:** steady focus with a recurring twinge at the tank temperature and SCC trend.
-- **After:** a clean milk check is quietly satisfying; a refused load is a fair, explained setback.
-- **Peak and ending:** the milk check landing in the inbox is the daily peak and ending; the rhythm is the long arc. Remove panic - the tank should warn before dump temperature, not at it.
+- **During:** steady focus with a recurring twinge at the tank and SCC.
+- **After:** a clean check is quietly satisfying; a refused load is a fair, explained setback.
+- **Peak and ending:** the milk check landing is the daily peak; the rhythm is the long arc. Remove panic - the gauge must warn before the dump.
 
 ## Juice and feedback moments
 
-- **Milking** (level 2): litres flow into the tank gauge and the session counter ticks; reduced motion: numeric litres update; sound: soft churn, opt-in.
-- **Milk check** (level 2): the inbox card stamps the grade and the net rolls to the settled figure; reduced motion: final figures; sound: none.
-- **Tank cooling** (level 1): the thermometer settles toward 3 °C with a "good" label; reduced motion: instant value; sound: none.
-- **Mastitis detected** (level 1): a health card appears with the cow and the discard clock; reduced motion: same; sound: none.
+- **Milking** (level 2): litres fill the tank gauge; reduced motion: numeric litres; sound: soft churn, opt-in.
+- **Milk check** (level 2): the inbox card stamps the grade and the net rolls; reduced motion: final figures; sound: none.
+- **Tank cooling** (level 1): the thermometer settles toward 3 °C with a "Good" label; reduced motion: instant; sound: none.
+- **Mastitis detected** (level 1): a health card appears with the cow and discard clock; reduced motion: same; sound: none.
 
 ## Open questions
 
-- Is twice-daily milking too repetitive over a long run, and should the rhythm compress after the first lactation?
-- Do students read SCC as a herd-level penalty or as a cow-level disease before the first refused load?
-- Should the dump consequence be reversible once, as a lesson, before it becomes permanent?
-- Is the ship-time preview identical to the settlement, or do grade and docks settle later, and how should that gap be labelled?
+- Is twice-daily milking too repetitive over a long run, and should the rhythm compress?
+- Do students read SCC as a herd penalty or a cow disease before the first refused load?
+- Should one dump be reversible as a lesson before it becomes permanent?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] The tank gauge shows the 3/4/9 °C thresholds and the dump consequence.
+- [ ] A student can milk, cool, feed, treat and ship without reading JSON or a tool name.
+- [ ] Milking, treatment and shipping show a preview and a confirmation.
+- [ ] The milk check and every dock are inspectable in the dialog and the inbox.
+- [ ] The tank gauge shows the 3/4/9 marks and the dump consequence, and agrees with the engine at 9 °C.
 - [ ] The TMR shows all four components as required.
-- [ ] SCC and mastitis cases are visible and drive the price before the player ships.
-- [ ] All three withdrawal clocks are shown separately.
-- [ ] A blocked shipment names WITHDRAWAL / TEMPERATURE / SCC in plain language.
-- [ ] Dry-off at the right day is prompted and its consequence explained.
-- [ ] Milk, calf and cull-cow sales are distinct, and manure is reachable from the herd.
-- [ ] The milking schedule shows its labour and mastitis-hazard difference.
+- [ ] Mastitis and SCC are visible and drive the price before the ship button.
+- [ ] All three withdrawal clocks are separate rows.
+- [ ] A blocked shipment names WITHDRAWAL / TEMPERATURE / SCC in plain words with the enabling action.
+- [ ] Dry-off at the right day is prompted and explained.
+- [ ] Milk, calf and cull sales are distinct.
+- [ ] Every number (litres, °C, SCC, cents) is bounded, unit-labelled and formatted; the net is an estimate until settlement.
+- [ ] The ship dialog shows tank, withdrawal and SCC beside the choice and cash before -> after.
+- [ ] A test fails if the tank stops warning before 9 °C or a withdrawal clock stops blocking the ship action.
 
 ## Core dependencies (out of scope)
 
 - Lactation curves, mastitis probabilities, SCC price bands and component yields are engine calibration.
 - Class III and component prices are catalog/engine market truth.
 - HPAI hold and withdrawal durations are engine compliance rules.
-- Heat and cold stress come from the weather system; the UI displays the signal.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-05-livestock-and-wildlife.md`):
-  - complete herd projection
-  - herd standstill/withdrawal
-- **Still open** (this report's own Gaps):
-  - `DairyHerdRow` deliberately matches `scc`, `mastitisCases` and `milkingsPerDay` in `DAIRY_KEY` (`dairy-plan.ts:102-103`) but has none of those fields (`dairy-plan.ts:74-88`), so the desk filters on data it then discards. - _likely addressed - verify_ (wave: "complete herd projection")
-  - `parlourCrew` (due/done/missed milkings, qualified crew, withdrawal ticks, SCC, tank °C) is observed (`observe-views.ts:4687-4709`) but is not in any typed `TurnContext` field and no `_astro` file reads it. - _likely addressed - verify_ (wave: "herd standstill/withdrawal")
-  - The tank is farm-level, not herd-level: `bulkTankObservation(dairyHerds)` (`observe-views.ts:3487`) means every Milk room repeats one temperature and a student cannot tell which cow contaminated the load. - _likely addressed - verify_ (wave: "complete herd projection")
-  - The gauge is a current reading with no 3/4/9 °C marks, no trend and no dump threshold (`dairy-desk.tsx:143-161`); heat-leak is invisible until critical. - still open
-  - There is no dry-off guided verb: the engine action exists (`registry-livestock-husbandry.ts:1580`) but the catalog has no entry and the alert names a tool, not a button (`observe-alerts.ts:1765`). - _likely addressed - verify_ (wave: "species verbs")
-  - No milk-check settlement card and no grade/component projection; the sale is a generic product form and `milkSummary` carries no price (`dairy-plan.ts:205-237`). - still open
-  - The Animals desk's herd page has no dedicated milking tab (`animals-desk.tsx:517-548`); milking lives only in tool forms. - _likely addressed - verify_ (wave: "species module registry")
-  - `suggestions.ts:97-341` never nudges "cool the tank" or "ship milk"; `tutorial.ts:70-107` has no dairy objective. - still open
-  - No autonomy label distinguishes a model-chosen milking or dry-off from a player one; the Milk room buttons are unlabelled (`dairy-desk.tsx:205-227`). - still open
-- **Verification:** 2026-12-13 wave audit; spot-checked in source: `DairyHerdRow` now reads `scc`, `mastitisCases`, qualified crew and milk fat/protein from the parlour/milk slices (`dairy-plan.ts:265-300`), the tank line shows the engine's target/safe-max/full-dump marks with a band label and dump threshold (`dairy-desk.tsx:158-176`; `dairy-plan.ts:40-100`), the herd page renders the per-herd Milk room (`animals-desk.tsx:1095-1128,3140`), dairy tabs come from `speciesModule` (`herd-plan.ts:1055-1071`) and a guided `dairy-dry-off` action exists (`action-catalog.ts:963-971`). Still not found: fixed 3/4/9 °C ticks, the milk-check settlement card with grade/docks, a dairy suggestion or tutorial objective, and an autonomy label on milk-room buttons.
+- Heat and cold stress come from the weather system; the UI only displays the signal.

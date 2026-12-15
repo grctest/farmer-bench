@@ -987,13 +987,11 @@ interface ApiaryContractLossReconciliation {
 }
 
 /**
- * Reconciles persisted pollination contracts after colonies leave the apiary.
- *
- * Accepted contracts naming a removed colony are cancelled exactly like the
- * contract tool's cancel action: released colonies drop their seams and the
- * booking deposit is reversed once behind the shared refund key. Settled
- * contracts are history and keep their colony ids; the invariant requires
- * live colonies only while a contract is accepted.
+ * Reconciles persisted pollination contracts after a colony loss: accepted
+ * contracts naming a removed colony are cancelled exactly like the contract
+ * tool's cancel action, reversing the booking deposit once behind the shared
+ * refund key. Settled contracts keep their colony ids; only accepted contracts
+ * require live colonies.
  */
 function reconcileApiaryContractsAfterColonyLoss(input: {
   readonly contracts: readonly ApiaryPollinationContract[];

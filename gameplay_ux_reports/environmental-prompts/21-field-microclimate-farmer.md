@@ -1,112 +1,118 @@
-# Field-microclimate farmer - gameplay UX analysis
+# Field microclimate - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/environmental-prompts/21-field-microclimate-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the engine assigns, persists and applies per-field microclimate profiles (frost pocket, elevation, hail multiplier, drydown) and projects them with a per-field forecast band, but the Field desk shows only a generic fact list and a stand card: there is no microclimate profile card, morning compare, hail swath card, drydown chart or moisture/frost harvest planner.
+Partially supported - the Field environment board prints each field's frost-pocket offset, elevation, drydown and hail multiplier in one line, and the engine publishes a per-field weather profile with local-versus-regional comparison tools, but there is no Microclimate tab, morning compare, hail swath card, drydown chart or sortable harvest planner.
 
 ## What the prompt asks for
 
-- Show each field's microclimate traits in plain terms: frost-pocket offset, relative elevation, hail risk multiplier and drydown rate.
-- Resolve one regional forecast into per-field weather and show where the fields diverged and why.
-- Explain frost: a cold night changes a field's minimum by pocket offset and elevation, with the stand risk attached.
-- Explain hail: the same swath damages fields differently by multiplier, and the card attributes the difference.
-- Explain drydown: grain moisture after rain falls at each field's rate, so harvest windows differ.
-- Sequence the harvest by moisture and frost risk, with yield and moisture settling accordingly.
-- Three modes: a Field desk Microclimate tab; Manual field/climate forms and the harvest frost gate; an AI cockpit with the calls, per-field returns and rejected calls.
-- Accessibility: keyboard path, sign-and-word temperature differences, units, reduced motion, plain copy for "frost pocket" and "drydown".
+- Show the profile: each field's frost-pocket offset, relative elevation, hail multiplier and drydown rate in plain terms.
+- Resolve the forecast: one regional forecast becomes per-field weather, and the player sees where it diverged.
+- Explain frost: a cold night changes a field's minimum by its pocket offset and elevation, with the stand risk attached.
+- Explain hail: the same swath damages fields differently by their multiplier, and the card attributes the difference.
+- Explain drydown: grain moisture after rain falls at each field's rate, so the harvest window differs.
+- Sequence the harvest: order fields by moisture and frost risk and see yield and moisture settle accordingly.
+- Three modes: a Guided Farm Microclimate tab, brief Manual forms with field pickers, and a cockpit of the calls made and per-field values returned.
+- Honest states: an implicit profile is called implicit, an unavailable drydown says it cannot be projected, and an unpublished hail multiplier is marked unavailable.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Field profile in plain words | no | partial | partial | The observation carries the profile with an `explicit` flag (`src/farmbench/engine/observe.ts:1117-1122`; built at `src/farmbench/engine/observe-views.ts:3169-3181`), and `get_field_microclimate` returns it (`src/farmbench/tools/registry/observability.ts:2369-2455`), but the nested values never render: live metrics keep top-level scalars only (`src/_astro/src/game/record-context.ts:52-62`) and the field desk flattens nested keys only into regex hints (`src/_astro/src/components/game/field-desk.tsx:98-129`, `159-229`) |
-| Morning compare of two fields | no | no | no | No component compares per-field temperatures; `turnContext.fields` is a flat list (`src/_elysia/app/src/protocol.ts:1199`) |
-| Hail swath card with per-field damage | partial | partial | no | `hailDamagePct` and `hailReplantRecommended` are observed (`src/farmbench/engine/observe.ts:1128`, `1148`), the swath is geometric (`src/farmbench/engine/spatial/weather-field.ts:156`), and the multiplier feeds grid hail (`src/farmbench/engine/spatial/grid-tick.ts:1320-1322`); the only Guided trace is an alert sentence (`src/_astro/src/game/crop-plan.ts:365-389`) and no frontend reads the damage field |
-| Drydown chart per field | no | no | no | Drydown settles harvest moisture (`src/farmbench/engine/harvest-moisture.ts:21-45`, `285`) but no chart exists; the harvest readiness block shows a moisture reason only (`src/_astro/src/game/crop-plan.ts:338-344`) |
-| Per-field forecast band | partial | partial | no | `FieldStandCard` renders the engine band with an `estimate` label and units (`src/_astro/src/components/game/field-stand-card.tsx:69-95`, `133-154`, `238-240`) from `weatherOutlook` (`src/farmbench/engine/observe.ts:970-989`) |
-| Harvest planner by moisture and frost risk | no | partial | no | Harvest readiness is one selected field (`src/_astro/src/components/game/crop-desk.tsx:1095-1110`); the field list is not sortable by moisture or frost gate |
-| Frost gate blocks with a reason | no | partial | no | The engine can gate harvest on frost, but the Guided form has no gate row; the generic form shows schema fields only (`src/_astro/src/game/action-catalog.ts:154-161`) |
-| Season recap field comparison | no | no | no | `buildSeasonRecap` has no field section (`src/_astro/src/game/season-recap.ts:295-303`) |
+| Field microclimate profile | partial | partial | partial | One text line per field in the capped environment board (`src/_astro/src/components/game/field-desk.tsx:1197-1324`, micro line `1284-1294`, six-field cap `1199,1321`), mapped from the observation (`field-desk.tsx:1088-1098,1166-1178`; `src/farmbench/engine/observe-views.ts:3790-3804`); `set_field_microclimate` exists only as a specialist form (`src/farmbench/tools/registry/quotes.ts:1004-1080`; `src/_astro/src/game/action-catalog.ts:2657-2680`) |
+| Regional forecast resolving per field | partial | partial | partial | `get_field_microclimate` returns local rain/temperature/wind versus the regional signal (`src/farmbench/tools/registry/observability.ts:2379-2476`) and the engine composes it (`src/farmbench/engine/weather.ts:943-961`); no Guided surface shows both side by side, and `WeatherDayView` is farm-wide only (`src/_elysia/app/src/protocol.ts:3177-3204`) |
+| Frost explained with stand risk | no | partial | no | The only frost gate is on the Nursery card (`src/_astro/src/components/game/nursery-card.tsx:192-213`); the frost-pocket offset is a bare number (`field-desk.tsx:1289-1290`); the field plant action has no gate |
+| Hail attributed per field | no | no | no | The multiplier is applied in engine hail kill (`src/farmbench/engine/crop-kill-gates.ts:37`; `src/farmbench/engine/spatial/grid-tick.ts:929`) and printed as `hail ×1.4` (`field-desk.tsx:1291-1292`); no swath record, hit list or per-field damage table reaches the UI |
+| Drydown trajectory per field | partial | no | no | The board prints `drydown 1.1%/day` (`field-desk.tsx:1291`); harvest readiness turns a crop-level rate into "about N more day(s) to the market band (estimate)" for one field (`src/_astro/src/game/crop-plan.ts:871-883`; `src/_astro/src/components/game/crop-desk.tsx:1576-1578`); no chart and no equilibrium |
+| Harvest sequencing by moisture and frost risk | no | partial | no | Harvest readiness is one active field with reasons (`crop-desk.tsx:1576-1578`; `crop-plan.ts:758-900`); there is no sortable multi-field list, frost gate column or reorder control |
+| Profile values labelled estimate vs explicit | partial | partial | no | The line marks `(explicit)` when the profile was set (`field-desk.tsx:1288`; `weather.ts:920-941`) but tags no value as an estimate, and an implicit profile prints engine defaults as if measured (`observe-views.ts:3790-3804`) |
 | Empty state | no | n/a | n/a | No microclimate surface owns one |
-| Accessibility: sign + word, units, reduced motion, plain copy | no | no | no | No surface; glossary has no `frost pocket` or `drydown` entry (`src/_astro/src/game/glossary.ts`) |
 
-Legend: yes = dedicated player-facing surface; partial = reachable through a generic form, list or log; no = absent.
+Legend: yes = a dedicated, labeled player-facing surface; partial = the value is reachable only through a generic list, form or log; no = absent.
 
 ## Gaps
 
-- **The profile is authored but never spoken.** The catalog defines five siting profiles from sheltered low ground to exposed ridge (`src/farmbench/engine/weather.ts:712-770`), identity assigns one per field (`weather.ts:807-840`), and `fieldWeather` applies elevation and frost-pocket offsets to every field read (`weather.ts:848-904`). The only place a player could see the numbers is a raw JSON expander in the inbox after calling a tool.
-- **The regional-to-field divergence is hidden.** `weatherOutlook` already carries `settled` versus `forecast` plus a band (`observe.ts:970-989`), and `FieldStandCard` draws the band, but it never names the regional reference or the offset that caused the gap, so the "why" is missing.
-- **Hail has no card.** Damage percent, replant recommendation, multiplier and swath geometry all exist; none is shown together, and the multiplier is the whole answer to "why was that field hit harder".
-- **Drydown has no shape.** The player sees a single moisture reason at harvest, not a trajectory toward equilibrium, so they cannot plan which field to cut first.
-- **The planner is a formality.** One field at a time, no sortable moisture/frost table, no grade difference, no lock with a next-safe-window.
-- **No recap lesson.** Nothing compares fields under the same regional weather after the season.
-- **Empty and unavailable states are undefined.** The prompt's honest `profile is implicit` and `drydown unavailable` states have no home.
+- **The profile is a sentence in a crowded board.** Six fields at a time, all microclimate values on one line (`field-desk.tsx:1199,1284-1294`); "Frost pocket: 1.8 °C colder on still nights" is never spelled out, and nothing says what a frost pocket is.
+- **Defaults masquerade as readings.** `publishedFieldWeatherForField` fills `0`, `0`, `1` when the profile is implicit (`weather.ts:932-940`); the board prints those numbers without an "implicit profile" label beyond the missing `(explicit)` suffix.
+- **No compare strip.** `get_field_microclimate` already returns local versus regional weather per field (`observability.ts:2400-2460`) but Guided Farm never shows the two thermometers of the same dawn.
+- **No hail attribution.** The multiplier is engine-applied, yet the player sees no swath, no hit list and no per-field damage, so hail reads as bad luck.
+- **No drydown chart.** The harvest planner cannot show lines toward equilibrium or the harvest-safe band; only one text estimate exists for the active field.
+- **No harvest sequencing.** The planner is a single field's readiness, not a sortable list by moisture, frost risk or grade, and the frost gate with its reason is absent.
+- **No confirm order.** The generic ActionDialog shows a preview but not a numbered field order with moisture, gate and grade rows plus a machine picker.
+- **No in-dialog receipt for a harvest order.** The generic receipt exists (`src/_astro/src/components/game/action-dialog.tsx:86,443-460`) but the planner row is not updated from it.
 
 ## Proposed UX
 
-- **Microclimate tab on the Field desk**, beside the existing record details. Tabs: `Profile`, `This morning`, `Hail`, `Drydown`. The tab strip reuses the herd-page tab pattern with roving tabindex (`src/_astro/src/components/game/animals-desk.tsx:645-674`).
-- **Profile card:** four rows with icon + plain sentence + estimate tag - `Frost pocket: 1.8 °C colder on still nights (estimate)`, `Elevation: +12 m`, `Hail risk: 1.4x the regional swath (estimate)`, `Drydown: 1.1%/day faster than the county (estimate)`. An `implicit` profile says `Not set for this field - showing the engine default` rather than inventing values.
-- **Morning compare strip:** two or three field thermometers for the same dawn, a dashed regional reference line, and an offset label under each gap (`2.4 °C below the regional low - low ground`). Values carry sign and the word `colder`, not colour alone.
-- **Hail swath card:** swath outline on the small field sketch, fields crossed, and a table `Field | Damage | Multiplier | Response` with `1.4x` shown and `multiplier unavailable` when unpublished. The response cell links to `Replant this field` in `FieldStandCard`.
-- **Drydown chart:** moisture on the y-axis, days on the x-axis, one line per field, dashed equilibrium line and a shaded harvest-safe band. The table under it lists `field | today | projected | window`.
-- **Harvest planner:** a sortable field table by moisture, frost risk or expected grade, each row with a lock icon and its reason (`Frost gate closed: 2 °C below threshold; next safe window day 271`). Confirm opens the harvest action with the field, moisture and gate in the preview.
-- **Recap section** `Your fields under one sky`: yield and moisture per field, the same regional weather, and which field's siting paid off.
-- **Empty state:** `No field has a distinct microclimate yet. Profiles appear once fields are placed.` with a link to the map.
-- **Primary flow:** open Profile -> read the morning compare -> check the hail card after a storm -> sort the planner by moisture -> harvest the safe field -> recap.
+- **Microclimate tab on the Field desk** with four cards, opened only for the selected field so the desk never becomes a wall: Profile, Morning compare, Hail swath, Drydown.
+- **Profile card:** four rows in plain words with an icon each - `Frost pocket: 1.8 °C colder on still nights`, `Elevation: +12 m`, `Hail risk: 1.4x the regional swath`, `Drydown: 1.1%/day faster than the county` - and an `estimate` tag on each model value; an implicit profile reads `Not explicitly set - showing the engine default` instead of a bare number.
+- **Morning compare strip:** two or three field thermometers for the same dawn, the regional forecast as a reference line, and one offset label per gap (`-1.8 °C frost pocket`). Fields beyond the strip stay reachable by a field picker.
+- **Hail swath card:** the swath outline over field chips, the fields it crossed, and a damage table `field · damage · multiplier` where an unpublished multiplier reads `unavailable` while the damage stays.
+- **Drydown chart:** moisture on Y, days on X, one line per field, the equilibrium line dashed, the harvest-safe band shaded, plus a text table equivalent. A field with no rate says `cannot be projected` and keeps its measured moisture points.
+- **Harvest planner:** a sortable list (moisture, frost risk, expected grade) with move up/down buttons that announce the new position; each row shows moisture, a frost gate lock with `2 °C below threshold · next safe window day 141`, and expected grade. Confirm opens numbered rows plus a machine picker.
+- **In-dialog receipt:** field, moisture at harvest, grade, dockage and gate state, with `Harvest another field` and `Done`; the planner row updates from the receipt, not a toast.
+- **Empty state:** `No field has a distinct microclimate yet. Profiles appear once fields are placed.` with a link to the field map.
+- **Primary flow:** Field desk -> Microclimate tab -> profile -> morning compare -> harvest planner -> sort -> confirm -> receipt -> recap comparison.
+- **Progressive disclosure:** profile and simple harvest on one field; compare strip with the second field; hail and drydown after the first uneven storm; sequencing and recap once two microclimates exist.
 
 ## Data and server needs
 
-- The data is already in `TurnContext.fields` (`microclimate`, `weatherOutlook`, `hailDamagePct`, `hailReplantRecommended` - `src/farmbench/engine/observe.ts:970-989`, `1117-1122`, `1128`, `1148`). A typed `FieldMicroclimateView` on the protocol (`src/_elysia/app/src/protocol.ts:931-962`) would keep components from re-parsing `unknown[]`.
-- Add the regional reference (today's regional `tMinC/tMaxC/precipMm`) beside each field's settled values so the offset is attributable; the regional read already exists in the engine (`weatherForStateRead`, used at `src/farmbench/tools/registry/foundation.ts:304-309`).
-- Publish the drydown projection as a short trajectory (today, +N days, equilibrium) rather than only the rate; the moisture engine already settles it (`src/farmbench/engine/harvest-moisture.ts:21-45`).
-- Project the frost gate on the harvest tool result so the lock reason and next safe estimate are engine values, not UI guesses.
-- Expose the swath mask per field for the hail sketch; `hailSwathForDay` returns geometry (`src/farmbench/engine/spatial/weather-field.ts:156-203`) but it is not in the observation.
-- Reject calls already carry codes; the cockpit needs the per-field returned values in the transcript, which today shows only tool names and errors (`src/_astro/src/components/game/decision-trace-panel.tsx:163-238`).
+- The published profile already exists per field (`observe-views.ts:3790-3804`); expose it in a typed `TurnContext.fields` slice with `explicit` and a basis, so implicit values are labelled, not printed as measured.
+- Per-field resolved weather (tMin/tMax/rain/wind) versus the regional signal is already computed in `get_field_microclimate` (`observability.ts:2400-2460`); project it for the compare strip.
+- Hail swath records: swath id, fields crossed, per-field damage and the multiplier used, with an unavailable marker when the engine withholds it.
+- Per-field moisture and drydown trajectory inputs (current moisture, equilibrium, rate, source) for the chart; keep "cannot be projected" as an explicit state.
+- Frost gate inputs per field: field minimum, crop threshold and next safe window estimate.
+- Harvest grade and dockage preview per field, engine-settled, so the confirm rows are not UI arithmetic.
+- The `set_field_microclimate` bounds are already engine-side (`quotes.ts:1018-1060`; `weather.ts:770`); the form should show them as helper text and defaults, not invent ranges.
 
 ## Accessibility
 
-- Keyboard path: Field desk -> Microclimate tab -> profile row -> compare -> planner -> confirm; focus returns to the tab.
-- Temperature differences use sign and words (`-2.4 °C, colder`), the frost gate uses a lock icon plus text, and hail uses `x` with tabular figures.
-- The drydown chart has a table equivalent and a text summary; lines are not the only encoding.
-- Reduced motion: drydown lines appear in full and the hail swath does not shake (`src/_astro/src/styles/global.css:216-220`).
-- Plain copy: `frost pocket` = "low ground where cold air settles", `drydown` = "how fast grain loses moisture after rain"; both belong in the glossary (`src/_astro/src/game/glossary.ts` has neither).
+- Keyboard path: Field desk -> Microclimate tab -> profile row -> compare -> harvest planner -> sort/reorder -> confirm; focus returns to the planner row after the receipt.
+- Temperature differences use sign and words ("colder"), the frost gate uses a lock icon plus text; colour is never the only carrier.
+- Temperatures in °C, moisture in %, hail as `×` with tabular figures.
+- The drydown chart has a text-table equivalent and each line an accessible name (`Riverbend, 18.2% now, 1.1%/day, safe band day 9`).
+- Reduced motion: drydown lines appear in full; the hail swath does not shake.
+- At 360 px the tab, compare strip and planner reflow to one column with no horizontal overflow; sort and reorder controls are 44 px targets.
+- First-use plain copy: "frost pocket = low ground where cold air settles", "drydown = how fast grain loses moisture after rain".
+- Axe serious/critical clean with the planner open; each profile row's accessible name is its visible sentence.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** fields differ by position and soil, and frost and hail hit unevenly.
-- **Likely misconception:** the regional forecast is the field forecast. The compare strip shows one forecast with two thermometers and names the offset.
+- **Likely misconception:** the regional forecast is the field forecast. The morning compare shows one forecast with two thermometers and names the offset that explains the gap.
 - **First success:** predicting which field frosts first and seeing the compare strip confirm it.
 - **Teaching order:** profile -> morning difference -> frost -> hail -> drydown -> harvest sequencing -> recap.
-- **Safe practice:** practice sessions (`SessionView.practice`, `src/_elysia/app/src/protocol.ts:580-586`); a harvest can be previewed across fields, and a frost-blocked order is never forced.
+- **Safe practice:** Practice mode; a harvest can be previewed across fields, and a frost-blocked order is never forced.
 
 ## Usability risks
 
-- **The regional number is taken as the field number** - prevention: every per-field figure shows the offset that produced it; recovery: the compare lists the regional reference.
-- **Hail damage seems random** - prevention: the swath card shows multiplier and path; recovery: the field history keeps each swath.
+- **The regional number is taken as the field number** - prevention: every per-field figure shows the offset that produced it; recovery: the compare strip lists the regional reference.
+- **Hail damage seems random** - prevention: the swath card shows the multiplier and the path; recovery: the field history keeps each swath.
 - **Harvest order is chosen by habit** - prevention: the planner sorts by moisture and frost risk and shows the grade difference; recovery: the recap compares the order taken with the best possible.
-- **Trust risk: profiles are model values** - prevention: each is tagged `estimate` with its source; unavailable multipliers are stated, not filled in.
+- **Trust risk: profiles are model values** - prevention: each is tagged estimate with its source and implicit defaults are labelled; unavailable multipliers are stated.
+- **A frost-gated field's lock has no reason** - prevention: the lock carries temperature, threshold and the next safe estimate; recovery: the planner suggests the field that is safe now.
+- **A missing drydown rate reads as "will not dry"** - prevention: "cannot be projected" renders distinctly from a slow rate, with measured moisture kept; recovery: the chart keeps the last measured points.
 
 ## Emotional experience and pacing
 
 - **Before:** familiarity - these fields have personalities.
 - **During:** alertness on a frost night or before a hail forecast.
-- **After:** satisfaction from a field-specific call, or an honest lesson from a wrong one.
-- **Peak and ending:** the peak is the dawn compare after a cold night; the ending is the recap's field table. Remove the feeling that weather is unfair: each difference has a named cause.
+- **After:** the satisfaction of a field-specific call, or an honest lesson from a wrong one.
+- **Peak and ending:** the peak is the dawn compare after a cold night; the ending is the recap's field table. Remove the feeling that weather is unfair: every difference has a named cause.
 
 ## Juice and feedback moments
 
-- **Dawn compare resolves** (level 2): thermometers settle at different heights and offset labels appear; reduced motion: final heights; sound: quiet morning birdsong, opt-in.
-- **Hail swath crosses** (level 2): the path draws and each hit field's damage stamp lands; reduced motion: stamps only; sound: a muffled hail burst, opt-in.
-- **Drydown crosses the safe band** (level 3): the field line enters the harvest band and the planner row unlocks; reduced motion: final line and row; sound: a soft grain rustle, opt-in.
-- Decision surfaces (profile rows, planner confirm) stay at level 1 (`src/_astro/src/game/juice.ts:8-22`).
+- **Dawn compare resolves** (level 2): thermometers settle at different heights and offset labels appear; reduced motion: final heights; sound: quiet birdsong, opt-in.
+- **Hail swath crosses** (level 2): the path draws across fields and each hit field's damage stamp lands; reduced motion: stamps only; sound: a muffled hail burst, opt-in.
+- **Drydown crosses the safe band** (level 3, milestone - first field per season): the line enters the harvest band and the planner row unlocks; reduced motion: final line and row; sound: a soft grain rustle, opt-in.
+- **Decision surfaces stay level 1:** sorting and the confirm dialog never animate while a choice is open.
 
 ## Open questions
 
-- Is a multiplier (`1.4x`) the clearest hail language, or a risk word plus the last damage?
+- Is a multiplier ("1.4x") the clearest hail language, or a risk word plus the last damage?
 - Should the morning compare be a strip of thermometers or a small table?
-- How much drydown physics should be visible before it stops being farm intuition?
+- How much of the drydown physics should be visible before it stops being farm intuition?
 
 ## Acceptance criteria
 
@@ -116,28 +122,18 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - [ ] Each field's frost offset, elevation, hail multiplier and drydown rate are visible in plain words.
 - [ ] A regional forecast visibly resolves into different per-field values with the cause named.
 - [ ] The same hail swath damages fields differently and the card attributes it.
-- [ ] The drydown chart shows per-field trajectories toward equilibrium.
+- [ ] The drydown chart shows per-field moisture trajectories toward equilibrium.
 - [ ] The harvest planner sequences fields by moisture and frost risk, and the frost gate blocks with a reason.
 - [ ] Any profile value the engine does not publish shows an honest unavailable state.
+- [ ] The harvest order ends in an in-dialog receipt with the field, moisture, grade, dockage and gate state, and the planner row updates from it.
+- [ ] The planner is keyboard-sortable and reorderable with announced positions, and the confirm dialog lists the numbered field order with moisture, gate and grade plus a machine picker.
+- [ ] A frost-gated field's lock carries its temperature, threshold and next safe estimate.
+- [ ] A missing drydown rate reads "cannot be projected", distinct from a slow rate, with measured moisture kept.
+- [ ] The Field desk at 360 px has no horizontal overflow, the planner is axe serious/critical clean, and the drydown chart has a text table equivalent.
+- [ ] A test names the behaviour: reordering by frost risk changes the numbered confirm order.
 
 ## Core dependencies (out of scope)
 
-- Per-field weather resolution, frost offsets, elevation, hail damage and drydown are engine systems; the UI displays their output (`src/farmbench/engine/weather.ts:848-970`, `src/farmbench/engine/spatial/weather-field.ts`).
-- Field locations and identity come from the engine (`weather.ts:791-840`).
-- Harvest moisture, grade and yield settlement remain engine authority (`src/farmbench/engine/harvest-moisture.ts`).
-- A per-field swath mask in the observation needs an engine projection; the UI must not recompute the geometry.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
-- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - **The profile is authored but never spoken.** The catalog defines five siting profiles from sheltered low ground to exposed ridge (`src/farmbench/engine/weather.ts:712-770`), identity assigns one per field (`weather.ts:807-840`), and `fieldWeather` applies elevation and frost-pocket offsets to every field read (`weather.ts:848-904`). The only place a player could see the numbers is a raw JSON expander in the inbox after calling a tool.
-  - **The regional-to-field divergence is hidden.** `weatherOutlook` already carries `settled` versus `forecast` plus a band (`observe.ts:970-989`), and `FieldStandCard` draws the band, but it never names the regional reference or the offset that caused the gap, so the "why" is missing.
-  - **Hail has no card.** Damage percent, replant recommendation, multiplier and swath geometry all exist; none is shown together, and the multiplier is the whole answer to "why was that field hit harder".
-  - **Drydown has no shape.** The player sees a single moisture reason at harvest, not a trajectory toward equilibrium, so they cannot plan which field to cut first.
-  - **The planner is a formality.** One field at a time, no sortable moisture/frost table, no grade difference, no lock with a next-safe-window.
-  - **No recap lesson.** Nothing compares fields under the same regional weather after the season.
-  - **Empty and unavailable states are undefined.** The prompt's honest `profile is implicit` and `drydown unavailable` states have no home.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.
+- Per-field weather resolution, frost offsets, elevation, hail damage and drydown are engine systems (`weather.ts:943-961`; `crop-kill-gates.ts:37`); the UI displays their output.
+- Field locations and identity come from the engine.
+- Harvest moisture, grade and yield settlement remain engine authority.

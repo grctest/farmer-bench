@@ -820,7 +820,9 @@ export function ZoneBoard({
                   <td className="px-1 py-0.5 text-right tabular-nums">
                     {row.stripCells ?? '—'}
                   </td>
-                  <td className="px-1 py-0.5 font-mono">{row.stripRange ?? '—'}</td>
+                  <td className="px-1 py-0.5 font-mono">
+                    {row.stripRange ?? '—'}
+                  </td>
                   <td className="px-1 py-0.5">{row.standStage ?? '—'}</td>
                   <td className="px-1 py-0.5 text-right tabular-nums">
                     {row.gddAccrued === undefined
@@ -852,6 +854,104 @@ export function ZoneBoard({
             </tbody>
           </table>
         </div>
+        {zeroRows.length === 0 ? null : (
+          <p className="text-[11px]">
+            <Badge variant="outline">zero rows</Badge>{' '}
+            {zeroRows.map((row) => `${row.fieldId} ${row.id}`).join(', ')}{' '}
+            {zeroRows.length === 1 ? 'is' : 'are'} too small for a cell at this
+            detail;{' '}
+            {zeroRows.length === 1 ? 'it contributes' : 'they contribute'}{' '}
+            nothing to the field mean. Raise detail or enlarge the zone.
+          </p>
+        )}
+        {overlays.length === 0 ? null : (
+          <div className="space-y-1">
+            <h4 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              Strip overlay
+            </h4>
+            {overlays.map((overlay) => {
+              const totalRows =
+                overlay.fieldRows ??
+                overlay.bands.reduce((sum, band) => sum + band.rows, 0) +
+                  (overlay.headlandRows ?? 0);
+              const width = (rowCount: number): string =>
+                totalRows > 0 ? `${(rowCount / totalRows) * 100}%` : '0%';
+              const bandRange = (band: { startRow: number; rows: number }) =>
+                band.rows <= 1
+                  ? String(band.startRow)
+                  : `${band.startRow}–${band.startRow + band.rows - 1}`;
+              const bandText = overlay.bands
+                .map(
+                  (band) =>
+                    `${band.zoneId} ${band.rows} row${band.rows === 1 ? '' : 's'} (${bandRange(band)})`,
+                )
+                .join(' · ');
+              const headlandRows = overlay.headlandRows ?? 0;
+              return (
+                <div key={overlay.fieldId} className="space-y-0.5">
+                  <p className="font-mono text-[10px] text-muted-foreground">
+                    {overlay.fieldId}
+                  </p>
+                  {overlay.unavailable !== undefined ? (
+                    <p className="text-[11px] text-muted-foreground">
+                      Not published - {overlay.unavailable}.
+                    </p>
+                  ) : (
+                    <>
+                      <div
+                        className="flex h-3 w-full overflow-hidden rounded border"
+                        role="img"
+                        aria-label={`${overlay.fieldId} strips: ${bandText}${headlandRows > 0 ? ` · headland ${headlandRows} rows` : ''}`}
+                      >
+                        {overlay.bands.map((band, index) => (
+                          <div
+                            key={`${band.zoneId}:${band.startRow}`}
+                            className={`h-full ${
+                              index % 4 === 0
+                                ? 'bg-chart-1/60'
+                                : index % 4 === 1
+                                  ? 'bg-chart-2/60'
+                                  : index % 4 === 2
+                                    ? 'bg-chart-3/60'
+                                    : 'bg-chart-4/60'
+                            }`}
+                            style={{ width: width(band.rows) }}
+                            title={`${band.zoneId} rows ${bandRange(band)}`}
+                          />
+                        ))}
+                        {headlandRows > 0 ? (
+                          <div
+                            className="h-full bg-muted-foreground/20"
+                            style={{ width: width(headlandRows) }}
+                            title={`headland ${headlandRows} rows`}
+                          />
+                        ) : null}
+                      </div>
+                      <p className="text-[11px] text-muted-foreground">
+                        {bandText}
+                        {headlandRows > 0
+                          ? ` · headland ${headlandRows} rows`
+                          : ''}
+                        {overlay.fieldCells === undefined
+                          ? ''
+                          : ` · ${overlay.fieldCells.toLocaleString('en-US')} field cells`}
+                        {overlay.reconcile === true
+                          ? ' · strips + headland = field'
+                          : overlay.reconcile === false
+                            ? ' · totals disagree - report this'
+                            : ''}
+                      </p>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+            <p className="text-[11px] text-muted-foreground">
+              Bands run top to bottom in row order; headland is the tail no
+              strip covers. Rows follow acreage with largest-remainder rounding.
+            </p>
+          </div>
+        )}
         {rows.some((row) => row.acres <= 0) ? (
           <p className="text-[11px] text-muted-foreground">
             A zone with no acres contributes nothing to the field mean.

@@ -1,28 +1,39 @@
-// biome-ignore-all lint/a11y/useSemanticElements: SVG map cells and groups cannot be HTML elements
-
-import { speciesGlyph } from '@/game/species-glyph';
+import { useState } from 'react';
+import {
+  growthBand,
+  growthBarClass,
+  growthLabel,
+  growthProgress,
+} from '@/game/growth-stage';
+import { phaseGradient } from '@/game/phase-style';
+import { speciesLabel } from '@/game/species-label';
 import type {
   BuildingTile,
+  FieldRiskTile,
   FieldTile,
   HealthBand,
   HerdTile,
 } from '@/game/view-model';
-import { layoutFields } from '../../game/map-layout.ts';
-import { FarmScene } from './farm-scene';
 
 export type FarmSelection =
   | { readonly kind: 'field' | 'herd' | 'building'; readonly id: string }
   | undefined;
 
-const CROP_FILLS = [
-  'fill-emerald-500/40',
-  'fill-amber-400/40',
-  'fill-lime-500/40',
-  'fill-sky-400/40',
-  'fill-violet-400/40',
-  'fill-rose-400/40',
-  'fill-cyan-400/40',
-  'fill-orange-400/40',
+export interface ApiaryTileSummary {
+  readonly hives: number;
+  readonly inBloom: number;
+  readonly needsAttention: number;
+}
+
+const CROP_TONES = [
+  'text-emerald-600/70',
+  'text-amber-600/70',
+  'text-lime-600/70',
+  'text-sky-600/70',
+  'text-violet-600/70',
+  'text-rose-600/70',
+  'text-cyan-600/70',
+  'text-orange-600/70',
 ] as const;
 
 function hash(value: string): number {
@@ -33,10 +44,33 @@ function hash(value: string): number {
   return result;
 }
 
-function cropFill(crop: string | undefined): string {
-  if (crop === undefined) return 'fill-muted';
-  return CROP_FILLS[hash(crop) % CROP_FILLS.length] ?? CROP_FILLS[0];
+/** Row colour for a crop; the name is always printed beside it. */
+export function cropTone(crop: string | undefined): string {
+  if (crop === undefined) return 'text-muted-foreground/60';
+  return CROP_TONES[hash(crop) % CROP_TONES.length] ?? CROP_TONES[0];
 }
+
+const HEALTH_BAND_LABELS: Record<HealthBand, string> = {
+  good: 'Good',
+  fair: 'Fair',
+  poor: 'Poor',
+  critical: 'Critical',
+};
+
+const HEALTH_BAND_BARS: Record<HealthBand, string> = {
+  good: 'bg-success',
+  fair: 'bg-chart-2',
+  poor: 'bg-warning',
+  critical: 'bg-destructive',
+};
+
+const RISK_TONES: Record<FieldRiskTile['tone'], string> = {
+  info: 'border-border bg-muted/40',
+  success: 'border-success/40 bg-success/15',
+  warning: 'border-warning/40 bg-warning/10 text-warning',
+  danger: 'border-destructive/40 bg-destructive/10 text-destructive',
+  muted: 'border-border text-muted-foreground',
+};
 
 function selectedClass(
   selection: FarmSelection,
@@ -48,21 +82,118 @@ function selectedClass(
     : '';
 }
 
-const HEALTH_BAND_LABELS: Record<HealthBand, string> = {
-  good: 'Good',
-  fair: 'Fair',
-  poor: 'Poor',
-  critical: 'Critical',
-};
+function riskChips(risk: readonly FieldRiskTile[] | undefined) {
+  if (risk === undefined || risk.length === 0) return null;
+  return (
+    <div className="flex flex-wrap gap-1">
+      {risk.map((chip) => (
+        <span
+          key={chip.id}
+          title={chip.detail}
+          className={`rounded border px-1 text-[11px] leading-4 ${RISK_TONES[chip.tone]}`}
+        >
+          {chip.label} <span className="tabular-nums">{chip.value}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
 
-const HEALTH_BAND_CLASSES: Record<HealthBand, string> = {
-  good: 'border-emerald-500/50 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-  fair: 'border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300',
-  poor: 'border-orange-500/50 bg-orange-500/10 text-orange-700 dark:text-orange-300',
-  critical: 'border-red-500/50 bg-red-500/10 text-red-700 dark:text-red-300',
-};
+/** Growth bar with the engine's own stage words beneath it. */
+function StageBar({ stage }: { stage: string }) {
+  const band = growthBand(stage);
+  if (band === undefined) {
+    return (
+      <p className="truncate text-xs text-muted-foreground">{stage}</p>
+    );
+  }
+  return (
+    <div className="space-y-0.5">
+      <div
+        className="h-1 overflow-hidden rounded bg-muted"
+        title={growthLabel(band)}
+      >
+        <div
+          className={`h-full ${growthBarClass(band)}`}
+          style={{ width: `${growthProgress(band)}%` }}
+        />
+      </div>
+      <p className="truncate text-xs text-muted-foreground">{stage}</p>
+    </div>
+  );
+}
 
-/** Alert texts stay words, so meaning never relies on the dot colour alone. */
+function FieldCard({
+  field,
+  selection,
+  onSelect,
+  onInspect,
+}: {
+  field: FieldTile;
+  selection: FarmSelection;
+  onSelect: (kind: 'field', id: string) => void;
+  onInspect: (key: string | undefined) => void;
+}) {
+  const fallow = field.crop === undefined;
+  const selected =
+    selection?.kind === 'field' && selection.id === field.id;
+  const sensors = field.sensors?.length ?? 0;
+  const expired =
+    field.sensors?.some((sensor) => sensor.expired === true) ?? false;
+  const title = [
+    `Field ${field.id}`,
+    field.crop ?? 'fallow',
+    field.stage,
+    field.acres === undefined ? undefined : `${field.acres} acres`,
+    sensors === 0 ? 'no sensors' : `${sensors} sensors${expired ? ', expired' : ''}`,
+    'Click to select.',
+  ]
+    .filter((part): part is string => part !== undefined)
+    .join(' · ');
+  return (
+    <button
+      type="button"
+      data-farm-entity="field"
+      title={title}
+      aria-pressed={selected}
+      onClick={() => onSelect('field', field.id)}
+      onMouseEnter={() => onInspect(`field:${field.id}`)}
+      onMouseLeave={() => onInspect(undefined)}
+      onFocus={() => onInspect(`field:${field.id}`)}
+      onBlur={() => onInspect(undefined)}
+      className={`fb-focus fb-press group overflow-hidden rounded-xl border bg-card text-left transition hover:-translate-y-0.5 hover:border-primary/60 ${selectedClass(selection, 'field', field.id)}`}
+    >
+      <div
+        aria-hidden="true"
+        className={`relative h-14 border-b ${
+          fallow
+            ? 'fb-furrows bg-muted/40'
+            : `fb-crop-rows bg-amber-100/60 dark:bg-amber-950/25 ${cropTone(field.crop)}`
+        }`}
+      >
+        <span className="absolute right-1 top-1 rounded bg-background/85 px-1 font-mono text-[11px] tabular-nums text-foreground">
+          {field.acres ?? '?'} ac
+        </span>
+      </div>
+      <div className="space-y-1 p-2">
+        <div className="flex items-baseline justify-between gap-1">
+          <span className="font-mono text-sm font-semibold">{field.id}</span>
+          <span className="truncate text-xs text-muted-foreground">
+            {field.crop ?? 'fallow'}
+          </span>
+        </div>
+        {field.stage === undefined ? null : <StageBar stage={field.stage} />}
+        {riskChips(field.risk)}
+        <p className="text-[11px] text-muted-foreground">
+          {sensors === 0
+            ? 'no sensors'
+            : `${sensors} sensor${sensors === 1 ? '' : 's'}${expired ? ' · expired' : ''}`}
+        </p>
+      </div>
+    </button>
+  );
+}
+
 function herdAlerts(herd: HerdTile): readonly string[] {
   const alerts: string[] = [];
   if (herd.heatDanger === true) alerts.push('Heat danger');
@@ -71,29 +202,290 @@ function herdAlerts(herd: HerdTile): readonly string[] {
   return alerts;
 }
 
-function herdAriaLabel(herd: HerdTile): string {
-  const parts = [`Herd ${herd.id}`, herd.species ?? 'species unknown'];
-  if (herd.head !== undefined) parts.push(`${herd.head} head`);
-  if (herd.healthBand !== undefined) parts.push(`health ${herd.healthBand}`);
-  for (const alert of herdAlerts(herd)) parts.push(alert.toLowerCase());
-  return parts.join(', ');
+function HerdCard({
+  herd,
+  selection,
+  onSelect,
+  onInspect,
+}: {
+  herd: HerdTile;
+  selection: FarmSelection;
+  onSelect: (kind: 'herd', id: string) => void;
+  onInspect: (key: string | undefined) => void;
+}) {
+  const alerts = herdAlerts(herd);
+  const species = speciesLabel(herd.species);
+  const extras = [
+    herd.productUnits === undefined
+      ? undefined
+      : `products ${herd.productUnits}`,
+    herd.calvingDueDay === undefined
+      ? undefined
+      : `calving day ${herd.calvingDueDay}`,
+    herd.welfareBand === undefined
+      ? undefined
+      : `welfare ${herd.welfareBand}`,
+  ].filter((entry): entry is string => entry !== undefined);
+  const title = [
+    `Herd ${herd.id}`,
+    species,
+    herd.head === undefined ? undefined : `${herd.head} head`,
+    herd.healthBand === undefined
+      ? undefined
+      : `health ${HEALTH_BAND_LABELS[herd.healthBand]}`,
+    alerts.length === 0 ? undefined : alerts.join(', '),
+    'Click to select.',
+  ]
+    .filter((part): part is string => part !== undefined)
+    .join(' · ');
+  return (
+    <button
+      type="button"
+      data-farm-entity="herd"
+      title={title}
+      aria-pressed={selection?.kind === 'herd' && selection.id === herd.id}
+      onClick={() => onSelect('herd', herd.id)}
+      onMouseEnter={() => onInspect(`herd:${herd.id}`)}
+      onMouseLeave={() => onInspect(undefined)}
+      onFocus={() => onInspect(`herd:${herd.id}`)}
+      onBlur={() => onInspect(undefined)}
+      className={`fb-focus fb-press rounded-xl border bg-card p-2 text-left transition hover:-translate-y-0.5 hover:border-primary/60 ${selectedClass(
+        selection,
+        'herd',
+        herd.id,
+      )}`}
+    >
+      <div className="flex items-baseline justify-between gap-1">
+        <span className="font-mono text-sm font-semibold">{herd.id}</span>
+        {herd.head === undefined ? null : (
+          <span className="text-xs tabular-nums text-muted-foreground">
+            {herd.head} head
+          </span>
+        )}
+      </div>
+      <p className="truncate text-xs text-muted-foreground">{species}</p>
+      {herd.healthBand === undefined ? null : (
+        <div className="mt-1 space-y-0.5">
+          <div className="h-1.5 overflow-hidden rounded bg-muted">
+            <div
+              className={`h-full ${HEALTH_BAND_BARS[herd.healthBand]}`}
+              style={{ width: `${Math.min(100, herd.healthPct ?? 0)}%` }}
+            />
+          </div>
+          <p className="text-[11px] text-muted-foreground">
+            {HEALTH_BAND_LABELS[herd.healthBand]}
+            {herd.healthPct === undefined ? '' : ` ${herd.healthPct}%`}
+          </p>
+        </div>
+      )}
+      {extras.length === 0 ? null : (
+        <p className="mt-0.5 text-[11px] text-muted-foreground">
+          {extras.join(' · ')}
+        </p>
+      )}
+      {alerts.length === 0 ? null : (
+        <p className="mt-0.5 text-[11px] text-warning">{alerts.join(' · ')}</p>
+      )}
+    </button>
+  );
 }
 
-export interface ApiaryTileSummary {
-  readonly hives: number;
-  readonly inBloom: number;
-  readonly needsAttention: number;
+function BuildingCard({
+  building,
+  selection,
+  onSelect,
+  onInspect,
+}: {
+  building: BuildingTile;
+  selection: FarmSelection;
+  onSelect: (kind: 'building', id: string) => void;
+  onInspect: (key: string | undefined) => void;
+}) {
+  const title = [
+    `Building ${building.label}`,
+    building.capacity === undefined
+      ? undefined
+      : `capacity ${building.capacity}`,
+    building.condition === undefined
+      ? undefined
+      : `condition ${building.condition}%`,
+    'Click to select.',
+  ]
+    .filter((part): part is string => part !== undefined)
+    .join(' · ');
+  return (
+    <button
+      type="button"
+      data-farm-entity="building"
+      title={title}
+      aria-pressed={
+        selection?.kind === 'building' && selection.id === building.id
+      }
+      onClick={() => onSelect('building', building.id)}
+      onMouseEnter={() => onInspect(`building:${building.id}`)}
+      onMouseLeave={() => onInspect(undefined)}
+      onFocus={() => onInspect(`building:${building.id}`)}
+      onBlur={() => onInspect(undefined)}
+      className={`fb-focus fb-press rounded-xl border bg-card p-2 text-left transition hover:-translate-y-0.5 hover:border-primary/60 ${selectedClass(
+        selection,
+        'building',
+        building.id,
+      )}`}
+    >
+      <div className="flex items-baseline justify-between gap-1">
+        <span className="truncate text-sm font-semibold">{building.label}</span>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {building.capacity === undefined
+          ? 'building'
+          : `capacity ${building.capacity}`}
+      </p>
+      {building.condition === undefined ? null : (
+        <div className="mt-1 space-y-0.5">
+          <div className="h-1.5 overflow-hidden rounded bg-muted">
+            <div
+              className="h-full bg-chart-4"
+              style={{ width: `${Math.min(100, building.condition)}%` }}
+            />
+          </div>
+          <p className="text-[11px] text-muted-foreground">
+            condition {building.condition}%
+          </p>
+        </div>
+      )}
+    </button>
+  );
 }
 
+function ApiaryCard({
+  apiary,
+  onOpen,
+  onInspect,
+}: {
+  apiary: ApiaryTileSummary;
+  onOpen: () => void;
+  onInspect: (key: string | undefined) => void;
+}) {
+  return (
+    <button
+      type="button"
+      data-farm-entity="apiary"
+      title="Apiary · opens the hive records."
+      aria-label={`Apiary: ${apiary.hives} hives${
+        apiary.inBloom === 0 ? '' : `, ${apiary.inBloom} in bloom`
+      }${
+        apiary.needsAttention === 0
+          ? ''
+          : `, ${apiary.needsAttention} need attention`
+      }`}
+      onClick={onOpen}
+      onMouseEnter={() => onInspect('apiary')}
+      onMouseLeave={() => onInspect(undefined)}
+      onFocus={() => onInspect('apiary')}
+      onBlur={() => onInspect(undefined)}
+      className="fb-focus fb-press rounded-xl border bg-card p-2 text-left transition hover:-translate-y-0.5 hover:border-primary/60"
+    >
+      <div className="flex items-baseline justify-between gap-1">
+        <span className="text-sm font-semibold">Apiary</span>
+      </div>
+      <p className="text-xs text-muted-foreground">{apiary.hives} hives</p>
+      {apiary.inBloom === 0 ? null : (
+        <p className="text-[11px] text-muted-foreground">
+          {apiary.inBloom} in bloom
+        </p>
+      )}
+      {apiary.needsAttention === 0 ? null : (
+        <p className="text-[11px] text-warning">
+          {apiary.needsAttention} need attention
+        </p>
+      )}
+    </button>
+  );
+}
+
+function joined(parts: readonly (string | undefined)[]): string {
+  return parts
+    .filter((part): part is string => part !== undefined)
+    .join(' · ');
+}
+
+/** One-line inspector for the hovered or focused card, in plain words. */
+function inspectLine(
+  inspected: string | undefined,
+  fields: readonly FieldTile[],
+  herds: readonly HerdTile[],
+  buildings: readonly BuildingTile[],
+  apiary: ApiaryTileSummary | undefined,
+): string {
+  if (inspected === undefined) return 'Hover or focus a card to inspect it.';
+  const [kind, id] = inspected.split(':');
+  if (kind === 'field') {
+    const field = fields.find((entry) => entry.id === id);
+    if (field === undefined) return 'Field not found.';
+    return joined([
+      `Field ${field.id}`,
+      field.crop ?? 'fallow',
+      field.stage,
+      field.acres === undefined ? undefined : `${field.acres} ac`,
+      field.sensors === undefined || field.sensors.length === 0
+        ? 'no sensors'
+        : `${field.sensors.length} sensor${field.sensors.length === 1 ? '' : 's'}`,
+    ]);
+  }
+  if (kind === 'herd') {
+    const herd = herds.find((entry) => entry.id === id);
+    if (herd === undefined) return 'Herd not found.';
+    return joined([
+      `Herd ${herd.id}`,
+      speciesLabel(herd.species),
+      herd.head === undefined ? undefined : `${herd.head} head`,
+      herd.healthBand === undefined
+        ? undefined
+        : `health ${HEALTH_BAND_LABELS[herd.healthBand]}`,
+      herd.healthPct === undefined ? undefined : `${herd.healthPct}%`,
+      herd.welfareBand === undefined ? undefined : `welfare ${herd.welfareBand}`,
+      ...herdAlerts(herd),
+    ]);
+  }
+  if (kind === 'building') {
+    const building = buildings.find((entry) => entry.id === id);
+    if (building === undefined) return 'Building not found.';
+    return joined([
+      `Building ${building.label}`,
+      building.capacity === undefined
+        ? undefined
+        : `capacity ${building.capacity}`,
+      building.condition === undefined
+        ? undefined
+        : `condition ${building.condition}%`,
+    ]);
+  }
+  if (kind === 'apiary' && apiary !== undefined) {
+    return joined([
+      'Apiary',
+      `${apiary.hives} hives`,
+      apiary.inBloom === 0 ? undefined : `${apiary.inBloom} in bloom`,
+      apiary.needsAttention === 0
+        ? undefined
+        : `${apiary.needsAttention} need attention`,
+    ]);
+  }
+  return 'Hover or focus a card to inspect it.';
+}
+
+/**
+ * Farmstead board: one clickable card per field, herd, building and the
+ * apiary, each with a procedural CSS micro-visual instead of an illustrated
+ * map. Scales to any entity count and keeps one grammar for every entity.
+ */
 export function FarmBoard({
   fields,
   herds,
   buildings,
   apiary,
-  phase = 'morning',
   season,
-  barnTint = 'fill-chart-4',
-  celebrate,
+  phase,
+  crest,
   selection,
   onSelect,
   onOpenApiary,
@@ -102,338 +494,93 @@ export function FarmBoard({
   herds: readonly HerdTile[];
   buildings: readonly BuildingTile[];
   apiary?: ApiaryTileSummary;
-  phase?: string;
+  /** Season word for the board header. */
   season?: string;
-  /** Cosmetic barn paint earned from milestones. */
-  barnTint?: string;
-  /** Field to flash after a successful chore; `key` restarts the animation. */
-  celebrate?: { readonly fieldId: string; readonly key: number };
+  /** Time of day, drawn as a thin ribbon above the board. */
+  phase?: string;
+  /** Cosmetic crest colour earned from milestones. */
+  crest?: string;
   selection: FarmSelection;
   onSelect: (kind: 'field' | 'herd' | 'building', id: string) => void;
   onOpenApiary?: () => void;
 }) {
-  const rects = layoutFields(
-    fields.map((field) => ({
-      id: field.id,
-      label: field.label,
-      ...(field.crop === undefined ? {} : { crop: field.crop }),
-      ...(field.stage === undefined ? {} : { stage: field.stage }),
-      ...(field.acres === undefined ? {} : { acres: field.acres }),
-    })),
-    { x: 38, y: 22, width: 59, height: 28 },
-    0.8,
-  );
+  const [inspected, setInspected] = useState<string | undefined>(undefined);
   const acres = fields.reduce((total, field) => total + (field.acres ?? 0), 0);
   return (
-    <div className="rounded-xl border bg-card p-3">
-      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2 font-mono text-xs text-muted-foreground">
-        <span className="font-semibold uppercase tracking-[0.18em] text-foreground">
-          ▣ farmstead{season === undefined ? '' : ` · ${season}`}
-        </span>
-        <span>
-          {fields.length} fields · {acres} ac · {herds.length} herds ·{' '}
-          {buildings.length} buildings
-        </span>
-      </div>
-
-      <svg
-        viewBox="0 0 100 60"
-        className="h-auto w-full"
-        role="group"
-        aria-label="Farm map sized by field acres"
-      >
-        <desc>
-          A top-down farmstead: fields sized by acreage, a barn, trees, a
-          tractor, pens for the herds and hives for the apiary.
-        </desc>
-        <defs>
-          <pattern
-            id="fb-furrow"
-            width="2.4"
-            height="2.4"
-            patternUnits="userSpaceOnUse"
-          >
-            <rect width="2.4" height="2.4" className="fill-muted/50" />
-            <path
-              d="M0 1.2 H2.4"
-              className="stroke-border"
-              strokeWidth="0.35"
-            />
-          </pattern>
-        </defs>
-        <FarmScene
-          phase={phase}
-          {...(season === undefined ? {} : { season })}
-          herds={herds}
-          {...(apiary === undefined ? {} : { apiaryHives: apiary.hives })}
-          barnTint={barnTint}
+    <section aria-label="Farmstead" className="rounded-xl border bg-card p-3">
+      {phase === undefined ? null : (
+        <div
+          aria-hidden="true"
+          className={`mb-2 h-1 rounded-full bg-gradient-to-r ${phaseGradient(phase)}`}
         />
+      )}
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-xs font-semibold uppercase tracking-[0.18em]">
+          <span aria-hidden="true" className={crest ?? 'text-chart-4'}>
+            ▣
+          </span>{' '}
+          Farmstead{season === undefined ? '' : ` · ${season}`}
+        </h2>
+        <p className="text-xs text-muted-foreground">
+          {fields.length} field{fields.length === 1 ? '' : 's'} · {acres} ac ·{' '}
+          {herds.length} herd{herds.length === 1 ? '' : 's'} · {buildings.length}{' '}
+          building{buildings.length === 1 ? '' : 's'}
+        </p>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {fields.length === 0 ? (
-          <text
-            x="67.5"
-            y="36"
-            textAnchor="middle"
-            className="fill-muted-foreground font-mono text-[2.6px]"
-          >
-            no fields yet - start one from the Field desk
-          </text>
-        ) : null}
-        {rects.map((rect) => {
-          const selected =
-            selection?.kind === 'field' && selection.id === rect.id;
-          const showId = rect.width > 9 && rect.height > 4;
-          const showCrop =
-            rect.width > 9 && rect.height > 8 && rect.field.crop !== undefined;
-          const showStage =
-            showCrop &&
-            rect.width > 22 &&
-            rect.height > 12 &&
-            rect.field.stage !== undefined;
-          const showAcres =
-            rect.width > 14 &&
-            rect.height > 10 &&
-            rect.field.acres !== undefined;
-          const open = () => onSelect('field', rect.id);
-          const cropText =
-            rect.field.crop === undefined ? '' : `, ${rect.field.crop}`;
-          const idSize = Math.min(5, Math.max(2.4, rect.width / 18));
-          const cropSize = idSize * 0.78;
-          const fallow = rect.field.crop === undefined;
-          return (
-            <g
-              key={rect.id}
-              role="button"
-              tabIndex={0}
-              aria-pressed={selected}
-              aria-label={`Field ${rect.id}${cropText}`}
-              onClick={open}
-              onKeyDown={(event) => {
-                if (event.key !== 'Enter' && event.key !== ' ') return;
-                event.preventDefault();
-                open();
-              }}
-              className="fb-focus cursor-pointer outline-none"
-            >
-              <rect
-                x={rect.x}
-                y={rect.y}
-                width={rect.width}
-                height={rect.height}
-                rx="1"
-                fill={fallow ? 'url(#fb-furrow)' : undefined}
-                className={`${fallow ? '' : cropFill(rect.field.crop)} ${
-                  selected ? 'stroke-foreground' : 'stroke-border'
-                } stroke-[0.35] hover:opacity-80`}
-              />
-              {showId ? (
-                <text
-                  x={rect.x + 1}
-                  y={rect.y + idSize + 0.6}
-                  className="fill-foreground font-mono font-semibold"
-                  fontSize={idSize}
-                >
-                  {rect.id}
-                </text>
-              ) : null}
-              {showCrop ? (
-                <text
-                  x={rect.x + 1}
-                  y={rect.y + idSize + cropSize + 1}
-                  className="fill-foreground/70 font-mono"
-                  fontSize={cropSize}
-                >
-                  {rect.field.crop}
-                </text>
-              ) : null}
-              {showStage ? (
-                <text
-                  x={rect.x + 1}
-                  y={rect.y + idSize + cropSize * 2 + 1.4}
-                  className="fill-foreground/50 font-mono"
-                  fontSize={cropSize * 0.85}
-                >
-                  {rect.field.stage.slice(0, 18)}
-                </text>
-              ) : null}
-              {showAcres ? (
-                <text
-                  x={rect.x + 1}
-                  y={rect.y + rect.height - 1}
-                  className="fill-foreground/60 font-mono"
-                  fontSize={cropSize * 0.9}
-                >
-                  {rect.field.acres} ac
-                </text>
-              ) : null}
-              {fallow && rect.width > 9 && rect.height > 8 ? (
-                <text
-                  x={rect.x + 1}
-                  y={rect.y + idSize + cropSize + 1}
-                  className="fill-muted-foreground font-mono"
-                  fontSize={cropSize}
-                >
-                  fallow
-                </text>
-              ) : null}
-              {celebrate !== undefined && celebrate.fieldId === rect.id ? (
-                <rect
-                  key={`${rect.id}-${celebrate.key}`}
-                  x={rect.x}
-                  y={rect.y}
-                  width={rect.width}
-                  height={rect.height}
-                  rx="1"
-                  className="fb-burst pointer-events-none fill-none stroke-success stroke-2"
-                />
-              ) : null}
-            </g>
-          );
-        })}
-      </svg>
-
-      <div className="mt-2 grid grid-cols-2 gap-1 sm:grid-cols-3 lg:grid-cols-4">
-        {herds.map((herd) => {
-          const alerts = herdAlerts(herd);
-          return (
-            <button
-              key={herd.id}
-              type="button"
-              aria-label={herdAriaLabel(herd)}
-              aria-pressed={
-                selection?.kind === 'herd' && selection.id === herd.id
-              }
-              onClick={() => onSelect('herd', herd.id)}
-              className={`fb-focus rounded border border-chart-2/50 bg-chart-2/10 px-1.5 py-1.5 text-left font-mono text-xs hover:bg-muted ${selectedClass(
-                selection,
-                'herd',
-                herd.id,
-              )}`}
-            >
-              <div className="flex items-baseline justify-between gap-1">
-                <span className="truncate">{herd.id}</span>
-                <span
-                  aria-hidden="true"
-                  className="rounded bg-chart-2/20 px-1 font-semibold"
-                >
-                  {speciesGlyph(herd.species)}
-                </span>
-              </div>
-              <div className="truncate text-muted-foreground">
-                {herd.species ?? 'herd'}
-                {herd.head === undefined ? '' : ` · ${herd.head} head`}
-              </div>
-              {herd.healthBand === undefined ? null : (
-                <div className="mt-0.5 flex flex-wrap items-center gap-1">
-                  <span
-                    className={`rounded border px-1 text-[11px] ${HEALTH_BAND_CLASSES[herd.healthBand]}`}
-                  >
-                    {HEALTH_BAND_LABELS[herd.healthBand]}
-                    {herd.healthPct === undefined ? '' : ` ${herd.healthPct}%`}
-                  </span>
-                </div>
-              )}
-              {alerts.length === 0 ? null : (
-                <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px]">
-                  <span
-                    aria-hidden="true"
-                    className="text-amber-600 dark:text-amber-400"
-                  >
-                    ●
-                  </span>
-                  <span>{alerts.join(' · ')}</span>
-                </div>
-              )}
-            </button>
-          );
-        })}
+          <p className="col-span-full rounded-lg border border-dashed px-3 py-4 text-sm text-muted-foreground">
+            No fields yet - start one from the Field desk.
+          </p>
+        ) : (
+          fields.map((field) => (
+            <FieldCard
+              key={field.id}
+              field={field}
+              selection={selection}
+              onSelect={onSelect}
+              onInspect={setInspected}
+            />
+          ))
+        )}
+        {herds.map((herd) => (
+          <HerdCard
+            key={herd.id}
+            herd={herd}
+            selection={selection}
+            onSelect={onSelect}
+            onInspect={setInspected}
+          />
+        ))}
         {buildings.map((building) => (
-          <button
+          <BuildingCard
             key={building.id}
-            type="button"
-            aria-label={`Building ${building.label}${building.capacity === undefined ? '' : `, capacity ${building.capacity}`}`}
-            aria-pressed={
-              selection?.kind === 'building' && selection.id === building.id
-            }
-            onClick={() => onSelect('building', building.id)}
-            className={`fb-focus rounded border border-chart-4/50 bg-chart-4/10 px-1.5 py-1.5 text-left font-mono text-xs hover:bg-muted ${selectedClass(
-              selection,
-              'building',
-              building.id,
-            )}`}
-          >
-            <div className="flex items-baseline justify-between gap-1">
-              <span className="truncate">{building.label}</span>
-              <span className="font-semibold">B</span>
-            </div>
-            <div className="truncate text-muted-foreground">
-              {building.capacity === undefined
-                ? building.id
-                : `cap ${building.capacity}`}
-              {building.condition === undefined
-                ? ''
-                : ` · cond ${building.condition}%`}
-            </div>
-          </button>
+            building={building}
+            selection={selection}
+            onSelect={onSelect}
+            onInspect={setInspected}
+          />
         ))}
         {apiary === undefined ||
         apiary.hives === 0 ||
         onOpenApiary === undefined ? null : (
-          <button
-            type="button"
-            onClick={onOpenApiary}
-            aria-label={`Apiary: ${apiary.hives} hives${
-              apiary.inBloom === 0 ? '' : `, ${apiary.inBloom} in bloom`
-            }${
-              apiary.needsAttention === 0
-                ? ''
-                : `, ${apiary.needsAttention} need attention`
-            }`}
-            className="fb-focus rounded border border-chart-5/50 bg-chart-5/10 px-1.5 py-1.5 text-left font-mono text-xs hover:bg-muted"
-          >
-            <div className="flex items-baseline justify-between gap-1">
-              <span className="truncate">Apiary</span>
-              <span aria-hidden="true" className="font-semibold">
-                BEE
-              </span>
-            </div>
-            <div className="truncate text-muted-foreground">
-              {apiary.hives} hives
-              {apiary.inBloom === 0 ? '' : ` · ${apiary.inBloom} in bloom`}
-            </div>
-            {apiary.needsAttention === 0 ? null : (
-              <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px]">
-                <span
-                  aria-hidden="true"
-                  className="text-amber-600 dark:text-amber-400"
-                >
-                  ●
-                </span>
-                <span>{apiary.needsAttention} need attention</span>
-              </div>
-            )}
-          </button>
+          <ApiaryCard
+            apiary={apiary}
+            onOpen={onOpenApiary}
+            onInspect={setInspected}
+          />
         )}
       </div>
-
-      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-        {fields.map((field) => (
-          <span key={field.id} className="inline-flex items-center gap-1">
-            <svg viewBox="0 0 4 4" className="size-2.5" aria-hidden="true">
-              <rect
-                width="4"
-                height="4"
-                rx="0.5"
-                className={cropFill(field.crop)}
-              />
-            </svg>
-            {field.id} · {field.crop ?? 'fallow'}
-          </span>
-        ))}
-      </div>
-      <p className="mt-1 font-mono text-[11px] text-muted-foreground">
-        Legend: area = acres · colour = crop (named above) · herd badge =
-        species · B building · BEE apiary
+      <p
+        data-testid="board-inspector"
+        className="mt-2 min-h-7 rounded border border-dashed px-2 py-1 font-mono text-[11px] text-muted-foreground"
+      >
+        {inspectLine(inspected, fields, herds, buildings, apiary)}
       </p>
-    </div>
+      <p className="mt-1 text-xs text-muted-foreground">
+        Every card is clickable · plot rows show the crop colour, named on each
+        field · hover or focus a card for details
+      </p>
+    </section>
   );
 }

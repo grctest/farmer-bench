@@ -1,11 +1,6 @@
 /**
  * Lender relationship: review packages, borrowing base, covenants, liens and
- * rollover.
- *
- * Credit here is a relationship with duties, not only a rate table. The lender
- * opens a review window, asks for a package, re-prices the line when the
- * package is thin, re-checks published covenants at the review dates, and can
- * refuse to roll the operating line over at Day 275.
+ * rollover. Credit is a relationship with duties, not only a rate table.
  */
 
 import type { SimClock } from './clock.ts';
@@ -189,12 +184,8 @@ export function recordWarehouseReceipt(
 }
 
 /**
- * Collateral-outlet decision for one lot. Purpose: a refused lot pledges zero
- * at the lender through the shared `refusedLotDisposal` fallback, and a
- * contaminated diesel lot pledges zero through the shared fuel outlet gate;
- * caller grade/price/buyer keys are ignored and echoed. Owner: lender.
- * Sync: integer cents, no state mutation — the caller posts the one disposal
- * cost through `disposeRefusedLot` if it removes the lot.
+ * Collateral-outlet decision for one lot: a refused or contaminated lot pledges
+ * zero through the shared fallbacks, and caller keys are ignored and echoed.
  */
 export function collateralOutletLotDecision(
   lot: FarmState['inventory'][number],
@@ -586,12 +577,8 @@ export const LENDER_CURE_BY_PREFIX = 'lender_cure_by:';
 export const COVENANT_DEFAULT_PREFIX = 'covenant_default:';
 
 /**
- * Filed lender review documents for one crop year.
- * Purpose: feeds package completeness, so a caller-named projection cannot pass
- * and a prior year's filing cannot satisfy this year's package. Owner: lender
- * domain. Sync: reads year-stamped `lender_doc:<year>:<doc>` keys and legacy
- * `lender_doc:<doc>` keys; live callers must pass `yearIndex`, while omitting it
- * keeps the all-years view used by read-only diagnostics.
+ * Filed lender review documents for one crop year, so a prior year's filing cannot
+ * satisfy this year's package; omitting the year keeps the diagnostics view.
  */
 export function lenderFiledDocuments(
   applications: readonly string[],
@@ -836,12 +823,8 @@ export function openCovenantBreaches(
 }
 
 /**
- * Sale guard for grain/equipment/livestock sell tools: pledged collateral
- * without a recorded lien release is refused with SALE_REQUIRES_LIEN_RELEASE.
- * Purpose: keep pledged assets from being realised before the lender is paid.
- * Owner: lender domain; the live writer is `pledge_collateral` in the
- * finance-credit tool registry (and Night pending-pledge settlement). Sync:
- * every sale outlet must call this guard so the marker set stays authoritative.
+ * Sale guard for grain/equipment/livestock sell tools: pledged collateral without a
+ * recorded lien release is refused with SALE_REQUIRES_LIEN_RELEASE.
  */
 export function lienSaleGuard(
   applications: readonly string[],
@@ -889,14 +872,8 @@ export interface LienSaleStatus {
 }
 
 /**
- * One lien-aware sale gate for a consumed lot. Purpose: spot, elevator,
- * direct, livestock-product, donation and forced-sale disposal all ask this
- * query instead of re-deriving pledge state, so the badge, the guard and the
- * refusal cannot disagree. Owner: lender domain. Sync: reads the same
- * applications markers as lienSaleGuard. LIEN_LOCK_MODE 'memo_only' governs
- * default-settlement liens (no pledge writer); explicitly pledged collateral
- * is still refused at the tool layer exactly as before, and an unpledged lot
- * is never blocked.
+ * One lien-aware sale gate for a consumed lot, shared by every outlet so the badge,
+ * guard and refusal cannot disagree; an unpledged lot is never blocked.
  */
 export function lienSaleStatusForLot(
   state: FarmState,
@@ -1058,13 +1035,9 @@ export function covenantInputsFromState(
 }
 
 /**
- * Covenant Night check from COVENANT_CHECK_DAY onward: evaluates
- * covenantResults, posts the waiver-request fee on each newly priced breach
- * (bumping the line spread per BREACH step-up), cures by COVENANT_CHECK_DAY plus
- * CURE_WINDOW_DAYS, and defaults an uncured breach past that deadline. An
- * unfiled package is a deliberately incomplete one, so skipping filing can
- * never skip the check;
- * prior-year breach markers are dropped and a verified cure clears the step-up.
+ * Covenant Night check from COVENANT_CHECK_DAY onward: prices breaches and posts
+ * waiver fees, allows cure within the window, then defaults. Skipping filing never
+ * skips the check.
  */
 export function checkLenderCovenants(
   state: FarmState,

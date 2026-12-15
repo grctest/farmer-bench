@@ -46,6 +46,8 @@ The live 1 m-grid Night tick was measured far above the nominal 50 ms tick budge
 
 Adversarial probes prove simple strategies cannot beat the scoring policy.
 
+[[src/farmbench/validity/runtime-reprobe.ts#RUNTIME_REPROBE_SEAMS]] lists the runtime seams re-probed for exploit evidence.
+
 [[src/farmbench/validity/exploits.ts#runExploitBotSuite]] runs [[src/farmbench/validity/exploits.ts#EXPLOIT_BOT_IDS]] such as round-trip and spread bots. [[src/farmbench/validity/metamorphic.ts#METAMORPHIC_RELATIONS]] asserts invariants across transformations, and [[src/farmbench/validity/counterfactual.ts#compareArchivedOutcomes]] compares replayed outcomes without rewriting archives.
 
 Beyond the core bots, [[src/farmbench/validity/exploits.ts#EXPLOIT_BOT_SPECS]] and [[src/farmbench/validity/exploits.ts#evaluateExploitBots]] run the full bot set under a zero-profit margin rule enforced by [[src/farmbench/validity/exploits.ts#MARGIN_RULE_MAX_PROFIT_CENTS]], with [[src/farmbench/validity/exploits.ts#collectDominanceEvidence]] and [[src/farmbench/validity/exploits.ts#collectExploitSuiteEvidence]] assembling gate evidence. [[src/farmbench/validity/exploits.ts#roundTripFlipBot]], [[src/farmbench/validity/exploits.ts#machineFlipBot]], and [[src/farmbench/validity/exploits.ts#spreadScalpBot]] are the concrete probes, and [[src/farmbench/validity/exploits.ts#assertExploitBotCoverage]] fails closed on missing coverage. [[src/farmbench/validity/exploits.ts#runAdvancedSystemsExploitChecks]] verifies neutrality of options, NPCs, delegation, difficulty, and observability. [[src/farmbench/validity/metamorphic.ts#REQUIRED_METAMORPHIC_IDS]] enumerates required relations, and [[src/farmbench/validity/metamorphic.ts#assertMetamorphicCoverage]] fails closed when one is missing.

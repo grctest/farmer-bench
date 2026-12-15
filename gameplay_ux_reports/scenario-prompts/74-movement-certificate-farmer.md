@@ -1,114 +1,119 @@
-# Movement-certificate farmer - gameplay UX analysis
+# Movement certificate and premises records - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/scenario-prompts/74-movement-certificate-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - movement rows, state-minted certificates, arrival standstill and a single-code sale gate are real engine state with a paged read tool, but no dashboard surface shows a movement log, certificate card, standstill banner or chain-audit sampling truth, and the herd sale block reads only withdrawal clocks.
+Partially supported - the sale gate names a movement standstill, quarantine and a not-published certificate per herd (`herd-plan.ts:857-916`), and the engine can already return premises IDs, certificates, standstill orders and a paged movement ledger (`foundation.ts:173-179`, `:1087-1125`), but no dashboard surface shows the movement log, the certificate card, the arrival checklist or the chain-audit evidence, and the movement verb itself is unreachable from Guided Farm.
 
 ## What the prompt asks for
 
-- See premises ids, movement history, certificates, paging cursor and standstill clocks for a herd before any move or sale.
-- Log one movement that also issues its certificate, with head count, destination premises and counterparty in plain fields.
-- Handle arrivals: purchase record, arrival standstill, certificate timing and the release path, identical at every outlet.
-- Survive a standstill or quarantine: movement and sales block, the rejection is non-destructive, and recovery is visible.
-- Know what verification means: whether an audit actually samples movement records or only trusts a stored flag.
-- Keep every sale outlet legal - live sale, auction, processor and product - with the same gate.
-- Repeat documented moves within the year, with bounded history that never drops a certificate a later sale still needs.
-- Never hide a standstill, the certificate a sale depends on, or a retention cap; keep status non-colour-only, dates as day plus calendar date, and the history exportable.
+- **See before moving:** premises IDs, movement history, certificates, paging cursor and standstill clocks for a herd before any move or sale.
+- **Log movements and issue certificates:** one action records the movement and issues the permit, with head, destination premises and counterparty in plain fields.
+- **Handle arrivals:** purchase record, six-day arrival standstill, certificate timing and the release path, identical at every outlet.
+- **Survive standstills and quarantine:** a disease report or order blocks movement and sales, rejection is non-destructive, recovery is visible.
+- **Know what verification means:** whether an audit actually sampled movement records or only trusts a stored flag.
+- **Keep sales legal:** certificate, standstill, quarantine, withdrawal and deadstock gates with parity across live sale, auction, processor and product outlets.
+- **Repeat within the year:** several documented moves and legal sales, with bounded history that never drops a certificate a later sale still needs.
+- Screens: Movement log, Movement card, Certificate card, Arrival checklist, Standstill banner, Chain-audit panel, sale ticket, season summary, empty state.
+- Head is a bounded whole-number stepper with the unit "head" and the herd's remaining head; destination is a named premises picker.
+- An unreported movement is worded as a violation, never a legal shortcut; a missing certificate reads "not published", never "none".
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Paged movement log with a count and certificates | no | partial | partial | `get_livestock_movements` returns `nextCursor`, `total` and per-page certificates (`src/farmbench/tools/registry/foundation.ts:1087-1120`); `movementPage` caps at 50 of 256 rows (`src/farmbench/engine/livestock-movements.ts:54-56,408-427`); no component renders it - the Programs desk is a generic record browser (`src/_astro/src/components/game/programs-desk.tsx:444-709`) |
-| Movement card that records the move and issues the permit | partial | partial | partial | `manage_livestock action=movement` is described in the tool (`src/farmbench/tools/livestock/livestock.ts:96-97`); `issueMovementCertificate` mints the id from persisted state (`src/farmbench/engine/livestock-movements.ts:106-121,253-405`); the only UI is the generic schema form (`src/_astro/src/game/action-catalog.ts:1249-1265`) |
-| Certificate card with expiry and movement link | no | no | no | `certificateForHerd` exists (`src/farmbench/engine/livestock-movements.ts:439-478`) but is never projected; `HerdDetailView` excludes it (`src/farmbench/engine/observe.ts:1366-1382`) |
-| Arrival checklist | no | no | no | `arrivalStandstill` is enforced by the sale gate (`src/farmbench/engine/livestock-sale-gate.ts:521-534`); the earliest purchase row is retained (`src/farmbench/engine/livestock-movements.ts:163-187`); no UI shows the checklist or release day |
-| Persistent standstill banner | no | partial | no | `standstill` is published with days and quarantine (`src/farmbench/engine/observe.ts:1345-1348`) but dropped by the detail view (`:1366-1382`) and by `herdTiles` (`src/_astro/src/game/view-model.ts:148-225`); `saleBlock` reads only withdrawal (`src/_astro/src/game/herd-plan.ts:625-652`) |
-| Report disease / read standstill | partial | partial | partial | Actions exist (`src/farmbench/tools/livestock/livestock.ts:97`); `standstillStatus` read (`src/farmbench/tools/livestock/registry-livestock-followups.ts:516-528`); standstill order (`:398-510`); reachable only through More tools |
-| Sale ticket shows every gate before cash | partial | partial | partial | The gate runs clinical, standstill, quarantine, material-vector, control-zone, withdrawal, deadstock, certificate and maturity in order and returns one code (`src/farmbench/engine/livestock-sale-gate.ts:476-760`); sale data forwards a subset (`src/farmbench/tools/livestock/registry-livestock-sales.ts:421-460`); the herd banner names only withdrawal (`src/_astro/src/components/game/animals-desk.tsx:299-313`) |
-| Chain-audit panel with sampling honesty | no | partial | no | `chainAuditReport` audits lifecycle duty rows only (`src/farmbench/engine/chain-audit.ts:41-98`); `get_chain_audit` describes duty/missing-record rows (`src/farmbench/tools/registry/foundation.ts:195-202`); the Guided "Audit a supply chain" action records a duty audit (`src/_astro/src/game/action-catalog.ts:741-746`); no movement sampling function exists |
-| Preview before commitment | partial | partial | no | A generic dry run plus `OutcomeBanner` is the only preview (`src/_astro/src/components/game/action-dialog.tsx:145-151,249-357`); no movement-specific preview of certificate, destination or sale block |
-| Post-commit log row, certificate and audit note | partial | partial | partial | The tool returns `certificateId` and premises (`src/farmbench/tools/livestock/registry-livestock-followups.ts:355-380`); generic records walk movement rows (`src/_elysia/app/src/sessions/records.ts:178-232`) without a herd link |
-| Retention-cap disclosure | no | no | no | `HERD_MOVEMENT_CAP = 256` keeps the earliest purchase row (`src/farmbench/engine/livestock-movements.ts:54,163-177`); no UI states the cap |
-| Keyboard table path, export, non-colour status, reduced motion | no | no | no | Herd tabs have a roving keyboard model (`src/_astro/src/components/game/animals-desk.tsx:608-626`), but no movement table exists to navigate or export |
-| Paperwork hours, signer and crew delegation | no | no | no | `workforce-panel.tsx` lists roles only; no owner hours or certificate signer is shown anywhere |
+| Standstill, quarantine visible on the herd | partial | partial | partial | Header chip `herd-plan.ts:1938-1944`; herd-card block `animals-desk.tsx:3025-3031`; gate row `herd-plan.ts:860-869` |
+| Sale gate with certificate row | partial | partial | partial | `SaleGateBanner` `animals-desk.tsx:1890`, `:2010-2015`; certificate always `not-published` `herd-plan.ts:891-896` |
+| Movement log with cursor, count, certificates | no | partial | partial | `get_livestock_movements` returns premisesId, standstill, certificates, page, nextCursor, total (`foundation.ts:1087-1125`); no desk renders it |
+| Certificate card | no | no | no | Certificate id minted in engine (`livestock-movements.ts:106-120`, `:318`, `:380`); observation carries none (`herd-plan.ts:891-896`) |
+| Arrival checklist | no | no | partial | Arrival standstill computed `livestock-husbandry.ts:1392-1440`; inbox alert says "call get_livestock_movements" (`observe-alerts.ts:3229-3237`) |
+| Log a movement verb | no | partial | partial | `manage_livestock action=movement` exists (`livestock.ts:97`); no catalog entry, and the covered `manage_livestock` excludes the specialist path (`action-catalog.ts:2664-2700`) |
+| Report a disease / read standstill | no | partial | partial | Actions exist only in the tool schema (`livestock.ts:97`); no catalog verb, no field set (`action-fields.ts:819-829`) |
+| Premises ID and named premises picker | no | partial | partial | premisesId only in the tool result (`foundation.ts:1098-1104`); no premises entity in `TurnContext` |
+| Chain-audit evidence panel | no | partial | partial | Failure-chain map only (`chain-view.tsx:15-60`); `record_chain_audit` is a market verb (`action-catalog.ts:1141-1147`); `get_chain_audit` specialist (`foundation.ts:200-205`) |
+| Quarantine verb | partial | partial | partial | Catalog action `quarantine` over `quarantine_herd` (`action-catalog.ts:437-443`) |
+| In-dialog preview and receipt | partial | yes | n/a | Shared dialog stages and receipt `action-dialog.tsx:86-90`, `:883-981` |
+| Retention cap disclosure | no | no | no | Cap `HERD_MOVEMENT_CAP = 256` keeps the earliest purchase (`livestock-movements.ts:54`, `:162-175`) is not surfaced |
+| Season summary of compliance | no | no | no | Generic `SeasonRecap` rows (`season-recap.tsx:51-120`) |
 
-Legend: yes = fully supported for that mode; partial = some support with a named gap; no = not supported.
+Legend: yes = a named dashboard surface fully covers it; partial = a named piece covers part of it; no = nothing in the dashboard covers it.
 
 ## Gaps
 
-- There is no Movement log, Certificate card, Arrival checklist, Standstill banner or chain-audit panel in `programs-desk.tsx` or the herd page; the herd page has only Home, Feed, Health, Breeding, Sell and History tabs (`src/_astro/src/components/game/animals-desk.tsx:517-548`).
-- `herdSections` never reads `standstill`, `disease`, `movements` or `certificate` (`src/_astro/src/game/herd-plan.ts:128-235`), so the sale block can say "no sale block" while the sale gate would refuse for standstill, quarantine or certificate.
-- `HerdDetailView` omits `standstill` even though `HerdObservation` carries it (`src/farmbench/engine/observe.ts:1345-1348` vs `:1366-1382`).
-- The movement form exposes a `certificateId` text field, but the engine always ignores caller certificate ids and mints its own (`src/farmbench/tools/livestock/registry-livestock-followups.ts:155-160`); only the `ignoredArgs` echo reveals it after submit.
-- `language.ts` has no entry for `STANDSTILL_BLOCK`, `QUARANTINE_BLOCK`, `CONTROL_ZONE_BLOCK`, `CERTIFICATE_REQUIRED` or `DEADSTOCK_NOT_SALEABLE` (`src/_astro/src/game/language.ts:3-30`), so the outcome banner explains none of them (`src/_astro/src/components/game/outcome-banner.tsx:179-191`).
-- The Animals tab tool filter matches `get_livestock_movements` only through the word "livestock"; `get_chain_audit`, `assess_mineral_status` and `assess_copper_risk` match no tab and appear only in the all-tools dialog (`src/_astro/src/components/game/office-dialog.tsx:74-78`, `src/_astro/src/components/game/tool-index-dialog.tsx:86-110`).
-- No surface states that the current chain audit does not sample movement records, so a green audit can be read as movement verification.
+- **No movement log.** The engine tool already pages the ledger with certificates and a total (`foundation.ts:1087-1125`, page size 50 at `livestock-movements.ts:56`), but the Animals desk has no log card, and the herd page's History tab lists only record links (`animals-desk.tsx:2035-2040`).
+- **No certificate card.** A certificate is minted from persisted state (`livestock-movements.ts:106-120`) and checked by the sale gate (`livestock-sale-gate.ts:128-132`), yet the herd page can only print "not published" (`herd-plan.ts:891-896`).
+- **The movement verb cannot be reached.** `manage_livestock` is in the catalog's covered set (`action-catalog.ts:2664-2700`), so no specialist entry exposes `action=movement`, `report_disease` or `standstill_status`; the only standstill escape is a text remedy whose button resolves by tool name and opens the first available `manage_livestock` verb, which is "Feed a herd" (`sale-gate-banner.tsx:47-55`, `action-catalog.ts:388-396`).
+- **No standstill banner.** The standstill is a small header chip and a gate row, with no reason, blocked-action list or release day beyond "N day(s) remaining".
+- **Arrival discipline is invisible.** The six-day arrival standstill (`livestock-husbandry.ts:1377`, `:1392-1440`) reaches the player only as a tool-named inbox alert (`observe-alerts.ts:3229-3237`).
+- **No chain-audit evidence view.** `record_chain_audit` asks the player for a chain, a duty and a free-text "Evidence tool" (`action-fields.ts:869-877`) without showing what evidence exists or whether anything was sampled.
+- **No premises picker.** `premisesId` appears only inside a tool result (`foundation.ts:1098-1104`); no entity option or label exists, so a movement destination would be free text.
+- **The unreported flag is not worded as a violation.** The `unreported` argument comes from the raw schema with no curated label, warning or consequence copy (`action-fields.ts:819-829`).
+- **Retention is undisclosed.** The ledger keeps the last 256 rows but preserves the earliest purchase row (`livestock-movements.ts:162-175`), and nothing on screen says a certificate could be dropped.
 
 ## Proposed UX
 
-- **Standstill strip (always visible):** on the herd page header and in every livestock sale dialog, one line - `Standstill: 4 days left - sales resume day 208 - high-path AI - blocks: sale, auction, milk pickup` - with a "Read status" link and the release day. It stays until the engine releases it.
-- **Herd page "Papers" tab:** a single section with three stacked cards - Arrival checklist, Certificates, Movements - rather than new tabs per topic.
-- **Arrival checklist:** purchase record, arrival standstill, quarantine, withdrawal and certificate rows, each with a status word, an icon, a release day and a link to the record that owns it.
-- **Certificate card:** certificate id, issued day, the herd and movement it covers, whether a standstill supersedes it, and Copy id. Expiring certificates say `Expires in 3 days - issue a new one before selling`.
-- **Movement log (Programs desk):** a paged table - date, herd, head, from/to premises, certificate id, counterparty - with `Showing 1-50 of 137` and an explicit Next page cursor. Rows open the certificate card. Export as a plain table.
-- **Movement sheet:** herd picker, integer head with `of N head`, destination premises picker, counterparty picker, note, and a single `Unreported movement (violation)` switch that only appears when an avian herd is under a high-path-AI standstill. The sheet states `The farm issues the certificate automatically` and never offers a certificate id field.
-- **Sale ticket gates:** a compact checklist in gate order - clinical health, standstill, quarantine, material vector, control zone, withdrawal, deadstock, certificate, maturity - each marked pass, block or `not checked yet` because the engine stops at the first block. The blocked row carries the engine reason, release day and enabling action.
-- **Chain audit panel:** evidence rows plus one explicit line: `No movement records were sampled by this audit - it checks lifecycle duty rows` (or the sampled count once an engine action exists). The row links to the movement evidence it would need.
-- **Empty state:** `No movements logged. When you buy, sell or move animals to pasture, they appear here with their certificate.`
-- **Primary flow:** buy a herd -> arrival movement row and certificate appear -> the checklist shows the six-day standstill -> the strip counts down -> the sale ticket repeats every gate -> the sale clears -> the audit notes the movement evidence.
+- **Move the paperwork into the herd page as a "Movement" tab** (next to History), not a new desk: the herd is the mental object, and the tab keeps the animal, its certificate and its standstill together.
+- **Standstill strip (always at the top of the tab, and on the Animals herd card when active):** reason, days left, release day, and the exact blocked verbs ("sale, auction, processing, milk pickup, pasture move off premises"). Amber outline plus a word, never colour alone.
+- **Movement log:** rows of day, herd, head, from -> to premises, certificate, counterparty; a footer "Showing 1-50 of N - Next page" with named buttons; a filter for date range and certificate presence; an empty state: "No movements logged. When you buy, sell or move animals to pasture, they appear here with their certificate."
+- **Movement card, one primary flow:** choose herd (prefilled) -> destination premises (named picker with ID as secondary text) -> head stepper 1..remaining head, default all, unit "head" -> counterparty -> optional note -> a red-outlined "This movement was not reported" switch that sits below the fold and restates the fine (`UNREPORTED_MOVEMENT_EVASION_FINE_CENTS`, `livestock-sale-gate.ts:100`).
+- **Certificate card:** certificate id, issued day, expiry basis if published, covering herd, and a link back to its movement row; when absent, "Not published - the engine checks a certificate at sale time" with the sale gate's own words.
+- **Arrival checklist:** purchase record on file, arrival standstill days left, quarantine, withdrawal, certificate - each a status row with its release day and a "File the missing record" button that opens the movement card prefilled.
+- **Chain-audit panel:** a list of recorded audits (chain, duty, status, evidence tool, note) and a plain line "No movement was sampled by this audit" until the engine samples records (MV-02).
+- **Sale ticket:** keep the existing gate list, add the certificate row's remedy and a link to the standstill strip; the preview repeats the same gate before cash posts.
+- **Primary flow:** Animals -> herd card -> Movement tab -> read standstill -> log a move -> preview -> receipt -> sale ticket shows the certificate gate -> standstill lapses -> sale clears.
 
 ## Data and server needs
 
-- Add a bounded `DeskViews.livestockPapers` slice in `src/_elysia/app/src/protocol.ts:931-963`, built in `src/_elysia/app/src/sessions/observation.ts:610-653` from `movementReport`, `movementPage`, `standstillStatus` and `certificateForHerd`, with per-herd cursor, total and certificate ids.
-- Extend `HerdDetailView` (`src/farmbench/engine/observe.ts:1366-1382`) with the already-observed `standstill` and a certificate summary, and extend `HerdSnapshot`/`herd-plan.ts` to read them.
-- Forward `certificateId`, gate code, reason, release day and (later) `attributionCapped` in every livestock sale response (`src/farmbench/tools/livestock/registry-livestock-sales.ts:421-460`), and include the same fields in the dry-run preview details.
-- Publish the retention cap and the count of retained rows beside the movement page so the UI can disclose what a cap may drop.
-- Add a `movementSampled: boolean` (or sampled count) to the chain-audit payload once the engine can produce it; until then the UI states `not available` rather than inferring.
-- Keep `redactSeeds` unchanged: it removes only RNG seed keys (`src/_elysia/app/src/sessions/observation.ts:69-91`); premises, certificate and counterparty ids are player-visible.
+- Project `get_livestock_movements` data (`foundation.ts:1087-1125`) into the herd observation: premisesId, standstill, certificates and one movement page with nextCursor and total (`livestock-movements.ts:408-430`).
+- Add a `PremisesView` (id, name, kind) to `TurnContext` and use it for the destination picker; today no premises entity exists in the protocol.
+- Add catalog verbs over `manage_livestock action=movement|report_disease|standstill_status` with curated fields, so the movement form is not a raw schema dump.
+- Project the certificate expiry and the retention basis from `livestock-movements.ts` rather than re-deriving it in the client.
+- Project the chain-audit report (`chain-audit.ts:41-92`) beside the sale gate so the "sampled or not" line comes from the engine.
+- Keep future disease draws and the audit's internal scores out of the UI; publish only the standstill window, the reason and the sampled-or-not flag.
 
 ## Accessibility
 
-- Keyboard: log table -> row -> certificate card -> movement sheet -> confirm, with focus trapped in the sheet and restored to the originating row.
-- Status is never colour-only: standstill, quarantine, certificate and withdrawal each carry an icon and a word; the gate checklist uses pass/block/unsure glyphs plus text.
-- Dates show both run-day and calendar date, and head counts are integers with `head`; certificate ids use a monospace, copyable style.
-- The movement table has a caption, column headers and row headers; the export is a real table a screen reader can read.
-- Reduced motion removes strip and row transitions; sound stays opt-in; the confirmation is unchanged with motion off.
+- Keyboard path: herd card -> Movement tab -> log row -> movement card -> head stepper -> Review -> Confirm -> receipt; Escape closes with focus returned to the row (`action-dialog.tsx:215-228`).
+- The standstill strip and every gate row carry an icon and a word; colour is never the only carrier.
+- Head is an integer with the unit "head"; days are "day 208" with the calendar date beside them; money is tabular.
+- The log table has a caption and row headers, and can be copied as text for a screen reader.
+- At 360 px the log becomes stacked rows and the card is one column with 44 px steppers and a sticky Confirm.
+- Reduced motion removes the banner transition; the standstill text stays. Sound is opt-in.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** animals can move between places; a movement is a record; some records must exist before a sale; a standstill blocks.
-- **Likely misconception:** "A certificate is a one-time badge that travels with the animal." It is tied to a herd and a movement, can expire, and a standstill supersedes it - so the log shows certificate and standstill side by side.
-- **First success:** logging one movement and seeing its certificate in the log and the audit note.
-- **Teaching order:** the log, then one move, then the certificate, then an arrival, then a standstill, then a sale gate, then the audit.
-- **Safe practice:** a practice herd; the movement record is append-only, so the confirm is explicit; reading the log and audit is free.
+- **Prerequisites:** animals move between places, a movement is a record, and some records must exist before a sale.
+- **Likely misconception:** "A certificate is a one-time badge." It is tied to a movement and a herd, can expire, and a standstill can supersede it - the log must show certificate and standstill side by side.
+- **First success:** logging one movement and seeing its certificate appear in the log and on the sale gate.
+- **Teaching order:** log, then a move, then the certificate, then an arrival, then a standstill, then a sale gate, then the audit.
+- **Safe practice:** a practice herd; the audit read is free and safe; a movement is append-only, so Review is the rehearsal and the receipt is the record.
 
 ## Usability risks
 
-- **A standstill is discovered at the sale** - prevention: the strip is always visible and the sale ticket shows the gate first; recovery: the release day and the enabling action.
-- **A typed certificate id is assumed to be used** - prevention: no certificate field; the sheet says the farm mints it; recovery: `ignoredArgs` is shown as `the farm ignored: certificateId`.
-- **"Unreported" is mistaken for a legal shortcut** - prevention: it appears only under an avian HPAI standstill, worded as a violation with its fine; recovery: the journal records the evasion fine and the notice.
-- **The audit is read as movement verification** - prevention: the audit panel says what it sampled or did not; recovery: a link to the evidence it would need.
-- **A retention cap silently drops an old certificate** - prevention: the cap and retained count sit beside the log with `oldest rows may roll off`; recovery: export before the next purchase.
+- **A standstill is discovered at the sale** - prevention: the strip is always visible with the release day and the blocked verbs; recovery: the strip's release day plus the enabling action.
+- **The certificate is assumed to travel with the animal** - prevention: the certificate card names its herd and movement; recovery: reissue from the card.
+- **"Unreported" is mistaken for a legal shortcut** - prevention: the switch is worded as a violation with the fine beside it, below the fold; recovery: the journal records the consequence and the fix is to file the record.
+- **Trust risk: the audit looks like it verified movements** - prevention: the panel says "no movement was sampled" in the engine's own words; recovery: a link to the movement rows it would need.
+- **A missing certificate reads as "none needed"** - prevention: the row says "not published", never "none"; recovery: the card explains the sale-time check and the reissue path.
+- **The remedy button opens the wrong verb** - prevention: remedies carry an action id, not just a tool name (`sale-gate-banner.tsx:47-55`); recovery: the standstill strip's own button.
 
 ## Emotional experience and pacing
 
-- **Before:** quiet diligence - a farm to keep legal, a pile of papers to keep straight.
-- **During:** small satisfaction at a clean record; a tightening when the standstill strip appears; focus at the gate checklist.
-- **After:** relief when the sale clears; resolve when it is blocked, because the release path is named.
-- **Peak and ending:** the first sale that clears every gate is the peak; the year-end audit is the ending. Remove the feeling of arbitrary bureaucracy: every rule shows a reason and a release.
+- **Before:** quiet diligence, a farm to keep legal.
+- **During:** small satisfaction at a clean record; a tightening when a standstill appears.
+- **After:** relief when a sale passes; resolve when it is blocked, with a named release day.
+- **Peak and ending:** the first sale that clears every gate is the peak; the year-end audit is the ending. Remove the feeling of arbitrary bureaucracy: every rule has a reason and a release.
 
 ## Juice and feedback moments
 
-- **Movement recorded** (level 1): the log row settles in with its certificate id and a one-line certificate chip; reduced motion: static row; sound: none.
-- **Standstill starts** (level 2): a calm amber strip with the reason and release day, one soft slide; reduced motion: static strip; sound: one low note, opt-in.
-- **Sale clears all gates** (level 3): each gate ticks once in order and the ticket settles on the net; reduced motion: all ticks static; sound: one warm chime, opt-in.
+- **Movement recorded** (level 1): the log row appears with its certificate id and the receipt settles; reduced motion: static row; sound: none.
+- **Standstill starts** (level 2): a calm amber strip with the reason and release day; reduced motion: static strip; sound: one low note, opt-in.
+- **Sale clears all gates** (level 3): each gate row ticks once and the ticket settles; reduced motion: static ticks; sound: one warm chime, opt-in.
 
 ## Open questions
 
-- How much regulation text should ever be shown in full before the player commits?
+- How much regulation text should ever be shown in full before it is folded into a one-line reason?
 - Should a standstill feel like a penalty or a shared public-health duty?
 - Is the chain audit better as a score or as a checklist of evidence?
 
@@ -125,22 +130,13 @@ Legend: yes = fully supported for that mode; partial = some support with a named
 - [ ] The chain-audit panel states whether any movement was actually sampled.
 - [ ] A retention cap is disclosed where it could drop a needed certificate.
 - [ ] The season summary separates technical support from economic viability.
+- [ ] No raw tool name, JSON or premises id is the only label on the movement card; premises are chosen from a named picker.
+- [ ] Head is a bounded whole number with its unit and default, and the remaining herd head is shown beside it.
+- [ ] A missing certificate reads "not published", never "none", and the unreported option is worded as a violation.
+- [ ] The review shows the movement record, destination, certificate and standstill before commitment, and ends in an in-dialog receipt.
+- [ ] At 360 px the log and card have no horizontal overflow and 44 px targets, axe is serious/critical clean, and Escape closes with focus returned to the log row.
 
 ## Core dependencies (out of scope)
 
-- Movement caps and paging, certificate issuance, arrival standstill days, reportable-standstill days and their Night clocks, sale-gate authority and chain-audit recording are engine-owned; the UI displays their results.
+- Movement caps and paging, certificate issuance, arrival standstill days, reportable-standstill days and their Night clocks, sale-gate authority and chain-audit recording are engine-owned (`livestock-movements.ts`, `livestock-husbandry.ts`, `livestock-sale-gate.ts`, `chain-audit.ts`); the UI displays their results.
 - No public verification action samples movement records against audit evidence (MV-02) is an engine gap; the UI must say so rather than imply verification.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
-- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
-- **Still open:**
-  - There is no Movement log, Certificate card, Arrival checklist, Standstill banner or chain-audit panel in `programs-desk.tsx` or the herd page; the herd page has only Home, Feed, Health, Breeding, Sell and History tabs (`src/_astro/src/components/game/animals-desk.tsx:517-548`).
-  - `herdSections` never reads `standstill`, `disease`, `movements` or `certificate` (`src/_astro/src/game/herd-plan.ts:128-235`), so the sale block can say "no sale block" while the sale gate would refuse for standstill, quarantine or certificate. - likely addressed - verify
-  - `HerdDetailView` omits `standstill` even though `HerdObservation` carries it (`src/farmbench/engine/observe.ts:1345-1348` vs `:1366-1382`).
-  - The movement form exposes a `certificateId` text field, but the engine always ignores caller certificate ids and mints its own (`src/farmbench/tools/livestock/registry-livestock-followups.ts:155-160`); only the `ignoredArgs` echo reveals it after submit.
-  - `language.ts` has no entry for `STANDSTILL_BLOCK`, `QUARANTINE_BLOCK`, `CONTROL_ZONE_BLOCK`, `CERTIFICATE_REQUIRED` or `DEADSTOCK_NOT_SALEABLE` (`src/_astro/src/game/language.ts:3-30`), so the outcome banner explains none of them (`src/_astro/src/components/game/outcome-banner.tsx:179-191`).
-  - The Animals tab tool filter matches `get_livestock_movements` only through the word "livestock"; `get_chain_audit`, `assess_mineral_status` and `assess_copper_risk` match no tab and appear only in the all-tools dialog (`src/_astro/src/components/game/office-dialog.tsx:74-78`, `src/_astro/src/components/game/tool-index-dialog.tsx:86-110`).
-  - No surface states that the current chain audit does not sample movement records, so a green audit can be read as movement verification.
-- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

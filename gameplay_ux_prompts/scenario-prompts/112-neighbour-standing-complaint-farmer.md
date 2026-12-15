@@ -43,6 +43,8 @@ You farm next to people who notice everything: the orchard to the south, the sch
 | Sell or deliver | Market desk | Lot, outlet | Blocked or allowed by neighbour standing |
 | Use shared equipment | Equipment card | Machine | Access depends on the co-op's standing band |
 
+- **Spray and response controls:** the buffer is a number in metres bounded to the label distance and defaulting to the full label, the window is a picker of forecast slots showing wind direction and speed, the complaint response is three radio options with a free-text repair note, and the donation lot and outlet are pickers.
+
 ## Screens and panels
 
 - **Neighbour map:** fields, houses, the school, the orchard, buffer rings and a wind arrow; a list view repeats the same information as text.
@@ -60,6 +62,9 @@ You farm next to people who notice everything: the orchard to the south, the sch
 - **After commitment:** a journal line in plain language, the complaint or standing delta on the neighbour card, and any blocked outlet.
 - **Warnings:** wind shift, bloom and pollinators, buffer shortfall, complaint threshold, sale block, equipment access.
 - **Never hide:** who complained and why, that a donation pays no cash, or that a neighbour's exact private state is not yours to see.
+
+- **Deal before commitment:** the spray preview names the affected neighbours, the buffer gap and the likely standing change before the pass is booked; the donation preview states the bounded goodwill effect and "pays no cash".
+- **In-dialog receipt:** after a pass or a response the card stays with the outcome - a clean pass, or a complaint recorded with its cause, date and buffer - and the standing band before -> after; the donation receipt shows the lot retired once.
 
 ## Progression and unlocks
 
@@ -91,6 +96,9 @@ You farm next to people who notice everything: the orchard to the south, the sch
 - Complaint threads are plain text with a clear sender.
 - Reduced motion removes the map's wind animation; the values remain.
 
+- At 360 px the map's list view is the default, and the buffer, drift-risk and standing cards stack with no horizontal overflow; response radios and the donate button are 44 px targets.
+- Axe reports no serious or critical violations with the Neighbours desk and the complaint card open; the wind arrow carries a text direction and speed, and band names match their visible words.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows a farm sits inside a community and that spray moves with the wind.
@@ -106,6 +114,9 @@ You farm next to people who notice everything: the orchard to the south, the sch
 - **A neighbour's private state leaks** - prevention: only published bands appear; recovery: the source label explains.
 - **A sale block looks random** - prevention: the banner names the neighbour and the remedy; recovery: the complaint card links to the response.
 - **A complaint is read as a fine already paid** - prevention: show whether standing moved, cash moved, or both; recovery: the journal line reconciles.
+
+- **The spray button is disabled with no visible reason when the wind is over the limit** - prevention: "wind 18 mph toward the school - over the 10 mph limit" sits beside the control; recovery: the window planner offers the next favourable slot.
+- **The likely standing change is read as a settled goodwill figure** - prevention: it is labelled "likely change" before the pass, and only the board's band after; recovery: the standing history reconciles the two.
 
 ## Emotional experience and pacing
 
@@ -137,6 +148,12 @@ You farm next to people who notice everything: the orchard to the south, the sch
 - [ ] A donation retires the lot once, changes standing, and mints no cash.
 - [ ] Standing persists into the next season and the board shows the band, not a private score.
 - [ ] The food-bank outlet is visible as the documented alternative when every sale is blocked.
+
+- [ ] No tool name, JSON or neighbour id on the desk; neighbours read "The orchard to the south".
+- [ ] Every number is bounded and unit-labelled: buffer within the label in metres, wind in mph, standing as a band word plus icon, cash tabular.
+- [ ] The deal is visible before commitment: affected neighbour, buffer gap and likely standing change; for a donation, the bounded effect and no cash.
+- [ ] The response ends in-dialog with the complaint record and the standing before -> after, and the donation retires the lot once.
+- [ ] 360 px has no horizontal overflow and axe is clean; a test names the sale-block banner and its remedy.
 
 ## Core dependencies (out of scope)
 

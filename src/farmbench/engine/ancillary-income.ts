@@ -1,12 +1,8 @@
 /**
- * Ancillary and off-farm income as time and liability trade-offs.
- *
- * Every source here consumes owner or worker hours, machine hours or risk, and
- * is bounded by both a published per-phase cap and a season ceiling, so
- * ancillary income can buffer a bad crop year but can never dominate the
- * benchmark. Late custom work damages standing and carries a liability claim.
- * The helpers here are shared by `record_ancillary_income` and re-exported for
- * API consumers.
+ * Ancillary and off-farm income as time and liability trade-offs. Every source
+ * is bounded by both a per-phase cap and a season ceiling, so it can buffer a
+ * bad crop year but never dominate the benchmark; late custom work damages
+ * standing and carries a liability claim.
  */
 
 /** Phases in which ancillary income is capped. */

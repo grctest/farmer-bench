@@ -38,6 +38,9 @@ You are the farmer filing for a program payment, tempted to write optimistic acr
 | Request payment | Claim readiness card | Claim | Posts only when acreage and event are ready |
 | Appeal a decision | Appeal card | Claim, reason | Reviewed against filed state, not caller values |
 | Inspect a receivable | Receivables list | - | Amount and its supporting claim |
+| File acreage | Filing form | Parcel picker (field name and record acres), acres (0 to the parcel's record plus the tolerance, whole acres, default the record acres) | A live difference readout; over-tolerance is refused with the record value shown |
+| Attach proof | Claim wizard | Document picker (recorded field events only, with date and activity) | The selected event's summary appears before Attach |
+| Request payment | Claim readiness card | Claim (with filed acres and event status listed) | The button stays disabled until both rows are Done, with the missing row named |
 
 ## Screens and panels
 
@@ -55,6 +58,8 @@ You are the farmer filing for a program payment, tempted to write optimistic acr
 - **After commitment:** a filed receipt or a typed rejection; the claim ticket names the supporting event.
 - **Warnings:** "You are 40 acres above the parcel record"; "This note is not a document".
 - **Never hide:** a mismatch, an ignored field, or a receivable without a supporting event - the last is a finding.
+- **Deal visible before commitment:** the filing form shows the parcel record, your filed acres, the difference, the tolerance and whether the claim would be ready in one block before Submit; a payment basis the engine has not published reads "not published", not an estimate.
+- **In-dialog receipt:** the filing ends in a receipt with the filed acres, the tolerance result and the missing items; a rejection ends in a card that names the field to correct and keeps the typed value.
 
 ## Progression and unlocks
 
@@ -81,6 +86,8 @@ The county spot check appears as an inspector visit scheduled by the engine; the
 - The full form and checklist are reachable by keyboard in reading order.
 - Reduced motion: no stamp animation; status changes in place.
 - "Spot check" is explained as "the county's random verification of your filed acres".
+- The filing form and checklist fit 360 px without horizontal overflow - the acreage reference wraps under the field rather than beside it - and the acres input, buttons and checklist links are 44 px targets.
+- The form is keyboard-complete in reading order, the acres field's accessible description includes the parcel record and tolerance, and the readiness card is a live region when a row flips to Done.
 
 ## Player mental model and learnability
 
@@ -96,6 +103,8 @@ The county spot check appears as an inspector visit scheduled by the engine; the
 - **Free text is assumed to be proof** - prevention: the note field is labelled and styled as ignored; recovery: the checklist links the event log.
 - **An appeal is assumed to reopen everything** - prevention: the appeal card lists the fixed values; recovery: the decision letter explains what can change.
 - **A payment posts without an event** - prevention: the readiness card fails closed; recovery: the receivable row is flagged as a finding.
+- **The Request payment button is disabled with no reason** - prevention: the card names the missing row ("recorded loss event missing") beside the button; recovery: the checklist row links straight to the event log.
+- **The free-text note is mistaken for attached proof** - prevention: it is styled as ignored and the checklist never counts it; recovery: the note's text stays on the form for the player's own reference.
 
 ## Emotional experience and pacing
 
@@ -127,6 +136,11 @@ The county spot check appears as an inspector visit scheduled by the engine; the
 - [ ] An appeal cannot override the acreage or document gate with caller values.
 - [ ] No program receivable posts from a self-attested claim.
 - [ ] A self-attested payment that does post is flagged as a finding.
+- [ ] Parcels and documents are pickers with human labels; no tool name, parcel id or JSON appears on the filing form, and the parcel id is secondary text.
+- [ ] Acres are bounded, unit-labelled "ac" with a thousands separator, and default to the parcel record; tolerance reads as a percent.
+- [ ] The form shows the record, filed acres, difference, tolerance and readiness before Submit, and the filing ends in a receipt or a typed rejection.
+- [ ] The form and checklist render at 360 px without horizontal overflow, pass axe with no serious or critical violations, and the readiness card is announced when it changes.
+- [ ] A test names the behaviour: an over-tolerance filing is refused with the parcel record shown, and a free-text note never closes the document row.
 
 ## Core dependencies (out of scope)
 

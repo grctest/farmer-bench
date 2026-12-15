@@ -1,6 +1,6 @@
 import { useReducer, useState } from 'react';
 import type { TurnContext } from '@/api/types.ts';
-import { ActionWizard, PreviewPanel } from '@/components/common/game-flows';
+import { PreviewPanel } from '@/components/common/game-flows';
 import { Button } from '@/components/ui/button';
 import { fieldChoices, herdChoices } from '@/game/entity-choices';
 import { asRecord } from '@/game/format';
@@ -15,6 +15,7 @@ import {
 } from '@/game/manure-plan';
 import type { GameActionView } from '@/game/types';
 import { initialWizard, wizardReducer } from '@/game/wizard';
+import { ChoreWizard } from '@/components/common/chore-wizard';
 
 function numericField(
   fields: Readonly<Record<string, unknown>>,
@@ -147,7 +148,8 @@ export function ManureSpreadWizard({
   };
 
   return (
-    <ActionWizard
+    <ChoreWizard
+      roundsLeft={context.session.roundsLeft}
       title="Spread manure"
       steps={[
         { id: 'field', label: 'Field' },
@@ -370,6 +372,6 @@ export function ManureSpreadWizard({
           )}
         </div>
       ) : null}
-    </ActionWizard>
+    </ChoreWizard>
   );
 }

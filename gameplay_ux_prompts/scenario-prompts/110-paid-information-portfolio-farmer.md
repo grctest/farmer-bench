@@ -42,6 +42,8 @@ You are the farm's analyst. Every dollar of information should buy a better deci
 | Cancel a subscription | Portfolio row > Cancel | - | Stops renewal; advice ends at the paid-through date |
 | Link to a decision | Decision ledger > Link | Asset, decision | Ties information to the sale or input it informed |
 
+- **Sensor, forecast and trial controls:** sensor type is a picker grouped by what it covers, the field and source are pickers, the forecast value is a number bounded to its plausible range with a unit and a horizon select, and the trial treatment and check strip are pickers of real field passes; the subscription term defaults to the shortest renewal.
+
 ## Screens and panels
 
 - **Portfolio table:** asset, type, what it covers, band before and after, cost, purchase date, freshness and expiry, with one row per active asset.
@@ -59,6 +61,9 @@ You are the farm's analyst. Every dollar of information should buy a better deci
 - **Warnings:** feed expired, duplicate active sensor on the same field, trial inconclusive, forecast horizon passed without scoring.
 - **Never hide:** that a band is an estimate, that the hidden truth is never shown, or that a subscription renews on a date.
 - **Always separate:** what was spent (settled) from what it was worth (estimated, or unavailable).
+
+- **Deal before commitment:** the purchase preview shows the cash cost, the coverage, the expected narrowing (labelled an estimate), the expiry and the decisions it could inform, with cash after sitting beside the price.
+- **In-dialog receipt:** after purchase the portfolio row appears in the dialog with the asset id, the band before and after and the renewal date, plus "Add another" and "Link to a decision".
 
 ## Progression and unlocks
 
@@ -92,6 +97,9 @@ You are the farm's analyst. Every dollar of information should buy a better deci
 - Reduced motion removes the band easing; the new numbers appear at once.
 - 8th-grade copy; "confidence interval", "fidelity" and "value of information" are explained on first use.
 
+- At 360 px the portfolio table becomes one stacked row per asset with no horizontal overflow; bands are numbers plus a sentence, and the renew and cancel controls are 44 px targets.
+- Axe reports no serious or critical violations with the Information desk and the purchase dialog open; freshness is a word plus an icon, and names match visible content ("Subscribe", not "Go").
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows a measurement is not the truth, and that advice can be out of date.
@@ -106,6 +114,9 @@ You are the farm's analyst. Every dollar of information should buy a better deci
 - **A subscription renews unnoticed** - prevention: the expiry date is on the row and a renewal warning precedes it; recovery: cancel before the date.
 - **A trial is over-read** - prevention: the interval and "spans zero" are shown in words; recovery: the trial explainer.
 - **Trust risk - cost is settled but value is not** - prevention: the ledger separates spend from estimated value and shows "unavailable" when the engine cannot price it; recovery: the decision ledger lists what the information informed.
+
+- **A stale feed keeps producing advice that looks fresh** - prevention: every advice line sourced from it carries the word "stale" and the age; recovery: the portfolio row offers renew beside it.
+- **The expected narrowing is read as a promise** - prevention: "estimated narrowing" with the band drawn as a range, never a point; recovery: the portfolio table shows the actual band after purchase.
 
 ## Emotional experience and pacing
 
@@ -139,6 +150,12 @@ You are the farm's analyst. Every dollar of information should buy a better deci
 - [ ] Information costs reconcile with NAV at the year boundary.
 - [ ] A value-of-information readout appears only if the engine publishes it, otherwise "unavailable".
 - [ ] A trial cannot be replayed for a second, different conclusion.
+
+- [ ] No tool name, JSON or feed id on the desk; the asset reads "Soil moisture sensor - Field A".
+- [ ] Every number is bounded and unit-labelled: cost in dollars, moisture %, $/bu and days, with the forecast value clamped to its range and the term defaulted.
+- [ ] The deal is visible before commitment: cost, coverage, estimated narrowing, expiry and the decision it informs.
+- [ ] The purchase ends in-dialog with the asset row and band change, and value of information shows "unavailable" when the engine cannot price it.
+- [ ] 360 px has no horizontal overflow and axe is clean; a test names that a duplicate sensor is refused at the field.
 
 ## Core dependencies (out of scope)
 

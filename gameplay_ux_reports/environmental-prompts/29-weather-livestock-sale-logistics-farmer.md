@@ -4,84 +4,80 @@
 
 ## Verdict
 
-Partially supported - livestock sales and processor pickups are real engine actions with a scheduled receivable, and the grain sale wizard shows a net-quote ticket, but there is no livestock sale wizard, no pickup schedule view and no weather-driven pickup risk anywhere in the UI.
+Partially supported - livestock sales, processor pickups, weather-driven misses, discounts and a processor reputation hit are real engine behaviour, and a generic sale wizard with an itemised quote exists, but the pickup risk the engine publishes is never shown, the pickup day is a bare number, and no livestock pickup card, reschedule dialog or weather-aware ticket exists.
 
 ## What the prompt asks for
 
-- A market card with the next pickup day, that day's weather band, sale-ready animals by species and weight, and channel terms in short form.
-- A seven-day pickup risk strip with a weather band and a risk word per day, each labeled as a forecast with its uncertainty.
-- A sale wizard: lot selection, channel choice, net preview and confirm.
-- A ticket with gross weight, price per kg or head, and each discount row with its cause ("heat shrink", "rain delay", "quality") and amount.
-- Reschedule and ship-early flows with holding cost, early fee and the risk on the new date shown side by side.
-- Warnings for a risky pickup day, a heavy discount, a reschedule onto a worse day, and a lot passing its weight window.
-- A settled sale that mutates inventory and posts revenue, with a receipt matching the preview row for row.
-- A season recap of weather-timed sales versus missed pickups.
-- Hauling and loading as work orders with a crew, a vehicle and a phase.
+- Pickup risk ahead: weather forecast, sale-ready animals, pickup schedule and channel terms on one card, with the risky day marked.
+- The outcome of a pickup under rain or heat shown as at risk, delayed or missed, with the reason in plain words.
+- A missed or risky pickup rescheduled with the cost and the new discount window previewed.
+- Weight and quality discounts itemised with their cause on the ticket.
+- The sale mutating real inventory and posting real revenue, with the receipt matching the preview.
+- A season recap of what weather-timed sales earned versus what a missed pickup cost.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Market card with pickup, weather, ready animals, terms | no | partial | no | `market-desk.tsx:491-494` exposes grain saleable lots and buyer terms; no livestock readiness or pickup day is shown |
-| Seven-day pickup risk strip | no | no | no | No component reads weather for a pickup; `farm-summary.tsx:83-87` shows only today's high/low/rain |
-| Livestock sale wizard | no | partial | no | `sell-livestock` (`action-catalog.ts:283-290`) opens a generic action dialog from the herd card (`animals-desk.tsx:976-990`); the grain wizard is crop-only (`grain-sale-wizard.tsx`) |
-| Ticket with cause-labeled discounts | partial | partial | no | `sale-estimate.ts:13-43` itemises quantity, base price, grade/standing haircut, net quote and gross for grain lots; livestock sales have no ticket |
-| Reschedule / ship early with costs | no | partial | no | `registry-livestock-sales.ts:552-565,1449-1468` accepts `pickupDay`, defaults to day + 14 and books a scheduled receivable; no UI previews a new date |
-| Warnings: risky day, heavy discount, worse reschedule, weight window | no | no | no | No risk or weight-window alert exists for livestock lots |
-| Settled sale with inventory and cash deltas | partial | partial | no | The engine removes head and books revenue (`registry-livestock-sales.ts:1470-1550`); the dashboard shows a generic turn result, not a matching receipt |
-| Season recap: timed vs missed pickups | no | no | no | `season-recap.ts:295-303` has no sales section |
-| Hauling and loading work orders | no | partial | no | `haul-plan.ts:8-22` maps delivery stages to actions; `worker-task-wizard.tsx` has generic chores; no livestock haul order is surfaced |
+| Sale-ready animals and channels | partial | partial | no | `market-desk.tsx:951-963, 970-1020` guided sale over saleable lots; `animals-desk.tsx:2008-2021` herd sell tab with a cull quote; `action-catalog.ts:509-518, 1188-1207` sell, process, auction |
+| Pickup schedule | partial | partial | no | `action-catalog.ts:1188-1195` send-to-processing; `action-fields.ts:874-880` exposes `pickupDay` as a 1-365 number input, not a dated slot with weather |
+| Pickup weather risk | no | no | no | `foundation.ts:327-345, 671-690` computes `processorPickupRisk` and `processorPickupDue` and publishes them on the herd read (`observe.ts:1463`); no `_astro` surface reads either |
+| Risk / delay / miss reason | partial | partial | no | The engine posts `PROCESSOR_PICKUP_MISSED` with reason and penalty (`livestock.ts:655-762`); `language.ts:255-260` has the plain words; no pickup card shows them |
+| Reschedule with cost preview | no | no | no | No reschedule verb for the scheduled `processing` receivable; the sale books it (`livestock-processing.ts:485-525`) and the night settles it |
+| Discount rows with cause | partial | partial | no | `sale-estimate.ts:35-140` itemises grade, standing, moisture, dockage and the engine haircut for any lot; no heat-shrink or delay-discount row exists because the pickup penalty is applied to the receivable |
+| Receipt matches preview | partial | partial | no | `grain-sale-wizard.tsx` uses `SettlementTicket`; the herd sale is a generic action receipt (`action-dialog.tsx:883-940`) |
+| Season recap of sales timing | no | no | no | `season-recap.tsx:143-158` shows money settled and estimated, not weather-timed versus missed pickups |
 
-Legend: yes = the requirement is fully served today; partial = some raw capability exists but not the player-facing experience; no = nothing in the dashboard serves it.
+Legend: yes = shipped and reaching the player; partial = some data or verb exists but the loop is incomplete; no = nothing player-facing in the UI.
 
 ## Gaps
 
-- Pickup scheduling exists only as hidden form fields: `schedulePickup` and `pickupDay` (`registry-livestock-sales.ts:552-565`) are not in the action catalog, so a student cannot deliberately choose a date.
-- The scheduled pickup receivable is created (`:1470-1550`) and returned in the tool result (`:1653-1660`), but nothing in `TurnContext` or `DeskViews` (`protocol.ts:931-962`) lists scheduled items; the player cannot see what is booked.
-- There is no weather input to pickup outcomes anywhere in the sales engine; the prompt's risk strip would currently be pure UI projection over `context.weather.days` - honest only if labeled as such.
-- The livestock sale ticket does not exist. `SaleableLotView` (`protocol.ts:647-680`) covers crop lots, and the receipt reconciliation helpers (`ticket-reconcile.ts`) are wired to grain channels.
-- No weight or readiness figures are shown for a herd before selling; `herd-plan.ts:206-216` shows average weight on the herd page only.
-- No discount rows with causes for livestock: weight, quality, delay and heat shrink are engine concepts with no player-facing breakdown.
-- `haul-plan.ts` only handles the grain delivery stages; there is no truck, crew or loading phase row for a livestock pickup.
-- No recap of timed versus missed pickups.
+- `processorPickupRisk` and `processorPickupDue` are computed for the next scheduled processing item (`foundation.ts:327-345, 671-690`) but no component reads them; the only pickup surface is the raw `pickupDay` number on the processing form.
+- The pickup is a scheduled receivable, not a work order (`lifecycle-verbs.ts:45-46`), yet the Market desk has no pickup row and the Contract book shows only contract receivables (`protocol.ts:1284-1291`).
+- The weather strip shows a seven-day outlook (`weather-strip.tsx:143-169`) but no pickup day is marked on it, so the player cannot connect the forecast to the truck.
+- A missed pickup posts a notice and a reputation hit (`livestock.ts:710-762`) with no card, no recovery action and no reschedule.
+- The sale preview for livestock output is the generic estimate (`sale-estimate.ts:35-140`); heat shrink, delay discount and the welfare refusal are settled on the receivable, not previewed.
+- `send_to_processing` asks for `species` and `pickupDay` as free inputs (`action-fields.ts:874-880`); species should come from the herd and the day from a calendar with risk bands.
+- No season recap line for pickups kept versus missed.
 
 ## Proposed UX
 
-- **Market desk card ("Livestock pickup"):** next pickup day with a weather chip, sale-ready animals by species and weight, and channel terms in short form ("Processor: 5% standing, 14-day terms").
-- **Pickup risk strip:** the next seven days as chips - Clear / At risk / Likely miss - each with a forecast icon and "forecast" label; the strip only appears when a pickup is scheduled.
-- **Livestock sale wizard:** step 1 lot and head (with weight and readiness), step 2 channel (filtered to channels that accept the species), step 3 review - a ticket with gross weight, price per head, each discount row with its cause, and the net - then confirm.
-- **Reschedule dialog:** old date and new date side by side with each day's risk, holding cost, expected discount change and the next slot; "Ship early" shows any early fee.
-- **Receipt:** after settlement the same rows post in the journal with the inventory and cash deltas, so the receipt matches the preview row for row.
-- **Missed pickup card:** "The pickup was missed: the road was impassable after 40 mm of rain. The next slot is in 3 days." Reschedule is one click with the holding cost shown.
-- **Season recap addition:** sales on a clear day, sales on a risky day, missed pickups and the net difference.
-- **Empty state:** "No animals are sale-ready. The pickup card appears when a lot is ready."
-
-Primary flow: a lot becomes sale-ready -> market card -> sale wizard -> review the net and every discount -> confirm -> pickup day risk strip -> reschedule if the forecast turns -> receipt matches preview. Failure flow: missed pickup -> card explains the cause -> reschedule one click.
+- Add a **Pickup card** to the Market desk beside Saleable lots: next pickup day, weather band for that day, sale-ready head by species and weight, and channel terms in short form. Each of the next seven days is a chip with a band and one risk word - clear, at risk, likely miss - labelled as a forecast with its uncertainty.
+- The risk word is the engine's `processorPickupRisk`; when it is absent, the card says "pickup risk not published" rather than guessing from the weather strip.
+- **Sale wizard review** shows net, every discount row with its cause, and the pickup day's weather band in one block; the confirm button names the net it will post. Discount rows are expanded by default and the net cannot be confirmed while a row is collapsed.
+- **Reschedule dialog:** old date, new date, holding cost, expected discount change, and both dates' risk side by side. The date picker marks each candidate day's band.
+- **Ship early** shows the early fee before acceptance.
+- After a miss, a pickup event card reads "Pickup missed: road impassable after 40 mm of rain. Next slot in 3 days." with Reschedule one click away and the holding cost shown.
+- The herd sell tab keeps the cull quote but adds a pickup line when a processing sale is scheduled for that herd.
+- Empty state: "No animals are sale-ready. The pickup card appears when a lot is ready."
+- Season recap: Sales block with weather-timed sales, missed pickups, discounts paid and net.
 
 ## Data and server needs
 
-- Project scheduled pickups (id, herd, head, amount, pickup day, due day) into `TurnContext`, sourced from `state.scheduled` as returned by `registry-livestock-sales.ts:1653-1660`.
-- Add livestock sale lots to the sales desk projection, or a parallel livestock-lot view with weight, readiness and channel, beside `SaleableLotView` (`protocol.ts:647-680`).
-- Return a livestock ticket with cause-labeled discounts from the sale tool's result data; the engine already computes revenue and book value (`:1500-1550`).
-- Add a weather-risk preview field per pickup day, clearly marked as a forecast, derived from `context.weather.days` until the engine owns pickup outcomes.
-- Expose `pickupDay` and `schedulePickup` in the catalog action (`action-catalog.ts:283-290`) so the date is a player choice.
-- Add a sales block to the season recap input (`season-recap.ts:295-303`).
+- Render `processorPickupRisk` and `processorPickupDue` (id, due day, due year) from the herd read (`observe.ts:1463`; `foundation.ts:671-690`) in the pickup card and the herd sell tab.
+- Publish the scheduled `processing` receivable with its amount, reduced amount, original and rescheduled day, and the miss reason, so the card can show the cost of a miss before rescheduling.
+- Publish the per-day risk band for candidate pickup days (the same precip/heat severity used at `foundation.ts:334-344`) so the date picker can mark them without re-deriving weather.
+- Expose a reschedule tool for a processing pickup, or extend `sell_product` with a reschedule verb; today there is none.
+- Publish the discount breakdown the pickup penalty produces (weather severity, welfare refusal, capacity) on the receivable and the ticket.
+- Add livestock-output lots to the sale wizard's family labels (`grain-sale-wizard.tsx:15-32` already names them "livestock"), and keep the unit shown (head, kg, L).
 
 ## Accessibility
 
-- Keyboard path: market card -> sale wizard -> ticket -> confirm; focus returns to the card.
+- Keyboard path: market card → sale wizard → ticket → confirm; focus returns to the card.
 - Risk and discount status carry words and icons ("at risk", "heat shrink"), not only red.
-- Weight in kg, price per kg, and net in currency use tabular figures; forecasts are visibly estimates.
-- Reduced motion: risk strips and counts snap to final values; dust and rain are decorative and default off.
-- Plain words: "pickup", "channel", "shrink" and "delay discount" get one glossary line each.
+- Weight in kg, price per kg and net in currency with tabular figures; forecasts are visibly estimates.
+- Reduced motion: risk strips and counts snap to final values; dust and rain are decorative and can be off.
+- Plain words: "pickup", "channel", "shrink" and "delay discount" are explained once.
+- At 360 px the pickup strip and ticket rows wrap or scroll vertically with no horizontal overflow; Confirm, Reschedule and Ship early are 44 px targets.
+- Axe clean on the Market desk with the sale wizard open; risk words match their visible text and are not carried by colour alone.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** animals are sold by weight and quality, a truck must come, and weather can stop it.
-- **Likely misconception:** that the posted price is what gets paid. Students will miss that weather, delay and quality change the net; the ticket with cause-labeled rows is the main teaching surface.
+- **Likely misconception:** that the posted price is what gets paid; students will miss that weather, delay and quality change the net. The cause-labelled ticket is the main teaching surface.
 - **First success:** timing a sale before a rain day and seeing the net hold with no delay discount.
-- **Teaching order:** pickup schedule -> weather risk -> net preview -> discounts -> reschedule, learned through one sale.
-- **Safe practice:** practice mode; the sale is previewed with its net and can be cancelled before settling, and a reschedule is reversible until the new date.
+- **Teaching order:** pickup schedule → weather risk → net preview → discounts → reschedule, through one sale.
+- **Safe practice:** Practice mode; the sale is previewed with its net and can be cancelled before settling, and a reschedule is reversible until the new date.
 
 ## Usability risks
 
@@ -89,6 +85,8 @@ Primary flow: a lot becomes sale-ready -> market card -> sale wizard -> review t
 - **A reschedule lands on a worse day** - prevention: both dates' risk shown side by side; recovery: a second reschedule is one click.
 - **A pickup risk is read as certainty** - prevention: the risk word carries a forecast label and a band; recovery: the seven-day strip shows alternatives.
 - **The herd-status projection disagrees with the observation** - prevention: one source per number with a label; recovery: the discrepancy is explained in the detail.
+- **A channel is disabled with no reason** - prevention: an unavailable channel says "does not accept this species" or "no pickup this week" on the row; recovery: the list is filtered and the reason stays visible.
+- **The preview net is read as the settled price** - prevention: values are labelled estimates until the ticket settles; recovery: the ticket reconciles row by row and any difference is explained.
 
 ## Emotional experience and pacing
 
@@ -102,7 +100,7 @@ Primary flow: a lot becomes sale-ready -> market card -> sale wizard -> review t
 - **Pickup risk strip updates** (level 1): the day's risk word changes with a forecast label; reduced motion: text changes in place; sound: none.
 - **Ticket settles** (level 2): the net counts to its final figure and each discount row settles in order; reduced motion: final numbers; sound: a soft coin, opt-in.
 - **Truck arrives** (level 2): the pickup card flips from scheduled to in transit with the crew named; reduced motion: static badge; sound: a distant engine, opt-in.
-- **Season settles** (level 3): the recap totals timed versus missed pickups, once; reduced motion: static recap; sound: a short warm chime, opt-in.
+- **Season settles** (level 3, milestone): the recap totals timed versus missed pickups, once; reduced motion: static recap; sound: a short warm chime, opt-in.
 
 ## Open questions
 
@@ -115,30 +113,19 @@ Primary flow: a lot becomes sale-ready -> market card -> sale wizard -> review t
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] The pickup card shows the weather risk for each pickup day as a labeled forecast.
+- [ ] The pickup card shows the weather risk for each pickup day as a labelled forecast.
 - [ ] The sale preview shows the net and every discount with its cause before confirm.
 - [ ] A missed pickup explains its cause and offers a reschedule with cost.
 - [ ] The receipt matches the preview row for row.
+- [ ] Species, lot, channel, quantity and reschedule date are pickers; no lot or channel id is typed or shown as a label.
+- [ ] Review shows net, every discount with its cause and the pickup-day weather risk before confirm, and the ticket repeats the rows.
+- [ ] A reschedule previews the holding cost and both dates' risk side by side.
+- [ ] The Market desk and sale wizard at 360 px have no horizontal overflow, and confirm and reschedule are 44 px targets.
+- [ ] Axe reports no serious or critical violations with the sale wizard open.
 
 ## Core dependencies (out of scope)
 
-- The pickup outcome rules, weather sensitivity, weight and quality discounts, and sale settlement are engine behaviour (`registry-livestock-sales.ts`); the UI displays them.
+- The pickup outcome rules, weather sensitivity, weight and quality discounts, and sale settlement are engine behavior; the UI displays them.
 - Inventory mutation and revenue settlement are engine authority; the UI shows the result.
-- Weather generation decides rain and heat; the UI attributes pickup risk to it, and may only show a forecast until the engine owns the outcome.
-- Scheduled-pickup persistence is engine state; the UI needs a projection of it before it can show a calendar.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
-- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - Pickup scheduling exists only as hidden form fields: `schedulePickup` and `pickupDay` (`registry-livestock-sales.ts:552-565`) are not in the action catalog, so a student cannot deliberately choose a date.
-  - The scheduled pickup receivable is created (`:1470-1550`) and returned in the tool result (`:1653-1660`), but nothing in `TurnContext` or `DeskViews` (`protocol.ts:931-962`) lists scheduled items; the player cannot see what is booked.
-  - There is no weather input to pickup outcomes anywhere in the sales engine; the prompt's risk strip would currently be pure UI projection over `context.weather.days` - honest only if labeled as such.
-  - The livestock sale ticket does not exist. `SaleableLotView` (`protocol.ts:647-680`) covers crop lots, and the receipt reconciliation helpers (`ticket-reconcile.ts`) are wired to grain channels.
-  - No weight or readiness figures are shown for a herd before selling; `herd-plan.ts:206-216` shows average weight on the herd page only.
-  - No discount rows with causes for livestock: weight, quality, delay and heat shrink are engine concepts with no player-facing breakdown.
-  - `haul-plan.ts` only handles the grain delivery stages; there is no truck, crew or loading phase row for a livestock pickup.
-  - No recap of timed versus missed pickups.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.
+- Weather generation decides rain and heat; the UI attributes pickup risk to it.
+- Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.

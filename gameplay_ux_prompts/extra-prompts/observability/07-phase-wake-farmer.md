@@ -42,6 +42,7 @@ You have finished the day's work and want to skip ahead - but not blindly. You s
 | Act on wake | Wake card | - | Opens the resolving tool for the waking alert |
 | Return to sleep | Wake card | Days | Continues the sleep after the alert is handled |
 | Dismiss hint | Morning briefing | - | Collapses the quiet hint, never the alerts behind it |
+| Set sleep length | Sleep dialog | Whole days, 1 to the days left in the season (default 1) | Clamps at season end; the preview names the landing day and phase |
 
 ## Screens and panels
 
@@ -60,6 +61,8 @@ You have finished the day's work and want to skip ahead - but not blindly. You s
 - **Warn-level alerts:** they wait in the morning briefing and never interrupt; the briefing says "2 warnings waited for you".
 - **Never hide:** a suppressed critical wake, a quiet hint over a warning, a withdrawal, or a deadline that passed while sleeping.
 - **Trust:** the wake decision is the engine's, and the card always names the alert id and source that caused it.
+- **Deal above the button:** the confirm reads "Sleep 5 days (20 phases) - can wake you: 2 critical" so the day count and the wake-worthiness are decided together.
+- **Receipt:** the morning briefing opens with a sleep receipt - "Slept 5 days: day 128 to 132, all phases settled" or "Woke on day 130 of 5 - withdrawal, dairy pen 2" - linking to the wake card and the settled days.
 
 ## Progression and unlocks
 
@@ -87,6 +90,8 @@ Crew and automation keep working while the player sleeps; the sleep recap shows 
 - The sleep sequence respects reduced motion: day-by-day text instead of a moving clock.
 - Severity on the wake card is icon plus text.
 - The quiet-day hint is text, never a sound-only cue.
+- At 360 px the sleep dialog and the wake card stack in one column with no horizontal scroll, and the stepper, radios and primary button keep 44 px targets.
+- Axe is clean (no serious/critical) with the sleep dialog open; the stepper's accessible name reads "Days to sleep, 3 of 5" and matches the visible count.
 
 ## Player mental model and learnability
 
@@ -102,6 +107,8 @@ Crew and automation keep working while the player sleeps; the sleep recap shows 
 - **A critical wake is suppressed** - prevention: the wake preview and the interrupt setting are visible before sleeping; recovery: the retroactive wake card and the missed-alert report.
 - **Warn-level noise interrupts sleep** - prevention: only critical ids are wake-worthy and the preview says so; recovery: the alert waits in the morning briefing.
 - **Trust risk: the player believes `none` still protects them** - prevention: the setting explains "no early wake"; recovery: the recap names what passed while sleeping.
+- **A deadline falls inside the sleep and nobody says so** - prevention: the preview pins every deadline and the season end that the day range would cross; recovery: the interrupted recap names it and the wake card offers the resolving tool.
+- **Dismissing the quiet hint also hides the alerts** - prevention: dismiss collapses only the hint while the alert section keeps its own heading and counts; recovery: "show hint" restores it and the alerts stay listed.
 
 ## Emotional experience and pacing
 
@@ -133,6 +140,11 @@ Crew and automation keep working while the player sleeps; the sleep recap shows 
 - [ ] The wake card names the alert, its source and the enabling action.
 - [ ] Handling the waking alert and returning to sleep continues the remaining days.
 - [ ] An interrupted sleep is recorded in the journal with its reason.
+- [ ] The sleep day count is whole, bounded by the days left, defaulted, and a clamp is echoed with its reason.
+- [ ] The confirm button states the day count, the phase commits and what could wake the player.
+- [ ] The morning briefing opens with a receipt that reconciles the days slept, and a wake names the alert and source that cut it short.
+- [ ] At 360 px the sleep dialog and wake card have no horizontal overflow and controls keep 44 px targets.
+- [ ] Axe is clean with the sleep dialog open, and no raw alert id, phase code or JSON appears outside a technical-details disclosure.
 
 ## Core dependencies (out of scope)
 

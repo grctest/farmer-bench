@@ -4,19 +4,19 @@
 
 ## Verdict
 
-Partially supported - both hybrids exist in the catalog and a variety id can be passed to the plant tool, but the comparison card, frost-escape meter, disease-rating card and identity-preserved sale gate that make the premium a decision are absent from the dashboard.
+Partially supported - the Crop desk does publish a per-crop variety table with maturity offset, yield potential, disease resistance and seed-cost premium, plus field stress chips, harvest moisture and a labelled sale estimate, but there is no hybrid chooser, no frost-escape meter, no ceiling or harvest window on the crop card, no identity-preserved sale surface, and the plant form's variety is a free-text field.
 
 ## What the prompt asks for
 
-- Baseline: hybrid identity (95RM), 1,250 GDD, the Sep 5-Oct 15 harvest window, the 195 bu/ac ceiling, the 55% disease rating, the seed premium and the field's frost-pocket exposure.
-- Trigger: name the omission - planted after May 5 so the escape is spent, a chill or frost before VT, an unmanaged disease event, no harvest by Oct 15, or a damp bin.
-- Immediate damage: the first persisted change - stand loss or chill stunt, rising infection pressure, compaction, or a lot inheriting corn's moisture profile.
-- Delayed degradation: earlier-window yield loss, frost and crusting, heat and drought, the 55% disease loss, shatter and lodging, and night spoilage accumulate under visible bounds.
-- Spread: pressure reaching neighbouring full-season corn, the shared combine, the bin and the IP corn buyer.
+- Baseline: hybrid identity (95RM), 1,250 GDD, the Sep 5-Oct 15 harvest window, the 195 bu/ac ceiling, the 55% disease rating, the seed premium paid, and the field's frost-pocket exposure.
+- Trigger: planted after May 5 so the escape is spent, a chill or frost before VT, an unmanaged disease event, no harvest by Oct 15, or a damp bin.
+- Immediate damage: stand loss or chill stunt, rising infection pressure, compaction, or a lot that inherits corn's moisture profile.
+- Delayed degradation: earlier-window yield loss, frost and crusting, heat and drought, the 55% disease loss, shatter and lodging, night spoilage - under visible bounds.
+- Spread: pressure reaching the neighbouring full-season corn, the shared combine, the bin and the IP corn buyer.
 - Persistence: stand failure, seedbank, pathogen pressure, a wet lot and the seed premium survive the year boundary.
-- Observation: surface the lost frost escape, chill risk, disease pressure, drydown forecast or wet bin with the action that still helps.
+- Observation: the lost frost escape, chill risk, disease pressure, drydown forecast or wet bin, with the action that still helps.
 - Recovery: replant, spray, drying and aeration priced once, with the lower ceiling and residual damage kept visible.
-- Refusal and valuation: trace the lot at 460¢/bu through every outlet, including the IP buyer, with sample-grade and off-type refusals.
+- Refusal and valuation: the lot at 460¢/bu through every outlet, including the IP buyer, with sample-grade and off-type refusals.
 - Settlement: seed premium, inputs, fuel, drying, inventory, cash and NAV reconciled exactly once.
 
 ## Current UX support
@@ -25,105 +25,113 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Hybrid identity card: 95RM, GDD, window, ceiling, disease rating, premium, frost pocket | partial | partial | no | Crop catalog cards show maturity and seed rate only `crop-desk.tsx:186-251,842-862`; microclimate has `frostPocketOffsetC` `observe-views.ts:3130-3140` and is unread |
-| Hybrid comparison: early vs full-season side by side | no | no | no | No comparison surface; both appear as separate generic crop cards |
-| Frost-escape meter: days left, amber when the advantage is spent | no | no | no | `frostEscapeProjectionFor` exists `phenology.ts:60-95`; `get_variety_ranking` is Manual-only `observe.ts:1582-1690`; nothing projects the meter |
-| Field header: stage, GDD, stand, disease, moisture, Oct 15 deadline | partial | partial | no | Stress chips `crop-plan.ts:71-174`; `gddFraction` `observe-views.ts:2768-2775`; no deadline chip |
-| Disease card: the 55% rating, current pressure, spray window | partial | partial | no | Generic pest profiles `PestDeskView` `protocol.ts:986-992`; hybrid resistance is catalog data `varieties.json:5-12` and unread |
-| Grain bin page: moisture, heat, mycotoxin, days held | partial | partial | no | Bin strip `crop-plan.ts:400-425`; storage desk `storage-desk.tsx:355-435` |
-| Sale gate: 460¢/bu, IP eligibility, moisture discount, refusal codes | partial | partial | no | Grain sale estimate `grain-sale-wizard.tsx:39-82`; identity gates `market-system.ts:1594-1606`; `identityPreserved` observation `observe-views.ts:1266-1305` unread |
-| History tab: the hybrid's whole chain including the seed premium | partial | partial | no | Field history and rotation `crop-plan.ts:447-503`; no seed-premium line |
-| Guided plant with a hybrid choice and its traits | partial | partial | no | Crop card pre-fills only the crop id `crop-desk.tsx:201-209`; the plant tool accepts `variety` `registry-work-order-planting.ts:723-783`; no picker or traits in `entity-options.ts` |
-| Warnings: escape spent, chill or frost, disease, harvest closing, bin moisture | partial | partial | no | Generic alerts and loss lines `crop-plan.ts:365-389`; no hybrid-specific warning |
-| Recovery actions: replant full-season, scout, spray, dry, aerate | yes | yes | no | Guided catalog `action-catalog.ts:44-200,574-590` |
-| Year-boundary persistence visible | partial | partial | no | Generic finance carryover `finance-desk.tsx:259-263,809-908`; no hybrid or pathogen history |
-| Empty state naming the 95RM seed and the premium | no | no | no | Generic crop catalog `crop-desk.tsx:842-862` |
-| Reconcile the IP lot and seed premium once | partial | partial | no | Settlement ticket `action-dialog.tsx:264-360`; no premium line |
+| Hybrid identity: 95RM, GDD, window, ceiling, disease rating, premium | partial | partial | no | Variety table `crop-desk.tsx:1078-1180` from `varietyCatalog` `input-plan.ts:946-990`; crop card shows maturity, seed rate, stand life only `crop-desk.tsx:384-458` |
+| Frost-escape countdown from the plant date | no | no | no | `plantingWindows` only in the season wizard `season-plan.ts:106-126`; late tiers only counted `farm-desk.tsx:96-112` |
+| Hybrid chooser: two comparison cards, field values read-only | no | partial | no | Variety is a free-text optional input `action-fields.ts:521-524`; no picker or comparison |
+| Disease card: 55% rating, current pressure, spray window | partial | partial | no | Pest pressure chip with threshold `crop-plan.ts:205-241`; resistance chip `crop-plan.ts:243-264`; no hybrid rating join |
+| Field header: stage, GDD, stand, disease, moisture, Oct 15 deadline | partial | partial | no | Stress chips `crop-plan.ts:71-174`; stand card `field-stand-card.tsx:438`; no harvest deadline |
+| Grain bin page: moisture, heat, mycotoxin, days held | partial | partial | no | Bins strip `crop-plan.ts:963-988`; Storage desk `storage-desk.tsx:252-312` |
+| IP sale gate: 460¢/bu, eligibility, identity checks, refusals | no | no | no | No identity-preserved surface in the frontend; the engine side is `specialty-contracts.ts:220-360` |
+| Replant with full cost preview | partial | yes | no | Replant is a plant-family action; the stand card recommends it `field-stand-card.tsx:297-440` |
+| Warnings name the cause and the remaining action | partial | partial | partial | Loss explanations `crop-plan.ts:928-952`; journal delta counts only `feedback.ts:13-21` |
+| Estimates labelled, settled values stamped | partial | partial | no | Moisture estimate label `crop-desk.tsx:2083-2092`; sale note `grain-sale-wizard.tsx:152-155` |
+| Missing is not zero | partial | partial | no | Unscouted field shows no pest chip rather than "not observed" `crop-plan.ts:205-241` |
+| Year-boundary persistence visible | partial | partial | no | Prior seasons `crop-plan.ts:1018-1087`; no seed-premium or pathogen carry line |
 
 ## Gaps
 
-- There is no hybrid chooser and no comparison. Corn and early corn are two generic cards with a maturity number (`crop-desk.tsx:186-251`); the 195 bu/ac ceiling, 55% disease rating, seed premium and earlier window are never shown together.
-- The frost escape is not projected. `frostEscapeProjectionFor` computes the maturity day, frost day, margin and risk (`phenology.ts:60-95`), but no observation field carries it and no screen asks for it.
-- The variety id is a free-text hole. The plant tool reads `variety` / `varietyId` (`registry-work-order-planting.ts:723-783`), while `inputForArg` only offers entity pickers for known keys (`action-catalog.ts:1064-1145`) and `entityOptions` has no variety source, so the player either types an id or never sees the choice.
-- The catalog disagrees with itself about the hybrid: `varieties.json` lists `corn_early_95rm` as `crop_id: corn`, -8 maturity days and 55% disease resistance (`varieties.json:5-12`), the engine's `VARIETIES` lists it as `cropId: corn_early`, 92 relative maturity and 1,150 GDD (`varieties.ts:43-52`), and the crop catalog says 1,250 GDD (`corn_early.json:7`). The prompt's 95RM / 1,250 GDD story has no single visible source.
-- The IP gate is invisible. Identity preservation is enforced at harvest and sale (`harvest.ts:83`; `market-system.ts:1594-1606`), the observation publishes `credentials.identityPreserved` (`observe-views.ts:1266-1305`), and no frontend reads it.
-- The 55% disease rating never reaches the pest desk; only generic pest profiles do (`protocol.ts:986-992`).
-- There is no Oct 15 harvest deadline chip and no drydown forecast; the deadline exists only as a row in the deadlines tab (`journal-panel.tsx:364-390`).
-- The seed premium is invisible in the season ledger and the history tab, so the bet's cost cannot be compared with its payoff.
-- The empty state and the glossary do not mention relative maturity, IP, off-type or the hybrid trade-off.
+- The early hybrid is two engine objects that no surface joins: the `corn_early_95rm` variety belongs to crop `corn` with -8 maturity, 96% yield, 55% disease and -4% seed cost (`varieties.json:5-14`), while the 1,250 GDD, 195 bu/ac ceiling and Sep 5-Oct 15 window belong to the separate `corn_early` crop (`corn_early.json:2-52`). The prompt mixes them, and so would a student.
+- The prompt calls the -4% line a "seed premium" and says the hybrid costs more per bag; the catalog value is -4% (`varieties.json:11`), a discount. The UI must print the sign and the word "discount" or "premium" from the sign, never assume.
+- The hybrid chooser does not exist: the plant form's `variety` is an optional text input with a hint (`action-fields.ts:521-524`), and the variety table is read-only (`crop-desk.tsx:1078-1180`).
+- The varieties table itself states that variety performance is not published because seed and harvest lots carry no crop or variety binding (`crop-desk.tsx:1176-1180`), so the premium paid can never be traced to a lot.
+- The season wizard's planting window, optimum and soil-temp gauge render only when the field already carries the crop (`crop-season-wizard.tsx:40-52`, `season-plan.ts:106-126`); at plant time the field is bare, so the one card that could show the window shows nothing.
+- No frost-escape meter exists; `lateTiers` with `lossPerDay` and `replantTool` (`observe.ts:2092-2100`) are only counted as a tier number (`farm-desk.tsx:96-112`).
+- The 195 ceiling, 1,250 GDD and the harvest window are on no player surface: the crop card shows seed rate, maturity days and stand life only (`crop-desk.tsx:384-458`).
+- The 55% disease rating is a catalog cell in a table (`crop-desk.tsx:1155-1163`), not a pressure band the field can cross.
+- There is no identity-preserved sale or refusal surface; `specialty-contracts.ts` is engine-only and the lot wizard's gate has no IP row (`sale-estimate.ts:188-298`).
+- An unscouted field shows no pest chip at all, so silence reads as healthy (`crop-plan.ts:205-241`).
 
 ## Proposed UX
 
-- **Entry:** Crops desk -> Plant on a corn field -> Hybrid chooser sheet. It is a comparison, not a new permanent page: two columns, Full-season and Early 95RM, with GDD, yield ceiling, disease rating, seed price, harvest window and a one-line "best when". The full-season hybrid stays the default; choosing early is an explicit press with the premium stated.
-- **Frost-escape meter:** on the field header after planting, a meter with days of escape left, computed from the plant date against the Apr 15-May 5 optimum, amber when the hybrid no longer beats full-season corn to frost, and labelled `Estimate`.
-- **Field header:** stage, GDD against the hybrid target, stand, disease pressure, moisture and an Oct 15 deadline chip. The ceiling is a labelled cap, never a forecast.
-- **Disease card:** the 55% resistance rating, current pressure, and the spray window with the labelled PHI.
-- **Bin page:** moisture, heat, mycotoxin risk and days held, with the dry/aerate actions.
-- **Sale gate:** 460¢/bu, IP eligibility with the identity gates listed, the moisture discount, and any sample-grade or off-type refusal with a release path.
-- **History tab:** a season chain that includes the seed-premium line and the escape spent day.
-- **Primary flow:** Hybrid chooser -> plant inside the early optimum -> escape meter drains as the date slips -> amber card names the remaining options -> spray in the disease window -> harvest -> IP sale gate lists the gates -> ticket shows the premium and the deductions separately.
+- **Entry:** Crops desk -> Plant (or the season wizard) -> the hybrid step; the field page keeps a "Hybrid" chip that reopens the comparison.
+- **Hybrid chooser:** two cards side by side, each with the same six rows - GDD, yield ceiling, disease rating, seed price delta, harvest window, frost escape at today's date - and a "this one" button. Early is badged "shorter season, lower ceiling, weaker disease rating"; full is badged "longer season, higher ceiling". The values are engine/catalog and read-only after the choice.
+- **Field page hybrid chip:** hybrid name, GDD target, ceiling labelled a cap, disease rating, premium paid with its sign, and the harvest-window edge.
+- **Frost-escape meter:** days of escape left, computed from the plant date against the early optimum, with the edge date named; it turns amber and says "escape spent" in words before the plant commits.
+- **Disease card:** the 55% rating beside current pressure on one band, with the labelled spray window and the resistance note.
+- **IP sale card:** on a lot bound to a contract, the identity gates (variety, non-GMO declaration, sample grade, off-type) each with passed or failed, the IP price against spot, and the refusal reason with the next valid outlet.
+- **Primary flow:** chooser compares the two hybrids at today's date -> choose early -> the escape meter shows 12 days -> plant -> a chill at V5 posts a journal line with the stand loss -> the disease card crosses the rating -> spray -> harvest inside the window -> an IP lot settles with the premium and deductions on one ticket.
+- **Empty state:** "No early-hybrid field yet. Pick the 95RM seed at the Crops desk; it costs less per bag and yields less."
 
 ## Data and server needs
 
-- Project variety traits (relative maturity, GDD, disease resistance, seed premium, yield ceiling, harvest window) into the plant context from the crop and variety catalogs (`varieties.json:5-12`; `corn_early.json:2-40`).
-- Resolve the `corn_early` / `corn_early_95rm` identity disagreement before the UI promises a 95RM / 1,250 GDD hybrid (`varieties.json:7`; `varieties.ts:43-52`; `corn_early.json:7`).
-- Project `frostEscapeProjectionFor` per field (`phenology.ts:60-95`) and the planting-window late tiers (`work-order-planning.ts:304-350`).
-- Add a variety entity option and a comparison view sourced from `rankVarietiesCanonical` (`varieties.ts:279-330`) rather than a free-text id.
-- Surface `credentials.identityPreserved` and the identity gate result in the sale wizard (`observe-views.ts:1266-1305`; `market-system.ts:1594-1606`).
-- Keep IP settlement and contract fallback engine-owned; the UI reconciles the ticket.
+- Publish the planted hybrid identity and its GDD target, ceiling, disease rating and seed premium on the field or stand block (`observe.ts:1095-1106`) so the field page can show read-only values.
+- Publish the frost date estimate and the escape days from the engine's calibration, rather than a client date subtraction.
+- Bind seed lots and harvest lots to a variety (the frontend table says this binding is missing, `crop-desk.tsx:1176-1180`).
+- Add an identity-preserved contract offer and gate result from `specialty-contracts.ts:228-360` into the contract book and the sale gate.
+- Carry the hybrid's pathogen carry-over into the next year's field history (`crop-plan.ts:1018-1087` reads seasons only).
 
 ## Accessibility
 
-- Keyboard path: Crops desk -> corn field -> Hybrid chooser (radio group) -> Plant -> action -> Review -> Do it.
-- The escape meter, disease rating and IP status are icon + text, never colour alone; the meter's amber state is also a word.
-- Numbers in bu/ac, GDD, %, ¢/bu and dollars, tabular; the estimate style differs from settled values.
-- Reduced motion: the escape countdown and comparison bars settle instantly; sound is opt-in.
-- Plain copy for chill, VT, IP and off-type, each explained on first use and in the glossary.
+- Keyboard path: Crops desk -> hybrid chooser -> field -> action -> confirm; the two cards are radio-like buttons with `aria-pressed` and one tab stop each.
+- Each card's accessible name includes its GDD, ceiling and rating, matching the visible text (`crop-desk.tsx` variety rows as the seed pattern).
+- The escape meter carries days as text, not only an amber bar; the rating is icon plus text.
+- Numbers in bu/ac, GDD, %, ¢/bu and dollars, tabular; estimates differ from settled values by label and style.
+- Reduced motion stops the escape countdown animation; sound is opt-in.
+- At 360 px the two cards stack while keeping their comparison labels; Plant and Sell are 44 px targets.
+- Axe clean on the chooser with the hybrid dialog open and no serious/critical violations in the sale dialog.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** shorter-season crops escape frost but yield less; a lower ceiling and weaker disease rating are real trade-offs.
-- **Likely misconception:** "early hybrid means planting date is optional." The escape meter shows a late planting giving the advantage away.
+- **Prerequisites:** a shorter-season crop escapes frost but yields less; a lower ceiling and weaker disease rating are real trade-offs.
+- **Likely misconception:** "early hybrid means planting date is optional." The escape meter must show that a late planting gives the advantage away.
 - **First success:** harvesting before the first frost while full-season corn is still green.
 - **Teaching order:** hybrid choice -> plant date and escape -> chill and frost -> disease -> harvest window -> IP sale -> year-boundary pressure.
-- **Safe practice:** Practice mode with both hybrids side by side under the same weather seed.
+- **Safe practice:** practice mode with both hybrids side by side under the same weather seed.
 
 ## Usability risks
 
-- **The hybrid is treated as strictly better than corn** - prevention: the chooser shows the lower ceiling, the 55% disease rating and the premium; recovery: the comparison card keeps all three visible.
-- **The escape is spent without a warning** - prevention: the meter turns amber before the optimum closes; recovery: the field card names the remaining options.
-- **The IP refusal looks arbitrary** - prevention: the sale gate lists the identity gates and the release action; recovery: the lot history shows the cause.
-- **Trust risk: the 195 ceiling is read as a forecast** - prevention: the ceiling is labelled a cap, not an estimate; recovery: the settled harvest replaces it with a `Settled` stamp.
+- **The hybrid is treated as strictly better than corn** - prevention: the chooser shows the lower ceiling, the 55% rating and the price delta; recovery: the comparison stays reachable from the field page.
+- **The escape is spent without a warning** - prevention: the meter turns amber and says "escape spent" before the plant commits; recovery: replant full-season with the cost shown.
+- **The 195 ceiling is read as a forecast** - prevention: label it a cap, not an estimate; recovery: the settled harvest replaces it.
+- **Trust risk: the seed premium is assumed to be a markup** - prevention: print the sign and derive the word from it; recovery: the receipt shows the actual seed charge.
+- **An IP refusal looks arbitrary** - prevention: the sale gate lists the identity gates and the release action; recovery: the lot history shows the failed gate.
+- **A chill at V5 is missed** - prevention: a field-level chill chip names the stage and the stand loss; recovery: scout and replant.
 
 ## Emotional experience and pacing
 
 - **Before:** a gambler's confidence - the premium should pay for itself.
-- **During:** attention to the escape meter and the disease card, with a quiet screen around the decision.
+- **During:** attention to the escape meter and the disease card.
 - **After:** either vindication or the specific ache of a bet that did not pay.
-- **Peak and ending:** the peak is the frost that spares the hybrid while taking the neighbour's corn; the ending is the year-boundary pathogen review. Remove smugness, keep the lesson.
+- **Peak and ending:** the peak is the frost that spares the hybrid while it takes the neighbour's corn; the ending is the year-boundary pathogen review. Remove smugness, keep the lesson.
 
 ## Juice and feedback moments
 
 - **Escape meter closes** (level 2): the meter slides to amber with the days counting down; reduced motion: static amber meter; sound: none.
-- **Frost passes over** (level 3): the field card shows the neighbour frosted and the hybrid standing; reduced motion: static comparison; sound: a soft wind, opt-in.
-- **IP lot settles** (level 3): the ticket shows the premium and the deductions separately, ending on the settled values; reduced motion: final ticket; sound: one clean chime, opt-in.
+- **Frost passes over** (level 3): the field card shows the neighbour frosted and the hybrid standing; reduced motion: static comparison; sound: soft wind, opt-in.
+- **IP lot settles** (level 3): the ticket shows the premium and the deductions separately; reduced motion: final ticket; sound: one clean chime, opt-in.
+- **Disease crosses the rating** (level 2): a calm card with the rating, the pressure and the spray action; reduced motion: static card; sound: one low note.
 
 ## Open questions
 
 - Should the hybrid comparison be a permanent card or only a planting-time dialog?
 - How harsh should the 55% disease rating feel before students stop choosing the hybrid?
-- Does the IP premium teach identity preservation better than the refusal does?
+- Does the IP premium teach identity preservation better than the refusal does, given no lot is bound to a variety yet?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] The hybrid chooser shows the 195 bu/ac ceiling, the 55% disease rating and the seed premium beside full-season corn.
-- [ ] The frost-escape meter shows when the hybrid's advantage is spent.
+- [ ] The hybrid chooser shows the 195 bu/ac ceiling, the 55% disease rating and the seed price delta (with its sign) beside full-season corn.
+- [ ] The frost-escape meter shows when the hybrid's advantage is spent, in words.
 - [ ] A chill or disease event names the cause and the remaining action.
-- [ ] An IP refusal consumes the same identity truth at every outlet and names the release path.
-- [ ] The seed premium and the lower ceiling survive the year boundary and are visible.
+- [ ] An IP refusal consumes the same identity truth at every outlet.
+- [ ] The seed premium and the lower ceiling survive the year boundary.
+- [ ] The chooser shows GDD, ceiling, disease rating, seed price and harvest window for both hybrids, and the field values are read-only after the choice.
+- [ ] The plant preview shows the escape left (or "escape spent") before commit, and the date is bounded to the window.
+- [ ] The IP sale preview shows the IP and spot price and the identity gates; a refusal receipt names the failed gate.
+- [ ] The chooser at 360 px has no horizontal overflow and 44 px targets.
+- [ ] Axe reports no serious/critical violations with the hybrid chooser and the sale dialogs open.
 
 ## Core dependencies (out of scope)
 
@@ -131,20 +139,3 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - The calibrated planting window and frost model are engine calibration.
 - IP settlement and contract fallback are engine settlement; the UI reconciles the ticket.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
-- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
-- **Still open:**
-  - There is no hybrid chooser and no comparison. Corn and early corn are two generic cards with a maturity number (`crop-desk.tsx:186-251`); the 195 bu/ac ceiling, 55% disease rating, seed premium and earlier window are never shown together.
-  - The frost escape is not projected. `frostEscapeProjectionFor` computes the maturity day, frost day, margin and risk (`phenology.ts:60-95`), but no observation field carries it and no screen asks for it.
-  - The variety id is a free-text hole. The plant tool reads `variety` / `varietyId` (`registry-work-order-planting.ts:723-783`), while `inputForArg` only offers entity pickers for known keys (`action-catalog.ts:1064-1145`) and `entityOptions` has no variety source, so the player either types an id or never sees the choice.
-  - The catalog disagrees with itself about the hybrid: `varieties.json` lists `corn_early_95rm` as `crop_id: corn`, -8 maturity days and 55% disease resistance (`varieties.json:5-12`), the engine's `VARIETIES` lists it as `cropId: corn_early`, 92 relative maturity and 1,150 GDD (`varieties.ts:43-52`), and the crop catalog says 1,250 GDD (`corn_early.json:7`). The prompt's 95RM / 1,250 GDD story has no single visible source.
-  - The IP gate is invisible. Identity preservation is enforced at harvest and sale (`harvest.ts:83`; `market-system.ts:1594-1606`), the observation publishes `credentials.identityPreserved` (`observe-views.ts:1266-1305`), and no frontend reads it.
-  - The 55% disease rating never reaches the pest desk; only generic pest profiles do (`protocol.ts:986-992`).
-  - There is no Oct 15 harvest deadline chip and no drydown forecast; the deadline exists only as a row in the deadlines tab (`journal-panel.tsx:364-390`).
-  - The seed premium is invisible in the season ledger and the history tab, so the bet's cost cannot be compared with its payoff.
-  - The empty state and the glossary do not mention relative maturity, IP, off-type or the hybrid trade-off.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

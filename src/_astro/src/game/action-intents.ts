@@ -123,3 +123,21 @@ export function costLine(action: GameActionView): string {
 export function verbTag(verb: string): string {
   return verb.charAt(0).toUpperCase() + verb.slice(1);
 }
+
+export const DEFAULT_ACTION_CAP = 8;
+
+/**
+ * Stages a long chore list: the first `cap` entries by default, everything
+ * once expanded. The hidden count is returned so the UI can say how much more
+ * there is instead of quietly dropping it.
+ */
+export function capActions<T>(
+  actions: readonly T[],
+  expanded: boolean,
+  cap = DEFAULT_ACTION_CAP,
+): { readonly shown: readonly T[]; readonly hidden: number } {
+  if (expanded || actions.length <= cap) {
+    return { shown: actions, hidden: 0 };
+  }
+  return { shown: actions.slice(0, cap), hidden: actions.length - cap };
+}

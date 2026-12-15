@@ -43,6 +43,10 @@ Your pumpkins are flowering and the bees in your own hives aren't enough. The ne
 | Cancel / lapse | Contract card | Confirmation | Colonies return; fee outcome stated |
 | Spray with care | Spray form | Field, product | Bee-hazard warning and yield factor |
 
+- **Hive count control:** a bounded spin button - whole hives only, minimum 1, maximum the living colonies still unreserved on the chosen offer, defaulted to the recommended count for the crop and acreage; the coverage bar and the fee total update as it changes, and it announces "12 of 30 hives, recommended 14".
+- **Pickers over ids:** field, offer and apiary are pickers labelled with human text (crop, bloom window, colonies left, distance); an offer or contract id appears only in a hover title or the inspector's disclosure, never as the primary label.
+- **Money and units:** fee per hive and total are dollars with grouped digits and a "/hive" unit; acres and hives are integers; the bloom-confidence string is words, not a code.
+
 ## Screens and panels
 
 - **Willow Creek Apiary card:** name, "Beekeeper", 0.6 km west, relationship meter (starts at 50), living colonies and a note that the apiary is a neighbour, not a hireable specialist - the contract is the service.
@@ -62,6 +66,8 @@ Your pumpkins are flowering and the bees in your own hives aren't enough. The ne
 - **Settlement:** one fee line, the earned bloom-confidence string, and the pollination result.
 - **Spray warning:** appears before the spray is confirmed, not after.
 - Never: a paid contract presented as guaranteed pollination. The confidence label is always visible.
+- The accept dialog ends in an in-dialog receipt, not a toast: colonies reserved, hives placed, total fee, the confidence label recorded, and the on-farm colony count before → after, with "Do another" and "Done".
+- The deal is visible before commitment: in the accept preview, per-hive fee x hives = total, cash before → after, colonies left after this contract, the one-contract-per-field check, and the on-farm contribution you give up - all before the confirm button.
 
 ## Progression and unlocks
 
@@ -95,6 +101,9 @@ Your pumpkins are flowering and the bees in your own hives aren't enough. The ne
 - The bee-hazard warning is announced and included in the confirm summary.
 - Reduced motion replaces flying-bee animation with a static icon and a count.
 - Contract cards expose all numbers as text for screen readers.
+- The accept wizard is a labelled dialog: focus lands on the field picker, the hive stepper is reachable and adjustable by arrow keys, Escape closes with a discard guard, and focus returns to the offer card.
+- At 360 px the offer card, bloom timeline and stepper stack in one column with no horizontal overflow; every tap target (stepper +/-, offer card, "spray at dusk") is at least 44 px.
+- Axe reports no serious or critical violations with the accept preview open; the button named "Accept contract" reads exactly that, and the warning text matches its visible wording.
 
 ## Player mental model and learnability
 
@@ -110,6 +119,8 @@ Your pumpkins are flowering and the bees in your own hives aren't enough. The ne
 - **Accepting late and paying for no pollination** - prevention: the preview warns "The bloom may be over; colonies may not pollinate" and needs a deliberate confirm; recovery: the contract inspector records the confidence actually earned.
 - **Forgetting the one-contract-per-field rule** - prevention: the accept preview checks it; recovery: the duplicate message links to the existing contract.
 - **Spraying a blooming field near rented hives** - prevention: the spray form warns with hive proximity and yield factor before confirm; recovery: the dusk-spray or cancel choice is offered.
+- **Stepper stuck at zero with no explanation** - prevention: when no colonies remain the stepper shows its max as 0 with the reason "all colonies on this offer are reserved" and the Accept button disabled in view; recovery: the offer card links to the next offer or the apiary card.
+- **Projected fee read as final settlement** - prevention: the total is labelled "estimated fee" whenever the bloom confidence is anything but "Crop in bloom"; recovery: the settlement card shows the fee actually posted beside the estimate.
 
 ## Emotional experience and pacing
 
@@ -142,6 +153,11 @@ Your pumpkins are flowering and the bees in your own hives aren't enough. The ne
 - [ ] Spraying a blooming field with hives nearby warns before confirmation.
 - [ ] The fee posts once, is inspectable in the contract and the journal, and counts in NAV.
 - [ ] A cancelled contract returns colonies and does not leave a phantom charge.
+- [ ] No raw tool name, offer id or JSON appears on the pollination board; ids live only in hover titles or the inspector disclosure.
+- [ ] The hive stepper is bounded by living colonies, defaults to the recommended count, and shows the coverage in hives/acre.
+- [ ] The accept preview shows total fee, cash after, colonies left and the on-farm contribution given up before the player confirms.
+- [ ] Accepting ends in an in-dialog receipt with the confidence label recorded, and the dialog closes only from "Done".
+- [ ] A 360 px render of the accept wizard has no horizontal overflow, and axe reports no serious or critical violations.
 
 ## Core dependencies (out of scope)
 

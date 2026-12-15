@@ -145,10 +145,13 @@ interface RunDetail {
 | Method | Path | Request | Response | Notes |
 |---|---|---|---|---|
 | GET | `/api/health` | none | `{ status, uptimeMs, version, jobs, sessions, sseClients, memory }` | No auth when token is disabled; always allowed |
-| GET | `/api/config` | none | `{ dataDir, seedMode, logLevel, providerConfigured: { openrouter, opencode, ollama }, ollamaBaseUrl, maxParallelRuns, observability, perturbation, stance, validateAlways, version }` | Never returns key values |
+| GET | `/api/config` | none | `{ dataDir, seedMode, logLevel, providerConfigured: { openrouter, opencode, ollama }, ollamaBaseUrl, opencodeBaseUrl, maxParallelRuns, observability, perturbation, stance, validateAlways, version }` | Never returns key values |
 | GET | `/api/catalog` | none | `{ counts, contentHash, domains, tools }` | Cached in memory; loaded through the catalog loader |
+| GET | `/api/models` | `?provider=<id>&refresh=1` | `{ provider, preflight: { ok, message }, models: [{ id, contextTokens, supportsTools }], fetchedAt, cached, error? }` | Read-only discovery for the AI cockpit picker; cached 5 minutes, `refresh=1` bypasses the cache; provider errors are redacted and returned inline |
 
 `providerConfigured.openrouter` and `providerConfigured.opencode` are booleans. The keys themselves are never serialized.
+
+`/api/models` accepts `mock`, `scripted`, `openrouter`, `opencode` or `ollama` (default `mock`). It never starts a season and never returns credentials; an unreachable provider yields an empty `models` list plus a redacted `error`, so the picker can degrade instead of failing the page.
 
 ### 6.2 Runs
 
@@ -192,6 +195,7 @@ type JobRequest =
   | {
       kind: 'run';
       driver: 'noop_loop' | 'scripted_farm_year' | 'ai';
+      seasonId?: string;
       seed?: string;
       years?: number;
       provider?: string;
@@ -212,6 +216,7 @@ type JobRequest =
       perturbation?: PerturbationProfileId;
       difficulty?: 'standard' | 'hard' | 'stress';
       resume?: boolean;
+      allowSmallSample?: boolean;
     };
 
 interface JobView {

@@ -2,30 +2,14 @@
 /** Provides the fixed crop-year calendar and date, season, weekday, and daylight conversions. */
 /**
  * Frozen crop-year length in days (365, no leap day).
- *
- * Purpose: the single horizon used by the clock, absoluteRunDay, attempt
- * horizons and the 1460-tick year golden runs assume. Owner: core/calendar.ts.
- * Sync: TICKS_PER_CROP_YEAR = DAYS_PER_CROP_YEAR * PHASES_PER_DAY; the clock
- * owns the four phase boundaries. Changing this breaks date conversions and
- * golden comparability.
  */
 export const DAYS_PER_CROP_YEAR = 365;
 /**
  * Phase boundaries in one simulated day; the clock owns the canonical four.
- *
- * Purpose: scales a crop year into addressable phase ends for attempt
- * horizons and sleep clamps. Owner: engine/clock.ts owns the phase list; this
- * mirror lives in core/calendar.ts. Sync: must equal the clock's phase count;
- * changing it changes TICKS_PER_CROP_YEAR and every golden run.
  */
 export const PHASES_PER_DAY = 4;
 /**
  * Number of phase-end ticks in one crop year (1460).
- *
- * Purpose: bounds attempt horizons, Night-close cadence and retention windows
- * without callers re-deriving the product. Owner: core/calendar.ts.
- * Sync: must stay DAYS_PER_CROP_YEAR * PHASES_PER_DAY; a change invalidates
- * golden hashes and all tick-addressed evidence.
  */
 export const TICKS_PER_CROP_YEAR = DAYS_PER_CROP_YEAR * PHASES_PER_DAY;
 export const CROP_YEAR_MONTHS = [

@@ -43,6 +43,10 @@ This is where you start: forty rented acres, a yard, a shed and a hopper, and a 
 | Install tile | Field -> Water | Acres, confirm | Improves drainage on the field |
 | Set zones | Field -> Zones | 1-6 zones | Splits the field for per-zone management |
 
+- **Down payment:** a `$` field with cents, bounded between the lender minimum and the player's cash, paired with a stepper; the monthly payment and NAV change update as it changes.
+- **Bid per acre:** whole dollars, bounded, with the reserve and the player's cash shown beside it and no default above either; the auction row is opened from the board, never by typing a parcel id.
+- **Zone count and acres:** a 1-6 stepper with a live acre counter against the field total; `Save` stays disabled with the gap named until they match.
+
 ## Screens and panels
 
 - **Parcel card:** name, acres, soil class chip (`B`), feature chips (`Yard`, `Shed`, `Hopper`), tenure badge, rent or market value, mortgage balance and a soil-quality bar.
@@ -61,6 +65,10 @@ This is where you start: forty rented acres, a yard, a shed and a hopper, and a 
 - **After each action:** one journal line with the cash effect, and the parcel card updates.
 - **Warnings:** `Notice day in 5 days`, `Renegotiation expires in 3 days`, `Your bid is below the reserve`, `Lien release required before sale`.
 - **Season end:** a parcel summary with rent paid, improvements made, revenue and the change in net worth.
+
+- **In-dialog receipt:** every lease, purchase and sale action ends in a receipt with the cash effect, the new tenure badge and the journal line it posted; `Buy` and `Sell` never close straight to the map.
+- **Deal before commitment:** the purchase quote shows price, closing costs, down payment, mortgage payment and NAV change before `Close`; the renegotiation request shows the offered rent against the current rent and its deadline before it is sent.
+- **Tenure honesty:** the parcel card always pairs the rent or market value with `Leased` or `Owned` in words, so an improvement on rented ground is never read as equity.
 
 ## Progression and unlocks
 
@@ -91,6 +99,9 @@ This is where you start: forty rented acres, a yard, a shed and a hopper, and a 
 - Tables collapse to cards on narrow screens.
 - Reduced motion keeps the map static.
 
+- Keyboard path: parcel card -> field drawer tabs -> lease card -> renegotiation form or auction row -> review -> receipt, with focus returned to the originating card; each drawer tab is reachable with arrow keys.
+- At 360 px the parcel card, the lease calendar and the Holdings table collapse to single-column cards with no horizontal overflow, bid and down-payment controls keep 44 px targets, axe is clean for serious/critical, and the tenure badge's accessible name says `Leased` or `Owned` exactly as shown.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows land can be rented or owned and that rent is a cost while owned land is an asset.
@@ -104,6 +115,9 @@ This is where you start: forty rented acres, a yard, a shed and a hopper, and a 
 - **Missing the Day 185 notice day** - prevention: the lease calendar marks it and an alert appears in advance; recovery: the rollover message explains the next chance.
 - **Requesting renegotiation with no deadline in view** - prevention: the request creates a 14-day deadline shown on the lease card; recovery: the expiry warning allows a new request.
 - **Reading the auction as a sure purchase** - prevention: the board shows the reserve and whether the bid is below it; recovery: the gap is shown with a chance to raise the bid or pass.
+- **A bid button disabled with no reason** - prevention: when cash or the mortgage limit blocks a bid, the reason is written under the field with the gap in dollars; recovery: the board links to finance options or a lower bid.
+- **A purchase quote read as final** - prevention: closing costs and the mortgage payment are itemized and the NAV change is labelled `est.` where the engine only projects it; recovery: the receipt shows the settled cash and NAV after closing.
+- **A lease dialog that traps on notice day** - prevention: the renewal dialog has Escape with a discard guard and a `Decide later` path that keeps the countdown visible; recovery: focus returns to the lease card and the notice stays in the Inbox.
 
 ## Emotional experience and pacing
 
@@ -133,6 +147,10 @@ This is where you start: forty rented acres, a yard, a shed and a hopper, and a 
 - [ ] Soil, history, zones and drainage are visible and change after field work.
 - [ ] Buy and sell quotes show all costs and post exactly once.
 - [ ] Rejections are specific and non-destructive.
+- [ ] The lease, purchase and sale dialogs share one shell, and no parcel id, tool name or JSON appears where a parcel name works.
+- [ ] The down payment is bounded and unit-labelled, the bid field shows the reserve beside it, and `Buy`/`Bid` are disabled only with the reason and gap written out.
+- [ ] Every lease, buy and sell action ends in a receipt with the cash effect and the tenure badge, and the quote labels projected NAV as `est.`.
+- [ ] The lease calendar is keyboard-navigable, 360 px has no horizontal overflow, axe is clean for serious/critical, and a test names "missing notice day rolls the lease over with an explained next step".
 
 ## Core dependencies (out of scope)
 

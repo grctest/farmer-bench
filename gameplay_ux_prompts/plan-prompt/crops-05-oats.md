@@ -40,6 +40,8 @@ The student feels the satisfaction of a scrappy, forgiving early-spring crop: ge
 | Harvest | Field card → Harvest | Header, combine, speed, moisture target | Moisture and drydown preview at 32 lb/bu |
 | Store | Storage tab → Bin | Bin, airflow setting | Mould risk and aeration advice |
 | Sell | Market desk → Oats | Channel, lot | Feed vs food grade and net check |
+| Enter acres and rate | Seed calculator → Acres / bu-ac | Acres (whole or decimal, bounded), bu/ac rate with the oat default preset and a step | Pounds, seeds and bags update live, each with its unit |
+| Choose a bin and airflow | Storage tab → Bin / Airflow | Bin picker by name, airflow on/off or fan hours | Mould-risk estimate and the aeration sentence update before saving |
 
 ## Screens and panels
 
@@ -59,6 +61,8 @@ The student feels the satisfaction of a scrappy, forgiving early-spring crop: ge
 - Low test weight is explained once, then referenced wherever it affects shrink or grade.
 - A damp bin shows a rising mould risk with an airflow recommendation and a "sell now" alternative.
 - Feed vs food grade is compared on the same lot card with the reason for each grade.
+- The planting dialog ends in a receipt: acres, bu/ac entered, bags bought, cost, frost exposure and the round spent, with "Plant another field" beside "Done".
+- The calculator shows the whole 32 lb/bu chain - acres, bu/ac, pounds, seeds, bags - before the purchase button, and the deal line shows cost and cash after beside it, so no conversion is hidden behind a single total.
 
 ## Progression and unlocks
 
@@ -87,6 +91,8 @@ The student feels the satisfaction of a scrappy, forgiving early-spring crop: ge
 - Mould risk uses text, icon and color; the airflow recommendation is a sentence, not just a gauge.
 - Charts have table alternatives and respect reduced motion.
 - The nurse-crop comparison reads as a list in screen readers.
+- The seed calculator is fully keyboard operable: the acres and rate fields accept typed values, the converted chain updates as a single live-region sentence, and errors appear inline at the field with `role="alert"`.
+- The bu/ac → bags chain stacks vertically at 360 px with no horizontal overflow, every value carries its unit, and steppers meet the 44 px target.
 
 ## Player mental model and learnability
 
@@ -102,6 +108,8 @@ The student feels the satisfaction of a scrappy, forgiving early-spring crop: ge
 - **Ignoring a damp bin** - prevention: the mould-risk meter pairs a sentence with the airflow recommendation; recovery: the bin card offers airflow, drying or immediate sale with discounts shown.
 - **Expecting food grade without the grades** - prevention: the food-grade card lists test-weight, moisture and dockage requirements; recovery: a rejection names the reason and the feed fallback.
 - **Planting into frost** - prevention: the frost chip and exposure line appear in the planting dialog; recovery: a frost event shows stage, loss and the replant option.
+- **A damp-lot reading disappearing because the meter has no number** - prevention: the mould meter always shows moisture %, temperature and days held as text; recovery: if a sensor value is missing the bin card says "not published" and asks the player to check, never shows a comfortable zero.
+- **An out-of-band seed rate silently clamped** - prevention: the rate field validates with the allowed band and a reason at the field; recovery: the entered acres are kept and the player is asked for a corrected rate.
 
 ## Emotional experience and pacing
 
@@ -130,6 +138,12 @@ The student feels the satisfaction of a scrappy, forgiving early-spring crop: ge
 - [ ] Feed and food grade are clearly distinguished with the reason for the grade.
 - [ ] The nurse-crop option changes something visible in the field plan.
 - [ ] Every irreversible action has a preview and a confirmation.
+- [ ] No raw tool name, JSON or bin id appears on a player surface; bins are chosen by name and the seed chain reads in words.
+- [ ] Acres and the bu/ac rate are bounded, unit-labelled and defaulted, and an invalid entry is explained at the field instead of clamped.
+- [ ] The calculator shows the full 32 lb/bu chain with cost and cash after before commitment, and the planting ends in a receipt.
+- [ ] The bin card's mould risk is text plus number, is announced, and a missing sensor value reads "not published", not zero.
+- [ ] The calculator is axe-clean, keyboard complete and overflow-free at 360 px.
+- [ ] A test names the behaviour: entering acres and a bu/ac rate renders pounds, seeds and bags with the 32 lb/bu weight named.
 
 ## Core dependencies (out of scope)
 

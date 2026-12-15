@@ -72,6 +72,25 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
         if (!recorded.ok) {
           return { state, code: recorded.code, data: { fieldId } };
         }
+        const seamActive =
+          recorded.state.fields.find((item) => item.id === fieldId)?.wildlife !==
+          undefined;
+        if (!recorded.recorded) {
+          // A zero draw on an unseamed field changes nothing; never charge the
+          // scouting fee or claim activation for it.
+          return {
+            state: recorded.state,
+            code: 'NO_WILDLIFE_OBSERVATION',
+            data: {
+              fieldId,
+              costCents: 0,
+              values,
+              seamActive,
+              damageModelActivated: false,
+              enablingTool: 'plant_field',
+            },
+          };
+        }
         const ledger = postLedgerEntry(
           recorded.state.ledger,
           state.clock,
@@ -99,8 +118,8 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
             fieldId,
             costCents,
             values,
-            seamActive: true,
-            damageModelActivated: !seamWasActive,
+            seamActive,
+            damageModelActivated: !seamWasActive && seamActive,
             ...(input['noiseMultiplier'] === undefined
               ? {}
               : { ignoredArgs: ['noiseMultiplier'] }),

@@ -4,152 +4,133 @@
 
 ## Verdict
 
-**Partially supported.** The engine already runs a fair, deterministic first-price sealed-bid auction with soil/cycle reserve guidance, neighbour bids, a real cash check on a sale win and a lease created on a rent win; but the dashboard never shows an open lot, never shows the guidance it computes, has no sealed-bid confirmation or result reveal, and the only reserve the player can see is the exact reserve of a lot they already won.
+**Partially supported** - `bid_on_land_auction` clears deterministic neighbour bids and the Land desk already lists lots with opening bid and reserve, but the board is an id-first table, reserve guidance and neighbour hints are never surfaced, the exact reserve is shown instead, the auction is picked by typing an id, and a bid has no sealed-bid summary or lasting result card.
 
 ## What the prompt asks for
 
 - Land auctions as a seasonal opportunity with real parcels, soil and neighbour interest.
-- Reserve guidance derived from soil and the commodity cycle, shown as a range and never the exact reserve.
-- One sealed bid, confirmed and uneditable, then a wait for clearing.
-- Deterministic neighbour bids presented as a fair, repeatable market rather than randomness.
-- A plain outcome: won (lease signed, cash posted), outbid, or reserve not met (nothing changes).
-- An auction board card, a listing sheet, a bid dialog, a clearing result and a lease card in Guided Farm.
-- Manual: Market > Land auctions and Holdings > Leases. AI cockpit: the model's reserve estimate, bid and outcome.
-- Warnings for a bid above cash and a bid below the likely reserve.
-- A failed auction leaves cash and holdings unchanged and keeps the result card in the inbox.
-- Withdraw a bid before close where the rules allow, and an empty state naming the next listing day.
+- Reserve guidance derived from soil and the commodity cycle, labelled as guidance, with the exact reserve never revealed.
+- A sealed bid submitted once, after a confirmation that restates per-acre bid, total, deposit and "sealed and final".
+- Deterministic neighbour bids presented as a fair, repeatable market.
+- A plain outcome: won (lease signed, cash posted), outbid (winning bid shown), or reserve not met (nothing changes).
+- A listing sheet with map, soil, current use, structures, expected income, guidance and a neighbour-interest note.
+- A bid form with per-acre field, stepper, quick chips (low/mid/high), cash bound and a listing maximum, with total and deposit updating live and the financing source defaulted.
+- A results reveal and a lease or purchase card, plus an empty state naming the next listing day.
+- Keyboard completion with a discard guard, tabular bid figures, a text map description, reduced motion, and 360 px stacking.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Browse open auction lots with acreage and soil | partial | partial | no | `get_land_auctions` is a generic specialist action `action-catalog.ts:1262-1277` (`land-auctions.ts:132-300`); the Land table reads records `land-desk.tsx:563-624`, and lots are only recorded after a win `land-auctions.ts:326,520-650` |
-| Reserve guidance range | partial | partial | no | Computed `land-auctions.ts:245-290`; only raw dotted cents keys survive the preview flattening `preview-details.ts:17-63`; no designed range chip |
-| Neighbour-interest hint | no | partial | no | `topNeighbourBidCentsPerAcre`, `neighbourBidCount` `land-auctions.ts:270-290`; the count is dropped by the Guided waterfall `settlement-preview.ts:246-279` |
-| Sealed bid entry (per acre, total, deposit, financing) | partial | partial | no | Generic form from schema `action-dialog.tsx:447-550`; action `action-catalog.ts:836-840` |
-| Confirm the bid as sealed and final | partial | partial | no | Generic Review/Do it `action-dialog.tsx:133-151`; a losing bid changes nothing and can be re-bid `land-auctions.ts:424-500` |
-| Budget check before submission | partial | partial | no | Cash checked after a win `land-auctions.ts:585-600`; no max-bid display in the dialog |
-| Results reveal: won / outbid / below reserve | partial | partial | no | Outcome banner code only `outcome-banner.tsx:179-231`; details in journal `journal-panel.tsx:199-227` |
-| Lease/purchase card after a win | partial | partial | no | Lease files `land-desk.tsx:444-488`; parcels table `land-desk.tsx:366-442`; no link from the result |
-| Withdraw a bid before close | no | no | no | No withdraw tool; `withdrawn` is only an existing lot status `land-auctions.ts:326` |
-| Deterministic fairness explained or replayable | no | no | no | Engine settles deterministically `land-auctions.ts:446-470`; UI says nothing |
-| Empty state with the next opening | partial | no | no | `No land auction lots reported.` `land-desk.tsx:566-567` |
-| Model's valuation, bid and outcome | no | no | no | Transcript tool names only `protocol.ts:270-277`; `bid_on_land_auction` maps to `other` `decision-trace.ts:85-97` |
+| Auction board with acreage, soil, guidance and countdown | partial | partial | partial | The Land desk table lists lot, parcel, status, opening bid and reserve (`land-desk.tsx:571-631`, `land-plan.ts:234-258`); the slice has kind, opening, reserve and book (`observe-views.ts:1517-1537`); no soil, guidance or countdown; in the trace `bid_on_land_auction` falls into "other" (`decision-trace.ts:94-100`) |
+| Listing sheet with soil, use, income, guidance, neighbour note | partial | partial | partial | `get_land_auctions` returns soilClass, engineReserveCentsPerAcre, topNeighbourBidCentsPerAcre, neighbourBidCount and daysUntilClose (`land-auctions.ts:240-275`); none is rendered; the info desk only links the tool (`info-desk.tsx:618-624`) |
+| Bid form: per-acre, chips, bounds, total, cash after, max | partial | partial | no | Fields are generated from the argument families (`registry.ts:505-507`); there are no overrides or chips (`action-fields.ts`, no `bid_on_land_auction` entry) and no summary lines (`action-summary.ts:476-488`) |
+| Sealed confirm restating the bid as final | partial | partial | no | The generic Review step exists in the action dialog, but no copy says sealed and final, and the action is first-price sealed (`land-auctions.ts:566-570`) |
+| Results reveal: won / outbid / reserve not met | partial | partial | partial | The tool returns the outcome, reserve and top neighbour bid (`land-auctions.ts:395-475`, `:640-670`); the receipt keeps four cents lines (`action-dialog.tsx:905-910`) and there is no dedicated result card |
+| Lease or purchase card after a win | partial | partial | no | Lease files and the parcel table exist (`land-desk.tsx:366-450`, `:452-496`); no card ties the win to the new lease or parcel |
+| Budget check before submitting | partial | partial | no | The engine refuses at the win with required and available cash (`land-auctions.ts:574-587`); no maximum bid or cash-after is shown first |
+| Neighbour bids shown as deterministic and fair | no | no | partial | The engine settles neighbour bids deterministically (`lease-engine.ts:909-974`); the UI shows no neighbour hint or replay explanation |
+| Exact reserve never rendered | no | no | no | The reserve is a column in the table (`land-desk.tsx:620-624`) and a field in the slice (`observe-views.ts:1533`) |
+| Empty state naming the next listing | partial | partial | no | "No land auction lots reported." (`land-desk.tsx:575`) with no date |
 
-Legend: yes = the mode supports it today; partial = a raw readout or one leg exists; no = nothing renders it. Guided Farm = `/game`, Manual = `/play`, AI cockpit = `/ai`.
+Legend: yes = the surface exists and is named; partial = the capability exists only as a generic tool form, receipt row or flat fact; no = nothing in the dashboard.
 
 ## Gaps
 
-- The auction card is structurally empty before a bid. `auctionRows` reads `context.records` (`land-desk.tsx:181,563-624`; `land-plan.ts:231-255`), records are walked from farm state (`records.ts:178-231`), and `state.landAuctions.lots` only receives won or withdrawn lots (`land-auctions.ts:326,520-650`). The catalog lots built by `get_land_auctions` are never persisted.
-- The one place lot data does exist is collapsed. `sales.auctions.land` carries lot id, parcel, kind, opening bid, reserve, book value and enabling tool (`observe-views.ts:1061-1116`), but `EngineSlice` renders arrays as `land N rows` (`market-depth.tsx:594-611`; `market-desk.tsx:724`).
-- Reserve guidance has no surface: the engine computes `engineReserveCentsPerAcre` from purchase price, soil class, acres, opening bid and the commodity cycle, plus a top-neighbour bid (`land-auctions.ts:195-290`), and the only way to see it is a generic preview of `get_land_auctions`, where it survives as a dotted cents key (`preview-details.ts:17-63`) with no range, no `guidance, not reserve` label and no neighbour context.
-- The bid form cannot pick a lot. `auctionId` is a text input because entity options come only from records (`entity-options.ts:78-105`) and no open lot is a record; the player must copy an id from a tool result.
-- "Sealed and final" is not true yet: a below-reserve or outbid bid returns the unchanged state (`land-auctions.ts:424-500`), so the player can bid again immediately, and there is no bid receipt to make the first bid feel committed.
-- The cash check is late and partial: `INSUFFICIENT_FUNDS` is returned only after the auction is won (`land-auctions.ts:585-600`), with `enablingTool: 'borrow_operating_line'`, while the dialog shows no cash, no deposit and no maximum bid.
-- The result is a code, not a reveal. `AUCTION_BELOW_RESERVE` and the outbid code fall through `explainCode`'s underscore fallback (`language.ts:32-37`); `reserveCents`, `suggestedBidCents` and the winning neighbour bid sit in the details expander (`journal-panel.tsx:199-227`).
-- The only reserve shown to the player is the exact historical reserve in the won-lot row (`land-desk.tsx:589-616`), which teaches that reserves are knowable and undercuts the guidance-only rule.
-- No glossary entry explains reserve, opening bid, sealed bid or first-price; the glossary stops at Fee simple, Crop share and Easement (`glossary.ts:353-371`).
+- **Guidance is invisible while the exact reserve is visible.** `get_land_auctions` computes the soil/cycle quote (`land-auctions.ts:190-215`) but the table prints the reserve instead, which is the one number the prompt says to withhold.
+- **The auction is typed, not picked.** `bid-land` has no target argument (`action-catalog.ts:1237-1243`) and `auctionId` has no entity option (`entity-options.ts:155-200`), so the player must know and type `auctionId`.
+- **No bid summary.** Total (per-acre x acres), closing costs, cash after and maximum bid are never shown; the engine charges `priceCents + closingCostsCents` on a win (`land-auctions.ts:574-577`).
+- **No sealed confirmation copy.** The Review step is generic; nothing says the bid cannot be edited and no withdraw action is offered before close.
+- **No neighbour interest hint.** `topNeighbourBidCentsPerAcre` and `neighbourBidCount` exist in the listing data but are not rendered.
+- **No result card.** Outbid and reserve-not-met are outcome banners; the winning bid beside the player's bid is dropped by the receipt cap.
+- **No countdown or next listing date.** `daysUntilClose` is returned but not shown; the empty state has no date.
+- **No deposit exists.** The core charges the full price plus closing costs on a win; the prompt's deposit line has nothing behind it and must not be faked.
+- **No lease card.** A won rent lot creates a lease and a field, but the player sees a generic receipt.
 
 ## Proposed UX
 
-- **Auction board card** (Market tab, and mirrored on the Land desk): one row per open lot with a gavel icon, parcel id, `80 ac · soil 2`, closes-in chips (`closes in 6 days`), a quiet guidance chip (`likely $3.2k-$3.6k/ac`), and `2 neighbours interested`. Open lots sort by closing day; closed lots collapse into a `Past auctions` expander.
-- **Listing sheet**: map tile with a list alternative, soil class and features (flood risk, program eligibility), current use, expected annual income, and the guidance block: `Typical reserve for this soil and corn price: $3,200-$3,600/ac. This is guidance, not the reserve.` with a `Why this range?` expander naming soil class and the commodity cycle index.
-- **Valuation worksheet**: acres, your bid per acre, total, expected rent or crop income, and a `max bid from cash` figure; the student can play with the number and watch the payback estimate move before committing.
-- **Bid dialog**: a single per-acre field with a live total, deposit line, financing source, cash-on-hand line, and two inline warnings - `This bid exceeds your cash` and `Your bid is below the likely reserve`. A quiet `Your bid is 12% above guidance` note when it is high.
-- **Sealed-bid confirm**: a final step that restates per-acre, total, deposit and `Your bid is sealed. It cannot be edited after this.` with `Submit sealed bid` as the only primary; the receipt is kept in the inbox even when the bid loses.
-- **Results reveal card**: one of three stamps - `Won: 80 ac at $3,450/ac`, `Outbid: the winning bid was $3,700/ac`, `Reserve not met: the parcel was not sold` - each with `Nothing was charged` where true, the neighbour-interest hint that preceded it, and a footer with the next auction date.
-- **Lease/purchase card**: terms, cash effect, and `Open lease` or `Open parcel` links into the existing Land desk tables.
-- **Primary flow**: Market > Auctions > listing > worksheet > bid > sealed confirm > result reveal > lease card > Land desk.
-- **Empty state**: `No land auctions open. The next listing opens on day 205.` with a `Remind me` chip that pins it to the inbox.
+- **Auction board** in the Land desk: one card per open lot, titled by parcel label and acreage, with soil grade, kind chip (sale, rent, renewal), a guidance chip ("typical reserve $3,200-$3,600/ac - guidance, not the reserve"), a neighbour note ("2 neighbours have bid before on this soil") and "closes in N days"; a closed lot stays with a result chip.
+- **Listing sheet** opened from a card: parcel summary, soil, current use, structures, expected annual income, the same guidance range with a one-line derivation ("from soil quality and the corn cycle"), and the opening bid. The exact reserve is not rendered on this sheet.
+- **Bid dialog:** per-acre dollar field with stepper and three chips (guidance low, midpoint, high), a live summary of bid total, closing costs, cash after, and maximum bid (bounded by cash and the listing maximum), a financing select defaulted to cash, and a warning when the bid is far above guidance or below the likely reserve.
+- **Sealed confirm step:** "Your bid is $276,000 ($3,450/ac plus $X closing). It cannot be changed after submit." with one Submit button naming the total, and a Withdraw action while the lot is open if the rules allow.
+- **Result card** kept in place: "Won P-22 at $3,450/ac" with cash posted, or "Outbid - the winning bid was $3,700/ac" with your bid beside it and "Nothing was charged", or "Reserve not met - nothing charged", each with "Back to the board".
+- **Lease or purchase card** after a win: acres, annual rent or purchase price, closing costs, the new field and a link to the parcel.
+- **Primary flow:** board -> listing -> bid -> sealed confirm -> result -> lease card. Three layers maximum, one dialog deep.
+- **Withholding is deliberate:** guidance in Guided Farm; the exact reserve stays in evidence and the AI cockpit only if the observability setting shows it, labelled as such.
 
 ## Data and server needs
 
-- Project open catalog lots into `TurnContext` (a `landAuctions` desk view or an EntityRecord kind) so the board and the bid picker have real entities; `get_land_auctions` already assembles them (`land-auctions.ts:132-300`).
-- Type `sales.auctions` (`protocol.ts:813` is `unknown`) and render `sales.auctions.land` as a table instead of a collapsed slice (`observe-views.ts:1061-1116`).
-- Expose the guidance `engineReserveCentsPerAcre` and neighbour count only; redact `reserveCents` for open lots in every projection, including the won-lot record shown at `land-desk.tsx:589-616`.
-- Persist a sealed bid receipt (lot, per-acre, total, day, status) so the bid is final, the inbox can keep it, and a withdraw verb has something to withdraw.
-- Return a pre-submit budget quote (cash, deposit, max bid) from the bid preview, and keep the engine's post-win check as the authority (`land-auctions.ts:585-600`).
-- Link the bid result's `leaseId`/`parcelId` to the lease-file and parcel rows so the result card can jump to them.
-- Add a `landAuction` glossary set (reserve, opening bid, sealed bid) and a hint for `bid_on_land_auction` (`hints.ts:3-32`).
+- Extend the `auctions.land` slice (`observe-views.ts:1517-1537`) with `acres`, `soilClass`, `kind`, `openingBidCents`, `engineReserveCentsPerAcre`, `topNeighbourBidCentsPerAcre`, `neighbourBidCount`, `daysUntilClose` and `opensDay`/`closesDay`; the get tool already computes most of these (`land-auctions.ts:240-275`).
+- Decide the reserve redaction: either drop `reserveCents` from the player projection (`observe-views.ts:1533`) and keep it in evidence, or relabel it explicitly as the actual reserve and drop the guidance story.
+- Bind `auctionId` to a picker over the land auction lots (`entity-options.ts:155-200`) instead of a free-text id.
+- Add `action-fields` metadata for the bid: dollar unit, min from opening bid, max from cash, step and quick chips; add an `action-summary` case showing total, closing costs, cash after and max bid.
+- The failure data already returns `reserveCents`, `reserveCentsPerAcre`, `engineQuoteCentsPerAcre`, `suggestedBidCents`, `topNeighbourBidCentsPerAcre` and `bids` (`land-auctions.ts:395-475`); surface them in the result card rather than the receipt cap.
+- Raise or prioritize receipt money lines (`action-dialog.tsx:905-910`) so `priceCents`, `closingCostsCents` and `totalCents` survive.
 
 ## Accessibility
 
-- Keyboard path: Market > Auctions > listing row > worksheet > bid field > sealed confirm > result; focus lands on the result stamp and returns to the board on close.
-- The result is announced politely with the full sentence, not only the stamp color; `won`/`outbid`/`no sale` each have distinct text and icon.
-- Guidance is a text range with units, never a gauge alone; bid figures are tabular and right-aligned.
-- The map has a text description; the neighbour hint is words (`2 neighbours interested`), not a glow.
-- Reduced motion removes the envelope reveal and shows the result card directly; the winning-bid line is present either way.
-- Sealed state is conveyed in text (`Sealed - cannot be edited`) as well as by disabling the field.
+- Keyboard: board -> listing -> bid field -> chips -> stepper -> summary -> Submit; Escape closes the bid dialog with a discard guard once a bid is typed and returns focus to the listing card.
+- Results are words ("won", "outbid", "reserve not met") plus numbers; bid figures are tabular with `$` per acre and total.
+- Guidance is a text range, never a gauge alone; the map has a text description.
+- Reduced motion removes the envelope reveal and shows the result card directly.
+- At 360 px the listing sheet and bid summary stack in one column with no horizontal overflow; chips and stepper keep 44 px targets.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows parcels have acreage and soil quality, has seen a crop income or rent figure, and understands that a bid is money promised.
-- **Likely misconception:** the guidance is the reserve, and a sealed bid can be changed if it loses. Both need explicit copy: `guidance, not the reserve` and `sealed and final`.
-- **First success:** bid on the first small parcel with no competitors, win inside the guidance band, and read the lease card.
-- **Teaching order:** read the listing and soil > estimate income > read the guidance range > bid once > read a won, outbid or reserve-not-met result.
-- **Safe practice:** the new-player auction has one transparent parcel and no competitors, and the worksheet previews the total before the sealed step.
+- **Prerequisites:** the student knows parcels have acreage and soil quality and has seen a crop income estimate.
+- **Likely misconception:** guidance is the reserve. It is a range derived from soil and the commodity cycle, so the chip must say "guidance, not the reserve" and no exact reserve should be shown.
+- **First success:** bid on the first small parcel with no competitors, win inside the guidance band, and see the lease card.
+- **Teaching order:** read the listing and soil -> estimate income -> read guidance -> bid once -> read a won, outbid or reserve-not-met result.
+- **Safe practice:** the new-player auction has one transparent parcel and no competitors, so a sealed bid is learned without a loss.
 
 ## Usability risks
 
-- **Treating a sealed bid as editable** - prevention: the confirm step restates the exact per-acre and total and says `sealed and final`; recovery: the receipt stays in the inbox and a withdraw verb exists before close if the rules allow it.
-- **Bidding more than cash on hand** - prevention: the dialog shows cash, deposit and the maximum bid, and warns inline; recovery: the engine refuses with `INSUFFICIENT_FUNDS` and names `borrow_operating_line`.
-- **Reading "outbid" as a loss of cash** - prevention: the result says `Nothing was charged`; recovery: the result card keeps the winning bid and the next auction date.
-- **Trusting a neighbour bid as random** - prevention: the result repeats the neighbour-interest hint that preceded it; recovery: the same seed and lot show the same clearing on a replay.
+- **Treating a sealed bid as editable** - prevention: the confirm step says sealed and final with the exact per-acre and total; recovery: a withdraw action before close where the rules allow.
+- **Bidding more than cash on hand** - prevention: the dialog shows max bid and caps the field; recovery: the engine names required and available cash.
+- **Reading "outbid" as lost cash** - prevention: the result card leads with "Nothing was charged"; recovery: it keeps the winning bid and the next auction date.
+- **Guidance read as the reserve** - prevention: the chip label and the listing sentence; recovery: the result says whether the reserve was met and at what level.
+- **Trust risk - the exact reserve shown while the copy calls it guidance** - prevention: render one or the other, never both; recovery: relabel the column if the reserve is deliberately public.
+- **A no-sale read as a charge** - prevention: both no-win outcomes lead with nothing charged; recovery: the cash line confirms the unchanged balance.
 
 ## Emotional experience and pacing
 
 - **Before:** curiosity and a competitive itch while reading the parcel and the neighbour note.
-- **During:** commitment tension as the sealed bid locks.
+- **During:** commitment tension as the sealed bid is entered and cannot be edited.
 - **After:** elation on a win, a fair sting on an outbid, relief that a no-sale costs nothing.
-- **Peak and ending:** the envelope reveal is the peak; the lease or purchase card with the cash effect is the ending. Remove any sense that the outcome was arbitrary.
+- **Peak and ending:** the envelope reveal is the peak; the lease or purchase card with the cash effect is the ending. Remove any sense that the outcome was arbitrary by naming the deterministic neighbour bids.
 
 ## Juice and feedback moments
 
-- **Bid confirm** (level 1): the total and deposit lock into a sealed summary; reduced motion: same; sound: none.
-- **Results reveal** (level 3, first auction only): the envelope opens and the outcome stamp lands beside the winning bid; reduced motion: the result card appears directly; sound: seal crack, opt-in.
-- **Reserve guidance chip** (level 0): a quiet range chip with no gauge; reduced motion: same; sound: none.
-- **Lease signed** (level 2): the lease row rises into the Land desk with the rent and term; reduced motion: row appears; sound: none.
+- **Bid confirm** (level 1): the total and summary lock into a sealed-bid block that cannot be edited; reduced motion: same; sound: none.
+- **Results reveal** (level 3): the envelope opens and the outcome stamp lands with the winning bid beside yours; reduced motion: direct result card; sound: seal crack, opt-in.
+- **Reserve guidance badge** (level 0): a quiet range chip on the listing with no gauge; reduced motion: same; sound: none.
+- **Lease signed** (level 2): the new parcel appears in Holdings while cash settles; reduced motion: static card; sound: none.
 
 ## Open questions
 
-- Does a neighbour-interest hint make the auction feel fairer or more like a tease?
-- What first-parcel value makes a win feel earned but not trivial?
+- Does showing neighbour interest hints make the auction feel fairer or more like a tease?
+- What is the right first parcel value so a win feels earned but not trivial?
 - Should losing bidders see the whole bid ladder or only the winning bid?
+- Is the reserve deliberately public in this game, or should it be withheld from the player and kept in evidence?
 
 ## Acceptance criteria
 
-- [ ] A student can find an open land auction, read it and bid without JSON or a tool name.
-- [ ] Reserve guidance is shown as a range without revealing the exact reserve of an open lot.
-- [ ] A sealed bid is confirmed as final, with per-acre, total and deposit restated.
+- [ ] A student can find a land auction, read it and bid without JSON.
+- [ ] Reserve guidance is shown as guidance, and the exact reserve is either withheld or explicitly labelled.
+- [ ] A winning bid posts cash and records the lease or parcel; an outbid or reserve-not-met bid changes nothing.
+- [ ] Neighbour bids are deterministic for the same seed and are presented as a fair result.
+- [ ] A sealed bid is confirmed as final before submission.
 - [ ] Insufficient cash is caught before submission with a maximum bid shown.
-- [ ] A winning bid posts cash and records the lease or parcel; an outbid or reserve-not-met bid changes nothing and says so.
-- [ ] Neighbour bids are deterministic for the same seed and the result is presented as fair.
-- [ ] The result card explains won, outbid or no sale in plain language with the next step.
-- [ ] The result links to the lease or parcel record.
-- [ ] The empty state names the next opening or offers a reminder.
-- [ ] No open-lot reserve is visible anywhere in the UI.
+- [ ] The result card explains the outcome in plain language and keeps the winning bid beside the player's.
+- [ ] No listing id is typed by hand; the auction is opened from a named parcel card.
+- [ ] The bid per acre is bounded, dollar-labelled and defaulted, with total, closing costs, cash after and max shown before Submit.
+- [ ] The confirm step restates the bid as sealed and final, and Submit names the total.
+- [ ] The clearing result is an in-dialog receipt with the outcome word and the cash effect.
+- [ ] The bid flow is keyboard-complete, axe-clean and free of horizontal overflow at 360 px.
 
 ## Core dependencies (out of scope)
 
-- Reserve derivation from soil and commodity cycle, and neighbour bid generation, are engine logic (`land-auctions.ts:120-300`).
-- Auction scheduling and listing supply come from the market/land catalog.
-- Lease and purchase accounting come from the land/finance systems.
-- Financing options depend on the lender system.
-- Bid persistence, receipts and a withdraw rule are engine state work; the UI can only reflect what the core records.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: in-progress.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
-- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - The auction card is structurally empty before a bid. `auctionRows` reads `context.records` (`land-desk.tsx:181,563-624`; `land-plan.ts:231-255`), records are walked from farm state (`records.ts:178-231`), and `state.landAuctions.lots` only receives won or withdrawn lots (`land-auctions.ts:326,520-650`). The catalog lots built by `get_land_auctions` are never persisted.
-  - The one place lot data does exist is collapsed. `sales.auctions.land` carries lot id, parcel, kind, opening bid, reserve, book value and enabling tool (`observe-views.ts:1061-1116`), but `EngineSlice` renders arrays as `land N rows` (`market-depth.tsx:594-611`; `market-desk.tsx:724`).
-  - Reserve guidance has no surface: the engine computes `engineReserveCentsPerAcre` from purchase price, soil class, acres, opening bid and the commodity cycle, plus a top-neighbour bid (`land-auctions.ts:195-290`), and the only way to see it is a generic preview of `get_land_auctions`, where it survives as a dotted cents key (`preview-details.ts:17-63`) with no range, no `guidance, not reserve` label and no neighbour context.
-  - The bid form cannot pick a lot. `auctionId` is a text input because entity options come only from records (`entity-options.ts:78-105`) and no open lot is a record; the player must copy an id from a tool result.
-  - "Sealed and final" is not true yet: a below-reserve or outbid bid returns the unchanged state (`land-auctions.ts:424-500`), so the player can bid again immediately, and there is no bid receipt to make the first bid feel committed.
-  - The cash check is late and partial: `INSUFFICIENT_FUNDS` is returned only after the auction is won (`land-auctions.ts:585-600`), with `enablingTool: 'borrow_operating_line'`, while the dialog shows no cash, no deposit and no maximum bid.
-  - The result is a code, not a reveal. `AUCTION_BELOW_RESERVE` and the outbid code fall through `explainCode`'s underscore fallback (`language.ts:32-37`); `reserveCents`, `suggestedBidCents` and the winning neighbour bid sit in the details expander (`journal-panel.tsx:199-227`).
-  - The only reserve shown to the player is the exact historical reserve in the won-lot row (`land-desk.tsx:589-616`), which teaches that reserves are knowable and undercuts the guidance-only rule.
-  - No glossary entry explains reserve, opening bid, sealed bid or first-price; the glossary stops at Fee simple, Crop share and Easement (`glossary.ts:353-371`).
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.
+- Reserve derivation from soil and the commodity cycle, and neighbour bid generation, are engine logic (`land-auctions.ts:80-115`, `lease-engine.ts:909-974`).
+- Auction scheduling and listing supply come from the market/land engine and catalog.
+- Lease and purchase accounting come from the land/finance systems (`land-auctions.ts:574-660`).
+- Financing options depend on the lender system; there is no deposit path in the core today.

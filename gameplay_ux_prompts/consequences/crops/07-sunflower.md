@@ -46,6 +46,9 @@ A sunflower field is the most visible crop on the farm - tall, yellow, unmistaka
 | Crush / donate | Market > Sell | Lot, outlet | Settles at the commodity value with discounts |
 | Dispose | Bin > Disposal | Lot, method | Removes an unsaleable lot with a posted liability |
 
+- **Control specifics:** hive count is a bounded stepper (hives, default from the bloom acreage, capped per booking) with the cost and pollination boost previewed together; the harvest date is constrained to the Oct 1-Nov 10 window with an override that spells out the shatter risk; hive, lot and outlet fields are pickers.
+- **Bounds, units and defaults:** drying target moisture is bounded to the oilseed band and defaults to the current reading; moisture is entered in %, the sale in lb and ¢/lb; no field accepts a negative.
+
 ## Screens and panels
 
 - **Field header:** stage, GDD to 1,200, stand, head count, moisture, N and weed pressure.
@@ -64,6 +67,8 @@ A sunflower field is the most visible crop on the farm - tall, yellow, unmistaka
 - **Warnings:** frost at flowering, no hives, Sclerotinia pressure from dry beans, birds, heads past the window, bin self-heating.
 - **Never hide:** a pollination shortfall, a head-rot grade loss, a bird loss, a pound discount or a partial recovery.
 - **Estimates:** projected pounds and drydown are estimates; the settled ticket is not.
+- **Deal before commitment:** the hive booking shows hives x price, the round cost, cash before → after, the pollination band lift and the bloom deadline in one block; the sale dialog shows pounds x ¢/lb and each discount before Confirm.
+- **In-dialog receipt:** the hive, harvest and sale dialogs each keep a receipt - the hive cost and boost, the lot in pounds with moisture and damage, the specialty gate result and the ¢/lb - with "Do another".
 
 ## Progression and unlocks
 
@@ -93,6 +98,7 @@ A sunflower field is the most visible crop on the farm - tall, yellow, unmistaka
 - Numbers in lb/ac, lb, ¢/lb, %, and hives, tabular; pounds are never silently converted to bushels.
 - Reduced motion freezes the head-fill animation; sound is opt-in.
 - Plain copy for Sclerotinia, head rot, seed fill and specialty oil, with first-use tooltips.
+- **Mobile and a11y gates:** the field page, hive card and sale gate fit 360 px with no horizontal scroll; the hive stepper and pound inputs are 44 px targets; axe reports no serious or critical violations in the sale dialog; pounds appear as "lb" in the visible label and the accessible name, never an abbreviation alone.
 
 ## Player mental model and learnability
 
@@ -108,6 +114,8 @@ A sunflower field is the most visible crop on the farm - tall, yellow, unmistaka
 - **Hives arrive after bloom** - prevention: the booking card shows the bloom date and a conflict; recovery: the pollination shortfall is named.
 - **Sclerotinia seems to come from nowhere** - prevention: the risk card names the dry-bean predecessor; recovery: the rotation history shows the chain.
 - **Self-heating is discovered at sale** - prevention: the bin page shows heat risk and the airflow action; recovery: dry and keep the damaged-pound discount visible.
+- **A disabled specialty-oil outlet hides its gate** - prevention: the row reads "specialty oil - needs clean, dry seed" while disabled; recovery: the crush outlet stays enabled with its commodity price.
+- **The pollination boost is charged but read as settled** - prevention: the hive card labels the lift an estimate until the lot settles; recovery: the ticket shows the actual seed set and pounds.
 
 ## Emotional experience and pacing
 
@@ -139,6 +147,11 @@ A sunflower field is the most visible crop on the farm - tall, yellow, unmistaka
 - [ ] A dry-bean predecessor raises Sclerotinia pressure visibly.
 - [ ] A damp lot shows self-heating risk before the sale.
 - [ ] Sclerotinia pressure and rotation interval survive the year boundary.
+- [ ] Hive booking is a bounded stepper with a default, a unit and the cost and boost previewed together.
+- [ ] A specialty-oil outlet that cannot take the lot is disabled with its reason in text, and a fallback is always selectable.
+- [ ] Every sale receipt shows pounds x ¢/lb and never a bushel conversion.
+- [ ] The pollination boost is labelled an estimate before booking and replaced by settled pounds after harvest.
+- [ ] The hive card and sale gate have no horizontal overflow at 360 px and are axe serious/critical clean.
 
 ## Core dependencies (out of scope)
 

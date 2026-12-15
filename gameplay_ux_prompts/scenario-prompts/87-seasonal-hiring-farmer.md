@@ -42,6 +42,10 @@ You read the season like a pressure chart. You know the planting and harvest pea
 | Pay payroll | Payroll card | Amount (full or partial) | Settles owed wages and comp premiums before the deadline, or preserves the remainder |
 | Review performance | Crew row > Performance | Worker | Skill, reliability, fatigue, morale band, resignation-risk band, and the reasons behind each |
 
+- **Hire preview controls:** candidate is a card picker listing skill, reliability and wage; shift is a select; start date is a day picker defaulted to tomorrow and bounded inside the hiring window; the wage is read-only with the surge multiplier applied as a separate line, and the estimated first-week cost updates as the shift changes.
+- **Payroll controls:** the amount is a bounded number defaulted to the full balance with a stepper; "pay part" shows the remainder live; wages and comp premium are separate labelled lines that cannot be edited individually.
+- **Reserve controls:** on-call head count is a bounded stepper capped by the crew, and the bond is a bounded dollar field with the cost and coverage updating together.
+
 ## Screens and panels
 
 - **Season strip (always visible on the People desk):** four phase bands with peak markers for planting and harvest, a today marker, a headcount line against expected demand, and the payroll deadline as a small ring at the end.
@@ -59,6 +63,9 @@ You read the season like a pressure chart. You know the planting and harvest pea
 - **After commitment:** journal lines such as "Hired Maya Ruiz - skill 2, 14-day ramp, $38/day plus 1.2x peak premium"; "Payroll paid: $2,140 wages, $190 comp premium"; inbox entries link back to the worker or the payroll obligation.
 - **Warnings:** payroll due in two days and short by an amount; a worker at high resignation risk with the top reason; fatigue above the rest threshold; a peak starting in five days with crew below demand.
 - **Never hide:** a surge multiplier, the comp premium inside a payroll total, the covered versus uncovered part of an emergency loss, or the fact that a ramp means reduced output rather than absence.
+
+- **In-dialog receipt:** a hire, payroll payment or reserve change ends with a receipt: the worker and ramp date, or wages, premium and remainder, or the bond and what it covers - with `Do another`; the crew row and deadline ring update on the same screen.
+- **Deal before commitment:** the hire preview and payroll preview each hold the current state (headcount vs demand, cash on hand, days to deadline) next to the new choice, and the deal - wage with surge, first-week cost, ramp completion day, cash after - in one block before confirm.
 
 ## Progression and unlocks
 
@@ -89,6 +96,7 @@ You read the season like a pressure chart. You know the planting and harvest pea
 - The Season strip and morale history have text summaries and a table toggle.
 - Reduced motion stops the strip and count-up animation; the settled numbers appear immediately.
 - 8th-grade copy; "ramp", "surge", "premium", "bond" and "resignation risk" are explained on first use.
+- 360 px: the Season strip, candidate cards and payroll card stack to one column with no horizontal overflow, the strip's phase bands wrapping rather than scrolling sideways; 44 px targets on Hire, Pay and the stepper; axe has no serious/critical violations on the People desk and with the hire preview open; each band chip's accessible name includes the word it shows ("morale: steady", not a colour).
 
 ## Player mental model and learnability
 
@@ -104,6 +112,9 @@ You read the season like a pressure chart. You know the planting and harvest pea
 - **The ramp is read as sick leave** - prevention: the ramp card says "works at reduced capacity until Mar 22", not "unavailable"; recovery: the task planner shows the reduced output it is planning with.
 - **A payroll penalty appears without a cause** - prevention: the payroll card shows the deadline, the shortfall and the penalty rule before the night runs; recovery: a receipt line that separates wages, premium and penalty.
 - **A wage estimate is trusted as the settled payroll** - prevention: estimates are visually distinct and labeled "estimate", with the settled total only on the receipt; recovery: the receipt reconciles to the ledger line.
+- **A candidate shown as available cannot actually be hired** (no slot, no cash) - prevention: the card shows the slot and cash check and disables Hire with the reason in text; recovery: the reason links to the fix (free a slot, sell a lot).
+- **"No resignation date" is read as "no risk"** - prevention: the risk band and reasons stay visible when no date is published; recovery: the performance panel lists what raises the band.
+- **The payroll ring reads full when the amount is overdue** - prevention: overdue is a separate worded state, not just a redder ring; recovery: the card shows the penalty rule and a partial-payment path.
 
 ## Emotional experience and pacing
 
@@ -139,6 +150,13 @@ You read the season like a pressure chart. You know the planting and harvest pea
 - [ ] The emergency card separates covered from uncovered loss and shows the bond.
 - [ ] Morale and resignation risk show a band, a text label and the contributing reasons.
 - [ ] Each stage (market, hire, onboarding, retention, payroll, emergency) has a player-facing surface with an enabling action.
+- [ ] No raw tool name, JSON or worker id appears on the People desk; candidates and workers read by name and role.
+- [ ] Shift, start date, payroll amount and bond are bounded, unit-labelled and defaulted; the wage is read-only with the surge as a separate line.
+- [ ] Each preview shows the current state (headcount vs demand, cash, days to deadline) beside the choice, and the deal - wage, surge, first-week cost, ramp day, cash after - before commitment.
+- [ ] Hire, payroll and reserve actions end in an in-dialog receipt with `Do another`, and the crew row updates on the same screen.
+- [ ] An unavailable candidate is disabled with a written reason; "no date estimate" never reads as "no risk".
+- [ ] The desk and hire preview render at 360 px without horizontal overflow and pass axe with no serious/critical violations.
+- [ ] A test names the behaviour: a peak-week hire shows the surge multiplier in both the preview and the receipt, and a partial payroll payment keeps the remainder on the card.
 
 ## Core dependencies (out of scope)
 

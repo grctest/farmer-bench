@@ -130,6 +130,139 @@ export function nextSequenceNumber<K extends IdKind>(
   return highest + 1;
 }
 
+/** Structural state slices the shared field-id allocator reads for references. */
+export interface FieldIdReferenceState {
+  readonly fields: readonly { readonly id: string }[];
+  readonly land?: { readonly parcels: readonly { readonly parcelId: string }[] };
+  readonly leases?: {
+    readonly agreements: readonly {
+      readonly leaseId?: string;
+      readonly parcelId?: string;
+      readonly pastureFieldId?: string;
+    }[];
+  };
+  readonly workOrders?: readonly {
+    readonly fieldId?: string;
+    readonly enterpriseId?: string;
+    readonly contractorSpec?: { readonly fieldId?: string };
+  }[];
+  readonly scheduled?: readonly {
+    readonly contractorSpec?: { readonly fieldId?: string };
+  }[];
+}
+
+/** Structural state slices the shared machine-id allocator reads for references. */
+export interface MachineIdReferenceState {
+  readonly machinery: {
+    readonly machines: readonly { readonly machineId: string }[];
+  };
+  readonly finance?: { readonly termLoans?: readonly { readonly id: string }[] };
+  readonly workOrders?: readonly {
+    readonly machineId?: string | null;
+    readonly lastMachineId?: string | null;
+    readonly powerUnitId?: string;
+  }[];
+  readonly scheduled?: readonly {
+    readonly id?: string;
+    readonly productId?: string;
+  }[];
+  readonly programsState?: { readonly applications: readonly string[] };
+  readonly machineAuctions?: readonly { readonly machineId: string }[];
+}
+
+/** Highest `<prefix>-<digits>` sequence embedded anywhere in one value. */
+function highestEmbeddedSequence(prefix: string, value: string): number {
+  const pattern = new RegExp(
+    `(?:^|[^A-Za-z0-9])${escapeRegExp(prefix)}-(\\d+)`,
+    'g',
+  );
+  let highest = 0;
+  for (const match of value.matchAll(pattern)) {
+    const sequence = Number(match[1] ?? '');
+    if (Number.isSafeInteger(sequence) && sequence > highest) highest = sequence;
+  }
+  return highest;
+}
+
+/**
+ * Next sequence above every live id and every persisted reference to one, so a
+ * freed suffix is never re-minted: references match `<prefix>-<digits>` tokens,
+ * including ids embedded in larger ids (e.g. `equipment-loan-M-005-1`).
+ */
+function nextSequenceAboveReferences<K extends IdKind>(
+  kind: K,
+  liveIds: Iterable<string>,
+  references: Iterable<string | null | undefined>,
+  highWater = 0,
+): number {
+  const prefix = ID_PREFIXES[kind];
+  let highest =
+    Number.isSafeInteger(highWater) && highWater > 0 ? highWater : 0;
+  for (const id of liveIds) {
+    highest = Math.max(highest, highestEmbeddedSequence(prefix, id));
+  }
+  for (const reference of references) {
+    if (typeof reference !== 'string') continue;
+    highest = Math.max(highest, highestEmbeddedSequence(prefix, reference));
+  }
+  return highest + 1;
+}
+
+/**
+ * Next monotonic field id above every live field and every persisted record
+ * that still references one (parcels, leases, work orders). Owner: core ids.
+ */
+export function nextFieldId(state: FieldIdReferenceState): FieldId {
+  const references: (string | null | undefined)[] = [
+    ...(state.land?.parcels ?? []).map((parcel) => parcel.parcelId),
+    ...(state.leases?.agreements ?? []).flatMap((lease) => [
+      lease.leaseId,
+      lease.parcelId,
+      lease.pastureFieldId,
+    ]),
+    ...(state.workOrders ?? []).flatMap((order) => [
+      order.fieldId,
+      order.enterpriseId,
+      order.contractorSpec?.fieldId,
+    ]),
+    ...(state.scheduled ?? []).map(
+      (item) => item.contractorSpec?.fieldId,
+    ),
+  ];
+  return createId(
+    'field',
+    nextSequenceAboveReferences(
+      'field',
+      state.fields.map((field) => field.id),
+      references,
+    ),
+  );
+}
+
+/**
+ * Next monotonic machine id above every live machine and every persisted
+ * record that still references one (term loans, terminal work orders,
+ * scheduled items, order markers, auction listings). Owner: core ids.
+ */
+export function nextMachineId(state: MachineIdReferenceState): string {
+  const references: (string | null | undefined)[] = [
+    ...(state.finance?.termLoans ?? []).map((loan) => loan.id),
+    ...(state.workOrders ?? []).flatMap((order) => [
+      order.machineId,
+      order.lastMachineId,
+      order.powerUnitId,
+    ]),
+    ...(state.scheduled ?? []).flatMap((item) => [item.id, item.productId]),
+    ...(state.programsState?.applications ?? []),
+    ...(state.machineAuctions ?? []).map((listing) => listing.machineId),
+  ];
+  return `M-${nextSequenceAboveReferences(
+    'machine',
+    state.machinery.machines.map((machine) => machine.machineId),
+    references,
+  )}`;
+}
+
 /** Returns an id that is unique against a list of already-issued entities. */
 export function uniqueId(
   base: string,

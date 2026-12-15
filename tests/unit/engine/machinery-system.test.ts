@@ -295,14 +295,19 @@ describe('machinery system operating hours', () => {
     }
     const scheduledMachine = {
       ...machine,
-      purchaseCostCents: state.finance.cashCents * 100,
       maintenanceScheduled: true,
     };
-    const nightState = {
+    // The routine-service quote now scales with the condition it restores, so
+    // short cash (not a caller-stamped purchase cost) is what defers it.
+    const shortCashState = {
       ...state,
-      clock: { ...state.clock, phase: 'night' as const },
+      finance: { ...state.finance, cashCents: 1 },
+    };
+    const nightState = {
+      ...shortCashState,
+      clock: { ...shortCashState.clock, phase: 'night' as const },
       machinery: {
-        machines: state.machinery.machines.map((candidate) =>
+        machines: shortCashState.machinery.machines.map((candidate) =>
           candidate.machineId === machine.machineId
             ? scheduledMachine
             : candidate,

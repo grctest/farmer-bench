@@ -40,6 +40,8 @@ You are the rainfed farmer, and you know the difference between a dry week and a
 | Inspect the stress factor | Harvest card | Field | Water-stress yield factor and its stage attribution |
 | Review the drought panel | Season recap | - | Deficit by stage, yield loss, and the dry spell timeline |
 
+- **Planting wizard controls:** the stand is a bounded number (plants/ac, min-max-step, default = the crop's recommended), the date is a picker that shows the moisture-fit verdict per date, and the preview names the early demand and the stages a forecast dry run would overlap.
+
 ## Screens and panels
 
 - **Soil water card:** a band from wilting point to field capacity with the current level, the recent rain, and the ET demand arrow for the day.
@@ -56,6 +58,8 @@ You are the rainfed farmer, and you know the difference between a dry week and a
 - **After commitment:** a journal line such as "Dry run day 9 at flowering: deficit 31 mm, Ky 1.1. Water-stress factor 0.84." and the deficit chart updating.
 - **Warnings:** a dry run overlapping a sensitive stage, stored water below the planting threshold, and a deficit that has already cut the factor - each with the field, the mm and the stage.
 - **Never hide:** the stage attribution, the fact that the forecast is uncertain, or that irrigation is not an option in this scenario.
+
+- **In-dialog receipt:** the planting receipt keeps the moisture-fit verdict, the stored water it used, the early demand and the stage the crop will reach in a dry run - the same lines the preview showed - with the no-irrigation note repeated once.
 
 ## Progression and unlocks
 
@@ -83,6 +87,9 @@ You are the rainfed farmer, and you know the difference between a dry week and a
 - Reduced motion: the deficit line appears in full; the dry spell alert has no pulsing.
 - Plain copy: "ET demand" is explained as "water the crop and soil want to lose to the air", and "Ky" as "how much a dry stage costs this crop".
 
+- At 360 px the deficit chart keeps its stage labels as a vertical list under the line and the Ky bands as text rows; wizard controls are 44 px targets.
+- Axe clean with the planting wizard open; the "no irrigation" note is announced in the dialog's description, and the sensitive stage is text ("flowering: high sensitivity"), not only band shading.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows crops need water and that some stages are more fragile than others.
@@ -97,6 +104,9 @@ You are the rainfed farmer, and you know the difference between a dry week and a
 - **Yield loss is blamed on the last hot day** - prevention: the harvest line names the stages and the deficit that caused it; recovery: the recap timeline shows each stage.
 - **The player hunts for an irrigation rescue that does not exist** - prevention: the no-irrigation note is stated once and the planting levers are prominent; recovery: the note links to the drought tab.
 - **Trust risk:** the stress factor can look precise - prevention: it is labelled an engine estimate with its stage inputs; unavailable Ky is stated.
+
+- **A missing Ky value read as no sensitivity** - prevention: "sensitivity not published for this stage" on the band; recovery: the harvest line names only the stages it published.
+- **An irrigation rescue implied by a disabled control** - prevention: no irrigation control is shown at all, just the one-sentence rainfed note; recovery: the note points to the planting levers.
 
 ## Emotional experience and pacing
 
@@ -128,6 +138,12 @@ You are the rainfed farmer, and you know the difference between a dry week and a
 - [ ] Irrigation is absent and stated as unavailable, never implied as a rescue.
 - [ ] The water-stress factor flows into the harvest settlement and the recap explains it.
 - [ ] Every forecast dry run shows uncertainty, and any unpublished Ky value shows an unavailable state.
+
+- [ ] No raw tool name, JSON or field id appears on the Drought tab or planting wizard; fields and crops are named.
+- [ ] Soil water, deficit and rain are mm, the stress factor is decimal and percent, and the stand is bounded and defaulted.
+- [ ] The planting preview shows moisture fit, early demand and stage risk before Confirm, and the receipt keeps them.
+- [ ] No irrigation control is shown or implied; the note appears once, plainly.
+- [ ] A test names the behaviour: the same deficit at flowering costs more than at emergence and the harvest line attributes it to the stage.
 
 ## Core dependencies (out of scope)
 

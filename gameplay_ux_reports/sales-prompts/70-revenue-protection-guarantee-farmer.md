@@ -4,152 +4,147 @@
 
 ## Verdict
 
-**Partially supported** - `enroll_insurance` and `get_insurance_status` already carry the guarantee basis (APH, coverage level, projected and harvest price, subsidy), and the finance desk renders a policy table with APH and an estimated indemnity, but there is no guarantee meter, no price pair, no coverage ladder and no year-end settlement receipt, so the formula stays a mystery.
+**Partially supported** - the engine already builds a revenue-protection policy from the farm's own APH history, a coverage level, a projected price and a calibrated subsidy, stores the harvest price for the year-end indemnity, scopes the policy to a crop year and dedupes the settlement, and the dashboard offers the enroll action plus a policy table and drawer with APH and indemnity; but the guarantee is never shown as a formula, the two prices are not shown together, the coverage ladder is not compared, the premium is not split from the subsidy, and the settlement has no receipt.
 
 ## What the prompt asks for
 
-- A Revenue Protection card, a Season Monitor with the two price lines, and a Harvest Settlement screen at year end.
-- A guarantee meter: the big number with its formula underneath and a "what changed" note when a price moves.
-- A price pair: projected price at enrollment and harvest price at season close, as two chart lines with latest values and the guarantee impact.
-- A premium panel: coverage-level table with guarantee, farmer premium, subsidy and total, sorted by risk.
-- A claim card with a deadline countdown, documents, status and an indemnity preview.
-- A settlement receipt: guarantee, actual revenue, shortfall, indemnity and a line on what drove the outcome (price, yield or both).
-- Warnings for the sales-closing day, harvest-price moves and the claim deadline; dedupe and timeliness enforced visibly.
+- The guarantee formula made tangible: APH x coverage x price basis, updated as prices move.
+- The two prices that matter, projected at enrollment and harvest at season close, with the difference explained.
+- The premium made honest: what the farmer pays, what is subsidized, and what each coverage level changes.
+- Timeliness and dedupe enforced: a claim deadline and exactly one indemnity per policy year.
+- A year-end settlement moment: guarantee versus actual revenue, and the indemnity if any.
+- Guided Farm: a Revenue Protection card, a Season Monitor with two price lines and a Harvest Settlement screen.
+- Manual: Money & Risk > Insurance > Revenue policy with the coverage ladder.
+- AI cockpit: a guarantee job view with price basis, APH input, claim deadline and final indemnity.
+- A policy builder with a coverage-level radio table (guarantee, premium and subsidy per row, recommended row explained), a crop and acres picker, and a claim-date picker bounded by the deadline.
+- A guarantee meter with the formula underneath and a "what changed" note, and a premium panel sorted by risk.
+- A claim card with deadline countdown, documents, status and an indemnity preview.
+- A settlement receipt with guarantee, actual revenue, shortfall, indemnity and what drove the outcome.
+- Warnings for sales-closing day, a harvest-price move and the claim deadline; the deal visible before commitment.
+- Accessibility: price chart with table view, a real comparison table, tabular figures with units, dates plus days remaining, 360 px fallbacks and an axe-clean policy card and settlement.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Revenue Protection card and season monitor | no | no | no | No insurance desk; money maps to `FinanceDesk` (`office-dialog.tsx:199-208`) |
-| Guarantee meter with formula | no | partial | no | Policy drawer lists Coverage / Premium / Deductible / APH (`finance-desk.tsx:389-460`); no APH x coverage x price |
-| Price pair, projected versus harvest | no | partial | no | Market prices and futures curve exist (`market-desk.tsx:269-433`); not tied to a guarantee |
-| Coverage ladder with premium and subsidy | no | no | no | Enrollment form only; `enroll_insurance` validates 65/75/80/85 (`insurance.ts:181-330`) |
-| Claim card with deadline and documents | partial | partial | no | Claim wizard (`insurance-claim-wizard.tsx:28-35`) and deadline warnings (`insurance-plan.ts:187-195`) |
-| Year-end settlement receipt | partial | partial | no | Indemnity estimate in the policy drawer (`finance-desk.tsx:444-451`); no guarantee-versus-revenue receipt |
-| Duplicate or late claim explained | partial | partial | partial | Refusal codes in the envelope; no card marking an existing claim |
-| AI guarantee job view | no | no | no | `AIScreen.tsx` streams logs and a timeline only |
+| Revenue Protection card / entry point | partial | partial | no | The enroll action exists (`action-catalog.ts:1357-1363`) and the Finance desk lists policy records (`finance-desk.tsx:2020-2070`); there is no card or season monitor. |
+| Guarantee formula shown | partial | partial | no | The policy stores `aph`, `coverageLevel` and `projectedPriceCents` (`insurance-engine.ts:197-210`) and the drawer prints APH (`finance-desk.tsx:2105-2125`); the guarantee is computed only in the engine (`insurance-engine.ts:364-370`). |
+| Projected and harvest prices together | no | no | no | Both live on the policy (`insurance-engine.ts:200, 217`), but the market desk shows the live crop price (`market-desk.tsx:913-992`) and the forward curve (`market-depth.tsx:1456`) with no insurance overlay. |
+| Premium and subsidy separate | no | partial | no | `premiumCents` and `subsidyPct` are stored (`insurance-engine.ts:205-210, 335-350`); the policy table shows one premium column (`finance-desk.tsx:2020-2070`). |
+| Coverage ladder comparison | no | partial | no | Levels 65/75/80/85 are refused only server-side (`insurance.ts:308-316`) with per-acre premiums from the calibrated table (`calibrated-finance.ts:134-211`); the form is a single coverage input with no options. |
+| Acres bounded by insurable acres | no | partial | no | `insuredAcres` is a plain number input; the handler only rejects negatives (`insurance.ts:324-330`) and the policy description warns that over-reporting is a fraud finding at settlement (`:186-193`). |
+| Sales-closing countdown | partial | partial | no | The deadline is published (`observe-alerts.ts:688-720`) and lands in Obligations (`finance-desk.tsx:1683-1770`) and the calendar, labelled "policy expiry" (`finance-plan.ts:712-717`); no countdown sits on a policy card. |
+| Report a loss / claim deadline | no | partial | no | `report_crop_loss` is a raw tool (`insurance.ts:419-693`) and is not in the catalog; the claim deadline is a deadline row only. |
+| Dedupe and one indemnity | yes | yes | no | The policy carries `settledYear`/`settledCents` and the year-end path checks them (`insurance-engine.ts:220-223, 383-405`); the UI shows nothing. |
+| Harvest settlement screen | no | no | no | The indemnity posts at year end; the drawer shows an indemnity row only if a record field carries one (`finance-desk.tsx:1076-1082, 2105-2125`), and the Integrity desk prints the same generic row (`integrity-desk.tsx:1534-1610`). |
+| In-dialog receipt | partial | partial | no | The generic receipt prints up to four `*Cents` result keys (`action-dialog.tsx:883-981`); there is no guarantee-versus-revenue receipt. |
+| AI cockpit guarantee job view | no | no | partial | The decision trace groups the enroll call with any rejection (`decision-trace-panel.tsx:120-278`); no price basis, APH or indemnity summary. |
 
-Legend: yes = the flow exists end to end; partial = the data or a control exists but the flow is generic or incomplete; no = nothing surfaces it.
+Legend: yes = the surface exists and is named for this feature; partial = reachable only through a generic tool form, a flat fact or a raw slice; no = nothing in the dashboard.
 
 ## Gaps
 
-- The guarantee formula is never assembled: `insuranceGuaranteeCentsPerAcre` exists in the engine (`insurance-engine.ts:365-370`) as `aph x coverageLevel x projectedPrice`, but the UI shows three unrelated fields.
-- The harvest price is a first-class policy term (`insurance-engine.ts:217,401`) and drives the final indemnity, yet no screen shows it beside the projected price.
-- `get_insurance_status` already returns a `coverageBasis` block with `coverageLadder`, `guaranteeBuPerAcre`, `aph`, `aphSource`, `subsidyPct` and `premiumRateSource` (`observe.ts:1188-1290`), but none of it is projected into `TurnContext` or rendered.
-- `aphHistory` is returned as an empty array from the status tool (`observe.ts` insurance status block), so the history chart has no source even though `aphYieldFromHistory` can derive it (`insurance-engine.ts:436`).
-- There is no coverage comparison: the player enrolls through the generic schema form without seeing guarantee, premium and subsidy per level side by side.
-- The sales-closing day is only a flat deadline row (`finance-desk.tsx:1020-1045`, `observe-alerts.ts:659-673`) and a compliance item, not a countdown on a policy card.
-- The claim wizard is generic: no revenue-specific cause, no document checklist and no dedupe display (`insurance-plan.ts:47-56`).
-- The indemnity estimate is a best-effort field match (`insurance-plan.ts:138-152,208-221`), not a reconciliation of guaranteed revenue, actual revenue and shortfall.
-- Insurance is not dry-runnable (`registry.ts:218-230`), so the Review step cannot ask the engine for the guarantee or indemnity.
-- No empty state teaches the sales-closing deadline before the first policy: the wizard only says "No insurance policy is on file" (`insurance-claim-wizard.tsx:118-121`).
-- No hint, suggestion or tutorial objective mentions revenue protection (`hints.ts`, `suggestions.ts:260-270`, `tutorial.ts:72-105`).
+- The guarantee is a hidden multiplication: `aph x coverageLevel x projectedPriceCents` (`insurance-engine.ts:364-370`) is never printed, and the drawer's APH row has no coverage or price beside it (`finance-desk.tsx:2105-2125`).
+- The coverage input offers no ladder: the four allowed levels and their premiums are disclosed only by a refusal (`insurance.ts:308-316`), so a student must guess a number between 0 and 1.
+- The premium table exists in the engine (`calibrated-finance.ts:134-211`) but not in the UI; the subsidy share is on the record yet past the fourteen-field projection cut (`records.ts:217-233`), so the "who pays" split is invisible.
+- Sales-closing day 74 is a deadline row labelled "policy expiry" (`finance-plan.ts:712-717`), which names the wrong event for both enrollment and the acreage report.
+- The APH used may be the county profile rather than the farm's history when there are fewer than four harvests (`insurance.ts:364-375`); nothing tells the player which basis was used.
+- The two prices are never paired, so the harvest-price effect - the one thing that makes revenue protection different from a fixed forward - is invisible (`insurance-engine.ts:383-405`).
+- Acres are unbounded in the form; over-reporting is only punished later as a fraud finding at settlement (`insurance.ts:186-193`).
+- No claim flow exists in the guided catalog: `report_crop_loss` and `appeal_insurance_denial` are raw tools (`insurance.ts:419, 948`), so the adjuster hold, documents and appeal window have no surface.
+- The year-end indemnity has no receipt: no guarantee-versus-revenue comparison, no attribution to price or yield, and no `no claim` explanation (`insurance-engine.ts:383-405`).
+- The policy table cannot show coverage (the `insuredAcres` field is excluded by the coverage regex's acre exclusion, `finance-plan.ts:96-98`), so a row may read "not reported" for coverage while showing a premium.
+- The policy's `harvestPriceCentsPerBu` and `aphHistoryYears` never reach the UI because of the projection cut (`records.ts:217-233`).
+- No suggestion or tutorial introduces revenue protection (`suggestions.ts`; `tutorial.ts`).
 
 ## Proposed UX
 
-- **Revenue Protection card** on the money desk: status, the guarantee as the headline, the sales-closing countdown as a chip, and one primary verb ("Compare coverage" before enrollment, "Monitor" after). One card; the detail unfolds beneath it.
-- **Guarantee meter**: `$148,000` large, then `APH 184 bu/ac x 80% x $4.81/bu x 240 ac` in small labelled rows, and a "what changed" line ("Harvest price rose $0.22/bu -> guarantee +$6,600") when a term moves.
-- **Price pair**: two lines (projected, harvest) with latest values in the legend and an annotated crossing when the harvest price passes the projected price; a table toggle and a one-line summary underneath.
-- **Coverage ladder**: a real table (Level | Guarantee | Farmer premium | Subsidy | Total premium), sorted by risk, with the recommended row explained in a sentence below the table, not merely highlighted.
-- **Enrollment flow**: compare -> choose level -> confirm with the guarantee and premium restated -> posted policy card. No silent defaults.
-- **Season monitor**: the same guarantee meter with the two price lines and a per-move "guarantee impact" annotation; the claim deadline appears only when a loss is plausible.
-- **Claim card**: deadline countdown, document checklist, status timeline, indemnity preview labelled estimate, and a duplicate marker when a policy-year claim exists.
-- **Harvest settlement receipt**: guarantee, actual revenue, shortfall, indemnity, and one driver sentence ("price fell 8%, yield was 4 bu/ac short"). It reconciles to the journal line.
-- **Empty state**: "No revenue protection yet. Sales close on day 15 - compare coverage levels before then."
-- **Manual**: the policy record opens with a read-only engine header (APH source, coverage, two prices, premium split) above the schema form and the coverage ladder as a plain table.
-- **AI cockpit**: a guarantee job view as static rows (level chosen, prices observed, deadline, claim, indemnity) labelled `AI`, with no celebration.
+- **Revenue Protection card** in the Finance desk header: `Corn - 75% coverage - guarantee $710/ac - premium $128/ac - sales close day 74`, with `Compare levels`, `Open policy` and `Report a loss`. One card, no new desk.
+- **Guarantee meter**: the big `$710.00/ac` with the formula `APH 205 bu/ac x 75% x $4.62/bu` as three labelled rows under it, and a `what changed` note (`harvest price moved $4.62 -> $4.75; the guarantee can rise at settlement`) after a price move.
+- **Price pair** in the Season Monitor: two lines, `projected $4.62` and `harvest $4.75 (not published yet)`, with the latest values, the difference and one sentence on what each does. A missing harvest price reads `not published yet`, never `$0.00`.
+- **Coverage ladder** as a real table inside the enroll flow: level, guarantee per acre, farmer premium, subsidy and total, sorted by risk, with the recommended row explained (`75% balances the premium against the coverage`) rather than highlighted.
+- **Crop and acres step**: crop select, acres stepper defaulting to the plantable acres and capped at the insurable acres, and a line `acres above the planted area are a fraud finding at settlement`.
+- **Review**: the guarantee formula with current inputs, the premium and subsidy split, sales-closing day and countdown, and `cash $4,120 -> $3,992`; the guarantee is marked `provisional while the harvest price can move it`.
+- **Receipt**: `Revenue protection enrolled - guarantee $71,000 - premium $1,280 - subsidy $1,280 - sales close day 74`, with `View policy` and `Done`.
+- **Claim card**: deadline countdown, the documents checklist, status and an indemnity preview `shortfall 20 bu/ac x $4.75 x 100 ac = $9,500 (estimate)`, with the adjuster hold day named.
+- **Settlement receipt** at year end: `guarantee $71,000 - actual revenue $61,500 - shortfall $9,500 - indemnity $9,500`, a line attributing it (`price fell; yield was on plan`), and a `no claim` variant explaining why the year did not pay.
+- **Refusal cards** that keep the entered values: past sales-closing -> `See the next enrollment window`; duplicate claim -> `View the existing claim`; acres over -> the insurable acres shown beside the field.
+- **Manual and AI cockpit**: the raw form keeps the exact coverage and acre fields with their bounds in the label, and the cockpit strip reads `revenue - corn - 75% - guarantee $710/ac - premium $128 - sales close day 74 - indemnity $9,500`.
 
 ## Data and server needs
 
-- Add `RevenuePolicyView` to `TurnContext`: `policyId`, `cropId`, `coverageLevelPct`, `insuredAcres`, `aph`, `aphSource`, `aphHistoryYears`, `guaranteeBuPerAcre`, `projectedPriceCentsPerBu`, `harvestPriceCentsPerBu`, `guaranteeCents`, `farmerPremiumCents`, `subsidyCents`, `salesClosingDay`, `premiumDueDay`, `claimStatus`, `claimDeadlineDay`.
-- Project the existing `coverageBasis` block from `get_insurance_status` (`observe.ts:1188-1290`) instead of recomputing it in the client; fill `aphHistory` from `aphYieldFromHistory` (`insurance-engine.ts:436`).
-- Add `CoverageLadderView[]` (level, guarantee per acre, farmer premium, subsidy, total) derived from `RMA_CROP_PROFILES` / `rmaInsurancePremiumCents` (`insurance-engine.ts:351-362`), exposed through a read tool rather than hard-coded in React.
-- Add `HarvestSettlementView`: `guaranteeCents`, `actualRevenueCents`, `shortfallCents`, `indemnityCents`, `actualBuPerAcre`, `harvestPriceCents`, `driver: 'price'|'yield'|'both'`.
-- Extend `FuturesCurveView` (`protocol.ts:975-984`) with a guarantee-impact field, or compute impact in a pure client module fed by the projected price and APH.
-- Enable dry-run for the insurance domain or hide the Preview button with a reason (`toolAcceptsDryRun`, `registry.ts:233-236`); the guarantee preview is read-only, so a projection is enough.
-- Type `DeskViews.finance` in `protocol.ts:931-962` instead of `unknown`, and keep all writes on the turn route (`sessions/tools.ts:37`).
+- Project the full policy terms (APH and its basis, coverage, projected and harvest price, guarantee per acre, premium, subsidy, sales-closing and acreage-report days, claim fields, settled indemnity) into the insurance desk; they exist on the record (`insurance-engine.ts:197-255`).
+- Publish the coverage-level table (level, guarantee, farmer premium, subsidy) from `RMA_CROP_PROFILES` and `INSURANCE_RATES` (`calibrated-finance.ts:134-211`; `insurance-engine.ts:352-362`).
+- Expose the market's projected/harvest price source and the latest value with a `published` flag, so `not published yet` is data rather than a guess (`calibrated-finance.ts:134-138`).
+- Add `report_crop_loss` and `appeal_insurance_denial` to `action-catalog.ts` with curated fields and a policy picker, so the claim side is guided.
+- Project the year-end settlement (guarantee, revenue, shortfall, indemnity, price/yield attribution, settled flag) into the Harvest Settlement view (`insurance-engine.ts:383-405`).
+- Keep RMA profiles, premium rates, subsidy shares, price discovery and indemnity math engine-owned; the UI displays them.
 
 ## Accessibility
 
-- The price chart needs a table view and a short text summary; the guarantee formula is text, not a drawing.
-- The coverage ladder is a real table with `th` headers, a caption and a recommended row that is explained in prose.
-- Currency and yield values use tabular figures with units (`$`, `$/bu`, `bu/ac`, `ac`).
-- Deadlines are announced as both a date and days remaining, with an icon and text, never color alone.
-- Keyboard path: Revenue card -> coverage table -> enroll -> review -> confirm; `ActionDialog` already traps focus and must restore it on close.
-- Reduced motion: the guarantee meter updates instantly and the settlement receipt shows final values; sound is opt-in.
+- The price chart has a table alternative and a one-line text summary; the two series are distinguished by label and dash pattern, not colour alone.
+- Coverage levels are a table with headers; the recommended row carries a written reason below the row, not only a highlight.
+- Currency and yield values use tabular figures with units (`$/bu`, `bu/ac`, `$/ac`).
+- Deadlines read as both a date and days remaining (`day 74 - in 18 days`).
+- Keyboard path: insurance card -> coverage table -> enroll -> confirm -> receipt.
+- At 360 px the coverage table collapses to stacked rows per level with the recommended row first in reading order and the price chart falls back to its table; level rows and acre inputs keep 44 px targets.
+- Reduced motion stops the guarantee-meter tween and the indemnity count-up at their final values.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows a yield history exists, that prices move, and that a guarantee is a promised floor.
-- **Likely misconception:** the guarantee is fixed at enrollment. The harvest price can move it, so the meter must show the formula and a "what changed" note whenever a term moves.
-- **First success:** compare three coverage levels, enroll in one, and watch the guarantee meter update as the projected price moves.
-- **Teaching order:** compare coverage -> read the two prices -> enroll before the sales-closing day -> monitor -> read the year-end settlement.
-- **Safe practice:** the first policy has one crop and three coverage levels with a plain-language explainer, and the sales-closing day is shown on day one.
+- **Likely misconception:** the guarantee is fixed at enrollment. The harvest price can move the indemnity basis (`insurance-engine.ts:383-405`), so the meter must show the formula and a `what changed` note when a price moves.
+- **First success:** compare three coverage levels, enroll in one, and watch the guarantee meter read its formula as the projected price changes.
+- **Teaching order:** compare coverage, read the two prices, enroll before sales closing, monitor, then read the year-end settlement.
+- **Safe practice:** the first policy has one crop, three levels and a plain-language explainer, and sales-closing day is shown early.
 
 ## Usability risks
 
-- **Choosing coverage without seeing the premium trade-off** - prevention: the ladder shows guarantee, farmer premium and subsidy per level, sorted by risk; recovery: the recommended row is explained, and the policy card repeats the split at renewal.
-- **Missing the sales-closing day** - prevention: a countdown sits on the policy card and the season monitor; recovery: after it passes the card explains the next enrollment window and the enabling tool.
-- **Filing a duplicate or late claim** - prevention: the claim card shows the deadline and marks an existing policy-year claim; recovery: the refusal links to the existing claim or the deadline.
-- **Trust risk - believing a typed price or APH changes the guarantee** - prevention: the inputs are read-only and labelled from the engine (`aphSource`, `premiumRateSource`); recovery: the formula shows the actual engine inputs and says the player number was ignored.
-- **Reading the indemnity estimate as settled** - prevention: "estimate" on the preview and "settled" on the Night receipt with the same line items; recovery: the receipt reconciles guarantee - actual revenue = shortfall -> indemnity.
+- **Choosing coverage without the premium trade-off** - prevention: the ladder lists guarantee, farmer premium and subsidy per level and sorts by risk; recovery: the recommended row is explained in words.
+- **Missing sales-closing day** - prevention: a countdown sits on the card and the season monitor; recovery: after it passes, the card explains the next window.
+- **Filing a duplicate or late claim** - prevention: the claim card shows the deadline and marks an existing claim; recovery: the refusal links to the claim or the deadline.
+- **Believing a typed price or APH changes the guarantee** - prevention: the inputs are read-only and labelled `from the market` / `from your harvest history`; recovery: the formula shows the engine inputs.
+- **Trust risk: the guarantee read as locked at enrollment** - prevention: the meter shows `projected -> harvest -> guarantee` and the receipt attributes the outcome to price, yield or both; recovery: the settlement explains the final basis.
+- **A missing harvest price shown as $0** - prevention: the row says `not published yet`; recovery: the note says the guarantee holds at the projected basis until the price is discovered.
 
 ## Emotional experience and pacing
 
-- **Before:** prudence, with a little sticker shock at the premium; the ladder makes the trade-off honest.
-- **During:** watchful tension as the two price lines move against the guarantee; each move is annotated, not dramatized.
+- **Before:** prudence, with a little sticker shock at the premium.
+- **During:** watchful tension as the two price lines move against the guarantee.
 - **After:** relief if the indemnity lands; honest acceptance if the year was good enough without it.
-- **Peak and ending:** the harvest-price move that changes the guarantee is the peak; the settlement receipt comparing guarantee with actual revenue is the ending. Remove the feeling that the formula is a mystery.
+- **Peak and ending:** the harvest-price move that changes the guarantee is the peak; the settlement receipt comparing guarantee with revenue is the ending. Remove the feeling that the formula is a mystery.
 
 ## Juice and feedback moments
 
-- **Guarantee meter** (level 1): the number and formula update with a short "what changed" note when a price moves; reduced motion: same; sound: none.
-- **Price pair chart** (level 1): the projected and harvest lines plot with latest values; reduced motion: table equivalent shown; sound: none.
-- **Enrollment posted** (level 2): the policy card appears with the premium and subsidy split; reduced motion: final card; sound: none.
-- **Settlement receipt** (level 3): guarantee versus actual revenue resolves into an indemnity that counts up; reduced motion: final indemnity; sound: cash register, opt-in.
-- **Duplicate or late refusal** (level 1): the existing claim or deadline is shown inline; reduced motion: same; sound: none.
-- **AI guarantee job view** (level 0-1): static rows of level, prices, claim and indemnity labelled `AI`; reduced motion: same; sound: none.
+- **Guarantee meter** (level 1): the number and formula update with a short `what changed` note when a price moves; reduced motion: same; sound: none.
+- **Price pair** (level 1): the two lines plot with their latest values; reduced motion: the table equivalent; sound: none.
+- **Enrollment posted** (level 2): the policy card appears with the premium and subsidy split; reduced motion: the final card; sound: none.
+- **Settlement receipt** (level 3): guarantee versus revenue resolves into an indemnity that counts up to the settled value; reduced motion: the final indemnity; sound: cash register, opt-in.
 
 ## Open questions
 
-- Do students grasp the harvest-price effect better as a line crossing or as a sentence?
-- Should the coverage ladder recommend one row, or is that steering?
-- Is revenue protection taught too early if it outshines simpler insurance?
+- Do students grasp the harvest-price effect better as a line crossing or as one sentence with dollars?
+- Should the ladder recommend a row, or is that steering a decision the lesson is about?
+- Is revenue protection taught too early if it outshines the simpler policies?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] A student can compare coverage, enroll and understand the guarantee without JSON or tool names.
-- [ ] The guarantee formula is shown with the current inputs.
-- [ ] Projected and harvest prices are both visible and their effect is explained.
+- [ ] The guarantee formula is shown with the current inputs and their sources.
+- [ ] Projected and harvest prices are both visible, and a missing harvest price is `not published yet`.
 - [ ] The premium and subsidy are shown separately.
-- [ ] A price or APH typed in by the player has no effect on the guarantee.
-- [ ] A duplicate or late claim pays nothing and shows the existing claim or deadline.
-- [ ] The year-end indemnity posts once and is visible in the journal/inbox.
+- [ ] A typed price or APH has no effect on the guarantee.
+- [ ] A duplicate or late claim pays nothing and shows the existing claim or the deadline.
+- [ ] The year-end indemnity posts once and is visible in the journal/inbox and the settlement receipt.
+- [ ] No raw tool name, JSON or policy id appears on the card or settlement; coverage levels are named by what they promise.
+- [ ] Every number is bounded and unit-labelled: acres cap at the insurable acres, and guarantee, premium and subsidy carry $ with the formula shown.
+- [ ] Current state sits beside the choice: the two prices and the current guarantee are visible while comparing levels.
+- [ ] Enrollment and settlement each end in an in-dialog receipt, and a `no claim` year explains why.
+- [ ] A 360 px render of the coverage table and settlement has no horizontal overflow and passes axe with no serious/critical findings.
 
 ## Core dependencies (out of scope)
 
 - RMA crop profiles, premium rates, subsidy shares, price discovery and indemnity math are engine calibration.
-- Night posting and policy year scoping are finance-system rules.
+- Night posting and policy-year scoping are finance-system rules.
 - Timeliness rules and claim keys are engine rules.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: in-progress.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
-- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - The guarantee formula is never assembled: `insuranceGuaranteeCentsPerAcre` exists in the engine (`insurance-engine.ts:365-370`) as `aph x coverageLevel x projectedPrice`, but the UI shows three unrelated fields.
-  - The harvest price is a first-class policy term (`insurance-engine.ts:217,401`) and drives the final indemnity, yet no screen shows it beside the projected price.
-  - `get_insurance_status` already returns a `coverageBasis` block with `coverageLadder`, `guaranteeBuPerAcre`, `aph`, `aphSource`, `subsidyPct` and `premiumRateSource` (`observe.ts:1188-1290`), but none of it is projected into `TurnContext` or rendered.
-  - `aphHistory` is returned as an empty array from the status tool (`observe.ts` insurance status block), so the history chart has no source even though `aphYieldFromHistory` can derive it (`insurance-engine.ts:436`).
-  - There is no coverage comparison: the player enrolls through the generic schema form without seeing guarantee, premium and subsidy per level side by side.
-  - The sales-closing day is only a flat deadline row (`finance-desk.tsx:1020-1045`, `observe-alerts.ts:659-673`) and a compliance item, not a countdown on a policy card.
-  - The claim wizard is generic: no revenue-specific cause, no document checklist and no dedupe display (`insurance-plan.ts:47-56`).
-  - The indemnity estimate is a best-effort field match (`insurance-plan.ts:138-152,208-221`), not a reconciliation of guaranteed revenue, actual revenue and shortfall.
-  - Insurance is not dry-runnable (`registry.ts:218-230`), so the Review step cannot ask the engine for the guarantee or indemnity.
-  - No empty state teaches the sales-closing deadline before the first policy: the wizard only says "No insurance policy is on file" (`insurance-claim-wizard.tsx:118-121`).
-  - No hint, suggestion or tutorial objective mentions revenue protection (`hints.ts`, `suggestions.ts:260-270`, `tutorial.ts:72-105`).
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.
+- Projected and harvest price discovery from the market is engine data; the UI only displays it.

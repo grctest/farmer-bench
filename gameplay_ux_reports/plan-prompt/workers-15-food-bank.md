@@ -4,113 +4,127 @@
 
 ## Verdict
 
-Partially supported - the food bank appears as a neighbour counterparty with a generic standing row and the Donate tool is reachable as a specialist form, and the engine already publishes intake, donation history and safety gates, but no Food Bank card, safety checklist, non-cash receipt or standing history is rendered.
+Partially supported - a donation is a real, replay-safe engine transfer with a standing gain and a daily intake cap, the food bank appears as a counterparty with an intake badge and its donation history is readable, and the generic irreversible donate form is reachable; but there is no eligibility list, safety checklist, no-cash preview, "not a sale" receipt or plain-language refusal.
 
 ## What the prompt asks for
 
-- Make donation a first-class, safe, non-cash outlet for unsellable but sound produce.
-- Protect the player from donating something unsafe or untraceable.
-- Teach the difference between a gift and a sale: no cash, no receivable, no ticket.
-- Turn generosity into standing with a clear, bounded effect.
-- Make the donation record durable and inspectable.
-- Provide the Food Bank card in Neighbours, the Donate action on eligible lots, the donation receipt in the journal and the standing history.
-- Provide a Donate dialog with lot details, a safety checklist (residue hold, traceability, soundness), quantity, and a preview stating "No cash. +N standing. Lot removed."
-- Provide a donation receipt with date, lot, quantity, standing change and a "not a sale" stamp, plus a standing timeline.
-- Provide a lot status panel with the reason a lot is blocked and a recovery action (regrade, recondition, dispose).
-- Check eligibility and explain why a lot can or cannot be donated.
-- Warn about residue holds, missing traceability and full intake.
-- After donation: a receipt, a standing delta and lot removal with no revenue line.
-- An unsafe-lot rejection is specific and non-destructive; the lot stays where it was.
-- Block replayed donations with the receipt shown.
-- Support produce donation, a clearly separate cash gift, a standing view and town donation.
-- In AI mode, show lot eligibility, safety checks, standing effect and the non-cash guarantee.
-- Keep safety gates as icon plus text, "No cash" at the top of the dialog, receipts readable and downloadable, standing as number plus band, and reduced motion.
+- Donation as a first-class, safe, non-cash outlet for unsellable but sound produce.
+- Protection from donating something unsafe or untraceable.
+- The difference taught between a gift and a sale: no cash, no receivable, no ticket.
+- Generosity turned into standing with a clear, bounded effect.
+- A donation record that is durable and inspectable.
+- A Food Bank card in Neighbours, a Donate action on eligible lots, a receipt in the journal and the standing history.
+- Manual community donation and neighbour trade tools; an AI-cockpit donation job view with eligibility, safety checks, standing effect and the non-cash guarantee.
+- The core loop: notice an unsellable lot and an accepting food bank, choose Donate, check safety and capacity, confirm a preview that says exactly "no cash, no ticket, standing gain, lot removed", then see a receipt and the lot leave inventory without revenue.
+- Actions for donating a lot, checking eligibility, reading a receipt, a cash gift, viewing standing and donating to the town, with quantity bounded by the lot and today's intake room.
+- A Food Bank card with name, kind, distance, bearing, standing band, intake capacity and an Accepting/Closed state.
+- A donate dialog with lot details, a safety checklist (residue hold, traceability, soundness), quantity, and a preview that never looks like a payout.
+- A simple receipt with date, lot, quantity, standing change and a "not a sale" stamp, plus a standing timeline and a lot status panel with a recovery action.
+- Before commitment, the exact safety gate results and the standing effect; warnings for a residue hold, a missing trace record and a full intake.
+- After commitment, a receipt, a standing delta and a lot removal with no revenue line; an unsafe refusal is specific and non-destructive.
+- The preview restating lot, quantity, standing gain and "No cash" above the confirm button, which says Donate, never Sell or Submit.
+- A receipt in the dialog with the stamp and "Donate another", then a link to the journal copy.
+- Progressive unlocks: the card on the first unsellable lot, standing history and town donation after the first gift, the safety explainer after a block, then multiple outlets.
+- Failure paths for an unsafe lot, an untraceable lot, a full intake, a sale disguised as a donation, and a replayed donation.
+- No worker required; an automated routine may only pass the same gates and must report each transfer; hauling may reuse a logistics job but the donation record stays separate from a sale ticket.
+- Accessibility: icon plus text gates, the no-cash guarantee in words at the top, list-readable receipts, number-plus-band standing, reduced motion, one clear confirmation, keyboard completeness, 360 px fit, 44 px target, axe-clean, and a confirm name of "Donate to Milltown Food Bank" that never reads like a sale.
 
 ## Current UX support
 
-Legend: yes = the surface does the job today; partial = some raw or adjacent support exists but the player-facing job is not done; no = nothing in the dashboard does it.
-
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Food Bank card with standing, intake and accepting state | partial | no | no | The food bank is one `neighbour` row in `counterparty-panel.tsx:124-297`; intake and accepting state are not projected (`protocol.ts:931-947`) |
-| Donate a lot from the lot card | partial | partial | no | `donate` exists (`community.ts:1380-1600`) but is not a curated action (`action-catalog.ts`); it appears as a specialist form |
-| Safety checklist (residue, traceability, soundness) | no | partial | no | Gates are enforced server-side and returned as codes; nothing renders them as a checklist |
-| Non-cash preview | partial | partial | no | `action-dialog.tsx:264-365` shows generic details; there is no explicit "No cash" statement |
-| Donation receipt | no | no | no | No receipt surface; the result is the last tool response |
-| Standing history | partial | no | no | The generic counterparty history mentions records (`counterparty-plan.ts:287-305`); no donation timeline |
-| Lot status and recovery actions | no | partial | no | Inventory is a list of holdings (`holdings-card.tsx:64-120`); no blocked reason or Regrade/Dispose buttons |
-| Cash gift kept separate from produce | partial | partial | no | The same `donate` form accepts cash; no separate surface or history line |
-| Replayed donation blocked | no | no | no | No receipt to compare against, though the engine derives a stable transfer id (`community.ts:265-272`) |
-| AI donation view | no | no | partial | `AIScreen.tsx:343-353` and `:806-899` are a raw log stream and timeline |
+| Food Bank card: name, distance, standing, intake, accepting state | partial | partial | partial | Relation sentence `neighbours-desk.tsx:45`; intake badge `counterparty-panel.tsx:412-414`; distance published `observe-views.ts:2153-2154` but unrendered |
+| Donate action on eligible lots | partial | partial | no | Tool `community.ts:1386-1600`; generic form; no lot eligibility list |
+| Safety checklist: residue, traceability, soundness | no | no | no | Gates in `community.ts:274-335,1478-1495`; reasons appear only after commit |
+| Intake capacity meter and bounded quantity | partial | partial | no | Remaining units badge `counterparty-panel.tsx:412-414`; no meter and no bound on the field |
+| Non-cash preview: no cash, standing, lot removed | no | no | no | No donate case in `action-summary.ts:449-490` |
+| Donation receipt with "not a sale" stamp | partial | partial | partial | Generic receipt `action-dialog.tsx:900-970`; transfer id and gain in details; no stamp or standing line |
+| Donation history and standing timeline | yes | partial | partial | `counterpartyCauses` `counterparty-plan.ts:390-405`; published history `observe-views.ts:2159-2169` |
+| Blocked lot reason and recovery action | partial | partial | no | `INTAKE_CAPACITY_EXCEEDED` `language.ts:160-161`; `TRACEABILITY_INCOMPLETE` `language.ts:71`; `RESIDUE_HOLD_ACTIVE` `language.ts:345`; no recovery beside the gate |
+| Replay block | partial | partial | no | `DUPLICATE_DONATION` `community.ts:327-335`; no `language.ts` copy; original receipt not shown |
+| Refusal is non-destructive | yes | partial | partial | Engine checks before any move `community.ts:1434-1440`; generic error surface |
+| Pre-commit deal visible | no | no | no | Nothing restates the deal before confirm |
+| Empty state | partial | n/a | n/a | No donation empty state; "No matching actions." `counterparty-panel.tsx:353-355` |
+
+Legend: yes = the flow exists and is legible end to end; partial = a generic or incomplete affordance exists; no = nothing in the dashboard; n/a = the mode has no surface for it.
 
 ## Gaps
 
-- `src/_astro/src/components/game/neighbours-desk.tsx:39-44` tests `record.kind` for `food_bank`, but `records.ts:64-92` singularizes every neighbour to kind `neighbour`, so the food-bank-specific relationship line can never appear; `:262-267` has the same problem for its co-op and competitor chips.
-- `src/_elysia/app/src/protocol.ts:931-947` types the community slice as `reputation`, `regulatorStanding` and `coop` only; `observation.ts:640-646` drops the rest even though `observe.ts:2695-2735` publishes donation count, intake remaining and the complaint chain under `externalities.community`. No frontend file reads `externalities`.
-- `src/_astro/src/game/action-catalog.ts` has no Donate verb and no lot target, so Guided Farm offers the tool only through the generic specialist form; `counterparty-panel.tsx:272-294` matches quick actions by text against `row.kind`, which is `neighbour`, so the food-bank action may not surface there either.
-- `src/farmbench/engine/community.ts:1380-1600` enforces residue, traceability, soundness, intake and replay gates and returns the standing gain and lot outcome, but `action-dialog.tsx` renders them as flat key/value details and only draws a ticket when the details look settlement-shaped - a donation deliberately has none.
-- `src/_astro/src/components/play/holdings-card.tsx:64-120` lists product and quantity with no safety status, hold date or blocked reason, so a player cannot tell a donatable lot from a condemned one.
-- `src/_astro/src/components/game/journal-panel.tsx:281-344` records the generic tool result; there is no durable "not a sale" receipt with the lot, quantity and standing delta.
-- The daily intake cap is invisible, so the capacity-full refusal arrives as a surprise with no `Remind me tomorrow`.
-- A cash gift and a produce donation share one form and one history, which is exactly the confusion the prompt warns about.
+- There is no donation dialog or wizard: `donate` has no action-catalog definition or tailored fields and is only listed as irreversible (`action-catalog.ts:2497-2506`), so it opens the generic schema form.
+- Safety gates are invisible until refusal: residue hold, traceability, soundness and intake phase live in `donationPreconditions` (`community.ts:274-335`) and `lotConsumptionBlock` (`community.ts:1478-1495`), and only their codes come back.
+- Intake remaining is a badge in the Counterparty header (`counterparty-panel.tsx:412-414`); there is no capacity meter, no "120 of 200 accepted today", and the quantity field is not bounded by it.
+- No preview says "No cash. +N standing. Lot removed." before commit; the form looks like any other spend or sale form.
+- The receipt is the generic money-line receipt (`action-dialog.tsx:906-920`). `standingGain` and `transferId` are in the result details (`community.ts:1507-1515`) but are not rendered as receipt lines, and nothing carries a "not a sale" stamp.
+- Donation history is one cause row - day, Donation badge, signed delta, cash detail - inside a mixed causes list (`counterparty-panel.tsx:217-261`); there is no donation timeline or durable receipt list.
+- A refusal surfaces only a code. `DUPLICATE_DONATION` has no `language.ts` copy, and recovery actions (Regrade, Dispose) are not offered beside the block.
+- The food bank's distance and bearing are already published per neighbour (`observe-views.ts:2153-2154`) but the counterparty row ignores them.
+- There is no "accepting today" state; the intake phase gate is engine-only (`community.ts:319-326`).
+- The food bank has no card of its own: it is one row among counterparties and one sentence in the Neighbours desk (`neighbours-desk.tsx:45`).
 
 ## Proposed UX
 
-- **Food Bank card (Guided, Neighbours):** name, kind badge, distance and bearing, standing "64 - Friendly", "Accepting donations today" or "Closed", and a today's-intake meter "180 of 400 units left".
-- **Donate dialog (from a lot or the card):** lot details (product, quantity, grade, value), safety rows - Residue hold, Traceability, Soundness - each with an icon plus Pass / Blocked / Unknown and a reason, a quantity input with the available stock, and a preview that leads with "No cash. +4 standing. Lot removed from inventory." The only primary button is Confirm, and it never looks like Sell.
-- **Donation receipt:** date, lot, quantity, standing change and a "Not a sale" stamp; readable as a list and copyable as text.
-- **Standing history:** a timeline of donations and their effects on the Food Bank card.
-- **Lot status panel:** when blocked, the specific reason ("Residue hold until day 14") with Regrade, Recondition or Dispose.
-- **Capacity full:** "The food bank is full for today. Try tomorrow or another outlet." with Remind me tomorrow.
-- **Cash gift:** a separate small form labelled "Cash gift (charitable)", never mixed with produce donations in the form or the history.
-- **Primary flow:** an unsellable lot appears -> open Donate -> the gates run -> fix or choose another lot -> preview -> Confirm -> receipt and standing update -> the lot leaves inventory with no revenue.
+- **Food bank card** in the Neighbours directory: "Milltown Food Bank", a kind icon plus text, distance and bearing, standing band, "Open today · 120 of 200 units left" or "Closed until tomorrow", and a donation count.
+- **Donate dialog**, opened from a lot or the card:
+  1. Lot picker listing eligible lots first and blocked lots with the reason kept visible.
+  2. Safety chips - residue hold (with the day it clears), traceability, soundness - each icon plus text; a blocked chip names the gate and links to `Regrade` or `Dispose`.
+  3. Quantity bounded by the smaller of the lot and today's intake room, unit-labelled, with "120 of 200 accepted today".
+  4. Preview: "No cash. +N standing (estimate). Lot removed from inventory." with the destination and intake after.
+  5. Confirm button "Donate to Milltown Food Bank" - never Sell or Submit.
+  6. In-dialog receipt with a "NOT A SALE" stamp, lot, quantity, standing gain, transfer id, `Donate another`, and a link to the journal copy.
+- **Cash gift** stays a separate action with its own receipt line, never mixed with produce.
+- **Blocked states:** unsafe lot (`Regrade` / `Dispose`), untraceable (`Rebuild record` / `Dispose`), full intake (`Remind me tomorrow` / another outlet), replay (show the original receipt).
+- **Lot status panel:** why a lot cannot be donated, with the recovery action and the lot untouched on refusal.
+- **AI cockpit:** a donation job strip with lot, gate results, standing and the non-cash outcome - no celebration.
 
 ## Data and server needs
 
-- Add a `foodBank` projection to `TurnContext`: standing, band, intake capacity and remaining, reset day, accepting state, donations (day, lot, quantity, standingDelta) and blocked-lot reasons.
-- Add the food-bank and complaint-chain slice to the community desk view (`protocol.ts:931-947`), sourced from `observe.ts:2695-2735` instead of leaving it unread in `externalities`.
-- Add lot-level safety fields to the inventory projection: residue hold until day, traceability status and soundness.
-- Add durable `donationReceipts` to `SessionDetail` with the replay guard the engine already derives (`community.ts:265-272`).
-- Extend `PreviewResult` for donation tools with the gate rows, standing delta and an explicit `cashCents: 0`.
-- Ensure a donation never creates a receivable or a ticket in the records projection.
-- Reuse `/preview`; `GET /api/sessions/:sessionId/food-bank` would let the card refresh without a tool round.
+- Project donation eligibility per lot - residue hold day, traceability flag, soundness - and the blocked reason; the engine gates exist but are returned only on refusal.
+- Project the intake phase or receiving window and the remaining units (remaining exists; the phase is engine-only).
+- Project a cap-aware standing-gain estimate (donation points cap at 100, `community.ts:363-372`).
+- Project the durable donation receipt fields (transferId, lotId, productId, quantity, day, standingGain) into a records view; the last eight are already published (`observe-views.ts:2159-2169`).
+- Surface the already-published food-bank distance and bearing in the counterparty row.
+- Map `DUPLICATE_DONATION` and the safety codes in `language.ts` with recovery links.
+- Keep the NAV neutralisation legible: donated standing books no NAV credit (`scoring.ts:668-680`).
 
 ## Accessibility
 
-- The safety checklist uses icon plus text for every gate.
-- The "No cash" guarantee is stated in words at the top of the dialog, not in fine print.
+- The safety checklist uses an icon plus text for every gate.
+- The "No cash" guarantee is stated in words at the top of the dialog, not only in fine print.
 - Receipts are readable as a list and downloadable as text.
 - Standing is shown as a number and a band.
 - Reduced motion removes the receipt animation; the record stays.
-- Confirmation is one clear button; there is no sale-like CTA.
+- There is one clear confirmation button and no accidental sale-like CTA.
+- The dialog is keyboard-complete with focus on the first safety chip, fits 360 px with no horizontal overflow, and Donate keeps a 44 px target.
+- Axe is clean in the dialog, and the confirm button's accessible name is "Donate to Milltown Food Bank" - it never reads like a sale.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student can tell a sold lot from an unsellable one and knows what a residue hold is from the spray or livestock flows. The dialog assumes they can read Pass / Blocked / Unknown.
-- **Likely misconception:** donation is a sale with a discount. A donation gives no cash and no receivable - only standing - and unsafe or untraceable lots are refused. The "No cash" line must appear at the top, not in fine print.
-- **First success:** donate one sound, traceable, unsellable lot and read the receipt stamped "Not a sale".
-- **Teaching order:** the eligible lot -> the safety checklist -> the non-cash preview -> the receipt -> capacity. A blocked lot teaches its reason and recovery before capacity ever matters.
-- **Safe practice:** the first donation is a small lot, and a refusal leaves the lot untouched - nothing is lost by trying.
+- **Prerequisites:** the student can tell a sold lot from an unsellable one and knows what a residue hold is.
+- **Likely misconception:** donation is a sale with a discount. A donation gives no cash and no receivable; it gives standing only, and unsafe or untraceable lots are refused.
+- **First success:** donate one sound, traceable, unsellable lot and read the receipt stamped "not a sale".
+- **Teaching order:** the eligible lot, the safety checklist, the non-cash preview, the receipt, then capacity.
+- **Safe practice:** the first donation is a small lot, and a refusal leaves the lot untouched.
 
 ## Usability risks
 
-- **Expecting cash from a donation** - prevention: the preview leads with "No cash. +N standing. Lot removed."; recovery: the receipt repeats it with the "Not a sale" stamp.
-- **Donating an unsafe lot** - prevention: the safety rows block on residue hold or missing traceability with a reason and a date; recovery: `Regrade` or `Dispose` without losing the lot.
+- **Expecting cash from a donation** - prevention: the preview says "No cash. +N standing. Lot removed." at the top; recovery: the receipt repeats it.
+- **Donating an unsafe lot** - prevention: the safety chips block on a residue hold or missing traceability; recovery: `Regrade` or `Dispose`.
 - **Ignoring intake capacity** - prevention: the card shows the intake meter and the Closed state; recovery: `Remind me tomorrow` or another outlet.
-- **Trust risk: a cash gift confused with produce** - prevention: separate actions and separate history lines with different icons; recovery: the donation history lists produce and cash apart.
-- **Assuming an automated donation bypassed the gates** - prevention: automation can only donate lots that pass the same gates, and each receipt is labelled `AI` or `AI-assisted` with its gate results; recovery: the history shows the gates per transfer.
+- **Confusing a cash gift with produce** - prevention: separate actions and separate lines; recovery: the donation history lists them apart.
+- **A safety chip disabled with no visible reason** - prevention: each blocked chip names its gate in text ("Residue hold until day 6"); recovery: the block links to Regrade or Dispose and leaves the lot untouched.
+- **Typing a quantity above today's intake room** - prevention: the field is bounded and shows "120 of 200 accepted today"; recovery: the value clamps with the reason and the reminder option stays available.
 
 ## Emotional experience and pacing
 
 - **Before:** the small disappointment of an unsellable lot.
-- **During:** a careful safety check - the student should feel responsible, not hurried.
+- **During:** a careful safety check.
 - **After:** warmth from a genuine gift and a standing gain.
-- **Peak and ending:** the receipt with "Not a sale" is the ending. Remove the feeling that good food was wasted.
+- **Peak and ending:** the receipt with "not a sale" is the ending. Remove the feeling that good food was wasted.
 
 ## Juice and feedback moments
 
-- **Donation confirmed** (level 2): the lot leaves inventory and the standing number rises beside the receipt; reduced motion: instant receipt; sound: none.
-- **Safety gate blocked** (level 1): the row states the reason and the recovery action; reduced motion: same; sound: none.
+- **Donation confirmed** (level 2 Guided Farm / 1 Manual / 0 AI cockpit): the lot leaves inventory and the standing number rises with the receipt; reduced motion: instant receipt; sound: none.
+- **Safety gate blocked** (level 1): the chip states the reason and the recovery action; reduced motion: same; sound: none.
 - **Standing history entry** (level 1): the timeline gains the donation line; reduced motion: same; sound: none.
 
 ## Open questions
@@ -130,25 +144,14 @@ Legend: yes = the surface does the job today; partial = some raw or adjacent sup
 - [ ] A donation produces a durable receipt and a standing change.
 - [ ] A donated lot cannot also be sold, and never appears as a receivable.
 - [ ] Intake capacity is visible and enforced.
+- [ ] No raw tool name, JSON or lot id appears on the donate dialog; the confirm button says Donate and names the outlet.
+- [ ] Quantity is bounded by the lot and today's intake room, unit-labelled, and the standing preview is labelled an estimate until the receipt posts.
+- [ ] Every blocked safety chip names its gate in text and offers a recovery action; the lot is untouched on refusal.
+- [ ] The receipt renders in-dialog with the "not a sale" stamp and a "Donate another" action.
+- [ ] At 360 px the dialog does not overflow horizontally, axe is clean of serious/critical violations, and a test names the replay block.
 
 ## Core dependencies (out of scope)
 
-- Safety gate rules, standing deltas, intake caps and phases, distance limits and replay protection are engine rules. The UX presents them.
+- Safety gate rules, standing deltas, intake caps and phases, distance limits and replay protection are engine rules; the UX presents them.
 - The food bank catalog entry is catalog data; the UX reads it.
 - No charity narrative beyond the standing mechanic, and no home-life dimension, is simulated.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
-  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
-- **Still open** (this report's own Gaps):
-  - `src/_astro/src/components/game/neighbours-desk.tsx:39-44` tests `record.kind` for `food_bank`, but `records.ts:64-92` singularizes every neighbour to kind `neighbour`, so the food-bank-specific relationship line can never appear; `:262-267` has the same problem for its co-op and competitor chips. - still open
-  - `src/_elysia/app/src/protocol.ts:931-947` types the community slice as `reputation`, `regulatorStanding` and `coop` only; `observation.ts:640-646` drops the rest even though `observe.ts:2695-2735` publishes donation count, intake remaining and the complaint chain under `externalities.community`. No frontend file reads `externalities`. - still open
-  - `src/_astro/src/game/action-catalog.ts` has no Donate verb and no lot target, so Guided Farm offers the tool only through the generic specialist form; `counterparty-panel.tsx:272-294` matches quick actions by text against `row.kind`, which is `neighbour`, so the food-bank action may not surface there either. - still open
-  - `src/farmbench/engine/community.ts:1380-1600` enforces residue, traceability, soundness, intake and replay gates and returns the standing gain and lot outcome, but `action-dialog.tsx` renders them as flat key/value details and only draws a ticket when the details look settlement-shaped - a donation deliberately has none. - still open
-  - `src/_astro/src/components/play/holdings-card.tsx:64-120` lists product and quantity with no safety status, hold date or blocked reason, so a player cannot tell a donatable lot from a condemned one. - still open
-  - `src/_astro/src/components/game/journal-panel.tsx:281-344` records the generic tool result; there is no durable "not a sale" receipt with the lot, quantity and standing delta. - still open
-  - The daily intake cap is invisible, so the capacity-full refusal arrives as a surprise with no `Remind me tomorrow`. - still open
-  - A cash gift and a produce donation share one form and one history, which is exactly the confusion the prompt warns about. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

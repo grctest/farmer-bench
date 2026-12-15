@@ -80,9 +80,9 @@ Covers [[tests/unit/providers/provider-contract.test.ts]] with 2 tests.
 
 ## opencode adapter contract
 
-Verifies opencode adapter contract: normalizes OpenAI-compatible text, tool calls, usage and preflight; maps tools into the request; lists models; classifies errors and fails closed without credentials.
+Verifies opencode adapter contract: normalizes OpenAI-compatible text, tool calls, usage and preflight; maps tools into the request; preserves call ids; redacts its key; lists models; classifies errors and fails closed without credentials.
 
-Covers [[tests/unit/providers/opencode-contract.test.ts]] with 6 tests.
+Covers [[tests/unit/providers/opencode-contract.test.ts]] with 7 tests.
 
 ## provider message rendering
 

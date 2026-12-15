@@ -38,6 +38,8 @@ Turn the quiet corners of the farm into dependable annual income: lease hunting 
 | Complete a duty | Duty work order | Crew, day | Records the duty and clears the alert |
 | Terminate | Enterprise detail > "Terminate" | Reason | Returns the field, applies the clawback preview and clears the commitment |
 | View ledger | Records > Ledger | Account | Shows the payments by account |
+| Pick a field | Enroll dialog > Field | Picker of eligible fields with acres, current use and a "best corn ground" flag; committed fields are disabled with the reason | Shows the band offers for that field |
+| Choose band and term | Enroll dialog > Band | Two options (hunting lease, easement) with term and per-acre rate, default the higher offer | Recomputes the annual payment and the duties |
 
 ## Screens and panels
 
@@ -54,6 +56,8 @@ Turn the quiet corners of the farm into dependable annual income: lease hunting 
 - **After commitment:** journal line ("Hunting lease enrolled on Field 4: $2,400.00 per year; day-90 duty posted"), the map update and the payment schedule.
 - **Warnings:** "This field is your best corn ground - are you sure?", "Day-90 duty is due in 3 days", "Terminating early claws back 20% of payments".
 - **Never hide:** the clawback, the duty obligations or the loss of cropping acres.
+- **In-dialog receipt:** enrollment keeps the result in the dialog - field, band, annual payment, first payment day, duty dates and the acres removed from cropping - with "View enterprise" and "Done".
+- **The deal before commitment:** Review shows the annual payment, the forgone crop estimate (labelled "(estimate)"), the duties and the clawback if terminated early; the field is not committed until confirm.
 
 ## Progression and unlocks
 
@@ -81,6 +85,8 @@ Turn the quiet corners of the farm into dependable annual income: lease hunting 
 - Dates are written out with day numbers and season names.
 - Payment tables have headers, row sums and a text summary.
 - Reduced motion disables the field-tint transition.
+- At 360 px the two offer cards stack and the committed-field overlay keeps its hatch pattern at full zoom-out; no horizontal overflow, and the band options, duty rows and terminate button keep 44 px targets.
+- Axe is clean of serious/critical findings on the enterprise detail and enroll dialog, and a committed field's accessible name matches its visible label ("Field 4 - committed to hunting lease").
 
 ## Player mental model and learnability
 
@@ -96,6 +102,8 @@ Turn the quiet corners of the farm into dependable annual income: lease hunting 
 - **Missing the day-90 or day-120 duty** - prevention: the duty calendar and inbox reminder precede the date; recovery: the missed-duty warning offers "Complete now".
 - **Terminating without seeing the clawback** - prevention: the terminate action opens a preview with the exact amount; recovery: the confirmation can be cancelled.
 - **Expecting a payment twice** - prevention: the ledger shows each payment once under named accounts; recovery: the enterprise detail reconciles the schedule.
+- **Enrolling a field the crop planner still counts on** - prevention: the field picker flags "best corn ground" with the forgone income beside the payment; recovery: the offer stays a preview until confirm, and cancelling leaves the field unchanged.
+- **A duty date read as optional** - prevention: the duty calendar shows day-90 and day-120 with a countdown and what a miss costs; recovery: the missed-duty warning offers "Complete now" rather than only a penalty note.
 
 ## Emotional experience and pacing
 
@@ -127,6 +135,11 @@ Turn the quiet corners of the farm into dependable annual income: lease hunting 
 - [ ] Payments appear in the ledger under the named accounts and are not duplicated.
 - [ ] A missed duty is visible and has a recovery action.
 - [ ] A forged per-acre rate from the player has no effect.
+- [ ] No raw tool name, JSON or field id appears on the enterprise screens; fields are named and a committed field says what it is committed to.
+- [ ] Every number is bounded and unit-labelled: acres, $/acre and the annual payment carry units, and the crop comparison is tagged "(estimate)".
+- [ ] Current state sits beside the choice: current field use, existing commitment and the payment schedule are visible before enrolling.
+- [ ] Enrolling and terminating each end in an in-dialog receipt, with the clawback amount on the terminate confirmation.
+- [ ] A 360 px render of the enterprise detail and enroll dialog has no horizontal overflow and passes axe with no serious/critical findings.
 
 ## Core dependencies (out of scope)
 

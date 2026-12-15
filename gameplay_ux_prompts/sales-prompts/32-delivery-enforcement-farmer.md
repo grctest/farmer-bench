@@ -38,6 +38,8 @@ Never be surprised by the fine print again: when a market run requires delivery,
 | Haul load | Checklist > Haul | Truck | Moves grain to the buyer |
 | Settle ticket | Checklist > Settle | Ticket | Posts cash or receivable |
 
+- Checklist controls are specific: the booking uses a day picker limited to open windows and a destination picker, the haul uses a truck picker with the driver shown, and the quantity is bounded to the lot; each row's enabling action is a labelled button, not a link hidden in text.
+
 ## Screens and panels
 
 - **Policy chip:** a lock-truck icon with text, and a tooltip explaining who set the policy.
@@ -52,6 +54,8 @@ Never be surprised by the fine print again: when a market run requires delivery,
 - **After commitment:** checklist progress, queue status, ticket and cash posting.
 - **Warnings:** "This buyer requires delivery - nothing is paid at the offer", "Your load is booked but not hauled".
 - **Rejection copy:** "This sale requires delivery. Book a haul first." with a "Book now" button.
+- **In-dialog receipt:** settling ends on a receipt stage inside the sale dialog - path taken ("Delivered: booking #12, ticket #34" or "Instant settlement"), posted amount, cash or receivable - with "Sell another lot"; the checklist's final row ticks into it rather than closing the dialog.
+- **Deal visible before commitment:** the sale dialog states the policy, the expected settlement day, the freight if delivery is required, and the net at the offer versus the delivered net, before the player chooses.
 
 ## Progression and unlocks
 
@@ -79,6 +83,9 @@ Never be surprised by the fine print again: when a market run requires delivery,
 - Money and quantities carry units.
 - The compare panel is readable as a list as well as columns.
 - Reduced motion disables the truck path animation.
+- Keyboard path is complete: checklist rows are focusable in order, each enabling action is reachable with Enter, and Escape closes the sale dialog returning focus to the lot.
+- At 360 px the two-column compare stacks into "This run" then "Direct spot" lists, the checklist rows keep their state words and actions on one wrapping line, and no horizontal overflow appears.
+- Axe is clean (no serious/critical) on the sale dialog and checklist; the policy chip's accessible name is its full text plus the tooltip's who-set-it explanation.
 
 ## Player mental model and learnability
 
@@ -94,6 +101,9 @@ Never be surprised by the fine print again: when a market run requires delivery,
 - **Booking but not hauling** - prevention: the checklist shows Hauled as not done with its enabling action; recovery: "Haul now" from the checklist row.
 - **Assuming an instant sale was a bug because no truck moved** - prevention: the receipt says "Instant settlement - no delivery was required"; recovery: the compare panel shows both paths side by side.
 - **Missing an expired window** - prevention: the window date on the booking row; recovery: "Rebook" with the standing consequence stated.
+- **A checklist row disabled with an invisible reason** - prevention: a row that cannot advance (no truck free, window full) says why under its action; recovery: the action links to the truck panel or the alternative windows.
+- **A pending amount read as settled** - prevention: until Settle posts, the amount is labelled "pending at ticket", never shown as cash; recovery: the receipt shows the posted amount and where it landed.
+- **A rejection shown as a bare toast** - prevention: the rejection is an in-dialog card that names the enabling action; recovery: "Book now" is prefilled with the lot.
 
 ## Emotional experience and pacing
 
@@ -125,6 +135,11 @@ Never be surprised by the fine print again: when a market run requires delivery,
 - [ ] The delivery checklist reflects the real state of the sale.
 - [ ] The player can compare instant versus delivered outcomes for the same lot.
 - [ ] The result appears in the journal and inbox and can be inspected.
+- [ ] No raw booking id, ticket id or tool name appears on the checklist; references appear only in the receipt's path line.
+- [ ] Quantities are bounded to the lot and windows are limited to open days; the freight and settlement day are stated before commitment.
+- [ ] The policy, the freight and the two nets are readable before the player chooses between the instant and delivered paths.
+- [ ] Settling ends on an in-dialog receipt naming the path taken, and a test names the enforcement: a delivery-required sale posts no cash before booking and haul.
+- [ ] The sale dialog is axe-clean, has no horizontal overflow at 360 px, and the checklist states are words, not colours.
 
 ## Core dependencies (out of scope)
 

@@ -54,5 +54,5 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 - New or renamed symbols: `src/farmbench/engine/drying.ts#MAX_DRYING_AIR_TEMP_C`, `src/farmbench/engine/finance-system.ts#INVENTORY_CARRY_RATE_PER_DAY`, `src/farmbench/engine/lender.ts#warehouseReceiptKey`.
 - Relevant changed files: `src/farmbench/engine/drying.ts`, `src/farmbench/engine/storage-logistics.ts`, `src/farmbench/engine/market-system.ts`, `src/farmbench/engine/crop-quality.ts`.
 - Resolved since the matching audit: smoke-damage grade overwrite is resolved; hard entry gate, ledger loss and single discount authority remain live.
-- Remaining high-priority caveat: [Medium] there is no seeded Night dust-fire event and caller-supplied `crustedGrain` can suppress a denial.
+- Remaining high-priority caveat: [Medium] there is no seeded Night dust-fire event (loss is reachable only through an agent-chosen bin entry) and the oxygen probe has no writer.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/grain-bin-dust-fire-farmer/findings-and-fixes.md`.

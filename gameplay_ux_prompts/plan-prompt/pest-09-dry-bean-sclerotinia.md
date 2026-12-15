@@ -41,6 +41,8 @@ Your dry beans are closing canopy in cool, damp weather, and you know white moul
 | Inspect at harvest | Harvest card -> Inspect | Lot | Completion-time disease level |
 | Set alert | Drawer -> Bell | Wetness or stage | Inbox alert |
 | Sell | Market -> Sell | Lot, quantity | Settled grade at every outlet |
+| Set acres | Spray form -> Acres | Whole-number stepper, 1 to field acres, default the whole field | $32 x acres and the resistance delta preview live |
+- **Picker over id:** the host field and mode come from labelled pickers with the last-used mode and resistance shown; the harvest inspection lot is picked, never typed.
 
 ## Screens and panels
 
@@ -59,6 +61,8 @@ Your dry beans are closing canopy in cool, damp weather, and you know white moul
 - **No overclaim:** treated does not mean safe.
 - **Advisory band** never money.
 - **Sale:** loss follows the lot everywhere.
+- **Receipt:** the spray ends in-dialog with the honest line - "Treated - about 60 of 100 controlled; the harvest inspection still decides" - then $32 x acres, pressure delta and resistance, with "Do another field" and "Done".
+- **Deal line:** Review pairs the price with the residual-risk sentence - "Spray 40 acres - $1,280 - expect about 6 in 10 pressure points controlled" - so the player buys a range, not a guarantee.
 
 ## Progression and unlocks
 
@@ -92,6 +96,8 @@ Your dry beans are closing canopy in cool, damp weather, and you know white moul
 - Units: hours, $, acres, bu, days.
 - Reduced motion; screen-reader chart summaries.
 - Harvest result announced as text.
+- At 360 px the canopy card, compare and harvest inspection stack without horizontal overflow, and the efficacy panel stays a sentence.
+- 44 px targets on the mode chips and confirm; axe clean with the drawer open; the harvest card's accessible name includes "found" or "not found".
 
 ## Player mental model and learnability
 
@@ -107,6 +113,8 @@ Your dry beans are closing canopy in cool, damp weather, and you know white moul
 - **Being surprised at completion** - prevention: the harvest card announces sclerotinia at completion; recovery: the grade deduction is explained beside the season history.
 - **Spraying past PHI** - prevention: the PHI is shown in the window strip; recovery: harvest and inspect is offered instead.
 - **Repeating one mode** - prevention: the resistance meter; recovery: rotate is offered in the compare.
+- **An uninspected harvest lot read as disease-free** - prevention: the lot says "inspection pending" and the sell control waits; recovery: Inspect at harvest runs first.
+- **A disabled spray with an invisible PHI reason** - prevention: the control states "PHI - 5 days to harvest"; recovery: Harvest and inspect is offered beside it.
 
 ## Emotional experience and pacing
 
@@ -137,6 +145,11 @@ Your dry beans are closing canopy in cool, damp weather, and you know white moul
 - [ ] Resistance is visible.
 - [ ] Rejections are specific and recoverable.
 - [ ] The AI cockpit attributes completion-time loss correctly.
+- [ ] No tool name, JSON or raw resistance value appears on the canopy card, honesty panel or harvest card; efficacy reads as words.
+- [ ] Acres is bounded and defaults to the field; hours, $ and days carry units at every step.
+- [ ] The Review step shows cost, window and PHI before commitment, and the receipt repeats the residual-risk line.
+- [ ] An uninspected lot is "inspection pending", not clean; a disabled spray states its PHI block.
+- [ ] At 360 px no overflow, axe clean with the drawer open; a test names the completion-time harvest message.
 
 ## Core dependencies (out of scope)
 

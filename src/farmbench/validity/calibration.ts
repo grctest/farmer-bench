@@ -265,10 +265,7 @@ export interface CalibrationObservation {
 
 /** Named calibration band disposition variant used across calibration. */
 export type CalibrationBandDisposition =
-  | 'pass'
-  | 'documented'
-  | 'incompatible-units'
-  | 'missing-observation';
+  'pass' | 'documented' | 'incompatible-units' | 'missing-observation';
 
 /** Structured calibration band result exchanged between calibration callers. */
 export interface CalibrationBandResult {
@@ -299,8 +296,7 @@ export interface CalibrationAcceptanceSummary {
 
 /** Named calibration blocker kinds that stay open until operator data lands. */
 export type CalibrationBlockerKind =
-  | 'missing-observation'
-  | 'unreviewed-deviation';
+  'missing-observation' | 'unreviewed-deviation';
 
 /** Machine-readable acceptance blocker with its accountable owner. */
 export interface CalibrationBlocker {
@@ -1410,18 +1406,26 @@ function calibrationReviewAsOf(): string {
 /**
  * Fail-closed band gate. Unit mismatches and missing observations block; an
  * out-of-band value is allowed only as an explicitly documented deviation.
+ * The acceptance registry is the second ledger: a blocker it still holds open
+ * blocks even when a band review would accept the deviation. The registry
+ * reconciliation is the one authority shared with the evidence.
  */
 export function calibrationAcceptanceGate(
   results: readonly CalibrationBandResult[],
   reviews: readonly CalibrationDeviationReview[] = CALIBRATION_DEVIATION_REVIEWS,
   asOf: string = calibrationReviewAsOf(),
 ): CalibrationAcceptanceGate {
+  const blockerRegistry = CALIBRATION_ACCEPTANCE_BLOCKERS;
+  const blockerReconciliation = calibrationBlockerReconciliation(results);
   const blockers: string[] = [];
+  const blockedIds = new Set<string>();
   for (const result of results) {
     if (result.disposition === 'missing-observation') {
       blockers.push(`${result.id}: missing observation`);
+      blockedIds.add(result.id);
     } else if (result.disposition === 'incompatible-units') {
       blockers.push(`${result.id}: unit mismatch`);
+      blockedIds.add(result.id);
     }
   }
   if (blockers.length > 0) {
@@ -1430,8 +1434,8 @@ export function calibrationAcceptanceGate(
       status: 'blocked',
       reason: `${blockers.length} calibration band(s) lack usable evidence`,
       blockers,
-      blockerRegistry: CALIBRATION_ACCEPTANCE_BLOCKERS,
-      blockerReconciliation: calibrationBlockerReconciliation(results),
+      blockerRegistry,
+      blockerReconciliation,
     };
   }
   const documented = results.filter(
@@ -1441,16 +1445,27 @@ export function calibrationAcceptanceGate(
   for (const result of documented) {
     if (deviationReviewFor(result, reviews, asOf)?.decision !== 'accept') {
       blockers.push(`${result.id}: unreviewed out-of-band deviation`);
+      blockedIds.add(result.id);
     }
+  }
+  // A registered blocker is held open on purpose; a band review cannot waive it.
+  let registryBlockers = 0;
+  for (const bandId of blockerReconciliation.registered) {
+    if (blockedIds.has(bandId)) continue;
+    blockers.push(`${bandId}: registry blocker is still open`);
+    registryBlockers += 1;
   }
   if (blockers.length > 0) {
     return {
       ok: false,
       status: 'blocked',
-      reason: `${blockers.length} calibration deviation(s) are not covered by a scoped review`,
+      reason:
+        registryBlockers > 0
+          ? `${blockers.length} calibration blocker(s) remain open (${registryBlockers} from the acceptance registry)`
+          : `${blockers.length} calibration deviation(s) are not covered by a scoped review`,
       blockers,
-      blockerRegistry: CALIBRATION_ACCEPTANCE_BLOCKERS,
-      blockerReconciliation: calibrationBlockerReconciliation(results),
+      blockerRegistry,
+      blockerReconciliation,
     };
   }
   return {
@@ -1461,8 +1476,8 @@ export function calibrationAcceptanceGate(
         ? `${documented.length} documented out-of-band deviation(s)`
         : 'all calibration observations are inside their bands',
     blockers: [],
-    blockerRegistry: CALIBRATION_ACCEPTANCE_BLOCKERS,
-    blockerReconciliation: calibrationBlockerReconciliation(results),
+    blockerRegistry,
+    blockerReconciliation,
   };
 }
 
@@ -1578,13 +1593,10 @@ export const CALIBRATION_REVIEW_AS_OF = '2026-11-14';
 export const CALIBRATION_REVIEW_SOURCE_VERSION = 'packet-v1';
 
 /**
- * Finds the review that actually covers this observed deviation.
- *
- * A waiver is scoped: same band and source, the review's source version, an
- * observation inside the signed-off inclusive range, and an unexpired date.
- * Missing scope metadata is never a waiver, so an unverifiable review fails
- * closed instead of being auto-accepted. Expiry is judged against the
- * caller-supplied artifact date, falling back to the current UTC date.
+ * Finds the review that covers an observed deviation. A waiver is scoped to the
+ * same band, source, source version, inclusive observation range and an
+ * unexpired date; missing scope metadata is never a waiver, so an unverifiable
+ * review fails closed. Expiry uses the caller's artifact date or the UTC date.
  */
 export function deviationReviewFor(
   result: Pick<CalibrationBandResult, 'id' | 'observed' | 'sourceId'>,

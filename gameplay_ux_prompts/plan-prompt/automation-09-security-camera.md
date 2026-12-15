@@ -40,6 +40,8 @@
 | Sell camera | Camera detail → "Sell" | None | Resale value preview; asset removed; rule unbound cleanly |
 | Report grid outage | Power panel | None | Outage recorded; camera shows unpowered until restored |
 
+- Buy quantity is a bounded stepper (1 to the remaining asset cap, whole units, default 1) with the cap count beside it; Bind rule is a picker of the security rule plus an optional patrol, never a typed rule id; the on/off toggle is labelled with its consequence ("paused - no protection tonight"), and every disabled action names its reason on its face.
+
 ## Screens and panels
 
 - **Camera detail card:** name, condition bar with percentage and a text status, service-due chip, power badge (grid / generator / none), bound rule, last-night outcome, one primary next-action button.
@@ -56,6 +58,8 @@
 - Condition drops by one step per executed night; at 10% a service-due warning appears with a one-click service action; at 0 the camera stops executing and the night report says so.
 - If the grid fails and backup cannot carry the load, show "Camera offline: power unavailable" with the next actions: reduce load, start the generator, or report the outage.
 - Selling shows the resale value and the rule that will be unbound before confirmation.
+- **In-dialog receipt:** purchase, service and sale end with a receipt in the dialog - cash settled once, the condition restored, or the resale line plus the rule that was unbound - and the night report row is the receipt for each executed night.
+- **Deal visible before commitment:** the purchase preview reads "400,000¢ + 30,000¢/yr service + 0.5 kW - protects against theft, shared with patrols", and the sale preview reads "resale X¢ - unbinds: night security", so cost and consequence are on screen before the button.
 
 ## Progression and unlocks
 
@@ -85,6 +89,8 @@
 - Numbers carry units and use tabular figures: ¢, kW, %, h/day.
 - The night report is a readable table with a text summary; the deterrence breakdown has a plain sentence for screen readers.
 - Reduced motion removes the map pulse and night animation; nothing essential is conveyed only by animation.
+- Escape closes every camera dialog with a discard guard, and focus returns to the row that opened it.
+- At 360 px the camera card, night report table and checklist stack without horizontal overflow (the table becomes labelled rows); every row action and dialog control keeps 44 px targets, and axe is clean with the purchase dialog open.
 
 ## Player mental model and learnability
 
@@ -100,6 +106,9 @@
 - **Reading deterrence as a guarantee** - prevention: copy states it is shared and clamped; recovery: the 30-day loss chart shows the actual outcome.
 - **Ignoring condition decay** - prevention: a service-due chip at the documented threshold; recovery: one-click service keeps the camera in place.
 - **Selling leaves a dangling duty** - prevention: the sale preview lists the rule that will be unbound; recovery: unbinding is done cleanly in the same action.
+- **A disabled Buy with no visible reason** - prevention: at the asset cap, short cash or duplicate, the button states which and the alternative ("Sell a worn camera first"); recovery: the message links to the existing asset or the finance screen.
+- **Deterrence read as a settled number** - prevention: each contribution is labelled with its source and the outcome is a clamped range, never a single multiplier; recovery: the 30-day loss chart shows what actually happened.
+- **A missing condition or power value read as fine** - prevention: an unpublished condition says "not available" and an unpowered camera is a named state, not a green badge; recovery: the next-action button covers power, service and rule.
 
 ## Emotional experience and pacing
 
@@ -130,6 +139,11 @@
 - [ ] The night report explains every skipped execution and never silently drops protection.
 - [ ] Selling previews the resale value and unbinds the rule without leaving a dangling duty.
 - [ ] The theft-loss comparison is visible in the journal and can be reopened later.
+- [ ] The purchase dialog shows capital, yearly service, the 0.5 kW load and the asset count against the cap, and the receipt settles them once.
+- [ ] The camera card always names condition, power source, bound rule and one next action, and a disabled action carries its reason in text.
+- [ ] Deterrence contributions are labelled by source and the outcome is a range, never a settled multiplier or a guarantee.
+- [ ] A missing condition, power or reserve reading says "not available", never 0 or a full bar.
+- [ ] At 360 px the card, night report and dialogs do not overflow horizontally, and axe is clean with the purchase dialog open.
 
 ## Core dependencies (out of scope)
 

@@ -40,6 +40,7 @@ You are the neighbour every orchard calls in bloom. You keep colonies healthy, r
 | Feed and care | Apiary > Colonies | Hive, feed, water, treat | Keeps reserved hives alive through the contract; treatment can affect the field |
 | Harvest honey (optional) | Apiary > Honey | Hives | Only from colonies not reserved; the enterprise is pollination-first |
 | Review standing | Pollination > Standing | - | Shows buyer standing and what changed it |
+| Accept a contract (detail) | Offer > Accept | Offer and field pickers labelled by crop and bloom window; hive count bounded 1 to living unreserved colonies ("10 available") and defaulting to the hives required; fee shown per hive and in total | Reserves the colonies; a hive count above the available total is explained inline and offers a split |
 
 ## Screens and panels
 
@@ -57,6 +58,8 @@ You are the neighbour every orchard calls in bloom. You keep colonies healthy, r
 - **After commitment:** journal in plain language ("Accepted 6-hive contract on Orchard A; bloom opens day 148; booking fee posted"), inbox with a link to the contract, reserved-colony deltas and a cash line.
 - **Warnings:** bloom opens soon, too few living colonies, reserved hive sick, delivery date missed, contract window closing, standing at risk.
 - **Never hide:** that reserved hives are unavailable for honey or another contract, whether a payment is a booking fee or the full pollination fee, or the reason a contract cannot be accepted or released.
+- **The deal is visible before commitment:** the Review step restates field, bloom window, hives reserved, fee per hive and total, the booking-fee fallback, and the standing consequence of a delivery miss.
+- **In-dialog receipt:** accepting or settling a contract ends with a receipt in the dialog - seal, reserved hives or fee lines, the booking-versus-full-fee distinction, the lesson, and "Do another".
 
 ## Progression and unlocks
 
@@ -89,6 +92,8 @@ You are the neighbour every orchard calls in bloom. You keep colonies healthy, r
 - The bloom strip and contract timeline have text summaries and table toggles.
 - Reduced motion removes the map fly-to and count-ups; the numbers are final.
 - 8th-grade copy; bloom window, hive reservation, booking fee and standing are explained on first use.
+- 360 px width is the reference phone: the offers stack one card per field, the contract timeline scrolls inside itself, and the settlement ticket wraps its columns.
+- Every touch target is at least 44 px, axe reports no serious or critical violations with the accept dialog open, and each control's accessible name matches its visible label ("Accept contract", not "accept_contract").
 
 ## Player mental model and learnability
 
@@ -104,6 +109,8 @@ You are the neighbour every orchard calls in bloom. You keep colonies healthy, r
 - **Reserved hives look available** - prevention: the colony list marks reserved hives with the contract and end date; recovery: the contract card links to each reserved hive.
 - **A missed bloom is blamed on the weather** - prevention: the timeline shows the delivery deadline and the days elapsed; recovery: the standing history names the missed window.
 - **Trust risk - the standing number changes without explanation** - prevention: every standing change lists its event and delta; recovery: the history table shows the full sequence.
+- **The hive-count field accepts more hives than you own** - prevention: bounded to living unreserved colonies with "10 available" beside it; recovery: the field clamps and offers to split an existing colony.
+- **A contract with no settlement date shows a blank where a date belongs** - prevention: "settlement pending - date not published" instead of an empty cell; recovery: the standing history shows what has posted so far.
 
 ## Emotional experience and pacing
 
@@ -137,6 +144,11 @@ You are the neighbour every orchard calls in bloom. You keep colonies healthy, r
 - [ ] The settlement ticket distinguishes the booking fee from the full pollination fee.
 - [ ] A colony that dies during a contract is surfaced as a contract risk.
 - [ ] One field cannot be double-credited for the same bloom.
+- [ ] No raw tool name, JSON or id appears on the Pollination board; offers, fields and contracts are pickers labelled by crop, bloom window and fee.
+- [ ] Every number (hives, hives per acre, $/hive, bloom days) is bounded, unit-labelled and defaulted where safe; a fee is always marked booking or full.
+- [ ] The accept dialog shows the deal - hives reserved, fee, fallback, standing risk - before confirm, and acceptance or settlement ends in an in-dialog receipt.
+- [ ] With the accept dialog open: axe is clean for serious/critical violations, the keyboard path completes, and 360 px has no horizontal overflow.
+- [ ] A test names the reservation rule: reserved hives cannot be counted toward a second field or a honey harvest, and one field is never double-credited for a bloom.
 
 ## Core dependencies (out of scope)
 

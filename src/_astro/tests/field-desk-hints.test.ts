@@ -1,8 +1,12 @@
 import { describe, expect, test } from 'bun:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import type { EntityRecordView, TurnContext } from '../src/api/types.ts';
 import {
   agronomyHints,
   fieldEnvironmentRows,
+  fieldStripOverlays,
+  ZoneBoard,
   zoneRows,
 } from '../src/components/game/field-desk.tsx';
 
@@ -320,5 +324,93 @@ describe('zone board rows', () => {
       stripCells: 60,
       nutrientQuality: 0.72,
     });
+  });
+});
+
+describe('zone strip overlay', () => {
+  const stripContext = {
+    fields: [
+      {
+        id: 'F-001',
+        acres: 100,
+        zones: [
+          { id: 'Z-1', acres: 70 },
+          { id: 'Z-2', acres: 20 },
+          { id: 'Z-3', acres: 10 },
+        ],
+      },
+    ],
+    spatial: {
+      fields: [
+        {
+          fieldId: 'F-001',
+          heightCells: 20,
+          fieldCells: 200,
+          headlandRows: 2,
+          stripsReconcile: true,
+          strips: [
+            {
+              zoneId: 'Z-2',
+              acres: 20,
+              sharePct: 20,
+              rows: 4,
+              cells: 40,
+              neutral: false,
+              strips: [{ startRow: 14, startCol: 0, rows: 4, cols: 10 }],
+            },
+            {
+              zoneId: 'Z-1',
+              acres: 70,
+              sharePct: 70,
+              rows: 14,
+              cells: 140,
+              neutral: false,
+              strips: [{ startRow: 0, startCol: 0, rows: 14, cols: 10 }],
+            },
+            {
+              zoneId: 'Z-3',
+              acres: 10,
+              sharePct: 10,
+              rows: 0,
+              cells: 0,
+              neutral: true,
+              strips: [],
+            },
+          ],
+        },
+      ],
+    },
+  } as unknown as TurnContext;
+
+  test('reads strip row ranges and the zero-row flag per zone', () => {
+    const rows = zoneRows(stripContext);
+    expect(rows.find((row) => row.id === 'Z-1')?.stripRange).toBe('0–13');
+    expect(rows.find((row) => row.id === 'Z-2')?.stripRange).toBe('14–17');
+    const zero = rows.find((row) => row.id === 'Z-3');
+    expect(zero?.stripNeutral).toBe(true);
+    expect(zero?.stripRange).toBeUndefined();
+  });
+
+  test('orders overlay bands by row and keeps headland and reconciliation', () => {
+    const [overlay] = fieldStripOverlays(stripContext);
+    expect(overlay?.bands.map((band) => band.zoneId)).toEqual(['Z-1', 'Z-2']);
+    expect(overlay?.headlandRows).toBe(2);
+    expect(overlay?.fieldRows).toBe(20);
+    expect(overlay?.reconcile).toBe(true);
+  });
+
+  test('renders the strip overlay, zero-row notice and totals', () => {
+    const html = renderToStaticMarkup(
+      createElement(ZoneBoard, {
+        context: stripContext,
+        actions: [],
+        onOpenAction: () => undefined,
+      }),
+    );
+    expect(html).toContain('Strip overlay');
+    expect(html).toContain('zero rows');
+    expect(html).toContain('Z-1 14 rows (0–13)');
+    expect(html).toContain('headland 2 rows');
+    expect(html).toContain('strips + headland = field');
   });
 });

@@ -4,162 +4,139 @@
 
 ## Verdict
 
-Partially supported - the inbox now renders a `StandingChip` (`journal-panel.tsx:293-306`, `:333`) showing `standing <band>` and `weight ×<n>` when the tool result published `standing`/`standingBand` and `appliedWeighting` (`manager.ts:172-193`, `:272-286`), but there is still no advisor shelf, standing detail card, weighting chip on the Information desk advice row, compare view, decision trail or band movement, and the band shown is the farm's cash/credit band (`advisories.ts:38-51`) or a counterparty reputation band, not a per-advisor track record.
+Partially supported - the engine already computes a standing band and a weighting, publishes both on `get_advice`, and the inbox renders a band/weight chip on the result; but there is no advisor shelf, no standing detail, no compare view, no pre-commit weighting chip, and the standing the player can actually see is the farm's credit band or a counterparty's trust score, not an advisor's track record.
 
 ## What the prompt asks for
 
-- An advisor shelf with one card per advisor: a band badge ("Established", "Promising", "Mixed"), a domain line and an age chip for the last advice.
-- A standing detail card with the band, confirmed and contradicted tip counts, a small trend line and a plain sentence explaining what moves it.
-- An advice row with the recommendation, source, confidence, age and a weighting chip ("weighted by standing: strong").
-- A compare view for the same question across advisors with different bands.
-- A decision trail linking an advice id, the work order it fed and the settled outcome.
-- A standing-weighted recommendation that can change a planting or spraying work order, with the advisor cited.
-- Confirmed advice raising a band and contradicted advice lowering it, with a short explanation.
-- Honest empty and unavailable states ("No advisors yet...", "This advisor has no published standing. Their advice is shown unweighted.").
-- Warnings for a band built on only two tips and for advice older than the crop stage.
-- A withheld-truth marker wherever a value is private, and no advice payload, tooltip or journal line that leaks the engine's hidden truth.
-- Brief Manual forms for `get_advice`, `get_info_network` and `get_standing` with an advisor picker.
-- A brief AI-cockpit advice log with the band, the applied weight and the withheld field.
+- An advisor shelf with one card per advisor: band badge, domain line and an age chip for the last advice.
+- A standing detail card: band, confirmed/contradicted counts, trend line and a plain sentence about what moves it.
+- An advice row that shows the recommendation, source, confidence, age and a "weighted by standing" chip before the player acts.
+- A compare view of the same question across two advisors with different bands.
+- A picker for Manual advisor forms showing name, domain and band - never a raw advisor id.
+- A decision trail linking advice, the work order it fed and the settled outcome, with confirmed/contradicted recorded at settlement.
+- A receipt after applying that repeats advisor, band before and after, work order in words and the day.
+- Standing that visibly rises on confirmed advice and falls on contradicted advice.
+- Honest empty and unavailable states ("no advisors yet", "standing not published - advice shown unweighted").
+- Warnings for a thin sample ("band based on only two tips") and stale advice ("older than the crop stage").
+- Never a hidden truth in an advice payload, tooltip or journal line; a withheld marker where a value is private.
+- Bands as words plus a meter, keyboard paths, 360 px layouts and screen-reader names that match the visible text.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Advisor shelf with band, domain and freshness | no | no | no | No advisor entity or shelf exists; the Information desk lists records and reads (`info-desk.tsx:21-22`, `:663-717`), and advice sources are raw ids (`info-network.ts:54-64`) with no display-name mapping in `_astro/src` |
-| Standing band shown with an advice result | partial | partial | no | `StandingChip` renders on inbox entries (`journal-panel.tsx:293-306`, `:333`), but only for `good`/`watch`/`poor` (`:285-291`); Manual renders raw details (`inbox-card.tsx:145-156`); the AI transcript shows calls only (`decision-trace-panel.tsx:158-161`) |
-| Weighting chip on the advice row | partial | partial | no | The journal chip shows `weight ×n` (`journal-panel.tsx:297-304`); the Information desk advice row has no weight (`info-desk.tsx:663-717`) even though the tool returns it (`info-advice.ts:397-398`, `:733-734`) |
-| Band as word plus meter with sample size | no | no | no | The chip is a one-line `Badge` (`journal-panel.tsx:300-304`); no meter, tip count or trend exists anywhere |
-| Standing detail card (evidence, trend, explanation) | no | no | no | No component; `outcomeToDate` is projected (`observe.ts:3508`) but no UI consumes it |
-| Compare one question across advisors | no | no | no | One flat advice list (`info-desk.tsx:670-715`); no comparison surface in `components/game/` |
-| Advice row with source, confidence, age and weight | partial | partial | no | Source, topic, confidence, age, value and expiry are shown (`info-desk.tsx:675-708`); weight is not; Manual shows the text and raw details (`inbox-card.tsx:132-156`) |
-| Apply advice to a work order with the advisor cited | no | no | no | "Request advice" is a standalone tool action (`action-catalog.ts:608-614`); the action dialog has no advisor attribution or seal |
-| Decision trail advice -> work order -> outcome | no | no | no | No trail; the decision trace groups calls by round with no result payload (`decision-trace-panel.tsx:158-161`, `:240-269`) |
-| Confirmed/contradicted outcomes move the band | no | no | no | No confirm/contradict control or band history; `outcomeToDate` has no consumer (`observe.ts:3508`) and no such vocabulary exists in the UI |
-| Hidden truth withheld and marked | partial | partial | partial | The info slice is `advisory-projection` with `settlementInput: false` (`observe.ts:801-804`, `:3444`), but no surface lists published fields or marks a value withheld (no `withheld`/`publishedFields` in `protocol.ts` or the Astro source) |
-| Thin-sample and stale-advice warnings | partial | no | no | The advice row shows only the expiry day (`info-desk.tsx:704-708`); the engine has a stale-read alert (`observe-alerts.ts:2835`) but it is not attached to the advice row and there is no sample-size warning |
-| Manual forms with an advisor picker | partial | partial | partial | `get_advice` is a schema form with `sourceId`/`topic` (`info-advice.ts:246-269`, `action-catalog.ts:608-614`); `get_standing` is absent from the UI catalog (only `get_market_standing`, `action-catalog.ts:763-764`) |
-| AI-cockpit advice log with band, weight, withheld | no | no | partial | The advice call is visible in a run transcript (`AIScreen.tsx:971-986`, `RunDetail.tsx:572`), but the trace has no result, band, weight or withheld marker (`decision-trace-panel.tsx:158-161`) |
-| Empty and unavailable states | no | no | no | No advisor surface exists to host "No advisors yet" or "no published standing"; the desk only says "No active advice reads." (`info-desk.tsx:664-667`) |
+| Advisor shelf with band badges | no | no | no | No shelf exists; advisors appear only as rows in the Info desk source catalog (`info-desk.tsx:1688-1786`) and as advice reads (`:1828-1887`) |
+| Standing band with history and trend | partial | partial | no | Band and weight are published (`info-advice.ts:383-404`) and shown only as an inbox chip (`journal-panel.tsx:353-366`); `get_standing` returns the farm's credit band (`observe.ts:1416-1438`) |
+| Weighting chip on the advice row | partial | no | no | `appliedWeighting` is in the tool payload (`info-advice.ts:398`) but `AdviceSummary` drops it (`info-desk.tsx:126-143,389-495`); no chip before commitment |
+| Compare one question across advisors | no | no | no | The source catalog is one flat table (`info-desk.tsx:1695-1781`); advice reads are one list (`:1828-1851`) |
+| Evidence and sample size behind a band | partial | partial | no | Accuracy and bias per source are shown (`info-desk.tsx:1752-1765`); no sample size, no confirmed/contradicted counts |
+| Record a confirmed/contradicted outcome | no | no | no | `outcomeToDate` is displayed read-only (`info-desk.tsx:117-143,401-466`); nothing writes a standing verdict back |
+| Advisor picker by name, domain, band | no | partial | no | `get_advice` asks for a free-text "Advisor source id" (`action-fields.ts:740-747`); source id prints in mono (`info-desk.tsx:1834-1836`) |
+| Ask a question with the field's concern as default | partial | partial | no | Topic select and delivered-signal ref (`action-fields.ts:740-747`); no concern default and no preview of who can answer |
+| Pre-commit deal: advisor, band, weight, age, exact work order | no | no | no | The dialog previews the call generically (`action-dialog.tsx:457-539`); no standing fields appear |
+| Receipt after applying | partial | partial | no | The generic receipt prints only `*Cents` fields (`action-dialog.tsx:905-934`); the inbox chip repeats band and weight (`journal-panel.tsx:415`) |
+| Hidden truth withheld and marked | no | no | no | No withheld marker; source accuracy and bias are fully printed (`info-desk.tsx:1752-1765`) |
+| Empty and unavailable states | partial | partial | no | "No active advice reads" (`info-desk.tsx:1821-1825`); no "no advisors yet" and no "shown unweighted" note |
 
-Legend: yes = fully served; partial = some published data or a generic surface exists; no = no player-facing affordance. Guided Farm = the `/` dashboard and its office dialogs; Manual = `/play`; AI cockpit = `/ai` plus the run transcript it links to.
+Legend: yes = a designed surface exists; partial = raw or partial data is shown; no = nothing in the frontend. Guided Farm = `GameScreen`/`OfficeDialog`; Manual = `PlayScreen`; AI cockpit = `AIScreen`/`RunDetail`.
 
 ## Gaps
 
-- There is no advisor entity to shelve: an advisor is a source id, not a record, and the Information desk matches records by `/advice|consult|information/` (`info-desk.tsx:21-22`) while rendering raw source ids such as `neighbour_coffee` (`info-desk.tsx:677`, `info-network.ts:54-64`).
-- `StandingChip` is inbox-only and sits behind a tab that defaults to "turns" (`journal-panel.tsx:48`) and lists at most ten entries (`journal-panel.tsx:324`); the turns tab shows the same details only as a raw definition list (`journal-panel.tsx:203-224`).
-- The chip conflates three different standings: the farm's credit band (`advisories.ts:38-51`), a counterparty reputation band passed through as `standingBand` (`info-advice.ts:791-793`, `reputation.ts:99-106`), and an advisor track record that does not exist. Because `reputationBand` returns `good` and `watch` (`reputation.ts:101-104`), those pass the chip whitelist (`journal-panel.tsx:285-291`) and read as "standing good" with no indication of whose standing it is.
-- The weight points the wrong way for a trust reading: `good` is 1, `watch` is 1.25 and `poor` is 1.5 (`advisories.ts:53-57`), so a chip can read "standing poor · weight ×1.5" - a worse band producing a stronger multiplier, because it is a caution weight, not a reliability weight (`advisories.ts:85-91`).
-- The Information desk advice row is a read-only list item: it has source, topic, confidence, age, value, expiry and a conflict warning (`info-desk.tsx:675-713`), but no band, weight, advisor name or action.
-- `adviceSummaries` keeps only id, source, topic, value, error band, expiry, age, confidence label and conflict (`info-desk.tsx:124-157`); `standingBand` and `appliedWeighting` are discarded even when present in the tool result.
-- `AdviceSignalView` (`protocol.ts:754-766`) has no `standingBand`, `appliedWeighting`, `publishedFields` or `withheldFields`, so no component can show them from the typed contract.
-- The Information desk projection does not publish standing either: its `projectedFields` list omits it (`observe.ts:3445-3456`) and the per-read mapping stops at confidence (`observe.ts:3490-3509`).
-- No compare view, no decision trail and no advisor citation on a work order: the action dialog is generic (`action-catalog.ts:608-614`) and the trace keeps no results (`decision-trace-panel.tsx:158-161`).
-- `outcomeToDate` exists per read (`observe.ts:3508`) but nothing consumes it, and there is no confirmed/contradicted control or band history to move.
-- No withheld marker exists anywhere; the only honesty signal is the advisory basis label (`observe.ts:801-804`), which the player never sees.
-- The glossary has no "standing" or "advisor" entry (none in `glossary.ts`), the closest shown concept is market reputation (`counterparty-panel.tsx:82-116`, `buyer-standing.ts`), and `hints.ts` has no advice hint.
-- `get_standing` exists in the tool registry (`observe.ts:1413-1436`) but is not in the UI action catalog, so Manual cannot run it; only `get_market_standing` is listed (`action-catalog.ts:763-764`).
+- The visible band is not the advisor's. `standingRating` derives good/watch/poor from cash, debt and the operating line (`advisories.ts:38-51`), `get_standing` returns exactly that plus reputation and community (`observe.ts:1416-1438`), and `advisorAdvice` only consumes the farm band and turns it into a multiplier (`advisories.ts:66-111`). No advisor track record is computed anywhere.
+- The weight is published but never surfaced in the advice row. The signal path carries `standingBand`, `standingEffect: 'none'` and `advisoryOnly` (`info-advice.ts:338-341`), and the free-guidance path returns `standing` and `appliedWeighting` (`:392-404`), but `AdviceSummary` has no field for either (`info-desk.tsx:126-143`) and `adviceSummaries` ignores them (`:389-495`).
+- Advisors have no identity. The source catalog prints `titleCase(source.id)` with its kind, accuracy, bias, cost and lag (`info-desk.tsx:1688-1786`); there is no face, no domain sentence, no band, and the advice read repeats the raw `sourceId` in mono (`:1834-1836`).
+- The form asks for a raw id: `source: { label: 'Source', hint: 'Advisor source id; leave blank for free farm guidance.' }` (`action-fields.ts:740-747`). A student has no way to know which id is an advisor, let alone its band.
+- Nothing sits before commitment. The Info desk lists reads after they exist (`info-desk.tsx:1820-1851`); the review stage shows a generic dry-run outcome (`action-dialog.tsx:457-539`) with no advisor, band, weight, age or exact queued work order.
+- There is no compare surface, no decision trail from advice to work order, and no standing detail. The advice evidence drawer shows source id, accuracy, bias, cost, lag, observed day, age and expiry (`info-desk.tsx:2222-2330`) - useful, but a record, not a relationship.
+- A high band can never be challenged. `outcomeToDate` shows realized value, error and interval hit per advice read (`info-desk.tsx:401-466`), but there is no confirmed/contradicted receipt and no band movement, so the shelf could never fall.
+- Three unrelated "standing"s compete for the word: the farm's credit band (`advisories.ts:38-51`), counterparty standing in the People desk (`counterparty-plan.ts:495-533`) and buyer standing in the office dialog (`office-dialog.tsx:341-399`). The glossary defines none of them, though it defines a reliability band for rumour sources (`glossary.ts:931-938`).
+- Trust risk: if the engine treats an advisor's true accuracy as private, the source table is already the leak the prompt forbids (`info-desk.tsx:1752-1765`). If it is public, the standing band must be derived from it and explained beside it, or the player sees two unexplained trust numbers.
 
 ## Proposed UX
 
-- **Advisor shelf** at the top of the Information desk: up to three cards with a face glyph, a human name, a domain line and a band badge; each card is a button with `aria-pressed`, like the existing record rows.
-- **Standing detail card** opened from a shelf card: the band as a word plus a three-segment meter with a text value, "7 confirmed · 2 contradicted", a sparkline of the last five band changes, and one sentence: "Standing rises when settled outcomes confirm this advisor and falls when they contradict them."
-- **Advice row** inside the card: the claim, the advisor name, a confidence chip, an age chip and a weighting chip that reads "strong / moderate / light" first and reveals "weight 1.25" on demand.
-- **Compare strip**: "Compare on this question" pins up to three advice rows side by side, each with its band and weight, so the same question visibly sorts differently.
-- **Apply to a work order**: "Use this advice" opens the normal action dialog prefilled for the field, with an advisor seal in the header and a footer line "This recommendation was weighted by Ada's standing (strong)."
-- **Decision trail** on the field card: advice, the work order it fed, the settlement day and a confirmed/contradicted stamp; the band change appears beside it with its reason.
-- **Withheld truth**: every advice payload gets a footer "Published: claim, confidence, age, weight. Withheld: the engine's true value", with a lock glyph and the word "withheld" where a private value would sit.
-- **Warnings** attach to the row, not a toast: "Based on only 2 tips" and "Older than the crop stage (14 days)".
-- **Empty/unavailable states**: "No advisors yet. The first one arrives with the morning post on day 2." and "This advisor has no published standing. Their advice is shown unweighted."
+- **Advisor shelf**: a compact row of at most three advisor cards at the top of the Info desk inbox, each with a monogram, plain name ("Ada"), domain line ("market prices · weather"), a band badge with a three-dot meter, a sample line ("8 tips · 6 right") and an age chip for the last advice. No fourth card: overflow is a "More advisors" link to the catalog table.
+- **Standing drawer**: opens from a card and shows the band word, the meter with its text value, confirmed vs contradicted counts, a six-point trend sparkline, and one plain sentence: "Moves up when advice you acted on was right; down when it was wrong."
+- **Advice row**: above the button that opens the advice form, show the advisor's name, band, weighting chip ("weighted ×1.25 · strong"), confidence and age. The chip's tooltip says the weight changes emphasis, not truth.
+- **Compare**: a "Compare" toggle splits the advice row into two columns for the same question, each with its band, weight and claim; at 360 px the columns stack with the advisor name repeated on each block.
+- **Decision trail**: on the field card, a short list of advice that touched this field, the work order it fed and the settled outcome, each row linked. After settlement the row offers "Right" / "Wrong" (or the engine's own verdict when published), and recording it shows "Promising → Mixed" with a one-line reason.
+- **Advisor picker**: replace the free-text source with a select whose options read "Ada · market · Established (8 tips)"; the raw id survives only in the option's title.
+- **Withheld marker**: where the engine publishes no band or sample size, the card says "Standing not published - advice shown unweighted" instead of leaving a blank.
+- **Primary flow**: notice the shelf -> open an advisor -> read the band and its evidence -> ask the same question of two advisors -> read the weight chip -> queue the work order citing the advisor -> record the outcome -> watch the band move.
+- **Empty state**: "No advisors yet. The first one arrives with the morning post on day 2." **Unavailable**: "This advisor has no published standing. Their advice is shown unweighted."
 
 ## Data and server needs
 
-- A per-advisor projection (name, domain, band, sample size, confirmed/contradicted counts, band history) built from engine data; the client must never derive the band (`advisories.ts:38-51`).
-- Extend `AdviceSignalView` (`protocol.ts:754-766`) with `standingBand`, `appliedWeighting`, `publishedFields` and `withheldFields`, using the values already returned by `info-advice.ts:397-398` and `:733-734`.
-- Extend the `adviceReads` projection (`observe.ts:3473-3510`) with the band and weight and expose the already-projected `outcomeToDate` to the UI.
-- Add `adviceId` and `workOrderId` to inbox entries or a small trail list so the client can join advice to work and outcome without guessing.
-- Add advisor display names and domains to the source table projection (`info-network.ts:54-64`); raw ids are not player-facing.
-- Keep the hidden truth server-side: no new field may carry the true value, and `redact.ts` rules are extended only if a payload could expose it.
+- Project the existing `get_advice` fields (`standing`, `appliedWeighting`, `standingBand`) into `DeskViews` (`protocol.ts:2352-2408`) so the shelf renders without spending a round; `info-advice.ts:383-404` already builds them.
+- A real track record needs per-source confirmed/contradicted counts and a band derived from them. Today `AdvisorReport.standing` is the farm's credit band (`advisories.ts:21-27,38-51`), so either rename that field `creditStanding` or add `advisorTrackRecord` sourced from advice outcomes.
+- Keep `get_standing` as the farm's credit read (`observe.ts:1416-1438`) and add a separate advisor read (a `get_advisor_standing` tool or an `advisor` argument) for the Manual form.
+- An advice outcome already exists as `outcomeToDate` (`info-desk.tsx:401-466`); a standing update needs the engine to accept the confirmed/contradicted verdict and re-derive the band at settlement, then publish it.
+- Add "standing", "reliability band" and "weight" to the glossary (only `reliability-band` exists, `glossary.ts:931-938`).
 
 ## Accessibility
 
-- Bands are words plus a meter with `aria-valuetext`, never colour alone; the chip already renders text (`journal-panel.tsx:300-304`), but the meter and sample size are missing.
-- The weighting chip is a word first ("strong") with the number behind a disclosure; screen readers get "weight 1.25".
-- Each advice row reads in order: advisor, band, claim, confidence, age.
-- The shelf and detail card are keyboard operable: arrow keys move cards, Enter opens, Escape returns focus to the originating card.
-- Reduced motion: the band meter updates in place without a bounce; sound is opt-in and never the only signal.
-- "Standing" is explained once in the glossary dialog as "how reliable this advisor has been so far", not as a score.
-- The chip's separator and multiplier glyphs (`·`, `×`) should be spoken as words, not punctuation (`journal-panel.tsx:301-303`).
+- Bands are words plus a three-dot meter whose accessible name is "Established, 8 tips", never colour alone.
+- The weighting chip reads as "strong", "moderate" or "light", with the number available in its accessible name.
+- An advice row reads as "Ada, Established, market price, 62 ± 8, 3 days old" to a screen reader.
+- The shelf and drawer are one Tab order; Enter opens the standing card and Escape returns focus to the advisor card.
+- The compare view is arrow-key navigable and announces the two advisor names on entry.
+- Reduced motion: the band meter settles without a bounce and the trend line is static.
+- At 360 px the shelf is one card per row, band chips are 44 px targets, and compare columns stack with no horizontal overflow.
+- "Standing" is explained once as "how reliable this advisor has been so far" and never conflated with credit standing.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows a track record is evidence rather than proof, and that advice can be biased.
-- **Likely misconception:** "A high band means the advisor knows the true value." The detail card must say the band is earned from settled outcomes and that the engine's truth is never shown.
-- **First success:** comparing two advisors on one question and seeing the weighting change which advice is emphasized.
-- **Teaching order:** who the advisor is -> how standing is earned -> how it weights advice -> how to check the outcome -> how the band moves.
-- **Safe practice:** Practice mode (`PlayScreen.tsx:284`) with a replayed advice set and no cash at stake, so a contradicted tip is a lesson rather than a loss.
+- **Prerequisites:** a track record is evidence, and advice can be biased; the knowledge-flag glossary entry already teaches that advice has an error band (`glossary.ts:939-944`).
+- **Likely misconception:** "A high standing means the advisor knows the true value." The drawer says standing is earned from outcomes, and the withheld marker says the underlying truth is not shown.
+- **First success:** comparing two advisors and seeing the weight change which claim is emphasized.
+- **Teaching order:** who the advisor is -> how standing is earned -> how it weights advice -> how to check an outcome -> how the band moves.
+- **Safe practice:** Practice mode with a replayed advice set and no cash at stake.
 
 ## Usability risks
 
-- **A band is read as a guarantee** - prevention: the badge says "track record" and always travels with its sample size; recovery: the detail card lists hits and misses and the trend.
-- **The weighting is invisible, so standing feels decorative** - prevention: the chip is on every advice row; recovery: the compare strip shows the same question at different weights.
-- **The chip's band is mistaken for the advisor's** - prevention: label the owner ("farm standing" vs "buyer standing") and never mix the two in one badge (`journal-panel.tsx:296-303`, `reputation.ts:99-106`); recovery: the detail card shows the advisor's own history.
-- **The weight reads as trust when it is caution** - prevention: word it "caution weight" or reverse the presentation so a higher band is not visually weaker (`advisories.ts:53-57`); recovery: the explanation says what the multiplier does.
-- **A hidden truth leaks through a tooltip or journal line** - prevention: published fields are listed and everything else is marked withheld; recovery: the player can report a leak with the advice id from the row.
-- **Trust risk: the band looks like a secret engine score** - prevention: the detail card explains what moves it and shows the evidence; recovery: the full history is inspectable.
+- **A band is read as a guarantee** - prevention: the band word, sample size and "track record, not a promise" sit together; recovery: the drawer lists hits and misses.
+- **The weighting is invisible, so standing feels decorative** - prevention: the chip is on every advice row; recovery: the compare view shows one question at two weights.
+- **A hidden truth leaks through a tooltip or journal line** - prevention: list the published fields and mark the rest withheld; recovery: report the leak with the advice id.
+- **Trust risk: the band looks like a secret engine score** - prevention: the drawer explains what moves it and shows the evidence; recovery: the history is open to inspection.
+- **Apply is disabled with no visible reason** - prevention: the button says why on its face and the shelf names an advisor who can help; recovery: switch advisor from the row.
+- **An estimate dressed as settled: the weight is read as a guarantee** - prevention: the chip says "weighted by standing", never "recommended because true", and confidence stays beside it; recovery: the drawer shows hits and misses.
+- **Mobile overflow in the compare view** - prevention: the two columns stack at 360 px with the advisor name repeated; recovery: the drawer collapses to one advisor at a time.
 
 ## Emotional experience and pacing
 
 - **Before:** the comfortable skepticism of asking around at the kitchen table.
-- **During:** the pleasure of weighing people you have come to know, one question at a time.
-- **After:** a quiet sense of having made the call yourself, with the receipt.
+- **During:** the pleasure of weighing people you have come to know.
+- **After:** a quiet sense of having made the call yourself.
 - **Peak and ending:** the peak is a trusted advisor being right on a hard call; the ending is a shelf that reads like a relationship map. Remove the feeling that an invisible hand is choosing for you.
 
 ## Juice and feedback moments
 
-- **Band rises** (level 2): the badge ticks up one segment and stamps; reduced motion: static badge; sound: a short warm chime, opt-in.
-- **Weighted advice applied** (level 2): the work-order header gains the advisor's seal; reduced motion: seal appears; sound: none.
-- **Season ribbon** (level 3): the most reliable advisor earns a ribbon on the shelf after the year closes; reduced motion: static ribbon; sound: a brief fanfare, opt-in.
+- **Band rises** (level 2): the badge ticks up with a small stamp; reduced motion: static badge; sound: a short warm chime, opt-in.
+- **Weighted advice applied** (level 2): the work order gains the advisor's small seal; reduced motion: the seal appears; sound: none.
+- **Season ribbon** (level 3): the most reliable advisor earns a ribbon on the shelf; reduced motion: static ribbon; sound: a brief fanfare, opt-in.
 
 ## Open questions
 
 - Do students understand "standing" better than "reputation" or "trust"?
-- Should the weight be a word, a number, or both - and does the number invite false precision?
-- How much band history can be shown before the detail card turns into a spreadsheet?
+- Should the weight be a word, a number, or both?
+- How much of the band's history should be visible before it feels like a spreadsheet?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] Every advisor shows a standing band and every advice row shows the weight applied.
-- [ ] No advice payload, tooltip or journal line reveals the engine's hidden truth; withheld values are marked.
-- [ ] A standing-weighted recommendation can change a real work order, with the advisor cited.
-- [ ] Confirmed and contradicted outcomes visibly move the band and leave a readable reason.
+- [ ] Every advisor shows a standing band and the advice row shows the weight applied.
+- [ ] No advice payload reveals the engine's hidden truth; an unpublished value is marked withheld.
+- [ ] A standing-weighted recommendation can change a real work order.
+- [ ] Confirmed and contradicted outcomes visibly move the band.
+- [ ] No raw advisor id, tool name or JSON appears on the shelf, advice row or standing card; ids live only in a hover title or the Manual form.
+- [ ] The band is always shown with its sample size and a word, never colour or a bare meter.
+- [ ] The advice row shows advisor, band, weight and age before the work order is queued, and the receipt repeats them after.
+- [ ] A keyboard-only player can reach the shelf, open a standing card, compare two advisors and Escape back to the shelf with focus restored.
+- [ ] A test names the weighting behaviour: the same question yields different emphasis for two different bands.
 
 ## Core dependencies (out of scope)
 
-- Advisor standing as a track record does not exist in the engine: advice is explicitly standing-neutral (`info-advice.ts:272`, `:338`, `:401`, `:745`), and the only computed standing is the farm's credit band (`advisories.ts:38-51`) and counterparty reputation.
-- Standing computation, advice weighting and the hidden truth are engine-owned; the UI displays the band and weight and never derives either.
-- The reputation and price effects attached to standing are engine settlement; the UI shows them only where published.
+- Advisor track-record computation, advice weighting and the hidden truth are engine-owned; the UI displays the band and the weight and derives neither.
+- The reputation and price effects attached to standing are engine settlement; the UI shows them where published.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
-- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
-- **Still open:**
-  - There is no advisor entity to shelve: an advisor is a source id, not a record, and the Information desk matches records by `/advice|consult|information/` (`info-desk.tsx:21-22`) while rendering raw source ids such as `neighbour_coffee` (`info-desk.tsx:677`, `info-network.ts:54-64`).
-  - `StandingChip` is inbox-only and sits behind a tab that defaults to "turns" (`journal-panel.tsx:48`) and lists at most ten entries (`journal-panel.tsx:324`); the turns tab shows the same details only as a raw definition list (`journal-panel.tsx:203-224`).
-  - The chip conflates three different standings: the farm's credit band (`advisories.ts:38-51`), a counterparty reputation band passed through as `standingBand` (`info-advice.ts:791-793`, `reputation.ts:99-106`), and an advisor track record that does not exist. Because `reputationBand` returns `good` and `watch` (`reputation.ts:101-104`), those pass the chip whitelist (`journal-panel.tsx:285-291`) and read as "standing good" with no indication of whose standing it is.
-  - The weight points the wrong way for a trust reading: `good` is 1, `watch` is 1.25 and `poor` is 1.5 (`advisories.ts:53-57`), so a chip can read "standing poor · weight ×1.5" - a worse band producing a stronger multiplier, because it is a caution weight, not a reliability weight (`advisories.ts:85-91`).
-  - The Information desk advice row is a read-only list item: it has source, topic, confidence, age, value, expiry and a conflict warning (`info-desk.tsx:675-713`), but no band, weight, advisor name or action.
-  - `adviceSummaries` keeps only id, source, topic, value, error band, expiry, age, confidence label and conflict (`info-desk.tsx:124-157`); `standingBand` and `appliedWeighting` are discarded even when present in the tool result.
-  - `AdviceSignalView` (`protocol.ts:754-766`) has no `standingBand`, `appliedWeighting`, `publishedFields` or `withheldFields`, so no component can show them from the typed contract.
-  - The Information desk projection does not publish standing either: its `projectedFields` list omits it (`observe.ts:3445-3456`) and the per-read mapping stops at confidence (`observe.ts:3490-3509`).
-  - No compare view, no decision trail and no advisor citation on a work order: the action dialog is generic (`action-catalog.ts:608-614`) and the trace keeps no results (`decision-trace-panel.tsx:158-161`).
-  - `outcomeToDate` exists per read (`observe.ts:3508`) but nothing consumes it, and there is no confirmed/contradicted control or band history to move.
-  - No withheld marker exists anywhere; the only honesty signal is the advisory basis label (`observe.ts:801-804`), which the player never sees.
-  - The glossary has no "standing" or "advisor" entry (none in `glossary.ts`), the closest shown concept is market reputation (`counterparty-panel.tsx:82-116`, `buyer-standing.ts`), and `hints.ts` has no advice hint.
-  - `get_standing` exists in the tool registry (`observe.ts:1413-1436`) but is not in the UI action catalog, so Manual cannot run it; only `get_market_standing` is listed (`action-catalog.ts:763-764`).
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

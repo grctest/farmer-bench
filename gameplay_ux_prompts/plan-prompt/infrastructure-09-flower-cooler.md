@@ -42,6 +42,8 @@ You cut an armful of zinnias at dawn, carry them into a humming cold room, and t
 | Repair | Cooler card -> Repair | Confirm | Restores condition and clears the failure |
 | Sell from cooler | Florist sale dialog | Lot | Prices by the stored grade |
 
+- Temperature and humidity are bounded steppers with a unit chip (`°C`, `% RH`), defaulted to the cooler's last good setpoints, with the safe holding band marked; the lot and bunches are pickers showing variety, grade and nights held rather than a lot id, and bunches default to the whole lot.
+
 ## Screens and panels
 
 - **Cooler card:** temperature and humidity dials with current vs target, a capacity bar in bunches (`240 / 400`), a condition bar, `Energy $14/day`, `Nights this season`, and a `Sellable` / `Warm` / `Failed` status chip.
@@ -59,6 +61,8 @@ You cut an armful of zinnias at dawn, carry them into a humming cold room, and t
 - **On failure:** an Inbox alert, a red status chip and the accelerated decay forecast; the next action is `Repair`.
 - **On sale:** a settlement line with grade, discount and final price, so the player can connect the cooler to the check.
 - **Never:** silently discard bunches. A full or failed cooler refuses with a specific reason and keeps the lot intact.
+- **In-dialog receipt:** storing, taking out, repairing and selling each end on a receipt: bunches before -> after, capacity, grade now, the money line, and `Store another lot` beside `Done`.
+- **The deal before the commitment:** the store step shows remaining capacity, the temperature and humidity now against target, and the grade forecast at those setpoints before the lot moves in; the sale step shows the stored grade and the discount applied before the sale is confirmed.
 
 ## Progression and unlocks
 
@@ -88,6 +92,9 @@ You cut an armful of zinnias at dawn, carry them into a humming cold room, and t
 - Dial values can be typed and stepped with arrow keys; the dialog traps and restores focus.
 - Reduced motion keeps the forecast strip static; no information is carried by the fan animation.
 - On narrow screens the lot table collapses into stacked cards.
+- At 360 px the cooler card, forecast strip and sale dialog stack in one column with no horizontal overflow, and the dials, steppers and `Take out` rows keep 44 px targets.
+- Axe is clean with the cooler dialog open (no serious/critical); the setpoint fields are named by their visible labels (`Temperature`, `Humidity`) and the `Sellable` / `Warm` / `Failed` chip is announced as text.
+- A keyboard-only path reaches build, setpoints, store, take out and repair in that order, and focus returns to the cooler card when a dialog closes.
 
 ## Player mental model and learnability
 
@@ -102,6 +109,8 @@ You cut an armful of zinnias at dawn, carry them into a humming cold room, and t
 - **Overfilling at 400/400 bunches** - prevention: the store action shows remaining capacity in bunches; recovery: the refusal lists the lots to sell or move out and keeps the lot intact.
 - **Missing a power failure overnight** - prevention: an Inbox alert, a red status chip and the accelerated decay forecast; recovery: the card links to the generator panel and offers `Repair`.
 - **Trusting the grade forecast as a promise** - prevention: it is labelled a forecast and recomputed when setpoints change or the cooler fails; recovery: the sale dialog shows the actual stored grade and discount before the sale.
+- **A missing temperature reading read as cold** - prevention: a sensor gap shows `no reading` with the last known value and its time, never a comfortable default; recovery: the card flags the gap and the forecast widens rather than pretending certainty.
+- **A lot that silently drops off the list after a failure** - prevention: failed-cooler lots stay listed with the spoilage factor and a `Repair` action; recovery: the receipt after repair shows which lots were affected and their new grade.
 
 ## Emotional experience and pacing
 
@@ -132,6 +141,11 @@ You cut an armful of zinnias at dawn, carry them into a humming cold room, and t
 - [ ] The sale price reflects the stored grade and is shown before the sale.
 - [ ] Energy cost appears in the journal and the season summary.
 - [ ] No path silently discards bunches or mints a cooler for free.
+- [ ] No raw tool name, JSON or lot id appears on the cooler surface; lots are chosen by variety, grade and nights held.
+- [ ] Temperature, humidity, capacity and decay are bounded, unit-labelled and defaulted to the last good setpoints, and a setpoint outside the safe band is explained before saving.
+- [ ] The store step shows remaining capacity, current setpoints and the forecast beside the choice, and every store, repair and sale ends in a receipt.
+- [ ] A cooler with no temperature reading shows `no reading` with the last known value, not a cold default; a test names that behaviour.
+- [ ] At 360 px the cooler card and sale dialog have no horizontal overflow, targets are 44 px, and axe is clean with the dialog open.
 
 ## Core dependencies (out of scope)
 

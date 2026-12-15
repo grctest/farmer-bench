@@ -41,6 +41,10 @@ You are the farmer who runs a small crew and treats them like people: when someo
 | Read the absence record | People desk | worker | onset day, duration, expected return |
 | Dismiss a recovery notice | Journal | notice | the hand's status returns to available |
 
+- **Control specificity:** the assignment drawer's worker control is a single grouped select (Available / Sick / Off shift), the replacement is chosen from qualified hands only, and the order picker lists orders by crop and field in words - never a worker or order id.
+- **Bounds, units and defaults:** the reassign preview defaults to the first qualified free hand, the wage delta carries a dollar unit and pay period, and the return day is shown as a date plus a countdown ("day 22 - in 3 days").
+- **Picker over id:** the ill hand is picked from the roster by name and role, and the order from the queue by its plain-word summary.
+
 ## Screens and panels
 
 - **Crew roster:** one row per hand with a status chip (available, sick, recovering), the skills, and the orders assigned today.
@@ -57,6 +61,8 @@ You are the farmer who runs a small crew and treats them like people: when someo
 - **After commitment:** the roster and queue update, and the journal records who was ill, who took over, and that the order was not duplicated.
 - **Warnings:** an order with no qualified free hand is flagged with the soonest availability.
 - **Never hide:** an absence that was extended, a wage that posted for both hands, or a status that disagrees with the order history - each is surfaced, and an unknown duration stays an honest unavailable state.
+- **In-dialog receipt:** the reassign dialog keeps its receipt - order, old hand, new hand, one wage line, progress carried - until dismissed, with a "view order history" link that shows the single completion.
+- **Deal visible before commitment:** the confirm is preceded by a one-block deal: remaining work that carries over, the wage before and after, and the day the order will now finish - the same figures the receipt repeats.
 
 ## Progression and unlocks
 
@@ -85,6 +91,8 @@ Illness is a staffing constraint the player manages: the roster shows who is out
 - The return day is a date and a relative count ("in 3 days"), both shown.
 - Reduced motion: no shake on refusal; the card settles once.
 - Wage numbers in tabular figures with the pay period named.
+- Keyboard path: the drawer opens with focus on the order summary, arrow keys move through the grouped worker list (disabled sick hands are still announced with their return day), Enter confirms, Escape closes and returns focus to the queue row.
+- At 360 px the roster row stacks the status chip under the name, the drawer is a bottom sheet with sticky confirm, and no table scrolls horizontally; touch targets are 44 px and axe is clean with the drawer open.
 
 ## Player mental model and learnability
 
@@ -100,6 +108,8 @@ Illness is a staffing constraint the player manages: the roster shows who is out
 - **The ill hand is assigned anyway** - prevention: the hand is disabled with the reason; recovery: the refusal keeps the order unchanged.
 - **The wage double-posts** - prevention: the preview shows one wage line; recovery: the payroll receipt is linked.
 - **The return day is misread** - prevention: the date and the countdown are both shown; recovery: the absence record is the single source.
+- **A sick hand appears in the list as simply missing** - prevention: sick hands stay in the list, disabled, with "sick until day 22" written under the name; recovery: the refusal card names the hand and keeps the order unchanged.
+- **An unknown absence duration is read as zero days** - prevention: when the Night roll has not published a duration, the chip reads "return day not yet known", not "0 days"; recovery: the absence record updates when the engine posts it.
 
 ## Emotional experience and pacing
 
@@ -130,6 +140,10 @@ Illness is a staffing constraint the player manages: the roster shows who is out
 - [ ] Reassignment moves the order once: one completion, one wage.
 - [ ] Recovery restores availability on the stated day and updates the notice.
 - [ ] Any disagreement between status, history and notices is surfaced, not hidden.
+- [ ] No worker id, order id or tool name appears on the roster or drawer; hands and orders are picked by name and summary.
+- [ ] The reassign preview shows carried-over progress, the wage before/after with its pay period, and the new finish day before the confirm; the receipt repeats them.
+- [ ] Sick hands are disabled in place with a visible reason and return day, and the default replacement is never a disabled option.
+- [ ] The 360 px drawer is a one-column bottom sheet with no horizontal overflow and axe reports no serious or critical violations.
 
 ## Core dependencies (out of scope)
 

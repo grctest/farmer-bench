@@ -39,6 +39,9 @@ You are the florist-farmer: four flushes of bloom, armfuls of bouquets, and a co
 | Sell bunches | Florist order or Market | Buyer, grade, quantity | Cash or receivable |
 | Discard culls | Lot drawer | - | Removes unsellable bunches |
 
+- **Cut form:** zone is a multi-select of the field's cut zones, crew and cutter are pickers of what is free, cooler slots are pickers listing free shelves with their days held, and the bunch count is derived and shown read-only with a "bunches" unit chip rather than typed.
+- **Cooler and sale numbers:** hold nights default to 1 (bounded 1-14, whole nights), and the sell quantity is bounded by the lot's graded bunches with the buyer list filtered to contracts that accept that grade.
+
 ## Screens and panels
 
 - **Field card:** four cut-progress dots, a bloom meter, stem-length outlook, days to next cut and stand health.
@@ -55,6 +58,8 @@ You are the florist-farmer: four flushes of bloom, armfuls of bouquets, and a co
 - **Nightly:** a cooler report. Warm nights visibly reduce grade, and the loss is attributed to the cooler, not a mystery.
 - **Sale:** price by grade, with cull clearly earning little or nothing and explaining why.
 - **Regrowth:** after each cut, "Cut 2 of 4" and the next bloom estimate appear on the field card.
+- **Deal before commitment:** the cut review restates the bunch estimate, grade range, reserved cooler slot and crew hours on one screen; a missing cooler slot blocks with the reason instead of failing after the cut.
+- **Receipt stage:** grade, cool and sell each end on a receipt inside the dialog - bunches by grade, cooler temperature, price and net - with "Do another lot" rather than a toast in the corner.
 
 ## Progression and unlocks
 
@@ -81,6 +86,8 @@ You are the florist-farmer: four flushes of bloom, armfuls of bouquets, and a co
 - Grade badges pair letters with words ("A - premium") and shape, not color alone.
 - Cooler temperature is announced on focus and in the nightly summary.
 - Full keyboard path through cut, grade, cool and sell; reduced motion stops bloom animations but keeps values.
+- The cut review, grade inspector and cooler fit 360 px in one column with no horizontal overflow; grade tiles and cooler slots are at least 44 px targets.
+- Axe reports no serious or critical violations in the cooler and grade inspector; a grade badge's accessible name reads "A, premium", matching the visible letter and word.
 
 ## Player mental model and learnability
 
@@ -96,6 +103,8 @@ You are the florist-farmer: four flushes of bloom, armfuls of bouquets, and a co
 - **Delaying the cool step** - prevention: the "Cool now" countdown is mandatory; recovery: the freshness penalty is shown immediately and attributed to the delay.
 - **Cutting too early or too late** - prevention: the bloom meter names the stage and stem outlook; recovery: the grade inspector explains short stems or faded, seeding blooms.
 - **Trusting a warm cooler** - prevention: warm shelves carry a clear warning; recovery: the nightly report attributes grade loss to the cooler and offers a salvage sale.
+- **A grade badge carried by color alone** - prevention: every badge pairs the letter, the word and a shape; recovery: the inspector lists the defects that produced the grade.
+- **The cooler-hold dialog with no way out** - prevention: Escape closes it with a discard guard and focus returns to the shelf; recovery: the draft keeps the nights entered.
 
 ## Emotional experience and pacing
 
@@ -125,6 +134,11 @@ You are the florist-farmer: four flushes of bloom, armfuls of bouquets, and a co
 - [ ] Cull handling is clear and never pays cash.
 - [ ] Warm-cooler losses are attributed and recoverable.
 - [ ] The flow works keyboard-only with reduced motion.
+- [ ] Zone, cooler slot and buyer are pickers; no typed ids appear on the cut or sale surface.
+- [ ] The bunch count is derived and read-only, and the sale quantity is bounded by the graded lot.
+- [ ] The cut review shows the cooler reservation and grade range before commitment, and the cut ends in a receipt.
+- [ ] The cooler and grade inspector at 360 px have no horizontal overflow and no serious or critical axe violations.
+- [ ] Every grade badge carries letter, word and shape, never color alone.
 
 ## Core dependencies (out of scope)
 

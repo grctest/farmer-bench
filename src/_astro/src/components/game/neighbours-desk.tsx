@@ -5,10 +5,14 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { apiaryChannel } from '@/game/apiary-plan';
 import {
+  BASIS_ATTRIBUTION_NOTE,
   basisPanel,
+  brokerCapacityStatus,
   capacityDrawers,
   competitorRows,
+  ownerCapacityAttribution,
   relativeNav,
 } from '@/game/competitor-plan';
 import { bandFor } from '@/game/counterparty-plan';
@@ -280,6 +284,11 @@ export function NeighboursDesk({ context, actions, onOpenAction }: DeskProps) {
   );
   const elevator = context.desks?.sales?.elevator;
   const ownerUnits = elevator?.bookedUnitsByOwner ?? [];
+  const ownerAttribution = ownerCapacityAttribution(
+    ownerUnits,
+    elevator?.bookedUnits,
+  );
+  const broker = brokerCapacityStatus(drawers);
   const buyers = context.desks?.sales?.buyerStanding?.counterparties ?? [];
   const buyerReceivables = receivablesByBuyer(context.desks?.sales?.contracts);
   const basis = basisPanel(context.records);
@@ -287,13 +296,7 @@ export function NeighboursDesk({ context, actions, onOpenAction }: DeskProps) {
   const reputationEntries = scalars(asRecord(community['reputation']))
     .filter(([key]) => !/id$/i.test(key))
     .slice(0, 10);
-  const apiary = asRecord(context.desks?.apiary);
-  const apiaryEntries = scalars(apiary)
-    .filter(([key]) => /price|supply|contract|hive|forage|honey/i.test(key))
-    .slice(0, 8);
-  const apiaryContracts = Array.isArray(apiary['contracts'])
-    ? apiary['contracts'].map(asRecord).slice(0, 6)
-    : [];
+  const channel = apiaryChannel(context);
 
   return (
     <div className="space-y-4">
@@ -575,10 +578,10 @@ export function NeighboursDesk({ context, actions, onOpenAction }: DeskProps) {
                 </p>
               ) : (
                 <div>
-                  <h3 className={HEADING}>NPC elevator bookings by owner</h3>
+                  <h3 className={HEADING}>NPC contractor shares (declared)</h3>
                   <table className="w-full text-xs">
                     <caption className="sr-only">
-                      Pooled elevator bookings by NPC owner
+                      Declared contractor capacity shares by NPC owner
                     </caption>
                     <thead>
                       <tr className="border-b text-left text-muted-foreground">
@@ -617,6 +620,14 @@ export function NeighboursDesk({ context, actions, onOpenAction }: DeskProps) {
               <p className="text-[10px] text-muted-foreground">
                 NPC bookings are seeded and deterministic for this run; the
                 rotation holder is not the owner of every booked unit.
+              </p>
+              {ownerUnits.length === 0 ? null : (
+                <p className="text-[10px] text-muted-foreground">
+                  {ownerAttribution.note}
+                </p>
+              )}
+              <p className="text-[10px] text-muted-foreground">
+                {broker.label}
               </p>
             </div>
           )}
@@ -658,6 +669,9 @@ export function NeighboursDesk({ context, actions, onOpenAction }: DeskProps) {
               </tbody>
             </table>
           )}
+          <p className="text-[10px] text-muted-foreground">
+            {BASIS_ATTRIBUTION_NOTE}
+          </p>
         </Panel>
 
         <Panel title="Tight-week tips">
@@ -722,57 +736,70 @@ export function NeighboursDesk({ context, actions, onOpenAction }: DeskProps) {
           )}
         </Panel>
 
-        {apiaryEntries.length === 0 && apiaryContracts.length === 0 ? null : (
-          <Panel title="Apiary channel">
-            {apiaryEntries.length === 0 ? null : (
-              <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs">
-                {apiaryEntries.map(([key, value]) => (
-                  <div key={key} className="contents">
-                    <dt className={MUTED}>{label(key)}</dt>
-                    <dd className="text-right tabular-nums">
-                      {fmt(key, value)}
-                    </dd>
-                  </div>
+        <Panel title="Apiary channel">
+          <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
+            Unofficial neighbour context; honey sales settle through the action
+            desk.
+          </p>
+          <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs">
+            <div className="contents">
+              <dt className={MUTED}>Hives in bloom</dt>
+              <dd className="text-right tabular-nums">
+                {channel.summary.inBloom} of {channel.summary.hives}
+              </dd>
+            </div>
+            <div className="contents">
+              <dt className={MUTED}>Honey on hives</dt>
+              <dd className="text-right tabular-nums">
+                {channel.summary.honeyKg} kg
+              </dd>
+            </div>
+            <div className="contents">
+              <dt className={MUTED}>Honey price</dt>
+              <dd className="text-right tabular-nums">
+                {channel.price.quoteCents === undefined
+                  ? channel.price.catalogBaseCents === undefined
+                    ? 'not published'
+                    : `${money(channel.price.catalogBaseCents)}/${channel.price.unit ?? 'unit'} catalog base`
+                  : `${money(channel.price.quoteCents)}/${channel.price.unit ?? 'unit'}${
+                      channel.price.changeCents === undefined
+                        ? ''
+                        : ` (${channel.price.changeCents >= 0 ? '+' : ''}${money(channel.price.changeCents)})`
+                    }`}
+              </dd>
+            </div>
+          </dl>
+          <p className={`text-xs ${MUTED}`}>{channel.price.label}</p>
+          <p className={`text-xs ${MUTED}`}>{channel.supplyPressure.label}</p>
+          {channel.contracts.length === 0 ? null : (
+            <>
+              <h3 className={HEADING}>Pollination contracts</h3>
+              <ul className="space-y-0.5 text-xs">
+                {channel.contracts.map((contract) => (
+                  <li key={contract.colonyId} className="flex flex-wrap gap-2">
+                    <span className="font-mono">{contract.colonyId}</span>
+                    {contract.bloomOverlapDays === undefined ? null : (
+                      <span className="tabular-nums">
+                        overlap {contract.bloomOverlapDays} days
+                      </span>
+                    )}
+                    {contract.deliveryBasis === undefined ? null : (
+                      <span className={MUTED}>{contract.deliveryBasis}</span>
+                    )}
+                    <span className={MUTED}>
+                      {contract.settlementRisk === undefined
+                        ? 'weather risk unavailable'
+                        : `settlement risk ${contract.settlementRisk}`}
+                    </span>
+                  </li>
                 ))}
-              </dl>
-            )}
-            {apiaryContracts.length === 0 ? null : (
-              <>
-                <h3 className={HEADING}>Pollination contracts</h3>
-                <ul className="space-y-0.5 text-xs">
-                  {apiaryContracts.map((contract, index) => {
-                    const id =
-                      typeof contract['id'] === 'string'
-                        ? contract['id']
-                        : `contract-${index + 1}`;
-                    const hives = contract['hivesRequired'];
-                    const duration = contract['durationDays'];
-                    const pay = contract['payCents'];
-                    return (
-                      <li key={id} className="flex flex-wrap gap-2">
-                        <span className="font-mono">{id}</span>
-                        {typeof hives === 'number' ? (
-                          <span className="tabular-nums">{hives} hives</span>
-                        ) : null}
-                        {typeof duration === 'number' ? (
-                          <span className="tabular-nums">{duration} days</span>
-                        ) : null}
-                        {typeof pay === 'number' ? (
-                          <span className="ml-auto tabular-nums">
-                            {money(pay)}
-                          </span>
-                        ) : null}
-                      </li>
-                    );
-                  })}
-                </ul>
-              </>
-            )}
-            <p className="text-[10px] text-muted-foreground">
-              Preview only; accept contracts through the action desk.
-            </p>
-          </Panel>
-        )}
+              </ul>
+            </>
+          )}
+          <p className="text-[10px] text-muted-foreground">
+            Preview only; accept contracts through the action desk.
+          </p>
+        </Panel>
       </div>
     </div>
   );

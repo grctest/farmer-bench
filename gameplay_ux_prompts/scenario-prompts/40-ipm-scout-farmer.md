@@ -42,6 +42,9 @@ You are the farmer who walks the field before reaching for the sprayer. Your sat
 | Review resistance | Pest desk > Resistance | Field, product | Mode-of-action history, same-mode streak and a projection with its assumptions |
 | Compare programmes | Season desk > Pest comparison | Season | Threshold, calendar and no-treatment outcomes in cash, grade and resistance |
 
+- Field, product, beneficial and implement are pickers with context (field with crop and stage, product with labelled crops, beneficial with target guild), never typed ids; a product not labelled for the pest on the crop is grouped under "Not labelled" with the reason.
+- Rate is a bounded number against the label range with a unit chip and the label min/max under the field; zone counts are bounded whole numbers; the focus toggle (pest or weed) is a two-option segmented control, and the scout dialog defaults to the field currently open.
+
 ## Screens and panels
 
 - **Field pest card (always visible):** crop and stage, pressure band, threshold line, scouting age and author, resistance chips, active beneficial badge, and the one enabling verb.
@@ -59,6 +62,8 @@ You are the farmer who walks the field before reaching for the sprayer. Your sat
 - **After commitment:** pressure settles to the engine value, the scouting history gains a row, cash posts, the work order shows queued or done, and the resistance strip updates.
 - **Warnings:** stale scouting, pressure rising with no fresh count, a spray that would expire a beneficial release, a mode on a same-mode streak, and a label or WPS block.
 - **Never hide:** that a scout count is a noisy estimate, that a threshold is advice rather than a guarantee, any product or rate refusal, or the resistance cost of a pass.
+- **In-dialog receipt:** a spray, release or weed pass ends on a receipt stage inside the dialog - the settled pressure, the cost posted, the resistance strip change and the work-order state - with "Scout again" or "Do another" rather than a toast.
+- **Deal visible before commitment:** the spray dialog shows the threshold gap, the net-benefit line (spray cost against expected loss avoided), label limits, PHI/REI, WPS state and the resistance increment before the pass can be confirmed.
 
 ## Progression and unlocks
 
@@ -89,6 +94,8 @@ You are the farmer who walks the field before reaching for the sprayer. Your sat
 - Charts have a text summary and a data-table toggle.
 - Reduced motion removes the meter transition; the settled number is unchanged. Sound is opt-in.
 - 8th-grade copy; degree-day, leaf-wetness, mode of action and PHI are explained on first use.
+- Keyboard path is complete: map -> Pest desk -> field card -> threshold drawer or spray dialog -> confirm, with the zone count rows focusable in order, focus trapped in dialogs and returned to the field card on Escape.
+- At 360 px the field card, threshold drawer and spray dialog stack in one column with no horizontal overflow; zone rows and dialog buttons are 44px targets; axe is clean (no serious/critical) on the spray dialog and threshold drawer; the pressure marker's accessible name matches its visible band and number, and treat/wait is a word, not a colour.
 
 ## Player mental model and learnability
 
@@ -104,6 +111,9 @@ You are the farmer who walks the field before reaching for the sprayer. Your sat
 - **The threshold meter is trusted as a promise** - prevention: label it "advice from current counts", not a forecast, and show the drivers; recovery: the season comparison shows cases where treating still lost.
 - **A beneficial is mistaken for a pest** - prevention: the scouting sheet labels beneficials with an icon and a name; recovery: the pest desk lists active releases beside the count.
 - **Resistance is ignored because the spray worked** - prevention: the resistance strip updates after every pass and warns on a same-mode streak; recovery: the warning names a rotation option.
+- **A stale count is read as current pressure** - prevention: the scouting age chip and author sit on the card, and an old record is labelled "stale - may have moved" next to the band; recovery: walk the field or book a visit.
+- **A control is disabled with no visible reason** - prevention: a blocked spray stays visible with the blocking row named under it (label, WPS or rate); recovery: the fix path is linked (labelled product, certification, rate reset).
+- **The noise range is read as exact** - prevention: every count shows its range and a confidence word, never a single number alone; recovery: a fresh visit narrows the range.
 
 ## Emotional experience and pacing
 
@@ -137,6 +147,10 @@ You are the farmer who walks the field before reaching for the sprayer. Your sat
 - [ ] The resistance strip distinguishes observed history from a projection.
 - [ ] The season comparison shows threshold, calendar and no-treatment outcomes on the same axes.
 - [ ] Pressure, threshold and resistance are read from engine values; any unpublished value shows an honest unavailable state.
+- [ ] No raw tool name, engine id or JSON appears on the pest card or spray dialog; fields, products and beneficials are named as the player knows them.
+- [ ] Rate and zone counts are bounded, unit-labelled and defaulted; an out-of-label rate explains itself at the field.
+- [ ] The threshold line, scouting age and resistance streak sit beside every choice, and the projection is visually distinct from observed history.
+- [ ] A spray ends in an in-dialog receipt, and a test names it: spraying below the threshold shows a negative net-benefit line before the pass can be confirmed.
 
 ## Core dependencies (out of scope)
 

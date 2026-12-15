@@ -51,5 +51,5 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 - New or renamed symbols: `src/farmbench/engine/soil.ts#coverFractionForField`, `src/farmbench/engine/soil.ts#slopePctForField`, `src/farmbench/engine/work-windows.ts#workWindowOperationForOrder`.
 - Relevant changed files: `src/farmbench/engine/soil.ts`, `src/farmbench/engine/crop-operations.ts`, `src/farmbench/engine/crop-completion.ts`, `src/farmbench/engine/work-windows.ts`.
 - Resolved since the matching audit: the suspected dead compaction helper and divergent yield-factor reader are resolved; persisted compaction is live.
-- Remaining high-priority caveat: [Medium] operation-time uplift still uses static saturation instead of live WFPS and no paired lens exists.
+- Remaining high-priority caveat: [Medium] no paired compaction counterfactual lens exists.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/wet-traffic-compaction-farmer/findings-and-fixes.md`.

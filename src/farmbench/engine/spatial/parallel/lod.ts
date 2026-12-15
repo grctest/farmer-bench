@@ -1,13 +1,8 @@
 /**
- * Auto-LOD + maxGridMB guard (parallel execution — realism/).
- *
- * Pure helper; no engine system reads it in PRE (B wires later via RFC
- * 0001). Rule: if `estCells × layers × 4B > maxGridMB` escalate
- * `cellM 1 → 5 → 10` and ALWAYS emit a briefing warning (never silent).
- *
- * Cell-count scaling: cells at cellM m = base1mCells / m²; when the caller
- * supplies the field dimensions the estimate uses the same ceil geometry as
- * allocation (`gridGeometryFor`).
+ * Auto-LOD + maxGridMB guard. If `estCells × layers × 4B > maxGridMB`,
+ * escalate `cellM 1 → 5 → 10` and ALWAYS emit a briefing warning (never
+ * silent). Cells at cellM m scale as base1mCells / m², using the same ceil
+ * geometry as allocation (`gridGeometryFor`) when dimensions are supplied.
  */
 
 import { gridGeometryFor } from '../grid.ts';
@@ -73,12 +68,11 @@ export function lodBriefingWarning(decision: LodDecision): string | null {
 }
 
 /**
- * Runtime LOD enforcement (Phase 2 §H/H5): resolves the decision via
- * `decideLOD` and reports whether the briefing warning must be shown.
- * Call at scenario build (before `allocFieldGrid`) and re-check when
- * layers or field count change. Enforcement is downgrade-only: the
- * finest `cellM` that fits `maxGridMB` wins (1 → 5 → 10), and a degraded
- * decision ALWAYS carries a non-null warning.
+ * Runtime LOD enforcement: resolves `decideLOD` and reports whether the
+ * briefing warning must be shown; call at scenario build (before
+ * `allocFieldGrid`) and re-check when layers or field count change.
+ * Downgrade-only: the finest `cellM` that fits wins, and a degraded decision
+ * ALWAYS carries a non-null warning.
  */
 export function enforceLOD(input: LodInput): {
   readonly decision: LodDecision;

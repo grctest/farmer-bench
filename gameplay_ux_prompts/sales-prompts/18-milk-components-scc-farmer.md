@@ -42,6 +42,7 @@ The student feels like a dairy farmer reading the milk check: butterfat and prot
 | Treat or cull | Herd card → Health | animal, action | SCC trend and cost |
 | Fix cooling | Tank card → Repair/Cool | target temp | Temperature improves, cost shown |
 | Read history | Records → Livestock → Milk | date range | Checks, SCC, temperature events |
+- **Control specificity:** Sell picks the buyer and the volume is a bounded stepper (default: the tank's contents, max what the tank holds) with gal and lb beside it; every component and SCC line is read-only from the lab, never a typed number; Dump takes a reason from a select and shows the loss before confirm.
 
 ## Screens and panels
 
@@ -61,6 +62,8 @@ The student feels like a dairy farmer reading the milk check: butterfat and prot
 - A cold-chain break posts an immediate alert with the spoilage estimate and the two options (dump or sell at a discount).
 - SCC changes are attributed to events: "SCC rose after 3 cows showed mastitis".
 - The block route shows processing time, fees, and the storage risk before the player commits.
+- The deal is visible before commitment: the full check build-up (pounds × base, fat, protein, other solids, SCC adjustment, grade, hauling, net per cwt) is shown before Sell - the statement after pickup is never a surprise.
+- Sell, Make block and Dump each end in a receipt that keeps the statement lines, the spoilage share (or "no spoilage") and the net, with "Sell another pickup"; the cold-chain alert's receipt names the hours out of range that caused the estimate.
 
 ## Progression and unlocks
 
@@ -91,6 +94,8 @@ The student feels like a dairy farmer reading the milk check: butterfat and prot
 - SCC tiers are words plus numbers, not a color band alone.
 - The statement is a real table with headers and a keyboard path.
 - Reduced motion disables gauge animation.
+- Keyboard path: tank card → Milk check → Sell → Review → receipt; Escape guards an unsaved dump reason and returns focus to the tank card.
+- At 360 px the statement table stacks into labelled rows with no horizontal overflow, controls are 44 px, and axe reports no serious/critical violations with the sell dialog open; the SCC tier is announced as "Tier 2, 340 thousand cells", not "340k".
 
 ## Player mental model and learnability
 
@@ -105,6 +110,8 @@ The student feels like a dairy farmer reading the milk check: butterfat and prot
 - **Letting the tank warm past the safe band** - prevention: the tank card shows temperature, hours out of range and the grade effect; recovery: repair or cool, or choose dump versus discounted sale with the loss itemized.
 - **Reading SCC as a random tax** - prevention: the SCC trend ties tiers to herd events; recovery: treat or cull from the herd card with the expected price effect.
 - **Assuming a spoiled load still pays** - prevention: the cold-chain alert posts the spoilage share immediately; recovery: the statement cannot pay full price for a spoiled load - the deduction line appears.
+- **A component with no test read as zero** - prevention: the line reads "not tested" and the check is marked provisional; recovery: a retest action sits on the line and the provisional price is labelled.
+- **A disabled Sell with an invisible reason** - prevention: a load over SCC or temperature limits shows the limit and the value in text; recovery: the dialog offers the discounted-buyer and dump routes with the loss on each.
 
 ## Emotional experience and pacing
 
@@ -136,6 +143,11 @@ The student feels like a dairy farmer reading the milk check: butterfat and prot
 - [ ] Milk and block are both presented as saleable routes with their costs.
 - [ ] A spoiled load cannot silently pay full price.
 - [ ] The same seed produces the same components, SCC and settlement.
+- [ ] The check preview and the statement show the same lines in the same order; a component with no test reads "not tested", never 0.
+- [ ] Volume and money fields are bounded, unit-labelled (°C, lb, cwt, $/cwt), and the volume defaults to the tank's actual contents.
+- [ ] Sell, block and dump end in a receipt with the spoilage share (or "no spoilage") and the net; none closes on confirm.
+- [ ] At 360 px the statement stacks with no horizontal overflow, controls are 44 px, and axe is clean with the sell dialog open.
+- [ ] A test names that a spoiled load cannot settle at full price.
 
 ## Core dependencies (out of scope)
 

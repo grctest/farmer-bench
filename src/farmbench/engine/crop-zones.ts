@@ -1,27 +1,9 @@
 /** Per-zone multicrop stands, strips, phenology, lots and rotation.
 
-Builds on field zones and work-order coverage. Operates on the
-`ZoneState` contract shape without editing frozen files: callers pass
-zones through as {@link ZoneWithCrop} (an intersection of the frozen
-`ZoneState` with {@link ZoneCropExtension}). At runtime this matches the
-zone-shape proposal to fold into `ZoneState`.
-
-Lot rules (authoritative for this module):
-- One `CommodityLot` per harvested zone:
-  `L-{fieldId}-{zoneId}-{cropId}-Y{yearIndex}[-cutN]`. The crop year scopes the
-  id so a lot carried over from a prior season cannot collide with the next
-  season's harvest; the cut suffix stays last so flower cuts keep their order.
-- Quantity (bu) = round(yieldPerAcre * zoneAcres * quantityFactor), where
- yieldPerAcre = yieldPotentialPerAcre * cumulativeQuality * harvestEfficiency
- - delaySpoilagePerDay * daysDelayed (floored at 0).
-- Grade ladder: PHI violation -> `sample`; moisture above safe -> `high
- moisture`; test weight below floor -> `light test weight`; cracked grain
- above 8% -> `sample`; else `harvestGrade()` (>=58 US No. 1, >=54 US No. 2).
- Two zones with different quality/moisture histories therefore grade
- distinctly by construction.
-- Value = quantity * (referencePriceCentsPerUnit * valueFactor - dockage).
- Moisture/storage handling stays in harvest/drying; this module prices the
- lot, it does not dry it.
+Operates on the `ZoneState` contract shape through {@link ZoneWithCrop}.
+Lot rules: one `CommodityLot` per harvested zone (`L-{fieldId}-{zoneId}-{cropId}-Y{yearIndex}[-cutN]`),
+quantity from yield x acres x quality, the grade ladder (PHI, moisture, test weight,
+cracked grain, then `harvestGrade()`), and value at reference price minus dockage.
  */
 
 import coverMixCatalog from '../catalog/data/crops/cover_mix.json' with {
@@ -669,28 +651,10 @@ export function applyTraitChemistryKill(
 }
 
 /**
- * Advances one zone stand by a single tick (GDD + quality sample).
- *
- * Vernalizing (long-day) stands mirror the whole-field agronomy path: Night
- * chilling is credited from the soil-temperature band and development runs
- * through `effectiveGddForDay` (vernalization x photoperiod), so an
- * un-vernalized winter stand is held at `vegetative` by `stageForStandGdd`.
- *
- * Kill gates: the shared crop-kill-gates evaluator runs with the same
- * precedence as the whole-field tick. Frost uses `frostMinC` (the field's
- * frost-adjusted minimum) plus the field's shelter/guard buffer; drown uses
- * the field's settled water-filled pore space, ponding and flood flag; hail
- * uses the field swath intensity; heat uses `tMaxC` plus the stand's persisted
- * flowering hot days. A killed stand is stamped `stage: 'failed'` and
- * `standStatus: 'failed'` with its death cause, and stops accruing.
- *
- * Remaining gap: a zone carries no water-quality channel of its own, so the
- * drought kill (which needs five consecutive near-zero water-quality days)
- * can only fire when the caller supplies low `quality.waterQuality`; the
- * agronomy tick currently passes none. Graded hail damage to quality and the
- * compound-loss factor stay whole-field-only, and the zone contract has no
- * per-zone hail swath, ponding or soil water, so the field's settled values
- * apply to every zone on it.
+ * Advances one zone stand by a single tick (GDD + quality sample), sharing the
+ * whole-field kill-gate precedence. A zone has no water-quality channel, so the
+ * drought kill only arms from caller-supplied quality; the field's settled hail,
+ * ponding and soil water apply to every zone on it.
  */
 export function advanceZoneTick(
   zone: ZoneWithCrop,
@@ -852,13 +816,10 @@ export function advanceZoneTick(
 }
 
 /**
- * Advances every zone with a stand; failed/fallow zones are skipped.
- *
- * Supplies the per-Night chilling delta the whole-field agronomy tick derives
- * from soil temperature. Zones carry no soil state, so an absent `soilTempC`
- * falls back to the air-temperature band midpoint. Kill-gate inputs (frost
- * minimum, water state, hail intensity, drought flag, dome band) are forwarded
- * verbatim to {@link advanceZoneTick}; absent channels skip their gate.
+ * Advances every zone with a stand; failed/fallow zones are skipped. Supplies
+ * the per-Night chilling delta from soil temperature; zones carry no soil
+ * state, so an absent `soilTempC` falls back to the air-temperature band
+ * midpoint. Kill-gate inputs are forwarded verbatim; absent channels skip their gate.
  */
 export function advanceAllZones(
   zones: readonly ZoneWithCrop[],
@@ -1141,12 +1102,10 @@ export interface ZoneCommodityLot extends InventoryLot {
 }
 
 /**
- * Day-365/730 rollover pin for the cut-cycle caller. Purpose: a replay of the
- * same harvest must not reset the counter twice or lose the plan, cull grade
- * and cut-indexed settlement keys. The reset rule itself stays in phenology's
- * `flowerCutCycleForYear`; this assertion only pins the caller's replay.
- * Owner: crop zones (caller). Sync: use the published grade ladder and discount
- * table as the settlement-key authority.
+ * Day-365/730 rollover pin for the cut-cycle caller: a replay of the same
+ * harvest must not reset the counter twice or lose the plan, cull grade and
+ * cut-indexed settlement keys. The reset rule stays in `flowerCutCycleForYear`;
+ * this assertion only pins the caller's replay.
  */
 function assertFlowerCutRolloverReplay(
   cutting: FlowerCuttingState,
@@ -1346,11 +1305,9 @@ export function harvestZone(
       : input.testWeight;
   const moisture = input.moisturePct ?? null;
   const cracked = input.crackedGrainPct ?? 0;
-  // Purpose: an ornamental bunch carries the quality agent's florist grade and
-  // no grain moisture/test weight; the immutable snapshot rides on the lot so a
-  // later sale cannot regrade it. Owner: per-zone harvest settlement. Sync:
-  // grade discounts use the shared published ladder, and the handling class
-  // comes from the flower contract.
+  // An ornamental bunch carries the quality agent's florist grade and no grain
+  // moisture/test weight; the immutable snapshot rides on the lot so a later
+  // sale cannot regrade it. Grade discounts use the shared published ladder.
   const flowerStorageQuality: InventoryStorageQualityState | undefined =
     isFlower
       ? {

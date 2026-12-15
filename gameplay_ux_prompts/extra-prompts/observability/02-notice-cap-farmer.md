@@ -42,6 +42,9 @@ You are the farmer reading the day's inbox. The feed can get loud - a burst of h
 | Show older notices | Inbox footer | - | Expands the dropped range as a grouped summary |
 | Copy notice id | Notice row menu | - | Copies the id for a report or support note |
 
+- The filter form's entity picker is a select fed from the served context, the id range is two bounded whole-number fields (min 0, max the notice total, low <= high), and the page size is a select capped at the feed limit with its maximum stated - the default is "actionable only: off, page size: the cap".
+- The "only notices with an action" filter is a labelled checkbox, not an icon toggle, and clearing filters restores the full id-sorted feed in one action.
+
 ## Screens and panels
 
 - **Count header:** "143 notices - showing the latest 100, sorted by id." The total and the visible number are always separate.
@@ -59,6 +62,9 @@ You are the farmer reading the day's inbox. The feed can get loud - a burst of h
 - **Dedup:** a merged duplicate shows "one event, reported twice" with both ids in the detail, rather than hiding the merge.
 - **Never hide:** the cap, a dropped actionable notice, an id collision, or a notice with no enabling action when one is expected.
 - **Trust:** the count is the engine's total, not the length of the visible list, and the player can always reconcile the two.
+
+- **In-place receipt:** acting from a notice ends with the notice itself turning to a done state that stays in the list - "Harvest crew assigned - resolved day 13" - with the id still visible and a link to the journal line, rather than the row vanishing.
+- **The deal is visible before commitment:** the notice detail's action chip shows the tool, the entity and the cost or round before it is pressed; the inbox is never a shortcut past the usual preview.
 
 ## Progression and unlocks
 
@@ -87,6 +93,9 @@ A crew or automation event produces a notice like any other; the inbox shows whi
 - Reduced motion removes row entry animation; new rows simply appear in id order.
 - Plain-language notice text; ids are shown but never required to act.
 
+- Keyboard path: the filter toolbar is first in tab order, arrows move through the feed, Enter opens a notice, Escape closes the detail and returns focus to the row, and the id chip is copyable with a keyboard shortcut.
+- 360 px: the notice row wraps event text under the id chip with no horizontal overflow; rows, chips and filter controls are 44 px; axe is clean for serious/critical issues on the inbox and the detail popover; the count header's accessible name is the same sentence a sighted player reads ("143 notices - showing the latest 100, sorted by id").
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows events accumulate in the journal and that an old list can be long.
@@ -101,6 +110,9 @@ A crew or automation event produces a notice like any other; the inbox shows whi
 - **A dropped notice carried the only action** - prevention: an "includes actions" marker on the summary and an action-only filter that searches the whole feed; recovery: the entity card still exposes the action.
 - **Duplicate notices crowd out distinct ones** - prevention: dedup by event with both ids kept in the detail; recovery: a report action from the merged notice.
 - **Trust risk: the inbox implies severity it does not have** - prevention: no critical color or "important" sort, and copy that says the list is id-ordered; recovery: the action-only filter is the honest prioritization the player controls.
+
+- **The count badge shows the visible length and hides the cap** - prevention: total and visible are separate numbers in the header, and the badge tooltip repeats both; recovery: the older-notices summary expands the difference.
+- **An id range filter silently excludes the actionable notice** - prevention: the range fields show the total bounds and an empty result says "no notices in this range" with a clear-filters action; recovery: one click restores the full feed.
 
 ## Emotional experience and pacing
 
@@ -132,6 +144,10 @@ A crew or automation event produces a notice like any other; the inbox shows whi
 - [ ] Distinct events do not collapse into one notice, and one event does not appear as duplicates.
 - [ ] The inbox never labels or sorts notices by severity, since no severity field exists.
 - [ ] The total matches the engine's notice count, never the length of the capped list.
+- [ ] Resolving a notice leaves a visible done row with its id and a journal link - a receipt, not a disappearance.
+- [ ] The filter's id range is bounded by the total and the page size is capped with its maximum stated; no raw id is needed to act.
+- [ ] At 360 px rows wrap without overflow, targets are 44 px, and axe is clean for serious/critical issues on the inbox and popover.
+- [ ] A test names the cap: with more notices than the cap, the header shows both numbers and the same ids keep the same order across two phases.
 
 ## Core dependencies (out of scope)
 

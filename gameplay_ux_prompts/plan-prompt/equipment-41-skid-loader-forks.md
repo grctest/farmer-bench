@@ -39,6 +39,8 @@ You are the one who moves the heavy stuff: pallets of seed, lumber, a crate of p
 | Service / repair | Attachment detail | Option | Restored condition; cost |
 | Lay up / sell | Attachment detail | Shed / sale type | Stored or disposed |
 
+- Loader, attachment and the pallet or material lot are named pickers from the farm's own lists, never typed ids; the price tab defaults to new and condition is bounded 0-100% with whole hours.
+
 ## Screens and panels
 
 - **Shop card:** 1.2 m width (narrow), "Material handling / construction", instant delivery, three labelled prices.
@@ -53,6 +55,8 @@ You are the one who moves the heavy stuff: pallets of seed, lumber, a crate of p
 - **After:** "+10% structure condition", fuel and wear lines.
 - **Warnings:** wrong attachment, wet/grounded site, reserve fuel.
 - **Distinctness:** forks are their own Holdings row and NAV line.
+- **Receipt, in the dialog:** the material-move or construct card keeps the outcome on screen - pallet moved, "+10% structure condition", fuel and wear lines - with "Do another" instead of a closing toast.
+- **Deal visible before commitment:** before the job binds, the card shows condition before → after, 0.5 h switch, estimated fuel with the 5 L reserve, and the loader's 70 L tank level.
 
 ## Progression and unlocks
 
@@ -84,6 +88,8 @@ You are the one who moves the heavy stuff: pallets of seed, lumber, a crate of p
 - Units: m, h, L, %, $.
 - Reduced motion.
 - Screen-reader labels.
+- At 360 px the three-slot bay stacks vertically, mount pills and confirm buttons are 44 px targets, and nothing scrolls sideways.
+- Axe serious/critical clean on the shop card and the job card; the visible "Material handling / construction" text is part of the attachment's accessible name.
 
 ## Player mental model and learnability
 
@@ -99,6 +105,8 @@ You are the one who moves the heavy stuff: pallets of seed, lumber, a crate of p
 - **Expecting precision from a narrow attachment on rough ground** - prevention: the site state (wet, frozen, grounded) shows before binding; recovery: wait or accept the wear.
 - **Treating the forks as a separate machine in Holdings** - prevention: the row names the parent loader; recovery: the NAV line keeps the attachment and loader distinct but linked.
 - **Losing a queued job in the Night resolve** - prevention: the job card stays open with its state; recovery: the pass card and journal show fuel, wear and result.
+- **A greyed "Handle materials" with no reason** - prevention: the option states why (no loader, wrong attachment, grounded) beside it; recovery: one link each to shop, switch or repair.
+- **A missing fuel figure read as zero** - prevention: an unknown burn prints "not published", never 0 L; recovery: the job report fills in actual litres and hours.
 
 ## Emotional experience and pacing
 
@@ -131,6 +139,11 @@ You are the one who moves the heavy stuff: pallets of seed, lumber, a crate of p
 - [ ] Service/repair/lay-up settle once.
 - [ ] Refusals are specific and safe.
 - [ ] The AI cockpit can replay the job.
+- [ ] No raw tool name, JSON or attachment id appears on a player surface; the pallet or lot is picked by name.
+- [ ] Every number is bounded and unit-labelled (m, h, L, %, $); the used price shows condition 58% and 2,000 h before purchase.
+- [ ] The job preview shows condition before → after, switch time and fuel against the 70 L tank with the reserve respected, and the receipt stays in the dialog.
+- [ ] At 360 px there is no horizontal overflow, controls are 44 px targets, and axe reports no serious/critical violations.
+- [ ] A test names the once-per-order +10% gain and the wrong-attachment refusal.
 
 ## Core dependencies (out of scope)
 

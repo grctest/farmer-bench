@@ -44,6 +44,9 @@ You are the beekeeper everyone calls before the sprayer rolls. You want to feel 
 | Inspect fallout | Journal > Fallout | Event | Colony damage, standing hit, honey loss |
 | Review the season | Season recap | - | Coordinated vs careless sprays |
 
+- The notice composer takes field, recipient and lead-time controls, and as lead time changes it reads "effective before 14:00" or "too late" in words; hive moves use hive and site pickers with drift exposure previewed at the destination.
+- The spray form's legality is a read-only chip (allowed, blocked, warned) with the pollinator reason spelled out, and the spray window is a picker of scheduled applications, not a typed time.
+
 ## Screens and panels
 
 - **Spray board:** each scheduled application as a row with field, bloom stage, distance to the nearest hive, wind forecast band and a legality chip.
@@ -60,6 +63,8 @@ You are the beekeeper everyone calls before the sprayer rolls. You want to feel 
 - **After commitment:** the application result, whether the notice suppressed exposure, colony and honey deltas, the standing change, and journal lines.
 - **Warnings:** a spray scheduled within the drift buffer of a hive, bloom on the target field, a notice that will arrive too late, wind shifting toward the hive.
 - **Never hide:** that a notice was sent but was too late to protect, or that a standing loss came from a specific fallout.
+- **Receipt:** a notice receipt shows field, recipients, sent time and whether it was effective before application; a fallout receipt keeps colony, strength lost, honey lost, standing hit and the notice status at application time.
+- **The deal before commitment:** the notice confirm says "effective" or "too late" in words before sending, and the spray preview shows drift exposure as an estimate with the wind band.
 
 ## Progression and unlocks
 
@@ -88,6 +93,8 @@ You are the beekeeper everyone calls before the sprayer rolls. You want to feel 
 - Notices are announced to screen readers with field, time and status.
 - Reduced motion: the board does not flash; fallout uses a static receipt.
 - No sound-only warning for a spray window.
+- At 360 px the spray board rows and notice composer stack with no horizontal overflow; Notify, Move and Spray are 44 px targets.
+- Axe clean on the Apiary desk with the notice composer open; standing is announced as "standing 64, falling", matching its visible label and trend.
 
 ## Player mental model and learnability
 
@@ -103,6 +110,8 @@ You are the beekeeper everyone calls before the sprayer rolls. You want to feel 
 - **Moving hives looks free** - prevention: the move dialog shows the move stress and the days to recover; recovery: the hive card tracks recovery.
 - **Standing loss is unexplained** - prevention: every change links to its fallout event; recovery: the ledger history.
 - **Trust risk: drift exposure is shown as a precise number** - prevention: label it an estimate with the wind band; recovery: the receipt shows the actual damage.
+- **Notify is disabled with no reason** - prevention: the control says "no pollinator contact for this field" or "notice already sent 2 h ago"; recovery: the board shows the neighbour contact and the notice history.
+- **An unknown neighbour distance shows as 0 m** - prevention: "distance not published" instead of a number; recovery: the board marks the field as unavailable rather than near.
 
 ## Emotional experience and pacing
 
@@ -134,6 +143,11 @@ You are the beekeeper everyone calls before the sprayer rolls. You want to feel 
 - [ ] Drift exposure appears on the hive card and in the fallout receipt.
 - [ ] Standing changes are itemized and linked to their cause.
 - [ ] The season recap distinguishes coordinated and careless sprays.
+- [ ] Field, recipient, lead time, hive, site and spray window are pickers; no hive, field or neighbour id is typed.
+- [ ] The notice composer states "effective" or "too late" before sending, and the receipt keeps the sent time and outcome.
+- [ ] Drift exposure is labelled an estimate with the wind band, and the fallout receipt shows the settled colony, honey and standing losses.
+- [ ] An unknown neighbour distance says "not published", never 0 m.
+- [ ] The Apiary desk at 360 px has no horizontal overflow; axe is serious/critical clean with the notice composer open.
 
 ## Core dependencies (out of scope)
 

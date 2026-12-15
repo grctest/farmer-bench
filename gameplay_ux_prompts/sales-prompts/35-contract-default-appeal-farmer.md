@@ -38,6 +38,8 @@ When a buyer breaks their word, you feel it - a smaller cheque, a longer wait, a
 | Track collection | Receivables | - | Shows expected payment date and amount |
 | Filter buyers | Buyer directory | Exclude blacklisted | Hides affected buyers |
 
+- The appeal form uses specific controls: the receivable is prefilled from the default being inspected, the claim reason is a select of allowed reasons, and evidence is attached with a file picker per required item (a document picker, not a typed id), each item labelled with the document it expects.
+
 ## Screens and panels
 
 - **Receivable card:** promised amount, recovered amount, due date, revised date, and a haircut line.
@@ -51,6 +53,8 @@ When a buyer breaks their word, you feel it - a smaller cheque, a longer wait, a
 - **Before an appeal:** what evidence is required, what clearing would restore, and what it would not.
 - **After an appeal:** marker status, standing change, cash change (if any), and a receipt.
 - **Warnings:** "Without evidence the appeal will be refused", "This buyer is blacklisted until the marker clears", "The haircut is permanent even if the appeal succeeds" (if that is the rule - the UI must state exactly what the appeal can and cannot restore).
+- **In-dialog receipt:** the appeal verdict ends on a receipt stage inside the dialog - cleared or refused, standing change, cash change if any, marker state - with "View buyer" and "Close"; it stays until dismissed instead of stamping and vanishing.
+- **Deal visible before commitment:** before submitting, the dialog previews what clearing the marker would change (offers restored, standing) and what it would not (the haircut), side by side with the evidence checklist.
 
 ## Progression and unlocks
 
@@ -78,6 +82,9 @@ When a buyer breaks their word, you feel it - a smaller cheque, a longer wait, a
 - Amounts and dates are tabular; the timeline is a readable list.
 - The appeal outcome is announced with text, not a color flash.
 - Reduced motion disables the stamp animation.
+- Keyboard path is complete: the evidence attachment per item is keyboard-operable, the checklist items are reachable in order, and Escape closes the appeal dialog with a discard guard when evidence is attached but unsubmitted.
+- At 360 px the appeal dialog is a bottom sheet with the checklist and attachment rows stacking (item name, status, attach button) and a sticky Submit; the timeline is a single-column list with no horizontal overflow.
+- Axe is clean (no serious/critical) on the default details screen and the appeal dialog, and each checklist status is announced as a word ("Provided", "Missing"), not by a colour dot.
 
 ## Player mental model and learnability
 
@@ -93,6 +100,9 @@ When a buyer breaks their word, you feel it - a smaller cheque, a longer wait, a
 - **Expecting the haircut to be restored** - prevention: the pre-appeal panel says what clearing would and would not restore; recovery: the receipt states what was and was not restored.
 - **Forgetting a buyer is blacklisted** - prevention: the marker is visible on the buyer card and in the directory filter; recovery: other buyer options are listed beside it.
 - **Losing the history after resolution** - prevention: the timeline keeps every attempt; recovery: the default stays inspectable after the appeal.
+- **A missing recovered amount read as zero** - prevention: before the collection posts, the recovered line says "recovered: pending", never $0, and the haircut is only shown once both amounts exist; recovery: the timeline shows the collection as the next step.
+- **Submit disabled with an invisible reason** - prevention: Submit is blocked only by missing evidence, and each missing item is marked on the checklist with why; recovery: "find document" links straight to the item.
+- **Estimate dressed as settled** - prevention: the expected collection with its haircut is labelled "(estimate)" and is distinct from the posted amount on the receipt.
 
 ## Emotional experience and pacing
 
@@ -124,6 +134,11 @@ When a buyer breaks their word, you feel it - a smaller cheque, a longer wait, a
 - [ ] The player can always see whether a buyer is blacklisted before contracting.
 - [ ] The default history stays inspectable after resolution.
 - [ ] The result appears in the journal and inbox and links to the receivable and buyer.
+- [ ] No raw receivable id, marker code or JSON appears on the default screen; ids are confined to a disclosure.
+- [ ] Amounts, dates and delays are unit-labelled and tabular, and the expected collection is marked as an estimate until posted.
+- [ ] The pre-appeal panel shows what clearing would and would not restore before submission.
+- [ ] The verdict ends on an in-dialog receipt, and a test names the gate: an appeal without the required evidence is refused and the marker is unchanged.
+- [ ] The appeal dialog is axe-clean, has no horizontal overflow at 360 px, and checklist statuses are words with focus returning to the default screen on Escape.
 
 ## Core dependencies (out of scope)
 

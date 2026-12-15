@@ -41,6 +41,7 @@ You are the farmer who keeps adding pieces - a pen of animals, a hive, a second 
 | Buy land | Shop > Land | Parcel | Acreage grows; plan coverage changes |
 | Record a plan | Farm plan > Record | Enterprise list, intentions | New plan supersedes the old baseline |
 | Inspect capabilities | Farm shape | Domain filter | Enabled / present / needs-attention per domain |
+| Choose herd details | Shop > Livestock | Species (picker), head (whole number, 1 to pen capacity, default 1), pen (picker with free places) | Preview names the herd size and any pen overflow before paying |
 
 ## Screens and panels
 
@@ -59,6 +60,8 @@ You are the farmer who keeps adding pieces - a pen of animals, a hive, a second 
 - **Plan warning:** after a pivot, the plan panel shows "Recorded before your pivot" with the old enterprise list and an explicit Update plan action.
 - **Never hide:** that a machine adds a dispatch slot only once it is delivered and serviceable, or that new land changes the acreage the plan must cover.
 - **Estimates vs settled:** projected season value is labelled as an estimate; activation cash and receipts come from the ledger.
+- **Deal before commitment:** the activation preview shows cost, cash after, the new chores and the Season card's day, phase and rounds side by side before Add is enabled.
+- **Receipt:** the activation receipt stays: itemized money, tools unlocked, cards added and the line "No phase or day was inserted", until dismissed.
 
 ## Progression and unlocks
 
@@ -89,6 +92,8 @@ You are the farmer who keeps adding pieces - a pen of animals, a hive, a second 
 - The activation receipt is keyboard reachable, selectable as plain text, and keeps its numbers in tabular figures with units (days, phases, $).
 - Reduced motion: the chip appears without bounce, and the Season card never animates when an enterprise is added.
 - Plain copy: "tick set" is never shown; the player reads "the shape of the day".
+- Keyboard path: the Enterprises strip is a tab list; arrows move between chips, Enter opens the card, Escape returns to the strip, and Add precedes the receipt in tab order.
+- 360 px: the strip scrolls in one row without page overflow, enterprise cards stack, and Add is a 44 px target whose name includes the enterprise.
 
 ## Player mental model and learnability
 
@@ -104,6 +109,8 @@ You are the farmer who keeps adding pieces - a pen of animals, a hive, a second 
 - **A new enterprise card looks usable but is dead** - prevention: the capability report marks Needs attention before the card offers an action; recovery: the card names the missing seam and the enabling tool.
 - **A bought machine is assumed to add a slot immediately** - prevention: the preview says "slot available when delivered and serviceable"; recovery: the machinery card shows delivery day and condition.
 - **Trust risk: the plan still shows the old enterprise mix** - prevention: an Update plan chip appears after every pivot and never auto-overwrites; recovery: the plan panel labels the old plan with its date and enterprise list.
+- **A locked chip is disabled with no reason** - prevention: the one-sentence unlock hint sits under the chip; recovery: a link to the shop item that unlocks it.
+- **The Enterprises strip overflows on a phone** - prevention: one scrollable row with edge fades and the active chip kept in view; recovery: a "See all" grid one tap away.
 
 ## Emotional experience and pacing
 
@@ -134,6 +141,11 @@ You are the farmer who keeps adding pieces - a pen of animals, a hive, a second 
 - [ ] A domain with a missing capability seam shows a plain-language Needs attention state, never a working-looking dead card.
 - [ ] A recorded farm plan is not silently invalidated by a pivot; the UI offers an explicit update and keeps the old plan visible.
 - [ ] Two seasons with different enterprise mixes under the same ruleset show the same season length and phase structure.
+- [ ] The enterprise chip's state word (Active, Available, Needs setup) is text, not colour, and the locked hint is one sentence.
+- [ ] Add is disabled with a visible reason when a pen or hive site is missing, and enabled once the picker holds a valid value.
+- [ ] The activation receipt names the money posted, the tools unlocked, the cards added and "No phase or day was inserted".
+- [ ] A 360 px render of the Enterprises strip and the enterprise card has no horizontal overflow.
+- [ ] A test would fail if activation changed the day count, phase set or rounds on the Season card.
 
 ## Core dependencies (out of scope)
 

@@ -40,6 +40,9 @@ Your fleet is your farm's muscle, and you want to feel it working and tiring: ho
 | Repair a machine | Repair card | Machine | Quote posted, downtime starts |
 | End a phase | Season controls | - | Wear applied, condition updated |
 
+- The machine in the repair card is a picker from the fleet list showing condition and service state, and the repair confirm is a plain button after the quote - no machine id is ever typed, and the quote amount is read-only with its currency unit.
+- The repair card defaults to the machine the player tapped (target preselected) and prints the quote, the downtime days, the return day and the slots lost as labelled fields before the confirm.
+
 ## Screens and panels
 
 - **Fleet card:** one row per machine - name, condition bar with percent, engine hours, service badge (OK, Service soon, Grounded), slots provided, and a next-action chip.
@@ -55,6 +58,9 @@ Your fleet is your farm's muscle, and you want to feel it working and tiring: ho
 - **Wear:** each phase's wear appears as a small condition delta on the machine row; no silent drop.
 - **Lay-up:** in a freezing season, the lay-up notice and its cost appear; in a standard season, the card says "Lay-up does not apply in this season" instead of hiding it.
 - **Never hide:** that a machine counts zero slots while grounded, or that a part is on backorder.
+
+- **In-dialog receipt:** the repair dialog ends on a receipt - quote posted, downtime days, slot returns on day N, orders that will resume - and a "View paused orders" action; a service ends on a receipt with the condition before -> after and the cost line.
+- **The deal is visible before commitment:** the review step is one block: condition now, quote, downtime, return day, slots lost until then, and the paused orders listed, so the player weighs repair against waiting before confirming.
 
 ## Progression and unlocks
 
@@ -86,6 +92,11 @@ Your fleet is your farm's muscle, and you want to feel it working and tiring: ho
 - Reduced motion: the condition bar snaps; no shake on breakdown.
 - Plain jargon: "grounded" is explained as "out of service until repaired".
 
+- Keyboard path: fleet rows are a list with one action menu each, the repair dialog focuses the quote summary first, Escape closes with a discard guard when nothing is committed, and focus returns to the machine's row.
+- 360 px: the repair card stacks quote, downtime and paused orders with no horizontal overflow; row action chips and confirm buttons are 44 px; axe is clean for serious/critical issues with the repair dialog open; the condition bar's accessible name is "82% condition, Worn", matching its visible text.
+
+- Quantity and cost fields in the shop purchase carry bounds (head or unit count >= 1, price in the farm's currency), and the condition bar never relies on its color to say Grounded.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows machines do work and need upkeep.
@@ -100,6 +111,9 @@ Your fleet is your farm's muscle, and you want to feel it working and tiring: ho
 - **A breakdown looks like a display glitch** - prevention: the Fleet row says Grounded and the paused orders are listed; recovery: the repair action.
 - **Repair delay is invisible** - prevention: downtime days and the return date are on the receipt; recovery: the capacity card shows the pending slot.
 - **Trust risk: the repair quote differs from the ledger** - prevention: the receipt cites the same quote and ledger line; recovery: open the ledger entry.
+
+- **A grounded machine is still counted in the Capacity card** - prevention: slots are counted only from serviceable machines and the contributor list names exclusions; recovery: the grounded row links to the repair card.
+- **A machine with a backordered part shows a return date that slips silently** - prevention: the part delay and the return day are printed together and the card says "backorder" in words; recovery: an alternative machine suggestion and a re-quote when the part arrives.
 
 ## Emotional experience and pacing
 
@@ -132,6 +146,10 @@ Your fleet is your farm's muscle, and you want to feel it working and tiring: ho
 - [ ] Lay-up notice and cost either appear when applicable or are explicitly marked as not applying to this season.
 - [ ] The Capacity card's slot count matches what the scheduler dispatches in the same phase.
 - [ ] Every wear, breakdown, lay-up and repair event links to a ledger line.
+- [ ] The repair review shows quote, downtime, return day, slots lost and paused orders before confirm, and ends in an in-dialog receipt.
+- [ ] Condition is a percent plus word plus bar; hours, money and slots carry units and tabular figures; no value is missing-as-zero.
+- [ ] At 360 px the repair card stacks without overflow, targets are 44 px, and axe is clean for serious/critical issues with the dialog open.
+- [ ] A test names the capacity binding: a grounded machine yields zero dispatch slots and the Capacity card explains it, and a repair withholds the slot until the return day.
 
 ## Core dependencies (out of scope)
 

@@ -54,5 +54,5 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 - New or renamed symbols: `src/farmbench/engine/apiary-quality.ts#driftExposureForPlacement`, `src/farmbench/engine/bees.ts#DROUGHT_DEARTH_SEVERITY`, `src/farmbench/engine/certifications.ts#POLLINATOR_LOW_DRIFT_MIN_BUFFER_M`.
 - Relevant changed files: `src/farmbench/engine/bees.ts`, `src/farmbench/engine/apiary-quality.ts`, `src/farmbench/engine/weather.ts`, `src/farmbench/engine/work-windows.ts`.
 - Resolved since the matching audit: the profitable smoke lens, smoke→forage→taint chain and climate-enabled work windows are resolved.
-- Remaining high-priority caveat: [Medium] `get_apiary_quality` still omits `smokeTaintPct` and honey uses a separate grade label from grain.
+- Remaining high-priority caveat: [Medium] smoke taint and storage age accrue per tick rather than per day, in-field pollination ignores smoke and drought, and `get_apiary_quality` reports `smokeTaintPct` but no smoke index or work-window restriction.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/smoke-and-bees-farmer/findings-and-fixes.md`.

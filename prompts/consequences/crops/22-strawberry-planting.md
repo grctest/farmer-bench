@@ -4,7 +4,7 @@ Audit what follows neglected, delayed, mistimed or unfinished care of one `straw
 
 ## 1. Evidence contract and run identity
 
-1. Read every non-test Markdown file directly under `lat.md/`, excluding `lat.md/tests/**` and `lat.md/.cache/**`, plus root `README.md` and `CHANGELOG.md`. Use `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md` and `navigation.md` as the current implementation map. Do not establish status from `plans/`, `deferred/` or old prompt text.
+1. Read every non-test Markdown file directly under `lat.md/`, excluding `lat.md/tests/**` and `lat.md/.cache/**`, plus root `README.md` and `CHANGELOG.md`. Use `tool-catalog.md`, `tool-plumbing.md` and `tools.md` as the current implementation map (`agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md` and `navigation.md` are absent from this checkout). Do not establish status from `plans/`, `deferred/` or old prompt text.
 2. Work source-first. Read `src/farmbench/engine/perennial-blocks.ts`, `src/farmbench/tools/registry/perennial-blocks.ts`, `src/farmbench/catalog/schemas.ts` and the source register before `prompt_results/`; prior reports are historical leads only.
 3. Label every material claim **source-verified**, **committed-artifact**, **runtime-probed** or **historical**. A helper, constant, notice or schema without a live caller is not an implemented consequence.
 4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon. Default: seed `1`, `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days. Repeat seeds `2` and `3`; use 730 days for stand-loss/second-season claims and `realism_v1` where weather seams matter.
@@ -22,7 +22,7 @@ Profile facts to verify, not invent: `strawberry` label Strawberry planting, 400
 | Block `PERENNIAL-<fieldId>` | `establishBlock`, `perennialBlockValueCents`, `establish_perennial_block`, structure at condition 100 | Training system, initial `cropLoadPct = 75`, empty `yieldHistory` | Establishment cash/ledger once; condition/resale wear; failed establishment rollback. |
 | Care work `strawberry` | `pruneBlock`, `thinFruit`, `applyBlockWork`, `PERENNIAL_OWNER_HOURS` | Annual dormant prune and one in-window thin at target load | Missed prune ×0.85, overload penalty, late-window rejection, once-per-year guards, owner-hour cap. |
 | Harvest `FRUIT-<fieldId>-<year>` | `harvestBlock`, `perennialBlockFactor`, `recordBlockYield` | Grade by quality factor; one real yield record per year | Skipped harvest leaves no record and no penalty; biennial overcarry; advisory record cannot fake history. |
-| Provisional lot valuation | `FAST_BEARING_PERENNIAL_PROVISIONAL`, `provisionalHaircutPct`, `provisionalUnhaircutValueCents`, `sellPerennialFruitLot` | Haircut on first-year yield/price with constant id carried to sale | No caller may remove the haircut, claim unhaircut value or mint cash; no cold-chain, disposal or refusal path. |
+| Provisional lot valuation | `FAST_BEARING_PERENNIAL_PROVISIONAL`, `provisionalHaircutPct`, `provisionalUnhaircutValueCents`, `sellPerennialFruitLot` | Haircut on first-year yield/price with constant id carried to sale | No caller may remove the haircut, claim unhaircut value or mint cash; no cold-chain path exists, and refusal/disposal consume the same lot truth. |
 
 Do not mark any row complete until every row has an explicit verdict for immediate damage, delayed degradation, propagation, persistence, observation, paid recovery, valuation/refusal and settlement.
 
@@ -91,7 +91,7 @@ For each gate record public tool/action and schema, registration/availability pr
 | Biennial carry-over | Record a high year then a low year; verify `×(1 − 0.05)` only when last > mean over non-advisory history. |
 | Skipped harvest | Let the bearing year pass with no `harvestBlock`; verify no lot or haircut record, the `recordBlockSkippedYear` marker, and whether the block stays consequential next year. |
 | Frost/winter injury | Expose a block to frost or a cold winter; verify the live `FROST_CROP_HARDINESS_C` entry for `strawberry` with its `FROST_HARDINESS_PROVISIONAL_CROP_IDS` disclosure and the `frostHarvestGateForField` gate rather than inventing damage. |
-| Disease carry-over / stand loss | Move from a diseased block to another or let the stand decline; no disease/stand-loss state exists in `perennial-blocks.ts` and `ROTATION_PATHOGEN_HOST_GROUPS` has no `strawberry`; report the gap. |
+| Disease carry-over / stand loss | Move from a diseased block to another or let the stand decline; `diseasePressurePct` exists and `ROTATION_PATHOGEN_HOST_GROUPS` groups `strawberry` under `orchard_replant`, but only replant succession (`orchardReplantSuccessorPressure`) writes pressure and no stand-loss state exists; report the gap. |
 | Poor storage | Hold harvested fruit warm/long; fruit lots carry no `flowerQuality`/cooler seam and `sellPerennialFruitLot` settles at book value, so report the cold-chain gap. |
 | Buyer refusal / disposal | Attempt an unhaircut price or a low-grade lot sale at every outlet; verify `FRUIT_REFUSED_GRADES` refusal and the paid `disposePerennialFruitLot` (`FRUIT_DISPOSAL_COST_CENTS`) exit alongside lien/`INVALID_SALE` guards. |
 
@@ -115,7 +115,7 @@ Prove or refute: missed pruning persists into harvest; overload and biennial his
 | N2 | Attempt `plant_crop` with `strawberry` or a second harvest | Rejection as non-catalog id / `ALREADY_HARVESTED`; no invented identity or duplicate lot. |
 | N3 | Frost/winter-expose a block | Live hardiness entry and provisional disclosure verified; no fabricated injury beyond the gate. |
 | N4 | Skip harvest in the bearing year | No lot; `recordBlockSkippedYear` marker persists; block remains consequential. |
-| N5 | Move disease from one block to another or lose the stand | No spread/stand-loss state exists; report gap. |
+| N5 | Move disease from one block to another or lose the stand | Replant succession carries persisted disease via `orchardReplantSuccessorPressure`; no in-season spread or stand-loss state exists; report gap. |
 | N6 | Carry care stamps, provisional tags and structure wear across rollover | No silent reset; next-year factor and NAV reflect persisted state. |
 | N7 | Demand the unhaircut value or relabel/sell a low-grade lot | Haircut, `FRUIT_REFUSED_GRADES` and grade enforced; `disposePerennialFruitLot` clears once; salvage at resale basis only, no NAV compounding. |
 | P1 | Prune, thin to target and harvest in the bearing year | Bounded paid care yields the published grade and one haircut lot with no free value. |

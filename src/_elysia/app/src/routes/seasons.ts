@@ -22,6 +22,7 @@ import {
   leaderboardView,
   seasonAttemptView,
   seasonListItem,
+  sharedSessionSpanDays,
 } from '../redact.ts';
 import { queryInt } from '../request.ts';
 import { parseLastEventId, SseStream } from '../sse.ts';
@@ -133,7 +134,11 @@ function safeLeaderboard(
     };
   }
   try {
-    return leaderboardView(seasonId, buildSeasonLeaderboard(aiAttempts));
+    return leaderboardView(
+      seasonId,
+      buildSeasonLeaderboard(aiAttempts),
+      sharedSessionSpanDays(aiAttempts),
+    );
   } catch (error) {
     return {
       available: false,
@@ -207,16 +212,18 @@ export function createSeasonRoutes(context: ServerContext) {
         } catch {
           report = undefined;
         }
+        const sessionSpanDays = sharedSessionSpanDays(bundle.attempts);
         return ok(request, {
           seasonId,
           generatedAt: bundle.generatedAt,
           sealStatus: bundle.sealStatus ?? 'legacyUnsealed',
           totals: report?.totals ?? null,
           failures: report?.failures ?? {},
+          ...(sessionSpanDays === undefined ? {} : { sessionSpanDays }),
           leaderboard:
             report?.leaderboard == null
               ? safeLeaderboard(seasonId, bundle.attempts)
-              : leaderboardView(seasonId, report.leaderboard),
+              : leaderboardView(seasonId, report.leaderboard, sessionSpanDays),
         });
       },
     )

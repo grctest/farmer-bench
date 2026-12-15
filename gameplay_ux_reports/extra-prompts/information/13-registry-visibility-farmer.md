@@ -4,7 +4,7 @@
 
 ## Verdict
 
-Partially supported - the tool registry publishes every tool with availability, phase and prerequisite, and Manual lists locked tools with a reason, but Guided Farm hides unlisted locked tools from the drawer, has no lock card or phase filter, and offers no dead-tool report.
+Partially supported - the registry publishes every tool with its availability, phase and prerequisite, and Guided Farm already separates open chores from a collapsed locked list with a reason on each chip; but the action dock lists only two hand-mapped information tools, the tool drawer has no state badges or phase filter and prints raw tool names, and there is no phase banner or dead-tool report.
 
 ## What the prompt asks for
 
@@ -17,78 +17,84 @@ Partially supported - the tool registry publishes every tool with availability, 
 - A tool drawer with Ready/Locked/Coming later badges and a phase filter.
 - A phase banner explaining what the phase typically enables.
 - A pinned-tool shortcut and a dead-tool report card.
-- Empty state, cost/time on each row, and a result linked to the affected entity.
+- An empty state, cost/time on each row, and a result linked to the affected entity.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Dock lists exactly callable tools | partial | partial | no | The dock maps a fixed catalog plus available specialists (`action-catalog.ts:1183-1264`); `uncoveredTools` is computed but shown only in Developer mode (`GameScreen.tsx:277,966-987`) |
-| Locked card names phase/state and when | partial | yes | no | Mapped locked actions get "Not available in this phase" or "Requires ..." (`action-catalog.ts:1227-1245`), shown under "More chores" (`GameScreen.tsx:866-879`); Manual shows the prerequisite (`PlayScreen.tsx:785-799`) |
-| No dead buttons | partial | partial | no | Buttons disable on `available` (`GameScreen.tsx:884-892`); no error card distinguishes a listed-but-locked tool |
-| No hidden tools | no | partial | no | The drawer receives actions that exclude unavailable specialists (`GameScreen.tsx:1065-1075`), and its subtitle claims "Every tool available in this phase" (`tool-index-dialog.tsx:52-55`) |
-| Group by purpose | partial | partial | no | Chores group by verb (`action-catalog.ts:1374-1384`); the drawer groups by engine domain, not player purpose (`tool-index-dialog.tsx:22-40`) |
-| No stale lock after phase turn | partial | partial | no | Context refreshes per turn, but no "what changed" line or stale marker exists |
-| Ready/Locked/Coming later badges | no | partial | no | Manual shows an "unavailable" badge (`PlayScreen.tsx:769-780`); the drawer has no state badge |
-| Phase filter | no | no | no | Only a domain filter exists (`tool-index-dialog.tsx:69-81`; `PlayScreen.tsx:735-747`) |
-| Phase banner explaining the phase | no | no | no | Header shows a phase badge only (`GameScreen.tsx:755-765`) |
-| Pin a tool | no | yes | no | Manual has favorites and recents (`PlayScreen.tsx:153,306-313`); Guided has none |
-| Dead-tool report | no | no | no | No report path in either surface |
-| Empty state | no | partial | no | Manual's list can be empty; the Guided dock has no empty explanation |
+| Dock lists exactly callable information tools | partial | partial | no | The dock groups only catalogue verbs, excluding specialists (`GameScreen.tsx:304-308`); availability and reason are on each chip (`action-dock.tsx:56-92`) |
+| Locked card names phase/state and when | partial | partial | no | `buildGameActions` gives "Not available in this phase" or "Requires ..." (`action-catalog.ts:2640-2648`); the chip and dialog print it (`action-dock.tsx:81-86`; `action-dialog.tsx:315-319,780-782`); the declared phase is never named |
+| No dead buttons | partial | partial | no | Chips disable on `available` (`action-dock.tsx:60-70`); a phase rejection is explained by `outcome-banner.tsx:517-519,268-282`; the code itself has no plain text (`language.ts:3-371,377-392`) |
+| No hidden tools | partial | partial | no | The drawer gets every catalogue-mapped action plus available specialists (`GameScreen.tsx:1252-1260`); a locked specialist is filtered out in `buildGameActions` (`action-catalog.ts:2656-2659`), placeholders never reach the client (`sessions/tools.ts:16-17`), and the dock hides specialists |
+| Group by purpose | partial | partial | no | Intent tabs (`action-intents.ts:23-49`); the drawer filters by engine domain (`tool-index-dialog.tsx:71-83`); the Info desk counts kinds (`info-desk.tsx:34-40`) |
+| No stale lock after a phase turn | partial | partial | no | The context refreshes per turn, but no "what changed" line or stale marker exists |
+| Ready/Locked/Coming later badges | no | partial | no | The drawer has no state badge (`tool-index-dialog.tsx:98-121`); Manual shows an unavailable badge (`PlayScreen.tsx:767-780`) |
+| Phase filter | no | no | no | Only a domain filter exists (`tool-index-dialog.tsx:71-83`; `PlayScreen.tsx:735-747`) |
+| Phase banner explaining the phase | partial | partial | no | The phase strip marks the current phase (`farm-summary.tsx:29-65`) and the clock names the next boundary (`day-clock.tsx:25-51`); nothing says what the phase enables |
+| Pin a tool | no | yes | no | Manual has favourites and recents (`PlayScreen.tsx:154-155,703-712,843`); Guided has none |
+| Dead-tool report | no | no | no | No report path in any surface |
+| Empty state | partial | no | no | "Nothing is available in this category right now" (`action-dock.tsx:274-279`); "No matching tools" (`tool-index-dialog.tsx:122-126`); the Manual tool browser has no empty text (`PlayScreen.tsx:749-799`) |
+| Cost/time on the row | partial | partial | no | `costLine` prints "1 round" or "1 round · priced in preview" (`action-intents.ts:108-120`); owner hours and cash are not on the row |
+| Result linked to the entity | partial | partial | no | Inbox entries can carry `entityRefs` (`protocol.ts:3223-3245`) and the journal renders them (`journal-panel.tsx:404-460`) |
 
-Legend: yes = the surface fully supports it; partial = some support or only in one mode; no = absent. Guided Farm = `GameScreen`/`OfficeDialog`; Manual = `PlayScreen`; AI cockpit = `AIScreen`/`RunDetail`.
+Legend: yes = a designed surface exists; partial = raw or partial data is shown; no = nothing in the frontend. Guided Farm = `GameScreen`/`OfficeDialog`; Manual = `PlayScreen`; AI cockpit = `AIScreen`/`RunDetail`.
 
 ## Gaps
 
-- The server publishes the complete picture: `ToolView` carries `available`, `prerequisite` and `phase` (`protocol.ts:602-614`), and `listToolViews` returns every non-placeholder tool with those flags (`sessions/tools.ts:10-52`). The Guided drawer throws most of it away.
-- `buildGameActions` (`action-catalog.ts:1183-1264`) only knows a hand-written `DEFINITIONS` list plus *available* specialist tools; a locked specialist tool disappears entirely instead of appearing as a locked card.
-- `partitionActionGroups` (`action-catalog.ts:1386-1398`) moves every group with no available action into a collapsed "More chores" details block (`GameScreen.tsx:866-879`), which is the opposite of the prompt's visible lock rack.
-- `ToolIndexDialog` filters by domain and text only (`tool-index-dialog.tsx:22-40,69-81`) and claims to show every available tool while omitting locked ones (`:52-55`).
-- There is no phase banner: the phase badge is one word (`GameScreen.tsx:755-765`) and nothing explains what the phase enables or which locks will lift.
-- There is no pin in Guided, no state badge in the drawer, no dead-tool report, and no "what changed" line when the dock reorders.
-- Manual does better - it lists all tools, sorts available first (`PlayScreen.tsx:222-243`) and prints the prerequisite (`:785-799`) - but still uses raw tool names and has no phase filter.
+- The dock shows only two information tools, and only because they were hand-mapped: `submit_forecast` (`action-catalog.ts:837-843`) and `get_advice` (`:845-850`) appear under "Run the business" through `grouped` (`GameScreen.tsx:304-308`), while `get_forecast_calibration`, `buy_sensor`, `subscribe`, `scout_field_visit`, `run_strip_trial`, `get_sensors` and `get_value_of_information` never appear in the dock and live only in the tool drawer or the Info desk quick actions (`info-desk.tsx:2178-2203`). A specialist that is locked is dropped from the drawer too (`action-catalog.ts:2656-2659`), so it is invisible everywhere in Guided Farm.
+- The drawer is a flat list with a domain dropdown. It shows no Ready/Locked badge, no phase grouping and no phase filter (`tool-index-dialog.tsx:22-42,71-83`), and each row prints the raw tool name in a mono badge (`:106-108`), which the prompt forbids as a primary label.
+- The lock reason is generic. `buildGameActions` knows only "Not available in this phase" or "Requires {prerequisite}" (`action-catalog.ts:2640-2648`) even though `ToolView` carries the declared `phase`, `prerequisite` and `available` flags (`protocol.ts:1004-1017`; `sessions/tools.ts:28-47`).
+- A phase rejection has no plain-language code: `PHASE_NOT_ALLOWED` is missing from `CODE_TEXT` (`language.ts:3-371`), so `explainCode` falls back to "Phase not allowed." (`:377-392`) even though the dispatcher attaches the tool, phase and declared phase (`runner/dispatcher.ts:1181-1195`). The outcome banner explains `details.phase` when present (`outcome-banner.tsx:268-282`), but not `declaredPhase`.
+- There is no phase banner: the strip marks the current phase (`farm-summary.tsx:29-65`) and the clock names the next boundary (`day-clock.tsx:25-51`), but nothing lists what unlocks next.
+- No pin exists in Guided, no dead-tool report exists, and placeholder tools never reach the client (`sessions/tools.ts:16-17`), so a "Coming later" state cannot be shown at all.
+- `src/farmbench/tools/registry.ts:1052-1060` declares `nonPlaceholderTools` twice, a source-level drift in the registry surface itself.
 
 ## Proposed UX
 
-- **Action dock** at the top of "What will you do?": the most relevant ready tools as icon+verb buttons, followed by a "Locked (n)" disclosure that opens the full rack rather than hiding it.
-- **Tool drawer** ("All tools"): sections for Fields, Market, Records, People and Money; each row carries a state badge - Ready, Locked, or Coming later - with the phase or condition in plain words ("Opens in the evening", "Needs a planted field"). A phase filter sits beside the search: "Usable now", "This phase", "All".
+- **Action dock**: keep the intent tabs, and add an "Information" intent (or fold the information tools into "Run the business") that lists the ready ones first, followed by a "Locked (n)" disclosure that opens the full rack rather than hiding it. Each chip keeps its one-line consequence and adds "1 round · owner hours shown in preview".
+- **Tool drawer**: sections for Fields, Market, Money, Records, People and Information; each row carries a state badge - Ready, Locked or Coming later - with the reason in plain words ("Opens in the evening - now morning", "Needs a planted field"). A phase filter sits beside search: Usable now / This phase / All.
 - **Locked-tool card**: tapping a locked row opens a small card naming the unlocking phase or condition, the day when known, and a "Remind me" pin.
-- **Phase banner** above the dock: the current phase, a one-line "what usually happens now", and the count of tools unlocking in the next phase; it updates in place when the phase turns.
-- **Dead-tool error card**: if a listed tool returns a phase-lock error, the result card says "This tool was listed but could not run", names the tool and day, offers the nearest working alternative and a "Report" button.
-- **Pin**: a star on any drawer row keeps it in the dock across days; pinned tools that become locked show a lock rather than vanishing.
+- **Phase banner** above the dock: the current phase, a one-line "what usually happens now" and the count of tools unlocking next phase; it updates in place when the phase turns, with a quiet "2 tools unlocked" line.
+- **Dead-tool error card**: if a listed tool returns a phase-lock error, the card says "This tool was listed but could not run", names the tool and day, offers the nearest working alternative and a Report button that files a receipt id.
+- **Pin**: a star on any drawer row keeps it in the dock across days; a pinned tool that becomes locked shows a lock rather than vanishing.
 - **Primary flow:** scan the dock -> open the drawer -> read a locked card -> use a ready tool -> watch the phase turn -> confirm nothing usable is missing.
 - **Empty state:** "No tools in this phase yet. The dock fills as the day advances."
 
 ## Data and server needs
 
-- No engine change is needed for the rack: `TurnContext.tools` already includes every tool with `available`, `prerequisite` and `phase` (`protocol.ts:602-614`, `sessions/tools.ts:10-52`).
-- A dead-tool report needs a small route or journal entry kind storing tool name, day, phase and error code; `errors.ts` already has the envelope shape.
-- The "what changed" line can be computed client-side by diffing consecutive `TurnContext.tools` sets; no server field is required.
-- Pin state can persist in local storage like Manual's favorites (`PlayScreen.tsx:153`), or in `SessionView` if it should follow the farm across devices.
-- The phase banner copy belongs in `language.ts`/`glossary.ts` so the same phase words appear everywhere.
+- The client already receives the full tool picture (`protocol.ts:1004-1017`; `sessions/tools.ts:10-53`); no new projection is strictly needed for badges or a phase filter, but a `lockedUntilPhase` field per tool would make the lock card exact instead of inferred from `phase` and `prerequisite`.
+- Placeholder tools are removed before the client (`sessions/tools.ts:16-17`); to show "Coming later" the server must publish them with a `placeholder: true` flag instead of dropping them.
+- A dead-tool report needs a small server route or journal entry kind storing tool, phase, day and the error code.
+- Pinning is a client preference (`ui-state.ts` already persists display preferences) and needs no server change.
+- A "what changed" line needs the previous phase's tool set, which the client can diff between turns.
 
 ## Accessibility
 
-- Lock state is a word plus an icon plus a colour; Ready and Locked are never conveyed by hue alone.
-- The dock is a toolbar with roving focus and a visible focus ring; the drawer is a list with headings per domain, readable in order.
-- Reduced motion: the dock reorders in place without sliding; rows swap without animation.
-- Tool entries lead with a plain verb and keep the technical name in a tooltip or secondary line, so a student never has to parse `submit_forecast`.
-- The phase banner uses the same phase vocabulary as the header badge and the journal.
+- Lock state is a word plus an icon plus a colour; "Ready" and "Locked" are never conveyed by hue alone.
+- The dock is a toolbar with roving focus and a visible focus ring.
+- The drawer is a list with headings per purpose group, readable in order by a screen reader.
+- Reduced motion: the dock updates without sliding; rows swap in place.
+- Tool names are plain verbs first, with the technical name available only in a tooltip or developer view.
+- The phase banner uses the same phase words everywhere in the game.
+- "Phase" and "locked" are explained once in the glossary beside the four existing information terms (`glossary.ts:924-955`).
+- At 360 px the dock wraps and drawer rows stack with no horizontal overflow; chips and rows are 44 px targets; axe reports no serious or critical violations with the drawer open, and accessible names match the visible tool words.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** a farming day has phases, and some actions belong to a phase.
-- **Likely misconception:** "If a tool is not in the dock, it does not exist." The drawer must show locked and future tools too.
+- **Likely misconception:** "If a tool is not in the dock, it does not exist." The drawer shows locked catalogue tools too, though locked specialists and placeholders are still dropped today.
 - **First success:** using one docked tool and getting a real result on the first try.
 - **Teaching order:** what is ready -> what is locked -> why -> when it opens -> where to find everything.
-- **Safe practice:** Manual mode's practice checkbox (`PlayScreen.tsx:400`) with locks explained rather than enforced; Guided Farm has no practice mode, so the drawer itself must teach the lock states.
+- **Safe practice:** Practice runs with all phases unlocked and locks explained rather than enforced (`PlayScreen.tsx:398-405`).
 
 ## Usability risks
 
-- **A listed tool is actually locked** - prevention: the dock is built from the same availability the engine uses; recovery: the error card offers a report and a working alternative.
-- **A usable tool is missing from discovery** - prevention: the drawer includes every declared tool with its state; recovery: search and the report path.
+- **A listed tool is actually locked** - prevention: the dock is built from the same gating the engine uses (`src/farmbench/tools/registry.ts:1016-1050`); recovery: the error card offers a report and a working alternative.
+- **A usable tool is missing from discovery** - prevention: the drawer must include every declared tool with its state (today locked specialists and placeholders are dropped: `action-catalog.ts:2656-2659`; `sessions/tools.ts:16-17`); recovery: search and the report path.
 - **The lock reason is vague** - prevention: every lock names a phase or condition and a day when known; recovery: the card links to the phase banner.
 - **Trust risk: the dock silently changes between days** - prevention: the phase banner explains the change and pinned tools persist; recovery: a "what changed" line on the dock.
+- **A locked tool's card is disabled with no visible reason** - prevention: the reason is written on the card, not only in a tooltip; recovery: the phase banner and a reminder chip.
 
 ## Emotional experience and pacing
 
@@ -106,7 +112,7 @@ Legend: yes = the surface fully supports it; partial = some support or only in o
 ## Open questions
 
 - Should the dock show every ready tool, or only the contextually relevant ones?
-- Is a "Coming later" section helpful, or does it spoil the progression?
+- Is a "coming later" section helpful, or does it spoil progression?
 - How much phase detail do students need before the lock reasons make sense?
 
 ## Acceptance criteria
@@ -118,25 +124,15 @@ Legend: yes = the surface fully supports it; partial = some support or only in o
 - [ ] Every locked tool names its phase or condition.
 - [ ] A usable information tool cannot be missing from the dock and drawer.
 - [ ] The dock updates when the phase turns, with no stale lock.
+- [ ] No tool id, registry key or raw JSON appears in the dock or drawer; tools read as plain verbs with a domain group.
+- [ ] Pinned tools persist across phases and appear in the dock with their current lock state.
+- [ ] Cost or time, when a tool has one, is unit-labelled on the row before use.
+- [ ] A listed-but-locked tool produces an error card with a report path and a working alternative, never a silent dead button.
+- [ ] At 360 px the dock and drawer have no horizontal overflow, targets are 44 px, and axe is clean with the drawer open.
 
 ## Core dependencies (out of scope)
 
-- The tool registry, phase gating and dispatcher are engine-owned; the UI displays the resulting available set and never decides on its own what is callable.
+- The tool registry, phase gating and dispatcher are engine-owned (`tools/registry.ts`, `runner/dispatcher.ts`); the UI displays the resulting available set and never decides on its own what is callable.
 - Tool envelopes and phase-lock errors come from the engine; the UI reports them and never masks them.
-- Phase-banner copy and the dead-tool report route are frontend/server work, not engine work.
+- Publishing placeholder tools as "Coming later" is a server projection change.
 - Any tool whose availability the engine does not publish keeps an honest "unknown" state instead of a UI guess.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
-- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
-- **Still open:**
-  - The server publishes the complete picture: `ToolView` carries `available`, `prerequisite` and `phase` (`protocol.ts:602-614`), and `listToolViews` returns every non-placeholder tool with those flags (`sessions/tools.ts:10-52`). The Guided drawer throws most of it away.
-  - `buildGameActions` (`action-catalog.ts:1183-1264`) only knows a hand-written `DEFINITIONS` list plus *available* specialist tools; a locked specialist tool disappears entirely instead of appearing as a locked card.
-  - `partitionActionGroups` (`action-catalog.ts:1386-1398`) moves every group with no available action into a collapsed "More chores" details block (`GameScreen.tsx:866-879`), which is the opposite of the prompt's visible lock rack.
-  - `ToolIndexDialog` filters by domain and text only (`tool-index-dialog.tsx:22-40,69-81`) and claims to show every available tool while omitting locked ones (`:52-55`).
-  - There is no phase banner: the phase badge is one word (`GameScreen.tsx:755-765`) and nothing explains what the phase enables or which locks will lift.
-  - There is no pin in Guided, no state badge in the drawer, no dead-tool report, and no "what changed" line when the dock reorders.
-  - Manual does better - it lists all tools, sorts available first (`PlayScreen.tsx:222-243`) and prints the prerequisite (`:785-799`) - but still uses raw tool names and has no phase filter.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

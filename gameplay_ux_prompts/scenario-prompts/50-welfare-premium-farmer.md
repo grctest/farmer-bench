@@ -44,6 +44,10 @@ You are the farmer a buyer trusts with the top label. Not because you ticked a b
 | Plan transport | Welfare Desk > Transport | Outlet, head, hours, condition | Shows the condition and hours used, shrink, mortality and price |
 | Sell / cull | Welfare Desk > Premium | Head, outlet | Posts the welfare multiplier or processor floor and the net |
 
+- **Care task:** task and herd are pickers with the interval and last-done date on each row; crew are chosen from available hands, and unavailable hands stay listed, grouped, with the reason written.
+- **Transport plan:** outlet, head, hours and condition are bounded; hours are derived from distance and shown against the limit, and head defaults to the lot's count.
+- **Sell / cull:** the outlet is a picker that states whether it pays the multiplier, applies a floor or ignores welfare, with the net for the same lot on every row.
+
 ## Screens and panels
 
 - **Welfare header:** herd band, score, premium multiplier, care overdue count, stocking pressure, transport readiness, certification flag.
@@ -61,6 +65,8 @@ You are the farmer a buyer trusts with the top label. Not because you ticked a b
 - **After commitment:** journal in plain language ("Bedded Pen 2; care age reset to 0; band 4 -> 4"), inbox with a link to the herd, cash and score deltas.
 - **Warnings:** care overdue, neglect risk, overstocked, paddock not rested, lameness, dystocia watch, transport hours too long, premium at risk.
 - **Never hide:** which outlets actually pay the premium, the processor welfare floor, or the difference between a welfare label and a price.
+- **In-dialog receipt:** each care round, transport and sale ends on a receipt - the band delta, the premium line marked estimate or settled, the cash and the next care date - with a "Do another".
+- **Deal visible before commitment:** the sale dialog marks the premium estimate until the ticket settles it; the transport planner shows shrink, mortality risk and price effect per outlet before the load is booked.
 
 ## Progression and unlocks
 
@@ -93,6 +99,8 @@ You are the farmer a buyer trusts with the top label. Not because you ticked a b
 - The band trend and stocking chart have text summaries and table toggles.
 - Reduced motion removes the band meter animation; the numbers are final.
 - 8th-grade copy; band, premium multiplier, AU/ha, residual, shrink and dystocia are explained on first use.
+- At 360 px the care ledger, paddock map and outlet table stack without horizontal overflow; roster controls and steppers keep 44 px targets, and axe reports no serious/critical violations with the care dialog open.
+- Band, risk and premium state are in the accessible name as words ("band 3 of 5, premium x1.08"), not only a meter colour.
 
 ## Player mental model and learnability
 
@@ -109,6 +117,8 @@ You are the farmer a buyer trusts with the top label. Not because you ticked a b
 - **Transport hours are underestimated** - prevention: the load planner computes hours from distance and shows the limit; recovery: split the load.
 - **Overstocking creeps in** - prevention: the capacity bar and pressure chip are always visible; recovery: move animals with a preview.
 - **Trust risk - the premium is shown before the sale settles** - prevention: the premium line is marked estimate on the plan and settled on the ticket; recovery: the settled ticket.
+- **A care task looks done but was skipped for an unavailable hand** - prevention: the roster shows the gap and the skipped row, never a silent reassignment; recovery: assign another hand or reschedule.
+- **An outlet that ignores welfare is ranked by headline price** - prevention: the comparison names each outlet's treatment of the standard beside its price; recovery: the net column for the same lot.
 
 ## Emotional experience and pacing
 
@@ -143,6 +153,11 @@ You are the farmer a buyer trusts with the top label. Not because you ticked a b
 - [ ] The premium screen distinguishes the welfare multiplier, the processor floor and outlets that ignore the standard.
 - [ ] A welfare rejection names the failing factors and the recovery.
 - [ ] Care and premium post once, with no repeated shearing or care credit.
+- [ ] Herds, tasks, outlets and crew are pickers; no raw id or tool name appears on the Welfare Desk.
+- [ ] Head, hours and condition are bounded, unit-labelled and defaulted from the lot; the transport limit is shown before booking.
+- [ ] The sale comparison states per outlet whether it pays the multiplier, applies a floor or ignores welfare, and the premium is marked estimate until settled.
+- [ ] A skipped care task is visible with its reason, not silently reassigned.
+- [ ] At 360 px there is no horizontal overflow, axe is clean for serious/critical, and a test names the estimate-to-settled premium transition.
 
 ## Core dependencies (out of scope)
 

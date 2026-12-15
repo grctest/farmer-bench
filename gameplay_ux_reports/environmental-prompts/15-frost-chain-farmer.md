@@ -4,111 +4,116 @@
 
 ## Verdict
 
-Partially supported - the engine runs the whole chain (planting gate, stand kill, bounded frost protection with capacity, structural buffer, harvest-grade gate) and publishes the pieces through tools, previews and alerts, but Guided Farm has no Frost watch card, no night-low bands, no capacity gauge, no priority dialog and no grade preview: the only frost surface is a badge on perennial blocks and an alert sentence that routes the player to Spray.
+Partially supported. Frost appears as a nursery planting gate, a winterisation watch on the Water desk, a stand alert and a microclimate line, but there is no unified frost watch, no arming dialog with protection capacity, and no harvest-grade preview of the chain.
 
 ## What the prompt asks for
 
-- A Frost watch card: the next three nights as `-2 °C (-4 to 0)` with a band, tender crops with hardiness, and a capacity gauge.
-- A planting gate banner that blocks or conditions a tender crop, gives the reason and the crop list, and offers a risk-carrying "plant anyway".
-- Stand kill shown as real: a frost event mutating the stand through a frost factor with the loss attributed.
-- Arming protection from a forecast with cost, method, capacity consumed and expected benefit as an estimate.
-- A night receipt per field: protected or not enough capacity, temperature reached, stand outcome.
+- One card reading the chain before acting: tender crop, stage, forecast night lows with a band, and each crop's hardiness.
+- A planting gate that blocks or conditions a frost-tender crop at sowing, with the reason and the crop list reachable.
+- Stand kill treated as real: a frost event mutating the stand through a frost factor, with the loss attributed.
+- Protection armed from a forecast, consumed correctly overnight, and a clear "out of capacity" state.
 - A structural buffer shown as a bounded benefit, not a magic shield.
-- A harvest-grade preview: grade and price with and without frost before committing.
-- A sale ticket that names the frost grade gate rather than blaming the market.
-- Honest uncertainty: forecast lows are ranges, and an unavailable hardiness value says so.
-- A priority choice when capacity runs out, crew-aware arming orders, and an automation that never silently spends capacity.
-- Accessibility: keyboard path, °C tabular figures with text bands, icon plus text severity, reduced motion, and "hardiness" explained as "how cold a crop can take".
+- A harvest-grade settlement gate with the price effect on the sale ticket.
+- Forecast lows as ranges, and an unavailable hardiness value shown as unavailable.
+- An arming dialog with a field picker showing crop, acreage and hardiness, a method picker with cost, and capacity as a bounded read-only figure.
+- An in-dialog arming receipt (fields armed, capacity before -> after, cost posted) kept separate from the settled night receipt.
+- A priority choice when capacity is short, a capacity gauge announced as text, and a 360 px axe-clean arming dialog.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Frost watch with night lows and a band | no | partial | no | The 7-day strip shows point lows only in the Manual `WeatherCard` (`src/_astro/src/components/play/weather-card.tsx:116-134`); the engine's banded `forecastOutlook` exists (`src/farmbench/engine/observe-views.ts:1864-1885`) but no frontend reads it |
-| Tender crops with hardiness | no | partial | no | Hardiness lives in the engine table (`src/farmbench/engine/water-rights.ts:1232-1246`); `PerennialDesk` shows a `Frost watch` badge for blocks only (`src/_astro/src/components/game/perennial-desk.tsx:218-253`) |
-| Planting gate with reason and override | partial | partial | no | `frostPlantingGate` returns `requiresOverride`, failed-stand risk and warnings (`src/farmbench/engine/water-rights.ts:1260-1312`); the generic plant preview prints them as warning text (`src/farmbench/tools/registry-work-order-planting.ts:1481-1524`); no banner or crop list |
-| Stand kill attributed | partial | partial | partial | `frostKillFactor` and the guard survival factor settle the stand (`src/farmbench/engine/crop-kill-gates.ts:76-90,150-274`); the alert is `crop:frost:<field> has N% frost injury` (`src/farmbench/engine/observe-alerts.ts:1253-1259`) with no night or band |
-| Arming protection with cost and capacity | partial | partial | no | `manage_water_ops` arms a night (`src/farmbench/tools/registry/water-operations.ts:89-95`); cost is $180 (`src/farmbench/engine/water-rights.ts:1320`), capacity 4 (`src/farmbench/engine/water-operations.ts:76`); no Guided Farm action exposes it |
-| Night receipt | partial | partial | partial | Notices `Frost protection on <field>: survival 0.70` are appended (`src/farmbench/engine/water-operations.ts:477-519`) and the status readout lists arms and guards (`src/farmbench/tools/registry/water-operations.ts:330-400`); the journal shows a notice summary |
-| Structural buffer bounded and stated | partial | partial | no | `frostBufferC` adds degrees per protected structure (`src/farmbench/engine/protected-cultivation.ts:92-124`); the buffer is folded into the gate with no line explaining it |
-| Harvest-grade preview with and without frost | no | no | no | The harvest gate refuses with `FROST_RISK` and a `qualityRisk` (`src/farmbench/tools/registry-work-order-harvest.ts:511-575`), but no surface shows grade or price either way |
-| Sale ticket names the frost gate | partial | partial | no | `frostQualityRisk` is folded into the harvest settlement (`src/farmbench/engine/crop-completion-harvest.ts:1184-1188`); the sale ticket shows grade but not its cause |
-| Priority choice when capacity is exhausted | no | no | no | `CAPACITY_EXCEEDED` returns the capacity and pending count (`src/farmbench/engine/water-operations.ts:388-399`); no dialog asks which fields |
-| Crew-aware arming order | partial | partial | no | Work orders bind machine and operator (`src/farmbench/tools/registry/field-work.ts:650-670`); arming is a same-day water-ops action |
-| Honest unavailable hardiness | no | no | no | The hardiness table falls back to `2 °C` silently (`src/farmbench/engine/water-rights.ts:1283`); no unavailable state exists |
+| Unified frost watch with night lows and band | partial | partial | no | The Water desk shows tonight and forecast minimums with a freeze-risk badge (`water-desk.tsx:1158-1184`); the weather strip shows per-day bands (`weather-strip.tsx:37-64`) but no frost row |
+| Tender crops with hardiness | no | no | no | No hardiness value is projected or shown anywhere; the nursery gate uses a night low only (`nursery-card.tsx:192-213`) |
+| Planting gate with reason | partial | no | no | The Nursery card states `Frost gate: an override is required at this low` with failed-stand risk (`nursery-card.tsx:192-203`); the field plant action has no gate |
+| Stand kill with attributed loss | partial | no | no | `frostDamagePct` is published (`observe-views.ts:3874-3876`) and unread; an alert fires at 20% injury (`observe-alerts.ts:1338-1343`) |
+| Arming protection with cost | no | no | no | No protection action exists; frost appears only as an input option (`action-fields.ts:285`) and a nursery override (`action-catalog.ts:1565`) |
+| Capacity gauge | no | no | no | No protection capacity is modelled or shown |
+| Structural buffer | no | no | no | Microclimate shows a frost-pocket offset (`field-desk.tsx:1289-1290`); no buffer or its cap |
+| Harvest-grade preview with and without frost | no | no | no | The harvest action (`action-catalog.ts:260-268`) has no grade preview; sale tickets grade settled lots (`grain-sale-wizard.tsx:119-165`) |
+| Forecast band labelled an estimate | partial | partial | no | Day bands render `p10-p90` (`weather-strip.tsx:50-54`); the frost watch shows single minimums (`water-desk.tsx:1160-1176`) |
+| Frost warning to action | partial | no | no | `suggestions.ts:79-96,180-192` maps a frost alert to the spray action; hints mention the nursery gate (`hints.ts:35`) |
+| Frost damage alert | partial | partial | no | `observe-alerts.ts:1338-1343`; pumpkin fruit-injury alert `observe-alerts.ts:1529-1548` |
+| Perennial and equipment frost echoes | partial | partial | no | `perennial-desk.tsx:233-262` Frost watch badge; `equipment-desk.tsx:1379`; `machine-dossier.ts:1328-1333` |
+| Insurance cause | partial | partial | no | Frost is one fixed cause (`insurance-plan.ts:49`) with no field loss attached (`insurance-claim-wizard.tsx:30-100`) |
 
-Legend: yes = dedicated player-facing surface; partial = reachable through a generic form, list or log; no = absent.
+Legend: yes = the surface exists and covers the requirement; partial = something is shown but a named part is missing; no = nothing player-facing exists.
 
 ## Gaps
 
-- **No frost surface in the Crop desk.** `CropDesk` has stand rows and a harvest-readiness card, but nothing renders the next cold nights, hardiness or capacity; the frost watch exists only for perennial blocks (`src/_astro/src/components/game/perennial-desk.tsx:218-253`).
-- **The suggestion sends frost to the wrong verb.** A frost alert becomes `Protect the crop from frost` with action `spray` (`src/_astro/src/game/suggestions.ts:76-94,175-190`), while the real protection is `manage_water_ops` arming, which is not in the action catalog (`src/_astro/src/game/action-catalog.ts`).
-- **The planting gate is a warning at the bottom of a preview.** Tender crops are gated with an override (`src/farmbench/engine/water-rights.ts:1260-1312`), yet the player meets it as text inside a generic form after choosing the crop, not as a banner with the crop list and a risk statement.
-- **Capacity is invisible until it fails.** `MAX_FROST_ARMS_PER_NIGHT = 4` (`src/farmbench/engine/water-operations.ts:76`) is never shown as a gauge, and the failure state returns a code rather than a "which two fields?" choice.
-- **The night receipt is a notice string.** `survival 0.70` is engine shorthand; there is no per-field card with the reached temperature, the band it did or did not beat, and the stand outcome.
-- **Protection looks stronger than it is.** A successful guard is 0.70 (0.85 on mild nights) (`src/farmbench/engine/water-rights.ts:1364-1378`), plus 3 °C for the guard night (`src/farmbench/engine/water-operations.ts:63`), yet nothing tells the player it is a partial save, not immunity.
-- **The buffer is a hidden modifier.** Structure degrees (`src/farmbench/engine/protected-cultivation.ts:92-97`) change the gate silently.
-- **No grade preview.** The player commits to harvest without seeing `grade if today` versus `grade if frost first` and the price difference.
-- **No glossary.** `hardiness`, `frost protection` and `frost gate` are absent from `src/_astro/src/game/glossary.ts`.
+- No single frost surface: the pieces are spread across the Water desk (`water-desk.tsx:1158-1184`), Nursery card (`nursery-card.tsx:192-213`), Perennial desk (`perennial-desk.tsx:233-262`) and Equipment desk (`equipment-desk.tsx:1379`).
+- Hardiness is not in any projection, so the tender-crop list cannot be built and `hardiness -2 °C` cannot be shown.
+- `frostDamagePct` and the pumpkin injury alert exist, but the stand card reads pest pressure, not frost (`field-stand-card.tsx:179-190`).
+- The frost watch on the Water desk is infrastructure winterisation - `Winterise by day N` - not crop protection; mixing them under one title teaches the wrong model (`water-desk.tsx:1158-1184`).
+- No protection methods (irrigation, covers, wind machine) exist as actions, so there is no arming, no capacity and no night receipt.
+- The frost suggestion routes to `spray` (`suggestions.ts:94-96`), which is not a frost-protection verb.
+- The microclimate frost-pocket offset is buried in a six-field board line (`field-desk.tsx:1281-1293`), with no band and no explanation.
+- No harvest preview shows the grade today versus the grade if frost hits first, and the sale ticket never names a frost grade gate.
+- No in-dialog receipt or priority choice exists because there is no arming dialog.
+- No hardiness "not published" state exists; there is simply no field.
 
 ## Proposed UX
 
-- **Frost watch card at the top of the Crop desk** during cold-risk months: three night rows `Tonight -2 °C (-4 to 0) - estimate`, each with a tender-crop list `Soybeans (hardy to 2 °C), Tomatoes (hardy to 4 °C)`, and a capacity gauge `2 of 4 fields can be protected tonight - $180 each`.
-- **Planting gate banner** when a tender crop is selected: `Soybeans can be planted, but frost would kill them: last expected frost in 9 days (estimate).` with `Choose another crop`, `Plant anyway (30% stand risk)` and a `Why?` disclosure naming hardiness.
-- **Arming dialog:** field picker showing each tender field with its crop and forecast low, method (irrigation, covers, wind machine), `Cost $180`, `Capacity 3 of 4 used`, and `Expected survival: partial - 70% of a freeze loss avoided (estimate)`. Confirm is explicit.
-- **Priority dialog when capacity is short:** `Frost tonight: -3 °C. Capacity for 2 of 3 tender fields. Which two?` with per-field value and a `Cover none and accept the loss` option.
-- **Night receipt card** the next morning: per field `North 40 - protected - reached -3.2 °C (band -4 to 0) - stand kept at 70% of loss avoided` or `Elm field - not enough capacity - stand lost 45%`. The structural buffer line `Protected structure added +2 °C` appears only when it applied.
-- **Harvest-grade preview** in the harvest dialog: `Grade now: No. 2 - $5.80/bu` versus `Grade after frost: No. 3 - $5.42/bu` with the difference in dollars, and a `Harvest now` / `Risk it` pair.
-- **Sale ticket line** `Grade discount: frost injury (harvested after 1 frost night)` so the market is not blamed.
-- **Empty state:** `No frost risk tonight. The watch shows the next three nights.`
-- **Primary flow:** read the watch -> decide (arm, plant, or harvest) -> confirm with cost and capacity -> read the night receipt -> follow the grade to sale.
+- Add a **Frost watch** card to the Crop desk: three night rows (`-2 °C (-4 to 0)`, estimate tag), a tender-crop list with hardiness, and a capacity gauge `2 of 4 fields can be protected tonight` as text plus a native progress element.
+- **Planting gate banner** in the plant dialog: `Soybeans can be planted, but frost would kill them: last expected frost in 9 days (estimate).` with the crop list and a `plant anyway` verb that carries the risk into the preview.
+- **Arming dialog:** field picker rows `North 40 · soybeans · 96 ac · hardiness -2 °C`, method picker `Covers · $18/ac`, capacity consumed as a bounded read-only figure with remaining capacity beside it, and the expected protection labelled an estimate.
+- **Priority choice** when capacity is short: `Frost expected tonight: -3 °C. Capacity for 2 of 3 tender fields. Which two?` - an explicit two-of-three selection before Review, never random coverage.
+- **Arming receipt** inside the dialog: fields armed, capacity before -> after, cost posted, `Arm another field` and `Done`.
+- **Night receipt**, separate and settled: each armed field `protected` or `not enough capacity`, the temperature reached, and the stand outcome; the buffer line says what it did and its cap.
+- **Harvest-grade preview** on the harvest card: `Grade today: 2 · if frost hits first: 3 · -$0.42/bu` before the player commits.
+- **Disabled options stay listed:** `covers already armed here`, `no wind machine available`, `hardiness not published`, each with the reason and a link to the blocker.
+- **Primary flow:** Crop desk -> Frost watch -> read nights and hardiness -> Arm -> choose fields under capacity -> Confirm -> arming receipt -> next morning night receipt -> harvest preview -> sale ticket.
+- **Progressive disclosure:** watch and planting gate on one field first; arming and night receipt early; capacity and buffer mid game; harvest-grade preview and protected-vs-unprotected recap later; hardiness numbers after the first scare.
 
 ## Data and server needs
 
-- Project the next-three-night banded lows from `forecastOutlook` into `WeatherView` (`src/_elysia/app/src/protocol.ts:1163-1166`); the bands already exist (`src/farmbench/engine/observe-views.ts:1864-1885`).
-- Publish per-field planting-gate state (`gated`, `requiresOverride`, `failedStandRisk`, hardiness) rather than only warning strings (`src/farmbench/tools/registry-work-order-planting.ts:1481-1524`).
-- Project frost-arm capacity (`used`, `max`, `remaining`) and the pending arms list into the Guided Farm context; the status tool already builds it (`src/farmbench/tools/registry/water-operations.ts:352-400`).
-- Project the active guard per field (`frostGuardOrdinal`, `frostGuardSurvivalFactor`) so the receipt can state what protection actually bought (`src/farmbench/engine/water-operations.ts:440-526`).
-- Carry `frostQualityRisk` and the pretest grade from the harvest work order into the harvest preview and lot record (`src/farmbench/tools/registry-work-order-harvest.ts:560-575`).
-- Curate `manage_water_ops` as a Guided Farm action (arm/status) so the player never leaves the game surface for the core verb.
-- Keep `redactSeeds` unchanged (`src/_elysia/app/src/sessions/observation.ts:69`): temperatures and survival factors are not seeds.
+- Publish per-crop hardiness as a number or an honest `not published`, with the basis; never render a missing value as `-0 °C`.
+- Publish the next three nights' lows as a band with an estimate basis (the DayCell band already carries `tMinC.p10/p90`; `weather-strip.tsx:50-54`).
+- Publish protection capacity, methods with their costs, and per-night arm limits from the engine rules.
+- Publish the night outcome per field (protected, failed, stand lost, buffer applied) as a settled receipt separate from the arming receipt.
+- Surface `frostDamagePct` (`observe-views.ts:3874-3876`) and the frost alert reason on the field card.
+- Publish the harvest-grade gate: grade with and without frost and the price delta, so the preview is settled engine values, not UI arithmetic.
+- Attach the field loss record to an insurance claim instead of a bare cause list.
 
 ## Accessibility
 
-- Keyboard path: Frost watch -> gate banner -> arming dialog -> field choice -> confirm -> night receipt; focus trapped in the dialog and restored to the watch card.
-- Temperatures use °C with tabular figures and a text band; capacity is both a number and a text bar (`2 of 4 fields`).
-- Frost severity and grade changes use icon plus text, never colour alone; a night chip reads `Frost -2 °C (band -4 to 0)`.
-- Reduced motion: the receipt appears settled and the capacity gauge does not animate.
-- Plain 8th-grade copy; "hardiness" is explained as "how cold a crop can take", and both "hardiness" and "frost protection" need glossary entries.
+- Keyboard path: Frost watch -> gate banner -> arming dialog -> field choice -> method -> confirm -> night receipt.
+- Temperatures use °C with tabular figures and a text band; capacity is a number and a text bar (`2 of 4 fields protected`), never a bar value alone.
+- Frost severity and grade changes use icon plus text, never colour alone.
+- Reduced motion: the night receipt appears settled and the capacity gauge does not animate.
+- At 360 px the arming dialog and gauge reflow to one column with no horizontal scroll and 44 px field rows.
+- Axe serious/critical clean with the arming dialog open; each field option's accessible name includes the crop and hardiness its visible row shows; Escape returns focus to the Frost watch card.
+- Plain 8th-grade copy; "hardiness" is explained as "how cold a crop can take".
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows cold can hurt plants and that forecasts are uncertain.
-- **Likely misconception:** that any frost kills everything, or that armed protection is a guarantee. The hardiness list corrects the first; the night receipt with its honest survival factor corrects the second.
-- **First success:** arming two fields on a cold night and reading a receipt that says protected, with the stand intact.
+- **Prerequisites:** cold can hurt plants and forecasts are uncertain.
+- **Likely misconception:** that any frost kills everything, or that armed protection is a guarantee; the hardiness list and the forecast band correct the first, and the night receipt with its honest outcome corrects the second.
+- **First success:** arming two fields on a cold night and reading a receipt that says protected with the stand intact.
 - **Teaching order:** frost watch -> planting gate -> stand kill -> arming -> capacity -> buffer -> harvest-grade gate.
-- **Safe practice:** practice mode with a guaranteed mild frost where the worst outcome is a lesson, not a loss.
+- **Safe practice:** a practice run with a guaranteed mild frost where the worst outcome is a lesson, not a loss.
 
 ## Usability risks
 
-- **The forecast low is read as exact** - prevention: every night shows a band and an estimate label; recovery: the receipt uses the observed temperature.
-- **Protection is assumed unlimited** - prevention: the capacity gauge is always on the card, and the arming dialog names the fields left out; recovery: the priority choice.
-- **The buffer is assumed to be a shield** - prevention: show its cap and its line on the receipt; recovery: the receipt states what the buffer did.
+- **The forecast low is read as exact** - prevention: every night shows a band and an estimate label; recovery: the night receipt uses the observed temperature.
+- **Protection is assumed unlimited** - prevention: the capacity gauge is always on the card and the dialog names the fields left out; recovery: the priority choice.
+- **The buffer is assumed to be a shield** - prevention: show its cap and its effect on the receipt; recovery: the receipt states what the buffer did.
 - **A downgraded grade is blamed on the market** - prevention: the sale ticket names the frost grade gate; recovery: the harvest summary attributes it.
-- **Trust risk: `survival 0.70` reads as "70% saved"** - prevention: phrase it as "partial protection - most of the freeze loss avoided" with the fraction explained; recovery: the stand outcome shows what happened.
+- **A protection method disabled with no visible reason** - prevention: it stays in the picker with `covers already armed here` or `no wind machine available`; recovery: the dialog links to the blocker.
+- **A missing hardiness value read as zero** - prevention: `not published` renders distinctly and never as `-0 °C`; recovery: the stage and the forecast band still inform the choice.
 
 ## Emotional experience and pacing
 
 - **Before:** quiet vigilance as the first cold nights appear on the watch.
 - **During:** a tense evening deciding which fields to protect, then a held breath as the night passes.
-- **After:** relief when the receipt says protected, and fair grief when the band was colder than expected - both honest.
-- **Peak and ending:** the peak is the night receipt; the ending is the harvest grade. Remove helplessness: there is always a choice, even a priority choice.
+- **After:** relief when the receipt says protected, and fair grief when it says the band was colder than expected - all honest.
+- **Peak and ending:** the peak is the night receipt; the ending is the harvest grade. Remove helplessness: there is always a choice, even if it is a priority choice.
 
 ## Juice and feedback moments
 
 - **Forecast low drops into frost range** (level 1): the night chip turns to a frost icon with text and the band, no alarm; reduced motion: static; sound: none.
 - **Night receipt** (level 2): each field's line settles to protected or lost in order; reduced motion: all lines at once; sound: one soft cold-wind hush, opt-in.
-- **Protection succeeds** (level 3, milestone): the stand stays green and the capacity gauge empties with a single fill; reduced motion: final state; sound: one quiet relief note, opt-in.
+- **Protection succeeds** (level 3): the stand stays green and the capacity gauge empties with a single fill animation; reduced motion: final state; sound: one quiet relief note, opt-in.
 - **Harvest grade posts** (level 2): the grade chip lands on its final letter and the price line updates.
 
 ## Open questions
@@ -128,6 +133,12 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - [ ] Arming shows cost and capacity, and capacity exhaustion forces an explicit priority choice.
 - [ ] The harvest preview shows grade and price with and without frost before the player commits.
 - [ ] The structural buffer's effect is bounded and stated on the receipt.
+- [ ] Arming ends in an in-dialog receipt with fields armed, capacity before -> after and cost posted, separate from the settled night receipt.
+- [ ] The arming dialog uses a field picker showing crop, acreage and hardiness, and a method picker with cost, with no id typed.
+- [ ] A field or method that cannot be armed is a disabled option with its reason written out.
+- [ ] A missing hardiness value reads "not published", never zero.
+- [ ] The arming dialog at 360 px has no horizontal overflow, is axe serious/critical clean, and Escape returns focus to the Frost watch card.
+- [ ] A test names the behaviour: capacity exhaustion forces an explicit priority choice before Review.
 
 ## Core dependencies (out of scope)
 
@@ -135,20 +146,3 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Whether the field buffer is packaged into the harvest gate is engine behaviour; the UI reports the settled grade.
 - Protection capacity and per-night arm limits are engine rules; the UI shows them but cannot raise them.
 - Forecast uncertainty is engine weather data; the UI must always show the band and never a false precise low.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
-- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - **No frost surface in the Crop desk.** `CropDesk` has stand rows and a harvest-readiness card, but nothing renders the next cold nights, hardiness or capacity; the frost watch exists only for perennial blocks (`src/_astro/src/components/game/perennial-desk.tsx:218-253`).
-  - **The suggestion sends frost to the wrong verb.** A frost alert becomes `Protect the crop from frost` with action `spray` (`src/_astro/src/game/suggestions.ts:76-94,175-190`), while the real protection is `manage_water_ops` arming, which is not in the action catalog (`src/_astro/src/game/action-catalog.ts`).
-  - **The planting gate is a warning at the bottom of a preview.** Tender crops are gated with an override (`src/farmbench/engine/water-rights.ts:1260-1312`), yet the player meets it as text inside a generic form after choosing the crop, not as a banner with the crop list and a risk statement.
-  - **Capacity is invisible until it fails.** `MAX_FROST_ARMS_PER_NIGHT = 4` (`src/farmbench/engine/water-operations.ts:76`) is never shown as a gauge, and the failure state returns a code rather than a "which two fields?" choice.
-  - **The night receipt is a notice string.** `survival 0.70` is engine shorthand; there is no per-field card with the reached temperature, the band it did or did not beat, and the stand outcome.
-  - **Protection looks stronger than it is.** A successful guard is 0.70 (0.85 on mild nights) (`src/farmbench/engine/water-rights.ts:1364-1378`), plus 3 °C for the guard night (`src/farmbench/engine/water-operations.ts:63`), yet nothing tells the player it is a partial save, not immunity.
-  - **The buffer is a hidden modifier.** Structure degrees (`src/farmbench/engine/protected-cultivation.ts:92-97`) change the gate silently.
-  - **No grade preview.** The player commits to harvest without seeing `grade if today` versus `grade if frost first` and the price difference.
-  - **No glossary.** `hardiness`, `frost protection` and `frost gate` are absent from `src/_astro/src/game/glossary.ts`.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

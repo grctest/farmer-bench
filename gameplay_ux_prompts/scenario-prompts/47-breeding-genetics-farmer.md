@@ -44,6 +44,11 @@ You are not farming for this year; you are farming for the calf that is not born
 | Embryo transfer | Genetics > Protocols | Donor, recipient, embryo | Records the transfer with donor genetics stamped |
 | Cull | Genetics > Cull | Animal, outlet | Posts the cull value with a genetics premium or discount |
 
+- **Sire and dam:** pickers from the herd ledger, each row with tag, breed and index; the pairing preview recomputes on change and no animal id is ever typed.
+- **Index weights:** bounded sliders with a unit and a default equal to the current selection goal, and the sum stays visible at 100%.
+- **Protocol and AI date:** the protocol is a picker of defined protocols with their days and cost; the AI date is read-only, derived from the protocol's heat date.
+- **Ledger paging:** the limit is a bounded picker (25/50/100 rows) with the cap indicator and a stable cursor that survives a page change.
+
 ## Screens and panels
 
 - **Herd genetics header:** herd, average inbreeding, top sire, open cows, bred cows, pending AI, embryos, expected calving window.
@@ -61,6 +66,8 @@ You are not farming for this year; you are farming for the calf that is not born
 - **After commitment:** journal in plain language ("Mated Cow 214 to Bull 12 by AI; conception expected in 21 days; inbreeding 1.8%"), inbox with a link to the animal, cash and record deltas.
 - **Warnings:** inbreeding near the ceiling, dam out of the window, pending AI unresolved, protocol overdue, cull under withdrawal or standstill.
 - **Never hide:** that a conception is a probability, not a promise; that a cull premium is state-derived; or why a mating was rejected.
+- **In-dialog receipt:** each mating, protocol booking, transfer and cull ends on a receipt - the record written, the index and inbreeding values, the cost and the next date - with a "Plan another".
+- **Deal visible before commitment:** the mating dialog puts the index change, the inbreeding before/after against the ceiling, the semen cost and the expected conception band in one block; the receipt repeats those values instead of a different calf card appearing later.
 
 ## Progression and unlocks
 
@@ -93,6 +100,8 @@ You are not farming for this year; you are farming for the calf that is not born
 - The pedigree tree has a text outline and the ledger a table view.
 - Reduced motion removes the pedigree and count-up animations; the numbers are final.
 - 8th-grade copy; EPD, index, inbreeding coefficient, sync protocol, timed AI and embryo transfer are explained on first use.
+- At 360 px the mating matrix, passport and protocol cards stack without horizontal overflow; animal rows and sliders keep 44 px targets, and axe reports no serious/critical violations with the mating dialog open.
+- The over-ceiling badge is a word plus an icon in the accessible name ("over the 8% ceiling at 9.4%"), never colour alone.
 
 ## Player mental model and learnability
 
@@ -109,6 +118,9 @@ You are not farming for this year; you are farming for the calf that is not born
 - **Pending timed AI is forgotten** - prevention: the protocol timeline and the herd chip show pending AI with its date; recovery: the alert opens the protocol.
 - **A conception is read as a birth** - prevention: the timeline distinguishes bred, checked and calved states; recovery: the gestation bar and calving date.
 - **Trust risk - the cull premium looks guaranteed** - prevention: the cull card marks the premium as a quote and shows its inputs; recovery: the settled ticket.
+- **A dam outside the breeding window is selectable** - prevention: out-of-window animals stay listed but disabled with "next heat in 12 days"; recovery: the window action opens the timeline.
+- **Pending timed AI is read as a completed breeding** - prevention: the chip says "timed AI booked for day 181", not "bred"; recovery: the chip opens the protocol.
+- **The ledger cap is read as the whole herd** - prevention: the cap indicator says "showing 50 of 212 animals" with the cursor; recovery: paging with a stable cursor.
 
 ## Emotional experience and pacing
 
@@ -143,6 +155,11 @@ You are not farming for this year; you are farming for the calf that is not born
 - [ ] The genetics ledger is paged, capped and free of duplicates.
 - [ ] A cull shows the state-derived value and the outlet gate.
 - [ ] The recap separates one-year economics from multi-year genetic potential.
+- [ ] Sire, dam, protocol and semen are pickers from the herd's own lists; no raw animal id or tool name appears on the Genetics screen.
+- [ ] Index weights are bounded, unit-labelled and defaulted, and their sum is visible.
+- [ ] A pairing shows index and inbreeding together, and an over-ceiling pairing is disabled with the ceiling, the value in words and alternative sires.
+- [ ] The ledger states rows shown out of total and keeps a stable cursor across pages.
+- [ ] At 360 px there is no horizontal overflow, axe is clean for serious/critical, and a test names that a conception is shown as a probability, not a birth.
 
 ## Core dependencies (out of scope)
 

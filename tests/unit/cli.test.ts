@@ -14,6 +14,7 @@ import {
   validateLeaderboard,
   writeRunResultRecord,
 } from '../../src/farmbench/runner/results.ts';
+import { readSeasonManifest } from '../../src/farmbench/season/manifests.ts';
 
 function validScore(total: number) {
   const nav = {
@@ -177,6 +178,16 @@ describe('CLI', () => {
       ),
     ).toBe(2);
     expect(errors[0]).toContain('--driver ai requires --provider and --model');
+    expect(
+      await runCli(
+        ['run', '--driver', 'noop_loop', '--session-span', '7'],
+        () => {},
+        (text) => errors.push(text),
+      ),
+    ).toBe(2);
+    expect(errors.at(-1)).toContain(
+      '--session-span is only supported with --driver ai',
+    );
 
     const output: string[] = [];
     const aiExit = await runCli(
@@ -190,6 +201,8 @@ describe('CLI', () => {
         'scripted-model',
         '--seed',
         'cli-ai-driver',
+        '--session-span',
+        '7',
       ],
       (text) => output.push(text),
       (text) => errors.push(text),
@@ -201,6 +214,8 @@ describe('CLI', () => {
     expect(report.provider).toBe('scripted');
     expect(report.models).toEqual(['scripted-model']);
     expect(report.attempts).toHaveLength(1);
+    const stored = await readSeasonManifest(dataDir, 'cli-season');
+    expect(stored.attempts[0]?.modelSettings?.sessionSpanDays).toBe(7);
     rmSync(dataDir, { recursive: true, force: true });
   }, 120_000);
 

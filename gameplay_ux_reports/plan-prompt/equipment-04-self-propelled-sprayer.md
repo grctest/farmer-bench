@@ -4,150 +4,142 @@
 
 ## Verdict
 
-**Partially supported** - the spray action, a wind line in pest triage and a calibration stamp table exist, but certification, calibration intervals, drift/buffer, PHI/REI dates and the overdue-calibration consequence are never shown together before a pass, so the "crop doctor" gate fantasy is missing.
+**Partially supported** - the sprayer's care loop is well surfaced (tank residue, stored product, label reference, calibration consequence board, pollinator notices, rinsate, boom spills), but the spray decision itself is still a bare field-work form: wind, buffer, PHI/REI, bee hazard and applicator certification are never assembled into one pre-flight, and an uncalibrated pass posts its waste to the inbox instead of stamping the field.
 
 ## What the prompt asks for
 
-- Acquire and run a T3 self-propelled sprayer (400 L tank, 36.6 m boom, 14 ac/h, 12 L/h) respecting the 35-day lead.
-- Make applicator certification and boom calibration first-class gates, not footnotes.
-- Preview wind, drift, buffer, PHI/REI and bee hazard before every pass.
-- Show the cost of an overdue calibration as over-application, overlap waste and a drift notice.
-- Keep wear, fuel, repair and resale legible on a $140,000-class asset.
-- Guided Farm: a Machinery Shop card, a Spray Plan card on pressured fields, a Certification chip on the crew panel.
+- Acquire and run the self-propelled sprayer as the backbone of crop protection, treating the 35-day lead as a planning constraint.
+- Make certification and calibration first-class gates: certified applicator, WPS handler, spray-hand specialty, boom calibration with its 180-day clock.
+- Show wind, drift, buffer and bee hazard before a pass, with Spray disabled and a named reason when unsafe, overridable only with an explicit acknowledgement where legal.
+- Show the cost of an overdue calibration as over-application, overlap waste and a drift notice - a named consequence, not a badge.
+- Keep the machine's wear, fuel, repair, service and resale/NAV legible.
+- Guided Farm: a Machinery Shop card, a Spray Plan card on fields with pest pressure, a certification chip on the crew panel.
 - Manual: spray work order, calibration panel, drift check dialog, refuel, repair and auction.
-- AI cockpit: spray decisions with wind, certification, calibration state and crop-protection outcome.
-- Core loop: notice the pest alert and window, choose spray/wait/contractor/calibrate, confirm the drift and label preview, see efficacy and waste, then refuel/recalibrate/service.
-- Failure handling: no certified applicator queues the order, high wind offers a window forecast or contractor, overdue calibration is allowed with consequences pre-shown, and every rejection rolls back.
-- Accessibility: wind as a number plus a labeled band, announced icon-labelled warnings, a keyboard path, tabular numbers and reduced motion for the wind animation.
+- AI cockpit: spray decisions with wind, certification, calibration state and the crop-protection outcome.
+- Failure recovery: no certified applicator (queue, do not lose the order), wind too high (wait window or contractor), overdue calibration (allowed, consequences pre-shown), empty tank, breakdown, lien-blocked sale, rollback without consuming chemical or cash.
+- Workers and automation: bound applicator, contractor fallback, sprays staged by window, advisor warnings, copilot proposal for approval.
+- Accessibility: wind as a number plus a labelled band (never colour alone), announced warnings, keyboard path, tabular numbers, reduced motion.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Spray action bound to a machine and operator | partial | partial | partial | `spray_field` takes `machine_id` and `operator` (`action-catalog.ts:106-116`); the Equipment desk prefills ids from a selected machine (`equipment-desk.tsx:120-133,206-231`) |
-| Shop card with sprayer spec, prices and 35-day lead | no | no | no | The Equipment shop tab is one generic "Buy machinery" button (`shop-dialog.tsx:124-133`); catalog values exist (`equipment.json:169-195`) |
-| Wind shown before a pass | partial | no | no | Pest triage prints one wind number from today's weather (`pest-triage-wizard.tsx:127-135`); field wind warning in the dossier (`machine-dossier.ts:1232-1243`) |
-| Wind bands, drift and buffer | no | no | no | Only the 5 m/s guideline constant (`machine-dossier.ts:936,1235-1241`); engine has label wind, drift and buffers (`application-constraints.ts:288-291,335-346,525-645`) |
-| PHI / REI dates | partial | no | no | Triage echoes pest-record window fields by name (`pest-triage-wizard.tsx:126,267-276`) but computes no dates against the harvest ETA |
-| Bee hazard | partial | no | no | Bloom note with an apiary/hive check (`pest-triage-wizard.tsx:185-207`); no chip in the spray form |
-| Applicator certification as a gate | partial | no | no | A certification ledger exists for workers (`crew-plan.ts:628-644`); the spray flow never reads it |
-| Calibration stamps | no | partial | no | Table of kind, last calibrated day and days since (`equipment-desk.tsx:979-1039`; `machine-dossier.ts:730-767`) |
-| Calibration interval / overdue state | no | no | no | No interval in `MachineCalibrationView` (`protocol.ts:1055-1058`); the engine knows `calibrationOverdue` (`machinery-system.ts:1270-1290`) |
-| Overdue consequence: waste and drift notice | no | partial | no | Engine posts over-application waste and a drift notice (`machinery-system.ts:1229-1310`); the UI shows neither before nor after |
-| Contractor spraying fallback | partial | partial | no | Spraying quote and service label (`contractor-desk.tsx:38-55`; `crew-plan.ts:9-10`) but no comparison inside the spray dialog |
-| Machine card: condition, hours, fuel, service, calibration | no | partial | no | Machine dossier and service sections (`equipment-desk.tsx:758-1074`); raw field list rather than a sprayer card |
-| Persistent drift notice on the field | no | no | no | No component or projection carries a drift record |
-| Sale shows net proceeds and NAV | no | partial | no | Auction check lists dependents only (`equipment-desk.tsx:1281-1322`; `machine-dossier.ts:639-696`) |
+| Shop card with prices, capability and 35-day lead | partial | partial | no | Dealer row shows tier, boom width, new/used/lease, lead and capabilities (`shop-dialog.tsx:246-311`); compare table shows delivery and cash after (`shop-dialog.tsx:324-391`); NAV impact is explicitly deferred (`shop-dialog.tsx:392-395`) |
+| On-order tracking against a pest window | partial | partial | no | Delivery window with days left (`equipment-desk.tsx:1584-1614` via `machine-dossier.ts:1353-1378`); no calendar or window being missed |
+| Certified applicator and WPS handler as a visible gate | partial | partial | no | Spray requires both certs plus the spray_hand specialty (`field-work.ts:374`); crew certs listed (`workforce-panel.tsx:109-149`, `people-desk.tsx:1471-1520`); no chip on the spray plan |
+| Calibration age, due date, overdue chip and consequence | yes | partial | no | Calibration board with interval, due day, days left, overdue tone, consequence and a Calibrate CTA (`equipment-desk.tsx:1662-1756`; `machine-dossier.ts:436-453,795-873`); projected per machine (`protocol.ts:3028-3040`; `observation.ts:3642-3668`) |
+| Wind, drift, buffer, PHI/REI and bee hazard before the pass | partial | partial | no | Label reference card has max rate, wind cap, PHI, REI, rainfast, buffer, stage window and bloom restriction (`pest-desk.tsx:1954-2067`); today's wind in triage (`pest-triage-wizard.tsx:126-158`); field drift codes (`field-desk.tsx:1056-1062,1300-1316`); the spray form asks only rate, water and nozzle (`action-fields.ts:553-565`) |
+| Named reason and disabled Spray when unsafe | partial | partial | no | The engine computes the drift decision and refuses with code, risk, tolerance and detail (`field-work.ts:391-414`); the form is not pre-checked, so refusal arrives after submit |
+| Deal before commitment: chemical, fuel, hours, round cost, cash after | partial | partial | no | Generic Details -> Review with dry-run preview and hash (`action-dialog.tsx:421-511`); settlement line items when the tool returns them (`action-dialog.tsx:983-1073`); no spray-specific cost stack |
+| Pass receipt with hectares, litres, efficacy, waste, drift stamp | partial | partial | no | Receipt stage with do-another (`action-dialog.tsx:443-456,883-982`); generic outcome banner, no spray ticket |
+| Drift notice persisted on the field | no | no | no | The uncalibrated pass posts an inbox notice (`machinery-system.ts:1329-1337`); no field-level drift record is published |
+| Sprayer hygiene, stored product, rinsate, pollinator notices | yes | partial | no | Care card with machines/residue, label pre-flight, stored product, notices, rinsate, contamination and boom spills (`sprayer-hygiene-card.tsx:19-461`); projection (`protocol.ts:3985-4022`) |
+| Refuel, repair, service, resale and auction | partial | partial | no | Fuel gauges (`equipment-desk.tsx:1428-1490`), service marker (`:1616-1660`), auction dependants (`:1998-2039`), fuel desk (`protocol.ts:2917-2943`); auction shows no hammer/net |
+| Contractor fallback from a blocked spray | partial | partial | no | Contractor desk exists in the office (`office-dialog.tsx:170-175`); the blocked spray dialog does not offer it |
 
-Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
+Legend: yes = the mode exposes the task end to end; partial = an action or readout exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- The spray form is a generic schema form: `spray_field` exposes `field_id`, `machine_id` and `operator` (`action-catalog.ts:106-116`), and nothing reconstructs the label gates (`maxWindMph`, `phiDays`, `reiHours`, `bufferM`, restricted-use certification) that the engine evaluates (`application-constraints.ts:209-263,371-377`).
-- Certification is not a gate in the flow. The crew ledger knows certifications (`crew-plan.ts:628-644`) and the engine refuses restricted-use application without one (`application-constraints.ts:371-377`), but the spray dialog never says "no certified applicator" or offers training.
-- Calibration is a passive table, not a panel: it shows a day and "days since" (`equipment-desk.tsx:1010-1036`) with no interval, no expiry date and no "Overdue" chip, even though the engine treats a missing or stale stamp as overdue and debits cash (`machinery-system.ts:1270-1310`).
-- The drift/buffer idea has no visual: wind is one number in triage (`pest-triage-wizard.tsx:132-135`), with no safe/caution/unsafe band, no downwind sensitive-site direction, no buffer ring and no bee-hazard chip.
-- PHI/REI are echoed as record keys, not resolved dates: the triage preview prints the raw window entry (`pest-triage-wizard.tsx:267-273`) without comparing it to the field's harvest ETA.
-- No sprayer shop card, no tank/boom/burn comparison and no lead-time warning: the shop Equipment tab is a single button (`shop-dialog.tsx:124-133`), so the 35-day lead is invisible until the machine record has `leadTimeDays` (`protocol.ts:1037-1039`).
-- The post-pass story is absent: there is no efficacy/cost/waste ticket, no drift notice stamp and no link from a waste line back to the calibration that caused it.
-- The auction check shows dependents only (`equipment-desk.tsx:1281-1322`); hammer, commission, transport, lien and NAV delta are not shown before listing.
-- Suggestions and hints stop at "check the label, wind and harvest interval" (`hints.ts:9-10`, `suggestions.ts:91-95`); no suggestion ever names a spray window, a calibration or a certification.
+- The Spray button is blind to wind. The engine's drift decision (`field-work.ts:391-414`) is only seen after submit; the form (`action-fields.ts:553-565`) has no wind number, band or product cap.
+- The label facts exist twice and neither is the decision. The reference card (`pest-desk.tsx:1954-2067`) lists caps and intervals, while the spray dialog has no PHI/REI date, buffer distance or bee-hazard chip.
+- Rate is unbounded: `rate_l_ac` has `min: 0` and no max, step or tank-limited ceiling (`action-fields.ts:554`), though the engine enforces the label max (`field-work.ts:421-438`).
+- No certification chip before the pass. The crew ledger and training exist (`people-desk.tsx:1471-1520`), but nothing on the spray plan says "no certified applicator", and the order is refused rather than queued.
+- `sprayStop` is typed and rendered by the field desk (`field-desk.tsx:1056-1062,1103-1124,1300-1316`) but it is not in `MachineView` or `DealerMachineView`; the row shows a raw work-window code, not a labelled window.
+- No drift record on the field: contamination and boom spills are persisted (`protocol.ts:3985-4004`), but a plain drifted pass has no field stamp to inspect.
+- The 35-day lead is not a planning surface: the shop row shows it (`shop-dialog.tsx:293-297`) and the dossier draws the delivery window (`equipment-desk.tsx:1584-1614`), but no surface says which pest or PHI window the delivery misses.
+- No post-pass efficacy ticket: the work-order desk shows status (`work-orders-desk.tsx:110-146`), not chemical used, efficacy, overlap waste and drift in one receipt.
+- Auction is blind: dependent orders, fields and same-capability machines are listed (`equipment-desk.tsx:1998-2039`), but no hammer estimate, commission, transport or net appears before listing.
+- The 400 L in the prompt is the diesel tank in the catalog (`equipment.json` sprayer_self_propelled, `fuel_capacity_l: 400`); no spray-tank capacity is published, so it cannot be shown as chemical capacity.
 
 ## Proposed UX
 
-- **Equipment > Sprayer card** (selected machine): a compact header with boom width, 400 L tank, 14 ac/h, 12 L/h, condition ring, fuel gauge, service countdown and two gate chips - `Calibration: overdue 12 d` and `Applicator: certified` - each linking to its panel. A one-line cost strip reads "Overdue calibration: +18% chemical, +overlap waste, drift notice per pass" when true.
-- **Spray Plan card** on a field with pest pressure: target pest with pressure, product picker, then a drift gauge whose needle sits in a labeled band (`Safe < 3 m/s · Caution 3-5 · Unsafe > 5`), a small compass showing the wind blowing toward or away from the nearest sensitive site (water, homes, hives), a buffer ring with distance, PHI/REI dates beside the harvest ETA, and a bee chip (`Bloom - hives within range`) when triage would raise it.
-- **Drift check dialog** before confirming: a three-gate checklist - calibration (with days left), applicator certification, weather/label - each green, amber or red with a plain reason. The primary button is `Spray` and is disabled with the first failing reason; secondary buttons are `Wait for window` (next 7 days from `WeatherView.days`, best window highlighted) and `Hire contractor` (spraying quote with acres and per-acre basis).
-- **Calibration panel**: one row per calibration kind with interval, last stamp, days remaining, an `Overdue` chip and the named consequence ("you are paying for over-application and overlap waste"). `Calibrate` is one click and the preview shows the worker-hours cost and the new expiry date (`machinery-logistics.ts:112-120`).
-- **Certification card** on the crew panel: applicator and WPS handler rows with `Certified`/`Expires day N`/`Train` and the exam cost; the spray order queues with a "waiting for a certified applicator" badge instead of failing silently.
-- **Post-pass ticket**: efficacy, chemical used, a waste split (`over-application`, `overlap`), fuel litres, engine hours and the resulting drift notice stamped on the field record with its reason and day.
-- **Primary flow:** pest alert -> Spray Plan card -> drift check -> (calibrate / certify / wait / contractor if blocked) -> confirm -> pass ticket -> field drift record -> service or refuel.
-- **Machine card consolidation:** move the sprayer-specific rows (tank, boom, calibration, bound orders) above the generic parts/booking tables so the desk reads as a machine story, not a record dump.
+- **Shop > Machinery > Self-propelled sprayer card**: "T3 · 36.6 m boom · 14 ac/h", $140,000 new / $73,500 used / $3,150/mo lease, "Special order - arrives in 35 days", "sprays and transport", plus a certification chip reading "Needs a certified applicator" with a link when the crew cannot staff it. The compare row adds "days until delivery vs your next pest window".
+- **Spray Plan card** on a field with pest pressure (Pest desk, beside Pressure/Threshold): target pest and product, a wind gauge with safe/caution/unsafe bands against the product cap, buffer distance and nearest sensitive site, PHI and REI dates, bee-hazard chip, expected efficacy, chemical litres and cost, fuel and hours. Primary verb `Plan spray`; secondary `Wait for window` and `Hire a contractor`.
+- **Drift check dialog** as the review step: one row per gate - certified applicator, calibration current, wind, buffer, PHI, REI, bee hazard - each with a green tick, an amber advisory or a red block and a plain reason. Wind reads "6 kph from the south-west · cap 16 kph for this product" with the needle in its labelled band. When a gate blocks, the footer replaces `Spray` with the real exits: `Wait - best forecast day N`, `Calibrate now`, `Book a contractor`.
+- **Confirm sheet**: product and rate, acres, litres drawn, chemical cost, fuel, applicator hours, round cost, cash after, machine and operator, PHI date, and "harvest is blocked until day N" when the PHI crosses a harvest window. Estimates are labelled as estimates.
+- **Pass receipt**: hectares sprayed, litres used, efficacy, overlap or over-application waste as a line item, drift verdict, fuel, hours, wear, and a link to the field record, with `Spray another field`.
+- **Field drift stamp**: a dated entry with the cause (uncalibrated, wind, buffer), neighbour-complaint risk if any, and an explicit "cleared by a later clean pass?" state rather than silent decay.
+- **Machine card**: condition ring, diesel gauge, rated burn, service countdown, calibration chips per kind with due day, mounted boom/nozzle setup, bound spray orders, resale and book value, and a `Spray history` expander of the last passes.
+- **Certification card** in the crew panel: applicator and WPS handler status per worker, the spray_hand specialty, and a `Train` action that opens `manage_workforce` with the exam preselected.
+- **Auction card**: hammer estimate, commission, transport, relist fee, lien state and net estimate before listing; the settlement reconciles each line.
+- Primary flow: Shop > Machinery -> order with lead warning -> on-order countdown -> delivery -> certify and calibrate -> pest alert -> Spray Plan -> drift check -> confirm sheet -> receipt -> drift/refuel/service -> resale review.
 
 ## Data and server needs
 
-- Extend `MachineView` (`protocol.ts:1018-1053`) with sprayer-relevant fields already in engine state where available: spray tank level/capacity, boom width, burn L/h, calibration kind stamps with interval days, and a derived `calibrationOverdue` flag rather than re-deriving it in the client.
-- Add a typed `SprayPlanView` to `EquipmentDeskView` (`protocol.ts:994-997`) or `TurnContext`: product options, label limits (`maxWindMph`, `phiDays`, `reiHours`, `bufferM`, restricted-use), resolved PHI/REI dates for the selected field, nearest sensitive-site bearing/distance, bee-hazard state, expected efficacy and chemical/fuel cost, and the overdue-calibration waste estimate.
-- Project today's and the 7-day `windMs` series from `WeatherView.days` (`protocol.ts:1152-1166`) into the window forecast; surface the engine's spray work-window status (`machine-dossier.ts:1049-1054`) instead of a client guess.
-- Project applicator certification from crew records (`crew-plan.ts:628-644`) into a small `ApplicatorStatusView` and read it in the spray preview.
-- Add named preview details for `spray_field` and `calibrate_equipment` so the form shows cost, worker-hours, expiry reset and gate outcomes before submit.
-- Expose the drift notice as a bounded field/record entry so the Equipment and Field desks can read the same record; keep seed redaction in `observation.ts`.
-- No new route: the session context and existing specialist tools carry the data (`sessions.ts:40-178`).
+- Project the engine's drift geometry and spray work-window verdict into `TurnContext.fields` or a typed `SprayPlanView`, so the planner can draw wind, buffer and nearest sensitive site instead of only the raw refusal in the inbox.
+- Publish the per-product label block already in the label catalog (`protocol.ts` SprayLabelCheckView `4007-4022`) with the selected field's stage and PHI/REI clocks, so the dialog can name which gate applies.
+- Project applicator readiness: worker certifications and specialties for the spray operation plus the enabling `manage_workforce` action, so the chip is actionable.
+- Add a typed `SprayPlanView` with wind now and forecast band, buffer, nearest sensitive distance, bee-hazard state, PHI/REI dates, expected efficacy, litres, cost, fuel, hours and machine/operator binding.
+- Return the drift decision as data in the spray dry run (code, risk, tolerance, detail), not only as a refusal payload.
+- Persist a drift record with field, day, product, cause, magnitude and complaint path, and project it to the field record.
+- Surface `cancel_machine_order` on the on-order card with its terms, and project dealer lead time against the next relevant crop window.
+- Project the dealer auction quote (hammer, commission, transport, relist, lien, net) into the listing preview.
+- No new route: the session context already carries machines, sprayer hygiene and pest labels; keep seed redaction in `observation.ts`.
 
 ## Accessibility
 
-- Wind is always a number plus words ("4.2 m/s - caution"): the band is a label, not a color; the gauge has `aria-valuetext`.
-- Every gate chip pairs an icon with text and an `aria-live="polite"` announcement when it changes from green to red.
-- Keyboard path: Spray Plan card -> drift check -> gate list (Tab per gate, Enter opens calibrate/train) -> Wait/Contractor/Spray.
-- Buffer and compass are text-described ("wind toward the creek, 240 m buffer required, 310 m available"), never direction-only.
-- Tabular numbers and units (m/s, m, L, L/h, days, $) with AA contrast; reduced motion makes the needle and buffer ring jump to the final reading while the band text updates.
+- Keyboard path through planner, drift check and confirm; Escape closes the planner back to the field card with focus returned, matching the Escape/discard discipline of `action-dialog.tsx:215-235`.
+- Wind is always a number plus a labelled band and an icon, never colour alone; the band text updates instantly under reduced motion.
+- The Spray/Wait/Contractor row keeps 44 px targets (the existing `min-h-10` control pattern in `action-inputs.tsx:483-607`).
+- Every gate row announces its state in text (`aria-live="polite"` on the review summary), and a blocked Spray's accessible name includes the disabled reason.
+- At 360 px the planner stacks field, gates and deal into one column with no horizontal overflow.
+- Tabular figures for rate, litres, cost and wind; reduced motion keeps the needle static and the numbers final (`global.css:216`).
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student reads a pest alert and a field pressure number, and knows a sprayer needs a certified applicator and a calibrated boom.
-- **Likely misconception:** spraying as soon as pests appear is always right. The planner shows up to four independent gates - wind, certification, calibration, PHI/bee hazard - before the Spray button.
-- **First success:** plan one spray on a pressured field, see every gate pass, and read efficacy, cost and waste on the same ticket.
-- **Teaching order:** pest alert -> applicator certification -> calibration -> wind/drift/label -> contractor comparison -> wear and service.
-- **Safe practice:** cancelling the drift check consumes no chemical, cash or hours, and a contractor quote is a no-equipment fallback while the 180-day calibration idea is still new.
+- **Prerequisites:** the student can read a pest alert, knows a field carries pest pressure, and understands that a sprayer needs a certified applicator and a calibrated boom.
+- **Likely misconception:** spraying as soon as pests appear is always right. Wind bands, bee hazard, PHI/REI and the 180-day calibration can make a pass illegal or wasteful, so every gate must be visible before Spray.
+- **First success:** plan one spray on a pressured field, pass the drift check, and see efficacy and cost on the same card.
+- **Teaching order:** pest alert, applicator certification, calibration, wind/drift/label gates, contractor comparison, then machine wear and service.
+- **Safe practice:** a preview can be cancelled without consuming chemical or cash, and a contractor quote is a no-equipment fallback while the student learns.
 
 ## Usability risks
 
-- **Overriding an unsafe wind warning** - prevention: `Spray` is disabled with the named failing gate and any legal override requires an explicit acknowledgement checkbox; recovery: cancel returns to the planner with chemical, cash and hours untouched.
-- **Reading "Overdue" as a cosmetic badge** - prevention: the chip states the over-application and overlap waste it causes and the last drift notice; recovery: one-click `Calibrate` shows the new expiry date and the next pass's clean preview.
-- **Treating a contractor quote as final** - prevention: the quote is labeled an estimate with its basis (acres x rate); recovery: the settled invoice is shown beside it in the journal.
-- **Spraying without a certified applicator** - prevention: the certification gate blocks binding while the order waits with a `Train applicator` link; recovery: the queued order resumes automatically after the exam.
+- **Overriding an unsafe wind warning** - prevention: Spray is disabled with a named reason and any override needs an explicit acknowledgement; recovery: cancelling returns to the planner with chemical, cash and hours untouched.
+- **Treating the "Overdue" calibration chip as cosmetic** - prevention: the chip states the drift and over-application waste it causes (`machine-dossier.ts:436-453`); recovery: one-click Calibrate resets the 180-day clock and shows the new expiry date.
+- **Trusting a contractor quote as the final number** - prevention: the quote is labelled an estimate with its basis (acres, product); recovery: the settled invoice appears beside it in the journal.
+- **Reading a stale or missing wind reading as calm** - prevention: an unmeasured wind says "wind not measured", never 0 kph, and a stale reading carries its age; recovery: refresh or wait, and the Spray gate re-evaluates.
+- **Getting stuck in the drift-check dialog** - prevention: Escape closes it and focus returns to the Spray button; recovery: cancelling leaves chemical, cash and hours untouched.
 
 ## Emotional experience and pacing
 
-- **Before:** urgency with responsibility - aphids rising and wind picking up.
-- **During:** careful focus on the drift check, with mild tension at the bee and PHI gates.
+- **Before:** urgency and responsibility - aphids rising, wind picking up, calibration quietly ageing.
+- **During:** careful focus on the drift check, with mild tension at the bee-hazard and PHI gates.
 - **After:** relief on a clean pass; honest accountability, not shame, when a drift notice or waste posts.
-- **Peak and ending:** the drift check resolving green is the peak; the efficacy/waste ticket is the ending. Remove the smugness of bulldozing a warning.
+- **Peak and ending:** the drift check resolving green is the peak; the efficacy and waste ticket is the ending. Remove the smugness of bulldozing a warning.
 
 ## Juice and feedback moments
 
-- **Drift check settles** (level 1): the needle eases into its labeled band and the buffer ring closes; reduced motion: band text updates instantly; sound: none.
+- **Drift check settles** (level 1): the wind needle eases into its labelled band and the buffer ring closes; reduced motion: band text updates instantly; sound: none.
 - **Pass completes** (level 2): boom sections sweep the field map and efficacy counts up to the settled value; reduced motion: final values with a field highlight; sound: soft pump-off, opt-in.
-- **Drift notice stamped** (level 1): an amber stamp lands on the field record with the reason; reduced motion: static stamp; sound: none.
-- **Overdue calibration chip** (level 1): the chip pulses once in amber; reduced motion: static chip; sound: none.
+- **Drift notice stamped** (level 1): an amber stamp lands on the field record with the reason, using the existing `fb-stamp` vocabulary (`global.css:160-186`); reduced motion: static stamp; sound: none.
+- **Overdue calibration chip** (level 1): the chip pulses once in amber via `fb-pulse-dot`; reduced motion: static chip; sound: none.
 
 ## Open questions
 
-- Does the 400 L tank actually force a refuel decision on a typical field, or is it busywork?
-- Which gate - wind, PHI, bee hazard - blocks a first spray most often, and should it be explained on the field card before the planner?
+- Does the 400 L diesel tank actually force a refuel decision on a typical field, or is it busywork?
+- Which gate - wind, PHI or bee hazard - blocks a first spray most often, and is it best explained on the field card or in the planner?
 - Should a drift notice clear after a later clean pass, or stay as a permanent record?
 
 ## Acceptance criteria
 
-- [ ] A student can spray a field legally without reading JSON or a tool name.
+- [ ] A student can complete the core task without reading JSON or a tool name.
+- [ ] Every expensive or irreversible action has a preview and a confirmation.
+- [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] Certification and calibration are visible gates with plain explanations.
-- [ ] Wind, drift, buffer, PHI/REI and bee hazard are previewed before confirmation.
+- [ ] Wind, drift, PHI/REI and bee hazard are previewed before confirmation.
 - [ ] An overdue calibration produces a visible waste line and a drift notice.
-- [ ] A blocked spray offers wait, calibrate, certify or contractor options.
-- [ ] Repair and sale show net cash and NAV.
-- [ ] State persists across save and year boundary.
+- [ ] A blocked spray offers wait, calibrate or contractor options.
+- [ ] Rate is bounded by the nozzle range with a unit label and a tank-limited maximum, and wind is never colour-only.
+- [ ] The deal - chemical, fuel, hours, round cost, cash after - is visible before Spray is pressed, with estimates labelled.
+- [ ] The pass ends in a receipt stage with a do-another action, and a drifted pass shows its notice there.
+- [ ] An unmeasured wind never renders as calm, and a test names that behaviour.
+- [ ] At 360 px the planner has no horizontal overflow, and axe is clean for serious/critical issues with the drift dialog open.
 
 ## Core dependencies (out of scope)
 
-- Certification requirements, calibration intervals and over-application postings are engine rules (`calibration.ts:55-110`; `machinery-system.ts:1229-1310`).
-- Drift tolerance, label limits and bee-hazard conditions are server-side checks (`application-constraints.ts:209-263,525-645`).
-- Delivery lead, sprayer prices and used condition are catalog values (`equipment.json:169-195`).
-- Whether switch-trip speed is the only place the catalog speed applies is a core detail.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
-  - machine identity page
-  - calibration state
-- **Still open** (this report's own Gaps):
-  - The spray form is a generic schema form: `spray_field` exposes `field_id`, `machine_id` and `operator` (`action-catalog.ts:106-116`), and nothing reconstructs the label gates (`maxWindMph`, `phiDays`, `reiHours`, `bufferM`, restricted-use certification) that the engine evaluates (`application-constraints.ts:209-263,371-377`). - still open
-  - Certification is not a gate in the flow. The crew ledger knows certifications (`crew-plan.ts:628-644`) and the engine refuses restricted-use application without one (`application-constraints.ts:371-377`), but the spray dialog never says "no certified applicator" or offers training. - still open
-  - Calibration is a passive table, not a panel: it shows a day and "days since" (`equipment-desk.tsx:1010-1036`) with no interval, no expiry date and no "Overdue" chip, even though the engine treats a missing or stale stamp as overdue and debits cash (`machinery-system.ts:1270-1310`). - _likely addressed - verify_ (wave: "calibration state")
-  - The drift/buffer idea has no visual: wind is one number in triage (`pest-triage-wizard.tsx:132-135`), with no safe/caution/unsafe band, no downwind sensitive-site direction, no buffer ring and no bee-hazard chip. - still open
-  - PHI/REI are echoed as record keys, not resolved dates: the triage preview prints the raw window entry (`pest-triage-wizard.tsx:267-273`) without comparing it to the field's harvest ETA. - still open
-  - No sprayer shop card, no tank/boom/burn comparison and no lead-time warning: the shop Equipment tab is a single button (`shop-dialog.tsx:124-133`), so the 35-day lead is invisible until the machine record has `leadTimeDays` (`protocol.ts:1037-1039`). - still open
-  - The post-pass story is absent: there is no efficacy/cost/waste ticket, no drift notice stamp and no link from a waste line back to the calibration that caused it. - _likely addressed - verify_ (wave: "calibration state")
-  - The auction check shows dependents only (`equipment-desk.tsx:1281-1322`); hammer, commission, transport, lien and NAV delta are not shown before listing. - still open
-  - Suggestions and hints stop at "check the label, wind and harvest interval" (`hints.ts:9-10`, `suggestions.ts:91-95`); no suggestion ever names a spray window, a calibration or a certification. - _likely addressed - verify_ (wave: "calibration state")
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- Certification requirements, calibration intervals and over-application postings are engine rules (`calibration.ts:36-105`, `machinery-system.ts:1329-1470`).
+- Drift tolerance and bee-hazard conditions are server-side checks (`field-work.ts:391-414`).
+- Delivery lead and used condition are catalog values (`equipment.json`).
+- Spray-tank capacity does not exist in the catalog or protocol; only the diesel tank is published.

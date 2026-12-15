@@ -4,119 +4,119 @@
 
 ## Verdict
 
-Partially supported - the stone and weed pass planner is one of the strongest guided surfaces, with a load-versus-ceiling meter, a 3 ac/h time cost, go/wait refusals and crop-injury warnings, but it shows neither the weed bank behind the stage nor the compaction cost of a wet pass, and implement wear, calibration and harvest dockage are not connected to it.
+Partially supported - the Stone and weed pass planner is one of the strongest guided surfaces, with a load-versus-ceiling meter, a 3 ac/h time cost, go/wait refusals and a crop-injury warning, but it shows neither the weed bank behind the stage nor the compaction cost of a wet pass, and depth calibration, implement wear and harvest dockage are not connected to it.
 
 ## What the prompt asks for
 
-- The baseline: stone picker, mechanical weeder and row hoe with condition, hours, service, depth calibration and tractor pairing; field stone load, weed seedbank and stage, soil compaction and moisture; crop stage.
-- The named limits: all three need a 75 hp tractor; 2.4 m at 3 ac/h for the stone picker, 6.1 m for the weeder and row hoe; T1 mount and acquisition cost.
+- The baseline: stone picker, mechanical weeder and row hoe condition, hours, service, depth calibration, tractor pairing; field stone load, weed seedbank and stage, soil compaction and moisture, crop stage.
+- Named limits: a 75 hp tractor for all three; 2.4 m at 3 ac/h for the picker, 6.1 m for the weeder and hoe; T1 mount and acquisition cost.
 - First effects: a skipped pass raises the weed stage, a wet pass adds compaction, a stone load rises on the field card, a tine breaks.
-- Compounding: weed seed return, stone bruise dockage, compaction, wear, breakdown hazard and missed-window debt, found again after the year boundary.
-- The spread: stones into the harvester, weeds into adjacent fields, compaction into the next crop, a broken implement consuming the shared tractor and crew.
-- First warnings with cause, ids, deadline and action: weed stage rising, stone load high, wet or frozen soil, calibration overdue, tine strike.
-- Recovery at a real cost: calibrate, re-pass, treatment charge, repair with parts, hire or replace.
-- Buyer consequences: downgraded crop discounted at every outlet, a damaged implement selling low; one reconciliation of treatments, repairs, crop sales and NAV.
+- Compounding and spread: seed return, stone bruise dockage, compaction, wear, breakdown hazard, missed windows; stones into the harvester, weeds into adjacent fields, compaction into the next crop, a broken implement consuming the shared tractor and crew.
+- Year-boundary memory: stone load, seedbank, resistance, compaction, wear and debt.
+- First warnings with cause, ids, deadline and action: stage rising, stone load high, wet or frozen soil, calibration overdue, tine strike.
+- Recovery once and bounded: calibrate, re-pass, treatment charge, repair with parts, hire or replace.
+- Buyer and ledger consequences: downgraded crop discounted at every outlet, a damaged implement selling low, one reconciliation of treatments, repairs, crop sales and NAV.
 - Guided surfaces: implement tiles, field-care planner, field ground card, crop-stage strip, repair shop and weed alert card.
-- Manual field-work and machinery groups with implement and field pickers and a depth/timing form.
-- AI cockpit: the pass call, seedbank and stone deltas, and any refused pass with its code.
-- Accessibility and learnability: icon-plus-text stage/stone/compaction, seeds/m², kg stones/ha, % compaction, acres and $, reduced motion, plain-language tooltips, and safe practice.
+- Manual field-work and machinery groups with implement and field pickers and a depth/timing form; AI cockpit with the pass call, seedbank and stone deltas and any refused pass code.
+- Accessibility: keyboard path, icon-plus-text stage/stone/compaction, seeds/m², kg stones/ha, % compaction, acres and $, reduced motion, plain tooltips, 360 px and axe-clean pass dialog.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Stone survey with load versus ceiling and verdict | yes | partial | partial | `field-pass-planner.tsx:53-114`; `field-ops-plan.ts:35-79` |
-| Stone-pass time cost at 3 ac/h | yes | no | no | `field-ops-plan.ts:52-55`; shown at `field-pass-planner.tsx:79-83` |
-| After-pass stone and bruise risk | yes | no | no | `field-pass-planner.tsx:95-102` |
-| Weed window with stage, pressure and band | yes | partial | partial | `field-pass-planner.tsx:116-171`; `field-ops-plan.ts:127-149` |
-| Plain refusal for broadcast, late or zero-pressure hoe | yes | partial | partial | `field-ops-plan.ts:137-149` |
+| Stone survey with load versus ceiling and verdict | yes | partial | partial | `StoneRow` (`field-pass-planner.tsx:53-114`); `stoneSurvey` (`field-ops-plan.ts:35-79`) |
+| Stone-pass time cost at 3 ac/h | yes | no | no | `field-ops-plan.ts:4`, `:52-55`; shown `field-pass-planner.tsx:79-83` |
+| After-pass stone load and bruise risk | yes | no | no | `field-pass-planner.tsx:95-102`; engine projection (`observe-views.ts:3493-3502`) |
+| Weed window with stage, pressure and band | yes | partial | partial | `WeedRow` (`field-pass-planner.tsx:116-171`); `weedPassPlan` (`field-ops-plan.ts:104-175`) |
+| Plain refusal for broadcast, late or zero pressure | yes | partial | partial | `field-ops-plan.ts:139-149`; shown `field-pass-planner.tsx:139-141` |
 | Crop-injury warning before a pass | yes | partial | partial | `field-ops-plan.ts:151-156`; shown `field-pass-planner.tsx:145-149` |
-| Weed bank and multi-season return | partial | no | no | stage band only (`observe-views.ts:2940-2959`); the raw seedbank is deliberately withheld (`:2956`) |
-| Wet-ground compaction risk before a pass | no | no | no | `compaction` is published (`observe-views.ts:2820-2822`) but the planner never reads it |
-| Implement condition, hours, service and calibration chip | partial | partial | no | calibration table only inside the machine dossier (`equipment-desk.tsx:979-1039`) |
-| Tractor pairing and power gate | partial | partial | no | `machine-plan.ts:42-112`; `equipment-desk.tsx:809-848` |
-| Tine strike, breakdown and repair downtime | partial | partial | no | repair quote (`equipment-desk.tsx:1041-1073`); no tine-strike card |
-| Stone load traced to harvest bruise dockage | no | no | no | engine computes it (`crop-completion-harvest.ts:693-709`); no dashboard surface |
-| Weeder pass hours, fuel and cost estimate | no | no | no | only the stone survey has hours (`field-ops-plan.ts:52-55`) |
-| Treatment action from the weed row | partial | yes | partial | `spray` action (`action-catalog.ts:105-114`); the planner offers only Weeder and Row hoe (`field-pass-planner.tsx:150-168`) |
-| Empty state that teaches the first purchase | partial | no | no | "No stone survey, weed window or cover-mix credit reported." (`field-pass-planner.tsx:224-230`) |
+| Weed seedbank and multi-season return | partial | no | no | Stage band only (`observe-views.ts:3561-3582`); the raw seedbank is deliberately withheld (`:3568-3572`) |
+| Wet-ground compaction risk before a pass | no | no | no | `compaction` is published (`observe-views.ts:3441`) but the planner never reads it |
+| Implement condition, hours, service and calibration | partial | partial | no | Calibration section (`equipment-desk.tsx:1469-1557`); due interval not published (`:1557`) |
+| Tractor pairing and power gate | partial | partial | no | `machineChoices` (`machine-plan.ts:13-34`); warnings (`:42-112`); no hp pairing text |
+| Repair quote, downtime and blocked work | partial | partial | no | Repair & resume (`equipment-desk.tsx:1565-1577`); `repairTimeDays` (`machine-plan.ts:47-49`) |
+| Stone load traced to harvest bruise dockage | no | no | no | Engine only (`crop-completion-harvest.ts:913-932`, `:499-541`) |
+| Weeder/hoe pass hours, fuel and cost estimate | no | no | no | Only the stone survey has hours (`field-ops-plan.ts:52-55`) |
+| Result in the journal and ledger | partial | partial | partial | Generic action receipt (`action-dialog.tsx:883-1010`) |
 
-Legend: yes = the surface shows it with real values today; partial = only some values, a generic list or a raw record; no = absent. Evidence cites the current dashboard module and line.
+Legend: yes = surfaced and reachable; partial = some of it is shown or only in one mode; no = not surfaced in that mode.
 
 ## Gaps
 
-- The weed row shows the stage band but not the bank behind it. The observation deliberately publishes a bounded stage band (`weedStage`, `weedPressure`) and never the raw seedbank (`observe-views.ts:2940-2959`), yet the prompt's core lesson is that one pass is a deposit, not a cure. The UI has no projected return, no multi-season trend and no copy explaining the withholding.
-- No compaction risk before a pass. The field observation publishes `compaction` (`observe-views.ts:2820-2822`), and the engine raises it sharply on a wet pass (`crop-operations.ts:454-466`, `1823-1944`), but `WeedRow` shows no moisture chip, no wet-ground warning and no compaction cost (`field-pass-planner.tsx:116-171`).
-- The row-hoe button is disabled only when the crop is not a row crop (`field-pass-planner.tsx:159-166`); a high injury risk or a late band still leaves it clickable, so the warning can be ignored.
-- No implement tile: condition, hours, service, calibration and tractor pairing are never shown beside the pass they affect. Calibration lives three levels away in the Equipment machine dossier (`equipment-desk.tsx:979-1039`), while depth calibration feeds the pass (`crop-operations.ts:1855-1857`).
-- No hours, fuel or cost estimate for a weed pass, and no cost at all in the planner; only the stone survey computes hours (`field-ops-plan.ts:52-55`).
-- No tine-strike or breakdown card, and the repair quote does not say which field passes it blocks (`equipment-desk.tsx:1041-1073`).
-- Stone load never reaches the harvester story in the UI. The engine applies stone damage and bruise dockage at harvest (`crop-completion-harvest.ts:269-311`, `693-709`), but harvest readiness in `crop-desk.tsx` does not name stones as a cause.
-- No treatment action from the weed row even though `spray` exists in the catalog (`action-catalog.ts:105-114`); a farmer with a late band is told to "terminate chemically" but has no button (`field-ops-plan.ts:145-148`).
-- No multi-season resistance or seed-return history; the cover-mix credit is shown (`field-pass-planner.tsx:173-199`) but not connected to the weed bank.
-- The empty state does not teach the first purchase the prompt asks for ("Buy a mechanical weeder and a 75 hp tractor").
+- The planner offers "Plan pass anyway" for a stone pass the engine will refuse: `start_work_order` returns `BELOW_STONE_CEILING` when the load is at or under the ceiling (`registry-work-orders.ts:511-523`), yet the button stays enabled (`field-pass-planner.tsx:103-111`).
+- No depth or timing input exists on the pass dialog: the catalog sends only `machine_id` and `operator` (`action-catalog.ts:176-220`), so the prompt's bounded cm depth defaulted to the calibrated setting has no home.
+- Calibration lives far away in the machine dossier (`equipment-desk.tsx:1469-1557`), and the planner never shows a calibration chip, so the student cannot connect a pass to a stale calibration.
+- Compaction is absent from the pass decision: the field publishes `compaction` (`observe-views.ts:3441`) and the machine dossier can read it (`machine-dossier.ts:1310-1318`), but the planner shows only stage, pressure, moisture-free rows and injury.
+- The weed card shows a bounded stage band, not the bank: `weedStage`, `weedPressure` (0.25/0.6/0.9) and `hoeInjuryRisk` are published, while the raw `weedSeedbank` is intentionally hidden (`observe-views.ts:3561-3582`). There is no multi-season projection anywhere.
+- Implement wear and condition are not on the planner row: condition appears only in the machine dossier and the fleet list (`equipment-desk.tsx:1138-1220`).
+- The row hoe is disabled only for a broadcast crop (`field-pass-planner.tsx:159-166`); it stays clickable in the late band even though the refusal says the hoe will bury the crop (`field-ops-plan.ts:145-149`).
+- No weed alert card, no tine-strike card and no repair-shop view of the passes a repair blocks.
+- The stone survey exists for every field (`field-pass-planner.tsx:209-212`), but a survey with no load shows "no survey" with no explanation of how to obtain one.
 
 ## Proposed UX
 
-- Rename the card **Field care** and keep it in the Crops desk, one row per field, with a small implement strip above: `Weeder W-1 · condition 62% · 4.2 h · service in 3 d · depth calibrated 12 d ago · paired with T-2 (96 hp)`; each chip opens the machine dossier.
-- **Weed row:** stage band chip, a two-layer bar `current weeds` versus `bank`, pressure, and - when the engine publishes a projection - `Next season if skipped: higher return`. Copy: "This band is the bank, not just today's weeds; a pass lowers the return, it does not empty the bank." Moisture chip (`dry`, `wet`, `frozen`) with `This pass would add compaction: 0.42 -> 0.57` as a labelled estimate.
-- **Go/wait verdict:** one line with a reason and a colour-independent label - `Go`, `Wait for dry soil`, `Too late - terminate instead`, `No row crop - use the weeder`. High injury risk turns the row-hoe button into a confirm with the percentage.
-- **Buttons:** `Weeder`, `Row hoe`, `Treat weeds`, `Calibrate`; each opens a preview with acres, hours, fuel, expected control or removal, compaction risk and cost, all labelled estimate, then the existing action form.
-- **Stone row:** keep the meter, hours and after-pass risk; add `Harvest exposure: bruise risk 12% now, 4% after a pass` and a link to the harvest readiness card, so the stone load and dockage are one story.
-- **Confirm and settle:** after the pass, the row updates to the settled stage/stone band and the journal line names the field, the implement and the change; the weed alert card only appears when the stage rose.
-- **Progressive disclosure:** implement strip -> field rows -> `All field-care records`; the repair shop stays one button away, not another panel.
+- Turn the planner row into a single pass card with a three-part header: field id and crop stage; stone load meter or weed stage chip; and one verdict word ("pick", "wait", "skip") with the reason. Keep the detail lines under it.
+- Add a target band to the weed row: current stage on a before-window → window → late ribbon, with the seed-return arrow showing what a pass now saves and what a missed pass costs next season.
+- Read `compaction` and soil moisture into the same row: show a wet-ground warning with the compaction delta and the next dry window, and label the pass "will compact" rather than hiding it.
+- Make the pass dialog real: field and implement pickers with condition and calibration chips, a bounded depth (cm) defaulted from calibration, acres defaulted to the field, and an estimate block (acres, expected stone removed or weed control, compaction risk, fuel, hours, cost) with cash before → after.
+- Add a calibration chip and a "Calibrate" link on the implement tile that opens the existing calibration action with the machine prefilled (`equipment-desk.tsx:1520-1545` is the pattern).
+- Disable or re-label the stone pass below the ceiling: "Skip - below tolerance" with the engine's own reason (`registry-work-orders.ts:511-523`), not an enabled "Plan pass anyway".
+- Show tine strike and wear on the implement tile, with the repair quote and the field passes it blocks.
+- Add a harvest-risk chip on the field card that reads "stones: bruise dockage risk N%" from the published projection (`observe-views.ts:3493-3502`) and links to the pass.
+- Keep the cover-mix credit card (`field-pass-planner.tsx:173-199`) as the third column but collapse it when empty.
 
 ## Data and server needs
 
-- Read the published field `compaction` (`observe-views.ts:2820-2822`) and the wet-pass uplift inputs from the same engine function (`crop-operations.ts:454-466`); do not recompute a private model.
-- Expose the stone bruise dockage that harvest already computes (`crop-completion-harvest.ts:693-709`) on the field or harvest-readiness projection, with the stone load that caused it.
-- Publish a bounded seed-return projection (or an explicit "withheld: bank is not shown") rather than the raw seedbank, consistent with the deliberate withholding at `observe-views.ts:2956`.
-- Add implement rows to the field-care projection: condition, hours, service due, calibration stamps and tractor pairing, taken from the machine view already sent to the client (`protocol.ts` machine fields; `machine-dossier.ts:730-756`).
-- Surface `nextEnablingTool` from the weed control block (`observe-views.ts:2965-2969`) as the button label.
-- Add guided catalog entries for `calibrate` and the treatment path; `stone-pick`, `weed-weeder` and `weed-hoe` already exist (`action-catalog.ts:63-95`).
-- Keep redaction; field and machine ids are not seed-bearing.
+- The field observation already publishes `stoneLoad`, `stoneCeiling`, `stoneBruiseRiskPct`, `stoneAfterPick`, `stoneBruiseRiskAfterPickPct`, `weedStage`, `weedPressure`, `rowCrop`, `rowSpacingM`, `hoeInjuryRisk`, `weedControl.nextEnablingTool` and `compaction` (`observe-views.ts:3441`, `:3488-3582`); the planner needs to consume them, not new engine work.
+- `start_work_order` needs a depth argument (cm) for stone/weed passes, wired to the calibrated setting; today the schema has no depth (`action-catalog.ts:176-220`).
+- The calibration board (`equipment-desk.tsx:596-606`) and `calibrationBoard` already expose stamps per machine kind; surface the latest stamp in the planner row.
+- `BELOW_STONE_CEILING` and the weed refusals already carry `fieldId`, `stoneLoad` and `ceiling` (`registry-work-orders.ts:511-523`); translate them through `language.ts` rather than showing the raw code.
+- Elysia/protocol: expose the per-machine implement condition and calibration in the same view the planner reads, instead of requiring the Equipment desk dossier.
+- Harvest bruise dockage is settled in the engine (`crop-completion-harvest.ts:913-932`); the UI can only show the pre-harvest projection until the lot is graded.
 
 ## Accessibility
 
-- Keyboard path: Crops tab -> Field care -> field row -> pass button -> preview -> form; focus returns to the row.
-- Stage, stone, compaction and moisture are icon plus text plus number; the injury warning is text, not amber colour alone (`field-pass-planner.tsx:146`).
-- Units: seeds/m² (or the published band), kg stones/ha, % compaction, acres, hours and $ with tabular figures.
-- Reduced motion: field strips settle instantly and a tine strike does not shake the row.
-- Tooltips for seedbank, stone bruise, inter-row, resistance and compaction; none of these terms is in `glossary.ts` today.
+- Keyboard path: Crop desk → Stone and weed pass planner → field row → Weeder/Row hoe/Plan stone pass → pass dialog → Confirm; rows are `li` groups with buttons (`field-pass-planner.tsx:103-111`, `:150-168`).
+- The stone meter is a native `<meter>` with `aria-valuetext` and a text "value / tolerance" line (`field-pass-planner.tsx:30-48`), so the band is not the only signal.
+- Stage, pressure and injury are text with badges (`field-pass-planner.tsx:126-149`); keep them icon plus words when adding the weed ribbon.
+- Units are explicit where present (h, ac/h, m rows, % pressure); the pass estimate block must always print seeds/m², kg/ha, %, acres, L and $ with tabular figures.
+- Reduced motion: the planner has no animation today; any new stone-band or stage ribbon must settle instantly under `prefers-reduced-motion`.
+- 360 px: the planner is a two-column grid at `lg` (`field-pass-planner.tsx:232`) and collapses below it; the new pass card must keep the button row wrapping and the meter full width.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** weeds multiply if they seed; stones damage machines and crops; wet soil compacts; a pass must be timed to the crop.
-- **Likely misconception:** "one pass solves weeds." The two-layer bar must show the bank as a bank that pays out over years, so one pass reads as a deposit, not a cure.
-- **First success:** a timely weed pass that visibly lowers the stage and the return.
-- **Teaching order:** stage and timing -> depth and calibration -> stones -> compaction -> bank over seasons -> resistance.
-- **Safe practice:** practice mode; passes are previewed; treatment and repair are quoted.
+- **Likely misconception:** "one pass solves weeds." The card must show the seedbank as a bank that pays out over years, so one pass reads as a deposit, not a cure (`observe-views.ts:3561-3582` gives the band; the projection is the missing piece).
+- **First success:** a timely weed pass that visibly lowers the stage and the seed return (`field-pass-planner.tsx:126-137`).
+- **Teaching order:** stage and timing → depth and calibration → stones → compaction → seedbank over seasons → resistance.
+- **Safe practice:** practice mode; every pass is previewed; treatment and repair are quoted (`equipment-desk.tsx:1565-1577`).
 
 ## Usability risks
 
-- **A pass is run at the wrong stage** - prevention: the go/wait verdict and stage chip sit on the row; recovery: crop injury is shown on the field card after the pass.
-- **The stage band is mistaken for the visible weeds** - prevention: the row separates current weeds from the bank and explains the withheld value; recovery: the projection shows when it pays down.
-- **A wet pass is completed as if dry** - prevention: moisture and compaction risk are shown before commit; recovery: the compaction stays on the field and the next dry pass is offered.
-- **Stone damage surprises at harvest** - prevention: the stone band and bruise risk are on the field from day one; recovery: the harvester dockage names the stone load.
+- **A pass is run at the wrong stage** - prevention: the planner's go/wait verdict and stage chip (`field-ops-plan.ts:127-149`); recovery: crop injury shows on the field card after the pass.
+- **The seedbank is mistaken for the visible weeds** - prevention: separate "weeds now" from "seed return next season" on the card; recovery: the multi-season projection shows when it pays down.
+- **A wet pass is completed as if dry** - prevention: show moisture and compaction risk before commit; recovery: the compaction stays on the field and the next dry pass is offered.
+- **A stone pass is booked below tolerance** - prevention: disable the pass with the ceiling reason (`registry-work-orders.ts:511-523`); recovery: the refusal keeps the field selected and points to the survey.
+- **The expected control is read as settled** - prevention: label the estimates until the work order settles (`action-dialog.tsx` preview state); recovery: the receipt shows the settled values with the difference explained.
+- **Depth is applied from a stale calibration** - prevention: calibration chip plus due warning on the picker; recovery: Calibrate before the pass.
 
 ## Emotional experience and pacing
 
 - **Before:** a practical, grounded mood - a field, a tool, a decision.
 - **During:** the steady rhythm of a good pass; a wince at a strike or a wrong stage.
 - **After:** quiet satisfaction at a cleaner field, or a lesson learned from a seeded weed.
-- **Peak and ending:** the peak is a clean, timely pass on dry ground; the ending is next season's bank. Remove tedium: the pass is one clear decision, not a spreadsheet.
+- **Peak and ending:** the peak is a clean, timely pass on dry ground; the ending is next season's seedbank. Remove tedium: the pass should be one clear decision, not a spreadsheet.
 
 ## Juice and feedback moments
 
-- **Weed pass completes** (level 2): the stage chip drops and the field strip clears to the settled return; reduced motion: final strip; sound: a soft tine rustle, opt-in.
-- **Stone load cleared** (level 2): the stone band falls and the harvest-risk chip dims; reduced motion: final band; sound: a clatter into the hopper, opt-in.
-- **Crop injury** (level 2): the row holds an amber injury note naming the stage that caused it; reduced motion: static note; sound: none.
-- **Calibration overdue** (level 1): a quiet chip with the days since the stamp; no animation, no sound.
+- **Weed pass completes** (level 2): the weed stage chip drops and the row's seed-return arrow shortens; reduced motion: final chip; sound: soft tine rustle, opt-in.
+- **Stone load cleared** (level 2): the stone meter falls and the harvest-risk chip dims; reduced motion: final meter; sound: clatter into the hopper, opt-in.
+- **Crop injury** (level 2): the field card holds an amber injury note naming the stage that caused it; reduced motion: static note; no sound.
 
 ## Open questions
 
-- Should the weed bank be a number, a band, or a species list?
-- How many seasons should the player see before weed pressure feels real?
+- Should the seedbank be a number, a band or a species list?
+- How many seasons should a student see before weed pressure feels real?
 - Is row-hoe crop injury too punishing for a first pass, or the right lesson?
 
 ## Acceptance criteria
@@ -124,32 +124,18 @@ Legend: yes = the surface shows it with real values today; partial = only some v
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] The field row shows the stone load and the weed bank band before the first pass.
+- [ ] The field card shows stone load and seedbank before the first pass.
 - [ ] Wrong-stage and wet-ground passes show their consequences before commit.
-- [ ] Seed return from a seeded weed persists into the next season.
+- [ ] Seed return from a seeded weed persists into the next season and is visible.
 - [ ] A stone load is traceable to harvest bruise dockage.
 - [ ] Implement wear, repair and crop sales reconcile once in the ledger.
+- [ ] No raw implement id, tool name or JSON appears on a player surface.
+- [ ] Depth and acres are bounded, unit-labelled and defaulted; an unpublished value reads "not published", not 0.
+- [ ] The pass dialog shows the deal before Confirm and ends in a receipt with "Do another".
+- [ ] The pass dialog is 360 px overflow-free and axe serious/critical clean, and stage and stone load read without the band shading.
 
 ## Core dependencies (out of scope)
 
-- Seedbank advance, weed stage, stone damage, bruise dockage, compaction and crop injury are engine models; the UI displays them.
+- Seedbank advance, weed stage, stone damage, bruise dockage, compaction and crop injury are engine models (`field-ops-plan.ts` only reads them); the UI displays them.
 - Calibration stamps, implement condition and settlement are engine/catalog truth.
-- Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
-- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
-- **Still open:**
-  - The weed row shows the stage band but not the bank behind it. The observation deliberately publishes a bounded stage band (`weedStage`, `weedPressure`) and never the raw seedbank (`observe-views.ts:2940-2959`), yet the prompt's core lesson is that one pass is a deposit, not a cure. The UI has no projected return, no multi-season trend and no copy explaining the withholding.
-  - No compaction risk before a pass. The field observation publishes `compaction` (`observe-views.ts:2820-2822`), and the engine raises it sharply on a wet pass (`crop-operations.ts:454-466`, `1823-1944`), but `WeedRow` shows no moisture chip, no wet-ground warning and no compaction cost (`field-pass-planner.tsx:116-171`).
-  - The row-hoe button is disabled only when the crop is not a row crop (`field-pass-planner.tsx:159-166`); a high injury risk or a late band still leaves it clickable, so the warning can be ignored.
-  - No implement tile: condition, hours, service, calibration and tractor pairing are never shown beside the pass they affect. Calibration lives three levels away in the Equipment machine dossier (`equipment-desk.tsx:979-1039`), while depth calibration feeds the pass (`crop-operations.ts:1855-1857`).
-  - No hours, fuel or cost estimate for a weed pass, and no cost at all in the planner; only the stone survey computes hours (`field-ops-plan.ts:52-55`).
-  - No tine-strike or breakdown card, and the repair quote does not say which field passes it blocks (`equipment-desk.tsx:1041-1073`).
-  - Stone load never reaches the harvester story in the UI. The engine applies stone damage and bruise dockage at harvest (`crop-completion-harvest.ts:269-311`, `693-709`), but harvest readiness in `crop-desk.tsx` does not name stones as a cause.
-  - No treatment action from the weed row even though `spray` exists in the catalog (`action-catalog.ts:105-114`); a farmer with a late band is told to "terminate chemically" but has no button (`field-ops-plan.ts:145-148`).
-  - No multi-season resistance or seed-return history; the cover-mix credit is shown (`field-pass-planner.tsx:173-199`) but not connected to the weed bank.
-  - The empty state does not teach the first purchase the prompt asks for ("Buy a mechanical weeder and a 75 hp tractor").
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.
+- A multi-season seedbank projection needs an engine view; the UI must not compute one from the hidden raw bank.

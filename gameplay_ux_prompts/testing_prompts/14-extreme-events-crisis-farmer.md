@@ -42,6 +42,9 @@ You are the farmer with the radio on: a derecho is coming, the creek is rising, 
 | Report crop loss | Claims wizard | field, acres, evidence | accepted within 72 hours or refused with the reason |
 | File disaster aid | Claims wizard | notice, documents, acres | checked for the 30-day notice, documents and acre cap |
 | Read the response grade | Season summary | season | the grade and what it weighed |
+| Preview a playbook step | Incident desk | step | cost, crew hours and expected protection, each with a unit, before confirm |
+| Pick the affected area | Incident desk / Claims wizard | field picker grouped by crop, with acres | a named field with acres, never a raw field id |
+| Set the loss acres | Claims wizard | acres stepper bounded to the field's planted acres | defaults to the whole field; above it is blocked with the reason |
 
 ## Screens and panels
 
@@ -60,6 +63,8 @@ You are the farmer with the radio on: a derecho is coming, the creek is rising, 
 - **After commitment:** the damage that was avoided or taken, the charge if a deadline was missed, and the claim's status.
 - **Warnings:** a deadline inside 24 hours, a work window closing, a claim window under a day.
 - **Never hide:** an event that ended without a notice, a loss that was double-counted or capped, or an aid decision the engine has not made - the last stays "pending", never assumed.
+- **Deal before commitment:** a playbook step shows its cost, the crew hours and the protection it buys beside the loss it avoids; a claim shows the expected indemnity as an estimate beside the acre cap before it is filed.
+- **In-dialog receipt:** the incident and claim wizards end in a receipt - the step or claim, its cost or status, the deadline met or missed, and the next action - kept until dismissed.
 
 ## Progression and unlocks
 
@@ -90,6 +95,8 @@ Crew work is paused or re-routed by the work windows, with the reason on the que
 - Deadlines in both hours and a phase/day, with a countdown that does not rely on color.
 - Reduced motion: the storm banner appears without a shake or flash; damage numbers settle once.
 - Magnitudes are labeled ranges, not just a number.
+- At 360 px the incident checklist, the aid checklist and the claims wizard stack in one column with no horizontal overflow; step, file and dismiss controls are at least 44 px.
+- Axe reports no serious or critical violations with the incident card and the claims wizard open; the event banner's accessible name matches its visible magnitude band and deadline.
 
 ## Player mental model and learnability
 
@@ -105,6 +112,8 @@ Crew work is paused or re-routed by the work windows, with the reason on the que
 - **A loss is blamed on the wrong cause** - prevention: the damage receipt names the event and the field; recovery: the history lists each event and its factor.
 - **A warning arrives after the point of no return** - prevention: a warning only counts when an action still exists, and the deadline is on the card; recovery: the enabling action stays on the card.
 - **A claim is assumed paid** - prevention: the aid checklist shows each requirement and the receivable lag; recovery: the status is pending until the engine decides.
+- **A disabled playbook step hides its reason** - prevention: the step says which limit blocks it (crew hours, cash, the window) and when it frees; recovery: the step stays listed with the enabling action.
+- **An aid row pending a decision is read as paid or denied** - prevention: the row reads "pending - not yet decided" with the receivable date; recovery: the status updates in place and the journal keeps the decision.
 
 ## Emotional experience and pacing
 
@@ -140,6 +149,11 @@ Crew work is paused or re-routed by the work windows, with the reason on the que
 - [ ] A damage factor is applied once and the receipt says so.
 - [ ] The response grade feeds the score and is shown against an ignore baseline.
 - [ ] An unwinnable configuration is reported as a finding, not hidden.
+- [ ] The event banner, incident card and claims wizard show no raw tool name, JSON or field id; magnitudes are labelled ranges and deadlines are in hours and a phase.
+- [ ] A playbook step and a claim show their cost, cap and expected outcome before confirmation, and every number carries a unit and a bound.
+- [ ] Each response ends in an in-dialog receipt that says what was avoided or charged and offers the next action.
+- [ ] At 360 px the incident checklist and claims wizard have no horizontal overflow, and axe reports no serious or critical violations with them open.
+- [ ] A test names the behaviour: a missed deadline charges one unmitigated loss, and a claim outside 72 hours is refused with the reason.
 
 ## Core dependencies (out of scope)
 

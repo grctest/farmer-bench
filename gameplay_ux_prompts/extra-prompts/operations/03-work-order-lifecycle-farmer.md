@@ -42,6 +42,8 @@ You run a farm office with a clean ledger. Every job is a card you can follow: i
 | Duplicate as new | Sealed job > Duplicate | Field + operation | A fresh order; the original stays sealed |
 | Inspect the timeline | Job drawer > History | - | Every transition with day, phase, actor and result |
 
+- Duplicate-as-new takes the field from the field picker and the operation from the operations legal on that field - no typed ids; the pause reason is a short picker with an optional note, defaulted to the most common reason.
+
 ## Screens and panels
 
 - **Work Orders board:** four status groups with counts; each card shows the order id, field, operation, crew and age.
@@ -58,6 +60,8 @@ You run a farm office with a clean ledger. Every job is a card you can follow: i
 - **After commitment:** the timeline entry and the receipt; the card moves group with a single stamp animation.
 - **Illegal move preview:** the verb is absent from the list; if the player reaches it another way, the message is "That step isn't allowed from Paused. Resume the job first."
 - **Never hide:** a pause reason, a cancellation's partial costs, or a terminal stamp - the sealed record stays readable forever.
+- **Deal above the verb:** the primary verb reads "Complete - 14 crew hours, 12 bags seed, $340" so the price is on the button, not only in the drawer body.
+- **Receipt:** completing shows the itemized receipt in the drawer - seed, crew hours, yield, cost - with a terminal stamp and a "duplicate as new" action, and the receipt id is copyable so a retry can be matched to it.
 
 ## Progression and unlocks
 
@@ -85,6 +89,8 @@ Crew assignment is part of the order: the card names the crew or machine bound t
 - Receipts are copyable as plain text and use tabular figures with units.
 - Reduced motion: the card changes group without sliding; the stamp appears in place.
 - Sound is opt-in: a soft stamp on transition and a warmer seal on completion.
+- At 360 px the board is one status group per row and the drawer is full-width with no horizontal overflow; status stamps and verbs keep 44 px targets.
+- Axe is clean (no serious/critical) with the job drawer open; a card's accessible name is "Corn planting, field F-001, working" and matches its visible stamp and line.
 
 ## Player mental model and learnability
 
@@ -100,6 +106,7 @@ Crew assignment is part of the order: the card names the crew or machine bound t
 - **An illegal transition crashes the session** - prevention: only legal verbs are rendered; recovery: a domain error names the current status and the allowed steps.
 - **Completion settles twice on retry** - prevention: the button becomes "Sealed" after one settlement and the receipt carries an id; recovery: the ledger shows one line per order.
 - **Trust risk - the stamp says done but the work was not paid** - prevention: the receipt must reconcile seed, crew hours and yield before the seal shows; recovery: "Report this job" keeps the record and flags it.
+- **The sealed record still offers a stale verb** - prevention: sealed orders render only "duplicate as new" and the timeline's read verbs; recovery: the sealed banner explains and links the fresh order.
 
 ## Emotional experience and pacing
 
@@ -129,6 +136,11 @@ Crew assignment is part of the order: the card names the crew or machine bound t
 - [ ] A done or cancelled order offers no rebind verb, and duplicate-as-new is the visible alternative.
 - [ ] Completion settles exactly once and produces an itemized receipt.
 - [ ] The status vocabulary shown matches the engine's full set - no invented or missing statuses.
+- [ ] The primary verb states the crew hours, seed and cash the transition will move.
+- [ ] Completion produces one itemized, copyable receipt, and a retry is matched to the same receipt id.
+- [ ] A sealed order shows no mutating verb except duplicate-as-new.
+- [ ] At 360 px the board and drawer have no horizontal overflow and stamps and verbs keep 44 px targets.
+- [ ] Axe reports no serious or critical violations with the drawer open; status stamps are icon plus word, readable in grayscale.
 
 ## Core dependencies (out of scope)
 

@@ -41,6 +41,9 @@ This is the big iron: the tractor you plan a whole season around. The fantasy is
 | Repair / service | Machine card | Option | Condition restored, downtime |
 | Sell / auction | Holdings | Direct or auction | Net proceeds, NAV update |
 
+- **Order planner controls:** the order date is a date picker on the calendar strip that marks planting windows, the acquisition option is a radio group with price, condition and the 21-day arrival on each, and cancel terms are read-only text behind one confirming Cancel action.
+- **Machine dialogs:** refuel litres default to the 500 L tank and are bounded by it, calibration kind is a picker, and repair options show quote, downtime and parts availability with the 21-day replacement lead as a fixed note, not an input.
+
 ## Screens and panels
 
 - **Shop card:** "T3 - 300 hp", $160,000 new / $84,000 used / $3,600 lease, "Special order: arrives in 21 days", "absent from your starting fleet".
@@ -58,6 +61,8 @@ This is the big iron: the tractor you plan a whole season around. The fantasy is
 - **After a job:** fuel, hours, wear and outcome.
 - **Breakdown:** out-of-service banner with the 21-day replacement lead called out, repair as the fast path, and contractor fallback.
 - **Sale:** net and NAV delta before listing.
+- **Deal before commitment:** the order confirm puts the delivery date, the planting windows it misses or makes, total cost and NAV impact on one screen before the deposit is paid.
+- **Receipt stage:** order, delivery, refuel, repair and auction each end on a receipt inside the dialog - deposit or net proceeds, cash and NAV before/after - with "Back to the tractor".
 
 ## Progression and unlocks
 
@@ -83,6 +88,8 @@ This is the big iron: the tractor you plan a whole season around. The fantasy is
 - All gauges have text values; warnings are icon + text.
 - Keyboard path through Shop, order planner, on-order card, machine card and job preview.
 - Tabular numbers, AA contrast, reduced motion.
+- The order planner and machine card fit 360 px with no horizontal overflow; calendar cells and option radios are at least 44 px targets.
+- Axe reports no serious or critical violations in the order planner; each calendar cell's accessible name is its date and window ("12 April, planting opens"), matching the visible label.
 
 ## Player mental model and learnability
 
@@ -98,6 +105,8 @@ This is the big iron: the tractor you plan a whole season around. The fantasy is
 - **Treating a breakdown like the 150 hp one** - prevention: the repair dialog notes the 21-day replacement lead; recovery: repair is the fast path and contractor fallback is quoted.
 - **Pairing the wrong tier** - prevention: the machine card lists the T3 requirement; recovery: the refusal names the matching machine.
 - **Trusting the auction hammer** - prevention: the auction card itemizes commission, transport, relist and lien; recovery: net and NAV delta are shown before listing.
+- **The 21-day lead treated as a footnote** - prevention: the delivery date appears on the Shop card, the order confirm and the on-order card; recovery: cancel terms are shown before the deposit is kept.
+- **A repair quote read without the replacement lead** - prevention: the dialog states "a replacement takes 21 days" beside the quote; recovery: the contractor fallback is quoted in the same dialog.
 
 ## Emotional experience and pacing
 
@@ -128,6 +137,11 @@ This is the big iron: the tractor you plan a whole season around. The fantasy is
 - [ ] Breakdown recovery acknowledges the long replacement lead and offers repair or contractor.
 - [ ] Sale preview shows net cash and NAV.
 - [ ] State persists across save and year boundary.
+- [ ] The order date is chosen on a calendar that shows the planting windows, and the 21-day arrival is on every acquisition option.
+- [ ] Refuel litres are bounded by the 500 L tank, unit-labelled and default to full.
+- [ ] The repair dialog states the 21-day replacement lead and offers repair and contractor paths.
+- [ ] The order and auction receipts stay in the dialog with cash and NAV deltas.
+- [ ] The order planner at 360 px has no horizontal overflow and no serious or critical axe violations.
 
 ## Core dependencies (out of scope)
 

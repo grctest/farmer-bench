@@ -4,116 +4,114 @@
 
 ## Verdict
 
-**Partially supported** - the 300 hp tractor can be ordered, tracked and maintained through generic machinery forms and the Equipment dossier, but the 21-day lead is never a planning constraint the player can see before ordering, and the tier gate, order planner, on-order card and $160,000-class asset story are missing.
+Partially supported. The 300-hp T3 tractor is a real dealer row with its $160,000 price, 500 L tank, 26 L/h burn and 21-day lead printed in the compare sheet and shown as a delivery window after ordering - but the 21-day lead is not a calendar constraint anywhere, and the order confirm, on-order card, cancel terms, milestone checklist and repair-versus-replacement framing the prompt centres on do not exist.
 
 ## What the prompt asks for
 
-- Make the 21-day lead the central planning constraint, visible from Shop to field.
-- Show what T3 power unlocks and why the biggest implements need it.
-- Teach the cost of scale: 26 L/h, a 500 L tank, high-value wear and repair.
-- Make new vs used vs lease a real tradeoff on a $160,000-class asset.
-- Keep NAV, resale and service history legible.
-- Guided Farm: a Machinery Shop card marked "Special order - 21 days", a Holdings on-order card and a Big tractor milestone checklist.
-- Manual: machinery list, detail, work-order binding, calibration, refuel, repair and auction.
-- AI cockpit: early order, configuration and maintenance decisions with the delivery date and cash impact.
-- Warn at order time (and again on the on-order card) when delivery misses the season.
-- Acknowledge the 21-day replacement lead when a breakdown happens, and offer repair or contractor as the fast paths.
+- A Machinery Shop card ("Row-crop tractor - 300 hp", "Special order - 21 days") plus a Holdings "On order" card and a "Big tractor" milestone checklist.
+- The 21-day lead as the central planning constraint, visible from Shop to field.
+- What T3 power unlocks and why the largest implements need it.
+- The cost of scale: 26 L/h burn, 500 L tank, high-value wear and repair.
+- A real new-versus-used-versus-lease tradeoff on a $160,000-class asset.
+- Order date chosen on a calendar strip that marks planting windows, with "too late for spring planting" as a first-class warning.
+- Cancel or change an order with deposit handling explained.
+- A repair dialog that states "a replacement takes 21 days" beside the quote and offers repair and contractor paths.
+- Auction preview with hammer estimate, commission, transport, relist, lien and net, and a NAV delta before listing.
+- Receipts for order, delivery, refuel, repair and auction that stay in the dialog with cash and NAV before/after.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Order new / used / lease | partial | partial | partial | Shop Equipment opens an empty `buy_machine` dialog (`shop-dialog.tsx:124-131`; `action-catalog.ts:411-417`); `lease_machine` is a specialist form (`machinery.ts:1689`) |
-| 21-day lead visible before ordering | no | partial | no | Catalog lead is not in `TurnContext`; the bought machine's `leadTimeDays` appears only afterwards (`protocol.ts:1015-1060`) |
-| Order planner with crop windows | no | no | no | No component; the server has `latePlantingWindowVerdict` (`machinery.ts:519-560,911-926`) and `LEAD_TIME_EXCEEDS_HORIZON` (`machinery.ts:986-995`) |
-| On-order card with deposit, countdown, cancel terms | no | partial | no | Delivery window only inside the machine dossier (`equipment-desk.tsx:901-931`; `machine-dossier.ts:1247-1272`) |
-| T3 implement ceiling explained | partial | partial | partial | `configure_machine` takes a free-text `implement_id` (`machinery-configure.ts:37-45`); tier refusal `TIER_NOT_QUALIFIED` with certification path (`machinery.ts:866-878`) |
-| Tier certification prerequisite shown | no | partial | no | Refusal payload only; `manage_workforce` is a separate action (`action-catalog.ts` people group) |
-| Machine card (condition, hours, fuel, service, calibration, implement) | no | partial | no | Holdings shows condition/down (`holdings-card.tsx:64-84`); dossier has the rest (`equipment-desk.tsx:758-1264`) |
-| Job preview with mud/frost and fuel range | no | partial | no | `fieldConditions` only in the desk when a field is linked (`equipment-desk.tsx:866-899`) |
-| Refuel, calibrate, repair, lay up | partial | partial | partial | Specialist forms (`machinery-logistics.ts:115,831,1567`); repair quote and service board (`equipment-desk.tsx:933-1074`) |
-| Breakdown with replacement-lead context and contractor | partial | partial | no | Out-of-service badge and repair days (`equipment-desk.tsx:233-274`); no banner, no 21-day note |
-| Auction net and NAV delta before listing | partial | partial | partial | `auctionImpact` shows dependents only (`machine-dossier.ts:639-728`); auction action has no inputs (`action-catalog.ts:822`) |
-| State persists | yes | yes | partial | Session persistence in `manager.ts`; the cockpit shows logs |
+| Shop card with T3, price and 21-day lead | partial | partial | no | `shop-dialog.tsx:234-311` prints tier, hp, price, used, lease and `21 day lead` from `DealerMachineView.leadTimeDays` (`protocol.ts:2895-2915`); no "special order" framing |
+| T3 implement ceiling explained | no | no | no | No ceiling text; `requiredPowerHp` is on implements (`protocol.ts:2902`) and checked only after attachment (`equipment-desk.tsx:1492-1530`) |
+| Order planner with planting windows | no | no | no | No calendar strip; `DateWindow` exists (`game-ui.tsx:385-426`) but only delivery and bloom windows feed it |
+| "Too late for spring planting" warning | no | no | no | No season-overlap logic in `_astro` |
+| On-order card with deposit and cancel terms | no | partial | no | Delivery window in the dossier (`equipment-desk.tsx:1584-1610`); `MachineRow` has no on-order badge (`equipment-desk.tsx:246-287`) |
+| 500 L refuel bounded and defaulted | partial | partial | partial | Default = missing to full (`action-catalog.ts:2840-2856`); no max in the field (`action-fields.ts:1033-1046`); clamp in `refuelTank` (`machinery.ts:646-694`) |
+| 26 L/h burn and range visible | partial | partial | no | Rated burn shown only in the Fuel card for machines with a dealer rate (`equipment-desk.tsx:1005-1010`); no range line |
+| Repair with 21-day replacement lead | partial | partial | partial | Repair & resume section `equipment-desk.tsx:1759-1792`; repair form `action-fields.ts:821-841`; no replacement-lead note |
+| Auction net and NAV preview | partial | no | no | `auctionImpact` is dependency-only (`machine-dossier.ts:691-748`); engine rates at `machinery.ts:1902-1924` |
+| Milestone checklist | no | no | no | `tutorial.ts:100-170` has no machinery milestone |
+| Receipts with cash/NAV deltas | partial | partial | partial | Generic receipt (`action-dialog.tsx:883-940`) with NAV witness strip (`outcome-banner.tsx:307-395`) |
+| Machine on the map | no | no | no | `buildingTiles` maps only housings (`view-model.ts:300-318`) |
 
-Legend: yes = the mode exposes the task end to end; partial = an action exists but the information, preview or recovery is incomplete; no = absent from that mode.
+Legend: `yes` = present on that surface; `partial` = reachable but incomplete; `no` = absent. Guided Farm is the `/game` dashboard (`GameScreen.tsx`); Manual is the same dashboard plus the full tool form (`action-dialog.tsx`, "Open full tool form"); AI cockpit is the agent run view (`AIScreen.tsx`, `RunDetail.tsx` decision trace).
 
 ## Gaps
 
-- The 21-day lead is the prompt's whole design and it is invisible until after the purchase. The dealer catalog and lead time are only in `get_machinery_status` (`machinery.ts:655-840`) and the catalog file (`equipment.json:59-85`), neither of which the dashboard shows.
-- No order planner: the overlap between an order date, a delivery date and the planting window is computed server-side (`latePlantingWindowVerdict`, `machinery.ts:519-560`) but only as a refusal after a form is submitted. A player cannot see "order by day 42 to plant spring" anywhere.
-- The on-order experience is a dossier section, not a card: `availableDay`/`daysLeft`/`ordered`/`onOrder` are rendered as a `DateWindow` (`equipment-desk.tsx:901-931`), with no deposit, queue position or cancel terms surfaced even though `buy_machine` returns them (`machinery.ts:955-970`).
-- No T3 explanation: `MachineView` has no `tier` or `powerHp` (`protocol.ts:1015-1060`), so the 300 hp cannot be compared with the 75 or 150, and the implement picker cannot say why a 12-row planter needs it.
-- The tier certification gate is a surprise: `machineTierAllowedFor` refuses with `TIER_NOT_QUALIFIED` and a `manage_workforce`/`equipment_training` path (`machinery.ts:866-878`), but the Shop card and form do not mention that certification comes first.
-- The Guided `buy_machine` form has no fields at all: `equipmentId` is optional in the generated schema, and optional inputs are hidden (`action-catalog.ts:1188-1266`). Manual at least shows a text field, but the player must know `row_crop_tractor_300` by memory (`entity-options.ts:46-72`).
-- No asset card: condition, hours, fuel (500 L), service countdown, calibration, lease expiry and resale exist in the dossier and `MachineView`, but there is no single "this is a $160,000 machine" view with book value and resale.
-- No service history: `calibrationBoard` shows stamps (`machine-dossier.ts:730-820`) and `serviceQueue` shows due days, but a per-machine history of repairs and services is not presented.
-- Breakdown does not acknowledge the 21-day replacement lead. The repair dialog shows a quote and downtime; nothing says "a replacement takes 21 days, so repair is the fast path".
-- Mud/frost, fuel range and expected hours are not in the work-order flow, only in the desk's field-conditions block when a field is already linked (`equipment-desk.tsx:866-899`).
-- Auction is blind: no hammer estimate, commission, transport, relist or lien before listing (`equipment-desk.tsx:1281-1322`).
-- No hints, suggestions, achievements or tutorial cover the big-tractor order (`hints.ts:4-30`; `suggestions.ts:97-330`; `achievements.ts:45-100`; `tutorial.ts:82-120`).
+- The 21-day lead is a compare-table cell (`shop-dialog.tsx:352-355`) and a post-purchase date window; nothing at order time states the arrival date against the planting calendar, and the confirm does not repeat it.
+- No on-order card: an ordered $160,000 machine disappears into the fleet list until `availableDay`, although `MachineView` carries `availableDay`, `availableYearIndex`, `leadTimeDays` and `orderedDay` (`protocol.ts:3011-3018`).
+- Cancel terms and deposit handling are not shown.
+- T3 power has no explanation: no ceiling line, no "why the biggest implements need it", and the picker does not group implements by compatibility.
+- Wear and repair for a high-value asset read the same as a 75-hp tractor's; no replacement-lead note sits beside the repair quote.
+- The auction check lists dependent orders and fields (`machine-dossier.ts:691-748`) but not the money: hammer estimate, 3% commission, $150 transport, $75 relist, lien and net.
+- The service history is a set of raw records; no timeline joins hours, services, repairs and calibrations.
+- The refuel field does not know the 500 L tank as a bound.
+- No milestone, no suggestion, no map presence.
 
 ## Proposed UX
 
-- **Shop > Machinery > Row-crop tractor (300 hp) card**: "T3 - 300 hp", pulls the largest implements, $160,000 new / $84,000 used / $3,600 per month lease, "Special order - arrives in 21 days", "not in your starting fleet", and a certification chip that reads "Requires equipment training" with a link when the tier gate is closed.
-- **Order planner**: a season calendar strip. The player drags the order date; the delivery marker moves 21 days later; the crop windows underneath turn amber when delivery lands after planting closes. The footer states the last order date for each crop and the deposit that will be taken.
-- **Confirm sheet**: total cost, condition and hours for a used unit, delivery date, the windows it will make or miss, NAV delta, and a plain "you will have this machine on day N".
-- **On-order card** in the holdings rail: machine name, deposit paid, "arrives in 14 days", the season verdict, cancel terms, and a link to the field plan it was bought for.
-- **Machine card**: condition ring, hours, 500 L fuel gauge, 26 L/h burn, service countdown, calibration chip, attached implement, bound orders, book value, resale value, and a `Service history` expander.
-- **Implement picker** filtered to T3 with the tier explained and an over/under-tier refusal that names the matching machine and links to the Shop.
-- **Job preview**: trafficability, mud/frost wear multiplier, fuel range (500 L at 26 L/h), hours, expected outcome, and a warning when a round budget cannot finish the pass.
-- **Repair dialog** with a line that matters: "A replacement order takes 21 days; repair is ready in 3." and a `Book a contractor` peer action for an urgent window.
-- **Auction card**: hammer estimate, 3% commission, transport, relist fee, lien state and net estimate before listing; the settlement reconciles every line and shows the NAV delta.
-- Primary flow: Shop > Machinery -> order planner -> confirm deposit -> on-order countdown -> delivery -> attach T3 implement -> high-capacity plan -> service -> resale or NAV review.
+- The Machinery Shop card for the 300 hp is a "Special order" card: `T3 - 300 hp`, `$160,000 new · $84,000 used · $3,600/mo`, and the lead in bold as part of the title line: `Special order: 21 days`.
+- The compare drawer shows 150 hp versus 300 hp on identical rows: hp, implement ceiling, tank (250 vs 500 L), burn (14 vs 26 L/h), price, lease, lead (7 vs 21 days) with delta chips.
+- Order planner is the primary screen: a 12-week calendar strip with planting and harvest windows shaded, an order-date picker, and the computed delivery date drawn as a marker. The confirm line reads `Order day 118 → arrives day 139 · after spring planting closes (day 135)` with the warning in the warning tone - not a footnote.
+- Acquisition rows (new/used/lease) each show price, condition and `arrives day 139`, and the deposit `$16,000` with `cancel before day 139 for a full refund` as read-only facts behind one confirming Cancel action on the on-order card.
+- On-order card at the top of the desk: machine name, deposit paid, `arrives in 14 days`, `cancel terms`, and a mini calendar with the planting window it will miss or make.
+- Machine header states the ceiling `300 hp · pulls ≤ 300 hp implements`, and the T3 implement list is grouped first.
+- Repair dialog: `Repair $6,400 · ready in 4 days` beside `A replacement takes 21 days` and `Book a contractor for the urgent window` as a third path.
+- Auction card: `Hammer estimate $96,000 (estimate) · commission $2,880 · transport $150 · relist $75 · lien none · net $92,895` and `NAV change -$67,105` before listing.
+- Refuel dialog: `Tank 210 / 500 L`, stepper bounded 0-290 L, `range ≈ 11.1 h at 26 L/h`.
 
 ## Data and server needs
 
-- Project the dealer catalog with `tier`, `power_hp`, `lead_time_days`, prices and required power into `TurnContext` from `get_machinery_status` (`machinery.ts:655-840`); add a typed `DealerMachineView` in `protocol.ts`.
-- Extend `MachineView` with `equipmentId`, catalog `name`, `powerHp`, `tier`, `fuelBurnLPerHour`, `serviceIntervalHours` and `dailyWearPct`.
-- Project an `OrderPlanView` from the order data plus `latePlantingWindowVerdict` (`machinery.ts:519-560`): order day, available day, queue position, deposit, cancel terms, overlapped crop windows and the last order date per crop.
-- Project `get_machinery_status` machine rows (hours until service, lease remaining, sale quote, book value, cold-start risk) into a typed machinery view instead of re-deriving from the machine record.
-- Add equipment and implement options to `buildEntityOptions` (`entity-options.ts:46-72`).
-- Add named preview details for `buy_machine`/`lease_machine`: total cost, delivery condition and hours, delivery date, NAV delta, monthly payment, certification requirement.
-- Surface the tier certification gate in the action's `reason`/`enablingTool`, not only in the failure payload (`machinery.ts:866-878`).
-- Feed the job preview from the `start_work_order` dry run (fuel, hours, wear, trafficability) and render it as a sheet.
-- No new route: the session context already carries the data; keep seed redaction in `observation.ts#redactSeeds`.
+- Publish the tractor's implement ceiling (or the full implement list with `required_power_hp`) so the UI can group and explain; the dealer catalog is already served (`protocol.ts:2888-2915`).
+- Add `fuelCapacityL` to `DealerMachineView` for the upgrade compare and the refuel bound.
+- Expose crop planting and harvest windows for the order planner; the catalog has them (`catalog/crops.ts:274-300`) but no dashboard slice carries them.
+- `MachineView` already carries `leadTimeDays`, `availableDay`, `availableYearIndex` (`protocol.ts:3011-3018`); add `orderedDay`, deposit cents and cancel terms for the on-order card.
+- The repair dialog needs the engine replacement lead as a field, not a hard-coded copy: it is the catalog `lead_time_days` (`equipment.json:57-83`).
+- The auction preview needs book value, condition, hours, age, commission, transport, relist and lien from `machinery.ts:1902-2100`.
+- `language.ts` needs `LEAD_TIME_EXCEEDS_HORIZON` ("This order would arrive after the season ends. Order earlier, choose a used unit, or shorten the term.").
+- The milestone checklist needs a published "owned a T3" fact; the fleet view already carries tier (`protocol.ts:2974-3030`).
 
 ## Accessibility
 
-- The order calendar has a text equivalent: "Order day 40: arrives day 61, after corn planting closes on day 55."
-- All gauges have text values with units; warnings pair icon and text.
-- Keyboard path: Shop -> order planner (arrow keys move the date, Enter confirms) -> on-order card -> machine card -> job preview.
-- Tabular numbers; AA contrast; reduced motion freezes the calendar animation and the needle sweeps while keeping every value.
+- The calendar strip is a grid with each cell's accessible name carrying the date and window ("12 April, planting opens"), matching the visible label.
+- The 21-day lead line's accessible name includes the arrival date, not just the number.
+- Keyboard path: Shop → compare → order planner (date picker) → acquisition radios → confirm → on-order card → cancel. Focus trapped and returned (`action-dialog.tsx:130`).
+- Warnings are icon + text; the "too late" warning is not colour-only.
+- Tabular figures and units on every number; reduced motion keeps the countdown static with its value.
+- At 360 px the calendar strip scrolls horizontally inside its own region rather than the page overflowing; acquisition rows stack.
+- Axe: the calendar is a `grid` with headers, the on-order card is a labelled region, and the repair dialog's 21-day note is programmatically associated with the quote.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student runs a productive 150 hp operation and knows lead time, wear and NAV from it.
-- **Likely misconception:** the biggest tractor can be ordered when needed, or that a bigger tractor makes every job faster. The order planner must make the 21 days a calendar constraint, and the compare must show the implement ceiling.
-- **First success:** order in time for planting, watch the on-order card, and run one high-capacity pass after delivery.
-- **Teaching order:** the T3 ceiling -> the 21-day lead -> new vs used vs lease -> operating cost (500 L, 26 L/h) -> pairing -> service and breakdown -> resale and NAV.
-- **Safe practice:** the order planner shows the windows the delivery overlaps before a deposit is paid, and cancel terms sit on the on-order card.
-- **Mode clarity:** the advisor can say "order now to arrive before planting"; the copilot can draft the order for approval; the AI cockpit shows the model's order and autonomy label, not a tutorial.
+- **Likely misconception:** the biggest tractor can be ordered when needed. The order planner must make the 21-day lead a calendar constraint, not a footnote.
+- **First success:** order in time for planting, track the on-order card, and run one high-capacity pass after delivery.
+- **Teaching order:** the T3 ceiling → the 21-day lead → new versus used versus lease → operating cost (500 L tank, 26 L/h) → pairing → service and breakdown → resale and NAV.
+- **Safe practice:** the order planner shows the crop windows the delivery overlaps before a deposit is paid, and cancel terms sit on the on-order card.
 
 ## Usability risks
 
-- **Ordering after the planting window is gone** - prevention: "too late for spring planting" is a first-class warning with the last order date in the planner; recovery: the on-order card repeats it and shows cancel terms.
-- **Treating a breakdown like the 150 hp one** - prevention: the repair dialog states the 21-day replacement lead; recovery: repair is the fast path and a contractor is quoted for the urgent window.
-- **Pairing the wrong tier** - prevention: the machine card lists the T3 requirement and the certification state; recovery: the refusal names the matching machine and the training action.
-- **Trusting the auction hammer** - prevention: the auction card itemizes commission, transport, relist and lien; recovery: net and NAV delta are shown before listing and reconciled after.
-- **Believing the deposit is the cost** - prevention: the confirm sheet shows total cost, monthly lease if any, and NAV delta beside the deposit; recovery: the Finance Desk shows cash and NAV after the order.
+- **Ordering after the planting window is gone** - prevention: "too late for spring planting" is a first-class warning at order time; recovery: the on-order card repeats it and cancel terms are shown.
+- **Treating a breakdown like the 150 hp one** - prevention: the repair dialog notes the 21-day replacement lead; recovery: repair is the fast path and contractor fallback is quoted.
+- **Pairing the wrong tier** - prevention: the machine card lists the T3 requirement; recovery: the refusal names the matching machine.
+- **Trusting the auction hammer** - prevention: the auction card itemises commission, transport, relist and lien; recovery: net and NAV delta are shown before listing.
+- **The 21-day lead treated as a footnote** - prevention: the arrival date appears on the Shop card, the order confirm and the on-order card; recovery: cancel terms are shown before the deposit is kept.
+- **A repair quote read without the replacement lead** - prevention: "a replacement takes 21 days" sits beside the quote; recovery: the contractor fallback is quoted in the same dialog.
 
 ## Emotional experience and pacing
 
 - **Before:** big ambition - planning a whole season around one machine.
 - **During:** the tension of a countdown and the relief of a delivered machine doing serious work.
-- **After:** pride if the timing worked; a costly but clear lesson if it did not.
-- **Peak and ending:** the tractor arriving before the window opens is the peak; the year-end NAV review is the ending. Remove the feeling that a late order was unavoidable by showing the calendar before the deposit.
+- **After:** pride if the timing worked, a costly but clear lesson if it did not.
+- **Peak and ending:** the tractor arriving before the window opens is the peak; the year-end NAV review is the ending. Remove the feeling that a late order was unavoidable.
 
 ## Juice and feedback moments
 
 - **Order placed** (level 1): the 21-day clock starts on the on-order card with the deposit line; reduced motion: static countdown; sound: none.
-- **Delivery** (level 3): the machine rolls in, the on-order card closes and the milestone checklist ticks; reduced motion: the card appears with details; sound: opt-in engine idle.
-- **High-capacity pass completes** (level 2): the large-acreage outcome, fuel and hours post together and settle on the real values; reduced motion: the same summary; sound: none.
+- **Delivery** (level 3): the machine rolls in and the milestone checklist ticks; reduced motion: the card appears with details; sound: opt-in engine idle.
+- **High-capacity pass completes** (level 2): the large acreage outcome and hours post together; reduced motion: the same summary; sound: none.
 
 ## Open questions
 
@@ -123,40 +121,23 @@ Legend: yes = the mode exposes the task end to end; partial = an action exists b
 
 ## Acceptance criteria
 
-- [ ] A student sees the 21-day lead and the affected crop windows before ordering.
-- [ ] Delivery is tracked on an on-order card and cannot be bypassed.
+- [ ] A student sees the 21-day lead before ordering and understands the planning risk.
+- [ ] Delivery is tracked on the on-order card and cannot be bypassed.
 - [ ] The tractor is absent from the starting fleet and appears only after acquisition.
-- [ ] Power tier and certification are explained and enforced.
+- [ ] Power pairing is explained and enforced.
 - [ ] Fuel, wear and service are visible and consequential.
-- [ ] Breakdown recovery acknowledges the long replacement lead and offers repair or a contractor.
-- [ ] The sale preview shows net cash and NAV.
+- [ ] Breakdown recovery acknowledges the long replacement lead and offers repair or contractor.
+- [ ] Sale preview shows net cash and NAV.
 - [ ] State persists across save and year boundary.
+- [ ] The order date is chosen on a calendar that shows planting windows, and the 21-day arrival is on every acquisition option.
+- [ ] Refuel litres are bounded by the 500 L tank, unit-labelled and default to full.
+- [ ] The repair dialog states the 21-day replacement lead and offers repair and contractor paths.
+- [ ] The order and auction receipts stay in the dialog with cash and NAV deltas.
+- [ ] The order planner at 360 px has no overflow and no serious axe violations.
 
 ## Core dependencies (out of scope)
 
-- Lead time, prices and starting-fleet composition are server catalog facts (`equipment.json:59-85,1003-1040`).
+- Lead time, prices and starting-fleet composition are server catalog facts.
 - Wear, fuel burn, service and breakdown are engine mechanics.
 - Auction and lien settlement are server-side.
-- Field pace being implement-governed is a core simulation detail the UI can only reflect.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
-  - dealer browser/compare
-  - machine identity page
-  - calibration state
-- **Still open** (this report's own Gaps):
-  - The 21-day lead is the prompt's whole design and it is invisible until after the purchase. The dealer catalog and lead time are only in `get_machinery_status` (`machinery.ts:655-840`) and the catalog file (`equipment.json:59-85`), neither of which the dashboard shows. - _likely addressed - verify_ (wave: "dealer browser/compare")
-  - No order planner: the overlap between an order date, a delivery date and the planting window is computed server-side (`latePlantingWindowVerdict`, `machinery.ts:519-560`) but only as a refusal after a form is submitted. A player cannot see "order by day 42 to plant spring" anywhere. - still open
-  - The on-order experience is a dossier section, not a card: `availableDay`/`daysLeft`/`ordered`/`onOrder` are rendered as a `DateWindow` (`equipment-desk.tsx:901-931`), with no deposit, queue position or cancel terms surfaced even though `buy_machine` returns them (`machinery.ts:955-970`). - still open
-  - No T3 explanation: `MachineView` has no `tier` or `powerHp` (`protocol.ts:1015-1060`), so the 300 hp cannot be compared with the 75 or 150, and the implement picker cannot say why a 12-row planter needs it. - _likely addressed - verify_ (wave: "dealer browser/compare")
-  - The tier certification gate is a surprise: `machineTierAllowedFor` refuses with `TIER_NOT_QUALIFIED` and a `manage_workforce`/`equipment_training` path (`machinery.ts:866-878`), but the Shop card and form do not mention that certification comes first. - still open
-  - The Guided `buy_machine` form has no fields at all: `equipmentId` is optional in the generated schema, and optional inputs are hidden (`action-catalog.ts:1188-1266`). Manual at least shows a text field, but the player must know `row_crop_tractor_300` by memory (`entity-options.ts:46-72`). - still open
-  - No asset card: condition, hours, fuel (500 L), service countdown, calibration, lease expiry and resale exist in the dossier and `MachineView`, but there is no single "this is a $160,000 machine" view with book value and resale. - _likely addressed - verify_ (wave: "calibration state")
-  - No service history: `calibrationBoard` shows stamps (`machine-dossier.ts:730-820`) and `serviceQueue` shows due days, but a per-machine history of repairs and services is not presented. - _likely addressed - verify_ (wave: "calibration state")
-  - Breakdown does not acknowledge the 21-day replacement lead. The repair dialog shows a quote and downtime; nothing says "a replacement takes 21 days, so repair is the fast path". - still open
-  - Mud/frost, fuel range and expected hours are not in the work-order flow, only in the desk's field-conditions block when a field is already linked (`equipment-desk.tsx:866-899`). - still open
-  - Auction is blind: no hammer estimate, commission, transport, relist or lien before listing (`equipment-desk.tsx:1281-1322`). - still open
-  - No hints, suggestions, achievements or tutorial cover the big-tractor order (`hints.ts:4-30`; `suggestions.ts:97-330`; `achievements.ts:45-100`; `tutorial.ts:82-120`). - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- Field pace being implement-governed is a core simulation detail.

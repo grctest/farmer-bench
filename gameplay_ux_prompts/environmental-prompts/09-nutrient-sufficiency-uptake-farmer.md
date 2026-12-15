@@ -40,6 +40,8 @@ You read a crop the way a good grower reads a leaf: enough nitrogen now, enough 
 | Read the export | Harvest card | Field | Nutrient removed in grain and residue |
 | Review the ledger | Season recap | - | Applied, uptake, export, remaining pool, yield link |
 
+- **Fertilize planner controls:** field is a named label; product cards itemize N-P-K units; rate is a bounded number (kg product/ha, min-max-step, unit chip) defaulted to the rate that closes the limiting gauge's gap; each gauge shows its expected move with an estimate tag, and the cost line stays beside the Confirm button.
+
 ## Screens and panels
 
 - **Sufficiency gauges:** three compact gauges, each with a band (deficient, adequate, ample, excess), the current percent, and a one-line "N is limiting" label on the lowest.
@@ -56,6 +58,8 @@ You read a crop the way a good grower reads a leaf: enough nitrogen now, enough 
 - **After commitment:** a journal line such as "MAP 60 kg on Home: +6 N, +14 P. P sufficiency 62% -> 78%. pH 5.8 unchanged." and the gauges updating.
 - **Warnings:** a nutrient below the stage demand, pH outside the availability band, and a pool above the ample band with the leaching risk named.
 - **Never hide:** which nutrient is limiting, the pH factor, or the gap between demanded and taken up.
+
+- **In-dialog receipt:** the application receipt keeps the product, the N-P-K units, cost, each gauge before -> after and the pH note - the same preview the player confirmed, not a summary toast.
 
 ## Progression and unlocks
 
@@ -83,6 +87,9 @@ You read a crop the way a good grower reads a leaf: enough nitrogen now, enough 
 - Reduced motion: the uptake line draws instantly; count-ups snap to the final value.
 - Plain copy: "sufficiency" is explained as "how much the crop can get of what it needs", and the beta curve is simply "the stage shape of demand".
 
+- At 360 px the three gauges stack with the limiting nutrient first and the demand chart scrolls vertically only; planner product cards are 44 px targets.
+- Axe clean with the planner open; each gauge's accessible name is "nitrogen sufficiency 62 percent, adequate", and the "you are here" stage marker is text, not just a dot.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows plants need nutrients and that pH affects availability.
@@ -97,6 +104,9 @@ You read a crop the way a good grower reads a leaf: enough nitrogen now, enough 
 - **pH is ignored** - prevention: the pH card states the availability effect in words whenever it limits; recovery: the lime order path is one click away.
 - **Product units are confused with product weight** - prevention: the product card shows both kg of product and kg of N-P-K; recovery: the journal repeats the nutrient units, not the bag weight.
 - **Trust risk:** sufficiency and yield projections are estimates - prevention: they carry an estimate tag and the measured pool they use; recovery: the recap reconciles projected and settled yield.
+
+- **An unpublished uptake value read as zero uptake** - prevention: the chart keeps the demand curve and says "actual uptake not published for this stage"; recovery: the next published stage fills the line.
+- **A rate past the crop's need applied unnoticed** - prevention: a rate beyond the ample band shows the excess and the leaching warning before Confirm; recovery: the receipt shows the excess band and the recap reconciles it.
 
 ## Emotional experience and pacing
 
@@ -128,6 +138,12 @@ You read a crop the way a good grower reads a leaf: enough nitrogen now, enough 
 - [ ] A limiting nutrient or pH factor is attributed to the growth or yield cap.
 - [ ] Harvest export is reconciled against applied and remaining nutrients.
 - [ ] Any uptake or sufficiency value the engine does not publish shows an honest unavailable state.
+
+- [ ] No raw tool name, JSON or field id appears on the Nutrition tab or planner; fields and products are named.
+- [ ] Every nutrient figure names its element and unit (kg N/ha), pH is labelled unitless, and the rate is bounded and defaulted.
+- [ ] The planner shows each gauge's expected move and the cost before Confirm, and the receipt keeps them after.
+- [ ] The limiting nutrient is named in text, and an unpublished uptake value says so instead of showing zero.
+- [ ] A test names the behaviour: the demand curve outruns the pool, the limiting gauge falls, and a timely application recovers it.
 
 ## Core dependencies (out of scope)
 

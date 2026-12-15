@@ -4,150 +4,138 @@
 
 ## Verdict
 
-**Partially supported** - build, house, lay-up, repair, protect and sell tools exist, but neither structure has a card or detail view, so capacity, storm caps, flood exposure and the 20-head failure consequence are never shown to the player.
+**Partially supported** - the engine has real barn and shed assets with capacity, condition, storm and flood damage, a 20-head barn failure penalty, housing and lay-up gates, repair and sale, but the dashboard exposes them only as generic structure rows in the flood path or the storage list, with no farmstead card, no housing consequence note, no stored-machine list and no build/repair/sale flow on one surface.
 
 ## What the prompt asks for
 
-- Make the barn and machine shed real places with capacity, condition, damage and resale.
+- Make both structures real places with capacity, condition, damage and resale.
 - Teach the barn as animal housing and the shed as machine protection.
 - Make failure consequential: a failed barn loses 20 head of housing; a broken shed exposes machines.
 - Show the 40% storm cap and the 15% flood exposure honestly.
 - Make repair a real, partial, paid process that clears storm damage only at full condition.
-- Support sale/disposal at true condition, including what happens to stored contents.
-- Guided Farm: Farmstead cards, "Build/repair" chores, storm alerts, journal, Holdings structures list, and the suggestion "Storm coming - protect the shed".
+- Support sale and disposal at true condition.
+- Guided Farm: Farmstead "Barn" and "Machine shed" cards, build/repair chore, storm alerts, Holdings list, a storm suggestion.
 - Manual: structure tools (build, repair, protect, sell), lay-up and housing forms.
-- AI cockpit: a trace of build, stock, lay-up, storm damage, repair and sale.
-- Feedback before/during/after, overstock, uncovered-machine, partial-repair and protection messages.
-- Accessibility: keyboard capacity steppers and repair/sale dialogs, text-plus-bar condition, units sq ft/head/%/$/days, sentence alerts, reduced motion, screen-reader bars.
+- AI cockpit: trace of build, stock, lay-up, storm damage, repair and sale.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Barn and shed as distinct assets with cards | partial | partial | no | `build_structure` enum includes `barn` and `machine_shed` (`structures.ts:345-372`, build branch `structures.ts:493-575`); records appear in a generic grouped list (`equipment-desk.tsx:668-684`) and structure cards (`storage-desk.tsx:319-361`) |
-| Card fields: square footage, condition, storm damage, flood exposure, capacity used, resale, status | partial | partial | no | Structure cards show name, free capacity, gauge and condition only (`storage-desk.tsx:319-361`); `stormDamagePct` and `floodProtected` are projected (`protocol.ts:832-833`) but not rendered; resale is absent |
-| Barn detail: housing bar, herds housed, "-20 head if it fails" | partial | partial | no | Housing capacity bar exists in the animals desk (`animals-desk.tsx:868-900,1001-1030`) and `housings` carries capacity and condition (`observation.ts:1177-1194`); `barnCapacityLossHead` (`infrastructure-assets.ts:1162-1182`) is never projected |
-| Shed detail: stored machines, lay-up dates, cover status, condition trend | partial | partial | no | `lay_up_machine` (`machinery-logistics.ts:1567`), `unlay_machine` (`1805`) and `draw_machine_from_layup` (`1938`) exist; the equipment desk lists machines flat with no shed grouping or lay-up dates |
-| Repair dialog: partial vs full, cost, days, "storm damage clears at 100%" | partial | partial | no | `repair_infrastructure_asset` (`infrastructure.ts:274`) opens a generic form; no split, quote or explanation |
-| Storm/protection panel: forecast, exposure, cost, projected damage | partial | partial | no | `protect_flood_assets` (`infrastructure.ts:818`); weather forecast is in context; no panel joins them |
-| Sale dialog: condition price, fees, fate of stored contents | partial | partial | no | `sell_structure` (`structures.ts:176`) is a generic form with no stored-contents preview |
-| Overstock, uncovered, partial-repair and protection messages | partial | partial | no | `HOUSING_CAP_EXCEEDED` has plain copy (`language.ts:31`); the other messages have no codes |
-| AI cockpit storm/repair year replay | no | no | no | Decision trace groups tool calls by round only (`decision-trace.ts:166-243`) |
-| Unified asset watch across barn, shed and machines | no | no | no | `assetWatch` is built in the engine (`observe.ts:2633`) but never projected to the client |
+| Barn and shed as distinct assets | partial | partial | no | `build_structure` enum barn / machine_shed (`structures.ts:345-364`); both appear as generic structures (`protocol.ts:2160-2171`) |
+| Capacity used (head, machines, sq ft) | partial | partial | no | housing gauges (`animals-desk.tsx:2882-2904,3060-3110`); shed capacity only enforced in the lay-up tool (`machinery-logistics.ts:1535-1561`) |
+| Condition, storm damage, flood exposure | partial | partial | no | structure view fields (`protocol.ts:2160-2171`); rendered only in the flood-path list (`security-desk.tsx:343-376`) |
+| 40% storm cap and 15% flood exposure | no | no | no | engine constants (`infrastructure-assets.ts:122,125`); neither number is shown in the UI |
+| Failed barn loses 20 head of housing | partial | partial | no | engine (`infrastructure-assets.ts:1174-1185`; `housing.ts:467-500`); the refusal data carries it but no desk projects it |
+| Build a barn or shed with a quote | partial | yes | no | `build_structure` is specialist-only (`action-catalog.ts:2675-2701`); specs `infrastructure-assets.ts:349-384` |
+| Repair (partial or full) | partial | partial | no | `repair_structure` (`machinery-repair.ts:498-640`) requires a completed loader construct order; a generic Repair button appears on storage rows (`storage-desk.tsx:623-625,447-451`) |
+| Protect from flood | partial | yes | no | `protect_flood_assets` (`infrastructure.ts:847`); guided action `protect-flood-assets` (`action-catalog.ts:1554-1562`) |
+| Sell at true condition | no | partial | no | `sell_structure` (`structures.ts:176-341`) is irreversible (`action-catalog.ts:2490-2508`) and has no card |
+| House animals / lay up machines | partial | partial | no | `create_housing`/`move_herd` (`housing.ts:1095-1114`); guided Lay up button (`equipment-desk.tsx:1222-1240`) |
+| Draw machines from lay-up | partial | partial | no | `draw_machine_from_layup` (`machinery-logistics.ts:1938-2016`) |
+| Covered machines weather better, visibly | no | no | no | comparator exists (`observe-views.ts:5170-5195`) and is not rendered in `_astro` |
+| AI replay of a storm/repair year | no | no | partial | domain trace only (`decision-trace.ts:20-101`) |
 
-Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
+Legend: yes = a dedicated player-facing surface; partial = reachable through a generic form, list, log or engine text; no = absent.
 
 ## Gaps
 
-- Structures have no home of their own. They appear as one kind among many in the equipment list (`equipment-desk.tsx:321-331,668-684`) and as anonymous capacity bars in Storage (`storage-desk.tsx:319-361`); there is no "Farmstead" card that names the barn and shed as places.
-- The failure consequence is engine-only. `FAILED_BARN_CAPACITY_LOSS_HEAD = 20` and `barnCapacityLossHead` exist (`infrastructure-assets.ts:1162-1182`), but the housing projection carries only id, name, capacity and condition (`observation.ts:1177-1194`), so the player never sees the risk before it lands.
-- Storm and flood are projected and dropped. `StorageStructureView` includes `stormDamagePct` and `floodProtected` (`protocol.ts:832-833`), yet the card renders just condition and grain-risk badges (`storage-desk.tsx:345-358`).
-- Repair is one undifferentiated verb. The engine distinguishes condition repair from storm-damage clearing, but the form shows neither the split nor the "only at 100%" rule, so a partial repair reads as a full fix.
-- Lay-up is a tool, not a state. There is no shed roster with machine names, lay-up dates, cover status or a condition trend while stored, and the machine list does not say which machines are under cover.
-- Protection has no decision surface. `protect_flood_assets` exists but is not paired with the 15% exposure, the storm forecast or a projected-damage number.
-- Sale hides contents. `sell_structure` does not show what happens to housed animals or stored machines before confirmation.
-- The 40% storm cap is never stated, so damage can read as arbitrary when it stops rising.
-- The asset-watch list, which already unifies structures, pumps and machines (`observe-views.ts:1948-2066`), is not surfaced at all.
+- **No farmstead card.** The barn and shed have no home surface: they appear as storage structures (`storage-desk.tsx:655-760`) or only when flood-exposed (`security-desk.tsx:343-376`), and the infrastructure projection carries no capacity, name or stored contents (`protocol.ts:2160-2171`).
+- **The 20-head failure consequence is invisible until a move is refused.** `housing.ts:480-500` reports `failedBarns` and the reduced capacity in an error payload; the housing gauges subtract nothing (`animals-desk.tsx:2882-2904`).
+- **Storm and flood numbers are never taught.** The 40% cap and 15% exposure (`infrastructure-assets.ts:122,125`) exist only in engine code; the card shows a bare percentage.
+- **Repair is gated behind a hidden construct workflow.** `repair_structure` refuses unless a completed loader construct order is bound (`machinery-repair.ts:520-560`), and no screen explains that chain before the refusal.
+- **Partial versus full repair is not a real choice.** The engine applies a bounded condition gain and clears storm damage only through its own rules; the UI offers one generic Repair button with no quote split.
+- **Stored machines are listed by machine id only.** The shed's contents live in the machinery list (`equipment-desk.tsx:1114-1125`), not beside the shed, and the condition trend while stored is not shown.
+- **The cold-soak comparison is unrendered.** The engine publishes "exposed loss X% vs laid-up Y% (avoided Z%)" (`observe-views.ts:5184-5191`) and no component reads it.
+- **Sale is buried and irreversible.** `sell_structure` is a specialist tool; its in-use refusals (housed herd, sheltered machine, pending diesel delivery, `structures.ts:60-155`) are good copy but invisible before the form.
+- **Build is a specialist form.** No Guided Farm build chore exists; the specs ($20,000 barn / $16,000 shed, 40/32 owner hours, `infrastructure-assets.ts:349-384`) are only visible inside the tool schema.
 
 ## Proposed UX
 
-- **Farmstead card** in the Equipment desk and as a Guided Farm suggestion target: two rows (Barn, Machine shed) with name and ID, square footage, condition bar with number, storm-damage chip capped at 40%, flood-exposure chip (15%) with a protect state, capacity used, resale value and a status chip (`OK / Watch / Damaged / Failed`).
-- **Barn detail**: a housing bar by head with the herds housed, headroom, and a consequence note - "If this barn fails: -20 head of housing" - plus condition, storm damage and resale.
-- **Shed detail**: a roster of stored machines with lay-up date, cover status and each machine's condition trend while stored; uncovered machines appear below with an "outside - extra winter wear" chip and a `Lay up` button.
-- **Repair dialog**: condition before -> after, the storm-damage portion as a separate row that stays until 100%, materials, labour, days, cost and resale after. The verb reads `Repair structure`; the loader repair stays a separate `Repair machine` link.
-- **Storm/protection panel**: tonight's forecast, exposure, current protection, `Protect` cost, and expected damage with and without protection ("expected 0-40%, cap 40%").
-- **Sale dialog**: condition-based price, fees, net proceeds, and a plain line about housed head or stored machines ("3 machines return to the yard").
-- **Primary flow:** amber structure chip -> Farmstead card -> row -> repair or protect preview -> confirm -> receipt (condition, damage, resale, NAV) -> next structure.
-- **Mode labels:** build/repair reads `Guided Farm · Human`; a contractor-built shed reads `Human + advisor`; the cockpit replay reads `AI`.
+- **Farmstead card** in Holdings with two structure cards side by side: name, floor area, condition bar, storm damage %, flood exposure with protected-through day, capacity used (head housed / machines stored / free sq ft), resale, and a status chip that keeps condition, storm and occupancy separate.
+- **Barn detail:** a housing capacity bar by head, the herds inside, and a consequence note: "If this barn fails: -20 head of housing - herds above capacity take a condition penalty each day." The note is the teaching, not a hidden error.
+- **Shed detail:** stored machines with lay-up date, cover status, condition now and the stored-condition trend, plus free slots ("2 of 6 stalls free").
+- **Repair dialog:** condition now -> after, cost, days, storm damage remaining, and an explicit line "storm damage clears only at 100% condition"; if a loader construct order is required, the dialog says so and links to it.
+- **Storm panel:** forecast severity, expected damage up to the 40% cap (not always the cap), flood exposure up to 15%, protection cost and the protection window.
+- **Sale dialog:** condition-based price, commission and transport, and a "what happens to contents" block with the concrete refusal reasons.
+- **Build dialog:** barn or shed, floor area stepper capped at the published spec, cash and owner-hour quote, and the resale basis.
+- **Primary flow:** notice a storm forecast -> open the farmstead card -> protect the shed -> repair the barn -> house or lay up -> read the receipt.
+- **Mode labels:** guided structure work `Guided Farm · Human`, a contractor build `Human + advisor`, the replay `AI`.
 
 ## Data and server needs
 
-- Project the engine `assetWatch` rows (`observe.ts:2633`, kinds at `observe-views.ts:1948-1976`) into `TurnContext` so one list carries structure service state, affects and enabling tools.
-- Extend the structure view (`protocol.ts:832-833`, `StorageStructureView`) with `kind`, `sqFt`, `resaleValueCents`, `failed`, `stormCapPct`, `floodExposurePct`, `capacityHead` and `enablingTool`.
-- Add `housingCapacityLossHead` to the housing or structure projection from `barnCapacityLossHead` (`infrastructure-assets.ts:1162-1182`) so the client never re-derives the 20 head.
-- Add a shed roster projection: machine id, name, lay-up day, covered, condition, condition delta while stored.
-- Add named preview details to `repair_infrastructure_asset` (`infrastructure.ts:274`), `protect_flood_assets` (`infrastructure.ts:818`), `build_structure` (`structures.ts:345`) and `sell_structure` (`structures.ts:176`), including the storm-cap split and stored-contents outcome.
-- Keep the 40% cap and 15% exposure as server constants echoed in the payload; the UI must not hard-code them.
-- No new route: the session observation and existing infrastructure tools carry the data.
+- Extend the infrastructure structure rows (`protocol.ts:2160-2171`) with `name`, `capacity`, `capacityUnit`, `used`, `failed`, `resaleValueCents`, `cause` and the linked housing or laid-up machines.
+- Project `failedBarns` and the usable head loss into the housing view so the gauge and the move form agree (`housing.ts:467-500`).
+- Publish the `MACHINE_COLD_EXPOSURE_COMPARATOR` values into the machinery desk (`observe-views.ts:5170-5195`).
+- Add shed occupancy (machines, free sq ft) and the `SHED_SQ_FT_PER_IMPLEMENT` footprint to the structure view (`machinery-logistics.ts:1535-1561`).
+- Return a repair quote split (condition gain, storm damage before/after, cost, days) from `repair_structure` before commit (`machinery-repair.ts:520-620`).
+- Surface the storm and flood caps as labelled engine constants in the structure view, not client-side copies.
+- Keep sale and protection notices linked to the structure id so the receipt can name it.
 
 ## Accessibility
 
-- Keyboard: structure rows are buttons; capacity steppers and repair options are native controls with visible focus; the sale dialog traps focus and returns it on close.
-- Condition and damage are text plus bar ("Condition 68%", "Storm damage 18% of 40% cap"), never colour alone.
-- Units are explicit: sq ft, head, %, $, days.
-- Alerts are full sentences.
-- Reduced motion: the storm effect is a static receipt; bars update without tweening.
-- Bars expose `role="meter"` with aria-valuenow/min/max and a label.
+- Keyboard: capacity steppers, repair options, sale confirm and the Protect dialog are reachable and focus-trapped with Escape and focus return.
+- Condition, storm and flood are shown as text plus bar; the status chip never relies on colour.
+- Units: sq ft, head, %, $, days, always in the line.
+- Storm alerts are sentences, not colour-only badges.
+- Reduced motion: weather effects settle instantly; the bar jumps to its value.
+- Screen readers get `role="meter"` values on capacity and condition bars with unit-bearing text.
+- At 360 px the two structure cards stack, the dialogs scroll internally, and no horizontal overflow appears.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows animals need housing, machines need cover, and structures have condition.
+- **Prerequisites:** the student knows animals need housing and machines need cover, and that structures have a condition.
 - **Likely misconception:** a repaired structure is fully protected. Storm damage only clears at 100% condition; the repair dialog must say so before the quote.
-- **First success:** house one herd in the barn, lay up one machine in the shed, and watch both capacity bars and condition chips update.
-- **Teaching order:** capacity -> condition and storm exposure -> housing versus lay-up -> partial versus full repair -> resale.
+- **First success:** house one herd in the barn, lay up one machine in the shed, and see both capacity bars and condition chips update.
+- **Teaching order:** capacity -> condition and storm exposure -> housing versus lay-up -> repair -> resale.
 - **Safe practice:** a mild first storm season with one structure lets the student watch damage and repair without losing animals.
 
 ## Usability risks
 
-- **Overstocking the barn** - prevention: the capacity stepper caps at capacity and shows "40 head" beside the herd; recovery: "Barn holds 40 head - you tried to house 48" with destock or expand choices.
-- **Assuming a partial repair clears storm damage** - prevention: the repair dialog separates condition repair from storm-damage clearing; recovery: the card keeps the storm-damage % until a full repair and the receipt says why.
-- **Leaving machines outside for winter** - prevention: an uncovered-machine chip shows the extra winter wear; recovery: lay up from the shed card and watch the condition trend while stored.
-- **Trust risk: reading the 40% cap as a guarantee** - prevention: the storm panel shows expected damage up to the cap, not always the cap; recovery: the receipt states damage, cap and NAV change.
+- **Overstocking the barn** - prevention: the stepper caps at usable head and shows the reduced capacity beside the herd; recovery: "Barn holds 40 head - you tried to house 48" plus destock or expand.
+- **Assuming a partial repair clears storm damage** - prevention: the repair dialog separates condition gain from storm-damage clearing; recovery: the card keeps the storm % until a full repair and the receipt says why.
+- **Leaving machines outside for winter** - prevention: an uncovered-machine chip shows the extra winter wear and the avoided-loss line; recovery: lay up from the shed card and watch the condition trend.
+- **Reading the 40% cap as a guarantee** - prevention: the storm panel shows expected damage up to the cap; recovery: the receipt states damage, cap and NAV change.
+- **A full barn read as a healthy barn** - prevention: capacity, condition and storm are three separate chips; recovery: the consequence note says what a failure would cost in head.
+- **Trust risk: a stored machine assumed safe from a storm** - prevention: the shed detail shows shed condition beside the stored list and promises no protection the engine does not give; recovery: post-storm condition trend and repair.
 
 ## Emotional experience and pacing
 
 - **Before:** quiet competence and responsibility for the farmstead.
 - **During:** steady management that sharpens when a storm forecast appears.
 - **After:** relief after a protected storm; resolve after damage.
-- **Peak and ending:** the storm receipt is the peak; the restored condition bar and resale value are the ending. Remove the feeling of damage appearing from nowhere.
+- **Peak and ending:** the storm receipt is the peak; the restored condition bar and resale value are the ending. Remove the feeling of discovering damage by error message.
 
 ## Juice and feedback moments
 
 - **Housing confirm** (level 2): the barn capacity bar fills by head and the herd chip appears; reduced motion: instant fill; sound: barn door, opt-in.
-- **Storm alert** (level 2): a dark cloud crosses the farmstead card and the damage % lands on both structures; reduced motion: static receipt; sound: wind, opt-in.
+- **Storm alert** (level 2): a dark cloud crosses the farmstead card and the damage percentage lands on both structures; reduced motion: static receipt; sound: wind, opt-in.
 - **Repair complete** (level 2): the condition bar rises to the new value and the storm chip clears only at 100%; reduced motion: final bar; sound: hammer, opt-in.
-- **Sale** (level 1, decision surface): resale value and fees show before confirm; reduced motion: same; sound: none.
+- **Sale** (level 1): the resale value and fees show before confirm; reduced motion: same; sound: none.
 
 ## Open questions
 
-- Does a student feel the 20-head housing loss without actually losing animals in the first failure?
+- Does a student feel the 20-head loss without actually losing animals in the first failure?
 - Is the 40% storm cap better taught by one big storm or several small ones?
 - Which structure should the tutorial start with, barn or shed, for a student who owns neither?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] A student can build, house, lay up, repair and sell without JSON.
-- [ ] Barn and shed are distinct assets with distinct roles.
-- [ ] The 20-head failure loss is visible and consequential.
-- [ ] Storm damage respects the 40% cap and flood exposure the 15% level.
-- [ ] Covered machinery weathers better than uncovered.
+- [ ] Barn and shed are distinct assets with distinct roles and cards.
+- [ ] The 20-head failure loss is visible before it happens and consequential when it does.
+- [ ] Storm damage respects the 40% cap and flood exposure the 15% level, both labelled.
+- [ ] Covered machinery weathers better than uncovered, with the difference shown.
 - [ ] Partial repair is honest; storm damage clears only at full condition.
 - [ ] Resale prices actual condition and removes the asset.
-- [ ] Sale shows what happens to housed animals and stored machines.
+- [ ] No raw structure or machine id appears; herds, machines and structures are picked by name and state.
+- [ ] Head count is bounded by usable capacity and the exact overflow is shown before confirming.
+- [ ] The repair and sale dialogs end in a receipt with condition before/after, cost and NAV change.
+- [ ] A test asserts a barn at capacity refuses one more head and the message names the exact count.
 
 ## Core dependencies (out of scope)
 
-- Storm/flood damage math, the 40% cap and structure failure rules live in the engine.
+- Storm/flood damage math and structure-failure rules live in the engine.
 - The storm path may currently spare laid-up machines without rechecking shed condition; the UI must not promise protection the engine does not give.
+- A true partial-repair choice would be an engine repair model change; today the gain is bounded by the construct order.
 - Insurance and capacity-loss interactions with livestock systems are engine-side.
-- Build pricing and the condition/resale basis are engine and catalog facts.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
-  - loader bay
-- **Still open** (this report's own Gaps):
-  - Structures have no home of their own. They appear as one kind among many in the equipment list (`equipment-desk.tsx:321-331,668-684`) and as anonymous capacity bars in Storage (`storage-desk.tsx:319-361`); there is no "Farmstead" card that names the barn and shed as places. - still open
-  - The failure consequence is engine-only. `FAILED_BARN_CAPACITY_LOSS_HEAD = 20` and `barnCapacityLossHead` exist (`infrastructure-assets.ts:1162-1182`), but the housing projection carries only id, name, capacity and condition (`observation.ts:1177-1194`), so the player never sees the risk before it lands. - still open
-  - Storm and flood are projected and dropped. `StorageStructureView` includes `stormDamagePct` and `floodProtected` (`protocol.ts:832-833`), yet the card renders just condition and grain-risk badges (`storage-desk.tsx:345-358`). - still open
-  - Repair is one undifferentiated verb. The engine distinguishes condition repair from storm-damage clearing, but the form shows neither the split nor the "only at 100%" rule, so a partial repair reads as a full fix. - still open
-  - Lay-up is a tool, not a state. There is no shed roster with machine names, lay-up dates, cover status or a condition trend while stored, and the machine list does not say which machines are under cover. - still open
-  - Protection has no decision surface. `protect_flood_assets` exists but is not paired with the 15% exposure, the storm forecast or a projected-damage number. - still open
-  - Sale hides contents. `sell_structure` does not show what happens to housed animals or stored machines before confirmation. - still open
-  - The 40% storm cap is never stated, so damage can read as arbitrary when it stops rising. - still open
-  - The asset-watch list, which already unifies structures, pumps and machines (`observe-views.ts:1948-2066`), is not surfaced at all. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

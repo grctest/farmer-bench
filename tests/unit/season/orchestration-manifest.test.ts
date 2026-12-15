@@ -54,6 +54,38 @@ describe('season manifest auto-write', () => {
     }
   }, 120_000);
 
+  test('records a non-default session span and omits the default', async () => {
+    const spanned = await orchestrateSeason(
+      plan(['model-a']),
+      () => new ScriptedProvider(() => ({ calls: [] })),
+      { maxRoundsPerPhase: 1, sessionSpanDays: 7 },
+    );
+    expect(spanned.manifests[0]?.modelSettings?.sessionSpanDays).toBe(7);
+    const defaulted = await orchestrateSeason(
+      plan(['model-a']),
+      () => new ScriptedProvider(() => ({ calls: [] })),
+      { maxRoundsPerPhase: 1 },
+    );
+    expect(
+      defaulted.manifests[0]?.modelSettings?.sessionSpanDays,
+    ).toBeUndefined();
+  }, 120_000);
+
+  test('resets the conversation when the session span bucket changes', async () => {
+    const provider = new ScriptedProvider(() => ({ calls: [] }));
+    const result = await orchestrateSeason(plan(['model-a']), () => provider, {
+      maxRoundsPerPhase: 1,
+      daysPerAttempt: 8,
+      sessionSpanDays: 7,
+    });
+    expect(result.manifests[0]?.providerDays).toBe(8);
+    // One fresh conversation on day 1, another on day 8 (second span bucket).
+    const freshStarts = provider.requests.filter(
+      (request) => (request.messages?.length ?? 0) === 1,
+    );
+    expect(freshStarts).toHaveLength(2);
+  }, 300_000);
+
   test('orchestration leaves the manifest alone without a data directory', async () => {
     const result = await orchestrateSeason(
       plan(['model-a']),

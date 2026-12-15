@@ -70,13 +70,9 @@ export function dailyForageAllowanceKgPerHead(speciesId: string): number {
 }
 
 /**
- * Copper-poisoning curve (PROVISIONAL — estimate, low confidence).
- *
- * Cattle mineral-mix carries copper that sheep cannot excrete; a sheep
- * flock dosed from the cattle bag is poisoned, not merely docked. All
- * constants below are provisional placeholders pending veterinary
- * calibration — they are pinned by chunk-t6-copper tests so any change is
- * deliberate.
+ * Copper-poisoning curve (PROVISIONAL, estimate/low): cattle mineral-mix copper
+ * poisons sheep. Constants are placeholders pending veterinary calibration, pinned
+ * by tests so any change is deliberate.
  */
 export const COPPER_DISEASE_ID = 'copper_toxicity';
 /** Outcome tag recorded on the dose (never a refusal code). */
@@ -101,12 +97,8 @@ export const COPPER_POISONING_VET_BASE_CENTS = 5_000;
 /** Shared copper poisoning vet per head cents constant used across livestock nutrition calculations. */
 export const COPPER_POISONING_VET_PER_HEAD_CENTS = 750;
 /**
- * Per-head dosing attribution cap. Mirrors the `recordTreatment` /
- * `parseAnimalScope` 100-head caps: at most this many individual records
- * are stamped per dose; larger flocks keep herd-level decay for the whole
- * flock (group-level fallback) and the sale gate reports the mixed state.
- * Published in the sale receipt as `attributionCapHead` alongside
- * `attributionCapped`, so the bound is auditable at every outlet.
+ * Per-head dosing attribution cap mirroring the treatment-record caps: larger
+ * flocks fall back to herd-level decay and the sale gate reports the mixed state.
  */
 export const COPPER_DOSING_PER_HEAD_CAP = 100;
 /** Bounded history of nightly copper dose stamps retained on a herd. */
@@ -558,12 +550,8 @@ export interface CopperPoisoningAssessment {
 }
 
 /**
- * Dose-dependent copper assessment for the minerals path (pure).
- *
- * Only sheep × cattle `mineral-mix` poisons. Sheep on the copper-free
- * `sheep-mineral` SKU — and every non-sheep species on either SKU — dose
- * clean with zero copper risk. The feed path (`assessFeedHazard`) is
- * untouched: flat hazard there, progression here, by design.
+ * Dose-dependent copper assessment for the minerals path (pure): only sheep on
+ * cattle `mineral-mix` poisons; the feed-hazard path is untouched by design.
  */
 export function assessCopperPoisoning(input: {
   readonly speciesId: string;
@@ -785,18 +773,8 @@ function copperAttributionDisclosure(
 }
 
 /**
- * Applies a copper-poisoning assessment to a herd (minerals path only).
- *
- * - `individuals` present: stamps up to COPPER_DOSING_PER_HEAD_CAP records
- *   `exposed` (severity share `infected`) with `diseaseId:
- *   'copper_toxicity'` plus a 28-day per-head withdrawal. Existing SEIR
- *   ticks progress them — no parallel model. No group treatment record is
- *   appended so the sale gates report WITHDRAWAL_ACTIVE (all dosed) or
- *   COHORT_MIXED_WITHDRAWAL (cap overflow leaves clean animals).
- * - `detail: 'herd'` (no individuals): herd-level health decay + head loss,
- *   with a group-level treatment record (lot/dose/species-mismatch on the
- *   product tag) so withdrawal sale-blocking still applies
- *   (WITHDRAWAL_BLOCKED via the consumed legacy gate).
+ * Applies a copper-poisoning assessment to a herd (minerals path only): per-head SEIR
+ * records with withdrawal when individuals are named, herd-level decay otherwise.
  */
 export function applyCopperPoisoning(
   herd: HerdState,
@@ -938,14 +916,10 @@ export function copperDoseStampKey(
 
 /**
  * Nightly copper-dose resolution from persisted state, shared by the minerals
- * handler and the livestock tick so the parallel feed-hazard `copperMismatch`
- * factor and the dose-dependent assessment agree on one authority.
- *
- * A dose exists only for a sheep herd whose active feed lot names a
- * `mineral-mix` inventory lot AND which carries a persisted supplemented
- * quantity on `herd.minerals`; otherwise the herd is untouched. No caller
- * argument can invent a dose. The lot is resolved from persisted inventory,
- * and the dose is stamped once per (lot id, year/day).
+ * handler and the livestock tick so feed-hazard and dose assessment agree. A
+ * dose exists only for a sheep herd whose active feed lot names a `mineral-mix`
+ * lot AND carries a persisted supplemented quantity on `herd.minerals`; no
+ * caller argument can invent a dose, and it is stamped once per (lot id, year/day).
  */
 export function applyNightlyCopperDose(input: {
   readonly herd: HerdState;
@@ -1063,12 +1037,9 @@ export interface WinterRationIncompleteNotice {
 }
 
 /**
- * Winter reserve top-up: moves the herd's hay/silage shortfall from stored
- * forage lots into the feed reserve (no ledger posting — the feed expense
- * books at consumption, matching the feed tool). Returns the topped-up
- * inventory plus the credited kilograms and value. When a persisted feed lot
- * is supplied, a top-up also checks the species ration and returns a
- * `rationIncomplete` notice draft for any missing required line.
+ * Winter reserve top-up: moves the hay/silage shortfall from stored forage into
+ * the feed reserve (no ledger posting; feed expense books at consumption) and
+ * reports any incomplete ration.
  */
 export function topUpWinterReserve(
   inventory: readonly InventoryLotState[],

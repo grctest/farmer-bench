@@ -45,6 +45,12 @@ const RUN_SPECS = [
     128,
     '--model requires a value of at most 128 characters.',
   ),
+  stringFlag(
+    '--season',
+    'seasonId',
+    256,
+    '--season requires a value of at most 256 characters.',
+  ),
   intFlag('--years', 'years', 1, 100),
   enumFlag(
     '--observability',
@@ -57,6 +63,12 @@ const RUN_SPECS = [
     'perturbation',
     ['baseline', 'reworded', 'renamed', 'reordered', 'units'],
     '--perturbation must be one of baseline, reworded, renamed, reordered, units.',
+  ),
+  enumFlag(
+    '--session-span',
+    'sessionSpanDays',
+    ['1', '7', '30', '90', '365'],
+    '--session-span must be one of 1, 7, 30, 90, 365.',
   ),
   enumFlag(
     '--execution-path',
@@ -190,6 +202,7 @@ export async function runRunCommand(
       | undefined) ?? 'noop_loop';
   const provider = parsed['provider'] as string | undefined;
   const model = parsed['model'] as string | undefined;
+  const seasonId = parsed['seasonId'] as string | undefined;
   if (driver === 'ai' && (provider === undefined || model === undefined)) {
     writeError('--driver ai requires --provider and --model.');
     return 2;
@@ -204,6 +217,11 @@ export async function runRunCommand(
   const perturbation = parsed['perturbation'] as
     | import('../../runner/perturbation.ts').PerturbationProfileId
     | undefined;
+  const sessionSpanDays = parsed['sessionSpanDays'] as string | undefined;
+  if (driver !== 'ai' && sessionSpanDays !== undefined) {
+    writeError('--session-span is only supported with --driver ai.');
+    return 2;
+  }
   try {
     if (driver === 'ai' && provider !== undefined && model !== undefined) {
       const seed =
@@ -218,10 +236,14 @@ export async function runRunCommand(
         seed,
         '--days',
         String(Math.min(years * 365, 3650)),
+        ...(seasonId === undefined ? [] : ['--season', seasonId]),
         ...(observability === undefined
           ? []
           : ['--observability', observability]),
         ...(perturbation === undefined ? [] : ['--perturbation', perturbation]),
+        ...(sessionSpanDays === undefined
+          ? []
+          : ['--session-span', sessionSpanDays]),
       ];
       return await (await import('../../season/cli.ts')).runSeasonCli(
         seasonArgs,

@@ -43,6 +43,8 @@ Waterhemp is the weed that outsmarts you. You walk the row, see escapes above th
 | Inspect seedbank | Seedbank chart | - | Trend and drivers |
 | Set alert | Drawer -> Bell | Pressure or resistance | Inbox alert |
 | Plant next crop | Planner | Crop | Plant-back check runs first |
+| Set acres | Tool ladder -> Apply | Whole-number stepper, 1 to field acres, default the whole field | $/acre x acres, resistance delta and plant-back preview update live |
+- **Picker over id:** tools are chosen from labelled ladder rows with mode, efficacy and plant-back beside each, never a product id; the plant-back crop picker lists allowed crops first and blocked ones with the wait period.
 
 ## Screens and panels
 
@@ -61,6 +63,8 @@ Waterhemp is the weed that outsmarts you. You walk the row, see escapes above th
 - **Resistance:** "Waterhemp resistance is high; the same tool now controls far less."
 - **Seedbank:** "Your seedbank fell by 12% - fewer escapes next year."
 - **Advisory band** never money.
+- **Receipt:** applying a tool ends in-dialog with the settled deltas - "Cultivated 40 acres - $720 - pressure 70 -> 18, seedbank -8%, resistance unchanged" - plus any plant-back note for next season, with "Apply another tool" and "Done".
+- **Deal line:** Review shows the tool, the cost and the two future costs - "Herbicide A - 40 acres - $720 - resistance +1, soybean plant-back 10 months" - so this year's spend and next year's constraint are one glance.
 
 ## Progression and unlocks
 
@@ -94,6 +98,8 @@ Waterhemp is the weed that outsmarts you. You walk the row, see escapes above th
 - Units: $/acre, %, seeds or index, days, acres.
 - Charts have text summaries and reduced-motion options.
 - Plant-back dialog reads as a clear list of allowed/blocked crops.
+- At 360 px the weed map, ladder table and seedbank chart stack without horizontal overflow; the ladder becomes one card per tool that keeps every column as a labelled line.
+- 44 px targets on the ladder rows and the apply footer; axe clean with the drawer open; the patch legend's accessible name matches its words (light / moderate / heavy).
 
 ## Player mental model and learnability
 
@@ -109,6 +115,8 @@ Waterhemp is the weed that outsmarts you. You walk the row, see escapes above th
 - **Planting a crop behind a carryover herbicide** - prevention: the plant-back dialog runs first with allowed crops and a wait period; recovery: "Choose an allowed crop or wait" keeps the plan.
 - **Judging control by this season only** - prevention: the seedbank line shows this season's deposits and removals; recovery: the multi-year trend explains fewer escapes next year.
 - **Treating the advisory degree-day band as a guarantee** - prevention: the band is tagged advisory; recovery: the settled pressure is the decision input.
+- **A tool disabled by plant-back without the reason** - prevention: the ladder row says "Blocked: soybean plant-back 4 months" in text; recovery: an allowed crop or cultivation is offered in the same row.
+- **A missing seedbank at season one read as an empty bank** - prevention: "no seedbank history yet" with the first deposit shown after harvest; recovery: the chart explains the first data point rather than drawing zero.
 
 ## Emotional experience and pacing
 
@@ -140,6 +148,11 @@ Waterhemp is the weed that outsmarts you. You walk the row, see escapes above th
 - [ ] Yield loss up to 30% reaches the harvested lot and sale.
 - [ ] The advisory band is never money.
 - [ ] The AI cockpit explains the tool choice and resistance bet.
+- [ ] No tool id, mode code or JSON appears on the ladder or receipt; each tool has a plain name and a one-line mode.
+- [ ] Acres is bounded and defaults to the field; $/acre, %, months and days carry units, and the reference cost is labelled as one.
+- [ ] The Review step shows cost, resistance delta and plant-back together before Apply, and the receipt settles the same lines.
+- [ ] A missing seedbank history reads "no history yet", not zero; a blocked tool names its plant-back reason in text.
+- [ ] At 360 px no overflow, axe clean with the drawer open; a test names the plant-back refusal.
 
 ## Core dependencies (out of scope)
 

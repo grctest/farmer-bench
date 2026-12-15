@@ -45,6 +45,10 @@ Strawberries are the quick win: the only planting that gives a new player a harv
 | Dispose | Fruit lot > Dispose | Method | Clears a refused lot at a cost |
 | Remove block | Block card > Remove | Confirmation | Releases the structure at resale basis |
 
+- **Control specificity:** Establish is a named training-system choice plus a bounded acre field; Prune and Thin take a day clamped to 340-60 / 90-150 as one wrap-aware control, and Thin previews the load against 75%.
+- **Picker over id:** Harvest shows the crew by name and hours; the sale uses the single `sell_perennial_fruit` outlet shown as "Sell fruit (haircut applies)", never the tool name; lot ids stay in a title.
+- **Bounds, units and defaults:** Load in % against 75%, chill hours toward 400, pounds and book value in their units, the haircut as a percent with the dollar amount beside it; the unhaircut value is shown but marked not payable.
+
 ## Screens and panels
 
 - **Strawberry card:** age, "bears this year", load against 75%, chill hours toward 400, structure condition and resale, provisional badge.
@@ -60,6 +64,8 @@ Strawberries are the quick win: the only planting that gives a new player a harv
 - **After commitment:** the stamp, the provisional lot and the journal line.
 - **Warnings:** prune late, thin closing, load over 75%, frost, provisional lot, lien, likely refusal.
 - **Never hide:** the haircut, the provisional constant id, the unhaircut value's non-payable status, ×0.85, or a refused lot.
+- **Receipt in the dialog:** the sale keeps its ticket - book value, haircut, net, provisional tag - on screen with "Do another", never a toast.
+- **The deal before commitment:** owner hours left, cost, the expected grade effect and the haircut at sale sit beside the confirm button, with the haircut percent applied in the preview rather than discovered at settlement.
 
 ## Progression and unlocks
 
@@ -90,6 +96,8 @@ Strawberries are the quick win: the only planting that gives a new player a harv
 - Provisional status is icon plus words, never colour alone.
 - Reduced motion for the structure chart; no flashing on frost.
 - Plain copy for provisional, haircut and lien, with first-use tooltips.
+- Keyboard: establish -> prune/thin -> harvest -> sale is tabbable end to end; Escape closes the sale gate with a discard guard, and focus returns to the strawberry card.
+- At 360 px the provisional card pairs the haircut and unhaircut amounts without horizontal overflow, Sell and Dispose are 44 px targets, and axe reports no serious or critical violations with the sale gate open.
 
 ## Player mental model and learnability
 
@@ -105,6 +113,9 @@ Strawberries are the quick win: the only planting that gives a new player a harv
 - **The unhaircut value is treated as reclaimable** - prevention: it is visually secondary and labeled not payable; recovery: the refusal at every outlet explains why.
 - **Load is read as a score** - prevention: "target 75%" with the overload direction; recovery: the thin moves the bar toward target.
 - **A liened lot is expected to pay** - prevention: the gate shows the lien; recovery: clear it or wait.
+- **A missing haircut value reads as a full payout** - prevention: the lot card says "haircut not yet quoted" rather than showing 0% or the full amount; recovery: the sale preview applies the register value before settling.
+- **Sell is disabled with an invisible reason** - prevention: the button states "provisional tag pending" or "lien active" in text; recovery: the gate names the action that releases it.
+- **The provisional badge is colour alone on the lot** - prevention: the badge is a word plus an icon carried into the accessible name; recovery: the ticket repeats the tag.
 
 ## Emotional experience and pacing
 
@@ -137,6 +148,11 @@ Strawberries are the quick win: the only planting that gives a new player a harv
 - [ ] Prune and thin windows, including the wrap, are reachable and shown.
 - [ ] A refused or liened lot cannot be sold, and disposal posts once.
 - [ ] Stamps, provisional tags and structure value survive the year boundary.
+- [ ] No raw tool name, JSON or id appears on a player surface; `FAST_BEARING_PERENNIAL_PROVISIONAL` and `sell_perennial_fruit` stay in a title or disclosure.
+- [ ] The haircut is applied in the sale preview and repeated on the in-dialog ticket; the unhaircut value is never shown as payable.
+- [ ] Load, chill hours, pounds and dollars carry units; a missing haircut quote is stated, not shown as zero or full.
+- [ ] A disabled Sell states its reason in text; a test names the reason and the release action.
+- [ ] At 360 px there is no horizontal overflow and axe is clean of serious or critical violations with the sale gate open.
 
 ## Core dependencies (out of scope)
 

@@ -40,6 +40,8 @@ You almost grabbed the wrong mineral bucket. The label says cattle - and your sh
 | View withdrawal | Sale dialog | - | Days remaining and the blocked sale |
 | Switch to sheep mineral | Recovery card | Confirm | Resolves the deficiency without a second toxicity charge |
 
+- The amount is a bounded stepper (unit chip, default at the label dose) and the group and product are pickers showing species, head count and copper content, never ids; the override, where it exists, is a secondary confirm that requires a typed reason.
+
 ## Screens and panels
 
 - **Mineral cards:** product name, species badge (`Cattle`, `Sheep`), copper content line, price and `Feed`.
@@ -56,6 +58,8 @@ You almost grabbed the wrong mineral bucket. The label says cattle - and your sh
 - **After a mismatch:** the toxicity alert names the cause, the withdrawal countdown starts, and the sale dialog blocks.
 - **On recovery:** the deficiency resolves, the existing withdrawal continues to run down, and no second toxicity charge is applied.
 - **Warnings:** `This is cattle mineral - not for sheep`, `Withdrawal active - sale blocked`, `Copper already high - do not feed more`.
+- **In-dialog receipt:** a safe feed ends on a receipt with the group, product, dose, copper against the limit and any withdrawal day, with `Feed another group` beside `Done`.
+- **The deal before the commitment:** the trough dialog shows the group's species, the product's species badge and copper content, the dose against the limit, the health effect and withdrawal days together; the copper limit is a published number, and an unknown level says `not measured`, not zero.
 
 ## Progression and unlocks
 
@@ -84,6 +88,8 @@ You almost grabbed the wrong mineral bucket. The label says cattle - and your sh
 - Withdrawal is shown as days remaining and a date.
 - Reduced motion keeps the gauge static.
 - The mineral table has headers and readable prices.
+- At 360 px the trough dialog, the copper warning and the recovery card stack in one column with no horizontal overflow, and the safe-choice button and the override keep 44 px targets.
+- Axe is clean with the copper warning open (no serious/critical); the warning panel is announced as an alert, the species badge is text in the product's accessible name, and `Use sheep mineral` matches its visible label.
 
 ## Player mental model and learnability
 
@@ -98,6 +104,8 @@ You almost grabbed the wrong mineral bucket. The label says cattle - and your sh
 - **Feeding cattle mineral to sheep** - prevention: the mismatch is refused by default and the safe choice is the primary button; recovery: `Choose sheep mineral` resolves the deficiency without a second toxicity charge.
 - **Trying to sell during withdrawal** - prevention: the sale dialog shows the block and the end date; recovery: the herd card and the sale block both show days remaining so another animal group can be chosen.
 - **Feeding more copper to an already toxic group** - prevention: the health card shows copper high and warns `do not feed more`; recovery: the recovery card offers sheep mineral and continues the existing countdown.
+- **The override being one tap away from the dangerous feed** - prevention: the mismatch refuses by default, the safe choice is primary and any override sits behind a secondary confirm with a reason field; recovery: cancelling the override returns to the safe feed with the group untouched.
+- **An unmeasured copper level shown as fine** - prevention: a group with no test reads `copper not measured` and the dialog asks for a test before a cattle-mineral dose, never drawing a safe mid-gauge; recovery: after the test the gauge fills with a sourced value.
 
 ## Emotional experience and pacing
 
@@ -126,6 +134,11 @@ You almost grabbed the wrong mineral bucket. The label says cattle - and your sh
 - [ ] The withdrawal countdown is visible on both the herd and the sale dialog.
 - [ ] The sheep mineral recovers the deficiency without a second toxicity charge.
 - [ ] Rejections are specific and non-destructive.
+- [ ] No raw tool name, JSON, product or group id appears on the mineral surface; groups and products are chosen by name with species and copper content.
+- [ ] The dose is bounded, unit-labelled and defaulted, and a copper level that has not been measured reads `not measured`, never zero or a safe mid-gauge.
+- [ ] The trough dialog shows species match, copper against the limit, health effect and withdrawal days before feeding, and a safe feed ends in a receipt.
+- [ ] The mismatch refuses by default with the safe choice primary and any override behind a reasoned confirm; a test names that path.
+- [ ] At 360 px the warning dialog has no horizontal overflow and axe is clean with it open.
 
 ## Core dependencies (out of scope)
 

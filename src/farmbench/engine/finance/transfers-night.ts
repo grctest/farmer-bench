@@ -350,12 +350,9 @@ export function crpRentalNight(
   state: FarmState,
   ctx: FinanceNightContext,
 ): FarmState {
-  // CRP annual rental: enrolled parcels pay on the published October sweep,
-  // including leased parcels that carry an active conservation-restricted lease.
-  // The rate and annual cap come from the calibrated central-Iowa band shared
-  // with quotes, so an underpaid provisional $150/acre cannot persist.
-  // Cash-crop planting on enrolled cover voids the rental: no payment,
-  // a $250 breach fine (or the lease clawback), and unenrollment.
+  // CRP annual rental: enrolled parcels pay on the October sweep, leased
+  // conservation-restricted parcels included; a provisional $150/acre cannot persist.
+  // Cash-crop planting voids it: no payment, a $250 fine (or lease clawback), unenrollment.
   const clock = ctx.clock;
   let next = state;
   const paidKey = crpPaidKey(clock.yearIndex);

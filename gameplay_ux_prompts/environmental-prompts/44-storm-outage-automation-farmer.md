@@ -42,6 +42,10 @@ It is 2 a.m., the grid is gone, and the farm is a list of loads. You want the ge
 | Resume a rule | Automation card | Rule | Rule returns to the queue after recovery |
 | Read the night ledger | Night card | Night | Fuel, completed tasks, skipped tasks |
 
+- Refuel litres are a bounded number (tank capacity as max) with the unit chip, a stepper, and the reserve hours after shown live; the price per litre and total cost sit on the same row.
+- The cause note on an outage report is a short select of known causes plus an optional note, not free text that changes the outcome; the report button states that the outage is already bounded before it is pressed.
+- The rule row's state chip expands into a plain sentence ("skipped: no grid power, will resume when power returns"), never a code or a bare icon.
+
 ## Screens and panels
 
 - **Outage banner:** grid state, cause, day count against the maximum and a one-line "what still has power".
@@ -58,6 +62,8 @@ It is 2 a.m., the grid is gone, and the farm is a list of loads. You want the ge
 - **After commitment:** the night ledger lines, the skip reasons, and the recovery receipt with fuel accounted.
 - **Warnings:** reserve below the night, a critical load not carried, a rule that has been skipped several nights.
 - **Never hide:** that reserve hours are an estimate at the current load, that reporting during an outage does not add days, or that a rule was skipped rather than failed.
+- **The deal is visible before commitment:** the refuel dialog shows litres, price, total cost and reserve hours after; the outage report shows the bounded window and the remaining days.
+- **In-dialog receipt:** refuel and outage reports each end in a receipt - litres posted, reserve recalculated, or the day count unchanged with the reason - before the dialog closes.
 
 ## Progression and unlocks
 
@@ -85,6 +91,8 @@ It is 2 a.m., the grid is gone, and the farm is a list of loads. You want the ge
 - Fuel is shown in litres and reserve in hours; estimates are tagged and visually distinct from posted fuel.
 - Reduced motion: the reserve gauge steps between values instead of animating a drain.
 - Plain copy: "grid", "reserve", "load" and "skip" are explained on first use.
+- The refuel dialog is keyboard complete: the stepper takes arrows, Enter does not submit, Escape closes with focus back to the generator card, and the confirm is a named button.
+- At 360 px the load list and automation rows stack with no horizontal overflow, each chip is at least 44 px tall, and the state chip's accessible name matches its visible words (axe serious/critical clean).
 
 ## Player mental model and learnability
 
@@ -100,6 +108,8 @@ It is 2 a.m., the grid is gone, and the farm is a list of loads. You want the ge
 - **Reporting an outage again is thought to help** - prevention: the banner says the outage is already bounded and shows its remaining days; recovery: the day count never moves backwards.
 - **A paused rule is blamed on a bug** - prevention: the state chip says "skipped: no grid power"; recovery: the rule card links to the power panel.
 - **Fuel litres and reserve hours are confused** - prevention: both are labelled with their unit and their relationship; recovery: the night ledger shows litres burned against hours carried.
+- **A missing fuel reading reads as empty** - prevention: "Fuel unavailable" with the reason, and the reserve gauge shows an unknown state rather than zero; recovery: the generator check order fills the reading.
+- **The refuel dialog traps the player mid-storm** - prevention: Escape and Cancel both close it before the cost posts, with focus returned; recovery: the night ledger records anything that did post.
 
 ## Emotional experience and pacing
 
@@ -130,6 +140,11 @@ It is 2 a.m., the grid is gone, and the farm is a list of loads. You want the ge
 - [ ] A skipped automation names the outage as its reason.
 - [ ] Recovery accounts for every litre and resumes the rules in order.
 - [ ] A compound campaign outage step is visible in the queue.
+- [ ] No raw tool name, JSON or rule id appears on a player surface; refuel and outage reports show the deal - cost, reserve after, bounded window - before commitment and each ends in a receipt.
+- [ ] Litres and hours are bounded, unit-labelled and defaulted (a safe refuel amount), and an unpublished fuel reading is "unavailable", never zero.
+- [ ] Automation rows explain a skip in plain words, and resuming a rule is one keyboard-reachable action with its result visible.
+- [ ] The power panel and refuel dialog have no horizontal overflow at 360 px and pass axe with no serious/critical violations.
+- [ ] A test names the behaviour: a refuel raises reserve hours by the posted litres, reporting again during an outage leaves the day count unchanged, and a rule resumes after recovery.
 
 ## Core dependencies (out of scope)
 

@@ -40,6 +40,8 @@ You are the one who reads the herd's trace minerals like a blood panel. You spot
 | Record a deficiency | Manual form | Herd, flags | Records a validated flag from a published set |
 | Read withdrawal | Sale ticket | Herd | Days left and release date |
 | Compare cost | Season summary | Herd | Mineral, vet and NAV lines |
+| Pick the lot | Dose sheet | Herd, product | A lot picker filtered by species; each row names product, kg left and expiry, and an incompatible lot is disabled with its reason |
+| Set the dose | Dose sheet | Herd, lot, kg | A bounded kg field (minimum and step from the lot's unit, default the daily need) with the unit "kg", the remaining kg and the cost beside it |
 
 ## Screens and panels
 
@@ -56,6 +58,8 @@ You are the one who reads the herd's trace minerals like a blood panel. You spot
 - **After commitment:** the Night result ("iron cleared; selenium still low"), reserve debit, condition delta, vet cost and deaths if toxic.
 - **Warnings:** copper caution band, withdrawal active, lot near empty, flag unchanged after a dose, hazard from the active feed lot.
 - **Never hide:** the cost, the copper risk reason, the withdrawal, or the fact that a deficiency flag readout is unavailable at a detail level. The UI never computes a deficiency it cannot read from the engine.
+- **In-dialog receipt:** a dose or a copper event keeps its receipt in the dialog - seal, lot, kg, cost, flags cleared or still low, the copper outcome and any withdrawal end day - until the player dismisses it.
+- **Deal before commitment:** the review repeats lot, kg, cost, flags expected to clear, the copper band and a possible withdrawal on one screen, labelled where estimated, and Back keeps the selection.
 
 ## Progression and unlocks
 
@@ -86,6 +90,8 @@ You are the one who reads the herd's trace minerals like a blood panel. You spot
 - The copper band is text first ("Caution: sheep dose of cattle mineral").
 - Reduced motion removes the gauge pulse; sound is opt-in.
 - 8th-grade copy; trace minerals, copper toxicity, withdrawal and attribution explained on first use.
+- At 360 px the dose sheet and copper card fit one column with no horizontal overflow, and lot rows, the kg field and steppers keep 44 px targets.
+- Axe reports no serious or critical violations with the dose sheet and copper card open; the copper band's accessible name states the band word, not only its colour.
 
 ## Player mental model and learnability
 
@@ -101,6 +107,8 @@ You are the one who reads the herd's trace minerals like a blood panel. You spot
 - **A flag is assumed cleared when it is not** - prevention: only the Night result clears a flag, with a timestamp; recovery: the flag history shows the dose and the result.
 - **Withdrawal is discovered at sale** - prevention: the chip is on the header and every ticket; recovery: the release date and the blocked outlets.
 - **Trust risk: the attribution cap silently changes the gate** - prevention: when the 100-head cap applies, the card says how many head are stamped individually and how many are group-treated, and how that affects sale blocks; the gate should expose an `attributionCapped` state and the UI must not pretend it does before the engine does.
+- **A missing lot balance reads as an empty lot** - prevention: an unpublished balance shows "balance not published", never 0 kg; recovery: the inventory panel lists the lot's last known count.
+- **The copper confirm is disabled with no visible reason** - prevention: the confirm names the failing input (unknown product, dose out of band); recovery: the band reason is one line and the dose field is focused.
 
 ## Emotional experience and pacing
 
@@ -134,6 +142,11 @@ You are the one who reads the herd's trace minerals like a blood panel. You spot
 - [ ] A species/product mismatch is prevented or explained before it is committed.
 - [ ] The 100-head attribution cap is stated where it applies, with its sale-gate consequence.
 - [ ] The season summary separates technical support from economic viability.
+- [ ] No raw tool name, JSON or product id appears on the dose sheet or copper card; lots are chosen from labelled rows.
+- [ ] Dose kg is bounded by the lot and species rule, unit-labelled and defaulted, with the remaining kg and the cost beside it.
+- [ ] An incompatible lot is disabled with its reason, and a missing balance reads "not published", never 0 kg.
+- [ ] The review shows lot, kg, cost, flags, the copper band and any possible withdrawal before commitment, and ends in an in-dialog receipt.
+- [ ] At 360 px both cards have no horizontal overflow and 44 px targets, axe is serious/critical clean, and Escape closes with focus returned to the Minerals card.
 
 ## Core dependencies (out of scope)
 

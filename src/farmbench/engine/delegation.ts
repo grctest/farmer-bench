@@ -1,10 +1,7 @@
 /**
- * Supervisor hierarchy and delegated-task lifecycle.
- *
- * The farm starts with only the owner (`W-owner`). A hierarchy is built by
- * hiring foremen and placing hands beneath them; nothing is default. Standing
- * reports live on the worker seam, while task progress and review live on the
- * existing task-assignment tickets so one-day legacy tickets stay byte-stable.
+ * Supervisor hierarchy and delegated-task lifecycle: the farm starts with only the
+ * owner, and a hierarchy is built by hiring foremen. Standing reports live on the
+ * worker seam; progress and review on task-assignment tickets.
  */
 
 import { uniqueNoticeId } from '../core/ids.ts';
@@ -151,6 +148,52 @@ export function assertOrgHierarchy(state: FarmState): void {
   ) {
     throw new TypeError(`duplicate owner worker id ${ORG_OWNER_ID}`);
   }
+  // Validate the persisted seam before `managerFor` heals it, so a dangling,
+  // self-referential or non-supervising manager is rejected instead of being
+  // silently rewritten to the owner. A manager who simply left (still listed,
+  // no longer employed) stays healable by design.
+  const employed = new Set(
+    (state.labour?.workers ?? [])
+      .filter((worker) => worker.employed)
+      .map((worker) => worker.id),
+  );
+  const known = new Set(
+    (state.labour?.workers ?? []).map((worker) => worker.id),
+  );
+  const rawReports = new Map<string, string[]>();
+  for (const seam of state.workerSeams ?? []) {
+    const managerId = seam.managerId;
+    if (managerId === undefined || !employed.has(seam.workerId)) continue;
+    if (managerId === seam.workerId) {
+      throw new TypeError(`worker ${seam.workerId} manages itself`);
+    }
+    if (managerId !== ORG_OWNER_ID && !known.has(managerId)) {
+      throw new TypeError(
+        `worker ${seam.workerId} has an unknown manager ${managerId}`,
+      );
+    }
+    if (
+      managerId !== ORG_OWNER_ID &&
+      employed.has(managerId) &&
+      !canSupervise(state, managerId)
+    ) {
+      throw new TypeError(`manager ${managerId} is not a supervisor`);
+    }
+    if (canSupervise(state, managerId)) {
+      rawReports.set(managerId, [
+        ...(rawReports.get(managerId) ?? []),
+        seam.workerId,
+      ]);
+    }
+  }
+  for (const [managerId, reports] of rawReports) {
+    const span = spanFor(state, managerId);
+    if (reports.length > span) {
+      throw new TypeError(
+        `manager ${managerId} exceeds span of control (${reports.length} > ${span})`,
+      );
+    }
+  }
   const nodes = orgChart(state);
   for (const node of nodes) {
     if (node.workerId === ORG_OWNER_ID) continue;
@@ -214,15 +257,9 @@ export function assignReport(
 }
 
 /**
- * Marks a lifecycle task reviewed; legacy one-day tickets are left alone.
- * Purpose: manual foreman review obeys the same `set_autonomy_policy` grant as
- * night auto-verification — `autoVerify` must be enabled and the task's review
- * score must clear the seam's floor. Owner review stays unconditional and may
- * re-open a failed critical ticket, releasing its wage hold on an `ok` outcome.
- * Owner: engine/delegation.ts. Sync: shares `taskReviewScore` with the Night
- * pass so a hand cannot approve work the policy would fail closed on. Haul
- * work orders are reviewed through the same entry point and score on the
- * operator seam.
+ * Marks a lifecycle task reviewed; legacy one-day tickets are left alone. Foreman
+ * review obeys the same `set_autonomy_policy` grant as Night auto-verification, while
+ * owner review is unconditional and may re-open a failed critical ticket.
  */
 export function verifyTask(
   state: FarmState,
@@ -425,6 +462,117 @@ export function verifyTask(
   };
 }
 
+/**
+ * Whether the Night pass would auto-verify one unreviewed critical task under
+ * its manager's autonomy policy. Purpose: the policy preview and the Night
+ * settlement share one authority, so a projected count can never promise a
+ * review the Night pass would not make. Owner: engine/delegation.ts. Sync: the
+ * caller applies the overdue gate; this decides only the policy outcome.
+ */
+export function nightAutoVerify(
+  state: FarmState,
+  task: TaskAssignmentState,
+): boolean {
+  if (TASK_KIND_SPECS[task.kind]?.critical !== true) return false;
+  if (task.reviewState !== undefined) return false;
+  const managerId = task.managerId ?? ORG_OWNER_ID;
+  if (managerId === ORG_OWNER_ID) return false;
+  const managerSeam = state.workerSeams?.find(
+    (seam) => seam.workerId === managerId && seam.autoVerify === true,
+  );
+  if (managerSeam === undefined) return false;
+  // A policy only authorises review while its foreman is still employed and
+  // available: the manual path refuses a departed or exhausted reviewer, so
+  // the Night pass must not exercise authority no live manager could.
+  if (!canSupervise(state, managerId)) return false;
+  if (!supervisorAvailable(state, managerId)) return false;
+  return taskReviewScore(state, task) >= (managerSeam.reviewThreshold ?? 0);
+}
+
+/** One foreman's autonomy policy with the Night outcome it would produce. */
+export interface DelegationPolicyObservation {
+  readonly managerId: string;
+  readonly reviewThreshold: number | null;
+  readonly autoVerify: boolean;
+  readonly spendLimitCents: number | null;
+  /** Overdue unreviewed critical tickets this policy decides tonight. */
+  readonly pendingCritical: number;
+  readonly projectedAutoVerified: number;
+  readonly projectedFailsClosed: number;
+  /** Tickets already auto-verified under this policy, newest last. */
+  readonly autoVerifiedTaskIds: readonly string[];
+  /** Settled review outcomes recorded against this manager's tickets. */
+  readonly outcomes: {
+    readonly autoVerified: number;
+    readonly reviewedOk: number;
+    readonly reviewedBad: number;
+  };
+}
+
+/**
+ * Bounded per-foreman policy and Night projection for the People desk.
+ * Purpose: the preview must come from the same authority as the Night pass,
+ * so the UI never re-derives what a threshold would do. Owner:
+ * engine/delegation.ts. Sync: uses `nightAutoVerify` and the overdue gate from
+ * `advanceDelegationNight`; only employed foremen hold a policy.
+ */
+export function delegationPolicyObservations(
+  state: FarmState,
+): readonly DelegationPolicyObservation[] {
+  const tasks = state.taskAssignments ?? [];
+  return (state.labour?.workers ?? [])
+    .filter((worker) => worker.employed && worker.role === 'foreman')
+    .map((foreman) => {
+      const seam = state.workerSeams?.find(
+        (entry) => entry.workerId === foreman.id,
+      );
+      const managed = tasks.filter((task) => task.managerId === foreman.id);
+      const overduePending = managed.filter(
+        (task) =>
+          task.status !== undefined &&
+          task.status !== 'verified' &&
+          task.status !== 'failed' &&
+          TASK_KIND_SPECS[task.kind]?.critical === true &&
+          task.reviewState === undefined &&
+          (task.yearIndex < state.clock.yearIndex ||
+            (task.yearIndex === state.clock.yearIndex &&
+              task.day < state.clock.day)),
+      );
+      const projectedAutoVerified = overduePending.filter((task) =>
+        nightAutoVerify(state, task),
+      ).length;
+      const settled = managed.filter((task) => task.reviewState !== undefined);
+      return {
+        managerId: foreman.id,
+        reviewThreshold: seam?.reviewThreshold ?? null,
+        autoVerify: seam?.autoVerify === true,
+        spendLimitCents: seam?.spendLimitCents ?? null,
+        pendingCritical: overduePending.length,
+        projectedAutoVerified,
+        projectedFailsClosed: overduePending.length - projectedAutoVerified,
+        autoVerifiedTaskIds: settled
+          .filter((task) => task.reviewSource === 'auto')
+          .slice(-8)
+          .map((task) => task.id),
+        outcomes: {
+          autoVerified: settled.filter(
+            (task) =>
+              task.reviewState === 'reviewed_ok' &&
+              task.reviewSource === 'auto',
+          ).length,
+          reviewedOk: settled.filter(
+            (task) =>
+              task.reviewState === 'reviewed_ok' &&
+              task.reviewSource !== 'auto',
+          ).length,
+          reviewedBad: settled.filter(
+            (task) => task.reviewState === 'reviewed_bad',
+          ).length,
+        },
+      };
+    });
+}
+
 /** Closes overdue lifecycle tasks; critical unreviewed work fails closed. */
 export function advanceDelegationNight(
   state: FarmState,
@@ -452,22 +600,7 @@ export function advanceDelegationNight(
     if (!overdue) return task;
     changed = true;
     const critical = TASK_KIND_SPECS[task.kind]?.critical === true;
-    const managerId = task.managerId ?? ORG_OWNER_ID;
-    const managerSeam = retired.workerSeams?.find(
-      (seam) => seam.workerId === managerId && seam.autoVerify === true,
-    );
-    const reviewFloor = managerSeam?.reviewThreshold ?? 0;
-    // A policy only authorises review while its foreman is still employed and
-    // available: the manual path refuses a departed or exhausted reviewer, so
-    // the Night pass must not exercise authority no live manager could.
-    const autoVerified =
-      critical &&
-      task.reviewState === undefined &&
-      managerId !== ORG_OWNER_ID &&
-      managerSeam !== undefined &&
-      canSupervise(retired, managerId) &&
-      supervisorAvailable(retired, managerId) &&
-      taskReviewScore(retired, task) >= reviewFloor;
+    const autoVerified = critical && nightAutoVerify(retired, task);
     const failed = critical && task.reviewState === undefined && !autoVerified;
     return {
       ...task,

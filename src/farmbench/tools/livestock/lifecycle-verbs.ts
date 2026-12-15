@@ -1,15 +1,9 @@
 /**
  * Guided lifecycle verbs for the livestock desk (P-04-3).
- *
- * Purpose: one table that says, for each lifecycle verb an agent asks about,
- * whether the engine really supports it and which registered tool performs it.
- * A verb with no engine support carries the honest enabling path instead of
- * opening a dead dialog. Owner: tools/livestock; Sync: `enablingTool` values
- * are tool names checked against the registry by the lifecycle-verbs test, and
- * an unavailable verb must keep `enablingTool: null` plus a reason.
  */
 
 /** Lifecycle verbs the livestock/poultry reports ask for. */
+// @lat: [[tool-plumbing#Livestock tools]]
 export type LifecycleVerbId =
   | 'incubate'
   | 'place'
@@ -40,13 +34,10 @@ export interface LifecycleVerbGuide {
 }
 
 /**
- * The lifecycle verb guide, in report order.
- *
- * Pickup is a scheduled receivable item booked by the sale tool, not a work
- * order, so a UI should read the scheduled item rather than invent a pickup
- * order. There is no player-initiated dump verb: the bulk-tank sale gate dumps
- * automatically, and the player can only prevent it (cool the tank, treat
- * mastitis) or read the graded dump share.
+ * The lifecycle verb guide, in report order. Pickup is a scheduled receivable
+ * item booked by the sale tool, not a work order. There is no player-initiated
+ * dump verb: the bulk-tank sale gate dumps automatically, and the player can
+ * only prevent it or read the graded dump share.
  */
 export const LIFECYCLE_VERB_GUIDE: readonly LifecycleVerbGuide[] = [
   {

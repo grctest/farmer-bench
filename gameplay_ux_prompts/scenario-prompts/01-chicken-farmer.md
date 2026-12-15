@@ -44,6 +44,7 @@ You run a small poultry farm and nothing else. Your days are made of feed scoops
 | Force molt | Flock > Lifecycle | - | Starts a timed molt with a visible production dip |
 | Sell hens / eggs | Flock > Sell | Head or dozens, buyer | Posts a quote based on age, condition, grade and premium |
 | Spread manure | Holdings or field action | Field, amount | Applies nutrients within setback and capacity rules |
+| Set incubator eggs (detail) | Flock > Lifecycle > Incubator | Egg count as whole eggs, bounded 0 to the incubator's free tray space (shown as "84 of 120 eggs free"), defaulting to today's unset surplus; the flock is a picker labelled with hen count and age, never an id | Starts the 21-day countdown; an over-capacity entry clamps with an inline "the incubator holds 120 eggs" before Review |
 
 ## Screens and panels
 
@@ -62,6 +63,8 @@ You run a small poultry farm and nothing else. Your days are made of feed scoops
 - **After commitment:** journal in plain language ("Collected 51 eggs (4.25 dozen); range premium applied"), inbox with a link to the flock, cash and inventory deltas, settled gauges.
 - **Warnings:** heat wave, stale bedding, withdrawal active, near capacity, HPAI or control-zone notice.
 - **Never hide:** the range-versus-confinement premium difference, or the reason a sale is blocked (withdrawal, disease, depopulation).
+- **The deal is visible before commitment:** the Review step repeats head count or egg dozens, unit price and premium, cost, cash before -> after, and the one consequence that matters (withdrawal days, range premium applied or not) - never only the button label.
+- **In-dialog receipt:** confirming leaves a receipt in the dialog itself - seal, "51 eggs collected / 4.25 dozen", inventory and cash lines, the lesson, and "Do another" - instead of closing into a toast.
 
 ## Progression and unlocks
 
@@ -92,6 +95,8 @@ You run a small poultry farm and nothing else. Your days are made of feed scoops
 - Charts (lay curve, history) have a text summary and a data-table toggle.
 - Reduced motion disables the egg-count animation; the day advance is never a long animation.
 - 8th-grade copy; HPAI, molt and withdrawal are explained on first use.
+- 360 px width is the reference phone: the flock header chips wrap, the tab strip scrolls inside itself, and no table forces horizontal page overflow.
+- Every dialog target is at least 44 px on touch, axe reports no serious or critical violations with the Sell dialog open, and the accessible name of each control matches its visible label ("Collect eggs", not "collect_action").
 
 ## Player mental model and learnability
 
@@ -107,6 +112,8 @@ You run a small poultry farm and nothing else. Your days are made of feed scoops
 - **The range premium is discovered only after housing** - prevention: both housing cards show the egg price and premium delta before confirm; recovery: a housing-change dialog previews cost and transition effects.
 - **Today's eggs are read as a forecast** - prevention: "Collected today: 51 (settled)" is separated from "Tomorrow: 47-53 (estimate)"; recovery: the Eggs history table shows actuals against estimates.
 - **The flock screen looks identical in every mode** - prevention: an autonomy badge in the header; recovery: it opens the mode explainer.
+- **An uninspected flock shows a zero mite count** - prevention: "not inspected" with the last inspection date, never 0; recovery: Inspect from the Health tab before treating.
+- **The treat dialog traps a keyboard player** - prevention: Escape closes with a discard guard and focus returns to the Health tab; recovery: the chosen treatment stays as a draft when reopened.
 
 ## Emotional experience and pacing
 
@@ -140,6 +147,11 @@ You run a small poultry farm and nothing else. Your days are made of feed scoops
 - [ ] The lifecycle timeline shows current stage, next stage and days remaining.
 - [ ] Manure is visible in holdings and can be applied or sold.
 - [ ] Eggs show today's settled count separately from tomorrow's estimate.
+- [ ] No raw tool name, JSON or id appears on the flock surface; housing, treatment and buyer are pickers labelled with hen counts, product names and outlet names.
+- [ ] Every numeric input (head count, egg count, kg feed, treatment days) is bounded, unit-labelled and defaulted where safe; an out-of-range entry is explained inline before Review.
+- [ ] The Sell dialog shows the deal - dozens, grade, premium, price, fees and cash after - before the confirm button, and ends in an in-dialog receipt.
+- [ ] With the Sell dialog open: axe has no serious or critical violations, the dialog is keyboard-complete with focus returned on close, and 360 px has no horizontal overflow.
+- [ ] A test names the withdrawal block: a sale under an active treatment is refused with days remaining and the treating product.
 
 ## Core dependencies (out of scope)
 

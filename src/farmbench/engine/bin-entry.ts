@@ -52,13 +52,10 @@ export interface ResolvedBinEntrySafety {
 }
 
 /**
- * Resolves bin-entry safety from persisted state (GB-07). Oxygen comes from a
- * persisted probe when one exists, otherwise the published fresh-air default;
- * harness and standby observer come from persisted inventory/PPE and labour
- * records. Caller-attested oxygen/harness/observer values are ignored and
- * echoed in `ignoredArgs`, so a forged attestation cannot open a bin. Crusting
- * Caller-attested crusting is ignored; the persisted wet-holding limit is the
- * state-backed proxy for a crust or bridge.
+ * Resolves bin-entry safety from persisted state: oxygen from a persisted probe
+ * (or the fresh-air default), harness and observer from inventory and labour
+ * records. Caller attestations are ignored and echoed, so a forged one cannot open
+ * a bin, and the wet-holding limit proxies crusting.
  */
 export function resolveBinEntrySafety(
   state: FarmState,
@@ -152,12 +149,9 @@ export const BIN_DUST_FIRE_LOSS_SHARE = 0.1;
 const BIN_DUST_FIRE_QUANTITY_LOSS_SHARE = 0.02;
 
 /**
- * Computes dust/fire risk for a lot from moisture, temperature, wet hours and
- * ambient humidity. Humid air raises the mold/dust loading; very dry air lowers
- * it. The mycotoxin curve remains the shared underlying moisture/temperature
- * response, resolved with the lot's catalog handling profile (and any recorded
- * aeration equilibrium) so the advisory and loss gates score the lot the same
- * way the sale-grade path does.
+ * Computes dust/fire risk from moisture, temperature, wet hours and humidity,
+ * reusing the shared mycotoxin curve and catalog handling profile so advisory, loss
+ * and sale-grade gates score a lot the same way.
  */
 export function binDustFireRisk(
   lot: FarmState['inventory'][number] | undefined,
@@ -224,11 +218,8 @@ export function performBinEntry(
     lot.grainHumidityPct ?? air.relativeHumidityPct,
   );
   let next = state;
-  // Bin entry is where the grain atmosphere is first measured: persist the
-  // resolved air on the lot so the Night heating pass and the sale-grade gate
-  // read a recorded bin temperature instead of re-deriving it or falling back
-  // to the provisional 25 C. An existing reading (aeration metadata or a
-  // prior entry) is measured truth and is never overwritten.
+  // Bin entry first measures grain atmosphere: persist resolved air so Night heating
+  // and the sale-grade gate read it, not the 25 C fallback. Existing readings are never overwritten.
   const entryAtmosphere = {
     ...(lot.grainTemperatureC === undefined
       ? { grainTemperatureC: air.airTemperatureC }

@@ -1,11 +1,8 @@
 /**
- * Deterministic NPC competitor farms and the shared market, labour,
- * contractor and elevator arena.
- *
- * Competitors are pure scripted actors: the same catalog and seed always
- * produce the same nav path. They never read the agent seed, random state or
- * private run archives, and they are reported beside the farm NAV rather than
- * mixed into the official leaderboard.
+ * Deterministic NPC competitor farms and the shared market, labour, contractor
+ * and elevator arena. Competitors are pure scripted actors: same catalog and
+ * seed always give the same nav path, never reading agent seed, random state
+ * or private archives. Reported beside the farm NAV, not in the leaderboard.
  */
 import type {
   CompetitorCatalog,

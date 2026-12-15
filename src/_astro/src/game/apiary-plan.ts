@@ -558,6 +558,81 @@ export function foragePct(hive: ApiaryHive): number | undefined {
     : Math.round(hive.forageIndex * 100);
 }
 
+export const HONEY_PRODUCT_ID = 'honey_extracted';
+
+/**
+ * Honest label for the unmodelled NPC apiary channel. The arena shares
+ * elevator and contractor capacity only; it publishes no hive or forage
+ * supply, so no pressure number is ever shown.
+ */
+export const NO_NPC_APIARY_SUPPLY_PRESSURE =
+  'No modelled supply pressure: the NPC arena shares elevator and contractor capacity only, so no neighbour hive or forage count moves honey prices or pollination contracts.';
+
+export interface ApiaryChannelPrice {
+  readonly productId: string;
+  /** Exchange quote, only when the market actually publishes one. */
+  readonly quoteCents?: number;
+  readonly changeCents?: number;
+  /** Catalog reference price; not a live market quote. */
+  readonly catalogBaseCents?: number;
+  readonly unit?: string;
+  readonly basis: 'exchange_quote' | 'catalog_base' | 'unpublished';
+  readonly label: string;
+}
+
+export interface ApiaryChannelReadout {
+  readonly summary: ApiarySummary;
+  readonly price: ApiaryChannelPrice;
+  /** Colony-level contract readouts already merged from apiary contracts. */
+  readonly contracts: readonly PollinationRow[];
+  readonly supplyPressure: {
+    readonly modelled: false;
+    readonly label: string;
+  };
+}
+
+/** Apiary channel from published observation data, with no invented pressure. */
+export function apiaryChannel(
+  context: TurnContext | undefined,
+): ApiaryChannelReadout {
+  const hives = apiaryHives(context);
+  const product = (context?.products ?? [])
+    .map(asRecord)
+    .find((entry) => entry['productId'] === HONEY_PRODUCT_ID);
+  const quote = (context?.marketPrices ?? [])
+    .map(asRecord)
+    .find((entry) => entry['productId'] === HONEY_PRODUCT_ID);
+  const quoteCents = num(quote ?? {}, 'priceCents');
+  const changeCents = num(quote ?? {}, 'changeCents');
+  const catalogBaseCents = num(product ?? {}, 'basePriceCents');
+  const unit = str(quote ?? {}, 'unit') ?? str(product ?? {}, 'unit');
+  const basis =
+    quoteCents !== undefined
+      ? ('exchange_quote' as const)
+      : catalogBaseCents !== undefined
+        ? ('catalog_base' as const)
+        : ('unpublished' as const);
+  return {
+    summary: apiarySummary(hives),
+    price: {
+      productId: HONEY_PRODUCT_ID,
+      ...(quoteCents === undefined ? {} : { quoteCents }),
+      ...(changeCents === undefined ? {} : { changeCents }),
+      ...(catalogBaseCents === undefined ? {} : { catalogBaseCents }),
+      ...(unit === undefined ? {} : { unit }),
+      basis,
+      label:
+        basis === 'exchange_quote'
+          ? 'Exchange honey quote published.'
+          : basis === 'catalog_base'
+            ? 'Catalog base price only; no exchange honey quote.'
+            : 'No honey price published.',
+    },
+    contracts: pollinationRows(hives),
+    supplyPressure: { modelled: false, label: NO_NPC_APIARY_SUPPLY_PRESSURE },
+  };
+}
+
 export function hiveTone(hive: ApiaryHive): HiveTone {
   const rank = hiveNeedRank(hive);
   if (rank >= 3) return 'danger';

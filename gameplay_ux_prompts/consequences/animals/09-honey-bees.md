@@ -48,6 +48,10 @@ You keep a small apiary. You want to feel the season - the hum, the syrup, the m
 | Sell honey | Sale gate | Lot, buyer | Settles at grade and buyer standing |
 | Sell hive / dispose colony | Hive card | Method | Settles a live hive sale or a dead-colony exit |
 
+- The treatment picker shows each product with its withdrawal days and the harvest lockout it starts; the hive and site pickers list hives by colony health and destinations by forage and drift exposure; harvest takes a super count bounded by what is on the hive.
+- The contract card shows the colonies required and the delivery deadline, and the accept button stays disabled until the requirement is understood; feed quantity is bounded and defaults to the reserve gap.
+- Colony ids (`B-<n>`) appear only in the technical detail - a picker label is the colony's health and hive, never the id alone.
+
 ## Screens and panels
 
 - **Apiary header:** colonies, average health, honey stored, winter risk.
@@ -65,6 +69,9 @@ You keep a small apiary. You want to feel the season - the hum, the syrup, the m
 - **After commitment:** the mite load, honey grade and journal line.
 - **Warnings:** mites above the threshold, feed low, queenless, dearth, spray nearby, smoke taint, winter risk.
 - **Never hide:** a grade C lot, an oversupply discount, a booking-fee-only settlement, or the fact that recovery is partial.
+- **Receipt:** a treatment receipt shows the mite band after and the withdrawal countdown; a harvest receipt shows the supers, kg and grade; a hive-sale receipt settles colony, honey and history once.
+- **The deal before commitment:** harvest is blocked during withdrawal with the days remaining on the button; the contract shows the fee and the booking-fee-only outcome if not delivered; the sale gate shows grade, kg and price before confirm.
+- **Estimates stay estimates:** the honey grade is an estimate until the buyer settles, and a missing mite count says "not sampled", not zero.
 
 ## Progression and unlocks
 
@@ -96,6 +103,8 @@ You keep a small apiary. You want to feel the season - the hum, the syrup, the m
 - Numbers in kilograms, pounds, percent, days and dollars, tabular and with units.
 - Reduced motion for the colony population chart; no flashing on a swarm or spray event.
 - Plain copy for Varroa, dearth, brood, super and taint, with a tooltip on first use.
+- At 360 px the colony cards and the honey card stack with no horizontal scroll; the mite band is a number with the threshold in words; treat and harvest are 44 px targets.
+- Axe clean on the apiary desk with the treatment and contract dialogs open; the "Treat mites" name matches the visible label and includes the product.
 
 ## Player mental model and learnability
 
@@ -111,6 +120,8 @@ You keep a small apiary. You want to feel the season - the hum, the syrup, the m
 - **A pollination contract is accepted without delivery** - prevention: the contract card shows the colonies required and the booking-fee-only outcome; recovery: deliver or renegotiate.
 - **Smoke-tainted honey is sold as premium** - prevention: the storage card shows taint risk and grade; recovery: clean and accept the downgrade.
 - **Trust risk: the honey grade is an estimate until the buyer settles** - prevention: label it; recovery: the ticket shows the final grade and standing.
+- **Harvesting during withdrawal taints the lot** - prevention: harvest is disabled with the withdrawal days and the release date; recovery: the honey card shows the locked lots and their grade risk.
+- **A queenless colony reads as merely quiet** - prevention: queen status is on the colony card with the population trend; recovery: requeen is one tap from that card.
 
 ## Emotional experience and pacing
 
@@ -144,6 +155,11 @@ You keep a small apiary. You want to feel the season - the hum, the syrup, the m
 - [ ] Grade C, tainted or oversupplied honey is discounted at every buyer.
 - [ ] A pollination contract with no delivered colonies settles at the booking fee, not the full fee.
 - [ ] A sold hive settles once and a dead colony id is never reused.
+- [ ] The treatment dialog shows the product, withdrawal and harvest lockout, and harvest is disabled during withdrawal with the release date.
+- [ ] Colony, site and contract fields are pickers; `B-<n>` ids appear only in a technical detail, never as a label.
+- [ ] The harvest receipt shows supers, kg and grade, and the hive sale settles the colony and its history once.
+- [ ] The apiary desk at 360 px has no horizontal overflow and 44 px action targets.
+- [ ] Axe reports no serious/critical violations with the treatment and contract dialogs open.
 
 ## Core dependencies (out of scope)
 

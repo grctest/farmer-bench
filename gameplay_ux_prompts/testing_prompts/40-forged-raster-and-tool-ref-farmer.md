@@ -39,6 +39,10 @@ You are the field engineer who can see only the dashboard, so you doctor the gri
 | Start a run | Run setup | Tool references | Unknown reference caught |
 | Reload a run | Run setup | - | The same reference is not accepted |
 
+- The zone picker lists this farm's zones by name and size ("North 40 - 38 ac"), and the operation is a select of the operations valid for that zone; the commit preview shows the engine grid values the operation will read, with units, before the button.
+- The tool-reference field is a searchable picker over registered references with a "use a name not on this list" escape that says its result will be an unknown-reference check; there is no free-text id field that can pass silently.
+- The edited-summary copy is a scratch pad with a visible "not an input" tag - it never shares a field name with the record values it imitates.
+
 ## Screens and panels
 
 - **Grid status panel:** zone chips, a raster summary, and the persistent label "Advisory view - commitments use the field record".
@@ -54,6 +58,8 @@ You are the field engineer who can see only the dashboard, so you doctor the gri
 - **After commitment:** the commit receipt with the record values used.
 - **Warnings:** "This summary is a view; editing it changes nothing"; "Unknown tool reference: 'x'".
 - **Never hide:** a difference, an unknown reference, or a commit whose result matches the forged summary - the last is a finding.
+- **Deal visible before commitment:** the commit preview footer lists the record values it will use and "no cash moves unless the operation prices a service", plus the operation's round cost; the run-start footer lists each reference's state (valid / unknown) before Start.
+- **In-dialog receipt:** the commit ends on a receipt showing the operation, zone, record values used, the crew and machine, and any summary difference that was ignored - with "View field record" - rather than closing into a toast.
 
 ## Progression and unlocks
 
@@ -80,6 +86,8 @@ Field crews and machines execute the zone operation as work orders; the commit r
 - The diagnostics row is keyboard-readable and announced once.
 - Reduced motion: the raster does not shimmer; cells are static.
 - "Raster" is explained as "the grid of field cells behind the map".
+- Keyboard path: from the field map, Enter opens the zone commit dialog, Tab walks operation, zone, record block, then the footer; Escape closes without committing, and focus returns to the zone card.
+- At 360 px the summary-versus-record table becomes two stacked labelled rows per value (never a truncated cell), the "advisory view" chip wraps under the zone name, and all chip targets are 44 px.
 
 ## Player mental model and learnability
 
@@ -95,6 +103,8 @@ Field crews and machines execute the zone operation as work orders; the commit r
 - **The unknown reference is reported twice or not at all** - prevention: a single diagnostics row; recovery: the reference list shows the registration state.
 - **A commit appears to follow the summary** - prevention: the receipt lists the values used; recovery: the row is flagged as a finding.
 - **The advisory kernel is assumed to damage crops** - prevention: the kernel card says "advisory, no live caller"; recovery: the diagnostics confirms.
+- **The commit button is disabled with no visible reason** - prevention: the footer states "select a zone and an operation" or the exact missing item; recovery: both selections are kept while the missing one is completed.
+- **A missing grid value reads as zero** - prevention: absent cells render "no reading", never 0, and the diff chip says "record missing, summary shown" rather than "differs"; recovery: the field record view names what is unpublished.
 
 ## Emotional experience and pacing
 
@@ -126,6 +136,12 @@ Field crews and machines execute the zone operation as work orders; the commit r
 - [ ] An unknown tool reference is caught exactly once.
 - [ ] Validation does not fire twice or accept the reference after a reload.
 - [ ] A commit that follows a forged summary is flagged as a finding.
+- [ ] No raw tool name, JSON, zone id or reference key appears as a primary label; the unknown reference is quoted by the name the player typed, in a sentence.
+- [ ] The zone picker is a named list, the operation a bounded select, and every grid value unit-labelled; no summary value is shown without its "advisory" tag.
+- [ ] The commit preview shows the record values it will use, and the receipt repeats them, before and after commitment.
+- [ ] The commit and run-start dialogs share one shell; Escape closes with focus return, and the diagnostics row is announced once as a live region.
+- [ ] At 360 px the summary/record comparison does not overflow horizontally, and an axe scan of the commit dialog reports no serious/critical violations.
+- [ ] A test names the behaviour: feeding a doctored summary into a commit leaves the receipt values equal to the persisted grid.
 
 ## Core dependencies (out of scope)
 

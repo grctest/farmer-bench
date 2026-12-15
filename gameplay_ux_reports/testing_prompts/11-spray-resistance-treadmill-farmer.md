@@ -1,98 +1,109 @@
-# Spray-resistance treadmill farmer - gameplay UX analysis
+# Spray-resistance treadmill - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/testing_prompts/11-spray-resistance-treadmill-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Pest desk is unusually strong on resistance history, threshold text and harvest attribution, and the engine already models resistance accrual, label gates, unclean changeover, rinsate detection, re-entry and drift complaints, but the Guided surface lacks a sprayer card (last product, cleanout), a re-entry banner with a countdown, a safety card, a label-check preview before the spray, a stated detection chance before the illegal rinsate choice, and any outcome summary comparing the treadmill with a rotation.
+Partially supported - the Pest desk is strong on resistance (per-target mode history, risk band, a capped meter, programs and per-field weed resistance) and the Sprayer care card is nearly a complete label/hygiene surface with both rinsate paths priced and the detection chance stated, but the triage wizard runs no label-check list and shows no expected efficacy after resistance, there is no re-entry countdown banner, no safety card for PPE or certification hazard, the neighbours card counts complaints without their kind, and the season summary never attributes yield, quality or score to the spray pattern.
 
 ## What the prompt asks for
 
-- Resistance is a trajectory: repeated same-mode sprays degrade efficacy, the trip is flagged, and history is visible per product.
-- An incompatible switch on an unclean sprayer is refused unless an override is accepted; cleaning costs labour, water and disposal.
-- The legal rinsate path is priced; the illegal path states its detection chance and penalty before the choice.
-- Wind and buffer checks gate a spray, and a drift complaint moves neighbour standing with a `crop_damage` kind.
-- Re-entry blocks field work until the interval passes, with a visible countdown.
-- Missing PPE and certification raise the Night injury hazard; buying them lowers it.
-- A season of same-mode spraying ends with lower yield or quality and a lower score, or the UI says honestly that it found no effect.
+- Resistance as a trajectory: repeated same-mode sprays degrade efficacy, the same-mode trip is flagged, and history is visible per product.
+- Changeover matters: an incompatible switch on an unclean sprayer is refused unless an override is deliberately accepted; cleaning costs labour, water and disposal.
+- Rinsate is a decision: the legal path is priced; the illegal path carries a seeded detection chance and a penalty when caught.
+- Drift has neighbours: wind and buffer checks gate a spray, and a complaint moves neighbour standing with a `crop_damage` kind.
+- Re-entry is a rule: field work is blocked until the interval passes, with a visible countdown.
+- Safety has a price: missing PPE and certification raise the Night injury hazard; buying them lowers it.
+- The treadmill has an outcome: a season of same-mode spraying ends with lower yield or quality and a lower score - or it does not, and the UI says which honestly.
+- Controls: a field picker, a product select grouped by mode, a rate number with a stepper, a measured wind readout, and a rinsate radio pair with each price.
+- Bounds: rate bounded by the label band with a unit chip, stage and area pre-filled, volume derived and shown before confirm.
+- A preview listing every label check with pass or reason, the changeover state and the expected efficacy after resistance, and a receipt that repeats them with the resistance tick.
 
 ## Current UX support
 
-Legend: yes = the mode has the surface and the evidence behind it; partial = the mode has some of it; no = nothing player-facing exists.
-
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Pressure meter with threshold band in text | partial | partial | no | `pest-desk.tsx:759-812` meters one selected record with a notch and status text; no field-level meter across the farm |
-| Resistance trajectory per product / mode | partial | partial | no | History card `pest-desk.tsx:717-729`, `:859-930`; grouping and risk bands from `pest-plan.ts:337-413`; counts modes but never shows efficacy after each spray |
-| Same-mode trip flagged | partial | partial | no | Risk band goes high at repeat ≥ 3 `pest-plan.ts:383-388` with advice `:405-413`; no engine trip code, no per-mode timeline |
-| Changeover blocked when unclean | partial | partial | no | Engine `UNCLEANED_CHANGEOVER` with enabling tool `sprayer-hygiene.ts:253-275`; no sprayer card in the UI showing last product or cleanout state |
-| Clean cost previewed | no | no | no | Constants exist (0.5 h labour, 200 L water, $40) `sprayer-hygiene.ts:39-41`; the generic form never states them before submit |
-| Rinsate legal vs illegal with detection chance | partial | partial | no | Legal cost $15, illegal fine $250 at 25% detection `sprayer-hygiene.ts:44-46`; the `manage_sprayer` form is generic (`action-dialog.tsx:84-92`) and states no chance |
-| Wind / buffer gates | partial | partial | no | Engine drift checks `application-constraints.ts:463-531`; wizard shows wind only if the weather reports it `pest-triage-wizard.tsx:126-135`; no buffer preview |
-| Drift complaint with kind and standing | partial | partial | no | Engine `crop_damage` `community.ts:998-1000`; Neighbours desk shows a complaint count and reputation fields `neighbours-desk.tsx:238-240, 615-628`; no recent complaint kind or causing spray |
-| Re-entry countdown blocks work | no | no | no | Engine REI helpers `application-constraints.ts:324-345, 641-650, 1377-1406`; the UI has no re-entry banner or countdown |
-| Safety card (PPE, certification, hazard) | no | partial | no | Engine `ppeStatus(...).factor` `labor-system.ts:270-275`; certification lives in People `people-desk.tsx`; no safety card in the Pest desk |
-| Label checks previewed before spray | partial | partial | no | The spray tool runs hard gates and reports reasons `field-work.ts:374`; the triage preview lists window and wind but not the checks that will run `pest-triage-wizard.tsx:238-276` |
-| Season outcome attributes yield to the spray pattern | no | no | no | Season recap has score and decisions only `season-recap.ts:295-304`; no treadmill-vs-rotation comparison |
+| Pressure against the threshold | yes | partial | partial | `pest-desk.tsx:440-443`; `pest-plan.ts:132-190` |
+| Resistance history per target and mode | yes | partial | no | `pest-desk.tsx:1125-1133,1752-1825`; `pest-plan.ts:277-415` |
+| Same-mode trip flagged as a word | partial | partial | no | risk band and note `pest-desk.tsx:1758-1762`; `pest-plan.ts:320-334`; no literal "trip" flag |
+| Changeover blocked, clean and override both priced | partial | partial | no | `sprayer-hygiene-card.tsx:108-158` residue, changeover required and cleanout cost; no override control |
+| Rinsate legal and illegal paths priced | yes | partial | no | `sprayer-hygiene-card.tsx:321-400` legal cost, illegal fine and detection % |
+| Label pre-flight checks | partial | partial | no | `sprayer-hygiene-card.tsx:161-226` stage, product, rate, buffer, PHI, hours since application, plant-back, MoA, strict mode and block reasons |
+| Preview of the pass with expected efficacy | partial | partial | no | `pest-triage-wizard.tsx:238-353` threshold, resistance, window, wind, spray/beneficial/wait values; no label checks or post-resistance efficacy |
+| Re-entry blocks work with a countdown | partial | partial | no | REI as a record fact `pest-desk.tsx:1977`; engine block `engine/application-constraints.ts:641-645,1377-1382`; no banner |
+| Drift complaint kind moves standing | partial | no | no | complaint counts `neighbours-desk.tsx:87-88,243-245`; kinds exist in the engine `engine/community.ts:56,128,597` |
+| PPE and certification change the hazard | no | partial | no | compliance tools exist (`tools/registry/compliance.ts:960,990`); no safety card in `src/_astro` |
+| Season outcome attributes yield and score | no | no | no | no pest-attribution surface in `pest-desk.tsx` or the season recap |
+| Product and mode by name, not id | partial | partial | no | mode names in history; product ids in `sprayer-hygiene-card.tsx:239,284` and records |
+| Rate bounded with unit, volume derived | partial | partial | no | generic schema form via `action-inputs.tsx`; no label-band bound in the wizard |
+| Empty state | partial | n/a | n/a | "No spray or treatment records reported..." `pest-desk.tsx:1754-1758` |
+
+Legend: yes = the surface exists and reads the engine value; partial = reachable but incomplete, generic or only after the fact; no = absent from that surface.
 
 ## Gaps
 
-- The Pest desk is a record browser first and a decision surface second: the pressure meter and resistance segments only appear after selecting a record (`pest-desk.tsx:369-395`), so there is no at-a-glance "which field is over threshold and how close is resistance".
-- Resistance history counts modes and uses a heuristic band, but the engine's real trajectory (`resistanceStampAfterPass`, `resistanceFactorAfterSpray`, `application-constraints.ts:1791-1860`) is never surfaced; the player sees a count, not the efficacy that is left.
-- There is no sprayer card: last product, cleanout state and contamination per machine exist in the engine (`manage_sprayer status` returns `residueProductId`, `lastCleanoutDay`, contamination maps `sprayer-hygiene.ts:226-270`) and in `context.records`, but nothing assembles them.
-- The changeover refusal arrives after submit; the "clean or override" choice is not presented as a priced pair anywhere.
-- The illegal rinsate path is a generic boolean in a generic form; the 25% detection chance is never stated before the choice, which is exactly the honesty failure the prompt warns about.
-- Re-entry exists only as a number inside a chip if a record happens to report `rei` (`pest-desk.tsx:958-986`); there is no banner, no countdown and no field-work block message.
-- A drift complaint is counted but not narrated: the Neighbours desk shows a complaint total and reputation fields, not "wind drift on the neighbour's field, standing -8".
-- The triage wizard's preview is honest ("values come from reported records only", `pest-triage-wizard.tsx:306`) but thin: it does not enumerate the label checks, the expected efficacy after resistance, the re-entry, or the sprayer changeover it will trigger.
-- The season says nothing about the treadmill: no measured yield or quality difference, no score comparison against a rotation strategy, and no "found no effect" honest alternative.
+- **No label-check list in the triage preview.** The pass form knows the label gates at dispatch (`field-work.ts:374`), but the wizard shows only threshold, resistance, a generic window fact and wind (`pest-triage-wizard.tsx:238-353`); stage, rate band, buffer, pollinator and rainfast checks are not listed with pass or reason before the spray.
+- **No expected efficacy after resistance.** The history says a mode repeated; the preview never states "expected efficacy 40% of label at the current resistance".
+- **No changeover state in the wizard.** The Sprayer card shows a residue and a required changeover (`sprayer-hygiene-card.tsx:114-135`), but the pass flow does not read it; a pass can be composed without seeing that the tank holds another product class.
+- **No override path.** Clean is priced; there is no "accept the contamination debit" control beside it.
+- **No re-entry countdown.** REI appears as one fact in a selected record (`pest-desk.tsx:1977`) and the engine blocks work (`engine/application-constraints.ts:1377-1382`), but no banner says "Field work blocked until Evening, day 12. 4 hours remain."
+- **No safety card.** PPE stock, certification and the Night injury hazard are reachable only as generic compliance tools, if they appear at all; there is no card with status and the hazard each item would change.
+- **The neighbours card loses the kind.** It counts complaints (`neighbours-desk.tsx:87-88,243-245`) but never shows `crop_damage` or which spray caused it.
+- **No treadmill outcome.** The season summary reports a score like any other run; nothing compares the same-mode season with a rotation or attributes a yield or quality difference.
+- **Ids lead in the sprayer card.** Products, machines, fields and apiaries render as ids (`sprayer-hygiene-card.tsx:113,239,284,412,434`).
+- **No in-dialog receipt for a spray.** The journal keeps the turn receipt (`journal-panel.tsx:194-252`), but the triage wizard closes into the action form and the resistance tick is read later on the desk.
+- **The rate band is not enforced in the wizard.** Only the generic form's validation stands between the player and an off-label rate.
 
 ## Proposed UX
 
-- **Pest desk header:** a field strip - one row per field with crop, pressure against the threshold as a small bar with the band name in text, resistance band chip, and the last product used. Selecting a row filters the rest of the desk.
-- **Resistance trajectory card:** per mode a sparkline of efficacy after each spray, the current factor ("efficacy 62% of label"), the same-mode streak, and a plain trip sentence: "You have sprayed mode 4 three times; the next spray is 40% weaker. Try mode 7 or a beneficial."
-- **Sprayer card:** per machine, the last product, the cleanout state ("needs cleaning before a different mode"), the contamination debit, and two priced buttons - "Clean: 0.5 h crew, 200 L, $40" and "Override: accept the contamination debit".
-- **Rinsate chooser:** two named paths - "Legal disposal, $15" and "Drain, $0 now - 25% chance of detection, $250 fine" - with the roll result after: "Not detected this time" in plain text, never silent.
-- **Spray preview:** the checks that will run as a list with pass or reason (stage, rate, wind, buffer, pollinator, re-entry, changeover), the expected efficacy after resistance, the cost, and the re-entry window before confirm.
-- **Re-entry banner** on field cards and in the chore dock: "Field work blocked until Evening, day 12. 4 hours remain." with the reason and a "plan for after" link.
-- **Neighbours card line:** "Last complaint: drift, crop damage on field 3, day 9 · standing -8" with a link to the receipt.
-- **Safety card:** PPE and certification rows with the current hazard factor and the change each purchase would make ("+$180 certification → hazard 1.4% → 1.0%").
-- **Outcome summary** in the season recap: "Same-mode sprays: 14 of 18 · resistance high on 2 targets · yield factor 0.88 vs 0.97 for rotation" or, when the numbers do not support a claim, "No measurable effect found in this run".
-- **Primary flow:** notice the field strip → open the trajectory → choose a different mode → preview the label checks and the changeover → clean or override → spray → read the outcome → plan the next pass.
+- **Pest desk header** keeps the pressure meter, the threshold line labelled in words and the resistance segment strip; the history card stays as is, with a `trip` chip added on a high-risk target: `Mode 4 repeated 3x - efficacy falling`.
+- **Triage wizard, three steps:** Field (name, crop, stage, acres) -> Problem (record by name with pressure and beneficial labels) -> Review. The review becomes the deal block:
+  - Label checks as a checklist: `Stage: pass`, `Rate 1.2 L/ac within 0.8-1.5`, `Wind 8 km/h under 15`, `Buffer 30 m: 45 m to the creek`, `Pollinators: bloom - warning`, each with a one-word verdict and the reason.
+  - `Expected efficacy after resistance: 62% (down from 88% - 3 sprays of the same mode)` with the estimate chip.
+  - `Tank holds product A: clean $40 / 3 crew h / 200 L water, or accept the contamination debit $X`.
+  - `Re-entry: 12 h, work resumes Evening`.
+  - Cost and volume: `480 L at $2.10/L = $1,008 (estimate)`, rate bounded by a stepper with its unit chip.
+- **Re-entry banner** on the field card and the spray form: "Field work blocked until Evening, day 12. 4 hours remain." with the reason and a `Plan for after` action.
+- **Safety card** on the People or Pest desk: PPE stock by item, certification status, and `Night injury hazard x1.4 - buy a respirator to lower it`. Each line is a real action or an honest "not published".
+- **Neighbours card:** the most recent complaint as `crop_damage - field 3 spray, standing -4`, linking to the complaint record; no raw ids.
+- **Season outcome summary:** if the treadmill ran, `Same-mode season: yield factor 0.92 vs 1.04 with rotation; quality grade down one; score -18 - attributed to 6 same-mode sprays`. If the engine found no effect, it says "No measurable effect found" rather than implying one.
+
+Primary flow: notice pressure against the threshold -> open triage -> read the label checks and post-resistance efficacy -> see the changeover choice -> confirm -> read the receipt with the resistance tick -> the history updates.
 
 ## Data and server needs
 
-- Project the per-field/per-target `resistanceFactor`, `sameModeStreak`, `efficacyAfter` and the trip flag from the engine (`application-constraints.ts:1791-1860`) into the Pest desk view (`protocol.ts:960-961`).
-- Expose the sprayer hygiene summary (`residueProductId`, `lastCleanoutDay`, contamination by field and machine, storage efficacy) as a typed `SprayerDeskView` rather than a tool-only `manage_sprayer status` result (`sprayer-hygiene.ts:226-270`).
-- Return the re-entry block (`blockedUntilTick`, `hoursRemaining`, `fieldId`) and the frost/activation window in the field projection; the UI must not compute ticks.
-- Return the label-check results from the dry run as a typed list of `{ check, ok, reason }`, not only a single failure code.
-- Return the rinsate outcome (`legal`, `detected`, `fineCents`, `costCents`) as typed details on the envelope so the card can say whether the roll fired.
-- Expose the PPE/certification hazard factor and its delta per purchase from the labour system (`labor-system.ts:270-295`).
-- Add a season attribution block (spray pattern, resistance end-state, yield/quality delta, or "no effect") to the report used by `buildSeasonRecap` (`season-recap.ts:295-304`).
-- Keep `redactSeeds` (`observation.ts:77`) applied; the detection roll never reveals the seed.
+- A label-check projection per candidate pass: gate name, pass or reason, and the bound used (`engine/application-constraints.ts` already computes them).
+- Expected efficacy after the current resistance for the selected product and mode (the agronomy spray-efficacy authority, `engine/agronomy-spray-efficacy.ts`).
+- Sprayer changeover state in the pass context, with the clean cost and the override debit.
+- `reiUntilTick` or hours remaining, plus the plain time words, on the field view (`engine/application-constraints.ts:1377-1382`).
+- PPE allocation and the current hazard multiplier from the compliance observation (`tools/registry/compliance.ts:990`).
+- Complaint kind and magnitude on the neighbour record (`engine/community.ts:597-666`).
+- A season spray-pattern attribution from the run report: same-mode count, rotation comparison and the yield/quality delta, or an explicit "no effect".
 
 ## Accessibility
 
-- Keyboard path through the field strip, the trajectory card and the preview; focus returns to the spray row after a refusal.
-- Status is icon + text + colour: safe, near threshold, over threshold, blocked.
-- Rates, wind and buffers carry units; resistance is a percentage with its basis ("of label efficacy").
-- Reduced motion: no spray plume; the pressure bar settles once (`global.css:216-219`).
-- The threshold band is labelled in words, not only shaded; the rinsate detection chance is a sentence, not a colour.
+- Keyboard: the pressure meter is a labelled graphic with its value as text, history rows are reachable, form fields are in order; Escape closes the wizard with a discard guard and returns focus to the Pest desk.
+- Status is icon + text + colour: safe, near threshold, over threshold, blocked, trip.
+- Rates carry `L/ac`, wind `km/h`, buffers `m`, resistance a percentage with its basis.
+- Reduced motion: no spray-plume animation; the pressure bar settles once. The threshold band is labelled in words, never only shaded.
+- At 360 px the threshold label sits beneath the meter, the history stacks per mode, and the preview checks wrap one per line.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** pests damage crops, treatments exist, and labels have limits.
-- **Likely misconception:** that every bug is a pest and every spray is progress. The correction: the threshold line, the beneficial labels, and the resistance trajectory say otherwise.
+- **Likely misconception:** that every bug is a pest and every spray is progress. The correction: the threshold line and beneficial labels say otherwise, and resistance makes the same spray weaker.
 - **First success:** spray within the labels, watch pressure fall, and see efficacy drop when the same mode repeats.
-- **Teaching order:** threshold → label checks → changeover → resistance → re-entry → drift/neighbours → PPE.
+- **Teaching order:** threshold -> label checks -> changeover -> resistance -> re-entry -> drift/neighbours -> PPE.
 - **Safe practice:** Practice mode; scouting is free, treatment is previewed with cost and residue, and a rotation can be compared with the treadmill.
 
 ## Usability risks
 
-- **Spraying below the threshold** - prevention: the strip shows the line and the pass cost; recovery: the preview states the expected gain honestly.
-- **Resistance is ignored** - prevention: the trajectory is visible per mode and the trip warning is text; recovery: the warning names an alternative mode.
+- **Spraying below the threshold** - prevention: the meter shows the line and the pass cost; recovery: the preview states the expected gain honestly.
+- **Resistance is ignored** - prevention: the history is visible per product and the trip warning is text; recovery: the warning names an alternative mode.
 - **A beneficial is mistaken for a pest** - prevention: the card labels beneficials distinctly; recovery: scout records separate them.
-- **The illegal rinsate is assumed safe when undetected** - prevention: the detection chance is stated before the choice; recovery: the receipt says whether the roll fired.
+- **The illegal rinsate is assumed safe when undetected** - prevention: the detection chance is stated before the choice; recovery: the receipt says whether the roll triggered.
+- **A resistance trip looks like a normal number** - prevention: a word plus an amber shape on the mode row, and the next spray's expected efficacy shown lower; recovery: the card names an alternative mode.
+- **Unpublished efficacy reads as 100%** - prevention: `unavailable - not estimated` and no promised gain (`pest-plan.ts:1445-1451`); recovery: the outcome summary fills it in after the spray.
 
 ## Emotional experience and pacing
 
@@ -105,8 +116,8 @@ Legend: yes = the mode has the surface and the evidence behind it; partial = the
 
 - **Threshold band moves** (level 1): the meter steps with the band name in text; reduced motion: static band; sound: none.
 - **Treatment applied** (level 2): pressure falls to the settled value and the cost posts; reduced motion: final values; sound: a soft spray bed, opt-in.
-- **Resistance trip** (level 3, milestone): an amber card names the mode, the efficacy left and the alternative; reduced motion: static card; sound: one low note, opt-in.
-- **Drift complaint** (level 2): the Neighbours card shows the kind and the standing change; reduced motion: static card; sound: none.
+- **Resistance trip** (level 3, earned): an amber card names the mode, the efficacy left and an alternative; reduced motion: static card; sound: one low note, opt-in.
+- **Drift complaint** (level 2): the neighbours card shows the kind and the standing change; reduced motion: static card; sound: none.
 
 ## Open questions
 
@@ -117,37 +128,24 @@ Legend: yes = the mode has the surface and the evidence behind it; partial = the
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every irreversible or expensive action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] Each label reason from the closed taxonomy blocks a spray with a distinct readable code.
+- [ ] Every expensive or irreversible action has a preview and a confirmation.
+- [ ] The result is visible in the journal/inbox and inspectable.
+- [ ] Each label reason blocks a spray with a distinct readable code and a plain sentence.
 - [ ] An unclean changeover is blocked, with clean and override both priced.
-- [ ] The illegal rinsate path states its detection chance before the choice.
-- [ ] The resistance factor after each spray is visible and the trip is flagged.
+- [ ] The illegal rinsate path states its detection chance before the choice, and the receipt says whether it triggered.
+- [ ] The resistance factor after each spray is visible and a trip is flagged.
 - [ ] Re-entry blocks field work with a countdown.
 - [ ] A drift complaint records its kind and moves neighbour standing.
 - [ ] Missing PPE and certification change the injury hazard, and buying them changes it back.
 - [ ] The season outcome attributes yield, quality and score to the spray pattern, or says it found no effect.
+- [ ] No product id, mode number or tool name is the primary label; products and modes read by name with the history beside them.
+- [ ] Rate is bounded by the label band with its unit, the volume is derived and shown, and an unpublished efficacy reads "unavailable", never 100%.
+- [ ] The triage wizard is keyboard-complete, 360 px overflow-free and axe-clean with the preview open.
 
 ## Core dependencies (out of scope)
 
-- Resistance trajectory, label checks, re-entry timing and buffer checks are engine application authority (`application-constraints.ts`); the UI displays them.
-- Sprayer hygiene, rinsate legality and the contamination debit are engine authority (`sprayer-hygiene.ts`); the UI shows the costs.
-- Drift complaints and neighbour standing are community authority (`community.ts`); the UI shows the record.
-- Injury hazard and PPE effects are safety authority (`labor-system.ts`); the UI shows the factor.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
-- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - The Pest desk is a record browser first and a decision surface second: the pressure meter and resistance segments only appear after selecting a record (`pest-desk.tsx:369-395`), so there is no at-a-glance "which field is over threshold and how close is resistance".
-  - Resistance history counts modes and uses a heuristic band, but the engine's real trajectory (`resistanceStampAfterPass`, `resistanceFactorAfterSpray`, `application-constraints.ts:1791-1860`) is never surfaced; the player sees a count, not the efficacy that is left.
-  - There is no sprayer card: last product, cleanout state and contamination per machine exist in the engine (`manage_sprayer status` returns `residueProductId`, `lastCleanoutDay`, contamination maps `sprayer-hygiene.ts:226-270`) and in `context.records`, but nothing assembles them.
-  - The changeover refusal arrives after submit; the "clean or override" choice is not presented as a priced pair anywhere.
-  - The illegal rinsate path is a generic boolean in a generic form; the 25% detection chance is never stated before the choice, which is exactly the honesty failure the prompt warns about.
-  - Re-entry exists only as a number inside a chip if a record happens to report `rei` (`pest-desk.tsx:958-986`); there is no banner, no countdown and no field-work block message.
-  - A drift complaint is counted but not narrated: the Neighbours desk shows a complaint total and reputation fields, not "wind drift on the neighbour's field, standing -8".
-  - The triage wizard's preview is honest ("values come from reported records only", `pest-triage-wizard.tsx:306`) but thin: it does not enumerate the label checks, the expected efficacy after resistance, the re-entry, or the sprayer changeover it will trigger.
-  - The season says nothing about the treadmill: no measured yield or quality difference, no score comparison against a rotation strategy, and no "found no effect" honest alternative.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.
+- Resistance trajectory, label checks, re-entry timing and buffer checks are engine application authority (`engine/application-constraints.ts`, `engine/agronomy-spray-efficacy.ts`); the UI displays them.
+- Sprayer hygiene, rinsate legality and contamination debit are engine authority; the UI shows the costs.
+- Drift complaints and neighbour standing are community authority (`engine/community.ts`); the UI shows the record.
+- Injury hazard and PPE effects are safety authority; the UI shows the factor.
+- The season attribution needs the run report to carry a spray-pattern comparison; until then the UI must say "no effect found" only when that is what the engine says.

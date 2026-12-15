@@ -4,100 +4,130 @@
 
 ## Verdict
 
-**Partially supported** - the weed row shows row spacing when the engine publishes it, a crop-injury percentage and a dedicated `Row hoe` action, but canopy status, days to closure, operator skill, the closed-canopy refusal and the booked-injury outcome have no surface.
+**Partially supported** - the row hoe is a first-class action and the planner row correctly disables it for broadcast crops while warning about injury from stage and spacing, and the operator picker shows skill beside names, but canopy status and days to closure never appear, the injury warning ignores the chosen operator's skill, and booked injury is invisible afterwards.
 
 ## What the prompt asks for
 
-- Make inter-row work feel precision-oriented: row spacing, crop stage, canopy and operator skill all matter.
-- Teach the crop-injury trade-off: a pass too close or too late hurts the crop.
-- Make the row hoe the cheap, skilled alternative to the wide weeder.
-- Refuse wrong conditions clearly: closed canopy, solid-seeded crop, misaligned rows.
-- Keep wear, service, breakdown, repair and lay-up on one asset page.
-- Trace every pass to weed reduction and any crop injury.
-- Provide an Inter-row window card, a Row Hoe Planner, an injury warning and a canopy-closed refusal.
-- Queue passes with a canopy guard and show the AI's skill match, acres, weeds removed, injury booked and fuel.
+- Inter-row work that feels precision-oriented: row spacing, crop stage, canopy and operator skill all matter.
+- The crop-injury trade-off taught: too close or too late hurts the crop.
+- The row hoe as the cheap, skilled alternative to the wide weeder.
+- Wrong conditions refused clearly: closed canopy, solid-seeded crop, misaligned rows.
+- Hoe wear, service, breakdown, repair and lay-up on one asset page.
+- Guided "Inter-row window" card with spacing and canopy status, a Row Hoe Planner, a crop-injury warning and a canopy-closed refusal card.
+- Manual: hoe in the roster; `weed` form with field, depth, tractor and operator; repair and lay-up; field row panel.
+- AI cockpit: row-hoeing job view with field choice, spacing, skill match, acres, weeds removed, injury booked and fuel.
+- Preview: weeds removed, injury risk, fuel, hours and cost, with canopy countdown beside them.
+- After commit: weeds fall, injury (if any) shows on the crop card, the log records both.
+- Closed canopy refused with the next step; low skill warned and, if forced, the injury recorded and explained.
+- Retry without double hoe, double fuel or duplicate injury.
+- Accessibility: keyboard planner, canopy as words plus bar, injury icon + text, reduced motion, units (including in/cm), 360 px, axe clean, canopy days announced.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Row spacing and crop stage visible | partial | partial | no | Row spacing renders only when a zone publishes `rowSpacingM` (`field-pass-planner.tsx:128-132`; `observe-views.ts:2946-2951`); crop stage is not shown in the row; the AI sees only tool calls |
-| Canopy status / days to closure | no | no | no | Nothing in the field projection carries canopy cover or a closure clock (`observe-views.ts:2943-2970`) |
-| Injury risk warning | partial | no | no | `injuryWarning` from `hoeInjuryRisk` (`field-ops-plan.ts:151-156`; `observe-views.ts:2961-2966`); no cause, no skill, no remedy |
-| Operator skill match | no | no | no | The engine reads the operator's skill (`crop-operations.ts:1672-1676`); the planner never shows it |
-| Closed-canopy / non-row refusal | partial | no | no | The broadcast-crop refusal exists (`field-ops-plan.ts:139-141`) and the row-hoe button disables for non-row crops (`field-pass-planner.tsx:159-166`); no canopy check |
-| Row-hoe action with field and operator | yes | partial | partial | `weed-hoe` fixes `operation: weed, tool: row_hoe` (`action-catalog.ts:85-95`); Manual uses the generic form (`scheduler.ts:340-360`) |
-| Row-hoe asset page | partial | partial | partial | Generic dossier (`equipment-desk.tsx:758-1261`); machine care wizard (`machine-care-wizard.tsx:24-80`) |
-| Shop compare against the mechanical weeder | no | no | no | Prices exist (`equipment.json:663-688` weeder at $9,000; `690-714` row hoe at $4,000); the shop tab is one `Buy machinery` button (`shop-dialog.tsx:126-136`) |
-| Hoeing log with injury | no | no | no | Records is a generic id index (`records-dialog.tsx:38-60`) |
+| Hoe purchasable with price, hp, width | partial | partial | no | Catalog 75 hp, 6.1 m, `weed` capability, $4,000 (`equipment.json:690-716`); dealer rows show hp and width (`shop-dialog.tsx:265-275`) |
+| Attach hoe to a tractor | partial | partial | no | Implement configure flow (`equipment-desk.tsx:2060-2140`) |
+| `weed` action with row-hoe tool | yes | yes | no | "Row-hoe pass" over `start_work_order` with `tool: row_hoe` (`action-catalog.ts:210-219`) |
+| Row spacing shown | partial | no | no | Only when a zone carries `rowSpacingM` (`observe-views.ts:3571-3574`; `field-pass-planner.tsx:128-132`) |
+| Crop stage shown | yes | partial | no | Stage badge on the weed row (`field-pass-planner.tsx:127`); stand card stage (`field-stand-card.tsx`) |
+| Canopy status and days to closure | no | no | no | Engine only infers late canopy from crop stage (`application-constraints.ts:1040-1050`); no canopy cover or closure projection in the observation |
+| Broadcast-crop refusal on the hoe button | yes | no | no | Button disabled when `rowCrop === false` (`field-pass-planner.tsx:159-166`); refusal sentence (`field-ops-plan.ts:139-141`) |
+| Oversized-weed refusal | yes | no | no | Late band refusal (`field-ops-plan.ts:145-149`); engine `WEED_TOO_LARGE_FOR_MECHANICAL` (`application-constraints.ts:935-943`) |
+| Injury warning from stage and spacing | partial | no | no | `hoeInjuryRisk` (`observe-views.ts:3569-3576`); banded copy (`field-ops-plan.ts:151-156`) |
+| Injury warning includes operator skill | no | no | no | Engine adds low-skill injury at settlement (`application-constraints.ts:1053-1090`; `crop-operations.ts:1677-1690`) |
+| Operator picker shows skill | yes | yes | no | Worker options with `skill N` in the detail (`entity-options.ts:57-98,127-150`) |
+| Injury booked and explained | partial | partial | no | Engine notice `WEED_PASS_INJURY` with late canopy / low skill / tight rows (`crop-operations.ts:1749-1785`); `sprayDamage` is stored but never projected to the UI |
+| Injury visible on the crop card | no | no | no | Stand card has no spray-damage row (`field-stand-card.tsx`); no projection of `sprayDamage` |
+| Preview deal (acres, hours, litres, dollars, weeds, injury) | no | no | no | Generic dry run (`action-dialog.tsx:427-530`) |
+| Hoeing log with stage, skill and injury | no | no | no | Work orders grouped by status (`work-orders-desk.tsx:90-140`) |
+| Weeder-vs-hoe comparison in the shop | no | no | no | Dealer list is flat rows (`shop-dialog.tsx:245-311`); no implement comparison |
+| Retry guard | partial | no | no | Engine settles once per order; no UI retry state |
+| AI row-hoeing job view | no | no | no | Generic trace (`decision-trace-panel.tsx:163-230`) |
 
-Legend: yes = a dedicated player-facing surface; partial = reachable through a generic form, list or log; no = absent.
+Legend: yes = the mode exposes the task end to end; partial = an action or readout exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- **The canopy clock - the core tension - is missing.** No projection carries canopy cover or days to closure, so the player cannot feel "hoe now or lose the window" (`observe-views.ts:2943-2970`).
-- **Operator skill is invisible.** Injury risk is shown as a bare percentage (`field-ops-plan.ts:151-156`) while the engine's main cause is the assigned worker's skill (`crop-operations.ts:1672-1676`); there is no skill chip, picker or crew shortcut.
-- **The closed-canopy refusal does not exist.** Only a non-row refusal is implemented (`field-ops-plan.ts:139-141`), and the prompt's "cannot reach the row without damage" case is unhandled.
-- **Injury is booked but never reported.** A pass can lower the stand (`crop-operations.ts:1661-1700`) yet the row shows no "injury booked" line and the log records nothing; the crop card does not attribute it.
-- **Depth and hours are not exposed.** The planner has no depth control and the row hoe's catalog `acres_per_hour` is null (`equipment.json:690-714`), so time and fuel cannot be estimated.
-- **The cheap-but-skilled trade-off is never stated.** The weeder and hoe differ only by button label; the price difference and the row-specific limitation are not compared anywhere.
-- **Misaligned rows are not detected in the UI.** The field picker lists all fields; row geometry comes only from zone data when present.
+- No canopy strip. The engine's "late canopy" is a crop-stage set (`application-constraints.ts:1040-1050`), but the player sees no open / closing / closed state and no days-to-closure, so the central timing lesson is invisible.
+- The injury warning is blind to the operator. The row warns from `hoeInjuryRisk` computed with stage and spacing only (`observe-views.ts:3569-3576`), while the settlement also multiplies by a low-skill penalty (`crop-operations.ts:1677-1690`). A player can pick the least skilled hand and see no warning.
+- Booked injury is invisible. `sprayDamage` is written at settlement (`crop-operations.ts:1795-1810`) but not projected, so the only trace is an inbox notice; the prompt's "crop card shows the damage" does not exist.
+- No preview deal - weeds removed, injury band, hours and fuel are absent from the dialog.
+- No hoeing log; skill and stage are not recorded per pass for review.
+- The shop never explains the hoe-versus-weeder trade-off (cheaper, row-specific, slower per acre), even though both are dealer rows.
+- The row-hoe button is disabled without a visible reason on the button itself - the reason lives in the refusal text above the buttons, and only for broadcast crops.
+- Tight rows (< 0.3 m) add injury in the engine (`application-constraints.ts:1060-1065`) but are not called out on the row.
+- No AI view of a hoe pass and the injury booked.
 
 ## Proposed UX
 
-- **Inter-row card** per row-crop field: `Rows 0.75 m · canopy open · closes in 4 days`, a canopy strip `Open | Closing | Closed`, an injury chip `Injury risk 8%`, and a primary `Hoe now` that becomes a quiet `Hoe anyway` after closure.
-- **Row Hoe Planner** dialog: row spacing, crop stage, canopy bar, weed stage, trafficability; an operator picker with skill badges (`Novice`, `Competent`, `Skilled`) and the spacing they suit; a depth control when the engine accepts one; a preview of `Weeds removed est.`, `Injury risk`, `Fuel`, `Hours`, `Cost`.
-- **Closed-canopy refusal card**: `The canopy is closed - the hoe cannot reach the row without damage` with `Wait for harvest` and `Spray instead` buttons.
-- **Skill warning** above the confirm: `Operator skill is low for this spacing - injury risk elevated` with a `Pick a skilled operator` shortcut into the crew panel.
-- **After-pass line**: `Injury booked: 2% stand damage` on the crop card and in the row, with the reason `low-skill operator at 0.75 m rows`.
-- **Shop compare card**: `Row hoe - $4,000 - precise, row-specific, needs skill` vs `Mechanical weeder - $9,000 - wider, faster, more forgiving`.
-- **Asset page**: condition ring, hours, service due, attached tractor and the last passes with injury.
-- **Primary flow:** field card `Rows aligned - canopy open - 4 days before closure` -> planner -> operator match -> preview -> confirm -> weeds fall, injury booked or not -> log -> next pass before closure.
-- **AI cockpit:** a row-hoeing group in the decision trace with spacing, skill, acres, weeds removed, injury booked and fuel (`decision-trace-panel.tsx:190-200`).
+- **Inter-row window card** (Guided, field-scoped when a row crop has weeds): "Rows aligned - canopy open - 4 days before closure" with a three-step canopy strip, row spacing, and one primary `Hoe this field`; `Use the weeder` as a secondary when the stage suits the wider tool.
+- **Row Hoe Planner sheet**:
+  - Header: field name, crop, row spacing in inches and metres, stage, canopy strip with days to closure.
+  - Implement line: row hoe, condition, attached tractor with hp check.
+  - Operator picker with skill words beside names, and the injury band recomputed for the selected operator: `low / elevated / high` with the driver named ("narrow spacing", "low skill", "late canopy").
+  - Depth stepper bounded in in/cm with a default, only if the engine exposes depth.
+  - Preview block: acres, hours, litres, dollars, weeds removed, injury risk band, and the canopy countdown beside it.
+- **Crop-injury warning**: "Operator skill is low for this spacing - injury risk elevated" with a `Crew` shortcut; the band is never a yes/no promise.
+- **Canopy-closed refusal card**: "The canopy is closed - the hoe cannot reach the row without damage" with days-to-closure and the alternative (weeder if the stage allows, or stop).
+- **Misaligned or non-row refusal**: filters the field picker to row crops with "solid-seeded" on the row; the alternative implement is named.
+- **Receipt stage**: settled acres, fuel, hours, cost, weeds removed, injury booked with its reason (or "no injury"), and `Done`.
+- **Hoeing log** in Records: field, day, stage, canopy state, operator skill, weeds removed, injury.
+- **Shop note** on the hoe row: "Cheaper than the mechanical weeder, but it only works between rows."
+- Primary flow: inter-row card -> planner -> operator and canopy check -> preview -> Hoe -> receipt -> injury/weed log.
 
 ## Data and server needs
 
-- Publish canopy cover and days-to-closure in the field view (`observe-views.ts:2943-2970`); if the engine cannot derive them, this is a core dependency, not UI copy.
-- Publish crop stage next to row spacing so the planner can show both (`observe-views.ts:2952-2955`).
-- Expose operator skill in the worker projection the planner reads (`crop-operations.ts:1672-1676`; `protocol.ts:1203`).
-- Add the booked-injury outcome (stand or yield-potential change) to the turn result details so the row and log can attribute it (`protocol.ts:1231-1248`).
-- Add `acres_per_hour` for the row hoe to the catalog or derive hours from width and a published speed (`equipment.json:690-714`).
-- Emit a typed hoeing record (field, day, spacing, skill, weeds removed, injury) for the log and asset page.
+- Project canopy cover or a canopy state with days to closure per field; if the engine only has the crop-stage set, publish the state it actually uses and label it ("stage late for hoeing") rather than inventing a canopy percentage.
+- Include the selected operator's skill in the injury projection, or publish `weedPassTimingOutcome` for the chosen operator.
+- Project `sprayDamage` (booked injury) on the field or stand view so the crop card can show it with its cause.
+- Project tight-row status and its injury contribution.
+- Project the hoe-versus-weeder suitability note from the engine ladder (`application-constraints.ts:911-970`).
+- Add a typed hoe-pass preview payload (acres, hours, litres, dollars, weeds removed, injury band) to the dry run.
+- Project a hoeing history slice (field, day, stage, canopy, skill, weeds, injury) for the log.
+- For the AI cockpit, tag hoe passes with field, spacing, skill match, acres, weeds, injury and fuel.
 
 ## Accessibility
 
-- Canopy status uses words plus a bar, not color alone; the days-to-closure number is always text.
-- Injury warnings use icon plus text and state the cause.
-- The planner is fully keyboard operable; the operator picker is a listbox with `aria-activedescendant`.
-- Reduced motion removes field animation; the weed and injury numbers still update.
-- Units shown: ac, h, L, hp, m, in/cm; row spacing is explained ("the gap between planted rows"); tables have headers.
+- The planner is fully keyboard operable; the primary `Hoe` action follows the preview in DOM order.
+- Canopy status uses words plus a bar and is announced with days to closure as text.
+- Injury warnings use an amber icon plus text, and the band has a word.
+- Reduced motion removes field animation.
+- Units are shown (ac, h, L, hp, m, in/cm) with row spacing explained ("30 in / 0.76 m").
+- Tables have headers and readable rows.
+- At 360 px the canopy strip, skill picker and preview stack without horizontal overflow, targets are 44 px, and axe is clean with the planner open.
+- `Hoe` matches its visible label.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** a planted row crop, and the idea that rows have spacing.
+- **Prerequisites:** the student has planted a row crop and understands rows have spacing.
 - **Likely misconception:** the hoe is safe as long as it is between rows. Operator skill, crop stage and canopy closure all change the injury risk, so the planner must show them together.
-- **First success:** the guided pass with a skilled operator, watching weeds fall with no injury booked.
-- **Teaching order:** row spacing and canopy, skill match, depth, the closed-canopy refusal, then service.
+- **First success:** run the guided pass with a skilled operator and see weeds fall with no injury booked.
+- **Teaching order:** row spacing and canopy -> skill match -> depth -> the closed-canopy refusal -> service.
 - **Safe practice:** a rejected pass does not double-hoe or double-charge, and a forced low-skill pass records and explains any injury.
 
 ## Usability risks
 
-- **Hoeing after canopy closure** - prevention: the canopy strip and days-to-closure before the action; recovery: the refusal offers wait or spray.
-- **Assigning a low-skill operator** - prevention: the skill chip and injury warning before confirm; recovery: injury is recorded and explained if forced.
-- **Misaligned rows or wrong crop** - prevention: the field picker filters to row crops and flags missing row geometry; recovery: the refusal names the alternative implement.
-- **Treating injury as invisible (trust)** - prevention: injury risk is in the preview in percent and in words; recovery: the crop card and log show the booked injury.
+- **Hoeing after canopy closure** - prevention: "The canopy is closed" with days-to-closure shown before confirm; recovery: the refusal offers the next step.
+- **Assigning a low-skill operator** - prevention: the injury band recomputes for the chosen operator; recovery: injury is recorded and explained if forced.
+- **Expecting no injury because the preview was green** - prevention: the band names its drivers and is labelled an estimate; recovery: the receipt books the actual outcome.
+- **Misaligned rows or wrong crop** - prevention: the field picker filters to row crops with the reason on the row; recovery: the alternative implement is named.
+- **Treating injury as invisible** - prevention: injury risk in the preview; recovery: the crop card and log show the booked damage.
+- **A field or operator greyed out with no reason** - prevention: disabled rows say "canopy closed", "solid-seeded" or "no skill for this spacing"; recovery: the row links to the crew shortcut.
+- **A missing canopy reading treated as open** - prevention: "canopy not measured" instead of an implied open strip; recovery: the field panel offers a scout action.
+- **Reading injury risk as a yes/no** - prevention: a labelled band tied to the operator and spacing; recovery: the receipt books the outcome.
 
 ## Emotional experience and pacing
 
 - **Before:** precision mindset - cheap and unforgiving.
 - **During:** careful close work, watching the canopy clock.
 - **After:** satisfaction if clean; a lesson if the crop is nicked.
-- **Peak and ending:** finishing before canopy closure is the peak; the injury/weed log is the ending. Remove the overconfidence of a careless pass.
+- **Peak and ending:** finishing the pass before canopy closure is the peak; the injury/weed log is the ending. Remove the overconfidence of a careless pass.
 
 ## Juice and feedback moments
 
 - **Hoe pass** (level 2): inter-row weeds clear while the crop row stays intact on the map; reduced motion: instant; sound: scrape, opt-in.
-- **Canopy strip** (level 1): the days-to-closure count ticks down; reduced motion: same; sound: none.
+- **Canopy strip** (level 1): days-to-closure count down; reduced motion: same; sound: none.
 - **Injury warning** (level 1): an amber icon beside the skill chip; reduced motion: same; sound: none.
 - **Injury booked** (level 1): the crop card shows the damage with a reason; reduced motion: same; sound: none.
 
@@ -105,40 +135,26 @@ Legend: yes = a dedicated player-facing surface; partial = reachable through a g
 
 - Is operator skill a fair mechanic, or does it punish students for a crew they cannot see?
 - How tight should the injury window be between "safe" and "damaging"?
-- Does the row hoe need a shop comparison with the mechanical weeder, or is that noise?
+- Does the row hoe need a comparison with the mechanical weeder in the shop, or is that noise?
 
 ## Acceptance criteria
 
 - [ ] A student can hoe a row crop and see the weed and injury outcome without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] Row spacing, crop stage and canopy status are visible before confirming.
 - [ ] A closed canopy or non-row crop is refused with a reason and a next step.
 - [ ] Operator skill affects the injury warning before the pass.
-- [ ] Booked injury is attributed on the crop card and in the log.
 - [ ] Fuel, hours, condition and cash change exactly once.
 - [ ] The hoeing log persists and records injury.
-- [ ] Retrying a rejected pass does not double-charge or double-hoe.
+- [ ] Retrying a rejected pass does not double-charge, double-hoe or duplicate injury.
+- [ ] No raw tool name, JSON or id appears on the hoeing surface; the operator picker shows skills as words beside names.
+- [ ] A forced low-skill pass books the injury on the receipt and the crop card with its reason.
+- [ ] The deal (acres, hours, litres, dollars, weeds removed, injury risk) is visible before Hoe, and the receipt keeps the settled outcome.
+- [ ] At 360 px the planner has no horizontal overflow and axe is clean; a test names the injury booking.
 
 ## Core dependencies (out of scope)
 
-- The weed removal, crop injury, yield and fuel math are engine-owned.
-- Row-spacing and canopy refusals are engine gates; if a gate is not enforced, the UI warns rather than claiming a hard block.
+- The exact weed removal, crop injury, yield and fuel math are engine-owned.
+- Row-spacing and canopy refusals are engine gates; if a gate is not enforced, the UI warns rather than claiming a hard block it cannot guarantee. Today canopy is inferred from crop stage, not measured cover.
 - Whether herbicide-resistance state is persisted is engine-dependent; do not claim a resistance change the simulation does not record.
-- Working width, tractor requirement and operations come from the catalog; the missing row-hoe capacity figure is a catalog entry.
+- Working width, tractor requirement and operations come from the catalog.
 - Repair quotes, downtime and auction economics are engine numbers.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · open (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
-  - dealer browser/compare
-- **Still open** (this report's own Gaps):
-  - **The canopy clock - the core tension - is missing.** No projection carries canopy cover or days to closure, so the player cannot feel "hoe now or lose the window" (`observe-views.ts:2943-2970`). - still open
-  - **Operator skill is invisible.** Injury risk is shown as a bare percentage (`field-ops-plan.ts:151-156`) while the engine's main cause is the assigned worker's skill (`crop-operations.ts:1672-1676`); there is no skill chip, picker or crew shortcut. - still open
-  - **The closed-canopy refusal does not exist.** Only a non-row refusal is implemented (`field-ops-plan.ts:139-141`), and the prompt's "cannot reach the row without damage" case is unhandled. - still open
-  - **Injury is booked but never reported.** A pass can lower the stand (`crop-operations.ts:1661-1700`) yet the row shows no "injury booked" line and the log records nothing; the crop card does not attribute it. - still open
-  - **Depth and hours are not exposed.** The planner has no depth control and the row hoe's catalog `acres_per_hour` is null (`equipment.json:690-714`), so time and fuel cannot be estimated. - still open
-  - **The cheap-but-skilled trade-off is never stated.** The weeder and hoe differ only by button label; the price difference and the row-specific limitation are not compared anywhere. - _likely addressed - verify_ (wave: "dealer browser/compare")
-  - **Misaligned rows are not detected in the UI.** The field picker lists all fields; row geometry comes only from zone data when present. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

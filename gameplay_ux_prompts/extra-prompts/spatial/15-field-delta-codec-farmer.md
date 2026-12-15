@@ -42,6 +42,9 @@ You save the farm mid-season and later ask it to replay. Under the hood there ar
 | Report a mismatch | Mismatch banner | Note | A pinned finding with both records |
 | Open Replay codec evidence | Season report > Replay codec evidence | Season | Pass, fail or unavailable per guarantee |
 
+- **Control notes:** the replay dialog names the checkpoint by day and codec with its id in the detail, never a raw id as the only label; the chunk list is read-only and sorted.
+- **Bounds and defaults:** the target day defaults to the checkpoint day and is bounded to the checkpoint's range; chunk lengths are shown in bytes with a total.
+
 ## Screens and panels
 
 - **Delta record card:** codec name and version, base snapshot, chunk count, byte size and checksum.
@@ -57,6 +60,8 @@ You save the farm mid-season and later ask it to replay. Under the hood there ar
 - **After commitment:** "48/48 chunks restored. Fingerprint matches."
 - **Warnings:** a geometry mismatch, a missing base snapshot, or a codec that is older than the current one.
 - **Never hide:** a codec mismatch or a zero-length chunk; both block or annotate the replay.
+- **Deal before commitment:** the dialog states the codec, chunk count and target day before Replay is pressed, so the decode is known before it runs.
+- **Receipt in place:** after replay the dialog keeps "48/48 chunks restored - fingerprint 4c1e... matches" with the branch name and a Compare action.
 
 ## Progression and unlocks
 
@@ -82,6 +87,8 @@ Crew work orders are part of the restored state, and the replay receipt lists th
 - Keyboard: open the record, move the chunk list, start or cancel the replay.
 - Reduced motion: no chunk animation; the list updates in place.
 - "Delta" is explained as "only what changed" on first use.
+- 360 px: each chunk row collapses to "chunk 12 - moisture - 480 B" with its sorted marker, and the id table does not scroll sideways.
+- Axe: the mismatch banner is a live region with icon and word; the replay dialog's accessible name includes the codec and day it displays.
 
 ## Player mental model and learnability
 
@@ -97,6 +104,8 @@ Crew work orders are part of the restored state, and the replay receipt lists th
 - **A missing chunk is treated as unchanged** - prevention: the chunk count and full list; recovery: abort the restore.
 - **Trust risk: a match stamp after a partial restore** - prevention: "48/48" is shown, not just "match"; recovery: file a finding.
 - **The last checkpoint is deleted** - prevention: a confirmation that keeps the newest checkpoint; recovery: the dialog explains there is nothing to restore from.
+- **A disabled Replay with no reason** - prevention: on an older codec or a missing base snapshot the button stays visible with the reason under it; recovery: Inspect or choose a newer checkpoint.
+- **A partial restore that looks complete** - prevention: the stamp is "n of total", not "match", and a mismatch keeps the original branch selected; recovery: file a finding with both fingerprints.
 
 ## Emotional experience and pacing
 
@@ -129,6 +138,11 @@ Crew work orders are part of the restored state, and the replay receipt lists th
 - [ ] The restore receipt reports chunks restored out of total.
 - [ ] A bench-only codec is labelled as not used for replay.
 - [ ] Evidence rows are pass, fail or unavailable.
+- [ ] The checkpoint detail names the codec in plain words and shows the chunk count; chunk ids stay in the table.
+- [ ] Replay is disabled with a visible reason on a codec mismatch, and the reason names the writing codec.
+- [ ] The receipt reports chunks restored out of total and the fingerprint comparison in place, with a link to the branch.
+- [ ] At 360 px the chunk list has no horizontal overflow, and axe is clean with the mismatch banner shown.
+- [ ] A test names the behaviour: write with the field codec, replay with the reader codec, assert a byte-identical raster.
 
 ## Core dependencies (out of scope)
 

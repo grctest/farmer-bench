@@ -40,6 +40,8 @@ You read the sky as a rhythm, not a dice roll. A wet spell strings three days to
 | Queue fieldwork | Plan queue | Work order, field, day | Order waits for a dry, trafficable window and says what it is waiting on |
 | Review the regime | Season recap | - | Wet and dry run histogram, anchor line, and the season's outcome |
 
+- **Plan-queue controls:** field is a picker showing name and acres; the target day is a date picker bounded to the published forecast horizon and defaulted to the first dry, trafficable day; the work order is a picker, and a blocked order stays listed as "waiting on dry window - next est. day 6" instead of dropping out.
+
 ## Screens and panels
 
 - **Rain book header:** a run chip (wet or dry), the run's day count, and three tabular figures - rain this week, season-to-date, gap to anchor - each with mm and an estimate or settled tag.
@@ -55,6 +57,8 @@ You read the sky as a rhythm, not a dice roll. A wet spell strings three days to
 - **After commitment:** a journal line such as "Wet run day 4: 22 mm. Spraying paused on North 40 - field not trafficable." and the plan-queue chip updating to "waiting on dry window".
 - **Warnings:** a wet run extending past 5 days, a dry run past 14 days in a sensitive stage, and an anchor gap beyond one standard wet season - each worded as a watch item, not a red alarm.
 - **Never hide:** that the forecast is an estimate, that the anchor is a regional normal and not this farm's history, or that a field was closed for a named reason.
+
+- **In-dialog receipt:** queueing an order ends with the window it claimed, the rain outlook - with its uncertainty state - that justified it, and the queue chip's new waiting state, kept in the dialog until "Done" so the order's fate is visible without leaving.
 
 ## Progression and unlocks
 
@@ -82,6 +86,9 @@ You read the sky as a rhythm, not a dice roll. A wet spell strings three days to
 - Reduced motion: the spell timeline renders statically with the current run outlined; the rain animation is optional.
 - Plain 8th-grade copy: "normal" is explained as "the long-run average for this region", and "anchor" is called "regional normal" in the UI.
 
+- At 360 px the Rain book's three header figures wrap under the run chip and the month-by-month anchor pairs stack vertically, never scrolling sideways; each tab is a 44 px target.
+- Axe clean with the Rain book open; the wet/dry chip's accessible name is the visible words ("Wet run, day 3"), and the dashed anchor line is also described as the regional normal in text, not only by its dash and colour.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows rain wets soil and stops some field work, and that a forecast can be wrong.
@@ -96,6 +103,9 @@ You read the sky as a rhythm, not a dice roll. A wet spell strings three days to
 - **The anchor gap is read as a forecast** - prevention: the gap is titled "compared with regional normal" and drawn against the historical range; recovery: the recap explains what the gap did and did not predict.
 - **A wet run is blamed for a loss it did not cause** - prevention: the journal names the field, the rain total and the blocked operation; recovery: the field history lists each event with its mm.
 - **Trust risk:** a bare precipitation number implies precision the generator does not have - prevention: no point value is shown without its estimate tag, and unavailable uncertainty is stated in words.
+
+- **A missing forecast value read as zero rain** - prevention: the row shows "uncertainty not published" and no millimetres, never a 0; recovery: tomorrow's realized outcome appears beside yesterday's estimate.
+- **A blocked order silently dropped from the queue** - prevention: the order stays listed as "waiting on dry window - next est. day 6"; recovery: the queue offers hold or split instead of cancelling.
 
 ## Emotional experience and pacing
 
@@ -126,6 +136,12 @@ You read the sky as a rhythm, not a dice roll. A wet spell strings three days to
 - [ ] A wet run visibly pauses fieldwork and a dry run visibly reopens it with the reason shown.
 - [ ] The recap reconciles the season's outcome against the realized rain, not only the forecast.
 - [ ] When a regime, band or confidence value is not published, the UI says so instead of estimating it.
+
+- [ ] No raw tool name, JSON or field id appears in the Rain book or plan queue; fields are listed by name.
+- [ ] Every rain figure carries mm and an estimate or settled tag, and the anchor gap always says "compared with regional normal".
+- [ ] A queued order shows the window it claimed and the outlook it used before Confirm, and the receipt keeps the waiting state after.
+- [ ] A wet run visibly pauses an order and a dry run visibly resumes it, with the reason in the journal.
+- [ ] A test names the behaviour: a forecast row without a published band shows the unavailable chip, and no row ever renders a bare number.
 
 ## Core dependencies (out of scope)
 

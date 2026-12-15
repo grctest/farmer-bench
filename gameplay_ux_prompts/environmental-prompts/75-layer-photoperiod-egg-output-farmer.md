@@ -39,6 +39,10 @@ You run the lights in the hen house. More light up to the stimulatory point mean
 | Check the egg lot | Egg panel | - | Last night's lot: count, grade and shell quality |
 | Review the season | Season recap > Layers | - | Production curve across light regimes |
 
+- **Control specificity:** the Light panel is a flock picker (name, birds, age band, molt state) plus the hours slider with a numeric input beside it, and the Molt action is a method select; the slider and the number stay in sync and both are keyboard-operable.
+- **Bounds, units, defaults:** hours are bounded to the programme's minimum and maximum with the stimulatory point marked on the track, default to the flock's persisted setting (never to the maximum), and read as whole hours with the cost per day updating live.
+- **Picker over id:** flocks are chosen by name, bird count and molt state; no flock id is typed, and a molt method is chosen by its plain name rather than a code.
+
 ## Screens and panels
 
 - **Flock card:** birds, age band, health status, light hours, lay multiplier as a factor, and molt badge - all before the egg count.
@@ -54,6 +58,8 @@ You run the lights in the hen house. More light up to the stimulatory point mean
 - **After commitment**: the light value persists on the flock, the journal records the change, and the next nightly lot shows the settled result.
 - **Warnings**: hours near the maximum, a molt without the welfare preconditions, feed quality low enough to hurt shells, and a lay multiplier that has not changed despite a light change (a real "it may take days" note, not a fake result).
 - **Never hide**: that the lay effect is a multiplier with a curve, not a straight line; that lighting costs money daily; or that the shell quality is driven by feed and health.
+- **In-dialog receipt:** the light change closes on a receipt in the dialog - flock, hours before -> after, multiplier before -> after as an estimate, daily cost - with "Set another flock" before Done.
+- **The deal is visible before commitment:** the panel shows the current multiplier, the expected new multiplier as a labelled range, the daily cost and the welfare limit together above Confirm, so pushing the slider past the stimulatory point is seen to stop helping.
 
 ## Progression and unlocks
 
@@ -80,6 +86,9 @@ You run the lights in the hen house. More light up to the stimulatory point mean
 - Hours, eggs, currency and grade with tabular figures; estimates are marked.
 - Reduced motion: the production curve snaps to its latest point; dust and feather particles are decorative and can be off.
 - Plain words: "photoperiod", "stimulatory point", "molt" and "lay multiplier" are explained once.
+- Keyboard: Flock card -> Light panel -> slider (arrow keys, Home/End to the bounds) or the numeric input -> Review -> Confirm, with Escape closing the panel and focus returning to the flock card; the stimulatory marker is announced as "stimulatory point, 14 hours".
+- 360 px: the flock card and light panel stack in one column; the slider track, its markers and the egg panel's grade split fit without horizontal overflow, and the slider thumb and Confirm are 44 px targets.
+- The molt badge, light state and multiplier are text plus icon, not brightness alone, and the slider's accessible name includes its value and unit; axe is clean with the light panel open.
 
 ## Player mental model and learnability
 
@@ -95,6 +104,9 @@ You run the lights in the hen house. More light up to the stimulatory point mean
 - **The egg lot double-posts** - prevention: one lot per night with a receipt and an id; recovery: the journal shows duplicates if they ever occur.
 - **Yesterday's count is read as tomorrow's forecast** - prevention: settled versus estimated are separated and labeled; recovery: the history table shows actuals against estimates.
 - **More light is assumed to keep helping** - prevention: the curve with the stimulatory point; recovery: the recap shows production across settings.
+- **Setting hours past the maximum is disabled with no reason** - prevention: the slider stops at the bound and the limit's reason ("welfare maximum - the flock cannot rest below 8 dark hours") is written under it; recovery: the refusal is journaled with the health action that could change it.
+- **The expected multiplier is read as tomorrow's count** - prevention: the egg panel separates the settled yesterday lot from the estimated new multiplier and marks the response lag as "may take days"; recovery: the nightly lot reconciles the actual count against the estimate.
+- **An unpublished value is read as zero eggs** - prevention: when the lay multiplier or shell drivers are not published, the panel shows "not available" rather than 0; recovery: the egg history keeps the last settled lot and the gap is visible.
 
 ## Emotional experience and pacing
 
@@ -126,6 +138,12 @@ You run the lights in the hen house. More light up to the stimulatory point mean
 - [ ] The nightly egg lot posts once and reconciles to the multiplier and molt state.
 - [ ] Shell quality names its drivers (feed, health).
 - [ ] The stimulatory point is marked so more light is not assumed to always help.
+- [ ] No raw tool name, JSON or flock id appears on the light panel; the flock is a picker showing birds, age and molt state.
+- [ ] Hours are bounded to the programme range, unit-labelled and defaulted to the persisted setting; the slider and numeric input agree.
+- [ ] The panel shows current and expected multiplier (as a range), daily cost and the welfare limit before Confirm, and the receipt repeats the settled values afterwards.
+- [ ] Yesterday's settled count and tomorrow's estimate are visually distinct; an unpublished value shows "not available", not zero.
+- [ ] At 360 px there is no horizontal overflow, targets are 44 px, and axe is clean with the light panel open.
+- [ ] A test names the behaviour: the light value persists on the flock, the nightly lot reconciles to the multiplier and molt state, and a second Night pass does not double-post the lot.
 
 ## Core dependencies (out of scope)
 

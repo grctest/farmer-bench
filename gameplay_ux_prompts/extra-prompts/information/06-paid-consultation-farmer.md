@@ -41,6 +41,10 @@ You are sitting at the kitchen table with a letter half-written to a specialist 
 | Read a reply | Inbox | Letter | Opens the answer with its scope stamp and suggestions |
 | Apply a suggestion | Reply letter | Field, action | Queues the suggested work order for confirmation |
 
+- **Control specificity:** the specialist is a card picker grouped by domain and the field is a field picker; the question is a bounded textarea carrying a topic hint from the specialist's domain rather than a free-form identifier.
+- **Bounds, units, defaults:** the fee is display-only with a currency unit, the reply day uses the calendar's day format, and the draft defaults to the domain topic and to the field the player came from, when there is one.
+- **Picker over id:** specialists are chosen by portrait, domain words and cap meter, and fields by name and crop, so no specialist or field id is ever typed.
+
 ## Screens and panels
 
 - **Specialist directory:** one card per expert with a portrait, domain words ("soils and irrigation"), a fee tag, a reply-night chip and a cap meter ("2 of 3 left").
@@ -57,6 +61,8 @@ You are sitting at the kitchen table with a letter half-written to a specialist 
 - **After commitment:** a journal line "Sent a soils question to Dr. Vale: $80, reply expected day 14", and the cap meter loses one stamp.
 - **Warnings:** "This request would use your last consultation with this specialist" and "Cash after the fee would fall below the season reserve".
 - **Never hide:** the fee, the reply day, the cap, the scope stamp or the fact that a suggestion is advice rather than a settled action.
+- **In-dialog receipt:** the sent letter keeps a receipt - specialist, question, fee charged, cash after, reply day - with a "Track it" action, and the reply letter's receipt records the applied suggestion.
+- **The deal is visible before commitment:** the draft shows the question, the domain scope line, the fee, cash after, reply day and cap left in one block before Confirm and pay.
 
 ## Progression and unlocks
 
@@ -87,6 +93,8 @@ You are sitting at the kitchen table with a letter half-written to a specialist 
 - Reduced motion: the letter does not fly in; it appears in the inbox.
 - The directory, letter and reply are keyboard navigable, and the reply returns focus to its envelope.
 - "Cap" is explained once as "the most times you can ask this specialist in one season".
+- Keyboard path: directory -> specialist card -> draft -> Confirm and pay -> pending inbox -> reply; Escape closes the letter with a discard guard when the question changed, and focus returns to the card.
+- At 360 px the directory cards and letter stack in one column with no horizontal overflow; cap stamps and Confirm are 44 px targets; axe reports no serious or critical violations with the letter dialog open.
 
 ## Player mental model and learnability
 
@@ -102,6 +110,8 @@ You are sitting at the kitchen table with a letter half-written to a specialist 
 - **A reply reads as omniscient** - prevention: the scope stamp sits at the top of the letter and out-of-scope suggestions are absent; recovery: the player can ask a different specialist.
 - **The cap is discovered only on refusal** - prevention: the cap meter is on the card and in the dialog; recovery: the refusal names the reset season and another expert.
 - **Trust risk: a suggestion is mistaken for a guaranteed outcome** - prevention: suggestions are labelled advice with a confidence line; recovery: applying one goes through the normal action preview.
+- **The fee is charged for a request the specialist cannot answer** - prevention: the scope line names the domain and the dialog refuses out-of-domain questions before payment; recovery: the player can rephrase or choose another specialist without a charge.
+- **The cap is read as remaining cash or a rating** - prevention: the meter reads "2 of 3 consultations left" in words with the reset season; recovery: a refusal names the season reset and another expert.
 
 ## Emotional experience and pacing
 
@@ -131,6 +141,11 @@ You are sitting at the kitchen table with a letter half-written to a specialist 
 - [ ] A reply arrives only after the promised nights and carries a scope stamp.
 - [ ] The per-specialist cap visibly blocks a request with a plain reason.
 - [ ] A reply suggestion is applied only through a normal action preview.
+- [ ] No specialist id, field id or raw tool name appears in the directory, letter or reply; the scope stamp is words.
+- [ ] The fee and reply day are shown with units and the cap left is visible before Confirm; the question is bounded with a domain hint.
+- [ ] The sent letter's receipt repeats fee, cash after and reply day, and the cap meter loses one stamp.
+- [ ] An out-of-domain or capped request is refused with a plain reason before any fee is charged.
+- [ ] At 360 px the directory and letter have no horizontal overflow, targets are 44 px, and axe is clean with the dialog open.
 
 ## Core dependencies (out of scope)
 

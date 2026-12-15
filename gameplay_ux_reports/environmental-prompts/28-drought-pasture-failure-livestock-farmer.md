@@ -4,103 +4,106 @@
 
 ## Verdict
 
-Partially supported - the dashboard shows a drought gauge on the Water desk and feed/water reserve meters per herd, and the engine runs a real drought multiplier, pasture grazing-day math and disaster-aid settlement, but there is no drought banner, pasture-growth card, aid status panel or attributed drought mortality.
+Partially supported - a drought event really exists and feeds pasture, water-source and forage maths, and the dashboard already has a drought gauge, herd reserve meters, a pasture board and a Disaster desk with recovery ledgers, but there is no drought banner, no pasture-growth card, no per-head multiplier line, and no aid application, pending or rejected state on the surface where the player feels the drought.
 
 ## What the prompt asks for
 
-- A drought banner with event status, the per-head water multiplier and pasture state together, before the herd is short.
-- The raised demand shown as its own line, so the jump from normal demand is explained.
-- Pasture failure as falling growth with grazing days remaining.
-- Reserve management with intent: cover days for feed and water, a drawdown plan, and named mortality.
-- Disaster aid shown honestly: eligibility, deadline, expected payout as an estimate, and settlement state (submitted, pending, paid, rejected).
+- The event status, pasture growth trend, water demand and feed and water cover on one card before the herd is short.
+- The drought per-head water multiplier as a line, explaining the jump from normal demand.
+- Pasture failure as a falling supply with grazing days remaining.
+- Reserves managed with intent: cover days per feed and water, a drawdown plan, and mortality settled and named.
+- Disaster aid shown honestly: eligibility, deadline, expected payout, and a settlement state with an honest pending.
 - A season recap of what the drought cost and what aid and planning recovered.
-- Warnings for cover below seven days, pasture growth near zero, an unreflected multiplier, and an aid deadline within three days.
-- Never hide the multiplier, the pending aid state, or a death caused by feed or water shortage.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Drought banner with status, multiplier and pasture state | partial | partial | no | `water-plan.ts:819-846` derives a drought band from field records and `water-desk.tsx:348,546-554` shows it as one gauge; no banner, no multiplier |
-| Per-head water multiplier line | no | no | no | `livestock-reserves.ts:65` defines `LIVESTOCK_DROUGHT_WATER_NEED_MULTIPLIER = 1.5`; no UI reads it |
-| Pasture failure with grazing days remaining | partial | partial | no | `livestock-reserves.ts:371-410` can publish `grazingDaysAvailable`, but no caller consumes it; `observe-views.ts:3683-3684` projects `coverDaysRemaining` per herd and nothing shows it |
-| Reserve cover and drawdown plan | partial | partial | no | `animals-desk.tsx:315-353` renders feed/water meters from `herd-plan.ts:371-420`; no drawdown plan row |
-| Named mortality | partial | partial | no | `livestock-reserves.ts:193-215` computes daily mortality with feed/water causes; the journal is the only surface |
-| Disaster aid eligibility, deadline, payout states | no | partial | no | `disaster-aid.ts:255-322` builds status rows with pools and deadlines; `claim_disaster_aid` exists (`registry/disaster-aid.ts:87`) but no panel shows its state |
-| Season recap of drought cost and recovery | no | no | no | `season-recap.ts:295-303` has no drought or aid section |
-| Warnings: cover < 7 days, growth near zero, multiplier missing, aid deadline | no | no | no | No drought-specific alerts are surfaced in the dashboard; only generic herd alerts exist |
+| Drought event status | partial | partial | no | `water-desk.tsx:686-696` shows a drought gauge from field percent-of-normal (`water-plan.ts:897-924`); the declared event at `events.ts:474-483` is never named as a banner |
+| Pasture growth trend and grazing days | partial | partial | no | `animals-desk.tsx:1679-1694` shows the drought forage factor and forage cover days; `rotationLabel`/`RotationBoard` (`2232-2381`) shows rest and forage kg/ha, no 30-day growth trend or grazing days left |
+| Per-head water multiplier | no | no | no | `livestock-reserves.ts:73` defines a 1.5× drought water need; no surface prints it or compares it to normal demand |
+| Feed and water cover in days | yes | partial | no | `herd-plan.ts:497-545` reserve meters with a basis line, rendered at `animals-desk.tsx:424-462, 1942`; `PastureCard` reserves say days of cover are not published (`2462-2494`) |
+| Drawdown plan | no | no | no | No plan row exists for reserves; the plan tray covers tool calls only |
+| Attributed drought mortality | partial | partial | no | `livestock.ts:579-640` posts `HERD_HUNGER_THIRST` and `HERD_ATTRITION` with a feed/water-shortage cause; the herd page shows alerts (`animals-desk.tsx:1723-1743`) but no drought attribution |
+| Aid eligibility, deadline, estimate, state | partial | partial | no | `disaster-desk.tsx:74-155, 262-284` shows filed acres, notice deadline, claim on file, documents and a posted recovery ledger; `claimed` is a boolean, with no estimate, pending or rejected state |
+| Aid application action | no | partial | no | `file_disaster_aid_documents` and `claim_disaster_aid` exist in the engine (`tools/registry/logistics.ts:2171-2173`; `disaster-recovery-view.ts:190-205`); the desk has no buttons |
+| Stock reduction | yes | yes | no | `action-catalog.ts:509-518` sell livestock, `1188-1207` auction, `1216-1221` cull; the herd sell tab shows the cull quote (`animals-desk.tsx:2008-2021`) |
+| Season recap drought cost | no | no | no | `season-recap.tsx:119-159` has weather, inputs and money; no drought, aid or herd-change rows |
 
-Legend: yes = the requirement is fully served today; partial = some raw capability exists but not the player-facing experience; no = nothing in the dashboard serves it.
+Legend: yes = shipped and reaching the player; partial = some data or verb exists but the loop is incomplete; no = nothing player-facing in the UI.
 
 ## Gaps
 
-- No drought banner: `water-desk.tsx:546-554` shows a single percentage gauge, and the herd even carries `droughtForageFactor` (`observe-views.ts:3665-3667`), but neither is tied together into an event card with a day count or end condition.
-- The 1.5x demand multiplier (`livestock-reserves.ts:65`) is applied by the engine but never shown; a student cannot see why water cover suddenly falls.
-- `publishedReserveStatus` (`livestock-reserves.ts:371-410`) already returns feed days, water days, grazing days and alerts, but nothing calls it; the dashboard re-derives a cruder estimate in `herd-plan.ts:371-420` from a 30 L/head default (`herd-plan.ts:350`).
-- Pasture growth has no card and no sparkline; the drought band is a single field-derived percentage, and `coverDaysRemaining` is projected but unrendered.
-- Disaster aid is reachable only through the generic Programs desk and a raw action form; `disasterAidStatus` rows (pool, cap, days to deadline) are never displayed, so eligibility and deadlines are invisible.
-- The aid application state (submitted, pending, paid, rejected) is not surfaced anywhere in the dashboard, so "never show a payout that has not settled" cannot even be attempted.
-- No mortality line attributes a loss to feed or water shortage; the player sees head disappear.
-- No drought recap, so what aid and planning recovered is never counted.
+- No drought banner on the Animals desk. `droughtForageFactor` appears only in the herd Grazing tab (`animals-desk.tsx:1679-1686`) and the water gauge reads a field-derived percent, not the event.
+- The per-head multiplier is engine-only (`livestock-reserves.ts:73`); neither the water card nor the herd reserve meter shows the raised demand.
+- Two drought readings can disagree: `foundation.ts:671-674` computes the forage factor from the climate regime alone, while `observe-views.ts:4325-4327` uses `droughtActiveForState`, which also counts a declared drought event. Nothing labels the source.
+- `ReservesCard` says days of cover are not published (`animals-desk.tsx:2491-2494`) while the reserve meters on the same page show water and feed days (`herd-plan.ts:497-545`); one of them is wrong for the player.
+- The Disaster desk is a Farm Office tab (`office-dialog.tsx:223-226, 260`), not reachable from the drought or pasture card; it lists events but has no Apply, File or Claim control and no eligibility yes/no per program.
+- Aid settlement is only a posted total in the recovery ledger (`disaster-recovery-view.ts:174-206`); there is no expected payout estimate, no "pending" word, and no rejected path.
+- No pasture-growth sparkline or grazing-days-remaining figure on the Pasture card, even though growth and cover feed the engine.
+- The herd page has no thirst tier; `livestock-reserves.ts:423-480` already computes thirsty heads and the worst tier but the observation does not publish them.
 
 ## Proposed UX
 
-- **Drought banner (Animals desk, top):** "Drought declared - day 12" with the event flag, one line "Water need 1.5x per head (drought)" and "Pasture growth 18% of normal", plus the end condition when known. The banner is the single drought status shown anywhere.
-- **Pasture card:** growing season on/off, average growth per paddock with a 30-day sparkline, and "est. 9 grazing days left". The estimate is labeled as the engine's figure.
-- **Water card:** source, demand per head, the multiplier as its own labeled row ("1.5x drought"), and days of water cover.
-- **Feed reserves panel:** feed and water cover in days with daily draw, and a drawdown-plan row ("Draw 120 kg/day from silo 2; 6 days of cover gained").
-- **Disaster aid panel (Programs desk):** per program, eligibility yes/no with the reason, application deadline, expected payout marked Estimate, and a settlement state chip (Submitted / Pending / Paid / Rejected). A rejected row keeps its reason and the next window.
-- **Drought event card:** what changed today ("pasture growth fell to 12 kg/ha"; "herd 3 drew 1,800 L") and the herd consequence.
-- **Mortality attribution:** "Day 19: 2 head lost to water shortage - trough empty and no reserve draw." The line names the cause and the missing action.
-- **Season recap addition:** drought days, feed and water drawn, head sold or lost, aid received, one row each.
-- **Empty state:** "No drought declared. Pasture and water cards show normal growth and demand."
-
-Primary flow: rain stops -> banner appears -> pasture card shows falling growth and grazing days -> reserves panel shows cover -> draw reserves -> cover climbs -> aid panel -> apply before the deadline -> status row stays pending until it settles. Stock-reduction flow: the herd card offers Sell with a preview of demand and feed pressure before the ticket.
+- Put a **Drought banner** at the top of the Animals desk while active: `Drought declared - day 12`, the end condition if known, and two lines - `Water 1.5× normal per head` and `Pasture growth 38% of normal`. The whole banner is a link into Pasture and Aid.
+- Beside it, a **Pasture card**: growing season on/off, average growth per paddock with a 30-day sparkline, and `≈ 18 grazing days left`; the number is labelled engine-derived or estimate.
+- The **Water card** repeats `demand 45 L/head (1.5× drought)` and days of water cover; where the multiplier is not applied, it says so.
+- The **Feed reserves panel** shows feed and water cover in days with the daily draw and a `Drawdown plan` row (draw per day for N days), editable through the plan tray.
+- **Disaster aid panel** on the same surface: each program with eligibility yes/no and why, the deadline, the expected payout marked estimate, and one status word per filing - submitted, pending, paid or rejected - with dates. Apply opens the program form; a rejected row links to the next open program.
+- **Stock reduction:** a sell preview that shows head, cash and resulting cover days before the sale confirms.
+- The drought event card in the morning journal: what changed today (growth, demand, cover) and the herd consequence.
+- Empty state: "No drought declared. The pasture and water cards show normal growth and demand."
+- Season recap: Drought block with cost, aid received, head sold and cover at the worst point.
 
 ## Data and server needs
 
-- Project a `drought` block in `TurnContext`: active, severity, day count, `waterNeedMultiplier`, `pastureGrowthPctOfNormal` and the end condition from `droughtActiveForState` and `droughtSeverityForState` (`observe-views.ts:3694-3695`).
-- Call `publishedReserveStatus` (`livestock-reserves.ts:371`) in the herd projection and carry `grazingDaysAvailable`, `feedDaysRemaining`, `waterDaysRemaining` and its alerts.
-- Add `disasterAidStatus` rows (`disaster-aid.ts:255-322`) to a typed Programs desk projection in `protocol.ts:931-962`, with the settlement state per application.
-- Surface the aid deadline and payout state in alerts (`observe-alerts.ts`) so they can appear in the inbox.
-- Add a drought block to the season recap input (`season-recap.ts:295-303`).
-- Stop estimating reserve days from a default draw when the engine publishes them (`herd-plan.ts:350-420`).
+- Publish the declared drought event id, severity, start day and end condition on `TurnContext` (the state already carries events, `events.ts:474-483`), and use one drought-active authority for every card.
+- Publish the per-head demand multiplier and the water need it produces (`livestock-reserves.ts:73`), not just the resulting days.
+- Publish pasture growth per paddock and grazing days remaining from the grazing/forage projection (`forage.ts:1561-1570`), and reconcile it with `PastureReserveView`.
+- Publish thirst tier and thirsty heads from `rollupCohortHungerThirst` (`livestock-reserves.ts:461-620`) in `HerdDetailView`.
+- Aid: expose `DisasterAidStatusRow` fields - eligibility, documents, pool, prior recovery, cap, notice deadline, claimed - plus a settlement state and expected date per filing (`disaster-aid.ts:240-355`).
+- Add Apply/File/Claim actions from the aid rows, wired to `file_disaster_aid_documents` and `claim_disaster_aid`.
+- Keep any unpublished aid payout as an explicit estimate with its range; never show an unsettled number as settled.
 
 ## Accessibility
 
-- Keyboard path: drought banner -> pasture or reserves card -> action dialog -> confirm; focus returns to the banner.
+- Keyboard path: drought banner → pasture or reserves card → action dialog → confirm; focus returns to the banner.
 - Status uses words and icons ("drought", "aid pending"), not only brown or amber.
-- mm, kg, L, days and currency use tabular figures; estimates are marked.
-- Reduced motion: sparklines snap to their latest value; dust and heat haze are decorative and default off.
-- Plain words: "growing season", "cover days", "per-head demand" and "disaster aid" get one glossary line each.
+- mm, kg, L, days and currency in tabular figures; estimates are marked.
+- Reduced motion: sparklines snap to their latest value; dust and heat haze are decorative and can be off.
+- Plain words: "growing season", "cover days", "per-head demand" and "disaster aid" are explained once.
+- At 360 px the banner, pasture card and aid panel stack in one column with no horizontal overflow; Apply, Draw and Sell are 44 px targets.
+- Axe clean on the Animals desk with the aid panel open; status names match their visible text and never rely on colour alone.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** plants need water to grow, animals need feed and water, and drought makes both scarce.
-- **Likely misconception:** that the herd's water need is fixed. Students will miss that drought raises demand per head; the multiplier line on the water card exists to show the jump.
-- **First success:** drawing reserves and applying for aid before the herd is short, and watching cover climb.
-- **Teaching order:** drought status -> raised water demand -> pasture failure -> reserves -> stock reduction -> aid, learned through one dry spell.
-- **Safe practice:** practice mode; aid applications are previewed and a stock sale is confirmed with a ticket.
+- **Likely misconception:** that the herd's water need is fixed; students will miss that drought raises demand per head. The multiplier line exists to show the jump.
+- **First success:** drawing reserves and applying for aid before the herd is short, and seeing cover climb.
+- **Teaching order:** drought status → raised water demand → pasture failure → reserves → stock reduction → aid, through one dry spell.
+- **Safe practice:** Practice mode; aid applications are previewed and a stock sale is confirmed with a ticket.
 
 ## Usability risks
 
-- **The water-shortfall notice ignores the drought multiplier** - prevention: the notice uses the same demand figure as the water card, labeled with its source; recovery: the detail shows the calculation and flags any place the multiplier is not applied.
+- **The water-shortfall notice ignores the drought multiplier** - prevention: the notice uses the same demand figure as the water card, labelled with its source; recovery: the detail shows the calculation and flags any place the multiplier is not applied.
 - **The herd status uses a regime-only drought reading** - prevention: one drought status with a source label; recovery: the summary explains any difference from the observed pasture state.
-- **Aid is assumed to save the herd** - prevention: payout is labeled an estimate and the pending state is explicit; recovery: the panel shows what happens if it is rejected.
+- **Aid is assumed to save the herd** - prevention: payout is labelled an estimate and the pending state is explicit; recovery: the panel shows what happens if it is rejected.
 - **A drought death is blamed on disease** - prevention: the mortality line names feed or water shortage; recovery: the history attributes each loss.
+- **The aid button is disabled with no reason** - prevention: an ineligible program says "deadline passed" or "documents missing" on its row; recovery: the panel points to the next open program and its window.
+- **A pending payout is read as paid** - prevention: the settlement state is a word ("pending") beside the estimate, never a settled amount; recovery: the status row keeps the expected date and the path if it is rejected.
 
 ## Emotional experience and pacing
 
 - **Before:** uneasy watching - no rain and a falling grass line.
 - **During:** a tightening decision space as cover falls, with aid paperwork as a real, mundane hope.
-- **After:** exhaustion and relief if the herd holds, and a heavy honesty if stock had to go.
+- **After:** exhaustion and relief if the herd holds; a heavy honesty if stock had to go.
 - **Peak and ending:** the peak is the day aid settles or the rain returns; the ending is the recap. Remove false optimism: never show a payout that has not settled.
 
 ## Juice and feedback moments
 
 - **Drought declared** (level 1): the banner appears with the multiplier line and the pasture sparkline flattening; reduced motion: banner and values in place; sound: none.
 - **Reserves update** (level 2): the cover bar settles and the daily draw is restated; reduced motion: final values; sound: none.
-- **Aid settles** (level 3): the payout row locks to its settled amount with a receipt, once; reduced motion: static receipt; sound: a soft, single chime, opt-in.
+- **Aid settles** (level 3, milestone): the payout row locks to its settled amount with a receipt, once; reduced motion: static receipt; sound: a soft single chime, opt-in.
 
 ## Open questions
 
@@ -119,26 +122,15 @@ Primary flow: rain stops -> banner appears -> pasture card shows falling growth 
 - [ ] Aid eligibility, deadline and payout state (estimate, pending, paid, rejected) are shown distinctly.
 - [ ] A drought-driven death names feed or water shortage as its cause.
 - [ ] The water-shortfall notice reflects the drought multiplier or states that it is not applied.
+- [ ] Feed, herd, paddock and aid program are pickers; the draw amount is bounded by the reserve and defaults to the cover gap.
+- [ ] Cover days before → after appear in every draw, move and sale preview, and on the receipt.
+- [ ] Aid shows estimate, pending, paid and rejected as distinct states with dates - never a payout that has not settled.
+- [ ] The Animals desk at 360 px has no horizontal overflow, and the aid, draw and sale actions are 44 px targets.
+- [ ] Axe reports no serious or critical violations with the aid panel open.
 
 ## Core dependencies (out of scope)
 
-- The drought event flag, per-head demand multiplier, pasture growth, reserve cover and mortality are engine behaviour (`events.ts`, `livestock-reserves.ts`, `housing-grazing.ts`); the UI displays them.
+- The drought event flag, per-head demand multiplier, pasture growth, reserve cover and mortality are engine behavior; the UI displays them.
 - The nightly herd pass owns consumption and deaths; the UI previews and reports.
-- Disaster-aid eligibility and payout are engine settlement (`disaster-aid.ts`); the UI shows the state and never invents a number.
-- Whether livestock aid can pay before calibration is a catalog/realism question; the UI must keep an honest unavailable or provisional state until it is settled.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
-- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - No drought banner: `water-desk.tsx:546-554` shows a single percentage gauge, and the herd even carries `droughtForageFactor` (`observe-views.ts:3665-3667`), but neither is tied together into an event card with a day count or end condition.
-  - The 1.5x demand multiplier (`livestock-reserves.ts:65`) is applied by the engine but never shown; a student cannot see why water cover suddenly falls.
-  - `publishedReserveStatus` (`livestock-reserves.ts:371-410`) already returns feed days, water days, grazing days and alerts, but nothing calls it; the dashboard re-derives a cruder estimate in `herd-plan.ts:371-420` from a 30 L/head default (`herd-plan.ts:350`).
-  - Pasture growth has no card and no sparkline; the drought band is a single field-derived percentage, and `coverDaysRemaining` is projected but unrendered.
-  - Disaster aid is reachable only through the generic Programs desk and a raw action form; `disasterAidStatus` rows (pool, cap, days to deadline) are never displayed, so eligibility and deadlines are invisible.
-  - The aid application state (submitted, pending, paid, rejected) is not surfaced anywhere in the dashboard, so "never show a payout that has not settled" cannot even be attempted.
-  - No mortality line attributes a loss to feed or water shortage; the player sees head disappear.
-  - No drought recap, so what aid and planning recovered is never counted.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.
+- Disaster-aid eligibility and payout are engine settlement; the UI shows the state and never invents a number.
+- Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.

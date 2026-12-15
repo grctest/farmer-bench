@@ -110,7 +110,9 @@ Covers [[tests/unit/energy-fixes-weather.test.ts]] with 3 tests.
 
 ### Energy lifecycle once keys and decommission
 
-Verifies that a metered site settles once per site-year behind a ledger once key, the generation and export paths pay disjoint shares exactly once, the contracted floor prices the catalog contract monotonically, and decommission is booked, read by NAV and discharged exactly once at retirement.
+Verifies that energy settlement and decommission each post exactly once.
+
+A metered site settles once per site-year behind a ledger once key, the generation and export paths pay disjoint shares exactly once, the contracted floor prices the catalog contract monotonically, and decommission is booked, read by NAV and discharged exactly once at retirement.
 
 Covers [[tests/unit/engine/enh-energy-lifecycle.test.ts]] with 5 tests.
 

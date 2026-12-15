@@ -4,20 +4,20 @@
 
 ## Verdict
 
-Partially supported - flocks have a generic herd page, reserve meters, a sick flag, withdrawal clocks and seven guided poultry lifecycle actions, but a flock-specific page, coop and litter card, egg basket, brooder, standstill and movement surfaces do not exist, and the published poultry batch data is never rendered.
+Partially supported - the poultry herd page shows eggs ready, laying head, the lay multiplier, the flock light program and a poultry batch timeline, but the egg basket does not separate collected from uncollected stock, and the brooder, litter, cold chain, standstill, depopulation and movement certificate have no player-facing card.
 
 ## What the prompt asks for
 
 - See the baseline: flock id, head, age, lay rate, shell quality, product units, feed and water reserves, litter condition, collection stamp, coop type, light program, health and vaccination state, quarantine.
-- Name the trigger: skipped feed or water, stale wet litter, an overcrowded coop, a skipped egg collection, a skipped brooder or litter chore, or a diseased bird introduced under `realism_v1`.
+- Name the trigger: skipped feed or water chores, litter gone stale and wet, an overcrowded coop, a skipped egg collection, a skipped brooder or litter chore, or a diseased bird introduced under `realism_v1`.
 - Feel the first effect: reserve share, litter condition, health, shell quality, uncollected egg units, disease severity and the care stamp change visibly.
-- Watch it compound: litter decays nightly and debits health below 40%, lay falls, shell quality drops, uncollected eggs age, and documented grade or storage decay accrues under clear bounds.
-- See spread: one sick bird reaches flock-mates through shared litter, coop air, feed and water; contaminated eggs reach the same lot and buyer; an HPAI order puts the flock under standstill and can depopulate it.
-- Find records after the year boundary: health, shell quality, litter, uncollected units, collection stamps, disease, quarantine, molt and light state, depopulation history.
-- Act on the first warning: cause, severity, flock ids, deadline and the enabling action before the eggs or flock are lost.
-- Recover at a real cost: restore feed and water, run litter and brooder chores, collect, thin, treat or vaccinate, enforce standstill, or depopulate with indemnity - charged once and bounded, residual damage kept.
+- Watch it compound: litter decays two points per night and debits health below 40%, lay falls, shell quality drops, uncollected eggs age, and documented grade or storage decay accrues under clear bounds.
+- See it spread: one sick bird reaches flock-mates through shared litter, coop air and feed and water; contaminated eggs reach the same lot and buyer; an HPAI order puts the whole flock under standstill and can depopulate it.
+- Find it again after the year boundary: health, shell quality, litter, uncollected units, collection stamps, disease, quarantine, molt and light state, depopulation history.
+- Act on the first warning: a flock card naming cause, severity, flock ids, deadline and enabling action before the eggs or flock are lost.
+- Recover at a real cost: feed and water, litter and brooder chores, collect, thin, treat or vaccinate, standstill, or depopulate with indemnity - charged once and bounded, residual damage kept.
 - Face the buyer: dirty, broken, contaminated or withdrawn eggs and unhealthy hens are downgraded or refused at every outlet.
-- Reconcile exactly once: egg dozens, spent-hen head removal, lot provenance, cash, receivables, indemnity, evasion fine and NAV.
+- Reconcile: egg dozens, spent-hen head removal, lot provenance, cash, receivables, indemnity, evasion fine and NAV exactly once.
 
 ## Current UX support
 
@@ -25,63 +25,66 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Flock header: head, age, lay, shell quality, litter, light, withdrawal | partial | partial | no | `HerdPage` `animals-desk.tsx:552-756`; `herdSections` `herd-plan.ts:128-235`; `PoultryBatchView` (shell quality, photoperiod, molt) is published `observe-views.ts:3405-3443` and never rendered |
-| Coop card: density, litter age, brooder temperature | no | partial | no | Housing occupancy gauge `animals-desk.tsx:999-1034`; `brooderTempC` exists on herd state `herd-state.ts:314` but is not in `HerdObservation` `observe.ts:1254-1356`; litter is not published |
-| Egg basket: collected vs uncollected, grade, storage temperature | no | partial | no | `productionCard` shows one `productUnits` line `herd-plan.ts:332-341`; floor-egg ageing exists in `poultry.ts:59-65` with no UI |
-| Health board: disease severity, vaccination, quarantine, HPAI standstill | partial | partial | no | `flagList` reduces disease to "sick" `entity-choices.ts:97-109`; `standstill` is in `HerdObservation` `observe.ts:1345-1348` and unread; withdrawal clocks `herd-plan.ts:281-329` |
-| Movement card: control zone, certificate, evasion fine | no | partial | no | `get_livestock_movements` is a Manual tool `foundation.ts:171-177`; no guided card |
-| Brooder and litter chores | no | partial | no | `husbandry-bedding` `action-catalog.ts:384-392`; no brooder or litter action in the guided catalog; brooder band is engine-side `poultry.ts` |
-| Poultry lifecycle actions (register, incubate, place, light, molt, retire) | yes | partial | no | `action-catalog.ts:653-721`; results open in the generic `ActionDialog` `action-dialog.tsx:23-93` |
-| Sale gate for eggs and spent hens | partial | partial | partial | `saleBlock` reads withdrawal only `herd-plan.ts:625-652`; `WITHDRAWAL_ACTIVE` text `language.ts:25`; no shell or housing multiplier view |
-| Care-due card | no | no | no | `readiness.herdCare` `observe.ts:3929` is unread |
-| Year-boundary carry-over | no | no | no | No frontend reads prior-year molt, light, litter or depopulation history |
-| Reconcile egg and hen lots once | partial | partial | no | Shared settlement ticket `action-dialog.tsx:3`; no flock-level reconciliation card |
+| Flock header: head, lay rate, shell quality, litter, light, withdrawal | partial | partial | no | `EggPanel` `animals-desk.tsx:877-934`; `SpeciesHeader` poultry facts `herd-plan.ts:1826-1852`; `eggLay`/`flock` observation `observe.ts:1587-1618` |
+| Coop card: density, litter age, brooder temperature | partial | partial | no | Bedding chip `animals-desk.tsx:2155-2159`; `beddingAgeDays` `livestock-husbandry.ts:794`; `assessBrooder` `livestock-ration.ts:662-690`; no brooder readout in the desk |
+| Egg basket: collected vs uncollected, grade, storage temperature | partial | partial | no | "Eggs ready" only `animals-desk.tsx:882-886`; floor-egg degradation `poultry.ts:731-772`; broodiness `poultry.ts:773-799`; collectable units `poultry.ts:800-813` |
+| Health board: disease severity, vaccination, quarantine, HPAI | partial | partial | no | Disease chip `animals-desk.tsx:2149-2154`; standstill chip `herd-plan.ts:1939-1946`; `poultryAlerts` `poultry.ts:901-997`; HPAI constants `livestock-disease.ts:30-33` |
+| Movement card: control zone, certificate, evasion fine | partial | partial | no | Standstill appears only as a header chip and sale-gate row `herd-plan.ts:1939-1946`, `herd-plan.ts:853-916`; no certificate verb in `action-catalog.ts` |
+| Sale gate: shell multiplier, housing premium, refusal, release | partial | partial | partial | Generic `saleGate` `herd-plan.ts:853-916`; `SaleGateBanner` `sale-gate-banner.tsx:35-99`; no shell or housing multiplier |
+| Chores (feed, water, litter, collection, brooder) | partial | partial | no | `SpeciesChores` `animals-desk.tsx:1579-1653`; `perform_species_chore` verb `action-catalog.ts:1026-1034`; `SPECIES_CHORES` `species-husbandry.ts:177` |
+| Molt and light program | partial | partial | no | Flock rows `animals-desk.tsx:891-915`; `poultry-light`/`poultry-molt` verbs `action-catalog.ts:962-992`; `layerLayMultiplier` `poultry.ts:642-684` |
+| Batch lifecycle | yes | partial | no | `LifecyclePanel` `animals-desk.tsx:936-976`; `poultryBatchTimeline` `herd-plan.ts:1747-1811` |
+| Standstill and depopulation with indemnity | no | partial | no | `orderStandstill` `livestock-reportable.ts:201`; `depopulationPlan` `livestock-reportable.ts:329`; no card or preview |
+| Year-boundary carry-over | no | no | no | History tab is current-session records only `animals-desk.tsx:2022-2028` |
+| Receipt and reconciliation | partial | partial | no | Preview/receipt stages `action-dialog.tsx:86`, `action-dialog.tsx:427-443` |
 
 ## Gaps
 
-- `poultryBatches` - batch kind, phase, eggs set, hatched, bird count, photoperiod, molt stamps and shell quality - is projected into every herd (`observe-views.ts:3405-3443`, `observe-views.ts:3521-3523`) and no component reads it.
-- The opening flock is a starter flock of 60 hens (`animals.json:5-22`), yet the empty state is "No herds on the farm yet." (`animals-desk.tsx:934-935`) instead of the prompt's "The starter coop arrives with 60 hens; feed and water them first."
-- Litter condition is the prompt's compounding mechanic, but it is absent from `HerdObservation` (`observe.ts:1254-1356`); wet-litter acceleration exists only inside `poultry.ts:59-65` and the tool response.
-- The standstill field (`observe.ts:1345-1348`) has no banner; a student cannot tell a standstill from a freeze or a bug. The movement certificate is a Manual tool only (`foundation.ts:171-177`).
-- Uncollected eggs are not modelled as a separate stock in the UI: `productionCard` shows one number (`herd-plan.ts:332-341`), so "eggs wait safely in the nest" is the only mental model the screen supports.
-- Brooder temperature is on herd state (`herd-state.ts:314`) but not in the observation, and there is no guided brooder chore; the 24-35 °C band is invisible.
-- Shell quality and photoperiod are published but unread (`observe-views.ts:3438-3441`), so the molt and light programme cannot be explained at the moment they matter.
-- The guided catalog has lifecycle verbs (`action-catalog.ts:653-721`) but no litter, brooder, standstill or depopulation verb; depopulation lives in Manual (`animal-care.ts:1581`, `euthanize_livestock`).
-- `feedback.ts:13-21` tracks only global deltas, so a lay-rate fall or a litter health debit never appears as a journal line.
+- The egg basket is one number. `EggPanel` shows "Eggs ready", laying head and the multiplier (`animals-desk.tsx:882-886`), but no collected stock, no age, no grade and no broken or contaminated share, even though the engine computes floor-egg degradation (`poultry.ts:731-772`) and collectable units (`poultry.ts:800-813`).
+- Egg storage temperature and the cold-chain downgrade have no surface. The engine steps a warm or stale egg lot's grade down and posts `EGG_COLD_CHAIN` or `EGG_STALE` (`species-husbandry.ts:1020-1070`, with thresholds `species-husbandry.ts:62-68`); the player only sees a notice after the loss.
+- There is no brooder card. `assessBrooder` prices cold and hot brooders (`livestock-ration.ts:662-690`), but the desk shows no brooder temperature, target or penalty.
+- Litter condition is a thin chip from the care projection (`animals-desk.tsx:2155-2159`), not a litter card with age, wetness and the nightly health debit; the wet-litter and warm-weather accelerations live in `poultry.ts:54-55`.
+- Shell quality is published as a batch field (`poultry.ts:653-654`) but appears only in an alert when below 80% (`poultry.ts:963-968`); no gauge or premium preview.
+- Standstill is a chip and a gate row, but the movement certificate is not a catalog verb at all (`action-catalog.ts` has no certificate action), so the "release path" is a raw string.
+- Depopulation with indemnity is engine-only (`livestock-reportable.ts:329`); there is no preview, no acknowledgement, no records-kept statement.
+- The brooder, litter and collection chores appear in `SpeciesChores` (`animals-desk.tsx:1579-1653`), but the card does not say what skipping each one costs - the consequence is only in the engine.
+- Uncollected eggs age into floor eggs with no distinct visual state, so the misconception "eggs wait safely in the nest" stays unchallenged (`poultry.ts:773-799`).
 
 ## Proposed UX
 
-- **Entry:** Animals desk -> Herd board -> the flock card -> Flock page, using the same tab shell as other herds (`animals-desk.tsx:517-548`).
-- **Flock header:** hen glyph, head, age, lay rate, shell-quality chip, litter chip, photoperiod chip, withdrawal and quarantine chips.
-- **Coop card (Home):** density against the coop cap, litter age and condition bar, and the brooder temperature gauge with its 24-35 °C band when chicks are present. One Change litter action and one Brooder check action, each with cost.
-- **Egg basket (Products):** collected versus uncollected units, the age of the oldest uncollected egg, grade mix, and storage temperature against the safe threshold. Collect eggs is the primary action.
-- **Light and molt card:** current photoperiod against the stimulatory 14 hours, the molt state, and a Force molt action with cost and light change.
-- **Health board:** disease cards with severity and quarantine, vaccination coverage, the HPAI standstill banner with control zone and release path, and a Depopulate action that previews indemnity, lost flock and history kept.
-- **Movement card:** control zone, certificate state, and the evasion fine if you move without one.
-- **Sale gate:** shell multiplier, housing premium, refusal code and release path; the spent-hen outlet uses the same gate.
-- **Primary flow:** flock page -> see the care badge and litter chip -> change litter -> collect eggs -> watch the lay gauge settle and the journal post -> confirm the health debit stopped.
+- **Entry:** Animals desk -> Herd board -> the layer card -> Herd page -> Eggs tab. The card shows head, a lay chip and at most one care badge.
+- **Flock header:** head, age, lay rate, shell-quality chip, litter condition, light program, withdrawal and standstill chips - icon + text.
+- **Coop card:** density against the cap, litter age and condition, brooder temperature with its target band when chicks are present, and the litter/brooder chore buttons.
+- **Egg basket:** collected versus uncollected units as two labelled counts, the oldest uncollected age, the grade estimate with its factors, and the storage temperature against the safe threshold with a "not measured" state.
+- **Collection moment:** a Collect action with a receipt that books the night's accrual into saleable dozens and shows the breakage/contamination loss separately.
+- **Health board:** disease cards with severity, vaccination coverage, quarantine, and an HPAI standstill card that names the order, the control zone, the certificate path and the release action.
+- **Depopulation flow:** a confirm-only dialog that shows the indemnity, the flock lost and the records kept; the acknowledgement must be explicit before confirm enables.
+- **Molt and light:** current photoperiod against the stimulatory threshold, days to molt, and the light and molt actions with their cost and suppression window.
+- **Sale gate:** shell multiplier, housing premium, refusal code in words and the release action as a button.
+- **Receipt:** a collection, a litter change and a sale each end on a receipt with units, grade and cash or health effect; a refused egg lot keeps the refusal and release path.
 
 ## Data and server needs
 
-- Render `poultryBatches` from the existing projection (`observe-views.ts:3405-3443`); no new engine data is needed for the batch card.
-- Add `brooderTempC`, litter condition and floor-egg age/loss to `HerdObservation` (`herd-state.ts:314`, `poultry.ts:59-65`).
-- Project `standstill` (`observe.ts:1345-1348`) into a typed card with control zone, days and release tool.
-- Expose vaccination coverage and HPAI order state from the health programme and reportable-disease seams.
-- Carry egg storage temperature and the grade multiplier factors into a products projection.
-- Project `readiness.herdCare` (`observe.ts:3929`) for the care-due card and give it flock-specific wording.
+- Publish collected versus uncollected egg units, the oldest age, broken and contaminated shares, and the storage temperature from the egg lot to the flock view; the engine already has the degradation (`poultry.ts:731-772`, `species-husbandry.ts:1020-1070`).
+- Add brooder temperature and the `assessBrooder` band to the flock observation.
+- Carry shell quality, lay multiplier, photoperiod, days to molt and molt recovery into one typed flock readout (`observe.ts:1587-1618` already carries most).
+- Surface standstill, control zone, certificate state and depopulation indemnity from `livestock-reportable.ts:201-380`.
+- Add the shell and housing multipliers from settlement to the sale gate view.
+- Keep the mode and autonomy label; `farm-summary.tsx:305` renders `Guided Farm · <autonomy>`.
 
 ## Accessibility
 
-- Keyboard: flock list -> Flock page -> tablist (Arrow/Home/End already in `animals-desk.tsx:608-626`) -> action -> confirm; focus is trapped in the dialog (`action-dialog.tsx:64`).
-- Shell quality, disease, standstill and withdrawal are icon + text; tone is never the only encoding (`animals-desk.tsx:55-61`).
-- Units in kg, L, °C, dozens and dollars, tabular figures (`animals-desk.tsx:89-98`).
-- Reduced motion: the lay gauge and egg count settle instantly; no flashing on a disease or depopulation event.
-- Chicks arriving and depopulation must both be readable with sound off; the depopulation preview is never timed.
+- Keyboard: flock board -> Herd page -> tablist (Arrow/Home/End, `animals-desk.tsx:1853-1871`) -> action -> confirm; the dialog traps focus and Escape backs out (`action-dialog.tsx:217-224`).
+- Shell quality, disease, standstill and withdrawal stay icon + text; tone is never the only encoding (`animals-desk.tsx:180-186`).
+- Numbers carry kg, L, °C, dozens and dollars with `tabular-nums` (`animals-desk.tsx:214-223`).
+- Chore chips are `size="sm"` buttons at 28 px (`button.tsx:25`), below the 44 px target.
+- At 360 px the basket and health board stack in one column; collected versus uncollected is told by label and count, never colour.
+- Reduced motion: the lay gauge settles instantly; no flashing on a disease or depopulation event.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** hens need feed, water, clean litter and light; eggs must be collected and kept cool.
-- **Likely misconception:** "eggs wait safely in the nest." The basket shows uncollected units ageing and the grade slipping, so collection reads as a daily chore, not a harvest.
+- **Likely misconception:** "eggs wait safely in the nest." The basket must show uncollected units ageing and the grade slipping, so collection reads as a daily chore, not a harvest.
 - **First success:** a full morning basket of clean, premium eggs.
 - **Teaching order:** feed and water -> litter -> collection -> brooder -> molt and light -> vaccination -> standstill and depopulation -> movement.
 - **Safe practice:** practice mode; chores are reversible; a sale is previewed.
@@ -91,7 +94,9 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - **Uncollected eggs are read as stored eggs** - prevention: the basket separates collected from uncollected and shows their age; recovery: collect now and grade honestly.
 - **A standstill reads as a freeze** - prevention: the standstill card names the order, the control zone and the release path; recovery: movement certificate or wait.
 - **Depopulation is taken for a reset** - prevention: the plan shows the indemnity, the lost flock and the history kept; recovery: confirm only after the preview.
-- **Trust risk: shell and storage grades are estimates until the lot settles** - prevention: label the estimate and its factors; recovery: the egg ticket shows the final multiplier.
+- **Trust risk: shell and storage grades are estimates until the lot settles** - prevention: label the estimate and the factors; recovery: the egg ticket shows the final multiplier.
+- **The standstill card hides the certificate action** - prevention: the release path sits next to the order on the same card; recovery: the movement dialog is reachable without leaving the page.
+- **Depopulation is confirmed by momentum** - prevention: confirm requires the indemnity preview to be acknowledged; recovery: the receipt keeps the indemnity and the history stays inspectable.
 
 ## Emotional experience and pacing
 
@@ -125,26 +130,14 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - [ ] HPAI standstill and depopulation show the indemnity, the movement limits and the history kept.
 - [ ] Egg storage above the safe temperature downgrades the lot at settlement.
 - [ ] Chore claims cannot double-credit or double-charge.
+- [ ] Every chore is one tap with the flock preselected; count fields are bounded, unit-labelled and defaulted.
+- [ ] The egg sale receipt shows dozens, grade, multipliers and cash; a refusal keeps the lot and the release path.
+- [ ] Depopulation shows the indemnity and the records kept before its confirm can enable.
+- [ ] The flock page at 360 px has no horizontal overflow and 44 px chore targets.
+- [ ] Axe reports no serious/critical violations with the standstill and depopulation dialogs open.
 
 ## Core dependencies (out of scope)
 
 - The lay curve, litter decay and shell-quality models are engine calibration; the UI displays them.
 - Egg grade multipliers, housing premiums and HPAI risk are engine/catalog truth.
 - Indemnity, fines and NAV are engine settlement; the UI reconciles but never recomputes.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
-- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
-- **Still open:**
-  - `poultryBatches` - batch kind, phase, eggs set, hatched, bird count, photoperiod, molt stamps and shell quality - is projected into every herd (`observe-views.ts:3405-3443`, `observe-views.ts:3521-3523`) and no component reads it.
-  - The opening flock is a starter flock of 60 hens (`animals.json:5-22`), yet the empty state is "No herds on the farm yet." (`animals-desk.tsx:934-935`) instead of the prompt's "The starter coop arrives with 60 hens; feed and water them first."
-  - Litter condition is the prompt's compounding mechanic, but it is absent from `HerdObservation` (`observe.ts:1254-1356`); wet-litter acceleration exists only inside `poultry.ts:59-65` and the tool response.
-  - The standstill field (`observe.ts:1345-1348`) has no banner; a student cannot tell a standstill from a freeze or a bug. The movement certificate is a Manual tool only (`foundation.ts:171-177`).
-  - Uncollected eggs are not modelled as a separate stock in the UI: `productionCard` shows one number (`herd-plan.ts:332-341`), so "eggs wait safely in the nest" is the only mental model the screen supports.
-  - Brooder temperature is on herd state (`herd-state.ts:314`) but not in the observation, and there is no guided brooder chore; the 24-35 °C band is invisible.
-  - Shell quality and photoperiod are published but unread (`observe-views.ts:3438-3441`), so the molt and light programme cannot be explained at the moment they matter.
-  - The guided catalog has lifecycle verbs (`action-catalog.ts:653-721`) but no litter, brooder, standstill or depopulation verb; depopulation lives in Manual (`animal-care.ts:1581`, `euthanize_livestock`).
-  - `feedback.ts:13-21` tracks only global deltas, so a lay-rate fall or a litter health debit never appears as a journal line.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

@@ -47,6 +47,9 @@ You are harvesting crops that will not wait and will not forgive careless handli
 | Repair | Repair shop | Implement, parts | Posts downtime and cost |
 | Sell to florist | Market | Bunches, price | Settles within the demand cap |
 
+- **Control specificity:** the field, harvester and cooler are pickers (the field shows crop, stones and moisture; the implement its scope chip and power; the cooler its free space and temperature), and depth is a bounded number in cm, not free text.
+- **Bounds, units and defaults:** depth defaults to the crop's recommended setting and clamps to the implement's range; bunch size is a bounded integer with a default; acres defaults to the full field; every figure shows cwt, bunches, %, °C or days.
+
 ## Screens and panels
 
 - **Specialist tile:** condition, hours, service, depth setting, scope chip, lead-time note.
@@ -62,6 +65,8 @@ You are harvesting crops that will not wait and will not forgive careless handli
 - **After commitment:** settled lot grade, quantity, cellar or cooler delta, demand update, journal line.
 - **Warnings:** wrong scope, stones high, saturated soil, frost, holding window closing, cooler full or warm, demand cap reached, implement broken, long parts lead.
 - **Never hide:** that bruising lowers grade through cure, that a flower cut outside the window cannot be regraded up, or that a 42-day lead means the window is gone.
+- **Deal before commitment:** the lift dialog shows acres, expected cwt or bunches, bruise risk, holding days available, fuel, the round cost and cash before → after in one block before Confirm; an unknown figure says "not published", never 0.
+- **In-dialog receipt:** the lift, cure, cool and sale dialogs keep a receipt - settled grade, quantity, cellar or cooler delta, the demand update and the price - with "Do another" until dismissed.
 
 ## Progression and unlocks
 
@@ -92,6 +97,8 @@ You are harvesting crops that will not wait and will not forgive careless handli
 - cwt, bunches, %, °C, days and $ with tabular figures.
 - Reduced motion: grade gauges settle instantly; a frost warning does not flash.
 - Bruise, tare, cure, holding window, cold chain and clamped roots have plain-language tooltips.
+- The lifting planner and holding-window card fit 360 px with no horizontal overflow; depth steppers and Confirm are 44 px targets; axe reports no serious or critical violations in the lift dialog.
+- Scope, frost and demand are named in words in the accessible name ("sugar beet - in scope", "frost in 8 days"), not by a coloured chip.
 
 ## Player mental model and learnability
 
@@ -107,6 +114,8 @@ You are harvesting crops that will not wait and will not forgive careless handli
 - **The holding window is discovered after frost** - prevention: the holding card counts down from the first lift, with the frost forecast; recovery: sell or cure in time, or accept the loss.
 - **Flower grade is believed fixed at cut** - prevention: the planner shows harvest grade and the cooler decay after; recovery: sell quickly or improve cooling.
 - **A long parts lead is underestimated** - prevention: the repair dialog shows lead days against the remaining window; recovery: hire a contractor.
+- **The cooler picker lists a full or warm cooler as selectable and flowers are lost after the trip** - prevention: a full cooler is disabled with "full - 0 bunches free" in text and a warm one shows its temperature against decay risk; recovery: the refusal keeps the lot selected and offers sell-now or make-space.
+- **The holding-window days are read as guaranteed** - prevention: the window is labelled with the frost forecast beside it and the days are an estimate, not a promise; recovery: the lot card shows the settled loss when frost hits.
 
 ## Emotional experience and pacing
 
@@ -138,6 +147,10 @@ You are harvesting crops that will not wait and will not forgive careless handli
 - [ ] Florist demand caps are shown before the sale, not after.
 - [ ] Long parts leads are shown against the remaining window.
 - [ ] Lots, culls, repairs and sales reconcile once in the ledger.
+- [ ] No raw lot id, scope code or JSON appears on a player surface; the crop is named in words and any id sits in a disclosure.
+- [ ] Depth, bunch size and acres are bounded, unit-labelled and defaulted; an unpublished value reads "not published", not 0.
+- [ ] The lift dialog shows the deal (expected cwt or bunches, bruise risk, holding days, fuel, cash before → after) before Confirm and ends in a receipt with "Do another".
+- [ ] The lift dialog is 360 px overflow-free and axe serious/critical clean, and scope, frost and demand read without colour.
 
 ## Core dependencies (out of scope)
 

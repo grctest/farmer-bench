@@ -46,6 +46,8 @@ You are standing in the FSA office with a folder of acreage records. ARC/PLC is 
 | Read payment | Inbox -> Payment statement | - | Payment amount and calculation |
 | View history | Program file -> History | - | Past years, payments, rejections |
 
+- The acreage report form lists each eligible crop as a row with a bounded whole-acre field (0 to the field's planted acres, unit chip "acres", defaulted from the planting record) and a live total against base acres; the election (ARC vs PLC) is a radio with the meaning of each option in one sentence, not a code.
+
 ## Screens and panels
 
 - **Programs card:** program name, status (Not enrolled / Enrolled / Reported / Paid / Rejected), next deadline in days, and estimated payment.
@@ -67,6 +69,8 @@ You are standing in the FSA office with a folder of acreage records. ARC/PLC is 
 - **Payment day:** one ledger line and one Inbox statement: "ARC/PLC payment $8,420 posted."
 - **Duplicate claim:** "This year's payment was already issued - no second payment."
 - **Missed deadline:** "The day-30 enrolment window closed. Contact the FSA office for a late-filing path." Offer the next valid action.
+- **The deal before the trigger:** the enrol form and the acreage report each show the year, election meaning, acres on record, fee or no fee, and the estimated payment range in one block before submit, with the range labelled "estimate - not guaranteed".
+- **In-dialog receipt:** each submitted form keeps its stamped result ("Enrolled day 12", "Acreage reported day 134") with the reference and the next deadline, plus "View file" and "Done"; the payment statement is the final receipt with gross, deductions, net and ledger link.
 
 ## Progression and unlocks
 
@@ -103,6 +107,8 @@ You are standing in the FSA office with a folder of acreage records. ARC/PLC is 
 - The payment calculator shows its formula in plain language.
 - Screen-reader labels on the AGI and payment-limit meters.
 - Reduced motion on the timeline.
+- The program file is one Tab path: status header -> deadline timeline -> each form field -> primary submit; the AGI and payment-limit meters are labelled progressbars with text values ("$412,000 of $900,000"), and Escape leaves any form with focus returned to the step that opened it.
+- At 360 px the eligibility meters, timeline and acreage rows stack with no horizontal overflow, the meters and document rows meet 44 px, and axe is clean on the program file and each form; the accessible names match the visible status words and deadline labels.
 
 ## Player mental model and learnability
 
@@ -118,6 +124,9 @@ You are standing in the FSA office with a folder of acreage records. ARC/PLC is 
 - **Reporting acreage beyond the 5% tolerance** - prevention: the report form shows variance against base acres live; recovery: correct the report before the spot check, or appeal after a failure.
 - **Treating the payment estimate as cash** - prevention: a range labelled "estimate" with the formula in plain language; recovery: the payment statement reconciles estimate and actual.
 - **Expecting a second payment** - prevention: the history shows the paid year; recovery: the duplicate message links to history.
+- **The payment estimate read as cash in hand** - prevention: the calculator shows a range, an "estimate - not guaranteed" tag and the formula sentence, never a single settled figure; recovery: the payment statement reconciles estimate and actual line by line.
+- **A document or step disabled with no visible reason** - prevention: each checklist row states what it needs ("waiting on your signature", "needs the acreage report first") and the deadline it serves; recovery: the row links to the blocking step.
+- **A missing base acre or AGI value read as zero** - prevention: an unknown value shows "not on file" rather than 0 or "$0", and the meters say so; recovery: the eligibility panel explains how the value gets recorded.
 
 ## Emotional experience and pacing
 
@@ -148,6 +157,12 @@ You are standing in the FSA office with a folder of acreage records. ARC/PLC is 
 - [ ] The payment posts exactly once with a statement.
 - [ ] A rejected or missed case is explained and suggests the next valid action.
 - [ ] The AI cockpit can replay eligibility and the payment calculation.
+- [ ] No raw tool name, JSON or status code appears on the program surface; statuses read "Enrolled", "Reported", "Paid", "Rejected".
+- [ ] The estimated payment is shown as a labelled range with its formula, never as a settled amount.
+- [ ] Each form ends in a stamped in-dialog receipt with the next deadline, and the file, forms and statement share one shell.
+- [ ] Acreage fields are whole acres, bounded and unit-labelled, with the total checked against base acres before submit.
+- [ ] At 360 px the program file has no horizontal overflow, targets are 44 px, axe is clean, and a test names the estimate-vs-statement reconciliation.
+- [ ] An unknown AGI, limit or base-acre value reads "not on file", never zero.
 
 ## Core dependencies (out of scope)
 

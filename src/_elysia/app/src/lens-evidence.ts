@@ -215,9 +215,22 @@ export function buildLensEvidence(
   const pairByKey = new Map(
     pairs.map((pair) => [`${pair.carefulHash}:${pair.controlHash}`, pair]),
   );
+  const seedProfitability = new Map<string, boolean>();
+  const attempts = asRecord(artifact)['attempts'];
+  if (Array.isArray(attempts)) {
+    for (const item of attempts) {
+      const attempt = asRecord(item);
+      const seed = str(attempt['seed']);
+      const profitable = attempt['profitable'];
+      if (seed !== undefined && typeof profitable === 'boolean') {
+        seedProfitability.set(seed, profitable);
+      }
+    }
+  }
   const entries: LensCardView[] = recorded.map((entry) => {
     const pair = pairByKey.get(`${entry.carefulHash}:${entry.controlHash}`);
     const duplicates = (pair?.lensIds ?? []).filter((id) => id !== entry.lens);
+    const seedProfitable = seedProfitability.get(entry.seed);
     return {
       lens: entry.lens,
       seed: entry.seed,
@@ -226,6 +239,7 @@ export function buildLensEvidence(
       carefulHash: entry.carefulHash,
       controlHash: entry.controlHash,
       pass: entry.pass,
+      ...(seedProfitable === undefined ? {} : { seedProfitable }),
       ...(entry.proxy === true ? { proxy: true } : {}),
       pairId: pairIdOf(entry.carefulHash, entry.controlHash),
       ...(duplicates.length === 0 ? {} : { duplicateLensIds: duplicates }),

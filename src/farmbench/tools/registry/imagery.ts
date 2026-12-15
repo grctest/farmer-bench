@@ -94,7 +94,13 @@ export const imageryToolEntries: readonly OrderedToolDefinition[] = [
                 advice: imageryAdvice(order),
               }),
             ),
-            stale: imageryAlerts(state).length,
+            stale: imageryAlerts(state).filter(
+              (alert) => (alert.daysToExpiry ?? 0) < 0,
+            ).length,
+            expiringSoon: imageryAlerts(state).filter(
+              (alert) => (alert.daysToExpiry ?? 0) >= 0,
+            ).length,
+            alerts: imageryAlerts(state),
             enablingTool: 'order_imagery',
           },
         };

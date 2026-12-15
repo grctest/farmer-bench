@@ -1,12 +1,9 @@
 /** Night lending subsystem: interest, settlement sweeps, covenants, and failure.
  *
- * Purpose: interest accruals and operating-line borrowing, the end-of-Night
- * settlement sweeps (prevented planting, non-crop premiums, coop capital,
- * compliance, tax, FSA, crop share, lease renewals), lender covenants, and the
- * payment-failure finalization. The per-tick covenant NAV reads stay here for
- * now; caching them with an equivalence proof is task 10 work.
- * Owner: engine/finance/. Sync: twentieth through twenty-second in the Night
- * order; the tail (failure finalization + exploit recording) closes the Night.
+ * Interest accruals and operating-line borrowing, the end-of-Night settlement
+ * sweeps (prevented planting, non-crop premiums, coop capital, compliance, tax,
+ * FSA, crop share, lease renewals), lender covenants and payment-failure
+ * finalization; the tail closes the Night.
  */
 
 import {

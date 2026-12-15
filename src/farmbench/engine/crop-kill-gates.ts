@@ -1,13 +1,7 @@
 /**
- * Shared crop kill gates: the frost/drown/hail/drought/heat verdict used by
- * both the whole-field agronomy tick and the per-zone stand tick.
- *
- * Purpose: one authority for the kill thresholds, the hardiness table and the
- * ordered gate precedence, so a zone and its whole field can never disagree on
- * whether a stand dies. Owner: engine crop-kill-gates. Sync: agronomy.ts
- * re-exports the names it used to own; crop-zones.ts imports this leaf module
- * directly (it has no engine imports that lead back to crop-zones, so both
- * paths stay cycle-free).
+ * Shared crop kill gates: the frost/drown/hail/drought/heat verdict used by both
+ * the whole-field agronomy tick and the per-zone stand tick, with one ordered
+ * precedence and the single `FROST_CROP_HARDINESS_C` hardiness table.
  */
 
 import {
@@ -15,29 +9,15 @@ import {
   floweringHeatYieldFactor,
   frostKillFactor,
 } from './timing-curves.ts';
+import { frostHardinessForCrop } from './weather.ts';
 
+// @lat: [[crops#Crop development]]
 /** Per-field intensity above which young stands are shredded by hail. */
 export const HAIL_KILL_THRESHOLD = 0.6;
 /**
- * Background share of regional hail severity applied to a field whose swath
- * misses entirely.
- *
- * Calibration constant (provisional estimate; no external calibration source
- * is recorded in the repo): the damaging hail core is a narrow swath, but the
- * surrounding storm still carries light hail, so out-of-band fields take this
- * share of the regional severity.
- *
- * Invariants pinned by tests:
- * - `0 <= share < HAIL_KILL_THRESHOLD`, so background hail can never kill a
- *   young stand at any event severity; the in-band gate is the only hail kill
- *   authority.
- * - The weakest in-band swath intensity (band edge) is at least this share for
- *   a field with the default exposure multiplier, so entering the swath never
- *   prices below the background branch.
- * - The background branch does not apply the per-field `hailRiskMultiplier`
- *   while the in-band branch does. This is a known asymmetry: a sheltered
- *   field just inside the band can price below background. Split the two
- *   authorities rather than retuning this value for one consumer.
+ * Background share of regional hail severity for a field the swath misses
+ * (provisional estimate). Kept below `HAIL_KILL_THRESHOLD` so background hail
+ * can never kill a young stand; see [[weather#Field weather]].
  */
 export const HAIL_BACKGROUND_INTENSITY_SHARE = 0.3;
 /** Pre-drain wetness at which a young stand drowns; ponding is an alternative. */
@@ -56,20 +36,13 @@ export interface FloweringHeatGroup {
   readonly stage: string;
 }
 
-/** Hardiness threshold (°C) for emerged tissue by crop group (provisional). */
+/**
+ * Hardiness threshold (°C) for emerged tissue by crop from the single
+ * `FROST_CROP_HARDINESS_C` table; a missing crop keeps the 0 °C default. Never add
+ * a per-crop switch here.
+ */
 export function hardinessThresholdC(cropId: string): number {
-  switch (cropId) {
-    case 'winter_wheat':
-    case 'oats':
-    case 'barley':
-    case 'canola':
-      return -5;
-    case 'alfalfa':
-    case 'cover_mix':
-      return -8;
-    default:
-      return 0;
-  }
+  return frostHardinessForCrop(cropId);
 }
 
 /** Frost-kill factor for a forecast minimum against a crop's hardiness. */
@@ -97,6 +70,28 @@ export function floweringHeatMinimumHotDays(
   return heatGroup === undefined
     ? FLOWERING_HEAT_MINIMUM_HOT_DAYS_DEFAULT
     : FLOWERING_HEAT_RULES[heatGroup.crop].minimumHotDays;
+}
+
+/**
+ * Stand-lethal flowering heat threshold (°C): lethality is its own band, never the
+ * graded loss threshold, and stays at or above `thresholdC`.
+ */
+export function floweringHeatKillThresholdC(
+  heatGroup: FloweringHeatGroup,
+): number {
+  return FLOWERING_HEAT_RULES[heatGroup.crop].killThresholdC;
+}
+
+/**
+ * Consecutive flowering hot days before a crop stand is killed.
+ * Purpose: separate from `floweringHeatMinimumHotDays`, which arms the graded
+ * loss; a crop can lose yield for several hot days before heat becomes lethal.
+ * Owner: crop-kill-gates.ts; timing-curves.ts owns the value.
+ */
+export function floweringHeatKillMinimumHotDays(
+  heatGroup: FloweringHeatGroup,
+): number {
+  return FLOWERING_HEAT_RULES[heatGroup.crop].killMinimumHotDays;
 }
 
 /** Inputs the kill gates can read; absent channels are skipped, not assumed. */
@@ -138,12 +133,9 @@ export interface CropKillGateVerdict {
 }
 
 /**
- * Evaluates the ordered kill gates for one stand tick.
- *
- * Precedence is frost, drown, hail, drought, heat: the first gate that fires
- * names the death cause, exactly as the whole-field agronomy tick has always
- * decided it. A channel that the caller cannot supply is skipped rather than
- * guessed, so a caller with less state can only ever see fewer kills.
+ * Evaluates the ordered kill gates for one stand tick (frost, drown, hail,
+ * drought, heat): the first gate that fires names the death cause, and a channel
+ * the caller cannot supply is skipped rather than guessed.
  */
 export function evaluateCropKillGates(
   input: CropKillGateInput,
@@ -256,13 +248,14 @@ export function evaluateCropKillGates(
       killCause === null &&
       input.stage === 'flowering' &&
       heatGroup !== undefined &&
-      heatDomeTriggerC !== undefined &&
       tMaxC !== undefined &&
-      tMaxC > heatDomeTriggerC &&
-      floweringHotDays >= floweringHeatHotDays
+      tMaxC > floweringHeatKillThresholdC(heatGroup) &&
+      floweringHotDays >= floweringHeatKillMinimumHotDays(heatGroup)
     ) {
-      // Per-crop flowering-heat kill: the crop's own calibrated minimum
-      // hot days (FLOWERING_HEAT_RULES), independent of dome arming.
+      // Per-crop lethal flowering heat: its own threshold and count
+      // (FLOWERING_HEAT_RULES kill band), independent of both the graded loss
+      // band and dome arming. The counter counts days above the graded
+      // threshold, so it is conservative for a higher lethal threshold.
       killCause = 'heat';
     }
   }

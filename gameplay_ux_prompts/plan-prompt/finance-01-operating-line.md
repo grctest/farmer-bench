@@ -42,6 +42,8 @@ You are the farm's treasurer in the busy season: bridging payroll, seed and fuel
 | Inspect terms | Line card → Terms | - | Prime, spread, standing factor, fees, deadlines |
 | Renew / extend | Line card → Renew | - | New period if eligible |
 
+- The draw amount is one integer-dollar field kept in sync with its slider: step $1, minimum $1 and maximum = available credit. The line is picked by lender and limit, never by id, and the typed amount always wins over the slider.
+
 ## Screens and panels
 
 - **Finance card:** balance, limit, available credit, current rate, next payment, days to deadline, covenant status, and a small chart of balance over the season.
@@ -61,6 +63,8 @@ You are the farm's treasurer in the busy season: bridging payroll, seed and fuel
 - **Default:** "Missed payment - default recorded. Future terms will be worse."
 - **Caller-proofing:** the UI never offers a rate field; terms are read-only from the lender.
 - **Horizon guard:** "This draw would settle after your run ends. Choose a smaller amount or a shorter term."
+- **Receipt, in the dialog:** a draw or repayment keeps the line card in place with the seal, amount, rate used, new balance, new available credit and next payment; the ledger line is linked from it, not replaced by a toast.
+- **Deal visible before commitment:** the draw sheet restates amount, fee, interest to next payment, cash before → after and days to deadline, and the confirm button carries the amount ("Draw $12,000") instead of a bare "Confirm".
 
 ## Progression and unlocks
 
@@ -94,6 +98,8 @@ You are the farm's treasurer in the busy season: bridging payroll, seed and fuel
 - Deadline status is icon + text.
 - Reduced motion on charts.
 - Screen-reader labels on the balance chart and covenant table.
+- At 360 px the amount slider, rate build and covenant table stack in one column with a 44 px thumb and no horizontal scroll; the balance chart collapses to its text summary.
+- Axe serious/critical clean on the draw dialog and covenant tracker, and the chart's accessible name carries the same balance figures shown on screen.
 
 ## Player mental model and learnability
 
@@ -109,6 +115,8 @@ You are the farm's treasurer in the busy season: bridging payroll, seed and fuel
 - **Covenant breach discovered at the check day** - prevention: the covenant tracker shows threshold, current value and days remaining on the Finance card; recovery: the cure path (pay down or raise assets) is one click.
 - **A missed payment notice buried in the inbox** - prevention: deadline rail with amber/red text and amount; recovery: pay now from the notice.
 - **Mistaking available credit for profit** - prevention: show balance, limit and NAV side by side, with interest cost; recovery: the ledger reconciles every draw.
+- **A disabled "Draw" with no reason** - prevention: the button says why beside it (limit reached, covenant hold, settles after the run ends); recovery: each reason links to repay, reduce the amount or a shorter term.
+- **A missing rate read as 0%** - prevention: an unpublished rate prints "not published", never 0%, and the build line is hidden rather than blank; recovery: the terms sheet names the lender source.
 
 ## Emotional experience and pacing
 
@@ -140,6 +148,11 @@ You are the farm's treasurer in the busy season: bridging payroll, seed and fuel
 - [ ] A lien blocks a sale with an explanation.
 - [ ] Every cash movement posts exactly once.
 - [ ] The AI cockpit can replay the credit decision and draw.
+- [ ] No raw tool name, JSON or lender id appears on the draw, covenant or ledger surface; the line is named by lender and limit.
+- [ ] Every number is bounded (whole dollars, max = available credit), unit-labelled ($, %, days) and defaulted to the smallest useful draw.
+- [ ] The draw preview shows rate, fee, next payment, cash before → after and the deadline before commitment, and ends in an in-dialog receipt.
+- [ ] At 360 px there is no horizontal overflow, targets are 44 px, axe is serious/critical clean, and the chart has a text equivalent.
+- [ ] A test names the read-only rate and the whole-dollar validation.
 
 ## Core dependencies (out of scope)
 

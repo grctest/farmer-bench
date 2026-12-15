@@ -39,6 +39,9 @@ You are the farmer who plans a bigger herd and expects the barn to agree. You pr
 | Advance the tick | Day clock | - | Canonical systems update head counts |
 | Inspect the herd inventory | Animals desk | Herd | Persisted head count and value |
 | Compare projected and actual | Projection card | Herd | Two columns with their evidence class |
+| Set a projection horizon | Breeding planner | Days stepper bounded to the model's range | Defaults to one generation; the curve redraws as an estimate |
+| Schedule an intervention | Reproduction desk | Herd picker, future date picker, method | Date and cost shown; the record is real, not a plan |
+| Pick sires and dams | Mating board | Animal pickers with availability and relatedness flags | Unavailable animals disabled with the reason |
 
 ## Screens and panels
 
@@ -56,6 +59,8 @@ You are the farmer who plans a bigger herd and expects the barn to agree. You pr
 - **After commitment:** the tick report says what changed and why; if the projection changed nothing, the card says so explicitly.
 - **Warnings:** projection diverging far from actual, no intervention scheduled, a mating plan with no date.
 - **Never hide:** the estimate label, the absence of mutation, or an intervention that failed to resolve.
+- **Deal before commitment:** the intervention preview shows its cost, date and the composition change it may cause, while the projection is stamped "planning estimate - changes nothing".
+- **In-dialog receipt:** a projection and an intervention each end in a receipt - "no state change" for the projection, or the record and outcome for the intervention - kept until dismissed.
 
 ## Progression and unlocks
 
@@ -85,6 +90,8 @@ You are the farmer who plans a bigger herd and expects the barn to agree. You pr
 - Head counts carry the unit "head"; values carry a currency label; curve axes are readable at small sizes.
 - Reduced motion: the projection curve appears fully drawn; the herd count steps without animation.
 - Plain language: "projection" is explained as "a guess about the future, not a change to the herd", and "intervention" as "a real, recorded action".
+- At 360 px the projected-versus-actual columns stack under labeled headers, and the mating board's add and remove controls are at least 44 px.
+- Axe reports no serious or critical violations with the projection card and intervention calendar open; estimate and settled values are distinguished by label and style, not colour alone.
 
 ## Player mental model and learnability
 
@@ -100,6 +107,8 @@ You are the farmer who plans a bigger herd and expects the barn to agree. You pr
 - **A mating selection is assumed to produce births** - prevention: the plan badge and the note on the board; recovery: the intervention calendar shows what actually resolves.
 - **An evidence class is inferred from a helper** - prevention: every number carries a source badge; recovery: the Journal records the source.
 - **Trust risk: a projected number appears in NAV** - prevention: NAV uses persisted inventory only, and the projection card says so; recovery: the finance statement reconciles.
+- **The projected number is read as inventory** - prevention: the projection card's footer says no animals are created and the inventory card carries the persisted count; recovery: the compare view pairs the two columns.
+- **A saved mating plan is read as scheduled births** - prevention: the plan badge says "plan only" and the calendar shows no date until one is set; recovery: the intervention action sits on the same board.
 
 ## Emotional experience and pacing
 
@@ -130,6 +139,11 @@ You are the farmer who plans a bigger herd and expects the barn to agree. You pr
 - [ ] Only recorded reproduction interventions change herd composition.
 - [ ] Head count and receivable buckets match persisted herd records after a tick.
 - [ ] Every claim is labelled source-verified or runtime-probed.
+- [ ] The projection, mating board and inventory show no raw tool name, JSON or herd id; "projection" and "intervention" are explained in plain words.
+- [ ] Head counts carry "head", money carries a currency label, the horizon is bounded, and every projected value is labelled an estimate.
+- [ ] Projected and actual sit side by side with their evidence class (source-verified or runtime-probed).
+- [ ] A projection ends in a receipt that says "no state change", and only a recorded intervention changes the inventory.
+- [ ] At 360 px the comparison has no horizontal overflow, and axe reports no serious or critical violations with the calendar open.
 
 ## Core dependencies (out of scope)
 

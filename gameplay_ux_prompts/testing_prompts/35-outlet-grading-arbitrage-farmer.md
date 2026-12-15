@@ -39,6 +39,8 @@ You are the seller with one truckload and four buyers - elevator, direct, floris
 | Sell to the florist | Outlet chip | Bunch lot | Bunch grade band, per-stem price |
 | Sell to processing | Outlet chip | Lot | Process grade, shrink |
 | Split a lot | Lot card | Quantity | Two lots on the same grade basis |
+| Set the sale quantity | Sell flow | Lot picker, quantity (1 to the lot's units, whole units, default the lot) | Each outlet's net updates live |
+| Pick an outlet | Outlet comparison table | Outlet chip (grade, unit accepted, hold state) | A wrong-unit or held outlet stays visible but disabled with its reason |
 
 ## Screens and panels
 
@@ -55,6 +57,8 @@ You are the seller with one truckload and four buyers - elevator, direct, floris
 - **After commitment:** a ticket with the same grade line across outlets and the channel fee itemized.
 - **Warnings:** "This lot is under a hold until day N"; "This outlet does not buy this unit".
 - **Never hide:** a hold, a unit mismatch, or an outlet paying above the shared grade basis - the last is a finding.
+- **Deal visible before commitment:** the comparison preview shows, per outlet, grade, moisture shrink, dockage, channel fee and net, with the chosen outlet's total and the reason it differs from the others - before Sell. A net the engine has not published reads "Unavailable", not a blank or a zero.
+- **In-dialog receipt:** each sale ends in a ticket with the shared grade line, the channel fee itemized and the net; a refused outlet ends in a card naming the hold end day or the unit mismatch and the conversion offered.
 
 ## Progression and unlocks
 
@@ -81,6 +85,8 @@ Haul crews appear as delivery work orders per outlet, and the ticket shows the l
 - A hold is icon plus text plus color, never color alone.
 - Reduced motion: the comparison numbers do not count up; they are static.
 - "Dockage" is explained as "a deduction for moisture or foreign material".
+- The comparison table fits 360 px by stacking each outlet as a card with its grade, shrink, fee and net - no horizontal scroll of columns - and the outlet chips are 44 px targets.
+- The table is keyboard-navigable outlet by outlet, each row's accessible name includes its outlet and net, and a hold or unit reason is text in the row, not a tooltip.
 
 ## Player mental model and learnability
 
@@ -96,6 +102,8 @@ Haul crews appear as delivery work orders per outlet, and the ticket shows the l
 - **Splitting a lot is assumed to reset the hold** - prevention: the hold follows the lot id across splits; recovery: the split card carries the hold.
 - **A unit mismatch is discovered after loading** - prevention: the outlet chip disables for a wrong unit; recovery: conversion is offered in place.
 - **An outlet silently pays a premium for a defect** - prevention: the parity ribbon and a per-row grade cell; recovery: the row is flagged as a finding.
+- **A disabled outlet chip has no visible reason** - prevention: the chip carries "held until day N" or "buys bunches only" in its label; recovery: the conversion or hold-clearing action is offered from the row.
+- **An unavailable net is read as zero** - prevention: the row says "Unavailable" with the reason, never $0; recovery: the ticket fills in once the engine prices the outlet.
 
 ## Emotional experience and pacing
 
@@ -127,6 +135,11 @@ Haul crews appear as delivery work orders per outlet, and the ticket shows the l
 - [ ] A unit mismatch is refused before the sale.
 - [ ] The best net comes from quality and channel economics, not a missing gate.
 - [ ] An outlet paying a premium for the same defect is flagged as a finding.
+- [ ] Lots are pickers with crop and grade labels; no tool name, lot id or JSON appears on the comparison table, and the lot id is secondary text.
+- [ ] Quantity is bounded by the lot and defaulted; every net and fee carries a currency label and unit, and moisture is a percent.
+- [ ] The comparison shows each outlet's grade, shrink, fee and net before Sell, and the sale ends in a ticket with the shared grade line.
+- [ ] The comparison and receipt render at 360 px without horizontal overflow, pass axe with no serious or critical violations, and a hold or unit reason is readable by a screen reader in the row.
+- [ ] A test names the behaviour: a held lot disables every outlet with the same reason and the hold end day.
 
 ## Core dependencies (out of scope)
 

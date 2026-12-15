@@ -41,6 +41,9 @@ Halfway through the season you decide to diversify - a small herd, some hives, a
 | Buy land | Shop > Land | Parcel | Acreage grows, plan coverage stale |
 | Update the plan | Plan panel > Update | Enterprise list, intentions | New baseline; old plan kept as version |
 
+- Head count, hive count and parcel are bounded whole-number pickers (minimum 1, maximum the farm's capacity or advertised stock) with species, site, machine model and parcel chosen from the served lists - the purchase dialog never asks for a typed id, and the plan update is a checklist of enterprises plus intention tags, not free text.
+- Every money figure in the dialog (price, financing per period, plan total) carries the currency unit and tabular figures, and the plan-update form defaults to the current plan's enterprises with the new one pre-checked.
+
 ## Screens and panels
 
 - **Farm plan panel:** current plan summary, enterprise coverage chips, a "recorded on day N" stamp, a version list, and a coverage warning when the farm has enterprises the plan does not mention.
@@ -56,6 +59,9 @@ Halfway through the season you decide to diversify - a small herd, some hives, a
 - **Plan stale state:** the plan panel shows the old plan greyed with "Recorded before your pivot on day 128" and the new enterprise list it is missing.
 - **Invalid state:** if a purchase leaves an enterprise incomplete (no pen, no hive site), the card says so and the plan update is blocked until it is resolved.
 - **Never hide:** that machinery slots start on delivery, or that land purchase changes the acreage every plan number is based on.
+
+- **In-dialog receipt:** the purchase dialog ends on a receipt - item, price, financing, domain activated, chores added, and the plan status ("plan needs updating") - with "Update plan" and "Done" right there; the plan update ends on a receipt naming the new version and the day it was recorded.
+- **The deal is visible before commitment:** the review step shows the exact cost, the cash after, the domain delta and the plan consequence in one block, and for land the changed acreage that every plan number will be based on.
 
 ## Progression and unlocks
 
@@ -87,6 +93,9 @@ Halfway through the season you decide to diversify - a small herd, some hives, a
 - Reduced motion: the pivot recap appears instantly with a short outline on the new chips.
 - Plain copy: "re-baseline" is shown as "update your plan".
 
+- Keyboard path: the version list is arrow-navigable, the purchase dialog returns focus to the Shop item on close, and the plan-update form traps focus with Escape guarded while it is dirty.
+- 360 px: the version compare stacks old above new instead of side by side with no horizontal overflow; chips and confirm buttons are 44 px; axe is clean for serious/critical issues with the purchase and plan-update dialogs open; coverage chips' names include their visible state word ("Livestock - Missing").
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows a plan is a list of intentions and that enterprises can be added mid-season.
@@ -101,6 +110,9 @@ Halfway through the season you decide to diversify - a small herd, some hives, a
 - **A purchase looks active but its enterprise is not** - prevention: setup checklist before the purchase settles; recovery: the card names the missing piece.
 - **The pivot is assumed to change the season structure** - prevention: the recap repeats "same 365 days, same four phases"; recovery: a Season card link.
 - **Trust risk: the plan's enterprise count disagrees with the Enterprises strip** - prevention: both read the same engine domain set; recovery: a refresh action and a "why is this different" note.
+
+- **The Update plan chip is dismissed without a plan update** - prevention: the chip persists until handled and the plan panel keeps the stale warning; recovery: the purchase receipt still carries the Update plan action.
+- **A purchase settles while its setup checklist is invisible** - prevention: the dialog lists the missing piece (pen, hive site, delivery day) before confirm, and nothing is charged while it is unresolved; recovery: the build-pen or wait-for-delivery action sits in the dialog.
 
 ## Emotional experience and pacing
 
@@ -131,6 +143,10 @@ Halfway through the season you decide to diversify - a small herd, some hives, a
 - [ ] A revised same-year plan supersedes the old one as the baseline while the old version stays inspectable.
 - [ ] The pivot recap states that the season length and phase structure are unchanged.
 - [ ] Incomplete enterprise setup is surfaced as a plain checklist, never as a working enterprise card.
+- [ ] The purchase dialog shows price with unit, cash after, the domain delta and the plan consequence (and changed acreage for land) before confirm, and ends in an in-dialog receipt with the plan status.
+- [ ] Head counts and parcels are bounded pickers fed from served lists; no purchase requires a typed id.
+- [ ] At 360 px the version compare stacks with no overflow, targets are 44 px, and axe is clean for serious/critical issues with the dialogs open.
+- [ ] A test names the pivot: buying one enterprise leaves the plan stale, updating supersedes it, and the old version stays inspectable.
 
 ## Core dependencies (out of scope)
 

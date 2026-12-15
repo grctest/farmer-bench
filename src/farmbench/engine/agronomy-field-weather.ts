@@ -101,12 +101,8 @@ export function blowoutProbabilityForField(input: {
 // @lat: [[weather#Field weather#Per-field weather and soil settlement]]
 /**
  * Emergent-compounding invariant: heat-then-flood exceeds each single hazard
- * with no explicit amplifier. Each tick settles weather against already
- * degraded state in order — heat degrades soil water/thermal quality first,
- * then flood runoff/ponding settles against that degraded water fraction —
- * so sequential settlement compounds the pair beyond either hazard alone.
- * There is no heat×flood multiplier term; remove the ordering and the
- * compounding disappears.
+ * with no explicit multiplier because settlement runs in order against already
+ * degraded state; removing the ordering removes the compounding.
  */
 export function settleFieldWeatherAndSoil(input: {
   readonly state: FarmState;

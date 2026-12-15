@@ -44,6 +44,8 @@ You are the one who keeps the farm running when the grid goes dark. The meter is
 | Release the lien | Lien card > Release | Loan id | Clears the pledge after payoff; the settlement becomes available |
 | Inspect the asset basis | Lien card > NAV basis | - | Ordinary value and forced-liquidation value for the same asset |
 
+- **Refuel, shed and payoff controls:** litres is a whole number bounded by the tank and by the cash on hand, defaulting to what restores 12 hours of reserve at the current load; the shed list is a picker sorted by consequence; the loan is a picker ("Loan L-12 - solar site"), never a typed id, and the payoff amount defaults to the full balance with a partial option that shows the interest saved.
+
 ## Screens and panels
 
 - **Power header (always visible):** grid icon with "Grid up" or "Outage - day 2 of 4", reserve hours at current load, export meter reading and a lien chip when pledged.
@@ -62,6 +64,9 @@ You are the one who keeps the farm running when the grid goes dark. The meter is
 - **Warnings:** reserve below 12 hours, a critical load uncovered, fuel delivery lead time, the lien blocking settlement, an outage longer than expected.
 - **Never hide:** why a settlement was refused, which asset is pledged, or that an export figure is an estimate until the meter settles.
 - **Always separate:** the projected export revenue during the outage from the settled receipt afterwards.
+
+- **Deal before commitment:** the refuel preview shows litres x price, hours gained at current load, and cash before -> after beside the reserve line; the settlement button reads "Settle 1,240 kWh at $0.11 - net $136.40" or is disabled with the lien reason on its face.
+- **In-dialog receipt:** the settlement receipt stays in the dialog - meter start and end, surplus kWh, rate, gross, fee, net and the meter reset - with a "View the journal entry" link; it is the only settled number on the desk.
 
 ## Progression and unlocks
 
@@ -95,6 +100,9 @@ You are the one who keeps the farm running when the grid goes dark. The meter is
 - Reduced motion removes the gauge drain animation; the reserve number is final.
 - 8th-grade copy; "lien", "surplus", "critical load" and "forced liquidation" are explained on first use.
 
+- At 360 px the power header, critical-load list and settlement receipt are single column with no horizontal overflow; the refuel stepper and the shed controls are 44 px targets.
+- Axe reports no serious or critical violations with the Power desk and the refuel dialog open; the meter reading and reserve hours have accessible names that include their units, and the lien chip is an icon plus a word.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows machines need power and that a backup needs fuel.
@@ -109,6 +117,9 @@ You are the one who keeps the farm running when the grid goes dark. The meter is
 - **The lien block reads as a bug** - prevention: the settlement button says "blocked by lien L-12" and links to release; recovery: the lien card names the payoff action.
 - **Generator reserve is assumed infinite** - prevention: reserve hours for the current load are always visible with a low-fuel state; recovery: refuel or shed is one click away.
 - **Trust risk - an outage-time export estimate is remembered as cash** - prevention: estimates are tagged and the receipt is the only settled number; recovery: the journal compares estimate and settlement.
+
+- **The settlement button is disabled with no visible reason** - prevention: it reads "Blocked by lien L-12 - pay off or release" and links to the lien card; recovery: the lien card keeps the release path after the dialog closes.
+- **The projected export revenue is remembered as settled cash** - prevention: the estimate is labelled with its period and styled apart from the receipt, which is the only solid number; recovery: the journal shows the estimate and the settlement side by side.
 
 ## Emotional experience and pacing
 
@@ -142,6 +153,12 @@ You are the one who keeps the farm running when the grid goes dark. The meter is
 - [ ] One settlement posts per meter period, and the receipt is inspectable.
 - [ ] The pledged asset is valued once in each NAV basis, with no double count.
 - [ ] Any value the engine does not publish shows "unavailable", never a guess.
+
+- [ ] No tool name, JSON or meter id on a player surface; the lien reads "Loan L-12 on the solar site", not an internal identifier.
+- [ ] Every number is bounded and unit-labelled: litres within the tank and the cash, kW, kWh, hours and dollars, with the 12-hour reserve default and no editable price.
+- [ ] The deal is visible before commitment: fuel cost and hours gained, or kWh x settled rate and net cash, before confirming.
+- [ ] Settlement ends in an in-dialog receipt and cannot post twice for one meter period.
+- [ ] 360 px has no horizontal overflow and axe is clean on the Power desk; a test names the lien block and the single settlement.
 
 ## Core dependencies (out of scope)
 

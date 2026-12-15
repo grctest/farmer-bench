@@ -4,69 +4,83 @@
 
 ## Verdict
 
-**Partially supported** - the marketing signals card already shows an advice value with its band, accuracy, bias and a stale flag, but the terminal's coverage, the 1% sale cap and any terminal-backed label are absent, and the sale preview cannot show the advice shift it will feed into settlement.
+**Partially supported** - the marketing signals card already shows an advice value with its band, accuracy, bias and a stale flag, and the engine already publishes the terminal's sensor multiplier, before/after bands and the 1% sale cap, but the dashboard reads none of those, has no terminal coverage view, and the guided sale estimate never shows the advice shift it will feed into settlement.
 
 ## What the prompt asks for
 
-- Buy and install one farm-wide terminal with price, accuracy, focus scope, install hours and lifetime visible; no field binding.
-- Tighten advice error only for covered market sources - never hidden prices, never a caller override.
-- Keep advice honest: a fresh signal may shift a sale quote by a capped amount (about 1%), and the UI shows the cap and an "advice, not price" disclaimer.
-- Change at least one real marketing decision, such as sale timing on a report day, and let the player see the feed is active.
-- Post the purchase once, persist through the year boundary, count residual in NAV once, and make clear it never becomes a price authority.
+- Buy one farm-wide terminal with price, accuracy, focus scope, install hours and lifetime visible; no field binding.
+- Tighten advice error only for covered market sources - never for hidden prices, never as a caller override.
+- Keep the advice honest: a fresh signal may shift the sale quote by a capped amount (about 1%), and the UI shows the cap and the "advice, not price" disclaimer.
+- Change at least one real marketing decision, such as sale timing on a report day, and make the active feed observable.
+- Post the purchase once, persist the terminal through the year boundary, count its residual in NAV once, and make clear it never becomes a price authority.
+- Guided Farm: a Marketing card with advice reads and a terminal-backed chip, a report-day calendar, and a sale preview showing the capped advice shift.
+- Manual: Shop -> Sensors & Information, My sensors, the marketing/advice panel, the spot sale screen, the NAV breakdown.
+- AI cockpit: a trace of reading advice, noting terminal coverage, and timing a sale with the capped shift visible in the settlement preview.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Terminal in a shop with price, accuracy, focus chips, farm-wide note | no | no | no | No sensors tab (`shop-dialog.tsx:8-33`); `buy_sensor` is a humanised specialist form (`action-catalog.ts:1250-1264`) |
-| Farm-wide install, no field | partial | yes | partial | Farm-wide devices skip the field requirement (`info-economy.ts:305-311`); the form never says why no field is asked |
-| Duplicate terminal refused kindly | partial | partial | no | `DUPLICATE_SENSOR` from the engine (`info-economy.ts:325-340`) surfaces as a banner sentence |
-| Advice band on covered reads with a terminal-backed label | partial | partial | no | Marketing signals show value ± band, accuracy, bias and expiry (`market-depth.tsx:494-523`); no coverage or terminal-backed badge exists |
-| Coverage matrix of market sources | no | no | no | No covered/not-covered view; the info slice carries `coveredSourceIds` (`observe.ts:3459-3466`) but the UI ignores it |
-| Capped advice shift and "advice, not price" in the sale preview | no | partial | no | The sale preview is the engine net quote (`sale-estimate.ts:10-48`); `capBps` is published by advice (`info-advice.ts:333`) but never read by the client |
-| Report-day calendar tied to marketing | partial | partial | no | A 14-day report strip lives in the Info desk (`info-desk.tsx:699-731`), not on the marketing card or sale screen |
-| Active feed observable | partial | partial | no | Subscription list with expiry warning (`info-desk.tsx:580-644`); no active chip on the marketing card |
-| Persist and count residual once in NAV | partial | partial | no | Sensors persist in `info.sensors`; the `sensors` NAV bucket exists (`observability.ts:1417`); no `residualCents` is published (`info-desk.tsx:246-264`) |
-| Never a price authority | partial | partial | no | The sale wizard says the final grade, dockage and fees settle later (`grain-sale-wizard.tsx:82`), but the advice cap is never mentioned |
+| Shop terminal card with price, accuracy, scope, hours, lifetime | no | partial | no | No sensors tab in the Shop (`shop-dialog.tsx:8-23`); `buy_sensor` is a generic form (`info-economy.ts:274-424`; `action-catalog.ts:2683-2715`); the catalog row (`info-sensors.ts:84-95`) reaches the client only through `get_sensors` (`info-economy.ts:429-465`) |
+| Install farm-wide, one click, no field | partial | partial | no | Buy is reached from a field or selected entity (`field-desk.tsx:1383-1391`; `selected-entity.tsx:87-92`); the engine ignores a field for a farm-wide device (`info-economy.ts:322-334`); no one-click farm-wide flow |
+| Terminal-backed chip on covered advice | no | no | no | No terminal label in `market-depth.tsx` or `info-desk.tsx`; `MarketingView` carries no coverage or multiplier (`observe.ts:2517-2538`) |
+| Tighter band only for covered sources | partial | partial | no | The multiplier is applied for price topics (`info-sensors.ts:260-265`; `info-advice.ts:544-550`) and published (`info-advice.ts:770-785`) but not rendered; the source catalog table shows advisor terms with a "covered" badge from active subscriptions (`info-desk.tsx:1688-1787`, `:1741-1745`) |
+| Capped advice shift shown with "advice, not price" | no | no | no | The cap is engine-owned (`market-advice.ts:68`) and published on the signal (`market-advice.ts:752-758`) but trimmed from the desk view (`observe.ts:2517-2538`); the sale preview prices from the lot quote only (`grain-sale-wizard.tsx:120-160`; `sale-estimate.ts:27-120`) |
+| Real timing decision, active feed observable | partial | partial | no | Advice signal card (`market-depth.tsx:719-760`) and report-day calendar (`info-desk.tsx:2009-2047`) exist but are not linked; a signal can be attached to a sale (`action-fields.ts:367-371`, `:680-684`; `entity-options.ts:212-219`) |
+| Purchase once, persists, NAV once, never a price authority | partial | partial | no | Expiry via `sensorRows` (`sensor-plan.ts:82-160`); NAV bucket is engine-side (`scoring.ts:384-403`); the Info desk residual sums record fields (`info-desk.tsx:1176-1194`, `:1499-1504`) |
+| Warnings: duplicate, cash, expired, stale, uncovered | partial | partial | no | Stale advice is shown with days past expiry (`market-depth.tsx:737-756`); duplicate copy is generic (`language.ts:195-196`); no uncovered badge on a read |
+| Coverage view - what the terminal improves | no | partial | no | The source catalog lists all advisors (`info-desk.tsx:1688-1787`); the Info desk coverage matrix is field-based sensor kinds, not market sources (`sensor-plan.ts:171-198`; `info-desk.tsx:1505-1547`) |
+| Report-day calendar | no | partial | no | Info desk Skill tab builds it from report records and the market report slice (`info-desk.tsx:497-520`, `:2009-2047`) |
+| AI trace of advice -> coverage -> timed sale | no | no | partial | Rounds group tool names and error codes (`decision-trace.ts:76-160`; `decision-trace-panel.tsx:165-247`); no advice or cap context |
 
 Legend: **yes** = the surface exposes the requirement with real state; **partial** = reachable but generic, incomplete or buried; **no** = absent.
 
 ## Gaps
 
-- The cap is invisible: `ADVICE_SALE_PRICE_CAP_BPS = 100` (`market-advice.ts:68`) is returned as `capBps` on delivered signals (`info-advice.ts:333`) and a grep of `src/_astro/src` finds no consumer, so the player cannot tell a 1% nudge from a price promise.
-- No coverage matrix: `coveredSourceIds` is in the info projection (`observe.ts:3459-3466`) and the subscription catalog (`info-subscriptions.ts:32-90`), but no screen says which market sources the terminal improves.
-- The advice card has no delivered date, no terminal-backed badge, and no "this is advice, not the price" line; freshness is only the word `stale` after expiry (`market-depth.tsx:517-519`).
-- The sale preview never separates the engine quote from the advice shift, so the capped influence is unobservable at the moment of decision (`sale-estimate.ts:10-48`).
-- Report days are buried in the Info desk and not linked to the marketing card or a sale decision (`info-desk.tsx:699-731`).
-- No uncovered-source state ("the published band applies") and no expired-terminal state with a replace action.
-- The terminal is missing from the public sensor JSON (`catalog/data/sensors/sensors.json` lists only the probe, station and yield monitor), so no shop row is possible.
+- The terminal cannot be discovered or bought deliberately: no Sensors & Information shop tab (`shop-dialog.tsx:8-23`) and no farm-wide install entry; the only route is a field's sensor button or the raw tool form.
+- Nothing is terminal-backed. No read says which device tightened it, and the desk view of the marketing signal carries no coverage or multiplier (`observe.ts:2517-2538`).
+- The terminal's actual effect is invisible: the multiplier is applied to price advice (`info-advice.ts:544-550`) and the result publishes `marketSensorMultiplier` plus `errorBandBeforeSensor` / `errorBandAfterSensor` for price (`info-advice.ts:770-800`), but no panel shows them.
+- The cap is never shown. `adviceSignalView` publishes `capBps`, `signalExpiry` and `standingEffect` (`market-advice.ts:697-760`), but the marketing slice keeps only value, band, accuracy, bias, expiry and ref (`observe.ts:2517-2538`).
+- The sale preview does not show the advice shift. The guided sale prices from the lot's net quote (`sale-estimate.ts:27-120`; `grain-sale-wizard.tsx:120-160`), while `sell_spot` applies a delivered signal at settlement (`registry-work-orders.ts:583-610`); preview and settlement can therefore differ with no explanation.
+- The Store-or-sell card is a futures-carry heuristic with no band, no source and no disclaimer (`market-desk.tsx:488-575`; `market-teach.ts:329-354`), so it can be mistaken for the paid advice read.
+- An uncovered source has no "not covered - published band applies" badge; only the aggregate source table hints at coverage, and that badge is subscription-based (`info-desk.tsx:1741-1745`).
+- The report-day calendar is buried in the Skill tab and is not linked to the sale screen or the advice card (`info-desk.tsx:2009-2047`).
+- Stale advice shows its age but offers no "request a fresh read" action beside it (`market-depth.tsx:737-756`).
+- An expired terminal has no visible fallback on the advice panel; the band silently reverts.
+- The duplicate message is written for a field probe (`language.ts:195-196`), wrong for a farm-wide terminal.
+- The residual NAV line is a record-field sum in the Info desk (`info-desk.tsx:1176-1194`), not the sensors NAV bucket (`scoring.ts:384-403`).
 
 ## Proposed UX
 
-- **Shop -> Sensors & Information:** a terminal card - "Market-data terminal", $120, "tighter market advice", focus chip "market advice", "farm-wide - no field needed", 0.5 owner hours, ~5-year life - plus the line "advice only: it never sets the price".
-- **Marketing card on the Market desk:** a `terminal-backed` or `default band` chip, the covered-source count, the freshest advice with delivered date and status word, and a link to the coverage matrix and report days.
-- **Coverage matrix:** market sources down the side (price, basis, HTA, options, supply shock) and `covered / not covered`, so the player knows exactly what improved; uncovered rows say "published band applies".
-- **Sale preview:** three labelled lines - engine quote, `advice +1% (cap)` with the cap written out, final estimate - and the disclaimer "Advice can be wrong; the market price is set at settlement."
-- **Report-day calendar** on the marketing card: upcoming reports, affected crops and a "time the sale" action that opens the sale wizard on the chosen lot.
-- **Stale or expired advice:** "This signal expired on day 198 - it cannot move the sale", with Request a fresh read and, for an expired terminal, Replace.
-- Primary flow: marketing card -> advice band -> coverage -> report day -> sale preview with cap -> settle -> ticket shows the capped shift beside the final price.
+- **Marketing card:** each advice read shows source in words, topic, value ± band, a delivered date, a freshness word, and either a "terminal-backed" chip or a "not covered - published band" chip; a written cap line ("advice can move the sale by at most 1%") and the disclaimer "Advice can be wrong; the market sets the price at settlement." sit under the value. A report-day strip sits beside it with the next report and the crops it affects.
+- **Sale preview:** engine quote, the advice shift with its cap ("+1% maximum from advice"), the net estimate, the signal's source and freshness, and the same disclaimer; the Sell button stays disabled until the preview is shown.
+- **Shop -> Sensors & Information:** the terminal card with price, accuracy ("price-advice error ×0.7"), focus chip "market advice", "farm-wide", install hours, lifetime and a details expander; Buy opens a one-click install with a receipt (cash before/after, 0.5 owner hours, lifetime end day, NAV note).
+- **Duplicate path:** "You already have a market-data terminal (installed day X). One covers the whole farm." with a link to My sensors; no cash taken.
+- **Coverage matrix:** market sources as rows and the terminal plus the four feeds as columns, with check marks only where coverage is real - so overlaps and gaps are obvious.
+- **Terminal detail:** install day, life left, status, covered versus uncovered sources, and Replace when expired.
+- **Stale and expired states:** "This signal expired on day X; it cannot move the sale" with a Request fresh read button; "terminal expired - published band applies" with Replace.
+- **Empty state:** "No market-data terminal. Price advice uses the published band; a terminal costs $120 and tightens covered reads."
+- **Primary flow:** advice read with a wide band -> suggestion opens the terminal card -> install receipt -> the read shows a tighter band and the terminal chip -> report day arrives -> preview shows the capped shift -> sell -> the ticket shows the shift beside the final price.
 
 ## Data and server needs
 
-- An `AdviceCoverageView`: source id, covered boolean, terminal multiplier, delivered day and expiry, from `info` (`observe.ts:3459-3510`).
-- `capBps` on the marketing signal and on the sale estimate so the preview can print the cap and the capped shift (`market-advice.ts:68`, `info-advice.ts:333`).
-- A `terminalBacked` flag per advice read derived from `marketSensorMultiplier` (`info-sensors.ts:241-247`).
-- Report days already flow through the bounded `marketReport` desk (`observation.ts:623`); expose them to the marketing card.
-- Publish the market terminal row in `catalog/data/sensors/sensors.json`.
-- `residualCents` for the terminal in the NAV projection (`observability.ts:1417`).
+- Project `capBps`, `expiresAt`/`signalExpiry`, `standingEffect` and `truthObservedAt` from `adviceSignalView` (`market-advice.ts:697-760`) into `MarketingView` (`observe.ts:2517-2538`); today they are dropped.
+- Surface `marketSensorMultiplier`, `errorBandBeforeSensor` and `errorBandAfterSensor` (`info-advice.ts:770-800`) in the advice panel.
+- Carry the advice decision into the sale preview so the estimated net matches `sell_spot`'s settlement path (`registry-work-orders.ts:583-610`); the preview currently has no advice line.
+- Publish terminal-specific source coverage; `coveredSourceIds` reflects subscriptions (`observe.ts:4164-4166`) and the source catalog lists terms (`observe.ts:4179-4186`), but nothing says which sources the terminal improves.
+- Expose `SENSOR_CATALOG` (`info-sensors.ts:34-91`) to the Shop projection.
+- Join the residual to the NAV bucket (`scoring.ts:384-403`) instead of the Info desk record sum (`info-desk.tsx:1176-1194`).
+- Type `DeskViews.information` and the market report slice (`protocol.ts:2438`; `marketReport` is `unknown`) so the calendar and coverage cards stop re-sniffing.
 
 ## Accessibility
 
-- Prices and bands carry units and tabular figures; the cap is written as text ("+1% maximum"), not only implied.
-- Coverage is text plus icon plus colour.
-- Advice freshness is a date plus a text status, not a colour.
-- The sale preview labels each line (quote / advice / estimate) so the three numbers are distinguishable without colour.
-- Dialogs trap focus, the receipt is announced, and reduced motion stops ticker animation.
+- Prices and bands carry units and tabular figures, and the advice shift is written out ("+1% maximum"), not only implied by a number.
+- Coverage is text + icon + colour, never a check mark alone, and the matrix is a real table with row and column headers.
+- Freshness is a date plus a text status, and stale advice is not carried by colour only.
+- The purchase dialog traps focus, Escape closes it, focus returns to the marketing card, and the receipt is announced.
+- At 360 px the coverage matrix reflows to stacked rows without horizontal overflow and every target is 44 px; Tab order is terminal card -> confirm -> receipt.
+- The marketing panel is axe-clean for serious/critical violations, and the terminal-backed chip's accessible name matches its visible text ("Terminal-backed advice, +1% cap").
+- Reduced motion stops ticker animation; the values, dates and cap remain.
 
 ## Player mental model and learnability
 
@@ -74,27 +88,28 @@ Legend: **yes** = the surface exposes the requirement with real state; **partial
 - **Likely misconception:** the terminal gets better prices. It improves advice fidelity, capped at about 1%, and never becomes a price authority.
 - **First success:** install it, then compare a covered and an uncovered advice read and see only the covered band tighten.
 - **Teaching order:** the advice band, source coverage, the cap, sale timing, then settlement.
-- **Safe practice:** the sale preview shows the capped shift and the disclaimer before any sale.
+- **Safe practice:** the sale preview shows the capped shift and the disclaimer before any sale, and the report calendar makes timing a deliberate choice.
 
 ## Usability risks
 
 - **Expecting a guaranteed higher sale price** - prevention: the disclaimer and the written "+1% maximum"; recovery: the settlement ticket shows the engine quote the advice fed into.
-- **Thinking an uncovered source improved** - prevention: the coverage matrix and a `not covered` badge; recovery: the published band applies unchanged.
-- **Acting on stale advice** - prevention: freshness date plus text status; recovery: request a fresh read.
-- **Buying a second terminal** - prevention: the marketing card and My sensors show the existing one; recovery: no cash taken.
+- **Thinking an uncovered source improved** - prevention: the coverage matrix and a "not covered" badge; recovery: the published band is shown unchanged.
+- **Acting on stale advice** - prevention: freshness date plus text status; recovery: a fresh-read request beside the stale badge.
+- **Buying a second terminal** - prevention: My sensors shows the existing one; recovery: the duplicate message links to it and no cash is taken.
+- **A missing quote read as $0** - prevention: "no quote for this source" with the reason; recovery: the coverage matrix shows whether the terminal covers it.
 
 ## Emotional experience and pacing
 
-- **Before:** savvy curiosity about a sharper wire.
-- **During:** measured anticipation on a report day.
+- **Before:** savvy curiosity about sharper advice.
+- **During:** measured anticipation on a report day as the band tightens and the cap line sets expectations.
 - **After:** satisfaction from good timing, and honesty when the advice was wrong.
 - **Peak and ending:** the sale preview with the capped shift is the peak; the settlement ticket is the ending. Remove overconfidence.
 
 ## Juice and feedback moments
 
 - **Terminal installed** (level 1): the marketing card gains the terminal-backed chip; reduced motion: same; sound: none.
-- **Advice read arrives** (level 2): the band tightens and the delivered date stamps; reduced motion: instant; sound: ticker, opt-in.
-- **Sale settled** (level 3, first timed sale of the season): the ticket shows the capped shift beside the final price; reduced motion: final values; sound: cash, opt-in.
+- **Advice read arrives** (level 2, Guided): the band tightens and the delivered date stamps in; reduced motion: instant; sound: ticker, opt-in. Manual stays level 1.
+- **Sale settled** (level 3, earned milestone in Guided): the ticket shows the capped shift beside the final price; reduced motion: final values; sound: cash, opt-in. The AI cockpit stays level 0-1 with the trace only.
 
 ## Open questions
 
@@ -110,24 +125,14 @@ Legend: **yes** = the surface exposes the requirement with real state; **partial
 - [ ] The terminal changes a real timing decision and the active feed is observable.
 - [ ] A duplicate purchase is refused without taking cash.
 - [ ] The terminal persists through the year boundary, is counted once in NAV, and never becomes a price authority.
+- [ ] No raw tool name, JSON or source id appears on the marketing or sale surface; sources are named in words.
+- [ ] The lot is a picker and the quantity is bounded to it; no free-text id.
+- [ ] Uncovered and stale sources keep their published band and never show a tightened one.
+- [ ] A test names the cap behaviour: advice moves the estimate by no more than the cap and never becomes the settlement price.
 
 ## Core dependencies (out of scope)
 
 - Hidden prices, advice noise, multipliers, the sale-price cap and residual valuation are engine-owned; the UI displays the published band and cap.
 - Sensor catalog rows and advice sources are content; the UI reads them.
 - Settlement price authority stays with the market system; the terminal only improves advice fidelity.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-07-inputs-water-and-sensors.md`):
-  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: amendment profile drawer/picker, diesel depot, variety chooser, irrigation receipts, nutrient advice, water service in the wizard.
-- **Still open** (this report's own Gaps):
-  - The cap is invisible: `ADVICE_SALE_PRICE_CAP_BPS = 100` (`market-advice.ts:68`) is returned as `capBps` on delivered signals (`info-advice.ts:333`) and a grep of `src/_astro/src` finds no consumer, so the player cannot tell a 1% nudge from a price promise. - still open
-  - No coverage matrix: `coveredSourceIds` is in the info projection (`observe.ts:3459-3466`) and the subscription catalog (`info-subscriptions.ts:32-90`), but no screen says which market sources the terminal improves. - still open
-  - The advice card has no delivered date, no terminal-backed badge, and no "this is advice, not the price" line; freshness is only the word `stale` after expiry (`market-depth.tsx:517-519`). - still open
-  - The sale preview never separates the engine quote from the advice shift, so the capped influence is unobservable at the moment of decision (`sale-estimate.ts:10-48`). - still open
-  - Report days are buried in the Info desk and not linked to the marketing card or a sale decision (`info-desk.tsx:699-731`). - still open
-  - No uncovered-source state ("the published band applies") and no expired-terminal state with a replace action. - still open
-  - The terminal is missing from the public sensor JSON (`catalog/data/sensors/sensors.json` lists only the probe, station and yield monitor), so no shop row is possible. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- Which sources each terminal covers is a core rule; the UI can only display a published coverage map.

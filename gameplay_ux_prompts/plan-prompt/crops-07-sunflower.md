@@ -40,6 +40,8 @@ The student feels the buzz of a flowering sunflower field: rent a hive, watch se
 | Harvest | Field card → Harvest | Header, combine, speed, moisture target | Pound yield and moisture preview |
 | Dry and store | Storage tab → Bin / Dryer | Bin, batch, target moisture | Self-heating risk and drying cost |
 | Sell | Market desk → Sunflowers | Channel, lot | Pounds × ¢/lb settlement and oil-contract gates |
+| Arrange hives | Pollination card → Hives | Provider picker, hive count stepper (bounded), placement option | Cost per hive, total cost and expected seed-set boost shown together before confirming |
+| Set dryer temperature | Bin / Dryer → Air temperature | Slider with a safe band, a hard ceiling and a default below it | Drying time, fuel cost and self-heating risk update live |
 
 ## Screens and panels
 
@@ -59,6 +61,8 @@ The student feels the buzz of a flowering sunflower field: rent a hive, watch se
 - A bloom-time insecticide spray shows a bee-hazard warning before confirmation and a pollination-impact journal line after.
 - A sunflower-after-sunflower or sunflower-after-dry-bean plan shows the shared pathogen pressure with a cause.
 - Damp storage shows a fast-rising self-heating meter and a clear recommendation.
+- The hive action ends in a receipt: hives booked, cost, provider, placement and the expected seed-set boost, with "Hire hives elsewhere" beside "Done".
+- The hive deal keeps cost and benefit on one line before commitment - hive count × cost against expected extra pounds and their value at the current ¢/lb - and marks the boost as an estimate until the season review settles it.
 
 ## Progression and unlocks
 
@@ -88,6 +92,8 @@ The student feels the buzz of a flowering sunflower field: rent a hive, watch se
 - The pollination card and charts have text alternatives.
 - Bee-hazard warnings pair icon, text and color.
 - Tables sort by net dollars and announce units.
+- The hive stepper is keyboard operable with arrow keys, the cost and boost figures are a live region, and Escape returns focus to the Pollination card without booking anything.
+- At 360 px the pollination card and lot card keep "¢/lb" next to every price instead of wrapping it away, with no horizontal overflow and 44 px steppers.
 
 ## Player mental model and learnability
 
@@ -103,6 +109,8 @@ The student feels the buzz of a flowering sunflower field: rent a hive, watch se
 - **Storing damp sunflower like grain** - prevention: the bin card leads with the oilseed self-heating warning; recovery: it recommends drying, aeration or immediate sale with discounts.
 - **Assuming the oil premium is banked** - prevention: the contract card lists its quality gates; recovery: a rejection shows the reason and the spot fallback together.
 - **Reading a bushel number that isn't there** - prevention: every quantity is in pounds, with a settings-only approximate bushel equivalent; recovery: the lot card repeats "price is per pound".
+- **A hive provider shown as available but disabled at booking** - prevention: unavailable providers stay in the picker grouped with the reason (off-season, booked, too far) and the default skips them; recovery: the card offers the next provider or a later date.
+- **The pollination boost read as guaranteed pounds** - prevention: the boost is labelled an estimate with its range, and the season review is where it becomes a real number; recovery: the review says plainly whether it paid for itself.
 
 ## Emotional experience and pacing
 
@@ -132,6 +140,12 @@ The student feels the buzz of a flowering sunflower field: rent a hive, watch se
 - [ ] A damp sunflower lot visibly self-heats and loses value.
 - [ ] Specialty oil settlement only pays the premium when its quality gates are met.
 - [ ] Every irreversible action has a preview and a confirmation.
+- [ ] No raw tool name, JSON or provider id appears on a player surface; hive providers are chosen by name.
+- [ ] Hive count is bounded and defaulted, and every price carries its unit in pounds and ¢/lb from preview to settlement.
+- [ ] The hive cost and the estimated boost are shown together before commitment, with the boost marked as an estimate.
+- [ ] The hive booking ends in a receipt, and a missing moisture or test-weight value reads "not published", never zero.
+- [ ] The pollination and lot cards are axe-clean, keyboard complete and overflow-free at 360 px.
+- [ ] A test names the behaviour: the hive preview prices the expected boost against the hive cost and the receipt repeats both.
 
 ## Core dependencies (out of scope)
 

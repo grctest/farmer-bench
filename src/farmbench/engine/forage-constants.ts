@@ -11,14 +11,9 @@ export const FORAGE_STORAGE = {
   bunker: { label: 'Silage bunker', monthlyLossPct: 2.5, costCentsPerKg: 1 },
 } as const;
 
-/**
- * Provisional bale-storage capacity per forage storage kind, in kilograms.
- * Purpose: gives `baleForage` a real intake gate instead of only a lot-count
- * cap, so a full barn visibly refuses a bale and leaves the windrow intact.
- * Owner: engine/forage-constants. Sync: units are kg and must match
- * `ForageLotRecord` quantities; these are uncalibrated `estimate`/`low` figures
- * pending M2-14.
- */
+/** Provisional bale-storage capacity per forage storage kind, in kilograms:
+ * a real intake gate beyond the lot-count cap. Units must match
+ * `ForageLotRecord` quantities; figures are uncalibrated `estimate`/`low`. */
 export const FORAGE_STORAGE_CAPACITY_KG: Readonly<
   Record<ForageStorageId, number>
 > = {

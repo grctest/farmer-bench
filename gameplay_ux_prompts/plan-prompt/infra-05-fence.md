@@ -40,6 +40,9 @@ The fence is the line between your animals and the wide world. You want to ride 
 | Schedule patrol | Asset card | Day, worker | Queues an inspection or patrol |
 | Protect from flood | Storm warning | Asset id | Records protection |
 
+- Repair materials are a bounded whole-number quantity defaulting to the job's requirement, with the unit named; costs clamp at cash on hand.
+- Herd, pasture, crew and asset fields are pickers fed by the farm's own records; a pasture option shows its capacity and fence state so a refused choice is visible before it is made.
+
 ## Screens and panels
 
 - **Fence card:** id, condition bar, due day, overdue chip, `Serves: Pasture 2, Herd 4`, last inspected, and a theft-exposure chip.
@@ -58,6 +61,8 @@ The fence is the line between your animals and the wide world. You want to ride 
 - **On repair:** containment restored, pasture assignable, theft exposure improves, one cost line.
 - **Warnings:** animals near the failed fence, storm, overdue, low condition.
 - **No invisible loss:** a theft line names the fence factor that raised it.
+- **In-dialog receipt:** repair keeps condition before → after, cost, days and the pastures reopened on screen; the theft receipt stays open with its deterrence breakdown.
+- **Deal visible before commitment:** the repair sheet shows crew, materials, days, cost and `Restores: Pasture 2, Herd 4` above the confirm; the pasture sheet shows fence status before assigning.
 
 ## Progression and unlocks
 
@@ -88,6 +93,8 @@ The fence is the line between your animals and the wide world. You want to ride 
 - Pasture lists have text alternatives.
 - Amounts and days use units and separators.
 - Reduced motion keeps the state update.
+- At 360 px the fence card and the pasture lists stack without horizontal scroll; `Repair`, `Assign` and `Fix fence` keep 44 px targets.
+- Axe is clean (no serious/critical) on the fence card and the refusal banner; the banner's link names the fence (`Fix fence F-3`).
 
 ## Player mental model and learnability
 
@@ -102,6 +109,8 @@ The fence is the line between your animals and the wide world. You want to ride 
 - **Ignoring the overdue inspection chip until a pasture is refused** - prevention: the Deadline wall carries the inspection and the fence row shows the due day; recovery: the refusal banner links straight to the repair sheet.
 - **Reading a theft loss as a bare number** - prevention: the theft receipt breaks out the fence's contribution alongside the other deterrence factors; recovery: the receipt can be reopened from Records > Infrastructure.
 - **Repairing the wrong boundary asset** - prevention: the card names the pastures and herds it serves; recovery: the preview lists `Restores: Pasture 2, Herd 4` before the work order is confirmed.
+- **The theft-exposure chip read as certainty** - prevention: it is labelled `exposure` and the tooltip gives the expected loss in dollars; recovery: the theft receipt lists each deterrence factor.
+- **A breakout receipt that reads as blame** - prevention: it leads with the recovery steps and the fence's condition at the time; recovery: repair and round-up are one path from the receipt.
 
 ## Emotional experience and pacing
 
@@ -133,6 +142,11 @@ The fence is the line between your animals and the wide world. You want to ride 
 - [ ] The 140-day inspection clock and condition are visible.
 - [ ] NAV reflects condition once and recovers on repair.
 - [ ] A rejected action changes nothing.
+- [ ] The repair sheet shows crew, materials, days, cost and the pastures reopened before confirm.
+- [ ] The pasture assignment sheet shows fence status per pasture and names the fence when it refuses.
+- [ ] The theft-exposure chip is labelled as exposure, and the theft receipt lists every deterrence factor.
+- [ ] The breakout receipt leads with recovery steps, not blame.
+- [ ] A test names the behaviour: a failed fence refuses the assignment and a repair makes the same pasture assignable.
 
 ## Core dependencies (out of scope)
 

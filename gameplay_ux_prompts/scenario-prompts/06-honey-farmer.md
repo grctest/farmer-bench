@@ -44,6 +44,7 @@ You keep bees and nothing else. Your year is a bloom calendar, a queen you hope 
 | Harvest | Apiary > Honey (Evening) | Hives, storage | Mints the honey lot after capacity, withdrawal, labor and storage checks |
 | Store | Apiary > Honey > Storage | Lot, structure | Moves honey with capacity and revaluation effects |
 | Sell | Apiary > Sell | Lot, buyer channel | Posts a quote with grade, oversupply and standing effects |
+| Treat (detail) | Apiary > Colonies > Treat | Hive picker labelled by strength and queen age; product picker listing only products on hand with stock, efficacy band and honey-withdrawal days; dose bounded to the label rate with a per-hive default | Applies the treatment; the dialog previews the supers affected and the withdrawal end date before Review |
 
 ## Screens and panels
 
@@ -62,6 +63,8 @@ You keep bees and nothing else. Your year is a bloom calendar, a queen you hope 
 - **After commitment:** journal in plain language ("Extracted 84 kg from 6 colonies; 12 h labor booked; no lot created - harvest in the Evening to sell"), inbox with a link to the apiary, cash and inventory deltas.
 - **Warnings:** mite pressure above threshold, treatment withdrawal active, bloom closing, contract delivery date, honey oversupply, storage full, queen failing, winter risk.
 - **Never hide:** the difference between an extraction plan and a saleable harvest lot, the reason a honey lot is held, or whether a fee is a booking fee or full pollination revenue.
+- **The deal is visible before commitment:** the Review step restates hives affected, treatment cost and withdrawal end date, contract hives reserved, extraction labour or the sale quote - and cash before -> after.
+- **In-dialog receipt:** a harvest, treatment or contract acceptance ends with a receipt in the dialog - seal, kg or fee settled, the withdrawal or reservation line, the lesson, and "Do another" - not a toast.
 
 ## Progression and unlocks
 
@@ -94,6 +97,8 @@ You keep bees and nothing else. Your year is a bloom calendar, a queen you hope 
 - The bloom calendar and honey history have a text summary and a table toggle.
 - Reduced motion removes the bee and count-up animations; the numbers are final.
 - 8th-grade copy; Varroa, super, split, requeen and carryover are explained on first use.
+- 360 px width is the reference phone: the bloom strip and contract cards scroll inside their own rows, and the hive card stack stays one column without page overflow.
+- Every touch target is at least 44 px, axe reports no serious or critical violations with the treat dialog open, and each control's accessible name matches its visible label ("Harvest in the Evening", not "mint_lot").
 
 ## Player mental model and learnability
 
@@ -109,6 +114,8 @@ You keep bees and nothing else. Your year is a bloom calendar, a queen you hope 
 - **A treatment is applied without seeing the honey withdrawal** - prevention: the treat dialog states the withdrawal days and the supers affected before confirm; recovery: the Hives chip and the Health log show the countdown.
 - **A contract is accepted without enough hives** - prevention: the offer card shows required hives, reserved colonies and the shortfall; recovery: reassign hives or cancel before the window.
 - **Trust risk - the sale price looks final while oversupply is still moving it** - prevention: the ticket marks the oversupply adjustment as an estimate until settlement; recovery: the settled ticket shows each line and its source.
+- **An uninspected hive shows zero mites** - prevention: "not inspected" with the last inspection date, never 0; recovery: inspect from the Colonies tab before deciding on a treatment.
+- **A product is disabled in the treat picker with no reason** - prevention: each disabled product says "out of stock" or "withdrawal would overlap your harvest"; recovery: links to the shop or the Honey tab.
 
 ## Emotional experience and pacing
 
@@ -142,6 +149,11 @@ You keep bees and nothing else. Your year is a bloom calendar, a queen you hope 
 - [ ] Honey oversupply, carryover and buyer standing are visible before a lot is sold.
 - [ ] A colony loss states its cause and the stores left.
 - [ ] Storage capacity is checked before harvest, not after.
+- [ ] No raw tool name, JSON or id appears on the apiary surface; hives, lots and buyers are pickers labelled by strength, grade and channel.
+- [ ] Every number (mites per 100 bees, kg honey, withdrawal days, hives, fee) is bounded, unit-labelled and defaulted where safe; a missing mite count says "not inspected", never 0.
+- [ ] The treat, harvest and contract dialogs show the deal - cost, withdrawal, lot or fee, cash after - before confirm, and end in an in-dialog receipt.
+- [ ] With the treat dialog open: axe is clean for serious/critical violations, the keyboard path completes, and 360 px has no horizontal overflow.
+- [ ] A test names the extraction-versus-harvest distinction: planning an extraction creates no lot, and only the Evening harvest mints one.
 
 ## Core dependencies (out of scope)
 

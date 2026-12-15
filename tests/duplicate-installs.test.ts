@@ -92,6 +92,40 @@ describe('duplicate sensor installs', () => {
     ).toBe('OK');
   });
 
+  test('a multi-unit order is refused atomically: one active unit per sensor', async () => {
+    const session = await sessionFor('dup-sensor-quantity');
+    const fieldId = session.run.state.fields[0]?.id;
+    if (fieldId === undefined) throw new Error('starting field missing');
+    const cashBefore = session.run.state.finance.cashCents;
+    const result = await invokeTool(session, 'buy_sensor', {
+      sensorId: 'rain_gauge',
+      fieldId,
+      quantity: 2,
+    });
+    expect(result.code).toBe('DUPLICATE_SENSOR');
+    expect(session.run.state.finance.cashCents).toBe(cashBefore);
+    expect(
+      session.run.state.sensors?.filter(
+        (sensor) => sensor.sensorId === 'rain_gauge',
+      ).length ?? 0,
+    ).toBe(0);
+  });
+
+  test('a farm-wide device bought with a field id stays farm-wide', async () => {
+    const session = await sessionFor('dup-sensor-farm-wide-field');
+    const fieldId = session.run.state.fields[0]?.id;
+    if (fieldId === undefined) throw new Error('starting field missing');
+    const first = await invokeTool(session, 'buy_sensor', {
+      sensorId: 'farm_weather_station',
+      fieldId,
+    });
+    expect(first.code).toBe('OK');
+    const station = (
+      session.run.state.extendedSystems?.infoNetwork?.sensors ?? []
+    ).find((sensor) => sensor.sensorId === 'farm_weather_station');
+    expect(station?.fieldId).toBeNull();
+  });
+
   test('an expired sensor does not block a new install', () => {
     const existing = createInstalledSensor({
       id: 'SEN-EXPIRED',

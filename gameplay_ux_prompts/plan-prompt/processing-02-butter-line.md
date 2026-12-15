@@ -42,6 +42,8 @@ You are churning cream into golden blocks of butter. It is a small, precious out
 | Sell | Lot or Market -> Sell | Lot, kg | Cash at market price; gate checked |
 | Hold | Lot -> Hold | - | Ages; risk rises |
 | Status | Line card | - | Capacity, batches, oldest age, next action |
+| Set batch kg | Batch dialog -> kg | Whole kg, 1 to min(180 kg/day, lot kg), default the largest valid batch | In kg -> 4.5% out kg, shelf 45 days and estimated gross preview live |
+- **Picker over id:** raw cream lots are listed with kg, grade and age; buyers come from the outlet list; no lot id is typed.
 
 ## Screens and panels
 
@@ -62,6 +64,8 @@ You are churning cream into golden blocks of butter. It is a small, precious out
 - **Spoilage:** "9 kg of butter expired and lost most of its value."
 - **Lien:** "This stock is pledged - release the lien to sell."
 - **NAV:** line plus stock counted once.
+- **Receipt:** the sale ends in-dialog with the settled lines - "$95/kg x 45 kg = $4,275, lien clear, margin vs milk $" - and "Churn another" / "Done"; a spoiled lot's receipt names the kg lost and the salvage paid.
+- **Deal line:** Review shows the ratio beside the money - "1,000 kg cream -> 45 kg butter - est. $4,275 at $95/kg" - before the batch runs, so the small output is never a surprise after.
 
 ## Progression and unlocks
 
@@ -96,6 +100,8 @@ You are churning cream into golden blocks of butter. It is a small, precious out
 - Units: kg, $/kg, $, days.
 - Numeric kg field plus slider.
 - Reduced motion; screen-reader gauge labels.
+- At 360 px the shop card, batch dialog and sale panel stack without horizontal overflow, and the kg input and slider stay usable in one column.
+- 44 px targets on the slider step buttons; axe clean with the batch dialog open; the aging bar's accessible name matches "10 days left".
 
 ## Player mental model and learnability
 
@@ -111,6 +117,8 @@ You are churning cream into golden blocks of butter. It is a small, precious out
 - **Missing the short 45-day shelf** - prevention: amber at 10 days, red at 3, with kg at risk; recovery: salvage sale of a stale lot.
 - **Over-capacity batches** - prevention: the slider is capped at 180 kg/day; recovery: reduce or split.
 - **Expecting a negotiable price** - prevention: $95/kg is read-only; recovery: net proceeds are shown before sale.
+- **A lot close to expiry shown at full value** - prevention: the lot inspector shows value at risk and "sell soon" beside the estimate; recovery: the salvage sale is one click.
+- **A disabled sell with an invisible lien reason** - prevention: the control reads "Pledged - release the lien"; recovery: the lien release path is linked from the panel.
 
 ## Emotional experience and pacing
 
@@ -142,6 +150,11 @@ You are churning cream into golden blocks of butter. It is a small, precious out
 - [ ] Quality carries from raw lot to finished lot.
 - [ ] NAV counts the line and stock once.
 - [ ] Failures are specific and recoverable.
+- [ ] No lot id, tool name or JSON appears on the shop card, batch dialog or sale receipt; the id sits in Details.
+- [ ] Batch kg is bounded (1 to 180 kg/day and the lot) and defaulted; kg, $/kg and days are labelled everywhere.
+- [ ] The Review step shows the input-to-output ratio, shelf life and estimated gross before the batch runs; the receipt settles the sale.
+- [ ] A near-stale lot shows value at risk, not full value; a lien-blocked sale explains itself in text.
+- [ ] At 360 px no overflow, axe clean with the dialog open; a test names the 45-day aging thresholds.
 
 ## Core dependencies (out of scope)
 

@@ -33,17 +33,9 @@ export function uncalibratedRatePenalty(
   return Math.round(rateCents * penaltyRate);
 }
 
-/** Equipment kinds that carry their own published calibration routine.
- * Purpose: the closed kind union drives the calibrate tool gate and the
- * per-kind interval/hour tables below; the mixer and tank thermostat are
- * included so ration and cooler setting error are persisted, priced
- * calibrations rather than labels; `mower` covers the cutter's cutting-height
- * and conditioner band so an uncalibrated cut is disclosed before acreage.
- * Owner: engine/calibration. Sync: every kind needs an entry in both tables
- * and in the calibrationDays seam doc comment. `baler` covers the bale
- * density/pickup setting and `mulcher` the residue-incorporation setting;
- * both are provisional estimate/low routines with bounded effects.
- */
+/** Equipment kinds that carry their own published calibration routine. Every kind
+ * needs an entry in both interval/hour tables; baler and mulcher routines are
+ * provisional with bounded effects. */
 export const CALIBRATION_KINDS = [
   'planter',
   'sprayer',
@@ -99,12 +91,9 @@ export const CALIBRATION_INTERVAL_DAYS: Readonly<
 };
 
 /**
- * Mower setup carried on the machine for forage-quality settlement.
- * Purpose: a cutter's published cutting height, conditioner and windrow width
- * become state-derived inputs to a disclosed quality loss rather than caller
- * labels. Owner: engine/calibration; the catalog machine row owns the routine.
- * Sync: all fields are optional so legacy machines stay neutral; units are mm,
- * boolean and m respectively, and tolerances below must match those units.
+ * Mower setup for forage-quality settlement: cutting height, conditioner and
+ * windrow width as state-derived inputs (mm, boolean, m). Optional, so legacy
+ * machines stay neutral.
  */
 export interface MowerSettings {
   readonly cuttingHeightMm?: number;

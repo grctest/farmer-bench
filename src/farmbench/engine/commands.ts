@@ -1,8 +1,6 @@
-// @intentional-unwired: `executeCommand` is a public planning/CLI surface that
-// applies an arbitrary caller-supplied effect plan; no engine tick or
-// work-order completion path may invoke it safely. Machine-filed records
-// come from `operations-log.ts#recordCompletedWorkOrder` (scheduler
-// completion) and the explicit `file_log_entry` tool. Kept unwired on purpose.
+// @intentional-unwired: `executeCommand` applies an arbitrary caller-supplied effect
+// plan and no engine tick or work-order completion path may invoke it safely; kept
+// unwired on purpose; machine-filed records come from `operations-log.ts#recordCompletedWorkOrder` and `file_log_entry`.
 /** Defines and executes validated commands through planning, effects, and audit logging. */
 import { canonicalHash } from '../core/canonical.ts';
 import { applyEffects, type Effect, hashEffects } from './effects.ts';

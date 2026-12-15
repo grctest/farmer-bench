@@ -39,6 +39,8 @@ You are grading the yard and pushing snow before the animals and the crew have t
 | Service / repair | Attachment detail | Option | Restored condition; cost |
 | Lay up / sell | Attachment detail | Shed / sale type | Stored or disposed |
 
+- Loader, attachment and work-order structure are chosen from named pickers, never typed ids; the price tab defaults to new, the sale quantity to zero, and condition is a bounded 0-100% with hours as whole numbers.
+
 ## Screens and panels
 
 - **Shop card:** 2.1 m width (widest), "Construction / grading / snow", instant delivery, three labelled prices.
@@ -53,6 +55,8 @@ You are grading the yard and pushing snow before the animals and the crew have t
 - **After:** "+10% structure condition", fuel and wear lines.
 - **Warnings:** wrong attachment for the job, wet/frozen site, grounded machine, reserve fuel.
 - **Distinctness:** the blade is its own Holdings row and NAV line.
+- **Receipt, in the dialog:** after the construct order the job card stays open with the seal, "+10% structure condition" (before → after), hours, litres drawn and wear, and a "Do another job" action - the result never vanishes into a toast.
+- **Deal visible before commitment:** the order review restates condition before → after, 0.5 h switch, estimated fuel against the 70 L tank with the 5 L reserve marked, and any repair cash, so the player confirms a full picture rather than a bare button.
 
 ## Progression and unlocks
 
@@ -84,6 +88,8 @@ You are grading the yard and pushing snow before the animals and the crew have t
 - Units: m, h, L, %, $.
 - Reduced motion.
 - Screen-reader labels.
+- At 360 px the loader bay stacks its three attachment slots in one column with 44 px switch and price buttons and no horizontal overflow.
+- Axe serious/critical clean on the shop card and the construct job card, with the visible "Construction / grading / snow" wording matching the attachment's accessible name.
 
 ## Player mental model and learnability
 
@@ -99,6 +105,8 @@ You are grading the yard and pushing snow before the animals and the crew have t
 - **Working a wet or frozen site** - prevention: the weather wear warning appears before the order binds; recovery: wait, force with the visible wear, or repair first.
 - **Reading the blade as a separate vehicle** - prevention: it stays an attachment row with the loader named as the base; recovery: the Holdings row and NAV line keep the parent link.
 - **Ignoring the reserve** - prevention: the fuel line shows the 5 L reserve and the tank source; recovery: refuel the loader, then the job is queued.
+- **A disabled "Start construct" with an invisible reason** - prevention: the button carries the block on its face (wrong attachment, grounded, too wet); recovery: each reason links to the switch, repair or wait action.
+- **Reading the fuel estimate as settled litres** - prevention: the order card marks litres "(estimate)" and the job report replaces them with actuals; recovery: the report keeps estimate and actual side by side.
 
 ## Emotional experience and pacing
 
@@ -131,6 +139,11 @@ You are grading the yard and pushing snow before the animals and the crew have t
 - [ ] Service/repair/lay-up settle once.
 - [ ] Refusals are specific and safe.
 - [ ] The AI cockpit can replay the job.
+- [ ] No raw tool name, JSON or attachment id appears on the shop card, job card or receipt; ids stay in the title.
+- [ ] Every number is bounded and unit-labelled (m, h, L, %, $); the used price shows condition 58% and 2,000 h before purchase.
+- [ ] The construct order shows condition before → after, switch time and fuel estimate with the reserve before it binds, and ends in an in-dialog receipt.
+- [ ] At 360 px there is no horizontal overflow, slots and buttons are 44 px targets, and axe reports no serious/critical violations.
+- [ ] A test names the once-per-order condition gain and the reserve-fuel refusal.
 
 ## Core dependencies (out of scope)
 

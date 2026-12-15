@@ -1,77 +1,73 @@
-# Night asset effects - gameplay UX analysis
+# Night asset effects and wear - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/extra-prompts/operations/15-night-asset-effects-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the engine gates each automation asset on power and service, applies its effect once per night and wears it once only when it did real work, and the Equipment desk exposes condition, rule, power and upkeep records, but there is no Asset rack with badges and no Night brief that says what each asset did or why it was skipped.
+Partially supported - installed automation cards show condition, service due, rated load, last-run outcome and labour saved, and the power panel explains grid/backup state and which assets are paused by power, but the cards lack explicit power/service badges with reasons, a per-asset Night line with effect and wear, wear history and a service-ready preview.
 
 ## What the prompt asks for
 
-- An Asset rack: one card per automation asset with effect summary, power badge, service badge, condition bar and a "last night" line.
-- Power gates the effect; an unpowered asset applies nothing.
-- Service gates eligibility; a lapsed asset is ineligible until serviced.
-- Each night applies the asset's effect exactly once.
-- Wear is charged once per night, not per call or per log line.
-- Honest negatives: cutting power or letting service lapse shows "did not run", not a silent skip.
-- The Night brief reports what each asset did ("Irrigation controller - watered 12 beds - wear 2%").
-- Maintenance is planned from a condition history, one line per night.
+- Profile, effect, power status, service state and condition are visible before night.
+- An unpowered asset applies no night effect; a lapsed asset is ineligible until serviced.
+- Each night applies the asset's effect exactly once and wears it exactly once.
+- Cutting power or letting service lapse shows "did not run", not a silent skip.
+- The Night brief reports what each asset did and what wear it took.
+- Service previews cost and the first eligible night; power is a labelled toggle with its consequence.
+- Condition is a bar plus a percentage; power and service each have their own word and reason.
 - The student learns that automation has upkeep, not just a purchase price.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Asset list with effect, power, service, condition | partial | partial | partial | Equipment desk automation list and rule drawer read generic records (`equipment-desk.tsx:1339-1410`, `automation-plan.ts:40-55`); `get_automation_status` reports everything (`operations.ts:778-830`) but is a specialist tool |
-| Power badge | partial | partial | partial | Power panel lists assets, alerts and outages (`power-panel.tsx:119-160`); per-asset power state is not joined to the automation list |
-| Service badge and countdown | partial | partial | partial | A generic service queue table reads `serviceDueDay`, days left, fee and resale from records (`equipment-desk.tsx:1570-1615`, `automation-plan.ts:285-299`); the engine's per-asset `serviceDue`, `wornOut` and eligibility (`automation-assets.ts:645-706`) are not joined to it |
-| Power gate enforced | yes (engine) | yes (engine) | yes (engine) | `runNightAutomations` checks `powerAvailable` and `automationLoadWithinBackup` before executing (`automation.ts:524-527`); paused assets are listed by `pausedAutomationAssetsForState` (`automation-assets.ts:306-340`) |
-| Service gate enforced | yes (engine) | yes (engine) | yes (engine) | A worn-out asset is never returned by `assetForRule`/`assetsForRuleKind` (`automation-assets.ts:340-365`); servicing restores it (`:529-560`) |
-| One effect per night | yes (engine) | yes (engine) | yes (engine) | `executeAutomationAsset` runs one effect per asset (`automation.ts:182-222`), and `wornAssets` prevents a second execution in the same pass (`:514-530`) |
-| One wear per night | yes (engine) | yes (engine) | yes (engine) | `useAutomationAsset` decrements condition by exactly one and only when `didWork` (`automation-assets.ts:245-265`, `automation.ts:188-221`) |
-| "Did not run" negative state | no | no | no | Skips are engine-internal (`automation.ts:524-527`); no UI says "no power - no effect, no wear" |
-| Night brief per asset | no | no | no | `DayResultObservation` carries notices (`observe.ts:2864-2876`) but no frontend reads `yesterday`; the day recap is a generic delta list (`day-recap-dialog.tsx:20-50`) |
-| Condition history (one line per night) | no | no | no | Only the current `conditionPct` is shown in the rule drawer; no history is projected |
-| Service action reachable | no | partial | partial | `service_automation` (`operations.ts:746-775`) is a specialist tool with no curated frontend entry (`action-catalog.ts:1250-1265`) |
+| Asset profile, power, service, condition before night | partial | partial | partial | Asset card in the Equipment desk (`equipment-desk.tsx:2327-2469`) reads the automation slice (`automation-plan.ts:420-490,493-560`); condition gauge `:2397-2408`; no power badge and only a binary service badge `:2391-2395` |
+| Power gate | yes (engine) | yes (engine) | yes (engine) | `powerAvailable` and serviced-assets-without-power (`automation-assets.ts:292-330`); `assetForRule` skips unpowered assets |
+| Service gate | yes (engine) | yes (engine) | yes (engine) | Service due at 10% and worn-out handling (`automation-assets.ts:664-707`); a worn asset stops being returned (`:246-274`) |
+| One effect per night | yes (engine) | partial | partial | Last-night executions list per rule with applied/reason (`day-recap-dialog.tsx:76-125`; type `automation-plan.ts:441-450`) |
+| One wear per night | yes (engine) | no | partial | `useAutomationAsset` wears one point per night (`automation-assets.ts:246-274`); the recap says wear is charged once but no history is projected (`day-recap-dialog.tsx:122-124`) |
+| Honest "did not run" | partial | partial | partial | Card shows last run "ran / did not run · reason" (`equipment-desk.tsx:2422-2427`); execution rows `:100-118` in the recap |
+| Wear history per night | no | no | no | Only current `conditionPct`; no per-night lines |
+| Service preview (cost + first eligible night) | partial | partial | partial | Service button shows cost (`equipment-desk.tsx:2444-2448`); "Service by day X" `:2428-2430`; no eligible-night preview in the dialog |
+| Per-asset power toggle | no | no | no | No asset-level power tool; power is farm-wide via the Power panel (`power-panel.tsx:124-260`) |
+| Night brief line with effect and wear | partial | partial | partial | Execution rows name asset, ran/did not run and reason; no effect amount and no wear (`day-recap-dialog.tsx:96-118`) |
 
 Legend: yes = present and complete; partial = present but incomplete, generic, or only on another surface; no = absent.
 
 ## Gaps
 
-- There is no Asset rack. Automation appears as a generic record list inside the Equipment desk (`equipment-desk.tsx:1339-1410`), and power is a separate panel (`power-panel.tsx:119-160`), so the player cannot see power, service and condition for one asset together.
-- The service queue table shows generic record fields (`equipment-desk.tsx:1570-1615`) but no asset card joins service state with power state and the last-night effect; `automationServiceObservation` and `automationAssetConditionAlerts` (`automation-assets.ts:645-730,801-830`) reach only the specialist status tool and the alerts list.
-- Skips are silent: when power is out, `runNightAutomations` simply does not execute, and no notice is appended for the skip; the "no effect, no wear" line the prompt asks for does not exist.
-- Effect notices are appended per asset (`automation.ts:129-178`), but notices are not exposed in `TurnContext` and the journal has no notices tab (`journal-panel.tsx:30-125`), so the "last night" line has no source.
-- There is no condition history, so planning maintenance before a breakdown is impossible; the only signal is the generic service-due alert.
-- The power panel shows a fleet summary and outages but no per-asset eligibility (`power-panel.tsx:119-160`).
-- `service_automation` is hidden in "More chores" (`GameScreen.tsx:865-880`), so the main maintenance verb is three clicks deep.
+- The asset card has no power badge. Power appears only as a kW figure (`equipment-desk.tsx:2388-2390`) and as a farm-wide "Automation paused by power" list on another panel (`power-panel.tsx:231-234`), so an asset card cannot say "No power - grid down, generator reserve 3 h".
+- Service is shown only when already due ("Service due" / "Worn out", `equipment-desk.tsx:2391-2395`); `serviceDueDay` is published but rendered as a calendar day (`:2428-2430`) rather than "due in 2 nights", and a healthy asset has no service line at all.
+- Wear is a single condition gauge with no per-night line. The recap explicitly states "no condition history is projected" (`day-recap-dialog.tsx:122-124`), so the player cannot verify the once-per-night rule or spot a double charge.
+- The Night brief rows derive the asset id by stripping an `asset:` prefix from `ruleId` (`day-recap-dialog.tsx:101`), a string convention rather than a published field; a rule id without that prefix shows a raw id.
+- No asset-level power toggle exists, so "cut power" can only be done at the utility, not from the card that shows the consequence.
+- `AutomationAssetCard.serviceDue` is binary, so the "service badge counts down" usability goal has no countdown.
+- No wear amount per night and no "effect applied" summary (beds watered, hours saved) in the brief; the card's labour figures are daily totals, not last-night results.
 
 ## Proposed UX
 
-- **Asset rack (Equipment > Automation):** a grid of compact cards, one per asset: icon, name, one-line effect ("waters 12 beds at dawn"), power badge ("Powered" or "No power - generator down"), service badge ("Serviced" or "Service due in 2 nights"), a condition bar with "74%", and a "Last night: watered 12 beds - wear 1%" line.
-- **Power badge detail:** clicking it opens the power source, "Grid down - backup generator carries 6 of 9 kW. This asset is paused."
-- **Service badge detail:** "Service costs $180 and restores 100%. It will be ready tomorrow night." with the Service button inline.
-- **Skipped card state:** a muted card with "Did not run - no power. No effect, no wear." so a skip is never mistaken for a quiet success.
-- **Night brief:** a short list at day start, one line per asset: ran / skipped, effect summary, wear charged once, and the resulting condition. It reuses the existing `yesterday` observation rather than inventing a new log.
-- **Condition history:** an expandable strip under the condition bar, one line per night ("Day 40: ran, -1% -> 74%"), so a double charge would be visible as two lines.
-- **Maintenance planner:** a small "Service queue" ordered by nights until due, with the total cost.
-- **Empty state:** "No automation assets yet. Buy one to automate night work."
-- Primary flow: scan the rack -> open a card -> read power and service -> service or restore power -> read the Night brief next morning -> confirm one effect and one wear line.
+- **Asset rack card.** Icon and name, one-line effect summary, a power badge ("Powered" / "No power - grid down" with the source), a service badge ("Serviced" / "Service in 2 nights"), a condition bar with "74%" and a last-night line "Watered 12 beds · wear 1%".
+- **Skipped entry.** "Barn fan - no power - no effect, no wear" in muted text, never a silent absence.
+- **Condition detail.** A small disclosure with one line per night ("Day 42: ran, 2% wear"), summed against the current condition so a double charge is visibly impossible.
+- **Service dialog.** Cost, crew hours and "Eligible again tonight" or "First eligible night: day 44" before confirm; the receipt settles cost, hours and the first eligible night on the card.
+- **Power toggle.** A labelled switch on the card ("Power on - stops tonight if turned off") that routes to the farm utility when per-asset switching is not supported, and says which it is doing.
+- **Night brief.** "Irrigation controller - powered, serviced - watered 12 beds - wear 1% - condition 74%", grouped under the existing Night close section.
+- **Empty state.** "No automation assets yet. Buy one to automate night work."
 
 ## Data and server needs
 
-- Expose installed assets with `id`, `kind`, `conditionPct`, `wornOut`, `serviceDue`, `serviceDueDay`, `serviceCostCents` and `enablingTool` from `automationServiceObservation` (`automation-assets.ts:645-706`) in `TurnContext`.
-- Expose per-asset power eligibility from `pausedAutomationAssetsForState` (`automation-assets.ts:306-340`), plus `automationLoadKw` and `automationLoadWithinBackup` (`observe-views.ts:1665-1668`).
-- Add a structured `NightAssetBrief` from the Night loop's `executions` and effect notes (`automation.ts:129-178,498-560`) with `assetId`, `ran`, `skipReason`, `effectSummary`, `wearCharged` and `conditionAfter`; do not derive it in the client.
-- Persist a bounded per-asset wear history (one entry per night) beside `conditionPct`, or project it from the existing notices.
-- Type the asset records in `EntityRecordView` with stable field names instead of regex-matched keys (`automation-plan.ts:40-55`).
-- The power and service gates and the once-per-night rule stay engine authority (`automation.ts`, `automation-assets.ts`, `power-system.ts`); the UI displays them.
+- Extend the automation asset view (`automation-plan.ts:420-490`) with `powered`, `powerReason`, `serviceNightsRemaining`, `lastEffectSummary`, `lastWearPct` and a bounded `wearHistory` from `automationServiceObservation` (`automation-assets.ts:671-707`) and `useAutomationAsset` (`:246-274`).
+- Publish the wear charge and effect summary per night in the automation execution record instead of only `applied`/`reason` (`automation-plan.ts:441-450`).
+- Add `assetId` directly to each execution row rather than deriving it from `ruleId`.
+- Expose a power action per asset (or an explicit "power is farm-wide" field) so the toggle can be honest.
+- Keep power, service and once-per-night effect/wear as engine authority (`automation-assets.ts:246-330`); the UI reports them.
 
 ## Accessibility
 
 - Power and service are icon plus text, never colour alone.
 - Condition is a bar plus a percentage; wear lines carry units ("1%") and tabular figures.
-- The rack is keyboard-navigable and each card announces its eligibility and last-night line.
+- The rack is a list of cards; Tab moves between cards, Enter opens one, Service and Power are reachable in order, Escape closes and returns focus.
+- At 360 px the condition bar, badges and last-night line stack under the asset name; the power switch and service button meet the 44 px target.
 - Reduced motion: condition updates instantly; no spinning machinery.
 - Sound is opt-in: a soft hum when an asset runs and a quiet clunk when it is skipped.
 
@@ -79,16 +75,18 @@ Legend: yes = present and complete; partial = present but incomplete, generic, o
 
 - **Prerequisites:** the student knows machines need power and maintenance.
 - **Likely misconception:** "Bought automation runs forever for free." The power, service and wear badges correct it.
-- **First success:** a powered, serviced asset doing its job and showing exactly one wear line.
+- **First success:** a powered, serviced asset doing its job and showing one wear line.
 - **Teaching order:** asset card -> power -> service -> night effect -> wear -> skip states.
 - **Safe practice:** Practice mode; power can be toggled and service is receipted.
 
 ## Usability risks
 
-- **An unpowered asset still runs** - prevention: the power gate is enforced and the card says "did not run"; recovery: the power badge and toggle.
-- **Wear is charged twice** - prevention: one charge per night and one log line (`automation-assets.ts:245-265`); recovery: the condition history sums to one line per night.
-- **A lapsed asset looks fine** - prevention: the service badge counts down; recovery: service is one click from the card.
+- **An unpowered asset still runs** - prevention: the power gate is enforced and the brief says "did not run"; recovery: the power badge and toggle.
+- **Wear is charged twice** - prevention: one charge per night and one log line; recovery: the condition history sums to one line per night.
+- **A lapsed asset looks fine** - prevention: the service badge counts down; recovery: service is one click away.
 - **Trust risk - the card's condition disagrees with the log** - prevention: both come from the engine's asset state; recovery: "Report a mismatch" keeps the night and asset id.
+- **An asset is disabled with no visible reason** - prevention: no-power and lapsed service are separate badges with their own words, and the fix for each is on the card; recovery: the badge links to the utility or the service action.
+- **A missing condition reads as 100%** - prevention: an unpublished condition shows "not available", not a full bar; recovery: the condition history lists the known nights.
 
 ## Emotional experience and pacing
 
@@ -100,7 +98,7 @@ Legend: yes = present and complete; partial = present but incomplete, generic, o
 ## Juice and feedback moments
 
 - **Asset runs** (level 2): the effect line lands in the Night brief and the condition bar drops one notch; reduced motion: static line and bar; sound: a soft mechanical hum, opt-in.
-- **Service restored** (level 2): the service badge resets and the card glows once; reduced motion: static badge; sound: a short wrench-and-chime, opt-in.
+- **Service restored** (level 2): the service badge resets and the asset glows once; reduced motion: static badge; sound: a short wrench-and-chime, opt-in.
 - **All assets healthy** (level 3): the rack settles with every badge green and the night summary closes; reduced motion: static rack; sound: a warm maintenance motif, opt-in.
 
 ## Open questions
@@ -114,29 +112,17 @@ Legend: yes = present and complete; partial = present but incomplete, generic, o
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] An unpowered asset applies no night effect, and the card says so.
+- [ ] An unpowered asset applies no night effect, and the skip is stated.
 - [ ] An unserviced asset is ineligible until serviced.
 - [ ] Each asset applies its effect exactly once per night.
 - [ ] Wear is charged exactly once per night, and the history shows one line per night.
 - [ ] Power status, service state and the single wear charge are inspectable each night.
+- [ ] No raw asset id, profile key or JSON appears on a player surface; the asset reads by name and its profile in plain words.
+- [ ] Condition is a percentage with a text value, and power and service each have their own word and reason.
+- [ ] Service previews its cost and first eligible night, and the Night brief line receipts each night's effect and wear.
 
 ## Core dependencies (out of scope)
 
-- The engine owns asset profiles, the power and service gates, and the once-per-night effect and wear (`automation.ts`, `automation-assets.ts`); the UI displays them.
-- Farm utilities determine power availability (`power-system.ts`); the asset card reflects the utility state.
+- The engine owns asset profiles, the power and service gates, and the once-per-night effect and wear (`automation-assets.ts:246-330`); the UI displays them.
+- Farm utilities determine power availability; the asset card reflects the utility state.
 - Crew hours for service come from the labour systems; the receipt reports the settlement.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
-- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
-- **Still open:**
-  - There is no Asset rack. Automation appears as a generic record list inside the Equipment desk (`equipment-desk.tsx:1339-1410`), and power is a separate panel (`power-panel.tsx:119-160`), so the player cannot see power, service and condition for one asset together.
-  - The service queue table shows generic record fields (`equipment-desk.tsx:1570-1615`) but no asset card joins service state with power state and the last-night effect; `automationServiceObservation` and `automationAssetConditionAlerts` (`automation-assets.ts:645-730,801-830`) reach only the specialist status tool and the alerts list. - likely addressed - verify (Night desk)
-  - Skips are silent: when power is out, `runNightAutomations` simply does not execute, and no notice is appended for the skip; the "no effect, no wear" line the prompt asks for does not exist.
-  - Effect notices are appended per asset (`automation.ts:129-178`), but notices are not exposed in `TurnContext` and the journal has no notices tab (`journal-panel.tsx:30-125`), so the "last night" line has no source.
-  - There is no condition history, so planning maintenance before a breakdown is impossible; the only signal is the generic service-due alert.
-  - The power panel shows a fleet summary and outages but no per-asset eligibility (`power-panel.tsx:119-160`).
-  - `service_automation` is hidden in "More chores" (`GameScreen.tsx:865-880`), so the main maintenance verb is three clicks deep.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

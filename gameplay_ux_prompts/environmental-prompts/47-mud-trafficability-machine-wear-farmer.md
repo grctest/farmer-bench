@@ -41,6 +41,10 @@ You are at the field gate with a loaded machine and a job that should have run y
 | Repair a machine | Machine card > Repair | Machine | Quote, downtime and the orders it unblocks |
 | Review the queue | Queue tab | - | Blocked and ready orders with reasons |
 
+- Field and machine are pickers showing fit verdict and wear, never ids; a field that is saturated or frozen is listed with its reason instead of being silently absent.
+- The job preview presents estimated wear (%), litres, stuck-risk band and next fit window in one bounded block, each tagged estimate, before Schedule is pressed; a blocked field disables it with the reason on the button.
+- Repair quotes show cost, downtime and the orders unblocked as a list, so the repair decision is priced, not guessed.
+
 ## Screens and panels
 
 - **Trafficability card:** moisture with a unit, a frozen flag, a fit verdict and the reason in plain words; the card stamps when the reading was taken.
@@ -56,6 +60,8 @@ You are at the field gate with a loaded machine and a job that should have run y
 - **After commitment:** a receipt with wear added, litres burned and the job result; a breakdown card if the machine went down.
 - **Warnings:** a field near saturation, a freeze overnight, a machine close to a wear threshold, a queue building behind one wet field.
 - **Never hide:** that the next fit window is an estimate, that the trafficability reading has an age, or that forcing a job has a real chance of a breakdown.
+- **The deal is visible before commitment:** the preview shows wear added, litres burned and stuck risk for this pass, and the block reason for this field today, before Schedule.
+- **In-dialog receipt:** the job receipt stays in the preview - wear after, fuel burned, time taken, or the block and its reason - plus a link to the breakdown card when one posted.
 
 ## Progression and unlocks
 
@@ -83,6 +89,8 @@ You are at the field gate with a loaded machine and a job that should have run y
 - Moisture, wear, fuel and time carry units and tabular figures; estimates are tagged.
 - Reduced motion: the wear bar snaps to its new value with a short highlight.
 - Plain copy: "trafficability", "wear" and "stuck risk" are explained on first use.
+- The preview dialog is keyboard complete: Escape returns to the queue with focus on the order, the confirm names the field and machine, and a blocked confirm is reachable but announces its reason.
+- At 360 px the trafficability card and preview stack with no horizontal overflow, wet/frozen/fit are text plus icon, and the map's text summary matches the shaded areas (axe serious/critical clean).
 
 ## Player mental model and learnability
 
@@ -98,6 +106,8 @@ You are at the field gate with a loaded machine and a job that should have run y
 - **Wear creeps up unnoticed** - prevention: the machine card shows the bar and the last job's contribution; recovery: the repair quote shows what is left.
 - **A breakdown is blamed on bad luck** - prevention: the receipt names the wear and the mud that caused it; recovery: the history tab shows the pattern.
 - **The next fit window is trusted as certain** - prevention: estimate styling and a weather band; recovery: the morning check is the settled answer.
+- **A machine with no wear reading reads as pristine** - prevention: "wear unavailable" with its reason, and the stuck-risk band degrades to "unknown"; recovery: a machine check order fills the reading.
+- **A blocked order looks like a lost order** - prevention: the queue chip says "blocked by field fit" with the next window; recovery: the order stays in the queue and resumes when the field turns fit.
 
 ## Emotional experience and pacing
 
@@ -128,6 +138,11 @@ You are at the field gate with a loaded machine and a job that should have run y
 - [ ] The job receipt shows wear and fuel for muddy or frozen work.
 - [ ] The work window closes when the field is unfit.
 - [ ] The next fit window is labeled as an estimate.
+- [ ] No raw tool name, JSON or field/machine id appears on a player surface; the preview shows wear, fuel and stuck risk before commitment and the receipt reports them after.
+- [ ] Moisture, wear and fuel are unit-labelled, the reading's age is stamped, and an unknown value is "unavailable", never zero wear or zero moisture.
+- [ ] A blocked field or machine is a disabled option with a visible reason, and no default selection is blocked.
+- [ ] The trafficability card and preview have no horizontal overflow at 360 px and pass axe with no serious/critical violations.
+- [ ] A test names the behaviour: a saturated field blocks scheduling with its reason, and a forced job posts wear and fuel on the receipt.
 
 ## Core dependencies (out of scope)
 

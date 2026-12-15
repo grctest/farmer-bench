@@ -38,6 +38,7 @@ There is a creek along your south line, and it is both a neighbour and a respons
 | Adjust setback | Application dialog → Setback | distance | Gate recalculates |
 | Respond to a complaint | Creek card → Complaints | response | Standing effect with a reason |
 | Check water rights | Water card | none | Right, limits and any curtailment |
+| Pick a field | Manure or spray dialog → Field | field from the named list with its distance to the creek | Fields inside the setback show blocked with the distance |
 
 ## Screens and panels
 
@@ -54,6 +55,8 @@ There is a creek along your south line, and it is both a neighbour and a respons
 - **Warnings:** "Cedar Creek is 0.4 km south. The setback isn't met." "Runoff risk is high after rain."
 - **After commitment:** the application result, a standing delta if a complaint occurs, and a journal line.
 - A blocked application is non-destructive: no input is consumed.
+- **The deal, visible before commitment:** the gate row already carries the check; restate field, rate, buffer, distance and required setback in one summary above Confirm.
+- **In-dialog receipt:** a passed or refused application stays in the dialog with the consumed inputs (or none), the standing change and "Try another field", so the result is not only a journal line.
 
 ## Progression and unlocks
 
@@ -83,6 +86,8 @@ There is a creek along your south line, and it is both a neighbour and a respons
 - The map has a list equivalent for the fields and their setback status.
 - Reduced motion removes water animation.
 - Complaint dialogs explain the complaint kind before the response options.
+- The gate row, field picker and buffer control are keyboard-complete, the application dialog fits 360 px with no horizontal overflow, and the field and setback controls keep 44 px targets.
+- Axe is clean of serious/critical violations in the manure dialog, and the gate row's accessible name states pass or blocked plus the distance and required setback, matching the visible text.
 
 ## Player mental model and learnability
 
@@ -97,6 +102,8 @@ There is a creek along your south line, and it is both a neighbour and a respons
 - **Applying inside the setback without noticing** - prevention: the gate row sits in the dialog with the distance and the required setback; recovery: Adjust or Change field keeps the product and rate values.
 - **Reading a standing drop as a random penalty** - prevention: the creek card lists the cause (runoff, odour, drift) beside the delta; recovery: Respond, Add buffer or Review storage from the complaint card.
 - **Trusting the map band alone for distance** - prevention: the distance is written in the player's unit setting beside the band; recovery: the gate row recomputes as the buffer changes.
+- **A refused application looking like it consumed inputs** - prevention: the receipt line says "No inputs used" after a block; recovery: the dialog keeps the field, rate and buffer for a retry.
+- **A unit mismatch between the map and the gate row** - prevention: both follow the player's unit setting and label it ("150 ft"); recovery: changing the setting re-renders both values together.
 
 ## Emotional experience and pacing
 
@@ -124,6 +131,11 @@ There is a creek along your south line, and it is both a neighbour and a respons
 - [ ] Standing changes are visible with a reason.
 - [ ] The water body is shown as a counterparty with a working relationship, not a persona.
 - [ ] No application near water can bypass the gate.
+- [ ] No raw tool name, JSON or water-body id appears on the creek card; it says "Cedar Creek, water body - setback applies".
+- [ ] The buffer and field values are bounded and unit-labelled, and the required setback is shown beside the chosen buffer.
+- [ ] The application summary restates field, rate, buffer, distance and gate result before confirm, and a pass or refusal ends in an in-dialog receipt.
+- [ ] A refused application states "No inputs used" and keeps the entered values for a retry.
+- [ ] At 360 px the dialog does not overflow horizontally, axe is clean of serious/critical violations, and a test names the setback gate block.
 
 ## Core dependencies (out of scope)
 

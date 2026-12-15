@@ -272,11 +272,10 @@ const UPTAKE_BASELINES: Readonly<Record<string, CropUptakeBaseline>> = {
     includesBiologicalNitrogenFixation: true,
     biologicalNitrogenFixationFraction: 0.3,
   },
-  // Provisional ornamental baselines (estimate/low). Purpose: tie gross uptake
-  // to the catalog nitrogen references (130/95 lb N/ac) at the published bunch
-  // ceilings so bunch yield scaling and net removal share one basis. Owner:
-  // nutrient-demand; Sync: N equals the catalog reference at 12,000 / 5,400
-  // bunch/ac; P2O5 (60/45 lb/ac) and K2O (120/75 lb/ac) mirror the removal rows.
+  // Provisional ornamental baselines (estimate/low): tie gross uptake to the
+  // catalog N references (130/95 lb N/ac) at the published bunch ceilings so
+  // yield scaling and net removal share one basis (12,000/5,400 bunch/ac);
+  // P2O5 60/45 and K2O 120/75 lb/ac mirror the removal rows.
   cut_flowers: {
     targetYield: 12_000,
     targetYieldUnit: 'bunch/ac',
@@ -378,10 +377,9 @@ const NUTRIENT_REMOVALS: Readonly<Record<string, NutrientRemovalBaseline>> = {
     phosphorusP2O5LbPerUnit: 12,
     potassiumK2OLbPerUnit: 45,
   },
-  // Provisional per-bunch net exports (estimate/low). Purpose: settlement must
-  // remove nutrients in bunch units without treating a bunch as a bushel or a
-  // ton. Owner: nutrient-demand; Sync: N coefficients are the catalog nitrogen
-  // references divided by the bunch yield ceilings; P/K follow the paired
+  // Provisional per-bunch net exports (estimate/low): settlement must remove
+  // nutrients in bunch units, never treating a bunch as a bushel or a ton. N is
+  // the catalog reference divided by the bunch ceiling; P/K follow the paired
   // uptake baselines above (60/120 and 45/75 lb/ac at ceiling yield).
   cut_flowers: {
     yieldUnit: 'bunch',
@@ -552,11 +550,8 @@ export function cropNitrogenFixationFraction(
 
 /**
  * Converts a yield quantity into the units expected by the nutrient model.
- * Purpose: bunch counts convert through the crop's catalog net weight, never
- * through the weight/bushel table (a bunch is not a bushel or a ton).
- * Owner: nutrient-demand; this helper is private, so both call sites in this
- * module pass `cropId` explicitly and there is no external caller to update.
- * Sync: net weights come from flower-contract's `flowerBunchesToPounds`.
+ * Bunch counts convert through the crop's catalog net weight, never the
+ * weight/bushel table (a bunch is not a bushel or a ton).
  */
 function convertYieldUnits(
   value: number,

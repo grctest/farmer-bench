@@ -1,21 +1,8 @@
 /**
- * Roll-up cache with dirty-version (Phase 2 §H/H1).
- *
- * Pure memo over `zoneMean` / `fieldRollup` (spatial `layers.ts`): zone
- * means are cached per tick and invalidated by an explicit dirty-version
- * bump. Scouting / soil-test / observation readers call the cached entry
- * point instead of recomputing, so M/A/E ticks never pay a full rescan.
- *
- * Determinism: the cache never changes engine math — a cached hit returns
- * exactly the value a fresh `zoneMean` call would produce for the same
- * raster bytes at the same version. Bumping the version only forces
- * recompute; it cannot alter hashes. No RNG, no wall-clock, no `node:`
- * imports (arch gate holds).
- *
- * Hookup (scheduler/index.ts, cache-hookup only): `markRollupDirty` is
- * called when zone commits land during the advance loop. The W2-B grid
- * tick will call it after dirty-chunk writes; until then the scheduler
- * hook keeps every consumer coherent.
+ * Roll-up cache with dirty-version: a pure memo over `zoneMean` /
+ * `fieldRollup`, invalidated by an explicit version bump. A cached hit equals
+ * a fresh call for the same raster bytes at the same version; bumping only
+ * forces recompute and cannot alter hashes. No RNG, wall-clock or `node:` imports.
  */
 
 import {

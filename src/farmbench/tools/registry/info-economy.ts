@@ -16,7 +16,6 @@ import {
   sensorNoiseMultiplier,
 } from '../../engine/info-sensors.ts';
 import {
-  addInfoDays,
   type ForecastVariable,
   infoDate,
   type MarketingPlanCrop,
@@ -109,7 +108,8 @@ export {
 } from './info-common.ts';
 
 const MAX_SENSORS = 40;
-const MAX_SUBSCRIPTIONS = 12;
+// The catalog itself bounds how many distinct subscriptions can be active.
+const MAX_SUBSCRIPTIONS = SUBSCRIPTION_CATALOG.length;
 const MAX_STRIP_TRIALS = 12;
 
 /** Owner hours error. */
@@ -326,26 +326,41 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
         }
         const info = readInfo(state);
         const current = infoDate(state.clock.yearIndex, state.clock.day);
-        const fieldScope = fieldId.length === 0 ? null : fieldId;
+        // A farm-wide device has no field scope even when the caller passes
+        // one; otherwise a later replacement would be refused as a duplicate.
+        const fieldScope =
+          sensor.coverageAcres === null || fieldId.length === 0
+            ? null
+            : fieldId;
+        const activeInstalled = activeSensors(info.sensors, current);
+        // The duplicate guard allows exactly one active unit per sensor and
+        // scope, so a multi-unit order is a duplicate by construction.
         if (
           duplicateActiveSensor(
-            info.sensors,
+            activeInstalled,
             sensor.id,
             fieldScope,
             current,
-          ) !== undefined
+          ) !== undefined ||
+          quantity > 1
         ) {
           return {
             state,
             code: 'DUPLICATE_SENSOR',
-            data: { sensorId: sensor.id, fieldId: fieldScope },
+            data: {
+              sensorId: sensor.id,
+              fieldId: fieldScope,
+              quantity,
+              reason: 'one active unit per sensor and scope',
+            },
           };
         }
-        if ((info.sensors ?? []).length + quantity > MAX_SENSORS) {
+        // Expired hardware no longer counts against the cap.
+        if (activeInstalled.length + quantity > MAX_SENSORS) {
           return {
             state,
             code: 'LIMIT_REACHED',
-            data: { limit: MAX_SENSORS },
+            data: { limit: MAX_SENSORS, active: activeInstalled.length },
           };
         }
         const costCents = sensor.costCents * quantity;
@@ -370,7 +385,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
           createInstalledSensor({
             id: `SEN-${sensor.id}-${state.clock.yearIndex}-${state.clock.day}-${(info.sensors?.length ?? 0) + index + 1}`,
             sensorId: sensor.id,
-            fieldId: fieldId.length === 0 ? null : fieldId,
+            fieldId: fieldScope,
             installedAt,
           }),
         );
@@ -458,6 +473,19 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
         'Prepay for a year of market, weather, agronomy or advisory information. Subscriptions reduce observation noise, may waive covered advice visit fees, and cost cash plus setup time.',
       invoke: (state, args) => {
         const input = asRecord(args);
+        if (
+          input['noiseMultiplier'] !== undefined ||
+          input['noise_multiplier'] !== undefined
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              field: 'noiseMultiplier',
+              reason: 'subscription fidelity is catalog-owned, not caller-set',
+            },
+          };
+        }
         const subscriptionId = stringArgAny(
           input,
           'subscriptionId',
@@ -541,7 +569,11 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
             subscription,
             costCents: offer.costCents,
             ownerHours: offer.setupOwnerHours,
-            expiresAt: addInfoDays(current, offer.durationDays),
+            // The persisted record is the authority (inclusive expiry).
+            expiresAt: {
+              yearIndex: subscription.expiresYearIndex,
+              day: subscription.expiresDay,
+            },
           },
         };
       },

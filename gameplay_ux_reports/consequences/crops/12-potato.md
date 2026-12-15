@@ -4,92 +4,87 @@
 
 ## Verdict
 
-Partially supported - potato plants, stresses, harvests, stores and sells through the generic Crop, Storage and Market desks, and the engine already models late-blight pressure, digger bruising, cure outcome and storability, cellar rot at the 4-10 °C band and a 10-30 day holding window, but the dashboard has no potato field page, blight panel, cure dialog, cellar board with a 30-day loss projection, machine-binding check or processor/food-hub/CSA sale gate, and the generic harvest card applies a 15% grain-moisture rule to tubers.
+Partially supported - the root-lot storage passport already names the 4-10 °C band, a cure sentence and the 10-30 day window, and a blight pest chip exists, but the potato field card, cure forecast, cellar 30-day loss projection, machine binding and processor/food-hub/CSA gate are missing, and the harvest gauge talks about drying tubers like grain.
 
 ## What the prompt asks for
 
-- An honest stand view: field id, stage and GDD toward 1,350 at the 7.2/29 °C base, seed-piece lot, hilling and spray history, bound planter and harvester, cellar lots, plow obligation and opening NAV.
-- A named trigger: planting before Mar 25 or after May 5, a skipped blight spray, tubers past the harvest window, a generic digger, a skipped cure, a warm cellar or a bruised delivery.
-- The first effect shown: seed-piece rot in cold soil, crusting emergence loss, blight pressure climbing, frost on unfinished tubers, bruise on the lot, a failed cure.
-- Compounding: grade sliding from US No.1 to No.2 to sample, storability falling 1-12% per 30 days, shrinkage and disease in the pile, price falling at every outlet.
-- Spread: a solanaceous predecessor feeding blight, a wet lot spoiling neighbours in the same bin, a rejected lot costing cash and rotation.
-- Persistence after the year boundary: failed stand, rotation pressure, cellar state, sample lots, plow obligation and receivables.
-- A first-warning card naming cause, severity, affected field or lot, deadline and the fixing tool before the loss is irreversible.
-- Recovery charged once, bounded, with residual damage kept: replant, spray, careful re-dig, re-cure, sort, cool the cellar, divert to feed, plow.
-- One grade and storability truth at processor, food hub and CSA; no relabel, split or donation mints a better price.
-- Reconciliation of seed pieces, N, fuel, cure and cellar, freight, cash, receivables, liabilities and NAV exactly once.
-- Warnings for cold soil, the final planting day, rising blight, frost, the closing harvest window, a wrong machine, a warm cellar, falling storability and a buyer dock; never hide a downgraded lot, a compounding cellar loss, a refused sample lot or the fact that sorting cannot restore what was lost.
-- Estimates labelled: storability is an estimate, the settled ticket is not.
+- See the stand honestly: field id, stage and GDD toward 1,350, seed-piece lot, hilling and spray history, bound planter and harvester, cellar lots, plow obligation and opening NAV.
+- Name the trigger: planting before Mar 25 or after May 5, a skipped blight spray, tubers left past the window, a generic digger, a skipped cure, a warm cellar or a bruised delivery.
+- Feel the first effect: seed-piece rot in cold soil, crusting emergence loss, blight pressure climbing, frost on unfinished tubers, bruise on the lot, a failed cure.
+- Watch it compound: grade sliding from US No. 1 to No. 2 to sample, storability falling 1-12% per 30 days, shrinkage and disease in the pile, price falling at every outlet.
+- See it spread: a solanaceous predecessor feeding blight, a wet lot spoiling neighbours in the same bin, a rejected lot costing cash and rotation.
+- Find it again after the year boundary: failed stand, rotation pressure, cellar state, sample lots, plow obligation and receivables.
+- Act on the first warning: cause, severity, affected field or lot, deadline and the fixing tool before the loss is irreversible.
+- Recover at a real cost: replant, spray, careful re-dig, re-cure, sort, cool the cellar, divert to feed or plow - charged once, bounded, residual damage kept.
+- Face the buyer: processor, food hub and CSA consume the same grade and storability truth; no relabel, split or donation mints a better price.
+- Reconcile: seed, N, fuel, cure and cellar, freight, cash, receivables, liabilities and NAV exactly once.
 
 ## Current UX support
 
+Legend: yes = a dedicated surface exists today; partial = reachable through a generic form, record dump or single-value gauge; no = nothing in the dashboard reads it.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Potato field page: stage/GDD, seed lot, hilling, sprays, bound machines, cellar lots, plow obligation, NAV | partial | partial | partial | Field cards show stage, GDD%, soil temp/water, rain and compaction (`src/_astro/src/game/crop-plan.ts:71-174`; `src/_astro/src/components/game/crop-desk.tsx:984-1029`). Machine binding exists only as a form input (`src/_astro/src/game/action-catalog.ts:44-56`). Plow obligation and cellar lots are absent. |
-| Blight panel: pressure, source, next spray window, grade effect | partial | partial | no | The engine computes blight pressure and quality (`src/farmbench/engine/crop-quality.ts:63-110`) and raises a blight alert (`src/farmbench/engine/observe-alerts.ts:1308-1355`). The UI shows a generic field-pest list with pressure and threshold (`src/_astro/src/components/game/pest-desk.tsx:534-553`, `:760-770`) and free-text loss lines (`crop-desk.tsx:1144-1178`); no predecessor source or grade-loss projection. |
-| Harvest card with bruise risk and grade estimate | no | partial | no | The harvest-readiness panel applies a generic 15% moisture rule (`crop-plan.ts:338-344`). The engine prices non-scoped digger bruising and cure outcome (`crop-quality.ts:848-870`, `:136-200`, `:218-250`), but no frontend surface reads them. |
-| Cure dialog: lot, days, temperature, humidity, outcome, storability | no | partial | no | The engine has a structured cure outcome (`crop-quality.ts:127-200`), and storage hints print a curing sentence (`src/_astro/src/game/lot-quality.ts:733-737`). There is no cure action or outcome display; `hold_produce` is not in the frontend catalog (`action-catalog.ts:44-947`). |
-| Cellar board: lots, grades, days held, temperature, humidity, 30-day loss, mixed-bin risk | partial | partial | no | The passport shows holding temp/RH, ventilation, held days and storage loss (`lot-quality.ts:401-434`; `src/_astro/src/components/game/storage-desk.tsx:82-141`), and root guidance names the 4-10 °C band (`lot-quality.ts:708-755`). No 30-day projection, grade chips or mixed-bin risk. |
-| Blight/frost warning before tubers are lost | partial | partial | no | The stand card shows a forecast band (`src/_astro/src/components/game/field-stand-card.tsx:133-154`) and alerts surface in the journal; no potato frost or blight card exists.
-| Wrong-machine binding explained | partial | no | no | Plant/harvest forms accept `machine_id` (`action-catalog.ts:44-56`, `:139-146`); a scope rejection appears in the action reason and the engine, not as a field-page check.
-| Sale gate: processor, food hub, CSA, grade, storability, refusal, release action | partial | partial | no | The quote shows grade discount, moisture and sample grade (`lot-quality.ts:37-244`); contracts live in the market desk (`src/_astro/src/components/game/market-desk.tsx:707`, `:742`); the sale wizard has only lot/channel steps (`src/_astro/src/components/game/grain-sale-wizard.tsx:88-141`). |
-| Sample or bruised lot earns less at every outlet | partial | partial | no | Grade discount and sample suspicion are shown (`lot-quality.ts:55-62`, `:180-187`), but there is no per-outlet comparison and no bruise share. |
-| Recovery charged once with residual damage visible | no | partial | no | The engine keeps residual rot and cure damage (`crop-quality.ts:1184-1210`); the UI has no sort/re-cure/cool actions, only generic storage tools (`action-catalog.ts:586-593`). |
-| Rotation pressure, cellar state and plow obligation survive the year boundary | partial | partial | no | Field history shows seasons and rotation verdicts (`crop-plan.ts:447-503`; `crop-desk.tsx:1039-1067`); the plow obligation is not shown. |
-| Estimates labelled apart from settled values | partial | partial | no | The stand forecast is labelled "(estimate …)" (`field-stand-card.tsx:145-153`); storability and loss are printed without an estimate marker (`lot-quality.ts:401-410`). |
-| Potato empty state | no | no | no | "No fields reported." (`crop-desk.tsx:978-980`), not the potato copy. |
-
-Legend: yes = the surface covers it; partial = some data or step exists but the crop-specific decision is missing; no = nothing today. Evidence cites the current source.
+| Field header: stage, GDD/1,350, planted day, final day, blight, frost, machines, plow obligation | partial | partial | no | Stress chips `crop-plan.ts:71-174`; blight appears only as a pest-pressure chip `crop-plan.ts:205-241`; no planting window, machine row or plow obligation |
+| Blight panel: pressure, source, next spray window, lot effect | partial | partial | no | Pest chip `crop-plan.ts:205-241`; engine pressure `crop-quality.ts:62-110`; protectant window `pests.ts:1361-1370`; no source or grade effect on screen |
+| Cure card: lot, days 10-14 at 13-16 °C, outcome, storability estimate | no | partial | no | Cure forecast is projected `observe-views.ts:3504-3540` but not typed in `FieldObservation` `observe.ts:1036-1450`; the storage desk shows one generic cure sentence `lot-quality.ts:858-862` |
+| Cellar board: lots, grades, days held, temperature, humidity, 30-day loss, mixed-bin risk | partial | partial | no | Structure detail and passport `storage-desk.tsx:373-548`; temp/RH/loss rows `lot-quality.ts:448-457`; no 30-day projection or mixed-bin risk; cellar rot share is projected and dropped `observation.ts:329-360` |
+| Cellar controls: temperature, humidity, clamp condition, protection | no | yes | no | `store_root_crop` takes temperature, humidity, clamp condition and hold days `storage.ts:2798-2840`, but is absent from the curated catalog; `protect_clamp` is only a manage_storage option `action-fields.ts:181-194` |
+| Machine binding: crop-scoped planter and harvester vs generic digger | no | partial | no | Equipment desk is generic; no potato machine row is rendered; bruise by non-potato digger is engine logic `crop-quality.ts:890-905` |
+| Sale gate: processor, food hub, CSA, grade, storability, refusal, release | partial | partial | no | Generic gate `sale-estimate.ts:188-299`; board `market-depth.tsx:255-449`; grade decision is engine-side `crop-quality.ts:2406-2435` and never shown |
+| Warnings and recovery: cold soil, window, blight, frost, wrong machine, warm cellar, dock | partial | partial | no | Storage root risks `lot-quality.ts:833-880`; bin heating `crop-desk.tsx:2214-2219`; no harvest-window, cold-soil or wrong-machine warning |
+| Persistence: rotation pressure, cellar state, sample lots, plow obligation, receivables | partial | partial | no | Rotation timeline `crop-desk.tsx:1917-2031`; storage days held `lot-quality.ts:487-497`; no plow obligation carry line |
+| Estimates labelled, settled grade on the ticket | partial | partial | no | Estimate tag `game-ui.tsx:136-196`; storability is a bare number `lot-quality.ts:448-450` |
+| Settlement: seed, N, fuel, cure/cellar, freight, cash, receivables, NAV | partial | partial | partial | Settlement board `market-depth.tsx:468-618`; NAV in Finance `finance-desk.tsx:984` |
 
 ## Gaps
 
-- No potato field page or blight panel: blight pressure and its source (`crop-quality.ts:63-110`; `observe-alerts.ts:1308-1355`) are not on the crop desk, and the predecessor host link (`crop-quality.ts:1613-1618`) is not explained.
-- The harvest card is grain-shaped: `harvestReadiness` uses a 15% moisture rule (`crop-plan.ts:338-344`) for a tuber crop whose real issues are bruise and cure.
-- No cure flow: `potatoCureOutcome` and `potatoFieldCureForecast` (`crop-quality.ts:136-250`) are never read, and no cure action exists in the frontend catalog.
-- The cellar band conflicts with curing: `rootGuidance` tells the player to cure at 10-15 °C (`lot-quality.ts:733-737`) while its own risk band is 4-10 °C (`lot-quality.ts:480-487`, `:708-755`) - during cure the passport would warn "above the root band".
-- No 30-day loss projection or grade chips: the engine's cellar rot share (`crop-quality.ts:1189-1210`) and the prompt's 1-12% per 30 days never appear; `StorageLotView` has storageLossPct but no projection (`protocol.ts:838-860`).
-- Mixed-bin risk is a generic "bin mixing dockage" line at sale (`lot-quality.ts:134-141`), not a cellar warning.
-- Blight and frost are alert text, not cards with cause, severity, deadline and enabling tool.
-- `potatoExcessNitrogenGradeFactor` (`crop-quality.ts:112-125`) has no UI; the N form gives no grade warning.
-- The sample refusal keeps no lot selected: the sale wizard has no refusal state (`grain-sale-wizard.tsx:88-141`).
-- No potato, blight, cure or storability terms in the glossary beyond `grade` and `sample-grade` (`glossary.ts:18-422`).
-- `TurnContext.fields` is `readonly unknown[]` (`protocol.ts:1199`), so the desk guesses keys (`crop-desk.tsx:78-98`).
+- The harvest gauge applies grain copy to tubers. Potato's handling class is `root` (`lot-quality.ts:722-731`), and `harvestReadiness` special-cases only produce (`crop-plan.ts:816-889`), so a tuber lot at 78% reads "inside the 75-80% market band; dry before binning" - advice that is wrong for a root crop.
+- The cure forecast exists but is unreachable: `potatoFieldCureForecast` is projected as `cureForecast` (`observe-views.ts:3504-3540`), yet `FieldObservation` does not type it (`observe.ts:1036-1450`) and no component reads it.
+- The cellar board has no forward view. It shows cumulative `storageLossPct` and `storability` (`protocol.ts:1448-1457`) but no 30-day loss projection and no mixed-bin risk; the engine's cellar rot share and holding window (`crop-quality.ts:1226-1250`, `observe-views.ts:1304-1350`) are cut by the sale whitelist (`observation.ts:329-360`).
+- The grade matrix is invisible. `POTATO_GRADE_OUTLET_ROWS` decides pay/discount/refuse at processor, food hub and CSA (`crop-quality.ts:2406-2435`), but the sale screen shows only a generic grade discount (`market-depth.tsx:220-253`).
+- The cellar has no guided control. Temperature, humidity, clamp condition and hold days are Manual-only (`storage.ts:2798-2840`); the Guided Farm has no `store_root_crop` card, and `protect_clamp` hides inside a generic manage_storage select (`action-fields.ts:181-194`).
+- Machine binding is absent: a generic digger's bruise penalty (`crop-quality.ts:890-905`) has no pre-harvest warning or crop-scope row on screen.
+- Blight is a chip, not a panel: no predecessor source, no next spray window, no expected grade loss (`crop-plan.ts:205-241`).
+- `saleFamily` maps a `cwt` lot to livestock (`grain-sale-wizard.tsx:20-36`), so a potato delivery opens as "Sell livestock".
 
 ## Proposed UX
 
-- **Potato field page** from the Crop desk potato card: header with acres, stage, GDD against 1,350 at the 7.2/29 base, planted day, final planting day, blight pressure, frost risk, bound machines and plow obligation.
-- **Blight panel:** pressure today as a number and band, the source line ("last year's potato field" or "wet weather" or "missed spray"), the next spray window, and the expected grade effect; the spray button opens the labelled form.
-- **Harvest card:** bruise risk from the bound digger ("generic digger on stony ground: bruise risk high"), cure forecast, expected grade chips (US No.1 / No.2 / sample) and the harvest-window deadline.
-- **Cure card:** lot, cure days against 10-14, temperature 10-15 °C and humidity 90-95%, the outcome ("poor cure: musty, sample at best"), storability estimate labelled as an estimate, and a Sort or Re-cure action with cost.
-- **Cellar board:** lots with grade, days held against the window, 4-10 °C band, 90-95% RH, 30-day loss projection, mixed-bin risk and a Cool cellar action.
-- **Sale gate:** processor, food hub and CSA columns with contract status, grade, storability, discount, refusal reason and the release action; the same grade truth at every outlet.
-- **Primary flow:** Crops desk → potato card → field page → blight or cellar warning → enabling action → preview (cost, grade or storability effect) → confirm → journal → lot → gate → ticket.
+- **Entry:** Crops desk -> Potato group -> field card -> a potato panel with Field, Blight, Cure, Cellar and Sale cards. The Crop guide keeps its catalog row, and the harvest readiness card is reframed for roots.
+- **Field card:** stage, GDD of 1,350, planted day and final planting day (May 5), frost risk band, bound planter and harvester with their crop scope, and the plow obligation. A wrong or generic machine row reads "generic digger - bruises tubers" with the bind action.
+- **Blight card:** pressure today as a band, the source rows (solanaceous predecessor, weather, missed spray), the next spray window, and the expected grade effect if untreated, with the spray action and its cost.
+- **Cure card:** lot id, cure days bounded 10-14 with 12 as default, temperature band 13-16 °C, humidity band, the forecast outcome ("US No. 1 likely", "grade risk"), storability labelled an estimate, and the cure action.
+- **Cellar board:** one row per lot with grade, days held against the 10-30 day window, temperature and humidity against 4-10 °C / 90-95% RH, the 30-day loss projection labelled an estimate, the rot share, mixed-bin risk, and a "Cool cellar" action that opens `store_root_crop` with in-band defaults.
+- **Sale gate:** processor, food hub and CSA rows, each with its grade decision in text ("processor - sample refused", "CSA - No. 2 discounted"), storability, and the release or fallback action; the disabled row keeps its reason while another outlet stays enabled.
+- **Primary flow:** plant in the spring window -> spray blight -> harvest with the right machine -> cure 10-14 days -> cool the cellar -> sort a sample lot -> sell or divert -> plow.
+- **Empty state:** "No potatoes yet. Plant a field in the spring window; a planter and a cellar make the harvest worth keeping."
 
 ## Data and server needs
 
-- Type `TurnContext.fields` (`protocol.ts:1199`) with stage, gddFraction, blight pressure and source, frost risk, machine binding, plow obligation and cure forecast.
-- Extend `StorageLotView` (`protocol.ts:838-860`) with grade, cure outcome, 30-day loss projection, rot share and mixed-bin flag.
-- Add a cellar projection from `potatoCellarRotSharePct` and `rootHoldingWindowStatus` (`crop-quality.ts:1189-1210`, `:381-420`).
-- Expose the cure forecast preview (`crop-quality.ts:218-250`) through the action dialog preview.
-- Add `hold_produce` and a sort/re-cure action to the frontend catalog (`src/farmbench/tools/registry/storage.ts:3099`).
-- Surface processor/food-hub/CSA contract gates on the crop page (`src/_astro/src/game/desk-views.ts:12`).
-- Structure the blight alert (`observe-alerts.ts:1308-1355`) with pressure, source, deadline and grade effect.
+- Type `cureForecast` in `FieldObservation` (`observe.ts:1036-1450`) and render it on the potato card.
+- Add `cropQualityOutlook` (cellar rot share, holding window, grade decision) to `SALEABLE_LOT_KEYS` (`observation.ts:329-360`) and `SaleableLotView` (`protocol.ts:1060-1092`).
+- Add `sugarContentPct`, `tarePct`, `clampHoldDays` and a rot-share field where relevant to `STORAGE_LOT_KEYS` (`observation.ts:447-485`) and `StorageLotView` (`protocol.ts:1441-1481`).
+- Curate `store_root_crop` (`storage.ts:2798`) as a Guided Farm action with bounded temperature, humidity, clamp condition and hold-days inputs.
+- Publish the 30-day cellar loss rate (or a projected loss) from the engine; the UI must not derive it from cumulative loss.
+- Project the plow obligation and the machine crop-scope rows into the field observation.
+- Fix `saleFamily` to read product and crop before unit (`grain-sale-wizard.tsx:20-36`).
 
 ## Accessibility
 
-- Keyboard path: farm map field group (`src/_astro/src/components/game/farm-board.tsx:181-234`) → potato card → field page → action → `ActionDialog` (focus trap, `action-dialog.tsx:64`) → Review → Do it.
+- Keyboard path: field list -> potato card -> cure -> cellar -> sale gate; Escape returns focus to the card it opened.
 - Blight, frost, bruise and rot are icon plus text, never colour alone.
-- GDD, hundredweight, percent loss and dollars use tabular figures with units.
-- Reduced motion for the pressure gauge; no flashing on a blight jump.
-- Plain copy for cure, storability and sample grade, with a first-use tooltip (new glossary entries needed).
+- GDD, hundredweight, percent loss and dollars use tabular figures with units; the storability estimate carries an "est." marker.
+- The cure-days and cellar temperature controls are bounded, arrow-adjustable 44 px targets with their bands in the accessible name ("Cellar temperature, degrees Celsius, safe band 4 to 10").
+- At 360 px the field card, cellar board and sale gate fit without horizontal scroll.
+- Reduced motion for the pressure gauge; no flashing on a blight jump; axe is serious/critical clean with the cellar dialog open.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** potatoes are planted in spring, dug in fall and stored; disease can carry from last year's crop; a buyer grades the lot.
 - **Likely misconception:** "potatoes keep forever in a cellar." The cellar card must show days held and the 1-12% per 30-day loss so the pile visibly shrinks, not just the harvest count.
-- **First success:** one on-time planting, one timely spray, and one cured lot that grades US No.1.
-- **Teaching order:** planting window → blight pressure → harvest and bruise → cure → cellar cooling → grade and sale → sample refusal → plow and rotation.
-- **Safe practice:** Practice mode with a small field; a sale is previewed and the plow can be undone before the next season.
+- **First success:** one on-time planting, one timely spray, and one cured lot that grades US No. 1.
+- **Teaching order:** planting window -> blight pressure -> harvest and bruise -> cure -> cellar cooling -> grade and sale -> sample refusal -> plow and rotation.
+- **Safe practice:** practice mode with a small field; a sale is previewed and the plow can be undone before the next season.
 
 ## Usability risks
 
@@ -97,6 +92,8 @@ Legend: yes = the surface covers it; partial = some data or step exists but the 
 - **Blight pressure is mistaken for a cosmetic number** - prevention: the panel shows the predecessor source and the expected grade loss; recovery: spray and watch pressure fall, not reset.
 - **A poor cure is assumed to be fixed by time** - prevention: the cure card shows the outcome and residual rot; recovery: re-cure or sort with the cost shown.
 - **The contract quote is read as a guaranteed price** - prevention: the sale gate labels the quote an estimate until the ticket settles; recovery: the settlement ticket shows the dock line by line.
+- **A cellar control outside the band looks merely broken** - prevention: it shows the 4-10 °C band and why a value is refused; recovery: a one-tap "cool to band" offers the nearest legal target.
+- **A machine the field cannot use is disabled with no reason** - prevention: the row names the crop-scope mismatch; recovery: the bind action explains which machine fits.
 
 ## Emotional experience and pacing
 
@@ -108,7 +105,6 @@ Legend: yes = the surface covers it; partial = some data or step exists but the 
 ## Juice and feedback moments
 
 - **First tubers lifted** (level 2): the harvester card fills with hundredweight and grade chips; reduced motion: static count; sound: a short earthy rumble, opt-in.
-- **Blight pressure drops after a spray** (level 2): the gauge eases back with the new value; reduced motion: final gauge; sound: none.
 - **Cure completes** (level 2): the lot card settles on its outcome and storability; reduced motion: static card; sound: one soft tick, opt-in.
 - **Sale ticket settles** (level 3): grade, dock and net land on one ticket; reduced motion: final ticket; sound: quiet paper, no fanfare.
 
@@ -124,33 +120,19 @@ Legend: yes = the surface covers it; partial = some data or step exists but the 
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] The field card shows blight pressure and frost risk before the tubers are lost.
-- [ ] The cellar card shows days held, temperature and the 30-day loss projection.
+- [ ] The cellar card shows days held, temperature, humidity and the 30-day loss projection.
 - [ ] A sample or bruised lot earns less at processor, food hub and CSA alike.
 - [ ] Cure, sort and cool-cellar recovery are charged once and leave residual damage visible.
 - [ ] Rotation pressure, cellar state and the plow obligation survive the year boundary.
+- [ ] Cure days are bounded to 10-14 with the 13-16 °C band visible and a default.
+- [ ] Cellar temperature and humidity are bounded with in-band defaults and unit-labelled controls.
+- [ ] A machine the field cannot use is disabled with its scope reason in text.
+- [ ] The 30-day loss projection is labelled an estimate and the sale ticket shows the settled grade.
+- [ ] The cellar board has no horizontal overflow at 360 px and no serious or critical axe violations.
 
 ## Core dependencies (out of scope)
 
-- The blight, bruise, cure and storability models are engine calibration (`src/farmbench/engine/crop-quality.ts:63-250`, `:1130-1210`); the UI displays them.
+- The blight, bruise, cure and storability models are engine calibration; the UI displays them.
 - Grades, contract terms and buyer gates are catalog and engine truth.
+- A 30-day loss projection needs an engine-published rate or projection; the UI must not invent one.
 - Cellar loss, freight and settlement are engine settlement; the UI reconciles but never recomputes.
-- Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
-- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
-- **Still open:**
-  - No potato field page or blight panel: blight pressure and its source (`crop-quality.ts:63-110`; `observe-alerts.ts:1308-1355`) are not on the crop desk, and the predecessor host link (`crop-quality.ts:1613-1618`) is not explained.
-  - The harvest card is grain-shaped: `harvestReadiness` uses a 15% moisture rule (`crop-plan.ts:338-344`) for a tuber crop whose real issues are bruise and cure.
-  - No cure flow: `potatoCureOutcome` and `potatoFieldCureForecast` (`crop-quality.ts:136-250`) are never read, and no cure action exists in the frontend catalog.
-  - The cellar band conflicts with curing: `rootGuidance` tells the player to cure at 10-15 °C (`lot-quality.ts:733-737`) while its own risk band is 4-10 °C (`lot-quality.ts:480-487`, `:708-755`) - during cure the passport would warn "above the root band".
-  - No 30-day loss projection or grade chips: the engine's cellar rot share (`crop-quality.ts:1189-1210`) and the prompt's 1-12% per 30 days never appear; `StorageLotView` has storageLossPct but no projection (`protocol.ts:838-860`).
-  - Mixed-bin risk is a generic "bin mixing dockage" line at sale (`lot-quality.ts:134-141`), not a cellar warning.
-  - Blight and frost are alert text, not cards with cause, severity, deadline and enabling tool.
-  - `potatoExcessNitrogenGradeFactor` (`crop-quality.ts:112-125`) has no UI; the N form gives no grade warning.
-  - The sample refusal keeps no lot selected: the sale wizard has no refusal state (`grain-sale-wizard.tsx:88-141`).
-  - No potato, blight, cure or storability terms in the glossary beyond `grade` and `sample-grade` (`glossary.ts:18-422`).
-  - `TurnContext.fields` is `readonly unknown[]` (`protocol.ts:1199`), so the desk guesses keys (`crop-desk.tsx:78-98`).
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

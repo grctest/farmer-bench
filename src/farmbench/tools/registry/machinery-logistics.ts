@@ -59,12 +59,8 @@ import {
 } from '../registry-types.ts';
 
 /**
- * Calibration routines a catalog machine actually publishes.
- * Purpose: stops an implement from carrying a routine it does not have, so a
- * roller cannot accrue a phantom tyre overdue notice or fuel uplift. Owner:
- * machinery logistics; the catalog row is the authority, never the caller's
- * `kind` label. Sync: add a kind here when a catalog machine gains that
- * routine; a missing catalog row is neutral for direct engine callers.
+ * Calibration routines a catalog machine actually publishes, so an implement never
+ * carries a phantom routine; the catalog row is the authority, never a caller label.
  */
 function calibrationKindsForMachine(
   machine: { readonly equipmentId?: string },
@@ -634,13 +630,9 @@ export function machineryServiceDiagnostics(
 }
 
 /**
- * Unloads a combine's onboard grain tank into a bushel bin. Purpose: gives the
- * catalog grain-tank capacity an actionable recovery step so a `GRAIN_TANK_FULL`
- * gate can be cleared without minting phantom grain. Owner: machinery logistics;
- * the graded lots minted by committed harvests are bound to the destination bin,
- * so no lot exists unless a harvest actually ran. Sync: bushels moved cannot
- * exceed the tank hold or the bin's free capacity, and a rejected unload leaves
- * tank, inventory and ledger untouched.
+ * Unloads a combine's onboard grain tank into a bushel bin, clearing a
+ * `GRAIN_TANK_FULL` gate without minting phantom grain: bound to lots real harvests
+ * minted, capped by tank and bin capacity, and a rejection changes nothing.
  */
 export const unloadGrainToolEntry: OrderedToolDefinition = {
   order: 71.5,
@@ -1254,12 +1246,8 @@ function deliveryOutsideHorizon(clock: {
 }
 
 /**
- * Catalog tank size for an equipment id, if the catalog is available.
- * Purpose: tells `refuel` whether a machine actually has an on-board tank.
- * Owner: catalog equipment data — implements burn through their tractor and
- * publish `fuel_capacity_l: null`, which must never be turned into a kind-based
- * default. Sync: engine authority is `fuelCapacityFor`; a null here means "no
- * tank", not "unknown capacity", so callers must fail closed.
+ * Catalog tank size for an equipment id: a null means "no tank", never "unknown",
+ * so callers fail closed; implements burn through their tractor.
  */
 function catalogFuelCapacity(
   context:
@@ -1792,12 +1780,8 @@ export const layUpToolEntry: OrderedToolDefinition = {
 };
 
 /**
- * Priced reversal of a winter lay-up. Purpose: a laid-up machine is gated out
- * of dispatch, so the agent needs a recovery step that clears the stamp rather
- * than waiting for a year rollover. Owner: machinery logistics; the same
- * storage-prep price funds the reversal, and the ledger is the only cash
- * authority. Sync: clear every lay-up stamp the gate reads, and leave an
- * unlaid machine completely untouched on rejection.
+ * Priced reversal of a winter lay-up, clearing every stamp the dispatch gate reads
+ * at the storage-prep price; an unlaid machine is untouched on rejection.
  */
 export const unLayUpToolEntry: OrderedToolDefinition = {
   order: 72.85,

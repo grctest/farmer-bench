@@ -41,6 +41,10 @@ The harvest is in, and now it is a race you can see. You want to feel the cold s
 | Compare | Lot card > Compare | Target | Sell-now versus hold-to-target estimate |
 | Review | Season recap | - | Clamp counterfactual and holding losses |
 
+- **Control specificity:** the Clamp dialog is a clamp picker (name, crop lots inside, current condition word) plus a temperature number input and a humidity number input, each with a stepper; the Compare dialog is a hold-days number input bounded by the projection's horizon and a target select.
+- **Bounds, units, defaults:** temperature is bounded to the clamp's safe band in °C and defaults to the current setting, humidity is bounded 0-100 % and defaults to the crop's recommended band, hold days default to the next grade-drop day; all with unit chips.
+- **Picker over id:** lots are chosen by crop, quantity and grade chip, outlets by name and accepted grades - no lot id or outlet id is typed.
+
 ## Screens and panels
 
 - **Lot card:** crop, quantity, grade chip, holding hours, clamp condition and a projected grade with a confidence note.
@@ -57,6 +61,8 @@ The harvest is in, and now it is a race you can see. You want to feel the cold s
 - **After commitment:** the ticket, the cash post and the journal line.
 - **Warnings:** a grade about to drop, a clamp above temperature, a buyer rejecting the grade.
 - **Never hide:** the holding loss, the projected grade as an estimate, or the fact that a premium grade can vanish overnight.
+- **In-dialog receipt:** the sale closes on a receipt in the dialog - lot, outlet, grade at sale, quantity, price per unit, deductions, holding-loss line, net - with "Sell another lot" before Done.
+- **The deal is visible before commitment:** the sale preview shows the current grade and price beside the hold-to-target estimate and its grade-drop risk, so selling now is compared with holding before Confirm.
 
 ## Progression and unlocks
 
@@ -84,6 +90,9 @@ The harvest is in, and now it is a race you can see. You want to feel the cold s
 - The decay line also has a table equivalent.
 - Reduced motion: the projection updates without redrawing.
 - Plain language for "clamp", "holding loss" and "grade" with tooltips.
+- Keyboard: Produce desk -> lot card -> Compare or Sell -> Review -> Confirm, with Escape closing the dialog and focus returning to the lot card; the decay strip has a table equivalent reachable by Tab.
+- 360 px: the lot card, decay strip and comparison panel stack in one column without horizontal overflow; the grade chip and the sell and hold buttons are 44 px targets.
+- The grade chip pairs word and icon with colour, and the strip's sell-now and target points are labelled in text; accessible names include the grade word; axe is clean with the comparison dialog open.
 
 ## Player mental model and learnability
 
@@ -99,6 +108,9 @@ The harvest is in, and now it is a race you can see. You want to feel the cold s
 - **A grade drop looks like a bug** - prevention: the decay strip and the journal line show the cause; recovery: the lot history.
 - **The clamp is set and forgotten** - prevention: the condition word and a warning when it drifts; recovery: the adjust action stays on the card.
 - **Trust risk:** a sale price that does not match the grade shown - prevention: the ticket repeats the grade; recovery: the outlet comparison.
+- **An outlet is hidden rather than shown as unavailable** - prevention: outlets that reject the grade stay listed, disabled, with "does not take grade C today", and the ones that accept are enabled; recovery: the list updates as the grade changes and the ticket reconciles.
+- **The projection is read as the morning's grade** - prevention: the projected grade carries a confidence note and is drawn distinct from the current grade; recovery: the Night write posts the settled grade and the journal line names the cause.
+- **A missing projection is read as no decay** - prevention: an unpublished projection shows "projection unavailable for this crop" instead of a flat line; recovery: the lot card keeps the holding hours and the clamp condition readable.
 
 ## Emotional experience and pacing
 
@@ -130,6 +142,12 @@ The harvest is in, and now it is a race you can see. You want to feel the cold s
 - [ ] A cool, humid clamp visibly reduces the loss multiplier.
 - [ ] The decayed grade settles at the lower price through every outlet.
 - [ ] The recap shows a clamp counterfactual.
+- [ ] No raw tool name, JSON or lot id appears on the produce desk; lots and outlets are pickers showing crop, grade and accepted grades.
+- [ ] Clamp temperature and humidity are bounded, unit-labelled and defaulted to the safe band; hold days are bounded by the horizon.
+- [ ] The comparison shows sell-now against hold-to-target with the grade-drop risk before Confirm, and the receipt repeats the grade and net.
+- [ ] The projected grade is labelled an estimate with a confidence note; an unavailable projection is not drawn as a flat line.
+- [ ] At 360 px there is no horizontal overflow, targets are 44 px, and axe is clean with the comparison dialog open.
+- [ ] A test names the behaviour: a cooler clamp lowers the loss multiplier, the Night write persists the grade, and the decayed grade prices lower at every outlet.
 
 ## Core dependencies (out of scope)
 

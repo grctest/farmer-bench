@@ -41,6 +41,8 @@ You run one pond, and you run it well. You watch the water, not just the fish: c
 | Harvest | Pond > Harvest | Work order, crew | Creates the harvest work; on completion mints the fish lot |
 | Sell | Pond > Sell | Lot, quantity | Posts the fish sale after the lien guard |
 
+- Field, pond and lot fields are pickers with acres and cycle day beside the name ("River field - 12 ac", "Pond 1 - day 84"), never typed ids; stocking head count is bounded by the per-acre cap (shown live as "4,000 of 6,000 allowed"), feed is bounded by stock on hand, and the sale quantity is bounded by the lot's pounds with a unit chip (lb) and a default of the whole lot. The harvest date picker disables dates before maturity with the reason on the disabled day.
+
 ## Screens and panels
 
 - **Pond header:** pond id, acres, days in cycle, estimated fish weight, survival band, water quality chips, feed reserve, harvest readiness.
@@ -57,6 +59,8 @@ You run one pond, and you run it well. You watch the water, not just the fish: c
 - **After commitment:** journal in plain language ("Stocked 4,000 fingerlings in Pond 1; 120-day cycle started"), inbox with a link to the pond, cash and inventory deltas.
 - **Warnings:** low oxygen, warm water, low survival, feed out, harvest crew short, maturity not reached, lien active.
 - **Never hide:** that the fish price is provisional, that the weight is an estimate until harvest, or the reason a harvest or sale is refused.
+- **In-dialog receipt:** stocking, harvest and sale dialogs end on a receipt stage - fingerlings stocked and cycle day, surviving fish and pounds with grade, lot consumed and net - with "View the pond" or "Do another", instead of closing to a toast.
+- **Deal visible before commitment:** the stock dialog shows the cap, cost and cash before -> after; the sale preview shows the lot consumed, provisional price, fees and net, with the provisional badge repeated on the Confirm button's row.
 
 ## Progression and unlocks
 
@@ -89,6 +93,7 @@ You run one pond, and you run it well. You watch the water, not just the fish: c
 - The growth timeline and water trend have text summaries and table toggles.
 - Reduced motion removes the water shimmer and count-ups; the numbers are final.
 - 8th-grade copy; fingerling, stocking density, survival, harvest order, provisional price and lien are explained on first use.
+- At 360 px the Pond tabs stay one column and the 120-day growth timeline becomes a text list of weeks with the current day marked, no horizontal overflow; tab and care controls are 44 px targets, and each tab is axe-clean (no serious/critical violations) with the water-quality chips' accessible names reading the same words as their visible labels.
 
 ## Player mental model and learnability
 
@@ -105,6 +110,8 @@ You run one pond, and you run it well. You watch the water, not just the fish: c
 - **Days in the cycle look idle** - prevention: the timeline names what is happening (growing, mortality risk, water care) each week; recovery: a care action or a skip-to-next-event control.
 - **A sell order is assumed to sell the lot the player picked** - prevention: the ticket names the lot actually consumed by the engine and its pounds; recovery: the history shows the lot id and quantity for every sale.
 - **Trust risk - the harvest work order is booked but never runs** - prevention: the harvest card shows queued, active or complete with the reason; recovery: crew assignment or a reschedule action.
+- **The Harvest button is disabled with an invisible reason** - prevention: a greyed button names the gate ("Not mature - day 84 of 120", "Crew short - 2 of 4 assigned") on its face; recovery: the growth tab or the scheduler card carries the enabling action.
+- **A missing oxygen reading is read as safe water** - prevention: with no probe reading the water chip says "not measured", never a green 0 ppm or a full bar; recovery: the Water tab offers the care action and the last known reading with its date.
 
 ## Emotional experience and pacing
 
@@ -139,6 +146,11 @@ You run one pond, and you run it well. You watch the water, not just the fish: c
 - [ ] The sale ticket names the lot consumed and marks the provisional price.
 - [ ] The lien guard is visible before a sale is attempted.
 - [ ] A second cycle can be stocked after harvest and NAV holds both the pond and the lot.
+- [ ] No raw tool name, JSON or pond/lot id appears on a player surface; pond, field and lot pickers show human names with acres, cycle day or pounds.
+- [ ] Stocking, feed and sale quantities are bounded (per-acre cap, stock on hand, lot pounds), unit-labelled and defaulted; the weight estimate is a labelled band and the price is badged provisional everywhere it appears.
+- [ ] The stock, harvest and sale dialogs show current state (cap, maturity, lien) next to the choice and the full deal before commitment.
+- [ ] Each action ends in an in-dialog receipt naming the lot consumed, and the Pond screen is reachable at 360 px with no horizontal overflow and axe-clean.
+- [ ] A test names the behaviour: the sale ticket names the lot the engine consumed, and the harvest is gated on maturity, crew and the work order.
 
 ## Core dependencies (out of scope)
 

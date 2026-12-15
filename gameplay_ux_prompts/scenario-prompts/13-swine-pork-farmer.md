@@ -47,6 +47,8 @@ You run pigs: a barn that has to stay clean, a grow-out pen that turns feed into
 | Cure a batch | Swine > Process > Curing | Raw lot, line, batch | Consumes raw pork and creates a finished lot after its processing time |
 | Sell pork | Swine > Sell | Product lot | Posts the settled product price |
 
+- Pen, sow, lot and processor fields are pickers with head count and stage beside the name ("Pen 2 - 96 head - growing"); the ration builder's four components are product pickers showing on-hand kg, and each kg input is a bounded number (0 to stock, step 1, unit kg) defaulting from the last mix. Transition days (0-14), head moved (1 to pen size) and curing batch size (1 to raw lot) are bounded whole numbers with unit chips, and the processor slot picker lists only open slots with their dates.
+
 ## Screens and panels
 
 - **Swine header:** head by stage, average weight, FCR, days to market, feed days, welfare band, withdrawal chip, standstill chip, processor slot.
@@ -65,6 +67,8 @@ You run pigs: a barn that has to stay clean, a grow-out pen that turns feed into
 - **After commitment:** journal in plain language ("Pen 2 weighed: 96 head, 112 kg average; 8 days to market weight"), inbox with a link to the pen, cash and inventory deltas.
 - **Warnings:** heat stress, crowding, respiratory signs, withdrawal active, standstill, processor slot closing, welfare band dropping.
 - **Never hide:** the difference between carcass delivery and value-added curing, why a pork lot is blocked, or whether a welfare label actually changed the price.
+- **In-dialog receipt:** feeding, treatment, processing and curing dialogs end on a receipt stage - gain, cost, withdrawal days, slot booked, finished kg and grade - with "Do another", instead of closing to a toast.
+- **Deal visible before commitment:** the feed dialog shows the ration cost, expected gain, bunk and heat adjustment and cash before -> after; the sale ticket shows live price, dressing percentage, product yield and net in one block before Confirm.
 
 ## Progression and unlocks
 
@@ -97,6 +101,7 @@ You run pigs: a barn that has to stay clean, a grow-out pen that turns feed into
 - The growth curve, welfare trend and processor timeline have text summaries and table toggles.
 - Reduced motion removes the weight count-up and pen animations; the numbers are final.
 - 8th-grade copy; FCR, farrowing, colostrum, standstill, carcass yield and curing are explained on first use.
+- At 360 px the Swine tabs stay one column and pen cards stack with the growth curve as a text summary and table toggle so nothing overflows sideways; pen and tab controls are 44 px targets, and each tab is axe-clean (no serious/critical violations) with the welfare band's accessible name reading the same words as the visible chip.
 
 ## Player mental model and learnability
 
@@ -113,6 +118,8 @@ You run pigs: a barn that has to stay clean, a grow-out pen that turns feed into
 - **Crowding is invisible until welfare crashes** - prevention: the density bar and condition trend are on the pen card; recovery: move pigs with a preview.
 - **Trust trap - the pork price looks final before processing yield** - prevention: the ticket shows live price, dressing percentage, product yield and net; recovery: the settled product ticket itemizes each step.
 - **A reportable disease is treated as a normal illness** - prevention: the treat dialog names reportable diseases and the standstill consequence; recovery: the standstill panel shows the vet path.
+- **The Sell button is disabled with an invisible reason** - prevention: a greyed button says "Under 7-day withdrawal - 4 days left" or "Standstill - see vet" on its face, never only in a tooltip; recovery: the withdrawal countdown and the standstill panel.
+- **An unweighed pen shows its last average as current** - prevention: the weight line carries the weigh date, and with no reading it says "not weighed this week", never a stale number dressed as today's.
 
 ## Emotional experience and pacing
 
@@ -147,6 +154,11 @@ You run pigs: a barn that has to stay clean, a grow-out pen that turns feed into
 - [ ] Welfare band, crowding and heat are visible with the factors that moved them.
 - [ ] Carcass delivery and value-added curing are clearly different actions with different outcomes.
 - [ ] The processor slot, capacity and delivery status are visible before committing.
+- [ ] No raw tool name, JSON or pen/sow/lot id appears on a player surface; pen, sow and slot pickers show human names with head and stage.
+- [ ] Every ration kg, head count, transition day and batch size is bounded, unit-labelled and defaulted; an unweighed pen says "not weighed" rather than showing a stale average.
+- [ ] The feed, treat and sale dialogs show current state (pen weight, withdrawal, welfare band) next to the choice and the full deal before commitment.
+- [ ] Each action ends in an in-dialog receipt, and the Swine screen is reachable at 360 px with no horizontal overflow and axe-clean.
+- [ ] A test names the behaviour: the ration names a missing component, and a withdrawal blocks every pork outlet with days remaining.
 
 ## Core dependencies (out of scope)
 

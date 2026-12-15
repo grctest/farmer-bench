@@ -38,6 +38,9 @@ Sell face to face: stock the farm stand, pack CSA boxes, keep the food-hub buyer
 | View standing | Channel card > Standing | - | Score, recent events and next premium estimate |
 | Unlock channel | Locked channel > Requirements | - | Lists the certification or standing needed |
 
+- The sell quantity is a bounded number (minimum 1 unit, maximum the lesser of the lot quantity and today's remaining capacity, default the smaller of the two) with a unit chip and quick picks; the channel and the lot are pickers showing name, remaining capacity and days to expiry, never an id.
+- Packing labour is shown as minutes and cost beside the order, read-only, so the player never types a labour figure.
+
 ## Screens and panels
 
 - **Channel board:** a card per channel with an illustration, premium range, standing badge, capacity meter and open/locked state.
@@ -53,6 +56,8 @@ Sell face to face: stock the farm stand, pack CSA boxes, keep the food-hub buyer
 - **After commitment:** receipt, standing change, capacity used and journal.
 - **Warnings:** "You have 40 orders left today at this channel", "Late deliveries lower your premium", "This channel needs Organic certification".
 - **Feedback loop made visible:** "On-time delivery: standing +2 -> tomorrow's premium +0.4%".
+- **In-dialog receipt:** a direct sale or a packed order ends on a receipt stage inside the dialog - gross, premium, labour, fees, net, capacity used and standing change - with "Sell another" and "Done"; it does not vanish into a toast.
+- **Deal visible before commitment:** the sale review shows unit price at current standing, quantity, capacity remaining, labour estimate and net in one block before Confirm; the premium shown is today's and is labelled "today's premium - standing changes it tomorrow".
 
 ## Progression and unlocks
 
@@ -80,6 +85,9 @@ Sell face to face: stock the farm stand, pack CSA boxes, keep the food-hub buyer
 - Premiums show percentage and money with the base price.
 - Order times are shown in words ("due in 2 h") as well as clock values.
 - Reduced motion disables the market-stall animation.
+- Keyboard path: the channel cards, order rows, quantity field and Pack/Deliver buttons are reachable by Tab in reading order; Escape closes the sale dialog with a discard guard and returns focus to the channel card.
+- At 360 px the channel board is one column, the order list wraps its due-time and status under the customer name, there is no horizontal overflow, and every action target is at least 44 px.
+- Axe is clean for serious/critical violations with the sale dialog open; the capacity meter's accessible name includes the numbers ("40 of 60 orders left today"), and each channel's button name matches its visible label ("Sell at farm stand").
 
 ## Player mental model and learnability
 
@@ -95,6 +103,10 @@ Sell face to face: stock the farm stand, pack CSA boxes, keep the food-hub buyer
 - **Ignoring packing labour in the premium** - prevention: labour estimate is in the pre-commit preview; recovery: the receipt itemizes premium minus labour.
 - **Missing an order and losing standing** - prevention: order due times are shown in words ("due in 2 h"); recovery: the order is marked unfulfilled with a recovery tip.
 - **Entering a channel without certification** - prevention: the locked card lists the requirement; recovery: a link to the certification flow.
+- **The premium read as guaranteed tomorrow** - prevention: the receipt labels it "today's premium; standing changes it tomorrow"; recovery: the standing drawer shows the new estimate and the events behind it.
+- **A zero remaining capacity read as a broken channel** - prevention: the meter says "0 of 60 left today - resets tomorrow" rather than an empty bar; recovery: another channel or the next day is offered.
+- **A quantity clamped silently to capacity** - prevention: the field's maximum is capacity and an over-entry shows the remaining amount; recovery: the quick pick for "all remaining" fills the legal maximum.
+- **Packing without a visible labour cost** - prevention: labour minutes and cost sit beside the order before Pack; recovery: the receipt itemizes them so the premium cannot look free.
 
 ## Emotional experience and pacing
 
@@ -126,6 +138,12 @@ Sell face to face: stock the farm stand, pack CSA boxes, keep the food-hub buyer
 - [ ] A certification-locked channel explains the requirement and links to the fix.
 - [ ] The player cannot enter a premium or price.
 - [ ] The result appears in the journal and inbox and links to the order and receipt.
+- [ ] No raw tool name, JSON or channel id appears on the channel board, order list or receipt; channels are named and customers are shown by name.
+- [ ] The quantity field is bounded by the lot and today's remaining capacity, unit-labelled and defaulted, and an over-entry names the remaining amount.
+- [ ] The sale review shows premium at current standing, capacity remaining, labour and net before Confirm.
+- [ ] The sale ends in an in-dialog receipt that reconciles gross, premium, labour, fees and net, and the capacity meter updates in place.
+- [ ] The premium is labelled as today's, with the standing effect stated as tomorrow's estimate.
+- [ ] A test names the capacity clamp: a sale above remaining capacity is refused or clamped to it, never accepted.
 
 ## Core dependencies (out of scope)
 

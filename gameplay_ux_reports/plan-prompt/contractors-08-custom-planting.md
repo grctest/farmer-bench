@@ -4,105 +4,114 @@
 
 ## Verdict
 
-Partially supported: the real planting action, seed lots, a per-crop Plant button and a stand-and-replant card all exist, and the engine already quotes a `plant` crew, but the dashboard never shows that quote, never offers planting in the booking wizard, and never presents the booking as capacity that must be followed by `plant_field`.
+Partially supported: the engine already separates capacity from the crop - an immediate planting hire is rejected and redirected to `plant_field`, a future window can be booked, and the plant form, soil-temperature gauge and stand card exist - but the dashboard never presents them as one hand-off, so a student can book a crew and never learn that the crop still needs a separate plant action.
 
 ## What the prompt asks for
 
-- A field enters its planting window and the field card shows soil temperature, "No planter - hire or own" and the seed inventory.
-- The Contractor Board offers "Custom planting" with a quote strip; a week can be reserved before the window opens.
-- The booking card says "Crew booked - Next: plant field", and a hand-off card keeps the real planting action visible with a seed picker and a soil thermometer.
-- The plant action consumes seed and establishes the stand; a booking alone never creates a stand.
-- Seed gates are honest: no seed shows a Shop link while the booking stays valid; cold soil shows the day the window opens and keeps the booking.
-- The stand report shows population versus target, emergence outlook and seed used.
-- Two separate cost lines (crew expense and seed cost) reconcile in the journal.
-- An immediate-use attempt is rejected with "The crew is booked, but planting happens on the field. Use Plant field."
-- Cancelling previews the penalty and standing and leaves seed untouched.
+- A field card shows the planting window, soil temperature and "No planter - hire or own".
+- A field panel shows seed inventory, soil temperature, frost risk and the optimum window.
+- The Contractor Board carries a "Custom planting" card with promise, price range, next week and capacity pill.
+- A three-step wizard (Field -> Week -> Review) reserves crew-days and shows a "What happens next" checklist: seed on hand, soil temperature, plant field.
+- A persistent planting hand-off card carries a big "Plant field" button, a seed picker and a soil thermometer.
+- The plant form: field prefilled, seed picker by crop and variety with bags on hand and price, acres bounded, depth and population under "More options" with schema bounds.
+- The hand-off shows the deal before Confirm (seed bags x price, acres, population target, soil temperature against the gate) as one block.
+- "Plant field" is disabled only with a visible reason (no seed, too cold), and the booking stays recoverable.
+- Immediate use is rejected: "The crew is booked, but planting happens on the field. Use Plant field."
+- The stand report shows population vs target, emergence forecast, seed used and a scouting link; two ledger lines (crew and seed) reconcile in the journal.
+- Booking and planting get separate in-dialog receipts that stay until dismissed.
+- Cancelling previews the 25% penalty and -3 standing and leaves seed untouched.
 
 ## Current UX support
 
+Legend: yes = a dedicated, legible path in that mode; partial = the desk or raw data is reachable but not taught, gated or reconciled; no = nothing player-facing.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Planting crew on the board | partial | partial | partial | The row exists (`contractor-desk.tsx:46`), but the shared hire action is claimed by another row (`contractor-desk.tsx:246-259`); `plant` is a valid `hire_contractor` service (`hire-contractor.ts:222-232`). |
-| Plant quote strip | no | partial | no | The engine publishes `plant` weeks (`observe-views.ts:4977-5013`), but the desk projection drops it (`observation.ts:572-575`, `protocol.ts:914-919`); the wizard has no Planting service (`contractor-booking-wizard.tsx:16-21`). |
-| Booking card "Next: plant field" | no | no | no | No card component exists; the plan tray holds generic entries (`plan-tray.tsx:35-118`). |
-| Hand-off card with seed picker | partial | partial | partial | The Crop desk has a per-crop Plant button (`crop-desk.tsx:186-251`) and the action dialog has a seed-units number with a suggested value (`action-catalog.ts:1317-1365`), but no hand-off card persists after booking. |
-| Soil thermometer at planting | partial | partial | no | Soil temperature is read in the crop guide (`crop-plan.ts:121-129`) and season plan (`season-plan.ts:44-48`), not in the plant form. |
-| Booking does not create a stand | partial | partial | partial | The engine rejects immediate plant hire with `ENABLING_TOOL_REQUIRED` (`hire-contractor.ts:254-276`), but nothing in the UI repeats it; the journal shows only the code (`GameScreen.tsx:484-496`). |
-| No-seed recovery | partial | partial | no | `plant_field` refuses when seed is missing with an enabling hint (`field-work.ts:294-295`); the form has no inline "Buy seed" link. |
-| Cold-soil gate | partial | partial | no | The engine enforces planting gates in `plant_field`; the UI shows the temperature but not the gate or the opening day. |
-| Stand report | partial | partial | no | `FieldStandCard` shows emerged plants/ac, crust loss and a forecast band (`field-stand-card.tsx:156-266`; `crop-desk.tsx:1091`), but not the population-vs-target or seed-used right after planting. |
-| Two cost lines reconciled | partial | partial | no | The journal records each turn separately (`GameScreen.tsx:470-507`); seed is inventory, so the seed cost line is not paired with the planting entry. |
-| Cancellation preview | partial | partial | no | Penalty is projected (`protocol.ts:908`) but unrendered; cancel is the raw tool (`machinery.ts:1992-2055`). |
-
-Legend: yes = a dedicated, reachable surface; partial = only through a generic form, raw tool result or text line; no = absent.
+| Field card with planting window, soil temp, "hire or own" | partial | partial | no | The season plan shows a soil-temperature gauge and gate warning (`season-plan.ts:134-148,214-219`) and the field card shows soil temp (`field-stand-card.tsx:316-380`); no "No planter - hire or own" line. |
+| Field panel with seed, frost risk and optimum window | partial | partial | no | The season plan lists optimum window and varieties (`season-plan.ts:120-160`); seed inventory is the shop/Holdings, and frost risk is not grouped with it. |
+| Planting crew card with promise, price, capacity pill | partial | no | no | "Planting" is one shared service row (`contractor-desk.tsx:46,55`); no promise, price range or per-service capacity pill, and the row's Book binding is textual. |
+| Wizard with "What happens next" checklist | partial | partial | no | The wizard has Field -> Service -> Week steps (`contractor-booking-wizard.tsx:95-146`); no seed, soil-temperature or plant-field checklist appears on Review. |
+| Hand-off card with "Plant field", seed picker, thermometer | no | no | no | No such card exists; after booking the wizard closes to the generic action dialog (`contractor-booking-wizard.tsx:91-92`). |
+| Plant form with bounded seed/acres and advanced options | partial | partial | no | `plant_field` is a curated action (`action-catalog.ts:159`) with variety, seed lot, population factor and depth fields (`action-fields.ts:519-540`); the form does not show bags on hand against the need. |
+| Deal block before Confirm | partial | partial | no | The contractor estimate is acres, week, rate, capacity and crew cost (`contractor-plan.ts:54-68`); the plant form's own preview is separate and never beside the crew cost. |
+| Disabled action with a visible reason | partial | partial | no | The generic action dialog disables invalid actions with a reason (`action-catalog.ts:2620-2650`); the hand-off does not exist, so seed or cold-soil reasons are not stated at the point of decision. |
+| Immediate-use rejection naming Plant field | partial | partial | partial | The engine rejects immediate plant with `ENABLING_TOOL_REQUIRED` and `enablingTool: plant_field` (`hire-contractor.ts:257-279`), and the booking projection carries `enablingTool: plant_field` (`observe-views.ts:5461-5468`); the language map shows a generic contractor line (`language.ts:144-147`) and the cockpit trace only records the tool call. |
+| Stand report with population, emergence and seed used | partial | partial | no | The stand card shows population vs target and the replant trigger (`field-stand-card.tsx:505-570`); it is not linked from a crew booking and does not report seed used against the two costs. |
+| Two ledger lines and journal reconciliation | partial | partial | no | Planting posts seed and crew expenses separately in the engine; the journal lists entries (`journal-panel.tsx`), but no receipt pairs them. |
+| Separate booking and planting receipts | partial | partial | no | The generic action dialog has a receipt stage (`action-dialog.tsx:86,443-449`); the contractor wizard has no receipt stage and exits to the form. |
+| Cancellation with penalty/standing preview, seed untouched | no | no | no | `cancel_contractor_booking` exists in the engine (`machinery.ts:2006`) but not in the Astro catalog; no preview or receipt exists. |
 
 ## Gaps
 
-- `contractor-booking-wizard.tsx:16-21`: no Planting service, so the guided path cannot reserve planting capacity at all.
-- `observation.ts:572-575`: the `plant` quote and its `nextAvailableWeek` are silently dropped even though the engine computes them.
-- `crop-desk.tsx:186-251`: the Plant button opens the form with a crop prefill but no booking link, no seed lot choice and no soil-temperature gate.
-- `action-catalog.ts:44-52`: `contractor_booking_id` is accepted by `plant_field` (`input-schema-fallbacks.ts:1391-1410`) but is not a visible input - it survives only in the Expert JSON editor (`action-dialog.tsx:200-210`).
-- `field-stand-card.tsx:156-266`: the stand card reports emergence after the fact; there is no immediate population-vs-target or seed-used report from the planting turn.
-- `plan-tray.tsx:35-118`: "book crew" and "plant field" are unrelated entries; no checklist shows seed on hand, soil temperature, plant field.
-- `suggestions.ts:97-341`: the only planting suggestion is "Plant a crop" for an empty field (`:127-140`); nothing mentions the crew, the window or the soil gate.
-- `glossary.ts:27-41`: `Stand` and `Emergence` exist, but the seed-unit and booking-versus-planting split is never taught.
+- The two-step nature is only in engine error text: the UI never says "booked crew, next plant field" on the contract card, because `enablingTool` is filtered out of the visible hints (`contractor-desk.tsx:24-25`; `observe-views.ts:5461-5468`).
+- The wizard's field list carries crop and acres but not soil temperature, seed on hand or trafficability, even though `fieldChoices` already collects soilTemperatureC and trafficable (`contractor-booking-wizard.tsx:146-172`; `entity-choices.ts:44-70`).
+- No hand-off card keeps the plant action visible after booking; the player must remember to find `plant_field` again.
+- The plant form has no "bags on hand vs bags needed" state and no Shop deep link for a shortfall (`action-fields.ts:519-540`).
+- The stand card is not tied to the booking, so the two cost lines (crew and seed) are never reconciled together.
+- Bookings stay `status: 'locked'` (`observe-views.ts:5475`) and cannot be cancelled or retried from the UI.
 
 ## Proposed UX
 
-- **Field card planting state.** A "Planting window open" chip with soil temperature (number, unit, band word), seed available for the selected crop, and one primary verb: "Book a crew" or "Plant field" depending on whether a booking exists.
-- **Planting board card.** "Custom planting - reserves a planting crew; you still plant the field", $32-$80/acre, next week, crew-day pill. The drawer shows the 8-week strip, the small-print that seed is not included, and the pool note.
-- **Booking wizard.** Field (annotated with soil temperature and seed status) -> Week (quote strip, crew-days) -> Review with a "What happens next" checklist: seed on hand [yes/no], soil temperature [12 C, gate 10 C], plant field [button]. No offer field is required.
-- **Hand-off card.** Persistent after booking: "Crew booked Week 6 - 3 crew-days - $X. Planting: not done." with a seed picker (crop, variety, bags, cost), a soil thermometer, a big "Plant field" button and a "not enough seed - open Shop" inline state.
-- **Immediate-use rejection.** If the player tries to spend the booking directly, the card answers "The crew is booked, but planting happens on the field. Use Plant field." and focuses the button.
-- **Stand report.** Immediately after planting: population planted versus target, seed used, emergence outlook as a band, and a link to the scouting view; the existing `FieldStandCard` covers the later emergence check.
-- **Cost reconciliation.** The journal entry pairs the crew expense line with the seed line (lot, bags, value) so the two spend sources are visible together.
-- **Cancellation.** A dialog: "Cancel this booking? You pay 25% ($X) and lose 3 standing points. Seed is untouched." Confirm keeps the filed seed.
+- **Field card planting line:** "Window open · soil 12 °C · seed 0 bags · no planter" with "Book crew" and "Plant field" as two distinct verbs, so the split is visible before any booking.
+- **Planting board card:** planter glyph, "Custom planting", "Reserves a planting crew - you still plant the field", "$32-$80/acre by demand" (base $32, 2.5x ceiling), next week and a capacity pill.
+- **Planting drawer:** base rate, peak week 6, the 8-week strip, "What this does / does not do" (reserves crew-days; does not plant, does not supply seed), and the standing meter.
+- **Wizard Review:** "What happens next" checklist - seed on hand (bags), soil temperature against the 10 °C gate, plant field - plus acres x rate = total, crew-days, cash after and the 25% penalty.
+- **Confirm receipt:** week, crew-days, cost, "planting not done", with "Plant field" and "Done"; it stays until dismissed.
+- **Hand-off card (persistent):** field name, a seed picker (crop, variety, bags on hand, price, "not enough seed" inline with a Shop link), a soil thermometer ("12 °C of 10 °C - gate open"), acres prefilled and bounded, depth and population under "More options", and one big "Plant field" button disabled only with a written reason.
+- **Deal block:** seed bags x price, acres, population target, soil temperature against the gate - shown before Confirm so both costs are seen before either posts.
+- **Planting receipt:** stand established, seed used, crew cost and seed cost as two lines, with "Plant another field".
+- **Stand report:** population vs target bars, emergence forecast, seed used, and a scouting link; it opens from the receipt, not only from the Crop desk.
+- **Immediate-use rejection:** if the player tries to use the hire as the planting, the dialog says "The crew is booked, but planting happens on the field. Use Plant field." and focuses the hand-off.
 
 ## Data and server needs
 
-- Project the engine's `plant` quote (weeks, pool, booked, available, next week) into `ContractorDeskView.quotes` or a shared contractor market (`protocol.ts:914-919`; `observe-views.ts:4977-5013`).
-- Expose `contractor_booking_id` as a first-class input on the guided plant form rather than an expert JSON key (`input-schema-fallbacks.ts:1391-1410`).
-- Return the stand outcome from `plant_field` (population, seed used, emergence band) so the report reads settled values rather than re-deriving them in the UI.
-- Seed lots already flow through `context.products` and `crop-desk.tsx:274`; the hand-off picker can read them, with cost from the shop catalog.
-- Keep the quote, emergence outlook and soil gate as estimates; the locked crew cost, seed consumed and stand are settled.
+- Surface `enablingTool`/`nextEnablingTool` and `recordedOnly` from `ContractorBookingView` (`protocol.ts:1520-1545`) on the contract card, and stop hard-coding `status: 'locked'` (`observe-views.ts:5475`).
+- Expose the engine's immediate-use rejection (`hire-contractor.ts:257-279`) as structured `enablingTool` data the UI can turn into a redirect, not only an error string.
+- Project seed bags on hand and price per variety into the field/hand-off view (Shop and inventory already publish lots), plus the soil-temperature gate (`season-plan.ts:134-148,214-219`).
+- Add a booking-linked stand projection (population vs target, emergence, seed used) from the plant settlement, reusing the stand card (`field-stand-card.tsx:505-570`).
+- Expose `cancel_contractor_booking` (`machinery.ts:2006`) with a penalty preview, and keep the seed untouched in its receipt.
 
 ## Accessibility
 
-- Soil temperature has a numeric value, a unit and a labelled band - never colour alone.
-- The hand-off card is reachable from the plan tray and the field card; focus moves to "Plant field" after booking.
-- Confirmation announces crew cost and seed cost separately.
-- Money is dollars; seed is in bags and population in plants/acre with units.
+- Soil temperature has a numeric value, a unit and a labelled band, never colour alone; the thermometer's accessible name is "Soil 12 C - in the window".
+- The hand-off card is reachable from the plan queue and the field card, and focus moves to "Plant field" after booking.
+- Confirmation announces crew cost and seed cost separately in a live region.
+- Money is in dollars, seed in bags, population in plants/acre with units.
 - Reduced motion removes sprout animations; the stand numbers carry the result.
-- Forms keep required fields first and collapse advanced depth/population controls.
+- Required fields come first and advanced depth/population controls collapse under "More options".
+- At 360 px the hand-off and seed picker stack with no horizontal overflow, and "Plant field" stays a full-width 44 px target.
+- Axe is clean for serious/critical, and seed options are named by variety, never by lot id.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student has a field in its planting window, seed or a shop, and knows a planter is a machine; `Stand` and `Emergence` are in the glossary (`glossary.ts:27-41`).
-- **Likely misconception:** "booking the planting crew plants the field." The booking card must say "Next: plant field" and the hand-off card must carry the actual action.
+- **Prerequisites:** the student has a field in its planting window, seed or a shop, and knows a planter is a machine.
+- **Likely misconception:** "booking the planting crew plants the field." The booking card must say "Next: plant field" and the hand-off must carry the actual action.
 - **First success:** book a week, buy seed, plant one field, then read the stand report with population and emergence outlook.
 - **Teaching order:** window and soil temperature, booking capacity, seed choice, then the plant action and stand report.
-- **Safe practice:** the review's "What happens next" checklist lets a student see seed, temperature and plant field before paying.
+- **Safe practice:** the Review checklist shows seed, soil temperature and plant field before paying, and the hand-off previews the stand.
 
 ## Usability risks
 
-- **Assuming the booking planted the crop** - prevention: the hand-off card with the big button stays visible until planted; recovery: an immediate-use attempt is redirected to the plant action.
-- **Planting with no seed** - prevention: the seed picker shows a "not enough seed" state before confirm; recovery: the inline Shop link keeps the booking and field intact.
-- **Planting into cold soil** - prevention: the thermometer shows the value against the gate and the day the window opens; recovery: the booking stays and the player can wait or choose a warned planting if the engine allows.
-- **Trust risk: losing costs in the ledger** - prevention: the journal keeps crew and seed as two lines; recovery: the stand report reconciles seed used with the cost.
+- **Assuming the booking planted the crop** - prevention: the hand-off card with a big "Plant field" button stays visible until planted; recovery: an immediate-use attempt is rejected with the redirect.
+- **Planting with no seed** - prevention: the seed picker shows "not enough seed" before Confirm; recovery: the inline Shop link keeps the booking and the field intact.
+- **Planting into cold soil** - prevention: the thermometer shows the value against the gate; recovery: the booking stays and the player can wait or choose a warned planting if the engine allows.
+- **Losing costs in the ledger** - prevention: the journal keeps crew and seed as two lines; recovery: the stand report reconciles seed used with the cost.
+- **A seed shortage as a silent disabled button** - prevention: bags on hand, bags needed and the shortfall are stated before Confirm; recovery: the inline Shop link keeps the booking.
+- **A booked week read as a guaranteed planting date** - prevention: the card calls the week capacity, not a date the crop will be in; recovery: the hand-off stays until the stand exists.
 
 ## Emotional experience and pacing
 
 - **Before:** time pressure - the window is open and every delayed day costs yield.
-- **During:** focused logistics - capacity, seed and temperature in one flow.
+- **During:** focused logistics - capacity, seed and soil temperature in one flow.
 - **After:** satisfaction at a stand report with population near target.
 - **Peak and ending:** the planting confirmation with the stand established is the peak; the stand report is the ending. Remove the feeling that the crew alone made the crop.
 
 ## Juice and feedback moments
 
-- **Booking confirmed** (Guided Farm 2 / Manual 1 / AI 0): the plan card shows "Crew booked - Next: plant field" and focus moves to the hand-off card; reduced motion: instant focus, no slide; sound: none.
-- **Planting** (Guided Farm 3 at the first successful stand / Manual 1 / AI 0): seed rows draw across the field and the population counter settles; reduced motion: final stand numbers; sound: seed drum rattle, opt-in.
-- **Cold-soil gate** (Guided Farm 1 / Manual 1 / AI 0): the thermometer turns amber with the day the window opens; reduced motion: same; sound: none.
-- **Stand report** (Guided Farm 2 / Manual 1 / AI 0): population-versus-target bars fill with a plain-language verdict; reduced motion: final bars; sound: none.
+- **Booking confirmed** (level 2): the plan-queue card shows "Crew booked - Next: plant field" and focus moves to the hand-off; reduced motion: instant focus, no slide; sound: none.
+- **Planting** (level 3): seed rows draw across the field and the population counter settles; reduced motion: final stand numbers; sound: seed drum rattle, opt-in.
+- **Cold-soil gate** (level 1): the thermometer turns amber with the day the window opens; reduced motion: same; sound: none.
+- **Stand report** (level 2): population-versus-target bars fill with a plain-language verdict; reduced motion: final bars; sound: none.
 
 ## Open questions
 
@@ -119,26 +128,14 @@ Legend: yes = a dedicated, reachable surface; partial = only through a generic f
 - [ ] A booking with no seed or cold soil remains recoverable, not wasted.
 - [ ] Cancelling previews penalty and standing and leaves seed untouched.
 - [ ] Paying more cannot add crew-days.
-- [ ] The review checklist names seed, soil temperature and plant field before the player pays.
+- [ ] The hand-off shows the deal before Confirm and booking and planting each end in their own in-dialog receipt.
+- [ ] Seed is a picker named by crop and variety with bags on hand; acres are bounded and prefilled; depth and population collapse under "More options" with schema bounds.
+- [ ] A disabled "Plant field" always states its reason in text, and no seed or cold soil leaves the booking recoverable.
+- [ ] At 360 px there is no horizontal overflow, targets meet 44 px, and the path from booking to hand-off to receipt is keyboard-complete with Escape and focus return.
+- [ ] Axe is clean for serious/critical, no lot id or tool name appears on the hand-off, and a test names the rejection-and-redirect.
 
 ## Core dependencies (out of scope)
 
-- Stand establishment, emergence, population and depth quality are engine-owned; the UX shows their outcome and does not redesign them.
+- Stand establishment, emergence, population and depth quality are engine-owned; the UX shows their outcome, it does not redesign them.
 - Whether a cold-soil planting is allowed with a yield penalty or fully blocked is a core rule; the UI adapts to either.
 - Seed genetics and variety catalogs are separate content systems; the picker reads what exists.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
-  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
-- **Still open** (this report's own Gaps):
-  - `contractor-booking-wizard.tsx:16-21`: no Planting service, so the guided path cannot reserve planting capacity at all. - still open
-  - `observation.ts:572-575`: the `plant` quote and its `nextAvailableWeek` are silently dropped even though the engine computes them. - still open
-  - `crop-desk.tsx:186-251`: the Plant button opens the form with a crop prefill but no booking link, no seed lot choice and no soil-temperature gate. - still open
-  - `action-catalog.ts:44-52`: `contractor_booking_id` is accepted by `plant_field` (`input-schema-fallbacks.ts:1391-1410`) but is not a visible input - it survives only in the Expert JSON editor (`action-dialog.tsx:200-210`). - still open
-  - `field-stand-card.tsx:156-266`: the stand card reports emergence after the fact; there is no immediate population-vs-target or seed-used report from the planting turn. - still open
-  - `plan-tray.tsx:35-118`: "book crew" and "plant field" are unrelated entries; no checklist shows seed on hand, soil temperature, plant field. - still open
-  - `suggestions.ts:97-341`: the only planting suggestion is "Plant a crop" for an empty field (`:127-140`); nothing mentions the crew, the window or the soil gate. - still open
-  - `glossary.ts:27-41`: `Stand` and `Emergence` exist, but the seed-unit and booking-versus-planting split is never taught. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

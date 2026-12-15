@@ -40,6 +40,8 @@
 | Cancel booking | My Bookings → Cancel | Confirmation with penalty | 25% penalty charged; −3 standing; capacity released |
 | View standing | Reputation panel | None | Score 0–100, band and capacity multiplier |
 
+- The booking form is bounded at every number: field is a picker of phase M/A/E fields (crop and maturity shown), acres are prefilled from the field and whole-numbered, crew-days are derived (at least one per ten acres) and read-only, week comes from the capacity calendar, and the offer starts at the quote with a ¢/acre unit and a floor of the minimum accepted value - no free-text field id or rate.
+
 ## Screens and panels
 
 - **Contractor market card:** service name, base rate, peak week, crew-day pool size, current quote range and a one-line "best booked early" hint.
@@ -57,6 +59,7 @@
 - **At settlement:** one ledger posting at the locked rate × acres, grain inventory and the harvest quality results; the standing gain is shown once.
 - **On cancellation:** the 25% penalty is charged, standing drops, and the capacity is released; the dialog states both before confirmation.
 - If the stand is not mature when the window arrives, the player sees "Waiting for maturity" and the next action (wait, or rebook if the crop will miss the crew window).
+- **In-dialog receipt:** booking ends with a receipt (week, field, acres, crew-days reserved, quote × acres = locked cost, cancellation penalty) that stays until dismissed; at settlement the card is the receipt - tonnes, grade, moisture, the cost posted once and the standing change.
 
 ## Progression and unlocks
 
@@ -87,6 +90,8 @@
 - The booking dialog is keyboard operable with focus management and inline errors tied to fields.
 - Cancellation is a real dialog with the consequence text, and the confirm button is not the default focus.
 - Reduced motion disables chart and calendar transitions.
+- At 360 px the quote chart's table scrolls inside its labelled region (not the page), the field picker and offer stepper stack with no horizontal overflow, Confirm and Cancel stay 44 px targets, and axe reports no serious or critical violations with the booking dialog open.
+- Names match visible content: the offer field is named "Offer per acre, cents, minimum 3,500" and a capacity row reads "Week 30 - 2 crew-days left", matching the table.
 
 ## Player mental model and learnability
 
@@ -102,6 +107,8 @@
 - **Expecting grain before maturity** - prevention: the booking card shows the stand stage and a "Wait for maturity" state; recovery: the settlement waits with a clear reason and the option to rebook if the window will be missed.
 - **Offering below the quote floor** - prevention: the form shows the minimum accepted offer inline; recovery: the offer field explains the floor and keeps every entered value.
 - **Trusting a crew cost as the whole story** - prevention: the settlement card compares cost with grain value delivered; recovery: the ledger posts once and the "was it worth it?" line reconciles both.
+- **An unavailable week is disabled with no visible reason** - prevention: each unavailable week states "Fully booked - 0 crew-days left" and who holds the share; recovery: "Find a week" lists the next weeks with capacity.
+- **The pre-settlement harvest value looks settled** - prevention: the estimated harvest value is labelled "estimate" and kept apart from the posted ledger line; recovery: the settlement card replaces it with the actuals and notes the difference.
 
 ## Emotional experience and pacing
 
@@ -133,6 +140,11 @@
 - [ ] Standing changes (+2/−3) and the capacity multiplier are explained.
 - [ ] Every refusal names the cause and a next valid action.
 - [ ] Peak-week scarcity is a lesson, not a dead end.
+- [ ] Field, week and offer are pickered or bounded with units and defaults; crew-days are derived rather than typed.
+- [ ] Booking ends in an in-dialog receipt with the locked cost and penalty; settlement ends with the actuals posted once.
+- [ ] Unavailable weeks are disabled with the crew-day count and owner attribution, never a bare disabled control.
+- [ ] Estimates are labelled until settlement, and an immature stand reads "waiting", not "ready".
+- [ ] At 360 px the booking dialog and quote table do not overflow, and axe is clean with the booking dialog open.
 
 ## Core dependencies (out of scope)
 

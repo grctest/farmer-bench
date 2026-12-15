@@ -1,4 +1,5 @@
 /** Land auctions, neighbour bidding and rent renegotiation. */
+import { nextFieldId } from '../../core/ids.ts';
 import { uniform } from '../../core/rng.ts';
 import {
   commodityCycleIndex,
@@ -32,16 +33,6 @@ import {
   type OrderedToolDefinition,
   stringArgAny,
 } from '../registry-types.ts';
-
-/** Monotonic field id that survives sell-then-rebuy pivots. */
-function nextFieldId(state: FarmState): string {
-  let largest = 0;
-  for (const field of state.fields) {
-    const match = /^F-(\d+)$/.exec(field.id);
-    if (match !== null) largest = Math.max(largest, Number(match[1]));
-  }
-  return `F-${String(largest + 1).padStart(3, '0')}`;
-}
 
 /** Provisional soil texture proxy for a catalog soil class. */
 function soilTextureForClass(soilClass: string): SoilTexture {

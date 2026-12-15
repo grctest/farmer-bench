@@ -285,8 +285,12 @@ export function DayRecapDialog({
         className="fb-rise max-h-[90vh] w-full max-w-lg overflow-auto rounded-xl border bg-background p-5 shadow-xl"
       >
         <div
-          className={`fb-stamp mb-3 rounded-lg bg-gradient-to-r px-3 py-2 ${phaseGradient(phase)}`}
+          className={`fb-stamp relative mb-3 overflow-hidden rounded-lg bg-gradient-to-r px-3 py-2 ${phaseGradient(phase)}`}
         >
+          <span
+            aria-hidden="true"
+            className="fb-sweep pointer-events-none absolute inset-y-0 -left-1/3 w-1/3 bg-gradient-to-r from-transparent via-background/50 to-transparent"
+          />
           <p className="text-[11px] uppercase tracking-[0.18em] text-muted-foreground">
             Day {day} complete
           </p>

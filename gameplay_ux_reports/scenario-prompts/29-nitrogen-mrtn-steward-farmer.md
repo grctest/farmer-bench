@@ -4,91 +4,104 @@
 
 ## Verdict
 
-Partially supported - N/P/K gauges with a target band, soil pH with a target, amendment slots and spray-label checks already live in the Crop inputs card, and manure has a dedicated desk with a spread wizard, but there is no Nitrogen desk, no MRTN band readout, no credit stack, no timing card, no uptake curve and no mass balance.
+Partially supported - the nitrogen readout is genuinely deep (MRTN band, rotation credits, sufficiency word, pH and lime, soil pools and daily flux, manure and compost), but it is scattered across the Crop, Manure and Finance desks with no Nitrogen desk, no timing card, no mass-balance table, no unit toggle, and a credit stack that never says which credits were subtracted.
 
 ## What the prompt asks for
 
-- Read the soil honestly: N, P and K pools, nitrate versus total N, pH, lime status, and the history that earns credits.
-- Choose a rate with reasons: a corn MRTN band after soybean versus after corn, soybean guidance, alfalfa or rye adjustments, and which credits were reported versus actually subtracted.
-- Apply precisely: product, rate, acres, nutrient-basis conversion and inventory consumption shown.
-- Respect timing: fall anhydrous blocked by soil temperature, wet-spring retention, split-N efficiency and top-dress cutoffs.
-- Follow the uptake: beta-shaped demand, quality and protein response, and harvest export capped by the pools that exist.
-- Avoid double credit: compare a manure credit with the MRTN readout before stacking them.
-- Close the year with a nutrient mass balance that reconciles applied, taken up, exported, mineralized, denitrified and leached.
-- A Nitrogen desk with a field N card, credit stack, timing card, application ticket, uptake curve and harvest export receipt.
-- Suggestion cards when a test is pending or a timing window closes; journal and inbox lines for every application.
-- Manual parity through soil test, read MRTN, order fertilizer, fertilise, lime, manure and harvest with field and product pickers.
+- A Nitrogen desk with a field N card, credit stack, timing card, application ticket, uptake curve and harvest export receipt, plus suggestion cards and journal lines.
+- A field N card showing nitrate versus total N, P, K, pH, lime need, organic matter, last crop and a credit history strip.
+- A soil test whose pending result arrives later.
+- A corn MRTN band after soybean or corn, soybean guidance, and an alfalfa or rye adjustment, with reported versus subtracted credits distinguished.
+- Applying the right product, rate and acres, with nutrient-basis conversion and inventory consumption shown.
+- Timing rules surfaced: fall anhydrous blocked by soil temperature, wet-spring retention, split-N efficiency and top-dress cutoffs.
+- Following uptake: beta-shaped demand, quality and protein response, and harvest export capped by the pools that exist.
+- Comparing a manure credit with the MRTN readout before stacking them.
+- Closing the year with a nutrient mass balance (applied, taken up, exported, mineralized, denitrified, leached).
+- One unit system at a time (lb/ac or kg/ha), a toggle that reprints every number, and explicit units everywhere.
+- A balance table with a plain "checks / does not check" line, an uptake curve with text and a table toggle.
+- Warnings for over-application, nitrate in water, a pending test that invalidates the rate, and a timing block on the Apply button's face.
+- Full keyboard operation, 360 px layout, axe-clean dialog and 8th-grade copy for MRTN, credit, immobilization, denitrification and export.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Field N card (pools, nitrate vs total N, pH, lime, OM, last crop, history) | partial | partial | no | `crop-desk.tsx:350-409` N/P/K gauges with target band, pH gauge and target, amendment slots and label checks; `field-desk.tsx:85-95` groups "Nutrients" hints; no nitrate-vs-total split, OM, lime need or credit history |
-| Credit stack with source date and reported/subtracted state | no | no | no | No component reads a credit list; `input-plan.ts:120-255` models only a single band per nutrient |
-| MRTN band guidance | no | partial | no | `get_corn_mrtn_n_rate_band` is a real tool (`lifecycle-chains.ts:124`); catalog bands exist (`provisional.ts:136-146`, `source-register.ts:209-238`); no dashboard readout, no glossary entry |
-| Soybean / alfalfa / rye guidance | no | partial | no | No guidance card; only the raw action form would expose the tool |
-| Timing card (fall anhydrous, wet spring, split N, top-dress cutoff) | no | partial | no | `hints.ts:7-8` gives one generic fertilize hint; no timing surface reads soil temperature or windows |
-| Application ticket (product, analysis, lb N/ac, acres, total, inventory, cash, machine, operator) | partial | partial | no | `fertilize` in the action catalog (`action-catalog.ts:97-101`); `settlement-preview.ts:148-198` can itemize settlement keys, but no N-specific ticket exists |
-| Uptake curve with today's stage | no | no | no | No uptake model or curve in `crop-plan.ts` or any component |
-| Harvest export receipt (yield, lb N removed, credits returned, pools left) | partial | partial | no | `harvest` action (`action-catalog.ts:135-139`); `season-recap.tsx:100-115` has generic money rows; no N export receipt |
-| Balance table with mass-balance check | no | no | no | No balance view anywhere |
-| Manure credit compared with the MRTN readout | partial | partial | no | `manure-spread-wizard.tsx:32-120`; `manure-plan.ts:154-180` nutrient preview and `181-221` setbacks/window; no MRTN comparison |
-| Timing and setback warnings | partial | partial | no | `manure-plan.ts:209-221` snow/frozen ground; `spreadWindow` has no N timing; `suggestions.ts` has no N card |
-| Units explicit (lb/ac vs kg/ha, one toggle) | no | partial | no | `crop-desk.tsx:363,392,498` render nutrient and pH gauges with `unit=""`; `manure-plan.ts:160-179` prints "per unit" with no unit; no unit toggle |
-| Journal/inbox for applications with a plain code | partial | partial | no | Local journal (`language.ts:117-153`); `language.ts:3-30` has no nitrogen, timing or inventory code |
-| AI nitrogen view with rejected calls | no | no | partial | `AIScreen.tsx:98-101` log/timeline only |
+| Nitrogen desk with six core cards | partial | partial | no | Nitrogen planner `crop-desk.tsx:1245-1370`; nutrient advice `crop-desk.tsx:890-1010`; lime `lime-card.tsx:207-381`; manure `manure-desk.tsx:1150`; no timing card, uptake curve or export receipt |
+| Field N card: nitrate vs total N, P, K, pH, lime, OM, last crop, history strip | partial | partial | no | Nutrient gauges `input-plan.ts:204-255`; pH `input-plan.ts:263-350`, `crop-desk.tsx:970-1000`; pools `crop-desk.tsx:1307-1322`; no organic matter, last crop or history strip |
+| Soil test with a pending result | partial | yes | no | `soil-test` entry `action-catalog.ts:322-330`; no pending test state anywhere in the Crop desk |
+| MRTN band with range, rate and inputs | partial | partial | no | `crop-desk.tsx:1324-1330`; band fields `input-plan.ts:525-560`; no explanation of the inputs, no unavailable state when the band is missing |
+| Soybean guidance / alfalfa or rye adjustment | no | no | no | Only a generic legume credit inside the credit list `crop-desk.tsx:1306-1315`; no per-crop guidance card |
+| Apply N with conversion, inventory and timing | partial | partial | no | `fertilize` catalog entry `action-catalog.ts:221-228` (product, rate); timing fields exist server-side `observability.ts:2152-2226` but are not in the frontend form |
+| Apply lime | partial | yes | no | Catalog `action-catalog.ts:332-340`; Lime card `lime-card.tsx:207-381`; lime plan rows `lime-card.tsx:50-206` |
+| Apply manure within setbacks | yes | yes | no | Manure desk `manure-desk.tsx:1150-1530`; setback checks `manure-plan.ts:393-430`; nutrient preview `manure-plan.ts:372-392` |
+| Credit stack with source date and reported/subtracted | partial | partial | no | Credits printed with one total `crop-desk.tsx:1306-1315`; no source date and no reported-versus-subtracted marker |
+| Timing card: anhydrous block, wet spring, split N, top-dress cutoff | no | no | no | No timing surface; the engine owns these rules `observability.ts:2152-2226` |
+| One unit system with a toggle | no | no | no | Mixed units in one list: lb/ac `crop-desk.tsx:1293,1328`, kg/ha `crop-desk.tsx:1309-1322`; no toggle |
+| Application ticket with band, cost, cash before -> after, receipt, repeat | partial | partial | no | Shared dialog receipt with at most four cents lines `action-dialog.tsx:883-930`; no band, no cash before/after, no repeat |
+| Uptake curve with stage text and table toggle | partial | partial | no | Uptake gauge and status `crop-desk.tsx:1295-1305`; actual versus potential `1316-1318`; no curve, stage text or table |
+| Harvest export receipt capped by pools | no | no | no | No export receipt in the frontend |
+| Balance table with a checks / does not check line | partial | partial | no | Daily flux line with a leaching warning `crop-desk.tsx:1340-1352`; no applied/uptake/export/loss reconciliation or check line |
+| Manure credit compared with MRTN before stacking | no | no | no | Manure preview `manure-plan.ts:372-392` and MRTN `crop-desk.tsx:1324-1330` never meet |
+| Warnings: over-band, nitrate in water, pending test, timing block | partial | partial | no | Leaching warning `crop-desk.tsx:1340-1352`; no over-band, pending-test or timing-block warning on the button's face |
+| Missing test shows "no test yet", never zero nitrate | no | no | no | Rows without N data are dropped entirely `input-plan.ts:601-615`, so a missing test is silently absent |
+| Empty state | no | no | n/a | No nitrogen empty state |
+| AI nitrogen view with guidance reads and rejection codes | no | no | partial | Decision trace by domain with rejections `decision-trace-panel.tsx:163-238,273-294` |
+| Keyboard, 360 px, axe, glossary | partial | partial | n/a | Native controls and tables; glossary has Nitrogen, Leaching, Split application and MRTN `glossary.ts:729-760`; no immobilization, denitrification or export entry; no unit toggle |
 
 Legend: yes = reachable and complete for the requirement; partial = reachable but missing state, preview or recovery; no = absent from that mode; n/a = the mode does not have that surface.
 
 ## Gaps
 
-- There is no Nitrogen desk or tab: `office-dialog.tsx:192-215` registers Fields, Crops, Manure, Water, Pests and others, but the N story is split across Crop inputs and the Manure desk with no home.
-- `input-plan.ts:204-255` collapses every N-like key into one `n` value (`input-plan.ts:93-104` matches nitrate, ammonium and nitrogen alike), so nitrate N and total N can never be shown separately.
-- The MRTN tool and its catalog bands are invisible in the dashboard; `glossary.ts` has no MRTN, credit, immobilization, denitrification or export entry.
-- No credit stack exists, so the prompt's central lesson - each credit subtracted exactly once, with its source date - cannot be taught or checked.
-- The application form is the generic schema form; there is no ticket that shows nutrient analysis, lb N/ac, total lb, inventory consumed, cash, operator and machine together.
-- No timing surface reads soil temperature for fall anhydrous, and no top-dress cutoff is shown; the only N-aware warning is the generic fertilize hint (`hints.ts:7-8`).
-- There is no uptake curve, no harvest export receipt and no balance table, so the season cannot close its nitrogen loop.
-- `crop-desk.tsx:363` prints N/P/K gauge values with an empty unit string, and `manure-plan.ts:160-179` prints nutrient previews as "per unit" - the exact ambiguity the prompt forbids.
-- Manure nutrients are previewed (`manure-spread-wizard.tsx:57-68`) but never compared with the MRTN band, so the double-credit risk is neither shown nor prevented.
-- `suggestions.ts:102-333` has no "test pending" or "timing window closing" card.
+- No Nitrogen desk. Nitrogen information is split across the Crop desk (`crop-desk.tsx:890-1010,1245-1370`), the Lime card (`lime-card.tsx:207-381`), the Manure desk (`manure-desk.tsx:1150`) and Finance; a player cannot read a field's whole nitrogen story in one place.
+- Mixed units. The same panel prints soil N in lb/ac (`crop-desk.tsx:1293`), pools in kg/ha (`crop-desk.tsx:1309-1322`) and MRTN in lb/ac (`crop-desk.tsx:1328`) with no toggle and no conversion note.
+- The credit stack hides its logic. Credits appear as a sentence with a total (`crop-desk.tsx:1306-1315`); there is no source date and no "reported" versus "subtracted" marker, so the player cannot tell whether a credit already reduced the rate.
+- No timing surface. Fall anhydrous blocking, wet-spring retention, split-N and top-dress cutoffs are engine rules (`observability.ts:2152-2226`) with no card, and the fertilize form has no timing field (`action-catalog.ts:221-228`).
+- A missing test is invisible, not honest. `nitrogenPlannerViews` skips a field when no N value exists (`input-plan.ts:601-615`), so the acceptance-criterion state "no test" cannot occur; a field simply vanishes from the planner.
+- No mass balance. Only a daily flux sentence exists (`crop-desk.tsx:1340-1352`); applied, uptake, export, mineralization, denitrification and leaching are never reconciled, and there is no checks line.
+- The MRTN band has no unavailable state and no explanation. When `mrtn` is absent the line is omitted, so silence reads as "no recommendation" rather than "not published".
+- Manure and MRTN never meet: the manure nutrient preview (`manure-plan.ts:372-392`) cannot compare its credit with the band before stacking.
+- The application ticket is generic. The shared receipt (`action-dialog.tsx:883-930`) shows up to four cents fields and no band, cash-before-after or "Apply to another field".
+- The uptake view is two numbers, not a curve; there is no stage marker or table toggle.
+- No over-application warning, no pending-test warning, and the Apply button's reason is only a hover title, not on its face (`crop-desk.tsx:2336`).
 
 ## Proposed UX
 
-- **Nitrogen desk** (Office tab "Nitrogen") with a persistent header: per selected field - nitrate N, total N, P, K, pH, lime need, last crop, and a credit total chip. Tabs: Field, Timing, Apply, Balance.
-- **Field N card:** two separate N rows, "Nitrate N 18 lb/ac" and "Total N 46 lb/ac", each with a unit; P/K as gauges against the published band; pH with target and a lime-need sentence; a history strip of last crops with the credit each earned.
-- **Credit stack:** one row per credit (previous soybean, alfalfa, manure, soil-test nitrate) with source date, an amount, a `reported` or `subtracted` chip, and a single "credits applied once" total. When a manure credit is selected, the MRTN readout appears beside it with "stacking these would double-count X lb/ac".
-- **Guidance card:** the MRTN band as a range with a recommended point, "after soybean" vs "after corn" as two named rows, a soybean guidance card, and an honest "final credited rate unavailable" state with the manual path.
-- **Timing card:** four rows - fall anhydrous (allowed/blocked with soil temperature), wet-spring retention, split-N windows, top-dress cutoff - each with a status word, the reason and the next window.
-- **Application ticket:** product, analysis, lb N/ac, acres, total lb, inventory consumed, cash, operator and machine; an "over the band" warning that allows a deliberate choice; confirm only after the ticket.
-- **Uptake curve:** the beta shape with today's stage marked and a text summary per stage, plus a table toggle.
-- **Harvest export receipt:** yield, lb N removed, credits returned and pools left, compared with the plan ("planned 148 lb/ac, removed 131").
-- **Balance table:** inputs, outputs and losses, with a plain "checks / does not check" line.
-- **Empty state:** "No nitrogen plan yet. Take a soil test, then read the band for this field." with two numbered actions.
+- **Crop desk -> Nitrogen tab (or a Nitrogen desk on the map).** A header strip: N sufficiency word, MRTN band for the selected field, credits subtracted, soil pH, and a unit toggle (lb/ac | kg/ha) that reprints every number.
+- **Field N card:** nitrate and total N first, then P, K, pH with the lime target, organic matter, last crop and a history strip of credits by source date. A field without a test says "No test yet" and offers "Take a soil test" - never 0 ppm.
+- **Credit stack:** one row per credit - source, source date, amount, and a "reported" or "subtracted" chip. A manure credit row shows "MRTN readout says X; stacking both would double-count" when both exist.
+- **Guidance card:** the band with low-high-recommended, why the band moved (previous crop), soybean guidance when the previous crop is a legume, and an honest "final credited rate unavailable" when the builder's number is not published.
+- **Timing card:** fall anhydrous allowed or blocked with soil temperature, wet-spring retention, split-N windows and the top-dress cutoff, each with the next open window.
+- **Application ticket:** product, analysis, lb N/ac, acres, total lb, inventory consumed, cash before -> after, timing risk and expected uptake; the receipt stays with "Apply to another field".
+- **Uptake and balance:** a beta uptake curve with today's stage marked and a text summary, then a balance table - applied, uptake, export, mineralized, denitrified, leached, remaining - with a "checks / does not check" sentence.
+- **Harvest export receipt:** yield, lb N removed, credits returned and pools left, reusing the ticket stage.
+- **Primary flow:** Nitrogen desk -> field -> read card -> test -> band and credits -> apply (timing checked) -> ticket -> uptake -> harvest export -> balance.
+- **Empty state:** "No nitrogen test yet for this field. Take a soil test to start the credit stack and the band."
 
 ## Data and server needs
 
-- Publish a typed `NitrogenDeskView` (none exists in `protocol.ts`): nitrate N, total N, P, K, pH, lime need, OM, last crop, target band and the source of each value.
-- Publish the credit stack with `source`, `date`, `amountLb`, `state: reported|subtracted`, and the MRTN band with its low/high/point and the rotation it assumes.
-- Project timing windows (fall anhydrous, split N, top-dress cutoff) with `open`, `reason` and `nextWindowDay` from the engine, never re-derived in the UI.
-- Project the application ticket fields from the dry-run result (product analysis, lb N/ac, acres, total, inventory, cash) and the harvest export from settlement.
-- Publish the mass-balance rows (applied, uptake, export, mineralized, denitrified, leached) and the engine's own check line.
-- Add a unit system field (lb/ac or kg/ha) to the session or UI state, and print the unit on every nutrient value including `crop-desk.tsx:363` and `manure-plan.ts:160-179`.
-- Add nitrogen codes to `language.ts` (timing blocked, inventory short, band exceeded).
+- Project the final credited rate and whether it is unavailable; the band alone is not enough (`input-plan.ts:525-560`).
+- Publish credit rows individually with source, source date, amount and a subtracted flag, rather than one total.
+- Expose timing state (anhydrous soil temperature, wet-spring factor, split windows, top-dress cutoff) from the engine's nitrogen timing logic (`observability.ts:2152-2226`) as a typed card.
+- Add nutrient-basis conversion data (product analysis) to the fertilize form so the UI can show lb N from lb product.
+- Publish the harvest export settlement and a balance ledger; do not compute the balance in the UI.
+- Project a pending soil-test state and its expected arrival day.
+- Add immobilization, denitrification and export to the glossary (`glossary.ts:729-760`).
+- Keep the unit toggle purely presentational; every value carries its original unit from the engine.
 
 ## Accessibility
 
-- Keyboard path: map -> field -> Nitrogen desk -> tab -> dialog -> confirm, with focus trapped and restored.
-- No colour-only sufficiency: low, optimum and high carry words and numbers, not only the gauge tone (`crop-desk.tsx:370-385`).
-- Units on every number, one unit system at a time, with a one-time toggle and a conversion tooltip.
-- The uptake curve has a text summary at each stage and a table toggle; the balance table is readable line by line.
-- Reduced motion removes the curve draw; the final point appears.
-- 8th-grade copy; MRTN, credit, immobilization, denitrification and export get first-use glossary entries.
+- Keyboard path: Crop desk -> Nitrogen tab -> unit toggle -> field row -> Apply N dialog -> confirm; focus trapped and restored (`action-dialog.tsx:143`).
+- Low, optimum and high carry words and numbers, never colour alone.
+- The unit toggle is one keyboard-reachable control that reprints every number; units are always printed.
+- The uptake curve has a stage-by-stage text summary and a table toggle; the balance table reads line by line with a plain check sentence.
+- Reduced motion removes the curve draw; the final point remains (`global.css:216`).
+- At 360 px the balance table becomes one line per row, the credit stack wraps its source chips, and the rate stepper keeps 44 px targets.
+- Axe-clean with the application ticket open; field controls are named by field and crop.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows plants need nitrogen and that fertilizer costs money.
-- **Likely misconception:** that more nitrogen means more yield, or that a credit is applied automatically. The band and the credit stack correct both: the rate is a recommendation and each credit must be visibly subtracted once.
+- **Prerequisites:** the student knows plants need nitrogen and fertilizer costs money.
+- **Likely misconception:** "More nitrogen means more yield, and a credit applies itself." The band and the credit stack must correct both: the rate is a recommendation, and each credit is subtracted once and visibly.
 - **First success:** applying a rate that includes a credit and seeing the cost fall with no yield drop.
 - **Teaching order:** read the card, test, read the band, apply, respect timing, follow uptake, harvest, balance.
 - **Safe practice:** practice mode with one field; a rate can be changed before the work order activates, and the balance shows what would have happened.
@@ -96,14 +109,16 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 ## Usability risks
 
 - **The band is read as a target** - prevention: the card says "recommended range", not "goal", and shows the cost of exceeding it; recovery: the ticket explains the yield assumption.
-- **A credit is double-counted** - prevention: the credit stack shows one source and one subtraction, and a manure credit is compared with the MRTN readout; recovery: the balance shows the double entry.
+- **A credit is double-counted** - prevention: the credit stack shows one source per row and one subtraction, and compares manure with the MRTN readout; recovery: the balance shows the double entry.
 - **lb/ac and kg/ha are mixed up** - prevention: one unit system with the unit printed on every number; recovery: a toggle and a conversion tooltip.
-- **Trust risk - the final credited rate is assumed to be the band midpoint** - prevention: show the builder's final rate when published, otherwise "unavailable"; recovery: the soil report and extension table path.
+- **Trust risk: the final credited rate is assumed to be the band midpoint** - prevention: show the builder's final rate when published, otherwise "unavailable"; recovery: the soil report and extension table path.
+- **A missing test reads as zero nitrate** - prevention: "no test yet", never 0 ppm; recovery: take a soil test and the pending chip fills in.
+- **A disabled Apply hides its timing reason** - prevention: the button says "blocked - next window in 3 days" on its face with the cause; recovery: the timing card shows the window.
 
 ## Emotional experience and pacing
 
 - **Before:** curiosity about what the field actually needs.
-- **During:** precision - small decisions with real cost and real consequences.
+- **During:** precision - small decisions with real cost and consequence.
 - **After:** vindication at harvest, or a lesson if the pools were overdrawn.
 - **Peak and ending:** the peak is the harvest receipt matching the plan; the ending is the balance table closing. Remove the anxiety of invisible chemistry: every loss term has a name and a number.
 
@@ -111,14 +126,12 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 
 - **Soil test returns** (level 1): the pending chip turns into values and the credit stack updates; reduced motion: final values; sound: none.
 - **Application completes** (level 2): the pool and the cost lines settle together; reduced motion: final numbers; sound: a soft spreader pass, opt-in.
-- **Harvest export receipt** (level 3): the yield and lb N removed count to their values, then the remaining pools; reduced motion: final receipt; sound: a short combine wind-down, opt-in.
-- **Timing block** (level 1): the apply button turns to "blocked - next window 3 days" with a reason; reduced motion: static; sound: none.
+- **Harvest export receipt** (level 3): yield and lb N removed count to their values, then the remaining pools; reduced motion: final receipt; sound: a short combine wind-down, opt-in.
 
 ## Open questions
 
 - How much soil chemistry is teachable before the desk overwhelms a student?
 - Should the game ever reveal the hidden N pools, or only the test-derived estimates?
-- Is a mass balance the best end-of-year proof, or is the harvest receipt enough?
 
 ## Acceptance criteria
 
@@ -132,6 +145,11 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - [ ] Harvest export is capped by the available pools and appears in the balance.
 - [ ] A manure credit is compared with the MRTN readout before stacking.
 - [ ] When guidance or the final credited rate is not published, the UI says "unavailable" instead of guessing.
+- [ ] No raw field, product or tool id is shown on the Nitrogen desk; ids live only in the ticket disclosure.
+- [ ] Rate, acres and product quantity are bounded, unit-labelled (one unit system at a time) and defaulted from the band and field.
+- [ ] The application ticket shows the band, cost and cash before -> after, and ends on an in-dialog receipt with a repeat action.
+- [ ] The Nitrogen desk is axe-clean, has no horizontal overflow at 360 px, and Escape returns focus to the field N card.
+- [ ] A test names the behaviour: a field without a soil test renders "no test", never a zero nitrate value.
 
 ## Core dependencies (out of scope)
 
@@ -140,20 +158,3 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - Soil-test timing, validity and nitrate credit are engine rules; the UI shows pending and available states.
 - Fertilizer product analysis, inventory and application settlement are engine and catalog authority; the UI shows the ticket.
 - Harvest export settlement and crop quality are engine authority; the UI reconciles the receipt.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
-- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): workspace tabs; ~75 code sentences.
-- **Still open:**
-  - There is no Nitrogen desk or tab: `office-dialog.tsx:192-215` registers Fields, Crops, Manure, Water, Pests and others, but the N story is split across Crop inputs and the Manure desk with no home.
-  - `input-plan.ts:204-255` collapses every N-like key into one `n` value (`input-plan.ts:93-104` matches nitrate, ammonium and nitrogen alike), so nitrate N and total N can never be shown separately.
-  - The MRTN tool and its catalog bands are invisible in the dashboard; `glossary.ts` has no MRTN, credit, immobilization, denitrification or export entry.
-  - No credit stack exists, so the prompt's central lesson - each credit subtracted exactly once, with its source date - cannot be taught or checked.
-  - The application form is the generic schema form; there is no ticket that shows nutrient analysis, lb N/ac, total lb, inventory consumed, cash, operator and machine together.
-  - No timing surface reads soil temperature for fall anhydrous, and no top-dress cutoff is shown; the only N-aware warning is the generic fertilize hint (`hints.ts:7-8`).
-  - There is no uptake curve, no harvest export receipt and no balance table, so the season cannot close its nitrogen loop.
-  - `crop-desk.tsx:363` prints N/P/K gauge values with an empty unit string, and `manure-plan.ts:160-179` prints nutrient previews as "per unit" - the exact ambiguity the prompt forbids.
-  - Manure nutrients are previewed (`manure-spread-wizard.tsx:57-68`) but never compared with the MRTN band, so the double-credit risk is neither shown nor prevented.
-  - `suggestions.ts:102-333` has no "test pending" or "timing window closing" card.
-- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

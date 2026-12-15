@@ -54,5 +54,5 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 - New or renamed symbols: `src/farmbench/engine/calibrated-weather.ts#assertSpatialWeatherCorrelationFloors`, `src/farmbench/engine/weather.ts#weatherYearFor`.
 - Relevant changed files: `src/farmbench/engine/calibrated-weather.ts`, `src/farmbench/engine/spatial/weather-field.ts`, `src/farmbench/engine/weather.ts`, `src/farmbench/engine/observe-views.ts`.
 - Resolved since the matching audit: correlation floors are now asserted when the climate system is built; former M-4 counterfactual gap is resolved at artifact level.
-- Remaining high-priority caveat: [High] grid `cellDelta` still drops distance decay and `standardCellWeatherFor` has no production caller.
+- Remaining high-priority caveat: [High] `standardCellWeatherFor` remains an uncalled second per-cell authority.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/spatial-convective-rain-farmer/findings-and-fixes.md`.

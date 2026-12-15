@@ -415,6 +415,16 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
                       candidate.storageStructureId === 'elevator' ||
                       candidate.storageStructureId === deliveryDest),
                 );
+          // A named lot that does not exist must never fall back to the first
+          // lot of the product: that would skip the hold gate and settle a lot
+          // the caller never named.
+          if (requestedLotId.length > 0 && lot === undefined) {
+            return {
+              state: preAuditState,
+              code: 'UNKNOWN_LOT',
+              data: { crop, lotId: requestedLotId },
+            };
+          }
           const lotHoldBlock =
             lot === undefined
               ? null
@@ -435,11 +445,9 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
               },
             };
           }
-          // The market table quotes per bushel. Convert to the lot's catalog
-          // unit for produce (e.g. pumpkin at 4c/lb) so a lot without a booked
-          // value cannot pay a bushel quote per pound. The catalog base price
-          // is the state-derived authority; the state quote only supplies the
-          // buyer-standing multiplier, never a caller price.
+          // The market table quotes per bushel: convert to the lot's catalog unit for produce
+          // (e.g. pumpkin at 4c/lb) so a lot without a booked value cannot pay a bushel quote
+          // per pound. The catalog base price is the authority; the state quote only supplies the buyer-standing multiplier, never a caller price.
           const lotUnit = lot?.unit ?? cropDefinition?.base_price?.unit;
           const catalogUnitPrice = cropDefinition?.base_price?.amount_cents;
           const rawQuote = marketPrice(
@@ -577,12 +585,9 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
                     Math.round(scaleSettlement.paidQuantityBu * oilseedLbPerBu),
                   ),
                 );
-          // Grade-linked payout plus mycotoxin dockage: wet or long-stored
-          // grain is discounted; dry No. 1 lots are unaffected. Storage
-          // temperature comes from the lot's bin/grain seam and only falls
-          // back to the neutral provisional value when none was recorded.
-          // Produce fruit water is not grain moisture: a 14% fallback here
-          // would invent a mycotoxin risk for a null-moisture pumpkin lot.
+          // Grade-linked payout plus mycotoxin dockage: wet or long-stored grain is discounted;
+          // dry No. 1 lots are unaffected. Storage temperature comes from the bin/grain seam
+          // (neutral provisional only when unrecorded). Produce fruit water is not grain moisture: a 14% fallback would invent mycotoxin risk for a pumpkin lot.
           const profileAwareRisk = isProduceLot
             ? 0
             : mycotoxinRiskIndex(

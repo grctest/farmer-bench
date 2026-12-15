@@ -1,10 +1,7 @@
 /**
- * Farm waste, disposal and environmental housekeeping duties.
- *
- * Each duty costs time or money and sits underneath safety and neighbour
- * relations: collections that are not made leave waste on the farm, spills and
- * dead stock carry reporting deadlines, expired product cannot be applied, and
- * a regulator notice-to-comply has a hard deadline before a fine accrues.
+ * Farm waste, disposal and environmental housekeeping duties: missed collections
+ * leave waste, spills and dead stock carry reporting deadlines, expired product
+ * cannot be applied, and a notice-to-comply has a hard deadline before a fine.
  */
 
 import { compareCodeUnits } from '../core/canonical.ts';
@@ -162,12 +159,9 @@ export function wasteDutyCostCents(kind: WasteDutyKind): number {
 }
 
 /**
- * Posts the published handling cost of one waste duty. Purpose: collection,
- * containment and disposal must actually debit cash; until now the published
- * `wasteDutyCostCents` table was advisory only. Owner: waste system; Sync: the
- * memo and the `utilities` account are shared by every duty so the Night ledger
- * and the tool-time postings reconcile to one cost authority. A supplied
- * `onceKey` makes the charge idempotent across retries and marker repair.
+ * Posts the published handling cost of one waste duty, so collection, containment
+ * and disposal actually debit cash from one cost authority. A supplied `onceKey`
+ * makes the charge idempotent across retries.
  */
 export function chargeWasteDuty(
   state: FarmState,
@@ -288,13 +282,9 @@ export function wasteChargeOnceKey(kind: string, coordinate: string): string {
 }
 
 /**
- * Clamped per-tick pollution-liability accrual for one uncontained,
- * reportable spill. Purpose: the computation half of the Night-pass hook —
- * the full rider-netted liability less what already posted, floored at zero
- * and clamped to the per-tick cap, in whole safe-integer cents. The posting
- * itself may live in the Night pass or a tool; both stamp with
- * `wasteLiabilityStamp` before debiting.
- * Owner: waste system; Sync: liability math stays `pollutionLiabilityCents`.
+ * Clamped per-tick pollution-liability accrual for one uncontained reportable spill:
+ * the rider-netted liability less what already posted, floored at zero and capped.
+ * Posting callers stamp with `wasteLiabilityStamp` first.
  */
 export function wasteNightLiabilityAccrualCents(input: {
   readonly spillSize: number;
@@ -512,10 +502,8 @@ export function advanceWasteNightTick(
   }
 
   // Uncontained spills: clamped per-tick liability accrual for one reportable
-  // release, bound to its soil/water spread. Each spill posts at most
-  // WASTE_NIGHT_LIABILITY_CAP_CENTS per Night pass through postLedgerEntry,
-  // net of the persisted pollution rider, stamped once via
-  // wasteLiabilityStamp so one tick's accrual for one release posts once.
+  // release, bound to its soil/water spread. Each posts at most
+  // WASTE_NIGHT_LIABILITY_CAP_CENTS per Night pass via postLedgerEntry, net of the pollution rider, stamped once (wasteLiabilityStamp).
   for (const spill of waste.spills ?? []) {
     if (spill.containedAt !== undefined) continue;
     const status = spillReportStatus(spill);
@@ -585,10 +573,8 @@ export function advanceWasteNightTick(
   }
 
   // Overdue regulator notice: incremental fine accrual once per due day. Each
-  // overdue night posts one day of NOTICE_TO_COMPLY_DAILY_FINE_CENTS with an
-  // idempotency stamp keyed on the crop-year day, so the Night pass accrues
-  // noticeFineCents incrementally instead of charging the whole balance once
-  // per year.
+  // overdue night posts one day of NOTICE_TO_COMPLY_DAILY_FINE_CENTS, stamped on the
+  // crop-year day, so noticeFineCents accrues incrementally rather than in one charge.
   const notice = next.notices.find(
     (candidate) =>
       candidate.code === 'NOTICE_TO_COMPLY' &&
@@ -646,12 +632,9 @@ export function advanceWasteNightTick(
     }
   }
 
-  // Nightly waste inspection wired into the duty/disposal path (A13): the
-  // seeded wasteInspectionOutcome sample prices its missed duties through
-  // chargeWasteDuty, and dead stock past its deadStockDeadlineHours disposal
-  // gate joins the missed set so the inspection — not a second ledger —
-  // carries the disposal charge. Each duty posts once per night via a
-  // per-day/per-duty stamp.
+  // Nightly waste inspection in the duty/disposal path: the seeded wasteInspectionOutcome
+  // sample prices missed duties through chargeWasteDuty; dead stock past deadStockDeadlineHours
+  // joins it; each duty posts once per night via a per-day/per-duty stamp, so the inspection carries the charge.
   {
     const missedDuties: WasteDutyKind[] = [];
     const uncontainedSpill = (waste.spills ?? []).some(

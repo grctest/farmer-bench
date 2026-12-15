@@ -39,6 +39,10 @@ Harvest ran late, the grain went in damp, and the warm nights did the rest. You 
 | Sell a lot | Bin card > Sell | Lot, buyer | Moisture dockage, grade, price and cash |
 | Review loss | Season summary | - | Heating bushels lost by bin and night, and the aeration actually run |
 
+- **Control specificity:** the Aeration dialog is a bin picker (bin name, crop, moisture, flag) plus fan-hours number input with a stepper and a target select (equilibrium / fixed moisture); the Drying dialog is a batch-size number input bounded by the dryer's capacity and the lot's stored bushels.
+- **Bounds, units, defaults:** fan hours default to the hours needed to reach tonight's equilibrium (derived, shown as an estimate), bounded 1 to 24 with the step in hours; moisture in %, temperature in °C, bushels in bu, all with unit chips and clamping on blur.
+- **Picker over id:** bins are listed by name, crop and flag word, and lots by crop and bushels - a bin id appears only in a hover title when two bins share a name.
+
 ## Screens and panels
 
 - **Bin card:** a moisture band with the safe-storage line, the grain temperature, ambient temperature and humidity chips, a wet-hours counter, the heating flag (Clear, Watch, Heating) and the threshold in force in words - "Grain threshold (13.5% moisture)" or "Oilseed threshold (lower - 11%)".
@@ -54,6 +58,8 @@ Harvest ran late, the grain went in damp, and the warm nights did the rest. You 
 - **After commitment:** settled moisture and temperature, the flag state, and a Night line for any loss with the bushels and the reason.
 - **Warnings:** moisture above the threshold in force, wet hours beyond a day's worth, ambient humidity too high for tonight's aeration to help, and the oilseed threshold when an oilseed lot is loaded.
 - **Never hide:** that the loss is nightly and compounding, that aeration on a humid night may not help, and that a write-down at sale is separate from the in-bin loss.
+- **In-dialog receipt:** the aeration settles on a receipt in the dialog - bin, fan hours run, air temperature and humidity, moisture before -> after, flag before -> after, fan cost - with "Aerate another bin" before Done.
+- **The deal is visible before commitment:** the preview shows the equilibrium the fan can reach tonight, the projected flag, the hours and the cost together above Confirm, so a humid-night pass is seen as weak before it is run.
 
 ## Progression and unlocks
 
@@ -81,6 +87,9 @@ Harvest ran late, the grain went in damp, and the warm nights did the rest. You 
 - Numbers are tabular; the bushel loss is announced as a full sentence in the inbox, not only as a delta chip.
 - Reduced motion: the flag flips instantly and the counters jump to their values.
 - "Wet-holding hours", "equilibrium moisture" and "aeration" are explained once in plain language.
+- Keyboard: Bin card -> Aeration -> fan-hours stepper -> target select -> Review -> Confirm, with Escape closing the dialog and focus returning to the Bin card; the flag is announced as "heating flag: watch, moisture 16.2 percent, grain threshold 13.5".
+- 360 px: the Bin card chips (ambient temperature, humidity, wet hours, flag, threshold) wrap in a single column without horizontal overflow, and the fan-hours control and Confirm are 44 px targets.
+- The heating flag and moisture band pair icon and word with colour, and each control's accessible name contains its visible label and unit; axe is clean with the aeration dialog open.
 
 ## Player mental model and learnability
 
@@ -96,6 +105,9 @@ Harvest ran late, the grain went in damp, and the warm nights did the rest. You 
 - **The heating flag is confused with the dust-fire index** - prevention: different cards, different words, and a link between them that says how they relate; recovery: each card explains its own threshold.
 - **Trust risk: the nightly loss looks arbitrary** - prevention: the Night alert itemises bushels, moisture, temperature and the flag; recovery: the season summary reconciles the total against the aeration cost.
 - **The oilseed threshold is missed** - prevention: the threshold in force is always named on the card; recovery: an oilseed lot shows the lower line and the reason.
+- **Aeration is disabled with no visible reason** (fan broken, no power) - prevention: the disabled Run fan carries "no power to this bin - start the generator" and links to the enabling action; recovery: the refusal stays in the journal with the action that cleared it.
+- **The projected flag is read as the settled flag** - prevention: the preview labels it a projection and shows it beside the current flag, not replacing it; recovery: the Night line posts the settled flag and the loss or none.
+- **A missing moisture read is read as dry grain** - prevention: an unread sensor shows "moisture not read" and puts the threshold check in an unavailable state rather than showing 0%; recovery: the bin card retries and the Night pass reports what it could not evaluate.
 
 ## Emotional experience and pacing
 
@@ -127,6 +139,12 @@ Harvest ran late, the grain went in damp, and the warm nights did the rest. You 
 - [ ] Aeration previews whether tonight's air can help, and the settled flag state is posted afterwards.
 - [ ] The season summary reconciles heating losses against aeration and drying costs.
 - [ ] Where the engine does not publish a value (for example a live threshold for a mixed lot), the card shows an honest "not available" rather than a guess.
+- [ ] No raw tool name, JSON or bin id appears in the aeration dialog; bins and lots are pickers that show crop, moisture and flag.
+- [ ] Fan hours are bounded, unit-labelled and defaulted from tonight's equilibrium; moisture, temperature and bushels each carry units.
+- [ ] The preview shows the projected flag, hours and cost before Confirm, and the receipt shows the settled flag and moisture afterwards.
+- [ ] The projected flag is visually distinct from the current flag; a missing sensor read shows as unavailable, not zero.
+- [ ] At 360 px the Bin card chips wrap with no horizontal overflow, targets are 44 px, and axe is clean with the aeration dialog open.
+- [ ] A test names the behaviour: aeration on a humid night previews "will not help", the flag state settles honestly, and the Night loss is itemised once.
 
 ## Core dependencies (out of scope)
 

@@ -120,6 +120,41 @@ describe('opencode adapter contract', () => {
     });
   });
 
+  test('preserves provider tool-call ids and redacts its key from errors', async () => {
+    const secret = 'oc-super-secret-token-value';
+    const { http } = recordingHttp(() =>
+      jsonResponse({
+        choices: [
+          {
+            message: {
+              content: '',
+              tool_calls: [
+                {
+                  id: 'call-9',
+                  function: { name: 'get_fields', arguments: '{}' },
+                },
+              ],
+            },
+          },
+        ],
+        usage: {},
+      }),
+    );
+    const provider = new OpencodeProvider(secret, { http });
+    expect(
+      (await provider.invoke({ model: 'm', prompt: 'hi' })).toolCalls,
+    ).toEqual([{ id: 'call-9', name: 'get_fields', args: {} }]);
+
+    const failing = new OpencodeProvider(secret, {
+      http: async () => jsonResponse({ error: `bad key ${secret}` }, 401),
+    });
+    const error = await failing
+      .invoke({ model: 'm', prompt: 'hi' })
+      .catch((cause: unknown) => cause as Error);
+    expect(String(error)).not.toContain(secret);
+    expect(String(error)).toContain('[REDACTED]');
+  });
+
   test('lists models and classifies listing failures', async () => {
     const { http } = recordingHttp(() =>
       jsonResponse({

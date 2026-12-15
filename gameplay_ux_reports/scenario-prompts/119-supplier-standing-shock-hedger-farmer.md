@@ -1,98 +1,100 @@
-# Supplier-standing shock hedger farmer - gameplay UX analysis
+# Supplier-standing shock hedger - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/scenario-prompts/119-supplier-standing-shock-hedger-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Market desk shows live input prices and the Shop can start an input order, and the engine already derives supplier standing, rationed supply, shock multipliers, substitutes, stock caps and holds, but no screen shows a supplier board, shock banner, hold card, advertised-versus-delivered quote or substitution picker.
+Partially supported - the Market desk shows input list prices and active supply shocks with their rationing and expiry, and the engine already applies supplier standing, shock rationing and substitute recovery to an order, but there is no supplier board, no advertised-versus-capped-versus-delivered preview, no hold card, no substitution card and no order receipt that reconciles what was ordered with what arrived.
 
 ## What the prompt asks for
 
-- Read the supplier board: standing band, hold status, active shock, price multiplier and the substitute on offer.
-- Order honestly: advertised availability, standing-based cap and stock cap shown together with the quantity that will actually be delivered.
-- Clear a hold through the documented action, usually paying the balance.
-- Substitute: an alternate product restores the capped shortfall once and never mints extra inventory.
-- Survive expiry: a past shock stops taxing quotes while the standing effect persists honestly.
-- Close the loop: input cost, substitutions and holds reconcile to cash, inventory and NAV.
-- A supplier board, shock banner, quote card, bounded order dialog, hold card, substitution card, supplier history and an empty state.
-- Warnings for shock ending, hold active, stock low, planted-window pressure and a falling standing band.
-- Units everywhere, a date range plus days remaining for the shock window, a word-and-icon standing band, keyboard entry with an announced delivered cap, and reduced motion for the banner pulse.
-- Every rejection stays in the journal with a plain-language code and the next valid action.
+- A supplier board with standing band, hold status, active shock, price multiplier and the substitute on offer.
+- An order preview that separates advertised availability, the standing-based cap, the stock cap and the quantity that will actually be delivered.
+- A hold card: the reason, the amount and the clearing action, blocking procurement until it is paid.
+- Substitution that fills the capped shortfall once and never mints extra inventory.
+- An expired shock that stops taxing quotes while the standing effect persists honestly.
+- A close-the-loop receipt: input cost, substitutions and holds reconciled to cash, inventory and NAV.
+- Guided Farm surfaces on the Input market desk plus the inventory strip and suggestion cards; Manual market-input and credit forms; an AI-cockpit view of quote, order and hold calls with the delivered-versus-ordered delta.
+- Supplier, product and substitute pickers showing band and unit beside each name; a quantity bounded by the delivered cap with a unit chip and a defensible default; a hold payment pre-filled with the overdue balance.
+- Warnings for shock ending, hold active, low stock, planted-window pressure and a falling band.
+- Keyboard quantity entry with the delivered cap announced, a discard guard on Escape and focus returned to the supplier card.
+- At 360 px the board stacks and the three quantities wrap as labelled lines, every control is a 44 px target, and the dialog is axe-clean with the delivered quantity's accessible name matching its bold label.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Supplier board with band, hold chip, terms and products | no | partial | no | `market-desk.tsx:560-602` is an input price list only; a supplier record can appear in `counterparty-panel.tsx` by kind but has no hold chip or product list |
-| Shock banner with window, multiplier and substitute | no | no | no | `MarketEventBoard` renders market events, not supply shocks (`market-depth.tsx:762-810`); `supplyShockPriceMultiplier` and `supplyShockSubstitutes` exist (`supply-shocks.ts:112-199`) with no UI |
-| Quote card: list, shock, advertised, capped, delivered, reason | no | partial | no | `get_input_market` returns `available`, `rationingPct`, `substitutes`, `capUnits`, `etaDay` per product (`markets.ts:1995-2055`, `market-input-quote.ts:88-220`); the desk shows price and change only |
-| Order dialog bounded by delivered cap with live cost | partial | partial | partial | Shop inputs tab orders with a product id (`shop-dialog.tsx:175-180`); `order-input` opens the generic form (`action-catalog.ts:418-423`); no delivered quantity or cost preview |
-| Hold card with reason, amount and clearing action | no | partial | no | `clear_supplier_hold` requires a paid reinstatement or marker (`finance-credit.ts:1207-1230`); no hold is projected or explained |
-| Substitution card that fills only the shortfall | no | no | no | The engine applies substitutes inside rationing (`supply-shocks.ts:174-199`, `input-market.ts:1016`) but there is no substitution action or preview |
-| Supplier history and expired-shock note | no | no | no | No supplier history component; `get_supply_shocks` is a specialist read (`advanced-systems.ts:332`) not linked to the desk |
-| Standing persists and affects the next order | partial | partial | no | The quote applies `supplierStandingPriceMultiplier` (`market-input-quote.ts:97-118`); the player never sees the multiplier or its cause |
-| In-transit and scheduled orders visible | no | no | no | `inputMarketObservation` reports in-transit cents and scheduled orders (`market-input-read.ts:32-45`) but no desk consumes them |
-| Results reconcile to cash and inventory | partial | partial | no | `market-desk.tsx:639-665` inventory table and the journal receipt; no supplier-linked reconciliation |
-| Journal/inbox refusals | partial | partial | partial | `OutcomeBanner` explains codes and offers the enabling tool (`outcome-banner.tsx:179-237`); no hold or shock copy in `language.ts:3-30` |
+| Supplier board with band and hold | no | no | no | No supplier entity or board exists; the input price list shows only a supplier id (`market-desk.tsx:757`) |
+| Shock banner with window, multiplier, substitute | partial | partial | partial | Shocks list category, severity, price multiplier, rationing and expiry (`market-desk.tsx:783`); `SupplyShockView` has no substitute field (`src/_elysia/app/src/protocol.ts:2776`) |
+| Quote separating advertised, capped, delivered | no | partial | partial | `get_input_market` publishes stock, standing and rationing (`markets.ts:2028`); the order form shows no cap line (`action-fields.ts:480`) |
+| Order with bounded quantity and unit | partial | yes | partial | `order-input` verb (`action-catalog.ts:660`) over `order_input` (`inputs.ts:158`); quantity is a bounded integer with quick values but no delivered cap (`action-fields.ts:480`) |
+| Hold card and clearing action | no | no | no | `supplierHold` exists in the credit engine (`credit.ts:314`, `:812`, `:927`) but no UI reads it |
+| Substitution card | no | partial | partial | The engine recovers a provisional 50% with substitutes (`supply-shocks.ts:201`); the UI never offers or explains it |
+| Expired shock stops taxing quotes | partial | partial | partial | Expiry is shown on the banner (`market-desk.tsx:815`); no history line says the shock ended, and the Market slice drops it silently |
+| Receipt reconciling ordered vs delivered | no | partial | partial | The order result carries requested/fulfilled quantity, rationing and substituteUsed (`input-market.ts:1014`); the generic receipt shows only money details (`action-dialog.tsx:883`) |
+| Standing persists and affects the next order | no | yes | partial | Standing is applied in the engine (`input-market.ts:683`, `:797`) and credited on settlement (`input-supplier-standing.ts:24`); nothing shows it |
+| Warnings: hold, low stock, shock ending, band falling | no | no | no | No warning surface exists; the shock banner has no countdown language |
 
-Legend: yes = surfaced and usable; partial = exists but incomplete, buried or read-only; no = absent.
+Legend: yes = reachable and complete for the requirement; partial = reachable but missing state, preview or recovery; no = absent from that mode; n/a = the mode does not have that surface.
 
 ## Gaps
 
-- There is no Input market desk. The `inputs` Shop tab is a flat product list with an Order button (`shop-dialog.tsx:8-12`, `150-200`), and the Market desk's Input prices card (`market-desk.tsx:560-602`) shows only price, change and owned quantity.
-- The quote's honest numbers are dropped: `available`, `capUnits`, `rationingPct`, `substitutes`, `strikeExpected`, `priceShockApplied`, `supplierStandingPriceMultiplier`, `etaDay` and `bulkDiscounts` are all computed in `inputMarketQuote` and none is rendered.
-- No shock banner: `activeShocks` from `get_input_market` and the market rhythm readout never reach the dashboard, and `context.desks.market.events` is a different system.
-- No hold state: holds are persisted as application markers and read by `supplierHoldOnRecord` (`credit.ts:794-804`), but nothing tells the player a hold exists, on which supplier, for how much, or what clears it; only the `clear_supplier_hold` tool can act.
-- No substitution picker; the alternate product path is not exposed as an action, so a shortfall cannot be filled deliberately and the "never mints extra inventory" promise cannot be shown.
-- No supplier history and no dated "shock ended" note.
-- `InputMarketObservation` (in-transit cash, scheduled orders, seed shortage alerts) is not part of `TurnContext` or `DeskViews` (`protocol.ts:925-970`).
-- The order form cannot show the delivered quantity, so the player experiences a rationed delivery as a silent partial order.
-- No suggestion card ("Fertilizer is rationed - your standing delivers 380 of 500 L") exists in `suggestions.ts:97-341`.
+- There is no supplier board at all: suppliers are a catalog policy list, not an entity the desk can show, and no slice projects their standing or hold (`src/_elysia/app/src/protocol.ts:2355-2443`).
+- The shock banner lists numbers but not the substitute or the days remaining in words (`market-desk.tsx:783`), and `SupplyShockView` does not carry substitutes (`protocol.ts:2776`).
+- No quote card separates advertised availability from the standing cap, the stock cap and the delivered quantity, even though the order tool computes all three (`input-market.ts:683`, `:732`).
+- The hold is invisible: `supplierHoldOnRecord` (`credit.ts:927`) has no reader in `src/_astro`.
+- Substitution happens silently inside `rationedSupplyQuantity` (`supply-shocks.ts:201`); the player is never told a substitute filled part of the order or what it cost.
+- The Market desk's input list is catalog list price; the note sends the player to the input market tool (`market-desk.tsx:775`), which exists only as a generic specialist form.
+- The order form has no supplier picker, no delivered-cap hint and no live cost (`action-fields.ts:480`).
+- The shock disappears when it expires with no dated history line, so the player cannot tell a lifted tax from a new price.
+- No suggestion card or inbox line covers a shock during planting, a hold, or a standing band change (`suggestions.ts:100`).
+- No glossary entries for shock, rationing, substitute or supplier standing (130 entries; none).
 
 ## Proposed UX
 
-- **Input market desk (Market tab, above the price board):** one card per supplier with a standing band word and icon, a hold chip when held, payment terms, and the products it carries. Selecting a card filters the quotes below.
-- **Shock banner:** product name, the window as a date range plus days remaining, the price multiplier as a signed percentage, and the substitute product with its own price and availability. When expired it folds into a dated history line.
-- **Quote card:** list price, shock price, advertised quantity, standing-based cap, stock cap, and delivered quantity, with one plain sentence explaining the gap ("Your standing allocates 80% of the category cap; stock limits the rest"). The standing multiplier is tagged "engine value".
-- **Order dialog:** a quantity slider bounded by the delivered cap, cost computed live, delivered quantity in bold, and the in-transit ETA beside it. Confirm stages the order in the plan tray.
-- **Hold card:** the reason ("overdue balance $2,400"), the clearing action with its fee, and what remains blocked until it clears.
-- **Substitution card:** the alternate product, how much of the shortfall it fills, and its price - never "adds to your order".
-- **Supplier history:** shocks, holds, settlements and standing changes as a dated list with deltas.
-- **Primary flow:** notice a shock badge -> read the quote gap -> order within the delivered cap -> accept a substitution for the shortfall -> clear a hold when it appears -> confirm the next order delivers in full.
-- **Empty state:** "No input market yet. Your first seed order opens a supplier relationship."
+- Build an **Input market desk** as one card stack: supplier cards, the shock banner, the inventory strip and two verbs (Order, Substitute). It is the Guided Farm home for the whole feature.
+- **Supplier card:** name, band word plus icon (`Trusted`, `Watch`, `On hold`), payment terms, a hold chip when blocked, the products it carries and the payment multiplier as a signed percentage.
+- **Shock banner:** product, date window plus days remaining in words, price multiplier, rationing share and the substitute with its own terms; when no shock is active it reads "list price - no shock active" rather than a blank.
+- **Order dialog:** product picker with unit, then a quantity slider bounded by the delivered cap with the unit chip, and a live block of four lines - advertised, standing cap, stock cap, delivered - plus the one-sentence reason and cash before → after. Confirm stays disabled until the quantity is valid.
+- **Receipt stage:** ordered, delivered and back-ordered lines, the cash delta, the shock or hold state, and "Order again" / "Accept the substitution" instead of a toast.
+- **Hold card:** the overdue amount, the clearing action (pay the balance) and what stays blocked; the Order button's disabled text states "On hold - $2,400 overdue" on its face.
+- **Substitution card:** the alternate product, how much of the shortfall it fills and its price; it never says "adds to your order".
+- **Supplier history:** shocks, holds and settlements as a dated list, including the "shock ended" line.
+- Empty state: "No input market yet. Your first seed order opens a supplier relationship."
+- Progressive disclosure: board and banner always; quote and order in a dialog; raw market-input forms stay in Manual.
 
 ## Data and server needs
 
-- Add an `InputMarketDeskView` (or project `get_input_market` into `TurnContext`) with suppliers, per-product quotes, active shocks, holds, in-transit cents and scheduled orders; the engine already computes all of it (`markets.ts:1995-2055`, `market-input-read.ts:13-45`).
-- Expose supplier hold state (supplier id, amount, reason, clearing action, fee) from the persisted application markers used by `clear_supplier_hold`.
-- Add a substitution action or prefill that names the shortfall it fills, and return `substituteUsed` in the result so the receipt can reconcile it.
-- Keep shock records bounded with their window as start/end day plus days remaining.
-- Add hold and shock codes to `language.ts` copy and a supplier source to `suggestions.ts`.
+- Add an `inputMarket` slice to `DeskViews`: suppliers (id, name, band, score, price multiplier, payment terms, hold amount and reason), active shocks (window, multiplier, rationing, substitutes) and per-product caps.
+- Project the delivered cap and its components from the order quote path (`input-market.ts:726`) so the client never recomputes a cap.
+- Expose the supplier hold from the credit engine (`credit.ts:927`, `SUPPLIER_HOLD` at `:812`) with the amount and the clearing tool.
+- Add substitute offers to `SupplyShockView` or a sibling view, sourced from `supplyShockSubstitutes` (`supply-shocks.ts:174`).
+- Extend the order result projection with ordered, delivered and substituteUsed (already in the tool data at `input-market.ts:1014`) plus a back-ordered line the engine derives, as a typed receipt.
+- Keep the ignored-filter echo (`market-input-read.ts:11`) so the desk never implies a supplier filter narrowed the board.
 
 ## Accessibility
 
 - Quantities always carry units (L, kg) and prices are per unit with tabular figures.
-- The shock window is a date range plus days remaining, never a bar alone.
+- The shock window is a date range plus days remaining, not a bar alone.
 - Standing is a word band with an icon, never colour alone.
-- The order dialog supports keyboard entry and announces the delivered cap in a polite live region when the quantity changes.
-- The quote gap sentence is repeated as text beside the numbers; the supplier history is a table with a caption.
-- Reduced motion removes the banner pulse; the text and numbers stay.
+- The order dialog supports keyboard entry and announces the delivered cap when the quantity changes; arrow keys adjust the slider.
+- Keyboard path: Input market desk → supplier card → order dialog → quantity → Confirm, with Escape closing behind a discard guard and focus returning to the supplier card.
+- Reduced motion removes the banner pulse; the text stays.
+- At 360 px the board stacks one card per column and the three quantities wrap as labelled lines rather than a sideways table; every control is a 44 px target and the dialog is axe-clean (no serious/critical violations) with the delivered quantity's accessible name matching its bold visible label.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** inputs can be scarce, suppliers extend credit, and a quoted quantity is not a promise.
-- **Likely misconception:** the quoted availability is what arrives, or a shock is permanent. The quote card must separate advertised, capped and delivered, and the banner must show the expiry.
+- **Likely misconception:** that advertised availability is what arrives, or that a shock is permanent; the quote must separate advertised, capped and delivered and the banner must show the expiry.
 - **First success:** clearing a small hold and seeing an order deliver in full.
-- **Teaching order:** read standing -> see a shock -> order and read the gap -> substitute -> clear a hold.
+- **Teaching order:** read standing → see a shock → order and read the gap → substitute → clear a hold.
 - **Safe practice:** practice mode; every order is previewed; substitution is optional.
 
 ## Usability risks
 
-- **The quote promises more than will arrive** - prevention: advertised, capped and delivered are shown together; recovery: the receipt's delivered line and the substitution card.
-- **A hold looks like a stock-out** - prevention: the hold card names the amount and the action; recovery: pay from the card and watch the order button re-enable.
-- **A substitution is assumed to mint inventory** - prevention: the preview says it fills only the shortfall; recovery: the receipt reconciles to the inventory strip.
-- **An expired shock still scares the player** - prevention: the banner clears with a dated note; recovery: the supplier history.
-- **Trust risk - the standing band is read as an exact score** - prevention: band plus a source summary, and the score labelled secondary; recovery: the settlement history.
+- **The quote promises more than will arrive** - prevention: advertised, capped and delivered shown together; recovery: the receipt's delivered line and the substitute offer.
+- **A hold looks like a stock-out** - prevention: the hold card names the amount and the action; recovery: pay from the card.
+- **Trust risk: a missing shock multiplier reads as zero** - prevention: "list price - no shock active" when no shock applies, and "not published" when the engine has no stock figure, never 0 L.
 
 ## Emotional experience and pacing
 
@@ -104,9 +106,9 @@ Legend: yes = surfaced and usable; partial = exists but incomplete, buried or re
 ## Juice and feedback moments
 
 - **Order delivers** (level 2): the inventory strip gains the delivered quantity and the receipt settles ordered versus delivered; reduced motion: final numbers; sound: a soft sack thump, opt-in.
-- **Hold cleared** (level 3): the hold chip lifts off the supplier card and the order button re-enables; reduced motion: static change; sound: one clean unlock, opt-in.
+- **Hold cleared** (level 3, milestone): the hold chip lifts off the supplier card and the order button re-enables; reduced motion: static change; sound: one clean unlock, opt-in.
 - **Shock expires** (level 2): the banner folds to a dated history line and the price returns to list; reduced motion: static line; sound: none.
-- **Delivered cap changes** (level 1): the bold delivered number updates as the slider moves; reduced motion: same; sound: none.
+- The quantity slider and quote lines stay at level 1: no animation on numbers the player is deciding against.
 
 ## Open questions
 
@@ -123,28 +125,17 @@ Legend: yes = surfaced and usable; partial = exists but incomplete, buried or re
 - [ ] A hold blocks ordering and has a visible clearing action.
 - [ ] A substitution fills only the shortfall and never increases inventory beyond the order.
 - [ ] An expired shock no longer changes the quote, and the history says when it ended.
-- [ ] Supplier standing persists and affects the next order, visibly.
+- [ ] Supplier standing persists and affects the next order.
 - [ ] Input cost and substitutions reconcile to cash and inventory.
+- [ ] No raw tool name, JSON or supplier/product id appears on the desk or the order dialog; pickers show human names with band and unit.
+- [ ] Order quantity is bounded by the delivered cap, unit-labelled (L, kg) and defaulted to a defensible need; price lines are per unit with tabular figures.
+- [ ] The order dialog shows current state (stock, hold, shock) next to the quantity choice and the full deal before Confirm.
+- [ ] The order ends in an in-dialog receipt with ordered, delivered and back-ordered lines, and the dialog is axe-clean at 360 px with no horizontal overflow.
+- [ ] A test names the behaviour: the advertised/capped/delivered separation and the substitution-fills-only-the-shortfall reconciliation.
 
 ## Core dependencies (out of scope)
 
-- Rationed supply quantities, shock price multipliers and expiry are engine rules (`supply-shocks.ts:112-199`); the UI displays them.
+- Rationed supply quantities, shock price multipliers and expiry are engine rules; the UI displays them.
 - Supplier standing from settlement history, holds and their clearing actions are engine state.
 - Stock caps, input prices and inventory units are catalog/engine truth.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
-- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): workspace tabs; ~75 code sentences.
-- **Still open:**
-  - There is no Input market desk. The `inputs` Shop tab is a flat product list with an Order button (`shop-dialog.tsx:8-12`, `150-200`), and the Market desk's Input prices card (`market-desk.tsx:560-602`) shows only price, change and owned quantity.
-  - The quote's honest numbers are dropped: `available`, `capUnits`, `rationingPct`, `substitutes`, `strikeExpected`, `priceShockApplied`, `supplierStandingPriceMultiplier`, `etaDay` and `bulkDiscounts` are all computed in `inputMarketQuote` and none is rendered.
-  - No shock banner: `activeShocks` from `get_input_market` and the market rhythm readout never reach the dashboard, and `context.desks.market.events` is a different system.
-  - No hold state: holds are persisted as application markers and read by `supplierHoldOnRecord` (`credit.ts:794-804`), but nothing tells the player a hold exists, on which supplier, for how much, or what clears it; only the `clear_supplier_hold` tool can act.
-  - No substitution picker; the alternate product path is not exposed as an action, so a shortfall cannot be filled deliberately and the "never mints extra inventory" promise cannot be shown.
-  - No supplier history and no dated "shock ended" note.
-  - `InputMarketObservation` (in-transit cash, scheduled orders, seed shortage alerts) is not part of `TurnContext` or `DeskViews` (`protocol.ts:925-970`).
-  - The order form cannot show the delivered quantity, so the player experiences a rationed delivery as a silent partial order.
-  - No suggestion card ("Fertilizer is rationed - your standing delivers 380 of 500 L") exists in `suggestions.ts:97-341`.
-- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

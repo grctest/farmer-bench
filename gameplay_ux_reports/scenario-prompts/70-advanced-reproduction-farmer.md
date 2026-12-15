@@ -1,118 +1,120 @@
-# Advanced reproduction (sync protocols, timed AI, embryo transfer) - gameplay UX analysis
+# Advanced reproduction - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/scenario-prompts/70-advanced-reproduction-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the engine books one paid protocol per herd, resolves timed AI on its published day and runs seeded embryo transfers with donor genetics, but the dashboard has no breeding board, protocol card, AI countdown or transfer sheet, and the only trace of a protocol is a generic breeding line.
+Partially supported - the breeding tab reads open/bred status, calving due and lactation, and sync-protocol and embryo-transfer verbs exist with protocol choices, but there is no breeding board, AI countdown, protocol card with interval/AI day/fee, transfer pair sheet, failure follow-up or season comparison; worse, the care wizard tells the player a protocol resolves "on the next Night" while the engine waits 7/10/14 days.
 
 ## What the prompt asks for
 
 - **See the breeding board:** breedable species, age and condition, open status, pending AI, transfers in flight and the next action per herd.
-- **Book protocols honestly:** one paid protocol per herd - `ovsynch`, `presynch` or `co_synch` - with interval, AI date and cost visible before payment.
-- **Resolve timed AI:** resolution on the published 7/10/14-day date at Night, not automatically the next Night, with the seeded outcome and the reasons it could fail.
+- **Book protocols honestly:** one paid protocol per herd - ovsynch, presynch or cosynch - with the interval, AI date and cost visible before payment.
+- **Resolve timed AI:** on the published 7/10/14-day date at Night, with a seeded outcome and the reasons it could fail.
 - **Transfer embryos:** a compatible donor and an open recipient, the cost and success chance, and the record on both herds.
 - **Follow alerts:** pending and overdue AI, failed conception and the follow-up that enables recovery.
-- **Carry to calving:** assisted conceptions enter the same gestation and birth path once, with live births and colostrum reserves.
-- **Judge economics:** assisted, failed, repeated and omitted protocols compared by conceptions, births, productive head, fees, cash and NAV.
-- **Screens:** breeding board, protocol card, AI countdown card, embryo-transfer sheet, alerts strip, calving handoff card, season summary.
-- **Warnings:** AI overdue, protocol already open, herd not breedable, recipient not open, donor and recipient the same herd.
-- **Never hide** the fee, the chance band, or why a protocol did not resolve on the next Night; a year-end protocol must say it resolves after the year ends rather than silently compressing.
-- **Accessibility:** keyboard path, icon plus word for open/pending/bred/failed, dates and days together, chance as text, reduced motion, plain explanations of protocol, timed AI and embryo transfer.
+- **Carry to calving:** the same gestation and birth path once, with colostrum reserves.
+- **Judge economics:** assisted, failed, repeated and omitted protocols compared by conceptions, births, head, fees, cash and NAV.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Breeding board with open/pending/bred/calving per herd | partial | partial | partial | Breeding tab shows a reproduction timeline and lifecycle stage (`animals-desk.tsx:722-729`; `herd-plan.ts:241-273`, `:433-467`); no pending-AI or transfer rows |
-| Protocol options with interval, AI date and fee | no | partial | no | `SYNC_PROTOCOLS` (`advanced-reproduction.ts:51-71`); tool form `schedule_sync_protocol` (`registry/advanced-reproduction.ts:19-44`); no card and no catalog verb |
-| One-protocol-per-herd rule before booking | no | partial | no | Engine refuses a second unfinished protocol (`advanced-reproduction.ts:182-184`); form copy does not state it |
-| AI countdown to the exact day | no | no | no | `aiDay`/`aiYearIndex` persisted (`advanced-reproduction.ts:197-202`); nothing reads them in the UI |
-| Seeded AI outcome with reasons | no | partial | partial | Night resolution and seeded draw (`advanced-reproduction.ts:262-293`); outcome only in journal/tool result |
-| Embryo transfer with donor/recipient pickers | no | partial | no | `transferEmbryo` (`advanced-reproduction.ts:361-470`); tool form only (`registry/advanced-reproduction.ts:46-89`) |
-| Alerts strip for pending/overdue AI | no | no | partial | `advancedReproductionAlerts` (`advanced-reproduction.ts:484-530`) merged into observation alerts (`observe-views.ts:4405`); generic alert list only |
-| Calving handoff | partial | partial | partial | Reproduction timeline calving-due row (`herd-plan.ts:260-267`); ET writes a `forecastOnly` parturition row (`advanced-reproduction.ts:455-475`) |
-| Status read tool surfaced | no | partial | no | `get_advanced_reproduction_status` exists (`registry/advanced-reproduction.ts:91-118`) but has no frontend reference |
+| Breeding board with open, pending AI, bred and transfers | partial | partial | no | Breeding tab (`animals-desk.tsx:1980-1987`), `reproTimeline` (`herd-plan.ts:365-399`) and lifecycle (`:559-595`); `advancedReproduction` is not projected on `HerdView` (`protocol.ts:3459-3491`), only its alerts (`observe-views.ts:5079`) |
+| Protocol options with interval, AI day and fee | partial | partial | no | Verb (`action-catalog.ts:489-497`); protocol labels (`action-fields.ts:810-818`); the engine publishes 7/10/14 days and $260-$380 (`advanced-reproduction.ts:52-71`); the dialog shows no interval, date or fee |
+| One open protocol per herd, stated before booking | no | no | no | Engine caps records and refuses a second open protocol (`advanced-reproduction.ts:178-184`); nothing in the UI says so |
+| AI countdown with exact day and chance band | no | no | no | The protocol record carries `aiDay`/`aiYearIndex` (`advanced-reproduction.ts:194-203`) but is not projected; the chance is computed at resolution (`:280-298`) |
+| Seeded outcome with reasons | no | partial | no | The generic receipt shows the outcome code (`action-dialog.tsx:942-949`); the seeded draw and weather chance are engine-side (`advanced-reproduction.ts:285-298`); no reason is shown |
+| Failed AI offers repeat and check | no | no | no | Alerts exist (`advanced-reproduction.ts:484-527`) but land in the generic alert list; no repeat card |
+| Transfer pair sheet with fee, success band and both herds | partial | partial | no | Verb with donor input (`action-catalog.ts:499-507`); no donor/recipient entity alias (`entity-options.ts:159-209`); $2,500 fee and 50% base success (`advanced-reproduction.ts:77-80`); the record is written on the recipient only (`:412-449`) |
+| Calving handoff exactly once | partial | partial | no | Calving due in the timeline (`herd-plan.ts:385-393`); a forecast-only scheduled row on success (`advanced-reproduction.ts:455-477`) |
+| Year-end protocol labelled instead of compressed | no | no | no | `aiYearIndex` rolls into the next year (`advanced-reproduction.ts:190-203`); no label anywhere |
+| Season summary separating technical support from economics | no | no | no | `season-recap.ts:163-177` has a herd-value row only |
 
-Legend: yes = the requirement is fully available in that surface; partial = a named piece is available but the core of the requirement is missing; no = nothing in that surface supports it.
+Legend: yes = a named dashboard surface fully covers it; partial = a named piece covers part of it; no = nothing in the dashboard covers it.
 
 ## Gaps
 
-- **No breeding board.** The Breeding tab is a two-column timeline plus lifecycle list (`animals-desk.tsx:722-729`); it has no protocol row, no pending-AI chip, no transfer row and no primary action. The `breed` catalog entry (`action-catalog.ts:273-281`) covers natural service only.
-- **Protocols and transfers are not in the action catalog.** There is no `sync` or `transfer` entry among the animal verbs (`action-catalog.ts:208-410`), so the Guided care wizard (`animal-care-wizard.tsx:25-36`) can never offer them. Only the raw tool picker can.
-- **The AI day is never shown.** The protocol record persists `startedDay`, `aiDay` and `aiYearIndex` (`advanced-reproduction.ts:188-202`) but no view projects them; the player cannot tell whether the AI resolves in 3 days or 12.
-- **The tool description contradicts the engine.** `schedule_sync_protocol` says "Timed AI resolves on the next Night" (`registry/advanced-reproduction.ts:26`) while the Night resolves only at or past the AI day (`advanced-reproduction.ts:262-275`). This is exactly the "booked means bred tomorrow" misconception the prompt warns about, taught by the product itself.
-- **The one-protocol rule is invisible until refusal.** `PRECONDITION_FAILED` (`advanced-reproduction.ts:182-184`) has no plain-language mapping in `language.ts:4-30`.
-- **The transfer clamp is silent.** The embryo-transfer parturition forecast clamps the due day with `Math.min(365, ...)` (`advanced-reproduction.ts:455-465`) while the AI day rolls into the next year correctly (`:197-202`). A late-year transfer can therefore show a compressed due date without the "resolves after the year ends" label the prompt demands.
-- **Donor and recipient are not compared in the UI.** The engine restricts to compatible owned herds, open recipients and distinct donor/recipient (`advanced-reproduction.ts:371-400`), but the form offers plain id inputs and the failure codes are unlabelled.
-- **No repeat-and-check follow-up.** A failed AI leaves the herd open with a journal line; nothing offers "Book again" or "Check the herd".
-- **No season comparison.** `SeasonRecap` is generic (`season-recap.tsx:50`) and there is no protocol-versus-conception tally.
-- **Chance is never labelled.** `syncProtocolConception` combines weather and the protocol efficacy (`advanced-reproduction.ts:269-283`; `livestock-genetics.ts:886-924`), but no chance band is shown before paying.
+- **The "next Night" copy is wrong.** The care wizard warns "the protocol is paid up front and resolves on the next Night" (`season-plan.ts:322-326`) and the tool description repeats it (`registry/advanced-reproduction.ts:26`), but the engine sets `aiDay = start + daysToAi` (`advanced-reproduction.ts:190-200`) and only resolves when `now >= due` (`:266-272`). A player who expects a tomorrow outcome is misled for a week or two.
+- No breeding board: the breeding tab shows status, days bred, calving due and lactation (`herd-plan.ts:365-399`) but no pending AI, transfers in flight or per-herd next action.
+- Protocol options are bare labels: the dialog cannot show 7/10/14 days, the AI date, the fee or the efficacy (`advanced-reproduction.ts:52-71`).
+- The one-protocol rule and the per-herd record cap are only engine refusals (`advanced-reproduction.ts:178-184`); nothing warns before payment.
+- There is no AI countdown card and no chance band; the chance is only computed at Night and never shown as an estimate.
+- A failed AI is not explained and has no repeat/check actions; the alert says "call get_advanced_reproduction_status" (`advanced-reproduction.ts:515-523`), which is a tool name, not a player action.
+- The transfer sheet does not restrict the donor and recipient to valid owned herds in labelled pickers; `donorHerdId` and `recipientHerdId` have no entity options (`entity-options.ts:159-209`), and the provider schema omission is patched in `input-schema-fallbacks.ts:255-268` (AR-01).
+- The transfer record is written on the recipient only (`advanced-reproduction.ts:412-449`), while the prompt asks for it on both herd records.
+- No transfer success band, no donor genetics summary and no fee line before commitment.
+- A year-end protocol is silently rolled into the next year (`advanced-reproduction.ts:190-203`, AR-02); the prompt asks for "will resolve after the year ends".
+- No season comparison of protocols by conceptions, births, fees or cash.
 
 ## Proposed UX
 
-- **Breeding board on the Animals desk** (a tab of its own when a breedable herd exists): one row per herd with species, age/condition gates as chips, status pill (Open, AI pending day N, Bred, Calving), and a primary action chosen by state ("Book a protocol", "View countdown", "Book again").
-- **Protocol card:** three rows - Ovsynch (AI in 10 days, $320), Presynch (14 days, $260), Cosynch (7 days, $380) - each with a one-line explanation, a disabled state naming why ("already bred", "one protocol already open"), and a footer "one protocol per herd at a time".
-- **AI countdown card:** "AI day 122 (in 4 days) - conception band 40-55% (estimate)". The card explains what can still change the outcome (weather on the AI day, protocol efficacy, herd condition) and marks a year-end protocol as "will resolve after the year ends" when the AI day crosses into the next year.
-- **Transfer sheet:** donor picker limited to compatible owned herds with the recipient picker limited to open recipients, both showing species and status; cost $2,500, success band 50% (estimate); the confirm names both herds and the record is shown on both.
-- **Alerts strip:** each alert with its reason and one follow-up button; a failed AI offers "Book again" and "Check the herd".
-- **Calving handoff card:** gestation countdown from the breeding record, a note when the ET row is a forecast only, and a link to the birth record.
-- **Primary flow:** breeding board -> open herd -> protocol row -> preview fee and AI day -> confirm -> the row gains the AI-day chip -> advance Night past the day -> the pill flips to Bred or Open with a reason -> a failed outcome offers a repeat -> a successful one counts down to calving.
-- Empty state: "No herd is in a protocol. Choose an open herd to book one - it costs a fee and resolves on a set day."
+- **Breeding board (Breeding tab):** herd rows with a status pill (Open, AI pending day N, Bred day N, Calving day N), species, age/condition gate, transfers in flight, and one primary action; sort by AI date then id.
+- **Protocol card:** three rows - Ovsynch (10 days, $320), Presynch (14 days, $260), Cosynch (7 days, $380) - each with the AI date written as "Day 122, in 4 days" and an efficacy hint; a disabled row names its reason (already bred, one protocol open, not breedable).
+- **Review stage:** herd, protocol, fee, exact AI day, one-protocol rule, expected conception band labelled "(estimate)", and cash after; Back returns to the same herd and option.
+- **AI countdown card:** the recorded AI day, days remaining, the expected conception band, and a "what can still change it" note (weather, efficacy, condition).
+- **Alerts strip:** pending, overdue and failed AI, each with a reason and a follow-up; a failed AI offers "Book again" and "Check the herd".
+- **Transfer sheet:** donor picker over compatible owned herds and recipient picker over open herds, the fee, a success band labelled "(estimate)", and a confirm that names both herds.
+- **In-dialog receipt:** seal, herd or pair, fee, AI day or transfer record, and when the outcome will be known.
+- **Calving handoff card:** gestation countdown and the birth record, with colostrum reserves after the birth.
+- **Empty state:** "No herd is in a protocol. Choose an open herd to book one - it costs a fee and resolves on a set day."
+- **Primary flow:** board -> herd -> protocol -> review -> confirm -> countdown -> Night outcome -> repeat or calve.
 
 ## Data and server needs
 
-- Project `advancedReproduction.protocols` (id, protocolId, startedDay, aiDay, aiYearIndex, completed, succeeded) and `transfers` into the herd detail or a dedicated typed `DeskViews.breeding` slice (`protocol.ts:928-960`); today the fields exist only in state (`herd-state.ts:352-353`).
-- Expose the protocol catalog (label, daysToAi, costCents, efficacy) from `SYNC_PROTOCOLS` (`advanced-reproduction.ts:51-71`) to the client, or return it from `get_advanced_reproduction_status` (`registry/advanced-reproduction.ts:91-118`).
-- Return the conception chance band from `syncProtocolConception` (`advanced-reproduction.ts:269-283`) in the booking preview, labelled as an estimate.
-- Fix the tool copy at `registry/advanced-reproduction.ts:26` to state the AI resolves on its scheduled day at Night.
-- Map `PRECONDITION_FAILED`, `BREEDING_NOT_READY`, `RECORD_CAP_EXCEEDED` and `WRONG_SPECIES` to plain recovery text in `language.ts`.
-- Publish the ET forecast clamp honestly: either let the scheduled row carry `dueYearIndex` past the year end or add a `compressedForecast: true` flag the card can state.
-- Add a per-herd transfer record view on both donor and recipient rows; the engine already stores both ids (`advanced-reproduction.ts:425-450`).
+- Project `herd.advancedReproduction` (protocols with protocol id, start day, AI day and year, completed/succeeded; transfers with donor, recipient, day, success) onto `HerdView` (`protocol.ts:3459-3491`), or add a dedicated `breeding` desk view.
+- Add `donorHerdId` and `recipientHerdId` aliases to the `herdId` entity-option family (`entity-options.ts:159-209`) and repair the provider schema omission (AR-01, `input-schema-fallbacks.ts:255-268`).
+- Publish the conception chance band per protocol (base x weather x efficacy) so the card can label it an estimate; the engine already computes it at resolution (`advanced-reproduction.ts:280-298`).
+- Return the AI day and fee in the booking result (`advanced-reproduction.ts:226`) and label a year-end protocol (AR-02) instead of silently rolling `aiYearIndex`.
+- Record the embryo transfer on both herd records, or state plainly that only the recipient carries it (`advanced-reproduction.ts:412-449`).
+- Keep protocol intervals, conception probability, gestation and fee settlement engine-owned; the UI never invents a date or a chance.
 
 ## Accessibility
 
-- Keyboard: Animals desk -> Breeding tab -> herd row -> protocol option -> review -> confirm; focus trapped in the dialog (`action-dialog.tsx:64`) and restored on close.
-- Status is never colour-only: open, pending, bred, failed and calving each carry an icon and a word.
-- Dates and days together ("Day 122, in 4 days") with tabular figures.
-- The chance band is text ("40-55% (estimate)"), never a colour or a bar alone.
-- Reduced motion removes the countdown animation; the day number is always text. Sound is opt-in.
-- Copy: 8th-grade; "synchronisation protocol", "timed AI" and "embryo transfer" explained on first use and linked to the glossary.
+- Keyboard path: Breeding tab -> herd -> protocol option -> review -> confirm, with focus trapped and restored (`action-dialog.tsx:137`, `:225-228`).
+- Status is never colour-only: open, pending, bred and failed each carry an icon and a word.
+- Dates and days together ("Day 122, in 4 days") in tabular figures; the chance band is text ("40-55% (estimate)").
+- Reduced motion removes the countdown pulse; sound is opt-in (`juice.ts:6-21`).
+- 8th-grade copy: sync protocol, timed AI and embryo transfer explained on first use.
+- At 360 px the protocol card and transfer sheet stack in one column with 44 px rows, no horizontal overflow, and a sticky confirm.
+- Axe serious/critical clean; the chance band's accessible name includes "(estimate)" and the AI day is announced as a day number.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** a herd must be open and healthy to conceive; a protocol schedules the AI; conception is not certain.
-- **Likely misconception:** "booked means bred tomorrow." The AI resolves on a set day, possibly more than a week later, and can fail. The countdown card must lead with the exact day, and the first failed AI must be explained, not punished silently.
-- **First success:** booking a protocol and seeing the AI countdown begin with its day and band.
-- **Teaching order:** open status -> a protocol -> the countdown -> a failed outcome and a repeat -> embryo transfer -> calving handoff.
-- **Safe practice:** practice herd; the protocol is a one-time fee and not reversible, so it is confirmed; the board previews fee and date before booking.
+- **Likely misconception:** "Booked means bred tomorrow." The AI resolves on a set day, possibly more than a week later, and can fail. The countdown must show the exact day and the band, and the first failure must be explained, not punished silently.
+- **First success:** booking a protocol and seeing the AI countdown begin.
+- **Teaching order:** open status, a protocol, the countdown, a failed outcome and a repeat, then transfer, then calving.
+- **Safe practice:** practice herd; a protocol is a one-time non-reversible fee, so it is confirmed; the board previews fee and date before booking.
 
 ## Usability risks
 
-- **A protocol is booked on a herd that is not breedable** - prevention: the herd row shows age and condition gates before the card opens; recovery: the refusal names the missing gate.
-- **The player expects AI tomorrow** - prevention: the countdown card leads with the exact day; the tool description is corrected; recovery: an alert explains a delayed or overdue resolution.
+- **A protocol is booked on a herd that is not breedable** - prevention: the herd pill shows age and condition gates before the card opens; recovery: the refusal names the missing gate.
+- **The player expects AI tomorrow** - prevention: the countdown card leads with the exact day; recovery: an alert explains a delayed resolution.
 - **A transfer is recorded on only one herd** - prevention: the confirm names both donor and recipient; recovery: both herd histories show the transfer.
-- **Trust risk: the fee is charged but nothing resolves** - prevention: the board tracks the AI day and flags it overdue; recovery: the alert links to the herd and the follow-up.
+- **Trust risk: the fee is charged but nothing resolves** - prevention: the board tracks the AI day and flags overdue; recovery: the alert links to the herd and the follow-up.
+- **A year-end protocol is silently compressed** - prevention: the option is disabled with "will resolve after the year ends"; recovery: the card links to the countdown explanation.
+- **A missing conception estimate reads as 0%** - prevention: "chance not published" when the engine has no band; recovery: the countdown explains the seeded outcome and its factors.
 
 ## Emotional experience and pacing
 
 - **Before:** focused planning - a calendar and a herd to move.
 - **During:** a held breath as the AI day approaches, then a careful transfer decision.
-- **After:** a quiet win at conception; a sting at failure with a clear next step.
+- **After:** a quiet win at conception, a sting at failure with a clear next step.
 - **Peak and ending:** the first confirmed conception is the peak; the calving handoff closes the arc. Remove the sense of gambling: every outcome shows what went in and what could change next time.
 
 ## Juice and feedback moments
 
-- **Protocol booked** (level 2): the herd row gains an AI-day chip that settles into the timeline; reduced motion: chip appears; sound: a soft stamp, opt-in.
-- **AI resolves conceived** (level 3, milestone): the status pill flips to Bred with a single warm pulse; reduced motion: static flip; sound: one soft bell, opt-in.
-- **AI resolves failed** (level 1): the pill turns to Open with a plain reason and a "Book again" action; reduced motion: static; sound: none.
+- **Protocol booked** (level 2): the herd row gains an AI-day chip that slides into the timeline; reduced motion: chip appears; sound: a soft stamp, opt-in.
+- **AI resolves conceived** (level 3): the status pill flips to bred with one warm pulse; reduced motion: static flip; sound: one soft bell, opt-in.
+- **AI resolves failed** (level 1): the pill returns to open with a plain reason and a "Book again" action; reduced motion: static; sound: none.
 - **Embryo transfer recorded** (level 2): both herd cards show the transfer line together; reduced motion: static; sound: none.
 
 ## Open questions
 
 - Should the AI day be a calendar date, a day number, or both, for a student learning the phase clock?
 - Is embryo transfer better unlocked early as a toy or late as a reward?
-- How much of the conception chance should be explained as a band versus a single number?
+- How much of the conception chance should be a band versus a single number?
 
 ## Acceptance criteria
 
@@ -126,26 +128,14 @@ Legend: yes = the requirement is fully available in that surface; partial = a na
 - [ ] An assisted conception reaches calving through the same birth record exactly once.
 - [ ] A year-end protocol that cannot resolve inside the year is labelled as such.
 - [ ] The season summary separates technical support from economic viability.
+- [ ] No raw tool name, JSON or herd id appears on the sheets; every herd is a labelled choice.
+- [ ] Each protocol option shows its interval, AI day and fee, and a disabled option carries its visible reason.
+- [ ] The AI day is exact, the chance band is labelled "(estimate)", and an unpublished band reads "not published", never 0%.
+- [ ] The confirm shows fee, date or pair, the one-protocol rule and the chance before commitment, and ends in an in-dialog receipt.
+- [ ] At 360 px both sheets have no horizontal overflow and 44 px targets, axe is serious/critical clean, and Escape returns focus to the breeding board.
 
 ## Core dependencies (out of scope)
 
-- Protocol definitions and intervals, AI-date rollover, conception probability, weather and efficacy inputs, embryo-transfer success, gestation and birth processing, and fee settlement are engine-owned (`advanced-reproduction.ts:51-80`, `:157-330`, `:361-470`); the UI displays their results.
-- The ET forecast clamp at `advanced-reproduction.ts:455-465` and any provider-schema omissions are engine issues; the UI must not paper over them by guessing argument names or hiding a compressed protocol. The argument keys are now listed in `input-schema-fallbacks.ts:250-267`.
-- The 305-day lactation and calving path are engine rules (`livestock-breeding.ts`); the UI reads their outcomes.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
-- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): herd-work slice; workspace tabs; ~75 code sentences.
-- **Still open:**
-  - **No breeding board.** The Breeding tab is a two-column timeline plus lifecycle list (`animals-desk.tsx:722-729`); it has no protocol row, no pending-AI chip, no transfer row and no primary action. The `breed` catalog entry (`action-catalog.ts:273-281`) covers natural service only.
-  - **Protocols and transfers are not in the action catalog.** There is no `sync` or `transfer` entry among the animal verbs (`action-catalog.ts:208-410`), so the Guided care wizard (`animal-care-wizard.tsx:25-36`) can never offer them. Only the raw tool picker can.
-  - **The AI day is never shown.** The protocol record persists `startedDay`, `aiDay` and `aiYearIndex` (`advanced-reproduction.ts:188-202`) but no view projects them; the player cannot tell whether the AI resolves in 3 days or 12.
-  - **The tool description contradicts the engine.** `schedule_sync_protocol` says "Timed AI resolves on the next Night" (`registry/advanced-reproduction.ts:26`) while the Night resolves only at or past the AI day (`advanced-reproduction.ts:262-275`). This is exactly the "booked means bred tomorrow" misconception the prompt warns about, taught by the product itself.
-  - **The one-protocol rule is invisible until refusal.** `PRECONDITION_FAILED` (`advanced-reproduction.ts:182-184`) has no plain-language mapping in `language.ts:4-30`.
-  - **The transfer clamp is silent.** The embryo-transfer parturition forecast clamps the due day with `Math.min(365, ...)` (`advanced-reproduction.ts:455-465`) while the AI day rolls into the next year correctly (`:197-202`). A late-year transfer can therefore show a compressed due date without the "resolves after the year ends" label the prompt demands.
-  - **Donor and recipient are not compared in the UI.** The engine restricts to compatible owned herds, open recipients and distinct donor/recipient (`advanced-reproduction.ts:371-400`), but the form offers plain id inputs and the failure codes are unlabelled.
-  - **No repeat-and-check follow-up.** A failed AI leaves the herd open with a journal line; nothing offers "Book again" or "Check the herd".
-  - **No season comparison.** `SeasonRecap` is generic (`season-recap.tsx:50`) and there is no protocol-versus-conception tally.
-  - **Chance is never labelled.** `syncProtocolConception` combines weather and the protocol efficacy (`advanced-reproduction.ts:269-283`; `livestock-genetics.ts:886-924`), but no chance band is shown before paying.
-- **Verification:** wave audit only; this doc was not re-checked against source in this pass.
+- Protocol definitions and intervals, AI-date rollover, conception probability, weather and efficacy inputs, embryo-transfer success, gestation and birth processing, and fee settlement are engine-owned (`advanced-reproduction.ts:52-333`); the UI displays their results.
+- The provider schemas omitting `protocolId`/`donorHerdId`/`recipientHerdId` (AR-01) and the day-365 AI clamp (AR-02) are engine issues; the UI must not paper over them by guessing argument names or hiding a compressed protocol.
+- Breeding windows, age and condition gates are engine authority (`livestock-breeding.ts:42-70`).

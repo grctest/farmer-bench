@@ -759,22 +759,6 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
                 data: { crop, quantity, available },
               };
         }
-        if (isFlowerLot(lot)) {
-          const cooling = flowerCoolingGate(state);
-          if (!cooling.ok) {
-            return {
-              state,
-              code: cooling.code,
-              data: {
-                channel: channelId,
-                crop,
-                lotId: lot.id,
-                reason: cooling.data.reason,
-                enablingTool: 'hold_flowers',
-              },
-            };
-          }
-        }
         if (!gradeAccepted(lot)) {
           // Disposal below removes the lot and posts its cost, so the lien
           // lock applies before the outlet decides it is unsaleable.
@@ -808,6 +792,24 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               cullOutlet: isCullChannel(channel),
             },
           };
+        }
+        // Cooling gates only lots that can actually sell: a refused lot was
+        // already disposed above, and disposal must not need a cooler.
+        if (isFlowerLot(lot)) {
+          const cooling = flowerCoolingGate(state);
+          if (!cooling.ok) {
+            return {
+              state,
+              code: cooling.code,
+              data: {
+                channel: channelId,
+                crop,
+                lotId: lot.id,
+                reason: cooling.data.reason,
+                enablingTool: 'hold_flowers',
+              },
+            };
+          }
         }
         // Lien lock: collateral is pledged by lot id, so the resolved sale lot
         // (not the descriptive product id) is the only correct guard key. A
@@ -1191,11 +1193,9 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           channelPremiumPct(channel.price_premium_pct),
           standing,
         );
-        // A finished flower good prices from its persisted florist grade. The
-        // booked lot value is input value plus labour, below the register
-        // quote, so using it as a payable cap would swallow the grade haircut;
-        // it stays accounting-only and the shared settlement authority prices
-        // the grade-adjusted quote. A caller `grade` label never enters here.
+        // A finished flower good prices from its persisted florist grade. The booked lot
+        // value (input plus labour) is below the register quote, so a payable cap would
+        // swallow the grade haircut; it stays accounting-only, the shared settlement authority prices the grade-adjusted quote, and a caller `grade` label never enters.
         const finishedFlowerGrade =
           finishedPrice !== undefined && isFlowerGrade(directEffectiveGrade)
             ? directEffectiveGrade

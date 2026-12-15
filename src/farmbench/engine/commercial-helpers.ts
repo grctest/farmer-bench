@@ -81,14 +81,10 @@ export function transactionRoundTripLossCents(
   return frictionRoundTripLossCents(buyCents, sellCents, feesCents);
 }
 
-/**
- * Checks whether a paused work order is eligible to resume.
- *
- * Routes through the published `resumeConditionsMet` gates with a gateless
- * probe order, so the only remaining gate at this call site is the
- * agronomic window itself. An order carrying resume conditions still needs
- * its own observed-conditions check at the resume call site.
- */
+/** Checks whether a paused work order is eligible to resume. Routes through the
+ * published `resumeConditionsMet` gates with a gateless probe order, so only the
+ * agronomic window remains here; an order carrying resume conditions still needs its
+ * own observed-conditions check at the resume call site. */
 export function canResumePausedOrder(windowOpen: boolean): boolean {
   if (!windowOpen) return false;
   const probe = {

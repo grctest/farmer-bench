@@ -41,6 +41,8 @@ You are the student who wants a fair comparison: two Standard seasons, one start
 | Start the season | Season setup > Start | - | A season with the resolved ruleset |
 | Copy the comparability receipt | Receipt | - | A shareable text receipt |
 | Open Ruleset evidence | Season report > Ruleset evidence | Season | Pass, fail or unavailable per guarantee |
+| Inspect a resolved setting | Rules card | Setting | The resolved value, its source (default or explicit) and a units label where it has one |
+| Reset to default | Rules card > Advanced | - | Clears the explicit flags and re-renders the receipt as "matches default" |
 
 ## Screens and panels
 
@@ -57,6 +59,8 @@ You are the student who wants a fair comparison: two Standard seasons, one start
 - **After commitment:** "Season fingerprint 9f2a... matches the default run."
 - **Warnings:** "This option is Realism-only and will not apply in Standard."
 - **Never hide:** a fingerprint difference even when NAV is equal; both values stay on screen.
+- **Deal before commitment:** Start is preceded by the receipt - resolved ruleset, map detail, zones on or off, fingerprint and "matches default: yes or no" - so the season's shape is visible before it begins.
+- **In-dialog receipt:** starting the season keeps the Comparability receipt on the summary with a copy action; it never collapses into a toast.
 
 ## Progression and unlocks
 
@@ -82,6 +86,8 @@ No crew is involved: the ruleset governs the whole season. Automation may select
 - "Same as default" carries an icon and a word.
 - Reduced motion switches map modes instantly; sound is opt-in.
 - "Ruleset" is explained as "the physics settings for the season" on first use.
+- At 360 px the rules cards and the NAV comparability columns stack with no horizontal overflow, and the flag switches are 44 px targets.
+- Axe is clean on season setup and the receipt, and the "matches default" stamp's accessible name is the full sentence, not a checkmark alone.
 
 ## Player mental model and learnability
 
@@ -97,6 +103,8 @@ No crew is involved: the ruleset governs the whole season. Automation may select
 - **Equal NAV hides fingerprint drift** - prevention: both columns are always shown; recovery: report the drift.
 - **Trust risk: zone overlays appear under Standard** - prevention: the map note and the gated layer; recovery: switch ruleset.
 - **A mistyped ruleset id** - prevention: a select list, not free text; recovery: the inline error lists valid choices.
+- **A disabled Realism-only flag gives no reason** - prevention: the reason sits under the switch ("Realism only"); recovery: a link switches the ruleset.
+- **The fingerprint is truncated so two different runs look equal** - prevention: the prefix plus a length and the full value on demand; recovery: the comparison view shows both full values.
 
 ## Emotional experience and pacing
 
@@ -128,6 +136,11 @@ No crew is involved: the ruleset governs the whole season. Automation may select
 - [ ] A Realism-only option is disabled with a reason under Standard.
 - [ ] Equal NAV with different fingerprints is shown as two distinct facts.
 - [ ] An unknown ruleset is rejected with the valid choices.
+- [ ] Every resolved setting is a labelled control with its value, source and units; the ruleset is a radio card, never a free-text id.
+- [ ] The receipt (resolved ruleset, fingerprint, matches-default stamp) is visible before Start and remains as the season summary receipt.
+- [ ] No internal flag name or ruleset id appears on the card; explicit flags read as plain sentences.
+- [ ] At 360 px there is no horizontal overflow, the switches are 44 px targets, and axe is clean on setup.
+- [ ] A test names the behaviour: toggling every explicit Standard flag leaves the fingerprint unchanged and the receipt says "matches default".
 
 ## Core dependencies (out of scope)
 

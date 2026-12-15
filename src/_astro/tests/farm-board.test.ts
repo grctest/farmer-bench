@@ -43,13 +43,20 @@ describe('farm board', () => {
       selection: { kind: 'field', id: 'F-001' },
       onSelect: () => undefined,
     });
-    expect(window.document.querySelector('svg')).not.toBeNull();
     const text = window.document.body.textContent ?? '';
     expect(text).toContain('F-001');
     expect(text).toContain('corn');
-    expect(text).toContain('layer');
+    expect(text).toContain('Laying hens');
     expect(text).toContain('Barn');
-    expect(window.document.querySelectorAll('g[role="button"]').length).toBe(2);
+    expect(
+      window.document.querySelectorAll('button[data-farm-entity="field"]')
+        .length,
+    ).toBe(2);
+    expect(
+      window.document
+        .querySelector('button[data-farm-entity="field"][aria-pressed="true"]')
+        ?.textContent,
+    ).toContain('F-001');
   });
 
   test('derives a species glyph per herd instead of a shared letter chip', () => {
@@ -64,8 +71,8 @@ describe('farm board', () => {
       onSelect: () => undefined,
     });
     const text = window.document.body.textContent ?? '';
-    expect(text).toContain('HEN');
-    expect(text).toContain('COW');
+    expect(text).toContain('Laying hens');
+    expect(text).toContain('Dairy cows');
     expect(text).toContain('60 head');
     expect(text).toContain('24 head');
   });
@@ -97,9 +104,9 @@ describe('farm board', () => {
     expect(text).toContain('Bedding stale');
     expect(text).toContain('Withdrawal hold');
     const button = window.document.querySelector('button');
-    expect(button?.getAttribute('aria-label')).toContain('dairy');
-    expect(button?.getAttribute('aria-label')).toContain('24 head');
-    expect(button?.getAttribute('aria-label')).toContain('heat danger');
+    expect(button?.getAttribute('title')).toContain('Dairy cows');
+    expect(button?.getAttribute('title')).toContain('24 head');
+    expect(button?.getAttribute('title')).toContain('Heat danger');
     expect(button?.className).toContain('ring-2');
   });
 

@@ -54,5 +54,5 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 - New or renamed symbols: `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty`, `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability`, `src/farmbench/engine/livestock-constants.ts#WELFARE_MINIMUM_STANDARD`.
 - Relevant changed files: `src/farmbench/engine/livestock-breeding.ts`, `src/farmbench/engine/livestock-ration.ts`, `src/farmbench/engine/livestock-husbandry.ts`, `src/farmbench/engine/calibrated-livestock.ts`.
 - Resolved since the matching audit: the breeding-tool weather item is resolved: tool and night path share regime-aware weather; the suspected dead reproduction path never reproduced.
-- Remaining high-priority caveat: [High] `get_herd_status` is still regime-blind, notices can be truncated, and two heat-intake paths diverge.
+- Remaining high-priority caveat: [High] unmanaged layer flocks pay the heat-intake penalty twice, and the heat-fertility authorities still disagree across reproduction paths.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/livestock-heat-load-farmer/findings-and-fixes.md`.

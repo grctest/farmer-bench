@@ -1,6 +1,7 @@
 import type { TurnContext } from '@/api/types.ts';
 import { apiaryHives } from './apiary-plan';
 import { wildlifeFieldChips } from './pest-plan';
+import { humanToolName } from './tool-labels';
 
 export interface GameSuggestion {
   readonly id: string;
@@ -36,16 +37,6 @@ function asRecord(value: unknown): Record<string, unknown> {
 
 function availableTool(context: TurnContext, name: string): boolean {
   return context.tools.some((tool) => tool.name === name && tool.available);
-}
-
-/**
- * Player-facing name for a read tool: `get_elevator_slots` becomes
- * "elevator slots" so an alert suggestion reads "Check elevator slots"
- * instead of exposing the raw engine name.
- */
-function toolLabel(name: string): string {
-  const stripped = name.replace(/^(get|list|inspect|view|read)_/, '');
-  return stripped.replace(/_/g, ' ') || name;
 }
 
 function looksMature(stage: string): boolean {
@@ -427,7 +418,7 @@ export function buildSuggestions(
     suggestions.push(
       makeSuggestion({
         id: `alert-${index}`,
-        title: `Check ${toolLabel(tool)}`,
+        title: humanToolName(tool),
         detail: message.slice(0, 140),
         priority: PRIORITY.timely,
       }),

@@ -41,6 +41,8 @@ Nothing on your farm rots silently. A paused job shows its countdown and what wo
 | Cancel | Card > Cancel | Confirmation | Receipt for partial work and costs |
 | Inspect the bump | Priority chip | - | Current bump and its cap |
 
+- Repair and Assign are the two real controls: Repair picks a machine or part from the farm's broken ones, Assign picks from eligible operators with their availability, and both preview their cost before confirm.
+
 ## Screens and panels
 
 - **Paused card:** "Paused 3 of 7 days - seeder broken" with a TTL bar and a "Repair" button.
@@ -56,6 +58,8 @@ Nothing on your farm rots silently. A paused job shows its countdown and what wo
 - **After commitment:** the card updates; an auto decision is always announced with its reason and day.
 - **Bound honesty:** "This job cancels tomorrow if it is still paused." is shown only when the engine publishes the remaining days.
 - **Never hide:** the TTL, the bump cap, or a counter the engine cannot compute - "paused since day 12" instead of a guessed countdown.
+- **In-dialog receipt:** a rescue or cancel ends on the card with a receipt - repair cost settled and status after, or the partial work and costs lost on cancel - and every auto decision gets the same receipt in the Night recap.
+- **Deal visible before commitment:** the rescue preview weighs the repair or assignment cost against the work's value and the days left on the TTL, all before the confirm.
 
 ## Progression and unlocks
 
@@ -83,6 +87,8 @@ A pause is often a crew or machine problem: the card names the missing operator 
 - The rail is keyboard-navigable; each card announces status, counter and next action.
 - Reduced motion: counters update as text; no ticking animation is required.
 - Sound is opt-in: a soft warning at one day left and a calm receipt tone on auto-cancel.
+- Keyboard: the rail is a list, Tab moves card to card, Enter opens a card, Repair / Assign / Resume / Cancel are reachable in order, and Escape closes the card and returns focus to the same card.
+- At 360 px the TTL bar, priority chip and overdue horizon stack under the card title with no horizontal overflow, and each action button meets the 44 px target.
 
 ## Player mental model and learnability
 
@@ -98,6 +104,8 @@ A pause is often a crew or machine problem: the card names the missing operator 
 - **The bump is unbounded** - prevention: the chip shows the cap and the recap says "cap reached"; recovery: the priority history is inspectable.
 - **A generic cancel bypasses the rules** - prevention: player cancel and auto-cancel are visually distinct; recovery: the history attributes each.
 - **Trust risk - the countdown is UI arithmetic** - prevention: counters come from engine days; recovery: if unavailable, show the pause day only.
+- **Resume is disabled with no visible reason** - prevention: the button names the blocker ("machine still broken", "no operator"), inline with repair and assign; recovery: fixing the blocker re-enables it.
+- **A missing bump reads as no bump** - prevention: the chip shows "base priority 5" plus "bump not available" when unpublished, never just 5; recovery: the priority history lists what was applied.
 
 ## Emotional experience and pacing
 
@@ -128,6 +136,10 @@ A pause is often a crew or machine problem: the card names the missing operator 
 - [ ] An overdue order cancels at its horizon with a receipt.
 - [ ] A still-in-TTL order resumes after repair or assignment.
 - [ ] Counters and bumps come from the engine or show an honest unavailable state.
+- [ ] No raw order id, tool name or JSON appears on a player surface; the job reads by field and reason, with its id only in the details disclosure.
+- [ ] The TTL bar, priority chip and bump cap each have a unit-labelled text equivalent ("3 of 7 days", "5 + 1 (max +2)").
+- [ ] Repair, assign, resume and cancel each preview their cost and status change and end in a receipt; auto decisions are receipted in the Night recap.
+- [ ] A test names the bound behaviour: the nightly bump stops at its cap and a paused order cancels at its TTL, not one day before.
 
 ## Core dependencies (out of scope)
 

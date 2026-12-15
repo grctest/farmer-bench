@@ -1,10 +1,7 @@
-/** reporting: paginated zone/grid/herd observability + NAV report tools.
- *
- * Surface-only except `variable_rate_apply` (§I VRA mutation), which persists
- * approved per-zone plans so per-zone `fertilise_field` can consume them.
- * All lists paginate with cursor/limit capped at 25 items. Standard shapes
- * are untouched: new tools are additive and existing tools keep legacy
- * defaults when new params are omitted.
+/** Reporting: paginated zone/grid/herd observability and NAV report tools.
+ * Surface-only except `variable_rate_apply`, which persists approved per-zone
+ * plans for per-zone `fertilise_field`. All lists cap at 25 items; new tools are
+ * additive and existing tools keep legacy defaults for omitted params.
  */
 
 import {

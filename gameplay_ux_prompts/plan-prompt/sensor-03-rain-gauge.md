@@ -39,6 +39,7 @@
 | Read rainfall | Field sensors strip | None | Local rainfall with an error band |
 | Scout using gauge | Scouting card | Field, focus | Scouting read with gauge-backed band |
 | View NAV | Holdings | None | Residual counted once |
+| Choose install field | My sensors → Install | Field picker showing any existing gauge and its install day; one field only | Gauge bound once or the duplicate explained |
 
 ## Screens and panels
 
@@ -55,6 +56,8 @@
 - **After buying:** receipt, field chip, and the scouting band narrowing.
 - **Warnings:** no field, duplicate gauge on field, insufficient cash, expired gauge.
 - **Honesty:** the gauge never shows a moisture or forecast number; if the player asks for those, the UI points to the right device.
+- **Deal visible before commitment:** the shop card shows price, scope, install hours and the field it will serve before purchase; the scouting card shows the before/after band and its source before the visit is planned.
+- **In-dialog receipt:** the purchase and install keep their receipt on the card - cash, owner hours, field - and the scouting band updates in place with "source: rain gauge on this field", not a toast.
 
 ## Progression and unlocks
 
@@ -85,6 +88,8 @@
 - Chips are text + icon + colour.
 - Dialogs trap focus; purchase receipts are announced.
 - Reduced motion stops the gauge animation.
+- **Keyboard and width:** the shop card, the field picker and the coverage table are reachable by Tab in order; Escape closes the install dialog and returns focus to the sensor strip; at 360 px the coverage table reflows to stacked rows without horizontal overflow and every target is 44 px.
+- **Axe and names:** the shop and scouting surfaces are axe-clean for serious/critical violations, and the gauge chip's accessible name matches its visible read ("Rain 18 mm ±3, field-local").
 
 ## Player mental model and learnability
 
@@ -100,6 +105,8 @@
 - **Installing a duplicate gauge** - prevention: the picker shows the existing gauge; recovery: no cash is taken and the existing one is linked.
 - **Asking it for moisture** - prevention: the coverage explainer links to the probe; recovery: a wrong-device message with a link to the right device.
 - **Over-trusting one field's rainfall** - prevention: the "field-local" label, not farm-wide; recovery: compare with the weather station.
+- **A missing rainfall value read as 0 mm** - prevention: "no rain recorded yet" is distinguished from a real 0, with days since install; recovery: the farm estimate is shown beside it.
+- **The gauge's band mistaken for farm-wide accuracy** - prevention: the "field-local" label on every read; recovery: the coverage explainer links to the station.
 
 ## Emotional experience and pacing
 
@@ -128,6 +135,11 @@
 - [ ] A reading visibly improves at least one scouting or intervention decision.
 - [ ] The purchase posts once, persists through the year boundary, and is counted once in NAV.
 - [ ] The gauge never publishes hidden field truth.
+- [ ] No raw tool name, JSON or sensor id appears on the shop, field or scouting surface; the device is named "Rain gauge".
+- [ ] The install field is a picker that shows any existing gauge; a duplicate or unbound install is refused without cash taken.
+- [ ] Rainfall is a number with a band, a unit and a field-local label; a missing value is not 0 mm.
+- [ ] The scouting card shows the before/after band and its source before the visit is planned.
+- [ ] A test names the scope behaviour: the gauge never renders a moisture or forecast number and points to the probe or station instead.
 
 ## Core dependencies (out of scope)
 

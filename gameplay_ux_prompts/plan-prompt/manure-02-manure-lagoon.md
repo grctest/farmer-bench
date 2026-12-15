@@ -42,6 +42,10 @@ You run the big liquid store - the lagoon that takes the whole herd's flow and h
 | File construction review | Notice card | Report | Review acknowledged or rejected with reason |
 | File MMP / pay fee | Compliance card | Form | Deadline cleared or penalty shown |
 
+- **Control specificity:** the pump volume is a bounded number (minimum 1, maximum the lagoon's stored kg or the pump's capacity, step 100, unit kg, default the largest volume the selected field can take at the agronomic cap); the spread rate is bounded by that field's cap.
+- **Units and defaults:** every field shows kg or tonnes with the conversion on hover, and the field picker preselects the nearest field that passes setbacks and is not in the winter ban.
+- **Picker over id:** field, storage and report are chosen from the farm's lists with context ("Hill Quarter - passes all setbacks - 240 m from the creek"), never typed as an id.
+
 ## Screens and panels
 
 - **Lagoon card:** a wide level gauge with a red band at the top, capacity, percent full, days to full, the overflow fine figure, and condition.
@@ -57,6 +61,8 @@ You run the big liquid store - the lagoon that takes the whole herd's flow and h
 - **After:** the level drops in the gauge, the field nutrient card updates, and the cost posts.
 - **Warnings:** level above 80%, spill forecast under a week, winter spreading closed, setback breach, construction review overdue, MMP fee due.
 - **Consequence language:** "A lagoon overflow is the largest manure fine in the game" is stated once, plainly, on the card.
+- **In-dialog receipt:** after a pump or spread, the dialog keeps a receipt - kg moved, kg N credited, cost, the lagoon level after and the field - with "Do another" and "Done".
+- **Deal visible before commitment:** the pump dialog shows the level before and after, the cost, the field's nutrient credit and the gate results before the player confirms, with the spill forecast marked as a projection and the level as the settled number.
 
 ## Progression and unlocks
 
@@ -86,6 +92,8 @@ You run the big liquid store - the lagoon that takes the whole herd's flow and h
 - Setback results are a labelled list as well as a map.
 - Units are kg, tonnes and gallons-equivalent on hover.
 - Reduced motion stops the liquid animation.
+- Keyboard path: the pump dialog focuses the field picker, Escape closes it with a discard guard, and focus returns to the lagoon card's Pump button; the spill-forecast table is reachable by arrow keys.
+- At 360 px the lagoon card stacks the gauge above the forecast sentence and the pump action, with no horizontal overflow, and the gauge, pump and spread targets stay at least 44 px; the level text ("82% - nearly full") is the accessible name of the gauge, so name and visible content match.
 
 ## Player mental model and learnability
 
@@ -101,6 +109,9 @@ You run the big liquid store - the lagoon that takes the whole herd's flow and h
 - **Missing the construction-review threshold** - prevention: the notice card appears at 1,000 animal units with a deadline and a "Prepare report" action; recovery: filing late shows the specific rejection.
 - **Spreading into the winter ban or a setback** - prevention: gates are listed in the dialog and disable confirm; recovery: "Store until spring" or another field.
 - **Treating the forecast as exact** - prevention: the strip is labelled a projection; recovery: the level gauge is the settled number.
+- **A disabled Pump with no visible reason** - prevention: when no field can take the volume, the dialog says why beside the button ("No field is open: winter ban until spring") and still offers "Store" and "View forecast"; recovery: the next valid action is one click away.
+- **A spill forecast read as zero risk when it is unknown** - prevention: if inflow has not been published yet, the strip says "forecast not available" instead of "no spill"; recovery: the level gauge and the history stay visible.
+- **A pump dialog that traps the player** - prevention: Escape closes it, and a dirty form asks to discard rather than silently losing the volume; recovery: the draft survives on the lagoon card.
 
 ## Emotional experience and pacing
 
@@ -131,6 +142,10 @@ You run the big liquid store - the lagoon that takes the whole herd's flow and h
 - [ ] Pumping reconciles the lagoon level with the field nutrients.
 - [ ] A spill posts one fine and stays visible in the journal.
 - [ ] A refused action changes nothing.
+- [ ] No raw tool name, field id or storage id appears on the lagoon card or the pump dialog; entities are pickers with labels.
+- [ ] The pump volume and spread rate are bounded, unit-labelled and defaulted, and the spill forecast is visually separated from the settled level.
+- [ ] The deal - level after, cost, nutrient credit, gates - is visible before confirming, and a pump ends in an in-dialog receipt.
+- [ ] A keyboard-only player can pump and spread, and the 360 px card has no horizontal overflow with an axe-clean gauge whose name matches its visible text.
 
 ## Core dependencies (out of scope)
 

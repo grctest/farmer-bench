@@ -4,104 +4,115 @@
 
 ## Verdict
 
-Partially supported - the Animals desk has a Health tab with withdrawal clocks and a sale-block banner that disables sale actions, the Processing desk has a guided batch wizard, and saleable lots already show traceability, provenance and PHI flags; but there is no safety board, treatment dialog with vet script and overdose extension, lot passport with lineage, ordered sale-gate panel, evidence drawer or season reconciliation.
+Partially supported. An ordered sale gate, withdrawal clocks, a grain lot passport and processing hold badges already exist, but there is no safety board, no curated treatment form with a computed withdrawal, no livestock lot passport or lineage tree, no evidence drawer, and no season reconciliation.
 
 ## What the prompt asks for
 
-- See every blocker early: withdrawal countdowns, holds, quarantines, standstills, movement certificates and missing lineage on one safety board.
-- Treat correctly: product and species rules, dose, route, vet script, per-head versus whole-herd scope, minimum withdrawal and overdose extension.
-- Test honestly: keep the read-only safety status separate from the buyer's test at sale, and accept that a lot's test outcome is seeded and stable.
-- Trace every lot: source identity, inherited withdrawal, origin completeness and lineage through processing.
-- Pass every gate: withdrawal, quarantine, standstill, movement certificate, traceability and failed test - in the same order at every outlet.
-- Keep evidence: chain audits, field verification and log entries that an inspector can read.
-- Close the season: reconcile rejected and completed sales, fines, inventory removal and NAV.
+- **See every blocker early:** withdrawal countdowns, holds, quarantines, standstills, movement certificates and missing lineage on one safety board.
+- **Treat correctly:** product and species rules, dose, route, vet script, per-head versus whole-herd scope, minimum withdrawal and overdose extension.
+- **Test honestly:** keep the read-only safety status separate from the buyer's test at sale; a lot's test outcome is seeded and stable.
+- **Trace every lot:** source identity, inherited withdrawal, origin completeness and lineage through processing.
+- **Pass every gate:** withdrawal, quarantine, standstill, movement certificate, traceability and failed test, in the same order at every outlet.
+- **Keep evidence:** chain audits, field verification and log entries an inspector can read.
+- **Close the season:** reconcile rejected and completed sales, fines, inventory removal and NAV.
+- A Food safety desk, Herd health card, Treatment log, Withdrawal countdown, Lot passport, Sale gate banner, in-dialog receipts and deal previews.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Safety board: one row per herd or lot with countdown, quarantine, origin, next action | partial | partial | partial | `animals-desk.tsx:773-810` herds with hints and sale block; `:711-726` health tab; no origin completeness or board |
-| Treatment dialog: product, species, dose, route, scope, vet script, withdrawal, overdose warning | partial | partial | partial | `treat` action (`action-catalog.ts:235-243`); `animalPlan` warns of withdrawal and quarantine (`season-plan.ts:172-189`); no vet script or overdose line |
-| Withdrawal countdown links to the treatment | partial | partial | partial | `withdrawalClocks` (`herd-plan.ts:281-331`); `animals-desk.tsx:716-726` clock rows; no link to the causing treatment |
-| Lot passport: origin, lineage, processing steps, inherited withdrawal, grade, outlets | partial | partial | partial | `lot-quality.ts:346-460` storage passport; `:182-195` traceability and provenance on saleable lots; no livestock or finished-good lineage tree |
-| Sale gate in execution order with pass/fail and remedy | partial | partial | partial | `SaleBlockBanner` and disabled sale actions (`animals-desk.tsx:783-810`, `:954-961`); `saleBlock` (`herd-plan.ts:603-652`); finished-good gates are engine-only (`food-safety.ts:420-431`) |
-| Evidence drawer: chain audits and log entries with a source chip | partial | partial | partial | `chain-audit` guided action (`action-catalog.ts:741-746`); Programs desk audits; no evidence drawer or source chip |
-| Quarantine, standstill, movement certificate | partial | partial | partial | `quarantine` action (`action-catalog.ts:264-271`); `issueMovementCertificate` (`livestock-movements.ts:253-407`); no movement-certificate UI |
-| Read-only safety status kept separate from the buyer test | yes | partial | partial | Lot inspection gauges (`market-depth.tsx:200-240`); seeded buyer test is never previewed (`food-safety.ts:166-271`); the separation is implicit, not explained |
-| Residue test action with fee and outcome | partial | yes | partial | `residue-test` action (`action-catalog.ts:632-637`); `residueTestOutcome` (`food-safety.ts:200-271`), fine and fee `:180-188` |
-| Season summary: rejected sales, fines, inventory removal, NAV | partial | partial | no | `season-recap.ts:139-163` generic money; cull quote `herd-plan.ts:565-570`; no rejection reconciliation |
+| Safety board across herds and lots | no | no | no | No board; herd page rows at `animals-desk.tsx:1818`; no Office tab for safety |
+| Withdrawal countdown | yes | yes | no | `herd-plan.ts:407` clocks; rows at `animals-desk.tsx:1838`; copper card `:809` |
+| Ordered sale gate | yes | partial | no | `herd-plan.ts:853`; banner `sale-gate-banner.tsx:35`; herd page `animals-desk.tsx:1890`, `:2010` |
+| Gate per outlet, same order | partial | partial | no | Herd gate only; grain gate at `sale-estimate.ts:188`; outlet-specific checks are `not-published` at `herd-plan.ts:920` |
+| Treatment form (dose, route, scope, vet script) | partial | yes | no | `manage_livestock` hints cover only head and housing at `action-fields.ts:810`; treat action `action-catalog.ts:408` |
+| Computed withdrawal and overdose extension preview | no | partial | no | Overdose extension is engine-side (`livestock-husbandry.ts:1208`); no preview in the UI |
+| Lot passport (origin, lineage, inherited withdrawal, grade, outlets) | partial | partial | no | Grain only: `lot-quality.ts:375`, `storage-desk.tsx:168`, `:777`; no livestock lot passport |
+| Processing inherits withdrawal and lineage | partial | partial | no | Held/withdrawal badge `processing-desk.tsx:827`; source lot line `:375`; gate on record fields `:217` |
+| Buyer test never previewed | yes | yes | no | Gate row is `not-published` with a reason `herd-plan.ts:934`; no seeded outcome shown |
+| Rejected lot quarantine with next step | partial | partial | no | Gate banner plus alerts; no quarantine card |
+| Evidence drawer with source chip | partial | partial | no | Chain audit action `action-catalog.ts:1139`; chain view exists; no evidence drawer |
+| Season summary (rejects, fines, inventory, NAV) | no | no | no | No reconciling view; `settlementRecap` at `settlement-plan.ts:411` is turn-scoped |
+| Empty state | partial | no | no | Herd empty states; no safety-board empty state |
 
-Legend: yes = directly supported by a player-facing surface; partial = the data or a fragment exists but the surface is incomplete; no = absent.
+Legend: **Guided Farm** = the `/game` Office desks and action dialogs; **Manual** = the `/play` tool browser; **AI cockpit** = the `/ai` run view and its linked transcripts. yes = present and specific; partial = a related surface exists but a prompt requirement is missing; no = absent in the current source.
 
 ## Gaps
 
-- No safety board: the herd list carries hints and a sale block (`animals-desk.tsx:773-810`) but no single view of countdowns, holds, quarantines, missing lineage and next enabling action across herds and lots.
-- The Health tab shows raw clock rows (`animals-desk.tsx:716-726`) without naming the treatment, product or day that caused each clock, so a student cannot connect cause to countdown.
-- The treatment form is the generic action dialog; it has no vet-script field, no scope explanation (head versus herd) and no overdose-extension warning, though the engine models them.
-- No lot passport for livestock or finished goods: `storageLotPassport` covers storage lots only (`lot-quality.ts:346-460`), and the saleable-lot quality list shows a provenance id without a lineage tree or inherited withdrawal.
-- No ordered sale-gate panel. The Animals desk disables sale actions from `saleBlock` (`animals-desk.tsx:804`), but withdrawal, quarantine, standstill, movement certificate, traceability and buyer test are not shown in execution order with remedies.
-- Movement certificates and standstills have no surface at all, though `issueMovementCertificate` and `movementReport` exist (`livestock-movements.ts:253`, `:793`).
-- No evidence drawer with a source chip (you or the machine); chain audits are a generic action and audit records are buried in records.
-- The read-only status versus the buyer test is not explained, so "passes inspection" can be read as "will pass the buyer".
-- No season reconciliation of rejected sales, fines, inventory removal and NAV.
+- **No safety board.** Data is split across Animals (`animals-desk.tsx:1818`), Processing (`processing-desk.tsx:827`), Market gates (`sale-estimate.ts:188`) and Storage passports (`storage-desk.tsx:777`); no one row per herd or lot with countdown, quarantine, origin and next action.
+- **The treatment form is not curated.** `action-fields.ts:810` gives `manage_livestock` only head and housing hints, so dose, route, scope and vet script fall back to raw schema fields, and the withdrawal is not computed before confirm.
+- **The gate is per herd, not per lot.** `saleGate` (`herd-plan.ts:853`) runs on one herd; movement certificate, traceability and buyer test are honestly marked `not-published` (`:920`-`:940`) because the observation does not carry them - but the player gets no per-lot path.
+- **A withdrawal block has no remedy link.** Only standstill and quarantine rows carry a `remedy` (`herd-plan.ts:875`); the withdrawal row (`:889`) links nothing back to its treatment.
+- **The lot passport is grain-only.** `storageLotPassport` (`lot-quality.ts:375`) is rendered only in the Storage desk (`storage-desk.tsx:168`); livestock lots have no origin, lineage or inherited-withdrawal passport.
+- **Lineage is a sentence.** Processing shows one source lot (`processing-desk.tsx:375`), not a tree with steps.
+- **No evidence drawer.** Chain audits are a generic form (`action-catalog.ts:1139`) and there is no list of evidence with a source chip.
+- **No overdose extension preview.** The engine extends the withdrawal on overdose (`livestock-husbandry.ts:1208`) but the dialog never shows it.
+- **No season reconciliation.** Rejected and completed sales, fines, inventory removal and NAV are never totalled together.
+- **Countdown rows are bare numbers.** `animals-desk.tsx:1838` renders "N day(s)" without the date or the treatment that caused it.
 
 ## Proposed UX
 
-- **Food safety desk (Office):** a safety board, one row per herd or lot, with a withdrawal countdown chip, quarantine chip, origin-completeness chip (complete / missing source), the next enabling action as a button, and a filter for "blocked only".
-- **Herd health card:** withdrawal countdowns each naming the product, treatment day and days remaining, with a link to the treatment record; quarantine window; current holds; and the sale outlets blocked.
-- **Treatment dialog:** product picker, species rule line, dose and route, scope (head or herd) with an explicit head-count, vet script field when required, the computed withdrawal, and an overdose warning that shows the extension before confirm. The preview lists the lots affected.
-- **Lot passport:** origin herd or field, source lots, processing steps, inherited withdrawal, grade and the sale outlets it may use; the lineage tree has a flat list alternative.
-- **Sale gate panel:** each check in execution order - withdrawal, quarantine, standstill, movement certificate, traceability, buyer test - with pass, fail and the remedy. The buyer test reads "checked at sale - outcome is per lot and not previewed".
-- **Evidence drawer:** chain audits and log entries with a source chip (you or the machine) and a copyable id an inspector could read.
-- **Season summary:** rejected and completed sales, fines, inventory removed, and NAV, with each rejected lot still visible and its quarantine state.
-- **Primary flow:** safety board -> blocked row -> treatment or certificate -> gate panel -> sell -> evidence -> season summary.
+One `Food safety` desk (or a `Safety` section at the top of Animals) built as a single board with progressive depth:
+
+1. **Safety board:** one row per herd or lot - id, species or product, a countdown chip (`5 days · clears day 132`), quarantine chip, origin completeness (`complete` / `missing source lot`), and the next enabling action. Rows sorted by the soonest blocker; a filter for `Under withdrawal`, `Quarantine`, `Missing lineage`.
+2. **Row detail (drawer, not a new page):** treatment log with product, day, withdrawal end and the gate rows in engine order; each row has a status word plus icon, a detail and a remedy button when one exists.
+3. **Treatment dialog:** product picker by species, dose bounded by the label (mL/head), route select, scope toggle that states the head count it affects, vet script field, then a computed withdrawal line and an overdose-extension warning - all before confirm, with a receipt listing what started and which lots it affects.
+4. **Lot passport:** origin, a flat lineage list with a tree toggle, processing steps, inherited withdrawal, grade and the outlets the lot may use.
+5. **Sale form:** the gate rows in execution order, the outlet that would take the lot, the net after fees, and `pending` until the gate completes. The buyer test is never previewed as a number.
+6. **Evidence drawer:** chain audits and log entries, each with a `you` or `machine` source chip and a copyable reference.
+7. **Season summary:** completed vs rejected sales, fines, inventory removed, and NAV - one table, one plain verdict.
+
+Keep the board to a single column of rows; the passport and evidence are drawers.
 
 ## Data and server needs
 
-- Project the food-safety and movement state (`food-safety.ts`, `livestock-movements.ts`) into `DeskViews` (`protocol.ts:931-962`) as a typed `FoodSafetyView`: herd clocks with causes, quarantine, stands, lots with origin completeness, gate results and evidence.
-- Extend `PreviewResult.details` for a treatment with cost, withdrawal by product, overdose extension, scope and affected lot ids, using engine values only.
-- Never include the seeded buyer-test outcome in any preview, log or redacted field; keep it opaque at the gate and after settling only.
-- Add guided verbs in `action-catalog.ts` for vet script, movement certificate and lot processing lineage beside the existing treat, quarantine and chain-audit actions.
-- Group rejected sales and fines from the ledger for the season summary rather than summing in the client.
-- Keep `redactSeeds`; herd, lot and certificate ids must survive redaction.
+- Curated `treat` fields in `action-fields.ts` (product, species, dose bounds, route, scope, vet script) and a preview that returns the computed withdrawal and overdose extension.
+- A per-lot gate view: the herd observation does not carry certificate, traceability or buyer test (`herd-plan.ts:920`), so the sale response or a lot slice must publish them, or the row keeps its honest `not checked` state.
+- A livestock lot passport projection (origin, source lots, processing steps, inherited withdrawal, outlets), mirroring `StorageLotPassport` (`lot-quality.ts:367`).
+- Withdrawal rows with the treatment day and product, not only a day count.
+- Evidence records with a source field so the drawer can show `you` or `machine`.
+- Season totals from the ledger, inventory removal and NAV; bankruptcy classification stays engine-owned.
 
 ## Accessibility
 
-- Keyboard path: farm map -> Food safety desk -> board row -> action -> dialog -> confirm; the gate panel is keyboard-reachable from the sale form.
-- No colour-only status: each gate row carries an icon and a word, and a countdown reads "5 days" plus a date.
-- Units everywhere: head, dozen, lb, mL, days, $, with tabular figures.
-- Lot ids are short and copyable; the lineage tree has a flat list alternative; the gate panel is a table with row headers.
-- Reduced motion removes the countdown tick and the gate unlock pulse; the number and state remain.
-- Explain "withdrawal", "quarantine", "residue", "tolerance", "standstill" and "lineage" on first use; withdrawal and quarantine already exist in `glossary.ts:150-198`.
+- Countdowns read as "5 days" plus a date, never a colour alone.
+- Lot ids are short and copyable; the lineage tree has a flat list alternative.
+- Units (head, dozen, lb, mL) are always shown with tabular figures.
+- The gate panel is keyboard-reachable from the sale form; rows focus in order, focus is trapped in the dialog and returned to the row on Escape.
+- Reduced motion removes the countdown tick; the number remains.
+- At 360 px board rows, passport lineage and gate panel stack in one column with no horizontal overflow; row actions and remedies are 44 px targets; axe is clean on the sale gate and treatment dialog; pass/fail carries a word and names match visible content.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** animals get sick, medicine has a waiting period, buyers test product, and a lot is only saleable if you can say where it came from.
-- **Likely misconception:** that a healthy-looking animal is saleable, or that the buyer test is random luck. The withdrawal clock and the lot lineage must be the visible explanation.
+- **Prerequisites:** animals get sick, medicine has a waiting period, and buyers test product.
+- **Likely misconception:** a healthy-looking animal is saleable, or the buyer test is random luck. The withdrawal clock and lot lineage must be the visible explanation.
 - **First success:** waiting out a withdrawal and passing the buyer's test on a fully traced lot.
-- **Teaching order:** treat -> wait -> trace -> sell -> evidence.
-- **Safe practice:** practice mode; treatment is previewed; no sale is irreversible without the gate preview; a rejected lot can be inspected without retrying it.
+- **Teaching order:** treat, wait, trace, sell, evidence.
+- **Safe practice:** practice mode; treatment is previewed; no sale is irreversible without the gate preview.
 
 ## Usability risks
 
-- **The withdrawal is missed because the sale does not name the lot's herd** - prevention: the gate matches lineage and the lot passport names the source herd; recovery: the blocked sale explains which animal caused it.
-- **The buyer test is read as guaranteed** - prevention: the read-only status is clearly separate from the sale test, and the gate says the outcome is per lot; recovery: the lot history explains the seeded result after the fact.
+- **The withdrawal is missed because the sale does not name the lot's herd** - prevention: the gate matches lineage and the passport names the source herd; recovery: the blocked sale explains which animal caused it.
+- **The buyer test is read as guaranteed** - prevention: the read-only status is clearly separate from the sale test; recovery: lot history explains the seeded result.
 - **A processed lot loses its withdrawal** - prevention: inherited withdrawal appears on the finished good; recovery: block the sale until it clears.
-- **A rejected lot is retried forever** - prevention: the quarantine state and the next step are visible; recovery: review, process further, or dispose.
-- **Trust risk: a test result is assumed changeable by retrying** - prevention: "per lot, stable" copy on the gate and the lot; recovery: a different outlet or a further-processed lot.
+- **A rejected lot is retried forever** - prevention: the quarantine state and the next step; recovery: review, process further, or dispose.
+- **A test result is assumed changeable by retrying** - prevention: a "per lot, stable" line; recovery: a different outlet or lot.
+- **A gate row is disabled with an invisible reason** - prevention: a failing gate stays visible with its remedy ("movement certificate required - request it"); recovery: the remedy action is on the row.
+- **A missing withdrawal value reads as clear** - prevention: an unpublished withdrawal shows "not published - treat as active", never 0 days; recovery: the treatment record and product label are linked.
+- **A pending sale is read as settled** - prevention: until the gate completes the amount is `pending`; recovery: the ticket shows the posted amount and outlet.
 
 ## Emotional experience and pacing
 
 - **Before:** vigilance - animals and people depend on you.
 - **During:** the care of treating well and the patience of waiting.
 - **After:** relief when a test passes; resolve when a lot is rejected.
-- **Peak and ending:** the peak is a clean chain audit after a difficult treatment; the ending is the season summary with every lot accounted for. Remove the feeling of arbitrary rejection - every failed test has a cause you can read.
+- **Peak and ending:** the peak is a clean chain audit after a difficult treatment; the ending is the season summary with every lot accounted for. Remove the feeling of arbitrary rejection: every failed test has a cause you can read.
 
 ## Juice and feedback moments
 
-- **Withdrawal ends** (level 2): the countdown chip turns to "clear" and the sale gate unlocks; reduced motion: static change; sound: one soft tick, opt-in.
-- **Buyer test passes** (level 3): the sale ticket settles with the test line reading "pass" and the cash posts to its exact value; reduced motion: final ticket; sound: a warm chime, opt-in.
-- **Chain audit is clean** (level 2): the evidence rows read complete and the audit card seals; reduced motion: static seal; sound: none.
+- **Withdrawal ends** (level 2): the countdown chip turns to `clear` and the sale gate unlocks; reduced motion: static change; sound: one soft tick, opt-in.
+- **Buyer test passes** (level 3): the sale ticket settles with the test line reading `pass` and the cash posts; reduced motion: final ticket; sound: a warm chime, opt-in.
+- **Chain audit is clean** (level 2): evidence rows all read complete and the audit card seals; reduced motion: static seal; sound: none.
 
 ## Open questions
 
@@ -115,11 +126,15 @@ Legend: yes = directly supported by a player-facing surface; partial = the data 
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and can be inspected.
 - [ ] Every blocked sale names the reason, the days remaining and the enabling action.
-- [ ] The lot passport shows the source herd or field, processing steps and inherited withdrawal.
+- [ ] The lot passport shows source herd or field, processing steps and inherited withdrawal.
 - [ ] Every outlet enforces the same gates in the same order.
 - [ ] The buyer's test is never previewed as a guaranteed outcome.
 - [ ] Missing evidence is priced or surfaced with a rework path.
 - [ ] A rejected lot stays visible with its quarantine state and the next step.
+- [ ] No raw tool name, engine id or JSON appears on the board, passport or gate; herds, lots and outlets are named as the player knows them.
+- [ ] Dose and quantity are bounded by the label and the lot, unit-labelled and defaulted; the scope choice states the head count it affects.
+- [ ] The withdrawal countdown, quarantine and origin state sit beside every choice, and the seeded buyer test is never previewed as a number.
+- [ ] A sale ends in an in-dialog receipt, and a test names it: a lot under withdrawal cannot pass the gate and the refusal links to its treatment.
 
 ## Core dependencies (out of scope)
 
@@ -127,19 +142,3 @@ Legend: yes = directly supported by a player-facing surface; partial = the data 
 - Traceability matching, lot lineage and finished-good gates are engine authority.
 - Livestock sale gates, processor queues, inspection downgrades and settlement are engine/Night truth.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
-- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
-- **Still open:**
-  - No safety board: the herd list carries hints and a sale block (`animals-desk.tsx:773-810`) but no single view of countdowns, holds, quarantines, missing lineage and next enabling action across herds and lots. - likely addressed - verify
-  - The Health tab shows raw clock rows (`animals-desk.tsx:716-726`) without naming the treatment, product or day that caused each clock, so a student cannot connect cause to countdown.
-  - The treatment form is the generic action dialog; it has no vet-script field, no scope explanation (head versus herd) and no overdose-extension warning, though the engine models them.
-  - No lot passport for livestock or finished goods: `storageLotPassport` covers storage lots only (`lot-quality.ts:346-460`), and the saleable-lot quality list shows a provenance id without a lineage tree or inherited withdrawal.
-  - No ordered sale-gate panel. The Animals desk disables sale actions from `saleBlock` (`animals-desk.tsx:804`), but withdrawal, quarantine, standstill, movement certificate, traceability and buyer test are not shown in execution order with remedies. - likely addressed - verify
-  - Movement certificates and standstills have no surface at all, though `issueMovementCertificate` and `movementReport` exist (`livestock-movements.ts:253`, `:793`).
-  - No evidence drawer with a source chip (you or the machine); chain audits are a generic action and audit records are buried in records.
-  - The read-only status versus the buyer test is not explained, so "passes inspection" can be read as "will pass the buyer".
-  - No season reconciliation of rejected sales, fines, inventory removal and NAV.
-- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

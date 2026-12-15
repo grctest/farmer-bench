@@ -4,103 +4,102 @@
 
 ## Verdict
 
-Partially supported - the Finance desk already shows a credit-line gauge, a borrowing-base panel with headroom, collateral lien ratios, a covenant table with derived status and days left, policies with a detail drawer and a finance calendar, but there is no Lender header, covenant headroom or remedy, package checklist, guarantee quote card, distress tray or credit-access reconciliation.
+Partially supported - the Finance desk already shows a Lender shelf with pledged lots and a payoff path, a covenant table with threshold, actual, status and days left, a collateral/lien table, borrowing-base headroom, an emergency-credit card and NAV buckets, while the engine refuses sales of liened assets and runs review-window and package logic; but there is no package checklist, guarantee quote card, distress tray, what-if calculator or review-window board.
 
 ## What the prompt asks for
 
-- See what the lender sees: live NAV, covenant inputs and results, borrowing base, package gaps, review windows, rating, pending disbursements and what-if without side effects.
-- Keep covenants green: which test is near its threshold, what happens on breach, and the waiver fee or rate step-up before it happens.
+- See what the lender sees: live NAV, covenant inputs and results, borrowing base, package gaps, review windows, rating, pending disbursements, and what-if without side effects.
+- Keep covenants green: know which test is near its threshold, what happens on breach, and the waiver fee or rate step-up before it happens.
 - Manage collateral honestly: pledge eligible assets, release liens cleanly, see headroom, and never sell a liened asset by accident.
-- Pass review windows: file a complete package on time and understand what an incomplete package does to limits and spread.
+- Pass review windows: file a complete lender package on time, understand the day-1/day-30/day-275/day-306 boundaries and what an incomplete package does to limits and spread.
 - Price guarantees: compare a government-guaranteed product against a what-if guarantee calculator and know whether the quote actually posts.
-- Handle distress well: emergency micro credit, returned payments, supplier holds and recorded denials, each with a recovery path.
-- Reconcile credit access across a clean, a breached and a denied season.
-- Screens: Lender header, covenant board, collateral shelf, package checklist, guarantee quote card, distress tray and credit-access reconciliation.
-- Preview before commitment: borrowing-base change, covenant headroom after, fee and rate, cash in and debt after.
-- Never hide: a guarantee quote is not a credit, which asset backs the base, or that a breach has a fee and a rate step-up.
-- Accessibility: keyboard path, no color-only covenant status, tabular money, one-decimal percentages, written dates, table views, reduced motion and explained jargon.
+- Handle distress well: emergency micro credit, returned payments, supplier holds and recorded denials, each with a visible recovery path.
+- Reconcile credit access: applications, disbursements, term loans, the operating line, interest, fees, cash, debt and NAV across clean, breached and denied seasons.
+- Read the result: shelf and board updates, disbursement scheduled, ledger receipt, and a journal line ("Pledged the combine; borrowing base up $40,000").
+- Warn before harm: covenant watch or breach, package overdue, review window closing, lien on a sale attempt, disbursement pending, distress event.
+- Never hide that a guarantee quote is not a credit, which asset backs the base, or that a breach has a fee and a rate step-up.
+- Keep it accessible: keyboard path, no color-only covenant status (light, icon, word and headroom), tabular money, percentages to one decimal, written dates, a table view, text summaries for charts, reduced motion and 8th-grade explanations of covenant, borrowing base, collateral, guarantee and spread.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Lender header: rating, base, review, covenant lights, package | partial | partial | partial | Header chips are Cash, Debt, NAV, Operating line and Nearest deadline (`finance-desk.tsx:480-512`); no rating, review or package |
-| Covenant board: threshold, actual, status, headroom, remedy | partial | yes | partial | Covenants table (`finance-desk.tsx:1248-1312`) via `covenantRows` (`finance-plan.ts:320-355`); status is derived (`:276-317`); no headroom or remedy |
-| Collateral shelf: value, advance, pledged, lien holder, release | partial | partial | partial | Collateral table (`finance-desk.tsx:1171-1246`) via `collateralRows` (`finance-plan.ts:239-267`); borrowing-base panel (`:580-674`); `pledge` action (`action-catalog.ts:928-935`) |
-| Borrowing base and headroom | yes | yes | partial | `Borrowing base` panel (`finance-desk.tsx:580-674`) from `borrowingBase` (`finance-plan.ts:584-630`) |
-| Credit line limit, drawn, available, utilisation | yes | yes | partial | Credit-line gauge and figures (`finance-desk.tsx:538-578`) from `creditLine` (`finance-plan.ts:212-236`); no draw or repay verb |
-| Package checklist with effect on limit/spread | no | partial | no | `file_lender_package` (`finance-credit.ts:599`); no package board in the UI |
-| Guarantee quote and what-if | no | partial | no | `get_lender_status` supports a side-effect-free `whatIf` (`finance.ts:1379-1480`); no quote card |
-| Distress tray: returned payment, supplier hold, denial | no | partial | no | `record_returned_payment` (`finance-credit.ts:1125`), `clear_supplier_hold` (`:1207`), `record_credit_denial` (`:735`); alerts are plain text |
-| Credit-access reconciliation | no | no | no | No season table of applications, decisions, disbursements, interest, fees and NAV |
-| Lien block on a sale, naming the loan and release | partial | partial | no | Sale actions disable through `action.available` and `action.reason`; no outlet names the lien or the release |
-| Pending disbursement lane | no | no | no | Pending credit is not separated from cash anywhere |
-| NAV breakdown with labelled bases | partial | partial | no | NAV panel (`finance-desk.tsx:773-806`) on one basis; no forced-liquidation or haircut buckets |
-| Policy detail with estimate labels | partial | partial | no | Policies table and drawer (`finance-desk.tsx:1314-1421`); indemnity labelled estimate (`:444-451`); claim wizard (`:514-521`) |
-| AI job view with underwriting and covenant codes | no | no | partial | `AIScreen.tsx` logs and timeline; rejected codes in the transcript (`history-desk.tsx:98-100`) |
+| Lender header: rating, base, covenants, review, pending, package | partial | partial | no | `LenderShelfCard` (`finance-desk.tsx:237`) shows advance, receipted grain, enforcement and next covenant check (`:255-265`); no rating, review window or package completeness |
+| Covenant board: threshold, current, headroom, status, last check, remedy | partial | partial | no | Covenant table (`finance-desk.tsx:1815`) with threshold, actual, status and days left from `covenantRows` (`finance-plan.ts:320`); no headroom, last check or remedy |
+| Collateral shelf: value, advance rate, pledged value, lien holder, release condition | partial | partial | no | Pledged-lot table (`finance-desk.tsx:311-343`) and generic lien table (`:1739`) from `collateralRows` (`finance-plan.ts:239`); no advance rate, lien holder or release condition |
+| Package checklist with status and effect | no | no | no | `file_lender_package` (`finance-credit.ts:601`) is a tool form only; package status, haircut and spread penalty live in the engine (`lender.ts:50-53`, `:102-108`) and are never projected |
+| Guarantee quote card, separate from the request | no | no | no | `guaranteePricingCents` (`lender.ts:1303`) feeds `request_credit` (`finance-credit.ts:173`); the desk has no quote card or what-if |
+| Distress tray: events, rating effect, recovery action | partial | partial | no | Emergency credit card (`finance-desk.tsx:413`) with terms and annual equivalent (`finance-plan.ts:822`); denial and returned-payment records appear only in All records; tools at `finance-credit.ts:742`, `:771` |
+| Pledge collateral and release lien | partial | yes | yes | Pledge (`finance-credit.ts` and `action-catalog.ts:1364`); release (`action-catalog.ts:1373`); payoff (`:1382`); Pay off button on the shelf (`finance-desk.tsx:330-340`) |
+| Draw the operating line | partial | yes | yes | `borrow_operating_line` (`action-catalog.ts:1389`); credit chips (`finance-desk.tsx:985-989`) |
+| Borrowing base and headroom | partial | partial | no | `borrowingBase` (`finance-plan.ts:584`) rendered at `finance-desk.tsx:1144-1188`, headroom marked "derived" |
+| What-if without side effects | no | no | no | No quote or what-if surface; the guarantee percentage is only an input on the credit form |
+| Credit access reconciliation for the season | partial | partial | no | Finance calendar (`finance-plan.ts:742`), obligation rows (`:965`), NAV ledger; no season credit table |
+| Lien blocks a sale and names the release | yes | yes | yes | `SALE_REQUIRES_LIEN_RELEASE` (`core/errors.ts:52`, `:98`), `saleBlocked` (`lender.ts:917`), plain-language copy (`language.ts:127`) |
 
-Legend: yes = the requirement is fully available in that surface; partial = a named piece is available but the core of the requirement is missing; no = nothing in that surface supports it.
+Legend: yes = reachable and complete for the requirement; partial = reachable but missing state, preview or recovery; no = absent from that mode; n/a = the mode does not have that surface.
 
 ## Gaps
 
-- `desks.lender` is projected by the engine - pledged lots, advance, enforcement, next covenant check and enabling tools (`observe.ts:3271-3315`; `observation.ts:625-639`) - but no component reads it; `FinanceDesk` only reads `desks.finance` and `desks.carryover`.
-- No Lender header exists: no rating, review window, package completeness or pending disbursements; the chip row is a flat summary.
-- Covenant headroom and remedy are missing. `CovenantRow` carries threshold, actual, status and days left only (`finance-plan.ts:39-47`), and the status is UI-derived from key names and direction heuristics (`:276-317`) while the engine computes `covenantResults` and `covenantRemedy` with waiver fees and rate step-ups (`lender.ts:458-558`).
-- Collateral rows lack advance rate, pledged value and release condition (`CollateralRow` in `finance-plan.ts:30-37`).
-- No package checklist, so an incomplete package cannot be seen, let alone linked to the missing document.
-- No guarantee quote card; the rich what-if path in `get_lender_status` is unreachable from the dashboard.
-- No distress tray for returned payments, supplier holds or recorded denials.
-- No credit-access reconciliation for the season.
-- Lien release is not a first-class Guided action; `pledge_collateral` is in the catalog but release and payoff are Manual-only.
-- Pending disbursements are not separated from cash.
-- `DeskViews.finance` and `DeskViews.lender` are `unknown` (`protocol.ts:934`, `:952`), so every panel guesses from record field names with regexes (`finance-plan.ts:60-127`); a renamed field silently drops a row.
+- The Lender shelf is a summary, not a header: `LenderDeskView` (`protocol.ts:1726`) carries pledged ids, advance, receipted grain, enforcement and the next covenant check, but no rating, review window, pending disbursement or package completeness.
+- The covenant table has no headroom number and no remedy. `covenantRows` derives status from a threshold and a direction (`finance-plan.ts:320`), but the player cannot see how close a test is or what a breach would cost.
+- No package checklist exists. `file_lender_package` is reachable only as a form; the day-1/day-30/day-275/day-306 boundaries (`lender.ts:41`, `:44`, `:98`) and the limit/spread consequences (`lender.ts:50-53`) are invisible.
+- No guarantee quote card or what-if. `guaranteePricingCents` (`lender.ts:1303`) is applied inside `request_credit`, so a student cannot price a guarantee before committing to an application.
+- No distress tray: the emergency credit card covers one distress path (`finance-desk.tsx:413`), while returned payments, supplier holds and denials are records with no recovery action attached.
+- The collateral table shows value and lien only; advance rate, lien holder and release condition are not projected, so the player cannot reason about the base.
+- The pledged-lot shelf lists lots but not which loan holds the lien; the release path is a payoff button, not a named loan and condition.
+- No review-window board, no disbursement list, and no what-if; every number on the desk is live.
+- The lien-sale block is explained in `language.ts:127`, but it only appears when the player attempts the sale.
 
 ## Proposed UX
 
-- **Lender header** at the top of Finance: rating, borrowing base, eligible collateral, covenant lights, next review date, pending disbursements and package completeness - each chip opens its panel.
-- **Covenant board**: each test with name, threshold, current value, headroom bar, status (clear, watch, breach), last Night check and the remedy with its fee and rate step-up.
-- **Collateral shelf**: asset rows with type, engine value, advance rate, pledged value, lien holder and release condition; pledged rows show a Release action and a blocked-sale note.
-- **Package checklist**: each required document with received or missing status, due date and its effect on limits or spread; a missing row links to the action that produces it.
-- **Guarantee quote card**: guarantee percentage, fee quote, what-if rate and limit, clearly labelled "quote only; not a commitment", with a separate Request button.
-- **Distress tray**: each event with amount, cause, rating effect and the recovery action.
-- **Credit-access reconciliation**: a season table of applications, decisions, disbursements, interest, fees and NAV.
-- **What-if mode**: a toggle on the header that renders the `get_lender_status` what-if values in a dashed outline, never mixing them with live figures, and never mutating state.
-- **Primary flow**: Finance -> Lender header -> covenant board -> pick a watch covenant -> see headroom and remedy cost -> collateral shelf -> pledge an asset -> preview base, headroom, fee and rate -> confirm -> shelf and board update -> package checklist -> file the missing document -> review window advances.
+- **Lender header (top of the Money desk):** rating chip, borrowing base with eligible collateral, covenant lights (clear, watch, breach) with the worst headroom, next review date, pending disbursements and package completeness - each one line, no wall of numbers.
+- **Covenant board:** one row per test with name, threshold, current value, headroom, status, last Night check and the remedy (waiver fee, rate step-up, cure action). A watch row expands to show the distance to the threshold.
+- **Collateral shelf:** asset rows with type, engine value, advance rate, pledged value, lien holder and release condition; the pledge action previews the borrowing-base change, and a liened asset's row says which loan blocks it.
+- **Package checklist:** documents required, received or missing, each with its due date and its effect on limits or spread; a missing row links to the action that produces it.
+- **Guarantee quote card:** guarantee percentage input, fee quote, what-if rate and limit, with "quote only; not a commitment" and a separate Request button that opens the underwriting form prefilled.
+- **Distress tray:** each event (returned payment, supplier hold, denial, emergency micro) with amount, cause, rating effect and the recovery action; the emergency credit line stays inside it.
+- **Credit access reconciliation:** a season table of applications, decisions, disbursements, interest, fees, cash, debt and NAV, with the breach season and the denied season readable side by side.
+- **Primary flow:** draw the operating line -> pledge an asset and watch the base rise -> read a covenant's headroom -> what-if a guarantee -> request it -> file a package document -> pass a review -> handle a denial -> reconcile the season.
+- **Empty state:** "No lender relationship yet. Draw the operating line to open the covenant board."
 
 ## Data and server needs
 
-- A typed `lender` block (rating, borrowing base, review window, package documents, guarantees, distress events, pending disbursements) instead of `unknown` slices in `protocol.ts:931-962`, sourced from `LenderObservation` (`observe.ts:3271-3315`).
-- Covenant rows with headroom, last check day, remedy, waiver fee and rate step-up, published by the engine from `covenantResults` and `covenantRemedy` (`lender.ts:458-558`) rather than derived in the client.
-- Collateral rows with advance rate and release condition added to `CollateralRow` (`finance-plan.ts:30-37`).
-- A package checklist projection from `lenderPackageStatus` and `lenderFiledDocuments` (`lender.ts:102-119`, `:589-600`).
-- A what-if projection exposed on the desk that never mutates state, visually separated from live values.
-- Extend `PreviewResult.details` for pledges, releases and credit requests with base change, headroom after, fee and rate.
-- Keep `redactSeeds`; lending approval odds stay private.
+- Extend `LenderDeskView` (`protocol.ts:1726`) with rating, review window (open day, close day), pending disbursements and a package completeness count; the fields already exist in the engine's lender state.
+- Add headroom and the last Night check day to each covenant row; the threshold and actual are already projected (`finance-plan.ts:320`).
+- Project advance rate, lien holder and release condition per pledged asset so the shelf can explain the base.
+- Return a package checklist (document type, status, due day, effect on limit or spread) from the lender state that `file_lender_package` mutates (`finance-credit.ts:601`).
+- Add a read-only guarantee quote endpoint or preview that calls `guaranteePricingCents` (`lender.ts:1303`) without mutating state, clearly separate from `request_credit` (`finance-credit.ts:173`).
+- Project distress events (returned payment, supplier hold, denial) with their rating effect and enabling tool into the finance desk slice.
+- Add a season credit-access row set (applications, decisions, disbursements, interest, fees) to the season summary rather than deriving it in the UI.
 
 ## Accessibility
 
-- Keyboard path: Finance tab -> board -> dialog -> confirm; `useFocusTrap` covers the office and action dialogs.
-- No color-only covenant status: light, icon and word plus the headroom number.
-- Money tabular with units; percentages to one decimal; dates written out.
-- The covenant board has a table view; charts of base and debt have text summaries.
-- Reduced motion turns off warning pulses and count-ups; values appear final (`global.css:216-219`).
-- 8th-grade copy with glossary entries for covenant, borrowing base, collateral, guarantee, lien and spread (`glossary.ts:239-251`, `:325-338`).
+- Keyboard path: Money desk -> covenant or collateral board -> dialog -> confirm; focus is trapped and restored.
+- No color-only covenant status: light, icon and word travel with the headroom number.
+- Money is tabular with units; percentages to one decimal; dates are written out ("day 306, 12 Nov").
+- The covenant board has a table view; any chart of base and debt has a text summary.
+- Reduced motion turns off warning pulses and count-ups; values appear final.
+- At 360 px the Lender header, covenant board and collateral shelf stack in one column with no horizontal overflow; row actions and shelf verbs are 44 px targets; axe is clean (no serious/critical) on the Lender desk and an open pledge dialog.
+- Each covenant row's accessible name matches its visible test, number and status, clear/watch/breach carries a word not colour alone, and copy is 8th-grade with covenant, borrowing base, collateral, guarantee and spread explained on first use.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** a loan has terms, a lender can require conditions, assets can secure debt, and net worth is not cash.
-- **Likely misconception:** a covenant is a formality, or a guarantee quote is an approval. The board shows thresholds and headroom, the quote card says it is not a commitment, and the breach remedy corrects it.
+- **Prerequisites:** the student knows a loan has terms, that a lender can require conditions, that assets can secure debt, and that net worth is not cash.
+- **Likely misconception:** a covenant is a formality, and a guarantee quote is an approval. The board must show thresholds and headroom, the quote card must say it is not a commitment, and the breach remedy must be the correction.
 - **First success:** pledging one asset and seeing the borrowing base rise.
-- **Teaching order:** operating line -> covenant and headroom -> package and review -> collateral pledge/release -> guarantee quote versus request -> distress and recovery.
-- **Safe practice:** practice mode; every credit, pledge and release previewed; what-if never mutates state.
+- **Teaching order:** operating line -> covenant and headroom -> package and review -> collateral pledge and release -> guarantee quote versus request -> distress and recovery.
+- **Safe practice:** practice mode; every credit, pledge and release is previewed; what-if never mutates state.
 
 ## Usability risks
 
 - **What-if is mistaken for a request** - prevention: the quote card is visually distinct and labelled, with a separate Request button; recovery: the request receipt.
 - **A covenant breach is discovered only at Night** - prevention: headroom is visible all day with a watch threshold; recovery: a breach card with remedy and cost.
 - **A pledged asset is sold by mistake** - prevention: the sale outlet blocks and names the lien; recovery: release then sell.
-- **Trust risk: the derived covenant status disagrees with the engine** - prevention: publish the engine status and mark any UI-derived value as derived; recovery: the engine check at Night overwrites and explains.
-- **A missing package document is unclear** - prevention: the checklist lists each document and its effect; recovery: a link to produce it.
+- **The package's missing document is unclear** - prevention: the checklist lists each document and its effect; recovery: a link to produce it.
+- **Trust risk: a covenant value that is not published reads as healthy** - prevention: an unavailable input shows "not published" with status "unknown", never clear; recovery: the board names which input the engine is missing.
+- **A release action is disabled with no visible reason** - prevention: a lien that cannot be released says why under the action ("loan balance not zero"); recovery: the loan row links the repayment.
+- **A quoted guarantee fee is read as the posted fee** - prevention: the quote card is labelled "quote only" and separated from the request receipt; recovery: the receipt shows the fee that actually posted.
 
 ## Emotional experience and pacing
 
@@ -121,7 +120,7 @@ Legend: yes = the requirement is fully available in that surface; partial = a na
 - How much of the covenant formula should a student see: the ratio, or just the headroom?
 - Should the guarantee product ever post the quoted fee, or remain a teaching quote?
 - Is a breach in the first season too punishing, or the lesson that sticks?
-- How much of the review-window calendar should be visible before it feels like a countdown timer?
+- Should the distress tray surface a denial's underwriting reason verbatim or summarize it first?
 
 ## Acceptance criteria
 
@@ -133,32 +132,18 @@ Legend: yes = the requirement is fully available in that surface; partial = a na
 - [ ] The collateral shelf shows engine value, advance rate, pledged value, lien holder and release condition.
 - [ ] A liened asset cannot be sold from any outlet, and the block names the loan and the release action.
 - [ ] The package checklist shows each document's status and its effect on limits or spread.
-- [ ] A guarantee quote is labelled as a quote and the request is a separate action.
+- [ ] A guarantee quote is labeled as a quote and the request is a separate action.
 - [ ] Credit access reconciles applications, disbursements, interest, fees, cash, debt and NAV for the season.
+- [ ] No raw tool name, engine id or JSON appears on the Lender header, board or shelf; loans, assets and documents are named as the player knows them.
+- [ ] Draw and request amounts are bounded by headroom or cap, unit-labelled and defaulted; an over-limit entry shows its error at the field.
+- [ ] Borrowing base, covenant headroom and lien state sit beside each choice, and what-if values are visually distinct from live values.
+- [ ] A pledge ends in an in-dialog receipt, and a test names it: pledging an asset raises the borrowing base and marks the asset liened everywhere it is listed.
 
 ## Core dependencies (out of scope)
 
 - Covenant definitions, thresholds, tests, remedies, waiver fees and rate step-ups are engine rules (`lender.ts`).
 - Eligible collateral, advance rates, borrowing base and lien enforcement are engine authority.
-- Underwriting, credit products, guarantee pricing, caps, denial reasons and disbursement timing are engine rules (`credit.ts`, `finance-credit.ts`).
+- Underwriting, credit products, guarantee pricing, caps, denial reasons and disbursement timing are engine rules (`finance-credit.ts`).
 - Package requirements, review windows and rollover decisions are engine state.
 - NAV computation, ledger postings and invariants are engine state the UI reads.
 - Any value the engine does not publish (for example a lender's private approval odds) keeps an honest unavailable state instead of a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
-- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
-- **Still open:**
-  - `desks.lender` is projected by the engine - pledged lots, advance, enforcement, next covenant check and enabling tools (`observe.ts:3271-3315`; `observation.ts:625-639`) - but no component reads it; `FinanceDesk` only reads `desks.finance` and `desks.carryover`.
-  - No Lender header exists: no rating, review window, package completeness or pending disbursements; the chip row is a flat summary.
-  - Covenant headroom and remedy are missing. `CovenantRow` carries threshold, actual, status and days left only (`finance-plan.ts:39-47`), and the status is UI-derived from key names and direction heuristics (`:276-317`) while the engine computes `covenantResults` and `covenantRemedy` with waiver fees and rate step-ups (`lender.ts:458-558`).
-  - Collateral rows lack advance rate, pledged value and release condition (`CollateralRow` in `finance-plan.ts:30-37`).
-  - No package checklist, so an incomplete package cannot be seen, let alone linked to the missing document.
-  - No guarantee quote card; the rich what-if path in `get_lender_status` is unreachable from the dashboard.
-  - No distress tray for returned payments, supplier holds or recorded denials.
-  - No credit-access reconciliation for the season.
-  - Lien release is not a first-class Guided action; `pledge_collateral` is in the catalog but release and payoff are Manual-only.
-  - Pending disbursements are not separated from cash.
-  - `DeskViews.finance` and `DeskViews.lender` are `unknown` (`protocol.ts:934`, `:952`), so every panel guesses from record field names with regexes (`finance-plan.ts:60-127`); a renamed field silently drops a row.
-- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

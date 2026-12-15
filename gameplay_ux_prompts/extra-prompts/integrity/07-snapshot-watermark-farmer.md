@@ -40,6 +40,8 @@ You are the operator who wants the save stream to be a perfect tape: every row r
 | Rescan | Save Stream > Rescan | - | Committed rows skipped, tail re-read |
 | Run replay compare | Save Stream > Replay | Range | Occurrence count per row |
 | Export cursor evidence | Integrity desk > Cursor evidence | Season | Commit-by-commit cursor table |
+| Choose a replay range | Save Stream > Replay | Range | Bounded range within the committed cursor, with the row count previewed |
+| Set a rollback probe | Rollback probe | Phase | Picker of a recent phase; the dialog states "the cursor will stay at row 520" before running |
 
 ## Screens and panels
 
@@ -56,6 +58,8 @@ You are the operator who wants the save stream to be a perfect tape: every row r
 - **After commitment:** "Committed 12 rows. Cursor 532."
 - **On failure:** "Commit failed and rolled back. Cursor stayed at 520. No rows were written."
 - **Never hide:** a gap, a duplicate, or a cursor advance on a failed commit.
+- **Deal visible before commitment:** the commit preview shows the rows to append and the cursor before → after; the rollback probe states the expected failure and that the cursor will hold before running.
+- **In-dialog receipt:** after a commit, "12 rows, cursor 520 → 532, commit #89"; after a rollback, "failed, cursor stayed at 520, 0 rows written"; replay keeps an "each row once" stamp or the duplicate list - until dismissed.
 
 ## Progression and unlocks
 
@@ -81,6 +85,8 @@ None directly. A session commit is the only writer, and every cursor move is att
 - Status is icon + word - read, skipped, duplicated - never colour alone.
 - Reduced motion: the cursor number swaps without rolling; sound is opt-in.
 - Plain words - "save position" - beside the term "watermark".
+- Keyboard path: the cursor chip is focusable and reads its range, replay rows are reachable in order, and Escape leaves the compare back to the chip.
+- 360 px: the cursor chip wraps start and end onto two labelled lines with no horizontal overflow; Commit and Replay are 44 px targets, axe reports no serious/critical violations, and the chip's accessible name reads "committed through row 520", matching the visible text.
 
 ## Player mental model and learnability
 
@@ -96,6 +102,10 @@ None directly. A session commit is the only writer, and every cursor move is att
 - **A replay duplicate looks like a new row** - prevention: the occurrences column; recovery: the duplicate card.
 - **A gap hides behind a plausible count** - prevention: the range is shown start to end; recovery: the gap card.
 - **Trust risk:** a cursor that claims rows are committed but replay cannot read them - prevention: replay is bounded by the cursor and shows what it read; recovery: report the range.
+- **A missing cursor read as zero** - prevention: "unavailable" is its own state, never 0; recovery: check the store.
+- **A disabled Replay with an invisible reason** - prevention: with no committed rows the control says "nothing to replay yet"; recovery: commit a phase.
+- **An estimate dressed as settled: a plausible row count hides a gap** - prevention: the range is always start to end and replay counts occurrences; recovery: the gap card.
+- **Mobile overflow in the replay table** - prevention: the table stacks to labelled rows at 360 px.
 
 ## Emotional experience and pacing
 
@@ -126,6 +136,11 @@ None directly. A session commit is the only writer, and every cursor move is att
 - [ ] Replay shows each committed row exactly once.
 - [ ] A gap or duplicate is named with its row ids.
 - [ ] An unavailable cursor says "unavailable", never zero.
+- [ ] No raw row id or JSON appears on the cursor chip; the range reads as start to end in words.
+- [ ] The commit preview shows the rows appended and the cursor after before commitment, and the receipt shows both.
+- [ ] A rolled-back commit leaves the cursor unchanged and says so in the receipt.
+- [ ] The replay table shows an occurrence count of 1 per row, and a duplicate or gap is named by row id.
+- [ ] A test names the watermark rule: one commit advances the cursor exactly once and replay reads each row once.
 
 ## Core dependencies (out of scope)
 

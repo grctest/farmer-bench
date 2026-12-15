@@ -42,6 +42,8 @@ The seed-and-fertilizer supplier knows your farm by name. A trusted customer get
 | Cancel order | Delivery chip "Cancel" | Confirmation | Refund minus restocking fee; standing may drop |
 | View standing | Supplier card "Details" | - | Band, history, what moves it |
 | Read a shock | Supplier card banner | - | Rationing, substitutes, affected products |
+| Set quantity | Quote panel stepper | Whole units, min 1, max = today's allocatable share; default = the field's seed need | Tier and totals refresh; hitting the cap says why |
+| Pick product or order | Shop -> Inputs / delivery chip | Catalog and order pickers with human labels and unit chips | No product or order id is ever typed |
 
 ## Screens and panels
 
@@ -61,6 +63,8 @@ The seed-and-fertilizer supplier knows your farm by name. A trusted customer get
 - **Strike:** "The supplier's crew is on strike - this order cannot ship. Try again tomorrow or choose another product."
 - **Price shock:** "Fertilizer prices jumped this week" attached to the affected quote line.
 - **Money:** one ledger line per order, one refund per cancellation; cancelling twice cannot mint cash.
+- **The deal before commitment:** the order dialog states cash before -> cash after, the delivery day, the round cost if ordering consumes a round, and the one risk that matters (partial fill); market-index, shock and standing lines that can still move are labelled "estimate", never settled.
+- **In-dialog receipt:** Order ends on a sealed receipt inside the dialog - units, total paid, delivery day, standing note - with "Order another" and "Done"; the Inbox and Journal lines are in addition, never instead.
 
 ## Progression and unlocks
 
@@ -101,6 +105,8 @@ Every rejection is non-destructive, names the next valid action, and never doubl
 - Delivery and standing changes are announced in a live region.
 - Reduced motion removes truck animation; the ETA text remains.
 - Plain-language mode explains "service fee" as "a small charge based on how much the supplier trusts you".
+- 360 px: quote lines and the order dialog stack to one column with no horizontal overflow; stepper, Order and Cancel keep 44 px targets.
+- Axe clean (no serious/critical) on the supplier card and with the order dialog open; each control's accessible name matches its visible label ("Order 25 bags of corn seed"), not an internal order id.
 
 ## Player mental model and learnability
 
@@ -115,6 +121,8 @@ Every rejection is non-destructive, names the next valid action, and never doubl
 - **Planting before the seed arrives** - prevention: the plant action checks delivery and says "Seed arrives on day N"; recovery: the field plan stays editable while the order is in transit.
 - **Cancelling and expecting a full refund** - prevention: the cancel dialog shows the restocking fee and the standing dock; recovery: the receipt shows one refund, and a second cancel cannot mint cash.
 - **Treating a partial fill as a full delivery** - prevention: the tracker shows "60 of 100 shipped"; recovery: accept the fill, reduce the order or wait for the rest.
+- **A disabled Order with no visible reason** - prevention: when cash is short or stock is gone the button carries the reason in text and shows the max affordable quantity; recovery: the quantity stays editable and a substitute is one click away.
+- **A quote that looks settled** - prevention: index, shock and standing lines that can still move are labelled "estimate" and visually distinct; recovery: a stale quote blocks Order with "Prices changed. Review the new quote."
 
 ## Emotional experience and pacing
 
@@ -145,6 +153,11 @@ Every rejection is non-destructive, names the next valid action, and never doubl
 - [ ] Seed cannot be planted before its delivery, and the UI says why.
 - [ ] Delivery and price-shock events land in the Inbox and stay inspectable.
 - [ ] The flow works keyboard-only, with reduced motion and color-independent standing.
+- [ ] No raw tool name, JSON or id appears on the supplier card, quote or order dialog; product and order are pickers and the quantity is bounded, unit-labelled and defaulted.
+- [ ] Cash before -> after, delivery day and partial-fill risk are visible before Order, and Order ends in an in-dialog receipt with "Order another".
+- [ ] A disabled Order states its reason in text and offers the next valid quantity or substitute.
+- [ ] The order dialog at 360 px has no horizontal overflow, keeps 44 px targets, and axe reports no serious/critical violations.
+- [ ] A test names the double-cancel guard: one refund and one standing dock per order.
 
 ## Core dependencies (out of scope)
 

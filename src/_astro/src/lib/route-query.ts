@@ -12,6 +12,7 @@ export type SeasonTab = (typeof SEASON_TABS)[number];
 
 export interface RunQuery {
   readonly run?: string;
+  readonly season?: string;
   readonly tab?: RunTab;
 }
 
@@ -52,9 +53,11 @@ function pick<T extends string>(
 export function parseRunQuery(search: string): RunQuery {
   const params = new URLSearchParams(search);
   const run = cleanId(params.get('run'));
+  const season = cleanId(params.get('season'));
   const tab = pick(params.get('tab'), RUN_TABS);
   return {
     ...(run === undefined ? {} : { run }),
+    ...(season === undefined ? {} : { season }),
     ...(tab === undefined ? {} : { tab }),
   };
 }
@@ -62,6 +65,7 @@ export function parseRunQuery(search: string): RunQuery {
 export function serializeRunQuery(query: RunQuery): string {
   const params = new URLSearchParams();
   if (query.run !== undefined) params.set('run', query.run);
+  if (query.season !== undefined) params.set('season', query.season);
   if (query.tab !== undefined) params.set('tab', query.tab);
   return params.toString();
 }

@@ -42,6 +42,8 @@ You run a small flower business, not a grain elevator with petals. You cut stems
 | Review margin bridge | Enterprise report | Week or season | Visual bridge with `Why?` on every bar |
 | Set demand alert | Demand meter | Threshold | Inbox warning before cutting into a full market |
 
+- Stem count is bounded by standing stems and defaults to what demand and cooler space can take, and the grade mix is a bounded set of percentages that must sum to 100; field strip, cooler slot and buyer are named pickers, never ids.
+
 ## Screens and panels
 
 - **Enterprise header:** `Net margin this week`, `Season to date`, `Bunches sold`, `Cull share`, each with a small trend arrow.
@@ -65,6 +67,8 @@ You run a small flower business, not a grain elevator with petals. You cut stems
 - **Cull:** cull is a cost or lost revenue, never booked as grade A. A cull bunch has its own row and a short tip on reducing it.
 - **NAV:** the cooler and grading line appear once as assets; proceeds and assets are never double counted, and a `Reconcile` note explains the NAV line.
 - **Lien:** a pledged lot or asset is blocked with the release path.
+- **Receipt, in the dialog:** the cut, pack and sale each leave a receipt in the card - stems, grade split, costs posted, net - and the weekly report is the standing receipt; nothing settles into a toast.
+- **Deal visible before commitment:** the cut preview shows expected yield as an estimate, labour hours, cooler space after and estimated net at three price points before the work order confirms.
 
 ## Progression and unlocks
 
@@ -99,6 +103,8 @@ You run a small flower business, not a grain elevator with petals. You cut stems
 - Keyboard path through tab to card to action to preview to confirm.
 - Numbers use currency, units and separators; `per bunch` and `per acre` are always labelled.
 - Reduced motion removes bar animation but keeps the final values.
+- At 360 px the tabs, cost stack and margin bridge stack in one column with 44 px tab and stepper targets and no horizontal overflow; the bridge's table alternative is the 360 px view.
+- Axe serious/critical clean on the enterprise card and weekly report; grade chips carry letter + name + pattern matching the visible text.
 
 ## Player mental model and learnability
 
@@ -114,6 +120,8 @@ You run a small flower business, not a grain elevator with petals. You cut stems
 - **Reading cull as grade A revenue** - prevention: the grade board gives cull its own row and a zero price; recovery: the cull tip explains the outlet.
 - **Leaving bunches warm** - prevention: the cooler band shows on the schedule; recovery: the warm-storage line names the lost grade and the cooler action.
 - **Double-counting the cooler in NAV** - prevention: the assets panel labels `Counts in NAV` once; recovery: the reconcile note explains the line.
+- **A disabled `Sell bunches` with no reason** - prevention: the button names the block (no buyer demand, pledged lot, warm storage); recovery: each links to hold, release or the cooler action.
+- **A missing price read as $0 revenue** - prevention: an unpublished grade price shows "not published" and the bunch stays unsold rather than selling for zero; recovery: the ticket explains the held line.
 
 ## Emotional experience and pacing
 
@@ -146,6 +154,12 @@ You run a small flower business, not a grain elevator with petals. You cut stems
 - [ ] Cull is never counted as first-grade revenue and unsold bunches still show their cost.
 - [ ] The cooler and grading assets count once in NAV.
 - [ ] The AI cockpit can replay the model's cut-to-sale choices and the resulting margin bridge.
+- [ ] No raw tool name, JSON or lot id appears on the enterprise card, ticket or report; grades read A/B/C/cull as words.
+- [ ] Every number is bounded and unit-labelled (stems, bunches, $, %, nights), with per-bunch and per-acre always named.
+- [ ] The cost stack and margin bridge reconcile to ledger lines, and the assets count once in NAV.
+- [ ] The cut preview shows demand headroom and cooler space before commitment, and the sale ends in a ticket receipt.
+- [ ] At 360 px there is no horizontal overflow, targets are 44 px, and axe is serious/critical clean.
+- [ ] A test names the cull-not-grade-A rule and the demand-cap fallback.
 
 ## Core dependencies (out of scope)
 

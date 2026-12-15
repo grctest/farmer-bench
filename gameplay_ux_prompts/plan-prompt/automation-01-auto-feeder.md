@@ -38,6 +38,9 @@ Buy a machine that does the morning feed run, then keep it fed, powered and serv
 | Service | Automation card | Confirm cost | Restores condition to 100 for the annual service fee |
 | Sell asset | Automation card > More | Confirm | Returns resale value to cash and removes it from NAV |
 | Report grid outage | Power card | - | Tells the system the grid is down so backup behavior is honest |
+| Adjust rule (rebind) | Rule drawer | Rule, herd | Replaces the binding; the old target stops being fed the same night and the log names the change |
+
+- **Control notes:** the herd picker lists each herd with head count and pen, and an unbound state reads "no target" rather than an empty picker; condition is read-only here; the service cost is a catalog value shown with the kW load and annual upkeep before confirm.
 
 ## Screens and panels
 
@@ -53,6 +56,8 @@ Buy a machine that does the morning feed run, then keep it fed, powered and serv
 - **After commitment:** nightly log lines, condition changes, service alerts, and the labour line in the crew panel.
 - **Warnings:** scale not met, no rule bound, no target herd, no power, condition low, feed inventory empty, duplicate purchase.
 - **Honesty requirement:** "applied" must never be shown for a no-op. If nothing changed, the log says so.
+- **The deal before the button:** the buy and service dialogs show cash before -> after, annual upkeep, the 3 kW load and the residual 0.5 h/day, with the herd-size gate stated inline.
+- **Receipt in the dialog:** buying, binding and servicing end on a receipt (asset, rule, target, next nightly run) rather than closing to a toast.
 
 ## Progression and unlocks
 
@@ -83,6 +88,8 @@ Buy a machine that does the morning feed run, then keep it fed, powered and serv
 - kW, hours and kilograms use tabular figures with units.
 - The nightly log is a readable list, not a canvas.
 - Reduced motion removes the machine-running animation.
+- At 360 px the rule drawer and nightly log wrap without horizontal overflow; the rule, target and service controls are 44 px targets.
+- Axe is clean for serious/critical issues on the automation card and rule drawer; the condition bar's name includes "82%, service due at 10%" rather than colour alone.
 
 ## Player mental model and learnability
 
@@ -98,6 +105,8 @@ Buy a machine that does the morning feed run, then keep it fed, powered and serv
 - **Leaving the rule unbound** - prevention: the card shows "no target" and the nightly log says nothing ran; recovery: "Bind a rule" is the primary button.
 - **Reading a no-op as success** - prevention: a no-op night reads "ran, delivered 0 kg - no feed in inventory"; recovery: the log line links to the feed inventory.
 - **Missing the service threshold** - prevention: the condition bar marks 10% as service due with an alert; recovery: one-click service restores condition for the annual fee.
+- **A "running" chip while no rule is bound** - prevention: the chip derives from rule + target + power + condition and says which is missing; recovery: "Bind a rule" is the primary action from the chip.
+- **The nightly no-op logged as "applied"** - prevention: the log line says "delivered 0 kg" with the reason; recovery: the line links to feed inventory or the rule.
 
 ## Emotional experience and pacing
 
@@ -130,6 +139,11 @@ Buy a machine that does the morning feed run, then keep it fed, powered and serv
 - [ ] The 40-head minimum and the 20-asset cap are enforced with clear messages.
 - [ ] The labour saved and still required are shown in the crew panel.
 - [ ] Resale removes the asset from NAV and returns cash once.
+- [ ] The card shows condition, power, rule, target and last outcome as text, and a no-op is never labelled applied.
+- [ ] Buy, bind and service dialogs show cash before -> after and the labour trade (1.5 h saved, 0.5 h kept) before commitment.
+- [ ] Nightly outcomes end on an in-log receipt line and reach the inbox when something did not run.
+- [ ] The herd picker shows human labels; no raw rule name or asset id appears on a player surface.
+- [ ] A test would fail if an unbound feeder fed any herd or if power loss stopped being reported.
 
 ## Core dependencies (out of scope)
 

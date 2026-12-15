@@ -39,6 +39,8 @@ You are about to plant a field and you have one small choice that could make eve
 | View active boosts | Crop card | - | Product, start day, remaining days |
 | Plan reapplication | Suggestion | Date | Creates a reminder and a pre-filled order |
 
+- The product is a picker showing name, price, duration and purpose (never a product id), the quantity is a bounded stepper defaulted to the acres' need, and the reapplication date picker defaults to the expiry day and is bounded to the season.
+
 ## Screens and panels
 
 - **Product cards:** `Mycorrhizal inoculant - $26/acre - 120 days - root uptake boost` and `Seed treatment - $15/acre - 60 days - early-season protect and boost`, each with a one-line plain-language purpose.
@@ -56,6 +58,8 @@ You are about to plant a field and you have one small choice that could make eve
 - **At expiry:** the chip turns to `Expired` and the suggestion offers reapplication.
 - **At harvest:** the report compares the treated crop with the field's own history.
 - **Warning:** `The uptake cap is reached - this product will add slots but no further uptake`.
+- **In-dialog receipt:** treating or inoculating ends on a receipt with the product, cost, the slots after, the uptake factor before -> after and the expiry day, with `Treat another field` beside `Done`.
+- **The deal before the commitment:** the preview shows cost, duration, uptake factor now and after, slots after and the planting-date fit together; the uptake factor is labelled an estimate of the boost, not a yield promise.
 
 ## Progression and unlocks
 
@@ -84,6 +88,8 @@ You are about to plant a field and you have one small choice that could make eve
 - The planting step is keyboard-reachable and included in the order summary.
 - Reduced motion keeps the bars static.
 - Long amendment lists are sortable by expiry.
+- At 360 px the product cards, stacking meter and planting-wizard step stack in one column with no horizontal overflow, and the quantity stepper keeps 44 px targets.
+- Axe is clean with the dialog open (no serious/critical); the uptake bar is announced as `1.08 of 1.20` and each product card's purpose sentence is its accessible description.
 
 ## Player mental model and learnability
 
@@ -98,6 +104,8 @@ You are about to plant a field and you have one small choice that could make eve
 - **Treating seed after the order is submitted** - prevention: the treatment is a wizard step before submission; recovery: the error returns to that step with the lot intact.
 - **Not noticing the uptake cap** - prevention: the stacking meter marks the cap and the preview shows the factor after applying; recovery: the warning explains that slots are added but uptake is not.
 - **Expiry slipping past a stress period** - prevention: the expiry suggestion names the field and the coming dry spell; recovery: `Plan reapplication` prefills the order in one action.
+- **The seed-treatment checkbox read as reversible** - prevention: the step says treated seed cannot be untreated and the summary adds the price before submission; recovery: the planting order can be cancelled whole before it runs.
+- **An empty active-boost list read as "no boost applied"** - prevention: the crop card distinguishes `none applied` from `expired` with the last product and day; recovery: the history shows what was applied and when it lapsed.
 
 ## Emotional experience and pacing
 
@@ -126,6 +134,11 @@ You are about to plant a field and you have one small choice that could make eve
 - [ ] Reapplication is one action from the expiry suggestion.
 - [ ] Cash and inventory move exactly once.
 - [ ] Rejections are specific and non-destructive.
+- [ ] No raw tool name, JSON or product id appears on the biologicals surface; products are chosen by name with price, duration and purpose.
+- [ ] Quantity is bounded, unit-labelled and defaulted, and the uptake factor is labelled an estimate, not a yield promise.
+- [ ] The preview shows cost, duration, uptake now and after, slots after and planting-date fit together, and applying ends in a receipt.
+- [ ] The seed-treatment step states it is irreversible and the price appears in the order summary before submission; a test names that.
+- [ ] At 360 px the dialog has no horizontal overflow and axe is clean with it open.
 
 ## Core dependencies (out of scope)
 

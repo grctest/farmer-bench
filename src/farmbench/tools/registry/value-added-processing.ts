@@ -137,7 +137,17 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
           packaged,
         );
         if (!result.ok) {
-          return { state, code: result.code, data: { lineId, lotId } };
+          return {
+            state,
+            code: result.code,
+            data: {
+              lineId,
+              lotId,
+              ...(result.code === 'EXPIRED_PRODUCT'
+                ? { enablingTool: 'dispose_expired_finished_good' }
+                : {}),
+            },
+          };
         }
         const kind = state.extendedSystems?.valueAdded?.lines.find(
           (line) => line.id === lineId,

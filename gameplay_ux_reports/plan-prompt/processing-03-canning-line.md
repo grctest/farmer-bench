@@ -4,109 +4,110 @@
 
 ## Verdict
 
-**Partially supported** - the canning line exists with $32,000 capital, 90% retention, a 365-day shelf and $12/kg, and the shared guided batch wizard can reach it, but there is no first-line tutorial, no yield or shelf preview, no long-clock aging guidance and no dependable sale quote, so the "approachable first processing line" story is not told.
+Partially supported - the canning line is the cheapest and highest-yield line in the engine and the desk already shows capacity, an aging clock and a read-only price, but the raw-lot picker does not sort surplus or low-grade lots first, the 365-day lesson is not actually triggered by the ladder, and there is no premium-lot forgiveness preview, batch queue or settled jar receipt.
 
 ## What the prompt asks for
 
-- Make canning the approachable first processing line: modest capital, high yield, long shelf life.
-- Show 90% yield and 365-day shelf life as the reasons to choose it.
-- Keep the $12/kg price honest and market-set.
-- Let the player batch real raw lots and inspect outputs.
-- Make raw-quality carry-through visible even though the price is lower.
-- Warn that even a 365-day shelf life is a clock, not forever.
-- Keep failures specific and recoverable.
-- Provide a Shop card, build confirm, line card, batch dialog with `1,000 kg -> 900 kg canned, 365-day shelf, est. $10,800 gross`, lot inspector, sale panel, gentle amber 45 / red 10 aging, and NAV counted once.
+- Canning as the approachable first processing line: modest capital, high yield, long shelf life.
+- 90% yield and 365-day shelf life shown as the reasons to choose it.
+- A $12/kg price kept honest and market-set.
+- Real raw lots batched and outputs inspected.
+- Raw-quality carry-through visible even at the lower price.
+- A warning that 365 days is still a clock, not forever.
+- Failures specific and recoverable.
+- The loop: build -> pick a surplus lot -> preview 90% -> run -> store -> sell or hold -> reconcile.
+- Shop card "$32,000. 240 kg/day. Keeps about 90% of the input. Jars last a year. Sells near $12/kg - a steady, low-waste line."
+- Build confirm, line card, batch dialog with a kg slider, lot inspector, read-only sale panel, empty state.
+- Aging amber at 45 days / red at 10; spoilage rare but reported; NAV once.
+- Receipts: `1,000 kg -> 900 kg canned, shelf 365 days` then `$12/kg x 900 kg = $10,800, no gate`, with "Jar another" and "Done".
+- A Review deal line repeating yield and shelf beside the price.
+- Accessibility: keyboard path, text + bar, units, numeric field plus slider, reduced motion, 360 px, 44 px steps, axe-clean, expiry text announced.
+- An AI cockpit with capacity, batch queue, countdown, spoilage risk, sale gate and NAV.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Build with $32,000, yield and shelf stated | partial | partial | no | `build_processing_line` is a Processing-desk quick action (`processing-desk.tsx:158-167`) into the generic form (`action-dialog.tsx:133-211`); Shop has no processing tab (`shop-dialog.tsx:8-16`) |
-| 90% yield and 365-day shelf visible before commit | no | no | no | Constants live in the engine (`value-added-processing.ts:83-103`); the preview shows output only if the raw lot reports it (`processing-plan.ts:142-147`) |
-| Canning as the recommended first line | no | no | no | No processing step exists in the tutorial objectives (`tutorial.ts:70-107`: plant, tend, harvest, sell, day 7) |
-| Batch dialog with lot picker and kg control | partial | partial | no | Picker lists every lot-like record without product compatibility (`processing-plan.ts:42-109`; `processing-batch-wizard.tsx:117-156`); incompatible lots fail later with `UNKNOWN_PRODUCT` (`value-added-processing.ts:760-768`) |
-| Selects the canning line | no | no | no | The wizard takes the first available process action (`processing-batch-wizard.tsx:33-35`) and never prefills `line_id` (`61-72`) |
-| Inspect canned lot (kg, grade, age, shelf, value) | partial | partial | no | Generic record fields and hints (`processing-desk.tsx:95-132, 242-275`); no 12-month countdown, source lot or expected revenue |
-| Sale at read-only $12/kg | partial | partial | no | Settlement uses the register (`markets.ts:171, 905-930`), while the Market desk quote reads `market.pricesCents` (`observe-views.ts:868-883`), where `processed_canning` has no row |
-| Long-clock aging guidance (amber 45, red 10) | no | no | no | Only the shared 7-day Inbox alert (`observe-alerts.ts:2111-2174`); no clock, no thresholds, no "still a clock" copy |
-| Spoilage warned and reported | partial | partial | no | Spoiled-batch alert (`observe-alerts.ts:2136-2155`) and 40% salvage (`value-added-processing.ts:295, 1063`); UI shows Inbox prose only |
-| Use canning to smooth seasonal cash | no | no | no | No season curve, storage-versus-sale advice for canned goods, or winter-sale concept in the UI |
-| Compare canning with freezing | no | no | no | Both lines exist (`value-added-processing.ts:83-130`) but nothing compares 90% at $12 with 97% at $15 and 180 days |
-| NAV once | partial | partial | no | NAV is Finance-only (`finance-desk.tsx:225-283`); no link from a canned lot or line |
+| Build at $32,000 with yield and shelf | yes | yes | partial | Shop processing tab shows $32,000, 240 kg/day, 90% yield, 365-day shelf, $12/kg and payback (`src/_astro/src/components/game/shop-dialog.tsx:451-510`); profile `canning` (`src/farmbench/engine/value-added-processing.ts:83-105`) |
+| 90% yield / 365-day shelf as the reason | partial | partial | no | Numbers appear in the Shop card and preview (`src/_astro/src/game/processing-plan.ts:586-600`); no "steady, low-waste" positioning copy |
+| $12/kg read-only everywhere | yes | yes | partial | Sale panel reads register or line price (`processing-desk.tsx:236-245`); caller price ignored (`value-added-processing.ts:159-164`) |
+| Surplus / low-grade lot recognizable | partial | partial | no | Lot picker shows product, grade, quantity, days held and value (`processing-batch-wizard.tsx:206-236`); `processingInputs` keeps record order and does not sort surplus first (`processing-plan.ts:77-110`) |
+| 365 days still a clock | partial | partial | partial | Canning amber 45 / red 10 (`processing-plan.ts:230`); the "a year is still a clock" sentence only fires above 365 days left (`:281-287`), so at exactly 365 it never shows |
+| Batch / inspect / sell | partial | partial | partial | Process tool and sell_direct redirect (`value-added-processing.ts:108-176`); only the oldest batch is inspected (`processing-desk.tsx:310-317`) |
+| Quality carries through | no | no | no | Preview uses line profile only (`processing-plan.ts:586-593`); input grade is not compared with output grade |
+| Spoilage warned and reported | partial | partial | partial | Aging sentence and salvage (`processing-desk.tsx:246-251`, `:628-637`); inbox alert at 7 days (`src/farmbench/engine/observe-alerts.ts:2195-2260`) |
+| Receipt with settled jar and sale lines | partial | partial | partial | Generic action receipt (`action-dialog.tsx:428-445`); the process tool publishes a sell redirect (`value-added-processing.ts:155-158`) but the desk does not show it as a next step |
+| Specific failures | partial | partial | partial | Tool refusal codes (`value-added-processing.ts:139-150`); gate reasons (`processing-desk.tsx:252-285`) |
+| Crew / automation without auto-sell | partial | partial | no | Lifecycle chain (`src/farmbench/engine/lifecycle-chains.ts:369-405`); no "keep one batch running" duty card |
 
-Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
+Legend: yes = the current surface carries the full requirement; partial = a related surface exists but a named piece is missing; no = nothing in the current dashboard carries it.
 
 ## Gaps
 
-- The "recommended first line" framing has no home: nothing in the tutorial, the Processing desk or the Shop says canning is the forgiving entry point (`tutorial.ts:70-107`; `processing-desk.tsx`).
-- 90% and 365 days are invisible. The batch preview cannot compute `1,000 kg -> 900 kg` (`processing-plan.ts:142-147`) and the shelf line reads the raw lot's fields, not the 365-day clock (`processing-plan.ts:116-119`).
-- The $32,000, $12/kg and 240 kg/day figures never appear together before the build; the generic dialog shows only the `kind` input (`action-dialog.tsx:133-211`).
-- The wizard cannot pick the canning line: with cheese, butter and canning owned, the first available process action wins (`processing-batch-wizard.tsx:33-35`) and `line_id` is left empty (`61-72`).
-- The lot picker lists finished goods and unrelated lots because it matches record kinds broadly (`processing-plan.ts:42-109`); the refusal is a generic `UNKNOWN_PRODUCT` after commitment (`value-added-processing.ts:760-768`).
-- The 365-day clock is treated like the 45-day one: a single 7-day alert (`observe-alerts.ts:2111-2133`) instead of the gentle amber-45/red-10 design, and nothing says "a year is still a clock".
-- The sale quote can disagree with the settlement price (`observe-views.ts:874-883` versus `markets.ts:171`), the worst case for a low-margin line where a one-cent quote would look like a loss.
-- No hold-versus-sell advice for canned stock, and no way to see that canning turns a glut into winter cash; the market `store or sell` card only covers futures curves (`market-desk.tsx:337-433`).
-- Quality carry-through is invisible: the engine books consumed value plus cost into the output (`value-added-processing.ts:930-950`) but the lot card shows raw fields with no `made from` link.
-- The canning-versus-freezing choice, which the prompt's open questions call the real lesson, has no comparison surface at all.
+- The canning line accepts eight produce aliases plus `produce` (`value-added-processing.ts:92-103`), yet the picker is an unsorted list; a premium tomato lot can sit above a glut lot with no "surplus" or "low grade" marking (`processing-batch-wizard.tsx:206-236`).
+- No premium-lot forgiveness preview: `batchPreview` estimates gross but does not show the value forgone by canning a premium lot versus selling it fresh (`processing-plan.ts:586-608`).
+- The "a year is still a clock" branch is unreachable for a 365-day shelf at any non-negative age (`processing-plan.ts:281-287`), so the prompt's central lesson has no UI trigger.
+- The batch queue is collapsed to the oldest batch (`processing-desk.tsx:309-317`); a jar lot in progress is invisible.
+- No Hold control and no "winter sale from stock" framing; the sale panel is a single read-only line (`processing-desk.tsx:236-294`).
+- The process tool returns `redirect: ['sell_direct']` (`value-added-processing.ts:155-158`) and the desk ignores it, so the player is not handed from batch to sale.
+- The compare strip (`processing-desk.tsx:783-803`) can compare canning with freezing for the same produce lot but is not surfaced at the batch decision.
+- No canning-specific suggestion ("Turn this harvest glut into canned goods") or empty state beyond "No raw lots".
 
 ## Proposed UX
 
-- **Shop -> Processing card**: `Canning line - $32,000. 240 kg/day. Keeps about 90% of the input. Jars last a year. Sells near $12/kg - a steady, low-waste line.` with a `Start here` badge.
-- **Build confirm**: capital, included assets, placement, cash before -> after, `5 of 6 processing lines` when relevant, and the line cap explained.
-- **Line card**: `Canning line · 0 / 240 kg today · 3 batches · oldest 120 d · 245 d to expiry`, a capacity bar and `Next best action: can this potato glut`.
-- **Batch dialog**: line selector `Canning line · 240 kg/day · 90% kept`, lot picker showing product, grade and value with incompatible lots greyed and a reason, kg field plus slider capped by remaining capacity, and the preview `1,000 kg potato -> 900 kg canned · shelf 365 d · est. gross $10,800` with `estimate` labels and `cost $Y`.
-- **Lot inspector**: source lot, made-on, age, `365 d shelf - 245 left`, kg, grade and `$12/kg` register value, with the expected revenue.
-- **Aging clock**: text plus bar, amber at 45, red at 10, with kg at risk and the sentence `A long shelf is still a clock`.
-- **Sale panel**: read-only `$12.00/kg`, buyers, net proceeds, gate status and a hold-versus-sell line using the season.
-- **Compare strip**: `Canning 90% · $12/kg · 365 d` against `Freezing 97% · $15/kg · 180 d` on the same lot.
-- **Primary flow:** build -> pick a surplus or low-grade lot -> preview 900 kg -> run -> inspect -> store without panic -> sell in winter or at demand -> reconcile.
-- **Empty state:** `No raw lots - harvest something first.`
+- Shop card: keep the numbers and add "The steady, low-waste line - keeps 9 of every 10 kg and jars wait a year. Best as your first processing line." with a "Recommended first line" badge.
+- Batch wizard: sort the raw-lot picker by surplus and low grade first, label each row "surplus", "low grade" or "premium", and show "value if sold fresh: $X" beside "est. canned: $Y" for premium lots; a premium lot needs one extra confirm.
+- Quantity: when `process_value_added_batch` takes no kg, replace the editable field with a read-only "processes up to 240 kg today" and keep the preview.
+- Aging: change the fresh sentence for canning to "365 days left - a year is still a clock" at exactly the shelf life, so the lesson fires on day 0.
+- Line card: a batch queue, a hold pin, and a "next step: sell the finished jars" button wired to the tool's sell redirect.
+- Sale panel: show `$12/kg x 900 kg = $10,800` and the gate as "no gate" in words, plus "hold for winter demand" as an explicit option with the aging trade-off.
+- Receipt: "1,000 kg -> 900 kg canned, shelf 365 days" then "$12/kg x 900 kg = $10,800, no gate", with "Jar another" and "Done".
+- AI trace: a Canning card with capacity used, batches in flight, days to expiry, spoilage risk and sale-gate state.
 
 ## Data and server needs
 
-- The `valueAdded` desk slice is `unknown` (`protocol.ts:949`) and unused by the frontend; project lines, batches and finished lots with price and expected revenue.
-- Publish the canning constants for the Shop card and preview (`value-added-processing.ts:83-103`).
-- Prefill or require `line_id`; filter the lot picker by line input compatibility (`value-added-processing.ts:744-768`).
-- Expose remaining daily capacity per line (`value-added-processing.ts:786-810`).
-- Use the finished-good register for the saleable-lot quote (`observe-views.ts:874-883`).
-- Publish expiry deadlines as structured lot facts (`observe-alerts.ts:2146-2173`).
-- Add a seasonal price curve for processed goods if hold-versus-sell is to be taught; the market desk has futures curves only (`market-desk.tsx:337-433`).
-- Give processing tools a trace domain; today they fall through to `other` (`decision-trace.ts:20-94`).
+- All batches are already in `ValueAddedDeskView.batches` (`src/_elysia/app/src/sessions/observation.ts:1217-1226`); the queue is a rendering gap, not a data gap.
+- A surplus / premium classification needs a market value per raw lot beside the canned estimate; the lot value is already in `processingInputs` (`processing-plan.ts:92-93`).
+- The sell redirect is already in the process result (`value-added-processing.ts:155-158`); the action receipt needs to surface it as a next-step link.
+- Grade carry-through needs input and output grades on one batch record.
+- A hold action needs a persisted flag or must be labelled a UI-only pin.
 
 ## Accessibility
 
-- Keyboard path: Shop -> confirm -> batch -> sell; numeric kg field mirrors the slider.
-- The clock is text plus bar (`245 days left`) and the amber/red states change wording too, not colour alone.
-- Units always: `kg`, `$/kg`, `$`, days; the yield is read as "nine hundred kilograms canned from one thousand".
-- The compare strip is a real two-column table with captions, not colour chips.
-- Reduced motion removes the jar-fill animation; the sale count-up ends on the settled value.
+- Keyboard path: Shop -> Build canning line -> Review -> Receipt -> Processing desk -> Guided batch -> Sale; Escape returns focus to the line card.
+- The 365-day bar keeps its text at 360 px, and its accessible name is the sentence, e.g. "365 days left - a year is still a clock".
+- Units are kg, $/kg, $ and days; the kg control keeps 44 px steps in one column on a narrow screen.
+- The expiry text is announced, not only drawn; the premium-lot warning is a sentence with an icon, not a colour.
+- Reduced motion: no aging animation, final values only.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student has a harvested raw lot and can read a capacity number.
-- **Likely misconception:** a long shelf life means no clock; the line card keeps the expiry visible with gentle thresholds even at 365 days.
-- **First success:** build the $32,000 line, run one batch of a surplus lot, and sell the canned goods.
+- **Likely misconception:** a long shelf life means no clock. The line card keeps days to expiry visible with gentle thresholds even at 365 days.
+- **First success:** build the $32,000 line, run one batch of a surplus lot, and sell the jars.
 - **Teaching order:** the modest capital and high yield, batching, the long shelf, selling, then using canning to smooth seasonal cash.
-- **Safe practice:** a duplicate batch is refused without a double mint, and a refused sale keeps the lot intact.
+- **Safe practice:** a duplicate batch is refused without a double mint, and a refused sale keeps the lot.
 
 ## Usability risks
 
-- **Feeding the line a premium lot** - prevention: the picker shows grade and value and the preview shows estimated gross; recovery: cancel keeps the lot untouched.
-- **Ignoring the expiry because it is far away** - prevention: amber at 45, red at 10, with kg at risk; recovery: spoilage is reported with kg and value.
-- **Over-capacity batches** - prevention: the slider caps at remaining capacity; recovery: `240 kg today, the rest tomorrow`.
-- **Expecting a better price than $12/kg** - prevention: the read-only price is on the Shop card and the sale panel; recovery: hold-versus-sell shows the trade-off.
+- **Feeding the line a premium lot** - prevention: the picker labels surplus and shows the value forgone; recovery: the batch can be cancelled before running.
+- **Ignoring the expiry because it is far away** - prevention: "a year is still a clock" plus amber 45 / red 10; recovery: salvage sale.
+- **An over-capacity batch** - prevention: the cap is named on the quantity control; recovery: reduce or split across days.
+- **Expecting a better price than $12/kg** - prevention: the read-only price sits on the Shop card and sale panel; recovery: hold-versus-sell shows the trade-off.
+- **A missing lot quantity read as zero** - prevention: "no quantity recorded" instead of 0; recovery: the record detail names what to check.
+- **A disabled sale with no visible gate** - prevention: the gate is spelled out in words; recovery: the lien release path is linked.
 
 ## Emotional experience and pacing
 
 - **Before:** pragmatism - a glut to turn into something storable.
-- **During:** easy rhythm - batch, store, no panic.
+- **During:** an easy rhythm - batch, store, no panic.
 - **After:** satisfaction at almost no waste and stock that waits for demand.
 - **Peak and ending:** the first sealed jar lot is the peak; a winter sale from stock is the ending.
 
 ## Juice and feedback moments
 
 - **Build line** (level 2): the line card appears and capital posts once; reduced motion: instant; sound: construction thud, opt-in.
-- **Batch complete** (level 2): the canned lot mints with its id and the 90% output; reduced motion: static; sound: none.
+- **Batch complete** (level 2): the canned lot mints with its id and 90% output; reduced motion: static; sound: none.
 - **Sale** (level 2): proceeds post once and the ledger settles; reduced motion: final figures; sound: register, opt-in.
 
 ## Open questions
@@ -121,33 +122,18 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - [ ] 90% yield and 365-day shelf are visible before commitment.
 - [ ] The sale price is read-only and consistent.
 - [ ] Spoilage is warned and reported even on the long clock.
-- [ ] Quality carries into the finished lot.
+- [ ] Quality carries into the finished lot, or the UI says it is not published.
 - [ ] NAV counts line and stock once.
 - [ ] Failures are specific and recoverable.
+- [ ] No lot id, tool name or JSON appears on the shop card, batch dialog or receipt.
+- [ ] Batch kg is bounded and defaulted where the tool accepts kg; the UI never accepts a kg the tool ignores.
+- [ ] Review shows 90% output, shelf life and estimated gross before running; the receipt settles the sale.
+- [ ] A premium lot shows its forgone value before batching; a 365-day lot still shows days to expiry with the "still a clock" sentence.
+- [ ] At 360 px there is no overflow and axe is clean with the dialog open; a test names the 90% yield and the expiry warning.
 
 ## Core dependencies (out of scope)
 
 - Line capital, throughput, yield, shelf-life and price tables.
-- Spoilage behaviour, lot minting and ids.
+- Spoilage behavior, lot minting and ids.
 - Sale gates, lien checks and NAV.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-12-processing-manure-and-logistics.md`):
-  - stable record kinds
-  - typed manure/value-added/postharvest slices
-  - line cards + aging ladder
-  - batch wizard
-- **Still open** (this report's own Gaps):
-  - The "recommended first line" framing has no home: nothing in the tutorial, the Processing desk or the Shop says canning is the forgiving entry point (`tutorial.ts:70-107`; `processing-desk.tsx`). - still open
-  - 90% and 365 days are invisible. The batch preview cannot compute `1,000 kg -> 900 kg` (`processing-plan.ts:142-147`) and the shelf line reads the raw lot's fields, not the 365-day clock (`processing-plan.ts:116-119`). - still open
-  - The $32,000, $12/kg and 240 kg/day figures never appear together before the build; the generic dialog shows only the `kind` input (`action-dialog.tsx:133-211`). - still open
-  - The wizard cannot pick the canning line: with cheese, butter and canning owned, the first available process action wins (`processing-batch-wizard.tsx:33-35`) and `line_id` is left empty (`61-72`). - still open
-  - The lot picker lists finished goods and unrelated lots because it matches record kinds broadly (`processing-plan.ts:42-109`); the refusal is a generic `UNKNOWN_PRODUCT` after commitment (`value-added-processing.ts:760-768`). - _likely addressed - verify_ (wave: "stable record kinds")
-  - The 365-day clock is treated like the 45-day one: a single 7-day alert (`observe-alerts.ts:2111-2133`) instead of the gentle amber-45/red-10 design, and nothing says "a year is still a clock". - still open
-  - The sale quote can disagree with the settlement price (`observe-views.ts:874-883` versus `markets.ts:171`), the worst case for a low-margin line where a one-cent quote would look like a loss. - still open
-  - No hold-versus-sell advice for canned stock, and no way to see that canning turns a glut into winter cash; the market `store or sell` card only covers futures curves (`market-desk.tsx:337-433`). - still open
-  - Quality carry-through is invisible: the engine books consumed value plus cost into the output (`value-added-processing.ts:930-950`) but the lot card shows raw fields with no `made from` link. - still open
-  - The canning-versus-freezing choice, which the prompt's open questions call the real lesson, has no comparison surface at all. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- A market-value comparison for raw lots and a persisted hold flag.

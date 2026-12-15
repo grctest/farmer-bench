@@ -39,6 +39,8 @@ Run a specialty grain contract like a craftsman: clean the bins, prove the isola
 | Confirm refuge | Contract card > Refuge | Refuge acres or share | Refuge gate met or unmet |
 | Settle delivery | Contract card > Settle | Lot, quantity | Premium or discount posted to cash or receivable |
 
+- Every gate input is the most specific control: a machine/bin picker for cleanout (never a typed id), a bounded number with its unit for hours and metres, a sample picker plus the measured off-type share for the sample gate, and a refuge share clamped to the contract's allowed range; each field is prefilled from the lot and contract where a safe default exists.
+
 ## Screens and panels
 
 - **Contract card:** buyer, premium per bushel, cap, delivery window, and a gate checklist with four rows.
@@ -54,6 +56,8 @@ Run a specialty grain contract like a craftsman: clean the bins, prove the isola
 - **After commitment:** gate changes, contract status, settlement receipt, journal and inbox.
 - **Warnings:** "Premium capped at 500 cents/bu - extra conformance is not paid", "Off-type 3.4% exceeds the 2% tolerance - this lot will be downgraded", "Cleanout evidence missing - 0/0 is not proof".
 - **Fail-closed promise:** the UI never shows premium for a lot with any red gate.
+- **In-dialog receipt:** settling ends on a receipt stage inside the same dialog - gate verdicts, premium earned versus capped, discount, fees and net - that stays until dismissed, with a "Do another lot" action; it is never replaced by a toast.
+- **Deal visible before commitment:** the Settle form shows gross, capped premium, discount if failed, fees and net beside the confirm button, with the cash-before to cash-after line, before the player commits.
 
 ## Progression and unlocks
 
@@ -82,6 +86,9 @@ Run a specialty grain contract like a craftsman: clean the bins, prove the isola
 - Distances, percentages and cents per bushel carry units everywhere.
 - The checklist reads as a list with a summary sentence at the top.
 - Reduced motion disables the bin-sweep animation.
+- The whole flow is keyboard-complete: tab reaches every gate row, its fix button and the evidence control, Escape closes the gate dialog with a discard guard, and focus returns to the gate row that opened it.
+- At 360 px the four gate rows stack with the requirement and your value wrapping under the name; nothing scrolls sideways, and every chip and fix button is at least 44 px tall.
+- Axe reports no serious or critical violations on the contract card and with the settle dialog open, and each gate control's accessible name matches its visible label.
 
 ## Player mental model and learnability
 
@@ -97,6 +104,8 @@ Run a specialty grain contract like a craftsman: clean the bins, prove the isola
 - **Missing the premium cap** - prevention: the cap is shown at signing and the settlement preview clamps the premium with a note; recovery: the receipt explains the unearned extra.
 - **Delivering with a red gate and expecting the premium** - prevention: the fail-closed promise - no premium is ever shown beside a red gate; recovery: settlement shows the discount and the deciding gate.
 - **Trusting off-type 3.4% against a 2% tolerance as a detail** - prevention: the sample gate shows the measured share beside the tolerance; recovery: "Blend down and resample" or "Sell as commodity".
+- **Fix button disabled with no visible reason** - prevention: a gate that cannot be fixed before the window (e.g. no machine free for cleanout) says why on the row, not in a tooltip; recovery: the row links to the machine list or offers "Sell as commodity".
+- **Estimate dressed as settled** - prevention: the settlement preview's premium and net are marked "(estimate)" until the elevator's sample is final, and the receipt is the only place the settled cents per bushel appear.
 
 ## Emotional experience and pacing
 
@@ -128,6 +137,11 @@ Run a specialty grain contract like a craftsman: clean the bins, prove the isola
 - [ ] Cleanout evidence requires real logged hours; an empty log is shown as missing, not met.
 - [ ] The player can fix a red gate before delivery and watch it turn green.
 - [ ] The result appears in the journal and inbox and links to the contract and lot.
+- [ ] No raw tool name, gate id or JSON appears on the contract card; evidence ids live only in a disclosure.
+- [ ] Every gate number is bounded, carries its unit (hours, metres, percent, cents/bu) and is defaulted from the contract where safe.
+- [ ] Each gate row shows the requirement next to the player's current value before any fix is attempted.
+- [ ] Settlement ends on an in-dialog receipt with a "Do another lot" action, and a test names the fail-closed behaviour: a red gate can never render a premium.
+- [ ] The settle dialog is axe-clean, has no horizontal overflow at 360 px, and returns focus to the gate row after Escape.
 
 ## Core dependencies (out of scope)
 

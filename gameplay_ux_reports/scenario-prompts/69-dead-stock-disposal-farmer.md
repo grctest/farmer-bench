@@ -1,117 +1,120 @@
-# Dead-stock disposal and waste compliance - gameplay UX analysis
+# Dead-stock and disposal - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/scenario-prompts/69-dead-stock-disposal-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the engine runs a real 24-72 hour disposal clock, late fines, nightly compounding and a waste inspection, and the disposal slice is on the wire, but the dashboard has no Mortality tab, deadline clock, method comparison or compounding ledger, and the two disposal methods are buried in the manual `husbandry_task` form.
+Not supported - the engine records deaths, a renderer/compost disposal clock, a late fine and compounding, and a bounded Disposal slice reaches the Market desk, but the dashboard has no mortality card, no disposal verb with a method comparison, no deadline clock, no compounding ledger and no deadstock receipt; the only player-facing traces are a raw engine slice and a refusal when dead animals are sold.
 
 ## What the prompt asks for
 
 - **See every death:** species, head, severity, the deadline clock and days since death in one card.
-- **Choose a method honestly:** renderer, compost or burial, with cost, availability and risk shown.
+- **Choose a method honestly:** renderer, compost or burial with cost, availability and risk shown.
 - **Beat the deadline:** dispose inside the severity-scaled 24-72 hour window and avoid late fines.
-- **Understand compounding:** what happens when a carcass waits - fines, a cap, complaints and outbreak risk - and whether it is active in this ruleset.
-- **Protect the herd:** disposal method and hygiene feed disease introduction, and deadstock must never reach a sale.
-- **Pass inspection:** waste duties, sampling, notices and fines, with the next action clear.
-- **Screens:** deadstock card, method comparison, deadline clock, compounding ledger, waste panel, inspection notice, empty state.
-- **Warnings:** under 24 hours, under 6 hours, compounding active, neighbour complaint, outbreak risk, method unavailable.
-- **Never hide:** whether compounding is active, the late fine, the pathogen risk of a method, or that a burial site is limited.
-- **Accessibility:** keyboard path, icon plus word for severity and state, units in head/hours/days/$, a text clock, reduced motion, plain explanations of "renderer", "compost" and "compounding".
+- **Understand compounding:** fines, a cap, complaints and outbreak risk, with whether it is active in this ruleset.
+- **Protect the herd:** disposal and hygiene feed disease introduction, and deadstock must never reach a sale.
+- **Pass inspection:** waste duties, sampling, notices and fines with the next action clear.
+- A preview that names cost, hours remaining, pathogen risk and the resource a method needs; an in-dialog receipt; and a review that keeps the chosen method on Back.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Mortality read: head, severity, hours left, days since death | no | partial | partial | `sales.disposal` slice with deathDay, deadlineHours, disposed, daysSinceDeath (`observe.ts:2004-2012`; `observe-views.ts:1154-1186`); typed as `unknown` (`protocol.ts:806`) |
-| Deadline clock with warning bands | no | no | no | Deadline engine (`waste-system.ts:71-74`, `:341-372`) is only numbers in the raw slice; no clock UI |
-| Method comparison (renderer, compost, burial) | no | partial | no | `husbandry_task task=dispose method=render` or `compost` (`animal-care.ts:657-745`); burial absent from this action; only predation's seam offers bury (`lat.md/livestock-systems.md:201`) |
-| Method prerequisites and availability | partial | partial | no | Compost needs a bedding task within 30 days or `COMPOST_COLD` (`animal-care.ts:693-720`); no pre-check in the UI |
-| Per-method cost preview | no | partial | no | Renderer 5,000c, compost 1,500c posted inside the handler (`animal-care.ts:717-729`); the generic form preview does not itemize them |
-| Late fine and compounding ledger | no | partial | partial | Late fine 15,000c (`livestock-husbandry.ts:1453`, `:1506-1520`); compounding always on (`:1644-1661`, `herd-state` seam `:49-61`); raw preview (`:1600-1635`) |
-| Waste duties, inspection and notices | partial | partial | partial | Nightly sampled inspection (`waste-system.ts:649-720`); duties shown only as generic deadline/alert counts in the Manure desk (`manure-desk.tsx:209`, `:268`, `:423`) |
-| Deadstock blocked from every sale | partial | partial | partial | `DEADSTOCK_NOT_SALEABLE` (`livestock-cohorts.ts:87`, `:894`; `livestock-sale-gate.ts:684-686`) but the herd sale block shows only withdrawal (`herd-plan.ts:625-652`) |
-| Empty state | no | n/a | n/a | No mortality surface at all |
-| Pathogen risk per method | no | no | no | Method multipliers exist in the predation seam (`lat.md/livestock-systems.md:201`); the deadstock action does not show them |
+| Mortality card with species, head, severity, hours left and days since death | no | no | partial | A `Disposal` slice with `herdId`, `deathDay`, `deadlineHours`, `disposed`, `daysSinceDeath` (`observe-views.ts:1576-1607`) rendered raw by `EngineSlice` (`market-desk.tsx:1124-1138`); no Animals tab at all (`herd-plan.ts:933-947`) |
+| Dispose by renderer or compost with a real cost | no | partial | no | `husbandry_task` task `dispose` (`animal-care.ts:341-351`, `:643-739`); $50 renderer and $15 compost (`:724-731`); no curated verb - the catalog has only vaccinate, deworm, shear and bedding (`action-catalog.ts:591-630`) |
+| Method comparison and availability reasons | no | partial | no | Only `render` and `compost` are accepted (`animal-care.ts:657-670`); compost needs a bedding pile in 30 days (`:695-716`); no UI rows, and no burial method exists in the engine |
+| Deadline clock with warning bands | no | no | no | `deadlineHours` is in the slice; the severity-scaled deadline is engine-side (`livestock-husbandry.ts:1497-1512`); no ring, bar or text clock on a desk |
+| Compounding ledger with an "active in this ruleset" label | no | partial | no | `disposalCompoundingPreview` (`livestock-husbandry.ts:1601-1635`), base/growth/cap constants (`:1529-1541`) and the charge (`:1644-1658`); only raw slice values are shown |
+| Waste duties, notices and fines | partial | partial | no | Manure desk `WasteBoard` with duty rows, notices, fines and a pollution rider (`manure-desk.tsx:859-1013`); no inspection history or next collection |
+| Inspection notice and response | no | partial | no | Night inspection posts the sample and standing hit (`waste-system.ts:649-722`; sampling `:854-905`); notices render with a Respond button only when the tool is in the catalog (`manure-desk.tsx:979-1013`) |
+| Deadstock cannot reach a sale | yes | yes | partial | `DEADSTOCK_NOT_SALEABLE` outcome (`outcome-banner.tsx:45`); engine refusal (`registry-livestock.ts:2641-2670`) and "deadstock must be disposed of, not sold" (`:2852`) |
+| Head stepper bounded by undisposed head, cost and hours beside it | no | no | no | `head` is a generic integer (`action-fields.ts:819-829`); method fields are not curated |
+| In-dialog receipt | no | partial | no | The shared `ReceiptStage` exists (`action-dialog.tsx:883-980`) but no disposal action reaches it from a desk |
+| Season waste summary | no | no | no | `season-recap.ts:163-177` has a herd-value row only |
 
-Legend: yes = the requirement is fully available in that surface; partial = a named piece is available but the core of the requirement is missing; no = nothing in that surface supports it.
+Legend: yes = a named dashboard surface fully covers it; partial = a named piece covers part of it; no = nothing in the dashboard covers it.
 
 ## Gaps
 
-- **No mortality surface.** The herd page tabs are Home, Feed, Health, Breeding, Sell and History (`animals-desk.tsx:517-548`); nothing lists deaths, undisposed head or a deadline. The only trace is the raw `Disposal` engine slice on the Market desk (`market-desk.tsx:726`), rendered as at most twelve unlabelled key/value pairs by `EngineSlice` (`market-depth.tsx:594-638`).
-- **The deadline clock is invisible.** The engine publishes `deadlineHours` and `daysSinceDeath` (`observe-views.ts:1154-1186`) and fines at 15,000c after the window (`livestock-husbandry.ts:1453`), but no card shows hours remaining or the 24-hour and 6-hour warning bands.
-- **The compounding gate is invisible.** The prompt asks whether compounding is active; in this source it is always on - the old `enableDisposalCompounding` flag is legacy and no longer read (`livestock-husbandry.ts:49-54`) - yet nothing tells the player, shows the nightly charge, the cap (30,000c) or the outbreak pressure (`:1644-1661`).
-- **Method choice is a raw form.** `husbandry_task` accepts `task=dispose` with `method=render|compost` (`animal-care.ts:657-670`), but the action catalog has no dispose entry (`action-catalog.ts:354-392` lists only vaccinate, deworm, shear and bedding), so it is absent from the Guided care wizard (`animal-care-wizard.tsx:25-36`) and from the herd card.
-- **Burial is promised by the prompt but not offered by the deadstock action.** Only the predation seam's `DISPOSAL_METHODS` includes bury; the care dispose action rejects anything but render/compost (`animal-care.ts:661-670`). The UI must show two methods and an honest "burial is not available on this farm" row instead of inventing a third.
-- **Compost's hidden prerequisite bites late.** `COMPOST_COLD` is returned after the player commits the method (`animal-care.ts:693-708`); the bedding state is not shown on the method row.
-- **No inspection notice.** The waste inspection charges missed duties and appends a notice (`waste-system.ts:649-720`), but the notice surfaces only as a generic alert/deadline count in the Manure desk (`manure-desk.tsx:209-268`), with no finding, evidence or response action.
-- **The sale gate does not name deadstock.** `saleBlock` reads withdrawal clocks only (`herd-plan.ts:625-652`), so a herd with deadstock shows no block until the sale is refused with `DEADSTOCK_NOT_SALEABLE` (`livestock-sale-gate.ts:684-686`).
-- **Severity is never shown.** `deadStockConditionSeverity` derives 0..1 from health and disease (`waste-system.ts:341-356`) and scales the deadline from 24 to 72 hours (`:359-368`), but the player sees neither the severity word nor the resulting window.
-- **Glossary gap.** `compost` exists (`glossary.ts:414-420`) but renderer, compounding and deadstock are not defined.
+- The Disposal slice is the only mortality readout, and it is buried under the Market desk as raw engine keys (`observe-views.ts:1576-1607`, `market-desk.tsx:1134-1138`); a player looking at animals never sees it.
+- There is no guided disposal verb: `husbandry_task` can dispose, but the curated catalog omits it, and no `husbandry_task` field hints exist in `action-fields.ts`, so the method and head are only reachable through the all-tools index.
+- The deadline is never shown as a clock: the slice carries `deadlineHours`, but nothing compares it to `daysSinceDeath` or warns at 24 and 6 hours.
+- Compounding is invisible: the engine publishes a preview with the would-be charge, the cap and enteric pressure (`livestock-husbandry.ts:1601-1635`), yet the player cannot see whether it is active or what each late day costs.
+- Method availability has no visible reason: a `COMPOST_COLD` refusal says "no fresh bedding pile" in the engine (`animal-care.ts:705-716`), but the card cannot show it before the attempt.
+- The disposal receipt is generic: no seal, method, head, cost, clock cleared or fine avoided/posted, because no disposal dialog exists.
+- Pathogen and herd risk are not shown beside the money; the outbreak pressure is engine-owned (`livestock-husbandry.ts:1535-1539`) and never surfaces.
+- Waste duties live on the Manure desk, not the Animals desk, so the disposal clock and the waste inspection are two different places with no link.
+- There is no season summary of deaths, methods, fines or disease; the recap shows herd value only (`season-recap.ts:163-177`).
+- No empty state teaches that deaths will appear with a clock; a new player has no idea where to look.
 
 ## Proposed UX
 
-- **Mortality tab on the herd page:** one row per outstanding death with species, head, severity word (routine / elevated / critical), "died day 122", hours left as text first ("19 h of 48 h"), the deadline source ("24-72 h by carcass condition") and one primary verb ("Dispose").
-- **Deadstock card on the herd board** whenever a death is undisposed: the countdown, the two available methods with their cost, the bedding requirement for compost (clear / "needs a bedding task"), and the fine avoided; below it, a one-line compounding strip: "Compounding is on: 1,500c tonight, cap 30,000c, enteric outbreak +3%/late day" with an info link.
-- **Method comparison** inside the disposal dialog: columns for Renderer pickup (5,000c, external service, collects all head) and Compost (1,500c, needs fresh bedding), plus a disabled Burial row with the reason ("not available on this farm"). Each row shows the pathogen or disease exposure where the engine publishes it, otherwise an honest "not reported".
-- **Compounding ledger** (collapsible): each late day, its charge, the cap, and one plain sentence on the driver ("3 days late on one carcass: 3,375c tonight"), with the "active in this ruleset" label.
-- **Waste panel** on the Manure desk: duty rows with due state, the next inspection date, past findings with the fine or clean result, and a "Respond" action that opens the inspection notice.
-- **Deadline clock:** a text-first countdown with a thin bar, amber at 24 h and red at 6 h, and an aria-live polite announcement once per band - never a continuously announced timer.
-- **Primary flow:** Animals -> herd -> Mortality -> dispose row -> choose method -> preview (cost, hours left, bedding state, fine avoided) -> confirm -> the clock settles to "disposed" and the journal names the method -> the waste panel shows the duty cleared.
-- Empty state: "No mortality recorded. Deaths appear here with their disposal clock as soon as they are logged."
+- **Mortality tab on the Animals desk** (the third herd tab for cattle, sheep, swine, feedlot and poultry) with a deadstock card per herd: species, head, severity word, hours remaining as text first ("18 h left"), days since death, method availability and one enabling verb.
+- **Deadstock card** always visible when any death is undisposed: a compact strip on the herd board with a red band under 24 h and a stronger one under 6 h.
+- **Disposal sheet:** method rows Renderer / Compost / Burial - each with cost, pathogen risk word, what it needs (pickup slot, bedding, registered site) and a disabled reason on its face; a head stepper (1 to undisposed head, default all) with $/head and hours remaining beside it.
+- **Method comparison:** renderer is fast and dear, compost is cheap but needs a fresh pile, burial is site-limited and absent from this engine - show it as "not available in this ruleset" rather than hiding it.
+- **Deadline clock:** a text countdown plus a thin bar, the deadline source ("72 h for a severe death"), and the fine avoided as a labelled estimate.
+- **Compounding ledger:** each late day with its fine, the cap, a plain sentence on the driver and a badge that says "active in this ruleset" or "not active here".
+- **Waste panel:** link the Manure desk's waste duties, notices and fines into a deadstock summary, with the next inspection date and the missing duty rows.
+- **In-dialog receipt:** seal, method, head, total cost, clock cleared, fine avoided or posted, and the record reference in plain words; dismissed by the player.
+- **Empty state:** "No mortality recorded. Deaths appear here with their disposal clock as soon as they are logged."
+- **Primary flow:** mortality card -> method -> head -> review -> confirm -> receipt -> waste panel if a fine posts.
 
 ## Data and server needs
 
-- Type the `disposal` slice in `SalesDeskView` (`protocol.ts:806`) with herdId, deathDay, deadlineHours, disposed, daysSinceDeath and enablingTool, plus per-death rows rather than one latest death per herd (`observe-views.ts:1154-1186` collapses to the latest).
-- Project the disposal compounding preview (`livestock-husbandry.ts:1600-1635`) and the always-on disclosure into the observation so the ledger can show tonight's charge, cap and enteric pressure before it posts.
-- Add the method costs and prerequisites (render 5,000c; compost 1,500c plus fresh bedding) to the action preview metadata (`animal-care.ts:717-729`), and return the bedding state before the choice.
-- Add a typed waste-inspection notice (finding, evidence rows, fine or clean, response tool) from `waste-system.ts:649-720` instead of relying on generic alerts.
-- Include deadstock in the sale-block cause list (`herd-plan.ts:625-652` reads only withdrawal), so the herd card can say "Deadstock must be disposed of before a sale".
-- If burial remains unsupported by the deadstock action, do not project a burial cost; the UI shows the row as unavailable with the engine reason.
+- Type the existing `disposal` slice instead of `unknown` (`protocol.ts:1441-1452`): add severity, deadline hours, days since death, disposed state, per-method cost and availability, bedding age and compounding preview.
+- Surface the disposal clock from `staleDisposalClock` / `disposalCompoundingPreview` (`livestock-husbandry.ts:1560-1635`) in the herd observation rather than only inside the tool.
+- Curate a `husbandry_task` disposal verb with `method` and `head`, and add field hints for `husbandry_task` in `action-fields.ts`.
+- Extend `PreviewResult.details` for disposal with method, head, cost, hours remaining, fine avoided/posted and clock state.
+- Project the waste inspection outcome (sampled, missed, standing hit) and the next collection day from `waste-system.ts:649-722`, `:854-905`.
+- Keep deadlines, severity, fines, compounding and outbreak seeding engine-owned; the UI must not estimate a pathogen roll or a hidden inspection result.
 
 ## Accessibility
 
-- Keyboard: herd board -> herd page -> Mortality tab -> dispose row -> dialog -> preview -> confirm; focus trapped in the dialog and restored to the row (`action-dialog.tsx:64`), arrow-key tabs already implemented (`animals-desk.tsx:608-626`).
-- Severity, deadline band and method state carry an icon and a word, never colour alone.
-- Units always: head, hours, days, $ and $/head; tabular figures for counts and money.
-- The countdown has a text equivalent and a table-free reduced-motion mode; no animation is required to read the hours.
-- Reduced motion removes the clock ring animation; sound is opt-in.
-- Copy: 8th-grade; "renderer", "compost", "compounding" and "enteric" explained on first use.
+- Keyboard path: Animals desk -> Mortality tab -> deadstock card -> disposal sheet -> method -> head -> review -> confirm; the shared dialog traps focus and restores it (`action-dialog.tsx:137`, `:225-228`).
+- The countdown is text first, never a ring alone; severity and method state carry an icon and a word.
+- Units always: head, hours, days, $ and $/head, in tabular figures.
+- Reduced motion removes the countdown animation while the hours stay visible; sound is opt-in.
+- 8th-grade copy: renderer, compost, compounding and pathogen risk explained on first use.
+- At 360 px the method comparison stacks to one column with 44 px rows and a sticky confirm bar, and no horizontal overflow.
+- Axe serious/critical clean; the clock's accessible name states the remaining hours.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** animals die; a carcass can carry disease; rules exist about how quickly and how it is disposed of.
-- **Likely misconception:** "a carcass can wait, and any method is fine anywhere." The clock, the bedding requirement and the fines must correct both before the first Night.
-- **First success:** clearing a deadline with hours to spare and seeing the fine line stay at zero.
-- **Teaching order:** see the clock -> choose a method -> clear it -> read compounding -> protect the herd -> pass inspection.
-- **Safe practice:** practice mode with a single death; the method choice is previewed; a late disposal is a cost, not a permanent loss.
+- **Prerequisites:** animals die, carcasses can carry disease, and rules govern disposal.
+- **Likely misconception:** "A carcass can wait, and any method is fine anywhere." The clock, the method availability and the pathogen risk correct both.
+- **First success:** clearing a deadline with hours to spare and watching the fine line stay at zero.
+- **Teaching order:** see the clock, choose a method, clear it, read compounding, protect the herd, pass inspection.
+- **Safe practice:** practice herd with a single death; the method is previewed; a late disposal is a cost, not a permanent loss.
 
 ## Usability risks
 
-- **The deadline is missed silently** - prevention: the mortality row is in the daily herd card and the clock has 24 h/6 h bands; recovery: the fine and the fastest method are one click away.
-- **A method looks available but needs a resource** - prevention: the compost row shows the bedding state before the dialog; recovery: a link to the bedding task or the renderer.
-- **The fine is read as the only cost** - prevention: show pathogen/outbreak pressure beside the money; recovery: the outbreak card explains the consequence.
-- **Trust risk: a disposal is charged twice** - prevention: the row shows the disposition record and a disposed state disables the verb; recovery: the journal shows the single method posting and the record is inspectable.
+- **The deadline is missed silently** - prevention: the card sits in the daily Animals view with warning bands; recovery: the fine and the fastest method are one click away.
+- **The compounding gate is invisible** - prevention: the ledger says "active in this ruleset" or "not active here"; recovery: the ruleset explanation is linked.
+- **A method looks available but needs a resource** - prevention: the row shows bedding or site state before the sheet opens; recovery: a link to the missing resource.
+- **A fine is read as the only cost** - prevention: pathogen risk and herd health sit beside the money; recovery: the outbreak card explains the consequence.
+- **An unavailable method is disabled with no reason** - prevention: the compost and burial rows name the missing pile or site; recovery: the row links to the bedding task or site explanation.
+- **A missing deadline reads as zero hours** - prevention: no published deadline shows "deadline not published", never "0 h"; recovery: the waste panel explains the ruleset and the next collection.
 
 ## Emotional experience and pacing
 
 - **Before:** solemn attention - this is the least glamorous job on the farm.
-- **During:** quiet urgency - choose well, act fast, no panic.
-- **After:** relief when the clock clears; resolve, not shame, when a fine posts.
-- **Peak and ending:** the peak is an outbreak avoided because disposal was prompt; the ending is the season waste report. Remove shame: never scold a player for a death, only inform and help.
+- **During:** quiet urgency - choose well, act fast.
+- **After:** relief when the clock clears; resolve when a fine posts.
+- **Peak and ending:** the peak is an outbreak avoided because disposal was prompt; the ending is the season waste report. Remove shame: the game informs and helps, and never scolds a player for a death.
 
 ## Juice and feedback moments
 
 - **Clock cleared** (level 2): the countdown settles to "disposed" and the fine line stays at zero; reduced motion: static state; sound: one low, clean tone, opt-in.
 - **Late fine posts** (level 2): the ledger line lands with its day and cause; reduced motion: static line; sound: a dull thud, opt-in.
-- **Outbreak risk eases** (level 1): the herd risk chip eases after disposal and hygiene; reduced motion: static chip; sound: none.
-- **Inspection passes** (level 3, milestone): the notice settles on a clean result with the evidence rows; reduced motion: final notice; sound: a quiet stamp, opt-in.
+- **Outbreak risk falls** (level 1): the herd risk chip eases after disposal and hygiene; reduced motion: static chip; sound: none.
+- **Inspection passes** (level 3): the notice settles on a clean result with evidence rows; reduced motion: final notice; sound: a quiet stamp, opt-in.
 
 ## Open questions
 
-- Should the player ever see the pathogen roll, or only the risk word and the method's exposure band?
-- Is composting a meaningful choice, or always the cheap-but-fiddly option once bedding is routine?
-- How much of the waste-regulation text belongs in the game at all before it becomes a manual?
+- Should the player ever see the pathogen roll, or only the risk word?
+- Is composting a meaningful choice, or always the cheap-but-fiddly option?
+- How much of the waste-regulation text belongs in the game at all?
 
 ## Acceptance criteria
 
@@ -119,33 +122,21 @@ Legend: yes = the requirement is fully available in that surface; partial = a na
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] Every death shows its severity, deadline hours and days since death.
-- [ ] Each method shows its cost, availability and required resource before the choice.
+- [ ] Each method shows its cost, availability and required resource.
 - [ ] One disposal clears the clock and a second attempt is refused without a double charge.
-- [ ] The compounding ledger states that it is active and shows each fine and the cap.
-- [ ] A dead animal cannot reach any sale outlet, and the herd card says so.
+- [ ] The compounding ledger states whether it is active in this ruleset and shows each fine.
+- [ ] A dead animal cannot reach any sale outlet.
 - [ ] An inspection shows its finding, fine and response action.
-- [ ] Any value the engine does not publish - a future pathogen outcome, a hidden inspection result - shows an honest unavailable state.
+- [ ] An unpublished pathogen outcome or hidden inspection result shows an honest unavailable state.
+- [ ] No raw tool name, JSON or disposal code appears on the sheet; the method is a labelled row.
+- [ ] Head is a bounded whole number with a unit and default, and cost and hours update beside it.
+- [ ] An unavailable method is disabled with its visible reason, and an unpublished deadline reads "not published", never 0 hours.
+- [ ] The review shows cost, hours, pathogen risk and resource need before confirm, and ends in an in-dialog receipt.
+- [ ] At 360 px the method comparison has no horizontal overflow, axe is serious/critical clean, and Escape returns focus to the deadstock card.
 
 ## Core dependencies (out of scope)
 
-- Deadstock deadlines, late fines, compounding charges and caps are engine rules (`waste-system.ts:341-372`; `livestock-husbandry.ts:1453-1661`); the UI displays their results.
-- Disposal methods, pathogen introduction and disease progression are engine models; burial exists only in the predation seam today (`lat.md/livestock-systems.md:201`) and the UI must not invent it for deadstock.
-- Waste duties, inspection sampling and notice fines are engine authority (`waste-system.ts:649-720`).
-- If the engine does not publish a compounding state or an inspection preview, the UI says so plainly instead of estimating one.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
-- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
-- **Still open:**
-  - **No mortality surface.** The herd page tabs are Home, Feed, Health, Breeding, Sell and History (`animals-desk.tsx:517-548`); nothing lists deaths, undisposed head or a deadline. The only trace is the raw `Disposal` engine slice on the Market desk (`market-desk.tsx:726`), rendered as at most twelve unlabelled key/value pairs by `EngineSlice` (`market-depth.tsx:594-638`).
-  - **The deadline clock is invisible.** The engine publishes `deadlineHours` and `daysSinceDeath` (`observe-views.ts:1154-1186`) and fines at 15,000c after the window (`livestock-husbandry.ts:1453`), but no card shows hours remaining or the 24-hour and 6-hour warning bands.
-  - **The compounding gate is invisible.** The prompt asks whether compounding is active; in this source it is always on - the old `enableDisposalCompounding` flag is legacy and no longer read (`livestock-husbandry.ts:49-54`) - yet nothing tells the player, shows the nightly charge, the cap (30,000c) or the outbreak pressure (`:1644-1661`).
-  - **Method choice is a raw form.** `husbandry_task` accepts `task=dispose` with `method=render|compost` (`animal-care.ts:657-670`), but the action catalog has no dispose entry (`action-catalog.ts:354-392` lists only vaccinate, deworm, shear and bedding), so it is absent from the Guided care wizard (`animal-care-wizard.tsx:25-36`) and from the herd card.
-  - **Burial is promised by the prompt but not offered by the deadstock action.** Only the predation seam's `DISPOSAL_METHODS` includes bury; the care dispose action rejects anything but render/compost (`animal-care.ts:661-670`). The UI must show two methods and an honest "burial is not available on this farm" row instead of inventing a third.
-  - **Compost's hidden prerequisite bites late.** `COMPOST_COLD` is returned after the player commits the method (`animal-care.ts:693-708`); the bedding state is not shown on the method row.
-  - **No inspection notice.** The waste inspection charges missed duties and appends a notice (`waste-system.ts:649-720`), but the notice surfaces only as a generic alert/deadline count in the Manure desk (`manure-desk.tsx:209-268`), with no finding, evidence or response action.
-  - **The sale gate does not name deadstock.** `saleBlock` reads withdrawal clocks only (`herd-plan.ts:625-652`), so a herd with deadstock shows no block until the sale is refused with `DEADSTOCK_NOT_SALEABLE` (`livestock-sale-gate.ts:684-686`). - likely addressed - verify
-  - **Severity is never shown.** `deadStockConditionSeverity` derives 0..1 from health and disease (`waste-system.ts:341-356`) and scales the deadline from 24 to 72 hours (`:359-368`), but the player sees neither the severity word nor the resulting window.
-  - **Glossary gap.** `compost` exists (`glossary.ts:414-420`) but renderer, compounding and deadstock are not defined.
-- **Verification:** wave audit only; this doc was not re-checked against source in this pass.
+- Deadstock deadlines, severity, late fines, compounding charges and caps are engine rules (`livestock-husbandry.ts:1443-1658`); the UI displays their results.
+- Disposal methods, pathogen introduction and disease progression are engine models; burial is not implemented.
+- Waste duties, inspection sampling and notice fines are engine authority (`waste-system.ts:649-905`).
+- When the engine publishes no compounding state or inspection preview, the UI must say so plainly instead of estimating one.

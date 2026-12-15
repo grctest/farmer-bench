@@ -40,6 +40,8 @@
 | View releases | Field → Pests tab | None | Target, days remaining, suppression, status |
 | Re-release after expiry | Expired row | Field | New release if cash and cap allow |
 
+- Release is a staged dialog: the corn field is a picker that shows rootworm pressure or explains why it is not selectable, acres are read-only, and the optional lot appears only when a beneficial lot exists - the total is stated ("2,600¢/acre x 30 ac = 78,000¢"), the cap meter and exact expiry date sit beside it, and the short window is a warning line, not fine print.
+
 ## Screens and panels
 
 - **Specialist comparison strip:** wasp versus lacewing versus a rootworm spray, with target chips, cost per acre, duration, efficacy band and a one-line "best when" hint.
@@ -55,6 +57,8 @@
 - Expiry reminder arrives with several days to spare because the window is short; it offers "Scout now" or "Release again".
 - Wrong-target attempts explain the mismatch and suggest lacewing if another covered pest is present.
 - Rejected releases charge nothing and leave existing releases intact.
+- **In-dialog receipt:** the release ends with a receipt - species, field, target, total charged, expiry date and release id - and a rejected release shows a receipt of nothing charged.
+- **Deal visible before commitment:** the dialog reads "30 ac x 2,600¢ = 78,000¢ - corn rootworm only - expires day 209 (25 days)", beside the lacewing line "30 ac x 2,200¢ = 66,000¢ - two targets - 35 days", so the specialist trade-off is on screen before the button.
 
 ## Progression and unlocks
 
@@ -84,6 +88,8 @@
 - Countdown is both an expiry date and days remaining, readable by screen readers.
 - Units are consistent (¢/acre and total ¢); numbers use tabular figures.
 - Reduced motion removes pulses and bar tweens.
+- Escape closes the planner and release dialogs with a discard guard, and focus returns to the scouting card.
+- At 360 px the comparison strip becomes labelled rows and the release card stacks with no horizontal overflow; the Release button and field picker keep 44 px targets, and axe is clean with the dialog open.
 
 ## Player mental model and learnability
 
@@ -98,6 +104,9 @@
 - **Releasing on the wrong crop or pest** - prevention: only corn fields with rootworm are selectable, others explained; recovery: the mismatch message suggests lacewing if another covered pest is present.
 - **Missing the short window** - prevention: the expiry date is shown and a reminder arrives with days to spare; recovery: "Scout now" or "Release again" from the reminder.
 - **Choosing on price alone** - prevention: the comparison strip shows target chips, duration and efficacy beside cost; recovery: the "best when" hint reframes the choice.
+- **A non-corn field disabled with no reason** - prevention: the field list shows "Wasp targets corn rootworm only" beside each ineligible field; recovery: the message suggests lacewing if another covered pest is present.
+- **Missing the short window** - prevention: the expiry date and days remaining appear at release and in the reminder; recovery: "Scout now" or "Release again" from the reminder.
+- **The 0.4 band read as a settled result** - prevention: it is labelled provisional with provenance and the floor explained; recovery: the follow-up pressure reading in the history.
 
 ## Emotional experience and pacing
 
@@ -127,6 +136,11 @@
 - [ ] The comparison with lacewing teaches the specialist trade-off.
 - [ ] Cap, duplicate and expiry paths are non-destructive and recoverable.
 - [ ] The post-release scouting result is linked to the release.
+- [ ] The release dialog names the single target, the 25-day expiry date and the total, and compares them with lacewing on the same screen.
+- [ ] Corn fields without rootworm are shown as ineligible with a visible reason, never silently missing from the list.
+- [ ] The efficacy band is labelled provisional with provenance, and the suppression floor is explained.
+- [ ] A rejected release charges nothing and leaves the existing releases and cash unchanged.
+- [ ] At 360 px the comparison strip and dialogs do not overflow horizontally, and axe is clean with the dialog open.
 
 ## Core dependencies (out of scope)
 

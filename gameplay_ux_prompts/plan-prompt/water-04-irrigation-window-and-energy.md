@@ -41,6 +41,9 @@ Every morning you make one real decision: is today's water worth today's power b
 | Schedule for tomorrow | Planner row | Field, amount, source | Queues a work order |
 | Cancel a queued pass | Plan queue | Order | Removes it before it runs |
 
+- **Control specificity:** the amount is a slider bounded by the field's deliverable millimetres (min 1, max today's limit, step 1) with the stage-suggested marker drawn on the track and the unit beside the value; the source is a two-option select (Well / River) whose options carry today's cents and reliability, not a bare id.
+- **Defaults are decisions:** the dialog opens on the suggested field, the cheaper available source and the stage-suggested amount, all editable, so Review is reachable without typing.
+
 ## Screens and panels
 
 - **Planner table:** one row per field: crop and stage, stage-weight badge (`High`, `Medium`, `Low` with the multiplier in a tooltip), soil water bar, days left in the window, suggested mm, source, estimated cents, and an `Irrigate` button.
@@ -57,6 +60,8 @@ Every morning you make one real decision: is today's water worth today's power b
 - **After commitment:** journal line with all numbers, inbox receipt, updated planner row and field water bar, and the power cost posted once.
 - **Warnings:** window closing in 2 days, soil saturated, below wilting point, pivot uniformity below 85%, sensor confidence low, annual limit nearly used.
 - **Never hide:** the difference between the stage-weighted benefit at flowering and at emergence, or the cost difference between sources.
+- **In-dialog receipt:** the pass ends on a receipt stage - mm, litres, kWh, cents, stage weight and soil water after - with `Do another field` or `Done`, and it is announced; the planner row behind it updates at the same moment.
+- **Deal visible before commitment:** the confirm button repeats the deal line (`Field 2 - flowering - 14 mm - 92 kWh - 1,012¢ - soil 38% after`) so the stage-weighted benefit and the bill are read together.
 
 ## Progression and unlocks
 
@@ -87,6 +92,8 @@ Every morning you make one real decision: is today's water worth today's power b
 - All values carry units; the planner has a text summary above the table.
 - Reduced motion: numbers update instantly; no sprinkler animation in the dialog.
 - Tooltips explain "stage weight", "kWh" and "uniformity".
+- Full keyboard path: Tab walks the planner rows, Enter opens a row's dialog, arrows adjust the amount slider, Escape closes back to the row with focus restored.
+- At 360 px the planner table collapses to one card per field with no horizontal overflow; the `Irrigate` button and slider thumb keep 44 px targets; axe is clean with the dialog open.
 
 ## Player mental model and learnability
 
@@ -102,6 +109,8 @@ Every morning you make one real decision: is today's water worth today's power b
 - **Missing the window** - prevention: the days-left counter and a closing warning; recovery: prioritise the field with the highest stage weight.
 - **Trusting sensor advice blindly** - prevention: a confidence chip plus "verify in the field"; recovery: inspect the field before committing.
 - **Ignoring low pivot uniformity** - prevention: the uniformity grade warns below 85%; recovery: service the pivot.
+- **Sensor advice dressed as settled fact** - prevention: the advice card carries its confidence chip and the words "advice, verify in the field", never a plain imperative; recovery: `Inspect pivot` or walking the field before confirming.
+- **A source option disabled with no visible reason** - prevention: each source option states why (`well capacity used`, `river below cutoff`); recovery: the dialog switches the default to the available source and says it did.
 
 ## Emotional experience and pacing
 
@@ -134,6 +143,11 @@ Every morning you make one real decision: is today's water worth today's power b
 - [ ] A failed pass explains the bound limit and the next action.
 - [ ] The pass appears in the journal/inbox and can be inspected.
 - [ ] A refused pass changes nothing.
+- [ ] No raw tool name, JSON or field id appears on a player surface; the field and source are labelled choices and ids live only in hover titles.
+- [ ] The amount is bounded by today's deliverable millimetres, unit-labelled and defaulted; a test names that the slider clamps at the limit with a visible reason.
+- [ ] The dialog ends on a receipt stage with the settled numbers, announced; the deal line is on the confirm button before commitment.
+- [ ] Sensor advice is labelled with confidence and a verify hint; a test names that low confidence never reads as certainty.
+- [ ] At 360 px the planner and dialog have no horizontal overflow, 44 px targets and axe is clean.
 
 ## Core dependencies (out of scope)
 

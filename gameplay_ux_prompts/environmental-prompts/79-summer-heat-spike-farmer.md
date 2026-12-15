@@ -40,6 +40,9 @@ It is a normal July until it is not. A heat spike adds several degrees to both t
 | Read the loss | Spike day report | - | Crop, herd and crew lines with attribution |
 | Review the season | Season recap | - | Settled result and the honest counterfactual note |
 
+- Field, herd and crew are pickers over what the farm already knows (`Elm field · 40 ac · flowering`, `Dairy herd · 30 head`, crew by name with hours available), and the front the chip was opened from is preselected.
+- Water, shade and crew hours are bounded, unit-labelled inputs - mm of irrigation against the field's water allowance, hours from 0 to the crew's day limit - defaulted to the day's need and the current limit, with the cost updating as they change.
+
 ## Screens and panels
 
 - **Heat spike chip:** `Heat spike possible: about 1 in 4 summers, +3 to +6 °C` with a hatched band, never a single degree.
@@ -55,6 +58,8 @@ It is a normal July until it is not. A heat spike adds several degrees to both t
 - **After commitment:** the lifted temperatures on the spike day, the attributed losses, and the journal lines per front.
 - **Warnings:** spike possible, uplift at the top of the band, a flowering crop in the hot window, herd water low, crew hours over the heat limit.
 - **Never hide:** that the spike may not happen, that the uplift is a band, that mitigations reduce but do not remove the loss, and whether a counterfactual was actually run.
+- **Receipt:** each mitigation ends on an in-dialog receipt - the cost posted, the band or exposure after, and the residual risk that remains - with "Do another" keeping the same front selected.
+- **The deal before commitment:** the mitigation dialog shows the cost, the estimated relief and the residual risk together against the current probability band before the buy is enabled; a mitigation bought on a spike that does not fire says so on the receipt.
 
 ## Progression and unlocks
 
@@ -85,6 +90,8 @@ It is a normal July until it is not. A heat spike adds several degrees to both t
 - The three-front panel has a linear list view for screen readers, front by front.
 - Reduced motion: the uplift chip appears statically; loss numbers snap.
 - Plain copy for "uplift", "heat load" and "counterfactual", each explained on first use.
+- The three-front panel and each mitigation dialog reflow to one column at 360 px with no horizontal scroll, and the mitigation verbs and stepper buttons keep 44 px touch targets.
+- Axe serious/critical clean on the Weather strip with the mitigation dialog open; the visible label is the accessible name ("Shade and water the herd"), and the probability is written in words ("about 1 in 4 summers") with the band as text, not only a hatch pattern.
 
 ## Player mental model and learnability
 
@@ -100,6 +107,8 @@ It is a normal July until it is not. A heat spike adds several degrees to both t
 - **The uplift is read as exact** - prevention: a band on the chip and the report, with the settled value only after the day; recovery: the day report.
 - **One front is managed and the others forgotten** - prevention: the three-front panel shows every front together, with unmanaged fronts flagged; recovery: the spike day report names each.
 - **The recap overclaims a loss difference** - prevention: "no counterfactual was run" when true; recovery: only settled numbers shown.
+- **A mitigation disabled with no visible reason** - prevention: when cash or stock water is short the verb stays visible with the gap on its face ("costs $220, cash is $140") and the default skips it; recovery: the receipt and the recap list what was not bought.
+- **A missing counterfactual read as a zero difference** - prevention: the recap prints "No counterfactual seed was run - no difference is claimed" in the same slot a difference would occupy; recovery: only settled season lines are shown beside it.
 
 ## Emotional experience and pacing
 
@@ -131,6 +140,11 @@ It is a normal July until it is not. A heat spike adds several degrees to both t
 - [ ] The spike day report shows the realized maximum and minimum and the losses attributed on each front.
 - [ ] Crop, livestock and crew each have a visible mitigation with cost and estimated relief.
 - [ ] The recap never claims a spike-versus-no-spike difference the engine did not run.
+- [ ] Each mitigation ends in a receipt with the cost posted, the band after and the residual risk; "Do another" keeps the same front selected.
+- [ ] The mitigation dialog shows cost, estimated relief and residual risk against the current probability band before the action can be confirmed.
+- [ ] Field, herd and crew are pickers with readable labels; water and hours are bounded, unit-labelled and defaulted, and no raw id is typed.
+- [ ] A mitigation the farm cannot afford stays visible with its reason on the face, never a silently disabled button.
+- [ ] The three-front panel at 360 px has no horizontal overflow, the mitigation dialog is axe serious/critical clean, and Escape closes it with focus returned to the front card.
 
 ## Core dependencies (out of scope)
 

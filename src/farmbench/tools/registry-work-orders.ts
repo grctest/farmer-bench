@@ -212,13 +212,10 @@ export function coverTerminationEligible(
 }
 
 /**
- * True when a stand may be cleared without erasing bankable value.
- * Purpose: the audit's cover-only gate protects healthy cash crops, but a
- * failed stand is residue that must be cleared before replanting and a zone
- * with no stand has nothing to bank. Owner: work-order termination domain;
- * used by both the whole-field and zoned termination paths. Sync: a stand is
- * failed when either its stage or its zone status says so, so legacy zone
- * state that only carries `standStatus` is still terminable.
+ * True when a stand may be cleared without erasing bankable value: a failed
+ * stand is residue that must be cleared before replanting, and a zone with no
+ * stand has nothing to bank. A stand is failed when either its stage or its
+ * zone status says so, so legacy zone state carrying only `standStatus` works.
  */
 export function terminationAllowedForStand(
   stand: { readonly cropId?: string; readonly stage?: string } | undefined,

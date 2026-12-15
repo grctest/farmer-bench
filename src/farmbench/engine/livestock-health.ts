@@ -197,12 +197,10 @@ export function isWithdrawalComplete(
 }
 
 /**
- * Sale eligibility for a group: blocked with WITHDRAWAL_BLOCKED while any
- * treatment withdrawal is outstanding, otherwise OK.
- *
- * Per-head refinement (livestock): a treatment with `animalIds[]` blocks only
- * those animals. Whole-group callers keep legacy behavior; pass
- * `animalIds` to scope the check to an individual/batch subset.
+ * Sale eligibility for a group: WITHDRAWAL_BLOCKED while any treatment
+ * withdrawal is outstanding, otherwise OK. A treatment with `animalIds[]`
+ * blocks only those animals; pass `animalIds` to scope the check to an
+ * individual/batch subset, while whole-group callers keep the legacy behavior.
  */
 export function checkLivestockSaleAllowed(
   groupId: string,

@@ -40,6 +40,9 @@ You cannot be everywhere, so you hire a right hand. You want to feel the trust d
 | Coach / warn | Worker detail | Note | Changes performance |
 | Fire foreman | Worker detail | Confirm | Removes the worker with notice |
 
+- **Autonomy dialog controls:** the threshold is a bounded 0-100% slider with a step and a sentence per stop; auto-verify is a toggle whose floor is stated, off by default, and `Grant` stays disabled until the summary of what it authorises has been shown.
+- **Picker over id:** the task and worker fields in `Assign task` and `Review task` are pickers of allowed tasks and current reports with scores and availability, never typed ids; wages are ¢/h numbers bounded by the role band.
+
 ## Screens and panels
 
 - **Foreman card:** name, role `foreman`, span `3 / 5`, wage, morale band, fatigue, availability, and the policy chip (`No review authority`, `Review from 60%`, `Auto-verify on`).
@@ -57,6 +60,8 @@ You cannot be everywhere, so you hire a right hand. You want to feel the trust d
 - **After a review:** the task's result, the journal entry and the worker's updated status.
 - **Warnings:** span full, review backlog growing, foreman fatigue high, morale low, policy unset while critical work waits.
 - **Never hide:** that spray and harvest cannot be delegated to this worker, or that an unreviewed critical task is failing closed.
+- **Deal visible before commitment:** the autonomy dialog prints in plain sentences what the threshold and auto-verify will authorise before `Grant`, including what stays owner-only (spray, harvest, quarantine release).
+- **In-dialog receipt:** after granting a policy or passing/rejecting a review, the dialog keeps the result - policy chip, score, task, worker, next state - with `Review another` and `Done`; the journal duplicates it.
 
 ## Progression and unlocks
 
@@ -88,6 +93,8 @@ You cannot be everywhere, so you hire a right hand. You want to feel the trust d
 - Units on wages and hours; tabular figures.
 - Reduced motion: no queue animation.
 - Tooltips for "span of control", "review threshold", "auto-verify" and "fail closed".
+- At 360 px the allowlist/blocked chips and the review queue reflow to one column with no horizontal overflow; the slider, toggle and queue buttons keep 44 px targets.
+- Axe serious/critical clean on the foreman card and autonomy dialog; the slider's accessible name and value text match the visible stop sentence.
 
 ## Player mental model and learnability
 
@@ -103,6 +110,8 @@ You cannot be everywhere, so you hire a right hand. You want to feel the trust d
 - **Expecting a review without a policy** - prevention: the policy chip reads `No review authority`; recovery: the refusal links to `Grant review authority`.
 - **Setting auto-verify without understanding the floor** - prevention: the dialog explains each slider stop and the floor in a sentence; recovery: change the policy at any time.
 - **Assuming unreviewed critical work will finish** - prevention: critical tasks show as failing closed; recovery: the review queue lists them first.
+- **A missing review score read as 0 and auto-approved** - prevention: unscored work shows `Not scored` and never satisfies auto-verify; recovery: it queues for a human first.
+- **The autonomy dialog trapping focus with unsaved changes** - prevention: Escape closes it with a discard guard; recovery: focus returns to the policy chip with the old value intact.
 
 ## Emotional experience and pacing
 
@@ -134,6 +143,11 @@ You cannot be everywhere, so you hire a right hand. You want to feel the trust d
 - [ ] Auto-verify only approves work above the configured score.
 - [ ] Wages post once and morale/no-show effects are visible.
 - [ ] The result appears in the journal/inbox and a refusal changes nothing.
+- [ ] The autonomy dialog states, before `Grant`, what the threshold and auto-verify authorise and what remains owner-only.
+- [ ] An unscored task reads `Not scored` and is never auto-verified; a policy grant ends in a receipt with the new chip.
+- [ ] The threshold slider is bounded 0-100 with a sentence per stop and a keyboard path on every stop.
+- [ ] Foreman card and autonomy dialog are axe clean, Escape-safe with focus return, and overflow-free at 360 px.
+- [ ] A test names the behaviour: no policy means the review is refused with the grant action, and spray/harvest cannot be assigned.
 
 ## Core dependencies (out of scope)
 

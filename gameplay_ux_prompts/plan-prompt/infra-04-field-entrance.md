@@ -40,6 +40,9 @@ You have a machine, a crew and a field ready to go - and the last fifty feet sto
 | Schedule inspection | Asset card | Day, crew | Queues it |
 | Assign crew | Work order | Worker, machine | Binds capacity |
 
+- Repair cost and days are bounded and unit-labelled; the inspection day defaults to the due day and is capped 30 days ahead.
+- Machine and crew are pickers; unavailable machines stay listed with a reason, and paused work orders are chosen from a picker, never typed by id.
+
 ## Screens and panels
 
 - **Entrance card:** field name, condition bar, due day, overdue chip, status, `Serves: Field 7`, last inspected.
@@ -57,6 +60,8 @@ You have a machine, a crew and a field ready to go - and the last fifty feet sto
 - **On repair:** condition restored, work resumed with a visible transition, cost posted once.
 - **Warnings:** planting or harvest window, overdue inspection, low condition, storm.
 - **No hidden block:** every paused work order names the entrance.
+- **In-dialog receipt:** repair keeps condition before → after, cost, days and the exact work orders resumed on screen; the plan entry's pause and resume each get one line.
+- **Deal visible before commitment:** the repair sheet names the work orders that will resume and shows machine, crew, days and cost above the confirm.
 
 ## Progression and unlocks
 
@@ -87,6 +92,8 @@ You have a machine, a crew and a field ready to go - and the last fifty feet sto
 - The service map has a list alternative.
 - Numbers carry units and separators.
 - Reduced motion removes the resume animation but not the state.
+- At 360 px the blocked-work panel and the service map list stack without horizontal scroll; `Repair`, `Resume work` and `Choose another field` keep 44 px targets.
+- Axe is clean (no serious/critical) on the entrance card and the blocked-work panel; `Why paused` is exposed as text, not a hover-only title.
 
 ## Player mental model and learnability
 
@@ -102,6 +109,8 @@ You have a machine, a crew and a field ready to go - and the last fifty feet sto
 - **Repairing without seeing what resumes** - prevention: the repair sheet lists the exact work orders that will resume; recovery: the plan entry turns green and starts after the job.
 - **Waiting for the inspection to be due** - prevention: the due-day chip and low-condition warning appear early; recovery: `Overdue inspection` explains the risk.
 - **Losing a paused order in the queue** - prevention: paused entries keep their place and stay visible; recovery: the resume action re-checks access and starts only if valid.
+- **The days-saved figure read as settled** - prevention: the receipt labels it `estimate` with the assumption behind it; recovery: the journal keeps the actual days the order was paused.
+- **A disabled `Resume work` with no visible reason** - prevention: it says `Entrance still failed - repair first` on its face; recovery: the button links to the repair sheet.
 
 ## Emotional experience and pacing
 
@@ -134,6 +143,11 @@ You have a machine, a crew and a field ready to go - and the last fifty feet sto
 - [ ] The entrance is inspectable on its 180-day clock with condition and due day.
 - [ ] NAV reflects condition once and recovers on repair.
 - [ ] A rejected action changes nothing.
+- [ ] The repair sheet names the work orders that will resume and shows machine, crew, days and cost before confirm.
+- [ ] A paused work order is labelled `paused` with `Why paused`, never silently dropped.
+- [ ] A disabled `Resume work` shows its reason and links to the repair path.
+- [ ] The days-saved line is labelled an estimate; the receipt shows the actual paused days.
+- [ ] A test names the behaviour: repairing an entrance resumes exactly the listed orders.
 
 ## Core dependencies (out of scope)
 

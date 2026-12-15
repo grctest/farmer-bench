@@ -1,12 +1,8 @@
 /** Abort-safe provider concurrency primitive shared by season orchestration.
  *
- * Purpose: replace the hand-rolled waiter map in `season/orchestration.ts` with
- * one tested semaphore. Acquisition either returns an idempotent release
- * function or `null` when the operator signal aborted; a queued acquire that is
- * aborted is removed without consuming a slot.
- *
- * Owner: runner/semaphore.ts. Sync: keep the limit/abort semantics documented
- * here consistent with the orchestration tests.
+ * Acquisition returns an idempotent release function, or `null` when the
+ * operator signal aborted; an aborted queued acquire is removed without
+ * consuming a slot.
  */
 
 /** Injectable timer/abort source; tests use a plain AbortController. */

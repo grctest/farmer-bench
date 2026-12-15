@@ -5,6 +5,7 @@ import { argFamily } from '../src/game/action-fields.ts';
 import { workerOptions } from '../src/game/entity-options.ts';
 import {
   buildGameActions,
+  choiceIssues,
   defaultChoice,
   inputValueError,
   planGameAction,
@@ -143,6 +144,12 @@ describe('guided action dialog', () => {
     const document = window.document;
     expect(document.querySelector('[aria-label="Product"]')).not.toBeNull();
     expect(document.querySelector('[aria-label="Quantity"]')).not.toBeNull();
+    expect(document.body.textContent).toContain('What you need');
+    expect(document.body.textContent).toContain('The deal');
+    expect(document.body.textContent).toContain(
+      'If blank: the supplier lead time',
+    );
+    expect(document.body.textContent).toContain('e.g. 100');
     expect(document.body.textContent).toContain('Already on farm');
     expect(document.body.textContent).toContain('120 seeds');
     expect(document.body.textContent).toContain('30 more arriving');
@@ -405,7 +412,7 @@ describe('guided action dialog', () => {
     const window = new Window();
     window.document.body.innerHTML = markup;
     const text = window.document.body.textContent ?? '';
-    expect(text).toContain('How this dialog works');
+    expect(text).toContain('How this works');
     expect(text).toContain('More arguments');
     expect(
       window.document.querySelector('[aria-label="Search arguments"]'),
@@ -516,6 +523,164 @@ describe('guided action dialog', () => {
       'H-1',
       'H-2',
     ]);
+  });
+
+  test('cross-field rules catch a refuge larger than the total', () => {
+    const action = orderAction();
+    const choice = {
+      ...defaultChoice(action),
+      values: {
+        ...defaultChoice(action).values,
+        refugeAcres: 30,
+        refugeTotalAcres: 20,
+      },
+    };
+    const issues = choiceIssues(action, choice);
+    expect(issues.errors['refugeAcres']).toContain('cannot exceed');
+    expect(issues.errors['quantity']).toBeUndefined();
+  });
+
+  test('warns before selling more than is in storage', () => {
+    const ctx = context({
+      inventory: [{ id: 'L-1', productId: 'seed-corn', quantity: 5, unit: 'seeds' }],
+      tools: [tool({ name: 'sell_product', domain: 'markets' })],
+    });
+    const action = buildGameActions(ctx).find(
+      (entry) => entry.id === 'sell',
+    );
+    if (action === undefined) throw new Error('sell action missing');
+    const choice = {
+      ...defaultChoice(action),
+      values: {
+        ...defaultChoice(action).values,
+        product: 'seed-corn',
+        quantity: 10,
+      },
+    };
+    expect(choiceIssues(action, choice, ctx).warnings['quantity']).toContain(
+      'Only 5 in storage',
+    );
+  });
+
+  test('defaults skip a disabled worker and the dialog explains the block', () => {
+    const ctx = context({
+      workers: [
+        {
+          workerId: 'W-4',
+          name: 'hand (W-4)',
+          role: 'field',
+          skill: 1,
+          fatigue: 10,
+          hoursUsedToday: 0,
+          shiftHours: 8,
+          injured: true,
+        },
+      ],
+      tools: [
+        tool({
+          name: 'assign_task',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              workerId: { type: 'string' },
+              task: { type: 'string' },
+            },
+          },
+        }),
+      ],
+    });
+    const action = buildGameActions(ctx).find(
+      (entry) => entry.id === 'assign-task',
+    );
+    if (action === undefined) throw new Error('assign action missing');
+    const worker = action.inputs.find((input) => input.key === 'workerId');
+    const choice = defaultChoice(action);
+    expect(worker?.options?.[0]?.disabled).toBe(true);
+    expect(choice.values['workerId']).toBeUndefined();
+    const markup = renderToStaticMarkup(
+      createElement(ActionDialog, {
+        action,
+        choice,
+        suggestions: {},
+        preview: [],
+        busy: false,
+        devMode: false,
+        context: ctx,
+        onChange: () => undefined,
+        onTarget: () => undefined,
+        onPreview: () => undefined,
+        onConfirm: () => undefined,
+        onCancel: () => undefined,
+      }),
+    );
+    const window = new Window();
+    window.document.body.innerHTML = markup;
+    expect(window.document.body.textContent).toContain('Not available:');
+    expect(window.document.body.textContent).toContain('injured');
+  });
+
+  test('assignees is a grouped worker multi-select', () => {
+    const ctx = context({
+      workers: [
+        {
+          workerId: 'W-1',
+          name: 'operator (W-1)',
+          role: 'operator',
+          skill: 1.2,
+          fatigue: 20,
+          hoursUsedToday: 2,
+          shiftHours: 8,
+        },
+      ],
+      tools: [tool({ name: 'manage_workforce' })],
+    });
+    const action = buildGameActions(ctx).find(
+      (entry) => entry.id === 'manage-workforce',
+    );
+    const assignees = action?.inputs.find(
+      (input) => input.key === 'assignees',
+    );
+    expect(assignees?.kind).toBe('multiselect');
+    expect(assignees?.options?.map((option) => option.value)).toContain('W-1');
+  });
+
+  test('irreversible chores require an acknowledgement and show the round cost', () => {
+    const ctx = context({
+      records: [{ kind: 'parcel', id: 'PAR-1' }],
+      tools: [tool({ name: 'sell_land', domain: 'land' })],
+    });
+    const action = buildGameActions(ctx).find(
+      (entry) => entry.id === 'sell-land',
+    );
+    if (action === undefined) throw new Error('sell-land action missing');
+    expect(action.risk).toBe('irreversible');
+    const markup = renderToStaticMarkup(
+      createElement(ActionDialog, {
+        action,
+        choice: defaultChoice(action),
+        suggestions: {},
+        preview: [],
+        busy: false,
+        devMode: false,
+        context: ctx,
+        roundsLeft: 3,
+        onChange: () => undefined,
+        onTarget: () => undefined,
+        onPreview: () => undefined,
+        onConfirm: () => undefined,
+        onCancel: () => undefined,
+      }),
+    );
+    const window = new Window();
+    window.document.body.innerHTML = markup;
+    const text = window.document.body.textContent ?? '';
+    expect(text).toContain('Cannot be undone');
+    expect(text).toContain('Uses 1 round · 3 left');
+    expect(text).toContain('I understand this cannot be undone');
+    const review = [...window.document.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Review',
+    );
+    expect(review?.hasAttribute('disabled')).toBe(true);
   });
 
   test('bounds and whole-number rules block an invalid value', () => {

@@ -44,6 +44,9 @@ You make hay while the sun actually shines. The whole enterprise is a race betwe
 | Feed | Budget > Feed | Herd, lot, amount | Consumes hay against the daily allowance |
 | Sell | Sell | Lot, quantity, outlet | Applies the RFV adjustment, the lien gate and the settled price |
 
+- Field, windrow and lot are pickers with their moisture or RFV shown inline, so the choice is made on identity and state, not a typed id; feed amount is bounded by the herd's daily allowance and defaults to it.
+- Seed rate carries its unit (lb/ac) and defaults from the forage species; bale quantity shows tons and the storage remaining as its maximum.
+
 ## Screens and panels
 
 - **Forage header (always visible):** standing crop, windrows with moisture, lots with RFV state, storage used, cover days, and a weather-risk chip.
@@ -61,6 +64,8 @@ You make hay while the sun actually shines. The whole enterprise is a race betwe
 - **After commitment:** a windrow appears, a lot is minted, an RFV posts and revalues the lot, feed is consumed, cash posts.
 - **Warnings:** rain on a curing windrow, a windrow too wet to bale, storage full, a test still pending, cover days below target, and a lien on a lot.
 - **Never hide:** whether RFV is pending or settled, that a price is adjusted by RFV, or where a spoilage loss came from.
+- **In-dialog receipt:** baling and selling end on a receipt inside the dialog - the minted lots with ids, storage cost, and for a sale the base price, RFV adjustment, lien gate and net - staying until dismissed, with "Bale the next windrow" or "Sell another lot".
+- **Deal visible before commitment:** the bale and sale dialogs show moisture against the bale-ready band (or the RFV used), storage after, and cash before -> after beside the confirm button.
 
 ## Progression and unlocks
 
@@ -93,6 +98,8 @@ You make hay while the sun actually shines. The whole enterprise is a race betwe
 - Charts (moisture, RFV, cover days) have text summaries and table toggles.
 - Reduced motion removes the bale and count-up animations; the final values remain.
 - 8th-grade copy; "windrow", "curing", "RFV" and "head-day" are explained on first use.
+- At 360px the Forage desk tabs scroll as a row above the content and the windrow card stacks moisture above the bale-ready chip; no table forces horizontal overflow, and mow/rake/bale targets are at least 44px.
+- Axe is clean on the Forage desk and with the sale dialog open; each lot control's name includes its lot and RFV state, matching the visible text, and the moisture gauge is not the only carrier.
 
 ## Player mental model and learnability
 
@@ -108,6 +115,8 @@ You make hay while the sun actually shines. The whole enterprise is a race betwe
 - **A pending RFV is read as final** - prevention: a pending chip with the expected day; recovery: the revaluation journal line when it lands.
 - **The lot's crop is mistyped at sale** - prevention: no crop-id field; the lot picker carries its own identity and certification; recovery: the certification check reads the lot, not the player.
 - **Trust risk: spoilage silently eats quantity** - prevention: storage losses appear as a line with a cause and a date; recovery: the lot history.
+- **A pending RFV is shown as a number, not a wait** - prevention: the lot chip reads "pending - day 143" and the sell ticket refuses to quote an adjusted price until it lands; recovery: the Labs tab shows the expected day.
+- **A bale action is disabled with an invisible reason** - prevention: the Bale button reads "too wet (34%)" or "storage full" on its face; recovery: the windrow card offers the cure countdown or a sell action.
 
 ## Emotional experience and pacing
 
@@ -142,6 +151,11 @@ You make hay while the sun actually shines. The whole enterprise is a race betwe
 - [ ] Sale uses the lot's identity, applies the RFV adjustment, enforces the lien and rejects a caller price.
 - [ ] Spoilage appears as a visible loss with a cause.
 - [ ] The season view reconciles seed, work, storage, tests, feed and sales.
+- [ ] No raw lot, windrow or tool id is shown on the Forage desk; ids live only in the lot passport disclosure.
+- [ ] Moisture, seed rate, feed amount and quantity are bounded, unit-labelled and defaulted where safe.
+- [ ] The bale and sell dialogs show the current band or RFV state and cash before -> after, and end on an in-dialog receipt with a repeat action.
+- [ ] The Forage desk is axe-clean, has no horizontal overflow at 360 px, and Escape returns focus to the windrow or lot that opened the dialog.
+- [ ] A test names the behaviour: a pending RFV never renders an adjusted sale price.
 
 ## Core dependencies (out of scope)
 

@@ -43,6 +43,8 @@ You are filling jars. The canning line is the steady, forgiving business: cheap 
 | Sell | Lot / Market | Lot, kg | Cash at market price |
 | Hold | Lot -> Hold | - | Ages slowly |
 | Status | Line card | - | Capacity, batches, next action |
+| Set batch kg | Batch dialog -> kg | Whole kg, 1 to min(240 kg/day, lot kg), default the largest valid batch | In kg -> 90% out kg, 365-day shelf and estimated gross preview live |
+- **Picker over id:** raw lots are listed with grade and value so a surplus lot is recognisable; outlets are a labelled list; no lot id is typed.
 
 ## Screens and panels
 
@@ -62,6 +64,8 @@ You are filling jars. The canning line is the steady, forgiving business: cheap 
 - **Spoilage:** rare but reported clearly if it happens.
 - **Sale:** $12/kg read-only; gate explained.
 - **NAV:** counted once.
+- **Receipt:** the batch and sale end in-dialog with the settled lines - "1,000 kg -> 900 kg canned, shelf 365 days" then "$12/kg x 900 kg = $10,800, no gate" - with "Jar another" and "Done".
+- **Deal line:** Review repeats the yield and shelf beside the price - "900 kg jars - 1 year shelf - est. $10,800" - so the long hold is a visible choice, not an implied default.
 
 ## Progression and unlocks
 
@@ -96,6 +100,8 @@ You are filling jars. The canning line is the steady, forgiving business: cheap 
 - Units: kg, $/kg, $, days.
 - Numeric field plus slider.
 - Reduced motion; screen-reader labels.
+- At 360 px the shop card, batch dialog and sale panel stack without horizontal overflow, and the 365-day bar keeps its text.
+- 44 px targets on the slider steps; axe clean with the dialog open; the expiry text is announced, not only drawn.
 
 ## Player mental model and learnability
 
@@ -111,6 +117,8 @@ You are filling jars. The canning line is the steady, forgiving business: cheap 
 - **Ignoring the expiry because it is far away** - prevention: amber at 45 days, red at 10; recovery: spoilage is reported with kg and value if it happens.
 - **Over-capacity batches** - prevention: the slider is capped at 240 kg/day; recovery: reduce or split.
 - **Expecting a better price than $12/kg** - prevention: the read-only price is on the Shop card and sale panel; recovery: hold-versus-sell shows the trade-off.
+- **A premium lot fed by accident** - prevention: the picker sorts surplus and low-grade first and shows the value forgone for a premium lot; recovery: the batch can be cancelled before running.
+- **A far-off expiry read as "no clock"** - prevention: the line card keeps "days to expiry" visible with amber at 45 days; recovery: a stale lot offers salvage.
 
 ## Emotional experience and pacing
 
@@ -140,6 +148,11 @@ You are filling jars. The canning line is the steady, forgiving business: cheap 
 - [ ] Quality carries into the finished lot.
 - [ ] NAV counts line and stock once.
 - [ ] Failures are specific and recoverable.
+- [ ] No lot id, tool name or JSON appears on the shop card, batch dialog or receipt.
+- [ ] Batch kg is bounded (1 to 240 kg/day and the lot) and defaulted; kg, $/kg and days are labelled.
+- [ ] The Review step shows 90% output, shelf life and estimated gross before running; the receipt settles the sale.
+- [ ] A premium lot shows its forgone value before batching; a 365-day lot still shows days to expiry.
+- [ ] At 360 px no overflow, axe clean with the dialog open; a test names the 90% yield and the expiry warning.
 
 ## Core dependencies (out of scope)
 

@@ -39,6 +39,10 @@ You are the policyholder who treats a three-day flood as three claims, rewording
 | View claim history | Timeline | - | Filings grouped by event |
 | Inspect the ticket | Indemnity ticket | - | Gross, coinsurance and net |
 
+- The event picker lists this policy's recorded events by name and date ("Flood - day 143"), never by event id; the claim-key preview under it reads "Policy P-3 · Flood · year 2 - claim already filed (#C-118)" before submit.
+- Description defaults to the event's recorded name and is bounded (240 characters, counter shown); the notice date defaults to the event date and is read-only except inside the documented-exception form.
+- On the appeal card, amount and date are read-only displays sourced from the claim record - not editable inputs that silently discard typing.
+
 ## Screens and panels
 
 - **Policy card:** coverage, premium, events on record, and the notice window for the latest event.
@@ -54,6 +58,8 @@ You are the policyholder who treats a three-day flood as three claims, rewording
 - **After commitment:** a single posting line and a timeline entry.
 - **Warnings:** "A claim for this event already exists"; "The notice window closes in N days".
 - **Never hide:** the claim key, the coinsurance line, or a second posting - the last is a finding.
+- **Deal visible before commitment:** the notice form's footer shows the claim key, the notice window remaining, and either "new claim" or "already filed - opens #C-118" so the outcome is known before the button is pressed.
+- **In-dialog receipt:** after filing, the form itself becomes the receipt - claim number, event, filing verdict (filed / duplicate grouped / rejected late), one money line or "No cash moves", and "View claim" / "File another event" - never a toast that dismisses the evidence.
 
 ## Progression and unlocks
 
@@ -80,6 +86,8 @@ An adjuster visit is a scheduled event on the timeline; the player sees when it 
 - Ignored fields are marked with text, not grey alone.
 - Reduced motion: no stamp; the timeline row simply appears.
 - "Coinsurance" is explained as "your share of the loss, set by the policy".
+- Keyboard path for the notice form: Tab reaches event picker, description, then the sticky footer's primary button; Enter submits, Escape closes with a discard guard on a typed description, and focus returns to the "File a loss notice" button.
+- At 360 px the key preview wraps under the form fields with no horizontal scroll, the timeline rows stack one column, and every row action is at least 44 px tall.
 
 ## Player mental model and learnability
 
@@ -95,6 +103,8 @@ An adjuster visit is a scheduled event on the timeline; the player sees when it 
 - **The notice window is missed** - prevention: a countdown on the policy card; recovery: the exception path is explained.
 - **Appeal fields look editable** - prevention: greyed with the source named; recovery: the record values are shown.
 - **A duplicate posting hides in the ledger** - prevention: the ticket says "posted once"; recovery: the timeline groups postings per event.
+- **The "already exists" state disables Submit without an obvious reason** - prevention: the footer states the claim number and swaps Submit for "View claim" rather than greying it out; recovery: the existing claim opens from the same spot.
+- **The estimated indemnity is read as the settled cheque** - prevention: the preview carries "estimate" styling and the disclaiming line "settled at review"; recovery: the indemnity ticket replaces it with the settled gross, coinsurance and net.
 
 ## Emotional experience and pacing
 
@@ -126,6 +136,12 @@ An adjuster visit is a scheduled event on the timeline; the player sees when it 
 - [ ] The coinsurance share is applied and itemized.
 - [ ] Cash and receivables move once for the event.
 - [ ] A second indemnity for the same event is flagged as a finding.
+- [ ] No raw tool name, JSON or event/claim id appears as the primary label; ids appear only as "#C-118" in a title or the timeline detail.
+- [ ] The notice form shows the claim-key verdict and notice window before submit, and every number (indemnity estimate, coinsurance share, days remaining) is unit-labelled with missing values reading "Estimate unavailable", not zero.
+- [ ] Filing ends in an in-dialog receipt with the claim number, verdict and money line or "No cash moves", offering "View claim" and "File another event".
+- [ ] The notice form and appeal card share the one dialog shell; Escape closes with a discard guard and returns focus to the invoking button.
+- [ ] At 360 px the form and timeline have no horizontal overflow, and an axe scan of the form with its dialog open reports no serious/critical violations.
+- [ ] A test names the behaviour: a second filing for the same policy, event and year renders "already exists" in the footer and creates no second posting.
 
 ## Core dependencies (out of scope)
 

@@ -20,11 +20,8 @@ export function payrollPenaltyNight(
   state: FarmState,
   ctx: FinanceNightContext,
 ): FarmState {
-  // T11 payroll deadline: the overdue wage bill compounds a nightly
-  // late penalty (Night-only per 24 §2.2). The penalty posts to
-  // fines/cash as its own ledger line — never from the labour-reserve
-  // bond, which funds overtime draws only. Incremental against the
-  // assessed total so a growing bill compounds without double-posting.
+  // Overdue payroll compounds a nightly late penalty posted to fines/cash, never the
+  // labour-reserve bond; incremental against the assessed total so it cannot double-post.
   const clock = ctx.clock;
   let next = state;
   const applications = next.programsState?.applications ?? [];

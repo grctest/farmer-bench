@@ -39,6 +39,7 @@ You read the field edge like a tracker: tracks in the mud, droppings on the row,
 | Install a control | Pest desk > Wildlife > Install | Field, control | An active control with a dated expiry and a cash posting |
 | Read a complaint | Inbox > Neighbour complaint | Complaint | The affected field, the claimed damage and the response options |
 | Compare fields | Season desk > Wildlife comparison | Season | Protected and unprotected fields in yield, cash and standing |
+| Review an install | Install dialog > Review | Field, control | Reads back the species and crop match, cost, expected reduction, duration and expiry, and the field's current pressure; the field and control are pickers, and a control that does not cover the crop stays listed with its reason |
 
 ## Screens and panels
 
@@ -57,6 +58,8 @@ You read the field edge like a tracker: tracks in the mud, droppings on the row,
 - **After commitment:** cash posts, the control badge appears, observed pressure updates on the next read, and the expiry is scheduled.
 - **Warnings:** high pressure, a stale observation, a control expiring within the week, a neighbour complaint, and a control that does not cover the crop.
 - **Never hide:** that observed pressure is noisy and may lag the hidden pressure, that a control suppresses existing loss rather than creating safety, or the standing effect of a complaint.
+- **Receipt in the dialog:** after installing, the dialog keeps the receipt - control, field, cost, target species, expiry date - until dismissed, with "scout this field" as the next step; a work-ordered install says "queued for day X" and links to the queue.
+- **The deal before the commitment:** cost, match, expected reduction, expiry and standing risk sit above Confirm; expected reduction is labelled an estimate because observed pressure is noisy.
 
 ## Progression and unlocks
 
@@ -86,6 +89,8 @@ You read the field edge like a tracker: tracks in the mud, droppings on the row,
 - The control timeline has a text summary and a table view.
 - Reduced motion removes the badge pop; the settled state remains. Sound is opt-in.
 - 8th-grade copy; "exclusion", "repellent" and "standing" are explained on first use.
+- At 360 px the control catalog and install dialog stack one card per control with no horizontal scroll, and install/cancel are 44 px targets.
+- Axe serious/critical clean on the Wildlife tab and the install dialog; the pressure band's accessible name reads "pressure high, observed 4 days ago, ±1 band", matching the visible chip.
 
 ## Player mental model and learnability
 
@@ -101,6 +106,8 @@ You read the field edge like a tracker: tracks in the mud, droppings on the row,
 - **The wrong control is bought for the species or crop** - prevention: the dialog names both matches and the catalog filters; recovery: the card shows the mismatch before expiry.
 - **Hidden pressure is mistaken for no damage** - prevention: the card says observed pressure can lag the field; recovery: a fresh scout or an alert.
 - **The pressure number is trusted as exact** - prevention: show a noise range and a confidence word; recovery: repeat scouting narrows it.
+- **A disabled Install with no visible reason** - prevention: when cash, a species mismatch or a work-order conflict blocks the install, the reason is written on the control; recovery: the catalog filters to compatible controls.
+- **A missing control efficacy read as full protection** - prevention: if the engine does not publish an efficacy, the card says "efficacy not published" and claims no reduction; recovery: the season comparison shows protected versus unprotected outcomes.
 
 ## Emotional experience and pacing
 
@@ -134,6 +141,10 @@ You read the field edge like a tracker: tracks in the mud, droppings on the row,
 - [ ] Scouting or installing does not invent damage that was not already there.
 - [ ] The season comparison shows protected and unprotected fields on the same axes.
 - [ ] Any value the engine does not publish - hidden pressure, a future damage estimate - shows an honest unavailable state.
+- [ ] The install dialog uses pickers for field and control, and an incompatible control is listed with its reason.
+- [ ] The install receipt - control, field, cost, expiry - stays in the dialog until dismissed, and a queued install is labelled queued.
+- [ ] Expected reduction is labelled an estimate; a missing efficacy says "not published", never 100%.
+- [ ] At 360 px the catalog and dialog have no horizontal overflow, and axe reports no serious or critical violation.
 
 ## Core dependencies (out of scope)
 

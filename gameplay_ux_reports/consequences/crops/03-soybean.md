@@ -4,112 +4,112 @@
 
 ## Verdict
 
-Partially supported - a student can plant, stress, harvest and sell soybeans through the generic Crop desk, Field desk, Storage desk and Market desk, and the engine already banks the 40 lb/ac N credit and publishes shatter and pollination loss, but there is no soybean field page, rotation-credit card, pollination card, combine-speed trade-off, food-grade gate or credit history line.
+Partially supported - the Crop desk already carries pollination shortfall and bloom-spray hive hazard, soil-water, pest and stand readings, the N planner prints legume and residue credits, and harvest readiness labels its moisture estimate, but the 40 lb/ac rotation credit, the food-grade identity gate, the combine-speed shatter trade-off and the Sep 25-Nov 15 harvest window have no surface, and the soybean shatter number the engine already computes is never read.
 
 ## What the prompt asks for
 
-- A soybean field page: field id, stand stage/GDD, plant date, pod-fill water status, light pollination exposure, soil N and weed seedbank, seed stock and opening NAV.
-- A rotation-credit card that previews the successor crop's 40 lb/ac N and +2% quality with a pending / posted / void status tied to this field's outcome.
-- A pollination card: light sensitivity, hive distance, and the bloom-spray warning beside the hive booking.
-- A harvest card: estimated moisture, the 0.5 bu/ac shatter rule, cracked-seed risk, the Sep 25-Nov 15 window, and combine speed as a visible player choice.
-- A food-grade gate: identity requirements, the lot's current status and the fallback crush price, with no relabelling after a moisture or grade failure.
-- A grain bin page: moisture, heat, mould risk and days held, with dry and aerate actions.
-- A history tab: every crop event plus the credit line and where the credit went.
-- A soybean empty state: "No soybean field yet. Plant beans from the Crops desk; the next crop will thank you."
-- Breakfast-to-dinner warnings: late window, frost or sprout risk, bloom spray near hives, low pod fill, wet bin, food-grade refusal.
-- Honest labels: projected shatter and drydown are estimates; the settled ticket is not.
-- Every refusal keeps the lot selected and names the next valid outlet.
+- Baseline in one place: field id, stand stage and GDD, plant date, pod-fill water status, light pollination exposure, soil N and weed seedbank, seed stock and opening NAV.
+- Trigger in the player's words: out-of-window or frost-exposed planting, a flowering spray beside hives, no harvest by Nov 15, a combine set too fast, or a damp bin.
+- Immediate damage: pod loss, a pollination shortfall, infection pressure, compaction, or a lot that arrives with grade and moisture.
+- Delayed degradation under visible bounds: yield loss, the documented shatter rule, sprout and mycotoxin risk, N-credit ledger movement and night spoilage.
+- Spread: pressure reaching the neighbouring field, next year's corn or alfalfa, shared machines, bins, apiaries and specialty buyers.
+- Persistence across the year boundary: seedbank, pathogen pressure, the N credit, lot condition and debts - and no phantom credit minted.
+- Observation: a late window, frost or sprout risk, a pollination shortfall, a drydown forecast or a wet bin, each with the resolving action.
+- Recovery priced once: replant, spray, drying and aeration, with residual damage kept and no phantom credit.
+- Refusal and valuation: one lot traced through spot, contract, food grade, donation and feed at the same grade truth.
+- Settlement: seed, the N credit, fuel, drying, inventory, cash and NAV reconciled exactly once.
 
 ## Current UX support
 
+Legend: yes = a dedicated surface exists today; partial = reachable through a generic form, record dump or single-value gauge; no = nothing in the dashboard reads it.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Soybean field page: stage, pods, moisture, N, weed seedbank, opening NAV | partial | partial | no | `CropDesk` renders one generic "Field conditions" grid; `fieldStress` shows at most seven chips from stage, GDD%, soil temp/water, rain, compaction, tillage and crust (`src/_astro/src/game/crop-plan.ts:71-174`, used at `src/_astro/src/components/game/crop-desk.tsx:984-989`). No pod count, stand, N sufficiency or seedbank. |
-| Rotation-credit card: 40 lb/ac N, +2% quality, pending / posted / void | no | no | partial | The engine banks the soybean credit only when the previous crop was not soybean (`src/farmbench/engine/crop-completion-harvest.ts:608-640`) and publishes `nitrogenCreditKgHa` on the harvest record (`:1430-1440`). The UI only shows a `rotationHint` note "legume N credit possible" from a hardcoded legume set (`crop-plan.ts:190`, `:216-247`) and the rotation verdict in field history (`crop-desk.tsx:1039-1067`). No pending/posted/void status. |
-| Pollination card: light sensitivity, hive distance, bloom-spray warning | no | no | no | The engine computes `pollination` as a yield limiter and `pollinationPct` in the quality split (`src/farmbench/engine/observe-views.ts:2618-2628`, `:2726-2728`). The apiary desk is only read generically (`src/_astro/src/components/game/neighbours-desk.tsx:285-290`); the pest triage wizard adds a bloom/hive note only (`src/_astro/src/components/game/pest-triage-wizard.tsx:185-202`). No field-level exposure band or hive distance. |
-| Harvest card: moisture, shatter rule, cracked seed, Sep 25-Nov 15 window | partial | partial | no | `harvestReadiness` reports stage, GDD% and a moisture-above-15% line only (`crop-plan.ts:292-351`, shown at `crop-desk.tsx:1095-1142`). The engine has a soybean-specific shatter function (`crop-completion-harvest.ts:588-600`) and an `explain` limiter `shatter-loss` (`observe-views.ts:2567-2571`), none of it read by the frontend. |
-| Combine speed as a visible trade-off | no | no | no | `harvest` is a catalog action with only machine and operator as extra inputs (`src/_astro/src/game/action-catalog.ts:135-143`); no speed, header or shatter preview exists in the action dialog (`src/_astro/src/components/game/action-dialog.tsx:152-216`). |
-| Food-grade gate with identity status and fallback price | partial | partial | partial | Saleable lots carry grade, grade discount and net quote (`src/_elysia/app/src/protocol.ts:647-677`), and quality detail shows the haircut (`src/_astro/src/components/game/market-depth.tsx:100-212`, `src/_astro/src/game/lot-quality.ts:37-244`). Sale channels are the generic spot/co-op/direct list (`src/farmbench/catalog/data/markets/markets.json`); no identity-preserved outlet, gate list or fallback line. |
-| Grain bin page: moisture, heat, mould risk, days held | partial | partial | partial | The storage passport shows moisture, grade, holding temp/RH, held days, wet holding and mycotoxin (`src/_astro/src/game/lot-quality.ts:354-452`; `src/_astro/src/components/game/storage-desk.tsx:82-141`) and the risk table lists window and heating flags (`storage-desk.tsx:376-447`). Grain guidance has a per-crop safe moisture band (`lot-quality.ts:648-658`, soybean 13%). No spoilage-to-date or aeration cost preview. |
-| History tab with the credit line | partial | partial | no | Field history shows four seasons, distinct crops, diversity and rotation reasons (`crop-plan.ts:447-503`; `crop-desk.tsx:1039-1067`), and the journal stores turn entries client-side (`src/_astro/src/game/language.ts:66-153`). No credit ledger, no destination of the credit. |
-| Preview before commit for spray, harvest and sale | partial | partial | partial | `ActionDialog` has Details then Review with the engine dry-run, settlement ticket and a ticket-adds-up check (`action-dialog.tsx:133-151`, `:251-354`; `src/_astro/src/components/common/game-flows.tsx:102-136`). The preview is generic details, not pod fill, shatter or credit consequence. |
-| Plain-language journal line after commit | partial | partial | no | `OutcomeBanner` maps codes to words (`language.ts:3-38`; `src/_astro/src/components/game/outcome-banner.tsx:34-83`), but there is no soybean event vocabulary such as "Combine at 5.5 mph: 0.5 bu/ac shatter". |
-| Estimates labelled apart from settled values | no | no | no | Harvest reasons and stress chips print raw numbers without an estimate style (`crop-plan.ts:292-351`, `:71-174`); only the market quote footer says final settlement comes from the elevator ticket (`market-depth.tsx:207-212`). |
-| Soybean-specific empty state | no | no | no | The desk shows "No fields reported." (`crop-desk.tsx:978-980`), not the soybean copy. |
-
-Legend: yes = the surface covers it; partial = some data or step exists but the crop-specific decision is missing; no = nothing today. Evidence cites the current source.
+| Field header: stage, GDD, stand, pod-fill water, N, weeds | partial | partial | no | Stress chips `crop-plan.ts:71-174`; risk strip `crop-plan.ts:201-433`; N planner `crop-desk.tsx:1245-1374`; GDD is only a percent `crop-plan.ts:111-119` |
+| Pollination card: exposure band, hive hazard, shortfall, resolving action | partial | partial | no | `fieldRisk` reads factor, shortfall and hive hazard `crop-plan.ts:266-287` from `observe-alerts.ts:4059-4073`; required hives and the enabling tool are unread |
+| Rotation-credit card: 40 lb/ac N, +2% quality, pending/posted/void | no | partial | no | One rotation sentence `crop-plan.ts:521-530`; the timeline says the legume N credit ledger is not published `crop-desk.tsx:2023-2027` |
+| Harvest card: Sep 25-Nov 15 window, shatter at speed, cracked seed | partial | partial | no | `harvestReadiness` is moisture-only `crop-plan.ts:743-914`; the catalog window is projected `observation.ts:4892` but read only for produce `crop-desk.tsx:296-353` |
+| Combine speed and header controls | no | partial | no | Harvest takes machine and operator only `action-catalog.ts:260-268`; the bounded slider primitive exists `action-inputs.ts:597-607` |
+| Food-grade gate: identity rows, lot status, fallback price | no | no | no | `grainSaleGate` carries contract, PHI, traceability, moisture, sample grade and buyer test only `sale-estimate.ts:188-298` |
+| Grain bin page: moisture, heat, mould risk, days held | partial | partial | no | Bin strip `crop-plan.ts:963-988` rendered `crop-desk.tsx:2192-2224`; lot passport `lot-quality.ts:375-541` |
+| Sale gate, estimate ladder and ticket | partial | yes | yes | Estimate rows `sale-estimate.ts:35-143`; gate banner `grain-sale-wizard.tsx:156-163`; "Estimate only" note `grain-sale-wizard.tsx:152-155` |
+| Warnings name the cause and the next action | partial | partial | partial | Alert-derived loss lines `crop-plan.ts:928-952`; code copy `language.ts:377-392`; journal delta is cash only `feedback.ts:13-21` |
+| Estimates labelled, settled values stamped | partial | partial | no | Estimate tag on `MetricGauge` `game-ui.tsx:136-196`; no settled stamp on any crop-desk reading |
+| History tab: every event with cause and magnitude | partial | no | no | Rotation timeline lists seasons and yield only `crop-desk.tsx:1917-2031`; field history rows `crop-plan.ts:1018-1087` |
+| Year-boundary persistence visible | partial | partial | no | Prior seasons `crop-plan.ts:1018-1087`; soybean rotation note `crop-plan.ts:523-527`; no credit carry line |
 
 ## Gaps
 
-- There is no per-crop field page: `CropDesk` (`src/_astro/src/components/game/crop-desk.tsx:735`) is one long generic stack, and selecting a field only changes the harvest-readiness and loss panels (`:760-775`).
-- `fieldStress` (`src/_astro/src/game/crop-plan.ts:71`) discards most of the field observation: pod fill, seedbank, N, pollination and the credit are never shown even when the engine publishes them.
-- The engine's per-field `explain` block (yield limiters with magnitude and source, `qualitySplit`, `pollinationPct`) is projected at `src/farmbench/engine/observe-views.ts:3312-3315` and returned at `:2719-2730`, but no module under `src/_astro/src` reads `explain`.
-- The N credit has no UI ledger: `rotationHint` says "legume N credit possible" for any legume predecessor (`crop-plan.ts:190`, `:244`) and cannot show whether the credit posted, was voided by a failed stand, or was consumed by the successor.
-- Combine speed and header are machine fields (`headerId` at `src/_elysia/app/src/protocol.ts:1035`), but the harvest form (`action-catalog.ts:135-143`) exposes neither, and no shatter estimate is previewed.
-- Food-grade identity is absent from the sale path: `SaleableLotView` has grade and discount but no identity program (`protocol.ts:647-677`), and `GrainSaleWizard` only offers channel buttons (`src/_astro/src/components/game/grain-sale-wizard.tsx:126-168`).
-- Bloom-spray harm is a note in the pest wizard only (`pest-triage-wizard.tsx:192-202`); the spray action's label checks (`crop-desk.tsx:507-563`) do not mention pollinators.
-- `TurnContext.fields` and `.crops` are `readonly unknown[]` (`protocol.ts:1191-1219`), so the Crop desk guesses key names (`crop-desk.tsx:78-98`) instead of reading a typed contract.
-- The Guided season wizard has no crop identity: field then operation only, with a generic preview (`src/_astro/src/components/game/crop-season-wizard.tsx:43-152`; `src/_astro/src/game/season-plan.ts:30-109`).
+- No N-credit ledger: `nitrogen_credit_lb_ac` (40, `soybean.json:63`) is shown nowhere; the only soybean-specific copy is one sentence when the previous crop was soybean (`crop-plan.ts:523-527`), and the timeline explicitly says "the legume N credit ledger is not published in this view" (`crop-desk.tsx:2023-2027`).
+- No food-grade identity gate: the sale gate has no identity, premium or fallback row (`sale-estimate.ts:188-298`), so a food-grade promise is invisible until a buyer refuses the lot.
+- Shatter is computed but unread: the harvest explain block calibrates soybean shatter in bushels (`observe-views.ts:3120-3133`) and pushes a `shatter-loss` limiter (`observe-views.ts:3188-3192`), while `harvestReadiness` reads only `qualitySplit.moisturePct` (`crop-plan.ts:787-791`).
+- The harvest window and frost/sprout risk are not on the field page: `harvestWindow` is in the crop slice (`observation.ts:4892`) and the frost gate lives in the harvest tool (`registry-work-order-harvest.ts:508-570`), but the desk shows neither before the form.
+- Combine speed is not a guided control: harvest exposes `machine_id` and `operator` (`action-catalog.ts:260-268`); there is no mph slider, advisory speed, or shatter estimate updating as it moves.
+- The pollination card stops at the chip: `requiredHivesPerAcre` and `enablingTool` are published (`observe-alerts.ts:4066-4069`) but `fieldRisk` renders neither (`crop-plan.ts:266-287`), and there is no hive-booking date or cost.
+- No per-field soybean event history with cause and magnitude; the journal line records cash and counts, not the pod loss or the credit status (`feedback.ts:13-21`).
+- The crop-desk bin strip carries moisture, holding and heating only (`crop-plan.ts:963-988`); the mycotoxin index and days held exist only in the lot passport on another desk (`lot-quality.ts:375-541`).
 
 ## Proposed UX
 
-- **Soybean field page (Crops desk):** selecting a soybean field opens a focused page with a header (stage, GDD of 1,200, stand against 0.875, pod fill, moisture, soil N, weed seedbank) and tabs Home, Plant, Protect, Harvest, Bin, Credit, History.
-- **Stage strip:** a compact bean glyph sequence (plant → flower → pod fill → maturity) with the current node filled and "GDD to next stage" as an estimate chip; completed nodes get a check glyph plus text.
-- **Rotation-credit card:** one card owns the credit. It reads "Successor gets 40 lb/ac N and +2% quality" with a status pill Pending (while the stand is growing), Posted (after harvest, with the successor field named), or Void (stand failed, with the reason). A link opens the successor field page so the credit is never double-counted.
-- **Pollination card:** a three-band exposure strip (light / moderate / strong) with the hive count and distance from the apiary record, plus a bloom-window line. When a spray is planned in bloom, the card shows "Hives adjacent: bee hazard" with a Move hives or Spray outside bloom choice.
-- **Harvest card:** estimated moisture (estimate chip), a shatter gauge that moves with combine speed (4.5 → 6.5 mph) showing "0.5 bu/ac at 5.5 mph" before commit, cracked-seed risk, the Sep 25-Nov 15 window with days left, and one Harvest button that carries the chosen speed into the form.
-- **Food-grade gate:** a checklist of identity requirements (crop, grade, moisture, storage, non-GMO/high-oleic if contracted) with pass/fail marks; a failed item explains the fallback crush price and keeps the lot selected. Once a lot fails, the food-grade outlet is disabled with the reason, never relabelled.
-- **Bin page:** lot rows with moisture against the 13% soybean safe line, heat risk, mycotoxin index, days held and an Aerate or Dry action with cost preview.
-- **Credit history:** the History tab chains planted → sprayed → harvested → dried → sold, and appends the credit line "40 lb/ac N posted to F-3 corn (year 2)" or "credit voided: stand failed".
-- **Warning cards:** one anatomy for every warning - icon, plain cause, magnitude with units, deadline, one enabling action, and a "what happens if I wait" line.
-- **Primary flow:** farm map → soybean field tile → field page → amber pollination or credit warning → enabling action → preview (cost, shatter, credit consequence) → confirm → result strip with deltas → journal line → back to the page with the warning cleared or deepened.
+- **Entry:** Crops desk -> Soybean group -> field card -> the existing active-field panel, keeping the catalog and inputs cards below it.
+- **Field header:** crop badge and acres, a stage line with GDD accrued over the 1,200 C-day target, stand, pod-fill soil water against field capacity, a pollination band, and one N chip reading soil N against the reference.
+- **Rotation-credit card (one owner of the credit):** "Successor: Corn F-3 · 40 lb/ac N + 2% quality · pending" with the source field, the successor field, the status as pending, posted or void, and a link to the single ledger line. A void state names the cause ("stand failed - credit void") instead of showing a silent zero.
+- **Pollination card:** exposure as a band, not a yes/no ("light sensitivity · 68% set · 12% shortfall"), hives required per acre, and the bloom-spray warning as icon plus text with a "book hives / adjust spray" action. A missing hive distance reads "hive distance not published", never 0.
+- **Harvest card:** the existing moisture gauge plus the Sep 25-Nov 15 window with days left, a shatter estimate at the chosen speed, and a cracked-seed risk chip. The combine speed is a bounded slider labelled in mph with the field's advisory speed as its default and the shatter estimate updating before Confirm.
+- **Food-grade gate inside the sale wizard:** identity requirements as rows (clean, dry, on-type), the current lot's pass/fail, the fallback crush price beside the specialty quote, and one plain refusal sentence with the next valid outlet.
+- **Bin card:** per lot - moisture against the safe line, heat, mycotoxin index, days held - with Dry and Aerate buttons prefilled from the lot.
+- **Primary flow:** field page shows a late window and sprout risk -> harvest card prices shatter at two speeds -> confirm -> receipt keeps the lot, grade, moisture, shatter line and credit status -> the successor's card next season shows the credit posted or void.
+- **Empty state:** "No soybean field yet. Plant beans from the Crops desk; the next crop will thank you."
 
 ## Data and server needs
 
-- Add a typed `FieldView` wire contract (crop id, stage, gddFraction, stand, pod fill, soilWater plus band, soil N, weed seedbank, pollination band, credit status) instead of `readonly unknown[]` at `src/_elysia/app/src/protocol.ts:1199`.
-- Type and consume the existing `explain` projection (`yieldLimiters`, `qualitySplit`, `pollinationPct`) from `observe-views.ts:2719-2730`.
-- Project the soybean N credit as a first-class desk record with `sourceFieldId`, `successorFieldId`, `status` and `lbAc`, sourced from the harvest bank at `crop-completion-harvest.ts:608-640`, not recomputed in the UI.
-- Expose pollination exposure (hive proximity, bloom window, bee hazard) from the apiary seams (`src/farmbench/engine/bees.ts:459-495`) in the field projection.
-- Extend the crop catalog projection (`src/_elysia/app/src/sessions/observation.ts:1150-1167`) with planting and harvest windows, N credit, price, GDD target and base temperature.
-- Carry header and combine-speed fields into the harvest tool schema and its preview details.
-- Put write results and refusal codes into `InboxEntryView` (`protocol.ts:1179-1189`) so the journal can show them after the turn.
+- Project the N-credit ledger entry (source field, successor field, lb/ac N, quality bonus, pending/posted/void, void reason) into the rotation verdict or field-history block (`crop-plan.ts:1018-1087` reads only seasons and one verdict today).
+- Carry the soybean shatter bushels estimate and the advisory combine speed into the harvest explain block or the harvest action preview, and publish the header's speed band (`observe-views.ts:3120-3133` computes the loss but only as a limiter).
+- Add harvest-window days and frost/sprout flags to the field harvest projection (`observe-views.ts:3060-3120` publishes moisture, test weight, damage and pollination).
+- Add identity/food-grade rows and the fallback quote to `grainSaleGate` (`sale-estimate.ts:188-298`) - the engine "identity gates and settlement" are named as out of scope in the prompt.
+- Include the mycotoxin index and holding days in the crop-desk bin strip, not just the sale lot (`protocol.ts:1079` has the index on the sale row).
+- Pollination: read `requiredHivesPerAcre` and `enablingTool` (`observe-alerts.ts:4066-4069`); publish a hive-distance readout or say "not published".
 
 ## Accessibility
 
-- Keyboard path: farm map field group (`role="button" tabIndex={0}`, `src/_astro/src/components/game/farm-board.tsx:181-234`) → field page → action → `ActionDialog` (focus trap, `action-dialog.tsx:64`, `:94-101`) → Review → Do it.
-- Pollination band, food-grade status and credit status are icon plus text, never colour alone; the existing stress chips already pair label and value (`crop-desk.tsx:150-159`).
-- Numbers in bu/ac, lb/ac of N, %, ¢/bu and bu, tabular; the credit is always shown in lb/ac, never as a vague bonus.
-- The pod-fill and credit count-ups freeze under `prefers-reduced-motion` (the global rule already disables `fb-rise`, `src/_astro/src/styles/global.css`); the final number remains.
-- Plain copy for shatter, cracked seed, high-oleic, identity-preserved and bloom, with first-use glossary tooltips (`src/_astro/src/game/glossary.ts:18-118`).
-- Hive markers carry a text label and a shape, not just a position.
+- Keyboard path: Crops desk -> field button (`crop-desk.tsx:1829-1836`, already `aria-pressed`) -> card -> action -> confirm.
+- Pollination, food grade and credit status are icon plus text; the chip tones already pair words with colour (`crop-desk.tsx:162-216`).
+- Numbers in bu/ac, lb/ac of N, %, ¢/bu and bu, tabular; the credit is shown in lb/ac, never as a vague bonus.
+- Estimates keep the `est.` text tag, not only the dotted underline (`game-ui.tsx:178-185`); settled values get an explicit stamp.
+- The combine-speed slider needs a visible label "Combine speed" matching its accessible name, with `aria-valuetext` in mph and the shatter estimate.
+- Reduced motion freezes the pod-fill and count-up animations; sound stays opt-in.
+- At 360 px the credit card and harvest dialog hold without horizontal overflow; the slider and outlet rows keep 44 px targets (`action-inputs.tsx:597-607`); axe is serious/critical clean with the harvest dialog open.
+- Escape from the harvest dialog returns focus to the harvest card with the draft intact (`action-dialog.tsx:217-222`).
 
 ## Player mental model and learnability
 
-- **Prerequisites:** beans fix nitrogen and leave a credit; pollination is light but real; a fast combine loses grain; wet beans spoil.
-- **Likely misconception:** "the credit is automatic." The successor's card must show pending, posted or void and name the source field.
-- **First success:** harvesting a clean lot and seeing the credit post to next year's corn on the successor card.
-- **Teaching order:** plant window → pollination and hives → combine speed and shatter → moisture and storage → food-grade gate → rotation credit → consecutive-bean pressure.
-- **Safe practice:** Practice mode with a fixed seed; a food-grade lot can be routed to crush without a penalty beyond the price, and the shatter preview can be tried at several speeds before commit.
+- **Prerequisites:** beans fix nitrogen and leave a credit; pollination is light but real; a fast combine loses grain.
+- **Likely misconception:** "the credit is automatic." The successor card must show pending, posted or void, tied to this field's outcome, or the player will double-count it.
+- **First success:** harvesting a clean lot and seeing the credit post on next year's corn card.
+- **Teaching order:** plant window -> pollination -> combine speed and shatter -> moisture and storage -> food-grade gate -> rotation credit -> consecutive-bean pressure.
+- **Safe practice:** Practice mode; a food-grade lot can be routed to crush without a penalty beyond the price.
 
 ## Usability risks
 
-- **The credit is assumed and double-counted** - prevention: one card owns the credit and shows its source field; recovery: history reconciles it to a single posting line.
-- **A wet lot is relabelled food grade** - prevention: the gate reads moisture, grade and identity together and disables the outlet; recovery: every outlet refuses or discounts the same lot, and the next valid outlet is named.
-- **Combine speed is hidden in a submenu** - prevention: the harvest card exposes the shatter trade-off before the form; recovery: the ticket itemises shatter and cracked seed.
-- **Pollination reads as binary** - prevention: show exposure as a band with hive distance; recovery: the hive booking explains the change and the journal names the shortfall.
+- **The credit is assumed and double-counted** - prevention: one card owns the credit and shows its source field; recovery: the history reconciles it to a single line.
+- **A wet lot is relabelled food grade** - prevention: the gate reads moisture, grade and identity together; recovery: every outlet refuses or discounts the same lot.
+- **Combine speed is hidden in a submenu** - prevention: the harvest card exposes the shatter trade-off; recovery: the ticket itemises the loss.
+- **Pollination looks binary** - prevention: the card shows exposure as a band; recovery: the hive booking explains the change.
+- **The harvest dialog traps the player** - prevention: Escape closes it with a discard guard and focus returns to the harvest card; recovery: the draft is kept and "resume preview" is offered.
+- **A drydown estimate is read as the settled moisture** - prevention: the bin page labels it an estimate and shows the measured value on receipt; recovery: the receipt reconciles the estimate with the moisture and shrink charged.
 
 ## Emotional experience and pacing
 
 - **Before:** quiet confidence - beans are the reliable rotation crop.
-- **During:** attention to pod fill, hives and the combine setting, with a knot at the bloom spray.
-- **After:** satisfaction when the credit posts; a sting when food grade is refused, softened by a clear fallback.
-- **Peak and ending:** the peak is the successor's credit card turning from Pending to Posted; the ending is the year-boundary rotation review. Remove complacency, keep the reward.
+- **During:** attention to pod fill, hives and the combine setting.
+- **After:** satisfaction when the credit posts; a sting when food grade is refused.
+- **Peak and ending:** the peak is the successor's credit card turning green; the ending is the year-boundary rotation review. Remove complacency, keep the reward.
 
 ## Juice and feedback moments
 
-- **Credit posts** (level 3): the successor card fills with 40 lb/ac N and +2%, one clean count-up to the settled values; reduced motion: final numbers only; sound: a low warm tone, opt-in.
-- **Hives arrive** (level 2): a small hive marker slides to the field edge and the pollination band lifts one step; reduced motion: static marker and band; sound: soft buzz, opt-in.
-- **Food-grade ticket** (level 3): the premium and deductions settle on one ticket with the fallback struck through; reduced motion: final ticket; sound: one bright chime, opt-in.
+- **Credit posts** (level 3): the successor card fills with 40 lb/ac N and +2%, one clean count-up ending on the settled numbers; reduced motion: final numbers; sound: a low warm tone, opt-in.
+- **Hives arrive** (level 2): a small marker moves to the field edge and the pollination band lifts; reduced motion: static marker; sound: soft buzz, opt-in.
+- **Food-grade ticket** (level 3): the premium and the deductions settle on one ticket; reduced motion: final ticket; sound: one bright chime, opt-in.
 
 ## Open questions
 
@@ -122,32 +122,20 @@ Legend: yes = the surface covers it; partial = some data or step exists but the 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] The rotation card shows the 40 lb/ac credit and +2% quality as pending, posted or void.
+- [ ] The rotation card shows the 40 lb/ac credit and +2% quality as pending, posted or void, with source and successor fields.
 - [ ] The harvest card shows the shatter trade-off before the combine speed is committed.
-- [ ] A bloom spray near hives shows the pollination hazard.
+- [ ] A bloom spray near hives shows the pollination hazard with its next action.
 - [ ] A food-grade lot cannot be relabelled after a moisture or grade failure.
-- [ ] The credit and the consecutive-bean pressure survive the year boundary without double-posting.
+- [ ] The credit and the pathogen pressure survive the year boundary without double-posting.
+- [ ] Combine speed is a bounded, mph-labelled slider with a default, and its shatter estimate updates before Confirm.
+- [ ] The harvest dialog ends in a receipt that keeps the lot, grade, moisture, shatter line and credit status on screen.
+- [ ] A value the engine has not published (drydown, hive distance, an unposted credit) reads "not published" or "pending", never 0.
+- [ ] The field page, harvest dialog and sale gate have no horizontal overflow at 360 px and no serious or critical axe violations.
+- [ ] Escape from the harvest dialog returns focus to the harvest card with the draft intact.
 
 ## Core dependencies (out of scope)
 
-- The N credit, rotation quality and pathogen pressure are engine agronomy (`src/farmbench/engine/crop-completion-harvest.ts`, `field-history.ts`); the UI displays them.
-- Pollination sensitivity and the bee hazard factor are engine models (`bees.ts`); the UI reads the published factors.
-- Food-grade identity gates, grade discounts and settlement are engine and catalog truth; the UI reconciles the ticket.
+- The N credit, rotation quality and pathogen pressure are engine agronomy; the UI displays them.
+- Pollination sensitivity and the bee hazard factor are engine models.
+- Food-grade identity gates, grade discounts and settlement are engine and catalog truth.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
-- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
-- **Still open:**
-  - There is no per-crop field page: `CropDesk` (`src/_astro/src/components/game/crop-desk.tsx:735`) is one long generic stack, and selecting a field only changes the harvest-readiness and loss panels (`:760-775`).
-  - `fieldStress` (`src/_astro/src/game/crop-plan.ts:71`) discards most of the field observation: pod fill, seedbank, N, pollination and the credit are never shown even when the engine publishes them.
-  - The engine's per-field `explain` block (yield limiters with magnitude and source, `qualitySplit`, `pollinationPct`) is projected at `src/farmbench/engine/observe-views.ts:3312-3315` and returned at `:2719-2730`, but no module under `src/_astro/src` reads `explain`.
-  - The N credit has no UI ledger: `rotationHint` says "legume N credit possible" for any legume predecessor (`crop-plan.ts:190`, `:244`) and cannot show whether the credit posted, was voided by a failed stand, or was consumed by the successor.
-  - Combine speed and header are machine fields (`headerId` at `src/_elysia/app/src/protocol.ts:1035`), but the harvest form (`action-catalog.ts:135-143`) exposes neither, and no shatter estimate is previewed.
-  - Food-grade identity is absent from the sale path: `SaleableLotView` has grade and discount but no identity program (`protocol.ts:647-677`), and `GrainSaleWizard` only offers channel buttons (`src/_astro/src/components/game/grain-sale-wizard.tsx:126-168`).
-  - Bloom-spray harm is a note in the pest wizard only (`pest-triage-wizard.tsx:192-202`); the spray action's label checks (`crop-desk.tsx:507-563`) do not mention pollinators.
-  - `TurnContext.fields` and `.crops` are `readonly unknown[]` (`protocol.ts:1191-1219`), so the Crop desk guesses key names (`crop-desk.tsx:78-98`) instead of reading a typed contract.
-  - The Guided season wizard has no crop identity: field then operation only, with a generic preview (`src/_astro/src/components/game/crop-season-wizard.tsx:43-152`; `src/_astro/src/game/season-plan.ts:30-109`).
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

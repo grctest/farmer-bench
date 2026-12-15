@@ -43,6 +43,10 @@ The student feels the squeeze of a real farm economy: diesel jumps, fertilizer g
 | Pause an enterprise | Margin card → Plan | enterprise, timing | Plan-queue change with a reason |
 | Read shock history | Records → Inputs → Shocks | date range | Past shocks, duration, price effect |
 
+- **Order quantity:** a bounded number (1 to the supplier's available units, step 1, whole units), defaulted to the plan's need, with quick chips for the shortfall and the full ration, and the unit and effective price repeated beside it.
+- **Product:** a picker of Shop products with the unit, the effective price and a shock badge on each row; substitutes appear in the same picker with their cost per usable unit.
+- **Delivery:** a day picker of available delivery windows with the ETA in words ("next morning after ordering"), defaulted to the earliest.
+
 ## Screens and panels
 
 - **Shop shock card.** Product name, unit price, a shock chip with the multiplier, an availability bar, a "why" line and a "buy" or "notify me" action.
@@ -59,6 +63,8 @@ The student feels the squeeze of a real farm economy: diesel jumps, fertilizer g
 - After ordering: the receipt shows the applied multiplier and the supplier; the plan queue updates any chore whose cost changed.
 - If a shock expires while an order is pending, the receipt keeps the price the player actually paid.
 - Margin changes are attributed: "Fertilizer +18% reduced corn margin by $41/acre".
+- In-dialog receipt after an order: quantity, base price, shock multiplier, final unit price, delivery and cash after, with the supplier named, plus `Do another`; the Shop card and the plan queue update without leaving the dialog.
+- Deal before commitment: the order preview shows effective unit price, total, partial fill split and cash after in one block, and the shock line is repeated there - the receipt can never surprise with a multiplier the preview omitted.
 
 ## Progression and unlocks
 
@@ -88,6 +94,8 @@ The student feels the squeeze of a real farm economy: diesel jumps, fertilizer g
 - The quote build-up can be collapsed but is keyboard reachable.
 - Delivery dates are written as day numbers and season names, not only relative ("soon").
 - Reduced motion disables the availability-bar animation.
+- Keyboard path: Shop card → quote drawer → substitutes → order form → Review → receipt, with the drawer reachable by Enter, Escape closing it and focus returning to the card.
+- At 360 px the quote build-up, rationing panel and margin rows stack as labelled lines with no horizontal overflow, quantity steppers keep 44 px targets, and axe is clean for serious/critical; the availability bar's name includes "380 of 500 units", not just its width.
 
 ## Player mental model and learnability
 
@@ -102,6 +110,8 @@ The student feels the squeeze of a real farm economy: diesel jumps, fertilizer g
 - **Ordering without seeing the shock line** - prevention: the multiplier is on the card and repeated in the order preview; recovery: the receipt keeps the price actually paid even if the shock expires.
 - **Assuming a partial fill is a full order** - prevention: the preview says "380 can ship today, 120 later"; recovery: the order card shows shipped versus back-ordered and the refund rule.
 - **Losing the quote's reasoning** - prevention: each line names its source and as-of date; recovery: the drawer reopens from the receipt.
+- **A sold-out product shown as orderable at $0.00** - prevention: out-of-stock rows print "Sold out until day 214" with a notify action and are disabled with that reason, never a zero price; recovery: the substitute list and the notify-me option.
+- **A back-order read as a full delivery** - prevention: the preview splits "380 today / 120 later" and the receipt keeps the split with the credit rule; recovery: the order card lists shipped versus back-ordered and a cancel for the remainder.
 
 ## Emotional experience and pacing
 
@@ -132,6 +142,11 @@ The student feels the squeeze of a real farm economy: diesel jumps, fertilizer g
 - [ ] Rationing and substitutes are shown before the order, including a partial-fill preview.
 - [ ] The margin card shows how a shock changes enterprise profitability.
 - [ ] The same seed produces the same shocks and the same quotes.
+- [ ] No raw tool name, JSON or shock id appears on a Shop card or order dialog; the shock reads as a category and a percent.
+- [ ] The order dialog repeats the effective unit price and shock line next to the quantity choice, and the receipt's multiplier matches the preview exactly.
+- [ ] Quantity is bounded by availability and unit-labelled, and a partial fill is split in the preview as well as the receipt.
+- [ ] An out-of-stock product is disabled with a stated reason and a notify action, never shown at $0.00.
+- [ ] At 360 px the quote drawer and order dialog have no horizontal overflow and axe is clean for serious/critical.
 
 ## Core dependencies (out of scope)
 

@@ -166,7 +166,62 @@ function orderLines(
         : `scheduled for day ${delivery}`,
     tone: 'muted',
   });
+  const category =
+    product === undefined ? undefined : pickString(product, ['category']);
+  const shocks = (context.desks?.market?.supplyShocks ?? []).filter(
+    (shock) =>
+      shock.affectedProductIds?.includes(productId) === true ||
+      (category !== undefined &&
+        shock.affectedProductCategories?.includes(category) === true),
+  );
+  for (const shock of shocks) {
+    lines.push({
+      label: 'Supply',
+      value: [
+        shock.shockId,
+        shock.rationingPct === undefined
+          ? undefined
+          : `${shock.rationingPct}% rationed`,
+        shock.priceMultiplier === undefined
+          ? undefined
+          : `price ×${shock.priceMultiplier}`,
+      ]
+        .filter((entry): entry is string => entry !== undefined)
+        .join(' · '),
+      tone: 'warning',
+    });
+  }
   return lines;
+}
+
+/** Cash before and after for actions that move one named amount. */
+const CASH_SIGNS: Readonly<Record<string, 1 | -1>> = {
+  borrow: 1,
+  repay: -1,
+  'pay-payroll': -1,
+  'deposit-margin': -1,
+};
+
+function amountLines(
+  action: GameActionView,
+  choice: GameChoice,
+  context: TurnContext,
+): ActionSummaryLine[] {
+  const sign = CASH_SIGNS[action.id];
+  const cash = context.finance?.cashCents;
+  if (sign === undefined || cash === undefined) return [];
+  const amount =
+    chosenNumber(choice, 'amountcents') ?? chosenNumber(choice, 'amount');
+  if (amount === undefined || amount <= 0) return [];
+  const after = cash + sign * amount;
+  return [
+    { label: 'Cash now', value: money(cash), tone: 'muted' },
+    {
+      label: 'Cash after',
+      value: `${money(after)} est.`,
+      tone: after < 0 ? 'danger' : 'muted',
+    },
+  ];
 }
 
 function buyLivestockLines(
@@ -430,5 +485,5 @@ export function actionSummaryLines(input: {
         return [];
     }
   })();
-  return [...targetLines, ...specific];
+  return [...targetLines, ...specific, ...amountLines(action, choice, context)];
 }

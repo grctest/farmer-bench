@@ -45,6 +45,10 @@ You are the farmer who reads the fine print and keeps a calm ledger: you buy the
 | Review property tax | Property-tax card | - | Shows installments and what the Night posted |
 | Close the year | Close sheet | - | P&L, balance sheet and cash flow with a trial balance check |
 
+- **Estimated payment:** a bounded currency input (0 to cash on hand) in $, defaulted to the shortfall against the safe harbour, with cash after shown beside it.
+- **What-if fields:** visibly marked "preview" and never written to state; each preview field sits beside the engine's actual value so the two cannot be confused.
+- **Asset purchase:** the asset is a picker from owned and buyable items with basis on the row; the election applied is a read-only named value, not a typed code.
+
 ## Screens and panels
 
 - **Tax desk header:** estimated tax due, prepaid tax, property tax next, filing window countdown, basis this year, a "read the forms" link.
@@ -62,6 +66,8 @@ You are the farmer who reads the fine print and keeps a calm ledger: you buy the
 - **After commitment:** basis ledger row, a receipt, and a journal line ("Bought combine: basis $120,000; MACRS scheduled; no §179 elected this year").
 - **Warnings:** filing window closing, estimated tax unpaid, property tax due, a sale with gain not yet posted, unsupported deduction ignored.
 - **Never hide:** that an expensing alias was ignored because no election mutation exists, that a what-if is not a filing, or that a penalty has a reason and a rate.
+- **In-dialog receipt:** each purchase, payment and filing ends on a receipt - basis recorded, depreciation or expensing applied, cash out and tax due or refund - with the journal line and a link to the basis ledger.
+- **Deal visible before commitment:** the filing dialog shows assessed tax, prepayments applied and the cash effect before the file button; the purchase dialog shows basis and the depreciation schedule before the money moves.
 
 ## Progression and unlocks
 
@@ -92,6 +98,8 @@ You are the farmer who reads the fine print and keeps a calm ledger: you buy the
 - Forms and close statements have table views with text summaries.
 - Reduced motion turns off count-ups; final numbers appear.
 - 8th-grade copy; "basis", "depreciation", "§179", "MACRS", "prepayment" and "underpayment penalty" are explained on first use.
+- At 360 px the desk header, basis ledger and filing checklist stack without horizontal overflow; money fields keep 44 px targets, and axe reports no serious/critical violations with the filing dialog open.
+- Filed, due, ignored and penalty states are words in the accessible name, not only an icon colour.
 
 ## Player mental model and learnability
 
@@ -107,6 +115,8 @@ You are the farmer who reads the fine print and keeps a calm ledger: you buy the
 - **The penalty appears without a cause** - prevention: the receipt explains the shortfall and rate; recovery: next year's estimate suggestion.
 - **A land sale gain is assumed to post immediately** - prevention: the sale card shows when the gain posts; recovery: the ledger row once posted.
 - **The public report is assumed to be the full statements** - prevention: the close sheet labels each view and the trial-balance check; recovery: the named enabling view.
+- **A what-if is mistaken for an election** - prevention: preview fields are styled, labelled "preview, not filed", and the actual election value sits beside them; recovery: the filed return shows the real treatment.
+- **A figure the engine has not published reads as $0 tax** - prevention: it says "not published", never zero; recovery: the link to the engine report.
 
 ## Emotional experience and pacing
 
@@ -140,6 +150,11 @@ You are the farmer who reads the fine print and keeps a calm ledger: you buy the
 - [ ] Property-tax installments show dates and posted amounts.
 - [ ] The close sheet reconciles the trial balance and labels each statement view.
 - [ ] The recap separates tax due, refunds, penalties, property tax and gains.
+- [ ] Assets, parcels and filings are pickers; no raw id or tool name appears on the Tax desk.
+- [ ] Payment amounts are bounded by cash and defaulted to the safe-harbour shortfall, with cash after shown.
+- [ ] What-if fields are labelled preview and cannot mutate state; the engine-recorded election is shown beside them.
+- [ ] The filing preview shows assessed tax, prepayments and refund or penalty before confirm, and the receipt repeats them.
+- [ ] At 360 px there is no horizontal overflow, axe is clean for serious/critical, and a test names that a what-if does not change the filed return.
 
 ## Core dependencies (out of scope)
 

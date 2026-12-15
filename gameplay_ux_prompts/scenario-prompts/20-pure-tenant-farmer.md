@@ -48,6 +48,9 @@ Everything you farm belongs to someone else - and you are still a farmer. Your s
 | Apply for a grant / close program documents | Acres checklist | Program, documents | Creates the application or completes it |
 | Collect a program payment | Finance desk | Payment id | Posts the payment once |
 
+- Parcel and structure are pickers fed from the Land desk's own list, never a typed parcel id; term is a bounded whole number of years; the acreage field shows the parcel's available acres as its maximum and refuses more.
+- Rent, share and installment fields carry their units ($/acre, % share, $) and default from the selected parcel's published terms; a flex-rent figure is labelled "estimate until the trigger" rather than prefilled as settled.
+
 ## Screens and panels
 
 - **Tenancy header:** leased acres by structure, owned acres (0), rent due with days, next notice window, remaining-rent liability, tenant NAV.
@@ -65,6 +68,8 @@ Everything you farm belongs to someone else - and you are still a farmer. Your s
 - **After commitment:** a lease row and fields on the map, a rent item on the wall, a journal line ("Leased 160 acres, fixed rent, two installments; notice due by day 185").
 - **Warnings:** notice window closing, rent overdue, share settlement due, acreage report mismatched to planted history, lease expiring next season.
 - **Never hide:** that remaining rent is a liability, that a flex rent is an estimate until the trigger, or that the land is not owned.
+- **In-dialog receipt:** signing a lease ends on a receipt inside the same dialog - parcel, structure, rent per installment, notice date, fields materialized and cash effect - staying until dismissed, with "Take another lease"; clearing rent and settling a share use the same receipt shape.
+- **Deal visible before commitment:** the Take/Settle/Notice forms show the remaining rent after this action, cash before -> after, and the one consequence (fields released, share posted) beside the confirm button.
 
 ## Progression and unlocks
 
@@ -95,6 +100,8 @@ Everything you farm belongs to someone else - and you are still a farmer. Your s
 - The tenant map has a table alternative listing each field and its lease.
 - Reduced motion turns off map and count-up effects; rent and NAV values appear final.
 - 8th-grade copy; "crop-share", "flex", "installment" and "notice window" are explained on first use.
+- At 360 px the lease board collapses to one card per lease, with rent, notice countdown and the verb row wrapping under the parcel name - no horizontal scroll - and every Settle/Notice/Renegotiate/End control is at least 44 px tall.
+- Axe reports no serious or critical violations on the Land desk and with a lease dialog open; the map's lease pattern has a text legend, and each field's accessible name includes its lease, matching the visible label.
 
 ## Player mental model and learnability
 
@@ -110,6 +117,8 @@ Everything you farm belongs to someone else - and you are still a farmer. Your s
 - **Remaining rent is double-counted in NAV or forgotten as a liability** - prevention: one rent bucket labeled "remaining lease obligation" in the NAV breakdown; recovery: the recap reconciles it to the paid installments.
 - **Leased land is mistaken for owned equity** - prevention: the map pattern and the NAV label "leased possession - not owned"; recovery: the recap shows the distinction.
 - **A crop-share settlement is assumed to match last year** - prevention: the sheet shows the period price and both shares as estimates before posting; recovery: the receipt reconciles to the shared price.
+- **A disabled lease verb with no visible reason** - prevention: a row whose Settle is unavailable (no shared price yet) says why on the row, not in a tooltip; recovery: it links to the price source or the waiting period.
+- **The rent dialog traps focus with no way back** - prevention: Escape closes with a discard guard when terms are edited, and focus returns to the lease row that opened it; recovery: the draft is kept so a mistaken Escape loses nothing.
 
 ## Emotional experience and pacing
 
@@ -144,6 +153,11 @@ Everything you farm belongs to someone else - and you are still a farmer. Your s
 - [ ] Remaining rent is a visible liability in NAV and leased land is never valued as owned.
 - [ ] Termination releases fields and parcel consistently, with no orphaned field.
 - [ ] An acreage report mismatch is shown field by field with a correction path.
+- [ ] No raw lease, parcel or tool id appears on the Land desk; ids live only in a disclosure or hover title.
+- [ ] Every tenancy number (acres, $/acre, % share, $ per installment) is bounded, unit-labelled and prefilled from the parcel's published terms where safe.
+- [ ] The rent, share and notice forms show remaining rent and cash before -> after next to the choice, and end on an in-dialog receipt with a repeat action.
+- [ ] The Land desk is axe-clean, has no horizontal overflow at 360 px, and Escape returns focus to the lease row.
+- [ ] A test names the behaviour: a missed notice window renders the renewal card with the new term and next window, not a silent row change.
 
 ## Core dependencies (out of scope)
 

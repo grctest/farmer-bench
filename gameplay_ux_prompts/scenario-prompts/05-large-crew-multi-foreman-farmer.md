@@ -46,6 +46,7 @@ You run an operation too big to do yourself, so you build something bigger than 
 | Answer a blocker | Review inbox > Message | Clarification or refusal | Keeps the task and the message thread visible |
 | Pay payroll | Payroll card | Amount, comp | Clears the due date; posts wages, withholding and premium |
 | File labour papers | Compliance calendar | Filing | Avoids the late penalty and the follow-up charge |
+| Set spend limit (detail) | Worker record > Authority | Dollar field bounded 0 to cash on hand, step $50, defaulting to the current limit; worker and manager are pickers labelled by name, role and reports count, never ids | Saves the limit; a limit above cash is explained inline, and the approval requirement updates on the same screen |
 
 ## Screens and panels
 
@@ -64,6 +65,8 @@ You run an operation too big to do yourself, so you build something bigger than 
 - **After commitment:** a journal line in plain language, an inbox result linked to the worker or task, cash and withholding deltas, and the updated queue.
 - **Warnings:** span full, payroll due, worker exhausted, certification missing, standing duty overdue, resignation risk rising.
 - **Never hide:** withheld pay, a rejection reason, the approval requirement, or the difference between a proposed and a queued task.
+- **The deal is visible before commitment:** the delegate, hire and promote dialogs restate the task, the worker's qualification and rest, the supervisor, whether approval is required and why, the span slot used, and the wage or approval effect before Confirm.
+- **In-dialog receipt:** a verified task or a paid payroll ends with a receipt in the dialog - verdict, withheld or released pay, each payroll line, the lesson, and "Review another" - instead of a toast and a closing dialog.
 
 ## Progression and unlocks
 
@@ -95,6 +98,8 @@ You run an operation too big to do yourself, so you build something bigger than 
 - Money in tabular figures with units; hours and dollars are never mixed in one field.
 - Message threads are plain text with a visible sender and day.
 - Reduced motion removes node animations and count-ups; the numbers are final.
+- 360 px width is the reference phone: the org chart falls back to an indented tree list with the same span counters, the roster becomes one card per worker, and nothing forces horizontal page scroll.
+- Every row action is at least 44 px, axe reports no serious or critical violations with the review thread open, and each control's accessible name matches its visible label ("Verify task", not "verify").
 
 ## Player mental model and learnability
 
@@ -111,6 +116,8 @@ You run an operation too big to do yourself, so you build something bigger than 
 - **A rejected task reads as lost work** - prevention: rejection keeps the task and names the next action; recovery: reinstruct from the thread.
 - **The span limit reads as a bug** - prevention: the chart shows "4 of 4" on the node; recovery: promote a foreman or move a report.
 - **A withholding is read as a fee** - prevention: the payroll receipt labels it "review withholding" with the failed task link; recovery: open the task and re-review.
+- **A blank certification cell reads as "certified for anything"** - prevention: "No certificate - tasks needing one are hidden", not an empty cell; recovery: the worker record lists the tasks they may take.
+- **The org chart is unusable at 360 px** - prevention: the tree-list fallback below 480 px keeps every span counter and manager action; recovery: the chart is an enhancement over the list, never the only view.
 
 ## Emotional experience and pacing
 
@@ -144,6 +151,11 @@ You run an operation too big to do yourself, so you build something bigger than 
 - [ ] A failed review withholds pay and links back to the task.
 - [ ] Each labour filing shows its due date, status and penalty exposure.
 - [ ] The season summary reconciles wages, penalties and completed work to cash and NAV.
+- [ ] No raw tool name, JSON or id appears on the People desk; workers, managers and tasks are pickers labelled by name, role and task.
+- [ ] Every wage, spend limit, hours and span number is bounded, unit-labelled and defaulted where safe; withheld pay is never folded into a fee.
+- [ ] The delegate and payroll dialogs show the deal - approval requirement, span slot, wage, withholding - before Confirm, and each ends in an in-dialog receipt.
+- [ ] With the review thread open: axe is clean for serious/critical violations, the org chart and thread are keyboard-complete, and 360 px has no horizontal overflow.
+- [ ] A test names the cycle refusal and the approval rule: a loop in the org chart is refused in plain language, and an over-limit task cannot be queued without approval.
 
 ## Core dependencies (out of scope)
 

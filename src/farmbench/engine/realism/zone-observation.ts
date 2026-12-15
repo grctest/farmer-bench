@@ -1,11 +1,7 @@
-/** Realism zone/pen observation readers: additive, empty without zone/pen detail.
- *
- * Purpose: everything here is a pure reader over zone/pen truth; a state
- * without zones, cohorts or a grid (the legacy standard shape) gets empty
- * slices, so its observations are byte-identical with this module present or
- * absent.
- * Owner: engine/realism/. Sync: observe.ts delegates its zone slices here;
- * the wake/quiet-day helpers are consumed by tools/registry/clock.ts.
+/**
+ * Zone/pen observation readers: pure reads over zone/pen truth. A state without
+ * zones, cohorts or a grid gets empty slices, so its observations are
+ * byte-identical with this module present or absent.
  */
 import type { AlertObservation } from '../observe.ts';
 import type {

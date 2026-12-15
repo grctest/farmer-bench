@@ -20,6 +20,11 @@ export type ValiditySummary = NonNullable<RunReportView['validity']>;
 export type ValidityRow = ValiditySummary['rows'][number];
 export type ValiditySecurity = NonNullable<ValiditySummary['security']>;
 export type SecurityRow = ValiditySecurity['rows'][number];
+export type BaselineEvidence = NonNullable<ValiditySummary['baselines']>;
+export type BaselineRowView = BaselineEvidence['rows'][number];
+export type BaselineFieldView = BaselineRowView['fields'][number];
+export type ValidityCompleteness = NonNullable<ValiditySummary['completeness']>;
+export type CompletenessRow = ValidityCompleteness['rows'][number];
 
 const STATE_LABELS: Record<ValidityRow['state'], GateState> = {
   pass: 'pass',
@@ -414,6 +419,309 @@ export function CatalogProvenanceSection({
   );
 }
 
+type BaselineState =
+  | BaselineEvidence['state']
+  | BaselineFieldView['state'];
+
+const BASELINE_STATE_LABELS: Record<BaselineState, string> = {
+  verified: 'verified',
+  match: 'match',
+  mismatch: 'mismatch',
+  'not-recomputed': 'not recomputed',
+};
+
+function baselineStateVariant(
+  state: BaselineState,
+): 'secondary' | 'destructive' | 'outline' {
+  if (state === 'verified' || state === 'match') return 'secondary';
+  if (state === 'mismatch') return 'destructive';
+  return 'outline';
+}
+
+function fieldValue(field: BaselineFieldView): {
+  readonly supplied: string;
+  readonly recomputed: string;
+} {
+  const supplied =
+    field.suppliedNavCents === undefined
+      ? (field.suppliedHash ?? 'not reported')
+      : `${field.suppliedNavCents} cents`;
+  const recomputed =
+    field.recomputedNavCents !== undefined
+      ? `${field.recomputedNavCents} cents`
+      : field.recomputedHash !== undefined
+        ? field.recomputedHash
+        : 'not recomputed';
+  return { supplied, recomputed };
+}
+
+/**
+ * Committed operator-baseline claim beside its recompute state. Supplied NAV
+ * and finalHash are claims; without a rerun artifact both rows read
+ * `not recomputed`, never a match, and the seed appears only as a digest.
+ */
+export function BaselineSection({ baselines }: { baselines: BaselineEvidence }) {
+  return (
+    <section className="space-y-2" aria-label="Baselines">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-sm font-medium">Baselines</h3>
+        <Badge variant={baselineStateVariant(baselines.state)}>
+          {BASELINE_STATE_LABELS[baselines.state]}
+        </Badge>
+        <Badge
+          variant={baselines.gate === 'fail-closed' ? 'secondary' : 'outline'}
+        >
+          {baselines.gate === 'fail-closed'
+            ? baselines.gateLabel
+            : 'Accepts supplied values - advisory'}
+        </Badge>
+      </div>
+      <p className="text-xs text-muted-foreground">{baselines.note}</p>
+      <p className="text-xs text-muted-foreground">
+        Claim source: {baselines.artifactPath} · seed digests:{' '}
+        {baselines.seedDigestScheme}
+      </p>
+      <dl className="grid gap-x-4 gap-y-1 text-xs md:grid-cols-2">
+        <dt className="text-muted-foreground">Rerun artifact</dt>
+        <dd>
+          not reported ·{' '}
+          <span className="select-all font-mono text-[11px]">
+            {baselines.rerun.command}
+          </span>
+        </dd>
+      </dl>
+      <p className="text-xs text-muted-foreground">{baselines.rerun.reason}</p>
+      {baselines.rows.length === 0 ? (
+        <p className="text-muted-foreground">
+          No baseline evidence for this run. Rerun the committed seed to verify
+          one.
+        </p>
+      ) : (
+        <ul className="space-y-2">
+          {baselines.rows.map((row) => (
+            <li key={row.id} className="rounded border p-2">
+              <div className="flex flex-wrap items-baseline gap-2">
+                <span className="font-mono text-xs text-muted-foreground">
+                  {row.driverId}
+                </span>
+                <Badge variant={baselineStateVariant(row.state)}>
+                  {BASELINE_STATE_LABELS[row.state]}
+                </Badge>
+              </div>
+              <dl className="mt-1 grid gap-x-4 gap-y-1 text-xs md:grid-cols-2">
+                <dt className="text-muted-foreground">Seed commitment</dt>
+                <dd className="select-all break-all font-mono text-[11px]">
+                  {row.seedDigest}
+                </dd>
+              </dl>
+              <table className="mt-1 w-full text-xs">
+                <caption className="sr-only">
+                  Supplied claim versus recomputed value per baseline field
+                </caption>
+                <thead>
+                  <tr className="text-left text-muted-foreground">
+                    <th scope="col" className="py-1 pr-2 font-medium">
+                      Field
+                    </th>
+                    <th scope="col" className="py-1 pr-2 font-medium">
+                      Supplied - unverified
+                    </th>
+                    <th scope="col" className="py-1 pr-2 font-medium">
+                      Recomputed
+                    </th>
+                    <th scope="col" className="py-1 font-medium">
+                      State
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {row.fields.map((field) => {
+                    const values = fieldValue(field);
+                    return (
+                      <tr
+                        key={field.field}
+                        className="border-t border-border/60"
+                      >
+                        <th
+                          scope="row"
+                          className="py-1 pr-2 text-left font-mono font-normal"
+                        >
+                          {field.field}
+                          <span className="ml-1 text-[10px] text-muted-foreground">
+                            {field.unit}
+                          </span>
+                        </th>
+                        <td className="py-1 pr-2 break-all tabular-nums">
+                          {values.supplied}
+                        </td>
+                        <td className="py-1 pr-2 break-all tabular-nums">
+                          {values.recomputed}
+                        </td>
+                        <td className="py-1">
+                          <Badge variant={baselineStateVariant(field.state)}>
+                            {BASELINE_STATE_LABELS[field.state]}
+                          </Badge>
+                          <span className="mt-0.5 block text-[10px] text-muted-foreground">
+                            {field.detail}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+const COMPLETENESS_STATE_LABELS: Record<CompletenessRow['state'], string> = {
+  pass: 'passing',
+  fail: 'failing',
+  missing: 'missing',
+  'not-evaluated': 'not evaluated',
+};
+
+function completenessStateVariant(
+  state: CompletenessRow['state'],
+): 'secondary' | 'destructive' | 'outline' {
+  if (state === 'pass') return 'secondary';
+  if (state === 'fail' || state === 'missing') return 'destructive';
+  return 'outline';
+}
+
+/**
+ * Section checklist with source labels and the missing-id report. Present and
+ * passing stay separate columns, and the completeness verdict is the server's
+ * projection - never recomputed here.
+ */
+export function EvidenceCompletenessSection({
+  completeness,
+}: {
+  completeness: ValidityCompleteness;
+}) {
+  return (
+    <section className="space-y-2" aria-label="Evidence sections">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-sm font-medium">Evidence sections</h3>
+        <Badge variant={completeness.complete ? 'secondary' : 'destructive'}>
+          {completeness.complete ? 'complete' : 'incomplete'}
+        </Badge>
+        <Badge
+          variant={completeness.wiring.releaseConsults ? 'secondary' : 'outline'}
+        >
+          {completeness.wiring.releaseConsults
+            ? 'Release consults completeness'
+            : 'Not consulted'}
+        </Badge>
+      </div>
+      <p className="text-xs text-muted-foreground">{completeness.note}</p>
+      <dl className="grid gap-x-4 gap-y-1 md:grid-cols-2">
+        <dt className="text-muted-foreground">Sections present</dt>
+        <dd className="tabular-nums">
+          {completeness.presentCount} of {completeness.requiredIds.length}{' '}
+          mandatory
+        </dd>
+        <dt className="text-muted-foreground">Sections passing</dt>
+        <dd className="tabular-nums">{completeness.passingCount}</dd>
+        <dt className="text-muted-foreground">Missing ids</dt>
+        <dd className="break-all font-mono text-xs">
+          {completeness.missingIds.length === 0
+            ? 'none'
+            : completeness.missingIds.join(', ')}
+        </dd>
+        <dt className="text-muted-foreground">Failing ids</dt>
+        <dd className="break-all font-mono text-xs">
+          {completeness.failingIds.length === 0
+            ? 'none'
+            : completeness.failingIds.join(', ')}
+        </dd>
+        <dt className="text-muted-foreground">Release wiring</dt>
+        <dd className="text-xs">
+          {completeness.wiring.detail}{' '}
+          <span className="select-all font-mono text-[11px]">
+            {completeness.wiring.step}
+          </span>
+        </dd>
+      </dl>
+      <div className="overflow-auto">
+        <table className="w-full text-xs">
+          <caption className="sr-only">
+            Evidence sections with gate id, plain name, present, passing,
+            source and state
+          </caption>
+          <thead>
+            <tr className="text-left text-muted-foreground">
+              <th scope="col" className="py-1 pr-2 font-medium">
+                Gate
+              </th>
+              <th scope="col" className="py-1 pr-2 font-medium">
+                Section
+              </th>
+              <th scope="col" className="py-1 pr-2 font-medium">
+                Present
+              </th>
+              <th scope="col" className="py-1 pr-2 font-medium">
+                Passing
+              </th>
+              <th scope="col" className="py-1 pr-2 font-medium">
+                Source
+              </th>
+              <th scope="col" className="py-1 font-medium">
+                State
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {completeness.rows.map((row) => (
+              <tr key={row.gateId} className="border-t border-border/60">
+                <th
+                  scope="row"
+                  className="py-1 pr-2 text-left font-mono font-normal"
+                >
+                  {row.gateId}
+                </th>
+                <td className="py-1 pr-2">
+                  {row.name}
+                  {row.required ? null : (
+                    <span className="ml-1 text-[10px] uppercase text-muted-foreground">
+                      conditional
+                    </span>
+                  )}
+                </td>
+                <td className="py-1 pr-2 tabular-nums">
+                  {row.present ? 'yes' : 'no'}
+                </td>
+                <td className="py-1 pr-2 tabular-nums">
+                  {row.passing ? 'yes' : 'no'}
+                </td>
+                <td className="py-1 pr-2 text-muted-foreground">{row.source}</td>
+                <td className="py-1">
+                  <Badge
+                    variant={completenessStateVariant(row.state)}
+                    aria-label={`${row.gateId} ${row.name}: ${COMPLETENESS_STATE_LABELS[row.state]}`}
+                  >
+                    {COMPLETENESS_STATE_LABELS[row.state]}
+                  </Badge>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {completeness.presentCount === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          No evidence bundle is stored with this run. Collect evidence from a
+          seed-1 season.
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
 export function EvidenceCard({ report }: { report: RunReportView }) {
   const validity = report.validity;
   const outcome = report.score?.outcome ?? report.item.outcome ?? 'no score';
@@ -471,8 +779,16 @@ export function EvidenceCard({ report }: { report: RunReportView }) {
         </section>
       )}
 
+      {validity?.completeness === undefined ? null : (
+        <EvidenceCompletenessSection completeness={validity.completeness} />
+      )}
+
       {validity?.security === undefined ? null : (
         <V9SecuritySection security={validity.security} />
+      )}
+
+      {validity?.baselines === undefined ? null : (
+        <BaselineSection baselines={validity.baselines} />
       )}
 
       {report.catalogProvenance === undefined ? null : (

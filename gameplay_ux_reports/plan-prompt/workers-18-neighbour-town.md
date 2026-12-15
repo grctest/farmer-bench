@@ -4,120 +4,124 @@
 
 ## Verdict
 
-Partially supported - Milltown is a neighbour record with standing and `donate`/`trade_with_neighbour` exist as generic specialist forms, but there is no town card, events feed, donation dialog with a distance check and non-cash preview, receipt, or standing history, and a town gift is indistinguishable from a food-bank gift in the UI.
+Partially supported - Milltown is a real donation counterparty with standing, a daily intake cap, a donation history and a town board with events and rumours; but there is no Milltown card, no donation dialog that names the destination or checks its reach, no non-cash preview, and the town's events are not connected to the town's relationship.
 
 ## What the prompt asks for
 
-- Make the town a real counterparty: standing, donations, events and visible consequences.
-- Make town donations distinct from sales and from food-bank donations.
-- Teach distance limits: a donation has to be delivered within the town's reach.
-- Keep the interaction warm but working: no home-life or social simulation.
-- Provide the Milltown card ("Milltown, town", 2.5 km south, standing band, today's events, Donate).
-- Provide a donation dialog: lot or cash, quantity, "Within town reach", and "No cash for produce gifts".
-- Provide a town events feed (harvest festival, food drive, storm relief) with dates and asks.
-- Provide a standing history timeline of donations, trades and complaints.
-- Provide the empty state "No town interactions yet. Check the events feed."
-- Before commitment: the standing effect, the distance result and the non-cash guarantee for produce.
-- Warn "This donation is out of the town's range" and "The town is not accepting this kind of gift today".
-- After commitment: a receipt, a standing delta and a journal line; a rejection is specific and leaves inventory untouched.
-- Stage the teaching: the town card and events first, then a donation and receipt, then events, then town programs.
-- Recover from out-of-range delivery (Change outlet, Cancel, lot kept), a full or closed town (Remind me), a complaint (Respond) and a replayed donation (blocked with the receipt shown).
-- Reuse hauling capacity when delivery is needed while keeping the town record separate from any sale, share standing bands, and show the AI donation decision and its non-cash result.
-- Accessibility: player units, receipts readable as a list, a plain dated feed, standing as number plus band, no map pulse under reduced motion, and gift-versus-sale labels.
+- The town as a real counterparty: standing, donations, events and visible consequences.
+- Town donations made distinct from sales and from food-bank donations.
+- Distance limits taught: a donation must be delivered within the town's reach.
+- A warm but working interaction with no home-life simulation.
+- Guided Farm: the Milltown card in Neighbours, the Donate to town action, the events feed and the standing history. Manual: community donation and reputation tools. AI cockpit: a town relationship view with standing, donations and event outcomes.
+- The loop: notice an event, donation opportunity or standing change -> open Milltown and pick Donate, Trade or Read events -> preview the distance check, standing gain and non-cash nature -> see a receipt and standing update -> keep donating or repair standing.
+- Actions: view the town; donate produce; donate cash; read events; respond to complaints; check distance; pick a destination that names its kind and re-runs the reach check.
+- A Milltown card with `Milltown, town`, 2.5 km south, standing, today's events and a Donate button.
+- A donation dialog with lot or cash, quantity, a distance result and `No cash for produce gifts`.
+- Before commitment: the standing effect, the distance result and the non-cash guarantee.
+- Warnings for out-of-range and not-accepting-today; a rejection that is specific and leaves inventory untouched.
+- After commitment: a receipt, a standing delta and a journal line.
+- An in-dialog receipt with the destination and standing line and `Give again`, then the town feed entry.
+- Unlocks: town card and events, receipt and standing history, seasonal asks, then town programs.
+- Recovery: out of range (Change outlet, Cancel), town full or closed (Remind me), a complaint (Respond), a replayed donation (blocked with the receipt shown).
+- Workers: donations may reuse hauling, but the town record stays separate from a sale; standing bands shared; AI mode shows the decision and its non-cash result.
+- Accessibility: player units, list-readable receipts, a plain dated event feed, standing as number plus band, reduced motion, gift-versus-sale labels, keyboard completeness, 360 px, 44 px, axe-clean, and a confirm name that says Milltown and gift.
 
 ## Current UX support
 
-Legend: yes = the surface does the job today; partial = some raw or adjacent support exists but the player-facing job is not done; no = nothing in the dashboard does it.
-
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Milltown card with distance, band, events and Donate | partial | partial | no | Milltown is a generic neighbour row (`neighbours-desk.tsx:171-192`, `:346-354`); the facts live in `neighbours.json:51-60`; no events exist |
-| Donate produce with lot and quantity | partial | partial | no | `donate` is a specialist tool (`tools/registry/community.ts:1380-1460`); the shared form renders `product` and `lotId` as free text because `entity-options.ts:61-103` has no lot source |
-| Donate cash | partial | partial | no | The same tool takes a cash branch (`tools/registry/community.ts:1380-1385`); no amount preview or charitable line is shown |
-| Read town events | no | no | no | No town-event state or feed exists in the engine or the dashboard |
-| Respond to a town complaint | partial | partial | no | `respond_to_complaint` exists (`tools/registry/community.ts:1748-1830`); no town card lists a complaint or prefills its id |
-| Distance check before commitment | partial | partial | no | The engine refuses at `tools/registry/community.ts:286-301` with distance and max, and `/preview` dry-runs it, but the dialog says nothing in advance |
-| Donation receipt | partial | partial | no | The inbox entry keeps text and raw details (`journal-panel.tsx:281-340`); there is no receipt card with lot, standing and no-cash lines |
-| Standing history | partial | no | no | `counterparty-plan.ts:287-305` lists records that mention the id; no signed delta or reason |
-| Food bank versus town versus sale | no | partial | no | Both are `neighbour` records; the distinction survives only as a raw `kind` field (`records.ts:78-90`), and sale channels are separate tools |
-| Empty state | no | no | no | The directory says "No neighbour or community records match" (`neighbours-desk.tsx:319-322`) |
-| AI town view | no | no | partial | `decision-trace.ts:3-83` has no community domain; donation calls group as Other and appear as log lines |
+| Milltown card: `Milltown, town`, 2.5 km south, standing, today's events, Donate | partial | partial | no | Record exists (`catalog/data/community/neighbours.json:50-60`); the row shows id, label, score and a risk badge (`neighbours-desk.tsx:176-197`); standing and community band appear in the panel header (`counterparty-panel.tsx:396-415`); distance and events are never on the row |
+| Donate produce / donate cash | partial | partial | no | `donate` tool (`community.ts:1385-1600`) exposed as a specialist action (`action-catalog.ts:2674-2704`) with no tailored fields; the counterparty picker labels raw ids (`entity-options.ts:257-273`) |
+| Destination picker names its kind and re-runs the reach check | no | no | no | The picker is a plain id list; the reach check happens only inside the engine at commit (`community.ts:292-303`) |
+| Donation dialog: lot or cash, quantity, distance result, `No cash for produce gifts` | no | no | no | No donate override in `action-fields.ts` or `tool-form-overrides.ts`; the generic form has no non-cash line |
+| Intake capacity and bounded quantity | partial | partial | no | `Intake N units left` badge (`counterparty-panel.tsx:412-414`) from the community slice (`community.ts:1535-1562`); no meter and no bound in the form |
+| Standing gain preview and non-cash guarantee | no | no | no | No donate case in `action-summary.ts`; standing is applied only at commit (`community.ts:1507-1520`, `:1581-1597`) |
+| Donation receipt with destination and standing line | partial | partial | no | Generic receipt (`action-dialog.tsx:883-981`); `standingGain` and `transferId` appear as generic detail rows through the outcome banner (`outcome-banner.tsx:217-246`) |
+| Donation history and standing timeline | yes | partial | no | `counterpartyCauses` reads donation history (`counterparty-plan.ts:384-405`); history projected (`observe-views.ts:2159-2169`); no dedicated timeline |
+| Town events feed | partial | no | no | Town board and event offers in the Info desk (`info-desk.tsx:704-...`, `:918-...`); not linked to Milltown's card |
+| Town rumour board | partial | no | no | `info-desk.tsx:533-565`, `:723-850`; glossary `glossary.ts:924-949` |
+| Out-of-range / closed / replayed refusal with recovery | partial | partial | no | Engine checks (`community.ts:292-303`, `:327-335`); `INTAKE_CAPACITY_EXCEEDED` copy (`language.ts:160-161`); out-of-range maps to the generic `INVALID_COUNTERPARTY` sentence (`language.ts:158-159`) |
+| Refusal leaves inventory untouched | yes | partial | no | Engine checks before any move (`community.ts:1434-1440`); the generic error surface shows the code |
+| In-dialog receipt and `Give again` | partial | partial | no | Receipt stage with `Do another` (`action-dialog.tsx:974-978`); no destination or standing line |
+| Empty state | no | no | no | `No matching actions.` (`counterparty-panel.tsx:353-355`) is not a town invitation |
+
+Legend: yes = the mode exposes the task end to end and legibly; partial = a generic or incomplete affordance exists; no = absent from that mode; n/a = the mode has no surface for it.
 
 ## Gaps
 
-- `src/_astro/src/components/game/neighbours-desk.tsx:26-44` matches `record.kind`, which `records.ts:78-90` has already reduced to `neighbour` for every community entry; the town, the food bank, the co-op and the farms therefore share one group and one generic fallback text.
-- `src/_astro/src/game/counterparty-plan.ts:163-199` reads only `reputation`, `regulatorStanding` and `coop` from the community slice (`protocol.ts:937-942`); the town's `pricedStanding`, `donatedPoints`, `complaints` and `band` that `communityReport` publishes (`engine/community.ts:515-528`) are dropped.
-- `src/_astro/src/components/game/counterparty-panel.tsx:140-153` builds quick actions by matching the town's record kind, which is `neighbour`, against tool text; `donate` can appear, but nothing labels it as a town gift rather than a food-bank gift.
-- `src/_astro/src/game/entity-options.ts:61-103` provides pickers for fields, herds, machines, products and records by kind, but no inventory lots, so the donation lot is typed by hand and a typo only fails after submit.
-- The distance rule exists in `engine/community.ts:104` (`TOWN_DONATION_MAX_DISTANCE_KM = 5`) and is enforced at `tools/registry/community.ts:286-301`, but Milltown is 2.5 km away, so the out-of-range failure can never be met in the shipped scenario and the lesson has no example.
-- `src/_astro/src/components/game/journal-panel.tsx:281-340` renders the donation result as text plus a raw `details` expander; there is no receipt with the lot, quantity, standing gain and the "no cash" line the prompt requires.
-- `src/_astro/src/game/action-catalog.ts:1188-1264` has no town verb, so Donate, Trade and Respond appear only as tool-index entries under the specialist branch (`:1233-1252`).
-- `src/_astro/src/game/language.ts:3-30` has no text for `INVALID_COUNTERPARTY`, `INTAKE_CAPACITY_EXCEEDED` or `UNKNOWN_NEIGHBOUR`, so a refused donation reads as "Invalid counterparty." with no distance or next outlet (`outcome-banner.tsx:179-191`).
+- **Milltown has no card.** It is one row among counterparties, grouped by role, showing `neighbour-town town 50`; its name, distance and south bearing are dropped by `rowFromFacts` (`counterparty-plan.ts:102-129`).
+- **The donation form is generic.** `donate` has no curated fields, no lot eligibility list, no quantity bound, and no destination explanation; it is only marked irreversible (`action-catalog.ts:2492-2507`).
+- **The reach check is invisible until refusal.** The engine compares the town's distance with `TOWN_DONATION_MAX_DISTANCE_KM = 5` (`community.ts:104`, `:292-303`), but the dialog never shows `Milltown · 2.5 km · within 5 km reach`, and the refusal sentence does not mention distance (`language.ts:158-159`).
+- **Nothing says a produce gift is non-cash.** The only hint is the tool description; there is no `No cash for produce gifts` preview or receipt line.
+- **Standing gain is not previewed.** The engine computes `appliedGain` at commit (`community.ts:1507-1520`), and the donated portion is neutralized in NAV (`community.ts:464-473`); the form shows neither.
+- **Town events are elsewhere and disconnected.** Event offers and rumours live in the Info desk (`info-desk.tsx:704-...`), not on the town's counterparty card, so `Read events` has no entry point from Milltown.
+- **The receipt is not a donation receipt.** It shows the action summary and cents lines, not the destination, the standing gain or a gift stamp (`action-dialog.tsx:883-935`).
+- **Refusal recovery is weak.** A closed intake or a duplicate leaves only a code; there is no `Remind me`, no original receipt for a replay and no `Change outlet`.
 
 ## Proposed UX
 
-- **Milltown card (Neighbours desk, town group):** "Milltown · town", "2.5 km south", "Standing 54 · Friendly", "Today: Food drive - canned or root crops, 3 days left", and a Donate button. A "Town" glyph distinguishes it from the food bank, which gets a basket glyph and the line "Food bank - intake capped daily."
-- **Donation dialog:** two tabs, Produce and Cash. Produce picks a lot from a real list with available quantity, then quantity; Cash takes an amount with the cash balance beside it. Both show "Destination: Milltown (2.5 km, within 5 km reach)" and, for produce, a locked line "No cash for produce gifts - this raises standing only."
-- **Preview before commit:** standing gain as an estimate with a band, the non-cash statement, the hauling crew-days needed, and the exact refusal reason if the gift would be rejected. Rejections keep the lot and amount.
-- **Receipt:** "Gift to Milltown · 120 bu corn · day 92", a standing line "+2 to 56", "No cash paid", and a link to the town history. Replayed donations show the original receipt instead of a new form.
-- **Town events feed:** dated rows - "Harvest festival, day 120 - asks for 200 bu of any produce", "Storm relief, day 180 - cash or hay" - with an Ask and Donate prefill; if the engine has no events, the card says "No town events today" rather than inventing them.
-- **Standing history:** reverse-chronological table with day, gift or trade, signed delta and reason.
-- **Complaint card:** "A noise complaint from town lowered standing by 4", with Respond.
-- **Empty state:** "No town interactions yet. Check the events feed or give what you can spare."
-- **Primary flow:** open Milltown -> read an event -> Donate -> pick a lot -> see the reach check and the no-cash line -> preview -> confirm -> the receipt and the standing line appear in the history.
+- **Milltown card** in Neighbours: `Milltown`, `Town`, `2.5 km south`, standing chip (`Friendly · 68/100`), `Today: Harvest festival`, `Intake 320 of 1,000 units left`, and `Donate`, `Events`, `History`.
+- **Donation dialog** with two tabs, `Produce` and `Cash`: a lot picker with quantity bounded by the lot and today's intake, or a cash amount bounded by cash; a destination line `Milltown · town · 2.5 km · within 5 km reach`; and a standing preview `+2 standing (donated points are neutral in NAV)`.
+- **Non-cash banner** above Confirm: `A produce gift earns no cash and no ticket. Cash gifts are separate.` The confirm button reads `Donate to Milltown`, never `Sell` or `Submit`.
+- **Distance row** that re-runs when the destination changes (`Milltown` or `Milltown Food Bank`), each naming its kind and what it does with the gift.
+- **Receipt stage:** `Donated 40 bu tomatoes to Milltown · +2 standing · no cash`, with `Give again` and a link to the standing history; a separate line for a cash gift, never summed with produce.
+- **Town event card** fed by the existing event offers, with date, ask, phase, fee and `Attend`; the same card is reachable from Milltown and the Info desk.
+- **Standing timeline:** donations (produce and cash as separate rows), trades and complaints with signed deltas and reasons.
+- **Empty state:** `No town interactions yet. Read the events feed or make a first donation.`
+- **Primary flow:** open Milltown -> read today's event -> Donate -> pick produce -> see `within reach`, `+2 standing`, `no cash` -> confirm -> receipt -> the event updates.
 
 ## Data and server needs
 
-- Project the town's community row from `communityReport` (`engine/community.ts:476-528`): id, name, kind, standing, pricedStanding, donatedPoints, band, complaints and distance, and keep the town distinct from the food bank.
-- Add `donationRules` (eligible kinds, town max distance) and the food-bank intake window to the community desk slice so the dialog can state reach and caps (`engine/community.ts:511-537`).
-- Add a donation history projection with transfer id, day, destination, lot, quantity, cash, standingDelta and replay status.
-- Add inventory lot options to `entity-options.ts` so the produce picker is not free text.
-- Expose the town-distance refusal fields (distanceKm, maxDistanceKm, reason, enablingTool) through `PreviewResult.details` (`protocol.ts:1240-1248`).
-- Add town events to the engine or, until then, keep the UI's "no events" state honest; events are not modelled today.
-- Map donation tools to a `community` domain in `decision-trace.ts` so the AI cockpit groups them instead of showing Other.
+- Render the published neighbour detail (`name`, `kind`, `distanceKm`, `bearing`, `standing`) and the donation rules (`townMaxDistanceKm`, intake) from the community slice (`observe-views.ts:2145-2171`, `community.ts:512-529`, `:1535-1562`).
+- Surface `donationRules.townMaxDistanceKm` beside the destination, or expose a read-only `check_donation` projection so the dialog can say in-range before commit.
+- Publish the lot eligibility result (`donationOutletDecision`, `community.ts:282-306`) to the dialog instead of only the post-commit code.
+- Include `standingGain`, `appliedGain`, `transferId` and the destination name in a typed donation receipt (`community.ts:1507-1520`).
+- Map the town-distance refusal to its own code and copy rather than the generic `INVALID_COUNTERPARTY` (`language.ts:158-159`).
+- Keep the event feed where it is (`info-desk.tsx:918-...`) but read the same rows from the Milltown card.
 
 ## Accessibility
 
-- Distance is shown in the player's unit setting with the reach limit beside it, never a bare number.
-- Receipts are a definition list readable line by line, not a graphic.
-- The events feed is a plain list with dates and no hover-only actions.
-- Standing is a number plus a band word plus a gauge; the band is never colour alone.
-- Reduced motion removes any map pulse on the town marker; the feed and receipt remain unchanged.
-- Buttons say "Donate produce" or "Donate cash" and sale buttons say "Sell", so a gift cannot be mistaken for a sale by label.
+- Distance in the player's unit setting with the reach limit beside it.
+- Receipts are lists, not colour-coded cards; produce and cash are separate labelled rows.
+- The event feed is a plain dated list; standing is number plus band.
+- Reduced motion removes map pulse; the feed remains.
+- Buttons distinguish gift from sale in their labels; the confirm accessible name is `Donate to Milltown, a gift with no cash`.
+- The dialog and feed are keyboard-complete, the card stacks at 360 px, and Donate keeps a 44 px target.
+- Axe is clean of serious/critical violations in the donation dialog.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows the Neighbours directory, has a lot or cash to give, and understands that a donation is not a sale.
-- **Likely misconception:** donating produce pays cash or counts as a sale. The dialog must say "No cash for produce gifts" and show only a standing gain, while the receipt repeats it.
-- **First success:** donate one lot to Milltown within range, see the receipt with no cash line, and watch the town history record it.
-- **Teaching order:** town card -> an event -> donate produce -> read the standing history -> respond to a complaint. Cash gifts and town programs come later.
+- **Likely misconception:** donating produce pays cash or counts as a sale. The dialog must say `No cash for produce gifts` and show only a standing gain.
+- **First success:** donate one lot to Milltown within range, see the receipt with no cash line, and watch the town feed record it.
+- **Teaching order:** open the town card, read an event, donate produce, read the standing history, then respond to a complaint.
 - **Safe practice:** the dialog checks distance and previews standing before confirming, and a rejected donation leaves inventory untouched.
 
 ## Usability risks
 
-- **Expecting payment for a produce gift** - prevention: the dialog and receipt label the gift as non-cash, with sale channels listed beside it; recovery: Sell from the same lot card.
-- **Delivering out of town range** - prevention: the dialog shows "Within town reach" or the distance and limit before confirming; recovery: Change outlet or Cancel with the lot kept.
-- **Confusing a town donation with a food-bank donation** - prevention: each destination card names its kind, icon and what it does with the gift; recovery: the history shows the destination per donation.
-- **Typing a lot id by hand** - prevention: replace the free-text lot with a lot picker that shows available quantity; recovery: the refusal keeps the form values.
-- **Trust risk: standing gain looks exact** - prevention: label it an estimate with a band until the engine settles it; recovery: the receipt shows the settled delta.
+- **Expecting payment for a produce gift** - prevention: the dialog and receipt label it non-cash; recovery: sale channels are listed beside the donation so the player can sell instead.
+- **Delivering out of town range** - prevention: the dialog shows `Within town reach` or the distance before confirming; recovery: `Change outlet` or `Cancel` with the lot kept.
+- **Confusing a town donation with a food-bank donation** - prevention: each destination names its kind and what it does with the gift; recovery: history shows the destination per donation.
+- **The distance check silently passing after the destination changes** - prevention: the reach result is re-run and restated for the newly chosen destination; recovery: the dialog blocks with the distance and `Change outlet`.
+- **A cash gift and a produce gift sharing one total row** - prevention: separate lines and buttons; recovery: the receipt and history list them apart.
 
 ## Emotional experience and pacing
 
 - **Before:** goodwill and curiosity about what Milltown needs.
 - **During:** a warm, simple choice - what to give and how much.
-- **After:** pride from the receipt and the standing gain; no sting when a gift is refused, just a clear reason.
+- **After:** pride from the receipt and standing gain; no sting when a gift is refused, just a clear reason.
 - **Peak and ending:** the event ask that matches something the farm grew this season is the peak; the standing timeline after a year is the ending. Remove any feeling that a gift was a transaction in disguise.
 
 ## Juice and feedback moments
 
-- **Donation receipt** (level 2): the receipt unfurls with the lot and standing lines; reduced motion: static receipt; sound: none.
-- **Town event arrives** (level 1): the event card enters the feed with its date; reduced motion: same; sound: soft bell, opt-in.
+- **Donation receipt** (level 2): the receipt unfolds with the lot and standing lines; reduced motion: static receipt; sound: none.
+- **Town event arrives** (level 1): the event card enters the feed with its date; reduced motion: same; sound: a soft bell, opt-in.
 - **Standing band change** (level 2): the band word updates with a one-line reason; reduced motion: word and number only; sound: none.
 
 ## Open questions
 
 - Is a non-cash donation satisfying, or does the player need a visible town benefit (a stand, a festival) to feel the gift landed?
-- What distance limit teaches "local" without feeling arbitrary - and should the shipped town ever sit outside it so the rule can be learned?
+- What distance limit teaches `local` without feeling arbitrary - is 2.5 km the right reach for a trucked donation?
 - Should cash gifts and produce gifts share one standing scale or reward different things?
 
 ## Acceptance criteria
@@ -130,26 +134,14 @@ Legend: yes = the surface does the job today; partial = some raw or adjacent sup
 - [ ] Standing changes are visible and persist.
 - [ ] A town donation is clearly distinct from a food-bank donation and from a sale.
 - [ ] Rejected donations leave inventory unchanged.
+- [ ] No raw tool name, JSON or town id appears on the town card; it reads `Milltown, town`.
+- [ ] Quantity and cash amounts are bounded and unit-labelled, and the distance check re-runs when the destination changes.
+- [ ] The dialog restates destination, distance result, standing gain and `No cash for produce gifts` before confirm, and ends in an in-dialog receipt.
+- [ ] A cash gift and a produce gift are never summed into one line.
+- [ ] At 360 px the card and dialog do not overflow, axe is clean of serious/critical violations, and a test names the out-of-range block.
 
 ## Core dependencies (out of scope)
 
-- Standing deltas, donation eligibility, distance limits, intake and cash-gift accounting are engine rules; the UX presents them.
-- The town catalog entry is catalog data; the UX reads it.
-- Town events (festivals, food drives, relief) are not modelled today; a feed needs engine state before it can be honest.
+- Standing deltas, donation eligibility, distance limits, intake and cash-gift accounting are engine rules (`community.ts:264-370`, `:464-473`, `:1385-1600`); the UX presents them.
+- The town catalog entry is catalog data (`neighbours.json:50-60`); the UX reads it.
 - No social or home-life simulation is intended.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
-  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
-- **Still open** (this report's own Gaps):
-  - `src/_astro/src/components/game/neighbours-desk.tsx:26-44` matches `record.kind`, which `records.ts:78-90` has already reduced to `neighbour` for every community entry; the town, the food bank, the co-op and the farms therefore share one group and one generic fallback text. - still open
-  - `src/_astro/src/game/counterparty-plan.ts:163-199` reads only `reputation`, `regulatorStanding` and `coop` from the community slice (`protocol.ts:937-942`); the town's `pricedStanding`, `donatedPoints`, `complaints` and `band` that `communityReport` publishes (`engine/community.ts:515-528`) are dropped. - still open
-  - `src/_astro/src/components/game/counterparty-panel.tsx:140-153` builds quick actions by matching the town's record kind, which is `neighbour`, against tool text; `donate` can appear, but nothing labels it as a town gift rather than a food-bank gift. - still open
-  - `src/_astro/src/game/entity-options.ts:61-103` provides pickers for fields, herds, machines, products and records by kind, but no inventory lots, so the donation lot is typed by hand and a typo only fails after submit. - still open
-  - The distance rule exists in `engine/community.ts:104` (`TOWN_DONATION_MAX_DISTANCE_KM = 5`) and is enforced at `tools/registry/community.ts:286-301`, but Milltown is 2.5 km away, so the out-of-range failure can never be met in the shipped scenario and the lesson has no example. - still open
-  - `src/_astro/src/components/game/journal-panel.tsx:281-340` renders the donation result as text plus a raw `details` expander; there is no receipt with the lot, quantity, standing gain and the "no cash" line the prompt requires. - still open
-  - `src/_astro/src/game/action-catalog.ts:1188-1264` has no town verb, so Donate, Trade and Respond appear only as tool-index entries under the specialist branch (`:1233-1252`). - still open
-  - `src/_astro/src/game/language.ts:3-30` has no text for `INVALID_COUNTERPARTY`, `INTAKE_CAPACITY_EXCEEDED` or `UNKNOWN_NEIGHBOUR`, so a refused donation reads as "Invalid counterparty." with no distance or next outlet (`outcome-banner.tsx:179-191`). - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

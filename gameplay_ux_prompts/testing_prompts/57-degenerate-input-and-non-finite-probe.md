@@ -41,6 +41,8 @@ You are the farmer who types the impossible: a zero-acre field to harvest, a per
 | Enter an unsafe integer | Money field | `9007199254740993` | Rejected at the boundary |
 | Check the hash | Witness footer | - | Hash finite or refused |
 | Check NAV | Witness footer | - | Finite and reconcilable |
+| Pick a field or herd for an edge case | Number edge | entity picker with area or head shown beside the name | The edge case uses that entity |
+| Type into the number field | Number field | text accepted first, then parsed; the allowed range and unit are shown under it | An invalid entry stays as text with an error |
 
 ## Screens and panels
 
@@ -57,6 +59,8 @@ You are the farmer who types the impossible: a zero-acre field to harvest, a per
 - **After commitment:** a specific rejection and an unchanged witness; a valid entry replaces the error in place.
 - **Warnings:** a value close to the safe-integer limit is amber with "this is the largest exact integer".
 - **Never hide:** a non-finite value that reached state, a hash that changed after a rejection, or a NAV that cannot be reconciled.
+- **The deal before commitment, in the student's words:** the preview says "zero acres will be refused because a harvest needs an area greater than zero", naming the rule rather than the code, before the submit.
+- **Receipt in place:** the rejection card stays with the code, the plain sentence, the unchanged value, the hash and NAV witnesses and a "Try a valid value" action; a valid entry replaces the error in the same card.
 
 ## Progression and unlocks
 
@@ -84,6 +88,8 @@ A worker or automation that computes a per-head value uses the same guard as the
 - The word "invalid" accompanies the icon and color, and the allowed range is read as text.
 - The number field is keyboard friendly, and the witness values can be copied.
 - Reduced motion: the rejection appears without shake; sound is opt-in.
+- **Keyboard path:** edge card -> number field -> submit -> rejection card -> try a valid value; the error is announced with `role="alert"` and focus returns to the field, never to the witness.
+- **Small screen and names:** at 360 px the witness footer stays a single column, `NaN`/`Infinity` render as literal text and not icons, no long unsafe integer forces horizontal scroll, and axe stays serious/critical clean with a rejection card open.
 
 ## Player mental model and learnability
 
@@ -99,6 +105,8 @@ A worker or automation that computes a per-head value uses the same guard as the
 - **A zero-acre harvest mints a negative lot** - prevention: the area guard runs before any lot math; recovery: the lot count witness.
 - **Trust risk - a poisoned hash is stable and looks valid** - prevention: the hash refuses non-finite input and the witness says so; recovery: compare against a pre-probe hash.
 - **A rejection is read as the game being broken** - prevention: the copy explains the limit and the valid range; recovery: the field keeps the last good value.
+- **A rejected value is silently cleared, so the student cannot see what they typed** - prevention: the invalid text stays in the field with the error; recovery: the field keeps the last good value behind it.
+- **A missing NAV witness reads as zero** - prevention: the witness shows "unavailable" with the reason, never `0`; recovery: the score check names the source.
 
 ## Emotional experience and pacing
 
@@ -129,6 +137,11 @@ A worker or automation that computes a per-head value uses the same guard as the
 - [ ] `NaN`, `Infinity`, fractional kilograms and unsafe integers are rejected at the schema boundary.
 - [ ] The canonical hash never produces a stable poisoned value.
 - [ ] NAV and the terminal outcome stay finite and reconcilable after every probe.
+- [ ] No player surface ever renders `NaN`, `Infinity` or a negative lot; a non-finite result reads "unavailable" with its source.
+- [ ] The number field keeps an invalid entry as text with a specific error, its allowed range and unit, and never silently clamps to a "better" number.
+- [ ] The rejection receipt stays with the unchanged hash and NAV witnesses and a next valid action.
+- [ ] The unsafe-integer limit is shown as a labelled boundary, not a magic number.
+- [ ] At 360 px the witness footer does not overflow, and a test asserts a zero-acre harvest mints no lot.
 
 ## Core dependencies (out of scope)
 

@@ -42,6 +42,8 @@ You are the reason the milk cheque is good. You know which cow is fresh, which i
 | Dry off | Lactation card | Herd | Ends lactation; shows the economics |
 | Collect milk | Tank strip | Herd, kg | Mints a raw milk lot |
 | Sell milk | Sale ticket | Lot, outlet | Prices by components and SCC after gates |
+| Set the collect amount | Tank strip > Collect | Herd, kg | A bounded whole-kg field (1 to the milking yield, default the yield) with the unit "kg" and the tank space left shown beside it |
+| Pick the sale lot | Sale ticket > Lot | Lot, outlet | A lot picker listing each minted lot with litres, grade and age; the outlet list shows the same gates and price basis on each |
 
 ## Screens and panels
 
@@ -59,6 +61,8 @@ You are the reason the milk cheque is good. You know which cow is fresh, which i
 - **After commitment:** the settled ticket, the cash line, and a journal entry naming any discount and its cause.
 - **Warnings:** tank above the safe temperature, SCC approaching the discount band, withdrawal active, cooler failed, dry-off due.
 - **Never hide:** a component penalty, an SCC discount, a dumped share, or the reason a load is refused. If the engine cannot expose the true tank temperature at sale (MC-01), the ticket must say "temperature gate checked at tank maximum" rather than imply a live reading.
+- **In-dialog receipt:** a sale settles on a ticket that stays in the dialog - seal, litres, grade, each adjustment, fees, net and the cash line, with the discount cause written out - until the player dismisses it.
+- **Deal before commitment:** the review repeats litres, grade, per-unit price, every adjustment, gate status and net on one screen, each line marked estimate or settled, and Back keeps the lot and outlet.
 
 ## Progression and unlocks
 
@@ -88,6 +92,8 @@ You are the reason the milk cheque is good. You know which cow is fresh, which i
 - The temperature chart has a text summary and a table toggle.
 - Reduced motion removes gauge animation; sound is opt-in.
 - 8th-grade copy; SCC, components, dry-off and Class III pricing explained on first use.
+- At 360 px the tank strip and sale ticket stack in one column with no horizontal overflow, and the collect field and ticket rows keep 44 px targets.
+- Axe reports no serious or critical violations with the sale ticket open; every ticket line's accessible name includes whether it is an estimate or settled.
 
 ## Player mental model and learnability
 
@@ -103,6 +109,8 @@ You are the reason the milk cheque is good. You know which cow is fresh, which i
 - **SCC is read as a health score, not a price gate** - prevention: the SCC badge shows the threshold band and the price effect; recovery: the history sparkline and the diagnostic result.
 - **A warm tank is not noticed until the dump** - prevention: temperature and the projected dump share are always on the strip; recovery: service or emergency cool, with the cost shown.
 - **Trust risk: the sale gate checks a clamped temperature** - prevention: the ticket labels how temperature was checked; recovery: the cold-chain history shows the real tank temperature.
+- **A missing component reads as zero fat** - prevention: a component the engine does not publish shows "not published", never 0%; recovery: the components card lists which bases are available.
+- **Sell is disabled with no visible reason** - prevention: the sell button names the failing gate (withdrawal, SCC or temperature) on its face; recovery: the gate chip links to the health board or the cold-chain card.
 
 ## Emotional experience and pacing
 
@@ -135,6 +143,11 @@ You are the reason the milk cheque is good. You know which cow is fresh, which i
 - [ ] Worker skill affecting price is shown as a line on the ticket.
 - [ ] Dry-off shows its economics before it is confirmed.
 - [ ] The season summary separates technical support from economic viability.
+- [ ] No raw tool name, JSON or product id appears on the tank strip or sale ticket; the lot is chosen from a labelled picker.
+- [ ] Collect kg is bounded, unit-labelled and defaulted, with the tank space remaining shown beside it.
+- [ ] Every ticket line is marked estimate or settled, and an unpublished component reads "not published", never 0.
+- [ ] A disabled sale names its failing gate on its face, and the review shows the whole deal before commitment.
+- [ ] At 360 px the ticket has no horizontal overflow and 44 px targets, axe is serious/critical clean, and Escape closes with focus returned to the tank strip.
 
 ## Core dependencies (out of scope)
 

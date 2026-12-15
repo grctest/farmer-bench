@@ -16,14 +16,9 @@ const PROVENANCE_FIELDS = [
 const ACRES_PER_HECTARE = 2.4710538147;
 const NITROGEN_PRODUCT_ID = 'fertilizer-n';
 /**
- * Provisional seed-cost share for SKUs priced at the one-cent-per-seed ledger
- * floor. Whole-cent pricing cannot represent realistic sub-cent seed costs, so
- * the margin table uses the same 10%-of-gross fallback as the live planting
- * estimate instead of the floor price. A sourced replacement is still needed
- * SKU prices; input purchases still use the catalog floor until then.
- *
- * Single source for the 10%-of-gross fallback shared with
- * engine/crop-valuation.ts.
+ * Provisional seed-cost share for SKUs at the one-cent-per-seed ledger floor:
+ * whole-cent pricing cannot represent sub-cent seed costs, so 10% of gross is
+ * used instead. Single source for the fallback shared with crop-valuation.
  */
 export const FLOOR_PRICED_SEED_COST_SHARE = 0.1;
 

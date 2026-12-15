@@ -41,6 +41,7 @@ You are the seed chooser. Every field is a little different - soil, stone, water
 | Plant | Field card > Plant | Field, crop, seed units, variety, machine, operator | Creates the planting work order and consumes seed |
 | File stewardship evidence | Stewardship panel > File | Document type, isolation record | Records refuge, isolation and cleanout evidence |
 | Relicense a seed lot | Stewardship panel > Relicense | Lot | Restores a legitimate purchase at the engine quote |
+| Review an order | Order drawer > Review | Variety, bags, refuge acres | Reads back the whole deal - bags and acres implied, unit price, deposit, delivery date, refuge acres, total - before Confirm; bags are a whole-number stepper bounded by stock cap and cash, and variety and field come from pickers, never typed ids |
 
 ## Screens and panels
 
@@ -59,6 +60,8 @@ You are the seed chooser. Every field is a little different - soil, stone, water
 - **Warnings:** short fill, supplier strike, stock cap, refuge shortfall, unlicensed seed, soil class that caps the variety's potential.
 - **Honest gaps:** when the ranking has no field input, the table says "general ranking - not adjusted for this field" rather than implying it is.
 - **Never hide:** the deposit, the restocking share, or why a planting was refused (seed SKU gate, refuge, cleanout).
+- **The deal before the commitment:** in the order drawer, unit price x bags, deposit, cash after and the one consequence that matters (refuge acres still owed, or the seed-SKU gate) sit above Confirm, so the button never reveals a new number.
+- **Receipt in the drawer:** after Confirm the drawer keeps a receipt - variety, bags, acres implied, deposit, delivery date, refuge line and total - with the refusal line and its next action when the order failed; it stays until dismissed and the basket shows the same numbers, never only a toast.
 
 ## Progression and unlocks
 
@@ -89,6 +92,8 @@ You are the seed chooser. Every field is a little different - soil, stone, water
 - The comparison table has a compact mode and a text export.
 - Reduced motion stops row reordering; the new order appears at once.
 - 8th-grade copy; "maturity", "refuge", "cleanout", "GDD" and "seed SKU" are explained on first use.
+- At 360 px the comparison table becomes one card per variety with the same cost and maturity labels - no horizontal scroll - and the drawer's Confirm is a 44 px sticky footer target.
+- Axe serious/critical clean on the seed board and the order drawer; each comparison row's accessible name reads variety, maturity and cost per acre, matching what the row shows.
 
 ## Player mental model and learnability
 
@@ -104,6 +109,8 @@ You are the seed chooser. Every field is a little different - soil, stone, water
 - **A short fill or strike is discovered at planting** - prevention: pending-order state and ETA on the board; recovery: alternate varieties or a new order.
 - **Refuge is attested, not planted** - prevention: the panel counts real planted acres, not typed claims; recovery: the contract gate names the shortfall.
 - **A saved-seed fine is a surprise** - prevention: the plant preview names the trait restriction and the fine; recovery: relicense or buy certified seed.
+- **A disabled Order button with an invisible reason** - prevention: when the stock cap, cash or refuge blocks the order, the reason is written on the button's face and the field it concerns is marked; recovery: the suggestion names the smallest fix (cut bags, register refuge, wait for the delivery).
+- **A missing market quote read as zero** - prevention: a destination with no offer shows "no offer today" with the board's refresh time, and the ranking keeps its own column; recovery: the market board reopens from the strip.
 
 ## Emotional experience and pacing
 
@@ -135,6 +142,11 @@ You are the seed chooser. Every field is a little different - soil, stone, water
 - [ ] Planting shows the variety and the seed actually consumed on the stand card.
 - [ ] Refuge and cleanout are counted from real planted acres, not caller claims.
 - [ ] A saved-seed or unlicensed lot is refused with the relicense or certified-seed path.
+- [ ] The order quantity is a whole-bag stepper bounded by stock cap, cash and refuge, with bags and the implied acres shown together.
+- [ ] Variety and field are pickers from the farm's own lists; no SKU or id is typed by hand.
+- [ ] The order drawer keeps its receipt - deposit, delivery date, total - until dismissed, and the basket shows the same numbers.
+- [ ] At 360 px the comparison has no horizontal overflow and every row keeps its cost and maturity labels.
+- [ ] A blocked order names its reason on the control, and axe reports no serious or critical violation on the board or the drawer.
 
 ## Core dependencies (out of scope)
 

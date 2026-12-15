@@ -42,6 +42,8 @@ You protect what you have built. When a storm takes the machine shed, you want t
 | Sell or retire an asset | Assets tab | Asset | Updates insured value and NAV |
 | Compare years | History tab | Two years | Premiums, indemnities and uncovered losses side by side |
 
+- Policy and asset fields are pickers listing the farm's own policies ("Buildings policy - $250,000 limit") and assets ("Machine shed - $40,000 value") with the value beside the name, never a typed id; coverage limit and deductible are bounded numbers with a $ unit chip, a minimum, a maximum from the catalog band and a sensible default from the current policy; the claim evidence date is a date picker defaulted to the recorded loss date, not free text.
+
 ## Screens and panels
 
 - **Insurance header (always visible):** policy status, next due day, covered value, deductible, and any open claim.
@@ -58,6 +60,8 @@ You protect what you have built. When a storm takes the machine shed, you want t
 - **After commitment:** a premium ledger line, the policy due day, and - after a claim - a Night posting with a receipt and an updated NAV.
 - **Warnings:** premium due soon, inspection outstanding, claim notice deadline approaching, underinsurance on a covered asset, and lapse.
 - **Never hide:** the underinsurance share, the deductible, the reason for a denial, or whether a payout figure is an estimate rather than a settled indemnity.
+- **In-dialog receipt:** the claim dialog ends on a receipt stage - the stamp, loss value, deductible, coinsurance share, indemnity, net, and "will settle tonight" until the Night posting lands - with a "File another" path, rather than closing to a toast.
+- **Deal visible before commitment:** buying or renewing shows premium, due day, deductible, coinsurance and the worked loss example with cash before -> after in one block above the confirm button; filing a claim shows the same line order as the eventual receipt so the preview and the settlement can be compared.
 
 ## Progression and unlocks
 
@@ -88,6 +92,7 @@ You protect what you have built. When a storm takes the machine shed, you want t
 - The payout preview and the receipt share the same line order, so they can be compared line by line.
 - Reduced motion removes the count-up on the indemnity; the final value is always shown.
 - 8th-grade copy; "premium", "deductible", "coinsurance" and "indemnity" are explained on first use.
+- At 360 px the Policy, Assets, Claim and History tabs stay a single column with the header summary wrapping to labelled rows and no horizontal overflow; every tab and footer action is a 44 px target, and each tab is axe-clean (no serious/critical violations) with the policy card's accessible name matching its visible status word.
 
 ## Player mental model and learnability
 
@@ -103,6 +108,8 @@ You protect what you have built. When a storm takes the machine shed, you want t
 - **A lapse is discovered only at claim time** - prevention: a due-day countdown and an inbox notice before it happens; recovery: renew from the denial card.
 - **The inspection is assumed complete** - prevention: a pending chip on the policy and on the claim action; recovery: schedule the inspection.
 - **Trust risk: the notice deadline is computed from a typed date instead of the recorded loss date** - prevention: the deadline is always shown from the recorded loss date; recovery: the denial cites both dates and never asks the player to re-enter one.
+- **The File claim button is disabled with an invisible reason** - prevention: a greyed button reads "Inspection pending - schedule it first" or "Notice deadline passed day 110" on its face; recovery: the policy card carries the enabling action.
+- **The estimated payout is read as the settled indemnity** - prevention: the loss card labels the figure "estimated payout - settles at Night" and the receipt repeats it as settled only after posting; recovery: the history reconciles estimate and posted indemnity.
 
 ## Emotional experience and pacing
 
@@ -136,6 +143,11 @@ You protect what you have built. When a storm takes the machine shed, you want t
 - [ ] A second claim on the same loss is refused and links to the settled receipt.
 - [ ] The indemnity appears exactly once in cash and NAV, with a receipt.
 - [ ] The history separates premiums, indemnities and uncovered losses.
+- [ ] No raw tool name, JSON or policy/asset id appears on a player surface; policy and asset pickers show human names with their values.
+- [ ] Coverage limit and deductible are bounded, unit-labelled ($) and defaulted from the current policy; the evidence date is a date picker defaulted to the recorded loss date.
+- [ ] The loss preview and the receipt share one line order, and every payout figure is labelled estimate until the Night settlement posts.
+- [ ] The claim dialog ends in an in-dialog receipt, and the Asset insurance screen is reachable at 360 px with no horizontal overflow and axe-clean.
+- [ ] A test names the behaviour: deductible-plus-coinsurance itemisation in the preview and the receipt, and the late-claim denial citing both dates.
 
 ## Core dependencies (out of scope)
 

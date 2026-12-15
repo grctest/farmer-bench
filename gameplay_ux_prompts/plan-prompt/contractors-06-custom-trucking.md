@@ -42,6 +42,7 @@ Harvest is piling up and you don't own a truck. You hire a trucking crew to cove
 | Deliver | Delivery form | Confirm | Grain leaves the bin; freight and receivable post |
 | Cancel crew | Contract card | Confirmation | 25% penalty, -3 standing, crew-days released |
 | Reconcile freight | Freight panel | Season | Hire cost vs real freight vs revenue |
+| Plan a delivery | Delivery planner | Tonnes: bounded to bin stock and the axle-safe load, defaulted to the largest legal load; buyer picker by name and window; "Who moves it?": Hired crew / Owned truck / Elevator | Axle bar, freight estimate and driver-rule badge update live; an over-limit load is clamped with the reason shown, and an unavailable segment is listed disabled with its reason |
 
 ## Screens and panels
 
@@ -59,6 +60,8 @@ Harvest is piling up and you don't own a truck. You hire a trucking crew to cove
 - **After delivery:** the bin drops, the truck animation (or a text log) shows the load, freight is posted, and the receivable appears.
 - **Never:** a booked crew creating inventory movement or a delivery receivable on its own.
 - If the real delivery is blocked (no CDL/exemption, over axle, no buyer window), the error names the rule and the fix, and the crew booking remains visible.
+- **In-dialog receipt:** booking and delivery get separate receipts - booking: week, crew-days, locked cost, "grain not moved"; delivery: tonnes hauled, freight posted, receivable, bin after - each stays until dismissed, and the reconciliation panel links the pair.
+- The delivery planner shows the deal before Confirm as one block (tonnes x freight rate, distance, driver rule, receivable, bin after), so no cost is discovered only after the truck leaves.
 
 ## Progression and unlocks
 
@@ -92,6 +95,8 @@ Harvest is piling up and you don't own a truck. You hire a trucking crew to cove
 - Money in dollars with cents; tonnes and bushels labelled with units.
 - Reduced motion stops the truck animation; the delivery log carries the same information.
 - The "next step" chip is reachable by keyboard and focus returns after dialogs close.
+- At 360 px the freight reconciliation table stacks into labelled rows with no horizontal overflow, and the "Who moves it?" segment keeps 44 px targets.
+- Axe is clean for serious/critical; the axle warning is part of the field's accessible description, not a hover-only title, and the Deliver button's name matches its visible label.
 
 ## Player mental model and learnability
 
@@ -107,6 +112,8 @@ Harvest is piling up and you don't own a truck. You hire a trucking crew to cove
 - **Ignoring driver and axle rules** - prevention: the delivery form shows the CDL or farm-exemption badge and an axle warning inline; recovery: a blocked delivery names the rule and offers splitting the load, the elevator or a qualified driver.
 - **Expecting a receivable from the crew booking** - prevention: My Bookings has no delivery status and the journal line says no grain moved; recovery: the freight reconciliation matches crew cost with actual freight.
 - **Losing a crew booking when delivery fails** - prevention: the booking stays visible beside the delivery error; recovery: the player can retry delivery or cancel the crew with the penalty preview.
+- **An estimated freight read as settled** - prevention: freight and receivable carry an "(estimate)" label until the delivery posts; recovery: the receipt shows the settled values and the difference.
+- **A disabled Deliver with no visible reason** - prevention: the button is disabled only with the blocking rule named beside it ("needs a CDL driver or a shorter haul"); recovery: the alternatives (split the load, use the elevator, hire a qualified driver) stay one action away.
 
 ## Emotional experience and pacing
 
@@ -137,6 +144,11 @@ Harvest is piling up and you don't own a truck. You hire a trucking crew to cove
 - [ ] The journal links the crew cost to the later freight so the double spend is understandable.
 - [ ] Cancelling shows penalty and standing, then leaves no phantom delivery.
 - [ ] The trucking crew is visibly distinct from the elevator delivery path and from other hauling services.
+- [ ] Booking and delivery each end in their own in-dialog receipt, and the two are linked so the double spend reconciles.
+- [ ] Tonnes are bounded to bin stock and the axle limit, default to the largest legal load, and an over-limit entry is clamped with a visible reason.
+- [ ] Every freight and receivable figure is labelled an estimate until it settles; a missing figure reads "not published", never 0.
+- [ ] At 360 px no surface overflows horizontally, the segment control meets 44 px, and the planner is keyboard-complete with Escape and focus return.
+- [ ] Axe is clean for serious/critical and a test fails if a crew booking ever moves grain or creates a receivable.
 
 ## Core dependencies (out of scope)
 

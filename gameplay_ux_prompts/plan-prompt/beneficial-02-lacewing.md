@@ -40,6 +40,8 @@
 | View releases | Field → Pests tab | None | Species, both targets, days remaining, suppression, status |
 | Plan batch release | Plan queue | Several fields | One submitted round with per-field totals |
 
+- The batch preview is a bounded table, not free text: each field row shows acres (read-only), per-field total and cap count with a running grand total, the target filter is a chip row of present pests, and the optional lot picker appears only when a real beneficial lot exists.
+
 ## Screens and panels
 
 - **Coverage matrix:** rows for beneficials, columns for the pests found, check marks for covered targets, price and duration beside each row. Lacewing's row shows two checks when both are present.
@@ -55,6 +57,8 @@
 - The efficacy band is shown as provisional with its source; the UI explains the suppression floor as "some pressure may remain even at full effect".
 - A release that expires without re-scouting produces a gentle reminder, not a penalty.
 - Rejected releases charge nothing and leave existing releases untouched.
+- **In-dialog receipt:** the release ends with a receipt - species, field, both targets covered, total charged, expiry date and release id - and a batch receipt lists each field's line before the grand total.
+- **Deal visible before commitment:** the dialog reads "40 ac x 2,200¢ = 88,000¢ - covers soybean aphid + corn rootworm - expires day 219", with the 0.3 band tagged "provisional", so the two-target coverage and the total are on screen before the button.
 
 ## Progression and unlocks
 
@@ -83,6 +87,8 @@
 - Target pests use full names with the chip text readable at AA contrast.
 - The countdown is expressed as a date and as days remaining, not only an animated ring.
 - Reduced motion disables the badge pulse and any pressure-bar tween.
+- Escape closes the planner and batch dialogs with a discard guard, and focus returns to the scouting card.
+- At 360 px the coverage matrix becomes labelled rows and the release card stacks with no horizontal overflow; target chips and the Release button keep 44 px targets, and axe is clean with the release dialog open.
 
 ## Player mental model and learnability
 
@@ -97,6 +103,9 @@
 - **Releasing on a field where the targets are stale** - prevention: lacewing is disabled with "scouting is stale" and a "Scout again" button; recovery: a fresh scouting report re-enables it.
 - **Missing the cap or a duplicate** - prevention: the cap meter and existing releases show before confirm; recovery: the error lists the releases and the nearest expiry with no charge.
 - **Assuming both targets are always covered** - prevention: the dialog notes coverage applies to targets the field still has; recovery: the active card shows both chips and the suppression band.
+- **A stale scouting report read as current** - prevention: the picker marks the report date and disables lacewing with "scouting is stale"; recovery: "Scout again" refreshes the targets.
+- **The two-target claim read as a guarantee** - prevention: the band is labelled provisional and the floor is explained; recovery: post-release scouting annotates the result beside the release.
+- **A missing acres value read as zero** - prevention: the dialog says "acres not available" and blocks Release; recovery: the field detail holds the acreage.
 
 ## Emotional experience and pacing
 
@@ -126,6 +135,11 @@
 - [ ] Expiry is visible and expired releases stay in history.
 - [ ] The comparison with a spray covers cost, duration and target breadth.
 - [ ] The post-release scouting result is linked to the release in the journal.
+- [ ] The dialog names both targets and marks which are actually present in the field before confirmation.
+- [ ] The per-acre price and total are shown together for a single release and per field in a batch.
+- [ ] The 35-day window appears as an exact expiry date, and the suppression band is labelled provisional with its floor explained.
+- [ ] A stale scouting report disables the release with a visible reason and a scout action.
+- [ ] At 360 px the coverage matrix and dialogs do not overflow horizontally, and axe is clean with the dialog open.
 
 ## Core dependencies (out of scope)
 

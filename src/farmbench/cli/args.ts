@@ -1,11 +1,6 @@
-/** Single spec-table CLI argument parser shared by every farmbench command.
- *
- * Purpose: one argument loop for the whole CLI so a new flag convention is
- * fixed in exactly one place. Each flag owns its spec (key + value parser);
- * values can only bind to their own flag, which fixes the old `--years`
- * fall-through where any numeric value was misread as years.
- * Owner: cli/args.ts. Sync: keep the exact error strings — cli tests assert
- * several of them verbatim.
+/** Single spec-table CLI argument parser shared by every farmbench command:
+ * one argument loop, each flag owning its spec, so values can only bind to
+ * their own flag. Keep the exact error strings; cli tests assert them verbatim.
  */
 
 /** Value parser for one flag; throws TypeError with the user-facing message. */

@@ -39,6 +39,10 @@ The student feels the kitchen-table conversation every farmer knows: the neighbo
 | Ignore it | Note → Dismiss | none | Journal records that it was ignored |
 | Review outcomes | Advice journal | Season | Source, advice, decision and result |
 
+- **Ask control:** topic is a picker of the questions the neighbour can answer, and the ask button states the real cost ("Free in cash - 0.25 owner-hours - answer tomorrow") so the morning is never spent invisibly.
+- **Pickers over ids:** notes, tasks and journals are opened by topic and date; no note id or tool name appears as a label.
+- **Units:** owner-hours are shown as "0.25 owner-hours" with the same format everywhere, and any money or yield figure in a note keeps its unit.
+
 ## Screens and panels
 
 - **Advisor tray.** A warm card with the neighbour's name, "free in cash", the owner-hour cost, the lag and a reliability meter labeled "hit or miss".
@@ -55,6 +59,8 @@ The student feels the kitchen-table conversation every farmer knows: the neighbo
 - The compare tray shows when a free source contradicts a paid one.
 - The journal, not the note, judges the source: the student sees the outcome over time.
 - Reading advice never silently changes inventory, cash or field state.
+- **Ask receipt:** asking ends in an in-dialog confirmation - question, owner-hours spent, the day the answer arrives and where it will appear - so the cost is acknowledged, not assumed.
+- **Deal before commitment:** the card shows "free in cash - 0.25 owner-hours - answer tomorrow - usually hit or miss" together before the player asks.
 
 ## Progression and unlocks
 
@@ -82,6 +88,9 @@ The student feels the kitchen-table conversation every farmer knows: the neighbo
 - The reliability meter is described in words ("hit or miss"), not just a bar.
 - The compare tray reads each source in a stable order with cost and confidence.
 - The owner-hour cost uses the same units and formatting across the game.
+- The advisor card and note reader are keyboard navigable: focus starts on the topic picker, the note is a readable article with headings, Escape closes the compare tray and returns focus to the card.
+- At 360 px the advisor tray, kitchen-table note and compare tray stack in one column with no horizontal overflow; the Ask and Compare buttons are 44 px targets.
+- Axe reports no serious or critical violations on the tray with the note open; the reliability meter's accessible name says "hit or miss" in words, matching its visible label.
 
 ## Player mental model and learnability
 
@@ -96,6 +105,8 @@ The student feels the kitchen-table conversation every farmer knows: the neighbo
 - **Asking with no owner-hours left** - prevention: the card shows the cost and disables the ask when the crew is spent; recovery: it offers to queue the question for tomorrow.
 - **Treating a rumour as fact** - prevention: the note footer splits fact from opinion; recovery: the compare tray opens the same question across all sources.
 - **Judging the source from one note** - prevention: the reliability meter is labeled "hit or miss"; recovery: the journal shows outcomes over three reads.
+- **Asking on a spent day without noticing** - prevention: the ask button is disabled with "no owner-hours left today" written next to it, and offers "queue for tomorrow"; recovery: the queued question appears with its answer day.
+- **A conversational aside read as a settled number** - prevention: the note footer separates fact from opinion and any figure says where it came from; recovery: "check the board" links to the real price.
 
 ## Emotional experience and pacing
 
@@ -125,6 +136,11 @@ The student feels the kitchen-table conversation every farmer knows: the neighbo
 - [ ] A wrong note is treated as a learning moment, not a bug.
 - [ ] Duplicate reads never charge twice.
 - [ ] Every irreversible action has a preview and a confirmation.
+- [ ] No raw tool name, note id or JSON appears on the tray or the note.
+- [ ] The cost line "free in cash - 0.25 owner-hours - answer tomorrow" is visible before the ask, not after.
+- [ ] The reliability band is stated in words, and the note separates fact from opinion.
+- [ ] Asking ends in an in-dialog confirmation with the answer day, not a silent queue.
+- [ ] A 360 px render of the note has no horizontal overflow, and axe reports no serious or critical violations.
 
 ## Core dependencies (out of scope)
 

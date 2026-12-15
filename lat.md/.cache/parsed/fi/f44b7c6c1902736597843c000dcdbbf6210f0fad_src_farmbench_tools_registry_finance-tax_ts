@@ -1,2 +1,2 @@
-v6:9573089037d5c0e73b097a47cf9a39f3391f646b
-{"path":"src/farmbench/tools/registry/finance-tax.ts","symbols":[{"name":"financeTaxToolEntries","kind":"const","startLine":41,"endLine":500,"signature":"const financeTaxToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.1679460000013933,"hashMs":0.04566999999951804,"cacheReadMs":1.6717229999994743,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":3.909057999997458}}
+v6:16630f2d449120da715a86037db3e54ac2c82f6b
+{"path":"src/farmbench/tools/registry/finance-tax.ts","symbols":[{"name":"financeTaxToolEntries","kind":"const","startLine":41,"endLine":507,"signature":"const financeTaxToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":1.1731789999976172,"hashMs":0.03757999999652384,"cacheReadMs":1.2618379999985336,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":2.3863669999991544}}

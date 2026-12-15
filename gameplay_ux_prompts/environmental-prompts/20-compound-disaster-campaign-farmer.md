@@ -41,6 +41,8 @@ The season has a boss, and you can see it coming. A named campaign rolls in - wi
 | Accept the stand | Squeeze dialog > Accept | - | Records the decision and returns to the season |
 | Review | Season recap | - | Stage-by-stage damage, response and outcome |
 
+- Squeeze dialog controls: the field is preselected from the ledger and shown with its stand, the crop is a picker, and the seed rate is a bounded stepper with its unit defaulted to the field's normal rate; the countdown to the window's close is a read-only clock and the keep-versus-replant lines update as the rate changes.
+
 ## Screens and panels
 
 - **Campaign banner:** the campaign name, the next stage and a countdown - calm and amber-toned, never a siren.
@@ -58,6 +60,8 @@ The season has a boss, and you can see it coming. A named campaign rolls in - wi
 - **After commitment:** the response receipt, the damage post and the compound ledger line.
 - **Warnings:** a stage inside the lead time, a playbook that will arrive late, an overflow risk, and the squeeze window closing.
 - **Never hide:** the compound factor, a claim that was denied, or the difference between a band and a settled loss.
+
+- **In-dialog receipt:** a playbook, claim, replant or accept ends on a receipt inside the dialog - the stage, the response, the cost and the compound ledger line - with "Do another" and "Done"; the squeeze dialog never closes into a toast.
 
 ## Progression and unlocks
 
@@ -86,6 +90,9 @@ The season has a boss, and you can see it coming. A named campaign rolls in - wi
 - Reduced motion: the stack settles without sweeping; the banner does not pulse.
 - Plain language for "compound", "band" and "squeeze" with tooltips.
 
+- The campaign timeline is a real table that stays readable at 360 px (stage, date band and state stack per row) with no horizontal overflow, and playbook rows keep 44 px targets.
+- Axe serious/critical clean with the squeeze dialog open; the hazard stack has a text summary as its accessible description, and the timeline rows' names match their visible stage and date.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** storms damage crops; a response takes time and money.
@@ -100,6 +107,9 @@ The season has a boss, and you can see it coming. A named campaign rolls in - wi
 - **A playbook is assumed to prevent all damage** - prevention: show a protection estimate range; recovery: the ledger shows actual damage beside it.
 - **The squeeze is missed under event noise** - prevention: a dedicated countdown and one alert; recovery: the dialog stays reachable after the window with the outcome.
 - **Trust risk:** a damage number that changes after the fact - prevention: mark posts as estimates until settled, then show the final with a timestamp.
+
+- **A playbook disabled with no visible reason** - prevention: a too-late playbook stays in the drawer with the reason ("needs 2 days' lead time, hail lands tomorrow") and the remaining options beside it; recovery: the next stage's options are listed.
+- **A stage's damage estimate read as the settled loss** - prevention: estimates carry the band and a timestamp until settled; recovery: the ledger replaces each with the settled figure and keeps the estimate for comparison.
 
 ## Emotional experience and pacing
 
@@ -130,6 +140,13 @@ The season has a boss, and you can see it coming. A named campaign rolls in - wi
 - [ ] Each playbook shows cost, crew, lead time and a protection estimate before commit.
 - [ ] The replant squeeze previews seed, labour, window and expected stand.
 - [ ] Unscheduled stages and unpublished values show honest unavailable states.
+
+- [ ] A playbook, claim, replant or accept ends in an in-dialog receipt with the stage, response, cost and compound ledger line.
+- [ ] The squeeze dialog preselects the field, uses a crop picker and a bounded unit-labelled seed-rate stepper defaulted to the normal rate, and shows the window countdown.
+- [ ] A too-late playbook is a disabled option with its lead-time reason and the remaining options beside it.
+- [ ] Unscheduled stages read "not scheduled", and damage estimates are marked until settled with a timestamp.
+- [ ] The timeline table at 360 px has no horizontal overflow, the squeeze dialog is axe serious/critical clean, and the hazard stack has a text summary.
+- [ ] A test names the behaviour: the compound view separates the sum of stages from the amplification.
 
 ## Core dependencies (out of scope)
 

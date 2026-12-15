@@ -4,110 +4,109 @@
 
 ## Verdict
 
-Partially supported - alfalfa can be seeded, cut, baled, stored and sold through the generic Crop desk, forage tooling and equipment desk, and the engine already models establishment, stand age with a 0.65 floor, per-cut forage quality, wet-bale heating and the +2% rotation credit to a follower, but the dashboard has no stand card with age and cuts, no cut planner or rain-on-windrow card, no bale-moisture decision at baling, no follower preview, and it labels the perennial stand "Annual" in the crop catalog.
+Partially supported - alfalfa can be seeded, mown, raked, baled, stored and sold, and the Equipment desk already shows a curing windrow with moisture, quality, rain hits and a bale-window estimate, but there is no stand card with age and cuts, no cut planner, no follower preview, and the crop catalog labels the perennial stand "Annual".
 
 ## What the prompt asks for
 
-- The baseline: stand id, stand age, cuts this year, GDD per cut toward 1,000 at the 5/30 °C base, soil pH, cutting work orders, hay lots with moisture, follower field and opening NAV.
-- A named trigger: seeding before Aug 10 or after Sep 10, a skipped or late cut, rain on the windrow, baling above 22%, repeated cutting pressure, or a forage buyer rejection.
-- The first effect: establishment factor, stand-age factor, cut quality, bale moisture, inventory and work-order state.
-- Compounding: stand thinning, forage-quality loss, rain damage, combustion hazard and grade decay, with stand age falling toward the 0.65 floor.
-- Spread: the +2% rotation quality to the follower field, wet bales heating in shared hay storage, sample lots at every buyer.
-- Persistence after the year boundary: stand age, thinning, missed cuts, rotation legacy and receivables - the central multi-year test.
-- A first warning for stand age, winterkill, cut window, rain forecast and bale moisture, each with the enabling tool.
-- Recovery at a real cost: re-seed, re-cut, re-condition bales, divert, or terminate and rotate.
-- Buyer truth: alfalfa forage grades and bale moisture consumed by processor, feed mill and coop alike.
-- Reconciliation of seed, lime, cutting, baling, freight, sale, receivable, liability and NAV exactly once.
-- Warnings for the closing seeding window, winterkill, the cut window, rain on the windrow, a bale above 22%, hay-store heating and a pending refusal; never hide stand decline, a sample lot, a heating hazard, or that re-conditioning cannot restore full value.
-- Moisture always as percent with the safe band in text; tonnes, dollars and days tabular.
+- See the baseline: stand id, stand age, cuts this year, GDD per cut toward 1,000, soil pH, cutting work orders, hay lots with moisture, follower field and opening NAV.
+- Name the trigger: seeding before Aug 10 or after Sep 10, a skipped or late cut, rain on the windrow, baling above 22%, repeated cutting pressure, or a forage buyer rejection.
+- Feel the first effect: establishment factor, stand-age factor, cut quality, bale moisture, inventory and work-order state.
+- Watch it compound: stand thinning, forage-quality loss, rain damage, combustion hazard and grade decay, with stand age falling toward the 0.65 floor.
+- See it spread: the +2% rotation quality to the follower field, wet bales heating in shared hay storage, sample lots at every buyer.
+- Find it again after the year boundary: stand age, thinning, missed cuts, rotation legacy and receivables - the central multi-year test.
+- Act on the first warning: stand age, winterkill, cut window, rain forecast and bale moisture, each with the enabling tool.
+- Recover at a real cost: re-seed, re-cut, re-condition bales, divert, or terminate and rotate.
+- Face the buyer: alfalfa forage grades and bale moisture consumed by processor, feed mill and coop alike.
+- Reconcile: seed, lime, cutting, baling, freight, sale, receivable, liability and NAV exactly once.
 
 ## Current UX support
 
+Legend: yes = a dedicated surface exists today; partial = reachable through a generic form, record dump or single-value gauge; no = nothing in the dashboard reads it.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Stand header: age, cuts, GDD per cut, pH, last cut quality, winterkill risk | partial | partial | partial | Field cards show stage, GDD% and soil water (`src/_astro/src/game/crop-plan.ts:71-174`; `src/_astro/src/components/game/crop-desk.tsx:984-1029`), and the Crop inputs card has a pH gauge (`crop-desk.tsx:387-400`). The engine projects `standAgeYears`, `standAgeFactor`, `expectedCutsPerYear`, `standLifeYears`, `cutIndex` and `forageStage` (`src/farmbench/engine/observe.ts:1013-1026`) but no frontend module reads them. |
-| Cut planner: window, expected quality and tonnage, rain forecast, crew and cutter | partial | partial | no | `harvest_field` is the only cut entry (`src/_astro/src/game/action-catalog.ts:139-146`); the weather card shows the forecast separately (`src/_astro/src/components/game/field-stand-card.tsx:133-154`). No window, tonnage or cutter availability is shown. |
-| Windrow and rain card | no | no | no | No windrow state or rain-damage line exists in the client; the engine keeps rain damage in the cut quality (`src/farmbench/engine/crop-quality.ts:598-620`). |
-| Bale card: moisture against 14-16% target, 15-18% safe band, severe near 22% | partial | partial | no | Baled forage lots show moisture, quality, heating and combustion risk (`src/_astro/src/components/game/equipment-desk.tsx:1488-1520`; `src/_elysia/app/src/protocol.ts:1138-1153`), and storage guidance uses an 18% forage safe band (`src/_astro/src/game/lot-quality.ts:757-796`). The 22% severe baling gate (`src/farmbench/engine/forage.ts:157-159`) is not named at baling. |
-| Hay store: lots, grade, moisture, heating risk, days stored | partial | partial | no | Equipment desk lists forage lots with moisture, quality, heating, combustion and unsaleable badges (`equipment-desk.tsx:1488-1520`); `ForageLotView` has no days-stored field (`protocol.ts:1138-1153`). |
-| Follower preview: the +2% rotation quality | partial | partial | no | The engine grants a 1.02 quality factor to a successor after soybean, alfalfa or cover mix (`crop-quality.ts:633-637`, `:665-669`). The field card only prints "legume N credit possible" (`crop-plan.ts:216-247`) - a different credit, with no follower preview. |
-| Buyer gate: processor, feed mill, coop, with grade and moisture consumed alike | partial | partial | no | `sell_forage` is in the catalog (`action-catalog.ts:880-887`), but no quote, grade or per-buyer comparison is shown for forage. |
-| Re-condition bales at a cost, without restoring grade | no | yes | no | The engine's `manage_forage` tool handles mow/rake/bale/test/cover (`src/farmbench/tools/registry-work-order-forage.ts:38-60`), and Manual's tool browser reaches it; the frontend catalog has no forage-management entry (`action-catalog.ts:44-947`). |
-| Multi-year stand persistence across the year boundary | partial | partial | no | Engine stand age and life are projected (`observe.ts:1013-1026`) and the three-year alfalfa rotation interval is enforced (`crop-quality.ts:1644-1653`), but the UI shows none of it; the crop card even prints "Annual" because the catalog JSON has no `stand_life_years` (`crop-desk.tsx:244-247`; `src/farmbench/catalog/data/crops/alfalfa.json`). |
-| Terminate and rotate with the credit passed once | partial | partial | no | `terminate_crop` is in the catalog (`action-catalog.ts:149-155`); the rotation credit is not shown or confirmed.
-| Warnings: seeding window, winterkill, cut window, rain, bale >22%, heating, refusal | partial | partial | no | Alerts appear as loss text (`crop-plan.ts:365-389`); bale booking alerts exist in the engine (`src/farmbench/engine/observe-alerts.ts:2706-2724`). No stand or bale warning card. |
-| Estimates labelled apart from settled values | partial | partial | no | The stand forecast is labelled "(estimate …)" (`field-stand-card.tsx:145-153`); forage quality and moisture carry no estimate marker. |
-| Alfalfa empty state | no | no | no | "No fields reported." (`crop-desk.tsx:978-980`), not the alfalfa copy. |
-
-Legend: yes = the surface covers it; partial = some data or step exists but the crop-specific decision is missing; no = nothing today. Evidence cites the current source.
+| Stand header: age, cuts of four windows, GDD per cut, pH, last cut quality, winterkill | partial | partial | no | Stand age, age factor, cuts expected, cut index and forage stage are projected `observe-views.ts:3400-3420` and unread by `field-stand-card.tsx:424-619`; the catalog card says "Annual" `crop-desk.tsx:442-445` |
+| Cut planner: window open/close, expected quality and tonnage, rain forecast, crew | partial | partial | no | Windrow cut-window line `equipment-desk.tsx:2563-2575`; no GDD-to-next-cut or tonnage planner; `flowerCutting` is cut-flowers only `field-stand-card.tsx:573-593` |
+| Windrow and rain card | yes | yes | no | `equipment-desk.tsx:2578-2650`: status, rain hits, rain-risk days, moisture, quality, cure advice, bale-window estimate, rake and bale buttons |
+| Bale card: moisture against 14-16% target, 15-18% safe, 22% severe | partial | partial | no | Moisture gauge with the windrow safe max `equipment-desk.tsx:2606-2625`; catalog bands `grain-handling.json:204-223`; the 22% severe band and a target input are absent |
+| Hay store: lots, grade, moisture, heating risk, days stored | partial | partial | no | Forage guidance at 18% `lot-quality.ts:882-921`; heating flag `lot-quality.ts:530-535`; days held `lot-quality.ts:487-497`; no bale-specific card |
+| Follower preview: +2% rotation quality and rotation pressure | partial | partial | no | Rotation hint says only "legume N credit possible" `crop-plan.ts:528-530`; the timeline admits the legume ledger is not published `crop-desk.tsx:2023-2027`; credit is engine logic `crop-quality.ts:645-670` |
+| Buyer gate: processor, feed mill, coop, same grade and moisture truth | partial | partial | no | `sell_forage` curated with product, quantity, crop and lot `action-catalog.ts:1315-1319`, `action-fields.ts:901-906`; generic gate `sale-estimate.ts:188-299`; identity-preserved programme `specialty-contracts.ts:973-999` is not surfaced |
+| Recovery: re-seed, re-cut, re-condition, divert, terminate and rotate | partial | partial | no | Mow/rake/bale `action-catalog.ts:279-312`; terminate `action-catalog.ts:270-277`; dispose `action-catalog.ts:822-826`; no re-condition verb |
+| Persistence: stand age, thinning, missed cuts, rotation legacy, receivables | partial | partial | no | Crop history timeline `crop-desk.tsx:1917-2031`; stand age is engine-persisted but no stand summary survives on screen |
+| Estimates labelled, settled values stamped | partial | partial | no | Estimate tag `game-ui.tsx:136-196`; bale-window line is marked "(est.)" `equipment-desk.tsx:2620-2626` |
+| Settlement: seed, lime, cutting, baling, freight, sale, receivable, NAV | partial | partial | partial | Settlement board `market-depth.tsx:468-618`; NAV in Finance `finance-desk.tsx:984` |
 
 ## Gaps
 
-- The stand is engine-only: `standAgeYears`, `standAgeFactor`, `expectedCutsPerYear`, `standLifeYears`, `cutIndex` and `forageStage` (`observe.ts:1013-1026`) have no client consumer, so the multi-year test the prompt calls central is invisible.
-- The catalog card says "Annual" for a perennial: `CropCard` prints `Annual` when `standLifeYears` is missing (`crop-desk.tsx:244-247`), and alfalfa's catalog JSON has no such field - a direct contradiction of the perennial stand.
-- No cut planner or windrow card: the cut window (months 5, 6, 8, 9 in the catalog), rain damage (`crop-quality.ts:598-620`) and cutter availability are not surfaced.
-- Bale moisture has no decision point: the 22% severe gate (`forage.ts:157-159`) is not shown at baling, and `manage_forage` is absent from the Guided catalog (`action-catalog.ts:44-947`), so a wet bale cannot be re-conditioned or diverted from the Guided Farm.
-- The hay store lacks days stored and the combustion percentage: `ForageLotView` has heating and combustion risk but no days (`protocol.ts:1138-1153`).
-- The follower credit is not previewed: the +2% factor (`crop-quality.ts:665-669`) never appears, and the existing "legume N credit possible" note (`crop-plan.ts:238-246`) names a different credit.
-- No per-buyer forage grade comparison, and no buyer refusal state that keeps the lot selected.
-- Alfalfa is not part of the Perennial desk: its block patterns include `perennial|stand` (`perennial-plan.ts:53-54`) but the desk's rows come only from `context.fields`' `perennialBlock` or crop ids matched by `BLOCKISH` (`perennial-desk.tsx:77-105`, `:20-22`), which does not include alfalfa.
-- No stand-age, winterkill, bale-heating or forage terms in the glossary (`glossary.ts:18-422`).
-- `TurnContext.fields` is `readonly unknown[]` (`protocol.ts:1199`), so the desk guesses keys (`crop-desk.tsx:78-98`).
+- The stand is invisible as an asset. Stand age, age factor, cuts expected, cut index and forage stage are all in the field observation (`observe-views.ts:3400-3420`), yet the stand card renders none of them (`field-stand-card.tsx:424-619`). The multi-year test the prompt calls central has no screen.
+- The crop catalog mislabels the stand: `CropCard` prints "Annual" whenever `standLifeYears` is absent (`crop-desk.tsx:442-445`), and `alfalfa.json` has no `stand_life_years`, so a perennial forage reads as an annual.
+- There is no cut planner: no GDD to the next cut, no expected quality or tonnage, no four-window calendar. The only cut count on screen is the flower-only `flowerCutting` block (`field-stand-card.tsx:573-593`).
+- The bale decision lacks its bands. The windrow gauge targets the 18% safe max (`equipment-desk.tsx:2606-2625`), while the catalog publishes 14-16% ideal, 15-18% safe and 22% severe (`grain-handling.json:204-223`); the 22% combustion threshold is never shown, and the bale moisture target is engine-owned (`forage.ts:83-97`), not a player input.
+- The hay store does not name the hazard: the passport flags heating (`lot-quality.ts:530-535`) but no card says wet bales can combust or blocks stacking above the severe band.
+- The follower preview is absent. The rotation hint reduces the +2% quality credit to a generic legume note (`crop-plan.ts:528-530`), and the timeline states the legume ledger is not published (`crop-desk.tsx:2023-2027`).
+- The buyer gate has no alfalfa grade rows: US No. 1/No. 2/sample, moisture discount and the identity-preserved programme (`specialty-contracts.ts:973-999`) never appear; `sell_forage` is a generic product/quantity form (`action-fields.ts:901-906`).
+- There is no re-condition or divert action in the curated catalog, so a wet bale has no guided recovery path.
 
 ## Proposed UX
 
-- **Alfalfa stand card** on the Crop desk: stand id, age and the 0.65 floor as a band, cuts this year out of four windows, GDD this cut against 1,000 at the 5/30 base, pH, last cut quality, winterkill risk and the remaining stand years.
-- **Cut planner:** the current window with open/close days, expected quality and tonnage, rain forecast on the windrow, cutter and crew availability, and one "Cut now" action; a late cut shows the quality penalty before confirming.
-- **Windrow card:** drying progress, rain caught, rain-damage grade effect and a Rake/Ted action with cost.
-- **Bale card:** moisture against the 14-16% target, the 15-18% safe band and the 22% severe line; above the severe line the primary action becomes Re-condition or Divert, and storage is blocked.
-- **Hay store:** lots with grade, moisture, heating risk, combustion risk, days stored and a Re-condition action with cost; a heating lot shows the shared-store warning.
-- **Follower preview:** "Next crop on this field: +2% rotation quality from alfalfa" labelled as applied at the next crop, not cash.
-- **Terminate and rotate dialog:** the credit and the three-year interval shown before confirming, with a one-line summary card after.
-- **Primary flow:** Crops desk → alfalfa stand card → cut planner → bale card → hay store → sale → journal.
+- **Entry:** Crops desk -> Alfalfa group -> stand card -> a stand panel with Stand, Cut and Hay store cards. The Equipment windrow card stays where it is and links back to the stand.
+- **Stand card:** "Alfalfa stand · age 3 yr", a four-window cut calendar with the taken cuts filled, GDD to the next cut, the stand-age factor as a band with the 0.65 floor marked, winterkill risk, soil pH, last cut quality, and a "Terminate & rotate" action that previews the follower credit.
+- **Cut planner:** one `WorkWindowStrip` per harvest month, the window open/close text, expected quality and tonnage, the rain forecast, cutter and crew availability, and a Mow action that opens the forage work order prefilled.
+- **Windrow card:** keep the existing moisture, quality, rain hits and bale-window estimate; add rain damage to date and a Rake action beside Bale.
+- **Bale card:** moisture against 14-16% target, the 15-18% safe band and the 22% severe line; above 22% the storage action is blocked with "wet bales heat and can combust", and Re-condition or Divert stay enabled with their costs.
+- **Hay store:** lots with grade, moisture, heating risk and days stored; a re-condition action with cost and the honest note that it cannot restore lost grade.
+- **Follower preview:** "+2% rotation quality to the next crop (applied at its harvest, not cash)" plus any rotation pressure passed on, labelled as a projection.
+- **Buyer gate:** processor, feed mill and coop rows with grade and moisture gates in text while disabled, the moisture discount, the identity-preserved contract row with its certificate gates, and a fallback.
+- **Primary flow:** seed in late summer -> take the first cut -> dry the windrow -> bale under 18% -> store without heating -> sell graded hay -> decide whether to keep or rotate the stand.
+- **Empty state:** "No alfalfa yet. Seed a stand in late summer; it will pay for several years if you keep it healthy."
 
 ## Data and server needs
 
-- Type `TurnContext.fields` (`protocol.ts:1199`) with standAgeYears, standAgeFactor, expectedCutsPerYear, standLifeYears, cutIndex, forageStage, winterkill risk and pH.
-- Add `daysStored` and the grade to `ForageLotView` (`protocol.ts:1138-1153`).
-- Expose the follower rotation credit as a structured preview from `refinedRotationQualityFactor` (`crop-quality.ts:639-675`).
-- Add `manage_forage` to the frontend catalog (`src/farmbench/tools/registry-work-order-forage.ts:38-60`).
-- Surface the cut window from the catalog harvest months (`src/farmbench/catalog/data/crops/alfalfa.json`) on the stand card.
-- Add a forage sale comparison to the sales desk projection (`src/_astro/src/game/desk-views.ts:5-12`).
+- Render `standAgeYears`, `standAgeFactor`, `expectedCutsPerYear`, `standLifeYears`, `cutIndex` and `forageStage` from `observe-views.ts:3400-3420` (already typed in `observe.ts:1108-1113`) in a stand card.
+- Publish the cut-window calendar and GDD to the next cut per harvest month from the catalog (`alfalfa.json` harvest months) and the stand GDD.
+- Add the follower rotation credit line from `refinedRotationQualityFactor` (`crop-quality.ts:645-670`) to the field-history projection (`field-history.ts:12-16` currently carries crop, year and yield only).
+- Project bale moisture bands (ideal, safe, severe) and the heating/combustion hazard onto the storage lot (`protocol.ts:1441-1481`, `observation.ts:447-485`).
+- Surface the alfalfa grade and the identity-preserved programme gates in the sale gate (`specialty-contracts.ts:973-999`), or return them from `sell_forage` details.
+- Add a re-condition/divert path to the curated catalog if the engine supports one; otherwise keep it Manual-only and say so.
+- Fix the "Annual" fallback (`crop-desk.tsx:442-445`) to say "Not published" rather than assert an annual, and add `stand_life_years` to the catalog if the stand is perennial.
 
 ## Accessibility
 
-- Keyboard path: farm map field group (`farm-board.tsx:181-234`) → alfalfa stand card → cut planner → bale card → `ActionDialog` (focus trap, `action-dialog.tsx:64`) → Review → Do it.
-- Moisture is always percent with the safe band in text, never colour alone.
-- Tonnes, dollars and days use tabular figures with units.
-- Reduced motion for the stand-age chart; no flashing on a rain warning.
-- Plain copy for winterkill, windrow and heating risk, with first-use glossary tooltips (new entries needed).
+- Keyboard path: stand list -> stand card -> cut -> windrow -> bale -> sell.
+- Moisture is always a percent with the safe band in text, never colour alone; the chip reads "Bale moisture 24 percent, severe band above 22".
+- Tonnes, dollars and days use tabular figures with units; the stand-age chart has a text summary.
+- The bale moisture input is a 44 px target; the stand calendar exposes "2 of 4 cuts taken" as text.
+- The bale dialog closes on Escape and returns focus to the bale card with the draft intact.
+- At 360 px the stand card, hay store and buyer gate fit without horizontal overflow; reduced motion for the stand-age chart; no flashing on a rain warning; axe is serious/critical clean in the hay-store dialog.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** alfalfa is a perennial cut several times a year; hay must be dry to store; a stand thins with age.
-- **Likely misconception:** "a cut removes the stand." The stand card must show regrowth after a legitimate cut, so the player sees cutting as a cycle, not a harvest that ends the field.
+- **Likely misconception:** "a cut removes the stand." The stand card must show regrowth after a legitimate cut, so cutting reads as a cycle, not a harvest that ends the field.
 - **First success:** one dry bale that sells at a good grade.
-- **Teaching order:** seeding window → first cut → drying and rain → bale moisture → stand age → rotation and termination.
-- **Safe practice:** Practice stand; a cut is reversible only in preview, but the stand persists so the lesson is cheap.
+- **Teaching order:** seeding window -> first cut -> drying and rain -> bale moisture -> stand age -> rotation and termination.
+- **Safe practice:** a practice stand; a cut is reversible only in preview, but the stand persists so the lesson is cheap.
 
 ## Usability risks
 
 - **A wet bale is stored as if dry** - prevention: the bale card blocks storage above the severe band and names the heating hazard; recovery: re-condition or divert.
-- **Stand decline is invisible until it is sudden** - prevention: the stand card always shows age and the stand-age factor band; recovery: terminate and rotate with the credit shown.
+- **Stand decline is invisible until it is sudden** - prevention: the stand card always shows age and the age-factor band; recovery: terminate and rotate with the credit shown.
 - **A rain-damaged lot is assumed to recover with drying** - prevention: the lot keeps its rain-damage grade; recovery: sell at the true grade or divert.
-- **The rotation credit is read as guaranteed** - prevention: the follower preview labels it as applied at the next crop, not cash; recovery: the follower's own card shows the result.
+- **The rotation credit is read as guaranteed** - prevention: the follower preview labels it applied at the next crop, not cash; recovery: the follower's own card shows the result.
+- **The bale dialog traps the player above the moisture band** - prevention: Escape closes it with a discard guard and focus returns to the bale card; recovery: the draft keeps the entered target.
+- **A missing moisture reading reads as dry** - prevention: the chip shows "moisture unavailable" and blocks storage, never 0%; recovery: re-test or divert with the reason on the receipt.
 
 ## Emotional experience and pacing
 
 - **Before:** patience and a long view - this is a multi-year relationship.
-- **During:** weather-watching urgency at each cut; quiet rhythm in the barn.
+- **During:** weather-watching urgency at each cut; a quiet rhythm in the barn.
 - **After:** satisfaction in a dry, high-grade bale; resignation when the stand ages out.
 - **Peak and ending:** the best cut of the year is the peak; terminating the stand is the ending. Remove the feeling that the stand failed overnight.
 
 ## Juice and feedback moments
 
 - **Cut begins** (level 2): the cutter sweeps the field and the stand card swaps to regrowth; reduced motion: static stage change; sound: a low mower hum, opt-in.
-- **Bale moisture reads dry** (level 1): the moisture chip lands in the safe band; reduced motion: static chip; sound: none.
 - **Wet-bale warning** (level 2): the hay-store card warms and names the hazard; reduced motion: static amber card; sound: one low note, opt-in.
 - **Stand terminated and rotated** (level 3): the follower field receives the +2% credit on a summary card; reduced motion: static summary; sound: quiet, no fanfare.
 
@@ -127,27 +126,16 @@ Legend: yes = the surface covers it; partial = some data or step exists but the 
 - [ ] A sample or wet lot earns less at processor, feed mill and coop alike.
 - [ ] Stand age, thinning and missed cuts survive the year boundary.
 - [ ] Terminate-and-rotate is charged once and passes the rotation credit exactly once.
+- [ ] Bale moisture is bounded, unit-labelled, defaulted and cannot pass storage above the severe band.
+- [ ] The bale dialog closes on Escape and returns focus to the bale card with the draft intact.
+- [ ] A missing moisture reading blocks storage and reads "unavailable", never 0.
+- [ ] The cut receipt shows tonnes, grade and moisture before the next cut is offered.
+- [ ] The hay store at 360 px has no horizontal overflow and no serious or critical axe violations.
 
 ## Core dependencies (out of scope)
 
-- Stand-age, establishment and forage-quality models are engine calibration (`src/farmbench/engine/crop-quality.ts:571-620`); the UI displays them.
-- Bale moisture and heating risk are engine rules (`src/farmbench/engine/forage.ts:157-159`, `:798`).
+- Stand-age, establishment and forage-quality models are engine calibration; the UI displays them.
+- Bale moisture and heating risk are engine rules; the bale moisture target is engine-owned today (`forage.ts:83-97`).
 - Buyer grades and contract terms are catalog truth; settlement is engine settlement.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
-- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
-- **Still open:**
-  - The stand is engine-only: `standAgeYears`, `standAgeFactor`, `expectedCutsPerYear`, `standLifeYears`, `cutIndex` and `forageStage` (`observe.ts:1013-1026`) have no client consumer, so the multi-year test the prompt calls central is invisible.
-  - The catalog card says "Annual" for a perennial: `CropCard` prints `Annual` when `standLifeYears` is missing (`crop-desk.tsx:244-247`), and alfalfa's catalog JSON has no such field - a direct contradiction of the perennial stand.
-  - No cut planner or windrow card: the cut window (months 5, 6, 8, 9 in the catalog), rain damage (`crop-quality.ts:598-620`) and cutter availability are not surfaced.
-  - Bale moisture has no decision point: the 22% severe gate (`forage.ts:157-159`) is not shown at baling, and `manage_forage` is absent from the Guided catalog (`action-catalog.ts:44-947`), so a wet bale cannot be re-conditioned or diverted from the Guided Farm.
-  - The hay store lacks days stored and the combustion percentage: `ForageLotView` has heating and combustion risk but no days (`protocol.ts:1138-1153`).
-  - The follower credit is not previewed: the +2% factor (`crop-quality.ts:665-669`) never appears, and the existing "legume N credit possible" note (`crop-plan.ts:238-246`) names a different credit.
-  - No per-buyer forage grade comparison, and no buyer refusal state that keeps the lot selected.
-  - Alfalfa is not part of the Perennial desk: its block patterns include `perennial|stand` (`perennial-plan.ts:53-54`) but the desk's rows come only from `context.fields`' `perennialBlock` or crop ids matched by `BLOCKISH` (`perennial-desk.tsx:77-105`, `:20-22`), which does not include alfalfa.
-  - No stand-age, winterkill, bale-heating or forage terms in the glossary (`glossary.ts:18-422`).
-  - `TurnContext.fields` is `readonly unknown[]` (`protocol.ts:1199`), so the desk guesses keys (`crop-desk.tsx:78-98`).
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.
+- The catalog does not publish `stand_life_years` for alfalfa; adding it is catalog work.
+- Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.

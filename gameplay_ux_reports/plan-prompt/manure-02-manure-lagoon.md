@@ -4,88 +4,102 @@
 
 ## Verdict
 
-Partially supported. Lagoon records flow through the generic Manure desk and spread wizard, and the engine computes level, days-to-full and a $180 overflow fine, but there is no lagoon card, no spill forecast, and no construction-review notice in any mode.
+**Partially supported** - the lagoon appears as a real storage card with a fill gauge, days-to-full estimate, the largest overflow fine and freeboard, and the hub carries compliance and penalty history; but there is no spill forecast, no construction-review notice, no pump verb, and the spread sheet cannot bound a pump volume by the lagoon or by the field's agronomic cap.
 
 ## What the prompt asks for
 
-- A lagoon that feels large but not infinite: capacity, inflow, level and a spill forecast.
-- Its overflow fine framed as the largest of any storage, stated once and plainly.
-- The pump-and-haul rhythm taught, with the land needed to take the volume.
-- Construction review as a real gate at 1,000 animal units, with a notice that maps to a filing action.
-- Spreading gated by setbacks and the winter ban.
-- Compliance kept visible: MMP status, fees, deadlines and the next action.
-- A lagoon card, a seven-day spill strip, a spread dialog, a construction-review card, a compliance card and a real empty state.
+- Make the lagoon feel large but not infinite: capacity, inflow, level and a spill forecast.
+- Show that its overflow fine is the largest of any storage - a spill is a headline event, not a rounding error.
+- Teach the pump-and-haul rhythm and the land needed to take the volume.
+- Make construction review a real gate: cross 1,000 animal units and a review is required, with a notice that maps to a filing action.
+- Gate spreading with setbacks and the winter ban.
+- Keep compliance visible: MMP status, fees, deadlines and the next action.
+- Guided Farm: a Lagoon card with a level gauge and spill forecast, a pump suggestion, an inbox card when the level rises, a construction-review notice card.
+- Manual: More tools > Manure; Records > Barn and Compliance.
+- AI cockpit: the model's pump, spread and filing decisions with the level and cash consequences.
+- Controls: a bounded pump volume defaulted to what the field can take at the cap, a spread rate bounded by the field cap, kg/tonne units with hover conversion, a picker that preselects a field that passes setbacks and is not in the winter ban.
+- Screens: a wide gauge with a red band, a seven-day forecast strip with the pump action beside it, a spread dialog, a construction-review card, a compliance card, an empty state.
+- Feedback: level drop and nutrient rise after a pump, the fine posted on a spill, a receipt, and a deal visible before commitment with the projection and the settled level kept distinct.
+- Accessibility: number plus word on the gauge, forecast as sentence and table, labelled setback list, kg/tonnes/gallons on hover, reduced motion, keyboard path, 360 px stacking, axe-clean gauge names.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Register a lagoon with capacity and condition | no | partial | partial | `manage_manure action:register` accepts `kind: lagoon` (`manure-storage.ts:98-126`); generic form only |
-| Level gauge, percent full, days to full, fine at stake | no | no | partial | `daysToFull` and `fillFraction` are returned by `manage_manure action:status` (`manure-storage.ts:133-160`, `703-722`); no UI consumes them |
-| Spill forecast strip with a pump action beside it | no | no | no | no seven-day projection exists; only the single `daysToFull` number |
-| Pump / haul / spread the volume | no | partial | partial | haul and apply tools exist (`manure-storage.ts:171-253`, `src/farmbench/tools/registry/manure.ts:844-851`); no pump verb |
-| Construction-review notice at 1,000 AU with filing action | no | partial | partial | `get_mmp_status` returns `constructionPermitReviewRequired` and fee quote (`manure-management.ts:216-330`); `file_report report_type:construction_review` records it (`compliance.ts:490-520`); no notice card |
-| Setbacks and winter gate before spreading | partial | partial | partial | `manure-spread-wizard.tsx:85-87`; field distances are not in the projection (`entity-choices.ts:52-77`); warnings do not disable confirm (`manure-spread-wizard.tsx:89-92`) |
-| MMP status, fee and deadline visible | no | partial | partial | `get_mmp_status` exists (`compliance.ts:783-799`); the desk's MMP badge never resolves (`manure-desk.tsx:269-278`, `manure-plan.ts:96-100`) |
-| "A lagoon overflow is the largest manure fine" stated once | no | no | no | the $180 figure is an engine constant (`manure-storage.ts:89-94`); no copy anywhere |
-| After-action: level drops, field nutrients rise, cost posts | no | partial | partial | journal receipt lists tool codes (`journal-panel.tsx:158-190`); no level or nutrient line |
-| Refusal leaves the lagoon unchanged and names the next action | no | partial | partial | tool error codes are explained generically (`language.ts:3-38`); enabling actions are not named in the UI |
+| Lagoon card: gauge, capacity, %, days to full, fine, condition | partial | yes | partial | The shared `FacilityCard` (`manure-desk.tsx:237-323`) renders gauge `262-266`, level line `267-271`, `Full in N days (estimate)` `272`, fine `273`, freeboard/condition `274-277`; kind data `protocol.ts:2489-2501,3676-3680` |
+| Overflow fine shown as the largest | partial | yes | no | The comparison table appends `the largest manure fine in the game` for lagoons (`manure-desk.tsx:363-367`); the fine itself is `$180.00` from `MANURE_STORAGE_KINDS` (`manure-storage.ts:89-93`) |
+| Wide level gauge with a red band at the top | partial | partial | no | `MetricGauge` draws a plain progress bar with optional min/target markers only (`game-ui.tsx:136-196`); there is no red band or spill line |
+| Seven-day spill forecast strip | no | no | no | Declared not published: `The engine publishes days-to-full as an estimate, not a daily level projection` (`manure-desk.tsx:376-379`); only `daysToFull` exists (`manure-storage.ts:703-721`) |
+| Pump action beside the forecast | no | partial | partial | There is no `pump` verb; `manage_manure` supports register/status/haul/sell/pile/turn/apply (`registry/manure-storage.ts:98-281`), and field return goes through the spread wizard's `apply_manure` (`manure-spread-wizard.tsx:64`) |
+| Pump volume bounded by lagoon or pump, defaulted | no | partial | - | Amount is `min 1, max 500` tonnes (`manure-spread-wizard.tsx:256-269`); the storage select is optional and defaults to the first (`50-55`) |
+| Construction-review notice at 1,000 AU | no | no | no | `Not published · Construction review` (`manure-desk.tsx:843-846`); the engine has the 1,000 AU rule and a $250 penalty (`manure-management.ts:70-83,156-158`; `compliance.ts:571-575`), and `file_report` accepts `construction_review` (`registry/compliance.ts:513-549`) |
+| Compliance card: MMP, fee, deadline | partial | partial | no | `manure-desk.tsx:721-857`; AU is only at the last filing (`737-740`), the fee quote is not published (`794-797`) |
+| Spread gates: setbacks + winter | partial | partial | no | `manure-spread-wizard.tsx:285-355`; distances typed (`289-313`), setbacks not on the field record (`314-319`), winter text only (`343-348`) |
+| Empty state naming a lagoon | no | - | - | The empty state offers `A stockpile is the cheapest start` (`manure-desk.tsx:409-415`); no lagoon guidance |
+| AI cockpit: pump/spread decisions with level and cash | - | - | no | Manure tools are grouped by domain with no quantities (`decision-trace.ts:3-20`) |
 
-Legend: `yes` = shipped and legible in that mode; `partial` = data or a control exists but the player cannot see or complete the loop; `no` = nothing in that mode.
+Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- **No lagoon card and no forecast.** `storageGauges` already extracts `fillPct`, `used`, `capacity`, `daysToFull`, `overflowFineCents` and `spillDays` from records (`manure-plan.ts:45-81`), but it is used only by the spread wizard's storage select, and that select is empty because facility records are kind `facility`, not `lagoon` (`manure-desk.tsx:16-18`, `src/_elysia/app/src/sessions/records.ts:77-92`).
-- **The observation is not wired.** `manureReadiness.storage[]` carries exactly `fillPct` and `daysToFull` per facility (`observe.ts:3078-3100`, `3228-3265`) yet `TurnContext` has no manure projection (`protocol.ts:1191-1219`).
-- **The largest-fine message is absent.** The lagoon's 18,000-cent fine versus the pit's 12,000 and stockpile's 8,000 (`manure-storage.ts:89-94`) is never stated to the player, so the "big liquid store" fantasy has no number behind it.
-- **No construction-review surface.** The threshold is 1,000 AU in the calibrated framework (`manure-management.ts:70-84`), capacity from storage feeds the AU count (`manure-management.ts:38-60`), and an overdue review posts a one-time penalty (`compliance.ts:571-595`, `623-720`). The player sees none of this until the penalty lands.
-- **The empty state is generic and wrong for the feature.** The desk says "No manure or nutrient records match" (`manure-desk.tsx:311-314`) instead of teaching what a lagoon is for.
-- **No pump framing.** The only verbs are haul/sell and the field-application form; there is no "pump to field" step with the volume, rate or land needed.
-- **Spill is a notification, not a scene.** On overflow the engine posts the fine and a `MANURE_OVERFLOW` notice (`manure-storage.ts:588-620`); the UI has no spill report, no pinned gauge and no `Pump now`.
-- **Winter rules are invisible.** The split snow/frozen windows for liquid manure above 500 AU (`manure-application.ts:118-163`) are not shown before the player commits a lagoon spread.
+- **No forecast, only a point estimate.** The card shows `Full in N days (estimate)` (`manure-desk.tsx:272`) but no seven-day strip, no inflow figure and no `spill in 9 days at this inflow` sentence; the view itself says the engine publishes no daily projection (`376-379`).
+- **Construction review is invisible.** The AU rule exists in the engine (`manure-management.ts:156-158`) and the filing action exists (`registry/compliance.ts:513-549`), but the desk prints `Not published` (`manure-desk.tsx:843-846`) with no deadline and no `Prepare report` button.
+- **No pump verb or pump dialog.** The player spreads manure through a generic field form; there is no lagoon-specific volume control, no pump capacity, and no default of `largest volume the selected field can take at the cap` (`manure-spread-wizard.tsx:97-100,256-269`).
+- **The lagoon is not distinguished from a pit in the flow.** Same `FacilityCard`, same `Spread` button with no facility id (`manure-desk.tsx:317-319`), same wizard defaults.
+- **The spill is only a fine line.** The engine caps the level, charges the fine once per mark and writes `MANURE_OVERFLOW` (`manure-storage.ts:577-624`), but the card has no `spill line`, no post-spill report and no level history.
+- **The empty state teaches the wrong first storage for a large herd** (`manure-desk.tsx:409-415`).
+- **The gauge lacks its band and its word as the name.** The visible sentence is `... · 82% - nearly full` (`267-271`), while `MetricGauge`'s accessible name is only `${facility.label} fill` (`game-ui.tsx:173-192`).
+- **No inbox card and no pump suggestion.** The engine's near-capacity alert (`manure-storage.ts:1184-1195`) reaches the WasteBoard but not a guided suggestion.
+- **No receipt.** Pump/spread ends in the generic form; the desk keeps no level-after, cost or nutrient summary (`manure-spread-wizard.tsx:119-148`).
+- **Header aggregation mixes units.** Stored volume sums the first `/volume|stored/i` field across records without a unit check (`manure-desk.tsx:1163-1172`).
 
 ## Proposed UX
 
-- **Lagoon card** in the Manure hub's Storage tab: a wide gauge with a red band at the top, `"14,200 / 18,000 t · 79%"`, `"full in 9 days at this inflow"`, the $180 fine line, condition, and a `Pump` primary action. The card states once, in plain text, "A lagoon overflow is the largest manure fine in the game."
-- **Spill forecast strip** under the gauge: a seven-day row of day chips with projected percent, labelled `projection`, plus `Pump to field` beside it. Chips turn amber; nothing flashes.
-- **Construction-review card** in the Compliance tab when the AU meter crosses 1,000: "1,000 animal units reached - construction review required", the deadline, and `Prepare report` that opens the filing form with the year pre-filled.
-- **Compliance card:** MMP required or exempt with the reason, the AU meter toward 500, filing status, annual fee with minimum and cap, late-penalty percentage, next deadline with days remaining.
-- **Spread dialog:** field picker, setback checklist (water/well/house, each pass/fail/unknown with the required distance), winter status sentence, agronomic rate cap, nutrient preview marked estimate, cost. Confirm disabled with a reason until the gates pass.
-- **Empty state:** "No manure storage yet. A lagoon suits a large herd that can pump and has land for the volume." with `Register a lagoon`.
-- Primary flow: read the gauge → read the forecast → pump to a field with passing gates → watch the level fall and the field card rise → file the review or annual report when the calendar says so.
+- **Lagoon card** with a wide gauge and a red spill band at 100%, the settled level as text (`492,000 / 600,000 kg · 82% - nearly full`), `Inflow ~1,800 kg/day`, `Spill in ~9 days (estimate)`, `$180.00 fine - the largest manure fine in the game` stated once, and freeboard/condition.
+- **Forecast strip** under the gauge: seven small day marks with a sentence `At this inflow you spill in about 9 days` and a `Pump` button beside it; the strip is labelled a projection, the gauge a settled number.
+- **Pump sheet**: field picker (passing fields first, blocked fields visible with the reason), volume bounded by `min(lagoon stored, pump capacity, field cap × acres)`, defaulted to that bound, in kg with a tonnes conversion; gate rows for water/well, house and winter; then level before/after, cost, nutrient credit and `Pump`.
+- **Construction-review card** when AU crosses 1,000: `1,000 animal units reached - construction review required`, the deadline in days, the $250 penalty if overdue, and `Prepare report` opening `file_report` with `report_type: construction_review`.
+- **Compliance strip** in the hub header: `AU 420/500 (at last filing)`, `MMP filed`, `annual fee $X (min-max)`, `next deadline`, one action.
+- **Empty state** that describes the choice: `No manure storage yet. A lagoon suits a large herd that can pump and has land for the volume; a stockpile is the cheapest start.`
+- **Inbox card** at 80% or a forecast under a week: `Lagoon 82% - spill forecast 9 days`, with `Pump now` and `View storage`.
+- **In-dialog receipt** after a pump: litres/tonnes moved, kg N credited, cost, level after, field, `Do another`, `Done`.
+- **AI cockpit** card: the level before/after, the field, the reason, the cost and the nutrient credit of each pump decision.
 
 ## Data and server needs
 
-- A `ManureDeskView` carrying facility `kind`, `levelKg`, `capacityKg`, `fillPct`, `daysToFull`, `freeboardKg`, `overflowFineCents`, `conditionPct`, plus `alerts[]` with `enablingTool`.
-- A short-horizon level projection (seven days) from daily generation and booked drawdown; `daysToFull` alone cannot draw the strip.
-- The full `get_mmp_status` payload projected into the desk: `effectiveAnimalUnits`, `thresholdAu`, `mmpRequired`, `classification`, `initialFilingStatus`, fee quotes, `annualFeeDueYearIndices`, `constructionPermitReviewRequired`, `constructionPermitFeeQuoteCents`.
-- Construction-review markers and deadline from `state.programsState.applications` (`construction_review:<year>:passed`) so the notice can show filed/pending.
-- The spill event's fine and notice surfaced as a typed alert rather than a ledger line the player must find.
-- Field setback distances (`distanceToWaterM`, `distanceToWellM`, `distanceToHouseM`) and `waterClass` in the field projection so the gates have real inputs.
+- Publish a bounded daily inflow or level projection so the forecast can be honest; today only `daysToFull` is projected (`manure-storage.ts:703-721`), and the desk says the daily projection is not published (`manure-desk.tsx:376-379`).
+- Add construction-review status, threshold, deadline and penalty to `ManureDeskView.mmp` (`protocol.ts:2558-2587`) from `manureManagementStatus` (`manure-management.ts:216-330`).
+- Project per-field setback inputs (`distanceToWaterM`, `distanceToWellM`, `distanceToHouseM`, `waterClass`, `permanentVegetatedBufferFt`) into `TurnContext.fields`; only the first field's water distance reaches the spray label check today (`observe.ts:367-392,428`).
+- Publish a pump/transfer capacity and a per-field agronomic cap so the volume bound is real, not `max 500` in the wizard (`manure-spread-wizard.tsx:256-269`).
+- Return the overflow notice and fine as a typed history row (day, kg spilled, cents) instead of only a notice code (`manure-storage.ts:599-615`).
+- Keep inflow, fine and thresholds engine-side; the UI displays them.
 
 ## Accessibility
 
-- The level gauge carries a number and a word, never colour alone; the red band is also a labelled threshold.
-- The spill forecast has both a text sentence and a table for screen readers.
-- Setback results are a labelled list as well as any map ring.
-- Units are kg and tonnes, labelled, with a gallons-equivalent on demand; all figures tabular.
-- Reduced motion stops the liquid animation and the forecast chips update statically.
-- The construction-review card is announced politely when it appears, not by focus theft.
+- The gauge's accessible name must be the visible sentence, including the percent and the word; today `MetricGauge` names it `${facility.label} fill` (`game-ui.tsx:173-192`).
+- The forecast needs both a sentence and a table, reachable by arrow keys; colour alone never marks `spill`.
+- The pump sheet should focus the field picker, close on Escape with a discard guard, and return focus to the `Pump` button; today the wizard is an inline section (`manure-spread-wizard.tsx:150-187`).
+- Setback results need a labelled list as well as map rings; kg, tonnes and gallons-equivalent on hover; tabular figures.
+- Reduced motion stops the liquid animation while the level text updates; at 360 px the card stacks gauge, forecast and pump action with 44 px targets and no horizontal overflow.
+- Hub tabs need roving tabindex and arrow keys (`manure-desk.tsx:1294-1312`).
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student has run a manure pit or read the haul tutorial, and understands a storage fills from the herd every day.
-- **Likely misconception:** a big lagoon is a big safety margin. The card states once that a lagoon overflow is the largest manure fine in the game, beside the level gauge.
+- **Prerequisites:** the student has run a pit or read the haul lesson, and understands a store fills from the herd every day.
+- **Likely misconception:** a big lagoon is a big safety margin. The card states once, beside the gauge, that a lagoon overflow is the largest manure fine in the game.
 - **First success:** read the forecast, pump one field, and watch the level and the field nutrient card move together.
 - **Teaching order:** the level gauge and forecast, pumping and spreading, the construction-review threshold, then the MMP.
 - **Safe practice:** every refusal leaves the lagoon unchanged and names the next valid action.
 
 ## Usability risks
 
-- **Waiting for the gauge to look full instead of reading the forecast** - prevention: the strip says "at this inflow you spill in 9 days" with the pump action beside it; recovery: the spill report explains what happened.
-- **Missing the construction-review threshold** - prevention: the notice appears at 1,000 AU with a deadline and `Prepare report`; recovery: filing late shows the specific rejection and penalty.
-- **Spreading into the winter ban or a setback** - prevention: gates are listed in the dialog and disable confirm; recovery: `Store until spring` or another field.
-- **Treating the forecast as exact** - prevention: the strip is labelled a projection; recovery: the level gauge is the settled number.
+- **Waiting for the gauge to look full instead of reading the forecast** - prevention: the strip states `at this inflow you spill in 9 days` with the pump action beside it; recovery: the spill report explains what happened.
+- **Missing the construction-review threshold** - prevention: the notice appears at 1,000 AU with a deadline and `Prepare report`; recovery: a late filing shows the specific rejection.
+- **Spreading into the winter ban or a setback** - prevention: gates are listed and disable confirm; recovery: `Store until spring` or another field.
+- **Treating the forecast as exact** - prevention: the strip is labelled a projection and the gauge is the settled number; recovery: the level history shows what actually moved.
+- **A disabled Pump with no visible reason** - prevention: `No field is open: winter ban until spring` beside the button, with `Store` and `View forecast` still offered; recovery: the next valid action is one click away.
+- **A forecast read as zero risk when unknown** - prevention: `forecast not available` rather than `no spill`; recovery: the gauge and history remain visible.
+- **A pump sheet that traps the player** - prevention: Escape closes with a discard guard and the draft survives on the card; recovery: `Resume draft`.
 
 ## Emotional experience and pacing
 
@@ -97,7 +111,7 @@ Legend: `yes` = shipped and legible in that mode; `partial` = data or a control 
 ## Juice and feedback moments
 
 - **Pump confirm** (level 2): the level gauge falls and the field nutrient card rises in the same beat; reduced motion: both numbers update together; sound: pump motor, opt-in.
-- **Spill forecast turns red** (level 1): the strip changes to a warning sentence with the pump button, never a flashing alarm; reduced motion: same; sound: none.
+- **Forecast turns red** (level 1): the strip changes to a warning sentence with the pump button, never a flashing alarm; reduced motion: same; sound: none.
 - **Construction-review notice** (level 1): the card slides into the inbox with the deadline and the filing action; reduced motion: static card; sound: none.
 - **Spill** (level 2): the gauge settles at the spill line and the fine posts; reduced motion: static fine line; sound: none.
 
@@ -109,9 +123,6 @@ Legend: `yes` = shipped and legible in that mode; `partial` = data or a control 
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] A student can register a lagoon, pump, spread and file without reading JSON or a tool name.
 - [ ] The level, days to full and overflow fine are visible before a spill.
 - [ ] The construction-review threshold produces a notice with a filing action.
@@ -119,6 +130,10 @@ Legend: `yes` = shipped and legible in that mode; `partial` = data or a control 
 - [ ] Pumping reconciles the lagoon level with the field nutrients.
 - [ ] A spill posts one fine and stays visible in the journal.
 - [ ] A refused action changes nothing.
+- [ ] No raw tool name, field id or storage id appears on the lagoon card or the pump dialog; entities are pickers with labels.
+- [ ] The pump volume and spread rate are bounded, unit-labelled and defaulted, and the spill forecast is visually separated from the settled level.
+- [ ] The deal - level after, cost, nutrient credit, gates - is visible before confirming, and a pump ends in an in-dialog receipt.
+- [ ] A keyboard-only player can pump and spread, and the 360 px card has no horizontal overflow with an axe-clean gauge whose name matches its visible text.
 
 ## Core dependencies (out of scope)
 
@@ -126,20 +141,3 @@ Legend: `yes` = shipped and legible in that mode; `partial` = data or a control 
 - Construction-review thresholds, MMP fees and penalty rules are server-side compliance.
 - Setback distances, winter dates and nutrient effects are engine rules.
 - A field-scout facility read is not exposed today; the UI shows the barn card until it is.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-12-processing-manure-and-logistics.md`):
-  - typed manure/value-added/postharvest slices
-  - Manure hub
-- **Still open** (this report's own Gaps):
-  - **No lagoon card and no forecast.** `storageGauges` already extracts `fillPct`, `used`, `capacity`, `daysToFull`, `overflowFineCents` and `spillDays` from records (`manure-plan.ts:45-81`), but it is used only by the spread wizard's storage select, and that select is empty because facility records are kind `facility`, not `lagoon` (`manure-desk.tsx:16-18`, `src/_elysia/app/src/sessions/records.ts:77-92`). - still open
-  - **The observation is not wired.** `manureReadiness.storage[]` carries exactly `fillPct` and `daysToFull` per facility (`observe.ts:3078-3100`, `3228-3265`) yet `TurnContext` has no manure projection (`protocol.ts:1191-1219`). - still open
-  - **The largest-fine message is absent.** The lagoon's 18,000-cent fine versus the pit's 12,000 and stockpile's 8,000 (`manure-storage.ts:89-94`) is never stated to the player, so the "big liquid store" fantasy has no number behind it. - still open
-  - **No construction-review surface.** The threshold is 1,000 AU in the calibrated framework (`manure-management.ts:70-84`), capacity from storage feeds the AU count (`manure-management.ts:38-60`), and an overdue review posts a one-time penalty (`compliance.ts:571-595`, `623-720`). The player sees none of this until the penalty lands. - still open
-  - **The empty state is generic and wrong for the feature.** The desk says "No manure or nutrient records match" (`manure-desk.tsx:311-314`) instead of teaching what a lagoon is for. - still open
-  - **No pump framing.** The only verbs are haul/sell and the field-application form; there is no "pump to field" step with the volume, rate or land needed. - still open
-  - **Spill is a notification, not a scene.** On overflow the engine posts the fine and a `MANURE_OVERFLOW` notice (`manure-storage.ts:588-620`); the UI has no spill report, no pinned gauge and no `Pump now`. - still open
-  - **Winter rules are invisible.** The split snow/frozen windows for liquid manure above 500 AU (`manure-application.ts:118-163`) are not shown before the player commits a lagoon spread. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

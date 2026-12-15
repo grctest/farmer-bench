@@ -1,11 +1,6 @@
-/**
- * Credit products, underwriting prerequisites and processing lags.
- *
- * The point of this module is that a cheaper product is never free to obtain:
- * a rating-C farm reaches government direct pricing only after a documented
- * commercial credit denial is on record, a filed cash-flow projection and farm
- * plan, and the published processing lag. Everything else is priced by rating.
- */
+/** Credit products, underwriting prerequisites and processing lags. A cheaper product
+ * is never free: rating-C government direct pricing requires a documented commercial
+ * credit denial, filed cash-flow projection and farm plan, and the processing lag. */
 import { absoluteRunDay, DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { FarmBenchValidationError } from '../core/errors.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
@@ -816,11 +811,8 @@ export function creditProductAvailable(
 }
 
 // ---- Government/commercial product ledger mapping ----
-//
-// Every non-line, non-micro product settles through issueTermLoan: the
-// request tool underwrites, schedules a credit_disbursement for the
-// published processing lag, and the Night pass issues the term loan at the
-// per-product rate below. Nothing collapses to a generic bucket.
+// Every non-line, non-micro product settles through issueTermLoan: the request tool underwrites, schedules a credit_disbursement for the published processing lag,
+// and the Night pass issues the term loan at the per-product rate below; nothing collapses to a generic bucket.
 
 /** Provisional loan term in days from disbursement, by product. */
 export const CREDIT_PRODUCT_TERM_DAYS: Readonly<Record<CreditProduct, number>> =

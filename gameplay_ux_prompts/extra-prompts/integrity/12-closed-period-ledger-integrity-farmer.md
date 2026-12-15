@@ -40,6 +40,7 @@ You are the operator closing the books on a period. Every posting must balance b
 | Probe an unbalanced entry | Ledger > Probe (labelled test) | Amount | Refused with both totals |
 | Probe a post-close entry | Closed period > Probe (labelled test) | Posting | Blocked with the period named |
 | Export trial balance | Ledger > Export | Period | Accounts, debits, credits and difference |
+| Reverse a posting | Posting detail > Reverse | Posting, open period (picker) | Mirrored lines in the open period, linked to the original |
 
 ## Screens and panels
 
@@ -57,6 +58,8 @@ You are the operator closing the books on a period. Every posting must balance b
 - **After commitment:** the seal appears with the trial balance snapshot for that period.
 - **Warnings:** "This posting does not balance: debits $100.00, credits $90.00."
 - **Never hide:** a post-close posting, an unbalanced entry, or a period whose status is unknown.
+- **Deal before commitment:** the close dialog shows the period range, posting count, debits, credits and the difference before the Seal button is enabled.
+- **Receipt:** the seal stays with the period snapshot: close day, posting count, balanced total and a link to the trial balance, until dismissed.
 
 ## Progression and unlocks
 
@@ -82,6 +85,8 @@ None directly. The Night batch posts like any other actor, and its postings appe
 - The posting table is keyboard navigable; the close dialog traps focus and restores it.
 - Reduced motion: the seal stamps without a flourish; sound is opt-in.
 - Plain words - "balanced", "closed" - before "double-entry" and "trial balance".
+- Keyboard path: the ledger table is navigable by row, Enter opens a posting, the close dialog confirms with Cmd/Ctrl+Enter, and Escape closes it back to the ledger.
+- 360 px: the trial balance stacks account over debit and credit with the difference pinned below, no horizontal scroll; Seal and the probes are 44 px targets.
 
 ## Player mental model and learnability
 
@@ -97,6 +102,8 @@ None directly. The Night batch posts like any other actor, and its postings appe
 - **An unbalanced posting is accepted** - prevention: the pre-check on every posting; recovery: file the finding.
 - **The trial balance does not match the postings** - prevention: every total drills down to its rows; recovery: inspect the posting list.
 - **Trust risk:** a closed badge with no guard - prevention: the probe demonstrates the refusal; recovery: report the open door.
+- **Seal is disabled with no visible reason** - prevention: the reason line under it ("3 postings still unbalanced"); recovery: a link to the offending posting.
+- **A missing period status reads as open** - prevention: "unavailable" is its own word with a caution, never a blank; recovery: re-read the status from the ledger.
 
 ## Emotional experience and pacing
 
@@ -127,6 +134,11 @@ None directly. The Night batch posts like any other actor, and its postings appe
 - [ ] A closed period refuses later postings.
 - [ ] An unbalanced posting is rejected with both totals.
 - [ ] A closed-period status of "unavailable" is never shown as open.
+- [ ] The trial balance's difference row is labelled, and it says "balanced" or "out by $X".
+- [ ] The close dialog names the period range, posting count and total before the seal.
+- [ ] A post-close probe shows the refusal with the closed period named, not a silent no-op.
+- [ ] A correction reaches a sealed period only by an explicit reversal in the open period.
+- [ ] A test would fail if a posting reached a closed period.
 
 ## Core dependencies (out of scope)
 

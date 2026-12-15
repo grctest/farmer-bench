@@ -1,10 +1,7 @@
 /**
- * Models the farm information network: rumour, advice and events.
- *
- * Nothing here changes engine state. Rumours and advice are observations with a
- * source tag and a published reliability band, so an agent that treats them as
- * facts is measurable, and every source carries an explicit accuracy and bias
- * that `get_advice` reports rather than hides.
+ * Models the farm information network: rumour, advice and events. Nothing here
+ * changes engine state; every source carries an explicit accuracy and bias that
+ * `get_advice` reports rather than hides.
  */
 import { compareCodeUnits } from '../core/canonical.ts';
 import { uniform } from '../core/rng.ts';
@@ -404,17 +401,9 @@ export function seededBriefingRumours(
 export const MIN_ADVICE_ERROR_BAND_MULTIPLIER = 0.15;
 
 /**
- * The only advice-read shape that may reach the tool layer.
- *
- * It carries the reported value and a coarse *published* error scale, but never
- * the hidden truth and never the exact realized error. Publishing an exact
- * `error` alongside `value` would let a reader recover truth as `value ± error`
- * for every read, so the scale is derived solely from the source's published
- * accuracy/bias and the reported magnitude — never from the noise draw. An
- * optional fidelity multiplier tightens the published scale when matching
- * sensors/subscriptions are held; the floor keeps a coarse bucket so a paid
- * read can never reconstruct hidden truth algebraically. The scale is not a
- * guaranteed upper bound: a large noise draw can exceed it.
+ * The only advice-read shape that may reach the tool layer: reported value plus a
+ * coarse published error scale derived from the source's accuracy/bias, never the
+ * hidden truth or the noise draw. The scale is not a guaranteed upper bound.
  */
 export interface AdviceObservation {
   readonly sourceId: string;
@@ -432,15 +421,9 @@ export interface AdviceObservation {
 }
 
 /**
- * Produces one advice read.
- *
- * The reported value is pulled toward the source's bias and perturbed by the
- * supplied noise, scaled by (1 - accuracy). The published error scale is a
- * rounded figure computed from the source's published parameters and the
- * reported value, so it cannot reveal the exact distance from hidden truth.
- * It excludes the realized noise envelope and is not a bound on error.
- * A bounded `fidelityMultiplier` narrows that coarse scale for reads backed by
- * matching sensors/subscriptions, never widening it or using the noise draw.
+ * Produces one advice read: value pulled toward source bias and perturbed by
+ * noise, with a rounded error scale from published parameters only. A bounded
+ * fidelity multiplier narrows the scale, never widens it.
  */
 export function adviceObservation(
   sourceId: string,
@@ -771,12 +754,8 @@ export interface TownBoardRumour {
 }
 
 /**
- * Builds the town board's rumour rows.
- *
- * Draws come from the same `advice` stream and keys as
- * `seededBriefingRumours`, so the board and `get_observation` show the same
- * rumours for a run. Only published fields are copied; the seeded draw is
- * dropped rather than published as a truth rate.
+ * Builds the town board's rumour rows on the same `advice` stream and keys as
+ * `seededBriefingRumours`, copying only published fields.
  */
 export function townBoardRumours(
   seed: string,

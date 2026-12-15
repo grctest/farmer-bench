@@ -40,6 +40,7 @@ Planting day is coming and your seedbed isn't ready. You call in a tillage crew 
 | Confirm | Review step | - | Contract queued for a real till operation |
 | Cancel | Contract card | Confirmation | 25% penalty, -3 standing, crew-days released |
 | View till report | Completion card | Field | Residue before/after, seedbed score, next action |
+| Pick field and week | Booking wizard | Field: picker by name, acres, residue and plan chip - never a field id; week: 9-week strip defaulted to the first trafficable week with crew-days; acres: integer, 1 to the field's size, prefilled | No-till, too-wet and frozen refusals render inline under the field picker with the way forward, before any cost exists |
 
 ## Screens and panels
 
@@ -56,6 +57,8 @@ Planting day is coming and your seedbed isn't ready. You call in a tillage crew 
 - **After completion:** the field visibly changes, the expense posts, and the journal explains the planting benefit.
 - **If the field was worked too wet:** the report names compaction risk and the yield caution instead of hiding it.
 - Hedging: the quote strip shows expensive spring weeks; raising the offer does not add crew-days.
+- **In-dialog receipt:** booking ends in the dialog (field, week, acres, crew-days, rate, total, penalty) with a "Change plan" shortcut when the field is no-till; the till report is the second receipt (residue before/after, seedbed score, next plant date). Both stay until dismissed.
+- The Review step keeps the deal beside Confirm as one block (acres x rate = total, cash after, 25% penalty) and restates the field's plan, so no refusal can surface only after payment.
 
 ## Progression and unlocks
 
@@ -88,6 +91,8 @@ Planting day is coming and your seedbed isn't ready. You call in a tillage crew 
 - Money in dollars per acre; acres as integers.
 - Reduced motion removes soil-turning animation; the before/after numbers remain.
 - Progress and status do not rely on green/red alone.
+- At 360 px the readiness panel and quote strip stack with no horizontal overflow, and the residue gauge and trafficability badge keep their text labels at that width.
+- Axe is clean for serious/critical; the no-till refusal is an alert whose text matches the visible message, and every control's name matches its visible label.
 
 ## Player mental model and learnability
 
@@ -103,6 +108,8 @@ Planting day is coming and your seedbed isn't ready. You call in a tillage crew 
 - **Working ground that is too wet** - prevention: the trafficability badge shows Too wet or Frozen before booking; recovery: the refusal shows the next trafficable week and keeps the field selected.
 - **Treating the expense as a guaranteed yield gain** - prevention: the till report shows residue before/after and a compaction caution; recovery: the journal explains the planting benefit honestly.
 - **Expecting a paid booking to have already changed the field** - prevention: the contract sits in the plan queue until the work order completes; recovery: the completion card reports the real change.
+- **A greyed "Book this week" with no reason** - prevention: the week row states why ("0 crew-days left" or "too wet to work"), never a silent disable; recovery: the scan jumps to the next trafficable week.
+- **A compaction caution dressed as a settled yield loss** - prevention: the caution is labelled an estimate with no invented number; recovery: the journal reports the actual residue and seedbed change.
 
 ## Emotional experience and pacing
 
@@ -133,6 +140,11 @@ Planting day is coming and your seedbed isn't ready. You call in a tillage crew 
 - [ ] Wet or frozen ground is blocked with a clear next step.
 - [ ] Cancelling previews penalty and standing, then leaves no charge or field effect.
 - [ ] The expense appears once and reconciles with cash.
+- [ ] The Review step shows the deal before Confirm and booking ends in an in-dialog receipt; the till report is a second receipt.
+- [ ] The field is chosen by a name-and-state picker, acres are bounded and prefilled, and the week defaults to the first trafficable week with crew-days.
+- [ ] Every unavailable week or field says why in visible text, and the next valid option is one action away.
+- [ ] At 360 px there is no horizontal overflow, targets meet 44 px, and the wizard is keyboard-complete with Escape and focus return.
+- [ ] Axe is clean for serious/critical and a test names the refusal-before-charge and the residue before/after report.
 
 ## Core dependencies (out of scope)
 

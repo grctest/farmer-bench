@@ -43,6 +43,9 @@ You are the keeper of the "same farm, richer world" promise. Realism may add det
 | Flag a silent success | Case row > File finding | Case | A finding when a budget passed by dropping a constraint |
 | Attempt release | Release > Publish | - | Denied by parity or budget, or released |
 
+- **Ruleset and seed pickers:** `standard` and `realism_v1` as a bounded two-option list, seed defaulted to the current run; the worker mode is a two-option control, not a free number.
+- **Case selection:** filing a finding from a case row preselects that case, and every comparison control is read-only or bounded - no golden file path is editable.
+
 ## Screens and panels
 
 - **Parity card:** standard hash, realism hash, opening and final NAV for both, and state (identical / changed).
@@ -60,6 +63,8 @@ You are the keeper of the "same farm, richer world" promise. Realism may add det
 - **NAV is not enough:** a matching NAV with a changed canonical hash is still a parity failure, and both are shown.
 - **Honest unavailable:** an unlabelled case shows "skipped - no label", never an invented p95.
 - **Never hide:** a changed hash under realism, missing platform metadata, an unlabelled case with a budget, or a budget that only passes with a constraint disabled.
+- **Deal before commitment:** hash parity, NAV parity and the budget state for the case are visible before Release, and a denial repeats the exact field that failed.
+- **Receipt:** after a comparison or release the card keeps both hashes, both NAV values and the profile metadata, until dismissed.
 
 ## Progression and unlocks
 
@@ -87,6 +92,8 @@ This feature is about workers: the job view shows the worker mode, the merged st
 - Times are milliseconds with tabular figures; hashes and NAV values are copyable; tables are the alternative to any chart.
 - Reduced motion: no animated comparison bars; values change directly.
 - "Ruleset", "parity", "sharded", "inline" and "p95" are explained in a tooltip on first use.
+- At 360 px the parity card and case table stack with no horizontal scroll; hashes wrap visually but copy in full, and comparison controls are 44 px.
+- Axe clean (no serious/critical) with the artifact panel open; "identical / changed" are words in the accessible name, and NAV values carry their currency and unit.
 
 ## Player mental model and learnability
 
@@ -102,6 +109,8 @@ This feature is about workers: the job view shows the worker mode, the merged st
 - **A budget passes by dropping a constraint** - prevention: the profile shows which domains were active and which constraints were enabled; recovery: file a finding.
 - **An unlabelled case gets an invented number** - prevention: a distinct "skipped - no label" state; recovery: file a finding.
 - **`workers: 0` is read as "no workers, no worry"** - prevention: both paths' state hashes are shown with a bit-identical verdict; recovery: compare again.
+- **A matching NAV hides a changed hash because only NAV is above the fold** - prevention: both parity rows are shown together with equal weight; recovery: open the ruleset diff.
+- **The worker comparison runs the two modes against different seeds** - prevention: the seed is shown on both rows and locked during the comparison; recovery: rerun from the case row.
 
 ## Emotional experience and pacing
 
@@ -134,6 +143,11 @@ This feature is about workers: the job view shows the worker mode, the merged st
 - [ ] A regression is flagged when realism domains activate.
 - [ ] The profile artifact carries platform/CPU metadata, before/after p95 and a hash-parity proof.
 - [ ] A budget that passes only with a constraint disabled is reported as a finding, never as success.
+- [ ] No raw ruleset id, hash or JSON appears without a plain name; `standard` and `realism_v1` are explained on first use.
+- [ ] NAV values carry currency and unit, p95 is in milliseconds, and every comparison control is bounded and defaulted to the current run.
+- [ ] The parity card shows hash and NAV side by side before release, and the receipt keeps both after.
+- [ ] At 360 px there is no horizontal overflow, targets are 44 px, and axe is clean with the artifact panel open.
+- [ ] A test flips one realism domain and asserts a hash change is reported even when NAV matches.
 
 ## Core dependencies (out of scope)
 

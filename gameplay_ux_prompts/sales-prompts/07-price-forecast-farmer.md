@@ -42,6 +42,10 @@ The student feels like a market analyst with dirt on their boots: they make a ca
 | Link to a sale | Forecast → Plan sale | lot, quantity, timing | Plan-queue item or working order |
 | Compare with market | Forecast detail → Chart | none | Your band versus realized close |
 
+- **Forecast inputs:** target day is a bounded day picker (tomorrow to the season's last scored day), the point and the low/high are bounded numbers in the commodity's unit with the current close as the default point and ±10% as the default range, and low < point < high is enforced live with a one-tap fix.
+- **Commodity:** a picker showing each commodity's unit and current close; the note is an optional short text field capped in length and folded under "More options".
+- **Plan-sale link:** lot is a picker, quantity is bounded by the lot and defaults to the share the forecast covers, and the resulting order/reminder is a two-word choice.
+
 ## Screens and panels
 
 - **Forecast studio.** Commodity selector, a chart with the seasonal band, a draggable range slider with numeric inputs, a "what this range means" sentence, and a submit button.
@@ -58,6 +62,8 @@ The student feels like a market analyst with dirt on their boots: they make a ca
 - After scoring: realized close, point miss, whether the close was inside the range, and a bias note.
 - If a forecast is unscorable (no recorded close for that subject), it is marked "not scored: no price" rather than guessed.
 - Mixing units is prevented: a forecast is per commodity and per unit, and the card shows the unit.
+- In-dialog receipt after submission: commodity, unit, target day, point, range and the "scored after day N's close" line, with `Do another` that keeps the commodity and resets the numbers.
+- Deal before commitment: the confirmation shows the range width in percent, how the same range would have scored against the last three years, and the day it becomes Pending → Scored, so "pending" can never look like "scored".
 
 ## Progression and unlocks
 
@@ -88,6 +94,8 @@ The student feels like a market analyst with dirt on their boots: they make a ca
 - Charts have a text summary and a data-table toggle.
 - Colors for inside/outside the range are paired with labels.
 - Plain-language mode defines MAE, RMSE and bias on first use.
+- Keyboard path: Market desk → Forecast studio → commodity → target day → point → range → Submit → receipt, with the range settable entirely from numeric inputs, Escape closing with a discard guard and focus returning to the studio button.
+- At 360 px the chart, range slider and numeric inputs stack with no horizontal overflow, slider handles and steppers keep 44 px targets, and axe is clean for serious/critical; the range bar's accessible name states low, point and high with the unit.
 
 ## Player mental model and learnability
 
@@ -102,6 +110,8 @@ The student feels like a market analyst with dirt on their boots: they make a ca
 - **Gaming the score with a huge range** - prevention: the range feedback shows width against historical moves and the calibration card reports range quality; recovery: the miss breakdown explains what a wider range gave up.
 - **Submitting an unscorable forecast** - prevention: the commodity and unit are validated and the card shows the unit; recovery: an unscorable record is marked "not scored: no price" rather than guessed.
 - **Reading a bad score as failure** - prevention: the verdict is neutral and instructive; recovery: a suggested adjustment (widen the range, review bias) appears with the score.
+- **An unscorable forecast left pending with no price** - prevention: the row says "not scored: no price for this subject" and offers cancel or a new commodity; the score is never estimated from a guess; recovery: choosing a commodity with a recorded close re-enables scoring.
+- **The range slider and the numbers disagreeing** - prevention: slider and numeric inputs are one state, both unit-labelled, and an out-of-order range blocks Submit with an inline reason; recovery: the one-tap fix reorders low/point/high without losing entries.
 
 ## Emotional experience and pacing
 
@@ -132,6 +142,11 @@ The student feels like a market analyst with dirt on their boots: they make a ca
 - [ ] The calibration card explains the score in plain language.
 - [ ] A forecast can be turned into a sale plan or order only through a confirmed action.
 - [ ] The same seed produces the same realized closes and the same scores.
+- [ ] No raw tool name, JSON or commodity id appears on the forecast form, table or calibration card; each reads by its plain name and unit.
+- [ ] Target day, point and range are bounded, unit-labelled and defaulted, and an invalid range blocks Submit with a local, actionable message.
+- [ ] The confirmation shows range width versus history and the pending-to-scored day before submission, and a pending record never renders as scored.
+- [ ] Submission ends in an in-dialog receipt, and `Do another` keeps the commodity while resetting the numbers.
+- [ ] At 360 px the studio has no horizontal overflow and axe is clean for serious/critical.
 
 ## Core dependencies (out of scope)
 

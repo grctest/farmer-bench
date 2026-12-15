@@ -4,153 +4,146 @@
 
 ## Verdict
 
-**Partially supported** - futures can be opened, closed whole and margined through generic forms, the Market desk shows a position book with a margin gauge and a call-risk banner, and the engine enforces a three-night cure window, but there is no call dialog with a deadline, no partial close, no liquidation receipt, no statement and no hedge link, so the player cannot see the risk they are carrying or reconcile it with cash.
+**Partially supported** - futures are real and fully settled in the engine (`buy_futures`, `close_position`, `deposit_futures_margin`, nightly marks, a maintenance floor and forced liquidation), and the Market desk's position book already shows entry/mark, unrealized P&L, margin, floor, expiry, two gauges and a margin-call alert with amount and deadline, but there is no call dialog, no liquidation receipt, no hedge link, no HUD warning and no preview of the call price or worst case before opening a position.
 
 ## What the prompt asks for
 
-- A futures position made understandable: hedged lot, contract size, entry, current mark and P&L.
-- Margin as a living number: posted margin, maintenance line, equity, and how far the market can move before a call.
-- A margin call as a timed decision: deposit more, close part, close all, or let it liquidate.
-- The lesson that a losing hedge is still a hedge: physical gain versus futures loss, and the net is what matters.
-- Honest cash and margin: every debit and credit appears on a statement.
+- A futures position readable at a glance: hedged crop, contract size, entry, current mark and P&L.
+- Margin as a living number: posted margin, maintenance line, equity and how far the market can move before a call.
+- A margin call as a timed decision: deposit more, close part, close all, or let it liquidate, with the default spelled out.
+- The lesson that a losing hedge is still a hedge: the physical grain may gain while the futures lose, and the net is what matters.
+- Honest cash and margin: every debit and credit on a statement, nothing invented.
 - Forced liquidation as a consequence the player saw coming, not a surprise.
-- Guided Farm: a Futures desk, a Position card in Holdings, a HUD margin gauge when a call is active, and a Deadline tab item.
-- Manual: futures order form, margin deposit form and Records → Markets → Futures statement.
-- AI cockpit: a decision card per futures action with the snapshot, the margin math and the model's choice, with nightly marks in replay.
-- An open-position dialog previewing margin, fees, call price and worst case; a call dialog; a liquidation receipt.
-- Nightly P&L feedback, failure recovery, accessibility and deterministic marks.
+- Guided Farm: a Futures desk, a Holdings position card, a HUD margin gauge when a call is active, and a journal deadline.
+- Manual: the order forms, the margin deposit form and Records → Markets → Futures statement.
+- AI cockpit: a decision card per futures action with the position snapshot, the margin math and the model's choice, with nightly marks in replay.
+- Previews that show notional, margin, fees, call price, worst case, cash before → after and margin ratio before → after.
+- In-dialog receipts that update the gauge before the dialog closes.
+- Partial closes, a hedge-link view, expiry warnings with roll/close choices, and a statement with debit, credit, balance and a link to the run time.
 
 ## Current UX support
 
-Legend: **yes** = the mode shows or can do it today; **partial** = reachable but generic, incomplete or buried; **no** = absent. Modes: Guided Farm (`/game`, desks and wizards), Manual (`/play`, tool index and forms), AI cockpit (`/ai`, model transcript and decision trace).
+Legend: **yes** = the mode shows or can do it today; **partial** = reachable but generic, incomplete or buried; **no** = absent. Modes: Guided Farm (`/game` desks and wizards), Manual (`/play` tool index and forms), AI cockpit (`/ai` transcript and the RunDetail decision trace).
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Open a position with preview of margin, fees, call and worst case | partial | partial | partial | `buy_futures` returns the position plus `notionalCents`, `feeCents`, `spotPriceCents` (`markets.ts:1113-1264`); `ActionDialog` renders preview details (`action-dialog.tsx:249-357`) but no call price or worst case. |
-| Position card: entry, mark, P&L, margin, gauge, call price, expiry | partial | partial | partial | `PositionBook` shows entry/mark, unrealized, margin and a margin-cover gauge (`market-depth.tsx:640-749`); expiry is projected but not rendered, and no call price or maintenance line is shown. |
-| Maintenance line and call price that match enforcement | no | no | no | The projected risk uses the entry price × 6% (`observe-views.ts:980-996`), while enforcement uses the live mark and a standing-aware floor (`market-system.ts:1247-1255`, `:1355-1451`). |
-| Margin call as a deadline with choices | no | partial | partial | A call notice is written to state notices (`market-system.ts:1384-1411`) but notices are not in `TurnContext` (`records.ts:17-30` skips them, `protocol.ts` has no notices field); `deposit_futures_margin` (`markets.ts:1353-1385`) and `close_position` are separate forms. |
-| Deposit margin | no | partial | partial | Generic `deposit_futures_margin` form only; no amount-required or equity context. |
-| Close part or all | no | partial | partial | `close_position` closes the whole position (`markets.ts:1266-1351`); there is no quantity input for a partial close. |
-| Nightly mark and P&L in the journal | no | partial | partial | The engine marks at Night (`market-system.ts:1838+`); the Integrity desk lists marks and margin from records (`integrity-desk.tsx:508-545`, `integrity-plan.ts:258-291`); no per-night journal line. |
-| Futures statement | no | no | no | No ledger or statement screen; `RecordsDialog` is an id list (`records-dialog.tsx:76-105`) and `ledger` is skipped by the records projection (`records.ts:18`). |
-| Liquidation receipt | no | partial | partial | Liquidation posts a ledger entry and a notice (`market-system.ts:1416-1448`); there is no receipt view, and the notice is not surfaced. |
-| Hedge link to the physical lot | no | no | no | No link is stored on the position or projected to the UI. |
-| HUD margin gauge when a call is active | no | no | no | The HUD shows cash/debt/NAV only; margin appears only inside the Market desk (`market-depth.tsx:697-711`). |
-| Same seed, same marks and call timing | yes | yes | yes | Marks and term-structure quotes are state-derived (`market-system.ts:1846+`, `markets.ts:1146-1153`). |
+| Position card with entry, mark, P&L, margin, floor, expiry | yes | partial | no | `PositionBook` renders all six with `MoneyValue` and a settled/estimate state (`market-depth.tsx:1256-1329`); the typed view carries them (`protocol.ts:1094-1117`). |
+| Margin gauge and call visibility | partial | partial | no | Two `MetricGauge`s show margin cover and equity versus floor (`market-depth.tsx:1295-1325`); the alert prints call amount and cure day (`:1221-1254`). |
+| Open-position preview of margin, fees, call price, worst case | partial | partial | no | The generic dry-run preview shows engine fields (`action-dialog.tsx:467-505`), but `buy_futures` returns notional, fee and spot only (`markets.ts:1236-1247`) - no call price or worst case. |
+| Deposit margin bounded by need and cash | partial | partial | no | Position is a select (`entity-options.ts:221-236`) but the amount is a bare number field with no minimum-to-clear, no "all required" chip and no cash maximum (`markets.ts:1357-1385`). |
+| Close a position with P&L preview | partial | partial | no | `close_position` settles the whole position only (`markets.ts:1270-1345`); the form selects a position and the dry run lists exit, P&L, fee and margin released, without a before → after cash block. |
+| Partial close | no | no | no | The tool has no quantity argument; it filters the whole position out (`markets.ts:1336-1341`). |
+| Margin call as a dialog with choices and a default | no | no | no | The only call surface is the destructive alert inside the Market desk (`market-depth.tsx:1221-1254`); no dialog, no countdown, no "if nothing is done" line. |
+| Liquidation receipt | no | no | no | The engine posts a ledger entry and a notice (`market-system.ts:1437-1455`), but no dashboard component renders a liquidation receipt. |
+| HUD margin gauge when a call is active | no | no | no | No shell component reads margin state; only the Market and Integrity desks mention futures (`integrity-desk.tsx:1620-1700`). |
+| Hedge link: physical lot and combined net | no | no | no | `FuturesPositionView` has no lot reference (`protocol.ts:1094-1117`), and no component computes a combined physical-plus-futures net. |
+| Nightly P&L and statement | partial | partial | no | The integrity desk lists mark, floor, margin and a risk badge per record (`integrity-desk.tsx:1620-1700`); there is no dated debit/credit/balance statement or run-time link. |
+| Expiry warning with roll/close | no | no | no | Expiry is a static `day N` label (`market-depth.tsx:1290-1293`); there is no roll tool for futures and no warning card. |
+| In-dialog receipt that updates the gauge | partial | partial | no | The shared receipt prints money lines (`action-dialog.tsx:907-930`) and the card re-renders from the next context, but nothing updates inside the dialog. |
+| Same seed, same marks and call timing | yes | yes | yes | Marks and the maintenance floor are engine functions (`market-system.ts:1358-1455`). |
 
 ## Gaps
 
-- The risk flag in `PositionBook` can disagree with the engine's call decision: the projection uses entry × 6% while enforcement marks the position live and widens the floor for poor standing (`observe-views.ts:980-996` versus `market-system.ts:1247-1255`). A player can be liquidated while the desk says no risk, or see a false alarm.
-- The gauge divides each position's margin by the total margin asset of every position (`market-depth.tsx:697-711`, `marginAssetCents` at `observe-views.ts:963-994`), so two positions make each gauge wrong.
-- Expiry (`expiryDay`, `expiryYearIndex`) is in the projection (`protocol.ts:690-691`) but the card never prints it.
-- There is no call price, no maintenance line in dollars, no equity, no deadline and no choices; the cure window is three nights (`market-system.ts:1258-1259`) and the player cannot see it.
-- Call and liquidation notices are invisible in the dashboard because `notices` is not projected; the only hint is the red banner (`market-depth.tsx:661-667`).
-- A partial close is impossible in the engine, so "close part" in the prompt's call dialog has no backend.
-- The nightly mark and P&L never enter the journal as an attributable line, so the position's loss appears as a sudden total.
-- There is no statement, so a margin debit cannot be reconciled with cash, and a liquidation's remaining payable cannot be traced.
-- The hedge link is absent: the player cannot see the physical gain beside the futures loss.
-- No call alert or expiry warning exists in the Deadline tab; futures expiry is not a scheduled item.
+- The position card leads with a raw engine id in mono (`market-depth.tsx:1261`) and the call alert repeats it (`:1230`), so the player's most urgent number is attached to a code, not a contract name.
+- The call alert is a paragraph, not a decision: it lists the amount and cure day but offers no deposit, partial-close or close-all controls and never says what happens by default (`market-depth.tsx:1221-1254`).
+- The engine's call clock is three nights (`market-system.ts:1262`), yet nothing shows a day countdown or a "cure by" stamp outside that paragraph.
+- `buy_futures` previews no maintenance floor, call price or worst-case loss; the tool computes only margin and fees (`markets.ts:1176-1192`), so the "liquidation was foreseeable" promise fails at the open.
+- The deposit form does not default to the amount required, offers no "all required" chip and is not bounded by available cash (`markets.ts:1365-1380`); an over-deposit or a short deposit is discovered only after submission.
+- Close is all-or-nothing: no quantity, no "all" chip and no partial-close path (`markets.ts:1336-1341`), so a player cannot de-risk while keeping the hedge.
+- There is no hedge-link view, even though the sale lot and the futures position are both in context; the combined net that justifies the hedge is never computed.
+- Liquidation is invisible in the UI: the engine posts `Futures liquidated` to the ledger and a `MARGIN_LIQUIDATION` notice (`market-system.ts:1437-1455`), but no receipt, cash/NAV effect or next action is surfaced.
+- The statement is a snapshot table (`integrity-desk.tsx:1620-1700`), not a ledger: no date, description, debit, credit, running balance or run-time link.
+- No expiry warning, no roll action and no "take delivery" path (`market-depth.tsx:1290-1293`).
+- The HUD never warns about an active call, so the deadline is missed by anyone who is not standing in the Market desk.
+- The option margin call is mentioned only by an engine alert code (`financial-lifecycle.ts:182-207`), with no player-facing card.
 
 ## Proposed UX
 
-- **Futures desk** tab in the Market desk: a one-line risk summary ("2 positions · margin 62% used · next call in 4 days"), open positions, working orders and `New position`. The position book stays, but each card is rebuilt below.
-- **Position card**: commodity, side, quantity, expiry with days left, entry, mark, unrealized P&L as sign plus the word gain/loss, margin posted, maintenance line at the live mark, equity, a gauge reading "cover 118% · call at $4.41", and actions `Add margin`, `Close`, `Linked lot`, `Alert`.
-- **Open-position dialog**: contract summary, notional, initial margin (8%), maintenance line (6%, standing-aware), fees, cash after, "corn can fall $0.37/bu (7.4%) before a call", and a worst-case line at the maintenance floor.
-- **Margin call card**: amount required, deadline with a countdown ("day 97, 2 nights left"), current equity and floor, choices `Deposit`, `Close all` (partial only when the engine supports it), and the default if nothing is done: liquidation.
-- **Liquidation receipt**: closed quantity, exit price, realized P&L, margin returned, any amount still owed as a payable, cash/NAV effect, and a plain sentence ("the market moved below your maintenance line and the broker closed the position").
-- **Statement** section: date, description, debit, credit, balance, with a link to the run time; grouped by position.
-- **Hedge link** panel: physical lot, futures position and the combined net, with one sentence on why a losing futures leg can still be a good hedge.
-- Primary flow: notice the risk summary → open a position card → read mark, equity and call price → choose deposit or close → preview cash after → confirm → read the nightly line → act on a call card before the deadline → inspect the receipt.
+- **Futures desk** at the top of the Market tab: a one-line risk summary (`2 positions · margin 62% used · no call`), then position cards, then `New position`.
+- **Position card:** `Corn DEC · short 5,000 bu · expires day 344`, entry and mark side by side, unrealized P&L with a sign and the word gain/loss, then a margin strip: `Posted $4,000 · Floor $3,100 · Equity $3,420` and `62% used` in words.
+- **Call strip:** when equity is below the floor, a calm amber band replaces the gauge: `Margin call $180 · cure by day 176 (3 nights) · if nothing is done the broker closes the position`. Three buttons: `Deposit`, `Close part`, `Close all`.
+- **Open-position sheet:** contract summary (`Corn DEC - Dec 15 - 46 days - $4.94/bu`), quantity stepper, side as two choice cards, then a preview block: notional, initial margin, fee, cash after, `A 1.5% move against you triggers a call` in dollars and percent, and a worst-case line. The expiry is a picker of quoted days, not a typed day number.
+- **Deposit sheet:** amount defaulted to the required cure, `All required` chip, maximum equal to available cash, and a preview of the new ratio and cash after; the receipt repeats both and the gauge updates while the dialog is still open.
+- **Close sheet:** quantity with an `All` chip, estimated realized P&L beside it, cash and margin release preview, and a confirmation that names the quantity and the estimate.
+- **Hedge link panel** on the position: the linked physical lot (picker of stored lots of the same crop), its unrealized gain, the futures P&L and the combined net, with `Not linked - this is a naked position` when empty.
+- **Liquidation receipt:** closed quantity, exit price, realized P&L, margin returned, amount still owed, the cash/NAV effect and a plain sentence (`The market moved below your maintenance line and the broker closed the position`).
+- **Statement** in Records → Markets → Futures: date, description, debit, credit, balance, linked run time; sortable and filterable by position.
+- **Expiry warning** at 30, 14 and 7 days with `Roll` (when a deferred quote exists), `Close`, and `Take delivery` only if the engine supports it.
+- **Primary flow:** notice the card and gauge → open the position → read the call price before any call → deposit or close with a preview → read the receipt and the updated gauge → find the nightly line in the journal → close the hedge when the grain sells → see the combined net.
 
 ## Data and server needs
 
-- Project per position: `marginCallDeadlineDay`, `maintenanceFloorCents` at the live mark, `equityCents`, `callPriceCents`, `marginUsedPct`, expiry and a per-position margin asset, replacing the entry-price floor and shared asset (`observe-views.ts:954-1001`).
-- Add a HUD margin summary (`marginUsedPct`, `nextCallDay`, `equityCents`) to the farm summary projection.
-- Surface `state.notices` (call, liquidation) in the Inbox or Deadline tab; add a futures deadline derived from `marginCallDeadlineDay` and an expiry warning.
-- Extend the preview contract for futures actions with `notionalCents`, `initialMarginCents`, `maintenanceCents`, `feesCents`, `cashAfterCents`, `callPriceCents` and `worstCaseCents`.
-- Add a liquidation receipt payload to the tool result, and a bounded futures statement slice from the ledger postings.
-- A partial close and a hedge link need engine work: a quantity-based close and a lot reference on the position.
+- A call-price projection per position (`the price that triggers a call`) from the engine's maintenance model (`market-system.ts:1247-1258`), plus worst-case loss at the floor for the open preview.
+- `cashBeforeCents` / `cashAfterCents` and `marginRatioBefore` / `marginRatioAfter` in the deposit and close results so the preview and receipt can show them without recomputation.
+- Partial-close support in `close_position` (`markets.ts:1270-1345`): a quantity argument bounded by `quantityBu`.
+- A hedge link field from a futures position to an inventory lot, and the physical lot's mark, or a desk projection that joins them.
+- A liquidation record (closed quantity, exit, realized, margin returned, owed) persisted for the receipt, beyond the ledger entry and notice (`market-system.ts:1437-1455`).
+- A call deadline row in the deadlines projection, not only a notice string, so the journal and HUD can show the countdown.
+- A statement route over the margin and settlement ledger entries with a run-time reference.
 
 ## Accessibility
 
-- Margin is dollars plus percent plus words ("62% used"), never a bare gauge.
-- Call alerts are text with a deadline date and a countdown, not only a pulsing red banner.
+- Margin is always dollars, a percent and words (`62% used`), never a bare gauge; the gauge's accessible name states posted, floor and equity.
 - P&L direction pairs colour with a sign and the word gain/loss.
-- The statement is a real table: keyboard navigable, sortable, with a caption and row descriptions.
-- Reduced motion stops gauge animation and number roll-ups; the settled numbers are always visible.
+- Call alerts are text plus a deadline date; no pulsing red-only banner.
+- The statement is a real table with row headers, keyboard sorting and row descriptions.
+- Reduced motion stops gauge tweens and number roll-ups; final values appear together (`global.css:216-259`).
+- Keyboard path: Futures desk → position card → deposit or close sheet → Review → receipt; Escape closes the sheet without dismissing the call, and focus returns to the card. At 360 px the card and statement stack as labelled rows with no horizontal overflow, and steppers keep 44 px targets.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student has sold grain and knows a hedge locks a price for a physical lot; margin only makes sense once the hedge idea does.
-- **Likely misconception:** a losing futures position is a failed hedge, or posted margin is a fee. The hedge link shows physical gain beside futures loss and the combined net, and the card separates margin from P&L.
-- **First success:** open one small hedge, post margin, read the nightly P&L line, and see the call price on the gauge before any call happens.
-- **Teaching order:** forward contract → one futures hedge → margin and the mark → the call → partial closes and the hedge link. The call card appears only after the gauge has been read for a few nights.
-- **Safe practice:** the open dialog previews margin, fees, call price and worst case, and a guided first hedge uses one contract in a `Practice, unranked` run where a liquidation costs no ranked outcome.
+- **Prerequisites:** the student has sold grain and knows a hedge locks a price for a physical lot.
+- **Likely misconception:** a losing futures position is a failed hedge. The hedge-link panel must show the physical gain beside the futures loss and the combined net.
+- **First success:** open one small hedge, post margin, read the nightly P&L line, and see the call price on the card before any call happens.
+- **Teaching order:** forward contract, one futures hedge, margin and the mark, the call, then partial closes and the hedge link.
+- **Safe practice:** the open sheet previews margin, fee, call price and worst case, and the first hedge is one contract with a guided task.
 
 ## Usability risks
 
-- **Not understanding the call deadline** - prevention: the call card shows amount, deadline, equity, floor and the default if nothing is done; recovery: deposit or close from the same card without navigating away.
-- **Reading the gauge as a score** - prevention: cover is dollars plus percent plus words, with the call price beside it; recovery: the statement shows each margin, mark and liquidation entry.
-- **Closing the wrong quantity or position** - prevention: the confirmation names the position id, quantity and estimated P&L, and `Close all` uses a deliberate second confirm; recovery: the receipt is inspectable, and there is no instant undo.
-- **Trust risk - the risk flag disagrees with the engine** - prevention: the UI uses the same standing-aware floor and live mark as enforcement, or labels its number as an estimate; recovery: the call card reproduces the engine's equity and floor so a discrepancy is visible, never papered over.
+- **Not understanding the call deadline** - prevention: the call strip shows amount, deadline in nights, equity now and the default in words; recovery: deposit, close part or close all from the same strip.
+- **Reading the gauge as a score** - prevention: dollars, percent and words together; recovery: the statement shows each margin and mark entry.
+- **Closing the wrong quantity or position** - prevention: the sheet names the contract and quantity and shows the estimated P&L before commit; recovery: the receipt is inspectable, and there is no instant undo.
+- **Trust risk - an empty gauge read as safe** - prevention: the gauge shows posted/required/floor with numbers and a position with no mark says `no mark today - not valued as zero`; recovery: the statement lists the last mark and the next posting.
 
 ## Emotional experience and pacing
 
-- **Before:** tension - real money is on deposit, but the preview should make the risk legible, not frightening.
-- **During:** focus each night as the mark posts with the call price visible; the gauge moves slowly and never pulses like an alarm.
+- **Before:** tension - real money is on deposit.
+- **During:** focus each night as the mark posts, with the call price always visible.
 - **After:** relief when the hedge is closed against the sale, or a sober accounting after a liquidation.
-- **Peak and ending:** the margin-call decision is the peak; closing the hedge when the grain sells is the ending. Remove shock - a liquidation must have been foreseeable, with a quiet receipt rather than a punishing sting.
+- **Peak and ending:** the call decision is the peak; closing the hedge when the grain sells is the ending. Remove shock - a liquidation must complete a number the player already saw.
 
 ## Juice and feedback moments
 
-- **Nightly mark** (level 1): the P&L line posts and the gauge moves one notch; reduced motion: number only; sound: none.
-- **Margin call** (level 2): the call card and deadline appear with the amount and the choices; reduced motion: static card; sound: one urgent but soft tone, opt-in.
-- **Hedge closed** (level 3 at the milestone, level 2 for routine closes): the futures P&L and the physical lot settle into a combined net; reduced motion: final net; sound: none.
-- **Liquidation receipt** (level 1, deliberately somber): the receipt appears static with the realized loss and any amount owed; no celebration and no stinger; reduced motion: same; sound: none.
-- **AI cockpit margin decision** (level 0-1): the position snapshot, margin math and the model's choice appear as static rows with the `AI` label and the nightly marks in replay; sound: none.
+- **Nightly mark** (level 1): the P&L line posts and the gauge eases to its new value; reduced motion: number only; sound: none.
+- **Margin call** (level 2): the call strip enters with one firm scale and the deadline, with the three choices beside it; reduced motion: static strip; sound: one urgent but soft tone, opt-in.
+- **Hedge closed** (level 3, milestone only): the futures P&L and the physical lot settle into one combined net line; reduced motion: final net; sound: none.
 
 ## Open questions
 
-- Does the hedge link make a losing futures position feel fair, or is it read too late?
-- How much margin education is needed before the first position - a guide or a forced small trade?
+- Does the hedge link make a losing futures position feel fair, or is it read too late to help?
+- How much margin education is needed before the first position - a guide, or a forced one-contract trade?
 - Should a liquidation be reversible at a cost, or is finality the lesson?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
+- [ ] Every irreversible or expensive action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] Opening a position previews margin, fees, call price and worst case.
 - [ ] A margin call shows the amount, the deadline and the consequence of inaction.
 - [ ] The nightly mark and P&L appear in the journal and on the statement.
 - [ ] Liquidation produces an inspectable receipt and a balanced cash/NAV story.
 - [ ] The hedge link shows the physical lot and the combined net position.
-- [ ] The displayed risk flag uses the same floor and mark as enforcement, or is labelled an estimate.
 - [ ] The same seed produces the same marks and the same call timing.
+- [ ] No raw tool name, JSON or contract id appears on the position card or sheets; each contract reads by commodity and expiry.
+- [ ] The open and close sheets show cash before → after, margin ratio before → after and worst case together before commitment.
+- [ ] Contract quantity and deposit amount are bounded, whole-number where required and defaulted, and a call's deadline, amount and default are all visible.
+- [ ] A deposit or close ends in an in-dialog receipt that updates the gauge, and a missing mark says "no mark today", never zero.
+- [ ] At 360 px the position card and statement have no horizontal overflow and axe is clean for serious/critical.
 
 ## Core dependencies (out of scope)
 
-- The margin rates, mark-to-market posting and liquidation enforcement that keep cash balanced (`markets.ts:127-134`, `market-system.ts:1355-1451`).
-- Partial close support: `close_position` today closes the whole position (`markets.ts:1266-1351`).
-- The hedge link: positions carry no lot reference, so the combined net needs an engine field.
+- The margin rates, mark-to-market posting and liquidation enforcement that keep cash balanced (`markets.ts:128-135`, `market-system.ts:1358-1455`).
 - Whether a forced sale can leave cash or margin unbalanced; the UI must never paper over it.
-- Contract specs, expiries and fees from the catalog, and delivery rules if futures ever go to delivery.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: in-progress.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
-- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - The risk flag in `PositionBook` can disagree with the engine's call decision: the projection uses entry × 6% while enforcement marks the position live and widens the floor for poor standing (`observe-views.ts:980-996` versus `market-system.ts:1247-1255`). A player can be liquidated while the desk says no risk, or see a false alarm.
-  - The gauge divides each position's margin by the total margin asset of every position (`market-depth.tsx:697-711`, `marginAssetCents` at `observe-views.ts:963-994`), so two positions make each gauge wrong.
-  - Expiry (`expiryDay`, `expiryYearIndex`) is in the projection (`protocol.ts:690-691`) but the card never prints it.
-  - There is no call price, no maintenance line in dollars, no equity, no deadline and no choices; the cure window is three nights (`market-system.ts:1258-1259`) and the player cannot see it.
-  - Call and liquidation notices are invisible in the dashboard because `notices` is not projected; the only hint is the red banner (`market-depth.tsx:661-667`).
-  - A partial close is impossible in the engine, so "close part" in the prompt's call dialog has no backend.
-  - The nightly mark and P&L never enter the journal as an attributable line, so the position's loss appears as a sudden total.
-  - There is no statement, so a margin debit cannot be reconciled with cash, and a liquidation's remaining payable cannot be traced.
-  - The hedge link is absent: the player cannot see the physical gain beside the futures loss.
-  - No call alert or expiry warning exists in the Deadline tab; futures expiry is not a scheduled item.
-- **Verification:** Wave audit 2026-12-13; spot-checked in source: the margin projection now carries maintenance floor, call amount and deadline (`observe-views.ts:1378-1403`); the per-position gauge divisor issue was not re-verified.
+- Contract specs, expiries and fees from the catalog.
+- Delivery and physical-settlement rules, if futures ever go to delivery.

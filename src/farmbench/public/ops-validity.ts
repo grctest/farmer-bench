@@ -97,6 +97,7 @@ export { verifyPortableSeal } from '../validity/production-verifiers.ts';
 export type {
   PartialReferenceAttestation,
   ReferenceLensSample,
+  ReferenceSampleGate,
   ReferenceSampleInput,
   ReferenceSeedSample,
 } from '../validity/reference-sample.ts';

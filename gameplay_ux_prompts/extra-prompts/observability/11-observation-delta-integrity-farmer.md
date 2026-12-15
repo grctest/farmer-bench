@@ -42,6 +42,8 @@ You come back to the farm after a long night and the desk offers a short note: t
 | Dismiss | Change card | - | Hides the card until the next real change |
 | Compare raw reads | Manual toolbar | Before, after | Shows the two observations the delta came from |
 
+- Each delta row is a button over a real id from the visible change list, so the player never types an id; the manual compare defaults to the two most recent observations and lets the player pick any earlier one from the run's history.
+
 ## Screens and panels
 
 - **Change card:** three lines - "Notices +3 / Work orders -1 / Cash +$420" - each with an expand affordance.
@@ -59,6 +61,8 @@ You come back to the farm after a long night and the desk offers a short note: t
 - **Money:** a delta with one side undefined shows "unknown - not zero", never a fabricated movement.
 - **Never hide:** an unreconciled count, an unknown finance side, a capped notice list behind the count, or a stale diff from yesterday.
 - **Trust:** the delta is derived from the same observation the player can open, and the reconcile view proves it.
+- **Deal identical:** the preview's cost and consequence lines are the same from a delta as from the full view; the delta only saves the navigation.
+- **Receipt:** acting from a delta ends in the same receipt as acting from the full view, and the change card re-reads the movement it caused; a receipt that disagrees with the new delta is marked "not reconciled" rather than shown as balanced.
 
 ## Progression and unlocks
 
@@ -86,6 +90,8 @@ Overnight crew and automation produce most deltas; each line can be expanded to 
 - Money uses tabular figures, the farm's currency unit, and an explicit sign.
 - Reduced motion removes the count-up; the settled number appears directly.
 - "Delta" is explained as "what changed" on first use.
+- At 360 px the change card and the reconcile view stack (summary above full view) with no horizontal overflow, and each delta row keeps a 44 px target.
+- Axe is clean (no serious/critical) with the reconcile view open; a delta row's accessible name reads "Notices, up 3" and matches its visible text plus sign.
 
 ## Player mental model and learnability
 
@@ -101,6 +107,7 @@ Overnight crew and automation produce most deltas; each line can be expanded to 
 - **A real change is suppressed** - prevention: counts derive from the full observation and the reconcile view compares both; recovery: the full view shows the change.
 - **A capped notice list hides an id behind the count** - prevention: the count line says it comes from the total while ids come from the visible slice; recovery: the notice inbox shows the cap.
 - **Trust risk: an unknown value is displayed as zero** - prevention: "unknown - not zero" copy and no fabricated movement; recovery: the before/after panel shows which side is missing.
+- **The new-day full view looks like another delta** - prevention: the card is replaced, not appended, and carries the "New day - full view" note; recovery: the previous summary stays reachable from the journal timeline.
 
 ## Emotional experience and pacing
 
@@ -132,6 +139,11 @@ Overnight crew and automation produce most deltas; each line can be expanded to 
 - [ ] An unchanged observation yields no deltas, and a new day yields the full view.
 - [ ] Every delta expands to the rows behind it and can be reconciled against the full observation.
 - [ ] Acting from a delta uses the same preview and confirmation as acting from the full view.
+- [ ] The change card is replaced by the full morning view at a day boundary, never stacked as another diff.
+- [ ] Each delta row is a button over a real id and expands with Enter; no id is typed by the player.
+- [ ] Acting from a delta shows the same preview and receipt as the full view, and the receipt reconciles with the updated card.
+- [ ] At 360 px the card and reconcile view have no horizontal overflow and rows keep 44 px targets.
+- [ ] Axe reports no serious or critical violations with the reconcile view open; up/down signs are text, not color alone.
 
 ## Core dependencies (out of scope)
 

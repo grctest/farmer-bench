@@ -25,8 +25,10 @@ Usage:
  farmbench smoke [--seed <value>]
  farmbench run [--seed <value>] [--driver <noop_loop|scripted_farm_year|ai>] [--years <count>]
   [--provider <mock|scripted|openrouter|opencode|ollama>] [--model <key>]
+  [--season <id>]
  [--observability <full|noisy|delayed|missing>]
  [--perturbation <baseline|reworded|renamed|reordered|units>]
+ [--session-span <1|7|30|90|365>]
   [--execution-path <direct|dispatcher>]
   farmbench catalog check
  farmbench leaderboard <season-id>

@@ -38,6 +38,8 @@ Walk into the elevator, hear the bid, and shake hands on a fair deal - knowing t
 | Reconcile | Receipt > Ledger view | Receipt | Shows before/after cash and inventory |
 | Compare lots | Spot board > table | Sort by net | Ranks lots by expected net |
 
+- The lot picker lists the player's saleable lots with grade, quantity and unit - never a typed lot id - and the quantity stepper is bounded to the chosen lot's remaining bushels, whole units, with a unit chip; the price is display-only, so there is no price control to bound or default.
+
 ## Screens and panels
 
 - **Spot board:** rows per crop/grade with bid, change arrow, day stamp and a "sell" button.
@@ -52,6 +54,8 @@ Walk into the elevator, hear the bid, and shake hands on a fair deal - knowing t
 - **After commitment:** receipt, ledger delta, journal and inbox.
 - **Rejections:** "The price is set by the buyer - remove the price field to sell." The sale form simply has no editable price; if a manual JSON override includes one, the response explains it was ignored.
 - **Fairness cue:** a small "engine-priced" seal on every quote, with a tooltip explaining it cannot be influenced by the player.
+- **In-dialog receipt:** the sale ends on a receipt stage inside the dialog - gross, friction, net, lot and quantity, the engine-priced seal - with a "Sell another lot" action and the ledger delta one tap away; it never closes into a bare toast.
+- **Deal visible before commitment:** gross, friction and net sit beside the confirm button together with the bid's day stamp, so the player sees exactly what the handshake pays before shaking it.
 
 ## Progression and unlocks
 
@@ -80,6 +84,9 @@ Walk into the elevator, hear the bid, and shake hands on a fair deal - knowing t
 - Bid changes use arrows and words, not only color.
 - All numbers are tabular with units; the receipt can be copied as text.
 - Reduced motion disables the ticker animation; the ticker also has a static table.
+- Keyboard path is complete: the spot board is a table with sortable headers reachable by keyboard, the quantity stepper accepts typed values, and Escape closes the sale dialog with a discard guard.
+- At 360 px the sale dialog is a bottom sheet with a sticky footer: the quote panel stacks its lines and the quantity stepper keeps 44 px targets; the receipt table wraps rather than scrolling sideways.
+- Axe is clean (no serious/critical) on the spot board and the sale dialog; the lock icon's accessible name is "Price set by the market", matching the visible text beside it.
 
 ## Player mental model and learnability
 
@@ -95,6 +102,9 @@ Walk into the elevator, hear the bid, and shake hands on a fair deal - knowing t
 - **Selling on a stale bid** - prevention: day stamp on the board and a dimmed stale card; recovery: "Refresh quote" shows the new bid before confirm.
 - **Misreading net as gross** - prevention: the preview shows gross, friction and net in that order; recovery: the receipt repeats the same net and the ledger reconciles it.
 - **Selling a lot in the wrong unit** - prevention: the unit is repeated on the lot and in the dialog; recovery: an incompatible unit is redirected to a valid channel, never silently mispriced.
+- **A stale bid sold at face value** - prevention: a stale quote is dimmed and labelled with its day stamp, and the confirm is disabled until refreshed; recovery: "Refresh quote" shows the new bid and the receipt shows the price actually used.
+- **A missing net read as zero** - prevention: if the fee line cannot be computed the net shows "pending", never $0; recovery: the sale is blocked until the quote is complete.
+- **Estimate dressed as settled** - prevention: the pre-sale net is marked "(quoted)" and only the receipt shows the settled net that the ledger reconciles.
 
 ## Emotional experience and pacing
 
@@ -126,6 +136,11 @@ Walk into the elevator, hear the bid, and shake hands on a fair deal - knowing t
 - [ ] A lot in an incompatible unit is redirected to a valid channel, not silently mispriced.
 - [ ] A failed sale leaves the lot intact with a clear reason.
 - [ ] The result appears in the journal and inbox and links to the receipt and ledger entry.
+- [ ] No raw lot id, tool name or JSON appears on the sale dialog; the lot picker shows grade, quantity and unit.
+- [ ] The quantity is bounded to the lot, whole units, with a unit chip, and the price has no editable control at all.
+- [ ] Gross, friction and net are shown before commitment, marked as quoted, and the receipt shows the settled net.
+- [ ] The sale ends on an in-dialog receipt with a "Sell another lot" action, and a test names the anti-mint invariant: cash in equals receipt net and inventory out equals quantity sold.
+- [ ] The sale dialog is axe-clean, has no horizontal overflow at 360 px, and the lock's accessible name matches its visible text.
 
 ## Core dependencies (out of scope)
 

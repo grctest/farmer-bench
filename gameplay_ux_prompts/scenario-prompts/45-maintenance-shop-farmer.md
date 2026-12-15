@@ -43,6 +43,10 @@ You are the keeper of the fleet. The reward is not a flashy machine - it is the 
 | Sell a machine | Equipment desk > Machine > Sell | Machine | A sale quote and the orders that depend on it |
 | Review value | Equipment desk > Fleet value | - | Full-condition value, resale, repair quote and the NAV contribution |
 
+- **Order parts:** the part is a picker from the shelf with on-hand, incoming, ETA and the machines that need it on each row; quantity is a bounded whole number (1 to the shortfall) defaulted to the shortfall, with unit cost, total and cash after beside it.
+- **Schedule service / open a job:** the machine is preselected from the card you opened and the bay is a picker of compatible bays, each showing what it can take; the evening slot is a picker with the date written out. Downtime and paused orders are read-only previews, never inputs.
+- **Machine in every dialog:** shown as name plus condition and hours ("Planter 4 - 62%, 310 h"), never a typed machine id.
+
 ## Screens and panels
 
 - **Machine card (always visible):** condition bar with the settled percentage, engine hours, days to service, parts readiness, bay state, grounded badge, and the one enabling verb.
@@ -61,6 +65,8 @@ You are the keeper of the fleet. The reward is not a flashy machine - it is the 
 - **After commitment:** condition settles to the engine value, cash posts once, the paused order chip flips, and the job ticket stays inspectable from the journal.
 - **Warnings:** service due, part backorder, bay full, machine grounded, cold-start risk, and a repair that costs more than the machine's resale.
 - **Never hide:** the quote versus the final posting, the orders a repair will pause, or the fact that a resale figure is a quote rather than a settled sale.
+- **In-dialog receipt:** each parts order, service and repair ends on a ticket that keeps the quote lines, the posted cash, the condition delta and the orders resumed, with a "Do another" and a link back to the machine card.
+- **Deal visible before commitment:** the order and repair dialogs put the quote, the parts ETA, the downtime days, the paused orders and cash before/after in one block; the receipt reconciles against that block line by line instead of revealing a new total.
 
 ## Progression and unlocks
 
@@ -91,6 +97,8 @@ You are the keeper of the fleet. The reward is not a flashy machine - it is the 
 - The fleet table has a text summary and a sortable column set; charts have a data-table toggle.
 - Reduced motion removes the condition-bar fill animation; the settled number is unchanged. Sound is opt-in.
 - 8th-grade copy; "bay hours", "downtime" and "resale" are explained on first use.
+- At 360 px the shop bench, parts shelf and repair preview stack into labelled rows with no horizontal overflow; bay and part rows keep 44 px targets, and axe reports no serious/critical violations with the job dialog open.
+- Each machine row's accessible name carries its state as words ("Planter 4, grounded, service due in 3 days"), not only an icon or colour.
 
 ## Player mental model and learnability
 
@@ -106,6 +114,8 @@ You are the keeper of the fleet. The reward is not a flashy machine - it is the 
 - **A machine is sold while it is needed** - prevention: the sale preview lists every order that depends on it; recovery: cancel before confirm.
 - **A capacity is believed that the machine cannot do** - prevention: the machine card names the governing limit (implement, power, crop scope); recovery: the work-order refusal names it.
 - **A part ETA is read as a promise** - prevention: label the ETA as an estimate with its order date; recovery: the shelf shows the actual arrival when it posts.
+- **A bay is offered that the job cannot use** - prevention: incompatible bays stay in the list, grouped, with the reason written ("needs 2 bay hours, this bay has 1"); recovery: the job card suggests a compatible bay or the dealer.
+- **A grounded machine's blocked orders vanish from the queue** - prevention: paused orders are listed on the breakdown banner and the job card; recovery: the resume preview shows them returning in order.
 
 ## Emotional experience and pacing
 
@@ -139,6 +149,11 @@ You are the keeper of the fleet. The reward is not a flashy machine - it is the 
 - [ ] The fleet value panel shows resale and NAV from engine values with their basis.
 - [ ] A sale preview names every order that depends on the machine.
 - [ ] Any value the engine does not publish - a future quote, a resale after damage - shows an honest unavailable state.
+- [ ] Every machine and part is a picker with a human label and its context (condition, hours, on hand, ETA); no raw id or tool name appears in the order, service or repair dialog.
+- [ ] Parts quantity is a bounded whole number defaulted to the shortfall, and the dialog shows unit cost, total and cash after before confirm.
+- [ ] The repair preview lists the paused work orders and downtime next to the quote, and the receipt reconciles each quote line with the posted cash.
+- [ ] A grounded machine says why in words, and the resume path is one action from the banner.
+- [ ] At 360 px there is no horizontal overflow, axe is clean for serious/critical, and a test names the quote-versus-posting reconciliation.
 
 ## Core dependencies (out of scope)
 

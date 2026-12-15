@@ -1,118 +1,124 @@
-# Collateral lien sale guard farmer - gameplay UX analysis
+# Collateral lien sale guard - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/extra-prompts/integrity/14-collateral-lien-sale-guard-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the engine refuses pledged sales with a release path and a breach posts a real waiver fee to cash and the ledger, and the finance desk shows collateral ratios and a covenant table, but there is no pledge card with lender and lien id, no sale-ticket block surface, no remedy receipt, and the rich lender observation is projected but never rendered.
+Partially supported - the engine refuses a pledged sale on every consumed-lot path with a release path (`lender.ts:846-919`, `market-system.ts:1579`, `marketing-contracts.ts:1168`) and a covenant breach posts a real waiver fee to cash and the ledger at Night (`lender.ts:1060-1170`), but the dashboard has no lien block on the sale ticket, no pledge card with lender and lien id, no remedy preview or receipt, and the rich lender projection is rendered only in the Integrity desk.
 
 ## What the prompt asks for
 
 - Every pledged asset with its lender, lien id, value and status.
-- A sale attempt stopped at the ticket with a release path, and no cash changed.
-- Covenants checked against live state and NAV during the season.
-- A remedy that debits cash and posts a balanced ledger entry - or is a finding.
-- Any waiver fee or rate step-up previewed, then receipted.
-- A seeded year showing blocked sales and cash-moving remedies, or the advisory path named.
-- A pledge list, a blocked sale ticket, a covenant card, a remedy receipt and a breach timeline.
-- Lien status shown as "unavailable" when unknown, never "clear".
+- A sale attempt is stopped at the ticket with a release path, and no cash changes.
+- Covenants are checked against live state and NAV during the season.
+- A remedy debits cash and posts a balanced ledger entry, or it is a finding.
+- Any waiver fee or rate step-up is previewed and then receipted.
+- A seeded year shows blocked sales and cash-moving remedies, or names the advisory path.
+- A pledge list filter by status, a sale ticket with a blocked banner, a covenant card and a breach timeline.
+- A remedy receipt with fee, cash before and after, posting id and the waiver or rate change.
+- Honest states: "Lien status is unavailable", never "clear"; a notice-only remedy is a finding.
+- Copyable lien ids beside lender names; icon + word states; tabular signed money; keyboard table; 360 px cards; 44 px targets; names that match visible content.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Pledge list with lender, lien id, value, status | no | partial | no | Finance desk Collateral table shows asset/value/lien/ratio only (`finance-desk.tsx:1171-1246`) |
-| Pledge data projected | no | no | no | `LenderObservation.pledgedLots` has lot, value, receipt, payoff and release (`observe.ts:3101-3120`, `3271-3310`), but `lender` is an untyped bounded slice (`protocol.ts:952`) and no desk renders it |
-| Sale blocked at the ticket | yes (engine) | yes (engine) | yes (engine) | `lienSaleGuard` (`lender.ts:846-873`), `lienSaleStatusForLot` (`901-922`), sale outlets call it (`market-system.ts:1567`, `markets.ts:203`) |
-| Block explained with lien id and release path | no | partial | no | `SALE_REQUIRES_LIEN_RELEASE` is a held code (`outcome-banner.tsx:20-28`) with no plain text in `language.ts:3-30`; alerts map it to `release_lien` (`observe-alerts.ts:3829`) |
-| Covenant detection from live state | yes (engine) | yes (engine) | yes (engine) | `covenantResults` (`lender.ts:470-527`); `get_lender_status` returns engine verdicts (`finance.ts:1379-1540`) |
-| Covenant shown to the player | no | partial | no | Finance desk derives its own status from records (`finance-plan.ts:320-355`; `finance-desk.tsx:1248-1311`) |
-| Remedy moves cash and posts entry | yes (engine) | yes (engine) | yes (engine) | Waiver fee posted debit professional fees / credit cash and spread step-up (`lender.ts:1112-1160`) |
-| Remedy receipt shown | no | no | no | No component shows fee, cash before/after or posting id |
-| Waiver fee / rate step-up previewed | no | no | no | `CovenantRemedy` fields (`lender.ts:529-556`) are never rendered |
-| Breach timeline | no | no | no | No surface |
-| Seeded-year proof / export | no | no | no | No lender evidence export |
-| Lien unavailable shown honestly | no | partial | no | Missing values render "not reported" (`finance-desk.tsx:1212-1220`, `652-655`) but no "unavailable" status for the lien itself |
-| Empty state | no | partial | no | "No collateral or lien records reported." (`finance-desk.tsx:1173-1176`) |
+| Pledge list with lender, lien id, value, status | partial | no | partial | Lender shelf (`finance-desk.tsx:237-348`); pledged lots table (`integrity-desk.tsx:604-699`); no lender name |
+| Blocked sale at the ticket, release path | partial | partial | no | Engine block (`market-system.ts:1579`); lien card only after the attempt (`outcome-banner.tsx:520-550`); grain gate omits lien (`sale-estimate.ts:188-320`) |
+| Covenant check from live state | partial | no | partial | Covenants table (`finance-desk.tsx:1815-1878`); engine `covenantResults` (`lender.ts:470-527`) |
+| Remedy debits cash and posts an entry | no | no | no | Night check posts it (`lender.ts:1112-1129`); no surface shows it |
+| Waiver fee / rate step-up preview and receipt | no | no | no | `covenantRemedy` exists (`lender.ts:541-566`); not projected (`protocol.ts:1693-1704`) |
+| Breach timeline | no | no | no | Markers exist in state (`lender.ts:576-590`); no view |
+| Sale ticket names the lien before Sell | no | no | no | Guided sale lot picker has no lien field (`market-desk.tsx:949-976`) |
+| Filter pledges by status | no | no | no | `pledgedCollateralIds` / `payoffReadyIds` / `releasedLienIds` are projected but unrendered (`protocol.ts:1694-1696`) |
+| Remedy receipt with posting id | no | no | no | No receipt component |
+| Unavailable lien status never "clear" | no | no | partial | Status is a boolean pair only (`protocol.ts:1680-1686`); no unavailable word |
+| Names match visible content | partial | partial | no | "Release a lien" in the catalog (`action-catalog.ts:1370-1381`); sell button says only `Sell` (`market-desk.tsx:885-892`) |
 
-Legend: yes = fully supported today; partial = some evidence or engine backing but no complete player-facing path; no = nothing in the dashboard.
+Legend: yes = fully served; partial = some published data or a generic surface exists; no = no player-facing affordance.
 
 ## Gaps
 
-- The engine guard is genuinely shared: `lienSaleDecision` is used by both the guard and the lot query (`lender.ts:853-873`), `lienSaleStatusForLot` exposes pledged, payoffReady, releaseRequired and the enabling tool (`875-922`), and multiple sale outlets call it (`market-system.ts:1567`; `perennial-blocks.ts:1194`; `machinery-auction.ts:190`). The lot badge and the refusal agree by construction.
-- But the player-facing words stop at a generic held banner. `OutcomeBanner` classifies the code as held (`outcome-banner.tsx:20-28`), and `explainCode` falls through to "Sale requires lien release." (`language.ts:32-38`) - no lien id, no asset, no next step button, because `enablingTool` is not part of the summary payload for this code path (the alert mapping at `observe-alerts.ts:3829` is the only place that knows `release_lien`).
-- The rich lender projection is dead on arrival: `lenderObservation` computes pledged ids, payoff-ready ids, released ids, per-lot value and warehouse receipt, borrowing base and enforcement (`observe.ts:3271-3310`), then `buildDesks` stores it as a bounded unknown (`observation.ts:626-640`) typed only as `lender?: unknown` (`protocol.ts:952`). Nothing in `components/game/` reads it.
-- The finance desk's Collateral table is record-derived and has no lender, lien id, pledge status or release state (`finance-desk.tsx:1171-1246`); the borrowing-base card shows one lien badge for the whole farm (`650-670`), not per asset.
-- The desk's covenant table is a second, independent derivation from record fields (`finance-plan.ts:320-355`) and can disagree with the engine's `covenantResults` (`lender.ts:470-527`) that `get_lender_status` reports. A player sees the guess, not the verdict.
-- The remedy is invisible even though it is real money: the breach handler posts the waiver fee, updates cash from the ledger and raises the spread (`lender.ts:1112-1160`), then emits a notice with the fee and cure day (`1163`). The finance desk has no receipt, no breach timeline and no fee preview.
-- `get_lender_status` already returns pledged collateral with `lienRelease`, `lienPayoff` and `pledged`, the covenant results and the lender identity (`finance.ts:1530-1540`, `1470-1520`), so a pledge card could be built without new engine work - it is simply not called by any desk.
-- The Guided catalog has a Pledge collateral action (`action-catalog.ts:929-934`) but no Release lien or Pay off lien action, so the release path exists only in Manual's tool list (`finance-credit.ts:895`, `995`).
-- The glossary teaches the nouns - collateral (`glossary.ts:239-245`), covenant (`246-250`), warehouse receipt (`327-331`), lien (`331-337`) - but nothing connects them to a live asset.
+- The block is enforced and shared: `lienSaleGuard` is the one decision (`lender.ts:846-873`), consulted by `market-system.ts:1579`, `marketing-contracts.ts:1168`, `perennial-blocks.ts:1192`, the fish pond (`crop-animal-expansion.ts:671-680`) and power export (`diversification.ts:88-122`).
+- `lienSaleStatusForLot` already produces a bounded per-lot status with `pledged`, `payoffReady`, `releaseRequired`, `saleBlocked`, `code` and `enablingTool` (`lender.ts:901-919`), but it is only returned inside tool results (`market-channels.ts:112`, `:714-817`, `logistics.ts:1498`) and never reaches `SaleableLotView` (`protocol.ts:1060-1092`).
+- The Guided grain sale gate checks contract, PHI, traceability, moisture, sample grade and buyer residue (`sale-estimate.ts:188-320`) - not the lien. A pledged lot looks fully sellable until the sale is attempted.
+- The best lien copy is a post-failure card (`outcome-banner.tsx:520-550`): asset id, reason and a release button. The player only meets it after the refusal.
+- The Lender shelf (`finance-desk.tsx:237-348`) shows lot, value, receipt, payoff, `released` / `active` and a Pay off button; it never shows the lender, the pledge id, the release action per row, or a filter. `enforcementActive` and `nextCovenantCheckDay` are shown as badges.
+- `LenderDeskView` projects pledge ids, payoff-ready ids and released ids (`protocol.ts:1693-1704`) from the observation (`observation.ts:1437-1467`), but no component renders those three lists; the pledged-lots table is the only view.
+- The engine does not persist a lien holder: `LienSaleStatus.lienHolder` is optional and the comment says no holder identity is stored (`lender.ts:878-882`). The card must say "lender not recorded" rather than invent one.
+- Covenant breaches are checked at a fixed review day against live state and NAV (`lender.ts:470-527`, `:1060-1075`), and a breach posts a fee (waiver request), bumps the line spread and sets a cure deadline (`lender.ts:1112-1165`). The Covenants table shows only id, metric, threshold, actual, a derived status and days left (`finance-desk.tsx:1815-1878`); the fee, step-up, cure date and posting are invisible.
+- The covenant status in the table is derived client-side from records ("Status is derived from the reported test and direction unless the record states one", `finance-desk.tsx:1821-1824`), while the Night check uses the engine's own `covenantResults`; the two can disagree without either being marked wrong.
+- No remedy preview or receipt exists, so the cash drop at Night is unexplained; a notice-only remedy cannot be distinguished from a posted one.
+- There is no breach timeline and no availability word for a missing lien status.
+- The Integrity `LenderCard` is the most complete view but says "Sale ticket: not published per lot" (`integrity-desk.tsx:687-690`) and hides behind Verify on the Runs page.
 
 ## Proposed UX
 
-- **Pledge card** in the Lender section of the Finance desk: one row per pledged asset with asset name, lender, lien id (monospace, copyable), value, and an active or released word. Released rows stay visible, muted, so the history is legible.
-- **Sale ticket block**: on a sell action for a pledged lot, the preview shows a banner before the Sell button - "Tractor T-4 is pledged to First Bank (lien LN-0042). Release the lien first." - with a Release lien button and a disabled Sell that explains itself. No cash figure changes.
-- **Covenant card**: name, threshold, engine actual, and a breach, watch or healthy word from `covenantResults`, with a footnote when the desk's derived status differs from the engine verdict.
-- **Remedy receipt**: fee, cash before and after, posting id, and the waiver or rate step-up, shown after a breach remedy and reachable from the breach row.
-- **Breach timeline**: when the breach started, when it was checked, what it cost, and the cure date.
-- **Primary flow:** notice a pledge -> try to sell it -> read the block -> release (or pay off) the lien -> retry the sale -> breach a covenant and read the receipt.
-- **Probe** (practice loan): a labelled test that shows a blocked sale and a remedy debit without touching the live farm.
-- **Unavailable**: when the lien state is unknown, the row says "lien status unavailable" in its own shape - never "clear".
+- **Pledges card** at the top of the Lender desk: filter chips `All · Active · Released · Unavailable` with counts; one row per asset - asset name, `lender not recorded` (honest) or the lender, copyable lien id, value, status icon + word, and `Release lien` / `Pay off` buttons. Empty: "No pledges yet. A loan with collateral will appear here."
+- **Market sale ticket**: above the Sell button, a lien block - `🔒 Pledged - lien L-104. Release it before selling.` with the release action inline; Sell is disabled with that reason and the ticket shows `No cash will change`. The same block appears in the guided sale lot picker as a chip on each pledged lot.
+- **Covenant card**: covenant name, threshold, current value, status, next check day; when breached, a remedy preview - `Fee $500.00 · rate +0.5% · cure by day 120` - with cash before and after and the posting it will create, before Accept.
+- **Remedy receipt** after the Night check: fee, cash before and after, posting id, waiver or rate change, and a `cash moved` badge; a remedy with no cash delta is a red finding.
+- **Breach timeline**: breach started, checked, remedy posted, cured or defaulted, with the day of each.
+- **Labelled probes** on a practice loan: pledge an asset and try to sell it (blocked, no cash), then breach a covenant and watch the fee post.
+- **Export lender evidence**: pledge, blocked sale and remedy rows for the season.
+- **Primary flow:** see the pledge -> try to sell -> read the block and release path -> release -> sell -> breach a covenant -> read the preview -> accept -> read the receipt.
 - **Empty state:** "No pledges yet. A loan with collateral will appear here."
 
 ## Data and server needs
 
-- A typed `lender` desk view in `protocol.ts` rather than `unknown` (`protocol.ts:952`), exposing the existing `LenderObservation` fields (`observe.ts:3101-3120`).
-- The finance desk should call `get_lender_status` (or render the observation) so engine covenant verdicts, pledged collateral and lender identity reach the screen (`finance.ts:1379-1540`).
-- A sale-preview response carrying the lien block: lot id, lien holder or "holder not recorded", lien id, and the enabling tool from `lienSaleStatusForLot` (`lender.ts:901-922`).
-- A remedy receipt on the breach notice: fee cents, cash before/after, posting id and spread step-up from the posting at `lender.ts:1112-1160`.
-- The Guided catalog needs Release lien and Pay off lien actions beside Pledge collateral (`action-catalog.ts:929-934`; tools at `finance-credit.ts:895`, `995`).
-- A lender evidence export table (pledges, blocked sales, remedies); the run report pattern exists (`evidence-card.tsx:115-131`).
+- Add a per-lot lien block to `SaleableLotView` (`protocol.ts:1060-1092`) from `lienSaleStatusForLot` (`lender.ts:901-919`): `{ pledged, releaseRequired, payoffReady, saleBlocked, enablingTool, holder? }`.
+- Extend `LenderDeskView` (`protocol.ts:1693-1704`) with pledge rows `{ collateralId, lienId, lender?, valueCents, status }`, and with covenant remedy fields `{ breachCount, waiverFeeCents, rateStepUpPts, cureByDay, breachStartDay, lastRemedyPostingId }` from `covenantRemedy` (`lender.ts:541-566`) and the state markers (`:576-590`).
+- A lender identity requires an engine change; until then the field is optional and the UI says "lender not recorded" (`lender.ts:878-882`).
+- The remedy posting already exists in the ledger at Night (`lender.ts:1112-1129`) and carries a memo; the receipt can read it by posting id, but the id is not currently projected.
+- A covenant timeline needs the breach and waiver markers exposed from `programsState.applications`.
+- An export route for lender evidence.
+- `redactSeeds` does not touch lien ids or money; no redaction change.
 
 ## Accessibility
 
-- Lien ids are copyable and the lender name sits beside the id, so the id is never the only identifier.
-- Blocked, active and released are icon + word, never colour alone.
+- Lien ids are copyable; the lender name or "lender not recorded" sits beside the id.
+- Blocked, active, released and unavailable are icon + word, never colour alone.
 - Money on the receipt is tabular with a sign and the cash account named.
-- The pledge table is keyboard navigable; a blocked sale returns focus to the asset row.
+- The pledge table is keyboard navigable; a blocked ticket returns focus to the asset.
+- Names match visible content: the sell control reads "Sell Tractor T-4 - blocked" and the release action reads "Release lien L-104", never an icon alone.
+- 360 px: the pledge table becomes one card per asset with the lien id wrapping under the lender, no horizontal scroll; Release and Accept are 44 px targets.
 - Reduced motion: the block stamp is static; sound is opt-in.
-- The blocked banner is announced with `role="status"` and names the asset in its accessible text.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows a pledge gives a lender a claim on an asset.
-- **Likely misconception:** "I own it, so I can sell it." The ticket blocks the sale and names the lien before the Sell button.
-- **First success:** seeing a sale blocked and the release path offered in the same place.
+- **Likely misconception:** "I own it, so I can sell it" - the ticket blocks the sale and names the lien.
+- **First success:** seeing a sale blocked and the release path offered on the same ticket.
 - **Teaching order:** pledge -> blocked sale -> release -> covenant -> remedy.
-- **Safe practice:** the pledge and breach probes run on a practice loan, never the live books.
+- **Safe practice:** the pledge and breach probes run on a practice loan, never on the live line.
 
 ## Usability risks
 
-- **A pledged asset sells anyway** - prevention: the block happens at the ticket with the lien named; recovery: report the sale and compare cash before and after.
+- **A pledged asset sells anyway** - prevention: the block happens at the ticket and in the engine; recovery: report the sale with the lot id and cash before and after.
 - **A remedy is a notice only** - prevention: the receipt shows the cash delta and posting id; recovery: file the finding.
 - **A lien release is forgotten** - prevention: status on the asset card and the market row; recovery: release from the card.
-- **Trust risk: a "blocked" banner with no enforcement** - prevention: the attempt proves no cash changed; recovery: compare cash before and after.
+- **Trust risk: a "blocked" banner with no enforcement** - prevention: the attempt shows no cash changed; recovery: compare cash before and after.
+- **The sell control is disabled with no visible lien** - prevention: the blocked banner sits above the button with the lien id; recovery: Release on the same ticket.
+- **A missing lien status reads as clear** - prevention: "unavailable" shown beside the asset, never a blank; recovery: re-open the pledge card.
 
 ## Emotional experience and pacing
 
-- **Before:** obliged - the lien is a promise you made.
+- **Before:** obliged - the lien is a promise the player made.
 - **During:** careful, because a sale or a fee is real money.
 - **After:** clear when the block holds and the remedy is receipted.
-- **Peak and ending:** the peak is the blocked sale or the first remedy debit; the ending is a reconciled lender card. Remove the feeling that a lien is a hidden trap.
+- **Peak and ending:** the peak is the blocked sale or the first remedy debit; the ending is a reconciled lender card.
 
 ## Juice and feedback moments
 
-- **Sale blocked** (level 1): a firm static stamp on the ticket with the lien id; reduced motion: same; sound: none.
-- **Covenant remedy posted** (level 2): the receipt settles with the debit and posting id; reduced motion: static; sound: one low note, opt-in.
-- **All pledges released** (level 3, milestone): the pledge card clears to released rows; reduced motion: static; sound: quiet completion, opt-in.
+- **Sale blocked** (level 1): a firm stamp on the ticket; reduced motion: same; sound: none.
+- **Covenant remedy posted** (level 2): the receipt settles with the debit; reduced motion: static; sound: one low note, opt-in.
+- **All pledges released** (level 3, milestone): the pledge card clears; reduced motion: static; sound: quiet completion, opt-in.
 
 ## Open questions
 
-- Should a breach debit automatically, or require the player to accept the remedy?
-- How much covenant detail do students need before the table becomes noise?
+- Should a breach debit automatically at Night, or require the player to accept the remedy?
+- How much covenant detail do students need before it is noise?
 - Should a pledged asset show its lien on the market card as well as the lender desk?
-- Is the lender a character with a name and a face, or an institution with a statement?
 
 ## Acceptance criteria
 
@@ -124,26 +130,16 @@ Legend: yes = fully supported today; partial = some evidence or engine backing b
 - [ ] A remedy changes cash and posts a ledger entry.
 - [ ] The blocked sale and the remedy both stay inspectable.
 - [ ] An unavailable lien status is never shown as "clear".
+- [ ] The sale ticket shows the lien id and release path before the sell control, and the attempt moves no cash.
+- [ ] The remedy preview shows cash before, fee and cash after before it is accepted.
+- [ ] The remedy receipt names the ledger posting id, and a notice-only remedy is a finding.
+- [ ] The pledge list shows lender (or "not recorded") and lien id together for every pledged asset, with a status word.
+- [ ] A test would fail if a pledged asset sold without a release.
 
 ## Core dependencies (out of scope)
 
-- Lender pledges, covenant checks and remedies are engine authority (`lender.ts:470-556`, `846-964`, `1112-1160`); the UI displays the lien state and the posting.
+- Lender pledges, covenant checks and remedies are engine authority (`engine/lender.ts`); the UI displays the lien state and the posting.
 - The market's sale handler owns the block; the ticket shows the refusal rather than re-implementing it.
+- Persisting a lender identity on a lien is an engine change; the card stays honest until then.
+- A practice-loan probe needs a sandbox hook; the live credit line must never be breached to demonstrate.
 - If a lien or remedy amount is not published, the card keeps an honest unavailable state.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
-- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
-- **Still open:**
-  - The engine guard is genuinely shared: `lienSaleDecision` is used by both the guard and the lot query (`lender.ts:853-873`), `lienSaleStatusForLot` exposes pledged, payoffReady, releaseRequired and the enabling tool (`875-922`), and multiple sale outlets call it (`market-system.ts:1567`; `perennial-blocks.ts:1194`; `machinery-auction.ts:190`). The lot badge and the refusal agree by construction.
-  - But the player-facing words stop at a generic held banner. `OutcomeBanner` classifies the code as held (`outcome-banner.tsx:20-28`), and `explainCode` falls through to "Sale requires lien release." (`language.ts:32-38`) - no lien id, no asset, no next step button, because `enablingTool` is not part of the summary payload for this code path (the alert mapping at `observe-alerts.ts:3829` is the only place that knows `release_lien`).
-  - The rich lender projection is dead on arrival: `lenderObservation` computes pledged ids, payoff-ready ids, released ids, per-lot value and warehouse receipt, borrowing base and enforcement (`observe.ts:3271-3310`), then `buildDesks` stores it as a bounded unknown (`observation.ts:626-640`) typed only as `lender?: unknown` (`protocol.ts:952`). Nothing in `components/game/` reads it.
-  - The finance desk's Collateral table is record-derived and has no lender, lien id, pledge status or release state (`finance-desk.tsx:1171-1246`); the borrowing-base card shows one lien badge for the whole farm (`650-670`), not per asset.
-  - The desk's covenant table is a second, independent derivation from record fields (`finance-plan.ts:320-355`) and can disagree with the engine's `covenantResults` (`lender.ts:470-527`) that `get_lender_status` reports. A player sees the guess, not the verdict.
-  - The remedy is invisible even though it is real money: the breach handler posts the waiver fee, updates cash from the ledger and raises the spread (`lender.ts:1112-1160`), then emits a notice with the fee and cure day (`1163`). The finance desk has no receipt, no breach timeline and no fee preview.
-  - `get_lender_status` already returns pledged collateral with `lienRelease`, `lienPayoff` and `pledged`, the covenant results and the lender identity (`finance.ts:1530-1540`, `1470-1520`), so a pledge card could be built without new engine work - it is simply not called by any desk.
-  - The Guided catalog has a Pledge collateral action (`action-catalog.ts:929-934`) but no Release lien or Pay off lien action, so the release path exists only in Manual's tool list (`finance-credit.ts:895`, `995`).
-  - The glossary teaches the nouns - collateral (`glossary.ts:239-245`), covenant (`246-250`), warehouse receipt (`327-331`), lien (`331-337`) - but nothing connects them to a live asset.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

@@ -4,119 +4,119 @@
 
 ## Verdict
 
-**Partially supported** - parcel, lease, easement, auction and deadline records reach the Land desk and a guided renewal wizard opens the engine form, but there is no parcel card, lease calendar, notice-day countdown, renegotiation status or purchase/sale quote, and the map card still cannot show tenure.
+**Partially supported** - the Land desk renders parcels with tenure, rent and expiry, lease files with notice-days badges, an auction table, land obligations and a three-step renewal wizard with a negotiation room, and the catalog exposes buy, sell, bid and renegotiate tools; but the home parcel never reaches the farm map, there is no lease calendar or notice-day countdown, the renegotiation request and its deadline are invisible, and the engine's purchase and sale quotes are unread.
 
 ## What the prompt asks for
 
-- Make the starting parcel feel like a place: acres, soil class, yard, shed, hopper and a lease with real terms.
-- Teach tenure: rented versus owned changes what you pay and what counts in net worth.
-- Put the lease calendar in front: notice day, installment days and the renegotiation window.
+- Make the starting parcel feel like a place: 40 ac, B soil, yard, shed, hopper and a lease with real terms.
+- Teach tenure: rented vs owned changes what you pay and what counts in net worth.
+- Put the lease calendar in front of the player: notice day, installment days and the renegotiation window.
 - Make soil, crop history, zones and drainage visible and improvable.
-- Let the player decide to improve, buy, renegotiate or let it go.
-- Guided Farm: a home parcel card on the map, a `Lease` card in Holdings, field drawer tabs for Soil, Water, History and Zones, Inbox lease notices, the auction board and a sale quote.
-- Manual: `More tools` -> `Land` -> `Buy land` / `Sell land` / `Bid on auction` / `Request rent renegotiation`, plus lease and parcel forms.
+- Let the player decide to improve, buy, renegotiate or let the parcel go.
+- Guided Farm: home parcel card on the map, a `Lease` card in Holdings, field drawer tabs for Soil, Water, History and Zones, Inbox lease notices, the auction board and a sale quote panel.
+- Manual: `More tools` -> `Land` for buy, sell, bid and request renegotiation, plus lease and parcel forms.
 - AI cockpit: a land agent view with the lease calendar, bids and the model's decisions with reasons.
+- Feedback before buying and before renegotiating; warnings for notice day, expiry, below-reserve bids and lien holds; a season-end parcel summary.
+- Failure states that are specific and non-destructive: missed notice, bid below reserve, insufficient down payment, lien not released, no pending renegotiation.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Parcel card with soil class, features, tenure, rent or value | partial | partial | no | Parcel table shows acres, tenure, rent/acre, owner and expiry (`land-desk.tsx:366-442`); map selection summary is crop/stage/acres only (`selected-entity.tsx:13-42`) |
-| Lease panel with landlord, rent, installments, notice countdown, type | partial | partial | no | Lease files show acres, rent, term end and notice days (`land-desk.tsx:444-488`; `land-plan.ts:167-198`); obligations render as badges (`land-desk.tsx:351-359`); no installment schedule, countdown or lease type |
-| Lease calendar | no | no | no | `CalendarStrip` exists (`game-ui.tsx:505-555`) but the Land desk never uses it |
-| Notice-day decision flow | partial | partial | no | Land deadlines are listed (`land-desk.tsx:167-170, 626-644`) and the engine carries `noticeDay` (`leases.ts:229-249, 2035-2036`, constant at `2253`); `Guided renewal` starts at a lease picker with no notice context (`lease-renewal-wizard.tsx:119-155`) |
-| Renegotiation request with deadline | no | no | no | Engine tools `request_rent_renegotiation` / `decide_rent_renegotiation` (`land-auctions.ts:683-863`); not in the curated catalog (`action-catalog.ts:829-841`) and no UI surface |
-| Auction board with reserve, bids, closes, bid | partial | partial | no | Auction table shows lot, parcel, status, opening bid and reserve (`land-desk.tsx:563-624`; `land-plan.ts:230-254`); no closes day, current bid or gap |
-| Purchase quote before buying | no | no | no | `buy_land` exists in the engine (`leases.ts:788`) but has no curated action (`action-catalog.ts:829-841`); the generic form is the only path (`action-dialog.tsx:133-211`) |
-| Sale quote with lien, net cash and capital gain | partial | partial | no | `Sell land` is curated (`action-catalog.ts:829-834`); the preview is the generic dry-run envelope (`action-dialog.tsx:241-330`), with no capital-gain or tax line |
-| Field drawer tabs Soil / Water / History / Zones | partial | partial | no | Split across `FieldDesk` agronomy hints (`field-desk.tsx:376-395`), `WaterDesk` zones and drainage (`water-desk.tsx:1017-1084, 1143-1214`) and `CropDesk` history (`crop-desk.tsx:987-1041`); no single drawer |
-| Holdings table sortable by acres, soil, rent, value, tenure | partial | partial | no | Fixed-column parcel table (`land-desk.tsx:373-437`); no sort control |
-| Season summary separating rent from improvements and NAV | partial | partial | no | Season recap lists settled and estimated money (`season-recap.tsx:86-120`); no rent-versus-improvement split |
+| Parcel card with acres, soil class, features, tenure and rent | partial | partial | no | Parcel table with parcel, acres, tenure, soil, rent/acre, owner, expiry (`land-desk.tsx:368-450`, rows from `land-plan.ts:142-168`); the farm map shows fields, herds and buildings only (`farm-board.tsx:481-523`, field tile `:127-196`), with no parcel or tenure layer |
+| Lease card with terms, installments and notice countdown | partial | partial | no | Lease files with acres, rent, term end and notice-days badges (`land-desk.tsx:454-495`); renewal preview warns only when a deadline is near (`lease-plan.ts:217-273`); no installment calendar or countdown |
+| Lease calendar (notice day, installment days, renegotiation window) | no | no | no | Notice day is the engine constant 185 (`lease-shared.ts:14`) and installments are the two canonical days (`lease-engine.ts:40-45`); they appear only as unsorted deadline rows (`land-desk.tsx:636-656`) |
+| Field drawer tabs Soil / Water / History / Zones | partial | partial | no | Zones on the Field desk (`field-desk.tsx:721-800`), water board (`field-desk.tsx:1192-1250`), pH and a lime verdict (`lime-card.tsx:128-145`), history only in the crop desk (`crop-desk.tsx:1583`, `crop-plan.ts:1018-1090`); no single field drawer |
+| Auction board with reserve, bids, close day and a bid action | partial | partial | no | Lot, parcel, status, opening bid and reserve (`land-desk.tsx:573-632`, `land-plan.ts:235-258`); no close day, no per-acre figure, no bid button on the row - the tool exists in the catalog (`action-catalog.ts:1237-1241`) |
+| Purchase quote before buying | no | partial | no | `buy_land` is a catalog action (`action-catalog.ts:1245-1249`) with a parcel picker; the engine returns closing costs and total (`land-auctions.ts:575-576`, `:640-660`) but no card previews them |
+| Sale quote with lien, net cash and capital gain | no | partial | no | `sell_land` (`action-catalog.ts:1229-1233`); `settlement-preview.ts:66-97` already labels closing costs, mortgage payoff, net sale and capital gain (memo) when the details arrive |
+| Renegotiation request with a deadline and outcome | no | partial | no | `request_rent_renegotiation` with lease, manager and proposed rent (`action-catalog.ts:1454-1461`, registry description `community.ts:1668`); no component renders the pending request, its deadline or the decision |
+| Renewal branches renew / renegotiate / buy / roll | partial | partial | no | The wizard picks a lease and a 1/3/5-year term (`lease-renewal-wizard.tsx:196-215`) and offers negotiation verbs (`:230-360`); there is no roll-over or let-go branch and no buy branch |
+| Tenure explained in net worth | no | no | no | The office Land KPIs count pasture acres, grazing leases and easements only (`office-dialog.tsx:405-439`) |
+| Specific, non-destructive rejections | partial | partial | no | Plain copy for insufficient funds (`language.ts:8`) and unknown lease (`language.ts:170`); buy refusals return enabling tools from the registry |
+| AI trace of land decisions and bids | no | no | partial | `decision-trace.ts:60-110` maps tools to domains with no land ledger; `enroll_land_enterprise` maps to market (`:104`) |
 
 Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- The parcel is a record id, not a place: the map card summarises a field as crop, stage and acres (`selected-entity.tsx:13-42`), and the Land desk's only parcel identity is a table row (`land-desk.tsx:401-435`) with no soil-class chip, feature chips or soil bar.
-- Tenure is a column, not a concept: `leased` / `owned` appear in the table (`land-desk.tsx:415-421`) but nothing explains that rent is a cost while owned land is an asset, and the glossary note is buried (`glossary.ts:356`).
-- No lease calendar and no countdown: installments and the notice day exist in the lease record and deadline list (`land-desk.tsx:626-644`; `leases.ts:229-249`) but are never laid out on a year strip before they arrive.
-- The notice-day decision has no home: `Guided renewal` opens on a lease picker and a 1/3/5-year term choice (`lease-renewal-wizard.tsx:156-195`), with no `renew`, `renegotiate` or `roll` framing and no consequence text for missing it.
-- Renegotiation is unreachable: the engine records a pending request with a decision deadline (`land-auctions.ts:735-790`), but no card shows the request, the offered rent or the deadline, and the action is not in the catalog.
-- The auction reads as a purchase: the table shows opening bid and reserve (`land-desk.tsx:583-617`) but not the current high bid, the day it closes or whether your bid is under the reserve.
-- Purchase has no quote: `buy_land` is not curated (`action-catalog.ts:829-841`), so down payment, closing costs, mortgage, monthly cash effect and NAV change are not framed before the form.
-- Sale has no settlement story: capital gain and tax are only whatever the generic result payload happens to contain (`action-dialog.tsx:241-330`).
-- The field information is scattered across three desks instead of the four tabs the prompt describes (`field-desk.tsx`, `water-desk.tsx`, `crop-desk.tsx`), and there is no erosion or soil-quality bar on a parcel card.
-- Deadlines are one-line `kind · in Nd · amount` entries (`land-desk.tsx:130-140`), not a calendar with a next step.
-- NAV is a finance panel (`finance-desk.tsx:779-810`; `finance-plan.ts:367-474`) with no link from a parcel or a lease decision.
+- The Land desk is organised around records, not the parcel: the left board groups by record kind and the right card prints whatever fields survived the record projection (`land-desk.tsx:262-365`).
+- Records lose fields before the desk sees them: `collectEntityRecords` caps each record at 14 fields in object key order (`records.ts:165`, `:222`), so a lease with many terms can silently drop notice, structure or landlord detail.
+- There is no lease calendar: notice day and the two installments are engine constants (`lease-shared.ts:14`, `lease-engine.ts:40-45`) shown nowhere as dates.
+- The renegotiation loop is dead-ended: the request, proposed rent and decision deadline are persisted, but no card shows them and the decision tool has no player entry point.
+- The auction table omits the close day, the per-acre reserve, the neighbour increment and the player's own bid state, so `Bid on a land auction` opens without context.
+- The home parcel is not readable as a place: no yard/shed/hopper chips, no soil class letter with a word, no tenure badge on the map (`farm-board.tsx:481-523`).
+- Buy and sell have no quote panel even though the engine publishes closing costs, total and a market-value cap (`land-auctions.ts:575-597`).
+- The office Land KPI reports easements and pasture acres but not parcels, leased/owned acres or rent, so holdings cannot teach tenure (`office-dialog.tsx:405-439`).
+- The renewal wizard offers a term but not the prompt's real choice set: renew, renegotiate, buy or let it roll (`lease-renewal-wizard.tsx:196-215`).
+- No Inbox card explains a posted rent installment or a renewal; the journal stays generic.
 
 ## Proposed UX
 
-- **Parcel card** on the farm map and in Holdings: `Home place · 40 ac · B soil (good) · Yard · Shed · Hopper · Leased · $225.00/ac · notice day Day 185 (42 d)`, with a soil-quality bar and a `Buy` / `Sell` / `Renegotiate` row that is aware of the tenure.
-- **Lease panel** in Holdings: landlord, lease type (`Cash rent`, `Flex`, `Crop share`), rent per acre, installment days, notice-day countdown, and a renegotiation status chip (`None` / `Pending - deadline Day 199` / `Accepted at $212/ac`).
-- **Lease calendar**: a year strip with Day 1 and Day 215 installments, the Day 185 notice day and the renegotiation window marked; each marker is a labelled button that opens its record (`CalendarStrip`, `game-ui.tsx:505-555`).
-- **Notice-day flow**: an Inbox item at 30, 7 and 1 days before Day 185 with three plain choices - `Renew`, `Request renegotiation`, `Let it roll` - each showing its consequence, and a post-decision journal line.
-- **Renegotiation card**: current rent versus the offered rent, the 14-day deadline, `Accept offer` / `Refuse`, and what happens when it expires.
-- **Auction row**: parcel, acres, soil class, reserve per acre, current high bid, closes on Day N, and a gap line `Your bid is $4,000 below the reserve`, with `Bid` prefilled.
-- **Purchase quote**: price, closing costs, down payment, mortgage payment, monthly cash effect and NAV before → after, with `Buy` confirming once.
-- **Sale quote**: market value, lien payoff, net cash, capital gain and the tax line, with the lien-release link when blocked.
-- **Field drawer** with four tabs: Soil (pH, N, P, K, organic matter, compaction, stone), Water (available water, trafficability, tile, outlet), History (last four seasons with rotation notes), Zones (map and per-zone potential).
-- **Holdings table** sortable by acres, soil class, rent, value and tenure, with the tenure filter as text.
-- **Primary flow**: Day 1 parcel card -> read lease and calendar -> make one improvement -> Day 185 Inbox notice -> choose renew / renegotiate / roll -> if listed, bid or buy with the quote -> the journal settles rent, cash and NAV once.
-- **AI cockpit**: land agent rows (`Day | Parcel | Decision | Numbers | Reason`) with the lease calendar beside them, no agent persona.
+- **Home parcel card (farm map, selected parcel):** header `Home place · 40 ac`; chips `B · good`, `Yard`, `Shed`, `Hopper`; tenure badge `Leased` or `Owned`; `$225.00/ac · $9,000.00/yr · installments day 1 and 215`; `Notice day 185 · 62 days left`; verbs `Lease`, `Improve`, `Buy`, `Bid`.
+- **Lease panel (Holdings -> Land -> Lease):** a year strip from day 1 to 365 with three labelled markers (`Rent`, `Notice`, `Rent`) and a today cursor, the lease structure (`Fixed`, `Flex`, `Crop share`, `Grazing`), landlord, annual rent and each installment amount, and a renegotiation row (`Pending · offered $X/ac · decision due day N`) with `Accept` and `Refuse` verbs that open the real tools.
+- **Field drawer:** four tabs on a selected field - `Soil` (pH, N, P, K, organic matter, compaction, stone, from the lime card's reads and the field record), `Water` (the water board and drainage facts), `History` (the last seasons from the crop-history row), `Zones` (the zone board).
+- **Auction row:** parcel name, acres, soil class, `Reserve $280.00/ac · closes day 265`, current high bid and bidder, and a `Bid` button that opens the tool with the lot prefilled; a hint reads `Your bid is $12.00/ac below the reserve` before submission.
+- **Purchase quote dialog:** price, closing costs, total, down payment, mortgage payment, monthly cash effect and NAV change (`est.` where projected), from the engine figures; the same dialog in reverse for `sell_land` with lien payoff, net cash, capital gain and tax line.
+- **Renewal wizard branches:** after picking a lease, choose `Renew`, `Renegotiate`, `Buy` or `Let it roll`; `Let it roll` states plainly `The lease renews automatically if you give no notice by day 185`.
+- **Inbox cards:** `Lease installment $4,500.00 paid · day 215`, `Notice day in 5 days - renew, renegotiate or roll`, `Renegotiation expires in 3 days`.
+- **Primary flow:** open the home parcel from the map -> read tenure, rent and notice day -> inspect the field tabs -> make one improvement -> handle the notice-day card -> renew, renegotiate, buy or roll -> read the settlement line in the journal.
 
 ## Data and server needs
 
-- Add a typed `land` slice to `DeskViews` (`protocol.ts:931-962`) with parcels (acres, soil class, features, tenure, rent/acre, value, mortgage, soil quality), leases (landlord, type, term, notice day, installments, renegotiation status/offer/deadline) and auctions (reserve, current bid, closes day).
-- The engine already holds the lease terms and notice fields (`leases.ts:229-249, 2035-2036`) and the renegotiation requests (`land-auctions.ts:735-790`); they need a bounded projection in `observation.ts`.
-- Project auction close day and current bid alongside the reserve (`land-plan.ts:230-254` currently reads only status, opening bid and reserve).
-- Project purchase and sale quote fields - price, closing costs, down payment, mortgage, monthly payment, NAV before/after, lien, net cash, capital gain, tax - from the engine preview rather than the generic envelope.
-- Add curated entries for `buy_land` and `request_rent_renegotiation` / `decide_rent_renegotiation` (`action-catalog.ts:829-841` has only sell and bid).
-- Assemble the field drawer from the existing `crop.fieldHistory`, water zone factors and drainage records (`observation.ts:1203-1236`) instead of three separate desks.
-- Feed the NAV breakdown (`finance-plan.ts:367-474`) into the parcel and sale quotes so tenure changes are visible in one number.
+- Publish held parcels as a typed slice instead of generic records: `state.land.parcels` carries tenure, rent, market value and mortgage; the engine already shapes a quote/basis/net-cash row per parcel.
+- Promote the asset-sale quote from `unknown` to a typed `ParcelSaleQuoteView` and render it in the buy/sell dialogs (`settlement-preview.ts:66-97` already has the labels).
+- Add a lease desk slice beside `landEnterprise`: lease id, parcel id, acres, annual rent, structure, installments with amounts, notice day, renewal day, notice filed day, settlements and status.
+- Project `landAuctions.renegotiations` (id, lease, current and proposed rent, status, decision due day) into the turn context.
+- Carry auction close day, per-acre reserve, neighbour increment and my bid into an auction row view.
+- Raise the field cap or add a dedicated lease projection so `noticeDay`, `structure` and `landlordId` are not truncated (`records.ts:165`).
+- Add `language.ts` copy for buy/sell refusals (`ALREADY_HELD`, `NOT_FOR_SALE`, `INSUFFICIENT_FUNDS`, `UNAUTHORIZED_BINDING`) and a renegotiation refusal, each with a next step.
+- Feed a `land` group into the decision trace so the cockpit can show bids, renewals and purchases as rows with reasons (`decision-trace.ts:60-110`).
 
 ## Accessibility
 
-- Soil class is a letter plus a word (`B - good`) and tenure is `Leased` / `Owned` in text, never a colour chip alone.
-- Money always shows dollars with cents and rent as `$225.00/ac`; acreage shows `ac`.
-- The lease calendar is keyboard-navigable with each date as a labelled button and a text list equivalent.
-- Tables collapse to cards on narrow screens and keep row headers when they do not.
-- Reduced motion keeps the map static; the notice alert is text with no flashing.
-- The renegotiation deadline is text plus a date, not a red bar only.
+- The lease calendar is a list of labelled buttons (`Rent day 1`, `Notice day 185`, `Rent day 215`) with `aria-current` on today, arrow-key operable, and a text summary above it.
+- Tenure and soil class are words plus a letter (`Leased`, `B - good`), never colour alone; the map card keeps the text when the badge colour is removed.
+- Money is tabular with cents and a unit (`$225.00/ac`); acres always carry `ac`; rent and purchase amounts use distinct labels.
+- Parcel, lease and auction tables keep captions and `scope` headers (`land-desk.tsx:373-402`) and collapse to labelled cards under 640 px.
+- Reduced motion keeps the map static and drops any tenure-flip animation; the value change remains.
+- Focus moves to `Cancel` on a failed buy and Escape closes every dialog without posting.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows land can be rented or owned, and that rent is a cost while owned land is an asset.
-- **Likely misconception:** improving rented ground builds the player's net worth. The parcel card must show tenure clearly and the season summary must separate rent paid from improvements made.
-- **First success:** read the lease, see the notice-day countdown, and make one field improvement that changes the drawer.
-- **Teaching order:** read the parcel and lease -> read the calendar -> make one improvement -> handle notice day -> decide renew, renegotiate, buy or roll.
-- **Safe practice:** the first year's lease offers a renewal decision before any purchase is required.
+- **Prerequisites:** the student knows land can be rented or owned, that rent is a recurring cost and that owned land is an asset with a mortgage.
+- **Likely misconception:** improving rented ground raises my net worth. The parcel card must pair `Leased` with the improvement spend, and the season summary must separate rent paid from improvements made.
+- **First success:** read the lease, see the notice-day countdown, and make one field improvement that visibly changes the Soil or Water tab.
+- **Teaching order:** parcel and tenure -> lease terms and calendar -> one improvement -> notice-day decision -> renew, renegotiate, buy or roll -> settlement line.
+- **Safe practice:** the first renewal is a decision before any purchase is required, the quote dialogs are cancellable, and a rejected action leaves cash, lease and ownership untouched.
 
 ## Usability risks
 
-- **Missing the Day 185 notice day** - prevention: the calendar marks it and an Inbox alert arrives at 30, 7 and 1 days; recovery: the rollover message explains the next chance and the rent that follows.
-- **Requesting renegotiation with no deadline in view** - prevention: the request creates a 14-day deadline shown on the lease card; recovery: the expiry warning allows a new request.
-- **Reading the auction as a sure purchase** - prevention: the board shows the reserve, the current bid and the gap; recovery: the same gap is shown with a chance to raise the bid or pass.
-- **Trust risk: rent, value and NAV look like one number** - prevention: the card labels `Rent (cost)`, `Market value (estimate)` and `NAV contribution`, and marks estimates; recovery: the NAV breakdown panel shows the buckets (`finance-desk.tsx:779-810`).
+- **Missing the day-185 notice day** - prevention: the lease calendar marks it and an Inbox card warns at 30, 7 and 1 days; recovery: the roll-over message explains the new term and the next chance.
+- **Requesting renegotiation with no deadline in view** - prevention: the request card shows the proposed rent and decision deadline immediately; recovery: an expiry warning lets the player request again.
+- **Reading the auction as a sure purchase** - prevention: the row shows the reserve, current high bid and a below-reserve hint before submission; recovery: the gap is shown with `Raise bid` or `Pass`.
+- **Trust risk: treating the quoted rent or price as settled** - prevention: quotes are labelled `estimate from catalog` and the journal line `settled`; recovery: the lease panel reconciles quoted vs actual rent.
 
 ## Emotional experience and pacing
 
-- **Before:** arrival - a yard, a shed, a hopper and a landlord.
-- **During:** rooted work - planting, improving, watching the field drawer change.
-- **After:** the first season summary tells whether the place is paying.
-- **Peak and ending:** the notice-day decision is the peak; the renewal or sale settlement in the journal is the ending. Remove the feeling that the lease is an invisible background rule.
+- **Before:** arrival - a yard, a shed, a hopper and a landlord who expects the rent.
+- **During:** rooted work - planting, improving, watching the field tabs change.
+- **After:** the first season summary says whether the place is paying.
+- **Peak and ending:** the notice-day decision is the peak; the renewal or sale settlement in the journal is the ending.
+- **Feeling to remove:** the sense that the lease is a trap, by always showing the next chance.
 
 ## Juice and feedback moments
 
-- **Field improvement posts** (level 2): the soil tab bar moves after the lag and a journal line appears; reduced motion: instant bar; sound: none.
-- **Notice-day alert** (level 1): an Inbox item with the three choices, no shake or flash; reduced motion: same; sound: none.
-- **Purchase closes** (level 3, milestone): the tenure badge flips from `Leased` to `Owned` and NAV updates once; reduced motion: instant badge and values; sound: none.
+- **Field improvement posts** (level 2): the Soil tab bar moves after the lag and a journal line rises; reduced motion: instant bar and value; sound: none.
+- **Notice-day alert** (level 1): an Inbox card enters with the three choices and a day countdown; reduced motion: same static card; sound: none.
+- **Purchase closes** (level 3): the tenure badge flips `Leased` -> `Owned` once and NAV counts to the settled value; reduced motion: instant badge and values; sound: none.
+- **Installment paid** (level 1): the rent line ticks to the next installment date and cash settles; reduced motion: same; sound: none.
 
 ## Open questions
 
 - Should the first lease be cash rent only, or is crop share worth teaching on day one?
-- How much should the player be told about the auction before they can afford it?
-- Is buying the starter parcel reachable in season one or a longer goal?
-- Should the lease calendar live in Holdings, on the parcel card, or in both?
+- How much auction information should a player see before they can afford to bid?
+- Is buying the starter parcel meant to be reachable in season one, or a longer multi-season goal?
 
 ## Acceptance criteria
 
@@ -128,31 +128,14 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - [ ] Missing the notice day has a visible consequence and a next step.
 - [ ] A renegotiation request shows its deadline and outcome.
 - [ ] Soil, history, zones and drainage are visible and change after field work.
-- [ ] Buy and sell quotes show all costs and post exactly once.
+- [ ] Buy and sell quotes show all costs and post exactly once, with projected NAV labelled `est.`.
 - [ ] Rejections are specific and non-destructive.
+- [ ] The lease, purchase and sale dialogs share one shell, and no parcel id, tool name or JSON appears where a parcel name works.
+- [ ] At 360 px the parcel card, lease calendar and holdings table collapse to single-column cards with no horizontal overflow, and axe is clean for serious/critical.
 
 ## Core dependencies (out of scope)
 
-- Parcel catalog values, lease settlement, auction reserve and neighbour bids, soil simulation, drainage and NAV formulas are engine-owned (`leases.ts`; `lease-engine.ts`; `land-auctions.ts`).
+- Parcel catalog values, lease settlement, auction reserve and neighbour bids, soil simulation, drainage and NAV formulas are engine-owned (`lease-engine.ts`, `land-auctions.ts`).
 - Whether a parcel can be bought at all is catalog state; the UI must not offer a purchase the catalog does not allow.
-- Crop-share and flex lease settlement rules are engine rules.
+- Crop-share and flex lease settlement rules are engine rules (`lease-engine.ts`).
 - The soil-quality NAV adjustment is engine scoring.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
-  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
-- **Still open** (this report's own Gaps):
-  - The parcel is a record id, not a place: the map card summarises a field as crop, stage and acres (`selected-entity.tsx:13-42`), and the Land desk's only parcel identity is a table row (`land-desk.tsx:401-435`) with no soil-class chip, feature chips or soil bar. - still open
-  - Tenure is a column, not a concept: `leased` / `owned` appear in the table (`land-desk.tsx:415-421`) but nothing explains that rent is a cost while owned land is an asset, and the glossary note is buried (`glossary.ts:356`). - still open
-  - No lease calendar and no countdown: installments and the notice day exist in the lease record and deadline list (`land-desk.tsx:626-644`; `leases.ts:229-249`) but are never laid out on a year strip before they arrive. - still open
-  - The notice-day decision has no home: `Guided renewal` opens on a lease picker and a 1/3/5-year term choice (`lease-renewal-wizard.tsx:156-195`), with no `renew`, `renegotiate` or `roll` framing and no consequence text for missing it. - still open
-  - Renegotiation is unreachable: the engine records a pending request with a decision deadline (`land-auctions.ts:735-790`), but no card shows the request, the offered rent or the deadline, and the action is not in the catalog. - still open
-  - The auction reads as a purchase: the table shows opening bid and reserve (`land-desk.tsx:583-617`) but not the current high bid, the day it closes or whether your bid is under the reserve. - still open
-  - Purchase has no quote: `buy_land` is not curated (`action-catalog.ts:829-841`), so down payment, closing costs, mortgage, monthly cash effect and NAV change are not framed before the form. - still open
-  - Sale has no settlement story: capital gain and tax are only whatever the generic result payload happens to contain (`action-dialog.tsx:241-330`). - still open
-  - The field information is scattered across three desks instead of the four tabs the prompt describes (`field-desk.tsx`, `water-desk.tsx`, `crop-desk.tsx`), and there is no erosion or soil-quality bar on a parcel card. - still open
-  - Deadlines are one-line `kind · in Nd · amount` entries (`land-desk.tsx:130-140`), not a calendar with a next step. - still open
-  - NAV is a finance panel (`finance-desk.tsx:779-810`; `finance-plan.ts:367-474`) with no link from a parcel or a lease decision. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

@@ -1,10 +1,7 @@
 /**
- * Prompt and interface perturbation profiles for robustness experiments.
- *
- * Profiles are deterministic, reversible transformations applied at the
- * provider boundary. They never change the tool registry, farm state or the
- * canonical call semantics: a perturbed call is translated back before it
- * reaches the dispatcher.
+ * Prompt and interface perturbation profiles applied at the provider boundary:
+ * deterministic, reversible, and never changing the tool registry, farm state
+ * or canonical call semantics (perturbed calls translate back before dispatch).
  */
 import type { BatchCall } from './dispatcher.ts';
 

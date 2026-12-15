@@ -4,158 +4,157 @@
 
 ## Verdict
 
-**Partially supported** - the Equipment desk now has a Forage planner with guided Mow/Rake/Bale actions, a cut-window verdict, per-windrow quality and moisture gauges, shared cure advice, a 7-day bale-window estimate, rain risk and per-windrow Rake/Bale, but a cut still has no domain preview (acres, hours, diesel, quality, premium/haircut), the rain alert is passive, forage storage capacity, crop-scope chips, the cover-termination card, a forage log and the AI forage trace are absent, and the projection is a seeded estimate whose human-dashboard forecast falls back to `farmbench`.
+**Partially supported** - the machinery desk already has a forage planner with the cut window, curing windrows carrying quality and moisture gauges, cure advice, a bale-window estimate, the early-cut premium and rain haircut multipliers and the baled lots, and mow/rake/bale are real actions; but the four operations are scattered across buttons, the crop scope reads as raw ids, the quality gauge has no premium marker or rain band, the rain alert offers no choices or costs, and storage capacity and full-store honesty are missing.
 
 ## What the prompt asks for
 
-- A tangible cutting window: a 0-100 quality gauge with the early-cut premium marker and the rain-haircut band, plus a plain verdict (`Cut now: premium` / `Wait: quality rising` / `Rain coming: cut or risk it`).
-- A forage-specific machine: alfalfa and cover mixes only, with four operations - mow, rake, harvest/bale, terminate cover.
-- Windrows and storage in the flow: cut, rake, store, and know when a store is full.
-- Weather as a real gate: cut in the dry, cure against the forecast, react to rain on the windrow.
-- A Forage Planner with operation choice, crop scope, stand stage, moisture, quality, forecast and operation tabs.
-- A "Cut alfalfa" field card, a windrow card (width, drying days, rain exposure, rake), a storage panel with capacity bars and sell/move, a cover-termination card, and the 7-day delivery lead.
-- A per-cut preview before confirming: acres, hours, diesel, cost, quality estimate, premium or haircut, rain risk and a storage warning.
-- A rain alert with actionable choices and the eventual loss; a full-store notice with next actions; an out-of-scope refusal that names the right machine.
-- Wear, service, breakdown, repair and winter lay-up on one cutter asset page.
-- Every cut traceable by field, date, quality and lot; a queued "cut, rake, harvest" plan delegated to workers that holds on rain or full storage.
-- An AI cockpit forage job view: cut timing, premium captured, rain loss, windrow handling, storage and feed value.
+- The cutting window made tangible: a quality gauge with the early-cut premium and the rain haircut.
+- The machine taught as forage-specific - alfalfa and cover mixes only, with four operations.
+- Windrows and storage as part of the flow: cut, rake, store, and know when storage is full, with weather as a real gate - cut in the dry, cure in the forecast, react to rain.
+- Wear, service, breakdown, repair and lay-up on one asset page.
+- Every cut traceable by field, date, quality and lot.
+- Guided "Cut alfalfa" card with a quality gauge and forecast, a Forage Planner with operation choice, a rain alert on a curing windrow, a storage-full notice and a cover-termination card.
+- Manual: cutter in the roster; work-order forms for `harvest`, `mow_forage`, `rake_forage` and `terminate_cover`; crop-scope chips; storage panel; repair and lay-up.
+- AI cockpit: a forage job view with cut timing, premium captured, rain loss, windrow handling, storage and feed value.
+- Preview: acres, hours, diesel, cost, quality, premium or haircut, rain risk and a storage warning.
+- After: the lot enters storage with a grade, the premium or loss appears in value, the ledger posts.
+- Rain on a curing windrow produces an alert with `rake/harvest now` or `accept the haircut`, and the eventual loss shown.
+- Wrong crop refused with `CROP_SCOPE_MISMATCH` explained in plain words.
+- Storage full is honest: never claim bales were stored when they were not.
+- Retry without double-cut acres, double fuel or a duplicate lot.
+- Accessibility: reachable operation tabs, searchable field picker, gauge labels and markers, persistent icon+text rain alerts, reduced motion, units, storage table headers, 360 px, axe clean.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Guided mow/rake/bale actions | yes | partial | partial | `action-catalog.ts:190-224`; `equipment-desk.tsx:2264-2281`; `types.ts:3-10` |
-| Forage Planner card (cut window, windrow rows, gauges, bale window, rain risk, per-windrow Rake/Bale) | yes | no | no | `equipment-desk.tsx:2260-2398`; `registry-work-order-forage.ts:262-362` |
-| Quality gauge with premium marker and rain band | partial | no | no | `equipment-desk.tsx:2327-2347`; `forage.ts:615-696` |
-| Per-cut preview: acres, hours, diesel, cost, quality, premium/haircut, storage warning | no | partial | no | `action-dialog.tsx:145-149, 250-273`; `registry.ts:218-230` |
-| Crop-scope chips and out-of-scope refusal with a suggestion | no | partial | no | `shop-dialog.tsx:285-289`; `machine-capability.ts:527-564`; `equipment.json:740` |
-| Rain alert on a curing windrow with choices and eventual loss | partial | no | partial | `forage.ts:1717-1724`; `journal-panel.tsx:451-473`; `equipment-desk.tsx:2314-2321` |
-| Forage storage capacity bars, full notice, sell/move | no | partial | no | `equipment-desk.tsx:2400-2436`; `storage.ts:154-249`; `action-catalog.ts:1125-1131` |
-| Cover-termination card | no | partial | no | `action-catalog.ts:181-189`; `crop-operations.ts:1610` |
-| Forage log by field and lot | no | no | no | `records-dialog.tsx:22-30, 42-45` |
-| AI cockpit forage job view (timing, premium, rain loss, feed value) | no | no | no | `AIScreen.tsx:824-830`; `decision-trace-panel.tsx:163-237` |
-| Cutter asset page, shop compare, 7-day lead | partial | partial | no | `equipment.json:716-747`; `shop-dialog.tsx:275-289`; `equipment-desk.tsx:753`; `action-catalog.ts:520-524` |
-| Queue "cut, rake, harvest" with holds on rain/full storage | partial | partial | partial | `plan-tray.tsx:14`; `carry-over.ts:328`; `scheduler.ts:340-380` |
-| Retry safety: no double-cut, double-charge or duplicate lot | partial | partial | partial | `forage.ts:451-466, 1390-1409` |
+| Cutter purchasable with lead, hp, width, ac/h, scope | partial | partial | no | Catalog 75 hp, 4.6 m, 5.5 ac/h, 7-day lead, scope alfalfa/cover_mix (`equipment.json:717-743`); dealer row shows hp, width, lead, raw scope ids, not ac/h (`shop-dialog.tsx:265-315`) |
+| Attach cutter to a tractor | partial | partial | no | Implement configure flow (`equipment-desk.tsx:2060-2140`) |
+| Mow forage action | yes | yes | no | "Mow forage" (`action-catalog.ts:279-289`); planner button (`equipment-desk.tsx:2733-2750`) |
+| Rake forage action | yes | yes | no | "Rake forage" (`action-catalog.ts:290-300`) |
+| Bale/harvest action | yes | yes | no | "Bale forage" (`action-catalog.ts:301-312`); separate `harvest` for the stand (`action-catalog.ts:259-268`) |
+| Terminate cover action | partial | partial | no | Generic "Terminate a crop" (`action-catalog.ts:270-277`); not offered in the forage planner |
+| Crop scope enforced and explained | partial | partial | no | Engine refuses a non-scoped crop at activation (`machine-capability.ts:524-560`); the shop lists raw ids with no "not for this machine" (`shop-dialog.tsx:305-309`) |
+| Cut window verdict | yes | no | no | "Cut window open/closed" with detail (`equipment-desk.tsx:2752-2760`; `forage.ts:1307`; `observe.ts:587`) |
+| Windrow quality and moisture gauges | yes | no | no | Gauges with safe-moisture target (`equipment-desk.tsx:2796-2820`; `protocol.ts:3182-3200`) |
+| Cure advice and bale-window estimate | yes | no | no | Advice line plus `bale in ~N d (est.)` (`equipment-desk.tsx:2818-2825`) |
+| Rain exposure visible | partial | no | no | Rain-hit badge and rain-risk days (`equipment-desk.tsx:2783-2789`); rain haircut only as a text multiplier (`equipment-desk.tsx:2858-2865`) |
+| Early-cut premium at the cut decision | partial | no | no | Multiplier printed after the planner (`equipment-desk.tsx:2858-2865`); no premium marker or cut-now-versus-wait comparison |
+| Storage capacity and full-store honesty | partial | partial | no | Baled lots listed with kg, moisture, quality and value (`equipment-desk.tsx:2867-2900`); destination is a raw storage id at bale time (`registry-work-order-forage.ts:200-215`); no capacity bars or full notice |
+| Forage log by field and lot | no | no | no | Lots are a current list, not a history |
+| Preview deal (operation, acres, hours, litres, dollars, quality, premium, rain) | no | no | no | Generic dry run (`action-dialog.tsx:427-530`) |
+| Invalid operations disabled with a reason | partial | partial | no | Buttons disabled with `title` only (`equipment-desk.tsx:2740-2745`) |
+| Retry guard | partial | no | no | Engine validates windrow acres and one lot per cut (`registry-work-order-forage.ts:160-215`); no UI retry state |
+| AI forage job view | no | no | no | Generic trace (`decision-trace-panel.tsx:163-230`) |
 
-Legend: yes = a dedicated player-facing surface; partial = reachable through a generic form, list, log or engine text; no = absent.
+Legend: yes = the mode exposes the task end to end; partial = an action or readout exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- **The cut has no domain preview.** The Review step for Mow/Rake/Bale is the generic dry-run envelope: it lists changed sections, not acres, hours, diesel, cost, quality, premium/haircut or a storage warning (`action-dialog.tsx:250-273`). The cut already stamps moisture and quality into the windrow record (`forage.ts:517-531`), but the player sees them only after committing.
-- **The premium is a multiplier, not money.** The planner caption reads `Early cut pays x1.08; rain on the windrow costs x...` with a generic day-0 rain factor (`equipment-desk.tsx:2389-2397`; `observe.ts:562-570`), while settlement compounds delay and rain (`forage.ts:1039-1073`; `harvest.ts:578-589`). Waiting one day costs 1.5% and a rained windrow costs a further 0.85, but neither is shown as a number the player can weigh.
-- **Rain is a badge, not a decision.** The only rain alert is `Rain hit the windrow` at severity low with no enabling tool (`forage.ts:1717-1724`), so the Alerts tab renders text with no action link (`journal-panel.tsx:451-473`). The windrow row shows a bare `medium` badge after the fact (`equipment-desk.tsx:2314-2316`) and `rain risk N d` before it (`2317-2321`), but offers no `rake/bale now` or `accept the haircut` choice and no eventual loss.
-- **Storage full is invisible until a bale fails.** Bale intake is capacity-gated against `FORAGE_STORAGE_CAPACITY_KG` (`forage.ts:1086-1123`) and the engine can publish occupancy through `manage_storage` status (`storage.ts:154-249`), but `EquipmentDeskView` carries only lots, not capacity (`protocol.ts:1709-1724`). No UI reads `STORAGE_FULL` or `FORAGE_BALE_BLOCKED`; the only forage lot surface is the list at `equipment-desk.tsx:2400-2436`.
-- **Crop scope is discovered late.** Scope `["alfalfa","cover_mix"]` is in the catalog (`equipment.json:740`) and is enforced when the order activates (`machine-capability.ts:527-564`), but the planner has no chips; the only scope display is the dealer row (`shop-dialog.tsx:285-289`). `manage_forage` also defaults cropId to `alfalfa` when omitted (`registry-work-order-forage.ts:58-59`), so a cover-mix cut without an explicit crop can be refused as `NO_FORAGE_STAND`.
-- **The bale button is always offered, and the copy disagrees with the engine.** Rake/Bale are disabled only by action availability, not by the windrow's moisture band (`equipment-desk.tsx:2355-2384`). The bale action says `wet or unfinished windrows are refused` (`action-catalog.ts:217-219`), but the engine accepts a wet bale and creates a combustion-risk lot (`forage.ts:1051-1052, 1124-1137`). Raking likewise promises `speed drying` (`action-catalog.ts:205-207`) while the rake completion only adds +2 quality (`forage.ts:1352-1363`).
-- **No cover card, no forage log, no AI forage view.** Cover termination is the generic `Terminate a crop` action (`action-catalog.ts:181-189`); records are an id index (`records-dialog.tsx:22-30, 42-45`); the AI timeline is a raw log (`AIScreen.tsx:824-830`) and the decision trace groups by tool domain only (`decision-trace-panel.tsx:163-237`).
-- **The projection can disagree with the farm (trust).** `forageWindrows` replays the shared curing step over `dailyWeather(seed ?? 'farmbench', ...)` (`observe.ts:551-553, 572-576`), and the Elysia desk calls `buildObservation(state)` without a seed (`observation.ts:2257`), while the Night pass cures with the run seed (`forage.ts:792-797` via `labor-system.ts:549`). The bale window is labelled `(est.)` (`equipment-desk.tsx:2351-2353`), but the cut-window verdict and rain-risk count are not, and on the human dashboard all three come from a fallback forecast.
+- The operations are not a coherent set. Mow, rake and bale are buttons in the planner while harvest and terminate cover live elsewhere in the catalog (`action-catalog.ts:260-312`), so the "four operations of one machine" mental model never forms.
+- Wrong crop is explained only after a refused submit. The scope is enforced engine-side (`machine-capability.ts:524-560`) and displayed as raw ids in the shop; there is no "This cutter is for alfalfa and cover mixes" line beside the action, and no greyed "not for this machine" chips.
+- The quality gauge is missing. The windrow card has quality and moisture meters, but no premium marker, no rain band, and no plain verdict ("Cut now: premium" / "Rain coming: cut or risk it"); the premium exists only as a multiplier sentence (`equipment-desk.tsx:2858-2865`).
+- Rain is a badge, not an alert. `rainHits` and `rainRiskDays` are shown (`equipment-desk.tsx:2783-2789`), but there is no estimate of the eventual haircut and no `Rake now` / `Accept the haircut` choice with costs.
+- The cut window says open/closed but not what waiting costs - there is no quality-if-cut-today versus quality-if-waiting comparison - and storage is a list, not a plan: no capacity, no free space, no full-store notice, and the bale form's destination is a storage id (`registry-work-order-forage.ts:200-215`) rather than named barns with space.
+- Terminate cover in the forage flow is absent, and its N/residue result is not shown (see the mulcher report).
+- No preview of the operation's acres, hours, fuel, quality or premium; the dry run is generic.
+- No forage history by field and lot with date, quality, premium or haircut and storage.
+- The shop never prints acres per hour or explains the crop scope in words.
+- No AI view of timing, premium captured or rain loss.
 
 ## Proposed UX
 
-- **Field card:** on an alfalfa or cover-mix field, a forage chip row - stand stage, `quality 92%`, `rain in 2 d` - with one primary `Cut` button; the cutter chip reads `Ready - alfalfa/cover mix only`. In Guided Farm the mow action is reachable only from the Equipment desk (`equipment-desk.tsx:2264-2281`).
-- **Planner:** keep the card, add crop-scope chips (Alfalfa and Cover mix enabled, others greyed `not for this machine`), an operation row `Cut | Rake | Bale | End cover` where only the valid next step is emphasized, and pre-fill crop from the selected field's stand instead of defaulting to alfalfa.
-- **Preview dialog (the main gap):** before confirming show `Acres`, `Hours`, `Diesel`, `Cost`, `Quality now -> est.`, `Premium today x1.08 = $...` or `Haircut if rain = $...`, `Rain risk (7 d)`, `Bale window ~N d (est.)`, and `Storage: barn 42/60 t` with a warning when the destination cannot take the bale. Read these from the engine, never recompute them client-side.
-- **Rain alert:** on the windrow row, a persistent `Rain in 2 d` strip with two buttons - `Rake/Bale now` (opens the bale action on that field) and `Accept the haircut` (dismisses with the expected quality-point and money loss). After rain, replace the strip with the actual loss.
-- **Storage panel:** one row per forage store with a capacity meter (used/free kg or t), lots sorted by quality and moisture, a combustion badge, and `Sell` / `Move to <store>` actions. A full store reads `Bale blocked - barn full; field stack has 18 t free` using the engine's `nextStorage`.
-- **Cover card:** on a cover-mix field, `Terminate cover` with the N credit and residue estimate and the next planting window, instead of the generic terminate form.
-- **Forage log:** a table by field and lot - date, operation, acres, quality, premium/haircut, storage - filterable by field and linked from the windrow and lot rows.
-- **AI cockpit:** a forage job group showing each step (`mow F-12 18 ac -> windrow Q88 42% -> rake +2Q -> bale -> barn lot L-9 12.4 t Q84`) with timing, premium captured, rain loss, storage and feed value; rejected calls keep the engine code and the next step.
-- **Primary flow:** field card -> planner -> operation -> preview (numbers, rain, storage) -> confirm -> windrow row with moisture gauge and bale estimate -> rake/bale when in band -> lot graded in storage -> log entry -> next action (sell, move, terminate cover).
+- **Forage planner** becomes operation-first: four tabs `Mow`, `Rake`, `Harvest`, `Terminate cover`; invalid tabs are disabled with the reason on the tab ("nothing cut", "no windrow", "not a cover"). The tabs read as one machine with four jobs.
+- **Crop scope chips** in the planner header and the shop card: `Alfalfa`, `Cover mix`; every other crop is a grey chip `not for this machine`, and the refusal names the right machine when one exists.
+- **Quality gauge** for the selected stand or windrow: 0-100 with the early-cut premium marker and a shaded rain-haircut band; the verdict is a sentence, and `Cut today` versus `Wait one day` shows the premium difference as an estimate.
+- **Windrow card** keeps the quality/moisture gauges and cure advice, adds the bale-window date, and hosts the rain alert.
+- **Rain alert** on a curing windrow: "Rain in 2 days - the haircut would cost about x% of value" with `Rake now`, `Bale now` (when in band) and `Accept the haircut`; each choice states its cost.
+- **Storage panel**: capacity bars per forage store with free tonnes, quality by lot, and a full-store notice that offers `Sell` or `Move` - and never claims a bale was stored when it was not.
+- **Terminate cover** in the forage flow shows the biomass N and residue it books, linking to the mulcher's planner.
+- **Preview block** on every operation: acres, hours, litres, dollars, quality estimate, premium or haircut and rain risk, plus a storage line when the lot could not be stored.
+- **Receipt stage**: settled acres, fuel, hours, cost and the lot's grade and premium (or haircut); `Rake next` and `Done`.
+- **Forage log** in Records: field, day, operation, acres, quality, premium or haircut, storage and feed value.
+- Primary flow: alfalfa at peak -> Cut card -> planner with quality gauge -> Mow -> windrow card -> rake if needed -> bale -> storage grade -> premium booked.
 
 ## Data and server needs
 
-- Publish a per-cut preview from the engine: acres, hours, diesel, cost, quality, premium/haircut in money, rain risk, destination and free capacity. The cut record already stamps moisture/quality (`forage.ts:517-531`) and the price factor exists (`harvest.ts:578-589`).
-- Add forage storage occupancy/capacity to `EquipmentDeskView` or the storage desk, sourced from `FORAGE_STORAGE_CAPACITY_KG` and the same occupancy math as `baleForage` (`forage.ts:1089-1097`; `storage.ts:190-205`), not a second copy.
-- Pass the run seed into `buildObservation` (`observation.ts:2257` -> `observe.ts:200, 551-553`) so the planner projection matches the Night pass, or label the projection `seeded forecast` and publish the basis.
-- Give the rain alert an `enablingTool` and structured choices (`rake_forage`, `bale_forage`) plus the expected loss (`forage.ts:1717-1724`).
-- Publish premium and haircut as money per windrow, not only global multipliers (`observe.ts:562-570`; `equipment-desk.tsx:2389-2397`).
-- Map `STORAGE_FULL` and `FORAGE_BALE_BLOCKED` to a typed notice with `nextStorage` and `sell_forage` (`forage.ts:1107-1121, 1295-1304`); no UI reads either code today.
-- Emit a bounded forage log record (field, lot, date, operation, quality, premium, storage) for the records desk.
-- Keep the windrow projection bounded in the protocol (`protocol.ts:1954-1974`; `observation.ts:1673-1700`) and add `estimate: true` wherever a value is forecast-derived.
+- Project storage capacity and free space per forage store (the desk currently lists lots only, `equipment-desk.tsx:2867-2900`).
+- Project the premium-if-cut-today versus wait and the rain haircut as numbers tied to each windrow, not only the global multipliers (`foragePricingView`, `observation.ts:3466-3490`).
+- Project crop scope with display names plus a right-machine hint for the refusal.
+- Show `acresPerHour` and `workingWidthM` on the shop row; both are already in `DealerMachineView` (`protocol.ts:2895-2910`).
+- Return operation validity reasons per tab from the engine instead of a bare disabled button.
+- Expose windrow width if the engine models it; otherwise state that the cutter has no live settings beyond the operations.
+- Project a forage history slice (field, lot, day, operation, acres, quality, premium/haircut, storage) for the log.
+- For the AI cockpit, tag each forage step with timing, quality and premium captured, and the rain loss when it happens.
 
 ## Accessibility
 
-- Keyboard: the planner buttons are native buttons (`equipment-desk.tsx:2270-2279`) and the target is a native select (`action-dialog.tsx:159-173`), so tab order works, but there is no searchable field picker as the prompt asks.
-- The disabled reason is only a `title` (`equipment-desk.tsx:2275`); keep it, but add visible text so keyboard and screen-reader users meet the reason before activating.
-- Quality and moisture gauges carry a text label and `progress` semantics with a named target marker (`game-ui.tsx:171-196`), so they are not color-only; the rain-hit `RiskBadge` only says `medium` (`game-ui.tsx:35-43`; `equipment-desk.tsx:2314-2316`) and needs `rain hit` text.
-- Rain risk is a text badge (`equipment-desk.tsx:2317-2321`) and the cut-window verdict is text (`2283-2292`); both survive grayscale.
-- Estimates: only the bale window says `(est.)` (`2351-2353`); the premium caption says `estimates, not a settlement` (`2389-2397`), while rain risk and cut window are unlabeled forecasts.
-- Units are present (%, d, kg, $) and the moisture gauge names its target under the bar (`game-ui.tsx:199-202`), but acres, hours and diesel never appear before commit.
-- Reduced motion: the planner has no animation to remove; when the mowing-pass feedback is added it must fall back to an instant text change.
+- The operation tabs are a real tablist, reachable by keyboard, with accessible names matching their visible labels; disabled tabs announce their reason through `aria-describedby`.
+- The field picker is searchable and keyboard operable; the primary action follows the preview in DOM order.
+- The quality gauge uses labels and a marker, announced as "quality 92, premium marker at 88, verdict cut now" - never colour alone.
+- Rain alerts use icon + text and persist until resolved.
+- Reduced motion removes windrow and gauge animation; count-ups end on the settled value.
+- Units are shown (ac, ac/h, %, h, L, hp, m, t); money uses separators.
+- Storage tables have headers and readable rows.
+- At 360 px the tabs, gauge and storage table stack without horizontal overflow, targets are 44 px, and axe is clean with the planner and the rain alert open.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows forage is a crop you cut, dry and store as feed, that alfalfa wants dry weather, and that wet bales heat.
-- **Likely misconception:** "mow" is the whole harvest and any mower cuts any crop. The cutter is forage-specific and mowing only starts a windrow; rake and bale are separate steps (`action-catalog.ts:190-224`).
-- **First success:** from the planner, mow one alfalfa field and watch a windrow row appear with a moisture gauge and a bale estimate.
-- **Teaching order:** cut window, mow, cure (moisture band), rake, bale, storage, then cover termination - the order the planner already hints at.
-- **Safe practice:** a refused bale keeps the windrow (`forage.ts:1390-1409`), a second cut on the same field/year is refused (`451-466`), and the Review dry run changes nothing (`action-dialog.tsx:145-149`).
+- **Prerequisites:** the student knows forage (alfalfa or a cover mix) is cut, dried and stored as feed.
+- **Likely misconception:** this is a general mower. It is forage-specific with four operations, and only alfalfa and cover mixes are in scope.
+- **First success:** cut one alfalfa field with the guided operation and watch the windrow appear with its quality.
+- **Teaching order:** crop scope -> the four operations -> the quality gauge and premium -> rain risk -> storage -> cover termination.
+- **Safe practice:** a rejected job does not double-cut or double-charge, and full storage never claims bales were stored when they were not.
 
 ## Usability risks
 
-- **Cutting after the cut window closes** - prevention: the planner says `Cut window closed: N wet day(s)` (`equipment-desk.tsx:2283-2292`) but the Mow button stays enabled because the engine does not gate mowing on weather (`forage.ts:415-474` has no weather check); make the button warn or require acknowledgement; recovery: the windrow row shows rain risk and moisture.
-- **Baling a wet windrow** - prevention: disable Bale outside the safe band or show `wet: combustion risk` before opening, since the engine accepts it (`forage.ts:1051-1052, 1124-1137`); recovery: the lot shows the combustion badge (`equipment-desk.tsx:2420-2425`).
-- **Trusting the multipliers** - prevention: show the premium/haircut in money per windrow and label the forecast basis; recovery: the stored lot reconciles value per kg (`equipment-desk.tsx:2415-2431`).
-- **Assuming a full barn blocks mowing** - prevention: the notice states bale intake is blocked but mowing/raking are not (`storage.ts:145-176`); recovery: `Move`/`Sell` actions and the `nextStorage` suggestion (`forage.ts:1099-1121`).
+- **Taking the cutter to an out-of-scope crop** - prevention: scope chips grey out other crops with "not for this machine"; recovery: the refusal explains and suggests the right machine.
+- **Ignoring the rain forecast on a curing windrow** - prevention: the rain alert shows the eventual haircut and offers rake/harvest now or accept; recovery: the loss is shown on the lot with its cause.
+- **Assuming full storage blocks everything** - prevention: the notice reflects the engine's actual rule; recovery: sell/move actions in the notice.
+- **Confusing the early-cut premium with profit** - prevention: the gauge shows quality and premium together; recovery: lot value reconciles both.
+- **An operation tab greyed out with no reason** - prevention: the reason is on the tab; recovery: the planner points to the valid next operation.
+- **A missing moisture or quality reading treated as prime** - prevention: "quality not measured" rather than a high grade; recovery: the field card offers a sample before cutting.
+- **Rain loss discovered only after it happens** - prevention: the alert shows the haircut and the choices with costs; recovery: the loss is recorded on the lot.
 
 ## Emotional experience and pacing
 
-- **Before:** a race against the sky; the moisture gauge and `bale in ~N d (est.)` should make the forecast feel like a countdown, not a label.
-- **During:** watchful; the quality gauge and rain-risk badge are the instruments and per-windrow Rake/Bale are the only verbs - calm, but thin because nothing shows what a bale is worth.
-- **After:** satisfaction when the lot lands in storage with a grade and a value; an honest loss when rain wins - currently the loss is a badge, not a number.
-- **Peak and ending:** the peak is the cut decision (premium versus rain), the ending is the graded lot; the blind spot to remove is the unnoticed cloud, which the UI still reports only after the rain.
+- **Before:** a race against the sky.
+- **During:** watchful, timing-driven work.
+- **After:** satisfaction when the premium is captured; honest loss when rain wins.
+- **Peak and ending:** the quality gauge at cut time is the peak; the stored lot's grade is the ending. Remove the blind spot of an unnoticed cloud.
 
 ## Juice and feedback moments
 
-- **Mowing pass** (level 2): a windrow row appears in the planner with gauges and advice filled in; reduced motion: instant row; sound: cutter drone, opt-in.
-- **Moisture entering the safe band** (level 1): the moisture gauge turns success and the advice becomes `ready to bale`; reduced motion: text advice; sound: none.
-- **Rain risk rising** (level 1): the `rain risk N d` badge and row tone shift with no animation; reduced motion: same; sound: none.
-- **Lot stored** (level 2): the lot row lands with grade, moisture and value; reduced motion: instant; sound: none.
-- **Bale refused** (level 1): the refusal keeps the windrow and names the next store; reduced motion: same; sound: none.
+- **Mowing pass** (level 2): a windrow appears behind the cutter on the map; reduced motion: instant; sound: cutter drone, opt-in.
+- **Quality gauge** (level 1): the premium marker and rain band shift with the verdict; reduced motion: text verdict; sound: none.
+- **Rain alert** (level 1): the alert persists on the windrow card with choices and costs; reduced motion: same; sound: none.
+- **Lot stored** (level 2): the storage panel grades the lot; reduced motion: instant; sound: none.
 
 ## Open questions
 
-- Is the early-cut premium large enough to make waiting versus cutting a real decision, or does day-0 x1.08 always dominate?
-- Can students keep mow/rake/bale/terminate straight, or should the planner show only the valid next operation?
-- Does a seeded bale-window estimate build trust, or erode it when the real weather (run seed) diverges from the displayed forecast?
+- Is the early-cut premium large enough to make waiting versus cutting a real decision?
+- Can students keep four operations straight, or should the planner show only the valid next operation?
+- Does cover termination belong on this machine's UI at all?
 
 ## Acceptance criteria
 
 - [ ] A student can mow, rake and store forage without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] The early-cut premium and rain haircut are visible in money before confirming, not as bare multipliers.
-- [ ] The crop scope is explicit in the planner and an out-of-scope crop is refused with a suggested machine.
-- [ ] Rain on a curing windrow produces a visible alert with `rake/bale now` or `accept the haircut` and the eventual loss.
-- [ ] Forage storage capacity and lot quality are inspectable, and a full store offers sell/move without promising a block the engine does not enforce.
-- [ ] Mow, rake and bale each show acres, hours, diesel and cost before the round is spent.
-- [ ] Fuel, hours, condition and cash change exactly once; retrying a rejected job does not double-cut or double-charge.
+- [ ] The early-cut premium and the rain haircut are visible before confirming.
+- [ ] The crop scope is explicit in words, and an out-of-scope crop is refused with a suggestion.
+- [ ] Rain on a curing windrow produces a visible alert with actionable choices and their costs.
+- [ ] Storage capacity and lot quality are inspectable, and full storage is never misreported.
+- [ ] Fuel, hours, condition and cash change exactly once.
 - [ ] Cover termination books its N and residue in the same flow.
-- [ ] Every bale window, rain-risk count and cut verdict is labelled as an estimate and uses the run seed.
+- [ ] Retrying a rejected job does not double-charge or double-cut.
+- [ ] No raw tool name, JSON or id appears on the forage surface; the four operations read Mow, Rake, Harvest and Terminate cover, and invalid operations are disabled with the reason on the tab, not hidden.
+- [ ] The quality estimate, early-cut premium and rain haircut are labelled estimates, and an unmeasured lot shows "quality not measured", never a prime grade.
+- [ ] The deal (operation, acres, hours, litres, dollars, quality, premium/haircut, rain risk) is visible before commit, and the receipt keeps the lot grade and premium or haircut.
+- [ ] At 360 px the planner and storage table have no horizontal overflow and axe is clean with the rain alert open; a test names the storage honesty rule (never claim bales were stored when full storage blocked intake).
 
 ## Core dependencies (out of scope)
 
-- The quality, premium, rain-loss, storage and feed-value math, fuel burn and drying model are engine-owned.
-- Crop scope, working width, tractor requirement, operations and lead time come from the catalog (`equipment.json:716-747`).
-- Whether full storage blocks only bale intake or also mowing/raking is engine-dependent; the engine currently blocks bale intake only (`storage.ts:145-176`; `forage.ts:415-474`).
-- Rake's actual drying effect is an engine behavior - today it only adds quality (`forage.ts:1352-1363`) - so the UI copy must follow the engine or the engine must change.
+- The exact quality, premium, rain-loss, storage and feed-value math, fuel burn and drying model are engine-owned.
+- Crop scope, working width, tractor requirement, operations and lead time come from the catalog (`equipment.json:717-743`).
+- Whether full storage blocks only bale intake or also mowing/raking is engine-dependent; the UI reflects the actual rule rather than promising a block the simulation does not enforce.
+- Canopy-style windrow-width settings should appear only if the engine models them.
 - Repair quotes, downtime and auction economics are engine numbers.
-
-## Progress (2026-12-13)
-
-
-- **Ledger:** Partially supported · open (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
-  - dealer browser/compare
-- **Still open** (this report's own Gaps):
-  - **The cut has no domain preview.** The Review step for Mow/Rake/Bale is the generic dry-run envelope: it lists changed sections, not acres, hours, diesel, cost, quality, premium/haircut or a storage warning (`action-dialog.tsx:250-273`). The cut already stamps moisture and quality into the windrow record (`forage.ts:517-531`), but the player sees them only after committing. - _core-blocked_ (partial plan: Needs core work - soil pH projection, forage actions and quality projection)
-  - **The premium is a multiplier, not money.** The planner caption reads `Early cut pays x1.08; rain on the windrow costs x...` with a generic day-0 rain factor (`equipment-desk.tsx:2389-2397`; `observe.ts:562-570`), while settlement compounds delay and rain (`forage.ts:1039-1073`; `harvest.ts:578-589`). Waiting one day costs 1.5% and a rained windrow costs a further 0.85, but neither is shown as a number the player can weigh. - still open
-  - **Rain is a badge, not a decision.** The only rain alert is `Rain hit the windrow` at severity low with no enabling tool (`forage.ts:1717-1724`), so the Alerts tab renders text with no action link (`journal-panel.tsx:451-473`). The windrow row shows a bare `medium` badge after the fact (`equipment-desk.tsx:2314-2316`) and `rain risk N d` before it (`2317-2321`), but offers no `rake/bale now` or `accept the haircut` choice and no eventual loss. - _core-blocked_ (partial plan: Needs core work - soil pH projection, forage actions and quality projection)
-  - **Storage full is invisible until a bale fails.** Bale intake is capacity-gated against `FORAGE_STORAGE_CAPACITY_KG` (`forage.ts:1086-1123`) and the engine can publish occupancy through `manage_storage` status (`storage.ts:154-249`), but `EquipmentDeskView` carries only lots, not capacity (`protocol.ts:1709-1724`). No UI reads `STORAGE_FULL` or `FORAGE_BALE_BLOCKED`; the only forage lot surface is the list at `equipment-desk.tsx:2400-2436`. - still open
-  - **Crop scope is discovered late.** Scope `["alfalfa","cover_mix"]` is in the catalog (`equipment.json:740`) and is enforced when the order activates (`machine-capability.ts:527-564`), but the planner has no chips; the only scope display is the dealer row (`shop-dialog.tsx:285-289`). `manage_forage` also defaults cropId to `alfalfa` when omitted (`registry-work-order-forage.ts:58-59`), so a cover-mix cut without an explicit crop can be refused as `NO_FORAGE_STAND`. - _core-blocked_ (partial plan: Needs core work - soil pH projection, forage actions and quality projection)
-  - **The bale button is always offered, and the copy disagrees with the engine.** Rake/Bale are disabled only by action availability, not by the windrow's moisture band (`equipment-desk.tsx:2355-2384`). The bale action says `wet or unfinished windrows are refused` (`action-catalog.ts:217-219`), but the engine accepts a wet bale and creates a combustion-risk lot (`forage.ts:1051-1052, 1124-1137`). Raking likewise promises `speed drying` (`action-catalog.ts:205-207`) while the rake completion only adds +2 quality (`forage.ts:1352-1363`). - _core-blocked_ (partial plan: Needs core work - soil pH projection, forage actions and quality projection)
-  - **No cover card, no forage log, no AI forage view.** Cover termination is the generic `Terminate a crop` action (`action-catalog.ts:181-189`); records are an id index (`records-dialog.tsx:22-30, 42-45`); the AI timeline is a raw log (`AIScreen.tsx:824-830`) and the decision trace groups by tool domain only (`decision-trace-panel.tsx:163-237`). - _core-blocked_ (partial plan: Needs core work - soil pH projection, forage actions and quality projection)
-  - **The projection can disagree with the farm (trust).** `forageWindrows` replays the shared curing step over `dailyWeather(seed ?? 'farmbench', ...)` (`observe.ts:551-553, 572-576`), and the Elysia desk calls `buildObservation(state)` without a seed (`observation.ts:2257`), while the Night pass cures with the run seed (`forage.ts:792-797` via `labor-system.ts:549`). The bale window is labelled `(est.)` (`equipment-desk.tsx:2351-2353`), but the cut-window verdict and rain-risk count are not, and on the human dashboard all three come from a fallback forecast. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
-- **Ledger/partial-plan mismatch (human decision):** `LEDGER.json` says Partially supported · open, while the partial plan lists this report under Needs core work (forage actions and quality projection). Treat the core blocker as real until the ledger is regenerated.

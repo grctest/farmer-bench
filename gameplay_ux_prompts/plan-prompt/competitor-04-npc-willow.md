@@ -38,6 +38,8 @@
 | Sell honey | Apiary → Sell | Quantity, buyer | Sale at the shown price |
 | Take pollination contract | Pollination panel | Contract, hives | Contract accepted or a specific refusal |
 
+- The sale and contract forms are pickered and bounded: buyer from the outlet list with its honey price, quantity bounded by the jars or pounds in the hive, contract from the available-contract list, hives assigned from owned hives - the honey price and regional supply are read-only with units (¢/lb) and never typed.
+
 ## Screens and panels
 
 - **Willow row:** name, "Small apiary and forage operation", acreage band, enterprises, published band, relative NAV.
@@ -52,6 +54,7 @@
 - **After commitment:** realised price or accepted contract, ledger line and journal entry.
 - Willow's small size is stated honestly; the UI does not pretend she is a major competitor or ignore her entirely.
 - Relative NAV stays out of the result card and leaderboard.
+- **In-dialog receipt:** a honey sale ends with quantity × price = total, the supply note at the moment of sale and the buyer; accepting a contract ends with the terms, the hives assigned and the window - both receipts stay until dismissed, and neither credits Willow's supply as the player's gain.
 
 ## Progression and unlocks
 
@@ -77,6 +80,8 @@
 - Prices use units and tabular figures.
 - Tables are keyboard sortable with visible focus.
 - Reduced motion disables chart transitions.
+- At 360 px the supply chart's table and the contract cards stack with no horizontal overflow; Sell and Accept stay 44 px targets, and axe reports no serious or critical violations with the contract dialog open.
+- Names match visible content: "Regional supply - Willow's apiary and forage operation" is announced as text beside the chart, and the price reads with its unit ("412 cents per pound").
 
 ## Player mental model and learnability
 
@@ -92,6 +97,8 @@
 - **Accepting a pollination contract without terms** - prevention: the terms and competing demand appear before acceptance; recovery: a refusal names the reason and the next window.
 - **Selling on a stale honey price** - prevention: the sale preview shows the current price; recovery: a price-changed warning requires confirmation.
 - **Assuming neighbour attribution when the arena is absent** - prevention: the channel shows without attribution under "No neighbours in this run"; recovery: the seeded-actor caption explains why no name appears.
+- **A missing supply attribution reads as "no neighbours"** - prevention: an absent arena says so under the channel, never as a blank note or a fabricated name; recovery: the seeded-actor caption explains what would appear.
+- **A contract with no free hives is disabled silently** - prevention: the option reads "No free hives - all 6 assigned" and links to hive detail; recovery: the next available window is listed beside it.
 
 ## Emotional experience and pacing
 
@@ -122,6 +129,11 @@
 - [ ] Willow's small scale is represented honestly, neither inflated nor ignored.
 - [ ] The same seed reproduces the arena.
 - [ ] An absent arena is shown honestly.
+- [ ] Buyer, quantity and contract are pickered or bounded controls; price and supply are read-only with units.
+- [ ] Sales and contract acceptances end in in-dialog receipts with totals, terms and assigned hives.
+- [ ] An absent arena shows "No neighbours in this run", never fabricated attribution or a blank note.
+- [ ] Disabled contracts carry a visible reason and a next window or hive link.
+- [ ] At 360 px the apiary channel and contract cards do not overflow, and axe is clean with the contract dialog open.
 
 ## Core dependencies (out of scope)
 

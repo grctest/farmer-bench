@@ -38,6 +38,9 @@ You are the long-view planner. The fantasy is seeing the farm as a chain across 
 | Harvest | Work order | Field | Debits removal and banks the legume credit |
 | Compare rotation | History panel | Two plans | Side-by-side expected yield and nitrogen |
 
+- **Planner controls:** the next crop is a picker whose options carry the rotation effect chip ("soybean after corn: establishment bonus"), seed and machine are pickers, and the comparator selects two plans from the farm's own history rather than typed years.
+- **History controls:** each timeline row expands in place, and a history gap is a flagged row with a "repair" action - never an editable year field the player must guess at.
+
 ## Screens and panels
 
 - **Field history timeline:** a horizontal four-row strip (corn, soybean, corn, ...) with icons and year labels; each row expands to show what it carried.
@@ -52,6 +55,8 @@ You are the long-view planner. The fantasy is seeing the farm as a chain across 
 - **At harvest:** nutrient removal and fixation are itemized in the summary and the ledger.
 - **Penalty release:** when soybean breaks a corn streak, the field card celebrates "rotation reset" and shows the bonus.
 - **Out-of-order history:** a missing year is flagged as "history gap" and the effect is explained conservatively rather than silently skipped.
+- **Deal before commitment:** the planting dialog restates the rotation effect (the establishment bonus, or the 5/10/15% penalty step and cap), seed cost and the expected yield factor before seed is booked.
+- **Receipt stage:** the harvest reconciliation stays in the dialog as a receipt - corn removed, soybean fixed, soil-pool change - with "Plan next year" and a link to the history row it wrote.
 
 ## Progression and unlocks
 
@@ -76,6 +81,8 @@ You are the long-view planner. The fantasy is seeing the farm as a chain across 
 - Effects use text and icon as well as color.
 - Numbers are tabular with units (lb N/ac, %, bu/ac).
 - Reduced motion keeps the timeline static.
+- The four-year timeline and comparator fit 360 px with no horizontal overflow; each timeline row expands from a 44 px target.
+- Axe reports no serious or critical violations in the history panel; each row's accessible name is "Year N: corn, penalty applied", matching the visible row.
 
 ## Player mental model and learnability
 
@@ -90,6 +97,8 @@ You are the long-view planner. The fantasy is seeing the farm as a chain across 
 - **Repeating corn without seeing the penalty** - prevention: the chip shows the 5/10/15% step and the cap before planting; recovery: soybean is a one-click alternative in the same dialog.
 - **Treating a missing history year as zero** - prevention: a "history gap" flag appears with a conservative explanation; recovery: the repair-history flow explains what will be assumed and never blocks play.
 - **Expecting nitrogen after a failed harvest** - prevention: the harvest summary states what will be banked before the work order; recovery: it says no nitrogen was banked and no history row is written.
+- **The penalty shown as one flat number** - prevention: the chip names the step and the cap ("third corn year, 15%") with the year that triggers it; recovery: the comparator replays the rotation so the curve is visible.
+- **A rotation chip read as a guarantee** - prevention: the chip says "expected" and the confirm dialog repeats it as a factor; recovery: the harvest receipt reconciles the settled result.
 
 ## Emotional experience and pacing
 
@@ -118,6 +127,11 @@ You are the long-view planner. The fantasy is seeing the farm as a chain across 
 - [ ] A missing history year produces a gentle warning, not a crash or a silent skip.
 - [ ] The same rotation can be run twice and the second cycle shows a consistent story.
 - [ ] Keyboard-only navigation reaches the history and the planner.
+- [ ] Crop, seed and machine are pickers, and the comparator selects real plans rather than typed years.
+- [ ] The rotation effect is labelled expected before planting and reconciled to settled harvest numbers.
+- [ ] The harvest receipt itemizes removal, fixation and the soil-pool change with units (lb N/ac).
+- [ ] The history timeline at 360 px has no horizontal overflow and no serious or critical axe violations.
+- [ ] A history gap is announced in words and never rendered as a zero row.
 
 ## Core dependencies (out of scope)
 

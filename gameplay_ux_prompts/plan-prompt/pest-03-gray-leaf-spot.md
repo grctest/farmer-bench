@@ -42,6 +42,8 @@ It has been humid for a week. You walk the corn and see the long gray lesions cl
 | Set alert | Drawer -> Bell | Wetness or pressure | Inbox alert |
 | Inspect lot | Holdings -> Lot | Lot | Grade/yield and attribution |
 | Sell | Market -> Sell | Lot, quantity | Settled quality priced at every outlet |
+| Set acres | Fungicide form -> Acres | Whole-number stepper, 1 to field acres, default the whole field | $30 x acres, PHI days and resistance preview update live |
+- **Picker over id:** the mode list shows the last-used mode and resistance history per item; wetness thresholds are read-only from the weather station, never typed.
 
 ## Screens and panels
 
@@ -60,6 +62,8 @@ It has been humid for a week. You walk the corn and see the long gray lesions cl
 - **Resistance:** "Third same-mode pass - resistance is now high; expect reduced efficacy."
 - **Advisory honesty:** the degree-day band never shows dollars.
 - **Sale:** the same discount at elevator, contract and direct buyer.
+- **Receipt:** the fungicide confirm ends in-dialog with the window verdict first ("Applied inside the window" / "Window closed 2 days ago"), then $30 x acres, pressure before -> after and resistance delta, with "Do another field" and "Done".
+- **Deal line:** Review restates the window at the moment of commitment - "Spray 40 acres - $1,200 - window closes in 2 days" - so the timing fact is visible before the money moves, not only after.
 
 ## Progression and unlocks
 
@@ -93,6 +97,8 @@ It has been humid for a week. You walk the corn and see the long gray lesions cl
 - Units: hours, $, acres, bu, days.
 - Reduced-motion option for the pressure animation.
 - Screen-reader table view of the 7-day weather risk.
+- The 7-day wetness strip stays readable at 360 px as stacked day rows with no horizontal overflow, and each bar keeps its hour value as text.
+- 44 px targets on the day bars and window chips; axe reports no serious/critical violations with the drawer open; the window badge's accessible name matches its word ("Window closing - 2 days"), not only its colour.
 
 ## Player mental model and learnability
 
@@ -108,6 +114,8 @@ It has been humid for a week. You walk the corn and see the long gray lesions cl
 - **Confusing the advisory degree-day ghost with actual pressure** - prevention: the ghost bar is tagged Advisory; recovery: the settled pressure gauge is the decision input.
 - **Repeating the same mode until efficacy collapses** - prevention: the resistance meter and the third-pass warning; recovery: mode rotation is offered in the form.
 - **Assuming a sale price will ignore the disease** - prevention: the lot card shows grade attribution before sale; recovery: the same discount appears at every outlet.
+- **A spray control disabled by a closed window that says nothing** - prevention: the control reads "Window closed - spray for partial protection" rather than greying out; recovery: the drawer offers Wait or Harvest beside it.
+- **A missing wetness reading treated as dry** - prevention: a weather-station outage shows "wetness not reported" with the last known time; recovery: Scout re-reads the canopy and the risk sentence says the reading is stale.
 
 ## Emotional experience and pacing
 
@@ -138,6 +146,11 @@ It has been humid for a week. You walk the corn and see the long gray lesions cl
 - [ ] Resistance is visible before the next same-mode spray.
 - [ ] Rejections are specific and recoverable.
 - [ ] The AI cockpit shows wetness, pressure and the decision.
+- [ ] No tool name, JSON or raw threshold constant appears on the weather strip, window badge or receipt; the advisory ghost is labelled in words.
+- [ ] Acres is bounded and defaults to the field; hours, $/acre, $ and days each carry units at every appearance.
+- [ ] The window state (open / closing / closed) sits next to the Review control before commitment, and the receipt repeats it with the settled pressure.
+- [ ] A stale or missing wetness value reads "not reported", never as dry hours; a disabled spray explains itself in text.
+- [ ] At 360 px no horizontal overflow, axe clean with the drawer open; a test names the mistimed-spray outcome.
 
 ## Core dependencies (out of scope)
 

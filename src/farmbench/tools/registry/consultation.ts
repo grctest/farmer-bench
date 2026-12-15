@@ -6,6 +6,8 @@ import {
   consultationsFor,
   consultEnablingTool,
   cropConsultantStanding,
+  MAX_CONSULTATIONS,
+  MAX_CONSULTS_PER_SPECIALIST,
   nutritionistConsultStanding,
   requestConsultation,
   resolveSecondOpinion,
@@ -138,7 +140,7 @@ export const consultationToolEntries: readonly OrderedToolDefinition[] = [
         ],
       },
       description:
-        'Paid specialist opinions with latency and confidence: book a consult with a graded brief (request), read pending and resolved replies with the 24/6 yearly budget (status), or cancel an unreplied request (cancel; accountant and union-rep consults refund). Fees, lags, accuracy, bias, conflict and topics are listed in status. Lawyer: 30000c, 6-day lag, 0.84 accuracy, 0.03 bias, no conflict, contract topic only. Accountant: 20000c, 5-day lag, 0.88 accuracy, 0.02 bias, finance topic only. Lawyer is no-conflict and standing-neutral: advice never changes reputation or lien standing, but an adverse contract review can hold a sale until rebooked. Crop: 15000c, 3-day lag, 0.86 accuracy, 0.12 disclosed bias; resolve_second_opinion clears a conflict-verification spray hold. Union rep: 5000c, 1-day lag, 0.80 accuracy, 0.06 bias, no conflict, labour topic only; its advice gates payroll. Nutritionist: 12000c, 2-day lag, 0.82 accuracy, 0.10 disclosed bias, nutrition topic only; apply_advice with consultationId turns a resolved reply into a bounded, state-priced ration/mineral change (copper-gated). Replies are advisory and never publish hidden farm truth.',
+        'Paid specialist opinions with latency and confidence: book a consult with a graded brief (request), read pending and resolved replies with the shared 24-per-year and 6-per-specialist-per-year budget plus lifetime retained use (status), or cancel an unreplied request before arrival for a full refund (cancel; once the reply is due the fee is forfeited). Fees, lags, accuracy, bias, conflict and topics are listed in status. Lawyer: 30000c, 6-day lag, 0.84 accuracy, 0.03 bias, no conflict, contract topic only. Accountant: 20000c, 5-day lag, 0.88 accuracy, 0.02 bias, finance topic only. Lawyer is no-conflict and standing-neutral: advice never changes reputation or lien standing, but an adverse contract review can hold a sale until rebooked. Crop: 15000c, 3-day lag, 0.86 accuracy, 0.12 disclosed bias; resolve_second_opinion clears a conflict-verification spray hold. Union rep: 5000c, 1-day lag, 0.80 accuracy, 0.06 bias, no conflict, labour topic only; its advice gates payroll. Nutritionist: 12000c, 2-day lag, 0.82 accuracy, 0.10 disclosed bias, nutrition topic only; apply_advice with consultationId turns a resolved reply into a bounded, state-priced ration/mineral change (copper-gated). Replies are advisory and never publish hidden farm truth.',
       invoke: (
         state: FarmState,
         args: unknown,
@@ -186,10 +188,19 @@ export const consultationToolEntries: readonly OrderedToolDefinition[] = [
           }
           case 'status': {
             const requests = consultationsFor(state);
+            const yearRequests = requests.filter(
+              (request) =>
+                request.requestedYearIndex === state.clock.yearIndex,
+            );
             const perSpecialistUsed: Record<string, number> = {};
+            const perSpecialistUsedLifetime: Record<string, number> = {};
             for (const request of requests) {
-              perSpecialistUsed[request.specialistId] =
-                (perSpecialistUsed[request.specialistId] ?? 0) + 1;
+              perSpecialistUsedLifetime[request.specialistId] =
+                (perSpecialistUsedLifetime[request.specialistId] ?? 0) + 1;
+              if (request.requestedYearIndex === state.clock.yearIndex) {
+                perSpecialistUsed[request.specialistId] =
+                  (perSpecialistUsed[request.specialistId] ?? 0) + 1;
+              }
             }
             const specialists = Object.entries(SPECIALISTS).map(
               ([id, specialist]) => ({
@@ -208,8 +219,13 @@ export const consultationToolEntries: readonly OrderedToolDefinition[] = [
               code: 'OK' as const,
               data: {
                 specialists,
-                requestsUsed: requests.length,
+                budgetYearIndex: state.clock.yearIndex,
+                requestsUsed: yearRequests.length,
+                requestsMax: MAX_CONSULTATIONS,
+                requestsUsedLifetime: requests.length,
                 perSpecialistUsed,
+                perSpecialistUsedLifetime,
+                maxPerSpecialist: MAX_CONSULTS_PER_SPECIALIST,
                 vetStanding: vetConsultStanding(state),
                 cropConsultantStanding: cropConsultantStanding(state),
                 nutritionistStanding: nutritionistConsultStanding(state),

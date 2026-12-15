@@ -4,99 +4,105 @@
 
 ## Verdict
 
-Partially supported - remedies exist as separate action forms (treat, repair, dry, test residue, dispose, cull) and some residual state is visible (repair quotes, withdrawal clocks, storage heat and holding flags, resale value, a Settlement Recovery tab), but there is no recovery card that says what a remedy fixes, what it leaves, what it costs and what it gains, and no residual meter beside the pre-recovery value.
+Partially supported - recovery exists as fragments (an ordered sale gate, herd withdrawal clocks, per-machine sprayer cleanout, a storage lot passport, a repair quote with order resume and a year-boundary carryover), but no entity shows one Recovery card that quotes each remedy against its residual, prices the post-recovery asset, or records a once-only claim.
 
 ## What the prompt asks for
 
-- Damage named before any remedy: the condition, grade, hold, residue, debt or missed window.
-- Every remedy quoted with a price, a time and an expected bounded gain.
-- The residual stated explicitly in the same units as the damage (percent, days, moisture points, dollars).
-- Only the real gate clears: a cure does not clear a withdrawal, a clean machine does not clear another field's debit, a repair does not restore premium value.
-- A once-only stamp so a second claim or duplicate completion never double-charges or double-heals.
-- Post-recovery sale and collateral values that read the residual state.
-- Residual grade, holds, wear history and liability markers that survive the year boundary.
-- A Recovery tab on each entity drawer, plus the vet dialog, shop repair card, drying card, replant card, cull dialog, residue test card and Settlement desk.
+- Damage is named before any remedy: condition, grade, hold, residue, debt or missed window.
+- Every remedy is quoted with price, time and an expected bounded gain.
+- The card states what will remain after the remedy, in the damage's own units.
+- Only the real gate clears: a cure does not clear a withdrawal, a clean machine does not clear another field's debit, a repair does not restore full value.
+- A second claim or duplicate completion neither double-charges nor double-heals.
+- The post-recovery sale or collateral price reads the residual state.
+- Residual grade, holds, wear history and liability markers survive the year boundary.
+- One Recovery tab per entity drawer, with a remedy picker that preselects the remedy clearing the blocking gate.
 - Two plain lists on the card: "what this fixes" and "what it will not fix".
-- Duplicate copy: "This recovery was already claimed on day 176. A second claim restores nothing."
-- "gain not published" rather than a promise when the engine has no number.
+- A quote breakdown (parts, labour, energy, downtime, fees, net NAV effect) and a history tab.
+- A receipt in the dialog with the actual gain, residual, remaining gate and once-only stamp.
+- Manual: the treatment, cleanup, repair, drying and replant tool groups with entity pickers.
+- AI cockpit: the recovery call, its quote, the resulting state and a rejected second claim.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Damage named before remedy | partial | partial | partial | `animals-desk.tsx:130-133` health and withdrawal note; `equipment-desk.tsx:728-734` condition gauge; `storage-desk.tsx:193-203` wet/hot/hold flags; `crop-desk.tsx:1210-1215` holding-window and heating badges |
-| Remedy quoted with price and time | partial | partial | no | `machine-dossier.ts:264-295` `repairQuote` sums parts, labour, total and longest downtime; rendered at `equipment-desk.tsx:1041-1074`; `machine-care-wizard.tsx:70-94` previews `machinePlan` lines |
-| Expected bounded gain | no | no | no | `machine-plan.ts:42-112` warns about critical condition but never states a gained condition; `RepairQuote` (`machine-dossier.ts:20-25`) has no before/after |
-| Residual explicit in damage units | partial | partial | no | `equipment-desk.tsx:542-552` resale and book value after condition; `herd-plan.ts:281` `withdrawalClocks`; `storage-desk.tsx:431-439` holding days and wet hours; no residual meter |
-| Only the real gate clears | partial | partial | no | `herd-plan.ts:629-645` sale block; `language.ts:25-26` `WITHDRAWAL_ACTIVE` / `COHORT_MIXED_WITHDRAWAL`; auction dependency check `equipment-desk.tsx:1281-1322` |
-| Once-only | partial | partial | no | `language.ts:23-24` `MACHINE_AT_FULL_CONDITION` / `REPAIR_ALREADY_PENDING`; batch receipt `journal-panel.tsx:160-197`; no "claimed on day N" stamp |
-| Post-recovery value honest | partial | no | partial | `machine-dossier.ts:243-255` resale and book cents; `equipment-desk.tsx:542-552`; `settlement-desk.tsx:626-650` recovery sources; no link from a quote to the residual |
-| Year-boundary scar | partial | partial | partial | Wear, storage loss and holding fields persist in records; no dashboard carry-over card for residual grade, holds or liability markers |
-| Recovery entries (vet, shop, drying, replant, cull, residue test) | partial | partial | no | `action-catalog.ts:235-240` treat, `:520-526` repair, `:574-580` dispose, `:582-587` dry, `:632-637` residue test, `:813-819` cull; no Recovery tab |
-| Settlement desk | yes | yes | partial | `settlement-desk.tsx:42` Recovery tab, `:626-650`; `settlement-plan.ts:301-323` `recoveryRows` |
-| Per-entity recovery history | no | no | no | `history-desk.tsx:228` shows the run transcript, not past recoveries on an entity |
-| Empty state | partial | no | no | Desks have empty states, but no "Nothing to recover yet. Damage appears here when something is hurt, wet, worn or held." |
+| Damage named before remedy | partial | partial | partial | Sale gate `sale-gate-banner.tsx:35-99`; withdrawal clocks `animals-desk.tsx:1816-1842`, `:1968-1976`; sprayer residue `sprayer-hygiene-card.tsx:102-158`; storage flags `storage-desk.tsx:294-320` |
+| Recovery quoted with time and gain | partial | partial | no | Repair quote `machine-dossier.ts:277-308` shown at `equipment-desk.tsx:721-737`; cleanout cost `sprayer-hygiene-card.tsx:136-140`; no expected gain anywhere; dry run only `action-dialog.tsx:457-511` |
+| Residual stated in the damage's units | no | partial | no | Storage passport keeps moisture/grade `lot-quality.ts:375`; withdrawal days `herd-plan.ts:407`; repair and cleanout state no residual |
+| Only the real gate clears | yes | yes | partial | Ordered gate `sale-gate-banner.tsx:56-91`; withdrawal block `herd-plan.ts:749-780`; cleanout is per machine `sprayer-hygiene-card.tsx:108-158` |
+| Once-only claim | partial | yes | partial | Dedupe stamp `journal-panel.tsx:204-208` from `protocol.ts:4226`; residue replay is persisted `food-safety-residue-lab.ts:60`; no claim stamp on a remedy card |
+| Post-recovery value honest | partial | partial | no | Resale quote `security-desk.tsx:331`; auction check covers dependencies only `machine-dossier.ts:691-748`, `equipment-desk.tsx:1805-1846` |
+| Year keeps the scar | partial | partial | partial | Year-boundary panel `finance-desk.tsx:1332-1437`; season recap `season-recap.ts:761-773`; no compaction or rooting-depth card |
+| Per-entity recovery history | no | no | no | No history tab; the parts table is the only linked-record list `equipment-desk.tsx:1600-1667` |
+| Empty state that teaches | no | n/a | n/a | Each panel prints its own "No repair quote reported" line `equipment-desk.tsx:1567-1570`; no shared recovery empty state |
 
 Legend: yes = shipped and reachable; partial = a readout or one path exists but the flow is incomplete; no = absent from the dashboard.
 
 ## Gaps
 
-- No Recovery tab on any entity drawer: the office dialog tabs (`office-dialog.tsx:53-189`) are farm domains, not per-entity recovery.
-- The repair quote never says what condition will be restored; `RepairQuote` (`machine-dossier.ts:20-25`) carries money and days only, and `equipment-desk.tsx:1041-1074` prints them without a residual.
-- Withdrawal is shown on the herd card (`animals-desk.tsx:716-717`) but the sale refusal countdown lives elsewhere (`herd-plan.ts:629-645`); the two are never shown as one gate.
-- No "what it will not fix" list anywhere; the closest is the auction warning text (`machine-dossier.ts:617-631`).
-- No residual meter beside the pre-recovery value: condition (`equipment-desk.tsx:728-734`) and resale (`:542-552`) are separate cards with no shared scale.
-- No duplicate-claim stamp: the codes exist (`language.ts:23-26`), but the player only sees them after a refusal, not on the action.
-- No per-entity recovery history: the journal is capped at 100 localStorage entries (`language.ts:78`) and is not indexed by entity.
-- No residue NAV card with a bucket cap; the residue test is only a generic action (`action-catalog.ts:632-637`).
-- No replant card showing window state and kept history - only a "Replant this field" button with a one-line cost note (`field-stand-card.tsx:241-257`).
-- No cull apportionment dialog; cull is a generic form (`action-catalog.ts:813-819`).
+- No shared Recovery tab on an entity drawer: machine, herd, lot, field and structure each carry unrelated fragments in different desks (`equipment-desk.tsx`, `animals-desk.tsx`, `storage-desk.tsx`, `crop-desk.tsx`).
+- No remedy comparison: `MachineCareWizard` picks a machine then one operation (`machine-care-wizard.tsx:98-162`) and `machinePlan` previews condition and warnings only (`machine-plan.ts:42-111`); nothing compares service vs repair vs replace on cost, time and gain.
+- No residual meter: `RepairQuote` carries parts, labour, total and days only (`machine-dossier.ts:22-27`); the receipt cannot say "condition 64% after repair".
+- No "what this fixes / will not fix" lists. `resumePlan` names the next step of an order (`machine-dossier.ts:599-630`) but not what the repair leaves behind.
+- No post-recovery value card: `auctionImpact` returns dependent orders and fields, not a quote or deductions (`machine-dossier.ts:691-748`).
+- No residue NAV card: the NAV buckets are assembled in scoring (`scoring.ts:122-208`) and the finance desk re-derives groups from records (`finance-plan.ts:441`); no card shows a pass credit or capped fail write-down.
+- Replant is a bare button: `FieldStandCard` opens `plant` with only `field_id` (`field-stand-card.tsx:595-611`); it shows no window state, no restored stand and no history that stays.
+- The cull quote is a row list on the sell tab (`animals-desk.tsx:2008-2021`); there is no head/value apportionment or herd-after view.
+- No once-only stamp in a remedy dialog; the player only learns a call replayed from the journal's dedupe line (`journal-panel.tsx:204-208`).
+- Duplicate completion is explained after the fact, not prevented on the card; `dedupeOutcome` is a result field (`protocol.ts:4226`), not an input state.
 
 ## Proposed UX
 
-- **Recovery card** on each entity drawer (machine, herd, lot, field, perennial block). The header repeats the damage in its own units ("Condition 64%", "Withdrawal 7 days", "Moisture 18.2%", "Residue hold: 2 products").
-- **Two-column body:** "Fixes" lists the gate the remedy clears; "Leaves" lists the residual that still blocks or prices. Each row is one line with an icon, the unit and the number.
-- **Remedy rows:** verb (`Service`, `Calibrate`, `Repair`, `Clean out`, `Dry`, `Replant`, `Cull`, `Dispose`, `Test residue`), cost, time, expected gain (or "gain not published"), residual after.
-- **Quote breakdown** (collapsible): parts, labour, energy, downtime, fees and the net NAV effect; every projected number is dashed and labelled estimate, settled values solid.
-- **Confirm dialog:** the quote is frozen, the once-only stamp is shown ("one claim per repair job"), and the confirm button is the only loud element.
-- **Receipt:** actual cost, actual gain, residual, updated sale gate and a link to the journal posting.
-- **Post-recovery value strip:** sale quote, collateral quote and the delta from before, with the reason for each deduction.
-- **History tab:** day, remedy, cost, gain, residual, who performed it.
-- **AI cockpit:** the recovery call, its quote, the resulting state and any rejected second claim with its code, one line each.
-- **Primary flow:** notice the damage badge -> open the entity -> Recovery tab -> compare remedies -> confirm quote -> read receipt -> re-price the asset before selling.
-- **Empty state:** "Nothing to recover yet. Damage appears here when something is hurt, wet, worn or held."
+- **One Recovery card per entity drawer**, opened from the existing herd page, machine dossier, storage lot and field card. Header: entity name, the damage line in its own units ("condition 62%", "withdrawal 7 days", "residue: herbicide X", "moisture 18.5%"), and one sentence of cause.
+- **Remedy rows**, ranked: the remedy that clears the blocking gate first and preselected, each row showing quote, time, expected gain and residual ("condition 62% -> 78%, residual 22%"). Disabled rows keep their reason on their face ("this will not clear the sale hold").
+- **Two fixed lists** under the selected remedy: "What this fixes" and "What it will not fix", with the remaining gate and its countdown in the second.
+- **Residual meter** beside the pre-recovery value: a labelled number row, not a bar alone; units follow the damage (percent, days, dollars, moisture points).
+- **Quote breakdown** disclosure: parts, labour, energy, downtime, fees and the net NAV effect, marked estimate until the invoice settles.
+- **Post-recovery value card**: the sale or collateral quote a buyer would now see, with a link to the condition record that produced it; "not published" when the engine does not price it.
+- **History tab**: every past recovery on this entity with day, cost, gain and residual; one row per settled claim.
+- **Once-only stamp**: when a claim exists, the action becomes "Claimed day 176" with the receipt, and a second attempt is disabled rather than refused later.
+- **Replant card** on the field: window state (open, late, void), the stand that would be restored, the first loss that stays and the cost of the second pass.
+- **Cull dialog**: head and value apportioned, herd after, and "no value is minted" as a plain line, not a warning.
+- **Primary flow:** notice the damaged entity in the journal or desk -> open the Recovery tab -> read the damage and the ranked remedies -> select one and read fixes/does-not-fix and residual -> confirm and see the receipt with the actual gain and remaining gate -> re-price the asset before selling or pledging it.
+- **Progressive disclosure:** one remedy expanded, the rest as quote-plus-residual rows; the history and quote breakdown stay one disclosure down. Never open all remedies as full forms at once.
+- **Manual:** the same rows as a dense table with entity pickers from `machineChoices`/herd/lot sources; no card ceremony. **AI cockpit:** one line per recovery call with the quote, the state delta and any rejected second claim.
 
 ## Data and server needs
 
-- `MachineView` already carries condition, resale, `fullConditionValueCents`, `outOfService`, `repairTimeDays`, `partsStatus`, `workshopJobId` and calibration (`protocol.ts:1018-1052`); add a bounded recovery projection (expected condition gain, residual condition, job id, claimed day) rather than deriving it in the UI.
-- `TurnContext.alerts` and `.deadlines` are `unknown[]` (`protocol.ts:1197-1198`); a typed recovery notice with `entityKind`, `entityId`, `gateCode`, `residual`, `unit` and `claimedDay` would let the card bind to the same rows the engine settles.
-- `AlertObservation` already exposes `enablingTool`, `data`, `remainingActions`, `deadlineDay` and `lossPerDayCents` (`observe.ts:1692-1730`); the card should read these and never recompute them.
-- Settlement recovery sources exist (`settlement-plan.ts:301-323`); add the residual-adjusted collateral value beside them.
-- Residue NAV buckets and caps are engine scoring; the UI needs a read-only projection with the bucket and cap fields.
-- Duplicate-claim state needs an engine-published key (job id or claim id) so the UI can show "claimed", not infer it.
+- `MachineView` already publishes `resaleValueCents`, `fullConditionValueCents`, `outOfService`, `repairTimeDays`, `partsStatus` and `workshopJobId` (`protocol.ts:2954-2976`); the Recovery card should read them instead of regex-scraping record fields (`machine-dossier.ts:90-125`).
+- A typed residual is missing: add `residual` fields (condition after, gate remaining, days) to the repair/cleanout/dry/replant previews so the card never computes a scar itself.
+- `HerdView.withdrawal` is `unknown` (`protocol.ts:3447`) and is parsed by key hunting (`herd-plan.ts:407-430`, `:749-780`); a typed withdrawal projection would give the vet dialog a real end date.
+- `SprayerHygieneView` already separates machine residue, field contamination, rinsate and boom spills (`protocol.ts:3952-3971`); the recovery card should reuse those ids for "this machine" versus "this field".
+- The NAV bucket lines come from engine scoring (`scoring.ts:122-208`); expose the residue bucket value and cap in the settlement or finance slice rather than re-deriving groups in the UI (`finance-plan.ts:441`).
+- Replant window state can come from the existing deadline projection (`DeadlineObservation`, `observe.ts:2090-2111`) or a field projection; the UI must not count days itself.
+- Exactly-once keys, settlement and NAV stay engine postings; the UI displays `dedupeOutcome` and the first receipt only (`protocol.ts:4226`).
 
 ## Accessibility
 
-- Keyboard path: entity drawer -> Recovery tab -> remedy row -> confirm -> receipt; Escape returns to the same row with focus intact.
-- Fixed, remaining and blocked states are icon plus text plus number; colour is always redundant.
-- Units match the damage: percent condition, days withdrawal, moisture points, dollars; all tabular figures.
-- Reduced motion: the residual meter updates as a number and the condition bar snaps to its final value; no celebration on a partial fix.
-- Plain words for "residual", "withdrawal", "apportionment", "coinsurance" and "NAV credit" with first-use tooltips and a glossary entry.
+- Keyboard path: entity drawer -> Recovery tab -> remedy row -> quote disclosure -> confirm -> receipt; focus returns to the remedy row on close.
+- Fixed, remaining and blocked states are icon plus text plus the number; colour is never the only carrier, matching the tone-plus-label pattern in `sale-gate-banner.tsx:64-75`.
+- Units match the damage and are always shown: percent condition, days withdrawal, moisture points, dollars; tabular figures so a residual does not shift layout.
+- Reduced motion: the residual meter updates as a number; no celebration on a partial fix; the gate-clear chip changes statically.
+- First-use tooltips in plain words for residual, withdrawal, apportionment, coinsurance and NAV credit, registered in `glossary.ts`.
+- At 360 px the remedy comparison stacks one card per remedy and the residual meter becomes a labelled number row; no horizontal scroll.
+- Remedy actions and the cull confirm are at least 44 px; axe should report no serious or critical violations with the Recovery tab and vet dialog open.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** damage can be reduced but not undone; a sale reads the remaining state, not the last repair.
+- **Prerequisites:** damage can be reduced, a fix can be partial, and a sale reads the remaining state.
 - **Likely misconception:** "Recovery means undo." The card must show that a remedy clears only the gate it addresses and leaves a residual that still prices.
 - **First success:** treating one animal and watching health return while the withdrawal correctly keeps the sale blocked.
-- **Teaching order:** treat and withdrawal -> clean one asset -> repair with residual -> dry and regrade -> replant after a closed window -> cull -> residue NAV.
-- **Safe practice:** practice mode with a small damaged lot; every quote is shown before the paid action, and repair quotes are free to inspect.
+- **Teaching order:** treat and withdrawal -> clean one asset -> repair with residual -> dry and regrade -> replant after a window -> cull -> residue NAV.
+- **Safe practice:** practice mode with a small damaged lot; the quote is always shown before the paid action and nothing irreversible happens without a confirm.
 
 ## Usability risks
 
-- **A cure is assumed to clear the sale** - prevention: the card lists the remaining gate and its countdown; recovery: the sale gate shows the same code and link.
+- **A cure is assumed to clear the sale** - prevention: the card lists the remaining gate with its countdown; recovery: the sale gate shows the same code and remedy.
 - **One clean asset is assumed to clean everything** - prevention: the card names the entity it fixes and the sibling debit it does not; recovery: the contamination record lists every affected id.
-- **A second claim is made by mistake** - prevention: the action changes to "claimed" with the receipt; recovery: the journal shows the single posting.
-- **Trust risk: the post-recovery price ignores the residual** - prevention: the value strip reads the residual state and says so; recovery: the quote breakdown links to the condition record.
+- **A second claim is made by mistake** - prevention: the action changes to "claimed" with the receipt; recovery: the journal shows the single posting and the dedupe line.
+- **Trust risk: the post-recovery price ignores the residual** - prevention: the value card reads the residual state and says so; recovery: the quote breakdown links to the condition record.
+- **A remedy that can clear nothing is still offered** - prevention: it is disabled with "this will not clear the hold" on its face; recovery: the card names the remedy that will.
+- **A partial cull is read as free value** - prevention: the cull dialog shows head and value apportioned and the herd after, not a cash gain; recovery: the receipt states that no value was minted.
 
 ## Emotional experience and pacing
 
@@ -109,7 +115,7 @@ Legend: yes = shipped and reachable; partial = a readout or one path exists but 
 
 - **Treatment starts** (level 1): the course chip fills with its remaining days; reduced motion: day count only; sound: none.
 - **Repair completes** (level 2): the condition bar settles on the gained value and the residual tick stays visible; reduced motion: final values; sound: one solid mechanical click, opt-in.
-- **Gate clears** (level 3): the refusal chip disappears from the sale card only after the real condition clears; reduced motion: static cleared chip; sound: a soft release, opt-in.
+- **Gate clears** (level 3): the refusal chip disappears from the sale card after the real condition clears; reduced motion: static cleared chip; sound: a soft release, opt-in.
 - **Residual recorded** (level 1): the scar line writes into the history with its day; reduced motion: instant row; sound: none.
 
 ## Open questions
@@ -129,6 +135,11 @@ Legend: yes = shipped and reachable; partial = a readout or one path exists but 
 - [ ] Only the real gate clears; other holds remain with their countdowns.
 - [ ] No remedy restores full premium value for free.
 - [ ] The residue NAV credit never exceeds its bucket cap.
+- [ ] Remedy fields are pickers over the farm's animals, machines and lots; no entity id is typed.
+- [ ] The remedy card shows quote, expected gain and residual in the damage's own units before confirm, and the receipt shows the actual gain and residual.
+- [ ] A remedy that cannot clear the blocking gate is disabled with its reason visible, and the clearing remedy is named.
+- [ ] A second claim is disabled with the first claim's day and receipt on its face.
+- [ ] The Recovery tab fits 360 px without horizontal overflow; axe reports no serious or critical violations with the vet dialog open.
 
 ## Core dependencies (out of scope)
 
@@ -136,21 +147,3 @@ Legend: yes = shipped and reachable; partial = a readout or one path exists but 
 - Repair quotes, parts delays and residual condition are engine and catalog truth.
 - Residue NAV bucket values and caps are engine scoring rules.
 - Exactly-once keys, settlement and NAV are engine postings; the UI displays them and never recomputes them.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
-- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
-- **Still open:**
-  - No Recovery tab on any entity drawer: the office dialog tabs (`office-dialog.tsx:53-189`) are farm domains, not per-entity recovery.
-  - The repair quote never says what condition will be restored; `RepairQuote` (`machine-dossier.ts:20-25`) carries money and days only, and `equipment-desk.tsx:1041-1074` prints them without a residual.
-  - Withdrawal is shown on the herd card (`animals-desk.tsx:716-717`) but the sale refusal countdown lives elsewhere (`herd-plan.ts:629-645`); the two are never shown as one gate.
-  - No "what it will not fix" list anywhere; the closest is the auction warning text (`machine-dossier.ts:617-631`).
-  - No residual meter beside the pre-recovery value: condition (`equipment-desk.tsx:728-734`) and resale (`:542-552`) are separate cards with no shared scale.
-  - No duplicate-claim stamp: the codes exist (`language.ts:23-26`), but the player only sees them after a refusal, not on the action.
-  - No per-entity recovery history: the journal is capped at 100 localStorage entries (`language.ts:78`) and is not indexed by entity.
-  - No residue NAV card with a bucket cap; the residue test is only a generic action (`action-catalog.ts:632-637`).
-  - No replant card showing window state and kept history - only a "Replant this field" button with a one-line cost note (`field-stand-card.tsx:241-257`).
-  - No cull apportionment dialog; cull is a generic form (`action-catalog.ts:813-819`).
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

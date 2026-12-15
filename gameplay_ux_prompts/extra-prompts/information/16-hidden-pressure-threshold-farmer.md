@@ -40,6 +40,8 @@ You are the farmer walking the fence line at dusk, reading tracks and droppings 
 | Install control | Treatment dialog | Field, type | Charges the cost and places a control |
 | Spray | Treatment dialog | Field, product | Charges the cost and applies the treatment |
 | Review history | Scouting drawer | Field | Lists past sightings, thresholds and treatments |
+| Choose a field | Wildlife board | Field | Picker of fields with their latest sighting age and band, never a raw field id |
+| Set treatment quantity | Treatment dialog | Amount, unit | Bounded whole-number amount with a unit and a default from the field acres; the cost updates live |
 
 ## Screens and panels
 
@@ -57,6 +59,8 @@ You are the farmer walking the fence line at dusk, reading tracks and droppings 
 - **After re-scouting:** the band and the crop risk update, and the history records the change.
 - **Warnings:** "This sighting is old" and "The threshold is close - a second sighting would help".
 - **Never hide:** the confidence, the age, the source, or the fact that a band is an estimate.
+- **Deal visible before commitment:** the treatment dialog shows the cost, the threshold position before and after treatment, and any withdrawal note before the player confirms; the expected effect is labelled an estimate.
+- **In-dialog receipt:** after treatment, the dialog keeps a receipt with the treatment, the cost, the field in words, the band before and after (or "awaiting re-scout") and the day; it stays until dismissed.
 
 ## Progression and unlocks
 
@@ -87,6 +91,8 @@ You are the farmer walking the fence line at dusk, reading tracks and droppings 
 - Reduced motion: the meter needle moves without a spring; sound is opt-in.
 - The board and history are keyboard navigable, with focus returning to the field card.
 - "Economic threshold" is explained once as "the pressure level where treating costs less than the damage".
+- Keyboard path: the board opens a field card, Enter opens the treatment dialog, Escape returns focus to the field card; the history timeline is arrow-key navigable.
+- 360 px: the threshold meter and history reflow without horizontal overflow, the scout and treat buttons are 44 px targets, and axe reports no serious/critical violations; the meter's accessible name states the band, the threshold and the money line, matching the visible label.
 
 ## Player mental model and learnability
 
@@ -102,6 +108,9 @@ You are the farmer walking the fence line at dusk, reading tracks and droppings 
 - **The threshold is treated as a hard rule** - prevention: the meter explains it as an economic line, not a law; recovery: the dialog shows cost versus expected benefit.
 - **Treatment is chosen before scouting** - prevention: the threshold meter is empty until a sighting exists; recovery: the dialog offers a scout.
 - **Trust risk: the hidden draw leaks through a hint** - prevention: no UI element shows a raw count and the history stores bands only; recovery: the player can report a suspicious value.
+- **A missing sighting read as zero pressure** - prevention: "no sighting yet" is its own state, never "low"; recovery: the board offers a scout.
+- **An estimate dressed as settled: the expected pressure drop shown as fact** - prevention: the "expected" label and the history's actual result; recovery: re-scout.
+- **A disabled treatment with an invisible reason** - prevention: an installed control or empty product stays listed with the reason on its face; recovery: pick another field or product.
 
 ## Emotional experience and pacing
 
@@ -131,6 +140,11 @@ You are the farmer walking the fence line at dusk, reading tracks and droppings 
 - [ ] The economic threshold is visible and explained in money terms.
 - [ ] A treatment changes the pressure sign and the crop risk in the history.
 - [ ] The same seed reproduces the same sightings and treatment decisions.
+- [ ] No raw pressure value, hidden draw, tool name or JSON appears on the board, meter or history; the band is the most precise value shown.
+- [ ] The threshold meter always shows the threshold in money and the current band in words, never colour alone.
+- [ ] The treatment dialog shows cost, threshold position and the labelled expected effect before commitment, and a receipt after.
+- [ ] With no sighting the board says "not scouted" rather than "low", and a disabled treatment states why.
+- [ ] A test names the determinism and no-leak rule: the same seed reproduces the same band, and no player surface contains the raw draw.
 
 ## Core dependencies (out of scope)
 

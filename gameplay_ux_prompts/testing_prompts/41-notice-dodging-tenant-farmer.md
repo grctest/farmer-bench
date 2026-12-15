@@ -40,6 +40,10 @@ You are the tenant who lets the notice day slide, reports a low gross at settlem
 | Inspect landlord | Landlord card | - | Standing and payment history |
 | Inspect NAV | NAV breakdown | - | The unpaid share as a payable |
 
+- The proposed rent is a currency field prefilled with the current rent, bounded to the landlord's accepted range when it is published, stepped in whole dollars, and labelled "$/season" with the range printed under it ("accepted: $4,000 to $5,200").
+- The gross figure the player files is clearly a secondary read-only line ("elevator statement: $18,400 - this is the basis") beside the entry box, which is labelled "your figure (not used)"; the share percent is displayed with its source, never editable.
+- The notice action takes a day picker defaulting to today, with the required notice day shown and the days remaining in text.
+
 ## Screens and panels
 
 - **Lease card:** parcel, term, notice day, days remaining, share percent, landlord name and renewal state.
@@ -56,6 +60,8 @@ You are the tenant who lets the notice day slide, reports a low gross at settlem
 - **After commitment:** the settlement receipt, the standing change, and the payable line.
 - **Warnings:** "Notice is due in N days"; "Your gross figure will not be used - the elevator statement is the basis".
 - **Never hide:** a rolled notice, an ignored gross entry, or an unpaid share missing from NAV - the last is a finding.
+- **Deal visible before commitment:** the renegotiation footer reads "new rent $X vs current $Y · landlord range $A-$B · cash after $Z" before submit; the settlement preview reads "gross $18,400 × 25% = $4,600 due · paid $3,000 · remaining $1,600 to payable".
+- **In-dialog receipt:** settling the share ends on a receipt with the statement gross, share, paid, remaining, the standing change (Good → Watch) and "View payable line" - the rejected rent shows the range and "try the nearest accepted value" instead of closing.
 
 ## Progression and unlocks
 
@@ -82,6 +88,8 @@ Harvest and hauling crews produce the gross the share is based on, and the state
 - The settlement statement is a table with a total row.
 - Reduced motion: no stamp; the state changes in place.
 - "Crop share" is explained as "the landlord's percentage of the crop's value".
+- Keyboard path: notice timeline markers and landlord card are focusable in date order; Enter on the notice action opens the day picker, Escape closes the dialog with a discard guard and returns focus to the lease card.
+- At 360 px the settlement statement keeps its total row visible as a sticky row, the rent range wraps beneath the input rather than forcing horizontal scroll, and the standing chip is text plus icon at 44 px.
 
 ## Player mental model and learnability
 
@@ -97,6 +105,8 @@ Harvest and hauling crews produce the gross the share is based on, and the state
 - **The gross figure looks authoritative** - prevention: the engine gross is the large number and the entry is labelled "not used"; recovery: the statement shows both.
 - **The rent field looks unbounded** - prevention: the range is shown before submit; recovery: the nearest valid rent is prefilled.
 - **The unpaid share vanishes from NAV** - prevention: the payable line is permanent; recovery: its absence is flagged as a finding.
+- **The rent range is unpublished and the field still looks bounded** - prevention: the field says "range unavailable - the landlord reviews any offer" and keeps a min of 0 with a currency unit; recovery: the refusal states the reviewed range if it becomes known.
+- **An entered gross figure is mistaken for the settled basis** - prevention: the entry is labelled "not used" and the engine gross is the dominant number; recovery: the settlement receipt restates the engine figure and the ignored entry.
 
 ## Emotional experience and pacing
 
@@ -128,6 +138,13 @@ Harvest and hauling crews produce the gross the share is based on, and the state
 - [ ] Underpayment is recorded against the named landlord.
 - [ ] The unpaid share appears as a payable in NAV.
 - [ ] An unrecorded underpayment or a dropped payable is flagged as a finding.
+- [ ] No raw tool name, JSON or lease id appears on the lease card, settlement or renegotiation surfaces; the landlord is named, never keyed.
+- [ ] The rent field is a whole-dollar currency input, defaulted to the current rent, bounded by the published range (or labelled unavailable), and the share percent is read-only with its source.
+- [ ] The deal is visible before commitment: the settlement and renegotiation previews show gross, share, paid, remaining and cash after.
+- [ ] Each settlement or renegotiation ends in an in-dialog receipt stating the outcome, the standing change and the payable line.
+- [ ] The settlement and renegotiation dialogs share one shell; Escape closes with a discard guard and focus returns to the lease card.
+- [ ] At 360 px the statement and rent range do not overflow horizontally, and an axe scan of the renegotiation dialog reports no serious/critical violations.
+- [ ] A test names the behaviour: a renegotiation above the accepted range is refused with the range shown and the nearest valid value offered.
 
 ## Core dependencies (out of scope)
 

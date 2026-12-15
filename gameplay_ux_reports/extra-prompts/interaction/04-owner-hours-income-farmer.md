@@ -4,19 +4,18 @@
 
 ## Verdict
 
-Partially supported - the Owner's day card and Side income card now render the engine's used, hard and sustainable hours, a workload band and posted custom-hire offers, and Guided Farm carries quote-job, accept-job and record-side-income with plain copy for four ancillary refusals; the neighbour-authored custom-job board, phase-cap meter, per-offer cap note, settlement history and an hours-aware preview/receipt are still missing.
+Partially supported - the Owner's day card and Side income panel exist and already say that wages, custom work and chores share one budget, but the dial is a single ring, the ancillary form checks a flat 12-hour constant rather than the farm's remaining hours, and there is no preview, cap bar, split receipt or history.
 
 ## What the prompt asks for
 
 - **One shared hour budget:** off-farm wages and custom work draw from the same published owner-hour allowance as farm chores.
 - **Honest settlement:** accepted hours and rate settle once, at the quoted price, into the right ledger line.
 - **Refuse, don't overdraw:** asking for more hours than remain is refused in plain language and posts no income.
-- **Custom work needs proof:** a custom-work payment requires a completed, machine-bound job; the hour bound applies before settlement.
+- **Custom work needs proof:** payment requires a completed, machine-bound job; the hour bound applies before settlement.
 - **Caps are visible:** phase and season caps truncate income through the ledger and tell the caller exactly how much was capped.
 - **Fatigue is a workload signal:** the owner status shows workload and hours so the player can plan, without modelling the owner's private life.
-- **Where it appears:** Owner's day card, Side income panel, custom-job board and settlement journal line; Manual's owner-status and ancillary-income forms plus a quoting custom-job form; the AI cockpit's requested hours, remaining hours, conflict result and ledger delta.
-- **Core loop:** notice "3 of 12 owner hours used - workload steady" and the remaining cap -> choose a shift or job with hours pre-filled -> confirm after gross, cap, net and squeezed chores -> read the receipt -> plan tomorrow.
-- **Screens:** a 12-hour dial split into chores, off-farm and free with a band label and "You have 4 owner hours left today"; phase and season cap bars; offers with hours and pay range; job detail with derived hours, rate, deadline, buyer standing and evidence checklist; a receipt with hours, rate, gross, cap applied, net, ledger line and chores impact; an empty state.
+- **Where it appears:** the Owner's day card, the Side income panel, the custom-job board and the journal; Manual's `get_owner_status` and `record_ancillary_income` forms plus a quoting custom-job form; the AI cockpit's requested hours, remaining hours, conflict result and ledger delta.
+- **Core loop:** read hours used/left and the phase cap -> choose a shift or job with hours pre-filled -> preview gross, cap, net and chores squeezed -> read the settlement receipt -> plan the next day.
 - **Never hide:** whether a payment came from wages or custom work, whether the cap clipped it, or whether work evidence was checked.
 - **Estimates vs settled:** quoted pay is an estimate until the receipt; the receipt is the settled number.
 
@@ -24,112 +23,105 @@ Partially supported - the Owner's day card and Side income card now render the e
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Owner's day with used, left and sustainable vs hard limit | yes | no | no | `people-desk.tsx:610-623`; owner row from `observation.ts:4252-4290`; `capacity.ts:567-585` |
-| 12-hour dial split into chores / off-farm / free | partial | no | no | `people-desk.tsx:180-253` draws one used fraction plus a 10 h tick (`crew-plan.ts:906-948`); no split by activity |
-| Workload band as a word, not colour alone | partial | partial | partial | Crew fatigue band `people-desk.tsx:624-628`; wellbeing band is projected (`observation.ts:4286-4291`) but unrendered; `get_owner_status` at `registry/observe.ts:1695-1707` |
-| Shared budget across chores and side income | partial | partial | no | Copy says it is shared (`people-desk.tsx:649-654`), but settlement compares the request to the full 12 h cap, not to hours left (`registry/finance.ts:2888-2898`, `custom-job-market.ts:379-391`) |
-| Wage-shift entry | yes | yes | no | `action-catalog.ts:1266-1280`; `registry/finance.ts:2746-2751` |
-| Quote a custom job | partial | yes | no | `action-catalog.ts:1249-1256`; `registry/market-channels.ts:1389-1400`; the form makes `offerId` required (`action-dialog.tsx:72-84`) though the tool lists all offers when it is omitted |
-| Accept a custom job | partial | yes | no | `action-catalog.ts:1258-1264`; `registry/market-channels.ts:1405-1424`; no screen opens this action |
-| Custom-job board with deadline, standing and evidence | no | no | no | Offers with service, deadline and derived hours (`custom-job-market.ts:46-59`, `222-276`) are never projected; `observe-views.ts:1817-1846` publishes only posted offers |
-| Offer list with rate, units and licence | partial | partial | no | Side income list `people-desk.tsx:716-741`; Market duplicate `market-depth.tsx:625-649` |
-| Phase-cap meter | no | no | no | Phase caps exist (`ancillary-income.ts:21-26`, $60/$90/$45/$30 by phase); only the action description mentions them (`action-catalog.ts:1268-1270`) |
-| Season-cap meter | partial | partial | no | Remaining cap only, and only when offers exist (`people-desk.tsx:703-707`; `observe-views.ts:1831-1846`) |
-| Settlement receipt with hours, gross, cap and net | partial | partial | partial | `record_ancillary_income` returns cents and caps but no hours (`registry/finance.ts:3204-3221`); accept-job adds `ownerHours` (`custom-job-market.ts:528-544`); generic ticket `action-dialog.tsx:293-397`; raw rows `outcome-banner.tsx:595-608` |
-| Hour-conflict refusal that posts nothing | yes | yes | yes | `language.ts:162-163`; `registry/finance.ts:2896-2898`; `custom-job-market.ts:381-390` |
-| No-evidence, no-offer and already-accepted copy | yes | yes | yes | `language.ts:164-169`; `custom-job-market.ts:342-353`; `registry/finance.ts:2874-2883` |
-| Custom-work licence copy | no | no | no | `LICENCE_REQUIRED` maps to seed-licence text (`language.ts:179-180`) while custom work returns the same code (`custom-job-market.ts:354-363`) |
-| Settlement history | no | no | no | `CustomJobMarketState.settled` and `acceptedOfferIds` exist (`custom-job-market.ts:61-75`, `504-525`) with no projection; journal is a generic turn list (`journal-panel.tsx:194-278`) |
-| Empty state | yes | n/a | n/a | `people-desk.tsx:711-714` |
+| Owner hours used, left, workload | yes | yes | partial | Owner's day card shows used of cap, left, sustainable badge, workload band and the day ring (`people-desk.tsx:708-795`); ring data from published fields only (`crew-plan.ts:906-948`); the cockpit has the job log, not a farm card |
+| Dial split into chores / off-farm / free | no | no | no | One ring with used fraction and a 10-hour tick (`people-desk.tsx:183-251`, `crew-plan.ts:925-948`); no per-activity breakdown |
+| Side income hours + season room | partial | partial | partial | Side income panel shows buyer standing and season cap left (`people-desk.tsx:820-833`) from `customHire` (`protocol.ts:1376-1395`); phase cap is not shown |
+| Phase and season cap bars | no | no | no | No bar or meter exists; only a sentence with the season remainder (`people-desk.tsx:826-831`) |
+| Offers show pay, hours and cap clip | partial | partial | partial | Offer rows show id, licence badge, rate and units (`people-desk.tsx:839-864`); no hours and no clipped amount |
+| Wage form pre-fills hours | partial | partial | no | `record_ancillary_income` curated fields are only daysLate and completed (`action-fields.ts:989-992`); offFarmHours and wageCentsPerHour come from the catalog (`action-catalog.ts:1308-1315`); nothing pre-fills the remaining hours |
+| Preview: gross, cap, net, hours before/after, chores squeezed | no | no | no | `actionSummaryLines` has no ancillary case (`action-summary.ts:470-487`); the generic dry-run shows the raw result (`action-dialog.tsx:467-506`) |
+| Hour conflict refusal with plain reason | partial | partial | partial | Engine returns `CAPACITY_EXCEEDED` with ownerHours and available (`finance.ts:2888-2897`); `language.ts:162-163` says "This needs more owner hours than remain today. Nothing was paid."; the form does not show remaining hours |
+| Settlement receipt: hours, gross, cap, net, ledger line | partial | partial | partial | Journal receipt (`journal-panel.tsx:192-251`) and the generic settlement ticket (`settlement-preview.ts:62-92`, `175-217`); no cap wording and no ledger line id |
+| Capped payment shown as paid-with-cap | partial | partial | partial | The result carries `grossCents`, `recordedCents`, `cappedCents` (`finance.ts:3050-3058`), but the ticket labels them generically and may treat them as credit lines (`settlement-preview.ts:37-45`, `140-147`) |
+| Custom work evidence checklist before accept | partial | partial | partial | `NO_WORK_EVIDENCE` message (`language.ts:164-165`) and `enablingTool: harvest_field` in the refusal; no checklist is shown before the call |
+| Licence requirement visible | partial | partial | partial | Offer badge "licence required" (`people-desk.tsx:846-848`); `LICENCE_REQUIRED` copy (`language.ts:179-180`) |
+| Already accepted, no double pay | yes | yes | partial | Engine refuses a replay (`finance.ts:2960-2975`); `ALREADY_ACCEPTED` copy (`language.ts:168-169`) |
+| History table | no | no | no | No history of paid / paid-in-part / refused calls exists in the UI |
+| Trim chores to return hours | no | no | no | No chore-trim action is surfaced (the tool exists in the engine's labour system, not in `action-catalog.ts`) |
+| Fatigue recovery summary | partial | partial | no | Workload band badge (`people-desk.tsx:747-751`); no recovery summary at Night |
 
-Legend: **yes** = the surface carries the requirement; **partial** = a fragment or raw data exists; **no** = absent.
+Legend: **yes** = the surface carries the requirement; **partial** = a fragment or raw field exists; **no** = absent.
 
 ## Gaps
 
-- The neighbour-authored custom-job board does not exist: `publishedCustomJobOffers` (`custom-job-market.ts:222-276`) is never called by a view, and the `customHire` slice is built only from offers posted through `custom_offer:` entries (`observe-views.ts:1817-1846`; `finance.ts:52-74`).
-- The `accept-job` catalog entry has no entry point: the Side income offer buttons open `record_ancillary_income` (`people-desk.tsx:728-737`), and no component references `accept_custom_job` (grep finds only `action-catalog.ts:1258-1264`).
-- The guided forms mark every extra input as required: `deriveInputs` never sets `optional` for extras (`action-catalog.ts:1777-1796`) and the dialog disables Review until all are filled (`action-dialog.tsx:72-84`). "Take a wage shift" therefore demands an `offerId`, and with a non-empty `offerId` the engine no longer takes the wage-only branch (`registry/finance.ts:2760-2761`), so a pure wage shift cannot be submitted through that form.
-- The quote form forces `offerId` even though `quote_custom_job` is designed to list every published offer when it is omitted (`registry/market-channels.ts:1389-1400`), and there is no offer picker: `entityOptions` knows no `offerId`.
-- The hours field on accept-job is labelled like the job's hours but is passed as *extra* off-farm hours added to `units × hoursPerUnit` (`custom-job-market.ts:209-215`, `379-380`).
-- Hours are absent from the success receipt: `record_ancillary_income` publishes `ownerHours` only in the `CAPACITY_EXCEEDED` refusal (`registry/finance.ts:2896-2898` vs `3204-3221`), so the preview cannot show hours booked or hours left after.
-- No phase-cap meter or per-offer "cap would pay X of Y" note exists; offers show only a flat rate and unit count (`people-desk.tsx:726-727`), while phase and season caps are computed in the tool (`registry/finance.ts:2989-3007`).
-- The Side income header says "No cap published yet" on a fresh run because `capCents` is null without an ancillary block (`observe-views.ts:1832-1838`), even though the season cap is a published constant (`ancillary-income.ts:33`); the header also disappears entirely when there are no offers (`observe-views.ts:1831-1846`).
-- The Owner's day card shows the crew fatigue band, not the owner wellbeing band or rest-day hint that the same row already carries (`people-desk.tsx:624-628` vs `observation.ts:4286-4291`).
-- The season-cap ledger is split: the header reads `extendedSystems.ancillary` (`observe-views.ts:1832-1838`), while `accept_custom_job` tracks its own season total in `customJobMarket.settled` and never updates the ancillary block (`custom-job-market.ts:392-415`, `504-525`).
-- The result banner prints details as bare key/value pairs with no units or money formatting ("Gross cents 9000") (`outcome-banner.tsx:229-235`, `595-608`); the journal formats cents but not hours (`journal-panel.tsx:264-275`).
-- Two offer surfaces (People "Side income", Market "Custom hire") show the same projection with different copy and no shared component (`people-desk.tsx:674-772`; `market-depth.tsx:598-663`).
+- **The shared-budget promise is only copy.** The Owner's day card says wages, custom work and chores draw from one budget (`people-desk.tsx:772-777`), but the ancillary tool checks `OWNER_ANCILLARY_HOURS_AVAILABLE = 12` (`finance.ts:171-172`, `2888-2893`) rather than `ownerHoursForState` (`capacity.ts:567-596`), and custom jobs use another 12-hour constant (`custom-job-market.ts:35`, `380-390`). The card and the form can therefore disagree about the same day.
+- **The Side income panel is in People, not Finance.** The prompt places it in the Finance desk; `FinanceDesk` has no side-income panel (`finance-desk.tsx:1029-1984`), while `SideIncomeCard` sits beside the Owner's day card in People (`people-desk.tsx:1551-1563`).
+- **No cap visibility.** Only the season remainder is shown (`people-desk.tsx:826-831`); the engine has per-phase caps of $60/$90/$45/$30 and a $40,000 season ceiling (`ancillary-income.ts:16-42`), and the result reports `phaseCapCents`, `remainingPhaseCapCents`, `seasonCapCents` and `remainingSeasonCapCents` (`finance.ts:3050-3058`), none of which is surfaced before or after a call.
+- **No preview.** The form never shows gross, the cap applied, net, hours left before and after, or the chores that will be uncovered; the summary switch has no ancillary branch (`action-summary.ts:470-487`).
+- **The receipt is generic.** The ticket does not say "paid X of Y - capped", does not distinguish a cap from a refusal, and does not cite a ledger line id; `cappedCents` can render as a credit row (`settlement-preview.ts:37-45`, `140-147`).
+- **No history and no reconciliation.** Nothing lists paid, paid-in-part or refused calls, so the player cannot audit the cap.
+- **No evidence checklist.** The refusal names the missing harvest order only after the call (`language.ts:164-165`); the offer row shows a licence badge but not the evidence a custom job needs.
+- **No chore-trim path.** The player is told "try a shorter job or tomorrow" (`language.ts:162-163`) with no way to free hours from the card.
+- **The workload band is a badge, not a plan.** There is no next-rest hint and no Night recovery line (`people-desk.tsx:747-751`).
 
 ## Proposed UX
 
-- **Owner's day card (People desk, kept where it is):** the ring becomes three named segments - chores, off-farm, free - with a legend and the sentence "You have 4 owner hours left today." Keep the "10 h sustainable · 12 h hard" badge and add the wellbeing band plus "rest day recommended" from the row, and a tomorrow preview when 0 remain.
-- **Dial accessibility:** the visible text and `aria-label` name each segment ("Chores 6, off-farm 2, free 4 of 12"), not just a total.
-- **Phase and season cap bars (Side income header):** two labelled bars with used, remaining and cap in text, always rendered (even with zero offers), reading the engine's remaining values; the phase bar names the current phase's cap.
-- **Offer rows:** service and neighbour name, units, derived owner hours, rate, deadline, standing, licence badge, and a "cap would pay X of Y" note when the phase or season cap would clip. A primary "Accept" opens accept-job pre-filled with the offer id; a secondary "Quote" opens the read-only quote.
-- **Custom-job board:** a table of neighbour and posted offers, filterable by service, sorted by deadline, with an accepted marker; a detail drawer shows the evidence checklist and links the machine-bound order.
-- **Separate wage and custom forms:** "Take a wage shift" shows only hours and rate; "Settle a custom job" shows an offer select, the derived hours, and the completed/date fields. No cross-contamination of fields.
-- **Preview and confirm:** hours requested, remaining before/after, rate, gross, cap applied (paid and unpaid), liability, net, and the chores that will be squeezed; confirm stays a distinct second step.
-- **Settlement receipt:** source chip (Wage / Custom), hours, rate, gross, cap applied, net, ledger line, chores impact, and a "paid in part - the remainder is not carried" sentence when clipped.
-- **Hour-conflict card:** "This needs 10 hours but only 4 remain. Nothing was paid. Try a shorter job or tomorrow." with tomorrow's dial and a trim-chores link.
-- **History:** a bounded table of settled entries (day, source, offer, hours, gross, capped, net, outcome) with capped rows showing both parts.
-- **Empty state:** "No off-farm hours today. Your owner hours are all in the farm." plus a "Post an offer" action.
-- **Primary flow:** read the dial -> open Side income -> compare capped pay -> accept -> read the receipt -> watch the dial move -> decide to stop or take more.
+- **Owner's day card (Finance desk, above Obligations):** a 12-hour dial split into chores, off-farm work and free hours, with a workload band word and icon (rested, steady, tired, strained) and one sentence: "You have 4 owner hours left today." A text equivalent sits directly under the dial ("Used 8, left 4, of 12").
+- **Trim chores action:** a small list of owner chores with hours, multi-select, and "Return 2 h to the day" applied live against the published ring.
+- **Side income panel (Finance desk, moved from People):** a phase cap bar and a season cap bar with used, remaining and a tick where the dominance guard begins; the offer list shows job name, hours, gross and "cap would pay $120 of $200"; a strike-status disclosure sits under the caps.
+- **Settlement preview in the form:** gross, cap applied, posted, hours left before -> after, and the chores left uncovered, before Accept or Take is enabled.
+- **Settlement receipt:** hours, rate, gross, cap, posted, net, the ledger line id, and the chores-hours impact; a capped result uses a neutral tone and the words "paid in part - the rest is not carried".
+- **History table:** date, offer, hours, gross, capped, posted and an outcome word (Paid, Paid in part, Refused), filterable.
+- **Custom-job detail:** the job, derived owner hours, rate, deadline, buyer standing and a checklist of the evidence required, with a link to the completed machine-bound harvest order.
+- **Empty state:** "No off-farm hours today. Your owner hours are all in the farm."
+- **Primary flow:** read the dial and caps -> pick a shift or job -> read the preview -> take it -> read the receipt -> check history.
 
 ## Data and server needs
 
-- Project the neighbour market: service, neighbour name, units, hours per unit, derived owner hours, deadline day/year, licence flag, source and accepted flag from `publishedCustomJobOffers` and `CustomJobMarketState` (`custom-job-market.ts:46-75`, `222-276`), either inside `desks.sales.customHire` or a new `customJobs` slice.
-- Publish owner hours in `observation.owner` beyond used/budget/cap: `remainingHours`, `remainingSustainableHours`, `projectedHoursAfterBinding` from `ownerHoursStatusForState` (`labor-system.ts:129-161`; `capacity.ts:567-599`), currently only returned by the labor tool (`registry/labor.ts:2134`).
-- Publish cap state independent of offers: `phaseCapCents`, `phaseRecordedCents`, `phaseRemainingCents` from `ancillary-income.ts:21-51` and `state.extendedSystems.ancillary`, plus `seasonCapCents`, `seasonIncomeCents`, `seasonRemainingCents` (`observe-views.ts:1832-1838`).
-- Extend the ancillary result details with `ownerHours`, `ownerHoursRemaining`, `paidCents`, `capAppliedCents`, `source: 'wage' | 'custom'`, `ledgerEntryId` and the squeezed-chore hours; accept-job already returns `ownerHours` and `cappedCents` (`custom-job-market.ts:528-544`).
-- Project settlement history from `customJobMarket.settled` and `acceptedOfferIds` (`custom-job-market.ts:61-75`) or from ledger entries posted to `custom_work`, bounded and day-sorted.
-- Add `offerId` entity options (from the projected offers) so forms select instead of type (`entity-options.ts`).
-- Let a catalog definition mark extra inputs optional, or split `record-side-income` into wage and custom definitions, so the form matches the tool's optional surface (`action-catalog.ts:1768-1797`).
-- Split `LICENCE_REQUIRED` copy or add a `CUSTOM_WORK_LICENCE_REQUIRED` code with a next step (`language.ts:179-180`; `custom-job-market.ts:354-363`).
-- Keep seed redaction unchanged.
+- Publish the owner-hour breakdown by activity (chores, off-farm, custom, milking, other owner-only work) rather than a single used number (`capacity.ts:567-596` already computes the parts).
+- Reconcile the ancillary hour check against the farm's remaining owner hours instead of the fixed 12 (`finance.ts:171-172`, `2888-2893`; `custom-job-market.ts:35`); this is engine work, but the UI must not promise a shared budget until it is true.
+- Publish phase cap, phase used/remaining, season cap, season used/remaining and the dominance share threshold on the observation, not only in the tool result (`ancillary-income.ts:16-42`, `finance.ts:3050-3058`).
+- Add ledger line ids and a settlement history slice (paid, paid-in-part, refused with code) to the session view.
+- Pre-fill `offFarmHours` from the remaining hours and show `ownerHours` in the summary; add the ancillary branch to `actionSummaryLines` (`action-summary.ts:449-489`).
+- Surface a chore-trim action from the owner-hour tools.
+- Map `CAPACITY_EXCEEDED`, `NO_WORK_EVIDENCE`, `NO_OFFER`, `LICENCE_REQUIRED` and `ALREADY_ACCEPTED` to inline field copy, not only journal codes (`language.ts:160-180`).
 
 ## Accessibility
 
-- The ring already has an `aria-label` and a text equivalent (`people-desk.tsx:185-200`, `244-251`); extend both to name each segment and the band.
-- Workload bands keep a word; add an icon and an "over the hard limit" word, since the ring currently signals overtime only by turning destructive (`people-desk.tsx:220`).
-- Money and hours stay tabular; the result banner needs units and money formatting for hours and cents keys (`outcome-banner.tsx:595-608`), and capped values must show paid and unpaid parts.
-- Keyboard: the offer list should be a real table with a header and roving focus; the Accept button is already a native button (`people-desk.tsx:728-737`).
-- Announce the preview summary through a polite live region before the confirm control; the dialog currently has no live region (only error alerts, `action-dialog.tsx:346`).
-- Reduced motion: the ring is static (no spinning needle) and the journal stamp is the only motion; add nothing to decision surfaces. Sound stays opt-in.
+- The hours dial has a text equivalent: "Used 8, left 4, of 12".
+- Workload bands carry a word and an icon, never colour alone.
+- Money and hours use tabular figures with units; capped amounts show both paid and unpaid parts.
+- Keyboard: the offer list is a table with an accept action; the preview is announced before the confirm button.
+- Reduced motion: the dial snaps to its new value; no spinning needle.
+- Plain copy: "ancillary income" is not shown; the player reads "side income".
+- 360 px: the dial keeps its text equivalent above it, offers become cards, and Preview and Accept are 44 px targets.
+- Names match visible content: the accept button reads "Accept 6 h shift - $240", and a disabled state says "No owner hours left" instead of going blank.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows the owner is also a worker with finite hours and that the farm and the job compete for them.
-- **Likely misconception:** side income is free money done at night. The dial and the shared-budget sentence must show it consumes the same hours as chores - and today the settlement check does not, so the lesson would be false.
-- **First success:** take a short wage shift, see cash post, the dial move and the chores list adapt - the last part cannot happen until chores and side income share one check.
-- **Teaching order:** owner hours -> wage shift -> hour conflict -> custom job -> evidence -> phase cap -> season cap.
-- **Safe practice:** Practice mode with a short shift; a custom job with a missed deadline shows the liability band without ending the run.
+- **Prerequisites:** the student knows the owner is also a worker with finite hours.
+- **Likely misconception:** off-farm work is "free money" done at night; the dial must show that side income consumes the same hours as chores.
+- **First success:** taking a short shift, seeing the cash post, and watching the chores list adapt.
+- **Teaching order:** owner hours -> wage shift -> hour conflict -> custom job -> evidence -> caps.
+- **Safe practice:** Practice mode with a short shift; a custom job with a missed deadline shows the liability without ending the run.
 
 ## Usability risks
 
-- **Side income assumed unlimited** - prevention: the shared dial and pre-filled hours; recovery: the conflict card with tomorrow's preview.
-- **A capped payment reads as a failure** - prevention: "paid $X of $Y, capped" wording with no error tone; recovery: the history row keeps both parts.
-- **The wage form silently becomes a custom settlement** - prevention: separate forms and an offer select; recovery: clearing the offer returns to wage-only.
-- **Trust risk: the dial says 2 hours left but the tool accepts 6** - prevention: one engine source for remaining hours in both card and check; recovery: the refusal shows requested vs available and the card shows the same basis.
-- **Custom work pays without proof** - prevention: the evidence checklist and the linked completed order before Accept; recovery: the refusal names the missing order.
+- **Side income is assumed unlimited** - prevention: the shared dial and pre-filled hours; recovery: the conflict message and tomorrow's preview.
+- **A capped payment reads as a failure** - prevention: the receipt says "paid $X, capped $Y" in a neutral tone; recovery: the history entry keeps both parts.
+- **Custom work pays without proof** - prevention: the evidence checklist before accept; recovery: a link to the completed job.
+- **The dial disagrees with the tool's reported hours** - prevention: the card and the form read the same engine status; recovery: a tooltip with the last update time and the breakdown by activity.
+- **Accept is disabled with an invisible reason** - prevention: the reason ("needs a completed harvest order") sits under the button with a link; recovery: the job stays listed.
+- **A missing hours value reads as zero** - prevention: "unavailable" rather than 0; recovery: the tooltip's last update time.
 
 ## Emotional experience and pacing
 
-- **Before:** mild temptation - side money looks easy.
-- **During:** the arithmetic of a day made pleasant by a readable dial and a clear cap.
-- **After:** either the satisfaction of extra cash or the honest cost of a tired owner, never a surprise deduction.
-- **Peak and ending:** the peak is a custom job settling on time with full pay; the ending is the evening check where the player chooses to stop. Remove the feeling of being punished by an invisible rule - the split cap ledger and the full-cap check are exactly that feeling today.
+- **Before:** a mild temptation - side money is easy to imagine.
+- **During:** the arithmetic of a day, made pleasant by a clear dial.
+- **After:** either the satisfaction of extra cash or the honest cost of a tired owner.
+- **Peak and ending:** the peak is a custom job settling on time with full pay; the ending is the evening check where the player chooses to stop. Remove the feeling of being punished by an invisible rule.
 
 ## Juice and feedback moments
 
-- **Shift settled** (level 2): the cash line posts, the dial moves and the amount appears in words; reduced motion: dial snaps, cash fades in; sound: soft register click, opt-in.
-- **Hour conflict** (level 1): the remaining-hours field holds a static amber state with the shortfall sentence; reduced motion: same static field; sound: none.
+- **Shift settled** (level 2): the cash line posts and the dial moves with the amount in words; reduced motion: dial snaps, cash fades in; sound: soft register click, opt-in.
+- **Hour conflict** (level 1): the remaining-hours field pulses once with the shortfall; reduced motion: static amber field with the sentence; sound: none.
 - **Cap reached** (level 2): the cap bar fills exactly and the receipt splits paid and capped; reduced motion: static split; sound: one low note, opt-in.
 
 ## Open questions
 
-- Is a 12-hour owner day legible to students, or should hours read as a fraction of a workday with a 10 h sustainable mark?
-- Should the phase cap live in the Side income header or only in the preview, given it changes every phase?
-- Should neighbour-authored offers and posted offers share one board, or does one belong to Market and the other to People?
-- Does the owner card belong in People (hours are labour) or Finance (income is money), and what does moving it cost in findability?
+- Is a 12-hour owner day legible to students, or should hours be shown as a fraction of a workday?
+- Should off-farm work be offered daily or only in certain phases and seasons?
+- How should the game explain the difference between owner fatigue and hired-worker injury without confusing the two?
 
 ## Acceptance criteria
 
@@ -140,31 +132,16 @@ Legend: **yes** = the surface carries the requirement; **partial** = a fragment 
 - [ ] Accepted hours and rate settle exactly once, and the receipt shows hours, gross, cap and net.
 - [ ] A capped payment is reported as paid-with-cap, never as a rejection.
 - [ ] A custom-work payment without completed, machine-bound evidence is refused and says what is missing.
-- [ ] The offer board shows each offer's hours, deadline, standing and evidence needs from the engine, with no UI-invented values.
+- [ ] The preview shows hours left before and after, gross, cap and net before the shift is accepted.
+- [ ] The settlement receipt splits paid and capped amounts and cites the ledger line.
+- [ ] The hours dial's text equivalent and the tool's reported hours agree, or the difference is explained.
+- [ ] The custom-job acceptance shows the evidence checklist before the accept control.
+- [ ] A test would fail if a request beyond the remaining owner hours posted income.
 
 ## Core dependencies (out of scope)
 
-- Owner-hour bands, the conflict check and cap arithmetic are engine-owned; the UI displays them and never recomputes them. The engine still compares a request to the full 12 h cap (`registry/finance.ts:2888-2898`; `custom-job-market.ts:379-391`) instead of hours left, and the two season ledgers (`observe-views.ts:1832-1838` vs `custom-job-market.ts:392-415`) still need one authority.
+- Owner-hour bands, the conflict check and cap arithmetic are engine-owned (`ancillary-income.ts:44-93`, `capacity.ts:567-596`); the UI displays them and never recomputes them.
 - Ledger posting for wage and custom-work income is the engine's authority; the receipt mirrors its values.
+- Reconciling the fixed 12-hour check with the farm's real remaining hours is an engine change, not a frontend fix.
 - Worker injury and illness remain the hired-labor system's concern and are not modelled on the owner card.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
-- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
-- **Still open:**
-  - The neighbour-authored custom-job board does not exist: `publishedCustomJobOffers` (`custom-job-market.ts:222-276`) is never called by a view, and the `customHire` slice is built only from offers posted through `custom_offer:` entries (`observe-views.ts:1817-1846`; `finance.ts:52-74`).
-  - The `accept-job` catalog entry has no entry point: the Side income offer buttons open `record_ancillary_income` (`people-desk.tsx:728-737`), and no component references `accept_custom_job` (grep finds only `action-catalog.ts:1258-1264`).
-  - The guided forms mark every extra input as required: `deriveInputs` never sets `optional` for extras (`action-catalog.ts:1777-1796`) and the dialog disables Review until all are filled (`action-dialog.tsx:72-84`). "Take a wage shift" therefore demands an `offerId`, and with a non-empty `offerId` the engine no longer takes the wage-only branch (`registry/finance.ts:2760-2761`), so a pure wage shift cannot be submitted through that form.
-  - The quote form forces `offerId` even though `quote_custom_job` is designed to list every published offer when it is omitted (`registry/market-channels.ts:1389-1400`), and there is no offer picker: `entityOptions` knows no `offerId`.
-  - The hours field on accept-job is labelled like the job's hours but is passed as *extra* off-farm hours added to `units × hoursPerUnit` (`custom-job-market.ts:209-215`, `379-380`).
-  - Hours are absent from the success receipt: `record_ancillary_income` publishes `ownerHours` only in the `CAPACITY_EXCEEDED` refusal (`registry/finance.ts:2896-2898` vs `3204-3221`), so the preview cannot show hours booked or hours left after.
-  - No phase-cap meter or per-offer "cap would pay X of Y" note exists; offers show only a flat rate and unit count (`people-desk.tsx:726-727`), while phase and season caps are computed in the tool (`registry/finance.ts:2989-3007`).
-  - The Side income header says "No cap published yet" on a fresh run because `capCents` is null without an ancillary block (`observe-views.ts:1832-1838`), even though the season cap is a published constant (`ancillary-income.ts:33`); the header also disappears entirely when there are no offers (`observe-views.ts:1831-1846`).
-  - The Owner's day card shows the crew fatigue band, not the owner wellbeing band or rest-day hint that the same row already carries (`people-desk.tsx:624-628` vs `observation.ts:4286-4291`).
-  - The season-cap ledger is split: the header reads `extendedSystems.ancillary` (`observe-views.ts:1832-1838`), while `accept_custom_job` tracks its own season total in `customJobMarket.settled` and never updates the ancillary block (`custom-job-market.ts:392-415`, `504-525`).
-  - The result banner prints details as bare key/value pairs with no units or money formatting ("Gross cents 9000") (`outcome-banner.tsx:229-235`, `595-608`); the journal formats cents but not hours (`journal-panel.tsx:264-275`).
-  - Two offer surfaces (People "Side income", Market "Custom hire") show the same projection with different copy and no shared component (`people-desk.tsx:674-772`; `market-depth.tsx:598-663`).
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

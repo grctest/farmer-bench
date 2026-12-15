@@ -42,6 +42,8 @@
 | View payment | Receipt | None | `habitat-acre-year` units, rate, fee, net, NAV |
 | Exit early | Contract detail → Exit | Confirmation | Clawback preview, then a ledger line if confirmed |
 
+- The wizard uses an eligible-field picker with habitat acres per row, a term select (short-term vs five-year), a read-only fee total and stacking/certification result rows; the imagery refresh action is a single button with the capture date and age shown as text ("captured day 140, 6 days old"), and the exit form shows the clawback as read-only text.
+
 ## Screens and panels
 
 - **Biodiversity card:** practice badge ("habitat strip"), eligible crops, measurement badge ("remote sensing"), unit, rate, five-year term note, per-acre fee, my habitat acres, my credits.
@@ -58,6 +60,8 @@
 - **Before verify:** "Imagery fresh: yes (captured day 140). Habitat practice: recorded." or the missing item.
 - **After payment:** receipt plus NAV delta; the credit is shown in units and dollars.
 - **Warnings:** habitat practice not recorded, imagery stale, duplicate enrollment, ecosystem stacking conflict, pollinator-certification overlap, contract expired.
+- **The deal before the trigger:** the wizard's final step repeats habitat acres, fee, expected `habitat-acre-year` credits, five-year term, stacking and certification results and the permanence sentence in one block before confirm, with the credit labelled "estimate until verified".
+- **In-dialog receipt:** enrollment ends in a receipt stage (dated contract, fee posted, imagery reminder, "Do another" / "Done"); the verify result is a receipt with units, rate, registry fee, net dollars and the NAV delta, announced as a live region.
 
 ## Progression and unlocks
 
@@ -90,6 +94,8 @@
 - The five-year timeline is readable as a text list.
 - Forms group fields with hints; errors attach to fields.
 - Reduced motion stops the map's pulse animation; the overlay remains.
+- The habitat overlay is decorative with a text-equivalent strip list (acres, years enrolled, status) as the keyboard path; Tab walks the list, Enter opens the contract, and Escape returns focus to the strip row.
+- At 360 px the map overlay, wizard rows and receipt stack with no horizontal overflow, chips and rows are 44 px, and axe is clean on the map view, wizard and receipt; visible labels and accessible names match ("Refresh imagery", "Verify credits").
 
 ## Player mental model and learnability
 
@@ -105,6 +111,8 @@
 - **Pollinator certification colliding silently** - prevention: its own decision row in the wizard, separate from a generic stacking conflict; recovery: "Keep certification" or "Enroll anyway if the rules allow", never an auto-decision.
 - **Not seeing the five-year commitment** - prevention: the term note and the timeline; recovery: the exit preview shows the clawback before any confirm.
 - **Claiming the same acre-year twice** - prevention: the stacking panel at enrollment; recovery: the other contract is shown.
+- **Stale imagery at verify time, with verify greyed out and no explanation** - prevention: the freshness chip shows the capture date and the verify button carries "imagery stale - refresh to verify"; recovery: Refresh imagery from the evidence drawer.
+- **Habitat acres missing or unmeasured read as zero credits** - prevention: the card shows "habitat acres not recorded" instead of 0, and the credit line says "not yet measurable"; recovery: a link to record the strip.
 
 ## Emotional experience and pacing
 
@@ -135,6 +143,11 @@
 - [ ] Payment posts once per acre-year and the NAV change is visible.
 - [ ] The habitat strip is visible on the map and in text form.
 - [ ] Contract, imagery history and payments survive the year boundary and are inspectable.
+- [ ] No raw tool name, JSON or field id appears on the map view, wizard or receipt; every number carries its unit (`habitat-acre-year`, acres, $).
+- [ ] The wizard previews habitat acres, fee, expected credits, five-year term, stacking and certification results before confirm.
+- [ ] Enrolling and verifying each end in a receipt stage with a next step, and the NAV delta is announced.
+- [ ] Verify is never disabled without the reason and the capture date beside it; missing habitat reads "not recorded", never zero.
+- [ ] The habitat overlay has a text equivalent and at 360 px no horizontal overflow; targets are 44 px, axe is clean, and a test names the certification-overlap decision.
 
 ## Core dependencies (out of scope)
 

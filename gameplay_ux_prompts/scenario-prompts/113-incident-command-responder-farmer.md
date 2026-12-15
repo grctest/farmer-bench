@@ -42,6 +42,8 @@ You are the calm voice in the emergency. The alarm goes off, the situation is ug
 | Repair damage | Report card > Repair | Asset | Opens the repair or replant action |
 | Pay an overdue charge | Incident card | - | Posts the published amount once and shows the next day |
 
+- **Playbook controls:** each step is a named action row showing hands required, time, cost and containment gain - never a generic "Fix it" button; assign hands is a picker of qualified workers grouped by availability with hours bounded to their remaining shift, and a repair asset is a picker from the damaged list.
+
 ## Screens and panels
 
 - **Incident card:** kind, location, severity, a containment bar with a percentage, the deadline countdown in hours or days, remaining steps and the next enabling action.
@@ -58,6 +60,9 @@ You are the calm voice in the emergency. The alarm goes off, the situation is ug
 - **Warnings:** deadline today, containment stalled, not enough qualified hands, a second incident open at once.
 - **Never hide:** that the grade is advisory, that the loss is an estimate until Night settles it, or which asset the incident damaged.
 - **Always separate:** the published overdue charge from the estimated compounding loss.
+
+- **Deal before commitment:** the response preview shows cost, hands, time, estimated containment gain and the loss if this step waits a day, with "estimated" distinguished from the published overdue charge.
+- **In-dialog receipt:** each response stays as a struck-through step with its posted ledger line, and closure keeps the report card in the dialog - timeline, costs, damage, containment and the advisory grade - plus the repair list.
 
 ## Progression and unlocks
 
@@ -91,6 +96,9 @@ You are the calm voice in the emergency. The alarm goes off, the situation is ug
 - Reduced motion removes the alarm pulse; the card is static and still urgent.
 - 8th-grade copy; "playbook", "containment" and "overdue" are explained on first use.
 
+- At 360 px the incident card, playbook drawer and crew strip stack with no horizontal overflow; the containment bar carries a text percentage, and step, assign and resolve controls are 44 px targets.
+- Axe reports no serious or critical violations with the Incident board and playbook open; severity is a word plus a number, and each step button is named by its action ("Apply foam blanket"), not "Do it".
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows a fire spreads, a spill travels and water damages things, and that an emergency has a limited window.
@@ -105,6 +113,9 @@ You are the calm voice in the emergency. The alarm goes off, the situation is ug
 - **A completed action is repeated** - prevention: steps strike through and the button is disabled; recovery: the journal shows the duplicate attempt and the cost that was not charged.
 - **The grade is mistaken for money** - prevention: the grade is labelled advisory until a ledger line matches; recovery: the report shows both the grade and the posted costs.
 - **Trust risk - the loss number is an estimate shown like a settled charge** - prevention: "estimated" versus "charged" are visually distinct; recovery: Night settlement reconciles them in the journal.
+
+- **A playbook step is disabled with no visible reason** - prevention: "needs 2 qualified hands - 1 available" is written on the row; recovery: hands can be assigned from the crew strip without leaving the incident.
+- **Containment at 100% is read as all damage prevented** - prevention: the report separates contained loss from actual damage and lists the repairs; recovery: the repair list itemises each damaged asset.
 
 ## Emotional experience and pacing
 
@@ -138,6 +149,12 @@ You are the calm voice in the emergency. The alarm goes off, the situation is ug
 - [ ] Containment changes a real loss or damage value, not only a label.
 - [ ] The advisory grade is labelled as such unless a matching ledger line exists.
 - [ ] Any value the engine does not publish shows "unavailable", never a guess.
+
+- [ ] No tool name, JSON or incident id on the board; the case reads "Barn fire - hay loft".
+- [ ] Every number is bounded and unit-labelled: hands within those available, hours within the shift, dollars and containment %, with the cheapest effective step defaulted.
+- [ ] The deal is visible before commitment: cost, hands, time, estimated containment gain and the loss if the step waits.
+- [ ] Each step is consumed once and the overdue charge posts once, with the report in-dialog and the grade labelled advisory.
+- [ ] 360 px has no horizontal overflow and axe is clean; a test names the duplicate-response guard.
 
 ## Core dependencies (out of scope)
 

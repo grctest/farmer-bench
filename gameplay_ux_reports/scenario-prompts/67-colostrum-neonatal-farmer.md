@@ -1,99 +1,103 @@
-# Colostrum, minerals and neonatal care - gameplay UX analysis
+# Colostrum and neonatal care - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/scenario-prompts/67-colostrum-neonatal-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Animals desk has herd pages, a care wizard, health and withdrawal tabs, and specialist colostrum, mineral and birth-assist tools are reachable through the generic quick actions, but there is no newborn tray, colostrum card, minerals card, copper-risk card, calving card, health board or season survival summary.
+Partially supported - the Animals desk reports newborns, bedding and cold-wet risk, the mineral panel is a careful read-only copper/withdrawal/sale-gate projection, and Guided actions exist for colostrum feeding, birth assistance and copper assessment, but there is no newborn tray with the colostrum window, reserve or fed/missed counts, no mineral dosing flow with a pre-dose risk band, and no season survival summary.
 
 ## What the prompt asks for
 
-- **See the window coming:** due births, calving dates, dystocia risk, newborns, colostrum reserve and days left - before the window closes.
+- **See the window coming:** due births, calving dates, dystocia risk, newborns, colostrum reserve and days left in the window, before it closes.
 - **Hit every window:** feed colostrum to the right herd and calves, in litres, inside two days, consuming the reserve and recording fed and missed calves.
 - **Correct minerals honestly:** read deficiency flags, dose from real inventory lots, and see the flags actually clear.
 - **Keep copper safe:** know which product is for which species, see the risk before dosing, and live with toxicity, vet cost, deaths and a 28-day withdrawal.
-- **Resolve difficult births:** call a jack, a vet or a section with visible fees and outcomes for dam and calf.
-- **Account for survival to weaning:** births, coverage, neonatal deaths, head and value, sale eligibility.
-- **Compare outcomes:** timely, missed, poisoned and unassisted births by surviving productive head, treatment cost, withdrawals, cash and NAV.
-- Screens: newborn tray, colostrum card, Minerals card, copper-risk card, calving-assist card, health board, season summary.
-- Never hide the reserve consumed, calves not covered, the cost of a feeding, or the withdrawal day; if there is no cash trace for colostrum, say so.
-- Accessibility: focusable tray rows, focus-trapped feed sheet, icon plus word for every risk, units, text-first countdown, reduced motion and explained jargon.
+- **Resolve difficult births:** call for a jack, a vet or a section with visible fees and outcomes for dam and calf.
+- **Account for survival to weaning:** births, colostrum coverage, neonatal deaths, head and value, sale eligibility.
+- **Compare outcomes:** timely, missed, poisoned and unassisted births by surviving head, treatment cost, withdrawals, cash and NAV.
+- A partial feed is labelled partial before it is confirmed; a missing reserve shows "not published", never 0 L.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Newborn tray with hours left, fed state, urgency sort | no | partial | no | No tray; herds carry a newborn flag only (`entity-choices.ts:105`); window engine exists (`livestock-nutrition.ts:38`, `:341-375`) |
-| Colostrum card: reserve gauge, countdown, waiting calves, feed sheet | no | partial | no | `give_colostrum` (`foundation.ts:181-185`); status exposed by `get_herd_status` (`:141`, `:393-447`); no card |
-| Minerals card: flags, lots, dose, Night result | no | partial | no | Mineral flags and copper band in the herd projection (`observe.ts:1317-1321`); `manage_livestock action=minerals` (`livestock.ts:97`); no card |
-| Copper-risk card: species/product, risk band, withdrawal restated | no | partial | no | Read-only `assess_copper_risk` (`w3-read-tools.ts:541-600`); risk curve (`livestock-nutrition.ts:648-670`); alert (`observe.ts:2976-3005`); no card |
-| Calving-assist card with methods, fees and outcomes | no | partial | no | `assist_birth` (`livestock-husbandry.ts:762-880`); calving due shown in the herd page (`animals-desk.tsx:722-729`); no card |
-| Health board with withdrawal and release day | partial | partial | no | Health tab clocks and sale block (`animals-desk.tsx:711-721`; `herd-plan.ts:281-329`); per herd only |
-| Season survival summary | no | no | no | Generic season recap (`season-recap.tsx:50`) |
-| Warnings: window closing, calf un-fed, copper caution, dam low, withdrawal on sale | partial | partial | no | Alerts tab is generic (`journal-panel.tsx:346`); colostrum alert (`foundation.ts:506-514`); copper alert (`observe.ts:2976-3005`) |
-| Previews: litres and calves, reserve after, mineral kg and cost, copper band, assist fee | partial | yes | no | `ActionDialog` renders engine previews (`action-dialog.tsx:249-382`); the copper band only appears after the read tool runs |
-| Honest "no cash trace" for colostrum | no | partial | no | No UI statement; the engine gap is CN-D |
+| Newborn tray with species, dam, hours left, fed state, Feed button | partial | partial | no | Only a newborn count row (`animals-desk.tsx:1290-1292`); the engine has window, reserve, fed and missed (`livestock-nutrition.ts:388-410`) but only newborns is projected (`observe-views.ts:4227-4252`) |
+| Colostrum card: reserve gauge, two-day countdown, calves waiting | no | partial | no | `give_colostrum` returns the status (`registry-livestock-followups.ts:919-975`); no desk readout |
+| Feed sheet: litres per calf, calves by name, reserve after, cost, hours left | partial | partial | no | Guided action with `calves` and `litres` (`action-catalog.ts:429-441`); generic dialog, no reserve-after or hours |
+| Partial feed labelled before confirm | no | no | no | The engine decides partials (`livestock-nutrition.ts:498-538`); the dialog cannot preview them |
+| Minerals card: flags with source and age, lots, dose, Night result | partial | partial | no | Read-only panel (`animals-desk.tsx:704-858`); flags have no provenance and the panel says so (`:848-851`); no Guided dose action |
+| Copper risk band before a dose, with reason | partial | partial | no | `assess_copper_risk` action (`action-catalog.ts:529-538`; `w3-read-tools.ts:540-605`); the band is read-only and separate from the dose dialog |
+| Copper toxicity outcome: vet cost, deaths, withdrawal | partial | partial | no | Withdrawal chip and sale gate (`animals-desk.tsx:809-850`); `COPPER_TOXICITY` outcome headline (`outcome-banner.tsx:102-105`) |
+| Calving card: dam, risk, three assist methods with fees and outcomes | partial | partial | no | Assist action (`action-catalog.ts:442-450`); fees $30/$120/$350 (`livestock-ration.ts:1331-1335`); no card or risk readout |
+| Withdrawals board | partial | partial | no | `TreatmentClockList` (`animals-desk.tsx:862-885`) and copper withdrawal (`:809-827`) |
+| Survival summary: births, fed, missed, dead, weaned | no | no | no | No herd survival section in `season-recap.ts:105-195` |
+| Honest "no cash posted for colostrum" | no | no | no | Nothing states the cash trace either way |
 
-Legend: yes = the requirement is fully available in that surface; partial = a named piece is available but the core of the requirement is missing; no = nothing in that surface supports it.
+Legend: yes = a named dashboard surface fully covers it; partial = a named piece covers part of it; no = nothing in the dashboard covers it.
 
 ## Gaps
 
-- No newborn tray. A birth shows only as a `newborn` flag on a herd chip (`entity-choices.ts:105`), never with hours left or a primary Feed button, so a calf can miss the two-day window silently.
-- No colostrum card or feed sheet: reserve litres, calves waiting and reserve-after are not shown together before a feed.
-- No minerals card and no flag history. Deficit flags appear as one nested row (`observe.ts:1317-1321`) without the Night timestamp the trust rule requires.
-- No copper-risk card. The read-only assessment (`w3-read-tools.ts:541-600`) is not reachable from the Animals desk because its tool name matches none of the desk's tool patterns (`animals-desk.tsx:47-48`), and the 28-day withdrawal (`livestock-nutrition.ts:98`) is only shown after a poisoning.
-- No calving-assist card: the three methods with their fees and dam/calf outcomes are one generic action form.
-- No health board across herds; withdrawal clocks live inside each herd page.
-- No season summary of births, fed, missed, dead, weaned and economics.
-- The per-herd action row is capped at three actions (`animals-desk.tsx:802-805`) and the record page at sixteen (`:899`), so `give_colostrum` is buried among specialists.
-- Alerts are generic; nothing shows "12 h left" or sorts by urgency.
-- Glossary explains colostrum (`glossary.ts:157-163`) but not passive transfer, dystocia or copper toxicity.
+- No newborn tray: the desk shows a head count (`animals-desk.tsx:1290-1292`), so a calf cannot be fed by name and a missed calf cannot stay visible with its reason.
+- The colostrum status - window open, reserve litres, calves fed, calves missed, age in days - exists (`livestock-nutrition.ts:388-410`) but only `newborns` is projected (`observe-views.ts:4227-4252`).
+- The feed dialog has no preview of litres per calf, calves covered, reserve after, cost or hours left; partial feeding is discovered in the result.
+- No Guided mineral dose: `manage_livestock action=minerals` is a specialist tool, and the mineral panel is explicitly read-only (`animals-desk.tsx:853-857`).
+- Deficiency flags carry no source or age, and the panel says the engine publishes none (`animals-desk.tsx:848-851`); the Night clearing result has no history.
+- Copper risk lives in a separate read-only action; the dose dialog neither shows the band nor restates the withdrawal risk.
+- No calving card: the reproduction timeline shows a due day (`animals-desk.tsx:594-626`) but not the dystocia risk or the fees and outcomes of jack, vet and section.
+- Dystocia risk is computed in the assist handler (`registry-livestock-husbandry.ts:801-809`) but not projected to the desk.
+- No season summary of births, colostrum coverage, neonatal deaths and sale eligibility; the recap has a herd-value row only (`season-recap.ts:163-174`).
+- Nothing tells the player whether a colostrum feed posted cash; the engine records no ledger entry, but the UI is silent, not explicit.
 
 ## Proposed UX
 
-- **Newborns tray** at the top of the Animals desk whenever a newborn exists: one row per newborn with species, dam, hours left (text first), fed or not, and a primary Feed button; a missed calf stays visible with "window closed" and the reason.
-- **Colostrum card**: reserve litres as a gauge, the two-day window as a countdown, calves waiting, and a feed sheet with litres per calf and the reserve after; a partial feed is marked partial.
-- **Minerals card**: deficiency flags with source and age, inventory lots with kilograms, the recommended dose, and the Night result ("flag cleared" or "still low").
-- **Copper card**: species and product selectors, a risk band (safe, caution, toxic) with the reason, and a confirm that restates the withdrawal if toxicity occurs.
-- **Calving card**: the dam, the risk readout, the three assist methods with fees and expected outcomes, and a post-birth summary.
-- **Health board**: one table of active withdrawals and release days across herds, linked from each sale block.
-- **Season summary**: births, colostrum coverage, neonatal deaths, head and value, sale eligibility and the economic split.
-- **Primary flow:** open Animals -> newborn row -> Feed with litres and calves covered -> confirm -> the row turns fed -> minerals flag -> dose from a lot -> advance the Night -> the flag clears with a timestamp -> copper caution -> assess risk read-only -> choose the sheep product -> assist a difficult birth with the fee shown -> weaning tally.
-- Empty state: "No newborns right now. When a calf is born it appears here with two days to feed colostrum."
+- **Newborn tray (top of the Animals desk):** one row per newborn with species, dam, hours left in the window as text first ("31 h left"), colostrum fed or not, and a primary Feed button; a missed calf stays with "window closed" and the reason.
+- **Colostrum card:** reserve litres as a gauge, the two-day window as a countdown, calves waiting, and a feed sheet with litres per calf (bounded stepper, 0.5 L step, reserve as max), calves multi-selected from the tray, reserve after and a partial-feed warning before Confirm.
+- **Minerals card:** deficiency flags with source and age (or "source not published"), inventory lots with kg, a recommended dose, and the Night result ("flag cleared" or "still low") with its timestamp.
+- **Copper card:** species and product selector, a risk band (safe, caution, toxic) with the reason, and a confirm that restates the withdrawal if toxicity occurs; the band is read-only until the dose is confirmed.
+- **Calving card:** the dam, the risk readout, three assist methods with fees ($30 jack, $120 vet, $350 section) and expected outcomes, and a post-birth summary.
+- **Health board:** withdrawal chips with release day and the sale outlets they block.
+- **Season summary:** births, fed, missed, dead, weaned, head and value.
+- **Primary flow:** tray -> pick a calf -> feed sheet (litres, calves, reserve after) -> Confirm -> fed marker and receipt -> minerals flag -> dose from a lot -> Night clears or not -> copper band -> confirm -> withdrawal -> weaning tally.
+- **Empty state:** "No newborns right now. When a calf is born it appears here with two days to feed colostrum."
 
 ## Data and server needs
 
-- Project `colostrumStatus` (`livestock-nutrition.ts:341-375`) into the herd desk slice: window open, reserve litres, calves fed and missed, newborns and age in days, with a countdown derived from the two-day window.
-- Newborn rows with dam and species links so the tray can sort by hours remaining without a client guess.
-- Mineral deficiency flags with a change timestamp and source, and the copper band from `assessCopperRisk` (`livestock-nutrition.ts:648-670`).
-- Withdrawal release day per treatment from the existing cohort stamps, including the 28-day copper withdrawal (`:98`) and the 100-head attribution cap disclosure (`:111`, `:730-760`).
-- Assist methods with fees and dam/calf outcomes from `assist_birth` (`livestock-husbandry.ts:762-880`).
-- Mortality, weaning and sale-eligibility tallies for the season summary.
-- If colostrum posts no ledger entry (CN-D), the card states "no cash posted for colostrum" rather than inventing a cost.
+- Project the full colostrum status (window, reserve litres, calves fed, calves missed, newborn list, age days) into the herd view (`livestock-nutrition.ts:388-410`).
+- Project the calving due day, dystocia risk inputs and assist fees into the breeding section (`registry-livestock-husbandry.ts:801-821`).
+- Project mineral flag provenance and the Night clearing timestamp, or an explicit unavailable contract (`animals-desk.tsx:848-851`).
+- Include the copper assessment in the dose preview so the band appears before commitment (`w3-read-tools.ts:540-605`).
+- Extend `PreviewResult.details` for colostrum and assist with calves covered, reserve after, partial flag, fee and dam/calf outcome bands.
+- Project a cash-trace statement for colostrum; until the CN-D gap closes, the card says "no cash posted for colostrum".
+- Project season aggregates (births, coverage, neonatal deaths, weaned head and value) from engine scoring.
+- Keep mortality inputs and the copper curve engine-owned; the UI shows their outputs, never its own estimate.
 
 ## Accessibility
 
-- Tray rows are focusable buttons in reading order; the feed sheet traps focus and restores it (`action-dialog.tsx:64`).
-- No colour-only risk: the copper band, window state and withdrawal each carry an icon and a word.
-- Units everywhere: litres, calves, kg, days and cents.
+- Keyboard: tray rows are focusable, the feed sheet traps focus and restores it (`action-dialog.tsx:137`, `:225-228`).
+- No colour-only risk: the copper band, window state and withdrawal each carry an icon and a word (`animals-desk.tsx:788-800`, `:809-827`).
+- Units everywhere: litres, calves, kg, days and cents, with tabular figures.
 - The countdown is text first ("31 h left"), with a bar second.
 - Reduced motion removes the countdown pulse; sound is opt-in.
-- 8th-grade copy with first-use explanations for colostrum, passive transfer, dystocia and copper toxicity.
+- 8th-grade copy; colostrum, passive transfer, dystocia and copper toxicity explained on first use - colostrum is in the glossary (`glossary.ts:181-184`), the rest are not.
+- At 360 px the feed sheet stacks litres, calves and reserve without horizontal scroll, Confirm meets 44 px, and the tray keeps one newborn per row with the hours-left text visible.
+- Axe serious/critical clean on the newborn tray and the feed sheet; the copper risk band's accessible name reads its band word and reason ("caution - cattle mineral to sheep"), matching the visible band.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** a newborn needs first milk, a dam can be short of minerals, too much copper is poison, and a birth can need help.
-- **Likely misconception:** "colostrum is just the first milking - any amount at any time works." The window is two days and the amount matters; the card must show hours left and litres per calf, and mark partial feeds as partial.
+- **Prerequisites:** a newborn needs first milk; a dam can be short of minerals; too much copper is poison; a birth can need help.
+- **Likely misconception:** "Colostrum is just the first milking - any amount at any time works." The window is two days and the amount matters. The card shows hours left and litres per calf, and marks partial feeds as partial.
 - **First success:** feeding colostrum to the first calf inside the window and seeing it marked fed.
-- **Teaching order:** the tray and the window -> a feed -> a missed calf's consequence -> minerals -> copper risk -> assisting a birth -> withdrawals.
+- **Teaching order:** the tray and the window, then a feed, then a missed calf's consequence, then minerals, then copper risk, then assisting a birth, then withdrawals.
 - **Safe practice:** practice herd; copper assessment is read-only before any dose; a feed can be undone only if the window still allows it, and the card says so.
 
 ## Usability risks
 
-- **The window is missed because the tray was not checked** - prevention: a persistent badge with hours left and an urgency sort; recovery: a missed calf card with the survival effect and what was learned.
+- **The window is missed because the tray was not checked** - prevention: a persistent badge with hours left and a sort by urgency (`livestock-nutrition.ts:388-410`); recovery: a missed calf card with the survival effect and what was learned.
 - **Colostrum is fed to the wrong calves or herd** - prevention: the feed sheet names each calf and dam; recovery: counts are per calf, not a single total.
-- **Sheep are dosed with cattle mineral** - prevention: the product selector filters by species and the risk band appears before confirm; recovery: the copper card explains the outcome and the withdrawal.
-- **Trust risk: minerals clear a flag the engine did not actually correct** - prevention: flags show only engine state changes with a Night timestamp; recovery: the flag history shows who changed it and when.
+- **Sheep are dosed with cattle mineral** - prevention: the product selector filters by species and the risk band appears before Confirm (`w3-read-tools.ts:540-605`); recovery: the copper card explains the outcome and the withdrawal.
+- **Trust risk - minerals clear a flag the engine did not actually correct** - prevention: flags show only engine state changes with a Night timestamp; recovery: the flag history shows who changed it and when.
+- **A disabled Feed with no visible reason** - prevention: when the reserve is empty or the window has closed, the reason and the alternative (buy replacer, feed another dam's reserve) sit on the button; recovery: the button opens the reserve source.
+- **A missing reserve value is read as zero litres** - prevention: "reserve not published" with the last reading's time, never 0 L; recovery: the next milking updates it.
 
 ## Emotional experience and pacing
 
@@ -128,26 +132,15 @@ Legend: yes = the requirement is fully available in that surface; partial = a na
 - [ ] Treated newborns and copper outcomes block the correct sale outlets with the release day named.
 - [ ] If colostrum has no cash trace, the card says so instead of inventing a cost.
 - [ ] The season summary separates technical support from economic viability.
+- [ ] Litres are a bounded stepper with a unit and the reserve as max, and calves are picked by name from the tray, never typed ids.
+- [ ] The feed sheet keeps its receipt - calf names, litres, reserve before -> after - until dismissed.
+- [ ] A partial feed is labelled partial before confirmation, and a closed window states its alternative.
+- [ ] A missing reserve shows "not published", never zero litres.
+- [ ] At 360 px the tray and feed sheet have no horizontal overflow, and axe reports no serious or critical violation on either.
 
 ## Core dependencies (out of scope)
 
-- The colostrum window length, reserve consumption, mortality inputs, mineral balancing, copper assessment and 100-head attribution cap, dystocia risk and withdrawal persistence are engine-owned; the UI displays their results.
+- The colostrum window length, reserve consumption, mortality inputs, mineral balancing, copper assessment and 100-head attribution cap, dystocia risk and withdrawal persistence are engine-owned (`livestock-nutrition.ts:388-608`, `livestock-ration.ts:1331-1335`); the UI displays their results.
 - Whether colostrum feeding posts a ledger entry and consumes a replacer lot (CN-D) is an engine gap; until it is closed the UI shows "no cash trace" rather than a made-up price.
-- Neonatal mortality tiers and weaning eligibility are engine rules; the season summary reads their outcomes.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
-- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
-- **Still open:**
-  - No newborn tray. A birth shows only as a `newborn` flag on a herd chip (`entity-choices.ts:105`), never with hours left or a primary Feed button, so a calf can miss the two-day window silently.
-  - No colostrum card or feed sheet: reserve litres, calves waiting and reserve-after are not shown together before a feed.
-  - No minerals card and no flag history. Deficit flags appear as one nested row (`observe.ts:1317-1321`) without the Night timestamp the trust rule requires.
-  - No copper-risk card. The read-only assessment (`w3-read-tools.ts:541-600`) is not reachable from the Animals desk because its tool name matches none of the desk's tool patterns (`animals-desk.tsx:47-48`), and the 28-day withdrawal (`livestock-nutrition.ts:98`) is only shown after a poisoning.
-  - No calving-assist card: the three methods with their fees and dam/calf outcomes are one generic action form.
-  - No health board across herds; withdrawal clocks live inside each herd page.
-  - No season summary of births, fed, missed, dead, weaned and economics.
-  - The per-herd action row is capped at three actions (`animals-desk.tsx:802-805`) and the record page at sixteen (`:899`), so `give_colostrum` is buried among specialists.
-  - Alerts are generic; nothing shows "12 h left" or sorts by urgency.
-  - Glossary explains colostrum (`glossary.ts:157-163`) but not passive transfer, dystocia or copper toxicity.
-- **Verification:** wave audit only; this doc was not re-checked against source in this pass.
+- Mineral flag provenance and the Night clearing history are engine gaps; the UI says so plainly today.
+- Season survival aggregates and NAV treatment are engine scoring truth.

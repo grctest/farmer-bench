@@ -1,12 +1,8 @@
 /**
- * Persisted, lag-delivered analyst signals and their decision bridge.
- *
- * A paid advice read stages a pending request; the Night pass resolves it on
- * its due day from current engine truth, producing a bounded signal that a sale
- * can reference. The engine quote stays authoritative: a referenced signal only
- * names the decision basis in the ledger memo. With no seam, every lookup is
- * empty. Owner: market-advice domain. Sync: topics, lag and freshness must stay
- * consistent with info-network.ts, info-state.ts and get_advice.
+ * Persisted, lag-delivered analyst signals and their decision bridge. A paid
+ * read stages a pending request the Night pass resolves on its due day into a
+ * bounded signal a sale can reference; with no seam every lookup is empty, and
+ * the engine quote stays authoritative (a signal only names the ledger memo basis).
  */
 // @lat: [[information-programs#Information, programs, and insurance#Advice and rumours]]
 import {
@@ -516,12 +512,10 @@ export function adviceSaleMemo(signal: PriceSignal): string {
 }
 
 /**
- * Engine-owned, bounded price factor for a fresh advice-led spot sale.
- * Purpose: a delivered price signal is a real decision input, but only inside
- * the published cap; non-price topics stay advisory and a caller-supplied
- * value can never reach settlement because only persisted signals resolve.
- * Owner: market-advice domain. Sync: sell_spot applies this to its engine quote
- * and echoes the factor; a stale or unknown reference never reaches here.
+ * Engine-owned, bounded price factor for a fresh advice-led spot sale, capped
+ * by the published limit. A caller-supplied value can never reach settlement:
+ * only persisted signals resolve, and a stale or unknown reference never
+ * reaches here. Non-price topics stay advisory.
  */
 export function adviceSalePriceMultiplier(
   signal: PriceSignal,

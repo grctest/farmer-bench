@@ -39,6 +39,8 @@ The corn is knee-high and pale, and you know exactly what it is missing. You buy
 | View soil test | Field -> Soil | - | Shows N, P, K, pH and organic matter |
 | Cancel queued pass | Plan queue card | Confirm | Returns the order before it executes |
 
+- The rate is a bounded stepper (whole units, unit chip `lb/ac` or `kg/ha`, default at the recommended band midpoint) that clamps on blur and explains an out-of-band value instead of accepting it silently; field, product, method and timing are pickers with human labels, and the product picker shows units on hand and price rather than a product id.
+
 ## Screens and panels
 
 - **Nutrient panel:** an N gauge with the available amount, a target band per growth stage, and `low / on target / high` in words.
@@ -55,6 +57,8 @@ The corn is knee-high and pale, and you know exactly what it is missing. You buy
 - **After the pass:** soil N rises by the retained amount, not the applied amount; the field delta card says so.
 - **At harvest:** the nutrition line attributes yield to the N available through the season.
 - **Warnings:** `Rate is 1.4x the crop target - burn risk`, `N window closes in 3 days`, `Heavy rain in 2 days - leaching risk high`.
+- **In-dialog receipt:** the review->done stage keeps the field, product, rate, retained N estimate, cost, inventory left and the scheduled day, with `Apply another pass` beside `Done`.
+- **The deal before the commitment:** the review step shows soil N now, the rate, the retained estimate, the burn and leaching risk bands, the cost and the cash after in one block; the retention numbers are labelled estimates until the post-pass soil test.
 
 ## Progression and unlocks
 
@@ -84,6 +88,8 @@ The corn is knee-high and pale, and you know exactly what it is missing. You buy
 - The rate input is keyboard-friendly with step buttons and a reset to the recommended band.
 - Reduced motion replaces the gauge animation with an instant value update.
 - Long histories collapse to a per-season summary.
+- At 360 px the nutrient panel, the three wizard steps and the retention preview stack in one column with no horizontal overflow, and the rate steppers keep 44 px targets.
+- Axe is clean with the application wizard open (no serious/critical); the rate field is named `Nitrogen rate` matching its visible label, and the risk bars are announced by their word label, not their colour.
 
 ## Player mental model and learnability
 
@@ -98,6 +104,8 @@ The corn is knee-high and pale, and you know exactly what it is missing. You buy
 - **Applying outside the nitrogen window** - prevention: the suggestion shows days left and the wizard shows the close date; recovery: the refusal names the closed window and offers the next open field or crop.
 - **Losing a filled form when inventory is empty** - prevention: the shortfall is checked inline; recovery: `Buy 500 lb` keeps every rate and field value.
 - **Trusting the retention preview as exact** - prevention: it is labelled an estimate with split and single values side by side; recovery: the harvest nutrition line reconciles what the season actually delivered.
+- **A missing soil N reading read as zero** - prevention: an untested field says `N not tested` and offers the soil test, never 18 lb/ac by default; recovery: after the test the gauge fills with a sourced number.
+- **The method picker defaulting to a method that cannot run today** - prevention: unavailable methods (no incorporated option without the machine) stay listed with the reason and the default skips them; recovery: the dialog offers the next usable method or the machine to book.
 
 ## Emotional experience and pacing
 
@@ -127,6 +135,11 @@ The corn is knee-high and pale, and you know exactly what it is missing. You buy
 - [ ] The harvest report connects the season's nitrogen to a yield outcome.
 - [ ] Inventory and cash move exactly once per purchase or application.
 - [ ] No rejected action consumes inventory or cash.
+- [ ] No raw tool name, JSON or product id appears on the nitrogen surface; products and fields are picked by name with their context.
+- [ ] The rate is bounded, unit-labelled and defaulted to the recommended band, and an out-of-band value is explained rather than silently accepted.
+- [ ] The review step shows soil N now, retained estimate, risk bands, cost and cash after together, and the application ends in a receipt.
+- [ ] An untested field shows `N not tested`, not a numeric default; a test names that behaviour.
+- [ ] At 360 px the wizard has no horizontal overflow and axe reports no serious/critical violations with it open.
 
 ## Core dependencies (out of scope)
 

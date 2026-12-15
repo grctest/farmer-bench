@@ -363,13 +363,10 @@ export interface SupplyShockState {
 }
 
 /**
- * Night-rule kinds that can be scheduled in the Evening for the non-interactive
- * tick. Purpose: the validation authority shared by `set_automation`, persisted
- * state invariants and the Night rule loop. Owner: advanced systems state;
- * Sync: every schedulable kind must have a Night execution seam in
- * [[src/farmbench/engine/automation.ts#runNightAutomations]], and `set_milking`
- * binds the robotic-milker asset rather than the husbandry tool of the same
- * name.
+ * Night-rule kinds schedulable in the Evening; one validation authority for
+ * `set_automation`, persisted invariants and the Night loop. Every kind must
+ * have a Night seam in [[src/farmbench/engine/automation.ts#runNightAutomations]];
+ * `set_milking` binds the robotic-milker asset, not the husbandry tool.
  */
 export const AUTOMATION_RULE_KINDS = [
   'irrigation_timer',

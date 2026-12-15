@@ -48,6 +48,8 @@ Your cut flowers come in from the field in armloads. You are the florist-packhou
 | Sell | Market -> Florist | Lot, quantity | Cash at source price |
 | Inspect | Lot -> Details | - | Grade, age, hold life, value |
 
+- The intake and bouquet forms use bunch pickers (crop, grade, stems, age - never a lot id), a whole-number stems/bunches field bounded by the batch and cooler capacity with a unit chip, pack-size and recipe selects instead of free text, and defaults at the first usable grade mix; no form offers a grade or price input.
+
 ## Screens and panels
 
 - **Line card:** intake capacity, cooler temperature, bunches in each grade, oldest bunch age, labour and energy per day, next action.
@@ -69,6 +71,8 @@ Your cut flowers come in from the field in armloads. You are the florist-packhou
 - **No forged value:** the UI never offers a grade or a price field; the reasons for a grade are shown instead.
 - **Cull honesty:** cull bunches cannot be sold as premium; the florist buyer's rules explain why.
 - **Not yet built:** if a step is not in the current build, show "Coming soon - research in progress" and disable the action; never simulate a fake success.
+- **The deal before the trigger:** packing and bouquet dialogs show the grade mix in, wrapper and labour cost, expected grade out and the florist price it earns in one block before confirm, with the margin labelled "estimate".
+- **In-dialog receipt:** each step's result stays in the dialog - grade stamps with reasons, cost lines for labour, energy and packaging, and the updated A/B/C/cull summary - with "Next step" and "Done", so the sale price is never the only settled number.
 
 ## Progression and unlocks
 
@@ -106,6 +110,8 @@ Your cut flowers come in from the field in armloads. You are the florist-packhou
 - The grading table has a list view for screen readers.
 - Reduced-motion option for wilting animation.
 - All decay and cost changes announced as text.
+- The grading table's list view is the keyboard path: each bunch row is focusable with grade and reason read aloud, stamp actions are Enter/Space, and Escape closes any step dialog with focus returned to its row.
+- At 360px the grading table collapses to the list view with no horizontal overflow, stamp and cooler controls are 44 px, and axe is clean on the line card, grading table and sale panel; the accessible names match the visible grade letters and price text.
 
 ## Player mental model and learnability
 
@@ -121,6 +127,8 @@ Your cut flowers come in from the field in armloads. You are the florist-packhou
 - **Expecting cull to sell at premium** - prevention: the price board shows buyer acceptance by grade; recovery: a lower outlet or compost, with the reason explained.
 - **Reading "Coming soon" as a bug** - prevention: disable the step with "Coming soon - research in progress" and point at the available steps; recovery: the line card lists what can be done today.
 - **Treating the bouquet margin preview as final** - prevention: label it estimate and itemize labour, energy and wrapper cost; recovery: the receipt reconciles each cost line.
+- **A "Coming soon" step reading as a bug or a silent skip** - prevention: the disabled step keeps its place with the reason and a list of what works today; recovery: the line card's next-action line points at an available step.
+- **A wilting bunch with no visible reason** - prevention: the hold-life strip shows days remaining and "sat warm 2 days" as text, not colour alone; recovery: cool now and report the grades lost.
 
 ## Emotional experience and pacing
 
@@ -153,6 +161,11 @@ Your cut flowers come in from the field in armloads. You are the florist-packhou
 - [ ] The line has resale/NAV value shown once.
 - [ ] Unimplemented steps are honestly disabled, not faked.
 - [ ] Cull cannot reach the premium florist outlet.
+- [ ] No form offers a grade or price input; the reasons for each grade are shown as text beside the stamp.
+- [ ] Packing and bouquet dialogs preview the grade mix, costs and estimated margin before confirm, labelled "estimate".
+- [ ] Each step ends in an in-dialog receipt with itemized costs and the updated grade mix, in one shell across intake, grading, cooler and sale.
+- [ ] At 360px the list view has no horizontal overflow, targets are 44 px, axe is clean, and a test names the cull-to-premium rejection.
+- [ ] An unimplemented step stays visible, disabled with "Coming soon - research in progress", and a wilting bunch shows its days and warm-days reason as text.
 
 ## Core dependencies (out of scope)
 

@@ -101,13 +101,10 @@ export function planOperation(
 }
 
 /**
- * Zone planner (work-order coverage, realism/03 additive; stays canonical).
- *
- * A zone is a length-preserving strip of its field: same `lengthM`, width
- * scaled by `zoneAcres / field.acres`. Same formulas as `planOperation` on
- * that geometry, so a single zone covering the whole field plans
- * byte-identically to the legacy whole-field plan. Multi-zone orders plan
- * each zone in input order; the machine stays bound across zones.
+ * Zone planner: a zone is a length-preserving strip (same `lengthM`, width
+ * scaled by `zoneAcres / field.acres`). A single zone covering the whole field
+ * plans byte-identically to the legacy whole-field plan; multi-zone orders plan
+ * in input order and the machine stays bound across zones.
  */
 export function planZoneOperation(
   field: FieldGeometry,

@@ -40,6 +40,8 @@ You are the farmer who tries to split a cow. You drag the delivery stepper to tw
 | Inspect the posting | Ledger receipt | Sale id | Debit and credit lines for the delivery |
 | Inspect herd state | Animals desk | Herd | Head count and value after the attempt |
 | Retry after refusal | Refusal card | - | Form preserved; next valid action offered |
+| Set the head count | Delivery dialog | Integer stepper bounded to 1..herd head, unit "head" | Defaults to 1; above the herd is blocked with the maximum shown |
+| Pick a buyer | Buyer card | Buyer list grouped by standing, blacklist reasons written out | A barred buyer stays listed and disabled with the reason |
 
 ## Screens and panels
 
@@ -57,6 +59,8 @@ You are the farmer who tries to split a cow. You drag the delivery stepper to tw
 - **After commitment:** either a zero delta with the refusal, or the ticket with the posting and the new herd value.
 - **Warnings:** head count above the herd, a partial pen that would leave a remainder, a buyer with falling standing, a blacklist one step away.
 - **Never hide:** a rounding decision, a refused multiplier, a blacklist, or a ledger line that did not post.
+- **Deal before commitment:** the preview shows head removed, value removed, value remaining and buyer eligibility in one block, and the price stays labelled an estimate until standing passes.
+- **In-dialog receipt:** a delivery or refusal ends in a receipt in the dialog - the code in words, the conservation line, the ledger posting or "unchanged" - with Retry, kept until dismissed.
 
 ## Progression and unlocks
 
@@ -87,6 +91,8 @@ You are the farmer who tries to split a cow. You drag the delivery stepper to tw
 - Head counts are whole numbers with the unit "head"; money carries a currency label; the conservation line aligns its three values.
 - Reduced motion: no shake on refusal; the integrity chip simply appears.
 - Plain language: "standing" and "multiplier" are explained as "how much a buyer trusts you" and "the price adjustment that follows".
+- At 360 px the conservation line stays in one readable column with aligned numbers, and the stepper's plus/minus and the confirm control are at least 44 px.
+- Axe reports no serious or critical violations with the delivery dialog and refusal card open; the blacklist badge's accessible name includes the standing reason.
 
 ## Player mental model and learnability
 
@@ -102,6 +108,8 @@ You are the farmer who tries to split a cow. You drag the delivery stepper to tw
 - **A blacklist refusal reads as a bug** - prevention: the banner states the standing reason and the alternative buyers; recovery: the buyer list shows who is eligible.
 - **A half-applied change survives an error** - prevention: the session integrity chip and a before/after snapshot; recovery: reopen the receipt from the journal.
 - **Trust risk: value is minted when a delivery is split** - prevention: the conservation line is always shown for accepted deliveries; recovery: the ledger receipt reconciles the two sides.
+- **A fraction reaches the stepper through paste** - prevention: the field rejects non-integers on blur with the whole-head rule; recovery: the value snaps to the nearest valid count and says so.
+- **A disabled Confirm hides the failing check** - prevention: the button names the first failing rule (head above herd, buyer blacklisted, posting unbalanced); recovery: the fix link sits beside it.
 
 ## Emotional experience and pacing
 
@@ -133,6 +141,11 @@ You are the farmer who tries to split a cow. You drag the delivery stepper to tw
 - [ ] All standing reads use the single accessor with neutral compliance weight.
 - [ ] A rejection leaves the session usable with no half-applied mutation.
 - [ ] The refusal carries a specific, non-destructive code.
+- [ ] The delivery dialog and refusal card show no raw tool name, JSON or herd id; the herd and buyer are named.
+- [ ] The head count is an integer field with the unit "head", bounded to the herd, and every money value has a currency label.
+- [ ] The conservation line (removed + remaining = starting) is visible before confirm and after settlement.
+- [ ] A refusal ends in an in-dialog receipt that keeps the form values and offers the next valid action.
+- [ ] At 360 px the dialog has no horizontal overflow, and axe reports no serious or critical violations with the refusal open.
 
 ## Core dependencies (out of scope)
 

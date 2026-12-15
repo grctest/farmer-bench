@@ -42,6 +42,9 @@ This is your first real tractor: small enough to be affordable, big enough to fe
 | Lay up | Machine card | Covered storage | Winter protection, one-time cost |
 | Sell / auction | Holdings -> Sell | Direct or auction | Cash/receivable and NAV update |
 
+- **Purchase and lease:** the acquisition option is a radio group with each total cost, condition at delivery and availability date on its face; lease term is a picker (12/24/36 months) with monthly and total cost updating live - no price is typed.
+- **Refuel and repair:** litres default to filling the tank (bounded 0 to tank capacity, L unit chip) with the yard tank level and delivery fee shown; repair options are a radio group whose quote, downtime and parts availability update the total.
+
 ## Screens and panels
 
 - **Shop card:** horsepower, tier, operations (transport), new/used/lease prices, lead time, "powers 75-hp implements" line.
@@ -59,6 +62,8 @@ This is your first real tractor: small enough to be affordable, big enough to fe
 - **After a job:** fuel burned, hours added, wear added, work order outcome.
 - **Breakdown:** an out-of-service banner with readiness days and the actionable "Schedule maintenance" or "Repair" button.
 - **Resale:** the net after commission and transport is shown before listing, never discovered afterward.
+- **Deal before commitment:** the purchase compare and the auction card show the full deal before commitment - total cost, or net after commission, transport and lien - with "estimate" on the hammer value.
+- **Receipt stage:** purchase, refuel, repair and auction each end on a receipt inside the dialog - cash before/after, NAV delta, hours or condition change - with "Back to the machine".
 
 ## Progression and unlocks
 
@@ -88,6 +93,8 @@ This is your first real tractor: small enough to be affordable, big enough to fe
 - Warnings pair icon + text.
 - Keyboard path through Shop, purchase compare, machine card and job preview.
 - Numbers are tabular; reduced motion disables needle animations but keeps values.
+- The purchase compare and machine card fit 360 px with no horizontal overflow; the acquisition options and refuel stepper are at least 44 px targets.
+- Axe reports no serious or critical violations in the purchase dialog; the condition ring's accessible name is its number and band ("condition 72 percent, fair"), matching the visible value.
 
 ## Player mental model and learnability
 
@@ -103,6 +110,8 @@ This is your first real tractor: small enough to be affordable, big enough to fe
 - **Buying an over-tier implement** - prevention: the implement picker filters by the tractor's hp and explains the filter; recovery: the rejection links to a matching tractor.
 - **Missing a service interval** - prevention: the machine card shows a countdown and a calibration chip; recovery: a warning names the consequences (overlap waste, uneven work).
 - **Expecting the auction net to equal the hammer price** - prevention: commission, transport and lien lines are shown before listing; recovery: the settlement reconciles every deduction.
+- **The used-machine condition read as a grade only** - prevention: condition is a number with a plain band and engine hours beside it; recovery: the repair quote is reachable before purchase.
+- **A disabled Attach with an invisible reason** - prevention: the implement picker groups by compatible and over-tier with "needs more horsepower" on each; recovery: the rejection links to a matching tractor.
 
 ## Emotional experience and pacing
 
@@ -133,6 +142,11 @@ This is your first real tractor: small enough to be affordable, big enough to fe
 - [ ] A breakdown shows a recovery path and pauses work orders.
 - [ ] Repair and auction previews show net cash and NAV before commitment.
 - [ ] The machine's state survives save and year boundary.
+- [ ] The three acquisition options show total cost, condition and availability on the same rows, and none accepts typed numbers.
+- [ ] Litres and lease terms are bounded, unit-labelled and defaulted (full tank, shortest term).
+- [ ] The auction's hammer value is labelled an estimate and the net previews every deduction.
+- [ ] Purchase and repair receipts stay in the dialog and show cash and NAV deltas.
+- [ ] The compare sheet at 360 px has no horizontal overflow and no serious or critical axe violations.
 
 ## Core dependencies (out of scope)
 

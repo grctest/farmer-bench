@@ -1,2 +1,2 @@
-v6:fa3938b28edd2fc1d0bb7d7d50ccbf07593600b0
-{"path":"src/farmbench/tools/registry/imagery.ts","symbols":[{"name":"imageryToolEntries","kind":"const","startLine":22,"endLine":104,"signature":"const imageryToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":1.4117069999992964,"hashMs":0.03330899999855319,"cacheReadMs":2.102194999999483,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.999562999997579}}
+v6:7ca512c74b31efc5ba3f4dd7e73b2d94dfd8a35c
+{"path":"src/farmbench/tools/registry/imagery.ts","symbols":[{"name":"imageryToolEntries","kind":"const","startLine":22,"endLine":110,"signature":"const imageryToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":1.1977879999976722,"hashMs":0.03747000000294065,"cacheReadMs":1.3579280000049039,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.9613580000004731}}

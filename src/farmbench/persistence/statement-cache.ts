@@ -1,14 +1,7 @@
 /** Per-database prepared-statement cache for hot persistence paths.
  *
- * Purpose: `bun:sqlite` re-plans on every `prepare`; phase commits insert
- * ledger/event/transcript/day-log rows repeatedly. Cache statements for the
- * lifetime of one `Database` handle and finalize them on store close.
- *
- * Durability is unchanged: statements run inside the same transactions as
- * before. A cache is scoped by the `Database` object, so two stores never share
- * statements.
- *
- * Owner: persistence/statement-cache.ts.
+ * Statements live for one `Database` handle and are finalized on close;
+ * durability is unchanged and two stores never share statements.
  */
 import type { Database, Statement } from 'bun:sqlite';
 

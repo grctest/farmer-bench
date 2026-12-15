@@ -1,14 +1,8 @@
 /**
- * One-off chore delegation (10 B10.1/B10.2/B10.4): pure instruction scoring,
- * reliability rolls, bonus/raise effects, CDL/exemption gates, contractor
- * spec terms and instruction-audit linkage.
- *
- * This module owns no dispatch loop: it scores instructions, prices vague
- * orders, rolls attendance against the existing labour reliability seams, and
- * builds the bounded task/audit records that tools persist. Fatigue, pay and
- * injury stay in `labor.ts` / `labor-system.ts`; capacity reserve maths live
- * in `scheduler/capacity.ts`; behind-the-machine checks live in
- * `verification.ts`.
+ * One-off chore delegation: pure instruction scoring, reliability rolls,
+ * bonus/raise effects, CDL/exemption gates, contractor spec terms and
+ * instruction-audit linkage. Owns no dispatch loop; fatigue and pay stay in the
+ * labour modules, capacity in the scheduler, machine checks in verification.
  */
 import { absoluteRunDay } from '../core/calendar.ts';
 import { FarmBenchValidationError } from '../core/errors.ts';
@@ -223,12 +217,9 @@ export const NIGHT_TASK_MORALE_COST = 2;
 export const NOSHOW_MORALE_COST = 3;
 
 /**
- * Task-kind odds coupling. Assigned eyes save stock:
- * a same-day night_check or lambing_watch halves the unattended-loss odds;
- * a same-day spray_guard halves the drift-complaint odds. Coefficients are
- * provisional, multiplicative when both night covers are present, and logged
- * wherever they apply — engine structure beyond the odds call sites is
- * untouched.
+ * Task-kind odds coupling: a same-day night_check or lambing_watch halves
+ * unattended-loss odds, a spray_guard halves drift-complaint odds. Coefficients are
+ * provisional and multiplicative.
  */
 export const NIGHT_CHECK_LOSS_COVER_FACTOR = 0.5;
 /** Shared lambing watch loss cover factor constant used across task assignments calculations. */

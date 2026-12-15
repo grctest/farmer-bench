@@ -43,6 +43,8 @@ You want to be the owner who knows the fleet: which tractor is due, which implem
 | Lay up for winter | Machine card | Machine | Reduces cold-exposure loss |
 | Sell or auction | Auction card | Machine | State-derived quote and settlement |
 | Replace machine | Shop | Machine | Ends the old asset's history visibly |
+| Compare repair quotes | Repair quote | Machine, shop or dealer | Shows both quotes with the same residual rules, the downtime difference and the condition after each |
+| Order part | Parts card | Part picker limited to the open job, quantity bounded to what the job needs | Shows the back-order days and the orders that will wait before confirm |
 
 ## Screens and panels
 
@@ -64,6 +66,8 @@ You want to be the owner who knows the fleet: which tractor is due, which implem
 - **Compare honestly:** shop and dealer quotes are side by side with the same residual rules.
 - **Duplicate attempts:** "This repair job is already complete. The second completion has no effect."
 - **Unavailable numbers:** a machine with no published resale value shows "no quote" rather than a guess.
+- **The deal before you commit:** the repair dialog shows condition before, the quote (parts, labour, downtime), the expected condition after and the residual that will still price at resale, with shop and dealer side by side.
+- **Receipt in the dialog:** the repair receipt shows the posted lines against the frozen quote, the settled condition (not full), whether the order resumed or stayed paused, and "Do another machine"; it stays until dismissed.
 
 ## Progression and unlocks
 
@@ -96,6 +100,8 @@ You want to be the owner who knows the fleet: which tractor is due, which implem
 - Units: engine hours, kilometres, litres, percent, dollars; figures are tabular.
 - Reduced motion: the condition bar updates as a number; no shaking on a breakdown.
 - Plain words for "calibration", "residual", "collateral" and "upkeep" with first-use tooltips.
+- At 360 px the fleet list becomes one machine card per row and the quote comparison stacks shop above dealer; no horizontal scroll.
+- Service, calibrate and repair are at least 44 px, and axe reports no serious or critical violations with the repair quote and auction preview open.
 
 ## Player mental model and learnability
 
@@ -111,6 +117,8 @@ You want to be the owner who knows the fleet: which tractor is due, which implem
 - **A repair quote is trusted but the posting differs** - prevention: the quote is shown before and reconciled after; recovery: the receipt is in the journal.
 - **A machine is sold while an order needs it** - prevention: the auction preview lists the dependent orders; recovery: cancel the sale before confirm.
 - **Trust risk: the repair looks like a full restore** - prevention: the post-repair condition is stated in the quote and on the card; recovery: the history shows the wear.
+- **A paused order looks like an idle one** - prevention: the queue row names its blocker (machine, operator, parts, weather) and links to it; recovery: the machine card lists the orders it gates.
+- **The yearly upkeep cap is read as the total debt** - prevention: the upkeep card shows accrued, posted, the cap and what carries together; recovery: the finance desk lists each weekly posting.
 
 ## Emotional experience and pacing
 
@@ -143,6 +151,11 @@ You want to be the owner who knows the fleet: which tractor is due, which implem
 - [ ] Deferred-upkeep debt respects its cap and carries across the year boundary.
 - [ ] Repair, resale and collateral all read the same condition and history.
 - [ ] The capacity panel names which enterprise is starved by a missing slot.
+- [ ] Machine and part fields are pickers over the fleet and the open job; no machine or part id is typed.
+- [ ] The repair quote shows condition before and after, parts, labour, downtime and net NAV effect for shop and dealer on one card.
+- [ ] The receipt reconciles to the quote or shows the delta with its record id, and the order's resumed or paused state is on it.
+- [ ] The upkeep amount is bounded by the yearly cap and the card states what carries into next year.
+- [ ] The fleet list and quote card fit 360 px without horizontal overflow; axe reports no serious or critical violations.
 
 ## Core dependencies (out of scope)
 

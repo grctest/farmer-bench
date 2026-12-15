@@ -41,6 +41,7 @@ You are the field's plumber. A wet field costs you days you cannot get back, and
 | Register asset | Infrastructure list > Register | Kind (ditch, culvert, lane, entrance) | Adds the asset for inspection |
 | Inspect asset | Infrastructure list > Inspect | Asset | Reveals condition and failures |
 | Repair asset | Infrastructure list > Repair | Asset | Restores function and unblocks field work |
+| Review an install | Install dialog > Review | Field, spacing, depth, coefficient | Reads back spacing in ft, depth in in and coefficient in mm/day within their allowed ranges, the expected drainage gain (estimate), cost, cash after and the frozen-ground check; spacing, depth and coefficient are bounded steppers defaulted from the field's soil, and the field is a picker |
 
 ## Screens and panels
 
@@ -59,6 +60,8 @@ You are the field's plumber. A wet field costs you days you cannot get back, and
 - **Warnings:** frozen ground blocks install, cash short, outlet blocked, blowout unrepaired, asset failed and blocking work.
 - **Estimate versus settled:** expected drainage gain is an estimate; actual soil-water change is settled after the next weather tick.
 - **Never hide:** the blowout state, the outlet mode, or a repair that is queued but not done.
+- **Receipt in the dialog:** after the install or repair, the dialog keeps the receipt - field, ft of tile, coefficient, cost, and the field's reopen date or "reopens when soil water drops" - until dismissed, with the ledger line linked; a queued work order says "queued for day X" and is never shown as done.
+- **The deal before the commitment:** cost, capacity, expected drainage gain and cash after sit above Confirm; the drainage gain is labelled an estimate until the next weather tick settles it.
 
 ## Progression and unlocks
 
@@ -89,6 +92,8 @@ You are the field's plumber. A wet field costs you days you cannot get back, and
 - The drainage map has a text list of fields and states.
 - Reduced motion stops the water-level animation; final values appear.
 - 8th-grade copy; "tile", "outlet", "blowout", "coefficient" and "controlled drainage" are explained on first use.
+- At 360 px the install dialog stacks spacing, depth and coefficient as full-width rows with their ranges, no horizontal scroll, and Confirm is a 44 px sticky target.
+- Axe serious/critical clean on the drainage desk and the install dialog; the blowout badge's accessible name reads "blowout - drainage throttled", matching the visible badge.
 
 ## Player mental model and learnability
 
@@ -104,6 +109,8 @@ You are the field's plumber. A wet field costs you days you cannot get back, and
 - **A blowout repair is trusted but the order is unbound** - prevention: the repair queue shows queued versus repaired, and the throttled state stays visible; recovery: a direct repair_tile action with the cost.
 - **Install cost is read as final** - prevention: the dialog shows spacing, depth, coefficient and total cost together; recovery: the ledger line links to the design.
 - **Capital is confused with maintenance** - prevention: the payoff view separates install capital from repair cash; recovery: NAV shows the asset value.
+- **A disabled Install with no visible reason** - prevention: when frozen ground, cash or a pending inspection blocks the install, the reason is written on the control with the number that blocks it; recovery: the dialog shows the next install window or a smaller spacing.
+- **A missing soil-water readout read as dry** - prevention: when the engine has not published soil water, the card says "soil water not published" and keeps the last value with its date; recovery: the next weather tick refresh.
 
 ## Emotional experience and pacing
 
@@ -135,6 +142,11 @@ You are the field's plumber. A wet field costs you days you cannot get back, and
 - [ ] Install and repair show cost before posting and reconcile to the ledger after.
 - [ ] A storm-queued repair is distinguishable from a completed repair.
 - [ ] The payoff view separates capital, maintenance and workable days.
+- [ ] Spacing, depth and coefficient are bounded steppers with their ranges and units shown, and the field is a picker.
+- [ ] Expected drainage gain is labelled an estimate until the next weather tick settles it.
+- [ ] The install/repair receipt - ft, coefficient, cost, reopen date - stays in the dialog until dismissed.
+- [ ] A missing soil-water value shows "not published", never a dry reading.
+- [ ] At 360 px the install dialog has no horizontal overflow, and axe reports no serious or critical violation.
 
 ## Core dependencies (out of scope)
 

@@ -1,15 +1,8 @@
 /**
- * Deterministic sharding + sorted merge (parallel execution — realism/08).
- *
- * Shards are addressed by stable keys `(fieldId, chunkId)` for grids and
- * `(herdId, start)` for herds. The shard COUNT is fixed per run
- * (`workerCount` clamped to >= 1 internally; callers map `--workers=0` to
- * the single-threaded fallback before calling here). Reductions MUST sort
- * by key before combining so worker count/ordering never changes results
- *.
- *
- * No RNG, no wall-clock, no allocation in hot paths beyond the returned
- * plan arrays (built once per run, not per tick).
+ * Deterministic sharding and sorted merge: shards are addressed by stable keys
+ * `(fieldId, chunkId)` for grids and `(herdId, start)` for herds, with the shard
+ * count fixed per run. Reductions MUST sort by key before combining so worker
+ * count or ordering never changes results; no RNG, no wall-clock.
  */
 
 export interface GridShard {

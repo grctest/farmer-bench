@@ -42,6 +42,8 @@ You want to handle the bad outcome like a responsible farmer: the condemned carc
 | Donate surplus | Donation counter | Lot, counterparty | Gifts only a sound lot, within the daily cap |
 | Claim insurance | Insurance card | Policy, loss | Pays only inside the notice window and cap |
 | Pay obligation | Settlement desk | Amount | Settles the liability once |
+| Choose disposal method | Disposal card | Item, method picker with fee, duration and liability left on each row | Preselects the lawful default and keeps the remaining liability visible |
+| Open liability source | Liability card | Obligation picker with source record and posted day | Jumps to the event that created the debt; no raw posting id is shown |
 
 ## Screens and panels
 
@@ -63,6 +65,8 @@ You want to handle the bad outcome like a responsible farmer: the condemned carc
 - **No celebration:** a condemned animal or spoiled lot never produces a reward sound or a value gain.
 - **Duplicate attempts:** "This disposal was already recorded. The carcass is removed once."
 - **Unavailable numbers:** if a duty has no published cost, the card says "not published" instead of a placeholder.
+- **The deal before you commit:** the disposal or claim dialog shows the item, the method, the fee, the time, the standing effect and the liability that remains after - with the uninsured part labelled.
+- **Receipt in the dialog:** the disposal receipt stays in the dialog with the method, the quantity removed, the fee posted, the liability before and after and the history kept, plus "Dispose another" and "Done".
 
 ## Progression and unlocks
 
@@ -94,6 +98,8 @@ You want to handle the bad outcome like a responsible farmer: the condemned carc
 - Costs are dollars and cents with their unit (per head, per load, nightly); totals are tabular.
 - Reduced motion: the liability line updates as a number, with no flashing on a spill.
 - Plain words for "condemned", "render", "coinsurance", "pollution rider" and "uncovered obligation" with first-use tooltips.
+- At 360 px the disposal methods stack as one card per method with its fee and remaining liability; no horizontal scroll.
+- Method options and Pay obligation are at least 44 px, and axe reports no serious or critical violations with the disposal card and the insurance claim open.
 
 ## Player mental model and learnability
 
@@ -109,6 +115,8 @@ You want to handle the bad outcome like a responsible farmer: the condemned carc
 - **Disposal is assumed to clear the liability** - prevention: the disposal card lists what remains; recovery: the liability card links to the source.
 - **Insurance is assumed to cover the loss** - prevention: the notice window, coinsurance and cap are shown before the claim; recovery: the voided state and the remaining obligation.
 - **Trust risk: a liability appears with no source** - prevention: every obligation row links to the event that created it; recovery: the Settlement desk shows the posting id.
+- **A cheaper method is picked without seeing the liability it leaves** - prevention: each method row shows the remaining liability, not only the fee; recovery: the liability card keeps the residual and links back to the record.
+- **A claim is assumed filed because the dialog closed** - prevention: the insurance card shows the claim state (filed, paid, void) with its notice-window date; recovery: a voided claim names the obligation that remains.
 
 ## Emotional experience and pacing
 
@@ -140,6 +148,11 @@ You want to handle the bad outcome like a responsible farmer: the condemned carc
 - [ ] Waste duty and fines accrue under their published caps and post once per event.
 - [ ] An insurance claim shows its notice window, cap and deductible before it is assumed.
 - [ ] Unsound grades, holds, claim keys and liabilities survive the year boundary.
+- [ ] Disposal methods are pickers with fee, duration and remaining liability on each row; no raw method or posting id appears.
+- [ ] The insurance claim shows notice window, coinsurance, deductible and cap before it is assumed, and the receipt shows the payout actually posted.
+- [ ] The payment amount is bounded to the outstanding obligation and defaults to the full balance.
+- [ ] The disposal card and claim dialog fit 360 px without horizontal overflow; axe reports no serious or critical violations.
+- [ ] A refused donation keeps the lot selected with the lawful next step and the same refusal code as the cash buyer.
 
 ## Core dependencies (out of scope)
 

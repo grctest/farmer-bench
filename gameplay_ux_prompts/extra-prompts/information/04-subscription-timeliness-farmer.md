@@ -41,6 +41,10 @@ You are the farmer who pays for the good market report and the soil newsletter, 
 | Apply to a decision | Report > Use | Field or sale | Queues the action with the report cited |
 | Cancel | Plan card > Manage | Plan | Ends the subscription; shows the last delivery day |
 
+- **Control specificity:** Subscribe is a plan picker (rhythm, lag, visit cost and fidelity on each option) with an auto-renew switch that is off by default; "Pay a visit" is a whole-number count bounded by the plan's remaining allowance; Cancel is a confirm that names the last delivery day.
+- **Bounds, units, defaults:** the visit count defaults to one and cannot exceed the allowance, lag is a display-only day count, and the fee is a currency value published by the plan, never typed.
+- **Picker over id:** the plan is chosen from its card (name, rhythm, lag chip) and the field or sale a report applies to is a picker of matching entities, so no plan id or report id is typed.
+
 ## Screens and panels
 
 - **Subscription shelf:** plan cards with a calendar strip, a lag chip ("2 days behind the field"), a visit price and a fidelity line.
@@ -56,6 +60,8 @@ You are the farmer who pays for the good market report and the soil newsletter, 
 - **After commitment:** a journal line "Subscribed to the grain wire: $40/month, next report in 2 days", and the timeline gains its first row.
 - **Warnings:** "This visit costs more than the report is likely to change" is never guessed; instead show the visit fee and the last report's age.
 - **Never hide:** the fee, the lag, the age, the confidence band or the day a report was produced.
+- **In-dialog receipt:** after subscribing, the plan card keeps a receipt - plan, fee charged, first delivery day, lag claimed - and after a visit, the visit fee and the report it requested, with a "Read the report" action.
+- **The deal is visible before commitment:** the subscribe and visit previews show fee, cash after, first delivery day and the lag the plan actually promises above Review; a late delivery is badged afterwards, never explained away in advance.
 
 ## Progression and unlocks
 
@@ -86,6 +92,8 @@ You are the farmer who pays for the good market report and the soil newsletter, 
 - Reduced motion: the timeline does not slide; rows appear in place.
 - The shelf, timeline and receipt are keyboard navigable; the receipt restores focus to its report row.
 - "Lag" is explained once as "how many days between the field and your desk".
+- Keyboard path: shelf -> plan card -> Subscribe or Visit -> Review -> confirm, with focus returning to the plan card; timeline rows open the receipt.
+- At 360 px the timeline collapses to stacked rows (produced day, delivered day, lag) with no horizontal overflow; Subscribe, Visit and Cancel are 44 px targets; axe reports no serious or critical violations with the dialog open.
 
 ## Player mental model and learnability
 
@@ -101,6 +109,8 @@ You are the farmer who pays for the good market report and the soil newsletter, 
 - **The visit cost is invisible until the end of the month** - prevention: every visit previews its fee; recovery: the cash line itemises each charge.
 - **A plan is kept because cancelling feels risky** - prevention: the cancel dialog states the last delivery and any remaining charge; recovery: one click restores the plan before the next cycle.
 - **Trust risk: a confidence band looks like a guarantee** - prevention: the band is labelled an estimate and paired with its age; recovery: the receipt links to the plan's track record.
+- **Subscribe is disabled with no reason** - prevention: an unaffordable plan stays listed with the shortfall and the next affordable date; recovery: the dialog suggests a cheaper plan.
+- **A missing lag is read as instant delivery** - prevention: a plan without a published lag says "lag not published - delivery shown as a date", never 0 days; recovery: the timeline compares the promised and actual day.
 
 ## Emotional experience and pacing
 
@@ -130,6 +140,11 @@ You are the farmer who pays for the good market report and the soil newsletter, 
 - [ ] The subscription and visit fees appear as real cash debits in the balance sheet.
 - [ ] A subscribed reading that does not change the value is labelled as unchanged, not dressed up.
 - [ ] Cancelling a plan is a plain action with the final charge visible.
+- [ ] No plan id, report id or raw tool name appears on the shelf, timeline or receipt; plans are picked by card.
+- [ ] The visit count is bounded and defaulted, the fee is display-only with a currency unit, and the deal (fee, cash after, first delivery) is shown before commitment.
+- [ ] A late delivery is badged with the promised and actual day, and the fee is still shown as charged.
+- [ ] A plan with no published lag shows an honest date-only state instead of "0 days".
+- [ ] At 360 px the timeline and dialogs have no horizontal overflow, targets are 44 px, and axe is clean with the subscribe dialog open.
 
 ## Core dependencies (out of scope)
 

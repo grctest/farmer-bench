@@ -27,6 +27,12 @@ import {
   variableIrrigationFactor,
   withIrrigationSettlement,
 } from './variable-irrigation.ts';
+import {
+  DEFAULT_FROST_HARDINESS_C,
+  FROST_CROP_HARDINESS_C,
+  frostHardinessForCrop,
+  isFrostTenderCrop,
+} from './weather.ts';
 
 declare module './state/field-state.ts' {
   interface FieldState {
@@ -394,14 +400,9 @@ export interface DroughtOutletLotBlock {
 }
 
 /**
- * One gate for drought-damaged or contaminated lots at donation, feed
- * diversion, custom irrigation work, insurance, salvage and collateral.
- * Purpose: the severity comes from `droughtSeverityForState`, the lot's
- * persisted grade/hold/quarantine from `sharedOutletLotBlock`, and caller
- * override keys are ignored and echoed. A refused lot pays zero and is
- * disposed of at the posted integer-cent cost; sound lots keep a bounded
- * drought dock. Owner: engine/water-rights. Sync: no caller-supplied grade,
- * moisture, buyer or price is ever applied.
+ * One gate for drought-damaged or contaminated lots at every alternate outlet:
+ * severity and lot truth come from state, caller keys are echoed, and a refused
+ * lot pays zero while sound lots keep a bounded drought dock.
  */
 export function droughtOutletLotBlock(
   input: DroughtOutletLotInput,
@@ -519,13 +520,8 @@ function asDefinitionMap(defs: unknown): Record<string, unknown> {
 }
 
 /**
- * Resolves the shared drought lot gate at every alternate outlet as an
- * advisory-only decision set. Purpose: the dock, payable and disposal factors
- * from `droughtOutletLotBlock` reach sale, donation, feed, custom work,
- * insurance, salvage and collateral without changing settlement; the grade and
- * severity stay state-derived and caller override keys are echoed. Owner:
- * engine/water-rights. Sync: pure — no notice, ledger or inventory write; a
- * missing lot defaults to a refused decision with zero payable.
+ * Resolves the shared drought lot gate as an advisory-only decision set: pure, no
+ * notice or ledger write, and a missing lot defaults to a refusal with zero payable.
  */
 export function resolveDroughtOutlets(
   state: FarmState,
@@ -951,13 +947,8 @@ export function walkPivotInspection(uniformityPct: number | undefined): {
 export const WINTERISATION_DEADLINE_DAY = 280;
 
 /**
- * Provisional winterisation service fee (cents).
- * Purpose: priced close-out that stands the Night burst check down.
- * Owner: engine/water-rights.ts; estimate/low, pending calibration via
- * M2-14/M2-20 — deliberately not a claimed calibrated catalog value.
- * Sync: the winterise work-order tool is the sole billing caller and posts once
- * per crop year; keep below `BURST_PIPE_REPAIR_COST_CENTS` so the priced
- * close-out remains cheaper than the avoided burst.
+ * Provisional winterisation service fee (cents, estimate/low) for the priced
+ * close-out; kept below `BURST_PIPE_REPAIR_COST_CENTS`.
  */
 export const WINTERISATION_COST_CENTS = 6_000;
 
@@ -980,13 +971,8 @@ export interface WinterisationStatus {
 }
 
 /**
- * Winterisation state for a field's irrigation system at the current day.
- * Purpose: winterisation is a per-crop-year close-out, so only a stamp from
- * the current year stands the burst check down. A stamp from a later year
- * (restored or rolled-back clock) or an earlier year is not evidence that this
- * year's system was closed out.
- * Owner: engine/water-rights.ts. Sync: `applyWinteriseCompletion` is the only
- * stamp writer and always stamps the completion clock's year.
+ * Winterisation state for a field's irrigation system: only a stamp from the
+ * current crop year stands the burst check down, and one writer stamps it.
  */
 export function winterisationStatus(input: {
   readonly winterisedYearIndex?: number;
@@ -1112,13 +1098,8 @@ export function pipeBurstIrrigationGate(
 }
 
 /**
- * Single published burst-pipe gate for irrigation. Purpose: irrigation
- * feasibility (`checkIrrigationFeasibility`) and soil-water settlement
- * (`applyIrrigateCompletion`) read one gate, so a burst system cannot be
- * feasible at order time and watered at settlement (or vice versa). Owner:
- * engine/water-rights.ts. Sync: `pipeBurstIrrigationGate` forwards here;
- * only `repair_burst_pipe` clears the stamp via `clearBurstFromField`, and
- * the Night burst write remains the sole stamp writer.
+ * Single published burst-pipe gate for irrigation: feasibility and settlement read
+ * it, only `repair_burst_pipe` clears the stamp, and Night is the sole stamp writer.
  */
 export function applyBurstFromField(
   field: PersistedFieldState,
@@ -1158,13 +1139,9 @@ export function hasIrrigationSystem(input: {
 }
 
 /**
- * Applies a winterise_irrigation completion: stamps the field winterised for
- * the crop year so the Night burst-pipe check stands down. Live callers are
- * engine/crop-completion.ts#applyCropWorkOrderCompletion for scheduled
- * completions and tools/registry-work-orders.ts#createWinteriseIrrigationWorkOrder
- * for a direct no-machine close-out. Owner: engine/water-rights.ts. Sync: the
- * work-order tool owns the `WINTERISATION_COST_CENTS` posting; this helper only
- * stamps state and never charges.
+ * Applies a winterise_irrigation completion: stamps the field winterised for the
+ * crop year so the Night burst check stands down. It never charges; the work-order
+ * tool owns the cost posting.
  */
 export function applyWinteriseCompletion(
   state: FarmState,
@@ -1190,26 +1167,21 @@ export function applyWinteriseCompletion(
   return { ...state, fields };
 }
 
-export const FROST_CROP_HARDINESS_C: Readonly<Record<string, number>> = {
-  pumpkin: 2,
-  dry_bean: 2,
-  potato: 2,
-  corn_early: 2,
-  sugar_beet: 2,
-  oats: -5,
-  barley: -5,
-  // Provisional frost-bloom entries (estimate/low): annual ornamentals share
-  // the tender-annual +2 C gate; orchard, vineyard and strawberry bloom sit
-  // between tender annuals and hardy grains until variety trials calibrate
-  // them. Listed in FROST_HARDINESS_PROVISIONAL_CROP_IDS, never as catalog.
-  cut_flowers: 2,
-  sunflower_flowers: 2,
-  apple: -2,
-  grape: -2,
-  peach: -2,
-  cherry: -2,
-  strawberry: -1,
+/**
+ * Single frost-hardiness authority (°C) re-exported from engine/weather.ts, which
+ * holds the literal; extend that table instead of adding a per-crop switch.
+ */
+export {
+  DEFAULT_FROST_HARDINESS_C,
+  FROST_CROP_HARDINESS_C,
+  frostHardinessForCrop,
+  isFrostTenderCrop,
 };
+
+/** True when the crop's hardiness entry is a provisional estimate. */
+export function frostHardinessIsProvisional(cropId: string): boolean {
+  return FROST_HARDINESS_PROVISIONAL_CROP_IDS.includes(cropId);
+}
 
 /**
  * Crop ids whose hardiness entry above is a provisional estimate pending a
@@ -1228,17 +1200,20 @@ export const FROST_HARDINESS_PROVISIONAL_CROP_IDS: readonly string[] = [
   'strawberry',
 ];
 
-/** Frost-tender crops that must not be planted into forecast frost. */
+/**
+ * Crops with a published hardiness entry, i.e. the key set of
+ * `FROST_CROP_HARDINESS_C`. Purpose: the planting, protection and harvest
+ * frost gates all share this one membership test, so no gate keeps a private
+ * crop list. Owner: engine/water-rights.ts. Sync: derived from the table;
+ * never append an id here by hand.
+ */
 export const FROST_TENDER_CROPS: readonly string[] = Object.keys(
   FROST_CROP_HARDINESS_C,
 );
 
 /**
- * Seedling hardiness used to gate planting-time frost for early spring grains.
- * Purpose: an early-March frost can be planted through for oats (−5 °C
- * hardiness) but must be explicitly overridden for tender crops (+2 °C).
- * Owner: water rights; mirrors agronomy's post-emergence hardiness table.
- * Sync: keep in step with `hardinessThresholdC` for post-emergence kill.
+ * Seedling hardiness gating planting-time frost for early spring grains; a
+ * compatibility alias of `FROST_CROP_HARDINESS_C`, never forked from it.
  */
 export const PLANTING_FROST_HARDINESS_C: Readonly<Record<string, number>> =
   FROST_CROP_HARDINESS_C;
@@ -1279,8 +1254,7 @@ export function frostPlantingGate(input: {
   const effectiveForecast = forecast + Math.max(0, input.protectedBufferC ?? 0);
   // Tender seedlings fail near +2 °C; early spring grains tolerate roughly
   // −5 °C, so the gate threshold comes from the crop hardiness table.
-  const thresholdC =
-    input.hardinessC ?? PLANTING_FROST_HARDINESS_C[input.cropId] ?? 2;
+  const thresholdC = input.hardinessC ?? frostHardinessForCrop(input.cropId);
   if (effectiveForecast > thresholdC) {
     return {
       gated: false,
@@ -1348,10 +1322,10 @@ export function frostProtectionEligibility(input: {
   readonly forecastMinC?: number;
 }): FrostProtectionEligibility {
   const cropId = input.cropId;
-  if (cropId === undefined || !FROST_TENDER_CROPS.includes(cropId)) {
+  if (cropId === undefined || !isFrostTenderCrop(cropId)) {
     return { eligible: false, code: 'CROP_NOT_FROST_TENDER' };
   }
-  const thresholdC = PLANTING_FROST_HARDINESS_C[cropId] ?? 2;
+  const thresholdC = frostHardinessForCrop(cropId);
   const forecast = input.forecastMinC;
   if (forecast === undefined || !Number.isFinite(forecast)) {
     return { eligible: false, code: 'NO_FORECAST_FROST', thresholdC };
@@ -1472,12 +1446,8 @@ export const WATER_RIGHT_EXPIRED_CODE = 'WATER_RIGHT_EXPIRED' as const;
 export const NO_WATER_RIGHT_CODE = 'NO_WATER_RIGHT' as const;
 
 /**
- * Complete caller-controlled water input surface (F-W6). Every value an
- * agent can supply on the irrigation path maps to exactly one handling:
- * refused (the persisted authority wins), repriced (a bounded engine
- * price applies), or advisory (the reading informs advice but never
- * settles water, grade, or price). Engine-owned constants
- * (BASE_MOISTURE_ERROR_MM) and persisted stamps are never caller-settable.
+ * Complete caller-controlled water input surface: every agent-supplied value is
+ * refused, repriced or advisory, and engine constants are never caller-settable.
  */
 export const WATER_CALLER_INPUT_HANDLING = {
   moisture_reading_mm: 'advisory',
@@ -1684,11 +1654,8 @@ export function applyIrrigateCompletion(
   const callerInputs = resolveIrrigationCallerInputs(
     effectData as Readonly<Record<string, unknown>>,
   );
-  // Physical gate: a burst system cannot take water until it is repaired.
-  // Reads the single shared burst-pipe gate (`applyBurstFromField`), the
-  // same stamp `checkIrrigationFeasibility` refuses at order time. No permit
-  // usage, no soil water and no energy expense is booked; the
-  // registered code and enabling tool are surfaced on a durable notice.
+  // Physical gate: a burst system cannot take water until repaired, via the single
+  // shared burst-pipe gate. No permit usage, soil water or energy is booked.
   const burstGate = applyBurstFromField(field, completedClock);
   if (burstGate.blocked) {
     const notice: NoticeState = {
@@ -1794,11 +1761,8 @@ export function applyIrrigateCompletion(
         })
       : next;
   if (appliedMm <= 1e-9) return withCapacityNotice(flagAllocation(state));
-  // Growth-stage weighting + pivot uniformity: the same pumped mm is worth
-  // more inside the crop's peak window and less through clogged nozzles. The
-  // permit and energy account the pumped mm; the soil gains the effective mm.
-  // Persisted field state is the authority: caller-supplied readings only fill
-  // a gap and are echoed through the caller-input notice.
+  // Growth-stage weighting + pivot uniformity: permit and energy account the pumped mm,
+  // soil gains the effective mm. Persisted field state wins; caller readings only fill a gap.
   const stageAuthority = resolveIrrigationAuthority(
     field.cropStand?.stage,
     effectData.growthStage,

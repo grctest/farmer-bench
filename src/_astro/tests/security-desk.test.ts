@@ -389,3 +389,128 @@ describe('security desk flood incident board', () => {
     expect(text).toContain('No flood incident open');
   });
 });
+
+describe('security desk flood watch', () => {
+  test('shows rain, flood incidents, protection and emergency actions with reasons', () => {
+    const text = render({
+      context: context({
+        weather: {
+          today: null,
+          days: [
+            {
+              offset: 0,
+              day: 40,
+              tMinC: 12,
+              tMaxC: 24,
+              precipMm: 12.5,
+              windMs: 3,
+              relativeHumidityPct: 70,
+              solarMj: 10,
+              basis: 'settled',
+            },
+          ],
+        },
+        desks: {
+          incidents: [
+            {
+              id: 'INC-FLOOD',
+              kind: 'flood',
+              status: 'open',
+              severity: 'high',
+              eventId: 'EV-FLOOD',
+              remainingActions: ['sandbag'],
+              deadlineDay: 42,
+              lossPerDayCents: 22_000,
+            },
+            {
+              id: 'INC-SPILL',
+              kind: 'diesel_spill',
+              status: 'open',
+              remainingActions: [],
+              deadlineDay: 45,
+              lossPerDayCents: 12_500,
+            },
+          ],
+          floodProtected: { machines: 2, structures: 1 },
+        },
+      }),
+      detail: undefined,
+      actions: [
+        {
+          id: 'protect-flood-assets',
+          verb: 'specialist',
+          label: 'Protect assets from a flood',
+          description: 'Move a machine to high ground or sandbag a structure.',
+          toolName: 'protect_flood_assets',
+          propertyKeys: [],
+          suggestedValues: {},
+          targets: [],
+          inputs: [],
+          available: true,
+        },
+        {
+          id: 'emergency-cool',
+          verb: 'specialist',
+          label: 'Emergency cool the tank',
+          description: 'Cool the milk tank before the temperature spikes.',
+          toolName: 'emergency_cool_tank',
+          propertyKeys: [],
+          suggestedValues: {},
+          targets: [],
+          inputs: [],
+          available: false,
+          reason: 'no milk in the tank',
+        },
+        {
+          id: 'sell-grain',
+          verb: 'market',
+          label: 'Sell grain',
+          description: 'Sell a lot at the elevator.',
+          toolName: 'sell_crop',
+          propertyKeys: [],
+          suggestedValues: {},
+          targets: [],
+          inputs: [],
+          available: true,
+        },
+      ],
+      onOpenAction: () => undefined,
+    } as unknown as Parameters<typeof SecurityDesk>[0]).document.body
+      .textContent;
+    expect(text).toContain('Flood watch');
+    expect(text).toContain('12.5 mm');
+    expect(text).toContain('settled');
+    expect(text).toContain('Active flood incidents 1');
+    expect(text).toContain('Protected 2 machines · 1 structure');
+    expect(text).toContain('INC-FLOOD');
+    expect(text).toContain('severity high');
+    expect(text).toContain('deadline day 42');
+    expect(text).toContain('$220.00/day at risk');
+    expect(text).toContain('Protect assets from a flood');
+    expect(text).toContain('Emergency cool the tank');
+    expect(text).toContain('no milk in the tank');
+    expect(text).not.toContain('Sell grain');
+    expect(text).not.toContain('undefined');
+  });
+
+  test('does not invent rain, protection or a flood risk when nothing is published', () => {
+    const text = render({
+      context: context(),
+      detail: undefined,
+      actions: [],
+      onOpenAction: () => undefined,
+    }).document.body.textContent;
+    expect(text).toContain('Flood watch');
+    expect(text).toContain('Rain today unavailable · no weather row');
+    expect(text).toContain(
+      'Active flood incidents unavailable · no incident slice',
+    );
+    expect(text).toContain('Protected unavailable');
+    expect(text).toContain('No flood incident open');
+    expect(text).toContain(
+      'No flood or emergency actions are offered in this turn',
+    );
+    expect(text).toContain('not published');
+    expect(text).not.toContain('undefined');
+  });
+});

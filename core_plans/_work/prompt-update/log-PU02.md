@@ -1,0 +1,12 @@
+- prompts/consequences/crops/03-soybean.md | changed | Reading list refreshed (4 absent lat.md docs marked); catalog facts (GDD 10/30/1200, windows, 70 bu/ac, 1,150c, 140k seeds/ac, 40 lb/ac N credit) and 0.5 bu/ac shatter rule verified.
+- prompts/consequences/crops/04-winter-wheat.md | changed | Reading list refreshed; verified 600-hour vernalization, sole vernalized/year_offset=1 crop, harvest day range 551-566, 80 bu/ac and 600c.
+- prompts/consequences/crops/05-oats.md | changed | Reading list refreshed; verified 32 lb/bu bushel basis (units.ts + grain-handling), 4.4/29 C, 2.5 bu/ac seed, 60 lb/ac N reference.
+- prompts/consequences/crops/06-sorghum.md | changed | Reading list refreshed; verified sorghum Ky 0.65 vs corn 1.3, corn 30 C ceiling/460c, 38 C sorghum ceiling, waterStressCropIdFor exists.
+- prompts/consequences/crops/07-sunflower.md | changed | Reading list refreshed; verified 2,200 lb/ac at 25c/lb, fs25_boosted pollination, rotation interval 2, sunflower/dry_bean Sclerotinia host group.
+- prompts/consequences/crops/08-canola.md | changed | Reading list refreshed; verified 5.5 lb/ac seed, 0.65 stand, 1,050c, null N credit and canola exclusion from +2% rotation quality.
+- prompts/consequences/crops/09-pumpkin.md | changed | Reading list refreshed; removed stale elevator.ts#settlementTicketForLot (no longer exported); 7-14 day holding and sub-10 C chilling verified.
+- prompts/consequences/crops/10-dry-bean.md | changed | Reading list refreshed; moved #clampDryBeanHeatRecovery reference from drying.ts to storage-logistics.ts (its defining module); 22% severe gate and 35 C drying cap verified.
+- prompts/consequences/crops/11-barley.md | changed | Reading list refreshed; verified malting protein band 9-12.5%, 15% severe moisture gate, 32/48 lb/bu bushel math surface.
+- prompts/consequences/crops/12-potato.md | changed | Reading list refreshed; cure temperature corrected 13-16 C to 10-15 C per grain-handling catalog; 4-10 C/90-95% RH, 1-12%/30d loss, day-140 final planting and scoped machine ids verified.
+- prompts/consequences/crops/13-sugar-beet.md | changed | Reading list refreshed; removed stale #settlementTicketForLot; sugar 11-21%/tare 4-20%/value factor 0.75-1.2, 10-30 day clamp, final planting day 130 verified.
+- prompts/consequences/crops/14-alfalfa.md | changed | Reading list refreshed; corrected #siloHeatingRisk path from drying.ts to storage-logistics.ts; 1000 GDD/cut, May/Jun/Aug/Sep cuts, 0.65 stand-age floor, 15,000c/t, day-250 final planting verified.

@@ -1,11 +1,6 @@
-/**
- * Direct, CSA and food-hub sale channels .
- *
- * These channels trade price for effort, volume and reliability. A direct
- * buyer pays a premium over the elevator, but has a daily capacity, needs
- * labour, may require a certification, and remembers whether the farm showed
- * up. The helpers are pure so the sale tool and tests share one model.
- */
+/** Direct, CSA and food-hub sale channels: they trade price for effort, volume
+ * and reliability (daily capacity, labour, certification, buyer memory), and
+ * the helpers are pure so the sale tool and tests share one model. */
 import type { FarmState } from './state/types.ts';
 
 /** Published provisional hourly cost of direct-market labour. */

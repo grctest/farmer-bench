@@ -1,4 +1,14 @@
-import { useEffect, useState } from 'react';
+import type { LucideIcon } from 'lucide-react';
+import {
+  Clock,
+  PawPrint,
+  ShieldAlert,
+  Sprout,
+  Store,
+  Users,
+  Wrench,
+} from 'lucide-react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { PreviewResult, TurnContext, TurnResultView } from '@/api/types.ts';
 import { ActionWizard, SettlementTicket } from '@/components/common/game-flows';
 import { LedgerTable, RiskBadge } from '@/components/common/game-ui';
@@ -8,13 +18,26 @@ import {
   type TurnResultLike,
 } from '@/components/game/outcome-banner';
 import { Button } from '@/components/ui/button';
+import { argFamily, argIntent, lessonFor } from '@/game/action-fields';
 import {
+  GameInputControl,
+  inputHintText,
+} from '@/components/game/action-inputs';
+import {
+  choiceIssues,
+  defaultChoice,
   describeChoice,
-  inputValueError,
   planGameAction,
 } from '@/game/action-catalog';
 import { actionSummaryLines } from '@/game/action-summary';
+import {
+  Monogram,
+  MoneyLine,
+  ReceiptSeal,
+} from '@/components/game/receipt-celebration';
 import { glossaryTermsIn } from '@/game/glossary';
+import { explainCode } from '@/game/language';
+import { humanDomain } from '@/game/tool-labels';
 import {
   explainTicketLine,
   settlementPathLabel,
@@ -23,13 +46,44 @@ import {
   ticketWaterfall,
 } from '@/game/settlement-preview';
 import type {
+  ActionRisk,
   GameActionView,
   GameChoice,
   GameInput,
-  GameOption,
 } from '@/game/types';
 import { useFocusTrap } from '@/hooks/use-focus-trap';
 import { money, shortHash } from '@/lib/format';
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+const VERB_STYLE: Readonly<
+  Record<string, { readonly icon: LucideIcon; readonly className: string }>
+> = {
+  crops: { icon: Sprout, className: 'bg-emerald-500/10 text-emerald-700' },
+  forage: { icon: Sprout, className: 'bg-lime-500/10 text-lime-700' },
+  animals: { icon: PawPrint, className: 'bg-amber-500/10 text-amber-700' },
+  people: { icon: Users, className: 'bg-sky-500/10 text-sky-700' },
+  market: { icon: Store, className: 'bg-yellow-500/10 text-yellow-700' },
+  advance: { icon: Clock, className: 'bg-slate-500/10 text-slate-700' },
+  specialist: { icon: Wrench, className: 'bg-violet-500/10 text-violet-700' },
+};
+
+const RISK_LABEL: Readonly<
+  Record<ActionRisk, { readonly label: string; readonly className: string }>
+> = {
+  read: { label: 'Read-only check', className: 'border-border text-muted-foreground' },
+  spend: { label: 'Spends cash or time', className: 'border-border text-foreground' },
+  irreversible: {
+    label: 'Cannot be undone',
+    className: 'border-destructive/50 bg-destructive/10 text-destructive',
+  },
+};
+
+type Stage = 'step' | 'preview' | 'receipt';
 
 export function ActionDialog({
   action,
@@ -39,6 +93,9 @@ export function ActionDialog({
   busy,
   devMode,
   context,
+  roundsLeft,
+  draftRestored = false,
+  onResetDraft,
   onChange,
   onTarget,
   onPreview,
@@ -60,6 +117,9 @@ export function ActionDialog({
   busy: boolean;
   devMode: boolean;
   context?: TurnContext;
+  roundsLeft?: number;
+  draftRestored?: boolean;
+  onResetDraft?: () => void;
   onChange: (key: string, value: unknown) => void;
   onTarget: (targetId: string) => void;
   onPreview: () => void;
@@ -75,35 +135,57 @@ export function ActionDialog({
   onOpenTool?: (tool: string) => void;
 }) {
   const dialogRef = useFocusTrap<HTMLDivElement>(true);
-  const [stage, setStage] = useState<'step' | 'preview'>('step');
+  const [stage, setStage] = useState<Stage>('step');
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   const [addedKeys, setAddedKeys] = useState<ReadonlySet<string>>(new Set());
   const [argQuery, setArgQuery] = useState('');
+  const [discardPrompt, setDiscardPrompt] = useState(false);
+  const [acknowledged, setAcknowledged] = useState(false);
+  const [fullDescription, setFullDescription] = useState(false);
   useEffect(() => {
     setStage('step');
     setTouched(new Set());
     setAddedKeys(new Set());
     setArgQuery('');
+    setDiscardPrompt(false);
+    setAcknowledged(false);
+    setFullDescription(false);
   }, [action.id]);
+  const resultTurnId = lastResult?.turnId;
+  const resultAtPreviewStart = useRef<string | undefined>(resultTurnId);
+  useEffect(() => {
+    if (
+      resultTurnId !== undefined &&
+      resultTurnId !== resultAtPreviewStart.current &&
+      stage === 'preview'
+    ) {
+      setStage('receipt');
+    }
+  }, [resultTurnId, stage]);
   const plan = planGameAction(action, choice);
   const errorOutcome = outcomeFromError(error);
-  const requiredInputs = action.inputs.filter(
-    (input) => input.optional !== true,
-  );
-  const optionalInputs = action.inputs.filter(
-    (input) => input.optional === true,
-  );
-  const inputError = (input: GameInput): string | undefined =>
-    inputValueError(input, choice.values[input.key]);
+  const issues = choiceIssues(action, choice, context);
+  const serverErrors = serverFieldErrors(error);
+  const issueFor = (input: GameInput): string | undefined =>
+    issues.errors[input.key] ??
+    Object.entries(serverErrors).find(
+      ([key]) => argFamily(key) === argFamily(input.key),
+    )?.[1];
+  const warningFor = (input: GameInput): string | undefined =>
+    issues.warnings[input.key];
   const shownError = (input: GameInput): string | undefined => {
     const value = choice.values[input.key];
     const filled = value !== undefined && value !== '';
-    return touched.has(input.key) || filled ? inputError(input) : undefined;
+    return touched.has(input.key) || filled ? issueFor(input) : undefined;
   };
   const ready =
     action.available &&
     (action.targetEntity === undefined || choice.targetId !== undefined) &&
-    action.inputs.every((input) => inputError(input) === undefined);
+    Object.keys(issues.errors).length === 0 &&
+    (action.risk !== 'irreversible' || acknowledged);
+  const optionalInputs = action.inputs.filter(
+    (input) => input.optional === true,
+  );
   const summary = actionSummaryLines({ action, choice, context });
   const moreInputs = action.moreInputs ?? [];
   const addedInputs = moreInputs.filter((input) => addedKeys.has(input.key));
@@ -116,7 +198,34 @@ export function ActionDialog({
         input.key.toLowerCase().includes(argNeedle) ||
         (input.hint ?? '').toLowerCase().includes(argNeedle)),
   );
-  const argCandidates = argMatches.slice(0, 8);
+  const argShown = argMatches.slice(0, 100);
+  const argGroups = new Map<string, GameInput[]>();
+  for (const input of argShown) {
+    const group = argIntent(input.key);
+    argGroups.set(group, [...(argGroups.get(group) ?? []), input]);
+  }
+  const lesson = lessonFor(action.id);
+  const baseline = defaultChoice(action).values;
+  const dirty = Object.entries(choice.values).some(
+    ([key, value]) =>
+      value !== undefined &&
+      value !== '' &&
+      JSON.stringify(value) !== JSON.stringify(baseline[key]),
+  );
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || !dirty || stage === 'receipt') return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      setDiscardPrompt(true);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [dirty, stage]);
+  useEffect(() => {
+    if (stage !== 'step') return;
+    dialogRef.current?.querySelector<HTMLElement>('[data-field]')?.focus();
+  }, [stage, action.id, dialogRef]);
   const renderInput = (input: GameInput) => (
     <GameInputControl
       key={input.key}
@@ -124,111 +233,220 @@ export function ActionDialog({
       value={choice.values[input.key]}
       suggested={suggestions[input.key]}
       error={shownError(input)}
+      warning={warningFor(input)}
       onChange={(value) => {
         setTouched((current) => new Set(current).add(input.key));
         onChange(input.key, value);
       }}
     />
   );
+  const style = VERB_STYLE[action.verb] ?? VERB_STYLE['specialist'];
+  const Icon = style?.icon ?? Wrench;
+  const risk = action.risk ?? (action.readOnly === true ? 'read' : 'spend');
+  const description =
+    action.description.length > 220 && !fullDescription
+      ? `${action.description.slice(0, 217)}…`
+      : action.description;
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-auto bg-black/30 p-4">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/30 sm:items-start sm:overflow-auto sm:p-4">
       <div
         ref={dialogRef}
-        className="mt-10 w-full max-w-xl rounded-xl border bg-background p-4 shadow-xl"
+        className="flex max-h-[92vh] w-full flex-col rounded-t-2xl border bg-background shadow-xl sm:mt-10 sm:max-w-2xl sm:rounded-xl"
         role="dialog"
         aria-modal="true"
-        aria-label={action.label}
+        aria-labelledby="action-dialog-title"
+        aria-describedby="action-dialog-description"
       >
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-semibold">{action.label}</h2>
-            <p className="text-[11px] uppercase tracking-wide text-muted-foreground">
-              {action.domain ?? 'tool'} ·{' '}
-              {action.readOnly === true
-                ? 'read-only'
-                : 'changes farm state'}
+        <div className="flex items-start justify-between gap-3 border-b p-4">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span
+                className={`flex size-8 shrink-0 items-center justify-center rounded-lg ${style?.className ?? ''}`}
+              >
+                <Icon className="size-4" aria-hidden="true" />
+              </span>
+              <h2 id="action-dialog-title" className="text-lg font-semibold">
+                {action.label}
+              </h2>
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] uppercase tracking-wide">
+              <span
+                className="rounded border px-1.5 py-0.5 text-muted-foreground"
+                title={action.domain}
+              >
+                {humanDomain(action.domain ?? 'tool')}
+              </span>
+              <span
+                className={`rounded border px-1.5 py-0.5 ${RISK_LABEL[risk].className}`}
+              >
+                {risk === 'irreversible' ? (
+                  <ShieldAlert className="mr-0.5 inline size-3" aria-hidden="true" />
+                ) : null}
+                {RISK_LABEL[risk].label}
+              </span>
+              {roundsLeft === undefined ? null : (
+                <span className="rounded border px-1.5 py-0.5 text-muted-foreground">
+                  Uses 1 round · {roundsLeft} left
+                </span>
+              )}
+            </div>
+            <p
+              id="action-dialog-description"
+              className="mt-1 text-sm text-muted-foreground"
+            >
+              {description}
             </p>
-            <p className="text-sm text-muted-foreground">
-              {action.description}
-            </p>
+            {action.description.length > 220 ? (
+              <button
+                type="button"
+                className="text-xs text-primary underline-offset-2 hover:underline"
+                onClick={() => setFullDescription((value) => !value)}
+              >
+                {fullDescription ? 'Show less' : 'Show the full description'}
+              </button>
+            ) : null}
             {action.available ? null : (
               <p className="mt-1 rounded border border-warning/50 bg-warning/10 px-2 py-1 text-xs">
                 {action.reason ?? 'This action is not available right now.'}
               </p>
             )}
-            {hint === undefined ? null : (
-              <p className="mt-1 rounded border border-primary/30 bg-primary/5 px-2 py-1 text-xs">
-                {hint}
-              </p>
-            )}
-            {hint === undefined || onOpenGlossary === undefined ? null : (
-              <div className="mt-1 flex flex-wrap gap-1">
-                {glossaryTermsIn(hint).map((term) => (
-                  <button
-                    key={term.id}
-                    type="button"
-                    onClick={() => onOpenGlossary(term.term)}
-                    className="rounded-full border px-1.5 py-0.5 text-[10px] hover:bg-muted"
-                  >
-                    ? {term.term}
-                  </button>
-                ))}
+            {hint === undefined && lesson === undefined ? null : (
+              <div className="mt-2 space-y-1 rounded border border-primary/30 bg-primary/5 px-2 py-1 text-xs">
+                {hint === undefined ? null : (
+                  <p>
+                    <span className="font-medium">Farm tip: </span>
+                    {hint}
+                  </p>
+                )}
+                {lesson === undefined ? null : (
+                  <>
+                    <p>
+                      <span className="font-medium">Why: </span>
+                      {lesson.why}
+                    </p>
+                    <p>
+                      <span className="font-medium">Watch out: </span>
+                      {lesson.watch}
+                    </p>
+                  </>
+                )}
+                {onOpenGlossary === undefined ? null : (
+                  <span className="flex flex-wrap gap-1">
+                    {glossaryTermsIn(
+                      [hint ?? '', lesson?.why ?? '', lesson?.watch ?? ''].join(
+                        ' ',
+                      ),
+                    ).map((term) => (
+                      <button
+                        key={term.id}
+                        type="button"
+                        title={`Open the handbook: ${term.term}`}
+                        onClick={() => onOpenGlossary(term.term)}
+                        className="fb-focus rounded-full border px-1.5 py-0.5 text-[11px] hover:bg-muted"
+                      >
+                        ? {term.term}
+                      </button>
+                    ))}
+                  </span>
+                )}
               </div>
             )}
             <details className="mt-2 rounded border bg-muted/10 p-2 text-xs">
               <summary className="cursor-pointer text-muted-foreground">
-                How this dialog works
+                How this works
               </summary>
               <ul className="mt-1 list-disc space-y-0.5 pl-4 text-muted-foreground">
                 <li>
-                  Fields marked * must be filled before Review. Fields marked
-                  auto can stay blank and the farm binds a capable machine or
-                  operator; optional fields stay blank unless you choose them.
+                  Fields marked * are required. “auto if blank” fields can stay
+                  empty and the farm picks a capable machine or operator.
                 </li>
                 <li>
                   {action.readOnly === true
-                    ? 'This tool only reads the farm. It changes nothing.'
+                    ? 'This only reads the farm. Nothing changes.'
                     : action.acceptsDryRun === false
-                      ? 'This tool cannot be previewed. Confirming acts on the farm immediately.'
-                      : 'Review runs the action on an isolated copy and shows what would change. Nothing is committed until you confirm.'}
+                      ? 'This cannot be previewed; confirming acts right away.'
+                      : 'Review runs it on a copy first; nothing is committed until you confirm.'}
                 </li>
                 <li>
-                  Add to plan queues this exact call without running it, so
-                  several chores can go in one round.
+                  Add to plan queues this exact call so several chores can go
+                  in one round.
                 </li>
-                {moreInputs.length === 0 ? null : (
-                  <li>
-                    Every remaining argument is reachable under More arguments
-                    below the form.
-                  </li>
-                )}
               </ul>
             </details>
+            {draftRestored ? (
+              <p className="mt-2 flex flex-wrap items-center gap-2 rounded border border-dashed px-2 py-1 text-xs text-muted-foreground">
+                Picked up where you left off.
+                {onResetDraft === undefined ? null : (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={onResetDraft}
+                  >
+                    Start fresh
+                  </Button>
+                )}
+              </p>
+            ) : null}
+            {discardPrompt ? (
+              <div
+                role="alert"
+                className="mt-2 flex flex-wrap items-center gap-2 rounded border border-warning/50 bg-warning/10 px-2 py-1 text-xs"
+              >
+                <span>Discard your changes?</span>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => setDiscardPrompt(false)}
+                >
+                  Keep editing
+                </Button>
+                <Button size="xs" variant="destructive" onClick={onCancel}>
+                  Discard
+                </Button>
+              </div>
+            ) : null}
           </div>
           <Button size="sm" variant="outline" onClick={onCancel}>
             Close
           </Button>
         </div>
 
-        <div className="mt-4">
+        <div className="min-h-0 flex-1 overflow-auto p-4">
           <ActionWizard
             steps={[
               { id: 'details', label: 'Details' },
               { id: 'review', label: 'Review' },
             ]}
             activeStep={stage === 'step' ? 0 : 1}
-            stage={stage}
+            stage={stage === 'receipt' ? 'receipt' : stage}
             busy={busy}
             canNext={ready}
             nextLabel="Review"
             confirmLabel={action.readOnly === true ? 'Run check' : 'Do it'}
             onNext={() => {
+              resultAtPreviewStart.current = resultTurnId;
               setStage('preview');
               if (action.acceptsDryRun === false) return;
               onPreview();
             }}
             onBack={() => setStage('step')}
             onConfirm={onConfirm}
+            onClose={onCancel}
+            closeLabel="Done"
+            receipt={
+              <ReceiptStage
+                action={action}
+                choice={choice}
+                hint={hint}
+                lastResult={lastResult}
+                onDoAnother={() => {
+                  setStage('step');
+                  setTouched(new Set());
+                  setAcknowledged(false);
+                }}
+                onOpenTool={onOpenTool}
+              />
+            }
             preview={
               <div className="space-y-2">
                 {(() => {
@@ -278,180 +496,90 @@ export function ActionDialog({
                     ))}
                   </ul>
                 )}
-                {preview.map((result, index) => {
-                  const ticket = settlementPreview(result.details);
-                  const waterfall = ticketWaterfall(result.details);
-                  const check = ticketCheck(result.details);
-                  const math = Object.keys(result.details ?? {})
-                    .map((key) => [key, explainTicketLine(key)] as const)
-                    .filter(
-                      (entry): entry is readonly [string, string] =>
-                        entry[1] !== undefined,
-                    );
-                  if (
-                    ticket === undefined &&
-                    waterfall.length === 0 &&
-                    math.length === 0
-                  ) {
-                    return null;
-                  }
-                  return (
-                    <div key={`${result.name}-${index}`} className="space-y-1">
-                      {ticket === undefined ? null : (
-                        <SettlementTicket
-                          subtitle={
-                            settlementPathLabel(result.name) === undefined
-                              ? result.name
-                              : `${result.name} · ${settlementPathLabel(result.name)}`
-                          }
-                          rows={ticket.rows}
-                          netCents={ticket.netCents}
-                        />
-                      )}
-                      {waterfall.length === 0 ? null : (
-                        <LedgerTable
-                          title={`${result.name} line items`}
-                          rows={waterfall.map((line) =>
-                            line.direction === 'memo'
-                              ? {
-                                  label: line.label,
-                                  note: `${money(line.cents)} · memo, not cash`,
-                                }
-                              : {
-                                  label: line.label,
-                                  ...(line.direction === 'debit'
-                                    ? { debitCents: Math.abs(line.cents) }
-                                    : { creditCents: line.cents }),
-                                  ...(line.runningCents === undefined
-                                    ? {}
-                                    : { balanceCents: line.runningCents }),
-                                },
-                          )}
-                        />
-                      )}
-                      {check === undefined || check.matches ? null : (
-                        <div
-                          role="alert"
-                          className="rounded border border-warning/50 bg-warning/10 p-2 text-[11px]"
-                        >
-                          <span className="flex flex-wrap items-baseline gap-2">
-                            <RiskBadge level="medium" />
-                            <span className="font-medium">
-                              Ticket lines do not add up
-                            </span>
-                          </span>
-                          <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 tabular-nums">
-                            <span>
-                              Lines:{' '}
-                              <span className="font-mono">
-                                {money(check.componentsCents)}
-                              </span>
-                            </span>
-                            <span>
-                              Net:{' '}
-                              <span className="font-mono">
-                                {money(check.netCents)}
-                              </span>
-                            </span>
-                            <span>
-                              Difference:{' '}
-                              <span className="font-mono">
-                                {money(check.differenceCents)}
-                              </span>
-                            </span>
-                          </p>
-                          <p className="mt-1 text-muted-foreground">
-                            Request review before confirming.
-                          </p>
-                        </div>
-                      )}
-                      {math.length === 0 ? null : (
-                        <details className="text-[11px]">
-                          <summary className="cursor-pointer text-muted-foreground">
-                            Show the math
-                          </summary>
-                          <ul className="mt-1 space-y-0.5">
-                            {math.map(([key, explanation]) => (
-                              <li key={key}>
-                                <span className="font-mono">{key}</span>:{' '}
-                                {explanation}
-                              </li>
-                            ))}
-                          </ul>
-                        </details>
-                      )}
-                    </div>
-                  );
-                })}
-                {lastResult === undefined ? null : (
-                  <section className="space-y-1" aria-label="Turn result">
-                    <OutcomeBanner
-                      result={lastResult}
-                      onOpenTool={onOpenTool}
-                    />
-                    {lastResult.results.map((result, index) => (
-                      <OutcomeBanner
-                        key={`${result.name ?? 'action'}-${index}`}
-                        result={result}
-                        onOpenTool={onOpenTool}
-                      />
-                    ))}
-                  </section>
-                )}
+                {preview.map((result, index) => (
+                  <SettlementDetails
+                    key={`${result.name}-${index}`}
+                    result={result}
+                  />
+                ))}
                 {errorOutcome === undefined ? (
                   <ErrorState error={error} />
                 ) : (
-                  <OutcomeBanner
-                    result={errorOutcome}
-                    onOpenTool={onOpenTool}
-                  />
+                  <>
+                    <OutcomeBanner
+                      result={errorOutcome}
+                      onOpenTool={onOpenTool}
+                    />
+                    {Object.keys(serverErrors).length === 0 ? null : (
+                      <div className="flex flex-wrap items-center gap-2 rounded border border-destructive/40 bg-destructive/5 p-2 text-xs">
+                        <span>
+                          Fix the highlighted field
+                          {Object.keys(serverErrors).length === 1 ? '' : 's'}{' '}
+                          before retrying.
+                        </span>
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          onClick={() => setStage('step')}
+                        >
+                          Back to the form
+                        </Button>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             }
           >
-            <div className="space-y-3">
+            <div className="space-y-4">
               {action.targets.length === 0 ? null : (
-                <div className="text-sm">
-                  <span className="mb-1 block text-muted-foreground">
-                    {action.targetEntity === 'herd'
-                      ? 'Herd'
-                      : action.targetEntity === 'incident'
-                        ? 'Incident'
-                        : 'Field'}
-                  </span>
-                  <select
-                    aria-label="Target"
-                    className="w-full rounded border bg-background px-2 py-1"
-                    value={choice.targetId ?? ''}
-                    onChange={(event) => onTarget(event.target.value)}
-                  >
-                    {action.targets.map((target) => (
-                      <option key={target.id} value={target.id}>
-                        {target.label}
-                        {target.detail === undefined
-                          ? ''
-                          : ` · ${target.detail}`}
-                      </option>
-                    ))}
-                  </select>
-                  {action.targets.find(
-                    (target) => target.id === choice.targetId,
-                  )?.detail === undefined ? null : (
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      {
-                        action.targets.find(
-                          (target) => target.id === choice.targetId,
-                        )?.detail
-                      }
-                    </p>
-                  )}
-                </div>
+                <FormSection
+                  title="Where"
+                  note="Pick the field, herd or incident this chore works on."
+                >
+                  <div className="text-sm">
+                    <select
+                      aria-label="Target"
+                      data-field
+                      className="w-full rounded-lg border bg-background px-2 py-2"
+                      value={choice.targetId ?? ''}
+                      onChange={(event) => onTarget(event.target.value)}
+                    >
+                      {action.targets.map((target) => (
+                        <option key={target.id} value={target.id}>
+                          {target.label}
+                          {target.detail === undefined
+                            ? ''
+                            : ` · ${target.detail}`}
+                        </option>
+                      ))}
+                    </select>
+                    {action.targets.find(
+                      (target) => target.id === choice.targetId,
+                    )?.detail === undefined ? null : (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {
+                          action.targets.find(
+                            (target) => target.id === choice.targetId,
+                          )?.detail
+                        }
+                      </p>
+                    )}
+                  </div>
+                </FormSection>
               )}
 
-              {requiredInputs.map(renderInput)}
+              {requiredInputsOf(action).length === 0 ? null : (
+                <FormSection
+                  title="What you need"
+                  note="Fields marked * are required before Review."
+                >
+                  {requiredInputsOf(action).map(renderInput)}
+                </FormSection>
+              )}
 
               {optionalInputs.length === 0 ? null : (
-                <details className="rounded border p-2">
+                <details className="rounded-lg border p-2">
                   <summary className="cursor-pointer text-sm text-muted-foreground">
                     More options ({optionalInputs.length})
                   </summary>
@@ -462,7 +590,10 @@ export function ActionDialog({
               )}
 
               {addedInputs.map((input) => (
-                <div key={input.key} className="rounded border border-dashed p-2">
+                <div
+                  key={input.key}
+                  className="rounded-lg border border-dashed p-2"
+                >
                   {renderInput(input)}
                   <Button
                     size="sm"
@@ -483,99 +614,135 @@ export function ActionDialog({
               ))}
 
               {moreInputs.length === 0 ? null : (
-                <details className="rounded border p-2">
+                <details className="rounded-lg border p-2">
                   <summary className="cursor-pointer text-sm text-muted-foreground">
                     More arguments ({moreInputs.length - addedKeys.size})
                   </summary>
                   <input
                     aria-label="Search arguments"
                     placeholder="Search arguments by name"
-                    className="mt-2 w-full rounded border bg-background px-2 py-1 text-sm"
+                    className="mt-2 w-full rounded-lg border bg-background px-2 py-1 text-sm"
                     value={argQuery}
                     onChange={(event) => setArgQuery(event.target.value)}
                   />
                   <p className="mt-1 text-[11px] text-muted-foreground">
-                    {argMatches.length} matching · showing{' '}
-                    {argCandidates.length}
-                    {argMatches.length > argCandidates.length
+                    {argMatches.length} matching · showing {argShown.length}
+                    {argMatches.length > argShown.length
                       ? ' · type to narrow'
                       : ''}
                   </p>
-                  <ul className="mt-2 space-y-1">
-                    {argCandidates.map((input) => (
-                      <li
-                        key={input.key}
-                        className="flex flex-wrap items-center gap-2 rounded border px-2 py-1 text-xs"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <span className="font-medium">{input.label}</span>{' '}
-                          <span className="font-mono text-[10px] text-muted-foreground">
-                            {input.key}
-                          </span>
-                          {inputHintText(input) === undefined ? null : (
-                            <p className="text-muted-foreground">
-                              {inputHintText(input)}
-                            </p>
-                          )}
-                        </div>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => {
-                            setAddedKeys((current) =>
-                              new Set(current).add(input.key),
-                            );
-                            if (input.defaultValue !== undefined) {
-                              onChange(input.key, input.defaultValue);
-                            }
-                          }}
-                        >
-                          Add
-                        </Button>
-                      </li>
+                  <div className="mt-2 space-y-2">
+                    {[...argGroups.entries()].map(([group, entries]) => (
+                      <div key={group}>
+                        <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                          {group}
+                        </p>
+                        <ul className="space-y-1">
+                          {entries.map((input) => (
+                            <li
+                              key={input.key}
+                              className="flex flex-wrap items-center gap-2 rounded border px-2 py-1 text-xs"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <span className="font-medium">
+                                  {input.label}
+                                </span>{' '}
+                                <span className="font-mono text-[10px] text-muted-foreground">
+                                  {input.key}
+                                </span>
+                                {inputHintText(input) === undefined ? null : (
+                                  <p className="text-muted-foreground">
+                                    {inputHintText(input)}
+                                  </p>
+                                )}
+                              </div>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                  setAddedKeys((current) =>
+                                    new Set(current).add(input.key),
+                                  );
+                                  if (input.defaultValue !== undefined) {
+                                    onChange(input.key, input.defaultValue);
+                                  }
+                                }}
+                              >
+                                Add
+                              </Button>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
                     ))}
-                    {argCandidates.length === 0 ? (
-                      <li className="text-xs text-muted-foreground">
+                    {argShown.length === 0 ? (
+                      <p className="text-xs text-muted-foreground">
                         No matching argument.
-                      </li>
+                      </p>
                     ) : null}
-                  </ul>
+                  </div>
                 </details>
               )}
 
-              {summary.length === 0 ? null : (
-                <dl className="space-y-1 rounded border bg-muted/20 p-2 text-xs">
-                  {summary.map((line) => (
-                    <div
-                      key={line.label}
-                      className="flex items-baseline justify-between gap-3"
-                    >
-                      <dt className="text-muted-foreground">{line.label}</dt>
-                      <dd
-                        className={`text-right tabular-nums ${
-                          line.tone === 'danger'
-                            ? 'text-destructive'
-                            : line.tone === 'warning'
-                              ? 'text-warning'
-                              : line.tone === 'success'
-                                ? 'text-success'
-                                : line.tone === 'muted'
-                                  ? 'text-muted-foreground'
-                                  : ''
-                        }`}
-                      >
-                        {line.value}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
+              {summary.length === 0 && action.readOnly !== true ? null : (
+                <FormSection title="The deal">
+                  {summary.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">
+                      No cash moves. The farm settles this from state.
+                    </p>
+                  ) : (
+                    <dl className="space-y-1 rounded-lg border bg-muted/20 p-2 text-xs">
+                      {summary.map((line) => (
+                        <div
+                          key={line.label}
+                          className="flex items-baseline justify-between gap-3"
+                        >
+                          <dt className="text-muted-foreground">
+                            {line.label}
+                          </dt>
+                          <dd
+                            className={`text-right tabular-nums ${
+                              line.tone === 'danger'
+                                ? 'text-destructive'
+                                : line.tone === 'warning'
+                                  ? 'text-warning'
+                                  : line.tone === 'success'
+                                    ? 'text-success'
+                                    : line.tone === 'muted'
+                                      ? 'text-muted-foreground'
+                                      : ''
+                            }`}
+                          >
+                            {line.value}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
+                </FormSection>
+              )}
+
+              {action.risk !== 'irreversible' ? null : (
+                <label className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-2 text-xs">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5"
+                    checked={acknowledged}
+                    onChange={(event) =>
+                      setAcknowledged(event.target.checked)
+                    }
+                  />
+                  <span>
+                    I understand this cannot be undone from the game.
+                  </span>
+                </label>
               )}
 
               {action.inputs.length === 0 && action.targets.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
+                <p className="rounded-lg border bg-muted/20 p-2 text-sm text-muted-foreground">
                   {action.readOnly === true
-                    ? 'This is a read-only check. Review shows the answer; nothing on the farm changes.'
-                    : 'No extra choices - this action runs with the farm defaults.'}
+                    ? 'One click. The farm reads the answer and nothing changes.'
+                    : 'One click. The farm runs this with its own defaults.'}
                 </p>
               ) : null}
 
@@ -606,28 +773,31 @@ export function ActionDialog({
                   {action.available ? null : (
                     <p>{action.reason ?? 'This action is unavailable.'}</p>
                   )}
-                  {action.inputs.every(
-                    (input) => shownError(input) === undefined,
-                  ) && action.available ? (
-                    <p className="text-muted-foreground">
-                      Fill the required fields marked * to continue.
-                    </p>
+                  {action.risk === 'irreversible' && !acknowledged ? (
+                    <p>Confirm that you understand this cannot be undone.</p>
                   ) : null}
                 </div>
               )}
 
               <div className="flex flex-wrap gap-2">
                 {onAddToPlan === undefined ? null : (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={!ready || busy || planBlockedReason !== undefined}
-                    title={planBlockedReason}
-                    data-game-action="add-to-plan"
-                    onClick={onAddToPlan}
-                  >
-                    Add to plan
-                  </Button>
+                  <>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={!ready || busy || planBlockedReason !== undefined}
+                      title={planBlockedReason}
+                      data-game-action="add-to-plan"
+                      onClick={onAddToPlan}
+                    >
+                      Add to plan
+                    </Button>
+                    {planBlockedReason === undefined ? null : (
+                      <span className="self-center text-xs text-muted-foreground">
+                        {planBlockedReason}
+                      </span>
+                    )}
+                  </>
                 )}
                 {onManual === undefined ? null : (
                   <Button size="sm" variant="ghost" onClick={onManual}>
@@ -643,9 +813,274 @@ export function ActionDialog({
   );
 }
 
+function requiredInputsOf(action: GameActionView): GameInput[] {
+  return action.inputs.filter((input) => input.optional !== true);
+}
+
+function FormSection({
+  title,
+  note,
+  children,
+}: {
+  title: string;
+  note?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="space-y-2">
+      <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+        {title}
+      </h3>
+      {note === undefined ? null : (
+        <p className="text-xs text-muted-foreground">{note}</p>
+      )}
+      {children}
+    </section>
+  );
+}
+
+function receiptParty(action: GameActionView, choice: GameChoice): string {
+  const target = action.targets.find((entry) => entry.id === choice.targetId);
+  if (target !== undefined) return target.label;
+  for (const input of action.inputs) {
+    const value = choice.values[input.key];
+    const option = input.options?.find(
+      (entry) => entry.value === String(value),
+    );
+    if (option !== undefined) return option.label;
+  }
+  return action.label;
+}
+
+function humanizeArg(key: string): string {
+  const text = key
+    .replace(/_/g, ' ')
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .toLowerCase();
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+const RECEIPT_FLAVOR: Readonly<Record<string, string>> = {
+  'order-input': 'The supplier has it on the truck; it lands next morning.',
+  plant: 'The field is in the ground plan now.',
+  harvest: 'The bin and the books both know about this load.',
+  spray: 'The pass is on the label record and the field log.',
+  fertilize: 'The nutrient goes on the field record; watch the soil test next.',
+  sell: 'The elevator ticket and the cash book now agree.',
+  'buy-livestock': 'The herd book has the new head, with starter feed reserved.',
+  'buy-machine': 'The dealer paperwork is done; the machine is on your fleet.',
+  'hire-worker': 'The crew roster has a new hand, ramping up over the next days.',
+  lime: 'The lime plan is recorded; pH moves slowly, so check it next season.',
+};
+
+function ReceiptStage({
+  action,
+  choice,
+  hint,
+  lastResult,
+  onDoAnother,
+  onOpenTool,
+}: {
+  action: GameActionView;
+  choice: GameChoice;
+  hint?: string;
+  lastResult?: TurnResultView;
+  onDoAnother: () => void;
+  onOpenTool?: (tool: string) => void;
+}) {
+  const summaryText = describeChoice(action, choice);
+  const flavor = RECEIPT_FLAVOR[action.id];
+  const lesson = lessonFor(action.id);
+  const party = receiptParty(action, choice);
+  const details =
+    lastResult?.results.find((result) => result.details !== undefined)
+      ?.details ?? {};
+  const moneyLines = Object.entries(details)
+    .filter(
+      (entry): entry is [string, number] =>
+        typeof entry[1] === 'number' && /cents$/i.test(entry[0]),
+    )
+    .slice(0, 4);
+  return (
+    <div className="fb-rise space-y-2" aria-live="polite">
+      <div className="rounded-lg border bg-muted/20 p-2 text-xs text-muted-foreground">
+        <div className="flex items-center gap-2">
+          <Monogram name={party} />
+          <span className="min-w-0 flex-1">
+            <span className="font-medium text-foreground">Receipt · </span>
+            {summaryText.length === 0 ? action.label : summaryText}
+          </span>
+          {lastResult === undefined ? null : (
+            <ReceiptSeal ok={lastResult.ok} />
+          )}
+        </div>
+        {moneyLines.length === 0 ? null : (
+          <dl className="mt-2 space-y-0.5 border-t pt-1">
+            {moneyLines.map(([key, cents]) => (
+              <MoneyLine
+                key={key}
+                label={humanizeArg(key.replace(/Cents$/, ''))}
+                cents={cents}
+              />
+            ))}
+          </dl>
+        )}
+      </div>
+      {lastResult === undefined ? (
+        <p className="text-sm text-muted-foreground">
+          Nothing has come back yet.
+        </p>
+      ) : (
+        <>
+          <OutcomeBanner result={lastResult} onOpenTool={onOpenTool} />
+          {lastResult.results.map((result, index) => (
+            <OutcomeBanner
+              key={`${result.name ?? 'action'}-${index}`}
+              result={result}
+              onOpenTool={onOpenTool}
+            />
+          ))}
+          <p className="rounded-lg border bg-muted/20 p-2 text-xs">
+            {action.readOnly === true
+              ? 'That is the answer. Nothing on the farm changed.'
+              : `That is done: ${explainCode(lastResult.code)}`}
+            {flavor === undefined || !lastResult.ok ? '' : ` ${flavor}`}
+          </p>
+        </>
+      )}
+      {hint === undefined && lesson === undefined ? null : (
+        <div className="space-y-1 rounded-lg border border-primary/30 bg-primary/5 p-2 text-xs">
+          {hint === undefined ? null : (
+            <p>
+              <span className="font-medium">Farm tip: </span>
+              {hint}
+            </p>
+          )}
+          {lesson === undefined ? null : (
+            <p>
+              <span className="font-medium">You just learned: </span>
+              {lesson.why}
+            </p>
+          )}
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2 pt-1">
+        <Button size="sm" variant="outline" onClick={onDoAnother}>
+          Do another
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function SettlementDetails({ result }: { result: PreviewResult }) {
+  const ticket = settlementPreview(result.details);
+  const waterfall = ticketWaterfall(result.details);
+  const check = ticketCheck(result.details);
+  const math = Object.keys(result.details ?? {})
+    .map((key) => [key, explainTicketLine(key)] as const)
+    .filter(
+      (entry): entry is readonly [string, string] => entry[1] !== undefined,
+    );
+  if (ticket === undefined && waterfall.length === 0 && math.length === 0) {
+    return null;
+  }
+  return (
+    <div className="space-y-1">
+      {ticket === undefined ? null : (
+        <SettlementTicket
+          subtitle={
+            settlementPathLabel(result.name) === undefined
+              ? result.name
+              : `${result.name} · ${settlementPathLabel(result.name)}`
+          }
+          rows={ticket.rows}
+          netCents={ticket.netCents}
+        />
+      )}
+      {waterfall.length === 0 ? null : (
+        <LedgerTable
+          title={`${result.name} line items`}
+          rows={waterfall.map((line) =>
+            line.direction === 'memo'
+              ? {
+                  label: line.label,
+                  note: `${money(line.cents)} · memo, not cash`,
+                }
+              : {
+                  label: line.label,
+                  ...(line.direction === 'debit'
+                    ? { debitCents: Math.abs(line.cents) }
+                    : { creditCents: line.cents }),
+                  ...(line.runningCents === undefined
+                    ? {}
+                    : { balanceCents: line.runningCents }),
+                },
+          )}
+        />
+      )}
+      {check === undefined || check.matches ? null : (
+        <div
+          role="alert"
+          className="rounded border border-warning/50 bg-warning/10 p-2 text-[11px]"
+        >
+          <span className="flex flex-wrap items-baseline gap-2">
+            <RiskBadge level="medium" />
+            <span className="font-medium">Ticket lines do not add up</span>
+          </span>
+          <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 tabular-nums">
+            <span>
+              Lines:{' '}
+              <span className="font-mono">{money(check.componentsCents)}</span>
+            </span>
+            <span>
+              Net: <span className="font-mono">{money(check.netCents)}</span>
+            </span>
+            <span>
+              Difference:{' '}
+              <span className="font-mono">{money(check.differenceCents)}</span>
+            </span>
+          </p>
+          <p className="mt-1 text-muted-foreground">
+            Request review before confirming.
+          </p>
+        </div>
+      )}
+      {math.length === 0 ? null : (
+        <details className="text-[11px]">
+          <summary className="cursor-pointer text-muted-foreground">
+            Show the math
+          </summary>
+          <ul className="mt-1 space-y-0.5">
+            {math.map(([key, explanation]) => (
+              <li key={key}>
+                <span className="font-mono">{key}</span>: {explanation}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function serverFieldErrors(error: unknown): Record<string, string> {
+  const record = asRecord(error);
+  const details = asRecord(record['details']);
+  const field =
+    typeof details['field'] === 'string' ? details['field'] : undefined;
+  const reason =
+    typeof details['reason'] === 'string'
+      ? details['reason']
+      : typeof record['message'] === 'string'
+        ? record['message']
+        : undefined;
+  if (field === undefined || reason === undefined) return {};
+  return { [field]: reason };
+}
+
 function outcomeFromError(error: unknown): TurnResultLike | undefined {
-  if (typeof error !== 'object' || error === null) return undefined;
-  const record = error as Record<string, unknown>;
+  const record = asRecord(error);
   const code = typeof record['code'] === 'string' ? record['code'] : undefined;
   if (code === undefined) return undefined;
   const message =
@@ -661,404 +1096,4 @@ function outcomeFromError(error: unknown): TurnResultLike | undefined {
     ...(message === undefined ? {} : { message }),
     ...(details === undefined ? {} : { details }),
   };
-}
-
-function InputLabel({ input }: { input: GameInput }) {
-  return (
-    <span className="mb-1 flex flex-wrap items-baseline gap-1.5 text-muted-foreground">
-      <span>{input.label}</span>
-      {input.optional === true ? (
-        <span className="rounded bg-muted px-1 text-[10px] uppercase tracking-wide">
-          optional
-        </span>
-      ) : input.allowEmpty === true ? (
-        <span className="rounded bg-muted px-1 text-[10px] uppercase tracking-wide">
-          auto if blank
-        </span>
-      ) : (
-        <span aria-hidden="true" className="text-destructive">
-          *
-        </span>
-      )}
-      {input.unit === undefined ? null : (
-        <span className="text-[10px] uppercase tracking-wide">
-          ({input.unit})
-        </span>
-      )}
-    </span>
-  );
-}
-
-function generatedHint(input: GameInput): string | undefined {
-  if (input.kind === 'number') {
-    const range =
-      input.min !== undefined && input.max !== undefined
-        ? `${input.min} to ${input.max}`
-        : input.min !== undefined
-          ? `${input.min} or more`
-          : input.max !== undefined
-            ? `up to ${input.max}`
-            : undefined;
-    const parts = [
-      input.integer === true ? 'Whole number' : 'Number',
-      range,
-      input.unit,
-    ].filter((entry): entry is string => entry !== undefined);
-    return parts.join(' · ');
-  }
-  if (input.kind === 'select') {
-    const count = input.options?.length ?? 0;
-    return count === 0
-      ? undefined
-      : `Choose one of ${count} option${count === 1 ? '' : 's'}.`;
-  }
-  if (input.kind === 'multiselect') return 'Tick every option that applies.';
-  if (input.kind === 'list') return 'Comma-separated values.';
-  if (input.kind === 'boolean') return 'On or off.';
-  return undefined;
-}
-
-function inputHintText(input: GameInput): string | undefined {
-  return input.hint ?? generatedHint(input);
-}
-
-function inputDefaultText(input: GameInput): string | undefined {
-  if (input.defaultValue === undefined || input.kind === 'boolean') {
-    return undefined;
-  }
-  const label =
-    input.kind === 'select'
-      ? (input.options?.find(
-          (option) => option.value === String(input.defaultValue),
-        )?.label ?? String(input.defaultValue))
-      : String(input.defaultValue);
-  return `Default: ${label}`;
-}
-
-function InputHint({ input }: { input: GameInput }) {
-  const hint = inputHintText(input);
-  const fallback = inputDefaultText(input);
-  if (hint === undefined && fallback === undefined) return null;
-  return (
-    <>
-      {hint === undefined ? null : (
-        <p className="text-xs text-muted-foreground">{hint}</p>
-      )}
-      {fallback === undefined ? null : (
-        <p className="text-[11px] text-muted-foreground">{fallback}</p>
-      )}
-    </>
-  );
-}
-
-function InputError({ error }: { error?: string | undefined }) {
-  return error === undefined ? null : (
-    <p role="alert" className="text-xs text-destructive">
-      {error}
-    </p>
-  );
-}
-
-function GameInputControl({
-  input,
-  value,
-  suggested,
-  error,
-  onChange,
-}: {
-  input: GameInput;
-  value: unknown;
-  suggested?: number;
-  error?: string | undefined;
-  onChange: (value: unknown) => void;
-}) {
-  if (input.kind === 'select') {
-    const current = value === undefined ? '' : String(value);
-    const selected = (input.options ?? []).find(
-      (option) => option.value === current,
-    );
-    return (
-      <div className="text-sm">
-        <InputLabel input={input} />
-        <select
-          aria-label={input.label}
-          aria-invalid={error !== undefined}
-          className="w-full rounded border bg-background px-2 py-1"
-          value={current}
-          onChange={(event) => onChange(event.target.value)}
-        >
-          {input.allowEmpty === true ||
-          input.optional === true ||
-          current === '' ? (
-            <option value="">
-              {input.allowEmpty === true ? 'Auto' : 'Choose…'}
-            </option>
-          ) : null}
-          {(() => {
-            const options = input.options ?? [];
-            const groups = new Map<string, typeof options>();
-            for (const option of options) {
-              const group = option.group ?? '';
-              groups.set(group, [...(groups.get(group) ?? []), option]);
-            }
-            return [...groups.entries()].map(([group, entries]) =>
-              group === '' ? (
-                entries.map((option) => (
-                  <option
-                    key={option.value}
-                    value={option.value}
-                    disabled={option.disabled === true}
-                  >
-                    {option.label}
-                  </option>
-                ))
-              ) : (
-                <optgroup key={group} label={group}>
-                  {entries.map((option) => (
-                    <option
-                      key={option.value}
-                      value={option.value}
-                      disabled={option.disabled === true}
-                    >
-                      {option.label}
-                    </option>
-                  ))}
-                </optgroup>
-              ),
-            );
-          })()}
-        </select>
-        <InputHint input={input} />
-        {selected?.detail === undefined ? null : (
-          <p className="text-xs text-muted-foreground">{selected.detail}</p>
-        )}
-        <InputError error={error} />
-      </div>
-    );
-  }
-  if (input.kind === 'multiselect') {
-    const list = Array.isArray(value)
-      ? value.map(String)
-      : typeof value === 'string' && value.length > 0
-        ? [value]
-        : [];
-    return (
-      <div className="text-sm">
-        <InputLabel input={input} />
-        <div className="space-y-1">
-          {(() => {
-            const groups = new Map<string, GameOption[]>();
-            for (const option of input.options ?? []) {
-              const group = option.group ?? '';
-              groups.set(group, [...(groups.get(group) ?? []), option]);
-            }
-            return [...groups.entries()].map(([group, entries]) => (
-              <div key={group}>
-                {group === '' ? null : (
-                  <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
-                    {group}
-                  </p>
-                )}
-                <div className="flex flex-wrap gap-1.5">
-                  {entries.map((option) => {
-                    const checked = list.includes(option.value);
-                    return (
-                      <label
-                        key={option.value}
-                        className={`flex items-center gap-1 rounded border px-2 py-1 text-xs ${
-                          option.disabled === true ? 'opacity-50' : ''
-                        }`}
-                        title={option.detail}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          disabled={option.disabled === true}
-                          onChange={(event) => {
-                            const next = event.target.checked
-                              ? [...list, option.value]
-                              : list.filter(
-                                  (entry) => entry !== option.value,
-                                );
-                            onChange(next.length === 0 ? undefined : next);
-                          }}
-                        />
-                        {option.label}
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-            ));
-          })()}
-        </div>
-        <InputHint input={input} />
-        <InputError error={error} />
-      </div>
-    );
-  }
-  if (input.kind === 'list') {
-    const list = Array.isArray(value)
-      ? value.map(String)
-      : typeof value === 'string' && value.length > 0
-        ? [value]
-        : [];
-    return (
-      <div className="text-sm">
-        <InputLabel input={input} />
-        <input
-          aria-label={input.label}
-          aria-invalid={error !== undefined}
-          placeholder={input.placeholder ?? 'Comma-separated values'}
-          className="w-full rounded border bg-background px-2 py-1"
-          value={list.join(', ')}
-          onChange={(event) => {
-            const next = event.target.value
-              .split(',')
-              .map((entry) => entry.trim())
-              .filter((entry) => entry.length > 0);
-            onChange(next.length === 0 ? undefined : next);
-          }}
-        />
-        <InputHint input={input} />
-        <InputError error={error} />
-      </div>
-    );
-  }
-  if (input.kind === 'boolean') {
-    return (
-      <div className="text-sm">
-        <label className="flex items-center gap-2">
-          <input
-            type="checkbox"
-            checked={value === true}
-            onChange={(event) => onChange(event.target.checked)}
-          />
-          <span>{input.label}</span>
-          {input.optional === true ? (
-            <span className="rounded bg-muted px-1 text-[10px] uppercase tracking-wide text-muted-foreground">
-              optional
-            </span>
-          ) : null}
-        </label>
-        <InputHint input={input} />
-        <InputError error={error} />
-      </div>
-    );
-  }
-  if (input.kind === 'number') {
-    const numeric = typeof value === 'number' ? value : undefined;
-    return (
-      <div className="text-sm">
-        <InputLabel input={input} />
-        <input
-          type="number"
-          inputMode="decimal"
-          aria-label={input.label}
-          aria-invalid={error !== undefined}
-          className="w-full rounded border bg-background px-2 py-1"
-          min={input.min}
-          max={input.max}
-          step={input.step}
-          value={numeric === undefined ? '' : numeric}
-          onChange={(event) =>
-            onChange(
-              event.target.value === ''
-                ? undefined
-                : Number(event.target.value),
-            )
-          }
-          onBlur={() => {
-            if (numeric === undefined) return;
-            if (input.min !== undefined && numeric < input.min) {
-              onChange(input.min);
-            } else if (input.max !== undefined && numeric > input.max) {
-              onChange(input.max);
-            }
-          }}
-        />
-        {input.min !== undefined &&
-        input.max !== undefined &&
-        input.max - input.min <= 1000 ? (
-          <input
-            type="range"
-            aria-label={`${input.label} slider`}
-            className="w-full accent-primary"
-            min={input.min}
-            max={input.max}
-            step={input.step ?? 1}
-            value={numeric ?? input.min}
-            onChange={(event) => onChange(Number(event.target.value))}
-          />
-        ) : null}
-        {input.quickValues === undefined ? null : (
-          <div className="mt-1 flex flex-wrap gap-1">
-            {input.quickValues.map((quick) => (
-              <button
-                key={quick}
-                type="button"
-                className="rounded border px-1.5 py-0.5 text-xs tabular-nums hover:bg-muted"
-                onClick={() => onChange(quick)}
-              >
-                {quick}
-              </button>
-            ))}
-          </div>
-        )}
-        <InputHint input={input} />
-        <InputError error={error} />
-        {suggested === undefined ? null : (
-          <button
-            type="button"
-            className="text-xs text-primary underline-offset-2 hover:underline"
-            onClick={() => onChange(suggested)}
-          >
-            Use suggested {suggested}
-          </button>
-        )}
-      </div>
-    );
-  }
-  const listId = `arg-options-${input.key.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
-  const hasSuggestions =
-    input.allowCustom === true && input.options !== undefined;
-  return (
-    <div className="text-sm">
-      <InputLabel input={input} />
-      <input
-        aria-label={input.label}
-        aria-invalid={error !== undefined}
-        placeholder={input.placeholder}
-        list={hasSuggestions ? listId : undefined}
-        className="w-full rounded border bg-background px-2 py-1"
-        value={typeof value === 'string' ? value : ''}
-        onChange={(event) => onChange(event.target.value)}
-      />
-      {hasSuggestions ? (
-        <>
-          <datalist id={listId}>
-            {(input.options ?? []).map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </datalist>
-          <div className="mt-1 flex flex-wrap gap-1">
-            {(input.options ?? []).slice(0, 8).map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                className="rounded border px-1.5 py-0.5 text-xs hover:bg-muted"
-                onClick={() => onChange(option.value)}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-        </>
-      ) : null}
-      <InputHint input={input} />
-      <InputError error={error} />
-    </div>
-  );
 }

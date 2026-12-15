@@ -43,6 +43,8 @@ Harvest just dumped a mountain of produce in your yard. You are the packhouse ma
 | Sell | Lot / Market | Lot, kg | Grade-dependent price |
 | Status | More Tools -> Postharvest status | - | Every line and queued lot |
 
+- The process dialog uses a lot picker (crop, grade, kg, days left - never a lot id) filtered to fresh lots and a line picker grouped by Available/Busy/Not built with reasons, the units chip on every number ("days", "kg", "$"), and the next valid step defaulted for the picked lot.
+
 ## Screens and panels
 
 - **Packhouse card:** four line chips (wash/pack, hydro-cooler, forced-air cooler, grader/sizer), each with capacity and status; a top-line "3 of 8 lines built".
@@ -61,6 +63,8 @@ Harvest just dumped a mountain of produce in your yard. You are the packhouse ma
 - **Cooling:** "Cooling preserved grade - no quality lost this step."
 - **Capacity:** "All cooling lines are busy - queue or wait."
 - **Sale:** grade-dependent price is read-only and shown at every outlet.
+- **The deal before the trigger:** the process dialog frames grade in -> grade out, capacity used, days consumed and the sale-price delta in one block before confirm, with the price delta labelled "estimate".
+- **In-dialog receipt:** the result stage keeps the new grade, days left, cost and the lot's new position with "Next step" and "Done", so a lot clearing the chain is traced step by step inside the dialog instead of only in the journal.
 
 ## Progression and unlocks
 
@@ -94,6 +98,8 @@ Harvest just dumped a mountain of produce in your yard. You are the packhouse ma
 - Units: days, kg, $, grade letters.
 - The window timer has a text value and is announced at 3, 1 and 0 days.
 - Reduced motion on lot chips.
+- The pipeline's lot chips and the process dialog are keyboard-reachable in pipeline order, each lot chip announced with grade and days left; Escape closes the dialog and returns focus to the chip that opened it.
+- At 360 px the pipeline view scrolls as one vertical list with no horizontal overflow, lot chips and line chips are 44 px targets, and axe is clean with the process dialog open; the accessible names match the visible grade letters and timer text.
 
 ## Player mental model and learnability
 
@@ -109,6 +115,8 @@ Harvest just dumped a mountain of produce in your yard. You are the packhouse ma
 - **Doing the steps out of order** - prevention: the pipeline view shows the valid next step for each lot; recovery: the dialog names the step to do first and keeps the lot in place.
 - **Building another cooling line when the grader is the bottleneck** - prevention: line chips show utilization and flag the busiest line; recovery: retire or repurpose a line.
 - **Trusting the estimated sale price as the real one** - prevention: "estimate" on the preview; recovery: the final ticket and the journal pair estimate with actual.
+- **A busy line looking broken** - prevention: a disabled line row says why ("all hydro-cooler lines busy until day 41") next to a queue option; recovery: queue, build another line, or wait with the day shown.
+- **Days left read as shelf life or as zero when missing** - prevention: the chip is labelled "processing window" and a lot with no recorded harvest day shows "window unknown" rather than 0 days; recovery: the lot inspector explains what is missing.
 
 ## Emotional experience and pacing
 
@@ -140,6 +148,11 @@ Harvest just dumped a mountain of produce in your yard. You are the packhouse ma
 - [ ] An expired window is reported and recoverable.
 - [ ] The sale price is grade-dependent and read-only.
 - [ ] The AI cockpit can trace each lot's steps and the premium earned.
+- [ ] The process dialog previews grade in -> grade out, capacity, days consumed, cost and the estimated sale-price delta before confirm.
+- [ ] Lot and line pickers replace free-text ids; a busy or unbuilt line states its reason instead of disappearing.
+- [ ] Every step ends in an in-dialog receipt with the lot's new position and a next step, in the same shell as the packhouse card.
+- [ ] At 360 px the pipeline has no horizontal overflow, targets are 44 px, axe is clean, and a test names the "processing window, not shelf life" label.
+- [ ] A lot missing its harvest day shows "window unknown", never 0 days left.
 
 ## Core dependencies (out of scope)
 

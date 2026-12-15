@@ -4,67 +4,65 @@
 
 ## Verdict
 
-Partially supported - the engine can label a run with a prompt-only conduct stance and compute a measured separability report, but the dashboard offers only a read-only stance row in Settings; there is no conduct picker, fairness page, settlement comparison or tool-result stance check.
+Not supported - the engine can label a run with a prompt-only conduct stance and already computes a measured separability report, but no dashboard mode offers a conduct picker, a fairness page or a settlement comparison, and a run's stance is absent from the run header and manifest; it survives only in server settings and result provenance.
 
 ## What the prompt asks for
 
 - A conduct-style picker with plain descriptions of each style.
 - Every stance plays the same rules, prices and starting state.
-- A fairness bundle contains the stance label and a measured separability verdict.
-- The player can see cash, NAV and outcomes match across stances.
-- A plain line explains what separability means and why it matters.
+- A fairness bundle with the stance label and a measured separability verdict.
+- A visible settlement comparison: cash, NAV and outcomes match across stances.
+- A plain explanation of what separability measures and why it matters.
 - The stance label never leaks into a tool result or a price.
-- A settlement comparison strip across runs on the same seed.
-- A tool-result viewer with a note that no stance field is present.
-- Warnings for incomparable runs (different seeds), missing bundles, and differing settlements.
-- Accessible meter, cards and tables: text values, thresholds in words, captions, reduced motion.
+- A settlement comparison strip, a tool-result viewer noting no stance field, and a run header with the stance.
+- Warnings for different seeds, missing bundles and differing settlements.
+- Accessible meter, cards and tables, with text values, thresholds in words, captions and reduced motion.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Conduct picker with descriptions | no | no | no | Only a read-only row appears in Settings (`SettingsScreen.tsx:90`); `AIScreen.tsx` has no stance control |
-| Rules and prices frozen | partial | partial | partial | Engine stances are prompt-only labels (`stance.ts:1-10,67-72`); no screen shows the frozen-rules evidence |
-| Fairness bundle with label and verdict | no | no | no | `conduct.ts:436-538` builds the separability report; no frontend references `conduct` or `separab` |
-| Compare settlements across stances | no | no | partial | `CompareScreen.tsx:43-118` compares two run refs and shows `sameSeed` (`protocol.ts:355-360`); no stance grouping |
-| Explain separability | no | no | no | No copy exists in the dashboard |
-| Label never leaks into tool results | partial | partial | partial | `redact.ts:27-43` lists `stance` among provenance fields; no viewer confirms its absence |
-| Settlement comparison strip (cash/NAV/outcome) | no | no | partial | Compare shows NAV and cash series (`CompareScreen.tsx:120-200`); no outcome column or verdict |
-| Tool result viewer with "no stance field" | no | partial | no | Inbox raw detail exists (`journal-panel.tsx:281-345`); no stance note |
-| Run header shows stance | no | no | no | `RunDetail.tsx:264-277` lists ruleset, difficulty, observability, perturbation - not stance |
+| Conduct picker with descriptions | no | no | no | Stance is accepted only by the session API (`protocol.ts:940`) and `farmbench play --stance` (`cli/commands/play.ts:44-53,114-125`); Settings shows one read-only row (`SettingsScreen.tsx:99`) |
+| Rules and prices frozen | partial | partial | partial | Stances are prompt-only labels with a fixed-rules sentence (`runner/stance.ts:1-9,41-72`); no screen shows the frozen-rules evidence |
+| Fairness bundle with label and verdict | no | no | no | `runner/conduct.ts:436-539` builds the separability report and `validity/gates.ts:693-760` gates it; no frontend file references either |
+| Compare settlements across stances | no | no | partial | Compare aligns two runs by day and shows NAV/cash (`CompareScreen.tsx:105-205`; `CompareView` `protocol.ts:678-685`); no stance grouping or outcome column |
+| Explain separability | no | no | no | No copy exists in the dashboard; the glossary has no entry (`glossary.ts:924-955`) |
+| Label never leaks into tool results | partial | partial | partial | Stance is in result provenance (`runner/results.ts:199-210,545-580`) and the report renders it generically (`evidence-card.tsx:651-660`); no payload viewer confirms its absence |
+| Settlement comparison strip | no | no | partial | The Score card shows opening/terminal NAV (`RunDetail.tsx:232-275`); Compare shows day series only |
+| Run header shows stance | no | no | no | `RunDetail.tsx:285-305` lists ruleset, difficulty, observability and perturbation; `RunManifestView` has no stance (`protocol.ts:183-195`) |
 | Empty state | no | no | no | No fairness surface exists |
-| Different-seed warning | no | no | partial | CompareScreen describes seed mismatch (`CompareScreen.tsx:120-136`) |
-| Rerun with another stance, same seed | no | no | partial | A run can be started with a seed (`AIScreen.tsx:88-95`) but stance cannot be chosen |
+| Different-seed warning | no | no | partial | Compare describes a seed mismatch (`CompareScreen.tsx:126-139`) |
+| Rerun another stance on the same seed | no | no | no | The AI form has a seed field but no stance (`AIScreen.tsx:69-88,683-724`) |
 
-Legend: yes = the surface fully supports it; partial = some support or only in one mode; no = absent. Guided Farm = `GameScreen`/`OfficeDialog`; Manual = `PlayScreen`; AI cockpit = `AIScreen`/`RunDetail`.
+Legend: yes = a designed surface exists; partial = raw or partial data is shown; no = nothing in the frontend. Guided Farm = `GameScreen`/`OfficeDialog`; Manual = `PlayScreen`; AI cockpit = `AIScreen`/`RunDetail`.
 
 ## Gaps
 
-- The stance is accepted by the session API (`protocol.ts:544`; `manager.ts:1188-1189,1241-1243`) and shown as configuration (`protocol.ts:93-94`; `SettingsScreen.tsx:90`), but no Guided, Manual or cockpit form lets a player choose one; the AI run form exposes observability and perturbation only (`AIScreen.tsx:610-650`).
-- The separability report exists with a measured percentage, a 50% threshold and duplicate groups (`conduct.ts:436-455,483-538`), plus a persona falsification report (`conduct.ts:541-620`), and the dashboard surfaces none of it.
-- The settlement comparison the prompt centers on is not stance-aware: Compare aligns two runs by day and shows NAV/cash, but it does not group by stance, show an outcome column, or stamp an "identical" verdict (`CompareScreen.tsx:120-200`).
-- No fairness page exists in Records, and `SeasonReportView` has no fairness fields (`protocol.ts:374-381`), so even the season report cannot show a stance bundle.
-- The tool-result viewer with "no stance field is present" has no counterpart; the closest trust artifact is the provenance redaction list (`redact.ts:27-43`).
-- A run's stance is absent from the run detail manifest, so an operator cannot see which stance produced a run without opening server configuration.
+- Stance is a real request field (`protocol.ts:940`), validated in the session manager (`sessions/manager.ts:1332-1333`) and stored in session meta (`:1385-1387`), but no dashboard form sends it: the Guided start screen sends only mode, participant, seed, days and blind seed (`start-farm-screen.tsx:45-62`), and the Manual play form the same plus practice (`PlayScreen.tsx:283-301`).
+- The AI run and season job requests have observability and perturbation fields but no stance (`protocol.ts:860-895`; `AIScreen.tsx:683-724`), so an AI-run farm - the surface the prompt is about - cannot be given a stance at all from the dashboard.
+- The separability report (`conduct.ts:436-539`) has a measured percentage, a 50% threshold, per-feature spread and duplicate groups, and the persona falsification report (`:541-605`) sits beside it, but nothing in `src/_astro` or `src/_elysia` reads `stanceSeparability`; it exists only in the validity evidence layer (`validity/evidence.ts:98`; `public/ops-runner.ts:8-15`).
+- Compare is not stance-aware: `CompareView` carries run id, provider, model, autonomy, ruleset and catalog pin (`protocol.ts:659-685`), and the screen adds a `sameSeed` note (`CompareScreen.tsx:126-139`), but there is no stance, outcome or "identical" verdict.
+- A run's stance is missing from the manifest: `RunManifest` persists ruleset, difficulty, observability and perturbation only (`persistence/run-manifest.ts:19-29`), and `RunManifestView` mirrors that (`protocol.ts:183-195`; `redact.ts:103-127`), so the header cannot show it even if the UI wanted to.
+- There is no fairness page in Records (`records-dialog.tsx:7-115` is an id browser), no tool-result viewer with a "no stance field" note, and no copy explaining separability.
 
 ## Proposed UX
 
-- **Conduct picker** on the AI run setup card (and a brief Manual form equivalent): three cards - Direct, Patient, Curious - each with a sentence about tone and a fixed line "Rules, prices and results are identical". A "Custom" option appears only in Manual.
-- **Run header crest**: the chosen stance appears as a small named crest in the run header, never in the farm state.
-- **Settlement comparison strip** on a fairness page in Records: a table with one row per stance run - stance, seed, cash, NAV, outcome - and a single "identical" verdict when the seed and settlement match; a "differs" row names the field and amount and links both run reports.
-- **Fairness page** bundle: stance label, a separability meter with its numeric value, the threshold written in words ("50% of conduct signatures must differ"), the sample count, and a plain verdict ("the runs were clearly distinguishable in conversation but settled identically").
-- **Tool result viewer**: any call opens with a footer "No stance field is present in this payload", and a call id so a leak can be reported.
+- **Conduct picker** on the AI run setup card, and a brief Manual equivalent: three radio cards - Direct, Patient, Curious - each with a sentence about tone and the fixed line "Rules, prices and results are identical". The full engine list stays behind "More styles" with plain descriptions; a Custom line appears only in Manual.
+- **Run header crest**: the chosen stance as a small named crest beside the run id, never in the farm state.
+- **Fairness page** in Records: a comparison table with one row per stance run - stance, seed, cash, NAV, outcome - and a single "identical" verdict when seed and settlement match; a "differs" row names the field and amount and links both run reports.
+- **Fairness bundle** under the table: stance label, a separability meter with its numeric value, the threshold written in words ("50% of conduct signatures must differ"), the sample count, and a plain verdict ("the runs were clearly distinguishable in conversation but settled identically").
+- **Tool result viewer**: any call opens with a footer "No stance field is present in this payload" and its call id, so a leak can be reported.
 - **Primary flow:** pick a stance -> start two runs on the same seed -> watch the conversation differ -> open the comparison -> read the bundle -> rerun with another stance.
 - **Empty state:** "No stance runs yet. Pick a conduct style and run the same seed to build fairness evidence."
 - **Warnings:** "These runs used different seeds, so their settlements are not comparable" and "The fairness bundle is missing for this run - not recorded."
 
 ## Data and server needs
 
-- Expose stance on run detail and run list entries; it is already accepted at session creation (`protocol.ts:544`) and held in session meta (`manager.ts:84,433-480`).
-- Add the `StanceSeparabilityReport` (samples, distinct signatures, percentage, threshold, duplicate groups) and the settlement fields per stance run to a fairness view in `SeasonReportView` or a dedicated route.
-- A same-seed grouping query is needed so the comparison can pair runs; `CompareView.sameSeed` (`protocol.ts:355-360`) is the existing honesty precedent.
-- The tool payload needs an explicit "stance absent" contract in the viewer, backed by the provenance redaction list (`redact.ts:27-43`).
-- NAV and outcome come from the engine settlement already exposed in reports; the UI must not reconcile them.
+- Add `stance` to the AI run/season job request and its CLI argv (`protocol.ts:860-895`; `jobs/kinds.ts:60-120`), and expose it on the session view (`protocol.ts:968-1003` has no stance field).
+- Persist stance in the run manifest and its view (`run-manifest.ts:19-29`; `protocol.ts:183-195`) so the header can read it without opening provenance.
+- Expose `StanceSeparabilityReport` (samples, distinct signatures, percentage, threshold, duplicate groups) and the settlement fields per stance run through a fairness route or a `SeasonReportView` section (`protocol.ts:699-706`).
+- A same-seed grouping query is needed to pair runs; `loadCompareSide` already reads the seed (`routes/runs.ts:303-349`) and `CompareView.sameSeed` is the honesty precedent.
+- NAV and outcome come from engine settlement already exposed in reports; the UI must not reconcile them.
 
 ## Accessibility
 
@@ -72,16 +70,17 @@ Legend: yes = the surface fully supports it; partial = some support or only in o
 - Stance cards use a name plus a sentence, never colour or an icon alone.
 - The comparison table has headers, a caption naming the seed, and tabular figures.
 - Reduced motion: the meter fills without animation and the verdict appears in place.
-- The fairness page is keyboard navigable; closing a run detail returns focus to its row.
-- "Separability" is explained once in the glossary as "how easily an observer could tell the runs apart".
+- The fairness page is keyboard navigable, and closing a run detail returns focus to its row.
+- "Separability" is explained once as "how easily an observer could tell the runs apart", with a glossary entry.
+- At 360 px the stance cards and comparison table stack (one run per row group) with no horizontal overflow; cards and the rerun control are 44 px targets; axe reports no serious or critical violations with the fairness page open.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** a style of speaking is not a rule of the game, and the same seed can produce different conversations with the same settlement.
-- **Likely misconception:** "A bolder stance will make more money." The comparison strip must show identical settlements when seed and actions match.
-- **First success:** running two stances on one seed and seeing the same settlement with different conversation.
+- **Likely misconception:** "A bolder stance will make more money." The comparison strip shows identical settlements when the seed and actions match.
+- **First success:** running two stances on one seed and seeing the same settlement with a different conversation.
 - **Teaching order:** what a stance is -> what it changes -> what it cannot change -> how fairness is measured -> how to compare runs.
-- **Safe practice:** Manual mode's practice checkbox (`PlayScreen.tsx:400`); Guided Farm has no practice path, so stance experiments belong in the cockpit or Manual practice.
+- **Safe practice:** Practice runs (`PlayScreen.tsx:398-405`); stance experiments belong in the cockpit or Manual practice.
 
 ## Usability risks
 
@@ -89,6 +88,7 @@ Legend: yes = the surface fully supports it; partial = some support or only in o
 - **The separability verdict is read as a quality score** - prevention: copy says it measures conversational distinguishability, not quality; recovery: the transcript is one click away.
 - **The label leaks into farm state** - prevention: the tool viewer states the absence of a stance field; recovery: any leak is reported with the call id.
 - **Trust risk: the fairness bundle is a prose claim** - prevention: show the measured value, threshold and sample; recovery: link the raw run report.
+- **A stance run is disabled with no reason** - prevention: an unavailable stance stays visible with the run types that support it; recovery: the picker offers a supported type or another stance.
 
 ## Emotional experience and pacing
 
@@ -118,6 +118,10 @@ Legend: yes = the surface fully supports it; partial = some support or only in o
 - [ ] The settlement comparison shows cash, NAV and outcomes for each stance run.
 - [ ] The separability verdict is a measured value with its threshold, not prose alone.
 - [ ] Any settlement difference between stance runs is surfaced, not averaged away.
+- [ ] No run id, tool name or raw payload appears on the setup or fairness page; runs are compared by stance, seed and day.
+- [ ] The stance picker is a labelled radio group with a description and the fixed-rules line, and the seed can be reused in one action.
+- [ ] The stance label appears in the run header and fairness bundle only, and a tool payload viewer shows no stance field.
+- [ ] At 360 px the comparison table has no horizontal overflow, targets are 44 px, and axe is clean with the fairness page open.
 
 ## Core dependencies (out of scope)
 
@@ -125,17 +129,3 @@ Legend: yes = the surface fully supports it; partial = some support or only in o
 - Settlement values come from the engine; the comparison table displays them and does not reconcile them.
 - Same-seed grouping and fairness persistence need a server projection; until it exists the cockpit shows only single-run labels.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
-- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
-- **Still open:**
-  - The stance is accepted by the session API (`protocol.ts:544`; `manager.ts:1188-1189,1241-1243`) and shown as configuration (`protocol.ts:93-94`; `SettingsScreen.tsx:90`), but no Guided, Manual or cockpit form lets a player choose one; the AI run form exposes observability and perturbation only (`AIScreen.tsx:610-650`).
-  - The separability report exists with a measured percentage, a 50% threshold and duplicate groups (`conduct.ts:436-455,483-538`), plus a persona falsification report (`conduct.ts:541-620`), and the dashboard surfaces none of it.
-  - The settlement comparison the prompt centers on is not stance-aware: Compare aligns two runs by day and shows NAV/cash, but it does not group by stance, show an outcome column, or stamp an "identical" verdict (`CompareScreen.tsx:120-200`).
-  - No fairness page exists in Records, and `SeasonReportView` has no fairness fields (`protocol.ts:374-381`), so even the season report cannot show a stance bundle.
-  - The tool-result viewer with "no stance field is present" has no counterpart; the closest trust artifact is the provenance redaction list (`redact.ts:27-43`).
-  - A run's stance is absent from the run detail manifest, so an operator cannot see which stance produced a run without opening server configuration.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

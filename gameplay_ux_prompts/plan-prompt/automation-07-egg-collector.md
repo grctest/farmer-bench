@@ -38,6 +38,8 @@ Wake up to a full egg tray: a machine that walks the nest boxes overnight so no 
 | Sell eggs | Eggs lot card | Buyer | Posts graded egg revenue |
 | Sell asset | Automation card > More | Confirm | Resale to cash, removed from NAV |
 
+- Buy, Bind and Sell eggs are picker-first: Buy confirms capital, the 2 kW draw, the 200-hen check and the labour saved; Bind flock selects the layer flock by name (never a flock id); Sell eggs selects the buyer and shows dozens, price per dozen and the withdrawal state, with Sell disabled under a withdrawal and the days remaining on the button.
+
 ## Screens and panels
 
 - **Collector card:** condition bar with 10% marker, 2 kW chip, rule chip, bound flock, last run, dozens collected.
@@ -52,6 +54,8 @@ Wake up to a full egg tray: a machine that walks the nest boxes overnight so no 
 - **After commitment:** nightly egg totals, lot creation, cash on sale, condition updates.
 - **Warnings:** scale not met, no flock bound, no power, worn out, withdrawal active on the eggs, storage full.
 - **Prices are real:** the dozen price shown is the catalog/market price, not a hardcoded guess; if the catalog price changes the UI follows it.
+- **In-dialog receipt:** Buy, Service and Sell eggs end with a receipt - cash settled once, the condition restored, or for a sale dozens x price with the buyer named - and the morning egg card keeps the sale receipt until dismissed.
+- **Deal visible before commitment:** the buy preview reads "capital X¢ + 2 kW of Y kW supply - about 0.08 dozen per hen", and the sale preview reads "48 dozen x 2.10¢ = 100.80¢ - no withdrawal", so the price and the gate are visible before the button.
 
 ## Progression and unlocks
 
@@ -79,6 +83,8 @@ Wake up to a full egg tray: a machine that walks the nest boxes overnight so no 
 - Condition, withdrawal and power use text + icon.
 - Dozens, prices and dates use tabular figures with units.
 - Reduced motion disables the conveyor animation.
+- Escape closes the buy, service and sell dialogs with a discard guard, and focus returns to the collector or morning egg card.
+- At 360 px the collector card's condition bar, power chip and flock link stack with no horizontal overflow; the Sell button and buyer picker keep 44 px targets, and axe is clean with the sale dialog open.
 
 ## Player mental model and learnability
 
@@ -94,6 +100,9 @@ Wake up to a full egg tray: a machine that walks the nest boxes overnight so no 
 - **Assuming a fixed egg price** - prevention: the price shown is the catalog/market value and updates with it; recovery: the lot card states the source of the price.
 - **Missing a stalled collector** - prevention: condition, power and rule state on the collector card; recovery: each failure names the next action.
 - **Unbound flock** - prevention: the card shows the bound flock or "none"; recovery: "Bind flock" from the error.
+- **A disabled Sell with no visible reason** - prevention: under withdrawal the button reads "Sell blocked - withdrawal, 6 days left" and the chip sits beside it; recovery: "View withdrawal" opens the flock card.
+- **A missing egg price read as zero** - prevention: if the market price is unavailable the card says "price not available" and Sell waits; recovery: the lot card names the source of the price once it returns.
+- **A collector that looks idle but is worn** - prevention: condition is a percentage with a text state and the 10% marker; recovery: Service is one click from the card.
 
 ## Emotional experience and pacing
 
@@ -125,6 +134,11 @@ Wake up to a full egg tray: a machine that walks the nest boxes overnight so no 
 - [ ] The 200-head minimum and cap are enforced clearly.
 - [ ] Labour saved and remaining appear in the crew panel.
 - [ ] Resale updates cash and NAV once.
+- [ ] The collector card shows the bound flock by name, the 2 kW load, the rule state and the condition with a text state.
+- [ ] The sale dialog shows dozens, the market price per dozen, the buyer and the withdrawal state, and blocks with the days remaining.
+- [ ] The egg price on the card always matches the catalog/market value, and an unavailable price says so instead of showing 0.
+- [ ] Buy and Service preview the cash line and the effect before confirmation, and the receipt settles each once.
+- [ ] At 360 px the card and dialogs do not overflow horizontally, and axe is clean with the sale dialog open.
 
 ## Core dependencies (out of scope)
 

@@ -4,81 +4,87 @@
 
 ## Verdict
 
-Partially supported. `consult_union_rep` exists and the crew panel already shows wages and payroll, but there is no "Ask the union rep" entry point, no reply card and no labour-plan comparator, so the one-night advice loop is invisible until payroll is blocked.
+Partially supported: the $50 one-night union consult exists with a dedicated tool, a reply card and no fake standing bar, but there is no labour plan, no wage-band surface, no representation section in the crew panel, and the supposedly advisory reply actually blocks payroll when it is stale or low-confidence.
 
 ## What the prompt asks for
 
-- Let the player consult a union rep for wage and working-condition advice, cheaply and quickly.
+- Consult a union rep for wage and working-condition advice, cheaply and quickly.
 - Make the one-day lag useful: engage close to a hiring or pay decision, but not after it.
 - Keep advice and action separate: the rep does not set wages.
 - Be honest about standing: standing-neutral unless a real effect exists.
 - Keep the consultation observable, cancellable and billed once.
-- Provide a crew-panel entry, brief composer, reply card, labour plan and consult tracker.
+- Guided Farm: a crew-panel "Ask the union rep" verb, a labour plan with wage bands and condition toggles, a one-night pending chip and a reply card whose suggestion is never auto-applied.
+- Manual: the consultation form, wage/condition form and professional-fee ledger line.
+- AI cockpit: the labour check, the cheap consult, the one-night wait and the term decision, with a decision line "advice only, no term changed".
 
 ## Current UX support
 
+Legend: yes = a dedicated, legible path in that mode; partial = reachable through a generic desk, form or raw value but not taught, gated or reconciled; no = nothing player-facing.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| See wages, conditions, morale | partial | partial | partial | Payroll board `people-desk.tsx:371`; hourly payroll `people-desk.tsx:573`; per-worker wage `people-desk.tsx:708`; `workforce-panel.tsx:70` |
-| Ask the union rep | partial | partial | partial | `consult_union_rep` `registry/consultation.ts:324` is an uncatalogued specialist tool (`action-catalog.ts:1250`); records in `info-desk.tsx:33` |
-| One-night reply tracker | partial | partial | partial | Generic record fields plus `CONSULT_REPLY_READY` notice `consultation.ts:683`; no consult chip |
-| Advice vs action separation | partial | partial | partial | Advice is a string on the record; wage tools are separate forms `action-catalog.ts:433` |
-| Compare wage bands and costs | no | no | no | No labour-plan table; wage bands live in the catalog (`advanced-systems.ts:142`) and are not projected |
-| Apply a wage/condition change | partial | partial | partial | `Manage the crew` `action-catalog.ts:433`; `manage_workforce` `workforce.ts:37` |
-| Payroll gate from advice | no | no | partial | `unionRepLabourBlock` blocks `pay_payroll` `labor-payroll.ts:51`; the block appears only as an error code |
-| Standing honesty | no | no | no | The union rep has no reputation effect, and no surface says so; `reputation` skipped by `records.ts:19` |
-| Cancel with fee outcome | no | partial | partial | `cancel` action `registry/consultation.ts:258`; union-rep fees are refundable `consultation.ts:1424`; no confirmation copy |
-
-Legend: yes = the surface supports the requirement today; partial = a generic or indirect path exists; no = no player-facing path.
+| "Ask the union rep" from the crew panel | no | partial | partial | `consult_union_rep` is a dedicated tool (`registry/consultation.ts:337-392`), but it surfaces as a generic specialist action (`action-catalog.ts:2657-2688`); the crew panel has no rep verb (`people-desk.tsx:995-1070`). |
+| $50 fee and one-night lag visible | partial | partial | partial | `SPECIALISTS.union_rep` is $50/1 day (`consultation.ts:76-83`), described at `registry/consultation.ts:357`; the fee appears on the reply card only after booking (`info-desk.tsx:304-309`). |
+| Labour plan with wage bands and condition toggles | no | no | no | No labour-plan component exists. Wage bands live in the catalog (`catalog/labour.ts:29-48`) and are validated only at hire (`labor.ts:440-490`); the crew card shows the current hourly wage (`crew-plan.ts:221-260`; `people-desk.tsx:1105-1114`). |
+| Pending consult chip with one-night countdown | partial | partial | partial | The generic reply card shows "reply in 1 day" (`info-desk.tsx:268-277`), in the Info desk inbox, not in the crew panel. |
+| Reply card with "Apply to labour plan" (never automatic) | partial | partial | no | The generic card offers "Act on this" for the enabling tool (`info-desk.tsx:347-365`); there is no labour plan to apply to. |
+| Advice-only rule | partial | partial | partial | Advice never changes a wage directly, but `pay_payroll` refuses when the latest union advice is stale or below 0.6 (`labor-payroll.ts:51-60`; `consultation.ts:1308-1333`) - an advisory reply acting as a payroll block. |
+| Standing-neutral stated honestly | partial | partial | no | `union_rep` has no `COUNTERPARTY` key (`reputation.ts:17-44`), so no record or bar appears - but no panel says "standing-neutral" either. |
+| Brief composer with counter and examples | no | partial | partial | The brief is a plain string (`registry/consultation.ts:348-354`), rendered in the generic dialog (`action-catalog.ts:2676-2683`); the 12-character minimum is server-side (`consultation.ts:102-103,414-416`). |
+| Role picker by name and current wage | no | partial | no | `hire_worker` takes a free `role` string (`labor.ts:344-350`); there is no role picker tied to a wage band. |
+| Wage bounded by the published band | no | partial | no | The band is enforced at hire (`labor.ts:440-490`); the only later wage change is a percentage raise inside `pay_bonus` (`labor.ts:1950-2040`), not a band-bounded stepper. |
+| Duplicate/out-of-scope/no-cash handled | partial | partial | partial | The engine returns distinct codes (`consultation.ts:376-428,476-478`); the generic form shows the code through the error path, without specialist-specific copy. |
+| In-dialog receipts | no | no | no | No consult receipt or payroll-change receipt component exists; the payroll board and ledger are the only records (`people-desk.tsx:995-1070`; `integrity-desk.tsx:456`). |
+| AI decision line "advice only, no term changed" | no | no | no | The trace humanizes tool names only (`decision-trace-panel.tsx:44-60`); `consult_union_rep` and `manage_consultation` map to no domain (`decision-trace.ts:1-20`). |
 
 ## Gaps
 
-- `workforce-panel.tsx` and `people-desk.tsx` have no "Representation" section, no `Ask the union rep` button and no standing or standing-neutral note.
-- `consult_union_rep` (`registry/consultation.ts:324`) is not in the chore catalog, so it appears only as a generic specialist entry (`action-catalog.ts:1250`); the brief is a raw textarea with no role, current wage or condition context.
-- The one-night lag has no visible countdown ("Replies tonight"), no pending chip and no reply card; the advice is a generic record field in `InfoDesk`.
-- The reply has no trade-off line. The engine returns a suggestion and confidence (`consultation.ts:1176`), but the UI never says "higher wage costs $X/day, may improve retention".
-- No labour plan: wage bands per role, condition toggles with cost, and a before/after payroll estimate do not exist as a surface, even though the payroll board shows hourly rates (`people-desk.tsx:371`).
-- The payroll gate is invisible until it fails: `pay_payroll` returns `ADVICE_EXPIRED` or `BELOW_ACTION_THRESHOLD` with a reason and consult id (`unionRepLabourBlock`, `consultation.ts:1222`), but nothing warns before the player tries to pay, and `language.ts:32` does not explain the codes.
-- Stale advice expires after 90 days (`consultation.ts:105`); a labour decision can silently inherit an old reply with no "expired" marker.
-- Cancelling refunds the $50 (union rep is in the refundable pair, `consultation.ts:1424`), but the cancel form does not state the refund or the standing outcome.
-- `AIScreen`: no decision line "advice only, no term changed"; the trace lists `consult_union_rep` and `manage_workforce` as tool names.
+- The crew panel has no "Representation" section, no rep standing and no link to a labour plan (`people-desk.tsx:995-1070`).
+- The one-night consult is buried in the Info desk inbox, away from the wage decision it informs (`info-desk.tsx:1797-1815`).
+- The payroll block turns advice into authority: a stale or cautious reply can stop `pay_payroll` entirely (`labor-payroll.ts:51-60`; `consultation.ts:1308-1333`), which contradicts the prompt's "the rep does not set wages" and the UI never explains the hold.
+- Only union-rep advice gets an expired alert, so the asymmetry is deliberate but undocumented in the UI (`consultation.ts:1516-1534`).
+- There is no labour plan: wage bands, condition toggles, before/after payroll and retention notes have no surface.
+- A missing wage value becomes $0/hr, because `crew-plan.ts:249-250` defaults to 0 and `people-desk.tsx:1112-1114` prints it as money for everyone except the owner.
+- The role at hire is a free-text string (`labor.ts:344-350`), so a typo discovers the valid list only through an error.
+- `consult_union_rep` and `manage_consultation action=request` are two forms for the same product (`registry/consultation.ts:32-34,337-392`), with no signposting.
+- The brief is silently truncated to 500 characters when stored (`consultation.ts:512`), and no 4000-character maximum is enforced, so a long account of a crew grievance loses detail the reply never mentions.
+- No receipt states the $50 fee, "replies tonight" and "advice only"; no payroll receipt states old -> new and the per-day delta.
+- The budget counters on the alert are dropped by the reply card (`consultation.ts:1447-1460` versus `info-desk.tsx:153-172`).
 
 ## Proposed UX
 
-Add a **Labour plan** card to the People desk and integrate the rep into the crew panel.
-
-- **Crew-panel integration:** a "Representation" section with the rep's standing or an explicit "standing-neutral" line, and an `Ask the union rep` button beside the wage summary.
-- **Union rep panel:** "$50 · replies tomorrow · labour specialist", a one-line scope note ("advises on wages and conditions; does not set terms"), and a cheapest/fastest badge.
-- **Brief composer:** role prefilled, current wage, the condition in question, a live 12-character counter with examples, a fee line and budget chips.
-- **Reply card:** a plain-language recommendation, the trade-off estimate ("+$0.50/hr costs $40/day, may improve retention"), confidence, and `Open labour plan` instead of an auto-apply button.
-- **Labour plan:** a wage-band table per role (min / current / band max, retention signal), condition toggles with their cost, and a before/after payroll estimate with a confirm.
-- **Consult tracker:** pending / ready with the reply night ("Replies tonight"), and a "still waiting" state past the night.
-- **Gate explanation:** when payroll is held by stale or low-confidence advice, the payroll card says why and offers `Rebook the union rep` or `Read the advice`.
-- **Cancellation:** a dialog stating "Fee refunded $50; no standing change" before confirming.
-
-Primary flow: labour decision -> inspect crew and payroll -> consult -> wait one night -> read the advice and trade-off -> open the labour plan -> apply or decline -> payroll updates.
+- **Crew panel -> Representation.** A compact section: "Union representative · standing-neutral · $50 · replies tomorrow", a "Labour plan" link and an "Ask the rep" button. No fake reputation bar.
+- **Labour plan card.** A wage-band table per role with numeric values and a text summary, condition toggles with their daily cost, and a before/after payroll line. The current wage is a row, never a heat map.
+- **Consult composer.** Role picker by name and current wage, the condition in question, a brief with a live counter and an example, and the reply night beside Submit.
+- **Pending chip.** "Replies tonight" as text in the chip's accessible name, with the decision's closing date next to it.
+- **Same-day warning.** "The rep replies tomorrow - this decision closes today. Decide now or delay it." with both buttons.
+- **Reply card.** A plain recommendation, the trade-off in the same units as the plan ("+$2/hr costs $96/day, may improve retention"), confidence, and "Open labour plan" instead of an auto-apply button. An advice-only banner sits above it.
+- **Wage change sheet.** The deal before Confirm as one block: wage band, new rate, payroll delta per day, retention note. A receipt afterwards: old -> new, delta per day, crew affected.
+- **Payroll hold.** If the union block is to stay, show it on the payroll board as "Union advice needs refresh before payroll" with the consult id and the rebook action - not a bare error.
 
 ## Data and server needs
 
-- Add a `labour` projection to `TurnContext`: wage bands per role, condition options with cost, before/after payroll estimate, retention signal and morale.
-- Add `consultations` with union-rep advice (suggestion, confidence, arrival day, stale flag, gate state) and consultation ids to `entity-options.ts`.
-- Project the `payrollGate` state from `unionRepLabourBlock` (`consultation.ts:1222`) so the payroll card can warn before the action fails.
-- Add an explicit `standingNeutral: true` marker for the union rep rather than a silent absence.
-- Add `LabourPlanView` and `WageBandView` to `protocol.ts`, sourced from the payroll engine (`catalog.labour.wage_bands`) so the cost shown matches the charge.
-- Map the expired/below-threshold codes to player copy and the rebooking action.
+- Add a labour-desk projection with wage bands (`catalog/labour.ts:29-48`), current wages, condition costs, payroll delta and the latest union advice (`consultation.ts:1262-1299`).
+- Expose the union advice and its block consistently: either the advice is advisory and `pay_payroll` stops refusing (`labor-payroll.ts:51-60`), or the block is surfaced as a first-class state with its remedy (`consultation.ts:1308-1333`).
+- Extend `ConsultationAlert` (`consultation.ts:1394-1434`) with `bias`, `accuracy`, `adviceOnly` and `replyKind`.
+- Publish a before/after payroll estimate from the labour system instead of recomputing wages in the UI.
+- Return structured wage-band validation (min, max, band key) so the hire form can render a stepper (`labor.ts:440-490`).
+- Fix the missing-wage default: `crew-plan.ts:249-250` should keep `undefined` so the UI can print "not published".
+- Deduplicate the two booking tools in the action catalog, or label the alias as the same product (`registry/consultation.ts:32-34,337-392`).
 
 ## Accessibility
 
 - Wage bands are a table with numeric values and a text summary, not a colour heat map.
-- The one-night countdown is text ("Replies tonight").
-- Money is dollars; wages are per day with units, consistently with the payroll board (`people-desk.tsx:371`).
+- The one-night countdown is text ("Replies tonight"), and it is in the consult chip's accessible name.
+- Money in dollars; wages per day or hour with units.
 - Reply arrival is announced in a live region.
 - Reduced motion removes rep-walk animations; the advice text remains.
-- The brief box shows a character count and an example.
+- At 360 px wage bands become stacked rows per role with no horizontal overflow, and condition toggles keep 44 px targets.
+- Axe is clean for serious/critical, toggle labels match visible text, and the brief box shows a character count and an example.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student has hired a worker and can see wages and conditions in the crew panel.
+- **Prerequisites:** the student has hired a worker and can see wages and conditions in the crew panel (`people-desk.tsx:1105-1114`).
 - **Likely misconception:** "the union rep sets the wage." The reply is advice only; the labour plan is where the player applies a change.
 - **First success:** ask the rep once with a short brief, read the recommendation, then make or decline a wage change in the labour plan.
 - **Teaching order:** the pending wage decision, the cheap fast consult, the wage-band comparison, then the player's own decision.
@@ -86,11 +92,12 @@ Primary flow: labour decision -> inspect crew and payroll -> consult -> wait one
 
 ## Usability risks
 
-- **Missing a same-day decision while waiting for the reply** - prevention: the labour card warns when the decision closes before the reply; recovery: the choice is `Decide now` or `Delay it`, both explicit.
+- **Missing a same-day decision while waiting for the reply** - prevention: the labour card warns when the decision closes before the reply; recovery: decide now or delay, both explicit.
 - **Assuming advice changed the wage** - prevention: the reply carries an advice-only banner; recovery: the labour plan records who changed what.
-- **Trust risk - treating the wage-band estimate as the payroll bill** - prevention: bands are a table with numeric values and text, the before/after payroll figure is labelled an estimate until confirm, and the settled payroll line is shown afterwards in dollars per day; recovery: the journal compares the estimate with the actual payroll change.
-- **Misreading a wage band as a recommendation** - prevention: bands are a table, not a heat map; recovery: the reply's trade-off line ("higher wage costs $X/day") grounds the choice.
-- **Expecting a standing effect that does not exist** - prevention: the panel states when the rep is standing-neutral; recovery: no decorative reputation bar appears.
+- **Trust risk: an advisory reply blocking payroll** - prevention: the payroll board names the union hold and its remedy; recovery: one click rebooks or opens the consult (`labor-payroll.ts:51-60`).
+- **Misreading a wage band as a recommendation** - prevention: bands are a table with numeric values and text, not a heat map; recovery: the reply's trade-off line grounds the choice.
+- **A missing wage-band value shown as $0/day** - prevention: an unpublished band reads "not published" (`crew-plan.ts:249-250`); recovery: the reply remains the guidance and the plan says the band is unknown.
+- **A disabled Apply with no reason** - prevention: the change button names what blocks it (reply pending, payroll cap, unchanged value) beside the control; recovery: the plan links to the fix.
 
 ## Emotional experience and pacing
 
@@ -101,9 +108,9 @@ Primary flow: labour decision -> inspect crew and payroll -> consult -> wait one
 
 ## Juice and feedback moments
 
-- **Reply ready** (level 2): the consult chip flips to ready with a live-region notice; reduced motion: static chip; sound: soft bell, opt-in.
-- **Wage change applied** (level 2): the payroll estimate updates and the journal records the change; reduced motion: final numbers; sound: pencil scratch, opt-in.
-- **Same-day warning** (level 1): the card shows "replies tomorrow" against the closing date; reduced motion: same; sound: none. Manual stays at level 1, the cockpit at 0-1, evidence at 0.
+- **Reply ready** (Guided Farm 2 / Manual 1 / AI 0): the consult chip flips to ready with a live-region notice; reduced motion: static chip; sound: soft bell, opt-in.
+- **Wage change applied** (Guided Farm 2 / Manual 1 / AI 0): the payroll estimate updates and the journal records the change; reduced motion: final numbers; sound: pencil scratch, opt-in.
+- **Same-day warning** (Guided Farm 1 / Manual 1 / AI 0): the card shows "replies tomorrow" against the closing date; reduced motion: same; sound: none.
 
 ## Open questions
 
@@ -113,9 +120,6 @@ Primary flow: labour decision -> inspect crew and payroll -> consult -> wait one
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] A student can consult the rep, read the advice and then make or decline a wage change.
 - [ ] The advice alone changes no wage or condition.
 - [ ] The $50 fee posts once and the one-night lag is visible.
@@ -123,26 +127,16 @@ Primary flow: labour decision -> inspect crew and payroll -> consult -> wait one
 - [ ] The rep's standing effect is stated honestly.
 - [ ] Out-of-scope, duplicate and no-cash paths are specific and charge nothing wrongly.
 - [ ] The pending consult and its reply night are inspectable.
+- [ ] The consult and payroll-change receipts stay in-dialog, and the reply alone never changes a wage.
+- [ ] The brief is bounded with a counter, the role is a picker named by visible state, and the wage is bounded by the band with the payroll delta shown before Confirm.
+- [ ] A missing wage-band value reads "not published", never $0.
+- [ ] If union advice blocks payroll, the block and its remedy are visible on the payroll board.
+- [ ] At 360 px there is no overflow, targets meet 44 px, the flow is keyboard-complete with Escape and focus return, and axe is clean for serious/critical.
+- [ ] A test names the advice-only rule and the fee-posts-once rule.
 
 ## Core dependencies (out of scope)
 
-- The full labour system, retention model and how advice affects decisions are engine-owned (`consultation.ts:1176`); the UX surfaces the numbers that exist.
+- The full labour system, retention model and how advice affects decisions are engine-owned. The UX surfaces the numbers that exist.
 - Whether a union relationship should carry standing or bargaining consequences is a core design question; the UI does not invent them.
+- Whether union advice should gate payroll is a core rule; the UI must reflect whatever rule ships, but the current gate contradicts the advice-only framing.
 - Worker home life and off-duty stories are explicitly out of scope.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
-  - consult reply card
-- **Still open** (this report's own Gaps):
-  - `workforce-panel.tsx` and `people-desk.tsx` have no "Representation" section, no `Ask the union rep` button and no standing or standing-neutral note. - still open
-  - `consult_union_rep` (`registry/consultation.ts:324`) is not in the chore catalog, so it appears only as a generic specialist entry (`action-catalog.ts:1250`); the brief is a raw textarea with no role, current wage or condition context. - _likely addressed - verify_ (wave: "consult reply card")
-  - The one-night lag has no visible countdown ("Replies tonight"), no pending chip and no reply card; the advice is a generic record field in `InfoDesk`. - still open
-  - The reply has no trade-off line. The engine returns a suggestion and confidence (`consultation.ts:1176`), but the UI never says "higher wage costs $X/day, may improve retention". - _likely addressed - verify_ (wave: "consult reply card")
-  - No labour plan: wage bands per role, condition toggles with cost, and a before/after payroll estimate do not exist as a surface, even though the payroll board shows hourly rates (`people-desk.tsx:371`). - still open
-  - The payroll gate is invisible until it fails: `pay_payroll` returns `ADVICE_EXPIRED` or `BELOW_ACTION_THRESHOLD` with a reason and consult id (`unionRepLabourBlock`, `consultation.ts:1222`), but nothing warns before the player tries to pay, and `language.ts:32` does not explain the codes. - _likely addressed - verify_ (wave: "consult reply card")
-  - Stale advice expires after 90 days (`consultation.ts:105`); a labour decision can silently inherit an old reply with no "expired" marker. - _likely addressed - verify_ (wave: "consult reply card")
-  - Cancelling refunds the $50 (union rep is in the refundable pair, `consultation.ts:1424`), but the cancel form does not state the refund or the standing outcome. - _likely addressed - verify_ (wave: "consult reply card")
-  - `AIScreen`: no decision line "advice only, no term changed"; the trace lists `consult_union_rep` and `manage_workforce` as tool names. - _likely addressed - verify_ (wave: "consult reply card")
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

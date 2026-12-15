@@ -42,6 +42,8 @@ You are the steady hand of a mixed smallholding. The brooder is warm, the litter
 | Check parasites | Chore board | Herd | Posts a parasite check |
 | Walk guardian dogs | Dog card | Herd | Records the walk and its control |
 | Opt into predation | Predation panel | Herd | Registers predation management for the herd |
+| Register a herd | Species card | Herd | A herd picker limited to eligible species; a repeat registration is disabled with "already registered" |
+| Warm the brooder | Brooder panel | Herd, setting | A bounded warmth control in C with the safe band marked, the default inside it and the current temperature beside it |
 
 ## Screens and panels
 
@@ -59,6 +61,8 @@ You are the steady hand of a mixed smallholding. The brooder is warm, the litter
 - **After commitment:** a stamp with a date, the state change, and the inventory or care note.
 - **Warnings:** brooder cooling, litter below threshold, chore overdue, dog walk overdue, predation risk rising.
 - **Never hide:** the cost, the interval, or whether a stamp has a consumer. A chore that records a stamp but changes nothing must be labelled as a record-only chore rather than implying an effect.
+- **In-dialog receipt:** each chore keeps its receipt in the dialog - seal, chore, herd, cost, the state change ("litter 62 -> 90") and the next due day - until the player dismisses it.
+- **Deal before commitment:** the review repeats cost, labour, interval reset and expected effect on one screen, and Back keeps the herd and chore instead of returning to the board.
 
 ## Progression and unlocks
 
@@ -88,6 +92,8 @@ You are the steady hand of a mixed smallholding. The brooder is warm, the litter
 - The brooder band and litter bar have text values.
 - Reduced motion removes stamp animation; sound is opt-in.
 - 8th-grade copy; brooder, litter, parasite check and guardian dog explained on first use.
+- At 360 px the chore board rows stack with no horizontal overflow, and chore buttons, species tabs and steppers keep 44 px targets.
+- Axe reports no serious or critical violations on the chore board and panels; the species tabs are named to match their visible labels and the brooder band is text.
 
 ## Player mental model and learnability
 
@@ -103,6 +109,8 @@ You are the steady hand of a mixed smallholding. The brooder is warm, the litter
 - **A stamp is assumed to change the animal** - prevention: each chore row shows its consumer ("litter -> condition", "eggs -> inventory", "hoof -> health note") or says "record only"; recovery: the state history shows what changed.
 - **The dog walk is assumed to stop predation** - prevention: the predation panel distinguishes the walk from registered controls; recovery: install a control and see the risk change.
 - **Trust risk: eggs are valued at a constant that is not the live price** - prevention: the egg value is labelled as an estimate or a fixed reference; recovery: the sale price is shown when eggs are sold.
+- **A chore button is disabled with no visible reason** - prevention: "not due" and "already registered" rows carry the next day or the state on their face; recovery: the row links to the interval explanation.
+- **The egg value is missing and read as $0** - prevention: an unpublished price shows "value not published" with any range labelled estimate; recovery: the sale price appears when eggs are sold.
 
 ## Emotional experience and pacing
 
@@ -136,6 +144,11 @@ You are the steady hand of a mixed smallholding. The brooder is warm, the litter
 - [ ] Missed chores produce an observable notice and any neglect penalty on both owner-run and crewed farms.
 - [ ] The guardian-dog walk and predation management are shown as separate effects on risk.
 - [ ] The season summary separates technical support from economic viability.
+- [ ] No raw tool name, JSON or species id appears on the chore board; herds are chosen from a labelled picker.
+- [ ] Brooder warmth is bounded, unit-labelled and defaulted inside the safe band, with the current temperature beside it.
+- [ ] A not-due or already-registered action is disabled with its reason and next day on its face.
+- [ ] The review shows cost, labour, interval reset and effect before commitment, and each chore ends in an in-dialog receipt.
+- [ ] At 360 px the board has no horizontal overflow and 44 px targets, axe is serious/critical clean, and Escape closes with focus returned to the chore row.
 
 ## Core dependencies (out of scope)
 

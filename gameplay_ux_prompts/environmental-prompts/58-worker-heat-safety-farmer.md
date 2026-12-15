@@ -40,6 +40,9 @@ You are responsible for people, not just crops. The afternoon is 34 °C, the cre
 | Buy or issue PPE | Safety desk > Gear | Crew, gear | Raises coverage; cost shown |
 | Certify an operator | Safety desk > Training | Worker, course | Certification after a course; cost and days |
 | Review an incident | Incident record | Incident | Cause, loss, and the lesson line |
+| Confirm an assignment | Gate dialog > Confirm | Worker picker (with certification and PPE state), order | Records the assignment; a refused gate shows the missing requirement |
+
+- Assignment controls: the worker is a picker grouped available, fatigued, off-shift and uncertified with the reason under each; hours are bounded to the shift length with a stepper; gear and course are labelled selects with cost and days.
 
 ## Screens and panels
 
@@ -57,6 +60,8 @@ You are responsible for people, not just crops. The afternoon is 34 °C, the cre
 - **After commitment:** work done, incidents booked with their cause and loss, and the owner-workload delta.
 - **Warnings:** a hot day with a long shift scheduled, an uncertified operator on a machine, low PPE coverage, a fatigue meter in the red.
 - **Never hide:** that the heat factor is a risk, not a certainty; that PPE reduces but does not eliminate injury; that an incident costs cash, hours and the owner's capacity; and that a forged flag is not a real protection.
+- **In-dialog receipt:** the gate dialog ends with a receipt - assigned or refused, the worker, the requirement, the condition, and the heat band at the time - kept until dismissed.
+- **Deal visible before commitment:** the confirm step shows the heat band, the strain estimate for the hours and the PPE effect (labelled estimate) before the assignment is booked.
 
 ## Progression and unlocks
 
@@ -87,6 +92,8 @@ You are responsible for people, not just crops. The afternoon is 34 °C, the cre
 - Temperatures in °C, money in currency, hours in `h`, all with tabular figures.
 - Reduced motion: the heat band is static; incident lines appear settled.
 - Plain copy for "strains", "certification" and "PPE", each explained on first use.
+- At 360 px the gate dialog keeps the verdict, the missing requirement and the enabling verb above the buttons with no horizontal overflow; the buttons are 44 px.
+- Axe reports no serious or critical violations with the gate dialog open; the fatigue meter has a numeric name and the heat band's name includes the peak temperature.
 
 ## Player mental model and learnability
 
@@ -102,6 +109,8 @@ You are responsible for people, not just crops. The afternoon is 34 °C, the cre
 - **PPE is assumed to remove the risk** - prevention: "reduces the rate" wording and a nonzero floor shown; recovery: the incident record's cause.
 - **A refused assignment looks like a bug** - prevention: the gate names the missing requirement and the enabling verb; recovery: the training or issue action.
 - **An incident's cost is under-read** - prevention: cash, hours and owner workload on one line; recovery: the week summary.
+- **PPE purchase is a hidden cost** - prevention: the cost sits on the gear control and in the deal line; recovery: the week summary's safety spend.
+- **The fatigue meter looks decorative** - prevention: it carries hours and a red state with a word; recovery: the shorten-shift suggestion.
 
 ## Emotional experience and pacing
 
@@ -134,6 +143,11 @@ You are responsible for people, not just crops. The afternoon is 34 °C, the cre
 - [ ] An uncertified or unprotected assignment is refused with the missing requirement and the enabling action.
 - [ ] An incident books a real cash, hours and workload loss and stays in the record with its cause.
 - [ ] Forged certification or PPE flags are rejected and the verified state is shown.
+- [ ] No raw worker, order or course id appears; workers are grouped pickers with their certification and PPE state.
+- [ ] The heat band, strain estimate and PPE effect are labelled estimates and shown before the assignment commits.
+- [ ] The gate ends in an in-dialog verdict receipt with the missing requirement and the enabling action, kept in the journal.
+- [ ] An incident line carries cash, hours and owner workload together and stays in the record.
+- [ ] A test names the uncertified sprayer refusal and asserts the training verb renders.
 
 ## Core dependencies (out of scope)
 

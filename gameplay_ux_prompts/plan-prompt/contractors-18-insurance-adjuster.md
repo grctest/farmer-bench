@@ -43,6 +43,10 @@ Hail flattens your corn on a Tuesday. You have three days to report it, a week b
 | Enroll non-crop policy | Office | Livestock/building, coverage | Adds a non-crop policy |
 | View coverage calendar | Office | - | All deadlines for the year |
 
+- **Loss report form:** field, crop and event are pickers (the event list only shows covered event types for the chosen policy); the loss date is a date control defaulted to today; the estimated loss is a bounded whole-dollar number with a "$" unit and a hint that it is an estimate the adjuster will revise.
+- **Pickers over ids:** claims, policies and fields are chosen by name and status ("Corn 2026 - filed, in adjuster hold"), with a claim id only in the tracker's hover title.
+- **Clocks as words:** every deadline reads as a date plus remaining time ("June 15 - 51 hours left"), and hours/days are always the same units across the banner, tracker and appeal.
+
 ## Screens and panels
 
 - **Insurance office:** policy cards for each insured crop and non-crop line, with coverage level, premium, active/lapsed status and a "Renew" or "Enroll" button.
@@ -61,6 +65,8 @@ Hail flattens your corn on a Tuesday. You have three days to report it, a week b
 - **Appeal:** the four outcomes are distinct and explained - the claim was never denied, the appeal was late, evidence was insufficient, or the appeal was accepted and the claim paid.
 - **Settlement:** indemnity posts once; the premium line remains.
 - Late notice is not backdated; the clock is honest.
+- **Filing receipt:** reporting a loss ends in an in-dialog receipt - claim number (in words), coverage and deductible applied, hours remaining on the notice clock, the adjuster decision day, and the appeal deadline - with "View claim" and "Done".
+- **Deal before commitment:** before the report is filed, the form shows the policy, coverage level, deductible, hours left to report and what evidence helps, so the player sees the whole claim picture before committing.
 
 ## Progression and unlocks
 
@@ -94,6 +100,9 @@ Hail flattens your corn on a Tuesday. You have three days to report it, a week b
 - Event types are described in plain words, not internal IDs.
 - Reduced motion removes pulsing banners; an urgent text badge remains.
 - Forms keep field/crop/event/date first and collapse optional notes.
+- The report form is a labelled dialog: focus lands on the field picker, Escape closes with a discard guard while the claim draft is unsaved, and focus returns to the disaster banner.
+- At 360 px the tracker steps, coverage calendar and appeal checklist stack in one column with no horizontal overflow; "Report loss" and the evidence attach controls are 44 px targets.
+- Axe reports no serious or critical violations with the report form and appeal composer open; the countdown's accessible name includes the hours left, matching the visible text.
 
 ## Player mental model and learnability
 
@@ -109,6 +118,8 @@ Hail flattens your corn on a Tuesday. You have three days to report it, a week b
 - **Assuming a hold is a denial** - prevention: the tracker shows Adjuster hold (7 days) as its own step with the decision day; recovery: the decision card explains the outcome and the appeal window.
 - **Appealing without evidence** - prevention: the appeal composer lists evidence items with strength hints; recovery: the insufficient-evidence outcome is distinct and the appeal can be retried inside 60 days.
 - **Choosing an ineligible event for prevented planting** - prevention: the picker greys out ineligible events with a reason; recovery: the note explains why and what qualifies.
+- **The estimated loss read as the payout** - prevention: the report form labels the figure "your estimate - the adjuster revises it" and the decision card shows the settled indemnity separately; recovery: the settlement card puts estimate beside actual.
+- **A trailing 72-hour clock with no visible reason** - prevention: the banner always states the remaining hours and the time the window closes; recovery: a late claim is labelled honestly with what can still be done.
 
 ## Emotional experience and pacing
 
@@ -140,6 +151,11 @@ Hail flattens your corn on a Tuesday. You have three days to report it, a week b
 - [ ] Indemnity posts once to cash and NAV, with the premium line visible.
 - [ ] A blocked claim names the reason and the fix.
 - [ ] The claim remains inspectable after settlement.
+- [ ] No raw tool name, status code or JSON appears on the office; a late claim and a blocked claim are shown as plain sentences.
+- [ ] The loss report form uses pickers for field, crop and event, and the event list offers only covered types with the rest explained.
+- [ ] The estimated loss is labelled as an estimate with a dollar unit, and the settled indemnity is shown separately.
+- [ ] Filing ends in an in-dialog receipt showing hours left, decision day and appeal deadline before the dialog closes.
+- [ ] A 360 px render of the tracker has no horizontal overflow, and axe reports no serious or critical violations with the report form open.
 
 ## Core dependencies (out of scope)
 

@@ -54,5 +54,5 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 - New or renamed symbols: `src/farmbench/engine/dairy-operations.ts#headWeightedTankTempC`, `src/farmbench/engine/livestock-constants.ts#WELFARE_MINIMUM_STANDARD`.
 - Relevant changed files: `src/farmbench/engine/dairy-operations.ts`, `src/farmbench/engine/livestock-tick.ts`, `src/farmbench/tools/registry/animal-care.ts`, `src/farmbench/engine/observe-alerts.ts`.
 - Resolved since the matching audit: WARM_TANK dead code, the cold-chain counterfactual and the alert enabling tool are resolved.
-- Remaining high-priority caveat: [Medium] `headWeightedTankTempC` has no live caller yet, so the status dump share is still binary and no action ends a cooler failure.
+- Remaining high-priority caveat: [High] the night-emergency cooler path fabricates and multiplies the dump loss, and no action ends an active cooler-failure event.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/heat-milk-cold-chain-farmer/findings-and-fixes.md`.

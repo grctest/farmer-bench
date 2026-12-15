@@ -1,4 +1,15 @@
 import { type Static, Type } from '@sinclair/typebox';
+import {
+  JOB_DAYS_MAX,
+  JOB_RUNS_MAX,
+  JOB_SEASON_MODELS_MAX,
+  JOB_SEASON_SEEDS_MAX,
+  JOB_YEARS_MAX,
+  SESSION_SPAN_DAYS,
+} from '../../../farmbench/providers/job-limits.ts';
+import { PROVIDER_IDS, type ProviderId } from './benchmark.ts';
+
+export type { ProviderId };
 
 export const SCHEMA_VERSION = 1 as const;
 
@@ -51,10 +62,18 @@ export type FarmOutcome =
   | 'interrupted';
 export type AutonomyMode = 'manual' | 'advisor' | 'copilot';
 export type AutonomyLabel =
-  'ai' | 'ai-assisted' | 'human' | 'human-advisor' | 'hybrid';
+  | 'ai'
+  | 'ai-assisted'
+  | 'human'
+  | 'human-advisor'
+  | 'hybrid';
 export type ObservabilityLevel = 'full' | 'noisy' | 'delayed' | 'missing';
 export type PerturbationProfileId =
-  'baseline' | 'reworded' | 'renamed' | 'reordered' | 'units';
+  | 'baseline'
+  | 'reworded'
+  | 'renamed'
+  | 'reordered'
+  | 'units';
 
 export interface HealthView {
   readonly status: 'ok';
@@ -80,12 +99,32 @@ export interface ConfigView {
     readonly ollama: boolean;
   };
   readonly ollamaBaseUrl: string;
+  readonly opencodeBaseUrl: string;
   readonly maxParallelRuns: number;
   readonly observability: ObservabilityLevel | null;
   readonly perturbation: PerturbationProfileId | null;
   readonly stance: string | null;
   readonly validateAlways: boolean;
   readonly version: string;
+}
+
+/** One model advertised by a provider, with its capability metadata. */
+export interface ProviderModelView {
+  readonly id: string;
+  readonly contextTokens: number;
+  readonly supportsTools: boolean;
+}
+
+/** Provider catalog for the AI cockpit model picker. */
+export interface ProviderModelsView {
+  readonly provider: string;
+  readonly preflight: { readonly ok: boolean; readonly message: string };
+  readonly models: readonly ProviderModelView[];
+  readonly fetchedAt: string;
+  /** True when served from the server's short-lived catalog cache. */
+  readonly cached: boolean;
+  /** Redacted discovery failure; the model list is empty when present. */
+  readonly error?: string;
 }
 
 export interface CatalogToolView {
@@ -125,6 +164,7 @@ export interface RunListItem {
   readonly runId: string;
   readonly seasonId?: string;
   readonly outcome?: FarmOutcome;
+  readonly failureClass?: string;
   readonly navCents?: number;
   readonly navBasis?: 'holding' | 'forced';
   readonly profitable?: boolean;
@@ -284,11 +324,99 @@ export interface ValiditySecurityView {
   readonly note: string;
 }
 
+/** One supplied-versus-recomputed baseline field: NAV or finalHash. */
+export interface BaselineFieldView {
+  readonly field: 'nav' | 'finalHash';
+  readonly unit: 'cents' | 'hash';
+  /** The committed claim; never authority. */
+  readonly suppliedNavCents?: number;
+  readonly suppliedHash?: string;
+  /** Present only when a rerun artifact exists; absent means not recomputed. */
+  readonly recomputedNavCents?: number;
+  readonly recomputedHash?: string;
+  readonly deltaCents?: number;
+  readonly state: 'match' | 'mismatch' | 'not-recomputed';
+  readonly detail: string;
+}
+
+/** One baseline row: committed seed digest plus its supplied claim state. */
+export interface BaselineRowView {
+  readonly id: string;
+  readonly driverId: string;
+  /** One-way digest of the committed seed; the seed itself is never sent. */
+  readonly seedDigest: string;
+  readonly suppliedOutcome?: string;
+  readonly recomputedOutcome?: string;
+  readonly state: 'verified' | 'mismatch' | 'not-recomputed';
+  readonly fields: readonly BaselineFieldView[];
+}
+
+/**
+ * State of the baseline rerun artifact. The strict recompute is a CLI
+ * operation whose output is not persisted with a run, so the state is
+ * `not-reported` - never a match.
+ */
+export interface BaselineRerunView {
+  readonly state: 'not-reported';
+  readonly command: string;
+  readonly reason: string;
+}
+
+/**
+ * Committed baseline evidence with its trust level made explicit. The gate is
+ * `fail-closed` only when the strict rerun decided it; a gate that accepted
+ * supplied values is `advisory` and is never rendered as passing.
+ */
+export interface BaselineEvidenceView {
+  readonly gate: 'fail-closed' | 'advisory';
+  readonly gateLabel: string;
+  readonly state: 'verified' | 'mismatch' | 'not-recomputed';
+  readonly seedDigestScheme: string;
+  readonly artifactPath: string;
+  readonly rows: readonly BaselineRowView[];
+  readonly rerun: BaselineRerunView;
+  readonly note: string;
+}
+
+/** One evidence section: present and passing are separate facts. */
+export interface ValiditySectionRowView {
+  readonly gateId: string;
+  readonly name: string;
+  readonly required: boolean;
+  readonly present: boolean;
+  readonly passing: boolean;
+  /** Where the section came from: a stored release report, or nothing. */
+  readonly source: 'release report' | 'not stored';
+  readonly state: 'pass' | 'fail' | 'missing' | 'not-evaluated';
+}
+
+/**
+ * Section checklist and missing-id report projected from the release report
+ * attached to the run, plus how the release workflow consumes completeness.
+ */
+export interface ValidityCompletenessView {
+  readonly rows: readonly ValiditySectionRowView[];
+  readonly requiredIds: readonly string[];
+  readonly presentCount: number;
+  readonly passingCount: number;
+  readonly missingIds: readonly string[];
+  readonly failingIds: readonly string[];
+  readonly complete: boolean;
+  readonly wiring: {
+    readonly releaseConsults: boolean;
+    readonly step: string;
+    readonly detail: string;
+  };
+  readonly note: string;
+}
+
 export interface ValiditySummaryView {
   readonly rows: readonly ValidityGateRowView[];
   readonly releaseReady: boolean;
   readonly note?: string;
   readonly security?: ValiditySecurityView;
+  readonly baselines?: BaselineEvidenceView;
+  readonly completeness?: ValidityCompletenessView;
 }
 
 /**
@@ -324,6 +452,12 @@ export interface LensCardView {
   readonly carefulHash: string;
   readonly controlHash: string;
   readonly pass: boolean;
+  /**
+   * Recorded profitability of this lens seed from the artifact's season
+   * attempts. Absent when the artifact has no attempt for the seed, in which
+   * case the card says not reported rather than assuming a loss.
+   */
+  readonly seedProfitable?: boolean;
   readonly proxy?: boolean;
   /** Stable short id of the arm pair; lenses with identical arms share it. */
   readonly pairId: string;
@@ -514,6 +648,8 @@ export interface SeasonAttemptView {
   readonly excludedFromRanking: boolean;
   readonly stateHash: string;
   readonly simulatedDays?: number;
+  /** Days sharing one conversation; 1 is the per-day default. */
+  readonly sessionSpanDays?: number;
 }
 
 export interface SeasonListItem {
@@ -553,6 +689,8 @@ export interface LeaderboardView {
   readonly seasonId: string;
   readonly basis?: string;
   readonly reason?: string;
+  /** Days sharing one conversation; 1 is the per-day default. */
+  readonly sessionSpanDays?: number;
   readonly entries: readonly LeaderboardEntryView[];
 }
 
@@ -602,6 +740,8 @@ export interface SeasonReportView {
   readonly sealStatus: 'sealed' | 'legacyUnsealed';
   readonly totals: unknown;
   readonly failures: Record<string, number>;
+  /** Days sharing one conversation; 1 is the per-day default. */
+  readonly sessionSpanDays?: number;
   readonly leaderboard: LeaderboardView;
 }
 
@@ -684,7 +824,11 @@ export interface SeasonProgressEventView {
 export type JobKind = 'run' | 'season';
 
 export type JobStatus =
-  'queued' | 'running' | 'completed' | 'failed' | 'canceled';
+  | 'queued'
+  | 'running'
+  | 'completed'
+  | 'failed'
+  | 'canceled';
 
 export interface JobProgressView {
   readonly attemptsTotal?: number;
@@ -696,6 +840,8 @@ export interface JobProgressView {
 export interface JobView {
   readonly jobId: string;
   readonly kind: JobKind;
+  /** Season this job writes, when it launches a season or an ai run. */
+  readonly seasonId?: string;
   readonly status: JobStatus;
   readonly createdAt: string;
   readonly startedAt?: string;
@@ -737,6 +883,17 @@ const DifficultySchema = Type.Union([
   Type.Literal('stress'),
 ]);
 
+/** Days sharing one provider conversation; defaults to one day. */
+const SessionSpanSchema = Type.Union(
+  SESSION_SPAN_DAYS.map((days) => Type.Literal(days)),
+);
+
+/** One closed provider-id set shared with the FarmBench CLI. */
+const ProviderIdSchema = Type.Unsafe<ProviderId>({
+  type: 'string',
+  enum: [...PROVIDER_IDS],
+});
+
 export const JobRequestSchema = Type.Union([
   Type.Object(
     {
@@ -746,12 +903,17 @@ export const JobRequestSchema = Type.Union([
         Type.Literal('scripted_farm_year'),
         Type.Literal('ai'),
       ]),
+      /** Season identity for ai-driven runs; generated when omitted. */
+      seasonId: Type.Optional(BoundedString(256)),
       seed: Type.Optional(BoundedString(128)),
-      years: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+      years: Type.Optional(
+        Type.Integer({ minimum: 1, maximum: JOB_YEARS_MAX }),
+      ),
       provider: Type.Optional(BoundedString(64)),
       model: Type.Optional(BoundedString(128)),
       observability: Type.Optional(ObservabilitySchema),
       perturbation: Type.Optional(PerturbationSchema),
+      sessionSpanDays: Type.Optional(SessionSpanSchema),
     },
     { additionalProperties: false },
   ),
@@ -759,24 +921,26 @@ export const JobRequestSchema = Type.Union([
     {
       kind: Type.Literal('season'),
       seasonId: Type.Optional(BoundedString(256)),
-      provider: Type.Union([
-        Type.Literal('mock'),
-        Type.Literal('scripted'),
-        Type.Literal('openrouter'),
-        Type.Literal('opencode'),
-        Type.Literal('ollama'),
-      ]),
-      models: Type.Array(BoundedString(128), { minItems: 1, maxItems: 32 }),
-      seeds: Type.Optional(Type.Array(BoundedString(128), { maxItems: 101 })),
-      runs: Type.Optional(Type.Integer({ minimum: 1, maximum: 101 })),
-      days: Type.Optional(Type.Integer({ minimum: 1, maximum: 3650 })),
+      provider: ProviderIdSchema,
+      models: Type.Array(BoundedString(128), {
+        minItems: 1,
+        maxItems: JOB_SEASON_MODELS_MAX,
+      }),
+      seeds: Type.Optional(
+        Type.Array(BoundedString(128), { maxItems: JOB_SEASON_SEEDS_MAX }),
+      ),
+      runs: Type.Optional(Type.Integer({ minimum: 1, maximum: JOB_RUNS_MAX })),
+      days: Type.Optional(Type.Integer({ minimum: 1, maximum: JOB_DAYS_MAX })),
       maxParallel: Type.Optional(
         Type.Integer({ minimum: 1, maximum: 1_000_000 }),
       ),
       observability: Type.Optional(ObservabilitySchema),
       perturbation: Type.Optional(PerturbationSchema),
       difficulty: Type.Optional(DifficultySchema),
+      sessionSpanDays: Type.Optional(SessionSpanSchema),
       resume: Type.Optional(Type.Boolean()),
+      /** Keep the annotated small-sample board instead of failing publication. */
+      allowSmallSample: Type.Optional(Type.Boolean()),
     },
     { additionalProperties: false },
   ),
@@ -3457,6 +3621,35 @@ export interface SpatialLayerRangeView {
   readonly max: number;
 }
 
+/** One quality channel's mean across the cells a Night close settled. */
+export interface SpatialDayCloseChannelView {
+  readonly id: string;
+  readonly mean: number;
+}
+
+/** One sampled closed cell: index, channel means, quality and fallback flag. */
+export interface SpatialDayCloseCellView {
+  readonly cellIndex: number;
+  readonly qDay: number;
+  readonly thermalFallback: boolean;
+  readonly channels: Readonly<Record<string, number>>;
+}
+
+/**
+ * Bounded receipt of the last Night close, copied from the engine's own
+ * receipt: per-channel means, thermal fallback usage and a few sampled cells.
+ * Never the full per-cell arrays.
+ */
+export interface SpatialDayCloseView {
+  readonly cellsClosed: number;
+  readonly channels: readonly SpatialDayCloseChannelView[];
+  readonly thermalFallbackCells: number;
+  /** Total GDD weight the closed cells carried; 0 means a zero-GDD day. */
+  readonly gddWeight: number;
+  readonly zeroGdd: boolean;
+  readonly sampledCells: readonly SpatialDayCloseCellView[];
+}
+
 /**
  * One field's live grid telemetry as the Grid drawer reads it. Every value is
  * the engine's own: the run-scoped grid entry, the last tick stats and the
@@ -3503,12 +3696,65 @@ export interface SpatialFieldView {
   readonly qualitySource?: 'settled' | 'last-tick';
   /** Night-close nutrient quality per zone (already includes burn factors). */
   readonly nutrientQByZone?: Readonly<Record<string, number>>;
+  /** Bounded receipt of the last Night close: channels, fallback, samples. */
+  readonly dayClose?: SpatialDayCloseView;
+  /** Bounded burn summary from the Night close that settled qDay. */
+  readonly burn?: SpatialBurnSummaryView;
+  /** Recorded application passes on this field, newest first, bounded. */
+  readonly applications?: readonly SpatialApplicationView[];
   /** Layer-count memory estimate versus the allocated SoA bytes, in MB. */
   readonly estimateMB?: number;
   /** Field-wide mean of each named raster layer, keyed by layer name. */
   readonly layerMeans?: Readonly<Record<string, number>>;
   /** Bounded min/mean/max per layer, keyed by layer name. Never per-cell. */
   readonly layerRanges?: Readonly<Record<string, SpatialLayerRangeView>>;
+}
+
+/** One zone's burn summary from the Night close, never per-cell. */
+export interface SpatialBurnZoneView {
+  readonly zoneId: string;
+  readonly cells: number;
+  readonly burnedCells: number;
+  readonly floorCells: number;
+  /** Lowest N/P/K burn factor in the zone; 1 means no burn. */
+  readonly worstFactor: number;
+}
+
+/**
+ * Bounded burn summary for one field: totals across its zones plus one row
+ * per zone. A cell counts as burned when any N/P/K factor is below 1 and as
+ * at the floor when any factor is pinned at its floor.
+ */
+export interface SpatialBurnSummaryView {
+  readonly cells: number;
+  readonly burnedCells: number;
+  readonly floorCells: number;
+  readonly worstFactor: number;
+  readonly byZone: readonly SpatialBurnZoneView[];
+}
+
+/**
+ * One recorded application pass as the Burn card reads it. `appliedRate` is
+ * the rate the zone kernel actually used (already coverage-capped);
+ * `wholeFieldRate` is the requested rate spread over the whole field at the
+ * same total product, so `parity` settles whether the worked cells received
+ * what a whole-field pass would have.
+ */
+export interface SpatialApplicationView {
+  readonly orderId: string;
+  readonly zoneId: string;
+  readonly productId: string;
+  readonly kind: string;
+  readonly rateUnit: string;
+  /** Rate the order requested, before the coverage cap. */
+  readonly requestedRate?: number;
+  readonly appliedRate: number;
+  /** Share of the zone the pass worked, as the engine recorded it. */
+  readonly workedFraction?: number;
+  readonly wholeFieldRate?: number;
+  readonly parity?: 'match' | 'differs';
+  readonly day: number;
+  readonly yearIndex: number;
 }
 
 /** One quality channel and the sensitivity weight the Night close applies. */
@@ -3906,6 +4152,12 @@ export interface WorkOrderView {
   readonly doneAcres?: number;
   /** Encoded coverage runs the engine persisted for the order's mask. */
   readonly coverageRuns?: number;
+  /** Bounded coverage map note: state, cap reason and cap value; never cells. */
+  readonly coverageNote?: {
+    readonly mapState: 'full' | 'simplified' | 'unavailable' | 'unknown';
+    readonly reason?: 'run-cap' | 'cell-cap' | 'unsupported-resolution';
+    readonly capValue?: number;
+  };
   /** Result of the engine's own coverage invariant check on this order. */
   readonly coverageInvariants?: 'pass' | 'fail';
   readonly coverageInvariantsError?: string;

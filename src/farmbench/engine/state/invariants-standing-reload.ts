@@ -1,14 +1,6 @@
 /**
  * Standing reload validity: buyer/neighbour standing keys survive a snapshot
  * write/parse round-trip.
- *
- * Purpose: the fail-fast reload gate for standing — a snapshot write
- * (canonicalStringify) plus parse (parsePersistedState) must preserve every
- * neighbour id/standing and every reputation counterparty key/score, the
- * elevator-staff folding must stay intact, and the neighbour/buyer pricing
- * helpers must read the reloaded state identically. Owner: state invariants.
- * Sync: write path mirrors writeSnapshotImpl, parse path mirrors
- * parseSnapshotRow; key folding mirrors buyerStandingKey.
  */
 import { canonicalStringify } from '../../core/canonical.ts';
 import { parsePersistedState } from '../../persistence/persisted-json.ts';
@@ -19,6 +11,7 @@ import {
 } from '../community.ts';
 import { COUNTERPARTY, getReputationScore } from '../reputation.ts';
 import type { FarmState } from './types.ts';
+// @lat: [[invariants#Invariant hub]]
 
 /**
  * Rejects state whose standing keys would not survive a snapshot reload.

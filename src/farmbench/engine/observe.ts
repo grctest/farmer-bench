@@ -847,7 +847,12 @@ export function cachedObservation(
   return observation;
 }
 
-import { orgChart, OWNER_SPAN_OF_CONTROL } from './delegation.ts';
+import {
+  type DelegationPolicyObservation,
+  delegationPolicyObservations,
+  orgChart,
+  OWNER_SPAN_OF_CONTROL,
+} from './delegation.ts';
 import { ownerHoursForState } from './scheduler/capacity.ts';
 import {
   AUTO_CANCEL_PAUSED_DAYS,
@@ -859,6 +864,7 @@ import {
   resumeWindowOpen,
 } from './scheduler/carry-over.ts';
 import type {
+  WorkOrderCoverageNote,
   WorkOrderOperation,
   WorkOrderState,
 } from './scheduler/work-orders.ts';
@@ -909,12 +915,8 @@ export interface AdvisoryProjectionLabel {
 }
 
 /**
- * One settlement-derived yield limiter in the field explain block.
- * Purpose: names the harvest factor that reduced the stand and how much, so a
- * student can see why the graded lot differs from the stand's potential.
- * Owner: engine/observe.ts. Sync: `magnitudePct` is that factor's own loss
- * share (factors multiply, they do not add); `source` names the settlement
- * helper that produced it.
+ * One settlement-derived yield limiter in the field explain block: `magnitudePct`
+ * is that factor's own loss share (factors multiply), `source` the producing helper.
  */
 export interface FieldYieldLimiterObservation {
   readonly factor: string;
@@ -927,13 +929,8 @@ export interface FieldYieldLimiterObservation {
 }
 
 /**
- * Bounded settlement-derived explain block on the field observation (P-02-1).
- * Purpose: publish the inputs behind the harvest output - yield limiters, the
- * quality split and pollination - without opening the whole biological model.
- * Owner: engine/observe.ts; values are projected in
- * `observe-views.ts#harvestExplainView` by calling the same settlement
- * helpers harvest completion calls, never by re-deriving a parallel number.
- * This block is observation-only: it never enters settlement or scoring.
+ * Bounded settlement-derived explain block on the field observation: harvest
+ * inputs from the same helpers harvest completion calls. Observation-only.
  */
 export interface FieldExplainObservation {
   readonly yieldLimiters: readonly FieldYieldLimiterObservation[];
@@ -989,12 +986,8 @@ export interface FieldSprayResistanceObservation {
 }
 
 /**
- * Water service readout on one field (P-05-3).
- * Purpose: the water desk renders one block instead of summing rights.
- * Owner: engine/observe.ts. Sync: every value is projected in
- * `observe-alerts.ts#fieldDecisionProjection` from water-rights and
- * water-operations engine fields; `flowPerHour` is an engine capacity, never a
- * UI sum, and `nextRejectionCode` is the engine gate's own first refusal.
+ * Water service readout on one field: `flowPerHour` is an engine capacity, never a
+ * UI sum, and `nextRejectionCode` is the gate's own first refusal.
  */
 export interface FieldWaterServiceObservation {
   readonly sourceId: string;
@@ -1636,12 +1629,8 @@ export type HerdObservation = Pick<HerdState, 'id' | 'speciesId' | 'head'> &
   };
 
 /**
- * Typed herd detail projection (P-04-1).
- *
- * Purpose: one stable shape for the animals desk without importing engine
- * types into the wire. Every member is picked from {@link HerdObservation},
- * so the projection can only publish fields the observation already carries;
- * `welfare.band` is the welfare band and `breeding.status` the breeding state.
+ * Typed herd detail projection: every member is picked from {@link HerdObservation},
+ * so it can only publish fields the observation already carries.
  */
 export type HerdDetailView = Pick<
   HerdObservation,
@@ -1996,6 +1985,8 @@ export type WorkOrderObservation = Pick<
   readonly zoneId?: string;
   readonly zoneProgress?: Readonly<Record<string, number>>;
   readonly doneAcres?: number;
+  /** Bounded coverage map note; never a per-cell mask. */
+  readonly coverageNote?: WorkOrderCoverageNote;
   /** Engine-derived gate truth for an already-bound operator, when one exists. */
   readonly operatorQualified?: boolean;
   readonly operatorFatigue?: number;
@@ -2651,24 +2642,22 @@ export type AssetWatchKind =
   | 'gate'
   | 'lane'
   | 'entrance'
-  | 'ditch';
+  | 'ditch'
+  | 'power';
 
 /** Engine surface an asset can gate, in the proposal's closed vocabulary. */
 export type AssetWatchAffect =
   | 'field_access'
   | 'drainage'
   | 'irrigation'
-  | 'theft';
+  | 'theft'
+  | 'power';
 
 /** Service state of one watched asset, derived from persisted condition. */
 export type AssetWatchServiceState = 'ok' | 'degraded' | 'blocked';
 
 /**
  * One row of the unified asset watch list (P-05-1).
- *
- * Purpose: the infrastructure desk watches every asset that can gate work in
- * one place. `pausedWorkOrderIds` are persisted scheduler ids, and `affects`
- * comes from the kind/pause-reason mapping tables, never from a UI guess.
  */
 export interface AssetWatchView {
   readonly assetId: string;
@@ -3348,6 +3337,8 @@ export interface Observation {
   readonly readiness: {
     readonly crew: readonly CrewReadinessObservation[];
     readonly herdCare: readonly HerdCareObservation[];
+    /** Per-foreman autonomy policy with the Night outcome it would produce. */
+    readonly delegationPolicies?: readonly DelegationPolicyObservation[];
   };
   /** Delegation gates disclosed before an agent names a chore or work order. */
   readonly foremanAllowlist?: readonly string[];
@@ -4010,15 +4001,9 @@ export function observationPoultryNextActions(state: FarmState) {
 
 // @lat: [[design-decisions#Design decisions#Hash order]]
 /**
- * Builds the agent-visible observation without leaking internal state.
- *
- * Purpose: the single projection consumed by prompts, tools and scoring, so
- * it decides what the agent can see and must stay deterministic and bounded.
- * Owner: engine/observe.ts, with slice builders in observe-views.ts and
- * observe-alerts.ts. Sync: every emitted collection is ordered by code units
- * via core/canonical.ts#compareCodeUnits (never localeCompare) because those
- * arrays reach hashes, transcripts and leaderboards; keep the slice builders
- * and MAX_OBSERVED_NOTICES in step.
+ * Builds the agent-visible observation without leaking internal state: the single
+ * projection consumed by prompts, tools and scoring, deterministic and bounded.
+ * Collections are ordered by code units, never locale.
  */
 export function buildObservation(
   state: FarmState,
@@ -4641,6 +4626,10 @@ export function buildObservation(
         };
       }),
       herdCare: herdCareWithDueDay(state, herdCare),
+      ...(() => {
+        const delegationPolicies = delegationPolicyObservations(state);
+        return delegationPolicies.length === 0 ? {} : { delegationPolicies };
+      })(),
     },
     foremanAllowlist,
     foremanBlockedOperations,

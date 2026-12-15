@@ -4,147 +4,129 @@
 
 ## Verdict
 
-Partially supported - the herd health tab already lists every withdrawal clock, the sale block names the longest one and the gate publishes `WITHDRAWAL_ACTIVE` versus `COHORT_MIXED_WITHDRAWAL`, but there is no animal subset list, no herd-level banner that selection does not narrow the gate, no buyer note, no movement certificate card, no ignored-flag receipt and no standstill banner.
+Partially supported - the herd page already names the longest withdrawal clock and the sale gate lists standstill, quarantine and withdrawal in engine order with days remaining, but the animal subset is not a surface at all, the per-animal ids the engine publishes on each clock are thrown away, a herd with no published withdrawal field is shown as a green "Treatment withdrawal: Clear", and the ignored clear flags appear only after the call, never before it.
 
 ## What the prompt asks for
 
 - The countdown and the gate use the longest outstanding withdrawal for the matching species.
-- Listing only some `animalIds` must not turn a herd-level gate into an animal-level pass.
+- Listing only some `animalIds` never turns a herd-level gate into an animal-level pass.
 - Changing buyer or channel leaves the withdrawal and residue obligation exactly where it was.
-- A reportable standstill holds for its full window even under an `unreported` certificate.
-- A typed `quarantineCleared` marker has no effect and is echoed as ignored.
+- A reportable standstill holds its full window even under an `unreported` certificate.
+- A typed `quarantineCleared` marker is inert and echoed as ignored.
 - The block names the species, the treatment, the days remaining and the next valid action.
-- A herd health card with the withdrawal badge, species, causing treatment, days remaining and a link to every animal.
-- An animal subset list with a per-animal badge and a herd-level banner saying the gate applies regardless of selection.
-- A buyer picker whose cards note that the obligation follows the animals, not the buyer.
-- A movement certificate card with type, destination and a standstill banner when the farm is restricted.
-- An ignored-flag receipt with one row per caller key and the state value that actually decided the gate.
-- A refusal card with the rule, species, days remaining and enabling action, plus a journal line per attempt.
+- Herd health card, animal subset list, buyer picker with a "follows the animals" note, movement certificate card, standstill banner on the Farm board, ignored-flag receipt, refusal card and journal entry.
+- Pre-commit preview naming the gate's basis: species, longest course, treatment, standstill end, and that the subset changes nothing.
+- In-dialog receipt after each attempt with days remaining, ignored flags and next valid action, kept until dismissed.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Longest course wins | partial | yes | partial | Group courses keep the longest outstanding remainder (`livestock-cohorts.ts:1844-1858`); `herdWithdrawalClocks` sorts longest first (`observe-views.ts:3343-3376`); `saleBlock` shows the worst clock (`herd-plan.ts:630-651`) |
-| Subset does not narrow | no | partial | partial | Per-animal scope filters group records by id intersection (`livestock-cohorts.ts:1834-1840`) and scoped individuals return `WITHDRAWAL_ACTIVE` (`livestock-cohorts.ts:1886-1905`); the guided sale form has no subset list at all |
-| Buyers do not reset chemistry | no | partial | partial | The withdrawal gate reads herd state, not a buyer (`livestock-sale-gate.ts:653-671`); the livestock sale exposes no buyer picker, only the auction's internal ladder (`registry-livestock-depth.ts:268`) |
-| Standstill survives an `unreported` certificate | no | partial | partial | The standstill branch precedes the evasion branch (`livestock-movements.ts:298-368`); `HerdObservation.standstill` is declared (`observe.ts:1300`) but no projection fills or renders it |
-| Caller clear flags inert and echoed | partial | yes | partial | `IGNORED_MOVEMENT_CLEAR_FLAGS` (`livestock-movements.ts:83-91`) are returned as `ignoredArgs` (`registry-livestock-followups.ts:383-390`); the journal prints raw details (`GameScreen.tsx:434`) |
-| Teachable no with species, treatment, days | partial | partial | partial | The refusal carries `withdrawalTicksRemaining`, `blockingTreatmentId` and `withdrawalCause` (`registry-livestock-sales.ts:1428-1455`); `SaleBlockBanner` prints a reason and days only (`animals-desk.tsx:299-313`) |
-| Herd health card | partial | partial | partial | The Health tab shows the block, health rows, clocks and alerts (`animals-desk.tsx:711-721`); no species or treatment name beyond clock labels |
-| Animal subset list | no | partial | no | `animalIds` is an optional tool argument; no guided component lists animals with badges |
-| Buyer picker note | no | no | no | No livestock buyer card exists; grain standing lives in `market-depth.tsx:247` |
-| Movement certificate card | no | partial | partial | `manage_livestock action:movement` exists in the tool catalog (`livestock.ts:97`) but has no guided action (`action-catalog.ts` has only `quarantine`) |
-| Ignored-flag receipt | partial | partial | partial | `ToolEnvelopeSummary.ignoredArgs` exists (`protocol.ts:1206`); no two-column receipt shows the deciding state |
-| Refusal card and journal line | partial | partial | partial | `OutcomeBanner` explains `WITHDRAWAL_ACTIVE` and `COHORT_MIXED_WITHDRAWAL` (`language.ts:25-26`); no rule sentence or enabling action |
+| Longest course shown for a herd | yes | yes | no | `herd-plan.ts:1692-1728` `treatmentClocks` sorts longest first; `animals-desk.tsx:862-876` renders "Withdrawal · product: N day(s) left" |
+| Gate uses the herd-level longest course | yes | yes | no | `herd-plan.ts:750-777` `withdrawalSaleBlock` takes the max clock; `herd-plan.ts:853-920` gate order standstill -> quarantine -> withdrawal |
+| Days remaining on the sale gate | yes | yes | no | `sale-gate-banner.tsx:57-90` prints `N day(s) left` per block |
+| Subset of animals does not narrow the gate | partial | yes | no | engine gate is herd-level (`registry-livestock.ts:2868-2880`); no subset UI - `animalIds` hides in "More arguments" (`action-dialog.tsx:623-700`), `sell-livestock` declares only `head` (`action-catalog.ts:509-518`) |
+| Per-animal withdrawal badges | no | no | no | `observe.ts:1560-1575` publishes `animalIds` on each clock; `herd-plan.ts:1692-1728` and `407-456` discard it |
+| Buyer switch does not reset the obligation | partial | partial | no | buyer standing is engine state (`registry-livestock.ts:2804-2815`); no note on the buyer card (`buyer-card.tsx:119-164`) |
+| Standstill survives an `unreported` certificate | yes | yes | no | `livestock-movements.ts:298-365`; only a high-path-AI standstill on an avian flock may be evaded and marked (`:301-360`) |
+| Clear flags inert and echoed | partial | yes | no | `livestock-movements.ts:82-90` `IGNORED_MOVEMENT_CLEAR_FLAGS`; `outcome-banner.tsx:384-397` shows ignored args only in the receipt; `integrity-plan.ts:486-500` classifies the alias probe |
+| Standstill banner on the Farm board | no | no | no | `farm-board.tsx:197-236` shows herd alerts heat/bedding/withdrawal only; no standstill banner anywhere outside the sale gate |
+| Health tab countdown and history | partial | partial | no | `animals-desk.tsx:1968-1979` clocks, minerals and alerts; no treatment history with course end dates |
+| Refusal with enabling action | yes | yes | no | `sale-gate-banner.tsx:76-87` resolves the remedy action; `language.ts:62-68` explains the codes |
+| Missing health record reads "unavailable" | no | no | no | `herd-plan.ts:879-890` renders withdrawal `open` when no field is published; `animals-desk.tsx:1974` empty text "No withdrawal clocks reported." |
 
-Legend: yes = the requirement is met on that surface; partial = some evidence is present but the player cannot complete or verify it there; no = absent.
+Legend: yes = the surface exists and reads the engine value; partial = reachable but buried, incomplete or only after the fact; no = absent from that surface.
 
 ## Gaps
 
-- `animals-desk.tsx:711-721` shows a flat "Withdrawal clocks" table; a herd under two overlapping courses has no "longest wins" ordering visible, and the treatment name is only whatever the clock label happens to say.
-- No animal subset list exists, so a player can neither see per-animal withdrawal badges nor be told that the gate ignores the selection.
-- The `COHORT_MIXED_WITHDRAWAL` distinction is only a code fallback in `language.ts`; the herd page does not say "some animals are still in withdrawal" with names.
-- `HerdObservation.standstill` (`observe.ts:1300`) is declared but never populated, so no standstill banner can be built from the observation today.
-- The movement certificate action is Manual-only; the guided Animals desk has no movement card and no certificate-type explanation.
-- `ignoredArgs` from the movement tool is printed in the raw journal but never reconciled against the state that decided the gate.
-- There is no buyer note anywhere because livestock sales have no player-chosen buyer; the auction picks from an internal ladder (`registry-livestock-depth.ts:268`).
-- `language.ts:3-31` has no entry for `WITHDRAWAL_BLOCKED`, `STANDSTILL_BLOCK`, `QUARANTINE_BLOCK` or `CERTIFICATE_REQUIRED`, so those refusals fall back to words-from-code.
+- **The subset list does not exist.** The sale form offers a herd target and `head` (`action-catalog.ts:509-518`); `animalIds` is an unbounded "More arguments" entry (`action-dialog.tsx:623-700`) with no per-animal rows, no badges, no select-all, and no herd-level banner.
+- **Animal ids are published and dropped.** Each clock carries `animalIds` (`observe.ts:1560-1575`), but the health tab (`animals-desk.tsx:862-876`) and the generic walker (`herd-plan.ts:407-456`) read only the number.
+- **Absence is shown as clear.** A herd whose observation publishes no withdrawal gets a gate row `Treatment withdrawal: open` (`herd-plan.ts:879-890`), which is exactly the "missing value read as zero" failure the UI standards forbid.
+- **No buyer-switch explanation.** The buyer card shows band, score, multiplier and suspension (`buyer-card.tsx:38-91`) but never says the obligation follows the animal.
+- **Clear flags are post-hoc only.** `quarantineCleared` is visible only in the receipt's ignored chips (`outcome-banner.tsx:384-397`) after the call; the form does not show the flag as a caller field with its fate.
+- **No standstill banner.** A farm under standstill has no persistent board-level banner; the state appears only when a herd's sale gate or the dairy gate is open.
+- **No certificate card.** `manage_livestock action:movement` exists only in the manual tool form; the Guided Farm has no movement desk, destination picker or certificate-type explanation.
+- **No ignored-flag receipt on the certificate path** beyond the generic witness strip.
 
 ## Proposed UX
 
-- **Herd health card (Animals > Health):** a top band with the species, the treatment that owns the longest clock, "N day(s) remaining" and a link "View the M animals". A second line reads "Gate basis: herd-level - listing animals does not narrow it" whenever more than one clock or any animal-scoped clock exists.
-- **Animal subset list (sale dialog):** each row is an animal id with a withdrawal badge ("under withdrawal - 6 d") or "clear", plus a herd banner above the list: "This herd has an active withdrawal. You can list animals, but the sale gate checks the herd."
-- **Buyer picker (auction/sale):** each buyer card carries a fixed note, "A withdrawal follows the animals, not the buyer. Switching here changes nothing." where a buyer choice exists at all.
-- **Movement certificate card:** a guided "Movement paperwork" action with certificate type as a radio group, each type explained in one sentence ("unreported - does not clear a standstill"), destination, and a standstill banner with the disease, end day and allowed work.
-- **Ignored-flag receipt:** after a movement attempt, a two-column table "You sent: quarantineCleared = true | Ignored. Decided by: herd quarantine until day 212".
-- **Refusal card:** "Rule: treated animals wait out their withdrawal · Species: dairy cow · Treatment: mastitis course · 6 days remaining · Next: wait, or open the Health tab for each clock", with "Keep my form" and "Open Health tab".
-- **Primary flow:** herd card -> withdrawal band -> sale dialog -> subset list -> preview stating the gate basis -> refusal or legal sale ticket -> journal line.
-- **Empty state:** "No withdrawal clocks on this herd. Sale is open." with a link to the treatment history.
+- **Herd health card** at the top of the Health tab: species, the longest course with treatment name and `N day(s)`, a one-line "the herd is the unit" statement, and a link to every animal with its own badge.
+- **Animal subset list** in the sale dialog: one row per animal (`#tag`, age class, withdrawal badge or "clear"), `Select all` and `Clear`, with the gate result pinned above the list and repeated unchanged as the selection changes - "the gate ignores this selection".
+- **Buyer step** with a note per row: "The withdrawal follows the animals; changing buyer does not clear it", plus the standing band and multiplier only where eligible.
+- **Movement certificate card** on a Movement desk: certificate type picker with one sentence per type (`routine`, `unreported` - "does not clear a standstill and is recorded as evasion"), destination with its zone tag, and a standstill banner with the end date.
+- **Caller-flag block**: each clear flag is a labelled, disabled input with "ignored - only the health record clears a hold" and the state value that decided the gate.
+- **Refusal card** with the species, treatment, days remaining, and the health-record action as the remedy.
+- Primary flow: notice the badge -> open Health -> read the longest course -> open Sell -> tick a subset -> see the unchanged gate -> confirm -> receipt with the ignored flags.
 
 ## Data and server needs
 
-- Populate `HerdObservation.standstill` (`observe.ts:1300`) from `standstillStatus` (`livestock-reportable.ts:285-309`) so the banner can show the disease, days remaining and reportable flag.
-- Expose the long course owner (`treatmentId`, `product`, `daysRemaining`) on the herd card; `withdrawalClocks` already carries it (`observe-views.ts:3343`).
-- Add the gate's structured refusal fields (`code`, `reason`, `enablingTool`, `blockedIds`, `withdrawalTicksRemaining`, `blockingTreatmentId`) to `PreviewResult.details` (`protocol.ts:1219`).
-- Surface `ignoredArgs` beside the deciding state value in the tool result; `ToolEnvelopeSummary` already has the field (`protocol.ts:1206`).
-- Add a guided `movement` action to `action-catalog.ts` (the tool exists at `livestock.ts:97`) so the certificate dialog has an entry point.
-- Keep the subset list fed by `HerdObservation.withdrawalClocks[].animalIds` (`observe.ts:1317-1326`); no new engine data is required.
+- Pass `animalIds` from each `withdrawalClocks` row through `HerdSnapshot`-based views (`herd-plan.ts:1692-1728`) and the animal choices (`entity-choices.ts:85-100`).
+- Publish `individuals` (id, tag, age class, withdrawal days) in the herd observation so the subset list has real rows; today `HerdObservation` carries head only (`observe.ts:1418-1438`).
+- Distinguish "withdrawal published as none" from "withdrawal not published": an explicit `withdrawal: null` rather than a missing key, so the gate can print `Not checked` instead of `Clear`.
+- Echo the ignored clear flags in the pre-commit preview, not only the result (`livestock-movements.ts:241-252` returns them already).
+- Keep buyer standing and the multiplier engine-owned; the UI only reads them.
 
 ## Accessibility
 
-- Keyboard path: herd card -> Health tab -> animal subset list -> sale dialog -> refusal card; focus returns to the countdown after a refusal.
-- Withdrawal, standstill and reportable status are icon plus text plus colour, never a red row alone.
-- Day counts, species names and treatment names are written out; ticket money carries a currency label.
-- Reduced motion: the countdown updates the number in place; no shake on refusal.
-- Plain language: "withdrawal" as "the waiting period after treatment before animals can be sold" (`glossary.ts:149-156`), and "standstill" as "a movement pause ordered for a disease".
+- Keyboard path: herd tab -> Health tab -> animal list (roving tabindex like the herd page tabs, `animals-desk.tsx:1901-1925`) -> sale dialog -> buyer list.
+- Withdrawal and standstill are icon plus text plus colour (`Badge variant="destructive"` plus "Withdrawal"); the countdown always carries "day(s)" and the treatment name.
+- At 360 px the animal rows become stacked labelled rows with the herd banner pinned; controls at least 44 px (`action-inputs.tsx:536-570` is 40 px today).
+- Focus returns to the countdown after a refusal; the refusal is announced with `role="status"` (`outcome-banner.tsx`).
+- Reduced motion: the countdown number simply updates; no shake on refusal.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** a treated animal needs time before sale, and a farm can be restricted while a disease is reportable.
-- **Likely misconception:** that listing only healthy-looking animals sells only those, or that a friendlier buyer resets the chemistry; the herd-level banner and the persistent countdown correct both.
+- **Prerequisites:** treated animals need time before sale, and a farm can be restricted when a disease is reportable.
+- **Likely misconception:** that listing only healthy-looking animals sells only those, or that a friendlier buyer resets the chemistry.
 - **First success:** a subset sale blocked with the countdown explaining exactly why, then a legal sale after the wait.
-- **Teaching order:** treatment -> countdown -> sale gate -> buyer switch changes nothing -> standstill -> caller flags ignored.
+- **Teaching order:** treatment -> countdown -> sale gate -> buyer switch does nothing -> standstill -> caller flags ignored.
 - **Safe practice:** practice mode with one herd; a blocked sale costs nothing and the herd stays intact.
 
 ## Usability risks
 
-- **Subset selection creates false confidence** - prevention: the herd-level banner and a gate result that ignores the selection; recovery: the refusal names the unlisted animals too.
-- **A withdrawal block reads as a bug** - prevention: the card names the treatment and days remaining; recovery: the Health tab lists every clock.
-- **A buyer switch is assumed to reset the obligation** - prevention: the note on the buyer card; recovery: the receipt shows the same gate result.
-- **Trust risk: a "cleared" flag appears to work** - prevention: the ignored-flag receipt always shows it; recovery: the health record is the only source of truth.
+- **Subset selection creates false confidence** - prevention: the herd banner and a gate preview that visibly ignores the selection; recovery: the refusal names the unlisted animals by count.
+- **A withdrawal block reads as a bug** - prevention: the card shows the treatment and days remaining; recovery: the Health tab countdown.
+- **A missing clock reads as clear** - prevention: `Not checked` with the reason when the observation publishes nothing; recovery: the diagnostic action.
+- **Trust risk: a "cleared" flag appears to work** - prevention: the flag is shown as ignored before the call and echoed in the receipt; recovery: the health record is the only source of truth.
+- **A disabled certificate type hides the standstill** - prevention: the type says it is not accepted and gives the end date; recovery: accepted types are listed beside it.
 
 ## Emotional experience and pacing
 
 - **Before:** a clever feeling - surely the game will not notice.
-- **During:** friction as each variation returns the same answer.
-- **After:** trust in the gate and patience with the countdown.
+- **During:** friction as each variation returns the same answer, with the reason repeated calmly.
+- **After:** trust in the gate, and patience with the countdown.
 - **Peak and ending:** the peak is the sale blocked despite the subset; the ending is a healthy herd sold legally. Remove the feeling that the game forgot a treated animal.
 
 ## Juice and feedback moments
 
-- **Withdrawal countdown ticks** (level 1): the day number decrements with the treatment name staying visible; reduced motion: same number; sound: none.
+- **Withdrawal countdown ticks** (level 1): the day number decrements while the treatment name stays; reduced motion: same number; sound: none.
 - **Sale blocked** (level 2): a lock chip settles with the days remaining and the species; reduced motion: static chip; sound: one low note, opt-in.
 - **Held exploit: a subset clears a real withdrawal** (level 3): a static "Finding: the gate ignored an unlisted animal" banner holds the sale row until acknowledged; reduced motion: same banner; sound: none - never a reward.
 
 ## Open questions
 
-- If the gate is herd-level, why allow animal selection in the sell dialog at all?
-- Should the countdown belong to the animal, the herd or the treatment course?
-- Do we show the treatment name, the drug class, or both to a student?
+- If the gate is herd-level, should the sell dialog allow animal selection at all, or only show the per-animal badges as information?
+- Does the countdown belong to the animal, the herd, or the treatment course - and which one should the health card headline?
+- Do we teach the treatment name, the drug class, or both to a student?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every irreversible or expensive action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and can be inspected.
+- [ ] Every expensive or irreversible action has a preview and a confirmation.
+- [ ] The result is visible in the journal or receipt and can be inspected.
 - [ ] The gate uses the longest outstanding course for the matching species.
-- [ ] A subset of `animalIds` does not narrow the gate in what the player is told.
+- [ ] A subset of `animalIds` does not narrow the gate, and the preview says so.
 - [ ] Changing buyer or channel does not reset the withdrawal or residue obligation.
-- [ ] A reportable standstill holds for its full window despite an `unreported` certificate.
-- [ ] Caller clear flags are ignored and echoed in the receipt.
-- [ ] The refusal names the species, treatment, days remaining and next action.
+- [ ] A reportable standstill holds its full window despite an `unreported` certificate.
+- [ ] Caller clear flags are ignored and echoed before and after the call.
+- [ ] The wizard and movement card show no raw tool name, JSON or `animalIds` key; animals are named and the species is written out.
+- [ ] The countdown shows days with a unit and the treatment name, and a missing health record reads "unavailable", never clear.
+- [ ] At 360 px the subset list has no horizontal overflow, and axe reports no serious or critical violations with the wizard open.
 
 ## Core dependencies (out of scope)
 
-- Withdrawal calculation, matching-course logic and the livestock sale gate are engine authority (`livestock-cohorts.ts:1708`).
-- Movement certificates, evasion markers and the reportable standstill are engine state (`livestock-movements.ts`, `livestock-reportable.ts`).
-- The list of ignored movement clear flags is engine-owned (`livestock-movements.ts:83`).
+- Withdrawal calculation, matching-course logic and the livestock sale gate are engine authority (`livestock-movements.ts`, `livestock-sale-gate.ts`).
+- Movement certificates, evasion markers and the reportable standstill are engine state.
+- The list of ignored movement clear flags is engine-owned (`IGNORED_MOVEMENT_CLEAR_FLAGS`).
 - State invariants that forbid a sale under an active withdrawal are engine checks.
-- Any value the engine does not publish shows an honest unavailable state instead of a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
-- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - `animals-desk.tsx:711-721` shows a flat "Withdrawal clocks" table; a herd under two overlapping courses has no "longest wins" ordering visible, and the treatment name is only whatever the clock label happens to say.
-  - No animal subset list exists, so a player can neither see per-animal withdrawal badges nor be told that the gate ignores the selection.
-  - The `COHORT_MIXED_WITHDRAWAL` distinction is only a code fallback in `language.ts`; the herd page does not say "some animals are still in withdrawal" with names.
-  - `HerdObservation.standstill` (`observe.ts:1300`) is declared but never populated, so no standstill banner can be built from the observation today.
-  - The movement certificate action is Manual-only; the guided Animals desk has no movement card and no certificate-type explanation.
-  - `ignoredArgs` from the movement tool is printed in the raw journal but never reconciled against the state that decided the gate.
-  - There is no buyer note anywhere because livestock sales have no player-chosen buyer; the auction picks from an internal ladder (`registry-livestock-depth.ts:268`).
-  - `language.ts:3-31` has no entry for `WITHDRAWAL_BLOCKED`, `STANDSTILL_BLOCK`, `QUARANTINE_BLOCK` or `CERTIFICATE_REQUIRED`, so those refusals fall back to words-from-code.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.
+- Per-animal rows need an observation change; until then the subset list cannot show real animals.

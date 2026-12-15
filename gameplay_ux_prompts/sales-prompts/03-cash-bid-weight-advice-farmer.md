@@ -42,6 +42,10 @@ The student feels like a livestock marketer standing in the barn office: a buyer
 | Place a working order | Market desk → Orders | lot, target price, expiry | Working order with status |
 | Set an alert | Bid card → Alert | target price or weight | Inbox/Deadline alert |
 
+- **Sell head count:** a bounded whole number (1 to the lot's head, default the whole lot) with a stepper, and the live weight and estimated net updating beside it.
+- **Buyer:** a picker grouped by standing with each buyer's unit, distance and bid age on the row ("Hansen Livestock - $2.41/lb - 4h old - 38 mi"), never a typed id.
+- **Weight alert:** target weight is a bounded number in the player's chosen unit, defaulted to the top of the target band, with a kg/lb toggle and the class name shown for the chosen value.
+
 ## Screens and panels
 
 - **Bid board.** Rows per buyer with species, unit, bid, spread, freshness and a standing star; a filter for "shows only bids I can settle".
@@ -59,6 +63,8 @@ The student feels like a livestock marketer standing in the barn office: a buyer
 - The advice is always labeled as advice: "This is a recommendation, not a guarantee. You can sell anyway."
 - If a bid is stale, its age is shown and it cannot be used to settle.
 - Weight advice explains the thresholds: "Heavy: over 145 kg. At heavy weight, buyers discount."
+- In-dialog receipt after the sale: head × average weight × price, then grade, shrink, hauling, commission and net, with a `Do another` action; the herd card's head count and average weight update on the same screen.
+- Deal before commitment: the sale dialog puts the anchor bid, its age, the deductions and the net side by side, so the ticket is a settled version of what was previewed - never a different number appearing after the gavel.
 
 ## Progression and unlocks
 
@@ -88,6 +94,8 @@ The student feels like a livestock marketer standing in the barn office: a buyer
 - All prices show the unit ($/lb, $/cwt, $/head) and weights show kg or lb with a settings toggle.
 - The bid table is keyboard navigable with row actions reachable by Enter.
 - Reduced motion disables ticker scrolling; the ticker becomes a static list.
+- Keyboard path: bid board row → lot quote → compare → sell dialog → receipt, with Enter opening a row, Escape closing with a discard guard and focus returning to the anchored lot.
+- At 360 px the bid table and the animal card stack as labelled rows with no horizontal overflow, the kg/lb toggle and steppers keep 44 px targets, and axe is clean for serious/critical; each weight-band marker's name includes the class word and kilos, not only its colour.
 
 ## Player mental model and learnability
 
@@ -102,6 +110,8 @@ The student feels like a livestock marketer standing in the barn office: a buyer
 - **Selling on a stale bid** - prevention: each bid shows its age and a stale bid cannot settle; recovery: refresh the bid or pick another buyer.
 - **Comparing headline prices across units** - prevention: every bid shows species, unit and weight basis, and the comparison normalizes them; recovery: the lot quote card repeats the exact unit.
 - **Mixing two lots in one sale** - prevention: the sell dialog locks to one lot and refuses a mixed weight class; recovery: grouping offers to split the animals into lots.
+- **A missing bid shown as $0.00** - prevention: a buyer with no bid reads "no bid today" and is greyed with that reason, and the comparison excludes it instead of ranking it last as cheapest; recovery: the "call the buyer" action and the notify option.
+- **The advice read as an order** - prevention: every advice chip ends with "recommendation, you can sell anyway" and the seller keeps the choice; recovery: the receipt and the history record what the player did versus what the advice said, so ignoring it is a visible, not hidden, decision.
 
 ## Emotional experience and pacing
 
@@ -132,6 +142,11 @@ The student feels like a livestock marketer standing in the barn office: a buyer
 - [ ] The net after hauling, fees and shrink is shown before the sale.
 - [ ] A stale or mismatched bid can never settle a sale.
 - [ ] The same seed produces the same bids and the same advice for the same lots.
+- [ ] No raw tool name, JSON or buyer id appears on the bid board or sale dialog; each buyer shows a name, unit and distance.
+- [ ] The sell dialog shows the anchored bid, its age and every deduction next to the head-count choice, and the previewed net equals the receipted net.
+- [ ] Head count is bounded by the lot and weight inputs are unit-labelled with a kg/lb toggle; a buyer with no bid reads "no bid today", not $0.00.
+- [ ] The advice is visibly a recommendation, and the history records the player's choice against it.
+- [ ] At 360 px the bid board and sale dialog have no horizontal overflow and axe is clean for serious/critical.
 
 ## Core dependencies (out of scope)
 

@@ -1038,6 +1038,21 @@ export function glossaryMatch(text: string): GlossaryTerm | undefined {
   );
 }
 
+/**
+ * Whether a term name really appears in the text. Short names ("N", "au")
+ * must sit on word boundaries - otherwise "N" matches every sentence and every
+ * dialog sprouts a Nitrogen chip.
+ */
+function mentions(hay: string, name: string): boolean {
+  const needle = name.toLowerCase();
+  if (needle.length < 2) return false;
+  if (needle.length <= 3) {
+    const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, 'i').test(hay);
+  }
+  return hay.includes(needle);
+}
+
 /** Glossary terms mentioned in a hint or description, capped for display. */
 export function glossaryTermsIn(text: string, limit = 4): GlossaryTerm[] {
   const hay = text.toLowerCase();
@@ -1045,11 +1060,8 @@ export function glossaryTermsIn(text: string, limit = 4): GlossaryTerm[] {
   const found: GlossaryTerm[] = [];
   for (const term of GLOSSARY) {
     if (found.length >= limit) break;
-    const names = [
-      term.term.toLowerCase(),
-      ...(term.aliases ?? []).map((alias) => alias.toLowerCase()),
-    ];
-    if (names.some((name) => hay.includes(name))) found.push(term);
+    const names = [term.term, ...(term.aliases ?? [])];
+    if (names.some((name) => mentions(hay, name))) found.push(term);
   }
   return found;
 }

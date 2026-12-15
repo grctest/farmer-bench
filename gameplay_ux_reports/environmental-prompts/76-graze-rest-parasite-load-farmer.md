@@ -4,108 +4,122 @@
 
 ## Verdict
 
-Partially supported - parasite load is a real persisted paddock value that rises while grazing, decays toward a floor while resting, and measurably cuts intake and health, and the engine already publishes a clean readout with floor, rest days and days-to-clean, but no dashboard component consumes it: there is no paddock card, rotation map, load sparkline, drench dialog or strategy recap.
+Partially supported - paddock parasite load is a real persisted value that rises while grazing, decays toward a floor while resting, and measurably cuts intake and health, and the Pasture board already shows the band, days-to-clean, rest progress and rotation verdict; but the numeric load, the floor, days grazed, a trend, the health effect, a drench preview and a strategy recap have no player-facing surface.
 
 ## What the prompt asks for
 
 - Paddock card: load, a 30-day sparkline, days grazed, days rested, the floor line and the herd on it - before any allocation.
-- Understand accumulation and decay: grazing raises the persisted load day by day, rest lowers it toward a visible floor, both shown as a number and a trend.
-- Reach health honestly: the load must touch intake, condition or health visibly - or the game must say plainly that it is tracked without an effect.
-- Drench with discipline: efficacy, cost and withdrawal days shown; a sale respects the withdrawal.
-- Rotation map: paddocks shaded by load with a legend in words, the planned move, and rest days per paddock.
-- Health board: herd condition, fecal egg count if available, drench history and a withdrawal countdown.
+- Accumulation and decay as a number and a trend: grazing raises the persisted load, rest lowers it toward a visible floor, and a long rest is honestly bounded.
+- Reach health honestly: load must touch intake, condition or health visibly, or the game says plainly that it is tracked without an effect.
+- Drench with discipline: efficacy, cost and withdrawal days previewed; a sale respects the withdrawal countdown.
+- Rotation map: paddocks shaded by load with a word legend, the planned move, and rest days per paddock.
+- Health board: herd condition, fecal egg count when available, drench history and a withdrawal countdown.
 - Worm event card: the load's effect on the herd, or an honest "no priced effect yet" note.
 - Recap comparing heavy grazing against rest plus drench.
-- Accessibility: keyboard path card -> map -> move or drench -> confirm, load bands as words and icons, units and tabular figures, reduced motion, plain words for "parasite load", "rest days", "drench" and "withdrawal".
+- Accessibility: keyboard path card -> rotation -> move or drench -> confirm, word bands, units, tabular figures, reduced motion, plain words for "parasite load", "rest days", "drench" and "withdrawal".
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Paddock card: load, days grazed/rested, floor, herd | no | partial | no | `PaddockCleanReadout` publishes load, floor, rest days, required rest and days-to-clean (`observe-views.ts:506-515,740-766`); paddocks otherwise appear only as generic records (`records.ts:178-232`) |
-| Load rises with grazing and decays toward a floor | partial | partial | no | Gain 0.05/graze day, decay 0.95/rest day (`grazing.ts:113-116`), floor 0.01 (`observe-views.ts:550`), 21-day required rest (`grazing.ts:80`); the UI shows no trend or floor |
-| Health effect stated honestly | no | partial | no | Load cuts intake (`intakeFactor = 1 - 0.25*load`), costs `load*0.3` health/day and sets a FEC target (`livestock-husbandry.ts:1025-1031`); no UI line states this |
-| Rotation map with load shading, legend, planned move | no | no | no | No map component for paddocks; the field desk lists paddock records only (`field-desk.tsx:12,288-350`) |
-| Drench dialog: product, efficacy %, cost, withdrawal, next sale date | no | partial | no | `runDrenchDecision` returns efficacy, resistance, withdrawal ticks and residue-tested products (`herd-work.ts:474-588`); `manage_herd_work` is not in the Guided catalog (`action-catalog.ts` has only `run_herd_diagnostic:293-300`) |
-| Withdrawal countdown and sale block | yes | yes | partial | `saleBlock` and `withdrawalClocks` (`herd-plan.ts:281-329,620-652`); `SaleBlockBanner` on the Health tab (`animals-desk.tsx:296-310,700-730`) |
-| Journal lines naming paddock, herd, action and load change | partial | partial | no | Turn receipts only (`journal-panel.tsx:72-90`); engine notices are skipped from records (`records.ts:17-29`) |
-| Warnings: load above tolerance, sale inside withdrawal, over-grazed paddock | partial | partial | no | `move_herd` refuses broken fences and full housing (`housing.ts:1108-1117`); `rotate_pasture` gates the 21-day rest (`:1132-1144`); suggestions flag withdrawal (`suggestions.ts:222-229`) |
-| Recap comparing heavy grazing with rest plus drench | no | no | no | `SeasonRecap` has no parasite section (`season-recap.ts:17-39`) |
-| Accessibility: band words/icons, units, table for sparkline, reduced motion, plain words | no | no | no | No sparkline exists; glossary covers withdrawal (`glossary.ts:153`) but not load or drench |
+| Paddock card with load, floor, days grazed/rested, herd | no | partial | no | The Pasture board shows `Rest n/21 d`, the band and days-to-clean (`animals-desk.tsx:2336-2348`) from `PasturePaddockView` (`protocol.ts:1783-1804`); the numeric `parasiteLoad`, `parasiteLoadFloor` and `basis` are published (`observe-views.ts:580-604,891-899`) but no component renders them |
+| Load rises with grazing, decays toward a floor | partial | partial | no | Gain 0.05 per graze day, decay x0.95 per rest day, floor 0.01 (`grazing.ts:112-120,325-328,387`); an occupied paddock holds its load (`grazing.ts:425-466`); the board shows no trend, floor or grazed days |
+| Health effect stated honestly | no | partial | no | `parasiteLoadForHerd` derives intake factor `1-0.25*load`, `load*0.3` health/day and FEC target `load*1500` (`livestock-husbandry.ts:999-1032`); realized parasite loss is in a notice (`livestock-tick.ts:903-912,962`); no UI line states any of it |
+| Drench with efficacy, cost, withdrawal | no | partial | no | `runDrenchDecision` settles efficacy, resistance, withdrawal ticks and residue-tested products (`herd-work.ts:474-588`); the Guided dialog is the generic action form with only Session and Product (`action-fields.ts:778-780`, catalog `action-catalog.ts:1063-1070`) |
+| Withdrawal countdown and sale block | yes | yes | partial | `SaleGateBanner` on the Sell tab (`animals-desk.tsx:2010-2014`, `sale-gate-banner.tsx:38-110`), clocks from `withdrawalClocks` (`herd-plan.ts:407-450,750-780`) |
+| Rotation map with load shading, legend, planned move | no | no | no | The Rotation board is a sorted list with badges (`animals-desk.tsx:2241-2387`); no paddock map exists |
+| Worm event card, honest about effect | partial | partial | partial | Engine notice `PADDOCK_PARASITE_LOAD` (`livestock-tick.ts:974-985`) lands in the notices tab (`journal-panel.tsx:686-720`); `HERD_ATTRITION` has plain-language copy (`language.ts:285`) but the parasite notice has none |
+| Fecal egg count on the health board | no | partial | no | FEC is recorded as a herd diagnostic (`care.ts:273-284`) and derived for the drench form (`herd-work.ts:25-50`); no herd tab or pasture card displays it |
+| Recap comparing heavy grazing with rest plus drench | no | no | no | The recap has a Pasture line with acres, paddocks and stocking only (`season-recap.ts:534-545`) |
+| Accessibility: word bands, units, sparkline alternative, plain words | partial | partial | no | Band words render (`animals-desk.tsx:2346`), rest has an aria-label (`:2339`); the glossary covers rest, withdrawal and drench resistance (`glossary.ts:173-179,260-265,909-915`) but not parasite load, and no sparkline exists |
 
-Legend: yes = fully supported for that mode; partial = some support with a named gap; no = not supported.
+Legend: yes = the surface exists and covers the requirement; partial = something is shown but a named part is missing; no = nothing player-facing exists.
 
 ## Gaps
 
-- `desks.infrastructure.derived.graze` is already in the payload (`observe-views.ts:826-828`) but no `components/game/` component reads it; `water-desk.tsx:350` reads only `winterisation`.
-- No paddock card, sparkline, floor line or load band anywhere; the rotation map does not exist.
-- The herd cards show no parasite load, intake factor or health cost, so the load's consequence is invisible even though `livestock-tick.ts:840` consumes it.
-- The health board has no fecal egg count: `parasiteProgramme.fecEpg` is not published in the herd observation, only read inside the drench tool (`herd-work.ts:41-50`).
-- `manage_herd_work` (drench) and `move_herd`/`rotate_pasture`/`graze_paddock` are absent from the Guided catalog; only `create_housing` and `run_herd_diagnostic` appear (`action-catalog.ts:293-300,395-410`).
-- No drench receipt in the journal beyond the generic turn receipt, and no recap comparison.
+- The load is published as a 0..1 number with a floor (`observe-views.ts:580-593,891-899`) but the board prints only the band word and days-to-clean (`animals-desk.tsx:2345-2348`); there is no load number, no floor marker and no 30-day trend.
+- Days grazed is not published at all: the herd persists only `lastGrazeDay`/`lastGrazeYearIndex` (`herd-state.ts:233-234`) and the paddock readout carries no graze counter (`protocol.ts:1783-1804`).
+- The board never says that a paddock with a herd on it holds its load while an empty one sheds it (`grazing.ts:425-466`); the rest progress bar reads as decay even when the herd is standing in the paddock.
+- The band is priced from rest days to the floor (`observe-views.ts:911-918`), not from herd health, so a "clean" paddock can coexist with a sick herd and nothing reconciles them.
+- The health effect is engine-only: intake factor, health penalty and FEC target are computed at `livestock-husbandry.ts:1027-1029` and surfaced only as a cents loss in a notice (`livestock-tick.ts:903-912,962`).
+- The drench dialog cannot preview efficacy, cost or withdrawal: efficacy is settled at completion (`herd-work.ts:508-514,578-582`), and the form asks for a raw session id and product (`action-fields.ts:778-780`).
+- The parasite notice points at `manage_livestock action=drench` (`livestock-tick.ts:982`), but the drench action lives on `manage_herd_work` (`tools/registry/herd-work.ts:176`); the notice names a tool that does not carry it.
+- FEC has no readout: a tested count and "not tested" are indistinguishable in the herd UI, and the health tab shows withdrawal clocks but not the last FEC day or value (`animals-desk.tsx:1968-1979`).
+- There is no planned move on the rotation board: "Next" is a sentence with the most-rested paddock (`animals-desk.tsx:2285-2292`), not a queued plan the player can see and cancel.
+- The recap has no parasite strategy comparison, drench spend or withdrawal days (`season-recap.ts:534-545`).
+- The glossary explains rest, residual and drench resistance but has no "parasite load" entry (`glossary.ts:260-265,909-915`).
 
 ## Proposed UX
 
-- **Paddock card (Animals tab, grazing section):** load as a number plus band word ("0.42 - building"), a 30-day sparkline with the floor line drawn and labelled, days grazed and days rested as separate counters with distinct icons, and the herd chip currently on it.
-- **Rotation map:** a simple grid of paddocks shaded by band with a word legend, a planned-move arrow, and each paddock's rest-day countdown.
-- **Health board:** condition, FEC when published, drench history and a withdrawal countdown with the product named.
-- **Drench dialog:** product, efficacy as a percent, cost, withdrawal days, the next sale date it clears, a resistance warning and the refugia note.
-- **Worm event card:** "Load 0.42: intake -11%, health -0.13/day" or, if the engine ever stops consuming it, "tracked, no priced effect yet" - never implied harm.
-- **Move dialog:** preview the destination load after N days of grazing and the rest needed to reach the floor, with the fence and rest gates shown before commit.
-- **Empty state:** "No paddocks grazed yet. Load appears once the herd starts grazing."
-- Primary flow: herd -> paddock card -> read load and floor -> move or rest with a preview -> drench if needed -> read the withdrawal countdown -> next day read the settled load.
+- Keep the Pasture board as the home and deepen each paddock row into a **paddock card** instead of adding a new screen: header `North paddock · 12 ac · Herd H-2`, then a load block, then rest, then the actions.
+- **Load block:** `Parasite load 0.41 (high) · floor 0.01 · 9 days to clean` with a small horizontal bar whose floor tick is labelled `floor 0.01`, not an unlabelled stub. Under it one honest line from the herd: `Costs ~2.5% intake and 0.12 health/day while the herd is here`, or `Tracked but no health effect while the paddock is empty`.
+- **Rest block:** `Rest 8 of 21 days` progress plus `Grazed in: herd H-2, last graze day 88` once days-grazed is published; when occupied, the row reads `Herd on paddock: load holds until the herd moves`.
+- **Trend:** a 30-day sparkline is honest only if history exists; the engine keeps no paddock history (`observe-views.ts:1229`), so ship a text trend first - `+0.05 per graze day` / `x0.95 per rest day, to a floor` - and add the sparkline when the server records a bounded history.
+- **Rotation lens:** a density toggle on the board - List (default) and Strip - where the Strip is one row of paddock tiles ordered by rest, each tile carrying the band word, days-to-clean and the herd badge; tiles use band words plus shape, never colour alone.
+- **Move flow:** paddock card -> Move -> herd picker (head count, condition) -> destination picker (`North paddock · 12 ac · load 0.41 · rested 8 d`) -> preview `New paddock starts at load 0.41; the herd leaves a 0.55-load paddock behind` -> confirm -> receipt.
+- **Drench flow:** paddock card or health board -> Drench -> herd picker -> product picker (`White drench · 90% efficacy · 14 days withdrawal · costs $180`) -> preview `Cash $4,200 -> $4,020 · withdrawal clears day 102 · first sale day 102` -> confirm -> receipt with settled efficacy and resistance change.
+- **Worm event card:** an inbox entry `H-2 on North paddock: parasite load 0.55. Intake down ~14%. FEC target ~825 epg. Drench or rotate.` with two buttons, not an engine sentence with a tool name.
+- **Health board:** add one Parasites block to the health tab with FEC (`not tested` vs `0 epg, tested day 84`), load of the paddock the herd stands in, and drench history with product, day and withdrawal end.
+- **Recap:** a Parasites row set: drench spend, withdrawal days, paddocks rested over 21 days, and the heaviest-graze paddock against the best-rested one - settled numbers only, no claimed counterfactual.
+- **Empty state:** `No paddocks grazed yet. Load appears once the herd starts grazing.` on the board when every paddock is empty and clean.
 
 ## Data and server needs
 
-- Consume `derived.graze` from the infrastructure desk (`observe-views.ts:826-828`, passed as a bounded slice at `observation.ts:627`, typed `unknown` at `protocol.ts:937`); no new route is needed for the readout.
-- Add paddock load, rest days, floor and days-to-clean to a typed paddock view or the field record projection so the card and map share one source.
-- Publish `parasiteProgramme.fecEpg` and its age in the herd observation if the health board is to show it (`livestock-husbandry.ts:999-1032`).
-- Add Guided catalog entries for `move_herd`, `rotate_pasture`, `graze_paddock` and a drench flow (`manage_herd_work action=drench`) with preview data (`herd-work.ts:572-586`).
-- Add a paddock history series for the sparkline and the recap comparison.
-- Extend turn receipts with drench product, efficacy and withdrawal ticks; the tool already returns them (`herd-work.ts:578-583`).
+- Publish days grazed (or the herd's `lastGrazeDay` plus the current graze streak) on `PaddockCleanReadout`; the herd already persists the last graze day (`herd-state.ts:233-234`), the paddock readout does not carry it (`protocol.ts:1783-1804`).
+- Publish the herd-side load effects - `intakeFactor`, `healthPenaltyPerDay`, `fecTargetEpg` (`livestock-husbandry.ts:1027-1029`) - in the herd observation so the card quotes the engine instead of recomputing it.
+- Publish the last FEC value and day, with an explicit not-tested state, from `parasiteProgramme` (`care.ts:273-284`).
+- Add a `manage_herd_work action=drench` dry-run that returns the pre-commit efficacy estimate, cost, withdrawal ticks and first sale day from the same `drenchEfficacy` call (`herd-work.ts:508-514`); today those settle only after the fact.
+- Fix the parasite notice to name `manage_herd_work` and the session id rather than `manage_livestock action=drench` (`livestock-tick.ts:982`).
+- Optional bounded `parasiteHistory` per paddock (last 30 entries of day/load) in the pasture desk if the sparkline is wanted; without it the UI must not draw a fake trend.
+- The recap needs settled parasite lines from the same pasture desk plus `herdWork` drench resistance (`protocol.ts:3893-3904`); no new route is required.
 
 ## Accessibility
 
-- Keyboard path: paddock card -> rotation map -> move or drench -> confirm; focus returns to the card.
-- Load bands use words and icons ("high", "resting", "at floor"), never colour alone.
-- Load, days and withdrawal days use tabular figures with units; the sparkline has a table equivalent.
-- Reduced motion: the sparkline snaps to its latest point; pasture sway is decorative and off by default.
-- Plain words: "parasite load", "rest days", "drench" and "withdrawal" explained once, with glossary entries added.
+- Keyboard path: paddock card -> Move or Drench -> pickers -> preview -> confirm -> receipt, with focus returned to the card.
+- Load bands are word plus icon (`clean`, `low`, `moderate`, `high`) and the bar has an `aria-label` with the number and the floor; colour is never the only channel.
+- Load, days, withdrawal days and cash use tabular figures with units (`0.41 of 1`, `21 d`, `$180`); estimates are marked `estimate` while settled values are not.
+- The trend is text-first (`+0.05 per graze day`), so a sparkline, when it exists, has a table alternative and snaps to its last point under reduced motion.
+- Rest progress keeps its `aria-label` (`North paddock rest 8 of 21 days`, `animals-desk.tsx:2339`); the occupied state is in text, not only a filled bar.
+- The drench dialog reflows to one column at 360 px, keeps 44 px steppers, traps focus, and closes on Escape back to the paddock card.
+- Glossary entries for "parasite load", "drench" and "days to clean", written once in plain words and linked from the card.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** animals pick up worms grazing, resting pasture helps, and treated animals cannot be sold for a while.
-- **Likely misconception:** a high load is always immediately harmful, or resting forever keeps helping - the floor line and the honest effect line correct both.
-- **First success:** resting a paddock and watching its load fall to the floor, then moving the herd onto it.
-- **Teaching order:** load -> graze days -> rest days -> floor -> drench -> withdrawal, learned through one rotation.
-- **Safe practice:** practice mode with two paddocks; moves are reversible and a drench is previewed with its withdrawal before it is applied.
+- **Prerequisites:** animals pick up worms while grazing, resting pasture helps, and treated animals cannot be sold for a while.
+- **Likely misconception:** that a high load is always immediately harmful, or that resting forever keeps helping - the health-effect line and the floor marker correct both.
+- **First success:** moving the herd off a grazed paddock, watching its load decay to the floor over the rest days, then moving back.
+- **Teaching order:** load -> band word -> rest days -> floor -> drench -> withdrawal, each introduced on the card that shows it.
+- **Safe practice:** Practice mode with two paddocks where moves are reversible and a drench is previewed with its withdrawal before it settles.
 
 ## Usability risks
 
-- **A sale is attempted inside withdrawal** - prevention: the sale action is blocked with the days remaining and the product named (`herd-plan.ts:620-652`); recovery: the countdown links to the health board.
-- **The load is assumed to hurt the herd when it does not** - prevention: the card states the current effect honestly, including "no priced effect yet"; recovery: the detail explains what consumes the load.
-- **Days grazed and days rested are confused** - prevention: two counters with different icons; recovery: the sparkline shows the direction of the load.
-- **Trust risk: the floor is assumed to be zero** - prevention: the floor line is drawn and labelled 0.01; recovery: the recap shows rest days against load.
+- **A sale is attempted inside withdrawal** - prevention: the Sell tab's gate names the product and the days left (`sale-gate-banner.tsx:61-106`); recovery: the countdown links to the health board.
+- **The load is assumed to hurt the herd when it does not** - prevention: the card states the current effect, including "tracked but no effect" on an empty paddock; recovery: the detail names what consumes the load (intake and health per night, `livestock-tick.ts:876-962`).
+- **Rest days and graze days are confused** - prevention: two counters with different icons and a "herd on paddock: load holds" line; recovery: the trend line shows the direction.
+- **The floor is assumed to be zero** - prevention: the floor is drawn and labelled `0.01`; recovery: days-to-clean is shown beside it.
+- **Trust risk: the band is read as measured health** - prevention: label it `from rest days, not a health test`; recovery: the herd health line and FEC sit beside it.
+- **A missing FEC is read as zero** - prevention: `not tested` renders distinctly from `0 epg` and shows the last test day; recovery: the drench can proceed on condition, and the board offers the test.
 
 ## Emotional experience and pacing
 
 - **Before:** stewardship - a herd to keep healthy and pasture to manage.
-- **During:** a planning rhythm of moves and rests, punctuated by a drench decision.
-- **After:** satisfaction when a rested paddock is clean, and sober respect for withdrawal before a sale.
-- **Peak and ending:** the peak is a completed rotation with a healthy herd; the ending is the recap. Remove false alarm - no horror-shock when the load is only a number.
+- **During:** a planning rhythm of moves and rests, punctuated by one drench decision with a cost and a withdrawal to respect.
+- **After:** satisfaction when a rested paddock reads clean, and sober respect for the withdrawal before a sale.
+- **Peak and ending:** the peak is a completed rotation with the herd healthy; the ending is the recap. Remove false alarm - no horror effect when the load is only a number.
 
 ## Juice and feedback moments
 
-- **Load climbs** (level 1): the sparkline extends and the band word updates; reduced motion: value changes in place; sound: none.
-- **Paddock reaches the floor** (level 2): the load line settles on the floor marker and the badge reads "rested"; reduced motion: final value; sound: none.
-- **Herd moves to a rested paddock** (level 2): the map tile swaps its herd marker and the load readout resets to graze mode; reduced motion: static tile; sound: soft hooves, opt-in.
-- **Drench clears** (level 3, milestone): the withdrawal countdown finishes and the sale unblocks once; reduced motion: static countdown; sound: one quiet chime, opt-in.
+- **Load band steps up** (level 1): the band word and bar change in place with the number; reduced motion: same; sound: none.
+- **Paddock reaches the floor** (level 2): the bar settles on the labelled floor tick and the badge reads `rested`; reduced motion: final value; sound: none.
+- **Herd moves to a rested paddock** (level 2): the herd badge swaps paddock and the load line resets to graze mode; reduced motion: static badge; sound: soft hooves, opt-in.
+- **Withdrawal clears** (level 3, once): the countdown reaches zero and the Sell gate flips to clear; reduced motion: static countdown; sound: one quiet chime, opt-in.
 
 ## Open questions
 
-- How many paddocks before the rotation map becomes unreadable?
-- Should the load floor be a hard constant or vary with weather and season?
+- How many paddocks before the Rotation strip stops being readable - and does the list remain the default beyond that?
+- Should the floor vary with weather and season, or stay a hard constant the player can memorize?
 - Is the drench decision better taught through a health scare or through the economics of withdrawal?
+- Is a 30-day sparkline worth server history, or does the band word plus days-to-clean teach faster?
 
 ## Acceptance criteria
 
@@ -113,29 +127,19 @@ Legend: yes = fully supported for that mode; partial = some support with a named
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and can be inspected.
 - [ ] The paddock card shows load, days grazed and days rested before allocation.
-- [ ] Grazing raises the load and rest lowers it toward a visible floor.
+- [ ] Grazing raises the load and rest lowers it toward a visible, labelled floor.
 - [ ] The card states honestly whether the load currently affects herd health.
 - [ ] A drench shows efficacy, cost and withdrawal, and a sale inside withdrawal is blocked with the countdown.
-- [ ] The recap compares heavy grazing with rest plus drench.
-- [ ] The sparkline has a table equivalent and a labelled floor line.
+- [ ] The recap compares heavy grazing with rest plus drench using settled numbers only.
+- [ ] Every move, rest and drench ends in a receipt with the settled load, any cost posted and the withdrawal end day; "Do another" keeps the herd or paddock selected.
+- [ ] The drench dialog shows cash before and after, efficacy and the first sale date it clears, readable before confirm.
+- [ ] Herd, paddock and product are pickers with readable labels; no raw id is typed; rest is shown as a bounded, unit-labelled readout.
+- [ ] A herd under withdrawal is a disabled option with its days remaining written out, never a silently missing choice.
+- [ ] The Animals desk at 360 px has no horizontal overflow, the drench dialog is axe serious/critical clean, and Escape closes it with focus returned to the paddock card.
 
 ## Core dependencies (out of scope)
 
-- Per-graze-day gain, per-rest-day decay, the floor, drench efficacy and withdrawal are engine calibration; the UI displays them.
-- The nightly herd pass owns condition and health outcomes; the UI reports them and never invents a health effect.
-- Sale gating during withdrawal is engine authority; the UI shows the block and countdown.
-- A fixed-seed graze/rest counterfactual is benchmark tooling; the UI can only report one that actually ran.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
-- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - `desks.infrastructure.derived.graze` is already in the payload (`observe-views.ts:826-828`) but no `components/game/` component reads it; `water-desk.tsx:350` reads only `winterisation`.
-  - No paddock card, sparkline, floor line or load band anywhere; the rotation map does not exist.
-  - The herd cards show no parasite load, intake factor or health cost, so the load's consequence is invisible even though `livestock-tick.ts:840` consumes it.
-  - The health board has no fecal egg count: `parasiteProgramme.fecEpg` is not published in the herd observation, only read inside the drench tool (`herd-work.ts:41-50`).
-  - `manage_herd_work` (drench) and `move_herd`/`rotate_pasture`/`graze_paddock` are absent from the Guided catalog; only `create_housing` and `run_herd_diagnostic` appear (`action-catalog.ts:293-300,395-410`).
-  - No drench receipt in the journal beyond the generic turn receipt, and no recap comparison.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.
+- Per-graze-day gain, per-rest-day decay, the floor, drench efficacy and withdrawal are engine calibration (`grazing.ts:112-120`, `livestock-husbandry.ts:948-999`); the UI displays them.
+- The nightly herd pass owns condition and health outcomes (`livestock-tick.ts:876-949`); the UI reports them and never invents a health effect for the load.
+- Sale gating during withdrawal is engine authority (`herd-plan.ts:750-780`); the UI shows the block and the countdown.
+- Paddock load history is not persisted (`observe-views.ts:1229`); a sparkline waits on that, and any value the engine does not publish keeps an honest unavailable state.

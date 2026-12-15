@@ -46,14 +46,57 @@ import { systemSeed } from './system-seed.ts';
 import type { TickSystem } from './tick.ts';
 import { enableWorkWindows } from './work-windows.ts';
 
-/** Tender crop ids for frost gates, mirroring the water-rights tender list. */
-const FROST_TENDER_CROPS: readonly string[] = [
-  'pumpkin',
-  'dry_bean',
-  'potato',
-  'corn_early',
-  'sugar_beet',
-];
+/**
+ * Single frost-hardiness authority (°C): the coldest settled minimum each crop
+ * tolerates. Extend this table instead of adding a per-crop switch; water-rights
+ * re-exports it with the tender list and provisional flags.
+ */
+export const FROST_CROP_HARDINESS_C: Readonly<Record<string, number>> = {
+  pumpkin: 2,
+  dry_bean: 2,
+  potato: 2,
+  corn_early: 2,
+  sugar_beet: 2,
+  // Oilseed sunflower: its ornamental sibling is listed, so the oilseed crop
+  // shares the same audit row; 0 C keeps the stand-kill default it had before
+  // this table owned it.
+  sunflower: 0,
+  // Hardy small grains and winter-hardy forages, carried unchanged from the
+  // former kill-path switch so consolidating changes no threshold.
+  winter_wheat: -5,
+  canola: -5,
+  oats: -5,
+  barley: -5,
+  alfalfa: -8,
+  cover_mix: -8,
+  // Provisional frost-bloom entries (estimate/low): annual ornamentals share the
+  // tender-annual +2 C gate; orchard, vineyard and strawberry bloom sit between
+  // tender annuals and hardy grains until variety trials calibrate them. Listed in water-rights' FROST_HARDINESS_PROVISIONAL_CROP_IDS, never as catalog.
+  cut_flowers: 2,
+  sunflower_flowers: 2,
+  apple: -2,
+  grape: -2,
+  peach: -2,
+  cherry: -2,
+  strawberry: -1,
+};
+
+/** Hardiness (°C) assumed for a crop the published table does not list. */
+export const DEFAULT_FROST_HARDINESS_C = 0;
+
+/**
+ * Hardiness (°C) for one crop from the single published table. This is the
+ * shared read every frost gate uses; a crop missing from the table keeps the
+ * documented `DEFAULT_FROST_HARDINESS_C` (0 C) instead of a per-caller guess.
+ */
+export function frostHardinessForCrop(cropId: string): number {
+  return FROST_CROP_HARDINESS_C[cropId] ?? DEFAULT_FROST_HARDINESS_C;
+}
+
+/** True when the published table carries a hardiness entry for the crop. */
+export function isFrostTenderCrop(cropId: string): boolean {
+  return Object.hasOwn(FROST_CROP_HARDINESS_C, cropId);
+}
 
 // @lat: [[weather#Weather and climate#Daily weather]]
 /** Structured daily weather exchanged between weather callers. */
@@ -1074,18 +1117,9 @@ export function climateRegimeSequence(
 }
 
 /**
- * Duration bands and weather shifts for each deterministic regime.
- *
- * Authority split: the climate catalog
- * (`catalog/data/climate/regimes.json`) is the registered authority for these
- * amount, temperature and season-shift values, and
- * `assertClimateRegimeShapeMatchesCatalog` fails closed on drift. Wet-day
- * frequency is a separate authority
- * (`WET_REGIME_PROBABILITY_MULTIPLIER` in calibrated-weather.ts) consumed by
- * the Markov chain; frequency and amount multiply by design, so never retune
- * one to compensate for the other. `applyClimateRegime` is the
- * pre-persisted-climate fallback with its own legacy values; live runs resolve
- * through `applyClimateRegimeState` and the persisted regime.
+ * Duration bands and weather shifts per regime. The climate catalog is the
+ * registered authority and drift fails closed; wet-day frequency is a separate
+ * authority, so never retune one to compensate for the other.
  */
 const CLIMATE_REGIME_SHAPE: Readonly<
   Record<
@@ -1278,12 +1312,8 @@ export function advanceClimateState(
 }
 
 /**
- * Canonical climate tick system (runs before the scheduler). It rolls the
- * persisted regime with the post-tick clock: `runTick` advances the clock
- * before running systems, so `state.clock` already reflects the tick being
- * completed. Rolling here — rather than only in agronomy, which runs after
- * the scheduler asserts invariants — keeps an expired regime from reaching
- * the scheduler on the tick that crosses a regime boundary.
+ * Canonical climate tick system (runs before the scheduler), rolling the persisted
+ * regime with the post-tick clock so an expired regime never reaches the scheduler.
  */
 export function createClimateSystem(
   catalog?: ClimateCatalog,
@@ -1429,18 +1459,9 @@ export interface FrostHarvestGate {
 }
 
 /**
- * Canonical frost-harvest verdict shared by every harvest gate. Forecast-aware
- * gate for tender crops (helper only): lifting frost-damaged tubers/beans/pods
- * into the bin discounts the grade instead of killing a stand, so the gate
- * warns with an explicit override and a bounded quality risk rather than
- * blocking the pass. Uses the planting gate's tender list and 2 C trigger.
- * Whole-field and zoned harvest booking persist accepted quality risk on the
- * work-order effect.
- * The field-level `frostHarvestGateForField` (water-operations) is a thin
- * delegate that resolves crop + protection and forwards here, so both gates
- * return an identical verdict for identical inputs. Use
- * `assertFrostHarvestGateParity` to pin that parity in code; do not fork the
- * thresholds or tender list.
+ * Canonical frost-harvest verdict shared by every harvest gate: for frost-tender
+ * crops it warns with an explicit override and bounded quality risk instead of
+ * blocking, reading the single hardiness table. Do not fork the thresholds.
  */
 export function frostHarvestGate(input: {
   readonly cropId: string;
@@ -1448,7 +1469,7 @@ export function frostHarvestGate(input: {
   readonly override?: boolean;
   readonly protectedBufferC?: number;
 }): FrostHarvestGate {
-  if (!FROST_TENDER_CROPS.includes(input.cropId)) {
+  if (!isFrostTenderCrop(input.cropId)) {
     return {
       gated: false,
       requiresOverride: false,
@@ -1461,7 +1482,8 @@ export function frostHarvestGate(input: {
     throw new RangeError('forecast minimum temperature must be finite');
   }
   const effectiveForecast = forecast + Math.max(0, input.protectedBufferC ?? 0);
-  if (effectiveForecast > 2) {
+  const thresholdC = frostHardinessForCrop(input.cropId);
+  if (effectiveForecast > thresholdC) {
     return {
       gated: false,
       requiresOverride: false,
@@ -1469,7 +1491,10 @@ export function frostHarvestGate(input: {
       warnings: [],
     };
   }
-  const severe = effectiveForecast <= 0;
+  // Severity is relative to the crop's own threshold: two degrees below it is
+  // the old "at or below 0 C" band for the +2 C tender annuals, and keeps a
+  // hardy crop's hard freeze priced higher than a near-threshold one.
+  const severe = effectiveForecast <= thresholdC - 2;
   const qualityRisk = severe ? 0.4 : 0.15;
   if (input.override === true) {
     return {
@@ -1492,12 +1517,8 @@ export function frostHarvestGate(input: {
 }
 
 /**
- * Pins frost-gate parity in code: recomputes the canonical verdict for the
- * given inputs and throws when the candidate gate differs on any field.
- * Purpose: the field-level delegate (`frostHarvestGateForField`) must return
- * an identical verdict for identical inputs; call this assertion wherever the
- * delegated result is consumed so a forked threshold or tender list fails
- * closed instead of silently diverging.
+ * Pins frost-gate parity in code: recomputes the canonical verdict and throws when
+ * the candidate gate differs on any field, so a forked threshold fails closed.
  */
 export function assertFrostHarvestGateParity(
   candidate: FrostHarvestGate,
@@ -1967,6 +1988,39 @@ export function applyClimateRegimeState(
 }
 
 /**
+ * Minimal persisted hazard record the weather read path settles. Owner:
+ * engine/events.ts writes these records; weather reads them structurally so
+ * the dependency stays one-way (events already imports weather).
+ */
+export interface PersistedWeatherHazard {
+  readonly eventId: string;
+  readonly startTick: number;
+  readonly expiresAtTick: number;
+  /** Published heat-dome temperature uplift, °C. */
+  readonly tMaxUpliftC?: number;
+}
+
+/**
+ * Heat-dome temperature uplift for one read: the maximum published uplift
+ * across active dome records. Overlapping dome records apply once (max), never
+ * summed, and an inactive or uplift-less record contributes nothing.
+ */
+export function activeHeatDomeUpliftC(
+  events: readonly PersistedWeatherHazard[],
+  tick: number,
+): number {
+  let upliftC = 0;
+  for (const event of events) {
+    if (event.eventId !== 'heat_dome') continue;
+    if (!(event.startTick <= tick && tick < event.expiresAtTick)) continue;
+    const value = event.tMaxUpliftC;
+    if (value === undefined || !Number.isFinite(value) || value <= 0) continue;
+    upliftC = Math.max(upliftC, value);
+  }
+  return upliftC;
+}
+
+/**
  * Regime-aware day lookup for callers holding a guaranteed seed. It delegates
  * to weatherForStateRead so every read path shares one resolution and cannot
  * re-apply regime, storm-gust or solar/wind effects independently.
@@ -1977,6 +2031,10 @@ export function weatherForRunDay(input: {
   readonly yearIndex: number;
   readonly day: number;
   readonly climateCatalog?: ClimateCatalog | undefined;
+  /** Persisted hazard records; supplied only by settlement callers. */
+  readonly events?: readonly PersistedWeatherHazard[] | undefined;
+  /** Tick the hazard records are settled against. */
+  readonly tick?: number | undefined;
 }): DailyWeather {
   const resolved = weatherForStateRead(input);
   if (resolved === undefined) {
@@ -1991,6 +2049,8 @@ function resolveWeatherForDay(input: {
   readonly yearIndex: number;
   readonly day: number;
   readonly climateCatalog?: ClimateCatalog | undefined;
+  readonly events?: readonly PersistedWeatherHazard[] | undefined;
+  readonly tick?: number | undefined;
 }): DailyWeather {
   const regime = input.climate?.regime;
   const resolvedKind =
@@ -2025,9 +2085,33 @@ function resolveWeatherForDay(input: {
             4 * uniform(input.seed, 'weather', input.day, 'storm-gust', 0),
         )
       : applied.windMs;
-  return {
+  const settled: DailyWeather = {
     ...applied,
     windMs: Math.round(stormGust * 10) / 10,
+  };
+  // Heat-dome uplift settles here, once, after the regime: the event record's
+  // published magnitude raises local tMax (and tMin at the same 0.4 share the
+  // seeded heat spike uses), and ET follows because it is linear in mean
+  // temperature with slope 1/5. No active dome leaves the day untouched.
+  const upliftC =
+    input.events === undefined || input.tick === undefined
+      ? 0
+      : activeHeatDomeUpliftC(input.events, input.tick);
+  if (upliftC <= 0) return settled;
+  const tMaxC = Math.round((settled.tMaxC + upliftC) * 10) / 10;
+  const tMinC = Math.round((settled.tMinC + upliftC * 0.4) * 10) / 10;
+  const meanDeltaC = ((tMaxC - settled.tMaxC) + (tMinC - settled.tMinC)) / 2;
+  return {
+    ...settled,
+    tMaxC,
+    tMinC,
+    et0Mm:
+      Math.round(Math.max(0.1, settled.et0Mm + meanDeltaC / 5) * 10) / 10,
+    relativeHumidityPct: relativeHumidityForDay(input.seed, input.day, {
+      tMinC,
+      tMaxC,
+      precipMm: settled.precipMm,
+    }),
   };
 }
 
@@ -2038,6 +2122,8 @@ export function weatherForStateRead(input: {
   readonly yearIndex: number;
   readonly day: number;
   readonly climateCatalog?: ClimateCatalog | undefined;
+  readonly events?: readonly PersistedWeatherHazard[] | undefined;
+  readonly tick?: number | undefined;
 }): DailyWeather | undefined {
   if (input.seed === undefined) return undefined;
   const yearIndex =
@@ -2051,6 +2137,8 @@ export function weatherForStateRead(input: {
       yearIndex,
       day: input.day,
       climateCatalog: input.climateCatalog,
+      ...(input.events === undefined ? {} : { events: input.events }),
+      ...(input.tick === undefined ? {} : { tick: input.tick }),
     });
   } catch {
     try {
@@ -2059,6 +2147,8 @@ export function weatherForStateRead(input: {
         yearIndex,
         day: input.day,
         climateCatalog: input.climateCatalog,
+        ...(input.events === undefined ? {} : { events: input.events }),
+        ...(input.tick === undefined ? {} : { tick: input.tick }),
       });
     } catch {
       return undefined;

@@ -3,6 +3,7 @@ import type { GameActionGroup } from '@/game/action-catalog';
 import {
   ACTION_INTENTS,
   type ActionIntentId,
+  capActions,
   consequenceLine,
   costLine,
   groupActionsByIntent,
@@ -50,7 +51,7 @@ function ActionChip({
   onOpen,
 }: {
   action: GameActionView;
-  onOpen: (action: GameActionView) => void;
+  onOpen: (action: GameActionView, source?: 'chip' | 'recommendation') => void;
 }) {
   const line = action.available
     ? consequenceLine(action.description)
@@ -116,10 +117,11 @@ export function ActionDock({
   coach?: boolean;
   onDismissCoach?: () => void;
   busy: boolean;
-  onOpen: (action: GameActionView) => void;
+  onOpen: (action: GameActionView, source?: 'chip' | 'recommendation') => void;
 }) {
   const [query, setQuery] = useState('');
   const [intent, setIntent] = useState<ActionIntentId | undefined>();
+  const [expandedFor, setExpandedFor] = useState<string | undefined>();
   const intentGroups = useMemo(
     () => groupActionsByIntent(groups),
     [groups],
@@ -144,6 +146,8 @@ export function ActionDock({
   const sorted = sortedActions(visible);
   const openActions = sorted.filter((action) => action.available);
   const lockedActions = sorted.filter((action) => !action.available);
+  const capKey = `${activeIntent ?? 'all'}:${query}`;
+  const staged = capActions(openActions, expandedFor === capKey);
   const countFor = (id: ActionIntentId): number =>
     id === 'time'
       ? timeActions.filter((action) => action.available).length
@@ -158,8 +162,7 @@ export function ActionDock({
       <CardHeader>
         <CardTitle>What will you do?</CardTitle>
         <CardDescription>
-          Pick one chore. Each confirmed action uses one round; the dispatcher
-          batches the work.
+          Pick one chore. Each confirmed chore uses one round of the day.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -206,7 +209,7 @@ export function ActionDock({
               <Button
                 size="sm"
                 disabled={busy || !recommendation.action.available}
-                onClick={() => onOpen(recommendation.action)}
+                onClick={() => onOpen(recommendation.action, 'recommendation')}
               >
                 Do it
               </Button>
@@ -228,6 +231,7 @@ export function ActionDock({
                 type="button"
                 role="tab"
                 aria-selected={selected}
+                title={entry.blurb}
                 onClick={() => {
                   setQuery('');
                   setIntent(entry.id);
@@ -287,10 +291,25 @@ export function ActionDock({
                 say why.
               </p>
             ) : (
-              <div className="grid gap-1.5 sm:grid-cols-2">
-                {openActions.map((action) => (
-                  <ActionChip key={action.id} action={action} onOpen={onOpen} />
-                ))}
+              <div className="space-y-1.5">
+                <div className="grid gap-1.5 sm:grid-cols-2">
+                  {staged.shown.map((action) => (
+                    <ActionChip
+                      key={action.id}
+                      action={action}
+                      onOpen={onOpen}
+                    />
+                  ))}
+                </div>
+                {staged.hidden === 0 ? null : (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setExpandedFor(capKey)}
+                  >
+                    Show all {openActions.length} open chores
+                  </Button>
+                )}
               </div>
             )}
             {lockedActions.length === 0 ? null : (

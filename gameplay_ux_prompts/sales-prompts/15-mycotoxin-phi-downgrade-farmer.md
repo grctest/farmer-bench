@@ -43,6 +43,7 @@ The student feels the weight of a compliance decision: the sprayer was out last 
 | Sell with disclosure | Buyer card → Sell | lot, buyer | Preview with acceptance conditions |
 | Divert to feed | Lot card → Divert | lot, destination | Lower-value channel with a receipt |
 | File an appeal | Rejection letter → Appeal | evidence | Outcome after a wait |
+- **Control specificity:** the wait dialog picks the field and shows the earliest harvest date next to a day stepper bounded to the remaining interval and defaulted to all of it; the residue test request picks the lab with its cost and lead time on each option; the appeal takes evidence from a document picker, not a path typed by hand.
 
 ## Screens and panels
 
@@ -61,6 +62,8 @@ The student feels the weight of a compliance decision: the sprayer was out last 
 - Before selling: the risk of a failed test and the buyer's rule, plus the penalty if it fails.
 - After the test or rejection: a plain explanation and the next valid action.
 - A downgrade is always attributed: "Sample grade: mold damage from 6 days in a wet bin" on the ticket.
+- The deal is visible before commitment: the harvest dialog states the days remaining, the consequence of harvesting anyway and the wait alternative, and the sale dialog shows the buyer's acceptance rule and the penalty if the test fails - never only after the rejection.
+- The test, the rejection and the appeal each end in a receipt (measured value versus limit, grade or penalty applied, next actions) that stays on screen; the appeal's wait is shown on the letter, not in a toast.
 
 ## Progression and unlocks
 
@@ -90,6 +93,8 @@ The student feels the weight of a compliance decision: the sprayer was out last 
 - Document checklists are keyboard navigable, with status as text.
 - Rejection letters are readable prose with headings and a next-action list.
 - Reduced motion disables the meter pulse.
+- Keyboard path: field → Compliance → Wait/Test → Review → receipt; the document checklist is reachable item by item and Escape returns focus to the compliance card.
+- At 360 px the traceability checklist and the rejection letter wrap with no horizontal overflow, checkboxes and next-step buttons are 44 px, and axe reports no serious/critical violations with the sale dialog open; the PHI chip's name is the full sentence ("harvest opens in 3 days on day 14"), not a bare dot.
 
 ## Player mental model and learnability
 
@@ -104,6 +109,8 @@ The student feels the weight of a compliance decision: the sprayer was out last 
 - **Harvesting inside the PHI window** - prevention: the harvest dialog states the remaining interval and the consequence; recovery: Wait keeps the field standing with the risk note.
 - **Selling without traceability complete** - prevention: the checklist names each missing document and where to file it; recovery: the buyer gate lists what is missing before the sale.
 - **Treating a failed test as the end** - prevention: the rejection letter lists retest, clean, appeal, alternate buyer and insurance; recovery: each route starts from the letter.
+- **A disabled Sell with an invisible reason** - prevention: when traceability is incomplete or the test is stale, the buyer gate lists each missing item by name; recovery: every item links to where it is filed, and the test request sits in the same gate.
+- **A missing date read as no restriction** - prevention: an unpublished interval or test date reads "not published", never "clear"; recovery: the PHI clock says what is known and offers the consultant service.
 
 ## Emotional experience and pacing
 
@@ -134,6 +141,11 @@ The student feels the weight of a compliance decision: the sprayer was out last 
 - [ ] A residue failure or grade downgrade changes the buyer's response and the settlement visibly.
 - [ ] Traceability gaps are named individually with a fix for each.
 - [ ] The same seed produces the same mold risk, test results and buyer responses.
+- [ ] No raw tool name, JSON or lot id appears on the PHI clock, checklist or rejection letter; the product is named as the label reads.
+- [ ] The wait control is bounded by the remaining interval and shows the earliest harvest date beside it before commitment.
+- [ ] A blocked sale names each missing document and links to the fix; no disabled control lacks a visible reason.
+- [ ] The test result and the sale end in a receipt with value versus limit, penalty and next actions, not a toast.
+- [ ] At 360 px the checklist and letter have no horizontal overflow, targets are 44 px, and axe is clean with the sale dialog open.
 
 ## Core dependencies (out of scope)
 - The mold and mycotoxin risk model, and whether it changes grade or payment.

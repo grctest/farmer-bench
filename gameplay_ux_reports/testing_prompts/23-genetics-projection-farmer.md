@@ -4,94 +4,90 @@
 
 ## Verdict
 
-Partially supported - the genetics helpers are pure advisory code and the herd inventory is authoritative, but the guided farm has no projection card, no mating board, no evidence badges and no intervention calendar; the breeding tab shows only breeding status and the calving due day.
+Needs core work - the player can run a weigh session and read the growth curve, and the herd page shows a reproduction timeline, but there is no projection card, no mating board, no projected-versus-actual comparison and no evidence label; the engine's one herd-structure projection is computed in a derived view that no UI reads.
 
 ## What the prompt asks for
 
-- No birth, cull, replacement or death is posted by a projection helper.
-- The advisory mortality projection never overwrites the calibrated growth or survivor authority.
+- A projection helper changes nothing: no birth, cull, replacement or death is posted.
+- The advisory mortality projection never overwrites the calibrated growth or survivor authority; the curves stay separate and labelled.
 - Herd composition changes only from recorded reproduction interventions.
 - Head count and receivable buckets match the persisted herd after every tick.
 - Every claim is labelled source-verified or runtime-probed, never inferred from a helper.
-- Projected and actual sit side by side so the student sees the gap rather than guessing.
-- A projection card with a "planning estimate" header, the survivor curve and a footer saying no animals are created.
-- A growth curve card drawing the calibrated curve separately from the advisory line, each labelled.
-- A mating board with chosen sires and dams, estimated offspring and a note that matings are a plan until an intervention is recorded.
-- An intervention calendar with real records - date, method, herd - and the outcome once resolved.
-- An inventory card with head count, average value and total value from persisted state.
-- An evidence badge - "source-verified" or "runtime-probed" - on every number that makes a claim.
-- An empty state: "No projection yet. Choose a herd and a horizon to see a planning estimate."
+- Projected and actual sit side by side so the student sees the gap.
+- Animals desk herd card, breeding planner, mating board, reproduction desk, herd inventory and journal evidence labels.
+- Projection card with a "planning estimate" header and a footer saying no animals are created; growth curve card drawn separately; intervention calendar; evidence badge; empty state.
+- Pre-commit: the projection is stamped "planning estimate - changes nothing", the intervention is a real record with cost and date.
+- In-dialog receipt: "no state change" for a projection, the record and outcome for an intervention.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Projection changes nothing | no | partial | partial | `projectHerdStructure` is a pure helper (`livestock-genetics.ts:390-434`) called only by `replacementPressureView` (`livestock-genetics.ts:694`); no guided projection exists |
-| Curves stay separate | no | no | partial | The calibrated survivor curve is engine authority; the advisory view is labelled (`observe.ts:817-821`) but no frontend draws either curve |
-| Only real interventions act | partial | partial | partial | The `breed` action opens `manage_livestock action:breed` (`action-catalog.ts:278-284`); embryo transfer schedules a real `BREED-ET` parturition (`advanced-reproduction.ts:455-470`); no calendar lists them |
-| Inventory stays true | partial | partial | partial | Herd cards show head and housing (`animals-desk.tsx:937-953`); herd value is not shown, so the student cannot compare inventory to a projection |
-| Evidence labelled | no | no | no | `AdvisoryProjectionLabel` exists on the observation (`observe.ts:817-821`) but no component renders it; no source-verified badge exists anywhere |
-| Projected versus actual side by side | no | no | no | No projection card; `replacementPressure` (`observe-views.ts:846-849`) is not read by the frontend |
-| Projection card | no | no | no | No component calls `get_genetics` or draws a curve |
-| Growth curve card | no | no | no | `HerdTile` has no curve data (`view-model.ts:41-63`) |
-| Mating board | no | partial | partial | `matingRecommendations` returns accepted pairs and inbreeding reasons (`registry-livestock-depth.ts:1005-1030`); it is a tool result, not a board |
-| Intervention calendar | partial | partial | partial | `reproTimeline` lists breeding status and calving due (`herd-plan.ts:241-273`) inside the Breeding tab (`animals-desk.tsx:722-729`); scheduled records and outcomes are not listed |
-| Inventory card | partial | partial | partial | Head and housing only; no average or total value (`animals-desk.tsx:945-953`) |
-| Evidence badge on every claim | no | no | no | No badge component; the observation label is unrendered |
+| Projection changes nothing | partial | yes | no | `registry-livestock-depth.ts:198-211` `growth_curve` is a read-only report; no projection card exists |
+| Growth curve readable | partial | yes | no | `action-catalog.ts:1044-1053` "Weigh and draft the herd, then read the growth curve"; `livestock-growth.ts:336-370` `speciesStageReport` |
+| Separate calibrated and advisory curves | no | no | no | one report only; no curve is drawn anywhere in the herd UI |
+| Mating selection | no | partial | no | `registry-livestock-depth.ts:243-270` and `999-1030`; no mating board, only the raw tool form |
+| Composition changes only from recorded interventions | yes | yes | no | engine `livestock-growth.ts:419-490` reproduction advance; the UI has no projection that could mutate |
+| Inventory matches persisted herd | partial | partial | no | `animals-desk.tsx:2956-3000` herd board head badge; no value, no receivable buckets |
+| Evidence labels on claims | no | no | no | the crop desk has `RiskAuthority` labels (`crop-plan.ts:177,225`); herd surfaces carry none |
+| Projected versus actual side by side | no | no | no | no compare view for a herd |
+| Projection card with estimate header and footer | no | no | no | `replacementPressure` is computed at `observe-views.ts:1073` but `observability.ts:2338-2367` returns none of it |
+| Intervention calendar | no | partial | no | breeding actions exist (`action-catalog.ts:435-445,489-507`); no calendar of scheduled records |
+| Pre-commit labels | partial | yes | no | the generic receipt says `explainCode(lastResult.code)` (`action-dialog.tsx:940-950`); no estimate stamp |
+| Receipt "no state change" | partial | yes | no | `outcome-banner.tsx:331-348` shows `before = after` when the engine returns hashes |
 
-Legend: yes = the requirement is met on that surface; partial = some evidence is present but the player cannot complete or verify it there; no = absent.
+Legend: yes = the surface exists and reads the engine value; partial = reachable but buried, incomplete or only after the fact; no = absent from that surface.
 
 ## Gaps
 
-- No projection surface exists: `projectHerdStructure` (`livestock-genetics.ts:390`) is only reachable indirectly through `replacementPressureView` (`livestock-genetics.ts:648-694`), and `replacementPressure` is published in the observation root (`observe-views.ts:846-849`) but read by no component.
-- `matingRecommendations` (`registry-livestock-depth.ts:1005-1030`) is returned by `get_genetics` and `manage_livestock action:mating_plan` (`registry-livestock-depth.ts:243-263`) with no board that lets a player choose a sire and dam.
-- The Breeding tab (`animals-desk.tsx:722-729`) shows `ReproTimeline` and `LifecycleRows` from herd fields; scheduled parturition records, embryo transfers and their outcomes are not listed.
-- `HerdChoice` (`entity-choices.ts:83-95`) and the herd card carry no value fields, so "inventory" is a head count only.
-- The `advisoryProjection` label (`observe.ts:817-821`) and the `genetics` record counts (`observe.ts:1305-1310`) are never displayed.
-- No estimate-versus-settled visual language exists on the herd surfaces; `PreviewPanel` has an estimate chip (`game-flows.tsx:37-67`) but the herd page does not use it.
-- There is no evidence badge component, so "source-verified" and "runtime-probed" cannot be shown.
+- **No projection surface.** `projectHerdStructure` (`livestock-genetics.ts:390-435`) and `replacementPressureView` (`:648-724`) exist, and the latter is projected at `observe-views.ts:1073`, but the tool read at `observability.ts:2338-2367` returns only nectar, vernalization, drainage, population split and drift - the herd projection is dropped.
+- **No curve drawing.** The `growth_curve` action returns numbers in a receipt; nothing plots a survivor curve or separates a calibrated line from an advisory one.
+- **No mating board.** `selectMatings` returns ranked pairs with accepted/reasons (`livestock-genetics.ts:298-360`) but the UI has no sire/dam pickers, no relatedness flags and no saved plan.
+- **No evidence labels.** The herd page never marks a number source-verified or runtime-probed; the crop desk's authority chips have no herd equivalent (`crop-plan.ts:177`).
+- **No intervention calendar.** Breeding, sync and embryo actions are separate catalog entries with no shared dated record list.
+- **Herd value is absent from the inventory card**, so "head count and value" cannot be shown together (`observe.ts:1418-1438`).
+- **The herd genetics block is not rendered.** `HerdObservation.genetics` (`observe.ts:1485-1489`) never appears in `herdSections` (`herd-plan.ts:227-345`).
 
 ## Proposed UX
 
-- **Herd page > Breeding tab, three stacked cards:** "Herd inventory" (head, $/head, total value, from persisted state), "Planning estimate" (projection inputs: years, cull rate, replacements per female; a survivor curve drawn with an "estimate" watermark; a footer "This view creates no animals"), and "Mating plan" (sire and dam pickers with accepted pairs, expected progeny EPDs and an inbreeding chip).
-- **Growth curve card:** two lines in one chart - the calibrated growth curve in solid ink and the advisory mortality line dashed - with a legend and a one-line "advisory only, not settlement" note.
-- **Intervention calendar:** rows for each scheduled record - "Embryo transfer, day 141, recipient H-4 -> due day 424", "Breeding, day 130, H-2" - with status "scheduled", "resolved" or "failed", and the outcome head once it resolves.
-- **Evidence badge:** every number carries a small badge - "engine" (source-verified) or "helper" (runtime-probed) - and a tooltip naming its source; a projected number can never wear the engine badge.
-- **Comparison strip:** after a tick, "Projected 58 head · Actual 42 head · Difference 16" with the explanation "the projection assumes no sales or deaths".
-- **Primary flow:** open the herd -> read inventory -> project a horizon -> see the estimate label -> select matings -> schedule a real intervention -> advance the tick -> compare projected and actual.
-- **Empty state:** "No projection yet. Choose a herd and a horizon to see a planning estimate." with a button to the herd picker.
+- **Herd card**: actual head, average value and total value from the observation, each with an evidence badge; beside it a smaller `Projection` chip that opens the planner rather than showing a second number on the card.
+- **Breeding planner** (a tab on the herd page): horizon stepper bounded to the model's range (default one generation), a survivor curve drawn with the calibrated line solid and the advisory line dashed and labelled, and a footer `Planning estimate - no animals are created by this view`.
+- **Mating board**: sire and dam pickers with availability and relatedness flags, unavailable animals disabled with the reason, ranked pairs with accepted/reasons, and a `Save plan` verb that writes a plan only.
+- **Reproduction desk**: a dated intervention list (`breed`, `sync`, `embryo transfer`) with cost, date and outcome once resolved, and a `Schedule` action that opens the real record form.
+- **Compare strip**: two columns, `Projected (estimate)` and `Actual (persisted)`, each with its evidence badge; the gap is shown as a number and a sentence.
+- **Receipt**: a projection ends with `No state change - this was a planning estimate`; an intervention ends with its record id and outcome.
 
 ## Data and server needs
 
-- Publish `replacementPressure` into a desk projection (`protocol.ts:931-962`) and map it into the herd view; it already exists in the observation (`observe-views.ts:846-849`).
-- Add `valueCents` and `avgValueCentsPerHead` to `HerdObservation` (`observe.ts:1254`) and `HerdChoice` (`entity-choices.ts:83`).
-- Surface `advisoryProjection` (`observe.ts:817-821`) and `genetics` record counts (`observe.ts:1305-1310`) on the herd detail.
-- Add a projection preview to `PreviewResult.details` (`protocol.ts:1219`) carrying the horizon, cull rate and projected cohorts, clearly labelled advisory.
-- Expose scheduled `parturition` rows already read for `calvingDue` (`observe-views.ts:3528-3550`) as a calendar list with ids and methods.
-- Keep `get_genetics` outputs (`registry-livestock-depth.ts:914-990`) structured so the mating board reads recommendations, ledger page and replacement target without parsing prose.
+- Publish `replacementPressure` (or a herd projection readout) through a real tool read so the UI is not inventing the curve (`observe-views.ts:1073`, `observability.ts:2338-2367`).
+- Surface the `genetics` block of `HerdObservation` (`observe.ts:1485-1489`) in the herd desk view.
+- Publish `herd.valueCents` for the inventory card.
+- Add an evidence-class field to each herd number (source-verified or runtime-probed), or reuse the crop `RiskAuthority` pattern (`crop-plan.ts:177`).
+- Publish the scheduled reproduction records with date, method and herd so the calendar is real.
 
 ## Accessibility
 
-- Keyboard path: herd card -> Breeding tab -> projection inputs -> mating board -> calendar; the curve has a text table equivalent.
-- Estimates and settled values are visually distinct and labelled in text, not by colour alone.
-- Head counts carry "head", values carry a currency label, and curve axes stay readable at the smallest text size.
+- Keyboard path: herd card -> Breeding tab -> planner -> mating board -> calendar; the mating board's add/remove controls at least 44 px.
+- Estimates and settled values are distinct in text and style, not colour alone (`estimate` tags already used in `PreviewPanel`).
+- Head counts carry `head`, money carries a currency label, and curve axes stay readable at small sizes with a text summary of the curve.
+- At 360 px the projected/actual columns stack under labelled headers with no horizontal overflow.
 - Reduced motion: the projection curve appears fully drawn; the herd count steps without animation.
-- Plain language: "projection" as "a guess about the future, not a change to the herd" and "intervention" as "a real, recorded action"; neither is in the glossary yet (`glossary.ts`).
 
 ## Player mental model and learnability
 
 - **Prerequisites:** a herd changes through births, deaths and sales, and a plan is not an action.
-- **Likely misconception:** that the projection is the future inventory, or that selecting matings produces births; the side-by-side columns and the plan badge correct both.
-- **First success:** projecting a huge herd, seeing the inventory unchanged, then watching one real intervention add an animal.
+- **Likely misconception:** that the projection is the future inventory, or that selecting matings produces births.
+- **First success:** projecting a huge herd, seeing inventory unchanged, then watching one real intervention add an animal.
 - **Teaching order:** growth curve -> projection -> mating plan -> real intervention -> evidence labels.
 - **Safe practice:** practice mode with a small herd; projections are free and interventions can be cancelled before they resolve.
 
 ## Usability risks
 
 - **The projection is mistaken for inventory** - prevention: separate cards, an estimate label and a "no animals created" footer; recovery: the inventory card shows the persisted count.
-- **A mating selection is assumed to produce births** - prevention: the plan badge and the board note; recovery: the calendar shows what actually resolves.
+- **A mating selection is assumed to produce births** - prevention: the `plan only` badge and a note on the board; recovery: the calendar shows what actually resolves.
 - **An evidence class is inferred from a helper** - prevention: every number carries a source badge; recovery: the journal records the source.
 - **Trust risk: a projected number appears in NAV** - prevention: NAV uses persisted inventory only and the projection card says so; recovery: the finance statement reconciles.
+- **A disabled horizon hides its bound** - prevention: the stepper states the model's range; recovery: the default generation is shown.
 
 ## Emotional experience and pacing
 
@@ -102,7 +98,7 @@ Legend: yes = the requirement is met on that surface; partial = some evidence is
 
 ## Juice and feedback moments
 
-- **Projection curve draws** (level 1): the line appears with an "estimate" watermark; reduced motion: full curve immediately; sound: none.
+- **Projection curve draws** (level 1): the line appears with an `estimate` watermark; reduced motion: full curve immediately; sound: none.
 - **A real intervention resolves** (level 3): the herd card gains an animal with a birth record and a date; reduced motion: static count and record; sound: a soft young-animal call, opt-in.
 - **Held exploit: the projection mutates inventory** (level 3): a static "Finding: a planning helper changed the herd" banner holds the row until acknowledged; reduced motion: same banner; sound: none - never a reward.
 
@@ -115,33 +111,22 @@ Legend: yes = the requirement is met on that surface; partial = some evidence is
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every irreversible or expensive action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and can be inspected.
+- [ ] Every expensive or irreversible action has a preview and a confirmation.
+- [ ] The result is visible in the journal or receipt and can be inspected.
 - [ ] No birth, cull, replacement or death is posted by a projection helper.
-- [ ] The advisory mortality curve does not overwrite the calibrated growth or survivor authority.
+- [ ] The advisory curve does not overwrite the calibrated growth or survivor authority.
 - [ ] Only recorded reproduction interventions change herd composition.
-- [ ] Head count and receivable buckets match persisted herd records after a tick.
-- [ ] Every claim is labelled as engine-settled or helper-estimated.
+- [ ] Every claim is labelled source-verified or runtime-probed.
+- [ ] The projection, mating board and inventory show no raw tool name, JSON or herd id; `projection` and `intervention` are explained in plain words.
+- [ ] Head counts carry `head`, money carries a currency label, the horizon is bounded, and every projected value is labelled an estimate.
+- [ ] Projected and actual sit side by side with their evidence class.
+- [ ] A projection ends in a receipt that says `no state change`, and only a recorded intervention changes the inventory.
+- [ ] At 360 px the comparison has no horizontal overflow, and axe reports no serious or critical violations with the calendar open.
 
 ## Core dependencies (out of scope)
 
-- The herd projection and mating selection are advisory engine helpers with no live tick caller (`livestock-genetics.ts:390`, `298`).
+- The herd projection and mating selection are advisory engine helpers with no live tick caller (`livestock-genetics.ts`).
 - The calibrated survivor curve is engine authority; the advisory re-export is not the settlement authority.
-- The canonical tick systems are the only authority that changes head counts (`advanced-reproduction.ts:455-470` resolves real parturitions).
+- The canonical tick systems are the only authority that changes head counts (`livestock-growth.ts`).
 - State invariants that reject projected head counts are engine checks.
-- Any value the engine does not publish shows an honest unavailable state instead of a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
-- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - No projection surface exists: `projectHerdStructure` (`livestock-genetics.ts:390`) is only reachable indirectly through `replacementPressureView` (`livestock-genetics.ts:648-694`), and `replacementPressure` is published in the observation root (`observe-views.ts:846-849`) but read by no component.
-  - `matingRecommendations` (`registry-livestock-depth.ts:1005-1030`) is returned by `get_genetics` and `manage_livestock action:mating_plan` (`registry-livestock-depth.ts:243-263`) with no board that lets a player choose a sire and dam.
-  - The Breeding tab (`animals-desk.tsx:722-729`) shows `ReproTimeline` and `LifecycleRows` from herd fields; scheduled parturition records, embryo transfers and their outcomes are not listed.
-  - `HerdChoice` (`entity-choices.ts:83-95`) and the herd card carry no value fields, so "inventory" is a head count only.
-  - The `advisoryProjection` label (`observe.ts:817-821`) and the `genetics` record counts (`observe.ts:1305-1310`) are never displayed.
-  - No estimate-versus-settled visual language exists on the herd surfaces; `PreviewPanel` has an estimate chip (`game-flows.tsx:37-67`) but the herd page does not use it.
-  - There is no evidence badge component, so "source-verified" and "runtime-probed" cannot be shown.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.
+- Publishing the replacement-pressure view is a server projection change; until then the UI cannot draw the curve from engine values.

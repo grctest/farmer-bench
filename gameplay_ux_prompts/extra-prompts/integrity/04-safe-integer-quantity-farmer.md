@@ -40,6 +40,8 @@ You are the operator who trusts the scale. Grain comes in by the tonne and leave
 | Post money | Finance > Posting | Amount | Non-negative integer money or a refusal |
 | Probe a fractional input | Audit > Probe (labelled test) | Fraction | Refused with a whole-unit suggestion |
 | Export quantity evidence | Audit > Export | Season | Field-by-field table of stored values |
+| Choose a unit | Quantity chip | Unit | Picker of published units with the canonical one marked; conversion factors come from the engine, never the UI |
+| Set a rate | Apply dialog | Rate, acres | Bounded decimal rate with a per-acre unit, whole-number acres, and the rounded stored value previewed live |
 
 ## Screens and panels
 
@@ -56,6 +58,8 @@ You are the operator who trusts the scale. Grain comes in by the tonne and leave
 - **After commitment:** the journal reads "Stored 14,800 kg (rounded from 14,812.5 kg)" and the money line shows its integer amount.
 - **Warnings:** "This would store 0.4 kg. Choose a whole-unit amount." is a field-level message, not a toast.
 - **Never hide:** a rounding, a clamp, or a value the engine could not compute.
+- **Deal visible before commitment:** the preview shows exact, rounded and stored values plus the money delta before commit, and names any remainder ("rounded down by 12.5 kg").
+- **In-dialog receipt:** after commit, the dialog keeps a receipt with the stored value and unit, the rounding line, the money delta and the day; it stays until dismissed and links the audit row.
 
 ## Progression and unlocks
 
@@ -81,6 +85,8 @@ Machines apply per-acre rates. The crew card shows the rate, the acres and the r
 - Whole/unsafe state is icon + word, never colour alone.
 - Reduced motion: the preview updates without counting animation; sound is opt-in.
 - Plain words - "whole number", "not negative" - before the term "safe integer".
+- Keyboard path: quantity steppers respond to arrows and PageUp/PageDown for larger steps, the unit chip is focusable, and the audit row opens with Enter.
+- 360 px: the conversion preview stacks "exact / rounded / stored" as labelled lines with no horizontal overflow, steppers are 44 px targets, axe reports no serious/critical violations, and each input's accessible name includes its unit, matching the visible label.
 
 ## Player mental model and learnability
 
@@ -96,6 +102,10 @@ Machines apply per-acre rates. The crew card shows the rate, the acres and the r
 - **Tonnes and kilograms are mixed up** - prevention: the unit is attached to every number; recovery: the conversion preview.
 - **A negative pile appears after an over-sale** - prevention: the maximum is shown and the sale is refused; recovery: reduce the lot.
 - **Trust risk:** a green "whole" badge that only checks the display - prevention: the audit reads stored values; recovery: open the audit row.
+- **A missing stored value read as zero** - prevention: "unavailable" is its own row; recovery: the audit shows whether it was ever stored.
+- **A disabled Sell with an invisible reason** - prevention: when stock is below the lot, the control says "only 2,400 kg stored" and offers the maximum; recovery: reduce the lot.
+- **An estimate dressed as settled** - prevention: exact and stored values carry distinct labels; recovery: the audit reads the stored value.
+- **Mobile overflow in the audit chart** - prevention: the chart becomes a labelled list at 360 px.
 
 ## Emotional experience and pacing
 
@@ -126,6 +136,11 @@ Machines apply per-acre rates. The crew card shows the rate, the acres and the r
 - [ ] A fractional or negative value is refused with a whole-unit suggestion.
 - [ ] The audit reads stored values, not display values.
 - [ ] An unavailable money field says "unavailable", never zero.
+- [ ] No bare number appears in any quantity or money field; every value carries a unit.
+- [ ] Every numeric input has a minimum, maximum, step and whole-number rule, and an invalid entry is refused with a whole-unit suggestion.
+- [ ] The preview shows exact and stored values before commitment, and the receipt repeats the stored value with its rounding line.
+- [ ] The conversion and audit surfaces work at 360 px without horizontal overflow.
+- [ ] A test names the storage rule: a fractional conversion stores the rounded whole unit and the audit reads the stored value.
 
 ## Core dependencies (out of scope)
 

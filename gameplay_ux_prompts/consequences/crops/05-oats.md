@@ -46,6 +46,9 @@ Oats are the modest crop that surprises you: a light, cool-season grain you can 
 | Dry / aerate | Bin > Grain | Lot, target moisture | Lowers moisture; high airflow protects grade |
 | Sell grain | Market > Sell | Lot, outlet | Settles at 400¢/bu with test-weight and mould discounts |
 
+- **Control specifics:** seed is a number bounded by stock (whole bushels, default acres x 2.5 bu/ac) with the 32 lb/bu basis shown beside it; the companion is a picker of eligible nurse crops, each with its light and water cost written out; the bin and lot fields are pickers, never free text.
+- **Bounds, units and defaults:** airflow is a stepped control with the bin's current setting as its default; bales to bale is bounded by the swath; every quantity carries its unit (bu, bu/ac, lb/bu, %, ¢/bu) and the basis it is measured on.
+
 ## Screens and panels
 
 - **Field header:** stage, GDD to 1,100, stand, moisture, N, weed pressure and the 4.4 °C base labelled.
@@ -64,6 +67,8 @@ Oats are the modest crop that surprises you: a light, cool-season grain you can 
 - **Warnings:** frozen seedbed, frost at boot, drought, wet harvest forecast, mould risk in the bin, straw too wet.
 - **Never hide:** a low test weight, a feed-grade downgrade, a phantom nurse-crop expectation, or a partial recovery.
 - **Estimates:** drydown and mould risk are estimates; the settled ticket and bushels are not.
+- **Deal before commitment:** the planting dialog shows seed bushels x price, the round cost and cash before → after; the bin dialog shows the mould-risk estimate at the chosen airflow beside the drying cost; the sale dialog shows test weight, grade and the feed-versus-milling price before Confirm.
+- **In-dialog receipt:** the harvest dialog keeps a receipt with the grain and straw lots, test weight, moisture, the feed or milling grade and the drying charge, plus "Do another", rather than dropping to a toast.
 
 ## Progression and unlocks
 
@@ -93,6 +98,7 @@ Oats are the modest crop that surprises you: a light, cool-season grain you can 
 - Numbers in bu/ac, bu of seed, lb/bu, %, ¢/bu and dollars, tabular; seed and yield always name their basis.
 - Reduced motion freezes the boot-to-head animation; sound is opt-in.
 - Plain copy for test weight, nurse crop, boot and mould grade, with first-use tooltips.
+- **Mobile and a11y gates:** the field page, nurse-crop card and bin page hold at 360 px with no horizontal scroll; the airflow stepper and bale controls are 44 px targets; axe reports no serious or critical violations with the bin dialog open; the 32 lb/bu basis is in the visible label and the accessible name, not only a tooltip.
 
 ## Player mental model and learnability
 
@@ -108,6 +114,8 @@ Oats are the modest crop that surprises you: a light, cool-season grain you can 
 - **Low test weight is mistaken for low yield** - prevention: the ticket separates bushels from test weight; recovery: the grade explanation shows the price effect.
 - **A nurse crop is expected to produce grain** - prevention: the termination preview says "no grain, no straw"; recovery: the history explains the companion outcome.
 - **Mouldy grain looks sellable** - prevention: the bin page shows mould risk and the feed-grade gate; recovery: dry and re-test, or route to feed.
+- **A disabled "Harvest companion" option gives no reason** - prevention: it stays visible with "terminated - nothing left to harvest"; recovery: the card explains the companion outcome in the history.
+- **The mould-risk estimate is read as a settled grade** - prevention: the bin card labels it an estimate and shows the moisture it was derived from; recovery: the sale ticket shows the actual grade and discount.
 
 ## Emotional experience and pacing
 
@@ -138,6 +146,11 @@ Oats are the modest crop that surprises you: a light, cool-season grain you can 
 - [ ] Test weight and mould grade are visible before the sale.
 - [ ] High-airflow storage shows its effect on grade over time.
 - [ ] Grain and straw settle once each.
+- [ ] Seed is bounded to available bushels, defaults to acres x 2.5 bu/ac and shows the 32 lb/bu basis beside the field.
+- [ ] Companion choices are a picker; an ineligible companion is disabled with its reason in text.
+- [ ] The harvest dialog ends in a receipt with grain and straw lines and does not vanish into a toast.
+- [ ] The bin dialog shows airflow's effect on the mould-risk estimate before drying is confirmed.
+- [ ] At 360 px the nurse-crop card and bin page do not overflow horizontally and axe is serious/critical clean.
 
 ## Core dependencies (out of scope)
 

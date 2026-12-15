@@ -43,6 +43,9 @@ You open the farm desk at dawn and the whole farm is legible: the herd wants som
 | Toggle cached / live | Desk header | View mode | Swaps the saved snapshot for the current observation without hiding the timestamp |
 | Report a missing slice | Domain strip | Domain | Files a coverage note and shows what the engine does report |
 
+- Entity jump targets (herd, worker, input, domain) are pickers from the served context with a human label and their current state, and the phase picker lists named phases - the observe form never takes a typed id.
+- The cached/live toggle defaults to cached until the player asks for live, and the "show cached / show live" control is a two-option group with the current choice announced, not a bare checkbox of unclear polarity.
+
 ## Screens and panels
 
 - **Desk header:** day, phase, cash with units, and a freshness stamp - "Built at morning, day 12", amber once the phase has moved.
@@ -62,6 +65,9 @@ You open the farm desk at dawn and the whole farm is legible: the herd wants som
 - **Estimates:** projected cash and expected yields carry an estimate label and a "how calculated" tooltip; settled values do not.
 - **Never hide:** a missing slice, a cached value, a blocked capability, or an estimate dressed as a settlement.
 - **Trust:** every count on the desk can be expanded to the rows it came from, and the header total always matches the visible rows.
+
+- **In-dialog receipt:** a slice action ends on a receipt with the outcome line, the changed fields, and the new phase stamp - "Herd fed: readiness now ready - desk rebuilt at evening, day 12" - with "Back to the desk" and a view of the journal line.
+- **The deal is visible before commitment:** the slice drawer's action preview shows cost, affected entity, expected result and whether the desk will refresh afterwards, before the player jumps to the tool.
 
 ## Progression and unlocks
 
@@ -90,6 +96,9 @@ The crew row names who is idle, busy or blocked and why; an automation job shows
 - Reduced motion turns off row highlights and count-ups; sound is opt-in and never the only channel.
 - 8th-grade copy: "cached" is explained as "a saved copy from earlier", and domain jargon gets a first-use tooltip.
 
+- Keyboard path: the queue is a list with Tab between sections, Enter opens a slice, Escape closes the drawer and returns focus to its row, and the refresh button is reachable from the header without leaving the desk.
+- 360 px: the domain strip wraps to multiple rows and the cash-flow strip stacks, with no horizontal overflow; queue rows and the refresh control are 44 px; axe is clean for serious/critical issues on the desk and with the drawer open; a stale row's name includes the word "stale" that is visible on it.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows a day has phases and that the farm keeps changing between them.
@@ -104,6 +113,9 @@ The crew row names who is idle, busy or blocked and why; an automation job shows
 - **A "ready" badge hides a blocked capability** - prevention: blocked outranks ready and names the missing capability plus an alternative; recovery: the alternative is one jump away.
 - **An active domain silently has no slice** - prevention: the domain strip lists every active domain and marks gaps; recovery: a coverage note with what is known.
 - **Trust risk: projected cash looks settled** - prevention: estimate label, dashed underline and a calculation tooltip; recovery: expand to the underlying rows and their dates.
+
+- **A blocked row's verb is disabled with no reason on its face** - prevention: the blocked reason and the working alternative are printed on the row, and the disabled verb keeps a text reason; recovery: the alternative is one jump away.
+- **A missing slice is read as zero activity** - prevention: a gap reads "not reported", never "0", and the coverage note says what is known; recovery: the domain chip links to whatever the engine does expose.
 
 ## Emotional experience and pacing
 
@@ -135,6 +147,10 @@ The crew row names who is idle, busy or blocked and why; an automation job shows
 - [ ] A value the engine does not publish shows an honest "not reported" state instead of a UI estimate.
 - [ ] Readiness, pending inputs and cash flow each appear with units and settled/estimate labels.
 - [ ] The desk header count always matches the visible rows.
+- [ ] Every slice action ends in an in-dialog receipt with the changed fields and the new phase stamp.
+- [ ] Entity jump targets are pickers with state, and cached/live is an explicit two-option choice; no typed id is required.
+- [ ] At 360 px the strips stack without overflow, targets are 44 px, and axe is clean for serious/critical issues on the desk and drawer.
+- [ ] A test names the freshness rule: a cached slice built in the morning shows its stamp and turns stale when the phase advances, while a live refresh replaces values without blanking the old ones on failure.
 
 ## Core dependencies (out of scope)
 

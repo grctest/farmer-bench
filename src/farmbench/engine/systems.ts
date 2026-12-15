@@ -85,13 +85,9 @@ export function catalogSystemOptions(
   | 'certificationDefinitions'
   | 'climateCatalog'
 > {
-  // Standard runs keep their comparability-frozen domain systems, but the
-  // climate catalog and equipment fuel rates are scored physics for every
-  // ruleset. In particular the machinery system must burn the catalog L/h
-  // (rather than the provisional 12 L/h fallback) against the catalog-sized
-  // starting tank, or a single work phase can drain it and strand the order.
-  // Supply shocks are a scored system for every run; the frequency multiplier
-  // stays a roll input inside the supply-shock system, not an enablement gate.
+  // Standard runs keep comparability-frozen domain systems, but climate and fuel rates
+  // are scored for every ruleset: machinery must burn catalog L/h (not the 12 L/h
+  // fallback) or one phase strands the order. Supply shocks are always scored.
   const shocksEnabled = true;
   const dieselProduct = catalog.products.products.find(
     (product) => product.id === 'diesel',
@@ -131,14 +127,7 @@ function createAquacultureSystem(): TickSystem {
 
 // @lat: [[design-decisions#Design decisions#Comparability contracts]]
 // @lat: [[simulation#Simulation core#Tick ordering]]
-/** Names the exact system set createStandardSystems builds for the same options.
- *
- * Purpose: the single contract for tick completeness — runTick asserts the
- * assembled set matches this list exactly. Keep the conditionals below in sync
- * with createStandardSystems: climate/scheduler/agronomy/machinery/labor/markets/
- * finance always run; events/livestock/apiary/supplyShocks/competitors run when
- * their option is present. (scoring/observation are reporting passes, never ticks.)
- */
+/** Names the exact system set createStandardSystems builds for the same options: the single contract for tick completeness, which runTick asserts the assembled set matches exactly. climate/scheduler/agronomy/machinery/labor/markets/finance always run; events/livestock/apiary/supplyShocks/competitors run when their option is present (scoring/observation are reporting passes, never ticks). */
 export function standardSystemNames(
   options: StandardSystemOptions = {},
 ): readonly TickSystemName[] {

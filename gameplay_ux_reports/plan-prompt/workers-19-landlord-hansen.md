@@ -4,129 +4,120 @@
 
 ## Verdict
 
-Partially supported - the named lessor id prices real leases and renewals through reputation, and the Land desk has a guided renewal wizard and a deadline list, but Hansen has no card, no standing panel, no renewals calendar, no lease-form comparison, no conservation acknowledgement, no rent ledger and no missed-notice or clawback surface.
+Partially supported - Hansen is the named lessor in the catalog and his standing is a real reputation key priced into NAV, while the Land desk, guided renewal wizard, negotiation room and pasture lease sheet already show leases, rent, notice and renewal dates and conservation clawback; but there is no named lessor card, no standing panel on the lease, no act-by alert, no lease-form comparison and no rent ledger.
 
 ## What the prompt asks for
 
-- Give the named lessor a face in the UI: a named card, a standing band and a lease history.
-- Make the lease-to-lessor link visible: this field, this lease, this landlord.
-- Make standing move real terms and appear in the farm's value.
-- Keep deadlines and conservation terms impossible to miss.
-- Keep it professional: a working relationship, not a social life.
-- Provide the Hansen card ("Hansen, named lessor", standing band, acres leased, active leases, next deadline).
-- Provide a lease card with field, terms, rent, start and end dates, restrictions and a link to the lessor.
-- Provide a standing panel (score, band, recent changes with reasons) and a renewals calendar with an "act by" date.
-- Provide a rent ledger with due, paid and late.
-- Provide the empty state "No leases with Hansen yet."
-- Before commitment: rent, worst case, standing effect and the deadline.
-- Warn "Renewal notice is due in 5 days" and "A conservation breach can trigger a clawback".
-- After commitment: a signed lease, a rent obligation and a calendar entry; deadlines never silently pass.
-- Support Compare (fixed, flex, share, grazing), Negotiate (a round is consumed), Renew, view Restrictions and Pay rent.
-- Stage the teaching: the named lessor and a simple renewal, then the rounds view, then more forms after a good year, then conservation and multi-lease.
-- Recover from a missed notice (Request new offer), a failed negotiation (old terms kept with a reason), a conservation breach (clawback with a payment plan) and short cash for rent (Sell grain, Borrow, Contact lessor).
-- Keep reminders automatic and signatures manual; AI mode may propose terms, but the player confirms each round.
-- Accessibility: deadlines as text plus countdown, a comparison table that stacks, standing as number plus band, consistent currency, no negotiation-meter motion under reduced motion, and focus trapped with destructive actions separated.
+- A face for the named lessor: a named card, a standing band and a lease history.
+- The lease-to-lessor link made visible: this field, this lease, this landlord.
+- Standing that moves real terms and appears in the farm's value.
+- Deadlines and conservation terms impossible to miss.
+- Professional only: a working relationship, not a social life.
+- Guided Farm: the Landlord directory, the Hansen lease card, the Renewals calendar and the standing panel. Manual: negotiation, rent and lease tools with the named lessor selected. AI cockpit: a lease job view with lessor, terms, rounds, deadlines and standing.
+- The loop: notice a renewal in 30 days -> open the lessor and review terms, standing and history -> negotiate or renew -> preview rent, restrictions, standing and the next deadline -> live with it as rent posts and the next renewal starts from standing.
+- Actions: view the lessor; compare fixed/flex/share/grazing forms; negotiate; renew; view conservation terms; pay rent; choose a renewal term from the allowed list.
+- A lessor card (`Hansen, named lessor`, standing, acres leased, active leases, next deadline), a lease card (field, terms, rent, dates, restrictions, link to the lessor), a standing panel, a renewals calendar with act-by dates, a rent ledger and an empty state.
+- Before commitment: rent, worst case, standing effect and the deadline. Warnings for a due notice and a conservation breach. After: a signed lease, a rent obligation and a calendar entry.
+- Deadlines never silently pass; a missed one is recorded with its consequence.
+- An in-dialog receipt for a signed renewal or paid rent with amount, date and a link to the ledger.
+- Unlocks: the named lessor at the first leased field, the rounds view at the first negotiation, more forms after a good year, then conservation and multi-lease management.
+- Recovery: a missed notice (Request new offer), a failed negotiation (terms stay, reason given), a conservation breach (clawback line with a payment plan), rent short (Sell grain, Borrow, Contact lessor).
+- Reminders automatic, signatures manual; AI may propose terms but the player confirms each round.
+- Accessibility: deadlines as text plus countdown, a labelled comparison table that stacks, standing as number plus band, consistent currency, reduced motion, focus trapped in signing, destructive actions separated, 360 px, 44 px, axe-clean, and an act-by date whose accessible name states the date and days left.
 
 ## Current UX support
 
-Legend: yes = the surface does the job today; partial = some raw or adjacent support exists but the player-facing job is not done; no = nothing in the dashboard does it.
-
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Hansen card with standing, acres and next deadline | no | no | no | No Hansen component; the name appears only as a lease field or link and as a generic reputation row (`counterparty-plan.ts:163-199`) |
-| Lease card linking field, lease and lessor | partial | partial | no | Lease files show id, acres, rent, term end and notice (`land-desk.tsx:444-488`); `landlordId` is a record link (`records.ts:128-147`) that no screen names |
-| Standing panel with score, band and reasons | partial | no | no | `protocol.ts:937-942` forwards the reputation array; the detail shows a band and a reputation line without a gauge (`counterparty-panel.tsx:167-198`) |
-| Renewals calendar with act-by dates | partial | partial | no | Lease obligations list deadlines as text (`land-desk.tsx:626-644`); the journal has a deadlines tab (`journal-panel.tsx:364-388`) |
-| Compare lease forms side by side | no | no | no | The renewal wizard offers only term lengths (`lease-renewal-wizard.tsx:156-195`); engine settlement exists (`leases.ts:550`) |
-| Negotiation with rounds | no | partial | no | `settle_negotiated_lease` (`leases.ts:550`), `reopen_negotiation` (`:700`), `request_rent_renegotiation` and `decide_rent_renegotiation` (`land-auctions.ts:683-820`) are raw tools |
-| Renew with a rich preview | partial | partial | no | `lease-renewal-wizard.tsx:91-117` previews `leasePlan` lines and warnings; no worst case, standing or deadline |
-| Conservation terms and clawback risk | partial | no | no | The engine carries `conservationRestriction` with `clawbackCents` (`lease-engine.ts:51-55`); it is an object field, so `fieldsOf` drops it (`records.ts:149-165`) |
-| Rent ledger with due and paid status | partial | partial | no | `get_lease_status` returns installments, next rent and settlements (`leases.ts:1912-1974`); no lease ledger UI exists |
-| Missed-notice consequence | no | no | no | The engine auto-renews with a 5% uplift (`lease-engine.ts:355-365`); no screen warns or records it |
-| Standing visibly moves terms | partial | no | no | `leaseRenewalTerms` discounts rent by score and refuses below 15 (`lease-engine.ts:705-727`); the UI states no term effect |
-| AI cockpit lease view | no | no | partial | `decision-trace.ts:3-83` has no leases domain, so lease calls group as Other; `AIScreen.tsx` streams logs |
+| Named lessor card: `Hansen, named lessor`, standing, acres leased, active leases, next deadline | partial | partial | no | Catalog entry (`catalog/data/community/landlords.json:4-8`); `landlordId` appears on pasture leases (`animals-desk.tsx:2591-2593`; project `observation.ts:1700-1706`); no name mapping or card, and the counterparty row keeps only id, kind, role and standing (`counterparty-plan.ts:102-129`) |
+| Lease card: field, terms, rent, dates, restrictions, link to lessor | partial | partial | no | Lease files (`land-desk.tsx:452-496`; `land-plan.ts:171-202`); parcel owner (`land-desk.tsx:366-450`); pasture lease sheet with notice/renewal days, years, conservation duty and clawback (`animals-desk.tsx:2633-2685`); no lessor link or name |
+| Standing panel: score, band, recent changes with reasons | partial | partial | no | Reputation rows in the counterparty panel (`counterparty-panel.tsx:183-215`); the reputation slice publishes only id, score and band (`observe.ts:2882-2887`), so no per-change reasons |
+| Renewals calendar with act-by dates and alerts | partial | partial | no | Land deadlines list (`land-desk.tsx:634-652`), finance obligations (`finance-desk.tsx:847-852`) and the lease plan's 30-day warnings (`lease-plan.ts:257-284`); no calendar, no act-by alert |
+| Compare lease forms (fixed/flex/share/grazing) | no | no | no | No comparison surface; the wizard picks a lease and a 1/3/5-year term (`lease-renewal-wizard.tsx:370-409`) |
+| Negotiate with rounds visible | partial | partial | no | Negotiation room with rounds, mark, band, offers and expiry (`lease-renewal-wizard.tsx:207-369`; `lease-plan.ts:122-215`); no standing impact shown per round |
+| Renew or choose a term from the allowed list | partial | partial | no | Term buttons 1/3/5 (`lease-renewal-wizard.tsx:17`, `:370-409`); the preview lists plan lines and warnings (`:143-169`); the real terms settle in the engine |
+| Conservation terms and clawback explained before signing | partial | partial | no | Pasture sheet shows conservation code, notice day and clawback cents (`animals-desk.tsx:2660-2679`); easement obligations (`land-desk.tsx:498-569`); no plain-language explainer on the lease card |
+| Rent ledger: due, paid, late | partial | partial | no | Obligation rows from deadlines (`finance-desk.tsx:847-878`); rent posts at night (`obligations-night.ts:402`); no per-lease paid history and no pay-rent action |
+| In-dialog receipt for signing or rent | partial | partial | no | Generic receipt (`action-dialog.tsx:883-981`); no lease amount/date line or ledger link |
+| Empty state | partial | no | no | `No lease agreements reported.` (`land-desk.tsx:455-457`) |
+
+Legend: yes = the mode exposes the task end to end and legibly; partial = a generic or incomplete affordance exists; no = absent from that mode; n/a = the mode has no surface for it.
 
 ## Gaps
 
-- `src/farmbench/engine/scenario.ts:576` gives the starting lease `landlordId: NAMED_LANDLORD_ID`, and `:808` seeds `landlord-hansen` reputation, but `records.ts:17-30` skips the reputation block and `desks.community` (`protocol.ts:937-942`) carries only the observation's reputation array, so no screen presents Hansen's standing as a landlord.
-- `src/_astro/src/components/game/neighbours-desk.tsx:282-284` renders `scalars(asRecord(community['reputation']))`; `reputation` is an array of `{counterpartyId, score, band}` (`observe.ts:2425-2429`), so the Reputation panel always says "No reputation reported" even when Hansen's score exists.
-- `src/_astro/src/game/lease-plan.ts:121-190` builds lines from flat lease fields; `installments` is an array and `conservationRestriction` is an object, so both are invisible in records (`records.ts:149-165`) and neither the rent schedule nor the clawback can be shown from them.
-- `src/_astro/src/components/game/lease-renewal-wizard.tsx:44-52` picks the first action matching /lease|renew|renegoti|sign|terminate|rent/, so the "Guided renewal" can open a negotiation, a termination or a lease creation form depending on catalog order; the wizard never names the lessor or the field.
-- `src/_astro/src/components/game/land-desk.tsx:227-251` counts parcels, acres and obligations, but no card names Hansen as the lessor behind the leased acres; `land-plan.ts:140-158` reads an `owner` field that the parcel state does not carry.
-- `src/farmbench/engine/lease-engine.ts:705-727` refuses renewal below standing 15 and discounts rent above 60, but nothing in the dashboard shows the score, the threshold or the resulting rent before the form.
-- A missed notice auto-renews at `lease-engine.ts:355-365` with `MISSED_NOTICE_RENT_UPLIFT_PCT = 5`, yet no alert, card or journal entry reports the uplift or offers `request_rent_renegotiation` as recovery.
-- `src/farmbench/engine/lease-engine.ts:1718-1805` posts a conservation clawback against the persisted restriction, but the restriction never reaches the client and no payment-plan surface exists.
-- `src/_astro/src/game/language.ts:3-30` has no text for `UNKNOWN_LEASE`, `LEASE_TERMINATED`, `UNAUTHORIZED_BINDING` or `UNKNOWN_LANDLORD`, so the banner shows the generic code words (`outcome-banner.tsx:179-191`).
+- **Hansen has no face.** The catalog names him `Hansen Family Farm Lessor` (`landlords.json:6`), but the UI shows only a `landlordId` string on a lease and a `landlord-hansen` row in the counterparty list; no component maps the id to the name.
+- **No lessor standing panel.** Landlord reputation is a real key (`reputation.ts:173-193`) and is priced into NAV (`scoring.ts:691`), but the lease card never shows it, and the reputation slice carries no cause history (`observe.ts:2882-2887`).
+- **No renewals calendar or act-by alert.** Deadlines appear as generic rows in the Land desk and Money obligations (`land-desk.tsx:634-652`; `finance-desk.tsx:847-852`); there is no countdown per lease, no "act by" date and no alert tied to Hansen.
+- **No lease-form comparison.** The wizard offers a term length, not fixed/flex/share/grazing side-by-side, so the student cannot see how the form changes rent and risk.
+- **No rent ledger or pay-rent verb.** Rent is an obligation settled at night, with no per-lease due/paid/late view and no payment action; a shortfall has no `Sell grain`, `Borrow` or `Contact lessor` path.
+- **Conservation terms are raw fields.** The pasture sheet prints the code, notice day and clawback cents (`animals-desk.tsx:2660-2679`) without a plain-language clause or a payment-plan action.
+- **Negotiation rounds do not show their standing effect.** The room shows rounds and the accepted band (`lease-renewal-wizard.tsx:219-266`), but not what a failed round does to Hansen's standing.
+- **The signing receipt is generic.** It has no rent, term, next act-by date or ledger link (`action-dialog.tsx:883-981`).
 
 ## Proposed UX
 
-- **Hansen card (Land desk header or its own Landlord panel):** "Hansen · your lessor" with a barn glyph, "Standing 58 · Neutral", "40 ac leased · 1 active lease", "Next deadline: notice by day 185 (12 days)" and a line "Standing improves your renewal rent; below 15 he can refuse to renew." A footer distinguishes him from "Hansen Family Farm - neighbour" and "Hansen Family Farm - competitor".
-- **Lease card:** field name, parcel, acres, structure (fixed, flex, share, grazing), rent per acre and total, start and end dates, notice and renewal days, the conservation restriction in plain words with the clawback in dollars, and a "Lessor: Hansen" link back to the card.
-- **Standing panel:** "58/100 · Neutral", the rent multiplier it implies ("About 1% off the base renewal rent"), the renewal threshold, and a short list of recent changes with days and reasons (rent paid, clawback, negotiation).
-- **Renewals calendar:** rows grouped This week / 30 days / Later with the act-by date, a countdown, the lease and the action; a missed row stays visible as "Window closed - auto-renewed at +5%".
-- **Compare lease forms:** a table with headline rent, worst year, best year, cash due dates, who carries the downside, conservation duties and standing effect; identical units on every row, stacking into cards on narrow screens.
-- **Negotiation room:** "Round 2 of 4", the current offer, Hansen's last move, the remaining rounds, the standing effect and the offer expiry; Counter, Accept and Withdraw, with Accept separated from Withdraw.
-- **Signing preview:** annual rent, worst case, standing effect, first installment date and the next notice date, with Sign visually separated from Cancel.
-- **Rent ledger:** due day, amount, paid or late, the late consequence and Pay; short cash offers Sell grain, Borrow and Contact lessor in place.
-- **Clawback card:** the breached restriction, the amount, what was already paid and a payment plan.
-- **Empty state:** "No leases with Hansen yet. Leases from the Land auction or a negotiation will appear here."
-- **Primary flow:** "Hansen lease renews in 30 days" -> open the lease card -> compare forms -> negotiate a counter -> preview rent and standing -> sign -> the rent obligation and the next deadline appear on the calendar.
+- **Lessor card** in the Land tab: `Hansen · named lessor`, standing chip (`Friendly · 72/100`), `40 acres leased`, `2 active leases`, `Next act-by: day 245 (30 days)`, and `Leases`, `History`, `Negotiate`.
+- **Lease card:** `Field F-4 · 40 ac · Hansen`, rent per acre and annual, start and end dates, `Conservation: riparian buffer · clawback up to $4,000`, a link `Open Hansen`, and a status chip (`Active`, `Notice window`, `Holdover`).
+- **Renewals calendar:** one row per lease with the act-by date as text plus countdown, sorted soonest first; a row under 7 days turns urgent in words, not just colour.
+- **Lease-form comparison table:** fixed, flex, share and grazing side by side with rent, variability, restrictions and worst case, every figure labelled `estimate` until signed.
+- **Renewal dialog:** term from the allowed list, rent and worst case, restrictions, the next act-by date, and the standing effect; `Sign renewal` ends with a receipt `Renewed F-4 for 3 years · $12,000/yr · next act-by day 610` linked to the ledger.
+- **Rent ledger:** due, paid and late per lease, with `Pay rent`, `Sell grain`, `Borrow` and `Contact Hansen` when cash is short; a repeated payment is refused with the original receipt shown.
+- **Standing panel:** score, band and the recent changes with reasons, plus a line explaining that standing moves terms and NAV.
+- **Primary flow:** a lease card says `renews in 30 days` -> open Hansen -> compare forms -> counter once -> see rounds left and standing -> renew -> read the receipt and the calendar entry.
 
 ## Data and server needs
 
-- Add a typed `leases` projection: leaseId, parcel and field ids, landlordId and name, structure, annual rent, per-acre rent, installments, start and end days, notice and renewal days, terminated flag, conservation restriction code and clawback cents, standing and next deadline; `get_lease_status` already returns most of it (`leases.ts:1912-1974`).
-- Add a `landlord` projection: counterpartyId, display name, score, band, rent multiplier, renewal cutoff, acres leased, active leases and next deadline, from the reputation array (`observe.ts:2425-2429`) and `leaseRenewalTerms` (`lease-engine.ts:705-727`).
-- Add a negotiation projection: session id, round, maxRounds, current offer, last move, concessions and expiry.
-- Add a rent schedule and settlement list with due day, amount, paid or late and pending settlements.
-- Surface a missed-notice event with the uplift amount and the enabling renegotiation tool.
-- Emit lease notice, renewal and clawback deadlines as actionable alerts with a lease target.
-- Map lease tools to a `leases` domain in `decision-trace.ts` so the AI cockpit groups them.
+- Map `landlordId` to the catalog name (`catalog/data/community/landlords.json`) in a client helper; no engine change is needed to name the lessor.
+- Publish landlord standing and its priced effect with a label: the reputation key is `landlordReputationKey` (`reputation.ts:173-193`) and NAV prices it (`scoring.ts:691`); the slice today is id, score and band (`observe.ts:2882-2887`).
+- Project per-lease act-by dates and consequences from `leases.agreements` (notice/renewal day and year index already reach the pasture sheet, `observation.ts:1700-1720`) into a renewals row.
+- Add a rent ledger view from posted obligations and payments (`obligations-night.ts:402`), or expose the existing ledger postings filtered by lease.
+- Expose lease-form options and their estimated terms from the engine's lease structures rather than a hard-coded 1/3/5 term list (`lease-renewal-wizard.tsx:17`).
+- Surface conservation restriction terms with a plain-language clause and the clawback amount already on the agreement (`animals-desk.tsx:2660-2679`).
 
 ## Accessibility
 
-- Deadlines are text plus a countdown, never only a colour or a shrinking bar.
-- The lease comparison is a real table with row labels that stacks into cards on narrow screens.
-- Standing is a number, a band word and a short effect sentence.
-- Currency formatting is identical in the ledger, the card and the comparison.
-- Reduced motion disables the negotiation meter animation; the round number stays.
-- The signing dialog traps focus and keeps Sign separated from Cancel.
+- Deadlines are text plus a countdown (`day 245 · 30 days left`), never colour alone; the act-by accessible name matches the visible text.
+- The comparison table is a labelled table that stacks into definition lists on narrow screens.
+- Standing is number plus band; currency formatting is shared between the ledger and the card.
+- Reduced motion disables the negotiation meter animation.
+- Focus is trapped in the signing dialog, Escape returns it, and destructive actions (`Terminate`) are separated from `Renew`.
+- The lease card, table and renew action are keyboard-complete; the card stacks at 360 px with no horizontal overflow; Renew and Pay rent keep 44 px targets.
+- Axe is clean of serious/critical violations in the signing dialog.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student has leased or rented a field and understands rent as a recurring cash obligation.
-- **Likely misconception:** the landlord is automated and a missed renewal is harmless. The lease card must show the act-by date and what a missed window costs (auto-renewal at +5%).
+- **Likely misconception:** the landlord is automated and a missed renewal is harmless. The lease card must show the act-by date and what a missed window costs.
 - **First success:** open the Hansen lease card, compare two lease forms, and renew with rent and the next deadline visible.
-- **Teaching order:** who Hansen is behind the field -> the lease terms -> renewing on time -> negotiating a counter -> conservation terms and clawbacks.
-- **Safe practice:** lease-form comparison is read-only until signing, and a counter previews its standing and term effect before any round is consumed.
+- **Teaching order:** who Hansen is behind the field, the lease terms, renewing on time, negotiating a counter, then conservation terms and clawbacks.
+- **Safe practice:** comparison is read-only until signing, and a counter previews its standing and term effect before any round is consumed.
 
 ## Usability risks
 
-- **Missing the renewal notice** - prevention: the renewals calendar shows the act-by date with a countdown and an alert; recovery: Request new offer explains the closed window and the late-offer cost.
-- **Signing without seeing the conservation restriction** - prevention: Restrictions sits beside the terms with the clawback in dollars; recovery: a signed lease keeps the clause visible and offers a payment plan.
-- **Treating a negotiation as a guaranteed win** - prevention: each round shows standing and rounds remaining; recovery: a failed negotiation keeps the old terms and explains why.
-- **Confusing Hansen the lessor with Hansen Family Farm** - prevention: role suffixes, distinct glyphs and "your lessor" versus "neighbour"; recovery: each card states its role in one sentence.
-- **Trust risk: standing is invisible but changes rent** - prevention: the standing panel shows the score, the multiplier and the threshold; recovery: the renewal preview shows the rent before and after.
+- **Missing the renewal notice** - prevention: the calendar shows the act-by date with a countdown and an alert; recovery: `Request new offer` explains that the window closed and what a late offer may cost.
+- **Signing without seeing the conservation restriction** - prevention: `Restrictions` sits on the lease card beside the terms with the clawback in dollars; recovery: a signed lease keeps the clause visible and offers a payment plan.
+- **Treating a negotiation as a guaranteed win** - prevention: each round shows standing and rounds left; recovery: a failed negotiation keeps the old terms and explains why.
+- **Renewing without seeing the next act-by date** - prevention: the renew dialog shows the new deadline before the signature; recovery: the calendar keeps both dates until the lease posts.
+- **A rent line counted twice** - prevention: the ledger marks a payment settled once with its date; recovery: a repeat is refused with the original receipt.
 
 ## Emotional experience and pacing
 
 - **Before:** respect and a little pressure - a real person holds this land.
-- **During:** a business conversation, with standing and rounds visible.
+- **During:** the negotiation should feel like a business conversation, with standing and rounds visible.
 - **After:** security when a renewal lands; a clear plan when rent is short.
 - **Peak and ending:** signing a renewed lease at a fair rent is the peak; the calendar clearing for another year is the ending. Remove the feeling that Hansen is a faceless toll booth.
 
 ## Juice and feedback moments
 
 - **Lease signed** (level 2): the signature line draws and the calendar entry appears; reduced motion: instant entry; sound: pen scratch, opt-in.
-- **Negotiation round** (level 1): the terms table updates with the counter and the rounds left; reduced motion: same; sound: none.
+- **Negotiation round** (level 1): the terms table updates with the counter and rounds left; reduced motion: same; sound: none.
 - **Renewal countdown** (level 1): the deadline row moves from calm to urgent in words as well as colour; reduced motion: same; sound: one reminder ping, opt-in.
-- **Conservation acknowledged** (level 1): the restriction chip turns from "unread" to "acknowledged" with a reminder date; reduced motion: same; sound: none.
 
 ## Open questions
 
 - Does naming the lessor make students treat the lease more seriously, or just add flavour to the same form?
 - How harsh should a missed renewal be - a lost field, a higher rent, or only a late fee?
 - Are conservation terms understood before the first clawback, or does only the clawback teach it?
-- Should the two Hansens share a family name on purpose, or should one be renamed to remove the ambiguity?
 
 ## Acceptance criteria
 
@@ -139,26 +130,14 @@ Legend: yes = the surface does the job today; partial = some raw or adjacent sup
 - [ ] Conservation restrictions and clawback risk are explained before signing.
 - [ ] Rent posts once and appears in the farm's finances.
 - [ ] A missed deadline has a visible consequence and a recovery path.
+- [ ] No raw tool name, JSON or lessor id appears on the lease card; it reads `Hansen, named lessor` and links the field to the lease.
+- [ ] Renewal term and rent fields are bounded with defaults, and the comparison table labels every figure as an estimate or a settled term.
+- [ ] The renewal preview shows rent, restrictions and the next act-by date, and signing or paying ends in an in-dialog receipt linked to the ledger.
+- [ ] A rent payment settles once; a repeat shows the original receipt and is refused.
+- [ ] At 360 px the card and comparison stack without overflow, axe is clean of serious/critical violations, and a test names the act-by alert.
 
 ## Core dependencies (out of scope)
 
-- Negotiation profiles, rent settlement, clawback and standing math are engine rules; the UX visualizes them.
-- The named lessor catalog entry is catalog data; the UX reads it.
+- Negotiation profiles, rent settlement, clawback and standing math are engine rules (`lease-engine.ts`; `reputation.ts:173-193`; `obligations-night.ts:402`); the UX visualizes them.
+- The named lessor catalog entry is catalog data (`landlords.json`); the UX reads it.
 - No social or home-life relationship with the lessor is simulated.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
-  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
-- **Still open** (this report's own Gaps):
-  - `src/farmbench/engine/scenario.ts:576` gives the starting lease `landlordId: NAMED_LANDLORD_ID`, and `:808` seeds `landlord-hansen` reputation, but `records.ts:17-30` skips the reputation block and `desks.community` (`protocol.ts:937-942`) carries only the observation's reputation array, so no screen presents Hansen's standing as a landlord. - still open
-  - `src/_astro/src/components/game/neighbours-desk.tsx:282-284` renders `scalars(asRecord(community['reputation']))`; `reputation` is an array of `{counterpartyId, score, band}` (`observe.ts:2425-2429`), so the Reputation panel always says "No reputation reported" even when Hansen's score exists. - still open
-  - `src/_astro/src/game/lease-plan.ts:121-190` builds lines from flat lease fields; `installments` is an array and `conservationRestriction` is an object, so both are invisible in records (`records.ts:149-165`) and neither the rent schedule nor the clawback can be shown from them. - still open
-  - `src/_astro/src/components/game/lease-renewal-wizard.tsx:44-52` picks the first action matching /lease|renew|renegoti|sign|terminate|rent/, so the "Guided renewal" can open a negotiation, a termination or a lease creation form depending on catalog order; the wizard never names the lessor or the field. - still open
-  - `src/_astro/src/components/game/land-desk.tsx:227-251` counts parcels, acres and obligations, but no card names Hansen as the lessor behind the leased acres; `land-plan.ts:140-158` reads an `owner` field that the parcel state does not carry. - still open
-  - `src/farmbench/engine/lease-engine.ts:705-727` refuses renewal below standing 15 and discounts rent above 60, but nothing in the dashboard shows the score, the threshold or the resulting rent before the form. - still open
-  - A missed notice auto-renews at `lease-engine.ts:355-365` with `MISSED_NOTICE_RENT_UPLIFT_PCT = 5`, yet no alert, card or journal entry reports the uplift or offers `request_rent_renegotiation` as recovery. - still open
-  - `src/farmbench/engine/lease-engine.ts:1718-1805` posts a conservation clawback against the persisted restriction, but the restriction never reaches the client and no payment-plan surface exists. - still open
-  - `src/_astro/src/game/language.ts:3-30` has no text for `UNKNOWN_LEASE`, `LEASE_TERMINATED`, `UNAUTHORIZED_BINDING` or `UNKNOWN_LANDLORD`, so the banner shows the generic code words (`outcome-banner.tsx:179-191`). - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

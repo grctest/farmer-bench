@@ -42,6 +42,7 @@ Something is eating your crop or yellowing your leaves, and you're not sure whet
 | Investigate | Action plan | Field | Opens scouting detail |
 | No action | Reply card | Reason (optional) | Records the decision |
 | Cancel consult | Consult card | Confirmation | Standing adjustment; fee outcome stated |
+| Write a brief | Brief composer | Crop and field prefilled pickers (name and stage, never ids); symptom checklist; brief 12-4000 characters with a counter; topic fixed to crop | "What the consultant sees" updates live; budget chips show 24 total / 6 with her; the $150 fee sits beside Submit |
 
 ## Screens and panels
 
@@ -60,6 +61,8 @@ Something is eating your crop or yellowing your leaves, and you're not sure whet
 - **After treatment:** crop state changes, the cost posts, and the journal ties the action back to the advice.
 - **Conflict handling:** when the reply is low-confidence or conflict-flagged, the primary button is "Second opinion", not "Buy now".
 - No path lets the $150 fee alone improve the crop.
+- **In-dialog receipt:** the consult receipt states the fee, reply day, "advice only - your crop has not changed" and the conflict badge if flagged; the spray/fertilize receipt lists product, rate, acres, cost and PHI/REI dates. Both stay until dismissed, and the journal ties the treatment back to the advice.
+- The spray-day panel shows the deal before Confirm (rate x acres, total, PHI/REI dates, weather window) - no cost is discovered after application.
 
 ## Progression and unlocks
 
@@ -93,6 +96,8 @@ Something is eating your crop or yellowing your leaves, and you're not sure whet
 - Money in dollars; rates with units; PHI/REI as dates plus day counts.
 - Live-region announcement when the reply lands.
 - Reduced motion removes drifting pest icons; the symptom list remains.
+- At 360 px the consultant panel, reply card and spray-day panel stack with no horizontal overflow, and "Act"/"Second opinion" keep 44 px targets.
+- Axe is clean for serious/critical; the conflict ribbon's text is part of the reply's accessible name, and the PHI/REI block is announced as text, not colour.
 
 ## Player mental model and learnability
 
@@ -108,6 +113,8 @@ Something is eating your crop or yellowing your leaves, and you're not sure whet
 - **Assuming the fee fixed the crop** - prevention: the reply card states "advice only - your crop has not changed"; recovery: the journal ties any change to the treatment, not the consult.
 - **Spraying inside a PHI window** - prevention: the spray-day panel shows PHI and REI dates; recovery: the block names the dates and the harvest risk.
 - **Letting the two surfaces disagree** - prevention: the information-source entry shows the same $150 price and bias disclosure as the consultant panel; recovery: differences are impossible by construction, and any mismatch is a defect.
+- **A missing confidence or bias value shown as neutral** - prevention: with no confidence the card says "confidence not stated" instead of filling a green meter; recovery: the second-opinion path stays primary.
+- **An unmeasured nutrient read as 0** - prevention: untested values read "not tested"; recovery: the panel offers a soil test and the reply names what was assumed.
 
 ## Emotional experience and pacing
 
@@ -139,6 +146,11 @@ Something is eating your crop or yellowing your leaves, and you're not sure whet
 - [ ] The specialist and information-source surfaces show consistent price and bias.
 - [ ] Out-of-scope and budget rejections charge nothing and name the right specialist.
 - [ ] The pending consult and its due day are inspectable.
+- [ ] The brief is bounded with a live counter, crop and field are pickers named by visible state, and the fee is beside Submit.
+- [ ] The advice receipt says the crop did not change; the treatment receipt lists cost and PHI/REI; both stay in-dialog until dismissed.
+- [ ] The spray-day panel shows rate x acres, total and PHI/REI dates before Confirm, and a block names the first legal date.
+- [ ] An unmeasured nutrient or unstated confidence reads "not tested"/"not stated", never 0 or neutral.
+- [ ] At 360 px there is no overflow, targets meet 44 px, the reply-to-spray path is keyboard-complete with Escape and focus return, and axe is clean for serious/critical.
 
 ## Core dependencies (out of scope)
 

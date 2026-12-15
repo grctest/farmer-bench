@@ -1,10 +1,7 @@
 /**
- * Forage enterprise: weather-driven hay making, storage and feed budgeting.
- *
- * The seam is optional; runs that never use forage keep their existing hashes.
- * The direct pasture-cut tool remains separate but shares the annual cut guard.
- * Baled lots also mint ordinary `hay` inventory so existing ration/feed paths
- * can consume them without a parallel feed economy.
+ * Forage enterprise: weather-driven hay making, storage and feed budgeting. The
+ * seam is optional (unused runs keep their hashes), and baled lots mint ordinary
+ * `hay` inventory so ration paths consume them without a parallel feed economy.
  */
 // @lat: [[crops#Forage enterprise]]
 import grainHandlingCatalog from '../catalog/data/grain-handling.json' with {
@@ -68,14 +65,10 @@ const MAX_FORAGE_BUDGET_HEAD_DAYS =
   ) - 1;
 
 /**
- * Published forage crops with provisional yield and quality bands. Only ids
- * that exist in the plantable crop catalog are eligible: unplantable ids would
- * advertise a status band no field can ever satisfy. The moisture bands are
- * copied from the catalog handling profile so agents see the same numbers the
- * elevator gate uses; they are never taken from a work-order argument.
- * `cover_mix` is in the cutter's catalog crop_scope but its handling row is a
- * `cover_crop` with no safe-storage band and a zero-day harvest band, so its
- * bands below are provisional `estimate`/`low` figures pending M2-14/M2-20.
+ * Published forage crops with provisional yield and quality bands. Only
+ * plantable catalog ids are eligible; moisture bands come from the catalog
+ * handling profile, never a work-order argument. `cover_mix` bands are
+ * provisional estimates.
  */
 export const FORAGE_CROPS = {
   alfalfa: {
@@ -1146,10 +1139,8 @@ function baleForage(
   const productId =
     (windrow.cropId as string) === 'corn_silage' ? 'silage' : 'hay';
   // The graded `harvest_crop` loop takes stand age and rain through
-  // harvestQualityOverlay. The bale loop stamps that same state-derived grade
-  // on its single hay row so sell_forage prices identical provenance. Windrow
-  // rain hits are the cut-side proxy for pre-cut rain damage (two hits saturate
-  // the overlay's 0..1 band); no extra row, cash move or NAV change is made.
+  // harvestQualityOverlay; the bale loop stamps that same state-derived grade on its
+  // single hay row so sell_forage prices identical provenance. Windrow rain hits are the cut-side proxy for pre-cut rain damage (two hits saturate the 0..1 band); no extra row, cash move or NAV change is made.
   const hayGrade =
     windrow.cropId === 'alfalfa' && field.cropStand !== undefined
       ? applyBaleGradeCap(
@@ -1250,12 +1241,8 @@ function baleForage(
 }
 
 /**
- * Structured notice carried when a bale order cannot mint a lot; the windrow
- * is retained and the order is returned to the resumable queue by the caller.
- * Purpose: the scheduler must be able to consume a typed block result instead
- * of inferring a failed completion from a bare message. Owner: engine/forage.
- * Sync: the notice keeps the published `FORAGE_BALE_BLOCKED` code for readers,
- * while `blockedOrderId`/`blockedCode`/`resumable` carry the settlement seam.
+ * Structured notice when a bale order cannot mint a lot: the windrow is retained
+ * and the order is resumable, keeping `FORAGE_BALE_BLOCKED` for readers.
  */
 export interface ForageBaleBlockedResult extends NoticeState {
   readonly blockedOrderId: string;

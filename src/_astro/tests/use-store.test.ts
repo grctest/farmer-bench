@@ -34,11 +34,15 @@ describe('useStore subscription stability', () => {
       document: globals['document'],
       navigator: globals['navigator'],
       HTMLElement: globals['HTMLElement'],
+      actEnvironment: globals['IS_REACT_ACT_ENVIRONMENT'],
     };
     globals['window'] = window;
     globals['document'] = window.document;
     globals['navigator'] = window.navigator;
     globals['HTMLElement'] = window.HTMLElement;
+    // Other suites may leave the act environment on without a matching act();
+    // this test renders for real, so keep React's plain scheduling path.
+    globals['IS_REACT_ACT_ENVIRONMENT'] = false;
     try {
       const container = window.document.createElement('div');
       window.document.body.appendChild(container);
@@ -53,6 +57,9 @@ describe('useStore subscription stability', () => {
       expect(subscriptions).toBeLessThanOrEqual(4);
     } finally {
       Object.assign(globals, saved);
+      if (saved.actEnvironment === undefined) {
+        delete globals['IS_REACT_ACT_ENVIRONMENT'];
+      }
     }
   });
 });

@@ -39,6 +39,8 @@ Be the farm that keeps running when the storm takes the grid: a standby generato
 | Service | Automation card | Confirm | Restores condition for the service fee |
 | Sell asset | Automation card > More | Confirm | Resale to cash, removed from NAV |
 
+- Refuel is a bounded number (litres from empty to tank capacity, step 1 L, unit L, defaulted to "fill to reserve") showing cost and resulting nights live; Report grid outage is a one-click with an explicit confirm sentence ("mark the grid down for this farm?"); the drill steps are buttons, not a paragraph to read.
+
 ## Screens and panels
 
 - **Power card:** grid status lamp with text, generator capacity, fuel gauge with the two-night reserve line, estimated nights remaining, and a list of machines currently on backup.
@@ -53,6 +55,8 @@ Be the farm that keeps running when the storm takes the grid: a standby generato
 - **After commitment:** outage events, backup badges on machines, fuel burn lines, reserve alerts.
 - **Warnings:** grid down, reserve below two nights, switch worn out, no rule, duplicate purchase.
 - **Honesty:** the switch's own effect is notice-only; the UI points to the machines that actually keep running.
+- **In-dialog receipt:** Buy, Refuel and Service end with a receipt - cash settled once, litres added and the reserve in nights, or the condition restored - and the Power card keeps the last receipt until the next event.
+- **Deal visible before commitment:** the buy preview reads "capital X¢ - generator N kW, tank M L - protects: milker, dryer, barn lights", and the refuel preview reads "40 L = X¢ - reserve 1.2 -> 3.4 nights", so the load and the reserve are on screen before the button.
 
 ## Progression and unlocks
 
@@ -81,6 +85,8 @@ Be the farm that keeps running when the storm takes the grid: a standby generato
 - Litres, kW and nights use tabular figures with units.
 - The outage drill has a step list usable with a screen reader.
 - Reduced motion disables the transfer animation.
+- Escape closes the buy, refuel and service dialogs with a discard guard, and focus returns to the Power card.
+- At 360 px the grid lamp, fuel gauge and backup list stack in one column with no horizontal overflow; the refuel field and drill buttons keep 44 px targets, and axe is clean with the refuel dialog open.
 
 ## Player mental model and learnability
 
@@ -96,6 +102,9 @@ Be the farm that keeps running when the storm takes the grid: a standby generato
 - **Running out of fuel at night** - prevention: the reserve line at two nights with an alert; recovery: refuel from the Power card is one click.
 - **Unbound rule during an outage** - prevention: the rule chip is visible before the storm; recovery: "Bind rule" while the outage banner is up.
 - **Overloading the generator** - prevention: the backup list shows the load against capacity; recovery: the stopped-machines list offers manual fallbacks.
+- **Estimated nights dressed as settled** - prevention: the reserve reads "(estimate)" until the tank is measured, and the two-night line is a labelled planning guide, not a promise; recovery: the next burn line replaces the estimate.
+- **A missing fuel reading read as empty or full** - prevention: an unavailable gauge says "fuel not available" and the reserve line hides rather than showing 0 nights; recovery: the Power card links to the generator asset.
+- **A refuel dialog that traps the player** - prevention: Escape closes it, the discard guard names the unsaved litres, and focus returns to the gauge; recovery: the field keeps its last value.
 
 ## Emotional experience and pacing
 
@@ -127,6 +136,11 @@ Be the farm that keeps running when the storm takes the grid: a standby generato
 - [ ] The switch's notice-only nature is stated, with the real benefit attributed to powered machines.
 - [ ] Power loss and worn condition are recoverable with named actions.
 - [ ] Resale updates cash and NAV once.
+- [ ] Refuel is bounded by tank capacity, unit-labelled in litres, and previews the cost and resulting reserve nights before confirmation.
+- [ ] The two-night reserve line is visible on the gauge, and reserve nights are labelled an estimate until measured.
+- [ ] A missing fuel reading says "fuel not available" rather than 0 nights, and the drill step list is usable with a keyboard and a screen reader.
+- [ ] The transfer switch's notice-only nature is stated on its card, and the backup list attributes the benefit to the machines that keep running.
+- [ ] At 360 px the Power card and dialogs do not overflow horizontally, and axe is clean with the refuel dialog open.
 
 ## Core dependencies (out of scope)
 

@@ -46,6 +46,8 @@ You walk a strip of marginal ground along the creek and decide to take it out of
 | View contract | File -> Contract | - | Commitment years, obligations |
 | View history | File -> History | - | Payments and compliance events |
 
+- The enrol form picks a parcel from a picker grouped Eligible/Ineligible with the reason on each ineligible row, carries a bounded whole-acre field (0 to the parcel's acres, unit chip "acres", defaulted to the eligible acres), and the contract term is read-only text, not a choice the player can shorten.
+
 ## Screens and panels
 
 - **CRP card:** enrolled acres, annual payment, contract years remaining, next deadline, compliance status.
@@ -67,6 +69,8 @@ You walk a strip of marginal ground along the creek and decide to take it out of
 - **Payment:** one ledger line and one statement at day 215: "CRP payment $3,200 posted."
 - **Duplicate:** "This year's CRP payment was already issued."
 - **No AGI gate:** the eligibility panel never shows an AGI or payment-limit meter for CRP.
+- **The deal before the trigger:** the enrol form shows parcel, acres, annual payment, contract years and the planting prohibition in one block before the deliberate second confirmation, with the payment labelled "annual estimate".
+- **In-dialog receipt:** the enrol result stays in the dialog as a dated contract entry ("Enrolled 148 acres, day 12") with years remaining, the obligations list, "View contract" and "Done"; the payment statement is the annual receipt with amount, posting day and ledger link.
 
 ## Progression and unlocks
 
@@ -104,6 +108,8 @@ You walk a strip of marginal ground along the creek and decide to take it out of
 - Commitments and violations use plain sentences, not jargon.
 - Screen-reader labels for the parcel map (list alternative) and the timeline.
 - Reduced motion.
+- The parcel map has a keyboard path as a list: Tab walks parcel rows (acres, eligibility, conflict), Enter opens the parcel card, and the map itself is decorative with the list as the accessible equivalent; Escape closes the card and returns focus to its row.
+- At 360 px the parcel cards stack in one column with no horizontal overflow, parcel rows and timeline milestones are 44 px, and axe is clean on the CRP file and the enrolment form; the accessible names match the visible parcel labels and status words.
 
 ## Player mental model and learnability
 
@@ -119,6 +125,8 @@ You walk a strip of marginal ground along the creek and decide to take it out of
 - **Not realising the commitment length** - prevention: the commitment card appears before enrol; recovery: the contract file shows years remaining and obligations; there is no auto-exit.
 - **Missing the day-137 acreage report** - prevention: timeline countdown plus Inbox letter; recovery: file late if allowed, with the penalty risk stated.
 - **Looking for an AGI meter that does not exist** - prevention: the rules note sits beside the eligibility panel; recovery: the panel never shows ARC/PLC limits.
+- **A planted parcel silently accepted or silently refused** - prevention: the planting picker omits CRP parcels and a planted CRP parcel shows a named violation card with the rule, the payment at risk and the next step; recovery: stop use, contact the office, and the contract file keeps the event.
+- **A parcel with no payment rate read as $0 annual payment** - prevention: an unset rate shows "rate not published" on the parcel card and the commitment card, never $0; recovery: the file explains when the rate gets set.
 
 ## Emotional experience and pacing
 
@@ -149,6 +157,11 @@ You walk a strip of marginal ground along the creek and decide to take it out of
 - [ ] The spot-check tolerance and failure path are understandable.
 - [ ] The payment posts exactly once and is traceable.
 - [ ] The AI cockpit explains eligibility and payment posting.
+- [ ] The parcel map has a text-equivalent list and every parcel is reachable by keyboard.
+- [ ] The enrolment form previews acres, annual payment, contract years and the planting prohibition before the second confirmation.
+- [ ] The enrol result is an in-dialog receipt with a dated contract entry and next step, in one shell with the file and statement.
+- [ ] An ineligible or conflicting parcel states its reason in the picker; an unset rate reads "rate not published", never $0.
+- [ ] At 360 px the CRP file has no horizontal overflow, targets are 44 px, axe is clean, and a test names the planting-on-CRP violation path.
 
 ## Core dependencies (out of scope)
 

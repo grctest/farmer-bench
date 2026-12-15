@@ -43,6 +43,7 @@
 | Run irrigation | Advice card → "Irrigate" | Confirmation | Water and energy posted once; zone updated |
 | View receipt | Ledger | None | Water, energy, cost, NAV effect |
 | Remove or reassign | Sensor detail | Confirmation | Only when core allows it; otherwise the option is absent and explained |
+| Choose install field | My sensors → Install | Field picker showing any existing probe and its install day; owner hours shown | Probe bound once or the duplicate explained |
 
 ## Screens and panels
 
@@ -60,6 +61,8 @@
 - **After irrigating:** water and energy receipts, moisture change, and any alert cleared.
 - **Warnings:** no field chosen, duplicate probe on the field, insufficient cash, no water right, saturated soil, burst pipe, probe expired.
 - **Honesty:** a reading is always shown as a band, never as a false-precision number; the hidden soil moisture is never exposed.
+- **Deal visible before commitment:** the shop card shows price, install hours, lifetime and the field's current sensor before purchase; the irrigation advice shows the mm target, the band and the water and energy estimate before the run button is enabled.
+- **In-dialog receipt:** the purchase, install and irrigation run keep their receipt on the card - cash posted, owner hours, water mm, kWh and cost - with the sensor strip updated in place, not a toast.
 
 ## Progression and unlocks
 
@@ -92,6 +95,8 @@
 - Feasibility chips are text + icon + colour.
 - Dialogs trap focus; the install receipt is announced.
 - Reduced motion disables the gauge animation; the band stays.
+- **Keyboard and width:** the shop card, the field picker and the advice buttons are reachable by Tab in order; Escape closes the install dialog with a discard guard and returns focus to the sensor strip; at 360 px the advice chips wrap without horizontal overflow and every target is 44 px.
+- **Axe and names:** the shop and irrigation surfaces are axe-clean for serious/critical violations, and the gauge's accessible name includes the band ("Moisture 28%, ±4%, moist").
 
 ## Player mental model and learnability
 
@@ -107,6 +112,8 @@
 - **Treating a reading as exact** - prevention: number plus band plus word everywhere; recovery: the band stays visible in the advice card.
 - **Ignoring a failed feasibility gate** - prevention: gate chips name water right, pipe and saturation; recovery: each chip links to its enabling action.
 - **Expecting the probe to be worth its price in NAV** - prevention: "the device is worth at most what you pay"; recovery: the residual line in NAV shows the honest value.
+- **A missing reading read as dry** - prevention: "Moisture unknown" with the default band, never 0%; recovery: the buy-a-probe suggestion and the fallback band.
+- **An expired probe silently keeping its old band** - prevention: the status chip says expired and the band widens; recovery: a replace CTA from the advice card.
 
 ## Emotional experience and pacing
 
@@ -136,6 +143,11 @@
 - [ ] Irrigation water and energy post once and appear in the journal.
 - [ ] The probe persists through the year boundary and its residual value is counted in NAV at most once.
 - [ ] An expired or missing probe falls back to the default band and says so.
+- [ ] No raw tool name, JSON or sensor id appears on the shop, field or advice surface; the device is named "Soil-moisture probe".
+- [ ] The install field is a picker that shows any existing probe; a duplicate is refused without cash taken.
+- [ ] Moisture is always a number with a band and a word; a missing reading is stated, not zero.
+- [ ] The advice card shows the mm target, the gates and the water and energy estimate before the run is enabled.
+- [ ] A test names the band behaviour: the displayed band comes from the published accuracy and never from hidden moisture.
 
 ## Core dependencies (out of scope)
 

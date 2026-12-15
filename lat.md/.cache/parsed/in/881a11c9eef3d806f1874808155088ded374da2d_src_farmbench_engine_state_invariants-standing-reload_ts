@@ -1,0 +1,2 @@
+v6:26c2b3c31ac22d75f25894314f6af22c3e0e177f
+{"path":"src/farmbench/engine/state/invariants-standing-reload.ts","symbols":[{"name":"assertStandingReloadRoundTrip","kind":"function","startLine":22,"endLine":97,"signature":"function assertStandingReloadRoundTrip(state: FarmState): void {"}],"timings":{"readMs":2.186697000001004,"hashMs":0.033080000001064036,"cacheReadMs":1.7741759999989881,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.5592880000003788}}

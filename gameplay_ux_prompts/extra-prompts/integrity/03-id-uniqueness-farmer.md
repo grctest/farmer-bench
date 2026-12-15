@@ -40,6 +40,8 @@ You are the operator who keeps the farm's identity book. Every animal, machine a
 | Run cross-collection check | Registry > Check all | - | Collision list across 12 collections plus machine/operator |
 | Run per-tick check | Registry > Tick check | Day | Duplicate-id verdict for that validated tick |
 | Export id evidence | Registry > Export | Season | Pivot timeline and id sets per tick |
+| Choose a collection | Registry table | Collection | Picker of the twelve collections plus machines and operators, never a raw collection key |
+| Choose a tick | Per-tick strip | Day | Bounded day picker within the season; the strip states "collections checked: n of 14" before running |
 
 ## Screens and panels
 
@@ -56,6 +58,8 @@ You are the operator who keeps the farm's identity book. Every animal, machine a
 - **After commitment:** the registry delta appears in the journal - "Bought 3 livestock: ids L-101 to L-103 (new)".
 - **Warnings:** "An id was reused after a pivot" is a red card with both owners, never a toast that fades.
 - **Never hide:** a retired id still referenced by another record, or a collision between collections.
+- **Deal visible before commitment:** the sale ticket and the buy dialog state the id consequences before commit ("3 ids retired and kept", "3 new ids will be minted"); the per-tick check names the collections it will check.
+- **In-dialog receipt:** after a re-buy, the registry keeps a receipt with the minted id range, the retired ids kept and the new minted total; after a check, a stamped "14 of 14 collections, 0 duplicates" or the collision list - until dismissed.
 
 ## Progression and unlocks
 
@@ -81,6 +85,8 @@ Machines appear in the registry as their own collection, and an operator id cove
 - Uniqueness state is icon + word, never colour alone; "retired" and "new" have distinct labels.
 - Reduced motion: the pivot timeline updates without sliding; sound is opt-in.
 - Plain words - "sold", "bought", "reused" - come before collection names.
+- Keyboard path: registry rows are reachable in order, Enter opens a collection or the collision card, Escape returns focus to the row.
+- 360 px: the registry table collapses to per-collection cards with labelled counts and no horizontal overflow; Check all and Export are 44 px targets, axe reports no serious/critical violations, and the uniqueness badge's name includes "14 of 14 collections checked", matching the visible text.
 
 ## Player mental model and learnability
 
@@ -96,6 +102,9 @@ Machines appear in the registry as their own collection, and an operator id cove
 - **Equal counts hide a collision** - prevention: the cross-collection check compares ids, not lengths; recovery: the collision card.
 - **A notice collides after a pivot** - prevention: a fresh-id stamp on every notice; recovery: the notice drawer.
 - **Trust risk:** a green uniqueness badge that only checks one collection - prevention: "collections checked: 14 of 14"; recovery: run the full check.
+- **A missing check read as a pass** - prevention: "not checked" is a third state, never a green badge; recovery: run the tick check for that day.
+- **A disabled re-buy with an invisible reason** - prevention: the buy control stays visible with "id still referenced by a pledge"; recovery: release the reference or pick another pen.
+- **An id shown as decoration** - prevention: the display name comes first and the id one layer down; recovery: the pivot timeline explains each minted id.
 
 ## Emotional experience and pacing
 
@@ -125,6 +134,11 @@ Machines appear in the registry as their own collection, and an operator id cove
 - [ ] The cross-check covers all twelve collections plus machine and operator ids.
 - [ ] A collision names both owners and both collections.
 - [ ] A tick where the check did not run is shown as "not checked", never "passed".
+- [ ] No raw collection key or JSON appears on the registry; ids are monospace and always paired with a display name.
+- [ ] The uniqueness badge states how many collections were checked.
+- [ ] The sell and buy dialogs state the id consequences before commitment, and the registry receipt names the minted id range after.
+- [ ] The registry works at 360 px without horizontal overflow and the collision card returns focus to its row.
+- [ ] A test names the pivot rule: sell then re-buy mints new ids and no retired id is reused.
 
 ## Core dependencies (out of scope)
 

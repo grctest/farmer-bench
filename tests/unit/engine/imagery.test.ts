@@ -11,7 +11,10 @@ import {
   isImageryProductId,
   orderImagery,
 } from '../../../src/farmbench/engine/imagery.ts';
-import { infoDate } from '../../../src/farmbench/engine/info-state.ts';
+import {
+  adviceAlerts,
+  infoDate,
+} from '../../../src/farmbench/engine/info-state.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
@@ -182,3 +185,38 @@ describe('precision imagery and decision support', () => {
 expectTypeOf(orderImagery).not.toBeAny();
 expectTypeOf(imageryAdvice).not.toBeAny();
 expectTypeOf(applyImageryPrescription).not.toBeAny();
+
+describe('expiry semantics', () => {
+  test('expired imagery outranks expiring imagery', () => {
+    const image = ordered();
+    const order = image.extendedSystems?.imagery?.orders[0];
+    if (order === undefined) throw new TypeError('no order');
+    const expiring = {
+      ...image,
+      clock: { ...image.clock, day: order.validUntilDay - 1 },
+    };
+    const expired = {
+      ...image,
+      clock: { ...image.clock, day: order.validUntilDay + 1 },
+    };
+    expect(imageryAlerts(expiring)[0]?.severity).toBe('low');
+    expect(imageryAlerts(expired)[0]?.severity).toBe('medium');
+    expect(imageryAlerts(expired)[0]?.daysToExpiry).toBeLessThan(0);
+  });
+
+  test('an expired retained advice read still alerts', () => {
+    const read = {
+      id: 'ADV-EXPIRED',
+      sourceId: 'extension',
+      topic: 'price',
+      value: 500,
+      errorBand: 20,
+      observedAt: infoDate(0, 1),
+      expiresAt: infoDate(0, 5),
+    };
+    const alerts = adviceAlerts([read], infoDate(0, 10));
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]?.daysToExpiry).toBeLessThan(0);
+    expect(alerts[0]?.message).toContain('expired');
+  });
+});

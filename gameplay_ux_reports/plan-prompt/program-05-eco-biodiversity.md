@@ -4,93 +4,97 @@
 
 ## Verdict
 
-**Partially supported.** The engine enrolls habitat acres, verifies against fresh remote-sensing imagery, settles and cancels biodiversity contracts, but the dashboard has no habitat overlay, imagery freshness chip, five-year timeline, certification-collision decision or payment receipt - the strip is neither a place on the map nor a contract the player can read.
+**Partially supported** - the engine can enroll habitat acres, check remote-sensing imagery freshness, verify `habitat-acre-year` credits and claw back on exit, but the dashboard has no habitat map, no imagery-freshness chip, no five-year timeline and no certification-collision decision.
 
 ## What the prompt asks for
 
-- A Biodiversity card with the habitat-strip practice, eligible crops, `habitat-acre-year` unit, rate, five-year term note, per-acre fee, my habitat acres and my credits.
-- A habitat map overlay where the strip is a real place on the field, with a text equivalent, hover acres, years enrolled and contract status.
-- An imagery-freshness chip with the capture date, and verification that requires fresh remote-sensing evidence.
-- An enrollment wizard with eligible fields, acres, fee total, term selector, stacking check and a separate certification-collision row for an existing pollinator-friendly certification.
-- A contract detail with status, acre-years, imagery history, verification history, payments, clawback projection and a five-year timeline with the current year highlighted.
-- A payment receipt with units × rate, gross, registry fee, net dollars and the NAV effect.
-- A stacking and certification panel that explains each overlapping claim or certification in one line, and never auto-decides a certification trade-off.
-- Failure and recovery for no habitat practice, stale imagery, duplicate enrollment, ecosystem stacking, pollinator overlap, clawback and contract expiry.
-- An AI trace that shows the habitat check, the imagery wait, evidence filing and verification, or the rejection with its enabling step.
+- Enroll habitat-strip acres with the practice, eligible crops, contract term, per-acre fee and `habitat-acre-year` unit explained up front.
+- Make verification visual and honest: fresh remote-sensing imagery is the evidence and freshness matters.
+- Teach the five-year permanence term and what an early exit would cost.
+- Prevent the same acre-year from earning carbon or water-quality credits, and warn clearly when pollinator-friendly certification occupies the same ground.
+- Let the habitat strip be a real place on the farm map that the player can see, expand or retire.
+- Guided Farm: an Ecosystems card featuring biodiversity, a habitat-strip chip on the map, the wizard, an imagery-freshness chip and the five-year timeline.
+- Manual: Records -> Programs -> Ecosystem -> Biodiversity, field Habitat + Ecosystem tabs, More Tools entries, the ledger receipt.
+- AI cockpit: a trace of habitat practice, fresh imagery, evidence filing and verification, or a rejection with the enabling step.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Biodiversity card with unit, rate, term, fee, credits | no | partial | no | No ecosystem component exists in `src/_astro/src`; the catalog row is `programs.json:40-57`; the market desk shows `sales.ecosystem` as flat facts only (`market-desk.tsx:731`) |
-| Habitat strip on the farm map plus text equivalent | no | no | no | `FarmBoard` draws fields, herds and buildings only (`farm-board.tsx:118-129`); the field tile carries crop, stage and acres (`farm-board.tsx:132-140`) |
-| Imagery-freshness chip with capture date | no | partial | no | `order_imagery` (`imagery.ts:26-55`) and `get_imagery_status` (`imagery.ts:75-107`) compute `fresh` and `daysToExpiry`; no component displays them, and stale imagery appears only as a generic alert (`observe-alerts.ts:4404`) |
-| Enrollment wizard with term and collision checks | no | partial | no | `ProgramApplicationWizard` covers program, acres and review only (`program-application-wizard.tsx:51-103`); `programPlan` has no term or certification row (`program-plan.ts:112-198`) |
-| Fresh imagery required for verification | no | partial | partial | `ecosystemImageryEvidence` requires a current-year unexpired order (`ecosystem-markets.ts:346-357`); without it verification is advisory with +5% uncertainty (`ecosystem-markets.ts:463-488`) - this is never surfaced |
-| Contract detail with five-year timeline | no | partial | no | `termYears` and end day are stored (`ecosystem-markets.ts:152-191`); `programTimeline` renders dated fields generically (`program-plan.ts:363-394`); the contract-end deadline is at `observe-alerts.ts:947-964` |
-| Payment receipt with NAV effect | no | partial | partial | `settle_ecosystem_credits` returns `paymentCents` (`advanced-systems.ts:2207-2209`); verified credits feed NAV (`scoring.ts:227-234`); the ecosystem slice hardcodes `settlementQuoteCents: 0` (`observe-views.ts:1365-1367`) |
-| Stacking and pollinator-certification panel | no | partial | no | `ecosystemStackingConflict` (`ecosystem-markets.ts:288-299`) returns `PROGRAM_CONFLICT`; pollinator-friendly certification exists (`certifications.json:112`) and requires habitat work (`certifications.ts:430-453`) but no overlap check or explanation exists in engine or client |
-| AI trace of the cycle | no | no | partial | `DecisionTracePanel` aggregates tool counts and errors by domain (`decision-trace.ts:166-241`); the transcript lists calls, codes and summaries (`RunDetail.tsx:607-620`) |
+| Find the biodiversity program with unit, rate, term and fee | partial | partial | partial | Programs desk groups records by kind (`programs-desk.tsx:622-669`); terms live in `data/ecosystem-markets/programs.json`; nothing renders `habitat-acre-year`, the rate or the fee |
+| Check habitat acres and eligibility | no | no | partial | Wizard lists every field without habitat acres or eligibility (`program-application-wizard.tsx:186-205`); engine checks practice and acres (`ecosystem-markets.ts:243-278`) |
+| See the habitat strip on the map | no | no | no | The farm board and field desk have no habitat layer; no overlay component exists (`farm-board.tsx`, `field-desk.tsx`) |
+| Imagery freshness chip with capture date | no | no | partial | Imagery validity is engine-side (`ecosystem-markets.ts:345-355`); no chip shows the capture date or age |
+| Refresh imagery action | no | no | partial | Imagery orders exist in state (`extendedSystems.imagery.orders`); no catalog action or desk button exposes a refresh |
+| Enroll with acres, fee, term and stacking preview | partial | partial | partial | Wizard preview is generic plan lines (`program-application-wizard.tsx:106-137`, `program-plan.ts:127-164`); term selector absent; confirm opens the tool (`:81-86`) |
+| Verify credits with a readiness line | no | no | partial | `verify_ecosystem_credits` exists (`advanced-systems.ts:2129-2211`); stale imagery rejects with no UI reason |
+| Payment receipt with units and NAV | partial | partial | partial | Generic receipt prints up to four cents fields (`action-dialog.tsx:883-975`); NAV delta card (`programs-desk.tsx:376-426`); no unit or rate line |
+| Five-year timeline and exit clawback preview | no | no | partial | Cancel tool posts the clawback (`programs.ts:1689-1815`); timeline only shows dated keys (`program-plan.ts:364-395`) |
+| Pollinator-certification overlap decision | no | no | no | Certification records are shown in the Certification desk (`certification-desk.tsx:17`); no overlap check or decision row exists |
+| Stacking conflict with carbon or water quality explained | partial | no | partial | Plan warns on shared field ids (`program-plan.ts:166-183`); engine blocks (`programs.ts:1593-1601`); no panel shows the other contract |
+| AI trace of imagery read and verify | no | no | partial | No ecosystem mapping in `decision-trace.ts` (`:3-95`) |
 
-Legend: yes = the mode has a working, feature-specific path; partial = reachable only through a generic desk, form or trace; no = no mode-specific support.
+Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- The habitat strip has no spatial representation: the map component accepts only fields, herds and buildings (`farm-board.tsx:118-129`), even though refuge and strip acres exist in field state.
-- Imagery freshness is invisible: `get_imagery_status` publishes `fresh`, `daysToExpiry` and advice (`imagery.ts:75-107`) but no desk or card consumes them, and `IMAGERY_EXPIRY_WARNING_DAYS` is 2 days (`imagery.ts:84`), so a stale order is discovered at verify time.
-- The advisory path is silent: verifying without imagery still issues credits with `measurementAdvisory` and +5% uncertainty (`ecosystem-markets.ts:463-488`), but the UI never says "this used a default instead of filed imagery".
-- The pollinator-friendly certification and the habitat program are never compared; the certification engine requires habitat work (`certifications.ts:430-453`) while the ecosystem engine knows nothing about certifications, so the collision the prompt calls out cannot even be explained.
-- `habitat-acre-year` and the `$22` per unit price (`programs.json:52`, `:51`) appear in no frontend file; `EngineSlice` prints only fact keys and row counts (`market-depth.tsx:614-638`).
-- Biodiversity records project as kind `record` (`records.ts:218-222`) and are excluded from `ProgramsDesk` by `PROGRAM_KIND` (`programs-desk.tsx:29-32`).
-- No five-year timeline exists as a text list, and the clawback preview before `cancel_ecosystem_enrollment` is absent (`tools/registry/programs.ts:1691-1812`).
-- The glossary has no habitat, imagery, remote sensing or permanence entry (`glossary.ts` has only cover-crop and easement at `:64-68` and `:366-370`).
-- `hints.ts` has no imagery or habitat hint (`hints.ts:3-32`), and `suggestions.ts` never proposes refreshing imagery or verifying a strip (`suggestions.ts:97-341`).
-- Renewal and expiry are only a deadline row; there is no "contract expired, renew" state in the UI.
+- **No habitat place on the map.** The strip exists only as contract state; no overlay, no legend, no hover acres and no text-equivalent strip list.
+- **No biodiversity card.** Only the generic Programs list (`programs-desk.tsx:604-673`) and a raw market slice (`market-desk.tsx:1154-1158`, `observe-views.ts:1790-1806`).
+- **No imagery chip.** Freshness is decided in `ecosystem-markets.ts:345-355` but never displayed; there is no capture date, age or stale warning.
+- **No refresh action.** Imagery orders exist in state but no tool or button is exposed to the player.
+- **No certification collision.** The prompt's central decision - pollinator certification versus a biodiversity credit - has no surface; `language.ts` has no code for it (`language.ts:97-124`).
+- **No five-year term choice or timeline.** The catalog term is never shown (`data/ecosystem-markets/programs.json`); the generic timeline only lists dated keys (`program-plan.ts:364-395`).
+- **No receipt with `habitat-acre-year`.** `ecosystemSettlementCents` converts units to cash (`ecosystem-markets.ts:380-385`) but the generic receipt prints raw cents (`action-dialog.tsx:883-975`).
+- **Raw ids on player surfaces.** Application ids in mono (`programs-desk.tsx:582`, `:642`).
+- **No teaching.** No biodiversity objective (`tutorial.ts:97-173`), no glossary entry, no hint (`hints.ts:3-42`).
+- **AI trace is blind.** Ecosystem tools fall to `other` in `decision-trace.ts` (`:95-101`).
 
 ## Proposed UX
 
-- **Biodiversity card** (Ecosystem hub row, plus a Guided card when a habitat record exists): `🌼 habitat strip` badge, eligible crops, `habitat-acre-year`, rate per unit, "5-year term - the longest program", per-acre fee, my acres and credits, and a next-step line.
-- **Habitat overlay** on the farm map: the strip drawn inside the field rectangle with a legend and a `🌼` marker; the accessible twin is a list ("Field F-12 - 6 ac habitat - year 2 of 5 - verified"). Selecting the strip opens the field's habitat panel with acres, practice history, years enrolled and contract status.
-- **Imagery chip:** fresh / expiring / stale with the capture day and a "Refresh imagery" verb; opening it shows the product, the order day, the expiry and the cost.
-- **Enrollment wizard:** eligible strips, acres, fee total, term selector, a stacking-check row and a distinct certification-collision row with two plain choices ("Keep pollinator certification" / "Enroll and keep certification if the rules allow").
-- **Contract detail:** status chip, acre-years, imagery history (date, fresh/stale), verification history, payments, clawback projection and a five-year text timeline with the current year emphasised.
-- **Payment receipt:** `habitat-acre-years × rate`, gross, registry fee, net dollars and `Added to NAV`.
-- **Primary flow:** (1) the card shows the strip acres and the unit; (2) the wizard states the five-year term and the collision row; (3) the contract starts and year one fills; (4) the imagery chip turns stale; (5) Refresh imagery then Verify previews the credit; (6) the receipt posts once; (7) the timeline shows years remaining and the exit consequence.
+- **Ecosystem income card (biodiversity focus):** habitat practice badge, eligible crops, `Remote sensing` measurement badge, `habitat-acre-year` unit, rate, five-year term note, per-acre fee, my habitat acres and credits, with a "next: refresh imagery" line.
+- **Habitat overlay on the farm map:** the strip drawn on the field rectangle with a legend; hover or focus shows acres, years enrolled and contract status. A text-equivalent list below the map is the keyboard path - Tab walks the strip rows, Enter opens the contract, Escape returns focus to the row.
+- **Enrollment wizard:** eligible fields with habitat acres per row, a term selector (short-term vs five years), read-only fee total, a stacking row and a separate certification-collision row: "You hold pollinator-friendly certification on this ground - this enrollment may conflict" with "Keep certification" and "Enroll anyway if the rules allow", never an auto-decision.
+- **Imagery chip:** `captured day 140, 6 days old` with fresh / aging / stale text plus icon plus colour and a "Refresh imagery" button.
+- **Contract detail:** status, acre-years, imagery history (date, fresh/stale), verification history, payments, clawback projection and a five-year timeline with the current year highlighted and a text list equivalent.
+- **Payment receipt:** units x rate, gross, registry fee, net dollars, NAV effect and "Do another" / "Done".
+- **Stacking and certification panel:** each overlapping claim or certification with a one-line conflict explanation and a link to the other record.
+- **Manual path:** Records -> Programs -> Ecosystem -> Biodiversity, field Habitat + Ecosystem tabs, More Tools entries for enroll, imagery and verify, and the ledger receipt.
+- **AI cockpit:** a trace card grouping the habitat read, imagery date, evidence filing and verify result, with a stale-imagery rejection naming the refresh step.
 
 ## Data and server needs
 
-- Add a `biodiversity` projection (or extend the `ecosystem` desk slice) with program terms, record status, credits, quote, fee, term end, years remaining and imagery evidence per year.
-- Project imagery orders with `productId`, `orderedDay`, `validUntilDay`, `fresh` and `daysToExpiry` (`imagery.ts:70-108`) plus the stale-alert count.
-- Publish the `measurementAdvisory` flag and the effective uncertainty on the record so the receipt can label an advisory verification (`ecosystem-markets.ts:472-488`).
-- Fix the hardcoded `settlementQuoteCents: 0` and `evidenceLogged: 0` (`observe-views.ts:1365-1367`).
-- Expose habitat/refuge acres from field state in the field projection so the map and text list can draw the strip.
-- Include pollinator-friendly certification state (`certifications.json:112`) beside the ecosystem record so the collision row can render; the rule itself stays engine-owned.
-- Label ecosystem records with program and field instead of kind `record` (`records.ts:218-222`), and add an imagery-expiry deadline.
+- Project `get_ecosystem_markets` (`advanced-systems.ts:295-345`) with unit, rate, term, fee, credits, NAV and pending clawback per record.
+- Publish the imagery order (capture day, age, fresh flag) on the record so the chip is real (`ecosystem-markets.ts:345-355`).
+- Expose an imagery refresh action in the catalog and tool index.
+- Add a certification-overlap read from the certification records into the wizard and contract.
+- Curate ecosystem enroll, verify, settle and cancel actions (`action-fields.ts:906-909` covers only settle).
+- Map ecosystem tools into `decision-trace.ts` (`:3-95`).
 
 ## Accessibility
 
-- The habitat map has a text equivalent list of strips with acres and status.
-- Units are labelled (`habitat-acre-year`, acres, dollars) and use tabular figures.
-- Fresh/stale imagery is text plus icon plus colour.
-- The five-year timeline is readable as a text list.
-- Forms group fields with hints and errors attach to fields.
+- Keyboard path: map strip list -> contract -> wizard field -> term -> fee lines -> stacking row -> certification row -> confirm; Escape returns focus to the strip row.
+- The map overlay is decorative; the strip list carries the same acres, years and status.
+- Units are labelled (`habitat-acre-year`, acres, $) with tabular figures; fresh/stale is text plus icon plus colour.
+- The five-year timeline is readable as a text list; forms group fields with hints and errors attach to fields.
 - Reduced motion stops the map pulse; the overlay remains.
+- At 360 px the overlay, wizard rows and receipt stack with no horizontal overflow; chips and rows are 44 px; axe is clean; visible labels match accessible names ("Refresh imagery", "Verify credits").
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows what a habitat strip is and that remote-sensing imagery can serve as evidence.
-- **Likely misconception:** a habitat checkbox is enough. The strip must exist on the map and fresh imagery is required, so the imagery chip must always show its capture date.
-- **First success:** enroll one strip and verify one program year with fresh imagery, seeing `habitat-acre-year` units and the dollars on the receipt.
+- **Likely misconception:** a habitat checkbox is enough. The strip must exist on the map and fresh imagery is required, so the freshness chip always shows its capture date.
+- **First success:** enroll one strip and verify one program year with fresh imagery, seeing `habitat-acre-year` units and dollars on the receipt.
 - **Teaching order:** the habitat place on the map, imagery freshness, the five-year term, certification overlap, then payment.
-- **Safe practice:** the habitat overlay is inspectable before enrolling, and the wizard states the five-year term before the confirm.
+- **Safe practice:** the overlay can be inspected before enrolling and the wizard states the five-year term before the confirm.
 
 ## Usability risks
 
 - **Stale imagery at verify time** - prevention: the freshness chip with the capture date; recovery: a "Refresh imagery" action from the evidence drawer.
-- **Pollinator certification colliding silently** - prevention: its own decision row in the wizard, separate from a generic stacking conflict; recovery: "Keep certification" or "Enroll anyway if the rules allow", never an auto-decision.
-- **Not seeing the five-year commitment** - prevention: the term note and the timeline; recovery: the exit preview shows the clawback before any confirm.
+- **Pollinator certification colliding silently** - prevention: its own decision row in the wizard; recovery: "Keep certification" or "Enroll anyway if the rules allow", never an auto-decision.
+- **Not seeing the five-year commitment** - prevention: the term note and timeline; recovery: the exit preview shows the clawback before any confirm.
 - **Claiming the same acre-year twice** - prevention: the stacking panel at enrollment; recovery: the other contract is shown.
-- **An advisory verification looking like a full one** - prevention: the receipt labels "measurement used a default: -5%" when `measurementAdvisory` is set; recovery: an expander explains what imagery would have changed.
+- **Verify greyed out with no explanation** - prevention: the verify button carries `imagery stale - refresh to verify`; recovery: refresh from the evidence drawer.
+- **Missing habitat acres read as zero credits** - prevention: the card says `habitat acres not recorded` and `not yet measurable`; recovery: a link to record the strip.
 
 ## Emotional experience and pacing
 
@@ -101,9 +105,9 @@ Legend: yes = the mode has a working, feature-specific path; partial = reachable
 
 ## Juice and feedback moments
 
-- **Imagery captured** (Guided Farm level 2, Manual 1, AI cockpit 0): the habitat overlay sharpens on the map with a freshness date; reduced motion: static overlay; sound: none.
-- **Credits verified** (Guided Farm level 3 as a rare milestone, Manual 1, evidence 0): units tick into the receipt and the NAV chip updates, ending exactly on the settled values; reduced motion: final values; sound: soft chime, opt-in.
-- **Certification overlap** (Guided Farm level 1 as a decision surface): the collision row appears with two plain options and no default selection; reduced motion: same; sound: none.
+- **Imagery captured** (level 2): the habitat overlay sharpens with a freshness date; reduced motion: static overlay; sound: none.
+- **Credits verified** (level 3): units tick into the receipt and the NAV chip updates; reduced motion: final values; sound: soft chime, opt-in.
+- **Certification overlap** (level 1): the collision row appears with two plain options; reduced motion: same; sound: none.
 
 ## Open questions
 
@@ -116,35 +120,22 @@ Legend: yes = the mode has a working, feature-specific path; partial = reachable
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] A student can enroll habitat acres and see the unit, rate, term and fee without reading JSON or a tool name.
+- [ ] A student can enroll habitat acres and see the unit, rate, term and fee without JSON.
 - [ ] Habitat practice and fresh remote-sensing evidence are required and shown as real records.
 - [ ] The five-year term and early-exit clawback are explained before enrollment.
 - [ ] A stacking conflict with carbon or water quality is blocked and explained.
-- [ ] A pollinator-certification overlap is surfaced as its own decision, not hidden inside a generic conflict.
+- [ ] A pollinator-certification overlap is its own decision, not hidden inside a generic conflict.
 - [ ] Payment posts once per acre-year and the NAV change is visible.
 - [ ] The habitat strip is visible on the map and in text form.
 - [ ] Contract, imagery history and payments survive the year boundary and are inspectable.
+- [ ] No raw tool name, JSON or field id appears on the map view, wizard or receipt; every number carries its unit.
+- [ ] The wizard previews habitat acres, fee, expected credits, five-year term, stacking and certification results before confirm.
+- [ ] Enrolling and verifying each end in a receipt stage with a next step, and the NAV delta is announced.
+- [ ] Verify is never disabled without the reason and the capture date beside it; missing habitat reads `not recorded`, never zero.
+- [ ] The habitat overlay has a text equivalent and at 360 px no horizontal overflow; targets are 44 px, axe is clean, and a test names the certification-overlap decision.
 
 ## Core dependencies (out of scope)
 
-- Credit rates, imagery freshness rules, evidence resolution, uncertainty, clawback percentages, NAV valuation and multi-year accounting are engine-owned.
+- Credit rates, imagery freshness rules, evidence resolution, uncertainty, clawback percentages, NAV valuation and multi-year accounting are engine-owned (`ecosystem-markets.ts:40-46`, `:345-355`, `:892`).
 - Remote-sensing evidence generation and the habitat interpretation of intercropping/refuge practices belong to the crop and imagery systems; the UI reports what they provide.
 - Certification overlap rules are shared with the certification system; the UI explains the outcome but does not invent the rule.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
-  - certification/program matching
-- **Still open** (this report's own Gaps):
-  - The habitat strip has no spatial representation: the map component accepts only fields, herds and buildings (`farm-board.tsx:118-129`), even though refuge and strip acres exist in field state. - still open
-  - Imagery freshness is invisible: `get_imagery_status` publishes `fresh`, `daysToExpiry` and advice (`imagery.ts:75-107`) but no desk or card consumes them, and `IMAGERY_EXPIRY_WARNING_DAYS` is 2 days (`imagery.ts:84`), so a stale order is discovered at verify time. - still open
-  - The advisory path is silent: verifying without imagery still issues credits with `measurementAdvisory` and +5% uncertainty (`ecosystem-markets.ts:463-488`), but the UI never says "this used a default instead of filed imagery". - still open
-  - The pollinator-friendly certification and the habitat program are never compared; the certification engine requires habitat work (`certifications.ts:430-453`) while the ecosystem engine knows nothing about certifications, so the collision the prompt calls out cannot even be explained. - _likely addressed - verify_ (wave: "certification/program matching")
-  - `habitat-acre-year` and the `$22` per unit price (`programs.json:52`, `:51`) appear in no frontend file; `EngineSlice` prints only fact keys and row counts (`market-depth.tsx:614-638`). - still open
-  - Biodiversity records project as kind `record` (`records.ts:218-222`) and are excluded from `ProgramsDesk` by `PROGRAM_KIND` (`programs-desk.tsx:29-32`). - still open
-  - No five-year timeline exists as a text list, and the clawback preview before `cancel_ecosystem_enrollment` is absent (`tools/registry/programs.ts:1691-1812`). - still open
-  - The glossary has no habitat, imagery, remote sensing or permanence entry (`glossary.ts` has only cover-crop and easement at `:64-68` and `:366-370`). - still open
-  - `hints.ts` has no imagery or habitat hint (`hints.ts:3-32`), and `suggestions.ts` never proposes refreshing imagery or verifying a strip (`suggestions.ts:97-341`). - still open
-  - Renewal and expiry are only a deadline row; there is no "contract expired, renew" state in the UI. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

@@ -292,15 +292,6 @@ export function pestQualityFloor(
   return 1 - Math.min(1, maxLoss + (outbreak ? 0.25 : 0));
 }
 
-export function weedSpeciesTreatmentChargeCents(
-  speciesId: string,
-  acres: number,
-): number {
-  const profile = PEST_PROFILES[speciesId];
-  if (profile === undefined || profile.kind !== 'weed') return 0;
-  return pestTreatmentChargeCents(profile, acres);
-}
-
 export function pestTreatmentChargeCents(
   profile: PestProfile,
   acres: number,
@@ -434,11 +425,9 @@ export const PEST_PROFILES: Readonly<Record<string, PestProfile>> = {
     maxYieldLossPct: 0.5,
     susceptibleStages: ['vegetative', 'flowering', 'grain_fill'],
   },
-  // Provisional (estimate/low) virus/bacterial profiles: they expose PVY and
-  // blackleg through the advisory pressure and treatment-decision surface.
-  // Appended after late blight so the first-match infection-pressure path for
-  // potato keeps the existing blight profile; grade effects for these two
-  // diseases need a dedicated persisted pressure channel and are not claimed.
+  // Provisional (estimate/low) virus/bacterial profiles expose PVY and blackleg
+  // through the advisory pressure and treatment-decision surface. Appended after
+  // late blight so potato's first-match infection-pressure path keeps the blight profile; their grade effects need a dedicated persisted pressure channel and are not claimed.
   potato_pvy: {
     id: 'potato_pvy',
     name: 'Potato virus Y',
@@ -558,6 +547,103 @@ export function profileForCropState(
     }
   }
   return chosen;
+}
+
+/**
+ * Guild a crop-protection product acts on. Purpose: a treatment is priced by
+ * what it controls, never by whichever pest happened to settle the field.
+ * Owner: pests; Sync: catalog crop-protection ids are `herbicide-*`,
+ * `insecticide-*` and `fungicide-*`.
+ */
+export function pestGuildForProduct(productId: string): PestKind | undefined {
+  const id = productId.toLowerCase();
+  if (id.includes('herbicide')) return 'weed';
+  if (id.includes('insecticide')) return 'insect';
+  if (id.includes('fungicide')) return 'disease';
+  return undefined;
+}
+
+/**
+ * One resolver for treatment cost: the profile pricing a treatment of `guild`
+ * on `cropId`; a settled profile wins only for the same guild, else the crop's
+ * own non-provisional profile answers. Its `treatmentCostCentsPerAcre` is what
+ * threshold advice published, so ledger and decision cannot disagree.
+ */
+export function treatmentProfileForGuild(input: {
+  readonly cropId: string;
+  readonly guild: PestKind;
+  readonly stage?: string;
+  readonly settledProfileId?: string;
+}): PestProfile | undefined {
+  const settled =
+    input.settledProfileId === undefined
+      ? undefined
+      : PEST_PROFILES[input.settledProfileId];
+  if (
+    settled !== undefined &&
+    settled.kind === input.guild &&
+    (settled.cropIds?.includes(input.cropId) ?? false)
+  ) {
+    return settled;
+  }
+  const candidates = Object.values(PEST_PROFILES).filter(
+    (profile) =>
+      profile.kind === input.guild &&
+      profile.provisional !== true &&
+      (profile.cropIds?.includes(input.cropId) ?? false),
+  );
+  const stage = input.stage;
+  if (stage === undefined) return candidates[0];
+  return (
+    candidates.find(
+      (profile) =>
+        profile.susceptibleStages === undefined ||
+        profile.susceptibleStages.includes(stage),
+    ) ?? candidates[0]
+  );
+}
+
+/**
+ * Every settled guild of a crop that carries pressure today.
+ * Purpose: beneficial settlement must credit a release targeting any
+ * pressured guild, not only the single profile `profileForCropState` picks.
+ * Owner: pests; Sync: same crop/stage/provisional filters as the profile choice,
+ * and the persisted settled profile id is always retained.
+ */
+export function pestProfileIdsForPressure(
+  cropId: string,
+  components: {
+    readonly weeds: number;
+    readonly insects: number;
+    readonly disease: number;
+  },
+  options?: {
+    readonly stage?: string;
+    readonly settledProfileId?: string;
+  },
+): string[] {
+  const pressureFor = (kind: PestKind): number =>
+    kind === 'disease'
+      ? components.disease
+      : kind === 'insect'
+        ? components.insects
+        : components.weeds;
+  const ids: string[] = [];
+  for (const profile of Object.values(PEST_PROFILES)) {
+    if (!(profile.cropIds?.includes(cropId) ?? false)) continue;
+    if (profile.provisional === true) continue;
+    if (
+      options?.stage !== undefined &&
+      profile.susceptibleStages !== undefined &&
+      !profile.susceptibleStages.includes(options.stage)
+    ) {
+      continue;
+    }
+    if (pressureFor(profile.kind) > 0) ids.push(profile.id);
+  }
+  const settled = options?.settledProfileId;
+  if (settled !== undefined && !ids.includes(settled)) ids.push(settled);
+  return ids;
 }
 
 /**
@@ -1227,12 +1313,10 @@ export function projectResistanceTrajectory(input: {
 }
 
 /**
- * Published crop-bound fungicide windows. One rule per crop names the profile
- * that prices the risk and the deadline relative to the stand's own projected
+ * Published crop-bound fungicide windows: one rule per crop names the profile
+ * pricing the risk and the deadline relative to the stand's own projected
  * flowering day, so an alert can name a field, a deadline and the spray tool
- * without inventing a hidden calendar. Owner: pests (observation only); Sync:
- * the harvest-grade gates are `sclerotiniaTimingGrade`, `fusariumTimingAdjustment`
- * and `potatoBlightTimingAdjustment` in crop-quality.ts.
+ * without inventing a hidden calendar. Observation only.
  */
 export interface CropSprayWindowRule {
   readonly cropId: 'dry_bean' | 'barley' | 'potato';

@@ -2,7 +2,10 @@
 import type { CropCatalog } from '../catalog/schemas.ts';
 import type { SimClock } from './clock.ts';
 import { adjustNeighbourStanding } from './community.ts';
-import { cancellationPenaltyFromCostCents } from './contractor-capacity.ts';
+import {
+  cancellationPenaltyFromCostCents,
+  contractorServiceEnablingTool,
+} from './contractor-capacity.ts';
 import {
   COOP_CALL_DEFAULT_EQUITY_PCT,
   COOP_CALL_DEFAULT_STANDING_PENALTY,
@@ -21,6 +24,7 @@ import {
 } from './coop.ts';
 import { applyCropWorkOrderCompletion } from './crop-completion.ts';
 import { applyFieldOperationCompletion } from './crop-operations.ts';
+import { postUncoveredObligation } from './finance/obligations-night.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { adjustReputation, COUNTERPARTY } from './reputation.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
@@ -572,12 +576,9 @@ export function contractorBookingCancellationCents(
 }
 
 /**
- * Applies the 25% forfeiture and -3 contractor standing exactly once when a
- * locked booking is cancelled or lapses. Owner: this Night/cancel seam, shared
- * so both paths publish the same disclosed consequence. Sync: the booking is
- * always removed and the forfeiture notice id is derived from its id, so a
- * second pass cannot double-charge. An unaffordable forfeiture still costs
- * standing but never posts a negative cash balance.
+ * Applies the 25% forfeiture and contractor standing hit exactly once when a
+ * locked booking is cancelled or lapses: cash when available, otherwise accrued as
+ * an unpaid liability so lapsing is never cheaper than paying.
  */
 export function settleBookingForfeiture(
   state: FarmState,
@@ -588,46 +589,61 @@ export function settleBookingForfeiture(
   const penaltyCents = contractorBookingCancellationCents(
     item.amountCents ?? 0,
   );
+  const serviceEnablingTool = contractorServiceEnablingTool(
+    item.productId ?? '',
+  );
   const affordable = state.finance.cashCents >= penaltyCents;
-  const ledger = affordable
-    ? postLedgerEntry(
-        state.ledger,
-        clock,
-        `Contractor booking forfeiture ${item.id}`,
-        [
-          {
-            accountId: 'contractor_expense',
-            direction: 'debit',
-            amountCents: penaltyCents,
-          },
-          { accountId: 'cash', direction: 'credit', amountCents: penaltyCents },
-        ],
-      )
-    : state.ledger;
+  let settled = state;
+  if (affordable) {
+    const ledger = postLedgerEntry(
+      state.ledger,
+      clock,
+      `Contractor booking forfeiture ${item.id}`,
+      [
+        {
+          accountId: 'contractor_expense',
+          direction: 'debit',
+          amountCents: penaltyCents,
+        },
+        { accountId: 'cash', direction: 'credit', amountCents: penaltyCents },
+      ],
+    );
+    settled = {
+      ...state,
+      ledger,
+      finance: { ...state.finance, cashCents: accountBalanceCents(ledger, 'cash') },
+    };
+  } else {
+    settled = postUncoveredObligation(
+      state,
+      clock,
+      `contractor_booking_forfeiture:${item.id}`,
+      penaltyCents,
+      'contractor_expense',
+    );
+  }
   return {
     penaltyCents,
     state: adjustReputation(
       {
-        ...state,
-        ledger,
-        finance: affordable
-          ? {
-              ...state.finance,
-              cashCents: accountBalanceCents(ledger, 'cash'),
-            }
-          : state.finance,
-        scheduled: state.scheduled.filter(
+        ...settled,
+        scheduled: settled.scheduled.filter(
           (scheduled) => scheduled.id !== item.id,
         ),
         notices: [
-          ...state.notices,
+          ...settled.notices,
           {
             id: `NOTICE-CONTRACTOR-FORFEIT-${item.id}`,
             day: clock.day,
             yearIndex: clock.yearIndex,
             phase: clock.phase,
             code: 'CONTRACTOR_BOOKING_FORFEITED',
-            message: `${reason}: ${penaltyCents}c forfeited (25%) and contractor standing -3`,
+            ...(serviceEnablingTool === undefined
+              ? {}
+              : { enablingTool: serviceEnablingTool }),
+            message: affordable
+              ? `${reason}: ${penaltyCents}c forfeited (25%) and contractor standing -3`
+              : `${reason}: ${penaltyCents}c forfeited (25%) recorded as unpaid accounts payable and contractor standing -3`,
           },
         ],
       },
@@ -761,12 +777,8 @@ export function contractorTileInstallEffect(
 }
 
 /**
- * Returns the completed, booking-bound `spray_field` order that fulfils a
- * spraying booking. Purpose: a booked spray may only settle against the exact
- * application the agent recorded through the gated `spray_field` path, never
- * against an unrelated work order found anywhere in state. Owner: Night
- * contractor settlement. Sync: both the id and the field must match the
- * booking item; only a completed order has passed the label/PHI/REI checks.
+ * Returns the completed, booking-bound `spray_field` order that fulfils a spraying
+ * booking; both id and field must match, never an unrelated order.
  */
 function boundSprayApplication(
   state: FarmState,
@@ -782,12 +794,9 @@ function boundSprayApplication(
 }
 
 /**
- * Returns the completed planting order that fulfils a drill/plant booking.
- * Purpose: the enabling `plant_field` path already consumed seed and passed the
- * soil/frost gates, so Night must recognise that exact order instead of
- * synthesizing a stand from unrelated crop inputs. Owner: Night contractor
- * settlement. Sync: both the booked field and the persisted booking id must
- * match; an order with another field or no id never qualifies.
+ * Returns the completed planting order that fulfils a drill/plant booking: both the
+ * booked field and persisted booking id must match, so Night never synthesizes a
+ * stand from unrelated inputs.
  */
 function boundPlantApplication(
   state: FarmState,
@@ -1236,6 +1245,10 @@ export function settleDueContractorBookings(
       installed && tiledField?.drainage !== undefined
         ? contractorTileWaterloggingRelief(tiledField.drainage)
         : 0;
+    const recordedOnlyNextStep =
+      item.productId === 'baling'
+        ? 'bale through manage_forage'
+        : 'deliver through schedule_delivery/scheduleHaul/haul_load/sell_spot';
     const ledger = postLedgerEntry(
       next.ledger,
       clock,
@@ -1268,7 +1281,7 @@ export function settleDueContractorBookings(
             yearIndex: clock.yearIndex,
             phase: clock.phase,
             code: 'CONTRACTOR_BOOKING_SETTLED',
-            message: `Contractor booking ${item.id} settled for ${costCents}c${installed ? ` (tile waterlogging relief ${relief})` : ''}${recordedOnly ? ': recorded only — no grain moved; deliver through schedule_delivery/scheduleHaul/haul_load/sell_spot' : ''}`,
+            message: `Contractor booking ${item.id} settled for ${costCents}c${installed ? ` (tile waterlogging relief ${relief})` : ''}${recordedOnly ? `: recorded only — no grain moved; ${recordedOnlyNextStep}` : ''}`,
           },
         ],
       },

@@ -4,97 +4,104 @@
 
 ## Verdict
 
-Partially supported - records, journal, settlement and carryover exist and are linked by id, but there is no single consequence page: basis (settled, estimate, not published) is not carried on record fields, alerts render as one summary line, retries do not show an original receipt, and the AI cockpit shows log text rather than the call, record id and rejected code.
+Partially supported - the farm already exposes records, a journal with inbox/alerts/deadlines/notices, a chain map, settlement reconciliation and a year-boundary carryover, but there is no single consequence record that ties cause, basis, timeline, spread, recovery and settlement together, and per-value basis chips are almost entirely missing.
 
 ## What the prompt asks for
 
-- One record per consequence: cause, source entity, severity, clock, spread links, recovery stamps, residual damage, valuation, settlement and the latest observation on one page.
-- Attributable: every effect names the herd, field, lot, machine, order or buyer that caused it and the entities it reached.
-- Bounded and honest: each value is a settled engine number, a labelled estimate, or an honest "not published" state - never a UI-invented number.
-- Persistent: the record survives ticks, phases, lot splits, herd replacement, snapshots and the day-365 rollover.
-- Exactly once: a repeated or replayed action shows "already settled" with the original receipt instead of posting again.
-- Recoverable: the record links the paid recovery, its once-only stamp, its bounded gain and the residual damage it leaves.
-- Refusable: the same record explains why a sale or donation was refused and which action releases it.
-- Legible to a student: plain-language labels in front of internal names, with the technical id one layer down.
+- One record per consequence holding cause, source entity, severity, clock, spread links, recovery stamps, residual damage, valuation, settlement and the latest observation on one page.
+- Attribution: every effect names the herd, field, lot, machine, order or buyer that caused it and the entities it reached.
+- Honesty: each value is a settled engine number, a labelled estimate, or an explicit "not published" - never a UI-invented number.
+- Persistence across ticks, phases, lot splits, herd replacement, snapshots and the day-365 rollover.
+- Exactly-once behavior: a repeated or replayed action shows "already settled" with the original receipt instead of posting again.
+- Recoverability: the paid recovery, its once-only stamp, its bounded gain and the residual damage it leaves.
+- Refusability: the same record explains a refused sale or donation and which action releases it.
+- Student legibility: plain-language labels in front of internal names, technical ids one layer down.
+- A records directory with named facets (entity type, desk, open/closed, severity), defaulted to open records ranked by nearest deadline.
+- A record header, consequence timeline, field table with basis, spread panel, recovery card, valuation/refusal card, settlement ticket, year-boundary card, honest unavailable state and a teaching empty state.
+- Cross-desk consistency: the same record id shows the same number everywhere, including the AI cockpit.
 
 ## Current UX support
 
-Legend: yes = a dedicated surface exists today; partial = reachable through a generic form, record dump or single-value gauge; no = nothing in the dashboard reads it.
-
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| One page per record with cause, severity, clock, spread, recovery, residual, valuation, settlement | partial | partial | no | Record page `record-page.tsx:35-90`; fields capped `sessions/records.ts:125,149-165`; no cause/severity/basis fields in `EntityRecordView` `protocol.ts:636-644` |
-| Attribution to the source and reached entities | partial | partial | no | `links` from id-suffixed keys `sessions/records.ts:128-147`; Related records `office-dialog.tsx:410-412` via `office-links.ts:16-39`; Mentions `office-links.ts:41-56` |
-| Settled vs estimate vs not published, visibly distinct | partial | partial | no | Season recap `estimated` badge `season-recap.tsx:12-40`; settlement estimate flag `settlement-preview.ts:14,177`; no basis on record fields |
-| Persistence across the year boundary | partial | partial | no | Carryover desk `finance-desk.tsx:259-263,809-908`; `carryover-plan.ts:44,162-213`; `desks.carryover` is `unknown` `protocol.ts:954` |
-| Exactly-once retry with the original receipt | partial | partial | no | Engine codes `ALREADY_SETTLED` (`tools/registry/finance.ts:934`); generic `explainCode` `language.ts:35-43`; no receipt lookup |
-| Recovery with cost, once-only stamp, gain and residual | partial | partial | no | Settlement Recovery tab `settlement-desk.tsx:40-46,626-636`; `recoveryRows` `settlement-plan.ts:301-323`; withdrawal clocks `herd-plan.ts:281-315` |
-| Refusal explained with the releasing action | partial | partial | no | `OutcomeBanner` held codes `outcome-banner.tsx:20-38`, enabling tool `221-231`; no gate matrix |
-| Student-legible labels ahead of internal ids | partial | partial | no | Raw schema keys in the field table `record-page.tsx:63-72`; kind chips `records-dialog.tsx:82-85`; `titleCase` in desks |
-| Journal line per consequence with a record link | partial | partial | no | Turns tab `journal-panel.tsx:265-282`; Inbox tab `285-345`; Alerts tab shows only the summary text `346-362` |
-| Settlement reconciliation against the record | partial | partial | no | `reconcileTicket` `ticket-reconcile.ts:47-72`; Tickets/Recap `settlement-desk.tsx:40-46` |
-| Latest observation on the record | partial | partial | no | Live metrics `record-context.ts:37-64`; no timestamp or basis |
-| AI cockpit call list with record id and rejected code | no | no | partial | Job log and timeline `AIScreen.tsx:806-850`; timeline filters log keywords `182-192`; decision trace lives on the evidence page `RunDetail.tsx:553` |
+| Records directory | partial | partial | partial | flat id list `records-dialog.tsx:7-115`; desk record lists `office-dialog.tsx:804-864` |
+| Single consequence record page | partial | partial | no | `record-page.tsx:19-93` is a generic field dump |
+| Cause/source/severity/clock | partial | partial | partial | alerts/deadlines carry them `journal-panel.tsx:508-529,569-632`; record fields capped |
+| Per-value basis (settled/estimate/not published) | no | no | no | `BasisChip` only on KPI headers `game-ui.tsx:789-800` and one whole-chain chip `chain-view.tsx:59` |
+| Timeline of a consequence | no | no | no | no component renders trigger -> spread -> recovery -> settlement |
+| Spread links | partial | no | no | `chain-view.tsx:291-305` groups affected ids without links |
+| Recovery card with once-only stamp/residual | partial | partial | no | `chain-view.tsx:241-287` lists stopped/continuing/residual but has no paid action |
+| Refusal card | partial | partial | partial | `sale-gate-banner.tsx:53-97`; lien block `outcome-banner.tsx:520-550` |
+| Settlement reconciliation | partial | partial | no | `settlement-desk.tsx:550-601`; preview ticket `action-dialog.tsx:983-1072` |
+| Year-boundary card | partial | partial | no | `finance-desk.tsx:1332-1437`; `carryover-plan.ts:166-212` |
+| Already-settled duplicate receipt | partial | partial | no | dedupe words only `journal-panel.tsx:203-207`; `outcome-banner.tsx:355-364` |
+| Honest unavailable state | partial | partial | no | `NotPublished` `game-ui.tsx:211`; used in `chain-view.tsx:197-237` |
+
+Legend: yes = present and usable; partial = exists but incomplete, ambiguous or unreachable; no = absent. Guided Farm = `/game`, Manual = `/play`, AI cockpit = `/ai`.
 
 ## Gaps
 
-- `EntityRecordView` carries only `kind`, `id`, `label`, `detail`, `fields` and `links` (`protocol.ts:636-644`). There is no cause, severity, clock, basis, residual or settlement id, so the "one record" page cannot be assembled from the contract the player sees.
-- Records are a lossy walk of farm state, not an event log: at most 800 records, 14 scalar fields and one record per `kind:id` (`sessions/records.ts:12-15,125,149-165,199-216`), with `ledger`, `events`, `notices`, `scheduled`, `memory` and `evidence` skipped (`17-30`). A consequence that lives in the ledger or an event cannot be opened from here.
-- Basis is absent from every record field. The UI shows raw numbers with no chip saying settled, estimate or not published; only the season recap and settlement preview label estimates (`season-recap.tsx:12-40`; `settlement-preview.ts:14,177`).
-- Alerts and deadlines are `unknown[]` (`protocol.ts:1197-1198`) and the Journal renders them as one line of text (`journal-panel.tsx:346-390`). Severity, `expectedWindow`, `nextOpenDay`, `enablingTool` and any advisory basis are dropped before the player sees them.
-- Retry safety is engine-side: the code `ALREADY_SETTLED` exists (`tools/registry/finance.ts:934`; `advanced-systems.ts:625,1164,2152`) but the banner falls back to `explainCode`, and there is no way to open the original receipt or its record id.
-- Recovery is a settlement-side aggregate (`settlement-plan.ts:301-323`) and a herd withdrawal clock (`herd-plan.ts:281-315`), but nothing ties a paid recovery to the record it healed, its once-only stamp or the residual damage it left.
-- The AI cockpit is a log stream: timeline entries are keyword-filtered log lines (`AIScreen.tsx:182-192`), not structured calls with entity ids and rejected codes. The decision trace that does group calls by round exists only on `RunDetail` (`decision-trace-panel.tsx:163`; `RunDetail.tsx:553`).
-- Cross-desk consistency is not guaranteed by construction: each desk re-reads the same truncated `records` array with its own regexes (`perennial-desk.tsx:107-109`; `neighbours-desk.tsx:27-29`), and the same entity can show different subsets on two desks.
-- The carryover view is a bounded flattening of an untyped record into 40 rows (`carryover-plan.ts:162-213`) inside the Finance desk, not a year-boundary card that says what carried, what expired and what was re-issued.
-- There is no honest unavailable state outside the season recap's `not reported` rows (`season-recap.ts:41-49`); a missing field simply disappears from the record table.
+- The Records dialog is an id directory with Search, a kind filter and Copy id (`records-dialog.tsx:51-104`); it cannot open a record, show details or filter by severity or open/closed state.
+- `RecordPage` renders raw camelCase field keys and values (`record-page.tsx:63-72`) with no plain label, unit, basis, "since when" or "why it changed" - the opposite of "plain-language labels in front of internal names".
+- Basis exists as a component but is applied to desk KPIs and to the whole chain view (`chain-view.tsx:59`), where declaring the entire view "settled" contradicts hops whose day and severity are explicitly unpublished (`chain-view.tsx:156-168,197-237`) - a trust risk.
+- There is no consequence timeline anywhere; the closest is the hop list in `chain-view.tsx:134-174` and the vintage table in `perennial-desk.tsx:400-448`.
+- Recovery is descriptive only: the break card computes stopped and continuing hops (`chain-plan.ts:400-437`) but publishes no quote or action (`chain-view.tsx:253-256`), so the player cannot recover from the record.
+- A retried action shows dedupe words in the outcome strip but no "already settled on day N" receipt linking the original posting (`outcome-banner.tsx:355-364`).
+- The spread panel groups ids by kind but each chip is plain text, not a link to its own record (`chain-view.tsx:296-304`).
+- Each desk reformats record fields with its own `fmt` (`perennial-desk.tsx:64-70`, `animals-desk.tsx:214-223`, `settlement-desk.tsx:63-69`), so the same id can read differently on two desks.
+- Alerts clear only when the underlying field clears in the engine, but the UI only shows an alert-count delta in "Since last turn" (`GameScreen.tsx:941-959`); nothing on the record explains the clearance.
+- Notices carry no severity because the engine publishes none (`journal-panel.tsx:646-650`), and the list is capped at ten with totals (`journal-panel.tsx:644-727`).
+- The year-boundary card flattens the carryover object into generic rows and money/count/state buckets (`carryover-plan.ts:166-186`), losing which consequence each row belongs to.
+- The AI cockpit shows tool names in log lines (`components/ai/log-panel.tsx:209`) but no record id, basis or rejected code per call.
 
 ## Proposed UX
 
-- **Entry:** Office -> All records -> a record, or a Journal line -> its linked record chip (`journal-panel.tsx:265-282`). The record page becomes the consequence page, not a field dump.
-- **Record header:** entity chip, plain cause sentence, severity icon plus word, state (`active`, `recovering`, `residual`, `closed`), first day, last change and a basis chip on every number.
-- **Field table:** label, value, unit, basis chip (`Settled`, `Estimate`, `Not published`), since when, and a one-line "why it changed". Unpublished fields say "The engine does not publish a value for this field yet." with no placeholder.
-- **Consequence timeline:** trigger, immediate effect, delayed degradation, spread, recovery, valuation, settlement - each with its day, source and record link.
-- **Spread panel:** reached ids as chips grouped by pen, field, bin, machine or buyer, each opening its own record; a note when no tracked link exists.
-- **Recovery card:** action, quote, once-only stamp, expected gain and residual warning before confirmation; after, the receipt and what remains.
-- **Refusal card:** outlet, code in plain words, discount and the releasing action, with the same card at every outlet.
-- **Retry state:** "This treatment was already applied on day 128" with a button to the original journal entry and record id, never a second posting.
-- **Year-boundary card:** carried records, expired records and re-issued records, with the NAV effect counted once.
-- **Primary flow:** notice a badge -> open the record -> read cause and basis -> act or defer -> watch the field clear (or not) -> reconcile at settlement -> keep the receipt.
+- **Entity drawer:** every desk's selected-record panel gains a "Consequence" section: state chip (active, recovering, residual, closed), cause sentence, first day, last change, and a basis chip beside the header.
+- **Record sheet:** opening a record from a badge, journal line or entity chip opens a sheet with: header, consequence timeline, field table, spread panel, recovery card, valuation/refusal card and settlement ticket.
+- **Timeline:** seven labelled stages - Trigger, Immediate effect, Delayed degradation, Spread, Recovery, Valuation, Settlement - each with day and source; a stage the engine does not publish shows "not reported".
+- **Field table:** Label, Value, Unit, Basis chip, Since, and a one-line "why it changed"; tapping the row opens the domain read tool.
+- **Basis chips:** settled (solid), estimate (dotted outline plus the word), not published (muted, no number). A count-up ends on the settled value and can be skipped.
+- **Spread panel:** affected ids as chips grouped by pen, field, bin, machine or buyer; each opens the downstream record.
+- **Recovery card:** action, quote, once-only stamp, expected gain and residual warning before confirm; receipt keeps gain, stamp and residual with "Do another".
+- **Refusal card:** outlet, plain code, discount and the release action; the same card at every outlet.
+- **Duplicate attempt:** "This treatment was already applied on day 128; the receipt is in the journal", with a link to the original posting and no second charge.
+- **Directory:** facets for entity type, desk, open/closed and severity, default open ranked by nearest deadline, with a result count that is the engine's.
+- **Year-boundary card:** what carries, what expires and what is re-issued, grouped by consequence rather than by value type.
 - **Empty state:** "No consequence records yet. They appear after an animal, field, lot, machine or buyer is affected."
 
 ## Data and server needs
 
-- Extend `EntityRecordView` (`protocol.ts:636-644`) with `cause`, `severity`, `basis`, `firstDay`, `lastChangeDay`, `state`, `residual` and `settlementId`, or add a typed `ConsequenceRecordView` beside it.
-- Project persisted fields and their writers as records instead of skipping `ledger`, `events` and `notices` (`sessions/records.ts:17-30`), with pagination rather than a 14-field truncation.
-- Type `alerts` and `deadlines` (`protocol.ts:1197-1198`) so severity, window, next open day, enabling tool and basis reach the Journal.
-- Expose a receipt lookup by record id and idempotency key for the "already settled" state (`tools/registry/finance.ts:934`).
-- Add a year-boundary projection (carried, expired, re-issued) rather than the untyped `carryover` (`protocol.ts:954`; `finance-desk.tsx:259-263`).
-- Give the AI cockpit the structured call list already derived by `decision-trace.ts` instead of raw log text (`AIScreen.tsx:806-850`; `RunDetail.tsx:553`).
-- Keep settlement, NAV and idempotency engine-owned; the UI reconciles (`ticket-reconcile.ts:47-72`) and never recomputes.
+- `EntityRecordView` needs a per-field basis (or a typed field row) so the record can label settled, estimate and not published without guessing (`protocol.ts:1044-1058`).
+- The records projection caps fields at 14 and links at 12 (`sessions/records.ts:223-224`); consequence-bearing keys (severity, day, dueDay, status, clock, stamp, residual, basis) must be prioritized over arbitrary scalars.
+- Publish recovery results with once-only stamp, gain and residual in the tool data so the receipt can show them (`chain-view.tsx` has no such data today; `chain-plan.ts:400-437` computes reachability only).
+- Publish the record id on settlement postings and on alerts/deadlines so ticket lines can carry record ids (`settlement-desk.tsx:550-601` reads the ticket but not a record id).
+- Add a `basis` field to alerts and deadlines where the engine has one; `journal-panel.tsx:508-529` already reads `basis` when present.
+- Expose the year-boundary carryover with its source consequence ids, not only flattened values (`sessions/observation.ts:3082-3091`; `carryover-plan.ts`).
 
 ## Accessibility
 
-- Keyboard path: Records -> filter -> record -> tab -> action -> confirm, with focus restored on close (`useFocusTrap` in `records-dialog.tsx:16`).
-- Tables expose row and column headers; severity, hold and basis are icon plus text, never colour alone.
-- Units (kg, L, bu, days, dollars) always shown with `tabular-nums`; no count-up is needed to read a value.
-- Reduced motion turns the timeline into a plain list; `fb-rise`/`fb-stamp` already fall back under `prefers-reduced-motion` (`global.css:216-219`).
-- Plain 8th-grade copy; a domain term is explained in a tooltip on first use through the glossary (`glossary.ts`).
+- Keyboard: Records -> facets -> record row -> Enter opens the sheet -> Tab reaches timeline, fields, spread, recovery -> Escape closes and returns focus to the row.
+- Tables expose row and column headers; basis, severity and hold are icon plus text, never colour alone.
+- Units (kg, L, bu, days, dollars) always shown with tabular figures.
+- Reduced motion turns the timeline into a plain list; no count-up is required to read a value.
+- Plain 8th-grade copy with a first-use tooltip for a domain term.
+- At 360 px the header, field table and timeline stack in one column - the field table becomes labelled rows, not a sideways scroll; action buttons are 44 px; the sheet is axe-clean with the record open.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** actions have effects, effects can persist, and a record is evidence rather than a warning.
-- **Likely misconception:** "If the alert is gone, the damage is gone." The correction: an alert clears only when the underlying field clears, and residual damage stays on the record.
-- **First success:** opening one record and following the cause all the way to its receipt.
+- **Likely misconception:** "If the alert is gone, the damage is gone." The correction: an alert clears only when the underlying field clears, and residual damage stays.
+- **First success:** opening one record and following the cause to its receipt.
 - **Teaching order:** notice -> record -> recovery -> refusal -> settlement -> year-boundary carryover.
-- **Safe practice:** practice mode; records are read-only except for explicit action buttons.
+- **Safe practice:** practice mode; records are read-only except the explicit action buttons.
 
 ## Usability risks
 
-- **A notice is mistaken for persisted state** - prevention: records label "notice" versus "persisted field"; recovery: open the underlying entity from the record.
+- **A notice is mistaken for persisted state** - prevention: "notice" vs "persisted field" labels; recovery: open the underlying entity from the record.
 - **An estimate is read as settled** - prevention: a basis chip on every number; recovery: compare against the settlement ticket.
-- **A retry is feared to double-charge** - prevention: the "already settled" receipt with the original id; recovery: the journal keeps the single posting.
-- **Trust risk: two desks show different numbers** - prevention: one record id and one basis everywhere; recovery: the reconciliation view shows both sides side by side (`ticket-reconcile.ts:47-72`).
+- **A retry is feared to double-charge** - prevention: the already-settled receipt with the original id; recovery: the journal keeps the single posting.
+- **Trust risk: two desks show different numbers** - prevention: one record id and one formatting source everywhere; recovery: the reconciliation view shows both sides side by side.
+- **A missing value is read as zero** - prevention: "not published" in words with no placeholder number; recovery: the domain read tool is offered in the same row.
 
 ## Emotional experience and pacing
 
@@ -107,7 +114,7 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 
 - **Record stamps in** (level 2): the header settles from "pending" to "active" with the day; reduced motion: static header; sound: one soft stamp, opt-in.
 - **Timeline trace** (level 1): one segment advances as the player selects it; reduced motion: instant highlight; sound: none.
-- **Receipt reconciles** (level 2): the lines align and the delta reads zero; reduced motion: final numbers; sound: one quiet click, opt-in.
+- **Receipt reconciles** (level 2): lines align and the delta reads zero; reduced motion: final numbers; sound: one quiet click, opt-in.
 - **Year-boundary carry** (level 3, milestone): the carryover card counts the carried records and the NAV effect once; reduced motion: final card; sound: a low seasonal chime, opt-in.
 
 ## Open questions
@@ -115,6 +122,7 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - Should a record be per entity or per event when one event touches several entities?
 - How much internal field detail is useful before the record becomes a debug screen?
 - What default sort helps a student most: severity, recency or nearest deadline?
+- Does a basis chip per value create trust, or does it read as noise when most values are settled?
 
 ## Acceptance criteria
 
@@ -123,33 +131,21 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] Every record names its cause, severity, affected ids, clock and basis.
 - [ ] Persisted state, notices and advisory projections are visually distinct.
-- [ ] A retried action shows an "already settled" receipt and never posts twice.
+- [ ] A retried action shows an already-settled receipt and never posts twice.
 - [ ] A record survives the year boundary and shows exactly what carried.
 - [ ] No field displays a UI-invented number; unavailable values are stated honestly.
 - [ ] The same record id and value appear on every desk and in the cockpit.
 - [ ] Recovery shows its cost, once-only stamp and residual damage.
+- [ ] No raw tool name, JSON or id appears as a label; ids appear only in a title or disclosure.
+- [ ] Every number carries a unit and a basis chip; a count-up ends on the settled value.
+- [ ] The recovery or retry ends in an in-dialog receipt, and a duplicate shows the original receipt without a second post.
+- [ ] A disabled action states its reason in text, and a missing value is stated rather than shown as zero.
+- [ ] The record is keyboard-complete and readable at 360 px with no horizontal overflow; axe reports no serious or critical violations with the record open.
+- [ ] A test names the behaviour: retry posts once, and the basis changes when a value settles.
 
 ## Core dependencies (out of scope)
 
 - The persisted fields, stamps and writers behind each record are engine state; the UI reads and displays them.
 - Settlement, NAV and idempotency keys are engine truth; the UI reconciles but never recomputes.
 - Grades, holds, withdrawal windows and buyer refusal codes come from the engine and catalog.
-- Evidence classes and run identity are audit metadata; the player UI shows basis (settled, estimate, not published) instead.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
-- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
-- **Still open:**
-  - `EntityRecordView` carries only `kind`, `id`, `label`, `detail`, `fields` and `links` (`protocol.ts:636-644`). There is no cause, severity, clock, basis, residual or settlement id, so the "one record" page cannot be assembled from the contract the player sees.
-  - Records are a lossy walk of farm state, not an event log: at most 800 records, 14 scalar fields and one record per `kind:id` (`sessions/records.ts:12-15,125,149-165,199-216`), with `ledger`, `events`, `notices`, `scheduled`, `memory` and `evidence` skipped (`17-30`). A consequence that lives in the ledger or an event cannot be opened from here.
-  - Basis is absent from every record field. The UI shows raw numbers with no chip saying settled, estimate or not published; only the season recap and settlement preview label estimates (`season-recap.tsx:12-40`; `settlement-preview.ts:14,177`).
-  - Alerts and deadlines are `unknown[]` (`protocol.ts:1197-1198`) and the Journal renders them as one line of text (`journal-panel.tsx:346-390`). Severity, `expectedWindow`, `nextOpenDay`, `enablingTool` and any advisory basis are dropped before the player sees them.
-  - Retry safety is engine-side: the code `ALREADY_SETTLED` exists (`tools/registry/finance.ts:934`; `advanced-systems.ts:625,1164,2152`) but the banner falls back to `explainCode`, and there is no way to open the original receipt or its record id.
-  - Recovery is a settlement-side aggregate (`settlement-plan.ts:301-323`) and a herd withdrawal clock (`herd-plan.ts:281-315`), but nothing ties a paid recovery to the record it healed, its once-only stamp or the residual damage it left.
-  - The AI cockpit is a log stream: timeline entries are keyword-filtered log lines (`AIScreen.tsx:182-192`), not structured calls with entity ids and rejected codes. The decision trace that does group calls by round exists only on `RunDetail` (`decision-trace-panel.tsx:163`; `RunDetail.tsx:553`).
-  - Cross-desk consistency is not guaranteed by construction: each desk re-reads the same truncated `records` array with its own regexes (`perennial-desk.tsx:107-109`; `neighbours-desk.tsx:27-29`), and the same entity can show different subsets on two desks.
-  - The carryover view is a bounded flattening of an untyped record into 40 rows (`carryover-plan.ts:162-213`) inside the Finance desk, not a year-boundary card that says what carried, what expired and what was re-issued.
-  - There is no honest unavailable state outside the season recap's `not reported` rows (`season-recap.ts:41-49`); a missing field simply disappears from the record table.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.
+- Evidence classes and run identity are audit metadata; the player UI shows basis instead.

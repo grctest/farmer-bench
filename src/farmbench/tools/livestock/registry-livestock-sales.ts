@@ -202,12 +202,8 @@ export const PRODUCT_PRICE_ARGS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * No-quote base reader for livestock products. Livestock products have no
- * exchange quote in `state.market`, so the catalog `base_price` read here is
- * the single base handed to `settledLotPriceCents`; every livestock outlet
- * must call this instead of re-deriving a price from quality multipliers.
- * Owner: livestock sales. Sync: the catalog product row is the only source;
- * a caller price never reaches this reader.
+ * No-quote base reader for livestock products: the catalog `base_price` is the
+ * single base handed to `settledLotPriceCents`, and a caller price never reaches it.
  */
 export function livestockProductBaseQuoteCents(product: {
   readonly base_price: { readonly amount_cents: number };
@@ -216,12 +212,8 @@ export function livestockProductBaseQuoteCents(product: {
 }
 
 /**
- * Worst honey grade derived from persisted hive-health/care state.
- * A caller-declared `honeyGrade` label is never trusted: it may only lower the
- * state-derived grade (a conservative declaration), never upgrade it.
- * Purpose: this is the grade input to the canonical lot-price reader, not a
- * second price; the reader owns the haircut table.
- * Owner: livestock sales. Sync: apiary-quality owns the hive-state grade.
+ * Worst honey grade from persisted hive state: a caller label may only lower it,
+ * never upgrade it, and the lot-price reader owns the haircut table.
  */
 function honeyStateGrade(state: FarmState): string | null {
   return worstGrade(
@@ -300,12 +292,8 @@ export function eggShellQualityMultiplier(
 }
 
 /**
- * Range-egg premium from persisted herd housing, not from a caller argument.
- * Purpose: the live sale must pay the same published 1.12 free-range premium
- * the housing guide advertises; a caged flock stays at the 1.0 baseline.
- * Owner: livestock sales, using the engine housing matrix as authority.
- * Sync: reconciles the herd's `housing` seam with a named facility kind via
- * `herdHousingSeams`; a confinement facility never earns the range premium.
+ * Range-egg premium (1.12) from persisted herd housing: a confinement facility
+ * never earns it, and a caller argument cannot claim it.
  */
 export function eggHousingPremiumMultiplier(
   state: FarmState,
@@ -339,13 +327,8 @@ const MILK_GRADE_RANK: Readonly<Record<string, number>> = {
 };
 
 /**
- * Settled milk quality read only from persisted collection-time lot truth.
- * Purpose: every collection appends its own lot, so the shipment gate and
- * settlement aggregate every settled lot (worst SCC, quantity-weighted
- * components, multiplier blended over the units actually sold) instead of
- * trusting the first lot.
- * Owner: livestock sales. Sync: `aggregateMilkLotQuality` and
- * `blendMilkSettlementMultiplier` in dairy-operations own the math.
+ * Settled milk quality aggregated over every settled collection lot (worst SCC,
+ * weighted components), never trusted from the first lot; dairy-operations owns the math.
  */
 function settledMilkPricingFromLots(
   lots: readonly FarmState['inventory'][number][],
@@ -644,18 +627,9 @@ export function sellLivestockProduct(
       data: { productId, quantity, availableQuantity },
     };
   }
-  // One lot-price authority for every livestock product (ROOT-PRICE-AUTHORITY).
-  //
-  // Livestock products have no exchange quote in `state.market`, so the catalog
-  // `base_price` is the single no-quote base handed to `settledLotPriceCents`.
-  // The reader applies the persisted product grade; the documented stages
-  // below then add only what the reader does not model:
-  // - eggs: shell-quality multiplier and persisted range-housing premium;
-  // - milk: collection-time component/SCC multiplier (plus tank dump and
-  //   spoilage) because milk grade is a component label, not a grade-table row;
-  // - honey: buyer-standing multiplier (honey grade already settled as grade);
-  // - every product: welfare premium and certification premium.
-  // A caller price or grade attestation never enters this chain.
+  // One lot-price authority for every livestock product (ROOT-PRICE-AUTHORITY): with
+  // no exchange quote in `state.market`, catalog `base_price` is the single no-quote
+  // base handed to `settledLotPriceCents`; a caller price or grade attestation never enters.
   const apiaryHoneyGrade =
     productId === 'honey_extracted' ? honeyStateGrade(state) : null;
   const shellQualityMultiplier =
@@ -943,13 +917,8 @@ export function sellLivestockProduct(
   state = certificationOutcome.state;
   const certificationPremiumPct = certificationOutcome.premiumPct;
   // Unified milking gate: withdrawal-active or high-SCC milk cannot be sold
-  // (identical thresholds to collect: withdrawal WITHDRAWAL_BLOCKED, SCC>400
-  // dump, warm-tank cooler block). The cold chain is derived only from the
-  // persisted bulk-tank state the tick maintains; a caller-supplied tankTempC
-  // is reported in ignoredCallerArgs and can never downgrade a warm load.
-  // Single temperature authority: `bulkTankObservation` over the welfare herds
-  // owns tankTempC/coolingOk/dumpShare for both the gate and the graded
-  // discounts below — the average is never re-derived or clamped here.
+  // (WITHDRAWAL_BLOCKED, SCC>400 dump, warm-tank block). `bulkTankObservation` is the
+  // single temperature authority; a caller tankTempC can never downgrade a warm load.
   const milkTank = bulkTankObservation(welfareHerds);
   const milkTankTempC = milkTank.tankTempC;
   if (productId === 'milk' && welfareHerds.length > 0) {
@@ -1668,12 +1637,8 @@ export function sellLivestockProduct(
 }
 
 /**
- * Herd capacity caps per species (head; bees handled separately). Provisional.
- * Purpose: the buy-side authority for batch size; the working-dog cap is
- * single-sourced from `WORKING_DOG_CAP` so the buy, tick, welfare and guardian
- * assignment paths cannot drift apart. Owner: livestock acquisition.
- * Sync: keep the values aligned with `HERD_HOUSING_CAPS` (asserted by
- * `divergentHerdCapacitySpecies`) and the catalog `units` ranges.
+ * Provisional herd capacity caps per species (head), the buy-side batch authority;
+ * keep aligned with `HERD_HOUSING_CAPS` and the catalog `units` ranges.
  */
 export const HERD_CAPACITY_CAPS: Readonly<Record<string, number>> = {
   layer: 1500,
@@ -1771,13 +1736,8 @@ export function quarantineHerd(
 }
 
 /**
- * Carries a retired herd's health stamps onto its replacement-herd record.
- * Withdrawal courses are re-keyed to the replacement id (absolute
- * startedTick/withdrawalTicks preserved) because the sale gate scopes
- * treatments by owning group; disease/quarantine markers copy verbatim unless
- * a veterinary clearance breaks them. Idempotent: when the replacement
- * already carries every outstanding stamp, it is returned unchanged so a
- * retry migrates nothing twice.
+ * Carries a retired herd's health stamps onto its replacement record, re-keying
+ * withdrawal courses; idempotent, so a retry migrates nothing twice.
  */
 function migrateRetiredHerdStamps(
   retired: HerdState | undefined,
@@ -1966,6 +1926,12 @@ export function buyLivestock(
     Number.isFinite(rawDaysBred) && rawDaysBred >= 0
       ? Math.floor(rawDaysBred)
       : undefined;
+  // A purchased female with a valid `daysBred` is bred stock: seed her breeding
+  // status from it so `advanceHerdGestation` can actually run to calving. The
+  // species must have a breeding window (a feedlot purchase stays not
+  // breedable), and the value is echoed as ignored when it cannot be used.
+  const bred = daysBred !== undefined && breedingSpecies !== null;
+  const breedingDays = bred && daysBred !== undefined ? daysBred : 0;
   const ignoredPurchaseArgs = [
     'ageDays',
     'daysSinceBirth',
@@ -1976,7 +1942,7 @@ export function buyLivestock(
     'veterinaryCleared',
     'vetCleared',
     'veterinary_cleared',
-    ...(daysBred === undefined ? ['daysBred'] : []),
+    ...(bred ? [] : ['daysBred']),
   ].filter((key) => input[key] !== undefined);
   // Swine sow count is a purchase/breeding-role seam, not a caller lever: a
   // sow-role purchase carries the catalog's 0-8 sows band, capped here before
@@ -1984,18 +1950,13 @@ export function buyLivestock(
   const sowHeadForPurchase =
     breedingSpecies === 'sow' ? Math.min(MAX_SOW_HEAD, head) : undefined;
   // Age comes from the purchase contract or a documented engine growth curve,
-  // never from the caller. Purpose: a bought pullet starts at the published
-  // maturity age so the age-driven lay decline and 400-day spent-hen cull are
-  // reachable by real elapsed time. Owner: livestock acquisition; Sync: keep
-  // the fallback tied to SPECIES_GROWTH_CURVES, not to a caller age flag.
+  // never from the caller; the fallback stays tied to SPECIES_GROWTH_CURVES.
   const catalogPurchaseAge = (animal as { purchase_age_days?: unknown })
     .purchase_age_days;
   const catalogAdult = (animal as { adult?: unknown }).adult === true;
-  // A bought pullet starts at point of lay so the lay-decline and spent-hen
-  // cull are reachable by elapsed time. Broilers are the opposite: they are
-  // bought as day-old stock and must grow through the published 63-day
-  // grow-out, so `daysToMarket` must never be their purchase age (but the
-  // age clock must start at zero so it actually advances).
+  // A bought pullet starts at point of lay so lay-decline and spent-hen cull are
+  // reachable by elapsed time; broilers are day-old stock that must grow through
+  // the 63-day grow-out (`daysToMarket` is never purchase age; clock starts at 0).
   const curveMaturityDays =
     speciesId === 'layer'
       ? SPECIES_GROWTH_CURVES[speciesId]?.daysToMarket
@@ -2025,8 +1986,6 @@ export function buyLivestock(
           : Number.isSafeInteger(feedlotPurchaseAgeDays)
             ? feedlotPurchaseAgeDays
             : undefined;
-  const bred = false;
-  const breedingDays = 0;
   const lactationDay = purchaseLactationDay({
     speciesId,
     lactating: input['lactating'] === true,
@@ -2122,8 +2081,13 @@ export function buyLivestock(
       ...['lactating', 'lactationDay'].filter(
         (key) => input[key] !== undefined,
       ),
+      // A restock joins shared herd state: it never rewrites the herd's
+      // breeding clock, so a supplied daysBred is echoed instead of applied.
+      ...(bred && input['daysBred'] !== undefined ? ['daysBred'] : []),
     );
   }
+  // Only a brand-new herd row can carry the purchase's breeding state.
+  const breedingApplied = bred && existingIndex < 0;
   // Herd replacement: an optional retired-herd id carries its active health
   // stamps onto the new replacement id. Withdrawals always carry (residue
   // cannot be cleared by paperwork); a veterinary clearance breaks only
@@ -2253,12 +2217,9 @@ export function buyLivestock(
       productUnits: 0,
       manureKg: 0,
       housing,
-      // Working-animal identity and yard siting are persisted from the
-      // purchase contract, never from the catalog's descriptive `cycle` or
-      // from an arbitrary caller flag. A confined yard is the secured,
-      // sheltered siting the guardian walk helper requires; water is seeded
-      // with the starter reserve. Owner: livestock acquisition; Sync: the
-      // three siting flags are all required for full deterrence.
+      // Working-animal identity and yard siting come from the purchase contract,
+      // never the catalog `cycle` or a caller flag. A confined yard is the secured,
+      // sheltered siting guardian walks require, with all three flags needed for full deterrence and water at the starter reserve.
       ...(speciesId === 'guardian_dog'
         ? {
             workingAnimal: true,
@@ -2278,7 +2239,7 @@ export function buyLivestock(
       ...(speciesId === 'dairy_cow' && lactationDay > 0
         ? { lactationDay }
         : {}),
-      ...(bred && breedingSpecies !== null
+      ...(breedingApplied && breedingSpecies !== null
         ? {
             breeding: {
               status: 'bred' as const,
@@ -2357,8 +2318,10 @@ export function buyLivestock(
       ...(purchaseEpds === undefined ? {} : { epds: { ...purchaseEpds } }),
     });
   }
+  // The forecast row is only meaningful when the purchase actually seeded the
+  // breeding clock; an ignored daysBred must not advertise a due date.
   const parturitionItem =
-    daysBred !== undefined && breedingSpecies !== null
+    breedingApplied && daysBred !== undefined && breedingSpecies !== null
       ? (() => {
           const gestationDays =
             BREEDING_WINDOWS[breedingSpecies]?.gestationDays ?? 283;
@@ -2412,7 +2375,7 @@ export function buyLivestock(
       housing,
       ageDays: ageDays ?? null,
       lactationDay: resultingLactationDay,
-      bred,
+      bred: breedingApplied,
       ...(parturitionItem === null
         ? {}
         : {

@@ -39,6 +39,8 @@ You are the farmer who goes to bed and wakes up to a half-finished night. The ga
 | Inspect a Night pass | Pass row | - | Journal entry, committed state, posts |
 | Verify the chain | Integrity desk | - | Hashes and manifest valid or first break |
 | Compare with a clean run | Replay view | seed | Same state or first divergence |
+| Inspect a post | Post ledger | row picker grouped by charge kind (wage, upkeep, indemnity, transfer) | The journal entry behind that charge |
+| Pick the comparison seed | Replay view | seed field defaulted to the recovered run's seed, with a copy control | Same-seed comparison |
 
 ## Screens and panels
 
@@ -55,6 +57,8 @@ You are the farmer who goes to bed and wakes up to a half-finished night. The ga
 - **After commitment:** a recovery receipt with "applied once" per pass and the chain verdict.
 - **Warnings:** a pass whose journal entry is missing is amber with "cannot replay safely".
 - **Never hide:** a repeated charge, a skipped pass, or a chain break - each keeps its tick and amount.
+- **The deal before commitment:** the recovery plan lists, before Replay, each pass that will be applied, each charge already committed that must not repeat, and the round cost of resuming, so the student approves a known night.
+- **Receipt in place:** the recovery receipt stays on the desk with the seal, "applied once" per pass, the post counts, the chain verdict and a "Compare with a clean run" action; nothing about the night is left in a toast.
 
 ## Progression and unlocks
 
@@ -81,6 +85,8 @@ Night passes are automation, but recovery gives them no special trust: the recov
 - Hashes are monospaced and the chain panel exposes "valid" or "broken at N" as text.
 - The recovery plan is keyboard reachable, and the post ledger can be copied.
 - Reduced motion: pass rows settle without a progress sweep; sound is opt-in.
+- **Keyboard path:** recovery card -> pass list -> Replay -> receipt -> post ledger -> chain panel -> compare; Escape dismisses the comparison and focus returns to the Replay button with the run still paused.
+- **Small screen and names:** at 360 px the pass list and post ledger scroll in their own panes, charge counts read "posted once"/"posted twice" as text, no row forces horizontal scroll, and axe stays serious/critical clean with the recovery receipt open.
 
 ## Player mental model and learnability
 
@@ -96,6 +102,8 @@ Night passes are automation, but recovery gives them no special trust: the recov
 - **A lost pass looks like a finished night** - prevention: every pass has a status and an interrupted pass cannot show "committed"; recovery: the clean-run comparison.
 - **Trust risk - the chain looks valid because only the last seal is checked** - prevention: the chain panel verifies every link; recovery: the first break is named.
 - **Recovery is mistaken for a rollback** - prevention: the card says "replay, not undo" and shows committed posts; recovery: the comparison view.
+- **A missing journal entry reads as "nothing to post"** - prevention: a pass with no entry says "cannot replay safely", never a zero charge; recovery: the pass row and the paused run.
+- **The resume control is disabled with no visible reason** - prevention: Resume stays disabled with "chain not verified" or "comparison pending" in text under it; recovery: the chain panel names the first break.
 
 ## Emotional experience and pacing
 
@@ -126,6 +134,11 @@ Night passes are automation, but recovery gives them no special trust: the recov
 - [ ] An interrupted pass is applied exactly once, never skipped.
 - [ ] State hashes, row hashes and the run manifest verify after recovery.
 - [ ] A fresh run from the same seed reproduces the recovered state exactly.
+- [ ] The recovery plan is shown before replay with the passes to apply and the charges already committed, and the receipt stays on the desk after.
+- [ ] A pass without a journal entry is held visible as "cannot replay safely" and the run stays paused.
+- [ ] Charge counts render "posted once"/"posted twice" in words, and a missing count is "unavailable", not zero.
+- [ ] The chain panel names the first invalid link, not just the last seal.
+- [ ] At 360 px there is no horizontal overflow, the comparison is keyboard complete, and a test asserts the wage is not posted twice.
 
 ## Core dependencies (out of scope)
 

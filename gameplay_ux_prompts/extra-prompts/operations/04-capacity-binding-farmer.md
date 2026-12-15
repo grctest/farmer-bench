@@ -41,6 +41,8 @@ You keep a reservation book for your fields. You can write a planting order any 
 | Inspect the seed hold | Order card > Seed | - | Held versus spent, with the source of each number |
 | Reorder the queue | Queue list | Move up/down | Position changes; seed still untouched |
 
+- Field, crop and machine come from served pickers with their context (acres, seed available, free this phase), never typed ids; the seed amount is a bounded whole number in bags with a default and the barn count beside it.
+
 ## Screens and panels
 
 - **Planting desk:** field preview, crop picker with seed available, and a footer line "This phase: 2 seeders free, 6 crew hours, 1 truck slot".
@@ -56,6 +58,8 @@ You keep a reservation book for your fields. You can write a planting order any 
 - **After commitment:** the card updates, and a binding shows the receipt; a queue shows the position, not a spinner.
 - **Cancellation:** "Cancelled. No seed was spent - the 60 bags are still in the barn."
 - **Never hide:** held versus spent seed, the slot an order is bound to, or a queue position the engine cannot compute - it says "position not available" rather than guessing.
+- **Deal in the button:** the order button reads "Queue - seed stays in the barn" or "Place and bind - 12 bags", so the spend is decided at the click.
+- **Receipt:** binding ends in a one-line seed receipt (order id, crop, bags, binding day) and queueing ends in a "queued - no seed spent" receipt with the position, so both outcomes are settled in the card rather than a toast.
 
 ## Progression and unlocks
 
@@ -83,6 +87,8 @@ Binding is where the crew meets the field: the card names the machine and the op
 - The queue is keyboard-reorderable with announced positions ("Corn #12, position 2 of 4").
 - Reduced motion: the strip changes state in place; the receipt appears without counting.
 - Sound is opt-in: a soft click on queueing and a warmer chime on binding.
+- At 360 px the Planting desk stacks preview, pickers and the capacity line with no horizontal overflow, and the primary button keeps a 44 px target.
+- Axe is clean (no serious/critical) on the desk; the three-step strip's accessible name reads "Intent done, Slot waiting, Seed held" and matches the visible words.
 
 ## Player mental model and learnability
 
@@ -98,6 +104,7 @@ Binding is where the crew meets the field: the card names the machine and the op
 - **The capacity line disagrees with what binds** - prevention: the line reads the scheduler's own slot count; recovery: a mismatch is reportable with phase and order id.
 - **Two bindings spend twice** - prevention: one receipt per order and the button becomes "Bound"; recovery: the barn ledger shows each deduction with its order id.
 - **Trust risk - the UI subtracts seed itself** - prevention: every seed number comes from engine inventory, never local arithmetic; recovery: "Refresh" re-reads the barn.
+- **A queued order looks like it will plant soon** - prevention: the card says "queued - no machine or crew held" with its position, not a spinner; recovery: the capacity board shows what is free and when.
 
 ## Emotional experience and pacing
 
@@ -127,6 +134,11 @@ Binding is where the crew meets the field: the card names the machine and the op
 - [ ] An active order is bound to a real scheduler slot, and the capacity shown matches what can bind.
 - [ ] Binding spends seed exactly once and produces a receipt with the order id.
 - [ ] A queued order keeps its place and can be cancelled without losing seed.
+- [ ] Field, crop and machine are pickers, and the seed amount is bounded in bags with a default and the barn count beside it.
+- [ ] The order button states whether it will queue or bind, and the seed consequence, before it is pressed.
+- [ ] Both outcomes end in a receipt: "queued - no seed spent" with a position, or a one-line binding receipt with the order id.
+- [ ] At 360 px the Planting desk has no horizontal overflow and the primary button keeps a 44 px target.
+- [ ] Axe reports no serious or critical violations; the three-step strip is readable as text, not color alone.
 
 ## Core dependencies (out of scope)
 

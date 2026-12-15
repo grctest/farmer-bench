@@ -4,110 +4,108 @@
 
 ## Verdict
 
-Partially supported - the engine already grades honey, accumulates storage climate from the weather, prices extraction labour and capacity, and blocks sale during a residue hold, but the dashboard has no honey-house, lot, storage-room or hold surface; the only renderer of apiary data is a scalar filter that cannot display the array-shaped projection.
+Partially supported - each hive's stored grade, storage loss, store temperature and humidity and any treatment hold already reach the hive card and detail, but they are single fact rows: there is no honey-house summary, no lot cards, no storage-suitability rows, no extraction planner with kg per worker-day, no persistent hold banner, no storage-effect line on the sale ticket, no weather-to-store link and no season recap.
 
 ## What the prompt asks for
 
-- One honey-house card showing grade, moisture, storage temperature and humidity, and any residue hold.
-- Extraction limited by workers and equipment, with the kg-per-worker-day capacity shown, not hidden.
-- Storage suitability before a lot goes in: warm humid storage downgrades, cold storage risks crystallization, each store shows a suitability word and the reason.
-- A residue hold banner that pauses processing and sale, with the source treatment and release date, and no dismiss button.
-- Sale by grade, with a ticket that shows how storage quality changed the price.
-- The weather link: daily humidity and temperature drive the storage climate, shown on the honey house.
-- A season recap showing whether good storage paid.
-- Screens: honey-house summary, lot card, storage room card, extraction planner, hold banner, weather strip, sale ticket and an empty state.
-- Manual: `get_apiary_quality`, `honey_grade`, `extraction_plan`, `dry_storage` and sale forms with lot pickers.
-- AI cockpit: the apiary view with grade, storage climate, hold status, the calls made and the price delta.
+- Honey grade, moisture, storage temperature and humidity, and any residue hold on one card.
+- Extraction limited by workers and equipment, with kg per worker-day shown, not hidden.
+- Storage choice that shows warm-humid downgrade and cold crystallization risk before the honey goes in.
+- A residue hold that pauses processing and sale, with reason, source treatment and release date, as a persistent focusable banner.
+- Sale by grade, with a ticket showing how storage quality changed the price.
+- The daily weather link to storage climate made visible on the weather strip.
+- A season score of whether good storage paid.
+- Lot, store, worker, equipment and buyer as pickers; no lot id as a label; "not measured" never read as dry.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Honey-house summary: grade, moisture, climate, hold | no | partial | no | The apiary projection carries `honeyKg`, `storedGrade`, `storageLossPct`, `storageTempC`, `storageHumidityPct` and `withdrawalActive` (`src/farmbench/engine/observe-views.ts:3742-3774`); `desks.apiary` is `unknown` (`src/_elysia/app/src/protocol.ts:936`) |
-| Lot card with grade trend | no | partial | no | `get_apiary_quality` returns grade, moisture, purity, standing and extraction labour (`src/farmbench/tools/registry/foundation.ts:757-775`); the generic storage lot passport shows moisture, holding temp and RH but no grade trend or hold (`src/_astro/src/game/lot-quality.ts:389-420`) |
-| Storage suitability: humid downgrade vs cold crystallization | no | partial | no | `dryStorageSuitability` and `honeyStorageTempC` exist (`src/farmbench/engine/apiary-quality.ts:246-336`); `apiaryStorageQuality` flags `crystallized` (`apiary-quality.ts:339-396`); no component reads them |
-| Extraction planner: kg per worker-day, workers, equipment | no | partial | no | `HONEY_EXTRACTION_KG_PER_WORKER_DAY` is 200 (`apiary-quality.ts:17`); `apiaryExtractionLabour` prices the crew (`apiary-quality.ts:208-244`); the harvest tool gates on capacity (`src/farmbench/tools/livestock/registry-apiary-harvest.ts:143-190`) |
-| Residue hold blocks processing and sale, with source and release | partial | partial | partial | `apiarySaleBlocked` gates every honey outlet (`src/farmbench/engine/food-safety.ts:1008-1027`); `honeyTradeBlocked` returns the reason and enabling tool (`registry-apiary-harvest.ts:36-59`); the hold alert names the tick (`src/farmbench/engine/observe-alerts.ts:2544-2552`); `clear_honey_residue` exists (`src/farmbench/tools/registry/food-safety-residue-lab.ts:308-313`) |
-| Sell by grade with a storage-effect line | partial | partial | partial | The lot table shows grade and moisture (`src/_astro/src/components/game/market-depth.tsx:112-150`); the buyer channel gate is engine-side (`apiary-quality.ts:963-991`); no ticket line attributes price to storage |
-| Weather reflected in storage climate | no | partial | no | `advanceHoneyStorage` averages ambient humidity and temperature into the store (`apiary-quality.ts:310-336`); the Weather card shows humidity only (`src/_astro/src/components/play/weather-card.tsx:104-108`) |
-| Season recap of storage strategy | no | no | no | The recap folds apiary into the herd-value estimate (`src/_astro/src/game/season-recap.ts:146-150`) and shows no honey story |
-| Buyer channel refusal lists alternatives | partial | partial | no | The gate returns `BUYER_SUSPENDED`/`BUYER_CHANNEL_CAP` (`apiary-quality.ts:963-991`); a refusal surfaces as a tool code, not a list of channels |
-| Accessibility: grade word + chip, units, persistent hold, reduced motion | partial | partial | no | Grades are rendered as text in the lot table (`market-depth.tsx:119,243`); there is no hold region and no honey-specific motion |
+| Grade, moisture, storage climate, hold on one card | partial | partial | no | hive facts `apiary-desk.tsx:144-166`; hold chip `apiary-plan.ts:372-385`; no moisture row |
+| Extraction capacity in kg per worker-day | no | partial | no | `HONEY_EXTRACTION_KG_PER_WORKER_DAY = 200` `apiary-quality.ts:19`; labour `208-240`; action `registry-livestock-bees.ts:257-258` |
+| Storage suitability: humid downgrade vs cold crystallization | partial | partial | no | storage grade/loss/temp/RH facts `apiary-desk.tsx:144-166`; engine `apiary-quality.ts:339-372` |
+| Residue hold as a persistent banner with source and release | partial | partial | no | hold countdown `apiary-plan.ts:219-228`, need chip `372-385`; sale block `food-safety.ts:986-1029`; no banner |
+| Sale ticket shows the storage effect on price | no | partial | no | buyer channel gate `registry-livestock-sales.ts:1090-1130`; no storage-effect line in the UI |
+| Weather link to storage climate | no | no | no | storage advances from ambient weather `apiary-quality.ts:309-336`; no UI row |
+| Season recap of storage strategy | no | no | no | apiary folded into terminal value `season-recap.ts:166` |
+| Lots, stores, workers, equipment, buyers as pickers | no | partial | no | generic `manage_bees` form lists fields; no lot picker in the desk |
 
-Legend: yes = dedicated player-facing surface; partial = reachable through a generic form, list or log; no = absent.
+Legend: yes = shipped and reaching the player; partial = some data or verb exists but the loop is incomplete; no = nothing player-facing in the UI.
 
 ## Gaps
 
-- **No apiary desk exists.** The Farm Office desk registry has no apiary entry (`src/_astro/src/components/game/office-dialog.tsx:191-213`), and the Animals tab only claims hive records through its kind regex (`animals-desk.tsx:45-48`).
-- **The apiary projection has no renderer.** `desks.apiary` is bounded into `DeskViews` as `unknown` (`protocol.ts:936`, `src/_elysia/app/src/sessions/observation.ts:620-638`), and the only consumer, the "Apiary channel" panel, keeps scalar keys from an object (`neighbours-desk.tsx:285-291`) while the observation is an array - so it renders nothing.
-- **A hive record shows no live metrics.** `liveMetricsFor` routes record kinds to `fields`, `herds`, `inventory` and similar (`src/_astro/src/game/record-context.ts:17-34`); apiary colonies match none of them and `TurnContext` has no apiary array (`protocol.ts:1195-1212`).
-- **The hold is enforced but invisible.** `apiarySaleBlocked` stops the sale (`food-safety.ts:1008-1027`) yet no banner, lot badge or ticket line shows it; the alert sits in a tab that lists at most ten alerts (`journal-panel.tsx:352-358`).
-- **No extraction planner.** `harvestCapacity` computes the binding line or store (`apiary-quality.ts:913-958`) but the Guided Farm has no capacity meter; `manage_bees` is only a generic specialist row built from the live tool list (`action-catalog.ts:1250-1265`).
-- **No storage suitability word anywhere.** `dryStorageSuitability` returns issues and a post-days grade (`apiary-quality.ts:246-303`) that never leave the engine.
-- **No weather-to-honey link** in either direction: the Weather card does not mention storage (`weather-card.tsx:71-110`) and the storage desk does not mention weather (`storage-desk.tsx:88-140`).
-- **No season honey recap.** The only apiary money line is a terminal sum in the herd-value estimate (`season-recap.ts:149`).
+- Storage facts are rows inside a hive's fact grid (`apiary-desk.tsx:144-166`), not a honey-house card; there is no lot concept in the desk at all - the only honey entity is the hive.
+- Moisture is not shown; `honeyGrade` takes `moisturePct` (`apiary-quality.ts:126-160`) and storage quality depends on it (`339-372`), but no hive row publishes it.
+- The residue hold appears only as a `Treatment withdrawal · N days left` need chip (`apiary-plan.ts:377-385`) and a summary count (`434-436`); there is no persistent banner, no source treatment and no release date in the UI.
+- Extraction capacity is engine-only; no planner shows workers, equipment, kg per worker-day or honey waiting in supers (`apiary-quality.ts:19-21`, `916-950`).
+- No storage room rows: each store's temperature, humidity, suitability and reason are absent; a full or unsuitable store has no disabled row with a reason.
+- The sale ticket has no storage-effect line, so a downgrade caused by a warm humid week is invisible at sale.
+- The weather strip never connects humidity and temperature to the honey store (`weather-strip.tsx:76-96`).
+- No empty state and no season recap of storage outcomes.
 
 ## Proposed UX
 
-- **Apiary desk in the Farm Office**, next to Animals, with four tabs: Colonies, Honey house, Contracts, Spray. The Honey house tab is this feature; the others serve the sibling prompts.
-- **Honey-house header**: total kg, lots by grade (A/B/C/processing as chips with counts), average moisture, and a two-needle comfort dial for the room's temperature and humidity. One sentence under it: "Cool and dry holds grade; warm and damp slips it."
-- **Lot cards**: grade chip (letter + word + droplet icon), moisture %, age, store name, hold flag, and a trend word ("stable", "slipping", "crystallizing") derived from the engine's storage days and suitability, never computed client-side.
-- **Storage room card**: one row per store with temperature, humidity, a suitability word ("good", "drying risk", "warm and damp") and the reason. A warm humid store shows the downgrade risk; a cold store shows the crystallization risk and the warming remedy if the engine offers one.
-- **Extraction planner**: honey waiting in supers, extraction capacity, kg per worker-day, workers available, booked hours and cost. Extract is a preview-then-confirm dialog with the capacity used and the labour booked.
-- **Hold banner** pinned above the lots: "Residue hold: lot 3 cannot be sold until 12 Mar - from a mite treatment on 5 Feb." Focusable, no dismiss, one link to the treatment record.
-- **Weather strip link**: the week's humidity and temperature band with the stores it affects, and a note when the engine has no climate data.
-- **Sale ticket** adds a "Storage effect" line: grade at harvest, grade at sale, multiplier, and the net difference, labelled as settled only after the sale.
-- **Empty state**: "No honey in storage. Extraction puts honey in the house; the storage card opens with the first lot."
-- **Primary flow.** (1) The player notices a honey-house chip that says a lot is slipping. (2) They open the lot card and read the grade, moisture, store climate and hold. (3) They choose Move, Climate, Extract or Sell; each dialog previews the suitability change, the price band and any hold. (4) They confirm and the lot card updates with the new location and trend. (5) The journal posts the line naming the store and weather, and the hold banner updates if a hold applies.
+- Add a **Honey house card** at the top of the Apiary desk's Hives tab when any hive holds honey: total kg, lots by grade, average moisture, and the room climate as `18 °C · 62% RH` on a comfort dial with a suitability word (`good`, `too warm`, `too humid`).
+- **Lot rows** (one per hive or storage lot): grade chip `B · good`, moisture percent or `not measured`, age, store, hold flag, and a grade-trend word (`stable`, `slipping`, `crystallizing`) with its reason.
+- **Storage room rows:** each store with temperature, humidity, suitability and a reason; a warm humid store reads `downgrade risk`, a cold one `crystallization risk`; a full store reads `full` and lists what would fit.
+- **Extraction planner:** workers available, kg per worker-day, equipment, honey waiting in supers, and the capacity meter; the extract button previews kg, grade and hours before it runs.
+- **Hold banner:** persistent, keyboard-focusable, non-dismissible: `Residue hold: lot 3 cannot be sold until 12 Mar - from a mite treatment on 5 Feb.` with a link to the lot.
+- **Move to storage dialog:** lot picker and store picker, each store's suitability word, the climate before → after and the grade trend before → after; confirm repeats them.
+- **Sale preview:** buyer, grade, moisture, price per kg, deductions and the storage-effect line, labelled an estimate until the ticket settles.
+- **Weather strip row:** this week's humidity and temperature band with uncertainty, and which stores it affects.
+- **Season recap Honey block:** lots by grade, average storage loss, and whether good storage paid.
+- Empty state: "No honey in storage. Extraction puts honey in the house; the storage card opens with the first lot."
 
 ## Data and server needs
 
-- A typed `ApiaryDeskView` replacing `protocol.ts:936`, carrying colonies, honey lots, stores, contracts and spray notices.
-- Per lot: id, kg, grade, moisture, floral purity, smoke taint, storage days, store id, stored grade, storage loss, hold state and release tick.
-- Per store: temperature, humidity, suitability word, issues, crystallization flag and capacity.
-- Extraction: capacity, booked capacity, kg per worker-day, labour hours and cost - the values `harvestCapacity` and `apiaryExtractionLabour` already compute (`apiary-quality.ts:208-244,913-958`).
-- Publish `dryStorageSuitability` output (issues, keepability, grade after days) rather than only the folded grade (`apiary-quality.ts:246-396`).
-- Surface `honeySaleBlocked` from the credentials slice (`observe-views.ts:1287-1298`) in a typed hold field with source and release date.
-- Add a storage-effect line to the sale ticket projection: grade before, grade after, multiplier and net cents.
+- Publish moisture per lot, with an explicit `not measured` state (`honeyGrade`, `apiary-quality.ts:126-160`).
+- Publish storage climate per store and its suitability word with issues (`apiaryStorageQuality`, `339-372`), not just the hive's aggregate grade and loss.
+- Publish extraction capacity, booked workers and equipment, and honey waiting in supers so the planner can show kg per worker-day (`19-21`, `916-950`).
+- Publish the hold record with source treatment, start and release day (`food-safety.ts:457-474`), the same clock that blocks sale (`986-1029`).
+- Publish the sale ticket's storage-effect line and deductions from the buyer channel gate (`registry-livestock-sales.ts:1090-1130`).
+- Publish the ambient humidity and temperature that advance the store (`apiary-quality.ts:309-336`).
+- Publish a recap aggregate of lots, grades and storage loss.
+- Keep grading, suitability, extraction capacity and residue rules engine-owned.
 
 ## Accessibility
 
-- Grade is never colour alone: letter grade, a word and an icon, with the same order everywhere.
-- Moisture in %, temperature in °C, humidity in %, honey in kg, money with currency, all tabular.
-- The hold banner is a persistent, keyboard-focusable region with `aria-live="polite"` on its release date, never a toast.
-- The comfort dial has a text equivalent ("18 °C, 62% RH - good").
-- Reduced motion: the grade chip updates without flipping and the trend arrow does not animate.
-- Plain-language tooltips for "residue hold", "crystallization" and "moisture", with the terms kept in the visible label.
-- Keyboard path: desk tab -> lot -> action dialog -> confirm, with focus returned to the lot.
+- Grade is never colour alone: letter grade plus a word plus an icon.
+- Moisture, temperature, humidity and money use tabular figures with units.
+- The hold banner is a persistent, keyboard-focusable region, not a toast, and survives tab changes.
+- Reduced motion: the grade chip updates without flipping.
+- Plain language for "residue hold", "crystallization" and "moisture", with tooltips.
+- At 360 px the honey-house summary, lot rows and storage rows stack with no horizontal overflow; Move, Extract and Sell are 44 px targets.
+- Axe clean on the honey house with the sale flow open; the grade chip's accessible name is "grade B, good", matching the visible letter and word.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** honey can lose grade; heat and moisture are bad; some mite treatments leave residues that block sale.
-- **Likely misconception:** "Cooler is always better." Cold slows spoilage but crystallizes honey, so the storage card shows both risks and the middle band.
-- **First success:** moving a lot to a better store and watching the grade trend improve on the card.
-- **Teaching order:** grade -> moisture -> storage suitability -> weather link -> hold -> sale channel.
-- **Safe practice:** Practice mode; moves are reversible until a sale, and the hold is explained before it can bite.
+- **Prerequisites:** honey can spoil or lose grade; heat and moisture are bad; some treatments leave residues.
+- **Likely misconception:** "Cooler is always better." Cold slows spoilage but crystallizes honey - the storage card shows both risks so a middle band is chosen.
+- **First success:** moving a lot to a better store and seeing the grade trend improve.
+- **Teaching order:** grade → moisture → storage suitability → weather link → hold → sale channel.
+- **Safe practice:** Practice mode; moves are reversible until a sale, and holds are explained before they bite.
 
 ## Usability risks
 
-- **Crystallization is mistaken for spoilage** - prevention: separate words and icons for "crystallized" and "downgraded", each with its remedy; recovery: the warming action when the engine offers one.
-- **The hold is read as a bug** - prevention: the banner names the treatment, the date and the release, and the lot card repeats it; recovery: the linked treatment record.
-- **The price band is read as the final price** - prevention: label it an estimate until the ticket; recovery: the ticket reconciles estimate and settlement.
-- **Trust risk: a grade drops with no visible cause** - prevention: the lot history lists climate hours, holds and storage days; recovery: a "why this grade" drawer showing the engine's issues list.
+- **Crystallization is mistaken for spoilage** - prevention: separate words and icons for "crystallized" and "downgraded", with the remedy; recovery: a gentle warming action if available.
+- **A hold is read as a bug** - prevention: the banner names the treatment, date and release; recovery: the lot row repeats it.
+- **The price band is read as the final price** - prevention: label it an estimate until the ticket; recovery: the ticket reconciles.
+- **Trust risk: a grade drops with no visible cause** - prevention: the lot history lists climate hours and holds; recovery: the detail shows which factor moved the grade.
+- **A store is disabled with no reason** - prevention: a full or unsuitable store says "full" or "too warm - downgrade risk" on its row; recovery: the card lists what would fit there or where to move a lot.
+- **A missing moisture reading is read as dry honey** - prevention: "not measured" shown distinctly and the trend says "unknown"; recovery: measure before selling, and the ticket repeats the reading it used.
 
 ## Emotional experience and pacing
 
 - **Before:** quiet pride in a full honey house.
 - **During:** caretaking - small decisions about stores, weather and holds.
-- **After:** either the warmth of a good sale or the resolve to build a better store.
-- **Peak and ending:** the peak is a premium grade clearing the right buyer; the ending is the season honey recap. Remove anxiety: a hold is a rule, not a punishment.
+- **After:** either the warmth of a good sale or a resolve to build a better store.
+- **Peak and ending:** the peak is a premium grade clearing the right buyer; the ending is the season's honey recap. Remove anxiety: the hold should feel like a rule, not a punishment.
 
 ## Juice and feedback moments
 
-- **Extraction completes** (level 2): the lot card fills with kg and the extractor gauge spins down; reduced motion: the final kg appears; sound: a brief extractor hum, opt-in.
-- **Grade holds through a humid week** (level 3, milestone): the grade chip stays lit and a "held" stamp lands; reduced motion: a static stamp; sound: one soft chime, opt-in.
-- **Hold released** (level 2): the banner closes and the lot becomes sellable; reduced motion: the state change only; sound: one unlock click, opt-in.
-- Decision surfaces stay at level 1: no motion while the player is reading the move or climate preview.
+- **Extraction completes** (level 2): the lot row fills with kg and the extractor spins down; reduced motion: final kg; sound: a brief extractor hum, opt-in.
+- **Grade holds through a humid week** (level 3, milestone): the grade chip stays bright with a "held" stamp; reduced motion: static stamp; sound: a soft chime, opt-in.
+- **Hold released** (level 2): the banner closes and the lot becomes sellable; reduced motion: static change; sound: one unlock click, opt-in.
 
 ## Open questions
 
@@ -119,31 +117,21 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
+- [ ] The result is visible in the journal/inbox and can be inspected.
 - [ ] The honey-house card shows grade, moisture, storage climate and hold status.
 - [ ] Storage suitability warns about both humid downgrade and cold crystallization.
 - [ ] A residue hold blocks sale and processing, with its source and release date visible.
 - [ ] The sale ticket shows how grade and storage changed the price.
 - [ ] Daily weather is reflected in the storage climate, or the card says why not.
+- [ ] Lots, stores, workers, equipment and buyers are pickers; no lot id is a label.
+- [ ] Extraction capacity in kg per worker-day is shown before extract, and the receipt shows kg, grade and capacity used.
+- [ ] Storage suitability names both the humid downgrade and the cold crystallization risk before a move.
+- [ ] A residue hold is a persistent focusable banner with its source and release date, and sale is blocked while it is active.
+- [ ] A missing moisture reading shows "not measured", never 0.
+- [ ] The honey house at 360 px has no horizontal overflow; axe is serious/critical clean with the sale flow open.
 
 ## Core dependencies (out of scope)
 
-- Honey grading, storage suitability, extraction capacity and residue rules are engine authority (`apiary-quality.ts:128-396,913-991`).
-- Daily weather humidity and temperature come from the engine weather model; the UI only displays their effect on storage (`apiary-quality.ts:310-336`).
-- Buyer channels and settlement prices remain engine processes (`apiary-quality.ts:963-991`).
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
-- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - **No apiary desk exists.** The Farm Office desk registry has no apiary entry (`src/_astro/src/components/game/office-dialog.tsx:191-213`), and the Animals tab only claims hive records through its kind regex (`animals-desk.tsx:45-48`).
-  - **The apiary projection has no renderer.** `desks.apiary` is bounded into `DeskViews` as `unknown` (`protocol.ts:936`, `src/_elysia/app/src/sessions/observation.ts:620-638`), and the only consumer, the "Apiary channel" panel, keeps scalar keys from an object (`neighbours-desk.tsx:285-291`) while the observation is an array - so it renders nothing.
-  - **A hive record shows no live metrics.** `liveMetricsFor` routes record kinds to `fields`, `herds`, `inventory` and similar (`src/_astro/src/game/record-context.ts:17-34`); apiary colonies match none of them and `TurnContext` has no apiary array (`protocol.ts:1195-1212`).
-  - **The hold is enforced but invisible.** `apiarySaleBlocked` stops the sale (`food-safety.ts:1008-1027`) yet no banner, lot badge or ticket line shows it; the alert sits in a tab that lists at most ten alerts (`journal-panel.tsx:352-358`).
-  - **No extraction planner.** `harvestCapacity` computes the binding line or store (`apiary-quality.ts:913-958`) but the Guided Farm has no capacity meter; `manage_bees` is only a generic specialist row built from the live tool list (`action-catalog.ts:1250-1265`).
-  - **No storage suitability word anywhere.** `dryStorageSuitability` returns issues and a post-days grade (`apiary-quality.ts:246-303`) that never leave the engine.
-  - **No weather-to-honey link** in either direction: the Weather card does not mention storage (`weather-card.tsx:71-110`) and the storage desk does not mention weather (`storage-desk.tsx:88-140`).
-  - **No season honey recap.** The only apiary money line is a terminal sum in the herd-value estimate (`season-recap.ts:149`).
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.
+- Honey grading, storage suitability, extraction capacity and residue rules are engine authority.
+- Daily weather humidity and temperature come from the engine weather model; the UI displays their effect on storage.
+- Buyer channels and settlement prices remain engine processes.

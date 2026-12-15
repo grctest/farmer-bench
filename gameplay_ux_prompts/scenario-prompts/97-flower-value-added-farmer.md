@@ -44,6 +44,9 @@ You are the maker at the end of the row. Stems come in raw and leave as somethin
 | Read lineage | Lot > Lineage | Lot | The chain from finished good back to raw stems |
 | Sample and audit | Lot > Sample | Lot | Records an audit entry for traceability |
 
+- **Pickers over ids:** input lots and lines are chosen from the Lines panel and Shelf-life board by product, grade, unit and days remaining - a typed lot id or line id is never required.
+- **Bounded numbers:** batch quantity is whole stems capped by the input lot and by today's remaining line capacity, with a live expected-output readout; packaging is a select; every sale price is read-only with "set by the market", and every output shows its shelf-life date.
+
 ## Screens and panels
 
 - **Lines panel:** one card per line with its id, kind, capacity per day, condition, and today's batches run against capacity.
@@ -59,6 +62,8 @@ You are the maker at the end of the row. Stems come in raw and leave as somethin
 - **After commitment:** "Batch 14: 200 stems -> 40 bouquets, grade A, shelf life 6 days"; "Packaged 40 bouquets - sale state upgraded"; "Sold 12 bouquets at 6.40; cash posted".
 - **Warnings:** a lot expiring in two days; a batch over capacity; a sale outlet that requires traceability that is missing; a line in poor condition.
 - **Never hide:** the shelf-life date, the spoilage share when it happens, or that the price is engine-settled.
+- **In-dialog receipt:** a batch, package or sale ends in place with the finished lot id, quantity and unit, shelf-life date, labour and energy lines and the settled or estimated price - with "Run another batch".
+- **Deal visible before commitment:** the batch builder shows input consumed once, expected output, capacity left today, the cost breakdown and the output's shelf-life estimate before the batch starts; a sale shows the outlet's accepted grade and traceability requirement.
 
 ## Progression and unlocks
 
@@ -89,6 +94,8 @@ You are the maker at the end of the row. Stems come in raw and leave as somethin
 - The lineage drawer has a text list; the shelf-life board has a table toggle.
 - Reduced motion stops count-ups; final values appear.
 - 8th-grade copy; "yield ratio", "traceability", "haircut" and "lineage" are explained on first use.
+- At 360 px the Lines panel, batch builder and Shelf-life board stack with no horizontal overflow; batch, package and sell controls keep 44 px targets and every expiry keeps its date and word.
+- Axe is clean (no serious/critical) on the Workshop desk with the batch dialog open, and each control's name matches its visible label ("Start batch", not the tool name).
 
 ## Player mental model and learnability
 
@@ -104,6 +111,8 @@ You are the maker at the end of the row. Stems come in raw and leave as somethin
 - **Shelf life is forgotten** - prevention: days remaining on every card, amber under three; recovery: sell, package or dispose.
 - **A spoiled lot is re-sold** - prevention: the outlet rejects it with a reason; recovery: disposal with a loss line.
 - **An estimated price is trusted as settled** - prevention: estimate vs settled markers; recovery: the receipt.
+- **A line row disabled with no visible reason** - prevention: a line at capacity or in poor condition says "2 of 2 runs today" or "needs repair" on the card; recovery: the next-day slot or the repair action.
+- **An unknown shelf life read as fresh** - prevention: a lot without a published shelf life shows "shelf life not published", never a green card; recovery: the sample or audit action records it.
 
 ## Emotional experience and pacing
 
@@ -138,6 +147,11 @@ You are the maker at the end of the row. Stems come in raw and leave as somethin
 - [ ] The lineage drawer reaches a raw stem lot from any finished lot.
 - [ ] Line capacity, cost and condition are visible before a batch starts.
 - [ ] Each stage (orientation, raw supply, lines, batching, shelf life, sales, lineage) has a player-facing surface with an enabling action.
+- [ ] No raw tool name, JSON or id appears on the Lines panel, batch builder or Sales counter; lots and lines are picked from named rows.
+- [ ] The batch preview shows input consumed once, expected output, cost, capacity and shelf life before it starts, and the receipt shows the finished lot and its expiry.
+- [ ] A disabled line or outlet carries its reason in visible text, and an unknown shelf life is labelled, not shown as fresh.
+- [ ] The desk is keyboard-complete with Escape and focus return, axe-clean (no serious/critical), and free of horizontal overflow at 360 px.
+- [ ] A test names the spoilage rule: an expired lot is haircut once, is never re-sold, and leaves one loss line.
 
 ## Core dependencies (out of scope)
 

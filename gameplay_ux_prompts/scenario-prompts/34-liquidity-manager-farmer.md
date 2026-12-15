@@ -45,6 +45,9 @@ You are the farm's treasurer: calm, early, and never surprised. Your satisfactio
 | Pledge collateral / release lien | Collateral shelf | Asset, loan | Updates borrowing base and lien markers |
 | Pay an obligation | Payable wall | Item | Clears it; posts cash once |
 
+- Draw, repay and refinance amounts are bounded number fields (min 1, max the line headroom or the balance owed, whole dollars) with a $ unit chip, a "pay the full amount" shortcut and the remaining headroom shown live under the field; a request's horizon is a bounded day stepper.
+- Loan, collateral asset and payable are pickers listing the farm's own entities with their state (drawn/limit, pledged value/lien holder, amount/due date), never free-text ids; a loan the player cannot afford to refinance is grouped under "Not available" with the engine reason.
+
 ## Screens and panels
 
 - **Cash room header:** a big cash number, debt number, NAV with a basis toggle, line drawn/limit bar, rating chip, covenant light, next payable chip.
@@ -63,6 +66,8 @@ You are the farm's treasurer: calm, early, and never surprised. Your satisfactio
 - **After commitment:** cash and debt deltas, a ledger receipt, the wall updated, and a journal line ("Drew $12,000 on the operating line at 8.4%; headroom $8,000").
 - **Warnings:** payable overdue, line near limit, covenant watch or breach, overdraft distress, disbursement pending, interest posted.
 - **Never hide:** that a projection excludes receivables, that a rate is state-derived (not chosen by the player), or that a covenant breach has a remedy with a cost.
+- **In-dialog receipt:** every borrow, repay, refinance or payment ends on a receipt stage inside the same dialog - cash and debt rows settling together, the rate and fees posted, the covenant light after, and the journal line - with "Do another" rather than a toast elsewhere.
+- **Deal visible before commitment:** the credit dialog shows rate, fees, cash in, debt after, monthly payment, covenant headroom after and the remaining line headroom, sourced from engine values, before the confirm button.
 
 ## Progression and unlocks
 
@@ -93,6 +98,8 @@ You are the farm's treasurer: calm, early, and never surprised. Your satisfactio
 - Charts (cash over time, NAV buckets) have text summaries and table toggles.
 - Reduced motion turns off counters and warning pulses; values appear final.
 - 8th-grade copy; "principal", "interest", "collateral", "covenant" and "NAV" are explained on first use.
+- Keyboard path is complete: the Cash room card -> credit dialog -> amount field -> confirm, with the payable wall navigable by arrow keys, focus trapped in the dialog and returned to the originating card on Escape.
+- At 360 px the cash header stacks number over number, the payable wall and credit cards go one column, and no horizontal overflow appears; card verbs and wall rows are 44 px targets; axe is clean (no serious/critical) on the Cash room and an open credit dialog; the amount field's accessible name matches its visible label and unit ("Amount, dollars"), and covenant status is never colour alone.
 
 ## Player mental model and learnability
 
@@ -108,6 +115,9 @@ You are the farm's treasurer: calm, early, and never surprised. Your satisfactio
 - **NAV is assumed to equal cash or resale value** - prevention: the basis toggle labels what NAV includes and the cash line stays separate; recovery: the bucket breakdown.
 - **A lien block looks like a bug** - prevention: the blocked card names the loan and the release tool; recovery: link to the release action.
 - **A pending disbursement is counted as cash** - prevention: pending credit is shown in its own "coming" lane; recovery: the cash balance updates only when posted.
+- **A missing projection value reads as zero shortfall** - prevention: an unscheduled payable or unpublished line shows "not projected" and the drawer lists it, never a silent 0; recovery: the financial report's historical cash flow for comparison.
+- **A rate looks player-chosen** - prevention: the rate is shown as a read-only engine value with its source ("set by the lender from your rating"), never an editable field; recovery: the credit status panel explains the rate's drivers.
+- **A covenant row is disabled with an invisible reason** - prevention: a package or remedy that cannot be filed says why under the action ("missing: balance sheet"); recovery: the checklist links the missing document.
 
 ## Emotional experience and pacing
 
@@ -141,6 +151,10 @@ You are the farm's treasurer: calm, early, and never surprised. Your satisfactio
 - [ ] A lien block names the loan and offers the release path.
 - [ ] Cash and debt reconcile to the ledger after every borrowing or repayment.
 - [ ] The recap states solvency and the bankruptcy classification if reached, with both NAV bases.
+- [ ] No raw tool name, engine id or JSON appears on the Cash room, a credit card or a receipt; the line, loan and asset are named as the player knows them.
+- [ ] Every amount is bounded by the headroom or balance, unit-labelled, and defaulted to a defensible value; an over-limit entry shows its error at the field.
+- [ ] Cash, debt, headroom and covenant state sit next to the choice, and the projection's payables-only scope is visible on the drawer itself.
+- [ ] A borrowing ends in an in-dialog receipt, and a test names it: drawing the line updates cash and debt together and the covenant headroom after.
 
 ## Core dependencies (out of scope)
 

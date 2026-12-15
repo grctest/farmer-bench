@@ -1,10 +1,8 @@
 /**
- * Live-animal auction and processor delivery flows.
- *
- * Auctions add commission, weigh shrink, reserve price and transport welfare to
- * the realised price. Processor deliveries add a slot queue with finite daily
- * capacity, welfare floors and quarantine/withdrawal gates. Both are pure so
- * the tool handlers and acceptance tests share one implementation.
+ * Live-animal auction and processor delivery flows. Auctions add commission,
+ * weigh shrink, reserve price and transport welfare to the realised price;
+ * processor deliveries add a slot queue with finite daily capacity, welfare
+ * floors and quarantine/withdrawal gates. Both are pure and shared.
  */
 
 /** Calibrated default live-auction bid spread around the reference price. */

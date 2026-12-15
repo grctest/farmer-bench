@@ -9,6 +9,7 @@ import {
 } from '../reputation.ts';
 import type { FarmState, HerdState } from '../state/types.ts';
 
+// @lat: [[livestock-systems#Routine procedures]]
 type CallVetContext = Readonly<{ seed?: string }>;
 
 type CallVetResult = {

@@ -46,6 +46,10 @@ You own a farm pond. You want to feel the quiet work of water - the stock, the f
 | Harvest | Harvest card | Work order | Creates the fish lot from the pond |
 | Sell fish | Sale gate | Lot, quantity | Settles at the grade multiplier, subject to the lien guard |
 
+- Stocking is bounded by the per-acre cap and shows the remaining allowance and the fingerling cost; ration is the three-way choice (`plan`, `under`, `over`) with each effect shown and `plan` as the default; a new pond's field is a picker over owned fields with the per-acre cost totalled.
+- The pond picker lists ponds by field and acres; harvest requires an active work order chosen from the pond's own orders; no pond id (`POND-<year>-<n>`) is typed or shown as a label.
+- Quantity to sell is bounded by the lot's fish and unit-labelled; the aeration and treatment actions are priced one-tap actions, not fields.
+
 ## Screens and panels
 
 - **Pond header:** field and acres, fingerlings, growth day, health, survival, residue.
@@ -63,6 +67,9 @@ You own a farm pond. You want to feel the quiet work of water - the stock, the f
 - **After commitment:** the survival, grade and journal line.
 - **Warnings:** over the stocking cap, out of season, water shortage, oxygen below the alert, disease above the alert, care due, harvest ready.
 - **Never hide:** a disposal debt, a grade C lot, a refused sale, or the fact that recovery is partial.
+- **Receipt:** care, aeration and treatment receipts post the cost and the oxygen or disease after; a harvest receipt shows kg, grade and the disposal of dead stock; a refusal receipt keeps the code and the lien guard.
+- **The deal before commitment:** before stocking, fingerlings × price and the remaining cap; before aeration, the cost and the expected oxygen; before a sale, kg × grade and the lien check.
+- **Estimates stay estimates:** the harvest weight is an estimate until the fish ticket, and a missing oxygen reading is "not measured", never 100%.
 
 ## Progression and unlocks
 
@@ -93,6 +100,8 @@ You own a farm pond. You want to feel the quiet work of water - the stock, the f
 - Numbers in litres, acres, percent, days and dollars, tabular and with units.
 - Reduced motion for the oxygen gauge; no flashing on a mortality event.
 - Plain copy for oxygen, disease pressure, fingerling and residue, with a tooltip on first use.
+- At 360 px the pond card and the sale gate stack with no horizontal scroll; oxygen is a percentage with the alert band in words; stock and harvest are 44 px targets.
+- Axe clean on the pond desk with the stocking and harvest dialogs open; the "Aerate" name includes its cost.
 
 ## Player mental model and learnability
 
@@ -108,6 +117,8 @@ You own a farm pond. You want to feel the quiet work of water - the stock, the f
 - **An oxygen dip is missed** - prevention: the oxygen card shows the trend and the alert band; recovery: aerate at a cost.
 - **Dead fish are sold as grade C** - prevention: the sale gate refuses dead stock with a code; recovery: dispose.
 - **Trust risk: the harvest weight is an estimate until the sale settles** - prevention: label it; recovery: the fish ticket shows the final weight and grade.
+- **Stocking out of season silently waits** - prevention: the stock button is disabled with the season window shown and the fingerlings kept; recovery: the pond card says when the window reopens.
+- **A dead lot is sold because it looks like a C lot** - prevention: the sale gate refuses dead stock in words with the dispose action; recovery: dispose from the same receipt.
 
 ## Emotional experience and pacing
 
@@ -141,6 +152,11 @@ You own a farm pond. You want to feel the quiet work of water - the stock, the f
 - [ ] Harvest requires an active work order and dead fish are refused at sale.
 - [ ] The grade multiplier is applied at every fish outlet and cannot be relabeled.
 - [ ] Pond condition, residue and disposal debt survive the year boundary.
+- [ ] Stocking is bounded by the per-acre cap and refused out of season with the window shown.
+- [ ] The ration control is the three-way choice with each effect shown and `plan` as the default; a new pond's field is a picker with the total capital cost.
+- [ ] The harvest receipt shows kg and grade, and a dead-stock sale is refused with the dispose path.
+- [ ] The pond desk at 360 px has no horizontal overflow and 44 px action targets.
+- [ ] Axe reports no serious/critical violations with the stocking and harvest dialogs open.
 
 ## Core dependencies (out of scope)
 

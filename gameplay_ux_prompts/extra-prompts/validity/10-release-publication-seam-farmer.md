@@ -46,6 +46,9 @@ You are the editor before the season report goes out. Every validity gate V1-V9 
 | Attempt publication | Release > Publish | Report | Denied with the gate and shortfall, or published |
 | File a finding | Release seam > File finding | Gate or probe | A finding attached to the run |
 
+- **Dominance seeds:** a whole-number stepper bounded below by the V7 minimum and above by the configured maximum, unit-labelled "seeds", prefilled with the current count and marked "default" or "explicit" beside the field.
+- **Report picker:** lists reports by season and state ("written - not published") rather than by file path or id; the gate list is filterable by state with failing and missing-verifier gates first.
+
 ## Screens and panels
 
 - **Publication preconditions card:** V1-V9 rows with id, name, state (pass / fail / missing verifier / not run) and an evidence link, plus the dominance count against its minimum.
@@ -63,6 +66,8 @@ You are the editor before the season report goes out. Every validity gate V1-V9 
 - **Written is not published:** a written report is labelled "written - not published" until the release path succeeds.
 - **Honest unavailable:** a gate with no verifier result shows "missing verifier" - never pass, never blank.
 - **Never hide:** a bypassed validity call, a prose-only report, or a default dominance count that was overridden.
+- **Deal before commitment:** the Publish dialog restates the report state, the V1-V9 summary and the dominance count against its minimum above the confirm button; the denial later repeats the same numbers instead of revealing a new precondition.
+- **Receipt:** the publish attempt keeps its outcome - the published report reference or the denial with the failing gate and shortfall - plus the gate summary it carried, until dismissed; it is never reduced to a toast.
 
 ## Progression and unlocks
 
@@ -90,6 +95,8 @@ The release workflow may run as a job. The job view shows the command, the gates
 - Counts and seed numbers use tabular figures; gate ids and report references are copyable.
 - Reduced motion: no animation on the publication seal; the state change is textual and immediate.
 - "Dominance seeds", "validity gate", "written" and "published" are explained in a tooltip on first use.
+- At 360 px the V1-V9 rows stack to one line per gate (id, plain name, state) and the publish dialog opens as a bottom sheet with no horizontal overflow; Publish and Probe are 44 px.
+- Axe clean (no serious/critical) with the publish dialog open; each gate row's accessible name includes its plain name, not only "V7", and gate state is a word beside the icon.
 
 ## Player mental model and learnability
 
@@ -105,6 +112,8 @@ The release workflow may run as a job. The job view shows the command, the gates
 - **The default dominance count looks sufficient** - prevention: show "2 of 4" and disable publish; recovery: set an explicit count after collecting seeds.
 - **A written file reads as published** - prevention: distinct drafted / written / published states; recovery: open the release status.
 - **The report is prose only** - prevention: a section completeness check in the preview; recovery: rebuild and record gates.
+- **The override field silently accepts fewer seeds than V7 requires** - prevention: the field is bounded below by the minimum and shows the shortfall inline; recovery: the denial banner links back to the dominance panel with the entered count preserved.
+- **A cached gate summary is published after a report rebuild** - prevention: the summary shows when it was computed and is recomputed when the report changes; recovery: rebuild - the published reference records the summary actually used.
 
 ## Emotional experience and pacing
 
@@ -136,6 +145,11 @@ The release workflow may run as a job. The job view shows the command, the gates
 - [ ] Publication calls the validity release report, and a bypass is visible as a failure.
 - [ ] A written report is never shown as published.
 - [ ] A prose-only report is flagged before it can be published.
+- [ ] No raw gate id or report path appears without a plain name; "V7" always reads "V7 - dominance".
+- [ ] The dominance seed field is bounded, labelled "seeds", defaulted to the current count and never silently below the V7 minimum.
+- [ ] The publish dialog shows the gate summary, dominance count and report state before confirmation, and the receipt keeps them after.
+- [ ] At 360 px the preconditions list and publish dialog have no horizontal overflow, 44 px targets and are axe clean.
+- [ ] A test presses Publish with the default dominance count and asserts the denial names V7 and the shortfall.
 
 ## Core dependencies (out of scope)
 

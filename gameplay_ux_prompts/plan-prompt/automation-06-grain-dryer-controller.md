@@ -38,6 +38,8 @@ Bring in a wet harvest and dry it overnight to a safe moisture while you sleep -
 | Service | Automation card | Confirm | Restores condition for the service fee |
 | Sell asset | Automation card > More | Confirm | Resale to cash, removed from NAV |
 
+- The batch planner's controls are specific: the lot is a picker carrying its moisture and bushels, bushels are a bounded slider (0 to the per-call cap, step 1, unit bu), and air temperature is a bounded number (dryer minimum to maximum, unit °C, defaulted to the safe value) - each shows its bound and unit, and the 15% target is a read-only line on the gauge, not an editable field.
+
 ## Screens and panels
 
 - **Controller card:** condition bar with 10% marker, 8 kW chip, rule chip, last run.
@@ -52,6 +54,8 @@ Bring in a wet harvest and dry it overnight to a safe moisture while you sleep -
 - **After commitment:** the lot's new moisture, the cash line for fuel and delivery, and a journal line.
 - **Warnings:** lot too wet to hold, batch over the cap, air temperature too high, no power, worn out, rule unbound.
 - **No invented numbers:** the UI must only display rates that exist as published constants; otherwise it says "cost estimated from fuel price" rather than fabricating a per-point fee.
+- **In-dialog receipt:** the batch ends with a receipt - bushels dried, moisture before -> after, fuel gallons and delivery cost settled, and where the lot is stored - kept on the planner until dismissed.
+- **Deal visible before commitment:** the preview reads "22% -> 15% on 1,200 bu - N gal fuel + delivery X¢ - cash after Y¢", with any derived line marked "(estimate)" and the bushel cap shown beside the slider.
 
 ## Progression and unlocks
 
@@ -80,6 +84,8 @@ Bring in a wet harvest and dry it overnight to a safe moisture while you sleep -
 - Warnings use icon + text, not color alone.
 - Bushels, %, gallons and money use tabular figures with units.
 - Reduced motion disables the dryer animation.
+- Escape closes the planner with a discard guard, and focus returns to the wet-grain alert or the dryer card.
+- At 360 px the moisture gauge, bushels slider and cost lines stack in one column with no horizontal overflow; the slider and steppers keep 44 px targets, and axe is clean with the planner open.
 
 ## Player mental model and learnability
 
@@ -95,6 +101,9 @@ Bring in a wet harvest and dry it overnight to a safe moisture while you sleep -
 - **Drying too hot** - prevention: the heat note marks the max air temperature as a safety limit; recovery: a blocked over-limit entry explains heat damage.
 - **Inventing costs** - prevention: the preview shows only published fuel and delivery figures; recovery: when no rate exists the UI says "cost estimated from fuel price" rather than a made-up fee.
 - **Leaving wet grain to spoil** - prevention: the wet-grain alert names the lot and moisture; recovery: the planner opens with that lot preselected.
+- **An estimated fuel cost dressed as settled** - prevention: every derived line is marked "(estimate)" until the batch settles, and the receipt replaces it with the settled figure; recovery: the journal line shows what was actually charged.
+- **A batch blocked with an invisible reason** - prevention: over the cap, over the heat limit, unpowered or worn, the Review button states which and the fix; recovery: "Review batch" splits the load, or "Lower temperature" resets to the safe value.
+- **A missing moisture reading read as dry** - prevention: an unpublished lot moisture says "not available" and the planner never calls it safe; recovery: the storage card keeps the wet-grain warning.
 
 ## Emotional experience and pacing
 
@@ -127,6 +136,11 @@ Bring in a wet harvest and dry it overnight to a safe moisture while you sleep -
 - [ ] Power loss and worn condition stop drying with a next action.
 - [ ] Wet grain that is left undried is warned about before spoilage.
 - [ ] Resale updates cash and NAV once.
+- [ ] The planner's bushels field is capped at the per-call maximum and the air temperature at the dryer's limit, both unit-labelled, and the 15% target is visible on the gauge.
+- [ ] The preview shows moisture before and after, bushels, fuel gallons and delivery cost, with every derived figure marked as an estimate.
+- [ ] The receipt reports the settled moisture, gallons and cost, and a rejected batch leaves the lot unchanged.
+- [ ] A lot with a missing moisture reading is shown as "not available", never as dry or 0%.
+- [ ] At 360 px the planner does not overflow horizontally, and axe is clean with it open.
 
 ## Core dependencies (out of scope)
 

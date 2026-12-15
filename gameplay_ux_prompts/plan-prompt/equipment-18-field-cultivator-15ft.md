@@ -41,6 +41,8 @@ You are setting the table for the seed. The cultivator knocks down clods, levels
 | Winter lay-up | Cultivator card > Winter | Confirm | Fee posts; unavailable until reactivated |
 | Sell / auction | Holdings > Cultivator | Private or auction | Proceeds or receivable |
 
+- Depth is a slider bounded to the cultivator's range (in/cm) with the recommended band marked, passes are a whole-number stepper (1-2, default 1), and the flush interval is shown in days beside the planting shortcut; field, tractor and operator are pickers.
+
 ## Screens and panels
 
 - **Cultivation Planner:** field picker with seedbed, residue, weed pressure, moisture and no-till badges; depth slider; pass count; preview of seedbed quality, weed flush, hours, diesel and cost.
@@ -57,6 +59,8 @@ You are setting the table for the seed. The cultivator knocks down clods, levels
 - **Depth honesty:** a shallow pass produces a smaller seedbed improvement and a weaker flush.
 - **Timing matters:** cultivating right before planting (no flush interval) shows a "weeds will compete" warning.
 - **Wear:** a low-condition cultivator covers fewer acres in the preview and burns more fuel.
+- **The deal before the trigger:** the preview shows depth, passes, acres, hours, litres, dollars, the seedbed delta and the flush interval in days together, so the player sees the stale-seedbed trade before committing.
+- **In-dialog receipt:** the result stage seals the pass and keeps the settled acres, fuel, hours, cost, the new seedbed reading and the flush timer with "Schedule planting" and "Done".
 
 ## Progression and unlocks
 
@@ -87,6 +91,8 @@ You are setting the table for the seed. The cultivator knocks down clods, levels
 - Reduced motion removes field-map animation.
 - Units shown (ac, in/cm, h, L, hp, m); money with separators.
 - The weed-flush tip is short, plain language with a link to the crop guide.
+- At 360 px the seedbed meter, depth slider and preview lines stack with no horizontal overflow, targets are 44 px, and axe reports no serious or critical violations with the planner open.
+- Names match visible content: "Cultivate" submits the visible Cultivate button, and the seedbed meter announces "Seedbed: good" rather than a bare score.
 
 ## Player mental model and learnability
 
@@ -102,6 +108,9 @@ You are setting the table for the seed. The cultivator knocks down clods, levels
 - **Cultivating a no-till field** - prevention: the refusal card with an alternative; recovery: the alternative action is in the refusal.
 - **Cultivating wet or frozen ground** - prevention: refusal with a next-window estimate; recovery: wait.
 - **Assuming a shallow pass is enough** - prevention: the preview shows a smaller seedbed gain and weaker flush for shallow depth; recovery: the depth slider shows the recommended band.
+- **A field greyed out with no reason** - prevention: disabled fields keep their reason on the row ("no-till", "too wet", "frozen"); recovery: the row names the alternative.
+- **Treating the flush interval as settled when it is a model estimate** - prevention: the "weeds emerge in about N days" line is labelled an estimate with its range; recovery: the field card shows the actual emergence when it happens.
+- **A missing weed-pressure reading read as clean** - prevention: an unsurveyed field shows "not surveyed", not zero weeds; recovery: survey first or the planner warns before commit.
 
 ## Emotional experience and pacing
 
@@ -133,6 +142,11 @@ You are setting the table for the seed. The cultivator knocks down clods, levels
 - [ ] Fuel, hours, condition and cash change exactly once per pass.
 - [ ] The cultivation log persists and is inspectable.
 - [ ] Retrying a rejected pass does not double-charge or double-till.
+- [ ] No raw tool name, JSON or id appears on the cultivation surface; the seedbed meter reads words ("good"), not a bare score.
+- [ ] The seedbed delta and the flush interval are labelled estimates, and the interval shows days with a range rather than one fake-precise number.
+- [ ] An unsurveyed field shows "not surveyed", never an implied zero weed pressure.
+- [ ] The deal is visible before Cultivate, and the receipt keeps the settled result with a "Schedule planting" next step.
+- [ ] At 360 px the planner has no horizontal overflow and axe is clean; a test names the order warning when cultivation is planned immediately before planting.
 
 ## Core dependencies (out of scope)
 

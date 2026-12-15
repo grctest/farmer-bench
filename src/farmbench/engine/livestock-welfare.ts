@@ -1,10 +1,7 @@
 /**
- * Pure livestock welfare index.
- *
- * Derives a 0..100 welfare score from signals the engine already keeps: head
- * vs housing cap, housing system, health, bedding/care staleness and dairy SCC.
- * The same score is intended to drive buyer standards, premiums and violation
- * records so those three do not drift apart.
+ * Pure livestock welfare index: a 0..100 score from head vs housing cap,
+ * housing system, health, bedding/care staleness and dairy SCC. The same score
+ * drives buyer standards, premiums and violation records so they cannot drift.
  */
 
 import { careStatus } from './care.ts';

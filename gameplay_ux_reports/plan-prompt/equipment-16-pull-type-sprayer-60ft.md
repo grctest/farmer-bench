@@ -4,157 +4,145 @@
 
 ## Verdict
 
-**Partially supported** - a spray order can be booked with a field, product, rate, machine and operator, and label facts (PHI, REI, buffer, resistance) are readable in the Crop and Pest desks, but there is no Spray Wizard, no gate checklist before commitment, no weather-window strip, no pollinator-notice action, no calibration-due consequence, and no residue calendar, so the player cannot see a legal, well-timed pass before paying for it.
+**Partially supported** - the sprayer's back half is well built (hygiene card, label reference, calibration board with consequences, pollinator notices, rinsate), but the front half - the decision to spray - is still a bare work-order form: wind, buffer, PHI/REI clocks, bee hazard and applicator certification are never assembled into one pre-flight, and the drift verdict only arrives as a refusal after submit.
 
 ## What the prompt asks for
 
-- A "Protect crop" card when pest or disease pressure crosses a threshold, with a Spray Wizard, weather-window strip, pollinator notice, residue/PHI chip and calibration-due banner.
-- A label card: product, target pests, allowed crops, rate range, PHI, REI, plant-back, buffer, pollinator warning, and a full-label expander.
-- A constraints checklist (PHI, REI, plant-back, buffer, pollinator, weather) with each row green or amber and its fix as an action.
-- A live preview of acres, product, water, hours, diesel, cost, expected pressure reduction and drift risk.
-- Overdue calibration presented as a real cost (`Over-application ~X% and overlap waste ~Y%`) with a one-hour fix.
-- Weather as a decision: wind speed and direction, humidity, leaf wetness, rain in 24 h, temperature, and a plain verdict with the next good window.
-- Pollinator notification as one click that changes the checklist.
-- A PHI conflict flag when a harvest is scheduled inside the PHI window, with the earliest safe date.
-- After the pass: pressure falls, the residue timer starts on the field, the ledger posts, and the journal records product and rate.
-- A boom-status panel (nozzle health, last cleanout, residual product, condition) and a per-field/product spray log.
-- Refusals with a plain reason and next window; retry never double-charges chemical or acres.
-- Guided Farm teaches the first legal job; Manual is a precise `spray` work-order form; the AI cockpit audits a model's spray decision with product, gates, weather and result.
+- Make chemical application responsible and precise: label, rate, window, buffer, pollinator notice and a clean boom in one flow.
+- Teach the label gates (PHI, REI, plant-back, buffer, pollinator notice) as a protective checklist, each row green or amber with an action.
+- Make weather a real decision: wind, humidity, leaf wetness, rain forecast and inversion.
+- Make calibration visible: a 180-day interval, over-application and overlap waste when overdue, and a drift notice.
+- Keep the spray-to-crop effect legible: pressure falls, residue state is recorded, yield is protected.
+- Make every job traceable with product, rate, acres, cost and constraints.
+- Guided Farm: a "Protect crop" card on rising pressure, a Spray Wizard, a weather-window strip, a pollinator notice card, a residue/PHI calendar chip and a calibration banner.
+- Manual: sprayer in the machinery roster, a spray work-order form with field, product, rate, carrier volume, tractor and operator, chemical/water inventory, calibration, cleanout, repair and lay-up.
+- AI cockpit: a spray job view with product, label constraints, weather at decision time, acres, chemical used, drift risk and the exact gate on a rejection.
+- Progression: first job guided with a safe product and window; later unlocks product choice, rate tuning, calibration, buffer management, pollinator protocol and residue planning.
+- Failure recovery: underpowered tractor, wind/rain/inversion refusal with a next window, untrafficable field, unlabelled chemical, active PHI/REI/plant-back, missing pollinator notice, overdue calibration, broken sprayer, and a retry that never double-charges chemical or acres.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Pest/disease pressure event leads to a spray decision | partial | partial | partial | Alerts become a "Scout the field" suggestion, not a protect card (`suggestions.ts:154-193`); pest facts are read-only in `pest-desk.tsx` |
-| Spray order with field, product, rate, machine, operator | partial | partial | partial | `spray` action is `spray_field` with target field and `machine_id`/`operator` extras (`action-catalog.ts:106-115`); product and rate are required schema inputs; optional setup is collapsed (`action-dialog.tsx:189-210`) |
-| Label card | no | partial | no | PHI/REI/buffer/resistance rows per product record only (`crop-desk.tsx:507-560`, `input-plan.ts:560-600`); no target pests, allowed crops, rate range or pollinator warning |
-| Gate checklist before commitment | no | no | no | No checklist component; engine gates live in `field-work.ts:369-455` and `application-constraints.ts:1500-1555` |
-| Weather-window strip with verdict | no | no | no | Wind warning only in the Equipment dossier for a linked field (`machine-dossier.ts:1236-1245`, 5 m/s at `:936`); `workWindow.spray` is published (`observe-views.ts:1836-1841`) but never rendered |
-| Pollinator notice action | no | no | no | Engine bloom-drift alert exists (`observe-alerts.ts:1466-1482`) and `POLLINATOR` is a label reason (`application-constraints.ts:1550`); no UI action |
-| Live preview of chemical, water, cost, drift, pressure drop | partial | partial | partial | Generic preview panel with settlement ticket and "show the math" (`action-dialog.tsx:249-357`); no named spray lines |
-| Calibration due banner with over-application cost | no | partial | no | Calibration table lists days since with no overdue tone (`equipment-desk.tsx:979-1039`); sprayer interval is 180 days and overdue over-applies 15% (`calibration.ts:84-98,283,340-342`; applied `crop-operations.ts:885-898`) |
-| Boom status and cleanout | no | no | no | No boom/cleanout panel; paid cleanout exists only for tillage/planter implements (`machinery-logistics.ts:328-440`) |
-| Residue calendar / PHI timeline | no | partial | no | One earliest plant-back day only (`pest-plan.ts:583-624`, `pest-desk.tsx:148`); a PHI tag at sale (`market-depth.tsx:124`) |
-| Post-pass effect and residue timer | partial | partial | partial | Journal entry and day recap exist; no before/after pressure or field PHI chip |
-| Spray log per field and product | no | partial | partial | Journal is capped at 100 entries (`language.ts:78,141`); field history holds seasons only (`protocol.ts:1062-1080`) |
-| Refusal reason with next window | partial | partial | partial | Outcome banner shows code and details (`outcome-banner.tsx:20-30`); no next-window estimate and no spray codes in `language.ts:3-30` |
-| PHI conflict with a planned harvest | no | partial | no | Sale-side PHI tag (`market-depth.tsx:124`); no harvest-conflict date |
+| Sprayer purchasable with real prices, width, power and lead | partial | partial | no | Dealer row with tier, power, width, new/used/lease and lead (`shop-dialog.tsx:245-311`); buy new/used buttons (`:400-423`); lease only opens a specialist form (`:423`) |
+| Spray form with field, product, rate, carrier, operator, machine | partial | partial | no | `spray` action (`action-catalog.ts:231-238`); rate/water/nozzle hints (`action-fields.ts:553-565`); product picker filtered to crop protection (`:1331`); no PHI/REI/buffer/wind field |
+| Label gates shown before commitment | partial | partial | no | Label reference table with wind cap, PHI, REI, rainfast, buffer and plant-back (`pest-desk.tsx:1948-2067`); label checks from records (`input-plan.ts:1143-1185`; `crop-desk.tsx:742`); these sit on other desks, not in the spray dialog |
+| Pollinator notice required and actionable | partial | partial | no | Bloom-hive hazard line (`pest-desk.tsx:1580-1586`); notices with expiry and "Notify an apiary" (`sprayer-hygiene-card.tsx:270-318`); nothing ties the notice to the spray form |
+| Weather window for spraying | partial | partial | no | Weather card shows the spray work-window status chip (`weather-card.tsx:137-160`); per-field spray stop is rendered (`field-desk.tsx:1301-1314`) but never published by the observation, so the row stays empty |
+| Wind shown against the product cap | partial | no | no | Wind warning only in the machine desk's linked-field conditions (`machine-dossier.ts:1340-1350`); drift geometry is only surfaced on the apiary desk (`apiary-plan.ts:189-210`; `apiary-desk.tsx:785-790`) |
+| Calibration age, due day and consequence | yes | partial | no | Calibration board with interval, due day, days left, overdue tone, consequence and a Calibrate CTA (`machine-dossier.ts:795-873`; `equipment-desk.tsx:1662-1745`); sprayer consequence text (`machine-dossier.ts:439`) |
+| Certified applicator visible as a gate | partial | partial | no | Engine requires `sprayer_applicator` + `wps_handler` (`task-assignments.ts:120`); operator picker shows certs as detail (`entity-options.ts:33-120`); no chip on the spray surface |
+| Sprayer hygiene, stored product, rinsate, boom spills | yes | partial | no | Full care card (`sprayer-hygiene-card.tsx:19-457`); bladder actions via `manage_sprayer` with adapted schema (`tool-form-overrides.ts:115-201`) |
+| Post-pass effect, chemical used and receipt | partial | partial | no | Preview/receipt stages in the dialog (`action-dialog.tsx:86,427-530`); work-order list (`work-orders-desk.tsx:240-360`); no chemical/acres/efficacy ticket |
+| Drift record inspectable on the field | no | no | no | Only uncalibrated notice and boom spills exist (`sprayer-hygiene-card.tsx:426-445`); no field-level drift stamp |
 
-Legend: yes = the mode exposes the task end to end; partial = an action exists but the information, preview or recovery is incomplete; no = absent from that mode.
+Legend: yes = the mode exposes the task end to end; partial = an action or readout exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- The entry point is a generic action button, not a decision: `spray` sits in the Crops group with every other action (`GameScreen.tsx` action rendering), and the only pressure-driven suggestion is "Scout the field" (`suggestions.ts:158-173`). Nothing says "aphid pressure is rising - protect this crop".
-- The label is split across two desks and never in the dialog. Crop shows PHI/REI/buffer/resistance (`crop-desk.tsx:507-560`); Pest shows a window fact group and the earliest plant-back day (`pest-desk.tsx:148,225-228`). A player must hold both in memory while filling the spray form.
-- Weather is advisory text, not a gate: the only wind line in a decision surface is the triage wizard's `Wind X m/s` (`pest-triage-wizard.tsx:128-136`), and the Equipment dossier warning (`equipment-desk.tsx:866-899`) is three clicks away from the spray dialog. `workWindow.spray` status/code is never displayed.
-- Calibration is information without consequence. The dossier prints `Days since` (`equipment-desk.tsx:1010-1037`) but the 15% over-application and the fuel uplift (`calibration.ts:283,298`) are invisible; the `calibrate_equipment` form is a generic specialist action with no due chip.
-- Pollinator exposure has no verb. The engine can flag bloom-time drift (`observe-alerts.ts:1466-1482`) and can price a `POLLINATOR` label cut, but the player cannot notify a beekeeper, and no checklist row flips.
-- Refusals are legible as codes, not as teaching: `LABEL_VIOLATION` is not in `HELD_CODES` (`outcome-banner.tsx:20-30`), so a guard reads as a failure, and `language.ts:3-30` has no plain sentence for it or for spray gate codes.
-- The after-state is thin: no pressure before/after, no PHI chip on the field, no residue timeline; the player's only trace is a journal line and a field fact.
-- The AI cockpit groups `spray_field` under the pest domain (`decision-trace.ts:17,55`) and lists the call, but a rejected spray shows only the error code and a one-line explanation (`decision-trace-panel.tsx:269-293`), not the failed gate, weather or product.
+- The spray button is blind to wind: the dialog collects rate, water and nozzle (`action-fields.ts:553-565`) while the product wind cap lives two desks away (`pest-desk.tsx:1948-2067`). The player learns the window is shut from a failed outcome, not from the form.
+- No single pre-flight. PHI, REI, plant-back and buffer are split across the pest label panel, the sprayer pre-flight (`sprayer-hygiene-card.tsx:162-205`) and the plant-back text in the review tab (`pest-desk.tsx:1636-1641`); none of them is a checklist row beside the Spray button.
+- The pollinator notice is not bound to the job. The notice card can notify an apiary (`sprayer-hygiene-card.tsx:270-318`), but the spray form neither requires nor references it.
+- Certification is invisible at the point of decision: the requirement exists (`task-assignments.ts:120`) and certs appear as picker detail (`entity-options.ts:33-120`), but there is no "no certified applicator" chip or training link on the spray plan.
+- The per-field spray stop is a permanently blank row (`field-desk.tsx:1301-1314`) because the observation never publishes it; the only weather evidence is the global chip (`weather-card.tsx:137-160`).
+- The calibration consequence is text on the calibration board, not a priced line in the spray preview (`machine-dossier.ts:439`; `equipment-desk.tsx:1662-1745`).
+- No residue calendar: PHI is a number in a table, not a per-field timeline with an earliest-safe-harvest date.
+- No spray log by field and product with drift/waste notes; the history desk and work-orders desk show generic orders (`work-orders-desk.tsx:240-360`).
+- The post-pass effect is not attributed: the journal records an order result, but there is no "pressure before → after, chemical used, waste, drift verdict" receipt.
+- The 60 ft sprayer's 400 L figure is its diesel tank in the catalog, not a spray tank; no spray-tank capacity exists, so a tank-size meter would be invented.
 
 ## Proposed UX
 
-- **Protect crop card** on the field tile when a pest/disease pressure crosses its threshold: `Aphid pressure rising · 12% above the threshold`, a product glyph, and two actions - `Protect crop` (opens the wizard) and `Scout first`. A second line shows the sprayer's readiness: `Calibrated 172 days ago · due` or `Boom clean · 340 L on board`.
-- **Spray Wizard**, four steps with a persistent right-hand preview:
-  1. **Field** - picker rows show crop and stage, pressure and trend, area, trafficability, and any active PHI/plant-back chip.
-  2. **Product** - rows show the product name, target pests, allowed-crop check, rate range, and a small label summary; a product that fails the crop check is disabled with `Not labelled for canola`.
-  3. **Setup** - rate and carrier steppers with the label range as the min/max, nozzle, boom height, tank mix, machine and operator; each has a plain hint and a suggested value.
-  4. **Review** - the gate checklist, weather strip, pollinator row and the itemised preview, then `Spray`.
-- **Gate checklist** as a list of rows, each `icon + name + state + fix button`: PHI, REI, plant-back, buffer, pollinator, weather, operator certification. Green rows collapse to one line; amber rows stay expanded with the exact fix (`Notify beekeeper`, `Wait for wind`, `Choose a labelled product`). The primary `Spray` button is last and disabled while any hard row is amber.
-- **Weather strip** above the checklist: wind with a text direction (`from the west, 14 kph`), humidity, leaf wetness, rain in 24 h, temperature, and a verdict chip `Good window until late afternoon` or `Too windy - next window tomorrow morning`. Rendered from `workWindow.spray` plus today's weather, never re-derived.
-- **Pollinator row**: `Hives nearby · bloom active` with a one-click `Notify beekeeper`; after clicking, the row flips to `Notified · day 214 · 09:40` and the checklist re-evaluates.
-- **Preview lines** (labelled estimate, not settled): acres, product L and water L, operator hours, diesel, cash cost, expected pressure reduction range, drift risk band, and - when the calibration is overdue - a dedicated warning line `Calibration overdue 172 d: applied rate ~15% high, overlap waste ~8% - Calibrate (1 h)`.
-- **After the pass**: a result card with pressure before/after, product used, residue chips (`PHI 21 d · harvest from day 235`, `Plant-back 30 d`), cash and hours, and a `View spray log` link. The field tile carries a small residue chip until the window clears.
-- **Residue calendar** in the Crop desk: one row per field, a horizontal timeline with PHI, REI and plant-back windows, and a marker when a planned harvest falls inside PHI with the earliest safe date.
-- **Spray log** per field and product: day, product, rate, acres, L used, cost, gates passed, drift note, and the outcome, filterable and exportable.
-- **AI cockpit spray job view**: one row per spray decision with product, gates evaluated (pass/fail each), weather at decision time, acres, chemical used, drift risk and the result; a rejected row expands to the exact gate and its enabling tool.
+- **Sprayer card (machinery desk)**: condition ring, diesel gauge, rated burn, service countdown, calibration chips per kind with due day and one-line consequence, attached tractor check with hp comparison, bound spray orders and a `Spray history` expander.
+- **Protect crop card (Guided Farm, on the field)**: appears when pest or disease pressure crosses the advisory threshold. One line of pressure and stage, one verb `Plan spray`, one quiet secondary `Scout again`. The card never opens a wall of panels.
+- **Spray Wizard, step 1 - Field and product**: field picker rows carry crop, stage, acres, pressure and trafficability; product picker rows carry target pests, rate range, PHI, REI and a disabled reason ("not labelled for this crop", "out of stock", "PHI would miss the harvest"). The nearest legal alternative is offered on a disabled row.
+- **Spray Wizard, step 2 - Rate and carrier**: rate and carrier steppers bounded to the label range with unit chips (L/ac, L), defaults at the label midpoint, and a live line "at this rate: X L over Y ac".
+- **Spray Wizard, step 3 - Pre-flight checklist**: one actionable row per gate - certified applicator, calibration current, wind vs cap, buffer vs nearest sensitive site, PHI vs next harvest, REI vs crew, plant-back, pollinator notice, rainfast window. Each row is pass/amber/blocked with a one-line reason and a fix button (`Train`, `Calibrate`, `Notify apiary`, `Wait - next window day N`, `Book contractor`). The primary Spray button enables only when every blocking row is clear.
+- **Weather window strip** inside the wizard: wind speed and direction as text ("from the west"), humidity, leaf wetness, rain in 24 h, inversion flag and a plain verdict ("Good window until late afternoon").
+- **Confirm sheet**: acres, product rate × acres, water, diesel, hours, cost, cash after, expected pressure reduction labelled (estimate) with its basis, drift risk band, PHI date and "harvest before day N is blocked".
+- **Receipt stage in the wizard**: seal, settled acres, product, water, cost, the measured pressure change, drift verdict, waste line (if any) and the new PHI chip, with `Spray another` and `Done`.
+- **Residue calendar chip** on the field card: active PHI and plant-back windows as short bars with the earliest safe date, and a conflict flag when a harvest booking falls inside.
+- **Calibration banner** on the sprayer card when overdue: "Overdue 37 days - over-application and overlap waste. Calibrate (1 h)". The spray preview repeats the expected waste percentage.
+- **Drift record** on the field: dated entry with cause, magnitude, product and complaint risk, cleared only by an explicit clean pass.
+- Primary flow: pest pressure rises -> Protect crop -> product -> rate -> checklist -> confirm -> receipt -> PHI chip -> residue calendar -> calibration/cleanout as needed.
 
 ## Data and server needs
 
-- Project a typed spray-label view per product (`phiDays`, `reiHours`, `plantBackDays`, `bufferM`, `pollinatorWarning`, allowed crops, target pests, rate range) from `CROP_PROTECTION_LABELS` (`application-constraints.ts:696-790`); today the client reconstructs a subset from record fields (`input-plan.ts:560-600`).
-- Surface `labelGateInputs` (`observe.ts:378-405`: stage, product, rate, buffer, harvest day, hours since application, plant-back elapsed/required, mode of action, reasons) on the field view instead of a first-field probe.
-- Add `workWindow.spray` status/code/reasons and the published forecast band to the Weather view already in `protocol.ts:1160-1170`, and render it in the wizard.
-- Expose calibration per kind with its interval and overdue state (`MachineCalibrationView`, `protocol.ts:1056-1059`; intervals `calibration.ts:84-98`) and the over-application/fuel consequence as named preview lines.
-- Name the dry-run spray lines (`acres`, `quantityL`, `waterL`, `hours`, `dieselL`, `costCents`, `pressureDeltaBand`, `driftRiskBand`) instead of a generic ticket.
-- Provide a pollinator-notice verb (or an explicit `manage_bees` action) whose stamp is visible on the field and re-evaluates the label.
-- Persist a spray log projection per field/product, or extend field history beyond seasons (`protocol.ts:1062-1080`).
-- Add spray codes to `language.ts` (`LABEL_VIOLATION`, `TRAFFICABILITY`, `SMOKE_RESTRICTED`, `LIGHTNING_WINDOW`) and to `HELD_CODES` where the guard is expected.
+- Publish the per-field spray stop (work-window status, drift code, risk and tolerance) in `TurnContext.fields` so `field-desk.tsx:1301-1314` stops rendering an empty row and the wizard can pre-check wind.
+- Project drift geometry (wind, direction, buffer, nearest sensitive target, deposition) from the apiary readout shape into a typed spray desk, not only through `get_field_status`.
+- Add the selected product's label block (wind cap, PHI, REI, rainfast, buffer, plant-back, stage cut-off) and the field's active clocks to the spray dry run so the checklist can name which gate applies before commit.
+- Project applicator readiness: certifications, specialty and shift state for the spray operation, plus the enabling workforce action for a `Train` link.
+- Return the drift decision as structured data in the preview (code, risk, tolerance, detail) instead of only a refusal payload.
+- Persist a drift record (field, day, product, cause, magnitude) and project it to the field record and journal.
+- Add a chemical-used and efficacy line to the spray result view so the receipt can show product litres, acres and measured change.
+- Surface `manage_sprayer` residue test (`tool-form-overrides.ts:155-201`) next to the PHI chip, so a residue check is one click from the calendar.
 
 ## Accessibility
 
-- The checklist is an ordered list of rows; each row is a button when it has a fix, and the `Spray` button is the last focusable element in the step.
-- Wind direction is text (`from the west`), never only an arrow; pollinator, PHI and calibration use icon + text + color.
-- Weather verdicts and gate states are words, not color bands; the residue timeline has a text list alternative.
-- Units are always shown (`ac`, `L`, `L/ac`, `kph`, `days`, `h`), money uses separators, and numbers are tabular so the preview does not shift as values settle.
-- Reduced motion stops boom and chart tweening while keeping every value; sound is opt-in and the checklist completion is silent by default.
+- Wind is a number with a unit and a labelled band ("11 km/h · caution · cap 16"), never a colour-only needle; the band word repeats the bar's meaning.
+- The checklist is a list of rows, each with a text status (`pass`, `advisory`, `blocked`), the gate name, and a real button for its fix; an `aria-live="polite"` summary announces the verdict once per change, not per keystroke.
+- Keyboard path: Protect crop -> field -> product -> rate -> checklist rows -> Spray -> receipt; Escape closes with a discard guard and returns focus to the Protect crop card; the draft keeps field, product and rate.
+- Rate and carrier steppers are arrow-key operable; the primary action follows the preview in DOM order.
+- Reduced motion: the boom sweep and pressure bar jump to final values; the numbers and verdict text carry all meaning.
+- Tabular figures with units (ac, L, L/ac, km/h, days, h, $) and AA contrast for amber and red row text.
+- At 360 px the checklist rows, product picker and steppers stack without horizontal overflow; gate-fix buttons are 44 px targets; names match visible text (`Spray`, `Notify beekeeper`, `Calibrate`).
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student has seen a pest or disease pressure number and knows a spray product has a label with rules.
-- **Likely misconception:** spraying is just driving over the field. PHI, REI, plant-back, buffer, pollinator notice and weather are gates, and an overdue calibration quietly raises chemical use.
-- **First success:** complete the guided first job with a pre-chosen safe product and window, seeing every checklist row green before `Spray`.
-- **Teaching order:** the pressure event, the label card, the weather window, the pollinator notice, calibration, then the residue calendar.
-- **Safe practice:** a refused pass costs nothing - no chemical, no acres, no residue record - and the wizard keeps the chosen product so the player can fix one gate and retry.
+- **Prerequisites:** the student has seen a pest pressure number, knows a spray uses a machine and a driver, and has completed a work order.
+- **Likely misconception:** spraying as soon as pests appear is always right, and a big sprayer removes the limits. Wind, bee hazard, PHI/REI, plant-back and an overdue boom calibration can each make a pass illegal or wasteful, so the checklist must be the visible gate, not a footnote.
+- **First success:** the guided first job uses a pre-chosen safe product and window, every checklist row turns green, and the receipt shows pressure fall plus the PHI chip.
+- **Teaching order:** pressure event -> label card -> weather window -> pollinator notice -> calibration -> residue calendar.
+- **Safe practice:** a refused pass costs no chemical, no acres and no residue record, and the wizard keeps the chosen product so the student can retry in the next window.
 
 ## Usability risks
 
-- **Spraying with a missing pollinator notice** - prevention: the checklist row is amber and the notice is one click; recovery: notifying flips the row and records the decision timestamp.
-- **Missing a PHI conflict with a planned harvest** - prevention: the residue calendar flags a harvest inside PHI with the earliest safe date; recovery: the harvest booking shows the conflict.
-- **Treating the weather verdict as advisory** - prevention: the pass is refused with the reason and the next window; recovery: a forced pass (if offered) records a drift note and its consequence.
-- **Assuming the calibration banner is only a warning** - prevention: the preview shows the over-application and overlap-waste lines and the chemical cost rises; recovery: `Calibrate (1 h)` clears it.
-- **Trusting the preview as final** - prevention: preview lines are labelled estimate, and the settlement ticket is separate from engine values; recovery: the result card reconciles L used and cash.
+- **Spraying with a missing pollinator notice** - prevention: the checklist row is amber and the notice action is one click; recovery: notifying stamps the row with a timestamp and the journal records the decision.
+- **Missing a PHI conflict with a planned harvest** - prevention: the residue calendar flags the harvest inside the window with the earliest safe date; recovery: the harvest booking shows the conflict.
+- **Treating the weather verdict as advisory** - prevention: the pass is refused with a plain reason and the next good window; recovery: any forced pass records a drift note and its consequence.
+- **Assuming an overdue calibration is a cosmetic badge** - prevention: the preview shows "over-application ~X% and overlap waste ~Y%" and the chemical cost rises; recovery: one-hour Calibrate clears the clock.
+- **A greyed-out product with no clue why** - prevention: the row keeps its reason as text and offers the nearest legal alternative; recovery: choosing the alternative re-runs the checklist.
+- **Reading pressure reduction as a promise** - prevention: the figure is labelled an estimate with its basis, distinct from settled post-pass readings; recovery: the receipt shows the measured change.
 
 ## Emotional experience and pacing
 
-- **Before:** vigilance - is this the right product, the right day, the right field?
-- **During:** careful, checklist-driven focus; each amber row is a small problem to solve, not a wall.
-- **After:** quiet responsibility when the pressure drops and the residue clock starts.
-- **Peak and ending:** the checklist going fully green is the peak; the residue timer chip on the field is the ending. Remove the temptation to spray through a gate by making the gate's fix the only enabled path.
+- **Before:** vigilance - is this the right product, the right day, the right field? The Protect crop card should feel like a responsible knock, not an alarm.
+- **During:** careful, checklist-driven focus; the wind row and the bee row are the tense beats, the calibration row the quiet chore.
+- **After:** quiet responsibility when the pressure drops and the residue clock starts; a waste line is an honest lesson, never shame.
+- **Peak and ending:** the checklist going fully green is the peak; the PHI chip appearing on the field is the ending. Remove the temptation to bulldoze a gate and the smugness of a pass that ignored one.
 
 ## Juice and feedback moments
 
-- **Checklist completes** (level 1): the final row turns green and `Spray` enables; reduced motion: same; sound: none.
-- **Boom pass** (level 2): boom sections sweep the field map and the pressure bar falls to its new value; reduced motion: map jumps to the final state; sound: sprayer hum, opt-in.
-- **Residue timer starts** (level 1): a PHI chip appears on the field with the countdown; reduced motion: static chip; sound: none.
-- **Pollinator notice sent** (level 1): the hive chip flips to `notified` with a timestamp; reduced motion: same; sound: none.
+- **Checklist completes** (level 1): the final row turns green and the Spray button gains focus; reduced motion: same; sound: none.
+- **Boom pass settles** (level 2): the boom sections sweep the field map and the pressure bar falls to its measured value; reduced motion: map and bar jump to final; sound: sprayer hum, opt-in.
+- **Residue timer starts** (level 1): the PHI chip appears on the field with its countdown; reduced motion: static chip; sound: none.
+- **Pollinator notice sent** (level 1): the hive chip flips to "notified" with a timestamp; reduced motion: same; sound: none.
 
 ## Open questions
 
-- Which gate - wind, PHI, pollinator - trips up students first, and should the first guided job deliberately exercise it?
-- Is buffer distance understandable without showing neighbour fields on the map?
-- Does the boom-cleanout step feel like stewardship or an extra click?
+- Which gate - wind, PHI or pollinator - trips students first, and should the guided first job deliberately exercise it?
+- Is buffer distance understandable without neighbour fields drawn on the map?
+- Does the boom-cleanout step read as stewardship or as an extra click?
 
 ## Acceptance criteria
 
 - [ ] A student can complete a legal, effective spray job without reading JSON or a tool name.
-- [ ] PHI, REI, plant-back, buffer and pollinator are shown as a checklist before commitment.
-- [ ] Weather refusal is explained with a next window.
-- [ ] An overdue calibration visibly increases chemical use/cost and offers a calibrate action.
-- [ ] The pest/disease effect and the residue timer are visible after the pass.
+- [ ] PHI, REI, plant-back, buffer and pollinator gates appear as checklist rows before commitment.
+- [ ] A weather refusal names the reason and the next window.
+- [ ] An overdue calibration visibly raises chemical use/cost and offers the calibrate action.
+- [ ] Pressure change and the residue timer are visible after the pass.
 - [ ] Chemical, water, hours and cash each change exactly once.
-- [ ] A failed or rejected job leaves the field and inventory unchanged.
+- [ ] A refused or failed job leaves field and inventory unchanged.
 - [ ] The spray log is inspectable per field and product.
+- [ ] No raw tool name, JSON or id appears on the spray surface; fields, products, tractors and hives are chosen by name from pickers.
+- [ ] Rate and carrier are bounded, unit-labelled steppers with defaults; pressure reduction is labelled an estimate.
+- [ ] The deal (acres, product, water, hours, diesel, cost, cash after) is visible before Spray, and the receipt stays in the wizard with `Spray another` and `Done`.
+- [ ] At 360 px the checklist and pickers have no horizontal overflow, gate-fix buttons are 44 px, and axe is clean with the wizard open.
+- [ ] A test names the gate behaviour: a missing pollinator notice or a PHI conflict cannot reach the receipt, and a refused pass leaves chemical, acres and residue unchanged.
 
 ## Core dependencies (out of scope)
 
-- The exact pest/disease pressure model, efficacy haircut, drift model, residue decay and yield response are engine-owned.
-- Label data, PHI/REI/plant-back values and buffer rules come from the engine/catalog; the UI renders them rather than hard-coding.
-- Boom cleanout/drain behaviour and residual chemical handling are engine-owned; do not show a cleanout control that does not affect state.
+- The pest/disease pressure model, efficacy haircut, drift model, residue decay and yield response are engine-owned.
+- Label data, PHI/REI/plant-back values and buffer rules come from the engine catalog; the UI renders them rather than hard-coding them.
+- Boom cleanout/drain behaviour and residual chemical handling are engine-owned.
 - Chemical prices, diesel pricing, repair quotes and auction economics are engine numbers.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
-  - calibration state
-- **Still open** (this report's own Gaps):
-  - The entry point is a generic action button, not a decision: `spray` sits in the Crops group with every other action (`GameScreen.tsx` action rendering), and the only pressure-driven suggestion is "Scout the field" (`suggestions.ts:158-173`). Nothing says "aphid pressure is rising - protect this crop". - still open
-  - The label is split across two desks and never in the dialog. Crop shows PHI/REI/buffer/resistance (`crop-desk.tsx:507-560`); Pest shows a window fact group and the earliest plant-back day (`pest-desk.tsx:148,225-228`). A player must hold both in memory while filling the spray form. - still open
-  - Weather is advisory text, not a gate: the only wind line in a decision surface is the triage wizard's `Wind X m/s` (`pest-triage-wizard.tsx:128-136`), and the Equipment dossier warning (`equipment-desk.tsx:866-899`) is three clicks away from the spray dialog. `workWindow.spray` status/code is never displayed. - still open
-  - Calibration is information without consequence. The dossier prints `Days since` (`equipment-desk.tsx:1010-1037`) but the 15% over-application and the fuel uplift (`calibration.ts:283,298`) are invisible; the `calibrate_equipment` form is a generic specialist action with no due chip. - _likely addressed - verify_ (wave: "calibration state")
-  - Pollinator exposure has no verb. The engine can flag bloom-time drift (`observe-alerts.ts:1466-1482`) and can price a `POLLINATOR` label cut, but the player cannot notify a beekeeper, and no checklist row flips. - still open
-  - Refusals are legible as codes, not as teaching: `LABEL_VIOLATION` is not in `HELD_CODES` (`outcome-banner.tsx:20-30`), so a guard reads as a failure, and `language.ts:3-30` has no plain sentence for it or for spray gate codes. - still open
-  - The after-state is thin: no pressure before/after, no PHI chip on the field, no residue timeline; the player's only trace is a journal line and a field fact. - still open
-  - The AI cockpit groups `spray_field` under the pest domain (`decision-trace.ts:17,55`) and lists the call, but a rejected spray shows only the error code and a one-line explanation (`decision-trace-panel.tsx:269-293`), not the failed gate, weather or product. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

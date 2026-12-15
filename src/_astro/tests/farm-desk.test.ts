@@ -386,7 +386,7 @@ describe('desk surfaces', () => {
       createElement(FarmDesk, { context: full(), actions: [] }),
     );
     expect(markup).toContain('Farm desk');
-    expect(markup).toContain('livestock');
+    expect(markup).toContain('Livestock');
     expect(markup).toContain('Committed');
     expect(markup).toContain('(estimate)');
     expect(markup).toContain('live');

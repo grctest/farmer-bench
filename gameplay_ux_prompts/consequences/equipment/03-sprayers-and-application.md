@@ -47,6 +47,8 @@ You are the person with the nozzle and the label. You want to feel the responsib
 | Inventory pesticide | Product store | Lot, quantity | Tracks expiry and storage efficacy |
 | Repair boom / pump | Repair shop | Component | Restores bounded condition, posts downtime |
 | Winterise / lay up | Shed | Sprayer | Drains the tank; avoids freeze damage |
+| Choose product | Spray planner | Field picker, product picker filtered by crop and stage and showing expiry | Disables an illegal or expired product with the crop, stage or date reason; shows the label rate range |
+| Set rate and carrier | Spray planner | Rate in L/ha bounded to the label, carrier in L defaulted from the tank, acres | Shows product needed against the store and the tank-mix compatibility verdict |
 
 ## Screens and panels
 
@@ -65,6 +67,8 @@ You are the person with the nozzle and the label. You want to feel the responsib
 - **After commitment:** field stamp, product delta, waste and fee lines, neighbour exposure or complaint, residue record.
 - **Warnings:** label violation, tank mix incompatible, wind above the drift minimum, inside REI, product expired, tank residue from another mode, calibration overdue, freeze risk.
 - **Never hide:** a residue that survives cleanout, a resistance counter that will reduce the next pass, a complaint liability, or a disposal fee.
+- **The deal before you commit:** the planner shows treated acres, product and carrier litres, efficacy as a labelled estimate, drift and buffer, the REI and PHI dates, the cost and the tank residue that will still be there.
+- **Receipt in the dialog:** after the pass, the planner shows the field stamped, product before -> after, waste and fee lines, any neighbour exposure and the residue record, with "Spray another field" and "Done".
 
 ## Progression and unlocks
 
@@ -95,6 +99,8 @@ You are the person with the nozzle and the label. You want to feel the responsib
 - Rates in L/ha, product in L, carrier in L, wind in mph with a metric toggle.
 - Reduced motion: the drift plume does not animate; the distance and deposition factor are shown as numbers.
 - REI, PHI, buffer, tank mix and resistance have plain-language tooltips.
+- At 360 px the drift gauge becomes a numeric row with the neighbour icons listed, and the planner stacks one gate per row; no horizontal scroll.
+- Product and field pickers and Confirm spray are at least 44 px, and axe reports no serious or critical violations on the planner and the cleanout dialog.
 
 ## Player mental model and learnability
 
@@ -110,6 +116,8 @@ You are the person with the nozzle and the label. You want to feel the responsib
 - **Contamination is assumed cleared because the sprayer was cleaned once** - prevention: residue is per machine and the hygiene desk shows what remains; recovery: a second cleanout with its own cost.
 - **A drift complaint arrives with no visible cause** - prevention: the gauge shows wind, buffer and neighbours before dispatch; recovery: the complaint card names the field, date and product.
 - **Product costs are trusted without a ledger check** - prevention: the planner's product and carrier lines reconcile to the store and the journal after commit; recovery: open the receipt.
+- **An expired product stays selectable** - prevention: the product row shows expiry and is disabled past it with the date; recovery: the store lists the expired lot and its disposal.
+- **A cleanout is read as clearing every machine** - prevention: the hygiene desk is per machine and says so in its heading; recovery: the other sprayer's residue list stays visible.
 
 ## Emotional experience and pacing
 
@@ -141,6 +149,11 @@ You are the person with the nozzle and the label. You want to feel the responsib
 - [ ] Drift, buffer and neighbour exposure are visible before the pass and the complaint persists after it.
 - [ ] Rinsate disposal posts a waste fee once and keeps the record.
 - [ ] Contaminated output is refused or discounted consistently at every outlet.
+- [ ] Product and field are pickers; an illegal or expired product is disabled with the crop, stage or date reason visible.
+- [ ] Rate is bounded to the label range and defaults inside it, carrier defaults from the tank, and the planner shows product needed against the store.
+- [ ] The planner shows efficacy, drift, REI/PHI and cost before confirm, and the receipt repeats them with the settled product delta.
+- [ ] The planner and cleanout dialog fit 360 px without horizontal overflow; axe reports no serious or critical violations.
+- [ ] Cleaning one sprayer leaves another sprayer's residue visible.
 
 ## Core dependencies (out of scope)
 

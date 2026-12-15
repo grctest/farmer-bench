@@ -1,2 +1,2 @@
-v6:5c793f8fa4dfb8aa0b29b4d1c9fe5dc599c7d93b
-{"path":"src/farmbench/engine/realism/zone-nav.ts","symbols":[{"name":"zoneCropValues","kind":"function","startLine":20,"endLine":73,"signature":"function zoneCropValues("}],"timings":{"readMs":2.390083999998751,"hashMs":0.03840900000068359,"cacheReadMs":1.5438089999988733,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.5327959999995073}}
+v6:a24f3c7b2ee13c46b757230d538fda5878ab6aa5
+{"path":"src/farmbench/engine/realism/zone-nav.ts","symbols":[{"name":"zoneCropValues","kind":"function","startLine":17,"endLine":70,"signature":"function zoneCropValues("}],"timings":{"readMs":2.0710410000028787,"hashMs":0.03239000000030501,"cacheReadMs":1.7086600000002363,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.5014890000020387}}

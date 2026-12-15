@@ -4,85 +4,81 @@
 
 ## Verdict
 
-Partially supported - the Storage desk shows lot moisture, temperature, wet-holding and heating flags, and the engine computes an aeration equilibrium from the day's air, but the dashboard never shows equilibrium, fan state, aeration cost or a drying window.
+Partially supported - the storage desk's lot passport shows moisture, holding temperature, RH, wet hours, mycotoxin risk and silo heating, and the engine computes aeration equilibrium, prices fan hours and dryer fuel, and settles moisture and damage at sale, but the equilibrium comparison, the 7-day aeration window, the fan-hours control and the dryer preview never reach the player.
 
 ## What the prompt asks for
 
-- A bin card with grain moisture, target moisture, ambient temperature and relative humidity, and whether the fan is running.
-- The equilibrium moisture for tonight's air beside the current moisture, so the player sees whether aeration helps or hurts.
-- Fan control: start, stop and schedule, with hours and cost in view.
-- A dryer batch with fuel, final moisture and heat-damage risk previewed before the batch.
-- Heat-damage share and its price effect made visible before over-drying.
-- A settlement ticket attributing moisture and heat dockage to delivered bushels and revenue.
-- A seven-day aeration window with good/marginal/poor nights and the forecast's uncertainty.
-- An alert when a humid night would add moisture, naming the next dry night.
-- An honest split between an estimate and the settled ticket.
+- A bin read: grain moisture, target moisture, ambient temperature and RH, and whether the fan is running.
+- Equilibrium shown next to current moisture, so the player sees whether tonight's air helps or hurts.
+- Aeration done wisely: start, stop and schedule the fan, with hours and cost visible.
+- Drying done deliberately: fuel per batch, target moisture and heat risk previewed.
+- Heat damage made visible before the batch, with its price effect.
+- Honest settlement: final moisture and damage attributed in the delivered bushels and revenue ticket.
+- The weather rhythm taught: humid nights are bad for aeration, and the week strip shows the good windows.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Bin moisture and temperature | partial | partial | partial | Lot passport at `storage-desk.tsx:82-141`; hints at 152-250 |
-| Target moisture | no | partial | partial | No target line anywhere in the client; the dryer tool takes a target (`storage.ts:2377-2379`) |
-| Ambient temperature and RH | no | partial | partial | Weather days carry `relativeHumidityPct` (`observation.ts:1118-1135`); the Storage desk never reads weather |
-| Equilibrium beside current moisture | no | no | no | Engine publishes it (`drying.ts:1192-1210`; `storage.ts:1698-1740`); no client surface |
-| Fan state and hours today | no | partial | no | `aerate` action inside `manage_storage` (`storage.ts:2380-2382`); no fan-state projection |
-| Fan hours and cost preview | no | partial | no | `aerateStorage` settles cost (`storage.ts:1698-1740`); no preview card |
-| Aeration window strip | no | no | no | Nothing in the client rates nights |
-| Dryer batch preview (fuel, heat damage) | no | partial | no | `dry_batch` (`storage.ts:2377-2379`); only a generic `Dry grain` action exists (`action-catalog.ts:582-586`) |
-| Settlement ticket attributing dockage | partial | partial | partial | Generic market/settlement desks; no moisture/heat attribution from the bin path |
-| Humid-night warning + next dry night | no | no | no | No warning text in the client |
-| Heating suggestion | partial | no | no | `bin-heating` suggestion (`suggestions.ts:195-220`) routes to `store-grain` (`suggestions.ts:27`), not aeration |
+| Bin read (moisture, target, ambient, fan) | partial | partial | partial | Lot passport `lot-quality.ts:428-505`; storage hints `storage-desk.tsx:241-352`; no target or fan state line |
+| Equilibrium beside current moisture | no | no | partial | Computed at `observability.ts:270-273`; returned by aeration at `storage.ts:1720-1738`; no client reader |
+| Aerate: start / stop / schedule, cost | no | partial | partial | `aerateStorage` at `storage.ts:1698-1740`; `manage_storage` fields `action-fields.ts:715-728`; no stop or schedule verb |
+| Dry a batch with preview | partial | partial | partial | `dry-grain` action `action-catalog.ts:830-838`; dryer engine `drying.ts:38-106,556-621` |
+| Heat-damage share and price effect | no | partial | partial | Dryer engine settles damage (`drying.ts:754-850`); no preview in the desk |
+| Settlement ticket attribution | partial | partial | partial | Grain sale wizard `grain-sale-wizard.tsx:153-158`; dockage explanations `settlement-preview.ts:38-66,358-366` |
+| 7-day humidity window rating | no | no | no | Weather strip shows temp and rain only (`weather-strip.tsx:161-173`) |
+| Humid-night warning | no | partial | partial | No UI; the engine's equilibrium result is the only signal (`drying.ts:1192-1230`) |
 
-Legend: yes = a dedicated, labelled surface exists for this mode; partial = the value exists but is raw, buried or unlabelled; no = absent from the mode.
+Legend: yes = a dedicated, labelled surface exists for this mode; partial = the value or verb exists but is raw, buried, unlabelled or only in the generic tool form; no = absent from the mode.
 
 ## Gaps
 
-- The bin card has no moisture dial, no target line and no equilibrium marker; it is a flat list of facts (`storage-desk.tsx:152-250`).
-- Ambient humidity is in the weather projection (`observation.ts:1118-1135`) but is never shown next to a bin, so the player cannot judge tonight's air.
-- The aeration equilibrium the engine computes is invisible, which is the core misconception the prompt wants to fix (`drying.ts:1192-1210`).
-- Fan state, hours run today and fan cost are not projected, even though the engine charges them (`storage.ts:1698-1740`).
-- There is no aeration window or week strip rating nights good, marginal or poor.
-- The dryer is a generic schema form with no fuel, final-moisture or heat-damage preview (`action-catalog.ts:582-586`).
-- The heating suggestion points at `store-grain` instead of aeration or inspection, teaching the wrong next step (`suggestions.ts:27,213-217`).
-- Moisture estimates and settled values are not visually distinguished in storage; the `Estimate` vocabulary exists in previews but is not applied here.
-- The forecast's uncertainty and the time it was made are not shown anywhere in storage.
-- Glossary terms cover moisture and holding windows (`glossary.ts:85-90,394-407`) but not "equilibrium" or "aeration".
+- Equilibrium moisture is never shown. It is computed for the storage status (`observability.ts:270-273`) and returned after aeration (`storage.ts:1720-1738`), but no Astro module reads it - a search for `equilibrium` in `src/_astro` returns nothing - so the central lesson ("the fan can wet grain") has no surface.
+- Fan hours are not a control. The `manage_storage` form exposes only action, structure, lot and target moisture (`action-fields.ts:715-728`); `aerateStorage` defaults to 24 hours (`storage.ts:1705`) and caps at `AERATION_MAX_AIRFLOW_HOURS_PER_CALL` (`drying.ts:592`), so the player can neither pick 4 hours nor see the cost change with the stepper.
+- There is no fan state, stop or schedule. The action list in `action-fields.ts:181-194` has `aerate` but no hold/stop, and the lot passport only shows `ventilationOn` when the projection happens to publish it (`lot-quality.ts:480-483`).
+- There is no 7-day aeration strip. The weather strip's outlook is temperature and precipitation per day (`weather-strip.tsx:161-173`); no night is rated good, marginal or poor by drying potential, and no uncertainty note is attached.
+- The dryer is a generic verb. `action-catalog.ts:830-838` opens `manage_storage` with `dry_batch`; there is no batch card with capacity, fuel, hours, moisture in/out, or the heat-damage share and price effect that the engine settles (`drying.ts:754-850`).
+- Heat damage is discovered at sale: the settlement explanations exist (`settlement-preview.ts:358-366`) but nothing ties a dryer batch to the delivered bushels and net revenue afterwards.
+- The lot-heating suggestion points at `store-grain` (`suggestions.ts:30,218-230`), the wrong verb for a hot lot - it should open aeration or drying.
+- No season comparison of aeration against drying cost exists (`season-recap.ts:512-524` covers irrigation only).
+- The glossary has no equilibrium, aeration or dockage entry (`glossary.ts` water entries are ditch, culvert and retention at 500-542).
 
 ## Proposed UX
 
-- **Bin card** for the selected lot: a horizontal moisture dial with the current value, a target line and a distinct equilibrium marker for tonight (`Tonight's air: equilibrium 13.8% - drying`), all labelled with `%` and an `Estimate` tag on the equilibrium. Under it: grain temperature, ambient temperature and RH, fan `Off / On 4h`, and hours run today.
-- **Aeration window card** one layer down: a seven-night strip, each night an icon + word (`Good / Marginal / Poor`) with the drying potential in points of moisture and `forecast made 6h ago - may change`. Tonight is first and selected.
-- **Fan control**: `Run fan` with an hours stepper (default 4 h) and `Cost ~$6.40 (estimate)`; `Stop` while running; `Schedule for tomorrow night` when tonight is poor. The confirm repeats hours and cost.
-- **Dryer batch dialog**: current and target moisture, batch size against capacity, fuel per batch, `Final moisture 13.5% (estimate)`, and a heat-damage line `Expected heat damage 0.4% - docks grade` with its price effect as an estimate.
-- **Settlement ticket** on sale: delivered bushels, moisture, heat damage, dockage and net, each line attributed to the lot that caused it.
-- **Alert** when a humid night would wet the bin: `Humid night: the fan would add moisture. Next dry night is Thursday.` with a `Wait` verb that pre-fills the aeration schedule.
-- Hierarchy: bins list -> selected bin card -> aeration window and dryer behind one disclosure each; never all three open at once.
+- **Grain desk > Bin card**: a moisture dial with the target line, an equilibrium marker for tonight labelled `Tonight's air settles to 13.8% (estimate)`, temperature and RH chips, `Fan: idle / running 4 h`, and hours run today. The dial's accessible name is the moisture number with its unit.
+- **Aeration window card**: a 7-day strip, each night rated `good / marginal / poor` with an icon and a word, a one-line reason (`air 62% RH at 12 °C - drier than the grain`), and an uncertainty note with the time the forecast was made. Poor nights are disabled with their reason in the night picker.
+- **Run the fan form**: lot picker (name, crop, moisture), hours as a bounded stepper (1-24, default 4) with the cost per hour updating, and a summary above the start button: hours, cost, equilibrium target and the moisture direction (`down` or `up`). A humid night shows `up` and a warning before the fan starts.
+- **In-card receipt** after the run: hours run, moisture before -> after, equilibrium reached toward, power cost, and a journal link - not a toast.
+- **Dryer batch dialog**: capacity bu/h, batch size, fuel, hours, moisture in/out, heat-damage share and a price-impact estimate; the confirm repeats them. The receipt posts final moisture, damage and cost.
+- **Settlement ticket**: delivered bushels, moisture, heat damage, dockage and net revenue, every line attributable to the lot and batch that caused it.
+- **Alert**: `Humid night: the fan would add moisture. The next dry night is Thursday.` with a one-click jump to that window.
 
-Primary flow: Storage desk -> bin card reads 16.1% against target 14% -> equilibrium marker shows 13.4% tonight -> `Run fan 4h` -> cost preview -> confirm -> moisture moves to 15.4% -> journal line -> next morning the equilibrium is worse -> the window says wait -> Thursday the fan runs again.
+Primary flow: bin card -> moisture vs equilibrium -> window card -> pick a good night -> fan-hours summary -> run -> in-card receipt -> dryer only when the weather refuses -> settlement ticket.
 
 ## Data and server needs
 
-- A per-lot aeration projection: equilibrium moisture for today's air, projected moisture after N hours, fan cost and the air source. The engine already computes these (`drying.ts:1192-1210`; `storage.ts:1698-1740`), and the storage-risk tool already reports equilibrium from today's weather (`observability.ts:244,269`).
-- `TurnContext.weather.days` already carries `relativeHumidityPct` and `tMinC/tMaxC` (`observation.ts:1118-1135`); add a seven-night drying-potential rating computed by the engine, not the client ("the UI never computes its own forecast").
-- Fan state and hours-run-today on the lot or structure projection, from persisted aeration metadata (`storage-logistics.ts:93-110`).
-- Target moisture per lot or crop, and a probe timestamp; if either is unpublished, the card says so.
-- Dryer preview: fuel, final moisture and heat-damage share from the drying helpers (`drying.ts`), plus the batch capacity check.
-- Settlement attribution for moisture and heat dockage, so the ticket can name the bin path.
-- An aeration action-catalog entry so Guided Farm can run the fan without opening the Manual tool browser (`action-catalog.ts:582-586` covers only dry-grain).
+- Project per-lot `equilibriumMoisturePct`, fan state, hours run today and target moisture into the storage desk context (`observability.ts:240-400` is the source of the equilibrium; `storage.ts:1698-1740` is the source of fan cost and exchange rate).
+- Add `airflowHours` (bounded 1-24, default 4) to `action-fields.ts:715-728` and echo the engine cap.
+- A rated 7-day humidity strip from engine weather - the drying potential of each night - with a forecast timestamp and band, never a client-side forecast (`weather.ts` owns daily humidity).
+- Dryer batch projection (fuel, final moisture, heat-damage share, price impact) from the same engine functions that settle the batch (`drying.ts:556-850`).
+- Settlement lines linked to the batch id so the ticket can attribute dockage (`settlement-preview.ts:66,358-366`).
+- Recap rows comparing aeration power cost with dryer fuel and dockage.
+- Glossary entries for equilibrium, aeration and dockage.
 
 ## Accessibility
 
-- The moisture dial also reads as a number with units and a text status (`16.1% - above target`); the equilibrium marker has a text row, not only a tick.
-- Good, marginal and poor nights are icon + word, never colour alone.
-- Fuel, power and money use tabular figures; fan hours are plain integers.
-- Reduced motion: the dial snaps to the new value with no needle sweep.
-- Plain-language tooltips for "equilibrium", "aeration" and "dockage" on first use.
+- The moisture dial also reads as a number with units and a text status (`13.8% - below target`), and the equilibrium marker has a text equivalent.
+- Good, marginal and poor nights are icon plus word, never colour alone.
+- Fuel, power and money use tabular figures; hours are integers with `h`.
+- Reduced motion: the dial snaps to the new value and the airflow indicator holds static.
+- Plain-language tooltips for equilibrium, aeration and dockage.
+- At 360 px the bin card keeps the moisture number, unit and status above the dial with no horizontal overflow; start, stop and the hour stepper are at least 44 px.
+- Axe: no serious or critical violations on the grain desk; the dial's accessible name matches its visible number.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** wet grain spoils, air can dry or wet grain, and heat dries fast but can damage.
-- **Likely misconception:** "Running the fan always dries grain" - if the air is more humid than the grain, the fan wets it, and the equilibrium marker shows that directly.
+- **Prerequisites:** wet grain spoils; air can dry or wet grain; heat dries fast but can damage.
+- **Likely misconception:** "Running the fan always dries grain." If the air is more humid than the grain, the fan wets it - the equilibrium marker shows this directly.
 - **First success:** comparing equilibrium with bin moisture and choosing a good night.
 - **Teaching order:** moisture -> equilibrium -> fan window -> cost -> dryer -> heat damage -> settlement.
 - **Safe practice:** practice mode with a small bin and a cheap fan run.
@@ -91,8 +87,10 @@ Primary flow: Storage desk -> bin card reads 16.1% against target 14% -> equilib
 
 - **The fan is run on a humid night** - prevention: the window rating and a warning before start; recovery: stop and show the moisture rise.
 - **The moisture estimate is read as final** - prevention: label estimates and distinguish them from the settled ticket; recovery: the settlement reconciles.
-- **Heat damage is discovered only at sale** - prevention: show the share in the dryer preview; recovery: stop the batch.
-- **A forecast flips silently** - prevention: show the band and the time the forecast was made; recovery: the morning air reading is the settled input.
+- **Heat damage is discovered only at sale** - prevention: show the share in the dryer preview; recovery: stop the batch and see the settled damage.
+- **Trust risk: a forecast flips silently** - prevention: show the band and the time the forecast was made; recovery: the strip marks the changed night.
+- **The fan cost is assumed zero** - prevention: the cost line updates with the hour stepper; recovery: the receipt posts the actual power cost.
+- **A scheduled night silently becomes a no-op** - prevention: a poor night is disabled with `air too humid - next good night Thursday`; recovery: the next good window is one click away.
 
 ## Emotional experience and pacing
 
@@ -104,7 +102,7 @@ Primary flow: Storage desk -> bin card reads 16.1% against target 14% -> equilib
 ## Juice and feedback moments
 
 - **Fan starts on a good night** (level 2): the airflow indicator turns and the equilibrium marker glows; reduced motion: static indicator; sound: a soft fan hum, opt-in.
-- **Moisture reaches target** (level 3, milestone): the dial settles on target with a check; reduced motion: final number; sound: one gentle chime, opt-in.
+- **Moisture reaches target** (level 3): the dial settles on target with a check; reduced motion: final number; sound: one gentle chime, opt-in.
 - **Settlement ticket** (level 2): each dockage line posts in turn and the net settles; reduced motion: all lines at once; sound: a ledger click, opt-in.
 
 ## Open questions
@@ -123,27 +121,14 @@ Primary flow: Storage desk -> bin card reads 16.1% against target 14% -> equilib
 - [ ] The dryer previews fuel, final moisture and heat-damage risk.
 - [ ] The settlement ticket attributes moisture and heat dockage.
 - [ ] Forecast windows show uncertainty, and unpublished values show unavailable.
+- [ ] No raw bin or lot id appears; bins and lots are pickers and the night is chosen from the rated 7-day strip.
+- [ ] Fan hours are bounded and defaulted, and the cost updates before the fan starts.
+- [ ] The equilibrium target and moisture direction are shown next to the current moisture before commitment.
+- [ ] The fan and dryer end in an in-card receipt reconciling the estimate with the settled values.
+- [ ] A test names the humid-night warning and asserts the fan start is not silent.
 
 ## Core dependencies (out of scope)
 
-- Equilibrium moisture, aeration effect, drying fuel and heat damage are engine models (`drying.ts`); the UI displays them.
+- Equilibrium moisture, aeration effect, drying fuel and heat damage are engine models (`drying.ts:1192-1355`); the UI displays them.
 - Daily humidity and temperature come from engine weather; the UI never computes its own forecast.
-- Settlement and dockage rules remain engine authority.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
-- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - The bin card has no moisture dial, no target line and no equilibrium marker; it is a flat list of facts (`storage-desk.tsx:152-250`).
-  - Ambient humidity is in the weather projection (`observation.ts:1118-1135`) but is never shown next to a bin, so the player cannot judge tonight's air.
-  - The aeration equilibrium the engine computes is invisible, which is the core misconception the prompt wants to fix (`drying.ts:1192-1210`).
-  - Fan state, hours run today and fan cost are not projected, even though the engine charges them (`storage.ts:1698-1740`).
-  - There is no aeration window or week strip rating nights good, marginal or poor.
-  - The dryer is a generic schema form with no fuel, final-moisture or heat-damage preview (`action-catalog.ts:582-586`).
-  - The heating suggestion points at `store-grain` instead of aeration or inspection, teaching the wrong next step (`suggestions.ts:27,213-217`).
-  - Moisture estimates and settled values are not visually distinguished in storage; the `Estimate` vocabulary exists in previews but is not applied here.
-  - The forecast's uncertainty and the time it was made are not shown anywhere in storage.
-  - Glossary terms cover moisture and holding windows (`glossary.ts:85-90,394-407`) but not "equilibrium" or "aeration".
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.
+- Settlement and dockage rules remain engine authority (`settlement-preview.ts` reads them, never re-derives them).

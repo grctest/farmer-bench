@@ -44,12 +44,10 @@ export interface InventoryLotState {
   unit: string;
   valueCents: number;
   /**
-   * Farm-mixed TMR ration seam. Purpose: a `tmr-ration` lot carries the
-   * components and setting it was actually mixed from, so feeding it later
-   * cannot invent completeness or erase an overdue mixer calibration.
-   * Owner: the `mix_tmr` handler; Sync: `components` uses catalog feed SKU ids,
-   * `grainSharePct` is the grain kg share written at mix time, and the nested
-   * record keeps the pad/feed condition and cost facts of that one mix.
+   * Farm-mixed TMR ration seam: a `tmr-ration` lot carries the components and
+   * setting it was actually mixed from, so feeding it later cannot invent
+   * completeness or erase an overdue mixer calibration. `components` uses
+   * catalog feed SKU ids; `grainSharePct` is the grain kg share at mix time.
    */
   readonly components?: readonly string[];
   readonly grainSharePct?: number;
@@ -84,12 +82,10 @@ export interface InventoryLotState {
   readonly grainHumidityPct?: number;
   grade?: string | null;
   /**
-   * Disclosure-only settlement basis for perennial fruit lots. Fruit settles
-   * as an engine-owned instant sale at recorded book value: no cooler is read
-   * and no holding-time discount applies. Written at harvest and read at sale;
-   * no sale caller supplies it, so a lot cannot be relabelled as cooled.
-   * Owner: perennial-blocks; Sync: the three literals are fixed published
-   * disclosures, never caller inputs or a price mark.
+   * Disclosure-only settlement basis for perennial fruit lots: an instant sale
+   * at recorded book value, with no cooler read and no holding-time discount.
+   * Written at harvest, read at sale, never caller-supplied, so a lot cannot be
+   * relabelled as cooled; the literals are fixed disclosures.
    */
   readonly fruitSaleBasis?: {
     readonly saleBasis: 'instant-sale';

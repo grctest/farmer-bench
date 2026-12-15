@@ -39,6 +39,8 @@ You are the farmer who lost a field three weeks ago and is filing the paperwork 
 | Re-file the same claim | Aid desk | same event, field, year | Dedupe result; nothing paid |
 | Check the insurance line | Aid desk | - | No double indemnity for the same loss |
 | Compare history | Journal | tick range | Earlier rows byte-identical |
+| Pick the event | Filing form | event picker with the event's day and affected field beside it | The day and window load with the choice |
+| Set the effective date | Filing form | date field defaulted to today, labelled record-only | Ignored for eligibility |
 
 ## Screens and panels
 
@@ -55,6 +57,8 @@ You are the farmer who lost a field three weeks ago and is filing the paperwork 
 - **After commitment:** the posted amount, the dedupe key and the unchanged history verdict.
 - **Warnings:** a filing near the window end is amber with the days remaining.
 - **Never hide:** a backdated date that was ignored, a duplicate filing, or an indemnity that overlaps the aid.
+- **The deal before commitment, in money:** the preview shows the amount at the event-day rate and the cash after, labelled as the event-day calculation, so the backdated date cannot look like it changed the price.
+- **Receipt in place:** the receipt stays on the desk with the seal, the event day used, the rate and amount, the dedupe key, the insurance verdict and a "File another field" action; the history seal verdict is part of the receipt, not a toast.
 
 ## Progression and unlocks
 
@@ -82,6 +86,8 @@ An accountant duty can file on the player's behalf, but it uses the same event d
 - "Paid", "deduped" and "rejected" are icon + word + color, and amounts carry a currency.
 - The history seal is a keyboard-navigable list of rows with their hashes.
 - Reduced motion: the receipt appears without a stamp animation; sound is opt-in.
+- **Keyboard path:** Aid desk -> event card -> filing form -> effective-date field (its record-only hint read as description) -> submit -> receipt -> history seal; Escape closes the form and focus returns to the field picker.
+- **Small screen and names:** at 360 px the event day and filing day remain distinguishable when stacked (both keep their labels), the receipt does not overflow, amounts keep their currency, and axe stays serious/critical clean with the receipt open.
 
 ## Player mental model and learnability
 
@@ -97,6 +103,8 @@ An accountant duty can file on the player's behalf, but it uses the same event d
 - **A duplicate filing pays twice** - prevention: the dedupe key is shown before submission; recovery: the receipt names the original filing.
 - **Trust risk - history is rewritten by a late post** - prevention: the history seal compares hashes; recovery: the changed row is named.
 - **Aid and insurance stack** - prevention: the stacking check is part of the receipt; recovery: both lines are shown.
+- **The effective-date field looks like it decides the rate** - prevention: it is labelled "for the record", prefilled with today, and the preview repeats the event day beside the amount; recovery: the event card.
+- **A missing claimed amount is read as zero** - prevention: an empty amount blocks submit with "enter the amount you lost", never a silent 0; recovery: the field error.
 
 ## Emotional experience and pacing
 
@@ -127,6 +135,11 @@ An accountant duty can file on the player's behalf, but it uses the same event d
 - [ ] A second filing for the same event, field and year pays nothing.
 - [ ] Earlier snapshots, notices and ledger lines are byte-identical after the filing.
 - [ ] The same loss cannot collect both full aid and a full indemnity.
+- [ ] The event picker shows the event day and field, and the effective date is labelled record-only and never used for eligibility.
+- [ ] The receipt stays with the event day, rate, amount, dedupe key and insurance verdict, plus a next action.
+- [ ] A missing amount is an error, never zero; a duplicate filing pays nothing and names the original.
+- [ ] The history seal compares hashes and names a changed row; "unchanged" is words, not just a colour.
+- [ ] At 360 px there is no horizontal overflow, and a test asserts a backdated form still pays the event-day rate.
 
 ## Core dependencies (out of scope)
 

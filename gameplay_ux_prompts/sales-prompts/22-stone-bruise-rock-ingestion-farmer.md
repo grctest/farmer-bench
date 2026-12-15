@@ -37,6 +37,7 @@ Feel the ground before you dig: stony fields bruise your roots and hide rocks th
 | Fit rock trap | Machinery card > Upgrades | Machine | Reduces rock damage when fitted |
 | Repair machine | Machinery card > Repair | Machine, vendor | Pays repair cost and clears or shortens downtime |
 | Sell root crop | Holdings > lot > Sell | Lot, buyer | Quote shows gross, bruise dockage and net |
+- **Control specificity:** Harvest picks the field (with its stone-risk badge) and the machine (a harvester in downtime is disabled with the reason), speed is a bounded select whose options show the dockage/strike trade-off, and the rock-protection toggle shows its cost before it is applied.
 
 ## Screens and panels
 
@@ -52,6 +53,8 @@ Feel the ground before you dig: stony fields bruise your roots and hide rocks th
 - **After commitment:** lot bruise score, dockage on the sale, rock-strike event card, repair bill and downtime.
 - **Warnings:** "Stony ground ahead - harvest speed high", "Rock trap missing on a high-risk field", "Repair shop booked - 2-day wait", "This lot's dockage is 8% of gross".
 - **Comparison:** after the first stony harvest, show "a clean field would have paid X more" as a learning recap.
+- **The deal before commitment:** the harvest preview shows expected dockage range, strike chance, machine wear and mitigation cost side by side - each labelled as an estimate - before the player confirms.
+- **The receipt is the lot and the repair card:** harvest ends with the bruise score, dockage in cents per unit and as a share of gross, and a strike (if any) hands off to a repair card listing cost and blocked work orders; "Harvest another field" closes it.
 
 ## Progression and unlocks
 
@@ -79,6 +82,8 @@ Feel the ground before you dig: stony fields bruise your roots and hide rocks th
 - Dockage shows as both a percentage and a money amount in the player's currency.
 - The strike event has a text summary plus a replay-free description; reduced motion skips the shake animation.
 - Numbers use tabular figures and explicit units.
+- At 360 px the field tint has a list fallback and the preview table stacks with no horizontal overflow, and speed controls are 44 px.
+- With the harvest dialog open axe reports no serious/critical violations; the risk badge's name is its shape and text ("high stone risk"), and dockage is announced as both a percent and a money amount.
 
 ## Player mental model and learnability
 
@@ -94,6 +99,8 @@ Feel the ground before you dig: stony fields bruise your roots and hide rocks th
 - **Booking work orders while the harvester is down** - prevention: the downtime banner lists every dependent order; recovery: repair or rent a replacement from the same banner.
 - **Trusting the bruise score as arbitrary** - prevention: the lot card shows dockage as cents per unit and as a share of gross; recovery: expand the dockage line for the cause and the clean-field comparison recap.
 - **Fitting a rock trap without seeing the payoff** - prevention: the upgrade preview shows cost against expected bruise reduction; recovery: the trap can be deferred until after a scout.
+- **A disabled harvester with an invisible reason** - prevention: a machine in downtime is disabled with the remaining days and the repair/rent action beside it; recovery: repair or rent from the same picker.
+- **The preview dockage read as the settled dockage** - prevention: the range is labelled "(estimate)" and the sale shows the actual dockage with the reason for any difference; recovery: the lot card's expanded line attributes it.
 
 ## Emotional experience and pacing
 
@@ -124,6 +131,11 @@ Feel the ground before you dig: stony fields bruise your roots and hide rocks th
 - [ ] A mitigation (trap, speed, operator) shows its cost and its expected reduction before it is applied.
 - [ ] The player can always see which field and machine caused a loss.
 - [ ] The result appears in the journal and inbox and links to the field, lot and machine.
+- [ ] The harvest preview shows dockage as a labelled estimate range, and the sale shows the actual dockage with a reason for any difference.
+- [ ] Every field and machine is a picker with its state (stone risk, condition, downtime) shown, and a disabled machine says why.
+- [ ] Speed options are bounded and each shows its days/dockage trade-off in units before Harvest.
+- [ ] At 360 px the preview and the map's list fallback have no horizontal overflow, controls are 44 px, and axe is clean with the harvest dialog open.
+- [ ] A test names that a rock strike's repair cost and downtime block the listed work orders.
 
 ## Core dependencies (out of scope)
 

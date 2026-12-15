@@ -40,6 +40,8 @@ Turn water and feed into fish: stock a pond, keep it clean and full, wait out th
 | Harvest | Work order card | - | Moves fish into inventory with a persisted grade |
 | Sell fish | Inventory > Fish lot | Lots, buyer | Pays per lb times the grade multiplier |
 
+- **Control notes:** pond size is bounded in acres (default 1) with the per-acre capital updating live; fingerling count is bounded per acre (max 500) and the form shows the pond's limit against its size; the harvest work-order date is a bounded day picker inside the season window; lots and buyers are pickers, never ids.
+
 ## Screens and panels
 
 - **Pond header:** acres, fingerlings/fish, day of growth, average lb, water delivered vs required, health, season chip.
@@ -56,6 +58,8 @@ Turn water and feed into fish: stock a pond, keep it clean and full, wait out th
 - **After commitment:** growth check-ins, water warnings, harvest result ("1,240 lb, grade B, 1.0x"), sale settlement, journal lines.
 - **Warnings:** water shortfall, drought, season ending, overstocking, underfeeding, harvest work order missing, mortality rising, 21st pond.
 - **Low-grade fish:** the UI explains the 0.85 multiplier path and any diversion/rejection, and never mints cash for unsellable fish.
+- **The deal before the button:** stocking and harvest dialogs show cash before -> after, feed cost to date, the water requirement and the expected lb band labelled an estimate; the sale shows the catalog price the settlement will use.
+- **Receipt in the dialog:** harvest ends on a receipt (lb, grade, multiplier) and the sale on a settlement receipt (price, multiplier, net), each with a next action, not a toast.
 
 ## Progression and unlocks
 
@@ -85,6 +89,8 @@ Turn water and feed into fish: stock a pond, keep it clean and full, wait out th
 - lb, ¢ and days use tabular figures with units.
 - The season band has a text equivalent ("day 184: inside the season, 146 days left").
 - Reduced motion disables the water animation.
+- At 360 px the season band and water gauge fall back to their text equivalents in one column with no horizontal overflow; harvest and stock controls are 44 px targets.
+- Axe is clean for serious/critical issues on the pond screen and the harvest dialog; "out of season" is in the disabled action's accessible name, not just a grey look.
 
 ## Player mental model and learnability
 
@@ -100,6 +106,8 @@ Turn water and feed into fish: stock a pond, keep it clean and full, wait out th
 - **Stocking past 500 fingerlings per acre** - prevention: the stock form shows the per-acre limit against the pond size; recovery: "Adjust stock" keeps the entered count.
 - **Ignoring the season window** - prevention: the season band shades the window and disables out-of-season actions with a reason; recovery: the band shows days left and the next valid date.
 - **Trusting a stale fish price** - prevention: the lot card shows only the catalog-authoritative price; recovery: the settlement is the same number the player saw.
+- **A missing water reading read as zero delivered** - prevention: "no reading today" is distinct from 0 L and the gauge keeps the last reading with its date; recovery: the water source link explains the gap.
+- **Harvesting one click while out of season** - prevention: the harvest action is disabled with the season reason and the next valid date; recovery: "See season window" from the disabled control.
 
 ## Emotional experience and pacing
 
@@ -134,6 +142,11 @@ Turn water and feed into fish: stock a pond, keep it clean and full, wait out th
 - [ ] Early and late harvest consequences are explained before the player commits.
 - [ ] Mortality is visible before harvest.
 - [ ] A second pond cycle is possible.
+- [ ] Every number (acres, fingerlings, lb, days) is bounded, unit-labelled and defaulted; harvest weight and grade are labelled estimates until the harvest posts.
+- [ ] Stock, harvest and sale dialogs show current state (water, season, work order) next to the choice and cash before -> after before commitment.
+- [ ] Harvest and sale end on an in-dialog receipt and also post to the journal/inbox.
+- [ ] The fish price on the lot card is the same authoritative number the settlement uses; a stale price is never shown silently.
+- [ ] A test would fail if harvest became possible without an active work order or if the season window stopped gating the actions.
 
 ## Core dependencies (out of scope)
 

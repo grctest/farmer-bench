@@ -1,7 +1,7 @@
 /** Defines agent tools for leasing and managing farm land agreements. */
 
 import { errorMessage } from '../../core/errors.ts';
-import { uniqueId, uniqueNoticeId } from '../../core/ids.ts';
+import { nextFieldId, uniqueId, uniqueNoticeId } from '../../core/ids.ts';
 import {
   CALIBRATED_LENDERS,
   crpAnnualPaymentCents,
@@ -199,12 +199,9 @@ function catalogLeaseRentPerAcreCents(
 }
 
 /**
- * Buyout quote for the one catalog parcel marked `starting_lease`. Purpose:
- * the starting listing has no purchase price, so the buyout uses the lowest
- * published per-acre sale price in the same catalog instead of an invented
- * number; the engine quote adds the standard closing costs. Owner: this tool
- * domain. Sync: provisional until the parcel catalog publishes a dedicated
- * buyout price; a parcel with no sale listings anywhere cannot be bought out.
+ * Buyout quote for the one `starting_lease` parcel: the lowest published
+ * per-acre sale price in the catalog (the engine quote adds closing costs); a
+ * parcel with no sale listings anywhere cannot be bought out.
  */
 function startingLeaseBuyoutPricePerAcreCents(
   parcels: readonly {
@@ -268,18 +265,6 @@ function standBlocksLandSale(stand: {
   readonly valuation?: { readonly kind?: string };
 }): boolean {
   return stand.stage !== 'failed' && stand.valuation?.kind !== 'perennial';
-}
-
-/** Monotonic field id that survives sell-then-rebuy pivots. */
-function nextFieldId(state: {
-  readonly fields: readonly { readonly id: string }[];
-}): string {
-  let largest = 0;
-  for (const field of state.fields) {
-    const match = /^F-(\d+)$/.exec(field.id);
-    if (match !== null) largest = Math.max(largest, Number(match[1]));
-  }
-  return `F-${String(largest + 1).padStart(3, '0')}`;
 }
 
 function leasedFieldIdsForParcel(

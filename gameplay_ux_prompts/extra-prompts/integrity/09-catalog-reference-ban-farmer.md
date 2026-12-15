@@ -39,6 +39,7 @@ You are the operator who wants your saved farm to be a photograph, not a window 
 | Reload and compare | Binding > Reload | Snapshot | Stored ids before and after |
 | Probe a reference leak | Binding > Leak probe (labelled test) | Field | A held object is flagged, not stored |
 | Export binding report | Binding > Export | Season | Run, bundle and id table |
+| Resolve an id | Binding > id row | Id (picker over stored ids) | Stored id, resolved definition, catalog source and whether it still resolves |
 
 ## Screens and panels
 
@@ -55,6 +56,8 @@ You are the operator who wants your saved farm to be a photograph, not a window 
 - **After commitment:** "Saved run #... unchanged. New runs use the edited catalog."
 - **Warnings:** "This state field holds a catalog object, not an id." is a red finding with the field path.
 - **Never hide:** a bundle mismatch, a held reference, or an id that no longer resolves.
+- **Deal before commitment:** the practice edit preview names the entry, the old and new value, and repeats "saved runs keep their stored ids" before the edit is confirmed.
+- **Receipt:** the binding card keeps "Saved run unchanged - bundle #ab12 - 3 stored ids" with a link back to the id table, until dismissed.
 
 ## Progression and unlocks
 
@@ -80,6 +83,8 @@ None directly. A machine or crop definition is catalog data, and the binding car
 - The binding table is keyboard navigable; the leak card is reachable from its row.
 - Pinned, leaked and mismatch states are icon + word, never colour alone.
 - Reduced motion: the diff appears without sliding; sound is opt-in.
+- Keyboard path: the bundle chip opens the binding table, arrow keys move between id rows, Enter opens a row, Escape closes it and returns focus to the chip.
+- 360 px: the id-versus-definition row stacks into two labelled lines with no horizontal scroll; Copy is a 44 px target whose accessible name includes the id it copies.
 
 ## Player mental model and learnability
 
@@ -95,6 +100,8 @@ None directly. A machine or crop definition is catalog data, and the binding car
 - **An id is mistaken for its definition** - prevention: two labelled columns; recovery: open the row.
 - **A reload embeds objects** - prevention: the reload compare; recovery: the leak card.
 - **Trust risk:** a bundle hash that does not match the run - prevention: saved and current hashes shown together; recovery: report the mismatch.
+- **The truncated hash is read as the full bundle id** - prevention: the short form is labelled "short" and Copy yields the full hash; recovery: expand the row to see both hashes side by side.
+- **The binding table traps the player on a phone** - prevention: Escape closes the row and focus returns to the chip; recovery: the table also reads as a stacked card list at 360 px.
 
 ## Emotional experience and pacing
 
@@ -125,6 +132,11 @@ None directly. A machine or crop definition is catalog data, and the binding car
 - [ ] The run header shows the bundle it was saved against.
 - [ ] A held reference is shown as a leak with the field named.
 - [ ] An unavailable hash says "unavailable", never "matches".
+- [ ] The id row shows the stored id and the resolved definition as two labelled columns, never one merged value.
+- [ ] The bundle chip names the saved bundle and the current bundle together; a mismatch is a worded finding, not a colour.
+- [ ] The reload compare lists added, removed and unchanged ids with counts that sum to the stored total.
+- [ ] The leak card names the field path and the object type, and a held reference is never displayed as a stored id.
+- [ ] A test would fail if editing a catalog entry changed a saved run's stored id set.
 
 ## Core dependencies (out of scope)
 

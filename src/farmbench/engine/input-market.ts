@@ -49,12 +49,10 @@ import {
 } from './supply-shocks.ts';
 
 /**
- * Provisional macro-coupling betas per input price index (pending Lane A
- * calibration). Each beta is the share of a 1% index move that passes into
- * the input quote: fertilizer co-moves with the commodity rally (a corn rally
- * raises next-spring fertilizer quotes) and with energy; diesel loads on
- * energy; feed loads on commodity. Coefficients are provisional and explicit
- * until the external review sets them.
+ * Provisional macro-coupling betas per input price index (pending external
+ * review): each beta is the share of a 1% index move that passes into the input
+ * quote. Fertilizer loads on commodity and energy, diesel on energy, feed on
+ * commodity. Coefficients are provisional and explicit.
  */
 export const MACRO_COUPLING_BETAS: Readonly<
   Record<string, { readonly commodity: number; readonly energy: number }>

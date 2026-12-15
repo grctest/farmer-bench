@@ -1,17 +1,14 @@
 /**
- * Opt-in advance functions for the reserved per-cell raster layers.
- *
- * Every function here is pure: it reads only its inputs and returns the next
- * values in a patch. The caller owns all writes to the live `FieldGrid`, and
- * the shared default (flags absent) never calls this module. Spray deposit
- * delegates to `sprayDepositCell` in `kernels.ts`, the single authority for
- * deposit and tissue damage. No RNG, wall-clock or iteration-order draw occurs
- * here; with no per-tick context the layers carry forward, except that the
- * spray kernel still prices any deposit above its label threshold.
+ * Opt-in advance functions for the reserved per-cell raster layers: pure, the
+ * caller owns all writes to the live `FieldGrid`, and the shared default never
+ * calls this module. Spray deposit delegates to `sprayDepositCell` in
+ * `kernels.ts`, the single authority for deposit and tissue damage. No RNG,
+ * wall-clock or iteration-order draw occurs here.
  */
 
 import { SPRAY_DAMAGE_CAP } from '../spatial-nutrients-spray-health.ts';
 import { clampQuality, sprayDepositCell } from './kernels.ts';
+// @lat: [[spatial-internals#Cell kernels]]
 
 /** GDD needed for full emergence on the opt-in path (provisional, never default). */
 export const RESERVED_EMERGENCE_GDD_REQUIREMENT = 100;

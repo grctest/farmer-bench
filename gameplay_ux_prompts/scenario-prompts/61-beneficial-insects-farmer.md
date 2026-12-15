@@ -40,6 +40,7 @@ Your workforce is alive. You are not a sprayer - you are a matchmaker: you read 
 | Scout for a count | Pest desk > Field > Scout | Field | A fresher pest record that sharpens the match decision |
 | Check spray conflict | Pest desk > Spray | Field, product | A warning when the spray would expire an active release |
 | Compare releases | Season desk > Beneficials comparison | Season | Timely, mistimed, repeated and omitted releases in yield, cash and NAV |
+| Review a release | Release dialog > Review | Field, beneficial | Reads back the guild match ("targets the pest on this field"), cost, expected suppression factor, persistence and expiry date, and any active spray conflict; the beneficial and field are pickers, and a non-matching species stays listed with its reason rather than disappearing |
 
 ## Screens and panels
 
@@ -58,6 +59,8 @@ Your workforce is alive. You are not a sprayer - you are a matchmaker: you read 
 - **After commitment:** cash posts, the release badge appears, suppression settles to the engine factor, and the expiry is on the calendar.
 - **Warnings:** a mismatched guild, a release that would expire during a heavy pressure week, an active spray that would end it, and winter or year rollover.
 - **Never hide:** that suppression is a factor with an efficacy window rather than a permanent cure, that a spray kills the release, or that a field with no release is deliberately neutral.
+- **Receipt in the dialog:** after the purchase, the dialog keeps the release receipt - species, field, cost, suppression factor, expiry date - until dismissed, with "release another" and the spray-conflict line if a spray is scheduled; expiry is a date, not a countdown alone.
+- **The deal before the commitment:** cost, target match, expected suppression and the expiry date sit above Confirm; suppression is labelled a factor under current pressure, not a promise.
 
 ## Progression and unlocks
 
@@ -87,6 +90,8 @@ Your workforce is alive. You are not a sprayer - you are a matchmaker: you read 
 - The persistence timeline has a text summary and a table view.
 - Reduced motion removes the badge pop; the settled factor remains. Sound is opt-in.
 - 8th-grade copy; "guild", "persistence" and "suppression" are explained on first use.
+- At 360 px the catalog and release dialog stack one beneficial per card with no horizontal scroll, and the release and cancel buttons meet 44 px.
+- Axe serious/critical clean on the Pest desk and the release dialog; the release badge's accessible name reads "lacewing active, targets aphids, 6 days remaining", matching the visible badge.
 
 ## Player mental model and learnability
 
@@ -102,6 +107,8 @@ Your workforce is alive. You are not a sprayer - you are a matchmaker: you read 
 - **An expired release is believed active** - prevention: the badge counts days remaining and turns to "expired" at the engine date; recovery: the timeline shows the gap.
 - **A spray silently kills the release** - prevention: the spray dialog names the release it would end; recovery: postpone or confirm.
 - **The suppression number is read as a guarantee** - prevention: label it a factor from the current release and pressure, not a promise; recovery: the season comparison shows the outcomes.
+- **A disabled Release with no visible reason** - prevention: when cash, a mismatched guild or a full shelter blocks a release, the reason is written on the control; recovery: the catalog filters to matching species in one tap.
+- **A missing persistence value read as expired** - prevention: if the engine has not published a decay, the badge says "persistence not tracked" rather than 0 days; recovery: the greenhouse card's honest unavailable state.
 
 ## Emotional experience and pacing
 
@@ -135,6 +142,11 @@ Your workforce is alive. You are not a sprayer - you are a matchmaker: you read 
 - [ ] Non-target guilds are not shown as suppressed.
 - [ ] The greenhouse release shows its own count and effect, or an honest unavailable state.
 - [ ] The season comparison shows timely, mistimed, repeated and omitted releases on the same axes.
+- [ ] The release dialog uses pickers for field and beneficial, and a non-matching species is listed with its reason, never silently hidden.
+- [ ] The release receipt - species, field, cost, factor, expiry - stays in the dialog until dismissed.
+- [ ] Suppression is labelled a factor under current pressure, not a guarantee.
+- [ ] An unpublished persistence shows "not tracked", never zero days.
+- [ ] At 360 px the catalog and release dialog have no horizontal overflow, and axe reports no serious or critical violation.
 
 ## Core dependencies (out of scope)
 

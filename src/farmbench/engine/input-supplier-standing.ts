@@ -1,10 +1,5 @@
 /**
  * Supplier-standing bookkeeping for settled input orders.
- *
- * Purpose: keep the one-shot reputation credit for a prepaid order independent
- * of the input catalog and purchase flow. Owner: input market. Sync: the marker
- * prefix must stay stable inside `programsState.applications`; the standing
- * thresholds mirror the reputation seam's published increments.
  */
 import { recordInputSupplierStanding } from './reputation.ts';
 import type { FarmState, ReputationState } from './state/types.ts';

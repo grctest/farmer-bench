@@ -41,6 +41,10 @@ You are the dispatcher at the scale house. The feed mill can only take so much g
 | Cancel a booking | Booking card | Reason | Capacity released; no charge |
 | View ticket | Inbox or Records | - | Gross, freight, deductions, net |
 
+- **Control specificity:** the receiver is a picker of real destinations, never a typed key; the load is a bounded whole number of bu (minimum 1, maximum the receiver's free capacity for that commodity, step 1, default the truck's current load); the delivery date defaults to the next open receiving day.
+- **Bounds, units and defaults:** every field shows its unit (bu, $, mi) and its limit as helper text ("up to 4,200 bu free today"), and an out-of-band load is clamped on blur with a sentence, not silently accepted.
+- **Picker over id:** truck, receiver, commodity and booking are chosen from the farm's own lists with a human label and the context that makes the choice obvious ("Feed mill - 4,200 bu free - 8 mi"); no destination key, booking id or lot id is ever typed.
+
 ## Screens and panels
 
 - **Destination board:** one row per buyer with name, commodity accepted, a free/total capacity bar in bu with text, distance, estimated net, and a status chip (Open / Nearly full / Full / Closed today). The feed mill row is pinned and labelled.
@@ -55,6 +59,8 @@ You are the dispatcher at the scale house. The feed mill can only take so much g
 - **If the first choice fills:** "The feed mill is full. Riverbottom elevator has room and is 12 mi further; net is $X lower." -> one-click reroute.
 - **After delivery:** the ticket lands in the inbox, cash posts once, and the destination's capacity bar drops.
 - **Warnings:** truck already assigned, booking expired, receiver closed, load exceeds remaining capacity.
+- **In-dialog receipt:** after sending, the dialog keeps a receipt - truck, receiver, bushels, freight, gross and net - with "Post another load" and "Done", instead of closing into a toast.
+- **Deal visible before commitment:** the booking step shows free capacity before and after, the freight estimate, the net estimate (labelled estimate) and the one consequence that matters - which receiver loses the slot - before the player confirms.
 
 ## Progression and unlocks
 
@@ -83,6 +89,8 @@ You are the dispatcher at the scale house. The feed mill can only take so much g
 - Truck status changes are announced politely, not as focus-stealing alerts.
 - Distances and money use tabular figures with units.
 - Reduced motion stops the truck progress animation.
+- Keyboard path: Tab reaches the destination table, arrow keys move between rows, Enter books the focused receiver, and Escape closes the booking sheet with focus returned to the row that opened it.
+- At 360 px the board becomes one stacked card per receiver (name, free/total bar, distance, net) with no horizontal overflow, and Book/Send targets stay at least 44 px.
 
 ## Player mental model and learnability
 
@@ -98,6 +106,9 @@ You are the dispatcher at the scale house. The feed mill can only take so much g
 - **Double-reserving capacity with a stale booking** - prevention: expired bookings show Expired and release their slot; recovery: "Book again" starts from current free capacity.
 - **Reading the estimate as the ticket** - prevention: the board's net is marked estimate and the ticket is visually separate; recovery: the ticket explains each deduction line.
 - **Sending a truck that is already assigned** - prevention: the truck card shows its active booking; recovery: the error links to that booking.
+- **A disabled Book button with no visible reason** - prevention: a receiver that cannot be booked keeps its row and states why on its face ("Closed today" or "0 bu free - reroute"), and the default selection skips it; recovery: the row offers the reroute action.
+- **A missing capacity read as zero** - prevention: if a buyer's capacity has not been published yet, the row says "capacity not published" rather than showing 0 bu free; recovery: a refresh action re-reads the board.
+- **A booking sheet that traps the player** - prevention: Escape closes it with a discard guard when a date is chosen, and focus returns to the originating row; recovery: the draft is kept on the booking card.
 
 ## Emotional experience and pacing
 
@@ -127,6 +138,10 @@ You are the dispatcher at the scale house. The feed mill can only take so much g
 - [ ] A stale booking cannot reserve the same capacity twice.
 - [ ] The settlement ticket is readable and appears in the inbox and ledger.
 - [ ] Freight and proceeds post once and NAV counts the lot once.
+- [ ] No raw destination key, booking id or lot id appears on the board, the booking sheet or the ticket; ids live only in a disclosure.
+- [ ] Every load field is bounded by free capacity, unit-labelled in bu and defaulted to the truck's load.
+- [ ] The booking sheet shows free capacity before and after, the freight and the net estimate (labelled) before the player commits.
+- [ ] Sending a truck ends in an in-dialog receipt with gross, freight and net and a "Post another load" action.
 
 ## Core dependencies (out of scope)
 

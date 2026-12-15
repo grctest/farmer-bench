@@ -42,6 +42,8 @@ The lights are on before dawn, the cows file in, and you run the parlor like a q
 | Winter lay-up | Parlor card > Winter | Confirm | Fee posts; parlor unavailable until reactivated |
 | Sell / auction | Holdings > Parlor | Private or auction | Proceeds or receivable |
 
+- Control specificity: the cow set is a table with row checkboxes defaulted to every cow due, cadence a 2x/3x toggle defaulted to the saved setting, and the operator a picker grouped by availability with each disabled option's reason under it; a dump's volume is bounded by tank fill with reason chips and a required confirm.
+
 ## Screens and panels
 
 - **Parlor dashboard:** six stall tiles, the waiting herd queue, per-cow meters (litres, SCC, components), a tank gauge with temperature, and a session timer.
@@ -59,6 +61,8 @@ The lights are on before dawn, the cows file in, and you run the parlor like a q
 - **Discarded milk:** shown as litres and money lost, with the reason ("withdrawal: 3 days left").
 - **Full tank:** milking is blocked before it starts with "Arrange a pickup or dump milk" as the next step.
 - **Condition matters:** a parlor at low condition produces a visible throughput or quality penalty in the preview, not a hidden haircut.
+- **Deal before commitment:** the session preview shows expected litres, operator hours, mastitis-risk wording for the chosen cadence, tank headroom, and the value of milk at risk if the tank fills - with expected litres labelled an estimate.
+- **Receipt in the dialog:** the session ends on the summary stage - litres, average SCC, held cows, discarded milk with its reason, tank temperature - with "Start next session" and a link to each flagged cow; it stays until dismissed.
 
 ## Progression and unlocks
 
@@ -91,6 +95,8 @@ The lights are on before dawn, the cows file in, and you run the parlor like a q
 - Reduced motion stops stall animations and meter tweening.
 - Numbers show litres, %, days and money with clear units; SCC is explained in a tooltip ("lower is better").
 - Session timer is not the only progress cue; each stall has a text status.
+- Keyboard: the cow table supports row checkboxes with Space, the cadence toggle is a radio group, Tab runs cows, cadence, operator, preview, Start; Escape from the session dialog asks before aborting a running session and returns focus to the Start card.
+- At 360 px the six stall tiles and the cow table stack without horizontal overflow; 44 px targets on Start and checkboxes; axe clean for serious/critical violations with the session summary open; SCC's tooltip text is also in the accessible description, not hover-only.
 
 ## Player mental model and learnability
 
@@ -106,6 +112,9 @@ The lights are on before dawn, the cows file in, and you run the parlor like a q
 - **Starting with a full tank** - prevention: the session is blocked before it starts with "Arrange a pickup or dump milk"; recovery: pickup and dump actions sit in the refusal.
 - **Reading a high SCC cow as a stall** - prevention: the flag is a lane flag, not a stop, with a treat link; recovery: the mastitis inbox card.
 - **Trusting the session litres before they settle** - prevention: the live meter is labeled in-progress and the summary is the authoritative total; recovery: the summary's "what changed" list matches the records log.
+- **A held cow looking like a cow that stalled** - prevention: held cows are grouped under "On hold" with the withdrawal countdown in the list, not mixed into the queue as a failure; recovery: the cow drawer's treat/clear path and the hold list.
+- **An operator picker with disabled milkers and no reason** - prevention: each unavailable option carries its reason ("off shift", "injured") under the control; recovery: a crew shortcut assigns or the session queues with its next step.
+- **Dumping milk with no sense of the loss** - prevention: the dump confirm shows litres and money lost and the reason chips; recovery: the pickup action sits beside it in the same confirm.
 
 ## Emotional experience and pacing
 
@@ -137,6 +146,12 @@ The lights are on before dawn, the cows file in, and you run the parlor like a q
 - [ ] Every session posts to the journal and the records log and can be inspected.
 - [ ] A broken parlor shows downtime, repair options and never silently completes a milking.
 - [ ] Retrying a failed session does not double-post milk or money.
+- [ ] No raw tool name, JSON or cow id appears on the card; cows are listed by name or tag and the operator is a named picker.
+- [ ] The cow set, cadence and operator are defaulted, and every disabled cow or milker states its reason.
+- [ ] The session preview shows expected litres (labelled an estimate), hours, mastitis risk and tank headroom before Start.
+- [ ] A dump previews litres and money lost and requires confirmation.
+- [ ] The session ends in the summary receipt with a next-session action.
+- [ ] At 360 px the stalls and cow table have no horizontal overflow and axe is clean with the summary open.
 
 ## Core dependencies (out of scope)
 

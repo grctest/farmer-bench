@@ -37,6 +37,9 @@ When the weather steals your planting window, your crop insurance still stands b
 | File acreage report | Claim card > Documents | Crop, acres, evidence | Completes the required documentation |
 | View indemnity preview | Claim card | - | Shows the estimated indemnity and its basis |
 | Track status | Claim card > Status | - | Filed, under review, paid or denied with reasons |
+| Pick field and acres | Report PP dialog > Field | Picker of fields with plantable acres; acres default to that field's plantable acres and cap there | Sets the claim acres |
+| Choose a cause | Report PP dialog > Cause | Select of published causes (wet, cold, past final date), default the one the window reports | Stamps the claim |
+| Choose coverage level | Policy dialog > Coverage | Select of published levels with guarantee and premium beside each, default the middle level | Updates the guarantee and the premium split |
 
 ## Screens and panels
 
@@ -53,6 +56,8 @@ When the weather steals your planting window, your crop insurance still stands b
 - **After commitment:** journal lines ("PP claim filed for 40 acres, day 132", "Prevented planting indemnity $12,480.00 posted"), the claim status and the acreage report reminder.
 - **Warnings:** "The notice deadline is in 4 days", "Acreage report missing - the claim can't settle", "This event already has a claim".
 - **Never hide:** that the APH history is the basis and that a yield typed in by the player is not used.
+- **In-dialog receipt:** the filed notice and the settlement each stay in the dialog - filed day, acres, the single indemnity with its basis, and the premium paid - with "View claim" and "Done".
+- **The deal before commitment:** Review shows the guarantee formula with its current inputs (APH x coverage x price), the estimated indemnity and its reductions, and the premium split; the indemnity is "(estimate)" until Night settlement posts it.
 
 ## Progression and unlocks
 
@@ -80,6 +85,8 @@ When the weather steals your planting window, your crop insurance still stands b
 - Deadlines use both dates and countdowns.
 - Forms have persistent labels and inline errors.
 - Keyboard path from Insurance card -> policy -> claim -> confirm.
+- At 360 px the APH chart falls back to its table and the premium stacked bar to two labelled dollar rows; no horizontal overflow, and the acreage field, document checkboxes and confirm keep 44 px targets.
+- Axe is clean of serious/critical findings on the coverage card and claim card, and the guarantee number's accessible name reads its formula, matching the visible breakdown.
 
 ## Player mental model and learnability
 
@@ -95,6 +102,8 @@ When the weather steals your planting window, your crop insurance still stands b
 - **Filing a second notice for the same event** - prevention: the claim card marks the existing claim; recovery: the duplicate refusal links to it and pays nothing.
 - **Expecting a full-coverage payout** - prevention: the indemnity preview shows the basis and any reduction; recovery: the claim card itemizes each reduction.
 - **Not understanding the premium split** - prevention: the stacked bar shows farmer-paid and subsidy in dollars; recovery: the policy card repeats the split at renewal.
+- **A typed yield appearing to raise the guarantee** - prevention: the APH input is read-only text with "from your harvest history" and no editable field exists; recovery: the preview shows the formula with the engine inputs when the player asks why.
+- **The acreage report missing while the notice is filed** - prevention: the claim card lists both deadlines and marks the acreage report as required before settlement; recovery: "File report" sits on the claim card and the deadline countdown stays visible.
 
 ## Emotional experience and pacing
 
@@ -126,6 +135,11 @@ When the weather steals your planting window, your crop insurance still stands b
 - [ ] A second notice for the same event shows the existing claim and pays nothing.
 - [ ] The indemnity posts once and is inspectable in the journal/inbox.
 - [ ] A late or incomplete claim is explained with the next action.
+- [ ] No raw tool name, JSON or policy id appears on the claim card; the claim is described by crop, acres and cause.
+- [ ] Every number is bounded and unit-labelled: acres cap at the field, the guarantee carries bu/ac and $, and the indemnity is tagged "(estimate)" until posted.
+- [ ] Current state sits beside the choice: APH basis, coverage level and premium split are visible while the claim is filed.
+- [ ] The claim ends in an in-dialog receipt comparing the single indemnity with the premium paid.
+- [ ] A 360 px render of the coverage card and claim card has no horizontal overflow and passes axe with no serious/critical findings.
 
 ## Core dependencies (out of scope)
 

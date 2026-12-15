@@ -45,6 +45,10 @@ The season is expensive and your cash is thin. You sit across the desk from the 
 | Clear supplier hold | Action card | Supplier, proof | Releases the hold with cause |
 | Sell pledged asset | Sale outlet | Asset | Blocked until lien release |
 
+- **Request-credit form:** amount is a bounded whole-dollar number (minimum 1, maximum the lender's line cap, step 100) defaulted to the cash shortfall shown on the cash-flow card; purpose is a select of the desk's purposes; both fields carry unit labels ("$", "purpose") and a live "cash after" readout.
+- **Pickers over ids:** pledged assets are chosen from a picker labelled with asset name, book value and lien status; documents and covenants are rows with their human names, never schema keys or ids.
+- **Money and rate formatting:** every limit, fee and lien amount is dollars with grouped digits; the spread is always written as "points" ("+1 point spread"), never as a bare number.
+
 ## Screens and panels
 
 - **Lender desk header:** standing badge (STRONG / STABLE / WATCH / RESTRICTED), current line limit, spread, next deadline, and the four credit metrics as stat chips with threshold markers.
@@ -63,6 +67,8 @@ The season is expensive and your cash is thin. You sit across the desk from the 
 - **At day 306:** a results sheet per covenant, the waiver fee ($250) and step-up if breached, and what cures it.
 - **Pledge/lien:** a sale of collateral is blocked with the lien amount and a "Release lien" path; never silently netted.
 - **Standing:** a band change is announced with the events that moved it.
+- **Filing receipt:** filing ends in an in-dialog receipt - package status, line limit before → after, spread before → after, the 80% / +1 point terms if incomplete, and the next deadline - staying until dismissed.
+- **Deal before commitment:** the file dialog shows both options side by side (complete terms vs 80% limit + 1 point), the cash and collateral involved, and the exact documents still missing, before the player files.
 
 ## Progression and unlocks
 
@@ -97,6 +103,9 @@ The season is expensive and your cash is thin. You sit across the desk from the 
 - The package checklist is a real list with statuses read by screen readers.
 - Dialogs trap focus and return it; the filing receipt is announced.
 - Reduced motion removes sliding timeline markers; the date text remains.
+- The desk is fully keyboard operable: the package checklist is a list of real links, the filing dialog opens focused on the first missing document, Escape closes with a discard guard, and focus returns to the checklist.
+- At 360 px the metric chips, checklist and covenant rows stack in one column with no horizontal overflow; row-level actions are 44 px targets.
+- Axe reports no serious or critical violations on the desk with the filing dialog open; covenant gauges carry their pass/fail word in the accessible name, matching the visible text.
 
 ## Player mental model and learnability
 
@@ -112,6 +121,8 @@ The season is expensive and your cash is thin. You sit across the desk from the 
 - **Selling pledged collateral** - prevention: the collateral ledger shows the sale-blocked badge and lien holder; recovery: the sale is blocked with the lien amount and a release path, never silently netted.
 - **Missing the day 306 covenant check** - prevention: gauges turn amber before failing and reminders fire at 10 and 3 days; recovery: the results sheet lists the waiver fee, step-up and the cure path.
 - **Treating red/amber/green as the only signal** - prevention: every metric chip pairs a number, a threshold and a word; recovery: the covenant row explains each result in plain language.
+- **A missing metric read as zero** - prevention: a covenant with no value yet says "not measured yet" with its source, never "0"; recovery: the row links to where the value comes from.
+- **A filed package that never appears to finish** - prevention: each checklist row shows missing / ready / attached / stale and the progress ring; recovery: an attached-but-stale document links back to its source with a re-attach path.
 
 ## Emotional experience and pacing
 
@@ -144,6 +155,11 @@ The season is expensive and your cash is thin. You sit across the desk from the 
 - [ ] Standing bands move on real events and are visible.
 - [ ] Fees and spreads post once and survive the year boundary.
 - [ ] Denial, returned payment and supplier hold each have a specific recovery path.
+- [ ] No raw tool name, package id or JSON appears on the desk; documents and covenants are named in the lender's words.
+- [ ] The filing preview shows complete terms and the incomplete terms side by side before the player files.
+- [ ] The filing receipt states the line limit and spread before → after, and remains on screen until dismissed.
+- [ ] The request-credit amount is bounded, defaulted to the shortfall and labelled in dollars.
+- [ ] A 360 px render of the desk has no horizontal overflow, and axe reports no serious or critical violations with the filing dialog open.
 
 ## Core dependencies (out of scope)
 

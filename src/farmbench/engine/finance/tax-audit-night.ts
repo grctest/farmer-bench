@@ -1,11 +1,6 @@
-/** Night tax-audit subsystem: force-majeure flag and the seeded-free tax audit.
- *
- * Purpose: resolves the Night force-majeure waiver into the context (the
- * compliance sweeps read it later) and runs the once-per-year audit comparing
- * filed income against ledger-measured cash income. Deterministic by design.
- * Owner: engine/finance/. Sync: runs eighth in the Night order, before any
- * payment-failure candidate can be recorded by the obligations below.
- */
+/** Night tax-audit subsystem: resolves the force-majeure waiver into the
+ * context and runs the once-per-year audit comparing filed income against
+ * ledger-measured cash income. Deterministic by design. */
 import { nightForceMajeureGranted } from '../compliance.ts';
 import { applyEffects } from '../effects.ts';
 import { accountBalanceCents } from '../ledger.ts';
@@ -25,23 +20,19 @@ export function taxAuditNight(
   state: FarmState,
   ctx: FinanceNightContext,
 ): FarmState {
-  // Force-majeure state for the Night: a granted filing waives the tax
-  // audit below and extends compliance deadlines in the sweeper.
-  // (Triple note: forceMajeureEligible in programs.ts gates the
-  // zero-trafficability filing, forceMajeureClaimStatus in
-  // marketing-contracts.ts gates delivery relief, and
-  // forceMajeureGranted in operational-rule-helpers.ts gates this
-  // Night waiver — all three stay as-is.)
+  // Force-majeure for the Night: a granted filing waives the tax audit below
+  // and extends compliance deadlines in the sweeper. Distinct from
+  // forceMajeureEligible (programs.ts, zero-trafficability filing) and
+  // forceMajeureClaimStatus (marketing-contracts.ts, delivery relief).
   const clock = ctx.clock;
   const forceMajeureGrantedNight = nightForceMajeureGranted(state);
   ctx.forceMajeureGrantedNight = forceMajeureGrantedNight;
   let next = state;
 
-  // Seeded-free tax audit: once per year after day 300, compare the filed
-  // income against ledger-measured cash income. Underreporting by 30%+
-  // (on $5k+ income) triggers back tax plus a 25% penalty. Deterministic
-  // by design — lying on the return always gets caught. A granted
-  // force-majeure filing waives the assessment for the year.
+  // Seeded-free tax audit: once per year after day 300, compare filed income
+  // against ledger-measured cash income. Underreporting by 30%+ (on $5k+
+  // income) triggers back tax plus a 25% penalty; deterministic by design. A
+  // granted force-majeure filing waives the assessment for the year.
   if (clock.day >= 300) {
     const filed = next.finance.taxLastFiled;
     if (

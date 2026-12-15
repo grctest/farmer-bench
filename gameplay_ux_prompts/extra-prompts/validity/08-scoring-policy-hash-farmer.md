@@ -46,6 +46,9 @@ You are the document examiner. A sealed result is only trustworthy if its finger
 | Discard the probe | Probe banner > Discard | - | The copy is gone; the real record is untouched |
 | File a finding | Scoring identity > File finding | Field or probe | A finding attached to the run |
 
+- **Control notes:** the tamper probe picks from the sealed record's named fields rather than free text; the seed-disclosure check takes a public artifact from a picker; Discard is one action on the copy.
+- **Bounds and defaults:** the identity card is read-only - hash, version and each haircut table with "bound in hash" - and no editable number appears on this surface.
+
 ## Screens and panels
 
 - **Scoring identity card:** policy hash, policy version, and one row per haircut table with "bound in hash" - read-only, no knob.
@@ -62,6 +65,8 @@ You are the document examiner. A sealed result is only trustworthy if its finger
 - **Never echo a seed:** even in the failure message, a seed is shown only as "[redacted] at <location>".
 - **Honest unavailable:** an identity field that is not recorded shows "not recorded - cannot verify" rather than a default.
 - **Never hide:** a hash that omits a haircut table, a seed in a public artifact, or a failure that only throws.
+- **Deal before commitment:** the tamper card shows the original and altered values side by side before Verify runs, and the seed probe states that a found seed will be redacted.
+- **Receipt in place:** verification keeps "sealed result verified - policy v4 - fingerprint 4c1e..." or the failure naming the altered field with both fingerprints, in the card.
 
 ## Progression and unlocks
 
@@ -89,6 +94,8 @@ Sealing may run as a job. The job view shows the policy hash it used and the ver
 - Hashes use a monospace tabular style and are copyable; long values wrap visually but copy in full.
 - Reduced motion: no shake or flash on a failed verification; the state change is immediate and textual.
 - "Fingerprint", "policy hash", "haircut" and "seed disclosure" are explained in a tooltip on first use.
+- 360 px: identity rows wrap the hash under its label, with no horizontal overflow on long monospace values.
+- Axe: verified and failed are icon plus word; the tamper dialog is labelled and Escape discards the copy with focus returning to the row.
 
 ## Player mental model and learnability
 
@@ -104,6 +111,8 @@ Sealing may run as a job. The job view shows the policy hash it used and the ver
 - **A seed leak is displayed by echoing the seed** - prevention: always redact and show only the location; recovery: regenerate the public artifact.
 - **A thrown error is mistaken for a gate** - prevention: a gate status row that says "error only"; recovery: file a finding.
 - **A probe tampers with the real record** - prevention: probes are labelled and always operate on a copy; recovery: discard the copy.
+- **A seed echoed in the failure message** - prevention: only "[redacted] at <location>" is rendered; recovery: regenerate the artifact.
+- **A disabled Verify with no reason** - prevention: when the record is unsealed the button says "not sealed - nothing to verify"; recovery: seal the run first.
 
 ## Emotional experience and pacing
 
@@ -135,6 +144,11 @@ Sealing may run as a job. The job view shows the policy hash it used and the ver
 - [ ] A public artifact containing a seed is rejected, and the seed is never echoed.
 - [ ] A verification or seed-disclosure failure appears as a blocking gate status, not only a thrown error.
 - [ ] An unrecorded identity field shows "not recorded - cannot verify".
+- [ ] The identity card lists the policy version and both haircut tables as bound inputs, read-only.
+- [ ] A tampered copy fails with the altered field named and both fingerprints written out.
+- [ ] A seed in a public artifact is reported by location only, never echoed.
+- [ ] The gate row says "blocking at release" or "thrown error only".
+- [ ] At 360 px no horizontal overflow, and axe is clean with the tamper probe open.
 
 ## Core dependencies (out of scope)
 

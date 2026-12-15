@@ -1,119 +1,119 @@
-# Catalog reference ban farmer - gameplay UX analysis
+# Catalog reference ban - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/extra-prompts/integrity/09-catalog-reference-ban-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the engine proves at create, restore and every commit that state holds no live catalog objects and stamps each run with a catalog hash, but the player never sees a binding chip, an id-versus-definition row, a catalog diff, a reload compare or a field-level leak card.
+Partially supported - the engine proves at create, restore and every commit that state holds catalog ids rather than live catalog objects and stamps each run with a catalog hash (`catalog-reference.ts:96-116`, `facade.ts:219`, `:269`, `:307`, `:343-349`), but the player sees only a truncated hash chip and, deep on the Runs page, two unlabelled hash rows: there is no id-versus-definition table, catalog diff, leak card or reload compare.
 
 ## What the prompt asks for
 
 - Every stored catalog reference shows the copied id and the resolved definition as two separate, labelled things.
-- A run header shows which catalog bundle the run was saved against, with a pinned badge.
+- The run header shows the catalog bundle the run was saved against, with a "pinned" badge.
 - Tools that copy catalog data into state keep ids, never object references.
-- A practice catalog edit proves the saved run is unchanged between sessions.
-- A reload compare proves a serialized snapshot contains ids, not embedded catalog objects.
+- Editing a catalog register between sessions leaves the stored run unchanged.
+- A serialized and reloaded snapshot still contains ids, not embedded catalog objects.
 - A seeded year stays decoupled from catalog edits throughout.
-- A leak card names the state field that holds a catalog object, with its field path and object type.
-- A bundle mismatch, an unresolved id and an unavailable hash are shown honestly - "unavailable" is never rendered as "matches".
-- An empty state explains that a finished run is what pins a save to a bundle.
+- A Binding card (bundle hash, saved day, id count), an id row, a catalog diff marked "affects new runs only", a leak card with field path and object type, and a reload compare of added/removed/unchanged ids.
+- Honest states: an unavailable hash says "unavailable", never "matches"; a mismatch or held reference is never hidden.
+- A receipt ("Saved run unchanged - bundle #ab12 - 3 stored ids") that persists until dismissed.
+- Grouped, copyable monospace hashes; keyboard table; icon + word states; 360 px stacking; 44 px copy targets.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Binding chip with bundle hash | no | no | no | Game header carries no catalog field (`GameScreen.tsx:751-765`); `SessionView` has no catalog hash (`protocol.ts:572-600`) |
-| Pinned badge and saved day | no | no | no | No binding component exists in `components/game/` |
-| Stored id vs resolved definition | no | no | no | One `EntityRecordView` per object with a single id/label/fields (`protocol.ts:636-644`; `records.ts:178-231`) |
-| Catalog hash visible in evidence | partial | no | no | Manifest card shows `catalogHash` (`RunDetail.tsx:250-279`, value at 271-275) |
-| Catalog edit does not affect a saved run | no | no | no | `/api/catalog` is read-only (`config.ts:60-75`); no catalog editor exists |
-| Reload compare of stored ids | no | no | no | Replay shows frames and hashes only (`RunDetail.tsx:284-484`); no stored-id projection |
-| Leak card with field path | no | no | no | `assertNoCatalogReferences` throws a count, not a path (`catalog-reference.ts:106-116`) |
-| Guard verdict visible to the player | no | no | no | Guard runs engine-side at `facade.ts:219,269-280,307,349` and `dispatcher.ts:396` |
-| Seeded binding evidence / export | no | no | no | No integrity action exports a binding report |
-| Unresolved id shown honestly | no | no | no | Records fall back to the raw id with no "unresolved" state (`records.ts:99-123`) |
-| Empty state | no | no | no | No surface to carry one |
+| Run pinned to a catalog bundle | partial | partial | partial | Header chip `catalog {shortHash}` (`farm-summary.tsx:308-319`); full pin in the Rollback panel (`history-desk.tsx:611-614`); manifest rows (`RunDetail.tsx:290-305`) |
+| Saved bundle vs current bundle | no | no | partial | Records tab badge `catalog bound/mismatch` plus two hash rows (`RunDetail.tsx:806-835`), fed by `runs.ts:759-776` |
+| Stored id vs resolved definition | no | no | no | Record chips show `kind: id` only (`integrity-desk.tsx:139-164`) |
+| Catalog diff, "new runs only" | no | no | no | No diff route; provenance register compares only current vs run hash (`evidence-card.tsx:230-247`) |
+| Leak card with field and type | no | no | no | `assertNoCatalogReferences` throws a count, not a path (`catalog-reference.ts:111-115`) |
+| Reload compare of id sets | no | no | no | Snapshots drawer lists state hashes, not ids (`history-desk.tsx:472-499`) |
+| Copy the full hash | partial | partial | no | Chip copies the full hash (`farm-summary.tsx:311-317`); `shortHash` truncates at 12 (`format.ts:45-47`) |
+| Honest "unavailable" hash | partial | no | partial | `note` when the run pins no hash (`runs.ts:771-775`); chip is hidden when undefined (`farm-summary.tsx:308`) |
+| Resume blocked on mismatch | partial | partial | no | Server refuses with a catalog message (`manager.ts:1678`); no card explains it |
+| Persistent binding receipt | no | no | no | No binding surface exists |
 
-Legend: yes = fully supported today; partial = some evidence or engine backing but no complete player-facing path; no = nothing in the dashboard.
+Legend: yes = fully served; partial = some published data or a generic surface exists; no = no player-facing affordance.
 
 ## Gaps
 
-- The no-reference guard is real but invisible: `createRun` (`facade.ts:219`), `restoreRun` before cloning and after (`facade.ts:269`, `279`), every phase commit (`facade.ts:307`, `349`) and every dispatch (`dispatcher.ts:396`) call `assertNoCatalogReferences`.
-- The guard's failure is unhelpful even to a developer: `sharedCatalogReferences` returns objects (`catalog-reference.ts:96-103`) and `assertNoCatalogReferences` throws `farm state embeds N catalog object reference(s)` with no field path (`catalog-reference.ts:106-116`). A player could never act on it.
-- `detachCatalogReferences` clones catalog-owned leaves at the commit boundary (`catalog-reference.ts:124-186`), which is why the guard can pass after event systems build records from catalog definitions - the mechanism the prompt wants explained is entirely hidden.
-- The bundle hash exists in three places but never reaches the game: `LoadedCatalogBundle.hash` (`loader.ts:122-130`), `hashCatalogBundle` (`loader.ts:421-440`), `/api/catalog` `contentHash` (`protocol.ts:114-127`, route `config.ts:60-75`) and `RunManifestView.catalogHash` (`protocol.ts:159`; written at `run-manifest.ts:57-63`). The only render is the RunDetail Manifest card (`RunDetail.tsx:271-275`).
-- `$catalog` is defined in the frontend store (`api/queries.ts:19`) but no component consumes it; only the prefetch loop touches it (`queries.ts:82`).
-- `TurnContext` (`protocol.ts:1191-1219`) and `SessionView` (`protocol.ts:572-600`) carry no catalog identity, so the Guided Farm header cannot show a pinned bundle even if it wanted to.
-- Records are single-line objects: the office list renders `record.id` and `record.label` together (`office-dialog.tsx:568-590`), and the Integrity desk's Selected record shows id, label and a Copy id button in one row (`integrity-desk.tsx:596-611`) - there is no column that separates "what was stored" from "what the catalog resolves it to today".
-- No reload compare exists; the closest surface is the replay frame/diff view (`RunDetail.tsx:284-484`), which compares engine states, not stored ids versus embedded objects.
-- There is no catalog editor at all, so the prompt's central proof - edit a price, see the run unchanged - has no place to happen.
-- An id that no longer resolves is indistinguishable from one that does: `labelOf` simply returns undefined (`records.ts:117-123`).
+- The guard is engine-authoritative and already runs on every boundary: create (`facade.ts:219`), restore before cloning and after (`:269`, `:279`), each phase end (`:307`), with `detachCatalogReferences` at the commit boundary and a re-check after (`:343-349`), and the dispatcher checks before a call (`dispatcher.ts:417`). None of these verdicts is published to the dashboard.
+- `restoreRun` refuses a snapshot whose catalog hash differs from the loaded catalog (`facade.ts:260-266`), and resume names the two short hashes when they differ (`manager.ts:1678`). The player meets this as a generic error, not a binding card.
+- The data is nearly all there: `RunIntegrityView.catalogBinding` already carries `runCatalogHash`, `currentCatalogHash` and `matches` (`protocol.ts:761-765`), built at `runs.ts:733-776`. It lacks a saved day, an id count and a status word.
+- The chip is an unlabelled truncation (`farm-summary.tsx:313-319`): 12 characters plus an ellipsis, no "short" label, no copy confirmation, and it disappears entirely when the hash is missing, so absence reads as nothing rather than "unavailable".
+- `RunIntegrityTabs` appears only after the player presses "Verify (read-only)" (`RunDetail.tsx:179-228`); the catalog binding is three clicks into an operator surface.
+- The only id-shaped table is the record chip list in the Integrity desk (`integrity-desk.tsx:139-164`); no row pairs an id with the definition the catalog resolves today.
+- There is no catalog diff: the catalog bundle is hashed as a whole (`loader.ts:421-428`) and the provenance register is a flat constant list (`evidence-card.tsx:230-247`), so nothing names which entry changed.
+- `RunIntegrityView` cannot represent a leak: the store view carries no reference scan, and the engine's `sharedCatalogReferences` returns objects without field paths (`catalog-reference.ts:96-103`).
+- A reload compare has no projection: the snapshots drawer shows seq, tick, clock and `stateHash` only (`history-desk.tsx:472-491`).
+- `runCatalogHash: runCatalogHash ?? 'not recorded'` puts a sentence in a hash field (`runs.ts:764`), which invites the UI to print it as if it were a hash.
 
 ## Proposed UX
 
-- **Binding chip** in the Guided Farm header beside the day badge: `🧷 Saved with catalog bundle ab12 · 3 stored ids`, with a "pinned" word, not a colour. It is one chip, not a panel; pressing it opens the Integrity desk on its Catalog Binding card.
-- **Catalog Binding card** in the Integrity desk, above the chain cards: bundle short hash first, full hash behind a "Show full hash" disclosure, saved day, id count, and a pinned badge. When the current catalog differs, both hashes appear on one line with the word "differs".
-- **Id row** (one row per stored reference): collection, stored id in monospace, resolved definition in a subordinate column, and a "copied id" badge. The definition is never merged into the id cell.
-- **Catalog diff card**: field, old value, new value, and a standing sentence "Affects new runs only - this run is pinned" whenever the run has a bundle.
-- **Leak probe** (labelled test, practice run only): pick a state field, inject a catalog object, and get either "No leak - this field stores ids" or an amber Leak card naming the field path and the object type. The live run is never touched.
-- **Reload compare**: press Reload, and see the stored id set before and after with added, removed and unchanged rows; a leaked object appears as `object @ field.path`, never as an id.
-- **Primary flow:** notice the chip -> open the binding card -> inspect one id row -> edit a practice catalog price -> read "Saved run unchanged" -> reload and compare -> run the leak probe.
-- **Unresolved id**: the row shows the stored id, the last known name in muted text, and the word "unresolved" - never an empty definition.
+- **Binding chip** in the Guided Farm run header beside the existing catalog chip: `🧷 Catalog bundle ab12… · pinned · 3 ids`. The full hash is on hover and Copy. Status is a word: `pinned` (saved = current), `changed` (saved ≠ current), `unavailable`.
+- **Binding card** (Integrity desk > Boundaries > Catalog binding): bundle short hash with copy, saved day, stored id count, and a two-column "Saved bundle / Current bundle" with a worded verdict (`matches`, `differs`, `unavailable`). A mismatch is a worded finding, not a colour.
+- **Id table**: one row per stored id - collection, stored id (monospace), resolved name today, and status `resolves` / `no longer resolves` / `not checked`. A `copied id` badge sits on the id column, never merged with the name.
+- **Catalog diff**: field, saved value, current value, and the fixed line "Affects new runs only - saved runs keep their stored ids" whenever the run is pinned. Empty: "The catalog matches this run."
+- **Practice catalog edit** (labelled test): edit one entry in a practice catalog; the preview names entry, old -> new and repeats the saved-run promise; confirming shows the diff card and the unchanged id table.
+- **Reload compare**: "Reload and compare" re-serializes the snapshot and lists added / removed / unchanged ids with counts that sum to the stored total; an embedded object is a leak row, not an id.
+- **Leak card**: red finding with field path and object type when the server publishes one; otherwise "No held reference was published for this run", never a green pass. Acknowledge and Report reuse the Findings card pattern (`integrity-desk.tsx:1154-1225`).
+- **Primary flow:** open the header chip -> read bundle, saved day and id count -> pick an id -> see id and definition side by side -> edit a practice catalog entry -> see the diff and the unchanged run -> reload and compare -> file or dismiss the receipt.
 - **Empty state:** "No saved run yet. Finish a run to pin it to a catalog bundle."
 
 ## Data and server needs
 
-- Add `catalogHash` (plus a short display form) to `SessionView` or `TurnContext`; neither carries it today (`protocol.ts:572-600`, `1191-1219`).
-- A `CatalogBindingView` in `protocol.ts`: `{ bundleHash, savedDay, idCount, pinned, mismatched, ids: { collection, storedId, resolvedName?, resolvedType? }[] }`.
-- A structured leak verdict with field paths from the walk in `sharedCatalogReferences` (`catalog-reference.ts:96-103`); today only objects are returned and only a count is thrown.
-- A practice catalog editor and a practice run route; `/api/catalog` is read-only (`config.ts:60-75`).
-- A reload-compare projection over the opening state and latest snapshot already stored by the run store (`run-store.ts:486`).
-- An "unresolved" representation: `resolved: null` with the raw id preserved.
-- The binding report export can reuse the report download pattern in `EvidenceCard` (`evidence-card.tsx:115-131`).
+- Extend `RunIntegrityView.catalogBinding` (`protocol.ts:761-765`) with `savedDay`, `storedIdCount`, `status: 'match' | 'mismatch' | 'unavailable'` and make `runCatalogHash` optional so "unavailable" is a state, not a sentence (`runs.ts:764`).
+- Add `storedIds: { collection, id, resolvedLabel, resolves }[]` (bounded) to the integrity route; the run state and `context.catalog` are both in hand at `runs.ts:713-720`.
+- Add a catalog diff projection: compare the manifest bundle register with the current one row by row; `catalogProvenanceRegister()` (`runs.ts:675`) already exposes the current register.
+- Add a reload compare built from `listSnapshots` / `readSnapshotStates` id sets, or a bounded `reloadCompare` block on the integrity route.
+- A leak report needs a read-only walker that returns field paths and object types on top of `sharedCatalogReferences` (`catalog-reference.ts:96-103`); until then the card keeps an honest unavailable state.
+- `redactSeeds` does not touch catalog hashes or ids; no redaction change is needed.
 
 ## Accessibility
 
-- Hashes are monospace, grouped and copyable; the short form is read first and the full value is one disclosure down.
-- The id and the definition are separated by column headers and by each cell's accessible name, so the distinction survives a screen reader.
-- The binding table is a real table with row headers; the leak card is reachable from its row with Enter.
-- Pinned, leaked, mismatched and unresolved are icon + word, never colour alone.
-- Reduced motion: the diff appears without sliding; sound is opt-in.
-- An unavailable hash is the word "unavailable" in its own cell shape, not a blank or a dash.
+- Hashes are grouped in 8-character blocks (`groupedHash`, `lens-library.tsx:36-39`), with the short form labelled "short" and Copy always yielding the full value.
+- Id and name are distinguished by column headers and a `copied id` badge, not by styling alone.
+- Pinned, changed, leaked and unavailable are icon + word in the accessible name, never colour alone.
+- Keyboard: the chip opens the card, arrows move between id rows, Enter opens a row, Escape closes it and returns focus to the chip.
+- 360 px: the id-versus-definition row stacks into two labelled lines with no horizontal scroll; Copy is a 44 px target named "Copy id COL-1".
+- Reduced motion: the diff appears without sliding; sound is opt-in and off by default.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows a catalog defines items and that the farm state records what the farm owns.
-- **Likely misconception:** "Editing the catalog changes my saved farm." The diff card answers with "Affects new runs only" and the chip answers with "pinned".
-- **First success:** editing a practice catalog price and seeing the saved run's ids and behaviour unchanged.
+- **Prerequisites:** the student knows a catalog defines items and that farm state records what the farm owns.
+- **Likely misconception:** "editing the catalog changes my saved farm" - the diff card says "affects new runs only" in the same view as the unchanged id.
+- **First success:** editing a practice catalog price and watching the saved run's id table stay identical.
 - **Teaching order:** binding chip -> id versus definition -> catalog edit -> reload compare -> leak probe.
-- **Safe practice:** the edit and the leak probe run on a practice catalog and a practice run, never the live one.
+- **Safe practice:** the edit and the leak probe run on a practice catalog and a practice run; the live run is never edited to demonstrate.
 
 ## Usability risks
 
-- **A catalog edit silently changes an old run** - prevention: the pinned chip and the diff card; recovery: file the finding and keep both hashes.
-- **An id is mistaken for its definition** - prevention: two labelled columns with different type; recovery: open the row to see both.
-- **A reload embeds objects** - prevention: the reload compare; recovery: the leak card names the field.
-- **Trust risk: a bundle hash that does not match the run** - prevention: saved and current hashes shown together with the word "differs"; recovery: report the mismatch, never show "matches".
+- **A catalog edit silently changes an old run** - prevention: the pinned chip and the diff card; recovery: file the finding with both hashes.
+- **An id is mistaken for its definition** - prevention: two labelled columns and the `copied id` badge; recovery: open the row to see both.
+- **A truncated hash is read as the full bundle id** - prevention: the short form is labelled and Copy yields the full hash; recovery: expand the row to compare both hashes.
+- **Trust risk: the chip says "pinned" while the current bundle differs** - prevention: saved and current hashes always shown together with a worded verdict; recovery: report the mismatch.
+- **A reload embeds catalog objects** - prevention: the reload compare flags non-id rows; recovery: the leak card names the field.
+- **A missing hash is read as a match** - prevention: the `unavailable` word occupies the hash slot; recovery: re-open the run from the store and show its last read time.
 
 ## Emotional experience and pacing
 
-- **Before:** curious - a catalog feels shared, so why not my farm?
+- **Before:** curious - catalogs are meant to be shared and edited.
 - **During:** careful comparison of id, definition and bundle, one row at a time.
-- **After:** secure when the edit leaves the run identical.
-- **Peak and ending:** the peak is the catalog edit leaving the saved run unchanged; the ending is a binding report the player would trust. Remove the unease that a save is a live window into a changing catalog.
+- **After:** secure when the edit leaves the saved run untouched.
+- **Peak and ending:** the peak is the catalog edit that changes nothing in the saved run; the ending is a binding report the player would trust to hand to a lender.
 
 ## Juice and feedback moments
 
-- **Binding verified** (level 1): the chip settles with both hashes matching and the word "pinned"; reduced motion: instant; sound: none.
-- **Catalog edit does not affect the run** (level 2): the diff card holds on "new runs only"; reduced motion: static; sound: none.
+- **Binding verified** (level 1): the two hashes settle side by side with a `matches` word; reduced motion: instant; sound: none.
+- **Catalog edit does not affect the run** (level 2): the diff card holds on "new runs only" while the id table stays still; reduced motion: static; sound: none.
 - **Leak found** (level 2): an amber card with the field path; reduced motion: static; sound: one low note, opt-in.
 
 ## Open questions
 
-- Should students ever edit the catalog, or only the operator?
-- How much of a hash is useful before it becomes noise - four characters, eight, or full on demand?
-- Should a run pin its bundle forever, or follow a catalog update by explicit choice?
-- Is the binding a student-facing concept or a developer diagnostic that happens to live in the Integrity desk?
+- Should students ever edit the catalog, or only the operator on the evidence side?
+- How much of a hash is useful before it is noise - 8, 12, or only the short form with Copy?
+- Should a run pin its bundle forever, or may the player choose to adopt a newer catalog?
 
 ## Acceptance criteria
 
@@ -123,30 +123,16 @@ Legend: yes = fully supported today; partial = some evidence or engine backing b
 - [ ] Stored state shows catalog ids, never object references.
 - [ ] A catalog edit between sessions does not change a saved run's stored ids or behaviour.
 - [ ] The run header shows the bundle it was saved against.
-- [ ] A held reference is shown as a leak with the field named.
+- [ ] The id row shows the stored id and the resolved definition as two labelled columns, never one merged value.
+- [ ] The bundle chip names the saved and current bundles together; a mismatch is a worded finding, not a colour.
+- [ ] The reload compare lists added, removed and unchanged ids with counts that sum to the stored total.
 - [ ] An unavailable hash says "unavailable", never "matches".
+- [ ] A held reference is shown as a leak with the field named, or as unavailable - never as a pass.
+- [ ] A test would fail if editing a catalog entry changed a saved run's stored id set.
 
 ## Core dependencies (out of scope)
 
-- Catalog loading and hashing, and the no-reference guard, are engine authority (`loader.ts:421-440`, `catalog-reference.ts:106-116`); the UI displays the binding and the guard verdict.
-- Serialization and reload of state belong to the engine; the compare view only shows what was stored.
-- A practice catalog editor and a field-path leak report are engine/server work before the diff and leak probes can exist.
-- If a bundle hash is not published, the binding card keeps an honest unavailable state.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
-- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
-- **Still open:**
-  - The no-reference guard is real but invisible: `createRun` (`facade.ts:219`), `restoreRun` before cloning and after (`facade.ts:269`, `279`), every phase commit (`facade.ts:307`, `349`) and every dispatch (`dispatcher.ts:396`) call `assertNoCatalogReferences`.
-  - The guard's failure is unhelpful even to a developer: `sharedCatalogReferences` returns objects (`catalog-reference.ts:96-103`) and `assertNoCatalogReferences` throws `farm state embeds N catalog object reference(s)` with no field path (`catalog-reference.ts:106-116`). A player could never act on it.
-  - `detachCatalogReferences` clones catalog-owned leaves at the commit boundary (`catalog-reference.ts:124-186`), which is why the guard can pass after event systems build records from catalog definitions - the mechanism the prompt wants explained is entirely hidden.
-  - The bundle hash exists in three places but never reaches the game: `LoadedCatalogBundle.hash` (`loader.ts:122-130`), `hashCatalogBundle` (`loader.ts:421-440`), `/api/catalog` `contentHash` (`protocol.ts:114-127`, route `config.ts:60-75`) and `RunManifestView.catalogHash` (`protocol.ts:159`; written at `run-manifest.ts:57-63`). The only render is the RunDetail Manifest card (`RunDetail.tsx:271-275`).
-  - `$catalog` is defined in the frontend store (`api/queries.ts:19`) but no component consumes it; only the prefetch loop touches it (`queries.ts:82`).
-  - `TurnContext` (`protocol.ts:1191-1219`) and `SessionView` (`protocol.ts:572-600`) carry no catalog identity, so the Guided Farm header cannot show a pinned bundle even if it wanted to.
-  - Records are single-line objects: the office list renders `record.id` and `record.label` together (`office-dialog.tsx:568-590`), and the Integrity desk's Selected record shows id, label and a Copy id button in one row (`integrity-desk.tsx:596-611`) - there is no column that separates "what was stored" from "what the catalog resolves it to today".
-  - No reload compare exists; the closest surface is the replay frame/diff view (`RunDetail.tsx:284-484`), which compares engine states, not stored ids versus embedded objects.
-  - There is no catalog editor at all, so the prompt's central proof - edit a price, see the run unchanged - has no place to happen.
-  - An id that no longer resolves is indistinguishable from one that does: `labelOf` simply returns undefined (`records.ts:117-123`).
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.
+- Catalog loading and hashing (`loader.ts:421-428`) and the no-reference guard (`catalog-reference.ts:106-116`) are engine authority; the UI only displays the binding and the verdict.
+- Serialization and reload of state belong to the engine; the compare view shows what was stored.
+- Field-level leak paths and object types need an engine-side walker over `sharedCatalogReferences`; the dashboard cannot invent them.
+- If the bundle hash or the current catalog is not published, the binding card keeps an honest unavailable state.

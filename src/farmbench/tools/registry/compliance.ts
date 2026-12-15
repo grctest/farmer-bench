@@ -548,10 +548,8 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         // Named-requirement filings: one report_type per
-        // COMPLIANCE_FILING_REQUIREMENTS id records the filed day on the
-        // applications seam; the finance Night sweeper evaluates
-        // evaluateComplianceFiling(filedDay vs dueDay) and auto-posts any
-        // penalty plus a reputation hit.
+        // COMPLIANCE_FILING_REQUIREMENTS id records the filed day; the Night
+        // sweeper posts penalties plus a reputation hit for late filings.
         const requirement = COMPLIANCE_FILING_REQUIREMENTS.find(
           (candidate) => candidate.id === reportType,
         );
@@ -805,12 +803,10 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'compliance',
       action: 'get_force_majeure',
       phase: '*',
-      // Force-majeure triple (kept as-is): forceMajeureEligible
-      // (programs.ts) gates the zero-trafficability filing,
-      // forceMajeureClaimStatus (marketing-contracts.ts) gates delivery
-      // relief on evidence, and forceMajeureGranted (operational-rule-
-      // helpers.ts, used here) gates the Night deadline extension and
-      // audit/penalty waiver in finance-system.ts.
+      // Force-majeure triple, all distinct: forceMajeureEligible (programs.ts)
+      // gates the zero-trafficability filing, forceMajeureClaimStatus
+      // (marketing-contracts.ts) gates delivery relief on evidence, and
+      // forceMajeureGranted (used here) gates the Night extension and waiver.
       description: 'Evaluate force majeure.',
       invoke: (state, args) => {
         const input = asRecord(args);

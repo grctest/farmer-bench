@@ -99,7 +99,10 @@ import {
 import { advanceSupplyShocks } from './supply-shocks.ts';
 import { systemSeed } from './system-seed.ts';
 import type { TickSystem } from './tick.ts';
-import { finishedGoodSaleGate } from './value-added-processing.ts';
+import {
+  finishedGoodSaleGate,
+  gradedLotSettlementBlock,
+} from './value-added-processing.ts';
 
 declare module './markets.ts' {
   interface FuturesPosition {
@@ -207,14 +210,9 @@ export function marketRealizedLossObservation(
 }
 
 /**
- * Nightly grade-ageing writer for bushel grain lots (DRYER-007). Grades follow
- * the storage-quality authority `grainGradeAfterStorageDays` and the lot's
- * persisted storage entry date. Single-writer rule: lots whose storability is
- * owned by the crop-quality sweep, root weight units, forage and produce lots
- * are skipped so no second writer regrades them in the same tick. The function
- * is idempotent within a tick because the grade is a pure function of elapsed
- * days. Owner: market Night pass; Sync: shrunk quantities flow in, so the aged
- * grade rides the same canonical inventory write.
+ * Nightly grade-ageing writer for bushel grain lots from the storage-quality
+ * authority and entry date. Single-writer rule: lots owned by another sweep, root
+ * weight, forage and produce are skipped; idempotent within a tick.
  */
 export function ageStoredGrainGradesNight(
   inventory: readonly FarmState['inventory'][number][],
@@ -562,14 +560,9 @@ export function createMarketSystem(
         const currentOrdinal = clock.yearIndex * 365 + clock.day;
         let storageLossCents = 0;
         let heatingLossCents = 0;
-        // T4: prep-gated Night shrink. A fresh prep record (swept/baited within
-        // the freshness window) cuts spoilage in every ruleset, including
-        // `standard`; an absent, stale or partial record prices as unprepped.
-        // Wet bins take the hourly wet-bin spoilage helper with the bin prep
-        // multiplier, unprepped lots take calibrated grain-quality decay, and
-        // staged lots outside a bushel bin take open-air exposure loss.
-        // Warm-grain predicate: the lot's bin-entry temperature is the
-        // authority when recorded; otherwise use the provisional assumption.
+        // T4: prep-gated Night shrink. A fresh prep record (swept/baited in the freshness window) cuts spoilage in every ruleset, including `standard`; absent, stale or partial prices as unprepped.
+        // Wet bins take the hourly wet-bin helper with the prep multiplier, unprepped lots calibrated grain-quality decay, and staged lots outside a bushel bin open-air exposure loss.
+        // Warm-grain predicate: the lot's bin-entry temperature is the authority when recorded; otherwise use the provisional assumption.
         const PROVISIONAL_WARM_GRAIN_TEMP_C = 25;
         const structuresById = new Map(
           next.structures.map((structure) => [structure.id, structure]),
@@ -611,12 +604,9 @@ export function createMarketSystem(
           const grainLot = lot.unit === 'bu';
           const rootLot = isRootWeightUnit(lot.unit);
           const oilseedLot = isOilseedWeightLot(lot);
-          // Single writer for root-lot decay: the agronomy Night pass owns
-          // storability-based shrink and regrading through
-          // `advanceStoredCropQuality`. Skipping root weight units here avoids
-          // a second market shrink and a duplicate `storage` ledger debit in
-          // the same tick. Root lots without a storage record stay unchanged;
-          // grain and oilseed lots keep this canonical shrink path.
+          // Single writer for root-lot decay: the agronomy Night pass owns storability-based
+          // shrink and regrading via `advanceStoredCropQuality`. Skipping root weight units avoids
+          // a second shrink and duplicate `storage` debit; roots without a storage record stay unchanged, grain/oilseed keep this path.
           if (rootLot) {
             return lot;
           }
@@ -1548,6 +1538,20 @@ function limitOrderFillHandling(
       },
     };
   }
+  // A graded lot past its dated shelf life (or in withdrawal) must be blocked
+  // here too: the fill below settles through `sellSpotLot`, whose own gate
+  // throws, and an unblocked Night fill would turn that into a harness fault.
+  const gradedBlock = gradedLotSettlementBlock(state, lot, clock);
+  if (gradedBlock !== null) {
+    return {
+      ...empty,
+      block: {
+        code: gradedBlock.code,
+        reason: gradedBlock.reason,
+        enablingTool: gradedBlock.enablingTool,
+      },
+    };
+  }
   const byproduct = byproductSaleGate(lot.productId);
   if (!byproduct.sellable) {
     return {
@@ -1674,13 +1678,9 @@ function limitOrderFillHandling(
 }
 
 /**
- * Evaluates parked `limit_order` queue rows against the engine close. The
- * caller-supplied `amountCents` is only the crossing threshold; the executed
- * price is always the engine quote, so a forged limit price cannot mint cash.
- * Lots failing lien, identity, finished-good or severe-moisture gates are
- * rejected before `sellSpotLot` is called, with a specific enabling tool.
- * Filled orders settle through `sellSpotLot` and unfilled orders expire with a
- * notice on their due day. All other scheduled-item kinds are left untouched.
+ * Evaluates parked limit orders against the engine close: the caller amount is
+ * only the crossing threshold, the engine quote is the executed price, and gated
+ * lots are rejected with a specific enabling tool. Other item kinds are untouched.
  */
 export function settleLimitOrdersNight(
   state: FarmState,
@@ -1944,12 +1944,8 @@ export function optionPositionMarks(
 }
 
 /**
- * Combined nightly mark report: one `{positionId, pnlCents,
- * marginBalanceCents, marginFloorCents}` row per futures and open option
- * position. Purpose: exposes the mark, margin and floor the Night pass
- * persists so a caller can reconcile them without re-deriving the maths.
- * Owner: market-system. Sync: read-only; the same authorities price the
- * persisted marks below.
+ * Combined nightly mark report: one mark, margin and floor row per futures and
+ * open option position, read-only from the same authorities that persist them.
  */
 export function nightlyPositionMarks(
   state: FarmState,

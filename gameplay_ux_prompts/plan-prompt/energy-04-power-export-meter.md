@@ -38,6 +38,8 @@ You already own a solar array or turbine; now you learn that the power you do no
 | Inspect settlement | Receipt history | - | Past exports with dates and amounts |
 | View outage | Power banner | - | Grid-down status and next enabling action |
 
+- **Meter controls:** metered kWh and the price are read-only text with a "Your meter sets this" note and no input control at all; the Sell button states the dollar quote and the export share on its face, and the history filters are pickers of date and source site.
+
 ## Screens and panels
 
 - **Power panel:** grid status, total generation, on-farm use, surplus and the export meter as a labeled dial.
@@ -53,6 +55,8 @@ You already own a solar array or turbine; now you learn that the power you do no
 - **Outage:** the Sell button is disabled with a plain reason; no cash is minted.
 - **Lien:** proceeds are held with an explanation and a link to the lien, not silently swallowed.
 - **Duplicate:** "Already sold for this meter reading" with a link to the receipt.
+- **Deal before commitment:** the sell confirm repeats metered kWh, the 50% share, the $0.08/kWh price and the net quote including any lien deduction on one card before the sale posts.
+- **Receipt stage:** the export receipt stays in the dialog - kWh exported, price, gross, lien deduction, net, ledger line - with "Back to power panel", and the meter resets visibly behind it.
 
 ## Progression and unlocks
 
@@ -80,6 +84,8 @@ You already own a solar array or turbine; now you learn that the power you do no
 - The quote is announced as "Your exported power is worth $X".
 - Keyboard path from the power panel to the Sell confirm.
 - Color is not the only outage signal; reduced motion keeps the dial static.
+- The meter card and receipt fit 360 px with no horizontal overflow; the Sell and history controls are at least 44 px targets.
+- Axe reports no serious or critical violations in the export dialog; the meter's accessible name carries the number and unit ("1,240 kWh metered"), matching the visible dial text.
 
 ## Player mental model and learnability
 
@@ -95,6 +101,8 @@ You already own a solar array or turbine; now you learn that the power you do no
 - **Double-counting export with the contract** - prevention: the two actions are separate with separate receipts; recovery: the history table shows source site, metered and exported kWh.
 - **Selling during a grid outage** - prevention: the Sell button is disabled with the outage days; recovery: a retry appears when the grid clears and no cash was minted.
 - **Assuming a lien vanished** - prevention: the receipt shows gross, lien deduction and net; recovery: the held amount links to the lien and its release path.
+- **A read-only field mistaken for a broken one** - prevention: the value reads as text, not a disabled input, with "Your meter sets this" beside it; recovery: the quote explains the meter's value in dollars.
+- **A meter with no reading shown as zero** - prevention: the card says "no reading yet" and disables Sell; recovery: it links to "Settle your energy contract first".
 
 ## Emotional experience and pacing
 
@@ -124,6 +132,11 @@ You already own a solar array or turbine; now you learn that the power you do no
 - [ ] A duplicate sale is refused and linked to the earlier receipt.
 - [ ] Lien-blocked proceeds are explained, not hidden.
 - [ ] Meter, receivable and cash survive save and year boundary.
+- [ ] No editable kWh or price control exists; the meter value is read-only text with its source named.
+- [ ] The quote, including any lien deduction, is visible before the sale and the receipt reconciles to it.
+- [ ] The export receipt stays in the dialog and the meter visibly resets.
+- [ ] The meter card at 360 px has no horizontal overflow and no serious or critical axe violations.
+- [ ] Outage, duplicate and lien states each show a plain reason and a next action.
 
 ## Core dependencies (out of scope)
 

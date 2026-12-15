@@ -41,6 +41,7 @@ A contract lands on your desk with clauses you skim and a deadline you almost mi
 | Dispute help | Negotiation card | Dispute details | Advice for the negotiation path |
 | Release lien | Sale gate | Asset, proof | Clears the lien before a sale |
 | Cancel consult | Consult card | Confirmation | Standing and fee outcome stated |
+| Send a contract for review | Contract card | Contract from an inbox picker (counterparty, value, deadline - never a typed id); brief with examples; fee $300 fixed | The reply day is computed against the signing date, and a miss shows "replies after the signing date" before Submit |
 
 ## Screens and panels
 
@@ -59,6 +60,8 @@ A contract lands on your desk with clauses you skim and a deadline you almost mi
 - **At a sale with a lien:** the sale is blocked with the reason and the release path; no silent netting.
 - **Standing:** the panel says "The lawyer does not affect buyer or lender standing" unless a real caller proves otherwise; never a fake reputation bar.
 - A second opinion is available if the confidence is low.
+- **In-dialog receipt:** the consult receipt states the $300 fee, reply day and "under review - do not sign yet"; the verdict persists on the contract card as a state (cleared / flagged / do-not-sign), never a toast; a lien release ends with its own receipt (asset, lien amount, holder, cleared). Each stays until dismissed.
+- Before paying, the panel shows the deal as one block (fee, reply day, signing date, whether the reply arrives in time), so the timing decision is made with both dates on screen.
 
 ## Progression and unlocks
 
@@ -91,6 +94,8 @@ A contract lands on your desk with clauses you skim and a deadline you almost mi
 - Verdict headlines are announced in a live region when the reply lands.
 - Reduced motion removes paper-shuffle animations; the clause list carries the detail.
 - Long contracts collapse by section with a summary before the full text.
+- At 360 px the clause list, negotiation table and sale-gate banner stack with no horizontal overflow, and "Ask a lawyer"/"Release" keep 44 px targets.
+- Axe is clean for serious/critical; risk chips are named by their visible words ("High risk") and the verdict headline is the reply card's accessible name.
 
 ## Player mental model and learnability
 
@@ -106,6 +111,8 @@ A contract lands on your desk with clauses you skim and a deadline you almost mi
 - **Ignoring a do-not-sign verdict** - prevention: the sign button changes state after the verdict; recovery: the verdict explains the risk and opens renegotiation.
 - **Selling a pledged asset without releasing the lien** - prevention: the sale-gate banner shows the lien amount and holder; recovery: the release flow is linked from the banner and the banner persists until released.
 - **Assuming the lawyer changes reputation** - prevention: the panel states there is no standing effect unless a real caller exists; recovery: no fake reputation bar is shown.
+- **An unclassified clause read as standard** - prevention: unreviewed clauses show "not assessed", never a green Standard chip; recovery: the verdict lists what was and was not reviewed.
+- **A disabled "Release lien" with no reason** - prevention: the button states the missing proof ("needs the release document") beside it; recovery: the flow links to requesting it from the lien holder.
 
 ## Emotional experience and pacing
 
@@ -137,6 +144,11 @@ A contract lands on your desk with clauses you skim and a deadline you almost mi
 - [ ] A duplicate request does not double-charge.
 - [ ] The lawyer's standing effect is stated honestly, not faked.
 - [ ] Cancelled or failed reviews leave cash and NAV intact.
+- [ ] The review receipt stays in-dialog and the verdict persists on the contract card; signing is gated by the verdict state.
+- [ ] The reply day and signing date are compared before paying, and a too-late engagement warns with both actions.
+- [ ] The contract is chosen from an inbox picker named by counterparty and deadline - no id is ever typed.
+- [ ] At 360 px there is no horizontal overflow, targets meet 44 px, and the inbox-to-verdict path is keyboard-complete with Escape and focus return.
+- [ ] Axe is clean for serious/critical, an unassessed clause reads "not assessed", and a test names the lien-blocks-sale and no-double-charge rules.
 
 ## Core dependencies (out of scope)
 

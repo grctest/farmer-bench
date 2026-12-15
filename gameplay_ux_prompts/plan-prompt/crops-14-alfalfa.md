@@ -41,6 +41,9 @@ You plant hay once and live with the stand for years. The fantasy is quiet forag
 | Replant | Stand panel | Seed (17.5 lb/ac), machine | Starts a fresh stand after failure |
 | View cure forecast | Field card forecast strip | - | Five-day rain and humidity outlook |
 
+- **Cut planner controls:** cut day is a select of the forecast's open days, not a typed date; field, cutter, crew and baler are pickers that list only what is free today, with a busy machine shown disabled and the reason in the option.
+- **Bale and sale numbers:** the moisture reading is read-only with a % unit; sell tonnes are bounded by the lot's stored tonnes (step 0.1 t) and default to the full lot; replant seed defaults to 17.5 lb/ac scaled to the field's acreage; lime tonnes default to the rate that closes the pH gap (0-4 t/ac) with cost per tonne shown live.
+
 ## Screens and panels
 
 - **Alfalfa field card:** acreage, "Year 2 of 3" stand badge, cuts remaining, per-cut stage chips, soil pH chip, trafficability chip, next-cut countdown.
@@ -59,6 +62,8 @@ You plant hay once and live with the stand for years. The fantasy is quiet forag
 - **Rain on the windrow:** a visible event, a grade downgrade, and a recovery option (turn or dry) when available.
 - **After sale:** the sale ticket and ledger line. US No.2 and Sample must visibly show their discount, not just quietly pay less.
 - **Stand aging:** each season's card shows the decline in cut potential. Never hide the floor behind a friendly number.
+- **Receipt stage:** the bale, store and sale dialogs keep their result inside the dialog - tonnes, moisture, grade, price and net - with "Do another lot"; the windrow card behind it updates instead of the dialog closing into a toast.
+- **Deal on the Review step:** the cut planner restates field, chosen day, expected tonne range and grade risk on one screen before the blade drops; the bale confirmation restates moisture and the heat risk before the bale is tied.
 
 ## Progression and unlocks
 
@@ -89,6 +94,8 @@ You plant hay once and live with the stand for years. The fantasy is quiet forag
 - Numbers use tabular figures with units (t, ac, %, $/t).
 - Reduced motion disables weather-map animation and shows a text forecast summary instead.
 - Screen readers announce cut results and inbox receipts; all controls are native or explicitly roled, with AA contrast.
+- The cut planner, moisture meter and hay barn fit 360 px in one column with no horizontal overflow; the moisture input and band chips are at least 44 px tall.
+- Axe reports no serious or critical violations with the cut planner open; the moisture chip's accessible name carries the number and band ("24 percent, severe - above 22"), matching its visible text.
 
 ## Player mental model and learnability
 
@@ -104,6 +111,8 @@ You plant hay once and live with the stand for years. The fantasy is quiet forag
 - **Cutting into a rain window** - prevention: the five-day cure forecast sits on the cut planner; recovery: rain on the windrow shows a grade downgrade and a turn or dry option.
 - **Mistaking stand-age decline for a bad year** - prevention: the "Year 2 of 3" badge and per-season cut potential stay visible; recovery: the stand review explains the rotate-out bonus.
 - **Selling a discounted lot without noticing** - prevention: the sale ticket shows grade and moisture discount; recovery: the lot drawer keeps the ticket inspectable.
+- **A disabled Cut or Bale with no visible reason** - prevention: the button names the missing crew, machine or open window on its face; recovery: the same line links to the crew panel or the next open day.
+- **A missing moisture reading read as dry** - prevention: the meter says "no reading" and blocks baling instead of showing 0%; recovery: it offers a re-test or a bale-anyway with the risk recorded.
 
 ## Emotional experience and pacing
 
@@ -134,6 +143,11 @@ You plant hay once and live with the stand for years. The fantasy is quiet forag
 - [ ] Grade discounts appear on the sale ticket, not only in the ledger.
 - [ ] The rotation bonus is previewed when planning the following crop.
 - [ ] The full loop is completable with a keyboard only.
+- [ ] Field, cutter, crew and baler are pickers; no player surface accepts a typed field or machine id.
+- [ ] Bale moisture is bounded (8-30%), unit-labelled (%), and the sell quantity is bounded by the stored lot.
+- [ ] The cut planner's tonne figure is labelled an estimate and the receipt shows the settled tonnes, grade and price.
+- [ ] The cut planner and hay barn at 360 px have no horizontal overflow and no serious or critical axe violations.
+- [ ] Escape closes every hay dialog and returns focus to the windrow or field card with the draft intact.
 
 ## Core dependencies (out of scope)
 

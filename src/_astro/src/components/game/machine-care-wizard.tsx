@@ -1,10 +1,11 @@
 import { useReducer, useState } from 'react';
 import type { TurnContext } from '@/api/types.ts';
-import { ActionWizard, PreviewPanel } from '@/components/common/game-flows';
+import { PreviewPanel } from '@/components/common/game-flows';
 import { Button } from '@/components/ui/button';
 import { machineChoices, machinePlan } from '@/game/machine-plan';
 import type { GameActionView } from '@/game/types';
 import { initialWizard, wizardReducer } from '@/game/wizard';
+import { ChoreWizard } from '@/components/common/chore-wizard';
 
 const MACHINE_TOOL =
   /machine|equipment|implement|tractor|combine|planter|sprayer|trailer|repair|service|maintenance|fuel/i;
@@ -52,7 +53,8 @@ export function MachineCareWizard({
   };
 
   return (
-    <ActionWizard
+    <ChoreWizard
+      roundsLeft={context.session.roundsLeft}
       title="Machine care"
       steps={[
         { id: 'machine', label: 'Machine' },
@@ -158,6 +160,6 @@ export function MachineCareWizard({
           )}
         </div>
       )}
-    </ActionWizard>
+    </ChoreWizard>
   );
 }

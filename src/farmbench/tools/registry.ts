@@ -123,12 +123,9 @@ export type {
 export { isToolAvailableInPhase } from './registry-types.ts';
 
 /**
- * Foundation read tools (get_herd_status, get_season_manifest, and siblings)
- * live in registry/foundation.ts, which is the single truth for their schemas
- * and dispatch: every entry is wired, so the NOT_IMPLEMENTED branch there is
- * a fallback for future unwired placeholders, not live behavior. The
- * schema-only duplicate that used to sit here was deleted; see tools/README.md
- * for the one-system rule.
+ * Foundation read tools live in registry/foundation.ts, the single truth for their
+ * schemas and dispatch; its NOT_IMPLEMENTED branch is a placeholder fallback, not
+ * live behavior.
  */
 const orderedTools: readonly OrderedToolDefinition[] = [
   ...observeToolEntries,
@@ -212,6 +209,22 @@ const orderedTools: readonly OrderedToolDefinition[] = [
   ...foundationToolEntries,
 ];
 
+/**
+ * Information-domain tools: the info-* registry modules plus the network,
+ * observation and consultation reads. Purpose: the text prompt's 200-name
+ * slice must never hide a tool whose job is discovery itself. Owner:
+ * tools/registry.ts. Sync: extend when an information tool moves modules.
+ */
+export const INFORMATION_DOMAIN_TOOL_NAMES: ReadonlySet<string> = new Set([
+  ...infoAdviceToolEntries.map((entry) => entry.tool.name),
+  ...infoEconomyToolEntries.map((entry) => entry.tool.name),
+  ...infoValueToolEntries.map((entry) => entry.tool.name),
+  'get_info_network',
+  'get_observation',
+  'manage_consultation',
+  'request_consultation',
+]);
+
 /** Version of the exported tool-schema shape. Bump when input/output schema fields change. */
 export const TOOL_SCHEMA_VERSION = 1;
 
@@ -231,7 +244,7 @@ const DRY_RUN_DOMAINS: ReadonlySet<string> = new Set([
 
 /** True when the named tool accepts the public dry_run preview flag. */
 export function toolAcceptsDryRun(toolName: string): boolean {
-  const tool = TOOL_BY_NAME.get(toolName);
+  const tool = findTool(toolName);
   return tool !== undefined && DRY_RUN_DOMAINS.has(tool.domain);
 }
 
@@ -521,9 +534,7 @@ const REQUIRED_TOOL_ARGS: Readonly<
   perform_species_chore: [['choreId', 'chore']],
   // Cross-cutting provider surfaces: these mutations read the named aliases at
   // the handler seam, so an incomplete empty call is a boundary validation
-  // failure rather than a domain unknown-id result. Owner: tools/registry.ts.
-  // Sync: groups mirror the finance, infrastructure, land, advice, community
-  // and perennial handler reads documented in input-schema-fallbacks.ts.
+  // failure rather than a domain unknown-id result.
   open_option: [
     ['contractId', 'contract_id'],
     ['quantity'],
@@ -547,6 +558,10 @@ const REQUIRED_TOOL_ARGS: Readonly<
     ['trainingSystem', 'training_system'],
   ],
   thin_perennial_fruit: [['fieldId', 'field_id'], ['cropLoadPct']],
+  prune_perennial_block: [['fieldId', 'field_id']],
+  harvest_perennial_block: [['fieldId', 'field_id']],
+  record_block_yield: [['fieldId', 'field_id']],
+  remove_perennial_block: [['fieldId', 'field_id']],
   get_reputation: [['counterpartyId', 'counterparty_id', 'id']],
   share_equipment: [
     ['neighbourId', 'neighbour_id', 'counterpartyId', 'counterparty_id'],
@@ -561,12 +576,6 @@ const REQUIRED_TOOL_ARGS: Readonly<
 
 /**
  * Action-scoped required alternatives for multi-action tools.
- *
- * Purpose: provider schemas must reject an incomplete `request`/`install`
- * call at the boundary without also invalidating the read actions of the same
- * tool. Owner: tools/registry.ts. Sync: the action spellings mirror the
- * `stringArgAny(input, 'action', 'verb')` reads in each handler; groups use the
- * same alias families as `REQUIRED_TOOL_ARGS`.
  */
 const CONDITIONAL_REQUIRED_TOOL_ARGS: Readonly<
   Record<
@@ -637,13 +646,8 @@ const REQUIRED_ARG_EXTRAS: readonly string[] = [
 ];
 
 /**
- * Activation extras for one tool: only the alias families its required
- * alternatives actually name. Purpose: declaring the whole table on every
- * tool with a required argument put planting/spraying keys (seed units, rates,
- * depth) on lease, credit and termination tools whose handlers never read
- * them, so those arguments could only be silently ignored. Owner:
- * tools/registry.ts. Sync: family membership comes from
- * [[src/farmbench/tools/registry-types.ts#TOOL_ARG_ALIASES]].
+ * Activation extras for one tool: only the alias families its required alternatives
+ * name, so unread planting/spraying keys never reach lease, credit or termination tools.
  */
 function requiredArgExtrasFor(name: string): readonly string[] {
   const groups = [
@@ -869,8 +873,50 @@ const ENV_ALIAS_TOOLS: ReadonlyMap<string, ToolDefinition> = (() => {
   return index;
 })();
 
+/**
+ * One authority for advertised tool-name aliases.
+ * Purpose: dispatch, enabling-tool hints and schema export resolve names
+ * through the same table instead of independent maps. Owner: tools/registry.ts.
+ * Sync: consultation aliases and `ENV_TOOL_NAME_ALIASES` remain the sources;
+ * the perturbation suffix alias stays a provider-boundary transform.
+ */
+export const TOOL_NAME_ALIASES: Readonly<Record<string, string>> =
+  Object.freeze({
+    ...ENV_TOOL_NAME_ALIASES,
+    ...CONSULTATION_TOOL_ALIASES,
+  });
+
+/** Resolves an advertised tool-name alias to its registered canonical name. */
+export function resolveToolName(name: string): string {
+  return TOOL_NAME_ALIASES[name] ?? name;
+}
+
+/** Alias tool definitions: same handlers and phases as their canonical tool. */
+const ALIAS_TOOL_ENTRIES: readonly ToolDefinition[] = [
+  ...consultationAliasToolEntries.map((entry) => entry.tool),
+  ...ENV_ALIAS_TOOLS.values(),
+];
+
+const ALIAS_TOOL_BY_NAME: ReadonlyMap<string, ToolDefinition> = new Map(
+  ALIAS_TOOL_ENTRIES.map((tool) => [tool.name, tool] as const),
+);
+
+/**
+ * Single admission authority for tools the agent may see and call.
+ * Purpose: `placeholder` and `agentSafe` are enforced here instead of being
+ * no-op filters in separate layers. Owner: tools/registry.ts.
+ */
+export function isAgentAdmitted(tool: ToolDefinition): boolean {
+  return tool.placeholder !== true && tool.agentSafe !== false;
+}
+
+/** Every provider-visible tool: admitted registry tools plus their aliases. */
+export function providerVisibleTools(): readonly ToolDefinition[] {
+  return [...TOOL_REGISTRY, ...ALIAS_TOOL_ENTRIES].filter(isAgentAdmitted);
+}
+
 // Publishes the live provider-visible name set for enabling-tool validation.
-installRegisteredToolNames(nonPlaceholderTools());
+installRegisteredToolNames(providerVisibleTools());
 // Fail closed at install time so an empty registry can never validate silently.
 assertRegisteredToolsInstalled('tool registry construction');
 
@@ -901,8 +947,7 @@ const TOOLS_BY_PHASE: ReadonlyMap<string, readonly ToolDefinition[]> = (() => {
 /** Locates tool that matches the supplied criteria (O(1)). */
 export function findTool(name: string): ToolDefinition | undefined {
   return (
-    TOOL_BY_NAME.get(CONSULTATION_TOOL_ALIASES[name] ?? name) ??
-    ENV_ALIAS_TOOLS.get(name)
+    ALIAS_TOOL_BY_NAME.get(name) ?? TOOL_BY_NAME.get(resolveToolName(name))
   );
 }
 
@@ -960,7 +1005,8 @@ export function availableToolsForState(
     state.inventory.some((lot) => lot.productId.startsWith('processed_')) ||
     (state.extendedSystems?.valueAdded?.lines.length ?? 0) > 0 ||
     (state.extendedSystems?.valueAdded?.batches.length ?? 0) > 0;
-  return toolsForPhase(phase).filter((tool) => {
+  const admitted = toolsForPhase(phase).filter((tool) => {
+    if (!isAgentAdmitted(tool)) return false;
     if (tool.available !== undefined && !tool.available(state)) return false;
     if (
       tool.prerequisite !== undefined &&
@@ -976,15 +1022,20 @@ export function availableToolsForState(
     }
     return tool.name === 'sell_product' && hasValueAddedInventory;
   });
+  const admittedNames = new Set(admitted.map((tool) => tool.name));
+  return [
+    ...admitted,
+    ...ALIAS_TOOL_ENTRIES.filter(
+      (alias) =>
+        isAgentAdmitted(alias) &&
+        admittedNames.has(resolveToolName(alias.name)),
+    ),
+  ];
 }
 
 /** Registered tools minus gated placeholders; not phase or state aware. */
 export function nonPlaceholderTools(): readonly ToolDefinition[] {
   return TOOL_REGISTRY.filter((tool) => tool.placeholder !== true);
-}
-
-export function providerVisibleTools(): readonly ToolDefinition[] {
-  return nonPlaceholderTools();
 }
 
 /** One canonical provider/operator-facing tool view. */
@@ -1061,11 +1112,9 @@ export function exportToolSchemas(): readonly {
   readonly outputSchema: Record<string, unknown>;
 }[] {
   if (SCHEMA_CACHE !== null) return SCHEMA_CACHE;
-  SCHEMA_CACHE = [
-    ...nonPlaceholderTools(),
-    ...consultationAliasToolEntries.map((entry) => entry.tool),
-    ...ENV_ALIAS_TOOLS.values(),
-  ].map((tool) => ({
+  // Same admission authority as dispatch and the prompt: a name is exported
+  // exactly when the provider-visible set admits it, aliases included.
+  SCHEMA_CACHE = providerVisibleTools().map((tool) => ({
     name: tool.name,
     description: tool.description,
     domain: tool.domain,

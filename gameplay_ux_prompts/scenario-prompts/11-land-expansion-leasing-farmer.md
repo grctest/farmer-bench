@@ -48,6 +48,8 @@ You are building something bigger than one field: every parcel you add is a bet 
 | Repair a burst pipe / failed asset | Water card > Alert | Asset | Posts deterministic repair cost and restores capacity |
 | Buy / lease a machine | Workforce > Machinery | Machine, term | Adds capacity; the fleet card shows condition and fuel |
 
+- **Bid, lease and credit controls:** the bid is a number bounded by cash plus borrowing headroom with the reserve shown only as context; parcel, lease, machine and water source are pickers; the lease term is a select that previews the notice window, and the credit amount is bounded by the product limit, defaulting to the next installment need.
+
 ## Screens and panels
 
 - **Land desk header:** owned acres, leased acres, cash, debt, NAV, next three deadlines as chips, and a covenant status light.
@@ -66,6 +68,9 @@ You are building something bigger than one field: every parcel you add is a bet 
 - **After commitment:** parcel or lease card created, disbursement or payment posted, NAV delta, and a journal line ("Leased 120 acres, flex rent; first installment due in 14 days").
 - **Warnings:** rent due soon, notice window closing, covenant near breach, water right curtailed, burst pipe blocking a field, machine capacity short for the acres.
 - **Never hide:** that a rent is an installment of a larger annual obligation, that a flex rent is an estimate until the trigger settles, or which lien blocks a sale.
+
+- **Deal before commitment:** the acquisition preview puts price or rent, fees, closing costs, cash before -> after, debt change and the deadline it lands against on one sheet; a flex or crop-share rent is labelled "estimate until settlement".
+- **In-dialog receipt:** after a win or a signature the dialog keeps the parcel or lease card, the posted disbursement or rent schedule, and the NAV delta split into land, machinery, water, automation, cash and debt - with "View the ledger".
 
 ## Progression and unlocks
 
@@ -97,6 +102,9 @@ You are building something bigger than one field: every parcel you add is a bet 
 - Reduced motion turns off map transitions and count-ups; NAV values appear final.
 - 8th-grade copy; "crop-share", "flex lease", "basis" and "covenant" are explained on first use.
 
+- At 360 px the parcel drawer, auction sheet and lease board stack with no horizontal overflow; the parcel map's table alternative exists at every width, money and acres are tabular, and bid, confirm and notice controls are 44 px targets.
+- Axe reports no serious or critical violations with the Land desk and the buy or lease dialogs open; tenure and covenant states are words plus icons, and button names match their visible labels ("Submit bid").
+
 ## Player mental model and learnability
 
 - **Prerequisites:** farmland can be owned or rented; rent is a recurring obligation; a loan must be serviced; water and machines are required to farm.
@@ -111,6 +119,9 @@ You are building something bigger than one field: every parcel you add is a bet 
 - **Flex or crop-share rent is read as fixed cost** - prevention: the row labels it "estimate until settlement" and shows last year's settled amount; recovery: the settlement receipt reconciles to the shared price.
 - **New acres are assumed to be workable** - prevention: the acquisition preview shows machine and crew capacity for the added acres; recovery: link to lease or hire capacity.
 - **NAV is read as cash** - prevention: NAV is labeled as value including land, machines and water, with the cash line separate; recovery: the breakdown shows each bucket.
+
+- **The credit dialog defaults to a disabled product or an over-limit amount** - prevention: the first usable product is preselected and the amount is clamped to the limit with the headroom shown; recovery: the field explains the cap and the next step.
+- **A missing water-right volume reads as zero** - prevention: "not measured - gauge last read 3 days ago" instead of 0 mm; recovery: the water card links to the gauge reading or the curtailment order.
 
 ## Emotional experience and pacing
 
@@ -146,6 +157,12 @@ You are building something bigger than one field: every parcel you add is a bet 
 - [ ] A burst pipe or failed infrastructure asset is visible with repair cost and the fields it blocks.
 - [ ] Rent, interest, property tax and lease installments appear once on the payable wall and match the ledger.
 - [ ] NAV after an acquisition separates land, machinery, water, automation, cash and debt.
+
+- [ ] No tool name, JSON or internal loan id on the Land desk; a lien reads "First Ag - loan L-12".
+- [ ] Every number is bounded and unit-labelled: bid within cash plus headroom, acres, $/acre, mm, kWh and %, with term and installment defaults.
+- [ ] The deal is visible before commitment: price or rent, fees, closing costs, cash and debt effect, and the deadline it lands against.
+- [ ] The acquisition ends in an in-dialog receipt with the NAV buckets separated, and a flex rent is marked estimate until settled.
+- [ ] 360 px has no horizontal overflow and axe is clean; a test names the notice-window countdown and the lien block.
 
 ## Core dependencies (out of scope)
 

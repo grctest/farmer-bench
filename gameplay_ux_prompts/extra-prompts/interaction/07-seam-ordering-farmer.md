@@ -55,6 +55,9 @@ You plan a morning around field conditions - "the ground should be dry enough by
 - **Replay mismatch:** "This replay differs from the recorded day. That is a finding, not your fault." with a report action.
 - **Never hide:** that a value is a forecast for the next phase rather than this tick's settled value.
 
+- **Receipt after the tick:** the order's outcome card stays with the order - condition read (with its "as of" stamp), dispatched or held, and the before -> after chips - instead of resolving into a bare toast.
+- **The deal is visible before commitment:** the operation preview states the exact condition gate, its current value and what happens to this order if the condition flips mid-tick (dispatched on the fresh value, or held with the new reason).
+
 ## Progression and unlocks
 
 - **New player:** one field, the conditions card, and a simple "wet fields hold work" lesson.
@@ -85,6 +88,9 @@ You plan a morning around field conditions - "the ground should be dry enough by
 - Reduced motion: no sweeping arrow; the producer-to-consumer link is a static line.
 - Plain copy: "canonical order" is presented as "the order the farm runs things".
 
+- Keyboard path: condition chips are focusable and open their detail on Enter; the tick timeline's list view is arrow-navigable; closing the hold explanation returns focus to the entry that opened it.
+- 360 px: the tick timeline becomes the numbered list by default with no horizontal overflow; timeline entries and chips meet 44 px; axe is clean for serious/critical issues on the Crops desk and the Day order readout; the producer link's accessible name is "read this tick", matching its visible text.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows weather and soil affect field work.
@@ -99,6 +105,9 @@ You plan a morning around field conditions - "the ground should be dry enough by
 - **The hold message blames the weather when the cause is soil** - prevention: the message names the gate and the system that wrote the value; recovery: the Day order readout.
 - **Replay is trusted blindly** - prevention: the replay stamp shows the seed and a fingerprint; recovery: a diff card when it differs.
 - **Trust risk: two screens show different trafficability for the same moment** - prevention: one engine value with its timestamp shown everywhere; recovery: a tooltip that links both to the same source.
+
+- **A hold reason with no enabling action reads as a dead end** - prevention: every hold names the gate, the enabling action and the writing system; recovery: the timeline entry opens the Day order readout at the producing system.
+- **A missing moisture reading is read as dry** - prevention: unknown condition shows "not reported" and blocks trafficability claims rather than defaulting to passable; recovery: a refresh action and the weather link.
 
 ## Emotional experience and pacing
 
@@ -128,6 +137,10 @@ You plan a morning around field conditions - "the ground should be dry enough by
 - [ ] A held order states its gate, the enabling action and the system that last wrote the value.
 - [ ] Replaying the same seed and choices produces an identical day summary, and a mismatch is reported as a finding.
 - [ ] The player can see, without jargon, that the ground is updated before the crew is planned.
+- [ ] The order outcome card is a receipt: the condition read with its "as of" stamp, the before -> after chips, and dispatched or held with the reason.
+- [ ] Every condition value is unit-labelled (mm, %, days), marked estimate or settled, and an unreported value says so instead of reading as dry.
+- [ ] The tick timeline is available as a numbered list at 360 px with no horizontal overflow; entries are 44 px and axe is clean for serious/critical issues.
+- [ ] A test names the seam: with a mid-tick moisture update, the scheduler reads the value written in the same tick, and a stale read fails the test.
 
 ## Core dependencies (out of scope)
 

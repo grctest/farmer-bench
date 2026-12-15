@@ -10,6 +10,7 @@ import {
   type SourceRecord,
 } from './source-register.ts';
 
+// @lat: [[catalog-domains#Registers and realism data]]
 export type EvidenceStatus =
   | 'provisional'
   | 'sourced'

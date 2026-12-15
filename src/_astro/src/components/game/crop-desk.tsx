@@ -51,6 +51,7 @@ import { FieldPassPlanner } from './field-pass-planner';
 import { FieldStandCard } from './field-stand-card';
 import { NurseryCard } from './nursery-card';
 import { SeedProductionCard } from './seed-production-card';
+import { WinterWheatCard } from './winter-wheat-card';
 
 const KIND = /crop|stand|variety|seed|rotation|field|zone|soil|perennial/i;
 const TOOL =
@@ -2046,6 +2047,8 @@ export function CropDesk({ context, actions, onOpenAction }: DeskProps) {
       </Card>
 
       <FieldStandCard context={context} onOpenAction={onOpenAction} />
+
+      <WinterWheatCard context={context} />
 
       <NurseryCard context={context} onOpenAction={onOpenAction} />
 

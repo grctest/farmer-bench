@@ -40,6 +40,9 @@ It is a 35-degree afternoon and the bulk tank is climbing. You want to feel the 
 | Read quality | Milk sale ticket | - | Quality band, discount lines and the reason for each |
 | Review the season | Season recap > Dairy | - | Milk lost, discounts paid and cooling cost |
 
+- Cooling takes a tank picker labelled by herd and volume (never a tank id), a cooling-setting select, and a duration bounded in hours with the power cost in kWh shown; the dump dialog takes a volume bounded by the saleable litres, defaults to the at-risk litres and requires a reason.
+- Collection timing is a pickup-slot picker with each slot's heat band, not a typed time; the tank picker lists only tanks that hold milk.
+
 ## Screens and panels
 
 - **Dairy card:** tank temperature with an hour-by-hour sparkline, the safe band marked, ambient heat in °C, and cooling on/off with capacity.
@@ -55,6 +58,8 @@ It is a 35-degree afternoon and the bulk tank is climbing. You want to feel the 
 - **After commitment**: journal lines naming the tank, the volume, the reason and the settled value; the ticket keeps the same rows.
 - **Warnings**: tank above the safe band, cooling failing, a collection that will arrive after the heat peak, and a dump that is about to be forced.
 - **Never hide**: the dump volume, the quality discount, or a cooling failure. If a cooler has failed and no action can end it, the card says so plainly rather than showing a cooling toggle that does nothing.
+- **Receipt:** a cooling run ends on a receipt with the tank temperature before → after, the kWh spent and the hours in the danger zone; a dump receipt keeps the volume, the reason and the lost value on screen until dismissed.
+- **The deal before commitment:** the dump dialog shows the litres, the value lost and the quality that goes with them before confirm, and the cooling preview shows the expected temperature drop against the safe band, labelled an estimate.
 
 ## Progression and unlocks
 
@@ -81,6 +86,8 @@ It is a 35-degree afternoon and the bulk tank is climbing. You want to feel the 
 - °C, L, kWh and currency with tabular figures; estimates are marked.
 - Reduced motion: the sparkline and temperature values snap to their latest reading; steam and shimmer are decorative and can be off.
 - Plain words: "safe band", "quality discount" and "dump" are explained once.
+- At 360 px the tank panel and the dump dialog fit one column with no horizontal overflow; Cool, Dump and Collection are 44 px targets.
+- Axe clean on the dairy card with the dump dialog open; the "Dump milk" name includes the volume it will dump and matches the visible label.
 
 ## Player mental model and learnability
 
@@ -96,6 +103,8 @@ It is a 35-degree afternoon and the bulk tank is climbing. You want to feel the 
 - **The quality discount is discovered after the sale** - prevention: the discount rows appear on the preview ticket; recovery: the receipt keeps the same rows.
 - **A cooling action looks like it worked when it did not** - prevention: the tank trend is shown after the action and a failure is stated; recovery: the card offers service or a second unit.
 - **The tank figure disagrees between screens** - prevention: one published tank figure with a source label; recovery: the detail explains any difference from a herd-level estimate.
+- **Dump is unavailable during a forced dump with no visible reason** - prevention: the control reads "Dumped at the evening check - 4 h above the safe band" and links to the history; recovery: the receipt and tank history show the timeline.
+- **A predicted tank temperature is read as measured** - prevention: the projection is labelled "estimate" with its horizon; recovery: the settled reading replaces it and the difference is shown.
 
 ## Emotional experience and pacing
 
@@ -127,6 +136,11 @@ It is a 35-degree afternoon and the bulk tank is climbing. You want to feel the 
 - [ ] Every dump names its reason and volume and leaves a receipt.
 - [ ] The quality discount appears on the preview ticket before the sale is confirmed.
 - [ ] A cooling failure is stated plainly when no action can end it.
+- [ ] Tank, cooling setting and pickup slot are pickers; no tank id or raw time is typed.
+- [ ] Dump volume is bounded by the saleable litres, defaults to the at-risk volume and requires a reason; the receipt keeps volume, reason and lost value.
+- [ ] The cooling preview shows the temperature effect and kWh cost as estimates, and the receipt shows the settled temperature.
+- [ ] At 360 px the dairy card and dump dialog have no horizontal overflow and the actions are 44 px targets.
+- [ ] Axe reports no serious or critical violations with the dump dialog open.
 
 ## Core dependencies (out of scope)
 

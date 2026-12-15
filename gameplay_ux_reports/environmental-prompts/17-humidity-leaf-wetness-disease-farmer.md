@@ -4,109 +4,114 @@
 
 ## Verdict
 
-Partially supported - the engine computes leaf-wetness hours and infection pressure per stand, publishes them on the field observation, drives spray-window and head-rot alerts, and models a greenhouse disease factor, but the dashboard never shows wetness or pressure: the Pest desk lists profile metadata only, humidity appears only on the Manual weather card, and the greenhouse block is unrendered.
+Partially supported. The Pest desk has a real pressure-versus-threshold meter, scouting and treatment compare, and the greenhouse card shows humidity with a disease factor, but humidity is absent from the Guided weather surface, leaf-wetness hours and infection pressure are projected and unread, and there is no canopy card, pressure band or rainfast treatment preview.
 
 ## What the prompt asks for
 
-- A canopy signal on the field card: daily humidity and rain, distinct from a neutral default, with leaf-wetness hours.
-- A 14-day humidity and rain strip above a wetness-hours bar, with the driver sentence (`11 wet hours at 14 C after a warm humid night`).
-- A five-step pressure band with colour and label, the pressure value and the date the window opened.
-- A scout report with disease found, severity, plants sampled and a note when a block could not be reached.
-- A treatment dialog with product, rate, acres, cost, rainfast interval, re-entry note and expected pressure reduction as an estimate.
-- A greenhouse card with inside humidity, leaf wetness, disease factor and vent/heat levers previewed.
-- A harvest summary that attributes quality and yield loss to the wet week.
-- Warnings for a pressure jump, a closing spray window, greenhouse humidity above threshold and rain inside the rainfast interval.
-- Honest trust: pressure is an estimate from weather and stand, not a lab result; unavailable values say so.
-- Accessibility: keyboard path, icon plus text bands, tabular units, estimate styling, reduced motion, plain copy with tooltips, and sound always opt-in.
+- Daily humidity and rain on the field card, distinct from a neutral default, so a dry spell and a disease-window week look different.
+- Leaf-wetness hours that rise after humid nights and rain and fall on dry, windy days, shown as hours rather than a constant badge.
+- Infection pressure as a band on the stand with its driver named (hours, temperature, crop stage).
+- Scout, then treat or hold, with cost, window and expected effect previewed.
+- Covered crops showing their own humidity-driven disease factor, so the player learns that glass changes the physics.
+- Untreated pressure carried into crop quality and yield and reconciled in the harvest summary.
+- The spray-versus-hold trade-off in the recap, so a student can argue from a season.
+- A 14-day humidity/rain strip, a five-step pressure band, a scout report, a treatment dialog with rainfast interval and re-entry note, and a greenhouse air panel.
+- An in-dialog receipt (field, wetness hours, pressure before -> after, cost), a preselected field with read-only acres, a product picker with label rate, and a bounded rate stepper.
+- Busy scouts grouped with their reason; missing wetness hours reading "not reported", distinct from 0 hours; a pressure band announced as level word plus value.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Humidity and rain on the field card | no | partial | no | Today's weather carries `relativeHumidityPct` (`src/farmbench/engine/observe-views.ts:1788-1795`); only the Manual `WeatherCard` prints `humidity N%` (`src/_astro/src/components/play/weather-card.tsx:80,104-108`); `Hud` shows high/low/rain only (`src/_astro/src/components/game/farm-summary.tsx:83-89`) |
-| Leaf-wetness hours per stand | no | no | no | Computed from rain, dew gap and humidity (`src/farmbench/engine/pests.ts:777-806`), stored on the stand (`src/farmbench/engine/observe.ts:1126-1135`) and projected (`observe-views.ts:3244-3251`); no `src/_astro` file reads `leafWetnessHours` |
-| Infection pressure with driver | no | no | partial | `diseaseInfectionPressure` combines degree-days, wetness, canopy and inoculum (`src/farmbench/engine/pests.ts:872-913`); `get_disease_risk` returns it per field with a treatment band (`src/farmbench/tools/registry/quotes.ts:873-923`); not a curated action |
-| Five-step pressure band | no | no | no | The tool publishes only `clear / watch / treat` (`quotes.ts:893-901`); no five-step band or opening date exists in any view |
-| Scout report | partial | partial | no | Scout chore (`src/_astro/src/game/action-catalog.ts:116-123`) calls `scout_field` with a provisional threshold (`src/farmbench/tools/registry/field-work.ts:698-704`); results land in the generic inbox/journal, not a report card |
-| Treatment dialog with cost and expected reduction | partial | partial | no | Spray chore (`action-catalog.ts:106-114`) opens the generic form; label PHI/REI/buffer rows are read from records (`src/_astro/src/game/input-plan.ts:552-600`); rainfast is a hard engine gate (`src/farmbench/engine/application-constraints.ts:540-543`) but is not previewed as an interval |
-| Greenhouse humidity, factor and air levers | no | partial | no | `greenhouse` block with humidity, mode, setpoint and disease factor is projected (`src/farmbench/engine/observe-views.ts:3097-3120`); `manage_greenhouse` is the enabling tool but no frontend reads the block (no `greenhouse` match under `src/_astro/src`) |
-| Warnings and cross-desk alerts | partial | partial | partial | Infection alert at 50% (`src/farmbench/engine/observe-alerts.ts:1275-1281`), head-rot alert (`1283-1300`), crop spray window (`1321-1328`), next-day infection forecast (`2018-2076`), greenhouse humidity/fault/pest alerts (`src/farmbench/engine/greenhouse-climate.ts:665-722`); the journal shows a summary line only (`src/_astro/src/components/game/journal-panel.tsx:346-360`) |
-| Harvest summary attribution | partial | partial | no | Harvest lots carry quality and yield fields (`src/farmbench/engine/crop-completion-harvest.ts:1184-1188`); `FieldPerformanceCard` attributes from record factors only (`src/_astro/src/game/harvest-attribution.ts:174-311`) |
-| Season recap | no | no | no | `buildSeasonRecap` has no disease or weather section (`src/_astro/src/game/season-recap.ts:295-303`) |
-| Empty state | no | n/a | n/a | No canopy surface owns one |
+| Humidity and rain on the field surface | no | partial | no | `relativeHumidityPct` is in the weather payload (`protocol.ts:3184`) and shown on the Manual weather card (`weather-card.tsx:80,104-106`) and the apiary weather tab (`apiary-desk.tsx:598-600`); the Guided weather strip omits it (`weather-strip.tsx:95-141`) |
+| Leaf-wetness hours | no | no | no | Published on the stand outlook (`observe-views.ts:3865-3867`) and read by nothing in `src/_astro` |
+| Infection pressure with driver | partial | no | no | `infectionPressure` is published (`observe-views.ts:3868-3870`); the alert states a percent and points at `get_spray_stop_status` (`observe-alerts.ts:1365`) |
+| Pressure band with window opened date | partial | no | no | The Pest desk shows a pressure/threshold meter for the selected record (`pest-desk.tsx:1650-1686`); no five-step band and no opening date |
+| Scout then treat or hold | partial | partial | no | Scout and spray actions (`action-catalog.ts:231-248`); protection compare with spray/release/re-scout (`pest-desk.tsx:1412-1430,1452-1465`); no hold verb |
+| Treatment preview with rainfast interval | partial | partial | no | The action dialog previews engine dry-run output (`action-dialog.tsx:443-520`); no rainfast or re-entry line in the fields (`action-fields.ts`) |
+| Greenhouse humidity and disease factor | partial | partial | no | `GreenhouseBoard` shows humidity against target and the disease factor with vent/heat mode (`field-desk.tsx:283-420`) |
+| Disease loss in the harvest summary | partial | partial | partial | Attribution accepts disease records (`harvest-attribution.ts:8,170-300`); the Crop desk summary lists lots and alert text (`crop-desk.tsx:1426-1505,2148-2182`) |
+| Leaf-wetness threshold context | partial | no | no | One line in the Pest decide view (`pest-desk.tsx:1552-1554`) read from the profile (`pest-plan.ts:1207-1240,1303-1315`) |
+| Honest unavailable values | partial | partial | no | `NotPublished` is used in the stand card and Greenhouse board (`game-ui.tsx`); wetness has no field at all |
 
-Legend: yes = dedicated player-facing surface; partial = reachable through a generic form, list or log; no = absent.
+Legend: yes = the surface exists and covers the requirement; partial = something is shown but a named part is missing; no = nothing player-facing exists.
 
 ## Gaps
 
-- **Wetness and pressure are dead data.** The stand's `leafWetnessHours` and `infectionPressure` are projected into `context.fields` (`src/farmbench/engine/observe-views.ts:3244-3251`) but no `src/_astro` file reads either key; the field card shows moisture, nutrients and pest hints from raw scalars only.
-- **The Pest desk does not know the live pressure.** `pestDeskView` publishes profile metadata (threshold, max yield loss, provisional flag) but not the stand's current pressure (`src/_elysia/app/src/sessions/observation.ts:841-873`); the desk's pressure gauge therefore only works when a selected record happens to carry a `pressure` field (`src/_astro/src/components/game/pest-desk.tsx:120-132,760-800`).
-- **No canopy card and no driver sentence.** Humidity, rain and wet hours are never joined into `11 wet hours at 14 C after a warm humid night`, so the mechanism - warm wet leaves - is never taught.
-- **The pressure band is three words in a tool nobody opens.** `clear / watch / treat` sits in `get_disease_risk`, not in the game.
-- **The scout report is not a report.** Scouting returns a generic tool result; there is no per-field severity, plants sampled or unreachable note.
-- **The treatment preview lacks the disease numbers.** Cost, rainfast interval and expected reduction are label-level engine data but the dialog shows only generic form fields.
-- **The greenhouse is invisible.** The whole block, its disease factor and its vents are projected and never rendered, even though the humidity alert fires.
-- **The harvest line drops the wet week.** Quality/yield effects settle but the summary says nothing about disease.
-- **No glossary.** "leaf wetness", "infection pressure" and "rainfast" are absent from `src/_astro/src/game/glossary.ts`.
+- `leafWetnessHours` and `infectionPressure` are projected (`observe-views.ts:3865-3870`) and no frontend module reads them, while `field-stand-card.tsx` shows pest pressure only (`field-stand-card.tsx:179-190,386`).
+- The weather strip never shows humidity although the payload carries it (`protocol.ts:3184`; `weather-strip.tsx:95-141`), so a humid week does not look different from a dry one on the Guided surface.
+- No 14-day strip exists; the weather strip has 7 daily cells with temperature, rain and band only (`weather-strip.tsx:37-64`).
+- The Pest desk meter is a single record's pressure against its threshold (`pest-desk.tsx:1650-1686`), not a stand-wide infection band with a driver sentence and an opening date.
+- There is no scout report surface listing disease found, severity, plants sampled and unreachable blocks; the scout result arrives as an inbox entry.
+- The treatment path is the generic action dialog (`action-dialog.tsx:443-520`); no product picker carries a label rate or rainfast interval, and there is no re-entry note in `action-fields.ts`.
+- The Greenhouse board shows the disease factor (`field-desk.tsx:396-420`) but the air levers depend on a greenhouse action being present in the session's action list; there is no dedicated air panel with a previewed humidity change.
+- No in-dialog receipt with pressure before -> after and cost; the generic receipt stage reports the tool result (`action-dialog.tsx:883-930`).
+- The busy-scout case is not modelled in a picker: scouts are not a grouped option list with reasons.
+- The harvest summary does not reconcile treated, held and neglected blocks; the recap has no pressure-day tally.
 
 ## Proposed UX
 
-- **Canopy card on the Crop desk field row:** a 14-day strip of small humidity and rain ticks above a wetness-hours bar; the current number large (`Wet hours 11`), the pressure band beside it (`Moderate`), and one driver sentence. Collapsed by default to two lines with `Why this number?` expanding the strip.
-- **Pressure band:** five steps (low, watch, moderate, high, severe) with icon plus word, the numeric pressure, the date the window opened, and a tooltip `an estimate from weather and stand - scout to confirm`.
-- **Scout report card:** rows per field with `Disease found: yes/no`, severity, plants sampled and `not reached - crew busy, next window tomorrow`.
-- **Treatment dialog:** product, rate, acres, `Cost $240`, `Rainfast 4 h - rain expected in 6 h`, `Re-entry 12 h`, and `Expected pressure reduction: moderate (estimate)`, never a promised yield. A `Hold and watch` button records the decision.
-- **Greenhouse card** on the Field desk when a covered crop exists: inside humidity, leaf wetness, disease factor, and vent/heat levers with a before/after preview.
-- **Harvest summary line:** `Disease: 2 wet weeks before flowering - quality down 1 grade, about $X` linked to the canopy events.
-- **Recap row:** treated, held and neglected blocks compared against pressure days.
-- **Empty state:** `No disease pressure this week. Humid nights and rain drive leaf wetness - watch the canopy after the next warm wet spell.` with a Scout button.
-- **Primary flow:** read the canopy card -> decide scout, hold or treat -> confirm with cost and window -> read the report or receipt -> follow the loss to harvest.
+- **Canopy wetness card** on the Crop desk field view: a 14-day strip of humidity and rain above a wetness-hours bar; the current hours large (`11 wet h`), the pressure band beside it, and one driver sentence (`11 wet hours at 14 °C after a warm humid night`).
+- **Pressure band:** five steps (low, watch, moderate, high, severe) with colour and label, the pressure value, and `window opened Jun 3`; the band's accessible name is `moderate, 62`.
+- **Scout report:** rows per field with disease found, severity, plants sampled and a plain note when a block could not be reached; a busy scout is grouped with `busy until tomorrow` and the nearest window offered.
+- **Treatment dialog:** the field preselected and shown with its band, acres derived read-only, product picker with label rate and rainfast interval, a bounded rate stepper with its unit, cost, re-entry note, and the expected pressure reduction as a range - never a promised yield. A rain-inside-rainfast warning offers the next label window.
+- **Hold is a verb:** it records the decision and keeps the pressure trend visible, so holding is a choice with a consequence rather than an omission.
+- **Greenhouse card:** inside humidity, leaf wetness, disease factor and vent/heat levers with the effect previewed; an alert when humidity has been above the threshold for days opens the card.
+- **Receipt** inside the dialog: field, wetness hours at the time, pressure band before -> after and the cost posted, with `Do another field` and `Done`.
+- **Harvest summary:** quality grade, yield effect and one line for disease-attributed loss connecting the wet week to the money.
+- **Empty state:** `No disease pressure this week. Humid nights and rain drive leaf wetness - watch the canopy after the next warm wet spell.` with the scout action.
+- **Primary flow:** Crop desk -> field -> Canopy card -> Scout or Treat -> preview -> Confirm -> receipt -> harvest summary -> recap.
+- **Progressive disclosure:** humidity and wetness first, then the pressure band, then treatment trade-offs, the greenhouse card at the first covered crop, and multi-field comparison in the recap later.
 
 ## Data and server needs
 
-- Project `leafWetnessHours`, `infectionPressure` and the pest profile's wetness threshold into `PestDeskView` rather than profile metadata only (`src/_elysia/app/src/sessions/observation.ts:841-873`).
-- Curate `get_disease_risk` as a read-only Guided Farm action or publish its per-field rows (`infectionPressure`, `leafWetnessHours`, `treatmentBand`, `enablingTool: scout_field`) in the context (`src/farmbench/tools/registry/quotes.ts:873-923`).
-- Add a five-step band and opening date as a server-derived label if the engine can own it; otherwise keep the client mapping explicit and labelled an estimate.
-- Surface the greenhouse block through `FieldDeskView` or `CropDeskView` (`src/_elysia/app/src/protocol.ts:964-966`) with `diseaseFactor`, humidity and the enabling tool (`src/farmbench/engine/observe-views.ts:3097-3120`).
-- Carry quality/yield loss fields from the harvest lot into the bounded crop desk projection; the record walk caps fields (`src/_elysia/app/src/sessions/records.ts:126-165`).
-- Attach `rainfastHours` and the next rain band to the spray preview details (`src/farmbench/engine/application-constraints.ts:211-212,540-543`).
-- Keep `redactSeeds` unchanged (`src/_elysia/app/src/sessions/observation.ts:69`): humidity and pressure are not seeds.
+- Surface `relativeHumidityPct` and rain in the Guided weather strip; the payload already has them (`protocol.ts:3184`).
+- Read `leafWetnessHours` and `infectionPressure` into the field/canopy projection (`observe-views.ts:3865-3870`) and publish the pressure band, its driver inputs and the window-open date.
+- Publish a 14-day humidity, rain and wetness-hours series, not only today's value.
+- Publish the scout report as structured rows (disease, severity, plants sampled, confidence, unreachable blocks).
+- Publish product label rate, rainfast interval and re-entry interval on the treatment inputs so the dialog is not inventing them.
+- Publish the greenhouse humidity, leaf wetness and disease factor with the vent/heat effect deltas.
+- Keep the pressure calculation and the greenhouse factor in the engine; the UI displays and never recomputes them.
 
 ## Accessibility
 
-- Keyboard path: field card -> canopy card -> Scout/Treat -> confirm, with focus trapped in the dialog and restored on close.
+- Keyboard path: field card -> canopy card -> scout/treat -> confirm, with focus trapped in the dialog and restored on close.
 - Pressure, moisture and disease status are icon plus text, never colour alone; the band names its level.
-- Wetness hours, humidity, temperature and money use tabular figures with units; estimates are visually distinct from settled values.
+- Wetness hours, humidity percent, temperature and money use tabular figures with units; estimates are visually distinct from settled values.
 - Reduced motion: the wetness bar snaps to its value and the pressure band cross-fades without sliding.
-- Plain 8th-grade copy for "leaf wetness", "infection pressure" and "rainfast", each with a glossary entry and first-use tooltip.
-- Sound is opt-in; a scout result or a pressure alert is never conveyed by sound alone.
+- At 360 px the canopy card, greenhouse card and treatment dialog fit with no horizontal overflow, and band steps and product rows keep 44 px targets.
+- Axe serious/critical clean with the treatment dialog open; the pressure band's accessible name is its level word plus value (`moderate, 62`), and the wetness strip is described as hours and humidity in text, not only bar height.
+- Plain 8th-grade copy for "leaf wetness", "infection pressure" and "rainfast", with first-use tooltips; sound is opt-in and never the only carrier.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** humidity and rain wet the leaves; wet leaves plus warmth let disease infect; a fungicide protects for a while and rain can wash it off.
-- **Likely misconception:** "if it rained, the crop is fine". Rain can open a disease window - the canopy card separates rainfall from wetness hours and shows pressure rising.
-- **First success:** scouting after a humid night and watching the pressure band move with the report.
+- **Likely misconception:** "if it rained, the crop is fine"; rain can open a disease window, and the canopy card separates rainfall from wetness hours and shows pressure rising.
+- **First success:** scouting a field after a humid night and watching the pressure band move with the report.
 - **Teaching order:** humidity -> wetness hours -> pressure band -> scout -> treat -> rainfast -> greenhouse humidity -> harvest reconciliation.
-- **Safe practice:** practice mode on a small block; the first scout is free and sprays are previewed and cancelable before the window closes.
+- **Safe practice:** a practice run on a small block; the first scout is free, sprays are previewed and cancelable before the window closes.
 
 ## Usability risks
 
-- **Pressure is read as a diagnosis** - prevention: label it an estimate with its inputs, and the scout as the confirmation; recovery: the scout report reconciles the band.
-- **The spray is treated as a guaranteed save** - prevention: the preview shows cost and a reduction range, not a promise; recovery: the harvest summary reconciles treated against untreated.
+- **Pressure is read as a diagnosis** - prevention: label it an estimate with its inputs and the scout as the confirmation; recovery: the scout report reconciles the band.
+- **The spray is treated as a guaranteed save** - prevention: the preview shows cost and an expected reduction range, not a promise; recovery: the harvest summary reconciles treated against untreated.
 - **A greenhouse humidity spike is missed while the player is in the field** - prevention: a cross-desk alert naming house, factor and enabling action; recovery: the greenhouse card opens from the alert.
-- **Trust risk: a pressure number with no source** - prevention: every number names its weather inputs and stand stage; unavailable values say so.
+- **A pressure number with no source** - prevention: every number names weather inputs and stand stage, and unavailable values say so; recovery: the driver sentence.
+- **A scout option is disabled with no visible reason** - prevention: a busy or off-shift scout stays grouped with `busy until tomorrow` and the default skips them; recovery: the nearest window is offered.
+- **A missing wetness value reads as "dry"** - prevention: `not reported` renders distinctly from `0 h`, with the last measured day; recovery: the band's driver names what is unknown.
 
 ## Emotional experience and pacing
 
-- **Before:** calm vigilance - the forecast is humid and something may be brewing.
+- **Before:** calm vigilance - the forecast is humid and the player knows something may be brewing.
 - **During:** focused attention as the wetness bar climbs, the scout walks and the spray window narrows.
-- **After:** either the satisfaction of a treated hot spot or the honest weight of a missed window; both should feel earned.
-- **Peak and ending:** the peak is the scout report landing on a high-pressure day; the ending is the harvest line that attributes quality and loss. Remove panic: no flashing red, no auto-spray.
+- **After:** either the satisfaction of a treated hot spot or the honest weight of a missed window; both are earned.
+- **Peak and ending:** the peak is the scout report landing on a high-pressure day; the ending is the harvest line that attributes quality and loss. Remove panic: no flashing red and no auto-spray.
 
 ## Juice and feedback moments
 
 - **Wetness bar climbs overnight** (level 2): the bar fills to the new hours with humidity and rain ticks marked; reduced motion: final bar with the number; sound: soft night insects, opt-in.
 - **Scout report lands** (level 2): the report unfolds with a severity stamp and the pressure band steps; reduced motion: static stamp; sound: one paper rustle, opt-in.
-- **Spray pass completes** (level 3, milestone): the treated block gets a brief protective sheen and the pressure band settles; reduced motion: final band and a 150 ms highlight; sound: one engine pass, opt-in.
+- **Spray pass completes** (level 3): the treated block gets a brief protective sheen and the pressure band settles; reduced motion: final band and a 150 ms highlight; sound: one engine pass, opt-in.
 
 ## Open questions
 
@@ -125,6 +130,12 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - [ ] The greenhouse shows its own humidity-driven disease factor and air levers.
 - [ ] Disease-attributed quality and yield loss appear in the harvest summary.
 - [ ] Any value the engine does not publish shows an honest unavailable state.
+- [ ] A scout or spray ends in an in-dialog receipt with the field, wetness hours, the pressure band before -> after and the cost posted.
+- [ ] The treatment dialog preselects the field, derives acres read-only, and uses a product picker with label rate and rainfast interval plus a bounded rate stepper.
+- [ ] An unavailable scout is a disabled option grouped with its reason, and the default skips it.
+- [ ] Missing wetness hours read "not reported", distinct from 0 hours.
+- [ ] The treatment dialog at 360 px has no horizontal overflow, is axe serious/critical clean, and the pressure band is announced as its level word plus value.
+- [ ] A test names the behaviour: a spray inside the rainfast interval warns and offers the next label window before commit.
 
 ## Core dependencies (out of scope)
 
@@ -132,20 +143,3 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Infection pressure, the greenhouse disease factor and their effect on quality and yield are engine calibration.
 - Spray efficacy and rainfast rules are engine authority; the UI shows the window, not its own chemistry.
 - Pest advisory and observation alerts come from the engine alert system; the UI presents them with source and time.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
-- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - **Wetness and pressure are dead data.** The stand's `leafWetnessHours` and `infectionPressure` are projected into `context.fields` (`src/farmbench/engine/observe-views.ts:3244-3251`) but no `src/_astro` file reads either key; the field card shows moisture, nutrients and pest hints from raw scalars only.
-  - **The Pest desk does not know the live pressure.** `pestDeskView` publishes profile metadata (threshold, max yield loss, provisional flag) but not the stand's current pressure (`src/_elysia/app/src/sessions/observation.ts:841-873`); the desk's pressure gauge therefore only works when a selected record happens to carry a `pressure` field (`src/_astro/src/components/game/pest-desk.tsx:120-132,760-800`).
-  - **No canopy card and no driver sentence.** Humidity, rain and wet hours are never joined into `11 wet hours at 14 C after a warm humid night`, so the mechanism - warm wet leaves - is never taught.
-  - **The pressure band is three words in a tool nobody opens.** `clear / watch / treat` sits in `get_disease_risk`, not in the game.
-  - **The scout report is not a report.** Scouting returns a generic tool result; there is no per-field severity, plants sampled or unreachable note.
-  - **The treatment preview lacks the disease numbers.** Cost, rainfast interval and expected reduction are label-level engine data but the dialog shows only generic form fields.
-  - **The greenhouse is invisible.** The whole block, its disease factor and its vents are projected and never rendered, even though the humidity alert fires.
-  - **The harvest line drops the wet week.** Quality/yield effects settle but the summary says nothing about disease.
-  - **No glossary.** "leaf wetness", "infection pressure" and "rainfast" are absent from `src/_astro/src/game/glossary.ts`.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

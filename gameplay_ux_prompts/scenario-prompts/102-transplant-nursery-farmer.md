@@ -42,6 +42,8 @@ Your crop starts on a bench, not in a field. You raise trays of plugs, coax them
 | Sell the established crop | Market > Lots | Lot, outlet, quantity | Posts the sale ticket for what the plugs became |
 | Compare two cycles | Nursery > Season | Two cycles | Plug cost, labour, lost batches and sale net side by side |
 
+- **Plant-out controls:** the batch is a picker over the tray list (T-14 by crop and ready date, never a typed id), the field is a picker of plantable fields, and the planting date defaults to today with the window band beside it; cells are a whole number bounded 1..cap with the cap shown, and every count carries its unit ("72 of 200 cells", "ready in 3 days", "expires in 2 days").
+
 ## Screens and panels
 
 - **Bench header (always visible):** trays on the bench, cells used against the cap, ready batches, expiring batches, and the next window.
@@ -59,6 +61,9 @@ Your crop starts on a bench, not in a field. You raise trays of plugs, coax them
 - **After commitment:** the batch is marked consumed, the work order is queued or scheduled, the field stand updates, and the journal records the batch id.
 - **Warnings:** a batch nearing expiry, frost after planting, a stand below target, and a planting window closing.
 - **Never hide:** that a batch is consumed once, the actual size of the establishment bonus, or whether a stand number is an estimate or a settled value. If the engine does not track batch health, the card says "not tracked" rather than showing a made-up gauge.
+
+- **Deal before commitment:** the plant-out preview shows the batch, the field, the work-order resources, the capped establishment bonus and the forecast band on one block, and the confirm button names them ("Plant T-14 into F-003") - never a bare "Confirm".
+- **In-dialog receipt:** planting keeps a receipt in the dialog - batch consumed, work order queued for day 3, establishment bonus posted, stand target - with "Raise another tray" and a link to the journal entry.
 
 ## Progression and unlocks
 
@@ -91,6 +96,9 @@ Your crop starts on a bench, not in a field. You raise trays of plugs, coax them
 - Reduced motion removes the tray fill and field transitions; the final counts remain.
 - 8th-grade copy; "plug", "cell", "establishment bonus" and "stand" are explained on first use.
 
+- At 360 px the bench header, batch cards and plant-out dialog stack in one column with no horizontal scroll; raise, plant and discard are 44 px targets.
+- Axe reports no serious or critical violations with the Bench tabs and the plant-out dialog open; the ready and expiring chips and the buttons use names that match their visible text ("Plant out", not "Submit").
+
 ## Player mental model and learnability
 
 - **Prerequisites:** a plug is a young plant; a tray has finite cells; a plant has a window; weather after planting affects the stand.
@@ -105,6 +113,9 @@ Your crop starts on a bench, not in a field. You raise trays of plugs, coax them
 - **A batch expires unnoticed** - prevention: a countdown on the tray and an inbox alert with the plant-out action; recovery: the expired batch stays visible with a discard option.
 - **Weather damage is blamed on the wrong cause** - prevention: the journal names the weather event and the affected field; recovery: the field history shows each event and its magnitude.
 - **Trust risk: the establishment bonus looks bigger than it is** - prevention: show the capped, settled bonus, never a marketing-style number; recovery: the planting receipt repeats it.
+
+- **A disabled Plant out with no visible reason** - prevention: the button reads "not ready - 3 days" or "expired - discard first" on its face; recovery: the batch card keeps the reason and the next action after the dialog closes.
+- **A batch count or bonus shown as a made-up number when the engine has none** - prevention: "not tracked" and "unavailable" are written where a gauge or a bonus would be, never 0; recovery: the journal states which value was unavailable and what to do next.
 
 ## Emotional experience and pacing
 
@@ -138,6 +149,12 @@ Your crop starts on a bench, not in a field. You raise trays of plugs, coax them
 - [ ] A weather event's effect on the stand is attributed in the journal, and no batch-health value is invented if the engine does not publish one.
 - [ ] The establishment bonus shown is the settled, capped value.
 - [ ] The two-cycle comparison separates plug cost, labour and lost batches from sale net.
+
+- [ ] No raw tool name, JSON or internal id on the Bench or the plant-out dialog; the batch handle is T-14 and matches the tray card.
+- [ ] Every number is bounded, unit-labelled and defaulted: cells 1..cap, planting date today, days to ready and expiry, $/tray and plants per acre.
+- [ ] The deal is visible before commitment: batch, field, work-order resources, capped bonus and forecast band before Confirm.
+- [ ] Planting ends in an in-dialog receipt, and 360 px has no horizontal overflow with axe serious/critical clean.
+- [ ] A test names the behaviour: a ready batch is consumed exactly once and an empty tray never falls back to direct seed.
 
 ## Core dependencies (out of scope)
 

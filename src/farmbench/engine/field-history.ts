@@ -16,13 +16,9 @@ export interface FieldHistoryRecord {
 }
 
 /**
- * Writes a record, keeping only the most recent four seasons. The year key is
- * authoritative: a record for a year already in the series replaces that
- * season (latest crop wins) instead of appending a second row, so a legitimate
- * double crop (terminated cover then a cash crop, or wheat then double-crop
- * soybean) never collides with the one-row-per-year history invariant.
- * `yieldPerAcre` is optional so the same helper seeds a planting (no yield yet)
- * as well as a harvested season.
+ * Writes a record keeping the most recent four seasons. The year key is
+ * authoritative, so a double crop replaces that season instead of colliding with
+ * the one-row-per-year invariant; `yieldPerAcre` is optional for plantings.
  */
 export function withFieldHistory<
   T extends { readonly fieldHistory?: readonly FieldHistoryRecord[] },
@@ -88,12 +84,9 @@ function legumePredecessorQualityCredit(
 }
 
 /**
- * Appends a field history row at most once per crop-year. Purpose: a lifecycle
- * agent may call this after every repeat cut without flooding the bounded four-
- * season store. Owner: engine/field-history; Sync: delegates to
- * `withFieldHistory` when the crop-year is new and is a no-op otherwise; a
- * different crop in the same year replaces that season through the
- * year-authoritative writer.
+ * Appends a field history row at most once per crop-year, so repeat calls from a
+ * lifecycle agent cannot flood the bounded store; a different crop replaces that
+ * season through the year-authoritative writer.
  */
 export function withFieldHistoryOncePerCropYear<
   T extends { readonly fieldHistory?: readonly FieldHistoryRecord[] },
@@ -251,12 +244,8 @@ export function rotationDiversityAdvisory(
 }
 
 /**
- * Zone-keyed history store (§A persistence).
- *
- * Keyed by `(fieldId, zoneId)` via `zoneHistoryKey`; each series is bounded
- * to the most recent four seasons like the field store. Legacy field-level
- * history is the merge of the zone series (latest record per year wins).
- * No tick wiring here — pure store helpers only.
+ * Zone-keyed history store: keyed by `(fieldId, zoneId)`, bounded to four seasons,
+ * with legacy field history the merge of the zone series. Pure store helpers only.
  */
 
 /** Zone history key: `fieldId:zoneId`. */
@@ -375,12 +364,8 @@ export function mergeFieldZoneHistoriesToField(
 }
 
 /**
- * Folds zoned `priorCropHistory` records into the legacy field store so the
- * rotation helpers (which read `fieldHistory`) see a zoned cover termination.
- * Purpose: a terminated zone wrote only its own history, leaving the +2%
- * quality / -0.05 weed carryover unreachable without this fold.
- * Owner: engine/field-history. Sync: dedupe on (cropId, yearIndex), bound to
- * four seasons like `withFieldHistory`, and ignore zones without records.
+ * Folds zoned history into the legacy field store so rotation helpers see a zoned
+ * cover termination; deduped on (cropId, yearIndex) and bounded to four seasons.
  */
 export function mergePriorCropHistoriesToField(
   zones: readonly {

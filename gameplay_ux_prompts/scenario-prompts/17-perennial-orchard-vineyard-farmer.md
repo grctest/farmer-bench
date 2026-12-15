@@ -43,6 +43,8 @@ You plant for the long haul. An orchard is a bet on years, not days: capital now
 | Sell fruit | Orchard > Sell | Lot, buyer | Grade-based value with the lien gate and caller-price rejection, then cash |
 | Remove block | Orchard > Exit | Block | Releases the field, removes the structure, posts salvage and clears the stand NAV |
 
+- Field, block, crop and lot fields are pickers showing what the farm already has with the deciding context beside the name ("North field - 40 ac - no block", "Apple block - year 2 of 4 to bearing"), never typed ids; the yield score is a bounded 0-1 number with a slider and a "% of potential" label, thinning crop load is bounded by the engine's crop-load band, and the sale quantity is bounded by the lot's pounds with a ¢/lb unit chip and a default of the whole lot.
+
 ## Screens and panels
 
 - **Orchard header (always visible):** block count, the youngest block's years to bearing, the next care window, overdue care, fruit lots, and stand NAV.
@@ -61,6 +63,8 @@ You plant for the long haul. An orchard is a bet on years, not days: capital now
 - **After commitment:** a capital ledger line, the block id, the NAV change, a care stamp, a minted lot, or cash from a sale.
 - **Warnings:** overdue prune or thin, a window closing, a juvenile block that cannot be harvested, a lien on the lot, a rejected price, and a payback beyond the season.
 - **Never hide:** that recorded yield is advisory, that NAV is not cash, or that a young block may not bear fruit before the season ends.
+- **In-dialog receipt:** establishing, pruning, harvesting and selling end on a receipt stage - block id, capital line, care stamp, lot with grade, or cash from the sale - with "Do another" or "View the block", instead of closing to a toast.
+- **Deal visible before commitment:** establishment shows years to bearing, the payback-beyond-season warning, capital and the NAV it creates with cash before -> after; the sale shows grade, settled price, lien state and net in the same order as the ticket.
 
 ## Progression and unlocks
 
@@ -94,6 +98,7 @@ You plant for the long haul. An orchard is a bet on years, not days: capital now
 - The orchard calendar has a list view and a table toggle.
 - Reduced motion removes the block and lot animations; the settled values remain.
 - 8th-grade copy; "bearing age", "training system", "crop load" and "NAV" are explained on first use.
+- At 360 px the Block tabs stay one column and the orchard calendar has a list view so wrap-around windows read as dated rows with no horizontal overflow; tab and dialog controls are 44 px targets, and each tab is axe-clean (no serious/critical violations) with the juvenile/bearing/lien states' accessible names matching their visible words.
 
 ## Player mental model and learnability
 
@@ -109,6 +114,8 @@ You plant for the long haul. An orchard is a bet on years, not days: capital now
 - **Advisory yield history is read as inventory** - prevention: "recorded history" and "harvested lots" are separate panels with different styling; recovery: the lot passport.
 - **A care window is missed** - prevention: the calendar plus an inbox alert; recovery: the block card names the next open year and the quality consequence.
 - **Trust risk: NAV is read as money in hand** - prevention: every NAV figure carries its basis label; recovery: the season view separates cash from NAV.
+- **Harvest is disabled with an invisible reason** - prevention: a greyed button says "Juvenile - first harvest year 4" or "Prune window closed - next year" on its face; recovery: the block card names the next open year.
+- **A missing yield history is read as zero yield** - prevention: an unrecorded year shows "no yield recorded" in the history chart, never a zero bar; recovery: the harvested lots list is the separate truth.
 
 ## Emotional experience and pacing
 
@@ -143,6 +150,11 @@ You plant for the long haul. An orchard is a bet on years, not days: capital now
 - [ ] Selling enforces the lien gate and shows the settled price when a caller price is rejected.
 - [ ] Removing a block releases the field, posts salvage and leaves no residual NAV.
 - [ ] The season view separates cash from both NAV bases.
+- [ ] No raw tool name, JSON or block/lot id appears on a player surface; field and block pickers show human names with acres and bearing year.
+- [ ] Yield score, crop load and sale quantity are bounded, unit-labelled and defaulted; the weight/price figures distinguish measured from estimated.
+- [ ] The establish and sell dialogs show current state (years to bearing, lien) next to the choice and the full deal before commitment.
+- [ ] Each action ends in an in-dialog receipt, and the Block screen is reachable at 360 px with no horizontal overflow and axe-clean.
+- [ ] A test names the behaviour: a juvenile block refusing harvest with the bearing year, and the lien gate blocking a sale with its release path.
 
 ## Core dependencies (out of scope)
 

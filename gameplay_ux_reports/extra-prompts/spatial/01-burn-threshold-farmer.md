@@ -1,122 +1,130 @@
-# Burn threshold - gameplay UX analysis
+# Burn-threshold farmer - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/extra-prompts/spatial/01-burn-threshold-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Not supported - the field card publishes N/P/K readings and a target band (`crop-desk.tsx:340-381`, `input-plan.ts:204-255`), and the engine folds a per-cell nutrient factor into settled crop quality (`grid-tick.ts:778-815`, `crop-completion.ts:1412`), but there is no burn threshold, burn layer, half-versus-whole comparison, burn receipt or Spatial evidence card anywhere in the dashboard.
+Partially supported - the Field desk renders the engine burn-threshold table, bounded per-zone burn counts from the Night close and a half-versus-whole application receipt with match/differs stamps (`grid-telemetry.tsx:528-680`), but there is no Burn layer on the map, no coverage brush with a pre-commit burn estimate, and no half-versus-whole comparison before the pass is committed.
 
 ## What the prompt asks for
 
-- Per-cell nutrient and spray state when the season simulates cells, and a clearly labelled whole-field value when it does not.
-- Locality of burn: a half-field pass at double rate burns the worked half, and unworked cells never contribute to that severity.
+- Per-cell nutrient and spray state when the season simulates cells, with a clearly labelled whole-field value when it does not.
+- Burn locality: a half-field pass at double rate burns the worked half, and unworked cells contribute nothing to severity.
 - Legacy parity: at the same total product, worked cells burn as severely as under a whole-field pass.
 - A visible distinction between a real burn and a preview, and between a simulated cell and a fallback number.
-- Burned cells settle into a same-season quality, yield or farm-value delta, not a footnote.
-- A ruleset explanation for why zone and cell views are unavailable, without pretending they exist.
-- A season report with pass, fail or unavailable per part of the guarantee.
-- Field-card nutrition bars with a burn floor notch; a Burn layer; a coverage brush with a "2x on half" preset; a comparison drawer; a ruleset notice; an empty state.
-- Before commitment: covered acres, rate, product, projected burned cells and cost, with projected burn marked as an estimate.
+- Burned cells settling into a same-season quality, yield or farm-value delta, not a footnote.
+- A ruleset explanation for missing zone and cell views in a Standard season, without pretending they exist.
+- A season report that says pass, fail or unavailable per guarantee, with links to evidence.
+- A Burn layer, a coverage brush with a "2x on half" preset, a comparison drawer, a field-card nutrition row with a burn-floor notch, and an empty state.
+- Before commitment: covered acres, rate, product amount, projected burned cells and cost, with projected burn labelled as an estimate.
 - After commitment: a journal line such as "Sprayed 12 of 24 acres at 2x. 8 cells at the burn floor, 3 burned. Field quality -2.1."
 - Warnings for spending the whole product budget on half the field and for non-simulated per-cell burn; never zero burn shown as if measured.
-- Progression: simple warning icon first, brush and comparison after the first spray, Burn layer and evidence later.
-- Failure recovery for a locked field, missing per-cell data, unequal comparison rates and an unexpected result.
-- Crew mask preview, auto-repeat that never silently changes mask or rate, and a receipt that survives later crews.
-- Accessibility: color plus hatch plus word, keyboard brush, units, estimate styling, reduced motion, and a first-use definition of "burn".
+- Progression from a simple warning icon, to the brush and comparison after the first spray, to the Burn layer and the evidence card.
+- Recovery for a locked field, missing per-cell data, unequal comparison rates and an unexpected result.
+- A crew mask preview, auto-repeat that never silently changes mask or rate, and a receipt that survives later crews.
+- Accessibility: colour plus hatch plus word, a keyboard brush, units, estimate styling, reduced motion, and a first-use definition of "burn".
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Field nutrient read | partial | partial | partial | `crop-desk.tsx:340-381` renders N/P/K gauges with a target band; `field-desk.tsx:80-96` groups nutrient hints; `observe.ts:1033-1034` publishes soil nitrate/ammonium only |
-| Burn threshold or floor | no | no | no | No burn field exists in `FieldObservation` (`observe.ts:942-1233`); the glossary has no burn term (`glossary.ts` terms list) |
-| Per-cell nutrient/spray state | no | partial | partial | `get_grid_status` publishes `qDayByZone` and moisture but no nutrient-by-zone (`grid.ts:97-130`); `get_field_status` has zone rows by default (`observability.ts:525`) |
-| Burn layer on the map | no | no | no | The farm map is an acre-weighted field treemap with no layers (`farm-board.tsx:118-235`, `map-layout.ts:102-115`) |
-| Half-field pass / coverage brush | no | partial | partial | Spray accepts `zoneId`/`zones` text args (`field-work.ts:240-278`) but the dialog is a generic schema form (`action-dialog.tsx:447-550`) with no mask painting |
-| Half-versus-whole comparison | no | no | no | No comparison surface in `action-dialog.tsx:249-382` |
-| Burn receipt after a pass | partial | partial | partial | `journal-panel.tsx:202-222` shows raw `details` key/values under the last receipt; `outcome-banner.tsx:197-239` shows a headline and code only |
-| Downstream quality/value delta visible | no | no | no | `gridQualityFactorFor` multiplies stand quality in settlement (`crop-completion.ts:1412`, `crop-completion-harvest.ts:427`) but no observation field carries it |
-| Ruleset / fallback explanation | no | no | no | The HUD hard-codes a "Standard · scored" badge (`farm-summary.tsx:39`) while the engine runs `realism_v1` (`run-config.ts:241`) |
-| Season evidence card | no | no | no | `buildSeasonRecap` has summary, money, score and decisions only (`season-recap.ts:295-303`; `season-recap.tsx:86-152`) |
-| Honest unavailable state | no | no | no | No burn data reaches the UI, so there is neither a zero nor an "unavailable" card |
+| Burn threshold table | yes | no | no | `grid-telemetry.tsx:536-552` and `field-desk.tsx:991-1010` render `spatial.burnThresholds`, mapped verbatim in `observation.ts:4309-4314` from `spatialNutrientSprayThresholdTable()` (`spatial-nutrients-spray-health.ts:117-191`); type `protocol.ts:3754-3760` |
+| Per-zone burn counts | yes | no | no | `grid-telemetry.tsx:561-637` reads `SpatialBurnSummaryView` (`protocol.ts:3699-3723`) copied by `burnSummaryView` (`observation.ts:3887-3920`); `get_grid_status` publishes no burn (`grid.ts:97-130`) |
+| Half-versus-whole application receipt | yes | no | no | `grid-telemetry.tsx:639-678`; parity compared in `applicationReceipts` (`observation.ts:3939-3999`); `SpatialApplicationView` `protocol.ts:3724-3743` |
+| Burn-adjusted nutrient quality per zone | yes | no | no | `field-desk.tsx:847-851`, described at `985-988`; data `nutrientQByZone` (`protocol.ts:3683-3684`) |
+| Honest unavailable state | yes | no | no | `grid-telemetry.tsx:553-559` says the layer is unavailable and separates the engine rule from a measurement; `season-recap.ts:740-750` reports the threshold row as not reported when absent |
+| Burn layer on the farm map | no | no | no | The only map is a schematic tile grid with crop colour and no layers (`farm-map.tsx:89-121`); field tiles carry pest/resistance/pollination/weed chips only (`view-model.ts:176-215`, `crop-plan.ts:201-300`) |
+| Field-card burn badge or floor notch | no | no | no | No burn chip is produced by `fieldRisk` (`crop-plan.ts:201-300`); the N/P/K rows are generic record fields (`field-desk.tsx:87-103`, `264-276`) |
+| Coverage brush or mask painting | no | no | no | Spray and fertilize accept `zoneId`/`zones` (`field-work.ts:240-281`) but the dialog renders schema inputs with no zone picker (`entity-choices.ts:38-178` has fields, herds and housing only); spray/fertilize forms expose rate only (`action-fields.ts:544-562`) |
+| Pre-commit burn estimate or risk meter | no | no | no | The preview stage lists outcome banners, changed sections and a state digest only (`action-dialog.tsx:467-505`); no component projects burned cells |
+| Half-versus-whole comparison before commit | no | no | no | No comparison drawer exists; parity is post-pass only (`grid-telemetry.tsx:639-678`) |
+| In-dialog burn receipt with "Do another pass" | partial | partial | no | `action-dialog.tsx:86` has a receipt stage and `883-980` renders a generic receipt with a "Do another" button, but it carries money lines and a seal, not burned cells or quality delta |
+| Journal burn line | no | no | no | Journal rows render generic result details (`journal-panel.tsx:256-276`); no burn notice or field is published |
+| Downstream quality delta per pass | partial | no | no | `qDay` and quality source are shown (`grid-telemetry.tsx:441-445`, `692-718`) and settlement reads `qDay`, but no per-pass attribution exists |
+| Ruleset explanation | no | no | no | Ruleset id appears in the HUD and history (`farm-summary.tsx:276-281`, `history-desk.tsx:609-610`); no copy ties a Standard season to whole-field-only values |
+| Spatial evidence rows with links | partial | no | no | `season-recap.tsx:133-141` renders `spatialRows` (`season-recap.ts:589-756`); rows are value/detail text, not pass/fail/unavailable with links (`season-recap.ts:12-18`) |
+| Product picker with stock and units | partial | partial | no | Product inputs come from entity options and unit-labelled schema fields; no on-hand stock is shown beside the choice |
 
-Legend: yes = fully served; partial = some published data or a generic surface exists; no = no player-facing affordance.
+Legend: yes = the surface carries the requirement today; partial = some published value or a generic surface exists but the requirement's core interaction is missing; no = no player-facing affordance.
 
 ## Gaps
 
-- No burn semantics reach the player: `burnFactorsForSoil` (`spatial-nutrients-spray-health.ts:254-289`) and over-rate phytotoxicity (`crop-operations.ts:974-992`) settle into quality, but `FieldObservation` carries no burn, ratio or floor field.
-- The quality factor is invisible. `gridQualityFactorFor` (`grid-tick.ts:232-251`) mutates the stand used by harvest and by the explain view (`observe-views.ts:2406`) with no labelled number the player can inspect.
-- The field card is a generic record dump: `FieldDesk` lists scalar fields and up to ten regex-matched hints (`field-desk.tsx:160-229`) with no burn badge, no per-zone split and no "at the limit" wording.
-- There is no map layer system at all, so "Burn layer", "Coverage mask" and "Buffer hatch" have no home; `FarmBoard` draws one rect per field.
-- The spray and fertilize dialogs are schema-driven forms. They cannot paint a mask, show a worked fraction, preview burned cells or compare two rates.
-- Zone ids are free text: `ZONE_SCOPE_PROPERTIES` (`field-work.ts:240-278`) says ids come from `get_zone_detail`, but `entity-options.ts` has no zone option source, so the Guided form asks for an id the player cannot browse.
-- The only burn-adjacent receipt is a raw details disclosure; `explainCode` has no burn or grid codes and falls back to de-underscored text (`language.ts:32-37`).
-- The season recap is a ledger-only dialog; there is no Spatial evidence section to pin a pass, fail or unavailable row to.
+- Burn is a table buried in the Field desk (`field-desk.tsx:1432-1436`), not a layer on the map, so the player cannot see scorch in place; `farm-map.tsx:89-121` has no overlay concept at all.
+- Zone strips and burn counts are both published (`protocol.ts:3666-3674`, `3699-3723`) but are never joined into a shaded strip; the strip overlay uses arbitrary chart colours (`field-desk.tsx:901-929`).
+- The spray/fertilize dialog offers no mask, no worked-fraction readout and no "2x on half" preset; zone scope is a free-text id with no picker (`field-work.ts:240-281`, `entity-choices.ts:38-178`).
+- There is no pre-commit burn projection or burn-risk meter; the dry-run preview is generic (`action-dialog.tsx:467-505`).
+- The parity receipt is post-pass only; a "differs" stamp gives no reason, no applied-versus-whole explanation, and no way to file it as a finding (`grid-telemetry.tsx:663-672`).
+- The application receipt is truncated to eight rows per field (`grid-telemetry.tsx:645`) with no "showing 8 of N" line, and burn is only the latest Night close, so an earlier crew's burn can disappear.
+- The threshold table exposes raw engine expressions such as `max(0.35, 1-(ratio-1.4)*0.5)` and scopes like "per cell → per-zone distribution" (`spatial-nutrients-spray-health.ts:117-191`), which is engine language on a player surface.
+- The unavailable copy attributes absence to "no Night close has published per-zone burn counts" (`grid-telemetry.tsx:553-559`), but a fallow field also publishes no summary; the reason is not discriminated.
+- No burn badge derives from the worst zone, and there is no "at the limit" wording or notch on the nutrition row (`field-desk.tsx:847-851`).
+- Manual and AI cockpit cannot see burn at all: `get_grid_status` omits it (`grid.ts:97-130`), and the AI job detail shows only `kind` and `argvSummary` plus log lines (`live-output.tsx:90-107`).
 
 ## Proposed UX
 
-- **Field card nutrition row (Guided Farm).** N, P and K as three compact bars with units (`kg/ha`), a notch drawn at the burn floor and the words "at the limit" when a value sits on it. When zones exist, a segmented variant shows one segment per zone with acres in the tooltip; when no grid exists, a single "Whole-field only" chip replaces the segments and links to the ruleset note.
-- **Burn layer.** A layer rail above the farm map with three toggles: Fields (default), Burn, Weather. Burn shades worked cells by severity in three steps with a hatch for burned cells, a legend ("light / heavy · 3 cells burned") and a neutral unworked fill. Selecting a field opens its burn summary.
-- **Application dialog.** A "Spray half at 2x" preset beside the manual mask brush. The brush is a small field rectangle: arrows move, shift extends, B toggles the buffer overlay; a readout shows "12.0 of 24.0 ac · 50%" and the rate. A burn-risk meter sits under it with the projected burned-cell count labelled "estimate".
-- **Comparison drawer.** Two columns, "Half-field at 2x" and "Whole field at 1x", the same total product, a per-column severity, and a "Match total rate" button that disables when the rates differ.
-- **Ruleset notice.** "Zones and cells are simulated in Realism seasons. A whole-field value is shown when they are not." with a link to the run's configuration in the run report.
-- **Burn receipt.** A journal entry and a field-card row: worked acres, rate, cells at the floor, cells burned, and the settled quality delta with a "settled" tag; a link opens the field's history.
-- **Spatial evidence card.** In the season recap: threshold parity, partial coverage, live application and settlement, each pass / fail / unavailable with a one-line reason and an evidence link.
-- **Empty state.** "No spray or fertilizer pass yet. The burn layer appears after your first application." with a "Spray a field" button.
-
-Primary flow: open the field card → read the nutrition row and burn badge → press "Spray half at 2x" → paint or accept the preset → read worked acres, rate, projected burn and cost → Review → confirm → read the receipt → open the Burn layer → open the evidence card at season end.
+- **Field card nutrition row:** N/P/K bars with a floor notch, a small flame glyph, and a sentence such as "3 cells burned · worst 0.62 · Zone B" that opens the Burn drawer. Top three zones only, with "all zones" one level down.
+- **Burn layer:** a toggle on the existing field map beside a legend ("none · at limit · burned"), burned cells cross-hatched, unworked cells neutral. A caption states the source: "from the Night close on day 143" or "unavailable - no cell burn in this season".
+- **Application dialog:** after field, product and rate, add a coverage scope control (whole field default, or zones via a picker) and a burn-risk strip: "Projected: 8 cells at the floor, 3 burned (estimate)". The Apply footer carries cost, cash after, worked acres and the burn estimate in one block.
+- **Comparison drawer:** two columns, "Half-field at 2x" and "Whole field at 1x", with the total product held equal; a "Match total rate" button; each column ends in a match/differs stamp with a one-line reason.
+- **Receipt stage:** after Apply, keep the receipt in the dialog - worked acres, burned cells, field quality delta, cost - with "Do another pass" and "Close", matching the existing receipt pattern (`action-dialog.tsx:883-980`).
+- **Ruleset notice:** on the Field desk when no grid exists, "This season is Standard: fields show whole-field values. Zones and cells are simulated in Realism seasons." with a link to season setup.
+- **Evidence card:** rows for threshold parity, partial coverage, live application and settlement, each pass/fail/unavailable with an expandable evidence line, not a bare value.
+- **Empty state:** "No spray or fertilizer pass yet. The burn layer appears after your first application."
 
 ## Data and server needs
 
-- Publish a burn summary per field in `FieldObservation`: cells at the floor, burned cells, max severity, per-zone counts, and the settled `qDay` factor that settlement used. Today neither exists (`observe.ts:942-1233`).
-- Extend `get_grid_status` (`grid.ts:97-130`) with the nutrient raster means it already computes at Night (`grid-tick.ts:967-1082`) so the Manual read matches the map.
-- Add coverage summary fields to the work-order observation (`WorkOrderObservation`, `observe.ts:1672-1700`) - worked acres, worked fraction and any simplification note; the mask fallback currently only emits a notice (`scheduler/index.ts:1108-1122`).
-- `TurnContext`/`protocol.ts` needs a typed `burn`/`spatial` projection if the field card is to be more than a generic record list (`protocol.ts:1195-1205`).
-- The receipt's quality delta must come from the settlement value, not a UI recomputation; `gridQualityFactorFor` stays authoritative (`grid-tick.ts:232-251`).
-- Season-recap evidence rows need a report section in `RunReportView`/`SeasonRecap` (`season-recap.ts:19-40`) and a link to a grid snapshot.
-- Redaction must keep the burn summary: it is not a seed and `spatialCellM` is already an allowed provenance field (`redact.ts:21-40`).
+- Publish a per-application burn summary (burned cells, floor cells, worst factor, quality delta) beside the existing application receipt, or join it to the work-order result so the dialog receipt can show it.
+- Discriminate the unavailable reason in `SpatialFieldView.burn` or a sibling field: `no-close`, `fallow`, `standard-ruleset`, `not-simulated`.
+- Publish a bounded per-zone nutrient state (N/P/K sufficiency or floor proximity) for the nutrition row; today only `nutrientQByZone` exists (`protocol.ts:3683-3684`).
+- Add a burn projection to the dry-run preview result, or a dedicated preview field the dialog can read; the preview protocol currently carries generic details.
+- Add a finding/intent or season-report pin route so a differs result can be kept; no such route exists in the current protocol.
+- Expose `cellM`, ruleset and grid-enabled state together so the UI can say why a Standard season has no grid (`grid-tick.ts:584-588`).
 
 ## Accessibility
 
-- Burn severity always carries a hatch pattern and the word "light" or "heavy", never color alone (`farm-board.tsx` already puts text labels on tiles).
-- The brush is keyboard-operable with arrow/shift semantics and an `aria-live` readout of worked acres, so the mask is usable without a pointer.
-- Numbers carry units: `kg/ha` for nutrients, acres to one decimal, burned cells as integers; estimates get a dotted underline and the visible word "estimate".
-- Reduced motion turns ember pulses into a static hatch; the existing `prefers-reduced-motion` block (`global.css:216-219`) already disables `fb-rise` and `fb-pulse-dot`.
-- The map legend is a text list, and the burn summary is also a table so screen readers do not depend on SVG shading.
-- "Burn" is defined on first use as "too much product in one spot" and added to the glossary.
+- Burn severity must use colour plus hatch plus a word ("light", "heavy"); the current burn table uses only a warning text colour (`grid-telemetry.tsx:609-613`).
+- The risk strip and comparison drawer need keyboard reachability; the existing threshold `<details>` is keyboard-safe but the drawer would be new.
+- Numbers need units: burned cells as integers, acres to one decimal, rate per acre, cost in dollars; the burn table currently labels no units at all (`grid-telemetry.tsx:577-598`).
+- Estimates need dotted underlines and the word "estimate"; settled values must not share the styling.
+- Reduced motion: ember pulse becomes a static hatch; the app already respects motion-reduce in shell classes but the burn surfaces have no motion fallback yet.
+- At 360 px the threshold list, burn table and application receipt must stack without horizontal overflow; the zone table already uses `overflow-auto` (`field-desk.tsx:753`), which scrolls rather than wraps.
+- Axe: tables need captions and scoped headers; the burn table has scoped headers but no caption (`grid-telemetry.tsx:577-598`).
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows fertilizer helps up to a point, that more is not always better, and that one field is not uniform.
-- **Likely misconception:** "Half the field at double rate is the same as the whole field." The comparison drawer must show the same total product with a different severity, not just say it.
+- **Prerequisites:** fertilizer helps up to a point, more is not always better, and a field has parts.
+- **Likely misconception:** "Half the field at double rate is the same as the whole field." The comparison drawer is the correction: same total product, but the worked half can burn while the other half is untouched.
 - **First success:** painting a half-field mask and watching only that half darken in the preview.
-- **Teaching order:** whole-field warning icon → paint a mask → compare half against whole → read the receipt → open the evidence card.
-- **Safe practice:** a practice field in a practice session; the mask is discarded unless the pass is confirmed, and the pass can be cancelled before the day closes.
+- **Teaching order:** see the whole-field warning, paint a mask, compare half against whole, read the receipt, open the evidence.
+- **Safe practice:** a practice season with a small field; a pass can be cancelled before the day closes.
 
 ## Usability risks
 
-- **The player reads a field average and misses local burn** - prevention: the map shows burned cells and a count, not just a mean; recovery: open the Burn layer and the receipt.
-- **The player assumes cells are simulated when the grid is LOD-degraded or absent** - prevention: the "Whole-field only" chip and a visible LOD warning; recovery: read the whole-field value or raise detail on a smaller field.
-- **Trust risk: a green badge while cells are burned** - prevention: the badge derives from the worst cell and names the count; recovery: the evidence card lists the disagreement as a finding.
+- **The player reads a field average and misses local burn** - prevention: the field card shows burned cells and the worst zone; recovery: open the Burn layer and the receipt.
+- **The player assumes a Standard season shows cells** - prevention: the ruleset notice on the Field desk; recovery: switch to Realism or read the scalar value.
+- **Trust risk: a green burn badge while cells are burned** - prevention: the badge derives from the worst cell/zone and shows the count; recovery: the evidence card lists the disagreement.
+- **The player compares passes with different total rates** - prevention: Compare offers "Match total rate"; recovery: reset the dialog.
+- **Apply is disabled with no visible reason** - prevention: the reason sits beside the button ("paint at least one cell", "crew busy today"); recovery: the reason links to the control that fixes it.
+- **A missing burn reading reads as zero burn** - prevention: the same slot says "unavailable" with its reason; recovery: switch seasons or read the whole-field value.
 
 ## Emotional experience and pacing
 
 - **Before:** caution - "I want to feed this field without hurting it."
-- **During:** focused painting and rate tuning while the risk meter stays quiet.
-- **After:** relief when the burn matches the estimate; healthy suspicion when it does not.
+- **During:** focus while painting the mask and watching the risk meter.
+- **After:** relief when the burn matches expectation; healthy suspicion when it does not.
 - **Peak and ending:** the side-by-side comparison is the peak; the ending is a receipt that confirms parity or becomes a filed finding. Remove the feeling that the numbers are decorative.
 
 ## Juice and feedback moments
 
-- **Mask painted** (level 1): cells tint under the brush; reduced motion: instant tint; sound: a soft brush tick, opt-in.
-- **Burn appears** (level 2): ember-orange cells pulse once with a count; reduced motion: static hatch and count; sound: a dry crackle, opt-in.
+- **Mask painted** (level 1): cells tint under the brush; reduced motion: instant tint; sound: a soft brush tick.
+- **Burn appears** (level 2): ember-orange cells pulse once with a count; reduced motion: static hatch and count; sound: dry crackle, opt-in.
 - **Comparison settles** (level 2): both columns stamp "match" or "differs"; reduced motion: static stamp; sound: one comparison tone.
 - **Evidence card passes** (level 3): a milestone seal when every row passes; reduced motion: static seal; sound: a quiet completion chime.
 
 ## Open questions
 
 - Should a student see the burn threshold values, or only the words "at the limit"?
-- Is half-versus-whole a teaching moment or too technical for a first season?
+- Is the half-versus-whole comparison a teaching moment or too technical for a first season?
 - How much burn history should the map keep before it becomes noise?
 
 ## Acceptance criteria
@@ -126,30 +134,19 @@ Primary flow: open the field card → read the nutrition row and burn badge → 
 - [ ] The result is visible in the journal/inbox and can be inspected.
 - [ ] The Burn layer shades worked cells only; unworked cells are never shown as burned.
 - [ ] A half-field pass at double rate shows the same burn severity on worked cells as a whole-field pass at the same total rate, or an honest unavailable state explains why not.
-- [ ] A season without a simulated grid shows a whole-field value with a visible reason, never a fake cell grid.
-- [ ] Burned cells produce a downstream quality or value delta in the same season, shown with its settled value.
+- [ ] Standard seasons show whole-field values with a visible reason, never a fake cell grid.
+- [ ] Burned cells produce a downstream quality or value delta in the same season.
 - [ ] The Spatial evidence rows are pass, fail or unavailable, each linked to its evidence.
 - [ ] The comparison refuses unequal total rates or explains the difference.
+- [ ] No raw tool name, JSON or id (field id, product id, mask id) appears on the burn layer, the dialog or the receipt; ids live only in a details disclosure.
+- [ ] Every number in the dialog is bounded and unit-labelled (rate per acre, acres to one decimal, burned cells as integers, cost in dollars), and the rate defaults to the last used value.
+- [ ] The deal block (cost, cash after, worked acres, projected burn) is visible before Apply, and the dialog ends in a receipt stage with "Do another pass".
+- [ ] At 360 px the dialog and comparison drawer have no horizontal overflow, and axe reports no serious/critical violations with the dialog open.
+- [ ] A test names the behaviour: a half-field mask at 2x produces a burn receipt whose worked-cell severity matches a whole-field pass at the same total product.
 
 ## Core dependencies (out of scope)
 
-- Per-cell burn thresholds, coverage measurement and the zone/cell gating are engine-owned; the UI displays them and never recomputes burn.
-- The legacy whole-field scalar path remains authoritative when the grid is absent.
-- If the engine does not publish a per-cell value, the UI keeps an honest unavailable state rather than an estimate.
-- Durable burn history and report evidence need engine snapshot and report support before the season card can link to them.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Not supported** · status `triage` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
-- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
-- **Still open:**
-  - No burn semantics reach the player: `burnFactorsForSoil` (`spatial-nutrients-spray-health.ts:254-289`) and over-rate phytotoxicity (`crop-operations.ts:974-992`) settle into quality, but `FieldObservation` carries no burn, ratio or floor field.
-  - The quality factor is invisible. `gridQualityFactorFor` (`grid-tick.ts:232-251`) mutates the stand used by harvest and by the explain view (`observe-views.ts:2406`) with no labelled number the player can inspect.
-  - The field card is a generic record dump: `FieldDesk` lists scalar fields and up to ten regex-matched hints (`field-desk.tsx:160-229`) with no burn badge, no per-zone split and no "at the limit" wording.
-  - There is no map layer system at all, so "Burn layer", "Coverage mask" and "Buffer hatch" have no home; `FarmBoard` draws one rect per field.
-  - The spray and fertilize dialogs are schema-driven forms. They cannot paint a mask, show a worked fraction, preview burned cells or compare two rates.
-  - Zone ids are free text: `ZONE_SCOPE_PROPERTIES` (`field-work.ts:240-278`) says ids come from `get_zone_detail`, but `entity-options.ts` has no zone option source, so the Guided form asks for an id the player cannot browse.
-  - The only burn-adjacent receipt is a raw details disclosure; `explainCode` has no burn or grid codes and falls back to de-underscored text (`language.ts:32-37`).
-  - The season recap is a ledger-only dialog; there is no Spatial evidence section to pin a pass, fail or unavailable row to.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); spot-checked in source: burn thresholds are now published (`src/_elysia/app/src/sessions/observation.ts:4019`) and rendered in the field card (`field-desk.tsx:795-817`), the glossary defines Burn (`glossary.ts:955-961`) and the season recap has a Burn threshold row (`season-recap.ts:729-737`); no burn layer, mask brush, half-vs-whole comparison or burn receipt was found.
+- Per-cell burn thresholds, coverage measurement and zone/cell gating are engine-owned; the UI displays them and never recomputes burn.
+- The legacy whole-field scalar path remains the authority for Standard seasons.
+- The engine publishes burn as a per-zone summary only (`protocol.ts:3699-3723`); a per-cell raster view needs an engine projection.
+- If the engine does not publish a per-cell value, the UI shows an honest unavailable state rather than an estimate.

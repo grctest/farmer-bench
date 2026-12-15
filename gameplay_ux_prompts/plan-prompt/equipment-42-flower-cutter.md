@@ -42,6 +42,8 @@ You are cutting flowers at dawn with a small crew, filling buckets before the he
 | Service / repair | Machine detail | Option | Cost, downtime, restored condition |
 | Lay up / sell | Machine detail | Shed / sale type | Stored or disposed |
 
+- Field, tractor, cutter, crew and cooler slot are named pickers, never typed ids; stem count is bounded by the block's standing stems and defaults to what the cooler and crew-hours can take, and the payment tab defaults to the cheapest usable term.
+
 ## Screens and panels
 
 - **Shop card:** "Flower cutting implement", crop chips "Cut flowers, Sunflower flowers" only, 7-day delivery, price figures, and a "Crew-operated" badge.
@@ -62,6 +64,8 @@ You are cutting flowers at dawn with a small crew, filling buckets before the he
 - **Blocked queue:** "Field is too wet - crew queued until it dries."
 - **Cooler full:** "The cooler is full - 40 bunches max. Sell or expand."
 - **Rain on bloom:** "Rain will lower the grade of open blooms. Cut now or wait."
+- **Receipt, in the dialog:** the pass card stays open after the cut with stems, bunches, crew hours, wages posted, wear and cooler fill, plus "Cut another block" - closing it must not push the result to a toast.
+- **Deal visible before commitment:** the pre-cut review shows stems/ac as an estimate, per-cut hours, wage cost, cooler space after and the grade forecast labelled as a forecast before the crew is bound.
 
 ## Progression and unlocks
 
@@ -97,6 +101,8 @@ You are cutting flowers at dawn with a small crew, filling buckets before the he
 - Weather risk is a sentence.
 - Reduced motion.
 - Screen-reader labels on worker and cooler lists.
+- At 360 px the pre-cut dialog stacks bloom, crew and cooler fields in one column with 44 px steppers; the crew and cooler lists never scroll sideways.
+- Axe serious/critical clean on the pre-cut dialog and pass card; each grade chip's accessible name matches its visible letter and word.
 
 ## Player mental model and learnability
 
@@ -112,6 +118,8 @@ You are cutting flowers at dawn with a small crew, filling buckets before the he
 - **Cutting with no qualified crew** - prevention: the crew picker shows qualification and warns before confirm; recovery: "Assign a qualified crew" with the picker open.
 - **Overfilling the cooler** - prevention: the pre-cut dialog shows cooler space and the 40-bunch cap; recovery: sell or expand, and the pass card shows the overflow.
 - **Cutting open blooms before rain** - prevention: the pre-cut dialog pairs bloom stage with the rain forecast and a grade warning; recovery: the lot card shows the grade actually earned.
+- **A disabled "Cut flowers" with no visible reason** - prevention: the button states the blocking cause (no qualified crew, cutter grounded, field too wet); recovery: each cause links to the crew picker, repair or wait.
+- **Treating the wage estimate as the settled bill** - prevention: wages are marked "(estimate)" until the pass posts; recovery: the pass card shows posted hours and wages beside the estimate.
 
 ## Emotional experience and pacing
 
@@ -144,6 +152,11 @@ You are cutting flowers at dawn with a small crew, filling buckets before the he
 - [ ] Cooler capacity gates the harvest.
 - [ ] Wear/service/repair/lay-up/resale settle once.
 - [ ] The AI cockpit can replay the crew and grade decisions.
+- [ ] No raw tool name, JSON or crop id appears on a player surface; the two allowed crops read "Cut flowers" and "Sunflower flowers".
+- [ ] Every number is bounded and unit-labelled (stems, bunches, h, $, °, days), and the crew size defaults to the available qualified crew.
+- [ ] The pre-cut dialog shows estimate-labelled stems, hours, wages and cooler space before commitment, and the pass card is the receipt.
+- [ ] At 360 px there is no horizontal overflow, crew and cooler targets are 44 px, axe is serious/critical clean, and names match visible content.
+- [ ] A test names the combine/mower refusal as non-destructive with the cutter offered.
 
 ## Core dependencies (out of scope)
 

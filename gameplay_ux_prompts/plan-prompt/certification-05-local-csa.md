@@ -39,6 +39,8 @@
 | Preview sale | Sale screen | Crop, quantity, buyer | Base price plus premium only if eligible |
 | View audit | Card → Audit | None | Window, chance, result, suspension |
 
+- The buyer directory is the picker: every row is a real option carrying its channel, crops accepted and requirement badge, the "Pays local CSA premium" filter is a labelled toggle with a result count, and Apply's acres are whole-numbered, bounded by the farm's acres and prefilled - no buyer id or certification code is ever typed.
+
 ## Screens and panels
 
 - **Buyer directory:** outlet rows with buyer name, channel type, crops accepted, a "Requires certification" badge with the certification name, and the premium it pays. A filter for "Pays local CSA premium".
@@ -56,6 +58,8 @@
 - If the system cannot determine which certification an outlet requires, the buyer is shown as "not eligible" with a neutral explanation, never an optimistic premium.
 - Missing records block the premium with the exact record needed.
 - Audit and suspension stay visible until resolved.
+- **In-dialog receipt:** Apply ends on the card with a receipt - fee posted once, dated status, records remaining and how many buyers currently require the certificate - and a sale receipt keeps the premium line separate from the base price while repeating the buyer's requirement.
+- **Deal visible before commitment:** the sale preview shows `base + 12% local CSA = final` for a requiring buyer, or the explicit no-premium line for one that does not, before the player commits; the application summary states fee, records and audit chance in the same block.
 
 ## Progression and unlocks
 
@@ -83,6 +87,8 @@
 - Filters have clear labels and results counts.
 - Audit deadlines appear in the event rail and can be revisited.
 - Reduced motion removes card transitions.
+- Keyboard: the buyer directory is a table whose sortable header is reachable by Tab and whose filter announces its result count; Escape closes the application dialog and returns focus to the card. At 360 px buyer rows stack (name, badge, premium) with no horizontal overflow, Apply and the filter stay 44 px targets, and axe reports no serious or critical violations with the application dialog open.
+- Names match visible content: the premium badge's accessible name includes the buyer and "12% local CSA premium", and "Requires certification" is spelled out rather than left as an icon.
 
 ## Player mental model and learnability
 
@@ -98,6 +104,8 @@
 - **Selling to a non-requiring buyer by mistake** - prevention: the preview shows the missed premium explicitly; recovery: the buyer list is re-sorted by eligibility.
 - **Unknown outlet requirement** - prevention: an unresolvable requirement is shown as "not eligible" with a neutral explanation, never an optimistic premium; recovery: the reason is one click away.
 - **Missing records** - prevention: the records drawer shows completeness; recovery: the blocked premium names the exact record needed.
+- **An unresolved buyer requirement shows an optimistic premium** - prevention: an unknown requirement renders as "Not eligible - requirement unknown" in neutral words with no premium line; recovery: the row links to the buyer's rules and the eligible list.
+- **The 12% badge is read as applying to every buyer** - prevention: the premium appears only inside a requiring buyer's row and the preview repeats the condition; recovery: after a non-requiring sale the receipt shows the missed premium as a lesson, not a silent discount.
 
 ## Emotional experience and pacing
 
@@ -127,6 +135,11 @@
 - [ ] Audit and suspension are persistent and recoverable.
 - [ ] An unknown outlet requirement is treated as not eligible, never optimistically.
 - [ ] Duplicate applications never charge twice.
+- [ ] Buyer selection is a picker with requirement badges, a labelled filter and a result count; acres are bounded, whole and defaulted.
+- [ ] Apply and every sale end in an in-dialog receipt, and the sale receipt keeps base price and the 12% line separate.
+- [ ] A non-requiring or unresolved buyer shows an explicit no-premium reason - never an optimistic or absent line.
+- [ ] At 360 px the buyer directory does not overflow horizontally, and axe is clean with the application dialog open.
+- [ ] A test names the rule that a buyer's requirement, not the badge alone, decides the premium.
 
 ## Core dependencies (out of scope)
 

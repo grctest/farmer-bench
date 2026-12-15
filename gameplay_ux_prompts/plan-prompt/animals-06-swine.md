@@ -43,6 +43,8 @@ Run a farrow-to-finish barn where the ration is a recipe you must complete, the 
 | Sell pork / piglets | Herd > Sell tab | Lots, buyer | Graded pork per lb, piglets per head |
 | Spread manure | Holdings > Manure | Field, amount | Nutrient return within setback |
 
+- **Control notes:** the ration builder's four slots are required pickers (grain, soy-meal, roots, mineral) with stock on hand beside each and no free-text feed id; head count is bounded (0-100) and the facility picker shows each option's capacity and ventilation profile; water and kg fields carry their units.
+
 ## Screens and panels
 
 - **Herd header:** head count, sow count (of 8), average kg, days on feed, ration 4/4 chip, heat, welfare.
@@ -61,6 +63,8 @@ Run a farrow-to-finish barn where the ration is a recipe you must complete, the 
 - **After commitment:** weekly weight entries, farrowing card, weaning card, sale settlement, all in the journal.
 - **Warnings:** soy missing, heat wave and airflow low, water empty, sow past due, ASF standstill active, DON refusal, pen over capacity.
 - **Biosecurity is a persistent state:** the standstill and trace-back lock are banners with countdowns on every swine screen, not toasts.
+- **The deal before the button:** the ration dialog shows daily intake, cost and the 4/4 completeness before commit, and the sale dialog shows cash before -> after with the grade and weight it assumes.
+- **Receipt in the dialog:** farrowing, weaning and the pork sale end on a receipt card (litter size, kg weaned, grade, price per lb) with the money lines and "Do another", not a toast.
 
 ## Progression and unlocks
 
@@ -90,6 +94,8 @@ Run a farrow-to-finish barn where the ration is a recipe you must complete, the 
 - Weights, prices and countdowns use tabular figures with units.
 - Charts have text summaries.
 - Reduced motion removes the farrowing animation; no flashing for disease alerts.
+- At 360 px the four ration slots and the standstill banner stack without horizontal overflow; slot buttons and the fan control are 44 px on touch.
+- Axe is clean for serious/critical issues with the biosecurity banner and the sale dialog open; "missing" is in the accessible name of an empty slot, not only its colour.
 
 ## Player mental model and learnability
 
@@ -105,6 +111,8 @@ Run a farrow-to-finish barn where the ration is a recipe you must complete, the 
 - **Ignoring ventilation in heat** - prevention: a heat badge plus airflow reading on the Home tab; recovery: fan adjustment is one click and the mortality risk is explained.
 - **Selling under withdrawal or standstill** - prevention: the Sell tab blocks with the days remaining; recovery: the lock banner links to the withdrawal list.
 - **Reading the standstill as a toast** - prevention: the ASF/PRRS standstill is a persistent banner with radius and countdown on every swine screen; recovery: "View lock" explains trace-back.
+- **A disabled sale under standstill that looks like a bug** - prevention: the Sell button states the lock, its radius and days left on its face; recovery: "View lock" explains what clears it.
+- **A missing ration component shown as a full slot** - prevention: an empty slot reads "missing" in text with stock 0 and a Shop shortcut; recovery: buying restocks the slot and the 4/4 chip completes.
 
 ## Emotional experience and pacing
 
@@ -139,6 +147,11 @@ Run a farrow-to-finish barn where the ration is a recipe you must complete, the 
 - [ ] Pork and piglet sales show distinct grades and prices.
 - [ ] Manure is visible and usable and the mass balance is not double-counted.
 - [ ] A second farrow-to-finish cycle is possible.
+- [ ] Every number (head, kg, water litres, days) is bounded, unit-labelled and defaulted; the pork grade quote is marked estimate until settlement.
+- [ ] The ration and sale dialogs show current state (4/4 chip, cash before -> after) next to the choice before commitment.
+- [ ] Farrowing, weaning and sale end on an in-dialog receipt and post to the journal/inbox.
+- [ ] The standstill and trace-back lock are persistent text banners with radius and countdown on every swine screen, never a toast.
+- [ ] A test would fail if a missing ration component stopped being marked missing or if the sale unlocked under standstill.
 
 ## Core dependencies (out of scope)
 

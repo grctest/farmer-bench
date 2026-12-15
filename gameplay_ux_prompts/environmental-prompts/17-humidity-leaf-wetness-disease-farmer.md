@@ -43,6 +43,8 @@ The dew stays on the beans until noon, and you are the grower who notices. You w
 | Harvest | Crop desk > Harvest | Field, machine | Carries quality and yield to the ticket and reconciles the loss |
 | Review the season | Season recap | - | Compares treated, held and neglected blocks against pressure days |
 
+- Treatment dialog controls: the field is preselected from the canopy card and shown with its pressure band, the product is a picker with label rate and rainfast interval, acres are derived from the field and read-only, and the rate is a bounded stepper with its unit; the scout is a picker of available scouts with the busy ones grouped and their reason written out.
+
 ## Screens and panels
 
 - **Canopy wetness card:** a 14-day strip of humidity and rain above a wetness-hours bar; the current hours large, the pressure band beside it, and one sentence of driver ("11 wet hours at 14 C after a warm humid night").
@@ -60,6 +62,8 @@ The dew stays on the beans until noon, and you are the grower who notices. You w
 - **Warnings:** a pressure jump after a humid night, a spray window closing before rain, greenhouse humidity above the disease threshold, rain expected inside the rainfast interval.
 - **Never hide:** that pressure is an estimate, the spray cost, a re-used spray interval, or the fact that holding is a decision with a consequence.
 - **Trust:** pressure is labelled an estimate computed from weather and stand, not a lab result; when the engine cannot publish a value the card says "not available" with the reason.
+
+- **In-dialog receipt:** a scout or a spray ends on a receipt inside the dialog - the field, the wetness hours at the time, the pressure band before -> after and the cost posted - with "Do another field" and "Done"; it does not close into a toast.
 
 ## Progression and unlocks
 
@@ -90,6 +94,9 @@ The dew stays on the beans until noon, and you are the grower who notices. You w
 - Plain 8th-grade copy for "leaf wetness", "infection pressure" and "rainfast", with first-use tooltips.
 - Sound is opt-in; a scout result or a pressure alert is never conveyed by sound alone.
 
+- The canopy card, greenhouse card and treatment dialog fit 360 px with no horizontal overflow, and the band steps and product rows keep 44 px targets.
+- Axe serious/critical clean with the treatment dialog open; the pressure band's accessible name is its level word plus value ("moderate, 62"), and the wetness strip is described as hours and humidity in text, not only as bar height.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** humidity and rain wet the leaves; wet leaves plus warmth let disease infect; a fungicide protects for a while and rain can wash it off.
@@ -104,6 +111,9 @@ The dew stays on the beans until noon, and you are the grower who notices. You w
 - **The spray is treated as a guaranteed save** - prevention: preview shows cost and an expected reduction range, not a promise; recovery: the harvest summary reconciles treated against untreated.
 - **A greenhouse humidity spike is missed while the player is in the field** - prevention: a cross-desk alert naming house, factor and enabling action; recovery: the greenhouse card opens from the alert.
 - **Trust risk:** a pressure number with no source - prevention: every number names weather inputs and stand stage; unavailable values say so.
+
+- **A scout option disabled with no visible reason** - prevention: a busy or off-shift scout stays in the picker grouped with the reason ("busy until tomorrow") and the default skips them; recovery: the nearest window is offered.
+- **A wetness hour value missing and read as "dry"** - prevention: "not reported" renders distinctly from 0 hours, with the last measured day; recovery: the pressure band's driver names what is unknown.
 
 ## Emotional experience and pacing
 
@@ -135,6 +145,13 @@ The dew stays on the beans until noon, and you are the grower who notices. You w
 - [ ] The greenhouse shows its own humidity-driven disease factor and air levers.
 - [ ] Disease-attributed quality and yield loss appear in the harvest summary.
 - [ ] Any value the engine does not publish shows an honest unavailable state.
+
+- [ ] A scout or spray ends in an in-dialog receipt with the field, wetness hours, the pressure band before -> after and the cost posted.
+- [ ] The treatment dialog preselects the field, derives acres read-only, and uses a product picker with label rate and rainfast interval plus a bounded rate stepper.
+- [ ] An unavailable scout is a disabled option grouped with its reason, and the default skips it.
+- [ ] Missing wetness hours read "not reported", distinct from 0 hours.
+- [ ] The treatment dialog at 360 px has no horizontal overflow, is axe serious/critical clean, and the pressure band is announced as its level word plus value.
+- [ ] A test names the behaviour: a spray inside the rainfast interval warns and offers the next label window before commit.
 
 ## Core dependencies (out of scope)
 

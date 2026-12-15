@@ -570,13 +570,10 @@ export interface CornNitrogenRecommendation {
 }
 
 /**
- * Corn N recommendation from the calibrated MRTN band for the rotation. The
- * soybean residue credit is already embedded in the corn-after-soybean MRTN
- * and is reported but not subtracted again; alfalfa, manure, organic matter
- * and nitrate credits are netted, and late cereal-rye immobilization is added
- * back. Corn-after-corn carries the higher 202 lb MRTN so the second corn is
- * never starved at the corn-after-soy rate. Fall gating, rescue timing,
- * price-ratio validity and P/K/lime are reported alongside the rate.
+ * Corn N recommendation from the calibrated MRTN band. Soybean residue credit
+ * is embedded in the corn-after-soybean MRTN: reported, never subtracted again.
+ * Other credits are netted, late rye immobilization added back, and
+ * corn-after-corn carries the higher 202 lb MRTN so it is never starved.
  */
 export function cornNitrogenRecommendation(input: {
   readonly previousCropId: string;

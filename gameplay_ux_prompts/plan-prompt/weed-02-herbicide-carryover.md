@@ -39,6 +39,9 @@ Last year's spray is still in the soil, and you can almost feel it when you walk
 | View spray history | Records | Field, year | Product, date, area and cost |
 | Scout field | Field card | Field | Confirms visible carryover injury |
 
+- **Control specificity:** the crop choice is a picker over the farm's catalog crops, each row carrying its plant-back status, not a free-text crop id; the planting date is a bounded date input (today to the field's next safe date) with the earliest safe date shown beside it.
+- **Picker over id:** the field and the product in the spray history are chosen and shown by their player names, never by an internal id.
+
 ## Screens and panels
 
 - **Residue card:** meter with band (`clear`, `low`, `caution`, `restricted`), organic matter %, days remaining, and the last spray.
@@ -54,6 +57,8 @@ Last year's spray is still in the soil, and you can almost feel it when you walk
 - **After a legal planting:** the receipt confirms the check passed and the residue at planting.
 - **Warnings:** residue high for the intended crop, planting date within the restriction, organic matter low (slow decay).
 - **Never hide:** which crop is restricted and why; the wait is always presented with an end date, not just a number of days.
+- **In-dialog receipt:** a legal planting ends on a receipt - crop, acres, seed cost, residue at planting and the plant-back row green - with `Plant another field` or `Done`; a refused planting ends on the same dialog with the failing row and its alternatives, not a toast.
+- **Deal visible before commitment:** the confirm button states the deal (`Canola on Field 4 - 28 days required, 9 left` in red, or `Corn on Field 4 - plant-back met - 14,200¢`) so the gate and the seed cost are read together.
 
 ## Progression and unlocks
 
@@ -81,6 +86,8 @@ Last year's spray is still in the soil, and you can almost feel it when you walk
 - The crop table is a real table with headers and row descriptions.
 - Units: days, %, ¢.
 - Reduced motion: the countdown updates without animation.
+- Full keyboard path: Tab walks the Soil card, the crop table rows and the planting dialog's crop picker, date input and Confirm; Escape closes the dialog and returns focus to the field action that opened it.
+- At 360 px the crop table becomes stacked rows and the dialog has no horizontal overflow; crop rows and Confirm keep 44 px targets; axe is clean with the planting dialog open.
 
 ## Player mental model and learnability
 
@@ -96,6 +103,8 @@ Last year's spray is still in the soil, and you can almost feel it when you walk
 - **Reading the wait as a bare number** - prevention: every wait is shown with an end date; recovery: the Soil card counts the days down and clears the chip.
 - **Forgetting which spray caused the residue** - prevention: the residue card names the last spray; recovery: the spray history links each entry to the residue it created.
 - **Trusting low organic matter as safe** - prevention: the card warns that low organic matter slows decay; recovery: the crop table recalculates the days.
+- **A crop row showing "not recommended" with no reason** - prevention: every restricted row names the product and the days it still needs; recovery: the row offers the nearest tolerant crop.
+- **A missing residue reading read as clear** - prevention: an unmeasured field says "residue not measured" and the planting gate stays closed rather than showing a clear chip; recovery: scout the field or wait for the next reading.
 
 ## Emotional experience and pacing
 
@@ -125,6 +134,11 @@ Last year's spray is still in the soil, and you can almost feel it when you walk
 - [ ] Residue decays visibly over days and clears the chip.
 - [ ] The spray that caused the residue is traceable in history.
 - [ ] The refusal appears in the journal and changes nothing.
+- [ ] No raw tool name, JSON or crop id appears on a player surface; the crop is a labelled picker and ids live only in hover titles.
+- [ ] The planting date is bounded to the safe window, and the wait is always shown with an end date; a test names that a bare day count is never rendered alone.
+- [ ] A legal planting ends on a receipt with the residue at planting; a refused planting keeps its failing row and alternatives on screen.
+- [ ] An unmeasured residue is never drawn as clear; a test names that the gate stays closed.
+- [ ] At 360 px the crop table and dialog have no horizontal overflow, 44 px targets and axe is clean.
 
 ## Core dependencies (out of scope)
 

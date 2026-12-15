@@ -40,6 +40,9 @@ You work at a desk with good manners. If you fumble the same action three times,
 | Close a preview | Preview panel | - | Returns to the unchanged dialog |
 | Retry after a lock | Locked action | - | Refused until the phase, with the same explanation |
 
+- Preview and Commit share one form: the same inputs, the same validation, and a Preview button that is never disabled without a visible reason ("can't preview - depends on a hidden draw").
+- Deadline chips are bounded to what the engine publishes - due day, days remaining - and never show a negative or zero day when the count is merely unknown.
+
 ## Screens and panels
 
 - **Lock banner:** "This action is locked until the next phase. 3 attempts used." with the phase named and a link to the deadline rail.
@@ -55,6 +58,8 @@ You work at a desk with good manners. If you fumble the same action three times,
 - **After commitment:** the receipt and the updated deadline rail; the strike dots clear on success.
 - **Locked attempt:** "Locked until Evening. You can still read, plan and preview." - and preview really still works.
 - **Never hide:** the unlocking phase, the deadline consequence, or a preview that cannot be produced - "This action can't be previewed because [reason]" rather than a disabled button with no explanation.
+- **In-dialog receipt:** both Preview and Commit end in the dialog - the preview panel with its no-change stamp and "Commit this" / "Back to the form", and the real result with its cost, affected entities and updated strikes - never a toast that leaves the player guessing.
+- **Deal visible before commitment:** the commit button repeats the preview's key number (cost, round, affected entity count) so the preview and the commitment agree on the same screen.
 
 ## Progression and unlocks
 
@@ -83,6 +88,8 @@ A lock can apply to a crew action as well as a player action; the banner names t
 - Countdowns use tabular figures with units.
 - Reduced motion: the preview appears without a zoom; the lock banner does not shake.
 - Sound is opt-in: a soft lock click and a gentle preview whoosh.
+- Keyboard: Escape closes the preview and returns focus to the dialog's first field, the lock banner is reachable and readable, and Preview / Commit are both one Tab apart with Enter to activate.
+- At 360 px the deadline chips scroll as a single wrapping row and the preview panel's result/cost list stacks with no horizontal overflow; the strike dots carry their text equivalent at every width.
 
 ## Player mental model and learnability
 
@@ -98,6 +105,8 @@ A lock can apply to a crew action as well as a player action; the banner names t
 - **A preview secretly mutates state** - prevention: the panel shows the unchanged cards behind it and a no-change stamp; recovery: a diff of the session before and after the preview is available in the receipt.
 - **The lock has no unlocking time** - prevention: `lockedUntilPhase` is displayed when the engine provides it; recovery: otherwise "until the next phase" with the phase name.
 - **Trust risk - the preview disagrees with the commit** - prevention: both use the same input snapshot and the preview is labeled as the engine's dry run; recovery: "Report a mismatch" keeps the inputs and the result.
+- **Preview is disabled with no visible reason** - prevention: the button carries "can't preview - [reason]" and commit stays available with a warning; recovery: the reason links to the dependency it names.
+- **A missing days-remaining reads as due today** - prevention: an unpublished countdown shows "due day 40" without a fake number; recovery: the deadline detail states what the engine knows.
 
 ## Emotional experience and pacing
 
@@ -128,6 +137,10 @@ A lock can apply to a crew action as well as a player action; the banner names t
 - [ ] A dry run returns a faithful preview and leaves live state unchanged.
 - [ ] Only tools the engine marks as dry-runnable offer a preview, and the rest explain why not.
 - [ ] Observations reflect lock and deadline state after each call.
+- [ ] No raw tool name, result code or JSON appears on a player surface; the locked action is named in plain words and its code lives only in the details disclosure.
+- [ ] The preview is a distinct, labelled stage with a no-change stamp, reached with the same bounded inputs as commit, and Escape returns focus to the form.
+- [ ] A locked or unpublishable deadline states what the engine knows (phase, due day) and never a fabricated countdown.
+- [ ] A test names the dry-run safety: a preview leaves the session state unchanged and the post-preview cards match the before state.
 
 ## Core dependencies (out of scope)
 

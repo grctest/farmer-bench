@@ -40,6 +40,8 @@ You are the operator who wants the calendar to be a line, not a loop that quietl
 | Resume decision | Order card > Resume | Order | Shows the day value used to decide |
 | Inspect lifecycle age | Finance > Lifecycles | Record | Age, basis and next payment |
 | Export boundary diff | Integrity desk > Boundary diff | Season | Field-by-field before and after |
+| Choose a sleep span | Day card > Sleep | Days | Bounded whole-number days with a maximum, default 1, and a preview of the day after the step |
+| Choose an order to pause | Order card | Order | Picker of active orders with their TTL used, never a raw order id |
 
 ## Screens and panels
 
@@ -57,6 +59,8 @@ You are the operator who wants the calendar to be a line, not a loop that quietl
 - **After the boundary:** "TTL continued: 18 of 30 days used. Hold: 9 of 14 days."
 - **Warnings:** "This countdown is keyed to crop-year day and will reset." is a finding, not a neutral note.
 - **Never hide:** a reset, a cap exceeded, or a resume decision made with the wrong day.
+- **Deal visible before commitment:** the pause and hold previews show remaining TTL, the cap that applies and the auto-cancel day before the player confirms; a crop-year-keyed countdown warns it will reset before commitment.
+- **In-dialog receipt:** after the boundary, the carry-over card keeps a receipt with "TTL 18 of 30, hold 9 of 14, bump capped at 3" and the day, until dismissed; the diff keeps its per-field verdict.
 
 ## Progression and unlocks
 
@@ -82,6 +86,8 @@ Machine holds are the crew-facing part: the card names the machine and the crew,
 - Carried, reset and capped are icon + word, never colour alone.
 - Reduced motion: the boundary roll is instant; sound is opt-in.
 - Plain words - "days left", "held" - before "TTL" and "carry-over".
+- Keyboard path: the day counter and each card share one Tab order, the diff table uses arrows and Enter to expand a field, and Escape returns to the card.
+- 360 px: the day counter stacks both labels and the diff table becomes labelled rows with no horizontal overflow; Sleep and Pause are 44 px targets, axe reports no serious/critical violations, and each countdown's name reads "18 of 30 days used, crop-year basis", matching the visible text.
 
 ## Player mental model and learnability
 
@@ -97,6 +103,10 @@ Machine holds are the crew-facing part: the card names the machine and the crew,
 - **The bump cap is exceeded silently** - prevention: the cap is always shown; recovery: the overdue card finding.
 - **A machine hold is lost** - prevention: the hold card persists across the boundary; recovery: re-hold from the card.
 - **Trust risk:** a countdown that looks continuous but is keyed to the resetting day - prevention: the resume row shows the exact day value used; recovery: report the basis.
+- **A missing lifecycle age read as zero** - prevention: "unavailable" is its own state, never 0; recovery: open the record's basis.
+- **A disabled Resume with an invisible reason** - prevention: an auto-cancelled order says "restore from the diff" on the control; recovery: restore and re-pause.
+- **An estimate dressed as settled: the bar read as the count** - prevention: used and remaining are always text and the bar is decorative; recovery: the diff shows both values.
+- **Mobile overflow in the boundary diff** - prevention: the diff stacks field / before / after / verdict at 360 px.
 
 ## Emotional experience and pacing
 
@@ -127,6 +137,11 @@ Machine holds are the crew-facing part: the card names the machine and the crew,
 - [ ] The overdue bump never exceeds its cap after the boundary.
 - [ ] A machine hold survives the boundary.
 - [ ] A reset at the boundary is shown as a finding, not as normal expiry.
+- [ ] No raw order id, scheduler key or JSON appears on the carry-over card; each countdown states used and remaining in words.
+- [ ] The day counter shows the absolute day and the crop-year day together, before and after the boundary.
+- [ ] The pause preview shows TTL remaining, the cap and the auto-cancel day before commitment, and the boundary receipt repeats them after.
+- [ ] An exceeded cap shows both values, and an unavailable age says "unavailable", never zero.
+- [ ] A test names the carryover rule: a paused TTL, a hold and a capped bump are unchanged across day 365.
 
 ## Core dependencies (out of scope)
 

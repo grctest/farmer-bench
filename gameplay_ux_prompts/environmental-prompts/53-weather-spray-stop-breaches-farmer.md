@@ -42,6 +42,8 @@ The sprayer is half down the paddock and the wind shifts. You want to feel the r
 | Resume | Job card > Resume | Window | Restarts when the rule clears |
 | Review rainfast | Job card > Rainfast | - | Countdown, rain risk and the rework cost |
 
+- Dialog controls: the field and product are pickers (field name and acres, product with its rate and buffer), never ids; the window comes from the rated week strip; the breach reason is an optional bounded note; the Continue button carries the breach price in its label.
+
 ## Screens and panels
 
 - **Live gauge:** wind speed and direction arrow, rain radar band, and the stop state as a word (GO / CAUTION / STOP) with the rule named.
@@ -57,6 +59,8 @@ The sprayer is half down the paddock and the wind shifts. You want to feel the r
 - **After commitment:** the receipt with area, product, hours, breach or clean result.
 - **Warnings:** wind rising, rain inside the rainfast window, a neighbour downwind, a job that will finish after the window closes.
 - **Never hide:** the breach price, the drift factor, or the fact that stopping leaves the job incomplete.
+- **In-dialog receipt:** the stop dialog settles into a receipt stage - stopped or breached, area covered, product used, the price applied, the drift factor and the neighbour line - with "Resume tomorrow" or "Done".
+- **Deal visible before commitment:** the breach choice shows the price, the buffer and the drift factor inside the dialog before Continue, not on the receipt afterwards.
 
 ## Progression and unlocks
 
@@ -84,6 +88,8 @@ The sprayer is half down the paddock and the wind shifts. You want to feel the r
 - The stop dialog is reachable by keyboard and has a safe default (stop).
 - Reduced motion: the wind arrow updates without spinning.
 - Plain language for "rainfast", "drift" and "breach" with tooltips.
+- At 360 px the stop dialog keeps STOP as the primary full-width control and Continue as a secondary outlined one with no horizontal overflow; both are 44 px.
+- Axe reports no serious or critical violations with the stop dialog open; the gauge's accessible text includes the wind number, its unit and the rule that tripped.
 
 ## Player mental model and learnability
 
@@ -99,6 +105,8 @@ The sprayer is half down the paddock and the wind shifts. You want to feel the r
 - **The breach price is discovered after continuing** - prevention: priced in the dialog; recovery: the receipt itemizes it.
 - **Drift is only a number** - prevention: the cone and buffer make it spatial; recovery: the panel shows which neighbour.
 - **Trust risk:** a gauge that disagrees with the forecast - prevention: label the gauge as measured at the field and the forecast as a band with a time.
+- **The breach button is hit by reflex** - prevention: it is secondary, labelled with the price, and requires the acknowledgement; recovery: the receipt itemizes what was charged.
+- **A held job is forgotten** - prevention: the held state stays on the job card with the next window; recovery: the journal and the resume action.
 
 ## Emotional experience and pacing
 
@@ -129,6 +137,11 @@ The sprayer is half down the paddock and the wind shifts. You want to feel the r
 - [ ] The breach receipt itemizes the penalty and the drift factor.
 - [ ] Rain inside the rainfast interval forces rework with its cost shown.
 - [ ] Forecast uncertainty is shown on the gauge and window.
+- [ ] No raw field or product id appears; field, product and window are pickers and the reason note is bounded and optional.
+- [ ] The breach price and drift factor appear in the stop dialog before Continue, and the receipt itemizes them.
+- [ ] STOP is the default and primary action; continuing requires an explicit acknowledgement.
+- [ ] The gauge carries the measured value with units and the forecast band's time, and nothing is colour-only.
+- [ ] A test names the stop-not-failure copy and asserts the job is held, not failed.
 
 ## Core dependencies (out of scope)
 

@@ -40,6 +40,8 @@ You run the breeding calendar like a technician with steady hands. You book one 
 | Read alerts | Alerts strip | - | Pending, overdue and failed AI with follow-ups |
 | Follow the AI | AI countdown card | - | Days to resolution and expected outcome band |
 | Hand off to calving | Calving card | Herd | Gestation countdown and birth record |
+| Pick a protocol | Protocol card | Herd, protocol | Three options (`ovsynch`/`presynch`/`co_synch`) each showing interval, AI day and fee; a disabled option names its reason (already bred, one protocol open) on its face |
+| Pick a transfer pair | Transfer sheet | Donor, recipient | Donor and recipient pickers over owned herds only, with the fee and success band under the pair and the confirm naming both herds |
 
 ## Screens and panels
 
@@ -56,6 +58,8 @@ You run the breeding calendar like a technician with steady hands. You book one 
 - **After commitment:** a journal line with the protocol, AI day and fee; on resolution, conceived or failed with the seeded outcome and a link to the herd.
 - **Warnings:** AI overdue, protocol already open, herd not breedable (age, condition), recipient not open, donor and recipient the same herd.
 - **Never hide:** the fee, the chance band, or the reason a protocol did not resolve on the next Night. A year-end protocol clamped to day 365 (AR-02) must be shown as "will resolve after the year ends" rather than silently compressed.
+- **In-dialog receipt:** booking and transfer stay in the sheet as a receipt - seal, herd or pair, fee, the AI day or transfer record, and when the outcome will be known - until the player dismisses it.
+- **Deal before commitment:** the confirm step repeats fee, AI day or transfer pair, the one-protocol rule and the chance band on one screen; Back returns to the same herd and the same option.
 
 ## Progression and unlocks
 
@@ -85,6 +89,8 @@ You run the breeding calendar like a technician with steady hands. You book one 
 - The chance band is text ("40-55% (estimate)"), never a colour alone.
 - Reduced motion removes the countdown animation; sound is opt-in.
 - 8th-grade copy; synch protocol, timed AI and embryo transfer explained on first use.
+- At 360 px the protocol card and transfer sheet stack in one column with no horizontal overflow, and protocol options and pickers keep 44 px targets.
+- Axe reports no serious or critical violations on the breeding board and both sheets; the chance band's accessible name includes "(estimate)" and the AI day is announced as a day number.
 
 ## Player mental model and learnability
 
@@ -100,6 +106,8 @@ You run the breeding calendar like a technician with steady hands. You book one 
 - **The player expects AI tomorrow** - prevention: the countdown card leads with the exact day; recovery: an alert explains a delayed resolution.
 - **A transfer is recorded on only one herd** - prevention: the confirm names both donor and recipient; recovery: both herd histories show the transfer.
 - **Trust risk: the fee is charged but nothing resolves** - prevention: the board tracks the AI day and flags overdue; recovery: the alert links to the herd and the follow-up.
+- **A year-end protocol is silently compressed** - prevention: when a protocol would resolve past day 365, the option is disabled with "will resolve after the year ends" on its face; recovery: the card links to the countdown explanation.
+- **A missing conception estimate reads as 0%** - prevention: when the engine publishes no chance band, the card says "chance not published"; recovery: the AI countdown card explains the seeded outcome and the factors that can change it.
 
 ## Emotional experience and pacing
 
@@ -133,6 +141,11 @@ You run the breeding calendar like a technician with steady hands. You book one 
 - [ ] An assisted conception reaches calving through the same birth record exactly once.
 - [ ] A year-end protocol that cannot resolve inside the year is labelled as such.
 - [ ] The season summary separates technical support from economic viability.
+- [ ] No raw tool name, JSON or herd id appears on the protocol or transfer sheets; every herd is chosen from a labelled picker.
+- [ ] Each protocol option shows its interval, AI day and fee, and a disabled option carries its visible reason.
+- [ ] The AI day is exact, the chance band is labelled "(estimate)", and an unpublished band reads "not published", never 0%.
+- [ ] The confirm step shows fee, date or pair, the one-protocol rule and the chance before commitment, and ends in an in-dialog receipt.
+- [ ] At 360 px both sheets have no horizontal overflow and 44 px targets, axe is serious/critical clean, and Escape closes with focus returned to the breeding board.
 
 ## Core dependencies (out of scope)
 

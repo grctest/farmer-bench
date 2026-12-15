@@ -40,6 +40,8 @@ The student feels the precision of a small-seed crop: a handful of seed per acre
 | Harvest | Field card → Harvest | Header, combine, settings | Small-seed loss warning and drydown preview |
 | Store | Storage tab → Bin | Bin, target moisture | Self-heating risk and aeration advice |
 | Sell | Market desk → Canola | Channel, lot | Grade, oil gates and net check |
+| Set seed rate and depth | Planting dialog → Rate / Depth | Rate in lb/ac bounded around 5.5 with a step, depth shallow with a fine-seedbed hint | Bags needed, expected stand and cost update live |
+| Set harvest combine settings | Harvest panel → Settings | Drum speed, concave and fan presets for small seed, defaulted | Small-seed loss estimate changes beside each setting |
 
 ## Screens and panels
 
@@ -59,6 +61,8 @@ The student feels the precision of a small-seed crop: a handful of seed per acre
 - Hive cost and pollination boost appear together and in the season review.
 - Damp storage shows a rapid self-heating meter and a concrete recommendation.
 - Specialty oil settlement shows why a lot did or did not earn the premium.
+- The planting dialog ends in a receipt: rate entered, bags bought, expected stand, cost and the round spent, with "Plant another field" beside "Done".
+- The deal block shows current state beside the choice - seed on hand, cash before and after, expected stand versus canola's normal fraction - and the absent legume credit is drawn as an explained gap ("no legume credit here"), never as a zero line that looks like a lost bonus.
 
 ## Progression and unlocks
 
@@ -89,6 +93,8 @@ The student feels the precision of a small-seed crop: a handful of seed per acre
 - Tiny-seed numbers use clear decimals and units (lb/ac, seeds/ac, bags).
 - Pollination and self-heating warnings use icon + text + color.
 - Charts have table alternatives and honor reduced motion.
+- The rotation-credit panel is keyboard reachable and announces the exclusion as a sentence ("Canola earns no legume nitrogen credit"), so the message never depends on the diagram's strikethrough or colour.
+- The planting dialog's decimals (lb/ac, seeds/ac, bags) stay aligned and unit-labelled at 360 px with no horizontal overflow, and the hive stepper meets 44 px.
 
 ## Player mental model and learnability
 
@@ -104,6 +110,8 @@ The student feels the precision of a small-seed crop: a handful of seed per acre
 - **Expecting a legume credit after soybean or alfalfa** - prevention: the rotation panel shows the exclusion and what the next crop would get instead; recovery: the planting dialog never shows a phantom credit line.
 - **Harvesting with grain settings** - prevention: the harvest panel names small-seed loss and shatter and gives settings guidance; recovery: the lot explains the loss in bushels and dollars.
 - **Storing damp canola** - prevention: the bin card leads with the small-seed self-heating warning; recovery: it offers drying, aeration or immediate sale.
+- **The no-credit message read as a bug or a lost bonus** - prevention: the panel states the exclusion with the reason (canola is an oilseed, not a legume) and shows what the next crop would earn instead; recovery: the guide's rotation explainer opens from the same line.
+- **A thin stand dismissed as crusting, or a crusted stand dismissed as normal** - prevention: the scout report separates expected emergence from crusting loss with numbers; recovery: the replant offer appears with the adjusted window and cost.
 
 ## Emotional experience and pacing
 
@@ -132,6 +140,12 @@ The student feels the precision of a small-seed crop: a handful of seed per acre
 - [ ] A damp canola bin visibly self-heats and loses value.
 - [ ] Specialty oil premium is only paid when its gates are met.
 - [ ] Every irreversible action has a preview and a confirmation.
+- [ ] No raw tool name, JSON or field/lot id appears on a player surface, and the stand reads as a fraction with a plain-words explanation.
+- [ ] The seed rate is bounded with a step, and every small-seed number carries its unit (lb/ac, seeds/ac, bags) from preview to settlement.
+- [ ] The absent legume credit is shown as an explained gap with the reason, never as a silent zero, and the planting dialog has no phantom credit line.
+- [ ] The hive decision and planting both end in receipts with cost and cash after.
+- [ ] The rotation and bin cards are axe-clean, keyboard readable, and the planting dialog has no overflow at 360 px.
+- [ ] A test names the behaviour: planting canola after a legume renders the exclusion sentence and no credit line.
 
 ## Core dependencies (out of scope)
 

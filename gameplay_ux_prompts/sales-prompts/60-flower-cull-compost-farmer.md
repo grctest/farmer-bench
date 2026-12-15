@@ -40,6 +40,10 @@ Keep a clean, honest flower farm: the beautiful bunches go to market, the cull s
 | Apply compost | Field action or Holdings > Compost | Field, amount | Adds nutrients through the normal soil path |
 | View waste duties | Waste ledger | - | Lists accrued and upcoming charges with reasons |
 
+- **Lot picker:** cull lots are chosen from the Cull Tray rows by crop, bunches and grade badge, never by a lot id; the windrow is a select with its feedstock and cure state on each option.
+- **Route buttons:** "Compost" and "Dispose" are buttons on each row, each naming its consequence ("Compost - free" / "Dispose - $18"), and the donation quantity is a bounded field capped at the sound surplus.
+- **Bounded numbers:** the compost feedstock added and the finished-compost estimate are read-only engine figures with tonnes units, and the waste-duty amount is shown with its due day before it is charged.
+
 ## Screens and panels
 
 - **Cull Tray:** one row per cull lot with crop, bunches, grade badge, reason chips (damage, disease, zero vase life) and route buttons.
@@ -55,6 +59,8 @@ Keep a clean, honest flower farm: the beautiful bunches go to market, the cull s
 - **After commitment:** journal line ("Composted 42 cull bunches - windrow at 2 turns, 18 cure days left"), updated holdings and the ledger entry.
 - **Warnings:** "This cull material will start accruing a waste duty tomorrow", "The food bank cannot accept unsound flowers", "Compost pile is full - apply some before adding more".
 - **Never hide:** that no cash is paid for cull flowers, that the food bank cannot take them, and what leaving them costs.
+- **In-dialog receipt:** routing ends in place - the seal, feedstock added or disposal cost as lines, the windrow state and the duty after - with "Route another lot", instead of the tray silently updating.
+- **Deal visible before commitment:** before disposing or donating, the dialog shows the cost (or the standing hit if unpaid), the feedstock gained by composting instead and the windrow capacity, so the routing trade is legible.
 
 ## Progression and unlocks
 
@@ -83,6 +89,8 @@ Keep a clean, honest flower farm: the beautiful bunches go to market, the cull s
 - Compost progress is announced as text ("2 of 4 turns, 18 of 30 cure days").
 - The waste ledger is a proper table with column headers and row summaries.
 - Plain-language copy: "cull" is explained as "flowers too damaged or old to sell".
+- Keyboard: the Cull Tray rows, route buttons, windrow turn action and donation dialog are reachable in order; Escape closes the route dialog and returns focus to the lot row.
+- At 360 px the Cull Tray rows and the waste ledger stack with labelled values and no horizontal overflow; route buttons keep 44 px targets and the compost progress keeps its text ("2 of 4 turns, 18 of 30 cure days").
 
 ## Player mental model and learnability
 
@@ -98,6 +106,9 @@ Keep a clean, honest flower farm: the beautiful bunches go to market, the cull s
 - **Trying to donate unsound flowers** - prevention: donation rows are disabled with "Cull and unsound flowers cannot be donated"; recovery: "See eligible lots" filters to sound surplus.
 - **Filling the compost pile** - prevention: the windrow card shows capacity and cure days; recovery: "Apply compost to a field" frees space.
 - **Expecting cash from cull flowers** - prevention: no sale tool is offered on a cull lot; recovery: the refused sale names the block and offers compost or waste.
+- **A disabled donation row with no visible reason** - prevention: "Cull and unsound flowers cannot be donated" is written beside each disabled row, not only in a tooltip; recovery: "See eligible lots" filters to the sound surplus.
+- **A pending waste duty read as zero until charged** - prevention: the ledger shows the amount and due day from the moment it accrues, marked "not yet charged"; recovery: "Pay now" settles it and the standing hit is cancelled.
+- **The finished-compost estimate read as promised nutrients** - prevention: the windrow labels it "expected compost - estimate" with cure days left; recovery: the applied-compost result shows the actual nutrient gain on the field.
 
 ## Emotional experience and pacing
 
@@ -128,6 +139,11 @@ Keep a clean, honest flower farm: the beautiful bunches go to market, the cull s
 - [ ] An unmanaged cull lot shows its pending waste cost before it is charged.
 - [ ] Disposal and donation results appear in the journal/inbox and can be inspected.
 - [ ] A failed route or blocked donation leaves cash, inventory and standing unchanged.
+- [ ] No lot id, windrow id or tool name appears on the Cull Tray, donation dialog or waste ledger; lots and windrows are picked from named lists.
+- [ ] The disposal cost and the composting alternative are shown on the route control before it is pressed, and the duty amount with its due day.
+- [ ] A disabled donation row carries its reason in visible text, and a pending duty is labelled rather than shown as zero.
+- [ ] Routing ends in an in-dialog receipt that reconciles to the windrow card and the waste ledger, with "Route another lot".
+- [ ] The tray-to-route flow is keyboard-complete, axe-clean and free of horizontal overflow at 360 px.
 
 ## Core dependencies (out of scope)
 

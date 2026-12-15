@@ -42,6 +42,7 @@ The student feels like a quality-minded grower: nitrogen timing is a lever, the 
 | Sign a malting contract | Buyer card → Contract | lot, quantity, terms | Contract with premium and tolerances |
 | Sell by band | Buyer card → Sell | lot, buyer | Preview with band price |
 | Read quality history | Records → Crops → Quality | crop, year | Samples, bands and realized prices |
+- **Control specificity:** the sample dialog picks the lot and the lab from lists (the lab carries cost and lead time), and the nitrogen planner's target band is a select with the price effect on each option; the split quantity is bounded to the crop's allowed nitrogen with a unit chip (lb/ac).
 
 ## Screens and panels
 
@@ -59,6 +60,8 @@ The student feels like a quality-minded grower: nitrogen timing is a lever, the 
 - After the sale: the ticket line for test weight and protein, with the band applied.
 - Blending shows the value lost or gained before the player confirms; it is never accidental.
 - A malting contract that is short or off-spec shows the penalty before delivery.
+- The deal is visible before commitment: the sale dialog highlights the buyer's band on the ladder and shows the premium or discount on the deal line, with the next band's gap marked as an estimate.
+- The sample and the sale end in a receipt (test weight, protein, band, timestamp, price effect, "Sell another lot"); the contract's receipt stamps the premium and tolerances it signed, and no result closes into a toast.
 
 ## Progression and unlocks
 
@@ -89,6 +92,8 @@ The student feels like a quality-minded grower: nitrogen timing is a lever, the 
 - The ladder is a table with headers, not a graphic only.
 - Malting contracts are summarized in a plain list before the legal-style text.
 - Reduced motion disables the marker slide.
+- Keyboard path: lot card → Sample → ladder → buyer → Sell → receipt; the ladder table is reachable row by row and Escape returns focus to the lot card.
+- At 360 px the band ladder stacks into rows with no horizontal overflow, marker and stepper targets are 44 px, and axe reports no serious/critical violations with the sale dialog open; protein is announced as "12.8 percent", never the bare number.
 
 ## Player mental model and learnability
 
@@ -103,6 +108,8 @@ The student feels like a quality-minded grower: nitrogen timing is a lever, the 
 - **Blending a premium lot into a feed lot** - prevention: the segregation panel warns and shows the value lost before the merge; recovery: the history explains the blended band.
 - **Treating a protein estimate as a settlement** - prevention: the nitrogen planner labels expected protein as an estimate and the ticket uses the lab sample; recovery: the sample is the one authoritative result.
 - **Signing a contract without reading tolerances** - prevention: the contract card lists requirements and penalties before signing; recovery: the shortfall preview offers buy grain, negotiate or accept.
+- **An unsampled lot read as a band** - prevention: no band price is shown until a sample exists ("not sampled" on the card); recovery: the sample action is on the card with its cost and wait.
+- **A disputed sample shown twice** - prevention: one authoritative result is labelled and a retest replaces it rather than sitting beside it; recovery: the retest receipt states which result now governs the ticket.
 
 ## Emotional experience and pacing
 
@@ -134,6 +141,11 @@ The student feels like a quality-minded grower: nitrogen timing is a lever, the 
 - [ ] A malting contract shows its requirements and penalties before signing.
 - [ ] The settlement ticket applies the same band the player saw.
 - [ ] The same seed produces the same samples, bands and settlements.
+- [ ] Test weight (lb/bu) and protein (%) are bounded, unit-labelled and time-stamped; no unit is swapped anywhere in the flow.
+- [ ] The sale dialog shows the buyer's band and its price effect before Review, and the receipt applies that same band.
+- [ ] An unsampled lot reads "not sampled" with no band price, never a feed-band default.
+- [ ] At 360 px the ladder has no horizontal overflow, targets are 44 px, and axe is clean with the sale dialog open.
+- [ ] A test names that the band shown in the ladder is the band applied on the ticket.
 
 ## Core dependencies (out of scope)
 

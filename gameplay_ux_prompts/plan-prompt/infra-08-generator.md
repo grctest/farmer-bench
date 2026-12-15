@@ -41,6 +41,9 @@ The storm takes the grid down at night. You want the lights to flicker, the gene
 | Schedule inspection | Asset card | Day, crew | Queues it |
 | Protect from flood | Storm warning | Asset id | Records protection |
 
+- Refuel litres are bounded to the tank capacity, step 10 L, defaulting to a full tank; test-run minutes are bounded 1-30 with a default of 10.
+- Load shedding is a multi-select from the critical-load list, never a typed name; the generator and the auto-transfer automation are separate pickers so a student cannot confuse them.
+
 ## Screens and panels
 
 - **Generator card:** id, condition, due day, capacity, fuel gauge with litres and `nights at current load`, status, last inspected.
@@ -61,6 +64,8 @@ The storm takes the grid down at night. You want the lights to flicker, the gene
 - **On grid return:** `Grid restored - automation resumed`, with the list of systems that came back.
 - **On failure:** condition and failed state, repair path, and the paused automation list.
 - **Warnings:** storm coming, fuel low, overdue inspection, overload.
+- **In-dialog receipt:** refuel and test run keep fuel before → after, cost and nights added on screen; the outage-end receipt lists which automation resumed.
+- **Deal visible before commitment:** the refuel sheet shows litres, cost, cash after and nights added at the current load above the confirm; shed load shows the reserve gained before it is applied.
 
 ## Progression and unlocks
 
@@ -93,6 +98,8 @@ The storm takes the grid down at night. You want the lights to flicker, the gene
 - Alarm sounds are optional and have a visual equivalent.
 - Keyboard path to refuel and shed load; focus returns to the banner.
 - Reduced motion removes flicker effects; the outage state stays clear.
+- At 360 px the outage banner and the load list stack without horizontal scroll; `Refuel`, `Shed load` and `Repair` keep 44 px targets.
+- Axe is clean (no serious/critical) on the outage banner and the refuel sheet; the fuel gauge exposes litres, the word and the drawn level as one labelled value.
 
 ## Player mental model and learnability
 
@@ -107,6 +114,8 @@ The storm takes the grid down at night. You want the lights to flicker, the gene
 - **Running out of fuel mid-outage with no plan** - prevention: amber at the two-night line and red at one, with the stopped-systems list ready; recovery: the exhaustion card offers `Refuel` and `Shed load` together.
 - **Blaming the generator for a load it cannot carry** - prevention: the load list shows priority and draw against capacity; recovery: the overload card offers shed load and restart.
 - **Expecting refuel to buy more than it does** - prevention: the refuel sheet shows litres, cost and nights added at the current load; recovery: load can be shed from the same banner and the estimate updates.
+- **`Nights at current load` read as settled** - prevention: it is labelled an estimate from the current draw and updates once per day; recovery: the load list shows the draw it assumed.
+- **A missing fuel figure read as empty** - prevention: `Not published` with an `unknown` gauge state; recovery: a test run measures what the gauge cannot.
 
 ## Emotional experience and pacing
 
@@ -138,6 +147,11 @@ The storm takes the grid down at night. You want the lights to flicker, the gene
 - [ ] Refuelling and load shedding visibly change the reserve estimate.
 - [ ] Grid return shows which automation resumed.
 - [ ] A rejected action changes nothing.
+- [ ] Refuel litres are bounded to the tank, unit-labelled, and show cost, cash after and nights added before confirm.
+- [ ] The load list shows priority and draw against capacity, and shedding is a picker, not a typed name.
+- [ ] `Nights at current load` is labelled an estimate; a missing fuel value is `unknown`, never `empty`.
+- [ ] The outage-end receipt lists which automation resumed.
+- [ ] A test names the behaviour: shedding one load raises the nights estimate and the total draw falls.
 
 ## Core dependencies (out of scope)
 

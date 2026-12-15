@@ -1,10 +1,11 @@
 /** Tracks crop growth stages, accumulated development, and daily quality exposure. */
-import { PHASES, type Phase } from './clock.ts';
+import { PHASES, type Phase, type SimClock } from './clock.ts';
 import {
   type FlowerCuttingState,
   flowerHarvestReady,
 } from './flower-contract.ts';
 import type { CropNutrientAmounts } from './nutrient-demand.ts';
+import { standingShatterPct } from './timing-curves.ts';
 
 /**
  * Calibrated mean thermal GDD accrued per calendar day (degree-days/day).
@@ -14,16 +15,15 @@ import type { CropNutrientAmounts } from './nutrient-demand.ts';
 export const CALIBRATED_DAILY_GDD = 12;
 
 /**
- * Deterministic calendar day of flowering onset for a planted stand.
- * Purpose: published flowering date used for heat/pollination planning; the
- * maturity GDD target must not be reported as the flowering date.
- * Owner: phenology; the flowering fraction is the canonical stage midpoint.
- * Sync: must stay consistent with `STAGE_GDD_FRACTIONS` and `stageForGdd`.
+ * Deterministic calendar day of flowering onset for heat/pollination planning,
+ * never the maturity GDD target. `dailyGddByDay` (index 0 = planting day) replaces
+ * the fixed rate with a weather-driven series, bounded to one crop year.
  */
 export function predictedFloweringDayFor(input: {
   readonly plantingDay: number;
   readonly gddTarget: number;
   readonly dailyGdd?: number;
+  readonly dailyGddByDay?: readonly number[];
   readonly floweringGddFraction?: number;
 }): number {
   if (
@@ -44,18 +44,85 @@ export function predictedFloweringDayFor(input: {
   if (!Number.isFinite(fraction) || fraction <= 0 || fraction > 1) {
     throw new RangeError('flowering GDD fraction must be in (0, 1]');
   }
-  return (
-    input.plantingDay + Math.round((input.gddTarget * fraction) / dailyGdd)
+  const requiredGdd = input.gddTarget * fraction;
+  const dailyGddByDay = input.dailyGddByDay;
+  if (dailyGddByDay === undefined) {
+    return input.plantingDay + Math.round(requiredGdd / dailyGdd);
+  }
+  let accruedGdd = 0;
+  let days = 0;
+  while (accruedGdd < requiredGdd && days < 365) {
+    const seriesGdd = dailyGddByDay[days];
+    if (seriesGdd === undefined) {
+      accruedGdd += dailyGdd;
+    } else {
+      if (!Number.isFinite(seriesGdd) || seriesGdd < 0) {
+        throw new RangeError(
+          'daily GDD series values must be finite and non-negative',
+        );
+      }
+      accruedGdd += seriesGdd;
+    }
+    days += 1;
+  }
+  // Same day convention as the fixed-rate path, so a weather series equal to
+  // `dailyGdd` returns bit-identical dates.
+  return input.plantingDay + days;
+}
+
+/**
+ * Percentile anthesis day from weather-driven GDD samples (p10/p50/p90, whole run
+ * days), so a date comparison has a spread past the forecast. Samples must share
+ * the stand's GDD basis; an empty list returns null, never a fabricated date.
+ */
+export function projectedAnthesisDayPercentiles(input: {
+  readonly plantingDay: number;
+  readonly gddTarget: number;
+  readonly gddSamples: readonly (readonly number[])[];
+  readonly dailyGdd?: number;
+  readonly floweringGddFraction?: number;
+}): { readonly p10: number; readonly p50: number; readonly p90: number } | null {
+  if (input.gddSamples.length === 0) return null;
+  const days = input.gddSamples
+    .map((sample) =>
+      predictedFloweringDayFor({
+        plantingDay: input.plantingDay,
+        gddTarget: input.gddTarget,
+        dailyGddByDay: sample,
+        ...(input.dailyGdd === undefined ? {} : { dailyGdd: input.dailyGdd }),
+        ...(input.floweringGddFraction === undefined
+          ? {}
+          : { floweringGddFraction: input.floweringGddFraction }),
+      }),
+    )
+    .sort((left, right) => left - right);
+  return {
+    p10: percentileOfSortedDays(days, 0.1),
+    p50: percentileOfSortedDays(days, 0.5),
+    p90: percentileOfSortedDays(days, 0.9),
+  };
+}
+
+/** Linear-interpolation percentile of an ascending whole-day list. */
+function percentileOfSortedDays(
+  sortedDays: readonly number[],
+  fraction: number,
+): number {
+  if (sortedDays.length === 1) return sortedDays[0] as number;
+  const rank = (sortedDays.length - 1) * fraction;
+  const lower = Math.floor(rank);
+  const upper = Math.ceil(rank);
+  const weight = rank - lower;
+  return Math.round(
+    (sortedDays[lower] as number) * (1 - weight) +
+      (sortedDays[upper] as number) * weight,
   );
 }
 
 /**
- * Maturity day and local frost-escape margin for a standing crop.
- * Purpose: quantifies the shorter-season escape so an agent can compare hybrids
- * before booking harvest; the mature-stage frost exemption stays authoritative.
- * Owner: phenology; calendar projection uses `CALIBRATED_DAILY_GDD`.
- * Sync: `frostDay` is a crop-year run day and the pocket shift is in °C-derived
- * days; both must use the same basis as the published frost calendar.
+ * Maturity day and local frost-escape margin for a standing crop, so hybrids can
+ * be compared before harvest booking; the mature-stage frost exemption stays
+ * authoritative. `frostDay` is a crop-year run day on the published frost calendar.
  */
 export function frostEscapeProjectionFor(input: {
   readonly plantingDay: number;
@@ -501,12 +568,8 @@ export function alfalfaForageStageForGdd(
 }
 
 /**
- * Provisional full-season above-ground biomass of a cover mix (kg/ha).
- * Purpose: converts accrued thermal time into the biomass that drives the
- * catalog N and service credits; the generic grain ladder cannot price a
- * null-yield cover stand. Owner: engine/phenology. Sync: 2.5 dry t/ac matches
- * the cover_mix uptake baseline in nutrient-demand.ts; provenance is the
- * catalog's `estimate`/`low` seeding and nitrogen blocks, not a calibration.
+ * Provisional full-season above-ground cover-mix biomass (kg/ha) from thermal
+ * time; 2.5 dry t/ac matches the cover_mix uptake baseline. Estimate provenance.
  */
 export const COVER_MIX_FULL_BIOMASS_KG_HA = 6178;
 
@@ -541,12 +604,9 @@ export function coverMixBiomassKgHa(stand: CropStand): number {
 }
 
 /**
- * Cover-mix stage for observation: fall dormancy and spring regrowth bands
- * overlay the emergence/vegetative thermal stages. The grain `stageForGdd`
- * ladder stays unchanged, so non-cover stands remain bit-identical.
- * Purpose: lets an agent time spring termination from `get_field_status`.
- * Owner: engine/phenology. Sync: bands follow the catalog spring harvest
- * season and the run's 1..365 calendar day.
+ * Cover-mix stage for observation (fall dormancy and spring regrowth bands over
+ * the thermal stages); the grain ladder stays unchanged, so other stands are
+ * bit-identical. Lets an agent time spring termination.
  */
 export function coverMixStageForStand(
   stand: CropStand,
@@ -612,6 +672,28 @@ export function stageForStandGdd(
   return candidate;
 }
 
+/**
+ * Days past maturity from the stand's own GDD history (0 when unmatured).
+ * Purpose: one basis for standing-loss and harvest-delay reads; the maturity
+ * crossing is the record that reaches the mature GDD fraction. Owner: phenology.
+ * Sync: `STAGE_GDD_FRACTIONS.mature` is the crossing and the harvest path uses
+ * the same 0.95 target, so a readout never disagrees with settlement.
+ */
+export function daysPastMaturityForStand(
+  stand: Pick<CropStand, 'gddTarget' | 'qualityHistory'>,
+  clock: Pick<SimClock, 'day' | 'yearIndex'>,
+): number {
+  let accruedGdd = 0;
+  for (const record of stand.qualityHistory) {
+    accruedGdd += record.growthGdd ?? 0;
+    if (accruedGdd >= stand.gddTarget * STAGE_GDD_FRACTIONS.mature) {
+      const maturityOrdinal = record.yearIndex * 365 + record.day;
+      return Math.max(0, clock.yearIndex * 365 + clock.day - maturityOrdinal);
+    }
+  }
+  return 0;
+}
+
 /** Adds one phase's quality sample and closes its daily integral at Night. */
 export function advanceCropStandTick(
   stand: CropStand,
@@ -672,11 +754,8 @@ export function advanceCropStandTick(
       plantingDay: stand.plantingDay,
       gddTarget: stand.gddTarget,
     }),
-    // Purpose: a repeat-cut flower stand holds at `flowering` for the whole cut
-    // window instead of aging into the grain `mature` stage, so the shared
-    // readiness gate can open on a catalog window. Owner: phenology. Sync: the
-    // flowering threshold is `STAGE_GDD_FRACTIONS.flowering`; non-flower stands
-    // keep the canonical stage ladder bit-identically.
+    // A repeat-cut flower stand holds at `flowering` for the whole cut window instead of
+    // aging into grain `mature`; non-flower stands keep the canonical ladder bit-identically.
     stage: stageForStandGdd(
       {
         ...stand,
@@ -720,10 +799,20 @@ export function advanceCropStandTick(
   const priorBiologicalYield =
     stand.biologicalYieldPerAcre ??
     stand.yieldPotentialPerAcre * stand.cumulativeQuality;
+  // Standing shatter accrues every Night after maturity, not only when a
+  // harvest is booked: the same curve the harvest path uses, idempotently
+  // derived from the stand's own history. Settlement consumes the persisted
+  // value; dryness is priced at harvest, so this accrual is the base share.
+  const daysStanding = daysPastMaturityForStand(updated, input);
+  const standingShatter =
+    updated.stage === 'mature' && daysStanding > 0
+      ? Math.max(stand.shatterPct ?? 0, standingShatterPct(daysStanding))
+      : undefined;
   return {
     ...updated,
     dailyQuality,
     cumulativeQuality: seasonQualityIndex(qualityHistory, stand.sensitivities),
+    ...(standingShatter === undefined ? {} : { shatterPct: standingShatter }),
     biologicalYieldPerAcre: Math.min(
       stand.yieldPotentialPerAcre,
       priorBiologicalYield +
@@ -778,16 +867,9 @@ export function dailyQualityProduct(inputs: DailyQualityInputs): number {
 }
 
 /**
- * Per-crop stress-integration weights [water, nutrient, thermal, pest,
- * physical, management] for the daily-quality product. Uniform 1/6 is the
- * neutral default; deviations are provisional extension-service magnitudes
- * pending the M13-10 domain review (Lane A item 16):
- * corn/corn_early water+nutrient heavy (tasseling peak, heavy N feeder);
- * soybean pest heavy (aphid/white mould), nutrient light (N-fixer);
- * wheat/barley thermal+pest (winter kill, fusarium 0.3 max loss);
- * sorghum water+thermal; potato pest heavy (late blight 0.5 max loss);
- * beet/bean/pumpkin nutrient heavy (feeders, N fruit-set coupling);
- * alfalfa management heavy (cut timing/stand age); cover neutral.
+ * Per-crop stress-integration weights [water, nutrient, thermal, pest, physical,
+ * management] for the daily-quality product. Uniform 1/6 is neutral; deviations
+ * are provisional extension-service magnitudes pending domain review.
  */
 export const CROP_STRESS_WEIGHTS: Readonly<
   Record<string, readonly [number, number, number, number, number, number]>

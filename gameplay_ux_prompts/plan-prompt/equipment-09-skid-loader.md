@@ -39,6 +39,8 @@ The skid loader is the farm's handyman: small, nimble, and always attached to th
 | Refuel | Machine card | Litres | Tank filled |
 | Repair / sell loader | Machine card | Option | Downtime or proceeds |
 
+- Control specificity: the attachment control is a picker named by job fit ("Forks - for structure repair", "Bucket - for material moving") with the current attachment chip beside it; switching shows the 0.5 h cost before confirming and the construct preview's required-attachment row updates to match.
+
 ## Screens and panels
 
 - **Shop card:** T1 loader, construct operation, $30,000 new / $15,750 used / $675 lease, "available now".
@@ -55,6 +57,8 @@ The skid loader is the farm's handyman: small, nimble, and always attached to th
 - **Failed bin:** a clear spoilage consequence on stored grain - "each failed structure adds 0.25 spoilage" in plain words.
 - **Loader breakdown:** repair options; structures wait with a visible risk.
 - **Sale/auction:** net proceeds and NAV preview.
+- **Deal before commitment:** the construct-job preview shows hours, fuel, wear, materials and the expected condition gain, with resale before and after, and the repair dialog shows its materials-plus-labour quote against the structure's current condition.
+- **Receipt in the dialog:** a finished repair ends on a stage that pairs the condition gained with the spoilage multiplier change and the loader hours booked, with a "Repair another structure" action.
 
 ## Progression and unlocks
 
@@ -82,6 +86,8 @@ The skid loader is the farm's handyman: small, nimble, and always attached to th
 - Condition bars have numbers; spoilage risk is text + icon.
 - Keyboard path from structure list to job preview to confirm.
 - Attachment names are explicit; reduced motion keeps bars static.
+- Keyboard: the structure list is a table with row actions, Enter opens the job preview, Tab reaches attachment, materials and Confirm, and Escape returns from either repair dialog to the structure list with focus on the row.
+- At 360 px the structure cards stack with no horizontal overflow; 44 px targets on Repair and the attachment picker; axe clean for serious/critical violations in both repair dialogs; condition bars expose their numeric percentage as text.
 
 ## Player mental model and learnability
 
@@ -97,6 +103,8 @@ The skid loader is the farm's handyman: small, nimble, and always attached to th
 - **Running a construct job with the wrong attachment** - prevention: the mismatch is blocked with "Switch to forks"; recovery: the one-click switch is inside the refusal.
 - **Ignoring the spoilage multiplier on a failing bin** - prevention: the structure list shows condition, resale and spoilage together in plain words ("each failed structure adds 0.25 spoilage"); recovery: the bin card prioritizes repair.
 - **Expecting storm-damage repair to restore everything** - prevention: the damage breakdown shows the storm cap; recovery: the dialog explains what can and cannot be restored.
+- **A missing condition or resale value reading as zero** - prevention: unpublished figures say "not published" instead of 0%, and a bar with no data is hatched, not empty; recovery: the structure record says where the value comes from.
+- **A repair button greyed out with no visible cause** - prevention: a blocked Repair names the cause ("missing 12 boards - buy materials", "site frozen") in the row itself; recovery: the dialog links to the purchase or the wait forecast.
 
 ## Emotional experience and pacing
 
@@ -127,6 +135,11 @@ The skid loader is the farm's handyman: small, nimble, and always attached to th
 - [ ] Grounded or under-resourced jobs are blocked with a next step.
 - [ ] Auction preview shows net cash and NAV.
 - [ ] Loader and structure state persist across save and year boundary.
+- [ ] No raw tool name, JSON or machine id appears; attachments are named by job fit and the structure is a labelled card.
+- [ ] The job preview shows hours, fuel, materials and expected condition gain before confirming, with estimates labelled.
+- [ ] A missing condition or resale value is stated as not published, never drawn as zero.
+- [ ] A blocked Repair shows its reason in the row, and the repair ends in a receipt pairing condition gained with spoilage change.
+- [ ] At 360 px the structure cards have no horizontal overflow and axe is clean in both repair dialogs.
 
 ## Core dependencies (out of scope)
 

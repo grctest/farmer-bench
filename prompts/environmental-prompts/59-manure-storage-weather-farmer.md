@@ -51,5 +51,5 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 - New or renamed symbols: `src/farmbench/engine/manure-management.ts#mmpCadenceStatus`, `src/farmbench/engine/diversified-enterprises.ts#DIGESTATE_HANDLING_COST_CENTS_PER_KG`, `src/farmbench/engine/waste-system.ts#POLLUTION_RIDER_PREMIUM_RATE`.
 - Relevant changed files: `src/farmbench/engine/manure-management.ts`, `src/farmbench/engine/diversified-enterprises.ts`, `src/farmbench/engine/waste-system.ts`, `src/farmbench/tools/registry/manure.ts`.
 - Resolved since the matching audit: even fill split, missing status fields and the hardcoded weather seed are all resolved.
-- Remaining high-priority caveat: [Medium] the compost winter-spread gate still uses generator weather and status returns alert ids only.
+- Remaining high-priority caveat: [Medium] the status read still returns alert ids without their messages.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/manure-storage-weather-farmer/findings-and-fixes.md`.

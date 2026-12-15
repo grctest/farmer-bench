@@ -44,6 +44,8 @@
 | View payment | Receipt | None | Program share, player cost, promise vs paid |
 | View history | EQIP page | None | Past applications and payments |
 
+- The practice planner uses a practice select and a field picker (eligible fields grouped with reasons), a bounded whole-acre field defaulted to the eligible acres with unit chip "acres", and read-only cost lines that add up to the published cost basis; the split is shown as "Program $X / You $Y" text beside the bar, and nothing about the share is editable.
+
 ## Screens and panels
 
 - **EQIP card:** practices, share percentage, my applications, next deadline, and the three-step ribbon.
@@ -61,6 +63,8 @@
 - **After completion:** the payment date and amount preview.
 - **On payment:** the receipt plus a NAV delta; if the paid share differs from the promised share, a visible discrepancy card explains why - never a silent difference.
 - **Warnings:** practice already done, CRP conflict, missing document, noncompliance, invalid application, duplicate claim on the same practice acre.
+- **The deal before the trigger:** the preapproval review repeats the practice, field, acres, cost basis, program share, your share, eligibility chips and the "do not start before approval" warning in one block before submit, with the shares labelled "estimated until the practice is complete".
+- **In-dialog receipt:** applying ends in a receipt stage with the reference, the pending status and the expected decision date ("View tracker" / "Done"); the payment receipt keeps promised vs settled with the reconciliation line until dismissed.
 
 ## Progression and unlocks
 
@@ -95,6 +99,8 @@
 - The tracker is a text list with dates.
 - Forms group fields and attach errors to them.
 - Reduced motion disables ribbon transitions; step text remains.
+- The three-step ribbon is a text list first (Preapprove → Do the work → Get paid, with the current step marked), the planner walks practice -> field -> acres -> Apply, and Escape closes with a discard guard and focus returned to the Conservation card.
+- At 360 px the split bar, ribbon and application detail stack with no horizontal overflow, rows and chips are 44 px, and axe is clean on the EQIP page, planner and receipt; visible labels and accessible names match ("Request preapproval", "File completion").
 
 ## Player mental model and learnability
 
@@ -110,6 +116,8 @@
 - **Claiming EQIP on CRP ground** - prevention: an eligibility chip in the planner; recovery: choose different ground or a different practice, with the CRP parcels shown.
 - **Trusting the promised share as the paid share** - prevention: the receipt reconciles promised versus settled; recovery: a discrepancy card gives the reason and a report affordance.
 - **Losing the application state** - prevention: the status tracker persists across visits; recovery: the history list reopens any application.
+- **Starting the practice with the work-order button greyed out and no reason** - prevention: the disabled work order carries "waiting on preapproval" or the rejection reason and its date; recovery: the tracker links to the pending application.
+- **An estimated share read as the paid share, or a missing cost read as $0** - prevention: shares are labelled "estimated" and an unpublished cost line says "not published", never $0; recovery: the receipt reconciles promise and payment with the discrepancy card.
 
 ## Emotional experience and pacing
 
@@ -139,6 +147,11 @@
 - [ ] The receipt reconciles promised and paid cost-share, and any difference is explained, not hidden.
 - [ ] One payment posts after the lag and survives the year boundary and NAV.
 - [ ] The application, work and payment history remain inspectable.
+- [ ] No raw tool name, JSON or field id appears on the EQIP surface; the split reads as dollars and a percentage in words.
+- [ ] The review step shows practice, field, acres, cost basis, both shares, eligibility chips and the approval-first warning before submit.
+- [ ] Applying and payment each end in a receipt stage with a next step, in one shell with the planner, tracker and receipt.
+- [ ] The work order is never disabled without a visible reason; an unpublished cost reads "not published", never $0.
+- [ ] At 360 px the EQIP page and planner have no horizontal overflow, targets are 44 px, axe is clean, and a test names the start-before-approval rejection.
 
 ## Core dependencies (out of scope)
 

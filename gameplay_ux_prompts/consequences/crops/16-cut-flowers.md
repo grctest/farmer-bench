@@ -46,6 +46,10 @@ You grow cut flowers for the florist trade, and your crop is a clock: four cuts,
 | Dispose | Cooler > Dispose | Lot | Clears a cull lot once, with a cost |
 | Build / repair cooler | Buildings > Cooler | Spec | Adds capacity or restores cooling |
 
+- **Control specificity:** Plant's date is a bounded day picker clamped to days 91-140 with the yield loss at late dates shown as it moves; Hold is a shelf picker with live temperature and occupancy, not a free-text cooler name.
+- **Picker over id:** Cut and Hold choose the stand and the bunch lot by name and grade from the farm's own list; `flower_cooler` and `hold_flowers` appear in a title at most.
+- **Bounds, units and defaults:** Water and nitrogen are bounded numbers with lb N/ac units against the 130 reference; the cooler shows occupancy out of capacity, °C and % RH; the hive booking defaults to the next free day.
+
 ## Screens and panels
 
 - **Flower header:** crop, stage, GDD, cuts this year out of four, pollination chip, water and nitrogen, frost risk, next window.
@@ -61,6 +65,8 @@ You grow cut flowers for the florist trade, and your crop is a clock: four cuts,
 - **After commitment:** the bunch count for this cut, its florist grade, the vase-life countdown, and the cash posting.
 - **Warnings:** window closing, bloom not ready, low pollination, water or nitrogen stress, cooler full, hold too warm, vase life low, demand nearly used.
 - **Never hide:** the cut counter, a grade downgrade, a cull, a refused bunch lot, or the fact that re-cooling cannot restore lost vase life.
+- **Receipt in the dialog:** the settlement ticket stays in the dialog after the sale - bunches in-cap, excluded culls, grade and cash - with "Do another" to the next lot, rather than vanishing into a toast.
+- **The deal before commitment:** before a cut or a sale, the window state, crew hours, cooler space, demand headroom and the estimated price sit beside the confirm button, with the price marked as an estimate until `settledLotPriceCents` settles it.
 
 ## Progression and unlocks
 
@@ -90,6 +96,8 @@ You grow cut flowers for the florist trade, and your crop is a clock: four cuts,
 - The cooler's warm-hold state is never colour alone.
 - Reduced motion for the vase-life bar; no flashing when the florist cap is reached.
 - Plain copy for turgor, cull and demand cap, with first-use tooltips.
+- Keyboard: the cut -> cooler -> sale path is fully tabbable, with focus returning to the flower card after each dialog and Escape closing the cooler with a discard guard when a lot is selected.
+- At 360 px the cooler board becomes one column per shelf with no horizontal overflow; the grade chip, vase-life bar and Sell/Dispose buttons stay 44 px targets, and axe reports no serious or critical violations with the sale gate open.
 
 ## Player mental model and learnability
 
@@ -105,6 +113,9 @@ You grow cut flowers for the florist trade, and your crop is a clock: four cuts,
 - **Demand is assumed infinite** - prevention: the demand panel shows remaining bunches before the sale; recovery: hold or use another outlet.
 - **A cull bunch is expected to sell at the florist** - prevention: the grade chip reads `cull` and the sale gate excludes it from demand; recovery: dispose once and watch the lot leave inventory.
 - **The grade is trusted from the caller's label** - prevention: the lot card shows the persisted grade from the engine; recovery: the settlement ticket repeats it.
+- **A cut is disabled with an invisible reason** - prevention: the Cut button keeps its place when the window is shut or the cooler is full, with the reason and the next open day written under it; recovery: the message names the enabling action (sell a lot, expand the cooler, wait for the window).
+- **Vase life is missing and read as fine** - prevention: an unmeasured vase-life state reads "not yet measured", never a full green bar; recovery: the lot card shows the last measurement day.
+- **The lot drawer traps the player on a phone** - prevention: the drawer is a bottom sheet with a Close button, Escape and focus return to the cooler shelf; recovery: the selected lot stays highlighted after closing.
 
 ## Emotional experience and pacing
 
@@ -136,6 +147,12 @@ You grow cut flowers for the florist trade, and your crop is a clock: four cuts,
 - [ ] The cooler temperature, capacity and vase life are visible before a sale.
 - [ ] A cull bunch lot is refused at every outlet and disposes once.
 - [ ] The four-cut counter, cull grades and florist demand settlements survive the year boundary.
+- [ ] No raw tool name, JSON or id appears on a player surface; `hold_flowers` and `settle_florist_demand` live only in a title.
+- [ ] Plant's date is bounded to days 91-140 and defaulted inside the window; water, nitrogen, temperature and vase life are unit-labelled, and the price is marked as an estimate until it settles.
+- [ ] The sale gate shows demand headroom, the cooler hold and the grade next to the choice before the sale is confirmed.
+- [ ] The settlement ends in an in-dialog receipt with the excluded culls and the cash line.
+- [ ] A disabled Cut or Sell names its reason in text; a test names the reason and the next action.
+- [ ] At 360 px the cooler board has no horizontal overflow and axe is clean of serious or critical violations with the sale gate open.
 
 ## Core dependencies (out of scope)
 

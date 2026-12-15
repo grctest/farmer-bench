@@ -42,6 +42,10 @@ This is the best dirt on the river - deep, dark A-class soil that can grow anyth
 | Bid at auction | Auction board | Bid per acre | Competes against neighbours |
 | Sell parcel | Parcel card | Confirm | Net cash, lien release, capital gain |
 
+- **Tile and repair inputs:** acres bounded to the un-drained field acres, defaulted to the wettest zone, and a confirm that previews the capacity change in `mm/day` before the cost commits.
+- **Zone count:** a 1-6 stepper with a live acres total; the zone editor is a keyboard table and the map is never the only editor.
+- **Pickers over ids:** parcels are chosen by name and acres from the board, and the outlet mode is a select of the modes the engine supports, not free text.
+
 ## Screens and panels
 
 - **Parcel card:** acres, soil class (`A`), `Flood risk`, `Acquirable or leased`, market value, mortgage, tenure.
@@ -59,6 +63,10 @@ This is the best dirt on the river - deep, dark A-class soil that can grow anyth
 - **After a storm:** a damage alert with the affected acres, the cost to repair and the yield risk if ignored.
 - **Warnings:** `Field waterlogged - work will compact soil`, `Tile blowout on 12 acres`, `Bid below reserve`, `Flood risk priced into rent`.
 - **At sale:** a summary of price paid, improvements, revenue and capital gain.
+
+- **In-dialog receipt:** tile installation and blowout repair end in a receipt with acres, the capacity before -> after in `mm/day` and the cost; lease, purchase and sale end in receipts with cash, lien and capital gain.
+- **Deal before commitment:** the purchase quote carries the flood-risk explanation and the wet-year history beside the price; the tile confirm shows the capacity gain and cost before it posts.
+- **Flood honesty:** the `Flood risk` chip is a labelled statement of what the engine knows (probability or history), never a vague blue tint, and `Standing water` is stated with the affected acres.
 
 ## Progression and unlocks
 
@@ -88,6 +96,9 @@ This is the best dirt on the river - deep, dark A-class soil that can grow anyth
 - Auction and holdings tables are keyboard-navigable.
 - Reduced motion keeps water overlays static.
 
+- Keyboard path: parcel card -> drainage panel -> tile or repair confirm -> receipt -> focus returns to the panel; the zone map is editable from its table without dragging.
+- At 360 px the flood brief, drainage panel and auction row stack with no horizontal overflow, the repair and bid controls keep 44 px targets, axe is clean for serious/critical, and the `Flood risk` chip's accessible name is the full text, not the icon alone.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows soil classes exist, that water drains through tile, and that crops need trafficable ground.
@@ -101,6 +112,9 @@ This is the best dirt on the river - deep, dark A-class soil that can grow anyth
 - **Planting into a waterlogged field** - prevention: trafficability and standing water show before planting and warn about compaction; recovery: the field suggests waiting, improving drainage or another field.
 - **Ignoring a blowout until harvest** - prevention: the storm alert names the damaged acres and the repair cost; recovery: the drainage alert offers `Repair` with the yield risk of waiting.
 - **Overpaying on a wet-year dream** - prevention: the purchase quote includes the flood-risk explanation and the wet-year history; recovery: the sale summary shows the capital gain against what was actually made.
+- **A drainage capacity read as a guarantee** - prevention: the panel shows capacity next to outlet condition and the last flood day, with `Flood risk` still on the card after tiling; recovery: the storm alert names what the tile did not hold.
+- **Missing standing water read as dry** - prevention: `no standing water` is stated in words with the last checked day, never a blank overlay; recovery: the trafficability line explains compaction risk before planting.
+- **A repair confirm that hides its cost** - prevention: the blowout alert shows damaged acres and repair cost before `Repair`; recovery: a refused repair keeps the alert and links to the crew or cash reason.
 
 ## Emotional experience and pacing
 
@@ -130,6 +144,10 @@ This is the best dirt on the river - deep, dark A-class soil that can grow anyth
 - [ ] Zones and crop history are visible and persist across seasons.
 - [ ] Auction bids, purchase and sale show all costs and settle once.
 - [ ] Rejections are specific and non-destructive.
+- [ ] The drainage and parcel dialogs share one shell, and no outlet mode code, parcel id or tool name appears on a player surface.
+- [ ] The tile acres are bounded to the field and defaulted to the wettest zone, and the repair confirm shows acres and cost before posting.
+- [ ] Each repair, lease, purchase and sale ends in a receipt, and the purchase quote pairs the price with the flood-risk explanation.
+- [ ] The zone map has a keyboard table equivalent, 360 px has no horizontal overflow, axe is clean for serious/critical, and a test names "a blowout repair restores the tile and posts its cost once".
 
 ## Core dependencies (out of scope)
 

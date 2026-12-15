@@ -46,6 +46,10 @@ You are the farmer in a dry year with a thin water right and a low well. The fan
 | Winterise | Winter to-do | system, deadline | done before the deadline, or the burst charge |
 | Claim prevented planting | Insurance desk | field, crop | a claim where it applies, or the reason it does not |
 
+- **Control specificity:** irrigation is a field picker, a volume number (or a mm-per-acre mode) with a stepper, and a system select; frost arming is a field picker with an evening time; the drainage outlet is a select of legal outlets - never a free-text field id.
+- **Bounds, units and defaults:** volume is bounded by the remaining annual right and the well's flow for the window, unit-labelled in litres or mm, and defaults to the stage-recommended amount; the winterisation deadline is a date with a countdown.
+- **Picker over id:** fields, pumps and systems are chosen by name and status from the farm's actual list, and a blocked field is shown disabled with its reason (no right, failed well, re-entry window).
+
 ## Screens and panels
 
 - **Water card:** a stacked bar of annual right (used, reserved for the next stage, left), well flow, storage, and a labelled estimate for the crop's remaining demand.
@@ -63,6 +67,8 @@ You are the farmer in a dry year with a thin water right and a low well. The fan
 - **After commitment:** the moisture and the stress factor update, and the energy posts to the ledger.
 - **Warnings:** well flow below demand, storage low, a frost night with no protection armed, a winterisation deadline near.
 - **Never hide:** an estimate inside a moisture figure, a failed pump that blocks irrigation, or a right that is exhausted - each is surfaced, and an unpublished soil truth stays "not measured".
+- **In-dialog receipt:** an irrigation keeps its receipt - litres applied, energy cost, the right before and after, and the stress factor change - until dismissed; a failed well keeps the failure reason and the two fixes in the same place.
+- **Deal visible before commitment:** the planner's confirm sits under the deal block - litres, energy cost, stage weight, the season remainder after this pass, and what it leaves for the grain stage - all labelled estimate or settled.
 
 ## Progression and unlocks
 
@@ -92,6 +98,8 @@ Irrigation runs as a work order bound to crew and machines; the planner shows wh
 - Volumes carry units (litres, mm), money is tabular, and confidence is stated in words.
 - Reduced motion: the bar settles without a pour animation; frost card appears statically.
 - Frost and winter deadlines are text with dates, not just a cold-blue tint.
+- Keyboard path through the Water card's segments (each is a labelled stop), the planner fields and the frost arm button; Escape closes the planner and returns focus to the field card.
+- At 360 px the stacked water bar keeps its legend as labelled rows under it, the planner preview wraps its numbers one per line with units, and the frost card's button is 44 px; axe reports no serious or critical violations.
 
 ## Player mental model and learnability
 
@@ -107,6 +115,8 @@ Irrigation runs as a work order bound to crew and machines; the planner shows wh
 - **The season runs out of water unnoticed** - prevention: the remaining right is always on the card and the planner blocks overuse; recovery: the stage priority list suggests where to hold.
 - **A frost arm is expected to be free protection** - prevention: the cap and the execution phase are shown when arming; recovery: the outcome card reports what was saved.
 - **Energy cost is a surprise** - prevention: the preview includes it before confirm; recovery: the ledger line is linked.
+- **A failed well looks like an empty field** - prevention: the field stays listed, disabled, with "well pumping below plan - irrigation blocked" under it; recovery: the planner offers the pump service and the generator as two buttons.
+- **The remaining right is read as zero when it is unpublished** - prevention: an unknown remainder reads "not yet posted", not 0 litres; recovery: the Water card links to the last settled balance.
 
 ## Emotional experience and pacing
 
@@ -140,6 +150,11 @@ Irrigation runs as a work order bound to crew and machines; the planner shows wh
 - [ ] Frost protection states its cap and executes at Night from an Evening arm.
 - [ ] A missed winterisation posts the documented charge.
 - [ ] The season verdict states whether the configuration was survivable, without inventing numbers.
+- [ ] No field id, pump id or raw tool name appears on the Water card or planner; fields and systems are picked by name with their status.
+- [ ] Volume is bounded by the right and the well, unit-labelled (litres or mm), and defaulted to the stage recommendation; the season remainder is shown before and after.
+- [ ] Every moisture number is labelled measured or estimated with its source, and an unpublished value is "not measured", never zero.
+- [ ] The irrigation preview (litres, energy, stage weight, remainder) is visible before confirm, and the receipt repeats it.
+- [ ] The planner and frost card are keyboard-complete, 360 px overflow-free, and axe-clean.
 
 ## Core dependencies (out of scope)
 

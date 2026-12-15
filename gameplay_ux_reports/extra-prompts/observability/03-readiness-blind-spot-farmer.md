@@ -1,102 +1,111 @@
-# Readiness-blind-spot farmer - gameplay UX analysis
+# Herd and crew readiness - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/extra-prompts/observability/03-readiness-blind-spot-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the engine already computes per-herd care reasons with due days and per-worker duties, blocked hauls and enabling tools, but the dashboard reduces them to a boolean "Care" badge, a generic care wizard and a training hint, with no chore name, due day, tool chip, alternative, queue, care chip or day-ahead preview.
+Partially supported - the engine publishes per-herd care rows with due reasons, a derived due day, an enabling tool and blocked capabilities with alternatives, and the Animals desk renders them as chips while crew readiness reaches the Crew tab; but due days have no year or days-remaining, alternatives are raw strings, and there is no chore queue, day-ahead preview, snooze, neglect consequence preview or herd-care chip on the Farm Desk.
 
 ## What the prompt asks for
 
-- Every readiness state names the due chore in plain language: feed, water, vet check, hoof trim, shearing.
-- Each due chore carries the day it is due and how many days remain.
-- Each due chore names the tool or capability that satisfies it before the player commits.
-- When a capability is blocked, readiness names a usable alternative instead of a dead end.
-- Crew readiness carries the same specificity as herd readiness.
-- After the chore, readiness updates so the player can see it is resolved.
-- The player learns each species' care rhythm by doing, without a wiki.
-- The herd care card, animal drawer, crew readiness card, chore queue, day-ahead preview and journal entries for due and completed chores all exist.
-- A care alert chip appears on the farm desk when a chore is due today or overdue.
-- A blocked capability stays visible with its reason, and neglect escalates visibly with a consequence preview.
-- Snoozing a chore moves the reminder, never the due day.
-- Readiness states are icon plus text plus a number, never colour alone.
+- **Name the chore**: every readiness state says what is due in plain language - feed, water, vet check, hoof trim, shearing - not "busy" or "neglected".
+- **Name the day**: each due chore carries the day it is due and how many days remain.
+- **Name the tool**: each due chore names the tool or capability that satisfies it before the player commits.
+- **Offer an alternative**: when a capability is blocked, readiness names a usable alternative instead of a dead end.
+- **Mirror the detail**: crew readiness carries the same specificity as herd readiness.
+- **Close the loop**: after the chore, readiness updates so the player sees it resolved.
+- **Teach care**: the player learns each species' care rhythm by doing.
+- A herd care card, an animal drawer, a crew readiness card, a chore queue, a day-ahead preview and journal entries for due and completed chores.
+- A care alert chip on the farm desk when a chore is due today or overdue.
+- The care form with species/pen pickers, a chore picker and a "blocked capability" field showing alternatives.
+- The AI job view listing each readiness record's chore, due day, named tool, blocked capability and alternative, flagging records missing one.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Named due chore per herd | partial | partial | no | `HerdCareObservation.due` carries reason strings (`observe.ts:1629-1660`, built at `observe-views.ts:4135-4180`); the dashboard never reads it |
-| Due day and days remaining | no | no | no | `herdCareWithDueDay` adds `dueDay`/`dueYearIndex` (`observe.ts:3175-3200`, applied at `3929`); no UI shows them |
-| Named tool per chore | no | no | no | `enablingTool: husbandry_task` is published (`observe-views.ts:3932`, `4178`); the herd page has no tool chip |
-| Alternative when blocked | no | no | no | `blockedCapabilities`/`alternatives` are declared on `HerdCareObservation` (`observe.ts:1646-1647`) but no producer ever fills them |
-| Crew readiness parity | partial | partial | no | `people-desk.tsx:545-553` merges `desks.readiness.crew` into training rows only; `overdueDutyIds`, `standingDuties` and `blockedHauls` are dropped |
-| Readiness updates after a chore | partial | partial | no | The herd page re-renders from fresh context, but no due/done state is shown to compare |
-| Care alert chip on the desk | no | no | no | No chip exists; care appears only as a boolean badge in the Animals desk (`animals-desk.tsx:910-911`) |
-| Chore queue sorted by due day | no | no | no | No queue component exists |
-| Day-ahead care preview | no | no | no | `day-recap-dialog.tsx:17-24` shows delta lines and suggestions, not due chores |
-| Neglect escalation and consequence preview | no | no | no | `neglected` exists in the observation (`observe.ts:1633`); no UI shows it |
-| Snooze without moving the due day | no | no | no | No snooze control exists anywhere |
-| Care history | no | no | no | No care history surface; the inbox only keeps tool results (`manager.ts:168-192`) |
-| Animal drawer with neglect source | no | no | no | `animals-desk.tsx:640-760` is a tabbed herd page with no neglect meter or care block |
-| Blocked chore stays visible with its reason | no | no | no | Crew `blockedHauls` carry codes and reasons (`observe-views.ts:4029-4055`); nothing renders them |
+| Name the chore in plain language | yes | partial | no | `CareDueCard` prints `Care due: {due reasons}` (`animals-desk.tsx:2135-2148`), from `readiness.herdCare` (`observe.ts:4647-4656`) |
+| Name the due day | partial | partial | no | Day only, no year and no days remaining (`animals-desk.tsx:2145-2148`); `dueYearIndex` is published (`observe.ts:1958-1964`) but dropped by `HerdCareRow` (`herd-plan.ts:76-95`) |
+| Name the enabling tool | partial | partial | no | Raw tool name in a mono chip (`animals-desk.tsx:2155-2159`); the tool descriptions exist in the action catalog |
+| Offer an alternative | partial | no | no | `or {alternatives.join(', ')}` (`animals-desk.tsx:2161-2165`); no trade-off, no picker |
+| Crew readiness mirrors herd detail | partial | partial | no | Worker cards show blocked/alternative text (`people-desk.tsx:406-412`) and duties (`414-420`), but no chore due day or tool; `standingDuties` are not merged (`observation.ts:4489-4600`) |
+| Close the loop after a chore | partial | partial | no | The action receipt is generic (`action-dialog.tsx:883-960`); the care card updates only after the context refreshes |
+| Herd care card | yes | no | no | Per-herd chips (`animals-desk.tsx:2996-3000`) |
+| Animal drawer with history | yes | no | no | Herd page with records history (`animals-desk.tsx:1751-1830`, `2026`) |
+| Crew readiness card | partial | partial | no | People desk worker cards (`people-desk.tsx:300-430`), not the same shape as the herd card |
+| Chore queue sorted by due day | partial | no | no | Species chores card is a separate calendar (`animals-desk.tsx:1579-1640`); no herd-care queue |
+| Day-ahead care preview | no | no | no | `day-recap-dialog.tsx:271-330` has no care line |
+| Care alert chip on the farm desk | no | no | no | `needsYouRows` reads work orders, deadlines, alerts, notices (`farm-desk.tsx:44-173`) but not herd care |
+| Snooze a chore | no | no | no | No snooze tool in `action-catalog.ts` |
+| Neglect consequence preview | partial | no | no | "Neglected" badge (`animals-desk.tsx:2145`) and welfare issues; no consequence preview or recovery chore |
+| Blocked form field with alternatives | no | no | no | The care wizard filters to available operations (`animal-care-wizard.tsx:31-33`), so a blocked tool disappears |
+| Empty state with the next due | no | no | no | No "next due" line; the card simply shows fewer chips |
+| In-dialog receipt with readiness before -> after | partial | partial | no | Receipt shows at most four `*Cents` detail lines (`action-dialog.tsx:896-905`), no readiness fields |
+| AI job view of readiness records | no | no | no | Run detail lists tool names only (`RunDetail.tsx:667-668`) |
 
 Legend: yes = the mode has a working surface for this; partial = raw data or a generic form exists but not the described experience; no = nothing renders it.
 
 ## Gaps
 
-- `src/_astro/src/components/game/animals-desk.tsx:795-800` derives care as a boolean from health below 70, empty feed or water, or a hint matching a regex; the care reasons, due day and tool are lost.
-- `src/_astro/src/components/game/animals-desk.tsx:949-951` renders that boolean as a red "Care" badge; there is no chore, day or tool beside it.
-- `src/_astro/src/game/herd-plan.ts:128-236` `herdSections` returns health, feed and water, reproduction, production and housing rows - no due chore, due day or enabling tool.
-- `src/_astro/src/components/game/animal-care-wizard.tsx:26-36` asks only for a herd and an operation; it never shows what is due, what it costs, or what to do when the primary tool is blocked.
-- `src/_astro/src/components/game/people-desk.tsx:567-575` consumes crew readiness only for `trainingProgress`; duties, overdue ids and blocked hauls are discarded even though the engine published them.
-- `src/_astro/src/components/game/farm-board.tsx:102-114` gives each herd tile a health band and at most three alert words (heat, bedding, withdrawal); care due is not on the map.
-- No care chip, chore queue, day-ahead preview, snooze or care history exists anywhere in `src/_astro/src`.
-- The engine declares `alternatives` on both herd care and owner readiness (`observe.ts:1646-1647`, `2831-2832`) but no code path populates it, so the UI cannot show an alternative even if it wanted to.
+- `HerdCareRow` drops `dueYearIndex` and the UI prints only "day N" (`herd-plan.ts:76-95`, `99-139`; `animals-desk.tsx:2145-2148`), so a due day near a year boundary is ambiguous and the days-remaining count the prompt asks for never appears.
+- Alternatives are unstructured capability strings joined with a comma (`animals-desk.tsx:2161-2165`), and the enabling tool is a raw tool name (`2155-2159`); no cost, time or skill trade-off is shown.
+- The guided care wizard only lists operations whose action is available (`animal-care-wizard.tsx:31-33`); a blocked capability vanishes instead of showing a disabled option with its reason and an alternative.
+- Herd care never reaches the Farm Desk: `needsYouRows` has no herd-care source (`farm-desk.tsx:44-173`) and there is no care chip anywhere on the desk.
+- No herd-care chore queue sorted by due day, no day-ahead preview, and no care line in the day recap (`day-recap-dialog.tsx:271-330`).
+- No snooze: nothing in the catalog or the animal drawer can move a reminder without moving the due day.
+- Neglect is a badge, not a consequence: there is no preview of what happens tomorrow and no recovery chore (`animals-desk.tsx:2145`).
+- Crew readiness is coarser than herd readiness: `standingDuties` with `dueDay` and `enablingTool` exist on the readiness record (`observe.ts:1810-1830`) but are not merged into `context.workers` (`observation.ts:4489-4600`), so the Crew card cannot show a chore due day.
+- A missing due day reads as nothing rather than "due day not reported" (`animals-desk.tsx:2145-2148`).
+- The receipt cannot close the loop: it never shows readiness before -> after (`action-dialog.tsx:896-905`).
 
 ## Proposed UX
 
-- **Care chip on the farm map header:** "3 chores due, 1 blocked" with an icon and a jump to the care card; it turns amber when one is due today and red only when one is overdue.
-- **Herd care card** above the herd board: one row per herd with species, readiness state, the due chore names, due day, days remaining and a tool chip. Rows sort overdue first, then by due day.
-- **Animal drawer** (extend the existing Herd page): condition, a neglect meter with its source, due chore, blocking reason, an alternative button, and care history entries with outcome and caretaker.
-- **Crew readiness card** above the roster: the same shape - worker, state, assignment, due day, tool - so a blocked worker reads exactly like a blocked animal.
-- **Chore queue:** sorted by due day, each item with its enabling tool and owner; overdue items carry an amber icon at one day and a red icon plus a consequence sentence after that.
-- **Day-ahead preview** in the day recap: "Tomorrow: 2 chores due, 1 blocked" with the blocked one expanded.
-- **Empty state:** "No care is due today. Next due: day 21, shearing."
-- **Primary flow:** notice the care chip -> open the herd row -> read the chore, day and tool -> press the tool chip -> preview cost and expected readiness -> confirm -> the row turns done-to-today and the journal records it.
+- **Herd care card, one row per animal group**: species, readiness word, exact chore, "day 14 - in 2 days", a tool chip with a human label, and an alternative chip with its trade-off ("farrier's kit - 2 h, $40, needs skill 2"). A blocked primary is struck through with its reason, never removed.
+- **Care queue**: overdue first, then due today, then this week; each item shows owner, enabling tool and hours; one action opens the care form preselected.
+- **Animal drawer**: condition, neglect meter with its source, the consequence preview ("mastitis risk rises tomorrow"), the recovery chore, care history and a snooze control bounded 1 to the days before due with a "days" unit that never moves the due day.
+- **Crew readiness card**: the same shape as the herd card - worker, state, assigned chore, due day, hours owned, blocked skill or tool, alternative - so a blocked worker is as legible as a blocked animal.
+- **Farm Desk chip**: "2 chores due today, 1 blocked" on the desk header, opening the care queue.
+- **Day-ahead preview**: "Tomorrow: 2 chores due, 1 blocked" with the blocked one expanded in the day recap.
+- **Alternative picker in the care form**: arrow-navigable list of working tools, each with cost, time and skill, with the blocked tool announced as disabled plus its reason.
+- **Receipt**: chore, animal, tool used, cost and time, readiness before -> after, "Next chore" when the queue has more, and the same summary in the care history.
+- **Empty state**: "No care is due today. Next due: day 21, shearing."
+- **Primary flow**: notice the chip -> open the queue -> open one chore -> see the blocked tool and the alternative -> confirm after the preview -> the readiness row turns done and the history records the caretaker.
 
 ## Data and server needs
 
-- Type `TurnContext.desks.readiness` instead of `readiness?: unknown` (`protocol.ts:955`), and project `readiness.herdCare` and `readiness.crew` into it (`observation.ts:636`, `observe.ts:3921-3934`).
-- Carry per herd: `due`, `dueDay`, `dueYearIndex`, `daysRemaining`, `enablingTool`, `alternativeTool?`, `neglected`, `beddingAgeDays`, `withdrawalTicks`, `disease`, `housingHeadroom` (`observe.ts:1629-1660`).
-- Carry per worker: `overdueDutyIds`, `standingDuties` with due days and tools, `blockedHauls` codes and reasons, `dutyStatus`, `hoursUsedToday` (`observe-views.ts:3980-4110`).
-- Derive days remaining in the engine from the engine's due day; the UI must not estimate it.
-- Populate `blockedCapabilities` and `alternatives` in the herd and owner readiness projections, or say explicitly that no alternative exists.
-- Add a snooze record to session state (or localStorage keyed by session and herd) that never touches `dueDay`.
-- Care history can reuse the persisted transcript or the inbox; a dedicated `careHistory` projection avoids parsing tool output.
+- Keep `dueYearIndex` in the frontend `HerdCareRow` and derive days remaining from the engine's due day, labelled as derived (`herd-plan.ts:76-139`).
+- Structure `alternatives` as `{ tool, label, costCents, timeHours, skill }` instead of bare capability strings (`observe.ts:1962-1970`).
+- Merge `standingDuties` (task, interval, dueDay, enablingTool) into `context.workers`, or add a `crewChores` projection beside `readiness.crew` (`observe.ts:1810-1830`; `observation.ts:4489-4600`).
+- Add a snooze state if snoozing is to persist: either an engine reminder field that never edits the due day, or a client store clearly labelled as a reminder only.
+- Publish a neglect consequence projection and a recovery chore so the preview is engine truth, not a UI guess.
+- Add a day-ahead care summary to the observation so the recap can render it without recomputing due dates.
+- Keep care due dates, neglect and their consequences engine-owned; the UI displays them.
 
 ## Accessibility
 
-- Care rows are keyboard reachable; the drawer traps focus (`useFocusTrap`) and restores it to the invoking row on close.
-- Readiness states are icon plus text plus a number ("due in 2 days"), never colour alone.
-- Days, hours and head counts use tabular figures with units.
-- Reduced motion removes the escalation pulse; amber and red remain as text and icon (`global.css:216-226`).
-- Species and chore names get first-use tooltips through the glossary; copy stays at an 8th-grade level.
-- The neglect meter has a text value and a source line, not just a bar.
+- Care rows are a keyboard list; Enter opens the drawer, Escape closes it and returns focus to the row, and the drawer traps focus while open.
+- Readiness states are icon plus text plus a number ("due in 2 days"), never colour alone; the amber and red escalation keeps its words under reduced motion.
+- Days, hours and counts use tabular figures with units; the snooze field states its "days" unit and its bound.
+- The alternative picker is arrow-navigable, with the blocked tool announced as disabled plus its reason.
+- 360 px: the care card stacks due day and tool chip under the species line with no horizontal overflow; chore rows and tool chips are 44 px; axe clean with the drawer open.
+- The readiness row's accessible name carries the same chore, due day and days-remaining words that are visible ("Goats, hoof trim due day 14, in 2 days").
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows animals need care and that a day has phases.
-- **Likely misconception:** "Neglected means the animal is already lost." The drawer must separate the neglect meter from the consequence preview so recovery still looks possible.
+- **Prerequisites:** animals need care and a day has phases.
+- **Likely misconception:** "Neglected means the animal is already lost." The drawer separates the neglect meter from the consequence preview so recovery stays visible.
 - **First success:** clearing one blocked chore through its alternative and watching the readiness row turn done.
-- **Teaching order:** due chore -> due day -> tool chip -> alternative -> crew mirror -> neglect consequence, introduced as each first occurs.
-- **Safe practice:** practice mode; chores can be paused and snoozing a reminder never moves the due day.
+- **Teaching order:** due chore -> due day -> tool chip -> alternative -> crew mirror -> neglect consequence, each introduced as it first occurs.
+- **Safe practice:** practice mode; chores can be paused, and snoozing a reminder never moves the due day.
 
 ## Usability risks
 
 - **"Busy" is mistaken for "healthy"** - prevention: every state names the chore and the due day; recovery: the drawer explains what busy means for that animal.
 - **A blocked capability reads as a dead end** - prevention: the row always shows an alternative or says none exists; recovery: the alternative is preselected in the form.
-- **Crew readiness is too coarse to act on** - prevention: the crew card uses the same fields as the herd card; recovery: expand a worker to assignment detail.
-- **Trust risk: days remaining is a UI guess** - prevention: derive it from the engine's due day and label it as derived; recovery: the due day itself is always shown.
+- **Crew readiness is too coarse to act on** - prevention: the crew card uses the same fields as the herd card; recovery: expand a worker to their assignment detail.
+- **Trust risk: days remaining is a UI guess** - prevention: it is derived from the engine's due day and labelled as derived; recovery: the due day itself is always shown.
+- **A blocked chore's primary button is disabled with no visible reason** - prevention: the reason sits beside the disabled button and the alternative is preselected; recovery: the alternative path completes the same care with a different tool.
+- **A missing due day is read as "not due"** - prevention: an absent due day shows "due day not reported", never a blank; recovery: the care history shows the last known cadence.
 
 ## Emotional experience and pacing
 
@@ -127,26 +136,14 @@ Legend: yes = the mode has a working surface for this; partial = raw data or a g
 - [ ] Crew readiness carries the same chore, due-day and tool detail as herd readiness.
 - [ ] Completing a chore updates the readiness row and records it in the care history.
 - [ ] A neglect consequence is previewed before it happens and a recovery path is shown.
+- [ ] The chore form ends in an in-dialog receipt (tool, cost, readiness before -> after) and the preview names the alternative when the primary tool is blocked.
+- [ ] Snooze days are bounded below the due day with a unit, and every readiness number is unit-labelled and derived from the engine's due day.
+- [ ] At 360 px the care card stacks without overflow, targets are 44 px, and axe is clean for serious/critical issues with the drawer open.
+- [ ] A test names the closed loop: completing a chore turns the readiness row from due to done and records the tool and caretaker in the care history.
 
 ## Core dependencies (out of scope)
 
 - Care due dates, neglect computation and their consequences are engine-owned; the UI displays them.
-- The readiness fields the observation carries - and whether an alternative tool exists - are the engine contract.
+- The readiness fields the observation carries - and whether an alternative tool exists - are engine contract.
 - Crew assignments, owner hours and skill blocking are engine state.
 - If readiness omits a due day or an alternative, that is an engine observation fix, not a UI guess.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
-- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
-- **Still open:**
-  - `src/_astro/src/components/game/animals-desk.tsx:795-800` derives care as a boolean from health below 70, empty feed or water, or a hint matching a regex; the care reasons, due day and tool are lost.
-  - `src/_astro/src/components/game/animals-desk.tsx:949-951` renders that boolean as a red "Care" badge; there is no chore, day or tool beside it.
-  - `src/_astro/src/game/herd-plan.ts:128-236` `herdSections` returns health, feed and water, reproduction, production and housing rows - no due chore, due day or enabling tool.
-  - `src/_astro/src/components/game/animal-care-wizard.tsx:26-36` asks only for a herd and an operation; it never shows what is due, what it costs, or what to do when the primary tool is blocked.
-  - `src/_astro/src/components/game/people-desk.tsx:567-575` consumes crew readiness only for `trainingProgress`; duties, overdue ids and blocked hauls are discarded even though the engine published them.
-  - `src/_astro/src/components/game/farm-board.tsx:102-114` gives each herd tile a health band and at most three alert words (heat, bedding, withdrawal); care due is not on the map.
-  - No care chip, chore queue, day-ahead preview, snooze or care history exists anywhere in `src/_astro/src`.
-  - The engine declares `alternatives` on both herd care and owner readiness (`observe.ts:1646-1647`, `2831-2832`) but no code path populates it, so the UI cannot show an alternative even if it wanted to.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

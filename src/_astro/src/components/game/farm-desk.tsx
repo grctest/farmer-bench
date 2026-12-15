@@ -3,6 +3,11 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { asRecord } from '@/game/format.ts';
+import {
+  humanDomain,
+  humanToolName,
+  toolDisplayName,
+} from '@/game/tool-labels.ts';
 import { money } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 
@@ -105,7 +110,7 @@ export function needsYouRows(context: TurnContext): NeedsYouRow[] {
     rows.push({
       id: `deadline:${id}`,
       source: 'deadline',
-      label: kind,
+      label: humanToolName(kind),
       detail: parts.join(' · '),
       urgency: days ?? 500,
       ...(text(entry['enablingTool']) === undefined
@@ -113,20 +118,41 @@ export function needsYouRows(context: TurnContext): NeedsYouRow[] {
         : { tool: text(entry['enablingTool']) }),
     });
   });
+  const alertRowsByTool = new Map<
+    string,
+    { readonly index: number; count: number; readonly baseDetail: string }
+  >();
   context.alerts.forEach((raw, index) => {
     const entry = asRecord(raw);
     const message = text(entry['message']) ?? 'Alert';
     const id = text(entry['id']) ?? `alert-${index}`;
     const kind = text(entry['kind']);
+    const tool = text(entry['enablingTool']);
+    if (tool !== undefined) {
+      const existing = alertRowsByTool.get(tool);
+      if (existing !== undefined) {
+        const row = rows[existing.index];
+        if (row !== undefined) {
+          existing.count += 1;
+          rows[existing.index] = {
+            ...row,
+            detail: `${existing.baseDetail} · +${existing.count - 1} more`,
+          };
+        }
+        return;
+      }
+    }
+    const detail = text(entry['severity']) ?? 'severity not published';
+    if (tool !== undefined) {
+      alertRowsByTool.set(tool, { index: rows.length, count: 1, baseDetail: detail });
+    }
     rows.push({
       id: `alert:${id}`,
       source: 'alert',
       label: message,
-      detail: text(entry['severity']) ?? 'severity not published',
+      detail,
       urgency: 200 + index,
-      ...(text(entry['enablingTool']) === undefined
-        ? {}
-        : { tool: text(entry['enablingTool']) }),
+      ...(tool === undefined ? {} : { tool }),
       ...(kind === undefined ? {} : { entity: { kind, id } }),
     });
   });
@@ -346,7 +372,7 @@ export function OpportunityBoard({
             {board.groups.map((group) => (
               <section key={group.domain} aria-label={group.domain}>
                 <h4 className="mb-1 flex items-baseline gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                  {group.domain}
+                  {humanDomain(group.domain)}
                   <Badge variant="secondary" className="tabular-nums">
                     {group.cards.length}
                   </Badge>
@@ -367,9 +393,6 @@ export function OpportunityBoard({
                           {card.available ? null : (
                             <Badge variant="secondary">not available now</Badge>
                           )}
-                          <span className="ml-auto font-mono text-[10px] text-muted-foreground">
-                            {tool}
-                          </span>
                         </div>
                         <p className="text-muted-foreground">{card.requires}</p>
                         <details className="text-[11px] text-muted-foreground">
@@ -377,9 +400,9 @@ export function OpportunityBoard({
                             Why this card?
                           </summary>
                           <p>
-                            Trigger: {card.requires}. Pursue it with {tool}.
-                            Value, effort, distance and expiry are not reported
-                            by the observation, so no estimate is invented here.
+                            Trigger: {card.requires}. Engine tool: {tool}. Value,
+                            effort, distance and expiry are not reported by the
+                            observation, so no estimate is invented here.
                           </p>
                         </details>
                         {onOpenTool !== undefined &&
@@ -387,10 +410,11 @@ export function OpportunityBoard({
                           <Button
                             size="sm"
                             variant="outline"
-                            className="h-6 px-2 text-[11px]"
+                            className="h-6 px-2 text-xs"
+                            title={tool}
                             onClick={() => onOpenTool(tool)}
                           >
-                            Pursue · {tool}
+                            Pursue · {toolDisplayName(actions, tool)}
                           </Button>
                         ) : null}
                       </li>
@@ -436,7 +460,9 @@ export function FarmDesk({
   onOpenRecord?: (kind: string, id: string) => void;
 }) {
   const freshness = freshnessState(context);
-  const rows = needsYouRows(context).slice(0, 8);
+  const allRows = needsYouRows(context);
+  const rows = allRows.slice(0, 6);
+  const moreRows = allRows.slice(6);
   const cashRows = cashStripRows(context);
   const availableTools = new Set(
     actions.filter((action) => action.available).map((action) => action.toolName),
@@ -464,30 +490,7 @@ export function FarmDesk({
       <CardContent className="space-y-3 text-sm">
         <div>
           <h3 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-            Active domains
-          </h3>
-          {domains.length === 0 ? (
-            <p className="text-xs text-muted-foreground">
-              Domains not published.
-            </p>
-          ) : (
-            <div className="flex flex-wrap gap-1">
-              {domains.map((domain) => (
-                <Badge key={domain} variant="secondary">
-                  {domain}
-                </Badge>
-              ))}
-              <span className="text-[10px] text-muted-foreground">
-                only active domains are published; inactive ones are not
-                reported
-              </span>
-            </div>
-          )}
-        </div>
-
-        <div>
-          <h3 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-            Needs you ({rows.length})
+            Needs you ({allRows.length})
           </h3>
           {rows.length === 0 ? (
             <p className="text-xs text-muted-foreground">
@@ -504,14 +507,15 @@ export function FarmDesk({
                   <Badge variant="outline">{row.source}</Badge>
                   <span className="min-w-0 flex-1">{row.label}</span>
                   {row.due === undefined ? null : (
-                    <span className="text-[10px] text-muted-foreground">
+                    <span className="text-[11px] text-muted-foreground">
                       {row.due}
                     </span>
                   )}
-                  <span className="text-[10px] text-muted-foreground">
+                  <span className="text-[11px] text-muted-foreground">
                     {row.detail}
                   </span>
-                  {row.entity === undefined || onOpenRecord === undefined ? null : (
+                  {row.entity === undefined ||
+                  onOpenRecord === undefined ? null : (
                     <button
                       type="button"
                       onClick={() =>
@@ -519,7 +523,7 @@ export function FarmDesk({
                           ? undefined
                           : onOpenRecord(row.entity.kind, row.entity.id)
                       }
-                      className="rounded-full border px-1.5 py-0.5 text-[10px] hover:bg-muted"
+                      className="fb-focus rounded-full border px-1.5 py-0.5 text-[11px] hover:bg-muted"
                     >
                       {row.entity.kind}: {row.entity.id}
                     </button>
@@ -530,25 +534,41 @@ export function FarmDesk({
                     <Button
                       size="sm"
                       variant="outline"
-                      className="h-6 px-2 text-[11px]"
+                      className="h-6 px-2 text-xs"
+                      title={row.tool}
                       onClick={() => {
                         if (row.tool !== undefined) onOpenTool(row.tool);
                       }}
                     >
-                      Open {row.tool}
+                      {toolDisplayName(actions, row.tool)}
                     </Button>
                   )}
                 </li>
               ))}
             </ul>
           )}
+          {moreRows.length === 0 ? null : (
+            <details className="mt-1">
+              <summary className="cursor-pointer text-xs text-muted-foreground">
+                {moreRows.length} more waiting
+              </summary>
+              <ul className="mt-1 space-y-1">
+                {moreRows.map((row) => (
+                  <li
+                    key={row.id}
+                    className="flex flex-wrap items-baseline gap-1.5 rounded border px-2 py-1 text-xs"
+                  >
+                    <Badge variant="outline">{row.source}</Badge>
+                    <span className="min-w-0 flex-1">{row.label}</span>
+                    <span className="text-[11px] text-muted-foreground">
+                      {row.detail}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
         </div>
-
-        <OpportunityBoard
-          context={context}
-          actions={actions}
-          {...(onOpenTool === undefined ? {} : { onOpenTool })}
-        />
 
         <div>
           <h3 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
@@ -568,6 +588,45 @@ export function FarmDesk({
             ))}
           </dl>
         </div>
+
+        <details>
+          <summary className="cursor-pointer text-xs text-muted-foreground">
+            Opportunities
+            {context.opportunityCandidates === undefined
+              ? ''
+              : ` (${context.opportunities?.length ?? 0} of ${context.opportunityCandidates})`}
+          </summary>
+          <div className="mt-1.5">
+            <OpportunityBoard
+              context={context}
+              actions={actions}
+              {...(onOpenTool === undefined ? {} : { onOpenTool })}
+            />
+          </div>
+        </details>
+
+        <details>
+          <summary className="cursor-pointer text-xs text-muted-foreground">
+            Active domains ({domains.length})
+          </summary>
+          {domains.length === 0 ? (
+            <p className="mt-1 text-xs text-muted-foreground">
+              Domains not published.
+            </p>
+          ) : (
+            <div className="mt-1 flex flex-wrap gap-1">
+              {domains.map((domain) => (
+                <Badge key={domain} variant="secondary" title={domain}>
+                  {humanDomain(domain)}
+                </Badge>
+              ))}
+              <span className="text-[11px] text-muted-foreground">
+                only active domains are published; inactive ones are not
+                reported
+              </span>
+            </div>
+          )}
+        </details>
 
         {(context.pendingInputs ?? []).length === 0 ? null : (
           <div>

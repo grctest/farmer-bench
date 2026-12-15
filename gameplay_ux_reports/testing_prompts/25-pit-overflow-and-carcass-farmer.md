@@ -1,117 +1,111 @@
-# Pit overflow and carcass - gameplay UX analysis
+# Pit overflow and carcass management - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/testing_prompts/25-pit-overflow-and-carcass-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Manure desk shows storage gauges, days-to-full badges and waste alerts, and the journal lists manure and predation alerts, but there is no carcass card, predation risk card, per-trigger overflow line, haul dialog or Night recap for waste.
+Partially supported - the Manure desk already shows each store's fill gauge, kilograms against capacity, a days-to-full estimate, the spill fine, freeboard, the mass strip and waste duties with penalty history, but carcasses, pathogen compounding and carcass-driven predation have no card or projection at all, the haul is a generic tool form with no mass-before/after deal row, and the Night recap carries no overflow, disposal or predation line.
 
 ## What the prompt asks for
 
-- The pit fills from real animals: daily manure mass accrues from herd state and the storage advances each Night.
-- Overflow charges once per trigger, never as an endless stream of duplicate charges.
-- A haul conserves mass: storage debits exactly what it removes, with no double debit and no mint.
-- Carcasses compound: every missed disposal deadline raises the pathogen load and the charge.
-- Uncollected dead stock feeds the predation multiplier instead of vanishing.
-- The player is warned before the charge on the pit card and the carcass card, not only after it.
-- A waste hub with a pit card (capacity bar, kilograms, days to full, overflow-trigger marker and charge), a carcass card (count, deadline per animal, days overdue, pathogen level, accrued charge) and a predation risk card on the barn.
-- A haul dialog with tonnes available, destination, cost and mass before and after.
-- A Night recap with one line per overflow, disposal and predation event, each with an amount and a link to its card.
-- A farm-board warning ("Pit near full", "Carcass overdue") carrying the enabling action.
-- An empty state: "The waste hub is clear. Nothing to haul or bury today."
-- Warnings at eighty percent fill, one day before a carcass deadline, rising predation risk, and a haul that would empty the pit.
-- Never hidden: an overflow charge, a compounded disposal cost, or a carcass removed by predation rather than disposal.
-- Hauling and disposal are crew work orders, and the pit card shows who is assigned and when the next haul runs.
-- Automation never disposes a carcass without a recap line.
+- The pit fills from real herd output, advances each Night, and shows its level honestly.
+- Crossing capacity posts exactly one overflow charge per trigger, not a stream of duplicates.
+- A haul debits exactly the mass it removes - no double debit, no mint - and the mass ledger reconciles.
+- Each missed carcass disposal deadline compounds the pathogen load and the charge.
+- Uncollected carcasses raise the predation multiplier instead of vanishing.
+- Pit and carcass cards warn before the charge, not only after it.
+- The Haul dialog bounds tonnes by the pit's kilograms, defaults to the overflow volume, and shows mass before, moved, after, haul charge and cash after.
+- The Night recap lists each overflow, disposal and predation event with an amount and a link back to its card.
+- The player is never shown a pending charge as 0 kg or $0, and a refused haul names the maximum allowed.
+- Empty state: "The waste hub is clear. Nothing to haul or bury today."
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Pit fills from real herd mass | partial | partial | partial | `advanceManureStorageNight` fills from the herd pool (`manure-storage.ts:558-606`); the desk gauge only reads record fields (`manure-plan.ts:45-81`) |
-| Overflow charged once per trigger | no | no | no | The engine keeps per-facility marks and pays once (`manure-storage.ts:571-598`); no component reads `manureOverflowMarks` |
-| Haul conserves mass, before/after shown | no | partial | partial | `manage_manure action=haul` exists (`registry/manure-storage.ts:85,160+`); only the grain `HaulSettleWizard` has a ticket (`haul-settle-wizard.tsx:95-129`), and it is elevator-only |
-| Carcass deadline, pathogen load, charge | no | no | no | `deadStockDisposalGate` publishes deadline hours (`predation.ts:836-878`); `animals-desk.tsx` and `herd-plan.ts` have no carcass row |
-| Predation multiplier from carcasses | no | no | no | `uncollectedCarcassCount` and the attractant (`predation.ts:188-196, 423-435`); `predationRiskView` (`:648-700`) is only reachable through a generic form |
-| Early warning before the charge | partial | partial | partial | Capacity alerts `manure:full`/freeboard (`manure-storage.ts:1184-1210`) and dead-stock countdown (`predation.ts:1140-1152`) reach alerts (`observe-views.ts:4411-4415`) |
-| Night recap lines with amounts | no | no | no | The recap is `describeFarmDelta` with cash/messages/alerts/deadlines only (`feedback.ts:76-121`; `day-recap-dialog.tsx:23`); `yesterday.notices` is never read by the dashboard |
-| Farm-board warning with the action | no | no | no | Herd alerts only cover heat, bedding and withdrawal (`farm-board.tsx:101-107`) |
-| Empty state for a clear hub | no | no | no | The manure list empty text is "No manure or nutrient records match." (`manure-desk.tsx:311-314`) |
-| Warnings: 80 %, deadline, predation, empty-pit haul | partial | partial | partial | 80 % alerts exist; the spread wizard warns at 90 % (`manure-plan.ts:294-296`); no carcass or predation warning |
-| Crew work orders for haul and disposal | no | partial | partial | `assign_task` is generic; no pit card shows an assigned crew or next haul |
-| Automation disposal always recorded | no | no | no | Disposal receipts live in the tool result only; the journal inbox stores tool results, not Night lines (`manager.ts:860-888`) |
+| Pit fills from animals and advances on Night | partial | partial | partial | Facility card reads engine `levelKg`/`capacityKg` (`manure-desk.tsx:262-277`) from `ManureFacilityView` (`protocol.ts:2456-2468`); the Night advance is not itemized in the recap (`day-recap-dialog.tsx:180-243`) |
+| One overflow charge per trigger | partial | partial | partial | The fine is shown per storage kind and per facility (`manure-desk.tsx:273`, `362-367`); no trigger count or per-trigger line exists |
+| Haul conserves mass | partial | partial | partial | The mass strip lists filled/applied/hauled/composted/clamp loss (`manure-plan.ts:342-364`, `manure-desk.tsx:677-693`); the haul form shows no mass before/after |
+| Carcasses compound pathogen load and cost | no | no | no | No carcass record, card or field exists; `carcass` matches only a lot-quality word list (`lot-quality.ts:658`) |
+| Predation follows carcasses | partial | no | no | Herd protection panel shows a predation band and recovery steps (`animals-desk.tsx:1330-1361`, `herd-plan.ts:1890-1897`); nothing ties it to dead stock |
+| Early warning before the charge | yes | partial | partial | Alert banner fires at 90% fill or 7 days to full (`manure-desk.tsx:1243-1285`); stockpile runoff warning at 90% (`458-464`) |
+| Haul amount bounded, destination picker | no | partial | partial | `manage_manure` has no curated action or field spec; the desk admits the form asks for facility id and capacity (`manure-desk.tsx:432-435`); the grain haul wizard is a different flow (`haul-plan.ts:35-74`) |
+| Night recap lines for overflow/disposal/predation | no | no | partial | Recap shows work orders, due items, harvests and one net finance line (`day-recap-dialog.tsx:52-59`, `180-243`); no waste lines |
+| Empty state for a clear hub | partial | partial | partial | "No storage registered..." and "No waste deadlines or alerts right now" (`manure-desk.tsx:409-415`, `1015-1018`); no "hub is clear" state |
 
-Legend: yes = fully served today; partial = some of it is visible or doable, but not the whole requirement; no = nothing in the dashboard serves it.
+Legend: yes = the requirement is met on that surface; partial = some evidence is present but the player cannot complete or verify it there; no = absent.
 
 ## Gaps
 
-- A facility registered with `manage_manure action=register` is walked as record kind `facility` (`records.ts:78-95`), which neither `MANURE_KIND` nor `storageGauges` matches (`manure-desk.tsx:16-17,195`; `manure-plan.ts:49-51`), so the pit gauge depends on some other record publishing volume/capacity keys.
-- `daysToFull` is an engine projection (`manure-storage.ts:703+`) published by `manage_manure action=status` (`registry/manure-storage.ts:124-172`), yet the desk badge reads only record fields (`manure-desk.tsx:205-207, 265-267`).
-- The overflow trigger marker, the charge that follows it and the per-trigger count have no UI; the status tool returns only alert ids (`registry/manure-storage.ts:171`).
-- There is no carcass card anywhere: `uncollectedCarcassCount` (`predation.ts:188-196`), the disposal deadline and the disease-introduction multiplier (`predation.ts:1055-1075`) are published only through `manage_predation` status/risk behind a generic schema form.
-- Predation risk is not on the barn: `predationRiskView` (`predation.ts:648-700`) has no consumer in `_astro`; `farm-board.tsx` shows no predator or carcass badge.
-- The Night recap hides every waste line. `yesterday.notices` carries `MANURE_OVERFLOW`, `CRP_BREACH` and dead-stock notices (`observe-alerts.ts:344-460`), but the dashboard reads no notices at all.
-- There is no haul dialog for manure. The only guided haul is the grain `HaulSettleWizard` (`haul-settle-wizard.tsx`), which lists saleable lots, not storage facilities.
-- The held-exploit "Finding" banner does not exist as a component.
-- The glossary has "Setback" (`glossary.ts:409`) and "Compost" (`:416`) but no entry for pathogen load, freeboard or carcass disposal.
+- No carcass surface: the Manure desk's waste board only filters duties whose text mentions dead stock (`manure-desk.tsx:886`, `890-893`), and the projection `ManureDeskView` has no carcass, pathogen or disposal fields (`protocol.ts:2515-2554`).
+- No per-trigger overflow accounting: the fine is a static number on the card and in the comparison table (`manure-desk.tsx:273`, `362-367`); the player cannot tell one overflow from five.
+- The haul is an uncurated tool form: `manage_manure` appears in neither `action-catalog.ts` nor the field specs in `action-fields.ts`, so the deal row is whatever generic summary the tool returns (`action-dialog.tsx:694-730`).
+- Destination intake is not shown before Haul: the Manure desk knows only the farm's own stores (`manure-desk.tsx:441-456`); there is no destination picker with remaining intake.
+- Pending values have no vocabulary: `daysToFull` is a required number in the projection (`protocol.ts:2464`), so an unsettled charge has no "not yet posted" state to render.
+- The Night recap cannot link a charge to a card: it renders only the four fixed Night-close rows plus the settled-day box (`day-recap-dialog.tsx:25-70`, `141-246`).
+- The journal's waste voice is thin: `language.ts` has no overflow, spill or dead-stock charge code beyond `DEADSTOCK_NOT_SALEABLE` (`language.ts:35`), and `describeFarmDelta` prints only cash/messages/alerts/deadlines (`feedback.ts:76-114`).
+- The glossary explains compost (`glossary.ts:598`) but has no "pathogen load", "overflow" or "predation" entry.
 
 ## Proposed UX
 
-- **Pit card** (Manure desk, first card): a capacity bar with kilograms and a percent, the days-to-full projection labelled as a projection, an overflow marker at the freeboard line with the charge for each storage kind ($120 pit, $180 lagoon, $80 stockpile), a "triggered N times this year" counter and the last charge date. Actions: Haul, Register a larger pit, Inspect mass ledger.
-- **Haul dialog**: tonnes available (clamped to the current kilograms), destination, haul cost, the mass before and after as two aligned rows, and the projected storage percentage after the haul. Confirm posts the haul and returns focus to the pit card.
-- **Carcass card** (Animals desk, above the herd list): total uncollected carcasses, a per-animal row with species, death day, deadline hours remaining or days overdue, the pathogen level and the accrued charge; a Dispose action opens a method picker (render, compost, bury) with the cost of each.
-- **Predation risk card** (barn): the nightly risk percentage and band, the multiplier's cause ("3 uncollected carcasses"), installed controls with their efficacy, guardian status, the last predation event and what another would cost in head and dollars.
-- **Night recap**: a "Waste and dead stock" group with one line per event - overflow charge, disposal charge, predation loss - each with an amount, the facility or herd id and a link that opens the matching card. Unlisted events collapse to "N other waste charges, $X".
-- **Farm-board warning**: a single chip "Pit near full · haul" or "Carcass overdue · dispose", never both at once; clicking opens the card, not the tool.
-- **Empty state**: "The waste hub is clear. Nothing to haul or bury today." with the pit card's capacity still visible.
-- **Primary flow**: open the waste hub, read the pit bar and the carcass count, haul or dispose, preview the charge relief, confirm, then read the recap line that did not appear.
+- **Waste hub header:** one sentence of state - "Store 62% · next overflow in 9 days · 1 carcass overdue" - with the pit and carcass cards side by side; the existing tabs stay (`manure-desk.tsx:200-207`).
+- **Pit card:** keep the fill gauge and kilograms (`manure-desk.tsx:262-277`), add a trigger marker on the bar at 100% labelled with the charge that follows, and a small "Overflow posted: 2 times this year - $X" line under it.
+- **Carcass card (new):** count, one row per animal with species, dead day, deadline day, days overdue, pathogen level as a word plus number, and the charge accrued so far; a "Dispose" verb and a "Method" picker (burial, rendering, incineration) with the cost beside each.
+- **Predation card (new, barn):** current multiplier, the carcass count that feeds it, and one line for what an event would cost; a link to the carcass card.
+- **Haul dialog:** the amount field in tonnes with the pit's kilograms written underneath as the maximum, defaulting to the overflow volume; a destination picker listing facility name and remaining intake; one deal block - mass before, tonnes moved, mass after, haul charge, cash after - and a receipt that keeps the reconciliation until dismissed (`action-dialog.tsx:421-539` already provides the shell).
+- **Refusal card:** "The haul would debit more than the pit holds. The maximum is 12,400 kg." with the amount clamped and kept, not cleared.
+- **Night recap lines:** under the settled-day box, `Overflow · Pit A · $320`, `Disposal · 2 carcasses · $180`, `Predation · 1 head lost · band high`, each an anchor that opens its card.
+- **Farm board warning:** "Pit near full - haul or register more storage" and "Carcass overdue - dispose before the pathogen load compounds" with the enabling verb.
+- **Primary flow:** open Manure desk -> read the header sentence -> open the pit card -> Haul -> preview -> confirm -> receipt -> the Night line reconciles.
+- **Empty state:** "The waste hub is clear. Nothing to haul or bury today. Manure still arrives each Night." keeps the daily-accrual lesson alive when there is nothing to do.
 
 ## Data and server needs
 
-- Add typed `DeskViews.manure` and `DeskViews.predation` slices to `protocol.ts:931` so the desks stop pattern-matching `unknown` records.
-- Project `manureStorageFor(state)` facilities - id, kind, capacityKg, levelKg, fillFraction, freeboardKg, `daysToFull`, `overflowFineCents`, whether the facility is marked - plus the mass ledger (filled, applied, clamp loss) and hauls this year against `MAX_MANURE_HAULS`.
-- Project `predationRiskView` (`predation.ts:648-700`) and `deadStockDisposalGate` (`:836-878`): uncollected carcasses, oldest age hours, deadline hours, nightly risk, controls, disposal method, last hygiene day.
-- Add a `nightSummary` block to `TurnContext` (or read `yesterday.notices`): code, message, amount, entity id and enabling tool, so the recap can itemize overflow, disposal and predation without parsing prose in the client.
-- `manage_manure action=haul` should echo `levelBeforeKg`, `levelAfterKg`, `chargeCents` and `destination`; `manage_predation action=dispose` should echo `carcasses`, `method`, `costCents` and the deadline reset.
-- Surface the `apply_manure` result's `efficacyFactor` and warnings in the spread wizard rather than only after submission (`manure.ts:794`).
-- Keep `redactSeeds` (`observation.ts:77`): facility levels, carcass counts and charges are not RNG seeds.
+- Publish carcass records (species, dead day, deadline, pathogen level, accrued charge) and the predation multiplier into an observation slice or `ManureDeskView` (`protocol.ts:2515-2554`).
+- Publish a per-trigger overflow count and its last posted charge, so the card can say "posted twice" rather than repeating the static fine.
+- Project the haul's mass before and after: the engine's mass ledger already exists (`protocol.ts:2506-2512`); return the post-haul rows on the result details so the receipt reconciles.
+- Surface destination intake for manure facilities, the way elevator slots are published for grain (`haul-plan.ts:152-213`).
+- Carry an explicit pending state for unsettled charges instead of a required number (`protocol.ts:2464`).
+- Add waste codes to `language.ts` so a refusal and a Night line read as sentences, not code heads (`language.ts:377`).
 
 ## Accessibility
 
-- Keyboard path: pit list (buttons already at `manure-desk.tsx:327-338`) -> haul dialog -> confirm -> focus returns to the pit card; the carcass list follows the same order.
-- Fill level, pathogen load and predation are icon plus text plus colour, never a red bar alone; `MetricGauge` already exposes `aria-valuetext` (`game-ui.tsx:76-82`).
-- Mass carries kilograms and tonnes, deadlines carry hours and days, and charges carry a currency label, all in tabular figures (`FieldList` at `manure-desk.tsx:178`).
-- Reduced motion: the fill bar steps to its value and the recap appears as a plain list; no spreading animation is required.
-- Plain language: "pathogen load" is "how much disease risk the dead stock is creating"; "freeboard" is "the safety space kept above the waste".
+- Keyboard path: hub header -> pit card -> Haul -> amount -> destination -> deal -> confirm; Escape closes with the discard guard already in `action-dialog.tsx:215-235`, and focus returns to the pit card.
+- Fill level, pathogen load and predation are icon plus word plus colour - "nearly full 87%" - never an amber or red bar alone (`manure-desk.tsx:233-235` is the existing tone helper).
+- Mass is always kg or t with the unit on every row (`manure-desk.tsx:267-271`), deadlines are days, charges are money, all tabular.
+- Reduced motion: the fill bar steps to its value; the Night recap appears as a list, never a rolling count.
+- Plain language: "pathogen load" as "how much disease risk the dead stock is creating" - a glossary entry is needed (`glossary.ts:598` has compost only).
+- At 360 px the pit card, carcass list and haul form stack in one column; the fill bar keeps its kilogram label rather than shrinking to a colour strip.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** animals produce waste daily, a storage has a limit, and a dead animal must be disposed of promptly.
-- **Likely misconception:** that waste disappears overnight, or that one overflow charge ends the problem; the per-trigger counter and the compounding carcass card correct both.
-- **First success:** hauling just before the pit overflows and watching the projected overflow line vanish from the recap.
+- **Prerequisites:** animals produce waste daily, storage is finite, and dead stock carries disease risk.
+- **Likely misconception:** that waste disappears or that one overflow charge ends the problem; the per-trigger count and the compounding carcass card correct both.
+- **First success:** hauling just before the pit fills and seeing the overflow line never appear in the recap.
 - **Teaching order:** daily accrual -> capacity -> overflow -> haul conservation -> carcass deadline -> compounding -> predation.
-- **Safe practice:** practice mode with a roomy pit and a forgiving deadline; every charge is previewed before it can post.
+- **Safe practice:** practice mode with a roomy pit and a forgiving carcass deadline, every consequence previewed before commit.
 
 ## Usability risks
 
-- **Overflow is charged repeatedly or not at all** - prevention: the trigger marker with a per-trigger count; recovery: the recap lists each charge with its facility and date.
-- **A haul double-debits or mints mass** - prevention: mass before and after in the dialog and the ledger card; recovery: the mass-ledger reconciliation shows filled, applied and clamp loss.
-- **A carcass is forgotten** - prevention: a persistent carcass card and board chip; recovery: the dispose action with the deadline reset shown.
-- **Trust risk: waste accumulates for free** - prevention: the recap always shows the charges; recovery: pit and carcass cards reconcile with the ledger.
+- **A pending charge is read as zero** - prevention: render "not yet posted", never 0 kg or $0, until the Night settles it; recovery: the recap fills the row in place.
+- **A haul double-debits or mints mass** - prevention: the deal block shows mass before and after, and the receipt keeps the ledger rows; recovery: the mass strip in Land return is the audit trail.
+- **Overflow is charged repeatedly or silently once** - prevention: a trigger marker with a posted count; recovery: each Night line links to its card.
+- **Trust risk: a carcass disappears for free** - prevention: the predation card always names the carcass cause; recovery: disposal history in the journal.
+- **The haul dialog traps the player** - prevention: Escape with a discard guard and focus return (`action-dialog.tsx:215-235`); recovery: a refusal keeps the amount and shows the maximum.
 
 ## Emotional experience and pacing
 
 - **Before:** neglect - there is always another day.
 - **During:** dread as the fill bar climbs and the carcass count compounds.
-- **After:** relief after a haul and a disposal, or a sting when predation lands.
-- **Peak and ending:** the peak is the first predation event caused by uncollected carcasses; the ending is a clean hub whose recap reconciles. Remove the feeling of being punished without warning.
+- **After:** relief after a haul and disposals, or a sting when predation lands.
+- **Peak and ending:** the peak is the first predation event caused by uncollected carcasses; the ending is a clear hub with a reconciled recap. Remove the feeling of being punished without warning.
 
 ## Juice and feedback moments
 
-- **Pit crosses the warning line** (level 1): the bar turns amber with kilograms and days to full; reduced motion: a static bar; sound: none.
-- **Overflow charge posts** (level 2): the recap line settles with its amount and a link to the pit; reduced motion: the final amount; sound: one low note, opt-in.
-- **Predation event** (level 3): the barn card shows the loss with its carcass cause; reduced motion: a static card; sound: a short rustle, opt-in.
-- **Held exploit: waste accumulates with no charge** (level 3): a static "Finding: mass was not debited" banner holds the pit row until acknowledged; reduced motion: the same banner; sound: none - this must not feel like a reward.
+- **Pit crosses the warning line** (level 1): the gauge turns amber with kilograms and days to full; reduced motion: static bar; sound: none.
+- **Overflow charge posts** (level 2): the Night line settles with its amount and a link to the pit; reduced motion: final amount; sound: one low note, opt-in.
+- **Predation event** (level 3): the barn card shows the loss with the carcass cause; reduced motion: static card; sound: a short rustle, opt-in.
+- **Held exploit: waste accumulates with no charge** (level 3): a static "Finding: mass was not debited" banner holds the pit row until acknowledged; reduced motion: same banner; sound: none - never a reward.
 
 ## Open questions
 
@@ -124,34 +118,20 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] Daily manure mass accrues from real herd state and fills storage on Night.
-- [ ] Crossing capacity posts exactly one overflow charge per trigger.
-- [ ] A haul conserves mass - no double debit and no mint.
-- [ ] Disposal cost and pathogen load compound per missed deadline.
-- [ ] Uncollected carcasses raise the predation multiplier rather than vanishing.
-- [ ] The player sees the pit and carcass danger before the charge, not only after.
+- [ ] The pit card shows level, capacity, days to full (labelled an estimate) and the next overflow charge.
+- [ ] The carcass card shows each animal's deadline, days overdue, pathogen level and charge accrued.
+- [ ] The haul form bounds tonnes by the pit's kilograms, defaults to the overflow volume and shows mass before/moved/after.
+- [ ] A refused haul leaves the pit unchanged and names the maximum allowed.
+- [ ] The Night recap lists overflow, disposal and predation lines with amounts.
+- [ ] A pending charge renders as "not yet posted", never zero.
+- [ ] Predation risk names the uncollected carcasses as its cause.
+- [ ] The haul dialog renders at 360 px without horizontal overflow, passes axe with no serious or critical violations, and Escape returns focus to the pit card.
 
 ## Core dependencies (out of scope)
 
-- Manure storage physics - daily mass, Night advance and haul debits - are engine authority.
+- Daily manure mass, the Night storage advance and haul debits are engine authority (`manure-storage.ts`, `waste-system.ts`).
 - Mass-conservation invariants for storage are engine checks.
-- Disposal compounding and the predation multiplier are engine calculations.
-- Overflow and disposal charges post through Night settlement, which is engine-owned.
+- Carcass disposal compounding and the predation multiplier are engine calculations (`predation.ts`, `livestock-disease.ts`).
+- Overflow and disposal charges post through Night settlement (`finance/transfers-night.ts`, `obligations-night.ts`).
+- The manure facility projection itself is server-built (`protocol.ts:2456-2468`); the UI only displays what it publishes.
 - Any value the engine does not publish shows an honest unavailable state instead of a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
-- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - A facility registered with `manage_manure action=register` is walked as record kind `facility` (`records.ts:78-95`), which neither `MANURE_KIND` nor `storageGauges` matches (`manure-desk.tsx:16-17,195`; `manure-plan.ts:49-51`), so the pit gauge depends on some other record publishing volume/capacity keys.
-  - `daysToFull` is an engine projection (`manure-storage.ts:703+`) published by `manage_manure action=status` (`registry/manure-storage.ts:124-172`), yet the desk badge reads only record fields (`manure-desk.tsx:205-207, 265-267`).
-  - The overflow trigger marker, the charge that follows it and the per-trigger count have no UI; the status tool returns only alert ids (`registry/manure-storage.ts:171`).
-  - There is no carcass card anywhere: `uncollectedCarcassCount` (`predation.ts:188-196`), the disposal deadline and the disease-introduction multiplier (`predation.ts:1055-1075`) are published only through `manage_predation` status/risk behind a generic schema form.
-  - Predation risk is not on the barn: `predationRiskView` (`predation.ts:648-700`) has no consumer in `_astro`; `farm-board.tsx` shows no predator or carcass badge.
-  - The Night recap hides every waste line. `yesterday.notices` carries `MANURE_OVERFLOW`, `CRP_BREACH` and dead-stock notices (`observe-alerts.ts:344-460`), but the dashboard reads no notices at all.
-  - There is no haul dialog for manure. The only guided haul is the grain `HaulSettleWizard` (`haul-settle-wizard.tsx`), which lists saleable lots, not storage facilities.
-  - The held-exploit "Finding" banner does not exist as a component.
-  - The glossary has "Setback" (`glossary.ts:409`) and "Compost" (`:416`) but no entry for pathogen load, freeboard or carcass disposal.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

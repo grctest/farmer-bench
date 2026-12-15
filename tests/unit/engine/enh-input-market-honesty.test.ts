@@ -398,7 +398,7 @@ describe('durations crossing the year boundary persist their end date', () => {
   });
 });
 
-// @lat: [[tools#Tools#Domain bounds]]
+// @lat: [[marketing-channels#Marketing channels#Unit-aware crop sale routing]]
 describe('accepted arguments that change nothing are echoed', () => {
   test('manage_sprayer echoes unmodelled cleanout/storage arguments', async () => {
     const run = await createRun({ seed: 'input-honesty-sprayer' });

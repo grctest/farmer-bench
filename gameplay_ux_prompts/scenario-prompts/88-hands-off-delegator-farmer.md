@@ -43,6 +43,9 @@ You are the owner who should not be in every field. You build a small, trustwort
 | Coach or warn | Worker row > Coach | Worker, message | Bounded coaching or warning that affects performance with limits |
 | Set spend limit | Spend authority strip | Foreman, limit | Caps what the foreman can commit without approval |
 
+- **Policy controls:** the foreman selector lists only employed foremen (others disabled with the reason "not employed"); the threshold is a slider with a numeric readout, labelled stops and keyboard steps, defaulted to the last saved value; auto-verify is a switch whose on state names what it will cover ("routine tasks above the threshold").
+- **Task and delegation pickers:** worker choices stay listed when unavailable with the reason (off shift, unqualified, exhausted); order is a picker with its hours and spend; hours are bounded by the order and the worker's remaining capacity; spend is bounded by the foreman's authority and shows the headroom after.
+
 ## Screens and panels
 
 - **Org chart:** a small tree - owner at the top, foremen, workers - with a span count on each node and a red badge on a blocked link; clicking a node opens its worker card.
@@ -59,6 +62,9 @@ You are the owner who should not be in every field. You build a small, trustwort
 - **After commitment:** journal lines such as "Delegated harvest block B to foreman Ana - 2.4 hours, $96 within her $250 authority"; "Auto-verified 6 tasks at threshold 0.7; 1 was reworked"; "Task T-118 failed review: pay withheld $34".
 - **Warnings:** review backlog over a day; a foreman at the spend limit; delegation quality falling two nights in a row; an unreviewed failure about to be posted.
 - **Never hide:** that a task was auto-verified rather than human-reviewed, the withheld amount, or the difference between reliability, performance and delegation quality.
+
+- **In-dialog receipt:** a policy change, delegation or review ends with a receipt: the old and new threshold with the night's projection, or the delegated order with hours and spend, or the review outcome and its score effect - plus `Do another`; the task queue row changes state on the same screen.
+- **Deal before commitment:** the delegation preview holds the foreman's authority, today's committed spend and the worker's remaining hours beside the order's needs; the policy preview shows what last night would have auto-verified at the new value before the slider is confirmed.
 
 ## Progression and unlocks
 
@@ -89,6 +95,8 @@ You are the owner who should not be in every field. You build a small, trustwort
 - Delegation-quality trend has a text summary and a table toggle.
 - Reduced motion stops the tree and bar animations; the settled state appears immediately.
 - 8th-grade copy; "autonomy", "threshold", "auto-verify" and "withheld pay" are explained on first use.
+- Keyboard: the threshold slider takes arrow keys with step announcements and Home/End to the stops, and the preview text is a live region so a keyboard user hears the projected count; Escape closes each dialog with a discard guard and returns focus to the card that opened it.
+- 360 px: the org chart, policy card and review inbox stack to one column with no horizontal overflow, the org tree scrolling vertically only; 44 px targets on outcome buttons and the slider handle; axe has no serious/critical violations on the People desk and with the policy dialog open.
 
 ## Player mental model and learnability
 
@@ -104,6 +112,9 @@ You are the owner who should not be in every field. You build a small, trustwort
 - **Auto-verified work is mistaken for unreviewed work** - prevention: every auto-verified task carries a tag and a link to the policy that passed it; recovery: the sample-review action.
 - **A withheld paycheck is blamed on the worker** - prevention: the task card ties the withholding to the failed review and shows the review score; recovery: coaching and reinstruction.
 - **A delegation number is trusted without its basis** - prevention: the delegation-quality panel always expands to the counts behind it; recovery: the trend table.
+- **The threshold preview is read as a guarantee of the night** - prevention: it says "would have" and the receipt reports what actually happened; recovery: the delegation-quality counts reconcile the difference.
+- **Auto-verify is switched on with no visible scope** - prevention: the switch states what it covers and the sample-review link; recovery: the policy receipt lists the tasks it passed.
+- **A spend refusal is silent** - prevention: "approval required" appears with the limit and the amount; recovery: raise the limit or approve in the same card.
 
 ## Emotional experience and pacing
 
@@ -138,6 +149,13 @@ You are the owner who should not be in every field. You build a small, trustwort
 - [ ] Reliability, performance and delegation quality are shown as distinct numbers with their counts.
 - [ ] The org chart cannot show a supervisor link the state does not have.
 - [ ] Each stage (org, policy, delegation, review, failure recovery) has a player-facing surface with an enabling action.
+- [ ] No raw tool name, JSON, task id or worker id appears on the desk; tasks read by their chore and worker by name, with an id only as secondary text.
+- [ ] The threshold is bounded 0-1 with step, default and a text meaning; hours are bounded by capacity; spend by authority; each number is unit-labelled.
+- [ ] The policy preview shows last night's outcome at the candidate value and the current policy beside it before the change is confirmed.
+- [ ] Policy, delegation and review each end in an in-dialog receipt with `Do another`, and the queue row updates on the same screen.
+- [ ] An unavailable worker is listed with its reason; the auto-verify switch names its scope.
+- [ ] The desk and policy dialog render at 360 px without horizontal overflow and pass axe with no serious/critical violations.
+- [ ] A test names the behaviour: a threshold change previews the projected auto-verify count and the receipt reports the actual count, and a delegation over the spend limit returns "approval required" with the limit shown.
 
 ## Core dependencies (out of scope)
 

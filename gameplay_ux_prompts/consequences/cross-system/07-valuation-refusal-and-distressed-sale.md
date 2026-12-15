@@ -44,6 +44,8 @@ You want to walk into the sale with your eyes open. You want the buyer's quote t
 | Release block | Refusal card | Listed action | Runs the engine's enabling tool and re-checks |
 | Release lien | Lien card | Asset | Frees it for sale or collateral |
 | Settle custom work | Finance desk | Completed order | Pays only with completed-order evidence |
+| Refresh quote | Market board | Lot, outlet | Re-prices from current state; the stale stamp clears only when a new quote returns |
+| Choose settlement account | Settlement desk | Ticket picker with date and net, account | Posts once; a replayed ticket is disabled as "already settled" |
 
 ## Screens and panels
 
@@ -65,6 +67,8 @@ You want to walk into the sale with your eyes open. You want the buyer's quote t
 - **Stale quotes:** the quote dims and the confirm is disabled until refreshed.
 - **Duplicate attempts:** "This ticket already settled. The cash is posted once; the receipt is in the journal."
 - **Unavailable numbers:** an outlet with no published price shows "no quote" rather than a zero.
+- **The deal before you commit:** the sale wizard keeps one fixed line order - gross, grade discount, moisture dockage, handling, freight, reputation terms, net - and shows it before Confirm so outlets can be compared line for line.
+- **Receipt in the dialog:** after Confirm sale the wizard shows the settled ticket in the same order, the cash posted, the lot removed once and "Sell another"; the ticket never closes into a toast.
 
 ## Progression and unlocks
 
@@ -97,6 +101,8 @@ You want to walk into the sale with your eyes open. You want the buyer's quote t
 - Money is shown in dollars and cents with tabular figures; every deduction carries its unit (per bu, per head, flat).
 - Reduced motion: the ticket appears with final lines instead of counting.
 - Plain words for "basis", "dockage", "standing", "lien" and "distressed" with first-use tooltips.
+- At 360 px the ticket lines wrap with the amount right-aligned and the outlet comparison becomes one outlet per row; no horizontal scroll.
+- Confirm sale and Accept distressed are at least 44 px, and axe reports no serious or critical violations with the sale wizard and the distress dialog open.
 
 ## Player mental model and learnability
 
@@ -112,6 +118,8 @@ You want to walk into the sale with your eyes open. You want the buyer's quote t
 - **Fees are discovered after the sale** - prevention: the ticket itemizes every line before confirm; recovery: the receipt keeps the same lines.
 - **A refusal is read as a bug** - prevention: the refusal card states the rule and the way out; recovery: the journal keeps the code in plain language.
 - **Trust risk: the settled net differs from the preview** - prevention: the preview and the receipt share one line order and one basis; recovery: the mismatch is shown as a delta with the record id.
+- **A disabled Confirm has no visible reason** - prevention: the reason sits beside the button ("Refresh the stale quote", "Withdrawal ends day 214"); recovery: the reason links to the enabling action.
+- **The distressed haircut is read as the normal price** - prevention: normal value, offered value and the difference appear together with the window's close time; recovery: the receipt keeps the haircut line.
 
 ## Emotional experience and pacing
 
@@ -144,6 +152,11 @@ You want to walk into the sale with your eyes open. You want the buyer's quote t
 - [ ] A distressed sale shows the normal value, the offered value and the difference.
 - [ ] Replaying a ticket or auction cannot double-post cash or double-remove a head.
 - [ ] Buyer standing changes only through recorded outcomes.
+- [ ] The sale wizard keeps one line order from preview to receipt; the settled net reconciles to the preview or shows the delta with its record.
+- [ ] Outlets are pickers filtered to those that accept the lot's unit and grade, with incompatible ones disabled and their reason visible.
+- [ ] Confirm sale is disabled with a visible reason while the quote is stale or a hold is active, and the reason links to the enabling action.
+- [ ] The distress dialog shows normal value, offered value, the difference and the window close time before accept, and the receipt repeats them.
+- [ ] The ticket and outlet matrix fit 360 px without horizontal overflow; axe reports no serious or critical violations with the sale wizard open.
 
 ## Core dependencies (out of scope)
 

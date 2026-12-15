@@ -790,7 +790,7 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'service_automation',
       phase: 'M/A/E',
       description:
-        'Service an installed automation asset back to full condition for its annual maintenance cost. An asset already at full condition is refused with NO_REPAIR_NEEDED instead of charging the fee.',
+        'Service an installed automation asset back to full condition. The repair is priced in proportion to the condition restored from the annual maintenance fee. An asset already at full condition is refused with NO_REPAIR_NEEDED instead of charging a fee.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const assetId = stringArgAny(input, 'assetId');
@@ -801,39 +801,42 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
           asset === undefined
             ? undefined
             : AUTOMATION_ASSET_PROFILES[asset.kind]?.annualMaintenanceCents;
-        if (asset !== undefined && asset.conditionPct >= 100) {
-          return {
-            state,
-            code: 'PRECONDITION_FAILED',
-            data: {
-              assetId,
-              reason: 'NO_REPAIR_NEEDED',
-              conditionPct: asset.conditionPct,
-              ...(annualMaintenanceCents === undefined
-                ? {}
-                : { annualMaintenanceCents }),
-            },
-          };
-        }
         const result = serviceAutomationAsset(state, assetId, state.clock);
-        return result.ok
-          ? {
-              state: result.state,
-              code: 'OK',
+        if (!result.ok) {
+          if (result.code === 'NO_REPAIR_NEEDED') {
+            return {
+              state,
+              code: 'PRECONDITION_FAILED',
               data: {
                 assetId,
-                costCents: result.costCents,
+                reason: 'NO_REPAIR_NEEDED',
                 ...(asset === undefined
                   ? {}
-                  : { conditionBefore: asset.conditionPct }),
-                conditionAfter: 100,
-                serviceDueThresholdPct: AUTOMATION_SERVICE_DUE_CONDITION_PCT,
+                  : { conditionPct: asset.conditionPct }),
                 ...(annualMaintenanceCents === undefined
                   ? {}
                   : { annualMaintenanceCents }),
               },
-            }
-          : { state, code: result.code, data: { assetId } };
+            };
+          }
+          return { state, code: result.code, data: { assetId } };
+        }
+        return {
+          state: result.state,
+          code: 'OK',
+          data: {
+            assetId,
+            costCents: result.costCents,
+            ...(asset === undefined
+              ? {}
+              : { conditionBefore: asset.conditionPct }),
+            conditionAfter: 100,
+            serviceDueThresholdPct: AUTOMATION_SERVICE_DUE_CONDITION_PCT,
+            ...(annualMaintenanceCents === undefined
+              ? {}
+              : { annualMaintenanceCents }),
+          },
+        };
       },
     },
   },

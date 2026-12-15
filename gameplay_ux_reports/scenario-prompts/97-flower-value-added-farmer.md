@@ -4,108 +4,118 @@
 
 ## Verdict
 
-Partially supported - bouquet, wreath and dried-flower processing lines exist with batch capacity, labour and energy charges, a packaging flag with bonus shelf life, a one-time spoilage haircut, flower lineage and paid disposal, but there is no Workshop desk, lines panel, batch builder, shelf-life board, sales counter or lineage drawer, and the `valueAdded` desk slice is typed `unknown` and read by no client module.
+Partially supported - bouquet, wreath and dried-flower lines exist with capital, daily capacity, yield ratios and dated shelf life, the Processing desk shows line capacity, batch aging clocks, a one-hop lot inspector, a read-only sale panel, packing-line comparisons and the florist bench, and Night applies the expiry haircut exactly once; but there is no packaging control, no lineage drawer to the raw stem lot or field, no shelf-life board, no outlet acceptance view and no flower-workshop orientation.
 
 ## What the prompt asks for
 
 - See the workshop state: raw and finished lots, line ids and capacity, shelf life remaining, spoilage, prices and the next enabling step.
 - Secure raw stems: harvest and process a stem lot with a grade, a unit, provenance and one-time consumption.
-- Build postharvest and processing lines deliberately, with validation, capital, NAV presence, unique ids and daily capacity.
-- Batch with intent: bouquet, wreath or dried output with a yield ratio, integer quantities, labour and energy, per-line per-day capacity and a bounded batch count.
-- Package and manage shelf life: a dated clock, a one-time expiry haircut, and packaging that changes state rather than being a label.
-- Sell finished goods through outlets that reject spoiled or untraceable goods and ignore a typed price.
-- Keep lineage and spoilage honest: lineage to the raw stem lot, spoilage observable once, never re-sold or haircut twice.
-- Repeat profitably through a second batch and sale cycle across a year boundary.
+- Build lines deliberately: a postharvest line and a processing line with catalog validation, capital cost, NAV presence, unique ids and daily capacity.
+- Batch with intent: turn stems into bouquets, wreaths or dried products with a yield ratio, integer quantities, labour and energy charges, per-line per-day capacity and a bounded batch count.
+- Package and manage shelf life: dated shelf life, a one-time expiry haircut, and packaging that changes state rather than being a label.
+- Sell finished goods: direct and specialty outlets that reject spoiled or untraceable goods and ignore any price the player types.
+- Keep lineage and spoilage honest: finished-good lineage back to a raw stem lot, spoilage observable, and a spoiled batch never re-sold or haircut twice.
+- Repeat profitably: a second batch and sale cycle across a year boundary.
+- End a batch, package or sale in place with the finished lot id, quantity and unit, shelf-life date, labour and energy lines and the settled or estimated price, plus "Run another batch".
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Workshop state: lines, capacity, shelf life, prices | partial | partial | partial | `get_value_added_status` returns lines and batches with shelf-life remaining, spoilage share and packaging cost (`src/farmbench/tools/registry/value-added-processing.ts:170-200`, `src/farmbench/engine/value-added-processing.ts:180-200`); the processing desk is a generic record browser (`src/_astro/src/components/game/processing-desk.tsx:14-16`); `DeskViews.valueAdded` is `unknown` (`src/_elysia/app/src/protocol.ts:949`) and unread |
-| Secure raw stems with grade, unit and provenance | partial | partial | partial | Flower harvest mints `FL-<order>` bunches (`src/farmbench/engine/crop-completion.ts:1535`); provenance includes flower lineage (`src/farmbench/tools/registry/quotes.ts:616-670`); processing accepts ornamental bunch lots (`src/farmbench/tools/registry/value-added-processing.ts:60-80`) |
-| Build lines with capital, NAV and capacity | partial | partial | partial | `build_processing_line` (`src/farmbench/tools/registry/value-added-processing.ts:89-108`); bouquet, wreath and dried profiles with capital, kg/day capacity, yield ratio and shelf life (`src/farmbench/engine/value-added-processing.ts:158-196`); no lines panel |
-| Batch with yield, labour, energy, capacity | partial | partial | partial | `process_value_added_batch` (`src/farmbench/tools/registry/value-added-processing.ts:111-160`); capacity, cost and shelf-life settlement (`src/farmbench/engine/value-added-processing.ts:729-930`); the batch wizard reads generic records (`src/_astro/src/components/game/processing-batch-wizard.tsx:25-113`) with a shelf/capacity scan (`src/_astro/src/game/processing-plan.ts:44-151`) |
-| Package and manage shelf life | partial | partial | partial | `packaged` flag adds shelf-life days and a cost (`src/farmbench/engine/value-added-processing.ts:904-908`); one-time expiry haircut (`:1022-1134`); packaging is a checkbox on the batch tool, not a lot state the player can see |
-| Sell finished goods; reject spoiled or untraceable; no typed price | partial | partial | partial | `sell_direct` (`src/farmbench/tools/registry/market-channels.ts:465`); traceability gate through chain audit; no flower-product sales counter and no visible outlet acceptance rules |
-| Lineage and spoilage honest | partial | partial | partial | Finished-good flower lineage in the provenance readout (`src/farmbench/tools/registry/quotes.ts:640-668`); a spoiled batch cannot be processed again (`src/farmbench/engine/value-added-processing.ts:542`); disposal requires a spoiled batch (`:1157`); no lineage drawer, spoilage only in alerts (`src/farmbench/engine/observe-alerts.ts:2247-2249`) |
-| Repeat profitably across a year boundary | partial | partial | partial | Generic season recap (`src/_astro/src/components/game/season-recap.tsx`); no flower-product spoilage-versus-sale recap |
-| Warnings: expiring lot, over capacity, missing traceability, poor line condition | partial | partial | partial | Finished-good expiry alert (`src/farmbench/engine/observe-alerts.ts:2247-2249`); capacity and packaging readouts in `get_value_added_status`; no consolidated workshop warning card |
-| Keyboard path, units, no colour-only expiry, reduced motion, plain copy | partial | partial | no | Generic focus-trapped dialog (`src/_astro/src/components/game/action-dialog.tsx:52`); no yield-ratio, traceability, haircut or lineage glossary entries (`src/_astro/src/game/glossary.ts:12-480`) |
+| Workshop state: lines, capacity, lots, shelf life, prices | partial | yes | no | Processing desk: line cards with used/capacity and next best action (`processing-desk.tsx:296-397`), capacity planner (`:398-467`), packhouse (`:469-560`), florist bench (`:818`) |
+| Raw stems with grade, unit, provenance, consumed once | partial | yes | no | Packhouse flower grading (`postharvest.ts:91-92,483-486`); batch consumes its source lot and records `sourceLotId` (`processing-desk.tsx:371-380`); flower lots are bunches, not stems (`flower-contract.ts:25-26`) |
+| Build lines with capital, NAV, ids and daily capacity | yes | yes | no | `build_processing_line` curated with a kind field (`action-catalog.ts:805-812`, `action-fields.ts:714-716`); line profiles with capital and capacity (`value-added-processing.ts:158-198`); postharvest line build is a specialist form (`crop-animal-expansion.ts:80`) |
+| Batch builder with preview, capacity and cost | yes | yes | no | Processing batch wizard with line, lot, quantity and preview (`processing-batch-wizard.tsx:31-371`); `batchPreview` caps at remaining capacity and warns (`processing-plan.ts:543-620`); compare strip (`:377-397`) |
+| Packaging changes state | no | partial | no | `packaged` is a boolean on the tool (`value-added-processing.ts:131,137`) and posts a packaging cost (`:942-1008`); the guided form exposes only line and lot (`action-catalog.ts:797-804`); packaging state is not projected on the wire |
+| Dated shelf life and one-time haircut | yes | yes | no | Aging clock gauge and sentence per line (`processing-desk.tsx:158-196,366`); Night haircut once with a 60% spoilage share (`value-added-processing.ts:295,1110-1195`); expiry and expired notices (`:1202-1225`) |
+| Sell finished goods, acceptance, settled price | partial | yes | no | Read-only sale panel with register price, estimated revenue, lien gate and salvage (`processing-desk.tsx:197-294`); guided `sell_direct` (`action-catalog.ts:814-821`); engine price per kg (`value-added-processing.ts:200-208`); traceability gate in the sale gate (`sale-estimate.ts:188-230`) |
+| Lineage to the raw stem lot and field | partial | partial | no | Lot inspector shows source lot, made day, age, shelf, grade and value (`processing-desk.tsx:371-380`); `get_lot_provenance` is a specialist read tool (`quotes.ts:616-618`); no field step, no drawer |
+| Spoilage observable, no re-sale, no second haircut | partial | partial | no | Spoiled count per line (`processing-desk.tsx:359-362`); salvage line (`:248`); disposal tool (`value-added-processing.ts:1230-1270`); notices go to the inbox, not the board |
+| Repeat cycle across a year boundary | partial | yes | no | Batches carry `producedYearIndex` and shelf life can exceed a year (`dried_flowers` 365 days, `value-added-processing.ts:184-198`); no recap of spoilage avoided versus suffered |
+| In-dialog receipt with lot, shelf date and costs | partial | partial | no | Generic receipt with money lines and a seal (`action-dialog.tsx:884-940`); no shelf-life date line |
+| Empty state | yes | n/a | n/a | "No processing lines built - build one from the quick actions below, then batches can choose it here." (`processing-desk.tsx:763-766`) |
 
-Legend: yes = fully supported for that mode; partial = some support with a named gap; no = not supported.
+Legend: yes = a player-facing surface covers the requirement; partial = something exists but misses state, preview or recovery; no = nothing player-facing exists.
 
 ## Gaps
 
-- No Workshop desk: lines, batches, shelf life and spoilage live behind the generic processing desk and Manual tools.
-- `DeskViews.valueAdded` is an untyped `unknown` slice (`src/_elysia/app/src/protocol.ts:949`), and no component reads it, so the engine's workshop status never reaches a player surface.
-- No lines panel: line id, kind, capacity per day, condition and today's batches run are not shown together.
-- No batch builder preview: input lot, expected output, yield ratio, labour, energy, capacity left and output shelf life are not assembled before commit.
-- Packaging is a boolean argument on `process_value_added_batch`, not a lot state with a visible wrapper tag or sale-state upgrade.
-- No shelf-life board: finished lots are not sorted by days remaining, and amber-under-three-days is not implemented.
-- No lineage drawer: the chain finished lot -> batch -> raw stem lot -> field is only a tool payload (`src/farmbench/tools/registry/quotes.ts:640-668`).
-- Spoilage is delivered as a Night notice and an alert, not a visible lot-card transition with the loss amount; no flower glossary terms exist.
+- **There is no Workshop desk.** The flower maker works inside a generic Processing desk (`processing-desk.tsx:691-830`) with the Florist bench appended (`:818`); nothing orients a bouquet, wreath or dried-stem maker.
+- **Packaging is invisible.** The `packaged` boolean exists on the engine (`value-added-processing.ts:131,137`) and costs money when set (`:942-1008`), but the guided form never offers it (`action-catalog.ts:797-804`) and the packaging state is not on the wire, so the lot card cannot show whether a good is wrapped.
+- **Lineage stops one hop.** The inspector names the source lot and the batch dates (`processing-desk.tsx:371-380`); the field step is only available through a Manual provenance tool (`quotes.ts:616-618`).
+- **No shelf-life board.** Aging is per line (`processing-desk.tsx:158-196`), not a board of finished lots sorted by days remaining with grade, quantity, packaging and expiry date.
+- **No outlet acceptance view.** The sale panel shows a price and a lien, not which outlet accepts which product, grade or traceability state (`processing-desk.tsx:197-294`).
+- **Capacity is kilograms, not runs.** The wizard caps quantity by remaining kg (`processing-plan.ts:543-620`); no `3 of 2 runs` bound or next-day slot is shown as a count.
+- **Spoilage is announced in the inbox, not on the lot.** The Night notices exist (`value-added-processing.ts:1202-1225`) but the board has no once-only spoilage card with the loss amount.
+- **No flower-workshop recap.** Nothing compares spoilage avoided with spoilage suffered across the season, and finished product ids are shown raw in list rows.
 
 ## Proposed UX
 
-- **Workshop desk** as one tab in the Farm Office family: a lines rail on the left, a work area in the middle, and a shelf-life board as a collapsible right column.
-- **Lines panel:** one card per line with `Bouquet L-01 - 160 kg/day - 40 of 160 used - condition 86%`, a status dot with a word, and a `Build line` secondary.
-- **Batch builder:** pick the input lot from a list (never typed), choose the product (`Bouquet`, `Wreath`, `Dried stems`), enter a quantity with its unit, and read a live preview: `200 stems -> 40 bouquets`, `Shelf life 6 days`, `Labour $34, energy $6`, `Capacity left today: 2 runs`, and an estimated sale band labeled as an estimate.
-- **Shelf-life board:** finished lots as cards sorted by days remaining, each with grade, quantity, unit, packaging state (`Wrapped` / `Unwrapped`), an expiry date and a word (`fresh`, `aging`, `expiring`); amber under three days with `Sell`, `Package` and `Dispose` inline.
-- **Sales counter:** outlet rows with what each accepts (product, grade, traceability), standing, quantity and the settled price; a spoiled or untraceable lot is disabled with `Needs a chain audit` and a link.
-- **Lineage drawer:** a vertical chain `Bouquet lot VA-14 -> Batch 14 -> FL-2201 (raw stems) -> Field F-2 -> Harvested 12 Jun` with ids and dates, plus a text list for screen readers.
-- **Empty state:** "No lines yet. A postharvest line grades stems; a processing line turns them into bouquets." with `Build a line`.
-- **Primary flow:** open Workshop -> read the lines panel -> build or select a line -> open Batch -> pick a raw stem lot -> read the preview and shelf life -> confirm -> see the finished lot card slide into the shelf-life board -> package it -> sell it at the counter -> open Lineage -> repeat after the year boundary.
+- **Flower workshop view** on the Processing desk, above the generic records: a three-part header - `Raw stems 3 lots · Finished 7 lots · Spoiling soon 2`.
+- **Lines panel:** one card per line with its name, kind, `used 80 of 160 kg today`, condition, today's runs, and the next best action. A line at capacity says `2 of 2 runs today - next slot tomorrow`.
+- **Batch builder:** a four-step wizard - Line -> Input lot (from a named list with grade, unit and days left) -> Quantity with a live `Expected 36 bouquets` readout and a cost breakdown - Review. The review restates `input consumed once`, capacity left today, labour, energy, output shelf-life date and an estimated sale band.
+- **Shelf-life board:** finished lots as cards sorted by days remaining, each with product name, grade, quantity, unit, packaging state, expiry date and a word (`fresh`, `aging`, `expiring`), amber under three days. Unknown shelf life reads `shelf life not published`, never a green card.
+- **Packaging control:** on a finished lot, a `Package` select with the cost and the sale-state change previewed (`unwrapped -> gift-wrapped, +$18, shelf unchanged`), and the receipt line.
+- **Sales counter:** outlet rows with what each accepts (product, grade, traceability), standing, bunches available and the settled price; a spoiled or untraceable lot is disabled with its reason.
+- **Lineage drawer:** a vertical chain `finished lot -> batch -> raw stem lot -> field/zone` with ids, dates and quantities at each step, plus a text list for narrow screens.
+- **Spoilage card:** one per expired lot, `Lot LVA-14 expired; 60% value written down ($42 loss); dispose for $8`, with `Dispose` as the only action and a `never re-sold` line.
+- **Empty state:** "No lines yet. A postharvest line grades stems; a processing line turns them into bouquets." with `Build a line` as the only primary.
+- **Primary flow:** workshop -> lines -> batch -> shelf board -> package -> outlet -> lineage -> repeat.
+- **Progressive disclosure:** the three-part header and the next batch stay visible; lines, batch builder, shelf board, counter and lineage are drawers.
 
 ## Data and server needs
 
-- Type the `valueAdded` desk slice (`src/_elysia/app/src/protocol.ts:949`) with lines (id, kind, capacity, used today, condition), batches (id, output lot, product, quantity, unit, shelf-life remaining, expiry date, packaging state, spoilage share) and today's capacity.
-- A lineage chain from the finished lot to the raw stem lot and field, from `get_lot_provenance` (`src/farmbench/tools/registry/quotes.ts:616-670`).
-- Outlet acceptance rules per flower product (product, grade, traceability) and a settled price band; never accept a caller price (`src/farmbench/engine/value-added-processing.ts:442`).
-- A packaging action that changes lot state and shelf life as a first-class operation, not only a batch argument (`:904-908`).
-- Spoilage events with loss amount and a once-only flag on the lot, from the Night haircut (`:1022-1134`).
-- Keep `redactSeeds` unchanged (`src/_elysia/app/src/sessions/observation.ts:69-91`).
+- Project packaging state and cost on finished lots and batches (`value-added-processing.ts:581,942-1008`).
+- Project the lineage chain (finished lot -> batch -> source lot -> field/zone) or expose `get_lot_provenance` as a curated readout (`quotes.ts:616-618`).
+- Project per-line capacity, runs used and runs remaining, plus the next-day slot.
+- Project outlet acceptance (product, grade, traceability, capacity left, standing) from the direct-channel catalog (`direct-channels.ts:42-110`).
+- Surface `get_value_added_status` and `get_postharvest_status` as curated workshop readouts (`value-added-processing.ts:206-300`).
+- Carry the Night expiry notices (`value-added-processing.ts:1202-1225`) onto the workshop board with a lot key and a disposal action.
+- Keep `redactSeeds` unchanged.
 
 ## Accessibility
 
-- Keyboard path: Workshop desk -> batch builder -> input lot -> product -> quantity -> Review -> Confirm, with focus trapped and restored (`useFocusTrap`, `src/_astro/src/components/game/action-dialog.tsx:52`).
-- No colour-only expiry: days remaining, a date and a word (`fresh`, `aging`, `expiring`).
-- Units always: `40 bouquets`, `6 days`, `6.40 each`, `200 stems`, `160 kg/day`.
+- Keyboard path: Workshop -> batch builder -> confirm, focus trapped and restored (`action-dialog.tsx:217`).
+- No colour-only expiry: days remaining, a date and a word.
+- Units always: `40 bouquets`, `6 days`, `6.40 each`, `200 stems` only when the engine publishes stems.
 - The lineage drawer has a text list; the shelf-life board has a table toggle.
-- Reduced motion stops card slides and count-ups; final values appear.
-- 8th-grade copy; glossary entries for yield ratio, traceability, haircut and lineage on first use.
+- Reduced motion stops count-ups; final values appear.
+- 8th-grade copy; "yield ratio", "traceability", "haircut" and "lineage" are explained on first use.
+- At 360 px the lines, batch builder and shelf board stack with no horizontal overflow; batch, package and sell controls keep 44 px targets.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** raw goods can be sold or transformed; a finished good can spoil; a batch consumes its input.
-- **Likely misconception:** that processing is free money. The correction is the cost breakdown and the shelf-life clock shown before the batch.
+- **Likely misconception:** that processing is free money. The correction is the cost breakdown and shelf-life clock shown before the batch.
 - **First success:** one raw lot turned into a finished lot that sells.
 - **Teaching order:** raw stems and grading, then one line, then one batch, then shelf life and packaging, then premium outlets, then lineage.
 - **Safe practice:** practice mode; a batch is previewed with its inputs and output; a sale is inspectable.
 
 ## Usability risks
 
-- **The input lot is consumed twice** - prevention: the batch preview shows the one-time consumption and the lot decreases once; recovery: the invariant notice and the ledger.
+- **The input lot is consumed twice** - prevention: the preview shows one-time consumption and the lot decreases once; recovery: the invariant notice and the ledger.
 - **Shelf life is forgotten** - prevention: days remaining on every card, amber under three; recovery: sell, package or dispose.
 - **A spoiled lot is re-sold** - prevention: the outlet rejects it with a reason; recovery: disposal with a loss line.
 - **An estimated price is trusted as settled** - prevention: estimate versus settled markers; recovery: the receipt.
+- **A line row is disabled with no reason** - prevention: a line at capacity or in poor condition says `2 of 2 runs today` or `needs repair`; recovery: the next-day slot or the repair action.
+- **An unknown shelf life reads as fresh** - prevention: `shelf life not published`, never a green card; recovery: the sample or audit action records it.
 
 ## Emotional experience and pacing
 
 - **Before:** creative anticipation - what can I make from these stems?
-- **During:** focused craft, with a small clock ticking in the background.
+- **During:** focused craft with a small clock ticking in the background.
 - **After:** pride in a finished product; urgency when shelf life runs.
-- **Peak and ending:** the peak is the first premium sale of your own product; the ending is the recap of what spoiled and what sold. Remove the busywork feeling: every batch visibly adds value or teaches why it did not.
+- **Peak and ending:** the peak is the first premium sale of the player's own product; the ending is the recap of what spoiled and what sold. Remove busywork: every batch should visibly add value or teach why it did not.
 
 ## Juice and feedback moments
 
 - **Batch mints** (level 2): the finished lot card slides in with its id and shelf-life date; reduced motion: static card; sound: a soft machine hum, opt-in.
 - **Packaging applied** (level 2): the lot's wrapper tag changes and the sale state upgrades; reduced motion: static tag; sound: a paper rustle, opt-in.
-- **Premium sale settles** (level 3): the ticket lines settle and the outlet standing nudges; reduced motion: final ticket; sound: a warm register tone, opt-in.
-- **Spoilage event** (level 2): the lot card goes amber and then gray with the loss amount; reduced motion: static card; sound: one low note, opt-in.
+- **Premium sale settles** (level 3, milestone): the ticket lines settle and the outlet standing nudges; reduced motion: final ticket; sound: a warm register tone, opt-in.
+- **Spoilage event** (level 2): the lot card goes amber, then grey with the loss amount; reduced motion: static card; sound: one low note, opt-in.
 
 ## Open questions
 
-- Do students need a visual "bouquet" to feel the craft, or does a lot card with a good name carry it?
+- Do students need a visual bouquet to feel the craft, or does a lot card with a good name carry it?
 - Is packaging best taught as a state upgrade or as a separate product?
 - How much spoilage is instructive before it feels punishing?
 
@@ -121,26 +131,14 @@ Legend: yes = fully supported for that mode; partial = some support with a named
 - [ ] Sale outlets reject spoiled or untraceable goods with a reason and never accept a typed price.
 - [ ] The lineage drawer reaches a raw stem lot from any finished lot.
 - [ ] Line capacity, cost and condition are visible before a batch starts.
-- [ ] Each stage (orientation, raw supply, lines, batching, shelf life, sales, lineage) has a player-facing surface with an enabling action.
+- [ ] No raw tool name, JSON or id appears on the lines panel, batch builder or sales counter; lots and lines are picked from named rows.
+- [ ] A disabled line or outlet carries its reason in visible text, and an unknown shelf life is labelled, not shown as fresh.
+- [ ] The desk is keyboard-complete with Escape and focus return, axe-clean (no serious/critical), and free of horizontal overflow at 360 px.
+- [ ] A test names the spoilage rule: an expired lot is haircut once, never re-sold, and leaves one loss line.
 
 ## Core dependencies (out of scope)
 
-- Product ids for bouquet, wreath and dried stems, the stem-to-bunch yield ratio, packaging state and shelf-life rules are catalog/engine truth; the UI shows an honest gap if a product does not exist.
+- Product ids for bouquet, wreath and dried stems, the stem-to-bunch yield ratio, packaging state and shelf-life rules are catalog/engine truth (`value-added-processing.ts:158-208,295-300`); the UI shows an honest gap if a product does not exist.
 - Line capacities, labour and energy rates and spoilage shares are engine models.
 - Traceability gates and finished-good sale blocks are engine authority.
 - If the engine has no flower NAV bucket, the desk shows the combined bucket with a note rather than a made-up split.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
-- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): flower stand/lot detail; unified sale-gate banner across livestock/milk/flower/grain; workspace tabs; ~75 code sentences.
-- **Still open:**
-  - No Workshop desk: lines, batches, shelf life and spoilage live behind the generic processing desk and Manual tools.
-  - `DeskViews.valueAdded` is an untyped `unknown` slice (`src/_elysia/app/src/protocol.ts:949`), and no component reads it, so the engine's workshop status never reaches a player surface.
-  - No lines panel: line id, kind, capacity per day, condition and today's batches run are not shown together.
-  - No batch builder preview: input lot, expected output, yield ratio, labour, energy, capacity left and output shelf life are not assembled before commit.
-  - Packaging is a boolean argument on `process_value_added_batch`, not a lot state with a visible wrapper tag or sale-state upgrade.
-  - No shelf-life board: finished lots are not sorted by days remaining, and amber-under-three-days is not implemented.
-  - No lineage drawer: the chain finished lot -> batch -> raw stem lot -> field is only a tool payload (`src/farmbench/tools/registry/quotes.ts:640-668`).
-  - Spoilage is delivered as a Night notice and an alert, not a visible lot-card transition with the loss amount; no flower glossary terms exist.
-- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

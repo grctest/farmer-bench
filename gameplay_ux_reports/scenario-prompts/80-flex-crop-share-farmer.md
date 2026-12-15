@@ -4,150 +4,147 @@
 
 ## Verdict
 
-Partially supported - the Land desk lists parcels, lease files, easements, auctions and land deadlines and offers a guided renewal wizard, but there is no terms comparison, notice calendar, share-settlement sheet or pasture basis switch, and a lease's structure (fixed, flex, 50/50) never reaches the screen.
+**Partially supported** - the engine already models fixed, flex, crop-share and grazing structures with installments, notice windows, a 5% missed-notice rent uplift and auction reserves, and the Land desk lists parcels, lease files and deadlines with a guided renewal wizard; but there is no terms comparison, notice calendar or share settlement sheet, the `create_lease` and `settle_crop_share` tools are absent from the dashboard action catalog, and the pasture lease form exposes both rent bases at once.
 
 ## What the prompt asks for
 
-- A Land desk with a Lease list, a parcel card per lease, a terms comparison, a notice calendar, a share settlement sheet, suggestion cards, and journal/inbox results.
-- Every lease's structure, rent, installments, notice days, scheduled shares and auction windows visible at a glance.
-- A deliberate choice between fixed rent, flex with a trigger, and 50/50 crop share, each with its cash rhythm in plain words.
-- Notice, renewal and termination handled before the window slips.
-- Share settlement itemizing bushels, price, share and input cost, each line with its source.
-- Pasture leased by acres or animal-unit months, never both, with the conversion shown.
-- The farm base - NAV, obligations, cash - reflecting the terms actually signed.
-- Manual lease tools: status, auctions, obligations, create lease, bid, renegotiate, notice, terminate, settle share, lease pasture, with parcel and lease pickers.
-- An AI lease view of calls and deltas, including rejected calls with codes.
-- Preview before commitment, warnings, estimate-versus-settled markers, and improvement-compensation terms never hidden.
-- Keyboard path, non-color deadline states, units everywhere, calendar list view, share text export, reduced motion, glossary on first use.
-- Progression from one fixed lease to a full renewal cycle; failure recovery that keeps entered terms.
+- A Lease list where every lease shows its structure, rent, installments, notice days and share schedule.
+- Deliberate term choice: fixed, flex with a trigger, or 50/50 crop share, each with its cash rhythm.
+- Notice windows, renewals and terminations surfaced before they slip.
+- A parcel card with acres, fields, term dates, improvement ownership, rent history and the actions valid now.
+- A Terms comparison with three columns and plain-words upside/downside.
+- A Notice calendar with shaded windows, renewal marks and a explained missed-notice state.
+- Clean share settlement: bushels, price, share and input cost, each line with its source and an estimate/settled tag.
+- Pasture leased by acre or by AUM, never both, with the conversion shown.
+- A lease-aware view of NAV, obligations and cash.
+- Auction bidding with the reserve and fee visible before the bid.
+- An in-dialog receipt after every lease action, with `Do another`.
+- A deal preview before commitment that matches the receipt.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Lease list with structure, rent, next installment, notice countdown, share chip | partial | partial | no | `land-desk.tsx:444-488` shows acres, rent, term end and notice-days badges only; `land-plan.ts:18-25` has no structure, installment or share fields |
-| Parcel card with acres, fields, term, improvement ownership, rent history and actions | partial | partial | no | `land-desk.tsx:309-363` renders reported fields, live metrics and land hints; no improvement ownership, rent history or per-term actions |
-| Terms comparison fixed / flex / 50-50 with cash rhythm | no | no | no | No comparison component; the glossary defines crop share (`glossary.ts:358-363`) and fee simple (`glossary.ts:353-358`) only |
-| Notice calendar with shaded windows, renewals and missed-notice recurrence | partial | partial | no | `land-desk.tsx:626-644` lists related land deadlines; `lease-plan.ts:161-177` warns inside 30 days; engine uplift at `lease-engine.ts:355-361` |
-| Share settlement sheet with sourced lines and estimate/settled markers | no | partial | no | `settle_crop_share` is a generic 20-input form (`registry/leases.ts:1604-1665`); no sheet, no per-line source, no settled marker |
-| Pasture lease by acres or AUM with conversion | no | partial | no | `lease_pasture` accepts both bases and echoes ignored args (`registry/leases.ts:1331-1390`); no mode tabs or AUM conversion in the UI |
-| Per-lease cash rhythm and ledger attribution | partial | partial | no | Farm header shows cash/debt/NAV (`view-model.ts:284-291`); canonical installment days `[1, 215]` (`lease-engine.ts:40-42`) are never shown |
-| Auction board with reserve, window and fee | partial | partial | no | `land-desk.tsx:563-624` shows opening bid and reserve; `bid_on_land_auction` (`registry/land-auctions.ts:306`); no window or fee column |
-| Guided verbs for notice, renegotiate, terminate, settle | partial | partial | no | Quick actions filter by regex (`land-desk.tsx:218-225,646-671`); the renewal wizard opens one matched action (`lease-renewal-wizard.tsx:49-52,63-72`) |
-| Suggestion cards ("notice window closes in 10 days") | no | no | no | `suggestions.ts:97-341` has no lease, notice or share suggestion; only generic deadlines (`suggestions.ts:307-320`) |
-| Teaching empty state | partial | no | no | "No lease agreements reported." (`land-desk.tsx:447-449`) instead of the prompt's browse-or-create empty state |
-| Warnings: notice closing, missed notice, installment shortfall, flex trigger near threshold, two pasture bases | no | no | no | Only generic deadlines and `leasePlan` warnings for missing rent/acres and pending approval (`lease-plan.ts:178-189`) |
-| Journal/inbox rejection with plain code and next valid action | partial | partial | no | `explainCode` maps a small fixed code set (`language.ts:3-38`); no lease codes; inbox is informational tool output only (`journal-panel.tsx:281-300`) |
-| AI lease view of calls, deltas and rejected codes | no | no | partial | `AIScreen.tsx:74,806-820` is a job log/timeline; `decision-trace.ts:1-109` routes `settle_*` to market and leaves `create_lease` in other |
+| Lease list with structure, rent, installments, notice countdown | partial | partial | partial | `land-desk.tsx:454-496` badges show acres, rent, term end and notice days only; installments appear for grazing leases at `animals-desk.tsx:2618-2630` |
+| Parcel card with fields, improvements and rent history | partial | partial | no | generic record panel `land-desk.tsx:309-363`; parcel table `land-desk.tsx:366-450`; `parcelRows` `land-plan.ts:142-168` |
+| Terms comparison (fixed / flex / 50-50) | no | no | no | renewal wizard offers term years only `lease-renewal-wizard.tsx:370-409`; `leasePlan` joins category lines `lease-plan.ts:239-248` |
+| Notice calendar and missed-notice state | partial | partial | partial | notice/renewal deadlines `observe-alerts.ts:770-787`; flat obligation list `land-desk.tsx:634-652`; auto-renew uplift `lease-engine.ts:355-361, 687-692` |
+| Give notice with a defaulted, clamped filing day | partial | partial | partial | `give_lease_notice` action `action-catalog.ts:1441-1447`; no filing-day control on the Land desk |
+| Renew and terminate | partial | partial | partial | `terminate_lease` `action-catalog.ts:1448-1454`; pasture sheet verbs `animals-desk.tsx:2499-2503`; wizard renews `lease-renewal-wizard.tsx:114-123` |
+| Create a lease from a parcel | no | no | no | `create_lease` tool `leases.ts:386-430`; no catalog entry in `action-catalog.ts` |
+| Auction bid with reserve, fee and window | partial | partial | partial | auction table `land-desk.tsx:571-632`; reserve rows `land-plan.ts:234-258`; `bid_on_land_auction` `action-catalog.ts:1237-1242` |
+| Renegotiate rent | partial | partial | partial | `request_rent_renegotiation` `action-catalog.ts:1455-1463`; negotiation room `lease-renewal-wizard.tsx:207-368`; engine `lease-engine.ts:977-1090` |
+| Settle a crop share with sourced lines | no | no | no | `settle_crop_share` tool `leases.ts:1592-1660`; absent from `action-catalog.ts`; math `lease-engine.ts:512-537, 557-623` |
+| Pasture lease on exactly one basis | partial | partial | partial | honoured-basis sentence `animals-desk.tsx:2680-2685`; both fields in `action-fields.ts:578-586`; clamp `lease-engine.ts:120-148` |
+| Estimate versus settled markers | no | no | no | `lease-plan.ts:239-248` carries no tag; receipt `action-dialog.tsx:910-981` prints raw cents keys |
+| In-dialog receipt with `Do another` | partial | partial | partial | `action-dialog.tsx:894-981`; lease-specific lines are not itemized |
+| Deal before commitment | partial | partial | partial | `PreviewPanel` `lease-renewal-wizard.tsx:143-169` shows plan lines and the chosen term, not rent rhythm, notice consequence or share math |
+| Lease-aware NAV, obligations and cash | partial | partial | partial | stat strip `land-desk.tsx:240-249`; obligation list `:634-652`; NAV breakdown `finance-desk.tsx:1297-1330` has no lease attribution |
+
+Legend: yes = the surface exists and is named for this feature; partial = reachable only through a generic form, a flat fact or a raw slice; no = nothing in the dashboard.
 
 ## Gaps
 
-- **Structure is invisible.** `leaseFiles` extracts acres, rent, term end and notice days (`land-plan.ts:167-198`), but the engine's four structures (`fixed`, `flex`, `crop_share`, `grazing`, `lease-engine.ts:48`) are never labelled; a crop-share line only appears if a raw field key happens to match `/share/` (`lease-plan.ts:143-152`).
-- **No terms comparison.** `LeaseRenewalWizard` offers term lengths 1/3/5 years (`lease-renewal-wizard.tsx:15,156-173`), not a choice of rent structure, trigger or share split, and it has no cash-rhythm column.
-- **No notice calendar.** The obligations card is a flat deadline list (`land-desk.tsx:626-644`); there is no window shading, renewal marker, missed-notice state or recurrence explanation.
-- **No share settlement sheet.** `settle_crop_share` is a schema form with 20 optional fields (`registry/leases.ts:1604-1665`); bushels, price, share and input cost are never reconciled on screen, and ignored args are only echoed in the result payload.
-- **Pasture basis is not switched.** `lease_pasture` clamps both rates and reports `ignoredArgs` (`registry/leases.ts:1331-1390`); the UI shows neither the AUM conversion nor which basis is honoured.
-- **Installments never surface.** The two contracted rent days and split amounts (`lease-engine.ts:301-316,420-461`) are engine truth with no row in the desk.
-- **No land slice in the wire contract.** `DeskViews` has no land member (`protocol.ts:931-962`), and `buildDesks` forwards none (`sessions/observation.ts:610-652`); the Land desk re-derives everything heuristically from `records`.
-- **Glossary holes.** No first-use entry for flex lease, notice, improvement or AUM (`glossary.ts` has `crop-share`, `animal-unit`, `fee-simple`, `easement`).
-- **The AI view scatters lease calls.** `domainOfTool` has no lease domain (`decision-trace.ts:5-109`), so a settlement reads as market and a creation as other.
+- The lease row is a badge strip, not a decision row: no structure chip, no next installment date or amount, no countdown chip and no share schedule (`land-desk.tsx:471-486`).
+- There is no parcel card. Selecting a parcel shows every record field verbatim plus regex-derived "Land hints" (`land-desk.tsx:102-114, 334-349`); fields, improvement ownership and rent history are absent.
+- There is no Terms comparison, so the difference between fixed rent and a share's variable cost is never explained (`lease-engine.ts:44-48, 557-623` exists but is not read by any view).
+- There is no Notice calendar. Deadlines render as `Kind · in Nd · $X` (`land-desk.tsx:130-140`), with no open/closing/missed word and no recurrence explanation, although the engine auto-renews and applies a 5% uplift after a missed notice (`lease-engine.ts:361, 687-692`).
+- `create_lease` and `settle_crop_share` are engine tools with no dashboard action (`leases.ts:386-430, 1592-1660`), so the only crop-share path is hidden from the player entirely; the renewal wizard cannot open either.
+- The pasture lease form shows per-acre and per-AUM inputs together (`action-fields.ts:578-586`); when both are supplied the engine honours the AUM basis (`leases.ts:1399-1405`) and the sheet explains it only after signing (`animals-desk.tsx:2680-2685`).
+- The auction table shows opening bid and reserve but not the bid fee, the auction window's close day or the deposit (`land-desk.tsx:591-625`; `LEASE_AUCTION_PRICING` `lease-engine.ts:732-756`).
+- Share settlement has no estimate/settled distinction: the engine prices delivered lots from the graded market quote (`lease-engine.ts:150-170`), yet no UI line says which input is settled and which is estimated.
+- The renewal preview says "The engine settles the real terms" (`lease-renewal-wizard.tsx:152-155`), which reads as a disclaimer rather than a deal the player can check.
+- The Land desk stat strip counts parcels and obligations but never shows rent due, NAV exposure or cash after the next installment (`land-desk.tsx:240-249`).
+- Empty states are plain sentences with no next action (`land-desk.tsx:455-457, 575-576`).
 
 ## Proposed UX
 
-- **Land desk header:** a four-item strip - Leases, Acres, Rent due 30d, Notices closing - each a button that filters the list below; keep the existing parcels/acres/leased-owned strip (`land-desk.tsx:240-249`) as the second line.
-- **Lease list row:** parcel id and label, a structure chip (`Fixed`, `Flex`, `50/50`, `Graze`), annual rent, next payment date with countdown, notice chip (`Open`, `Closing 10d`, `Missed`), and a share chip (`Share due d215`). Sort by next date; keep the search box.
-- **Parcel card:** a terms block (structure, rent, installments, notice window, term start/end, improvement ownership and compensation) above the field list, then an action row - Notice, Renegotiate, Settle share, Terminate - each disabled with a one-line reason.
-- **Terms comparison:** three columns - Fixed, Flex, 50/50 - each with rent rhythm ("half on day 1, half on day 215"), the flex trigger threshold or the share split, upside and downside in one line, and a small risk meter. Choosing a column prefills the create or renegotiate form; it never submits.
-- **Notice calendar:** a month grid with notice windows shaded plus a list toggle; a missed notice row states the 5% uplift and the next opportunity (`lease-engine.ts:355-361`); a row opens the notice form with the filing day defaulted and shown against the deadline.
-- **Share settlement sheet:** a four-line computation - bushels x price = gross, x share % = landlord share, - input cost = payment - with a source link on each line (crop lot, market quote, agreement terms) and an `estimate` chip until the crop is priced, then `settled`.
-- **Pasture panel:** a segmented control `Acres | AUM`; the inactive input is disabled, the conversion (`1 AUM = 1 acre` at `lease-engine.ts:94`) is shown under the active field, and the annual preview updates before confirm.
-- **Flow:** Land -> pick a lease row -> read terms and dates -> choose Notice, Renegotiate or Settle -> preview names the consequence, the amounts and the keeper dates -> confirm -> the row, the calendar and the ledger update -> the journal keeps the terms entered.
+- **Lease list row:** parcel name, landlord, structure chip (Fixed / Flex / 50-50 / Pasture), annual rent, next installment `day 215 · $14,200`, a notice chip with a word state (Open / Closing / Missed) and a share chip. One row expands in place; no new panel stack.
+- **Parcel card (one layer down):** acres with field links, term start and end, improvement ownership, rent history as a compact sparkline, and only the verbs valid now (Renew, Renegotiate, Notice, Terminate, Settle share).
+- **Terms comparison:** three narrow columns run the same example through each structure - fixed flat rent, flex base plus trigger bonus, 50/50 share at today's price - each with a one-line upside and downside in plain words.
+- **Notice calendar:** a month grid with shaded notice windows and renewal stamps plus a list view; a missed window reads `auto-renewed for a year · next window day 120` with the next action.
+- **Share settlement sheet:** opened from a lease row after a lot is chosen; lines for bushels (lot), price (market quote), share (agreement), input cost (ledger), then landlord and tenant amounts. Estimate lines are dashed and tagged; settled lines solid; the total carries the weakest tag.
+- **Pasture panel:** a two-state segmented control (Acres / AUM). Choosing one swaps the input and shows `1 AUM = 1 acre at sustainable stocking`; the other input is hidden, with its reason in text.
+- **Auction card:** reserve, minimum bid, fee, window close countdown and a Bid button that opens the form prefilled with the lot and reserve.
+- **Primary flow:** Land desk -> lease row -> notice chip -> preview (timely versus missed consequence) -> confirm -> receipt -> calendar and journal update.
+- **Progressive disclosure:** one lease detail at a time; the terms comparison and share sheet are dialogs over the desk, not additional desks.
 
 ## Data and server needs
 
-- Add a typed `land` slice to `DeskViews` (`protocol.ts:931-962`) built in `buildDesks` (`sessions/observation.ts:610-652`) carrying lease agreements (structure, annual rent, installments, notice/renewal days), parcels (tenure, acres, owner, improvement terms), auction lots (window, reserve, fee) and pasture basis.
-- Reuse the engine's lease shapes: `LeaseAgreement` and `LeaseStructure` (`lease-engine.ts:48-93`), installment split (`lease-engine.ts:301-316`), AUM conversion (`lease-engine.ts:94`).
-- Extend `PreviewResult.details` for create/renew/notice/terminate/settle with rent and installment dates, notice consequence, share math and auction reserve/fee.
-- Give the lease actions catalog target entities and inputs so the dialogs prefill from a selected parcel or lease (today `prefillFor` only guesses id keys, `land-desk.tsx:43-52`).
-- Project lease notice/renewal alerts into `deadlines` with `daysUntil`, `amountCents` and affected ids; the engine already emits them (`observe-alerts.ts:704-720`).
-- Add lease refusal codes (`UNKNOWN_LEASE`, `MISSED_NOTICE`, `RENT_SHORT`, `SHARE_NOT_DUE`) to `language.ts` with plain sentences and next steps.
-- Map lease tools to a `land` domain in `decision-trace.ts` so the AI transcript groups them.
+- Publish a lease desk projection with structure, next installment day and amount, notice window open/close, share schedule and improvement terms; today the dashboard reads a generic `EntityRecordView` field bag (`land-desk.tsx:106-113`) and `PastureLeaseView` covers grazing leases only (`protocol.ts:1831-1856`).
+- Expose `create_lease` and `settle_crop_share` in the dashboard action catalog with bounded defaults (parcel acres, today's filing day, the lease's structure), and surface their payloads in the receipt.
+- Add a dry-run for `settle_crop_share` so the sheet can show bushels x price x share minus input cost before scheduling; the tool already resolves the structure from the agreement (`leases.ts:1640-1660`).
+- Attach landlord standing, conservation restrictions and improvement compensation to the lease projection; `lease-engine.ts:665-686` prices improvements and `PastureLeaseView` already carries conservation fields.
+- Label `lease_rent` and `lease_notice` obligations with the lease name and amount in the deadline list (`observe-alerts.ts:770-815`).
+- Keep structures, rent schedules, share math, flex triggers and notice rules engine-owned; the UI displays them.
 
 ## Accessibility
 
-- Keyboard path: Office -> Land tab -> lease row -> parcel card -> action -> dialog -> confirm; the tablist should follow the herd-page pattern with Arrow/Home/End (`animals-desk.tsx:608-626`) and the dialog already traps and restores focus (`action-dialog.tsx:21-22`).
-- Notice state carries a word and a countdown, never colour alone; the missed state carries its own icon.
-- Units on every figure: acres, bu, $/ac, $/bu, $, days, with tabular numerals; the parcel and auction tables already use `tabular-nums` (`land-desk.tsx:373,570`).
-- The notice calendar has a list view; the share sheet exports plain text; long tables get captions like the existing parcel caption (`land-desk.tsx:374-377`).
-- Reduced motion stops the countdown pulse but keeps the number (`global.css:216-220`; `juice.ts:14-21`).
+- Keyboard path: Land desk -> lease row (roving focus) -> action -> dialog (focus trapped and restored) -> receipt.
+- Deadline state is never colour-only: each chip carries a word (Open, Closing, Missed) and a day count.
+- Units and tabular figures everywhere: acres, AUM, bu, $/ac, $/bu and dollars; the parcel table already uses `tabular-nums` (`land-desk.tsx:373`).
+- The share sheet offers a text export and the calendar a list view; the countdown pulse stops under reduced motion while the number remains.
+- 360 px: the lease list, parcel card and share sheet stack to one column; the terms comparison becomes three stacked sections rather than a sideways scroll.
+- 44 px targets on notice, settle and renew; axe has no serious/critical violations on the Land desk and with the notice dialog open; accessible names match visible labels ("Give notice", not `submit_lease_notice`).
 
 ## Player mental model and learnability
 
 - **Prerequisites:** farmland can be rented; a lease has terms; rent is paid on a schedule; a share splits the crop.
-- **Likely misconception:** "a lease is just rent." The parcel card must show notice, share and improvement terms, and the comparison must show why structure changes risk.
-- **First success:** reading a lease, renewing or giving notice, and seeing the calendar and ledger update.
-- **Teaching order:** read a lease -> pay installments -> compare terms -> give notice -> settle a share -> lease pasture.
-- **Safe practice:** practice mode with one fixed lease; notice is previewable with its consequence; a share can be computed before it posts.
+- **Likely misconception:** a lease is just rent. The parcel card must show notice, share and improvement terms, and the comparison must show why structure changes risk.
+- **First success:** reading one lease, seeing its notice countdown, and renewing or giving notice with the calendar updating.
+- **Teaching order:** read a lease, pay installments, compare terms, give notice, settle a share, then lease pasture.
+- **Safe practice:** practice mode with one fixed lease; notice is previewed with its consequence and a share can be computed before it posts.
 
 ## Usability risks
 
-- **A notice is filed late because the date was typed** - prevention: default the filing day from the calendar and show it against the deadline; recovery: explain the missed-notice renewal uplift and the next opportunity.
-- **A flex trigger is read as a guaranteed bonus** - prevention: the trigger line shows the threshold and the current price; recovery: the share sheet shows the actual amount and marks it estimated.
-- **A crop-share settlement is trusted without its inputs** - prevention: each of bushels, price, share and input cost carries a source; recovery: open the line on the crop lot.
-- **Pasture is leased on two bases at once** - prevention: the mode switch disables the other input; recovery: the tool's `ignoredArgs` echo is surfaced as "acres rate ignored".
+- **A notice is filed late because the date was typed from memory** - prevention: the filing day defaults from the calendar and is shown against the deadline; recovery: the missed-notice state explains the auto-renewal and the next window.
+- **A flex trigger is read as a guaranteed bonus** - prevention: the trigger line shows the threshold beside the current price; recovery: the share sheet shows the actual amount.
+- **A crop-share settlement is trusted without its inputs** - prevention: each line carries a source and an estimate/settled tag; recovery: the line opens on the source lot.
+- **Pasture is leased on two bases at once** - prevention: the segmented control hides the inactive basis with a written reason; recovery: clear the honoured field and re-enter.
+- **An estimate is read as settled money** - prevention: every share line is tagged and the total carries the weakest tag; recovery: the sheet lists which lines will settle and when.
+- **The notice button is disabled with no visible reason** - prevention: the reason sits beside the button and the calendar says when it re-opens; recovery: the calendar links to the next valid window.
 
 ## Emotional experience and pacing
 
 - **Before:** ambition - the farm can grow on leased ground.
-- **During:** careful reading and arithmetic; a lease is a contract and the numbers deserve attention.
-- **After:** relief at renewal; a knot of tension at a notice; satisfaction at a clean share settlement.
-- **Peak and ending:** the peak is the first renewal secured on good terms; the ending is the season lease summary. Remove confusion: every number has a source and every deadline a countdown.
+- **During:** careful reading and arithmetic; a lease is a contract and the interface stays calm.
+- **After:** relief at renewal, a knot at a notice, satisfaction at a clean share settlement.
+- **Peak and ending:** the peak is the first renewal secured on understood terms; the ending is the season lease summary. Remove confusion: every number has a source and every deadline has a countdown.
 
 ## Juice and feedback moments
 
-- **Lease renewed** (level 3): the parcel card stamps renewed and the term bar extends; reduced motion: static stamp; sound: one warm stamp, opt-in.
+- **Lease renewed** (level 3): the parcel card stamps Renewed and the term bar extends; reduced motion: static stamp; sound: one warm stamp, opt-in.
 - **Installment posts** (level 2): the ledger line settles and the next date appears; reduced motion: final line; sound: none.
-- **Share settled** (level 2): the share lines settle from bushels to payment; reduced motion: final lines; sound: none.
-- **Notice window closing** (level 2): a calm amber card with days left and the action; reduced motion: static card; sound: one low note, opt-in.
+- **Share settled** (level 2): the sheet lines settle from bushels to payment; reduced motion: final lines; sound: none.
+- **Notice window closing** (level 2): a calm amber card with the days left and the action; reduced motion: static card; sound: one low note, opt-in.
 
 ## Open questions
 
-- Should the lessor ever be a named character with preferences?
-- How much negotiation depth belongs in guided mode before it becomes a spreadsheet?
-- Is crop share best taught by settling a real share, or by comparing it to fixed rent first?
+- Should the lessor be a named character with preferences, or remain a ledger counterparty?
+- How much negotiation depth belongs in Guided Farm before it becomes a spreadsheet?
+- Is crop share best taught by settling a real share, or by comparing it with fixed rent first?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
+- [ ] Every expensive or irreversible action (notice, terminate, settle, bid) has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] Every lease shows its next payment or notice date with a countdown.
+- [ ] Every lease shows its next payment or notice date with a countdown and a word state.
 - [ ] The terms comparison explains fixed, flex and share in plain words with their cash rhythm.
 - [ ] A share settlement itemizes bushels, price, share and input cost with estimate/settled markers.
-- [ ] Pasture leasing refuses two bases at once and shows the AUM conversion.
-- [ ] A notice preview states the consequence of filing and of missing it.
-- [ ] Improvement-compensation terms are visible on the parcel card before a renewal is confirmed.
-- [ ] Any value the engine does not publish - a future rent, a share estimate before pricing - shows an honest unavailable or estimated state.
+- [ ] Pasture leasing refuses two bases at once and shows the AUM conversion before entry.
+- [ ] A notice preview states the consequence of filing in time and of missing the window.
+- [ ] No raw tool name, JSON, parcel id or lease id appears on the Land desk, parcel card or share sheet; the lease is named by parcel and structure, and an id is secondary text.
+- [ ] Acres, rent, rate and filing day are bounded, unit-labelled and defaulted (acres from the parcel, filing day today inside the window).
+- [ ] The confirm step shows current lease state (next installment, notice window, share schedule) beside the new choice, and the deal before commitment.
+- [ ] Every lease action ends in a receipt naming the posted amount or cleared obligation, with `Do another`.
+- [ ] A share settlement total is never labelled settled while any line is an estimate; the weakest line's status wins.
+- [ ] The Land desk and notice dialog render at 360 px without horizontal overflow and pass axe with no serious/critical violations.
+- [ ] A test names the behaviour: filing notice inside the window sets the renewal date, and a share line priced on an estimate keeps the total labelled estimate.
 
 ## Core dependencies (out of scope)
 
-- Lease structures, rent schedules, share math and flex triggers are engine models (`lease-engine.ts`); the UI displays their results.
-- Notice deadlines, renewals and missed-notice recurrence are engine rules run at Night (`lease-engine.ts:355-361`).
-- Parcel eligibility, auction reserves and improvement compensation are engine/catalog truth.
-- Obligations, NAV and tenant cash accounting are engine settlement; the UI must not recompute them.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
-- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): herd-work slice; workspace tabs; ~75 code sentences.
-- **Still open:**
-  - **Structure is invisible.** `leaseFiles` extracts acres, rent, term end and notice days (`land-plan.ts:167-198`), but the engine's four structures (`fixed`, `flex`, `crop_share`, `grazing`, `lease-engine.ts:48`) are never labelled; a crop-share line only appears if a raw field key happens to match `/share/` (`lease-plan.ts:143-152`).
-  - **No terms comparison.** `LeaseRenewalWizard` offers term lengths 1/3/5 years (`lease-renewal-wizard.tsx:15,156-173`), not a choice of rent structure, trigger or share split, and it has no cash-rhythm column.
-  - **No notice calendar.** The obligations card is a flat deadline list (`land-desk.tsx:626-644`); there is no window shading, renewal marker, missed-notice state or recurrence explanation.
-  - **No share settlement sheet.** `settle_crop_share` is a schema form with 20 optional fields (`registry/leases.ts:1604-1665`); bushels, price, share and input cost are never reconciled on screen, and ignored args are only echoed in the result payload.
-  - **Pasture basis is not switched.** `lease_pasture` clamps both rates and reports `ignoredArgs` (`registry/leases.ts:1331-1390`); the UI shows neither the AUM conversion nor which basis is honoured.
-  - **Installments never surface.** The two contracted rent days and split amounts (`lease-engine.ts:301-316,420-461`) are engine truth with no row in the desk.
-  - **No land slice in the wire contract.** `DeskViews` has no land member (`protocol.ts:931-962`), and `buildDesks` forwards none (`sessions/observation.ts:610-652`); the Land desk re-derives everything heuristically from `records`.
-  - **Glossary holes.** No first-use entry for flex lease, notice, improvement or AUM (`glossary.ts` has `crop-share`, `animal-unit`, `fee-simple`, `easement`).
-  - **The AI view scatters lease calls.** `domainOfTool` has no lease domain (`decision-trace.ts:5-109`), so a settlement reads as market and a creation as other.
-- **Verification:** wave audit only; this doc was not re-checked against source in this pass.
+- Lease structures, rent schedules, share math and flex triggers are engine models (`lease-engine.ts:44-48, 512-637`).
+- Notice deadlines, renewals, missed-notice recurrence and the 5% uplift are Night-run engine rules (`lease-engine.ts:355-361, 687-692`).
+- Parcel eligibility, auction reserves and improvement compensation are engine/catalog truth (`lease-engine.ts:732-816, 665-686`).
+- Obligations, NAV and tenant cash accounting are engine settlement.

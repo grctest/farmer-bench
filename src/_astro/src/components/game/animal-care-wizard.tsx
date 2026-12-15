@@ -1,11 +1,12 @@
 import { useReducer, useState } from 'react';
 import type { TurnContext } from '@/api/types.ts';
-import { ActionWizard, PreviewPanel } from '@/components/common/game-flows';
+import { PreviewPanel } from '@/components/common/game-flows';
 import { Button } from '@/components/ui/button';
 import { herdChoices, housingChoices } from '@/game/entity-choices';
 import { animalPlan } from '@/game/season-plan';
 import type { GameActionView } from '@/game/types';
 import { initialWizard, wizardReducer } from '@/game/wizard';
+import { ChoreWizard } from '@/components/common/chore-wizard';
 
 export function AnimalCareWizard({
   context,
@@ -47,7 +48,8 @@ export function AnimalCareWizard({
   };
 
   return (
-    <ActionWizard
+    <ChoreWizard
+      roundsLeft={context.session.roundsLeft}
       title="Animal care"
       steps={[
         { id: 'herd', label: 'Herd' },
@@ -155,6 +157,6 @@ export function AnimalCareWizard({
           )}
         </div>
       )}
-    </ActionWizard>
+    </ChoreWizard>
   );
 }

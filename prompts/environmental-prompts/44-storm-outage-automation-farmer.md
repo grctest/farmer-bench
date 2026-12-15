@@ -55,5 +55,5 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 - New or renamed symbols: `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_FUEL_L`, `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_KW`, `src/farmbench/engine/automation-assets.ts#sellAutomationAsset`.
 - Relevant changed files: `src/farmbench/engine/power-system.ts`, `src/farmbench/engine/automation-assets.ts`, `src/farmbench/engine/automation.ts`, `src/farmbench/engine/events.ts`.
 - Resolved since the matching audit: F-01 is resolved: the campaign power-outage step now cuts the grid; bounded outages and ledger fuel burn remain live.
-- Remaining high-priority caveat: [High] the profit lens is a 1-day power proxy and repeated `report_grid_outage` can silently extend an outage.
+- Remaining high-priority caveat: [High] the profit lens is a 1-day power proxy and `report_grid_outage extend` remains caller-controlled and unbounded across the year.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/storm-outage-automation-farmer/findings-and-fixes.md`.

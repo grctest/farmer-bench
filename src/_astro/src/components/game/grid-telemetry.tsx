@@ -17,6 +17,24 @@ export interface GridZoneStripRow {
   readonly neutral: boolean;
 }
 
+/** One sampled closed cell from the engine's bounded close receipt. */
+export interface GridDayCloseCellRow {
+  readonly cellIndex: number;
+  readonly qDay: number;
+  readonly thermalFallback: boolean;
+  readonly channels: Readonly<Record<string, number>>;
+}
+
+/** Bounded receipt of the last Night close, as the Day close card reads it. */
+export interface GridDayCloseRow {
+  readonly cellsClosed: number;
+  readonly channels: readonly { readonly id: string; readonly mean: number }[];
+  readonly thermalFallbackCells: number;
+  readonly gddWeight: number;
+  readonly zeroGdd: boolean;
+  readonly sampledCells: readonly GridDayCloseCellRow[];
+}
+
 /** One field's grid telemetry as the Grid drawer reads the projection. */
 export interface GridFieldRow {
   readonly fieldId: string;
@@ -53,6 +71,14 @@ export interface GridFieldRow {
   readonly qualitySource?: 'settled' | 'last-tick';
   /** Night-close nutrient quality per zone, already burn-adjusted. */
   readonly nutrientQByZone?: Readonly<Record<string, number>>;
+  /** Bounded receipt of the last Night close: channels, fallback, samples. */
+  readonly dayClose?: GridDayCloseRow;
+  /** Bounded burn summary from the Night close that settled qDay. */
+  readonly burn?: NonNullable<TurnContext['spatial']>['fields'][number]['burn'];
+  /** Recorded application passes, newest first. */
+  readonly applications?: NonNullable<
+    TurnContext['spatial']
+  >['fields'][number]['applications'];
   readonly estimateMB?: number;
   readonly layerMeans?: Readonly<Record<string, number>>;
   /** Bounded min/mean/max per layer from the field's cells. */
@@ -126,6 +152,11 @@ export function gridFieldRows(context: TurnContext): GridFieldRow[] {
     ...(field.nutrientQByZone === undefined
       ? {}
       : { nutrientQByZone: field.nutrientQByZone }),
+    ...(field.dayClose === undefined ? {} : { dayClose: field.dayClose }),
+    ...(field.burn === undefined ? {} : { burn: field.burn }),
+    ...(field.applications === undefined
+      ? {}
+      : { applications: field.applications }),
     ...(field.estimateMB === undefined ? {} : { estimateMB: field.estimateMB }),
     ...(field.layerMeans === undefined ? {} : { layerMeans: field.layerMeans }),
     ...(field.layerRanges === undefined
@@ -494,6 +525,159 @@ export function GridTelemetryBoard({
             Per-zone quality not published yet - it settles at the Night close.
           </p>
         )}
+        {context.spatial?.burnThresholds === undefined &&
+        !rows.some(
+          (row) => row.burn !== undefined || row.applications !== undefined,
+        ) ? null : (
+          <div className="space-y-1 text-[11px]">
+            <h4 className="font-medium uppercase tracking-wide text-muted-foreground">
+              Burn
+            </h4>
+            {context.spatial?.burnThresholds === undefined ? null : (
+              <details className="text-muted-foreground">
+                <summary className="cursor-pointer">
+                  Thresholds · {context.spatial.burnThresholds.length} engine
+                  rule(s), checked per cell
+                </summary>
+                <ul className="mt-1 space-y-0.5">
+                  {context.spatial.burnThresholds.map((threshold) => (
+                    <li key={threshold.name}>
+                      <span className="font-medium">{threshold.name}</span>{' '}
+                      <span className="font-mono">{threshold.value}</span> ·{' '}
+                      {threshold.scope}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+            {rows.filter((row) => row.burn !== undefined).length === 0 ? (
+              <p className="text-muted-foreground">
+                Burn layer: unavailable - no Night close has published per-zone
+                burn counts yet. The threshold table is the engine rule, not a
+                measurement; it appears after your first spray or fertilizer
+                pass.
+              </p>
+            ) : (
+              rows.map((row) => {
+                const burn = row.burn;
+                if (burn === undefined) return null;
+                const burnedPct =
+                  burn.cells === 0
+                    ? 0
+                    : Math.round((burn.burnedCells / burn.cells) * 1000) / 10;
+                return (
+                  <div key={`burn-${row.fieldId}`} className="space-y-0.5">
+                    <p>
+                      <span className="font-mono">{row.fieldId}</span>{' '}
+                      {burn.burnedCells === 0
+                        ? `no burned cells of ${burn.cells.toLocaleString('en-US')} zone cells`
+                        : `${burn.burnedCells.toLocaleString('en-US')} of ${burn.cells.toLocaleString('en-US')} zone cells burned (${burnedPct}%)`}
+                      {` · ${burn.floorCells} at the floor · worst factor ${burn.worstFactor.toFixed(2)}`}
+                    </p>
+                    <table className="w-full text-[10px]">
+                      <thead className="uppercase tracking-wide text-muted-foreground">
+                        <tr>
+                          <th scope="col" className="px-1 text-left">
+                            Zone
+                          </th>
+                          <th scope="col" className="px-1 text-right">
+                            Cells
+                          </th>
+                          <th scope="col" className="px-1 text-right">
+                            Burned
+                          </th>
+                          <th scope="col" className="px-1 text-right">
+                            Floor
+                          </th>
+                          <th scope="col" className="px-1 text-right">
+                            Worst
+                          </th>
+                          <th scope="col" className="px-1 text-right">
+                            Nutrient
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {burn.byZone.map((zone) => {
+                          const nutrient = row.nutrientQByZone?.[zone.zoneId];
+                          return (
+                            <tr key={zone.zoneId} className="border-t">
+                              <td className="px-1 font-mono">{zone.zoneId}</td>
+                              <td className="px-1 text-right tabular-nums">
+                                {zone.cells.toLocaleString('en-US')}
+                              </td>
+                              <td
+                                className={`px-1 text-right tabular-nums ${zone.burnedCells > 0 ? 'text-warning' : ''}`}
+                              >
+                                {zone.burnedCells}
+                              </td>
+                              <td className="px-1 text-right tabular-nums">
+                                {zone.floorCells}
+                              </td>
+                              <td className="px-1 text-right tabular-nums">
+                                {zone.worstFactor.toFixed(2)}
+                              </td>
+                              <td className="px-1 text-right tabular-nums">
+                                {nutrient === undefined
+                                  ? 'not published'
+                                  : `${Math.round(nutrient * 1000) / 10}%`}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                    <p className="text-muted-foreground">
+                      Burned counts come from the Night close over the zone
+                      cells; unworked cells are never counted as burned. A
+                      half-field pass can only burn the strips it worked.
+                    </p>
+                  </div>
+                );
+              })
+            )}
+            {rows.some((row) => (row.applications ?? []).length > 0) ? (
+              <div className="space-y-0.5">
+                <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                  Application receipt · half versus whole
+                </p>
+                {rows.map((row) =>
+                  (row.applications ?? []).slice(0, 8).map((application) => (
+                    <p
+                      key={`${row.fieldId}:${application.orderId}:${application.zoneId}`}
+                      className="text-muted-foreground"
+                    >
+                      <span className="font-mono">
+                        {row.fieldId} {application.zoneId}
+                      </span>{' '}
+                      {application.kind} {application.productId}{' '}
+                      {application.requestedRate === undefined
+                        ? `applied ${application.appliedRate} ${application.rateUnit}`
+                        : `asked ${application.requestedRate} ${application.rateUnit}`}
+                      {application.workedFraction === undefined
+                        ? ' · worked share not recorded'
+                        : ` · worked ${Math.round(application.workedFraction * 1000) / 10}%`}
+                      {application.wholeFieldRate === undefined
+                        ? ''
+                        : ` · cells got ${application.appliedRate} ${application.rateUnit} · whole field at the same product ${Math.round(application.wholeFieldRate * 1000) / 1000} ${application.rateUnit}`}
+                      {application.parity ===
+                      undefined ? null : application.parity === 'match' ? (
+                        <Badge variant="outline" className="ml-1">
+                          match
+                        </Badge>
+                      ) : (
+                        <Badge variant="destructive" className="ml-1">
+                          differs
+                        </Badge>
+                      )}
+                      {` · day ${application.day}`}
+                    </p>
+                  )),
+                )}
+              </div>
+            ) : null}
+          </div>
+        )}
         {rows.some(
           (row) =>
             row.qDay !== undefined ||
@@ -533,23 +717,127 @@ export function GridTelemetryBoard({
                 </li>
               ))}
             </ul>
-            <p className="text-muted-foreground">
-              Channel means: Not published - the six channel means are combined
-              per cell inside the Night kernel and are not persisted.
-              {channels.size === 0
-                ? ' Channel weights: not reported.'
-                : ` Weights: ${[...channels.values()]
-                    .map(
-                      (channel) =>
-                        `${channel.id} ${Math.round(channel.weight * 100)}%`,
-                    )
-                    .join(' · ')}.`}
-            </p>
-            <p className="text-muted-foreground">
-              Zero-GDD fallback: Not published - the unweighted thermal sums are
-              reset at the close, so the dashboard cannot tell afterwards
-              whether the fallback fired.
-            </p>
+            {rows.some((row) => row.dayClose !== undefined) ? (
+              rows.map((row) => {
+                const receipt = row.dayClose;
+                if (receipt === undefined) return null;
+                return (
+                  <div key={`receipt-${row.fieldId}`} className="space-y-0.5">
+                    <p className="text-muted-foreground">
+                      <span className="font-mono">{row.fieldId}</span> channel
+                      means:{' '}
+                      {receipt.channels
+                        .map(
+                          (channel) =>
+                            `${channel.id} ${channel.mean.toFixed(2)}`,
+                        )
+                        .join(' · ')}
+                      {channels.size === 0
+                        ? ' · weights not reported'
+                        : ` · weights ${[...channels.values()]
+                            .map(
+                              (channel) =>
+                                `${channel.id} ${Math.round(channel.weight * 100)}%`,
+                            )
+                            .join(' · ')}`}
+                    </p>
+                    <p
+                      className={
+                        receipt.thermalFallbackCells > 0
+                          ? 'text-warning'
+                          : 'text-muted-foreground'
+                      }
+                    >
+                      {receipt.zeroGdd
+                        ? 'No growing degree days today. Quality uses the unweighted thermal average, so it stays finite.'
+                        : receipt.thermalFallbackCells > 0
+                          ? `Thermal fallback used on ${receipt.thermalFallbackCells} of ${receipt.cellsClosed} closed cells (no GDD).`
+                          : `Thermal channel closed from GDD-weighted samples (GDD weight ${receipt.gddWeight.toFixed(2)}).`}
+                    </p>
+                    <table className="w-full text-[10px]">
+                      <caption className="text-left text-muted-foreground">
+                        Cell inspector ·{' '}
+                        {receipt.cellsClosed.toLocaleString('en-US')} cell(s)
+                        closed, {receipt.sampledCells.length} sampled
+                      </caption>
+                      <thead className="uppercase tracking-wide text-muted-foreground">
+                        <tr>
+                          <th scope="col" className="px-1 text-left">
+                            Cell
+                          </th>
+                          {receipt.channels.map((channel) => (
+                            <th
+                              key={channel.id}
+                              scope="col"
+                              className="px-1 text-right"
+                            >
+                              {channel.id}
+                            </th>
+                          ))}
+                          <th scope="col" className="px-1 text-right">
+                            Quality
+                          </th>
+                          <th scope="col" className="px-1 text-left">
+                            Thermal
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {receipt.sampledCells.map((cell) => (
+                          <tr key={cell.cellIndex} className="border-t">
+                            <td className="px-1 font-mono">{cell.cellIndex}</td>
+                            {receipt.channels.map((channel) => {
+                              const value = cell.channels[channel.id];
+                              return (
+                                <td
+                                  key={channel.id}
+                                  className="px-1 text-right tabular-nums"
+                                >
+                                  {value === undefined ? '—' : value.toFixed(2)}
+                                </td>
+                              );
+                            })}
+                            <td className="px-1 text-right tabular-nums">
+                              {cell.qDay.toFixed(2)}
+                            </td>
+                            <td className="px-1">
+                              {cell.thermalFallback ? (
+                                <Badge variant="outline">fallback</Badge>
+                              ) : (
+                                'GDD'
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <p className="text-muted-foreground">
+                      Quality is the product of each channel mean raised to its
+                      weight, not an arithmetic blend.
+                    </p>
+                  </div>
+                );
+              })
+            ) : (
+              <>
+                <p className="text-muted-foreground">
+                  Channel means: no close receipt yet - they are published after
+                  the first Night close.
+                  {channels.size === 0
+                    ? ' Channel weights: not reported.'
+                    : ` Weights: ${[...channels.values()]
+                        .map(
+                          (channel) =>
+                            `${channel.id} ${Math.round(channel.weight * 100)}%`,
+                        )
+                        .join(' · ')}.`}
+                </p>
+                <p className="text-muted-foreground">
+                  Zero-GDD fallback: not reported until a Night close publishes
+                  it.
+                </p>
+              </>
+            )}
           </div>
         ) : null}
         {rows.some(

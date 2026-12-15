@@ -10,6 +10,12 @@ This directory holds the design critique, the report card and the restructuring 
 | [04-later-phases-and-direction.md](04-later-phases-and-direction.md) | Art direction target (ASCII/MUD farm terminal), and the remaining phases 0 and 3-8 with justifications. |
 | [05-implementation-log.md](05-implementation-log.md) | What was actually implemented for phases 1-2, files touched, and verification evidence. |
 | [06-phases-3-7-implementation.md](06-phases-3-7-implementation.md) | Phases 3-7: learnability, feel, identity, cosmetic progression and the accessibility pass, with verification. |
+| [07-farmstead-scene.md](07-farmstead-scene.md) | (Superseded) The earlier SVG farmstead scene and how it was verified without a browser. |
+| [10-visual-direction.md](10-visual-direction.md) | Why the SVG farm was retired and the Farmstead Board design: options, scaling, interaction, honesty and grades. |
+| [11-report-card-round-3.md](11-report-card-round-3.md) | Round-3 report card across the farm screen, action dialog, shop, order form, crew and board, plus the A+ plan. |
+| [12-playwright-verification.md](12-playwright-verification.md) | Browser verification: the Playwright harness, the specs, the defects it found and fixed, and updated grades. |
+| [08-a-plus-backlog.md](08-a-plus-backlog.md) | The B- to A+ backlog (language, recommendation, chore cap, tray Home, reward feedback) with implementation status. |
+| [09-validation-pass.md](09-validation-pass.md) | Phase 8 validation: heuristic pass, cognitive walkthrough, cold-start self-test, error injection, instrumentation and limits. |
 
 ## Context
 

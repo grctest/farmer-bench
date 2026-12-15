@@ -112,15 +112,51 @@ function freeQualifiedIrrigationOperator(state: FarmState): string | undefined {
   });
 }
 
+/**
+ * Real pivot machine able to work one field's irrigation order, if any.
+ * Purpose: auto-activation must bind a dispatchable machine, never the
+ * automation asset id (which the scheduler pauses as unavailable in the same
+ * tick). Owner: automation Night loop; Sync: the installed-field stamp is the
+ * same one the scheduler capability gate reads.
+ */
+function irrigationPivotFor(
+  state: FarmState,
+  fieldId: string,
+): FarmState['machinery']['machines'][number] | undefined {
+  const claimed = new Set(
+    state.workOrders
+      .filter(
+        (order) =>
+          order.machineId !== null &&
+          (order.status === 'active' ||
+            order.status === 'queued' ||
+            order.status === 'reserved'),
+      )
+      .map((order) => order.machineId as string),
+  );
+  return state.machinery.machines.find(
+    (machine) =>
+      machine.equipmentId === 'irrigation_pivot' &&
+      machine.outOfService !== true &&
+      machine.condition > 0 &&
+      (machine.installedFieldId === undefined ||
+        machine.installedFieldId === fieldId) &&
+      !claimed.has(machine.machineId),
+  );
+}
+
 /** Effect notes that report a deliberate no-op rather than real work. */
 const NO_OP_EFFECT_CODES: ReadonlySet<string> = new Set([
   'AUTOMATION_NO_FEED',
+  'AUTOMATION_FEED_HELD',
   'AUTOMATION_NO_HERD',
   'AUTOMATION_NO_PIVOT',
   'AUTOMATION_NO_CASH',
   'AUTOMATION_NO_DRYER',
   'AUTOMATION_NO_DRYER_FUEL',
   'AUTOMATION_DRYER_UNSERVICED',
+  'AUTOMATION_NO_MANURE_STORAGE',
+  'AUTOMATION_VENTILATION_IDLE',
   'AUTOMATION_SECURITY_MONITORED',
   'AUTOMATION_GENERATOR_READY',
 ]);
@@ -189,6 +225,7 @@ function executeAutomationAsset(
   state: FarmState,
   asset: AutomationAssetState,
   clock: SimClock,
+  seed?: string,
 ): {
   readonly state: FarmState;
   readonly notes: readonly AutomationEffectNote[];
@@ -199,6 +236,7 @@ function executeAutomationAsset(
     asset.kind,
     clock,
     asset.linkedId,
+    seed,
   );
   let next = applyAssetEffect(effect.state, effect, clock, asset.id);
   const carriedOutage =
@@ -523,7 +561,7 @@ export function runNightAutomations(
       );
       if (controller !== undefined && !wornAssets.has(controller.id)) {
         if (powerAvailable(next) && automationLoadWithinBackup(next)) {
-          const tuned = executeAutomationAsset(next, controller, clock);
+          const tuned = executeAutomationAsset(next, controller, clock, seed);
           next = tuned.state;
           wornAssets.add(controller.id);
           executions.push({
@@ -649,18 +687,20 @@ export function runNightAutomations(
         dueDay: null,
         effectData: { kind: 'irrigate_field', mm: rule.amount ?? 6 },
       });
-      const autoActivate =
+      const canAutoActivate =
         autoActivateIrrigationEnabled(state.runConfig) &&
         controller !== undefined &&
         powerAvailable(next) &&
         automationLoadWithinBackup(next);
-      const operatorId = autoActivate
-        ? freeQualifiedIrrigationOperator(next)
+      const pivot = canAutoActivate
+        ? irrigationPivotFor(next, field.id)
         : undefined;
+      const operatorId =
+        pivot === undefined ? undefined : freeQualifiedIrrigationOperator(next);
       const activated =
-        controller !== undefined && operatorId !== undefined
+        pivot !== undefined && operatorId !== undefined
           ? activateWorkOrder(
-              reserveWorkOrder(order, controller.id, operatorId),
+              reserveWorkOrder(order, pivot.machineId, operatorId),
               clock.ticks,
             )
           : undefined;
@@ -674,8 +714,12 @@ export function runNightAutomations(
         applied: true,
         reason:
           activated === undefined
-            ? `needs_activation: ${order.id} is proposed; call activate_work_order with machine_id and operator. An irrigation_controller tuning the pivot is a separate asset effect and does not deliver field water`
-            : `auto_activated: ${activated.id} is active on ${controller?.id} with ${operatorId}`,
+            ? `needs_activation: ${order.id} is proposed; ${
+                pivot === undefined
+                  ? `no free irrigation pivot machine is available for ${field.id}; install or configure one, or call `
+                  : `no qualified operator is free; call `
+              }activate_work_order with machine_id and operator. An irrigation_controller tuning the pivot is a separate asset effect and does not deliver field water`
+            : `auto_activated: ${activated.id} is active on ${activated.machineId} with ${activated.operatorId}`,
         enablingTool: 'activate_work_order',
         activationTargetId: activated?.id ?? order.id,
         fieldId: field.id,
@@ -736,7 +780,7 @@ export function runNightAutomations(
       });
       continue;
     }
-    const outcome = executeAutomationAsset(next, asset, clock);
+    const outcome = executeAutomationAsset(next, asset, clock, seed);
     next = outcome.state;
     wornAssets.add(asset.id);
     executions.push({
@@ -746,11 +790,9 @@ export function runNightAutomations(
       reason: `asset_executed:${asset.kind}:${profile?.labourHoursStillRequiredPerDay ?? 0}h_hands_required`,
     });
   }
-  // Capital assets are continuous once enabled, not unconditional: the rule
-  // layer is authoritative for which asset runs. An enabled explicit or
-  // legacy-kind rule binds exactly one asset; an unbound asset stays idle and
-  // reports why in the execution log. `set_milking` reaches the robotic milker
-  // through this same rule-bound path.
+  // Capital assets are continuous once enabled, not unconditional: the rule layer
+  // is authoritative for which asset runs. An enabled explicit or legacy-kind rule
+  // binds exactly one asset; an unbound asset stays idle and reports why in the execution log. `set_milking` reaches the robotic milker through this same path.
   const assets = next.extendedSystems?.automationAssets?.assets ?? [];
   const boundAssetIds = boundAssetIdsForRules(next);
   for (const asset of assets) {
@@ -780,7 +822,7 @@ export function runNightAutomations(
       );
       continue;
     }
-    const outcome = executeAutomationAsset(next, asset, clock);
+    const outcome = executeAutomationAsset(next, asset, clock, seed);
     next = outcome.state;
     wornAssets.add(asset.id);
     executions.push({

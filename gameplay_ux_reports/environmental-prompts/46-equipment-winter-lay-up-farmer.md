@@ -4,101 +4,95 @@
 
 ## Verdict
 
-Partially supported - the Equipment desk now shows a "Laid up" badge on each machine row, a "Laid up" fleet chip, and a winter banner with a due count, deadline, tonight's low, freeze-risk alert, burst estimate and laid-up ids, and `lay_up_machine` is reachable from the desk quick actions, but there is still no dedicated lay-up dialog with a checklist, no winter log history and no spring de-winterisation card, and the banner's due count, day-280 deadline and burst estimate are irrigation winterisation figures rather than machine lay-up figures.
+Partially supported. `lay_up_machine` is a real, priced, previewable tool and laid-up machines get a badge and a count, but the winter strip describes irrigation frost protection rather than the yard, and there is no yard board, lay-up dialog, receipt, winter log or spring card.
 
 ## What the prompt asks for
 
-- See the yard clearly: every machine's working or idle, covered or open, condition and lay-up state, sortable by "exposed" and "worst condition".
-- Know the deadline: the freeze threshold is signalled early with a countdown, not discovered the morning after.
-- Lay up for a real cost: fogging, fuel treatment and cover post a charge with a preview, a notice and a receipt.
-- Feel real protection: lay-up reduces cold wear, and the winter log shows covered against exposed machines.
-- See honest exposure: machines left out show condition loss, attributed per machine, including any engine cap.
-- Weigh cost against damage: the lay-up fee beside the cold damage avoided, in the same units.
-- Start spring informed: each machine's spring condition tells the lay-up story and the first service need.
-- Surfaces: Guided Farm gets the yard board, freeze countdown, lay-up dialog, winter exposure log and spring card; Manual uses `get_machinery_status` and the lay-up form; the AI cockpit uses the machinery status call, the lay-up order and condition deltas.
-- Workers and automation: a lay-up is a work order with a crew and queue, and queued machines are listed for review before the fee posts.
-- Accessibility: stored, covered and exposed are icon, text and pattern; fees are dollars and cents with tabular figures; days are whole numbers with the threshold named.
-- An empty state when every machine is stored or out of the freeze.
+- A yard view: every machine working or idle, covered or open, its condition, and whether lay-up is applied.
+- The freeze deadline signalled early as a countdown, not discovered the morning after.
+- Lay-up with a real cost - fogging, fuel treatment, cover - posted with a notice and a receipt.
+- Real protection: lay-up reduces cold wear, and the winter log shows covered versus exposed machines.
+- Honest exposure: machines left out show condition loss, attributed on the card.
+- Cost against damage, in the same units, so the fee is weighed against what it avoids.
+- A spring start informed by each machine's condition and the lay-up story behind it.
+- The deal visible before the fee posts, an in-dialog receipt, and no double charge.
+- A machine with a booked job listed disabled with its reason.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Yard board with lay-up state per machine | partial | partial | partial | `src/_astro/src/components/game/equipment-desk.tsx:233-276` renders a condition gauge and a "Laid up" badge per row (`:244`, `:260`); `laidUp` is projected at `src/farmbench/engine/observe-views.ts:2268` and typed at `src/_elysia/app/src/protocol.ts:1075`; there is no covered or open state and no exposed filter. |
-| Freeze countdown before the freeze | partial | partial | partial | The banner shows "do it by day 280" (`equipment-desk.tsx:676-681`) from `WINTERISATION_DEADLINE_DAY` (`src/farmbench/engine/water-rights.ts:951`); the machine freeze window is day 330 (`src/farmbench/engine/machinery.ts:1589-1600`) and only appears inside lay-up results (`src/farmbench/tools/registry/machinery-logistics.ts:1684`, `:1787`). |
-| Lay-up with preview, notice and receipt | partial | yes | yes | `lay_up_machine` is defined at `machinery-logistics.ts:1564-1800`; the generic dialog's Review step dry-runs it (`src/_astro/src/components/game/action-dialog.tsx:133-151`; `src/_elysia/app/src/sessions/manager.ts:735`), the fee is 8,500 cents (`src/farmbench/engine/machinery-system.ts:2390`), and the notice is posted at `machinery-logistics.ts:1739-1748`; there is no receipt surface and no protection copy. |
-| Protection is real and shown | partial | partial | partial | Night cold soak is skipped while cover is active (`machinery-system.ts:2656`, `:2442-2453`) and protection spans the following spring (`:2423-2432`); the UI shows only the badge and the laid-up count (`equipment-desk.tsx:260`, `:626`). |
-| Winter log, covered versus exposed | no | partial | partial | The comparator is an advisory notice string (`src/farmbench/engine/machinery.ts:1713-1769`; `observe-views.ts:4516-4528`); `coldExposureCount` is held in engine state (`machinery-system.ts:2669`, `:2685`) but is not projected, and there is no log. |
-| Honest exposure with attribution | partial | partial | partial | `MACHINE_COLD_EXPOSURE` names the machine and temperature (`machinery-system.ts:2695-2705`); the per-machine condition drop is not shown in the equipment UI. |
-| Fee beside damage avoided, same units | no | partial | no | The comparator reports exposed, laid-up and avoided percentages (`machinery.ts:1721-1727`, `:1768`) while the fee is 8,500 cents (`machinery-system.ts:2390`); nothing puts them side by side. |
-| Spring condition card | no | partial | partial | `unlay_machine` (`machinery-logistics.ts:1805`) and `draw_machine_from_layup` (`:1935-1940`) exist as raw tools; condition is current state (`equipment-desk.tsx:265-273`), but no spring comparison or first-service card exists. |
-| Cannot double-charge a laid-up machine | partial | yes | yes | A second lay-up in the same year is refused (`machinery-logistics.ts:1600-1610`); the badge shows stored state, but the action is not disabled per machine. |
-| Busy machine refused with a job link | partial | yes | yes | `MACHINE_BUSY` at `machinery-logistics.ts:1670-1675`; the booking board exists in the dossier (`equipment-desk.tsx:1213-1259`) but is not linked from the refusal. |
-| Crew and automation review before the fee | no | no | no | Lay-up is a direct tool, not a work order (`machinery-logistics.ts:1564-1800`), and the Night pass auto-lays-up machines and posts 8,500 cents each (`machinery-system.ts:2476-2483`, `:2537-2542`) with no review queue in the desk. |
-| Accessibility: icon plus text, money, days | partial | partial | partial | The badge is text only (`equipment-desk.tsx:260`); money is formatted in the preview and the banner (`:691`); the glossary's nearest entry is `cover-crop` (`src/_astro/src/game/glossary.ts:64`), with no lay-up, machine cover or cold-wear entry. |
-| Empty state | no | n/a | n/a | No lay-up surface owns one; the banner renders whenever a due count or tonight's low exists (`equipment-desk.tsx:664`). |
+| Yard state per machine | partial | partial | partial | The machine list has condition and `Laid up` / `Down` badges (`equipment-desk.tsx:239-282`); `layUpStructureId` is published (`observe-views.ts:2834`) but cover state is not shown |
+| Freeze countdown | partial | partial | no | The Equipment desk strip prints `Tonight's low N °C`, `Freeze risk tonight` and a deadline day (`equipment-desk.tsx:1037-1079`); the deadline and due count come from the field winterisation slice (`observe-views.ts:2951-2972`) |
+| Lay-up with cost and receipt | partial | yes | partial | `lay_up_machine` posts `MACHINE_LAY_UP_COST_CENTS` and a notice (`machinery-system.ts:2390-2393`; `machinery-logistics.ts:1564-1750`); the dialog receipt is the generic stage (`action-dialog.tsx:443-455`) with no journal link |
+| Preview fee and protection | partial | yes | partial | The tool has `dry_run` returning cost, lay-up day and days to freeze (`machinery-logistics.ts:1695-1705`); the form does not foreground it |
+| Cover decision | partial | yes | partial | A covered shed is required and capacity-checked (`machinery-logistics.ts:1531-1560`); the player cannot see bay counts or which shed will be used before submitting |
+| Winter log of exposure | no | no | no | No per-machine cold-night exposure or condition change surface exists |
+| Cost versus avoided damage | no | no | no | The strip shows a burst-pipe estimate (`equipment-desk.tsx:1062-1066`), which is irrigation, not machine cold wear |
+| Spring card | no | no | no | No spring start-up surface; the season recap has no machinery section (`season-recap.ts:761-773`) |
+| Disabled reason for busy machines | partial | yes | partial | The tool refuses `MACHINE_BUSY`, `SHED_FULL`, `ALREADY_LAID_UP` (`machinery-logistics.ts:1640-1690`); the generic action button only carries `action.reason` (`equipment-desk.tsx:228-230`) |
+| Empty state | no | no | no | No yard surface to carry one |
 
-Legend: yes = dedicated player-facing surface; partial = reachable through a generic form, list or log; no = absent.
+Legend: yes = the surface exists and covers the requirement; partial = something is shown but a named part is missing; no = nothing player-facing exists.
 
 ## Gaps
 
-- **The banner counts fields, not machines.** `dueCount` filters `state.fields` by overdue winterisation (`observe-views.ts:2346-2358`; `water-rights.ts:1002-1003`) while the copy says "N machines not yet winterised" (`equipment-desk.tsx:675-681`).
-- **The banner deadline is the irrigation deadline.** Day 280 (`water-rights.ts:951`) is not the machine freeze window at day 330 (`machinery.ts:1589-1600`); the machine countdown is never shown ahead of time.
-- **The burst estimate is a burst-pipe repair.** It is `BURST_PIPE_REPAIR_COST_CENTS` (`water-rights.ts:965`, `:1037`), and the alert says "burst pipes are possible" on the Equipment desk (`equipment-desk.tsx:686-688`); it is not the cost of a seized engine or a flat battery.
-- **No dedicated lay-up dialog.** The quick action opens the generic `ActionDialog` (`action-dialog.tsx:94-151`) with raw machine, shed, days and fuel inputs; there is no checklist, no cover capacity, and no statement of what lay-up protects or does not.
-- **No receipt.** The result posts a notice (`machinery-logistics.ts:1739-1748`) and returns `costCents`, `layUpDay` and `daysUntilFreeze` (`:1785-1788`), but the desk shows neither as a receipt.
-- **No winter log.** `coldExposureCount` and the last exposure day are not in any observation (`machinery-system.ts:2669`, `:2685`; `observe-views.ts:2265-2284`).
-- **No spring card.** `unlay_machine` and `draw_machine_from_layup` are the only de-winterisation surfaces (`machinery-logistics.ts:1805`, `:1935-1940`), and both are raw tool forms.
-- **Automatic lay-up spends without review.** `applyMachineLayUp` is hard-coded `automatic = true` (`machinery-system.ts:2477`) and posts the fee per machine at Night while shed space lasts (`:2537-2542`).
-- **The banner truncates the stored list.** At most four laid-up ids are shown with no "and N more" (`equipment-desk.tsx:699-702`).
-- **No exposed or worst-condition sort.** The fleet has only a free-text search (`equipment-desk.tsx:714-719`).
-- **No cover state on the row.** `MachineView` carries `laidUp` but not `layUpStructureId` (`protocol.ts:1039-1077`).
-- **The winterisation slice is untyped.** `desks.infrastructure` is `unknown` (`protocol.ts:941`) and the desk reads it defensively with `asRecord` (`equipment-desk.tsx:326-343`).
+- The strip conflates two winters. `Winter lay-up` (`equipment-desk.tsx:1046`) is fed by `desks.infrastructure.winterisation`, whose `dueCount` counts **fields** not winterised (`observe-views.ts:2956-2968`), and whose burst estimate is a pipe repair. A player reads it as machinery lay-up and gets irrigation advice.
+- No yard board. Machines render as one list with a badge; there is no filter (all, exposed, worst condition, stored), no cover state, no per-machine lay-up date or year.
+- No lay-up dialog. `lay_up_machine` reaches the desk only through the workshop group regex on its description ("storage-prep" matches Storage & drying, `equipment-desk.tsx:65-73,756-765`); it opens the generic form with no fee summary, no cover radio, no "what this protects / does not protect" list and no shed capacity.
+- No receipt. The tool posts a notice (`machinery-logistics.ts:1740-1750`) but the receipt does not link it, show the machine stored, cover yes/no or the posted fee.
+- The winter log does not exist: there is no exposure line per machine, no condition change over cold nights and no disclosure of any engine cap.
+- No spring card and no comparison to last spring; `layUpThroughYearIndex` (`machinery-system.ts:2430-2432`) is engine truth nothing displays.
+- No cost-versus-damage framing anywhere; the fee is a payment with no counterfactual.
+- No double-charge guard visible to the player: the tool refuses `ALREADY_LAID_UP` (`machinery-logistics.ts:1601-1608`) but the tile does not show `stored` distinctly from `lay-up available`.
+- Automatic Night lay-up exists (`machinery-system.ts:2455-2560`) with no player review queue; the prompt's "every queued machine is listed before the fee posts" is unmet.
 
 ## Proposed UX
 
-- **Yard board** on the Equipment desk: one tile per machine with an icon plus text for working, idle, covered or exposed, a condition bar, and a lay-up badge; sort and filter by "exposed", "worst condition" and "not stored".
-- **Freeze banner:** "First freeze in 6 days" with the day-330 threshold named, the countdown as a whole number, and one plain line about what a freeze does to an exposed machine; keep the irrigation frost watch on the Water desk (`src/_astro/src/components/game/water-desk.tsx:890-963`) rather than borrowing its numbers.
-- **Lay-up dialog:** the fee in dollars and cents, the shed or cover choice with free capacity, a checklist of fogging, fuel treatment and cover, what lay-up protects and what it does not, and the notice text that will be filed; confirm repeats the fee.
-- **Lay-up receipt:** the posted fee, the machine, the shed and a link to the journal notice, with the already-laid-up case showing the receipt instead of an error.
-- **Winter log:** per machine, the cold nights experienced and the condition change, with the engine cap labelled where it caps.
-- **Spring card:** each machine's condition, the first service it needs, and a one-line comparison with last spring; `draw_machine_from_layup` is the spring verb.
-- **Empty state:** "Every machine is out of the freeze or already stored. Nothing to do until the countdown starts."
-- **Primary flow:** notice the countdown, filter exposed machines, open one, preview the fee and protection, confirm, read the receipt, watch the winter log, open spring.
+- Turn the strip into a **Freeze countdown** card: `First freeze in 6 days` with the threshold named (`-2 °C`), a plain line `An exposed machine takes cold wear and a flat battery`, and a `See exposed machines (4)` link that sets the yard filter. Keep the irrigation frost line, if needed, on the Water desk where its source lives.
+- **Yard board** on the Equipment desk: tiles grouped by state with a filter select (all, exposed, worst condition, stored) and a sort `Sort: exposed first`. Each tile: machine icon, name, `Condition 71%` with numeric readout, state chip `stored` / `covered` / `exposed` / `in a job`, and a lay-up date when stored.
+- **Lay-up dialog** in three steps: machine (picker showing idle state and condition, busy machines disabled with `finish or cancel the job first`), cover (`Cover in shed 2 · 3 bays free` radio yes/no with bay counts), then a deal summary: `Fee $85.00`, `Protects: cold soak, fuel treatment, sprayer drain`, `Does not protect: a failed shed, a flat battery`, `Leaving it out: full cold exposure`. Confirm names the machine; an already-stored machine is disabled with `already stored`.
+- **Receipt stage**: `Shed 2 · fee $85.00 posted · stored through spring`, a `View journal notice` link and `Lay up another machine`.
+- **Winter log** card in the desk, one line per machine: `Tractor 1 · covered · 12 cold nights · condition 71% -> 69%` with a cap label when the engine caps it and `not published` where a value is missing.
+- **Spring card** at the first day after the freeze: each machine's condition, `first service: hydraulic filter`, and one comparison line `Tractor 1 - stored last winter, 3% better than the exposed baler`.
+- **Empty state:** `Every machine is out of the freeze or already stored. Nothing to do until the countdown starts.`
+- **Progressive disclosure:** countdown and exposed count first; cover choice once a shed exists; winter log after the first freeze night; spring comparison at season start.
 
 ## Data and server needs
 
-- Type the infrastructure winterisation slice instead of `unknown` (`protocol.ts:941`), and publish a machine-specific due count rather than reusing the field count (`observe-views.ts:2346-2358`).
-- Publish `daysUntilFreezingSeason` in the fleet or weather view (`machinery.ts:1596-1600`).
-- Add `layUpStructureId`, the shed name and the free floor area to `MachineView` (`protocol.ts:1039-1077`; `machinery-logistics.ts:1535-1559`).
-- Project `coldExposureCount` and the last exposure day, or retain a winter log per machine-year (`machinery-system.ts:2669`, `:2685`).
-- Publish the comparator as structured data (`machinery.ts:1713-1769`) instead of a notice string (`observe-views.ts:4528`).
-- Make automatic lay-up a reviewable queue before posting (`machinery-system.ts:2476-2483`, `:2537-2542`).
-- Give `lay_up_machine` a guided definition with a machine target and prefilled inputs rather than treating it as a specialist action (`src/_astro/src/game/action-catalog.ts:1200-1277`).
-- Show `dry_run` preview fields in the form itself, not only behind the Review step (`action-catalog.ts:1187`; `manager.ts:735`).
+- Publish per machine: cover state (`stored`, `covered`, `exposed`), `layUpDay`, `layUpYearIndex`, `layUpThroughYearIndex`, the shed id and its free bays - only `layUpStructureId` reaches the desk today (`observe-views.ts:2834`).
+- Publish shed capacity and occupancy so the cover choice is priced (`coveredShedForLayUp` exists only inside the tool, `machinery-logistics.ts:1531-1560`).
+- Publish a winter exposure record per machine: cold nights experienced, condition delta, capped flag - the prompt's winter log has no backing record today.
+- Publish spring condition and first service need per machine, or an honest `Condition unavailable` with the reason.
+- Give `lay_up_machine`'s `dry_run` result a typed preview block (fee, shed, bays, protection, days to freeze) that the dialog can render without parsing prose (`machinery-logistics.ts:1695-1705`).
+- Surface the Night automatic lay-up decisions as a review queue before the fee posts (`machinery-system.ts:2455-2560`).
 
 ## Accessibility
 
-- Keyboard path: freeze banner, yard board, lay-up dialog, confirm, with focus returning to the machine tile.
-- Stored, covered and exposed are icon, text and pattern, never colour alone; the current badge is text only (`equipment-desk.tsx:260`).
-- The fee is dollars and cents with tabular figures; days are whole numbers with the threshold named.
+- Keyboard path: countdown -> yard board -> tile -> lay-up dialog -> confirm -> receipt, with focus returning to the tile on close.
+- Stored, covered and exposed are icon, text and pattern, never colour alone.
+- The fee is dollars and cents with tabular figures; days are whole numbers with the threshold named; temperatures carry °C.
 - Reduced motion: the winter log updates as a static list; no snow animation is required for meaning.
-- Plain copy explains "lay-up", "cover" and "cold wear" on first use, and the glossary should carry them (`src/_astro/src/game/glossary.ts`).
+- Plain copy on first use: `lay-up`, `cover`, `cold wear`.
+- The cover choice is a radio group with arrow keys, Escape cancels before the fee posts, and Confirm names the machine.
+- At 360 px the yard board is one column, each tile at least 44 px tall with an accessible name matching its visible state; axe serious/critical clean.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** cold is hard on batteries, fuel and seals, and storing a machine well protects it.
-- **Likely misconception:** "A roof is enough" - cover is not the same as lay-up, and the dialog should separate fogging, fuel treatment and cover while the winter log shows what each machine actually had.
+- **Likely misconception:** "A roof is enough." Cover is not lay-up - the dialog separates fogging, fuel treatment and cover, and the winter log shows what each machine actually had.
 - **First success:** laying up one machine and watching its exposure line disappear from the winter log.
-- **Teaching order:** freeze countdown, idle list, lay-up, cover, fee, spring condition.
+- **Teaching order:** countdown -> exposed list -> lay-up -> cover -> fee -> spring condition.
 - **Safe practice:** a practice winter with a small machine and a short countdown; lay-up is previewed and cancelable before the fee posts.
 
 ## Usability risks
 
-- **Trust risk: the banner number is read as machines** - prevention: label it as irrigation systems or split it into "fields overdue" and "machines open"; recovery: the Water desk already explains the field count (`water-desk.tsx:908-914`).
-- **The fee is charged twice** - prevention: the tile shows "stored" and the dialog disables the action; recovery: the receipt is linked from the journal.
+- **One machine is forgotten in the yard** - prevention: the exposed filter and a countdown warning; recovery: lay up late at the shown risk.
+- **The fee is charged twice** - prevention: the tile reads `stored` and the dialog disables the action; recovery: the receipt links to the journal.
 - **Cover is assumed to protect everything** - prevention: the dialog lists what cover does and does not protect; recovery: the winter log attributes each loss.
-- **An automatic night fee surprises the player** - prevention: list machines queued for lay-up and their total before the Night pass; recovery: show the posted fee per machine in the receipt and allow `unlay_machine` at a known price.
+- **A notice is mistaken for protection** - prevention: the receipt shows the posted fee and the state change, not just the notice; recovery: the spring condition is the proof.
+- **A capped cold-loss log reads as full protection** - prevention: the log labels the cap and what it hides; recovery: the spring condition is the settled answer.
+- **The dialog is left open during a freeze and the fee posts late** - prevention: the frozen state shows in the dialog header and the fee posts only on Confirm; recovery: the receipt date is recorded and the countdown never moves backwards.
 
 ## Emotional experience and pacing
 
@@ -109,7 +103,7 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 
 ## Juice and feedback moments
 
-- **Freeze countdown crosses a threshold** (level 1): the banner tightens its copy and the exposed count appears; reduced motion: static text; sound: none.
+- **Countdown crosses a threshold** (level 1): the copy tightens and the exposed count appears; reduced motion: static text; sound: none.
 - **A machine is laid up** (level 2): the tile gets its cover badge and the receipt posts; reduced motion: final badge; sound: one soft latch, opt-in.
 - **Spring start** (level 3): each machine's condition settles and the stored ones read healthy; reduced motion: final list; sound: one warm engine start, opt-in.
 
@@ -117,7 +111,7 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 
 - Should cover be a per-machine choice, a shed capacity, or both?
 - How much of the cold-loss cap should the player see before spring?
-- Should the automatic freeze-season lay-up be opt-in, queued for review, or fully automatic with a receipt?
+- Does the yard board stay fun at twenty machines, or does it need grouping by shed?
 
 ## Acceptance criteria
 
@@ -129,32 +123,15 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - [ ] Lay-up previews its fee and protection, posts a receipt, and cannot double-charge.
 - [ ] A machine left out shows its cold exposure honestly, including any engine cap.
 - [ ] Spring condition reflects the lay-up choice for each machine.
-- [ ] The winter banner names machines when it counts machines and fields when it counts fields.
+- [ ] No raw tool name, JSON or machine id appears on a player surface; the lay-up dialog shows fee, cover and protection before commitment and ends in a receipt linked to the notice.
+- [ ] The fee is unit-labelled with tabular figures, days are whole numbers with the threshold named, and an unavailable spring condition is "unavailable", never a guess.
+- [ ] A machine already stored or in a job cannot be laid up from the dialog, and the disabled reason is visible.
+- [ ] The yard board and lay-up dialog have no horizontal overflow at 360 px and pass axe with no serious/critical violations.
+- [ ] A test names the behaviour: lay-up posts the fee once, the tile becomes stored, and the winter log attributes exposure to the machines left out.
 
 ## Core dependencies (out of scope)
 
-- Cold wear, the cold-loss cap, cover protection and the lay-up fee posting are engine-owned (`src/farmbench/engine/machinery-system.ts:2390-2705`); the UI displays them.
-- The freeze calendar and the freezing-season threshold come from the engine (`machinery.ts:1589-1600`); the UI shows the countdown and never moves the date.
-- Lay-up as a state mutation is engine authority (`machinery-logistics.ts:1564-1800`); the UI reflects the machine's state and never claims protection it did not receive.
-- A winter log and a spring comparison need retained history, which the engine does not currently keep.
+- Cold wear, the cold-loss cap, cover protection and the lay-up fee posting are engine-owned; the UI displays them.
+- The freeze calendar and freezing-season threshold come from the engine; the UI shows the countdown and never moves the date.
+- Lay-up as a state mutation is engine authority; the UI reflects the machine's state and never claims protection it did not receive.
 - Any value the engine does not publish keeps an honest unavailable state with a reason.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
-- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - **The banner counts fields, not machines.** `dueCount` filters `state.fields` by overdue winterisation (`observe-views.ts:2346-2358`; `water-rights.ts:1002-1003`) while the copy says "N machines not yet winterised" (`equipment-desk.tsx:675-681`).
-  - **The banner deadline is the irrigation deadline.** Day 280 (`water-rights.ts:951`) is not the machine freeze window at day 330 (`machinery.ts:1589-1600`); the machine countdown is never shown ahead of time.
-  - **The burst estimate is a burst-pipe repair.** It is `BURST_PIPE_REPAIR_COST_CENTS` (`water-rights.ts:965`, `:1037`), and the alert says "burst pipes are possible" on the Equipment desk (`equipment-desk.tsx:686-688`); it is not the cost of a seized engine or a flat battery.
-  - **No dedicated lay-up dialog.** The quick action opens the generic `ActionDialog` (`action-dialog.tsx:94-151`) with raw machine, shed, days and fuel inputs; there is no checklist, no cover capacity, and no statement of what lay-up protects or does not.
-  - **No receipt.** The result posts a notice (`machinery-logistics.ts:1739-1748`) and returns `costCents`, `layUpDay` and `daysUntilFreeze` (`:1785-1788`), but the desk shows neither as a receipt.
-  - **No winter log.** `coldExposureCount` and the last exposure day are not in any observation (`machinery-system.ts:2669`, `:2685`; `observe-views.ts:2265-2284`).
-  - **No spring card.** `unlay_machine` and `draw_machine_from_layup` are the only de-winterisation surfaces (`machinery-logistics.ts:1805`, `:1935-1940`), and both are raw tool forms.
-  - **Automatic lay-up spends without review.** `applyMachineLayUp` is hard-coded `automatic = true` (`machinery-system.ts:2477`) and posts the fee per machine at Night while shed space lasts (`:2537-2542`).
-  - **The banner truncates the stored list.** At most four laid-up ids are shown with no "and N more" (`equipment-desk.tsx:699-702`).
-  - **No exposed or worst-condition sort.** The fleet has only a free-text search (`equipment-desk.tsx:714-719`).
-  - **No cover state on the row.** `MachineView` carries `laidUp` but not `layUpStructureId` (`protocol.ts:1039-1077`).
-  - **The winterisation slice is untyped.** `desks.infrastructure` is `unknown` (`protocol.ts:941`) and the desk reads it defensively with `asRecord` (`equipment-desk.tsx:326-343`).
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

@@ -40,6 +40,9 @@ Harvest is close, and two of your enterprises both want the contractor in the sa
 | Cancel a booking | Booking row > Cancel | Booking id | Penalty previewed, then forfeited |
 | Compare enterprises | Pool detail | Two bookings | Same penalty rate shown side by side |
 
+- Crew days requested is a bounded whole-number stepper: minimum 1, maximum the remaining pool for the chosen week, defaulting to the job's quoted need, with "(of 14 free)" printed beside the number and a "crew days" unit label.
+- Enterprise, service and week are pickers fed from the farm's active enterprises, contracted services and the season's week list (current week preselected) - a booking is never identified by a typed id, and Cancel takes the booking from its row.
+
 ## Screens and panels
 
 - **Contractor card:** a week strip with the pool bar per service (combining, spraying, hauling, tiling), a booked-share segment and a free segment.
@@ -55,6 +58,9 @@ Harvest is close, and two of your enterprises both want the contractor in the sa
 - **Oversubscription:** "Only 3 crew days remain this week. Nothing was booked. Week 25 has 22 free."
 - **Cancellation:** "Cancelled: $160 forfeited (25% of $640). The pool does not refill for this week."
 - **Never hide:** that a quote is a quote until the booking settles, or that neighbouring demand can move the rate.
+
+- **In-dialog receipt:** after a booking, the form itself stays open on a receipt - booked crew days, week, rate, total and the pool remaining - with "Book more" and "Done"; after a cancel, the same receipt carries the forfeit line and the week's pool unchanged.
+- **The deal is visible before commitment:** the review step shows crew days requested, rate per day, total quote, pool before -> after, and the cancellation penalty for this booking, so the player commits to a complete deal, not to a form.
 
 ## Progression and unlocks
 
@@ -86,6 +92,9 @@ Harvest is close, and two of your enterprises both want the contractor in the sa
 - Reduced motion: the bar snaps; no counting animation.
 - Plain copy: "oversubscribe" never appears; the player reads "the crew is already fully booked that week".
 
+- 360 px: the week strip scrolls horizontally as a row of buttons while the page itself never overflows; the booking form stacks to one column.
+- Targets and names: every week button and cancel action is a 44 px target; the pool bar's accessible name repeats its visible text ("14 free of 24 crew days") so label and content match; axe reports no serious or critical violations with the booking and cancellation dialogs open.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows contractor crews are hired help shared across jobs.
@@ -100,6 +109,9 @@ Harvest is close, and two of your enterprises both want the contractor in the sa
 - **A later week looks like it frees this week** - prevention: the week strip is explicit per week; recovery: a tooltip "crew days are per week".
 - **Penalty surprises on cancel** - prevention: the cancel dialog always shows the forfeit first; recovery: a keep booking option.
 - **Penalty differs by enterprise without reason** - prevention: the same rate is printed on every booking row; recovery: a compare action that shows both penalties side by side.
+
+- **The remaining-pool line is missing so the max looks arbitrary** - prevention: the stepper's maximum is the remaining pool and the line "(of 14 free)" sits under it; recovery: the refusal message repeats the remaining days so the player can re-enter a legal value without leaving the form.
+- **A week with zero free days looks like a broken picker** - prevention: a fully booked week is shown disabled with the reason "fully booked - next free: week 25" instead of an empty list; recovery: one tap jumps to the next week that can take the booking.
 
 ## Emotional experience and pacing
 
@@ -129,6 +141,10 @@ Harvest is close, and two of your enterprises both want the contractor in the sa
 - [ ] Each week's remaining pool is shown before a booking and updated after it.
 - [ ] Cancelling a booking shows the penalty before confirm and applies the same rate to every enterprise.
 - [ ] A booking refused for lack of capacity names the remaining days and the next week that can take it.
+- [ ] The crew-day input is bounded by the remaining pool, unit-labelled, and defaulted to the job's quoted need; the week and enterprise are pickers, not typed ids.
+- [ ] The review step shows rate, total, pool before -> after and this booking's cancellation penalty; the receipt stage appears in-dialog after booking or cancelling.
+- [ ] At 360 px the week strip scrolls without page overflow, controls are 44 px, and axe reports no serious or critical violations with the dialogs open.
+- [ ] A test names the cap behaviour: two enterprises booking in one week never exceed the pool, and a third over-cap booking is refused with the next-week pointer.
 
 ## Core dependencies (out of scope)
 

@@ -45,6 +45,10 @@ You are the keeper of the winter root cellar, turning a pile of potatoes and bee
 | Draw / sell | Cellar detail → Draw | Weight, outlet | Lot to sale at grade |
 | Sell cellar | Structure card → Sell | Sale type | Proceeds after fees |
 
+- **Control specificity:** Load roots pairs a lot picker with a unit select (cwt / t / short ton) that converts in the same field; climate controls are temperature and RH sliders with the target band drawn on the track; Clamp beets is a days stepper bounded to 10-30.
+- **Bounds, units, defaults:** weight defaults to the lot's full weight and clamps to free capacity; temperature defaults to the current stage band (13-16 °C cure, 4-10 °C hold) and RH to 90-95%; every weight shows its unit with a hover conversion.
+- **Picker over id:** the cellar, lot and outlet are chosen by name with stage and weight; the cellar shows the player's name while the generated store id stays in a details disclosure, never in the card title.
+
 ## Screens and panels
 
 - **Cellar card:** ID, capacity in cwt (with t and short-ton equivalents), occupancy, current stage (Empty / Curing / Holding / Clamping / Failed), temperature, humidity, days in stage, condition, frost protection status.
@@ -61,6 +65,8 @@ You are the keeper of the winter root cellar, turning a pile of potatoes and bee
 - **Warnings:** warm cellar, dry cellar, interrupted cure, clamp over 30 days, frost without protection, storm damage, failed store.
 - **Grade:** stored lot grade and projected sale value update with real days and conditions.
 - **Unit clarity:** every weight appears with its unit and a hover conversion; the UI never mixes bu and cwt silently.
+- **In-dialog receipt:** after a load, stage change or draw the dialog keeps a receipt - cellar, lot, weight in all three units, stage, grade, projected value and days in stage - with "Load another lot" and "Draw".
+- **The deal is visible before commitment:** the load dialog shows free capacity after the load, the chosen unit, and the cure or clamp plan preview (stage and day window) before confirming; the draw preview shows grade and dollars.
 
 ## Progression and unlocks
 
@@ -96,6 +102,8 @@ You are the keeper of the winter root cellar, turning a pile of potatoes and bee
 - Charts have text summaries.
 - Reduced motion on the thermometer animation.
 - Screen-reader labels for stage and days remaining.
+- At 360 px the two cellar zones stack and the unit converter stays inline with no horizontal overflow; the thermometer strip keeps its bands as text ("cure 13-16 °C").
+- Accessible names match visible content ("Potato lot: 420 cwt curing, day 4") and axe reports no serious or critical violations with the load dialog open; the unit selector and stage buttons are 44 px targets.
 
 ## Player mental model and learnability
 
@@ -111,6 +119,8 @@ You are the keeper of the winter root cellar, turning a pile of potatoes and bee
 - **Mixing units on a load** - prevention: the load dialog shows cwt, t and short tons together with the chosen unit highlighted; recovery: every weight line keeps its unit and a hover conversion.
 - **Missing a frost night on a beet clamp** - prevention: the clamp panel pairs the 10-30 day window with the frost forecast and a protection toggle; recovery: one-click protection and a receipt that shows what was saved.
 - **Reading projected value as a promise** - prevention: label the lot value as projected from grade and real days; recovery: the journal shows the actual weight and dollars lost per 30 days.
+- **A weight entered in the wrong unit** - prevention: the unit is a visible chip on the field and the converted value appears beside it before confirm; recovery: the receipt repeats all three units and the lot keeps its unit.
+- **The stage chip read as a timer that runs itself** - prevention: the next step is a named action ("Cool to 4-10 °C") and the counter says what it counts; recovery: the warning plus a one-click climate action.
 
 ## Emotional experience and pacing
 
@@ -144,6 +154,11 @@ You are the keeper of the winter root cellar, turning a pile of potatoes and bee
 - [ ] A failed cellar raises spoilage and can be repaired.
 - [ ] Grade reaches the sale price at every outlet.
 - [ ] The AI cockpit can replay a storage season and show the loss.
+- [ ] The generated store id never appears on a player surface; the cellar reads as the player's name, with the id only in a details disclosure.
+- [ ] Weight is bounded by free capacity, unit-labelled, and convertible between cwt, t and short ton in one field.
+- [ ] Cure and hold bands and day counters carry a next-step hint, and the stage changes the loss.
+- [ ] The load and draw dialogs end in a receipt with weight, stage, grade and projected value.
+- [ ] A test asserts that crossing the 30-day clamp window raises the loss line.
 
 ## Core dependencies (out of scope)
 

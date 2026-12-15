@@ -141,6 +141,7 @@ export function workerOptions(workers: readonly unknown[]): EntityOption[] {
 function optionsFrom(
   items: readonly unknown[] | undefined,
   keys: readonly string[],
+  { withId = true }: { readonly withId?: boolean } = {},
 ): EntityOption[] {
   if (items === undefined) return [];
   return items.map((item, index) => {
@@ -148,7 +149,10 @@ function optionsFrom(
     const id =
       pickString(record, keys) ?? `${keys[0] ?? 'record'}-${index + 1}`;
     const label = pickString(record, ['name', 'label', 'role', 'kind']) ?? id;
-    return { value: id, label: `${label} (${id})` };
+    return {
+      value: id,
+      label: withId && label !== id ? `${label} (${id})` : label,
+    };
   });
 }
 
@@ -183,8 +187,12 @@ export function buildEntityOptions(
       'housing_id',
       'id',
     ]),
-    cropId: optionsFrom(context?.crops, ['cropId', 'crop_id']),
-    productId: optionsFrom(context?.products, ['productId', 'product_id']),
+    cropId: optionsFrom(context?.crops, ['cropId', 'crop_id'], {
+      withId: false,
+    }),
+    productId: optionsFrom(context?.products, ['productId', 'product_id'], {
+      withId: false,
+    }),
     species: optionsFrom(context?.livestock, ['speciesId', 'id']),
     equipmentId: (context.desks?.equipment?.dealerMachines ?? []).map(
       (machine) => ({

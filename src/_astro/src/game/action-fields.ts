@@ -14,6 +14,8 @@ export interface FieldHint {
   readonly kind?: GameInputKind;
   readonly label?: string;
   readonly hint?: string;
+  readonly example?: string;
+  readonly blankBehavior?: string;
   readonly placeholder?: string;
   readonly unit?: string;
   readonly min?: number;
@@ -102,6 +104,7 @@ const ENTITY_WORDS: readonly string[] = [
   'auction',
   'collateral',
   'chain',
+  'nozzle',
   'duty',
   'offering',
   'offer',
@@ -174,6 +177,59 @@ const FIELD_OPTIONS: Readonly<Record<string, readonly GameOption[]>> = {
     { value: 'equipment_training', label: 'Equipment training' },
     { value: 'livestock_safety', label: 'Livestock safety' },
     { value: 'vet_assistant', label: 'Vet assistant' },
+  ],
+  storageAction: [
+    { value: 'estimate', label: 'Estimate drying and storage' },
+    { value: 'prep_bin', label: 'Prepare a bin' },
+    { value: 'assign_bin_observer', label: 'Assign a bin observer' },
+    { value: 'bait', label: 'Bait for pests' },
+    { value: 'bin_prep_status', label: 'Read bin prep status' },
+    { value: 'enter_bin', label: 'Enter a bin' },
+    { value: 'dry_batch', label: 'Dry a batch' },
+    { value: 'aerate', label: 'Aerate' },
+    { value: 'hold_flowers', label: 'Hold flowers' },
+    { value: 'protect_clamp', label: 'Protect a clamp' },
+    { value: 'refuel_dryer', label: 'Refuel the dryer' },
+    { value: 'move', label: 'Move a lot' },
+  ],
+  healthTaskKind: [
+    { value: 'vaccinate', label: 'Vaccinate' },
+    { value: 'preg_check', label: 'Pregnancy check' },
+    { value: 'lameness_score', label: 'Lameness score' },
+    { value: 'fec', label: 'Fecal egg count' },
+    { value: 'scc', label: 'Somatic cell count' },
+  ],
+  careTask: [
+    { value: 'feed', label: 'Feed' },
+    { value: 'water', label: 'Water' },
+    { value: 'bedding', label: 'Bedding' },
+    { value: 'cleaning', label: 'Cleaning' },
+    { value: 'milking', label: 'Milking' },
+    { value: 'vaccinate', label: 'Vaccinate' },
+    { value: 'deworm', label: 'Deworm' },
+    { value: 'foot_trim', label: 'Foot trim' },
+    { value: 'fencing', label: 'Fencing' },
+    { value: 'maintenance', label: 'Maintenance' },
+    { value: 'spraying', label: 'Spraying' },
+    { value: 'harvest', label: 'Harvest' },
+    { value: 'hauling', label: 'Hauling' },
+  ],
+  tradeUnit: [
+    { value: 'bu', label: 'Bushels (bu)' },
+    { value: 'kg', label: 'Kilograms (kg)' },
+    { value: 'lb', label: 'Pounds (lb)' },
+    { value: 't', label: 'Tonnes (t)' },
+    { value: 'L', label: 'Litres (L)' },
+    { value: 'head', label: 'Head' },
+    { value: 'acres', label: 'Acres' },
+    { value: 'bunch', label: 'Bunches' },
+    { value: 'each', label: 'Each' },
+  ],
+  seasonPhase: [
+    { value: 'spring', label: 'Spring' },
+    { value: 'summer', label: 'Summer' },
+    { value: 'fall', label: 'Fall' },
+    { value: 'winter', label: 'Winter' },
   ],
   workforceAction: [
     { value: 'hire', label: 'Hire a hand' },
@@ -416,6 +472,15 @@ export const EXTRA_FIELDS: Readonly<Record<string, ExtraFields>> = {
   'hire-contractor': { optional: ['startDay', 'bookOnly'] },
   'buy-livestock': { optional: ['housing', 'housingId'] },
   'cull': { optional: ['head_count'] },
+  'record-farm-plan': {
+    required: [
+      'plannedRevenueCents',
+      'plannedExpenseCents',
+      'capitalIntentCents',
+    ],
+    optional: ['amend', 'note'],
+  },
+  'farm-plan-variance': { optional: ['planId'] },
 };
 
 const HINT_TABLE: Readonly<
@@ -433,6 +498,7 @@ const HINT_TABLE: Readonly<
       integer: true,
       defaultValue: 1,
       quickValues: [1, 10, 25, 50, 100],
+      example: '100',
       hint: 'Whole units in the product unit (seeds, tonnes, litres or bushels).',
     },
     deliveryDay: {
@@ -441,7 +507,8 @@ const HINT_TABLE: Readonly<
       max: 365,
       step: 1,
       integer: true,
-      hint: 'Leave blank for the supplier lead time. A future day buys forward.',
+      blankBehavior: 'the supplier lead time (next morning by default)',
+      hint: 'A future day buys forward and books the delivery then.',
     },
     refugeAcres: {
       kind: 'number',
@@ -462,6 +529,7 @@ const HINT_TABLE: Readonly<
     seed_units: { min: 0, step: 1 },
     variety: {
       hint: 'Optional catalog variety. It changes the seed price and availability.',
+      blankBehavior: 'the standard base variety for the crop',
     },
     seedLotId: {
       hint: 'Optional seed lot to draw from instead of fresh dealer seed.',
@@ -472,7 +540,8 @@ const HINT_TABLE: Readonly<
       min: 0.5,
       max: 1.5,
       step: 0.05,
-      hint: 'Optional seeding-rate multiplier; 1 keeps the plan rate.',
+      blankBehavior: '1, the plan seeding rate',
+      hint: 'Higher sows thicker; lower sows thinner.',
     },
     planterDepthIn: {
       label: 'Planter depth (in)',
@@ -567,6 +636,8 @@ const HINT_TABLE: Readonly<
     index: { kind: 'number', min: 0, step: 1, integer: true, label: 'Candidate slot' },
     hourlyWageCents: { kind: 'number', min: 0, unit: 'cents/hour' },
     seasonPhase: {
+      options: FIELD_OPTIONS['seasonPhase'] ?? [],
+      allowCustom: true,
       hint: 'Leave blank for the current season phase.',
     },
   },
@@ -578,7 +649,11 @@ const HINT_TABLE: Readonly<
     specialty: { options: FIELD_OPTIONS['workerSpecialty'] ?? [] },
     certification: { options: FIELD_OPTIONS['certificationExam'] ?? [] },
     dutyId: { label: 'Duty' },
-    assignees: { kind: 'list', label: 'Assignees' },
+    assignees: {
+      kind: 'multiselect',
+      label: 'Assignees',
+      hint: 'Pick the hands who share this duty.',
+    },
   },
   train_worker: {
     workerId: { label: 'Worker' },
@@ -590,7 +665,8 @@ const HINT_TABLE: Readonly<
   },
   assign_task: {
     hours: { kind: 'number', min: 0, step: 0.5 },
-    kind: { label: 'Task kind' },
+    task: { options: FIELD_OPTIONS['careTask'] ?? [], allowCustom: true },
+    kind: { options: FIELD_OPTIONS['careTask'] ?? [], allowCustom: true },
     targetId: {
       label: 'Target',
       allowCustom: true,
@@ -646,7 +722,7 @@ const HINT_TABLE: Readonly<
     },
   },
   manage_storage: {
-    action: { label: 'Storage action' },
+    action: { options: FIELD_OPTIONS['storageAction'] ?? [] },
     structureId: { label: 'Structure' },
     lotId: { label: 'Grain lot' },
     targetMoisturePct: {
@@ -710,6 +786,26 @@ const HINT_TABLE: Readonly<
   },
   manage_herd_work: {
     sessionId: { label: 'Session' },
+  },
+  schedule_health_programme: {
+    kind: { options: FIELD_OPTIONS['healthTaskKind'] ?? [] },
+  },
+  make_negotiation_offer: {
+    sessionId: { label: 'Negotiation' },
+    priceCents: { kind: 'number', min: 0, unit: 'cents' },
+    quantity: { kind: 'number', min: 0 },
+    unit: {
+      options: FIELD_OPTIONS['tradeUnit'] ?? [],
+      allowCustom: true,
+      hint: 'Unit the price is quoted in, matching the subject (bu, kg, head).',
+    },
+  },
+  get_hire_market: {
+    seasonPhase: {
+      options: FIELD_OPTIONS['seasonPhase'] ?? [],
+      allowCustom: true,
+      hint: 'Leave blank for the current season phase.',
+    },
   },
   schedule_sync_protocol: {
     protocolId: {
@@ -895,15 +991,6 @@ const HINT_TABLE: Readonly<
     counterpartyId: { label: 'Counterparty' },
     profileId: { label: 'Negotiation profile' },
   },
-  make_negotiation_offer: {
-    sessionId: { label: 'Negotiation' },
-    priceCents: { kind: 'number', min: 0, unit: 'cents' },
-    quantity: { kind: 'number', min: 0 },
-    unit: {
-      label: 'Unit',
-      hint: 'Unit the price is quoted in, matching the subject (bu, kg, head).',
-    },
-  },
   accept_custom_job: {
     completed: { kind: 'boolean', label: 'Job completed' },
     daysLate: { kind: 'number', min: 0, step: 1, integer: true },
@@ -948,12 +1035,6 @@ const HINT_TABLE: Readonly<
   get_lease_status: {
     leaseId: { label: 'Lease' },
   },
-  get_hire_market: {
-    seasonPhase: {
-      label: 'Season phase',
-      hint: 'Leave blank for the current season phase.',
-    },
-  },
   file_acreage_report: {
     crop: { label: 'Crop' },
     filedAcres: { min: 0, unit: 'acres' },
@@ -970,7 +1051,263 @@ const HINT_TABLE: Readonly<
     },
     source: { options: FIELD_OPTIONS['fuelSource'] ?? [] },
   },
+  record_farm_plan: {
+    plannedRevenueCents: {
+      kind: 'number',
+      min: 0,
+      step: 1,
+      integer: true,
+      unit: 'cents',
+      label: 'Planned revenue',
+      hint: 'Your own assumption; the plan never reveals hidden yields or prices.',
+    },
+    plannedExpenseCents: {
+      kind: 'number',
+      min: 0,
+      step: 1,
+      integer: true,
+      unit: 'cents',
+      label: 'Planned expense',
+    },
+    capitalIntentCents: {
+      kind: 'number',
+      min: 0,
+      step: 1,
+      integer: true,
+      unit: 'cents',
+      label: 'Capital intent',
+    },
+    amend: {
+      kind: 'boolean',
+      label: 'Amend the current plan',
+      hint: 'Re-baselines this year and links the new plan to the one it supersedes.',
+    },
+    note: { label: 'Note', placeholder: 'Why the plan changed' },
+  },
+  get_farm_plan_variance: {
+    planId: {
+      label: 'Plan',
+      allowCustom: true,
+      hint: 'Leave blank for the latest plan of the current year.',
+    },
+  },
 };
+
+export interface ActionLesson {
+  readonly why: string;
+  readonly watch: string;
+}
+
+/**
+ * One short reason and one caution per chore, shown while the player fills the
+ * form. Deliberately a sentence each: enough to teach, never a wall of text.
+ */
+const LESSONS: Readonly<Record<string, ActionLesson>> = {
+  'order-input': {
+    why: 'Inputs arrive the next morning, so order before the day you mean to use them.',
+    watch: 'Bulk tiers cut the unit price, and cash leaves before the goods arrive.',
+  },
+  plant: {
+    why: 'Seed rate sets the stand; too thin wastes ground and too thick crowds the crop.',
+    watch: 'Seed must already be in inventory, and the field needs a seedbed.',
+  },
+  till: {
+    why: 'Tillage opens a seedbed and buries residue.',
+    watch: 'Working wet soil damages structure; check trafficability first.',
+  },
+  fertilize: {
+    why: 'The right nutrient at the right rate pays back in yield.',
+    watch: 'Over-applying can run off, and the stage decides how much the crop can use.',
+  },
+  spray: {
+    why: 'A timely pass protects yield before damage is visible.',
+    watch: 'Wind, the label and the harvest interval all gate a legal pass.',
+  },
+  scout: {
+    why: 'A cheap walk finds pests and disease before they cost a harvest.',
+    watch: 'Scouting only informs; follow up with the treatment it recommends.',
+  },
+  irrigate: {
+    why: 'Water at the wrong depth either misses the roots or wastes fuel.',
+    watch: 'Frozen or broken water infrastructure blocks the pass.',
+  },
+  harvest: {
+    why: 'Bringing the crop in on time protects quality and value.',
+    watch: 'Maturity, moisture and machine capacity all gate harvest.',
+  },
+  lime: {
+    why: 'Lime corrects acidity slowly, so it pays over several seasons.',
+    watch: 'You need a lime-capable spreader, and pH above the band is wasted money.',
+  },
+  'buy-livestock': {
+    why: 'Head count turns into products, but each animal eats and drinks every day.',
+    watch: 'Housing headroom, starter feed and cash must all be ready.',
+  },
+  feed: {
+    why: 'A fed herd keeps condition and production.',
+    watch: 'Feed comes from inventory; order more if the reserve is short.',
+  },
+  water: {
+    why: 'Clean, thawed water is the cheapest welfare win there is.',
+    watch: 'Frozen or broken waterers block drinking before the herd shows it.',
+  },
+  treat: {
+    why: 'Treatment stops a problem from spreading through the herd.',
+    watch: 'Every treatment starts a withdrawal window that blocks sales.',
+  },
+  'sell-livestock': {
+    why: 'Selling turns animals into cash and frees housing.',
+    watch: 'Withdrawals, quarantine and standstills can block the sale.',
+  },
+  'hire-worker': {
+    why: 'A hand multiplies what you can do in a round.',
+    watch: 'New hires ramp up for 14 days and cost cash every hour.',
+  },
+  'adjust-choice': {
+    why: 'A duty keeps routine care from being forgotten.',
+    watch: 'Too many duties on one hand pushes them into fatigue.',
+  },
+  'repair-machine': {
+    why: 'A repaired machine keeps working instead of breaking mid-pass.',
+    watch: 'Repairs take calendar time; a yard repair needs a skilled hand.',
+  },
+  'buy-machine': {
+    why: 'Machines widen what one round can do.',
+    watch: 'Each purchase carries upkeep, fuel and a lead time before it works.',
+  },
+  refuel: {
+    why: 'Fuel keeps machines moving through the round.',
+    watch: 'Running the tank dry grounds the machine mid-chore.',
+  },
+  'store-grain': {
+    why: 'Stored grain can wait for a better price instead of selling at harvest.',
+    watch: 'Wet or hot grain spoils; watch moisture and temperature.',
+  },
+  'sign-contract': {
+    why: 'A contract locks a price you can plan around.',
+    watch: 'You owe the quantity you signed, even if the harvest comes up short.',
+  },
+  'lease-pasture': {
+    why: 'Leased grazing lets the herd grow without buying land.',
+    watch: 'Rent is owed whether or not the herd uses the grass.',
+  },
+  borrow: {
+    why: 'Credit bridges a cash gap so the work can continue.',
+    watch: 'Interest accrues, and the line must be paid back.',
+  },
+  repay: {
+    why: 'Paying down the line frees borrowing room and stops interest.',
+    watch: 'Keep enough cash for this round’s chores.',
+  },
+  'pay-payroll': {
+    why: 'Paying wages on time keeps the crew and your standing healthy.',
+    watch: 'Overdue wages compound fines every night.',
+  },
+  certification: {
+    why: 'Certified production can earn a price premium.',
+    watch: 'Enrollment is gated on real acres and records, and audits are seeded.',
+  },
+};
+
+/** Curated reason and caution for one chore, when one is written. */
+export function lessonFor(actionId: string): ActionLesson | undefined {
+  return LESSONS[actionId];
+}
+
+export type ArgIntent =
+  | 'Who'
+  | 'What'
+  | 'Where'
+  | 'When'
+  | 'Money'
+  | 'Rates'
+  | 'Flags'
+  | 'Other';
+
+const WHO_WORDS = new Set([
+  'worker',
+  'operator',
+  'manager',
+  'assignee',
+  'crew',
+  'foreman',
+  'hand',
+]);
+const WHERE_WORDS = new Set([
+  'field',
+  'herd',
+  'housing',
+  'paddock',
+  'pond',
+  'bin',
+  'structure',
+  'zone',
+]);
+const WHAT_WORDS = new Set([
+  'product',
+  'lot',
+  'crop',
+  'machine',
+  'implementation',
+  'equipment',
+  'contract',
+  'policy',
+  'session',
+  'position',
+  'ticket',
+  'offering',
+  'programme',
+  'chain',
+  'duty',
+  'certification',
+  'beneficial',
+  'chore',
+  'control',
+  'counterparty',
+  'channel',
+  'amendment',
+  'auction',
+  'parcel',
+  'buyer',
+  'lease',
+  'loan',
+  'ppe',
+  'batch',
+  'species',
+  'offer',
+  'event',
+  'collateral',
+]);
+
+/**
+ * The section an argument belongs to in the expert picker. Purely a reading of
+ * the argument name, so the grouping never claims more than the id says.
+ */
+export function argIntent(key: string): ArgIntent {
+  const leaf = (key.includes('.') ? key.slice(key.lastIndexOf('.') + 1) : key)
+    .replace(/_/g, '')
+    .toLowerCase();
+  const words = new Set<string>();
+  for (const word of [...WHO_WORDS, ...WHERE_WORDS, ...WHAT_WORDS]) {
+    if (leaf.includes(word)) words.add(word);
+  }
+  for (const word of WHO_WORDS) if (words.has(word)) return 'Who';
+  for (const word of WHERE_WORDS) if (words.has(word)) return 'Where';
+  if (/(day|days|date|year|hour|hours|week|month|start|end|from|to)/.test(leaf)) {
+    return 'When';
+  }
+  if (/(cents|price|amount|wage|rent|reserve|cost|value|payment|budget)/.test(leaf)) {
+    return 'Money';
+  }
+  if (/(rate|pct|percent|factor|fraction|mm|cm|kg|litre|liter|bu|bushel|acres|depth|population|speed|width|pressure|score|quantity|qty|head)/.test(leaf)) {
+    return 'Rates';
+  }
+  if (/(enabled|planned|used|only|override|acknowledged|confirmed|safe|legal|contained|winter|frost|replant)/.test(leaf)) {
+    return 'Flags';
+  }
+  for (const word of WHAT_WORDS) if (words.has(word)) return 'What';
+  return 'Other';
+}
 
 const HINTS_BY_FAMILY: Readonly<
   Record<string, Readonly<Record<string, FieldHint>>>

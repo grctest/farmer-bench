@@ -241,12 +241,8 @@ export interface MaintenanceDueItem {
 }
 
 /**
- * Maintenance due: machines past service plus infrastructure inspections.
- *
- * Both service clocks are disclosed together: the 100-hour clock
- * (`machineHoursUntilService`) and the 500-km distance clock
- * (`MACHINE_SERVICE_DISTANCE_KM` minus `odometerKm`). Either clock at zero
- * marks the line overdue, matching `machineServiceOverdue`.
+ * Maintenance due: machines past service (100-hour or 500-km clock) plus
+ * infrastructure inspections. Either clock at zero marks the line overdue.
  */
 export function maintenanceDue(
   state: FarmState,
@@ -540,13 +536,10 @@ export function shopAlerts(state: FarmState): readonly {
 
 /* ---------------- Custom-hire replacement (shop + work-orders seam) ----------------
  *
- * Paid replacement cover while an owned machine sits out of service: a flat
- * fee scaled by the repair lead-time window and the forage/specialty acres
- * at risk, gated on real contractor availability and crew-day capacity.
- * Completing the window is recorded-only — no lots or inventory are minted
- * (the enabling field tools still settle real effects). Repair lead-time
- * context (`repairDowntimeDays`/`readyTickAfterDays` basis) is preserved on
- * the quote so the agent sees the owned-kit return date alongside the cover.
+ * Paid replacement cover while an owned machine sits out of service: a flat fee
+ * scaled by the repair lead-time window and the forage/specialty acres at risk,
+ * gated on real contractor availability and crew-day capacity. Completing the
+ * window is recorded-only: no lots or inventory are minted.
  */
 
 /** Per-day custom-hire replacement fee (integer cents, provisional). */

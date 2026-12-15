@@ -105,13 +105,8 @@ export const PREVENTED_PLANTING_EVENT_IDS: readonly string[] = [
 ] as const;
 
 /**
- * Natural events the insurance and disaster-aid engines accept as force
- * majeure. Purpose: one event authority shared by the prevented-planting and
- * forage-aid paths. Owner: insurance-engine. Sync: the union of
- * PREVENTED_PLANTING_EVENT_IDS and FORAGE_DISASTER_EVENTS; HPAI stays a
- * livestock engine event with indemnity and blocked-sale state, not a waiver.
- * Read lazily because the insurance and disaster-aid modules already cycle
- * through the state graph, so no top-level read may run before both init.
+ * Natural events accepted as force majeure: the union of the prevented-planting and
+ * forage-aid event sets. Read lazily to avoid an initialization cycle.
  */
 export function insuranceForceMajeureEventIds(): readonly string[] {
   return [
@@ -120,12 +115,8 @@ export function insuranceForceMajeureEventIds(): readonly string[] {
 }
 
 /**
- * What insurance and disaster aid treat as force majeure.
- * Purpose: the claim flow describes the same event set and gates the engine
- * enforces instead of inventing UI copy. Owner: insurance-engine. Sync:
- * `eventIds` is the shared event authority, prevented planting gates on the
- * policy's final-planting and Dec 10 dates, and disaster aid reuses its
- * published notice window.
+ * What insurance and disaster aid treat as force majeure: the shared event authority
+ * plus the gates the engine enforces, so the claim flow invents no copy.
  */
 export function insuranceForceMajeurePolicy() {
   return {
@@ -160,12 +151,8 @@ export function insuranceForceMajeurePolicyText(): string {
 }
 
 /**
- * What an accepted crop-insurance appeal restores.
- * Purpose: the claim flow and its help copy must describe the same remedy the
- * decision function applies. Owner: insurance-engine. Sync:
- * `insuranceAppealDecision` reads `windowDays` and pays `deniedCents` as
- * other-income indemnity only when a denial is recorded, the appeal is inside
- * the window and the claim documents are complete.
+ * What an accepted crop-insurance appeal restores: the window and the denied
+ * indemnity paid only for a recorded denial with complete documents.
  */
 export const INSURANCE_APPEAL_POLICY = {
   windowDays: 60,
@@ -537,12 +524,8 @@ export interface InsuranceAppealResult {
 export const PREVENTED_PLANTING_KIND = 'prevented_planting_payment';
 
 /**
- * Per-pass dedupe key for one prevented-planting scheduled item. Purpose: the
- * item id is `PP-<policy>-<event>-<year>-<day>`, so two items filed for the
- * same policy/event/year (a replay or a crafted duplicate) share every
- * segment but the filing day. Stripping the trailing day leaves the claim
- * identity the persisted `preventedPlantingClaimKey` was filed under, and the
- * settlement pass pays it at most once.
+ * Per-pass dedupe key for one prevented-planting item: the item id minus the
+ * trailing filing day, matching the persisted claim identity so it pays at most once.
  */
 export function preventedPlantingDedupeKey(itemId: string): string | null {
   if (!itemId.startsWith('PP-')) return null;
@@ -563,13 +546,8 @@ export function preventedPlantingDedupeKey(itemId: string): string | null {
 }
 
 /**
- * Funds marker key for one paid prevented-planting item per claim identity.
- * Purpose: the in-pass dedupe set stops two items filed for the same
- * policy/event/year from paying twice in one Night; persisting the marker
- * stops a re-filed or crafted duplicate from paying on a later tick. Owner:
- * engine. Sync: keyed on `preventedPlantingDedupeKey` (the same
- * policy/event/year identity the filing path stamps under
- * `preventedPlantingClaimKey`); stamped with the indemnity posting.
+ * Funds marker key for one paid prevented-planting item per claim identity, so a
+ * re-filed duplicate cannot pay on a later tick; stamped with the indemnity posting.
  */
 export function preventedPlantingPaidKey(dedupeKey: string): string {
   if (dedupeKey.length === 0) {
@@ -593,13 +571,8 @@ export function preventedPlantingClaimKey(
 }
 
 /**
- * Per-claim funds key for the acres a prevented-planting claim consumed.
- * Purpose: the filing path persists the claimed acres here and settlement
- * re-reads them, so a stand or harvest recorded after filing drops the item
- * instead of minting an indemnity. Owner: engine. Sync: keyed on
- * `preventedPlantingDedupeKey`, the same policy/event/year identity as
- * `preventedPlantingPaidKey`, so replay, settlement and the cumulative ledger
- * agree.
+ * Per-claim funds key for the acres a claim consumed: a stand or harvest recorded
+ * after filing drops the item instead of minting an indemnity.
  */
 export function preventedPlantingAcresKey(dedupeKey: string): string {
   if (dedupeKey.length === 0) {
@@ -609,13 +582,8 @@ export function preventedPlantingAcresKey(dedupeKey: string): string {
 }
 
 /**
- * Funds key for the prevented-planting acres already consumed on one
- * crop-year acreage pool.
- * Purpose: RMA prevented planting is one coverage per crop year, so the cap
- * is shared by every event and every policy drawing on the same filed acreage
- * report instead of resetting per event or per policy. Owner: engine. Sync:
- * keyed by crop and year only; the filing path increments it and the per-claim
- * acres marker records which claim consumed the pool.
+ * Funds key for prevented-planting acres consumed on one crop-year pool: one
+ * coverage per crop year, shared by every event and policy on the same acreage report.
  */
 export function preventedPlantingCumulativeKey(
   crop: string,
@@ -645,12 +613,8 @@ export function preventedPlantingPolicyAcresKey(
 }
 
 /**
- * Why the crop's acres no longer resolve to unplanted ground, or null when
- * they do.
- * Purpose: the same gate runs when a claim is filed and again when it settles,
- * so planting or harvesting after filing drops the scheduled indemnity.
- * Owner: engine. Sync: reads the crop-stand and harvest-log seams that
- * `indemnityCentsFromPolicy` already treats as planted acres.
+ * Why the crop's acres no longer resolve to unplanted ground, or null. The same
+ * gate runs at filing and settlement, so later planting or harvest drops the indemnity.
  */
 export function preventedPlantingAcresBlock(
   state: FarmState,

@@ -39,6 +39,9 @@ The rain comes, and the yard you have been meaning to fix sends a brown ribbon d
 | Check the ditch | Ditch detail | Ditch id | Conveyance share, sediment loss, and which yards drain to it |
 | Review the season | Community tile > Season | - | Complaints, standing over time, and containment spend against avoided events |
 
+- Yard, stack and ditch are pickers over what the farm already knows (`North yard · 0.4 ha · 60 m to ditch`, stacks by location, `Ditch D-1 · drains 2 yards`), with the yard the card was opened from preselected; the ditch is never typed as an id.
+- Containment methods come from a short priced list showing cost, crew hours and the estimated share after on each option; the stack destination picker computes the setback distance beside each choice and defaults to the first legal spot.
+
 ## Screens and panels
 
 - **Yard card:** containment as a word plus icon ("Uncontained", "Partial berm", "Contained"), ditch distance in metres against the setback, last rain in mm and days ago, and the routed share as a percentage with an estimate label.
@@ -53,6 +56,8 @@ The rain comes, and the yard you have been meaning to fix sends a brown ribbon d
 - **After commitment:** the containment state, the Night share, the notice and any complaint; the journal links to the yard and the ditch.
 - **Warnings:** heavy rain forecast with an uncontained yard, a stack within the setback, and standing falling.
 - **Never hide:** that the share is a model estimate from rain and containment, that the complaint follows the computed share, and that manure-application setbacks are a different rule from yard runoff setbacks - the card says which applies.
+- **Receipt:** containment and stack moves end on an in-dialog receipt - the state after, the cost posted, the crew hours used and the share the next rain will route - with "Do another" keeping the yard selected.
+- **The deal before commitment:** the containment dialog shows the cost, the hours, the share now against the estimated share after (a range) and the standing at risk before the order is placed; the forecast it is bought against is shown as a band, not a point.
 
 ## Progression and unlocks
 
@@ -80,6 +85,8 @@ The rain comes, and the yard you have been meaning to fix sends a brown ribbon d
 - Units: metres for distance, mm for rain, % for the share, and standing as a number with a scale.
 - Reduced motion: the route sketch is static and the share snaps to its value.
 - "Conveyance", "setback" and "standing" are explained once in plain language.
+- The Yard card, route sketch and containment dialog reflow to one column at 360 px with no horizontal scroll, and the contain and move chips keep 44 px touch targets.
+- Axe serious/critical clean on the Livestock desk with the containment dialog open; the visible label is the accessible name ("Contain the yard"), and the share's estimate status is in the text, not only in its colour.
 
 ## Player mental model and learnability
 
@@ -95,6 +102,8 @@ The rain comes, and the yard you have been meaning to fix sends a brown ribbon d
 - **Setback rules are confused** - prevention: the card labels whether the distance is a yard-runoff setback or a manure-application setback and links to each rule; recovery: the stack move preview checks the right one.
 - **Trust risk: the routed share is read as measured** - prevention: label it a modeled estimate with its inputs (rain, containment, yard area); recovery: the ditch detail shows the sediment that is actually settled.
 - **Containment is assumed to be permanent** - prevention: show condition and maintenance on the contained state; recovery: a failed berm appears as a work order.
+- **A "Contain" button disabled with no visible reason** - prevention: when crew hours or cash are short the button stays visible with the gap on its face ("needs 4 crew hours, 2 available today") and the default option is affordable; recovery: the queue shows the waiting order and the crew it needs.
+- **A missing routed share read as 0%** - prevention: before the first rain the card says "not yet routed - no rain recorded", distinctly from a settled 0%; recovery: the last rain event and its share stay on the card.
 
 ## Emotional experience and pacing
 
@@ -125,6 +134,11 @@ The rain comes, and the yard you have been meaning to fix sends a brown ribbon d
 - [ ] A complaint, when it fires, names the yard, the rain and the share at the time, and links to the enabling action.
 - [ ] The card distinguishes yard-runoff setbacks from manure-application setbacks.
 - [ ] Where containment is fixed by the engine at the only live caller, the UI must not promise that the player's containment actions change the Night routing - it must say what the player can actually change.
+- [ ] Containment and stack moves end in a receipt with the state after, the cost posted, the hours used and the share the next rain routes; "Do another" keeps the yard selected.
+- [ ] The containment dialog shows cost, crew hours, the current share against the estimated share after as a range, and the standing at risk before the order can be placed.
+- [ ] Yard, stack and ditch are pickers with readable labels; no raw ditch id is typed and the setback distance sits beside each destination choice.
+- [ ] An unavailable containment action stays visible with its reason (crew hours or cash), never a disabled button with an invisible cause.
+- [ ] The yard page at 360 px has no horizontal overflow, the containment dialog is axe serious/critical clean, and Escape closes it with focus returned to the Yard card.
 
 ## Core dependencies (out of scope)
 

@@ -45,6 +45,8 @@ You are protecting the crop you have bet the season on. Insurance should feel li
 | Pay premium | Policy card → Pay | Amount | Premium posted |
 | Renew | Policy card → Renew | - | Next-season policy |
 
+- Crop comes from the planted crops, coverage level is a select that shows its premium per level, and acreage is bounded by the insured crop's acres; the three dates are read from the live policy, never typed.
+
 ## Screens and panels
 
 - **Policy card:** crop, coverage level, acres, premium, due dates, status (active / lapsed / claim open), and a deadline countdown.
@@ -65,6 +67,8 @@ You are protecting the crop you have bet the season on. Insurance should feel li
 - **Denial:** reason plus an appeal path.
 - **Fraud notice:** a plain-language notice when a claim is flagged; the player can respond.
 - **One source of truth:** the policy card shows the dates published by the live policy record; the UI must not mix in old promotional dates.
+- **Receipt, in the dialog:** reporting acreage or paying premium leaves a stamped receipt on the deadline row (acres, day X of Y, premium posted), and the claim wizard ends on its own adjuster-status receipt instead of closing silently.
+- **Deal visible before commitment:** before buying, the policy dialog shows coverage, price and premium together with the three deadlines and the exclusions in plain words; before filing, the claim wizard shows the estimated indemnity labelled as an estimate.
 
 ## Progression and unlocks
 
@@ -98,6 +102,8 @@ You are protecting the crop you have bet the season on. Insurance should feel li
 - Forms have field hints and error links.
 - Reduced motion.
 - Screen-reader step announcements in the wizard.
+- At 360 px the deadline rail, claim wizard steps and indemnity lines stack in one column with 44 px step controls and no horizontal overflow.
+- Axe serious/critical clean in the claim wizard and policy detail; each deadline row's accessible name includes its date and action, matching the visible text.
 
 ## Player mental model and learnability
 
@@ -113,6 +119,8 @@ You are protecting the crop you have bet the season on. Insurance should feel li
 - **Assuming prevented planting pays like a normal loss** - prevention: the claim type shows the 55% factor as a separate path with its own explanation; recovery: the adjuster report shows the calculation.
 - **Reading an old promotional date** - prevention: the card shows only the live policy dates; recovery: the detail links each date to the policy record.
 - **Treating a denial as final** - prevention: every denial carries a reason and an appeal button; recovery: the appeal panel keeps the grounds and timeline.
+- **A greyed "File claim" with no reason** - prevention: the button names the missing prerequisite (no loss evidence, no acreage report, policy lapsed); recovery: each reason links to the evidence form or the report action.
+- **A missing indemnity value read as $0** - prevention: before settlement the line says "estimate" and an unknown component prints "not published"; recovery: the adjuster report shows each formula term when it settles.
 
 ## Emotional experience and pacing
 
@@ -144,6 +152,12 @@ You are protecting the crop you have bet the season on. Insurance should feel li
 - [ ] Denials are explained and appealable.
 - [ ] Premium billing and indemnity receipts post once.
 - [ ] The AI cockpit can replay the policy year.
+- [ ] No raw tool name, JSON or policy id appears on the policy card, deadline rail or claim wizard; the policy is named by crop and coverage level.
+- [ ] Every number is bounded and unit-labelled (acres, $, %, days), and the premium is read-only from the policy.
+- [ ] The three live deadlines show dates and one-click actions, and buying shows coverage against premium before commitment.
+- [ ] The claim wizard ends in a receipt with the indemnity math labelled estimate → settled.
+- [ ] At 360 px there is no horizontal overflow, targets are 44 px, and axe is serious/critical clean.
+- [ ] A test names the prevented-planting 55% path and the lapsed-deadline recovery.
 
 ## Core dependencies (out of scope)
 

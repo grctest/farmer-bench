@@ -1,12 +1,8 @@
 /**
- * D-owned per-zone commit effects for plant/fertilize/spray/harvest/irrigate.
- *
- * C owns the coverage loop + `applyZoneCompletion` geometry in
- * `scheduler/zone-commit.ts` (untouched). This module is called alongside it
- * from `scheduler/index.ts` (D-owned call sites): on each `ZONE_COMPLETE` it
- * applies exactly one zone's D/E agronomy, idempotently via `committedZones`.
- * Legacy whole-field completions are skipped for zoned D/E orders so effects
- * are never double-applied. `standard` (no `zones` key) returns untouched.
+ * Per-zone commit effects for plant/fertilize/spray/harvest/irrigate, called
+ * alongside the coverage loop: each `ZONE_COMPLETE` applies exactly one zone's
+ * agronomy idempotently via `committedZones`, and zoned orders skip the legacy
+ * whole-field path so effects are never double-applied.
  */
 import grainHandlingCatalogData from '../catalog/data/grain-handling.json' with {
   type: 'json',
@@ -15,7 +11,7 @@ import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import type { CropCatalog } from '../catalog/schemas.ts';
 import { CROP_PROTECTION_LABELS } from './application-constraints.ts';
 import { calibrationOverdue } from './calibration.ts';
-import { clockAtTick, type SimClock } from './clock.ts';
+import type { SimClock } from './clock.ts';
 import {
   clampVarietyGddTarget,
   daysBeforeMaturityForStand,
@@ -32,6 +28,13 @@ import {
   STUBBLE_RESIDUE_FRACTION,
   seedLotEstablishmentFactor,
 } from './crop-completion.ts';
+import {
+  completedHarvestSprays,
+  harvestBeeHazardFactor,
+  harvestPollinationValueFactor,
+  harvestShatterFactor,
+  sclerotiniaHarvestSettlement,
+} from './crop-completion-harvest.ts';
 import { settleCropNutrientsAtHarvest } from './crop-nutrients.ts';
 import {
   nitrogenRetentionEfficacyForOrder,
@@ -89,6 +92,7 @@ import type { SplitNStage } from './nutrient-timing.ts';
 import { handHarvestLabourRequirementForCrop } from './scheduler/capacity.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import { applyNutrients } from './soil.ts';
+import { queueZoneCommitDelta } from './spatial/grid-tick.ts';
 import {
   applyFertilizerToZones,
   applyLimeToZones,
@@ -286,6 +290,8 @@ export interface ZonedHarvestSettlement {
   readonly storageQuality: InventoryStorageQualityState | undefined;
   readonly wetHolding: WetHoldingClockFields | undefined;
   readonly harvestedYieldPerAcre: number;
+  /** Calibrated shatter multiplier folded into the field-loss share. */
+  readonly shatterFactor: number;
   readonly harvestResidueKgHa: number;
   readonly strawKg: number;
   readonly nutrientSettlement: ReturnType<typeof settleCropNutrientsAtHarvest>;
@@ -293,15 +299,9 @@ export interface ZonedHarvestSettlement {
 }
 
 /**
- * Settles one harvested zone's lot fields from persisted stand truth.
- * Purpose: the zoned commit path must price the same moisture, grade, sprout,
- * DON, combine, contract, storage, straw and nutrient-export facts as the
- * whole-field settlement instead of minting a bare reference-price lot.
- * Owner: zone harvest commit.
- * Sync: every magnitude comes from the same shared helpers the whole-field
- * settlement uses; this function only selects the zone stand/soil and folds
- * the factors together. The whole-field caller is not yet routed through it
- * because `crop-completion-harvest.ts` is outside this change's file scope.
+ * Settles one harvested zone's lot fields from persisted stand truth, pricing the
+ * same moisture, grade, sprout, DON, combine, contract, storage, straw and
+ * nutrient-export facts as whole-field settlement through the same shared helpers.
  */
 export function settleZonedHarvest(input: {
   readonly state: FarmState;
@@ -468,44 +468,10 @@ export function settleZonedHarvest(input: {
   let diseaseValueFactor = 1;
   let diseaseGrade: string | null = null;
   let donRiskPct: number | undefined;
+  const harvestSprays = completedHarvestSprays(state, field.id, stand, clock);
   if (cropId === 'winter_wheat' || cropId === 'barley') {
-    const standStartOrdinal = stand.plantingYear * 365 + stand.plantingDay;
-    const harvestOrdinal = clock.yearIndex * 365 + clock.day;
-    const completedSprays = state.workOrders.flatMap((past) => {
-      const sprayEffect = past.effectData;
-      const completedTick = past.lastProgressTick;
-      if (
-        past.fieldId !== field.id ||
-        past.operation !== 'spray' ||
-        past.status !== 'complete' ||
-        sprayEffect?.kind !== 'spray_field' ||
-        typeof completedTick !== 'number' ||
-        !Number.isSafeInteger(completedTick)
-      ) {
-        return [];
-      }
-      const applied = clockAtTick(completedTick);
-      const completedOrdinal = applied.yearIndex * 365 + applied.day;
-      if (
-        completedOrdinal < standStartOrdinal ||
-        completedOrdinal > harvestOrdinal
-      ) {
-        return [];
-      }
-      return [
-        {
-          productId: sprayEffect.productId,
-          ...(sprayEffect.growthStageAtApplication === undefined
-            ? {}
-            : {
-                growthStageAtApplication: sprayEffect.growthStageAtApplication,
-              }),
-          completedOrdinal,
-        },
-      ];
-    });
     const sprayedAtHead = fungicideSprayedAtHead({
-      sprays: completedSprays,
+      sprays: harvestSprays,
       ...(stand.predictedFloweringDay === undefined
         ? {}
         : {
@@ -530,7 +496,25 @@ export function settleZonedHarvest(input: {
     diseaseGrade = timing.grade;
     donRiskPct =
       diseasePressure > 0 ? Math.round(diseasePressure * 100) : undefined;
+  } else if (cropId === 'dry_bean' || cropId === 'sunflower') {
+    // Sclerotinia settles on the zoned path exactly as on the whole field:
+    // same profile band, same protectant window, same grade ceiling.
+    const sclerotinia = sclerotiniaHarvestSettlement({
+      cropId,
+      stand,
+      sprays: harvestSprays,
+    });
+    diseasePressure = sclerotinia.diseasePressure;
+    diseaseValueFactor = sclerotinia.diseaseFactor;
+    diseaseGrade = sclerotinia.diseaseGrade;
   }
+  // A bloom insecticide with colonies foraging destroys pollination on both
+  // paths; fold it into the same disease factor the whole-field path uses.
+  diseaseValueFactor *= harvestBeeHazardFactor({
+    state,
+    sprays: harvestSprays,
+    clock,
+  }).factor;
   const sproutDamagePct =
     cropId === 'winter_wheat'
       ? sproutDamagePctForHarvest({
@@ -562,12 +546,24 @@ export function settleZonedHarvest(input: {
       field.specialtyIdentity?.programmeId,
       hasContract,
     );
+  // The zone carries the same hive service and bloom weather as the field it
+  // sits in. Hive density is priced over the whole field, so two zones cannot
+  // each claim the full apiary.
+  const pollinationFactor = harvestPollinationValueFactor({
+    state,
+    fieldId: field.id,
+    cropId,
+    acres: field.acres,
+    clock,
+    weather: cutWeather,
+  });
   const valueFactor =
     quality.valueFactor *
     diseaseValueFactor *
     sproutFactor *
     overN.valueFactor *
-    contractFactor;
+    contractFactor *
+    pollinationFactor;
   const gradeCeiling = worstGrade([
     quality.grade,
     diseaseGrade,
@@ -614,8 +610,22 @@ export function settleZonedHarvest(input: {
           daysDelayed,
           baseLossPct: HARVEST_BASE_LOSS_PCT,
         });
+  // The shatter denominator is the same biological yield the zoned lot mints
+  // from, so the calibrated soybean curve prices identically on both paths.
+  const biologicalYieldPerAcre = zoneHarvestYieldPerAcre(
+    stand,
+  ).biologicalYieldPerAcre;
+  const shatterFactor = harvestShatterFactor({
+    cropId,
+    harvestMoisturePct: rawMoisturePct,
+    daysDelayed,
+    biologicalYieldPerAcre,
+    isProduceHarvest: profile?.handling_class === 'produce',
+  });
   const fieldLossPct =
-    100 * (1 - (1 - moistureLossPct / 100) * exposureQuantityFactor);
+    100 *
+    (1 -
+      (1 - moistureLossPct / 100) * shatterFactor * exposureQuantityFactor);
   const { harvestedYieldPerAcre } = zoneHarvestYieldPerAcre(stand, {
     daysDelayed,
     combineLossPct,
@@ -667,6 +677,7 @@ export function settleZonedHarvest(input: {
     storageQuality,
     wetHolding,
     harvestedYieldPerAcre,
+    shatterFactor,
     harvestResidueKgHa,
     strawKg,
     nutrientSettlement,
@@ -681,12 +692,9 @@ export function settleZonedHarvest(input: {
  * already-applied stand is a no-op.
  */
 /**
- * Books one zoned flower cut's labour with the same authority as the
- * whole-field path. Purpose: a zoned cut settlement must not mint bunches for
- * free; the per-zone scope keeps each zone's cut distinct instead of deduping
- * into the first zone's posting. Owner: zone harvest commit. Sync: a worker
- * posting carries the wage accrual; otherwise the published hand-harvest rate
- * posts one labour/cash ledger line.
+ * Books one zoned flower cut's labour with the same authority as the whole-field
+ * path; the per-zone scope keeps each cut distinct instead of deduping into the
+ * first zone's posting.
  */
 function settleZoneFlowerCutLabour(
   state: FarmState,
@@ -975,11 +983,8 @@ export function applyZoneDECommit(
             : planted,
         );
       } catch (error) {
-        // Fail loudly: swallowing this converts a programming error into a
-        // silently unplanted zone while the order still books. Expected skips
-        // (immature, blocked, missing zone) return early above; only
-        // unexpected failures reach this tool boundary, and task 06 will
-        // convert them into HARNESS_ERROR envelopes.
+        // Fail loudly: swallowing this would turn a programming error into a silently
+        // unplanted zone while the order still books. Expected skips return early above.
         throw new Error(
           `zone commit failed for order ${order.id} zone ${zoneId} (plant): ${error instanceof Error ? error.message : String(error)}`,
           { cause: error },
@@ -1540,6 +1545,54 @@ function toZonePlots(
   });
 }
 
+/**
+ * Emits the per-zone soil/spray delta a commit produced into the grid tick's
+ * pending queue, so N/P/K, pH/OM and spray deposit reach the rasters the burn
+ * and phytotoxicity kernels read. Only grid-enabled fields queue; a standard
+ * field has no raster truth to feed.
+ */
+function queueZoneRasterDeltas(
+  field: FarmState['fields'][number],
+  fieldId: string,
+  plots: readonly ZonePlot[],
+  log: readonly ZoneApplicationLogEntry[],
+): void {
+  if (field.gridRef === undefined) return;
+  for (const plot of plots) {
+    const prior = field.zoneSoils?.[plot.id] ?? field.soil;
+    const delta = {
+      fieldId,
+      zoneId: plot.id,
+      nitrogenKgHa: plot.soil.nitrogenKgHa - prior.nitrogenKgHa,
+      phosphorusKgHa: plot.soil.phosphorusKgHa - prior.phosphorusKgHa,
+      potassiumKgHa: plot.soil.potassiumKgHa - prior.potassiumKgHa,
+      ph: plot.soil.ph - prior.ph,
+      organicMatterPct: plot.soil.organicMatterPct - prior.organicMatterPct,
+    };
+    if (
+      delta.nitrogenKgHa !== 0 ||
+      delta.phosphorusKgHa !== 0 ||
+      delta.potassiumKgHa !== 0 ||
+      delta.ph !== 0 ||
+      delta.organicMatterPct !== 0
+    ) {
+      queueZoneCommitDelta(delta);
+    }
+  }
+  for (const entry of log) {
+    if (entry.kind !== 'spray') continue;
+    const label = CROP_PROTECTION_LABELS[entry.productId];
+    if (label === undefined || !(label.maxRateLPerAcre > 0)) continue;
+    const applied = entry.depositLPerAcre ?? entry.ratePerAcre;
+    if (!(applied > 0)) continue;
+    queueZoneCommitDelta({
+      fieldId,
+      zoneId: entry.zoneId,
+      sprayDeposit: applied / label.maxRateLPerAcre,
+    });
+  }
+}
+
 /** Writes E-kernel plot truth back to zone soils/spray maps + audit log. */
 function writeZonePlots(
   state: FarmState,
@@ -1567,6 +1620,7 @@ function writeZonePlots(
     (candidateField) => candidateField.id === fieldId,
   );
   if (field === undefined) return next;
+  queueZoneRasterDeltas(field, fieldId, plots, log);
   const zoneSoils: Record<string, FarmState['fields'][number]['soil']> = {
     ...(field.zoneSoils ?? {}),
   };

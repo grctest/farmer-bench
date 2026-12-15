@@ -37,6 +37,9 @@ Read the season like a florist: see the holiday demand spikes coming, time your 
 | Sell bunches | Market board > buyer > "Sell" | Lot, quantity (bounded by capacity) | Posts the engine quote, debits the lot |
 | Hold in cooler | Bunch lot > "Store" | Cooler slot | Slows vase-life loss |
 | Discount or dispose | Bunch lot > "Clear" | Lot | Sells at the cull or clearance price, or disposes |
+| Pick sale quantity | Sale dialog > Quantity | Whole bunches, 1 to min(lot, capacity left), default capacity left | Shows the quote for that quantity and any bunches that will queue |
+| Set target day | Season Planner > Target day | Day picker inside the holiday window, default the recommended cut day | Shows whether the cut lands before the peak |
+| Choose window | Price chart > Window | Select of 7, 30 or 90 days, default 30 | Redraws closes, band and holiday markers |
 
 ## Screens and panels
 
@@ -53,6 +56,8 @@ Read the season like a florist: see the holiday demand spikes coming, time your 
 - **After commitment:** journal line ("Sold 210 bunches into the peak at $104.20 - capacity 210/240"), the realized price versus forecast, and the updated stock.
 - **Warnings:** "Holiday peak is 3 days away - your flowers need 5 more days", "Capacity nearly full - extra bunches will wait", "This lot has 2 vase days left".
 - **Never hide:** the forecast is a band, not a promise; unsold stock loses value; the daily cap.
+- **In-dialog receipt:** the sale keeps the result in the dialog - the settled quote, capacity used ("210 of 240"), realized price versus the forecast band, and the vase days left on the remainder - with "Sell another" and "Done".
+- **The deal before commitment:** the sale Review shows unit, quantity, per-bunch quote, capacity left and the lot's freshness on the sale day, with the forecast labelled a band "(estimate)" and the evening close the only settled number.
 
 ## Progression and unlocks
 
@@ -80,6 +85,8 @@ Read the season like a florist: see the holiday demand spikes coming, time your 
 - Forecast bands use pattern plus label, not color alone.
 - Vase-life countdowns are announced in words.
 - Reduced motion disables the chart draw animation and confetti at peak sales.
+- At 360 px the chart falls back to its table view and the planner stacks field, target day and capacity in one column; no horizontal overflow, and chart cursor, holiday badges and the quantity stepper keep 44 px targets.
+- Axe is clean of serious/critical findings on the market card and sale dialog, and the chart's accessible name matches its visible summary ("Price rose from 78 to 104 around the holiday").
 
 ## Player mental model and learnability
 
@@ -95,6 +102,8 @@ Read the season like a florist: see the holiday demand spikes coming, time your 
 - **Hitting the daily capacity ceiling** - prevention: the capacity strip shows sold versus limit per buyer; recovery: "Hold in cooler" or another buyer keeps the bunches from wilting.
 - **Holding wilting holiday stock too long** - prevention: the held-stock panel compares value today versus after the holiday; recovery: "Clear" discounts or disposes with the loss itemized.
 - **Trusting a forecast as a promise** - prevention: the band is labeled with pattern and uncertainty text; recovery: "View forecast accuracy" after a miss.
+- **A held lot's "value after the holiday" read as money in hand** - prevention: the projection is tagged "(estimate)" and sits beside the today value, not instead of it; recovery: the eventual write-down line shows the real number and the held-stock panel reconciles it.
+- **A full capacity silently dropping the sale quantity** - prevention: the quantity field caps at capacity left and says "240 max today - 30 will queue"; recovery: "Hold in cooler" keeps the queued bunches from losing a vase day.
 
 ## Emotional experience and pacing
 
@@ -126,6 +135,11 @@ Read the season like a florist: see the holiday demand spikes coming, time your 
 - [ ] The realized sale appears in the journal/inbox with price versus forecast.
 - [ ] A failed sale or spoiled lot is explained and visible.
 - [ ] Workers needed for a holiday spike are shown with their cost.
+- [ ] No raw tool name, JSON or market id appears on the chart or sale dialog; the unit is always "bunches".
+- [ ] Every number is bounded and unit-labelled: quantity is capped by the lot and the daily capacity, the quote carries $/bunch, and the band is tagged "(estimate)".
+- [ ] Current state sits beside the choice: capacity sold versus limit and the lot's vase days are visible in the sale dialog.
+- [ ] The sale ends in an in-dialog receipt that sets the realized price next to the forecast band.
+- [ ] A 360 px render of the market card and sale dialog has no horizontal overflow and passes axe with no serious/critical findings.
 
 ## Core dependencies (out of scope)
 

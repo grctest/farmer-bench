@@ -39,6 +39,10 @@ You own the valve on the ditch side of your tiles, and you can choose: hold the 
 | Inspect the tile system | Field card > Tiles | Field | Design coefficient, condition, outlet state, and any asset service derate from a failed ditch or culvert |
 | Review the season | Field card > Season | - | Retained water days, work-window days lost, and the crop's response |
 
+- **Control specificity:** the Outlet control is a field picker (name, acres, outlet mode, blocked days) plus a three-state control (Open / Controlled / Blocked) and, in controlled mode, a retained-share target number input with a stepper; the work-window chip takes the operation from a select, not a free-text verb.
+- **Bounds, units, defaults:** the retained-share target is bounded by the cap and defaults to the current share, so a change is deliberate; the outlet defaults to the field's current mode, never to "blocked"; coefficient in mm/day, retention in %, days for the counter, all with unit chips.
+- **Picker over id:** fields are listed by name, acres and trafficability word; operations by their player verb ("Plant", "Haul", "Spray") rather than a tool id.
+
 ## Screens and panels
 
 - **Drainage block:** outlet mode as a switch with words, "Blocked 4 days", the retained share as a bar with its cap, the effective coefficient in mm/day against the design value, and trafficability as a pill with the engine's reason.
@@ -53,6 +57,8 @@ You own the valve on the ditch side of your tiles, and you can choose: hold the 
 - **After commitment:** the next tick's field moisture, the trafficability change, and a journal line naming the outlet action and the field.
 - **Warnings:** a wet stretch forecast while the outlet is blocked, work queued on a closed field, and a retained share near its cap (holding longer adds little).
 - **Never hide:** that retention is bounded, that the work window is the cost, and that a blocked outlet is not the same as a broken tile.
+- **In-dialog receipt:** the outlet change settles on a receipt in the dialog - field, old mode -> new mode, retained share before -> after as a model estimate, coefficient, estimated days to trafficability - with "Change another field" before Done.
+- **The deal is visible before commitment:** the confirmation sentence (share kept versus field closed) shows both sides above Confirm, so holding water is never chosen without its work-window cost on screen.
 
 ## Progression and unlocks
 
@@ -80,6 +86,9 @@ You own the valve on the ditch side of your tiles, and you can choose: hold the 
 - Units: mm/day for the coefficient, % for retention, days for the block counter.
 - Reduced motion: the moisture bar settles instantly and the work-window strip does not animate.
 - "Retention", "coefficient" and "trafficability" are explained once in plain language.
+- Keyboard: Field card -> Outlet control -> mode/target -> Review -> Confirm, with Escape closing the dialog and focus returning to the Drainage block; the outlet switch is a real radio group, arrow-key operable.
+- 360 px: the Drainage block rows (mode, blocked days, share bar, coefficient, trafficability) stack and wrap without horizontal overflow, and the mode control and Confirm are 44 px targets.
+- The outlet mode is words plus icon and the retained bar carries its number and cap as text; accessible names match the visible labels; axe is clean with the outlet dialog open.
 
 ## Player mental model and learnability
 
@@ -95,6 +104,9 @@ You own the valve on the ditch side of your tiles, and you can choose: hold the 
 - **The work-window estimate is read as a promise** - prevention: label it "likely open" and show the reasoning (current moisture and the drain rate); recovery: the chip updates each day.
 - **Trust risk: the retained share looks like a measurement** - prevention: label it a modeled share derived from days blocked and the cap; recovery: the season summary shows the water actually retained as the fields' moisture history.
 - **Holding too long is punished invisibly** - prevention: a warning when the share nears the cap and when queued work is waiting.
+- **The outlet target is disabled near the cap with no reason** - prevention: the target input stops at the cap and writes "holding longer adds little - the share is capped at 62%" beneath it, while Open stays enabled; recovery: the dialog explains the cap and offers opening as the path back to work.
+- **The "likely open" day is read as a promise** - prevention: the chip labels the day an estimate with the moisture and drain rate that produced it one tap away; recovery: the chip updates daily and the journal records the actual reopen.
+- **A failed-culvert derate is read as the player's block** - prevention: the tile detail separates "outlet blocked by you" from "asset derate" with different rows and icons, and a missing derived share shows "not available" instead of a guessed percentage; recovery: each row links to its own repair or outlet action.
 
 ## Emotional experience and pacing
 
@@ -126,6 +138,12 @@ You own the valve on the ditch side of your tiles, and you can choose: hold the 
 - [ ] Queued field work visibly waits on trafficability, with the reason and the next likely open day.
 - [ ] A failed asset derate is distinguished from a player-blocked outlet.
 - [ ] Where the engine does not publish the derived retention fraction, the card shows the share as "not available" and explains the coefficient instead.
+- [ ] The field is a picker showing acres and trafficability, and the outlet mode is a labelled radio group, not a raw id or free text.
+- [ ] The retained-share target is bounded by the cap, unit-labelled and defaulted to the current share.
+- [ ] The confirmation shows both sides - share kept and field closed - before commitment, and the receipt repeats them as settled-model values afterwards.
+- [ ] The retained share is labelled a model estimate with its cap wherever shown; the work-window day is labelled an estimate.
+- [ ] At 360 px the Drainage block has no horizontal overflow, targets are 44 px, and axe is clean with the outlet dialog open.
+- [ ] A test names the behaviour: blocking raises the share and closes the field, opening drains it, and a failed culvert is shown as a derate distinct from the player's block.
 
 ## Core dependencies (out of scope)
 

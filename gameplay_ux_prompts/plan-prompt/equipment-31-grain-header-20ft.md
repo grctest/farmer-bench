@@ -44,6 +44,10 @@ You are cutting your first small-grain and soybean harvest with a 20-foot header
 | Lay up | Header detail → Winter lay-up | Shed | Stored, protected from weather |
 | Sell / auction | Header detail → Sell | Sale type | Proceeds after fees |
 
+- **Control specificity:** Adjust settings is one slider per setting with the published window marked on the track and a numeric field beside it; Mount / switch is a combine picker that shows each combine's current header, so a switch is a comparison rather than a blind choice.
+- **Bounds, units, defaults:** reel speed, height, concave and fan default to the middle of their published windows, clamp on blur and carry their units; ground speed is bounded to the 8 kph capability.
+- **Picker over id:** field, combine, header and operator are chosen from the farm's lists with current state (acres, mounted header, hours); no header or combine id is typed.
+
 ## Screens and panels
 
 - **Shop card:** 20 ft (6.1 m), combine-mounted, crop chips for soybean, winter wheat, oats, barley, canola and dry bean. Three labelled prices, "7-day delivery", and a starting-condition note.
@@ -62,6 +66,8 @@ You are cutting your first small-grain and soybean harvest with a 20-foot header
 - **Wet grain:** "Moisture 18% - store only after drying" with a dryer link.
 - **Full bin:** "Bin full - unload elsewhere or sell."
 - **Wear:** condition chip on the header; low condition raises loss and breakdown risk.
+- **In-dialog receipt:** after the pass the dialog keeps a receipt - field, acres, bushels, moisture, grade, header loss, settings loss, mismatch penalty and dollars - with "Cut another field" and "Store or dry".
+- **The deal is visible before commitment:** the harvest dialog shows the 1-hour switch as lost field time, the tank room, the moisture gate and the loss preview in bu and $, labelled an estimate, before Start enables.
 
 ## Progression and unlocks
 
@@ -95,6 +101,8 @@ You are cutting your first small-grain and soybean harvest with a 20-foot header
 - Settings hints are short sentences.
 - Reduced motion for the pass animation.
 - Screen-reader announcements when loss changes materially.
+- At 360 px each setting keeps its slider, window marker and loss line together in one column with no horizontal overflow; arrow-key changes announce the new value and unit.
+- Accessible names match visible content ("Reel speed 420 rpm", "Loss 12 bu") and axe reports no serious or critical violations with the harvest dialog open; slider thumbs and confirm buttons are 44 px targets.
 
 ## Player mental model and learnability
 
@@ -110,6 +118,8 @@ You are cutting your first small-grain and soybean harvest with a 20-foot header
 - **Forcing the header onto a crop it does not cover** - prevention: the harvest dialog shows red crop chips and the ~18% loss estimate in bushels and dollars before the confirm; recovery: the confirm repeats the warning and the lot card attributes the lost bushels to the header.
 - **Losing a settings change after a rejection** - prevention: validate reel, height, concave and fan against the published window inline; recovery: keep every entered value and link the error to the field.
 - **Trusting the loss preview as final** - prevention: label it an estimate and keep the graded lot card visually separate; recovery: the journal places the preview beside the booked loss.
+- **A setting outside the window looks accepted** - prevention: the window is shown inline and the value becomes a field error with the allowed range on blur; recovery: the last valid value is kept and the error links to the field.
+- **The tank gauge read as the stored bushels** - prevention: the pass card separates tank fill from the stored lot and makes unload an explicit step; recovery: the storage handoff shows bushels before and after.
 
 ## Emotional experience and pacing
 
@@ -142,6 +152,11 @@ You are cutting your first small-grain and soybean harvest with a 20-foot header
 - [ ] Wear, repair and lay-up are reachable and settle once.
 - [ ] The lot card shows bushels, moisture and grade after the pass.
 - [ ] The AI cockpit can replay the same decisions and losses.
+- [ ] No raw header, combine or setting id appears; settings read as named controls with units.
+- [ ] Every setting is bounded to its published window, defaults mid-window and shows its unit.
+- [ ] The loss preview is labelled an estimate in bu and $, and the lot card keeps the booked loss separate from it.
+- [ ] The harvest dialog ends in a receipt with the loss breakdown and a next step.
+- [ ] A test asserts forcing a non-covering header books a real loss in the lot and its sale value.
 
 ## Core dependencies (out of scope)
 

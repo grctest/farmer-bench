@@ -38,6 +38,8 @@ Follow a sack of grain from field to silo to truck - every hand it touched writt
 | Submit residue test | Lot drawer > Residue | Lot, sample | Outcome ties to the lot's lineage |
 | Sell with chain | Holdings > lot > Sell | Lot, buyer | Preview shows confidence and rejection risk |
 
+- Custody step inputs are specific controls: a step-type select, a place picker from the farm's known storage and field locations, a date bounded to the lot's own timeline (no date before harvest), and a handler picker from the crew - never a free-text id.
+
 ## Screens and panels
 
 - **Traceability card:** counts of complete, gapped and unaudited lots, plus a "Run audits" button.
@@ -53,6 +55,8 @@ Follow a sack of grain from field to silo to truck - every hand it touched writt
 - **After commitment:** audit report, updated chain badge, residue outcome, sale receipt with a confidence line.
 - **Warnings:** "This lot has a custody gap - the buyer may reject it", "Residue sample has no lineage - the result will be treated as unverified", "A completed chain improves acceptance".
 - **Comparison:** after a rejection, show "the same lot with a complete chain was accepted at X" as a learning recap.
+- **In-dialog receipt:** an audit or a gap repair ends on a receipt stage in the same drawer - verdict, gaps fixed, confidence before and after - with "Audit another lot"; it stays until dismissed.
+- **Deal visible before commitment:** the sale preview shows chain status, rejection risk and confidence beside the confirm button, and states plainly that a gap can lower the price or refuse the lot, before the player sells.
 
 ## Progression and unlocks
 
@@ -80,6 +84,9 @@ Follow a sack of grain from field to silo to truck - every hand it touched writt
 - Chain status uses text labels plus shapes.
 - Rejection risk is stated in words and as a percentage.
 - Reduced motion disables timeline draw animations.
+- The lineage drawer is keyboard-navigable: arrow keys move between timeline nodes, Enter opens a node's evidence, Escape closes the drawer and returns focus to the lot row.
+- At 360 px the timeline collapses to a single-column list with dates and places wrapping under each node; the audit report table scrolls inside its own region, never the page, and fix buttons stay 44 px.
+- Axe is clean (no serious/critical) on the lot drawer and the audit report, and each node's accessible name includes its date and place, not just an icon.
 
 ## Player mental model and learnability
 
@@ -95,6 +102,8 @@ Follow a sack of grain from field to silo to truck - every hand it touched writt
 - **Ignoring a gap because the sale still goes through** - prevention: the sale preview shows the rejection-risk note beside the confidence chip; recovery: "View gaps" then "Fix and re-audit".
 - **Trusting a residue result with no lineage** - prevention: the result is labeled "unverified" when unattached; recovery: "Attach the sample record".
 - **Reading an audit verdict as a permanent stamp** - prevention: the report is dated and the chain can change after it; recovery: re-audit is one button from the lot drawer.
+- **A missing custody record read as no loss** - prevention: an absent quantity or a blank evidence field displays "not recorded", never 0 bu or a grey check; recovery: the gap row names what is missing so it can be recorded.
+- **Drawer trap with no exit** - prevention: Escape closes the lineage drawer, focus returns to the lot row, and the "Fix" sub-dialog has its own close button; recovery: a discard guard only when a repair draft is unsaved.
 
 ## Emotional experience and pacing
 
@@ -126,6 +135,11 @@ Follow a sack of grain from field to silo to truck - every hand it touched writt
 - [ ] Residue outcomes show how lineage affected the result.
 - [ ] A rejected lot keeps its report and offers a next valid action.
 - [ ] The result appears in the journal and inbox and links to the lot and report.
+- [ ] No raw tool name, custody record id or JSON appears on the timeline; ids are confined to a disclosure.
+- [ ] A custody step form defaults the place and handler from the lot's last known location and the assigned crew, and every date is bounded by the lot's timeline.
+- [ ] The sale preview states confidence and rejection risk before commitment, and the audit ends on an in-dialog receipt with a next action.
+- [ ] The lineage drawer is axe-clean, has no horizontal overflow at 360 px, and closes on Escape with focus returning to the lot row.
+- [ ] A test names the gap behaviour: an unrecorded custody step renders as missing, never as complete.
 
 ## Core dependencies (out of scope)
 

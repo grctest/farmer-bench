@@ -231,12 +231,8 @@ function workingMachineId(
 }
 
 /**
- * Resolves a harvest order's header machine from its persisted binding.
- * Purpose: a header is inventoried separately from the combine, so it must
- * receive wear/hazard from the same progressed hours as its power unit.
- * Owner: engine/machinery-system; reads only the order's state stamps and the
- * fleet, never catalog labels supplied by a caller. Sync: the id lookup must
- * accept both machineId and equipmentId, matching `workingMachineId`.
+ * Header machine for a harvest order, read from its persisted binding so a
+ * separately inventoried header takes wear from the same progressed hours.
  */
 function workingHeaderMachineId(
   state: FarmState,
@@ -275,11 +271,8 @@ export function createMachinerySystem(
       const grounded = new Set<string>();
       const dry = new Set<string>();
       const lowReserve = new Set<string>();
-      // A field that freezes after a valid order was created is paused, not
-      // simply worn harder. Resolve trafficability from persisted soil at the
-      // wear pass so a late freeze stops the job before wear/fuel are applied;
-      // a disclosed trafficOverride deliberately continues on the priced
-      // forced-work path.
+      // A field that freezes after a valid order was created is paused, not worn
+      // harder: resolve trafficability at the wear pass; a disclosed trafficOverride continues.
       const frozenPaused = new Set<string>();
       for (const order of next.workOrders) {
         if (
@@ -308,11 +301,8 @@ export function createMachinerySystem(
           frozenPaused.add(order.id);
         }
       }
-      // Night failure path: a bounded seeded ignition roll for machines that
-      // worked this tick. The catalog `fire` event path (events system) owns
-      // the work-order/scheduler ignition; this owns the Night failure roll.
-      // Both converge on `applyMachineFireDamage` so condition, downtime and
-      // NAV coupling stay identical.
+      // Night failure path: a bounded seeded ignition roll for machines that worked this
+      // tick, converging with the catalog `fire` path on `applyMachineFireDamage`.
       const fireBurned = rollMachineFireIgnition(next, clock, seed);
       const nextMachines = next.machinery.machines.map((machine) => {
         if (fireBurned.has(machine.machineId)) {
@@ -430,12 +420,8 @@ export function createMachinerySystem(
           if (fuelDraw.dry) dry.add(machine.machineId);
           if (fuelDraw.lowReserve) lowReserve.add(machine.machineId);
         }
-        // Issued PPE lowers the bound operator's exposure to the same hazard
-        // that drives the global injury roll, so it discounts the machine's
-        // breakdown probability without inventing a new calibrated constant.
-        // Headers roll their own cutterbar/strike curve on the same worked
-        // hours instead of the power-unit hazard, so header-only neglect
-        // breaks the header even behind a serviced combine.
+        // Issued PPE discounts breakdown probability through the same hazard as the
+        // global injury roll, without a new constant. Headers roll their own curve on the same hours.
         const probability = machineBreakdownProbability(
           isHeaderMachine(machine)
             ? headerBreakageHazard(machine, hours) * ppeHazardFactor(next)
@@ -794,13 +780,8 @@ function fuelRateLPerHour(
 }
 
 /**
- * Distance-based tank burn for a road haul, or null when the operation belongs
- * on the hours-based field-work basis. Purpose: make the catalog's published
- * `fuel_l_per_km` the live rate for trucks instead of the 10 L/h fallback, so
- * distance and tank draw agree. Owner: the machinery/fuel domain; distance is
- * derived from the order's persisted destination and loads from its bushels,
- * never from caller economics. Sync: the destination table must match
- * `haulDistanceKmForDest`, and the load count must match `truckLoadsForBushels`.
+ * Distance-based tank burn for a road haul (catalog `fuel_l_per_km`), or null when the
+ * operation belongs on the hours-based field-work basis.
  */
 function roadHaulBurnL(
   machine: FarmState['machinery']['machines'][number],
@@ -880,14 +861,8 @@ export interface WorkOrderBurnInput {
 }
 
 /**
- * Litres burned by a progressed work order, priced nowhere but shared with
- * the machinery tick's tank draw so fuel cost and physical burn agree.
- *
- * Purpose: implements whose catalog row publishes neither a tank nor a burn
- * rate (the mechanical weeder among them) draw diesel from the bound tractor,
- * not from a phantom on-board tank. Owner: machinery/fuel domain. Sync: the
- * null-capacity rows in `catalog/data/equipment.json` are the authority; a
- * machine that was actually refuelled keeps its legacy burn basis.
+ * Litres burned by a progressed work order, shared with the machinery tick's tank
+ * draw; tankless implements draw from the bound tractor.
  */
 export function workOrderFuelBurnL(input: WorkOrderBurnInput): number {
   const { state, machineId, operation, hours, clock } = input;
@@ -1060,13 +1035,8 @@ function operatorCanResumeRepair(
 }
 
 /**
- * Returns machines whose repair downtime elapsed back to service.
- *
- * Resume-on-repair is persisted state (B489): the order ids stored by the
- * repair tool on the machine are the only orders this pass resumes. Each is
- * resumed once, only while still operator-paused on the same machine with a
- * usable retained operator; the record is cleared in the same write so a
- * replay cannot resume or charge twice.
+ * Returns machines whose repair downtime elapsed back to service. The persisted
+ * resume-on-repair ids are resumed once each, then cleared in the same write.
  */
 function completeReadyRepairs(state: FarmState, clock: SimClock): FarmState {
   let changed = false;
@@ -1267,12 +1237,8 @@ function applyCalibrationConsequences(
         order.operation !== 'bale_forage' &&
         order.operation !== 'bale_straw')
     ) {
-      // A never-calibrated planter or tillage machine is overdue by
-      // construction: calibrationOverdue treats a missing stamp as never
-      // calibrated, so the debit must be visible there too. Till is included
-      // because the tyre and cultivator-depth uplift applies without a stamp,
-      // and their cause-level notices must not be skipped. Other kinds keep
-      // their legacy "no seam, no consequence" path.
+      // A never-calibrated planter or tillage machine is overdue by construction: a missing
+      // stamp reads as never calibrated, and till's tyre/depth uplift applies without one.
       continue;
     }
     const overdue = (kind: CalibrationKind): boolean =>
@@ -1695,12 +1661,8 @@ export function nightFireEventId(
 export const MACHINE_NIGHT_FIRE_ANNUAL_PROBABILITY = 0.02;
 
 /**
- * Bounded seeded Night ignition roll over machines that worked this tick.
- * Purpose: the Night failure path for fire — hot, worked machines can catch
- * while the catalog `fire` event path covers the exogenous ignition. Owner:
- * machinery system. Sync: draws on the `events` stream under a dedicated
- * `machine-fire` coordinate, so no existing stream draw shifts; laid-up and
- * already-out-of-service machines never ignite.
+ * Bounded seeded Night ignition roll over machines that worked this tick, on a
+ * dedicated `machine-fire` coordinate; laid-up and out-of-service machines never ignite.
  */
 function rollMachineFireIgnition(
   state: FarmState,
@@ -1747,12 +1709,8 @@ function rollMachineFireIgnition(
 export const TILLAGE_IMPLEMENT_BREAKAGE_MAX_PROBABILITY = 0.12;
 
 /**
- * Bounded Night structural-break hazard for a worked tillage implement.
- * Purpose: a worn implement working a deep pass can break its own frame even
- * behind a serviced tractor; the roll is keyed by the implement id at the
- * caller, so a broken frame cannot be absorbed into the power-unit hazard.
- * Owner: machinery system; Sync: hours and condition are state-derived and
- * every output is clamped before the caller compares it with a seeded draw.
+ * Bounded Night structural-break hazard for a worked tillage implement, keyed by
+ * implement id so a broken frame is not absorbed into the power-unit hazard.
  */
 export function tillageImplementBreakageHazard(
   workedHours: number,
@@ -2017,13 +1975,8 @@ function settlePivotFireExposure(
 }
 
 /**
- * Night settlement for machine spill releases. Purpose: contained spills
- * settle their paid cleanup here — a `losses`/cash posting with a per-spill
- * `onceKey`, marked clean through `cleanMachineSpill` — separately from any
- * `repairMachine` condition quote. Uncontained reportable spills surface the
- * violation notice instead. Owner: machinery system. Sync: the spread field,
- * carrying implement id, and operator exposure persist from the machine's most
- * recent work order; paid cleanup is never re-posted by the spread stamp.
+ * Night settlement for machine spills: contained spills post their once-keyed cleanup,
+ * uncontained reportable ones surface a violation notice.
  */
 function settleMachineSpills(state: FarmState, clock: SimClock): FarmState {
   let ledger = state.ledger;
@@ -2191,13 +2144,8 @@ function settleMachineSpills(state: FarmState, clock: SimClock): FarmState {
 }
 
 /**
- * Night yard-tank weep: the persisted `fuel_tank` structure condition draws
- * down the yard diesel lot through `applyFuelTankLeakReserve`, and the day's
- * containment/cleanup is priced once through `postFuelTankLeakCostOnce`.
- * Purpose: the structure-to-litres mutation hook, applied here so the lot-side
- * shape (quantity/value only) stays compatible with the fuel/scenario wave.
- * Owner: machinery system. Sync: NAV follows through the reduced lot quantity;
- * the once-keyed helper owns the balanced repairs/fuel/cash posting.
+ * Night yard-tank weep: structure condition draws the yard diesel lot down and the
+ * day's containment/cleanup is priced once.
  */
 function applyYardTankLeak(state: FarmState, clock: SimClock): FarmState {
   const tank = state.structures.find(
@@ -2733,7 +2681,7 @@ function runScheduledMaintenance(state: FarmState): FarmState {
       code: 'SERVICE_DUE',
       message:
         `${machine.machineId} is due for its 100 h / 500 km service ` +
-        'by 2% of value + 12,000c; use schedule_maintenance',
+        'at the condition-gain repair quote; use schedule_maintenance',
     });
   }
 
@@ -2744,9 +2692,9 @@ function runScheduledMaintenance(state: FarmState): FarmState {
     if (machine === undefined) continue;
 
     // Charge the exact published routine-service quote the scheduling tool
-    // reports. A condition-gain repair quote belongs to `repair_machine`, not
-    // to preventive maintenance, so a quoted and a debited service agree at
-    // every condition (BT-05).
+    // reports: the condition-gain repair quote for the heal below, floored at
+    // the NAV that heal records, so a quoted and a debited service agree at
+    // every condition and servicing cannot mint book value (BT-05).
     const costCents = machineMaintenanceCostCents(machine);
     if (costCents > next.finance.cashCents) {
       next = {

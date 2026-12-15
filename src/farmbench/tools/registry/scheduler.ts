@@ -239,11 +239,8 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
         const active = state.workOrders.filter(
           (order) => order.status === 'active',
         ).length;
-        // Readout only (no behavior change): per paused order the first
-        // forecast tick clearing its resume gates (null when the supplied
-        // forecast never clears, which is the briefing's "no predicted
-        // clear tick"), plus the night-block resume telemetry and the live
-        // owner status line.
+        // Readout only: per paused order, the first forecast tick clearing its resume gates
+        // (null = no predicted clear tick), plus night-block resume telemetry and owner status.
         const pausedOrders = state.workOrders
           .filter((order) => isPaused(order))
           .map((order) => ({
@@ -941,12 +938,8 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        // Priced downstream effects: no observation is dead. A missing field
-        // record is priced first, independent of check kind and operator; a
-        // stand-count finding proposes the reseed, a spray-card finding files
-        // the drift record, a feed-audit finding orders the ration correction,
-        // a bin-probe finding docks spoiled grain, a calibration finding books
-        // the uniformity fix.
+        // Priced downstream effects: no observation is dead. A missing field record is priced
+        // first, independent of check kind and operator; each finding books its own follow-up.
         let followUpOrderId: string | undefined;
         let replantFeasible: boolean | undefined;
         let downstreamCode = 'VERIFY_PASS';

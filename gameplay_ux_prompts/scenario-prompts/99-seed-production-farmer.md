@@ -40,6 +40,9 @@ Your harvest is not grain - it is seed, and seed is a promise. Every lot carries
 | Plant | Field card > Plant | Field, crop, seed units, machine, operator | Plants; the SKU gate decides whether it is a seed crop |
 | Sell a lot | Lot board > Sell | Lot, outlet, quantity | Settles through the specialty path with a seed ticket |
 
+- **Pickers over ids:** lots are chosen from the Seed lot board by crop, variety and SKU badge, and fields by name and isolation margin - never a typed lot id or SKU id.
+- **Bounded numbers:** seed units are whole and capped by the field, isolation evidence takes a measured distance in metres bounded to the block, and the relicense price is read-only with the engine quote shown beside any typed value.
+
 ## Screens and panels
 
 - **Seed lot board:** rows with lot id, crop and variety, SKU badge (approved or not), purity state, isolation margin in metres, refuge %, license chip, quantity and value.
@@ -56,6 +59,8 @@ Your harvest is not grain - it is seed, and seed is a promise. Every lot carries
 - **Warnings:** isolation short, refuge short, saved seed with protected trait, unlicensed lot, lot downgraded.
 - **Honest gaps:** a purity test result that is not available yet is shown as pending, not guessed.
 - **Never hide:** that a breach downgrades versus blocks, or that the relicense quote comes from the engine.
+- **In-dialog receipt:** filing evidence, relicensing or selling ends in place - the gate result, the fine or quote lines, the ticket net with estimate/settled markers - with "File another" or "Sell another lot".
+- **Deal visible before commitment:** the plant preview shows the SKU gate result, isolation and refuge margins and the fine risk; the sale shows the ticket net before the lot settles; the relicense shows the engine quote before it posts.
 
 ## Progression and unlocks
 
@@ -86,6 +91,8 @@ Your harvest is not grain - it is seed, and seed is a promise. Every lot carries
 - The lot board has a table mode; the purity card has a text summary.
 - Reduced motion stops the margin bar animation; final values appear.
 - 8th-grade copy; "SKU", "isolation", "refuge", "purity", "relicense" and "trait" are explained on first use.
+- At 360 px the Seed lot board and seed ticket stack as labelled rows with no horizontal overflow; gate, relicense and sell controls keep 44 px targets and margins keep their metres and words.
+- Axe is clean (no serious/critical) on the Seed desk with the relicense drawer open, and each control's name matches its visible label ("File isolation record", "Sell lot").
 
 ## Player mental model and learnability
 
@@ -101,6 +108,8 @@ Your harvest is not grain - it is seed, and seed is a promise. Every lot carries
 - **A saved-seed fine posts twice** - prevention: the fine card shows one posting and its receipt; recovery: the journal links the single fine line.
 - **The relicense price is typed by the player and believed** - prevention: the field echoes the input as ignored and shows the engine quote; recovery: the receipt is the engine amount.
 - **A commercial grain lot is sold as seed** - prevention: the SKU badge on every lot; recovery: the ticket states the path it settled through.
+- **A pending purity test read as failed or zero** - prevention: the row says "pending" with the last known result and its date; recovery: the test action or the journal entry.
+- **A relicense field that looks like it sets the price** - prevention: any typed value is echoed as "ignored - the engine sets the price" beside the quote; recovery: the receipt shows the engine amount.
 
 ## Emotional experience and pacing
 
@@ -131,6 +140,11 @@ Your harvest is not grain - it is seed, and seed is a promise. Every lot carries
 - [ ] A saved-seed refusal offers the relicense path and its engine quote.
 - [ ] The relicense field marks any typed price as ignored.
 - [ ] The seed ticket settles through the specialty path and says so.
+- [ ] No raw tool name, JSON or id appears on the Seed lot board, purity card or seed ticket; lots are picked by crop, variety and SKU.
+- [ ] Planting shows the SKU gate, isolation and refuge margins before it commits, and a saved-seed refusal keeps the inputs with the relicense path.
+- [ ] The relicense field visibly marks a typed price as ignored and confirms the engine quote, and the receipt is the engine amount.
+- [ ] The desk is keyboard-complete with Escape and focus return, axe-clean (no serious/critical), and free of horizontal overflow at 360 px.
+- [ ] A test names the seed settlement rule: a seed lot settles through the specialty path and never as a commercial grain lot.
 
 ## Core dependencies (out of scope)
 

@@ -43,6 +43,7 @@ You spot a field drowning after spring storms, call in a specialist crew with a 
 | Cancel booking | Contract card -> Cancel | Confirmation | Charges the 25% penalty, drops standing, returns crew-days |
 | Request outlet repair | Drainage panel / alert | Field | Queues maintenance after a blowout or blockage |
 | Filter and sort | Board toolbar | Field, week, price, availability | Narrows the service list |
+| Set acres and offer | Booking wizard | Acres: integer, 1 to the field's size, prefilled to the whole field; offer: $/acre, prefilled at that week's quote, floor at the quote | Crew-days (one per 10 acres, minimum one) and the total recompute live; a higher offer never changes crew-days left |
 
 ## Screens and panels
 
@@ -61,6 +62,8 @@ You spot a field drowning after spring storms, call in a specialist crew with a 
 - **After the job:** waterlogging and soil moisture visibly move; the field's yield-risk badge softens; the expense is reconciled against cash.
 - **Never:** show "booked" as "drained". Between booking and completion the field keeps its old drainage state and the UI says so.
 - If a storm blows out the tile or the outlet clogs, the alert names the damage, the cost and the repair action rather than silently removing the benefit.
+- **In-dialog receipt:** confirming ends in the booking dialog itself - week, acres, crew-days, rate, total, the 25% penalty restated, and the note that the field is unchanged until the crew finishes - with "Book another week" and "Done"; it stays until dismissed. Cancelling ends in its own receipt: penalty charged ($X), standing -3, crew-days returned to Week N.
+- The Review step repeats the deal next to Confirm as signed lines (acres x rate = total, cash after, penalty), so the booking is never confirmed from memory of the quote strip.
 
 ## Progression and unlocks
 
@@ -94,6 +97,8 @@ You spot a field drowning after spring storms, call in a specialist crew with a 
 - The booking dialog traps focus, returns focus to the trigger, and announces the total and penalty in a live region on confirm.
 - Reduced motion replaces water shimmer with a static icon; no essential information is carried by animation.
 - Long tables collapse to stacked cards on narrow screens, and the week picker supports arrow keys.
+- At 360 px the quote strip and capacity calendar stack as full-width rows with no horizontal overflow, and week cells keep 44 px targets.
+- Axe scan of the board, wizard and confirm dialog is clean for serious/critical; controls are named by their visible text ("Book this week"), never by a service or field id.
 
 ## Player mental model and learnability
 
@@ -109,6 +114,8 @@ You spot a field drowning after spring storms, call in a specialist crew with a 
 - **Raising the offer to get crew-days** - prevention: the offer field states that a higher rate never creates crew-days; recovery: the standing meter explains that relationship improves access instead.
 - **Losing the booked contract after a storm** - prevention: the contract card keeps a "blown out" status; recovery: the alert names the damaged segment and offers Repair drainage with the cost.
 - **Reading the expense as the benefit** - prevention: the post-job report pairs cost with the waterlogging delta and yield protection; recovery: the field card's yield-risk badge updates from the same record.
+- **An unpublished crew-day count read as a full week** - prevention: a week with no published pool says "capacity not published", never 0; recovery: the scan offers the next week with a published figure.
+- **The expected drainage gain read as a promise** - prevention: it is labelled "expected" with a range and tied to the weather risk, never a single settled number; recovery: the post-job report shows the actual waterlogging delta beside the expectation.
 
 ## Emotional experience and pacing
 
@@ -140,6 +147,11 @@ You spot a field drowning after spring storms, call in a specialist crew with a 
 - [ ] Paying more never increases available crew-days; standing changes capacity only.
 - [ ] A full week explains itself and offers the next week with capacity.
 - [ ] Cancelling previews the penalty and standing change, then reflects both afterwards.
+- [ ] The Review step shows the deal before Confirm (acres x rate = total, crew-days, cash after, 25% penalty) and confirming ends in an in-dialog receipt that stays until dismissed.
+- [ ] Acres are prefilled to the whole field and bounded to it; the offer defaults to the quote and a higher offer never adds crew-days.
+- [ ] A week with no published capacity reads "capacity not published", never 0, and the expected drainage gain is labelled as an estimate with a range.
+- [ ] At 360 px there is no horizontal overflow, week cells meet 44 px targets, and the wizard is keyboard-complete with Escape and focus return.
+- [ ] An axe scan is clean for serious/critical and every control is named by its visible label.
 
 ## Core dependencies (out of scope)
 

@@ -4,104 +4,108 @@
 
 ## Verdict
 
-**Partially supported** - a farm-wide chain audit with structured duty rows, a traceable flag and a residue-test lineage gate already exist in the engine, but the player gets only a one-line traceability note on a lot and flat credential counts, with no per-lot lineage timeline, gap repair or audit report to act on.
+**Partially supported** - a lot's traceability flag is a real sale gate, a `record_chain_audit` action exists, and the Chain desk draws hops only from persisted carriers; but the Chain desk is a farm-wide failure-propagation map, not a field-to-buyer custody lineage, and there is no lineage drawer, audit report with fixable gaps, or residue outcome tied to a lot's chain.
 
 ## What the prompt asks for
 
-- A visible chain from field to harvest to storage to transport to buyer, per lot.
-- A Traceability card counting Complete, Gap and Unaudited lots, with a `Run audits` action.
-- A lineage drawer: a vertical timeline with dated nodes, places, handlers and evidence for each step.
-- Gap rows that name what is missing, where and when, with a fix action.
-- An audit report with verdict, gaps by severity, recommended fixes and a confidence score.
-- Gap repair, then re-audit, without leaving the flow.
-- Residue testing tied to lineage, with `unverified` shown when a sample has no lineage.
-- A sale-preview buyer-confidence chip and rejection-risk note, and a learning recap after a rejection.
-- A rejected lot that keeps its report and offers a next valid action.
-- An empty state: "No lots tracked yet. Harvest or store grain to start a chain."
+- A visible chain from field to harvest to storage to transport to buyer, with every step carrying place, date, handler and evidence.
+- Custody gaps made obvious and fixable before a sale, with a severity-ordered audit report the player can act on.
+- A complete chain shown to lower rejection risk and improve realized cash, and residue testing connected to lineage.
+- Guided Farm: a Traceability card, a per-lot lineage drawer, an audit report card and a buyer-confidence chip in the sale preview.
+- Manual: the chain-audit form, the custody record table and the residue test panel.
+- AI cockpit: the model's lineage records, audit calls, residue outcomes and the buyer accept/reject decision.
+- Chain status badges (Complete, Gap, Unaudited), a gap row naming what is missing, where and when, and a repair path.
+- Warnings for a custody gap, an unlineaged residue sample and a completed chain improving acceptance; a comparison after a rejection.
+- An in-dialog audit/repair receipt with "Audit another lot", and the sale preview stating confidence and rejection risk before commitment.
+- Accessibility: a readable timeline with dates and places, text-plus-shape status, risk in words and percent, reduced motion, keyboard navigation in the drawer, 360 px single column, 44 px fix buttons and axe-clean surfaces.
 
 ## Current UX support
 
+Legend: **yes** = the mode shows or can do it today; **partial** = reachable but generic, incomplete or buried; **no** = absent. Modes: Guided Farm (`/game`, desks and wizards), Manual (`/play`, tool index and forms), AI cockpit (`/ai`, model transcript and decision trace).
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Per-lot chain status the player can open | partial | partial | no | `SaleableLotView.traceable` / `provenanceLotId` (`src/_elysia/app/src/protocol.ts:673-674`) rendered only inside Quality detail (`src/_astro/src/game/lot-quality.ts:188-195`, `market-depth.tsx:169-199`) |
-| Traceability card with counts and Run audits | no | no | no | no card; counts exist only as an engine slice |
-| Lineage timeline with dates, places and evidence | no | no | no | no component; `chain-audit.ts` rows are duty-level, not a custody timeline |
-| Gap row with what/where/when and Fix | no | no | no | `get_chain_audit` (`src/farmbench/tools/registry/foundation.ts:197-207`) is a read-only tool form |
-| Audit report with verdict and severity | no | partial | no | `ChainAuditReport` (`src/farmbench/engine/chain-audit.ts:19-37`) reduced to counts (`observe-views.ts:1235-1252`) |
-| Repair and re-audit without leaving the flow | no | partial | no | `record_chain_audit` (`foundation.ts:229-249`) is a separate form |
-| Residue test tied to lineage | no | partial | no | `run_residue_test` reads persisted lineage (`src/farmbench/tools/registry/food-safety-residue-lab.ts:55-60`); no linkage shown |
-| Buyer confidence at sale | no | no | no | sale preview shows a price estimate only (`grain-sale-wizard.tsx:71-87`) |
-| Rejected lot keeps report and next action | no | no | no | no rejection report surface |
-| Empty state | no | no | no | no traceability surface |
-
-Legend: yes = the surface exists and is named; partial = the capability exists only through a generic tool form or a flat fact; no = nothing in the dashboard.
+| Chain status per saleable lot (Complete / Gap / Unaudited) | partial | partial | no | `traceable` is published on the lot (`protocol.ts:1088-1089`) and becomes a warning line when false (`lot-quality.ts:188-190`); the sale gate names missing traceability records (`sale-estimate.ts:214-234`); there is no three-state badge on the lot row. |
+| Per-lot lineage drawer with place, date, handler and evidence | no | partial | no | `EntityRecordView.carriers` carries persisted id fields (`protocol.ts:1039-1057`) and the Chain map draws hops from them (`chain-plan.ts:129-146`), but the map is a farm-wide failure chain, not a lot timeline (`chain-view.tsx:22-65`). |
+| Record a missing custody step | partial | yes | no | `record_chain_audit` is a catalog action (`action-catalog.ts:1139-1143`) validated against the duty registry (`foundation.ts:229-233`); the audit is duty-based (`chain-audit.ts:41-92`), with no per-lot gap row or fix link. |
+| Run a chain audit and read a report | partial | yes | no | `get_chain_audit` exists in the engine (`foundation.ts:197-228`) but has no catalog entry; the credentials slice shows only complete/missing/waived counts and outstanding duties (`observe-views.ts:1664-1686`) rendered as a typed readout (`market-desk.tsx:1038`). |
+| Repair a gap and re-audit in the same flow | no | partial | no | The generic action dialog can submit `record_chain_audit` (`action-dialog.tsx:421-455`); no report row, no re-audit button, no before/after verdict. |
+| Residue test tied to lineage | partial | yes | no | `run_residue_test` is a catalog action (`action-catalog.ts:904-908`) and `get_residue_status` exists (`quotes.ts:818`); the engine falls back to a species-wide probe for untraceable lots (`markets.ts:1033-1042`) but the UI never says which path was used. |
+| Buyer-confidence chip and rejection-risk note in the sale preview | no | no | no | The guided sale shows a traceability block in the sale gate (`sale-estimate.ts:214-234`) and buyer standing badges (`grain-sale-wizard.tsx:264-281`), but no confidence or rejection-risk line. |
+| Gap row naming what is missing, where and when | no | no | no | The chain inspector names a carrier and first day for failure hops (`chain-view.tsx:188-237`); no custody-gap row exists for a lot. |
+| Merging split lots shown before confirm | no | no | no | No merge surface in the sale flow; lots are flat records in `market-depth.tsx:55-218`. |
+| Missing custody read as "not recorded", never 0 | yes | yes | no | `NotPublished` is used throughout the inspector (`chain-view.tsx:197-237`, `game-ui.tsx:211`); the lot-level traceability flag has only true/false/absent. |
+| Rejected lot keeps its report and offers the next action | partial | partial | no | The generic outcome banner keeps the dialog open (`action-dialog.tsx:512-537`); no chain-specific report or next action. |
+| Empty state | yes | n/a | n/a | "No chain yet. It appears when a local failure reaches a second entity." (`chain-view.tsx:67-70`) |
+| Keyboard navigation, 360 px and axe | partial | partial | no | Chain rows are buttons with `aria-pressed` (`chain-view.tsx:77-111`, `:139-170`); there is no drawer semantics, arrow-key node navigation or Escape focus return, and no 360 px or axe test in `src/_astro/tests`.
 
 ## Gaps
 
-- The engine's chain audit is farm-wide lifecycle duty completion (`src/farmbench/engine/chain-audit.ts:41-92`), not the per-lot field -> harvest -> storage -> haul -> buyer lineage the prompt describes; there is no custody record to repair at day 143.
-- The lot-level `traceable` flag is a coarse origin check, not a chain: `traceabilityComplete` only asks for lot id, product id and some seed/processing/harvest/herd origin (`src/farmbench/engine/food-safety.ts:388-411`).
-- `ChainAuditRow` already carries `chainId`, `dutyId`, `title`, `status`, `evidenceTool`, `yearIndex`, `day` and `note` (`chain-audit.ts:7-16`), but the dashboard receives only `complete`/`missing`/`waived` counts and outstanding duty ids (`observe-views.ts:1235-1252`) rendered as flat facts by `EngineSlice` (`market-desk.tsx:723`).
-- No traceability card, no chain badge on the lot row, no lineage drawer, no audit verdict, no severity list and no confidence score in any component.
-- Gap repair is a blind form: `record_chain_audit` validates against the duty registry but the player cannot see which duty is missing from the lot they are looking at.
-- Residue outcome is not linked visually to lineage; the result appears as inbox text, and `unverified` for an unattached sample has no dedicated state.
-- The sale preview carries no confidence chip and no rejection-risk note, so a gapped lot and a complete lot look identical at the sell button.
-- A rejection leaves a generic inbox entry; the report is not attached and no next valid action is offered.
+- The word "chain" means two different things. The engine's chain audit is a lifecycle duty registry (`chain-audit.ts:41-92`), while the Chain desk visualizes failure propagation from persisted carriers (`chain-plan.ts:1-11`); neither is the lot custody timeline the prompt describes.
+- A lot's lineage is reduced to one optional boolean and a provenance lot id (`protocol.ts:1088-1089`); there is no ordered list of custody steps with place, date, handler and evidence.
+- The audit report is not surfaced: the credentials slice publishes counts and outstanding duty ids (`observe-views.ts:1679-1686`), but `get_chain_audit` is not in the action catalog, so the player cannot open the rows.
+- Gap repair is a blind form submit. There is no report row, no prefill from the gap, and no re-audit that shows the chain closing.
+- Residue results do not say whether lineage was used or the species fallback was (`markets.ts:1033-1042`), which is exactly the trust distinction the prompt wants.
+- The sale preview has no buyer-confidence chip and no rejection-risk sentence; the only chain signal is a blocked/open gate (`sale-estimate.ts:214-234`).
+- No comparison after a rejection ("the same lot with a complete chain was accepted at X"), and no way to sell to a lower-requirement buyer with the risk stated.
+- The Chain desk's empty copy and "Second symptom" badges (`chain-view.tsx:94-99`) read as disease outbreak language, not grain custody, so the metaphor actively misleads a player looking for their grain's history.
 
 ## Proposed UX
 
-- **Lot row trace badge.** `Complete` / `Gap (2)` / `Unaudited` beside grade in `SaleableLots` (`market-depth.tsx:52-215`), with a text label plus a shape icon.
-- **Lineage drawer.** A vertical timeline with one node per custody step; each node shows date, place, handler and an evidence chip, and uses icons for field, harvest, storage, haul and buyer. A broken node expands inline: `missing: storage transfer on day 143` with `Fix`.
-- **Traceability card.** Counts of complete, gapped and unaudited lots plus a single `Run audits` button; audits run per lot or for all, and the report is dated.
-- **Audit report card.** Verdict, gaps grouped by severity, a recommended fix per gap and the confidence score; `Re-audit` is one button from the same drawer.
-- **Residue panel.** Sample id, test kind, outcome and the lineage node it is tied to; when unattached, the result is labeled `unverified` with `Attach the sample record`.
-- **Sale preview.** A buyer-confidence chip (`high` / `medium` / `low`) with rejection risk in words and as a percentage, beside the price estimate.
-- **Rejection recap.** After a refusal, keep the report attached and offer `View gaps`, `Fix and re-audit`, or `Sell to a lower-requirement buyer` with the risk stated.
-- **Empty state** and a first-stored-lot lesson, `Where did this come from?`.
-- Primary flow: lot -> lineage -> gap -> fix -> audit -> sale preview -> receipt.
+- **Traceability card** (Market or Settlement desk): counts of Complete, Gap and Unaudited lots, a "Run audits" button and a one-line summary ("6 lots: 4 complete, 1 gap, 1 unaudited"). Clicking a count filters the lot table.
+- **Lot lineage drawer**: open from a SaleableLots row. A vertical timeline with one node per custody event - harvest, storage in, storage out, haul, buyer - each showing date, place, handler and an evidence chip. Missing nodes are hollow with "missing: storage transfer on day 143" and a Fix button.
+- **Gap repair sub-dialog**: prefilled step type, place from known farm locations, a date bounded by the lot's own timeline and a handler from the crew. A "Resolve conflict" variant shows two conflicting records side by side with the engine's fields.
+- **Audit report card**: dated verdict (clean / gaps by severity), each finding linking to its fix, and a confidence score with its plain-language meaning. Re-audit stays one button away.
+- **Sale preview**: a buyer-confidence chip (high / medium / low) plus "This lot has a custody gap - the buyer may reject it" and the price effect when published.
+- **Residue panel**: outcome, the lot lineage it used, and an "unverified - no lineage" state when the sample cannot be attached, with "Attach the sample record".
+- Primary flow: notice the chain badge → open lineage → fix the gap → audit → read the report → sell with confidence.
 
 ## Data and server needs
 
-- A per-lot lineage projection: ordered nodes (type, day, place, handler, evidence, status) and gap rows (missing step, day, severity), plus the last audit verdict, date and confidence.
-- Map or extend `chainAuditReport` (`chain-audit.ts:41-92`) so duty rows can be attributed to a lot segment; today the report has no lot key.
-- Expose the full `ChainAuditRow` shape through the dashboard instead of counts only (`observe-views.ts:1235-1252`).
-- Project the residue result's lineage link and an `unverified` state from the residue-lab result.
-- Add buyer chain requirements and a rejection-risk/confidence projection to the sale preview; both are engine-derived, never client guesses.
-- Carry the rejection reason and report id on the receipt so the inbox can link to the lot and the report (`src/_elysia/app/src/sessions/manager.ts:172-193` already stores primitives and raw).
+- A per-lot lineage projection built from persisted carriers and dated records (`protocol.ts:1039-1057`), not the failure-chain view model.
+- Chain audit rows per duty with status, evidence tool, day and note (`chain-audit.ts:41-92`) exposed through a typed `get_chain_audit` action.
+- Gap fix inputs validated server-side against the duty registry (`record_chain_audit`, `foundation.ts:229-233`) and returned with the updated row.
+- Residue outcome plus the lineage path used (lot probe versus species fallback, `markets.ts:1033-1042`).
+- Buyer chain requirements and the rejection/price effect per buyer from marketing-channel data.
+- A confidence value with its basis published by the engine; the UI may explain it but must not invent it.
 
 ## Accessibility
 
-- The timeline is a readable ordered list with dates and places, not icons alone.
-- Chain status uses text labels plus shapes; rejection risk is stated in words and as a percentage.
-- Keyboard path: Holdings > lot > Chain > Audit > Fix, with focus preserved when the drawer re-audits.
-- Reduced motion disables the timeline draw; the list appears complete.
-- Long ids wrap rather than truncate, and every quantity keeps its unit.
+- The timeline is a readable ordered list with dates and places, not an icon strip; each node's accessible name includes its date and place.
+- Status uses text plus shape (solid/hollow node), never colour alone; rejection risk is written in words and as a percentage.
+- Arrow keys move between timeline nodes, Enter opens evidence, Escape closes the drawer and returns focus to the lot row.
+- At 360 px the timeline is single-column with dates and places wrapping under each node; the audit report scrolls inside its own region and fix buttons stay 44 px.
+- Reduced motion disables the timeline draw animation and keeps every node visible.
+- Axe-clean lot drawer and audit report, verified by a component test rather than assumed.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student has a stored lot and can read a dated list of entries.
-- **Likely misconception:** traceability is paperwork added at sale time. The chain is recorded as grain moves, and a gap at day 143 cannot be invented at the buyer's desk.
-- **First success:** open a lot's lineage, record the missing storage transfer, run the audit, and see the badge turn Complete while the buyer-confidence chip rises.
-- **Teaching order:** chain badge -> lineage timeline -> gap repair -> audit report -> residue test tied to lineage -> buyer confidence at sale.
-- **Safe practice:** the first stored lot gets a guided lesson; gap repair is reversible until the audit is rerun, so a wrong entry can be corrected without a penalty.
+- **Prerequisites:** the player has a stored lot and can read a dated list of entries.
+- **Likely misconception:** traceability is paperwork added at sale time. The chain is recorded as grain moves, and a gap on day 143 cannot be invented at the buyer's desk.
+- **First success:** open a lot's lineage, record the missing storage transfer, run the audit and watch the badge turn Complete with the confidence chip rising.
+- **Teaching order:** chain badge, lineage timeline, gap repair, audit report, residue tied to lineage, buyer confidence at sale.
+- **Safe practice:** the first stored lot gets a guided "where did this come from?" lesson, and gap repair is reversible until the audit is rerun.
 
 ## Usability risks
 
-- **Merging split lots incorrectly** - prevention: the merge action shows both source lots and quantities before confirming; recovery: a conflicting-record comparison with a `resolve` choice.
-- **Ignoring a gap because the sale still goes through** - prevention: the sale preview places the rejection-risk note beside the confidence chip; recovery: `View gaps` then `Fix and re-audit`.
-- **Trusting a residue result with no lineage** - prevention: the result is labeled `unverified` when unattached; recovery: `Attach the sample record`.
-- **Reading an audit verdict as a permanent stamp** - prevention: the report is dated and shows that the chain can change after it; recovery: `Re-audit` is one button from the drawer.
+- **Merging split lots incorrectly** - prevention: the merge shows both source lots and quantities before confirming; recovery: the conflicting-record comparison with a Resolve choice.
+- **Ignoring a gap because the sale still goes through** - prevention: the sale preview shows rejection risk beside the confidence chip; recovery: "View gaps" then "Fix and re-audit".
+- **Trusting a residue result with no lineage** - prevention: the result is labelled unverified when unattached; recovery: "Attach the sample record".
+- **Reading an audit verdict as a permanent stamp** - prevention: the report is dated and the chain can change after it; recovery: re-audit is one button from the drawer.
+- **A missing custody record read as no loss** - prevention: absent quantities or evidence say "not recorded", never 0 bu or a grey check; recovery: the gap row names what is missing.
+- **Drawer trap with no exit** - prevention: Escape closes the drawer, focus returns to the lot row, and the Fix sub-dialog has its own close button; recovery: a discard guard only when a repair draft is unsaved.
 
 ## Emotional experience and pacing
 
 - **Before:** mild dread of bureaucracy.
 - **During:** detective-like focus while repairing gaps; satisfaction as the timeline closes.
 - **After:** confidence at the sale; a fair lesson after a rejection with the report kept.
-- **Peak and ending:** the audit verdict is the peak; the receipt with the confidence line is the ending. Remove blame: each gap names what is missing, where and when.
+- **Peak and ending:** the audit verdict is the peak; the receipt with the confidence line is the ending. Every gap names what is missing, where and when, so the feeling is "I can fix this", not blame.
 
 ## Juice and feedback moments
 
 - **Lineage timeline draws** (level 2): nodes connect in order as the drawer opens; reduced motion: instant list; sound: none.
-- **Audit verdict** (level 3, milestone): a clean verdict stamps the badge, a gapped one lists severity rows; reduced motion: static badge and list; sound: a rubber stamp, opt-in.
+- **Audit verdict** (level 3): a clean verdict stamps the badge, a gapped one lists severity rows; reduced motion: static badge and list; sound: an opt-in rubber stamp.
 - **Gap repair** (level 1): the broken node closes and the badge updates; reduced motion: same; sound: none.
 - **Residue outcome** (level 2): the lab result ties to its lineage node; reduced motion: static node; sound: none.
 
@@ -109,39 +113,25 @@ Legend: yes = the surface exists and is named; partial = the capability exists o
 
 - Is a vertical timeline clearer than a table of custody records for students?
 - Does showing rejection risk as a percentage help, or does it invite rounding to zero?
-- How much of a chain should the first buyer requirement need - one gap to fix, or a clean chain already?
+- How much of a chain is enough for the first buyer requirement - one gap to fix, or none?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] Every saleable lot shows a chain status the player can open.
+- [ ] Every saleable lot shows a three-state chain status the player can open.
 - [ ] A custody gap is listed with what is missing, where and when.
 - [ ] The player can repair a gap and re-audit without leaving the flow.
-- [ ] Each audit finding links to a fix.
-- [ ] A complete chain visibly changes buyer acceptance or price compared with an untraced lot.
-- [ ] Residue outcomes show how lineage affected the result.
+- [ ] Each audit finding links to its fix.
+- [ ] A complete chain visibly changes buyer confidence or price compared with an untraced lot.
+- [ ] A residue outcome says whether lineage or the species fallback was used.
 - [ ] A rejected lot keeps its report and offers a next valid action.
+- [ ] No raw tool name, custody record id or JSON appears on the timeline; ids are confined to a disclosure.
+- [ ] The custody step form defaults place and handler from the lot's last known location and assigned crew, and bounds every date by the lot's timeline.
+- [ ] The sale preview states confidence and rejection risk before commitment, and the audit ends on an in-dialog receipt with a next action.
+- [ ] A test names the gap behaviour: an unrecorded custody step renders as missing, never as complete.
+- [ ] The lineage drawer is axe-clean, has no horizontal overflow at 360 px, and closes on Escape with focus returning to the lot row.
 
 ## Core dependencies (out of scope)
 
-- Rejection probabilities, confidence scores and the price effect of traceability are engine calibration.
+- Rejection probabilities, confidence scores and price effects of traceability are engine calibration.
 - Which buyers require which chain records is catalog and marketing-channel truth.
 - Residue test science and outcomes belong to the food-safety system.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: in-progress.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
-- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - The engine's chain audit is farm-wide lifecycle duty completion (`src/farmbench/engine/chain-audit.ts:41-92`), not the per-lot field -> harvest -> storage -> haul -> buyer lineage the prompt describes; there is no custody record to repair at day 143.
-  - The lot-level `traceable` flag is a coarse origin check, not a chain: `traceabilityComplete` only asks for lot id, product id and some seed/processing/harvest/herd origin (`src/farmbench/engine/food-safety.ts:388-411`).
-  - `ChainAuditRow` already carries `chainId`, `dutyId`, `title`, `status`, `evidenceTool`, `yearIndex`, `day` and `note` (`chain-audit.ts:7-16`), but the dashboard receives only `complete`/`missing`/`waived` counts and outstanding duty ids (`observe-views.ts:1235-1252`) rendered as flat facts by `EngineSlice` (`market-desk.tsx:723`).
-  - No traceability card, no chain badge on the lot row, no lineage drawer, no audit verdict, no severity list and no confidence score in any component.
-  - Gap repair is a blind form: `record_chain_audit` validates against the duty registry but the player cannot see which duty is missing from the lot they are looking at.
-  - Residue outcome is not linked visually to lineage; the result appears as inbox text, and `unverified` for an unattached sample has no dedicated state.
-  - The sale preview carries no confidence chip and no rejection-risk note, so a gapped lot and a complete lot look identical at the sell button.
-  - A rejection leaves a generic inbox entry; the report is not attached and no next valid action is offered.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

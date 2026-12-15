@@ -42,6 +42,8 @@ Run a breeding herd where every calf is earned twice - once at breeding, once at
 | Wean and sell calf | Herd > Sell tab | Calf, buyer | Posts the calf price by weight/grade |
 | Cull cow | Herd > Sell tab | Cow, buyer | Quote from condition and reproductive status (open cow earns less) |
 
+- **Control notes:** cow and sire are pickers grouped by eligibility (eligible / low condition / too young) with the reason on each disabled row; head count is a bounded whole number (6-40, default 6); colostrum volume is bounded in litres (default 2 L) with the 2-day window as a live countdown.
+
 ## Screens and panels
 
 - **Herd header:** head count, average BCS, cows bred / open, calving countdown, health and welfare chips.
@@ -59,6 +61,8 @@ Run a breeding herd where every calf is earned twice - once at breeding, once at
 - **After commitment:** calving event card with cow and calf outcome, colostrum reminder, journal lines, cash lines.
 - **Warnings:** heat window (conception down), cow below BCS threshold, dystocia in progress, colostrum window closing, pasture overgrazed, hay running low.
 - **Losses are visible:** a lost calf shows the cause ("dystocia, unassisted") and what would have helped.
+- **The deal before the button:** the breed dialog shows the conception band as an estimate beside the sire's plain-language EPDs and the expected calving date; the sale dialog shows cash before -> after with the calf grade and weight it assumes.
+- **Receipt in the dialog:** breeding, calving and sales end on a receipt line (bred: cow and sire, expected date; sold: weight, grade, price) with the money lines and "Do another", rather than a closing toast.
 
 ## Progression and unlocks
 
@@ -88,6 +92,8 @@ Run a breeding herd where every calf is earned twice - once at breeding, once at
 - THI and BCS have text descriptions ("heat stress - moderate") alongside numbers.
 - Timers do not flash or play audio by default; optional sound cues respect settings.
 - Reduced motion disables the calving animation.
+- At 360 px the per-cow breeding rows collapse to stacked cards with no horizontal overflow; "Assist calving" stays a 44 px target inside the calving-watch alert.
+- Axe is clean for serious/critical issues with the calving-assist dialog open; its accessible name matches the visible "Assist calving" label.
 
 ## Player mental model and learnability
 
@@ -103,6 +109,8 @@ Run a breeding herd where every calf is earned twice - once at breeding, once at
 - **Breeding an ineligible cow** - prevention: the cow row states the age/BCS reason and disables the action; recovery: the row links to feeding up or waiting.
 - **Reading a conception band as guaranteed** - prevention: the band is labelled an estimate beside the sire EPDs; recovery: the breeding calendar lists open cows for rebreed.
 - **Assisting a calving too late** - prevention: the dystocia prompt is loud with a single focusable button; recovery: the event card names the cause and what would have helped.
+- **The sire's calving ease shown as a precise promise** - prevention: EPDs stay in plain language with a direction sign and the conception band is labelled estimate; recovery: the breeding calendar lists the open cows for rebreed.
+- **A missing pasture or hay reserve rendered as zero** - prevention: "not measured" is shown instead of 0 when a paddock has no forage reading; recovery: the grazing tab offers a walk-over estimate clearly labelled as such.
 
 ## Emotional experience and pacing
 
@@ -136,6 +144,11 @@ Run a breeding herd where every calf is earned twice - once at breeding, once at
 - [ ] A calf sale and a cull-cow sale show distinct grades and prices.
 - [ ] Pasture rotation and hay reserve are visible and actionable.
 - [ ] A failed action changes nothing and names the next step.
+- [ ] Every number (head count, BCS, litres, days) is bounded, unit-labelled and defaulted; conception chance is labelled an estimate, never a promise.
+- [ ] The breed and sell dialogs show cash before -> after and the consequence (calving date, calf value) before commitment.
+- [ ] Calving and sale results end on an in-dialog receipt and also land in the journal/inbox.
+- [ ] Disabled rows (ineligible cow, overgrazed paddock, closing colostrum window) each state their reason in text beside the control.
+- [ ] A test would fail if the colostrum countdown disappeared or if a calf loss stopped naming its cause.
 
 ## Core dependencies (out of scope)
 

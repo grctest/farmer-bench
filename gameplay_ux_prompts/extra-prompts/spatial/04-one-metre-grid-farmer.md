@@ -40,6 +40,8 @@ You zoom in until the field becomes squares a metre wide, and every square is a 
 | Read the cap warning | Coverage brush | Pass | A plain warning before commit |
 | Confirm simplified coverage | Application dialog > Apply | Crew, time | A committed pass with a visible simplification receipt |
 | Open Grid evidence | Season report > Grid evidence | Season | Pass, fail or unavailable per guarantee |
+| Choose the detail rung | Season setup | 1 m / 5 m / 10 m | A labelled choice with rows x columns and the memory note per rung, defaulting to the last used |
+| Split at the cap | Coverage brush | Pass | One press fills the pass into cap-sized pieces, each counted before commit |
 
 ## Screens and panels
 
@@ -56,6 +58,8 @@ You zoom in until the field becomes squares a metre wide, and every square is a 
 - **After commitment:** "Pass applied with simplified coverage: 72% worked. 3 chunks logged."
 - **Warnings:** the cap warning, the map-detail downgrade and the ruleset gate each appear before the action they affect.
 - **Never hide:** if coverage cannot be built at all, the apply action says "Coverage unavailable" and does not apply the pass as full cover.
+- **Deal before commitment:** the Apply footer shows cells covered, the cap, whether the pass is simplified and the crew cost together, and Apply says "simplified coverage" in words when it will degrade.
+- **In-dialog receipt:** the dialog keeps the simplification receipt - worked percentage, chunks logged, cap - with "Split the pass" and "Close", instead of only a journal line.
 
 ## Progression and unlocks
 
@@ -81,6 +85,8 @@ A crew applies the pass, and the crew card shows the simplified coverage they wi
 - Keyboard: plus/minus zooms, arrows paint, and the cap warning is announced when it appears.
 - Reduced motion removes chunk pop-in; the map changes in one step.
 - "Cell mask cap" is explained as "the most cells one pass can remember exactly".
+- At 360 px the detail card, cap meter and receipt stack without horizontal overflow, and the zoom, paint and rung controls are 44 px targets.
+- Axe is clean with the brush open, and the cap meter's accessible name reads "380 of 256 cells" to match its visible text.
 
 ## Player mental model and learnability
 
@@ -96,6 +102,8 @@ A crew applies the pass, and the crew card shows the simplified coverage they wi
 - **Coverage that could not be built silently becomes full cover** - prevention: the apply action disables with "Coverage unavailable"; recovery: reduce the area.
 - **Trust risk: the cap meter disagrees with the receipt** - prevention: both read the same source; recovery: the evidence card lists both numbers.
 - **1 m is chosen on a huge field and detail is lost later** - prevention: a memory estimate at selection; recovery: switch detail.
+- **The pass is painted before the cap is noticed** - prevention: the remaining headroom is shown, not only the two numbers; recovery: "Split at the cap" keeps the drawn mask in cap-sized pieces.
+- **Changing the detail rung silently rescales the mask** - prevention: the change is previewed with the new cell count; recovery: undo restores the previous rung and mask.
 
 ## Emotional experience and pacing
 
@@ -128,6 +136,11 @@ A crew applies the pass, and the crew card shows the simplified coverage they wi
 - [ ] Coverage that cannot be built is not applied.
 - [ ] Map detail is gated by ruleset with a visible reason.
 - [ ] Evidence rows for geometry, allocation, cadence, cap and settlement are pass, fail or unavailable.
+- [ ] Map detail is a bounded, labelled choice (1 m / 5 m / 10 m) with the current rung, cell count and a remembered default; no free-text cell size.
+- [ ] The deal (cells, cap, simplification, cost) is visible before Apply, and a simplified pass ends in a receipt that says "simplified" in words.
+- [ ] No chunk id, layer id or raw cap field name appears on the player surface; the logged reason is a sentence with ids in a details disclosure.
+- [ ] At 360 px there is no horizontal overflow, the paint controls are 44 px targets, and axe is clean with the brush open.
+- [ ] A test names the behaviour: painting past the cap yields a simplified receipt whose worked percentage equals the drawn mask, never "full cover".
 
 ## Core dependencies (out of scope)
 

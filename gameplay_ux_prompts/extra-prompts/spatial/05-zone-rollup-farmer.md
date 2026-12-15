@@ -40,6 +40,8 @@ You manage a field cut into zones of very different sizes, and you can open the 
 | Compare zones | Zone list > Compare | Two zones | Side-by-side quality, acres and weight |
 | Open NAV breakdown | Holdings | Farm | Zone crop values and the total |
 | Open Rollup evidence | Season report > Rollup evidence | Season | Pass, fail or unavailable per guarantee |
+| Sort the zone table | Zone list | Sort key | A select of "weight share", "acres", "quality"; the current sort and direction stay visible |
+| Pick the treatment | Zone card > Act | Treatment | A picker of treatments valid for the zone's crop, with cost and affected acres beside each |
 
 ## Screens and panels
 
@@ -56,6 +58,8 @@ You manage a field cut into zones of very different sizes, and you can open the 
 - **After commitment:** "Field quality 71.2 (+0.8). NAV $184,300 (+$1,180)." - settled values, not estimates.
 - **Warnings:** "Zone A is 4% of the field; its high quality cannot outweigh Zone C's 60%."
 - **Never hide:** an unused zone value, an empty zone, or a zone reading that is unavailable.
+- **Deal before commitment:** the treatment preview shows the field-quality delta, the NAV delta, the cost and the zone's weight share together, with the estimate labelled.
+- **In-dialog receipt:** after the change the zone card keeps the receipt - zone mean, field quality and the NAV line - beside the previous values, with "Compare" and "Close".
 
 ## Progression and unlocks
 
@@ -81,6 +85,8 @@ A crew harvests zone by zone, and the crew card lists which zones are assigned. 
 - Keyboard moves through zone rows, and a table view offers the same data without the gauge.
 - Reduced motion settles the gauge without a sweep; sound is opt-in.
 - "Rollup" is explained as "how the field average is built from zones".
+- At 360 px the zone table becomes stacked rows (name, acres, share, contribution) with no horizontal overflow, and the gauge and sort control are 44 px targets.
+- Axe is clean on the field card and the zone detail, and the gauge's accessible name reads "Field quality 71.2, weighted by acres" to match the visible label.
 
 ## Player mental model and learnability
 
@@ -96,6 +102,8 @@ A crew harvests zone by zone, and the crew card lists which zones are assigned. 
 - **A small zone dominates visually** - prevention: zone card size scales with acres; recovery: sort by weight.
 - **Trust risk: NAV changes without a matching zone change** - prevention: NAV breakdown lines per zone; recovery: the evidence card.
 - **An empty zone skews the mean** - prevention: a neutral empty state; recovery: check the zone geometry.
+- **A zone shows quality 0 because the reading is missing** - prevention: "unavailable" with the last known date; recovery: re-open after the day closes.
+- **The NAV delta looks settled while it is an estimate** - prevention: an "estimate" label with a dotted underline on the preview; recovery: the journal receipt shows the settled values.
 
 ## Emotional experience and pacing
 
@@ -127,6 +135,11 @@ A crew harvests zone by zone, and the crew card lists which zones are assigned. 
 - [ ] A changed zone moves field quality and NAV by the shown weighted amount in the same run.
 - [ ] Empty zones are neutral and labelled, and unavailable zone values are never shown as zero.
 - [ ] Evidence rows are pass, fail or unavailable.
+- [ ] Zone quality, acres and weight share are bounded numbers with units, and the sort control is a select with a visible current value.
+- [ ] The deal (field-quality delta, NAV delta, cost) is visible before a zone action commits, and the result ends in a receipt with the settled values.
+- [ ] No zone id, cell index or raw field name appears on the zone card or the NAV breakdown; ids live in a details disclosure.
+- [ ] At 360 px the zone table has no horizontal overflow, the controls are 44 px, and axe is clean on the field card.
+- [ ] A test names the behaviour: halving a zone's acres halves its weight share and its pull on field quality.
 
 ## Core dependencies (out of scope)
 

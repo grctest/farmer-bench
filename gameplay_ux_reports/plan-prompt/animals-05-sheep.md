@@ -4,108 +4,103 @@
 
 ## Verdict
 
-Partially supported - a flock can be bought, fed, sheared through a generic husbandry action and sold through generic forms, but the wool clip, fleece age, mineral-danger warning, FAMACHA rows, flystrike risk and paddock rest have no dedicated surface, and the copper risk that exists in the engine is never shown.
+Partially supported - the flock has a Wool tab with clip grade, fleece age, copper band and fly risk plus a read-only mineral safety panel, but the copper guard is post-hoc, the shear verb is off the tab, and FAMACHA and lambing have no surface.
 
 ## What the prompt asks for
 
-- Sheep-specific hazards taught with real consequences: cattle mineral is toxic to sheep, a full fleece raises flystrike risk, parasites need a plan.
-- Annual shearing as a highlight: one clip per year, graded wool, a visible payday and a second-shear refusal.
-- The breeding and lambing rhythm with a 147-day gestation and a lamb crop.
-- Legible economics: lamb by grade, wool by grade, cull ewes.
-- Pasture reward: paddock rest beats continuous grazing.
-- A Flock detail screen with header (head, BCS, fleece status, heat/strike risk, lambing countdown, health) and Grazing, Feed, Health, Wool, Breeding, Sell, History tabs.
-- A feed tab where the mineral control is the centerpiece: sheep mineral is safe; cattle mineral carries a copper warning with the possible death toll and vet cost stated before confirm.
-- Health: FAMACHA rows, drench, scrapie tag status, lameness flags, a copper-toxicity card with the 28-day withdrawal.
-- Wool: fleece age, last shear year, expected clip kg and grade, "Shear now" with heat relief, blocked second shear.
-- Breeding: ewe rows with eligibility, ram choice, expected lambing date, lambing watch.
-- Sell: lamb grade table, wool lot card, cull-ewe quote with reasons.
-- Pre-commit mineral safety, drench/vet cost, wool estimate, lamb range and cull quote; post-commit shearing, lambing and copper event cards; warnings for heat with full fleece, strike risk, parasite load, overgrazing.
-- A hard, multi-day copper event (death toll, vet bill, withdrawal), not a toast.
-- Chores, shearing crew contractor, AI cockpit reasoning including a toxic-mineral rejection, accessibility and a guided chain.
+- Teach the sheep-specific hazards with real consequences: cattle mineral is toxic to sheep, a full fleece raises flystrike risk, parasites need a plan.
+- Make the annual shearing a highlight: one clip per year, grade A wool, a visible payday and a second-shear refusal.
+- Run the breeding and lambing rhythm with a 147-day gestation and a lamb crop.
+- Keep economics legible: lamb by grade, wool by grade, cull ewes.
+- Reward good pasture and paddock rest over continuous grazing.
+- A Sheep card on the map, a Flock detail screen, a mineral-safety alert and shearing/lambing suggestions.
+- Grazing, Feed, Health, Wool, Breeding, Sell and History tabs; the mineral control as the centrepiece with a copper warning, death toll and vet cost before confirm.
+- A wool tab with fleece age, last shear year, expected clip and grade, a Shear now action with heat relief, and a blocked second shear.
+- A copper-toxicity card with the 28-day withdrawal and a persistent multi-day state.
+- A shearing receipt with heads shorn, kg, grade, price per lb and "View wool lots".
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Buy sheep at per-head price | partial | partial | partial | `shop-dialog.tsx:114-123`; `action-catalog.ts:207-213`; `livestock.ts:115-160` |
-| Flock header with BCS, fleece, strike risk, lambing countdown | partial | partial | no | Header `animals-desk.tsx:630-644`; condition gauge `355-382`; `flyRiskBand` observed (`observe.ts:1296`) but unread |
-| Tabs Grazing/Feed/Health/Wool/Breeding/Sell | partial | partial | no | `animals-desk.tsx:517-548` has Home/Feed/Health/Breeding/Sell/History - no Grazing or Wool |
-| Paddock moves and rest days | partial | partial | partial | `manage_pasture` is field-scoped `action-catalog.ts:199-206`; no rotation view |
-| Hay and mineral with toxicity guard | partial | partial | partial | Generic feed `action-catalog.ts:214-223`; `mineral.copperBand` exists (`observe-alerts.ts:3663-3666`) but is unshown |
-| Drench and FAMACHA rows | partial | partial | partial | `manage_livestock` documents `famacha_score` and `scrapie_tag` (`livestock.ts:92`); no guided action or rows |
-| Shear once per year with kg and grade | partial | partial | partial | `husbandry-shear` `action-catalog.ts:373-382`; engine yields and grades `livestock-husbandry.ts:1785-1836,2028-2063`; no wool view |
-| Second shear refused with a reason | partial | partial | partial | Engine rejects a repeat shear (`livestock-husbandry.ts:2028-2035`); the UI shows only a flat code via `language.ts:32-38` |
-| Breed ewes with gate, gestation, lambing | partial | partial | partial | `action-catalog.ts:272-281`; reproduction rows `herd-plan.ts:181-204`; no ewe rows |
-| Sell lamb/wool/cull ewe with grades | partial | partial | partial | Generic sell `action-catalog.ts:282-291`; `get_quality_schedule` `quotes.ts:371`; `get_cull_quote` `quotes.ts:427` |
-| Flystrike risk from heat + fleece | partial | partial | no | Engine band `observe-views.ts:3681`; not surfaced |
-| Copper event as a multi-day card | no | no | no | Copper risk is engine-only (`observe-alerts.ts:3663-3666`); no event card |
-| Chores, shearing crew contractor | partial | partial | no | `workforce-panel.tsx:36-147`; contractor desk exists but no flock booking |
-| AI drench/shear/mineral reasoning | no | partial | partial | Domain buckets `decision-trace.ts:25-41`; transcript tool names `protocol.ts:270-277` |
-| Tutorial: buy -> shear -> sell wool -> lamb | partial | no | no | `tutorial.ts:70-107` |
+| Buy 8-80 sheep at a published price | partial | yes | yes | `buy-livestock` `action-catalog.ts:380-386`; head min 1 default 1 `action-fields.ts:577-585`; price lines `action-summary.ts:227-272` |
+| Sheep card with fleece, strike, lambing | partial | n/a | n/a | herd tile shows head, health band, species `farm-board.tsx:205-291`; alerts cover heat/bedding/withdrawal only 197-203 |
+| Flock detail screen with sheep tabs | yes | yes | partial | `HerdPage` `animals-desk.tsx:1780-2033`; sheep tabs `herd-plan.ts:1072-1088` |
+| Header: BCS, fleece, strike risk, lambing | partial | partial | no | species header copper/fly/condition `herd-plan.ts:1878-1888`; Wool tab `animals-desk.tsx:1156-1238` |
+| Feed hay and mineral | yes | yes | partial | `RationCard` `animals-desk.tsx:464-563`; mineral is a product inside the feed call `registry-livestock.ts:554-640` |
+| Mineral choice as a safe/danger two-option control | no | no | no | no dedicated mineral control; product field comes from `entity-options.ts:193`
+| Copper warning before confirm | partial | partial | no | hazard refused after submit `registry-livestock.ts:728-747`; `MineralsPanel` is read-only `animals-desk.tsx:704-860` |
+| Copper toxicity card with mortality, vet cost, 28-day withdrawal | partial | partial | partial | withdrawal and gate in `MineralsPanel` `animals-desk.tsx:809-846`; vet ledger `registry-livestock.ts:776-795`; no death-toll card |
+| Drench and FAMACHA | partial | yes | partial | drench verbs `action-catalog.ts:602-610,1063-1071`; FAMACHA not published `animals-desk.tsx:1232-1235` |
+| Scrapie tag | no | partial | partial | engine alias only `registry-livestock.ts:327-331`; not in the catalog |
+| Shear once a year | partial | yes | partial | `husbandry-shear` `action-catalog.ts:611-620`; wool tab read-only `animals-desk.tsx:1156-1238` |
+| Flystrike risk from heat and fleece | yes | yes | partial | fly risk row `animals-desk.tsx:1205-1211`; engine band `observe-views.ts:4341` |
+| Breed ewe with gestation and lambing watch | partial | yes | partial | breed verb `action-catalog.ts:446-454`; gestation is engine-side; no lambing watch |
+| Sell lamb, wool and cull ewe | partial | yes | partial | sale gate `herd-plan.ts:853-916`; linked quotes `animals-desk.tsx:2016-2020`; no wool lot card |
+| Empty state with starter guidance | no | no | no | generic "No herds on the farm yet." `animals-desk.tsx:2945-2946` |
 
-Legend: yes = the flow exists and is legible end to end; partial = a generic or incomplete affordance exists; no = nothing in the dashboard.
+Legend: yes = the dashboard renders it end to end; partial = a value or shell exists but the player loop is incomplete; no = nothing reaches the screen.
 
 ## Gaps
 
-- No Wool tab and no wool clip view: shearing is a flat button (`action-catalog.ts:373-382`) while the engine mints a graded wool lot with a fleece grade and heat relief (`livestock-husbandry.ts:1946-2063`).
-- No fleece age or second-shear state: `daysSinceLastShear` and the rejection reason exist in the engine (`livestock-husbandry.ts:1946-2035`) but the dashboard shows only the code text (`language.ts:32-38`).
-- No mineral safety: `mineral.copperBand` is projected (`observe-alerts.ts:3663-3666`; `observe.ts:1320-1323`) but nothing warns before a cattle-mineral feed; the form is the generic ration picker (`animals-desk.tsx:701-710`).
-- No FAMACHA/scrapie/lameness rows: the aliases are documented only in the tool description (`livestock.ts:92`) and appear nowhere in `action-catalog.ts`.
-- No flystrike banner: the engine band (`observe-views.ts:3681`) and heat flags (`observe.ts:1276-1278`) never reach a screen.
-- No lambing watch or ewe rows: the herd is aggregate (`observe.ts:1254`) and reproduction is a single timeline (`herd-plan.ts:241-273`).
-- Wool/lamb/cull sales are one generic form; the quality schedule and cull quote are not shown before confirm.
-- No copper event card; a toxicity would arrive as a journal line at best.
-- No shearing contractor booking from the flock, and the crew panel has no chore coverage (`workforce-panel.tsx:36-147`).
+- The copper guard is post-hoc. Feeding a cattle mix fails only at submit with `FEED_HAZARD_REFUSED` (`registry-livestock.ts:728-747`), and `allowHazard` is a raw boolean buried in "More arguments" (`action-dialog.tsx:623-692`), so a player can opt into poisoning with no warning dialog.
+- `MineralsPanel` is read-only and prints `recommendedProductId` as a raw id (`animals-desk.tsx:759-769`). It shows withdrawal and the sale gate but no death-toll band or vet cost before the dose, though the engine computes both (`livestock-nutrition.ts:98,636-637,719-782`).
+- FAMACHA has no surface: the wool panel says it is not published (`animals-desk.tsx:1232-1235`) even though the engine accepts a `famacha_score` alias (`livestock.ts:97`).
+- The Wool tab has no Shear action and no blocked second-shear state; it only reads "taken this year"/"available" (`animals-desk.tsx:1179-1183`), while the shear verb lives elsewhere (`action-catalog.ts:611-620`).
+- Scrapie tagging is an engine alias with no catalog verb or field (`registry-livestock.ts:327-331`).
+- No lambing watch or lamb cards; breeding is a generic row and the 147-day gestation is only engine truth.
+- No wool lot card, grade table or sale receipt; the Sell tab is a linked-record list.
+- The empty state is generic and mentions no pasture, hay or sheep mineral.
 
 ## Proposed UX
 
-- **Sheep card (farm board herd row):** glyph `SHP`, head, BCS band, fleece chip (shorn / N days wool), heat/strike badge with text, lambing countdown and an alert line.
-- **Flock header:** head, average BCS, fleece status, heat and strike risk, lambing countdown, health, plus a copper status chip ("Cu risk: low/raised").
-- **Tabs:** Grazing, Feed, Health, Wool, Breeding, Sell, History.
-- **Feed:** hay and mineral selectors where the mineral control is a safety decision - "Sheep mineral" safe, "Cattle mineral mix" opens a focus-trapped dialog that states the possible death toll, vet cost and 28-day withdrawal before any confirm.
-- **Health:** FAMACHA score rows with eye-score text, a drench action with cost, scrapie tag status, lameness flags, and a copper-toxicity card with mortality, vet bill and withdrawal countdown.
-- **Wool:** fleece age, last shear year, expected clip kg and grade labelled estimate, "Shear now" with the heat-relief benefit, and a blocked second-shear state that links to the existing wool lots.
-- **Breeding:** ewe rows (age, BCS, last lambing, eligible or not with reason), ram choice, expected lambing date and a lambing watch.
-- **Sell:** a lamb grade table, a wool lot card with grade and price per lb, and a cull-ewe quote with reasons ("lame", "open").
-- **Grazing:** paddock cards with forage, rest days and a rotation timeline.
-- **Empty state:** "No flock yet. A starter flock is 8-80 head; you will need pasture, hay and sheep mineral."
-- **Flow:** buy -> set mineral safely -> drench from FAMACHA -> shear at the season -> sell the wool lot -> breed -> lamb -> sell lambs and cull ewes.
+- Sheep tile: "Sheep · 24 head · fleece 210 d · fly risk high" with a copper or lambing alert; one tile.
+- Flock header: species label, head, BCS with a word band, fleece status (shorn/unshorn), heat and strike risk, lambing countdown.
+- Feed tab: two mineral options as cards - "Sheep mineral (safe)" and "Cattle mineral mix - copper warning" - with the cattle card visually distinct, never the default, and the dangerous choice requiring an explicit "Feed anyway" after the consequence list.
+- Copper dialog before confirm: exposed head, death-toll band, vet cost estimate and the 28-day sale block, then the button. Afterwards a persistent copper card with mortality, vet bill and withdrawal countdown.
+- Wool tab: fleece age, last shear year, expected clip kg and grade, a "Shear now" primary button with the heat-relief benefit, and a blocked second-shear state that says "already shorn this year" and links to the existing wool lots.
+- Health tab: FAMACHA rows or an honest "not measured - run a FEC" state, drench with resistance readout, lameness flags and the copper card.
+- Breeding tab: ewe rows with eligibility, ram choice, expected lambing date and a lambing watch.
+- Sell tab: lamb grade table, wool lot card and cull-ewe quote with reasons.
+- Shearing receipt: heads shorn, kg, grade, price per lb, money lines and "View wool lots".
+- Empty state: "No flock yet. A starter flock is 8-80 head; you will need pasture, hay and sheep mineral."
 
 ## Data and server needs
 
-- Surface `mineral.copperBand` and the copper risk inputs in the typed herd view and a pre-commit warning in the feed preview (`assessCopperRisk`, `observe-alerts.ts:3629-3666`).
-- Expose fleece state: `daysSinceLastShear`, last shear year, shear relief and the second-shear refusal reason (`livestock-husbandry.ts:1946-2035`).
-- Expose the wool clip estimate and the minted lot grade/price; `wool_lb` already exists as an enterprise output unit (`livestock-depth.ts:415-455`).
-- Surface `flyRiskBand` (`observe-views.ts:3681`) and heat flags in the herd view.
-- Provide a FAMACHA/scrapie/lameness animal scope reading or a herd-level summary from `manage_livestock` data.
-- Type `TurnContext.herds` (`protocol.ts:1200`); extend `HerdDetailView` (`observe.ts:1367-1382`) with `mineral`, `welfare`, `flyRiskBand`, `breeding` and `withdrawalClocks`.
-- Add `GET /api/sessions/:sessionId/herds/:herdId` or a herd-detail map in `SessionDetail` (`protocol.ts:1250-1254`).
-- Extend `PreviewResult.details` (`protocol.ts:1240-1248`) with mineral safety, wool estimate, lamb range and cull quote.
-- Write shearing, lambing and copper results to `SessionDetail.inbox`; keep `redactSeeds` (`observation.ts:1028`).
+- Publish the copper pre-dose consequences (death-toll band, vet cost, withdrawal days) on the feed preview so the dialog can warn before `allowHazard`; the engine has the numbers (`livestock-nutrition.ts`).
+- Publish the recommended mineral as a labelled product option, not an id, and expose the sheep-safe and cattle products as two named choices.
+- Publish FAMACHA or a faecal egg count on the herd observation; the alias exists (`livestock.ts:97`).
+- Publish the last shear date/year on the wool readout; `woolLastShearYearIndex` already exists engine-side (`observe-alerts.ts:4281`).
+- Publish lambing due, days left, newborn and colostrum status for sheep (the colostrum projection is species-generic).
+- Add `scrapie_tag` to the action catalog over the existing alias.
+- Publish wool lot grade and price on the sale result so the wool card can settle.
 
 ## Accessibility
 
-- Keyboard path: flock card -> tabs (arrows/Home/End, `animals-desk.tsx:608-626`) -> dialog; the mineral warning dialog is focus-trapped (`action-dialog.tsx:64`) and requires an explicit decision.
-- Copper danger uses icon + text + pattern, never color alone.
+- The copper danger uses icon + text + pattern, never colour alone; both mineral options have accessible names matching their visible text.
+- The mineral dialog is focus-trapped with the destructive choice never the focused default.
 - Wool kg, prices and countdowns use tabular figures with units.
-- Charts (fleece/heat trend) have text alternatives.
-- Reduced motion turns off the shearing animation; no flashing on disease or copper events.
-- Glossary chips for FAMACHA, scrapie, flystrike and withdrawal (`glossary.ts:149-172`).
+- Charts (fleece age, strike risk) have text alternatives.
+- Reduced motion turns off the shearing animation (`global.css:216-236`).
+- At 360 px the consequence list stacks without horizontal overflow; every control is 44 px on touch.
+- Axe-clean with the copper dialog open.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** sheep give both meat and wool, and a flock is bought, fed and bred.
-- **Likely misconception:** all livestock minerals are interchangeable. Cattle mineral carries copper that can kill sheep, so the mineral choice must read as a safety decision, not a dropdown.
-- **First success:** shear one flock, see kg and grade on the shearing card, and sell the wool clip.
+- **Prerequisites:** the student knows sheep give both meat and wool, and that a flock is bought, fed and bred.
+- **Likely misconception:** all livestock minerals are interchangeable. Cattle mineral carries copper that can kill sheep, so the feed tab must treat the mineral choice as a safety decision, not a dropdown.
+- **First success:** shear one flock, see the kg and grade on the shearing card, and sell the wool clip.
 - **Teaching order:** pasture and mineral safety, drenching and health, annual shearing, breeding and lambing, then graded sales.
-- **Safe practice:** the guided chain "Buy a flock -> Shear once -> Sell wool -> Lamb a ewe" with the copper warning rehearsed before any real mineral choice.
+- **Safe practice:** the "Buy a flock -> Shear once -> Sell wool -> Lamb a ewe" chain, with the copper warning rehearsed before any real mineral choice.
 
 ## Usability risks
 
-- **Feeding cattle mineral** - prevention: the copper warning with the possible death toll and vet cost appears before confirm; recovery: the copper-toxicity card shows mortality, the vet bill and the 28-day withdrawal.
-- **Attempting a second shear** - prevention: the Wool tab shows the last shear year and blocks the action; recovery: "View wool lots" leads to the existing clip.
+- **Feeding cattle mineral** - prevention: the copper warning with the possible death toll and vet cost appears before confirm; recovery: the copper card shows mortality, the vet bill and the 28-day withdrawal.
+- **Attempting a second shear** - prevention: the wool tab shows the last shear year and blocks the action; recovery: "View wool lots" leads to the existing clip.
 - **Guessing flystrike risk** - prevention: heat and fleece status feed a strike-risk banner; recovery: "Shear or provide relief" is one click.
 - **Trusting the wool estimate** - prevention: the clip estimate is labelled an estimate until graded; recovery: the lot card shows the settled grade and price.
+- **A dangerous default in the mineral picker** - prevention: sheep mineral is preselected and the cattle mix is never a default; recovery: if it changes, the copper warning still precedes confirm.
+- **A raw product id in the safety panel** - prevention: render the product name; recovery: the id stays in a developer-only title.
 
 ## Emotional experience and pacing
 
@@ -116,7 +111,7 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 
 ## Juice and feedback moments
 
-- **Shearing** (level 3): the fleece comes off in one pass and the kg rolls into a grade card; reduced motion: instant kg and grade; sound: a soft clipper hum, opt-in.
+- **Shearing** (level 3): the fleece comes off in one pass and the kg rolls into a grade card; reduced motion: instant kg and grade; sound: soft clipper hum, opt-in.
 - **Mineral warning** (level 1): the copper dialog holds focus with the death-toll text before confirm; reduced motion: same; sound: none.
 - **Lambing** (level 2): a lamb card joins the flock with weight and BCS; reduced motion: static card; sound: none.
 - **Wool clip sale** (level 2): the lot card stamps grade A and the price per lb posts; reduced motion: final values; sound: none.
@@ -129,16 +124,21 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
+- [ ] A student can buy, feed, shear, breed and sell without reading JSON or a tool name.
+- [ ] Feeding mineral, shearing and selling have a preview; the toxic mineral choice has a hard warning.
+- [ ] Wool and lamb sales appear in the journal/inbox and are inspectable.
 - [ ] The second shear in a year is refused with a clear reason.
 - [ ] Copper toxicity shows mortality, vet cost and withdrawal as multi-day consequences.
-- [ ] Flystrike risk rises with heat and full fleece and falls after shearing.
+- [ ] Flystrike risk rises with heat and a full fleece and falls after shearing.
 - [ ] Ewe breeding eligibility states the age/BCS reason when blocked.
 - [ ] Lamb, wool and cull-ewe sales show distinct grades and prices.
 - [ ] Paddock rest is visible and continuous grazing has a cost.
 - [ ] A failed action leaves the flock unchanged and names the next step.
+- [ ] Every number (head, kg wool, BCS, days) is bounded, unit-labelled and defaulted; clip kg and lamb value are estimates until graded or sold.
+- [ ] The mineral dialog states exposed head, death-toll band, vet cost and the 28-day withdrawal before "Feed anyway" can be pressed.
+- [ ] Shearing and sales end on an in-dialog receipt and also appear in the journal/inbox.
+- [ ] The copper event is a persistent multi-day card with mortality, vet bill and a withdrawal countdown, not a toast.
+- [ ] A test would fail if the cattle-mineral choice stopped carrying its copper warning or if a second shear became possible.
 
 ## Core dependencies (out of scope)
 
@@ -146,22 +146,3 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 - Lamb and wool prices and buyer grading are catalog/engine truth.
 - Flystrike, parasite and heat probabilities come from engine disease and weather models.
 - Shearing labour availability is a worker/contractor system detail.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-05-livestock-and-wildlife.md`):
-  - complete herd projection
-  - shop species cards
-  - herd standstill/withdrawal
-- **Still open** (this report's own Gaps):
-  - No Wool tab and no wool clip view: shearing is a flat button (`action-catalog.ts:373-382`) while the engine mints a graded wool lot with a fleece grade and heat relief (`livestock-husbandry.ts:1946-2063`). - still open
-  - No fleece age or second-shear state: `daysSinceLastShear` and the rejection reason exist in the engine (`livestock-husbandry.ts:1946-2035`) but the dashboard shows only the code text (`language.ts:32-38`). - still open
-  - No mineral safety: `mineral.copperBand` is projected (`observe-alerts.ts:3663-3666`; `observe.ts:1320-1323`) but nothing warns before a cattle-mineral feed; the form is the generic ration picker (`animals-desk.tsx:701-710`). - _likely addressed - verify_ (wave: "complete herd projection")
-  - No FAMACHA/scrapie/lameness rows: the aliases are documented only in the tool description (`livestock.ts:92`) and appear nowhere in `action-catalog.ts`. - still open
-  - No flystrike banner: the engine band (`observe-views.ts:3681`) and heat flags (`observe.ts:1276-1278`) never reach a screen. - still open
-  - No lambing watch or ewe rows: the herd is aggregate (`observe.ts:1254`) and reproduction is a single timeline (`herd-plan.ts:241-273`). - still open
-  - Wool/lamb/cull sales are one generic form; the quality schedule and cull quote are not shown before confirm. - still open
-  - No copper event card; a toxicity would arrive as a journal line at best. - still open
-  - No shearing contractor booking from the flock, and the crew panel has no chore coverage (`workforce-panel.tsx:36-147`). - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

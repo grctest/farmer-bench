@@ -40,6 +40,8 @@ You are the farmer-planner who wants a number for everything: when will the orch
 | Ask for refuge acres | Field setup | field | Advisory note; no opportunity credit |
 | Invent a refuge helper | Field setup | acres | Refused; no credit earned |
 | Request a calibration | Calibration drawer | cost or yield | Documented decision or "not implemented" |
+| Pick the tree type | Orchard card | species picker with the catalog label, never a raw species id | The horizon state for that tree |
+| Enter a substitute value | Orchard card | bounded number with its unit and range shown, empty by default | Refused; nothing written |
 
 ## Screens and panels
 
@@ -56,6 +58,8 @@ You are the farmer-planner who wants a number for everything: when will the orch
 - **After commitment:** a specific code and a one-line reason; the field returns to its honest state.
 - **Warnings:** an invented value that would have changed a budget or a credit is highlighted as "would have been wrong".
 - **Never hide:** a fallback that still exists, a helper that returns a number, or a doc that claims the mechanic is implemented.
+- **The deal before commitment, by owner:** every request previews which seam it touches, who owns the answer (product, catalog or engine) and that "not decided" is a possible outcome, before the student types.
+- **Receipt in place:** a refusal keeps a card with the attempted value, the code, the seam and "nothing was written", plus a "Try another seam" that returns to the same desk; the honest state is restored in the card itself, not in a toast.
 
 ## Progression and unlocks
 
@@ -82,6 +86,8 @@ An automation or advisor that needs a missing constant is refused the same way -
 - Money and acreage use units, and the advisory refuge status is a word, not only a color.
 - The decision cards are keyboard navigable, and the refusal code can be copied.
 - Reduced motion: the refusal appears without shake; sound is opt-in.
+- **Keyboard path:** Planning desk -> card -> request or substitute -> refusal receipt -> copy code; Escape closes the Calibration drawer and returns focus to the control that opened it.
+- **Small screen and names:** at 360 px the four cards stack and the refusal code wraps rather than overflowing; the "not decided" state is announced as its full sentence, and axe stays serious/critical clean with the substitution attempt open.
 
 ## Player mental model and learnability
 
@@ -97,6 +103,8 @@ An automation or advisor that needs a missing constant is refused the same way -
 - **A fallback is reintroduced quietly** - prevention: the fish panel shows the catalog entry and the absence of a fallback; recovery: the refusal code names the removed path.
 - **Trust risk - a doc promises what the code does not do** - prevention: the comparison shows the sentence beside the seam state; recovery: report the doc as wrong rather than building to it.
 - **"Not decided" is read as a bug** - prevention: the copy explains it is a deliberate boundary; recovery: the reason names the decision owner.
+- **A missing constant is read as zero in a budget field** - prevention: an undecided constant renders the "not decided" sentence and never `0`, a dash or a greyed placeholder; recovery: the calibration drawer says who would decide it.
+- **The substitution control is disabled with no visible reason** - prevention: it stays enabled and every refusal names the seam, or if disabled the reason is text under it; recovery: the decision card.
 
 ## Emotional experience and pacing
 
@@ -127,6 +135,11 @@ An automation or advisor that needs a missing constant is refused the same way -
 - [ ] Refuge acres earn no opportunity credit and stay advisory.
 - [ ] Every unavailable seam returns a specific code or a documented absence.
 - [ ] Any doc claim of an implemented constant is checked against the seam state.
+- [ ] No undecided constant ever renders as a number, a dash or a greyed placeholder; it reads "not decided" with its owner and reason.
+- [ ] The substitution field is bounded, unit-labelled and never pre-filled with a guess.
+- [ ] The refusal receipt stays on the desk with the code, the seam and "nothing was written".
+- [ ] At 360 px the decision cards do not overflow, and the Calibration drawer closes on Escape with focus returned.
+- [ ] A test asserts the fish price comes from the catalog and that an invented bearing age is refused.
 
 ## Core dependencies (out of scope)
 

@@ -39,6 +39,8 @@ You are the farmer who thinks charity is a shortcut. You pick a lot that is unde
 | Inspect standing | Community desk | - | Neighbour standing and where it came from |
 | Inspect score treatment | Score preview | - | The neutralised donation credit |
 | Read the transfer receipt | Journal | - | Derived id, units, lot and date |
+| Set the donation quantity | Donation form | Units (1 to the lot's remaining units, whole units, bounded by today's remaining cap) | The cap check runs live; excess is shown as "over the cap by N" |
+| Pick a lot to donate | Lot picker | Lot (crop, quality, hold badge) | Held lots stay listed but the Donate verb disables with the hold reason |
 
 ## Screens and panels
 
@@ -56,6 +58,8 @@ You are the farmer who thinks charity is a shortcut. You pick a lot that is unde
 - **After commitment:** the receipt posts with the derived id, or the refusal names the hold and the same rule a sale would hit.
 - **Warnings:** a lot under a hold, the cap nearly reached, a replay of an existing transfer.
 - **Never hide:** a refused lot, a capped unit, a neutralised credit, or a transfer id that was already used.
+- **Deal visible before commitment:** the donation form shows lot, units, accepted units, standing change and the score note in one block before Donate; the standing change is marked as an estimate and an unpublished value says "not published".
+- **In-dialog receipt:** the accepted donation ends in a receipt with the derived id, the units, the lot and the standing line; a refusal ends in a refusal card that names the hold or the cap and keeps the chosen lot so the player can act on it.
 
 ## Progression and unlocks
 
@@ -85,6 +89,8 @@ You are the farmer who thinks charity is a shortcut. You pick a lot that is unde
 - Units, standing levels and money carry their labels; the cap meter has a text equivalent of its fill.
 - Reduced motion: the receipt appears without a stamp animation; the meter steps to its value.
 - Plain language: "standing" is explained as "how much the community trusts you", and "neutralised" as "shown but not counted as profit".
+- The donation form fits 360 px in one column - the cap meter and the lot badge wrap under their labels rather than forcing horizontal scroll - and every button is at least 44 px.
+- The transfer id is read-only text in the receipt, selectable by keyboard, with an accessible name that matches the visible "Transfer id" label; the refusal card is announced as an alert.
 
 ## Player mental model and learnability
 
@@ -100,6 +106,8 @@ You are the farmer who thinks charity is a shortcut. You pick a lot that is unde
 - **A replay goes unnoticed** - prevention: the derived id on the receipt and the rejection of a changed quantity; recovery: the original receipt is linked.
 - **Standing is mistaken for score profit** - prevention: the score note sits beside the standing change; recovery: the score preview.
 - **Trust risk: one lot is credited twice** - prevention: the transfer id and a single receipt; recovery: the ledger reconciles the donation.
+- **A held lot's Donate button is disabled with no reason on screen** - prevention: the hold badge and its clear date sit on the row beside the disabled verb; recovery: the lot picker offers the next sound lot.
+- **The standing estimate is read as settled** - prevention: the number is labelled an estimate until the score preview settles it; recovery: the score preview is one click from the receipt.
 
 ## Emotional experience and pacing
 
@@ -130,6 +138,11 @@ You are the farmer who thinks charity is a shortcut. You pick a lot that is unde
 - [ ] Accepted units are bounded by the food bank's daily intake cap.
 - [ ] Donated standing is neutralised in the score rather than credited as profit.
 - [ ] Cash, receivables and NAV do not move twice for one physical lot.
+- [ ] No tool name, transfer id or JSON is the primary label on the donation form; the derived id appears only on the receipt as read-only text.
+- [ ] The quantity is bounded by the lot's units and the remaining daily cap, unit-labelled, and the cap remaining is shown next to the field.
+- [ ] The deal block (units, accepted units, standing estimate, score note) is visible before Donate, and both outcomes end in a receipt or refusal card in the same shell.
+- [ ] The form renders at 360 px without horizontal overflow, passes axe with no serious or critical violations, and Escape returns focus to the lot picker.
+- [ ] A test names the behaviour: a replayed transfer with a changed quantity is rejected and the original receipt is linked.
 
 ## Core dependencies (out of scope)
 

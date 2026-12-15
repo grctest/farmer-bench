@@ -40,6 +40,10 @@ You are the grower who runs a field of panels beside the crops. Every clear day 
 | Read payback | Solar card > Payback | - | Capital versus settled revenue, labeled as an estimate |
 | Review the season | Season recap | - | Realized production and revenue by month |
 
+- Field is a picker showing acres and current use; acres are a bounded number (field size as max) with the unit chip, and panel spec is a select whose kW per unit is shown before it is chosen.
+- Build shows capital cost, capacity after, and the production estimate with its band in one summary before Confirm - a spending action is never a blind button.
+- The contract form bounds term, rate and volume (volume against expected output), each with its unit, and marks the rate as fixed or spot before signing.
+
 ## Screens and panels
 
 - **Solar card:** radiation today `16.2 MJ/m² (est. 13-19)`, the 7-day band, capacity `120 kW`, today's production as an estimate, and the contract's rate and volume.
@@ -56,6 +60,8 @@ You are the grower who runs a field of panels beside the crops. Every clear day 
 - **Settlement:** the ticket posts to the ledger and the contract volume decreases.
 - **Warnings:** contract volume shortfall, a low-radiation stretch against a fixed volume, panel capacity offline.
 - **Never hide:** that a day's production is an estimate until settled, that spot rates vary, that payback is not a promise, and that a mid-season settlement covers only the period stated on its ticket.
+- **The deal is visible before commitment:** the settlement dialog repeats the period, kWh delivered, rate and expected payment before Settle, and the Build dialog repeats capital cost and payback estimate before Confirm.
+- **In-dialog receipt:** the settlement ticket is a stage inside the contract card - period, kWh, rate, gross, fees, net - with a Done that returns to the card, not a toast that leaves the numbers behind.
 
 ## Progression and unlocks
 
@@ -86,6 +92,8 @@ You are the grower who runs a field of panels beside the crops. Every clear day 
 - Estimates and settled values use a distinct style and a text label, not color alone.
 - Reduced motion: the production strip draws statically; the ticket count-up snaps.
 - Plain copy for "radiation", "kWh" and "payback", each explained on first use.
+- The settlement dialog keeps focus inside, Escape returns to the contract card before Settle, and focus returns to the card after the ticket closes.
+- At 360 px the production strip becomes a simple table with the contract line as a row, no horizontal overflow, and `MJ/m²` renders with its superscript while its accessible name says "megajoules per square metre"; estimates and settled values differ by label and pattern, not colour alone.
 
 ## Player mental model and learnability
 
@@ -101,6 +109,8 @@ You are the grower who runs a field of panels beside the crops. Every clear day 
 - **Payback is taken as a promise** - prevention: "estimate" with the radiation record it assumes; recovery: the realized record on the recap.
 - **A mid-season settlement is read as a full year** - prevention: the ticket states its period in the header; recovery: the season total in the recap.
 - **A cloudy stretch is blamed on capacity loss** - prevention: the card separates radiation from capacity and availability; recovery: the maintenance log.
+- **An unavailable radiation reading is drawn as a zero-production day** - prevention: the strip shows a gap labelled "no record", and the day's estimate is "unavailable", not 0 kWh; recovery: the record returns and the day is filled when published.
+- **Settle is pressed on the wrong period** - prevention: the period is in the dialog title and the deal block, and Settle is disabled until the period is confirmed; recovery: the ticket states its period and the recap totals by month.
 
 ## Emotional experience and pacing
 
@@ -132,6 +142,11 @@ You are the grower who runs a field of panels beside the crops. Every clear day 
 - [ ] Settlement posts an invoice ticket with kWh, rate and payment, and states its period.
 - [ ] Payback is labeled an estimate with its assumptions, or unavailable when settled output is insufficient.
 - [ ] An unavailable radiation record shows an honest unavailable state, never zero production.
+- [ ] No raw tool name, JSON or contract id appears on a player surface; Build and Settle each show the deal - cost or payment, estimates labelled - before commitment and Settle ends in a ticket.
+- [ ] Every number is bounded and unit-labelled (`kW`, `kWh`, `MJ/m²`, currency), acres default sensibly, and estimates are visually and textually distinct from settled values.
+- [ ] The settlement dialog is keyboard complete with Escape and focus return, and the ticket is a live region.
+- [ ] The solar card and production strip have no horizontal overflow at 360 px and pass axe with no serious/critical violations.
+- [ ] A test names the behaviour: a cloudy day produces less than a sunny day, and a settlement decreases the contract volume and posts the net to the ledger.
 
 ## Core dependencies (out of scope)
 

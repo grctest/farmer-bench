@@ -1,3 +1,4 @@
+// @lat: [[tool-domains#Argument normalization]]
 export const ENABLING_TOOL_NAME_ALIASES: Readonly<Record<string, string>> =
   Object.freeze({
     get_apiary_status: 'get_apiary_quality',

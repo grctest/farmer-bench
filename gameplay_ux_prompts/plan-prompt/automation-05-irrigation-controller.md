@@ -39,6 +39,8 @@ Press one button and the fields water themselves at the right moment - a timer t
 | Service | Automation card | Confirm | Restores condition for the service fee |
 | Sell asset | Automation card > More | Confirm | Resale to cash, removed from NAV |
 
+- Threshold and amount are bounded number controls, not text: trigger 0-100% (default 40, step 1) and amount 0-50 mm (default 6, step 1), each with a unit chip and a live sentence ("water when the field falls below 40%; apply 6 mm"); the field/pivot binding is a picker, and the work-order status is shown in words ("Waiting to activate"), never the raw `needs_activation` code.
+
 ## Screens and panels
 
 - **Controller card:** condition bar with 10% marker, 2 kW chip, rule chip, last run.
@@ -54,6 +56,8 @@ Press one button and the fields water themselves at the right moment - a timer t
 - **After commitment:** nightly uniformity line, timer work-order card, moisture update after activation.
 - **Warnings:** no pivot (tuning cannot run), no water available, rule unbound, no power, worn out.
 - **Honesty:** the UI never merges the two effects into one vague "irrigation improved" message.
+- **In-dialog receipt:** Buy, Service and Activate end with a receipt - the cash settled once, the condition restored, or for a run the millimetres applied, the water drawn and the field's new moisture - and the work-order card keeps that receipt until dismissed.
+- **Deal visible before commitment:** the run preview reads "6 mm on F-003 - about N water units - needs activation", the buy preview reads "capital X¢ + 2 kW of Y kW supply", and the timer preview shows the threshold against the current moisture, so the trigger is visible before it fires.
 
 ## Progression and unlocks
 
@@ -81,6 +85,8 @@ Press one button and the fields water themselves at the right moment - a timer t
 - Percent and mm use tabular figures.
 - Moisture and uniformity charts have text summaries.
 - Reduced motion disables the pivot animation.
+- Escape closes the timer, service and activation dialogs with a discard guard, and focus returns to the card that opened them.
+- At 360 px the two sub-cards stack with the threshold, amount and work-order chip in one column and no horizontal overflow; the slider, steppers and Activate button keep 44 px targets, and axe is clean with the timer dialog open.
 
 ## Player mental model and learnability
 
@@ -96,6 +102,9 @@ Press one button and the fields water themselves at the right moment - a timer t
 - **Tuning without a pivot** - prevention: the pivot sub-card shows a "no pivot" warning; recovery: "Assign pivot" links to machinery.
 - **Setting a threshold that never triggers or always triggers** - prevention: plain hints under the inputs ("water when the field falls below 40%"); recovery: the moisture strip shows the effect before the next window.
 - **Ignoring water rights** - prevention: the run preview shows the water volume and the availability note; recovery: "See water rights" when unavailable.
+- **An out-of-range threshold that never triggers** - prevention: the trigger is clamped to 0-100% with the current moisture shown beside it; recovery: the moisture strip shows the field before the next window.
+- **A work order read as already watered** - prevention: the chip says "Waiting to activate" and the Activate button is the only way water moves; recovery: the card explains that activation applies the run.
+- **A missing moisture reading read as 0%** - prevention: an unpublished moisture says "not available" and the timer holds rather than firing; recovery: the field strip links to the scout reading.
 
 ## Emotional experience and pacing
 
@@ -128,6 +137,11 @@ Press one button and the fields water themselves at the right moment - a timer t
 - [ ] Power loss and worn condition stop the controller with a next action.
 - [ ] The 40-acre minimum and cap are enforced clearly.
 - [ ] Resale updates cash and NAV once.
+- [ ] The timer's threshold and amount are bounded, unit-labelled and defaulted (40%, 6 mm), and the current field moisture sits beside them.
+- [ ] The work order reads in player words ("Waiting to activate"), never the raw `needs_activation` status code.
+- [ ] The run preview states millimetres, field, water volume and availability before activation, and the receipt reports what was applied.
+- [ ] Pivot tuning and the timer each have their own line, so no message claims a merged "irrigation improved".
+- [ ] At 360 px the sub-cards and dialogs do not overflow horizontally, and axe is clean with the timer dialog open.
 
 ## Core dependencies (out of scope)
 

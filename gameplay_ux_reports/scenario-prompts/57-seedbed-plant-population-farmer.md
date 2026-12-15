@@ -4,113 +4,110 @@
 
 ## Verdict
 
-Partially supported - trafficability with a reason, a seed-rate population readout, the stand and replant card and the planting form exist, but planter settings are raw JSON, there is no population guide with a band, no planting preview separating seeds from plants, no day-by-day emergence monitor and no terminate-then-replant advisor in Guided Farm.
+Partially supported - the dashboard already shows trafficability, seed rate, emerged plants and a replant trigger, and the plant dialog exposes population factor and depth, but there is no planter setup sheet, no population guide band, no separate seeds-per-acre versus plants-per-acre preview, no emergence monitor and no replant advisor with remaining GDD.
 
 ## What the prompt asks for
 
-- A Planting desk with a field card, a Population guide, a Planter setup sheet, an Emergence monitor and a Replant advisor.
-- Field card: trafficability chip with a reason, texture, WFPS, prior stand, compaction band, seed on hand and the next enabling action.
-- Population guide: low/typical/high bands per crop, seed cost per acre at each rate and an out-of-band warning.
-- Planter setup: depth, downforce, plate, meter, cleanout, implement weight and tyre pressure, each with "what it changes" and an ok/warning/mismatch state.
-- A planting preview: seeds per acre, total seeds, seed cost, expected emergence band, machine and operator, saturation note.
-- Emergence monitor: day-by-day emerged plants against the target band, crusting and frost lines, replant button when advised.
-- Replant advisor: hold/monitor/replant verdict, remaining-GDD feasibility, seed cost and the terminate-then-replant path.
-- Warnings for too-wet fields, out-of-band population, plate/meter mismatch, unverified cleanout, frost after planting and crusting after rain.
-- Honest gaps: establishment stays an estimate until emergence; a queued pass is never valued as a stand.
-- Keyboard path, non-colour setup state, units everywhere, a text emergence summary, reduced motion and 8th-grade copy.
+- A Planting desk with a field card: trafficability and its reason, texture, moisture, prior stand, seed on hand, compaction and the planting window.
+- A population guide per crop and field condition, with low/typical/high rates, seed cost at each and an out-of-band warning.
+- A planter setup sheet: depth, downforce, plate, meter, cleanout, implement weight and tyre pressure, each with "what it changes" and a state word.
+- A planting preview that separates seeds/ac from expected plants/ac, with total seed, cost, establishment band, machine/operator hours and the saturation note.
+- A settlement receipt that distinguishes queued from planted, keeps seeds/ac and plants/ac, and states the seed was debited once.
+- An emergence monitor that compares estimate against actual day by day, with crusting and frost event lines.
+- A replant advisor with a verdict, remaining-GDD feasibility, seed cost and a terminate-then-replant path.
+- Copy-setup across fields, bounded steppers with units, pickers with unavailable reasons and a blocked-pass reason on the control.
+- Keyboard path, non-colour setup states, units everywhere, a text/table alternative for the emergence chart, reduced motion and 8th-grade copy for population, downforce, WFPS, GDD and crusting.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Trafficability with a reason before the dialog | partial | partial | no | `field-desk.tsx:172-182`; `crop-plan.ts:99-109`; reason from `observe-views.ts:2939` |
-| Soil texture, WFPS, field capacity | no | partial | no | published at `observe-views.ts:2926`, `:3044-3046`; no component renders them |
-| Prior stand and compaction band | partial | partial | no | `crop` block `view-model.ts:130-146`; compaction chip `crop-plan.ts:149-159` |
-| Seed on hand | partial | partial | no | seed lots `input-plan.ts:454-549` in `crop-desk.tsx:441-505` |
-| Population guide with low/typical/high band | no | partial | no | `get_seed_population_guide` `w3-read-tools.ts:351-407`; specialist read only |
-| Population cost band and out-of-band warning | no | no | no | `crop-desk.tsx:279-307` computes rate x acres with no band or warning |
-| Planter setup sheet with state per row | no | partial | no | settings are optional schema args hidden from the form `action-catalog.ts:1157-1186`; raw JSON `action-dialog.tsx:200-210` |
-| Cleanout verification | no | partial | no | `planter` args in the tool schema; no guided control |
-| Tyre pressure with compaction effect | no | partial | no | `plant_field` schema includes pressure args; no effect estimate shown |
-| Planting preview: seeds/ac vs plants/ac, cost, machine | partial | partial | partial | generic preview `action-dialog.tsx:249-357`; `OutcomeBanner` `outcome-banner.tsx:196-260` shows only code and next tool |
-| Emergence monitor with target band | partial | partial | no | `field-stand-card.tsx:161-266` shows a snapshot, not a series |
-| Replant verdict with remaining GDD | no | partial | no | `get_replant_advice` `observability.ts:2744-2780`; button opens plain plant `field-stand-card.tsx:241-257` |
-| Terminate then replant | partial | yes | partial | terminate action `action-catalog.ts:145`; no linked flow |
-| Queued pass distinguished from planted | no | partial | no | `workOrders` in context `protocol.ts:1201`; only equipment desk reads them `equipment-desk.tsx:450` |
-| Warnings and kept settings after refusal | partial | partial | partial | `OutcomeBanner` holds the code; form state is kept in `action-dialog.tsx:66-68` |
-| Tutorial or suggestion for the loop | no | no | no | `tutorial.ts:70-107`; `suggestions.ts:127-140` only suggests planting an empty field |
+| Field card with trafficability reason, moisture, prior stand, seed, compaction, window | partial | partial | no | Trafficability hint only when blocked (`field-desk.tsx:192-202`); water/microclimate board `field-desk.tsx:1197-1326`; drainage table `water-desk.tsx:1775-1900`; compaction chip `crop-plan.ts:149-157`. No single planting card and no seed-on-hand line. |
+| Population guide with a band and out-of-band warning | partial | partial | no | Seed rate and a population gauge from rate x acres (`crop-desk.tsx:1013-1077`); no low/typical/high band, no cost at each rate, no out-of-band warning. |
+| Planter setup sheet (depth, downforce, plate, meter, cleanout, weight, tyre) | no | partial | no | Only `populationFactor` and `planterDepthIn` are curated fields (`action-fields.ts:521-547`); the rest are raw arguments. Roll/till exist as separate seedbed passes (`action-catalog.ts:166-196`). |
+| Planting preview: seeds/ac and plants/ac separate | no | no | no | Generic preview and deal (`action-dialog.tsx:457-539`, `694-730`); seed units are derived from acres x rate (`action-catalog.ts:2903-2946`), but no plants/ac or establishment band appears. |
+| Machine and operator bound to the pass | yes | yes | no | Plant binds field, machine and operator (`action-catalog.ts:152-166`); target select in the dialog (`action-dialog.tsx:542-577`). |
+| Queued versus planted distinguished | partial | partial | no | Work orders exist in the queue, but the stand card prints a stand row whether or not the pass ran (`field-stand-card.tsx:431-447`). |
+| Stand receipt (seeds/ac, plants/ac, depth, downforce, machine, operator, saturation) | partial | partial | no | Generic receipt stage with money lines and flavour (`action-dialog.tsx:883-980`); no stand receipt and no "queued for day X" wording. |
+| Emergence monitor: estimate vs actual over days, crust/frost lines | no | no | no | Emerged plants and crust loss are single settled values (`field-stand-card.tsx:469-500`); no day-by-day series. |
+| Replant advisor: verdict, remaining GDD, seed cost, terminate path | partial | partial | no | Replant badge and a Replant button (`field-stand-card.tsx:463-467`, `595-611`); no remaining GDD, seed cost or terminate action. |
+| Establishment credit and its basis | yes | partial | no | `populationBonusSplit` with basis and enabling tool (`field-stand-card.tsx:541-569`). |
+| Copy setup to another field | no | no | no | No copy control anywhere in the planting path. |
+| Keyboard, units, chart alternative, reduced motion, copy | partial | partial | no | Semantic forms and `tabular-nums`; no emergence chart to summarize; population/WFPS/GDD glossary terms exist (`glossary.ts:21-27`, `72-77`). |
 
 Legend: yes = a named dashboard surface covers it; partial = a raw record, generic form or read tool covers part of it; no = nothing in the dashboard covers it.
 
 ## Gaps
 
-- The field card is not a card: trafficability appears as one hint row inside the selected-record details (`field-desk.tsx:172-182`), and the Crop desk shows it as a chip only when blocked (`crop-plan.ts:99-109`). WFPS, texture and field capacity are published (`observe-views.ts:2926`, `:3044-3046`) and read by no component.
-- Population is presented as a gauge of `seedRate x acres` (`crop-desk.tsx:279-307`, `:469-504`), which is a farm aggregate, not a per-field target band; the real guide is `get_seed_population_guide` (`w3-read-tools.ts:351-407`), a specialist read tool.
-- Planter settings are unreachable as controls: `deriveInputs` renders only required args plus `machine_id`/`operator` (`action-catalog.ts:1157-1186`), so depth, downforce, plate, meter, cleanout and tyre pressure live only in the raw JSON editor (`action-dialog.tsx:200-210`).
-- The planting response computes `seedbedWetnessFactor`, `downforceWetnessFactor`, `rankedVarieties` and `settlementRisk` (`registry-work-order-planting.ts:1683-1700`), but `OutcomeBanner` renders none of the details (`outcome-banner.tsx:196-260`).
-- The Emergence monitor is a single snapshot: `field-stand-card.tsx:161-266` shows emerged plants, crust loss, a replant badge and a forecast line, with no target band, no day series and no estimate-versus-actual split.
-- Replant advice exists (`get_replant_advice`, `observability.ts:2744-2780`) but the card's Replant button opens `plant` with only `field_id` (`field-stand-card.tsx:241-257`); no verdict, remaining GDD or terminate path is shown.
-- There is no planting queue: `context.workOrders` (`protocol.ts:1201`) is read only by the equipment desk (`equipment-desk.tsx:450`), so a queued pass cannot be distinguished from a planted stand on the field card.
-- `hints.ts:3-32` covers plant/till but not population, depth, downforce, cleanout or replant; `suggestions.ts:127-140` only suggests planting an empty field; `tutorial.ts:70-107` has no planting-depth or emergence objective.
-- The glossary defines Seedbed, Stand, Emergence and GDD (`glossary.ts:18-48`) but not downforce, WFPS, plants per acre or crusting.
+- The field card is not a planting surface: trafficability appears among ten generic agronomy hints (`field-desk.tsx:151`, `192-202`) and disappears entirely when the field is trafficable, so there is no "go" word either.
+- There is no population guide. The gauge shows a number with no band, so a student cannot tell whether 32,000 seeds/ac is thin, typical or thick (`crop-desk.tsx:1057-1072`).
+- The plant dialog never separates seeds from plants. `seed_units` is the only required input, and `populationFactor` is a bare multiplier with no expected plants/ac (`action-fields.ts:521-547`).
+- The setup sheet does not exist: downforce, plate, meter, cleanout, implement weight and tyre pressure are buried in "More arguments" (`action-dialog.tsx:623-691`) with no state word or explanation.
+- There is no emergence monitor and no estimate-versus-actual trace; crust loss is one number (`field-stand-card.tsx:481-499`).
+- The replant path skips the advisor: the button opens a fresh plant (`field-stand-card.tsx:595-611`) without remaining-GDD feasibility, seed cost or a terminate step.
+- A queued pass is not distinguished from a planted stand on the stand card, so field value can be trusted before emergence.
+- The empty state says "No crop stand reported yet" (`field-stand-card.tsx:443-446`) instead of teaching the first action.
 
 ## Proposed UX
 
-- **Planting desk (Crop desk top card):** a field selector with a field card and three tabs - Set up, Plant, Monitor.
-- **Field card:** a seedbed strip with trafficability (word, reason, WFPS against field capacity), texture, prior stand, compaction band, seed on hand and the next enabling action; a moisture diamond with a text equivalent.
-- **Population guide:** a band per crop with low/typical/high marks, seed cost per acre at each, the chosen rate as a marker and a warning when outside the band; a one-line "why this band" from the catalog basis (provisional guardrail).
-- **Planter setup sheet:** one row per setting (depth, downforce, plate, meter, cleanout, implement weight, tyre pressure) with the current value, a "what it changes" sentence and an ok/warning/mismatch word plus icon; a "copy setup from another field" control.
-- **Planting preview:** seeds per acre and expected plants per acre on separate lines, total seed and cost, emergence band labelled estimate, machine and operator or "will queue", and the saturation note.
-- **Emergence monitor:** once planted, a small table of emerged plants versus the target band over days, crusting and frost event lines, and the estimate-versus-actual gap; a text summary and a table toggle.
-- **Replant advisor:** a verdict card (hold, monitor, replant) with remaining GDD feasibility, seed needed and cost, and two verbs - Terminate and Replant - that chain the terminate order with the new planting.
-- **Primary flow:** pick a field -> read the seedbed -> pick a population from the guide -> set the planter -> preview -> plant -> watch emergence -> replant only when advised.
-- **Empty state:** "No field planted. Pick a field that is trafficable and open the population guide."
+- **One Planting desk** on the Crop desk, not a new global place: a field picker, the field card, the population guide, the planter setup sheet and the stand monitor in that order.
+- **Field card:** trafficability as a word chip (workable, marginal, too wet) with WFPS %, the reason in words, texture, soil water against capacity, prior stand, seed on hand in bags and the next enabling action. A blocked field names the next dry window.
+- **Population guide:** a band per crop with low/typical/high, seeds/ac and cost/ac at each, and an out-of-band warning when the chosen rate leaves the band. The band is the stepper's bound.
+- **Planter setup sheet:** one row per setting with a value, unit, state word (ok, warning, mismatch) and a one-line "what it changes"; plate and meter mismatch blocks the guided pass; cleanout has a verified checkbox; tyre pressure shows its compaction effect as an estimate.
+- **Plant preview:** seeds/ac and expected plants/ac as two labelled lines, total seed and cost, establishment band marked as an estimate, machine/operator hours, the saturation note, and any trafficability override with its extra wear. Confirm introduces no new number.
+- **Receipt:** after the pass, keep seeds/ac, plants/ac, seed debited once, depth, downforce, machine, operator and the saturation note until dismissed; a queued pass says "queued for day X" and links to the work-order row, never "planted".
+- **Emergence monitor:** a compact day strip of emerged plants/ac against the target band, with the estimate line until the first count lands, and crusting or frost event lines. Text summary plus a table toggle.
+- **Replant advisor:** verdict (hold, monitor, replant), remaining GDD feasibility, seed cost, and a terminate-then-replant path that carries the reason.
+- **Copy setup** from the last pass to the next field, with each copied value still editable.
+- **Primary flow:** pick a trafficable field -> read the guide band -> choose population/depth/downforce -> setup rows turn ok -> Review shows seeds/ac, plants/ac, cost and hours -> Confirm -> receipt -> monitor -> replant call if needed.
 
 ## Data and server needs
 
-- Project the seedbed block per field: `waterFilledPoreSpace`, `fieldCapacityMm`, `wiltingPointMm`, `soilTexture`, `compaction`, `trafficabilityReason` and `trafficable` from `observe-views.ts:2926-3046` into a typed `FieldSeedbedView` in `protocol.ts`.
-- Add the population guide to `TurnContext` by mapping `get_seed_population_guide` output (`w3-read-tools.ts:351-407`) into a catalog verb, so the band, planted and final-stand counts are available offline of a tool call.
-- Extend `PreviewResult.details` for planting with seeds per acre, expected plants per acre, seed cost, machine, operator and queue day; render them in a dedicated planting receipt rather than the settlement ticket.
-- Publish the work-order state per field (queued, active, complete) so a queued pass is visibly not a stand; `workOrders` already exist in the context (`protocol.ts:1201`) but need a field join.
-- Map `get_replant_advice` into a replant card verb and keep its ignored caller fields (`plantingDay`, `rainMmLast48h`, `observability.ts:2763-2766`) out of the form.
-- Add `terminate` as a first-class step of the replant flow with its reason input.
-- Keep `redactSeeds` (`observation.ts:64-91`): RNG seeds stay hidden while seed units and population stay visible.
+- Expected plants/ac and an establishment band on the plant preview, derived from the engine's establishment factors rather than a UI guess.
+- Plate/meter compatibility and a cleanout-verified state in the action schema, with the reason each blocks.
+- The saturation note and trafficability override cost on the preview.
+- A population guide projection with low/typical/high and the band's basis.
+- Remaining GDD and the replant threshold on the field observation, plus the terminate action.
+- Queued versus active versus completed state for the planting pass on the stand projection.
+- A copy-setup surface that reads the last committed pass's arguments.
 
 ## Accessibility
 
-- Keyboard path: map -> Planting desk -> field -> setup row -> dialog -> confirm; focus is trapped and restored.
-- No colour-only setup state: each row carries a word (ok, warning, mismatch) and an icon.
-- Units and tabular figures everywhere: seeds/ac, plants/ac, in, psi, kPa, kg, $.
-- The emergence chart has a text summary and a table toggle; the seedbed diamond has a text equivalent.
-- Reduced motion stops the emergence count-up; the final numbers and band appear at once.
-- Copy is 8th-grade; population, downforce, WFPS, GDD and crusting open the Handbook on first use.
+- Full keyboard path: map -> Crop desk -> field -> setup sheet -> dialog -> Confirm; focus trapped and restored (`action-dialog.tsx:137`, `216-235`).
+- No colour-only setup state: every row carries a word (ok, warning, mismatch) and an icon.
+- Units everywhere: seeds/ac, plants/ac, in, psi, kPa, kg, $, with tabular figures.
+- The emergence chart has a text summary and a table toggle.
+- Reduced motion stops the emergence counter; final numbers appear at once.
+- Population, downforce, WFPS, GDD and crusting are explained on first use through the glossary.
+- At 360 px the setup sheet stacks one row per setting, no horizontal scroll, and every stepper meets 44 px.
+- Axe serious/critical clean on the planting dialog; each setting row's accessible name includes its state word.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** seed goes into the ground at a depth and spacing; a stand can fail; wet fields cannot be worked; plants come from seeds.
-- **Likely misconception:** more seed is always better - the guide must show the cost band and the out-of-band warning, and the monitor must show diminishing returns.
-- **First success:** planting one field and seeing an even stand band appear in the monitor.
+- **Prerequisites:** seed goes into the ground at a depth and spacing; the stand can fail; wet fields cannot be worked; plants come from seeds.
+- **Likely misconception:** more seed is always better. The guide must show the cost band and diminishing returns, and the monitor must show actual emergence against target.
+- **First success:** planting one field and watching an even stand band appear in the monitor.
 - **Teaching order:** trafficability, then population, then depth and downforce, then settlement, then replant.
-- **Safe practice:** practice mode with a forgiving field; a plant can be previewed and cancelled, and terminate is confirmed with a reason.
+- **Safe practice:** practice mode with a forgiving field; a plant can be previewed and cancelled, and terminate requires a reason.
 
 ## Usability risks
 
-- **Seeds and plants are confused** - prevention: the preview always shows seeds/ac and expected plants/ac on separate labelled lines; recovery: the monitor shows actual emerged plants.
-- **A queued pass is read as planted** - prevention: the field card separates queued, active and completed states with a badge; recovery: the row links to the work-order queue.
-- **A plate/meter mismatch only warns** - prevention: the setup sheet blocks the guided flow until matched; recovery: the plate chart and a one-tap swap.
-- **Field value is trusted before the stand exists** - prevention: the value line shows a queued order as an order, not a stand; recovery: the value card names its basis.
-- **Trust risk - the emergence forecast is read as settled** - prevention: the forecast line is labelled estimate with its uncertainty label (`field-stand-card.tsx:133-154`); recovery: the monitor's actual count.
+- **Seeds and plants are confused** - prevention: the preview and receipt always show seeds/ac and expected plants/ac separately; recovery: the monitor shows actual emerged plants.
+- **A queued pass is read as planted** - prevention: the field card distinguishes queued, active and completed, and the receipt says "queued for day X"; recovery: the work-order row links to the queue.
+- **A plate/meter mismatch only warns** - prevention: the guided pass is blocked until matched, with the chart one tap away; recovery: a one-tap swap from the warning.
+- **Trust risk - a missing emergence value is read as zero** - prevention: before emergence the monitor says "not emerged yet - estimate 28,000 plants/ac" with the estimate label; recovery: the actual line appears as soon as the first count lands.
+- **A disabled Plant button with no visible reason** - prevention: a blocked pass writes the reason and the enabling action on the button; recovery: the button opens the fix (plate chart, cleanout mark, wait for the window).
 
 ## Emotional experience and pacing
 
-- **Before:** cautious optimism and a planter to set up.
+- **Before:** cautious optimism, with a planter to set up.
 - **During:** careful tuning - a mechanic's satisfaction in pairing settings with conditions.
-- **After:** quiet hope at emergence, then either relief or a hard replant call.
-- **Peak and ending:** the peak is an even stand emerging on schedule; the ending is the stand-value readout before the next field. Remove tedium: a "copy setup" option prevents re-entering the same settings per field.
+- **After:** the quiet hope of emergence, then either relief or a hard replant call.
+- **Peak and ending:** the peak is an even stand emerging on schedule; the ending is the stand-value readout before the next field. Remove tedium with copy setup, and remove dread with an advisor that names its reasons.
 
 ## Juice and feedback moments
 
-- **Stand emerges** (level 2): the emerged count climbs to the settled band and row markers turn even; reduced motion: final count and band; sound: none.
+- **Stand emerges** (level 2): the emerged count climbs to the settled band and the row markers turn even; reduced motion: final count and band; sound: none.
 - **Planter settings match** (level 1): the setup rows step to ok together with a short summary; reduced motion: static rows; sound: none.
 - **Replant call made** (level 2): the failed-stand card settles into a decision with remaining GDD; reduced motion: static card; sound: one low note, opt-in.
 - **Season stand summary** (level 3): population versus target across fields settles field by field; reduced motion: final table; sound: none.
@@ -127,11 +124,15 @@ Legend: yes = a named dashboard surface covers it; partial = a raw record, gener
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and can be inspected.
 - [ ] Trafficability is shown with a reason before the planting dialog opens.
-- [ ] Seeds per acre and expected plants per acre are shown separately.
+- [ ] Seeds per acre and expected plants per acre are shown separately in preview and receipt.
 - [ ] A queued planting is never valued as a stand.
 - [ ] Plate/meter mismatch and unverified cleanout are surfaced as warnings with an enabling action.
 - [ ] Replant advice shows the failed-stand verdict and remaining GDD before terminate.
-- [ ] The planting preview names the machine and operator, or states the pass will queue and when it can run.
+- [ ] The preview names the machine and operator, or states the pass will queue and when it can run.
+- [ ] Field, machine and operator are pickers; population, depth and downforce are bounded steppers with units.
+- [ ] A blocked pass writes its reason on the Plant control and offers the enabling action.
+- [ ] At 360 px the setup sheet has no horizontal overflow and every control meets 44 px.
+- [ ] The emergence monitor labels its band as an estimate until a count lands, and axe reports no serious or critical violation on the dialog.
 
 ## Core dependencies (out of scope)
 
@@ -139,19 +140,3 @@ Legend: yes = a named dashboard surface covers it; partial = a raw record, gener
 - Seed-rate catalogs, population factors and establishment factors are engine/catalog truth.
 - Work-order scheduling, seed debit and stand creation are engine rules.
 - Stand valuation and NAV treatment are engine authority.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
-- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): flower stand/lot detail; field-card primitive; workspace tabs; ~75 code sentences.
-- **Still open:**
-  - The field card is not a card: trafficability appears as one hint row inside the selected-record details (`field-desk.tsx:172-182`), and the Crop desk shows it as a chip only when blocked (`crop-plan.ts:99-109`). WFPS, texture and field capacity are published (`observe-views.ts:2926`, `:3044-3046`) and read by no component. - likely addressed - verify
-  - Population is presented as a gauge of `seedRate x acres` (`crop-desk.tsx:279-307`, `:469-504`), which is a farm aggregate, not a per-field target band; the real guide is `get_seed_population_guide` (`w3-read-tools.ts:351-407`), a specialist read tool.
-  - Planter settings are unreachable as controls: `deriveInputs` renders only required args plus `machine_id`/`operator` (`action-catalog.ts:1157-1186`), so depth, downforce, plate, meter, cleanout and tyre pressure live only in the raw JSON editor (`action-dialog.tsx:200-210`).
-  - The planting response computes `seedbedWetnessFactor`, `downforceWetnessFactor`, `rankedVarieties` and `settlementRisk` (`registry-work-order-planting.ts:1683-1700`), but `OutcomeBanner` renders none of the details (`outcome-banner.tsx:196-260`).
-  - The Emergence monitor is a single snapshot: `field-stand-card.tsx:161-266` shows emerged plants, crust loss, a replant badge and a forecast line, with no target band, no day series and no estimate-versus-actual split.
-  - Replant advice exists (`get_replant_advice`, `observability.ts:2744-2780`) but the card's Replant button opens `plant` with only `field_id` (`field-stand-card.tsx:241-257`); no verdict, remaining GDD or terminate path is shown.
-  - There is no planting queue: `context.workOrders` (`protocol.ts:1201`) is read only by the equipment desk (`equipment-desk.tsx:450`), so a queued pass cannot be distinguished from a planted stand on the field card. - likely addressed - verify
-  - `hints.ts:3-32` covers plant/till but not population, depth, downforce, cleanout or replant; `suggestions.ts:127-140` only suggests planting an empty field; `tutorial.ts:70-107` has no planting-depth or emergence objective.
-  - The glossary defines Seedbed, Stand, Emergence and GDD (`glossary.ts:18-48`) but not downforce, WFPS, plants per acre or crusting.
-- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

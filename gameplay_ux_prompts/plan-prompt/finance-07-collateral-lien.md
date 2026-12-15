@@ -41,6 +41,8 @@ You use your own assets - grain, equipment, stored crops - as collateral to unlo
 | Record consent | Covenant row > `Consent` | Document reference | Clears a consent breach |
 | Compare collateral | Pledge wizard | Asset list | Shows each asset's eligible value and effect on headroom |
 
+- The pledge wizard picks the asset by name and shows its eligible value before confirm, the borrow amount is bounded by headroom, and the release form defaults to the full payoff with the cash source chosen from named accounts.
+
 ## Screens and panels
 
 - **Lender summary:** three big numbers - `Borrowing base`, `Outstanding`, `Headroom` - plus a thin bar that shows how much is pledged and how much of the base is used.
@@ -62,6 +64,8 @@ You use your own assets - grain, equipment, stored crops - as collateral to unlo
 - **On a blocked sale:** the player sees why, which action fixes it, and that nothing was sold. The same block and wording appear at every sale outlet - spot, direct, contract, processing and neighbour - so a player cannot be surprised by a different screen.
 - **On release:** a receipt shows payoff, remaining debt, cleared pledge and the now-available sale.
 - **Standing:** a guarantee or credit decision shows standing as a plain `Trusted`, `Neutral` or `Strained` label with the effect on terms.
+- **Receipt, in the dialog:** pledge, borrow and release each end on a receipt in place - asset, amount, new base and headroom, cleared pledge - with the ledger link; the blocked-sale card is itself the recovery receipt.
+- **Deal visible before commitment:** the pledge preview shows eligible value × advance rate = headroom gained and the assets locked, and the borrow sheet shows rate, per-day cost and cash before → after before confirm.
 
 ## Progression and unlocks
 
@@ -95,6 +99,8 @@ You use your own assets - grain, equipment, stored crops - as collateral to unlo
 - Tables are real tables with headers; long values wrap rather than truncate.
 - Keyboard path from asset to pledge to confirm; focus returns to the pledged row.
 - Reduced motion keeps the bar update instant and readable.
+- At 360 px the three big numbers, the base bar and the seven covenant rows stack in one column with 44 px actions and no horizontal overflow; long values wrap rather than truncate.
+- Axe serious/critical clean on the pledge wizard and covenant strip; the base bar's accessible name carries the same base, outstanding and headroom figures.
 
 ## Player mental model and learnability
 
@@ -110,6 +116,8 @@ You use your own assets - grain, equipment, stored crops - as collateral to unlo
 - **Pledging without seeing the headroom gained** - prevention: the pledge wizard previews eligible value, the 70% advance and the new base; recovery: cancelling leaves the asset unpledged.
 - **Missing a covenant until review day** - prevention: the covenant strip shows seven tests with `You: X / Limit: Y` and an early Inbox item; recovery: the breach card lists remedies and the consequence of nothing.
 - **Double-posting a release** - prevention: the release is payoff-gated and one confirm; recovery: a second attempt links the existing receipt.
+- **A disabled `Borrow` explained only in the bar** - prevention: the button states the block (no headroom, covenant hold, no eligible collateral); recovery: it links to pledge or to the covenant remedy.
+- **A missing eligible value read as zero** - prevention: an unvalued asset says "value pending", never $0, and cannot be pledged until valued; recovery: the appraisal or receipt action is offered.
 
 ## Emotional experience and pacing
 
@@ -142,6 +150,11 @@ You use your own assets - grain, equipment, stored crops - as collateral to unlo
 - [ ] Covenant tests show current value, limit, status and remedy in plain language.
 - [ ] A pledge or release posts exactly once, with a receipt.
 - [ ] The AI cockpit can replay a pledge and release without changing the farm.
+- [ ] No raw tool name, JSON or pledge id appears on the lender card, wizard or blocked-sale card; assets are named by lot or machine.
+- [ ] Every number is bounded and unit-labelled ($, %, day), the borrow defaults within headroom, and the advance rate is read-only.
+- [ ] The pledge preview shows headroom gained and the sale lock before confirm, and release shows payoff and cleared pledge in a receipt.
+- [ ] At 360 px there is no horizontal overflow, targets are 44 px, axe is serious/critical clean, and covenant status is word + icon.
+- [ ] A test names the payoff-gated release and the sale-block reason with its enabling action.
 
 ## Core dependencies (out of scope)
 

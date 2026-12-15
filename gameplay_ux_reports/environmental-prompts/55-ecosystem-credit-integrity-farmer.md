@@ -4,110 +4,113 @@
 
 ## Verdict
 
-Partially supported - enrollment, verification and settlement exist as engine tools and the Market desk shows a two-fact ecosystem slice, but there is no portfolio, no verification card, no permanence banner and no honest NAV line, so paper and verified credits are indistinguishable to the player.
+Partially supported - the engine has a complete enrollment, verification, settlement, NAV, permanence and expiry model with tools to match, but the dashboard offers only generic program records and one free-text settle form; there is no portfolio, verification card, permanence banner or paper-versus-verified distinction anywhere.
 
 ## What the prompt asks for
 
-- A portfolio of enrolled enterprises with credit balances by kind, verification status, and their place in NAV.
-- Deliberate enrollment: a recorded practice, acres, commitment period, expected accrual and permanence terms before commit.
-- Visible per-acre-year accrual from real enrolled acres, with the rate and payment.
-- Verification that compares credits to practice, passes or lists the gaps and the fix.
-- Permanence with live consequences: a reversal triggers clawback, records expire, and the banner explains the amount and cause.
-- NAV that labels the credit basis and the uncertainty, and never reads as cash.
-- A payment history and ticket: accrual, verified share, price, payment and fees.
-- A season recap that separates paper credits from verified ones.
-- Honest unavailable states for unpublished credit values.
+- See the portfolio: enrolled enterprises, credit balances by kind, verification status and how credits sit in NAV.
+- Enroll deliberately: a recorded practice, understood commitment, acres bounded to the eligible parcel and expected accrual shown.
+- Watch credits accrue per acre-year with the rate and payment visible.
+- Pass verification: credits checked against practice, a failed check naming what was missing and how to fix it.
+- Respect permanence: reversal triggers clawback, records expire, with live consequences rather than dead helpers.
+- Price the NAV: credits appear with their basis and uncertainty, not as cash.
+- Score the season: the recap separates paper credits from verified ones.
+- Accessibility: credit kinds labelled not colour-coded, status word plus icon, tabular units, a persistent focusable permanence banner, stacked cards at 360 px, an "estimate" in the NAV accessible name.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Portfolio with balances and status | partial | partial | no | One generic slice `market-desk.tsx:731`; records array collapses to `records: N rows` `market-depth.tsx:594-610`; detail only via Market records `market-desk.tsx:736-760` |
-| Enroll with practice, acres, commitment | partial | partial | no | `enroll_ecosystem_market` tool `advanced-systems.ts:1920-2000`; no curated action `action-catalog.ts:866-871`; generic form `action-dialog.tsx:88-110` |
-| Accrual with rate and payment | no | no | no | `ecosystemCreditPaymentCents` `ecosystem-markets.ts:762-783` never rendered; slice shows `settlementQuoteCents: 0` `observe-views.ts:1359-1377` |
-| Verification card with gaps | partial | partial | no | `verify_ecosystem_credits` tool `advanced-systems.ts:2052-2140`; the rejection reasons appear only in the tool result |
-| Permanence banner / clawback | partial | partial | no | Pending clawback computed `advanced-systems.ts:301-310`, `ecosystem-markets.ts:785-860`; only visible if the tool is called; programs desk clawback rows `programs-desk.tsx:121-130` |
-| NAV line with basis | partial | partial | no | Credits are inside total NAV via scoring `scoring.ts:94-97`; finance shows a total only `finance-desk.tsx:773-800`; no credit line or estimate label |
-| Payment history | no | no | no | No payment view; `donations`/payment records are not in the slice |
-| Season recap paper vs verified | partial | partial | no | Generic terminal NAV rows `season-recap.ts:193-213`; no paper/verified split |
+| Portfolio: enterprises, balances, status, NAV | no | partial | partial | `get_ecosystem_markets` returns records with `navCents` and `pendingClawbackCents` plus totals (`advanced-systems.ts:293-350`), but no desk renders them; records appear only as generic `EntityRecordView` rows and program sections (`programs-desk.tsx:32-35,429-451`) |
+| Enroll land with a real practice and bounded acres | no | partial | partial | `enroll_ecosystem_market` (`advanced-systems.ts:1997`) and season enrollment (`programs.ts:1511`) exist; the UI is the generic specialist form (`action-catalog.ts:2634-2670`) with no enterprise picker and no acre bound |
+| Per-acre-year accrual with rate visible | no | no | partial | `ecosystemCreditUnits` prices acres against a per-acre-year rate (`ecosystem-markets.ts:129-152`); `creditsIssued` is persisted on the record (`advanced-systems-state.ts:293-333`) but never shown |
+| Verification with gaps and a fix path | no | partial | partial | `verify_ecosystem_credits` returns `accepted` and `reasons` (`advanced-systems.ts:2129-2205`; `ecosystem-markets.ts:425-464`); the generic receipt prints a code, not a gap list |
+| Permanence: clawback and expiry visible | no | no | partial | Clawback (`ecosystem-markets.ts:833-881`), pending clawback (`:892-929`) and expiry (`:680-722`) are computed; only the raw field could surface through a record |
+| NAV with basis and uncertainty | no | partial | partial | `ecosystemNavCents` (`ecosystem-markets.ts:638-657`) reaches the tool and the market slice "Ecosystem credits" (`market-desk.tsx:1069-1073`), typed `unknown` (`protocol.ts:1451`); no estimate tag or basis line |
+| Season recap separates paper from verified | no | no | no | `season-recap.ts` has no ecosystem input; the market slice is a single number |
+| Enrollment receipt | no | partial | no | The shared receipt stage shows money lines only (`action-dialog.tsx:883-983`); no commitment or next verification date |
+| Empty state and teaching | no | no | no | No ecosystem surface exists to hold one |
+| Accessibility: labelled kinds, focusable banner | no | partial | no | Generic record tables are semantic; there is no credit surface, banner or estimate-labelled NAV |
 
-Legend: yes = first-class surface for the requirement; partial = data, a generic form or a fragment exists; no = nothing in the dashboard.
+Legend: yes = dedicated player-facing surface; partial = reachable through a generic form, list or record; no = absent.
 
 ## Gaps
 
-- The ecosystem slice hardcodes `settlementQuoteCents: 0` and `evidenceLogged: 0` for every record (`observe-views.ts:1359-1377`) - zeros where the value is unknown, which reads as "worthless" rather than "not available".
-- `EngineSlice` renders at most twelve flattened facts (`market-depth.tsx:594-633`), so a record array becomes a row count and the player never sees acres, status, credits issued or uncertainty.
-- Enrollment is only reachable through the tool index; the curated Market verb list has settle but not enroll or verify (`action-catalog.ts:866-871`).
-- The enrollment form requires `loggedActions` as free-text action names and a `practice` string (`advanced-systems.ts:1928-1945`); nothing in the UI lists valid practices or evidence actions, so the player must read JSON to succeed.
-- Verification failures return `reasons` in the tool result (`advanced-systems.ts:2120-2135`), but the action dialog shows only a generic outcome banner; no persistent card lists the missing evidence.
-- Permanence is invisible until it fires: `ecosystemPendingClawbackCents` (`ecosystem-markets.ts:844-860`) is computed only inside `get_ecosystem_markets`, and expiries (`ecosystem-markets.ts:624-667`) are never announced.
-- No per-record NAV, and no `estimate` label - the total NAV simply includes the credits (`scoring.ts:94-97`).
-- No accrual/payment history, so the player cannot audit what was paid for which acres.
+- No ecosystem desk: `DESKS` in `office-dialog.tsx:252-283` registers certification and programs but nothing for credits, so the portfolio has no home.
+- The only curated action is settle (`action-catalog.ts:1282-1287`); enroll and verify fall into the generic specialist bucket (`action-catalog.ts:2634-2670`) with raw `action`-style fields.
+- `recordId` is a plain labelled text field (`action-fields.ts:897-900`); it has no entity family, so `entityOptions` never turns it into a picker (`action-catalog.ts:2085-2109`).
+- The ecosystem slice is bounded but untyped (`protocol.ts:1451`; `observation.ts:899-916`), so no component can read credits, acres or clawback safely.
+- Program records are read with regex-on-keys heuristics for timeline, financials, spot check and NAV delta (`program-plan.ts:256-282,364-407,476-563,564-593`), which is fragile for credit semantics.
+- Nothing distinguishes accrued, verified and estimated units; the prompt's central trust rule has no visual carrier.
+- Failed verification, reversal and expiry live only in notices; the journal does not group them into a permanence story.
+- The season recap cannot separate paper credits from verified ones because no credit rows are passed to it.
 
 ## Proposed UX
 
-Primary flow on an **Ecosystem desk** (a sub-tab of Market, or its own office tab):
-
-1. **Portfolio table** - one row per enrollment: enterprise, practice, `acres`, `accrued 84 u`, `verified 60 u`, a status chip (`enrolled`, `verified`, `expired`, `rejected`), and `NAV $1,240 est.`. Enrolled and verified units sit in adjacent columns so paper cannot hide behind a single number.
-2. **Enrollment dialog** - program picker with a plain practice description, acres (defaulting to the field's acreage), commitment years, expected units/year labeled `estimate`, permanence terms in plain language, and the registry fee. Eligible practices come from the engine, not a free-text box.
-3. **Verification card** - what is checked, the evidence on file, the last result, and on failure a gap list with a fix link per gap (`missing habitat note -> open practice record`).
-4. **Permanence banner** - persistent at the top of the desk: "A reversal on P-2 would claw back 120 credits and expire the 2024 record." Amount, cause, and the deadline are on the banner; it is focusable and never dismissible while pending.
-5. **NAV line** - `Ecosystem credits: $1,240 (estimate until sale) · 60 verified of 84 issued` with the basis in a tooltip; the total NAV stays the settled number.
-6. **Payment ticket** - accrual, verified share, price, payment, fees, posted to the journal with the record id.
-7. **Empty state** - "No enrolled land. Stewardship on real acres generates credits - enroll a parcel to begin." with the enroll verb.
-
-Progressive disclosure: a new player sees one parcel, one credit kind and the accrual line; verification and the permanence banner appear on the first verified record; the NAV line unlocks once a credit exists.
+- **Ecosystem desk** under the Programs & certification office (not a new top-level): a header strip `Enrolled 3 · Verified 2 · Pending clawback 120 credits · NAV $4,200 (est.)` where each chip focuses the matching row.
+- **Portfolio table**, one row per record: practice chip with icon, enterprise/field, acres, credit kind, `Accrued` and `Verified` in two distinct columns (verified stamped, accrued dotted), status chip as word + icon (enrolled, verified, rejected, expired), NAV with an `est.` tag, next verification date and expiry. At 360 px each row becomes a stacked card with a label before every value.
+- **Enrollment dialog** (ChoreWizard, 2 steps): enterprise picker showing acres and practice status; acres default to the eligible parcel and are bounded to it; commitment term is a labelled select; a permanence-terms block in plain words; Review shows expected units per year (labelled estimate), commitment length and the clawback rule before Enroll.
+- **In-dialog receipt**: parcel, practice, acres, expected units (estimate), commitment, next verification date, with "Enroll another" and "Done".
+- **Verification card**: what is checked as an evidence checklist, evidence on file with dates, last result, and on failure the gap list ("40% of units lacked a grazing log") with a fix link. Verify is disabled with the reason beside it ("no practice record for 2024"), never silently.
+- **Permanence banner**: persistent, keyboard-focusable landmark: "A reversal on parcel P-3 would claw back 120 credits and expire the 2024 record." with the amount, the cause and the affected record link.
+- **Payment ticket**: accrual, verified share, price per unit, payment and fees, with the realized total; it is the counterweight to the NAV estimate.
+- **Empty state**: "No enrolled land. Stewardship practices on real acres generate credits - enroll a parcel to begin."
+- **Primary flow:** open the desk -> scan portfolio and flags -> enroll (picker, bounded acres, terms, review, receipt) -> watch accrual -> verify -> read the payment ticket -> heed the permanence banner.
 
 ## Data and server needs
 
-- A typed `ecosystem` desk view carrying the record fields already in state - practice, acres, status, creditsIssued, creditUnit, uncertainty, permanenceYears, dates (`advanced-systems-state.ts:294-319`) - plus per-record `navCents` and `pendingClawbackCents` from `get_ecosystem_markets` (`advanced-systems.ts:295-310`).
-- Replace the hardcoded zeros in `observe-views.ts:1359-1377` with real values or an explicit `null` and an unavailable reason.
-- Verification gap payload (`reasons`) persisted per record, not only returned in the tool envelope.
-- A browse endpoint for eligible programs/practices and their required logged actions (`requiredActionsForPractice`, `ecosystem-markets.ts:230-240`), so the enrollment form can be a picker.
-- Expiry and reversal notices projected into alerts and the journal; season recap counters for issued, verified and clawed-back units.
+- Add a typed `ecosystem` desk slice to `DeskViews`: record id, program, field, practice, acres, credit kind and unit, `creditsIssued`, verified units, status, `measurementUncertaintyPct`, `permanenceYears`, `endsYearIndex/Day`, last verification, `navCents`, `pendingClawbackCents` (all already on state or computed in `ecosystem-markets.ts:638-657,892-929`).
+- Publish the program catalog fields the dialog needs: label, credit unit, rate per acre-year and settlement price (`ecosystem-markets.ts:40-48,380-397`).
+- Give `recordId` an entity family (or a dedicated credit-record picker) so `entityOptions` fills it; bound `acres` to `ecosystemFieldPracticeEligible`'s parcel (`ecosystem-markets.ts:243-300`).
+- Return the verification evidence checklist and reasons in a stable shape for the card (`verifyEcosystemCreditsFromState`, `ecosystem-markets.ts:557-637`).
+- Surface clawback and expiry notices with record id, credits and cause so the banner and journal can quote them.
+- Feed the recap: credits by kind, verified share, NAV, realized payments and clawbacks.
+- Keep caller-declared economics out: rate, units and price stay engine-derived, and the UI shows `ignoredArgs` if a caller sends them.
 
 ## Accessibility
 
-- Credit kinds and statuses are words plus icons, never colour alone; status is `verified` not a green dot.
-- Units, acres and money use tabular figures with units; estimates carry the word `estimate`.
-- The permanence banner is keyboard-focusable and announced with `role="status"`; it does not auto-dismiss.
-- The portfolio table has captions and row headers, and works at 200% zoom without horizontal loss of the status column.
-- Reduced motion: NAV updates in place and the verified chip swaps without a pulse.
-- Glossary entries for permanence, clawback, verification and accrual, linked from each use.
+- Credit kinds and status are text + icon; colour is never the only carrier.
+- Acres, units and money use tabular figures with units (`ac`, credits, `$`).
+- The permanence banner is a focusable landmark with an accessible name that includes the amount and the record; NAV's accessible name includes "estimate until sale".
+- Keyboard path: desk -> portfolio row -> verification card / enrollment dialog -> review -> confirm -> receipt, with focus returned to the row; Escape closes and never traps.
+- Reduced motion: the NAV line updates in place and the status chip swaps text; no count-up is required to read a value.
+- At 360 px the portfolio stacks with no horizontal overflow and the enrollment fields are 44 px; the dialog is axe-clean with no serious or critical violations.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** some practices store carbon or protect water, someone pays for that, and payment depends on proof.
-- **Likely misconception:** "Enrolling is the same as earning." The portfolio separates enrolled, accrued and verified in three columns, and the first verification shows why.
-- **First success:** enrolling a parcel and seeing the first accrual line land in the ledger.
-- **Teaching order:** portfolio -> enroll -> accrual -> verify -> payment -> permanence.
-- **Safe practice:** practice mode where enrollment is reversible before the first verification and the first verification has complete evidence.
+- **Prerequisites:** some farm practices store carbon or protect water; a buyer pays for that; the payment depends on proof.
+- **Likely misconception:** "enrolling is the same as earning" - enrollment creates a record, while credits accrue and verify from practice, so the portfolio separates the three columns from the first screen.
+- **First success:** enrolling a small parcel and seeing the first accrual line land under its acres.
+- **Teaching order:** portfolio -> enroll -> accrual -> verify -> payment -> permanence, each unlocked only when the previous one has a value.
+- **Safe practice:** practice mode with one parcel and one credit kind; enrollment is reversible before the first verification, and the dialog says so.
 
 ## Usability risks
 
-- **Paper enrollment is assumed to pay** - prevention: enrolled and verified units side by side with the status chip; recovery: the verification card lists the gaps.
-- **The NAV number is read as cash** - prevention: `estimate until sale` on the line and the basis in a tooltip; recovery: the payment ticket shows realized value.
-- **A clawback feels like a bug** - prevention: the permanence banner states the cause and amount before it fires; recovery: the ledger shows the clawback event with its record id.
-- **Trust risk: a free-text note marker decides settlement** - prevention: surface the evidence checklist and who counted it; recovery: the verification result names exactly what counted.
+- **Paper enrollment is assumed to pay** - prevention: accrued and verified units sit side by side with different treatments; recovery: the verification card lists the gaps.
+- **The NAV number is read as cash** - prevention: the basis line and the `est.` tag; recovery: the payment ticket shows realized value.
+- **A clawback feels like a bug** - prevention: the permanence banner states the cause and amount before it happens; recovery: the ledger shows the clawback event with its record.
+- **Trust risk: a free-text note decides settlement** - prevention: the evidence checklist is visible before Verify; recovery: the verification result names what counted.
+- **Expected units are read as a payment** - prevention: "expected" and the estimate tag on the review; recovery: the receipt's verified share.
+- **Verify is disabled with no reason** - prevention: the missing item is printed next to the button; recovery: the fix link stays on the card.
 
 ## Emotional experience and pacing
 
-- **Before:** quiet idealism about stewardship.
-- **During:** careful bookkeeping as practices are matched to evidence, with a small tension at each verification.
-- **After:** the satisfaction of verified credits, or resolve to fix the record.
-- **Peak and ending:** the peak is a verification pass; the ending is the season NAV with its paper/verified split. Remove the sense that this is a free-money button.
+- **Before:** quiet idealism - the player wants to be a good steward.
+- **During:** careful bookkeeping as practices are matched to evidence, with one honest frustration when a check fails.
+- **After:** the satisfaction of a verified balance, or resolve to fix the record.
+- **Peak and ending:** the peak is a verification pass that stamps the units; the ending is the season NAV with its verified share. Remove the sense that this is a free-money button.
 
 ## Juice and feedback moments
 
-- **First accrual posts** (level 2): the units tick into the ledger with the acres named; reduced motion: final units; sound: one soft ledger tick, opt-in.
-- **Verification passes** (level 3): the status chip turns to verified and the evidence list checks off; reduced motion: static check list; sound: one clean chime, opt-in. Milestone only.
-- **Payment settles** (level 2): the ticket posts and the NAV line moves; reduced motion: final numbers; sound: a cash-register tick, opt-in.
+- **First accrual posts** (level 2): the units tick into the ledger row with the acres named in the line; reduced motion: final units; sound: a soft ledger tick, opt-in.
+- **Verification passes** (level 3, milestone): the status chip flips to verified and the evidence checklist checks off one item at a time; reduced motion: a static checked list; sound: one clean chime, opt-in.
+- **Payment settles** (level 2): the ticket posts and the NAV line moves to its new value; reduced motion: final numbers; sound: a single cash-register click, opt-in.
 
 ## Open questions
 
-- How much of the counterfactual ("would this practice have happened anyway?") should a student see?
-- Should credits be sellable at any time, or only after verification?
-- How should a permanence reversal be taught without feeling punitive?
+- How much of the counterfactual ("would this have happened anyway?") should a student see before it becomes a lecture?
+- Should credits be sellable at any time, or only after verification - and what does the ledger look like in each case?
+- How should a permanence reversal be taught without feeling punitive: a rehearsal, a forecast, or a grace record?
 
 ## Acceptance criteria
 
@@ -120,25 +123,14 @@ Progressive disclosure: a new player sees one parcel, one credit kind and the ac
 - [ ] A permanence reversal and record expiry produce a visible clawback with a cause.
 - [ ] NAV labels the credit value as an estimate until sale.
 - [ ] Unpublished credit values show an honest unavailable state.
+- [ ] No raw enterprise or record id appears; the enterprise is a picker and acres are bounded to the eligible parcel with a default.
+- [ ] Enrolled, verified and estimated units are visually distinct everywhere; NAV is labelled an estimate until sale.
+- [ ] Enrollment ends in a receipt with the commitment and next verification date, and a permanence reversal names its cause and clawback.
+- [ ] At 360 px the portfolio stacks without horizontal overflow and status is a word plus icon.
+- [ ] A test names the "enrolled is not verified" case and asserts the gaps list renders.
 
 ## Core dependencies (out of scope)
 
-- Credit rates, accrual, verification, clawback and expiry are engine authority (`ecosystem-markets.ts`); the UI presents them.
-- NAV treatment and payment settlement remain engine finance and market systems (`scoring.ts`, `finance-system.ts`).
-- Evidence requirements are engine certification rules; the UI presents the checklist the engine publishes.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
-- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - The ecosystem slice hardcodes `settlementQuoteCents: 0` and `evidenceLogged: 0` for every record (`observe-views.ts:1359-1377`) - zeros where the value is unknown, which reads as "worthless" rather than "not available".
-  - `EngineSlice` renders at most twelve flattened facts (`market-depth.tsx:594-633`), so a record array becomes a row count and the player never sees acres, status, credits issued or uncertainty.
-  - Enrollment is only reachable through the tool index; the curated Market verb list has settle but not enroll or verify (`action-catalog.ts:866-871`).
-  - The enrollment form requires `loggedActions` as free-text action names and a `practice` string (`advanced-systems.ts:1928-1945`); nothing in the UI lists valid practices or evidence actions, so the player must read JSON to succeed.
-  - Verification failures return `reasons` in the tool result (`advanced-systems.ts:2120-2135`), but the action dialog shows only a generic outcome banner; no persistent card lists the missing evidence.
-  - Permanence is invisible until it fires: `ecosystemPendingClawbackCents` (`ecosystem-markets.ts:844-860`) is computed only inside `get_ecosystem_markets`, and expiries (`ecosystem-markets.ts:624-667`) are never announced.
-  - No per-record NAV, and no `estimate` label - the total NAV simply includes the credits (`scoring.ts:94-97`).
-  - No accrual/payment history, so the player cannot audit what was paid for which acres.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.
+- Credit rates, accrual, verification, clawback and expiry are engine authority (`ecosystem-markets.ts`); the UI displays them and never recomputes.
+- NAV treatment and payment settlement remain engine finance and market systems.
+- Evidence requirements are engine certification rules; the UI presents the checklist and the verdict.

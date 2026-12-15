@@ -43,6 +43,8 @@ You do not know everything, and pretending you do is expensive. So you build a b
 | Clear a union gate | Payroll card > Advice | Wage change | Allows the change only with current union advice |
 | Set an advice budget | Advisors desk > Budget | Specialist, cap | Limits consultations and shows what is left |
 
+- **Booking controls:** the specialist is a card picker showing fee, reply lag and remaining cap, the topic is a select drawn from the context's real topics, the entity (field, herd, contract) is a picker, the brief is bounded free text, and the budget cap is a number bounded to the season cap that defaults to what remains.
+
 ## Screens and panels
 
 - **Advisor bench:** one card per specialist with a portrait-free identity, fee, reply lag, accuracy band, this season's cap and a "book" verb.
@@ -59,6 +61,9 @@ You do not know everything, and pretending you do is expensive. So you build a b
 - **After commitment:** the fee posts to cash, the inbox gets a dated entry, and the reply arrives on its day with its confidence and basis.
 - **Warnings:** a stale reply, a reached cap, two replies in conflict, a gate deadline, and a review that will expire before the sale.
 - **Never hide:** that a reply is stale, that a second opinion is a separate purchase, or that the resolution is composed rather than chosen by the player.
+
+- **Deal before commitment:** the booking preview names the fee, the reply day, the cap left and the gate the reply would clear; the second-opinion button repeats its own fee and cap instead of looking free.
+- **In-dialog receipt:** the booking keeps a receipt in the dialog - fee posted, reply due date, inbox link - and when the reply arrives the reply card carries the recommendation, confidence band, basis and expiry, never a bare "done".
 
 ## Progression and unlocks
 
@@ -90,6 +95,9 @@ You do not know everything, and pretending you do is expensive. So you build a b
 - Fees and dates are tabular; the gate cards are keyboard-reachable from the sale and payroll forms.
 - Reduced motion removes the reply-arrival animation; the content is unchanged.
 
+- At 360 px the advisor bench and the compare card stack in one column with no horizontal overflow; fee and date rows are tabular, and Book and Compare are 44 px targets.
+- Axe reports no serious or critical violations with the Advisors desk and the booking dialog open; confidence is a word plus a number, and each reply's accessible name includes its specialist and date.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows experts give probabilities, not commands, and that a question shapes an answer.
@@ -105,6 +113,9 @@ You do not know everything, and pretending you do is expensive. So you build a b
 - **The sale block looks like a bug** - prevention: the gate names the required review and the enabling action; recovery: open the review card from the banner.
 - **The second opinion is assumed free** - prevention: the fee and cap are on the compare card's button; recovery: the ledger shows both charges.
 - **A fee is assumed negotiable** - prevention: the fee is engine-set and read-only in the UI; recovery: none needed, the receipt is final.
+
+- **Book is disabled with no visible reason once the cap is reached** - prevention: it reads "3 of 3 agronomist consults used - the vet still has 2"; recovery: the budget control on the desk sets a new cap or points to another specialist.
+- **Two conflicting replies are merged by keeping the preferred one** - prevention: the compare card shows the composed resolution and which points each expert contributed; recovery: a third opinion is offered with its fee.
 
 ## Emotional experience and pacing
 
@@ -136,6 +147,12 @@ You do not know everything, and pretending you do is expensive. So you build a b
 - [ ] The per-specialist cap is visible before booking and after it is reached.
 - [ ] Consultation fees post once and appear in the advice ledger.
 - [ ] When the engine does not offer a second opinion or a discount, the card says so instead of showing a dead button.
+
+- [ ] No tool name, JSON or specialist id on the desk; replies are quoted by question and date.
+- [ ] Every number is bounded and unit-labelled: fee, cap, lag in days and confidence, with the budget defaulted to what remains.
+- [ ] The deal is visible before commitment: fee, reply day, cap left and the gate it would clear.
+- [ ] The booking ends in-dialog with the fee receipt, and the reply card marks confidence, basis and freshness.
+- [ ] 360 px has no horizontal overflow and axe is clean; a test names that a stale reply cannot clear its gate.
 
 ## Core dependencies (out of scope)
 

@@ -4,123 +4,132 @@
 
 ## Verdict
 
-Partially supported - the Equipment desk now renders a real machine dossier (condition, fuel, service hours, header and loss rows, repair-and-resume, booking board, shop quotes) and a guided machine-care wizard, but the operator side is absent: no specialty chip, no operator card, no work-order builder binding machine, implement and operator with compatibility gates, and no combine-settings or contractor fallback inside the flow.
+Partially supported - the machine detail already carries condition, service hours, fuel, power, header/setting rows and field-condition warnings, the work-order board flags an unqualified operator or a service-due machine, and the contractor desk quotes crew weeks, but there is no staged work-order builder that connects a header fit, combine settings and a live loss number to a bind decision.
 
 ## What the prompt asks for
 
-- Make field and harvest work a staged, checkable plan: operator, machine, implement, field, settings.
-- Teach care: engine hours, service intervals, condition bands, grounding and lay-up.
-- Make setup matter: a header that fits the crop and combine settings inside their window, with harvest loss shown.
-- Make limits honest: fuel reserve, cold starts, mud, and one operator on one machine.
-- Offer a clear contractor fallback when the farm's own capacity is short.
-- Provide a machine card with a condition ring and band label, engine hours, hours to service, a fuel gauge with a reserve line, and cold-start, laid-up, leased and out-of-service badges.
-- Provide an operator card with specialty, skill, fatigue, today's assignment and reliability.
-- Provide a work-order builder: operation, field, machine/implement/operator trio with compatibility ticks, a harvest settings panel and a right-hand summary.
-- Provide a combine setup panel with three sliders, green target windows, a "why" line per setting and a live harvest-loss estimate, plus a header picker that disables incompatible headers with a reason.
-- Provide a contractor fallback card with quote, availability and crew days left.
-- Preview required hours, fuel burn versus reserve, wear added, expected loss, wage and contractor cost, and the completion window before commitment.
-- Warn about a grounded machine, fuel below reserve, a mismatched header, out-of-window settings and an operator already on a job.
-- After commitment: a journal line, updated machine hours and condition, a field progress bar, and a loss or delay line when settings or weather hurt the result.
-- Recover from no qualified operator, a grounded machine, no fuel, overdue service, a mismatched header and a capacity shortfall, each with the exact gate and next valid action.
-- In AI mode, show the bind decision, settings chosen, gate results and financial outcome per machine-day.
-- Keep the builder keyboard-navigable with typed slider values, meters that carry numbers and words, loss as percent plus bushels or dollars, switchable units, reduced motion and table-readable compatibility lists.
+- A staged, checkable work order: operation, field, machine, implement, operator, settings.
+- Care taught in place: engine hours, service intervals, condition bands, grounding, lay-up and warm-up.
+- Setup that matters: header fit for the standing crop and combine settings inside their windows, with harvest loss shown.
+- Honest limits: fuel reserve, cold starts, mud, and one operator on one machine.
+- A priced contractor fallback when the farm's own capacity is short.
+- A machine card with a condition ring and band word, engine hours, hours to service, a fuel gauge with a reserve line, and cold/laid-up/leased/out-of-service badges.
+- An operator card with specialty, skill, fatigue, today's assignment and reliability.
+- A work-order builder with operation and field pickers, a compatible machine/implement/operator trio, a harvest settings panel and a running summary.
+- A combine setup panel with three sliders, green target windows, a "why" line each and a live loss estimate.
+- A header picker that enables what covers the crop and says "Doesn't fit this crop" on the rest.
+- A contractor card with price, availability and crew days.
+- Before commitment: required hours, fuel versus reserve, wear added, expected loss, wage or contractor cost and completion window.
+- Warnings that name the exact gate, and blocked binds that name the gate plus the next valid action.
+- After commitment: a journal line, updated hours and condition, field progress, and a loss or delay line.
+- An in-dialog receipt with settled hours, fuel, wear, loss and cost, plus "Do another order".
+- Progression from the first tractor to winter lay-up, cold starts, peak contractor fallback and multi-machine coordination.
+- Accessibility: keyboard builder, typed slider values, meters in numbers and words, loss in percent and bushels/dollars, settings units, reduced motion, a table view of compatibility, 360 px stacking, 44 px targets and accessible names that match visible labels.
+- The operator chip on the worker card, work order and machine binding; no invented spray certification.
+- Standing duties, foreman dispatch with owner approval for high-cost orders, and an AI machine-day view of the bind, settings, gates and financial outcome.
 
 ## Current UX support
 
-Legend: yes = the surface does the job today; partial = some raw or adjacent support exists but the player-facing job is not done; no = nothing in the dashboard does it.
-
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Assign the machine-operator specialty | partial | partial | no | `people-desk.tsx:187-267` shows role, skill and certs only; `manage_workforce` is a generic form (`hints.ts:30-31`); the readiness projection carries `specialty` and `qualifiedOperations` (`observe.ts:1495-1516`) but nothing renders them |
-| Machine card: condition, hours, service, fuel, badges | partial | partial | no | Equipment dossier gauges and sections (`equipment-desk.tsx:761-977`); Manual fleet rows show only `cond N%` (`holdings-card.tsx:64-80`); `machine-dossier.ts:210-257` never surfaces `laidUp`, `winterDiesel` or `onLoanTo` from `MachineView` (`protocol.ts:1018-1053`) |
-| Operator card | no | partial | no | Worker picker shows fatigue and skill (`worker-task-wizard.tsx:150-191`); no specialty, assignment or reliability surface |
-| Work-order builder with machine/implement/operator | partial | partial | no | `action-catalog.ts:44-150`; `machine_id` and `operator` are optional free-text fields with a "leave blank to auto-bind" hint (`action-catalog.ts:1136-1149`); `workOrders` is untyped `unknown[]` (`protocol.ts:1191-1219`) |
-| Header picker with crop fit | no | partial | no | `harvest_field` accepts an optional `headerId` (`field-work.ts:655-657`) with an engine mismatch gate (`registry-work-order-harvest.ts:401-505`); the Guided harvest action exposes only machine and operator |
-| Combine settings with live loss | no | partial | no | Concave, fan, ground speed and sieve are optional schema fields (`field-work.ts:666-681`); no loss preview exists; `headerLoss` only reads static machine fields (`machine-dossier.ts:1117-1145`) |
-| Contractor fallback when capacity is short | partial | partial | no | Contractor desk and guided booking exist (`contractor-desk.tsx:280-290`) but nothing links a short work order to them |
-| Preview hours, fuel vs reserve, wear, loss, wage | partial | partial | no | Machine-care preview lists condition and repair lines only (`machine-care-wizard.tsx:70-94`); the general dialog itemizes a ticket when the engine returns settlement details (`action-dialog.tsx:264-365`) |
-| Blocked bind names the gate and a fix | partial | partial | no | Only the single `action.reason` string is shown as a title; there is no gate list |
-| Fuel reserve, laid-up and cold-start warnings | partial | no | no | The engine publishes per-machine reserve (`observe.ts:228-245`) but the dossier draws a plain fuel gauge; no laid-up or winter-diesel row is rendered |
-| AI bind-decision view | no | no | partial | `AIScreen.tsx:343-353` filters a raw log stream and `:806-899` renders log or timeline, not per-machine decisions |
+| Operator specialty and qualifications | partial | partial | partial | Specialty chip `people-desk.tsx:326-328`; qualified operations `people-desk.tsx:369-372`; readiness `crew-plan.ts:986-1056` |
+| Machine condition and grounding | partial | yes | partial | Condition gauge `equipment-desk.tsx:278-287`; tone only `equipment-desk.tsx:118-125`; warning `machine-plan.ts:79-84` |
+| Engine hours and service due | partial | yes | partial | Service marker `machine-dossier.ts:1380-1406`; rendered `equipment-desk.tsx:1616-1625`; order flag `work-orders-desk.tsx:144-146` |
+| Fuel gauge with reserve | partial | yes | partial | Fuel card `equipment-desk.tsx:862-890`; per-machine fuel `machine-dossier.ts:13-15,237-264`; refuel `equipment-desk.tsx:424-426` |
+| Header fit for the crop | no | no | no | Read-only "Header & loss" `equipment-desk.tsx:1533-1547`; `headerLoss` `machine-dossier.ts:1223-1251` |
+| Combine settings window and live loss | no | no | no | Settings rows `machine-dossier.ts:1235-1238`; tool schema `field-work.ts:650,666`; no green window or loss response |
+| Staged work-order builder | partial | partial | partial | Catalog verbs `action-catalog.ts:163-269`; generic form `action-dialog.tsx:769-800`; board `work-orders-desk.tsx:110-150` |
+| Operator availability ("already on a job") | partial | partial | no | Disabled options carry detail `action-inputs.tsx:267-333`; busy copy `language.ts:290-292`; readiness `people-desk.tsx:341-412` |
+| Contractor fallback with quote and crew days | partial | yes | no | Quote table `contractor-desk.tsx:353,504-545`; `crew-plan.ts:98-153`; no link from the order flow |
+| Capacity shortfall surfaced | yes | partial | partial | Capacity board `work-orders-desk.tsx:152-220`; no priced alternative |
+| Pre-commit deal summary | partial | partial | no | Tailored previews only for six verbs `action-summary.ts:449-490` |
+| In-dialog receipt | yes | partial | partial | Receipt `action-dialog.tsx:900-970`; ticket detail `action-dialog.tsx:983-1095` |
+| Empty state | partial | n/a | n/a | Generic board text `work-orders-desk.tsx:274-277`; no "pick a field or machine" |
+
+Legend: yes = the flow exists and is legible end to end; partial = a generic or incomplete affordance exists; no = nothing in the dashboard; n/a = the mode has no surface for it.
 
 ## Gaps
 
-- `src/_astro/src/components/game/people-desk.tsx:546-570` reads the readiness crew only for `trainingProgress`; the `specialty`, `qualifiedOperations`, `hoursUsedToday` and `machineServiceDue` fields never reach a worker card.
-- `src/_astro/src/game/action-catalog.ts:1136-1149` treats `machine_id` and `operator` as free text: no compatibility tick, no busy check, no header, no settings, no loss.
-- `src/_astro/src/components/game/equipment-desk.tsx:761-977` is a strong inspect surface but offers no bind path; the machine dossier and the work order live in different tabs.
-- `src/_astro/src/components/game/machine-care-wizard.tsx:54-161` is a two-step machine-then-operation chooser that opens a generic form; it never shows hours, fuel versus reserve, wear or a completion window.
-- `src/_astro/src/components/game/field-pass-planner.tsx:117-165` plans stone and weed passes but not harvest readiness, header fit or loss.
-- `src/_astro/src/components/game/contractor-desk.tsx:280-290` has the quote-and-week booking flow, yet no machine or field order hands off to it with a pre-filled service and window.
-- `src/_astro/src/game/machine-dossier.ts:1274-1310` computes a service-life percentage from hours, but the Equipment desk never states a breakdown risk or a "service due in N h" countdown.
-- `src/_astro/src/components/play/holdings-card.tsx:64-80` is the only Manual machine card and shows condition alone; fuel, hours, service and out-of-service are one tool form away.
+- The guided harvest entry binds only a machine and an operator (`action-catalog.ts:259-269`), even though the engine tool accepts a header, concave, fan, ground speed, rotor speed and sieve (`field-work.ts:650,666`).
+- Header and combine settings are read-only rows (`equipment-desk.tsx:1533-1547`; `machine-dossier.ts:1235-1238`): no crop fit, no green window, no "why" line and no live loss.
+- Loss is a header-loss percentage at best (`machine-dossier.ts:1233-1234`); it is never shown as bushels or dollars, so the setting trade-off stays abstract.
+- Condition is a bare gauge with a tone (`equipment-desk.tsx:278-287`); there is no band word or ring, and grounding is only a plan warning (`machine-plan.ts:79-84`), not a blocked bind.
+- Cold-start risk is computed (`equipment-desk.tsx:386-387`) but only noted on the card (`equipment-desk.tsx:1257`); mud and trafficability live in field conditions (`machine-dossier.ts:1277-1287`), not in the order.
+- The operator card is the generic worker card: today's assignment and reliability are missing, and "busy" is discovered only as a post-commit error (`language.ts:292`).
+- Contractor quotes are a separate desk (`contractor-desk.tsx:353,504-545`); a capacity-short week on the work-order board (`work-orders-desk.tsx:152-220`) never offers a priced crew.
+- The board is a status board, not an editor: there is no operation/field picker feeding it and no way to stage a draft order.
+- The receipt is a generic money-line receipt (`action-dialog.tsx:906-920`); hours, fuel, wear and loss appear only if the engine returns them as cents fields.
 
 ## Proposed UX
 
-- **Operator chip on the crew card (Guided):** the worker card gains `Machine operator` with the engine's specialty label, the operations it qualifies for (till, plant, harvest, haul, spray if certified) and today's hours against the shift. Source it from the readiness projection, never invent a spray certification for this role.
-- **Machine card upgrade (Equipment desk):** keep the dossier; add a fuel gauge with a reserve tick and the words "12 L usable of 18 L reserve", a "Service due in 6 h" countdown beside the existing gauge, and badges for laid up, winter diesel, leased and on loan. Each badge carries a fix action.
-- **Work-order builder (Guided, opened from a field or machine):** a four-step panel - Operation, Field, Bind, Review. Bind shows three rows (machine, implement/header, operator) with tick or cross, a one-line reason per cross, and a Fix link that opens the matching care or crew form.
-- **Header picker:** compatible headers are enabled with width and crop scope; the rest are listed and disabled with "Doesn't fit corn" rather than hidden.
-- **Combine setup:** three labelled sliders (concave, fan, ground speed) with a green target band, a "why" line and a live loss estimate in percent, bushels and dollars; typing a value is equivalent to dragging.
-- **Right-hand review:** hours required, fuel burn against reserve, wear points, expected loss, base wage and overtime, contractor quote when capacity is short, and the completion window. Every figure is labelled estimate or settled.
-- **Contractor fallback card:** when no operator or machine is free, the builder shows "Custom combine: $X, available in 3 days, 2 crew days left" with Book contractor and Compare with owned cost.
-- **After commitment:** the field tile shows progress, the machine hours and condition update, and the journal entry carries a cause line ("12% header loss: header too narrow for the cut").
-- **Primary flow:** the board says "Ready to harvest" -> open the builder -> pick the operation and field -> bind a machine, header and operator -> tune settings while the loss number falls -> review the summary -> confirm -> watch hours, condition and progress settle.
+- **Work order builder** opened from a field card or the operations board: four steps, Operation → Field → Machine, implement & operator → Review, with the running summary pinned on the right and one primary verb.
+- **Operation picker:** grouped cards for tillage, planting, harvest and hauling, each with a one-line purpose and its season window from `work-window.ts`; out-of-window operations stay visible, disabled, with the next open day.
+- **Trio picker:** machine, implement and operator columns with a tick or a short reason per row. Incompatible rows say why ("26 ft header on a 180 hp tractor", "operator not qualified") instead of disappearing.
+- **Harvest setup:** header picker that enables only headers covering the standing crop and says "Doesn't fit this corn"; three settings (concave, fan, ground speed) as sliders with typed values, green target windows, a "why" line each, and a loss readout in percent plus estimated bushels and dollars.
+- **Gate list on Review:** grounded machine, fuel below reserve, header mismatch, settings outside the window, operator busy, capacity short - each row shows the exact number that failed and one fix button.
+- **Contractor fallback card** inside Review when capacity is short: "No operator free. Custom combine: $X, available in 3 days, 2 crew days left", beside `Adjust plan`, never a silent drop.
+- **Machine card upgrade:** condition ring with the band word (good / worn / poor / grounded), hours, hours to service, fuel gauge with a reserve line, and badges for cold start, laid up, leased and out of service, each with a consequence sentence.
+- **Operator card:** specialty chip, skill, fatigue band, hours today, today's assignment and a reliability read, with busy and off-shift reasons kept visible.
+- **Confirm and result:** the preview restates hours, fuel burn versus reserve, wear, expected loss, wage or contractor cost and the completion window; the receipt settles each line and offers "Do another order".
+- **Manual:** keep the dense board and the schema form, but add typed settings, unit suffixes, the same gate rows as inline validation and a header column on the queue.
+- **AI cockpit:** one machine-day strip per turn - the bind decision, settings chosen, gate results, hours, loss and cost - quiet, with no celebration, and rejected binds explained in plain words.
+- **Empty state:** "No work orders. Pick a field or a machine to begin." with two entry buttons.
 
 ## Data and server needs
 
-- Type `workOrders` in `protocol.ts:1191-1219` (orderId, fieldId, operation, machineId, operatorId, status, acres, hours, fuelL, costCents, lossPct, dueDay) instead of `unknown[]`.
-- Add an `operators` projection or extend `TurnContext.workers` with specialty, qualified operations, hours used today, shift hours and active task, sourced from `CrewReadinessObservation` (`observe.ts:1467-1520`).
-- Extend `MachineView` consumers with `laidUp`, `winterDiesel`, `onLoanTo`, `grainTankBu` and a `fuelReserveL`/`lowReserve` pair from `lowFuelReserveObservation` (`observe.ts:228-245`).
-- Publish header compatibility and combine target windows as bounded lists so the picker and sliders are not guessing from free text.
-- Extend `PreviewResult` for `harvest_field`/`start_work_order` with the gate rows, loss estimate, fuel versus reserve, wear, wage and completion window; the engine already computes header gates and loss (`registry-work-order-harvest.ts:401-505`).
-- Surface `machineHoursUntilService` and `machineServiceDue` from `WorkOrderObservation` (`observe.ts:1686-1690`) on the machine card and in the blocked-bind rows.
-- Reuse the existing preview endpoint and tool routes; no new mutation path is needed for a builder that only stages the same call.
+- Project header compatibility per crop and machine, not only width and loss rows (`machine-dossier.ts:1223-1251`).
+- Project each combine setting with its legal range, green window, effect direction and a loss response the UI can evaluate before commit.
+- Project loss as percent, estimated bushels and estimated dollars from the engine's loss math.
+- Project a condition band word and a grounded flag that blocks binding, not only a warning.
+- Project cold-start risk, trafficability, lay-up and lease state into the bind gates.
+- Project operator availability (busy order, shift, fatigue, reliability) into the trio picker.
+- Project contractor quotes with availability and crew days into the builder's fallback card; the quote table already exists (`crew-plan.ts:98-153`).
+- Keep `start_work_order`'s input schema as the source of bounds and defaults; no hand-copied ranges in the UI.
 
 ## Accessibility
 
-- The builder is a keyboard stepper: Tab reaches every row and Fix link, Enter opens, Escape returns to the field without losing the bind.
-- Sliders expose a paired number input, and the target window is stated in words ("concave 8-14 mm") as well as drawn.
-- Condition, fuel and loss meters always carry a number, a unit and a band word; loss adds both bushels and dollars.
-- Machine and header compatibility is available as a table with a caption, not only as tick chips.
-- Units follow Settings (acres/hectares, litres/gallons, km/h/mph) while the engine values stay exact.
-- Reduced motion stops the field progress and loss easing; the final text values remain. No juice plays inside the form above level 1.
+- The builder is keyboard-navigable in one tab order; sliders accept typed values, arrow keys and Home/End.
+- Condition, fuel and loss meters always carry a number and a word, never colour alone; the green window is also described in text.
+- Harvest loss shows percent and estimated bushels or dollars, and units follow Settings (acres/hectares, litres/gallons, mph/km/h) with exact values kept internally.
+- Compatibility lists can be read as a captioned table, not only as chips or ticks.
+- Reduced motion stops the field-progress animation; the progress text and settled values remain.
+- At 360 px the builder stacks to one column with no horizontal overflow, Bind and Review keep 44 px targets, and each control's accessible name matches its visible label ("Concave", "Fan", "Ground speed") rather than the engine argument name.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows a field operation needs a machine and an operator, and has run one tillage or planting order with the owner.
-- **Likely misconception:** any header and any settings will harvest fine. The header must scope to the crop, and concave, fan and speed outside their windows raise loss - the live loss estimate is the correction, not a paragraph.
-- **First success:** run a tillage order with the owner, then a harvest order with a matched header and a visibly lower loss estimate before confirming.
-- **Teaching order:** machine care (condition, service, fuel) -> the work-order builder -> header fit -> combine settings -> the contractor fallback. Each arrives with the first machine, first harvest and first breakdown.
-- **Safe practice:** the first tractor job needs no specialty, the loss panel is live before confirm, and a rejected order consumes no fuel or engine hours.
+- **Prerequisites:** the student knows a field operation needs a machine and an operator, and can read a condition or fuel number.
+- **Likely misconception:** any header and any settings will harvest fine. The header must match the crop, and concave, fan and speed outside the green window raise harvest loss.
+- **First success:** run a tillage order with the owner, then a harvest order with a matched header and a low loss estimate.
+- **Teaching order:** the work-order builder, then the header picker, the combine settings, service and fuel, and finally the contractor fallback.
+- **Safe practice:** the first tractor work needs no specialty, and the loss panel is live before confirm so tuning is free.
 
 ## Usability risks
 
-- **Binding a mismatched header** - prevention: incompatible headers are disabled with "Doesn't fit this crop"; recovery: `Choose a compatible header` keeps the field and operator.
-- **Ignoring a grounded machine** - prevention: the machine card shows the grounded band and the bind row blocks with the exact condition; recovery: `Repair` from the row.
-- **Skipping service** - prevention: the service countdown and breakdown-risk line sit on the card; recovery: `Service now`, or `Go anyway` with the risk stated.
-- **Trust risk: reading the loss estimate as settled yield** - prevention: label it estimate with a range and unit, and show the settled harvest total separately at completion; recovery: the post-harvest loss line explains the gap.
-- **Assuming the contractor is the same economy** - prevention: the fallback card prices the custom crew beside the owned-machine cost; recovery: the review compares both before booking.
+- **Binding with a mismatched header** - prevention: incompatible headers say "Doesn't fit this crop" and are disabled; recovery: `Choose a compatible header` keeps field and operator.
+- **Ignoring a grounded machine** - prevention: the condition ring shows the band and the bind is blocked below the floor with the repair cost quoted; recovery: `Repair`.
+- **Skipping service** - prevention: "Service due in 6 h" on the card and a breakdown-risk line in Review; recovery: `Service now` or `Go anyway` with the risk shown.
+- **Assuming the contractor fallback is the same economy** - prevention: the fallback card prices the custom crew separately with availability; recovery: the summary compares both side by side.
+- **Reading harvest loss as settled** - prevention: loss is labelled an estimate with its basis beside the number; recovery: the post-run result line shows actual loss and the difference.
+- **A combine setting left outside its window** - prevention: the slider is bounded, the green window is marked and the loss warning is inline; recovery: the value clamps on blur with the reason and Review stays blocked until it is inside.
 
 ## Emotional experience and pacing
 
-- **Before:** the anticipation of harvest, the biggest payoff in the season.
-- **During:** tinkering with settings and watching the loss number answer; it should feel like skill, not form-filling.
-- **After:** pride in a clean run, and a clear lesson rather than blame after a breakdown.
-- **Peak and ending:** the harvest running at low loss is the peak; the progress bar reaching full is the ending. Remove the feeling that settings are cosmetic.
+- **Before:** the anticipation of harvest with a machine that is finally ready.
+- **During:** tinkering with settings while watching the loss number move - the tinkering is the fun.
+- **After:** pride in a clean run; a clear lesson from a breakdown.
+- **Peak and ending:** the harvest running at low loss is the peak; the field progress bar is the ending. Remove the feeling that settings are cosmetic.
 
 ## Juice and feedback moments
 
-- **Settings enter the window** (level 1): the target band fills green and the loss estimate eases down; reduced motion: band and number update directly; sound: none.
-- **Harvest completes** (level 3, earned): progress fills and the harvest total counts to the settled value; reduced motion: final values with a highlight; sound: opt-in combine rumble.
-- **Breakdown** (level 2): the machine card turns to the grounded band and the repair action appears; reduced motion: static card; sound: none.
-- **Contractor booked** (level 1): the fallback card settles into a scheduled job with its quote and window; reduced motion: same; sound: none.
+- **Settings inside the window** (level 1): each slider's target band turns green and the loss estimate falls to the new value; reduced motion: same; sound: none.
+- **Harvest completes** (level 3 at the first harvest milestone, level 2 after): the field progress fills and the harvest total settles exactly on the engine value; reduced motion: final values with a highlight; sound: combine rumble, opt-in.
+- **Breakdown** (level 2): the machine card shows the grounded band and the repair action; reduced motion: static card; sound: none.
 
 ## Open questions
 
-- Is a three-slider combine setup teachable in one harvest, or does it need a guided preset before free tuning?
-- Do students trust the loss estimate enough to tune settings, or does it become another number to ignore?
+- Is a three-slider combine setup teachable in one harvest, or does it need a guided preset first?
+- Do students trust the loss estimate enough to tune settings, or does an estimate invite ignoring the panel?
 - Should the contractor quote appear before or after the player sees their own capacity shortfall?
-- Does the condition band word change behavior better than the percentage alone?
 
 ## Acceptance criteria
 
@@ -128,31 +137,21 @@ Legend: yes = the surface does the job today; partial = some raw or adjacent sup
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] A student can create, preview and run a harvest order without reading JSON.
-- [ ] A grounded, laid-up, cold or fuelless machine is blocked with a specific reason and a fix.
+- [ ] A machine that is grounded, laid up, cold, or out of fuel is blocked with a specific reason and a fix.
 - [ ] Header fit is enforced and explained before the order can start.
 - [ ] Combine settings show their effect on loss inside the setup panel.
-- [ ] A capacity shortfall offers a priced contractor fallback instead of silently dropping work.
-- [ ] Engine hours, condition and service due are visible on the machine card at all times.
+- [ ] Capacity shortfall offers a priced contractor fallback instead of silently dropping work.
+- [ ] Engine hours, condition and service due dates are visible on the machine card at all times.
 - [ ] Rejected orders consume no fuel or engine hours and mint no crop work.
+- [ ] No raw tool name, argument name, JSON or id appears on the builder; headers and operators are named, not keyed.
+- [ ] Every combine setting is bounded with a unit, a default and the green window marked; the loss figure is labelled an estimate.
+- [ ] The summary shows current machine state (hours, condition, fuel) beside each choice, and the whole deal is visible before Review.
+- [ ] The completed order ends in an in-dialog receipt with hours, fuel, wear, loss and cost, and a "Do another order" action.
+- [ ] At 360 px the builder has no horizontal overflow, axe reports no serious/critical violations, and a test fails if the header gate stops explaining itself.
 
 ## Core dependencies (out of scope)
 
-- Wear curves, breakdown rolls, service intervals, loss math, cold-start penalties, trafficability and contractor pool sizing are engine rules. The UX surfaces them.
-- The machine catalog's power, capacity and header scope are catalog data. The UX reads them.
-- Off-duty life is not simulated; do not add housing or family screens for operators.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
-  - crew readiness + worker cards
-- **Still open** (this report's own Gaps):
-  - `src/_astro/src/components/game/people-desk.tsx:546-570` reads the readiness crew only for `trainingProgress`; the `specialty`, `qualifiedOperations`, `hoursUsedToday` and `machineServiceDue` fields never reach a worker card. - _likely addressed - verify_ (wave: "crew readiness + worker cards")
-  - `src/_astro/src/game/action-catalog.ts:1136-1149` treats `machine_id` and `operator` as free text: no compatibility tick, no busy check, no header, no settings, no loss. - still open
-  - `src/_astro/src/components/game/equipment-desk.tsx:761-977` is a strong inspect surface but offers no bind path; the machine dossier and the work order live in different tabs. - still open
-  - `src/_astro/src/components/game/machine-care-wizard.tsx:54-161` is a two-step machine-then-operation chooser that opens a generic form; it never shows hours, fuel versus reserve, wear or a completion window. - still open
-  - `src/_astro/src/components/game/field-pass-planner.tsx:117-165` plans stone and weed passes but not harvest readiness, header fit or loss. - still open
-  - `src/_astro/src/components/game/contractor-desk.tsx:280-290` has the quote-and-week booking flow, yet no machine or field order hands off to it with a pre-filled service and window. - still open
-  - `src/_astro/src/game/machine-dossier.ts:1274-1310` computes a service-life percentage from hours, but the Equipment desk never states a breakdown risk or a "service due in N h" countdown. - still open
-  - `src/_astro/src/components/play/holdings-card.tsx:64-80` is the only Manual machine card and shows condition alone; fuel, hours, service and out-of-service are one tool form away. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- Wear curves, breakdown rolls, service intervals, loss math, cold-start penalties, trafficability and contractor pool sizing are engine rules; the UX surfaces them.
+- The machine catalog's power, capacity and header scope are catalog data; the UX reads them.
+- The green setting windows and their loss response are engine calibration; the UI explains them but must not invent them.
+- Off-duty life is not simulated; no housing or family screens for operators.

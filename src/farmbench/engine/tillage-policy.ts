@@ -1,11 +1,7 @@
 /**
- * Whole-field tillage strategy.
- *
- * Individual `till` work orders already move compaction and residue. This
- * module records the strategy behind those passes so erosion, fuel and seedbed
- * effects follow the plan rather than being re-decided every pass. The default
- * (absent) strategy is conventional with legacy multipliers, so standard runs
- * stay byte-identical.
+ * Whole-field tillage strategy behind individual `till` passes: erosion, fuel
+ * and seedbed effects follow the plan. The default (absent) strategy is
+ * conventional with legacy multipliers, so standard runs stay byte-identical.
  */
 import type { FieldState, TillageSystem } from './state/field-state.ts';
 

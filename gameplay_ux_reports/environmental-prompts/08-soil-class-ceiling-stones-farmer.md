@@ -1,115 +1,114 @@
-# Soil class, ceiling, stones and lime - gameplay UX analysis
+# Soil-class ceiling, compaction, stones and lime - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/environmental-prompts/08-soil-class-ceiling-stones-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - class, multiplier, compaction, stone load versus ceiling and lime status all reach the field observation, and the Crop desk already has a stone-survey planner, but no surface shows the class ceiling, applies it to a plan, meters compaction, ages the lime or splits ceiling from management in the recap.
+Partially supported. Lime is the one complete loop and the stone survey is a real planner, but the class ceiling is only a parcel-board string, compaction is a single chip, and the harvest grade card has no ceiling-versus-management split.
 
 ## What the prompt asks for
 
-- Know each field's soil class and the yield ceiling it implies, in plain language, as a band rather than a false-precise number.
-- Apply the ceiling so the crop plan's expected yield reflects the class cap instead of a hopeful number.
-- Protect structure: a wet pass raises compaction, and the yield drag is visible before the pass.
-- Prepare for stones: stone risk per field, and the bruise dockage harvest actually suffered.
-- Keep lime current: lime age, fresh/stale status, the pH response and a work order when stale.
-- Judge the season: the recap separates the inherent ceiling from management effects so the student knows what they can change.
-- Provide a Soil quality tab (class card, compaction meter, stone risk row, lime card), a ceiling-aware crop plan preview, a harvest grade card and a recap soil panel.
-- Keep Manual soil-report and lime work-order forms usable with field pickers and class, compaction, stone risk and lime status.
-- In the AI cockpit, show soil and harvest calls, class and grade values, and rejected calls with codes.
-- Never hide that the ceiling is inherent, that dockage came from stones, or that the lime response has stopped.
+- A soil report per field: class, the yield ceiling it implies, compaction, stone risk and lime age/status, all in plain language.
+- A crop plan whose expected yield reflects the class cap instead of a hopeful number.
+- A wet-pass warning before a heavy machine works wet ground, with the compaction uplift named, and the drag attributed afterwards.
+- A harvest grade card with grade, test-weight band, dockage percent and the stones line, and stone dockage carried into the journal.
+- A lime card with age in seasons, a fresh/stale chip, the pH response arrow and a lime verb when stale.
+- A season recap that separates the inherent ceiling from the management effects so the student knows what can change.
+- Receipts: the lime receipt repeats product, rate, cost, pH before -> expected after (estimate) and how long it holds; the wet-pass receipt names the compaction added.
+- Empty state, heavy-machine rescheduling, honest unavailable states for a missing test-weight band, and a grade card that never looks arbitrary.
+- Text-plus-icon status, dockage to one decimal, lime age in seasons, a 360 px stacked layout and 44 px lime controls.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Class and implied ceiling | partial | partial | no | `soilClass` and `soilClassMultiplier` are published (`src/farmbench/engine/observe-views.ts:2863-2866`; typed `src/farmbench/engine/observe.ts:1039,1055`); no frontend module reads either field, so they surface only as generic record scalars in the Field desk (`src/_astro/src/components/game/field-desk.tsx:56-78,267-269`) |
-| Ceiling-adjusted crop plan | no | no | no | `cropPlan` lists field, acres, crop, stage, soil temp, soil water and GDD only (`src/_astro/src/game/season-plan.ts:30-88`), consumed by the generic `crop-season-wizard.tsx:34,45-67`; no expected-yield line exists to adjust |
-| Compaction meter and wet-pass warning | partial | partial | no | `compaction` is published (`observe-views.ts:2820-2822`) and appears as a percent chip with a warning tone at 0.5 (`src/_astro/src/game/crop-plan.ts:149-159`); the engine has `compactionUplift` (`src/farmbench/engine/soil-grading.ts:97-134`, applied at `src/farmbench/engine/crop-operations.ts:466`); no meter, no pre-pass warning, no last-pass attribution |
-| Stone risk and bruise dockage | partial | partial | no | `stoneLoad`, `stoneCeiling`, `stoneBruiseRiskPct`, `stoneAfterPick`, `stoneBruiseRiskAfterPickPct` (`observe-views.ts:2867-2882`) feed the Crop desk stone survey with a load meter and a plan button (`src/_astro/src/game/field-ops-plan.ts:32-77`; `components/game/field-pass-planner.tsx:53-113`; `crop-desk.tsx:1076-1089`); no post-harvest dockage line |
-| Lime age, stale chip and pH response | partial | partial | no | `limeStatus` (`observe-views.ts:3029-3031`), `ph`, `limeStale` (`observe.ts:1155-1156`) reach `phStatus`'s lag note and the pH gauge (`src/_astro/src/game/input-plan.ts:322-337`; `crop-desk.tsx:388-399`); the lime chore exists (`action-catalog.ts:172-179`); no age in seasons, no response arrow |
-| Harvest grade card | partial | partial | no | The Field performance card lists lots with grade, moisture, quantity and pest/alert factors (`crop-desk.tsx:569-733`); `lot-quality.ts` can itemize test weight and dockage for storage lots (`src/_astro/src/game/lot-quality.ts:117-145,282-307`); the field `explain.qualitySplit` (moisture, test weight, damage) is published (`observe.ts:850-862`) and unread |
-| Recap ceiling versus management split | no | no | no | The recap has summary, money, score and decisions only (`src/_astro/src/game/season-recap.ts:295-303`; `components/game/season-recap.tsx:86-152`) |
-| Empty state | no | no | no | The Soil quality surface does not exist; the stone planner's empty lines (`field-pass-planner.tsx:224-230`) are the closest thing |
+| Soil report: class, ceiling, compaction, stones, lime | partial | partial | partial | `land-desk.tsx:426-428` is the only class display; `crop-plan.ts:149-159` is the compaction chip; `field-ops-plan.ts:35-79` is the stone survey; `lime-card.tsx:206-380` is lime |
+| Crop plan with ceiling-adjusted yield | no | partial | no | `season-plan.ts:67-237` has no expected-yield line; `crop-desk.tsx:1142-1167` shows catalog yield potential without the class cap |
+| Wet-pass warning and compaction uplift preview | partial | partial | no | Trafficability is warned (`field-desk.tsx:1295-1299`, `crop-plan.ts:99-109`); `machine-dossier.ts:1265-1275` warns at field capacity; no uplift preview exists in `action-catalog.ts:165-174` |
+| Harvest grade card with test weight, dockage, stones | partial | partial | partial | `crop-desk.tsx:1426-1505` shows grade and moisture per lot; `sale-estimate.ts:87-91` shows one dockage haircut; test weight sits in `lot-quality.ts:117-120` |
+| Lime card: age, fresh/stale, pH response, verb | partial | partial | partial | `lime-card.tsx:284-294` shows the stale badge and status; `lime-card.tsx:336-351` shows the expected pH delta; age in seasons is absent |
+| Season recap ceiling versus management | no | no | partial | `season-recap.ts:465-511` reports amendment factors and average yield, not a split; `season-recap.ts:589-759` is spatial evidence only |
+| Stone risk row and last harvest dockage | partial | no | partial | `field-pass-planner.tsx:53-114` has load, ceiling, bruise risk; lot dockage components are cracked grain and bin mixing (`observe-views.ts:1343-1346`) |
+| Empty state and unavailable states | partial | partial | partial | `lime-card.tsx:268-271` and `field-pass-planner.tsx:226-229` print honest empties; the class card does not exist |
+| Receipts for lime and wet passes | partial | partial | partial | The action dialog has a preview and receipt stage (`action-dialog.tsx:422-456`); lime's estimate is on the card (`lime-card.tsx:346-351`) |
 
-Legend: yes = a dedicated, labeled player-facing surface; partial = the value is reachable only through a generic list, form or log; no = absent.
+Legend: yes = the surface exists and covers the requirement; partial = something is shown but a named part is missing; no = nothing player-facing exists.
 
 ## Gaps
 
-- **The class is a hidden number.** `soilClass` and its multiplier are on every field observation but no component reads them, so the player never learns that Riverbend can outgrow Mill Field.
-- **The ceiling never reaches a decision.** The planting wizard shows soil temperature and water but no yield expectation, ceiling-adjusted or otherwise (`season-plan.ts:30-88`).
-- **Compaction is a chip, not a consequence.** A single percent badge (`crop-plan.ts:149-159`) does not name the wet pass that caused it, the yield drag, or the lighter-machine alternative.
-- **Stone dockage stops at the field gate.** The planner reads the standing survey (`field-ops-plan.ts:35-76`) but nothing closes the loop with the bruise dockage settlement after harvest.
-- **Lime is a note in a pH gauge.** `limeStatus` and `limeStale` are folded into one muted line (`input-plan.ts:322-337`); there is no age, no fresh/stale chip and no response arrow.
-- **The grade card is a lot table.** Grade and moisture appear, but test weight, damage and the stone dockage line do not (`crop-desk.tsx:621-697`).
-- **No ceiling-versus-management story.** Nothing separates "this field cannot do better" from "you worked it wet", so a poor season looks like bad luck or bad play with no way to tell.
-- **No glossary support** for soil class, compaction or stale lime; `glossary.ts` covers test weight, dockage and grade (`src/_astro/src/game/glossary.ts:93,107,121`) but not the soil mechanics.
+- The field publishes both `soilClass` and `soilClassMultiplier` (`observe-views.ts:3484-3486`), but the Field desk never shows either; only the Land desk parcel board prints the class string (`land-desk.tsx:426-428`). There is no ceiling band anywhere.
+- The crop plan has no yield line at all (`season-plan.ts:67-237`); variety cards show a catalog `yieldPotentialPct` (`crop-desk.tsx:1160-1162`) that is not multiplied by the field's class.
+- Compaction is one chip with no scale (`crop-plan.ts:149-159`) even though the field publishes `compaction` (`observe-views.ts:3441-3443`) and the harvest explain already computes a `soil-grading` limiter that includes it (`observe-views.ts:3198-3238`).
+- The work-order preview for tillage carries machine, operator, depth and passes (`action-catalog.ts:167-174`) but never names the compaction a wet pass would add, and the queue does not flag wet-ground work as such.
+- Stone load is planned well (`field-pass-planner.tsx:53-114`), yet harvest dockage is not attributed to stones: the lot projection exposes cracked grain and bin mixing only (`observe-views.ts:1343-1346`), and the grade table has no dockage or stones column (`crop-desk.tsx:1460-1504`).
+- The lime card shows `limeStatus` and a stale badge (`lime-card.tsx:287-294`) but not the age in seasons or a "next useful in N seasons" line; the engine already computes staleness from the applied year and the last soil test (`observe-alerts.ts:3210-3229`).
+- The season recap's amendment row mixes engine factors with a five-season average yield (`season-recap.ts:465-511`); it never says how much of a yield was the ceiling and how much was management.
+- The harvest grade moment has no stamp or celebration even though a receipt seal component exists (`action-dialog.tsx:34-37`); grade posts as a plain table row.
 
 ## Proposed UX
 
-- **Field desk gains a Soil quality tab** beside Summary and Water (`role="tablist"`, arrow-key navigation, focus enters the panel). The tab stacks at most four cards, each collapsed to a headline and opened on demand.
-- **Class card:** `Class B+` as the heading, a ceiling band `Yield ceiling 92% of potential`, and one sentence - "A good field: it will not match the river bottom, but it pays for careful management." The band is a labelled range, never one decimal.
-- **Compaction meter:** a gauge with `Light`/`Firm`/`Tight` anchors, the current value, a wet-ground badge, and the line `Last raised by a tillage pass on day 118 (wet)`. The wet-pass warning appears in the work-order preview before the pass, naming the expected uplift and offering a lighter machine or the next dry day.
-- **Stone risk row:** `Stone risk: moderate (load 1 of 1)` with the fields it applies to, the last harvest dockage, and a `Pick stones` verb that opens the existing planner with the field prefilled.
-- **Lime card:** `Lime applied 3 seasons ago · stale`, a fresh/stale chip, a pH arrow `5.8 -> target 6.5` and a `Lime now` button; when fresh it shows the age and refuses with the reason instead of hiding the verb.
-- **Harvest grade card (Crop desk):** grade, test-weight band, dockage percent and a stones line, each as a receipt row with its unit; the stone line names the load that caused it.
-- **Crop plan preview:** add `Expected yield 148 bu/ac · class-adjusted 136 bu/ac · ceiling explains 8%` under the existing field lines, with the gap explained in one sentence. If the engine has no yield projection, the line reads `Ceiling-adjusted yield unavailable` rather than a guess.
-- **Season recap soil panel:** two rows - `Soil ceiling -12%` and `Management -4% (wet pass day 118, stale lime)` - followed by the class and the one thing to change next season.
-- **Empty state:** `No soil report yet. Request one from the Field desk.` with the soil-test action inline (`action-catalog.ts:163-170`).
-- **Primary flow:** Field desk -> Soil quality -> read class and ceiling -> open crop plan -> compare expected against class-adjusted -> choose a crop that fits -> work the field only in a dry window -> harvest -> read the grade card -> read the recap split.
+- Add a **Soil quality** tab to the Field desk, one field at a time, with the class card first and the lime card last; keep the stone planner in the Crop desk but link to it.
+- **Class card:** "Webster clay loam · Class A · yield ceiling 86% of potential", a labelled band rather than a bare number, one sentence of meaning ("this ground will not out-yield the river bottom"), and a second line translating it ("a 200 bu crop tops out near 172 bu here").
+- **Compaction meter:** a gauge with the current value, a wet-ground warning chip, the last pass that raised it and the estimated yield drag attached; the pass dialog warns before it runs and offers the next dry day.
+- **Stone risk row:** a risk word, the field it applies to and last harvest's dockage, plus the existing load-versus-tolerance meter in the Crop desk (`field-pass-planner.tsx:85-102`).
+- **Lime card:** add the age chip ("lime applied 3 seasons ago") and replace the disabled verb with "Lime fresh - next useful in 2 seasons"; keep the pH gauge, target and expected delta.
+- **Harvest grade card:** promote the lot table into a grade card with a grade stamp, test weight with its band, dockage with its components and a stones line; the sale ticket keeps the final settlement.
+- **Primary flow:** Office -> Fields -> pick a field -> Soil quality -> read class and ceiling -> "Plan a crop" or "Spread lime" -> preview (rate, cost, pH before -> after est., seasons held) -> Confirm -> receipt.
+- **Recap panel:** two labelled rows per field - "Class ceiling: -14% of potential" and "Management: -6% (compaction 2, stale lime 1 season)" - and an explicit note when the engine cannot split a factor.
+- **Progressive disclosure:** class and crop choice for a new player; compaction and lime after the first wet pass and the first stale season; the grade breakdown and the recap split once two classes are farmed.
 
 ## Data and server needs
 
-- `soilClass`, `soilClassMultiplier`, `compaction`, `stoneLoad`, `stoneCeiling`, `stoneBruiseRiskPct`, `limeStatus` are already on `FieldObservation` (`src/farmbench/engine/observe-views.ts:2820-2882,3029-3031`); the frontend needs typed readers in a `soil-plan.ts`, not new routes.
-- Lime age in seasons needs `lime.appliedYearIndex`/`appliedDay` projected (the engine has them, `observe-views.ts:2594-2607`) plus the stale reasons from `limeStaleStatus` (`src/farmbench/engine/soil-grading.ts:443-461`).
-- The last compaction-causing pass is not on the observation; project a bounded `lastCompactionPass {day, operation, machineId, uplift}` or read it from work-order history in `TurnContext.workOrders`.
-- Ceiling-adjusted yield needs an engine projection - `expectedYieldPerAcre`, `classCeilingPct` and the gap - surfaced in `CropDeskView` (`src/_elysia/app/src/protocol.ts:964-966`); the UI must not multiply a potential yield by the class factor itself.
-- Harvest dockage and test weight are available to storage lots through `lot-quality.ts`; a harvest-side receipt needs the same fields projected with the harvest lot or read from the field `explain.qualitySplit` (`src/farmbench/engine/observe.ts:850-862`).
-- The recap split needs a per-field attribution projection (ceiling share versus management share) rather than client arithmetic over two percentages.
-- Keep `evidenceStatus: 'provisional'` (`observe-views.ts:2866`) beside the class number; the class ceiling table is calibration data (`src/farmbench/engine/soil-grading.ts:64-82`).
+- Surface `soilClassMultiplier` on the field projection beside `soilClass` (`observe-views.ts:3484-3486`); no new engine value is needed for the ceiling band.
+- Project lime age: the applied year/day and the last soil-test date are already read for staleness (`observe-alerts.ts:3210-3229`); expose the age in seasons and the next-useful horizon.
+- Compaction provenance: the last pass that raised it and its yield drag (engine); the current value is already published (`observe-views.ts:3441-3443`).
+- The harvest explain already publishes `yieldLimiters` with factor, magnitude and source (`observe-views.ts:3167-3341`); the dashboard needs to read the `soil-grading`, `shatter-loss` and `excess-nitrogen` rows instead of only `qualitySplit.moisturePct` (`crop-plan.ts:784-791`).
+- Stone-attributed dockage would need an engine lot component; today only cracked grain and bin mixing are projected (`observe-views.ts:1343-1346`).
+- Test weight band is already in the crop handling profile (`crop-plan.ts:705-708`); pass it to the grade card.
 
 ## Accessibility
 
-- Keyboard path: Field desk -> Soil quality tab (arrow keys) -> class card -> lime card or crop plan -> confirm; opening a card returns focus to its trigger on close.
-- Class, compaction and lime status use text and icon as well as colour; the ceiling band is labelled `92%`, the compaction gauge has text anchors, and stale lime reads `stale` not just amber.
-- Dockage is a percent with one decimal, test weight names `lb/bu`, compaction names its unit or percent scale, and lime age is in seasons, not days.
-- Reduced motion: the compaction gauge snaps to its value and the grade card has no confetti; `fb-rise` remains gated by `prefers-reduced-motion` (`src/_astro/src/styles/global.css:216-219`).
-- Plain copy in the glossary: compaction is "the soil pressed tight so roots and water struggle", stale lime is "lime too old to keep raising pH".
+- Keyboard path: Office -> Fields -> field row -> Soil quality -> class card -> crop plan or lime -> Confirm; Escape returns to the field.
+- The ceiling band's accessible name is "yield ceiling 86 percent of potential"; dockage is a percent with one decimal and its unit; lime age is in seasons, never days.
+- The stale chip says "lime stale" in text as well as colour; compaction status uses icon plus word.
+- At 360 px the ceiling, dockage and lime age read one per line with units, the crop plan table becomes stacked field cards with no horizontal overflow, and lime buttons stay 44 px.
+- Reduced motion: the compaction gauge snaps to its value; the grade card has no confetti.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows soils differ in quality and that machines can press soil; the Grade, Dockage and Test weight entries (`glossary.ts:93,107,121`) cover the market vocabulary.
-- **Likely misconception:** that more inputs erase a poor soil class. The class card shows the ceiling, and the recap splits the ceiling effect from the management effect, so the difference is visible in one place.
-- **First success:** placing a demanding crop on the high-class field and seeing the ceiling-adjusted yield hold up at harvest.
-- **Teaching order:** class -> ceiling -> compaction -> stones -> lime -> harvest grade -> recap, with each step unlocked by the event that makes it real (first wet pass, first stony harvest, first stale season).
-- **Safe practice:** Practice mode; a lime application is previewed, and a wet pass can be rescheduled before it runs without losing the booking.
+- **Prerequisites:** the student knows soils differ in quality and that machines can press soil.
+- **Likely misconception:** that more inputs erase a poor soil class. The class card shows the ceiling and the recap splits the two effects so the difference is visible.
+- **First success:** placing a demanding crop on the high-class field and seeing the ceiling-adjusted yield hold up.
+- **Teaching order:** class -> ceiling -> compaction -> stones -> lime -> harvest grade -> recap.
+- **Safe practice:** Practice mode; a lime application is previewed, and a wet pass can be rescheduled before it runs.
 
 ## Usability risks
 
-- **The ceiling is blamed on management** - prevention: the recap separates the two effects with labels and the class card states the ceiling is inherent; recovery: the soil report shows the class and its history.
+- **The ceiling is blamed on management** - prevention: the recap separates the two effects with labels; recovery: the soil report shows the class and its history.
 - **Compaction is invisible until yield drops** - prevention: the meter rises on the pass and the warning precedes it; recovery: the field history names the wet pass.
-- **Lime is applied too late** - prevention: the stale chip, the age in seasons and the pH arrow; recovery: the response returns after a fresh application and the card says so.
-- **A grade or dockage figure looks arbitrary** - prevention: the harvest card itemizes stones, moisture and test weight with the engine's labels; recovery: each line links back to the field record that produced it.
-- **The class is read as a score** - prevention: the band and the plain-language sentence, not a lone multiplier; recovery: the recap shows what the class did versus what the player did.
+- **Lime is applied too late** - prevention: the stale chip, the age and the pH arrow; recovery: the response returns after a fresh application.
+- **Trust risk: a grade or dockage figure looks arbitrary** - prevention: the grade card itemizes stones, moisture and test weight with the engine's labels.
+- **A missing test-weight band read as zero** - prevention: "test weight band not published for this crop" sits beside the grade; recovery: the card shows what was recorded.
+- **A disabled lime button with no reason** - prevention: the verb is replaced by "lime fresh - next useful in 2 seasons"; recovery: the age and pH arrow stay visible.
 
 ## Emotional experience and pacing
 
-- **Before:** respect for the ground - this field has limits, and inheriting it is part of the story.
-- **During:** judgement while choosing the crop and the work window, with the wet-pass warning creating a real trade-off rather than a scold.
-- **After:** satisfaction when a plan matches the class, or fair frustration when a wet pass cost yield - both legible.
-- **Peak and ending:** the peak is the harvest grade card showing a clean sample from a well-matched plan; the ending is the recap's ceiling-versus-management split. Remove the feeling that soil quality is random: every effect is named.
+- **Before:** respect for the ground - this field has limits.
+- **During:** judgement while choosing the crop and the work window.
+- **After:** satisfaction when a plan matches the class, or fair frustration when the wet pass cost yield.
+- **Peak and ending:** the peak is the harvest grade card showing a clean sample from a well-matched plan; the ending is the recap's split. Remove the feeling that soil quality is random - every effect is named.
 
 ## Juice and feedback moments
 
-- **Lime response returns** (level 2): the pH arrow turns upward and the lime chip flips to fresh; reduced motion: final arrow and chip; sound: a soft spreader pass, opt-in.
+- **Lime response returns** (level 2): the pH arrow turns up and the lime chip flips to fresh; reduced motion: final arrow and chip; sound: a soft spreader pass, opt-in.
 - **Compaction rises** (level 2): the meter climbs to its settled value and the wet-pass badge appears; reduced motion: final meter; sound: one low thud, opt-in.
-- **Harvest grade posts** (level 3, milestone): the grade stamp lands and the dockage line counts down from gross to net; reduced motion: final stamp; sound: a short grain pour, opt-in.
+- **Harvest grade posts** (level 3): the grade stamp lands and the dockage line counts down from test weight to net; reduced motion: final stamp; sound: a short grain pour, opt-in.
 
 ## Open questions
 
 - Should the class ceiling be shown as a percent, a band, or a comparison with the best field on the farm?
-- Does stone risk belong on the soil card, or on the machine before a harvest pass?
-- How many seasons of lime history should the player see before it becomes noise?
+- Does stone risk belong on the soil card or on the machine before a harvest pass?
+- How many seasons of lime history should the player see?
 
 ## Acceptance criteria
 
@@ -122,27 +121,13 @@ Legend: yes = a dedicated, labeled player-facing surface; partial = the value is
 - [ ] Stone dockage appears in the harvest grade card and the journal.
 - [ ] Stale lime is tracked with its age and effect, and a lime order restores the response.
 - [ ] Any class, grade or band value the engine does not publish shows an honest unavailable state.
+- [ ] No raw tool name, JSON or field id appears on the soil card, crop plan or grade card; fields and machines are named.
+- [ ] The ceiling is a labelled band in percent, dockage a percent with one decimal, and lime age in seasons.
+- [ ] The lime order shows product, rate, cost and the expected pH response before Confirm, and ends in a receipt.
+- [ ] A test names the behaviour: a stale-lime field loses its pH response, a fresh application restores it, and the recap splits ceiling from management.
 
 ## Core dependencies (out of scope)
 
-- Soil-class yield multipliers, compaction uplift, stone damage and dockage, and lime stale status are engine systems (`src/farmbench/engine/soil-grading.ts`); the UI displays them.
-- Harvest grade, test weight and dockage settlement remain engine authority; the UI itemizes the receipt.
-- Crop yield settlement remains engine authority; the ceiling-adjusted plan preview needs an engine projection before the UI can show it.
-- The class ceiling table lives in catalog calibration (`catalog/data/realism/grading.json`); the UI reads it through the engine.
-
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
-- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - **The class is a hidden number.** `soilClass` and its multiplier are on every field observation but no component reads them, so the player never learns that Riverbend can outgrow Mill Field.
-  - **The ceiling never reaches a decision.** The planting wizard shows soil temperature and water but no yield expectation, ceiling-adjusted or otherwise (`season-plan.ts:30-88`).
-  - **Compaction is a chip, not a consequence.** A single percent badge (`crop-plan.ts:149-159`) does not name the wet pass that caused it, the yield drag, or the lighter-machine alternative.
-  - **Stone dockage stops at the field gate.** The planner reads the standing survey (`field-ops-plan.ts:35-76`) but nothing closes the loop with the bruise dockage settlement after harvest.
-  - **Lime is a note in a pH gauge.** `limeStatus` and `limeStale` are folded into one muted line (`input-plan.ts:322-337`); there is no age, no fresh/stale chip and no response arrow.
-  - **The grade card is a lot table.** Grade and moisture appear, but test weight, damage and the stone dockage line do not (`crop-desk.tsx:621-697`).
-  - **No ceiling-versus-management story.** Nothing separates "this field cannot do better" from "you worked it wet", so a poor season looks like bad luck or bad play with no way to tell.
-  - **No glossary support** for soil class, compaction or stale lime; `glossary.ts` covers test weight, dockage and grade (`src/_astro/src/game/glossary.ts:93,107,121`) but not the soil mechanics.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.
+- Soil-class yield multipliers, compaction uplift, stone damage and dockage, and lime stale status are engine systems; the UI displays them.
+- Harvest grade, test weight and dockage settlement remain engine authority.
+- Crop yield settlement remains engine authority.

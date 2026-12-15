@@ -50,6 +50,9 @@ You are the farmer who reads the market like weather: a co-op member with skin i
 | Make an offer | Negotiation room | Price, quantity | Records the offer; counter comes from the engine |
 | Settle a negotiated sale | Negotiation room > Accept | Accepted offer | Consumes the lot and posts the sale |
 
+- Contract, position and lot are pickers from the book and the grain store; strike, quantity and price are bounded numbers with units (bu, cents/bu, $ margin, contracts) and default to the nearest engine-published mark or the first usable option.
+- Option and futures fields show current state beside the choice: premium per bushel, margin posted, margin remaining, and the maintenance level, so a strike is chosen against real numbers.
+
 ## Screens and panels
 
 - **Position ribbon:** patronage estimate, open contracts, option and futures positions, margin posted, reputation and its multiplier effect on the next quote.
@@ -67,6 +70,8 @@ You are the farmer who reads the market like weather: a co-op member with skin i
 - **After commitment:** contract locked, margin or premium posted, offer recorded, patronage updated, and a journal line ("Signed 5,000 bu corn forward at the October slot; shortfall penalty if undelivered").
 - **Warnings:** capital call due, delivery window near, margin call, option expiry, contract shortfall risk, co-op failure notice.
 - **Never hide:** that a forward locks price but not basis, that an option can expire worthless, or that a margin call can force liquidation.
+- **In-dialog receipt:** signing a contract or settling a hedge ends on a receipt inside the dialog - terms locked, premium or margin posted, cash and margin rows, the lesson line - staying until dismissed, with "Do another"; the co-op card and negotiation room reuse it.
+- **Deal visible before commitment:** the ticket shows cash before -> after, margin after, worst case, and fees beside the confirm button; the negotiation room shows band position and rounds left before an offer is sent.
 
 ## Progression and unlocks
 
@@ -97,6 +102,9 @@ You are the farmer who reads the market like weather: a co-op member with skin i
 - The option chain has a table view; price charts have a text summary and a table toggle.
 - Reduced motion turns off tickers and count-ups; the final mark is shown.
 - 8th-grade copy; "basis", "HTA", "margin call", "patronage" and "reservation price" are explained on first use - the last as "the lowest price the buyer will take, which you cannot see".
+- Keyboard path is complete: the hedge ticket's chain is a table reachable by arrow keys, Escape closes with a discard guard, and focus returns to the position that opened it.
+- At 360 px the contract book is one contract per card and the option chain scrolls inside its own table container, never the page; every strike row and accept button is at least 44 px tall.
+- Axe is clean on the Market desk and with the hedge ticket open; gain/loss names include the sign and the word, matching the visible "+$2,400 Loss" text.
 
 ## Player mental model and learnability
 
@@ -112,6 +120,8 @@ You are the farmer who reads the market like weather: a co-op member with skin i
 - **A forward is thought to lock the final price** - prevention: the row separates futures price, basis and fees; recovery: the settlement receipt reconciles.
 - **Reputation is assumed to be cosmetic** - prevention: the next quote shows the standing effect as a line; recovery: the collections tray explains the change.
 - **A negotiation is gamed against a hidden number** - prevention: the band indicator is shown, the reservation is never displayed, and the copy says the buyer's floor is private; recovery: rounds and expiry bound the attempt.
+- **A disabled accept with an invisible reason** - prevention: when a position is locked, expiring or awaiting a mark, the button says which on its face; recovery: the row links to the mark or the expiry date.
+- **The margin requirement is read as settled when it is a mark** - prevention: margin lines say "at today's mark" and never show a final figure before the Night settlement; recovery: the settlement receipt restates them.
 
 ## Emotional experience and pacing
 
@@ -146,6 +156,11 @@ You are the farmer who reads the market like weather: a co-op member with skin i
 - [ ] A buyer default is shown with its haircut, appeal path and standing effect.
 - [ ] Co-op equity, capital calls and patronage appear in NAV once, in the correct bucket.
 - [ ] The settlement receipt marks each line settled or estimate and matches the ledger.
+- [ ] No raw contract, position or tool id is shown on the Market desk; ids live only in the book's disclosure.
+- [ ] Every hedge number (strike, quantity, premium, margin) is bounded, unit-labelled and defaulted from the engine mark where safe.
+- [ ] The ticket shows cash before -> after and margin after next to the confirm, and ends on an in-dialog receipt with a repeat action.
+- [ ] The Market desk is axe-clean, has no page-level horizontal overflow at 360 px, and Escape returns focus to the originating position.
+- [ ] A test names the behaviour: the negotiation band indicator never renders the hidden reservation, at any round.
 
 ## Core dependencies (out of scope)
 

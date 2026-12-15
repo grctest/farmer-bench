@@ -32,3 +32,26 @@ const PHASE_GLYPHS: Readonly<Record<string, string>> = {
 export function phaseGlyph(phase: string): string {
   return PHASE_GLYPHS[phase] ?? '·';
 }
+
+const SEASON_WORDS: Readonly<Record<string, string>> = {
+  MAM: 'Spring',
+  JJA: 'Summer',
+  SON: 'Fall',
+  DJF: 'Winter',
+  spring: 'Spring',
+  summer: 'Summer',
+  fall: 'Fall',
+  autumn: 'Fall',
+  winter: 'Winter',
+};
+
+/**
+ * Words for a season, whether the engine sends a season name or its
+ * meteorological code (`MAM`). Unknown text passes through unchanged.
+ */
+export function seasonLabel(season: string | undefined): string | undefined {
+  if (season === undefined) return undefined;
+  return (
+    SEASON_WORDS[season] ?? SEASON_WORDS[season.toLowerCase()] ?? season
+  );
+}

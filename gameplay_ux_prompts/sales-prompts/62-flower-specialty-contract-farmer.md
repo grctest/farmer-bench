@@ -38,6 +38,9 @@ Sign a standing order with a florist and become their dependable weekly supplier
 | Book delivery slot | Contract detail > Calendar | Day, slot, lot | Reserves a due day and a lot for delivery |
 | Deliver | Contract detail > "Deliver" | Lot, quantity | Settles the delivery against the filed terms |
 | Skip or cancel | Contract detail > "Cancel" | Reason | Ends the contract with a penalty preview |
+| Set the start day | Sign dialog > Start day | Picker of open days from the next week, default the first free slot | Shows the first due date and the shortfall preview for the term |
+| Pick the delivery lot | Book slot dialog > Lot | Picker of on-hand lots with variety, bunches and grade; a mismatched variety is disabled with the reason | Reserves the lot for that slot |
+| File evidence | Documents > File | Document type select and an evidence field, both required | Marks the requirement met or lists what is still missing |
 
 ## Screens and panels
 
@@ -54,6 +57,8 @@ Sign a standing order with a florist and become their dependable weekly supplier
 - **After commitment:** journal lines ("Florist contract delivered: 300 bunches, premium $64.20"), an inbox reminder before each slot, and the updated shortfall meter.
 - **Warnings:** "Delivery due in 1 day - no slot booked", "This lot is 'Mixed' but the contract requires 'Sunflower'", "Document missing: variety declaration".
 - **Never hide:** the shortfall charge, the premium, the required identity and the documents.
+- **In-dialog receipt:** signing and delivering both end on a result card inside the dialog - the filed terms or the settlement line, the premium or shortfall amount, the next due slot - with "Deliver next slot" and "Done", not a toast.
+- **The deal before commitment:** Review shows premium versus spot, shortfall per unit, required documents, first due date and cash before -> after; the premium is labelled a projection until a delivery settles it.
 
 ## Progression and unlocks
 
@@ -81,6 +86,8 @@ Sign a standing order with a florist and become their dependable weekly supplier
 - The calendar has a list view for screen readers and keyboard users.
 - Dates are written out ("Day 120, morning slot") rather than encoded.
 - Numbers use units and tabular figures ("300 bunches, $21.40 net").
+- At 360 px the slot calendar opens in its list view and the sign/deliver dialogs become bottom sheets; no horizontal overflow, and calendar cells, document checkboxes and lot rows keep 44 px targets.
+- Axe is clean of serious/critical findings on the contract detail and both dialogs, and each control's name matches its visible label ("Variety declaration, missing", not a document code).
 
 ## Player mental model and learnability
 
@@ -96,6 +103,8 @@ Sign a standing order with a florist and become their dependable weekly supplier
 - **Missing a required document** - prevention: the document checklist shows what is missing before the slot; recovery: "File document" from the refusal.
 - **Missing a slot and not seeing the charge** - prevention: the slot calendar and inbox reminder precede the due day; recovery: the shortfall charge posts with a "View settlement" link.
 - **Signing without comparing to spot** - prevention: the offer card includes a spot comparison; recovery: the cancel preview shows the penalty before the contract ends.
+- **A disabled "Deliver" with no visible reason** - prevention: the button carries the blocking reason on its face ("No slot booked" or "Document missing") beside the fix; recovery: the reason links straight to the calendar or the document checklist.
+- **Reading the premium as guaranteed income** - prevention: the shortfall meter shows delivered versus required with the charge if the season ended today; recovery: the delivery receipt prints premium and shortfall as separate lines.
 
 ## Emotional experience and pacing
 
@@ -127,6 +136,11 @@ Sign a standing order with a florist and become their dependable weekly supplier
 - [ ] The contract can be cancelled with a penalty preview.
 - [ ] Settlement results can be inspected from the contract screen.
 - [ ] A refused delivery leaves cash and inventory unchanged.
+- [ ] No raw tool name, JSON or contract id appears on the offer or delivery screens; the offer is named by florist and terms.
+- [ ] Every field is bounded and defaulted: the start day is a picker of open days, quantity is capped by the reserved lot, and premium and shortfall are unit-labelled currency figures.
+- [ ] Current state sits beside each choice: spot price next to the contract price, documents filed or missing, and the next due slot.
+- [ ] Signing and delivering end in an in-dialog receipt showing the premium or shortfall and the next obligation.
+- [ ] A 360 px render of the contract detail and dialogs has no horizontal overflow and passes axe with no serious/critical findings.
 
 ## Core dependencies (out of scope)
 

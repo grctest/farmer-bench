@@ -1,12 +1,7 @@
 /**
- * SoA raster layers (spatial simulation — realism/02 section 1).
- *
- * One `Float32Array` per layer per field (Structure of Arrays), indexed by
- * `grid.cellIndex` row-major order. Layers:
- * N/P/K (kg/ha), pH, OM (%), moistureMm, compaction01, emergence01,
- * gddAccum, sprayDeposit (x label rate), weedSeedbank01, damage01, plus six
- * tick-level quality accumulators closed to `q_day` per cell at Night only
- * (24 section 7.1).
+ * SoA raster layers: one `Float32Array` per layer per field, indexed by
+ * `grid.cellIndex` in row-major order. Six tick-level quality accumulators
+ * close to `q_day` per cell at Night only.
  */
 import { uniform } from '../../core/rng.ts';
 import {

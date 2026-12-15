@@ -4,141 +4,137 @@
 
 ## Verdict
 
-Partially supported - the engine models photoperiod bounds, the stimulatory point, molt suppression, shell quality and nightly egg accrual, and the herd observation publishes light hours, lay multiplier, molt state and shell quality, but the Guided Animals desk reads none of them: there is no flock card, light panel, molt card, egg production panel or season curve.
+Partially supported. The engine owns a real light programme (8-18 hours, a stimulatory point at 14), a light-driven lay multiplier, molt suppression with a 45-day recovery and next-action alerts; the Animals desk shows the photoperiod, the multiplier, molt state and guided light/molt actions, but there is no slider with the stimulatory marker, no daily cost (the engine charges none), no shell quality or grade split on the egg panel, no nightly lot line, and no production curve.
 
 ## What the prompt asks for
 
-- Flock card: birds, age band, health, light hours, lay multiplier as a factor and molt badge - all before the egg count.
-- Light panel: a slider from minimum to maximum hours with the stimulatory point marked, the current setting, cost per day and the expected lay effect as a labelled range.
-- Egg production panel: yesterday's eggs as settled, tomorrow's as an estimate, the grade split and a shell-quality note naming its drivers.
-- Molt card: method, duration, welfare checklist and the lay suppression explained.
-- Nightly lot journal entry: one line per night with count and grade, linking to the flock.
-- Warnings: hours near maximum, a molt without welfare preconditions, feed quality hurting shells, and a light change whose multiplier has not moved yet ("it may take days", not a fake result).
-- Never hide: the lay response is a curve, lighting has a cost, and shell quality comes from feed and health.
-- Progression: one flock and the slider first, then the stimulatory point, molt and shells, then multiple flocks in the recap.
-- Accessibility: keyboard path card -> panel -> slider -> confirm with focus return, text and icons for light/molt, tabular figures, reduced motion, plain words for "photoperiod", "stimulatory point", "molt" and "lay multiplier".
-- Workers: daily chores are work orders; a missed egg collection is shown on the flock card.
+- A flock card with light hours, the lay multiplier and molt state before any egg count appears.
+- A light programme that is a real action: bounded hours, a daily running cost, a persisted value the flock remembers.
+- The lay response as a factor on the daily count, with the stimulatory point marked and no claim beyond what the engine gives.
+- A nightly egg lot that posts once with count, grade and shell quality, and never double-posts.
+- A season view comparing maintained light, short days and a molt so the curve is taught, not just a number.
+- A slider and numeric input kept in sync, both keyboard-operable, defaulting to the persisted setting.
+- A molt with its welfare preconditions, and recovery explained.
+- Warnings: hours near the maximum, molt without welfare, low feed quality hurting shells, and a multiplier that has not moved yet ("may take days").
+- An in-dialog receipt: flock, hours before -> after, multiplier before -> after as an estimate, daily cost.
+- Accessibility: text plus icon for molt and light state, tabular figures, 360 px stacking, 44 px targets, axe clean.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Flock card: light hours, lay multiplier, molt state before the egg count | no | partial | no | Published in the herd observation as `eggLay`/`flock` (`observe-alerts.ts:3676-3698`); not in `HerdChoice` (`entity-choices.ts:83-95`) or `HerdSnapshot` (`herd-plan.ts:35-52`); the herd list drops nested objects (`animals-desk.tsx:773-790`) |
-| Light programme as a real bounded action with cost and persistence | partial | yes | partial | `poultry-light` action (`action-catalog.ts:684-694`), bounds 8-18h (`poultry.ts:40-41,543-548`), persisted on batches (`poultry.ts:566-575`); the engine charges nothing for light (`costCents: 0`, `poultry.ts:570-580`) |
-| Lay response shown as a factor with the stimulatory point marked | no | partial | no | Multiplier formula `lightFactor = (light-10)/(14-10)` (`poultry.ts:647-651`); `manage_poultry status` returns `layMultiplier` per batch (`registry/poultry.ts:244-272`); no curve or marker in the UI |
-| Nightly egg write once, with count, grade and shell quality, never double-posted | partial | partial | partial | Accrual applies the multiplier (`livestock-tick-helpers.ts:542-550`); collection books `EGG-CHORE-<herd>-<year>-<day>` only if absent (`species-husbandry.ts:415-444`); grade from shell quality and housing (`:90-114`); the lot posts on the collect chore, not automatically each night |
-| Egg production panel: yesterday settled, tomorrow estimate, grade split, shell drivers | no | partial | no | `productUnits` shows in the Production section (`herd-plan.ts:206-216`); shell quality is only changed by molt (`poultry.ts:624,856`); no panel exists |
-| Molt card: method, duration, welfare checklist, suppression explained | partial | partial | no | `poultry-molt` action (`action-catalog.ts:695-705`); cost 2500c, 45-day recovery (`poultry.ts:33,43,582-637`); no welfare checklist beyond phase and funds |
-| Season production curve across light regimes | no | no | no | No curve component or recap section (`season-recap.ts:17-39`) |
-| Warnings: max hours, molt preconditions, feed hurting shells, multiplier lagging | partial | partial | no | Light-below-stimulatory and shell alerts (`poultry.ts:968-993,1101-1106`); molt alert (`:969-976`); no feed-to-shell link and no "may take days" state |
-| Accessibility: keyboard path, text plus icon, tabular units, reduced motion, plain words | partial | partial | no | Generic action dialog is keyboard operable; no slider, no molt icon set, and no glossary entry for photoperiod or molt (`glossary.ts` has none) |
+| Flock card: light, multiplier, molt before eggs | partial | partial | yes | The Egg panel lists eggs first, then the flock rows: photoperiod, days to molt, molt recovery (`animals-desk.tsx:877-930`); `herdDetailView` publishes the flock and egg-lay blocks (`observe-views.ts:4089-4154`). |
+| Light programme persisted, bounded, with cost | partial | partial | yes | `setLayerLightProgram` persists hours and validates 8-18 (`poultry.ts:527-575`); `costCents` is always 0 (`poultry.ts:563-574`), and the guided `poultry-light` action carries `hours` and `batch_id` (`action-catalog.ts:952-963`). |
+| Stimulatory point marked, flat curve shown | no | no | partial | `STIMULATORY_LIGHT_HOURS = 14` with a clamped light factor (`poultry.ts:42,641-655`) is never drawn; the engine alert names 14 h (`poultry.ts:985-990`). |
+| Slider and numeric input in sync | no | no | no | No `manage_poultry` field hints exist in `action-fields.ts`, so the form renders the schema's bare `hours: { type: 'number' }` (`tools/registry/poultry.ts:33-48`). |
+| Lay multiplier applied to the count | partial | partial | partial | The panel shows `Lay multiplier x...` beside `Eggs ready` (`animals-desk.tsx:883-885`) but no arithmetic or range; `layerProductionFactor` weights batches (`poultry.ts:686-720`). |
+| Nightly egg lot: count, grade, shell, once | partial | partial | partial | Eggs accrue as `uncollectedEggs` with laying head and multiplier (`observe-alerts.ts:4246-4264`); no grade split or shell quality is shown, though `shellQualityPct` is published per batch (`observe-views.ts:4057-4059`). |
+| Molt action with welfare checklist | partial | partial | yes | `poultry-molt` action exists (`action-catalog.ts:974-985`); the engine refunds ineligibility by code (`poultry.ts:577-639`), but no checklist or suppression preview is shown. |
+| End molt / recovery action | no | no | no | Recovery is automatic after 45 days (`poultry.ts:813-860`); no verb ends it early. |
+| Season production curve across regimes | no | no | no | The recap has no layer section (`season-recap.ts:347-450`). |
+| Unpublished values honest | partial | partial | partial | The panel says eggs per hen per day is not published (`animals-desk.tsx:927-930`); shell quality, which is published, is not shown. |
+| No raw ids or tool names | partial | partial | no | The herd id is a heading (`animals-desk.tsx:1877`) and the next step prints `enablingTool` (`917-925`). |
 
-Legend: yes = fully supported for that mode; partial = some support with a named gap; no = not supported.
+Legend: yes = a dedicated, labelled surface exists for this mode; partial = the value exists but is raw, buried or unlabelled; no = absent from the mode.
 
 ## Gaps
 
-- The Animals desk has no poultry identity at all: `HerdChoice` and `HerdSnapshot` carry no light hours, lay multiplier, molt state or shell quality, even though the observation publishes them (`observe-alerts.ts:3676-3698`).
-- The light action is a generic form with `hours` and `batch_id` inputs (`action-catalog.ts:684-694`); there is no slider, no stimulatory marker, no expected-effect preview and no cost because the engine charges none.
-- No egg production panel separates settled from estimated counts, and no grade split or shell-quality drivers are shown.
-- The molt action shows no duration, no recovery countdown and no welfare checklist; `startForcedMolt` gates only on laying phase and cash (`poultry.ts:582-637`).
-- No nightly egg-lot journal line: the lot appears only when the player runs the collect chore (`species-husbandry.ts:415-444`), and the day recap carries no lot lines (`feedback.ts:76-120`).
-- No season curve comparing maintained light, short days and molt.
-- Shell quality has no feed or health driver in the engine, so the copy "the shell quality your feed and health earned" cannot be shown honestly yet.
+- No marked stimulatory point and no flat curve: a player will push the light to the 18-hour maximum because nothing shows that hours past 14 stop helping (`poultry.ts:42,641-655`).
+- The light form is a bare number input with no bounds, default or unit, so the engine's 8-18 refusal is the first feedback (`poultry.ts:530-548`, schema `tools/registry/poultry.ts:33-48`).
+- No daily cost exists to show: lighting is free in the engine (`poultry.ts:563-574`); the UI must say `cost not published` rather than invent one.
+- Shell quality is published (`observe-views.ts:4057-4059`) but absent from the egg panel, and there is no grade split (`animals-desk.tsx:877-930`).
+- No nightly lot line: the panel shows a running count and the collect tool, not one settled lot per night with a receipt.
+- The multiplier sits beside the count without being applied to it, and no response lag is explained.
+- Molt has no welfare checklist, duration or suppression preview, and recovery has no visible return date.
+- No season curve comparing regimes, and the herd id and next-step tool are raw.
 
 ## Proposed UX
 
-- **Flock card (Animals tab, poultry section):** birds, age band, health, light hours, lay factor ("0.86 x"), molt badge and egg units waiting - all above the egg count; one primary verb (Collect eggs) plus Set light and Molt.
-- **Light panel:** a range slider 8-18h with a tick at 14h labelled "stimulatory point"; below it the current setting, the expected lay factor as a labelled band, and an honest "lighting cost not modelled yet" line if no cost exists. Buttons are "Preview" then "Set light".
-- **Egg production panel:** yesterday's collected eggs as settled with grade split, today's accrued units as an estimate, and a shell-quality chip whose note names only real drivers ("shell quality is set at 96% and steps with molt").
-- **Molt card:** cost, 45-day recovery, expected lay suppression, an explicit checklist (laying batch, cash, recovery clear) and the estimated return date; confirm requires reading the suppression line.
-- **Nightly journal line:** "Night 34: 22 egg units accrued to flock L1; collect to book the lot" with a link to the flock, and one "Egg lot booked" line with `eggLotId`, grade and shell quality after collection.
-- **Season recap:** a production curve by light regime with a table toggle.
-- **Empty state:** "No eggs yet. The first lot posts after the flock reaches laying age."
-- Primary flow: Animals -> flock -> read light/multiplier/molt -> move the slider with the factor preview -> confirm -> next night read the accrual -> collect -> read the lot line.
+- **Flock card** for a layer herd: `Layer flock · 240 birds · age band`, then `Light 14 h (of 8-18)`, `Lay multiplier x0.86`, `Molt: none`, all above `Eggs ready 180`.
+- **Light panel**: a slider 8-18 with the stimulatory marker at 14 and a numeric input kept in sync (arrow keys, Home/End), `Cost per day: not published`, `Expected lay: x0.86 now -> x0.90-0.95 (est.)` as a labelled range, and `Welfare limit: the flock needs at least 8 dark hours` written under the track.
+- **Molt card**: method select, duration, welfare checklist with what is missing and a link to the health action, and `Lay is suppressed during molt and recovery (up to 45 days); expected return day 210 (est.)`.
+- **Egg panel**: `Last night 172 eggs (settled)` against `Tonight x0.86 -> about 165 (est.)`, the grade split, and `Shell quality 94% - driven by feed and health` with the drivers named.
+- **Journal line** per night: `172 eggs · Grade A 160 · Grade B 12 · shell 94%`, one line with a lot id in the receipt, never two.
+- **Molt receipt**: flock, method, cost $25.00, suppression start, expected return.
+- **Season curve** in the recap: eggs per day against light hours, with the regimes shaded.
+- **Empty state**: `No eggs yet. The first lot posts after the flock reaches laying age.`
 
 ## Data and server needs
 
-- Surface `eggLay` (`layingHead`, `layMultiplier`, `uncollectedEggs`) and `flock` (`photoperiodHours`, `daysToMolt`, `moltRecoveryRemaining`) from the herd observation (`observe-alerts.ts:3676-3698`) into `HerdChoice`/`HerdSnapshot` (`entity-choices.ts:83-95`, `herd-plan.ts:35-52`).
-- The herds array already passes through the wire as an engine-shaped slice (`protocol.ts:1200`, `observation.ts:1190`), so this is a frontend read change, not a new route.
-- Add an egg production history series (per-day accrued, collected, grade split, shell quality) for the panel and the season curve.
-- Publish the stimulatory hours and the light factor curve from `poultry.ts:42,641-655` so the slider marker is engine-derived.
-- Add a daily lighting cost to the engine (currently `costCents: 0`, `poultry.ts:570-580`) or remove the cost claim from the copy.
-- Add feed/health drivers to `shellQualityPct` (currently only molt changes it, `poultry.ts:624,856`) or keep an honest "no feed driver yet" note.
-- Extend the collect result journal with `eggLotId` and grade; the tool already returns `eggLotId` (`species-husbandry.ts:567-578`).
+- A daily lighting cost, if lighting is meant to cost money; until then an explicit `not published` (`poultry.ts:563-574`).
+- The stimulatory hours and the light-factor curve as a published constant for the slider marker (`poultry.ts:40-42,641-655`).
+- The welfare maximum reason (8 dark hours) as tool data rather than prose the UI invents.
+- A grade split and shell quality on the egg lot, or the batch shell quality surfaced from `poultryBatches` (`observe-views.ts:4057-4059`).
+- Egg production history for the season curve, with a regime label.
+- A nightly lot id so the once-only receipt can be checked.
 
 ## Accessibility
 
-- Keyboard path: flock card -> light panel -> slider (arrow keys, Page Up/Down) -> confirm; focus returns to the card.
-- Light hours, multiplier and molt state are text plus icon, never brightness or colour alone.
-- Hours, eggs, currency and grade use tabular figures; the multiplier is labelled a factor, not a percent.
-- Reduced motion: the production curve snaps to its latest point; feather and dust particles are decorative and off by default.
-- Plain words: "photoperiod (hours of light)", "stimulatory point", "molt" and "lay multiplier" are explained once in a glossary with entries added.
+- Keyboard: flock card -> Light panel -> slider (arrows, Home/End) or numeric input -> Review -> Confirm; Escape closes and focus returns to the flock card.
+- The stimulatory marker is announced as `stimulatory point, 14 hours`.
+- Light state, multiplier and molt are text plus icon, never brightness alone; hours, eggs, money and grade use tabular figures; estimates are marked.
+- 360 px: the flock card and light panel stack in one column; the slider, markers and grade split fit without horizontal overflow; thumb and Confirm are 44 px.
+- Reduced motion: the production curve snaps to its latest point; feather particles are decorative and can be off.
+- Plain words for "photoperiod", "stimulatory point", "molt" and "lay multiplier"; axe is clean with the light panel open.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** hens need light to lay, they stop laying when they molt, and eggs have a grade.
-- **Likely misconception:** more light is always better - students will push the slider to 18h; the stimulatory marker and the flat factor beyond 14h exist to correct this.
-- **First success:** set 14h, see the factor rise honestly, and collect a larger lot the next day.
-- **Teaching order:** light state -> multiplier -> egg lot -> stimulatory point -> molt, learned over a few nights.
-- **Safe practice:** practice mode with a small flock; light changes are reversible and a molt is previewed with cost and recovery.
+- **Prerequisites:** hens need light to lay, they stop laying when they molt, and feed affects the eggs.
+- **Likely misconception:** "More light is always better." The marker at 14 h and the flat curve beyond it exist to correct the push to maximum.
+- **First success:** setting light to 14 h and seeing the multiplier and the nightly lot rise honestly.
+- **Teaching order:** light state -> multiplier -> egg lot -> stimulatory point -> molt, across a few nights.
+- **Safe practice:** practice mode with a small flock; light changes are reversible and a molt is previewed with its checks.
 
 ## Usability risks
 
-- **The lay multiplier is shown but not applied** - prevention: the egg panel shows it as a factor on the count and the lot reconciles to it; recovery: a discrepancy line names the gap instead of hiding it.
-- **Yesterday's count is read as tomorrow's forecast** - prevention: settled and estimated are visually separated and labelled; recovery: the history table shows actuals against estimates.
-- **The egg lot double-posts** - prevention: one lot per night keyed by `EGG-CHORE-<herd>-<year>-<day>` (`species-husbandry.ts:415-416`); recovery: the journal lists duplicates with ids if they ever occur.
-- **Trust risk: shell quality is read as feed-driven** - prevention: the shell note names only real drivers; recovery: the molt history shows what actually moved it.
+- **The multiplier is displayed but not applied** - prevention: show it as a factor on the count and reconcile the nightly lot to it; recovery: a discrepancy line names the gap instead of hiding it.
+- **The egg lot double-posts** - prevention: one lot per night with a receipt and an id; recovery: the journal shows duplicates if they occur.
+- **Yesterday's count is read as tomorrow's forecast** - prevention: settled and estimated rows are separated and labelled; recovery: the history table shows actuals against estimates.
+- **More light is assumed to keep helping** - prevention: the curve with the stimulatory point; recovery: the recap compares regimes.
+- **Hours past the maximum are disabled with no reason** - prevention: the slider stops at 18 and says `welfare maximum - the flock cannot rest below 8 dark hours`; recovery: the refusal is journaled with the health action.
+- **The expected multiplier is read as tomorrow's count** - prevention: the response lag is written as "may take days"; recovery: the nightly lot reconciles.
+- **An unpublished value is read as zero eggs** - prevention: `not available` instead of 0; recovery: the last settled lot stays visible.
 
 ## Emotional experience and pacing
 
 - **Before:** curiosity - a dial to turn and a flock to watch.
-- **During:** a calm nightly rhythm with a small suspense as the lot posts.
-- **After:** satisfaction when the curve bends the way the theory said, and patience during a molt.
-- **Peak and ending:** the peak is the first night at the stimulatory point with a full lot; the ending is the season curve. Remove opacity: the multiplier must never be a mystery factor.
+- **During:** a calm nightly rhythm with small suspense as the lot posts.
+- **After:** satisfaction when the curve bends as the theory said, and patience during a molt.
+- **Peak and ending:** the peak is the first night at the stimulatory point with a full lot; the ending is the season curve. Remove opacity: the multiplier should never be a mystery factor.
 
 ## Juice and feedback moments
 
-- **Light slider moves** (level 1): the factor preview updates with the stimulatory marker visible; reduced motion: numbers update in place; sound: none.
-- **Egg lot posts** (level 2): the tray fills and the count settles with the grade split; reduced motion: final count with a 150 ms highlight; sound: soft clucks, opt-in.
-- **Molt begins** (level 2): the molt badge appears and the curve dips honestly; reduced motion: static badge; sound: none.
-- **Season curve completes** (level 3, milestone): the final segment draws and the regimes are compared once; reduced motion: static curve; sound: a short warm tone, opt-in.
+- **Light slider moves** (level 1): the multiplier preview updates with the stimulatory marker visible; reduced motion: numbers update in place; sound: none.
+- **Egg lot posts** (level 2): the tray fills and the count settles with the grade split; reduced motion: the final count with a 150 ms highlight; sound: soft clucks, opt-in.
+- **Molt begins** (level 2): the molt badge appears and the curve dips, honestly; reduced motion: static badge; sound: none.
+- **Season curve completes** (level 3): the curve draws its final segment and the regimes are compared, once; reduced motion: static curve; sound: a short warm tone, opt-in.
 
 ## Open questions
 
 - Should the stimulatory point be visible from day one or discovered by experiment?
-- How long should the lay response lag behind a light change before the UI shows "settling"?
-- Is a molt better as a player choice or a scheduled event with a warning?
+- How long should the lay response lag behind a light change before it is shown as settling?
+- Is a molt better as a player choice or a scheduled event?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and can be inspected.
+- [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] The flock card shows light hours, lay multiplier and molt state before the egg count.
-- [ ] The light programme persists on the flock and shows its daily cost - or states honestly that no cost is modelled.
-- [ ] The nightly egg write posts once and reconciles to the multiplier and molt state.
-- [ ] Shell quality names its drivers - only those the engine actually applies.
+- [ ] The light programme persists on the flock and shows its daily cost or an honest `not published`.
+- [ ] The nightly egg lot posts once and reconciles to the multiplier and molt state.
+- [ ] Shell quality names its drivers (feed, health).
 - [ ] The stimulatory point is marked so more light is not assumed to always help.
-- [ ] A light change with no immediate multiplier change shows a "may take days" note, not a fake result.
+- [ ] No raw tool name, JSON or flock id appears as the handle; the flock is a picker showing birds, age and molt state.
+- [ ] Hours are bounded to the programme range, unit-labelled and defaulted to the persisted setting; slider and number agree.
+- [ ] The panel shows current and expected multiplier (as a range), cost and welfare limit before Confirm, and the receipt repeats the settled values.
+- [ ] Yesterday's settled count and tomorrow's estimate are visually distinct; an unpublished value shows `not available`, not zero.
+- [ ] At 360 px there is no horizontal overflow, targets are 44 px, and axe is clean with the light panel open.
+- [ ] A test names the behaviour: the light value persists on the flock, the nightly lot reconciles to the multiplier and molt state, and a second Night pass does not double-post the lot.
 
 ## Core dependencies (out of scope)
 
-- The lay multiplier, stimulatory hours, molt suppression and egg settlement are engine behaviour; the UI displays them.
-- The nightly poultry pass owns egg accrual, grade and shell quality (`poultry.ts:813-898`); the UI reports them.
+- The lay multiplier, stimulatory hours, molt suppression and egg settlement are engine behavior (`poultry.ts:40-43,641-655`); the UI displays them.
+- The nightly poultry pass owns the egg lot, grade and shell quality; the UI reports them.
+- A lighting cost, if wanted, is engine work: the light action currently returns zero cost (`poultry.ts:563-574`).
 - Egg revenue and NAV settlement are engine authority; the UI shows the ticket.
-- A daily lighting cost and feed/health shell-quality drivers are engine calibration; the UI must not invent them in the meantime.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
-- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - The Animals desk has no poultry identity at all: `HerdChoice` and `HerdSnapshot` carry no light hours, lay multiplier, molt state or shell quality, even though the observation publishes them (`observe-alerts.ts:3676-3698`).
-  - The light action is a generic form with `hours` and `batch_id` inputs (`action-catalog.ts:684-694`); there is no slider, no stimulatory marker, no expected-effect preview and no cost because the engine charges none.
-  - No egg production panel separates settled from estimated counts, and no grade split or shell-quality drivers are shown.
-  - The molt action shows no duration, no recovery countdown and no welfare checklist; `startForcedMolt` gates only on laying phase and cash (`poultry.ts:582-637`).
-  - No nightly egg-lot journal line: the lot appears only when the player runs the collect chore (`species-husbandry.ts:415-444`), and the day recap carries no lot lines (`feedback.ts:76-120`).
-  - No season curve comparing maintained light, short days and molt.
-  - Shell quality has no feed or health driver in the engine, so the copy "the shell quality your feed and health earned" cannot be shown honestly yet.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

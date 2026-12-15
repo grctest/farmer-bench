@@ -40,6 +40,7 @@
 | View covered sources | Terminal detail | None | Which sources benefit and which do not |
 | Preview sale | Spot sale screen | Lot, quantity | Engine quote, capped advice shift, net estimate |
 | View NAV | Holdings | None | Residual counted once |
+| Preview sale timing | Spot sale screen | Lot picker, quantity bounded to the lot, report day from the calendar; engine quote, capped advice shift and net estimate shown | No sale posts until confirm; the shift source is named |
 
 ## Screens and panels
 
@@ -57,6 +58,8 @@
 - **Before selling:** the capped shift and its source; the sale is never shown as guaranteed.
 - **Warnings:** duplicate terminal, insufficient cash, expired terminal, stale advice, uncovered source.
 - **Honesty:** hidden prices are never shown; a stale or forged signal does not move settlement; the UI says "advice" wherever a shift is applied.
+- **Deal visible before commitment:** the terminal purchase shows price, covered sources and cash after; the sale preview shows the engine quote, the capped shift and the net before the sell button is enabled.
+- **In-dialog receipt:** the purchase and the sale keep their receipt on the surface - cash posted and NAV line, or the ticket with the capped shift beside the final price - not a toast.
 
 ## Progression and unlocks
 
@@ -88,6 +91,8 @@
 - Advice freshness is a date plus a text status.
 - Dialogs trap focus; receipts are announced.
 - Reduced motion stops ticker animation.
+- **Keyboard and width:** the coverage matrix, the advice card and the sale preview are reachable by Tab in order; Escape closes the purchase dialog and returns focus to the marketing card; at 360 px the coverage matrix reflows without horizontal overflow and every target is 44 px.
+- **Axe and names:** the marketing panel is axe-clean for serious/critical violations, and the terminal-backed chip's accessible name matches its visible text ("Terminal-backed advice, +1% cap").
 
 ## Player mental model and learnability
 
@@ -103,6 +108,8 @@
 - **Thinking an uncovered source improved** - prevention: the coverage matrix and a "not covered" badge; recovery: the published band applies unchanged.
 - **Acting on stale advice** - prevention: freshness date plus text status; recovery: request a fresh read.
 - **Buying a second terminal** - prevention: My sensors shows the existing one; recovery: no cash taken.
+- **A stale advice band drawn as fresh** - prevention: the delivered date plus text status on every band; recovery: request a fresh read before previewing the sale.
+- **A missing quote read as $0** - prevention: "no quote for this source" instead of a zero, with the reason; recovery: the coverage matrix shows whether the terminal covers it.
 
 ## Emotional experience and pacing
 
@@ -131,6 +138,11 @@
 - [ ] The terminal changes a real timing decision and the active feed is observable.
 - [ ] A duplicate purchase is refused without taking cash.
 - [ ] The terminal persists through the year boundary, is counted once in NAV, and never becomes a price authority.
+- [ ] No raw tool name, JSON or source id appears on the marketing or sale surface; sources are named in words.
+- [ ] The sale preview shows the engine quote, the capped shift and its source, and the "advice, not price" disclaimer before the sale.
+- [ ] The lot is a picker and the quantity is bounded to it; no free-text id.
+- [ ] Uncovered and stale sources keep their published band and never show a tightened one.
+- [ ] A test names the cap behaviour: advice moves the estimate by no more than the cap and never becomes the settlement price.
 
 ## Core dependencies (out of scope)
 

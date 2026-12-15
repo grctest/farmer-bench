@@ -41,6 +41,7 @@
 | Request advice | Advice panel | Source, topic, crop | Fee/lag/band reflect coverage |
 | Read receipt | After a request | None | Fee charged, lag, band, coverage used |
 | Renew | Expiry banner | Confirmation | New 365-day term; the old one cannot be reused |
+| Choose advice request | Advice panel | Source picker from the published source list, topic, crop; the fee and lag for that source shown before sending | Covered reads show the waiver; uncovered reads show the standard fee |
 
 ## Screens and panels
 
@@ -58,6 +59,8 @@
 - **Before a read:** the fee and lag that will be charged, with the coverage explanation.
 - **At expiry:** a persistent banner and the enabling action; no silent downgrade.
 - **Warnings:** duplicate active feed, insufficient cash, feed expired, source not covered.
+- **Deal visible before commitment:** the feed card shows price, term, covered sources, the worked example and the expiry date before purchase; the read card shows the fee and lag that will be charged before the request is sent.
+- **In-dialog receipt:** the purchase, the advice read and the renewal keep their receipt on the panel - price, term, expiry day, fee waived, lag - with the active strip updated in place, not a toast.
 
 ## Progression and unlocks
 
@@ -89,6 +92,8 @@
 - The coverage matrix is a real table with headers.
 - Dialogs trap focus; receipts are announced.
 - Reduced motion disables countdown animations.
+- **Keyboard and width:** the four feed cards, the coverage matrix and the renew button are reachable by Tab in order; Escape closes the purchase dialog and returns focus to the card; at 360 px the coverage matrix reflows to stacked rows without horizontal overflow and every target is 44 px.
+- **Axe and names:** the shop and subscriptions panel are axe-clean for serious/critical violations, and the term bar's accessible name matches its visible text ("Expires day 210, 34 days left").
 
 ## Player mental model and learnability
 
@@ -104,6 +109,8 @@
 - **Expecting coverage on every source** - prevention: the coverage matrix with explicit check marks; recovery: the uncovered message with the standard fee and lag.
 - **Letting a feed expire unnoticed** - prevention: a renewal nudge plus the term bar; recovery: the expiry banner names the renewal action.
 - **Reusing an expired term** - prevention: each term is tied to a year and an expiry day; recovery: renewal creates a new term with a before/after comparison.
+- **An expired feed still shown as active** - prevention: the term bar and status flip on the expiry day with the banner; recovery: the renewal action creates a new term, never reusing the old.
+- **A missing fee line read as free** - prevention: the receipt always prints list price, discount and final fee, including $0; recovery: the coverage badge explains the waiver.
 
 ## Emotional experience and pacing
 
@@ -133,6 +140,11 @@
 - [ ] A prepaid term cannot be reused in a second season.
 - [ ] A feed never discloses hidden truth - only fee, lag and band change.
 - [ ] The purchase posts once and the active record persists across the year boundary until expiry.
+- [ ] No raw tool name, JSON or feed id appears on the marketplace or read receipt; feeds are named in words with their covered sources.
+- [ ] The advice source is a picker and every fee, lag and band is unit-labelled with the coverage applied visibly.
+- [ ] The coverage matrix marks covered and uncovered sources explicitly; an uncovered read keeps its standard fee and lag.
+- [ ] The 365-day term, expiry day and days left are visible before purchase and on the active strip.
+- [ ] A test names the expiry behaviour: on the expiry day the benefit stops, the banner offers renewal, and the old term cannot be reused.
 
 ## Core dependencies (out of scope)
 

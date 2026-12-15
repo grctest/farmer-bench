@@ -4,118 +4,116 @@
 
 ## Verdict
 
-**Partially supported** - a failed fence really raises realized theft loss and a downed paddock fence really refuses a rotation, but these are two disconnected fence models and the dashboard shows neither as a fence: there is no fence card, served-pasture list, repair preview or theft breakdown.
+**Partially supported** - the game carries two different fence models: a paddock fence that refuses herd moves with `FENCE_DOWN` and can be checked and repaired from the Animals desk, and a registered infrastructure fence asset that raises realized theft loss but is shown as a `Gate` row with no served pasture, no theft contribution and no fence card; nothing joins condition, the 140-day clock, containment and theft into one readable object.
 
 ## What the prompt asks for
 
 - Make fence condition and the 140-day inspection rhythm visible, with a clear failed state.
 - Connect a failed fence to real consequences: pasture assignment refused, animals exposed, theft loss up.
 - Make repair a work order with crew, materials and time, and show containment restored.
-- Let a student weigh fencing cost against a breakout or a theft.
-- Keep NAV and storm damage consistent with the rest of infrastructure.
-- Guided Farm: fence rows in `Livestock and security` with condition and due day, a pinned banner (`Pasture 2 cannot be assigned - north fence failed`), and the inspection on the `Deadline wall`.
-- Manual: `More tools` > `Infrastructure`, inspect/repair/construct, and a service panel listing pastures and animal groups.
+- Let a student weigh fencing cost against the cost of a breakout or a theft.
+- Keep NAV and storm damage consistent with the rest of the infrastructure system.
+- Guided Farm: `Buildings & works` card, `Livestock and security` group, rows with condition and due day, a pinned banner (`Pasture 2 cannot be assigned - north fence failed`) and the inspection on the `Deadline wall`.
+- Manual: `More tools` -> `Infrastructure`, inspect/repair/construct and a service panel listing pastures and animal groups.
 - AI cockpit: a `Boundary watchlist` with condition, due day, exposure and the model's calls.
-- Screens: fence card with a theft-exposure chip, pasture assignment sheet with a `Fix fence` link, repair sheet, breakout receipt, theft receipt with deterrence breakdown, Records > Infrastructure and an empty state.
-- Feedback: what reopens before repair; refusal names the fence; one cost line; no invisible loss.
+- Screens: fence card with id, condition bar, due day, overdue chip, `Serves: Pasture 2, Herd 4`, last inspected and a theft-exposure chip; pasture assignment sheet with a `Fix fence` link; repair sheet; breakout receipt; theft receipt with the deterrence breakdown; Records > Infrastructure; an empty state that teaches.
+- Feedback: pastures and herds restored, cost, days and the risk of waiting before repair; a failure banner and Inbox notice; a storm receipt with the cap; one cost line; a theft line that names the fence factor; in-dialog receipts; the deal visible before commitment.
+- Progression: unlock with the first livestock or boundary tutorial, with mastery badges for a season without breakouts and an on-time repair.
+- Failure paths: assignment refused, animals out, insufficient cash, overdue inspection, pledged asset; a rejected assignment leaves the herd where it was.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Fence condition, failed state and due day visible | no | partial | no | the fence asset is projected as `{id, kind, conditionPct, dueDay, failed}` (`observe-views.ts:2288-2296`) but the Drainage card filters it out (`water-desk.tsx:369-373`); it surfaces only as a generic record (`records-dialog.tsx:79-108`) |
-| 140-day inspection rhythm | no | no | no | `infrastructureDueDay('fence')` is engine-only (`infrastructure-service.ts:57-58`); no countdown or deadline reaches the UI |
-| Failed fence raises theft exposure | partial | partial | no | `THEFT_UPLIFT_BY_ASSET` fence 0.35 (`farm-security.ts:76-78`) multiplies the theft path (`farm-security.ts:86-95`, `transfers-night.ts:211`) and emits one alert (`farm-security.ts:580-593`) |
-| Pasture assignment refused by a failed fence | no | partial | no | a paddock whose `fenceOk` is false refuses rotation (`grazing.ts:463-467`) and moves (`housing.ts:128-131`, `housing.ts:691-693`), but `fenceOk` is housing state, not the infrastructure fence asset (`housing.ts:540-620`) |
-| Refusal banner names the fence and offers a fix | no | no | no | the refusal is a tool result message (`grazing.ts:463-467`); no banner component exists |
-| Served pastures and herds list | no | no | no | no projection links a fence asset to pastures or herds |
-| `Inspect` / `Repair` / `Construct` actions | no | no | no | no fence action exists in `action-catalog.ts`; the paddock repair is a `housing` tool arg (`housing.ts:550-615`) |
-| Repair preview (pastures reopened, cost, days) | no | no | no | no fence-specific preview exists |
-| Theft receipt with deterrence breakdown | no | no | no | the ledger memo is `Theft loss: <event id>` (`transfers-night.ts:195`); the factor is applied but not itemized (`transfers-night.ts:205-216`) |
-| Breakout receipt and recovery path | no | no | no | no breakout record is projected or rendered |
-| NAV and storm receipt | no | no | no | NAV write-down is folded into scoring (`scoring-nav-helpers.ts:35-48`); the storm receipt is generic inbox text |
-| Boundary watchlist and model calls | no | no | partial | the AI cockpit is a job log/timeline (`AIScreen.tsx:167-213`); no boundary panel exists |
+| Fence condition and 140-day clock visible | partial | partial | partial | `infrastructure-service.ts:57-58` sets the 140-day due day; watch rows show condition and due day (`water-desk.tsx:2031-2084`; `water-plan.ts:1208-1250`); no fence-specific card or teaching |
+| Fence identified as a fence | partial | partial | partial | the watch-kind table maps `fence: 'gate'` (`observe-views.ts:2428`), so the row badge reads `Gate` for a fence asset (`water-desk.tsx:2055`); only the raw id hints at the kind |
+| Serves pastures and herds | no | no | no | asset carries `fieldId` only (`infrastructure-assets.ts:181-186`); the desk slice publishes no field/pasture link (`protocol.ts:2175-2187`) |
+| Pasture assignment refused and names the fence | partial | partial | partial | the paddock gate refuses with `FENCE_DOWN` (`grazing.ts:485-520`; `housing.ts:691-694`) and the Animals desk shows fence down plus `Check fence` (`animals-desk.tsx:2356-2378`); this reads `paddock.fenceOk`, not the infrastructure fence asset |
+| Animals exposed / theft loss up | partial | partial | partial | infrastructure fence feeds `theftUpliftForKind` at 0.35 (`farm-security.ts:76-93`) into `theftExposureFactor` (`farm-security.ts:96-106`) and the night theft payment (`transfers-night.ts:211`); no screen connects a failed fence asset to the loss |
+| Theft contribution shown, not a bare number | no | partial | no | the security desk prints exposure, deterrence and `gate contributed`, but never `fenceUpliftPct` even though it is projected (`security-desk.tsx:597-604`, `733-741`; `observe-views.ts:2909-2915`) |
+| Repair as a work order with crew, materials, time | partial | partial | partial | `repair_infrastructure_asset` repairs for cash (`registry/infrastructure.ts:303-414`); the paddock repair is a flat $15 (`housing.ts:74`; `registry/housing.ts:534-616`); the construct path needs a completed construct order (`infrastructure.ts:318-377`) that no Guided verb stages |
+| Containment restored and visible | partial | partial | partial | paddock repair sets `fenceOk: true` and returns it (`registry/housing.ts:589-613`); the infrastructure repair has no containment readout |
+| Breakout receipt | no | no | no | no receipt component; incidents and predation notices exist elsewhere but no breakout card ties cause, cost and recovery |
+| Theft receipt with deterrence breakdown | partial | partial | no | the night path posts a ledger memo `Theft loss: <event id>` (`transfers-night.ts:221-250`); no receipt lists the factors, and `get_security_status` is the only breakdown (`registry/farm-security.ts:122-143`) |
+| NAV and storm damage consistent | partial | partial | no | asset NAV is priced (`infrastructure-service.ts:353-359`) and storm damage is applied (`infrastructure-assets.ts:1392-1421`); no frontend line shows either for a fence |
+| Empty state that teaches | no | no | no | the watch empty state is `Not published - this observation carries no asset watch list.` (`water-desk.tsx:2033`); no fence empty state |
 
 Legend: yes = the mode has a working surface today; partial = reachable but missing the decision-critical piece; no = absent.
 
 ## Gaps
 
-- There is no fence surface: the Water & Energy tab never lists fence assets because the Drainage card's kind filter excludes them (`water-desk.tsx:369-373`) and the record list only matches record kinds, while assets project as kind `asset` (`records.ts:78-83`).
-- Two fences disagree: the paddock `fenceOk` flag (`housing.ts:128-131`) is repaired by a housing tool for a flat cost (`housing.ts:550-615`), while the infrastructure `fence` asset (`infrastructure-assets.ts:161-178`) drives theft exposure (`farm-security.ts:76-78`). A student repairing one sees no change in the other.
-- No theft receipt explains the loss: `theftNight` multiplies by `theftDeterrenceFactor` (`transfers-night.ts:205-216`) but posts a bare memo, so the fence's contribution is invisible.
-- `securityStatusView` already returns `theftDeterrenceFactor`, `theftExposureFactor` and `failedPerimeterAssetIds` (`farm-security.ts:504-557`), but nothing in the dashboard calls `get_security_status`.
-- No pasture assignment sheet, shed/rotate flow or herd-to-pasture control exists in `src/_astro` (grep for `paddock` finds only field desk filters).
-- No fence deadline, no low-condition warning, and no storm warning tied to boundary assets.
-- No `Fix fence` link from any refusal to a repair; the refusal text lives only in the tool result.
-- `explainCode` has no `FENCE_DOWN`, `INSUFFICIENT_FUNDS` gap copy, or `INFRASTRUCTURE_FAILED_FENCE` entry (`language.ts:3-30`), and `GLOSSARY` has no `fence`, `pasture`, `deterrence` or `theft exposure` term (`glossary.ts:18-430`).
-- Empty states do not teach containment: the Water desk has no fence section at all (`water-desk.tsx:1143-1214`).
+- A fence asset is labelled `Gate` in the watch list because the shared watch kind is `gate` (`observe-views.ts:2428`); the badge (`water-desk.tsx:2055`) is the only identity the player gets, and it is wrong.
+- The infrastructure fence and the paddock fence are disconnected: pasture refusal reads `paddock.fenceOk` (`grazing.ts:500-506`), while condition and theft read `state.extendedSystems.infrastructure.assets` (`farm-security.ts:86-106`); a player repairing one sees no change in the other.
+- `fenceUpliftPct` is computed and sent (`observe-views.ts:2913`) but never rendered; the Gate access card shows only the gate's share (`security-desk.tsx:735-737`), so a failed fence silently raises theft exposure with no on-screen attribution.
+- There is no fence card: no `Serves: Pasture 2, Herd 4`, no theft-exposure chip, no last-inspected day, no condition bar distinct from the generic watch row.
+- The theft night posts a ledger line and memo (`transfers-night.ts:211-250`) but no receipt that credits the fence or any other deterrence factor; a student cannot tell why the loss was what it was.
+- The breakout path has no receipt or recovery card; `FENCE_DOWN` is explained (`language.ts:205-206`) but the animals-out state and round-up path are not surfaced as one flow.
+- The 140-day rhythm is never taught: no tutorial step, objective, hint or glossary entry covers a fence (`tutorial.ts:104-167`; `glossary.ts` has `deterrence` at 545 but no fence entry).
+- The `Deadline wall` has no fence inspection; the only clock surface is the watch row's due-day text (`water-desk.tsx:2070-2078`).
 
 ## Proposed UX
 
-- **Buildings & works > Livestock and security (Guided Farm):** `Fence F-3` row with a condition bar, `Condition 48%`, `Inspect in 6 days` or `Overdue 9 d`, `Serves: Pasture 2, Herd 4`, and a theft-exposure chip.
-- **Fence card:** id, condition, due day and countdown, status word, served pastures and herds, last inspected, exposure chip, and `Inspect` / `Repair` / `Schedule patrol` buttons.
-- **Pasture assignment sheet:** pasture, herd, capacity, fence status (`ok`, `down`, `inspection due`) and a `Fix fence` link that opens the exact repair sheet.
-- **Repair sheet (preview):** crew, materials, days, cost, condition after, and `Restores: Pasture 2, Herd 4`; a `Queue` option when no crew is free.
-- **Theft receipt:** loss amount, cash account and cap, then one line per factor - controls, patrol recency, perimeter exposure, camera - with the fence's share highlighted and the starting severity loss shown before the multiplier.
-- **Breakout receipt:** what got out, where, the cost, and the recovery checklist (repair, round up, reassign, check predation); tone is a lesson, not a scolding.
-- **Records > Infrastructure:** a real table of boundary assets with id, kind, condition, due day, served entities and last event, replacing the generic record dump for these ids.
-- **Empty state:** "No fences yet. Fences keep animals in and predators and thieves out. Add one from the Shop."
-- **Primary flow:** move a herd -> `Assignment refused - Fence F-3 is down` -> `Fix fence` -> fence card shows condition and served pasture -> `Repair` previews cost, days and restored pasture -> confirm -> containment restored -> retry assignment succeeds -> theft-exposure chip improves -> receipt posts once.
-- **Manual:** a boundary table with `Inspect`, `Repair`, `Construct`, `Patrol` and `Assign pasture`, each prefilled from the selected fence.
-- **AI cockpit:** a Boundary watchlist with fence id, condition, due day, exposure factor, failed perimeter ids, the model's calls and the containment result after repair - read-only and quiet.
+- **`Livestock and security` group in the Water & infrastructure desk:** one row per fence with a condition ring, a status word (`Holding`, `Inspect in 9 days`, `Overdue 4 days`, `Down`), a `Serves Pasture 2 · Herd 4` chip, a theft chip (`Theft +12%`) and a chevron into the fence card.
+- **Fence card (side sheet):** id, condition bar with number, due day and word countdown, last inspected, served pastures and herds, the theft-exposure chip with its factor, the paddock containment state, and `Why this matters` ("A failed fence raises theft loss and can refuse a pasture move.").
+- **Pasture assignment sheet:** pasture, herd, capacity, paddock fence state (`ok` / `down`) and an infrastructure fence chip; a refusal names the fence (`Fix fence F-3`) and links to `fence_check` or the asset repair.
+- **Repair sheet:** crew, materials, days, cost, condition before → after and `Restores: Pasture 2, Herd 4`; the paddock repair is a separate one-line `Mend paddock fence - $15`.
+- **Theft receipt:** loss amount, cash cap, and a factor list (`fence ×1.18 · gate ×1.05 · patrol ×0.90 · no cameras`), with the fence's share highlighted.
+- **Breakout receipt:** what got out, when, the fence condition at the time, the cost, and one recovery path (`Repair → Round up → Reassign → Check predation`).
+- **Primary flow:** a herd move is refused → the sheet names the paddock fence and any failed asset → `Fix fence` shows the two repair options with cost and days → confirm → the paddock reads `Fence ok` and the move succeeds → the theft chip steps down.
+- **Records > Infrastructure:** every boundary asset with its kind, condition, due day, served sites and last event.
+- **Empty state:** "No fences yet. Fences keep animals in and predators and thieves out. Register one from the Infrastructure tools."
 
 ## Data and server needs
 
-- Render a boundary section from `desks.infrastructure.assetWatch` (`observe-views.ts:2079-2231`); fence rows already share the `gate` watch kind with `theft` affect (`observe-views.ts:1954`, `observe-views.ts:1981`).
-- Add `theftExposureFactor`, `theftDeterrenceFactor` and `failedPerimeterAssetIds` from `get_security_status` (`farm-security.ts:504-557`) to the observation slice so the chip and breakdown are real.
-- Persist the deterrence inputs on the theft ledger line (severity loss, each multiplier, cap) instead of the bare memo (`transfers-night.ts:195-216`).
-- Link paddock `fenceOk` to the serving fence asset, or expose both states side by side with one repair authority (`housing.ts:128-131`).
-- Project served pastures/herds per fence asset (field or paddock ids) and the NAV delta on failure/repair (`scoring-nav-helpers.ts:35-48`).
-- Push fence due days and storm exposure into the deadline list with `enablingTool` (`observe-alerts.ts:860-900`).
-- Add catalog actions `fence-inspect`, `fence-repair`, `fence-construct`, `fence-patrol` and `assign-pasture` with prefillable property keys.
+- Publish `fieldId`, `lastInspectedDay`, `lastInspectedYearIndex`, `overdueDays`, `daysUntilDue`, `repairCostCents`, `serviceFactor` and the paddock ids a fence serves on the asset slice (`protocol.ts:2175-2187`; `infrastructure-assets.ts:181-216`).
+- Map a paddock's fence to the infrastructure fence id, or explicitly publish `paddockFence` and `boundaryFence` as different states so the UI cannot imply one repairs the other (`grazing.ts:485-520`; `farm-security.ts:86-106`).
+- Render the already-projected `fenceUpliftPct` beside `gateUpliftPct` in the security gate card (`observe-views.ts:2909-2915`; `security-desk.tsx:597-604`).
+- Expose the theft receipt's factor breakdown from the night payment (`transfers-night.ts:181-250`) into the journal or session view.
+- Add catalog verbs `fence-inspect`, `fence-repair`, `fence-construct` and `paddock-fence-check` with asset and paddock prefills (`action-catalog.ts:2605`; `registry/housing.ts:1120-1137`).
+- Surface `infrastructureAssetNavCents` for the fence so the card and the score agree (`infrastructure-service.ts:353-359`).
+- Keep theft uplift, the 2x exposure cap and the 140-day risk in the engine (`farm-security.ts:96-106`; `infrastructure-service.ts:47-76`).
 
 ## Accessibility
 
-- Condition is a number plus a word, and the exposure chip carries text (`High exposure`) rather than only red.
-- The refusal banner is announced politely and is keyboard reachable; `Fix fence` receives focus.
-- Pasture and herd lists are text lists, not chips alone; the theft breakdown is a real definition list.
-- Money, condition and days carry units and separators; the refusal is a plain sentence, not `FENCE_DOWN`.
-- Reduced motion keeps the condition-bar and chip updates instant and readable.
+- Condition is a number, a word and a ring, not colour; `Down` never relies on red alone.
+- The refusal banner is keyboard reachable and announced, and its link names the fence (`Fix fence F-3`).
+- Pasture and herd lists are real lists with text alternatives to chips.
+- Amounts and days use units and separators (`140 days`, `$1,500`, `+12%`); the theft factor is labelled `exposure`, not certainty.
+- Reduced motion keeps the condition and containment update; only the bar fill and chip step are removed (`juice.ts:14-22`).
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows a pasture is assigned to a herd and that animals can break out or be stolen.
-- **Likely misconception:** a fence that looks intact is secure. Condition and the 140-day clock decide, so the card must show condition, due day and last inspected together.
-- **First success:** repair a fence and watch the pasture become assignable and the theft-exposure chip step down.
-- **Teaching order:** pasture refusal, condition and inspection clock, repair work order, storm damage, then the theft receipt.
+- **Likely misconception:** a fence that looks intact is secure. The card must show condition, the 140-day clock and last inspected together, and separate paddock containment from boundary theft exposure.
+- **First success:** mend a paddock fence, watch `Fence down` become `Fence ok`, then assign the herd to the pasture.
+- **Teaching order:** pasture refusal, fence condition and inspection clock, paddock repair, boundary theft exposure, then storm damage.
 - **Safe practice:** a starter pasture whose fence can fail without losing animals teaches the repair loop before a real breakout.
 
 ## Usability risks
 
-- **Ignoring the overdue inspection until a pasture is refused** - prevention: the deadline wall carries it and the row shows the due day; recovery: the refusal links straight to the repair sheet.
-- **Repairing the wrong fence or the wrong model** - prevention: the card names the pastures and herds it serves and distinguishes the paddock fence from the boundary asset; recovery: the preview lists `Restores: Pasture 2, Herd 4`.
-- **Reading a theft loss as a bare number** - prevention: the receipt itemizes each deterrence factor; recovery: the receipt can be reopened from Records > Infrastructure and the ledger.
-- **Trust risk: exposure rising silently at night** - prevention: a failed boundary asset alert names the ids (`farm-security.ts:580-593`); recovery: one `Repair` action restores the factor.
+- **Repairing the wrong fence** - prevention: the card separates `Paddock fence` from `Boundary fence F-3` and names what each serves; recovery: the preview lists `Restores: Pasture 2, Herd 4` before confirmation.
+- **Ignoring the overdue inspection until a pasture is refused** - prevention: the due-day chip and the Deadline wall carry the clock; recovery: the refusal links straight to both repair paths.
+- **Trust risk: a theft loss with no attribution** - prevention: the theft receipt lists each deterrence factor and the cash cap; recovery: `get_security_status` reopens the breakdown.
+- **Reading the theft-exposure chip as certainty** - prevention: it is labelled `exposure` with the expected loss in dollars; recovery: the receipt lists each factor.
 
 ## Emotional experience and pacing
 
 - **Before:** quiet stewardship - the boundary is yours to ride and check.
-- **During:** focused tension when a storm or overdue chip threatens the herd, with repair cost in view.
-- **After:** relief when containment is restored and the pasture assigns again; honesty, not blame, if a breakout happened.
-- **Peak and ending:** the repair completing and the herd moving back in is the peak; the theft or breakout receipt is the ending, and it must read as a lesson.
+- **During:** focused tension when a storm or overdue chip threatens the herd, with the repair cost in view.
+- **After:** relief when containment is restored and the pasture assigns again; honesty, not blame, after a breakout.
+- **Peak and ending:** the herd moving back in after repair is the peak; the theft or breakout receipt is the ending and must read as a lesson.
 
 ## Juice and feedback moments
 
-- **Pasture assignment refused** (level 1): the banner pins with the fence id and `Fix fence`; reduced motion: same banner, no slide; sound: none.
-- **Repair completes** (level 2): the condition bar refills and the exposure chip steps down; reduced motion: instant values; sound: a soft hammer thunk, opt-in.
-- **Breakout receipt** (level 3, milestone): animals appear back in the pasture and the cost line settles; reduced motion: final values with a highlight; sound: none.
-- **Theft receipt** (level 2): the fence's contribution highlights within the breakdown; reduced motion: static highlight; sound: none.
+- **Pasture assignment refused** (level 1): the banner pins with the fence id and a `Fix fence` link; reduced motion: same banner, no slide; sound: none.
+- **Repair completes** (level 2): the condition bar refills and the theft chip steps down; reduced motion: instant bar and chip; sound: a soft hammer thunk, opt-in.
+- **Theft receipt** (level 3, milestone): the loss settles once while each factor is credited; reduced motion: final breakdown at once; sound: none.
 
 ## Open questions
 
-- Does a failed fence stop every pasture assignment, or only the pastures it serves?
-- Would a student understand theft exposure better as a percentage or as an expected dollar loss per week?
-- Should the breakout receipt lead with the cost or the recovery steps?
+- Does a failed boundary fence stop every pasture assignment, or only the pastures it serves?
+- Is theft exposure clearer as a percentage or as expected dollars lost per week?
+- Should the breakout receipt lead with the cost or with the recovery steps?
 
 ## Acceptance criteria
 
@@ -128,28 +126,13 @@ Legend: yes = the mode has a working surface today; partial = reachable but miss
 - [ ] The 140-day inspection clock and condition are visible.
 - [ ] NAV reflects condition once and recovers on repair.
 - [ ] A rejected action changes nothing.
+- [ ] The theft chip is labelled exposure and the receipt lists every deterrence factor.
+- [ ] A test names the behaviour: a failed fence refuses the assignment and a repair makes the same pasture assignable.
 
 ## Core dependencies (out of scope)
 
-- Pasture-assignment refusal and theft uplift from fence condition are engine-owned (`grazing.ts:463-467`, `farm-security.ts:76-95`).
-- The asset list must be visible in the observation projection (`observe-views.ts:2288-2296`).
-- Breakout and predation outcomes need engine state and a recovery path (`predation.ts:88-120`).
-- Storm damage and NAV pricing come from one authority (`scoring-nav-helpers.ts:35-48`).
-- The 140-day clock and inspection risk are engine rules (`infrastructure-service.ts:57-58`).
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-09-automation-infrastructure-energy.md`):
-  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: power & backup card, automation asset cards, nightly log, infrastructure watch, energy site card, rule-bound state.
-- **Still open** (this report's own Gaps):
-  - There is no fence surface: the Water & Energy tab never lists fence assets because the Drainage card's kind filter excludes them (`water-desk.tsx:369-373`) and the record list only matches record kinds, while assets project as kind `asset` (`records.ts:78-83`). - still open
-  - Two fences disagree: the paddock `fenceOk` flag (`housing.ts:128-131`) is repaired by a housing tool for a flat cost (`housing.ts:550-615`), while the infrastructure `fence` asset (`infrastructure-assets.ts:161-178`) drives theft exposure (`farm-security.ts:76-78`). A student repairing one sees no change in the other. - still open
-  - No theft receipt explains the loss: `theftNight` multiplies by `theftDeterrenceFactor` (`transfers-night.ts:205-216`) but posts a bare memo, so the fence's contribution is invisible. - still open
-  - `securityStatusView` already returns `theftDeterrenceFactor`, `theftExposureFactor` and `failedPerimeterAssetIds` (`farm-security.ts:504-557`), but nothing in the dashboard calls `get_security_status`. - still open
-  - No pasture assignment sheet, shed/rotate flow or herd-to-pasture control exists in `src/_astro` (grep for `paddock` finds only field desk filters). - still open
-  - No fence deadline, no low-condition warning, and no storm warning tied to boundary assets. - still open
-  - No `Fix fence` link from any refusal to a repair; the refusal text lives only in the tool result. - still open
-  - `explainCode` has no `FENCE_DOWN`, `INSUFFICIENT_FUNDS` gap copy, or `INFRASTRUCTURE_FAILED_FENCE` entry (`language.ts:3-30`), and `GLOSSARY` has no `fence`, `pasture`, `deterrence` or `theft exposure` term (`glossary.ts:18-430`). - still open
-  - Empty states do not teach containment: the Water desk has no fence section at all (`water-desk.tsx:1143-1214`). - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- Joining the paddock fence to the infrastructure fence asset is engine-owned (`grazing.ts:485-520`; `farm-security.ts:86-106`).
+- Pasture-assignment refusal and theft uplift from fence condition must share one authority.
+- Breakout and predation outcomes need engine state and a recovery path.
+- Storm damage and NAV pricing come from one authority (`infrastructure-assets.ts:1392-1421`; `infrastructure-service.ts:353-359`).
+- The 140-day clock and inspection risk are engine rules (`infrastructure-service.ts:47-76`).

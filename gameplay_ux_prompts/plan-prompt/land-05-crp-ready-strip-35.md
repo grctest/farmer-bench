@@ -45,6 +45,10 @@ You pick up a scruffy 35-acre strip of C ground and see what everyone else misse
 | Exit the program | Conservation tab | Reason | Clawback preview; acres restored |
 | Sell the strip | Parcel detail > Tenure | Buyer | Net proceeds; lien released; NAV removed |
 
+- **Practice picker:** practices are listed with plain descriptions, the payment per acre for the strip's acres and the term; the acres field is bounded to the strip's eligible acres and defaults to all of them.
+- **Acreage report:** acres and crops are prefilled from the parcel and editable with the contract's cap shown; the form names the deadline day it clears.
+- **Term and rent inputs:** lease term and rent structure are bounded selects with the resulting dates shown, and the buyer on a sale is a picker, not an id.
+
 ## Screens and panels
 
 - **Parcel card:** "CRP-ready strip - 35.0 ac - C soil - $1,800/ac - Program eligible" with a leaf chip, tenure, rent and NAV contribution.
@@ -60,6 +64,10 @@ You pick up a scruffy 35-acre strip of C ground and see what everyone else misse
 - **After commitment:** a contract card, the ledger line for any rent or purchase, and the payment calendar.
 - **Warnings:** deadline approaching, cover missing or terminated in a sensitive window, acres overlapping another contract, payment at risk, lien blocking a sale.
 - **Yearly:** the payment posts once with a journal line and a NAV bucket update; the player can inspect the breakdown of acres times rate.
+
+- **In-dialog receipt:** enrollment ends in a contract receipt (practice, acres, annual amount, term, duties and payment day), and the acreage report ends in a filing receipt with the deadline cleared; the annual payment card links back to the contract.
+- **Deal before commitment:** the enroll confirm carries the annual estimate, total contract value, year-one clawback, rent-versus-buy comparison and the filing deadline; an estimate is labelled until the engine settles the payment.
+- **Program honesty:** overlapping-program acres are refused with a link to the existing contract, and the decision card's summary line recommends nothing - it states the numbers.
 
 ## Progression and unlocks
 
@@ -90,6 +98,9 @@ You pick up a scruffy 35-acre strip of C ground and see what everyone else misse
 - Keyboard path: map -> parcel -> tabs -> dialog; focus returns to the parcel card on close.
 - Reduced motion disables the map pulse on the deadline card.
 
+- At 360 px the decision card's three columns stack as full-width sections with a text summary kept under each, the conservation tab's duties checklist and calendar do not overflow, and practice rows keep 44 px targets.
+- Axe reports no serious/critical violations on the parcel detail, the enroll dialog and the deadline card; the practice picker's accessible names match their visible descriptions, and the deadline countdown is announced as text, not only via the leaf icon.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows land can be leased, bought and farmed, and that some land earns without a crop.
@@ -103,6 +114,9 @@ You pick up a scruffy 35-acre strip of C ground and see what everyone else misse
 - **Missing the acreage report deadline** - prevention: the deadline card counts down and `Prepare report` prefills from the parcel; recovery: a late report can be reopened with the FSA office.
 - **Double-enrolling the same acres** - prevention: enrollment checks overlapping contracts; recovery: the refusal links to the existing contract.
 - **Removing cover in a sensitive window** - prevention: the duties checklist names nesting windows and no-till periods; recovery: the warning offers to restore cover and shows the payment at risk.
+- **A payment estimate read as the contract amount** - prevention: the tab shows `est.` for the annual amount until the engine settles a payment, with the rate and acres visible; recovery: the posted payment card shows the settled breakdown.
+- **An enroll button disabled with no reason** - prevention: when acres overlap or eligibility fails, the reason and the conflicting contract are written beside it; recovery: the link opens the existing contract.
+- **A deadline that looks cleared but is not filed** - prevention: the deadline card distinguishes `prepared` from `filed` and only a filing receipt clears it; recovery: a late report can be reopened with the FSA office.
 
 ## Emotional experience and pacing
 
@@ -132,6 +146,10 @@ You pick up a scruffy 35-acre strip of C ground and see what everyone else misse
 - [ ] The annual payment appears in the inbox, journal and ledger and can be inspected.
 - [ ] Selling the strip removes it from NAV exactly once.
 - [ ] The strip can be farmed after the term ends.
+- [ ] The enroll and filing dialogs share one shell, and no program code, parcel id or tool name appears where the practice name and acres work.
+- [ ] The practice picker names each practice, its rate and term; acres are bounded to eligibility; the annual amount is labelled `est.` until settled.
+- [ ] Enrollment and filing each end in a receipt, and `prepared` is visibly different from `filed`.
+- [ ] The decision card stacks at 360 px with no overflow, axe is clean for serious/critical, and a test names "an overlapping enrollment is refused with a link to the existing contract".
 
 ## Core dependencies (out of scope)
 

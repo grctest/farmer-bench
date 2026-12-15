@@ -42,6 +42,10 @@ You are the farmer who wants to know whether the same locked gate gives the same
 | Compare receipts | Collision drill | - | Parity badge: match or divergence |
 | Recover | Collision drill | valid tool | Next-round success or a specific refusal |
 
+- The unknown-tool field is a picker of real tools plus a "type a name that does not exist" toggle, so the player can create the collision deliberately instead of guessing a string; the entered name is echoed as text.
+- Each lock chip is a toggle whose label states the current value ("Rounds left - 0 of 8", "Phase - Night"), and the Night toggle and "drain the bank" control are reversible before the attempt, with a "reset collision" action.
+- The mutation to invoke is a small bounded form (tool picker from the valid set, any required number with bounds and a unit) so the call is well-formed apart from the guards being tested.
+
 ## Screens and panels
 
 - **Lock chips:** four chips, each with an icon, the guard name, the current value and whether it is active.
@@ -57,6 +61,8 @@ You are the farmer who wants to know whether the same locked gate gives the same
 - **After commitment:** one winning code per path, the full list of guards observed, and a zero state delta.
 - **Warnings:** a path that reports a different code is amber; a path that reports a generic code is amber with "not specific".
 - **Never hide:** a short-circuited guard, a fallback code, or a state delta that is not exactly zero.
+- **Deal visible before commitment:** the preview footer lists each expected guard with its current value and says "the first guard in order wins the code", and the invoke button reads "Invoke (refused, 4 guards)" rather than a hopeful "Go".
+- **In-dialog receipt pair:** each call ends with its own receipt column inside the dialog - winning code plus sentence, guards observed, state hash before/after - and the parity badge between them; neither column is a toast, and "Compare receipts" stays available until the drill is reset.
 
 ## Progression and unlocks
 
@@ -84,6 +90,8 @@ Work orders queued for the night are subject to the same collision: if the farm 
 - The receipt pair uses aligned rows and tabular figures so a code difference is visible without color.
 - Both columns are keyboard reachable, and the parity badge announces "match" or "divergence" to a screen reader.
 - Reduced motion: no shake on refusal; the receipt simply appears with the winning code.
+- Keyboard path: the four lock chips are toggles reachable in order, the two receipt columns are a table navigable cell by cell, and the parity badge is a status announced once; Escape closes the raw envelope disclosure and returns focus to its receipt.
+- At 360 px the two receipt columns stack (Engine door above Dispatcher door) with the parity badge repeated between them, codes wrap instead of truncating, and the state hash is shown short-form with a copy action.
 
 ## Player mental model and learnability
 
@@ -99,6 +107,8 @@ Work orders queued for the night are subject to the same collision: if the farm 
 - **A generic code is read as "the tool is broken"** - prevention: the receipt names the winning guard and links to it; recovery: the envelope shows the raw code for support.
 - **Trust risk - two doors silently disagree** - prevention: the parity badge is always shown and cannot be dismissed; recovery: the divergence card keeps both codes until acknowledged.
 - **Recovery is forgotten after the collision** - prevention: the recovery row stays on the drill until a valid call succeeds; recovery: the journal keeps the round number.
+- **The invoke button is disabled without a stated cause** - prevention: the footer names the missing setup ("set at least two guards, or choose a tool"); recovery: locks and tool stay as set while the missing item is added.
+- **The raw winning code is read as the whole story** - prevention: every code is paired with a plain sentence and the guard it belongs to, and the raw envelope is behind a disclosure titled "technical detail for support"; recovery: the guard catalogue explains the order.
 
 ## Emotional experience and pacing
 
@@ -129,6 +139,13 @@ Work orders queued for the night are subject to the same collision: if the farm 
 - [ ] The state hash and ledger total are identical before and after the rejection.
 - [ ] The winning code names a guard rather than a generic not-found.
 - [ ] A valid call succeeds in the next round after the collision.
+- [ ] No raw tool name, JSON or guard code appears alone on a player surface; each code is shown with a plain sentence and its guard name, and raw envelopes sit behind a labelled disclosure.
+- [ ] Every lock chip shows its value with units ("0 of 8 rounds"), the tool field is a picker with a deliberate unknown-name toggle, and the state hash is short-form with a copy action.
+- [ ] The expected guards and the winning-by-order note are visible before the attempt, and the two receipt columns replace the preview after it.
+- [ ] The parity badge is permanent and the divergence card holds both codes until acknowledged.
+- [ ] Both doors share one receipt grammar; Escape returns focus from the disclosure, and the parity result is text, never colour alone.
+- [ ] At 360 px the receipt columns stack without truncating a code, and an axe scan of the drill reports no serious/critical violations.
+- [ ] A test names the behaviour: with all four guards tripped, both paths return the same specific code and the state hash and ledger total are unchanged.
 
 ## Core dependencies (out of scope)
 

@@ -1,98 +1,96 @@
-# Notice-cap farmer - gameplay UX analysis
+# Notice feed and inbox cap - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/extra-prompts/observability/02-notice-cap-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the engine already produces an actionable-first, id-sorted notice slice beside a truthful total and dropped count, and Manual can page the raw notice list, but no Guided Farm or cockpit surface renders notices, and the Journal "Inbox" is a different tool-result feed capped at 50 and shown 10 at a time with no total-versus-visible line.
+Partially supported - the journal's Notices tab shows the engine's total beside the visible slice, sorted by id, with dropped and actionable counts, and the engine prioritizes actionable notices inside its 100-notice cap; but the UI adds its own 10-row cap with no path to the rest, and there is no older-notices summary, no action-only or entity filter, no notice detail, no burst signal and nothing in the AI job view.
 
 ## What the prompt asks for
 
-- The inbox reports the total notice count while showing only the capped list, and never claims an undercount.
-- The visible slice is sorted by notice id so the same notices stay in the same place across phases.
-- A notice carrying an enabling tool that falls out of the cap is still findable.
-- Notices have no severity field, so the inbox never implies critical notices are ranked above routine ones.
-- Distinct events never collapse into one notice, and one event never fans out into misleading duplicates.
-- The player can read older or dropped notices without leaving the inbox.
-- A count header separates total from visible: "143 notices - showing the latest 100, sorted by id."
-- Notice rows carry an id chip, event text, day, entity and an action chip when one exists.
-- Filters cover entity, action-only and id range, with a page-size control capped at the feed limit.
-- A burst banner appears when the unread count jumps by more than a handful in one phase.
-- The day recap carries the notice total, and the AI job view shows raw count, visible slice and dropped actionable notices.
-- The empty state explains that events appear here as the farm runs.
+- **Honest totals**: the inbox reports the total notice count while showing a capped list, and never claims an undercount.
+- **Stable order**: the visible slice stays sorted by notice id across phases.
+- **No silent loss of action**: a notice carrying an enabling tool that falls out of the cap is still findable.
+- **No false priority**: no severity field exists, so the inbox never implies critical notices are ranked above routine ones.
+- **Clean identity**: distinct events never collapse into one notice, and one event never fans out into duplicates.
+- **A path to the rest**: older or dropped notices can be read without leaving the inbox.
+- Notice rows show the event, day, entity and action; a detail popover carries the full text and "why it was kept".
+- An older-notices summary grouped by day, with an "includes actions" marker.
+- A burst banner when the unread count jumps in one phase, and a day-recap notice total.
+- Filters: id range, entity picker, "only notices with an action", and a page size capped at the feed limit.
+- Resolving a notice leaves a visible done row with its id and a journal link, not a disappearance.
+- The AI job view shows the raw notice count, the visible slice size, and any dropped notice that carried an action.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Total count separate from the visible slice | no | partial | no | The engine publishes `noticeCount`, `noticesDropped` and `actionableNotices` (`observe-views.ts:5141-5144`); `get_notices` with cursor/limit returns `items`, `total`, `nextCursor` and `limit` (`observe.ts:131-165`, `471-491`); no Guided surface reads either |
-| Id-sorted stable notice list | no | partial | no | The observation sorts the kept slice with `byId` (`observe-views.ts:4574`); `get_notices` returns stored notice order (`observe.ts:468-495`) and no UI list exists |
-| Dropped actionable notice still findable | no | partial | no | Actionable notices are kept first (`observe-views.ts:4562-4571`) and counted (`5144`); no dropped-actionable id list is published, but Manual can page all retained notices |
-| No false severity | partial | partial | no | `NoticeState` has no severity (`record-state.ts:33-43`) and `NoticeObservation` adds none (`observe.ts:1731-1743`); the Journal inbox shows done/refused badges instead (`journal-panel.tsx:300-305`) |
-| Clean identity, no collapse or fan-out | partial | partial | no | `addNoticeOnce` dedups by notice id (`machinery-system.ts:1624-1632`); no surface ever shows two ids for a merged event |
-| Read older notices without leaving the inbox | no | partial | no | `get_notices` pages with `cursor`/`limit` up to 200 (`observe.ts:468-495`); the Journal inbox cannot page |
-| Count header with cap language | no | no | no | No notice header exists |
-| Notice row with id chip, day, entity, action chip | no | no | no | `InboxEntryView` has `tool`, `code`, `ok`, `text`, `at`, `details`, `raw` (`protocol.ts:1179-1189`) - no notice id, day, phase, entity or enabling tool |
-| Notice detail popover | no | no | no | No notice detail component exists |
-| Older-notices summary | no | no | no | `noticesDropped` is published but never shown |
-| Burst banner | no | no | no | The day recap counts inbox entries (`feedback.ts:54-70`), not notices |
-| Entity / action-only / id-range filters | no | partial | no | `get_notices` accepts cursor and limit only (`observe.ts:477-484`) |
-| Day-recap notice total | no | no | no | `day-recap-dialog.tsx:17-24` renders `describeFarmDelta` lines only |
-| AI job view of counts and dropped actions | no | no | partial | `AIScreen.tsx:806-838` streams log lines and a timeline; no notice accounting |
-| Empty state | partial | partial | no | The Journal Inbox tab says "Nothing yet." (`journal-panel.tsx:292-294`) |
+| Total and visible count shown separately | yes | no | no | Header sentence in `journal-panel.tsx:673-685` from `noticeCount` and the kept slice (`observation.ts:5005-5008`) |
+| Id-sorted, stable visible slice | yes | yes | no | Engine sorts by id after slicing (`observe-views.ts:5251-5255`); the header states "sorted by id" (`journal-panel.tsx:677`) |
+| Actionable notices kept inside the cap | partial | partial | no | Engine keeps all actionable before passive (`observe-views.ts:5211-5256`); the count is shown (`journal-panel.tsx:681-683`) but the extra priority keeps are not explained |
+| No severity implication | yes | yes | no | `NoticeView` has no severity (`protocol.ts:3500-3508`) and the row shows none (`journal-panel.tsx:691-720`) |
+| Notice row with id, event, day, entity and action | partial | partial | no | Id, message, day/phase and tool render (`journal-panel.tsx:694-716`); no entity, and the tool is raw mono text |
+| Notice detail popover | no | no | no | No detail view; the row is the whole surface |
+| Older-notices summary | no | no | no | Only a one-line count of dropped notices (`journal-panel.tsx:678-680`) |
+| Path to dropped notices | partial | partial | no | Secondary consumers read `context.notices` (`manure-desk.tsx:890-982`, `equipment-desk.tsx:367`, `coverage-receipt.tsx:184`); no inbox path |
+| Filter by entity, action-only, id range, page size | no | partial | no | Journal filter is a category select (`journal-panel.tsx:102-112`); `get_notices` accepts only cursor/limit (`observe.ts:474-494`) |
+| Burst banner | no | no | no | Nothing renders a burst |
+| Day-recap notice total | no | no | no | `day-recap-dialog.tsx:271-330` has no notice line |
+| Resolve a notice in place | no | no | no | Acting opens the tool (`journal-panel.tsx:702-715`); the notice row never changes state |
+| Dedup explanation | no | no | no | No merged-duplicate display |
+| Copy notice id | partial | no | no | The id is selectable text (`journal-panel.tsx:695-697`) but there is no copy shortcut or menu |
+| AI job view of the notice slice | no | no | no | Run detail lists tool names only (`RunDetail.tsx:667-668`) |
 
 Legend: yes = the mode has a working surface for this; partial = raw data or a generic form exists but not the described experience; no = nothing renders it.
 
 ## Gaps
 
-- `src/_astro/src/components/game/journal-panel.tsx:52-67` labels a tab "inbox", but it renders `InboxEntryView` tool results from `SessionDetail.inbox`, not engine notices; the two feeds share a word and nothing else.
-- `src/_astro/src/components/game/journal-panel.tsx:297` slices inbox entries to 10 while the tab count (`64`) is the full list length, so the visible list silently undercounts; the server itself caps the list at 50 (`manager.ts:883`).
-- `src/_astro/src/components/game/journal-panel.tsx:346-362` and `364-388` slice alerts and deadlines to 10 with the same silent truncation.
-- No component reads `observation.notices`, `noticeCount`, `noticesDropped` or `actionableNotices`; `TurnContext` types `observation` as `unknown` (`protocol.ts:1194`) and has no notice field (`protocol.ts:1191-1216`).
-- `notices`, `scheduled` and `ledger` are explicitly skipped when records are collected (`records.ts:15-27`), so the office and journal cannot reach notices through records either.
-- The Farm Office "Needs attention" block lists at most six alerts (`office-dialog.tsx:375`, `611-628`), and alerts are not notices.
-- There is no notice action chip, so an `enablingTool` on a notice can never be used from the UI.
-- There is no unread or burst concept: the day recap's "new messages" is the change in inbox length (`feedback.ts:54-70`).
-- `get_notices` is the only notice surface and it lives behind the tool index; its result is raw rows in the inbox.
+- Two caps stack: the engine keeps 100 (`observe-views.ts:30`, `5211-5256`) and the UI shows 10 (`journal-panel.tsx:644`, `670`); the footer says "Showing 10 of N kept notices; the engine holds T in total" (`721-726`) but offers no way to read the other kept notices.
+- No older-notices summary grouped by day, and no "includes actions" marker: the dropped count is a bare number (`journal-panel.tsx:678-680`), even though a dropped notice can carry the only action.
+- No action-only filter: the actionable count is printed (`journal-panel.tsx:681-683`) but cannot narrow the list, and the journal's category filter does not know about actions (`102-112`).
+- No entity picker or bounded id-range fields; `get_notices` exposes cursor/limit only (`observe.ts:474-494`), so there is no way to reach a specific id from the UI.
+- No notice detail: the row has no full text, entity, phase history or "why it was kept" (`journal-panel.tsx:691-720`).
+- The enabling tool is shown as a raw tool name in a mono chip or as the button label (`journal-panel.tsx:702-715`), which breaks the no-raw-tool-name standard.
+- There is no burst signal and no day-recap total; nothing tells the player a phase produced 24 new notices (`day-recap-dialog.tsx`).
+- Acting on a notice is not a resolution: the notice row stays as it was, with no done state, id retention or journal link (`journal-panel.tsx:691-720`).
+- The AI job view has no notice count, slice size or dropped-actionable line (`RunDetail.tsx:667-668`).
+- The engine prioritizes actionable notices in the cap, but the UI never explains that ordering, so id order can look arbitrary when a low id is missing.
 
 ## Proposed UX
 
-- **Notice feed card** in the Journal's Inbox tab: a header "143 notices - showing the latest 100, sorted by id." with the total in strong weight and the visible count muted.
-- **Notice row:** id chip (selectable monospace text), event text, day badge, entity link and an action chip when `enablingTool` exists. No severity colour is rendered because the engine has no severity field.
-- **Notice detail popover:** full message, day and phase, related entity, enabling action button, and a "why it was kept" line explaining the cap policy in plain words.
-- **Older-notices summary row:** grouped by day with a count per group and an "includes actions" marker when a dropped notice had a tool.
-- **Burst banner:** "24 new notices this phase" with a link that turns on the action-only filter.
-- **Filter bar:** entity picker, action-only toggle and id-range inputs; filtering narrows the list but never changes the total.
-- **Copy id** row action with a clipboard confirmation.
-- **Empty state:** "No notices yet. Events appear here as the farm runs." with a link to the farm map.
-- **Keep alerts separate:** the Alerts tab stays "Alerts" and the notice card says "Notices", so the two feeds are never confused.
-- **Primary flow:** open the journal -> read the count header -> scan by id -> open one notice -> jump to its tool -> the notice resolves to done and the total drops by exactly one.
+- **Count header**: "143 notices - showing the latest 100 kept, sorted by id." The total and the kept/visible numbers are always separate sentences, and the badge tooltip repeats both.
+- **Notice row**: id chip (copyable), event text, day and phase, entity link when one exists, and an action chip with a human label plus its tooltip - never a raw tool name as the chip.
+- **Notice detail popover**: full text, day and phase, related entity, enabling action, "why it was kept in the feed" on request, and a copy-id control.
+- **Older-notices summary**: a grouped list by day with a count per group and an "includes actions" marker on any group whose dropped notices carried a tool; expanding a group lists ids and actions.
+- **Filters**: a labelled "only notices with an action" checkbox, an entity select fed from served context, two bounded id fields (min 0, max the total, low <= high) and a page-size select capped at the feed limit with its maximum stated; clearing restores the full id-sorted feed in one action.
+- **Burst banner**: "24 new notices this phase." with a link to the action-only filter.
+- **Resolve in place**: acting from a notice leaves a done row - "Harvest crew assigned - resolved day 13" - with the id still visible and a journal link, rather than deleting it.
+- **Dedup**: a merged duplicate reads "one event, reported twice" with both ids in the detail.
+- **Empty state**: "No notices yet. Events appear here as the farm runs." with a link to the farm desk.
+- **Primary flow**: open the Journal -> Notices -> read the count header -> filter to actions -> open one notice -> act through the usual preview -> the row resolves in place -> clear filters.
 
 ## Data and server needs
 
-- Project `notices`, `noticeCount`, `noticesDropped` and `actionableNotices` from the observation into `TurnContext` (`observe-views.ts:5141-5144`), or expose a typed helper over `TurnContext.observation`.
-- Add a typed `NoticeView` to `protocol.ts` with `{ id, code, message, day, yearIndex, phase, date, enablingTool? }`, mirroring `NoticeObservation` (`observe.ts:1731-1743`).
-- Preserve the engine cap and slicing; the UI must never recompute the total from the visible list.
-- Add a bounded `droppedActionableIds` list from the engine (or a count plus the oldest dropped id) so the summary can mark actions without a UI guess.
-- Resolution needs a server path: either a notice read/resolve tool or an inbox-style record with a stable id, so "done" survives a reload; today notices live only in `state.notices` (`record-state.ts:33-43`).
-- Extend `get_notices` with entity and action-only filters if Manual is to match the prompt, since it currently accepts cursor and limit only (`observe.ts:477-484`).
-- Feed the day recap a notice delta (`noticeCountDelta` already exists in the delta type, `observe.ts:4076-4078`) instead of the inbox-length delta.
-- `GET /api/sessions/:sessionId` already carries `context` and `inbox` (`routes/sessions.ts:58-62`); no new route is strictly required if notices ride in `TurnContext`.
+- `NoticeView` already carries id, code, message, day, yearIndex, phase and enablingTool (`protocol.ts:3500-3508`); add optional `entityRefs` and `actionLabel` so the row can link an entity and name the action in plain words.
+- Expose the full kept slice or a paging cursor on the context; today the UI must choose between the 10-row cap and the 100-row slice it already receives.
+- Add `entity`, `actionOnly` and `idFrom`/`idTo` parameters to `get_notices` (`observe.ts:474-494`) and mirror them in the filter form.
+- If notices can resolve, publish a resolution state and the journal entry id so the done row is engine truth rather than a UI guess.
+- Publish a per-day summary of dropped notices with an actionable flag, or let the client group the full kept slice itself.
+- Keep the cap and id construction engine-owned; the UI displays the numbers it is given (`observe-views.ts:30`, `5251-5255`).
 
 ## Accessibility
 
-- The feed is a keyboard list: the filter toolbar is reachable first, arrows move, Enter opens, Escape closes the popover.
-- Ids and counts use tabular figures; the id chip is selectable text, not an image.
-- Action chips are icon plus text, never colour alone.
-- New rows appear in id order with no entry animation under `prefers-reduced-motion` (`global.css:216-226`).
-- Plain-language notice text; the id is always available but never required to act.
-- The count header is part of the list's accessible name so screen readers hear total versus visible.
-- The cap line and the older-notices summary are announced politely when the feed refreshes, not assertively.
+- The feed is a keyboard list: the filter toolbar is first in tab order, arrows move, Enter opens a notice, Escape closes the detail and returns focus to the row.
+- Ids and counts use tabular figures; the id chip is selectable text with a keyboard copy shortcut, never an image.
+- Action chips are icon plus text, never colour alone, and the count header's accessible name is the same sentence a sighted player reads.
+- Reduced motion removes row entry animation; new rows simply appear in id order.
+- 360 px: the row wraps event text under the id chip with no horizontal overflow; rows, chips and filter controls are 44 px; axe clean on the inbox and the popover.
+- Plain-language notice text, 8th-grade copy; ids are shown but never required to act.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows events accumulate in the journal and that an old list can be long.
-- **Likely misconception:** "The inbox shows everything." The count header and the cap line teach that the visible list can be shorter than the total, and the summary row shows what is missing.
+- **Prerequisites:** events accumulate in the journal and an old list can be long.
+- **Likely misconception:** "The inbox shows everything." The count header and the kept line must teach that the visible list can be shorter than the total.
 - **First success:** filtering to action-only and clearing the one notice that was blocking a chore.
 - **Teaching order:** count versus visible -> id order -> action chips -> the cap -> older notices -> dedup, each taught by the feed's own labels.
 - **Safe practice:** practice mode with a seeded notice burst; opening and filtering never change the farm.
@@ -102,14 +100,15 @@ Legend: yes = the mode has a working surface for this; partial = raw data or a g
 - **The visible list is mistaken for the whole feed** - prevention: total and visible count always shown together; recovery: the older-notices summary with per-day groups.
 - **A dropped notice carried the only action** - prevention: an "includes actions" marker on the summary and an action-only filter that searches the whole feed; recovery: the entity card still exposes the action.
 - **Duplicate notices crowd out distinct ones** - prevention: dedup by event with both ids kept in the detail; recovery: a report action from the merged notice.
-- **Trust risk: the inbox implies severity it does not have** - prevention: no critical colour or "important" sort, and copy that says the list is id-ordered; recovery: the action-only filter is the honest prioritization the player controls.
+- **Trust risk: the inbox implies severity it does not have** - prevention: no critical colour and no "important" sort, with copy that says the list is id-ordered; recovery: the action-only filter is the honest prioritization the player controls.
+- **An id range silently excludes the actionable notice** - prevention: the range fields show the total bounds and an empty result says "no notices in this range" with a clear-filters action; recovery: one click restores the full feed.
 
 ## Emotional experience and pacing
 
 - **Before:** mild inbox dread on a busy morning.
 - **During:** the pleasure of a stable, scannable list - nothing jumps around while the player reads.
 - **After:** reassurance that the count is honest, even when the feed is long.
-- **Peak and ending:** the peak is finding the one actionable notice inside a burst; the ending is the inbox settling to a short, quiet list. Remove the suspicion that the game is hiding something.
+- **Peak and ending:** the peak is finding the one actionable notice inside a burst; the ending is the inbox settling to a short quiet list. Remove the suspicion that the game is hiding something.
 
 ## Juice and feedback moments
 
@@ -134,27 +133,14 @@ Legend: yes = the mode has a working surface for this; partial = raw data or a g
 - [ ] Distinct events do not collapse into one notice, and one event does not appear as duplicates.
 - [ ] The inbox never labels or sorts notices by severity, since no severity field exists.
 - [ ] The total matches the engine's notice count, never the length of the capped list.
+- [ ] Resolving a notice leaves a visible done row with its id and a journal link - a receipt, not a disappearance.
+- [ ] The filter's id range is bounded by the total and the page size is capped with its maximum stated; no raw id is needed to act.
+- [ ] At 360 px rows wrap without overflow, targets are 44 px, and axe is clean for serious/critical issues on the inbox and popover.
+- [ ] A test names the cap: with more notices than the cap, the header shows both numbers and the same ids keep the same order across two phases.
 
 ## Core dependencies (out of scope)
 
-- The notice cap, its exact value and the last-N slicing are engine-owned (`MAX_OBSERVED_NOTICES = 100`, `observe-views.ts:31`).
+- The notice cap, its exact value and the last-N slicing are engine-owned.
 - Notice id construction and uniqueness are engine-owned; the UI displays the ids it is given.
 - The absence of a severity field is an engine contract; the UI must not invent one.
 - The notice count is engine state; the UI displays it and never recomputes it from the visible slice.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
-- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
-- **Still open:**
-  - `src/_astro/src/components/game/journal-panel.tsx:52-67` labels a tab "inbox", but it renders `InboxEntryView` tool results from `SessionDetail.inbox`, not engine notices; the two feeds share a word and nothing else.
-  - `src/_astro/src/components/game/journal-panel.tsx:297` slices inbox entries to 10 while the tab count (`64`) is the full list length, so the visible list silently undercounts; the server itself caps the list at 50 (`manager.ts:883`).
-  - `src/_astro/src/components/game/journal-panel.tsx:346-362` and `364-388` slice alerts and deadlines to 10 with the same silent truncation.
-  - No component reads `observation.notices`, `noticeCount`, `noticesDropped` or `actionableNotices`; `TurnContext` types `observation` as `unknown` (`protocol.ts:1194`) and has no notice field (`protocol.ts:1191-1216`).
-  - `notices`, `scheduled` and `ledger` are explicitly skipped when records are collected (`records.ts:15-27`), so the office and journal cannot reach notices through records either.
-  - The Farm Office "Needs attention" block lists at most six alerts (`office-dialog.tsx:375`, `611-628`), and alerts are not notices.
-  - There is no notice action chip, so an `enablingTool` on a notice can never be used from the UI.
-  - There is no unread or burst concept: the day recap's "new messages" is the change in inbox length (`feedback.ts:54-70`).
-  - `get_notices` is the only notice surface and it lives behind the tool index; its result is raw rows in the inbox.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

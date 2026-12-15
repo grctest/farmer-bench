@@ -4,95 +4,101 @@
 
 ## Verdict
 
-Partially supported - the engine fans whole-field verbs out per zone, skips with a `MIXED_FIELD_USE_ZONE_TOOL` notice and commits each zone idempotently, and zone data reaches the Office records and `get_field_status`/`get_zone_detail`, but the Guided Farm has no zone list, no fanout plan before commit, no per-zone receipts and no zone evidence card.
+Partially supported - the engine already fans whole-field plant and harvest across zones with per-zone skip lines and idempotent commit bits (`zone-fanout.ts:199-350`, `zone-commit.ts:66-96`), and the dashboard shows a per-zone Zone board and a coverage receipt (`field-desk.tsx:725-990`, `coverage-receipt.tsx:181-327`), but there is no fanout plan dialog, no mixed-field notice before confirm and no per-zone settlement receipt.
 
 ## What the prompt asks for
 
-- A field card zone list with acres, crop chip, stage, days in stage and a state word (planted, ready, fallow, different crop).
-- `Plant all zones` and `Harvest all zones` verbs, a fanout plan dialog, and a mixed-field notice before confirm.
-- A per-zone settlement receipt with amount, quality and a settle-once id, plus a double-settle guard that links to the existing receipt.
-- Guarantees that each zone is planted once, advances once per tick and settles at most once.
-- A Zone lifecycle evidence card with pass, fail or unavailable per guarantee.
-- Manual per-zone pickers for plant and harvest.
-- An AI job view showing the fanout plan, skipped zones and settlement ids.
-- Honest unavailable zone state, never shown as fallow.
+- Each zone's acres, crop, stage and state visible before the player acts.
+- Plant and harvest plans that enumerate every zone with no omission and no duplicate.
+- A visible mixed-field notice when a zone is skipped or holds a different crop, never a silent skip.
+- Each intended zone planted exactly once, advanced once per tick, and harvested once.
+- Idempotent settlement: a repeat shows the existing receipt instead of counting again.
+- A per-zone plan preview with actions or skip reasons, the total acreage, seed units and crew cost before Confirm.
+- A seed picker with crop, stock and units, and a plan filter ("All", "will act", "skipped") with counts.
+- Per-zone receipts with a settle-once id, and a double-settle guard linking to the existing receipt.
+- A Season report Zone lifecycle evidence card with pass, fail or unavailable rows.
+- Manual per-zone pickers and an AI job view with the fanout plan, skipped zones and settlement ids.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Zone list with crop, stage, state | partial | partial | no | `observe.ts:3721` publishes `zones` with id, acres, standStage, gdd and status, but `view-model.ts:130` discards them; the Office field desk lists zone records via `collectEntityRecords` (`records.ts:178`) |
-| Fanout plan before commit | no | no | no | Planning exists engine-side (`zone-fanout.ts:199` `planPlantFanout`, `planHarvestFanout`), but `ActionDialog` preview prints raw `details` only (`action-dialog.tsx:264`) |
-| Mixed-field notice before confirm | no | no | no | `mixedFieldNotice` (`zone-fanout.ts:155`) is attached to the booked order and appears in the journal after the fact (`journal-panel.tsx` inbox text) |
-| Plant once / advance once per tick | no | no | no | Engine-owned (`crop-zones.ts` `advanceAllZones`); no player-visible evidence |
-| Harvest once / settle at most once | no | no | no | `committedZones` guard (`scheduler/work-orders.ts:1379`) is idempotent, but `WorkOrderObservation` (`observe.ts:1651`) does not publish it |
-| Per-zone settlement receipt | no | no | no | `settleZonedHarvest` returns a structured settlement (`crop-zone-commit.ts:306`), rendered only as raw tool details |
-| Double-settle guard with existing receipt | no | no | no | No UI reads committed zone state |
-| Zone lifecycle evidence card | no | no | no | `SeasonRecap` has no zone section (`season-recap.ts:295`) |
-| Per-zone pickers in the action form | no | no | no | `zoneId`/`zones` are accepted by the engine (`registry.ts:1116`, `:1121`) but are optional schema keys not in `extraInputs`, so only the Expert JSON editor can send them (`action-dialog.tsx:202`) |
-| Unavailable zone state labelled | no | no | no | No zone surface exists to label it |
+| Zone acres, crop, stage, state before acting | partial | partial | no | Zone board reads observation zones (`field-desk.tsx:557-655`) and shows stage, GDD, status, quality; `crop` is not a column (`field-desk.tsx:758-796`) |
+| Per-zone plan enumerating every zone | no | partial | no | The engine plans per zone (`zone-fanout.ts:199-273`, `:276-350`) and the tool schema accepts `zoneId`/`zones[]` (`field-work.ts:226-281`), but the action dialog only claims curated extras (`action-catalog.ts:2615-2628`) |
+| Mixed-field notice | no | partial | no | The engine returns `MIXED_FIELD_USE_ZONE_TOOL` with skip reasons (`zone-fanout.ts:155-169`); `language.ts` has no copy for it (only `CONTROL_ZONE_BLOCK` at `:65-66`) |
+| Plant once / advance once / harvest once | partial | partial | no | Commit bits are idempotent (`zone-commit.ts:75-77`, `work-orders.ts:1399-1402`); the player sees only a `committed` badge per zone (`field-desk.tsx:836-840`) |
+| Settlement is idempotent with an existing receipt | partial | partial | no | Zoned harvest settles per zone (`crop-zone-commit.ts:316-700`) and a recompute is a no-op (`zone-commit.ts:72-77`); no receipt with an id is surfaced |
+| Plan preview with totals before Confirm | no | no | no | Generic dry-run exists for tools that accept it (`action-catalog.ts:2651`), but no zone plan rows or totals are rendered |
+| Seed picker with stock and units | partial | partial | no | Plant dialog has seed units and variety hints (`action-fields.ts:519-543`); no zone-aware picker |
+| Filter the zone plan by acted/skipped | no | no | no | No filter control exists |
+| Per-zone settlement receipt and double-settle guard | no | no | no | No receipt component; the zone board shows a commit badge only (`field-desk.tsx:836-840`) |
+| Season report Zone lifecycle evidence | partial | partial | no | The spatial recap has a `Zone strips` row and a `Burn threshold` row (`season-recap.ts:707-723`, `:739-753`), not a lifecycle card |
+| Zone alerts with cause chains | partial | partial | no | `buildZoneAlerts` exists (`zone-observability.ts:544-607`) but is reachable only through `get_zone_alerts` (`observability.ts:1529-1551`), a button on the Field desk (`field-desk.tsx:657-658`, `:1012-1020`) |
 
-Legend: yes = the mode can do this today; partial = a fragment exists but not the player-facing requirement (a raw tool read reachable from More tools counts as partial); no = nothing in that mode.
+Legend: yes = the mode can do this today; partial = a fragment exists but not the player-facing requirement (a raw tool read counts as partial); no = nothing in that mode.
 
 ## Gaps
 
-- `src/_astro/src/game/view-model.ts:130` `fieldTiles` keeps only id, label, crop, stage and acres, so the zone array already published at `observe.ts:3721` never reaches the map or the field card.
-- `src/_astro/src/components/game/field-desk.tsx:98` `scalarEntries` recurses only plain objects (`:120`), so `zones` (an array) contributes nothing; the field hints at `:160` cannot show per-zone state.
-- `src/_astro/src/components/game/action-dialog.tsx:202` hides any optional argument behind the Expert JSON editor; a student has no zone picker, no per-zone row and no skip reason before pressing `Do it`.
-- The fanout plan is computed at commit time (`registry-work-orders.ts:292` `headlineSkips`), so the first time a student learns a zone will be skipped is after the work is booked.
-- `src/farmbench/engine/observe.ts:1651` `WorkOrderObservation` omits `committedZones`, so the UI cannot show which zones settled or link a repeat to the existing receipt.
-- No component renders a settlement receipt per zone; `ZonedHarvestSettlement` travels as a tool envelope detail and is shown as an unlabelled `key: value` list in the journal.
-- `src/_astro/src/game/glossary.ts` has no "zone" or "fanout" entry, so the first-use explanations have no home.
-- The AI cockpit job view (`AIScreen.tsx:735`) shows day and phase only; no fanout plan, skipped zones or settlement ids.
+- No fanout verbs. The Guided Farm catalog offers `Plant a crop` and `Harvest a field` (`action-catalog.ts:153-163`, `:259-268`); neither is presented as "Plant all zones" or "Harvest all zones", and the zone args never reach the dialog's input list because only `extraInputs` and curated fields are claimed (`action-catalog.ts:2615-2628`).
+- No plan dialog. There is no row-per-zone preview, no skip-reason list, no totals footer and no filter. The engine's `headlineSkips` ordering (`zone-fanout.ts:172-178`) is never shown to a player.
+- No mixed-field notice copy. `language.ts` maps only `CONTROL_ZONE_BLOCK` (`:65-66`); the `MIXED_FIELD_USE_ZONE_TOOL` message arrives as a raw engine string.
+- No settlement receipt. The `committed` badge (`field-desk.tsx:836-840`) records that a zone committed, but not the amount, quality or a settle-once id, and a repeat gives no "already settled today" state.
+- Zone alerts are buried behind a tool button and their `causeChain`, `requires` and `enablingTool` fields (`zone-observability.ts:473-491`) are not rendered; the generic alerts feed in the journal is a different projection (`journal-panel.tsx:488-537`).
+- The Zone board has no crop column and defaults a missing acreage to `0` (`field-desk.tsx:606-609`), so a zone with unpublished acres reads as zero rather than unavailable - the opposite of the prompt's "never shown as fallow".
+- Bounded projections truncate silently: `zoneQualityMap` sorts and slices to `MAX_DESK_ARRAY` (`observation.ts:3840-3850`), so a zone past the cap reads "not settled" (`field-desk.tsx:843-845`) with no disclosure.
+- No per-zone NAV or value line in the game; `zoneGrowingLines` exists engine-side (`zone-observability.ts:137-247`) but the dashboard shows only the field-level NAV.
 
 ## Proposed UX
 
-- **Field card zone list:** under the selected field, one row per zone: zone id, acres, crop chip, stage, days in stage, and a state chip with icon plus word (`planted`, `ready`, `fallow`, `different crop`, `unavailable`). A footer reconciles acres: "Zones 118 ac + headland 2 ac = field 120 ac".
-- **Zone verbs:** `Plant all zones` and `Harvest all zones` on the field card beside the whole-field verbs. `Plant all zones` opens the plan.
-- **Fanout plan dialog:** a table with one row per zone - `will plant`, `skip: already planted`, `skip: different crop`, `skip: still growing` - a total acreage line and an amber notice "Mixed field - 2 zones will be skipped" before the confirm button. Skipped rows are sorted first.
-- **Settlement receipt:** after commit, one receipt per zone with the amount, unit, quality and a `settled once` id; the field card totals are derived from the receipts and shown as "Total from 3 receipts".
-- **Double-settle guard:** pressing Harvest on a settled zone shows "This zone is already settled today" with a link that opens the existing receipt instead of counting again.
-- **Evidence card:** in the season recap, rows for Plan coverage, Plant once, Advance once, Harvest once, Settle once and Totals reconcile, each `pass`, `fail` or `unavailable`.
-- **Unavailable state:** when the engine publishes no zone crop, the row says "Zone state unavailable" with a reason, never `fallow`.
-- **Primary flow:** select field -> read the zone list -> `Harvest all zones` -> review the plan and skips -> confirm -> read the per-zone receipts -> act on any skipped zone from the notice.
+- **Field card zone list (selected field):** rows of zone, acres, crop chip, stage with days in stage, and state ("planted", "ready", "fallow", "different crop"), reading from the Zone board data with a crop column added.
+- **Two verbs on the field action dock:** `Plant all zones` and `Harvest all zones`, enabled only when the field has zones. Each opens the same plan dialog.
+- **Fanout plan dialog:** a table with one row per zone - `will plant`, `skip: already planted`, `skip: different crop`, `skip: still growing` - with a filter select (`All 6`, `Will act 3`, `Skipped 3`) and counts. A seed picker (crop, stock, unit) applies to every planted zone. The footer totals zones to act, acres, seed units and crew cost, repeats every skip reason, and Confirm is the only commit.
+- **Mixed-field notice:** before Confirm, an amber strip: "2 zones will be skipped: B is already planted; D has a different crop." After the fanout, the same strip sits above the receipts with a `Do the skipped zones` button.
+- **Settlement receipt:** per zone, amount, quality and "settled once, receipt #... on day 88"; a repeat shows "This zone is already settled today" with a link to the existing receipt.
+- **Season report Zone lifecycle evidence card:** rows `Plan coverage`, `Plant`, `Advance`, `Harvest`, `Settlement`, each pass, fail or unavailable.
+- **Primary flow:** select the field -> read the zone list -> `Harvest all zones` -> review the plan and skips -> Confirm -> per-zone receipts -> act on the skipped zones from the notice.
 
 ## Data and server needs
 
-- Type the field `zones` array in `TurnContext` (currently `fields: readonly unknown[]`, `protocol.ts:1191`) as `{ id, acres, cropId, stage, daysInStage, status, gddAccrued, gddTarget, plantedDay }`.
-- Publish `committedZones` and per-zone settlement ids on `WorkOrderObservation` (`observe.ts:1651`) so the UI can show settle-once state and link a repeat to the receipt.
-- Add a `zonePlan` preview payload for plant/harvest: `{ fieldId, verb, rows: [{ zoneId, acres, action: 'apply'|'skip', reason }], totalAcres, mixedField: boolean }`, computed by the existing `planPlantFanout`/`planHarvestFanout`.
-- Forward `notices` (`observe.ts:1831`) so the mixed-field notice can be shown in the briefing.
-- Add zone rows to `get_field_status` consumers in the dashboard, or reuse the existing `include_zones` output (`observability.ts:525`) through a desk projection rather than raw details.
-- Keep settlement math engine-owned; the UI displays receipts and sums, and every total must be derivable from the receipts.
+- Zone rows already flow through `ZoneView` (`protocol.ts:3559-3567`) and `ZoneRow` (`field-desk.tsx:510-536`); add `cropId`, `daysInStage` and an explicit `available: false` state so a missing value is never `0`.
+- A fanout plan preview: call `plant_field`/`harvest_field` with `scope: 'all'` as a dry run (`field-work.ts:221-281`) and project `ZoneOutcomeLine[]` (`zone-fanout.ts:146-152`) as plan rows with totals.
+- A settlement receipt projection per zone: `{ zoneId, receiptId, day, amount, quality, settledOnce }` from the zoned harvest settlement (`crop-zone-commit.ts:316-700`), plus the existing `committedZones` bits (`work-orders.ts:447-455`).
+- Mixed-field notices mapped in `language.ts` beside `CONTROL_ZONE_BLOCK`, with per-code plain sentences for `ZONE_NOT_MATURE`, `ZONE_FAILED`, `ZONE_PHI_BLOCKED`, `ZONE_NOT_FOUND` and `MIXED_FIELD_USE_ZONE_TOOL`.
+- Zone alerts from `get_zone_alerts` projected into the journal with `causeChain`, `requires` and `enablingTool` (`zone-observability.ts:473-491`).
+- Disclose the bounded-array cap in the Zone board when `qDayByZone` is truncated.
 
 ## Accessibility
 
-- Zone states use an icon plus a word, never colour alone.
-- The plan is a table with skip reasons in plain language and a summary line; keyboard moves row by row and reads each reason.
+- Zone states use an icon and a word, never colour alone; each row's accessible name includes the zone, crop and action or skip reason.
+- The plan is a table with plain-language skip reasons and a summary line; the filter is a labelled select with counts.
 - Receipt amounts carry units and tabular figures.
-- Reduced motion: no field-wide sweep; zones update individually with a static chip change.
-- "Fanout" is explained on first use as "do the same job in every zone" through the glossary.
+- Reduced motion: no field-wide sweep; zone rows tick individually with a static fallback.
+- "Fanout" is explained on first use as "do the same job in every zone".
+- At 360 px the zone plan becomes one stacked card per zone with no horizontal overflow; plant and harvest buttons are 44 px.
+- Axe-clean with the fanout dialog open; focus returns to the field action after close.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows a field can hold zones with different crops.
-- **Likely misconception:** "Harvest all harvests everything in the field." The plan lists the skips and the notice repeats them after commit.
+- **Likely misconception:** "Harvest all harvests everything in the field." The plan corrects it by listing the skips, and the notice repeats them.
 - **First success:** planting every empty zone in one confirmation.
-- **Teaching order:** zone list, fanout plan, mixed-field notice, settlement receipt.
-- **Safe practice:** a practice field; the plan preview is not a commitment and can be closed without booking.
+- **Teaching order:** zone list, fanout plan, mixed-field notice, receipt.
+- **Safe practice:** a practice field; the plan preview is not a commitment.
 
 ## Usability risks
 
-- **A zone is skipped silently** - prevention: the plan's skip rows and the mixed-field notice before confirm; recovery: act on the skipped zone from the notice.
-- **Settlement double-counts** - prevention: a `settled` badge and the idempotent `committedZones` receipt; recovery: open the existing receipt.
-- **Trust risk: the field total disagrees with the zone receipts** - prevention: totals are derived from receipts and the evidence card reconciles them; recovery: file a finding from the mismatch row.
-- **A different-crop zone is mistaken for ready** - prevention: the crop chip appears in the plan; recovery: filter the list by ready state.
+- **A zone is skipped silently** - prevention: the mixed-field notice and the plan; recovery: act on the skipped zone from the notice.
+- **Settlement double-counts** - prevention: a settled badge and an idempotent receipt; recovery: show the existing receipt.
+- **Trust risk: the total harvest count disagrees with the zone receipts** - prevention: totals derived from receipts; recovery: the evidence card.
+- **A different-crop zone is mistaken for ready** - prevention: the crop chip in the plan; recovery: filter by ready state.
+- **A missing acreage reads as zero** - prevention: an unavailable state, never 0; recovery: open the zone detail.
+- **A settlement id reads as a raw engine id** - prevention: "settled once, receipt #... on day 88"; recovery: the id opens the receipt.
 
 ## Emotional experience and pacing
 
-- **Before:** pride in a varied patchwork field.
-- **During:** reviewing the plan and understanding each skip.
-- **After:** satisfaction from the receipts; mild annoyance at a skip, with a clear next step.
+- **Before:** pride in a varied field.
+- **During:** reviewing the plan and understanding the skips.
+- **After:** satisfaction from the receipts, with a clear next step for any skip.
 - **Peak and ending:** the full-field plan executing once is the peak; the ending is a settled field with no double counts. Remove the fear of missing a zone.
 
 ## Juice and feedback moments
@@ -100,7 +106,7 @@ Legend: yes = the mode can do this today; partial = a fragment exists but not th
 - **Plan fans out** (level 1): zone rows tick in order; reduced motion: instant; sound: none.
 - **Mixed notice** (level 2): skipped zones get an amber chip with a reason; reduced motion: static; sound: one gentle note, opt-in.
 - **Settlement receipt** (level 2): each zone's receipt stamps and the total adds up; reduced motion: static; sound: a paper stamp, opt-in.
-- **All zones settled** (level 3): a full-field seal; reduced motion: static seal; sound: a warm chime, opt-in.
+- **All zones settled** (level 3, milestone): a full-field seal; reduced motion: static; sound: a warm chime.
 
 ## Open questions
 
@@ -118,27 +124,16 @@ Legend: yes = the mode can do this today; partial = a fragment exists but not th
 - [ ] Each zone settles at most once, and a repeat shows the existing receipt.
 - [ ] A skipped zone is visible in the notice and the journal.
 - [ ] Zone crop state is shown per zone, not only as a field total.
-- [ ] Unavailable zone state is labelled, never shown as fallow.
+- [ ] Unavailable zone state is labelled, never shown as fallow or zero.
 - [ ] Evidence rows are pass, fail or unavailable.
+- [ ] The seed is chosen from a picker with crop, stock and units, and the plan filter shows counts for acted and skipped zones.
+- [ ] The plan's deal (zones, seed units, crew cost, skip reasons) is visible before Confirm, and the fanout ends in per-zone receipts.
+- [ ] No zone id, settlement id or tool name appears as a bare label on the field card; ids live in the receipt's detail line.
+- [ ] At 360 px the plan has no horizontal overflow, action buttons are 44 px, and axe is clean with the dialog open.
+- [ ] A test names the behaviour: harvesting a mixed field settles each ready zone once and a repeat shows the existing receipt.
 
 ## Core dependencies (out of scope)
 
-- The zonal crop lifecycle, fanout planning and settlement are engine-owned (`crop-zones.ts`, `zone-fanout.ts`, `crop-zone-commit.ts`).
-- Zone geometry, strip assignment and per-zone completion are engine-owned (`field-zones.ts`, `grid-tick.ts`).
-- Acreage and headland rules are engine-owned; the UI only reconciles the totals the engine publishes.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
-- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
-- **Still open:**
-  - `src/_astro/src/game/view-model.ts:130` `fieldTiles` keeps only id, label, crop, stage and acres, so the zone array already published at `observe.ts:3721` never reaches the map or the field card.
-  - `src/_astro/src/components/game/field-desk.tsx:98` `scalarEntries` recurses only plain objects (`:120`), so `zones` (an array) contributes nothing; the field hints at `:160` cannot show per-zone state.
-  - `src/_astro/src/components/game/action-dialog.tsx:202` hides any optional argument behind the Expert JSON editor; a student has no zone picker, no per-zone row and no skip reason before pressing `Do it`.
-  - The fanout plan is computed at commit time (`registry-work-orders.ts:292` `headlineSkips`), so the first time a student learns a zone will be skipped is after the work is booked.
-  - `src/farmbench/engine/observe.ts:1651` `WorkOrderObservation` omits `committedZones`, so the UI cannot show which zones settled or link a repeat to the existing receipt.
-  - No component renders a settlement receipt per zone; `ZonedHarvestSettlement` travels as a tool envelope detail and is shown as an unlabelled `key: value` list in the journal.
-  - `src/_astro/src/game/glossary.ts` has no "zone" or "fanout" entry, so the first-use explanations have no home.
-  - The AI cockpit job view (`AIScreen.tsx:735`) shows day and phase only; no fanout plan, skipped zones or settlement ids.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.
+- The zonal crop lifecycle, fanout planning and settlement are engine-owned (`engine/zone-fanout.ts`, `engine/crop-zone-commit.ts`).
+- Zone geometry and per-zone completion are engine-owned (`engine/spatial/grid-tick.ts`, `engine/scheduler/zone-commit.ts`).
+- Zones and variable-rate application are not available under Standard, and the UI must say so rather than imply them.

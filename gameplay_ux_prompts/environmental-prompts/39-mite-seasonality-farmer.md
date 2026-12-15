@@ -43,6 +43,10 @@ You are the beekeeper with the magnifier and the calendar, catching the mite cur
 | Sell honey | Market > Sell | Lot | Ticket with any residue block |
 | Review the season | Season recap | - | Treatment dates vs colony and sales outcomes |
 
+- Hive and treatment fields are pickers: each hive shows its load and withdrawal state, and each treatment shows efficacy as an estimate, treatment days and withdrawal days before selection.
+- The forced-treatment dialog requires a typed confirm (the word shown beside the field), and its Confirm button stays disabled until the text matches, with the mismatch stated inline.
+- The lot list is a table with a sort and a filter by status, so a condemned lot is never buried in a long scroll.
+
 ## Screens and panels
 
 - **Mite trend:** a line over the year with the brood-rearing band shaded behind it, the action guide line, and treatment dates as markers.
@@ -60,6 +64,8 @@ You are the beekeeper with the magnifier and the calendar, catching the mite cur
 - **After commitment:** the mite reduction, the withdrawal start, the lot flags and journal lines.
 - **Warnings:** load above the guide, a treatment that would condemn a lot, a withdrawal ending soon, a lot nearing sale.
 - **Never hide:** that the mite load is an estimate, or that a condemned lot cannot be sold.
+- **The deal is visible before commitment:** the treatment planner shows efficacy (estimate), treatment days, withdrawal days, and the lots at risk with their kg and value before Treat is pressed; forced treatment adds the standing hit.
+- **In-dialog receipt:** the treatment receipt stays in the planner - mite before/after, withdrawal end date, condemned lots line by line - rather than a toast and a closed dialog.
 
 ## Progression and unlocks
 
@@ -88,6 +94,8 @@ You are the beekeeper with the magnifier and the calendar, catching the mite cur
 - Treatment and withdrawal days are shown as numbers plus dates.
 - Reduced motion: the trend does not draw itself; it appears complete.
 - Forced treatment requires an explicit confirm that is keyboard reachable.
+- The typed confirm is a labelled text field with the required word in its description; Escape cancels with a discard guard, and focus returns to the hive card.
+- Mite load, kg and money use tabular figures with their units, and the trend's table alternative matches the visible summary at 360 px with no horizontal overflow (axe serious/critical clean).
 
 ## Player mental model and learnability
 
@@ -103,6 +111,8 @@ You are the beekeeper with the magnifier and the calendar, catching the mite cur
 - **Treating with honey on without noticing** - prevention: the planner lists the lots and requires an explicit override; recovery: the condemned receipt is itemized.
 - **Withdrawal forgotten at sale** - prevention: the lot list and sale ticket carry the block; recovery: the countdown is visible.
 - **Missing the seasonal window** - prevention: the board shows the brood band and a "window closing" chip.
+- **A lot in withdrawal reads as clean because its status column is cut off** - prevention: the status word leads the row and the sale button is disabled with "in withdrawal until <date>"; recovery: the withdrawal calendar lists the end date.
+- **The forced-treatment confirm is bypassed by Enter in the text field** - prevention: Enter in the confirm field does not submit, only the enabled Confirm button does; recovery: the receipt is itemized if it was submitted.
 
 ## Emotional experience and pacing
 
@@ -134,6 +144,11 @@ You are the beekeeper with the magnifier and the calendar, catching the mite cur
 - [ ] Forced treatment previews condemned lots and the standing hit.
 - [ ] Condemned lots cannot be sold; clean lots settle.
 - [ ] Uncontrolled mites reduce colony strength and honey.
+- [ ] No raw tool name, JSON or lot id appears on a player surface; the planner shows efficacy, withdrawal and lots at risk before commitment, and treatment ends in a receipt.
+- [ ] Treatment days and withdrawal days are bounded numbers with dates, the mite load is labelled a sampled estimate, and a hive without a sample reads "no sample this week", never zero mites.
+- [ ] The forced-treatment dialog requires the typed confirm, cannot be submitted while the text mismatches, and returns focus on cancel.
+- [ ] The mite board, planner and lot list have no horizontal overflow at 360 px and pass axe with no serious/critical violations.
+- [ ] A test names the behaviour: treating raises the withdrawal timer and flags the lots, and a condemned lot's sale button is disabled with its reason.
 
 ## Core dependencies (out of scope)
 

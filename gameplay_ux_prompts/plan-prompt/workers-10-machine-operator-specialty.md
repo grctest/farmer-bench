@@ -40,6 +40,7 @@ You are the one who keeps the iron moving. You match the right operator to the r
 | Refuel | Machine card → Fuel | litres | Fuel gauge clears the reserve |
 | Lay up or warm up | Machine card → Seasonal | lay up / warm up | Season state changes and the scheduler reflects it |
 | Book a contractor | Work order → Capacity short | service, window | Contractor job created with cost and availability |
+| Pick the operator | Work order → Operator | operator from the crew list with status | Busy or off-shift operators stay listed with the reason they are unavailable |
 
 ## Screens and panels
 
@@ -57,6 +58,8 @@ You are the one who keeps the iron moving. You match the right operator to the r
 - **Warnings:** "Machine grounded: condition below 40." "Fuel below reserve." "Header doesn't match corn." "Concave outside the window: loss will rise." "This operator is already on a job."
 - **After commitment:** a journal line, updated machine hours and condition, a field progress bar, and a loss or delay line if the settings or weather hurt the result.
 - A blocked bind always names the exact gate and the next valid action.
+- **The deal, visible before commitment:** the summary restates machine, operator, field, hours, fuel, wear, loss and cost, and Review is the only way to spend them.
+- **In-dialog receipt:** after the order runs, the builder shows the settled lines - hours used, fuel burned, wear added, loss and cost - with "Do another order" and "Done", so the outcome never arrives only as a journal line.
 
 ## Progression and unlocks
 
@@ -90,6 +93,8 @@ You are the one who keeps the iron moving. You match the right operator to the r
 - Units follow Settings (acres/hectares, litres/gallons, mph/km/h) with exact values kept internally.
 - Reduced motion stops the field progress animation; the progress text remains.
 - Machine compatibility lists can be read as a table, not only as chips.
+- Header picker, combine sliders and the summary are reachable in one keyboard tab order, at 360 px the builder stacks to one column with no horizontal overflow, and the bind and review buttons keep 44 px targets.
+- Axe reports no serious or critical violations with the work order builder open, and each control's accessible name matches its visible label ("Concave", "Fan", "Ground speed"), not the engine argument name.
 
 ## Player mental model and learnability
 
@@ -105,6 +110,8 @@ You are the one who keeps the iron moving. You match the right operator to the r
 - **Ignoring a grounded machine** - prevention: the condition ring shows the band and the bind is blocked below 40; recovery: `Repair`.
 - **Skipping service** - prevention: "Service due in 6 h" on the card and a breakdown-risk warning; recovery: `Service now` or go with the risk shown.
 - **Assuming the contractor fallback is the same economy** - prevention: the fallback card prices the custom crew separately; recovery: compare both in the summary.
+- **Reading the harvest loss estimate as settled** - prevention: loss is labelled as an estimate with its basis beside the number; recovery: the post-run result line shows actual loss and the difference.
+- **A combine slider accepting an out-of-window value** - prevention: the slider is bounded with the green window marked and the loss warning shown inline; recovery: the value clamps on blur with the reason, and Review stays blocked until it is inside the window.
 
 ## Emotional experience and pacing
 
@@ -134,6 +141,11 @@ You are the one who keeps the iron moving. You match the right operator to the r
 - [ ] Capacity shortfall offers a priced contractor fallback instead of silently dropping work.
 - [ ] Engine hours, condition and service due dates are visible on the machine card at all times.
 - [ ] Rejected orders consume no fuel or engine hours and mint no crop work.
+- [ ] No raw tool name, argument name, JSON or id appears on the work order builder; headers and operators are named, not keyed.
+- [ ] Every combine setting is bounded with a unit, a default and the green window marked; the loss figure is labelled an estimate.
+- [ ] The summary shows current machine state (hours, condition, fuel) beside each choice, and the whole deal is visible before Review.
+- [ ] The completed order ends in an in-dialog receipt with hours, fuel, wear, loss and cost, and a "Do another order" action.
+- [ ] At 360 px the builder has no horizontal overflow, axe reports no serious/critical violations, and a test fails if the header gate stops explaining itself.
 
 ## Core dependencies (out of scope)
 

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { repositoryRoot } from '../paths.ts';
 import type { JobRequest } from '../protocol.ts';
@@ -19,6 +20,17 @@ function cliEntryPath(): string {
 
 function pushFlag(argv: string[], flag: string, value: string | number): void {
   argv.push(flag, String(value));
+}
+
+/**
+ * Unique season id for server-launched jobs.
+ *
+ * Season manifests, progress journals and attempt run ids are all keyed by
+ * season id, so two concurrent jobs sharing the CLI default would overwrite
+ * each other and could resume the wrong season.
+ */
+function generatedSeasonId(): string {
+  return `web-${randomUUID().slice(0, 8)}`;
 }
 
 export function buildJobCommand(
@@ -55,15 +67,31 @@ export function buildJobCommand(
       pushFlag(argv, '--perturbation', request.perturbation);
       summary.push('--perturbation', request.perturbation);
     }
-    return { kind: 'run', argv, argvSummary: summary.join(' ') };
+    if (request.driver === 'ai' && request.sessionSpanDays !== undefined) {
+      pushFlag(argv, '--session-span', request.sessionSpanDays);
+      summary.push('--session-span', String(request.sessionSpanDays));
+    }
+    const seasonId =
+      request.driver === 'ai'
+        ? (request.seasonId ?? generatedSeasonId())
+        : undefined;
+    if (seasonId !== undefined) {
+      pushFlag(argv, '--season', seasonId);
+      summary.push('--season', seasonId);
+    }
+    return {
+      kind: 'run',
+      argv,
+      argvSummary: summary.join(' '),
+      ...(seasonId === undefined ? {} : { seasonId }),
+    };
   }
 
   argv.push('season');
   summary.push('season');
-  if (request.seasonId !== undefined) {
-    pushFlag(argv, '--season', request.seasonId);
-    summary.push('--season', request.seasonId);
-  }
+  const seasonId = request.seasonId ?? generatedSeasonId();
+  pushFlag(argv, '--season', seasonId);
+  summary.push('--season', seasonId);
   pushFlag(argv, '--provider', request.provider);
   summary.push('--provider', request.provider);
   for (const model of request.models) {
@@ -97,15 +125,23 @@ export function buildJobCommand(
     pushFlag(argv, '--difficulty', request.difficulty);
     summary.push('--difficulty', request.difficulty);
   }
+  if (request.sessionSpanDays !== undefined) {
+    pushFlag(argv, '--session-span', request.sessionSpanDays);
+    summary.push('--session-span', String(request.sessionSpanDays));
+  }
   if (request.resume === true) {
     argv.push('--resume');
     summary.push('--resume');
+  }
+  if (request.allowSmallSample === true) {
+    argv.push('--allow-small-sample');
+    summary.push('--allow-small-sample');
   }
   pushFlag(argv, '--data-dir', options.dataDir);
   return {
     kind: 'season',
     argv,
     argvSummary: summary.join(' '),
-    ...(request.seasonId === undefined ? {} : { seasonId: request.seasonId }),
+    seasonId,
   };
 }

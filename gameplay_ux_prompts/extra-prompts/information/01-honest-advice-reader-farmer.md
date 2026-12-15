@@ -41,6 +41,10 @@ You are a farmer with a kitchen table full of opinions: the agronomist, the seed
 | Mark to check | Detail drawer | Settlement day | Creates a check card in the journal |
 | Open settlement check | Journal | Advice id | Realized value, absolute error and a plain-language verdict |
 
+- **Control specificity:** "Ask again" pairs an advisor select (grouped by topic, each option showing last-heard day and confidence band) with a question picker; "Mark to check" is a settlement-day picker bounded to the chosen field's settlement window, never a free-text day.
+- **Bounds, units, defaults:** the settlement day defaults to the field's next settlement and cannot be set before today; confidence and error are read-only displays with their units (±t/ha), never editable numbers.
+- **Picker over id:** the advisor is chosen from the catalog's names and topics and the check card is created from the tip row, so neither an advisor id nor a tip id is ever typed.
+
 ## Screens and panels
 
 - **Advice inbox:** one card per tip with a source crest, a confidence chip, an age chip ("3 days old") and the claim in one sentence.
@@ -57,6 +61,8 @@ You are a farmer with a kitchen table full of opinions: the agronomist, the seed
 - **At settlement:** the check card shows realized minus advised, labeled as a settled value, never as an estimate.
 - **Warnings:** "This tip is older than the crop stage it describes" and "This source has a strong optimistic bias".
 - **Never hide:** the age, the source, the withheld marker, or the fact that a number is an estimate.
+- **In-dialog receipt:** after "Ask again" or "Pin to plan", the drawer keeps a receipt line - advisor, question, fee or wait, and what was created - until dismissed, with a "Read another tip" action.
+- **The deal is visible before commitment:** the "Ask again" preview shows the advisor's fee or wait, their accuracy band and bias word, and the age of the tip it will replace, in one block above the button.
 
 ## Progression and unlocks
 
@@ -87,6 +93,8 @@ You are a farmer with a kitchen table full of opinions: the agronomist, the seed
 - Reduced motion turns off the settlement draw; sound is opt-in and never the only channel.
 - The drawer is keyboard reachable, traps focus and returns focus to the tip row on close.
 - "Absolute error" is explained once in a tooltip as "how far the tip was from the truth, in either direction".
+- At 360 px the inbox, source catalog and drawer stack in one column with no horizontal overflow; source crests, confidence chips and pin buttons are 44 px targets.
+- Accessible names match the visible chip text (source, confidence band, "3 days old") and axe reports no serious or critical violations with the drawer open.
 
 ## Player mental model and learnability
 
@@ -102,6 +110,8 @@ You are a farmer with a kitchen table full of opinions: the agronomist, the seed
 - **A confidence chip is read as a chance of profit** - prevention: the chip says "confidence in the estimate", not "chance of success"; recovery: the settlement card shows what confidence actually tracked.
 - **A precise-looking error is treated as a guarantee** - prevention: error appears as ± with units and an "estimate" label; recovery: the check card compares it with realized outcomes.
 - **Trust risk: a source ranking looks like truth** - prevention: no hidden-truth column exists and the drawer names what is withheld; recovery: switching sources shows the disagreement.
+- **An advisor is greyed out with no reason** - prevention: an unavailable advisor stays in the list with its phase and a reason line; recovery: the drawer offers a reminder chip for the phase it returns.
+- **A missing error is read as zero error** - prevention: "no error published" is a distinct qualitative state, never a 0 or a dash; recovery: the settlement card marks the tip unscoreable and explains why.
 
 ## Emotional experience and pacing
 
@@ -131,6 +141,11 @@ You are a farmer with a kitchen table full of opinions: the agronomist, the seed
 - [ ] No screen, tooltip or journal line exposes the concealed truth, directly or by reconstruction.
 - [ ] A tip without a published error shows an honest qualitative state, not a made-up number.
 - [ ] Settlement checks compare advice with realized outcomes on the same field.
+- [ ] No advisor id, tip id or raw tool name appears in the inbox, drawer or journal; sources read as the catalog's name and topic.
+- [ ] The settlement-day input is bounded to the field's settlement window and defaults to the next settlement; confidence and error are display-only with units.
+- [ ] The "Ask again" preview shows fee or wait, accuracy band and bias before the player spends, and the drawer keeps a receipt afterwards.
+- [ ] A test asserts that published error plus a later outcome cannot reconstruct the concealed truth.
+- [ ] At 360 px the inbox, catalog and drawer have no horizontal overflow, and axe is clean with the drawer open.
 
 ## Core dependencies (out of scope)
 

@@ -45,6 +45,9 @@ You are the keeper of the calibration ledger. A band is green for exactly two ho
 | Remove the probe | Probe banner > Remove | - | Review gone; acceptance re-evaluates |
 | File a finding | Calibration > File finding | Band or review | A finding attached to the run |
 
+- **Control notes:** the band is chosen from a table with metric and range, never a typed band id; the probe is a three-way picker (range, sourceVersion, expired) with the expectation under it, and Remove is available only from the probe banner.
+- **Bounds and defaults:** observed values, ranges and dates use a fixed format with units; the probe defaults to the first out-of-range band and attaches to one band only.
+
 ## Screens and panels
 
 - **Band table:** band id, metric, observed value with unit, valid range, state (in range / out of range / waived / rejected), and the review id keeping it green if any.
@@ -61,6 +64,8 @@ You are the keeper of the calibration ledger. A band is green for exactly two ho
 - **Honest unavailable:** if a review has no expiry or no sourceVersion recorded, the row says "not recorded - cannot be validated" and the band does not count as waived.
 - **Expiry is visible:** days remaining or "expired N days ago" is shown next to every review, not hidden in a detail view.
 - **Never hide:** an expired review, a wrong-range review, a wrong-sourceVersion review, or an advisory gate.
+- **Deal before commitment:** the out-of-range bands and their claimed reviews are listed before Check acceptance runs, and every probe row says "test".
+- **Receipt in place:** acceptance keeps "4 out of range, 2 properly waived, 1 improperly waived - rejected: B-7 (range)" in the card, with each waived band and its review id.
 
 ## Progression and unlocks
 
@@ -88,6 +93,8 @@ A job may evaluate bands and suggest reviews, but acceptance belongs to the gate
 - Values, ranges and dates are tabular and shown with units; a range is always written as two numbers, not a glyph.
 - Reduced motion: no count-up on the acceptance summary; final counts appear directly.
 - "Band", "deviation review", "sourceVersion" and "waiver" are explained in a tooltip on first use.
+- 360 px: the band table becomes cards, and a range is written as two numbers that wrap rather than overflow.
+- Axe: the waiver drawer is a labelled dialog with focus returned to the band row on close, and the acceptance summary is a live region.
 
 ## Player mental model and learnability
 
@@ -103,6 +110,8 @@ A job may evaluate bands and suggest reviews, but acceptance belongs to the gate
 - **An expired review is overlooked** - prevention: expiry is prominent and the state reads "expired"; recovery: the band returns to failing.
 - **The aggregate hides an improperly waived band** - prevention: the summary expands to band rows; recovery: the rejection names the band and dimension.
 - **An advisory waiver is read as enforced** - prevention: the gate status row says "advisory"; recovery: file a finding.
+- **An expired review overlooked** - prevention: "expired 12 days ago" sits beside the review id in the band row; recovery: remove or renew, and the band returns to failing.
+- **A disabled Check-acceptance with no reason** - prevention: the button runs and reports, or the reason is written under it; recovery: the rejection names the band and the failed dimension.
 
 ## Emotional experience and pacing
 
@@ -135,6 +144,11 @@ A job may evaluate bands and suggest reviews, but acceptance belongs to the gate
 - [ ] The acceptance gate rejects an improperly waived band and names it.
 - [ ] An advisory waiver is labelled and never counted as passing.
 - [ ] Missing scope metadata shows an honest "cannot be validated" state rather than a default pass.
+- [ ] Bands lead with metric and observed value; band and review ids appear in the drawer, not as row titles.
+- [ ] Each scope dimension (range, sourceVersion, expiry) is its own match, mismatch or not-recorded row.
+- [ ] Missing scope metadata reads "cannot be validated", and the band does not count as waived.
+- [ ] The gate row says "enforced at release" or "advisory - does not gate".
+- [ ] At 360 px no horizontal overflow, and axe is clean with a probe review attached.
 
 ## Core dependencies (out of scope)
 

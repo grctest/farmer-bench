@@ -41,6 +41,10 @@ You own a barn and a field. You want to sell the field - but there is a crop gro
 | Sell parcel | Parcel > Sell | Buyer (if any) | Cash posted, parcel leaves the farm |
 | View structure | Holdings > Structures | Structure | Type, value, use, saleable status |
 
+- **Parcel picker:** parcels are chosen from the holdings list by name and acreage with their current crop, never by a typed parcel id; the buyer field, when it exists, is a picker over known buyers.
+- **Blocked sale control:** the Sell button is disabled, not hidden, and its reason ("42 acres of corn, harvest day 240") sits directly under it; the three ways out - Harvest, Abandon the crop, Wait - are buttons beside it.
+- **Numbers with bounds:** the sale sheet's gross, costs and net are read-only engine figures, each with a dollar unit and a label; "Abandon the crop" carries a yield-loss estimate and a confirmation, not a silent click.
+
 ## Screens and panels
 
 - **Holdings overview:** a map or list of parcels with acreage, current crop, structures and estimated value; a structures list with type, condition and value.
@@ -57,6 +61,8 @@ You own a barn and a field. You want to sell the field - but there is a crop gro
 - **After commitment:** journal line ("Sold parcel P-14 (80 acres): gross $X, closing costs $Y, gain $Z, net $N"), cash and net-worth changes.
 - **Warnings:** "A crop is growing here", "This parcel contains your only grain bin", "The capital gain is taxable at settlement".
 - **Never hide:** closing costs, capital gain, or the fact that structures have no sale path.
+- **In-dialog receipt:** the settlement stays in the parcel dialog with the seal, gross, costs, gain and net as money lines, and a link "View the land bucket" - the sale does not disappear into a journal line.
+- **Deal visible before commitment:** the net proceeds, the parcel's expected annual income given up and any structures lost are on the Review step together, so the trade is legible before the deed moves.
 
 ## Progression and unlocks
 
@@ -84,6 +90,8 @@ You own a barn and a field. You want to sell the field - but there is a crop gro
 - Values are tabular with acreage units and currency.
 - The map has a list alternative for screen readers.
 - Reduced motion removes the parcel fly-out animation.
+- Keyboard: the parcel list, the sale sheet, the blocked-sale card's three buttons and the structure list are reachable in order; Escape closes the sale sheet and returns focus to the parcel card.
+- At 360 px the sale sheet's line items and the map/list toggle stack in one column with no horizontal overflow; the map keeps its list alternative and the sale buttons stay 44 px.
 
 ## Player mental model and learnability
 
@@ -99,6 +107,9 @@ You own a barn and a field. You want to sell the field - but there is a crop gro
 - **Expecting structures to sell like land** - prevention: the structure card states "Held asset - contributes to net worth, no sale available" and shows no dead button; recovery: a "what is this worth" link explains its net-worth role.
 - **Reading gross value as the cheque** - prevention: the sale sheet leads with net after closing costs and gain; recovery: the settlement ticket reconciles gross, costs and net against the preview.
 - **Missing that a parcel holds a needed structure** - prevention: a warning names the grain bin before confirmation; recovery: the player can cancel and keep the parcel.
+- **A disabled Sell with an invisible reason** - prevention: the reason is text under the button, tied to it by `aria-describedby`, and the parcel card repeats "42 acres of corn, harvest day 240"; recovery: the same card offers Harvest, Abandon and Wait.
+- **A missing capital-gain figure read as zero** - prevention: when no basis is recorded the sheet says "gain not available - basis missing" rather than $0; recovery: the settlement ticket shows the figure actually used.
+- **A blocked sale that looks like a failed one** - prevention: the block card is a state, not an error toast, and nothing posts; recovery: the card persists until harvested, abandoned or sold.
 
 ## Emotional experience and pacing
 
@@ -129,6 +140,11 @@ You own a barn and a field. You want to sell the field - but there is a crop gro
 - [ ] The settlement ticket reconciles to the preview.
 - [ ] The capital gain and closing costs are visible line items.
 - [ ] A blocked sale leaves the farm unchanged.
+- [ ] No parcel id, tool name or JSON appears on the parcel card or sale sheet; the parcel and buyer are chosen from pickers.
+- [ ] The disabled Sell button carries its reason in visible text, and a missing gain or value is labelled, never shown as zero.
+- [ ] The sale sheet shows net proceeds, lost annual income and any structures lost before confirmation.
+- [ ] The settlement is an in-dialog receipt that reconciles gross, costs, gain and net with the preview.
+- [ ] The parcel-to-sale path is keyboard-complete, axe-clean and free of horizontal overflow at 360 px.
 
 ## Core dependencies (out of scope)
 

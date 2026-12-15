@@ -147,11 +147,9 @@ export const laborPayrollToolEntries: readonly OrderedToolDefinition[] = [
           );
         }
         const remaining = wagesPayable - amountCents;
-        // The Night pass turns any still-accrued wages into a fresh payable,
-        // so a same-day payment must also draw down each worker's accrual or
-        // the same wages become payable twice. Payments are fungible: clearing
-        // min(paid, accrued) in total is exact even when part of the payment
-        // covers an older bill.
+        // The Night pass turns still-accrued wages into a fresh payable, so a
+        // same-day payment must also draw down each worker's accrual or the same wages
+        // become payable twice. Payments are fungible: clearing min(paid, accrued) in total is exact even when part of the payment covers an older bill.
         let toClearCents = Math.min(amountCents, accruedTotalCents);
         const workers = (state.labour?.workers ?? []).map((worker) => {
           if (

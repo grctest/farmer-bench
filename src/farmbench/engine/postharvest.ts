@@ -36,6 +36,7 @@ import { cropShareReservedQuantity } from './market-sale-paths.ts';
 import type { InventoryLotState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
 import {
+  gradedLotExpired,
   isGradedLotId,
   SHELF_LIFE_SPOILAGE_SHARE,
 } from './value-added-processing.ts';
@@ -142,6 +143,22 @@ export interface PostharvestState {
 }
 
 /**
+ * The installed post-harvest line whose NAV structure shares this id, if any.
+ * Purpose: a line is recorded both in `postharvest.lines` and as a `structures`
+ * row under one id, so a structure sale must see the line as occupancy instead
+ * of recovering capital while the capacity stays live. Owner: post-harvest;
+ * Sync: `buildPostharvestLine` is the only writer of both records.
+ */
+export function postharvestLineForStructure(
+  state: FarmState,
+  structureId: string,
+): PostharvestLineState | undefined {
+  return state.extendedSystems?.postharvest?.lines.find(
+    (line) => line.id === structureId,
+  );
+}
+
+/**
  * A graded crop lot with its dated shelf life. Purpose: lets the night spoilage
  * pass and the sale gate age a lot from persisted truth instead of a batch seam
  * that post-harvest output never had. Owner: post-harvest; Sync:
@@ -167,12 +184,9 @@ export const MAX_POSTHARVEST_LINES = 8;
 export const POSTHARVEST_PROCESSING_WINDOW_DAYS = 7;
 
 /**
- * Maximum number of day keys retained in `processedKg`. Purpose:
- * the state invariant rejects more than three daily-total keys, so the
- * published seven-day age window must still be capped to three simultaneous
- * keys.
- * Owner: post-harvest; Sync: keep this value equal to the daily-totals bound in
- * the state invariant, and keep `pruneProcessedDays` as the single writer.
+ * Maximum day keys retained in `processedKg`: the state invariant rejects more
+ * than three, so the seven-day age window stays capped. `pruneProcessedDays` is
+ * the single writer.
  */
 export const POSTHARVEST_MAX_RETAINED_DAY_KEYS = 3;
 
@@ -284,12 +298,9 @@ export function kgToLotUnit(
 }
 
 /**
- * Keeps only a bounded rolling window of processed-mass day keys. The age
- * filter uses the seven-day window; the most-recent-three cap keeps the map
- * inside the state invariant even when four processing days fall in that
- * window. Purpose: one authority owns both bounds so a busy week cannot crash
- * the next tick. Owner: post-harvest; Sync: any caller writing `processedKg`
- * must route the final map back through this function.
+ * Keeps only a bounded rolling window of processed-mass day keys: the seven-day
+ * age filter plus a most-recent-three cap that keeps the map inside the state
+ * invariant. Any caller writing `processedKg` routes the final map through here.
  */
 export function pruneProcessedDays(
   processedKg:
@@ -429,6 +440,62 @@ export function buildPostharvestLine(
   };
 }
 
+/** Result of decommissioning one owned post-harvest line. */
+export type PostharvestDecommissionResult =
+  | {
+      readonly ok: true;
+      readonly state: FarmState;
+      readonly data: {
+        readonly lineId: string;
+        readonly kind: PostharvestLineId;
+      };
+    }
+  | {
+      readonly ok: false;
+      readonly code: string;
+      readonly data?: Readonly<Record<string, unknown>>;
+    };
+
+/**
+ * Decommissions one owned post-harvest line, the supported release while its
+ * NAV-bearing structure shares the id; the structure row is retained so
+ * `sell_structure` stays the single salvage-pricing path.
+ */
+export function decommissionPostharvestLine(
+  state: FarmState,
+  lineId: string,
+): PostharvestDecommissionResult {
+  const postharvest = state.extendedSystems?.postharvest;
+  const line = postharvest?.lines.find((entry) => entry.id === lineId);
+  if (line === undefined) {
+    return { ok: false, code: 'UNKNOWN_ID', data: { lineId } };
+  }
+  const processedKg = Object.fromEntries(
+    Object.entries(postharvest?.processedKg ?? {}).map(([dayKey, byLine]) => [
+      dayKey,
+      Object.fromEntries(
+        Object.entries(byLine).filter(([id]) => id !== lineId),
+      ),
+    ]),
+  );
+  return {
+    ok: true,
+    state: {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        postharvest: {
+          lines: (postharvest?.lines ?? []).filter(
+            (entry) => entry.id !== lineId,
+          ),
+          ...(postharvest?.processedKg === undefined ? {} : { processedKg }),
+        },
+      },
+    },
+    data: { lineId, kind: line.kind },
+  };
+}
+
 /** Processes one inventory lot through an installed line. */
 export function processHarvestLot(
   state: FarmState,
@@ -525,10 +592,9 @@ export function processHarvestLot(
     return { ok: false, code: 'CAPACITY_EXCEEDED' };
   }
   const labourCents = Math.round(
-    (profile.labourMinutesPerKg *
+    profile.labourMinutesPerKg *
       consumedKg *
-      POSTHARVEST_LABOUR_CENTS_PER_MINUTE) /
-      60,
+      POSTHARVEST_LABOUR_CENTS_PER_MINUTE,
   );
   const energyCents = Math.round(profile.energyCentsPerKg * consumedKg);
   const costCents = labourCents + energyCents;
@@ -666,12 +732,9 @@ export function processHarvestLot(
 }
 
 /**
- * Ages dated graded lots once past their published shelf life and posts the
- * matching cash-neutral inventory/loss write-down. Purpose: a graded crop lot
- * is an ordinary crop lot for pricing, but its freshness window must still be
- * simulated and recognised by the ledger and the sale gate. Owner:
- * post-harvest; Sync: only lots stamped by `processHarvestLot` and not already
- * spoiled are haircut, so a second night never writes the loss down twice.
+ * Ages dated graded lots past shelf life and posts the cash-neutral write-down;
+ * only lots stamped by `processHarvestLot` and not already spoiled are haircut, so
+ * a second night never writes the loss twice.
  */
 export function advancePostharvestNight(
   state: FarmState,
@@ -681,19 +744,8 @@ export function advancePostharvestNight(
   const expired = state.inventory.filter((lot) => {
     const graded = lot as GradedLotState;
     if (graded.gradedSpoiled === true) return false;
-    if (
-      graded.gradedAtYearIndex === undefined ||
-      graded.gradedAtDay === undefined ||
-      graded.gradedShelfLifeDays === undefined
-    ) {
-      return false;
-    }
-    return (
-      now >=
-      graded.gradedAtYearIndex * 365 +
-        graded.gradedAtDay +
-        graded.gradedShelfLifeDays
-    );
+    // One expiry authority with the sale and processing gates.
+    return gradedLotExpired(graded, now);
   });
   if (expired.length === 0) return state;
   const expiredIds = new Set(expired.map((lot) => lot.id));
@@ -762,7 +814,7 @@ export function disposeExpiredGradedLot(
   if (lot === undefined) return { ok: false, code: 'UNKNOWN_ID' };
   if (
     !isGradedLotId(lot.id) ||
-    (lot as GradedLotState).gradedSpoiled !== true
+    !gradedLotExpired(lot as GradedLotState, clock.yearIndex * 365 + clock.day)
   ) {
     return { ok: false, code: 'PRECONDITION_FAILED' };
   }

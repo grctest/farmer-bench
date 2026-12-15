@@ -71,6 +71,7 @@ import { lotBinTemperatureC } from '../../engine/food-safety.ts';
 import { moistureSettlementPreview } from '../../engine/harvest.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleStatusForLot } from '../../engine/lender.ts';
+import { gradedLotSettlementBlock } from '../../engine/value-added-processing.ts';
 import {
   cropShareReservedQuantity,
   gradeDiscountFromPriceCents,
@@ -126,12 +127,9 @@ const BUYER_RECEIVING_CAPACITY_BU: Readonly<Record<string, number>> =
   );
 
 /**
- * Capacity for one receiving key, cross-checked against the grain-handling
- * catalog. Purpose: an unknown destination falls back to the published
- * elevator slot instead of minting unlimited capacity. Owner: logistics;
- * catalog profiles stay authoritative for moisture/drying, while the per-buyer
- * receiving band is published here. Sync: use the same value in the booking
- * gate, `remainingReceivingBu` and the matrix readout.
+ * Capacity for one receiving key, cross-checked against the grain-handling catalog:
+ * an unknown destination falls back to the published elevator slot. The same value
+ * feeds the booking gate and the matrix readout.
  */
 export function receivingCapacityBu(
   catalog: ToolInvocationContext['catalog'] | undefined,
@@ -228,12 +226,8 @@ export function haulDistanceKm(
 }
 
 /**
- * Canonical receiving key per ranked buyer. Purpose: buyers with distinct
- * receiving bands each get their own booking queue so the second truck can
- * route to a free receiver. Owner: logistics; the ranked buyer id on the lot
- * remains authoritative for premium and standing at settlement. Sync: every
- * key has an entry in `BUYER_RECEIVING_CAPACITY_BU`; unknown buyers keep their
- * own id (the legacy shared-elevator alias is no longer applied).
+ * Canonical receiving key per ranked buyer, so distinct receiving bands get their
+ * own booking queue; the buyer id stays authoritative for premium at settlement.
  */
 const CANONICAL_DELIVERY_DEST: Readonly<Record<string, string>> =
   Object.fromEntries(
@@ -432,13 +426,9 @@ function premiumChannelEligible(
 }
 
 /**
- * Builds comparable buyer terms for the crop from the market catalog and
- * current booking queues, then ranks them with the existing elevator helper.
- * This is what makes haul destination choice a net-revenue decision.
- *
- * Buyer-specific premiums ride the catalog channel's price_premium_pct when
- * set (any channel type, not just direct); regional basis and moisture
- * discounts ride the optional per-buyer overrides.
+ * Builds comparable buyer terms from the market catalog and booking queues, then
+ * ranks them, so haul destination choice is a net-revenue decision. Premiums ride
+ * the catalog channel; basis and moisture discounts ride per-buyer overrides.
  */
 export function rankHaulDestinations(
   state: Parameters<typeof createOperationWorkOrder>[0],
@@ -598,12 +588,8 @@ function nextDeliveryId(
 }
 
 /**
- * Books a delivery window and a haul work order without settling the sale.
- * Purpose: the `sell_spot` scheduling path can bind an explicit truck
- * (`truckId`) rather than leaving the scheduler to choose one. Owner: the
- * logistics tool domain; the truck's own catalog haul capability and load
- * limits are checked before an order exists. Sync: the bound id is echoed in
- * the result and the machine is activated with the same id.
+ * Books a delivery window and a haul work order without settling the sale, binding
+ * an explicit truck after checking its catalog capability and load limits.
  */
 export function scheduleHaulBooking(
   state: Parameters<typeof createOperationWorkOrder>[0],
@@ -1544,6 +1530,20 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        // Graded lots keep their dated shelf life and withdrawal hold at the
+        // elevator ticket too; refuse before pricing or consuming the lot.
+        const gradedBlock = gradedLotSettlementBlock(state, lot, state.clock);
+        if (gradedBlock !== null) {
+          return {
+            state,
+            code: gradedBlock.code,
+            data: {
+              lotId,
+              reason: gradedBlock.reason,
+              enablingTool: gradedBlock.enablingTool,
+            },
+          };
+        }
         const cropId = lot.productId;
         const market = state.market ?? createMarketState();
         const marketCrop = cropId === 'corn_early' ? 'corn' : cropId;
@@ -1586,11 +1586,8 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         const buyerOffer = ranked.find((offer) => offer.buyerId === dest);
         const buyerPremiumCentsPerBu =
           realized.premiumCentsPerBu + realized.basisCentsPerBu;
-        // Lot settlement marks to the engine market price (see the tool
-        // description). A caller quote would let the agent set its own elevator
-        // revenue, so it is accepted for compatibility but never used here.
-        // The no-lot legacy calculator above keeps the caller price because it
-        // posts no ledger entry.
+        // Lot settlement marks to the engine market price, never a caller quote (accepted
+        // for compatibility only). The no-lot legacy calculator keeps it; it posts no ledger.
         const callerPrice = numberArg(input, 'priceCentsPerBu', 0);
         const callerBasis = numberArg(input, 'basisCentsPerBu', 0);
         const callerPremium = numberArg(input, 'premiumCentsPerBu', 0);

@@ -41,6 +41,8 @@ You run a dairy like a manager of a roster. Every cow is a slot with a value and
 | Send to processing | Outlets | Herd, slots | Books processor capacity and a pickup receivable |
 | Read arrival status | Arrival checklist | Herd | Standstill, quarantine, certificate state |
 | Compare outlets | Outlets | Herd | Net per outlet side by side |
+| Set the cull head | Cull card | Herd, head | A bounded whole-number stepper (1 to the herd head, default the flagged head) with the per-head quote and the total updating beside it |
+| Pick the outlet | Cull card > Outlet | Head, outlet | Auction, processor and live sale rows, each with commission, spread, slots and net; a blocked outlet is disabled with its gate named |
 
 ## Screens and panels
 
@@ -57,6 +59,8 @@ You run a dairy like a manager of a roster. Every cow is a slot with a value and
 - **After commitment:** a receipt or purchase line, the stall count, the head and value change, and a journal entry.
 - **Warnings:** empty stall for many days, replacement at a fixed catalog price that undercharges a lactating animal (DC-01), arrival standstill active, processor slots nearly full, withdrawal.
 - **Never hide:** the commission or bid spread, the standstill, or the fact that a purchased milker was priced as a heifer. The UI must display the catalog price as charged and flag the mismatch plainly.
+- **In-dialog receipt:** a cull, sale or purchase keeps its receipt in the dialog - seal, head, outlet, gross, each deduction, net or price, and the stall count after - until the player dismisses it.
+- **Deal before commitment:** the review repeats the quote, the chosen outlet's net, the replacement price and the stall change together with the standstill and certificate gates, and Back keeps the herd and outlet.
 
 ## Progression and unlocks
 
@@ -86,6 +90,8 @@ You run a dairy like a manager of a roster. Every cow is a slot with a value and
 - The quote and the outlet comparison have a text summary.
 - Reduced motion removes row transitions; sound is opt-in.
 - 8th-grade copy; standstill, receivable, commission and bid spread explained on first use.
+- At 360 px the roster becomes one card per cow with no horizontal overflow, and sort controls, outlet rows and steppers keep 44 px targets.
+- Axe reports no serious or critical violations with the cull card and replacement sheet open; each column header and row's accessible name agrees with the visible value.
 
 ## Player mental model and learnability
 
@@ -101,6 +107,8 @@ You run a dairy like a manager of a roster. Every cow is a slot with a value and
 - **The outlet net is read as the quote** - prevention: quote and net per outlet are separate columns; recovery: the comparison explains commissions.
 - **A lactating purchase is priced as a heifer** - prevention: the sheet shows age and lactation and the price basis; recovery: the purchase line flags it and the journal records it.
 - **Trust risk: a gate blocks one outlet but not another** - prevention: the comparison shows the same standstill, quarantine, withdrawal and certificate flags on every outlet; recovery: the blocked column links to the release day.
+- **A missing cull quote reads as $0** - prevention: an unavailable quote shows "quote not published", never $0.00; recovery: the roster marks the cow as not currently quotable and the cull card says why.
+- **Buy is disabled with no visible reason** - prevention: the replacement row names the failing limit (housing full, cash short) on its face; recovery: the empty-stall count and the cash line link to the fix.
 
 ## Emotional experience and pacing
 
@@ -134,6 +142,11 @@ You run a dairy like a manager of a roster. Every cow is a slot with a value and
 - [ ] Auction commission and bid spread are itemized on the net.
 - [ ] Processor slots and pickup receivables are visible and finite.
 - [ ] The season summary separates technical support from economic viability.
+- [ ] No raw tool name, JSON or animal id appears on the roster, cull card or market sheet; herds and outlets are labelled choices.
+- [ ] Cull head is a bounded whole number with its unit and default, and the quote total updates from it.
+- [ ] A blocked outlet is disabled with its gate named, and a missing quote reads "not published", never $0.
+- [ ] The review shows the quote, outlet net, replacement price and stall change before commitment, and ends in an in-dialog receipt.
+- [ ] At 360 px the roster has no horizontal overflow and 44 px targets, axe is serious/critical clean, and Escape closes with focus returned to the roster row.
 
 ## Core dependencies (out of scope)
 

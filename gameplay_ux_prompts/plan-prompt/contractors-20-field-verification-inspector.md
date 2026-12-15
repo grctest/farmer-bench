@@ -42,6 +42,10 @@ You just finished a big field job and you're pretty sure it's good - but "pretty
 | Claim clean-audit credit | Credit card | - | Posts $50 when all gates are clean |
 | Claim ecosystem credits | Credit panel | Operations-log evidence | Accepts or refuses the claim |
 
+- **Check-kind picker:** the eight check kinds are a list of named rows (Dig, Coverage, Loss, Stand count, Spray card, Feed audit, Bin probe, Calibration), each with its gate chips; none is a raw internal name, and the picker is a radio list, not a text field.
+- **Readiness inputs are read-only values:** condition, dig skill and bin moisture are shown with their unit and threshold ("38 / 50", "0.4 / 0.5", "18% / 15% max"); the player never types them.
+- **Evidence picker:** operations-log evidence is chosen from the work order's own log entries by date and description, with the entry id only in a hover title; attaching is a click, not a pasted id.
+
 ## Screens and panels
 
 - **Verification checklist:** eight rows with an icon, a one-line purpose, the gate chips (condition >= 50, dig skill >= 0.5, bin moisture <= 15%) and a "ready / needs attention" state.
@@ -58,6 +62,8 @@ You just finished a big field job and you're pretty sure it's good - but "pretty
 - **Credit:** only after every gate passes; the card shows which gate is still blocking.
 - **Evidence:** a claim without operations-log evidence is refused with "Attach the operations log for this work first."
 - No check can be backdated to a passing state, and repeating a check does not stack credits.
+- **Check receipt:** running a check ends in an in-dialog result receipt - verdict, per-check table, measured vs expected in plain units, rework hours and the credit status - with "Plan rework" and "Done".
+- **Deal before commitment:** before running, the sheet shows what will be compared, each gate's value against its threshold, what failing costs (issue + hours) and whether the $50 credit is still reachable.
 
 ## Progression and unlocks
 
@@ -90,6 +96,9 @@ You just finished a big field job and you're pretty sure it's good - but "pretty
 - Results are announced in a live region, and the issue table has row headers.
 - Reduced motion removes clipboard-check animations; the result text remains.
 - The eight check kinds are described in plain language, not by internal name only.
+- The check sheet and result receipt are keyboard operable: focus starts on the check-kind list, the confirm button is reachable without a pointer, Escape closes and returns focus to the work-order card.
+- At 360 px the gate chips, per-check table and rework rows wrap within one column with no horizontal overflow; "Run check" and the rework buttons are 44 px targets.
+- Axe reports no serious or critical violations with the result card open; PASS / ISSUE FOUND is carried in the accessible name, not just the icon.
 
 ## Player mental model and learnability
 
@@ -105,6 +114,8 @@ You just finished a big field job and you're pretty sure it's good - but "pretty
 - **Expecting an issue to clear on its own** - prevention: the rework tracker keeps the issue open with hours remaining; recovery: it closes only when a later record for the same work shows rework complete.
 - **Claiming ecosystem credits without evidence** - prevention: the panel lists required operations-log evidence and greys the claim until attached; recovery: "Attach the operations log for this work first."
 - **Stacking credits by repeating checks** - prevention: a repeat check says "already verified for today; no additional credit"; recovery: no second credit posts.
+- **A greyed "$50" with no reason** - prevention: the credit card names the blocking gate under the greyed amount; recovery: each gate row links to the check that clears it.
+- **A missing measurement read as passing** - prevention: a gate with no reading says "not measured" and blocks the credit, never showing a blank as 0 or as a pass; recovery: the check sheet says which input is missing.
 
 ## Emotional experience and pacing
 
@@ -136,6 +147,11 @@ You just finished a big field job and you're pretty sure it's good - but "pretty
 - [ ] The result and any credit appear in the journal and can be inspected later.
 - [ ] Repeated checks do not stack credits.
 - [ ] No check changes crop or livestock state directly.
+- [ ] No raw tool name, check-kind id or JSON appears on the checklist; check kinds read as plain names.
+- [ ] Gate chips show each measured value against its threshold with a status word, before a check runs.
+- [ ] A check ends in an in-dialog result with the per-check table and rework hours, not a toast.
+- [ ] The $50 credit stays unavailable with the blocking gate named until every gate is clean.
+- [ ] A 360 px render of the result card has no horizontal overflow, and axe reports no serious or critical violations.
 
 ## Core dependencies (out of scope)
 

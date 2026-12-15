@@ -41,6 +41,8 @@ You draw zones with very different acreage and the map answers in rows: the big 
 | Confirm the layout | Field setup > Save | - | New strips with a balanced total |
 | Read the zero-row notice | Zone list | Zone | Why the zone has no cells and what to do |
 | Open Strip geometry evidence | Season report > Strip geometry evidence | Season | Pass, fail or unavailable per guarantee |
+| Edit zone acres | Field setup | Acres | A bounded number per zone with units, the remaining acreage shown, and the total clamped to the field |
+| Read a strip range | Zone list | Zone | "Rows 1-17, columns 1-12" in text with the covered cell count |
 
 ## Screens and panels
 
@@ -57,6 +59,8 @@ You draw zones with very different acreage and the map answers in rows: the big 
 - **After commitment:** "Zone strips updated: A 17 rows, B 7 rows, headland 2 rows. No cell counted twice."
 - **Warnings:** "This zone has no rows at 1 m; raise detail or enlarge the zone."
 - **Never hide:** headland rows or zero-row zones; both appear in the totals and the list.
+- **Deal before commitment:** the layout preview states the row split, the headland rows and any zero-row zones with "strips + headland = field cells" before Save.
+- **In-dialog receipt:** after Save setup keeps the balanced-total receipt (A 17 rows, B 7 rows, headland 2 rows, no cell twice) with "Adjust" and "Start season".
 
 ## Progression and unlocks
 
@@ -82,6 +86,8 @@ A crew works strip by strip, and the crew card shows the zone strips it will cov
 - The headland hatch has a legend entry with its acreage.
 - Keyboard cycles zones and reads each range.
 - Reduced motion: strips appear instantly rather than sliding.
+- At 360 px the layout preview stacks before and after and the zone table becomes rows with no horizontal overflow; the acre inputs and Save are 44 px targets.
+- Axe is clean on field setup, and each strip's accessible name reads "Zone A, 17 rows, 68 acres" to match the visible band label.
 
 ## Player mental model and learnability
 
@@ -97,6 +103,8 @@ A crew works strip by strip, and the crew card shows the zone strips it will cov
 - **A tiny zone silently disappears** - prevention: the zero-row chip; recovery: adjust the zone or the detail.
 - **Trust risk: strips look even while acres differ** - prevention: rows and share columns side by side; recovery: the evidence card.
 - **Strips overlap** - prevention: an overlap check in the preview; recovery: the overlap is highlighted.
+- **An acre field accepts a negative or over-field value** - prevention: clamping on blur with the remaining acreage shown; recovery: "Reset to even split" restores valid totals.
+- **A layout is saved while a zone still has zero rows** - prevention: the zero-row chip sits beside Save with its consequence; recovery: raise detail or enlarge the zone.
 
 ## Emotional experience and pacing
 
@@ -129,6 +137,11 @@ A crew works strip by strip, and the crew card shows the zone strips it will cov
 - [ ] No cell belongs to two zones, and the total equals the field.
 - [ ] Strip ranges and covered cells are readable before the end of the phase.
 - [ ] Evidence rows are pass, fail or unavailable.
+- [ ] Zone acres are bounded number inputs with units and a visible remaining total, and the sort is a select with a current value.
+- [ ] The preview's deal (rows per zone, headland, zero-row zones, totals) is visible before Save, and Save ends in a balanced-total receipt.
+- [ ] No zone id or cell index appears on the strip overlay; the table carries names, acres and ranges in text.
+- [ ] At 360 px there is no horizontal overflow, the acre inputs and Save are 44 px, and axe is clean on setup.
+- [ ] A test names the behaviour: a 70/30 field yields proportional row counts whose cells plus headland equal the field count.
 
 ## Core dependencies (out of scope)
 

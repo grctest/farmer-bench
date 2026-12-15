@@ -1,11 +1,8 @@
 /**
- * Feed/water reserve quality, freezing, body-condition drift and expected
- * daily mortality for livestock groups.
- *
- * The live tick stores reserves as quantities only. Quality, freeze state and
- * condition are derived from price-per-kg, weather and weight/health so no new
- * persisted field is required. Values are provisional calibration inputs and
- * are tagged in the husbandry realism catalog.
+ * Feed/water reserve quality, freezing, body-condition drift and expected daily
+ * mortality. Reserves stay quantities only: quality, freeze state and condition
+ * are derived from price-per-kg, weather and weight/health, so no new persisted
+ * field is required. Values are provisional calibration inputs.
  */
 
 /** Derived quality of the feed and water a group can actually use. */

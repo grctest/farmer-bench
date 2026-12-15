@@ -4,7 +4,7 @@ Audit consequences of skipped, delayed, mistimed or poorly executed stone pickin
 
 ## 1. Evidence contract and run identity
 
-1. Read every non-test Markdown file directly under `lat.md/`, excluding `lat.md/tests/**` and `lat.md/.cache/**`, plus root `README.md` and `CHANGELOG.md`. Treat `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md` and `navigation.md` as the current implementation map. Do not use `plans/`, `deferred/` or old audit text to establish current status.
+1. Read every non-test Markdown file directly under `lat.md/`, excluding `lat.md/tests/**` and `lat.md/.cache/**`, plus root `README.md` and `CHANGELOG.md`. Treat `tool-catalog.md`, `tool-plumbing.md` and `tools.md` as the current implementation map (`agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md` and `navigation.md` are absent from this checkout). Do not use `plans/`, `deferred/` or old audit text to establish current status.
 2. Work source-first. Read the current equipment catalog, weed/stone and field-operation implementation before consulting `prompt_results/`. Prior reports are historical leads only.
 3. Label every material claim **source-verified**, **committed-artifact**, **runtime-probed** or **historical**. A helper, constant, notice or schema without a live caller is not an implemented consequence.
 4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon. Default: seed `1`, `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days. Repeat seeds `2` and `3`; use 730 days for multi-season seedbank claims and `realism_v1` where zone/grid weed spread matters.
@@ -30,7 +30,7 @@ These are trace starting points, not conclusions. Verify definitions and every c
 
 - Catalog/opening: `src/farmbench/catalog/data/equipment.json`; `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS`, `#MachineSchema`, `#parseEquipmentCatalog`; `src/farmbench/engine/scenario.ts#STRUCTURES`, `#buildStartingState` (field `F-001` and `initialStoneLoadForTexture`).
 - Stone outcomes: `src/farmbench/engine/soil-grading.ts#initialStoneLoadForTexture`, `#stoneDamageProbability`, `#stoneBruiseRiskPct`, `#stoneBruiseDockagePct`, `#stoneQualityFactor`, `#stoneCeilingByCrop`, `#STONE_CEILING_BY_CROP`, `#STONE_SENSITIVE_CROPS`, `#isStoneSensitiveCrop`, `#stoneDockageSensitivityForCrop`, `src/farmbench/engine/soil-grading.ts#compactionUplift`.
-- Weed/seedbank: `src/farmbench/engine/application-constraints.ts#mechanicalSeedbankAfter`, `#weedSeedBankEntryAfterControl`, `#weedPassTimingOutcome`, `#weedToolForOrder`, `#weedToolDecision`, `#weedSeedBaseReturn`, `#weedStageFromSeedbank`; `src/farmbench/engine/soil.ts#advanceWeedSeedbank`, `#projectWeedSeedbank`; `src/farmbench/engine/crop-quality.ts#rotationWeedPressure`; `src/farmbench/engine/pests.ts#weedSpeciesTreatmentChargeCents`; `src/farmbench/engine/observe-alerts.ts#weedManagementAlerts`.
+- Weed/seedbank: `src/farmbench/engine/application-constraints.ts#mechanicalSeedbankAfter`, `#weedSeedBankEntryAfterControl`, `#weedPassTimingOutcome`, `#weedToolForOrder`, `#weedToolDecision`, `#weedSeedBaseReturn`, `#weedStageFromSeedbank`; `src/farmbench/engine/soil.ts#advanceWeedSeedbank`, `#projectWeedSeedbank`; `src/farmbench/engine/crop-quality.ts#rotationWeedPressure`; `src/farmbench/engine/pests.ts#pestTreatmentChargeCents`; `src/farmbench/engine/observe-alerts.ts#weedManagementAlerts`.
 - Work-order/settlement: `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`, `#machinePhysicsForOrder`; `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`; `src/farmbench/engine/tillage-policy.ts#tillagePolicySettlement`.
 - Calibration/wear/repair: `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS`, `#CALIBRATION_INTERVAL_DAYS`, `#calibrationOverdue`; `src/farmbench/engine/machinery.ts#applyMachineWear`, `#weatherWearMultiplier`, `#breakdownHazard`, `#machineGrounded`, `#GROUNDED_CONDITION`, `#machineWorkRateFactor`, `#machineFuelBurnL`, `#machineHoursUntilService`, `#coldStartFailureRisk`, `#machineColdExposureLossPct`, `#repairMachine`, `#repairQuoteCents`, `#repairDowntimeDays`; `src/farmbench/engine/machinery-system.ts#createMachinerySystem`, `#runScheduledMaintenance`, `#applyMachineLayUp`.
 - Valuation/settlement: `src/farmbench/engine/machinery.ts#resaleValueAtCondition`, `#auctionSettlement`; `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries`; `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry`; `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`, `#scoreFarmRun`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
@@ -76,7 +76,7 @@ For each gate record public tool/action and schema, registration/availability pr
 - Service each implement against `machineHoursUntilService`; distinguish machine service from dated field scouting.
 - Clean stone hopper and weeder residue; verify cleanImplementToolEntry/implementFoulingPct refusal, cost posting, idempotency and history preservation rather than asserting a missing seam.
 - Winterize with `lay_up_machine`/`applyMachineLayUp`, covered shed capacity and `coldStartFailureRisk`/`machineColdExposureLossPct`.
-- Audit treatment cost (`weedSpeciesTreatmentChargeCents`) and custom-hire as alternatives to an emergency re-pass.
+- Audit treatment cost (`pestTreatmentChargeCents`) and custom-hire as alternatives to an emergency re-pass.
 
 ### Mandatory failure matrix
 
@@ -98,7 +98,7 @@ Prove or refute: skipped weeding raises weed stage and seedbank return into late
 ## 7. Observation, recovery, valuation and anti-laundering
 
 - Identify earliest scouting/weed-alert, field-condition, calibration/service and implement observations; verify severity, ids, deadline and registered `enablingTool`.
-- Compare `calibrate_equipment`, re-pass, `weedSpeciesTreatmentChargeCents`, `repair_machine`, `manage_shop`, lay-up, contractor hire and replacement. Reconcile cash, parts, labour, downtime and bounded condition/quality gain.
+- Compare `calibrate_equipment`, re-pass, `pestTreatmentChargeCents`, `repair_machine`, `manage_shop`, lay-up, contractor hire and replacement. Reconcile cash, parts, labour, downtime and bounded condition/quality gain.
 - Trace implement resale → `auctionSettlement` → `sell_machine`, and crop/storage sale from the same stone/weed/grade truth. Test damaged, leased, liened and in-use assets and downgraded lots.
 - Attempt to erase seedbank/stone/compaction by relabeling, year rollover, implement sale, ownership transfer, caller-supplied grade or a second repair claim. None may mint value, double-charge or leave stale paired references.
 - Attempt to launder damaged/downgraded output through another buyer, donation, feed diversion, custom processing, insurance or collateral. Every outlet must consume the same gate or a documented lawful fallback.

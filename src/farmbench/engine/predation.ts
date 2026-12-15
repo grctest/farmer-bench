@@ -76,13 +76,9 @@ export const PREDATOR_PROFILES = {
 export type PredatorId = keyof typeof PREDATOR_PROFILES;
 
 /**
- * Published controls with cost, efficacy and legal constraints.
- * Purpose: the priced, installable non-animal protection menu read by the
- * risk product and the predation tool. A guardian dog is NOT on this menu: it
- * is a one-time capital animal bought via `buy_livestock` (catalog price) and
- * linked through `assign_guardian`, so there is no second installation charge
- * and no paid no-op control. Owner: predation domain; Sync: ids here are the
- * valid `controlId` values; efficacy feeds `controlEfficacy`.
+ * Published controls with cost, efficacy and legal constraints: the installable
+ * non-animal protection menu. A guardian dog is capital, not a control, so ids here
+ * are the valid `controlId` values.
  */
 export const PREDATOR_CONTROLS = {
   electric_fence: {
@@ -266,12 +262,8 @@ export function registerPredation(
 }
 
 /**
- * Combines the live, worked guardian dogs referenced by a protected herd.
- * Purpose: the cross-herd seam the Night risk product consumes, so a dog's
- * deterrence lands on the guarded enterprise instead of its own herd.
- * Owner: predation domain; Sync: only guardian_dog herds with head, health and
- * a fresh walk contribute; the combined reduction stays in [0, 0.55..] via
- * the same noise-style product used for controls.
+ * Combines the live, worked guardian dogs referenced by a protected herd, so a dog's
+ * deterrence lands on the guarded enterprise. Only healthy, freshly walked dogs count.
  */
 export function assignedGuardianReduction(
   state: FarmState,
@@ -298,12 +290,9 @@ export function assignedGuardianReduction(
 }
 
 /**
- * Links a live, worked guardian dog to a protected herd.
- * Purpose: the only writer of `guardianHerdIds`, validating the dog is really
- * a guardian animal that is still alive, fit and freshly walked before its
- * deterrence can change another herd's risk. Owner: predation domain; Sync:
- * references are bounded by `MAX_GUARDIAN_HERDS` and de-duplicated; a stale or
- * dead dog is rejected without any state or ledger mutation.
+ * Links a live, worked guardian dog to a protected herd: the only writer of
+ * `guardianHerdIds`, bounded and de-duplicated, rejecting a stale or dead dog with
+ * no mutation.
  */
 export function assignGuardian(
   state: FarmState,
@@ -470,13 +459,8 @@ export interface PredationProtectionView {
 }
 
 /**
- * Measures installed protection instead of restating the formula.
- *
- * Purpose: the player sees the before/after band effect of controls and
- * guardian dogs, while the numbers remain the engine's own `predationRisk`
- * outputs. Both reads keep the herd's carcass attractant and barn hygiene, so
- * only protection is isolated. Owner: predation domain; Sync: never settles,
- * never changes the risk used by the Night draw.
+ * Measures installed protection instead of restating the formula: the before/after
+ * effect of controls and guardian dogs from `predationRisk` itself. Never settles.
  */
 export function predationProtectionEffect(
   state: FarmState,
@@ -557,12 +541,8 @@ export interface PredationRecoveryView {
 }
 
 /**
- * Builds the recovery path from the herd's own persisted state.
- *
- * Purpose: a kill or injury leaves a next-action list instead of a dead end.
- * Restocking is always the paid purchase tool, so the path cannot mint
- * animals. Owner: predation domain; Sync: every `enablingTool` is a registered
- * tool, and `freeRestock` stays the literal false.
+ * Builds the recovery path from persisted state: a kill or injury leaves a
+ * next-action list, and restocking is always the paid purchase tool.
  */
 export function predationRecoveryPath(
   state: FarmState,
@@ -824,14 +804,9 @@ export function checkBarnHygiene(
 }
 
 /**
- * Dead-stock disposal gate: absolute-ordinal age of the oldest undisposed
- * death against the severity-scaled deadStockDeadlineHours window. Purpose:
- * the Night pass refuses to let carcasses linger past the published 24–72 h
- * disposal deadline; the idempotent overdue notice names the manage_predation
- * disposal tool. Owner: predation (dead-stock part); Sync: severity and
- * deadline math stay in waste-system (`deadStockConditionSeverity`,
- * `deadStockDeadlineHours`); this file only reads herd state and posts the
- * gate readout. Projections never settle here.
+ * Dead-stock disposal gate: absolute-ordinal age of the oldest undisposed death
+ * against the severity-scaled deadline window; the idempotent overdue notice names
+ * the disposal tool, and projections never settle here.
  */
 export function deadStockDisposalGate(
   herd: HerdState,

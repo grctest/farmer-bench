@@ -38,6 +38,8 @@ Keep your contracts flexible without keeping them free: roll a delivery when the
 | Compare options | Contract card > Options | - | Side-by-side fees and outcomes |
 | View fee band | Options drawer | - | The published fee range for this action |
 
+- Roll uses a date picker bounded to the contract's remaining windows (dates past the final window are disabled with the reason), the claim event is a select, and evidence is attached per item with a file picker; the buyback price is read-only, so there is no price field to bound.
+
 ## Screens and panels
 
 - **Contract card:** buyer, crop, quantity, delivery window, pricing type and status.
@@ -52,6 +54,8 @@ Keep your contracts flexible without keeping them free: roll a delivery when the
 - **Before commitment:** fee, buyback price, relief likelihood and the consequence of doing nothing.
 - **After commitment:** cash change, contract state, journal and inbox.
 - **Warnings:** "Cancelling costs more than rolling today", "Without evidence the relief claim will be refused", "This roll pushes delivery past your harvest window".
+- **In-dialog receipt:** every action ends on a receipt stage in the dialog - action, fee or buyback, cash before and after, new contract state - with "Back to contracts"; the force-majeure verdict (granted or refused) lands there too, not in a toast.
+- **Deal visible before commitment:** the fee preview shows the exact fee, cash after and the contract's new state beside Confirm, and the options drawer keeps the three costs side by side so the chosen escape is compared before it is taken.
 
 ## Progression and unlocks
 
@@ -79,6 +83,9 @@ Keep your contracts flexible without keeping them free: roll a delivery when the
 - Fees and cash changes are tabular with currency.
 - Evidence status uses words.
 - Reduced motion disables the contract-tear animation on cancel.
+- Keyboard path is complete: the options drawer columns are reachable in order, the roll calendar is arrow-key navigable, and Escape closes the force-majeure dialog with a discard guard when evidence is attached.
+- At 360 px the three option columns stack as three labelled sections (Roll, Cancel, Claim) each keeping its cost and "best when" sentence; no horizontal overflow, and Preview and Confirm stay 44 px in a sticky footer.
+- Axe is clean (no serious/critical) on the contract card, options drawer and force-majeure dialog, and evidence statuses are announced as words.
 
 ## Player mental model and learnability
 
@@ -94,6 +101,9 @@ Keep your contracts flexible without keeping them free: roll a delivery when the
 - **Claiming relief without matching evidence** - prevention: the force-majeure dialog lists the event-specific evidence and a gate status; recovery: the refusal shows what is expected.
 - **Cancelling when rolling is cheaper** - prevention: "Cancelling costs more than rolling today" warning; recovery: "keep contract" is offered beside the buyback.
 - **Rolling past the final window** - prevention: the roll calendar blocks dates past the contract's end; recovery: "Cancel or deliver" options are shown.
+- **A missing fee read as zero** - prevention: an unpublished fee for a window shows "fee not published" and blocks Confirm, never a $0 line; recovery: another window or the fee-band view explains the range.
+- **A disabled action with an invisible reason** - prevention: a Roll or Claim disabled by the window or event says why on the column; recovery: the options drawer points to what is still available.
+- **Estimate dressed as settled** - prevention: the relief likelihood and any projected fee are marked "(estimate)"; only the receipt's posted fee and cash-after are settled.
 
 ## Emotional experience and pacing
 
@@ -125,6 +135,11 @@ Keep your contracts flexible without keeping them free: roll a delivery when the
 - [ ] Cancellation uses an engine buyback price the player cannot type.
 - [ ] The player can compare the cost of all three options side by side.
 - [ ] The result appears in the journal and inbox and links to the contract.
+- [ ] No raw tool name, event code or JSON appears on the contract card; event and evidence read as words.
+- [ ] Roll dates are bounded to the contract's windows, fees are unit-labelled, and an unpublished fee is shown as missing and blocks Confirm.
+- [ ] The fee preview shows cash after and the new contract state before commitment, and each action ends on an in-dialog receipt.
+- [ ] A test names the fee honesty: the fee charged equals the fee previewed, and a claim without matching evidence leaves the contract unchanged.
+- [ ] The dialog is axe-clean, has no horizontal overflow at 360 px, and returns focus to the contract card on Escape.
 
 ## Core dependencies (out of scope)
 

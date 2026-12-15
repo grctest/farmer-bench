@@ -47,6 +47,10 @@ You milk a small dairy herd and own the tank. You want to feel the twice-daily p
 | Sell milk | Milk lot | Buyer | Settles at collection-time grade, temperature, screen and hold |
 | Cull / replace | Herd > Sell | Cow, buyer | Quote from health and history; replacement is a new purchase |
 
+- The milk session is one tap with only the herd picker; test and treat use a cow picker labelled by id and lactation day, a product picker showing the withdrawal in days, and a herd-wide option that states how many cows it covers.
+- Dump load asks which load and shows litres × price lost before confirming; cooler service is a single priced action with the restored capacity shown on the receipt.
+- Tank temperature is a read-only engine value with its unit and the safe band in words - never an input a player or caller can set.
+
 ## Screens and panels
 
 - **Herd header:** head, lactation day, daily milk kg, SCC, grade, dry-off clock, withdrawal chip.
@@ -64,6 +68,9 @@ You milk a small dairy herd and own the tank. You want to feel the twice-daily p
 - **After commitment:** the tank temperature, the SCC band, the grade and the journal line.
 - **Warnings:** milking overdue, SCC rising, tank above the safe maximum, cooler off, hold active, dry-off overdue, buyer will refuse.
 - **Never hide:** a discounted grade, a dumped share, a refused load, or the fact that recovery is partial.
+- **Receipt:** the milk sale ends on the milk ticket in the dialog (litres, grade, discount, cash); the dump receipt states the litres and dollars lost and keeps the load's history; a refused load receipt keeps the temperature and the release action on screen.
+- **The deal before commitment:** before a treatment, the withdrawal days and the milk that will be discarded; before a dump, the loss now against the expected refused-load discount later.
+- **Estimates stay estimates:** the collection-time SCC and grade are labelled separately from the settlement, and a missing cooler reading says "not published", not cold.
 
 ## Progression and unlocks
 
@@ -94,6 +101,8 @@ You milk a small dairy herd and own the tank. You want to feel the twice-daily p
 - Numbers in kg, litres, °C, days and dollars, tabular and with units.
 - Reduced motion for the tank gauge; no flashing on a mastitis or dump event.
 - Plain copy for SCC, mastitis, bulk tank, milk hold and dry-off, with a tooltip on first use.
+- The tank gauge carries a text value and the safe band in words; at 360 px the bulk tank card and the sale gate stack without horizontal scroll.
+- Axe clean on the dairy page with the treatment and dump dialogs open; milk, dump and cooler-service buttons are 44 px targets.
 
 ## Player mental model and learnability
 
@@ -109,6 +118,8 @@ You milk a small dairy herd and own the tank. You want to feel the twice-daily p
 - **A withdrawal block reads as a bug** - prevention: the sell button names the product and the days remaining; recovery: link straight to the health board countdown.
 - **A missed milking is assumed recoverable** - prevention: the milking card shows the permanent loss; recovery: restore the cadence, but the loss stays on the record.
 - **Trust risk: SCC and grade are estimates until the buyer settles** - prevention: label the collection-time reading separately from the settlement; recovery: the milk ticket shows the final grade and discount.
+- **A dump is one tap away from an accidental loss** - prevention: the dump dialog shows the litres and their value and needs an explicit confirm; recovery: the receipt records the dumped lot and the history keeps it.
+- **A not-yet-milked day reads as zero yield** - prevention: the card distinguishes "not milked yet" from a settled 0 kg; recovery: the milk action clears it and the yield posts on the receipt.
 
 ## Emotional experience and pacing
 
@@ -142,6 +153,11 @@ You milk a small dairy herd and own the tank. You want to feel the twice-daily p
 - [ ] A held or warm load is refused or discounted at every milk outlet.
 - [ ] Dry-off and rebreeding read persisted clocks and cannot be skipped for free.
 - [ ] A replacement cow inherits no phantom premium from the culled cow.
+- [ ] The treatment dialog shows the product, the withdrawal days and the milk to be discarded before confirm.
+- [ ] The milk ticket receipt shows litres, grade, discount and cash, and a refusal keeps the temperature and the release action on screen.
+- [ ] Tank temperature is a read-only engine value with its unit and band; no control lets the player type it.
+- [ ] The dairy page at 360 px has no horizontal overflow and 44 px action targets.
+- [ ] Axe reports no serious/critical violations with the treatment and dump dialogs open.
 
 ## Core dependencies (out of scope)
 

@@ -244,15 +244,8 @@ export const MAX_DRAINAGE_RUNOFF_STAMPS = 60;
 export const DRAINAGE_RUNOFF_STAMP_WATER_MM = 10;
 
 /**
- * Off-farm propagation scope for flood/escape spread.
- * Purpose: the explicit scope-out the audit asked for — flood and escape
- * spread persist to the farm's own fields, herds, structures, and power
- * loads (plus named adjacent fields via spreadToFieldIds), and stop at the
- * farm boundary. Neighbours carry reputation/standing rather than mutable
- * soil/water/asset lots, water bodies have no persisted quality stamp, and
- * shared-crew capacity is a separate contractor hook — so there is no
- * state for off-farm spread to mutate. Any future off-farm carrier must
- * replace this constant, not add a parallel rule.
+ * Off-farm propagation scope for flood/escape spread: farm-owned state only, stopping
+ * at the farm boundary. A future off-farm carrier must replace this constant.
  */
 export const OFF_FARM_SPREAD_SCOPE = 'farm_only' as const;
 
@@ -548,12 +541,8 @@ export function flowerCoolerCapacityGate(
 }
 
 /**
- * True when a flower lot's stamped holding cooler is no longer serviceable.
- * Purpose: the single cooler-seam reader consumed at sale, so a lot held in
- * a failed cooler cannot settle at its pre-failure premium grade. Owner:
- * infrastructure-assets (cooler parts). Sync: mirrors `flowerCoolingGate`
- * serviceability (missing structure, non-bunch structure, failed condition,
- * or failed linked asset); a lot with no stamped cooler is unheld, not failed.
+ * True when a flower lot's stamped holding cooler is no longer serviceable, so it
+ * cannot settle at its pre-failure premium grade; no stamped cooler means unheld.
  */
 export function flowerLotHoldingFailed(
   state: FarmState,
@@ -748,6 +737,17 @@ export function addInfrastructureAsset(
   const assets = state.extendedSystems?.infrastructure?.assets ?? [];
   if (assets.some((asset) => asset.id === input.id)) {
     throw new RangeError(`duplicate infrastructure asset ${input.id}`);
+  }
+  if (assets.length >= MAX_INFRASTRUCTURE_ASSETS) {
+    throw new RangeError(
+      `infrastructure asset limit ${MAX_INFRASTRUCTURE_ASSETS} reached`,
+    );
+  }
+  if (
+    input.fieldId !== undefined &&
+    !state.fields.some((field) => field.id === input.fieldId)
+  ) {
+    throw new RangeError(`unknown field ${input.fieldId}`);
   }
   if (
     !Number.isSafeInteger(input.repairCostCents) ||
@@ -1053,12 +1053,8 @@ export function repairInfrastructureAsset(
 }
 
 /**
- * Applies one completed construct work order to an infrastructure asset.
- * Purpose: a non-structure asset has no `state.structures` row, so it needs a
- * construction write of its own; owner: infrastructure. Sync: the condition
- * gain is the published `CONSTRUCT_CONDITION_GAIN_PCT`, no cash is posted here
- * (the work order already settled its costs), and a work-order id can only ever
- * restore one asset once.
+ * Applies one completed construct work order to a non-structure infrastructure asset;
+ * the condition gain is `CONSTRUCT_CONDITION_GAIN_PCT` and no cash posts here.
  */
 export function applyInfrastructureConstruction(
   state: FarmState,
@@ -1163,13 +1159,8 @@ export function failedInfrastructureCount(
 export const FAILED_BARN_CAPACITY_LOSS_HEAD = 20;
 
 /**
- * Counts failed barn structures that still carry livestock housing.
- * Purpose: the opening barn is a `state.structures` entry, never an
- * infrastructure asset, so storm damage must remove its housing service too.
- * Owner: infrastructure/fixed-asset domain. Sync: `invokeMoveHerd` adds this to
- * the infrastructure-asset count with `Math.max` so one physical barn is never
- * charged twice across the two seams; a machine shed is not animal housing and
- * is left to the lay-up path instead.
+ * Counts failed barn structures that still carry livestock housing, combined with
+ * `Math.max` against infrastructure assets so one barn is never charged twice.
  */
 export function barnCapacityLossHead(state: FarmState): number {
   return state.structures.filter(
@@ -1448,12 +1439,8 @@ export function applyStructureWeatherDamage(
 }
 
 /**
- * True while a laid-up machine is actually sheltered from a storm. Purpose:
- * lay-up is cover from a standing shed, not a permanent immunity, so a failed
- * or sold shed resumes storm exposure. Owner: infrastructure. Sync: mirrors the
- * cold-exposure cover predicate in `machinery-system.ts` without importing it
- * (that module already imports this one); a legacy lay-up with no structure
- * reference keeps its historical exemption.
+ * True while a laid-up machine is actually sheltered: lay-up is cover from a standing
+ * shed, so a failed or sold shed resumes storm exposure.
  */
 function machineStormSheltered(
   state: FarmState,
@@ -1539,13 +1526,8 @@ export function applyMachineStormDamage(
 }
 
 /**
- * Single canonical write for a completed loader construction job. Purpose: a
- * construct work order must leave a durable fixed-asset effect, so this helper
- * restores condition and recomputes resale from the same stable basis weather
- * damage uses. Owner: the infrastructure domain; the machine/order stamp makes
- * the later `repair_structure` call machine-derived. Sync: gains are bounded
- * 0..100, resale never moves below its prior value, and one completion stamps
- * exactly one eligibility record for one structure.
+ * Single canonical write for a completed loader construction job: restores condition
+ * and recomputes resale on the same basis weather damage uses.
  */
 export function applyStructureConstruction(
   state: FarmState,
@@ -2122,13 +2104,8 @@ export interface StorageEntrySafety {
 }
 
 /**
- * Bin/silo entry authorization binding `binEntryAllowed` to storage state.
- * Purpose: a bin/silo entry needs both the confined-space gate from
- * `drying.ts` and a serviceable dust load; either failure refuses the entry,
- * posts an observable refusal, and names the one priced recovery. The loss
- * itself stays in `bin-entry.ts`, which remains the only writer of dust/fire
- * lot losses. Owner: infrastructure; Sync: consumes (never re-derives) the
- * `binEntryAllowed` export owned by the earlier drying wave.
+ * Bin/silo entry authorization binding `binEntryAllowed` to storage state: both the
+ * confined-space gate and a serviceable dust load must pass, or entry is refused.
  */
 export function authorizeStorageEntry(
   state: FarmState,
@@ -2217,12 +2194,8 @@ export function authorizeStorageEntry(
 }
 
 /**
- * Priced dust cleanup for a bin/silo: posts the bounded fee and stamps the
- * sweep clock that `storageDustStatus` credits for one week. Purpose: a
- * refused structure has a priced path back to service that is not a full
- * repair. Owner: infrastructure; Sync: the fee and credit window are the
- * published constants above; failure recovery stays in
- * `repairInfrastructureAsset`.
+ * Priced dust cleanup for a bin/silo: posts the bounded fee and stamps the sweep
+ * clock credited for one week, the non-repair path back to service.
  */
 export function cleanStorageStructure(
   state: FarmState,
@@ -2288,15 +2261,8 @@ export function cleanStorageStructure(
 }
 
 /**
- * Bounded dust-explosion caller for one bin/silo.
- * Purpose: a high-dust structure carries a capped nightly explosion draw; a
- * hit damages the structure and linked asset, destroys a bounded share of
- * every resident lot, records a worker incident, and posts a bounded
- * third-party liability — all observable, all recoverable through
- * `repair_structure` / `repair_infrastructure_asset` / `cleanStorageStructure`.
- * Owner: infrastructure; Sync: the lot-loss share mirrors
- * `BIN_DUST_FIRE_LOSS_SHARE`; draws use the addressed `events` stream so no
- * other stream moves.
+ * Bounded dust-explosion caller for one bin/silo: a capped nightly draw can damage the
+ * structure and lots, record an incident and post liability, all recoverable.
  */
 export function applyStorageExplosion(
   state: FarmState,
@@ -2511,14 +2477,8 @@ export type DryerOverflowDisposition =
   | 'commercial_drying';
 
 /**
- * Dryer batch capped by service, breakdown and fuel starvation.
- * Purpose: the on-farm dryer only accepts what its serviced capacity and
- * metered fuel can dry; a broken dryer takes nothing (overflow waits in wet
- * holding against its clock), while a fuel- or capacity-capped batch prices
- * the remainder against the published commercial schedule. Owner:
- * infrastructure; Sync: consumes `planDryerBatch`/`commercialDryingFeeCents`
- * from `drying.ts` (earlier wave) — capacity and fee math are never
- * re-derived here.
+ * Dryer batch capped by service, breakdown and fuel starvation; overflow waits in wet
+ * holding or prices against the commercial schedule.
  */
 export function dryerServiceAdjustedBatch(input: {
   readonly quantityBu: number;
@@ -2699,14 +2659,8 @@ export interface PumpDependentGate {
 }
 
 /**
- * Paired-unit pump gating: one authority blocking all dependent orders.
- * Purpose: a well and its pump form a paired unit (same field, or both
- * farm-wide); failure of either blocks crop irrigation and stock water alike
- * with one named recovery. Crop orders consult this through
- * `assertIrrigationOrderGates` and stock water through `waterSystemStatus`;
- * both name `repair_infrastructure_asset`, so a broken pump can never block
- * one order path while silently passing the other. Owner: infrastructure;
- * Sync: the failed-id sets mirror `waterSystemStatus.failedPumpAssetIds`.
+ * Paired-unit pump gating: one authority blocking crop irrigation and stock water when
+ * either the well or its pump has failed, naming one recovery.
  */
 export function pumpDependentOrdersGate(
   state: FarmState,
@@ -2744,12 +2698,8 @@ export function pumpDependentOrdersGate(
 }
 
 /**
- * Writes one persisted runoff/contamination stamp for failed drainage.
- * Purpose: failed ditches/culverts and tile blowouts persist water/soil
- * stamps (with spread to named adjacent fields), not just nightly debits, so
- * recovery and liability can read what is still ponded. Owner:
- * infrastructure; Sync: stamps are FIFO-capped; validation lives in
- * `assertInfrastructureState`.
+ * Writes one FIFO-capped persisted runoff/contamination stamp for failed drainage so
+ * recovery and liability can read what is still ponded.
  */
 export function stampDrainageRunoff(
   state: FarmState,
@@ -2834,12 +2784,8 @@ export function drainageRunoffStampsFor(
 export const PUMP_DEPENDENT_ORDER_BLOCKED_CODE = 'PUMP_DEPENDENT_ORDER_BLOCKED';
 
 /**
- * Night reader for the paired pump/well order gate.
- * Purpose: a pump that fails after an irrigation order was bound must surface
- * through the same authority and enabling tool as an order-time refusal;
- * without this reader the bound order silently applies no water. Owner:
- * infrastructure; Sync: consumes `pumpDependentOrdersGate` verbatim and emits
- * at most one notice per field per day, so repeated Night ticks stay idempotent.
+ * Night reader for the paired pump/well order gate, emitting at most one notice per
+ * field per day so a pump failing after dispatch is never silent.
  */
 export function applyPumpDependentOrderExposure(
   state: FarmState,
@@ -2904,15 +2850,8 @@ export function floodRunoffExposureBonusPct(
 }
 
 /**
- * Co-storage heating contagion + bale-combustion spread for one Night.
- * Purpose: heat does not stay in its own lot. A heating grain lot warms every
- * co-stored lot (bounded clock acceleration with an observable contagion
- * notice), and a wet bale in a barn/shed threatens the structure itself
- * (bounded condition loss, worker incident and liability on a capped draw,
- * with an early-warning notice while the risk persists). Owner:
- * infrastructure; Sync: heating reads the shared `siloHeatingRisk` gate at
- * the 25 C warm-holding assumption so the notice and the market Night pass
- * agree; bale wetness uses the catalog severe-moisture band from `forage.ts`.
+ * Co-storage heating contagion plus bale-combustion spread for one Night: a heating lot
+ * warms its neighbours and a wet bale threatens the structure itself.
  */
 export function applyStorageCombustionNight(
   state: FarmState,
@@ -3074,7 +3013,9 @@ export function assertInfrastructureState(state: FarmState): void {
   const assets = state.extendedSystems?.infrastructure?.assets;
   if (assets !== undefined) {
     if (!Array.isArray(assets) || assets.length > MAX_INFRASTRUCTURE_ASSETS) {
-      throw new TypeError('infrastructure assets must be a bounded array');
+      throw new TypeError(
+        `infrastructure assets must be a bounded array (at most ${MAX_INFRASTRUCTURE_ASSETS})`,
+      );
     }
     const ids = new Set<string>();
     const fieldIds = new Set(state.fields.map((field) => field.id));

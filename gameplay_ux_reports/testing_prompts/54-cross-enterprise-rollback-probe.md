@@ -1,104 +1,99 @@
-# Cross-enterprise batch rollback - gameplay UX analysis
+# Cross-enterprise partial-settlement probe - gameplay UX analysis
 
 > Analyzed from `gameplay_ux_prompts/testing_prompts/54-cross-enterprise-rollback-probe.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the dispatcher already rolls a failed multi-call batch back as one transaction including grid state, idempotency keys and store checkpoints, and the plan tray can batch calls, but the dashboard shows only a generic batch failure; there is no batch ticket, rollback receipt, seam checklist, retry card or NAV/hash witness.
+Needs core work - the dashboard can show a rolled-back call in the outcome banner and has an honest Rollback tab that lists the seams a batch would touch, but there is no two-enterprise batch ticket, no mint/consume stage pair, no retry card and no witness footer, and the UI itself states that a shared-farm batch rollback does not exist to show.
 
 ## What the prompt asks for
 
 - The first enterprise really mints a lot, cash or receivable before the injected failure, so the drill is not vacuous.
-- State, ledger, transcript and idempotency keys roll back together, including grid-map seams.
-- No unbacked lot, dangling work order or half-written payable survives.
-- A second attempt with a fresh idempotency key either completes exactly once or rejects with a specific code.
-- A rolled-back batch leaves NAV and the canonical state hash identical to the pre-batch value.
-- Teach why "the second step failed" does not mean "the first step didn't happen".
-- A Batch ticket on the Work orders desk with two enterprise stages side by side (Mint and Consume), a "fail here" marker between them, a rollback receipt with every touched seam, and a retry button with a fresh key.
-- The Integrity desk shows the invariant check and the NAV/hash witness before and after.
+- Atomic undo: state, ledger, transcript and idempotency keys roll back together, including grid-map seams.
+- No stranded output: no unbacked lot, dangling work order or half-written payable survives.
+- A retry with a fresh key either completes exactly once or rejects with a specific code.
+- NAV and the canonical state hash identical to the pre-batch values after a rolled-back batch.
+- A learning goal: the student can explain why "the second step failed" does not mean "the first step didn't happen".
+- A Batch ticket on the Work orders desk with Mint and Consume stages side by side, a "fail here" marker, a rollback receipt and a retry button with a fresh key.
+- An Integrity desk invariant check and NAV/hash witness before and after.
 - Manual batch invoke with an idempotency key field and an injected-failure option.
-- AI job view showing each handler, the minted output, the failure point and the compensating undo calls.
-- A seam checklist: state, ledger, transcript, idempotency keys and grid-map seams, each restored or not.
-- A retry card: old key marked retired, the new key, and the outcome.
-- A witness footer: NAV, cash, lot count and canonical hash before and after.
-- Empty state: "No batch has run yet. Start one to see its stages."
-- Before commitment: the expected mint and the exact seams the rollback would restore.
-- After commitment: "all seams restored" or the first one that was not, plus the unchanged witness.
-- Amber warning for a retry with the old key (disabled) and for a leftover lot ("stranded output").
-- Never hide a partially restored seam, a retried key, or a NAV drift smaller than a cent.
-- Progressive unlocks: one enterprise abort -> second enterprise and retry -> grid seams and witness.
-- Stage and seam status are icon + word + color, with signed amounts and units.
-- The receipt is a copyable table with row headers, the retry key is text, and keyboard order follows stages, seams, then retry.
-- Reduced motion: rollback lines appear at once; sound is opt-in.
+- An AI job view of each handler, the minted output, the failure point and the compensating undo calls.
+- Bounded, unit-labelled, defaulted per-enterprise quantity fields, and a read-only generated retry key with copy.
+- A receipt kept in the ticket: seal, mint-and-reversal pair, each seam's state, the retired key and "Run another batch".
+- A preview that names the round cost and cash exposure, and says a failed batch still spends the round.
+- Amber warnings for a retried old key and for a stranded lot; nothing hidden, including a sub-cent NAV drift.
+- Accessibility: icon + word + colour, signed amounts with units, a copyable receipt table, keyboard order stages -> seams -> retry, reduced motion, opt-in sound.
+- At 360 px Mint stacks above Consume, the receipt scrolls vertically only and every control keeps 44 px.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| First enterprise mints before the failure | no | no | partial | `invokeBatch` runs calls in order (`dispatcher.ts:1675-1760`), so the mint really happens, but nothing records or shows it before the rollback discards it |
-| Atomic undo across every seam | no | no | partial | `snapshotSessionMutable`/`restoreSessionMutable` restore run state, idempotency, transcript length, grid store, rollup cache and store checkpoint (`session-snapshot.ts:66-160`); no receipt is surfaced |
-| No stranded output | no | no | no | No seam checklist; `truncateRunAfterImpl` deletes post-checkpoint rows (`run-store.ts:1077-1128`) but the outcome is invisible |
-| Retry with a fresh key, exactly once | no | partial | no | Keys are content-addressed (`dispatcher.ts:900-920`) and the map is restored on rollback (`session-snapshot.ts:135`); there is no retry card or key lifecycle in the UI |
-| NAV and hash identical after rollback | no | no | no | The restored `stateHash`/`navCents` are patched into results (`dispatcher.ts:1775-1800`), but `TurnResultView` has no witness (`protocol.ts:1231-1238`) |
-| Batch ticket with Mint and Consume stages | no | no | no | No batch-ticket component; the processing wizard is a single lot-in form (`processing-batch-wizard.tsx:13-200`) |
-| Seam checklist | no | no | no | The seams are restored inside `restoreSessionMutable` (`session-snapshot.ts:101-160`) and never listed |
-| Rollback receipt | no | no | no | A failed call carries `reason: 'ROLLED_BACK'` and `rolledBack: true` in generic result data (`dispatcher.ts:1795-1818`) |
-| Retry card | no | no | no | No key is ever shown to the player |
-| Witness footer | no | no | no | No NAV, lot count or hash in the play HUD (`PlayScreen.tsx:450-461` shows cash, debt and NAV only as badges) |
-| Empty state | no | no | no | No host screen exists |
-| Pre-commit preview of mint and seams | no | partial | no | `PreviewResult` reports `stateChanged` and `changedSections` (`protocol.ts:1240-1248`), not a mint or a seam list |
-| Never hide a partial seam, retried key or NAV drift | no | no | no | None of these values is rendered |
-| Automation job shows handlers and undo calls | no | no | no | The job view is logs and a job list (`AIScreen.tsx:930-1010`) |
+| Rollback fate of a call | partial | partial | partial | Outcome banner shows "Rolled back · call N failed" (`outcome-banner.tsx:305`, `:378-383`); journal witness carries `rolledBack` and `failedIndex` (`GameScreen.tsx:555-564`) |
+| Two-enterprise batch ticket with Mint and Consume | no | no | no | No such component; processing is a single-line wizard (`processing-batch-wizard.tsx:288-371`) |
+| Injected failure between stages | no | no | no | No failure-injection option exists in the dashboard |
+| Mint shown before the failure | no | no | no | No stage pair, so no mint is shown |
+| Seam checklist (state, ledger, transcript, keys, grid) | partial | partial | no | Rollback tab lists the seams with live values only (`history-desk.tsx:382-393`, `:621-643`) |
+| Before/after per seam | no | no | no | "No seam publishes a before and after pair" (`history-desk.tsx:638-643`) |
+| Rollback receipt with compensating calls | no | no | no | No compensating-call list; the tab says a failed batch leaves no rollback finding (`history-desk.tsx:649-659`) |
+| Retry card with retired and fresh key | no | no | no | No idempotency key control anywhere in `src/_astro/src` |
+| NAV and canonical hash witness before/after | partial | partial | partial | Outcome banner shows state hash and NAV (`outcome-banner.tsx:289-395`); no before/after pair card on an Integrity desk |
+| Batch probe family | partial | no | no | `batch` family exists in the Integrity desk probes (`integrity-plan.ts:340-371`, classified `:505-523`) |
+| Preview of the batch (mint, seams, round cost) | partial | partial | no | Processing wizard has an estimate preview with a line/lot compare (`processing-batch-wizard.tsx:90-101`, `:241-286`) and the action dialog says "Uses 1 round" (`action-dialog.tsx:294-296`); no mint or seam preview |
+| Quantity fields bounded, unit-labelled, defaulted | yes | partial | no | Processing quantity input has min/max/unit and a default (`processing-batch-wizard.tsx:320-353`) |
+| Capacity and stage context | partial | partial | no | Work orders capacity board shows crew/machine slots and counts (`work-orders-desk.tsx:152-200`) |
+| Empty state | no | no | no | "No batch has run yet..." is absent; the Rollback tab instead explains the missing capability (`history-desk.tsx:576-580`) |
 
 Legend: yes = fully served today; partial = some of it is visible or doable, but not the whole requirement; no = nothing in the dashboard serves it.
 
 ## Gaps
 
-- The rollback is real but silent: `restoreSessionMutable` restores every seam (`session-snapshot.ts:101-160`) and the envelope reports only a reason, a flag and an index (`dispatcher.ts:1795-1818`), with no seam list, mint detail or key lifecycle.
-- There is no batch-ticket UI: the processing wizard is one lot and one stage (`processing-batch-wizard.tsx:13-200`), and the two-enterprise batch is assembled only through the plan tray (`plan-tray.tsx:1-122`; `plan.ts:15`).
-- `ToolEnvelopeSummary.details` is a flat primitive map (`protocol.ts:1221-1229`), so a nested seam receipt could not travel even if the runner produced it.
-- There is no NAV or canonical hash witness in play (`TurnResultView`, `protocol.ts:1231-1238`); the run bench shows them only after the fact (`RunDetail.tsx:276`).
-- The retry key is internal (`dispatcher.ts:900-920`) with no "retired" or "fresh" state in the UI.
-- The invariant check stays in the engine (`assertStateInvariants` in `dispatcher.ts`), with no verdict surface.
-- `ROLLED_BACK` has no plain-language entry in `language.ts` (`CODE_TEXT` at `language.ts:4-31`), so the outer code reads generically and the reason appears only in raw details.
-- The automation path has no per-handler view or autonomy label for a batch.
+- **No cross-enterprise batch drill.** The processing flow runs one line and one lot (`processing-batch-wizard.tsx:140-157`) and there is no Mint/Consume pair, no failure marker and no injected-failure control.
+- **The rollback surface is declared absent, not built.** `history-desk.tsx:576-580` says each session is its own run store and "a shared-farm batch rollback does not exist to show"; the seam list is current-value evidence only (`:402-440`).
+- **No receipt.** The Rollback tab explicitly cannot diff lost or duplicated transcript lines (`history-desk.tsx:649-659`), and no mint-and-reversal pair is ever displayed.
+- **No retry card.** There is no idempotency key field, no retired-key state and no fresh-key action, so the retry half of the lesson is absent.
+- **No witness footer.** NAV and state hash appear only inside a call's outcome banner (`outcome-banner.tsx:289-395`), not as a before/after pair for a batch.
+- **The batch probe is journal-only.** The `batch` probe family reports a rollback from the wire witness (`integrity-plan.ts:505-523`), but nothing lets the student cause one and watch it.
+- **Stranded outputs cannot be seen.** There is no lot-count witness and no seam row for lots or work orders.
+- **A failed batch's round cost is not stated as a batch fact.** The action dialog says one round per call (`action-dialog.tsx:294-296`), but no preview says a failed batch still spends the round it started.
 
 ## Proposed UX
 
-- **Batch ticket** card on the Work orders desk, opened when a plan contains more than one call across enterprises.
-- **Stage pair**: Mint and Consume as two columns with handler, inputs and output, and a "fail here" marker the student can place between them.
-- **Seam checklist** under the stages: state, ledger, transcript, idempotency keys and grid map, each with a restored/not-restored badge and the first un-restored seam expanded.
-- **Rollback receipt**: the compensating calls in order, the minted lot with its amount, and the reversal line paired with it.
-- **Retry card**: the old key struck through and marked "retired", the fresh key as copyable text, and the outcome ("completed once" or a specific refusal code).
-- **Witness footer**: NAV, cash, lot count and canonical hash before and after, with a "no drift" or amber drift verdict.
-- **Primary flow**: stage two enterprises in the plan tray -> open the ticket -> read the expected mint and seams -> place the failure marker -> confirm -> read the receipt -> retry with a fresh key -> compare the witness.
-- **Pre-commit sheet**: what the first stage will create, what the undo must remove, and the exact seams the rollback would restore.
-- **Empty state**: "No batch has run yet. Start one to see its stages."
-- **Progressive disclosure**: first a one-enterprise abort with the mint and reversal; then the second enterprise and retry; last the grid-map seams and the witness footer.
-- **Finding row**: a partially restored seam, a retried key or a sub-cent NAV drift is held amber with its amount until acknowledged.
+- **Entry:** a `Batch ticket` card at the top of the Work orders desk (`work-orders-desk.tsx`), with an empty state: "No batch has run yet. Start one to see its stages."
+- **Stage pair:** two columns, `Mint` and `Consume`, each with its enterprise, handler, inputs and output. Between them a `Fail here` marker with a small disclosure explaining what the failure will do. On narrow screens Mint stacks above Consume.
+- **Batch setup:** per-enterprise quantity fields, bounded, unit-labelled, defaulted to one batch, with a running line "Mint will create: 1 lot · $X receivable".
+- **Preview before Run:** the expected mint, the exact seams a rollback would restore, the round cost and the cash exposure, plus one plain sentence: "A failed batch still spends the round it started."
+- **Run:** the mint stage fills with its output and amount, then the failure marker turns amber and the undo begins. Rollback lines appear at once under reduced motion.
+- **Rollback receipt (stays in the ticket):** a seal (`rolled back` or `not restored`), the mint line paired with its reversal, one row per seam with `restored` / `not restored` and its value, the retired key, and "Run another batch".
+- **Seam checklist:** state, ledger, transcript, idempotency keys and grid map. A seam that was not restored stays expanded with its name and value; no summary may say "all restored" over it.
+- **Retry card:** the old key marked `retired` (read-only, copyable), a generated fresh key (read-only, copyable), and a Retry button. With the old key the button stays visible and disabled with "key retired - request a fresh one" in text.
+- **Witness footer:** NAV, cash, lot count and canonical hash as before/after pairs, with "no drift" only when both values exist; a missing value says "not published".
+- **Primary flow:** choose enterprises -> set quantities -> preview -> inject failure -> watch mint then undo -> read the receipt -> check every seam -> request a fresh key -> retry -> read the witness -> compare.
+- **Progressive disclosure:** one enterprise and a simple abort first; the second enterprise and retry after the first rollback; grid seams and the witness footer after the retry.
 
 ## Data and server needs
 
-- A structured batch receipt from `invokeBatch`: per-call `{ index, name, status, minted: { kind, id, amountCents? }, restored }`, plus `failedIndex`, `rollback: { seams: [{ name, restored }], idempotencyKey, keyState }` and `witness: { navCentsBefore, navCentsAfter, stateHashBefore, stateHashAfter }`.
-- The receipt must be captured *before* `restoreSessionMutable` discards the intermediate state; today only the restored values survive (`dispatcher.ts:1775-1800`).
-- Expose the checkpoint watermarks and the truncation outcome (`run-store.ts:1043-1128`) as part of that receipt.
-- Expose the invariant verdict from `assertStateInvariants` as a word plus the first violation.
-- Widen `ToolEnvelopeSummary` (`protocol.ts:1221-1229`) or add a dedicated batch view so the receipt is not flattened into primitives.
-- NAV and hash remain engine authority; the route returns them and the UI never recomputes.
-- No mutating route for the witness or the seam list.
+- A batch dispatch surface that accepts an injected failure point between two enterprises and returns a structured result: per-stage handler, minted output, failure index, compensating calls.
+- Per-seam rollback evidence with before/after values; today only current values exist (`history-desk.tsx:638-643`).
+- Idempotency key lifecycle: generated, retired, accepted, rejected, with the reason code.
+- A witness projection: NAV, cash, lot count and canonical hash before and after the batch.
+- Lot and work-order counts in the seam checklist so a stranded output is visible.
+- Round cost and cash exposure in the preview, as engine-published values.
+- A receipt record persisted to the journal, not only a toast.
 
 ## Accessibility
 
-- Stage and seam status are icon + word + color ("restored", "not restored", "stranded").
-- The witness shows signed amounts with units and a currency label; drift is a number plus the word "drift".
-- The receipt is a real table with row headers and a copy control; the retry key is selectable text, not a color chip.
-- Keyboard order follows stages, then seams, then retry, and the first un-restored seam receives focus.
-- Reduced motion: rollback lines appear at once without a sweep; sound is opt-in.
+- Stage and seam status are icon + word + colour; the witness shows signed amounts with units.
+- The receipt is a table with row headers and can be copied; the retry key is text, not a colour chip.
+- Keyboard order follows stages, then seams, then retry. Escape leaves the ticket and returns focus to the Run button, never to a seam row.
+- At 360 px the two enterprise columns stack, the receipt and witness scroll vertically only, and controls keep 44 px.
+- Reduced motion: rollback lines appear at once; sound is opt-in.
+- A live region announces "rollback complete" and "retry rejected" once, politely.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** a batch can touch two enterprises, and a lot is an output of the first stage.
-- **Likely misconception:** "the failure stopped everything, so the first step did not happen" - the drill shows the mint first and the undo after.
+- **Prerequisites:** a batch can touch two enterprises and a lot is an output.
+- **Likely misconception:** "the failure stopped everything, so the first step did not happen." The drill shows the mint first and the undo after.
 - **First success:** injecting a failure and seeing the minted lot reversed with a balanced ledger.
 - **Teaching order:** mint -> abort -> rollback receipt -> stray seam -> retry -> witness.
 - **Safe practice:** a scratch enterprise pair where every batch is disposable.
@@ -109,6 +104,8 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 - **A stranded lot survives quietly** - prevention: the seam checklist includes lots and work orders; recovery: the witness counts them.
 - **Trust risk - the retry looks successful but posted twice** - prevention: the retry card shows one completion at most; recovery: the ledger and witness show duplicates.
 - **A grid-map seam is forgotten** - prevention: it is a named row in the checklist; recovery: the invariant check names the cell.
+- **A disabled retry button with no reason** - prevention: with the old key, Retry stays visible and disabled with "key retired - request a fresh one" in text; recovery: the retry card offers the fresh key.
+- **A missing NAV delta is read as zero drift** - prevention: the witness prints the before/after pair and "no drift" only when both exist; a missing value says "not published"; recovery: the NAV detail.
 
 ## Emotional experience and pacing
 
@@ -120,7 +117,7 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 ## Juice and feedback moments
 
 - **Mint posts** (level 1): the first stage fills with its output and amount; reduced motion: final values; sound: none.
-- **Rollback completes** (level 2): the seam rows settle restored one by one and the witness closes to identical; reduced motion: rows appear restored; sound: one soft rewind tone, opt-in.
+- **Rollback completes** (level 2): seam rows settle restored one by one and the witness closes to identical; reduced motion: rows appear restored; sound: one soft rewind tone, opt-in.
 - **Stranded output or double post - a finding** (level 3): the seam or ledger row is held amber with its amount until acknowledged; reduced motion: static held row; sound: none - this must not feel like a reward.
 
 ## Open questions
@@ -131,34 +128,24 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
+- [x] A student can read a rollback outcome without JSON: the banner says "Rolled back · call N failed" (`outcome-banner.tsx:378-383`).
+- [ ] Every expensive or irreversible action has a preview and a confirmation - the batch drill does not exist.
+- [x] The result is visible in the journal and inspectable - the witness and journal row persist (`GameScreen.tsx:548-573`).
 - [ ] The first enterprise demonstrably mints a lot, cash or receivable before the failure.
-- [ ] State, ledger, transcript, idempotency keys and grid seams all roll back together.
+- [ ] State, ledger, transcript, idempotency keys and grid seams all roll back together - the Rollback tab publishes no before/after pair (`history-desk.tsx:638-643`).
 - [ ] No unbacked lot, dangling work order or half-written payable survives.
-- [ ] A retry with a fresh key completes once or rejects with a specific code.
-- [ ] NAV and the canonical hash are identical to the pre-batch values.
+- [ ] A retry with a fresh key completes once or rejects with a specific code - no key control exists.
+- [ ] NAV and the canonical hash are identical to the pre-batch values - only a per-call banner shows them (`outcome-banner.tsx:289-395`).
+- [ ] The batch preview shows the mint, the seams and the round cost before the run, and the receipt remains in the ticket afterwards.
+- [ ] A seam row that was not restored stays visible with its name and value; no summary line may say "all restored" over it.
+- [ ] The witness footer shows NAV, cash, lot count and hash as before/after pairs, and a missing value is "not published", never zero.
+- [ ] The retry control is disabled only with its reason in text, and a fresh key is one action away.
+- [ ] At 360 px the stage pair stacks with no horizontal overflow, and a test asserts a stranded lot is reported rather than silently retried.
 
 ## Core dependencies (out of scope)
 
-- Batch dispatch and compensating undo are runner authority (`dispatcher.ts:1675-1818`; `session-snapshot.ts:66-160`); the UI shows the receipt.
-- Ledger balance and NAV are engine authority (`engine/ledger.ts`; `engine/scoring.ts`); the UI shows the witness and never recomputes it.
-- Invariant checks are engine authority (`engine/state/invariants.ts`); the UI reports the first violation.
+- Batch dispatch and compensating undo are runner authority; the UI shows the receipt.
+- Ledger balance and NAV are engine authority; the UI shows the witness and never recomputes it.
+- Invariant checks are engine authority; the UI reports the first violation.
+- Idempotency key generation and retirement are dispatcher authority; the UI displays and copies them.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
-- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - The rollback is real but silent: `restoreSessionMutable` restores every seam (`session-snapshot.ts:101-160`) and the envelope reports only a reason, a flag and an index (`dispatcher.ts:1795-1818`), with no seam list, mint detail or key lifecycle.
-  - There is no batch-ticket UI: the processing wizard is one lot and one stage (`processing-batch-wizard.tsx:13-200`), and the two-enterprise batch is assembled only through the plan tray (`plan-tray.tsx:1-122`; `plan.ts:15`).
-  - `ToolEnvelopeSummary.details` is a flat primitive map (`protocol.ts:1221-1229`), so a nested seam receipt could not travel even if the runner produced it.
-  - There is no NAV or canonical hash witness in play (`TurnResultView`, `protocol.ts:1231-1238`); the run bench shows them only after the fact (`RunDetail.tsx:276`).
-  - The retry key is internal (`dispatcher.ts:900-920`) with no "retired" or "fresh" state in the UI.
-  - The invariant check stays in the engine (`assertStateInvariants` in `dispatcher.ts`), with no verdict surface.
-  - `ROLLED_BACK` has no plain-language entry in `language.ts` (`CODE_TEXT` at `language.ts:4-31`), so the outer code reads generically and the reason appears only in raw details.
-  - The automation path has no per-handler view or autonomy label for a batch.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

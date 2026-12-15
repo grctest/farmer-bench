@@ -41,6 +41,8 @@ Your wheat is heading and the humid forecast lands exactly on flowering - the on
 | Inspect grain | Holdings -> Grain inspector | Lot | Grade, test weight, mycotoxin risk |
 | Set alert | Drawer -> Bell | Flowering or pressure | Inbox alert |
 | Sell / hold | Market or storage | Lot, quantity | Settled quality enforced at each buyer |
+| Set acres | Spray form -> Acres | Whole-number stepper, 1 to field acres, default the whole field | $24 x acres, PHI and flowering-window days preview live |
+- **Picker over id:** the mode list and the buyer outlets are labelled pickers; the mycotoxin index is read-only and never typed.
 
 ## Screens and panels
 
@@ -59,6 +61,8 @@ Your wheat is heading and the humid forecast lands exactly on flowering - the on
 - **Harvest:** "Head blight lowered grade and raised mycotoxin risk to Elevated."
 - **Sale:** a High-mycotoxin lot can be refused or deeply discounted - the same rule at every outlet.
 - **Advisory band** never shown as money.
+- **Receipt:** the flowering spray ends in-dialog with the window verdict and the mycotoxin implication - "Window met - head protected; mycotoxin risk Elevated -> Watch" - then $24 x acres and resistance, with "Do another field" and "Done".
+- **Deal line:** Review shows flowering days, PHI and price together - "Spray 30 acres - $720 - flowering in 2 days, PHI 21" - so timing and money are one glance before commitment.
 
 ## Progression and unlocks
 
@@ -94,6 +98,8 @@ Your wheat is heading and the humid forecast lands exactly on flowering - the on
 - Units: $, acres, bu, %, days, mycotoxin index with words.
 - Reduced motion; chart tables for screen readers.
 - The mycotoxin band is announced textually.
+- At 360 px the flowering strip, mycotoxin card and compare stack without horizontal overflow, and the strip's day labels stay visible.
+- 44 px targets on the flowering days and spray controls; axe clean with the drawer open; the late zone's accessible name is "past flowering - late", not only red.
 
 ## Player mental model and learnability
 
@@ -109,6 +115,8 @@ Your wheat is heading and the humid forecast lands exactly on flowering - the on
 - **Treating mycotoxin risk as cosmetic** - prevention: the risk card says buyers may discount or reject at High; recovery: the inspector lists each buyer's acceptance rule before sale.
 - **Selling a high-risk lot without knowing** - prevention: the lot card shows the mycotoxin band; recovery: hold and inspect is offered beside sell.
 - **Assuming the advisory band is a loss figure** - prevention: the degree-day ghost is tagged advisory; recovery: only grade and dockage show money.
+- **A "High" mycotoxin band carried by colour alone** - prevention: the band always carries its word and the buyer rule beside it; recovery: the grain inspector explains the dock before sale.
+- **The spray form trapping focus after a PHI block** - prevention: the error appears at the field, Escape closes with a discard guard and focus returns to the flowering banner; recovery: the draft is kept.
 
 ## Emotional experience and pacing
 
@@ -140,6 +148,11 @@ Your wheat is heading and the humid forecast lands exactly on flowering - the on
 - [ ] The advisory band is never money.
 - [ ] Resistance is visible.
 - [ ] The AI cockpit can replay the flowering decision.
+- [ ] No tool name, JSON or raw index value appears on the flowering strip, mycotoxin card or receipt; the band is a word plus a number out of 100.
+- [ ] Acres is bounded and defaults to the field; $/acre, $, days and % each carry units.
+- [ ] Flowering days, PHI and cost are visible together on Review, and the receipt repeats the window verdict with the settled grade.
+- [ ] A High-mycotoxin lot cannot be sold without the buyer rule shown; a missing test weight reads "not reported", not zero.
+- [ ] At 360 px no overflow, axe clean with the drawer open; a test names the late-spray message.
 
 ## Core dependencies (out of scope)
 

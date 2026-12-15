@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { Achievement } from '../src/game/achievements.ts';
 import {
-  barnTint,
+  crestTint,
   cosmeticFor,
   currentTitle,
   earnedCosmetics,
@@ -35,10 +35,10 @@ describe('cosmetics', () => {
   });
 
   test('warms the barn as deeds accumulate', () => {
-    const base = barnTint([]);
-    expect(barnTint([achievement('sale')])).not.toBe(base);
-    expect(barnTint([achievement('week')])).not.toBe(
-      barnTint([achievement('sale')]),
+    const base = crestTint([]);
+    expect(crestTint([achievement('sale')])).not.toBe(base);
+    expect(crestTint([achievement('week')])).not.toBe(
+      crestTint([achievement('sale')]),
     );
   });
 });

@@ -38,6 +38,9 @@ Use the grain in your bin as working capital: pledge a warehouse receipt to the 
 | Pay off | Lender card > "Pay off" | Amount | Reduces the loan and unlocks release when fully paid |
 | Release | Pledged lot > "Release" | Receipt | Clears the lien after payoff |
 | Sell | Markets > any outlet | Lot, quantity | Settles only if the lien is clear |
+| Pick a lot to pledge | Collateral drawer > Lot | Picker of receipt-backed lots with quantity, value and pledge state; already-pledged or receiptless lots are disabled with the reason | Shows the credit the pledge would add |
+| Set borrow amount | Borrow dialog > Amount | Currency field, $100 to available credit, step $100, default the available credit | Shows interest and the payoff preview |
+| Set payoff amount | Pay off dialog > Amount | Currency field, default the full payoff, capped at the loan balance | Shows principal, interest and total |
 
 ## Screens and panels
 
@@ -54,6 +57,8 @@ Use the grain in your bin as working capital: pledge a warehouse receipt to the 
 - **After commitment:** journal line ("Pledged lot SUN-42: borrowing base +$8,400; loan drawn $5,900"), the padlock badge and the updated credit.
 - **Warnings:** "This lot has no warehouse receipt", "The operating line is due in 10 days", "A second pledge on this lot is refused".
 - **Never hide:** that a pledged lot cannot be sold, or the interest and payoff amount.
+- **In-dialog receipt:** pledge, borrow, payoff and release each keep their result in the dialog - the lot, the base change, the drawn or repaid amount, the interest and the remaining lien - with "Done" and the next step offered ("Borrow", "Release").
+- **The deal before commitment:** the pledge and payoff previews show the exact lots locked, the base delta, principal, interest, total and the NAV effect, with cash before -> after; the advance is labelled "(estimate)" while the base can still move.
 
 ## Progression and unlocks
 
@@ -81,6 +86,8 @@ Use the grain in your bin as working capital: pledge a warehouse receipt to the 
 - Money values show currency and tabular figures.
 - Tables have headers and a summary row.
 - Confirmation dialogs trap focus and have a clear cancel.
+- At 360 px the collateral drawer becomes a list with each lot's value on its own line and the borrow/payoff dialogs become bottom sheets; no horizontal overflow, and the amount field, padlock rows and confirm keep 44 px targets.
+- Axe is clean of serious/critical findings on the Lender card and both dialogs, and the padlock's accessible name matches its visible text ("Pledged to lender", not a lien code).
 
 ## Player mental model and learnability
 
@@ -96,6 +103,8 @@ Use the grain in your bin as working capital: pledge a warehouse receipt to the 
 - **Double-pledging one lot** - prevention: the pledge action refuses a lot that is already pledged; recovery: "View pledge" shows the existing lien.
 - **Borrowing more than the base allows** - prevention: the borrow field caps at available credit; recovery: the field shows the maximum and the shortfall.
 - **Paying off without a release** - prevention: the payoff preview shows principal, interest and the release step; recovery: the pledged lot card offers "Release" once fully paid.
+- **Borrowing against a base a stale receipt inflated** - prevention: the collateral drawer marks a stale receipt and excludes it from the base with the reason; recovery: "Re-inspect storage" refreshes the receipt before the pledge is offered again.
+- **A payoff that leaves the lot locked** - prevention: the payoff preview names the release step and the lot stays badged until it clears; recovery: the pledged lot card shows "Release" the moment the loan is fully paid, with the lien state in words.
 
 ## Emotional experience and pacing
 
@@ -127,6 +136,11 @@ Use the grain in your bin as working capital: pledge a warehouse receipt to the 
 - [ ] The release is confirmed visibly before the sale is possible.
 - [ ] All money movements appear in the journal/inbox.
 - [ ] A forged "released" argument from the player does not unlock a lot.
+- [ ] No raw tool name, JSON or receipt id appears on the Lender card or lot rows; lots are named by product and quantity.
+- [ ] Every number is bounded and unit-labelled: the borrow field caps at available credit, and principal, interest and total carry $ with tabular figures.
+- [ ] Current state sits beside the choice: the borrowing base, drawn amount and available credit are visible in the borrow dialog.
+- [ ] Pledge, borrow, payoff and release each end in an in-dialog receipt, and the release is visible before the sale is possible.
+- [ ] A 360 px render of the Lender card and dialogs has no horizontal overflow and passes axe with no serious/critical findings.
 
 ## Core dependencies (out of scope)
 

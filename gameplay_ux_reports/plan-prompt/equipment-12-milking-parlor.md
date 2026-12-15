@@ -4,111 +4,125 @@
 
 ## Verdict
 
-**Partially supported** - the Dairy desk surfaces tank temperature, cooler state, dump share and withdrawal holds, and the parlor is a real catalog machine with calibration, but there is no milking session, stall view, summary or cadence choice, and milking settles automatically in the Night tick.
+**Partially supported** - the Dairy desk and the herd Milk room already show tank temperature with the engine's marks, cooler state, dump share, withdrawal, milk holds, SCC, mastitis cases, milking counts and qualified crew, and the parlor is a real catalog machine with stall gating and calibration; but there is no milking session, no cadence choice, no per-cow view, no summary receipt and no tank headroom, and the actual milking economy settles in the Night tick.
 
 ## What the prompt asks for
 
-- Make milking a rhythmic daily ritual with a clear start, a readable session and a satisfying summary.
-- Make herd health visible per cow: milk, SCC, components, mastitis flags and withdrawal holds.
-- Protect milk quality: a treated cow is held back, a full tank stops milking, and discarded milk has a visible cost.
-- Teach the trade-off between 2x and 3x milking: output versus mastitis risk and labour time.
-- Keep the parlor's condition, service, breakdown, repair and winter lay-up in the same flow.
-- Keep every session and hold traceable in records.
-- Provide a parlor dashboard, session summary, cow detail drawer, herd-health strip, shop compare and milking/treatment/discard logs.
-- Support a crew milking duty, a standing schedule and a robotic-milker handoff, with each automated session reviewable in the AI cockpit.
+- Milking as a rhythmic daily ritual with a clear start, a readable session and a satisfying summary.
+- Herd health visible per cow: milk, SCC, components, mastitis flags and withdrawal holds.
+- Milk-quality protection: a treated cow is held back, a full tank stops milking, and discarded milk has a visible cost.
+- The 2x versus 3x cadence trade-off taught through mastitis risk and labour time.
+- The parlor's condition, service, breakdown, repair and winter lay-up kept in the same flow.
+- Guided Farm: a Morning/Evening milking card with a cow queue, a parlor-readiness chip and one Start; a summary card; a mastitis alert card; a milk-hold list.
+- Manual: a milking work order with cow selection, stall count, frequency and operator; parlor settings; repair and lay-up; the bulk-tank gauge.
+- AI cockpit: a milking job view with cow selection, cadence, per-cow results, holds, tank state and rejected attempts with reasons.
+- Failure recovery for over-capacity, a full tank, no operator, broken parlor, mastitis/withdrawal, cold start, rejected repair, and retries that never double-post milk.
+- Crew duty and standing schedule, robotic milker handoff, and every automated session logged with exceptions.
+- Accessibility: keyboard table and radio group, icon + text + colour states, reduced motion, units, a non-hover SCC explanation, 360 px layout, axe-clean summary.
+- A session preview showing expected litres (estimate), hours, mastitis risk and tank headroom before Start, and a summary receipt with a next-session action.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Start a milking session | partial | yes | partial | Milking settles in the Night dairy tick (`dairy-operations.ts:119`; `livestock-tick.ts:1008-1074`); `Collect products` maps to `manage_livestock action=collect` (`action-catalog.ts:246-251`) and needs a parlor or serviced robotic milker (`livestock.ts:97`); AI calls appear in the transcript (`RunDetail.tsx:597-630`) |
-| Cow queue / stall view | no | no | no | The parlor is a fleet row in Equipment (`equipment-desk.tsx:233-274`); six stalls are catalog data (`equipment.json:945-977`) and `parlorStalls` is a tool-result field (`machinery.ts:1214-1215`), not a dashboard |
-| Per-cow milk, SCC, components | no | partial | no | Herd-level product units, lactation day and health (`dairy-desk.tsx:164-195`); SCC and mastitis come from `manage_dairy action=get_dairy_status` (`animal-care.ts:2294-2330`), not the herd view |
-| Withdrawal hold list | yes | yes | partial | Hold badge and countdown (`dairy-desk.tsx:60-77`, `131-140`, `197-203`); herd Health tab clocks (`animals-desk.tsx:711-721`); `saleBlock` (`herd-plan.ts:620-652`) |
-| 2x / 3x cadence with trade-off | no | no | no | The engine supports `milkingsPerDay` 2 or 3 (`dairy-operations.ts:156-163`) and reports it (`animal-care.ts:2304`), but no UI or tool sets it |
-| Tank headroom blocks milking | partial | no | partial | Cooler and tank temperature are shown (`dairy-desk.tsx:143-162`); tank litres/headroom are not; the engine enforces the 2,000 L capacity (`dairy-operations.ts:530-587`) |
-| Parlor condition / repair / lay-up | partial | partial | partial | Generic dossier: condition, hours, service, calibration, repair, delivery (`equipment-desk.tsx:758-1074`); `milking_parlor` is a supported calibration kind (`machinery-logistics.ts:120`, `267-286`) |
-| Mastitis alert and treat path | partial | partial | no | `Treat mastitis` action (`action-catalog.ts:335-341`); a red `Withdrawal active` badge (`dairy-desk.tsx:131-140`); no inbox alert card |
-| Session summary / records | partial | partial | partial | Browser-local journal (`language.ts:117-153`); generic records (`records.ts:178-232`); `get_dairy_status` reports milkings today/missed/queued (`animal-care.ts:2300-2310`) |
+| Morning/evening milking card with queue and Start | partial | no | no | Milk room panel (`animals-desk.tsx:1032-1154`); dairy badges and per-herd room (`dairy-desk.tsx:88-301,304-417`); the milking verb is the generic `collect` action (`action-catalog.ts:418-427`); no session Start |
+| Cadence 2x/3x with mastitis-risk and time trade-off | no | no | no | The handler exists (`livestock-husbandry.ts:930-976`, including the 3x note at 971) but no tool or UI exposes it; `milkingsPerDay` is not in the herd view |
+| Session preview: cows, hours, expected litres, risk, tank headroom | no | no | no | Generic action dialog only (`action-dialog.tsx:428-510`); tank headroom is not projected |
+| Live session with stalls and per-cow meters | no | no | no | No stall data in the protocol; stalls are engine-only (`registry-livestock.ts:1318-1345`) |
+| Session summary reconciling litres, SCC, held cows, tank temperature | partial | no | no | SCC and dump share readouts (`dairy-desk.tsx:178-254`); no summary receipt or "what changed" list |
+| Mastitis flag with treat path and withdrawal | partial | partial | no | Treat action (`action-catalog.ts:572-580`); cases shown (`dairy-desk.tsx:215-220`); withdrawal text (`64-81,269-275`); no alert card or per-cow detail |
+| Milk-hold list with countdown | partial | partial | no | Hold readout (`dairy-desk.tsx:247-254`); sale gate (`dairy-plan.ts:398-447`); no grouped hold list or clear path |
+| Parlor condition, service, repair, lay-up | partial | partial | no | Generic machine dossier (`equipment-desk.tsx:1355-1400`) and calibration board (`1662-1740`); liner hours (`registry-livestock.ts:1850-1852`); no parlor-specific page |
+| Full tank blocks milking | partial | partial | no | Engine clamps held units to tank capacity (`livestock-tick.ts:581-590`); capacity is not in the UI; no block message |
+| Operator picker with reasons | partial | partial | no | Qualified-crew count (`dairy-desk.tsx:221-224`); worker `parlorQualified` (`people-desk.tsx:389-400`; `crew-plan.ts:1019-1049`); no picker |
+| Records: milking, treatment, discarded milk | partial | partial | no | Generic journal; no dairy logs |
+| AI milking job view | no | no | partial | Generic decision trace (`RunDetail.tsx:580`; `decision-trace-panel.tsx:163-230`); no milking view |
 
-Legend: yes = a dedicated player-facing surface; partial = reachable through a generic form, list or log; no = absent.
+Legend: yes = the mode exposes the task end to end; partial = an action or readout exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- **No session surface.** There is no Start, no stall tiles, no live progress and no summary. The milking economy settles in the Night tick (`livestock-tick.ts:1008-1074`) and `collect` is a one-shot product pull, so the player never sees the ritual the prompt describes.
-- **Per-cow state is hidden.** Milk, SCC, components, mastitis history and hold per cow are not in `TurnContext.herds`; the Dairy desk reads herd-level rows only (`dairy-plan.ts:156-203`).
-- **SCC and mastitis are behind a tool call.** `get_dairy_status` returns them (`animal-care.ts:2294-2330`), but the desk never shows them as a health strip or cow drawer.
-- **No cadence decision.** `milkingsPerDay` is engine state (`dairy-operations.ts:156-163`) with no control, so the 2x/3x trade-off cannot be taught or chosen.
-- **No tank headroom.** The 2,000 L gate (`dairy-operations.ts:530-587`) and the full-tank block are invisible until the engine refuses; the desk shows only temperature.
-- **No discarded-milk cost.** Dump share is a percentage (`dairy-desk.tsx:164-167`); litres and money lost are never shown.
-- **No parlor-specific page.** Vacuum, liner hours and calibration live in a tool result and the generic calibration table (`equipment-desk.tsx:979-1039`).
-- **No session log.** Records are generic; there is no milking log, treatment log or discarded-milk log.
-- **AI review is thin.** The transcript shows that `collect` or `manage_dairy` ran, not per-cow results or holds.
+- No milking session. `collect` is a generic herd action (`action-catalog.ts:418-427`); there is no cow set, cadence, operator picker, preview, progress or summary.
+- Cadence is unreachable. `setMilkingLivestock` exists (`livestock-husbandry.ts:930-976`) but is not registered as a tool or catalog action, and no view publishes `milkingsPerDay`; the 2x/3x trade-off exists only in engine comments.
+- Tank headroom is missing. `tankCapacityL` is computed in the engine (`livestock-tick.ts:479-490,581-590`; `dairy-operations.ts:531`) but `ParlourCrewView` carries only `tankTempC` (`protocol.ts:3518-3530`), so neither the herd page nor the dairy desk can say "1,340 of 2,000 L".
+- Stalls and throughput are invisible. The parlor's 6 stalls gate a session (`registry-livestock.ts:1318-1345`) but no view shows capacity, cows waiting or a busy state.
+- Mastitis cases are declared but not projected: `ParlourCrewView` in `protocol.ts:3526` has `mastitisCases`, while the engine's parlourCrew projection (`observe.ts:2711-2717`) omits it, so the Animals panel falls back to "not published" (`animals-desk.tsx:1117-1120`).
+- Nothing is per-cow. SCC, components and holds are herd-level (`dairy-desk.tsx:209-254`; `herd-plan.ts:1233-1253`), even though the engine tracks per-cow detail (`livestock-detail-tick.ts:154`).
+- No summary receipt, no "what changed" reconciliation, no journal link from the session.
+- The dump is not a player verb: `lifecycle-verbs.ts:96-108` says no player-initiated dump exists; the engine grades and dumps automatically (`dairy-operations.ts:641-660,691-737`). The UI shows a dump share but not its money cost.
+- The parlor is a generic machine. Vacuum/liner drift is a calibration consequence (`machine-dossier.ts:447`; engine `registry-livestock.ts:1652-1660,1962`), but no parlor page ties stalls, condition, repair, lay-up and milking together.
+- Operator selection is absent; qualification is a count on the dairy desk, not a named picker with reasons.
+- The full-tank block has no UI: milking is silently clamped rather than refused with pickup/dump next steps.
+- AI cockpit has no milking steps, exceptions or per-cow results.
 
 ## Proposed UX
 
-- **Morning milking / Evening milking card** on the Dairy desk: cows due, stalls free, tank headroom, cows on hold and one Start. A cadence toggle (2x/3x) sits beside Start with a one-line risk/time preview.
-- **Session view**: six stall tiles fill one by one, each with a text status (`milking`, `held`, `high SCC`, `done`); the timer is secondary, never the only cue.
-- **Session summary**: cows milked, litres, average SCC, cows held, milk discarded in litres and money, operator hours, tank temperature and a `what changed` list.
-- **Cow detail drawer**: stage, days in milk, last SCC, mastitis history, treatment state, withdrawal countdown and hold badge.
-- **Herd-health strip**: fresh / sick / treated / dry counts, each clickable.
-- **Tank widget** with volume, headroom and a pickup/dump next step when full, plus a **mastitis alert card** with a Treat action.
-- **Parlor asset page** reusing the equipment dossier but adding stalls, vacuum, liner hours and the milking calibration row.
-- **Primary flow:** card shows cows due and holds -> Start -> stalls fill -> summary -> treat a flagged cow or schedule the next session.
-- **Labels and modes:** live litres are marked in-progress and the summary is the settled total; units are L, %, days and currency. The Guided Start card is `Human + advisor`, the Manual collect form is `Human`, a delegated standing schedule or robotic milker is `Hybrid`, and a model-run session in the AI cockpit is `AI`.
+- **Milking card** (Guided): cows due, tank headroom, cows on hold, parlor readiness and one primary `Start milking`. A cadence chip reads `2x` or `3x` with the trade-off in words ("3x: about +15% milk, more mastitis risk and more hours").
+- **Milking session dialog:** a cow table with row checkboxes defaulted to every due cow, held cows grouped under "On hold" with their countdown and excluded from the tank, a cadence radio group, and an operator picker grouped by availability with each disabled option's reason underneath. The preview shows cows, estimated litres (labelled estimate), operator hours, mastitis-risk wording and tank headroom.
+- **Session view:** six stall tiles fill, each with a text status and a per-cow meter; a high-SCC cow gets a lane flag with a Treat link, not a stall.
+- **Summary receipt:** litres, average SCC, cows held, milk discarded with reason, operator hours, tank temperature and a "what changed" list, with `Start next session` and links to each flagged cow.
+- **Milk room:** a tank gauge with volume and temperature, the hold list grouped with countdowns, and the mastitis inbox card.
+- **Parlor asset page:** stalls, liner hours, vacuum/calibration status, condition, service, repair and winter lay-up, with a capacity note.
+- **Full tank:** the session is refused before it starts with `Arrange a pickup or dump milk` and both actions inline.
+- Primary flow: Milking card -> session dialog -> defaults -> preview -> Start -> stalls -> summary -> treat/next session.
 
 ## Data and server needs
 
-- Add per-cow dairy state to a typed `HerdDetailView` in `protocol.ts` (`TurnContext` at `protocol.ts:1191-1219`): milk, SCC, components, mastitis flags, withdrawal days, `saleBlocked`.
-- Project the parlor fields already in tool output (`parlorStalls`, `vacuumKpa`, `linerHours`, `parlorSessionCows`) into the machinery view (`observation.ts:886-980`; `machinery.ts:1214-1215`, `1665-1666`).
-- Add tank litres, capacity, temperature, dump share and grade to the dairy projection using the engine helpers (`dairy-operations.ts:530-587`).
-- Declare a schema for `manage_dairy` so `bind_tank`, `cool_tank`, `service_cooler`, `treat_mastitis` and `get_dairy_status` render as labelled choices (`animal-care.ts:1903-1908`).
-- Expose `milkingsPerDay`, `milkingsToday` and missed milkings in the herd view, and add a set-cadence tool if 2x/3x is meant to be a player choice.
-- Return typed preview details for collection (litres, SCC, tank headroom, operator hours) rather than primitive key/values (`protocol.ts:1240-1248`).
-- Record sessions, treatments and discarded milk as typed records (`records.ts:178-232`).
+- Project tank capacity, milk volume and headroom in `ParlourCrewView` or the herd view (`livestock-tick.ts:479-490` already computes them).
+- Project `mastitisCases` from the engine's parlourCrew block so the declared protocol field is real (`observe.ts:2711-2717`).
+- Register a cadence action (`set_milking`) or a `manage_dairy` verb and publish `milkingsPerDay` in the herd view.
+- Add per-cow rows (milk, SCC, withdrawal, hold, mastitis) to the herd detail projection from the existing engine detail tick.
+- Add stall count, session cows, busy state and liner hours to the parlor machine view.
+- Return the full-tank, busy, over-capacity and operator refusals as structured next steps with the enabling tool.
+- Add a session summary block to the settled collect result (litres, SCC, held, discarded, hours, tank temperature).
+- If a player dump is added, expose it with volume bounded by tank contents, reason chips and a required confirm; until then show the graded auto-dump and its money.
+- For the AI cockpit, tag milking steps and surface per-session exceptions (hold, full tank, mastitis).
 
 ## Accessibility
 
-- Start is the only primary action; the cow list is a table with row checkboxes; the summary is reachable without leaving the session.
-- Mastitis and hold states use icon + text + colour.
-- Reduced motion stops stall animations and meter tweening.
-- Numbers show litres, %, days and money with clear units; SCC has a `lower is better` tooltip.
-- Each stall has a text status, so the session timer is not the only progress cue.
+- Start is the only primary action; cow rows are checkboxes operated with Space; cadence is a radio group; Tab runs cows, cadence, operator, preview, Start.
+- Escape from a running session asks before aborting and returns focus to the Start card.
+- Mastitis and hold states use icon + text + colour; the SCC tooltip text is also in the accessible description, never hover-only.
+- Reduced motion stops stall animation and meter tweening; the session timer is never the only progress cue.
+- Units (L, %, days, $) are always shown; at 360 px the stall tiles and cow table stack; 44 px targets on Start and checkboxes; axe clean with the summary open.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows cows produce milk daily, that a sick cow can be treated, and that treated milk must not go into the tank.
-- **Likely misconception:** more milking is always more milk. Three times a day raises output 15% (`dairy-operations.ts:156-163`) but also mastitis risk and labour time, and the cadence preview must show both sides.
-- **First success:** run the guided session (cows preselected, 2x cadence, one Start) and read the summary that reconciles litres, SCC and tank temperature.
-- **Teaching order:** start a session, read the summary, understand the hold list, choose 2x vs 3x, treat a flagged cow, then coordinate the tank.
+- **Prerequisites:** the student knows cows produce milk daily, that a sick cow can be treated, and that treated milk must not enter the tank.
+- **Likely misconception:** more milking is always more milk. The cadence preview must show the output gain beside mastitis risk and labour time.
+- **First success:** run the guided session (cows preselected, 2x, one Start) and read a summary that reconciles litres, SCC and tank temperature.
+- **Teaching order:** start a session -> read the summary -> understand holds -> choose 2x or 3x -> treat a flagged cow -> coordinate the tank.
 - **Safe practice:** the first session is fully guided, and a retried session never milks the same cow twice into the tank.
 
 ## Usability risks
 
-- **Milking a cow on withdrawal hold** - prevention: held cows are visibly excluded with a reason and a countdown; recovery: the treat/clear path in the cow drawer.
-- **Starting with a full tank** - prevention: the session is blocked before it starts with `Arrange a pickup or dump milk`; recovery: pickup and dump actions sit in the refusal.
-- **Reading a high-SCC cow as a stall** - prevention: the flag is a lane flag, not a stop, with a treat link; recovery: the mastitis inbox card.
-- **Trusting the live litres as final (trust)** - prevention: the live meter is marked in-progress and the summary is the authoritative total; units are L, %, days and currency; mode labels as above. Recovery: the summary's `what changed` list matches the records log.
+- **Milking a cow on withdrawal hold** - prevention: held cows are visibly excluded with a reason and countdown; recovery: the treat/clear path in the cow drawer.
+- **Starting with a full tank** - prevention: the session is blocked with "Arrange a pickup or dump milk"; recovery: both actions sit in the refusal.
+- **Reading a high-SCC cow as a stall** - prevention: a lane flag with a Treat link; recovery: the mastitis inbox card.
+- **Trusting the live litres before they settle** - prevention: the live meter is labelled in progress and the summary is authoritative; recovery: the "what changed" list matches the records log.
+- **A held cow looking like a stalled cow** - prevention: hold cows are grouped under "On hold" with their countdown; recovery: the cow drawer's treat/clear path.
+- **A disabled operator with no reason** - prevention: every unavailable milker carries its reason ("off shift", "injured"); recovery: a crew shortcut or a queued session with its next step.
+- **Dumping milk with no sense of loss** - prevention: the dump confirm shows litres, money and reason chips; recovery: the pickup action sits beside it.
 
 ## Emotional experience and pacing
 
-- **Before:** calm routine at dawn, with a check of who is due and who is held.
+- **Before:** calm routine at dawn, checking who is due and who is held.
 - **During:** a steady rhythm watching stalls fill, with a small jolt at a mastitis flag.
 - **After:** quiet completion and the satisfaction of a clean summary.
 - **Peak and ending:** the session summary is the peak; the tank gauge and next session are the ending. Remove the rush and the fear of contaminating the tank.
 
 ## Juice and feedback moments
 
-- **Session starts** (level 2): stall tiles light up one by one and meters begin; reduced motion: tiles appear filled; sound: pump start, opt-in.
+- **Session starts** (level 2): stall tiles light one by one and meters begin; reduced motion: tiles appear filled; sound: pump start, opt-in.
 - **Mastitis flag** (level 1): the cow's tile gets a marker and the inbox card slides in; reduced motion: static marker; sound: none.
 - **Tank gauge fills** (level 2): the gauge rises toward the pickup line; reduced motion: numeric update; sound: none.
 - **Summary posted** (level 2): litres, SCC and held cows count to final values; reduced motion: final values; sound: soft chime, opt-in.
 
 ## Open questions
 
-- Is 2x vs 3x a real decision with the current labour and mastitis numbers, or does one dominate?
-- Can a student connect a mastitis flag to the likely cause (stall hygiene, cadence) from the cow drawer?
-- When should the game push a tank pickup - at a fill percentage or when the session queue predicts overflow?
+- Is 2x versus 3x a real decision with the current labour and mastitis numbers, or does one dominate?
+- Can a student connect a mastitis flag to its likely cause (stall hygiene, cadence) from the cow drawer?
+- When should the game push a tank pickup - at a fill percentage, or when the session queue predicts overflow?
 
 ## Acceptance criteria
 
@@ -117,9 +131,15 @@ Legend: yes = a dedicated player-facing surface; partial = reachable through a g
 - [ ] The cadence choice shows its mastitis-risk and time trade-off before confirming.
 - [ ] A full tank blocks the session with a pickup/dump next step.
 - [ ] The session summary reconciles litres, SCC, held cows and tank temperature.
-- [ ] Every session posts to the journal and records log and can be inspected.
+- [ ] Every session posts to the journal and the records log and can be inspected.
 - [ ] A broken parlor shows downtime and repair options and never silently completes a milking.
 - [ ] Retrying a failed session does not double-post milk or money.
+- [ ] No raw tool name, JSON or cow id appears on the card; cows are named or tagged and the operator is a named picker.
+- [ ] The cow set, cadence and operator are defaulted, and every disabled cow or milker states its reason.
+- [ ] The preview shows expected litres (labelled estimate), hours, mastitis risk and tank headroom before Start.
+- [ ] A dump previews litres and money lost and requires confirmation.
+- [ ] The session ends in the summary receipt with a next-session action.
+- [ ] At 360 px the stalls and cow table have no horizontal overflow and axe is clean with the summary open.
 
 ## Core dependencies (out of scope)
 
@@ -127,21 +147,3 @@ Legend: yes = a dedicated player-facing surface; partial = reachable through a g
 - Stall count and throughput limits must come from the engine; the UI must not promise capacity the simulation does not enforce.
 - Vacuum/liner calibration exists only if the engine consumes it; otherwise the settings panel shows read-only status.
 - Repair quotes, downtime, auction fees and depreciation are engine economics.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
-  - dealer browser/compare
-  - calibration state
-- **Still open** (this report's own Gaps):
-  - **No session surface.** There is no Start, no stall tiles, no live progress and no summary. The milking economy settles in the Night tick (`livestock-tick.ts:1008-1074`) and `collect` is a one-shot product pull, so the player never sees the ritual the prompt describes. - still open
-  - **Per-cow state is hidden.** Milk, SCC, components, mastitis history and hold per cow are not in `TurnContext.herds`; the Dairy desk reads herd-level rows only (`dairy-plan.ts:156-203`). - still open
-  - **SCC and mastitis are behind a tool call.** `get_dairy_status` returns them (`animal-care.ts:2294-2330`), but the desk never shows them as a health strip or cow drawer. - still open
-  - **No cadence decision.** `milkingsPerDay` is engine state (`dairy-operations.ts:156-163`) with no control, so the 2x/3x trade-off cannot be taught or chosen. - still open
-  - **No tank headroom.** The 2,000 L gate (`dairy-operations.ts:530-587`) and the full-tank block are invisible until the engine refuses; the desk shows only temperature. - still open
-  - **No discarded-milk cost.** Dump share is a percentage (`dairy-desk.tsx:164-167`); litres and money lost are never shown. - still open
-  - **No parlor-specific page.** Vacuum, liner hours and calibration live in a tool result and the generic calibration table (`equipment-desk.tsx:979-1039`). - _likely addressed - verify_ (wave: "calibration state")
-  - **No session log.** Records are generic; there is no milking log, treatment log or discarded-milk log. - still open
-  - **AI review is thin.** The transcript shows that `collect` or `manage_dairy` ran, not per-cow results or holds. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

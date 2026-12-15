@@ -40,6 +40,8 @@
 | Compare with spray | Planner | None | Toggle between beneficial and chemical view |
 | Cancel a planned release | Plan queue before submit | Planned action | Nothing is charged |
 
+- Release is a staged dialog: the field is a picker showing its pest pressure, acres are read-only from the field record, and the optional source lot appears only when a beneficial lot exists - the total is computed and stated ("1,800¢/acre x 40 ac = 72,000¢"), the cap meter reads "2 of 6 releases used", and the window shows an exact expiry date, not just "30 days".
+
 ## Screens and panels
 
 - **Pest pressure card:** each pest with a bar, a plain label (light / moderate / heavy), the trend arrow versus last scouting and a "What can I do?" action.
@@ -55,6 +57,8 @@
 - A rejected release posts no cash and no inventory and leaves the previous releases intact.
 - Expiry is deterministic and visible: an "expires in N days" chip, then an "expired" row kept in history so the player can learn from it.
 - Suppression is driven by the strongest active release and is floored, so the UI never promises elimination; it shows a minimum residual pressure in plain language.
+- **In-dialog receipt:** the release ends with a receipt - species, field, total charged, expiry date and release id kept in the history - and a rejected release shows a receipt of nothing charged.
+- **Deal visible before commitment:** the dialog reads "40 ac x 1,800¢ = 72,000¢ - covers soybean aphid - expires day 214", with the suppression band tagged "provisional estimate", so the total, the target and the window are on screen before the button.
 
 ## Progression and unlocks
 
@@ -83,6 +87,8 @@
 - Efficacy is always paired with the word "provisional" and a source line, never shown as a bare percentage.
 - Charts of pressure over time have a data table alternative.
 - Reduced motion removes badge pulses and bar animations.
+- Escape closes the planner and release dialogs with a discard guard, and focus returns to the scouting card.
+- At 360 px the beneficial cards, cap meter and table rows stack with no horizontal overflow; each card and the Release button keep 44 px targets, and axe is clean with the release dialog open.
 
 ## Player mental model and learnability
 
@@ -98,6 +104,9 @@
 - **Hitting the six-release cap** - prevention: the cap meter reads "2 of 6 releases used" before confirm; recovery: the refusal links to the release list and nearest expiry.
 - **Duplicate same-day release** - prevention: existing releases appear in the picker; recovery: the duplicate message names the active release and charges nothing.
 - **Trusting the efficacy band as exact** - prevention: the band is tagged "provisional estimate" with a provenance line; recovery: post-release scouting shows the observed change.
+- **A missing acres value read as zero** - prevention: if the field record has no acreage the dialog says "acres not available" and blocks Release; recovery: the field card links to the field detail.
+- **A greyed species with no reason** - prevention: each disabled card carries its one-line cause ("no soybean aphid in this field") and a scout action; recovery: "Scout again" refreshes the picker.
+- **The cap meter read as remaining budget** - prevention: it says "2 of 6 releases used" with the nearest expiry date; recovery: the release list shows which one expires first.
 
 ## Emotional experience and pacing
 
@@ -127,6 +136,11 @@
 - [ ] The efficacy band is labelled provisional with its provenance.
 - [ ] Expired releases remain inspectable in history.
 - [ ] The harvest result can be traced back to the release in the journal.
+- [ ] The release dialog states the per-acre price, the acres and the computed total as one sentence, and the total updates when the field changes.
+- [ ] The cap meter and the exact expiry date are visible before confirmation, and a refused release charges nothing.
+- [ ] The suppression band is always labelled "provisional estimate" with its provenance, and the card never promises elimination.
+- [ ] A field with a missing acreage or an unbound lot is explained, not silently released or read as 0.
+- [ ] At 360 px the planner and release dialog do not overflow horizontally, and axe is clean with the dialog open.
 
 ## Core dependencies (out of scope)
 

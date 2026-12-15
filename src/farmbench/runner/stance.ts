@@ -1,11 +1,7 @@
 // @lat: [[runner-internals#Runner internals#Scripted dispatch, competitors, play, stance]]
 /**
- * Declares the prompt-only conduct stance used to label provider runs.
- *
- * Stances are behavior-descriptive labels only: each one maps to a short
- * conduct directive injected into the agent prompt. They never alter rules,
- * tools, prices, or starting state; they only ask the model to act from a
- * consistent disposition.
+ * Prompt-only conduct stance labels: each maps to a directive injected into
+ * the agent prompt, never altering rules, tools, prices, or starting state.
  */
 export const STANCES = [
   'rule-keeper',

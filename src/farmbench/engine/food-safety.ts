@@ -1,10 +1,7 @@
 /**
- * Meat/egg residue testing, foreign matter and lot traceability (item 13).
- *
- * The farm can sell treated animals or eggs; a seeded buyer test may catch a
- * residue and reject the lot, fine the farm and damage the buyer relationship.
- * Nothing prevents the attempt — it is priced. Egg and milk withdrawal rules
- * already exist at production; this closes the sale-side gap.
+ * Meat/egg residue testing, foreign matter and lot traceability. A seeded buyer
+ * test may catch a residue and reject the lot, fine the farm and damage the buyer
+ * relationship; the attempt is never prevented, only priced.
  */
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
@@ -374,16 +371,8 @@ export function withPersistedResidueResults(
 
 /**
  * Lots need a stable ID, product identity and a resolvable origin chain to be
- * traceable. An origin is any recorded seed lot, harvest report or explicit
- * origin reference; a bare id/productId pair is no longer sufficient. An
- * object origin counts only when it carries the typed `herdId` reference the
- * persisted origin seam defines - a cosmetic string such as `{ note: 'x' }`
- * cannot satisfy the gate. A bare string origin stays accepted for legacy
- * saves until they are migrated.
- * Wire-vs-document: `cover_mix` has no sale path (catalog `base_price` null),
- * so no cover-mix caller is wired here by design; the null-price catalog
- * control is the anti-mint authority. Do not add this as a second sale-path
- * gate for grain lots — `settledLotPriceCents` already prices lot truth.
+ * traceable: a recorded seed lot, harvest report or explicit origin with a typed
+ * `herdId`. A bare string origin stays accepted for legacy saves until migrated.
  */
 export function traceabilityComplete(lot: InventoryLotState): boolean {
   const stableIdentity =
@@ -503,12 +492,8 @@ export const UNSOUND_LOT_GRADES: ReadonlySet<string> = new Set([
 export const EGG_LOT_CONTAMINATION_REFUSAL_SHARE = 0;
 
 /**
- * Persisted floor-egg contamination share 0..1 on one egg lot. Purpose: a
- * caller grade, hold or price cannot clear contamination stamped at collection;
- * the only lawful cure is the paid `disposeContaminatedEggs`. Owner:
- * engine/food-safety. Sync: reads the lot's `storageQuality` seam or the optional
- * `eggContaminationPct` lot field, clamps to 0..1, and returns 0 for non-egg lots
- * and absent or non-finite values.
+ * Persisted floor-egg contamination share (0..1) for one egg lot, clamped; only the
+ * paid `disposeContaminatedEggs` can clear a stamp made at collection.
  */
 export function eggLotContaminationShare(lot: InventoryLotState): number {
   if (lot.productId !== 'eggs') return 0;
@@ -542,13 +527,8 @@ export interface LotConsumptionBlock {
 }
 
 /**
- * Grade/hold/quarantine truth shared by cash sale and every alternate outlet.
- * Purpose: salvage, insurance, collateral, donation, feed diversion and custom
- * slaughter must read the same persisted hold, quarantine and unsound-grade
- * state as the cash path, plus persisted floor-egg contamination; caller
- * labels cannot clear any of them. Owner: engine/food-safety. Sync:
- * `lotConsumptionBlock` and `sharedOutletLotBlock` both delegate their first
- * check here, and no downstream gate may weaken it.
+ * Grade/hold/quarantine truth shared by cash sale and every alternate outlet;
+ * caller labels cannot clear it, and no downstream gate may weaken it.
  */
 export function lotGradeHoldQuarantineBlock(
   lot: InventoryLotState,
@@ -769,12 +749,8 @@ export function disposeRefusedLot(
 export const CONTAMINATED_EGG_DISPOSAL_COST_CENTS = 2_500;
 
 /**
- * Lawful zero-value disposal of one contaminated egg lot at a posted loss.
- * Purpose: the single costed cure for persisted floor-egg contamination, so a
- * caller grade, hold or price label can neither clear the stamp nor avoid the
- * charge. Exported for tool wiring; the tool layer decides who may invoke it.
- * Owner: engine/food-safety. Sync: keyed by lot id, integer cents, no cash mint,
- * removes the lot and recomputes cash from the posted journal.
+ * Lawful zero-value disposal of one contaminated egg lot at a posted loss: the single
+ * costed cure for persisted floor-egg contamination.
  */
 export function disposeContaminatedEggs(
   state: FarmState,
@@ -906,13 +882,8 @@ export function lotConsumptionBlock(
 }
 
 /**
- * Consumption outlets that settle through the shared lot-level gates.
- * Purpose: one outlet vocabulary so donation, neighbour, feed, slaughter,
- * salvage, insurance and collateral paths cannot drift onto private checks.
- * Owner: engine/food-safety. Sync: herd-based outlets (custom slaughter,
- * salvage of live animals) additionally funnel through `livestockSaleGate`,
- * which already reads this file's withdrawal truth; that edge lives there
- * to avoid an import cycle, never here.
+ * Consumption outlets that settle through the shared lot-level gates: one vocabulary
+ * so donation, feed, slaughter, salvage, insurance and collateral cannot drift apart.
  */
 export type SharedConsumptionOutlet =
   | 'donation'
@@ -945,12 +916,8 @@ export interface SharedOutletGateOptions {
 }
 
 /**
- * Shared lot-level gate for every consumption outlet. Runs the bushel-only
- * gate first for bushel-settling outlets, then the authoritative
- * `lotConsumptionBlock` hold/residue/traceability/soundness gate with
- * per-outlet parity: neighbour sales relax traceability to residue-tested
- * products (matching `neighbourSaleBlock`), every other outlet enforces the
- * full default. An explicit option always wins over the outlet default.
+ * Shared lot-level gate for every consumption outlet: bushel-only check first, then
+ * the authoritative hold/residue/traceability/soundness block with per-outlet parity.
  */
 export function sharedOutletLotBlock(
   lot: InventoryLotState,
@@ -992,18 +959,9 @@ export function honeyResidueViolationActive(state: ApiarySaleState): boolean {
 }
 
 /**
- * True when a honey sale is held by a treatment withdrawal clock or an
- * unresolved chemical-residue violation from a forced treatment.
- *
- * Clean honey sales pass: the hold is derived only from live apiary state, so
- * lots with no seeded treatment or residue issue remain saleable.
- *
- * Bottling-vs-withdrawal recheck point: the same `honeyWithdrawalUntilTick`
- * / `lotHoldUntilTick` clock and `honeyResidueViolationActive` flag gate both
- * the pre-bottling check and the sale settlement (`apiarySaleBlocked`), so a
- * lot bottled during withdrawal is still held at sale — bottling never clears
- * the clock, only `clearApiaryResidueViolation` (residue, after disposal or
- * verified re-sample) or clock expiry clears the hold.
+ * True when a honey sale is held by a treatment withdrawal clock or an unresolved
+ * residue violation. The same clock gates pre-bottling and sale, so bottling never
+ * clears a hold.
  */
 export function apiarySaleBlocked(
   state: ApiarySaleState,

@@ -1,6 +1,7 @@
 // @lat: [[api-barrels#API barrels#Domain barrels]]
 /** Generated public API facet: providers. */
-export { runModelsCli } from '../providers/cli.ts';
+export type { ProviderModelsReport } from '../providers/cli.ts';
+export { collectProviderModels, runModelsCli } from '../providers/cli.ts';
 export { MockProvider } from '../providers/mock.ts';
 export type {
   OllamaClient,
@@ -65,6 +66,7 @@ export {
 export type {
   ProviderAdapter,
   ProviderErrorCode,
+  ProviderId,
   ProviderMessage,
   ProviderModel,
   ProviderPreflight,
@@ -76,6 +78,7 @@ export type {
 } from '../providers/types.ts';
 export {
   classifyProviderError,
+  PROVIDER_IDS,
   ProviderError,
   promptFingerprint,
   redactProviderText,

@@ -40,6 +40,10 @@ You are the farmer who wakes to a hundred small notices and one real emergency b
 | Compare raw versus ranked | Alerts tab | - | Unranked inbox beside the ranked view |
 | Export the truncation record | Signal drill | - | Saved view for replay |
 
+- Noise count is a bounded whole number (0 to the drill's maximum) with steppers and a default of 25, and the severity mix is three bounded sliders (critical / warning / info) that always total 100%, shown as percentages with a remainder readout.
+- The bury control is a position picker ("top", "middle", "just below the cut", "last") rather than a free number, and the alert picker lists real alerts by title and severity; the tool-name length field is bounded and shows the resulting name.
+- The drill runs on a fixed seed, shown in the footer with a "replay this flood" action, so a surprising result is reproducible.
+
 ## Screens and panels
 
 - **Budget meter:** a three-part bar for the 12,000-character budget, the 4,000-character floor and the space actually used, with the 25-notice and 200-tool caps as labels.
@@ -54,6 +58,8 @@ You are the farmer who wakes to a hundred small notices and one real emergency b
 - **After commitment:** a summary of kept, dropped and pinned items, with a reason per dropped notice.
 - **Warnings:** a critical alert within one item of the cut line is highlighted before it is dropped.
 - **Never hide:** a dropped critical item, a cut tool name, or a truncation that went below the floor - each is shown with its consequence and the next action.
+- **Deal visible before commitment:** the drill footer predicts the outcome before the flood runs - "projected: 31 notices, ~11,400 chars, 1 critical at risk, remedy tool survives" - with projected numbers labelled as estimates.
+- **In-dialog receipt:** after the flood, a summary card stays in the dialog: kept / dropped / pinned counts, the critical outcome ("survived with its tool" or "dropped - finding"), the character count against budget, and "Inspect dropped items" / "Replay".
 
 ## Progression and unlocks
 
@@ -79,6 +85,8 @@ Automation does not get a bypass: a worker-generated notice competes for the sam
 - The notice stack is keyboard navigable and the budget meter exposes its numbers as text ("8,240 of 12,000 characters").
 - Long tool names wrap rather than truncate in the inspector, and the character count is tabular.
 - Reduced motion: the meter updates instantly with no fill animation; sound is opt-in.
+- Keyboard path: the severity sliders are keyboard-adjustable with their values announced, the notice stack is a focusable list where each dropped chip exposes its reason, and the character count is a live region announced only on coarse changes.
+- At 360 px the three-part budget bar keeps its numbers as text beneath the bar (never inside it), the critical pin wraps to two lines, and dropped-chip rows are 44 px with the reason always visible, not on hover.
 
 ## Player mental model and learnability
 
@@ -94,6 +102,8 @@ Automation does not get a bypass: a worker-generated notice competes for the sam
 - **The tool survives but the alert does not (or vice versa)** - prevention: the critical pin pairs them as one row; recovery: the reachability check names the missing half.
 - **Trust risk - the meter looks comfortable while a deadline is cut** - prevention: the meter shows deadlines remaining separately from characters; recovery: open the dropped list sorted by deadline.
 - **A truncated item is mistaken for a resolved one** - prevention: truncated items keep their state and a "not resolved" label; recovery: the inbox keeps them visible.
+- **The budget meter looks comfortable while a deadline is cut** - prevention: the meter shows deadlines remaining as their own number beside characters, and a cut deadline is amber; recovery: the dropped list sorts by deadline.
+- **A cap value the engine does not publish reads as unlimited** - prevention: an unknown cap reads "cap unavailable" and the meter shows only the measured value; recovery: the drill links to the engine's policy note.
 
 ## Emotional experience and pacing
 
@@ -124,6 +134,13 @@ Automation does not get a bypass: a worker-generated notice competes for the sam
 - [ ] The 25-notice cap ranks by severity and deadline, not insertion order.
 - [ ] Truncation never exceeds the 12,000-character budget or cuts below the 4,000-character floor.
 - [ ] Every dropped item is listed with a reason and remains in the inbox.
+- [ ] No raw tool name, JSON or internal prompt key appears on the drill surface; a tool is named by its player-facing label and its survival is a word ("survived", "cut").
+- [ ] Noise count and severity mix are bounded with visible totals, the character count is unit-labelled with grouped digits, and every projected number is marked as an estimate; an unpublished cap reads "unavailable", not 0.
+- [ ] The predicted outcome (notices, characters, critical at risk) is shown before the flood runs, and the summary after it replaces the projection rather than sitting beside it.
+- [ ] Dropped chips keep their reason in text and stay 44 px targets; severity and truncation are never colour alone.
+- [ ] Escape exits the drill and returns focus to the Signal drill card; the fixed seed is shown and replayable.
+- [ ] At 360 px the budget meter and notice stack do not overflow horizontally, and an axe scan of the drill reports no serious/critical violations.
+- [ ] A test names the behaviour: overfilling the notice list still keeps a buried critical alert and its enabling tool inside the caps, and the summary counts zero dropped criticals.
 
 ## Core dependencies (out of scope)
 

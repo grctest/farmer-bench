@@ -42,6 +42,10 @@ You are the person with the loader: scooping, moving dirt and gravel, and fixing
 | Lay up | Attachment detail → Lay up | Shed | Stored state |
 | Sell / auction | Attachment detail → Sell | Sale type | Proceeds after fees |
 
+- **Control specificity:** Start construct order pairs a structure picker (each showing condition and the resulting +10%) with a work-order type select; the loader bay is an attachment picker over the three slots, never a text id.
+- **Bounds, units, defaults:** construct hours and fuel default from the structure and clamp to the shift; the used bucket shows condition 58 and 2,000 h beside its $750.
+- **Picker over id:** loader, attachment, structure and operator are chosen from the farm's lists with names and condition; no attachment or structure id is typed.
+
 ## Screens and panels
 
 - **Shop card:** 1.8 m width, "Construction", "Delivers immediately", "New $1,500 / Used $750 / Lease $40/month", and "Works with your skid loader".
@@ -57,6 +61,8 @@ You are the person with the loader: scooping, moving dirt and gravel, and fixing
 - **Warnings:** "This job needs a different attachment", "Site is too wet - wear ×2.5", "Attachment is grounded - repair first", "Only the 5 L fuel reserve remains".
 - **Distinctness:** the bucket always shows separately from the loader in Holdings and NAV.
 - **Idempotency:** completing the same work order twice does not grant another 10%.
+- **In-dialog receipt:** after a construct order settles the dialog keeps a receipt - structure, condition before/after (+10%), hours, fuel, wear and cash - with "Work another structure" and "Service".
+- **The deal is visible before commitment:** the job card shows the +10% preview, hours, fuel, wear and the site multiplier before the loader is bound; a repeat of the same work order shows "already complete" and posts nothing.
 
 ## Progression and unlocks
 
@@ -90,6 +96,8 @@ You are the person with the loader: scooping, moving dirt and gravel, and fixing
 - Status uses icon + text.
 - Reduced motion.
 - Screen-reader labels on the condition gauge.
+- At 360 px the loader bay lists the three slots with the mounted one marked by word as well as highlight, with no horizontal overflow.
+- Accessible names match visible content ("Bucket mounted, condition 84%") and axe reports no serious or critical violations with the construct card open; slot cards and confirm buttons are 44 px targets.
 
 ## Player mental model and learnability
 
@@ -105,6 +113,8 @@ You are the person with the loader: scooping, moving dirt and gravel, and fixing
 - **Starting a job with the wrong attachment mounted** - prevention: the structure work-order form names the required attachment before binding; recovery: "This job needs the blade" with a switch shortcut.
 - **Running on a wet site for the extra pass** - prevention: the site warning shows wear x2.5 and the fuel cost; recovery: wait or choose another structure, and the condition gauge shows the wear.
 - **Assuming the loader's tank is the bucket's tank** - prevention: the detail shows fuel share from the loader's 70 L tank and the 5 L reserve; recovery: refuel the loader and queue the work.
+- **The bucket's condition read as the loader's** - prevention: the attachment detail shows both and names which is which, and Holdings keeps separate rows; recovery: the Service action names the asset it services.
+- **A grounded attachment disabled with no reason** - prevention: the action stays visible with "Grounded - repair first" and the condition; recovery: Repair is one click from the reason.
 
 ## Emotional experience and pacing
 
@@ -137,6 +147,11 @@ You are the person with the loader: scooping, moving dirt and gravel, and fixing
 - [ ] Wear, service, repair and lay-up are reachable and settle once.
 - [ ] Refusals are specific and non-destructive.
 - [ ] The AI cockpit can replay the same job.
+- [ ] No raw attachment or structure id appears; the bucket and structure are picked with names and condition.
+- [ ] New, used and lease prices are labelled, and the used one shows condition and hours beside its number.
+- [ ] The construct job card shows the +10% preview, hours, fuel and site multiplier before binding.
+- [ ] The construct order ends in a receipt with condition before/after and a next step.
+- [ ] A test asserts a repeated work order grants no second 10%.
 
 ## Core dependencies (out of scope)
 

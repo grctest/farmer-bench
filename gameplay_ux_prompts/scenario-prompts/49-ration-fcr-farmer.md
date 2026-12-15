@@ -43,6 +43,11 @@ You are the person who reads the feed sack like a balance sheet. Your herd does 
 | Treat | Feed Desk > Hazards | Animal, product | Posts cost and starts withdrawal |
 | Growth | Feed Desk > Growth | Herd | Compares the curve with persisted weight and condition |
 
+- **Mix TMR:** each component is a lot picker with kg on hand and price per kg; shares are bounded percentages that must total 100% with the remainder shown, and the default split comes from the current ration.
+- **Feed:** kilograms is a bounded whole number (0 to what the lots hold), defaulted from the phase need and bunk space; phase is a picker, transition days are bounded 0-21, and bunk cm/head is bounded by the bunk's measured space.
+- **Water:** flow and trough spaces are bounded numbers with units; fill, test, treat, thaw and repair are chosen from the card, never typed.
+- **Minerals and treatment:** the mineral mix and product are pickers with dose limits, toxicity notes and withdrawal on the row.
+
 ## Screens and panels
 
 - **Herd header:** phase, average weight, body condition, feed reserve days, water reserve, bunk score, heat index, withdrawal chip.
@@ -61,6 +66,8 @@ You are the person who reads the feed sack like a balance sheet. Your herd does 
 - **After commitment:** journal in plain language ("Fed 1,200 kg TMR (corn silage 60%, hay 30%, mineral 10%); bunk 92%; 7-day transition from the old mix"), inbox with a link to the herd, cash and inventory deltas.
 - **Warnings:** reserve below 3 days, bunk short, heat stress, frozen water, mold risk, mineral deficiency, copper toxicity, withdrawal.
 - **Never hide:** which lot was consumed, the switch penalty, whether a hazard was actually assessed for this ingredient, or the difference between a projected and a settled weight.
+- **In-dialog receipt:** every feed, mix and water repair ends on a receipt - the lots consumed, kg, bunk adequacy, switch penalty, cost and herd response - with a "Feed another".
+- **Deal visible before commitment:** the Deliver dialog puts kg, lots consumed, cost, bunk discount, switch penalty and expected gain side by side; the receipt repeats them, so a projection is never mistaken for a settled weight.
 
 ## Progression and unlocks
 
@@ -93,6 +100,8 @@ You are the person who reads the feed sack like a balance sheet. Your herd does 
 - The growth curve, condition trend and intake chart have text summaries and table toggles.
 - Reduced motion removes the bunk fill animation; the numbers are final.
 - 8th-grade copy; TMR, FCR, bunk, phase, transition, copper toxicity and withdrawal are explained on first use.
+- At 360 px the ration builder, bunk gauge and delivery preview stack without horizontal overflow; sliders and steppers keep 44 px targets, and axe reports no serious/critical violations with the feed dialog open.
+- The bunk gauge's accessible name carries its number and word ("bunk 92%, good"), not a colour fill alone.
 
 ## Player mental model and learnability
 
@@ -109,6 +118,8 @@ You are the person who reads the feed sack like a balance sheet. Your herd does 
 - **Heat is ignored** - prevention: the heat index and adjusted intake are on the header; recovery: shade, water, and a cooler feeding time.
 - **A hazard is assumed safe because nothing is shown** - prevention: the hazard chip distinguishes "clear", "hazard" and "not assessed"; recovery: the lot card lists the ingredients and the assessment.
 - **Trust risk - projected finish weight looks settled** - prevention: the growth chip marks projection as an estimate; recovery: the persisted weight after the tick.
+- **A component is disabled with no visible reason** - prevention: the row stays listed with "no stock - order more" or "not assessed for mold"; recovery: the shelf links to buy or assess.
+- **A blank hazard chip is read as safe** - prevention: three distinct states "clear", "hazard" and "not assessed"; recovery: the lot card lists the assessment and its ingredients.
 
 ## Emotional experience and pacing
 
@@ -143,6 +154,11 @@ You are the person who reads the feed sack like a balance sheet. Your herd does 
 - [ ] Copper toxicity and treatment withdrawal persist and block the relevant outcomes.
 - [ ] The growth curve distinguishes projected from persisted weight.
 - [ ] A second feeding cycle reconciles feed cost and gain.
+- [ ] Lots, phases and mineral mixes are pickers; no raw lot id or tool name appears on the Feed Desk.
+- [ ] kg, shares, transition days and bunk space are bounded and unit-labelled, with defaults taken from the herd state.
+- [ ] The delivery preview shows lots consumed, bunk discount, switch penalty and cost before confirm, and the receipt repeats them.
+- [ ] A hazard is shown as clear, hazard or not assessed - never a blank that reads as safe.
+- [ ] At 360 px there is no horizontal overflow, axe is clean for serious/critical, and a test names the switch-penalty preview.
 
 ## Core dependencies (out of scope)
 

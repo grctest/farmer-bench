@@ -9,6 +9,10 @@ import { contractorCapacityDays, contractorQuoteTable } from '@/game/crew-plan';
 import { contractorDesk } from '@/game/desk-views';
 import { asRecord } from '@/game/format.ts';
 import { liveMetricsFor } from '@/game/record-context';
+import {
+  checkKindLabel,
+  fieldVerificationView,
+} from '@/game/verification-panel.ts';
 import { money, titleCase } from '@/lib/format';
 import { ContractorBookingWizard } from './contractor-booking-wizard';
 import type { DeskProps } from './desk-types';
@@ -213,6 +217,108 @@ function SelectedRecord(p: {
         )}
       </div>
     </>
+  );
+}
+
+function VerificationPanel(p: {
+  context: TurnContext;
+  actions: readonly Action[];
+  selected?: EntityRecordView;
+  onOpenAction: DeskProps['onOpenAction'];
+}) {
+  const view = fieldVerificationView({
+    records: p.context.records,
+    actions: p.actions,
+    ...(p.selected === undefined ? {} : { selected: p.selected }),
+  });
+  const run = (a?: Action) =>
+    a && p.onOpenAction(a.id, view.prefill, p.selected?.id);
+  return (
+    <Panel title="Field verification">
+      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+        <Badge variant="outline">Pass {view.passCount}</Badge>
+        <Badge variant="outline">Issue {view.failCount}</Badge>
+        <Badge variant="outline">Pending {view.pendingCount}</Badge>
+      </div>
+      {view.rows.length === 0 ? (
+        <p className={`text-xs ${MUTED}`}>
+          No verification outcomes recorded yet.
+        </p>
+      ) : (
+        <ul className="max-h-64 space-y-1 overflow-auto pr-1 text-xs">
+          {view.rows.map((row) => (
+            <li key={row.id} className="rounded border p-1.5">
+              <div className="flex flex-wrap items-baseline gap-2">
+                <span className="font-mono">{row.workOrderId}</span>
+                <span className="font-medium">{row.statusLabel}</span>
+                {row.checkKind === undefined ? null : (
+                  <span className={MUTED}>{checkKindLabel(row.checkKind)}</span>
+                )}
+              </div>
+              <p className={`text-[11px] ${MUTED}`}>
+                {row.sourceLabel}
+                {row.reworkHours === undefined
+                  ? ''
+                  : ` · rework ${row.reworkHours} h`}
+                {row.day === undefined
+                  ? ''
+                  : ` · day ${row.day}${row.yearIndex === undefined ? '' : ` y${row.yearIndex}`}`}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+      {view.checkKinds === undefined ? null : (
+        <div>
+          <h4 className={LABEL}>Check kinds</h4>
+          <div className="flex flex-wrap gap-1">
+            {view.checkKinds.map((kind) => (
+              <Badge
+                key={kind.value}
+                variant="secondary"
+                title={kind.value}
+                className={CHIP}
+              >
+                {kind.label}
+              </Badge>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="flex flex-wrap gap-1.5">
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={view.verifyAction === undefined}
+          title={
+            view.verifyAction === undefined
+              ? 'verify_field is not available in this phase'
+              : view.verifyAction.reason ?? view.verifyAction.description
+          }
+          onClick={() => run(view.verifyAction)}
+        >
+          Verify field
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={view.statusAction === undefined}
+          title={
+            view.statusAction === undefined
+              ? 'get_verification_status is not available in this phase'
+              : view.statusAction.reason ?? view.statusAction.description
+          }
+          onClick={() => run(view.statusAction)}
+        >
+          Verification status
+        </Button>
+      </div>
+      <ul className={`space-y-0.5 text-[11px] ${MUTED}`}>
+        {view.notPublished.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+    </Panel>
   );
 }
 
@@ -551,6 +657,13 @@ export function ContractorDesk({ context, actions, onOpenAction }: DeskProps) {
         <Panel title="Selected record">
           <SelectedRecord record={selected} context={context} />
         </Panel>
+
+        <VerificationPanel
+          context={context}
+          actions={actions}
+          {...(selected === undefined ? {} : { selected })}
+          onOpenAction={onOpenAction}
+        />
 
         <Panel title="Capacity calendar">
           {contractor === undefined ? (

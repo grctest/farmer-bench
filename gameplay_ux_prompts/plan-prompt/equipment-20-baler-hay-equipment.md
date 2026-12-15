@@ -44,6 +44,8 @@ The windrow is dry, the sky is clear, and you are racing the weather to get the 
 | Winter lay-up | Baler card > Winter | Confirm | Fee posts; unavailable until reactivated |
 | Sell / auction | Holdings > Baler | Private or auction | Proceeds or receivable |
 
+- Moisture is read from the test, not typed: the windrow picker drives the gauge; the operation (Forage / Straw) is a segmented choice; bale size and density are selects from the catalog with defaults; field and operator are pickers.
+
 ## Screens and panels
 
 - **Baling Planner:** windrow picker, moisture gauge with three bands (too wet to bale / safe 15-18% / still curing 18-20%+), weather forecast, contractor price, and a live preview.
@@ -62,6 +64,8 @@ The windrow is dry, the sky is clear, and you are racing the weather to get the 
 - **Rain:** a rained-on windrow shows a haircut to quality and a "wait or bale at a loss" choice.
 - **Storage full:** baling queues with "Clear storage" or "Sell bales" as the next step.
 - **Contractor:** shows exactly what the player avoids (hours, wear) and what they pay.
+- **The deal before the trigger:** the preview shows bales, acres, the moisture verdict, diesel, hours, cost, expected grade and the combustion-risk badge together, so baling wet is a priced choice, not an accident.
+- **In-dialog receipt:** the result stage seals the job and keeps the settled bales, acres, fuel, hours, cost and the lot's grade and risk badge with "Bale another lot" and "Done".
 
 ## Progression and unlocks
 
@@ -96,6 +100,8 @@ The windrow is dry, the sky is clear, and you are racing the weather to get the 
 - Reduced motion removes windrow and gauge animation.
 - Units shown (%, bales, ac, h, L, hp, m); moisture is explained ("lower is drier").
 - Storage lots are a table with sortable columns.
+- At 360 px the moisture gauge, planner fields and storage table wrap with no horizontal overflow, actions are 44 px targets, and axe is clean with the planner and the combustion alert open.
+- The gauge's accessible name carries the verdict ("Moisture 22 percent - wait, too wet"), not just a number, and "Bale" / "Test moisture" match their visible labels.
 
 ## Player mental model and learnability
 
@@ -111,6 +117,9 @@ The windrow is dry, the sky is clear, and you are racing the weather to get the 
 - **Missing that storage is full** - prevention: the storage panel shows capacity before the job; recovery: the job queues with "Clear storage" or "Sell bales".
 - **Ignoring a rained-on windrow** - prevention: a quality haircut is shown with "wait or bale at a loss"; recovery: the player chooses and the log records it.
 - **Assuming the contractor fee is pure loss** - prevention: the contractor compare shows the hours and wear avoided beside the fee; recovery: the recommendation explains itself.
+- **A windrow greyed out with no reason** - prevention: disabled windrows say why ("still curing", "rained on", "no windrow"); recovery: the row links to test moisture or rake.
+- **A missing moisture reading treated as safe** - prevention: an untested windrow shows "moisture unknown - test first" and Bale stays amber; recovery: Test moisture is one click from the row.
+- **The combustion risk being buried after confirm** - prevention: the risk badge is repeated on the receipt and the lot card, and the Night alert persists until resolved; recovery: open/move/discard actions with costs.
 
 ## Emotional experience and pacing
 
@@ -142,6 +151,11 @@ The windrow is dry, the sky is clear, and you are racing the weather to get the 
 - [ ] Bales, quality, storage and cash each change exactly once.
 - [ ] Full storage blocks the job with a clear next step.
 - [ ] The bale log is inspectable per field and lot.
+- [ ] No raw tool name, JSON or id appears on the baling surface; the moisture gauge shows the safe bale band and the harvest range as distinct labelled bands.
+- [ ] An untested windrow cannot read as safe: it shows "moisture unknown - test first" and Bale stays amber.
+- [ ] The deal (bales, acres, moisture verdict, diesel, hours, cost, expected grade, risk badge) is visible before Bale, and the receipt keeps the lot grade and risk.
+- [ ] At 360 px the planner and storage table have no horizontal overflow and axe is clean with the combustion alert open.
+- [ ] A test names the wet-baling path: baling above the band previews the quality drop and risk, and the resulting lot carries the badge.
 
 ## Core dependencies (out of scope)
 

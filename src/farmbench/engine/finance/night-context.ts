@@ -1,11 +1,6 @@
-/** Night-scoped finance context: clock, seed, knobs, and night-local scratch.
- *
- * Purpose: lets each Night subsystem stay a pure (state, ctx) => state
- * transform while sharing the two cross-section values (payment-failure
- * candidate, force-majeure flag) without threading extra return tuples.
- * Owner: engine/finance/. Sync: the composer in ../finance-system.ts builds
- * exactly one ctx per Night tick; ctx is night-local scratch, never farm state.
- */
+/** Night-scoped finance context: clock, seed, knobs, and night-local scratch
+ * carrying the payment-failure candidate and force-majeure flag. Exactly one
+ * ctx exists per Night tick; it is never farm state. */
 import type { EcosystemProgram } from '../../catalog/schemas.ts';
 import type { SimClock } from '../clock.ts';
 import type { MandatoryPaymentFailureState } from '../state/types.ts';

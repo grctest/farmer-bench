@@ -225,3 +225,69 @@ export function basisPanel(records: readonly EntityRecordView[]): BasisRow[] {
       };
     });
 }
+
+/**
+ * Neighbours are seeded actors and the arena clears their supply in aggregate;
+ * no per-neighbour bushel contribution is published, so the basis panel says
+ * that instead of naming a cause.
+ */
+export const BASIS_ATTRIBUTION_NOTE =
+  'Attribution not reported: neighbours supply the shared arena in aggregate, so no single neighbour is credited with a basis move.';
+
+export interface OwnerCapacityAttribution {
+  readonly declaredUnits: number;
+  readonly pooledUnits?: number;
+  readonly oversubscribed: boolean;
+  readonly note: string;
+}
+
+/**
+ * Owner rows are declared contractor percentages normalised to 100%, not
+ * booked units. When their declared total exceeds the pooled booked total the
+ * pool is over-subscribed, and the note says so rather than hiding it.
+ */
+export function ownerCapacityAttribution(
+  owners: readonly { readonly bookedUnits: number }[],
+  pooledBookedUnits: number | undefined,
+): OwnerCapacityAttribution {
+  const declaredUnits = owners.reduce(
+    (total, owner) => total + owner.bookedUnits,
+    0,
+  );
+  const oversubscribed =
+    pooledBookedUnits !== undefined && declaredUnits > pooledBookedUnits;
+  return {
+    declaredUnits,
+    ...(pooledBookedUnits === undefined
+      ? {}
+      : { pooledUnits: pooledBookedUnits }),
+    oversubscribed,
+    note: oversubscribed
+      ? `Owner shares declare ${declaredUnits} units but the pool books only ${pooledBookedUnits}; the pool is fully claimed.`
+      : 'Owner shares are declared contractor percentages, not booked units.',
+  };
+}
+
+export interface BrokerCapacityStatus {
+  readonly modelled: boolean;
+  readonly label: string;
+}
+
+/**
+ * Broker capacity is not modelled by the arena. Say so instead of printing a
+ * number; a real broker drawer only appears when a record publishes one.
+ */
+export function brokerCapacityStatus(
+  drawers: readonly CapacityDrawer[],
+): BrokerCapacityStatus {
+  const modelled = drawers.some(
+    (drawer) => drawer.kind === 'broker' && drawer.rows.length > 0,
+  );
+  return modelled
+    ? { modelled, label: 'Broker capacity read from published records.' }
+    : {
+        modelled,
+        label:
+          'Broker capacity is not modelled in this run; no broker units are published.',
+      };
+}

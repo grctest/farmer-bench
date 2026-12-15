@@ -39,6 +39,8 @@ You are the operator who wants the past to stay past. Once a posting or event is
 | Probe tampering | Row > Tamper copy (labelled test) | One field | Verification failure with both fingerprints |
 | Reload and compare | Log > Reload | Snapshot | Original and reloaded rows with match marks |
 | Export evidence | Log > Export | Season | Row-by-row integrity report |
+| Choose a row | Commit log table | Row | Picker by sequence and day with the type in words, never a raw row id |
+| Choose a field to tamper | Tamper copy dialog | Field | Picker of the row's fields, one at a time, on a practice copy |
 
 ## Screens and panels
 
@@ -54,6 +56,8 @@ You are the operator who wants the past to stay past. Once a posting or event is
 - **After commitment:** the refusal appears in the journal with the row id and code; the log is unchanged.
 - **Warnings:** a row that was updated in place is a red card, not a toast.
 - **Never hide:** a log-only acceptance, a tampered row accepted, or a reload that differs.
+- **Deal visible before commitment:** the probe dialog names the row, the field and states "nothing will change; this runs on a practice copy" before running.
+- **In-dialog receipt:** the refusal keeps a receipt with the row id, the code and "row unchanged"; tampering shows both fingerprints; the reload compare keeps a match stamp or the mismatch list until dismissed.
 
 ## Progression and unlocks
 
@@ -79,6 +83,8 @@ None directly. The Night batch appends rows like any other actor, and its rows a
 - Sealed, refused and tampered states are icon + word, never colour alone.
 - Reduced motion: no shake or flicker on refusal; sound is opt-in.
 - Plain words - "cannot be changed" - before "immutable".
+- 360 px: fingerprints wrap at separators and the log stacks to labelled rows with no horizontal overflow; Reload and Export are 44 px targets.
+- Axe reports no serious/critical violations, and the sealed badge's accessible name includes "sealed" and the sequence number, matching the visible content.
 
 ## Player mental model and learnability
 
@@ -94,6 +100,9 @@ None directly. The Night batch appends rows like any other actor, and its rows a
 - **A tampered row is accepted** - prevention: both fingerprints are shown on mismatch; recovery: file the finding.
 - **A correction is confused with an edit** - prevention: "correction is a new row" in the detail; recovery: append.
 - **Trust risk:** a sealed badge with no enforcement - prevention: the probe demonstrates refusal; recovery: report the log-only path.
+- **A missing check read as passed** - prevention: "unavailable" is its own state; recovery: export the row and file it.
+- **A disabled Reload with an invisible reason** - prevention: with no snapshot, the control says "no snapshot to compare"; recovery: save one.
+- **An estimate dressed as settled: the short fingerprint read as the full one** - prevention: the short form is labelled and the full value is one layer down; recovery: copy the full value.
 
 ## Emotional experience and pacing
 
@@ -124,6 +133,11 @@ None directly. The Night batch appends rows like any other actor, and its rows a
 - [ ] An altered row fails verification with both fingerprints shown.
 - [ ] A reload reproduces the committed rows exactly.
 - [ ] A missing integrity check says "unavailable", never "passed".
+- [ ] No raw row id, hash or JSON appears in the log's first layer; the short fingerprint is labelled and the full value is one layer down.
+- [ ] Every committed row shows the sealed badge, and a probe rewrite is refused with the row unchanged.
+- [ ] A tampered copy fails verification with both fingerprints shown.
+- [ ] The log works at 360 px with wrapped fingerprints and no horizontal overflow.
+- [ ] A test names the immutability rule: a rewrite attempt leaves the row byte-identical and a reload reproduces it.
 
 ## Core dependencies (out of scope)
 

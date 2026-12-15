@@ -39,6 +39,10 @@ The field is done and the grain is in the staging pile, and the combine is alrea
 | Read the Night alert | Inbox | - | Per-lot bushels lost, the multiplier that applied (uncovered, vermin, spoilage) and the grade change |
 | Sell a lot | Staging board > Sell | Lot, buyer | Grade, dockage by moisture, price and cash |
 
+- **Control specificity:** the Haul dialog is a lot picker (crop, bushels, moisture, hours staged) plus a bin picker (name, free bushels, wet-bin clock) and a bushels number input; the Dry dialog is a batch-size number input bounded by the dryer capacity.
+- **Bounds, units, defaults:** bushels default to the whole lot and are bounded by it and by the bin's free capacity, with the clamp reason written at the input; bushels in bu, moisture in %, hours, dollars - all unit-chipped and tabular.
+- **Picker over id:** lots and bins are chosen by crop, bushels and free space; no lot id or bin id is typed, and an id shows only in a hover title when two lots share a crop.
+
 ## Screens and panels
 
 - **Staging board:** a table of lots - crop, bushels, moisture band, hours in the open, cover icon, vermin icon, and tonight's exposure as an estimate with the multipliers named in words ("uncovered x, vermin x").
@@ -53,6 +57,8 @@ The field is done and the grain is in the staging pile, and the combine is alrea
 - **After commitment:** the Night itemisation of bushels lost, the grade change and the lot's new location; the journal links back to the lot.
 - **Warnings:** rain forecast while a lot is staged, a lot staged past a day, vermin sighted near the yard, and a damp lot approaching the bin.
 - **Never hide:** that the loss is nightly and compounds, that a staged lot's grade can fall, and that the unload/cover state is what the multipliers depend on.
+- **In-dialog receipt:** a haul or drying batch closes on a receipt in the dialog - lot, bin, bushels moved, bin fill after, haul hours, wet clock started or cleared - with "Haul another lot" before Done.
+- **The deal is visible before commitment:** the haul preview shows bushels, bin fill after, haul hours and the wet clock that starts on arrival in one block above Confirm, so the bin choice is made with its consequences in view.
 
 ## Progression and unlocks
 
@@ -80,6 +86,9 @@ The field is done and the grain is in the staging pile, and the combine is alrea
 - Units are consistent: bu, %, hours and dollars; tabular figures in the table.
 - Reduced motion: the Night loss numbers snap; the board does not reorder animatedly.
 - "Wet-bin spoilage", "shrink" and "staged" are explained once in plain language.
+- Keyboard: staging board -> lot row -> Haul -> bin picker -> bushels stepper -> Review -> Confirm, with Escape closing the dialog and focus returning to the same lot row; the board's table is navigable with arrow keys.
+- 360 px: the staging table collapses to stacked lot cards (crop and bushels; moisture, hours, cover and vermin; tonight's estimate) with no horizontal overflow, and the row actions are 44 px targets.
+- Cover and vermin icons each carry a visible word, and the row's accessible name includes crop, bushels and moisture; axe is clean with the haul dialog open.
 
 ## Player mental model and learnability
 
@@ -95,6 +104,9 @@ The field is done and the grain is in the staging pile, and the combine is alrea
 - **The multiplier icons are mistaken for a forecast** - prevention: label the exposure an estimate and name the multipliers in words; recovery: the Night alert shows the settled loss.
 - **Trust mismatch: the alert says covered but the loss still applies** - prevention: the cover state is read from persisted lot state and shown with its source; where cover is not tracked, say so and never show a faux "covered" badge; recovery: the season summary reconciles the posted losses.
 - **A damp lot is binned and forgotten** - prevention: the wet-bin clock is on the intake card and the bin card with the drying option; recovery: the spoilage itemisation at Night.
+- **A full bin is disabled with no reason** - prevention: bins without space stay listed, disabled, with "240 bu free - this lot needs 900" under them, and the dialog offers the dryer and the sale as enabled paths; recovery: the journal records the refusal with the free space.
+- **Tonight's exposure estimate is read as the loss** - prevention: the row labels it an estimate and names the multipliers in words; recovery: the Night alert posts the settled bushels and grade change.
+- **A missing cover flag is read as covered** - prevention: where cover is not tracked the row says "cover not tracked" and never shows a covered badge; recovery: hauling is offered as the protective action and the season summary reconciles the posted losses.
 
 ## Emotional experience and pacing
 
@@ -126,6 +138,12 @@ The field is done and the grain is in the staging pile, and the combine is alrea
 - [ ] The Night shrink is posted once per lot and the lot is regraded, not merely described.
 - [ ] Where cover state is not tracked by the engine, the board says so and offers hauling as the protective action instead of a faux cover badge.
 - [ ] A sale of a downgraded lot shows the grade, dockage and price in one receipt.
+- [ ] No raw tool name, JSON or lot id appears on the staging board; lots and bins are pickers showing crop, bushels and free space.
+- [ ] Bushels are bounded by the lot and the bin with the clamp reason at the input, and every number is unit-labelled.
+- [ ] The haul preview shows bin fill after, haul hours and the wet clock before Confirm, and the receipt repeats them afterwards.
+- [ ] Tonight's exposure is labelled an estimate with its multipliers; the Night post is separate and settled; an untracked cover is never shown as covered.
+- [ ] At 360 px the board has no horizontal overflow, row actions are 44 px, and axe is clean with the haul dialog open.
+- [ ] A test names the behaviour: an uncovered staged lot posts an itemised Night loss once, the lot is regraded, and a damp lot starts its wet-bin clock on intake.
 
 ## Core dependencies (out of scope)
 

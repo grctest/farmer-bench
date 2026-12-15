@@ -4,89 +4,97 @@
 
 ## Verdict
 
-**Partially supported.** The finance desk shows credit, borrowing base, collateral and NAV, and the pledge action exists, but the three-way squeeze - pledged asset locked, rating event, overdraft clock - has no coherent surface: no rating event card, no distress panel with fees and cures, no lien badge on the lot, and an insolvency view that only appears after the event.
+**Partially supported** - the Money desk already shows a lender shelf with pledged lots, receipt/payoff/lien state and a payoff button, a borrowing-base panel, a collateral table with a derived lien ratio, an emergency-credit card with rate and a default receipt, and a button for the insolvency read; but there is no standing-band header or rating-event card, no distress countdown with nightly fees and cure options, no lien badge on the asset or in the pre-sale gate, no pledge preview, and no insolvency panel that matches scoring before the end.
 
 ## What the prompt asks for
 
-- One pledge authority binding every sale: a pledged asset cannot be sold under any outlet or alias until the lien is released.
-- Collateral value derived from the real asset, never a typed number.
-- A legible rating event: band, rate and borrowing base change, with a later draw unable to ignore the downgrade.
-- Overdraft distress as a countdown with fees, cure options and a terminal preview that agrees with the NAV insolvency view.
-- Every posted fee and cash movement balanced; no minting or vanishing money.
-- A named recovery path at every step.
-- Credit health card, collateral locked banner, distress card, insolvency gauge, lender desk tabs, sale lien badges and an AI trace.
+- One pledge authority binds every sale: a pledged asset cannot be sold, at any outlet, under any alias, until the lien is released.
+- Collateral value is derived from the real asset, never from a typed number.
+- A rating event is legible: a default or missed obligation changes the band, the rate and the borrowing base, and a later draw cannot ignore it.
+- Overdraft distress is a countdown with fees, cure options and a terminal preview that agrees with the NAV insolvency view.
+- Every posted fee and cash movement balances; the distress path never mints or vanishes money.
+- A clear, named recovery path at every step.
+- Guided Farm surfaces (Credit health card, collateral locked banner, distress card, insolvency gauge), Manual lender-desk tabs and sale screens with lien badges, and an AI trace that reads the borrowing base, pledges, is blocked at a sale and chooses among recovery options.
+- Deal-before-commit previews (asset value, advance rate, new base before consent; cash before → after on pay-down and emergency credit) and in-dialog receipts.
+- Failure copy for a blocked sale, already pledged, over-pledged, downgrade, overdraft and uncured distress.
+- Accessibility: bands as text plus icon plus colour, numeric thresholds, tabular money, lien in the lot's text status, a text distress timeline, focus-trapping dialogs, reduced motion, 360 px and axe-clean panels.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Credit health header: band, rate, base, line used | partial | partial | no | Credit panel in `FinanceDesk` (`finance-desk.tsx:540-578`); `creditLine` reads limit/drawn/available (`finance-plan.ts:212-237`) |
-| Collateral ledger with value, holder, lock badge | partial | partial | no | Collateral table (`finance-desk.tsx:1173-1230`); `collateralRows` (`finance-plan.ts:239-318`); borrowing-base lien badge (`finance-desk.tsx:649-670`) |
-| Pledge dialog with value, advance rate, release conditions | partial | partial | no | `Pledge collateral` chore (`action-catalog.ts:929-934`); generic action-dialog preview (`action-dialog.tsx:249-270`) |
-| Sale blocked on a pledged lot with release path | no | partial | no | Server refusal `SALE_REQUIRES_LIEN_RELEASE` with `enablingTool` (`markets-tool-sell-spot.ts:218-244`); no lien field on `SaleableLotView` (`protocol.ts:647-677`) |
-| Release lien action | no | partial | no | `release_lien` tool (`finance-credit.ts:895-900`) and `pay_off_lien` (`finance-credit.ts:995`); neither is in the catalog |
-| Rating event card with before -> after band and cause | no | partial | no | Standing rows in the settlement desk (`settlement-desk.tsx:26,87-91,194-205`); no band-change card or rate/limit delta |
-| Draw sized by current band and pledge | no | partial | no | `borrow_operating_line` (`finance.ts:358`) and `repay_operating_line` (`finance.ts:476`); neither is in the catalog |
-| Distress panel: days negative, fees, cure options | no | partial | no | Overdraft only appears as a finance number; no distress view or cure menu |
-| Insolvency preview matching scoring | partial | partial | no | Settlement desk priority stack only when an insolvency event exists (`settlement-desk.tsx:603`); `get_insolvency_status` tool (`finance.ts:1657`) |
-| NAV insolvency cross-check | no | no | no | NAV buckets are generic (`finance-plan.ts:441-478`); no cross-check against the settlement view |
+| Credit health header with band, rate, base, line, deadline | no | partial | partial | Lender shelf shows advance, receipted grain and covenant day (`finance-desk.tsx:257-275`); band exists only in tool data (`finance.ts:1606-1718`) |
+| Collateral ledger with lock badge and release conditions | partial | yes | no | Pledged-lot table (`finance-desk.tsx:283-345`); collateral table with ratio (`:1878-1940`) |
+| Pledge dialog with value, advance, base and consent | no | partial | no | `pledge_collateral` returns advance and headroom after invoke (`finance-credit.ts:860-895`); no asset picker or preview |
+| Rating event card before → after | no | partial | no | Engine band (`lender.ts:1260-1276`); only the default receipt names the rating (`finance-desk.tsx:650-700`) |
+| Distress panel with days negative, fees, cure options, gauge | partial | partial | no | Emergency-credit card with rate and cap (`finance-desk.tsx:420-640`); no fee timeline or gauge |
+| Sale block with lien and release path | no | no | no | Engine guard (`lender.ts:839-930`); no lien row in the sale gate (`sale-estimate.ts:188-290`); no pledged flag on lots (`protocol.ts:1093-1125`) |
+| Insolvency panel matching scoring | no | partial | no | Button opens `get_insolvency_status` (`finance-desk.tsx:438`); tool returns the full preview (`finance.ts:1770-1810`) |
+| Fees and cash post once and balance | no | partial | no | Emergency-loan charge posting (`finance.ts:773-855`); no UI accrual view |
+| Pay-down amount bounded and defaulted with after state | no | no | no | Generic action form; no preview of balance and fees after |
+| State survives the tick and year boundary | no | partial | no | Persisted applications and loans; no inspectable history |
 
-Legend: yes = the mode has a dedicated, legible surface; partial = reachable but generic, incomplete or raw; no = absent.
+Legend: yes = the mode exposes the task end to end; partial = data or a generic form exists but the decision-critical piece is missing; no = absent from that mode.
 
 ## Gaps
 
-- There is no credit-health card: band, rate, borrowing base and line used are spread across separate panels, and no band or rate is shown at all in the main finance view.
-- The collateral table (`finance-desk.tsx:1173-1230`) lists value and lien but has no lock badge, no release conditions and no expandable underlying asset.
-- `release_lien` and `pay_off_lien` exist in the engine but not in the Guided catalog, so the recovery path is unreachable in the main mode.
-- A pledged lot carries no badge in the sale wizard or market desk; the lock is discovered only by attempting the sale and reading an inbox code.
-- No rating-event history or card exists; the player cannot see what changed the band, the rate or the base.
-- There is no distress panel: days negative, fees accrued per night and cure options are not shown anywhere.
-- The insolvency preview only exists after the event, so the gauge cannot warn before the threshold; nothing cross-checks it against NAV.
-- The pledge form does not show the real asset value, advance rate or resulting borrowing base before commit.
+- **The standing band is not on screen.** The engine derives STRONG/STABLE/WATCH/RESTRICTED and its haircuts (`lender.ts:360-376,1260-1276`) but the desk shows no band chip, no rate, no threshold markers and no rating history.
+- **A blocked sale is discovered, not prevented.** `lienSaleGuard` refuses at the tool layer (`lender.ts:839-930`), while the client sale gate checks only contract, PHI, traceability, moisture, sample grade and buyer test (`sale-estimate.ts:188-290`).
+- **Assets never carry their lock.** The storage lot passport and the saleable-lot row read no pledge state (`storage-desk.tsx:169-236`; `protocol.ts:1093-1125`), so the lock exists only inside the finance desk.
+- **Pledged lots are named by raw id.** The shelf's row header is `lot.lotId` in mono (`finance-desk.tsx:300-306`), not crop, bin and quantity.
+- **No pledge preview.** The advance rate is a constant in the engine and only returns from the real call (`finance-credit.ts:860-895`); the dialog cannot show "value × advance = base gained".
+- **No release receipt.** The payoff path returns a minimal payload; the desk shows no remaining debt or new base after release.
+- **Distress has no clock.** The card explains the rate and cap (`finance-desk.tsx:470-500`) but not days negative, fees accrued by night, or a terminal gauge; the default receipt arrives after the fact.
+- **The cure menu is scattered.** Pay down, emergency credit and selling unpledged assets live in different actions with no common cost comparison.
+- **The insolvency preview is a button, not a panel.** Its reason, liquidation order, recovery and remaining debt render only in the generic outcome banner (`finance.ts:1796-1810`).
+- **No discrepancy card.** If the distress figures and the NAV view disagree, nothing surfaces the disagreement.
 
 ## Proposed UX
 
-- **Credit health header** on the lender desk: band chip `STABLE`, rate `7.4%`, borrowing base `$180k`, line used `$120k / $180k`, next deadline, and a compact `what moved it` line with threshold markers (`cash coverage 1.3x, watch below 1.2x`).
-- **Collateral ledger** rows: asset, kind, `value $40k (from asset)`, lien holder, pledged day, release conditions and a lock badge. Expanding a row shows the underlying lot or machine and a `Release` button when eligible.
-- **Pledge dialog:** eligible assets with derived values, the advance rate, the resulting borrowing base and the exact release conditions; a consent checkbox before confirm.
-- **Rating event card** (persistent, not a toast): `WATCH -> RESTRICTED`, the cause (`missed operating-line payment, day 102`), rate change `8.1% -> 9.6%`, limit change `$180k -> $120k`, and `What restores standing` with the numbers.
-- **Sale block banner:** on the lot and at every outlet, `This lot is pledged to the lender for $X. It cannot be sold until the lien is released.` with a `Go to collateral` button that lands on the release form.
-- **Distress panel** when the operating account is negative: balance, `days negative 3`, fees by night with a running total, the fee rate explained, a solvency gauge with the threshold and days remaining, and three cure rows (`Pay down`, `Draw emergency credit`, `Sell unpledged assets`) each with its cost.
-- **Insolvency panel** at the terminal preview: plain-language reason, liquidation order, estimated recovery, debt discharged and remaining debt, explicitly labelled `the same outcome scoring will use`, plus a discrepancy card if the NAV view disagrees.
-- **Primary flow:** pledge -> lock appears -> sale blocked -> settle or release -> sell -> miss a payment -> rating card -> overdraft -> distress cure -> recovered or honest terminal preview.
+- **Lender desk header:** band chip (`Watch · rate 9.1%`), borrowing base, line used, next deadline, and a compact metric list with threshold markers ("coverage 1.05 vs 1.20 needed").
+- **Rating-event card:** a persistent before → after strip (`Stable → Watch`), the cause, the rate delta, the new limit, and what would restore standing.
+- **Collateral ledger:** one row per asset named by kind and description (`5,000 bu corn - bin 2`), appraised value, pledge day, release conditions and a lock badge; row expands to the underlying asset.
+- **Pledge dialog:** eligible-asset picker with value, advance %, resulting base, the exact release conditions, a consent checkbox and the warning "You cannot sell this asset until the lien is released".
+- **Blocked-sale card, shared by every outlet:** "This lot is pledged to Northside Bank for $12,400. Release the lien before selling." with `Release lien`, `Pledge another asset` and `Cancel`.
+- **Distress panel:** overdraft balance, days negative, fee rate explained, a per-night fee list with a running total, a solvency gauge with the threshold, and a cure menu with each option's cost and result.
+- **Insolvency panel:** plain-language reason, liquidation order, estimated recovery, debt discharged and remaining debt, explicitly labelled as the same basis scoring uses.
+- **Pay-down dialog:** dollars bounded by cash and the balance, defaulted to the smallest cure, with a `Max` link and balance/fees after before posting.
 
 ## Data and server needs
 
-- Add a typed `lender` desk slice (currently `unknown`, `protocol.ts:952`): `{band, ratePct, borrowingBaseCents, lineLimitCents, lineDrawnCents, collateral[{assetId, kind, valueCents, lienCents, holder, pledgedDay, releaseConditions, lockState}], ratingEvents[{fromBand, toBand, cause, day, rateDeltaPct, limitDeltaCents, restoreHint}], distress{overdraftCents, daysNegative, feesAccruedCents, feeRatePct, cureOptions[{id, label, costCents, effect}]}, insolvency{reason, priority[], recoveryCents, debtDischargedCents, remainingDebtCents}}`.
-- Project the pledge lock onto `SaleableLotView` (`protocol.ts:647-677`) and every outlet row so the UI can block before the attempt.
-- Add catalog entries for `release_lien`, `pay_off_lien`, `borrow_operating_line`, `repay_operating_line` and `get_insolvency_status`, grouped under `Credit`.
-- Return structured details for pledge, release, rating events and nightly fee postings so the ledger lines and cards are itemised.
-- Share one insolvency basis between the lender slice and the NAV breakdown; the UI flags a disagreement rather than resolving it.
+- Extend `LenderDeskView` (`protocol.ts:1726-1737`) with `standingBand`, `rating`, `ratePct`, `borrowingBaseCents`, `lineUsedCents`, `nextDeadlineDay`, `metrics[]` with thresholds, `pledges[]` with release conditions and `enforcementReason`.
+- Add `pledged`, `lenderName`, `lienCents` and `lienState` to `SaleableLotView` (`protocol.ts:1093-1125`) and to the storage lot view, sourced from `lienSaleStatusForLot` (`lender.ts:901-917`).
+- Carry `SALE_REQUIRES_LIEN_RELEASE` into the pre-sale gate with an enabling tool (`release_lien` / `pay_off_lien`), not only the dispatch refusal.
+- Return receipts from pledge, release, draw and pay-down (amount, rate, lien state, base after, ledger line).
+- Project distress (days negative, accrued fees, per-night fee lines, cure options) and the insolvency preview from `bankruptcyReason` and `terminalSettlementPayout` into a panel.
+- Expose an eligible-asset list for the pledge picker so the wizard needs no free-text ids.
 
 ## Accessibility
 
-- Bands are text plus icon plus colour; every threshold shows the number and the direction of the movement.
-- Money uses tabular figures; rates are labelled percentages with `%`.
-- The lien lock is in the lot's text status, not only a badge colour.
-- The distress timeline is a text list of nights and fees, not a chart alone.
-- Dialogs trap focus; a rating change is announced through a polite live region.
-- Reduced motion stops the gauge needle animation; the numeric marker and threshold stay.
+- Bands are text plus icon plus colour; every threshold shows the number and the direction.
+- Money uses tabular figures; rates are labelled percentages.
+- The lien lock is announced in the lot's text status, not only a badge colour.
+- The distress timeline is a text list of nights and fees.
+- Dialogs trap focus; the rating change is announced to screen readers.
+- Reduced motion stops the gauge needle animation; the numeric marker stays.
+- Keyboard: collateral rows, the cure menu and the pledge consent are reachable in order; Escape closes the pledge dialog with a discard guard and returns focus to the lot; at 360 px the ledger and rating card stack with 44 px targets and no horizontal overflow; the band chip's accessible name matches its visible text ("Watch - rate 9.1%").
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows a loan can be secured by assets and that an operating account can go negative.
-- **Likely misconception:** a pledged lot can still be sold with a warning. It is blocked at every outlet until release, so the lock badge must appear the moment a pledge is recorded.
-- **First success:** pledge one lot, see the lock badge at the sale screen, settle or release, then sell it.
+- **Likely misconception:** a pledged lot can still be sold with a warning. It is blocked at every outlet until the lien is released, so the lock badge must appear the moment a pledge is recorded.
+- **First success:** pledge one lot, see the lock badge at the sale screen, then release the lien after settling and sell it.
 - **Teaching order:** pledge, borrow, blocked sale, rating event, overdraft distress, then recovery.
-- **Safe practice:** the pledge dialog previews the asset value, advance rate and release conditions; the distress panel previews each cure before failure.
+- **Safe practice:** the pledge dialog previews the real asset value, advance rate and release conditions, and the distress panel previews each cure before failure.
 
 ## Usability risks
 
 - **Being surprised by a blocked sale** - prevention: a lien badge on the lot before pledging and at every outlet; recovery: the release path sits one click from the block banner.
 - **Ignoring a downgrade** - prevention: a persistent rating-event card, not a toast; recovery: the next draw preview uses the new band and rate.
-- **Overdraft compounding unseen** - prevention: a nightly fee line plus `fees so far`; recovery: a cure menu with pay down, emergency credit and selling unpledged assets.
-- **The insolvency preview disagreeing with scoring** - prevention: one shared basis stated on the panel; recovery: a visible discrepancy card instead of a silent choice.
-- **Pledging an asset already pledged** - prevention: the ledger shows the existing lock and holder; recovery: the refusal links to the existing pledge.
+- **Overdraft compounding unseen** - prevention: a nightly fee line plus "fees so far"; recovery: a cure menu with pay down, emergency credit and selling unpledged assets.
+- **The insolvency preview disagreeing with scoring** - prevention: one shared basis, stated on the panel; recovery: a visible discrepancy card instead of a silent choice.
+- **A zero lien read as no lien** - prevention: the sale banner distinguishes "no lien" from "lien amount not published"; recovery: the collateral ledger is one click away.
+- **A projected distress fee read as the settled charge** - prevention: nightly fees are labelled posted versus projected; recovery: the ledger shows one line per night.
 
 ## Emotional experience and pacing
 
@@ -98,9 +106,9 @@ Legend: yes = the mode has a dedicated, legible surface; partial = reachable but
 ## Juice and feedback moments
 
 - **Pledge locked** (level 1): the lock badge snaps onto the lot and the sale button disables with a reason; reduced motion: same; sound: none.
-- **Rating event** (level 2): the band chip changes with a before -> after strip and the rate delta; reduced motion: instant; sound: none.
+- **Rating event** (level 2): the band chip changes with a before → after strip and the rate delta; reduced motion: instant; sound: none.
 - **Distress fee night** (level 1): the fee ticks into the ledger with the running total; reduced motion: text update; sound: none.
-- **Recovered** (level 3): the solvency gauge climbs out of the red and the distress card clears; reduced motion: final values; sound: a soft chime, opt-in.
+- **Recovered** (level 3): the solvency gauge climbs out of the red and the distress card clears; reduced motion: final values; sound: soft chime, opt-in.
 
 ## Open questions
 
@@ -118,25 +126,15 @@ Legend: yes = the mode has a dedicated, legible surface; partial = reachable but
 - [ ] Fees and cash movements post once and balance in the ledger.
 - [ ] Every block or failure has a specific reason and a next action.
 - [ ] Pledge, rating and distress state survive the tick and year boundary and remain inspectable.
+- [ ] No raw tool name, JSON or internal asset id appears on the lender desk or the sale block; the block names the lender and amount in words.
+- [ ] The pay-down amount is bounded by cash and the balance, defaulted to a cure, and shows the after state before posting.
+- [ ] The pledge dialog shows the asset value, advance rate and new borrowing base before consent, and the asset is a picker.
+- [ ] Band changes, fees and the insolvency preview are labelled by epistemic status; a missing value is not shown as zero.
+- [ ] A test names the one-authority behaviour: a pledged asset is refused at every outlet, an unpledged one sells, and the release path is visible from the block.
 
 ## Core dependencies (out of scope)
 
-- Collateral valuation, advance rates, rating math, fee accrual, liquidation and NAV computation are engine-owned; the UI presents them and flags disagreements rather than resolving them.
+- Collateral valuation, advance rates, rating math, fee accrual, liquidation and NAV computation are engine-owned. The UI faithfully presents them and flags disagreements rather than resolving them.
 - The overnight compounding of distress fees is a core rule; the UI shows the accrued total it is given.
 - Warehouse receipts and commodity pricing belong to the storage and market systems; the lender reads them.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
-  - lender/tax cards
-- **Still open** (this report's own Gaps):
-  - There is no credit-health card: band, rate, borrowing base and line used are spread across separate panels, and no band or rate is shown at all in the main finance view. - still open
-  - The collateral table (`finance-desk.tsx:1173-1230`) lists value and lien but has no lock badge, no release conditions and no expandable underlying asset. - still open
-  - `release_lien` and `pay_off_lien` exist in the engine but not in the Guided catalog, so the recovery path is unreachable in the main mode. - still open
-  - A pledged lot carries no badge in the sale wizard or market desk; the lock is discovered only by attempting the sale and reading an inbox code. - still open
-  - No rating-event history or card exists; the player cannot see what changed the band, the rate or the base. - still open
-  - There is no distress panel: days negative, fees accrued per night and cure options are not shown anywhere. - still open
-  - The insolvency preview only exists after the event, so the gauge cannot warn before the threshold; nothing cross-checks it against NAV. - still open
-  - The pledge form does not show the real asset value, advance rate or resulting borrowing base before commit. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- The pre-sale lien check and the per-asset lien projection must exist in the engine's sale path before the UI can promise a block before dispatch.

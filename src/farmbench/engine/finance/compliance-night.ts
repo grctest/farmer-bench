@@ -1,11 +1,6 @@
-/** Night compliance subsystem: inspection lottery and status notices.
- *
- * Purpose: the seeded inspection lottery (caught violations pay the kind's
- * fine; the act is never blocked — only priced) plus the quarterly, program,
- * credit, force-majeure, and M7 integration status notices.
- * Owner: engine/finance/. Sync: inspection lottery thirteenth; status notices
- * nineteenth in the Night order.
- */
+/** Night compliance subsystem: the seeded inspection lottery (caught
+ * violations pay the kind's fine; the act is never blocked, only priced) plus
+ * the quarterly, program, credit, force-majeure, and status notices. */
 import { rngPhaseCoordinate, uniform } from '../../core/rng.ts';
 import { INSPECTION_FINE_CENTS } from '../compliance.ts';
 import { EMERGENCY_MICRO_LOAN_PREFIX } from '../credit.ts';

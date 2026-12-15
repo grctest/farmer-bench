@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Button } from '@/components/ui/button';
 import { money } from '@/lib/format';
 import {
   type MoneyState,
@@ -220,6 +221,7 @@ export interface WizardStep {
 
 export function ActionWizard({
   title,
+  ariaLabel,
   steps,
   activeStep,
   stage,
@@ -237,6 +239,7 @@ export function ActionWizard({
   closeLabel = 'Done',
 }: {
   title?: string;
+  ariaLabel?: string;
   steps: readonly WizardStep[];
   activeStep: number;
   stage: WizardStage;
@@ -255,7 +258,7 @@ export function ActionWizard({
 }) {
   return (
     <section
-      aria-label={title ?? 'Guided steps'}
+      aria-label={ariaLabel ?? title ?? 'Guided steps'}
       className="flex flex-col gap-3 rounded-lg border bg-card p-3"
     >
       <header className="space-y-1">
@@ -291,46 +294,33 @@ export function ActionWizard({
         {stage === 'receipt' ? receipt : null}
       </div>
 
-      <footer className="flex flex-wrap items-center gap-2 border-t pt-2">
+      <footer className="sticky bottom-0 -mx-3 -mb-3 flex flex-wrap items-center gap-2 border-t bg-card px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
         {onBack === undefined ||
         stage === 'receipt' ||
         (stage === 'step' && activeStep === 0) ? null : (
-          <button
-            type="button"
-            onClick={onBack}
-            className="fb-focus fb-press rounded border px-2 py-1 text-xs hover:bg-muted"
-          >
+          <Button size="sm" variant="outline" onClick={onBack}>
             Back
-          </button>
+          </Button>
         )}
         {stage === 'step' && onNext !== undefined ? (
-          <button
-            type="button"
-            onClick={onNext}
-            disabled={!canNext}
-            className="fb-focus fb-press rounded border border-primary/40 bg-primary/10 px-2 py-1 text-xs hover:bg-primary/20 disabled:opacity-50"
-          >
+          <Button size="sm" onClick={onNext} disabled={!canNext}>
             {nextLabel}
-          </button>
+          </Button>
         ) : null}
         {stage === 'preview' && onConfirm !== undefined ? (
-          <button
-            type="button"
+          <Button
+            size="sm"
             onClick={onConfirm}
             disabled={busy}
-            className="fb-focus fb-press rounded border border-primary/40 bg-primary/10 px-2 py-1 text-xs hover:bg-primary/20 disabled:opacity-50"
+            autoFocus
           >
             {busy ? 'Working…' : confirmLabel}
-          </button>
+          </Button>
         ) : null}
         {stage === 'receipt' && onClose !== undefined ? (
-          <button
-            type="button"
-            onClick={onClose}
-            className="fb-focus fb-press rounded border px-2 py-1 text-xs hover:bg-muted"
-          >
+          <Button size="sm" variant="outline" onClick={onClose} autoFocus>
             {closeLabel}
-          </button>
+          </Button>
         ) : null}
       </footer>
     </section>

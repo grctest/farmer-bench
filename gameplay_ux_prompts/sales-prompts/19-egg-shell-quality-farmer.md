@@ -42,6 +42,7 @@ The student feels like an egg producer at the grading table: every cracked shell
 | Adjust housing or range | Hen house → Manage | space, nesting, range | Cost and expected quality effect |
 | Cull hens | Hen house → Cull | count | Reduced flock, meat/compost value |
 | Read history | Records → Livestock → Eggs | date range | Production, grade, prices |
+- **Control specificity:** Sell takes dozens per grade as whole-number steppers ("you have 42 dozen") and the buyer is a picker showing each grade's price; the breaker route is a visible choice with its lower price, never a hidden fallback; housing inputs are bounded with units (sq ft per hen, nest boxes).
 
 ## Screens and panels
 
@@ -60,6 +61,8 @@ The student feels like an egg producer at the grading table: every cracked shell
 - After: a statement and a journal line with the realized premium or loss.
 - A shell-quality drop is attributed: "Cracks up 4% after heat stress; consider ventilation".
 - The guide premium is always shown as applied or not applied; never implied.
+- The deal is visible before commitment: the sale dialog lists dozens by grade, the premium lines applied or not, and the net per buyer side by side; the housing dialog shows cost, expected premium and payback in weeks before Confirm.
+- The sale and the housing investment end in a receipt (grade and premium lines to the net, the guide item actually applied, payback weeks) with "Do another buyer"; the statement is read in the dialog, not only in the inbox.
 
 ## Progression and unlocks
 
@@ -89,6 +92,8 @@ The student feels like an egg producer at the grading table: every cracked shell
 - The tray has a list view for screen readers and narrow screens.
 - Housing checklist items are plain sentences with met/unmet words.
 - Reduced motion disables collection animations.
+- Keyboard path: egg room → Grade → Sell → Review → receipt; the tray's list view keeps every grade and count reachable in order and Escape returns focus to the egg room.
+- At 360 px the tray and the price-per-dozen card have no horizontal overflow, steppers are 44 px, and axe reports no serious/critical violations with the sale dialog open; each premium line's name matches its visible text ("Range premium $0.30 per dozen").
 
 ## Player mental model and learnability
 
@@ -103,6 +108,8 @@ The student feels like an egg producer at the grading table: every cracked shell
 - **Cracked eggs going into a carton sale** - prevention: the crack meter and breaker route are visible at grading; recovery: set cracked eggs aside for the breaker, which pays less but not zero.
 - **Claiming a guide premium that is not applied** - prevention: the premium shows as applied or not applied on the statement; recovery: the guide card explains the missing item.
 - **Investing in housing with no payback** - prevention: the manage dialog shows expected premium and payback in weeks; recovery: the investment stays cancellable before confirmation.
+- **A grade with no buyer read as $0.00 per dozen** - prevention: the row says "no buyer today" and points to the breaker; recovery: hold, breaker or another buyer, each with its price.
+- **A disabled Sell with an invisible reason** - prevention: when eggs are reserved, too old or under withdrawal, the button names the reason; recovery: the dialog offers the breaker or the discard path with its loss.
 
 ## Emotional experience and pacing
 
@@ -134,6 +141,11 @@ The student feels like an egg producer at the grading table: every cracked shell
 - [ ] A range or housing premium is only claimed if it is actually applied.
 - [ ] A quality drop names a likely cause and a next action.
 - [ ] The same seed produces the same production, grades and prices.
+- [ ] Every premium or discount on the statement is a named line, and a premium is shown only when the settlement applied it.
+- [ ] The sale dialog shows grade counts, premium lines and net per buyer before Review, and ends in a statement receipt.
+- [ ] Prices are per dozen with the total beside them, quantities are whole dozens within the batch, and a grade with no buyer reads "no buyer today", never $0.00.
+- [ ] At 360 px the tray and price card have no horizontal overflow, targets are 44 px, and axe is clean with the sale dialog open.
+- [ ] A test names that the guide premium on the hen-house card equals the premium line on the statement.
 
 ## Core dependencies (out of scope)
 

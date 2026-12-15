@@ -46,6 +46,9 @@ You sow in September and you do not see a paycheck until next July. You want to 
 | Sell grain | Market > Sell | Lot, outlet | Quotes from grade, moisture and DON |
 | Sell straw | Market > Sell | Straw lot, buyer | Settles the byproduct once |
 
+- **Control specifics:** top-dressing N is a number field bounded to the remaining plan (0-90 lb/ac, step 1, default the shortfall), and the protein and cost preview update as it changes; the planting date is a picker restricted to the autumn window, with the chilling outlook recomputed on each date; grain and straw buyers are pickers whose disabled rows say which gate (grade, moisture, DON) blocks them.
+- **Bounds, units and defaults:** bales to bale is bounded by the swath and the baler; drying target moisture is bounded to the safe band and defaults to the current reading; every field shows a unit chip (bu/ac, bales, h, %, ¢/bu) and the year index it belongs to.
+
 ## Screens and panels
 
 - **Two-year ribbon:** autumn 1 -> winter -> spring -> harvest in year 2, with the current year index always visible.
@@ -64,6 +67,8 @@ You sow in September and you do not see a paycheck until next July. You want to 
 - **Warnings:** chill behind pace, winterkill, wet head window, DON risk, sprout risk, wet bin, boundary approaching.
 - **Never hide:** a gated stage, a failed stand, a DON discount, a straw refusal or the fact that the harvest is a year away.
 - **Estimates:** projected harvest date and DON risk are estimates; the settled grain and straw tickets are not.
+- **Deal before commitment:** the planting, spray and harvest dialogs each show one block before Confirm - the round cost, cash before → after, the consequence that matters (chilling outlook, head-emergence window, which year the ticket lands in) - and the year index is part of every line.
+- **In-dialog receipt:** the harvest dialog keeps its receipt - grain ticket, straw ticket, moisture, DON, and a line saying which year each settled in - with "Do another" until dismissed, instead of closing into a toast.
 
 ## Progression and unlocks
 
@@ -93,6 +98,7 @@ You sow in September and you do not see a paycheck until next July. You want to 
 - Numbers in chilling hours, bu/ac, bales, % and ¢/bu, tabular; the year index is part of every number's label.
 - Reduced motion freezes the ribbon; sound is opt-in.
 - Plain copy for vernalization, Feekes, head emergence, DON and straw, with first-use tooltips.
+- **Mobile and a11y gates:** the two-year ribbon, vernalization meter and boundary diff fit 360 px without horizontal scrolling (the ribbon wraps rather than overflows); year tabs and spray controls keep 44 px targets; axe reports no serious or critical violations with the boundary card open; the year index is part of each accessible name ("Harvest, year 2").
 
 ## Player mental model and learnability
 
@@ -108,6 +114,8 @@ You sow in September and you do not see a paycheck until next July. You want to 
 - **Unmet vernalization looks like a stuck crop** - prevention: the meter shows hours and the gated stage with a reason; recovery: a hint names the warm-autumn cause.
 - **Straw is counted twice** - prevention: the straw lot is a separate object with one settlement line; recovery: the ledger shows one posting per bale.
 - **A DON discount is mistrusted** - prevention: the ticket shows the test, the threshold and the discount; recovery: the history shows the wet window that caused it.
+- **The boundary diff traps the player** - prevention: Escape closes it with focus returning to the boundary card; recovery: the diff stays re-openable from the journal.
+- **An untested DON value reads as zero** - prevention: the sale gate shows "DON not tested" with the test action, never 0; recovery: the ticket prints the result and threshold once tested.
 
 ## Emotional experience and pacing
 
@@ -138,6 +146,11 @@ You sow in September and you do not see a paycheck until next July. You want to 
 - [ ] The Day-365 boundary shows a diff and no silent reset.
 - [ ] A failed stand cannot mint grain or straw.
 - [ ] Grain and straw settle once each, at their own truth.
+- [ ] Top-dress N is bounded to 0-90 lb/ac with a unit chip and a default, and Review is reachable without typing.
+- [ ] The boundary diff closes on Escape and returns focus to the boundary card.
+- [ ] An untested DON value renders "not tested", never 0, at every outlet.
+- [ ] Grain and straw each end in their own in-dialog receipt carrying the year index.
+- [ ] The ribbon and boundary card have no horizontal overflow at 360 px and no serious or critical axe violations.
 
 ## Core dependencies (out of scope)
 

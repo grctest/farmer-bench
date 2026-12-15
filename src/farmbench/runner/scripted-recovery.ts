@@ -1,11 +1,5 @@
 /**
  * Scripted-run recovery helpers.
- *
- * Purpose: keep the long year lifecycle focused on field operations by housing
- * the daily machinery restoration and cash-reserve draw in one reviewable
- * module. Owner: scripted runner. Sync: the accepted error codes mirror the
- * dispatcher's work-order activation and lending contracts; update both when a
- * guard starts returning a new code.
  */
 import { machineGrounded } from '../engine/machinery.ts';
 import type { ToolSession } from './dispatcher.ts';
@@ -30,11 +24,6 @@ interface ScriptedMachineryIds {
 
 /**
  * Repairs and resumes the machinery a scripted field relies on before work.
- *
- * Purpose: keep the long year loop reviewable by isolating the daily recovery
- * pass that books repairs once per outage and reactivates paused orders.
- * Owner: scripted runner. Sync: mirrors the work-order activation guards; any
- * new accepted error code must be added here and in the dispatcher contract.
  */
 // @lat: [[runner-internals#Scripted recovery]]
 export async function recoverScriptedMachinery(
@@ -204,11 +193,6 @@ export async function recoverScriptedMachinery(
 
 /**
  * Draws operating credit when a scripted run dips below its cash reserve.
- *
- * Purpose: keep the reserve invariant in one place so the year loop stays
- * focused on field operations. Owner: scripted runner. Sync: the reserve target
- * must stay below the operating-line limit; draw failures abort the scenario so
- * a hidden bailout cannot make a result look healthier than the farm is.
  */
 export async function borrowScriptedOperatingReserve(
   session: ToolSession,

@@ -42,6 +42,8 @@ You are the juggler. Dairy wants the cooler at dawn, the greenhouse wants the sa
 | Read settlement | Split table | Day or period | Each enterprise's output and the farm-level shared costs |
 | Retire an enterprise | Lane > Retire | Enterprise | Exits the domain and releases its share |
 
+- **Priority and order controls:** priority is a ranked list with move-up/move-down buttons (never a typed rank), the order is a picker grouped by enterprise with the waiting time beside it, and the contention preview shows hours, kW or litres requested against free with the loser's resume time filled in from the scheduler.
+
 ## Screens and panels
 
 - **Three enterprise lanes:** Dairy, Greenhouse and Apiary - each with today's needs, orders queued, hours wanted, output and a "waiting since" chip.
@@ -59,6 +61,9 @@ You are the juggler. Dairy wants the cooler at dawn, the greenhouse wants the sa
 - **Warnings:** cooler over capacity, power draw above service, one enterprise waiting more than a day, a work order about to miss its window.
 - **Never hide:** why an order lost arbitration, the shared cost total, or that a per-enterprise split is unavailable.
 - **Always separate:** an enterprise's own result from its share of a shared cost.
+
+- **Deal before commitment:** the contention dialog states who wins, who waits, for how long and what the waiting enterprise risks (a closing crop window, spoilage, idle upkeep) before the priority is confirmed.
+- **In-dialog receipt:** after arbitration the dialog keeps the result - orders run, orders queued, the shared-resource debit once, and each enterprise's settlement line - with "Adjust tomorrow" to reopen the schedule.
 
 ## Progression and unlocks
 
@@ -91,6 +96,9 @@ You are the juggler. Dairy wants the cooler at dawn, the greenhouse wants the sa
 - Reduced motion stops the timeline blocks sliding; the final order is immediate.
 - 8th-grade copy; "arbitration", "preemption" and "shared capacity" are explained on first use.
 
+- At 360 px the three lanes stack vertically and the shared strip becomes three labelled text bars; the contention dialog and split table have no horizontal overflow, and the priority buttons are 44 px targets.
+- Axe reports no serious or critical violations with the Capacity board and the contention dialog open; each lane and strip has an accessible name matching its visible label, and rank is a number plus a word.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows three enterprises exist, and that people and machines cannot be in two places at once.
@@ -105,6 +113,9 @@ You are the juggler. Dairy wants the cooler at dawn, the greenhouse wants the sa
 - **Shared cost is assumed split per enterprise** - prevention: the split table labels shared cost as farm-level when no split is published; recovery: the farm total reconciles to the ledger.
 - **Capacity is assumed to refresh per enterprise** - prevention: one strip, one total, with the three demands shown against it; recovery: the strip explains the shortfall.
 - **Trust risk - a per-enterprise profit number looks authoritative** - prevention: show "unavailable" rather than allocating shared cost by guess; recovery: the farm-level total is always shown.
+
+- **The waiting lane looks broken** - prevention: a "waiting since 06:00 - resumes 14:00" chip that names the contended resource; recovery: one click reopens the contention dialog with the same two orders.
+- **A per-enterprise shared cost is shown as if it were allocated** - prevention: "farm-level - not split" sits on the line, never a guessed percentage; recovery: the split table reconciles to the farm total in the ledger.
 
 ## Emotional experience and pacing
 
@@ -136,6 +147,12 @@ You are the juggler. Dairy wants the cooler at dawn, the greenhouse wants the sa
 - [ ] Each enterprise settles once and NAV counts every asset bucket once.
 - [ ] Per-enterprise shared cost shows "unavailable" if the engine does not publish a split.
 - [ ] Retiring an enterprise releases its share and leaves no orphaned orders.
+
+- [ ] No tool name, JSON or enterprise id on the Capacity board; lanes read "Dairy", "Greenhouse" and "Apiary".
+- [ ] Every number is bounded and unit-labelled: hands-hours, kW, litres and dollars, with tabular figures and the day's totals beside each demand.
+- [ ] The deal is visible before commitment: the contention preview names the winner, the wait and the risk before a priority changes.
+- [ ] Arbitration ends in an in-dialog result with the shared debit once, and a per-enterprise cost shows "unavailable" rather than a guess.
+- [ ] 360 px has no horizontal overflow and axe is clean; a test names the loser's resume path.
 
 ## Core dependencies (out of scope)
 

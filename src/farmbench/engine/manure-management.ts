@@ -29,11 +29,8 @@ export const MMP_RECORD_RETENTION_YEARS = 5;
 
 /**
  * Provisional (estimate/low) animal-unit equivalent of one kilogram of storage
- * design capacity. Purpose: registered pits/lagoons must contribute to the
- * same AU authority that drives MMP applicability and the 1,000 AU permit
- * review; Owner: manure management; Sync: derived from the published beef
- * cow/calf daily manure baseline so no new calibrated number is invented, and
- * consumed by `manureStorageAnimalUnits` and `manureManagementStatus` only.
+ * design capacity, derived from the published beef baseline so no new calibrated
+ * number is invented; feeds the MMP applicability authority only.
  */
 export const MANURE_STORAGE_AU_PER_KG_CAPACITY =
   1 / SPECIES_LIFECYCLE_BASELINES.beef_cow_calf.manureKgPerHeadPerDay;
@@ -59,13 +56,9 @@ export function manureStorageAnimalUnits(state: FarmState): number {
 }
 
 /**
- * Calibrated MMP framework constants (Plan 29 §B). CFO classification is fixed
- * design capacity over 500 AU; construction permit fee is $250 at or above
- * 1,000 AU; annual fee is $0.15/AU; P-Index and soil tests update every 4
- * years with one soil sample per 10 acres; application/yield/soil records are
- * retained for 5 years. Source: Iowa Code §459 / 567 IAC Ch. 65 framework as
- * supplied, 2024/2025 & 2025/2026 editions, central Iowa. Each value has a
- * named band test in calibrated-manure.test.ts.
+ * Calibrated MMP framework constants (Iowa Code 459 / 567 IAC 65): CFO over 500
+ * AU, $250 construction permit at 1,000 AU, $0.15/AU annual fee, 4-year P-Index
+ * and soil tests, 5-year record retention. Each value has a named band test.
  */
 export const MMP_CALIBRATED_FRAMEWORK = {
   cfoAnimalUnitThreshold: MMP_ANIMAL_UNIT_THRESHOLD,
@@ -205,13 +198,9 @@ const STARTING_FACILITIES_BY_CONFIG: Readonly<
 };
 
 /**
- * Evaluates MMP applicability and fee quotes from design capacity plus herd.
- * Purpose: CFO classification and the construction review need one AU
- * authority, so `effectiveAnimalUnits` (the greater of design-plus-storage
- * capacity and live herd AU) is what filings persist and the review sweep
- * reads; Owner: manure management; Sync: `animalUnitCapacity` remains the
- * design-plus-storage figure used by the winter-spread gate, so the two must
- * not be conflated.
+ * Evaluates MMP applicability and fee quotes: `effectiveAnimalUnits` (the greater
+ * of design-plus-storage capacity and live herd AU) is what filings persist, while
+ * `animalUnitCapacity` stays the design figure used by the winter-spread gate.
  */
 export function manureManagementStatus(
   state: FarmState,

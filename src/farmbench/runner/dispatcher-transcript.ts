@@ -114,14 +114,7 @@ export function recordTranscriptEntry(
   }
 }
 
-/**
- * Conservative JSON byte estimator.
- *
- * The goal is to avoid serializing every read result just to size it. Values
- * are over-counted slightly (keys, quotes, structural punctuation), so an
- * estimate under the limit guarantees the serialized form is under it too.
- * Cycles and BigInt return `limit + 1` because JSON.stringify would fail.
- */
+/** Conservative JSON byte estimator: values are over-counted slightly (keys, quotes, structural punctuation), so an estimate under the limit guarantees the serialized form is under it too. Cycles and BigInt return `limit + 1` because JSON.stringify would fail. */
 export function estimateJsonBytes(
   value: unknown,
   limit = MAX_TOOL_RESULT_BYTES,

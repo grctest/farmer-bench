@@ -4,152 +4,137 @@
 
 ## Verdict
 
-**Partially supported** - a Certification desk and a record-driven audit section exist, and the engine really pays, suspends and revokes certification premiums. But the premium never appears on a sale preview, the audit cannot be scheduled (it is seeded), transitional product is not labelled, and a revocation has no banner or channel closure.
+**Partially supported** - the Certification desk is a real surface: it lists each programme with status, premium, fee per acre, record count, audit chance and transition length, adds welfare and grass-fed cards and a guided application wizard, and the engine carries the full lifecycle from applying through transition, certification, suspension, revocation and reinstatement, with the premium printed on the elevator ticket. But the premium appears nowhere on the pre-sale quote, the audit has no in-dialog report or revocation warning, transitional product is not labelled on lots, and a revocation does not visibly close the premium channels.
 
 ## What the prompt asks for
 
 - Certification as a story with stages: apply, transition, audit, certified, and revoked on failure.
-- A Certification card with status pill, progress timeline, premium estimate and next action.
-- A dossier with practices, records and evidence, met/unmet chips and a "fix this" link.
-- An audit dialog with the inspector's checklist, readiness meter and a "this may revoke" warning.
-- An audit report with findings ranked by severity and the premium now lost or retained.
-- A premium line on real sale quotes, removed honestly after a failed audit.
-- Transitional labelling: what the player may and may not call their product.
-- Certified channels shown open while certified and closed after revocation.
-- A guided "What is certification?" lesson after the first grain sale.
-- Reapply after failure, with the revocation visible until a reapplication succeeds.
+- The premium shown on real sale quotes, and removed honestly after a failed audit.
+- Certification taught as both a price multiplier and a key to premium channels.
+- The transitional period made understandable: what may and may not be called certified.
+- A fair, legible audit: what the inspector checks, what can be fixed first, what happens after a failure.
+- Guided Farm: a Certification card in the farm state column, an inspector event card, a premium chip on sale previews, a certified-channel section on the Market board.
+- Manual: application and dossier panel, audit readout, certification field on the sale form.
+- AI cockpit: application, compliance fixes, audit decisions, and the certified-versus-uncertified price difference.
+- Failure states: failed audit, revoked certificate with premium channels closed, transitional lot sold honestly, failure visible until reapplication succeeds.
 
 ## Current UX support
 
+Legend: **yes** = the mode shows or can do it today; **partial** = reachable but generic, incomplete or buried; **no** = absent. Modes: Guided Farm (`/game`, trays and desks), Manual (`/play`, tool index and forms), AI cockpit (`/ai`, transcript and decision trace).
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Certification card with status, timeline, premium, next action | partial | no | no | `CertificationDesk` lists records with chips and hints (`components/game/certification-desk.tsx:134-170`), and the Programs desk has an audit card (`programs-desk.tsx:266-350`); no timeline or status pill. |
-| Dossier with evidence groups and fix links | partial | partial | no | Record fields and a "what this means" hint line (`certification-desk.tsx:150-170,265-345`); no grouped dossier or per-requirement fix link. |
-| Audit dialog with checklist and readiness | no | no | no | Audits are seeded by the run seed and explicitly not bookable (`tools/registry/certification.ts:78-104`; description `:86-87,397`); there is no schedule action. |
-| Audit report with ranked findings | partial | partial | no | Findings exist as records and inbox entries; no severity ranking or "premium lost/retained" summary in the desk. |
-| Premium line on the sale preview | no | no | no | `SaleableLotView` has no certification field (`_elysia/app/src/protocol.ts:646-673`); the preview ticket shows base/haircut/net only (`game/sale-estimate.ts:14-44`). The premium is applied only at settlement (`tools/registry/markets-tool-sell-spot.ts:389-402,689`; `tools/livestock/registry-livestock-sales.ts:922-935,1238-1242`). |
-| Certified channel section | no | no | no | Buyer terms expose only band, blacklist and multiplier (`_elysia/app/src/sessions/observation.ts:420-430`); no channel requires/closed display. |
-| Revocation visible and premium removed | partial | partial | no | Status resolves to suspended/expired (`engine/certifications.ts:80-113`) and the credentials slice carries it (`engine/observe-views.ts:1187-1218`; rendered raw at `market-desk.tsx:723`); no revocation banner, no affected-buyer list. |
-| Apply and pay the fee | yes | yes | yes | `Apply for certification` (`game/action-catalog.ts:727-731`; `certification.ts:81-250`). |
-| Log evidence records | yes | yes | yes | `log_certification_record` (`certification.ts:256`). |
-| Read certification status and premium | yes | yes | yes | `get_certifications` (`certification.ts:391`); audit card reads record fields (`game/program-plan.ts:475-550`). |
-| Transitional labelling | no | no | no | No lot or sale label; `organic_transitional` is a one-season program at a 9% premium (`engine/certifications.ts:29-42`), not a labelled transitional status. |
-| Reapply / reinstate after failure | partial | partial | partial | `reinstate_certification` exists (`tools/registry/compliance.ts:1036`); the desk offers quick actions but no revocation-to-reapply path. |
-| Honest premium after fraud/suspension | yes | yes | yes | `resolveCertificationSale` suspends on a caught false claim and withholds the premium (`engine/certifications.ts:978-1060`); result reports the reason and suspended ids (`registry-livestock-sales.ts:1623-1635`). |
-
-Legend: yes = a first-class path exists in that mode; partial = a generic form, preview, slice or transcript covers part of it; no = nothing in that mode.
+| Certification card with status and next step | yes | yes | partial | Programmes table with status, premium, fee, records, audit chance and transition (`certification-desk.tsx:923-999`); summary chips (`:843-849`). |
+| Apply with fee and transition length | yes | yes | partial | Guided application wizard (`certification-desk.tsx:875-885`); the engine charges the fee and opens a transition (`certifications.ts:856-895`). |
+| Dossier with met/unmet items and fix links | partial | partial | no | Per-record audit fields are parsed (`program-plan.ts:460-555`), but there is no grouped dossier with a fix link per requirement. |
+| Schedule the audit with a readiness score | partial | partial | no | Audit chance and due days are shown (`certification-desk.tsx:952-995`); there is no readiness score or bounded date picker. |
+| Audit result as an in-dialog report | partial | partial | no | Results arrive as records and inbox entries; no report stage ranks findings by severity. |
+| Premium on the sale quote | no | no | no | The premium resolves at settlement (`certifications.ts:1043-1222`) and prints on the elevator ticket (`elevator.ts:888-889`, `:997-1031`); the generic sale ladder has no certification line (`sale-estimate.ts:24-120`). |
+| Premium removed after a failed audit | partial | partial | no | A failed audit removes the premium and suspends the claim (`certifications.ts:1039-1045`, `:1185-1191`); the desk shows the suspension but not the lost premium on the next sale. |
+| Premium channels shown open or closed | no | no | no | There is no certified-channel section; the market desk lists generic buyer standing (`market-desk.tsx:990-1030`). |
+| Transitional labelling on product | partial | partial | no | Transitional organic is an application option (`action-fields.ts:851`) and an alert (`observe-alerts.ts:1033`); lots carry no transitional label. |
+| Revocation warning before audit | no | no | no | The audit dialog does not warn that failure may revoke before Confirm. |
+| Reapply after revocation | partial | partial | no | Reinstatement exists in the engine (`certifications.ts:978-1020`); the desk has no revocation banner or reapply path. |
+| Empty state | no | no | no | The table prints "No certification programs published for this session" (`certification-desk.tsx:923-927`), not a lesson. |
 
 ## Gaps
 
-- The premium is invisible before the sale. The quote the player reads (`sale-estimate.ts:14-44`) cannot include certification because the lot view has no certification field; the multiplier is applied later in the tool (`markets-tool-sell-spot.ts:689`).
-- The audit is the story's climax and the player cannot act on it: it fires from the seed (`certification.ts:78-104`), so a "Schedule audit" verb and an audit dialog would be a lie unless the engine exposes the seeded window as a read-only forecast.
-- No revocation experience exists. Status is one string in a raw credentials slice (`market-desk.tsx:723`), with no banner, no affected-buyer list and no "premium removed" acknowledgement on the next sale.
-- Transitional product is not labelled anywhere; the sale form cannot say "transitional - not certified".
-- The Certification desk is a record browser with regex-driven hints (`certification-desk.tsx:26-56`), not a journey: the stages, the next milestone and the days remaining are not ordered.
-- The audit card derives readiness from whatever fields a record happens to carry (`program-plan.ts:475-550`), so a missing field reads as "no audit status reported" rather than "2 requirements unmet".
-- No guided lesson appears after the first grain sale; onboarding objectives stop at plant/tend/harvest/sell/day 7 (`game/tutorial.ts:77-105`).
-- The certification premium and its withholding reason are returned in tool data (`markets-tool-sell-spot.ts:915-930`; `registry-livestock-sales.ts:1623-1635`) but not itemized by the outcome banner (`components/game/outcome-banner.tsx:194-240`).
-- In the AI cockpit certification calls are grouped as `other` because no domain prefix matches `apply_certification`, `log_certification_record` or `get_certifications` (`game/decision-trace.ts:7-100`), so the operator cannot see the certification decision trail as a domain.
+- The premium is a settlement-only fact. It is resolved in `resolveCertificationSale` (`certifications.ts:1043-1222`) and printed on the elevator ticket (`elevator.ts:997-1031`), but the pre-sale wizard and ladder (`sale-estimate.ts:24-120`) never show it, so the player cannot see the deal before committing.
+- Certification and honey grade share an untyped `credentials` blob (`protocol.ts:1410`), so the desk reads it defensively and cannot build a typed premium chip (`certification-desk.tsx:114-125`).
+- The audit is not a staged experience: no inspector checklist, no readiness meter, no "this may revoke" warning.
+- A revocation has no banner, no affected-buyer list and no reapply button; the failure lives in records until the player finds it.
+- Transitional status is not stamped on lots, so a transitional lot cannot be told from a certified one at the point of sale.
+- The desk says "not published" for a missing date rather than "not scheduled" (`certification-desk.tsx:952-995`), which reads as no deadline rather than no booking.
+- No certified-channel section exists on the Market board, so the "key to premium channels" idea is not visible.
+- The AI cockpit shows tool calls (`decision-trace-panel.tsx:20-60`) but not the certified-versus-uncertified price difference the prompt asks for.
 
 ## Proposed UX
 
-- **Certification card** in the farm state column: programme name, status pill (`Applying`, `Certified`, `Suspended`, `Expired`), a numbered stage timeline with the current stage, days remaining, the premium estimate labelled as an estimate, and one primary button for the next action.
-- **Dossier drawer**: three groups - Practices, Records, Evidence - each row with a met/unmet chip, the record that satisfies it, and a `Fix this` verb that opens the right form prefilled. A readiness meter with a numeric score sits at the top.
-- **Audit forecast panel** (replacing the impossible "Schedule"): "Next audit window: day 148 (seeded) - 2 requirements unmet". A `This may revoke your certificate` warning sits beside the confirm for any action that closes the gap late.
-- **Audit report**: findings ranked by severity, each with what passed, what failed, the fixable requirement, and the premium now lost or retained.
-- **Sale preview**: a certification line with the active multiplier beside the base price, or `No premium - certificate suspended` in the same slot. The line is only present when the engine would actually pay it.
-- **Certified channels** on the Market board: open while certified, shown closed with the reason after revocation, and each card lists the affected buyers.
-- **Revocation banner**: grey seal, the finding that caused it, the premium removed, and `Reapply` / `Reinstate` actions.
-- **Transitional label** on lots and the sale form, with the allowed wording.
-- **Post-sale lesson**: "What is certification?" after the first grain sale, one card with three outcomes (certified, suspended, expired).
-
-Primary flow: card → dossier → fix the top unmet requirement → read the audit forecast → audit report → sell on a certified channel with the premium line → revocation banner if failed → reapply.
+- **Certification card** in the Farm desk's Needs-you queue: programme, a status pill (Applying, Transitional, Certified, Suspended, Revoked), a numbered stage timeline, days remaining in transition, the premium at stake and one next-action button.
+- **Dossier drawer**: requirements grouped as Practices, Records and Evidence, each with a met/unmet chip, a plain sentence and `Fix this` linking to the exact tool.
+- **Audit dialog**: the inspector's checklist, a readiness score, the audit date bounded to the allowed window, the fee, and a written warning ("a failed audit revokes the certificate immediately") before Confirm.
+- **Audit report** as the receipt stage in the dialog: pass / conditional / fail, findings ranked by severity with fix links, premium retained or lost, and `Reapply` when failed.
+- **Sale preview certification line**: the active multiplier with the base price beside it, or "no premium - certificate revoked" naming the finding.
+- **Certified-channel section** on the Market board, closed with the reason after revocation.
+- **Lot label** `Transitional` wherever the lot appears, with the honest sale route beside it.
+- Primary flow: card → dossier → schedule → audit → report → certified sale → renewal or reapply.
 
 ## Data and server needs
 
-- Add certification terms to the sale quote projection: active premium, proration, and the withheld reason (`engine/certifications.ts:234-278,978-1060`), for both grain and livestock sales.
-- Extend `SaleableLotView` or the sales desk with a certification summary per lot (`_elysia/app/src/protocol.ts:646-673`).
-- Project the seeded audit window as a read-only forecast, since booking is not allowed (`certification.ts:78-104`).
-- Expose per-requirement evidence status (met/unmet, expected vs filed records) from `certificationRecordsComplete` and `certificationPracticeReady` (`certifications.ts:387-568`).
-- Publish the channel-to-certification requirement from the catalog so the Market board can show closed channels.
-- Post revocation/suspension as a structured inbox item with the finding and affected buyers.
-- Add certification domain mapping to the decision trace for the AI cockpit.
+- Project the active certification premium for the selected lot and crop into `SaleableLotView` so preview and settlement share one value (`protocol.ts:1060`; `certifications.ts:277-338`).
+- Replace the untyped `credentials` blob with a typed certification projection (`protocol.ts:1410`; `observe-views.ts:1081-1140`).
+- Project the audit outcome and the revocation reason from the application record (`certifications.ts:82-116`, `:189-213`).
+- Add the certified-channel list and which buyers require which programme.
+- Stamp `transitional` on the lot at mint, not only in the application form (`action-fields.ts:851`).
+- Expose the reinstatement fee and earliest reapply date (`certifications.ts:959-1020`).
+- Persist audit reports as receipts the card can reopen.
 
 ## Accessibility
 
-- Status uses text + icon + shape; the timeline is a numbered list, not a color strip.
-- The dossier is a real list with met/unmet words, keyboard reachable, with the fix verb in each row.
-- Premiums show as money and as a percentage with the base price beside them.
-- The audit warning is text, never a red flash, and is announced politely.
-- Reduced motion disables the seal-stamp animation; the pill change and text carry the result.
-- Focus returns to the certification card after any dialog closes.
+- Status uses text + icon + shape; timeline stages read as an ordered list.
+- The dossier checklist is a real list, not a colour-coded grid.
+- Premium amounts show as money and as a percentage with the base price beside them.
+- Keyboard path: card → Apply/Schedule → dialog → Confirm, with focus returned to the card.
+- Reduced motion disables the seal-stamp animation; the pill change and the text remain.
+- At 360 px the card and dossier do not overflow, and apply/schedule controls are 44 px.
+- The status pill's accessible name matches its visible text, and the timeline is announced as an ordered list.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student can read a sale quote, knows buyers can require standards, and understands that a certificate has a status.
-- **Likely misconception:** certification is a one-time badge that permanently raises the price. It can be suspended or revoked, and the premium disappears with it.
-- **First success:** apply to a programme, fix the top unmet requirement, pass an audit, and sell one lot with the premium line on the quote.
-- **Teaching order:** what certification is → apply and fee → transitional wording → readiness → pass or fail → premium on the quote → revocation and reapply.
-- **Safe practice:** a guided lesson after the first grain sale, a read-only audit forecast, and a practice dossier with unmet requirements and fix links.
+- **Prerequisites:** the student reads a sale quote, knows buyers can require standards, and understands a certificate has a status.
+- **Likely misconception:** certification is a one-time badge that permanently raises the price. It can be suspended or revoked after a failed audit, and the premium disappears with it.
+- **First success:** apply to a programme, work the dossier, schedule and pass an audit, then sell one lot on a certified channel with the premium line on the quote.
+- **Teaching order:** what certification is → apply and pay → transitional labelling → readiness → pass or fail → premium on the quote → revocation and reapply.
+- **Safe practice:** a lesson after the first grain sale, an audit dialog that states what will be inspected, and a practice dossier with unmet requirements and fix links.
 
 ## Usability risks
 
 - **Selling a transitional lot as certified** - prevention: the transitional label sits on the lot and the sale form; recovery: `Sell as transitional` with its own honest label.
-- **Expecting an audit with unmet requirements** - prevention: the readiness score and unmet chips are visible on the card; recovery: a per-requirement fix link and a reschedule/forecast explanation.
-- **Assuming the premium survives a failed audit** - prevention: the audit report and the card warn before the next sale; recovery: a revocation banner, the affected-buyer list and a reapply path.
-- **Trust risk - the estimated premium is treated as guaranteed** - prevention: the estimate is labelled and separated from the applied multiplier; recovery: the sale preview shows the active multiplier or "no premium" and the statement shows the settled line.
+- **Booking an audit with unmet requirements** - prevention: the readiness score and unmet chips in the dossier; recovery: a fix link per requirement and a reschedule option.
+- **Assuming the premium survives a failed audit** - prevention: the audit dialog warns before Confirm; recovery: a revocation banner, the affected-buyer list and a reapply path.
+- **Trusting the premium estimate as guaranteed** - prevention: the estimate is labelled and separated from the multiplier applied at settlement; recovery: the sale preview shows the active multiplier or the reason it is withheld (`certifications.ts:1185-1191`).
+- **A disabled Schedule button with no visible reason** - prevention: it states which requirements are unmet and the readiness score; recovery: each unmet chip has a fix link.
+- **A missing date read as no deadline** - prevention: an unscheduled audit or unset renewal shows "not scheduled", never today's date; recovery: the card's next action offers to book it.
 
 ## Emotional experience and pacing
 
 - **Before:** aspiration with a little wariness about the paperwork.
-- **During:** focus while assembling the dossier; tension around the seeded audit window.
+- **During:** focus while assembling the dossier; tension at the audit.
 - **After:** pride when the seal is granted; honest disappointment on failure with a clear reapply path.
-- **Peak and ending:** the audit result is the peak; the first certified sale quote with the premium line is the ending. Remove opaque rejection - every finding points to a fixable requirement.
+- **Peak and ending:** the audit result is the peak; the first certified sale quote with the premium line is the ending. Remove opaque rejection: every finding points to a fixable requirement.
 
 ## Juice and feedback moments
 
 - **Seal stamp on a pass** (level 3): the seal stamps onto the card and the pill flips to Certified; reduced motion: pill change with text; sound: a stamp thump, opt-in.
-- **Premium chip on the sale preview** (level 1): the certification line and multiplier appear beside the base price; reduced motion: same; sound: none.
+- **Premium chip on a sale preview** (level 1): the certification line and multiplier appear beside the base price; reduced motion: same; sound: none.
 - **Audit readiness meter** (level 1): the meter moves as requirements are met; reduced motion: numeric readiness; sound: none.
 - **Revocation** (level 2): the seal greys out with the finding that caused it, not a red alarm; reduced motion: static state; sound: none.
 
 ## Open questions
 
 - Should the first audit be passable from the dossier alone, or does it need one deliberate near miss to teach revocation?
-- Do students distinguish "transitional" from "certified" without a comparison example?
+- Do students distinguish transitional from certified without a comparison example?
 - Is the premium better taught as a percentage or as dollars on a typical load?
 
 ## Acceptance criteria
 
-- [ ] A player can apply, progress, pass an audit and sell certified without reading a tool name or JSON.
+- [ ] A player can apply, progress through transition, pass an audit and sell certified without reading a tool name or JSON.
 - [ ] The premium appears on a sale quote only while the certificate is active.
 - [ ] A failed audit visibly revokes the certificate and removes the premium from the next sale.
 - [ ] Premium channels are shown as closed after revocation, not merely relabelled.
 - [ ] Transitional product is labelled clearly and cannot be sold as fully certified.
-- [ ] The audit surface warns that failure may revoke before the player acts.
+- [ ] The audit dialog warns that failure may revoke before the player confirms.
 - [ ] Every finding in the audit report points to a fixable requirement.
 - [ ] The result appears in the journal and inbox and links back to the certification card.
+- [ ] The premium multiplier on a quote is the one active at settlement; a revoked certificate shows "no premium" with the finding that caused it.
+- [ ] The audit dialog shows the fee, window, readiness score and revocation warning before Confirm, and ends in a report receipt with fixable findings.
+- [ ] Every date and money field is bounded, formatted and labelled; a missing date reads "not scheduled", never today.
+- [ ] At 360 px the card and dossier do not overflow, targets are 44 px, and axe is clean with the audit dialog open.
+- [ ] A test names that a failed audit removes the premium from the next sale preview.
 
 ## Core dependencies (out of scope)
 
-- Audit scoring, transition periods, renewal timing and premium percentages are engine and catalog calibration.
+- Audit scoring, transition periods, renewal timing and premium percentages are engine and catalog calibration (`certifications.ts`).
 - Which channels require which certification is catalog truth.
 - Compliance evidence requirements come from the compliance system; the UI presents the checklist.
-- Audit scheduling is a seeded engine event; a bookable audit would need an engine change.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: in-progress.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
-- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - The premium is invisible before the sale. The quote the player reads (`sale-estimate.ts:14-44`) cannot include certification because the lot view has no certification field; the multiplier is applied later in the tool (`markets-tool-sell-spot.ts:689`).
-  - The audit is the story's climax and the player cannot act on it: it fires from the seed (`certification.ts:78-104`), so a "Schedule audit" verb and an audit dialog would be a lie unless the engine exposes the seeded window as a read-only forecast.
-  - No revocation experience exists. Status is one string in a raw credentials slice (`market-desk.tsx:723`), with no banner, no affected-buyer list and no "premium removed" acknowledgement on the next sale.
-  - Transitional product is not labelled anywhere; the sale form cannot say "transitional - not certified".
-  - The Certification desk is a record browser with regex-driven hints (`certification-desk.tsx:26-56`), not a journey: the stages, the next milestone and the days remaining are not ordered.
-  - The audit card derives readiness from whatever fields a record happens to carry (`program-plan.ts:475-550`), so a missing field reads as "no audit status reported" rather than "2 requirements unmet".
-  - No guided lesson appears after the first grain sale; onboarding objectives stop at plant/tend/harvest/sell/day 7 (`game/tutorial.ts:77-105`).
-  - The certification premium and its withholding reason are returned in tool data (`markets-tool-sell-spot.ts:915-930`; `registry-livestock-sales.ts:1623-1635`) but not itemized by the outcome banner (`components/game/outcome-banner.tsx:194-240`).
-  - In the AI cockpit certification calls are grouped as `other` because no domain prefix matches `apply_certification`, `log_certification_record` or `get_certifications` (`game/decision-trace.ts:7-100`), so the operator cannot see the certification decision trail as a domain.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.
+- Certification premium is applied in sale settlement (`certifications.ts:1043-1222`); exposing it in the quote needs a projection, not a new rule.

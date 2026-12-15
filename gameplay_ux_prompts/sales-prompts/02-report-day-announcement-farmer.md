@@ -42,6 +42,10 @@ The student feels the small thrill of a market calendar: a report is coming, eve
 | Hold and watch | Briefing → Hold | none | Position stays; calendar marks "watching" |
 | Read the result | Result card or Inbox | none | Drawn step, new close, effect on lots |
 
+- **Sell-part quantity:** a bounded number of bushels or contracts (0 < quantity ≤ position, step by the lot unit), defaulted to half the position, with the remaining exposure shown beside it in both bushels and estimated dollars.
+- **Limit order:** target price is a bounded number unit-labelled `$/bu`, defaulted to the current close, with a stepper and the distance from the close in percent; expiry is a day picker limited to open market days, defaulted to the next report day.
+- **Report choice:** Hold, Sell part, Set order and Hedge are one radio group where each option states its consequence in a line; a disabled one names its reason inline (for example "Hedge - futures not unlocked yet").
+
 ## Screens and panels
 
 - **Market calendar.** A year strip with the four reports marked, the next one highlighted, a countdown and a status pill ("Reports on" / "Reports off").
@@ -58,6 +62,8 @@ The student feels the small thrill of a market calendar: a report is coming, eve
 - At the report: the result card appears in the journal and a toast names the step; the Price board chips update.
 - The player can always see whether reports are enabled; if they are off, the calendar says "Reports are off for this run" with the enabling control instead of pretending a report happened.
 - Every effect is attributed: "Your 3,000 bu corn lot moved about −$1,380 because of this report".
+- In-dialog receipt after a pre-report sale or order: quantity, price, net or order terms, and which report it ran ahead of, with `Do another`; the briefing reopens in its updated state afterwards.
+- Deal before commitment: the briefing shows the current close, the exposure, the band and the favourable/unfavourable estimates together, with every scenario number labelled `est.` - the drawn step is never shown before the report fires.
 
 ## Progression and unlocks
 
@@ -87,6 +93,8 @@ The student feels the small thrill of a market calendar: a report is coming, eve
 - Result cards pair color with an arrow and words ("down 0.9%").
 - Keyboard: calendar → briefing → action → confirm; focus stays trapped in the dialog.
 - Reduced motion disables the calendar pulse and number roll-ups.
+- Keyboard path: calendar → report card → briefing options → action dialog → receipt, with Escape closing the dialog, a discard guard on a dirty form, and focus returning to the report card.
+- At 360 px the year strip becomes the list view, the scenario strip stacks into three labelled rows and the briefing has no horizontal overflow; option rows keep 44 px targets, and axe is clean for serious/critical with the briefing and dialog open.
 
 ## Player mental model and learnability
 
@@ -101,6 +109,8 @@ The student feels the small thrill of a market calendar: a report is coming, eve
 - **Trading on the band as a forecast** - prevention: the briefing labels the band as a past range and the scenario strip as estimates; recovery: the result card shows the drawn step, not the expected one.
 - **Missing the report day** - prevention: the countdown chip and the night-before Inbox reminder with enabling actions; recovery: the result stays in the Inbox and history.
 - **Thinking reports are on when they are off** - prevention: the calendar header always shows "Reports on" or "Reports off"; recovery: one visible enable action, and no result is ever faked.
+- **The scenario strip read as a forecast of the report** - prevention: each column is labelled `est.` with the band as a past range and the words "can go either way", and the drawn step is withheld until the evening; recovery: the result card shows the actual step beside the player's choice in the history.
+- **A pre-report order dialog trapped on mobile** - prevention: the dialog is a bottom sheet with Escape, a visible Close and a sticky action footer at 360 px; recovery: cancelling keeps the briefing state and the working order appears in Orders.
 
 ## Emotional experience and pacing
 
@@ -131,6 +141,11 @@ The student feels the small thrill of a market calendar: a report is coming, eve
 - [ ] The post-report card attributes the price change to the report and shows the new close.
 - [ ] A player who does nothing gets the result in the journal, not a silent overnight change.
 - [ ] Replaying the same seed reproduces the same report steps.
+- [ ] No raw tool name, JSON or report id appears on the calendar, briefing or result card; each report reads by its plain name.
+- [ ] The briefing shows the current close, the player's exposure and the band in one place before any choice, and every scenario number carries an `est.` label.
+- [ ] Sell-part and limit quantities are bounded by the position, unit-labelled and defaulted, and a disabled option states why on its face.
+- [ ] A pre-report sale ends in an in-dialog receipt naming the report it ran ahead of, and `Do another` returns to the briefing.
+- [ ] The calendar list view at 360 px has no horizontal overflow and axe is clean for serious/critical with the briefing open.
 
 ## Core dependencies (out of scope)
 

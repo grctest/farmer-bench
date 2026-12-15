@@ -37,6 +37,9 @@ Buy a safety net for the whole season's revenue, then watch it work: projected p
 | Monitor prices | Season Monitor | - | Shows projected price, harvest price and the guarantee change |
 | Report a loss | Claim card > "Report loss" | Date, cause, documents | Starts the claim and stamps timeliness |
 | View settlement | Harvest Settlement | - | Shows guarantee, actual revenue and indemnity |
+| Pick a coverage level | Policy builder > Coverage | Radio table of levels with guarantee, premium and subsidy per row, default the recommended level | Updates the guarantee meter and premium |
+| Pick crop and acres | Policy builder > Crop | Picker of insurable crops and whole acres capped at the insurable acres, default all plantable acres | Sets the guarantee basis |
+| Set claim date | Report loss > Date | Date picker, default today and no later than the claim deadline | Stamps timeliness |
 
 ## Screens and panels
 
@@ -53,6 +56,8 @@ Buy a safety net for the whole season's revenue, then watch it work: projected p
 - **After commitment:** journal line ("Revenue protection enrolled: guarantee $148,000, premium paid $4,200, subsidy $2,800"), and the policy card.
 - **Warnings:** "Sales-closing day is in 5 days", "Harvest price has fallen - your guarantee changed", "Claim deadline in 10 days".
 - **Never hide:** the harvest price effect, the deadline or the dedupe rule.
+- **In-dialog receipt:** enrollment and settlement keep their result in the dialog - guarantee, premium and subsidy, and at year end guarantee versus actual revenue with the indemnity - with "View policy" and "Done".
+- **The deal before commitment:** Review shows the guarantee formula with current inputs, the premium and subsidy split, the sales-closing day and cash before -> after; the guarantee is marked provisional while the harvest price can still move it.
 
 ## Progression and unlocks
 
@@ -80,6 +85,8 @@ Buy a safety net for the whole season's revenue, then watch it work: projected p
 - Currency and yield values use tabular figures with units.
 - Deadlines are announced as both dates and days remaining.
 - Keyboard path from Insurance card -> coverage table -> enroll -> confirm.
+- At 360 px the coverage table collapses to stacked rows per level with the recommended row first in reading order, and the price chart falls back to its table; no horizontal overflow, and level rows and acre inputs keep 44 px targets.
+- Axe is clean of serious/critical findings on the policy card and settlement screen, and the guarantee meter's accessible name includes its formula, matching the visible breakdown.
 
 ## Player mental model and learnability
 
@@ -95,6 +102,8 @@ Buy a safety net for the whole season's revenue, then watch it work: projected p
 - **Missing the sales-closing day** - prevention: a countdown sits on the policy card and the season monitor; recovery: after it passes, the card explains the next enrollment window.
 - **Filing a duplicate or late claim** - prevention: the claim card shows the deadline and marks an existing claim; recovery: the refusal links to the existing claim or the deadline.
 - **Believing a typed price or APH changes the guarantee** - prevention: inputs are read-only and labeled from the engine; recovery: the formula shows the actual inputs.
+- **The guarantee read as locked at enrollment** - prevention: the meter shows "projected price - harvest price - guarantee" with a "what changed" note after each move; recovery: the settlement receipt attributes the outcome to price, yield or both.
+- **A missing harvest price shown as $0** - prevention: before discovery the harvest price row says "not published yet" rather than zero; recovery: the guarantee holds at the projected basis until the price exists, and the note says so.
 
 ## Emotional experience and pacing
 
@@ -125,6 +134,11 @@ Buy a safety net for the whole season's revenue, then watch it work: projected p
 - [ ] A price or APH typed in by the player has no effect on the guarantee.
 - [ ] A duplicate or late claim pays nothing and shows the existing claim or deadline.
 - [ ] The year-end indemnity posts once and is visible in the journal/inbox.
+- [ ] No raw tool name, JSON or policy id appears on the policy card or settlement; coverage levels are named by what they promise.
+- [ ] Every number is bounded and unit-labelled: acres cap at the insured acres, and guarantee, premium and subsidy carry $ with the formula shown.
+- [ ] Current state sits beside the choice: the two prices and the current guarantee are visible while comparing coverage levels.
+- [ ] Enrollment and settlement each end in an in-dialog receipt, and a "no claim" year explains why.
+- [ ] A 360 px render of the coverage table and settlement has no horizontal overflow and passes axe with no serious/critical findings.
 
 ## Core dependencies (out of scope)
 

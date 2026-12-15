@@ -4,141 +4,133 @@
 
 ## Verdict
 
-Partially supported - the engine tracks a per-colony water reserve, draws it every tick, applies health and nectar stress, prices and idempotently charges a haul, and publishes reserve, stress, forage index and bloom calendar; but the dashboard has no apiary surface, so the water card, gauge, dearth badge, haul dialog and season comparison never reach the player, and the only signal is an inbox alert.
+Partially supported. The engine drains a colony's water reserve each tick, imposes real health and nectar penalties when it runs dry, prices a haul at 2 cents a litre under an idempotency key, and raises a water alert; the Apiary desk shows the litre count and a stress chip, but there is no draw, no days of cover, no dearth badge, and the haul verb is missing from the bee action form entirely.
 
 ## What the prompt asks for
 
-- The reserve per hive: litres, the daily draw and days of cover.
-- A reserve that actually falls with the draw each day, not a display number.
+- A Water card per hive: litres in reserve, the daily draw, days of cover and a stress state.
+- A reserve that visibly falls with the draw each day rather than a static display number.
 - Stress made legible: a dry colony in dearth shows its health and nectar penalties with the factor explained.
-- An honest refill: restore the reserve once, charge real money, repeatable under a unique id.
-- A comparison: the season shows a hot dry stretch with and without watering.
-- Dearth respected: the state comes from the bloom calendar and the card says so.
-- Alerts at three days of cover and when stress begins.
-- Honest labels: days of cover is an estimate, stress is `unavailable` if not published, and a full reserve disables hauling.
-- Accessibility: numeric gauge with a text state, units on litres and cents, stress as icon plus word plus factor, dearth in words, reduced motion, keyboard path.
+- An honest refill: the haul restores the reserve once, charges real money, and is repeatable under a unique id.
+- A dearth badge that states the bloom-calendar reason and severity.
+- A haul dialog with hive picker, bounded litres, cents per litre, total cost and days of cover after.
+- A watered-versus-unwatered season comparison.
+- Journal alerts at three days of cover and when stress begins.
+- Accessibility: the gauge has a numeric label and a text state, stress is icon plus word plus factor, units everywhere, 44 px targets, 360 px stacking, axe clean.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Water card per hive: reserve, draw, days of cover, stress | no | partial | partial | The projection computes `waterL`, `waterStressed` and `forageDearth` (`apiary-quality.ts:1222-1263`) and `get_apiary_quality` returns reserve and stress (`foundation.ts:757-878`); no component renders it and the apiary desk is untyped (`protocol.ts:936`) |
-| Reserve falls with the draw each day | partial | yes | yes | `consumeColonyWater` draws 1 L per tick (`bees.ts:82-91,128-139`) in the apiary tick (`bees.ts:1304-1345`); the only player signal is the water alert (`bees.ts:875-884`) |
-| Stress legibility: health and nectar penalties explained | no | partial | partial | Constants 0.5 health per tick and 0.5 nectar factor (`bees.ts:86-89`); the alert names reserve only, never the factor or the loss |
-| Refill once, cost real money, repeatable under a unique id | no | yes | partial | `manageBeesWater` caps at 300 L, charges 2 cents/L and uses a per-colony/day idempotency key (`bees.ts:160-164`, `registry-livestock-bees-actions.ts:434-556`); it is a tool only |
-| Dearth badge from the bloom calendar | partial | partial | partial | `bloomBonusForField` explains dearth rations (`apiary-quality.ts:844-894`); `bloomCalendar` is projected per colony (`observe-views.ts:3814-3824`); the starvation alert fires (`bees.ts:956-965`) but no badge exists |
-| Season comparison: watered versus unwatered | no | no | no | No counterfactual is published; the recap only sums terminal apiary value (`season-recap.ts:149`) |
-| Alerts at 3 days of cover and when stress begins | partial | partial | no | The alert fires only when reserve is under one tick (`bees.ts:142-150,875-884`); days of cover is not computed for colonies |
-| Accessibility and plain-language help | no | partial | no | No apiary UI; the glossary has no dearth, nectar or colony-water entry (`glossary.ts`) |
+| Water card: reserve, draw, days of cover, stress | partial | partial | partial | Reserve and stress are on the hive facts and a chip (`apiary-desk.tsx:139-142,755-765`); no draw and no days of cover are shown. The observation carries only `waterL` and `waterStressed` (`observe-views.ts:4469-4473`). |
+| Reserve falls with the draw | partial | partial | partial | The engine draws 1 L per tick (`bees.ts:86,127-136`), but the desk shows a snapshot with no draw or change, so the fall is invisible between reads. |
+| Stress legible with factors | partial | partial | partial | The chip says "water stressed" (`apiary-desk.tsx:762-763`); the health loss and nectar factor (`bees.ts:90-92`) are never named. |
+| Haul water action with litres and cost | no | partial | yes | `manage_bees` action `water` takes `quantityL` and is idempotent per day (`registry-livestock-bees-actions.ts:429-560`), but the bee action list has no Water option (`action-fields.ts:245-259`) and the form exposes only action and colony id (`action-fields.ts:840-845`). |
+| Dearth badge from the bloom calendar | partial | partial | partial | The Bloom tab shows windows and "no bloom" (`apiary-desk.tsx:482-531`) and forage index (`639-650`), but no dearth state or severity is projected (`bees.ts:93,313,359-361`). |
+| Alerts at 3 days of cover and stress onset | partial | partial | partial | One alert fires when stressed (`bees.ts:875-882`); there is no three-day warning and no cover basis to warn from. |
+| Season comparison watered versus unwatered | no | no | no | The recap has no apiary water section (`season-recap.ts:347-450`). |
+| In-dialog receipt for the haul | no | partial | no | The tool returns `newWaterL`, `costCents` and the key (`registry-livestock-bees-actions.ts:549-557`); the generic dialog shows no water ticket. |
+| No raw hive id as the handle | no | no | partial | Colony ids head the hive cards (`apiary-desk.tsx:758-761`). |
 
-Legend: yes = dedicated player-facing surface; partial = reachable through a generic form, list, record or alert; no = absent.
+Legend: yes = a dedicated, labelled surface exists for this mode; partial = the value exists but is raw, buried or unlabelled; no = absent from the mode.
 
 ## Gaps
 
-- The apiary desk view is typed `unknown` (`protocol.ts:936`) and no frontend component consumes it; the only `desks.apiary` reader is the neighbours desk, for market contracts (`neighbours-desk.tsx:285-290,630-660`).
-- Colony records reach the Animals desk as generic records, but `entityFor` in `record-context.ts:16-34` has no apiary branch, so a colony record shows no live reserve or stress.
-- Days of cover does not exist for colonies: the projection gives litres and a boolean, while the draw is 1 L per tick (about 4 L/day at four phases) and the default reserve is 4 L (`bees.ts:82-91`). Only livestock reserves compute cover days (`livestock-reserves.ts:300-405`).
-- The dearth badge is missing: `forageDearthTicks`, `forageDearth` and the bloom calendar exist in projections but are never shown with "no nectar sources in bloom" or an estimated days-remaining.
-- The haul is invisible in Guided Farm: no dialog, no cents-per-litre preview, no days-of-cover-after, no disabled state at full reserve. The engine caps the new reserve at 300 L but still charges for litres that overflow (`registry-livestock-bees-actions.ts:443-444,523-524`).
-- The alert threshold is "reserve below one tick", not "three days of cover", and it does not distinguish heat from dearth in its wording.
-- No season chart separates water stress from disease or dearth, and no watered-versus-unwatered comparison exists.
-- Stress is published in projections but not typed to the UI, so even an honest `unavailable` state cannot be shown.
+- No draw or days-of-cover: the observation publishes reserve and a stress boolean only (`observe-views.ts:4469-4473`); the 1 L/tick draw (`bees.ts:86`) and the implicit 4 L default (`88`) are engine-side, so the UI cannot derive cover without inventing a basis.
+- The haul verb is unreachable in both dashboard modes: the bee action list omits Water (`action-fields.ts:245-259`) and the form has no litres control (`840-845`), even though the tool supports both (`registry-livestock-bees-actions.ts:429-560`).
+- The stress chip names no factor: health -0.5/tick and nectar x0.5 (`bees.ts:90-92`) are the reason to care and are never shown.
+- The cost is invisible: 2 cents per litre and the 300 L cap (`bees.ts:94`; `registry-livestock-bees-actions.ts:443`) appear in no preview, and there is no total before Confirm.
+- Dearth has no badge: the bloom calendar is drawn (`apiary-desk.tsx:482-531`) but the dearth state, severity and remaining days are not projected from the calendar or `forageDearthTicks`.
+- An unrecorded reserve is shown as a real 4 L: `colonyWaterObservation` substitutes the default (`bees.ts:143-149`), so "never recorded" and "measured 4 L" look the same.
+- No receipt: reserve before -> after, cost and cover after are not repeated after the haul.
+- No season chart or counterfactual, and the hive id is the only handle.
 
 ## Proposed UX
 
-- **Apiary desk Water card:** one row per hive - `Hive A-1 · 4 L · draw 4 L/day · about 1 day of cover · Stressed`. A tank gauge with a numeric litres label and a text state, never just a fill level. The stress chip reads `Stressed (nectar x0.5, health -0.5/tick)` with an icon and a one-time explainer.
-- **Dearth badge:** `Dearth - no nectar sources in bloom · bloom calendar says 12 more days` with a leaf icon. The calendar strip shows the next bloom window, so dearth is explained as a calendar fact, not a mystery.
-- **Haul dialog:** a litres control capped at `300 L`, `2 cents/L`, `Total $6.00`, and `After: 300 L - about 75 days of cover`. At full reserve the action is disabled with `Reserve is full: hauling would waste money.` Confirming posts one receipt line; the id comes from the dialog so a double click cannot double charge.
-- **Colony card:** health, nectar factor, water reserve and the last water event, with water stress named as a cause beside disease and mites.
-- **Season chart:** honey and colony health against hot days and hauls; if the engine publishes no counterfactual, show the actual hauls and stress days as a labelled summary rather than a simulated "without water" line.
-- **Progressive disclosure:** the Apiary desk lists hives with a one-line status; one hive expands to the water card, dearth badge and haul verb. No wall of gauges.
-- **Empty state:** `No water events yet. Hot weather will start the draw.`
-- **Primary flow:** notice the gauge falling and the dearth badge -> open the haul dialog -> see litres, cost and cover after -> confirm -> watch the stress chip clear -> plan the repeat through the dearth.
+- **Water block** on the Apiary desk above the hive list: per hive `Hive 1 · 340 L` with a tank gauge, `Draw about 4 L/day`, `About 5 days of cover (est.)`, and a stress chip `Stressed · health -0.5/tick · nectar x0.5` or `OK` or `Unavailable - the stress state is not published`; zero reads `Empty`, never `Unavailable`.
+- **Dearth badge** beside it: `Dearth · no nectar sources in bloom · moderate` with the bloom-calendar window that caused it, and the remaining days only when the engine publishes them; otherwise `Dearth - the forage index is 22%`.
+- **Haul water dialog**: hive picker (name, health, reserve, stress chip), a litres stepper `1-300` with quick chips 25 / 50 / 100, defaulted to the smaller of "fill the tank" and "cover the dearth", `2 cents/L · total $2.00`, `Cover after: 8 days (est.)`, and the note `One haul per hive per day; the order id is in the receipt`.
+- **Receipt in the dialog**: hive, litres, cents per litre, total, reserve before -> after, days of cover after as an estimate, then `Haul to another hive`.
+- **Inbox alerts**: `Hive 1: about 3 days of water left (est.)` and `Hive 1 is out of water in a dearth: health and nectar are reduced. Haul water.`
+- **Season chart**: honey and colony health against hot days and hauls; the watered/unwatered comparison at the end only, labelled `model estimate`.
+- **Empty state**: `No water events yet. Hot weather will start the draw.`
 
 ## Data and server needs
 
-- Replace `apiary?: unknown` in `DeskViews` (`protocol.ts:936`) with a typed `ApiaryDeskView`: per colony `colonyId`, `waterL`, `waterStressed`, `drawLPerDay`, `daysOfCover`, `haulCapL`, `centsPerLitre`, `dearth {active, ticks, daysRemaining, bloomActive, nextBloomDay}`, `forageIndex`, `healthPct`, `nectarFactor` and `lastWaterEvent`.
-- Project `colonyWaterObservation` (`bees.ts:142-151`), `apiaryObservationProjection` (`apiary-quality.ts:1222-1263`) and `bloomCalendar` (`observe-views.ts:3814-3824`) into that view; they exist in the engine but are untyped or unread.
-- Compute `daysOfCover` in the engine from the current draw and publish it as an estimate, not in the UI.
-- Add `manage_bees action:water` to `action-catalog.ts` with a hive picker and a haul dialog; return the idempotency key from the dialog and show the receipt (`registry-livestock-bees-actions.ts:487-556`).
-- Add a full-reserve refusal with the reason in the tool, so the disabled state is engine truth rather than a UI guess.
-- Raise the cover alert at three days rather than one tick, and include the heat/dearth context in the message (`bees.ts:875-884,956-965`).
-- For the season comparison, require an engine-published counterfactual; otherwise show hauls, stress days and the settled apiary value only.
-- Allowlist the new keys in the observation projection so all modes read the same values.
+- The per-day draw and a published days-of-cover estimate, or the draw constant on the apiary observation (`bees.ts:86`).
+- The stress factors (health loss, nectar factor) as fields beside `waterStressed` (`bees.ts:90-92`).
+- Dearth state, severity and remaining days from the bloom calendar and `forageDearthTicks` (`bees.ts:93,313,359-361`).
+- A null reserve for a never-recorded colony instead of the implicit default (`bees.ts:143-149`).
+- The water free capacity (300 L), cost per litre and total in the haul form (`registry-livestock-bees-actions.ts:443,523`).
+- A three-days-of-cover alert, in addition to the stress alert (`bees.ts:875-882`).
+- A season counterfactual or an explicit unavailable state.
 
 ## Accessibility
 
-- The tank gauge carries a numeric litres label and a text state, not just a fill level.
-- Units are explicit: `L`, `L/day`, `cents/L`, `$`, and days for cover.
-- Stress is icon plus word plus factor value; dearth is explained in words, not only a badge colour.
-- Reduced motion: the gauge snaps to values and the stress chip flips without shimmer (`global.css:216-219`).
-- Keyboard path: Water card -> Haul -> confirm, with focus restored and `Escape` closing.
+- Keyboard: Water card -> Haul -> hive picker -> litres stepper -> Review -> Confirm; Escape closes and focus returns to the Water card.
+- The gauge is announced as `reserve 340 litres, draw 60 a day, about 5 days of cover, estimate`; the stress chip is icon plus word plus factor.
+- Litres, cents per litre and totals carry units; money uses the farm currency; figures are tabular.
+- 360 px: gauge, stress chip and dearth badge stack with no horizontal overflow; litre chips and Confirm are 44 px.
+- Reduced motion: the gauge snaps to values; no shimmer.
+- Plain language once for "dearth", "cover" and "haul"; axe is clean with the haul dialog open.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** bees drink water, especially in heat; a colony can run dry; drought means less nectar.
-- **Likely misconception:** "bees get all the water they need from nectar." In a dearth there is little nectar and cooling demand rises - the draw and the dearth badge together explain why.
-- **First success:** haul water during a hot dearth and watch the stress chip clear.
+- **Likely misconception:** "Bees get all the water they need from nectar." In a dearth there is little nectar and cooling demand rises - the draw and the dearth badge together explain why.
+- **First success:** haul water during a hot dearth and see the stress chip clear.
 - **Teaching order:** reserve -> draw -> days of cover -> stress -> refill cost -> dearth.
-- **Safe practice:** practice mode with a cheap first haul and the actual outcome shown beside the stress days.
+- **Safe practice:** practice mode; the first haul is cheap and the counterfactual shows the difference.
 
 ## Usability risks
 
-- **Trust risk: days of cover looks exact** - prevention: label it an estimate from the current draw; recovery: the gauge and the estimate update as the draw changes.
-- **Wasting money on a full reserve** - prevention: the haul is disabled at full with the reason; recovery: no charge is posted.
-- **Refill repeated accidentally** - prevention: one haul per confirm with a unique id; recovery: the receipt lists each haul.
-- **Stress blamed on disease when it is water** - prevention: the colony card names water stress; recovery: the season chart separates causes.
+- **Days of cover is read as exact** - prevention: label it an estimate from the current draw; recovery: the gauge updates as the draw changes.
+- **Money is wasted on a full reserve** - prevention: the haul is disabled at full with `reserve is full - hauling would waste money` and the litres input shows the free capacity; recovery: no charge.
+- **A refill is repeated accidentally** - prevention: one haul per confirm with a unique key (`registry-livestock-bees-actions.ts:488-506`); recovery: the receipt lists each haul.
+- **Stress is blamed on disease** - prevention: the colony card names water stress; recovery: the season chart separates causes.
+- **Trust risk: an unrecorded reserve looks measured** - prevention: `not recorded` is distinct from a litre reading; recovery: the last water event is listed.
+- **A zero reserve is read as "not published"** - prevention: `Empty` and `Unavailable` are different words and chips; recovery: the colony card shows the last water event.
 
 ## Emotional experience and pacing
 
 - **Before:** care and a little worry in the heat.
 - **During:** a simple, physical act - hauling water - with a clear cost.
-- **After:** relief when the colony recovers; a fair accounting when the drought wins.
-- **Peak and ending:** the peak is the first day after a haul when the stress clears; the ending is the season summary. Remove the feeling that water is decorative.
+- **After:** relief when the colony recovers; fair accounting when the drought wins.
+- **Peak and ending:** the peak is the first day after a haul when stress clears; the ending is the season comparison. Remove the feeling that water is decorative.
 
 ## Juice and feedback moments
 
-- **Reserve refills** (level 2): the tank fills to the new level and the stress chip eases; reduced motion: final level; sound: water pour, opt-in.
-- **Stress clears** (level 2): the chip flips to `OK` and the nectar factor ticks up; reduced motion: final value; sound: a calm bee hum, opt-in.
+- **Reserve refills** (level 2): the tank fills and the stress chip eases; reduced motion: final level; sound: water pour, opt-in.
+- **Stress clears** (level 2): the chip flips to OK and the nectar factor ticks up; reduced motion: final value; sound: a calm bee hum, opt-in.
 - **Dearth breaks** (level 3): the first bloom reopens and the flow number rises; reduced motion: final values; sound: soft rain, opt-in.
 
 ## Open questions
 
 - Should water be a shared apiary resource or per hive?
 - How visible should the stress factor be before a student has felt a loss?
-- Is the watered-versus-unwatered comparison worth showing mid-season, or only at the end?
+- Is the counterfactual worth showing mid-season, or only at the end?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] The water card shows reserve, draw and days of cover per hive.
+- [ ] The result is visible in the journal/inbox and inspectable.
+- [ ] The Water card shows reserve, draw and days of cover per hive.
 - [ ] The reserve falls with the draw each day.
-- [ ] A dry colony in dearth shows health and nectar penalties.
-- [ ] The haul action restores the reserve once, charges its cost, and can be repeated.
-- [ ] Water stress is shown where published and honestly `unavailable` where not.
-- [ ] The season summary compares watered and unwatered outcomes only when a counterfactual is published.
+- [ ] A dry colony in dearth shows the health and nectar penalties with their factors.
+- [ ] The haul restores the reserve once, charges its cost, and can be repeated.
+- [ ] Water stress is shown where published and honestly unavailable where not.
+- [ ] The season summary compares watered and unwatered outcomes, or says it cannot.
+- [ ] No raw tool name, JSON or hive id appears as the handle; the hive is a picker showing colony state.
+- [ ] Litres are bounded by free capacity, unit-labelled and defaulted; the total cost updates live.
+- [ ] The dialog shows litres, cost and cover after before Confirm, and the receipt repeats them.
+- [ ] Days of cover is labelled an estimate; "empty" and "unavailable" are distinct.
+- [ ] At 360 px there is no horizontal overflow, targets are 44 px, and axe is clean with the dialog open.
+- [ ] A test names the behaviour: one haul restores the reserve once, charges its cost, and a second accidental confirm cannot re-charge under a new id.
 
 ## Core dependencies (out of scope)
 
-- Water consumption, the stress factors, the haul cost and the dearth severity are engine-owned (`bees.ts`, `apiary-quality.ts`).
-- Publishing the stressed state and making refill idempotent are engine work; the projection already publishes stress and the haul already uses an idempotency key, but a days-of-cover estimate and a full-reserve refusal still need engine helpers.
-- A watered-versus-unwatered comparison needs an engine-published counterfactual run; the UI must not simulate one.
+- Water consumption, the stress factors, the haul cost and dearth severity are engine-owned (`bees.ts:84-94,313,359-361`).
+- Publishing the draw, days of cover, stress factors and dearth state is engine work; the UI shows unavailable until then.
+- Refill idempotency is engine-owned and already keyed per colony and day (`registry-livestock-bees-actions.ts:488-506`).
 - Honey grade and settlement remain engine authority.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
-- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - The apiary desk view is typed `unknown` (`protocol.ts:936`) and no frontend component consumes it; the only `desks.apiary` reader is the neighbours desk, for market contracts (`neighbours-desk.tsx:285-290,630-660`).
-  - Colony records reach the Animals desk as generic records, but `entityFor` in `record-context.ts:16-34` has no apiary branch, so a colony record shows no live reserve or stress.
-  - Days of cover does not exist for colonies: the projection gives litres and a boolean, while the draw is 1 L per tick (about 4 L/day at four phases) and the default reserve is 4 L (`bees.ts:82-91`). Only livestock reserves compute cover days (`livestock-reserves.ts:300-405`).
-  - The dearth badge is missing: `forageDearthTicks`, `forageDearth` and the bloom calendar exist in projections but are never shown with "no nectar sources in bloom" or an estimated days-remaining.
-  - The haul is invisible in Guided Farm: no dialog, no cents-per-litre preview, no days-of-cover-after, no disabled state at full reserve. The engine caps the new reserve at 300 L but still charges for litres that overflow (`registry-livestock-bees-actions.ts:443-444,523-524`).
-  - The alert threshold is "reserve below one tick", not "three days of cover", and it does not distinguish heat from dearth in its wording.
-  - No season chart separates water stress from disease or dearth, and no watered-versus-unwatered comparison exists.
-  - Stress is published in projections but not typed to the UI, so even an honest `unavailable` state cannot be shown.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

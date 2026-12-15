@@ -44,6 +44,9 @@ You run the farm you can prove. Every job has a line, every line has a date, and
 | Compile the audit packet | Audit desk | Season | Previews the evidence an inspector would see |
 | Review the season | Season summary | - | Reconciles penalties, credits, rework, fees and NAV |
 
+- Actor, target, work order, field and report are pickers with context (actor with role, target with its recent work, work order with its completion date), never typed ids; the report picker lists only obligations on the current clock.
+- The note is a short bounded text field (length shown, optional), the filing year is a bounded select, and the check kind is a select with a one-line explanation of what evidence it consumes.
+
 ## Screens and panels
 
 - **Coverage meter:** recorded versus due by category (field work, hauling, treatments, filings), with the largest gap named.
@@ -60,6 +63,8 @@ You run the farm you can prove. Every job has a line, every line has a date, and
 - **After commitment:** the coverage delta, the closed due row, the journal line, and the cash effect of a fee or penalty.
 - **Warnings:** deadline in N days, a duplicate entry, a gap growing, a check that requires agent-filed evidence.
 - **Never hide:** that one entry can match several work orders, that an entry was machine-filed, or that a penalty was posted.
+- **In-dialog receipt:** filing an entry or a report ends on a receipt stage inside the composer - the entry saved with its date and source, the work orders it cleared, the coverage delta, and any fee - with "File another" rather than a toast.
+- **Deal visible before commitment:** the composer's live "this will clear" list shows every matched work order, the deadline exposure and the rework price of a finding, before the entry is committed.
 
 ## Progression and unlocks
 
@@ -90,6 +95,8 @@ You run the farm you can prove. Every job has a line, every line has a date, and
 - The composer autosaves a draft and announces validation errors inline.
 - Long entries collapse to a summary with the full note one layer down.
 - Reduced motion removes list animations; nothing is conveyed by motion alone.
+- Keyboard path is complete: Records desk -> due row or gap card -> composer -> save, with errors announced inline at the field, focus moved to the first invalid field, and Escape closing the composer while keeping the autosaved draft.
+- At 360 px the coverage meter, due list and composer stack in one column with no horizontal overflow; due-row actions and pickers are 44px targets; axe is clean (no serious/critical) on the composer and audit preview; the coverage percentage is text with its category breakdown, and source chips say "you" or "automatic" in words.
 
 ## Player mental model and learnability
 
@@ -106,6 +113,9 @@ You run the farm you can prove. Every job has a line, every line has a date, and
 - **A deadline is missed silently** - prevention: the calendar and countdown; recovery: file late and see the penalty.
 - **A verification finding looks arbitrary** - prevention: each finding names the missing record and the rework price; recovery: the gap card.
 - **Coverage is assumed to be 100% because the meter is full of color** - prevention: the numeric percentage and the category breakdown; recovery: open the category.
+- **A missing category reads as fully covered** - prevention: an unpublished coverage figure shows "not counted yet" per category instead of a full bar; recovery: the due list names the category's obligations.
+- **A disabled file action hides its reason** - prevention: a report or check that cannot run says why under the button ("needs a filed NMP for this year"); recovery: the calendar links the prerequisite.
+- **A pending penalty is read as posted** - prevention: a late filing shows "penalty if filed now: $X (not yet posted)" before commit; recovery: the receipt and journal show the posted amount.
 
 ## Emotional experience and pacing
 
@@ -137,6 +147,10 @@ You run the farm you can prove. Every job has a line, every line has a date, and
 - [ ] Late filings post a visible penalty with its source.
 - [ ] A verification finding names the missing record and its price.
 - [ ] The audit packet preview distinguishes complete from missing evidence.
+- [ ] No raw tool schema key, engine id or JSON appears as a form field label or on the due list; the composer uses named fields and pickers.
+- [ ] Every composer field is bounded and labelled, optional fields are marked, and the entry defaults are defensible (today's date, suggested target).
+- [ ] Coverage, deadline exposure and already-retained entries sit beside the filing choice, and a machine-filed entry is labelled as such.
+- [ ] Filing ends in an in-dialog receipt, and a test names it: filing one entry clears exactly the work orders shown in its match preview.
 
 ## Core dependencies (out of scope)
 

@@ -43,6 +43,10 @@ You stop seeing a field as one flat rectangle and start seeing it as a neighbour
 | Harvest a zone | Zone board > Harvest | Zone | Per-zone lot and history entry |
 | View zone history | Zone board > History | Zone | Past crops and outcomes |
 
+- **Yield potential:** a 0-200% bounded number with a percentage unit and a band word (`Excellent`, `Good`, `Fair`, `Poor`) beside it; the slider and the number stay in sync.
+- **Acres:** the zone editor's acre counter is read-only arithmetic from the shapes, with the field total and the gap shown in `ac` to one decimal; a manual acres entry is not offered where the shapes decide it.
+- **Zone and field pickers:** the zone form picks the field by name and acres and the zone by name and band, never by id; zone-scoped orders require an explicit zone selection with no silent `all zones` default.
+
 ## Screens and panels
 
 - **Zone board:** one row or card per zone with a name, acres, soil texture, a yield-potential bar with a band label ("Excellent / Good / Fair / Poor"), current crop and stage, moisture and trafficability, and an alert chip.
@@ -58,6 +62,10 @@ You stop seeing a field as one flat rectangle and start seeing it as a neighbour
 - **After commitment:** one journal line per zone, with the field total beneath it.
 - **Warnings:** zones exceed the field, fewer than one or more than six, a zone with zero acres, a blocked spray, a zone that has no soil record.
 - **Rollup honesty:** a zone that failed or lagged is always named in the field summary; it is never folded into an average without a flag.
+
+- **In-dialog receipt:** a zone-scoped order ends in a receipt listing each zone's acres, seed or product and cost, with the field total and per-zone journal links; the zone editor ends with a saved-set receipt (zones, acres, count).
+- **Deal before commitment:** the work-order preview shows zone chips, total acres, seed or product, cost per zone and every blocked zone with its reason before `Commit`.
+- **Estimate honesty:** expected yield per zone is labelled `est.` from the band, while the rollup's actual figure is the settled number and names its lagging zone.
 
 ## Progression and unlocks
 
@@ -88,6 +96,9 @@ You stop seeing a field as one flat rectangle and start seeing it as a neighbour
 - Reduced motion removes the map hover animation.
 - Focus moves from the field card to the zone board and back.
 
+- Keyboard path: field card -> Zones tab -> zone board row -> zone editor table -> action dialog -> preview -> receipt, returning focus to the row; drawing shapes is never required.
+- At 360 px the zone board rows become stacked cards and the editor table scrolls within its own labelled region, never the page; yield sliders keep a 44 px thumb with a numeric twin, axe is clean for serious/critical, and each zone row's accessible name includes its band word, not only its colour or pattern.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows a field can vary across its acres and that orders are normally whole-field.
@@ -101,6 +112,9 @@ You stop seeing a field as one flat rectangle and start seeing it as a neighbour
 - **Saving zones whose acres do not match the field** - prevention: a live acre counter against the field total and a 1-6 count; recovery: the counter highlights the gap and the draft stays open.
 - **A zone order silently becoming whole-field** - prevention: the work-order preview shows zone chips and total acres; recovery: the review requires an explicit whole-field choice.
 - **A blocked zone spray with no reason** - prevention: the blocked zone names the interval, re-entry, plant-back or buffer; recovery: the preview shows the next valid date or another product.
+- **Reading a zone average as every zone's state** - prevention: the rollup names the lagging zone and each row shows its own band; recovery: the link opens that zone's history.
+- **A zone with no soil record read as healthy** - prevention: the row says `no soil record` with a sampling action instead of an empty bar; recovery: planting warns or offers a sample before it proceeds.
+- **A yield-potential slider changed without saving** - prevention: the editor shows a dirty state and `Save` with the count and acres summary; recovery: leaving prompts `Discard changes?` and the draft is kept on refusal.
 
 ## Emotional experience and pacing
 
@@ -131,6 +145,10 @@ You stop seeing a field as one flat rectangle and start seeing it as a neighbour
 - [ ] The field rollup names any lagging zone instead of hiding it in an average.
 - [ ] Zone histories survive into the next season.
 - [ ] Zones are readable by keyboard and screen reader.
+- [ ] The zone editor and zone orders share one shell, and no tool name, JSON or raw zone id appears where a zone name works.
+- [ ] Yield potential is a bounded 0-200% control with a band word, and the acre counter shows the field total and the gap.
+- [ ] Zone orders end in a receipt with the field total, and expected yield is labelled `est.` beside the settled rollup.
+- [ ] 360 px has no horizontal overflow, axe is clean for serious/critical, and a test names "a zone-scoped order never silently becomes a whole-field order".
 
 ## Core dependencies (out of scope)
 

@@ -354,7 +354,7 @@ describe('contractors/veterinarian entity-readiness fixes', () => {
     ).toBe(false);
   });
 
-  test('VET-08 positive: cancel removes an unreplied consult with no refund', async () => {
+  test('VET-08 positive: cancel removes an unreplied consult and refunds before arrival', async () => {
     const state = book(await base());
     if (state.code !== 'OK') throw new Error('booking failed');
     const id = consultationsFor(state.state)[0]?.id ?? '';
@@ -364,10 +364,13 @@ describe('contractors/veterinarian entity-readiness fixes', () => {
       id,
     });
     expect(result.code).toBe('OK');
-    expect(dataOf(result)['refundCents']).toBe(0);
+    const refundCents = Number(dataOf(result)['refundCents']);
+    expect(refundCents).toBeGreaterThan(0);
     expect(consultationsFor(result.state)).toHaveLength(0);
-    expect(result.state.ledger.postings).toHaveLength(postings);
-    expect(result.state.finance.cashCents).toBe(state.state.finance.cashCents);
+    expect(result.state.ledger.postings).toHaveLength(postings + 1);
+    expect(result.state.finance.cashCents).toBe(
+      state.state.finance.cashCents + refundCents,
+    );
     expect(consultationAlerts(result.state)).toHaveLength(0);
   });
 

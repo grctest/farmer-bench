@@ -41,6 +41,9 @@ Your machines are only as good as the person in the seat. You want to hire opera
 | Rest operator | Operator detail | - | Lowers fatigue for the next day |
 | Coach / warn | Operator detail | Note | Changes performance |
 
+- **Hire and assign controls:** operator candidates are a picker grouped by availability with skill, wage band and certs on each row; wage is a ¢/h number clamped to the posted band (default mid-band), shift is a 1-12 h stepper defaulting to 8, and the task field lists machines with their calibration state.
+- **Defaults and bounds:** the assignment preselects the first operator whose checklist is fully green, never a disabled one; the hours stepper is bounded by the shift cap and shows `h` plus the overtime band before confirm.
+
 ## Screens and panels
 
 - **Operator card:** name, role `operator`, skill number and bar, wage, shift, cert badges (`sprayer applicator`, `WPS handler`, `CDL`), specialty badge, fatigue meter, reliability, no-show risk chip, availability.
@@ -57,6 +60,8 @@ Your machines are only as good as the person in the seat. You want to hire opera
 - **After assigning:** work completes, hours and fatigue rise, the journal records the task, and payroll accrues.
 - **Warnings:** fatigue above 75, hours near the cap, calibration overdue, certification expiring, no-show risk high, wage outside the band, specialty missing.
 - **Never hide:** the difference between base and overtime pay, or that a machine is uncalibrated.
+- **Deal visible before commitment:** the assign block keeps the checklist, expected hours, overtime hours at 1.5x and cold-start delay together; overtime pay is labelled `estimate` until payroll posts.
+- **In-dialog receipt:** after `Hire` or `Assign`, the dialog stays on the result - operator, task, hours charged, overtime paid, fatigue after, cash after - with `Do another` and `Done`.
 
 ## Progression and unlocks
 
@@ -89,6 +94,8 @@ Your machines are only as good as the person in the seat. You want to hire opera
 - The checklist announces each row as pass or blocked with its reason.
 - Reduced motion: meters update instantly.
 - Tooltips explain "specialty", "WPS", "CDL", "cold start" and "overtime band".
+- At 360 px the qualification checklist stays a single column with no horizontal overflow, and each row's fix button is 44 px.
+- Axe serious/critical clean on the operator card and assignment dialog; each checklist row's accessible name is its visible requirement and pass/blocked reason.
 
 ## Player mental model and learnability
 
@@ -104,6 +111,8 @@ Your machines are only as good as the person in the seat. You want to hire opera
 - **Ignoring overtime** - prevention: the preview shows overtime hours at 1.5x before confirm; recovery: `Split the shift` or accept it knowingly.
 - **Running a machine uncalibrated** - prevention: the calibration row blocks and offers `Schedule calibration`; recovery: book it and the row clears.
 - **Entering a wage outside the band** - prevention: the hire form shows the allowed range inline; recovery: the value is kept with the error and a suggested valid wage.
+- **A fatigue projection with no overtime shown** - prevention: the preview shows projected hours against the shift cap with overtime hours and 1.5x pay labelled estimate; recovery: `Split the shift`.
+- **A red checklist row with no fix** - prevention: every blocked row names the requirement and carries its fix button; recovery: the fix opens certification or calibration with the row still visible.
 
 ## Emotional experience and pacing
 
@@ -135,6 +144,11 @@ Your machines are only as good as the person in the seat. You want to hire opera
 - [ ] Overtime hours and 1.5x pay are shown before and after.
 - [ ] Calibration and cold-start delays are visible before booking.
 - [ ] The result appears in the journal/inbox and a refused assignment changes nothing.
+- [ ] Wage and shift inputs are bounded, unit-labelled (`¢/h`, `h`) and defaulted, and an out-of-band value is kept with an error and a suggested valid one.
+- [ ] The assign dialog shows the full checklist, hours, overtime at 1.5x (estimate) and cold-start delay before confirm, and ends in a receipt.
+- [ ] No checklist row is red without its reason and fix button on the same row.
+- [ ] Operator card and assignment dialog are axe clean, keyboard-complete with Escape and focus return, and overflow-free at 360 px.
+- [ ] A test names the behaviour: spray needs both certificates, fatigue 90 blocks assignment, and a refusal leaves hours unchanged.
 
 ## Core dependencies (out of scope)
 

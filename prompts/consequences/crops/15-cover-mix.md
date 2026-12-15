@@ -4,7 +4,7 @@ Audit what happens after a cover mix is planted too late or into a poor seedbed,
 
 ## 1. Evidence contract and run identity
 
-1. Read every non-test Markdown file directly under `lat.md/`, excluding `lat.md/tests/**` and `lat.md/.cache/**`, plus root `README.md` and `CHANGELOG.md`. Use `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md` and `navigation.md` as the current implementation map. Do not establish status from `plans/`, `deferred/` or old prompt text.
+1. Read every non-test Markdown file directly under `lat.md/`, excluding `lat.md/tests/**` and `lat.md/.cache/**`, plus root `README.md` and `CHANGELOG.md`. Use `tool-catalog.md`, `tool-plumbing.md` and `tools.md` as the current implementation map (`agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md` and `navigation.md` are absent from this checkout). Do not establish status from `plans/`, `deferred/` or old prompt text.
 2. Work source-first. Read the current `cover_mix` catalog entry and implementation before consulting `prompt_results/`; prior reports are historical leads only and cannot prove current reachability or behavior.
 3. Label every material claim **source-verified**, **committed-artifact**, **runtime-probed** or **historical**. A helper, constant, profile string or notice without a live caller is not an implemented consequence. A source-derived calculation can prove a biomass/timing gap but cannot prove a dispatcher path succeeds.
 4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon. Default: seed `1`, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365-day horizon. Repeat seeds `2` and `3`; use a 730-day horizon for weed-seedbank and year-boundary legacy and `realism_v1` for zone/frost seams.
@@ -18,7 +18,7 @@ Catalog ids are crop ids. Field ids and intercrop ids are dynamic and must be ta
 
 | Entity / current id | Required coverage | Failure, spread and recovery focus |
 |---|---|---|
-| Cover-mix stand `cover_mix` | Interseed Sep 1–Oct 5; 750 GDD at 0/25 °C; 70/16/7 lb/ac rye/clover/radish; `INTERSEED` true | Late seeding, poor establishment, winterkill, no termination, seed set, planting delay |
+| Cover-mix stand `cover_mix` | Interseed Sep 1–Oct 5; 750 GDD at 0/25 °C; 70/16/7 lb/ac rye/clover/radish; `interseed_allowed` true | Late seeding, poor establishment, winterkill, no termination, seed set, planting delay |
 | Intercrop seams `plant_intercrop`, `terminate_intercrop`, `graze_cover_crop` | Handlers in `tools/registry/intercropping.ts`; `COVER_TERMINATION_CROP_IDS` includes `cover_mix` | Skipped or late termination, premature grazing, no machine/labour binding |
 | Following cash stand (dynamic `fieldId`) | 38 lb/ac N credit, +2% quality, -0.05 weed pressure, 5,000¢/ac service | Weed escape and lost soil legacy carried into the next crop |
 | Buyer outlets (none valid) | Null base price, unsellable-by-design | Any attempt to mint cash, grade or a sale lot from a cover crop |

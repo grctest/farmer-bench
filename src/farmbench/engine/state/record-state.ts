@@ -38,6 +38,8 @@ export interface NoticeState {
   phase: SimClock['phase'];
   code: string;
   message: string;
+  /** Next tool when the code alone would name the wrong action (per-service notices). */
+  readonly enablingTool?: string;
   /** Neighbour a complaint notice was filed against; response must target this id. */
   neighbourId?: string;
 }
@@ -86,14 +88,7 @@ export interface ScheduledItemState {
   readonly weekIndex?: number;
   /** Locked cents per acre, persisted so observation need not re-derive it. */
   readonly ratePerAcreCents?: number;
-  /**
-   * Written terms of a contractor booking, persisted at hire time.
-   * Purpose: Night settlement and observation read the exact boundary, grade,
-   * window, rate and crop/seed intent the agent was quoted on. Owner: tools/
-   * registry/machinery.ts writes it; engine/coop-system.ts and observe-views.ts
-   * consume it. Sync: every field is validated before the booking is stored, so
-   * never invent defaults for an older item that lacks this seam.
-   */
+  /** Written terms of a contractor booking, persisted at hire time: Night settlement and observation read the exact boundary, grade, window, rate and crop/seed intent the agent was quoted on. Every field is validated before the booking is stored, so never invent defaults for an older item that lacks this seam. */
   readonly contractorSpec?: {
     readonly service: string;
     readonly fieldId: string;

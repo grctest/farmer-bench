@@ -42,6 +42,10 @@ The flower seed catalog is a candy store: plug trays of zinnias, packets of sunf
 | Plant | Planting wizard | Field, crop, lot | Queues the planting order after the identity check |
 | Cancel order | Order card | Confirm | Shows the refund or forfeit rule and applies it |
 
+- **Quantity field:** whole units only, min 1 and the supplier's maximum, with a stepper and a live `covers ~N acres` readout; the label names the SKU's unit (`plug trays`, `seed packets`) instead of a generic "quantity".
+- **Lot picker over lot id:** the planting wizard lists enabled lots by crop identity, unit and remaining quantity; disabled lots stay listed with the reason in text (`wrong crop`, `no quantity`) and the default skips them.
+- **Compare cap:** the shelf refuses a fourth selection with a visible `Compare (3 of 3)` message instead of silently dropping one.
+
 ## Screens and panels
 
 - **Flower shelf:** cards with crop badge (`Cut flowers`, `Sunflower flowers`, `Sunflower - oilseed`), unit (`Seed packet`, `Plug tray`), price, `Seeds per unit`, `Covers N acres` and `Compare`.
@@ -59,6 +63,10 @@ The flower seed catalog is a candy store: plug trays of zinnias, packets of sunf
 - **On delivery:** the lot is minted once, the balance is paid, and the Inbox notice links to it.
 - **On planting:** the order names the lot and the seed is consumed once; a journal line posts the expense.
 - **Warnings:** `This lot is sunflower (oilseed), not sunflower flowers`, `Order covers 1.4 acres - you planned 2`, `Delivery after the planting window`.
+
+- **In-dialog receipt:** the order review ends in a receipt - `2 plug trays ordered - deposit $Y paid` with the balance, ETA day and acres covered; the planting wizard's receipt names the lot consumed and the acres planted.
+- **Deal before commitment:** deposit, balance due, lead time, ETA and acres covered sit in the review before `Pay deposit` is enabled; the cost-per-acre line is labelled `est.` until the supplier invoice settles it.
+- **Identity before money:** the crop identity badge is repeated in the review and receipt, so a mis-ordered sunflower SKU is caught before the deposit, not at planting.
 
 ## Progression and unlocks
 
@@ -89,6 +97,9 @@ The flower seed catalog is a candy store: plug trays of zinnias, packets of sunf
 - Tables are keyboard-navigable; the order form traps and restores focus.
 - Reduced motion keeps the shelf static.
 
+- At 360 px the shelf cards, the comparison table and the order review stack without horizontal overflow (the table becomes labelled cards), and every `Compare` toggle and quantity stepper keeps a 44 px target.
+- Axe reports no serious/critical violations on the shelf, the review and the lot picker; the lot picker's disabled rows carry their reason in the accessible name, and the focus path from the Inbox notice to the lot card returns correctly.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows flowers are planted, later cooled and sold, and that seed arrives in lots.
@@ -102,6 +113,9 @@ The flower seed catalog is a candy store: plug trays of zinnias, packets of sunf
 - **Planting a look-alike lot** - prevention: the wizard enables only matching lots and greys others with `wrong crop`; recovery: the mismatch dialog shows both identities side by side.
 - **Ordering more than the plan can plant** - prevention: the review shows acres covered against planned acreage; recovery: the warning names the gap and the order can be changed before paying.
 - **Losing track of a deposit** - prevention: the in-transit list shows deposit paid and balance due with the ETA; recovery: the delivery notice links to the order and the lot.
+- **Reading a lot price as an acre cost** - prevention: the card always shows price per unit beside `Covers N acres` and the per-acre figure, with the per-acre number labelled `est.` until delivery; recovery: the comparison table recomputes from the actual lot quantity.
+- **A greyed-out lot with an invisible reason** - prevention: every disabled row says `wrong crop` or `no quantity` in text; recovery: the mismatch view shows both crop identities side by side and links to the shelf filtered to the right crop.
+- **A delivery notice that is easy to miss** - prevention: the Inbox notice is pinned until taken and the in-transit list counts down the ETA; recovery: the order card offers `Take delivery` when the ETA has passed.
 
 ## Emotional experience and pacing
 
@@ -130,6 +144,11 @@ The flower seed catalog is a candy store: plug trays of zinnias, packets of sunf
 - [ ] Delivery creates exactly one lot with a crop identity.
 - [ ] The seed expense appears once in the season report.
 - [ ] Rejections are specific and non-destructive.
+- [ ] The order form uses one shell with the planting wizard, and no raw SKU id, tool name or JSON is shown where a crop identity and unit label will do.
+- [ ] Quantity is a bounded whole number with the SKU's unit named, and the review shows deposit, balance, ETA and acres covered before `Pay deposit`.
+- [ ] Ordering, delivery and planting each end in a receipt, and the per-acre figure is labelled `est.` until the lot settles it.
+- [ ] Disabled lot rows keep their reason in text and in the accessible name; at 360 px the comparison table reflows without overflow and axe is clean for serious/critical.
+- [ ] A test names "a sunflower-oilseed lot cannot be planted as sunflower flowers".
 
 ## Core dependencies (out of scope)
 

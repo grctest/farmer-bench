@@ -1,11 +1,6 @@
-/**
- * Agent-authored per-field crop plans and enterprise budgets.
- *
- * Plans are records, not rules: the engine never enforces them and never uses
- * them to reveal hidden truth. All budget figures come from the agent's own
- * assumptions, so an external planner can do the arithmetic itself; the tool
- * only provides a bookkeeping view of what a real farmer could compute.
- */
+/** Agent-authored per-field crop plans and enterprise budgets. Plans are records,
+ * not rules: the engine never enforces them or uses them to reveal hidden truth;
+ * budget figures come only from the agent's own assumptions. */
 import { ToolInputError } from '../core/errors.ts';
 import type { SimClock } from './clock.ts';
 import { isFlowerCropId } from './flower-contract.ts';

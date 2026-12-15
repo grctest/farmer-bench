@@ -1,11 +1,8 @@
 /**
- * Specialty contracts, identity preservation and seed-technology IP.
- *
- * These programmes pay for documentation and discipline: an approved seed SKU,
- * isolation, cleanout hours, sampling inside an off-type tolerance, refuge
- * acreage and a signed contract. Miss one and the premium is forfeited, the lot
- * is downgraded, or the contract is cancelled. Saving patented trait seed is a
- * licence breach that a seeded stewardship audit can fine.
+ * Specialty contracts, identity preservation and seed-technology IP. Programmes
+ * pay for documentation and discipline; miss one and the premium is forfeited,
+ * the lot downgraded, or the contract cancelled. Saving patented trait seed is a
+ * licence breach the seeded stewardship audit can fine.
  */
 
 // @lat: [[marketing-channels#Marketing channels#Specialty contracts]]
@@ -996,11 +993,9 @@ export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
     ],
   },
   {
-    // Recurring florist programme. Purpose: give a standing flower buyer a
-    // real contract whose premium, grade gate, variety evidence and shortfall
-    // all settle in bunches. Owner: specialty-contracts. Sync: unit mirrors
-    // FLOWER_SALE_UNIT and the grade gate mirrors the florist grade ladder in
-    // grade-discounts; legacy programmes above are left untouched.
+    // Recurring florist programme: premium, grade gate, variety evidence and
+    // shortfall all settle in bunches. Unit mirrors FLOWER_SALE_UNIT, the grade gate
+    // mirrors grade-discounts' florist ladder, and legacy programmes are untouched.
     programmeId: FLORIST_PROGRAMME_ID,
     name: 'Recurring florist bunch contract',
     documents: [

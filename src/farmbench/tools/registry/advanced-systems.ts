@@ -17,11 +17,14 @@ import {
 } from '../../engine/contractor-capacity.ts';
 import { describeManagementZoneSeam } from '../../engine/crop-zones.ts';
 import {
-  ecosystemCreditPaymentCents,
+  ecosystemCreditsSettled,
   ecosystemEnrollmentRecord,
   ecosystemFieldPracticeEligible,
   ecosystemNavCents,
   ecosystemPendingClawbackCents,
+  ecosystemSettlementCents,
+  ecosystemSettlementMarker,
+  ecosystemSettlementOnceKey,
   verifyEcosystemCreditsFromState,
 } from '../../engine/ecosystem-markets.ts';
 import {
@@ -37,7 +40,11 @@ import {
   ROLE_WAGE_BAND,
   type WorkerRole,
 } from '../../engine/labour-management.ts';
-import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import {
+  accountBalanceCents,
+  hasLedgerOnceKey,
+  postLedgerEntry,
+} from '../../engine/ledger.ts';
 import { supplyShockReadContext } from '../../engine/market-rhythm.ts';
 import { futuresSettlementEntries } from '../../engine/market-system.ts';
 import {
@@ -1251,11 +1258,9 @@ const settleOptionTool: OrderedToolDefinition = {
         };
       }
       const market = state.market ?? createMarketState();
-      // Settlement marks to the engine market: a caller-supplied underlying
-      // price would let the agent set its own payout, so it is accepted for
-      // compatibility but never used. There is no counterparty/OTC path in
-      // this engine; any future off-market settlement needs a contract record
-      // and a published band.
+      // Settlement marks to the engine market: a caller-supplied underlying price
+      // would let the agent set its own payout, so it is never used. There is no
+      // counterparty/OTC path; any future off-market settlement needs a contract record and a published band.
       const callerMark = numberArg(input, 'underlyingPriceCents', Number.NaN);
       const underlyingPriceCents = marketPrice(
         market,
@@ -2218,7 +2223,7 @@ const settleEcosystemTool: OrderedToolDefinition = {
       if (record.status !== 'verified') {
         return { state, code: 'NOT_VERIFIED', data: { recordId } };
       }
-      if ((record.note ?? '') === 'credits settled') {
+      if (ecosystemCreditsSettled(record)) {
         return { state, code: 'ALREADY_SETTLED', data: { recordId } };
       }
       const programs = context?.catalog?.ecosystemMarkets?.programs ?? [];
@@ -2232,10 +2237,11 @@ const settleEcosystemTool: OrderedToolDefinition = {
           data: { programId: record.programId },
         };
       }
-      const paymentCents = ecosystemCreditPaymentCents(
-        program,
-        record.creditsIssued ?? 0,
-      );
+      const onceKey = ecosystemSettlementOnceKey(record);
+      if (hasLedgerOnceKey(state.ledger, onceKey)) {
+        return { state, code: 'ALREADY_SETTLED', data: { recordId } };
+      }
+      const paymentCents = ecosystemSettlementCents(record, program);
       if (paymentCents <= 0) {
         return { state, code: 'NOTHING_TO_SETTLE', data: { recordId } };
       }
@@ -2255,8 +2261,9 @@ const settleEcosystemTool: OrderedToolDefinition = {
             amountCents: paymentCents,
           },
         ],
+        onceKey,
       );
-      const settledRecord = { ...record, note: 'credits settled' };
+      const settledRecord = ecosystemSettlementMarker(record, state.clock);
       return {
         state: {
           ...state,

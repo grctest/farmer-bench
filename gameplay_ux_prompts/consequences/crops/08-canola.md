@@ -46,6 +46,9 @@ Canola is the fiddly, high-ceiling crop: a thimble of seed per acre, a fine seed
 | Sell specialty oil | Market > Sell | Lot, outlet | Applies identity gates at 1,050¢/bu |
 | Crush / donate | Market > Sell | Lot, outlet | Settles at commodity value with discounts |
 
+- **Control specifics:** the seed field is a number in lb/ac (default 5.5, bounded to stock, step 0.5) with the expected stand recomputed; the hive date is a picker constrained around the bloom date; the crust-break implement, bin lot and outlet are pickers.
+- **Bounds, units and defaults:** drying target moisture is bounded and defaults to the current reading; bales and bushels are integers; every field shows its unit (lb/ac, bu/ac, %, ¢/bu, lb).
+
 ## Screens and panels
 
 - **Field header:** stage, GDD to 1,100, stand, moisture, N and weed pressure.
@@ -64,6 +67,8 @@ Canola is the fiddly, high-ceiling crop: a thimble of seed per acre, a fine seed
 - **Warnings:** frost on seedlings, crust forming, no hives at bloom, pods ripe and windy, bin self-heating.
 - **Never hide:** the 0.65 stand ceiling, a shatter loss, a self-heating discount, or the absence of a legume credit.
 - **Estimates:** projected stand and drydown are estimates; the settled ticket is not.
+- **Deal before commitment:** the planting dialog shows 5.5 lb/ac x price, the round cost, cash before → after, the crust risk and the expected 0.65 stand; the sale dialog shows the shatter and self-heating discounts before Confirm.
+- **In-dialog receipt:** the crust-break, harvest and sale dialogs each keep a receipt - emerged percentage, lot moisture and grade, the ¢/bu settled - plus "Do another".
 
 ## Progression and unlocks
 
@@ -93,6 +98,7 @@ Canola is the fiddly, high-ceiling crop: a thimble of seed per acre, a fine seed
 - Numbers in lb/ac of seed, bu/ac, %, ¢/bu and bushels, tabular; the tiny seed rate is always shown in lb, not implied.
 - Reduced motion freezes the emergence animation; sound is opt-in.
 - Plain copy for crusting, shatter, self-heating and specialty oil, with first-use tooltips.
+- **Mobile and a11y gates:** the fine-seed card, crust card and bin page fit 360 px without horizontal overflow; the seed stepper and hive date controls are 44 px targets; axe reports no serious or critical violations with the sale dialog open; the accessible name states the unit ("Seed rate, pounds per acre").
 
 ## Player mental model and learnability
 
@@ -108,6 +114,8 @@ Canola is the fiddly, high-ceiling crop: a thimble of seed per acre, a fine seed
 - **The 0.65 stand is read as a failure** - prevention: the card labels it the expected stand, not a loss; recovery: the comparison with other crops explains it.
 - **Shatter is invisible until the lot shrinks** - prevention: the pod card shows shatter risk before harvest; recovery: the ticket itemises the loss.
 - **Self-heating is discovered at sale** - prevention: the bin page shows heat risk and the airflow action; recovery: dry and keep the discount visible.
+- **The 0.65 stand is read as a missing value** - prevention: the card says "expected stand 0.65" with the crop's normal range; recovery: the field header shows the measured stand beside it.
+- **The no-credit row is read as a zero credit** - prevention: the rotation card reads "no legume credit - canola is not a legume", not a silent 0; recovery: the N plan shows the full requirement.
 
 ## Emotional experience and pacing
 
@@ -138,6 +146,11 @@ Canola is the fiddly, high-ceiling crop: a thimble of seed per acre, a fine seed
 - [ ] Hives show a boost and a bloom deadline.
 - [ ] Crusting and pod shatter are visible before they become a sale discount.
 - [ ] A damp lot shows self-heating risk before the sale.
+- [ ] The seed field is bounded to stock, defaults to 5.5 lb/ac and labels pounds, not an implied row-crop rate.
+- [ ] The rotation row states "no legume credit" with its reason in text, never a silent zero.
+- [ ] The crust-break receipt shows the recovered stand before the next action.
+- [ ] Shatter and self-heating estimates are labelled as estimates and replaced by settled discounts on the ticket.
+- [ ] At 360 px the crust card and sale dialog do not overflow and axe reports no serious or critical violations.
 
 ## Core dependencies (out of scope)
 

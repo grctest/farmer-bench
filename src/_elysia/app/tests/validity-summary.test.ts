@@ -209,4 +209,77 @@ describe('validity summary', () => {
     expect(release.publishable).toBe(false);
     expect(release.reason).toContain('manifest');
   });
+
+  test('without a release report every mandatory section is missing, never passing', () => {
+    const completeness = buildValiditySummary(allPass).completeness;
+    expect(completeness).toBeDefined();
+    expect(completeness?.presentCount).toBe(0);
+    expect(completeness?.passingCount).toBe(0);
+    expect(completeness?.requiredIds.length).toBeGreaterThan(0);
+    expect(completeness?.missingIds).toEqual(completeness?.requiredIds);
+    expect(completeness?.complete).toBe(false);
+    expect(
+      completeness?.rows.every((row) => row.source === 'not stored'),
+    ).toBe(true);
+    expect(completeness?.wiring.releaseConsults).toBe(true);
+  });
+
+  test('a release report fills the checklist and clears the missing ids', () => {
+    const completeness = buildValiditySummary({
+      ...allPass,
+      release: fullRelease,
+    }).completeness;
+    expect(completeness?.presentCount).toBe(RELEASE_GATE_IDS.length);
+    expect(completeness?.passingCount).toBe(RELEASE_GATE_IDS.length);
+    expect(completeness?.missingIds).toEqual([]);
+    expect(completeness?.failingIds).toEqual([]);
+    expect(completeness?.complete).toBe(true);
+    expect(
+      completeness?.rows.every((row) => row.source === 'release report'),
+    ).toBe(true);
+  });
+
+  test('a removed section is named missing and a failing one is not counted as passing', () => {
+    const completeness = buildValiditySummary({
+      ...allPass,
+      release: {
+        publishable: false,
+        results: fullRelease.results
+          .filter((result) => result.id !== 'V3')
+          .map((result) =>
+            result.id === 'V8' ? { ...result, pass: false } : result,
+          ),
+      },
+    }).completeness;
+    expect(completeness?.missingIds).toEqual(['V3']);
+    expect(completeness?.failingIds).toEqual(['V8']);
+    expect(completeness?.presentCount).toBe(RELEASE_GATE_IDS.length - 1);
+    expect(completeness?.passingCount).toBe(RELEASE_GATE_IDS.length - 2);
+    expect(completeness?.complete).toBe(false);
+    expect(
+      completeness?.rows.find((row) => row.gateId === 'V8')?.passing,
+    ).toBe(false);
+  });
+
+  test('an absent conditional gate stays visible as not evaluated', () => {
+    const completeness = buildValiditySummary({
+      ...allPass,
+      release: {
+        publishable: true,
+        results: fullRelease.results.filter((result) => result.id !== 'V10'),
+      },
+    }).completeness;
+    expect(completeness?.missingIds).not.toContain('V10');
+    expect(
+      completeness?.rows.find((row) => row.gateId === 'V10')?.state,
+    ).toBe('not-evaluated');
+  });
+
+  test('the release projection carries the section checklist', () => {
+    const release = buildValidityRelease(
+      buildValiditySummary(allPass),
+      fullRelease,
+    );
+    expect(release.summary.completeness?.complete).toBe(true);
+  });
 });

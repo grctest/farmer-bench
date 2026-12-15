@@ -62,11 +62,9 @@ export interface FsaPaymentReadout {
 
 /**
  * Computes the FSA ARC/PLC readout from farm state with the same evidence,
- * calibrated reference prices and netting used by the Day-215 settlement pass.
- * A filed/planted variance and a state-invalid ARC benchmark block payment.
- * The signup window targets the next crop year; election, report, AGI, base
- * acreage, and conservation eligibility use the same state-backed gate as
- * settlement.
+ * calibrated reference prices and netting as the Day-215 settlement pass. A
+ * filed/planted variance or state-invalid ARC benchmark blocks payment; signup
+ * targets the next crop year and eligibility uses the same state-backed gate.
  */
 export function fsaPaymentReadout(
   state: FarmState,

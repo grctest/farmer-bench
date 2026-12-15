@@ -42,6 +42,9 @@ Line up a processor slot, send an animal to be slaughtered and dressed, then wai
 | View receivable | Finance > Receivables | - | Amount, due day, source |
 | Collect / auto-collect | Finance > Receivables | - | Cash posted on the due day |
 
+- Head count is a bounded whole number (minimum 1, maximum the eligible animals in the herd for the plant's accepted species and the slot's remaining capacity, default 1) with the unit chip; the animal picker shows tag, species, live weight, health badge and withdrawal status with a reason under each unavailable animal; the slot picker lists day, remaining places and queue depth - never an animal id or slot id.
+- The transport option is a picker (owned truck or hauler) showing capacity and condition, and the payment date is a read-only derived field with its day unit.
+
 ## Screens and panels
 
 - **Processor hub:** a week calendar with slot chips (open / booked / full), queue depth, the plant's accepted species and a price-terms card (dressing yield band, welfare multiplier, payment delay).
@@ -58,6 +61,8 @@ Line up a processor slot, send an animal to be slaughtered and dressed, then wai
 - **After commitment:** journal lines ("Sent 2 steers to processing, 1,340 lb dressed at 62% yield; receivable $X due day 228"), queue updates and herd changes.
 - **Warnings:** "No slots until day 220", "This animal is under a withdrawal period until day 210", "Heat stress will reduce the welfare multiplier".
 - **Never hide:** that payment is delayed, the welfare multiplier, or why an animal was refused at the plant.
+- **In-dialog receipt:** the booking ends on a receipt stage inside the dialog - slot day, head count, expected dressed weight, welfare multiplier, plant fee, net receivable and the exact payment day - with "Book another" and "Done"; the receipt is not only a queue card elsewhere.
+- **Deal visible before commitment:** the booking review shows the animal, the slot day, dressed weight and value as a range labelled estimate, the welfare multiplier, the fee, the net receivable and the payment date in one block before Confirm; the acceptance checklist's pass/fail results sit in the same block so a withdrawal cannot be discovered later.
 
 ## Progression and unlocks
 
@@ -87,6 +92,9 @@ Line up a processor slot, send an animal to be slaughtered and dressed, then wai
 - Weights show lb/kg with a unit toggle; money shows per-head and total.
 - The queue position has a text summary ("3 loads ahead, about 9 days").
 - Reduced motion removes the truck animation; day advance is instant.
+- Keyboard path: the week calendar is readable as a list of day rows (open places, queue depth) reachable by Tab; Escape closes the booking dialog with a discard guard and returns focus to the processor card; the calendar's arrow-key navigation also works with a visible focus ring.
+- At 360 px the calendar collapses to a vertical day list, the booking preview stacks above a sticky footer, and the processor hub has no horizontal overflow.
+- Axe reports no serious or critical violations with the booking dialog open; slot chips announce their state and day ("Day 214, 2 places open"), and every disabled animal keeps its reason in text, not only in a tooltip.
 
 ## Player mental model and learnability
 
@@ -102,6 +110,10 @@ Line up a processor slot, send an animal to be slaughtered and dressed, then wai
 - **Sending an animal in withdrawal** - prevention: the acceptance checklist flags withdrawal with the clear date; recovery: "View treatment" and a later slot.
 - **Expecting cash before the due day** - prevention: the queue card says "14-day payment means cash on day 228"; recovery: the receivable card disables collection until the due day.
 - **Trusting a dressed-value estimate as final** - prevention: the preview shows a range with the welfare multiplier; recovery: the settlement ticket shows actual yield and net paid against the promised receivable.
+- **An animal in withdrawal shown as selectable with no reason** - prevention: the picker groups available and unavailable animals with the withdrawal end date written under each; recovery: the date resolves into "Book day 212" from the same row.
+- **A booked slot read as a guaranteed kill day** - prevention: the queue card separates the slot day from the expected kill day and the payment day; recovery: the receivable updates when the queue moves.
+- **The receivable read as cash available now** - prevention: the receivables card shows "due day 228" beside the amount and disables collection; recovery: the due day is repeated on the booking receipt.
+- **A plant refusal read as the animal being lost** - prevention: the refusal path says "returned to farm" with the transport cost; recovery: the delivery card keeps the reason and the animal is back in the herd.
 
 ## Emotional experience and pacing
 
@@ -133,6 +145,12 @@ Line up a processor slot, send an animal to be slaughtered and dressed, then wai
 - [ ] A refused animal is returned to the herd and the reason is kept on the delivery card.
 - [ ] The settlement ticket reconciles to the receivable that was promised.
 - [ ] Welfare condition visibly changes the dressed value or the acceptance result.
+- [ ] No raw tool name, JSON, animal id or slot id appears on the processor hub, booking dialog or ticket; animals are named by tag and species.
+- [ ] Head count is bounded by the eligible animals and the slot's remaining places, whole-numbered, unit-labelled and defaulted.
+- [ ] The booking review shows the dressed-value range as an estimate, the welfare multiplier, the fee, the net receivable and the payment day before Confirm.
+- [ ] The booking ends on an in-dialog receipt, and the settlement ticket reconciles to the receivable that was promised.
+- [ ] An unavailable animal is grouped with its reason and the date it becomes available, never silently omitted.
+- [ ] A test names the withdrawal gate: an animal inside a withdrawal period cannot be booked into an earlier slot.
 
 ## Core dependencies (out of scope)
 

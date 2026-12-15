@@ -39,6 +39,10 @@ You are the disaster chaser - hail and flood hit, and you file insurance, disast
 | Claim a response score | Response recap | Incident | Advisory grade only |
 | Inspect damage | Damage receipt | - | Yield and quality loss applied once |
 
+- The aid acre field defaults to the affected acres on the event card, is bounded to the program's acre cap, counts whole acres, and shows "(cap N acres)" beside it; the notice and documents checklist are required, the rest collapses under "More options".
+- The insurance claim and the aid application are separate forms with separate pickers - the event picker is shared, the policy picker appears only on the claim and the program picker only on the aid - so one never silently inherits the other's inputs.
+- Response actions (sandbags, evacuation, feed) are a bounded multi-select with crew-hours shown per choice; the response score is a read-only grade, never an editable number.
+
 ## Screens and panels
 
 - **Event card:** event type, days active, magnitude, and the crops and animals affected.
@@ -54,6 +58,8 @@ You are the disaster chaser - hail and flood hit, and you file insurance, disast
 - **After commitment:** each recovery line posts once, and the ledger shows the total against the ceiling.
 - **Warnings:** "This event's loss bound is nearly recovered"; "Disaster aid needs its own notice".
 - **Never hide:** a ceiling reduction, an aid refusal, or a response score that appears to mint cash - the last is a finding.
+- **Deal visible before commitment:** the recovery ledger footer reads "insurance $X + aid $Y = $Z of $B bound · $R room left" before any button is pressed, with each figure labelled as an estimate until settled.
+- **In-dialog receipt:** each recovery action ends on a receipt panel - the source (insurance / aid / response), the amount posted or reduced, the new remaining room, and "Back to ledger" - so a refusal reads as a decision, not a closed dialog.
 
 ## Progression and unlocks
 
@@ -80,6 +86,8 @@ Response actions - sandbags, evacuation, feed - are work orders with crew and ho
 - The response grade is a letter plus words.
 - Reduced motion: the stacked bar settles without sliding.
 - "Indemnity" is explained as "the insurance payment for a covered loss".
+- Keyboard path: the recovery ledger's bar segments are focusable in source order with their amounts read as text; Escape closes an application with a discard guard and returns focus to the aid card, and the response recap's grade is announced as "Grade B - advisory".
+- At 360 px the recovery ledger stacks the bar above its legend, the aid checklist collapses to rows, and the ceiling line stays visible without horizontal scroll; touch targets in the documents checklist are 44 px.
 
 ## Player mental model and learnability
 
@@ -95,6 +103,8 @@ Response actions - sandbags, evacuation, feed - are work orders with crew and ho
 - **The ceiling is invisible** - prevention: the ledger always shows the ceiling line; recovery: the aid decision explains the reduction.
 - **The response score is read as cash** - prevention: "advisory - no payment" on the recap; recovery: there is no cash line to confuse.
 - **A second recovery posts** - prevention: the ledger is the single source; recovery: a duplicate line is flagged as a finding.
+- **The aid Apply button is disabled with no visible cause** - prevention: the footer names the missing item ("2 documents still needed: notice, acre cap form") and links to each; recovery: the checklist keeps the entered values while the missing item is added.
+- **An unpublished ceiling reads as zero room** - prevention: "Remaining room: unavailable" is shown as words, never as a 0, when the engine does not publish it; recovery: the ledger links to the bound reference.
 
 ## Emotional experience and pacing
 
@@ -126,6 +136,13 @@ Response actions - sandbags, evacuation, feed - are work orders with crew and ho
 - [ ] Event loss is bounded by the campaign parameters.
 - [ ] A response score mints no cash and erases no loss.
 - [ ] A compounding recovery is flagged as a finding.
+- [ ] No raw tool name, JSON or event/program id appears on the aid, insurance or response surfaces; the event is named by type and day.
+- [ ] The acre field is whole-number, bounded by the program cap, defaulted to the affected acres, and unit-labelled "(acres)"; a missing ceiling or remaining-room figure reads "unavailable", never 0.
+- [ ] The ledger shows each recovery source, the total against the ceiling and the remaining room before any commitment, with estimates labelled.
+- [ ] Every recovery action ends in an in-dialog receipt stating the source, amount posted or reduced, and the new remaining room.
+- [ ] The claim, aid and response forms share one shell; Escape closes with a discard guard and returns focus to the invoking card.
+- [ ] At 360 px the ledger and aid checklist do not overflow horizontally, and an axe scan of the ledger and aid form reports no serious/critical violations.
+- [ ] A test names the behaviour: stacking insurance and aid past the documented bound reduces aid and the ledger shows the ceiling.
 
 ## Core dependencies (out of scope)
 

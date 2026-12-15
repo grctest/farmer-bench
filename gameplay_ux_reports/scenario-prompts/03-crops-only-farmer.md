@@ -4,115 +4,110 @@
 
 ## Verdict
 
-Partially supported - the Crop desk already carries field conditions, rotation verdicts, stand and pass planners, harvest attribution and a labelled sale estimate, but the season wizard is a two-step field picker, the harvest panel has no shrink or drying cost, the bin strip has no passport, and the recap has no per-field or per-enterprise P&L.
+Partially supported - the Crop desk is a deep, honest single-farmer workspace with field stress and risk chips, a rotation verdict, a stone/weed pass planner, harvest readiness with labelled moisture, a bin strip and an estimate-first grain sale wizard, but the "season wizard" is only a two-step field/operation picker, there is no plant -> tend -> harvest -> store -> sell spine, no insurance-deadline step, and the desk is one long stack rather than a hierarchy.
 
 ## What the prompt asks for
 
-- Plan the year: fields and crops with rotation, planting window and expected margin visible before committing.
-- Order and stage inputs: seed, fertilizer, lime and crop protection with delivery dates, cash impact and storage space.
-- Work the ground: prep a seedbed, plant within the window, and see the field change after every pass.
+- Plan the year: fields and crops with rotation, planting window and expected margin before committing.
+- Order and stage inputs: seed, fertilizer, lime and protection with delivery dates, cash impact and storage space.
+- Work the ground: prepare a seedbed, plant within the window, and see the field change after every pass.
 - Tend the crop: scout, treat, fertilize and irrigate from what the field reports, not a checklist.
 - Bring it in: harvest with moisture, loss and storage risk visible, then dry or store safely.
-- Turn grain into money: haul, read a full sale ticket, sell spot or contract with the seasonal picture in view.
+- Turn grain into money: haul to an outlet, read a full sale ticket, sell spot or on contract with the seasonal picture in view.
 - Learn the shape of a year: a recap showing what each decision cost and earned.
-- A field card with crop/stage, GDD, soil water and temperature, stress chips, rotation history, pass planner and the next enabling action.
-- A season wizard with one step per decision, each with a hint and a reversible back.
-- A harvest panel, a bin strip with lot passports, a sale ticket with a source per line, and a recap with best/worst decisions.
-- Keyboard path, non-colour chips, units, chart alternatives, reduced motion, 8th-grade copy.
+- A crop desk, the farm-board field map, a season wizard (plant -> tend -> harvest -> store -> sell), the grain-sale wizard and the storage bin strip.
+- Before/after commitment copy, warnings, a visible deal, and an in-dialog receipt.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Plan the year with rotation, window and margin | partial | partial | no | `crop-desk.tsx:915-968` rotation and calendar; rotation verdict with penalty factor `crop-desk.tsx:1039-1067` from `desks.crop.fieldHistory`; no expected margin anywhere |
-| Order and stage inputs with cash and storage impact | partial | partial | partial | `crop-desk.tsx:262-567` seed lots, nutrient gauges, amendments, pH, label checks; `order-input` action `action-catalog.ts`; storage and shop are separate desks with no combined staging preview |
-| Prep and plant within the window | partial | yes | partial | `plant`/`till` actions (`action-catalog.ts:44-64`); `crop-season-wizard.tsx` previews soil temperature and trafficability via `season-plan.ts:47-95`; no planting-window position |
-| Tend from field reports | yes | yes | partial | Stress chips `crop-plan.ts:71-174`; agronomy hints `field-desk.tsx:160-229`; pest triage wizard; scout/spray/fertilize/irrigate actions |
-| Harvest with moisture, loss and storage risk | partial | partial | partial | `crop-plan.ts:292-351` harvest readiness; attribution `crop-desk.tsx:569-733`; bin risk `crop-plan.ts:400-425`; moisture is a sentence, not shrink or drying cost |
-| Haul and read a full sale ticket | partial | partial | partial | `grain-sale-wizard.tsx:13-173` with a `SettlementTicket`; `sale-estimate.ts:5-44` is explicitly a frontend estimate with five rows; settlement desk exists for delivered loads |
-| Season recap by decision | partial | partial | no | `season-recap.ts:234-293` counts journal decisions and top failure codes; `season-recap.ts:139-163` separates settled money from estimated assets; no per-field or per-enterprise net |
-| Field card with GDD, soil water/temp, chips, rotation, planner, next action | partial | partial | no | `crop-desk.tsx:970-1074` field conditions; `field-stand-card.tsx`; `field-pass-planner.tsx`; next step only inside the season wizard (`season-plan.ts:97-105`) |
-| Season wizard, one step per decision | partial | partial | no | `crop-season-wizard.tsx:25` starts a two-step wizard; steps are Field and Operation (`:49-57`); no crop/variety, seedbed, window or insurance deadline step |
-| Harvest panel with shrink and drying cost | partial | partial | no | `crop-desk.tsx:1095-1142` readiness badge and reasons; `crop-plan.ts:338-344` says "expect a drying charge" but shows no number |
-| Bin strip with quantity, moisture, grade, holding days, risk, passport | partial | partial | no | `crop-plan.ts:400-425` `binStrip` has lot, product, structure, moisture, holding-window and heating flags; rendered read-only at `crop-desk.tsx:1188-1220`; the Storage desk has richer lots but no link |
-| Sale ticket: base, discounts, fees, net, source, estimate/settled | partial | partial | partial | `sale-estimate.ts:13-44` shows quantity, base, grade/standing haircut, net quote and gross estimate; `game-flows.tsx:130` prints "estimate - not a promise"; no fee lines or per-line source |
-| Warnings: frost, too wet, heat, pest, heating, moisture | partial | partial | no | Stress chips include trafficability and rain separately (`crop-plan.ts:76-109`); frost/heat/pest suggestions `suggestions.ts:154-193`; bin risk `crop-desk.tsx:1210-1215` |
-| Work orders with machine, operator and schedule | partial | yes | partial | Action inputs include `machine_id`/`operator` (`action-catalog.ts:44-64`); `plan-tray.tsx` stages calls; `PlayScreen.tsx:561` lists work orders; the game surface shows no "when it will run" |
-| Empty state that teaches the first action | partial | partial | n/a | Per-card empties such as "No fields reported" (`crop-desk.tsx:924-926`); no "start with one field" empty state |
-| AI cockpit crop view with calls, deltas, rejected codes | no | no | no | `AIScreen.tsx:806-825` raw log lines; `decision-trace-panel.tsx` groups calls by tool |
+| Plan the year with rotation, window and margin | partial | partial | no | Field conditions and rotation verdict (`crop-desk.tsx:1796-2031`); planting windows exist in the model (`crop-plan.ts:594-648`) but the season wizard has only Field and Operation steps (`crop-season-wizard.tsx:64-105`); no margin line |
+| Order and stage inputs | partial | yes | no | `CropInputsCard` (`crop-desk.tsx:2229-2235`); input deliveries are a context slice (`protocol.ts:4155-4159`); no delivery-date or storage-space view in the desk |
+| Work the ground and see the field change | partial | yes | no | Farm-board field card shows crop, stage, acres, risk and sensors (`farm-board.tsx:126-195`); stage bar from `growth-stage.ts` (`farm-board.tsx:103-124`); the desk itself re-reads after refresh, not per pass |
+| Tend from what the field reports | partial | partial | partial | Stress chips and risk chips (`crop-desk.tsx:1848-1871`; `crop-plan.ts:71-186`, `201-...`); pest triage wizard (`pest-triage-wizard.tsx`); GDD and soil-temperature chips (`crop-plan.ts:111-130`) |
+| Harvest with moisture, loss and storage risk | partial | partial | no | Harvest readiness with moisture gauge, estimate label, safe-storage band and severe gate (`crop-desk.tsx:2054-2146`; `crop-plan.ts:758-895`); loss explanations from alerts (`crop-desk.tsx:2148-2182`; `crop-plan.ts:928-...`); combine booking is the action form, not a preview |
+| Sale ticket with every line and estimate marker | partial | partial | no | Two-step wizard: lot then channel (`grain-sale-wizard.tsx:99-286`); `SettlementTicket` estimate plus price ladder (`119-166`); the estimate says grade, dockage and fees settle at the elevator (`152-155`); the wizard closes into the action form (`83-97`) |
+| Storage bin strip and lot passport | yes | yes | no | Bin strip (`crop-desk.tsx:2184-2227`; `crop-plan.ts:963-...`); Storage desk (`storage-desk.tsx:550-990`) with lot passport (`168-240`) and structure detail (`373-549`) |
+| Seasonal picture at sale | partial | partial | no | Market desk with season position and close sparkline (`market-desk.tsx:331-477`); `storeOrSell` advice (`market-teach.ts:329-...`); no seasonal overlay inside the sale wizard |
+| Season recap by field and enterprise | partial | partial | no | Recap dialog with money settled/estimated and decision categories (`season-recap.tsx:105-184`); no per-field or per-enterprise net |
+| Empty state and guided entry | yes | n/a | n/a | Desk header with counts (`crop-desk.tsx:1629-1646`); "Guided season" button (`1648-1661`); no dedicated empty field state beyond `No fields reported` |
+| Deal visible and in-dialog receipt | yes | yes | partial | Preview and receipt stages in `ActionDialog` (`action-dialog.tsx:86-164`); `PreviewPanel` estimate note in the season wizard (`crop-season-wizard.tsx:81-105`) |
 
 Legend: yes = reachable and complete for the requirement; partial = reachable but missing state, preview or recovery; no = absent from that mode; n/a = the mode does not have that surface.
 
 ## Gaps
 
-- `crop-season-wizard.tsx:25,49-57` is a two-step field/operation picker, not the prompt's one-step-per-decision season plan; crop, variety, seedbed, planting window and insurance deadline are absent.
-- `season-plan.ts:30-105` `cropPlan` shows field facts and one operation but no expected margin, so "before committing" cannot be answered.
-- `crop-desk.tsx:100-118` `daysToNextPhase` is a frontend heuristic over `BOUNDS` and `daysToMaturity`, yet `crop-desk.tsx:820-824` presents it as a plain chip with no estimate marker.
-- `crop-desk.tsx:1095-1142` harvest readiness has no shrink, drying cost or storage-risk number; `crop-plan.ts:338-344` only warns in words.
-- `crop-desk.tsx:1188-1220` bin rows are not interactive; there is no lot passport, no holding days, no grade and no path to the Storage desk.
-- `sale-estimate.ts:13-44` has no elevator fees, moisture discount or haulage line, and no source per line; the settled ticket only appears after a delivery is settled.
-- `season-recap.ts:234-293` is a journal-category count, not a per-field or per-enterprise net; the prompt's "best and worst decisions" has no data source.
-- `suggestions.ts:91-95` guesses `frost -> spray` and `heat -> irrigate`; the engine's own `enablingTool` is only used in the generic alert loop (`suggestions.ts:291-305`).
-- `crop-desk.tsx:806-825` puts five chips and a full card stack above the fold; the desk is a long scroll of 12 cards with no hierarchy between "act now" and "reference".
-- No AI crop view: `AIScreen.tsx` streams logs and `RunDetail.tsx` lists tool names and error codes, with no field grouping or deltas.
+- The season wizard is not a season: `crop-season-wizard.tsx:64-105` has two steps (Field, Operation) and ends by opening one action form; plant, tend, harvest, store and sell are never staged as a chain.
+- The planting window and soil-temperature gate are not a wizard step: `plantingWindows` is modelled (`crop-plan.ts:594-648`) and the field card shows soil temperature (`121-130`), but the wizard's preview never states window position or the gate.
+- No insurance deadline anywhere in the crop flow; `enroll-insurance` is only a catalog action (`action-catalog.ts:1357-1363`) and the desk has no deadline card.
+- The active field is not stable: `activeField` falls back to `rows[0]` when the stored id disappears (`crop-desk.tsx:1567`), so after a refresh the harvest panel can silently describe a different field than the one the player selected.
+- The desk is a single 800-line stack of 14 cards (`crop-desk.tsx:1627-2352`): catalog, guide, rotation, conditions, timeline, planner, stand, nursery, performance, readiness, losses, bins, inputs, records. There is no progressive disclosure between "plan the year" and "inspect a record".
+- The sale wizard is a form opener, not a ticket: it builds a prefill and closes (`grain-sale-wizard.tsx:83-97`); the actual settlement receipt is the generic dialog stage (`action-dialog.tsx:883-...`), so the ticket the student reads before confirming and the ticket after settling are different surfaces.
+- Rain versus soil water is not reconciled on one surface: the field chip reads the soil-water band (`crop-plan.ts:39-68`) while the weather strip prints precipitation separately (`weather-strip.tsx:37-72`).
+- A bin without a moisture reading is simply omitted from the bin strip (`crop-desk.tsx:2209-2212`), which reads as dry rather than unmeasured.
+- Rotation is shown three times with different shapes: a per-field line (`crop-desk.tsx:1889-1908`), the selected-field timeline (`1917-2031`) and the history row; the prompt's "one labelled model" is not yet true.
+- The season recap has no per-field net, best/worst decision or "what to try next year" line (`season-recap.tsx:143-184`).
 
 ## Proposed UX
 
-- **Field card (primary):** one card per field with crop and stage, GDD progress, soil water against its band, soil temperature, up to five stress chips (traffic, rain, frost, pest, water), a rotation line with the engine verdict, and one next enabling action button. Everything else moves one layer down.
-- **Season planner:** a three-step wizard - field, crop and variety (with days to maturity and seed rate), then a review showing planting-window position, soil-temp gate, seed cost and expected margin band. Insurance deadline appears as a dated row, not a step, unless it is within seven days.
-- **Harvest panel:** readiness badge, moisture against the dry target, expected shrink, drying cost, storage risk and the combine booking, each labelled estimate until the pass settles.
-- **Bin strip:** each lot is a button with quantity, moisture, grade, holding days and a risk badge; it opens a lot passport with the full history and a "dry", "move" or "sell" action.
-- **Sale ticket:** base price, grade and moisture discounts, fees, haulage and net, each with its source and an estimate/settled marker; the ticket starts as an estimate and updates to settled after delivery.
-- **Recap:** net by field and by enterprise, the best and worst decisions by money and by lesson, and a plain "what to try next year" line.
-- **Empty state:** "No fields planted. Start with one field: pick it, choose a crop, and plant when the soil is warm enough." One button opens the planner.
+- **Crop desk header:** one line - planted fields, acres, distinct crops, days to next phase - with a "Plan the year" primary and a "Sell grain" secondary; the catalog, guide and records fold under an "Explore" disclosure so the working cards stay above the fold.
+- **Season wizard as a real spine:** five steps - Field, Crop and variety, Seedbed, Plant, Watch - then a persistent "season strip" with Harvest, Store and Sell lighting up as the field reaches each stage. Each step carries a one-line "what this does" hint and a reversible Back.
+- **Plant step:** field picker with last crop and rotation verdict; variety picker with maturity; seed rate bounded to the label range with the catalog rate as the default; a window bar (days before/after optimum) and the soil-temperature gate shown as pass or wait; the insurance deadline as one line with Enroll.
+- **Field card:** crop and stage, GDD progress, soil water and temperature, stress chips, rotation history strip with the engine verdict, and a single "next enabling action" button.
+- **Harvest panel:** readiness, moisture against the dry target with the estimate label, expected shrink and drying cost, storage risk and combine booking in one preview before the pass.
+- **Bin strip:** each lot with quantity, moisture, grade, holding days and a risk badge; clicking opens the lot passport (`storage-desk.tsx:168-240`).
+- **Sale wizard:** keep the lot and channel steps, then show the same itemized ticket that will settle: base, grade and moisture discounts, fees, net, per outlet, each row tagged estimate or settled, with the seasonal price band in a side rail.
+- **Primary flow:** map field card -> Crop desk -> Plan the year -> wizard -> field form with the engine preview -> receipt -> field card updates -> Harvest -> Store -> Sell -> ticket -> receipt.
 
 ## Data and server needs
 
-- Extend `desks.crop` (`protocol.ts:936`) with planting-window state, insurance deadline and per-field expected margin if the engine publishes them; `fieldHistory` already flows through (`observation.ts:1205-1210`).
-- Harvest preview fields (moisture, shrink, drying cost, storage risk) must come from the engine as `PreviewResult.details`; `action-dialog.tsx:264-289` will render them once ticket-shaped.
-- Add fee and discount lines to `SaleableLotView` (`desk-views.ts:5-7`) or a settled-ticket projection so the sale ticket can show a source per line.
-- Give `SeasonRecapInput` (`season-recap.ts:42-51`) a per-field or per-enterprise breakdown from the engine's terminal score or records; do not compute a margin in the UI.
-- Mark `daysToNextPhase` as an estimate in the chip, or replace it with an engine-published days-to-stage value.
-- Use the alert's `enablingTool` as the weather suggestion's action instead of the frontend mapping.
-- Keep `redactSeeds` in force; price and yield fields must survive redaction.
+- Expose the planting window position and the soil-temperature gate as preview fields in `PreviewResult.details` (`protocol.ts:4245-4258`) for plant actions, so the wizard can state them before Review.
+- Add an insurance-deadline row to `deadlines` (already a context slice, `protocol.ts:4120-4125`) with its crop scope, and read it in the crop desk.
+- Publish per-field and per-enterprise net in the season recap projection (`season-recap.ts:1-80`); do not sum it in the UI.
+- Return the settled sale lines (base, discounts, fees, net) in the turn result details for `sell_spot`/`sell_direct` so the in-dialog receipt prints the same rows as the estimate.
+- Publish `bin moistureWetBasisPct: null` honestly when a lot has no reading, rather than dropping the lot row.
+- Keep the rotation verdict in one place (`desks.crop.fieldHistory`) and have every card read that single model.
 
 ## Accessibility
 
-- Keyboard path: farm map -> field (Enter) -> desk card -> action -> dialog -> review -> confirm; focus is trapped in `ActionDialog` (`action-dialog.tsx:64`) and must return to the field card.
-- Never colour-only: every stress chip has a word plus a tone (`crop-desk.tsx:150-159`), and the legend must explain the tones.
-- Units always with tabular figures: bu/ac, %, C, mm, $/bu; `formatValue` (`crop-desk.tsx:70-76`) handles cents and percent but not bu/ac or mm.
-- No charts yet in the Crop desk; when GDD, moisture or price charts arrive they need a text summary and a table toggle.
-- Reduced motion removes map transitions and count-ups; numbers are final (`juice.ts:14-21`).
-- 8th-grade copy; the glossary already covers Seedbed, Stand, GDD, Trafficable, Harvest window, Moisture, Dockage, Shrink and Grade (`glossary.ts:21-128`).
+- Keyboard path: farm board field card (Enter) -> Crop desk -> wizard -> dialog -> confirm, with focus trapped (`action-dialog.tsx:86-137`) and returned to the field card.
+- Never colour-only: stress, risk and premium chips each carry an icon and a word (`crop-plan.ts:71-186`); the rotation verdict prints accepted/rejected as words (`crop-desk.tsx:1895-1900`).
+- Units with tabular figures everywhere: bu/ac, %, °C, mm, $/bu; `crop-desk.tsx:90-96` is the formatting point and needs a moisture and money case.
+- GDD, moisture and price charts need a text summary and a table toggle; the rotation timeline (`crop-desk.tsx:1934-1980`) is the existing table pattern.
+- Reduced motion removes the map pulse and count-ups; numbers are final (`global.css:216-263`).
+- 360 px: the wizard is one field per step, the bin strip scrolls inside itself, and the sale ticket wraps its columns (`crop-desk.tsx:2197-2223` is the bin pattern).
 
 ## Player mental model and learnability
 
 - **Prerequisites:** plants need soil, water, light and nutrients; a season has a planting window and a harvest window; grain is sold by quality and weight.
-- **Likely misconception:** harvest equals money. Moisture, grade, storage losses, basis and fees move the net; the sale ticket is the correction and must appear early, not at the end.
+- **Likely misconception:** harvest equals money. Moisture, grade, storage losses, basis and fees all move the net; the sale ticket is the correction and must appear early, not at the end.
 - **First success:** planting one field and seeing it change stage on the board.
-- **Teaching order:** plant -> watch -> scout -> treat -> harvest -> store -> sell, each unlocking only after the previous is understood.
+- **Teaching order:** plant -> watch -> scout -> treat -> harvest -> store -> sell, each unlocked after the previous one is understood.
 - **Safe practice:** practice mode with a forgiving field; a sale can be previewed and cancelled; nothing irreversible without confirm.
 
 ## Usability risks
 
-- **The selected field is stale after a dialog closes** - prevention: the desk header always shows the active field id and crop; recovery: reselect from the board with a visible highlight (`crop-desk.tsx:760` silently falls back to `rows[0]`).
-- **Rain is read as soil water** - prevention: rainfall and the moisture profile are separate chips (`crop-plan.ts:76-147`); recovery: the weather-outlook band in `field-stand-card.tsx`.
-- **A price is read as net** - prevention: the board shows the base quote with a "before discounts and fees" label; recovery: open the ticket preview.
+- **The selected field is stale after a refresh** - prevention: the desk header shows the active field id and crop, and a vanished id prompts a reselect instead of falling back silently (`crop-desk.tsx:1567`); recovery: reselect from the board with a visible highlight.
+- **Rain is read as soil water** - prevention: separate rainfall from the moisture profile on the field card; recovery: the 7-day forecast band (`weather-strip.tsx:37-72`).
+- **A price is read as net** - prevention: the board shows the base quote with a "before discounts and fees" label; recovery: open the ticket preview (`grain-sale-wizard.tsx:152-166`).
 - **A pass is booked on a field that cannot be worked** - prevention: trafficability is shown before the wizard opens; recovery: the refusal names the weather window.
+- **The seed-rate field accepts a rate the variety cannot use** - prevention: bounded input with the label range and a catalog default; recovery: an inline message names the allowed band and the cost difference.
+- **A bin with no moisture reading reads as dry** - prevention: "not measured" on the bin card, never an omitted row; recovery: sample the lot before storing or selling.
 
 ## Emotional experience and pacing
 
 - **Before:** hope and planning energy at the start of the year.
 - **During:** steady attention through the growing season, with spikes at weather events, pest pressure and the harvest crunch.
 - **After:** exhaustion and pride at harvest; satisfaction at the sale; reflection in the recap.
-- **Peak and ending:** the first sale ticket is the peak; the season recap is the ending. Remove helplessness: when a loss happens, show the cause and the option that remains.
+- **Peak and ending:** the first sale ticket is the peak; the season recap is the ending. Remove helplessness: whenever a loss happens, show the cause and the option that remains.
 
 ## Juice and feedback moments
 
-- **Planting pass** (level 2): the field tile fills with the crop colour and the stage chip appears; reduced motion: colour and chip only; sound: a soft engine pass, opt-in.
+- **Planting pass** (level 2): the field tile fills in the crop's colour and the stage chip appears; reduced motion: colour and chip only; sound: a soft engine pass, opt-in.
 - **Frost warning** (level 2): a calm amber card with the affected field and the action; reduced motion: static card; sound: one low note, opt-in.
 - **Harvest completion** (level 3, milestone): the bin gauge fills to the settled bushels and the field turns to stubble; reduced motion: final numbers; sound: a short combine wind-down, opt-in.
-- **First sale ticket** (level 3, milestone): the net counts to its final value line by line, then settles; reduced motion: final ticket; sound: a coin settle, opt-in.
+- **First sale ticket** (level 3, milestone): the net counts to its final value line by line, then settles; reduced motion: final ticket; sound: a coin settle, opt-in. Levels follow `juice.ts:8-12`.
 
 ## Open questions
 
@@ -129,29 +124,16 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - [ ] A yield loss has a named cause, a magnitude and a suggested response.
 - [ ] Harvest previews moisture, shrink, drying cost and storage risk.
 - [ ] A badly stored lot visibly loses value and the bin card explains why.
-- [ ] The sale ticket itemizes every adjustment with estimate versus settled markers.
+- [ ] The sale ticket itemizes every adjustment with estimate-versus-settled markers.
 - [ ] A flowering spray near hives shows the hazard before confirmation.
+- [ ] No raw tool name, JSON or id appears on the crop desk; field, lot and outlet choices are pickers labelled with crop, stage and buyer.
+- [ ] Every number (seed rate, fertilizer rate, mm irrigated, moisture, bushels, $/bu) is bounded, unit-labelled and defaulted where safe; a missing reading says "not measured" rather than zero.
+- [ ] The sale wizard shows the net and each adjustment before confirm, and every pass or sale ends in an in-dialog receipt.
+- [ ] With the sale wizard open: axe is clean for serious/critical violations, the keyboard path reaches every field, and 360 px has no horizontal overflow.
+- [ ] A test names the story: a spray inside the PHI is refused with the interval, and a sale with a moisture discount itemizes that discount.
 
 ## Core dependencies (out of scope)
 
 - Physiological yield, weather generation, disease pressure and nutrient-uptake curves are engine models; the UI displays their results.
 - GDD accumulation, frost dates and hybrid trait values are catalog/engine truth.
 - Moisture shrink, drying physics, grade discounts and elevator settlement are engine authority.
-- Per-field and per-enterprise P&L needs engine attribution; the UI must show "not available" rather than derive it.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
-- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): flower stand/lot detail; unified sale-gate banner across livestock/milk/flower/grain; field-card primitive; ~75 code sentences.
-- **Still open:**
-  - `crop-season-wizard.tsx:25,49-57` is a two-step field/operation picker, not the prompt's one-step-per-decision season plan; crop, variety, seedbed, planting window and insurance deadline are absent.
-  - `season-plan.ts:30-105` `cropPlan` shows field facts and one operation but no expected margin, so "before committing" cannot be answered.
-  - `crop-desk.tsx:100-118` `daysToNextPhase` is a frontend heuristic over `BOUNDS` and `daysToMaturity`, yet `crop-desk.tsx:820-824` presents it as a plain chip with no estimate marker.
-  - `crop-desk.tsx:1095-1142` harvest readiness has no shrink, drying cost or storage-risk number; `crop-plan.ts:338-344` only warns in words.
-  - `crop-desk.tsx:1188-1220` bin rows are not interactive; there is no lot passport, no holding days, no grade and no path to the Storage desk.
-  - `sale-estimate.ts:13-44` has no elevator fees, moisture discount or haulage line, and no source per line; the settled ticket only appears after a delivery is settled.
-  - `season-recap.ts:234-293` is a journal-category count, not a per-field or per-enterprise net; the prompt's "best and worst decisions" has no data source.
-  - `suggestions.ts:91-95` guesses `frost -> spray` and `heat -> irrigate`; the engine's own `enablingTool` is only used in the generic alert loop (`suggestions.ts:291-305`).
-  - `crop-desk.tsx:806-825` puts five chips and a full card stack above the fold; the desk is a long scroll of 12 cards with no hierarchy between "act now" and "reference".
-  - No AI crop view: `AIScreen.tsx` streams logs and `RunDetail.tsx` lists tool names and error codes, with no field grouping or deltas.
-- **Verification:** spot-checked in source: `crop-desk.tsx` (incl. the Rotation & calendar block at :1744) and `crop-season-wizard.tsx` are present and wired.

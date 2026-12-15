@@ -4,103 +4,113 @@
 
 ## Verdict
 
-**Partially supported** - carryover is persisted, decays with organic matter, gates the plant order with a specific refusal and posts a high-carryover alert, but the player sees no residue meter, no crop table, no plant-back row before confirming, and the Pest desk's plant-back chip reads field keys the observation never publishes.
+Partially supported - a `Carryover` field-card chip, a carryover column in the Weed screen and a real plant-back refusal at planting exist, but residue is a bare number with no band or countdown, there is no Soil card or crop table, the refusal is not previewed with an earliest safe date, and the spray that caused it has no history list.
 
 ## What the prompt asks for
 
-- Show herbicide residue as a field meter that decays over time, faster on soils with more organic matter.
-- Make the plant-back restriction concrete: which crops are allowed, how many days remain, and why.
-- Refuse a risky planting with a specific reason and a useful alternative, without destroying anything.
-- Keep the spray that caused it traceable: product, date, field and cost in one history list.
-- Teach patience and rotation as tools, not punishment.
-- Provide a Residue chip after a spray, a Soil detail card, a planting warning, a crop table and a spray history, with an empty state.
+- Herbicide residue as a field meter that decays over time, faster with more organic matter.
+- The plant-back restriction made concrete: which crops are allowed, how many days remain, and why.
+- A risky planting refused with a specific reason and a useful alternative, changing nothing.
+- The causing spray traceable: product, date, field and cost in one history list.
+- Patience and rotation taught as tools, not punishment.
+- A `Residue` chip, a Soil detail card, a planting warning, journal and inbox entries.
+- A crop table with `safe today` / `safe in N days` / `not recommended` and a short reason.
+- Every wait shown with an end date; a missing reading never drawn as clear.
+- Accessibility: keyboard path, bands as words plus icons, a real table, units, reduced motion.
+- An AI cockpit `Planting decision` view with the residue, the required wait and the model's choice.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Residue chip on the field card after a spray | no | no | no | `herbicideCarryover` is persisted (`farmbench/engine/state/field-state.ts:114-118`) but no file in `src/_astro` reads it; only the alert text mentions it (`observe-alerts.ts:2328-2343`) |
-| Soil card: residue, organic matter, days to safe, crop table | no | no | no | Organic matter lives in soil state (`field-state.ts:385`) and is used only for water capacity (`observe-views.ts:3051`); `observe.ts` projects no `herbicideCarryover` or `organicMatterPct` |
-| Planting dialog shows the plant-back row before confirm | partial | partial | no | The gate runs inside `plant_field` (`farmbench/tools/registry/field-work.ts:318-359`) and surfaces only in the generic preview/outcome (`action-dialog.tsx:249-382`) |
-| Refusal names the required days and an alternative | partial | partial | no | The refusal carries `requiredDays`, `elapsedDays`, `carryover` and `enablingTool: advance_one_day` (`field-work.ts:343-358`), but `PLANT_BACK_RESIDUE` has no entry in `CODE_TEXT` (`language.ts:3-30`), so it falls back to `Plant back residue.` (`language.ts:36-38`) |
-| Earliest safe date and countdown | no | no | no | `plantBackWindow` computes a safe day only from field keys like `safeDay`/`plantBackDays`/`appliedDay` (`pest-plan.ts:583-630`); the engine publishes none of them, so the chip in `pest-desk.tsx:980-984` is effectively always absent |
-| Crop table: safe today / safe in N days / not recommended | no | no | no | No per-crop tolerance view exists in the dashboard; `get_crop_guide` returns windows and mechanics only (`observability.ts:1676-1760`) |
-| Spray history traceable to the residue | partial | partial | no | Records and the Crop desk list label checks with PHI/REI/buffer/resistance mode (`crop-desk.tsx:507-563`; `input-plan.ts:551-601`), but nothing links a spray to the carryover it created |
-| Residue decays visibly and the chip clears | no | no | no | Decay is engine-only (`soil.ts:1324-1340`, called from `agronomy.ts:1465-1466`); there is no UI value to watch |
-| Low organic matter warning | no | no | no | The decay rate formula exists (`soil.ts:1338`) but organic matter is not shown anywhere |
-| Empty state "No herbicide residue recorded" | no | no | no | No residue component exists to have an empty state |
+| Residue chip on the field card | partial | partial | no | `Carryover` chip `x residue` from `herbicideCarryover` (`crop-plan.ts:312-320`); it has no band word, no days and no meter, and is a non-interactive span (`crop-desk.tsx:190-230`) |
+| Residue card with band, organic matter, days remaining and last spray | no | no | no | No Soil card exists; organic matter % appears only in spatial telemetry (`grid-telemetry.tsx:226-246`). The Weed screen has a Carryover column (`pest-desk.tsx:1202-1205`, `1269-1273`) with the raw value only |
+| Crop table: safe today / safe in N days / not recommended, with reasons | no | no | no | Nothing lists crops against residue; the planting form's field picker carries no carryover (`entity-choices.ts:38-81`) |
+| Planting dialog with a green/red plant-back row | partial | partial | no | The crop season wizard previews the label plant-back (`crop-season-wizard.tsx:44-55`; `pest-plan.ts:1452-1489`) from `labelGateInputs` (`observe.ts:422-455`), which is the last spray's label interval, not the carryover gate |
+| Risky planting refused with required days and an alternative | partial | partial | no | `plant_field` refuses with `PLANT_BACK_RESIDUE`, `requiredDays`, `elapsedDays`, `carryover` and `enablingTool: advance_one_day` (`field-work.ts:315-360`); the generic preview banner shows the code and sentence (`action-dialog.tsx:475-503`; `outcome-banner.tsx:466-560`) but no safe date or crop alternative |
+| Earliest safe date always shown with the wait | no | no | no | `plantBackWindow` computes a `safeDay` from a published basis but is unused (`pest-plan.ts:768-820`); the carryover gate publishes no end date |
+| Spray history: product, date, field, cost | partial | partial | no | Work-order records exist in `context.records` but the Records dialog is an id browser with search (`records-dialog.tsx:24-45`); the sprayer card shows tank residue, stock and notices, not past applications (`sprayer-hygiene-card.tsx:70-130`) |
+| Decay visible over days and chip clearing | partial | partial | no | The chip value updates with the observation each turn (`crop-plan.ts:312-320`); no countdown, trend or band step. Decay is nightly (`agronomy.ts:1501-1504`; `soil.ts:1334-1353`) |
+| Organic matter effect explained | no | no | no | Decay uses `organicMatterPct` (`soil.ts:1334-1353`) but no surface mentions it |
+| Empty state | partial | partial | no | The Weed screen's "No weed pressure or carryover reported" (`pest-desk.tsx:1177-1181`); no field-level "no residue" card |
+| Refusal in journal and no state change | partial | partial | no | Refusing tools return the same state (`field-work.ts:315-360`); the outcome lands in the action dialog and turn journal, not as an inbox card |
+| AI view of the planting decision | no | no | partial | Pest/weed tools group under one domain in the trace with counts and errors only (`decision-trace.ts:173-248`) |
 
-Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
+Legend: yes = the flow exists and is legible end to end; partial = a generic or incomplete affordance exists; no = nothing in the dashboard.
 
 ## Gaps
 
-- **The state is invisible.** `herbicideCarryover` is written on spray (`crop-operations.ts:1158-1160`) and decayed daily (`agronomy.ts:1465-1466`), but the only player-facing trace is an alert once it reaches 0.4 (`observe-alerts.ts:2328-2343`); below that the player cannot know it exists.
-- **The plant-back chip has no data.** `plantBackWindow` (`pest-plan.ts:583-630`) reads keys the field observation never emits, so the `Plant-back <field> day N` chip is effectively dead UI.
-- **The gate is discovered at the wrong time.** Action availability does not consider carryover; the player fills the planting form, opens the preview and only then meets `PLANT_BACK_RESIDUE` (`field-work.ts:318-359`).
-- **No crop guidance.** The required wait is derived from carryover at 30 days per unit (`application-constraints.ts:428-438`), but no screen says which crops are safe now, which are safe later, or which are not recommended.
-- **The spray source is untraceable.** The residue alert points at `get_crop_guide`, which has no residue content (`observability.ts:1676-1760`); the history list never links a residue value to the product and day that created it.
-- **The word "carryover" is overloaded.** The Finance desk's `carryover` is a work-order overdue/paused report (`observe.ts:3055-3076`; `finance-desk.tsx:809-908`), and `run_residue_test` is a grain-lot lab screen (`food-safety-residue-lab.ts:52-74`). Neither is herbicide residue in soil, and a player searching by name will land on the wrong one.
-- **No glossary anchor.** `plant-back`, `carryover` and `residue` are absent from `glossary.ts`; only PHI is defined (`glossary.ts:141-147`).
-- **Organic matter is hidden.** The prompt's lever (more OM, faster decay) cannot be taught when `organicMatterPct` is never shown.
+- Residue is a bare 0-1 number on a chip and a table cell. There is no meter, no band (`clear` / `low` / `caution` / `restricted`), no days-to-safe and no last spray.
+- The plant-back days the engine enforces (`carryoverPlantBackDays` = 30 days per unit, `application-constraints.ts:428-445`) are never shown before the player commits; they appear only in a refusal payload.
+- The planting preview reads the spray label's plant-back (`labelGateInputs`, `observe.ts:422-455`), not the carryover gate at `field-work.ts:315-360`, so a player can see a green label row and still be refused by residue.
+- No earliest safe date is ever rendered. `plantBackWindow` exists but nothing calls it (`pest-plan.ts:768-820`).
+- No crop table, and the field picker cannot rank or mark fields by residue (`entity-choices.ts:38-81`), so "what can I plant today" cannot be answered.
+- The refusal names a code and a sentence but no alternative crop and no `Wait until day N`; its enabling tool is `advance_one_day` (`field-work.ts:355-358`), which is truthful but doesn't teach patience or rotation.
+- Organic matter drives decay (`soil.ts:1334-1353`) but is invisible outside spatial telemetry (`grid-telemetry.tsx:226-246`), so the lesson "more organic matter clears faster" cannot land.
+- The spray that caused the residue is not traceable in one list: no product, date, field and cost together. The Records dialog lists ids only (`records-dialog.tsx:24-45`).
+- The chip never animates or steps down a band, so there is no sense of the countdown falling.
+- The AI trace cannot show the residue, the required wait or the model's choice; it only counts pest-domain calls (`decision-trace.ts:173-248`).
 
 ## Proposed UX
 
-- **`Residue` chip** on the field card after a spray: a small flask glyph and a band word (`clear`, `low`, `caution`, `restricted`), with `safe for corn in 9 d` as the secondary text. It clears in place when the field is safe, with no celebration.
-- **Soil card** (Field detail -> Soil, also linked from the chip):
-  - A horizontal residue meter with band words and the numeric index to two decimals, plus `from Broadleaf herbicide, day 142`.
-  - Organic matter `3.1%` with the plain note `More organic matter clears residue faster`.
-  - `Safe to plant from day 157` as an absolute date, not a bare count.
-  - A **crop table**: Crop | Status (`Safe today`, `Safe in 9 days`, `Not recommended`) | Why, sorted safe-today first.
-- **Planting dialog row:** above Confirm, a single row that is green `Plant-back met` or red `Plant-back not met - 28 days required, 9 left`, with `Safe on day 157`, `Plant a tolerant crop` and `Wait` actions. The plant action itself is disabled with the same sentence rather than opening a doomed form.
-- **Spray history:** Date | Product | Field | Acres | Cost | Residue after, each row linking to the Soil card at that point in time.
-- **Primary flow:** spray -> chip appears -> plan next crop -> chip and dialog row say `restricted for corn` -> open the table -> choose a tolerant crop or wait -> plant -> receipt confirms `Plant-back met at 0.12`.
-- **Empty state:** `No herbicide residue recorded on this field.` with the note that a spray starts one.
+- **Residue chip (field card):** `Residue 0.42 · restricted` with a band word and a tiny bar; clicking opens the Soil card. The chip is a button, not a span.
+- **Soil card (Pest desk and field detail):** a residue meter with band (`clear`, `low`, `caution`, `restricted`), organic matter %, `days to safe planting: 9`, the last spray (`Glyphosate · Field 4 · day 148 · 2,100¢`), and one line: "More organic matter clears residue faster."
+- **Crop table:** crop rows with `Safe today`, `Safe in 9 days`, or `Not recommended`, each with a short reason (`plant-back 12 of 30 days`) and the nearest tolerant crop.
+- **Planting dialog:** a plant-back row that is green `Plant-back met` or red `Plant-back not met - 28 days required, 9 days left`, the earliest safe date beside the date input, and the date input bounded from today to that date.
+- **Refusal:** stays in the dialog as a row, with `Plant a tolerant crop` and `Wait until day 157` as buttons, and the field unchanged.
+- **Spray history:** date, product, field, acres, cost, and a link to the residue it created.
+- **Countdown:** the days-left number steps down each day and the band can step down with it; the chip fades when the band reaches `clear`.
+- **Empty state:** "No herbicide residue recorded on this field."
+- **Primary flow:** residue chip -> Soil card -> crop table -> planting dialog -> green row and receipt, or red row and alternatives -> wait -> chip clears.
 
 ## Data and server needs
 
-- Project `herbicideCarryover` per field, plus `organicMatterPct`, in the field observation (`observe.ts` FieldObservation beside `soilWaterMm:990` and `ph:1155`).
-- Project the last spray that touched each field (product, day, acres, cost) from completed spray work orders, and the per-crop tolerance list and plant-back days used by the gate (`application-constraints.ts:428-445`).
-- Return the plant-back gate in the action's availability or a dry-run preview so the dialog can show the row before confirm (`field-work.ts:318-359`), with `safeDay` and `daysLeft`.
-- Add `PLANT_BACK_RESIDUE` and its enabling sentence to `CODE_TEXT` (`language.ts:3-30`) so the refusal is plain.
-- Scope or rename the Finance `carryover` slice and the lot `run_residue_test` so the three "residue/carryover" meanings do not collide (`observe.ts:3055-3076`; `food-safety-residue-lab.ts:52-74`).
-- Add `plant-back`, `carryover` and `residue` glossary entries with the PHI entry (`glossary.ts:141-147`).
+- Publish `carryoverPlantBackDays` and the field's residue-derived safe day (the engine has both, `application-constraints.ts:428-445`; `plantBackWindow` can consume them, `pest-plan.ts:768-820`) in the field observation.
+- Publish the applied day of the last chemical pass so elapsed days and an end date are engine facts, not UI arithmetic (the gate already computes `elapsed` from completed spray orders, `field-work.ts:327-343`).
+- Publish organic matter % on the field observation (it is in `field.soil`, used at `agronomy.ts:1501-1504`).
+- Publish the crop tolerance list per residue as catalog data; today no crop row can say "not recommended" because no list exists frontend-side.
+- Return residue at planting in the completion details so the receipt can state it (the settlement already updates `herbicideCarryover`, `crop-operations.ts:1155-1165`).
+- Unify the two plant-back gates (label interval at `observe.ts:422-455` and carryover at `field-work.ts:315-360`) into one published row so the preview and the refusal cannot disagree.
+- Keep residue decay and plant-back days as engine rules; the UI shows bands and dates.
 
 ## Accessibility
 
-- Bands use words, an icon and colour; the residue index is also a number.
-- The crop table is a real table with a caption, headers and row descriptions; status uses text, not coloured cells alone.
-- Units everywhere: `days`, `%`, `¢`, `acres`; dates are `day N` or the calendar date shown elsewhere in the shell, consistently.
-- Keyboard path: field card -> Soil card -> crop table row -> planting dialog -> alternative action; focus returns to the chip on cancel.
-- Reduced motion: the countdown updates without animation; the chip disappears instantly.
-- The planting row is an `aria-live="polite"` status so a change from red to green is announced.
+- Keyboard path: residue chip -> Soil card -> crop table -> planting dialog -> date input -> confirm; the generic wizard has no Escape handler or focus return (`game-flows.tsx:252-330`).
+- Bands use words and icons; the meter is also numeric, and the days-left value is always text.
+- The crop table is a real table with headers and row reasons (`pest-desk.tsx:1184-1284` is the model).
+- Units: days, %, ¢, acres.
+- Reduced motion: the countdown updates without animation; the chip clears instantly.
+- At 360 px the crop table becomes stacked rows and the dialog has no horizontal overflow; rows and confirm keep 44 px targets.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows a spray can persist in soil and that crops differ in tolerance.
-- **Likely misconception:** once the spray is done, planting is free. Residue keeps a plant-back window open, and it decays faster on soils with more organic matter.
+- **Likely misconception:** once the spray is done, planting is free. Residue keeps a plant-back window open, and it decays faster with more organic matter.
 - **First success:** read the residue chip, open the Soil card, and plant a tolerant crop (or wait) with the plant-back row green.
 - **Teaching order:** the residue chip after a spray, the Soil card and crop table, the planting gate, then rotation and organic matter.
 - **Safe practice:** the first tainted field is small and the crop table suggests a tolerant crop, so the student can still plant something.
 
 ## Usability risks
 
-- **Planting into the restriction window** - prevention: the dialog shows a red `Plant-back not met - 28 days required, 9 left` row and the action is disabled before the form; recovery: `Plant a tolerant crop` or `Wait until day 157`.
-- **Reading the wait as a bare number** - prevention: every wait carries an end date; recovery: the Soil card counts the days down and clears the chip.
-- **Forgetting which spray caused it** - prevention: the residue card names the last spray; recovery: the spray history links each entry to the residue it created.
-- **Trusting a low residue number as safe** - prevention: the band word and the per-crop table qualify the number, and low organic matter is flagged as slow decay; recovery: the table recalculates days per crop.
+- **Planting into the restriction window** - prevention: the red row with required and remaining days before confirm; recovery: `Plant a tolerant crop` or `Wait until day 157`.
+- **Reading the wait as a bare number** - prevention: every wait carries an end date; recovery: the Soil card counts down and clears the chip.
+- **Forgetting which spray caused it** - prevention: the Soil card names the last spray; recovery: the history links each entry to the residue it created.
+- **Trusting low organic matter as safe** - prevention: the card warns that low organic matter slows decay; recovery: the crop table recalculates the days.
+- **A missing residue reading read as clear** - prevention: an unmeasured field says `residue not measured` and the gate stays closed; recovery: scout or wait for the next reading.
+- **A `not recommended` row with no reason** - prevention: every restricted row names the product and the days it still needs; recovery: the row offers the nearest tolerant crop.
 
 ## Emotional experience and pacing
 
 - **Before:** mild anxiety at the residue chip in spring.
 - **During:** careful comparison of crops and dates.
-- **After:** relief when the planting row turns green; patience when waiting is the right call.
-- **Peak and ending:** a legal planting with a receipt is the peak; the chip clearing is the ending. Remove the feeling that the game is punishing a past, forgotten mistake.
+- **After:** relief when the planting row turns green; patience when waiting is right.
+- **Peak and ending:** a legal planting with a receipt is the peak; the chip clearing is the ending. Remove the feeling that the game punishes a forgotten mistake.
 
 ## Juice and feedback moments
 
-- **Planting passes the gate** (level 2): the plant-back row turns green and the seed icon lands on the field, skippable; reduced motion: instant row change; sound: none.
-- **Countdown day ticks** (level 1): the days-left number decreases and the band may step down; reduced motion: same; sound: none.
-- **Chip clears** (level 1): the residue chip fades from the field card with the sentence `Residue cleared - safe to plant`; reduced motion: instant removal; sound: none.
+- **Planting passes the gate** (level 2): the plant-back row turns green and the seed icon lands on the field; reduced motion: instant row change; sound: none.
+- **Countdown ticks** (level 1): the days-left number decreases and the band may step down; reduced motion: same; sound: none.
+- **Chip clears** (level 1): the residue chip fades from the field card; reduced motion: instant removal; sound: none.
 
 ## Open questions
 
@@ -112,30 +122,18 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 
 - [ ] A student can see residue and the earliest safe planting date without reading JSON or a tool name.
 - [ ] The planting dialog shows the plant-back check and the crop's status before confirming.
-- [ ] A restricted planting is refused with the required days and an alternative.
-- [ ] A safe planting succeeds and is receipted.
+- [ ] A restricted planting is refused with the required days, the remaining days and an alternative.
+- [ ] A safe planting succeeds and is receipted with the residue at planting.
 - [ ] Residue decays visibly over days and clears the chip.
 - [ ] The spray that caused the residue is traceable in history.
 - [ ] The refusal appears in the journal and changes nothing.
+- [ ] No raw tool name, JSON or crop id appears as the only player label.
+- [ ] The planting date is bounded to the safe window, and a bare day count is never rendered without an end date; a test names it.
+- [ ] An unmeasured residue is never drawn as clear; a test names that the gate stays closed.
+- [ ] At 360 px the crop table and dialog have no horizontal overflow, 44 px targets and axe is clean.
 
 ## Core dependencies (out of scope)
 
-- Residue decay rates, plant-back days per unit and crop tolerance lists are engine and catalog rules (`application-constraints.ts:428-445`; `soil.ts:1324-1340`).
-- Organic matter effects on decay are engine calibration (`soil.ts:1338`).
-- Injury to a planted crop from carryover is engine yield modelling (`crop-completion.ts:810-831`; `yield.ts:363-377`).
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
-  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: field risk chips, crop-protection drawer, handling profile, planting preview, perennial hub fixes, weed screen, rotation timeline.
-- **Still open** (this report's own Gaps):
-  - **The state is invisible.** `herbicideCarryover` is written on spray (`crop-operations.ts:1158-1160`) and decayed daily (`agronomy.ts:1465-1466`), but the only player-facing trace is an alert once it reaches 0.4 (`observe-alerts.ts:2328-2343`); below that the player cannot know it exists. - still open
-  - **The plant-back chip has no data.** `plantBackWindow` (`pest-plan.ts:583-630`) reads keys the field observation never emits, so the `Plant-back <field> day N` chip is effectively dead UI. - still open
-  - **The gate is discovered at the wrong time.** Action availability does not consider carryover; the player fills the planting form, opens the preview and only then meets `PLANT_BACK_RESIDUE` (`field-work.ts:318-359`). - still open
-  - **No crop guidance.** The required wait is derived from carryover at 30 days per unit (`application-constraints.ts:428-438`), but no screen says which crops are safe now, which are safe later, or which are not recommended. - still open
-  - **The spray source is untraceable.** The residue alert points at `get_crop_guide`, which has no residue content (`observability.ts:1676-1760`); the history list never links a residue value to the product and day that created it. - still open
-  - **The word "carryover" is overloaded.** The Finance desk's `carryover` is a work-order overdue/paused report (`observe.ts:3055-3076`; `finance-desk.tsx:809-908`), and `run_residue_test` is a grain-lot lab screen (`food-safety-residue-lab.ts:52-74`). Neither is herbicide residue in soil, and a player searching by name will land on the wrong one. - still open
-  - **No glossary anchor.** `plant-back`, `carryover` and `residue` are absent from `glossary.ts`; only PHI is defined (`glossary.ts:141-147`). - still open
-  - **Organic matter is hidden.** The prompt's lever (more OM, faster decay) cannot be taught when `organicMatterPct` is never shown. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- Residue decay rates, plant-back days per unit and crop tolerance lists are engine and catalog rules (`soil.ts:1334-1353`; `application-constraints.ts:428-445`).
+- Organic matter effects on decay are engine calibration (`soil.ts:1334-1353`).
+- Injury to a planted crop from carryover is engine yield modelling (`agronomy.ts:1036-1108`).

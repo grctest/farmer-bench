@@ -1177,14 +1177,9 @@ export function fieldCropQuality(
   return { cropId, blightPressure: clamp(blightPressure, 0, 1) };
 }
 
-/**
- * Multiplier on the storability-derived monthly loss for a root lot held
- * outside the published potato cellar band (4-10 C / 90-95% RH). Purpose: warm
- * or dry holding accelerates rot instead of staying advisory catalog text.
- * Owner: crop quality; Sync: the band tracks the `potato` profile in
- * catalog/data/grain-handling.json and absent readings return exactly 1 so
- * legacy lots keep the neutral storability-only path.
- */
+/** Multiplier on the storability-derived monthly loss for a root lot held outside
+ * the potato cellar band (4-10 C / 90-95% RH): warm or dry holding accelerates rot.
+ * Absent readings return exactly 1 (neutral storability-only path). */
 export function rootCellarConditionMultiplier(
   temperatureC: number | undefined,
   relativeHumidityPct: number | undefined,
@@ -1266,11 +1261,8 @@ export function advanceStoredCropQuality(
   let changed = false;
   const next = lots.map((lot) => {
     const quality = lot.storageQuality;
-    // Ornamental bunches decay by vase life, not by grain number or produce
-    // rot. Purpose: a cold-held flower lot must downgrade monotonically from
-    // its persisted snapshot without ever acquiring a US-number or rotted
-    // label. Owner: crop quality; Sync: grade ladder from `FLOWER_GRADES`,
-    // holding conditions from the lot's storage-quality record.
+    // Ornamental bunches decay by vase life, not grain number or produce rot: a cold-held
+    // flower lot downgrades monotonically without ever acquiring a US-number or rotted label.
     if (quality?.handlingClass === FLOWER_HANDLING_CLASS) {
       const flower = quality.flowerQuality;
       if (
@@ -1669,11 +1661,8 @@ export const ROTATION_PATHOGEN_HOST_GROUPS: Readonly<Record<string, string>> = {
   // Cut flowers share the Sclerotinia host group with sunflower and dry bean,
   // so a tight rotation across any of the three prices succession pressure.
   cut_flowers: 'sclerotinia',
-  // Perennial fruit blocks are soilborne-inoculum hosts. Purpose: succession
-  // after an orchard/vineyard/berry block prices pressure through the same
-  // host-group path as annual rotations. Owner: crop quality (host map only);
-  // Sync: block stand health itself is owned by perennial-blocks; this map
-  // only names the shared inoculum groups block successors read.
+  // Perennial fruit blocks are soilborne-inoculum hosts: succession after one prices
+  // pressure through the same host-group path as annual rotations.
   apple: 'orchard_replant',
   peach: 'orchard_replant',
   cherry: 'orchard_replant',

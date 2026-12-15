@@ -4,129 +4,135 @@
 
 ## Verdict
 
-**Partially supported** - the Manual Weather card already renders a forecast band and spray/harvest/outdoor chips, and the Info desk aggregates forecast skill, but nothing is labelled station-backed, the Guided Farm shows one weather line, and no work-window decision is visibly traced to an instrument.
+**Partially supported** - the weather strip already shows a temperature band, seeded-estimate labels and today's spray/harvest/outdoor windows, and the Info desk has a forecast-skill audit, but no surface is station-backed, the Shop cannot sell a station, and the work-window reasons, enabling actions and any future-day verdict are dropped before the player sees them.
 
 ## What the prompt asks for
 
-- Buy and install one farm-wide weather station - no field picker - with price, accuracy, install hours and lifetime visible.
-- Tighten the published weather and forecast band from the station's accuracy, and label every affected read as station-backed.
+- Buy and install one farm-wide station - no field picker - with price, accuracy, install hours and lifetime visible.
+- Tighten the published weather and forecast error band from the station's accuracy, and label every affected read as station-backed.
 - Change at least one real decision: work-window flags, forecast-skill review, scouting timing or irrigation timing.
-- Post the expense once, persist the station through the year boundary, count residual in NAV once, and show the enabling tool when absent.
-- Refuse a duplicate install kindly and explain that one station covers the farm.
+- Post the purchase once, persist the station through the year boundary, count its residual in NAV once, and show the enabling tool when it is absent.
+- Refuse duplicate installs kindly and explain that one station covers the farm.
+- Guided Farm: a Weather card with a station-backed chip and forecast confidence, spray/bale/irrigate chips, and a "Buy a weather station" suggestion when forecasts are default quality.
+- Manual: Shop -> Sensors & Information, My sensors, a Weather panel with forecast, confidence and skill audit, and work forms that read the flags.
+- AI cockpit: a trace of reading the forecast, noting the confidence band and choosing a work window or deferring.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Station in a shop with price, accuracy, install hours, lifetime | no | no | no | No sensors tab in the shop (`shop-dialog.tsx:8-33`); `buy_sensor` is a humanised specialist form (`action-catalog.ts:1250-1264`) |
-| Farm-wide install, no field picker | partial | yes | partial | Farm-wide devices skip the field requirement (`info-economy.ts:305-311`), but the form neither says "farm-wide" nor explains why no field is asked |
-| Duplicate station refused kindly | partial | partial | no | `DUPLICATE_SENSOR` is returned by the engine (`info-economy.ts:325-340`); the player sees a bare code sentence in the outcome banner |
-| Tightened band and station-backed label on affected reads | no | partial | no | The Weather card renders a single `forecastBand.band` chip (`weather-card.tsx:109-113`) with no source, before/after or "station-backed" wording |
-| Work-window flags with reasons | no | partial | no | Spray/harvest/outdoor chips with a `code` tooltip (`weather-card.tsx:136-154`); no baling flag and no next-good-window line |
-| Forecast-skill audit | partial | partial | no | Info desk table of forecasts, resolved and mean error per topic with a small-sample note (`info-desk.tsx:734-791`, `sensor-plan.ts:385-426`) |
-| Empty state offering the station | no | no | no | No weather empty state exists; the Guided Farm summary simply omits weather when undefined (`farm-summary.tsx:83-87`) |
-| Persist through the year and count once in NAV | partial | partial | no | Sensors persist in `info.sensors`; a `sensors` NAV bucket exists (`observability.ts:1417`) but no residual is published to the UI (`info-desk.tsx:246-264`) |
-| Visible decision change | no | partial | no | The chips exist, but no before/after or "this changed because of the station" is recorded anywhere |
+| Shop card with price, accuracy, install hours, lifetime | no | no | no | No Sensors tab (`shop-dialog.tsx:8-23`); the station row exists only in the engine catalog (`info-sensors.ts:72-83`) and the raw `get_sensors` payload (`info-economy.ts:429-465`) |
+| Buy and install farm-wide, no field picker | partial | partial | no | Buy is reached from a field or selected entity (`field-desk.tsx:1383-1391`; `selected-entity.tsx:87-92`); the engine ignores a field for a farm-wide device (`info-economy.ts:322-334`) but no one-click farm-wide flow exists |
+| Station-backed chip on affected reads | no | no | no | No station label in `weather-strip.tsx` or `info-desk.tsx`; `WeatherView` carries no station or confidence field (`protocol.ts:3234-3237`) |
+| Tightened band from station accuracy | partial | partial | no | 7-day outlook shows a temperature p10-p90 band and "estimate · seeded" (`weather-strip.tsx:50-54`, `:161-173`); the station multiplier is applied to advice (`info-sensors.ts:252-256`; `info-advice.ts:544-550`) and published as `marketSensorMultiplier` (`info-advice.ts:770-785`) but never shown |
+| Work-window flags for spray / bale / irrigate | partial | partial | no | Only spray, harvest and outdoor are projected, today only (`observe-views.ts:2306-2315`; `weather-strip.tsx:143-158`); the engine assesses exactly those three (`work-windows.ts:189-194`) |
+| Work-window reasons and next good window | partial | no | no | The engine produces reasons, codes and `enablingTool` (`work-windows.ts:235-292`); the projection keeps only status and code (`observe-views.ts:2306-2315`); the strip states no future-day verdict is published (`weather-strip.tsx:155-157`) |
+| Forecast-skill audit | no | partial | no | Info desk Skill tab shows forecasts, resolved and mean error per topic with a small-sample note (`info-desk.tsx:2049-2117`; `sensor-plan.ts:539-588`); no link from the weather surface |
+| My sensors row for a farm-wide device | no | partial | no | The Field column reads "farm-wide" (`info-desk.tsx:1464-1496`); the field desk lists farm-wide devices separately (`field-desk.tsx:1640-1650`) |
+| Empty state with the enabling purchase | no | no | no | The strip returns null when weather is absent (`weather-strip.tsx:73-74`); no "no station" card exists |
+| Duplicate refusal explaining one covers the farm | no | partial | no | The engine guard refuses before cash (`info-economy.ts:335-358`); the copy is "That field already carries this device. One probe per field" (`language.ts:195-196`), wrong for a farm-wide station |
+| Persist, age, residual in NAV once | partial | partial | no | `sensorRows` computes expiry and days left (`sensor-plan.ts:82-160`); residual is summed in the Info desk (`info-desk.tsx:1176-1194`, `:1499-1504`); the NAV bucket is engine-side (`scoring.ts:384-403`); no weather link |
+| AI trace of forecast -> confidence -> window | no | no | partial | Rounds group tool names and error codes (`decision-trace.ts:76-160`; `decision-trace-panel.tsx:165-247`); no confidence or work-window context |
 
-Legend: **yes** = the surface exposes the requirement with real state; **partial** = reachable but generic, incomplete or buried; **no** = absent.
+Legend: **yes** = the flow exists and is legible end to end; **partial** = a generic or incomplete affordance exists; **no** = nothing in the dashboard.
 
 ## Gaps
 
-- The only real Weather card lives in Manual (`PlayScreen.tsx:522`); the Guided Farm reduces weather to `high/low · rain · today` (`farm-summary.tsx:83-87`), so the mode that teaches never shows the forecast band or the work windows.
-- `WeatherView.today` is typed `unknown` (`protocol.ts:1163-1166`), so the component digs into `forecastBand` and `workWindow` with `asRecord` (`weather-card.tsx:73-75`); the band exists but has no unit, source or interval semantics.
-- Nothing distinguishes a station-backed read from a default read: the station's `noiseMultiplier` is applied in `weatherSensorMultiplier` (`info-sensors.ts:234-240`) and in the weather tool's interval tightening (`observe.ts:536-568`), but the UI cannot say so.
-- No work-window reason is shown beyond a tooltip code (`weather-card.tsx:143-147`), and there is no "next good window in N days" line, so the flag can flip without the player knowing why.
-- The station is not connected to any suggestion: the Shop suggestions and plan queue have no weather-instrument card, and `suggestions.ts` only maps frost/heat alerts to spray/irrigate.
-- The forecast-skill audit is buried in the Info desk and has no entry point from the Weather card; it also cannot say whether the station improved the forecast it audits.
-- No empty state explains the default band or names `buy_sensor` as the enabling tool, though the engine publishes exactly that kind of pointer elsewhere (`observe.ts:616`).
-- The baling work window is missing from the chip trio (`weather-card.tsx:137`), although the prompt names baling explicitly.
+- The station cannot be discovered or bought deliberately. There is no Sensors & Information shop tab (`shop-dialog.tsx:8-23`) and no farm-wide install entry; a player must open a field's sensor button and find the station in a picker.
+- Nothing is station-backed. The weather strip does not know a station exists, and `WeatherView` has no station or confidence field (`protocol.ts:3234-3237`), so the chip cannot be rendered honestly yet.
+- The station's real effect is invisible: it multiplies weather and market advice noise (`info-sensors.ts:252-256`; `info-advice.ts:544-550`) and the advice result publishes the multiplier and, for price only, before/after bands (`info-advice.ts:770-800`), but no advice panel shows them.
+- Work windows are thin: spray, harvest and outdoor, today only (`weather-strip.tsx:143-158`). Reasons and enabling tools exist in the engine (`work-windows.ts:235-292`) but are stripped by the projection (`observe-views.ts:2306-2315`); baling and irrigation have no flag at all.
+- The 7-day outlook publishes precipitation bands on the wire (`protocol.ts:3224-3233`) but renders only the temperature band (`weather-strip.tsx:50-54`); rain uncertainty is dropped.
+- `WeatherView.today` is `unknown` (`protocol.ts:3235`) and the strip parses it by convention (`weather-strip.tsx:75-85`); every field is defensive.
+- The skill audit exists but is buried in the Info desk and is not linked from the weather surface; it also aggregates forecast records rather than showing the station's own effect.
+- The duplicate message is written for a field probe (`language.ts:195-196`), contradicting the farm-wide mental model.
+- An expired station has no visible consequence on the weather panel; the field strip says "expired" but the forecast does not say it fell back to the default band.
+- There is no empty state naming the purchase as the next action, and no Guided suggestion when forecasts are default quality (`suggestions.ts:100-269`).
+- The residual NAV note is a record-field sum in the Info desk (`info-desk.tsx:1176-1194`) with no link to the finance NAV panel.
 
 ## Proposed UX
 
-- **Guided Farm Weather card** in the header/plan queue: today with icon, temperature, rain chance and amount, wind; an error band per value (`18 °C ± 2`); a `station-backed` or `default band` chip; and three work-window rows for spray / bale / irrigate with a flag word, a reason sentence and the next good window.
-- **Station empty state:** "Forecasts use the broad default band. A farm weather station ($650, 4 owner hours) sharpens them." with Buy and Details; after purchase the chip flips and the band visibly narrows with a one-line before -> after.
-- **Work-window card:** each operation as `good / marginal / blocked`, its reason in plain words ("wind 7 m/s is too high for spraying"), and the day the window reopens. A changed flag after install gets a one-time "changed by the station" marker.
-- **Forecast-skill audit** reachable from the Weather card: forecast versus actual per day, bias and mean error, a confidence word, and an honest "small sample" note; a station-backed audit row says the band came from the station.
-- **Shop card:** "Farm weather station - covers the whole farm, no field needed", price, band improvement, install hours, lifetime, and the NAV note. Install is one click with a receipt.
-- Primary flow: Weather card -> empty state -> station card -> one-click install -> band narrows -> a work-window flag changes with its reason -> the audit confirms over the season.
+- **Weather card** in the farm summary beside the existing strip: a confidence chip ("station-backed" or "default band"), the run regime and hazard chips already present (`weather-strip.tsx:97-141`), and three work-window chips - Spray, Bale, Irrigate - each with a word (good / marginal / blocked), a reason sentence and a next-good-window line when the engine publishes one. With no station, one suggestion: "Buy a weather station - $650 sharpens every forecast."
+- **Weather panel (Manual):** today and the next days with temperature, rain chance and amount, wind and humidity, each with its band or "uncertainty not published", a station-backed badge on affected values, and a link to the skill audit.
+- **Work-window card:** one row per operation with flag, reason ("wind 7 m/s - too high for spraying"), next good window, and a footer that says "today only" when no future verdict exists.
+- **Shop -> Sensors & Information:** the station card with price, accuracy ("weather and forecast error ×0.5"), install hours, lifetime, "covers the whole farm", and a details expander. Buy opens a one-click install with a receipt (cash before/after, 4 owner hours, lifetime end day, NAV note).
+- **Duplicate path:** "You already have a farm weather station (installed day X). One covers the whole farm." with a link to My sensors; no cash is taken.
+- **My sensors:** the station row with install date, lifetime, status and "farm-wide", plus Replace when expired.
+- **Expired state:** the weather card shows "default band - station expired" with Replace; the band visibly widens rather than silently changing.
+- **Empty state:** "No weather station. Forecasts use the default band; a station costs $650 and sharpens them."
+- **Primary flow:** notice a flip-flopping window -> suggestion opens the station card -> one-click install -> receipt -> the band narrows and the station chip appears -> the next window decision cites the station -> the skill audit shows whether it helped.
 
 ## Data and server needs
 
-- A typed `WeatherView` today payload: temperature, rain chance and amount, wind, each with value, unit, band and source (`default` or `station`), plus `workWindow` entries with status, reason and next-good day (`protocol.ts:1163-1166`).
-- A `WeatherStationView` on the info slice: installed station, install day, lifetime left, noise multiplier and the reads it affects (`observe.ts:2444-2480`).
-- Forecast-skill rows that carry the band source, so the audit can separate station-backed and default forecasts (`sensor-plan.ts:385-426`).
-- `residualCents` for the station in the NAV projection so the Info desk residual line is real (`info-desk.tsx:532-537`).
-- Protocol: extend the weather view and the bounded `information` desk (`protocol.ts:943`); no new engine rules are needed.
+- `WeatherView` (`protocol.ts:3234-3237`) needs a station-backed or confidence field, or the panel must read installed sensor rows and the published multiplier separately; `today` should be typed instead of `unknown`.
+- Publish work-window reasons and `enablingTool` (`work-windows.ts:235-292`) alongside status and code (`observe-views.ts:2306-2315`); a future-day or next-good-window verdict is engine-owned.
+- Surface `errorBandBeforeSensor`, `errorBandAfterSensor` and `marketSensorMultiplier` (`info-advice.ts:770-800`) in the advice panel, and publish before/after bands for weather topics, not just price.
+- Expose `SENSOR_CATALOG` (`info-sensors.ts:34-91`) to the Shop projection.
+- Render the already-published precipitation and humidity bands (`protocol.ts:3224-3233`); no server change is needed for those.
+- Join the residual NAV value to the finance NAV bucket (`scoring.ts:384-403`) instead of summing record fields (`info-desk.tsx:1176-1194`).
+- Type `DeskViews.information` (`protocol.ts:2438` is `unknown`) so the weather and skill cards stop re-sniffing raw records.
 
 ## Accessibility
 
-- Every weather value is a number with unit and band, and the source is a word plus icon, not a colour.
-- Work-window flags are text plus icon plus colour, with the reason as visible copy rather than a `title` tooltip.
-- The skill-audit table keeps its caption and gets a text summary; the band comparison is not shown only as a chart.
-- Reduced motion disables weather icon animation and band tweens; the final values are identical.
-- Purchase receipt is announced politely and focus returns to the Weather card.
+- Forecast values are numbers with units and bands ("12-18 °C, 80% band"), never colour-only; missing uncertainty is the words "not published", not a blank.
+- Work-window flags use text + icon + colour, and the reason is always a full sentence, not a code.
+- The skill-audit table has a caption and a text summary ("mean absolute error 1.8 °C over 12 resolved forecasts - small sample").
+- The purchase dialog traps focus, Escape closes it, and focus returns to the station card; the receipt is announced politely.
+- At 360 px the forecast rows and the skill table stack without horizontal overflow and every target is 44 px; Tab order is station card -> confirm -> receipt.
+- The weather panel is axe-clean for serious/critical violations, and each work-window chip's accessible name matches its visible text plus reason ("Spraying blocked - wind 24 km/h").
+- Reduced motion disables weather-icon animation; the numbers, bands and station chip remain.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows weather gates spraying, baling and irrigation, and that forecasts are guesses.
-- **Likely misconception:** the station reveals exact weather. Every read keeps its band and a confidence word, and the audit is the proof that forecasts can be wrong.
-- **First success:** install the station, then see one work-window flag change with a reason and a station-backed chip.
-- **Teaching order:** the band, the station, the work-window flags, then the skill audit.
-- **Safe practice:** no field binding, a one-click install, and the band comparison shown before cash is committed.
+- **Prerequisites:** the student knows weather gates spraying, baling and irrigation, and that a forecast is not a measurement.
+- **Likely misconception:** the station reveals exact weather. It only narrows the band, so the confidence word must stay beside every value.
+- **First success:** install the station and watch one work-window flag stabilize or flip with a station-backed chip.
+- **Teaching order:** the forecast band, the station, the work-window flags, then the forecast-skill audit.
+- **Safe practice:** there is no field binding, the purchase preview shows the NAV note, and install is one click with a receipt.
 
 ## Usability risks
 
-- **Trying to install per field** - prevention: "covers the whole farm - no field needed" on the card and in the confirm; recovery: there is no field picker at all.
-- **Buying a second station** - prevention: the Weather card shows the installed station and its chip; recovery: the duplicate sentence with a link and no cash taken.
-- **Mistaking the band for certainty** - prevention: band plus confidence word beside every value; recovery: the skill audit shows past forecast error.
-- **Ignoring the audit** - prevention: a "How good is the forecast?" link on the Weather card; recovery: a summary with an honest small-sample note.
+- **Trying to install per field** - prevention: "farm-wide - no field needed" on the card; recovery: the install has no field picker at all.
+- **Buying a second station** - prevention: My sensors shows the existing one; recovery: the duplicate message links to it and takes no cash.
+- **Mistaking the band for certainty** - prevention: band plus confidence word; recovery: the skill audit shows past forecast error.
+- **A missing forecast value read as zero rain** - prevention: "not published" outside the horizon, never 0 mm; recovery: the best available outlook is offered.
+- **Ignoring the skill audit** - prevention: a link from the weather panel with the latest mean error; recovery: a summary with an honest small-sample note.
 
 ## Emotional experience and pacing
 
-- **Before:** mild curiosity - the band looks wide and the flags flip.
-- **During:** satisfaction as the band narrows and the work windows stop flip-flopping.
-- **After:** confidence in the day's spray/bale/irrigate choice, tempered by the audit.
-- **Peak and ending:** the first changed work-window decision is the peak; the season's skill audit is the ending. Remove decision fatigue and the feeling that the station is a trophy.
+- **Before:** mild curiosity about sharper forecasts.
+- **During:** satisfaction as the band narrows and the flags stop flip-flopping.
+- **After:** confidence in the day's work-window choices, and humility from the audit.
+- **Peak and ending:** the first changed work-window decision is the peak; the season's skill audit is the ending. Remove decision fatigue and false certainty.
 
 ## Juice and feedback moments
 
-- **Station installed** (level 2): the band contracts and the station-backed chip appears; reduced motion: instant new values; sound: none.
-- **Work-window flag changes** (level 1): the flag flips with its reason line and a brief highlight; reduced motion: same text, no highlight; sound: none.
-- **Forecast matched by rain** (level 3, first occurrence per season only): the panel sets forecast beside actual; reduced motion: static comparison; sound: rain, opt-in.
+- **Station installed** (level 2, Guided): the weather band narrows and the station-backed chip appears; reduced motion: instant; sound: none. Manual stays level 1, the chip with no tween.
+- **Work-window flag changes** (level 1): the flag flips with its reason line; reduced motion: same; sound: none.
+- **Forecast confirmed by rain** (level 3, earned milestone in Guided): the panel matches forecast against actual; reduced motion: the final comparison; sound: rain, opt-in. The AI cockpit stays level 0.
 
 ## Open questions
 
 - Does one station per farm feel like a real decision, or too automatic?
 - What makes a student open the skill audit without being told?
-- Is the default band wide enough that the purchase feels worth its price?
+- Is the default band wide enough to make the purchase feel worth it?
 
 ## Acceptance criteria
 
 - [ ] A student can buy and install a farm-wide station without picking a field, and without reading JSON or a tool name.
-- [ ] The tightened band and a station-backed label appear on affected reads.
-- [ ] At least one work window, timing or audit decision visibly changes.
+- [ ] The tightened error band and station-backed label appear on affected reads.
+- [ ] At least one real decision (work window, timing or audit) visibly changes.
 - [ ] A duplicate purchase is refused without taking cash.
 - [ ] The station persists through the year boundary and is counted once in NAV.
 - [ ] The forecast never exposes hidden weather truth.
+- [ ] No raw tool name, JSON or station id appears on the shop or weather surface; the device is named "Farm weather station".
+- [ ] Every forecast value carries a unit and a band; a missing value is "not published", not zero.
+- [ ] The work-window flag shows its reason and the next good window before an operation is planned.
+- [ ] A test names the honesty behaviour: the station narrows the published band and never exposes the hidden weather draw.
 
 ## Core dependencies (out of scope)
 
-- Hidden weather, forecast generation, noise draws and accuracy multipliers are engine-owned; the UI displays only the published band and flags.
+- Hidden weather, forecast generation, noise draws and accuracy multipliers are engine-owned; the UI displays the published band and flags.
 - Sensor catalog rows are content; the UI reads them.
-- The exact effect of the station on each downstream decision is a core rule; the UI only shows which decisions cite it.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-07-inputs-water-and-sensors.md`):
-  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: amendment profile drawer/picker, diesel depot, variety chooser, irrigation receipts, nutrient advice, water service in the wizard.
-- **Still open** (this report's own Gaps):
-  - The only real Weather card lives in Manual (`PlayScreen.tsx:522`); the Guided Farm reduces weather to `high/low · rain · today` (`farm-summary.tsx:83-87`), so the mode that teaches never shows the forecast band or the work windows. - still open
-  - `WeatherView.today` is typed `unknown` (`protocol.ts:1163-1166`), so the component digs into `forecastBand` and `workWindow` with `asRecord` (`weather-card.tsx:73-75`); the band exists but has no unit, source or interval semantics. - still open
-  - Nothing distinguishes a station-backed read from a default read: the station's `noiseMultiplier` is applied in `weatherSensorMultiplier` (`info-sensors.ts:234-240`) and in the weather tool's interval tightening (`observe.ts:536-568`), but the UI cannot say so. - still open
-  - No work-window reason is shown beyond a tooltip code (`weather-card.tsx:143-147`), and there is no "next good window in N days" line, so the flag can flip without the player knowing why. - still open
-  - The station is not connected to any suggestion: the Shop suggestions and plan queue have no weather-instrument card, and `suggestions.ts` only maps frost/heat alerts to spray/irrigate. - still open
-  - The forecast-skill audit is buried in the Info desk and has no entry point from the Weather card; it also cannot say whether the station improved the forecast it audits. - still open
-  - No empty state explains the default band or names `buy_sensor` as the enabling tool, though the engine publishes exactly that kind of pointer elsewhere (`observe.ts:616`). - still open
-  - The baling work window is missing from the chip trio (`weather-card.tsx:137`), although the prompt names baling explicitly. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- The exact effect of the station on each downstream decision is a core rule; the UI shows which decisions cite it.
+- Future work-window verdicts and a next-good-window need engine support; the UI says so until they exist.

@@ -38,6 +38,8 @@ You spread compost on a tired field and the soil keeps giving back all year: it 
 | View active amendments | Field drawer | - | List with effect, start day, remaining days, slots used |
 | Plan next season | Amendments section | - | Shows which amendments expire before planting |
 
+- Acres is a bounded stepper defaulted to the whole field with a `$42/acre` readout, clamped to the field size; the field is a picker showing its active amendments and slots left, and the amendment is chosen by name and profile rather than an id.
+
 ## Screens and panels
 
 - **Amendment card:** name, source line, three effect rows (nutrient uptake, water holding, slow nitrogen), `Lasts 365 days`, `$42/acre`, and an `Apply` button.
@@ -54,6 +56,8 @@ You spread compost on a tired field and the soil keeps giving back all year: it 
 - **During the season:** the duration bar shrinks and the effect appears in the field's water-holding and nutrient readings.
 - **At expiry:** an Inbox note `Compost on Field 2 expires in 14 days` with `Renew` or `Let it lapse`.
 - **At harvest:** the season report compares yield and quality with the field's own history, not with a scripted ideal.
+- **In-dialog receipt:** applying ends on a receipt with acres, cost, the slots after and the expiry date, with `Amend another field` beside `Done`.
+- **The deal before the commitment:** the preview shows acres, cost per acre and total, the three effect rows, duration, slots after and the cap status together, and the effect sizes are labelled estimates until the season report.
 
 ## Progression and unlocks
 
@@ -82,6 +86,8 @@ You spread compost on a tired field and the soil keeps giving back all year: it 
 - The comparison drawer is a real table with headers and keyboard navigation.
 - Reduced motion keeps duration bars static per tick.
 - Colour-blind-safe chips for `active`, `expiring` and `expired`.
+- At 360 px the amendment card, stacking meter and comparison drawer stack in one column with no horizontal overflow, and the acres stepper keeps 44 px targets.
+- Axe is clean with the amendment dialog open (no serious/critical); each effect row's text is its accessible name, and the duration bar is announced as `Day N of 365`.
 
 ## Player mental model and learnability
 
@@ -96,6 +102,8 @@ You spread compost on a tired field and the soil keeps giving back all year: it 
 - **Ignoring the stacking cap** - prevention: the stacking meter shows slots used and the uptake factor against 1.20 before applying; recovery: the refusal shows the active list and the next expiry date.
 - **Forgetting an amendment expires** - prevention: an Inbox note 14 days before expiry with `Renew` and `Let it lapse`; recovery: the active list keeps the expiry date visible.
 - **Expecting an instant yield jump** - prevention: the effect rows describe slow nitrogen and water holding, not a one-day boost; recovery: the season report compares the field with its own history.
+- **The stacking uplift read as linear** - prevention: the meter shows `1.06 of 1.20` with the cap marked and says more amendments stop helping past the cap; recovery: the refusal names which amendment to let lapse first.
+- **An expiring amendment silently vanishing from the field card** - prevention: an `expiring` chip with the date stays visible 14 days out; recovery: the Inbox note offers `Renew` or `Let it lapse` and the history keeps the lapse.
 
 ## Emotional experience and pacing
 
@@ -124,6 +132,11 @@ You spread compost on a tired field and the soil keeps giving back all year: it 
 - [ ] Expiry produces an actionable notice, not a silent disappearance.
 - [ ] The harvest report compares the treated field with its own history.
 - [ ] Rejections are specific and non-destructive.
+- [ ] No raw tool name, JSON or amendment id appears on the compost surface; amendments are compared and chosen by name and profile.
+- [ ] Acres and cost are bounded, unit-labelled (`ac`, `$`) and defaulted to the whole field, and effect sizes are labelled estimates.
+- [ ] The preview shows acres, cost, effect rows, duration, slots after and the cap status together, and applying ends in a receipt.
+- [ ] An expiring amendment shows an `expiring` chip with its date before it lapses; a test names that behaviour.
+- [ ] At 360 px the dialog has no horizontal overflow and axe is clean with it open.
 
 ## Core dependencies (out of scope)
 

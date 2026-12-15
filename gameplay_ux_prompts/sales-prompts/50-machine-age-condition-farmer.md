@@ -40,6 +40,10 @@ Take a high-hours machine that everyone else would scrap, spend a winter repairi
 | Sell machine | Machine detail > Sell | Channel | Quote from current condition |
 | View net worth | Finance > Net worth | - | Machinery bucket with condition-scaled values |
 
+- **Machine picker:** machines are chosen by name and hours from the shed list, never by a typed machine id; a machine bound to a work order stays listed and disabled with the reason written beneath it.
+- **Repair form:** the repair option is a select over the available tiers with cost and condition gain on each row; the crew field defaults to the first available mechanic, and every money figure carries a dollar unit.
+- **Net-worth drill-down:** the machinery line is a disclosure that expands to per-machine current values, each labelled as book value with the condition it was scaled from.
+
 ## Screens and panels
 
 - **Valuation tab:** a stat row (engine hours, age estimate, condition %, full-condition value, current value), a depreciation line ("Age reduces value by X% per year"), and a repair history.
@@ -54,6 +58,8 @@ Take a high-hours machine that everyone else would scrap, spend a winter repairi
 - **After commitment:** journal line ("Repaired tractor #12: -$4,200, condition 41% -> 78%, value +$6,100"), updated net worth.
 - **Warnings:** "This repair costs more than it adds to resale", "This machine is below 25% condition and may break down mid-job".
 - **Never hide:** the depreciation applied, or that a repair improved the book but not resale (or the reverse).
+- **In-dialog receipt:** after a repair the dialog keeps the result - condition before and after, cash spent, book and resale deltas - with the seal and "Repair another", rather than closing on a toast.
+- **Deal visible before commitment:** the repair cost, the condition gain, the book and resale gain and cash after are shown together on the Review step, with the breakdown-risk warning when condition is low.
 
 ## Progression and unlocks
 
@@ -81,6 +87,8 @@ Take a high-hours machine that everyone else would scrap, spend a winter repairi
 - The repair comparison is a table with a text recommendation.
 - Values are tabular with currency units.
 - Reduced motion removes the wrench animation.
+- Keyboard: the valuation tab, the repair table rows, the repair dialog fields and the net-worth disclosure are all reachable in order; Escape closes the dialog and returns focus to the repair row that opened it.
+- At 360 px the stat row and the repair compare table stack into labelled rows with no horizontal overflow; the condition bar keeps its percentage text and the action targets are 44 px.
 
 ## Player mental model and learnability
 
@@ -96,6 +104,8 @@ Take a high-hours machine that everyone else would scrap, spend a winter repairi
 - **Expecting net worth to jump by the repair cost** - prevention: the payoff preview shows book value up but resale value unchanged; recovery: the net-worth card expands the machinery line to explain the difference.
 - **Working a machine below 25% condition** - prevention: the shed card warns "may break down mid-job"; recovery: the breakdown keeps the machine and job visible with a repair path.
 - **Blocked repair on a busy machine** - prevention: the repair button is disabled with "bound to a work order"; recovery: "Reassign" or "Wait" from the card.
+- **A repair cost read as a value gain** - prevention: the compare row separates "value +$6,100 (book)" from "resale +$0"; recovery: the net-worth disclosure shows the repaired book value next to the unchanged resale quote.
+- **A missing condition figure read as zero** - prevention: an untested machine shows "not appraised yet" instead of a 0% bar; recovery: an "Appraise" action fills the condition and value lines before any repair is offered.
 
 ## Emotional experience and pacing
 
@@ -126,6 +136,11 @@ Take a high-hours machine that everyone else would scrap, spend a winter repairi
 - [ ] Selling uses the condition-scaled quote and posts gain/loss.
 - [ ] A repair that is not worth it is marked as such.
 - [ ] A blocked repair leaves the machine unchanged and explains why.
+- [ ] No machine id, tool name or JSON appears on the valuation tab, the repair dialog or net worth; the machine is picked from a named list.
+- [ ] Every money and percentage figure is unit-labelled, and an unappraised machine says so rather than showing zero.
+- [ ] The repair dialog shows cost, condition gain, book and resale gain and cash after before the player confirms.
+- [ ] The repair ends in an in-dialog receipt with "Repair another", and the net-worth line reconciles to it.
+- [ ] The repair flow is keyboard-complete, axe-clean and free of horizontal overflow at 360 px.
 
 ## Core dependencies (out of scope)
 

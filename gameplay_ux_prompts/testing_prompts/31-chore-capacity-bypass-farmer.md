@@ -39,6 +39,9 @@ You are the delegating owner who tries to get field work done "off the books" - 
 | Issue a delegated purchase | Work-order composer | Order, delegate | Posts if within limit; otherwise APPROVAL_REQUIRED |
 | Approve an order | Approval inbox | Order | Posts with the approver's name |
 | Inspect capacity | Capacity bar | - | Scheduled, reserve and free hours |
+| Set duty hours | Standing duty editor | Duty picker, hours per night (0 to the night's crew slots, 0.5 h step, default the free hours) | Live total against capacity; the over-capacity portion is capped and highlighted |
+| Set a spend limit | Delegates & spend authority | Delegate picker, limit in dollars (0 to the owner's authority, $50 step) | A limit above the owner's authority is refused with the ceiling named |
+| Compose a delegated purchase | Work-order composer | Order picker, quantity, delegate picker | The delegate's remaining authority is shown before Issue |
 
 ## Screens and panels
 
@@ -55,6 +58,8 @@ You are the delegating owner who tries to get field work done "off the books" - 
 - **After commitment:** journal lines such as "Chore assigned: feeding, 2 h" or "Purchase held: $X exceeds the delegate limit by $Y".
 - **Verify in play:** duties appear inside the capacity bar, not beside it.
 - **Never hide:** a capped duty and the hours that were dropped, an approval requirement, or a delegated order that completed without consuming capacity - the last is a finding.
+- **Deal visible before commitment:** the duty editor shows hours needed, hours available, hours that will run and the resulting capacity left; the purchase composer shows order amount, delegate limit, remaining authority and cash after - before Post. A capacity projection the engine does not publish says "Not available".
+- **In-dialog receipt:** an assigned chore ends in a receipt with the hours consumed; an APPROVAL_REQUIRED order ends in a ticket that names the limit, the amount and the approver, with Approve, Reduce and Send back as its next steps.
 
 ## Progression and unlocks
 
@@ -81,6 +86,8 @@ Standing duties run at Night, so the player sees them as a nightly automation th
 - The approval inbox is fully keyboard navigable and the Approve action asks for confirmation.
 - Reduced motion: no shake on APPROVAL_REQUIRED; the ticket simply appears.
 - "Delegate" is explained as "someone you allow to spend on your behalf".
+- The chores panel, duty editor and approval inbox fit 360 px in one column - the capacity bar wraps its three segments under their labels instead of scrolling - and every row verb is a 44 px target.
+- The approval inbox is keyboard-complete in reading order (row, then Approve or Reduce), the confirmation for Approve returns focus to the row, and the chore/scheduler tag is part of each row's accessible name, not a decorative icon.
 
 ## Player mental model and learnability
 
@@ -96,6 +103,8 @@ Standing duties run at Night, so the player sees them as a nightly automation th
 - **A capped duty looks like a full duty** - prevention: the editor shows needed versus available and the capped hours; recovery: the night report lists what was skipped.
 - **APPROVAL_REQUIRED is read as a bug** - prevention: the ticket names the limit, the order and the approver; recovery: the inbox holds the Approve verb.
 - **A delegated order completes silently** - prevention: every delegated order shows its capacity cost; recovery: the probe ledger flags it as a finding.
+- **The capped hours are read as fully worked** - prevention: the editor shows "14 h needed / 10 h available / 10 h will run" and the night report lists what was skipped; recovery: trim the duty or add crew.
+- **An approval-required ticket looks like a failed purchase** - prevention: the ticket says "Held for approval - nothing was charged yet", never a red error with a zero amount; recovery: Approve, Reduce or Send back is offered on the ticket itself.
 
 ## Emotional experience and pacing
 
@@ -127,6 +136,11 @@ Standing duties run at Night, so the player sees them as a nightly automation th
 - [ ] Delegation completes nothing that capacity would refuse.
 - [ ] After a rejection the session is usable and no half-applied change survives.
 - [ ] Each probe attempt is recorded as held or not-held; a bypass is flagged as a finding, not a win.
+- [ ] Tasks, workers and delegates are pickers with human labels; no tool name, delegate id or JSON appears on the chores panel, duty editor or approval ticket.
+- [ ] Duty hours are bounded by the night's crew slots with a unit, the spend limit carries a currency label and a ceiling, and both fields show their default.
+- [ ] The duty editor and purchase composer show the deal (hours or authority before and after) before Post, and every outcome - posted, held, capped - ends in a receipt or ticket in the same shell.
+- [ ] The panels render at 360 px without horizontal overflow, pass axe with no serious or critical violations, and Escape returns focus to the originating row.
+- [ ] A test names the behaviour: a field operation submitted as a chore is refused and the work-order path is offered in one click.
 
 ## Core dependencies (out of scope)
 

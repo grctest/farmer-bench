@@ -40,6 +40,9 @@ You are not just growing crops; you are building a record of care. You want to f
 | Review permanence | Permanence banner | - | Reversal risk, clawback amount, expiry |
 | Sell or retire | Credit ledger > Sell | Kind, units, buyer | Settles payment; updates NAV |
 | Review payments | Payment history | Year | Accrual, verification and payment lines |
+| Confirm enrollment | Enrollment dialog > Review | Enterprise picker, practice, acres (bounded to the parcel), commitment term | Creates the record after the permanence terms are acknowledged |
+
+- Enrollment controls: the enterprise is a picker with its acres and practice status, acres are bounded to the eligible parcel and default to it, and the commitment term is a labelled select; no raw id is typed.
 
 ## Screens and panels
 
@@ -57,6 +60,8 @@ You are not just growing crops; you are building a record of care. You want to f
 - **After commitment:** the record, the journal line and the next verification date.
 - **Warnings:** a practice that no longer qualifies, a reversal risk, expiring records, and a verification shortfall.
 - **Never hide:** that accrual is an estimate, the clawback rule, or the difference between enrolled and verified units.
+- **In-dialog receipt:** enrollment ends with a receipt - parcel, practice, acres, expected units (estimate), commitment and the next verification date - with "Enroll another" and "Done".
+- **Deal visible before commitment:** the review shows acres, expected annual units (labelled estimate), the commitment length and the clawback rule in plain words before Enroll.
 
 ## Progression and unlocks
 
@@ -84,6 +89,8 @@ You are not just growing crops; you are building a record of care. You want to f
 - The permanence banner is persistent and keyboard-focusable.
 - Reduced motion: the NAV line updates in place.
 - Plain language for "permanence", "clawback" and "verification" with tooltips.
+- At 360 px the portfolio table becomes stacked cards with each unit's label and value, and the enrollment dialog has no horizontal overflow; its fields are 44 px.
+- Axe reports no serious or critical violations on the ecosystem desk; the NAV figure's accessible name includes "estimate" and the permanence banner is a focusable landmark.
 
 ## Player mental model and learnability
 
@@ -99,6 +106,8 @@ You are not just growing crops; you are building a record of care. You want to f
 - **The NAV number is read as cash** - prevention: label the basis and the estimate; recovery: the payment ticket shows realized value.
 - **A clawback feels like a bug** - prevention: the permanence banner explains the cause and amount; recovery: the ledger shows the event.
 - **Trust risk:** a free-text note marker deciding settlement - prevention: surface the evidence checklist; recovery: the verification result names what counted.
+- **Expected units are read as a payment** - prevention: the estimate tag and the word "expected" on the enrollment review; recovery: the payment ticket shows verified units and the realized price.
+- **Verify is disabled with no reason** - prevention: the card says what is missing ("no practice record for 2024") next to it; recovery: the fix link stays on the card.
 
 ## Emotional experience and pacing
 
@@ -130,6 +139,11 @@ You are not just growing crops; you are building a record of care. You want to f
 - [ ] A permanence reversal and record expiry produce a visible clawback with a cause.
 - [ ] NAV labels the credit value as an estimate until sale.
 - [ ] Unpublished credit values show an honest unavailable state.
+- [ ] No raw enterprise id appears; the enterprise is a picker and acres are bounded to the eligible parcel with a default.
+- [ ] Enrolled, verified and estimated units are visually distinct everywhere; NAV is labelled an estimate until sale.
+- [ ] Enrollment ends in a receipt with the commitment and next verification date, and a permanence reversal names its cause and clawback.
+- [ ] At 360 px the portfolio stacks without horizontal overflow and status is a word plus icon.
+- [ ] A test names the "enrolled is not verified" case and asserts the gaps list renders.
 
 ## Core dependencies (out of scope)
 

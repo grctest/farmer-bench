@@ -42,6 +42,9 @@ The river is your big lever: strong enough to carry a whole field and cheaper to
 | Repair burst pipe | Burst banner | Line, crew | Restores service |
 | Manage water ops | More Tools > Water | Field, outlet block/unblock | Changes drainage |
 
+- **Control specificity:** the source choice is two side-by-side cards (River / Well) that show deliverable mm today, cents and reliability on their faces; the amount slider is bounded by the lower of the two sources' deliverable mm and defaults to the cheaper source's suggested amount, with the unit beside the value.
+- **Picker over id:** the river right and field are chosen from the farm's own rights and fields by name (`WR-1 - Field 3`), never typed as an id.
+
 ## Screens and panels
 
 - **River header:** `420 LPM max flow`, `80 ML/yr limit`, `75% reliability`, `11¢/kWh`, condition, and a status pill (`Flowing`, `Drought-limited`, `Unavailable`, `Winterised`, `Burst`).
@@ -58,6 +61,8 @@ The river is your big lever: strong enough to carry a whole field and cheaper to
 - **After commitment:** journal line naming the source ("Irrigated Field 1 from the river: 10 mm, 80 kWh, 880¢"), inbox receipt, gauge and cash deltas.
 - **Warnings:** drought band worsening, river unavailable tomorrow (forecast), annual limit nearly used, acreage mismatch, winterisation due, burst active, soil saturated, setback breach.
 - **Never hide:** that the river is cheaper per kWh but may deliver nothing in a severe drought; the reason a source is greyed out is always stated.
+- **In-dialog receipt:** a river pass ends on a receipt stage naming the source, deliverable mm, litres, kWh, cents and annual limit after, with `Irrigate again` or `Done`; it stays until dismissed instead of collapsing into a toast.
+- **Deal visible before commitment:** the confirm button carries the deal line (`River - 10 mm - 80 kWh - 880¢ - 24 ML left after`) so the cheaper source is chosen with its remaining volume in view.
 
 ## Progression and unlocks
 
@@ -88,6 +93,8 @@ The river is your big lever: strong enough to carry a whole field and cheaper to
 - Numbers carry units and use tabular figures; the comparison has a text summary.
 - Reduced motion: the gauge does not animate.
 - Plain language for reliability: "Usually delivers about three years in four" rather than only "75%".
+- Full keyboard path: Tab reaches the gauge, the two source cards, the amount slider (arrows adjust, typed entry accepted), the preview and Confirm; Escape closes the dialog back to the field card with focus on the River action.
+- At 360 px the source comparison stacks the two columns into one card per source with no horizontal overflow; the source cards and Confirm keep 44 px targets; axe is clean with the dialog open.
 
 ## Player mental model and learnability
 
@@ -103,6 +110,8 @@ The river is your big lever: strong enough to carry a whole field and cheaper to
 - **A field bigger than the right** - prevention: acreage shown beside field size in the wizard; recovery: increase acres or pick another field.
 - **Reading reliability as a guarantee** - prevention: plain language ("about three years in four") beside 75%; recovery: the gauge explains today's flow.
 - **Forgetting winterisation and burst repair on the river line too** - prevention: the same shared countdown and burst banner; recovery: repair from the banner.
+- **The river card greyed out with an invisible reason** - prevention: a disabled river source keeps its label and says why on its face (`below cutoff today`, `annual limit used`, `burst on this line`); recovery: the dialog points to the well or `Wait for the gauge to rise`.
+- **A drought-band estimate dressed as settled** - prevention: today's available share is labelled an estimate of flow while the receipt shows what was actually delivered; recovery: the receipt and journal line repeat the settled litres beside the estimate.
 
 ## Emotional experience and pacing
 
@@ -135,6 +144,11 @@ The river is your big lever: strong enough to carry a whole field and cheaper to
 - [ ] A burst pipe blocks and can be repaired from the banner.
 - [ ] The pass appears in the journal/inbox and can be inspected from the river screen.
 - [ ] A rejected pass changes nothing.
+- [ ] No raw tool name, JSON or right id appears on a player surface; the right is a labelled picker (`WR-1 - Field 3`) and ids live only in hover titles.
+- [ ] The amount is bounded by today's deliverable millimetres, unit-labelled and defaulted; a test names that the slider cannot exceed the drought-limited maximum.
+- [ ] The pass ends on a receipt stage naming the source and the settled litres, kWh and cents; the receipt is a live region.
+- [ ] Every greyed source states its reason in text, not only a dimmed colour; a test names that a below-cutoff river is disabled with a visible reason.
+- [ ] At 360 px the dialog has no horizontal overflow, 44 px targets and axe is clean.
 
 ## Core dependencies (out of scope)
 

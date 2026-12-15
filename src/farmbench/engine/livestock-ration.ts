@@ -1,14 +1,8 @@
 /**
- * Species ration discipline: complete multi-input rations, broiler
- * phase changes, dairy TMR completeness, feed hazards, sudden-switch
- * acidosis, species cross-use, water sizing and thermal micro-environments.
- *
- * All helpers are pure and catalog-free: rations reference the shipped feed
- * SKUs only (layer-ration, cattle-grain, soy-meal, fodder-roots,
- * mineral-mix, sheep-mineral, tmr-ration, hay, silage, broiler-starter, broiler-grower,
- * broiler-finisher). Callers persist outcomes on
- * the existing foundation seams (feedLot, waterQuality, brooderTempC,
- * creepZoneWarmed, predatorProofed).
+ * Species ration discipline: complete multi-input rations, broiler phase changes,
+ * dairy TMR completeness, feed hazards, acidosis, species cross-use, water sizing
+ * and thermal micro-environments. All helpers are pure and catalog-free, referencing
+ * shipped feed SKUs only.
  */
 import { normalizeLivestockSpeciesId } from './calibrated-livestock.ts';
 import {
@@ -103,12 +97,8 @@ export const TMR_COMPONENTS: readonly RationProduct[] = [
 ];
 
 /**
- * Broiler phase windows by age (days) with the expected ration emphasis.
- * Purpose: this is the single operative boundary consumed by
- * `broilerPhaseForAge`, ration completeness and husbandry discipline.
- * Sync: the 21/42 day cut-offs are authoritative; older planning prose
- * describing 0-14/14-28/28-63 is stale and must not be treated as a second
- * grader. Tests pin the boundary on both sides of each cut-off.
+ * Broiler phase windows by age (days), the single operative boundary: the 21/42
+ * day cut-offs are authoritative and older planning prose is stale.
  */
 export const BROILER_PHASES = [
   { phase: 'starter' as const, untilDay: 21 },
@@ -198,14 +188,9 @@ export interface RationCompleteness {
 }
 
 /**
- * Evaluates ration completeness from the set of fed component product IDs.
- * A dairy herd is complete on tmr-ration alone or on all four TMR
- * components; every other species needs each of its required lines checked
- * off. Broilers are the exception: when an age is supplied, only the single
- * phase-correct SKU is required, because the published programme feeds one
- * phase at a time. Substitute-only feeding keeps animals alive at reduced
- * output. For a mixed ration the persisted component list is authoritative:
- * a lot that omits silage is incomplete even though it is labelled tmr.
+ * Evaluates ration completeness from fed component ids: dairy is complete on TMR
+ * alone or all four components, other species need each required line, and broilers
+ * need only the phase-correct SKU. The persisted component list is authoritative.
  */
 export function evaluateRation(
   speciesId: string,
@@ -914,13 +899,9 @@ export interface HeatIntakeInput {
 }
 
 /**
- * Heat intake factor: feed intake slides from 32 C (0.95) to 38 C (0.7)
- * before mortality bands bite at 35 C in the tick. Appetite is the leading
- * indicator; the death curve lags it. An optional relative humidity deepens
- * the loss above published bands (humidity blunts evaporative cooling); a
- * dry hot day and a call without humidity keep the legacy curve bit-for-bit.
- * The object form adds persisted ventilation, stocking-density and water
- * levers; callers cannot pass these as bare tool arguments to alter intake.
+ * Heat intake factor sliding from 32 C (0.95) to 38 C (0.7) before mortality bands
+ * bite; humidity, ventilation, density and water come from persisted state, never
+ * bare tool arguments.
  */
 export function heatIntakeFactor(input: HeatIntakeInput): number;
 export function heatIntakeFactor(

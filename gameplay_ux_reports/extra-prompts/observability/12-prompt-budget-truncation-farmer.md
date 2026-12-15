@@ -4,179 +4,151 @@
 
 ## Verdict
 
-Partially supported - the per-turn budget disclosure is recorded and a read-only "Advisor view" now exists in the game's History desk, but there is no delegate/approve/edit/reject flow, no pinned-deadline present/missing check, no tools line, no blocked approval and no day-recap transcript link.
+Partially supported - an "Advisor view" already discloses the discovered budget, its source, a degraded fallback, the largest prompt and per-turn trim steps with dropped alert, deadline and enabling-tool ids; but it lives in Office › History, has no per-section kept counts, no pin check against the final prompt, no tools line, no approve/edit/reject plan, no receipt and no day-recap note.
 
 ## What the prompt asks for
 
-- Disclose when the model's view exceeded its window and which sections were cut.
-- Protect the approaching deadline and its enabling tool on a busy late-season day.
-- Report exactly what was removed, with kept and total counts per section.
-- Flag a fallback budget as degraded instead of silently shrinking the view.
-- Keep the transcript artifact as evidence of what the model received and whether it acted on the deadline.
-- Let the player approve, edit or reject the plan with the trim disclosure in view.
-- Advisor view sheet: budget source ("model-derived", "explicit", "fallback: 12k"), final size and trim list.
-- Trim list: one row per section - notices, alerts, transcript, postings, events, yesterday - each "kept N of M" or "dropped".
-- Pinned deadline card: the deadline, its due day, its enabling tool and a present/missing check against the final prompt text.
-- Tools line: "Available tools: ..." with the enabling tool highlighted and the total count.
-- Approval footer: Approve / Edit / Reject with the trim summary above the buttons, and an empty state when no plan exists.
-- Degraded-budget amber label; a day-recap trim note linking to the transcript.
-- Blocked approval with a plain reason and "retry with a smaller day"; the plan stays visible for editing.
-- Manual prompt inspector (budget source, sections, tool list); AI cockpit job view (budget, trim steps, final size, deadline/tool transcript rows).
-- Keyboard-operable sheet, Approve never focused by default, text counts not colour alone, readable units, reduced motion, plain-word definitions of "prompt window", "trim" and "fallback".
+- The player sees when the model's view exceeded its window and which sections were cut.
+- The approaching deadline and its enabling tool survive trimming on a busy late-season day.
+- The trimmed-sections list matches what was actually removed from the prompt.
+- A fallback budget that silently shrinks the view is labelled, not hidden.
+- The run's transcript artifact shows what the model received and whether it acted on the deadline.
+- The player can approve, edit or reject the plan with the trim disclosure in view.
+- An advisor view sheet names the budget source, final size and trim list.
+- One trim row per section - notices, alerts, transcript, postings, events, yesterday - each "kept N of M" or "dropped".
+- A pinned deadline card with due day and enabling tool, checked present or missing against the final prompt text.
+- A tools line with the named enabling tool highlighted and the total count.
+- An approval footer summarizing "18.4k of 20k - 2 sections trimmed - deadline protected" above Approve/Edit/Reject.
+- A trim note in the day recap linking the transcript, and a receipt after approval that matches the note.
+- Approval blocked with a plain reason and "retry with a smaller day" when the deadline or its tool is missing.
+- A bounded explicit budget setting, a labelled advisor toggle, and an empty state.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Budget source named | yes | no | no | `budgetSourceLabel` maps explicit / model-context / default / fallback (`src/_astro/src/components/game/history-desk.tsx:239-247`), shown at `:332`; source comes from the latest recorded turn (`src/_elysia/app/src/prompt-budget.ts:125-149`) |
-| Degraded fallback labelled | partial | no | no | `degraded` ORs any turn's flag with a fallback latest source (`prompt-budget.ts:170-172`); red badge at `history-desk.tsx:343-347`, not the amber the prompt asks for |
-| Usable budget and context tokens | yes | no | no | `history-desk.tsx:333-342`; values from `src/farmbench/providers/session.ts:760-761` |
-| Largest prompt and turn count | yes | no | no | `history-desk.tsx:349-352`; `largestPromptChars` computed at `prompt-budget.ts:177-180` |
-| Per-turn trim steps | yes | no | no | Raw engine step names joined at `history-desk.tsx:268-272`; steps recorded at `src/farmbench/providers/prompt.ts:868-875` |
-| Dropped alert / critical / deadline / tool ids | yes | no | no | Counts and id badges at `history-desk.tsx:273-302`; recorded at `session.ts:769-782` |
-| Cut-to-floor marker | yes | no | no | Per-turn badge `history-desk.tsx:264-266` and summary `:367-372`; flag set at `prompt.ts:876-899` |
-| Collapsed conversation rounds | yes | no | no | `history-desk.tsx:282-286`; recorded via `conversationEvidence` (`src/farmbench/providers/conversation.ts:217-230`) |
-| Honest empty states | yes | n/a | no | No turns `history-desk.tsx:320-323`; no trims `:354-355` |
-| Pinned deadline present/missing check | no | no | no | No pin field exists in `PromptBudgetTurnView` (`src/_elysia/app/src/protocol.ts:415-441`) or anywhere in the UI; deadline payload exists only inside the prompt (`prompt.ts:463-470`) |
-| Tools line with enabling tool and count | no | no | no | Tools are rendered into the prompt (`prompt.ts:638-642`, cap `:214`) but never recorded on the turn (`session.ts:80-140`) |
-| Approve / edit / reject with disclosure | no | no | no | The only "Advisor view" entry is a History tab (`history-desk.tsx:24`) inside the office dialog (`src/_astro/src/components/game/office-dialog.tsx:228,280`); no delegate verb or approval control exists |
-| Blocked approval with reason | no | no | no | No approval surface to block |
-| Day-recap trim note and transcript link | no | no | no | `src/_astro/src/components/game/day-recap-dialog.tsx:246-310` shows Night Close and suggestions only |
-| Transcript artifact with prompt evidence | partial | no | partial | Tool-call rows only in the game (`history-desk.tsx:54-144`) and cockpit (`src/_astro/src/islands/RunDetail.tsx:653` prints the provider-turn count); the budget evidence is a sibling tab, not the transcript |
-| Manual prompt inspector | no | no | no | No budget/section/tool form exists in the manual desks |
-| Unobservable critical alert disclosure | no | no | no | `unobservableCriticalAlerts` is built (`prompt.ts:84-90,931-933`) but never carried to the store (`session.ts:753-784`) or protocol |
+| Trim disclosed with sections cut | yes | partial | no | Office › History › "Advisor view" (`office-dialog.tsx:228,280`) renders `PromptBudgetRow` with "Trimmed in order: a → b" (`history-desk.tsx:253-310`, `:277-281`) from `prompt-budget.ts:56-59,95` |
+| Per-section kept of total | partial | no | no | Only section names are projected, capped at 16 (`prompt-budget.ts:6,56-59`); no kept/total counts exist on the wire |
+| Deadline and enabling tool survive | partial | no | no | Dropped deadline alert ids and dropped critical enabling tools are shown as badges (`history-desk.tsx:293-306`, `protocol.ts:602-610`); there is no check against the final prompt text and no tools line |
+| Report exactly | partial | partial | no | The rows are bounded to the last 50 trimmed turns (`prompt-budget.ts:5,183`) and ids to 12 (`:7,60-71`) with no "showing N of M" line in the panel |
+| Degraded window labelled | yes | no | no | `budgetSourceLabel` renders "fallback window (12k)" (`history-desk.tsx:243-251`) and a destructive badge reads "Fallback window - the advisor saw less than usual" (`:346-354`); `prompt-budget.ts:170-172` sets `degraded` |
+| Budget source and final size | yes | partial | partial | Source, usable chars and context tokens are badges (`history-desk.tsx:335-343`); largest prompt is a sentence (`:357-360`); each row shows `promptChars of maxPromptChars` (`:263-267`); `toolSchemaChars` and `outputReserveChars` are projected (`protocol.ts:595-597`) but never rendered |
+| Keep the transcript evidence | partial | no | partial | The transcript route serves `promptBudget` (`runs.ts:791-821`, `protocol.ts:612-637`); `RunDetail` renders entries and provider-turn count (`RunDetail.tsx:628-680`) but not the budget; nothing links it from a day recap |
+| Informed approval of the plan | no | no | no | No Delegate-the-Day plan, advisor toggle, or approve/edit/reject surface exists in the dashboard |
+| Blocked approval on missing deadline | no | no | no | No approval flow exists to block |
+| Explicit budget setting | no | no | no | No budget control exists in Settings or the session view (`protocol.ts:1001-1035` carries no budget) |
+| Read-only first, progressive unlock | no | no | no | The Advisor view tab is fully available from the first open; no read-only stage |
+| Compare busy days over a season | no | no | no | The panel shows one session's turns only |
+| Empty state | yes | n/a | no | `history-desk.tsx:322-329` reads "No provider turns recorded yet, so there is no advisor view to review." |
 
 Legend: yes = present and complete; partial = present but incomplete, generic, or only on another surface; no = absent.
 
 ## Gaps
 
-- The review is post-hoc evidence, not a pre-approval sheet: `PromptBudgetPanel` reads the same paged transcript resource as the History tab (`history-desk.tsx:485-488,557`) and has no plan, no approve footer and no delegate action.
-- No pinned-deadline check exists, and the data to make one is absent: the final prompt text is built and discarded inside `buildDayPrompt` (`prompt.ts:900-944`); the stored turn keeps only `promptChars` and a fingerprint (`session.ts:499-526`).
-- The enabling tool's presence cannot be checked either: the visible tool list is rendered (`prompt.ts:638-642`) but not recorded; the turn records only the tools actually called (`session.ts:114-117`).
-- `unobservableCriticalAlerts` (`presentInPrompt: false`) is dropped between the prompt window and `TranscriptEntry` (`prompt.ts:84-90` vs `session.ts:80-140`), so a critical remedy absent from the prompt is invisible.
-- The degraded badge can contradict the source badge: `degraded` stays true if any earlier turn was degraded (`prompt-budget.ts:170-172`), while the source shown is the latest (`:125-149`), producing "budget: model-derived" beside "Fallback window" (`history-desk.tsx:332,343-347`).
-- No kept-of-total counts: the trim loop records only the step name (`prompt.ts:872`), and the window records only dropped counts for alerts (`prompt.ts:921-927`); notices/transcript/postings/events losses have no counts at all.
-- Engine vocabulary leaks into the player view: rows can read `tool-transcript`, `activity`, `infrastructure`, `externalities` (`prompt.ts:695-866`) rather than the prompt's "transcript", "postings", "events".
-- `toolSchemaChars` and `outputReserveChars` are projected (`protocol.ts:428-429`; `prompt-budget.ts:73-75,92-93`) but never rendered (`history-desk.tsx:249-305`), so the reserved window is invisible.
-- The AI cockpit only counts turns (`RunDetail.tsx:653`); it does not show the budget, trim steps or final size the prompt asks for.
-- The day recap carries no trim note and no link to the transcript (`day-recap-dialog.tsx:246-310`), even though the run reference is available in the game context (`history-desk.tsx:481`).
-- `formatChars` can print an over-budget size without explanation when the floor exceeds the prompt budget: "4.0k of 3.2k chars" (`history-desk.tsx:257-263`; floor at `session.ts:563-567`).
-- Row keys use `day-phase-round` (`history-desk.tsx:361`), which can collide for retried or reflection turns sharing a phase/round and mis-render a row.
-- The tablist has `role="tab"` buttons but no roving tabindex or arrow-key handling (`history-desk.tsx:518-541`); only the active panel exists in the DOM (`:543-547`).
-- The review is capped at the 50 most recent trimmed turns (`prompt-budget.ts:5,183`) over a 5,000-turn store retention (`src/farmbench/persistence/run-store.ts:111`); older trims silently fall out while `totalTurns` still counts them.
+- `src/_astro/src/components/game/history-desk.tsx:312-380` is the only advisor surface, and it sits three clicks deep (Office → History → Advisor view); there is no review sheet tied to a plan, and no plan approval exists anywhere.
+- `src/_elysia/app/src/prompt-budget.ts:39-109` drops every field it does not project; per-section kept counts, the final prompt size against the budget, the tools list and a deadline-presence result are simply absent from the wire.
+- `src/_elysia/app/src/protocol.ts:602-610` carries only dropped ids for alerts, deadlines and enabling tools; a deadline that survived is indistinguishable from one that was never at risk.
+- `src/_astro/src/components/game/history-desk.tsx:263-267` renders the per-turn size, but `toolSchemaChars` and `outputReserveChars` (`protocol.ts:595-597`) have no row, so the "why is my budget smaller than my window" question is half-answered.
+- `src/_elysia/app/src/prompt-budget.ts:183` slices the last 50 trimmed turns silently; `PromptBudgetPanel` never says older trims are hidden.
+- `src/_astro/src/components/game/history-desk.tsx` shows no digest or copy for a turn, no final prompt text, and no link to the transcript entry that records the model's decision.
+- `src/_astro/src/islands/RunDetail.tsx:628-680` shows transcript entries and the provider-turn count but ignores `transcript.promptBudget` even though the protocol carries it.
+- The day recap (`day-recap-dialog.tsx:248-338`) has no trim note and no link to the advisor view, so a trimmed day is invisible at the moment the player reads what happened.
+- No settings control lets the player set an explicit budget; `prompt-budget.ts` can only report `explicit` if the engine was configured elsewhere.
+- The degraded state uses a destructive badge rather than an amber warning, but the copy is specific; the missing piece is the suggested remedy ("set an explicit budget").
 
 ## Proposed UX
 
-- **Delegate verb and review sheet (Guided Farm):** a "Delegate the day" action opens "What the advisor saw" before anything runs; the sheet is a dialog with the budget header, trim list, pinned deadline card, tools line and an Approve / Edit / Reject footer.
-- **Budget header:** source in plain words, "18.4k of 20k characters", context tokens, and an amber "the advisor saw less than usual" banner only for the turn being reviewed.
-- **Trim list:** one row per cut section using player words with "kept N of M" or "dropped", an expander for what was kept, and rows only when a trim happened.
-- **Pinned deadline card:** the approaching deadline, its due day, its enabling tool, and two checks - deadline in final text, tool in final tools line - each shown as present or missing with the checked size.
-- **Tools line:** "Available tools: 47 - including plant_field", with the named tool highlighted and the count separate from the cap note.
-- **Approval footer:** trim summary directly above the buttons; Approve is disabled with a plain reason when either pin is missing, plus "Retry with a smaller day"; Reject and Edit keep the plan on screen.
-- **Day recap note:** "The advisor's view was trimmed - open the transcript" linking to the run artifact, shown only when `trimmedTurns > 0`.
-- **AI cockpit budget tab:** the same projection in RunDetail, with trim steps in order, per-turn sizes, and rows that mention the deadline or its tool.
-- **Manual prompt inspector:** a read-only form of budget source, section sizes, schema reserve, output reserve and tool list for expert inspection.
-- **Degraded accuracy:** mark degradation per turn and keep the run-level banner only when the latest turn is degraded, or label both scopes explicitly.
-- Primary flow: ask for a plan -> open "What the advisor saw" -> read the trim list -> confirm both pins -> approve, edit or reject.
+- **Advisor view chip in the HUD (Guided Farm):** a one-line summary next to the deadline badge - "Advisor view: 18.4k of 20k - 2 sections trimmed - deadline protected" - with a receipt icon. It is hidden when no turn was trimmed, so a normal day stays quiet.
+- **Advisor view sheet:** opens from the chip (and from the day recap note). Header: budget source ("model-derived", "explicit", "fallback: 12k"), final size, and the degraded line in amber - "The advisor saw less than usual - set an explicit budget".
+- **Trim list:** one row per section - Notices, Alerts, Transcript, Postings, Events, Yesterday - each "kept N of M" or "Dropped", with a disclosure that shows what was kept. Counts come from the engine; nothing is recomputed in the client.
+- **Pinned deadline card:** the nearest deadline, its due day and its enabling tool, with "Present in the advisor's view" or "Missing" read from the final prompt text, not the untrimmed observation.
+- **Tools line:** "Available tools: 34 - includes Pay lease" with the enabling tool highlighted.
+- **Approval footer (when a delegate plan exists):** the deal line above the buttons - "18.4k of 20k - 2 sections trimmed - deadline protected" - and Approve / Edit / Reject. Approve is disabled with a plain reason and a "Retry with a smaller day" action when the deadline or its tool is missing. Approve is never focused by default.
+- **Receipt:** approving shows the trim summary, the deadline and tool check, and the work orders created; the day recap's trim note links to the same receipt.
+- **Day recap note:** "The advisor's view was trimmed on day 87 (2 sections). Deadline protected. Open the advisor view."
+- **Advisor toggle:** a labelled switch with its consequence ("Advisor plans your day; you approve it"), not an icon.
+- **Explicit budget:** a bounded whole number in characters in Settings, with the fallback value shown beside it.
+- **Manual:** a prompt inspector form - budget source, sections, tools, per-turn size - for an expert read of the assembled prompt.
+- **AI cockpit:** the job view shows the discovered budget, the trim steps in order, the final size, and transcript entries that mention the deadline and its tool.
+- **Empty state:** "No delegate plan yet. Ask the advisor for today's plan." with the delegate action.
+- **Progression:** delegate off for a new player; the advisor view is read-only when first shown; the trim list appears only when a trim happens; the pin check and transcript link unlock mid-season.
 
 ## Data and server needs
 
-- Compute the pin check where the final text exists: in `buildDayPrompt` (`prompt.ts:900-944`) return `{ deadlineId, dueDay, enablingTool, deadlinePresent, toolPresent, checkedPromptChars }` and carry it through `windowEvidence` (`session.ts:753-784`), `TranscriptEntry` (`session.ts:80-140`), `PromptBudgetTurnView` (`protocol.ts:415-441`) and `PromptBudgetView` (`:444-460`).
-- Or persist a redacted final prompt artifact; today only the entry fields are stored (`session.ts:499-526`) and turns are pruned at `run-store.ts:111`.
-- Carry `unobservableCriticalAlerts` (`prompt.ts:84-90`) into the same chain so an absent critical remedy is disclosed with `presentInPrompt: false`.
-- Record per-section kept/total counts in the trim loop (`prompt.ts:868-875`) instead of step names only.
-- Record the visible tool names (or a hash plus the pinned tool's membership) from the rendered tools line (`prompt.ts:638-642`).
-- Fix the degraded projection to be per-turn (`prompt-budget.ts:170-172`) and render `toolSchemaChars` / `outputReserveChars` (`history-desk.tsx:249-305`).
-- Add a delegate/approval route that submits the accepted plan through the session turn API and records the decision in the transcript; the game already holds `runRef` (`history-desk.tsx:481`).
-- Render `promptBudget` in `RunDetail` (it already fetches the transcript at `RunDetail.tsx:65`) and add the day-recap link in `day-recap-dialog.tsx`.
-- Keep seed redaction unchanged; budget metadata, tool names and ids are not seed-bearing.
+- Extend `PromptBudgetTurnView` (`protocol.ts:583-610`) with per-section `{ section, kept, total }`, the final prompt size against `budgetChars`, `availableTools` and `enablingToolsPresent`, and a `deadlineCheck: { id, dueDay, tool, present }` read from the final text.
+- Add the explicit budget to session configuration and `SessionView` (`protocol.ts:1001-1035`), and a route to set it.
+- Expose an approval action for a delegate plan (approve, edit, reject) with the trim disclosure attached to the receipt; no such plan flow exists today.
+- Publish a transcript entry id (or deep link) per advisor turn so the sheet can open the evidence.
+- Keep the bounded caps but state them in the payload ("showing last 50 of 140 trimmed turns") instead of slicing silently (`prompt-budget.ts:183`).
+- `redactSeeds` stays unchanged; prompt sizes, section names and tool names are not seed-bearing.
 
 ## Accessibility
 
-- Add roving tabindex and Left/Right handling to the History tablist (`history-desk.tsx:518-541`); tabs are native buttons but currently all tabbable.
-- The degraded badge must not rely on the red `destructive` variant alone (`history-desk.tsx:343-347`); keep the words and add the amber treatment the prompt asks for.
-- Every size keeps a unit: `formatChars` returns "8.4k" (`:233-236`) and only some call sites append "chars" (`:257-263,350`); make the unit part of the formatter.
-- The review sheet is keyboard operable with a focus trap, and Approve is never the default focus; Reject is reachable first.
-- Trim rows already use text badges (`:273-302`); keep ids wrapped and readable at narrow widths.
-- Reduced motion removes the sheet transition; the pin check is a static check, not an animation.
-- Explain "prompt window", "trim" and "fallback" in plain words on first use, next to the badges that use them.
+- The sheet is keyboard operable; Approve is never focused by default; Escape closes and returns focus to the chip.
+- Trim rows use text counts, not colour alone; "kept 3 of 4" is written out.
+- Prompt sizes use readable units - "18.4k of 20k characters" - with the exact number available on expand (`formatChars`, `history-desk.tsx:238-241`).
+- Reduced motion removes the sheet transition; `fb-rise` is suppressed by `global.css:263-269`.
+- "Prompt window", "trim" and "fallback" are explained in plain words on first use.
+- At 360 px the sheet is a single column, the trim list scrolls inside itself, the approval footer is sticky, there is no horizontal overflow, and footer buttons keep 44 px targets.
+- Axe is clean with the sheet open; the pin check's accessible name reads "Deadline present: lease rent, day 140, tool Pay lease" and matches the visible card.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows an AI advisor reads a summary of the farm rather than the farm itself.
 - **Likely misconception:** "The advisor sees everything I see." The trim list teaches that its view has a budget and can be cut.
 - **First success:** finding the pinned deadline and its tool in the advisor's view before approving.
-- **Teaching order:** delegate -> advisor view -> trim list -> pinned deadline -> tools line -> transcript.
-- **Safe practice:** Practice mode; rejecting a plan costs nothing, and the transcript stays readable after the plan is discarded.
+- **Teaching order:** delegate → advisor view → trim list → pinned deadline → tools line → transcript.
+- **Safe practice:** Practice mode; rejecting a plan costs nothing and the transcript stays readable.
 
 ## Usability risks
 
-- **A trimmed view is approved blindly** - prevention: the trim disclosure sits above the Approve button; recovery: the day recap links back to the sheet.
+- **A trimmed view is approved blindly** - prevention: the summary sits above Approve and the sheet opens from it; recovery: the day recap links back to the sheet.
 - **The deadline is cut from a busy day** - prevention: the pin check blocks approval when it is missing; recovery: retry with a shorter day or handle it manually.
-- **A fallback window silently shrinks the view** - prevention: the budget source is labelled per turn and the schema reserve is shown; recovery: an explicit budget setting.
-- **Trust risk - the summary says "kept" but the final text disagrees** - prevention: the pin check reads the final prompt text and reports the size it checked; recovery: the transcript is the evidence.
-- **A size reads as over budget** ("4.0k of 3.2k chars") **with no explanation** - prevention: name the usable floor when the floor exceeds the budget; recovery: expand the exact counts.
+- **A fallback window silently shrinks the view** - prevention: the budget source is labelled and amber; recovery: an explicit budget setting.
+- **Trust risk - the summary says "kept" but the final text disagrees** - prevention: the pin check reads the final prompt text; recovery: the transcript is the evidence and both are kept.
+- **A blocked approval has no way forward** - prevention: the blocked state names the missing item and shows "Retry with a smaller day" beside it; recovery: the plan stays editable and the manual path is offered.
+- **The section list is silently capped** - prevention: "showing last N of M" on the list; recovery: the transcript keeps the older turns.
 
 ## Emotional experience and pacing
 
 - **Before:** the convenience of delegating mixed with the need to stay responsible.
-- **During:** a short, legible audit of a machine's view - header, trim rows, two pin checks.
+- **During:** a short, legible audit of a machine's view.
 - **After:** confidence when the plan is approved with eyes open; caution when the trim list is long.
 - **Peak and ending:** the peak is catching a missing deadline before approving; the ending is the day recap with the plan done and the trim note. Remove the feeling of outsourcing without oversight.
 
 ## Juice and feedback moments
 
 - **Trim disclosure appears** (level 1): the trim rows settle with counts; reduced motion: instant; sound: none.
-- **Pin check passes** (level 2): the deadline card and tools line align on a check; reduced motion: static check; sound: none.
+- **Pin check passes** (level 2): the deadline card and tools line align with a check; reduced motion: static check; sound: none.
 - **Plan approved** (level 3): the work orders land in the queue and the sheet folds away; reduced motion: instant; sound: a quiet chime, opt-in.
 
 ## Open questions
 
-- Should the pin verdict be stored, or the full final prompt text, given the artifact is the evidence the player is asked to trust?
-- Is a blocked approval the right response to a missing deadline, or should it ask for a confirmation with the reason?
-- How often do busy late-season days trim at all in a normal student run, and does the 50-row cap ever hide a relevant turn?
-- Should the degraded banner describe the run or only the turn being reviewed?
+- Should the player ever see the full raw prompt, or only the structured summary?
+- Is a blocked approval the right response to a missing deadline, or should it ask for confirmation?
+- How often will busy late-season days trim at all in a normal student run?
 
 ## Acceptance criteria
 
-- [x] The advisor view names the budget source (`history-desk.tsx:239-247,332`).
-- [ ] The advisor view flags a degraded fallback honestly per turn (`prompt-budget.ts:170-172` can contradict the source).
-- [ ] The trim list reports exactly the sections that were cut, with kept and total counts (steps only, `history-desk.tsx:268-272`).
-- [ ] On a busy late-season day, the one approaching deadline still appears in the final prompt text (no check exists).
-- [ ] The tool named by that deadline still appears in the final available-tools line (no check exists).
-- [ ] Approval is blocked with a plain reason when the deadline or its tool is missing (no approval surface).
-- [ ] The run's transcript artifact is inspectable from the day recap (`day-recap-dialog.tsx:246-310` has no link).
-- [ ] A student can complete the core task without reading JSON or a tool name (raw ids and engine step names are shown).
-- [ ] Every expensive or irreversible action has a preview and a confirmation (delegation has no preview).
-- [ ] The result is visible in the journal/inbox and can be inspected (transcript exists; the approval result does not).
+- [ ] A student can complete the core task without reading JSON or a tool name.
+- [ ] Every expensive or irreversible action has a preview and a confirmation.
+- [ ] The result is visible in the journal/inbox and can be inspected.
+- [ ] The advisor view names the budget source and flags a degraded fallback.
+- [ ] The trim list reports exactly the sections that were cut, with kept and total counts.
+- [ ] On a busy late-season day, the one approaching deadline still appears in the final prompt text.
+- [ ] The tool named by that deadline still appears in the final available-tools line.
+- [ ] Approval is blocked with a plain reason when the deadline or its tool is missing.
+- [ ] The run's transcript artifact is inspectable from the day recap.
+- [ ] The footer summarizes final size, trimmed sections and the deadline check directly above the approve button.
+- [ ] Approving produces a receipt that matches the day recap's trim note, including the pinned deadline and its tool.
+- [ ] A blocked approval keeps the plan visible and offers a retry-with-smaller-day action.
+- [ ] At 360 px the sheet has no horizontal overflow, the trim list scrolls within itself, and footer buttons keep 44 px targets.
+- [ ] Axe reports no serious or critical violations with the sheet open; the pin check's name matches the visible deadline card.
 
 ## Core dependencies (out of scope)
 
-- Prompt-window discovery and the 12k fallback are engine-owned (`session.ts:309-382`).
-- The trim-step order, per-section caps and the 200-name tool cap are engine contract (`prompt.ts:219-227,695-866`).
-- The final prompt text never leaves the builder, so the pin check needs an engine-side computation or an artifact-format change (`prompt.ts:900-944`).
-- `unobservableCriticalAlerts` is engine evidence not carried to the store (`prompt.ts:84-90`).
-- Provider-turn retention and pruning are store policy (`run-store.ts:111`).
-- If a deadline is not a protected slice, that is an engine trimming fix; the UI can only disclose and block (`prompt.ts:709-725`).
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
-- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
-- **Still open:**
-  - The review is post-hoc evidence, not a pre-approval sheet: `PromptBudgetPanel` reads the same paged transcript resource as the History tab (`history-desk.tsx:485-488,557`) and has no plan, no approve footer and no delegate action. - core-blocked
-  - No pinned-deadline check exists, and the data to make one is absent: the final prompt text is built and discarded inside `buildDayPrompt` (`prompt.ts:900-944`); the stored turn keeps only `promptChars` and a fingerprint (`session.ts:499-526`). - core-blocked
-  - The enabling tool's presence cannot be checked either: the visible tool list is rendered (`prompt.ts:638-642`) but not recorded; the turn records only the tools actually called (`session.ts:114-117`). - core-blocked
-  - `unobservableCriticalAlerts` (`presentInPrompt: false`) is dropped between the prompt window and `TranscriptEntry` (`prompt.ts:84-90` vs `session.ts:80-140`), so a critical remedy absent from the prompt is invisible. - core-blocked
-  - The degraded badge can contradict the source badge: `degraded` stays true if any earlier turn was degraded (`prompt-budget.ts:170-172`), while the source shown is the latest (`:125-149`), producing "budget: model-derived" beside "Fallback window" (`history-desk.tsx:332,343-347`). - core-blocked
-  - No kept-of-total counts: the trim loop records only the step name (`prompt.ts:872`), and the window records only dropped counts for alerts (`prompt.ts:921-927`); notices/transcript/postings/events losses have no counts at all. - core-blocked
-  - Engine vocabulary leaks into the player view: rows can read `tool-transcript`, `activity`, `infrastructure`, `externalities` (`prompt.ts:695-866`) rather than the prompt's "transcript", "postings", "events". - core-blocked
-  - `toolSchemaChars` and `outputReserveChars` are projected (`protocol.ts:428-429`; `prompt-budget.ts:73-75,92-93`) but never rendered (`history-desk.tsx:249-305`), so the reserved window is invisible. - core-blocked
-  - The AI cockpit only counts turns (`RunDetail.tsx:653`); it does not show the budget, trim steps or final size the prompt asks for. - core-blocked
-  - The day recap carries no trim note and no link to the transcript (`day-recap-dialog.tsx:246-310`), even though the run reference is available in the game context (`history-desk.tsx:481`). - core-blocked
-  - `formatChars` can print an over-budget size without explanation when the floor exceeds the prompt budget: "4.0k of 3.2k chars" (`history-desk.tsx:257-263`; floor at `session.ts:563-567`). - core-blocked
-  - Row keys use `day-phase-round` (`history-desk.tsx:361`), which can collide for retried or reflection turns sharing a phase/round and mis-render a row. - core-blocked
-  - The tablist has `role="tab"` buttons but no roving tabindex or arrow-key handling (`history-desk.tsx:518-541`); only the active panel exists in the DOM (`:543-547`). - core-blocked
-  - The review is capped at the 50 most recent trimmed turns (`prompt-budget.ts:5,183`) over a 5,000-turn store retention (`src/farmbench/persistence/run-store.ts:111`); older trims silently fall out while `totalTurns` still counts them. - core-blocked
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.
+- Prompt-window discovery and the fallback budget are engine-owned.
+- The trim-step order, per-section caps and the tool-name cap are engine contract.
+- The transcript artifact format is engine/runner output.
+- If a deadline is not a protected slice, that is an engine trimming fix; the UI can only disclose and block.
+- Deadline presence in the final prompt text must be computed where the prompt is assembled, not inferred in the client.

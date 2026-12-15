@@ -1,11 +1,6 @@
-/** Night lifecycle openers: community fallout, financial lifecycles, disposal compounding.
- *
- * Purpose: the first three Night transforms, kept in closure order. Each is a
- * strict one-liner over its domain helper so the finance composer reads as the
- * ordered Night ledger it is.
- * Owner: engine/finance/. Sync: call order in ../finance-system.ts must match
- * the original closure order (community, lifecycles).
- */
+/** Night lifecycle openers: community fallout, financial lifecycles, disposal
+ * compounding. Call order must match the closure order (community, then
+ * lifecycles); each is a strict one-liner over its domain helper. */
 import {
   applyCommunityComplaintEvents,
   resetFoodBankIntake,

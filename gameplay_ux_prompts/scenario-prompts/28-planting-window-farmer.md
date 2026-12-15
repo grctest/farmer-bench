@@ -45,6 +45,9 @@ You farm the calendar. The seed is ready; the question is *when* - soil warm eno
 | Claim prevented planting | Insurance > Claim | Event, policy | Settles only with a policy, an active event and filed acreage |
 | Check insurance status | Insurance > Status | - | Coverage, deadlines and any void |
 
+- Field, crop, machine and operator are pickers with their current state inline (field temperature, machine class, shift); seed units are a bounded whole number defaulted from the field's acres and the crop's published population.
+- The intended planting day defaults to today and cannot be set before the run day; the insurance policy picker lists only policies whose deadline is still open, with the deadline shown.
+
 ## Screens and panels
 
 - **Planting header (always visible):** per field - crop, soil temperature against the gate, GDD remaining, days to the final planting date, insurance deadline, and a window state (optimum, late, closed).
@@ -64,6 +67,8 @@ You farm the calendar. The seed is ready; the question is *when* - soil warm eno
 - **After commitment:** the work-order state, seed consumed, the stand, the filed acreage, the indemnity.
 - **Warnings:** soil below the gate, frost in the forecast, the final planting date approaching, the insurance deadline, crusting, population below the trigger, heat at flowering.
 - **Never hide:** whether a gate is a hard stop or a warning, the coverage-void risk, or whether a value is an estimate rather than a settlement.
+- **In-dialog receipt:** planting and replanting end on a receipt inside the dialog - work-order state, seed consumed, expected establishment, filed acres if any - staying until dismissed, with "Plant the next field"; insurance actions get the same receipt with the policy state.
+- **Deal visible before commitment:** the plant dialog shows seed cost, the intended day against the optimum band, frost risk and insurance status beside the confirm button.
 
 ## Progression and unlocks
 
@@ -97,6 +102,8 @@ You farm the calendar. The seed is ready; the question is *when* - soil warm eno
 - The window chart has a text summary and a table toggle.
 - Reduced motion removes the chart marker and field-fill animations; the values remain.
 - 8th-grade copy; "GDD", "gate", "crusting" and "prevented planting" are explained on first use.
+- At 360 px the Compare table becomes one crop card per row and the window chart collapses into its text summary; the planting dialog stacks each field with its unit chip, and nothing overflows horizontally.
+- Axe is clean on the Planting desk and with the planting dialog open; the window chart has a text alternative, and crop controls are named by crop, matching the visible table.
 
 ## Player mental model and learnability
 
@@ -112,6 +119,8 @@ You farm the calendar. The seed is ready; the question is *when* - soil warm eno
 - **The final planting date is mistaken for a soft suggestion** - prevention: warnings and hard gates look different, and the coverage consequence is stated; recovery: the insurance status.
 - **Replant advice is read from typed values instead of the stand** - prevention: the advice panel shows only persisted stand data and offers no planting-day or rainfall fields; recovery: a fresh field observation.
 - **Trust risk: an indemnity estimate is read as paid** - prevention: estimate and settled values are visually distinct; recovery: the ledger receipt.
+- **A queued order is mistaken for planted seed consumed** - prevention: the queue chip says "seed not consumed" until activation and flips on activation; recovery: the seed inventory line reconciles.
+- **The forecast is read as the gate being met** - prevention: the gate compares today's soil temperature to the crop gate and labels the forecast as a projection; recovery: the planting preview states the risk of seed sitting in cold soil.
 
 ## Emotional experience and pacing
 
@@ -148,6 +157,11 @@ You farm the calendar. The seed is ready; the question is *when* - soil warm eno
 - [ ] Prevented planting requires a policy, an active event and filed acreage.
 - [ ] Heat at flowering shows predicted and actual flowering and the yield effect.
 - [ ] The season separates on-time and late fields with their costs.
+- [ ] No raw field, order or tool id is shown on the Planting desk; ids live only in the queue disclosure.
+- [ ] Seed units, intended day and policy fields are bounded, unit-labelled and defaulted where safe.
+- [ ] The plant and insurance dialogs show the window and coverage state next to the choice, and end on an in-dialog receipt.
+- [ ] The Planting desk is axe-clean, has no horizontal overflow at 360 px, and Escape returns focus to the field card.
+- [ ] A test names the behaviour: a queued order consumes no seed until activation, and activation consumes it exactly once.
 
 ## Core dependencies (out of scope)
 

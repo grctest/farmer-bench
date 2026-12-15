@@ -132,12 +132,10 @@ export function isWithinProvisionalWinterManureBan(
 }
 
 /**
- * Split winter spreading rules (Plan 29 §B). Snow-covered ground is banned
- * Dec 21-Apr 1 (crop-year days 296-365 + 1-32); frozen ground is banned
- * Feb 1-Apr 1 (days 338-365 + 1-32). The rule applies only to liquid manure
- * from a CFO above 500 design animal units, and an emergency DNR variance is
- * the sole exemption. Applicable range central Iowa; both windows carry a
- * ±1-day tolerance, keyed by a named test.
+ * Winter spreading rules: snow-covered ground banned Dec 21-Apr 1 (crop-year
+ * days 296-365, 1-32), frozen ground banned Feb 1-Apr 1 (days 338-365, 1-32).
+ * Only liquid manure from a CFO above 500 design animal units; an emergency
+ * DNR variance is the sole exemption. Central Iowa, ±1-day tolerance.
  */
 export const MANURE_WINTER_RULES = {
   snowCovered: {

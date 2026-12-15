@@ -1,16 +1,8 @@
 /**
- * Deterministic Night-close sharding (parallel execution — realism/).
- *
- * Pure engine surface only: single-threaded reference (`nightCloseSync`)
- * and the inline sharded path (`nightCloseShardedInline`, caller-selected
- * shard count with no threads). Threaded fan-out lives in
- * `scripts/bench/parallel-workers.ts` so `engine/` stays free of
- * `node:`/`bun:` imports per the architecture gate (POST hardening;
- * engine behavior unchanged).
- *
- * - Shards addressed by `(fieldId, chunkId)` / `(herdId, range)`; shard
- * count fixed per run; merge sorts by key (see `shards.ts`).
- * - No RNG here except addressed draws passed as args; no wall-clock.
+ * Deterministic Night-close sharding: single-threaded reference plus the inline
+ * sharded path. Threaded fan-out lives in `scripts/bench/parallel-workers.ts`
+ * so `engine/` stays free of `node:`/`bun:` imports. Shards are key-addressed
+ * with a fixed per-run count and merged in key order; no RNG, no wall-clock.
  */
 import {
   checksumScalar,

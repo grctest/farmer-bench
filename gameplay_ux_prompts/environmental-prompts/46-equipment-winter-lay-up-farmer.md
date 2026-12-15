@@ -42,6 +42,10 @@ It is the last warm afternoon before the freeze. You walk the yard with a clipbo
 | Read the winter log | Winter card | - | Cold exposure and condition change per machine |
 | Open spring | Spring card | - | Condition, first service need and the story |
 
+- Machine is a picker showing idle state and condition; cover is an explicit yes/no with the bay count shown, and a machine with a booked job is listed disabled with "finish or cancel the job first".
+- The lay-up dialog shows the fee, what is protected and what is not, and the machines with no cover available, in one summary before Confirm; Confirm is disabled for an already-stored machine with the reason "already stored".
+- The yard board filter is a select (all, exposed, worst condition, stored), so a full yard stays a sortable list rather than a wall of tiles.
+
 ## Screens and panels
 
 - **Yard board:** one tile per machine with an icon plus text for working, idle, covered or open, a condition bar and a lay-up badge; sortable by "exposed" and "worst condition".
@@ -58,6 +62,8 @@ It is the last warm afternoon before the freeze. You walk the yard with a clipbo
 - **After commitment:** the notice, the receipt and the machine's tile changing to stored; later, the winter log lines.
 - **Warnings:** freeze within a few days, an idle machine still open, a machine booked for work that cannot be laid up yet.
 - **Never hide:** that the fee is posted whether or not the winter is harsh, that cover protects less than the player may assume, or that the engine's cold-loss log has a cap.
+- **The deal is visible before commitment:** the lay-up dialog shows the fee in dollars and cents, the cover choice, what is protected and what is not, and the exposure a left-out machine carries, before the fee posts.
+- **In-dialog receipt:** after Confirm, the receipt stays open - fee posted, machine stored, cover yes/no - with a link to the journal notice, instead of a notice alone.
 
 ## Progression and unlocks
 
@@ -85,6 +91,8 @@ It is the last warm afternoon before the freeze. You walk the yard with a clipbo
 - The fee is shown in dollars and cents with tabular figures; days are shown as whole numbers with the threshold named.
 - Reduced motion: the winter log updates as a static list; no snow animation is required for meaning.
 - Plain copy: "lay-up", "cover" and "cold wear" are explained on first use.
+- The lay-up dialog is keyboard complete: the cover choice is a radio group with arrow keys, Escape cancels before the fee posts with focus returned to the machine tile, and the Confirm names the machine.
+- At 360 px the yard board is one column with each tile's state as icon plus word, no horizontal overflow, and each tile is at least 44 px tall with an accessible name matching its visible state (axe serious/critical clean).
 
 ## Player mental model and learnability
 
@@ -100,6 +108,8 @@ It is the last warm afternoon before the freeze. You walk the yard with a clipbo
 - **The fee is charged twice** - prevention: the tile shows "stored" and the dialog disables the action; recovery: the receipt is linked from the journal.
 - **Cover is assumed to protect everything** - prevention: the dialog lists what cover does and does not protect; recovery: the winter log attributes each loss.
 - **A notice is mistaken for protection** - prevention: the receipt shows the posted fee and the state change, not just the notice; recovery: the spring condition is the proof.
+- **A capped cold-loss log reads as full protection** - prevention: the winter log labels the cap and what it hides; recovery: the spring condition is the settled answer.
+- **The dialog is left open during a freeze and the fee posts late** - prevention: the frozen state is shown in the dialog header and the fee posts only on Confirm; recovery: the receipt date is recorded and the countdown never moves backwards.
 
 ## Emotional experience and pacing
 
@@ -130,6 +140,11 @@ It is the last warm afternoon before the freeze. You walk the yard with a clipbo
 - [ ] Lay-up previews its fee and protection, posts a receipt, and cannot double-charge.
 - [ ] A machine left out shows its cold exposure honestly, including any engine cap.
 - [ ] Spring condition reflects the lay-up choice for each machine.
+- [ ] No raw tool name, JSON or machine id appears on a player surface; the lay-up dialog shows fee, cover and protection before commitment and ends in a receipt linked to the notice.
+- [ ] The fee is unit-labelled with tabular figures, days are whole numbers with the threshold named, and an unavailable spring condition is "unavailable", never a guess.
+- [ ] A machine already stored or in a job cannot be laid up from the dialog, and the disabled reason is visible.
+- [ ] The yard board and lay-up dialog have no horizontal overflow at 360 px and pass axe with no serious/critical violations.
+- [ ] A test names the behaviour: lay-up posts the fee once, the tile becomes stored, and the winter log attributes exposure to the machines left out.
 
 ## Core dependencies (out of scope)
 

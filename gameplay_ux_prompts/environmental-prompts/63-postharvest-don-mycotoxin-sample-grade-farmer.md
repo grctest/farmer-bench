@@ -41,6 +41,10 @@ The crop looked fine standing up, and now the bin has opinions. You want to feel
 | Compare outlets | Sale flow > Compare | Lot | Side-by-side grades and net prices |
 | Review history | Lot history | - | Index over time and the conditions behind it |
 
+- **Control specificity:** the Cool dialog is a fan select (each fan labelled with its airflow) plus a target-temperature number input with a stepper; the Dry dialog is a target-moisture number input bounded between the lot's safe-storage line and its current moisture; the sale is an outlet picker, never a typed buyer id.
+- **Bounds, units, defaults:** the cool target defaults to the ambient-adjusted safe band, not the current temperature; moisture is entered in %, temperature in °C, both whole or one-decimal per the engine's step, with the fan's cost updating live.
+- **Picker over id:** outlets list name, distance and today's capacity for sample grain, and the lot picker shows crop, bushels and grade word so neither is an opaque id.
+
 ## Screens and panels
 
 - **Lot card:** moisture, temperature, wet-holding hours, field DON risk as a band, and the index as a meter with the sample-grade threshold marked.
@@ -58,6 +62,8 @@ The crop looked fine standing up, and now the bin has opinions. You want to feel
 - **After commitment:** the ticket, the cash post and the journal line.
 - **Warnings:** warm wet holding, index near the threshold, a readout that disagrees with the bin sensor, and a price that does not match the grade shown.
 - **Never hide:** the index inputs, the sample-grade consequence, or the fact that a dockage is a loss.
+- **In-dialog receipt:** the sale closes on a receipt inside the dialog - outlet, grade at sale, test weight, dockage, net price - with the index value at sale stamped on it and a "Sell another outlet" action before Done.
+- **The deal is visible before commitment:** the sale preview lines up grade, dockage estimate and net for the chosen outlet beside the best alternative outlet, so the dock is seen before the click.
 
 ## Progression and unlocks
 
@@ -85,6 +91,9 @@ The crop looked fine standing up, and now the bin has opinions. You want to feel
 - Moisture, temperature, hours and money use units and tabular figures.
 - Reduced motion: the meter snaps to its value.
 - Plain language for "DON", "mycotoxin" and "sample grade" with tooltips.
+- Keyboard: lot card -> Sell -> outlet picker -> Review -> Confirm, with Escape closing the sale dialog and focus returning to the lot card; the index meter is readable by a screen reader as "index 62 of 100, sample-grade threshold 70".
+- 360 px: the index meter, its three input lines and the outlet comparison table fit without horizontal scroll (the table collapses to stacked rows per outlet); outlet rows and buttons are 44 px targets.
+- The grade word, the meter band and the sample-grade banner are never colour alone, and their accessible names contain the visible grade word; axe is clean with the sale dialog open.
 
 ## Player mental model and learnability
 
@@ -100,6 +109,9 @@ The crop looked fine standing up, and now the bin has opinions. You want to feel
 - **The sample grade is blamed on the buyer** - prevention: the banner names the index and the threshold; recovery: the lot history shows the holding week.
 - **A readout disagrees with the bin sensor** - prevention: show the source and timestamp of each number; recovery: an unavailable state when the sensor is missing.
 - **Trust risk:** a spot price that ignores the grade profile while the ticket shows the profile-aware grade - prevention: the comparison uses the same grade for every outlet and flags a mismatch; recovery: the ticket reconciles.
+- **An outlet is disabled with an invisible reason** - prevention: an outlet without sample-grain capacity stays in the list, disabled, with "no sample-grain capacity today" under it; recovery: the refusal is journaled and the list offers the outlets that took it.
+- **The index meter looks like a lab measurement** - prevention: the number is labelled an estimate from bin conditions with its three inputs and the time of the last sensor read beneath it; recovery: the settled grade at sale is the consequence the player sees.
+- **Wet-holding hours stop updating and look like zero** - prevention: a stale readout shows its age ("as of 06:00 yesterday") and an unavailable chip when the sensor is down; recovery: the lot history shows the last good read and the gap.
 
 ## Emotional experience and pacing
 
@@ -130,6 +142,12 @@ The crop looked fine standing up, and now the bin has opinions. You want to feel
 - [ ] The sale ticket shows the dockage and reaches cash once.
 - [ ] A cool, dry bin counterfactual is visible in the history or comparison.
 - [ ] Hardcoded or stale readouts are labelled with their source and time, or shown as unavailable.
+- [ ] No raw tool name, JSON or outlet id appears on the sale surface; the outlet is a picker showing name, distance and capacity.
+- [ ] The target moisture and temperature are bounded, unit-labelled and defaulted; the fan cost updates as they change.
+- [ ] The sale preview shows grade, dockage and net beside the best alternative before Confirm, and the receipt repeats them with the index at sale.
+- [ ] The index is labelled an estimate everywhere it appears with its inputs and read time; a missing sensor read is not shown as zero.
+- [ ] At 360 px the meter and outlet comparison do not overflow horizontally, targets are 44 px, and axe is clean with the sale dialog open.
+- [ ] A test names the behaviour: a lot over the threshold is sample grade at every outlet and the dockage reaches cash exactly once.
 
 ## Core dependencies (out of scope)
 

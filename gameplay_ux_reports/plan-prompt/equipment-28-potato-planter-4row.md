@@ -4,153 +4,129 @@
 
 ## Verdict
 
-**Partially supported** - the planter is a real catalog machine with buy, lease, attach, calibrate, plant, service, repair, lay-up and sale tools behind the Equipment desk, but Guided Farm has no planter shop card, no delivery-versus-potato-window tracker, no calibration due state or population-error preview, no planting pass card with seed hopper and stand, and no numeric journal, so the specialist-machine story is still mostly a schema form.
+Partially supported - the planter is a real catalog machine with a 28-day lead, three price figures, a power check, a calibration board and a planting form, but nothing stages "order before the window", previews potato seed/population/nitrogen from acres, or explains a short stand afterwards.
 
 ## What the prompt asks for
 
-- A complete machine: buy or lease, attach, calibrate, plant, maintain, store for winter, keep or sell.
-- Planning 28 days ahead so the planter arrives before the potato planting window.
-- Concrete seed, nitrogen and soil numbers before a field is committed.
-- A late, cold, crusted or miscalibrated planting that produces a visible, explainable stand and quality result, never a silent one.
-- The real trade-off between an expensive specialist machine and hiring the work done.
-- A shop card with a 4-row badge, 3 m width, potato-only chip, 150 hp, 3 ac/h, three labelled prices and a 28-day delivery pill.
-- A delivery tracker with an amber warning when arrival falls after the potato window.
-- A machine detail panel with condition, hours, service due, calibration meter, attachment, operator, last field and next best action.
-- A planting dialog with field soil/seedbed/stone/frost summary, seed and N requirement, expected population, pass time and cost preview, gated on valid seed, tractor and operator.
-- A live pass card (acres, seed hopper, stand estimate, stop at the last boundary) and a journal entry with an expandable numbers block.
-- Specific non-destructive refusals, a calibration-lapse banner with stand-loss estimate, a 200 lb/ac N recommendation, and no hidden germination fudge in the stand.
+- A shop card that presents the 4-row planter as a complete machine: crop chip, 3 m width, 150 hp, 3 ac/h, three labelled prices and a 28-day delivery pill.
+- A delivery tracker that compares the arrival date against the potato planting window and warns in amber when the order is too late.
+- A machine detail panel with condition, hours, service, calibration, attachment, operator, last field and a next-best-action line.
+- A planting dialog that shows field acres, soil temperature, seedbed, stone and frost state, seed (2,200 lb/ac), nitrogen (200 lb/ac), expected population, pass time and a full cost preview before Confirm.
+- A live pass card (acres, seed hopper, stand, pause/stop) and a journal entry with a plain summary plus an expandable numbers block.
+- Specific, non-destructive refusals for late arrival, wrong crop, no seed, no tractor/operator, mud/frost, grounded, dry tank and cold start.
+- A tutorial chain for order -> arrive -> attach -> calibrate -> plant -> read the journal, and later objectives (two fields in one window, population target, mud week, lay-up and resale).
+- Honest stand reporting: the projected stand is planted population minus real losses, with no silent germination fudge.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Planter shop card with price triad, 28-day pill, potato scope, 150 hp, 3 ac/h | no | no | no | `shop-dialog.tsx:124-133` renders one "Buy machinery" button; catalog figures live in `equipment.json:837-862` |
-| Buy / lease with arrival date | partial | partial | no | `buy_machine` (`machinery.ts:848`), `lease_machine` (`machinery.ts:1689`) as generic forms; `MachineView.leadTimeDays/availableDay` (`protocol.ts:1037-1039`) |
-| Order-late warning against the potato window | partial | partial | no | server refusal `LEAD_TIME_AFTER_PLANTING_WINDOW` (`machinery.ts:519-553`); no pre-order warning; refusal reaches the UI through `OutcomeBanner` (`outcome-banner.tsx:206-229`) |
-| Attach planter and check tractor power | partial | partial | no | `configure_machine` (`machinery-configure.ts:37`); machine picker from `entity-options.ts:53`; power check `equipment-desk.tsx:809-848` |
-| Operator assignment and crew hours | partial | partial | no | `operator` is a free-text extra input on the plant form (`action-catalog.ts:51`); no operator panel |
-| Calibration status, due/overdue, population error | partial | partial | no | `calibrate_equipment` (`machinery-logistics.ts:115`); calibration table `equipment-desk.tsx:979-1039` via `machine-dossier.ts:730` shows only last day and days since |
-| Seed requirement before planting | partial | partial | no | `seed_units` suggested from acres × seed rate (`action-catalog.ts:1317-1365`); potato 2,200 lb/ac (`potato.json:33-38`) |
-| Nitrogen recommendation | no | no | no | no N line in the plant form; nutrients are a separate `fertilise_field` tool |
-| Plant with live pass, hopper, stand | partial | partial | no | plant action (`action-catalog.ts:44-52`); work orders in `equipment-desk.tsx:1145-1191`; no pass card |
-| Journal numeric block | no | partial | no | `journal-panel.tsx` shows code and lines; numeric previews only in `action-dialog.tsx:264-299` |
-| Service / repair / lay-up / sell / auction | partial | partial | no | `machinery.ts:1477,1620`, `machinery-repair.ts:55`, `machinery-auction.ts:30`; workshop buttons `equipment-desk.tsx:1266-1330` |
-| AI trace of order → deliver → attach → calibrate → plant | partial | n/a | partial | `DecisionTracePanel` (`decision-trace-panel.tsx:163`) groups tool calls and rejected calls; no planter economics |
-| Suggest ordering the planter ahead of the window | no | no | no | `suggestions.ts:115-140` covers harvest and plant only; no equipment-lead suggestion |
+| Shop card with crop chip, width, hp, ac/h | partial | yes | no | `shop-dialog.tsx:246-308` shows name, tier, hp, width, price, capabilities and raw crop ids; `acresPerHour` exists in `DealerMachineView` (`protocol.ts:2904`) but is not rendered |
+| Three labelled price figures | yes | yes | no | `shop-dialog.tsx:281-298` (new/used/lease/lead) and the compare table `shop-dialog.tsx:324-395` |
+| 28-day delivery shown before ordering | yes | yes | no | `shop-dialog.tsx:293-297`; catalog `equipment.json:860` |
+| Delivery tracker vs potato window | partial | partial | no | `equipment-desk.tsx:691-717` and the `DateWindow` at `equipment-desk.tsx:1584-1614`; no comparison with the potato window |
+| 150 hp tractor requirement | yes | yes | no | `equipment-desk.tsx:1492-1531` (`powerCheck`, `machine-dossier.ts:1163-1221`); tractor picker greys options with a reason (`action-inputs.tsx:269-340`) |
+| Calibration status and consequence | partial | yes | no | `equipment-desk.tsx:1662-1756`; `machine-dossier.ts:795-873`; planter consequence at `machine-dossier.ts:436-438`; no population-error figure |
+| Seed default from acres | no | partial | no | Seed rates live only on the crop desk (`crop-desk.tsx:1041-1076`); the planting form has no seed default (`action-fields.ts:528-551`) |
+| Nitrogen recommendation | no | partial | no | Nutrient gauges on `crop-desk.tsx:804-852`; no N purchase recommendation in the planting dialog |
+| Plant with pickers, population and depth | partial | yes | partial | `action-catalog.ts:155-163`; target picker `action-dialog.tsx:542-577`; `populationFactor`/`planterDepthIn` sit under "More options" (`action-fields.ts:316-318`) |
+| Live pass card with hopper and stop | partial | partial | partial | Work-order progress only (`work-orders-desk.tsx:92-150`); no seed hopper, no pass card |
+| Journal receipt with numbers | partial | yes | partial | `ReceiptStage` `action-dialog.tsx:883-981`; `OutcomeBanner`; `journal-panel.tsx:77-166` |
+| Cold/frost/mud warnings with effects | partial | partial | no | `fieldConditions` (`machine-dossier.ts:1253-1351`) rendered at `equipment-desk.tsx:1549-1582`; no wear multipliers |
+| Winter lay-up with shed and protection | partial | yes | no | Winter banner `equipment-desk.tsx:1082-1124`; `Lay up` `equipment-desk.tsx:1222-1241`; server `lay_up_machine` `machinery-logistics.ts:1560-1640` |
+| Specific refusals | partial | partial | partial | `explainCode` (`language.ts:377-392`); unknown codes fall back to snake-case words; `outcome-banner.tsx:450-461` |
+| AI trace of the full machine sequence | no | no | partial | `DecisionTracePanel` is only used in `RunDetail.tsx:580`; groups tool calls by round (`decision-trace-panel.tsx:107-156`), no economics |
 
-Legend: yes = the surface supports the step today; partial = data or a generic tool form exists but the player-facing step is missing; no = not supported.
+Legend: `yes` = the whole requirement is visible and operable; `partial` = some of it is visible or it is buried; `no` = absent. Paths are relative to `src/_astro/src/` unless they name another package.
 
 ## Gaps
 
-- **No planter identity in the shop.** `shop-dialog.tsx:124-133` is one button, and `equipmentId` is a free-text field because `entity-options.ts:30-62` maps machines but never the equipment catalog; a student must already know the id `potato_planter_4row`.
-- **No delivery tracker against the potato window.** The Equipment desk renders a Delivery section from `availableDay` (`equipment-desk.tsx:901-931`) but nothing compares it to the potato planting window in `potato.json:12-31`; the amber "arrives after the window" moment only exists as a server refusal after the order is attempted.
-- **Calibration is a stamp table, not a state.** `calibrationBoard` (`machine-dossier.ts:730-760`) has no interval, due day, overdue tone or population-error estimate, so the amber "calibration overdue" banner and one-click Calibrate cannot be built from what is shown.
-- **No planter-specific planting dialog.** The plant action (`action-catalog.ts:44-52`) offers every field (`targetsFor` does not filter by the selected machine's potato scope), shows no seedbed, soil temperature, stone class or frost summary, and has no N recommendation.
-- **No pass feedback.** There is no live acres/hopper/stand card and no pause/stop at the last boundary; the work order appears only as a booking row after submission.
-- **Journal cannot reconcile.** The journal entry carries a code and a sentence, not seed used, acres, population %, fuel, hours, condition and cash deltas with units.
-- **No next-best-action line.** `machinePlan` (`machine-plan.ts:42-112`) produces warnings and a next step, but only inside the guided Machine care wizard (`machine-care-wizard.tsx:12`), not on the selected machine.
-- **Potato-specific lay-up card absent.** Winter lay-up exists as a workshop tool, with no $85/shed/protected-from-frost presentation.
+- No potato-aware surface anywhere in the dashboard: the only "potato" strings outside the catalog are storage-curing copy in `lot-quality.ts:623-624,838-859`, so the planter has no crop chip, window, seed rate or stand language of its own.
+- The 28-day lead is a dealer line and a delivery window, never a countdown against the potato planting window (March 25 - May 5, optimal April 5-25 in `catalog/data/crops/potato.json`), so a late order is discovered after cash is spent.
+- The planting dialog offers `machine_id`/`operator` and buries `populationFactor`/`planterDepthIn` under "More arguments" (`action-dialog.tsx:623-692`); there is no potato-filtered field list, no seed-lot requirement line and no population/seed/N preview.
+- Calibration is shown as a due date and a sentence, but the actual debit (12% seeding population error, 8% draft uplift; `engine/calibration.ts:279-295,335-336`) is never quantified where the player decides.
+- The shop compare sheet stops at "Lease opens in the machinery specialist form" (`shop-dialog.tsx:421-425`), so own vs lease vs custom hire is not one decision.
+- No stand explanation after the pass: `fieldConditions` can warn "Stand is short: X of Y plants/acre" (`machine-dossier.ts:1291-1308`), but the receipt does not attribute it to seed, calibration or weather.
+- The generic plant objective (`tutorial.ts:103-109`) does not teach the planter chain, and `hints.ts:11-13` gives only the generic seedbed/seed tip.
 
 ## Proposed UX
 
-- **Shop → Equipment catalog.** Replace the single button with a searchable card grid fed by a catalog projection. The planter card shows the 4-row badge, 3 m width, a "Potato only" chip, 150 hp, 3 ac/h, three separately labelled rows (Buy $26,000 / Resale value $13,650 / Lease $585 per month), a "28-day delivery" pill, and two actions: "What can it plant?" (expands to potatoes only) and "Compare with hire".
-- **Compare sheet.** Own vs lease vs hire side by side for the entered acres: purchase cash and residual, lease per month, custom planting quote from the contractor market (`get_contractor_market`, `machinery.ts:1957`), and a plain sentence for the smallest potato acreage where hiring wins.
-- **Order dialog.** Cash or dealer financing, a timeline preview ("Order today → arrives day N → potato window day A-B"), and an inline amber row when the arrival is late, with "Hire the planting" and "Plan next window" as buttons. The receipt repeats the chosen price, cash down and arrival day; the 7-day used path is labelled separately.
-- **Delivery tracker.** A Holdings card per ordered machine: ordered day → arrives day → "ready to plant" countdown, reusing the `rollingWindow` facts (`machine-dossier.ts:1247-1272`) but keyed to the crop window, with a warm amber warning state.
-- **Machine dossier.** Keep the existing dossier card (`equipment-desk.tsx:758-1263`) and add a calibration meter with OK / due / overdue, the population-error estimate, the mounted planter, current operator, last field, and a "Next best action" line promoted from `machine-plan.ts:103-110`.
-- **Planting wizard.** Step 1: potato fields only, with acres, soil temperature, seedbed status, stone class and frost risk from the projected field facts plus `fieldConditions` (`machine-dossier.ts:1147`). Step 2: seed (acres × 2,200 lb/ac) and N recommendation (200 lb/ac) with "Buy seed" and "Buy nitrogen" shortcuts, never an auto-purchase. Step 3: planter, tractor and operator with auto-bind suggestions and override. Step 4: preview of population, pass time and cost with the Review ticket (`action-dialog.tsx:133-151`), Confirm disabled until seed, tractor and operator are valid.
-- **Pass card.** Acres progress, seed hopper remaining, estimated stand with its source, weather/wear multiplier, and Pause/Stop that stops at the last completed boundary; it survives refresh by reading the work order.
-- **Journal.** One plain sentence plus a "Numbers" disclosure: seed used, acres, population %, fuel litres, engine hours, condition change, cash change, each with units and tabular figures.
-- **Winter lay-up card.** Cost, shed, hours, and a "protected from frost" badge after the lay-up tool settles.
-- **Mode and autonomy label.** Guided Farm shows `Human` for a dispatched pass, `Human` in the plan queue, `AI` in a cockpit replay, and `Practice, unranked` in a sandbox run.
+- **Shop card, potato-specific:** name, `4-row · 3 m` badge, `Potato only` chip, `150 hp`, `3 ac/h`, and a three-column price strip (`Buy $26,000`, `Used $13,650`, `Lease $585/mo`) with the 28-day lead as a pill that turns amber when `today + 28` falls after the potato window. A "What can it plant?" expander lists potatoes only.
+- **Delivery tracker card** in the equipment desk for any ordered machine: ordered day -> arrives day -> countdown, plus "last day to order for this window" and a one-click "Hire it done" alternative. Reuse `rollingWindow` (`machine-dossier.ts:1353-1378`) and the existing `DateWindow` (`equipment-desk.tsx:1597-1612`).
+- **Potato plan card** when a potato field has no planter: a single checklist (order planter -> buy seed -> buy N -> book pass) with the 28-day deadline pinned first; it earns its place because it replaces four separate searches.
+- **Planting dialog:** field summary (acres, soil temperature, seedbed, stone class, frost risk from `fieldConditions`), a read-only `Seed 2,200 lb/ac x N ac = X lb` line with a Buy shortcut, `N 200 lb/ac (recommended)` with its own shortcut, `Population` estimate with a band and a `Depth` stepper defaulting to the catalog value. Confirm stays disabled with each unmet precondition named above it.
+- **Live pass card:** acres progress, seed hopper remaining, estimated stand, and a pause control that stops at the last completed boundary; reuse the work-order `ProgressBar` vocabulary (`work-orders-desk.tsx:92-108`).
+- **Journal entry:** one sentence ("Planted 12 ac of potatoes at 96% stand") plus an expandable numbers block (seed used, population %, fuel L, hours, condition, cash) and a "why this stand" line that separates seed, calibration and weather.
+- **Receipt:** keep the dialog open with field, acres, seed, population, fuel, hours, wear and cash, plus "Plant another field" and "Service the planter".
 
 ## Data and server needs
 
-- Project the equipment catalog (id, name, kind, tier, width, speed, acres/hour, power requirement, crop scope, new/used/lease prices, lead time, provenance) into `TurnContext` or a shop desk; today only `MachineView` is projected (`protocol.ts:1018-1053`) and `equipmentId` stays free text.
-- Expose the calibration interval and a due/overdue verdict, plus the population-error estimate, in `MachineView` or a new machinery desk projection; `MachineCalibrationView` (`protocol.ts:1055-1058`) currently carries only kind and last day.
-- Surface work-order progress, seed hopper and stand estimate from engine observations so the pass card can be honest about settled versus estimated values.
-- Surface the potato planting window and the arrival day together so the amber warning is client-side, not only a refusal; `LEAD_TIME_AFTER_PLANTING_WINDOW` already returns `finalPlantingDay`, `availableDay` and `window` (`machinery.ts:541-553`).
-- Keep previews: `plant_field` and `buy_machine` are in dry-run domains (`registry.ts:218-230`) and `manager.preview` returns details (`manager.ts:698-760`).
-- Filter the field picker by the selected machine's `crop_scope`; this needs `crop_scope`/capability in the machine projection.
-- Keep `redactSeeds` and never leak hidden weather or seed values into the planter preview.
+- `TurnContext.desks.equipment.dealerMachines` already carries `acresPerHour`, `requiredPowerHp` and `cropScope` (`protocol.ts:2895-2914`); no new field is needed to render the potato card.
+- Plant preview: seed rate from the crop catalog, seed on hand from inventory, N reference, soil temperature and frost from the field projection; most already exist in `FieldDeskView`/`CropDeskView`, but the planting preview needs to join them into one response.
+- `plant_field` already accepts `populationFactor`, `planterDepthIn`, `seedLotId` and `variety`; the frontend needs the curated form to expose them (`action-fields.ts:316-318`) rather than a new tool.
+- The calibration debit figures should be published beside `MachineCalibrationView` (`protocol.ts:3031-3040`) instead of restated as prose, so the population-error preview is exact.
+- Stand attribution after the pass needs engine output: planted population, emerged stand, weather loss and calibration error as separate numbers; today only `emerged`/`target` reach `fieldConditions`.
 
 ## Accessibility
 
-- `ActionDialog` already traps focus and restores it on close; the planting wizard must keep that trap, support Enter to advance, and announce the step change.
-- Calibration meter and seed hopper as labelled `meter` elements with `aria-valuetext` that includes value and unit, plus a text status (OK / due / overdue), never colour alone.
-- Numbers use tabular figures with explicit units (ac, lb, L, h, %), and the journal numbers block is a real table with a caption.
-- `fb-rise` honours `prefers-reduced-motion` in `global.css`; the pass progress bar must update discretely under that setting.
-- Price rows are labelled in text, and the compare sheet keeps a header row so screen readers do not read three dollars as one figure.
+- Keyboard path Shop -> machine -> Configure -> Plant; `useFocusTrap` already traps the action dialog and restores focus (`action-dialog.tsx:137,229-235`); the shop uses the same hook (`shop-dialog.tsx:55`).
+- Number steppers are 40 px on touch (`size-10 sm:size-7`, `action-inputs.tsx:552,587`); keep the potato population/depth controls at that size rather than shrinking them.
+- Units on every figure: `ac`, `lb`, `lb/ac`, `plants/ac`, `L`, `h`, `%`; tabular figures in receipts (`action-dialog.tsx:711-723`).
+- Colour is never the only carrier: the window warning must carry text ("arrives 4 days after the window closes"), not just amber; `RiskBadge` already pairs icon and message (`equipment-desk.tsx:1569-1577`).
+- Reduced motion is handled globally (`styles/global.css:216,263-274`); the delivery flip and hopper drain must still show their final values when motion is off.
+- At 360 px the shop card, machine detail and planting dialog stack in one column; the dealer list already uses `flex-wrap` rows (`shop-dialog.tsx:258-280`) and the dossier uses a two-column `dl` (`equipment-desk.tsx:206-216`).
 
 ## Player mental model and learnability
 
-- **Prerequisites:** a potato field or contract, the idea that a planter needs a tractor and seed, and the ability to read Holdings and the Equipment desk.
-- **Likely misconception:** ordering when the window opens is early enough. The 28-day lead means ordering roughly a month before the potato window; the delivery tracker and the amber warning must state the arithmetic, not just the refusal.
-- **First success:** order in time, attach to a 150 hp tractor, calibrate, plant one field, and read the journal numbers against the field.
-- **Teaching order:** order timing, attach and configure, calibration, seed and N needs, the planting dialog, the journal, then service and winter lay-up.
-- **Safe practice:** refusals change nothing (cash, seed and field stay put), and the mud/frost "force pass" choice is explicit with its wear multiplier before anything runs.
+- **Prerequisites:** a potato field or contract, seed potatoes in inventory, a 150 hp tractor and a qualified operator, and the ability to read the Holdings list.
+- **Likely misconception:** ordering when the window opens is early enough. The 28-day lead means the order must be placed about a month before the potato window, so the tracker must say "last day to order" in the window's own words.
+- **First success:** order in time, attach the planter to a 150 hp tractor, calibrate, plant one field, and reconcile the journal's population and seed numbers with the field card.
+- **Teaching order:** order timing -> attach/configure -> calibration -> seed and N -> planting dialog -> journal -> service and lay-up, matching the prompt's chain.
+- **Safe practice:** a refused planting changes nothing (the engine creates no work order on refusal), and the field can be retried after buying seed or switching tractor; the mud/frost force is an explicit override, not a default.
 
 ## Usability risks
 
-- **Reading the three price figures as one number** - prevention: Buy, Resale value and Lease per month sit on separate labelled rows and never share a label; recovery: the compare sheet places own, lease and hire side by side with the acres they assume.
-- **Planting with an overdue calibration** - prevention: the amber calibration banner carries the estimated stand loss and a one-click Calibrate; recovery: the journal reports the population error after the pass.
-- **Planting after the window** - prevention: the delivery tracker turns amber when arrival falls after the window; recovery: hire the planting or plan the next window, both linked from the warning.
-- **Trusting a stand percentage that hides a germination fudge** - prevention: the stand equals planted population minus named losses and shows its source; recovery: the journal breaks the losses out.
+- **Reading the three prices as one number** - prevention: `Buy`, `Used` and `Lease /mo` stay on separate labelled rows (`shop-dialog.tsx:281-292`); recovery: the compare table repeats the chosen option and cash after (`shop-dialog.tsx:344-390`).
+- **Ordering too late for the window** - prevention: the delivery pill turns amber with the next window; recovery: the tracker offers hire or next window without cancelling the order silently.
+- **Planting with an overdue calibration** - prevention: an amber calibration banner with the estimated population loss and a one-click Calibrate (`equipment-desk.tsx:1696-1740`); recovery: the journal separates calibration error from weather.
+- **A disabled Confirm with no visible reason** - prevention: each unmet precondition (seed lot, 150 hp tractor, operator, window) is a named line above the button, mirroring `action-dialog.tsx:767-787`; recovery: each line carries its shortcut.
+- **Trusting the stand percentage as measured** - prevention: label it an estimate with its source and band; recovery: the journal shows planted population minus real losses, and potatoes have no catalog stand fraction (`potato.json` `typical_final_stand_fraction: null`) so no fudge can hide.
 
 ## Emotional experience and pacing
 
-- **Before:** anticipation plus planning pressure - the order has to happen before the window, not when it opens.
-- **During:** precise setup (attach, calibrate, seed, N) and an absorbed pass.
-- **After:** satisfaction reading a clean journal entry, or an honest explanation when the stand is short.
+- **Before:** planning pressure - the window is a calendar fact and the lead is a real constraint.
+- **During:** precise setup (tractor, depth, population) and an absorbed pass with the hopper visibly draining.
+- **After:** satisfaction when the journal reconciles; an honest, non-punishing explanation when the stand is short.
 - **Peak and ending:** the planter arriving and the first pass are the peak; the journal review is the ending. Remove the confusion of numbers that do not reconcile.
 
 ## Juice and feedback moments
 
-- **Delivery arrives** (level 2): the tracker flips from countdown to "ready to plant" with a single pulse; reduced motion: instant swap; sound: soft chime, opt-in.
-- **Planting pass** (level 2): acres fill and the hopper drains in discrete steps; reduced motion: stepped text updates; sound: planter rhythm, opt-in.
-- **Calibration meter** (level 1): OK / due / overdue with the population-error line; reduced motion: same; sound: none.
-- **Journal entry** (level 2): delta chips settle (`Population 96%`, `-220 lb seed`, `-$310`); reduced motion: final chips; sound: none.
+- **Delivery arrives** (level 2): the tracker flips from countdown to "ready to plant" with a single stamp; reduced motion: instant text swap; sound: opt-in chime (`lib/sfx.ts:43-48`).
+- **Planting pass** (level 2): the seed hopper drains and the acres bar advances; reduced motion: discrete updates with final values; sound: none by default.
+- **Calibration meter** (level 1): OK / due / overdue with the population-error preview; reduced motion: same; sound: none.
+- **Journal entry** (level 2): the delta chips settle (`Population 96%`, `-220 lb seed`, `-$310`); reduced motion: final chips; sound: none.
 
 ## Open questions
 
-- Does the 28-day lead teach planning, or does it frustrate students who did not know the window is month-based?
-- Is the calibration meter understandable as a cause of population error without a lesson?
-- For a small potato acreage, when should the game recommend hiring instead of owning?
+- Does the 28-day lead teach planning, or does it frustrate a student who only meets it after the window opens?
+- Is a population estimate meaningful to a student before they have seen a stand count, or should it be withheld until the first pass?
+- When should the game recommend hiring the planting instead of owning, for a small potato acreage?
 
 ## Acceptance criteria
 
 - [ ] A student can order, receive, attach, calibrate and plant a potato field without reading JSON or a tool name.
-- [ ] The three price figures are labelled distinctly and never appear as interchangeable aliases.
+- [ ] Buy, used and lease figures are labelled distinctly and never appear as interchangeable aliases.
 - [ ] The 28-day lead is shown before ordering and the arrival date is visible afterwards.
-- [ ] Potato-only scope is enforced and explained; a corn or beet field cannot be planted.
+- [ ] Potato-only scope is enforced and explained; a corn or beet field cannot be planted with this machine.
 - [ ] Seed at 2,200 lb/ac and the 200 lb/ac N recommendation are shown before planting.
 - [ ] Calibration status and its population-error consequence are visible before and after a pass.
-- [ ] Weather, condition, service hours and fuel each visibly affect the pass and its cost.
 - [ ] A refused planting changes nothing and offers a next action.
-- [ ] Service, repair, lay-up, sale and auction are reachable from the machine detail and settle once.
 - [ ] The journal entry can be inspected and matches Holdings and Finance.
-- [ ] The AI cockpit can replay the same sequence and show where the plan succeeded or was refused.
+- [ ] The AI trace can replay the order -> plant sequence and show where it was refused.
+- [ ] No raw planter, tractor, worker or tool id appears in the shop card, planting dialog or journal.
 
 ## Core dependencies (out of scope)
 
 - Exact potato emergence and stand modelling (soil temperature, crusting, frost) lives in the engine; the UI can only present what the engine exposes.
-- Published order rate versus condition-scaled actual rate can differ because condition scaling happens in the scheduler; the UI must label estimates as estimates until the pass settles.
+- Published order rate versus condition-scaled actual rate differ because condition scaling happens in the scheduler; the UI must label estimates as estimates until the pass settles.
 - Custom-hire availability for potato planting is a catalog/contractor question; the frontend can only offer what exists.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
-  - dealer browser/compare
-  - machine identity page
-  - calibration state
-- **Still open** (this report's own Gaps):
-  - **No planter identity in the shop.** `shop-dialog.tsx:124-133` is one button, and `equipmentId` is a free-text field because `entity-options.ts:30-62` maps machines but never the equipment catalog; a student must already know the id `potato_planter_4row`. - still open
-  - **No delivery tracker against the potato window.** The Equipment desk renders a Delivery section from `availableDay` (`equipment-desk.tsx:901-931`) but nothing compares it to the potato planting window in `potato.json:12-31`; the amber "arrives after the window" moment only exists as a server refusal after the order is attempted. - _likely addressed - verify_ (wave: "dealer browser/compare")
-  - **Calibration is a stamp table, not a state.** `calibrationBoard` (`machine-dossier.ts:730-760`) has no interval, due day, overdue tone or population-error estimate, so the amber "calibration overdue" banner and one-click Calibrate cannot be built from what is shown. - _likely addressed - verify_ (wave: "calibration state")
-  - **No planter-specific planting dialog.** The plant action (`action-catalog.ts:44-52`) offers every field (`targetsFor` does not filter by the selected machine's potato scope), shows no seedbed, soil temperature, stone class or frost summary, and has no N recommendation. - still open
-  - **No pass feedback.** There is no live acres/hopper/stand card and no pause/stop at the last boundary; the work order appears only as a booking row after submission. - still open
-  - **Journal cannot reconcile.** The journal entry carries a code and a sentence, not seed used, acres, population %, fuel, hours, condition and cash deltas with units. - still open
-  - **No next-best-action line.** `machinePlan` (`machine-plan.ts:42-112`) produces warnings and a next step, but only inside the guided Machine care wizard (`machine-care-wizard.tsx:12`), not on the selected machine. - still open
-  - **Potato-specific lay-up card absent.** Winter lay-up exists as a workshop tool, with no $85/shed/protected-from-frost presentation. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

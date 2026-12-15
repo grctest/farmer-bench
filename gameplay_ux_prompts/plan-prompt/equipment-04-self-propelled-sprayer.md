@@ -40,6 +40,8 @@ You are the crop doctor with a 400 L tank and a 180-day expiry on your accuracy.
 | Refuel | Machine card | Litres | Tank filled |
 | Repair / sell | Machine card / Holdings | Option | Downtime or proceeds |
 
+- Control specificity: rate is a slider bounded by the nozzle range (L/ha, min/max/step shown) with the tank-limited maximum drawn on it; product is a picker showing name and active ingredient, never a product id; the field is the locked chip that raised the alert.
+
 ## Screens and panels
 
 - **Shop card:** T3 sprayer, spray + transport operations, $140,000 new / $73,500 used / $3,150 lease, "35-day delivery".
@@ -56,6 +58,8 @@ You are the crop doctor with a 400 L tank and a 180-day expiry on your accuracy.
 - **Overdue calibration:** a chip on the machine and a named consequence - "chemical is drifting and you are paying for it".
 - **Breakdown in season:** the missed-window risk is stated, with repair, contractor or wait options.
 - **Sale/auction:** net proceeds and NAV before listing.
+- **Deal before commitment:** the planner's bottom block shows chemical cost, fuel, applicator hours, the round cost and cash after, next to the wind/PHI/bee gates - one consequence per line, estimates labelled as estimates.
+- **Receipt in the dialog:** a pass ends on a receipt stage - hectares sprayed, litres used, efficacy, any overlap waste, the drift-notice stamp if it applies, and a "Spray another field" action - not a toast that vanishes.
 
 ## Progression and unlocks
 
@@ -82,6 +86,8 @@ You are the crop doctor with a 400 L tank and a 180-day expiry on your accuracy.
 - Warnings are announced and icon-labelled.
 - Keyboard path through planner, drift check and confirm.
 - Tabular numbers, AA contrast, reduced motion for wind animation.
+- Rate slider and drift-check fields reachable in one tab order; Escape closes the planner back to the field card with focus returned; 44 px targets on the Spray/Wait/Contractor row.
+- At 360 px the planner stacks field, gates and deal into one column with no horizontal overflow; axe reports no serious or critical violations with the drift dialog open; the Spray button's accessible name matches its visible text plus the disabled reason.
 
 ## Player mental model and learnability
 
@@ -97,6 +103,8 @@ You are the crop doctor with a 400 L tank and a 180-day expiry on your accuracy.
 - **Treating the "Overdue" calibration chip as a cosmetic badge** - prevention: the chip states the drift and over-application waste it causes; recovery: one-click Calibrate resets the 180-day clock and shows the new expiry date.
 - **Trusting a contractor quote as the final number** - prevention: the quote is labeled an estimate with its basis (acres, product); recovery: the settled invoice appears beside the quote in the journal.
 - **Spraying with no certified applicator** - prevention: the certification chip blocks binding the order; recovery: a training link, with the order queued rather than lost.
+- **Reading a stale or missing wind reading as calm** - prevention: an unmeasured wind shows "wind not measured" instead of 0 kph, and a stale reading carries its age; recovery: refresh the reading or wait for the next window, and the Spray gate re-evaluates.
+- **Getting stuck in the drift-check dialog** - prevention: Escape closes it and focus returns to the Spray button on the field card; recovery: cancelling leaves chemical, cash and hours untouched.
 
 ## Emotional experience and pacing
 
@@ -127,6 +135,12 @@ You are the crop doctor with a 400 L tank and a 180-day expiry on your accuracy.
 - [ ] A blocked spray offers wait, calibrate or contractor options.
 - [ ] Repair and sale show net cash and NAV.
 - [ ] State persists across save and year boundary.
+- [ ] No raw tool name, JSON or product id appears on the planner; the product picker shows names and the field is a labelled chip.
+- [ ] Rate is bounded to the nozzle range with a unit label and a tank-limited maximum, and the wind number is never colour-only.
+- [ ] The deal - chemical, fuel, hours, round cost, cash after - is visible before Spray is pressed, with estimates labelled.
+- [ ] The pass ends in a receipt stage with a do-another action, and a drifted pass shows its notice there.
+- [ ] At 360 px the planner has no horizontal overflow, and axe is clean for serious/critical issues with the drift dialog open.
+- [ ] An unmeasured wind never renders as calm, and a test names that behaviour.
 
 ## Core dependencies (out of scope)
 

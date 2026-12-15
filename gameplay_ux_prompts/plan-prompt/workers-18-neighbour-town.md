@@ -37,6 +37,7 @@ Milltown is a few kilometres south, and it is the place your food, your donation
 | Read events | Town card → Events | none | Town needs and seasonal opportunities |
 | Respond to a complaint | Town card → Complaints | response | Standing effect with a reason |
 | Check distance | Donate dialog | destination | In-range or out-of-range result |
+| Pick a destination | Donate dialog | Milltown, food bank | Each names its kind, and the reach check runs for the chosen town |
 
 ## Screens and panels
 
@@ -52,6 +53,8 @@ Milltown is a few kilometres south, and it is the place your food, your donation
 - **Warnings:** "This donation is out of the town's range." "The town is not accepting this kind of gift today."
 - **After commitment:** a receipt, a standing delta and a journal line.
 - A rejection is specific and leaves inventory untouched.
+- **The deal, visible before commitment:** the donation dialog restates lot or amount, distance result, standing gain and "No cash for produce gifts" above the confirm button.
+- **In-dialog receipt:** the receipt stays in the dialog with the destination and standing line and "Give again", then the town feed entry follows.
 
 ## Progression and unlocks
 
@@ -81,6 +84,8 @@ Milltown is a few kilometres south, and it is the place your food, your donation
 - Standing is number plus band.
 - Reduced motion removes map pulse; the feed remains.
 - Buttons distinguish gift from sale in their labels.
+- The donation dialog and events feed are keyboard-complete, the town card stacks at 360 px with no horizontal overflow, and Donate keeps a 44 px target.
+- Axe reports no serious or critical violations in the donation dialog, and the confirm button's accessible name names Milltown and says it is a gift with no cash.
 
 ## Player mental model and learnability
 
@@ -95,6 +100,8 @@ Milltown is a few kilometres south, and it is the place your food, your donation
 - **Expecting payment for a produce gift** - prevention: the dialog and receipt label the gift as non-cash; recovery: sale channels are listed beside the donation so the player can sell instead.
 - **Delivering out of town range** - prevention: the dialog shows "Within town reach" or the distance before confirming; recovery: Change outlet or Cancel with the lot kept.
 - **Confusing a town donation with a food-bank donation** - prevention: each destination card names its kind and what it does with the gift; recovery: the history shows the destination per donation.
+- **The distance check silently passing after the destination changes** - prevention: the range result is re-run and restated for the newly chosen destination before confirm; recovery: the dialog blocks with the distance and `Change outlet`.
+- **A cash gift and a produce gift sharing one total row** - prevention: separate lines and separate buttons; recovery: the receipt and history list them apart.
 
 ## Emotional experience and pacing
 
@@ -122,6 +129,11 @@ Milltown is a few kilometres south, and it is the place your food, your donation
 - [ ] Standing changes are visible and persist.
 - [ ] A town donation is clearly distinct from a food-bank donation and from a sale.
 - [ ] Rejected donations leave inventory unchanged.
+- [ ] No raw tool name, JSON or town id appears on the town card; it reads "Milltown, town".
+- [ ] Quantity and cash amounts are bounded and unit-labelled, and the distance check re-runs whenever the destination changes.
+- [ ] The donation dialog restates destination, distance result, standing gain and "No cash for produce gifts" before confirm, and ends in an in-dialog receipt.
+- [ ] A cash gift and a produce gift are never summed into one line.
+- [ ] At 360 px the card and dialog do not overflow horizontally, axe is clean of serious/critical violations, and a test names the out-of-range block.
 
 ## Core dependencies (out of scope)
 

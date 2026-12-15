@@ -42,6 +42,9 @@ You are the keeper of the honey house. The supers come in heavy, the extractor h
 | Wait out a hold | Hold banner > Details | - | The hold stays visible with the release date |
 | Sell | Sale flow | Lot, buyer | Ticket with grade, price and deductions |
 
+- Move-to-storage takes lot and store pickers with each store's suitability word; vent and cool settings are bounded to the store's capability and show the humidity and temperature they target.
+- Extraction takes worker and equipment pickers with the kg-per-worker-day capacity shown, and the sale flow uses lot and buyer pickers, never lot ids.
+
 ## Screens and panels
 
 - **Honey-house summary:** total kg, lots by grade, average moisture, and the room's temperature and humidity on a comfort dial.
@@ -59,6 +62,8 @@ You are the keeper of the honey house. The supers come in heavy, the extractor h
 - **After commitment:** the lot's new location and grade, the ticket, and the journal line naming store and weather.
 - **Warnings:** a humid warm spell, a cold store, a hold about to be applied, a buyer rejecting a grade.
 - **Never hide:** a hold, a grade downgrade, a deduction, or a price that is an estimate rather than a settled sale.
+- **Receipt:** an extraction receipt shows kg, grade and capacity used; a move receipt shows the store climate and the grade trend before → after; the sale ticket keeps the grade, moisture, deductions and storage-effect line until dismissed.
+- **The deal before commitment:** the extract preview shows capacity used and hours before it runs, and the sale preview labels the price as an estimate until the ticket settles.
 
 ## Progression and unlocks
 
@@ -86,6 +91,8 @@ You are the keeper of the honey house. The supers come in heavy, the extractor h
 - The hold banner is a persistent, keyboard-focusable region, not a toast.
 - Reduced motion: the grade chip updates without flipping.
 - Plain language for "residue hold", "crystallization" and "moisture" with tooltips.
+- At 360 px the honey-house summary, lot cards and storage rows stack with no horizontal overflow; Move, Extract and Sell are 44 px targets.
+- Axe clean on the honey house with the sale flow open; the grade chip's accessible name is "grade B, good", matching the visible letter and word.
 
 ## Player mental model and learnability
 
@@ -101,6 +108,8 @@ You are the keeper of the honey house. The supers come in heavy, the extractor h
 - **A hold is read as a bug** - prevention: the banner names the treatment, date and release; recovery: the lot card repeats it.
 - **The price band is read as the final price** - prevention: label it an estimate until the ticket; recovery: the ticket reconciles.
 - **Trust risk:** a grade that drops with no visible cause - prevention: the lot history lists climate hours and holds.
+- **A store is disabled with no reason** - prevention: a full or unsuitable store says "full" or "too warm - downgrade risk" on its row; recovery: the card lists what would fit there or where to move a lot.
+- **A missing moisture reading is read as dry honey** - prevention: "not measured" is shown distinctly and the grade trend says "unknown"; recovery: measure before selling, and the ticket repeats the reading it used.
 
 ## Emotional experience and pacing
 
@@ -131,6 +140,11 @@ You are the keeper of the honey house. The supers come in heavy, the extractor h
 - [ ] A residue hold blocks sale and processing, with its source and release date visible.
 - [ ] The sale ticket shows how grade and storage changed the price.
 - [ ] Daily weather is reflected in the storage climate, or the card says why not.
+- [ ] Lots, stores, workers, equipment and buyers are pickers; no lot id is a label.
+- [ ] Extraction capacity in kg per worker-day is shown before extract, and the receipt shows kg, grade and capacity used.
+- [ ] Storage suitability names both the humid downgrade and the cold crystallization risk before a move.
+- [ ] A residue hold is a persistent focusable banner with its source and release date, and sale is blocked while it is active.
+- [ ] The honey house at 360 px has no horizontal overflow; axe is serious/critical clean with the sale flow open.
 
 ## Core dependencies (out of scope)
 

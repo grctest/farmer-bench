@@ -45,6 +45,9 @@ Pumpkins are the crop you can touch: heavy fruit under vines, a hand crew, a tru
 | Sell to buyer | Market > Sell | Lot, outlet | Applies contract gates; fallback if refused |
 | Divert / compost | Holding > Disposal | Lot, method | Removes an unsaleable lot with a posted cost |
 
+- **Control specifics:** crew size is a bounded stepper (people, default from acres left, capped by available crew) with cost per day and days to finish previewed; holding temperature is a number bounded to the 10 °C floor and the safe band, defaulted in-band; field, lot and buyer are pickers.
+- **Bounds, units and defaults:** sort labour is charged per lot with the count shown; the pick date defaults inside the Oct 1-20 window; every field shows its unit (°C, %, lb, $) and the safe band where one exists.
+
 ## Screens and panels
 
 - **Field header:** stage, GDD to 1,100 at the 10/32 base, fruit set, frost risk and the Oct 1-20 picking window.
@@ -62,6 +65,8 @@ Pumpkins are the crop you can touch: heavy fruit under vines, a hand crew, a tru
 - **Warnings:** frost before pick, skipped pick, holding too warm, holding below 10 °C, buyer rejection, rot spreading to a shared lot.
 - **Never hide:** a bruise, a chill injury, a fallback price or the absence of a holding clock.
 - **Estimates:** projected GDD and holding risk are estimates; the settled ticket is not.
+- **Deal before commitment:** the pick dialog shows crew x days x rate, the round cost and cash before → after beside the frost deadline; the hold dialog shows the target temperature against the 10 °C floor; the sale dialog shows each buyer's gate, its price and the fallback factor before Confirm.
+- **In-dialog receipt:** the pick, sort, hold and sale dialogs each keep a receipt - fruit picked, grades split, holding change, the buyer ticket with any fallback - and "Do another".
 
 ## Progression and unlocks
 
@@ -91,6 +96,7 @@ Pumpkins are the crop you can touch: heavy fruit under vines, a hand crew, a tru
 - Numbers in GDD, °C, %, lb and dollars, tabular; holding temperature is always shown with its safe band.
 - Reduced motion freezes the vine and fruit animations; sound is opt-in.
 - Plain copy for fruit set, chilling injury, bruise grade and contract fallback, with first-use tooltips.
+- **Mobile and a11y gates:** the field page, holding store and buyer card fit 360 px without horizontal overflow; the crew stepper and temperature control are 44 px targets; axe reports no serious or critical violations in the hold and sale dialogs; the temperature's accessible name includes its unit and safe band ("Holding temperature, degrees Celsius, safe band 10 to 15").
 
 ## Player mental model and learnability
 
@@ -106,6 +112,8 @@ Pumpkins are the crop you can touch: heavy fruit under vines, a hand crew, a tru
 - **The holding temperature is invisible** - prevention: the store page pins the temperature and the safe band; recovery: the chill or rot card names the cause.
 - **A rejected lot is expected to sell elsewhere at the same price** - prevention: the contract card shows the fallback factor per outlet; recovery: the ticket shows the applied price.
 - **A missing holding clock is filled in by the UI** - prevention: unavailable values stay unavailable with the catalog range as a note; recovery: the designer's gap is recorded in the open questions.
+- **A warm-hold temperature is read as a settled safe value** - prevention: the store page pins the reading against the safe band and labels the loss an estimate; recovery: the chill or rot card names the cause on the lot.
+- **A disabled buyer hides its contract gate** - prevention: the row reads "processor - needs US No.1" while disabled; recovery: the fallback outlet stays enabled with its price.
 
 ## Emotional experience and pacing
 
@@ -136,6 +144,10 @@ Pumpkins are the crop you can touch: heavy fruit under vines, a hand crew, a tru
 - [ ] Bruised, immature, chilled and over-held lots earn less at every outlet.
 - [ ] A refused lot shows the fallback price and cannot be relabelled into a premium.
 - [ ] Any holding-life value the engine does not produce is shown as unavailable, not invented.
+- [ ] Crew size is a bounded stepper with a default, a cost preview and the frost deadline beside it.
+- [ ] The holding temperature control is bounded at the 10 °C floor and carries the safe band in its label.
+- [ ] A buyer that cannot take the lot is disabled with its gate reason in text, and a fallback is selectable.
+- [ ] The hold and sale dialogs are 360 px overflow-free and axe serious/critical clean.
 
 ## Core dependencies (out of scope)
 

@@ -1,30 +1,7 @@
 /**
- * Pure per-cell kernels (spatial simulation — realism/02 section 2).
- *
- * Every kernel is a pure function of its scalar inputs: no RNG, no
- * `Math.random`, no wall-clock, no iteration order. Ports of the scalar
- * oracles with identical math at uniform input:
- *
- * - `waterCellTick` — `updateSoilWithFlux` (soil.ts) water branch, plus a
- * per-cell tile/drainage modifier raster and a compaction infiltration
- * penalty. At compaction 0 and tile factor 1 the arithmetic is the same
- * operation sequence as the scalar, so a uniform 1-zone field matches the
- * legacy scalar within float-summation epsilon (see EPSILON note below).
- * - `nutrientCellTick` — `applyCropNutrientUptake` (crop-nutrients.ts)
- * Liebig minimum + salt burn, evaluated **per cell**. This fixes the
- * whole-field mean bug (crop-nutrients.ts:210-216) where one hot mean
- * burned the entire field.
- * - `sprayDepositCell` — deposit = rate x nozzle x coverage x wind-drift;
- * `sprayDamage` when deposit exceeds 1.5x the label rate.
- * - `accumulateQualityTick` / `closeDayCell` — 24 section 7.1: tick samples
- * accumulate per cell and close to one `q_day` per cell at Night only.
- *
- * EPSILON: per-cell arithmetic is identical to the scalar oracle, so a
- * single cell matches bit-near (Float32 rounding of the same op sequence,
- * <= 1e-6 absolute on moistureKg-scale values). Field means additionally
- * accumulate summation-order error: for 162k cells expect relative error
- * <= 1e-6. The 1-zone equivalence test asserts absolute tolerance 1e-4 on
- * moistureMm and 1e-6 on quality channels.
+ * Pure per-cell kernels (spatial simulation): water, nutrients, spray deposit and
+ * quality close, each a port of the scalar oracle with identical arithmetic at
+ * uniform input. No RNG, no wall-clock, no iteration order.
  */
 
 import { burnFactorsForSoil } from '../spatial-nutrients-spray-health.ts';
@@ -58,12 +35,9 @@ export interface WaterCellResult {
 }
 
 /**
- * Per-cell soil water step. Same op sequence as `updateSoilWithFlux`:
- * capped infiltration, excess drainage, ET bounded by plant-available
- * water, clamp at wilting point. Drainage is accelerated by tile
- * (`drainage *= 1 + tile01`) and infiltration is penalised by compaction
- * (`infiltration *= 1 - 0.5 * compaction01`); both modifiers are 1.0/0.0
- * at uniform legacy input, reproducing the scalar exactly.
+ * Per-cell soil water step with the same op sequence as `updateSoilWithFlux`:
+ * capped infiltration, excess drainage, ET bounded by plant-available water,
+ * clamp at wilting point; tile and compaction modifiers are neutral at legacy input.
  */
 export function waterCellTick(input: WaterCellInput): WaterCellResult {
   const tile = Math.max(0, Math.min(1, input.tile01));
@@ -226,16 +200,8 @@ export function clampQuality(value: number): number {
 }
 
 /**
- * Accumulates one tick sample into per-cell running sums. `weight` is 1
- * for every channel except thermal, which is weighted by tick GDD
- * (24 section 7.1). Call once per tick (M/A/E/N); call `closeDayCell`
- * once at the Night tick.
- *
- * Zero-GDD note: the GDD-weighted thermal sum is necessarily ~0 on a
- * zero-GDD day, so the Night fallback cannot recover the unweighted
- * thermal mean from it. The unweighted thermal sum + sample count ride
- * alongside (`running.thermalUnweighted`, `weight.thermalCount`)
- * for exactly that fallback; the six canonical channels are unchanged.
+ * Accumulates one tick sample into per-cell running sums (thermal weighted by
+ * tick GDD) plus the unweighted thermal sum and count the zero-GDD Night fallback needs.
  */
 export function accumulateQualityTick(
   running: Record<string, number>,
@@ -261,12 +227,34 @@ export function accumulateQualityTick(
 }
 
 /**
- * Closes the day for one cell: `Q_c = sum / weight`, `q_day = prod Q_c^s_c`
- * (24 section 7.1). Sensitivities must sum to 1. A zero thermal weight
- * (no GDD all day — e.g. a frozen March day for a base-10 crop) falls
- * back to the unweighted thermal mean from `thermalUnweighted` /
- * `thermalCount` (recorded by `accumulateQualityTick`), so Night always
- * produces a finite `q_day`. No unweighted samples at all degrades to 0.
+ * Mean of one quality channel from a cell's running sums and tick weights.
+ * Thermal uses its GDD weight and falls back to the unweighted mean when the
+ * day carried no GDD; every other channel divides by the plain tick count.
+ */
+export function qualityChannelMean(
+  channel: string,
+  running: Record<string, number>,
+  weight: Record<string, number>,
+  plainW: number,
+): number {
+  const sum = running[channel] ?? 0;
+  if (channel !== 'thermal') return sum / plainW;
+  const thermalW = weight['thermal'] ?? 0;
+  if (thermalW > 1e-9) return sum / thermalW;
+  const thermalCount = weight['thermalCount'] ?? 0;
+  return thermalCount > 0
+    ? (running['thermalUnweighted'] ?? 0) / thermalCount
+    : 0;
+}
+
+/** True when the thermal channel closed from the unweighted mean (no GDD). */
+export function thermalFallbackUsed(weight: Record<string, number>): boolean {
+  return (weight['thermal'] ?? 0) <= 1e-9 && (weight['thermalCount'] ?? 0) > 0;
+}
+
+/**
+ * Closes the day for one cell: `Q_c = sum / weight`, `q_day = prod Q_c^s_c` with
+ * sensitivities summing to 1; a zero thermal weight falls back to the unweighted mean.
  */
 export function closeDayCell(
   running: Record<string, number>,
@@ -274,9 +262,6 @@ export function closeDayCell(
   sensitivities: Record<string, number>,
 ): number {
   const plainW = Math.max(1e-9, weight['plain'] ?? 0);
-  const thermalW = weight['thermal'] ?? 0;
-  const thermalCount = weight['thermalCount'] ?? 0;
-  const thermalUnweighted = running['thermalUnweighted'] ?? 0;
   const channels = [
     'water',
     'nutrient',
@@ -294,15 +279,7 @@ export function closeDayCell(
   }
   let qDay = 1;
   for (const channel of channels) {
-    const sum = running[channel] ?? 0;
-    const mean =
-      channel === 'thermal'
-        ? thermalW > 1e-9
-          ? sum / thermalW
-          : thermalCount > 0
-            ? thermalUnweighted / thermalCount
-            : 0
-        : sum / plainW;
+    const mean = qualityChannelMean(channel, running, weight, plainW);
     const sensitivity = sensitivities[channel] ?? 0;
     qDay *= clampQuality(mean) ** sensitivity;
   }

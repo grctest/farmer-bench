@@ -40,6 +40,7 @@ You are the operator who signed the lien. You want the market to refuse to sell 
 | Inspect covenants | Lender desk > Covenants | - | Threshold, current value and breach state |
 | Cure or accept remedy | Covenant card > Remedy | Covenant | Fee preview, then debit and posting |
 | Export lender evidence | Integrity desk > Lender evidence | Season | Pledge, sale and remedy table |
+| Filter pledges | Pledge list | Status (active, released, unavailable), asset picker | A short list with counts per status |
 
 ## Screens and panels
 
@@ -56,6 +57,8 @@ You are the operator who signed the lien. You want the market to refuse to sell 
 - **After commitment:** "Sale blocked: Tractor T-4 is pledged. No cash changed." or the remedy receipt with its debit.
 - **Warnings:** "Covenant breached: a remedy of $X will be debited at Night."
 - **Never hide:** a pledge without a lien record, or a remedy that only emitted a notice.
+- **Deal before commitment:** the remedy preview shows cash before, the fee and cash after, plus the posting it will create, before Accept is enabled.
+- **Receipt:** the remedy receipt stays in the covenant card: fee, cash before and after, posting id and the waiver or rate change, until dismissed.
 
 ## Progression and unlocks
 
@@ -81,6 +84,8 @@ None directly. The Night path may apply a remedy, and its receipt is always insp
 - Money on the receipt is tabular with a sign and the cash account named.
 - The pledge table is keyboard navigable; the blocked ticket returns focus to the asset.
 - Reduced motion: the block stamp is static; sound is opt-in.
+- Names match visible content: the sell control reads "Sell Tractor T-4 - blocked" and the release action reads "Release lien L-104", never an icon alone.
+- 360 px: the pledge table becomes one card per asset with the lien id wrapping under the lender, no horizontal scroll; Release and Accept are 44 px targets.
 
 ## Player mental model and learnability
 
@@ -96,6 +101,8 @@ None directly. The Night path may apply a remedy, and its receipt is always insp
 - **A remedy is a notice only** - prevention: the receipt shows the cash delta and posting id; recovery: file the finding.
 - **A lien release is forgotten** - prevention: status on the asset card and the market row; recovery: release from the card.
 - **Trust risk:** a "blocked" banner with no enforcement - prevention: the attempt shows no cash changed; recovery: compare cash before and after.
+- **The sell control is disabled with no visible lien** - prevention: the blocked banner sits above the button with the lien id; recovery: Release on the same ticket.
+- **A missing lien status reads as clear** - prevention: "unavailable" shown beside the asset, never a blank; recovery: re-open the pledge card.
 
 ## Emotional experience and pacing
 
@@ -126,6 +133,11 @@ None directly. The Night path may apply a remedy, and its receipt is always insp
 - [ ] A remedy changes cash and posts a ledger entry.
 - [ ] The blocked sale and the remedy both stay inspectable.
 - [ ] An unavailable lien status is never shown as "clear".
+- [ ] The sale ticket shows the lien id and release path before the sell control, and the attempt moves no cash.
+- [ ] The remedy preview shows cash before, fee and cash after before it is accepted.
+- [ ] The remedy receipt names the ledger posting id, and a notice-only remedy is a finding.
+- [ ] The pledge list shows lender and lien id together for every pledged asset, with a status word.
+- [ ] A test would fail if a pledged asset sold without a release.
 
 ## Core dependencies (out of scope)
 

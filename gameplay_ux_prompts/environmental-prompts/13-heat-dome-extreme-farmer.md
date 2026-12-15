@@ -41,6 +41,8 @@ You are bracing for the big one. Not a hot afternoon but a dome: five or more da
 | Read the impact | Impact report | - | Affected entities, band, and attributed losses |
 | Review the season | Season recap | - | Dome cost and planning outcome |
 
+- Preparation dialog controls: the field is preselected from the heat card and shown by name and acres, shade stock and water source are pickers listing what the farm already has (`Shade cloth · 2 rolls · covers 3 ac`, `South creek tank · connected`), and every quantity is a bounded stepper with its unit ("Water per day · 200-2,000 gal", whole numbers only) defaulted to the herd's current need.
+
 ## Screens and panels
 
 - **Dome outlook card:** a calm amber card - "Extreme heat possible this season: about a 1-in-7 chance at this severity" - with the trigger band ("5+ days above the heat threshold"), the magnitude band as a range, and a plain note that the band is an estimate from the climate regime.
@@ -56,6 +58,8 @@ You are bracing for the big one. Not a hot afternoon but a dome: five or more da
 - **After commitment:** the arming tracker updates daily; when the dome fires, the impact report lists each affected entity and the journal records the event.
 - **Warnings:** the dome is possible this season, the arming threshold is near, the magnitude band is at its upper end.
 - **Never hide:** that the magnitude is a band, that the return interval is an expectation not a schedule, that a prepared season with no dome still costs the preparation, and that compound effects may be less than the sum of the parts.
+
+- **In-dialog receipt:** the preparation dialog ends on a receipt inside itself - the fields prepared, the shade and water booked, the cost posted and readiness before -> after - with "Do another" and "Done"; it does not close into a toast, and a season with no dome still shows what the readiness is worth.
 
 ## Progression and unlocks
 
@@ -87,6 +91,9 @@ You are bracing for the big one. Not a hot afternoon but a dome: five or more da
 - Reduced motion: the arming chips fill without pulse; the impact numbers snap to their values.
 - Plain 8th-grade copy; "return interval" and "magnitude band" each have a one-line tooltip.
 
+- The heat card, arming tracker and preparation dialog fit 360 px in one column with no horizontal overflow, and every chip and stepper is at least 44 px tall.
+- Axe reports no serious or critical violations with the preparation dialog open; its accessible name matches the visible title ("Prepare for extreme heat"), and the capacity and cost changes are announced in words, not only as a bar.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows heat hurts crops, animals and people, and that some seasons are hotter than others.
@@ -101,6 +108,9 @@ You are bracing for the big one. Not a hot afternoon but a dome: five or more da
 - **Preparation is skipped because the dome "probably won't happen"** - prevention: the card shows the cost of the impact band beside the cost of preparation; recovery: the residual readiness value after a no-fire season.
 - **The magnitude band is read as a precise forecast** - prevention: show a range, label it an estimate, and never show a single peak temperature as certain; recovery: the impact report uses settled values.
 - **Compound loss is misattributed to the dome** - prevention: the impact report names every contributing hazard; recovery: the journal entry keeps each event separate.
+
+- **A preparation option disabled with no visible reason** - prevention: a field already shaded or a shelter with no water connection stays listed with the reason written out ("shade already deployed here", "no water source connected") and the default skips it; recovery: the card links straight to the missing step.
+- **The probability shown as a single settled number** - prevention: always a range with "about 1 in 7" beside any percent and an estimate tag; recovery: the impact report and the recap use settled values.
 
 ## Emotional experience and pacing
 
@@ -133,6 +143,13 @@ You are bracing for the big one. Not a hot afternoon but a dome: five or more da
 - [ ] The impact report names each affected entity and attributes its loss to the settled band.
 - [ ] A season without a dome is reported honestly, with the preparation's residual value.
 - [ ] Compound events name every contributing hazard rather than crediting the dome alone.
+
+- [ ] Preparing for the dome ends in an in-dialog receipt with the fields prepared, the cost posted and readiness before -> after, and "Do another".
+- [ ] The preparation dialog uses field and stock pickers with readable labels, no raw id typed, and bounded unit-labelled steppers defaulted to current need.
+- [ ] A preparation option that cannot be used is disabled with its reason written out, never silently missing.
+- [ ] The outlook's probability is a range labelled an estimate everywhere it appears, and missing values read "not published", not zero.
+- [ ] The heat card at 360 px has no horizontal overflow, the dialog is axe serious/critical clean, and Escape returns focus to the card.
+- [ ] A test names the behaviour: no dome this season still shows the preparation's residual readiness on the receipt.
 
 ## Core dependencies (out of scope)
 

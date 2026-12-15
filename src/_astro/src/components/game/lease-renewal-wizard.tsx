@@ -1,6 +1,6 @@
 import { useReducer, useState } from 'react';
 import type { TurnContext } from '@/api/types.ts';
-import { ActionWizard, PreviewPanel } from '@/components/common/game-flows';
+import { PreviewPanel } from '@/components/common/game-flows';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { negotiationDesk } from '@/game/desk-views';
@@ -8,6 +8,7 @@ import { leaseChoices, leaseNegotiations, leasePlan } from '@/game/lease-plan';
 import type { GameActionView } from '@/game/types';
 import { initialWizard, wizardReducer } from '@/game/wizard';
 import { money, titleCase } from '@/lib/format';
+import { ChoreWizard } from '@/components/common/chore-wizard';
 
 const ACTION = /lease|renew|renegoti|sign|terminate|rent/i;
 const LEASE_KEY = /lease|agreement|contract/;
@@ -122,7 +123,8 @@ export function LeaseRenewalWizard({
   };
 
   return (
-    <ActionWizard
+    <ChoreWizard
+      roundsLeft={context.session.roundsLeft}
       title="Lease renewal"
       steps={[
         { id: 'lease', label: 'Lease' },
@@ -417,6 +419,6 @@ export function LeaseRenewalWizard({
           ) : null}
         </div>
       )}
-    </ActionWizard>
+    </ChoreWizard>
   );
 }

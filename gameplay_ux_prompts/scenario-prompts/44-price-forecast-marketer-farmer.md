@@ -48,6 +48,10 @@ You are the farmer who sells on purpose: you read the market, you pay for the go
 | Schedule a delivery | Sale wizard > Delivery | Elevator, day | Books the window |
 | Haul and settle | Sale wizard > Haul | Load | Posts freight and the settlement |
 
+- **Forecast value:** a bounded number in the variable's unit (with its unit chip), a date bounded to the scoring window and defaulted to the next report close, and the variable chosen from a picker of published report variables - never a typed code. The form shows the current bid beside the field as the default.
+- **Information purchase:** the sensor, subscription or advice topic comes from the shop's cards (name, scope, freshness, cost); term and quantity are bounded and defaulted, and cost plus cash after sit next to the button.
+- **Sale lot and quantity:** the lot is a picker with head, grade and ready state; quantity is a bounded whole number defaulted to the saleable amount, with the outlet's net updating beside it.
+
 ## Screens and panels
 
 - **Timing header:** cash bid with a change arrow, report countdown, your last forecast score, plan progress, inventory ready, receivables due.
@@ -66,6 +70,8 @@ You are the farmer who sells on purpose: you read the market, you pay for the go
 - **After commitment:** noise multiplier changed, forecast recorded, plan revision saved, sale settled, receivable posted, and a journal line.
 - **Warnings:** report day tomorrow, forecast closing, plan behind target, delivery window near, advice stale, subscription expiring.
 - **Never hide:** that an advice source can be biased or stale, that a forecast never moves the market, that a value-of-information figure is an estimate, or that a bid is noisy.
+- **In-dialog receipt:** every information purchase, forecast and sale ends on a receipt that stays until dismissed - what posted, the money line, the noise or score delta, the lesson and a "Do another" that returns to the same desk. No result collapses into a toast.
+- **Deal visible before commitment:** the information card, forecast card and sale wizard each show the preview side by side with current state - cost or net, cash or inventory now, and the after state - and the receipt repeats exactly those numbers rather than a different one appearing after confirm.
 
 ## Progression and unlocks
 
@@ -97,6 +103,8 @@ You are the farmer who sells on purpose: you read the market, you pay for the go
 - Price and error charts have text summaries and table toggles.
 - Reduced motion turns off ticking and count-ups; values appear final.
 - 8th-grade copy; "basis", "report day", "noise", "calibration", "MAE" and "value of information" are explained on first use.
+- At 360 px the Timing header, forecast card and sale wizard stack into one column with no horizontal overflow; date pickers, steppers and the unit toggle keep 44 px targets, and axe reports no serious/critical violations with each dialog open.
+- Accessible names match the visible labels ("Submit forecast", "Buy sensor"), and the noisy or stale badge is part of the name as a word, not an icon or colour alone.
 
 ## Player mental model and learnability
 
@@ -112,6 +120,8 @@ You are the farmer who sells on purpose: you read the market, you pay for the go
 - **A forecast is thought to affect the market** - prevention: the card is yours, visually distinct from engine prices, with a "does not move prices" note; recovery: the report-day step is shown separately.
 - **Noise is underestimated in a single bid** - prevention: bids carry a noisy label and a range; recovery: a subscription or sensor visibly narrows it.
 - **A missed window is only a toast** - prevention: the window countdown is on the sale card; recovery: a standing and penalty card with rebook.
+- **The value-of-information figure is read as a promised return** - prevention: it carries an "estimate" label and its assumptions (noise, horizon) inline; recovery: the season review sets the estimate beside realized timing.
+- **An open forecast is read as already scored** - prevention: the row says "closes on report day N" and the score stays empty until then; recovery: the calibration panel lists it as pending with its close date.
 
 ## Emotional experience and pacing
 
@@ -145,6 +155,11 @@ You are the farmer who sells on purpose: you read the market, you pay for the go
 - [ ] The sale ticket itemizes every fee and marks settled versus estimate.
 - [ ] A missed delivery window shows the standing and penalty effect and a rebook path.
 - [ ] The season review separates information spend, forecast accuracy and realized timing outcome.
+- [ ] No raw tool name, JSON or market id appears on the Timing header, forecast card or sale wizard; every instrument is shown by name, scope and unit.
+- [ ] Every information purchase and sale input is bounded and defaulted (term, quantity, lot) and shows cost or net, cash after and an estimate-labelled value of information before confirm.
+- [ ] The forecast form defaults to the current bid, bounds the date to the scoring window and refuses an out-of-window date with the valid range in words.
+- [ ] The sale preview and the settlement receipt show the same fee lines and net; a missed window shows standing, penalty and the rebook path.
+- [ ] At 360 px there is no horizontal overflow, axe is clean for serious/critical, and a test names the rule that a forecast never moves the market.
 
 ## Core dependencies (out of scope)
 

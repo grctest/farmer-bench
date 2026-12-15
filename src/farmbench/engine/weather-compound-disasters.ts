@@ -197,20 +197,10 @@ export const COMPOUND_DISASTER_CAMPAIGNS: Readonly<
 };
 
 /**
- * Emergent compounding (10-F1): no explicit weakened-state amplifier is
- * introduced. The authoritative canonical spec defines yield as the product
- * of daily quality factors with published sensitivity weights (24 §7.1) and
- * lists no extra multiplier, so inventing a settlement factor would break the
- * frozen formula. Compounding is instead emergent because each step settles
- * against state the previous step already weakened.
- *
- * Worked two-step example (illustrative, not a published coefficient): a hail
- * step at severity 0.8 leaves a stand at 60% of its prior quality; the next
- * wind step applies its 10% loss to that 60% remainder and leaves 54%. The
- * same wind step alone would leave 90% from a healthy 100% stand, so the
- * six-point excess is carried by the settled stand state, not by a new
- * multiplier. Integer cents are still rounded once at posting (24 §1.4).
- * A single mild step has no predecessor, so no excess appears.
+ * Emergent compounding: no explicit weakened-state amplifier. Yield is the
+ * product of daily quality factors with published sensitivity weights and no
+ * extra multiplier, so compounding is emergent: each step settles against
+ * state the previous step already weakened. Cents round once at posting.
  */
 export function compoundDisasterSchedule(
   campaignId: string,

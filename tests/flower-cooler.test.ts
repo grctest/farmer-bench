@@ -248,6 +248,34 @@ describe('flower cooler build and gate', () => {
     );
     expect(sold.state).toBe(withLot);
   });
+
+  test('a refused flower lot is disposed without a cooler', () => {
+    const state = buildStartingState(catalog);
+    const lotId = 'FL-COOLER-CULL';
+    const withLot: FarmState = {
+      ...state,
+      inventory: [
+        ...state.inventory,
+        {
+          id: lotId,
+          productId: 'cut_flowers',
+          quantity: 10,
+          unit: FLOWER_SALE_UNIT,
+          valueCents: 1_000,
+          grade: 'cull',
+        },
+      ],
+    };
+    const disposed = invoke(marketChannelsToolEntries, 'sell_direct', withLot, {
+      channel: 'florist_direct',
+      crop: 'cut_flowers',
+      quantity: 2,
+      lotId,
+    });
+    expect(disposed.code).toBe('OK');
+    expect((disposed.data as Record<string, unknown>)['disposal']).toBe(true);
+    expect(disposed.state.inventory.some((lot) => lot.id === lotId)).toBe(false);
+  });
 });
 
 describe('flower cooler night decay and recurring cost', () => {

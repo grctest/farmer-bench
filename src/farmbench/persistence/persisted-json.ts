@@ -1,11 +1,4 @@
-/** Structural parsers for persisted JSON: validate once, then narrow.
- *
- * Persistence reads must not trust `JSON.parse(...) as T`. A full engine schema
- * would duplicate the state model, so these guards check the load-bearing
- * shape every reader depends on (clock, finance, ledger, collections) and throw
- * a typed integrity error instead of letting `undefined` leak into the engine.
- * Tamper detection beyond shape lives in the stored `state_hash` check.
- */
+/** Structural parsers for persisted JSON: validate once, then narrow. Reads must not trust `JSON.parse(...) as T`; guards check the load-bearing shape (clock, finance, ledger, collections) and throw a typed integrity error instead of letting `undefined` leak into the engine. Tamper detection beyond shape lives in the stored `state_hash` check. */
 import type { FarmOutcome, FarmScoreBreakdown } from '../engine/scoring.ts';
 import type { FarmState } from '../engine/state/types.ts';
 

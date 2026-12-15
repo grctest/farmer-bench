@@ -425,8 +425,10 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
                 baseRateBps,
               });
         const rateBps = guarantee?.effectiveRateBps ?? baseRateBps;
+        // The guarantee is a term (fee plus rate discount), never extra
+        // principal: the borrower receives exactly the approved amount.
         const approvedAmountCents = Math.min(
-          amountCents + (guarantee?.guaranteedCents ?? 0),
+          amountCents,
           COMMERCIAL_CREDIT_MAX_CENTS,
         );
         // A monotonic, persisted sequence survives scheduled-item settlement;

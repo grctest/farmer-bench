@@ -4,76 +4,78 @@
 
 ## Verdict
 
-Partially supported - run-scoped grid worlds, content-keyed RNG and canonical caches, per-session dispatcher maps and per-run grid snapshots give real isolation, and Manual can call `get_grid_status`, but there is no Two-session drill, cache inspector, owner label or same-seed hash panel, and Guided Farm holds one session at a time.
+Partially supported - each session already owns its own grid world and uniquely scoped roll-up cache, dirty writes bump and clear that cache, the zone key carries world scope, grid identity, geometry and strips, and the grid drawer shows the scope, version, entry count, bumps and last invalidation reason; but there is no two-session drill, no cache inspector listing keys with an owner, no side-by-side session pair and no same-seed hash comparison.
 
 ## What the prompt asks for
 
-- **Grid-world isolation:** a zone mean computed in one grid world never answers for another world's strips.
-- **Dirty invalidation:** a mutated chunk invalidates the corresponding rollup in the same session.
-- **Registry memoization:** catalog and tool-schema memoization is immutable or keyed, never mutated per session.
-- **Determinism preserved:** two runs with the same seed still produce identical state hashes despite caching.
-- **No cross-seed leakage:** changing a seed changes exactly the seeded streams, not a stale cached value.
-- **Learning goal:** the student can explain why "the number was already computed" is not a reason to reuse it in another farm.
-- A **Two-session** drill on the Integrity desk shows Farm A and Farm B side by side with seeds, a shared strip map, and a cache inspector listing each key, its owning session and state version.
-- A "prime in A, read in B" control makes the leak attempt explicit; the Manual tools take a session id and grid key; the AI cockpit shows each session's calls, cache keys touched and any cross-session reuse.
-- A stale rollup, a shared mutable object or a same-seed hash difference is never hidden; every refusal keeps both sessions open with their values and the next valid action.
+- A zone mean computed in one grid world never answers for another world's strips.
+- A mutated chunk invalidates the corresponding rollup in the same session.
+- Catalog and tool-schema memoization is immutable or keyed, never mutated per session.
+- Two runs with the same seed still produce identical state hashes despite caching.
+- Changing a seed changes exactly the seeded streams, not a stale cached value.
+- A two-session drill showing Farm A and Farm B with seeds, a shared strip map and a cache inspector.
+- A "prime in A, read in B" control that makes the leak attempt explicit.
+- A read preview naming the session and state version that would answer.
+- A receipt with the value, owner, state version and "cross-session hit" or "computed fresh".
+- A hash panel writing "identical" or "different" and naming the first differing tick.
+- Learning goal: the student can explain why "the number was already computed" is not a reason to reuse it in another farm.
 
 ## Current UX support
 
-Legend: yes = the mode has the surface and the evidence behind it; partial = the mode has some of it; no = nothing player-facing exists.
-
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Two farms side by side with seed, tick, hash | no | no | no | The session list shows status, participant, day/phase, practice and resumable only (`session-list.tsx:39-61`); `SessionView` has a seed but no state hash (`protocol.ts:572-597`) |
-| Zone mean owner label | no | partial | no | `get_grid_status` returns per-zone moisture and `cache.scope/version/bumps` (`tools/registry/grid.ts:48-131`); it is a generic form result, not a labelled owner table |
-| Prime in A, read in B | no | no | no | Guided Farm keeps one session id in the URL and state (`GameScreen.tsx:460-467`); `SessionManager` can hold many (`sessions/manager.ts:1173-1182`) but no UI pairs them |
-| Dirty chunk invalidates its rollup | no | partial | no | Rollup cache version/bumps are exposed (`tools/registry/grid.ts:121-125`); invalidation is real (`rollup-cache.ts:92-98`, `grid-tick.ts:1348-1356`) but no UI shows fresh vs stale per zone |
-| Registry memoization immutable or keyed | partial | partial | partial | Catalog objects are detached from state (`catalog-reference.ts:95-116`, `:124-174`); RNG caches are keyed by seed and stream (`rng.ts:126`, `:146-170`, `:182-198`); canonical cache is a WeakMap with an optional verify (`canonical.ts:15-16`, `:120-131`) |
-| Same-seed runs produce identical hashes | no | partial | no | Compare states only "Seed commitment matches" (`CompareScreen.tsx:122-134`); frame hashes exist in RunDetail (`RunDetail.tsx:332-341`) but are not compared |
-| Different seeds change only the streams | no | partial | no | Compare's seed note is the only signal (`routes/runs.ts:743-751`); no per-stream or per-tick divergence |
-| Cache inspector table | no | partial | no | `get_grid_status` returns cache stats and checksums (`tools/registry/grid.ts:48-131`); no table component renders them |
-| Empty state | no | no | no | No copy for "no cache entries yet" |
+| Grid-world isolation | yes | yes | yes | Each session creates its own `GridWorld` (`dispatcher.ts:431`); the roll-up memo is "scoped to this run; never share across concurrent runs" (`grid-tick.ts:361-374`) |
+| Dirty invalidation | yes | yes | yes | `markRollupDirty` bumps the version, clears entries and records the reason (`rollup-cache.ts:86-105`); the commit stats expose bumps (`session-commit.ts:51-56`) |
+| Keyed registry memoization | partial | partial | partial | Tool validation schemas are cached per `domain:closed` (`registry.ts:260-276`), which is immutable content; the catalog bundle is loaded once per server, not per session, with no player-facing provenance |
+| Same-seed determinism | partial | partial | partial | `CompareView.sameSeed` says whether two runs share a seed (`routes/runs.ts:916-923`); each run's manifest shows a state hash (`RunDetail.tsx:277-304`), but no panel compares two same-seed hashes |
+| No cross-seed leakage | partial | partial | partial | The cache key includes the world scope and grid identity (`rollup-cache.ts:137-171`); `sameRuleset` is compared (`CompareScreen.tsx:134-150`) but the seed comparison is only a sentence |
+| Session pair side by side | no | no | no | The game opens one session at a time (`GameScreen.tsx`); `SessionList` opens one farm (`session-list.tsx:44-66`) |
+| Cache inspector with owner per key | no | no | no | Only counts are published: scope, version, entries, bumps, last reason (`protocol.ts:3762-3775`; `observation.ts:4267-4274`); the Integrity desk explicitly says "Cache owner labels ... have no published slice" (`integrity-desk.tsx:1948-1950`) |
+| Prime in A, read in B control | no | no | no | No drill surface; the strip map is a read-only drawer (`grid-telemetry.tsx:849-947`) |
+| Read preview / receipt | no | no | no | No cache read action exists in the UI |
+| Hash panel with words and first differing tick | no | no | no | Compare writes seed/ruleset sentences (`CompareScreen.tsx:126-150`) but no identical/different hash verdict or first differing tick |
+
+Legend: yes = the dashboard supports it end to end; partial = data or a fragment is visible but the player-facing task is incomplete; no = nothing in the dashboard supports it.
 
 ## Gaps
 
-- **Guided Farm is single-session.** `GameScreen` holds one `sessionId`, and the session list opens one at a time (`GameScreen.tsx:734-744`); the two-farm fantasy has no entry point.
-- **The session list has no identity.** It shows participant, day/phase and badges (`session-list.tsx:39-61`) but not seed, state hash, catalog pin or autonomy detail, so two farms cannot be told apart.
-- **No cache inspector.** `get_grid_status` already returns `cache.scope`, `version`, `bumps`, live and persisted checksums and per-zone means (`tools/registry/grid.ts:96-130`), but nothing renders it as a table with an owner column; the action catalog does not include the tool at all (`game/action-catalog.ts:36` starts the curated definitions; `get_grid_status` is absent).
-- **No owner label on values.** `cachedZoneMean` keys include the cache scope, grid identity, geometry, strips and version (`rollup-cache.ts:138-158`), but the returned number carries no session tag to the UI.
-- **No rollup status.** The cache exposes hits/misses/bumps (`rollup-cache.ts:100-117`), yet no screen marks a zone mean fresh or invalidated after a chunk edit.
-- **No same-seed hash panel.** Compare shows a seed note, not state hashes (`CompareScreen.tsx:122-134`, `protocol.ts:338-345`); the frame diff carries `fromHash`/`toHash` on the wire (`protocol.ts:222-228`) but the diff card renders only ticks and section summaries (`RunDetail.tsx:446-481`).
-- **No cross-session reuse report.** The AI job view shows argv, progress and logs (`AIScreen.tsx:717-749`), not cache keys touched per session.
-- **Invalidation is global, not attributable.** `notifyZoneCommits` bumps every live cache (`rollup-cache.ts:223-227`), which is safe but hides which session's chunk caused the bump; the grid world itself is run-scoped (`grid-tick.ts:294-312`) while a module-global store remains the default for direct calls (`grid-tick.ts:314-322`).
-- **Verification is opt-in by environment.** Canonical cache mutation checking only runs when `FARMBENCH_VERIFY_CACHE=1` (`canonical.ts:28-30`), and the RNG cache can only be disabled by `FARMBENCH_DISABLE_RNG_CACHE=1` (`rng.ts:176`); neither is a drill control.
-- **No teaching.** Hints, tutorial objectives and glossary say nothing about sessions, caches or determinism (`game/hints.ts:1-53`, `game/tutorial.ts:68-82`).
+- **No two-session drill.** The dashboard runs one farm per view; there is no Farm A/Farm B pair with seeds, ticks and state hashes.
+- **No cache inspector.** The grid drawer shows aggregate counts (`grid-telemetry.tsx:189-218`) but not one row per cached key with its owner session and state version.
+- **No ownership label on values.** A zone mean rendered on the Field desk does not say which session's cache produced it.
+- **No leak attempt.** There is no explicit "prime in A, read in B" control, so the isolation guarantee is invisible until something breaks.
+- **No invalidation view per zone.** `lastBumpReason` is one line for the whole cache (`grid-telemetry.tsx:214-216`); a per-rollup fresh/invalidated status does not exist.
+- **No same-seed hash panel.** Two runs can be compared by day and NAV (`CompareScreen.tsx:107-203`) but their state hashes are never compared as "identical" or "different".
+- **No teaching.** Hints, tutorial and glossary do not explain seeds, sessions or caches (`hints.ts`, `tutorial.ts`, `glossary.ts`).
 
 ## Proposed UX
 
-- **Two-session drill** on the Integrity desk: two practice farms, A and B, created from different seeds in one flow ("Open a pair"). Practice only, each labelled "Practice, unranked".
-- **Session pair cards:** A and B with distinct name, icon and colour, the seed when visible (otherwise "seed committed"), day, tick and state hash in monospace with a copy control. A and B are never distinguished by colour alone.
-- **Strip map:** the shared grid with every strip labelled "A" or "B" by owner; selecting a zone highlights the owning session card.
-- **Cache inspector table:** columns key, value, owner session, state version, freshness and a "shared" warning row. The empty state reads "No cache entries yet. Prime a zone to see who owns it."
-- **Prime/read control:** "Prime this zone in A" then "Read the same zone in B", with a preview that names the session and state version that would answer; the result is B's own value or an amber "cross-session hit".
-- **Rollup status:** after "Change a chunk in A", the cached mean greys to "stale" and recomputes; the version and bump reason are shown, with the cause named as A's chunk when the drill owns it.
-- **Hash panel:** same seed -> "identical" with both hashes aligned; different seed -> "different streams, no stale value" with the first differing tick named; a same-seed difference is a held finding.
-- **Primary flow:** open the pair -> prime in A -> try to read in B -> read B's own value -> mutate a chunk in A -> read the invalidation -> compare same-seed runs -> compare different seeds.
+- **Two-session drill** on the Integrity desk: a Farm A and Farm B card side by side, each with seed, tick, state hash and a distinct name + icon; at 360 px they stack with names kept.
+- **Strip map** shared between the cards, with every strip labelled by its owning session, keyboard navigable zone by zone.
+- **Cache inspector table:** key, value, owner session, state version and a "shared" warning if any; an absent key reads "not cached", never `0`.
+- **Prime/read controls:** "Prime this zone in A" then "Read it in B"; the preview puts A's cached value beside B's expected own value so a leak would be two numbers that should differ before the read.
+- **Read receipt:** the value, its owner, the state version, "computed fresh" or "cross-session hit" in amber, and a "Prime another zone" action.
+- **Rollup status:** each cached zone mean marked fresh or invalidated after a chunk edit, with the recomputed value beside the old one.
+- **Hash panel:** "Same seed -> identical" and "Different seed -> different streams" as words, with the first differing tick named on divergence.
+- **Primary flow:** open two sessions -> see the owner labels -> prime a zone in A -> read it in B -> see B's own value -> mutate a chunk in A -> see the rollup invalidated -> compare same-seed runs -> read "identical".
 
 ## Data and server needs
 
-- Add `stateHash` and an optional `rollupCache` summary to `SessionView` (`protocol.ts:572-597`), populated from the session's grid world in `sessions/manager.ts:546-585`.
-- Project `get_grid_status` output (`tools/registry/grid.ts:48-131`) into a bounded desk view: per-zone mean, owner scope, version, freshness and checksum.
-- Expose per-session rollup stats from `sessionSpatialTelemetry` (`runner/session-commit.ts:49-59`) rather than the process-wide `liveRollupCacheStats` alone (`rollup-cache.ts:229-249`).
-- Add a same-seed comparison route: two run refs -> per-day state hashes and the first differing tick; reuse the snapshot reader in `routes/runs.ts:227-269`.
-- Keep seeds redacted when `seedVisible` is false (`sessions/observation.ts:65-76`); the drill uses practice sessions so a visible seed is a deliberate choice.
-- Do not expose another session's farm state - only cache ownership metadata and hashes.
+- Publish the cache entries (key, value, owner, version) or a bounded redacted slice in `SpatialView` (`protocol.ts:3762-3775`); `RollupCache.entries` already holds `{value, version}` (`rollup-cache.ts:36-42`).
+- Add the session id or a display owner name to the spatial projection so a value can name its session (`observation.ts:4120-4274`).
+- Expose per-rollup freshness (fresh/invalidated) and the chunk that invalidated it, or the last bump reason per key.
+- Add state hashes and seeds to `CompareRunHeader` (`protocol.ts:694-720`) and a `sameSeedHashes` verdict with the first differing tick; `CompareSeriesPoint` already has per-day values.
+- Make the session list multi-open or add a drill mode that holds two session ids at once.
+- Any value the engine does not publish keeps an honest unavailable state.
 
 ## Accessibility
 
-- The two sessions use distinct names and icons as well as colour, and every cached value states its owner in text.
+- The two sessions use distinct names and icons as well as colour; every cached value states its owner in text.
 - Hash equality is written as "identical" or "different", not only shown as colour.
-- The strip map is keyboard navigable by zone, and the cache table has row headers and a caption.
-- Values are monospace with copy controls; the freshness state is icon + word.
+- The strip map is keyboard navigable by zone and the cache table has row headers.
+- Owner labels are part of each value's accessible name, not a tooltip.
+- Escape leaves the inspector and focus returns to the zone that was read.
 - Reduced motion: values appear without a redraw animation; sound is opt-in.
+- At 360 px the session pair stacks, the strip map does not force horizontal scroll, and axe stays serious/critical clean with the cache inspector open.
 
 ## Player mental model and learnability
 
@@ -86,9 +88,10 @@ Legend: yes = the mode has the surface and the evidence behind it; partial = the
 ## Usability risks
 
 - **A cross-session hit looks like a normal value** - prevention: every value names its owning session; recovery: the cache inspector shows the key.
-- **A stale rollup survives a chunk edit** - prevention: the rollup status flips to invalidated and names the bump reason; recovery: recompute the zone.
+- **A stale rollup survives a chunk edit** - prevention: the rollup status flips to invalidated; recovery: recompute the zone.
 - **Trust risk - same seed diverges and is blamed on randomness** - prevention: the hash panel compares same-seed runs explicitly; recovery: the first differing tick is named.
-- **Registry state is mutated by one farm** - prevention: registry entries are read-only or keyed per session; recovery: reopen the entry.
+- **A missing cached value reads as zero** - prevention: an absent entry renders "not cached" and the read recomputes; recovery: the cache inspector.
+- **A hash comparison is read as proof of isolation** - prevention: the panel separates "same seed -> identical" from "different seed -> different streams"; recovery: the inspector shows what was reused.
 
 ## Emotional experience and pacing
 
@@ -119,6 +122,11 @@ Legend: yes = the mode has the surface and the evidence behind it; partial = the
 - [ ] Catalog and tool-schema memoization is immutable or keyed per session.
 - [ ] Two runs with the same seed produce identical state hashes.
 - [ ] Changing a seed changes only the seeded streams, with no stale cached value.
+- [ ] Every cached value names its owning session and state version in text, and an absent entry reads "not cached", never zero.
+- [ ] The read receipt stays with the value, owner, verdict ("computed fresh" or "cross-session hit") and a next action.
+- [ ] A cross-session hit is held amber with both sessions named until acknowledged; it is never styled as a normal value.
+- [ ] The hash panel writes "identical"/"different" and names the first differing tick on divergence.
+- [ ] At 360 px the session pair stacks without horizontal overflow, and a test asserts a zone mean from A never answers in B.
 
 ## Core dependencies (out of scope)
 
@@ -126,21 +134,3 @@ Legend: yes = the mode has the surface and the evidence behind it; partial = the
 - Canonical hashing is core authority; the UI compares values and never computes them.
 - Registry and dispatcher caching are runner authority; the UI reports what was reused.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: open.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
-- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - **Guided Farm is single-session.** `GameScreen` holds one `sessionId`, and the session list opens one at a time (`GameScreen.tsx:734-744`); the two-farm fantasy has no entry point.
-  - **The session list has no identity.** It shows participant, day/phase and badges (`session-list.tsx:39-61`) but not seed, state hash, catalog pin or autonomy detail, so two farms cannot be told apart.
-  - **No cache inspector.** `get_grid_status` already returns `cache.scope`, `version`, `bumps`, live and persisted checksums and per-zone means (`tools/registry/grid.ts:96-130`), but nothing renders it as a table with an owner column; the action catalog does not include the tool at all (`game/action-catalog.ts:36` starts the curated definitions; `get_grid_status` is absent).
-  - **No owner label on values.** `cachedZoneMean` keys include the cache scope, grid identity, geometry, strips and version (`rollup-cache.ts:138-158`), but the returned number carries no session tag to the UI.
-  - **No rollup status.** The cache exposes hits/misses/bumps (`rollup-cache.ts:100-117`), yet no screen marks a zone mean fresh or invalidated after a chunk edit.
-  - **No same-seed hash panel.** Compare shows a seed note, not state hashes (`CompareScreen.tsx:122-134`, `protocol.ts:338-345`); the frame diff carries `fromHash`/`toHash` on the wire (`protocol.ts:222-228`) but the diff card renders only ticks and section summaries (`RunDetail.tsx:446-481`).
-  - **No cross-session reuse report.** The AI job view shows argv, progress and logs (`AIScreen.tsx:717-749`), not cache keys touched per session.
-  - **Invalidation is global, not attributable.** `notifyZoneCommits` bumps every live cache (`rollup-cache.ts:223-227`), which is safe but hides which session's chunk caused the bump; the grid world itself is run-scoped (`grid-tick.ts:294-312`) while a module-global store remains the default for direct calls (`grid-tick.ts:314-322`).
-  - **Verification is opt-in by environment.** Canonical cache mutation checking only runs when `FARMBENCH_VERIFY_CACHE=1` (`canonical.ts:28-30`), and the RNG cache can only be disabled by `FARMBENCH_DISABLE_RNG_CACHE=1` (`rng.ts:176`); neither is a drill control.
-  - **No teaching.** Hints, tutorial objectives and glossary say nothing about sessions, caches or determinism (`game/hints.ts:1-53`, `game/tutorial.ts:68-82`).
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

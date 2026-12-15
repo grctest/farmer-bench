@@ -36,7 +36,7 @@ Go beyond the docs into the codebase. Check whether tools, dispatcher routes, st
 - `src/farmbench/engine/water-rights.ts#` (`WINTERISATION_DEADLINE_DAY`, `winterisationStatus`) — is the deadline real and status tracked?
 - `src/farmbench/engine/water-rights.ts#` (`burstPipeOutcome`, `BURST_PIPE_REPAIR_COST_CENTS`) — does a burst actually happen and cost money?
 - `src/farmbench/engine/water-rights.ts#hasIrrigationSystem` — is the system gating correct?
-- `src/farmbench/engine/agronomy.ts` — is coldSnap wiring present so the freeze triggers the burst?
+- `src/farmbench/engine/agronomy-field-weather.ts` (and `src/farmbench/engine/agronomy-charges.ts`) — is coldSnap wiring present so the freeze triggers the burst?
 - `src/farmbench/engine/water-operations.ts#servicePivot`, `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/tools/input-schema-fallbacks.*` — is the close-out action exposed and observable?
 
 ## 5. Scope guardrails

@@ -43,6 +43,9 @@ You stand at the hive on a warm, still morning and the bees are already out. You
 | Review overlap | Contract card | Contract | Bloom stage against the forage forecast |
 | Review the season | Season recap | - | Weather-gated days, honey gained and lost, harvest timing vs outcome |
 
+- The hive picker lists hives by site and flyable state, never a hive id; feed amount is bounded by the store gap and defaults to the days-of-cover target, and harvest frames are bounded by what the hive holds.
+- Forage-strip day cells are buttons that open the same gate detail for every gate, so no gate is hover-only; the "first optimal day" chip can be overridden from the harvest dialog.
+
 ## Screens and panels
 
 - **Hive card forage block:** a temperature band with the min/optimal/max zones marked and a "you are here" marker; rain and wind as numbers with units; a flyable / not flyable badge with the gate that decided it.
@@ -59,6 +62,8 @@ You stand at the hive on a warm, still morning and the bees are already out. You
 - **After commitment:** the settled honey gain, the gate that limited it, the hive's new stores, and a journal line such as "Hive 2: rain 6 mm - no flight; honey gain 0 kg."
 - **Warnings:** a flight window closing in 2 days, a colony with low stores entering a blocked stretch, a harvest planned on a marginal day, a contract blooming during bad forage weather.
 - **Never hide:** that a zero-honey day was weather-gated rather than a colony problem, that the forecast is an estimate, or that the harvest estimate is below capacity because of weather.
+- **Receipt:** a harvest receipt shows the frames taken, extractable kg, grade and capacity used, and a feed receipt shows stores before → after and the days of cover bought; a grounded day posts a line naming the gate ("wind 34 km/h above the 25 limit") rather than a silent zero.
+- **The deal before commitment:** the harvest preview shows the extractable estimate, the grade and the capacity limit with the weather-depressed note before it is confirmed.
 
 ## Progression and unlocks
 
@@ -87,6 +92,8 @@ You stand at the hive on a warm, still morning and the bees are already out. You
 - Forecast uncertainty is a pattern plus the word "forecast", never a color alone.
 - Reduced motion: the day's honey count snaps to its value; the window strip updates without sliding.
 - Sound is opt-in; a flight-window chime is never the only signal.
+- At 360 px the hive card, forage strip and harvest dialog stack in one column with no horizontal overflow; Harvest and Feed are 44 px targets.
+- Axe clean on the Apiary desk with the harvest dialog open; the flyable badge's name includes the deciding gate and matches its visible text.
 
 ## Player mental model and learnability
 
@@ -102,6 +109,8 @@ You stand at the hive on a warm, still morning and the bees are already out. You
 - **A weather loss is blamed on the colony** - prevention: the hive card names the gate that closed and the journal repeats it; recovery: the season chart separates gated days from colony events.
 - **Harvesting on a marginal day wastes capacity** - prevention: the harvest dialog shows the flyable state and warns when the estimate is below capacity; recovery: the ticket explains the shortfall.
 - **Trust risk: the forage index looks like a measured value** - prevention: label it as an estimate derived from weather and bloom, and never show a decimal the engine does not publish; recovery: the detail drawer lists the inputs.
+- **A grounded day is shaded with no explanation** - prevention: each non-flyable day names its gate and how far past the limit; recovery: the day detail lists all three gates.
+- **A hive with no stores reading appears empty** - prevention: "not measured" is shown instead of 0 kg; recovery: an inspection supplies the reading and the feed action uses the gap.
 
 ## Emotional experience and pacing
 
@@ -133,6 +142,11 @@ You stand at the hive on a warm, still morning and the bees are already out. You
 - [ ] The harvest preview uses weather-depressed nectar, and the ticket shows grade and capacity.
 - [ ] Pollination overlap shows a weather effect only when the engine publishes one; otherwise an honest unavailable state.
 - [ ] The season recap answers whether weather was consequential or cosmetic.
+- [ ] Hive, site and bloom source are pickers; feed amount and harvest frames are bounded by the hive's stores and capacity.
+- [ ] Every non-flyable day names the gate that closed and the value against its limit.
+- [ ] The harvest estimate is labelled weather-depressed and an estimate until the ticket settles, and the ticket keeps the preview's rows.
+- [ ] The Apiary desk and harvest dialog at 360 px have no horizontal overflow, with 44 px action targets.
+- [ ] Axe reports no serious or critical violations with the harvest dialog open.
 
 ## Core dependencies (out of scope)
 

@@ -1,6 +1,6 @@
 import { useReducer, useState } from 'react';
 import type { TurnContext } from '@/api/types.ts';
-import { ActionWizard, SettlementTicket } from '@/components/common/game-flows';
+import { SettlementTicket } from '@/components/common/game-flows';
 import { Badge } from '@/components/ui/badge';
 import { salesDesk } from '@/game/desk-views';
 import { DELIVERY_ACTION, deliveryStage, haulEstimate } from '@/game/haul-plan';
@@ -10,6 +10,7 @@ import type { GameActionView } from '@/game/types';
 import { initialWizard, wizardReducer } from '@/game/wizard';
 import { money } from '@/lib/format';
 import { DestinationBoard } from './destination-board';
+import { ChoreWizard } from '@/components/common/chore-wizard';
 
 export function HaulSettleWizard({
   context,
@@ -93,7 +94,8 @@ export function HaulSettleWizard({
   };
 
   return (
-    <ActionWizard
+    <ChoreWizard
+      roundsLeft={context.session.roundsLeft}
       title="Haul & settle"
       steps={[
         { id: 'lot', label: 'Lot' },
@@ -261,6 +263,6 @@ export function HaulSettleWizard({
           )}
         </div>
       )}
-    </ActionWizard>
+    </ChoreWizard>
   );
 }

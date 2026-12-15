@@ -46,6 +46,9 @@ You are the farmer who plans the sale before the harvest: a contract book instea
 | Record a marketing plan | Plan sheet | Crop, acres, share, sales targets | Saves a plan with revision history |
 | Submit a forecast | Plan sheet > Forecast | Variable, date, value | Records a dated forecast for calibration |
 
+- Contract, crop, delivery slot and strike are pickers: the contract row lists the farm's open contracts with crop, units and status; the slot picker shows capacity left per slot; the strike is a select from the catalog strikes with their premiums, never a typed number.
+- Units is a bounded whole-number stepper against the unpriced units held (max shown under the field); option quantity is bounded by the hedgeable lot quantity; every price field shows its unit chip (cents/bu, $/bu) and the basis is displayed as a signed number with its meaning.
+
 ## Screens and panels
 
 - **Book header:** priced versus unpriced units, open contracts, margin posted, receivables due, standing chip, next delivery and next report day.
@@ -63,6 +66,8 @@ You are the farmer who plans the sale before the harvest: a contract book instea
 - **After commitment:** contract row locked, margin or premium posted, receivable created, plan saved, and a journal line ("Signed 4,000 bu HTA; basis fixed later; delivery October slot").
 - **Warnings:** units short for delivery, option expiry, margin call, receivable overdue, buyer standing changed, report day.
 - **Never hide:** a fee, a shortfall penalty, that an option can expire worthless, that a forecast is not a price, or that a buyer default may delay collection.
+- **In-dialog receipt:** signing, pricing, rolling, cancelling or settling an option ends on a receipt stage in the same dialog - the contract or position state, the fee or premium posted, margin released or held, and the journal line - with "Do another" for the next delivery.
+- **Deal visible before commitment:** the sign dialog shows the engine price, basis or floor separately, every fee, the units committed against the units held, the shortfall penalty if any, the margin, and the worst case, before the signature button.
 
 ## Progression and unlocks
 
@@ -94,6 +99,8 @@ You are the farmer who plans the sale before the harvest: a contract book instea
 - The option chain and price history have table views; charts have text summaries.
 - Reduced motion turns off ticking prices and count-ups; final marks appear.
 - 8th-grade copy; "basis", "HTA", "minimum price", "margin", "intrinsic value" and "force majeure" are explained on first use.
+- Keyboard path is complete: Market desk -> contract row -> dialog -> confirm, with the option chain's strikes reachable by arrow keys, focus trapped in the dialog and returned to the row on Escape.
+- At 360 px the contract book rows, the option chain and the plan sheet go one column with no horizontal overflow; row verbs and strikes are 44 px targets; axe is clean (no serious/critical) on the contract book and an open sign dialog; the contract row's accessible name matches its visible terms, and gain/loss is never colour alone.
 
 ## Player mental model and learnability
 
@@ -109,6 +116,9 @@ You are the farmer who plans the sale before the harvest: a contract book instea
 - **A hedge is assumed to cap losses** - prevention: the position card shows worst case and margin; recovery: the settled P&L row.
 - **A forecast is mistaken for market information** - prevention: forecasts are your own dated records, visually separate from engine prices, and the copy says they do not move prices; recovery: calibration shows your error.
 - **Shortfall is discovered at delivery** - prevention: the contract row shows units committed versus held all season; recovery: buy-back cost shown before the deadline.
+- **An estimate is dressed as a settled price** - prevention: every non-engine number (projected basis, option future value) carries an "(estimate)" label and a dotted underline, and the receipt marks each line settled or estimate; recovery: the settlement ticket reconciles.
+- **A missing quote reads as a zero price** - prevention: a stale or absent bid shows "no quote - stale" instead of 0, and a stale bid cannot settle a sale; recovery: request a fresh quote or wait for the next report day.
+- **A strike or slot is disabled with no visible reason** - prevention: an unavailable strike stays in the picker with its reason ("premium exceeds margin available"); recovery: the margin row links to the deposit or a smaller quantity.
 
 ## Emotional experience and pacing
 
@@ -142,6 +152,10 @@ You are the farmer who plans the sale before the harvest: a contract book instea
 - [ ] The plan sheet keeps revision history, and a forecast is visibly distinct from an engine price.
 - [ ] Every settlement line is marked settled or estimate and matches the ledger.
 - [ ] No forecast or caller-supplied price ever appears as settlement truth.
+- [ ] No raw tool name, engine id or JSON appears on the offer board, contract book or option chain; contracts and lots are named as the player knows them.
+- [ ] Every price, basis, units and strike field is bounded, unit-labelled and defaulted where safe; the units field cannot exceed the unpriced units shown beside it.
+- [ ] Current position (units held, margin posted, open contracts) sits next to every choice, and forecasts are visually separated from engine prices.
+- [ ] Signing a contract ends in an in-dialog receipt, and a test names it: a signed contract's units leave the unpriced pool and its fee appears in the settlement lines.
 
 ## Core dependencies (out of scope)
 

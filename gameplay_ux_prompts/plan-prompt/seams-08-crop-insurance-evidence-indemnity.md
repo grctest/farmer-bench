@@ -44,6 +44,7 @@
 | File prevented planting | Claim page → PP tab | Event, acreage report | Shared per-event key; dedupe against crop loss |
 | Appeal denial | Appeal panel | Evidence, statement | Accepted / late / insufficient evidence / not denied |
 | View indemnity | Receipt | None | Payout summary and NAV/ledger effect |
+| Attach claim document | Claim wizard / document row | Document kind picked from the required list, file from the adjuster's set, with accepted formats and a size bound | Checklist row turns received; readiness recalculates |
 
 ## Screens and panels
 
@@ -63,6 +64,8 @@
 - **At settlement:** a receipt with APH × coverage × price basis, deductible, and net indemnity; one ledger line and a NAV delta.
 - **Warnings:** notice late, policy cancelled/lapsed, no active event, no acreage report, missing document, duplicate prevented-planting claim, appeal window closed.
 - **Readiness copy:** always names the next enabling step ("Upload the adjuster's report to continue").
+- **Deal visible before commitment:** the report-loss form shows the 72-hour deadline, the acreage report requirement and the day-365 settlement before the claim opens; the appeal form shows the 60-day deadline and the possible outcomes before submit.
+- **In-dialog receipt:** the claim filing, the appeal and the indemnity keep their receipt in place - claim reference, adjuster hold, outcome and the ledger line - with the next step, rather than a toast after the wizard closes.
 
 ## Progression and unlocks
 
@@ -97,6 +100,8 @@
 - The claim ribbon is a text list of steps with dates.
 - Documents are keyboard operable and announce their status.
 - Reduced motion stops countdown pulses; the numbers remain.
+- **Keyboard and width:** the checklist rows, the prevented-planting tab and the appeal evidence input are reachable by Tab in reading order; Escape closes the claim wizard with a discard guard and returns focus to the claim page; at 360 px the readiness checklist and policy card wrap without horizontal overflow and every target is 44 px.
+- **Axe and names:** the claim page and appeal panel are axe-clean for serious/critical violations, and each document row's accessible name includes its status ("Adjuster's report, missing"), matching visible text.
 
 ## Player mental model and learnability
 
@@ -112,6 +117,8 @@
 - **Missing one document** - prevention: the readiness checklist names each required document; recovery: the denial reason card names the enabling action.
 - **Double-claiming prevented planting and crop loss** - prevention: the shared per-event key warning; recovery: the dedupe refusal links to the existing claim.
 - **Cancelling after a claim** - prevention: the cancel control explains the refusal rule; recovery: the policy card shows why cancellation is refused.
+- **A missing document status read as complete** - prevention: every row shows received / missing / rejected in words; recovery: the denial card names the exact document and where to get it.
+- **The claim preview read as the settled indemnity** - prevention: the preview is labelled "estimated, settled at year end"; recovery: the day-365 receipt shows APH × coverage × price basis and the net.
 
 ## Emotional experience and pacing
 
@@ -143,6 +150,11 @@
 - [ ] Exactly one indemnity posts, survives the year boundary and appears in NAV.
 - [ ] The appeal path shows its deadline and possible outcomes.
 - [ ] A cancelled or lapsed policy cannot pay, and cancelling after a claim is refused.
+- [ ] No raw tool name, JSON or claim id appears on the policy, claim or appeal surface; the claim is named by field and event.
+- [ ] The claim amount is labelled as an estimate until the day-365 receipt; a missing value is not shown as zero.
+- [ ] The loss field is a picker of insured fields and the document kind is a picker of the required list.
+- [ ] Readiness, the 72-hour countdown and the appeal deadline are visible before the player commits to each step.
+- [ ] A test names the dedupe behaviour: prevented planting and crop loss on the same event produce one payment and a visible refusal on the second.
 
 ## Core dependencies (out of scope)
 

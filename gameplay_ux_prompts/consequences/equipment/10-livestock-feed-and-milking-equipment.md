@@ -47,6 +47,9 @@ You are the person who runs the dairy: you mix the ration, you run the milking, 
 | Repair asset | Repair shop | Asset, parts | Posts downtime and cost |
 | Sell milk | Milk check | Buyer | Settles grade, SCC discount and net |
 
+- **Control specificity:** the herd and asset are pickers (the herd shows head, SCC band and milking due; the parlor its stalls, hygiene state and condition), ration components are multi-select rows with kg fields, and the buyer is a picker with each outlet's grade gates on disabled rows.
+- **Bounds, units and defaults:** each ration component is a bounded kg number with a default from the current policy; milking count defaults to the herd's due units; dump share is a bounded percentage defaulting low with the loss shown live; every field shows kg, L, °C or $.
+
 ## Screens and panels
 
 - **Dairy header:** cows, milk today, SCC band, tank temperature, days to next health task.
@@ -64,6 +67,8 @@ You are the person who runs the dairy: you mix the ration, you run the milking, 
 - **After commitment:** settled milk litres and grade, SCC movement, tank temperature, feed and repair lines, journal.
 - **Warnings:** feed hazard, missed milking, SCC rising, tank above safe temperature, cooler service due, machine grounded, milk unsafe, withdrawal active.
 - **Never hide:** a spoilage share that will dump the load, an SCC discount already applied, or a herd health effect that outlasts the milking.
+- **Deal before commitment:** the ration and milking dialogs show expected intake, milking count, expected SCC direction, cooling effect, cost and downtime in one block before Confirm, with cash before → after where money moves; an unknown figure says "not published", never 0.
+- **In-dialog receipt:** the ration, milking and dump dialogs keep a receipt - settled litres, grade, SCC movement, tank temperature and feed or repair lines - with "Do another" until dismissed.
 
 ## Progression and unlocks
 
@@ -94,6 +99,8 @@ You are the person who runs the dairy: you mix the ration, you run the milking, 
 - Milk in L or kg, temperature in °C, feed in kg, $ with tabular figures.
 - Reduced motion: the tank gauge settles; a mastitis warning does not flash.
 - SCC, TMR, hazard codes, spoilage, withdrawal and parlour hygiene have plain-language tooltips.
+- The ration mixer and milking card fit 360 px with no horizontal overflow; component steppers and Confirm are 44 px targets; axe reports no serious or critical violations in the milking dialog.
+- The SCC band and tank temperature are icon plus words with numbers ("SCC watch - 240k, tank 4 °C"), never colour alone.
 
 ## Player mental model and learnability
 
@@ -109,6 +116,8 @@ You are the person who runs the dairy: you mix the ration, you run the milking, 
 - **A missed milking is not connected to SCC** - prevention: the milking card shows the missed count and the herd pressure together; recovery: resume and treat.
 - **A ration switch looks free** - prevention: the switch penalty and expected intake change are shown before commit; recovery: phase the change over days.
 - **Milk check numbers are trusted without a source** - prevention: the check labels estimate versus settled, and the SCC discount line is itemised; recovery: open the settlement receipt.
+- **The parlor is grounded and milking is simply greyed** - prevention: the disabled Milking button names the reason ("parlor grounded - repair or use alternate capacity") with the repair action beside it; recovery: the herd stays selected so the next valid action is one click.
+- **A tank with no temperature reading reads as cold** - prevention: a missing probe shows "not published - no reading" with the spoilage share held, never 0 °C or green; recovery: service the probe and the card fills in.
 
 ## Emotional experience and pacing
 
@@ -140,6 +149,10 @@ You are the person who runs the dairy: you mix the ration, you run the milking, 
 - [ ] A missed milking, a bad ration and a cooling lapse each show their herd-wide effect.
 - [ ] Unsafe milk is refused at every outlet and dumping posts the loss once.
 - [ ] Feed, milk, repair and dump entries reconcile once in the ledger.
+- [ ] No raw asset id (`tmr_mixer`, `milking_parlor`, `bulk_tank`), tool name or JSON appears on a player surface; the machine is named in words.
+- [ ] Ration kg, milking count and dump share are bounded, unit-labelled and defaulted; an unpublished value reads "not published", not 0.
+- [ ] The ration and milking dialogs show the deal (intake, count, SCC direction, cost, cash before → after) before Confirm and end in a receipt with "Do another".
+- [ ] The milking dialog is 360 px overflow-free and axe serious/critical clean, and SCC and tank temperature read without colour.
 
 ## Core dependencies (out of scope)
 

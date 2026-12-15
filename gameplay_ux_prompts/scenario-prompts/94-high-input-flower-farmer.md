@@ -48,6 +48,9 @@ You are running a premium operation: a protected structure, tuned climate, irrig
 | Grade and cool | Grading panel | Lot | Premium grade into bunches; cooler extends life |
 | Contract | Florist panel | Contract, delivery | Binds a delivery window; posts receivable or cash |
 
+- **Pickers over ids:** batch, field, hive site, contract and delivery are chosen from named rows with context (cells and expiry, acres, bloom zone, grade and window) - a typed id is never required.
+- **Bounded numbers:** vent opening and target temperature are bounded with a C unit, irrigation is capped at field capacity in mm, fertigation rate carries lb/ac and a live dollar readout, and each dialog opens on the current regime and a conservative night.
+
 ## Screens and panels
 
 - **Structure card (always visible):** covered acres, today's regime with an icon (vent, heat, closed), indoor and outdoor temperature, humidity with a comfort band, frost buffer when relevant, and energy spend today.
@@ -64,6 +67,8 @@ You are running a premium operation: a protected structure, tuned climate, irrig
 - **After commitment:** "Climate set to heat 18C, vents closed - 46 kWh posted"; "Fertigated 2.1 acres at 40 lb/ac - nitrogen factor up, $62"; "Hives sited - pollination factor now 1.12 for bloom"; "Delivered 40 bunches to Rosewood; $164 receivable in 14 days".
 - **Warnings:** frost forecast with the structure off; humidity in the disease band; bloom spray within a hive radius; contract delivery in two days with grade below spec; cooler full.
 - **Never hide:** the nightly energy cost of a climate regime, that a pollination factor is a band, or that a contract price is engine-settled.
+- **In-dialog receipt:** setting climate, irrigating, siting hives and delivering a contract each end in place - kWh and dollars posted, the factor that moved, the bunch count and the receivable date - with "Do another".
+- **Deal visible before commitment:** the climate dialog shows tonight's energy cost, cash after and the frost or humidity consequence before the regime is set; a contract shows grade, quantity, window, standing and expected receivable before signing.
 
 ## Progression and unlocks
 
@@ -94,6 +99,8 @@ You are running a premium operation: a protected structure, tuned climate, irrig
 - The payback drawer has a text summary and a table toggle.
 - Reduced motion stops the structure and count-up animation; numbers are final.
 - 8th-grade copy; "fertigation", "pollination factor", "standing" and "payback" are explained on first use.
+- At 360 px the Structure card, batch cards and contract rows stack with no horizontal overflow; the climate regime buttons, hive stepper and delivery action keep 44 px targets.
+- Axe reports no serious or critical violations on the desk with the climate dialog open, and each control's name matches its visible label ("Set climate", "Plant batch").
 
 ## Player mental model and learnability
 
@@ -109,6 +116,8 @@ You are running a premium operation: a protected structure, tuned climate, irrig
 - **A pollination factor is trusted as a grade promise** - prevention: the factor is a band and the grade is shown after the cut; recovery: the grade distribution.
 - **A contract delivery is missed silently** - prevention: delivery windows are on the card with a countdown and a readiness check; recovery: a shortfall action with standing consequences.
 - **Payback is claimed too early** - prevention: the drawer says "not yet demonstrated" until settled revenue exceeds cost; recovery: the settled-versus-estimate markers.
+- **A contract row disabled with no visible reason** - prevention: the row stays listed with its reason in text ("grade below spec", "window closed", "standing too low"); recovery: the reason links to the grade gap or the standing line.
+- **A missing pollination factor read as 1.0** - prevention: no hives shows "no hives sited", never a neutral factor; recovery: the hive-siting action on the card.
 
 ## Emotional experience and pacing
 
@@ -144,6 +153,11 @@ You are running a premium operation: a protected structure, tuned climate, irrig
 - [ ] A contract shows grade, quantity, delivery window, standing and documents before signing.
 - [ ] The payback drawer separates settled revenue from estimates and never claims payback without evidence.
 - [ ] Each stage (orientation, transplants, protection, irrigation, pollination, cutting, contracts) has a player-facing surface with an enabling action.
+- [ ] No raw tool name, JSON or id appears on the Structure card, batch cards or contract panel; batches, fields, hives and contracts are picked from named lists.
+- [ ] The climate dialog shows the nightly energy cost and cash after before the regime is set, and the receipt posts the kWh and dollars.
+- [ ] A contract is disabled with its visible reason, and a missing factor or document is labelled rather than shown as neutral.
+- [ ] The desk is keyboard-complete with Escape and focus return, axe-clean (no serious/critical), and free of horizontal overflow at 360 px.
+- [ ] A test names the payback honesty rule: the drawer never shows a positive payback while any revenue line is still an estimate.
 
 ## Core dependencies (out of scope)
 

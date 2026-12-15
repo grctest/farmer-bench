@@ -180,11 +180,8 @@ export const RELATIONSHIP_FACTOR_MAX = 1.5;
 
 /**
  * Relationship factor derived from the catalog profile's published weight.
- * Purpose: replaces an undocumented hardcoded score slope so the negotiated
- * spread and concessions are reproducible from the catalog alone.
- * Owner: engine/negotiation.ts. Sync: the weight is `0..100` in
- * catalog/data/negotiation/profiles.json and catalog/schemas.ts; the result is
- * clamped to the published band above.
+ * The `0..100` weight comes from the catalog profile; the result is clamped to
+ * the published band above so spreads and concessions are catalog-reproducible.
  */
 export function negotiationRelationshipFactor(
   profile: NegotiationProfile,

@@ -3,7 +3,7 @@
 import { cropCalendarWindow } from '../../catalog/crops.ts';
 import type { CropCatalog } from '../../catalog/schemas.ts';
 import { janDayOfYearFromRunDay } from '../../core/calendar.ts';
-import { nextSequenceNumber } from '../../core/ids.ts';
+import { nextMachineId } from '../../core/ids.ts';
 import {
   CONTRACTOR_CANCELLATION_PCT,
   type ContractorService,
@@ -131,12 +131,10 @@ const EQUIPMENT_LIFTING_CROP: Readonly<Record<string, string>> = {
 };
 
 /**
- * On-board fuel seam stamped on every loader-family acquisition.
- * Purpose: a skid loader and its bucket/blade/forks variants share the base
- * loader's published tank, so a bought or leased attachment can burn fuel and
- * be refused by the cold-start gate instead of being a tankless phantom.
- * Owner: tools machinery acquisition. Sync: capacity comes from the catalog
- * row or `defaultFuelCapacityL('loader')`; no caller value is accepted.
+ * On-board fuel seam stamped on every loader-family acquisition, so an
+ * attachment shares its base loader's tank instead of being a tankless
+ * phantom. Capacity comes from the catalog row or
+ * `defaultFuelCapacityL('loader')`; no caller value is accepted.
  */
 function loaderFuelStamp(equipment: {
   readonly kind?: string;
@@ -289,16 +287,6 @@ function withEquipmentOrderMarker(state: FarmState, marker: string): FarmState {
       funds: state.programsState?.funds ?? {},
     },
   };
-}
-
-/** Next unpadded machine id, derived from issued ids so selling cannot reuse one. */
-function nextMachineId(
-  machines: readonly { readonly machineId: string }[],
-): string {
-  return `M-${nextSequenceNumber(
-    'machine',
-    machines.map((machine) => machine.machineId),
-  )}`;
 }
 
 /** Owner hours already recorded today, shared with the advice hour seam. */
@@ -512,12 +500,10 @@ function contractorMarketView(
 }
 
 /**
- * Order-time lead-time guard for a new machine. A unit that cannot arrive
- * before the crop's final planting day cannot serve the crop it was ordered
- * for, so the order is refused before any cash moves. Purpose: disclose the
- * lead cost at decision time instead of only at a later delivery gate. Owner:
- * machinery acquisition tools. Sync: deadlines are Jan-based day-of-year, so
- * convert the projected run day before comparing; a null deadline is neutral.
+ * Order-time lead-time guard for a new machine: one that cannot arrive before
+ * the crop's final planting day is refused before any cash moves. Deadlines
+ * are Jan-based day-of-year, so convert the projected run day before
+ * comparing; a null deadline is neutral.
  */
 function latePlantingWindowVerdict(
   state: FarmState,
@@ -923,7 +909,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         // caller-supplied machineId is never authoritative; it is disclosed in
         // ignoredArgs so a forged id cannot mint or reserve an asset identity.
         const callerMachineId = stringArg(input, 'machineId');
-        const machineId = nextMachineId(state.machinery.machines);
+        const machineId = nextMachineId(state);
         const dealerQuote = equipmentDealerQuote(state, context?.catalog, {
           ...input,
           machineId,
@@ -1768,7 +1754,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         // forged id must not mint or reserve an asset identity. Echo the
         // ignored label so the provider can see why its id was not used.
         const callerMachineId = stringArg(input, 'machineId');
-        const machineId = nextMachineId(state.machinery.machines);
+        const machineId = nextMachineId(state);
         const ignoredLeaseArgs =
           callerMachineId.length > 0 ? ['machineId'] : [];
         if (

@@ -40,6 +40,7 @@
 | Compare varieties | Variety table | Varieties | Side-by-side estimates with overlapping-band warnings |
 | Read strip trial | Strip-trial card | Trial | Noisy mean and 80% interval, confidence label |
 | View NAV | Holdings | None | Residual counted once |
+| Pick comparison varieties | Variety table | Multi-select of planted varieties in the field; overlapping bands flagged as each is added | Side-by-side estimate and band per variety |
 
 ## Screens and panels
 
@@ -56,6 +57,8 @@
 - **After buying:** receipt, monitor chip, and narrower bands on the affected cards.
 - **Warnings:** duplicate monitor, no field, insufficient cash, expired monitor, too few replicates for a confident trial.
 - **Honesty:** the UI never shows a number without its band where a band exists, and never reveals the hidden yield draw.
+- **Deal visible before commitment:** the shop card shows price, accuracy, the field and install hours before purchase; the variety comparison shows each estimate, band and the overlap verdict before a variety is dropped from next year's plan.
+- **In-dialog receipt:** the purchase and install keep their receipt on the card with the NAV line, and a strip-trial read updates the pooled interval in place with its confidence label, not a toast.
 
 ## Progression and unlocks
 
@@ -87,6 +90,8 @@
 - Charts have text summaries.
 - Dialogs trap focus; purchases are announced.
 - Reduced motion disables bar animations.
+- **Keyboard and width:** the variety table's headers sort with the keyboard and its rows are reachable by Tab; Escape closes the install dialog and returns focus to the sensor strip; at 360 px the comparison table stacks variety by variety without horizontal overflow and every target is 44 px.
+- **Axe and names:** the harvest and strip-trial surfaces are axe-clean for serious/critical violations, and each verdict's accessible name matches its visible text ("No clear difference - bands overlap").
 
 ## Player mental model and learnability
 
@@ -102,6 +107,8 @@
 - **Installing on no field** - prevention: the picker explains the one-field binding; recovery: choose a field.
 - **Installing a duplicate monitor** - prevention: the existing one is shown; recovery: no cash taken.
 - **Treating a strip trial as conclusive with no replicates** - prevention: confidence "none - 0 of 3 years complete" with what is needed; recovery: wait for more years.
+- **A missing pass estimate read as zero yield** - prevention: "no estimate yet" until a pass is recorded; recovery: the canonical harvest record stays separate and visible.
+- **The monitor's estimate mistaken for the settled harvest yield** - prevention: "monitor-backed estimate" on every card; recovery: the harvest record shows the settled value.
 
 ## Emotional experience and pacing
 
@@ -130,6 +137,11 @@
 - [ ] The estimate changes a real variety, strip-trial or harvest decision.
 - [ ] The purchase posts once, persists through the year boundary and is counted once in NAV.
 - [ ] The canonical yield record is unaffected by the device.
+- [ ] No raw tool name, JSON or sensor id appears on the shop, harvest or comparison surface; the device is named "Yield monitor".
+- [ ] Every estimate is a number with a band and a confidence word; a missing estimate is stated, not zero.
+- [ ] The install field is a picker; a duplicate install is refused without cash taken.
+- [ ] The variety verdict is plain text and never implies a winner when bands overlap.
+- [ ] A test names the honesty behaviour: the monitor never renders the hidden yield draw and the canonical harvest record is unchanged by it.
 
 ## Core dependencies (out of scope)
 

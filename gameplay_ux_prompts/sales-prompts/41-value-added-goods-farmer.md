@@ -41,6 +41,9 @@ Turn raw milk, meat and produce into cheese, butter, canned and cured goods, and
 | Discard or compost | Finished goods shelf | Lot | Removes the expired lot and posts any disposal cost |
 | Improve storage | Shelf > Storage | Cold room / cellar upgrade | Extends shelf life at a capital cost |
 
+- Batch size is a bounded number (minimum one unit, maximum the line capacity and the available raw lot, step by the recipe's unit, default the smallest whole batch) with a unit chip and a yield preview that updates as it changes; the raw lot picker lists only eligible lots by product, quantity and days left, and the recipe picker shows name, yield and shelf life - never a recipe or lot id.
+- The shelf-life value on each recipe card and batch preview is read-only with its source ("21 days at current storage"), so the player never types an expiry.
+
 ## Screens and panels
 
 - **Processing line:** line header (capacity, condition, power), recipe cards with input icons, yield, time and price, and a batch queue.
@@ -56,6 +59,8 @@ Turn raw milk, meat and produce into cheese, butter, canned and cured goods, and
 - **After commitment:** journal lines ("Made 240 kg of cheddar from 2,400 L of milk; sale value $X"), shelf updates and cash on sale.
 - **Warnings:** "This batch will finish after the fair buyer closes", "Shelf life is 21 days - you have 18 days of demand", "Expires tomorrow".
 - **Never hide:** shelf life, the spoilage risk of a large batch, or the fact that an expired lot is worth nothing.
+- **In-dialog receipt:** starting a batch and selling a finished lot each end on a receipt stage inside the dialog - raw lot consumed, yield made, cost lines, gross or net, and the made-on/expiry dates - with "Make another" and "Done"; the sale receipt repeats the published price the shelf showed.
+- **Deal visible before commitment:** the batch review shows yield, cost breakdown, expected revenue, shelf life and the "sell raw" alternative in one block before Start; the sale review shows quantity, published unit price, fees and net before Confirm, with the shelf price and the ticket price guaranteed equal.
 
 ## Progression and unlocks
 
@@ -85,6 +90,9 @@ Turn raw milk, meat and produce into cheese, butter, canned and cured goods, and
 - Quantities always carry units (kg, L, loaves) and prices carry per-unit and total.
 - The shelf can be sorted and filtered by expiry with a text summary ("3 lots expire this week, $420 at risk").
 - Reduced motion turns off the product pop-in animation.
+- At 360 px the shelf cards stack in one column with the freshness bar, expiry word and sell/discard buttons each on their own line, and the batch dialog puts the deal block above a sticky footer with no horizontal overflow.
+- Axe reports no serious or critical violations with the batch dialog and the shelf open; the freshness bar's accessible name is the text state plus days ("use soon - 3 days left"), and the sell and discard buttons name the lot they act on.
+- Every target on the shelf and in the batch dialog is at least 44 px, including the batch-size stepper.
 
 ## Player mental model and learnability
 
@@ -100,6 +108,10 @@ Turn raw milk, meat and produce into cheese, butter, canned and cured goods, and
 - **Trying to sell an expired lot** - prevention: the card is greyed with "EXPIRED - cannot be sold"; recovery: Discard or Compost, with a "what caused this?" note.
 - **Forgetting a lot on the shelf** - prevention: sort by "expires soonest" and an inbox warning "Butter expires in 3 days"; recovery: sell at the published price or improve storage.
 - **Expecting the shelf price to differ from the sale ticket** - prevention: the shelf price is the published price; recovery: the ticket reconciles, and a mismatch blocks the sale.
+- **A batch start disabled with no reason** (line busy, no raw lot, no buyer) - prevention: the Start button is paired with the blocking reason and the alternative ("Line busy until day 214 - queue it or use another line"); recovery: the reason resolves into an action, not a dead button.
+- **The expected price read as settled** - prevention: the recipe price band is labelled an estimate until a sale posts; recovery: the sale receipt shows the published price and reconciles it.
+- **Shelf life counted from made-on but read as from today** - prevention: the freshness state says days remaining, not just a made-on date; recovery: sort by "expires soonest" surfaces the at-risk lots.
+- **An expired lot disappearing without a trace** - prevention: the expired card stays greyed until discarded; recovery: the history keeps it with the cause note.
 
 ## Emotional experience and pacing
 
@@ -131,6 +143,12 @@ Turn raw milk, meat and produce into cheese, butter, canned and cured goods, and
 - [ ] Batch size trade-offs (more product versus spoilage risk) are visible in the preview.
 - [ ] The sale ticket reconciles to the price shown on the shelf.
 - [ ] A spoiled lot is kept visible in history and never mints cash.
+- [ ] No raw tool name, JSON, recipe id or lot id appears on the line, shelf or receipt; the recipe is named and finished goods are named by product.
+- [ ] The batch size is bounded by the line capacity and the raw lot, unit-labelled and defaulted, with the yield preview updating as it changes.
+- [ ] The batch review shows yield, cost lines, expected revenue, shelf life and the sell-raw alternative before Start.
+- [ ] Starting a batch and selling a lot each end on an in-dialog receipt, and the sale ticket price equals the shelf price or the sale is blocked.
+- [ ] The freshness state is a word plus days remaining, and an expired lot says "EXPIRED - cannot be sold" in text before any discard action.
+- [ ] A test names the no-spoilage-mint rule: an expired lot cannot produce a cash posting on any path.
 
 ## Core dependencies (out of scope)
 

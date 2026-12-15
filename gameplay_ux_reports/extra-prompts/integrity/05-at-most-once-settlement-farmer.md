@@ -4,100 +4,103 @@
 
 ## Verdict
 
-Partially supported - the explicit settlement action exists (`action-catalog.ts:867-872`) and the engine already refuses a second payment through a record marker on both paths (`advanced-systems.ts:2151-2153`, `financial-lifecycle.ts:249-251`), but there is no Ecosystem desk, credit card, receipt, marker view, Night skip summary or dual-path evidence in the dashboard.
+Partially supported - the engine settles an ecosystem credit at most once through a typed marker, a shared ledger once-key and a stable notice id, but the dashboard never shows the marker, the receipt, the Night skip or a dual-path proof to the player.
 
 ## What the prompt asks for
 
-- A credit card showing which verified records can be paid, what each pays, and why.
-- An explicit settlement that pays once and writes a completion marker.
-- A Night auto-settlement that sees the marker, skips the record and states the reason.
-- One cash credit and one `other_income` posting per record, shown as a receipt.
-- Related payouts (insurance, energy) shown as separate controls, not merged.
-- A seeded year proving each credit was paid once, or naming the double credit.
-- A dual-path probe counting payments and postings, status words never colour alone, and an honest "unavailable" amount.
+- See which verified records can be paid, what each pays and why.
+- Settle once through the explicit tool, which writes a completion marker.
+- Night auto-settlement sees the marker and skips the same record with a reason.
+- One cash credit and one `other_income` posting per record, followable.
+- Insurance claims and energy contracts shown as related comparators, not merged into this control.
+- A seeded year proving each ecosystem credit credited once, or naming the double credit.
+- A credit card, a receipt with a "paid once" seal, a Night summary and a dual-path probe.
+- A settle preview that names the amount, the account in words and the Night skip before commitment.
+- A record picker by practice and verified date, never a raw record id.
+- Status as icon + word (eligible, settled, skipped), keyboard tables and a 360 px layout.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Eligible / settled / skipped credit list | no | no | no | Only `EngineSlice title="Ecosystem credits"` with raw facts (`market-desk.tsx:731`); the slice is `unknown` (`protocol.ts:815`) |
-| Settle once with a receipt | partial | partial | partial | The catalog action opens the generic `ActionDialog` (`action-catalog.ts:867-872`); the tool returns `{ paymentCents, record }` (`advanced-systems.ts:2205-2209`) |
-| Completion marker visible | no | no | no | The marker `note: 'credits settled'` is written (`advanced-systems.ts:2189`, `financial-lifecycle.ts:292`) but never displayed |
-| Night skip with a reason | no | no | no | Night checks the marker and skips (`financial-lifecycle.ts:249-251`) but no Night summary lists skips |
-| One cash and one `other_income` posting | partial | partial | partial | `postLedgerEntry` posts cash debit / other-income credit (`advanced-systems.ts:2172-2187`, `financial-lifecycle.ts:262-278`); the player sees only cash and NAV totals |
-| Related payouts kept separate | partial | no | no | Insurance has its own wizard (`insurance-claim-wizard.tsx:75-98`) and energy its own slice (`market-desk.tsx:730`); nothing labels them as separate controls beside the credit |
-| Dual-path probe | no | no | no | No probe action or counter surface exists |
-| Seeded evidence table | no | no | no | No credit audit or export |
-| Refused second payment inspectable | partial | partial | no | `ALREADY_SETTLED` is returned (`advanced-systems.ts:2151-2153`) but is not in `CODE_TEXT` (`language.ts:3-30`), so it reads as the generic "Already settled." with no receipt |
-| Amount shown before committing | no | no | no | The record's settlement quote is never surfaced; `EngineSlice` prints only published scalars (`market-depth.tsx:591-637`) |
-| Amount "unavailable" state | no | no | no | Missing keys are omitted rather than shown as unavailable (`market-depth.tsx:591-612`) |
+| Credit card with eligibility, amount and status | partial | partial | no | ecosystem records fall through the generic Programs list (`programs-desk.tsx:33-36`, `642-662`); no credit-specific card |
+| Settle once with a preview | partial | partial | no | `eco-credits` opens the shared dialog (`action-catalog.ts:1284-1286`); the deal summary is cash lines only (`action-dialog.tsx:694-729`) |
+| Completion marker visible | no | no | no | marker written at `ecosystem-markets.ts:391-407`; no component renders `settledYearIndex` / `settledDay` / note |
+| Night skips a settled record with a reason | no | no | no | Night close lists finance/payroll rows only (`day-recap-dialog.tsx:25-69`); the settled-day block (`180-242`) has no skipped-settled row |
+| One cash credit and one `other_income` posting | yes | yes | no | engine posts both legs with an once-key (`ecosystem-markets.ts:417-421`, `advanced-systems.ts:2242-2267`); the UI shows the trial balance (`integrity-desk.tsx:456-601`) but not per record |
+| Related payouts shown separately | no | no | no | insurance lives in its own desk and energy in the power panel; no ecosystem strip links them |
+| Dual-path probe | no | no | no | the Integrity desk's replay family (`integrity-plan.ts:340-371`, `464-478`) witnesses a repeated call, not the two settlement paths |
+| Receipt with posting id | partial | partial | no | `market-depth.tsx:544-590` shows persisted sale receipts; no ecosystem receipt exists |
+| Record picker by practice and date | partial | partial | no | the field is labelled "Credit record" (`action-fields.ts:897-900`) and options come from records by kind (`entity-options.ts:410-448`) |
+| Empty state and export | no | no | no | no ecosystem credit surface exists |
 
-Legend: yes = fully served; partial = some published data or a generic surface exists; no = no player-facing affordance.
+Legend: yes = the surface exists and reads the real value; partial = something is shown but not the required evidence; no = absent.
 
 ## Gaps
 
-- There is no Ecosystem desk: the office tabs (`office-dialog.tsx:53-189`) have no ecosystem entry, so the only surface is the Market desk slice (`market-desk.tsx:731`), which flattens up to twelve facts and renders arrays as "N rows" (`market-depth.tsx:591-637`).
-- The explicit tool marks the record with a note but stores no receipt id, posting id or amount on it (`advanced-systems.ts:2189-2209`); Night marks it with `status: 'expired'` and the same note (`financial-lifecycle.ts:289-293`). The two paths leave different shapes and no UI explains either.
-- The Night settlement notice `NOTICE-ECOSYSTEM-SETTLED-<id>` (`financial-lifecycle.ts:281-288`) lands in `state.notices`, which the record projection skips (`records.ts:17-30`); the journal shows tool outcomes (`protocol.ts:1179-1189`), not notices.
-- The day recap reports only clock, cash, message, alert and deadline deltas (`feedback.ts:76-114`), so a Night credit shows as a bare cash change with no record id.
-- `ALREADY_SETTLED` falls through `explainCode` to a generic sentence (`language.ts:32-37`); there is no receipt reference, amount or next action.
-- The settlement desk reconciles elevator tickets (`settlement-desk.tsx:518-568`, `ticket-reconcile.ts:44-65`) but knows nothing about ecosystem credits, so the closest "receipt vs posted" pattern does not cover this control.
-- No record picker exists: the dialog receives whatever target prefill the desk passes, so a student cannot browse eligible records before choosing one.
-- No dual-path card compares explicit and Night settlement, and no counters of cash credits or ledger postings exist.
-- Trust trap: because the marker is invisible, a second settlement attempt reads as an unexplained failure rather than as proof of one payment.
+- The Programs desk is a generic record browser: an ecosystem record shows its raw fields, not a credit amount, an eligibility reason or a settled state.
+- The settle action requires `field_id` and optionally `recordId` (`action-fields.ts:420`); nothing in the form says which records are eligible, what each pays, or that Night will skip the record afterwards.
+- The engine writes one marker from every path (`ecosystem-markets.ts:391-407`) and one stable notice id (`410-415`), but no card displays either.
+- Night auto-settlement posts the credit and pushes a notice (`ecosystem-markets.ts:736-790`), yet the recap shows only aggregate finance rows, so a skip and a lost payment look identical.
+- `ALREADY_SETTLED`, `NOT_VERIFIED` and `NOTHING_TO_SETTLE` are not in the language table (`language.ts:3-371`); `explainCode` falls back to the de-underscored code (`language.ts:377-392`).
+- There is no receipt tying a cash delta and an `other_income` delta to a record id, and no way to search the ledger for one.
+- The dual-path probe and the related-payouts strip are absent, and there is no export of credit evidence.
 
 ## Proposed UX
 
-- **Ecosystem panel** on the Market desk (not a new desk until the content earns it) with three groups - Eligible, Settled, Skipped - each with a count and an id-sorted list.
-- **Credit card** per record: record id, programme, verified day, amount with unit, one-line eligibility evidence, status chip (eligible / settled / skipped) and a link to the receipt.
-- **Settle now** on an eligible card opens a preview: "Settling now pays $X once. Night will skip this record." It names the `other_income` account and the marker that will be written.
-- **Receipt**: a "paid once" seal, cash delta, `other_income` delta, posting id and the marker text; the card flips to "settled - paid once" and keeps the receipt linked.
-- **Night summary** in the day recap and the panel: settled rows and skipped rows, each skip reading "already settled - receipt #...". A skip with no reason is a red finding.
-- **Dual-path card** (labelled test): path A (explicit) and path B (Night), cash credits counted and ledger postings counted, expected "1 and 1".
-- **Related payouts strip**: insurance claim and energy contract rows, each labelled "separate control" and linked to its own surface.
-- **Primary flow:** open the panel → read an eligible card → settle → read the receipt → advance to Night → confirm the skip row → open the dual-path card.
-- **Empty state**: "No verified credits yet. A verified practice will appear here." with a link to the certification or practice record that would create one.
+- **Credit card** on the Ecosystem (Programs) desk: practice and verified date first, then amount, an icon + word status (`eligible`, `settled`, `skipped`), the marker line "settled year 1, day 212", and a receipt link.
+- **Settle preview** in the action dialog: "Settling now pays $X once to Other income. Night will skip this record." with the record's practice and verified date.
+- **Receipt**: a "paid once" seal, cash delta, `other_income` delta, posting id, and the marker text; it stays until dismissed.
+- **Night summary**: a settled row and a skipped row per record, each skipped row reading "already settled - receipt #..., no payment" and opening its own short receipt.
+- **Dual-path card** in Integrity > Try it: path A (settle now), path B (Night), cash credits counted, ledger postings counted - one card, two counts.
+- **Related payouts strip**: the insurance claim and the energy contract as clearly separate one-offs, each opening its own desk.
+- **Record picker** lists eligible records by practice and verified date with the amount, never a bare record id.
+- **Empty state**: "No verified credits yet. A verified practice will appear here."
+- Primary flow: notice the credit -> read the amount and why -> choose Settle now or wait for Night -> confirm the preview -> read the receipt -> advance to Night -> see the skip row -> open the dual-path probe.
 
 ## Data and server needs
 
-- A typed `EcosystemCreditView` in `DeskViews` (`protocol.ts:931-956`) replacing the `unknown` ecosystem slice (`:815`): `{ recordId, programId, status, amountCents?, verifiedDay, marker?: { note, settledDay?, postingId? }, eligibility, skippedReason? }`.
-- A Night settlement summary in `TurnContext` or the inbox projection: `{ settled: id[], skipped: { id, reason, receiptId }[] }`. The engine already knows both id lists (`financial-lifecycle.ts:73`, `:315-330`, `:406`).
-- The receipt needs the posting id, which is not stored on the record; either store it at settlement or match the ledger memo `Ecosystem credits <recordId>` (`advanced-systems.ts:2176`).
-- A shared once-key for both paths (for example `ecosystem:<recordId>`) would make the dedupe visible; that is engine work, and the UI should display whichever key is used.
-- The dual-path probe needs an engine test hook and a practice run (`PlayScreen.tsx:400-403`); the UI cannot manufacture two settlement paths.
-- `redactSeeds` (`observation.ts:72-90`) must keep record ids and amounts; neither is a seed.
+- An `EcosystemCreditView`: record id, practice label, verified date, amount cents, status, settled marker (year/day), notice id, posting id and the once-key.
+- A Night-close slice with one row per ecosystem record touched: `paid` or `skipped`, reason and receipt id.
+- A ledger lookup or receipt route keyed by the record's once-key so the receipt and the ledger line can be compared.
+- A dual-path probe route that runs the explicit tool and the Night pass against a practice snapshot and returns payment and posting counts.
+- Related insurance and energy payout views, and an export of the record-by-record payment table.
+- If the engine publishes no amount, the card keeps an honest `unavailable` state.
 
 ## Accessibility
 
-- Money carries a sign and an account label; the receipt id is copyable and the marker text is selectable.
-- Status is icon + word - eligible, settled, skipped - never colour alone; "unavailable" is a fourth word with its own shape.
-- The Night summary is a keyboard table; Enter opens a row's receipt or skip reason.
-- The credit card's status chip is part of the link's accessible name ("Settled, paid once - open receipt").
+- Money carries a sign and an account label ("Other income +$X"); the receipt id is copyable.
+- Status is icon + word - eligible, settled, skipped - never colour alone.
+- The Night summary is a keyboard table; Enter opens a row's receipt or skip reason, Escape returns to its row.
 - Reduced motion: the receipt stamp appears without a flourish; sound is opt-in.
-- Plain words first - "already paid" before "idempotent", "one payment" before "at most once".
-- The posting id and skip reason are text, not tooltips, so they can be read with a screen reader and copied.
+- Plain words first - "already paid" before "idempotent".
+- 360 px: the Night summary stacks settled and skipped rows as labelled lines with no horizontal overflow; Settle is a 44 px target.
+- The "paid once" seal's accessible name reads "settled once" and matches its visible text.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows a credit is one-time money for a verified practice.
+- **Prerequisites:** a credit is one-time money for a verified practice, and a ledger records each payment.
 - **Likely misconception:** settling manually and letting Night run will pay twice. The receipt and the skip row show one payment in two places.
-- **First success:** settling a credit and seeing Night skip it.
-- **Teaching order:** eligible → settle → receipt → Night skip → dual-path probe.
-- **Safe practice:** the dual-path probe runs on a practice run with a test record (`PlayScreen.tsx:400-403`).
+- **First success:** settle a credit and then see Night skip it.
+- **Teaching order:** eligible -> settle -> receipt -> Night skip -> dual-path probe.
+- **Safe practice:** the dual-path probe runs on a practice snapshot with a test record.
 
 ## Usability risks
 
-- **A double payment looks like two incomes** - prevention: one receipt per record and the marker shown on it; recovery: search the ledger by record id.
+- **A double payment looks like two incomes** - prevention: one receipt per record and the marker shown; recovery: search the ledger by record id.
 - **A Night skip looks like a lost payment** - prevention: "already settled" with a receipt link; recovery: open the receipt.
-- **Related payouts are conflated** - prevention: a separate strip with different labels and links; recovery: open each payout.
-- **Trust risk: a receipt that does not match the ledger** - prevention: the receipt shows its posting id and amount; recovery: compare the ledger line through replay evidence.
+- **Related payouts are conflated** - prevention: a separate strip with different labels; recovery: open each payout.
+- **A receipt that does not match the ledger** - prevention: the receipt shows its posting id and amount; recovery: compare the ledger line.
+- **A missing amount read as zero** - prevention: an "unavailable" card, never `$0`; recovery: open the eligibility evidence.
+- **A disabled Settle with an invisible reason** - prevention: a settled record keeps the control visible with its receipt link; recovery: open the receipt.
+- **A second posting hidden as a different line** - prevention: one receipt per record with the marker shown; recovery: search the ledger by record id.
 
 ## Emotional experience and pacing
 
 - **Before:** hopeful - a verified practice should pay.
 - **During:** cautious, watching the two paths approach the same record.
 - **After:** relief when Night skips what was already paid.
-- **Peak and ending:** the peak is the Night skip that proves one payment; the ending is a reconciled credit ledger. Remove the fear of an invisible double credit.
+- **Peak and ending:** the peak is the Night skip that proves one payment; the ending is a reconciled credit ledger.
 
 ## Juice and feedback moments
 
@@ -110,7 +113,6 @@ Legend: yes = fully served; partial = some published data or a generic surface e
 - Should the explicit settlement tool exist if Night settles anyway?
 - How long should a settled credit stay visible on the desk?
 - Should related one-off payouts share this ledger view or stay separate?
-- Does the marker belong on the record, the ledger once-key, or both?
 
 ## Acceptance criteria
 
@@ -121,27 +123,14 @@ Legend: yes = fully served; partial = some published data or a generic surface e
 - [ ] The Night summary states why a settled record was skipped.
 - [ ] The completion marker is visible on the receipt.
 - [ ] A record with no amount shows "unavailable", never a guessed value.
+- [ ] No raw record id, account code or tool name appears on the credit card; the practice and verified date come first.
+- [ ] The settle preview names the amount, the account in words and the Night skip before commitment; the receipt shows the marker and posting id after.
+- [ ] Every skipped Night row states "already settled - receipt #..." and never appears as paid.
+- [ ] The Night summary works at 360 px without horizontal overflow.
+- [ ] A test names the at-most-once rule: settling then advancing to Night yields exactly one cash credit and one posting.
 
 ## Core dependencies (out of scope)
 
-- Ecosystem credit computation, Night auto-settlement and the completion marker are engine authority (`ecosystem-markets.ts`, `financial-lifecycle.ts`); the UI displays the receipt and the ledger line.
-- The related insurance and energy payouts are engine-owned comparators; the surface shows their results without merging them into this control.
+- Ecosystem credit computation, Night auto-settlement and the completion marker are engine authority; the UI displays the receipt and the ledger line.
+- The related insurance and energy payouts are engine-owned comparators; the desk shows their results without merging them into this control.
 - If the engine does not publish a credit amount, the card keeps an honest unavailable state.
-- A dual-path probe needs an engine test hook and a practice snapshot; the UI cannot manufacture two settlement paths.
-
-## Progress (2026-12-13)
-
-- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
-- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
-- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
-- **Still open:**
-  - There is no Ecosystem desk: the office tabs (`office-dialog.tsx:53-189`) have no ecosystem entry, so the only surface is the Market desk slice (`market-desk.tsx:731`), which flattens up to twelve facts and renders arrays as "N rows" (`market-depth.tsx:591-637`).
-  - The explicit tool marks the record with a note but stores no receipt id, posting id or amount on it (`advanced-systems.ts:2189-2209`); Night marks it with `status: 'expired'` and the same note (`financial-lifecycle.ts:289-293`). The two paths leave different shapes and no UI explains either.
-  - The Night settlement notice `NOTICE-ECOSYSTEM-SETTLED-<id>` (`financial-lifecycle.ts:281-288`) lands in `state.notices`, which the record projection skips (`records.ts:17-30`); the journal shows tool outcomes (`protocol.ts:1179-1189`), not notices.
-  - The day recap reports only clock, cash, message, alert and deadline deltas (`feedback.ts:76-114`), so a Night credit shows as a bare cash change with no record id.
-  - `ALREADY_SETTLED` falls through `explainCode` to a generic sentence (`language.ts:32-37`); there is no receipt reference, amount or next action.
-  - The settlement desk reconciles elevator tickets (`settlement-desk.tsx:518-568`, `ticket-reconcile.ts:44-65`) but knows nothing about ecosystem credits, so the closest "receipt vs posted" pattern does not cover this control.
-  - No record picker exists: the dialog receives whatever target prefill the desk passes, so a student cannot browse eligible records before choosing one.
-  - No dual-path card compares explicit and Night settlement, and no counters of cash credits or ledger postings exist.
-  - Trust trap: because the marker is invisible, a second settlement attempt reads as an unexplained failure rather than as proof of one payment.
-- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

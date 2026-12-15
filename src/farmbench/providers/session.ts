@@ -30,8 +30,15 @@ import {
   appendAssistantTurn,
   appendBatchResults,
   conversationEvidence,
+  conversationModeFor,
+  createProviderConversation,
+  type ProviderConversation,
+  summarizeBatchResults,
   trimConversation,
 } from './conversation.ts';
+
+export type { ProviderConversation } from './conversation.ts';
+
 import {
   buildDayPrompt,
   CHARS_PER_TOKEN,
@@ -44,7 +51,6 @@ import {
   classifyProviderError,
   type ProviderAdapter,
   type ProviderErrorAttribution,
-  type ProviderMessage,
   type ProviderTool,
   type ProviderToolCall,
   type ProviderUsage,
@@ -135,6 +141,7 @@ export interface TranscriptEntry {
   readonly responseEvidence?: ResponseEvidence;
   /** Conversation size after context-budget trimming, when messages were sent. */
   readonly conversationMessages?: number;
+  readonly conversationHash?: string;
   readonly conversationChars?: number;
   readonly conversationCollapsedRounds?: number;
 }
@@ -162,12 +169,16 @@ export interface ProviderDayResult {
   readonly requestCount: number;
   readonly providerRetries: number;
   readonly interrupted: boolean;
-  /** The session boundary: one conversation per simulated day. */
-  readonly conversationMode: 'per-day';
+  /** Session boundary label: per-day for span 1, otherwise `span:<days>`. */
+  readonly conversationMode: 'per-day' | `span:${number}`;
+  /** Conversation carried into the next day of the same span. */
+  readonly conversation: ProviderConversation;
   /** Rounds still represented in the conversation after trimming. */
   readonly conversationRounds: number;
   /** Old rounds folded or dropped to stay inside the prompt budget. */
   readonly conversationCollapsedRounds: number;
+  /** Canonical hash of the conversation at the end of this day. */
+  readonly conversationHash: string;
   /** Non-fatal telemetry/observer failures retained as attempt evidence. */
   readonly telemetryErrors?: readonly string[];
   readonly observerErrors?: readonly string[];
@@ -260,6 +271,13 @@ export interface ProviderDayOptions {
     readonly degraded?: boolean;
     readonly error?: string;
   };
+  /**
+   * Conversation to continue within one session span; absent starts fresh.
+   * The caller owns span boundaries and resets this when the span changes.
+   */
+  readonly conversation?: ProviderConversation;
+  /** Simulated days that share one conversation (default 1, per-day). */
+  readonly sessionSpanDays?: number;
 }
 
 /** Structured provider attempt event exchanged between session callers. */
@@ -293,6 +311,9 @@ function isAborted(signal: AbortSignal | undefined): boolean {
 
 /** Default floor for the usable provider prompt window. */
 export const MIN_USABLE_PROMPT_CHARS = 4_000;
+
+/** Output tokens reserved from the prompt budget when the caller sets none. */
+export const DEFAULT_OUTPUT_TOKEN_RESERVE = 4_096;
 
 /** Maximum response text retained in a transcript entry/provider turn. */
 export const MAX_RESPONSE_PREVIEW_CHARS = 4_096;
@@ -406,45 +427,6 @@ function dayEvidenceFields(
       ? {}
       : { harnessErrors: [...session.harnessErrors] }),
   };
-}
-
-/** Bounded, redacted summary of one dispatched batch for the next prompt. */
-function summarizeBatchResults(
-  calls: readonly { readonly name: string }[],
-  results: readonly ToolEnvelope[],
-): string {
-  const lines: string[] = [];
-  const total = Math.max(calls.length, results.length);
-  for (let index = 0; index < total; index += 1) {
-    const name = calls[index]?.name ?? 'tool';
-    const result = results[index];
-    if (result === undefined) {
-      lines.push(`${name}: no result`);
-      continue;
-    }
-    const data =
-      typeof result.data === 'object' && result.data !== null
-        ? (result.data as Record<string, unknown>)
-        : {};
-    const message =
-      typeof data['message'] === 'string'
-        ? data['message']
-        : typeof data['reason'] === 'string'
-          ? data['reason']
-          : undefined;
-    const enabling =
-      typeof data['enablingTool'] === 'string'
-        ? data['enablingTool']
-        : undefined;
-    lines.push(
-      `${name}: ${result.code}${
-        message === undefined
-          ? ''
-          : ` - ${redactProviderText(message).slice(0, 240)}`
-      }${enabling === undefined ? '' : ` (next: ${enabling})`}`,
-    );
-  }
-  return lines.join('\n').slice(0, 2_000);
 }
 
 /** Resolves after `ms` or when the operator aborts; never rejects. */
@@ -565,9 +547,17 @@ export async function runProviderDay(
     Math.floor(options.minPromptChars ?? MIN_USABLE_PROMPT_CHARS),
   );
   const maxChars = Math.max(discovered.maxChars, floorChars);
+  // Reserve room for the reply even when the caller sets no maxTokens: an
+  // eighth of the window, floored at 512 and capped at 4,096 tokens.
+  const outputTokenReserve =
+    options.maxTokens ??
+    Math.min(
+      DEFAULT_OUTPUT_TOKEN_RESERVE,
+      Math.max(512, Math.floor(discovered.maxChars / CHARS_PER_TOKEN / 8)),
+    );
   const outputReserveChars = Math.max(
     0,
-    Math.round((options.maxTokens ?? 0) * CHARS_PER_TOKEN),
+    Math.round(outputTokenReserve * CHARS_PER_TOKEN),
   );
   const transcript: TranscriptEntry[] = [];
   const phasesCompleted: string[] = [];
@@ -661,20 +651,31 @@ export async function runProviderDay(
       requestCount,
       providerRetries,
       interrupted: isAborted(options.signal),
-      conversationMode: 'per-day',
+      conversationMode: conversationModeFor(options.sessionSpanDays ?? 1),
+      conversation: conversationState,
+      conversationHash: conversationHash(),
       conversationRounds: conversationRounds.length,
-      conversationCollapsedRounds,
+      conversationCollapsedRounds: conversationState.collapsedRounds,
       ...dayEvidenceFields(session, telemetryErrors, observerErrors),
     };
   };
 
-  // One conversation per provider day: each round appends its prompt, the
+  // One conversation per session span: each round appends its prompt, the
   // assistant turn, and the tool results so the model keeps its own history.
-  const conversation: ProviderMessage[] = [];
+  // A caller continuing a span passes the previous day's conversation back in.
+  const conversationState =
+    options.conversation ??
+    createProviderConversation(
+      absoluteRunDay(
+        session.run.state.clock.yearIndex,
+        session.run.state.clock.day,
+      ),
+    );
+  const conversation = conversationState.messages;
   // Index in `conversation` where each round starts; trimming folds whole
   // rounds so assistant calls never separate from their tool results.
-  const conversationRounds: number[] = [];
-  let conversationCollapsedRounds = 0;
+  const conversationRounds = conversationState.roundStarts;
+  const conversationHash = (): string => canonicalHash(conversation);
   // The reflection window runs inside this call once the day has advanced:
   // it is queued as an extra pass over the same round machinery so the whole
   // simulated day, reflection included, shares one conversation.
@@ -735,7 +736,7 @@ export async function runProviderDay(
           ...(toolSchemaChars === 0 ? {} : { toolSchemaChars }),
           ...(options.maxTokens === undefined
             ? {}
-            : { outputTokenReserve: options.maxTokens }),
+            : { outputTokenReserve }),
           minPromptChars: floorChars,
           includeToolSignatures: true,
           ...(previousBatch === undefined ? {} : { previousBatch }),
@@ -744,7 +745,7 @@ export async function runProviderDay(
       previousBatch = undefined;
       conversationRounds.push(conversation.length);
       conversation.push({ role: 'user', content: prompt });
-      conversationCollapsedRounds += trimConversation(
+      conversationState.collapsedRounds += trimConversation(
         conversation,
         conversationRounds,
         conversationBudget,
@@ -1287,7 +1288,10 @@ export async function runProviderDay(
         promptMismatch,
         requestId,
         responseEvidence,
-        ...conversationEvidence(conversation, conversationCollapsedRounds),
+        ...conversationEvidence(
+          conversation,
+          conversationState.collapsedRounds,
+        ),
       });
       recordTurn(
         transcript[transcript.length - 1] as TranscriptEntry,

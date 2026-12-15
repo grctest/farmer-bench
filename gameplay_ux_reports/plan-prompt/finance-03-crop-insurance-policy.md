@@ -4,161 +4,144 @@
 
 ## Verdict
 
-**Partially supported** - policies appear in a table with a detail drawer (coverage, premium, deductible, expiry, claim status, APH, estimated indemnity, appeal days), the live RMA deadlines reach the deadline rail, and a three-step claim wizard exists, but there is no per-crop policy card with three deadline rows, no indemnity math, no adjuster report or appeal panel, and no true claim preview because insurance tools are not dry-runnable.
+**Partially supported** - the Money desk lists policies with coverage, premium, deductible, expiry and claim status, a detail drawer, a claim wizard and the full deadline calendar, and the engine really enforces the three RMA deadlines with enroll, acreage report, loss report, prevented-planting and appeal tools; but there is no policy purchase dialog with coverage-versus-premium and exclusions, the deadline rail shows only the premium, the indemnity formula is never shown, and the "Guided claim" wizard cannot actually reach `report_crop_loss`.
 
 ## What the prompt asks for
 
-- One policy per crop, understandable: coverage, premium, deadlines, what is covered, what is not.
-- The three deadlines (sales / acreage / report) from the live policy, with reminders before each.
-- The prevented-planting path (55% factor) as a separate claim path.
-- The indemnity calculation shown when a claim is filed, with the numbers.
+- One policy per crop, understandable: coverage, premium, deadlines, what is covered and what is not.
+- The three deadlines taught from the live policy, with reminders before each.
+- Prevented planting as a real separate claim path (the prompt says 55%).
+- The indemnity calculation shown when a claim is filed, with its numbers.
 - The whole policy life: buy, report, claim, adjust, appeal, settle, renew.
 - Premium billing and cash consequences clear.
 - Deadlines and claim status impossible to miss.
-- Guided Farm: Finance card "Crop insurance", Plan-queue "Insure corn", field quick action "File a claim", Inbox reminders and claim updates, journal, suggestion "Acreage report due in 5 days".
-- Manual: insurance tools (create, report acreage, file claim, appeal, inspect), policy detail, ledger.
-- AI cockpit: trace of the policy choice, deadline actions, claim and settlement.
-- A policy card, a deadline rail with one-click actions, policy detail with exclusions, a claim wizard with a review page, an adjuster report, an appeal panel and a ledger.
-- Before: coverage vs premium, what is covered, the deadline calendar.
-- After: "Acreage reported - 120 acres of corn on day 74 of 74."
-- Deadline: amber at 7 days, red at 1 day.
-- Claim: filed status and inspection day; a line-by-line indemnity; denial reason plus appeal; a fraud notice in plain language.
-- One source of truth: the live policy record's dates, never old promotional dates.
-- Tutorial chain: buy a policy → report acreage → read the premium line.
-- Accessibility: keyboard wizard and deadline actions, dates and amounts with units, claim status icon+text, field hints and error links, reduced motion, step announcements.
+- Guided Farm: a Finance card, "Insure corn" chore, field quick action "File a claim", Inbox reminders, journal, and a "Acreage report due in 5 days" suggestion.
+- Manual: create policy, report acreage, file claim, appeal, inspect, policy detail, ledger.
+- AI cockpit: a trace of the policy choice, deadline actions, claim and settlement.
+- A receipt in the dialog for reporting and premium, a claim wizard ending on an adjuster-status receipt, and an estimated indemnity before filing.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Policy card per crop with countdown | partial | partial | no | Policies table (`finance-desk.tsx:1314-1421`) and detail drawer (`finance-desk.tsx:1397-1420`); no status card with a deadline countdown |
-| Three deadlines from the live policy, one-click | partial | partial | no | Deadline rail groups them in Play (`evidence-lists.tsx:272-340`); RMA and per-policy deadlines come from policy fields (`observe-alerts.ts:626-675`); only the acreage and premium rows carry enabling tools |
-| Coverage, premium, deductible before buying | partial | partial | no | The policy record shows them after enrollment (`finance-desk.tsx:1324-1391`); the enroll form (`insurance.ts:181-410`) has no coverage-vs-premium comparison |
-| Exclusions and what is not covered | no | no | no | No exclusions view exists |
-| Claim wizard with review and estimate | partial | partial | no | Three steps with policy, cause chips, acres, note and estimate preview (`insurance-claim-wizard.tsx:73-111`, `148-196`); the estimate is client-derived (`insurance-plan.ts:154-232`), not an engine quote |
-| Prevented planting as a separate explained path | partial | partial | no | Catalog action `pp-claim` (`action-catalog.ts:915-920`) and `claim_prevented_planting` (`insurance.ts:693`); the 55% factor is engine-side (`calibrated-finance.ts:146-208`, `insurance-engine.ts:423`) and never explained on screen |
-| Indemnity math visible | partial | partial | no | One number labelled estimate in the drawer (`finance-desk.tsx:444-451`) and the wizard (`insurance-plan.ts:208-221`); no line-by-line expected production × price × coverage − actual |
-| Adjuster report and status | partial | partial | no | Claim status is a badge (`finance-desk.tsx:1384-1390`) and a field; `report_crop_loss` starts a 7-day adjuster hold (`insurance.ts:419-440`, `calibrated-finance.ts:225`) but no timeline is shown |
-| Appeal path | partial | partial | no | `appeal_insurance_denial` (`insurance.ts:948`) and appeal days left in the drawer (`finance-desk.tsx:452-459`); no appeal panel with grounds and timeline |
-| Premium billing and cash consequence | partial | partial | no | Premium deadline carries the amount (`observe-alerts.ts:670-675`); the Night pass bills it, and no card shows paid/unpaid |
-| Renew | partial | partial | no | `enroll_insurance` action=renew (`insurance.ts:181-186`); non-crop uses `renew_non_crop_policy` (`insurance.ts:1405`); no renewal card |
-| Live policy dates only | yes | yes | no | Per-policy sales/acreage/premium days are read from the policy record (`observe-alerts.ts:658-675`, `insurance-engine.ts:271-282`) |
-| AI trace of policy, deadlines, claim, settlement | no | no | no | Trace groups tool calls by round and domain (`decision-trace.ts:166-241`) |
+| Policy card with crop, coverage, premium, status | partial | partial | no | Policies table `finance-desk.tsx:2020-2102`; drawer `:2103-2126`; `PolicyRow`/`PolicyDetail` (`finance-plan.ts:480-560`) |
+| Three live deadlines, each actionable | partial | partial | no | Deadlines published per policy (`observe-alerts.ts:695-734`); only premium is an obligation (`obligations-night.ts:156-166`); calendar marks them all as "policy expiry" (`finance-plan.ts:712-717`, `:785-793`) |
+| Buy with coverage vs premium and exclusions | no | partial | no | `enroll_insurance` is a specialist form (`action-catalog.ts:1356-1362`, `insurance.ts:181-400`); insurance has no dry run (`registry.ts:234-246`) so there is no preview |
+| Coverage levels and premium read-out | partial | partial | no | Levels 65/75/80/85 are validated (`insurance.ts:309-315`) and premium is computed (`:389-391`); no per-level premium is shown |
+| Acreage report | partial | yes | no | Curated `File the acreage report` (`action-catalog.ts:1530-1535`); tool `finance.ts:1923` |
+| File a crop-loss claim | partial | partial | no | Wizard `insurance-claim-wizard.tsx:18-201`; `report_crop_loss` `insurance.ts:419-690` |
+| Prevented planting as a separate explained path | partial | partial | no | Curated action `action-catalog.ts:1350-1355`; tool `insurance.ts:693-947`; crop-calibrated factor `insurance-engine.ts:417-433` |
+| Appeal a denial | partial | partial | no | Tool `insurance.ts:948-1112`; no curated action, so it is a humanised specialist entry (`action-catalog.ts:2674-2695`) |
+| Indemnity math visible | partial | partial | no | Estimate field only: `finance-desk.tsx:1076-1083`, `insurance-plan.ts:208-221`; no formula terms |
+| Claim status trackable | partial | partial | no | `claimStatus` from the record (`finance-plan.ts:541-545`); no filed/inspected/approved/denied timeline |
+| Deadline reminders before each | partial | partial | no | Engine notices and calendar (`observe-alerts.ts:695-734`); no amber/red rail with a one-click action per date |
+| AI replay of the policy year | no | no | partial | No insurance domain in the trace (`decision-trace.ts:5-99`); transcript lists tool names only (`RunDetail.tsx:668-670`) |
 
-Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
+Legend: yes = the mode exposes the task end to end; partial = data or a generic form exists but the player-facing step is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- There is no policy card: the Policies table plus a drawer (`finance-desk.tsx:1314-1420`) does not give each crop a status, countdown and next action at a glance.
-- The three deadlines are not presented as a per-policy rail with three rows; the global deadline list mixes insurance with leases and filings (`evidence-lists.tsx:272-340`), and the sales-closing row has no enabling tool while the acreage row points at the FSA `file_acreage_report` tool (`observe-alerts.ts:626-641`), not at an insurance report.
-- The claim wizard's numbers are not engine numbers. Insurance is absent from `DRY_RUN_DOMAINS` (`registry.ts:218-230`), so the preview cannot run `report_crop_loss`; the wizard assembles an estimate from record fields (`insurance-plan.ts:154-232`) and then opens the raw form.
-- No exclusions view exists, so "what is covered, what is not" is unanswerable before a claim is denied.
-- The indemnity is a single estimate line (`finance-desk.tsx:444-451`); the formula's inputs are not shown.
-- Prevented planting is a generic action with a 55% factor hidden in the engine (`calibrated-finance.ts:146-208`); nothing explains the difference from a normal loss.
-- There is no adjuster timeline, no fraud-notice surface and no appeal panel; the appeal is a raw tool (`insurance.ts:948`).
-- Premium paid/unpaid state is not shown; only the due amount on the deadline row (`observe-alerts.ts:670-675`).
-- The flower crops have no RMA bushel policy (`insurance-engine.ts:44-49`), a scope fact the enroll form should state rather than refuse silently.
+- **The "Guided claim" wizard cannot reach the crop-loss claim.** It matches actions with `/insur|claim|adjust|file|apprais/i` against tool name and label (`insurance-claim-wizard.tsx:16`, `:45-48`). `report_crop_loss` has no curated catalog entry and humanises to "Report crop loss", which does not match; `enroll_insurance`, `claim_prevented_planting` and `file_acreage_report` do match, so the wizard can open enrollment or the acreage report instead of the loss claim.
+- **Typed acres and note are silently dropped.** The wizard collects acres and a note (`insurance-claim-wizard.tsx:35-44`, `:168-196`) and prefills them if a property key matches (`:61-69`), but `report_crop_loss` has no `acres` or `note` argument, so both disappear without a warning.
+- **No policy purchase dialog.** Coverage, price and premium are never shown together before buying; `enroll_insurance` has no dry run because insurance is outside `DRY_RUN_DOMAINS` (`registry.ts:234-246`).
+- **No exclusions anywhere.** The prompt's plain-language exclusions have no representation in the policy drawer (`finance-desk.tsx:2103-2126`).
+- **Only the premium is on the deadline rail.** The sales-closing and acreage-report dates exist as deadline records (`observe-alerts.ts:695-734`) but not as obligations (`obligations-night.ts:156-166`); the calendar lumps all three under "policy expiry" (`finance-plan.ts:712-717`).
+- **The premium deadline is unlabelled.** The policy drawer lists `Expires day` and `Days left` generically (`finance-desk.tsx:1049-1064`), so the student cannot tell which of the three dates that is.
+- **No indemnity calculation.** The drawer shows one `Indemnity · estimate` line (`finance-desk.tsx:1076-1083`); expected production × price × coverage − actual production × price is never displayed.
+- **Prevented planting is not explained as its own path.** The action exists (`action-catalog.ts:1350-1355`) but the UI never states the factor or how it differs from a loss claim; the engine uses a crop-calibrated factor, 55/60% (`insurance-engine.ts:417-433`), not a flat 55%.
+- **The policy is named by raw id.** The drawer title is `Policy detail · {selectedPolicy.id}` (`finance-desk.tsx:2109`) and the wizard lists `entry.id` in monospace (`insurance-claim-wizard.tsx:137`), instead of crop and coverage level.
+- **No claim timeline.** Filed, inspected, approved and denied are collapsed into one status string; the adjuster hold and appeal window are not shown as steps.
+- **The premium is not billed in context.** The policy row shows `premiumCents` as a term, but there is no `Pay premium` verb on the policy card or a paid/unpaid state.
+- **Renewal is buried.** `enroll_insurance action=renew` exists (`insurance.ts:186`) but no surface offers it at the right time.
+- **No AI insurance domain.** `enroll_insurance` and `report_crop_loss` have no trace grouping (`decision-trace.ts:5-99`).
 
 ## Proposed UX
 
-- **Policy card** in the Money desk, one per crop: crop, coverage level, acres, premium, status (`active` / `lapsed` / `claim open`), a three-row deadline rail (`Sales closing · day 74 · closed`, `Acreage report · day 196 · 12 days · Report`, `Premium · day 227 · $1,840 · Pay`) and a claim chip.
-- **Policy detail drawer**: coverage summary, premium schedule, exclusions in plain language, prevented-planting note (`55% of your coverage, a separate path`), and the claim history.
-- **Claim wizard**: cause → affected acres → evidence checklist → review with an `Estimated indemnity` block that always prints the formula line by line, labelled `estimate until the adjuster settles`, and a `This is not a quote` note while insurance preview is unavailable.
-- **Adjuster report**: inspection findings, approved/denied reason and the indemnity math, with a status timeline (filed → inspected → approved/denied → settled).
-- **Appeal panel**: grounds, timeline, days left and status, opened from a denial.
-- **Prevented-planting card**: explains the 55% factor with a worked example beside a normal-loss example.
-- **Renewal card**: last season's premium and indemnity, next-season coverage choice, and the sales-closing date.
-- **Primary flow:** plant an insurable crop → open the policy card → choose coverage → report acreage before day 196 → file a claim when loss occurs → read the adjuster's math → settle or appeal → renew.
-- **Mode labels:** an agent explanation reads `Human + advisor`; filing reads `Human`; the cockpit replay reads `AI`.
+- **Insurance card**: one row per policy with crop and coverage (`Corn · 80%`), premium due, claim status chip, and the next of the three deadlines with days left.
+- **Deadline rail**: three rows per policy - sales closing, acreage report, premium due - each with its date, days left, amber at 7 and red at 1, and one action (`Enroll`, `Report acreage`, `Pay premium`).
+- **Buy dialog**: crop picker, coverage level cards with premium per level, subsidy share, coverage versus premium side by side, the three deadlines, and the exclusions in plain words. Confirm reads `Insure corn at 80% for $X`.
+- **Claim wizard**: policy (named by crop and level), claim type (loss or prevented planting with the factor explained), cause, affected lots or acres, evidence, then a review with the indemnity formula as an estimate.
+- **Adjuster status receipt**: filed -> inspected -> approved or denied, with the indemnity terms revealed and an `Appeal` path on a denial.
+- **Policy detail**: coverage summary, premium schedule, exclusions, prevented-planting note and claim history.
+- **Primary flow:** plant an insurable crop -> see the deadline -> buy coverage -> report acreage -> a loss appears -> file a claim -> read the adjuster receipt -> settle or appeal -> renew.
+- **Mode labels**: a manual filing `Human`; an AI-suggested filing `AI-assisted`; a replay `AI`.
+- **Withholding**: bloom and price factors that the engine does not publish print "not published" with the reason, never a guessed number.
 
 ## Data and server needs
 
-- Extend the policy projection with per-crop status, all three live deadline days, premium paid state, claim stage, adjuster findings and indemnity inputs; the record currently carries flat fields (`protocol.ts:1160-1180` style records; `finance-plan.ts:530-560`).
-- Add an insurance preview path (or a read-only quote tool) so the wizard shows engine numbers; today insurance is not in `DRY_RUN_DOMAINS` (`registry.ts:218-230`).
-- Project the indemnity formula inputs (expected production, projected price, coverage, actual production) as labelled fields, never a caller-entered value.
-- Include the policy's own deadlines only (`insurance-engine.ts:271-282`), keeping older catalog dates out of the UI.
-- Carry the 55% prevented-planting factor and a one-line explanation from the server (`calibrated-finance.ts:247`).
-- Expose the appeal deadline and denial reason from the claim record (`insurance.ts:948`).
-- Add claim lifecycle events to the inbox projection so the wizard's outcome is inspectable.
+- Return the three per-policy deadlines as typed context fields (sales closing, acreage report, premium due) rather than only generic deadline records (`observe-alerts.ts:695-734`).
+- Return policy choice details for the buy dialog: coverage level, premium, subsidy, guarantee, APH and deadlines per level; the engine has the rate table and premium function (`insurance.ts:309-391`).
+- Add insurance to the dry-run domains so `enroll_insurance` and `report_crop_loss` can preview (`registry.ts:234-246`).
+- Return claim details: filed day, adjuster hold, status timeline, indemnity terms and the appeal window.
+- Give the claim wizard the real claim arguments (policy, loss day, documents) and remove acres and note, or add them to the tool; the current schema has neither.
+- Publish the actual prevented-planting factor per crop (`insurance-engine.ts:417-433`) so the UI explains the real number.
+- Project cooler or policy-level capacity where it gates the claim (`infrastructure-assets.ts:435-520`).
+- Add an insurance domain to the decision trace and a typed policy section to the run report.
 
 ## Accessibility
 
-- Keyboard: wizard steps, cause chips, acres field, deadline actions and appeal; step changes are announced.
-- Dates and amounts with units (`day 196 · 12 days`, `$1,840`).
-- Claim status is icon plus text (`Filed`, `Adjuster hold`, `Denied · appealable`).
-- Form fields have hints and error links back to the field.
-- Reduced motion: settlement lines appear at once; no counting animation required for meaning.
-- Screen-reader captions on the policy and deadline tables.
+- Keyboard: wizard steps, deadline actions and appeal are reachable in order, with 44 px step controls.
+- Dates and amounts carry units; claim status is icon plus text.
+- Forms have field hints and error links that move focus to the failing field.
+- Reduced motion: the deadline stamp and claim timeline settle instantly.
+- Screen-reader step announcements in the wizard; each deadline row's accessible name includes its date and action.
+- At 360 px the deadline rail, wizard steps and indemnity lines stack in one column with no horizontal overflow.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows a crop can fail and that a policy is a contract with dates and exclusions.
 - **Likely misconception:** insurance pays for any loss automatically. A claim needs a covered cause, evidence and an adjuster, and the indemnity uses expected production, price and coverage.
-- **First success:** buy a policy, report acreage before the deadline and read the premium line in the ledger.
-- **Teaching order:** coverage and premium → the three deadlines → reporting acreage → filing a claim → the indemnity math → appeal and renewal.
+- **First success:** buy a policy, report acreage before the deadline, and read the premium line in the ledger.
+- **Teaching order:** coverage and premium -> the three deadlines -> reporting acreage -> filing a claim -> the indemnity math -> appeal and renewal.
 - **Safe practice:** a practice policy on a small acreage lets the first report and claim run without risking the season.
 
 ## Usability risks
 
-- **Missing a deadline** - prevention: the three-row rail counts down each date, amber at 7 days and red at 1; recovery: "Coverage lapsed" explains renewal or the risk accepted.
-- **Assuming prevented planting pays like a normal loss** - prevention: the claim type shows the 55% factor as a separate path with a worked example; recovery: the adjuster report shows the calculation.
-- **Trust risk: reading an old promotional date** - prevention: the card shows only live policy dates; recovery: the detail links each date to the policy record.
-- **Treating a denial as final** - prevention: every denial carries a reason and an appeal button; recovery: the appeal panel keeps grounds and timeline.
+- **Missing a deadline** - prevention: the rail counts down each of the three dates with amber at 7 days and red at 1; recovery: "Coverage lapsed" explains renewal or the risk accepted.
+- **Assuming prevented planting pays like a normal loss** - prevention: the claim type shows the factor as a separate path with its own explanation; recovery: the adjuster report shows the calculation.
+- **Filing the wrong thing from the Guided claim button** - prevention: the wizard must offer only the loss claim and prevented planting as explicit choices, never enrollment or the acreage report; recovery: the wizard names the chosen claim type before the review.
+- **Trust risk: a missing indemnity value read as $0** - prevention: before settlement the line says `estimate` and an unknown component prints "not published"; recovery: the adjuster report shows each formula term when it settles.
 
 ## Emotional experience and pacing
 
-- **Before:** caution and a little paperwork dread.
+- **Before:** caution and a bit of paperwork dread.
 - **During:** attentiveness around deadlines; worry when a loss appears.
 - **After:** fairness when a claim settles; resolve when it is denied.
-- **Peak and ending:** the adjuster's indemnity number is the peak; the renewal decision is the ending. Remove the feeling that the policy is a mystery box.
+- **Peak and ending:** the adjuster's indemnity number is the peak; the renewal decision is the ending. Remove the feeling that a deadline slipped past unnoticed.
 
 ## Juice and feedback moments
 
 - **Acreage reported** (level 2): the deadline row stamps "reported" and the countdown stops; reduced motion: instant stamp; sound: paper stamp, opt-in.
-- **Claim filed** (level 1, decision surface): the wizard closes into a status timeline; reduced motion: same; sound: none.
-- **Indemnity settled** (level 3, milestone): the calculation lines reveal one by one and the net lands; reduced motion: full calculation at once; sound: none.
+- **Claim filed** (level 1): the claim wizard closes into a status timeline; reduced motion: same; sound: none.
+- **Indemnity settled** (level 3): the calculation lines reveal one by one and the net lands; reduced motion: full calculation at once; sound: none.
 - **Deadline warning** (level 1): the amber-then-red row holds text, not just colour; reduced motion: same; sound: none.
 
 ## Open questions
 
-- Are three deadlines too many for a first policy, and which should the tutorial show?
-- Does the 55% prevented-planting factor need a worked example before it is understood?
+- Are three deadlines one too many for a first policy, and which should the tutorial show first?
+- Does the prevented-planting factor need a worked example before it is understood?
 - What makes an appeal feel fair rather than a gamble?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] A student can buy, report, claim and read the settlement without JSON.
+- [ ] A student can buy, report, claim and read the settlement without JSON or a tool name.
 - [ ] The three deadlines are shown from the live policy and can be acted on.
 - [ ] Coverage, premium and exclusions are clear before buying.
-- [ ] Prevented planting is a separate, explained path.
-- [ ] The indemnity math is visible at settlement and labelled as an estimate before it.
+- [ ] Prevented planting is a separate, explained path with the real factor.
+- [ ] The indemnity math is visible at settlement.
 - [ ] Denials are explained and appealable.
 - [ ] Premium billing and indemnity receipts post once.
-- [ ] No stale catalog date can appear beside a live policy date.
+- [ ] The Guided claim wizard opens the loss claim, not enrollment or the acreage report, and drops no typed input silently.
+- [ ] The AI cockpit can replay the policy year.
+- [ ] No raw tool name, JSON or policy id appears on the policy card, deadline rail or claim wizard; the policy is named by crop and coverage level.
+- [ ] Every number is bounded and unit-labelled (acres, $, %, days), and the premium is read-only from the policy.
+- [ ] The claim wizard ends in a receipt with the indemnity math labelled estimate -> settled.
+- [ ] At 360 px there is no horizontal overflow, targets are 44 px, and axe is serious/critical clean.
+- [ ] A test names the prevented-planting path and the lapsed-deadline recovery.
 
 ## Core dependencies (out of scope)
 
-- Coverage, premium, indemnity and prevented-planting math live in the engine (`insurance-engine.ts`, `calibrated-finance.ts:146-208`).
-- Legacy and live deadline dates have differed; the UI displays the live policy dates only (`insurance-engine.ts:271-282`).
-- Adjuster standing and fraud-fine handling are engine fairness rules; the UI can only report the outcome.
-- Dry-run support for insurance tools is a core capability gap (`registry.ts:218-230`).
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
-  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
-- **Still open** (this report's own Gaps):
-  - There is no policy card: the Policies table plus a drawer (`finance-desk.tsx:1314-1420`) does not give each crop a status, countdown and next action at a glance. - still open
-  - The three deadlines are not presented as a per-policy rail with three rows; the global deadline list mixes insurance with leases and filings (`evidence-lists.tsx:272-340`), and the sales-closing row has no enabling tool while the acreage row points at the FSA `file_acreage_report` tool (`observe-alerts.ts:626-641`), not at an insurance report. - still open
-  - The claim wizard's numbers are not engine numbers. Insurance is absent from `DRY_RUN_DOMAINS` (`registry.ts:218-230`), so the preview cannot run `report_crop_loss`; the wizard assembles an estimate from record fields (`insurance-plan.ts:154-232`) and then opens the raw form. - still open
-  - No exclusions view exists, so "what is covered, what is not" is unanswerable before a claim is denied. - still open
-  - The indemnity is a single estimate line (`finance-desk.tsx:444-451`); the formula's inputs are not shown. - still open
-  - Prevented planting is a generic action with a 55% factor hidden in the engine (`calibrated-finance.ts:146-208`); nothing explains the difference from a normal loss. - still open
-  - There is no adjuster timeline, no fraud-notice surface and no appeal panel; the appeal is a raw tool (`insurance.ts:948`). - still open
-  - Premium paid/unpaid state is not shown; only the due amount on the deadline row (`observe-alerts.ts:670-675`). - still open
-  - The flower crops have no RMA bushel policy (`insurance-engine.ts:44-49`), a scope fact the enroll form should state rather than refuse silently. - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- Coverage, premium, indemnity and prevented-planting math live in the engine (`insurance.ts:309-391`, `insurance-engine.ts:417-433`).
+- Legacy and live deadline dates have differed; the UI must show the live policy dates only (`insurance.ts:57-59`, `calibrated-finance.ts:217-219`).
+- Adjuster standing and fraud-fine handling are engine-side fairness rules; the UI can only report the outcome.
+- The flower cooler is a separate capital asset; its capacity gate is engine-side (`infrastructure-assets.ts:435-520`).

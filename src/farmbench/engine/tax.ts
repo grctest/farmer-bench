@@ -864,11 +864,6 @@ export function deferredIncomePosition(
 
 /**
  * Named account holding capital gains from parcel sales.
- *
- * Purpose: records gain character separately from ordinary income. The
- * simplified filing applies the same provisional rate to both, so the account
- * marks classification rather than a preferential rate; assessed filing
- * markers keep the cumulative balance from being taxed twice.
  */
 export const CAPITAL_GAINS_ACCOUNT_ID = 'capital_gains';
 
@@ -1047,14 +1042,10 @@ function postingLegCents(
 
 /**
  * Persists a parcel's acquisition basis and posts its sale gain to the
- * capital-gains account. When the chart exposes a capital_gains ledger
- * account the ordinary-income credit is reclassified; otherwise the named
- * funds account carries the gain and the ledger stays chart-balanced.
- *
- * The gain is re-derived from the persisted sale posting, recorded basis and
- * holding period. `capitalGainCents` remains in the input for caller
- * compatibility but is never authority: a loss, an ordinary-income sale or a
- * short holding cannot be relabelled as capital gain.
+ * capital-gains account (reclassifying the ordinary-income credit when the
+ * chart exposes one, else via the funds account so the ledger stays balanced).
+ * The gain is re-derived from the persisted sale posting, basis and holding
+ * period: `capitalGainCents` is never authority.
  */
 export function postLandSaleGain(
   state: FarmState,

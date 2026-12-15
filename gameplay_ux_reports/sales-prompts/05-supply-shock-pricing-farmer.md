@@ -4,93 +4,103 @@
 
 ## Verdict
 
-**Partially supported** - the engine rolls seeded, input-only supply shocks with multipliers, rationing and substitutes, and the Manual `get_input_market` read exposes the shock-aware quote line by line, but the Shop shows products with no prices at all and there is no shock badge, quote drawer, rationing panel, margin card or shock history on the dashboard.
+**Partially supported** - supply shocks are modelled end to end (active shocks, rationing, substitutes, multipliers and partial fills in `input-market.ts:727-1021`; active shocks projected to the Market desk in `observation.ts:5178-5219`), and the desk lists them plus the order summary repeats a shock line, but the Shop itself shows only catalog base prices with no shock badge, availability, substitute or effective price, and there is no quote drawer, margin card or shock history.
 
 ## What the prompt asks for
 
-- Input-cost shocks visible where the player buys: the Shop, the quote card and the enterprise margin card.
-- Teaching that a shock changes a price for a reason and for a limited time, with a start, a magnitude and an expected end.
-- Rationing shown honestly: how much is available, what a substitute costs, and what the shortfall means for the plan.
-- Connecting the sale side to the input side: which enterprises still make money, which should pause.
-- A response: buy before the rise, wait it out, substitute, or change what you grow.
-- Every quote sourced and reproducible, so two players with the same seed see the same shock.
-- Shock cards with badges, a quote drawer, a rationing panel, a margin card and a shock history.
-- A partial-fill preview, a receipt that keeps the price actually paid, and attributed margin changes.
+- Make input-cost shocks visible where the player buys: Shop, quote card and enterprise margin card.
+- Teach that a shock changes a price for a reason and for a limited time, with a start, a magnitude and an expected end.
+- Show rationing honestly: how much is available, what a substitute costs, and what the shortfall means for the plan.
+- Connect the sale side to the input side: which enterprises still make money after the shock, and which should pause.
+- Let the player respond: buy before the price rises, wait it out, substitute, or change what they grow.
+- Keep every quote sourced and reproducible so two players with the same seed see the same shock.
+- Surfaces: Shop cards with shock badges, Margin card, plan-queue warning, Alerts; manual quote read, order form, economics report, shock history; an AI decision card with the applied multiplier in the trace.
+- Bounded quantities, a product picker with effective prices, a delivery picker, and full keyboard and 360 px support.
 
 ## Current UX support
 
-Legend: **yes** = the mode shows or can do it today; **partial** = reachable but generic, incomplete or buried; **no** = absent. Modes: Guided Farm (`/game`), Manual (`/play`), AI cockpit (`/ai`).
+Legend: **yes** = the mode shows or can do it today; **partial** = reachable but generic, incomplete or buried; **no** = absent. Modes: Guided Farm (`/game` desks and wizards), Manual (`/play` tool index and forms), AI cockpit (`/ai` transcript and the RunDetail decision trace).
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Shop shock cards with badges and availability | no | no | no | The Shop lists name, category and id only (`shop-dialog.tsx:159`); no price or stock is shown. |
-| Quote drawer built line by line | no | partial | partial | `get_input_market` returns `basePriceCents`, `unitPriceCents`, `priceMultiplier`, `shockIds`, macro fields and discounts (`tools/registry/market-input-quote.ts:84`, `markets.ts:1995`); no component renders them. |
-| Rationing panel with partial fill and substitutes | no | partial | partial | The quote carries `available`, `rationingPct` and `substitutes` (`market-input-quote.ts:212`); `placeInputOrder` can return a stock-out or a reduced fulfilable quantity (`input-market.ts:739`); only tool output. |
-| Enterprise margin card before/after a shock | no | no | no | The only enterprise margin on screen is the flower budget (`finance-desk.tsx:727`). |
-| Shock history | no | no | no | Shock records are persisted (`farmbench/engine/supply-shocks.ts:21`) and read by `supplyShockReadContext` (`market-rhythm.ts:337`), but never projected to the dashboard. |
-| Input prices visible where buying | no | partial | no | The Market desk "Input prices" card filters `context.marketPrices` - commodity closes - by input name (`market-desk.tsx:119`), so fertilizer and diesel never appear (`observation.ts:1069`). |
-| Shock cause, magnitude, start and expected end | no | partial | partial | `activeShocks` in the tool output carries the records; the quote row carries only `shockIds` and `priceMultiplier`. |
-| Order preview: total, shock line, ETA, cash after | partial | partial | partial | `order-input` opens the generic `ActionDialog` (`action-catalog.ts:418`) which itemizes engine details (`action-dialog.tsx:265`); the Shop header shows cash (`shop-dialog.tsx:88`); no shock line. |
-| Attributed margin change | no | no | no | No enterprise economics are surfaced, so no attribution is possible. |
-| Same seed, same shocks and quotes | yes | yes | yes | `advanceSupplyShocks` draws from the run seed (`supply-shocks.ts:237`). |
-| Input-only shocks never imply sale-price spikes | yes | yes | yes | The catalog is input categories only (`catalog/data/supply-shocks/shocks.json`) and `supplyShockReadContext` returns `salePriceEffect: 'none'` (`market-rhythm.ts:345`). |
+| Shock badge where the player buys | no | no | no | The Shop lists products with category and base price only (`shop-dialog.tsx:540-579`); the shock list lives on the Market desk (`market-desk.tsx:783-824`). |
+| Quote explained line by line | partial | partial | partial | `get_input_market` returns base, multiplier, index, commodity move, beta, discount, final and availability (`market-input-quote.ts:180-222`); the only rendered version is the desk list and the action summary (`action-summary.ts:171-190`). |
+| Availability and rationing | partial | partial | no | The desk list prints `N% supply` (`market-desk.tsx:802-806`); the order tool returns `available`, `rationingPct`, requested and fulfilled (`input-market.ts:976-1021`); the Shop shows none. |
+| Substitute comparison | no | no | no | The engine returns `substitutes` (`market-input-quote.ts:214`) and uses them in rationing (`input-market.ts:733`); no surface compares them. |
+| Expected end of the shock | partial | partial | no | `ends Y day` in the desk list (`market-desk.tsx:813-815`); no Shop card and no season wording. |
+| Margin card before and after | no | no | no | No enterprise margin card exists; the only `Margin` labels are copper in the Animals desk (`animals-desk.tsx:739`) and futures margin (`market-depth.tsx:1226-1325`). |
+| Pause an enterprise from the margin read | no | no | no | No plan change is offered from any margin surface. |
+| Order preview of total and partial fill | partial | partial | partial | The action summary shows cost, cash after and delivery (`action-summary.ts:130-190`) and the dry-run preview shows engine details (`action-dialog.tsx:467-505`); no partial split or effective unit price. |
+| Receipt with multiplier and supplier | partial | partial | partial | The receipt stage renders settlement details (`action-dialog.tsx:883-979`); the order result carries `priceMultiplier`, supplier and cost (`input-market.ts:986-1021`). |
+| Plan-queue warning for a shocked input | no | no | no | A repo-wide search finds shock references only in the Market desk, the action summary and one diesel note (`equipment-desk.tsx:866-874`). |
+| Shock history | no | no | no | `SupplyShockRecordState` persists status and expiry (`market-rhythm.ts:337-373`), but no desk projects the history. |
+| Out-of-stock handled honestly | partial | partial | partial | The tool refuses with `STOCK_OUT` and a reason (`input-market.ts:740-749`); the Shop still lists every product with an Order button (`shop-dialog.tsx:540-579`). |
+| Same seed, same shocks and quotes | yes | yes | yes | Shock rolls, strikes and price draws are seeded (`input-market.ts:704-714,779-796`). |
+| Empty state for no shocks | partial | partial | n/a | The shock section is simply omitted when empty (`market-desk.tsx:783`); no sentence explains that normal price movement continues. |
 
 ## Gaps
 
-- Supply shocks are not in `TurnContext.desks`: the raw `observation.supplyShocks` is delivered (`observe.ts:251`) but nothing renders it, and `buildDesks` has no shock view (`observation.ts:605`).
-- The Shop shows no price, stock or shock state (`shop-dialog.tsx:159`), so the player buys blind and cannot see rationing.
-- The Market desk "Input prices" card is sourced from the commodity close table, not the input market (`market-desk.tsx:119`); it is effectively always empty.
-- The rich `get_input_market` quote - base, multiplier, macro adjustment, stock, rationing, substitutes, ETA - exists only as Manual/AI tool text.
-- No enterprise margin model reaches the UI except flowers (`finance-desk.tsx:727`), so neither the before/after margin card nor the attributed line can be built.
-- `inputMarketObservation` (in-transit exposure, scheduled deliveries, seed-shortage alerts) is only wired into the `get_input_market` extras (`tools/registry/market-input-read.ts:43`).
-- No shock history, no start/end display, no alert when a shock begins or expires.
-- No partial-fill messaging in the order dialog; the player learns about a shortfall from the preview details, if at all.
-- No receipt surface that keeps the multiplier after the shock expires.
+- The Shop is a catalog browser: it maps `context.products` and reads `basePriceCents` only (`shop-dialog.tsx:61-77`), so it cannot show the effective, shocked price, live stock or a substitute; ordering opens the generic form (`:559-570`).
+- The only shock surface is the Market desk list, which prints the raw `shockId` in mono, the category id, severity as a percent, the multiplier and `N% supply`, and joins category ids instead of product names (`market-desk.tsx:787-817`).
+- The shock line in the order dialog comes from the desk slice, not the authoritative quote (`action-summary.ts:171-190`), while the price is computed by `order_input` from shocks, macro coupling, standing and discount (`input-market.ts:751-831`); the two can disagree.
+- No quote drawer: the base, multiplier, coupling, standing, bulk discount and final price returned by `get_input_market` are never rendered as a build-up with sources (`market-input-quote.ts:187-201`).
+- No substitute comparison even though the engine publishes substitutes and their use in rationing (`input-market.ts:733-738`).
+- No partial-fill preview: the tool splits requested and fulfilled (`input-market.ts:976-1021`), but the form shows a quantity and the summary a total.
+- No enterprise margin card and no pause/replant choice; enterprise economics exist only as engine models, not as a desk.
+- No plan-queue warning when a chore's cost changes.
+- No shock history timeline; expired shocks are tracked in state but not shown (`market-rhythm.ts:360`).
+- An out-of-stock product is only discovered on submit; the Shop card has no disabled state or notify action.
+- Diesel's supply-shock and macro split is explicitly not published on the equipment desk (`equipment-desk.tsx:866-874`), so a fuel move can only be shown as a total change (`input-plan.ts:1187-1262`).
+- The shock read is input-only (`market-rhythm.ts:342-350` sets `context: 'input-cost'` and `salePriceEffect: 'none'`), but nothing on the player surface says so, inviting the assumption that sale prices also spike.
 
 ## Proposed UX
 
-- **One Shop card earns its place**: product name and unit price, a shock chip (`Diesel +12% · supply shock`), an availability line ("380 of 500 L"), a why line ("Regional fuel rationing until day 214"), and `Order` or `Notify me`. Do not add a second shock-only screen.
-- **Quote drawer** behind `Details`: a line-by-line build-up - catalog base, supply-shock multiplier, market-coupling adjustment, supplier standing, bulk discount, final unit price - each with a source badge and an as-of day. Collapsed by default, keyboard reachable, and the final line is the only bold one.
-- **Rationing panel** inside the drawer: "Available 380 of 500 units. 120 short. Manure covers 60 units at +$0.18/unit." Buttons: `Order partial` and `Choose substitute`.
-- **Margin card** in the Money desk, with one compact strip on the farm HUD only while a shock is active: one row per enterprise - revenue estimate, input cost now, input cost before the shock, margin now, break-even yield - and a red/amber pill always paired with words.
-- **Order preview**: quantity, unit price, shock line, delivery ETA, cash after the order, and an explicit partial-fill line ("You asked for 500; 380 ship today, 120 later").
-- **Receipt** keeps the applied multiplier and supplier even after the shock expires, with a "shock ended day 203" note.
-- **Shock history** in the Info desk (or Money) as a small table: shock id, category, multiplier, start, expected end, affected products, and what you did.
-- **Empty state**: "No supply shocks right now. Input prices still move with markets."
+- **Shop shock card.** Product name and unit, effective unit price, a shock chip (`+12% · diesel`), an availability bar (`380 of 500 units`), a one-line why and a `Buy` or `Notify me` action. No new panel: it upgrades the existing product row.
+- **Quote drawer.** Opened from the card: catalog base, supply-shock multiplier, market coupling adjustment, supplier standing, bulk discount, final unit price, each with a source badge and as-of day; collapsible but keyboard reachable.
+- **Rationing panel.** `Available 380 of 500. 120 short. A substitute covers 60 at +$0.18/unit.` with `Order partial` and `Choose substitute`.
+- **Margin card** on the farm HUD. One row per enterprise: estimated revenue, input cost now, input cost before the shock, margin now and break-even yield; a tone pill always paired with words.
+- **Order dialog.** Effective unit price, shock line, delivery ETA, cash after and the partial split in one block; a `price updated` line if the quote changed before confirmation; the receipt repeats the multiplier actually paid.
+- **Plan-queue warning.** A chore priced with a shocked input shows the delta and a link to the quote.
+- **Shock history.** A timeline of shock id, category, multiplier, start, expected end and affected products, in plain names.
+- **Primary flow.** See the chip in the Shop → open the build-up → compare the substitute → read the margin card → order with the split visible → receipt → plan queue updates.
+- **Empty state.** `No supply shocks right now. Input prices still move with markets.` instead of an omitted section.
 
 ## Data and server needs
 
-- A bounded `desks.inputs` (or `desks.market.supplyShocks`) projection: active shocks (`shockId`, name, category, multiplier, `rationingPct`, substitutes, `startedDay`, `expiresDay`, affected product ids) and per-product quote lines (`productId`, `basePriceCents`, `shockMultiplier`, `macroAdjustmentCents`, `finalUnitPriceCents`, `available`, `onHand`, `etaDay`, `priceProvenance`, `asOfDay`).
-- Those values already exist in `inputMarketQuote` (`market-input-quote.ts:84`); the work is a typed projection, not new economics.
-- Project `inputMarketObservation` - in-transit cents, scheduled deliveries, seed-shortage alerts (`input-market.ts:1570`) - so the Shop can warn about a pending seed order.
-- Enterprise margin before/after a shock requires an engine economics read per enterprise; only the flower budget is projected today (`finance-desk.tsx:727`). Until it exists, the margin card must say "not modelled" rather than estimate silently.
-- Partial-fill details from `placeInputOrder` need to be in the preview result with shipped/back-ordered quantities and the refund or credit rule.
-- Shock records already carry start and expiry (`supply-shocks.ts:21`); a history projection is a bounded read of persisted records.
-- Keep `salePriceEffect: 'none'` explicit in the projection so the UI can state that these shocks never move sale prices (`market-rhythm.ts:345`).
+- Feed the live input quote into the Shop instead of catalog `basePriceCents`; the data already exists in `get_input_market` (`market-input-quote.ts:180-222`).
+- Project substitutes, available units, rationing and shock end into the desk; `SupplyShockView` carries multiplier, rationing, products and expiry (`protocol.ts:2776-2787`) but not substitutes or stock.
+- Make the order preview use the same quote path as `order_input` (`input-market.ts:751-831`), so the previewed unit price equals the receipted one.
+- Project a partial-fill split and a re-quote signal into the preview.
+- Enterprise margin inputs and outputs from the engine's economics model, with the shock multiplier applied.
+- A plan-cost delta hook so the plan queue can name affected chores.
+- A shock history slice from persisted shock records (`market-rhythm.ts:337-373`).
+- Per-product out-of-stock state in the Shop projection.
 
 ## Accessibility
 
-- Shock direction is text and icon ("+12%"), never colour alone.
-- Prices always show the unit and the effective quantity basis; the same unit appears on the card, the drawer and the order.
-- The quote build-up can be collapsed but stays keyboard reachable, and each line's source badge is text.
-- Delivery dates are day numbers plus season names, not only "soon".
-- Reduced motion disables the availability-bar animation; the bar always has a text twin.
-- Tables have captions and scope headers; the drawer traps focus and returns it to the card.
+- Shock direction is text and icon (`+12%`), never colour alone.
+- Prices always show the unit and the effective quantity basis.
+- The quote build-up can be collapsed but stays keyboard reachable.
+- Delivery dates are written as day numbers and season names, not only "soon".
+- Reduced motion disables availability-bar animation.
+- Keyboard path: Shop card → quote drawer → substitutes → order form → Review → receipt; Enter opens the drawer, Escape closes it, focus returns to the card.
+- At 360 px the quote build-up, rationing panel and margin rows stack as labelled lines without horizontal overflow, quantity steppers keep 44 px targets, and axe is clean for serious/critical; the availability bar's name includes `380 of 500 units`, not just its width.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student buys inputs in the Shop and can read a quote with a unit price.
-- **Likely misconception:** a shocked price is the new normal, or the shock also applies to sale prices. The drawer must show start, magnitude and expected end, and the UI must not imply output-commodity shocks.
+- **Likely misconception:** a shocked price is the new normal, or the shock also applies to sale prices. The drawer shows the start, magnitude and expected end, and the UI states that shocks are input-cost only.
 - **First success:** read a shocked quote line by line, compare a substitute, and place one order with the multiplier visible on the receipt.
-- **Teaching order:** shock badge, quote build-up, substitute comparison, order, then the margin card.
-- **Safe practice:** the quote drawer is read-only, and the order preview shows the effective price and any partial fill before cash moves.
+- **Teaching order:** read the shock chip, open the build-up, compare a substitute, order, then read the margin card.
+- **Safe practice:** the quote drawer is read-only, and the order preview shows the effective price and partial fill before cash moves.
 
 ## Usability risks
 
 - **Ordering without seeing the shock line** - prevention: the multiplier is on the card and repeated in the order preview; recovery: the receipt keeps the price actually paid even if the shock expires.
-- **Assuming a partial fill is a full order** - prevention: the preview says "380 ship today, 120 later"; recovery: the order card shows shipped versus back-ordered and the refund rule.
+- **Assuming a partial fill is a full order** - prevention: the preview says `380 can ship today, 120 later`; recovery: the order card shows shipped versus back-ordered and the refund rule.
 - **Losing the quote's reasoning** - prevention: each line names its source and as-of date; recovery: the drawer reopens from the receipt.
-- **Reading a shock as a sale-price boost** - prevention: the drawer says "input cost only; sale prices are not affected"; recovery: the receipt and the market board show no sale-price change.
+- **A sold-out product shown as orderable** - prevention: out-of-stock rows print `Sold out until day 214`, are disabled with that reason and offer notify, never a zero price; recovery: the substitute list.
+- **Trust risk - a back-order read as a full delivery** - prevention: the preview splits today's and later units and the receipt keeps the split with the credit rule; recovery: the order card lists shipped versus back-ordered with a cancel for the remainder.
 
 ## Emotional experience and pacing
 
@@ -103,7 +113,7 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 
 - **Shock badge appears** (level 1): the chip shows the multiplier and category; reduced motion: same; sound: none.
 - **Quote drawer opens** (level 1): lines build in order with source badges; reduced motion: all lines at once; sound: none.
-- **Order receipt** (level 2): the applied multiplier and supplier post to the receipt; reduced motion: static receipt; sound: none.
+- **Order receipt** (level 2 in Guided Farm, level 1 in Manual, 0-1 in the cockpit): the applied multiplier and supplier post to the receipt; reduced motion: static receipt; sound: none.
 
 ## Open questions
 
@@ -113,35 +123,23 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 
 ## Acceptance criteria
 
-- [ ] A student can order an input without reading JSON or a tool name.
-- [ ] The order keeps its preview and confirmation before cash moves.
-- [ ] The order and its shock context are visible in the journal/inbox and can be inspected.
+- [ ] A student can complete the core task without reading JSON or a tool name.
+- [ ] Every irreversible or expensive action has a preview and a confirmation.
+- [ ] The result is visible in the journal/inbox and can be inspected.
 - [ ] Every shocked input shows the multiplier, the affected category and an expected end.
 - [ ] The quote drawer explains the final price line by line.
 - [ ] Rationing and substitutes are shown before the order, including a partial-fill preview.
-- [ ] The margin card shows how a shock changes enterprise profitability, or says it is not modelled.
+- [ ] The margin card shows how a shock changes enterprise profitability.
 - [ ] The same seed produces the same shocks and the same quotes.
+- [ ] No raw tool name, JSON or shock id appears on a Shop card or order dialog; the shock reads as a category and a percent.
+- [ ] The order dialog repeats the effective unit price and shock line next to the quantity choice, and the receipt's multiplier matches the preview exactly.
+- [ ] Quantity is bounded by availability and unit-labelled, and a partial fill is split in the preview as well as the receipt.
+- [ ] An out-of-stock product is disabled with a stated reason and a notify action, never shown at $0.00.
+- [ ] At 360 px the quote drawer and order dialog have no horizontal overflow and axe is clean for serious/critical.
 
 ## Core dependencies (out of scope)
 
-- The seeded supply-shock rolls, catalog shock definitions, duration and multipliers (`supply-shocks.ts:237`).
-- Whether the shock catalog ever includes output-commodity shocks; if it is input-only, the UI must not imply sale prices can spike from the same system.
-- The supplier price-shock draw on the live quote path and the input stock caps (`input-market.ts:759`).
+- The seeded supply-shock rolls, catalog shock definitions, duration and multipliers (`input-market.ts:727-755`).
+- Whether the shock catalog includes output-commodity shocks; it is input-only today (`market-rhythm.ts:342-350`), and the UI must not imply sale prices can spike from the same system.
+- The supplier price-shock draw on the live quote path and the input stock caps (`input-market.ts:775-802`).
 - Enterprise economics models that turn input costs into margins.
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported - status: in-progress.
-- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
-- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
-- **Still open:**
-  - Supply shocks are not in `TurnContext.desks`: the raw `observation.supplyShocks` is delivered (`observe.ts:251`) but nothing renders it, and `buildDesks` has no shock view (`observation.ts:605`).
-  - The Shop shows no price, stock or shock state (`shop-dialog.tsx:159`), so the player buys blind and cannot see rationing.
-  - The Market desk "Input prices" card is sourced from the commodity close table, not the input market (`market-desk.tsx:119`); it is effectively always empty.
-  - The rich `get_input_market` quote - base, multiplier, macro adjustment, stock, rationing, substitutes, ETA - exists only as Manual/AI tool text.
-  - No enterprise margin model reaches the UI except flowers (`finance-desk.tsx:727`), so neither the before/after margin card nor the attributed line can be built.
-  - `inputMarketObservation` (in-transit exposure, scheduled deliveries, seed-shortage alerts) is only wired into the `get_input_market` extras (`tools/registry/market-input-read.ts:43`).
-  - No shock history, no start/end display, no alert when a shock begins or expires.
-  - No partial-fill messaging in the order dialog; the player learns about a shortfall from the preview details, if at all.
-  - No receipt surface that keeps the multiplier after the shock expires.
-- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

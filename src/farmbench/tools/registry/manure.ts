@@ -322,11 +322,9 @@ function applyManure(
       },
     };
   }
-  // Animal units are state-derived from the herd and catalog; a caller value
-  // can never choose the winter-ban branch. An echoed ignoredArgs keeps the
-  // substitution visible to the agent instead of silently changing the rule.
-  // The same status read answers the plan-required question below, so the
-  // threshold is never recomputed here.
+  // Animal units are state-derived from the herd and catalog; a caller value can
+  // never choose the winter-ban branch, and an echoed ignoredArgs keeps it visible.
+  // The same status read answers the plan-required question; the threshold is never recomputed.
   const mmpStatus =
     context?.catalog?.animals === undefined
       ? undefined
@@ -537,10 +535,8 @@ function applyManure(
     }
   }
   // Setbacks and incorporation timing: free will with fines. Breaching the
-  // stream/well/house setbacks cuts efficacy for runoff loss and records for
-  // the inspection lottery; late incorporation of surface manure does the
-  // same. Repeated runoff breaches escalate through the neighbour-complaint
-  // path toward formal restriction.
+  // stream/well/house setbacks cuts efficacy for runoff loss and records for the
+  // inspection lottery; late incorporation does the same, and repeated runoff breaches escalate via neighbour complaint toward formal restriction.
   for (const [argKey, keyA, keyB, stamped] of [
     ['waterClass', 'waterClass', 'water_class', waterClass !== undefined],
     [

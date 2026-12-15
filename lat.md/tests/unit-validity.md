@@ -72,6 +72,12 @@ Verifies calendar validity gate: canonical dates resolve to stated run days.
 
 Covers [[tests/unit/validity/season-gates.test.ts]] with 1 test.
 
+## mandatory gates fail closed
+
+Verifies a mandatory validity gate never passes on partial evidence: V1 binds inspection probability to run manifests, and a missing or malformed verifier input yields a failing gate rather than a skipped one.
+
+Covers [[tests/unit/validity/mandatory-gates-fail-closed.test.ts]] with 3 tests.
+
 ## validity gates
 
 Verifies validity gates: V1: scripted runs complete without engine errors across seeds; V1: models under different run knobs do not share a leaderboard.

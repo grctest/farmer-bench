@@ -38,6 +38,7 @@ The combine fills, the truck runs. You are the bridge between field and elevator
 | View queue | Elevator card | - | Estimated wait by buyer |
 | Refuel | Truck card | Litres | Tank filled |
 | Repair / sell | Truck card | Option | Downtime or proceeds |
+| Load bushels | Load dialog | Bushels stepper, whole numbers, bounded 0 to the payload maximum, defaulted to the legal maximum for the current frost limit; destination is a buyer picker with name and distance | Tons, axle bars and GVW bar recompute; the confirm button enables only when legal |
 
 ## Screens and panels
 
@@ -55,6 +56,8 @@ The combine fills, the truck runs. You are the bridge between field and elevator
 - **After unload:** the settlement ticket and the cash/receivable.
 - **Frost months:** the axle limit is shown prominently with "spring frost restriction".
 - **Breakdown loaded:** special urgency - repair, contractor, or transfer.
+- **Deal before commitment:** the load dialog footer shows distance, fuel estimate, queue wait estimate and any freight/fee line beside the weight bars, so the cost of the haul is on the same surface as its legality.
+- **Receipt in the dialog:** dispatch ends on a haul ticket stage - gross weight, grade, moisture, dockage, freight, net - with a "Haul another load" action; the ticket is the settlement, not a toast.
 
 ## Progression and unlocks
 
@@ -83,6 +86,8 @@ The combine fills, the truck runs. You are the bridge between field and elevator
 - Keyboard path through load, confirm and ticket.
 - Units are explicit: bu, tons, lb, mi, L.
 - Reduced motion keeps queue updates text-only.
+- Keyboard: the bushels stepper takes arrows and typed entry, Tab runs source, bushels, destination, checks, Dispatch; Escape cancels the load without leaving the yard and returns focus to the Haul button.
+- At 360 px the axle and GVW bars are labelled rows that stack without horizontal overflow; 44 px targets on the stepper and Dispatch; axe clean for serious/critical violations with the load dialog open; each weight bar exposes its numeric value as text.
 
 ## Player mental model and learnability
 
@@ -98,6 +103,8 @@ The combine fills, the truck runs. You are the bridge between field and elevator
 - **Missing the CDL exemption limit** - prevention: the compliance chip shows the distance check before dispatch; recovery: "hire a commercial hauler or reduce distance" options.
 - **Believing the queue estimate is a promise** - prevention: the wait is labeled an estimate from the buyer's card; recovery: the elevator queue view offers another buyer or a divert during the haul.
 - **Treating the frost axle limit as a normal limit** - prevention: in frost months the lower limit is labeled "spring frost restriction"; recovery: a suggested split load.
+- **A missing queue estimate reading as no wait** - prevention: when the buyer has no published wait, the card says "wait unknown" rather than showing 0 min; recovery: the queue view lists other buyers with real estimates.
+- **An overweight load that looks dispatchable** - prevention: Dispatch is disabled with "Overweight by 1,200 lb - reduce load" and the exact number to remove, not a bare grey button; recovery: the stepper trims to the legal load in one click.
 
 ## Emotional experience and pacing
 
@@ -128,6 +135,12 @@ The combine fills, the truck runs. You are the bridge between field and elevator
 - [ ] The settlement ticket shows grade, moisture, freight and net.
 - [ ] A rejected haul leaves grain and cash untouched.
 - [ ] Truck state persists across save and year boundary.
+- [ ] No raw tool name, JSON or buyer id appears on the load dialog; buyers are named pickers.
+- [ ] Bushels are whole, bounded and defaulted to the legal maximum; every bar carries its number and unit (bu, tons, lb, mi).
+- [ ] Fuel, queue wait and fees are shown before Dispatch, with estimates labelled.
+- [ ] An unknown queue wait never renders as zero.
+- [ ] Dispatch ends in the haul-ticket receipt with a haul-another action.
+- [ ] At 360 px the weight bars have no horizontal overflow and axe is clean with the load dialog open.
 
 ## Core dependencies (out of scope)
 

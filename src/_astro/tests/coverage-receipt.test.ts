@@ -55,7 +55,7 @@ describe('coverage receipt', () => {
       createElement(CoverageReceipt, { context: context([]) }),
     );
     expect(html).toContain('No zoned pass is running');
-    expect(html).toContain('get_grid_status');
+    expect(html).toContain('grid status view');
   });
 
   test('renders worked versus planned acres and per-zone bars', () => {
@@ -131,5 +131,56 @@ describe('coverage receipt', () => {
     expect(html).toContain('Progress is unchanged - report this.');
     expect(html).toContain('coverage doneAcres must be within');
     expect(html).toContain('Map withheld');
+  });
+
+  test('a run-cap note stamps the reason chip and keeps the percentage', () => {
+    const html = renderToStaticMarkup(
+      createElement(CoverageReceipt, {
+        context: context([
+          order({
+            coverageRuns: 40,
+            coverageNote: {
+              mapState: 'simplified',
+              reason: 'run-cap',
+              capValue: 512,
+            },
+          }),
+        ]),
+      }),
+    );
+    expect(html).toContain('run cap · 512 runs');
+    expect(html).toContain('Map simplified - over 512 coverage runs');
+    expect(html).toContain('40% worked · exact');
+  });
+
+  test('a cell-cap note renders a bordered unavailable placeholder', () => {
+    const html = renderToStaticMarkup(
+      createElement(CoverageReceipt, {
+        context: context([
+          order({
+            coverageNote: {
+              mapState: 'unavailable',
+              reason: 'cell-cap',
+              capValue: 100_000,
+            },
+          }),
+        ]),
+      }),
+    );
+    expect(html).toContain('cell cap · 100,000 cells');
+    expect(html).toContain('Map unavailable - over 100,000 cells');
+    expect(html).toContain('The detailed map can');
+    expect(html).toContain('border-dashed');
+    expect(html).toContain('40% worked · exact');
+  });
+
+  test('a full-detail note says so instead of a fallback', () => {
+    const html = renderToStaticMarkup(
+      createElement(CoverageReceipt, {
+        context: context([order({ coverageNote: { mapState: 'full' } })]),
+      }),
+    );
+    expect(html).toContain('full detail');
+    expect(html).toContain('Map: full detail.');
   });
 });

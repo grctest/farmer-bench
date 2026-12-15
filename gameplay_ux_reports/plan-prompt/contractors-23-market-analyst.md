@@ -4,88 +4,94 @@
 
 ## Verdict
 
-Partially supported - a paid analyst read can be requested as a generic tool and its value, band, expiry and accuracy reach the Info and Market desks, but there is no advisor comparison, request preview, report reader, freshness chip or advice-versus-outcome journal.
+Partially supported. The analyst is a real, priced advice source and the Market desk already shows settled prices, closing trends, seasonal bands, futures carry with a store-or-sell read, buyer standing, contracts and settlement receipts, but there is no analyst card, no request dialog that states the fee, owner-hours and one-day lag, no report reader with a confidence band and a fee line, and no marketing journal that compares the advice with what the sale actually paid.
 
 ## What the prompt asks for
 
-- A comparison of the paid analyst with free sources on cost, accuracy band and lag.
-- A request dialog that shows the fee, the one-day wait, the three-day freshness window and the owner-hours before purchase.
-- A report reader with a headline, a price outlook and confidence band, basis/contract notes, buyer-reputation guidance and a "what this does not guarantee" footer.
-- A freshness chip (fresh / use today / stale) with an exact date, and stale reports that cannot be applied.
-- A marketing decision dialog with the report pinned beside the price table, covering spot, co-op contract, direct CSA and food hub.
-- A buyer-reputation card explaining the standing band and what it changes.
-- A marketing journal that records the advice used, the price at request, the price at sale and the difference.
-- An explicit "information only in this season" label when advice cannot change a settlement.
-- Failure recovery for no cash, wrong phase, duplicate request, stale report, a contradicted report and a fee with no report.
+- Teach the difference between a fact (today's price), a forecast (a probability) and a recommendation (someone's paid judgment).
+- Show the fee, the one-day wait, the three-day freshness window and the owner-hours before the player buys advice.
+- Show the analyst's honesty: it does not sell the commodity it recommends.
+- Let the student compare the paid analyst with the free sources and decide whether the fee is worth it.
+- Tie the report to real marketing choices: spot sale, co-op contract, basis or forward contract, and buyer reputation.
+- Say explicitly when advice cannot change a settlement in this build.
+- Provide the Advisors tray, request dialog, report reader, freshness chip, marketing dialog, buyer-reputation card, marketing journal and empty states.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Compare analyst with free sources | no | no | no | No advisor tray; `get_advice` is one generic action (`action-catalog.ts:597-602`) |
-| Request preview with fee, lag, freshness, owner-hours | no | partial | no | Generic schema form (`action-dialog.tsx`); the engine charges fee, lag and 0.25 h (`info-network.ts:116-124`) |
-| Report reader with confidence band | no | partial | no | Advice read shows `value ± errorBand`, expiry and `estimate` label (`info-desk.tsx:646-689`); market signal adds accuracy/bias/stale (`market-depth.tsx:494-530`) |
-| Freshness chip and stale blocking | no | partial | no | `expiresDay` text only (`info-desk.tsx:675-679`); stale marked in marketing signals (`market-depth.tsx:513-519`); stale advice alert exists in engine (`observe-alerts.ts:2835-2852`) |
-| Apply report to a sale, pinned | no | partial | no | Grain sale wizard picks lot and channel then opens the generic form (`grain-sale-wizard.tsx:57-135`); `sell_spot` accepts `signalRef` (`action-catalog.ts:467-473`) |
-| Buyer reputation explained | no | partial | no | Buyer board shows band, score and multiplier (`market-depth.tsx:252-310`); no "what this changes" explainer |
-| Marketing journal with advice versus sale | no | no | no | Journal entries are per action (`journal-panel.tsx`); no advice/outcome correlation |
-| Information-only labelling | no | no | no | No such label anywhere in the client |
-| Failure recovery | partial | partial | no | `explainCode` maps engine codes to plain sentences (`language.ts:3-38`); no recovery actions for stale or duplicate advice |
+| Paid analyst with fee, lag, accuracy | partial | partial | partial | Source row `info-network.ts:116-124`; only the Info source table shows accuracy/bias/cost/lag `info-desk.tsx:1670-1790` |
+| Compare paid vs free sources | partial | partial | no | Same source table; no side-by-side tray, no "what you get" line per source, no request from the card |
+| Request dialog with fee, lag, owner-hours | no | no | no | `get_advice` form has topic, a free-text source id and signalRef only `action-fields.ts:740-747`; hours are charged in `info-advice.ts:499-510` |
+| Report reader with confidence band | partial | partial | partial | Advice reads render as inbox cards with value ± band `info-desk.tsx:1830-1980`; a details panel at `2200-2260`; no one-page brief |
+| Fact vs forecast vs recommendation | partial | partial | no | Price board shows settled quotes `market-desk.tsx:810-880`; store-or-sell card is a local heuristic labelled "not a promise" `market-teach.ts:329-354`; no source recommendation shown beside the fact |
+| Freshness chip with exact date | partial | partial | no | Expiry day in the read card `info-desk.tsx:1878-1880`; the pinned marketing signal turns amber and says "stale by N days" `market-depth.tsx:737-757`; no chip on the desk |
+| Stale report cannot be applied | partial | partial | partial | `STALE_ADVICE` is enforced server-side `info-advice.ts:318-335`; the UI has no disabled apply buttons with "request a fresh read" |
+| Marketing dialog with the report pinned | partial | partial | no | Guided sale wizard `grain-sale-wizard.tsx:100-270`; Marketing signals `market-depth.tsx:687-760`; the report is not pinned beside the price ladder |
+| Buyer reputation card | partial | partial | no | BuyerBoard bands and standing `market-depth.tsx:255-340`; BuyerCard; no "what it changes about terms" explainer |
+| Marketing journal: advice vs sale | no | no | no | Advice outcomes exist as `outcomeToDate` `observe.ts:4190-4225`; no journal joins an advice read to the sale it informed |
+| "Information only in this season" label | no | no | no | The tool returns `advisoryOnly` `info-advice.ts:730-800`, but no surface prints it |
+| Fee shown in the ledger/report | partial | partial | no | Generic settlement receipt on the action `action-dialog.tsx:983-1074`; no fee line on a report |
 
-Legend: `yes` = the surface exists and is usable; `partial` = some evidence or only a generic form; `no` = not represented in that surface.
+Legend: yes = the surface supports the requirement today; partial = a generic or indirect path exists; no = no player-facing path.
 
 ## Gaps
 
-- The analyst is invisible as a character: the only trace is a monospace `sourceId` in a list, with no name, portrait, fee or lag (`info-desk.tsx:653-665`).
-- The request form gives no total-cost sentence; the $500 fee, the one-day lag and the 0.25 owner-hours are only discoverable after submitting (`info-network.ts:116-124`).
-- No report body: there is no "what could change this", basis note or "what this does not guarantee" text anywhere.
-- The price outlook is a bare number ± band with no comparison to today's settled elevator price.
-- Freshness is a date, not a chip with state; nothing disables an action on a stale read.
-- No path from a report to a pre-filled sale that keeps the `signalRef` (`sell_spot` supports it at `action-catalog.ts:467-473` but the wizard never passes it).
-- Buyer standing never says what it changes, only a multiplier (`market-depth.tsx:295-300`).
-- No advice-versus-outcome review, so the $500 fee can never be judged.
-- No "information only" honesty label, even though several advice topics cannot move a settlement in this build (`market-advice.ts:61-68` caps the sale adjustment at 100 bps).
+- No "Need a read?" card on the Market desk. The analyst exists only as a row in the Info source table (`info-desk.tsx:1670-1790`); the Market desk (`market-desk.tsx:590-1199`) never mentions advisors.
+- The request control hides its price. The form is the generic `get_advice` dialog (`action-fields.ts:740-747`); the fee ($500), the owner-hours (0.25), the one-day lag and the freshness window are only discovered after the read.
+- No report reader. Delivered reads are inbox cards (`info-desk.tsx:1830-1980`) with no headline, no confidence band written as words plus a range, no "what could change this" list, no buyer-reputation notes and no "what this does not guarantee" footer.
+- No fee line where the read is read. Cost is shown in the read's details (`info-desk.tsx:1926-1930`) but not as "Fee charged: $500" beside the band and freshness date.
+- No freshness chip with the exact date and the word "stale". `expiresDay` is printed, but the only stale language lives on the pinned marketing signal (`market-depth.tsx:749-755`).
+- No apply path from a report into a sale. The sale wizard does not pin a recommendation, and the `signalRef` picker only appears when a marketing signal exists (`entity-options.ts:216-224`).
+- No advice-versus-sale review. The advice read carries a forecast outcome (`observe.ts:4190-4225`) but no surface compares it with the price the student actually got.
+- `advisoryOnly` and `decisionUsable` are returned by the tool (`info-advice.ts:730-800`) but no UI prints them, so a read that cannot change a settlement looks like one that can.
+- No empty states for "no reports yet" or "no lots to sell" on the advisory path.
 
 ## Proposed UX
 
-- Market desk gets one "Need a read?" card above the store-or-sell advisory, not a new panel: analyst card with $500, answer tomorrow, useful for 3 days, "usually right" band and a "no conflict of interest" badge; beside it the neighbour and bulletin cards as cheaper, slower/noisier alternatives.
-- Request dialog: topic picker (price, basis, HTA, options, buyer reputation), a cost sentence "$500 and 0.25 owner-hours; report tomorrow", and a note on what the fee waives under a `market_news` subscription.
-- Report reader: headline, one paragraph, a price outlook row that places the band next to the current spot quote, a "what could change this" list, basis/contract notes and a grey "what this does not guarantee" footer. A chip reads "Fresh - 3 days left", "Use today" or "Stale - request again" with the date.
-- Apply path: "Sell with this read" opens the grain sale wizard with the report pinned and passes its `signalRef`; "Hold" records a decision with no cash change.
-- Buyer card: band, what it changes about price and terms, and how it was earned.
-- Marketing journal row per decision: source, advice value, price at request, price at sale, difference, and a neutral "the market moved" when the advice lost.
-- If a topic cannot change a settlement, the action is replaced by "Information only this season" and an explanation, never a fake button.
-- Empty states: "No reports yet - ask the analyst from the card above"; "No lots to sell - check the Storage desk".
+- **Need a read? card** on the Market desk, above the price board: three compact source cards - Market analyst (`$500 · report tomorrow · useful 3 days · usually right · no conflict`), Extension bulletin (`free · 3 days · solid`), Neighbour coffee (`free · tomorrow · hit or miss · 0.25 h`). Each has a one-line "what you get" and a `Request` button that states the real cost.
+- **Request dialog:** topic picker (price, basis, contract, buyer standing), lot or commodity picker by name and quantity, then a deal line: `$500 fee · 0.25 owner-hours · report tomorrow · useful until day N`. The confirm button repeats the total; a subscription waiver, when active, replaces the fee with `covered by your market news plan`.
+- **Report reader as its own page:** headline, the outlook with a confidence band (`likely between $4.20 and $4.85/bu`), `what could change this` list, buyer-reputation notes, a `does not guarantee` footer, and a header line with `Fee charged: $500`, the read day, the freshness date and a `pinned recommendation` chip.
+- **Freshness chip** everywhere the report appears: green `fresh, 3 days left`, amber `use today`, red `stale since June 12 - request again`, with the exact date always in the accessible name.
+- **Marketing dialog:** sell spot / co-op contract / direct CSA tabs with the price ladder and the pinned report recommendation beside it; applying a stale report is disabled with `Request a fresh read`.
+- **Marketing journal:** one row per decision - topic, source, advice value, price at request, price at sale, difference - so the fee can be judged.
+- **Buyer reputation card:** standing band, what it changes (price multiplier, terms), and how it was earned.
+- Primary flow: lot ready → need a read? → request → tomorrow's report → pin to sale → sell or hold → journal verdict.
 
 ## Data and server needs
 
-- `DeskViews.information` is typed `unknown` (`protocol.ts:944`); promote a bounded `AdviceSourceView` (id, kind, accuracy, bias, cost, lag, owner-hours, conflict) from `PUBLISHED_ADVICE_SOURCES` (`info-network.ts:54-135`).
-- `AdviceRead` already carries `sourceId`, `topic`, `value`, `errorBand`, `expiresAt`, `minTempC` and `recommendation` (`info-advice.ts:614-626`); add `costCents`, `ownerHours`, `lagDays` and `observedAt`.
-- The report body needs published fields only: `curveShape`/`impliedCarry` already exist in `market-teach.ts:152-225`, and market closes are on the wire (`MarketCloseView`, `protocol.ts`).
-- Journal correlation needs the request-time price snapshot (`truthObservedAt`, `market-advice.ts:78`) and the settled sale ticket (`SettlementTicketBoard`, `market-depth.tsx:397`).
-- Redaction: never publish the noise draw or the realized error, only the coarse band (`info-network.ts:406-484`).
+- Project advice reads more completely in `TurnContext`: value, error band, topic, subject, confidence band, `expiresAt`, `signalExpiry`, `decisionUsable`, `advisoryOnly`, `costCents`, `ownerHours`, `lagDays` (`observe.ts:4190-4225`).
+- Keep the request-day price for the journal: a price signal preserves request-day market truth (`info-advice.ts:272`), so the comparison "advice versus simply selling at request time" is computable from persisted fields.
+- Join advice reads to sales by `signalRef` (already accepted by `sell_spot`, `entity-options.ts:216-224`) so the journal can show what the sale paid.
+- Add the fee to the receipt: `costCents` is returned on the read (`info-advice.ts:738-745`); the ledger line exists in the cash strip, but the report needs its own fee row.
+- Expose subscription coverage (`market_news` waives the fee, `info-subscriptions.ts:34-45`) in the request dialog.
+- Expose owner hours left today in the dialog (People desk already projects the ring, `people-desk.tsx:708-740`).
+- Map `DUPLICATE_ADVICE_REQUEST`, `INSUFFICIENT_FUNDS`, `NO_OPERATOR` and `STALE_ADVICE` (`info-advice.ts:318-510`) to plain copy with the next step.
 
 ## Accessibility
 
-- The comparison tray is one keyboard-navigable list read in a stable order: name, cash cost, lag, accuracy words, conflict.
-- Confidence bands are described in words ("likely between $4.20 and $4.85") as well as drawn.
-- Freshness uses text and an exact date, never color alone.
-- Prices show cents and the unit; any trend sparkline has a table alternative.
-- Reduced motion: no band draw-in, the report appears complete.
+- Source cards are a keyboard-navigable list read in order (name, cost, lag, reliability); arrow keys move between them, focus starts on the topic picker, Escape returns focus to the tray.
+- Confidence bands are words plus a range, never a lone percentage; charts have table alternatives.
+- Freshness uses text and date, not colour alone; the chip's accessible name includes the date and the word "stale".
+- Every price carries cents and a per-unit label; the request button's label contains the fee and hours.
+- At 360 px the source cards, report brief and marketing dialog stack in one column with 44 px `Request` and `Apply to sale` targets and no horizontal overflow.
+- Axe-clean with the report reader and the marketing dialog open.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student can read today's elevator price, knows a lot can be sold or contracted, and has seen a sale line in the journal.
-- **Likely misconception:** a paid forecast is a promise. The reader labels the 0.60-accuracy output as a probability beside the settled price (`info-network.ts:118-119`).
-- **First success:** request one read on a ready lot, see the fee and lag in the confirm sentence, then apply it to a sale with the recommendation pinned.
-- **Teaching order:** free sources, fee and lag, fact versus forecast versus recommendation, basis and contracts, buyer reputation, outcome review.
-- **Safe practice:** the comparison tray and an information-only report let the student rehearse; holding costs nothing irreversible.
+- **Prerequisites:** the student can read today's elevator price, knows a lot can be sold or contracted, and has seen sale lines in the marketing journal.
+- **Likely misconception:** a paid forecast is a promise, and "free advice" is free. The report carries a confidence band and a `does not guarantee` footer; the source card states the fee and hours before the ask.
+- **First success:** request one read on a ready lot, see the $500 fee and one-day lag in the confirm dialog, then apply the report to a sell dialog with the recommendation pinned.
+- **Teaching order:** free sources, fee and lag, fact versus forecast versus recommendation, basis and contracts, buyer reputation, the outcome review.
+- **Safe practice:** the compare view is read-only, and a hold decision costs nothing irreversible.
 
 ## Usability risks
 
-- **Buying advice without noticing the fee or owner-hours** - prevention: the request button states "$500 and 0.25 owner-hours, report tomorrow"; recovery: the pending request can be cancelled before delivery.
-- **Applying a stale report** - prevention: the freshness chip turns to "Stale" with the date and apply buttons disable; recovery: "Request a fresh read" is offered inline.
-- **Treating a recommendation as a guarantee** - prevention: every headline carries a band and a "what this does not guarantee" footer; recovery: the journal places the forecast beside the sale price.
+- **Buying advice without noticing the fee or hours** - prevention: the request button says "$500 and 0.25 owner-hours, report tomorrow"; recovery: the pending read can be cancelled before delivery.
+- **Applying a stale report** - prevention: the red chip names the date and the apply buttons disable; recovery: one click re-requests with the fee restated.
+- **Treating a recommendation as a guarantee** - prevention: every headline has a band and a footer; recovery: the journal puts the forecast beside the realized sale price.
+- **A price with no unit read as dollars** - prevention: every price carries its per-unit label and cents; recovery: the marketing dialog repeats the unit beside the quantity.
+- **Trust risk: the analyst's fee hidden behind "Request"** - prevention: the fee is in the control's own label; recovery: the receipt and the ledger line agree exactly.
 
 ## Emotional experience and pacing
 
@@ -96,49 +102,35 @@ Legend: `yes` = the surface exists and is usable; `partial` = some evidence or o
 
 ## Juice and feedback moments
 
-- **Report delivered** (level 2): the inbox line opens into a one-page brief and the band draws in; reduced motion: the brief appears with the band already drawn; sound: opt-in paper rustle.
-- **Fee charged** (level 1): the ledger line slides into the cash strip with the exact $500; reduced motion: instant update with a highlight; sound: none.
-- **Outcome review** (level 2, Guided only): the journal draws the advice price and the sale price as two bars; reduced motion: the two numbers and their difference; sound: none.
+- **Report delivered** (level 2): the inbox card opens into a one-page brief and the confidence band draws in; reduced motion: the brief with the band already drawn; sound: opt-in paper rustle.
+- **Fee charged** (level 1): the ledger line settles into the cash strip with the exact $500; reduced motion: instant update with a highlight; sound: none.
+- **Outcome review** (level 2): the journal draws the advice price and the sale price as two bars; reduced motion: the two numbers and their difference; sound: none.
 
 ## Open questions
 
-- Is $500 the right fee to make the analyst worth considering but not automatic in the first season?
+- Is $500 the right fee to make the analyst worth considering but not automatic for a first-season student?
 - Should the free sources show a confidence band too, or are "solid" and "hit or miss" enough?
-- Which report line do students act on first: the headline, the basis note or the buyer-reputation note?
+- Which report line do students act on first - the headline, the basis note or the buyer-reputation note?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] A student can compare the paid analyst with the free sources on cost, wait and usefulness.
 - [ ] The fee and the one-day lag are shown before the request and charged exactly once.
 - [ ] The report is clearly a forecast with a confidence band, not a guarantee.
 - [ ] A stale report cannot be applied, and the UI offers a fresh request.
-- [ ] Advice that cannot change a settlement is labeled information only.
+- [ ] Advice that cannot change a settlement is labelled as information only.
 - [ ] The marketing journal shows whether the advice beat the price at request time.
 - [ ] Buyer reputation explains what it changes.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal or inbox and inspectable.
+- [ ] The request control states the fee and owner-hours in its own label, not a tooltip.
+- [ ] Every price shows cents and a per-unit label, and the confidence band is words plus a range.
+- [ ] The report arrives with the fee line and freshness date together.
+- [ ] No raw tool name, report id or JSON appears on the desk.
+- [ ] A 360 px render of the report reader has no horizontal overflow, and axe reports no serious or critical violations.
+- [ ] A test would fail if a stale report became applicable or if the fee stopped being charged once.
 
 ## Core dependencies (out of scope)
 
 - The accuracy/bias draw and the actual quality of the generated forecast.
 - Price spike, supply shock, basis and buyer-standing data in the market simulation.
-- Settlement support for advanced instruments (HTA/options) where not yet modeled.
-- Owner-hours accounting and the scheduler's Night delivery (`info-subscriptions.ts`).
-
-## Progress (2026-12-13)
-
-- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
-- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
-  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
-- **Still open** (this report's own Gaps):
-  - The analyst is invisible as a character: the only trace is a monospace `sourceId` in a list, with no name, portrait, fee or lag (`info-desk.tsx:653-665`). - still open
-  - The request form gives no total-cost sentence; the $500 fee, the one-day lag and the 0.25 owner-hours are only discoverable after submitting (`info-network.ts:116-124`). - still open
-  - No report body: there is no "what could change this", basis note or "what this does not guarantee" text anywhere. - still open
-  - The price outlook is a bare number ± band with no comparison to today's settled elevator price. - still open
-  - Freshness is a date, not a chip with state; nothing disables an action on a stale read. - still open
-  - No path from a report to a pre-filled sale that keeps the `signalRef` (`sell_spot` supports it at `action-catalog.ts:467-473` but the wizard never passes it). - still open
-  - Buyer standing never says what it changes, only a multiplier (`market-depth.tsx:295-300`). - still open
-  - No advice-versus-outcome review, so the $500 fee can never be judged. - still open
-  - No "information only" honesty label, even though several advice topics cannot move a settlement in this build (`market-advice.ts:61-68` caps the sale adjustment at 100 bps). - still open
-- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- Settlement support for advanced instruments (HTA/options) where not yet modelled.
+- Owner-hours accounting and the scheduler's Night delivery.

@@ -41,6 +41,7 @@ The student feels the elevator's sample probe go into the truck: the grade comes
 | Request a sample | Elevator card → Sample | lot | Buyer sample result with grade |
 | Sell the lot | Elevator card → Sell | lot, quantity, buyer | Preview, then a settlement ticket |
 | Read the grade guide | Records → Crops → Grade | crop | Bands, common causes, how to improve |
+- **Control specificity:** the sell dialog picks the lot and the buyer from lists whose rows carry grade and net (never a bare id); quantity is a whole-bushel stepper bounded 1 to the lot with the lot total as its default; the sample request is one click and states its cost and wait on the button.
 
 ## Screens and panels
 
@@ -59,6 +60,8 @@ The student feels the elevator's sample probe go into the truck: the grade comes
 - Cleaning/drying shows a before/after grade estimate and a cost, with a break-even line.
 - Every deduction is a named line; the total is never a mystery.
 - If two engine views disagree on grade, the UI must show one authoritative grade and hide or reconcile the other; it must never display both as if both were true.
+- The deal is visible before commitment: the sell dialog's deal block shows gross at the buyer's grade, the discount line, fees and net before Review - the same lines the settlement ticket will carry, in the same order.
+- The sell dialog ends in an in-dialog receipt (grade applied, discount, fees, net, "Do another lot") that stays until dismissed; the estimate-to-actual difference is attributed there, not in a toast.
 
 ## Progression and unlocks
 
@@ -88,6 +91,8 @@ The student feels the elevator's sample probe go into the truck: the grade comes
 - Discounts show both per bushel and total for a stated quantity.
 - Screen readers announce the ticket line by line.
 - Plain-language mode defines test weight, foreign matter and sample grade.
+- Keyboard path: lot card → Grade → Compare buyers → Sell → Review → receipt; focus starts on the lot picker and returns to the lot card on close.
+- At 360 px the discount ladder and buyer comparison stack into cards with no horizontal overflow, rows and grade chips are at least 44 px, and axe reports no serious/critical violations with the grade panel and sale dialog open; the badge's accessible name carries the visible cause ("Grade 2, low test weight").
 
 ## Player mental model and learnability
 
@@ -102,6 +107,8 @@ The student feels the elevator's sample probe go into the truck: the grade comes
 - **Seeing two grades for one lot** - prevention: one authoritative grade source is labelled and panels never show a second conflicting number; recovery: a "report this" action flags a disagreement instead of displaying both.
 - **Blending away a premium lot** - prevention: the segregation warning shows the band and the value lost before blending; recovery: split lots next time, with the note on the panel.
 - **Ignoring discounts until the ticket** - prevention: the estimated discount appears on the lot card; recovery: the ticket itemizes every deduction.
+- **An unsampled lot read as a zero discount** - prevention: the lot shows "not sampled" and no discount figure until a sample exists; recovery: the sample action sits on the same card with its cost and wait.
+- **A disabled Sell with an invisible reason** - prevention: when the buyer will not take the grade or the lot is unsampled, the button carries the reason in text; recovery: the dialog offers the route that clears it (sample, another buyer, hold).
 
 ## Emotional experience and pacing
 
@@ -133,6 +140,11 @@ The student feels the elevator's sample probe go into the truck: the grade comes
 - [ ] The same lot never displays two conflicting grades in different panels.
 - [ ] Improvement actions show cost, expected grade and break-even before commitment.
 - [ ] The same seed produces the same buyer grade and the same settlement.
+- [ ] No raw tool name, JSON or lot id appears on the grade panel, buyer comparison or ticket; an id appears only in a hover title where it disambiguates two lots.
+- [ ] The sell dialog shows grade, discount, fees and net before Review, and ends in a receipt that stays until dismissed.
+- [ ] Every ladder number is bounded (Grade 1 to sample grade), labelled ($/bu and total for a stated bushel count), and the worked example states its quantity.
+- [ ] At 360 px the ladder and comparison have no horizontal overflow, targets are 44 px, and axe is clean with the sale dialog open.
+- [ ] A test names that an unsampled lot shows no discount and cannot be sold as if it had one.
 
 ## Core dependencies (out of scope)
 

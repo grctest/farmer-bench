@@ -156,12 +156,10 @@ export function scheduleHealthProgramme(
 }
 
 /**
- * Records a directly-purchased diagnostic outcome on the herd programme.
- * Purpose: makes paid readouts such as a husbandry pregnancy check durable and
- * readable by get_herd_health_status without a second charge. Owner: the
- * preventive herd-health seam; the same bounded task list as scheduled work.
- * Sync: keeps the 12-task cap and `HealthTaskRecord` vocabulary identical to
- * scheduleHealthProgramme so livestock invariants stay satisfied.
+ * Records a directly-purchased diagnostic outcome on the herd programme so
+ * paid readouts are durable and readable by get_herd_health_status without a
+ * second charge. Keeps the 12-task cap and `HealthTaskRecord` vocabulary
+ * identical to scheduleHealthProgramme so livestock invariants stay satisfied.
  */
 export function recordHealthTaskOutcome(
   state: FarmState,

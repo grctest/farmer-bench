@@ -41,6 +41,11 @@ A hundred and sixty acres of cheap, stubborn ground: thin topsoil, stones, a slo
 | Buy or lease | Parcel card | Down payment / term | Secures the parcel |
 | Sell parcel | Parcel card | Confirm | Net cash, lien, capital gain |
 
+- **Lime rate:** tons per acre as a bounded number (engine min/max, step 0.1), defaulted from the soil test recommendation and unit-labelled `t/ac`; the cost and the expected pH change show before `Apply`.
+- **Amendment product and acres:** the product is a picker of what is on hand or orderable, and acres default to the field with a live cost per acre as either changes.
+- **Cover-crop mix:** a picker of saved mixes plus the planting window as a date range with the window's end shown; the nitrogen credit is labelled `est.`.
+- **Pickers over ids:** the parcel and the spreader are chosen from lists with names and context ("Hill quarter - 160 ac - C soil"), never typed as ids.
+
 ## Screens and panels
 
 - **Parcel card:** acres, `C soil`, market value, `Rent band: low` with the soil multiplier explained in words, erosion exposure and tenure.
@@ -58,6 +63,10 @@ A hundred and sixty acres of cheap, stubborn ground: thin topsoil, stones, a slo
 - **Erosion events:** `12 t/acre of topsoil lost on the north slope - plant cover or terrace` with a repair action.
 - **Warnings:** `pH low for this crop`, `Compaction high - avoid working wet`, `Runoff risk near the creek`.
 - **At season end:** improvement spend vs yield and value change for the quarter.
+
+- **In-dialog receipt:** each lime, amendment, cover or tile action ends in a receipt with the cost, the planned soil change and the lag ("pH +0.2 expected in 3 phases"), plus `Do another`; the season summary is where the settled effect lands.
+- **Deal before commitment:** the improvement confirm shows cost, expected effect and time to effect together - an expected effect is labelled `est.` because the engine decides the actual response.
+- **Limit honesty:** the soil-limits panel states each bar's value and band in words, and an unmeasured limit says `not tested` with a lab action instead of reading as zero.
 
 ## Progression and unlocks
 
@@ -87,6 +96,9 @@ A hundred and sixty acres of cheap, stubborn ground: thin topsoil, stones, a slo
 - Units follow the setting (t/ac or t/ha, mm, kg/ha).
 - Reduced motion keeps the erosion overlay static.
 
+- Keyboard path: parcel card -> soil tab -> improvement planner row -> lime or amendment form -> receipt, with focus returning to the planner row; the planner table is arrow-navigable.
+- At 360 px the soil bars, planner table and erosion card stack as labelled rows with no horizontal overflow, the rate steppers keep 44 px targets, axe is clean for serious/critical, and each bar's accessible name includes its number and band word, not only its colour.
+
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows soil quality varies and that amendments, lime and cover crops can change it over time.
@@ -100,6 +112,9 @@ A hundred and sixty acres of cheap, stubborn ground: thin topsoil, stones, a slo
 - **Spending on the wrong limit** - prevention: the planner ranks options with cost, expected effect and time to effect; recovery: the season summary compares improvement spend with yield and value change.
 - **Working the slope wet** - prevention: the erosion card warns and the field refuses high-risk work; recovery: it offers the next window and a cover-crop or terrace action.
 - **Expecting rock to vanish** - prevention: stone is shown as a limit with a stone-picking work order; recovery: the planter failure explains and offers the work order or another field.
+- **An expected soil change read as settled** - prevention: the planner labels the expected effect `est.` and shows the lag, while the season summary shows the settled change; recovery: the lag explanation says what would reverse it.
+- **An untested limit read as zero** - prevention: the soil-limits panel says `not tested` for a missing value with a lab action; recovery: the improvement planner ranks that limit as unknown, not as healthy.
+- **An improvement disabled with no reason** - prevention: when cash or a spreader blocks the action, the reason and gap are written under it with a contractor offer; recovery: the form keeps its entries and links to the cheaper option.
 
 ## Emotional experience and pacing
 
@@ -129,6 +144,10 @@ A hundred and sixty acres of cheap, stubborn ground: thin topsoil, stones, a slo
 - [ ] Lower soil class is explained in rent and value, not just a letter.
 - [ ] Buy, sell and improvement costs settle exactly once.
 - [ ] Rejections are specific and non-destructive.
+- [ ] Improvement dialogs share one shell, and no tool name, JSON or raw product id appears where a product name works.
+- [ ] The lime rate is bounded, unit-labelled and defaulted from the soil test, and an unmeasured soil value says `not tested`, not zero.
+- [ ] Each improvement ends in a receipt, and the expected effect is labelled `est.` beside its lag.
+- [ ] 360 px has no horizontal overflow, axe is clean for serious/critical, each soil bar's name includes its value and band word, and a test names "a rejected spread keeps the cash and the soil unchanged".
 
 ## Core dependencies (out of scope)
 
